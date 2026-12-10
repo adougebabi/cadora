@@ -17,7 +17,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  guard:
+    name: Publishable ref
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Only main and version tags on main publish
+        run: |
+          case "$GITHUB_REF" in
+            refs/heads/main) exit 0 ;;
+            refs/tags/*)
+              echo "$GITHUB_REF_NAME" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::Tag must look like v1.2.3"; exit 1; }
+              git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::Release tags must point at a commit on main"; exit 1; }
+              ;;
+            *)
+              echo "::error::Images are published from main (:edge) or a vX.Y.Z tag on main, not from $GITHUB_REF. Branches are checked by the PR's CI."
+              exit 1 ;;
+          esac
+
   ci:
+    needs: guard
     uses: ./.github/workflows/ci.yml
 
   publish:
@@ -26,12 +47,6 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Check the version tag
-        if: github.ref_type == 'tag'
-        run: |
-          echo "${GITHUB_REF_NAME}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "Tag must look like v1.2.3"; exit 1; }
-          git fetch --no-tags origin main
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "Release tags must point at a commit on main"; exit 1; }
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
@@ -50,6 +65,12 @@ jobs:
           labels: |
             org.opencontainers.image.title=Cadora
             org.opencontainers.image.description=AI project team (PM, design, dev, verify) on your own machines, run from your phone
+      - name: Tags to push
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          [ -n "$TAGS" ] || { echo "::error::No image tags were produced (is the DOCKER_HUB_USERNAME secret set?)"; exit 1; }
+          echo "$TAGS"
       - uses: docker/build-push-action@v6
         with:
           context: .
