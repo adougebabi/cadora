@@ -2,9 +2,29 @@
 
 Your AI project team (PM, design, dev, verify) on your own cheap machines, run from your phone like a group chat. Every "done" comes with evidence.
 
-Status: early development (M0: control plane skeleton). Scope and design: [docs/scope.md](docs/scope.md), [docs/design.md](docs/design.md). Frontend rules: [docs/frontend-spec.md](docs/frontend-spec.md), [docs/ui-spec.md](docs/ui-spec.md).
+Status: MVP ready for acceptance (M0–M8). Scope and design: [docs/scope.md](docs/scope.md), [docs/design.md](docs/design.md). Acceptance walkthrough: [docs/acceptance.md](docs/acceptance.md). Plugins: [docs/plugins.md](docs/plugins.md). Frontend rules: [docs/frontend-spec.md](docs/frontend-spec.md), [docs/ui-spec.md](docs/ui-spec.md).
 
-## Run it
+## Install
+
+```sh
+sh scripts/release.sh                                   # dist/release/cadora-{linux,darwin}-{amd64,arm64}
+# on the server (VPS):
+printf 'a long password\n' | cadora user set-password me
+cadora service install server --public-url https://cadora.example.com   # systemd (Linux) or launchd (macOS), starts at boot
+mkdir -p ~/.cadora/releases && cp dist/release/cadora-darwin-arm64 ~/.cadora/releases/   # binaries other machines download
+```
+
+Then, from the Spaces page, make an invite and run the one command it shows on each machine that should do work:
+
+```sh
+curl -fsSL https://cadora.example.com/install.sh | sh -s -- space --invite CODE --name mac
+```
+
+It downloads the binary from your server, joins, and runs the space as a service. The server listens on
+`127.0.0.1:8740`; put it behind your existing reverse proxy. Model settings for PM (`CADORA_PROVIDER_URL`, `_KEY`,
+`_MODEL`, `_PRICE`) go in `~/.cadora/env`; without them PM runs on a rule-based mock.
+
+## Run it locally
 
 ```sh
 sh scripts/build.sh                      # builds web/ and the single binary dist/cadora (needs Go 1.26 and pnpm)
@@ -23,4 +43,4 @@ VITE_DATA=mock pnpm build                # standalone demo on mock data, no serv
 node scripts/gen-demo-seed.mjs           # after editing web/src/mock/data.ts: regenerate the server's demo seed
 ```
 
-Browser checks (with `pnpm preview --port 4917` or a running server): `web/e2e/screens.mjs`, `web/e2e/flow.mjs` (mock build), `web/e2e/real.mjs` (real server with the demo seed).
+Browser checks (with `pnpm preview --port 4917` or a running server): `web/e2e/screens.mjs`, `web/e2e/flow.mjs` (mock build), `web/e2e/real.mjs` (real server with the demo seed), `web/e2e/knowledge.mjs` (knowledge proposal through merge, real space), `web/e2e/pwa.mjs` (installable, offline shell).

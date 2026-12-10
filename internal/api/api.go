@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -222,6 +223,8 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		writeErr(w, &store.Error{Status: 404, Code: "NOT_FOUND", Message: "no such endpoint"})
 	})
 	if ui != nil {
+		s.installRoutes(mux)
+		mime.AddExtensionType(".webmanifest", "application/manifest+json")
 		mux.Handle("/", http.FileServerFS(ui))
 	}
 	return secureHeaders(mux)

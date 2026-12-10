@@ -524,3 +524,85 @@ func TestKnowledgeFlow(t *testing.T) {
 	})
 	cancel()
 }
+
+// TestTwoSpacesSerialMerge (scope §14 #4): two tasks develop at the same time on two spaces; the merge queue
+// lands them one after the other, the second rebased onto the first.
+func TestTwoSpacesSerialMerge(t *testing.T) {
+	tmp := t.TempDir()
+	origin := filepath.Join(tmp, "origin.git")
+	seedRepo := filepath.Join(tmp, "seed")
+	run(t, tmp, "git", "init", "-q", "--bare", "-b", "main", origin)
+	run(t, tmp, "git", "init", "-q", "-b", "main", seedRepo)
+	os.WriteFile(filepath.Join(seedRepo, "README.md"), []byte("hello\n"), 0o644)
+	run(t, seedRepo, "git", "add", ".")
+	run(t, seedRepo, "git", "commit", "-q", "-m", "init")
+	run(t, seedRepo, "git", "push", "-q", origin, "main")
+
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	st.DataDir = filepath.Join(tmp, "control")
+	api.NextPoll = 300 * time.Millisecond
+	srv := httptest.NewServer((&api.Server{Store: st, Events: events.New(), DataDir: st.DataDir}).Handler(nil))
+	defer srv.Close()
+	st.CreateProject("demo", "Demo", origin, "main")
+	st.SaveSettings("demo", []byte(`{"mergeMode":"direct","autoMerge":true,"designStage":false}`))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	for _, name := range []string{"vps", "mac"} {
+		code, _ := st.CreateInvite()
+		cfg, err := space.Join(filepath.Join(tmp, name), srv.URL, code, name, 1, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st.AssignSpace("demo", cfg.SpaceID)
+		go (&space.Node{Dir: filepath.Join(tmp, name), Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)}).Run(ctx)
+	}
+	b1, _ := st.AddBot("demo", "dev", "甲", "script")
+	b2, _ := st.AddBot("demo", "dev", "乙", "script")
+	t1, _ := st.CreateTask("demo", store.NewTask{Title: "加 a", Brief: "sleep 1; echo a > a.txt; echo 好了", Bot: b1.ID, Areas: []string{"a.txt"}})
+	t2, _ := st.CreateTask("demo", store.NewTask{Title: "加 b", Brief: "sleep 1; echo b > b.txt; echo 好了", Bot: b2.ID, Areas: []string{"b.txt"}})
+
+	deadline := time.Now().Add(60 * time.Second)
+	for {
+		x1, _ := st.Task(t1.ID)
+		x2, _ := st.Task(t2.ID)
+		if x1.State == "done" && x2.State == "done" {
+			break
+		}
+		if x1.State == "parked" || x2.State == "parked" || time.Now().After(deadline) {
+			t.Fatalf("tasks: %s %s (%s / %s)", x1.State, x2.State, x1.ParkedReason, x2.ParkedReason)
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	cancel()
+	var devSpaces = map[string]bool{}
+	var merges [][2]int64
+	var devs [][2]int64
+	for _, id := range []string{t1.ID, t2.ID} {
+		runs, _ := st.Runs(id)
+		for _, r := range runs {
+			switch r.Kind {
+			case "dev":
+				devSpaces[r.SpaceID] = true
+				devs = append(devs, [2]int64{r.StartedAt, r.EndedAt})
+			case "integrate":
+				if r.State == "succeeded" {
+					merges = append(merges, [2]int64{r.StartedAt, r.EndedAt})
+				}
+			}
+		}
+	}
+	if len(devSpaces) != 2 {
+		t.Errorf("the two tasks should develop on the two spaces, got %v", devSpaces)
+	}
+	if len(devs) == 2 && !(devs[0][0] < devs[1][1] && devs[1][0] < devs[0][1]) {
+		t.Errorf("development should overlap in time: %v", devs)
+	}
+	if len(merges) != 2 || (merges[0][0] < merges[1][1] && merges[1][0] < merges[0][1]) {
+		t.Errorf("merges must not overlap: %v", merges)
+	}
+	files := run(t, tmp, "git", "--git-dir", origin, "ls-tree", "--name-only", "main")
+	if !strings.Contains(files, "a.txt") || !strings.Contains(files, "b.txt") {
+		t.Fatalf("main should have both changes: %s", files)
+	}
+}

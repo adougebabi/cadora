@@ -508,8 +508,8 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 		}
 		type cand struct {
 			runID, taskID, kind, botID, projectID, title, brief, branch, criteria, deps, areas, lastReport, checks, prototypeID string
-			botName, engine, engineKey, fallback, model, repo, target, settings                       string
-			attempt                                                                                   int
+			botName, engine, engineKey, fallback, model, repo, target, settings                                                 string
+			attempt                                                                                                             int
 		}
 		rows, err := tx.Query(`SELECT r.id, r.task_id, r.kind, r.bot_id, r.attempt, t.project_id, t.title, t.brief, t.branch, t.criteria, t.deps, t.areas, t.last_report, t.checks, t.prototype_id,
 				COALESCE(b.name,''), COALESCE(b.engine,''), COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), COALESCE(b.model,''), p.repo, p.target_branch, p.settings
@@ -755,7 +755,6 @@ func renderBrief(taskID, title, brief string, criteria []model.Criterion, branch
 `, branch)
 	return b.String()
 }
-
 
 // ---------- while running ----------
 
@@ -1200,7 +1199,6 @@ func projectTx(tx *sql.Tx, id string) (*model.Project, error) {
 	decodeJSON(settings, &p.Settings)
 	return &p, err
 }
-
 
 func shortSHA(sha string) string {
 	if len(sha) > 7 {

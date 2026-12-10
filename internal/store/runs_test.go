@@ -10,8 +10,8 @@ import (
 
 type clock struct{ t time.Time }
 
-func (c *clock) now() time.Time         { return c.t }
-func (c *clock) add(d time.Duration)    { c.t = c.t.Add(d) }
+func (c *clock) now() time.Time      { return c.t }
+func (c *clock) add(d time.Duration) { c.t = c.t.Add(d) }
 
 // spaceSetup: a fresh store with one project (repo URL is not used here), one space that can run the
 // script and claude engines, and the space assigned to the project.

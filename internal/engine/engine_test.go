@@ -79,3 +79,32 @@ func TestScriptEngineAndTimeoutKillsGroup(t *testing.T) {
 		t.Fatalf("timeout: err=%v after %v", err, time.Since(start))
 	}
 }
+
+func TestOpenCodeParser(t *testing.T) {
+	ch := make(chan Event, 20)
+	p := &opencodeParser{events: ch}
+	for _, l := range []string{
+		`{"type":"step_start","part":{}}`,
+		`{"type":"tool_use","part":{"tool":"edit","state":{"input":{"filePath":"web/a.tsx"}}}}`,
+		`{"type":"text","part":{"text":"改好了标题"}}`,
+		`{"type":"step_finish","part":{"cost":0.012,"tokens":{"input":1200,"output":300}}}`,
+		`not json`,
+	} {
+		p.line(l)
+	}
+	close(ch)
+	var acts []string
+	for e := range ch {
+		if e.Kind == "activity" {
+			acts = append(acts, e.Text)
+		}
+	}
+	if len(acts) != 1 || acts[0] != "改 web/a.tsx" || p.res.Usage.CostUSD != 0.012 || p.res.Usage.InputTokens != 1200 {
+		t.Fatalf("acts=%v usage=%+v", acts, p.res.Usage)
+	}
+	q := &opencodeParser{}
+	q.line(`{"type":"error","error":{"name":"APIError","data":{"message":"Rate limit exceeded, quota reached"}}}`)
+	if !q.res.QuotaHit || !q.failed {
+		t.Fatalf("quota not detected: %+v", q.res)
+	}
+}

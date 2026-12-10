@@ -162,4 +162,6 @@ func nextID(tx *sql.Tx, counter, prefix string) (string, error) {
 }
 
 // Fail is an API error with an HTTP status (for handlers outside the store).
-func Fail(status int, code, format string, args ...any) error { return fail(status, code, format, args...) }
+func Fail(status int, code, format string, args ...any) error {
+	return fail(status, code, format, args...)
+}

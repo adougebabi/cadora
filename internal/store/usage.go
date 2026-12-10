@@ -15,7 +15,9 @@ import (
 // DefaultTaskMaxRuns is used when a project does not set taskMaxRuns.
 const DefaultTaskMaxRuns = 8
 
-func (s *Store) day(ms int64) string { return time.UnixMilli(ms).In(s.Now().Location()).Format("2006-01-02") }
+func (s *Store) day(ms int64) string {
+	return time.UnixMilli(ms).In(s.Now().Location()).Format("2006-01-02")
+}
 
 func recordUsage(tx *sql.Tx, day string, now int64, projectID, botID, runID, kind, engine string, in, out int64, cost float64, seconds int64) error {
 	// The first spending of a day marks which day bots' "cost today" belongs to, so Sweep can reset it later.

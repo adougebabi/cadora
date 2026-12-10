@@ -2,9 +2,9 @@ package store
 
 import (
 	"database/sql"
-	"fmt"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"unicode/utf8"
 
@@ -199,12 +199,13 @@ func (s *Store) SaveSettings(projectID string, patch json.RawMessage) (*model.Pr
 }
 
 // TaskAction applies a person's action to a task through the flow (design §3.3: "人工操作永远可用").
-//   merge  — awaiting_merge → queue the merge (the only way to land code: it must have passed verification)
-//   back   — send it back to the dev bot with the person's note as the report
-//   retry  — run the current step again (parked or stalled tasks)
-//   skip   — skip verification and wait for merge, recorded as a debt
-//   cancel — stop all its runs and cancel the task
-//   approve — design prototypes (awaiting_approval)
+//
+//	merge  — awaiting_merge → queue the merge (the only way to land code: it must have passed verification)
+//	back   — send it back to the dev bot with the person's note as the report
+//	retry  — run the current step again (parked or stalled tasks)
+//	skip   — skip verification and wait for merge, recorded as a debt
+//	cancel — stop all its runs and cancel the task
+//	approve — design prototypes (awaiting_approval)
 func (s *Store) TaskAction(id, action string) (*model.Task, error) {
 	t, err := s.Task(id)
 	if err != nil {

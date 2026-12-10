@@ -31,22 +31,22 @@ type Avatar struct {
 }
 
 type Bot struct {
-	ID            string  `json:"id"`
-	ProjectID     string  `json:"projectId"`
-	Role          string  `json:"role"`
-	Name          string  `json:"name"`
-	Engine        string  `json:"engine"`
-	EngineKey     string  `json:"engineKey,omitempty"`
-	FallbackEngine string `json:"fallbackEngine,omitempty"`
-	Model         string  `json:"model,omitempty"`
-	SpaceID       string  `json:"spaceId,omitempty"`
-	Status        string  `json:"status"`
-	CurrentTaskID string  `json:"currentTaskId,omitempty"`
-	LastSeen      int64   `json:"lastSeen"`
-	CostToday     float64 `json:"costToday"`
-	Enabled       bool    `json:"enabled"`
-	Avatar        Avatar  `json:"avatar"`
-	Activity      string  `json:"activity,omitempty"`
+	ID             string  `json:"id"`
+	ProjectID      string  `json:"projectId"`
+	Role           string  `json:"role"`
+	Name           string  `json:"name"`
+	Engine         string  `json:"engine"`
+	EngineKey      string  `json:"engineKey,omitempty"`
+	FallbackEngine string  `json:"fallbackEngine,omitempty"`
+	Model          string  `json:"model,omitempty"`
+	SpaceID        string  `json:"spaceId,omitempty"`
+	Status         string  `json:"status"`
+	CurrentTaskID  string  `json:"currentTaskId,omitempty"`
+	LastSeen       int64   `json:"lastSeen"`
+	CostToday      float64 `json:"costToday"`
+	Enabled        bool    `json:"enabled"`
+	Avatar         Avatar  `json:"avatar"`
+	Activity       string  `json:"activity,omitempty"`
 }
 
 type Criterion struct {
@@ -122,16 +122,16 @@ type Action struct {
 }
 
 type InboxItem struct {
-	ID        string   `json:"id"`
-	Kind      string   `json:"kind"`
-	ProjectID string   `json:"projectId,omitempty"`
+	ID          string   `json:"id"`
+	Kind        string   `json:"kind"`
+	ProjectID   string   `json:"projectId,omitempty"`
 	TaskID      string   `json:"taskId,omitempty"`
 	PrototypeID string   `json:"prototypeId,omitempty"`
 	ProposalID  string   `json:"proposalId,omitempty"`
-	Title     string   `json:"title"`
-	Detail    string   `json:"detail"`
-	At        int64    `json:"at"`
-	Actions   []Action `json:"actions"`
+	Title       string   `json:"title"`
+	Detail      string   `json:"detail"`
+	At          int64    `json:"at"`
+	Actions     []Action `json:"actions"`
 }
 
 type Conversation struct {

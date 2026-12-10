@@ -139,8 +139,12 @@ function JoinCommand() {
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">{t('spaces.inviteHint')}</p>
-          <p className="text-[13px] text-muted-foreground">{t('spaces.thenRun')}</p>
-          <code className="block rounded-md bg-muted px-3 py-2.5 font-mono text-xs select-text">cadora space run</code>
+          {invite.data?.manual && (
+            <>
+              <p className="text-[13px] text-muted-foreground">{t('spaces.thenRun')}</p>
+              <code className="block overflow-x-auto rounded-md bg-muted px-3 py-2.5 font-mono text-xs whitespace-nowrap select-text">{invite.data.manual}</code>
+            </>
+          )}
         </>
       )}
     </div>

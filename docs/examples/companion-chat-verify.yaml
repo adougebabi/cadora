@@ -1,0 +1,30 @@
+# Draft verify recipe for companion-chat. Put it at .cadora/recipes/verify.yaml on the target branch: the
+# verifier reads it from there, never from the task branch. Adjust commands to what passes on main today —
+# a check that already fails on main is reported as a baseline failure, not blamed on the task.
+setup:
+  - pnpm install --frozen-lockfile
+
+services:
+  - name: web
+    start: pnpm --filter @fluctlight/web exec vite --host 127.0.0.1 --port {{port}} --strictPort
+    health: /
+    timeout: 120
+
+checks:
+  - id: web-typecheck
+    run: pnpm --filter @fluctlight/web typecheck
+    timeout: 300
+  - id: web-unit
+    run: pnpm --filter @fluctlight/web test
+    timeout: 300
+  - id: core-build
+    # go test ./... may need Postgres and Redis (infra/compose); build and vet need nothing.
+    run: cd apps/core-go && go vet ./... && go build ./...
+    timeout: 600
+  - id: web-loads
+    http: { url: /, status: 200, contains: ['<div id="app">'] }
+
+screenshots:
+  - { name: home, path: /, viewports: [375, 1280] }
+
+pre_merge: [web-typecheck, core-build]

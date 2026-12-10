@@ -22,15 +22,15 @@ const Protocol = 1
 
 // Manifest is plugin.json.
 type Manifest struct {
-	Name        string      `json:"name"`
-	Version     string      `json:"version"`
-	Slot        string      `json:"slot"` // engine (more slots later)
-	Side        string      `json:"side"` // space or control
-	Protocol    int         `json:"protocol"`
-	Command     []string    `json:"command"` // relative to the plugin directory
-	Description string      `json:"description,omitempty"`
-	Engine      *EngineInfo `json:"engine,omitempty"`
-	Permissions Permissions `json:"permissions"`
+	Name         string          `json:"name"`
+	Version      string          `json:"version"`
+	Slot         string          `json:"slot"` // engine (more slots later)
+	Side         string          `json:"side"` // space or control
+	Protocol     int             `json:"protocol"`
+	Command      []string        `json:"command"` // relative to the plugin directory
+	Description  string          `json:"description,omitempty"`
+	Engine       *EngineInfo     `json:"engine,omitempty"`
+	Permissions  Permissions     `json:"permissions"`
 	ConfigSchema json.RawMessage `json:"config_schema,omitempty"`
 }
 

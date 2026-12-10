@@ -5,7 +5,7 @@ import { RouterProvider } from '@tanstack/react-router'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { applyTheme, useUi } from '@/store/ui'
-import { api } from '@/lib/backend'
+import { api, isMock } from '@/lib/backend'
 import { ApiError } from '@/lib/http'
 import { useMe } from '@/lib/queries'
 import LoginPage from '@/pages/login'
@@ -73,3 +73,8 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>,
 )
+
+// Installable app (PWA): the real server only; the published demo page runs inside a sandbox without it.
+if (!isMock && 'serviceWorker' in navigator && window.isSecureContext && import.meta.env.PROD) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}))
+}

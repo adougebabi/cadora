@@ -6,9 +6,9 @@ import (
 	"bufio"
 	"context"
 	"errors"
-	"sort"
 	"os"
 	"os/exec"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -50,9 +50,9 @@ type Usage struct {
 // Result is how the session ended.
 type Result struct {
 	OK        bool      `json:"ok"`
-	Summary   string    `json:"summary"`             // the agent's final message, shortened
-	QuotaHit  bool      `json:"quotaHit"`            // stopped because the account ran out of quota
-	ResetAt   time.Time `json:"resetAt"`             // when quota comes back, if known
+	Summary   string    `json:"summary"`  // the agent's final message, shortened
+	QuotaHit  bool      `json:"quotaHit"` // stopped because the account ran out of quota
+	ResetAt   time.Time `json:"resetAt"`  // when quota comes back, if known
 	Usage     Usage     `json:"usage"`
 	SessionID string    `json:"sessionId,omitempty"`
 }
@@ -105,6 +105,7 @@ func All() []Engine {
 func init() {
 	Register(Claude{})
 	Register(Codex{})
+	Register(OpenCode{})
 	Register(Script{})
 }
 

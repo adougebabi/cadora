@@ -1,0 +1,160 @@
+# MVP 验收手册
+
+对照 scope §14「怎样算 MVP 走通」的 6 条，一步一步做。每一步写了要敲的命令和应该看到什么。
+已经由自动测试覆盖的部分标了测试名，你主要看真实环境里的表现。
+
+准备：
+
+- VPS：放控制面，同时也作为一个空间（开发 + 验收）。
+- Mac：作为第二个空间，装好 Claude Code（`claude` 能用）、git、Node，用于本地模型和浏览器验收。
+- 手机：用来提需求、看原型、合并。
+- 还没有模型 API key 也可以：PM 会用 Mock（规则版），流程完全一样，只是理解能力有限。有 key 时见文末「接入模型」。
+
+---
+
+## 1. 控制面装在 VPS 上，不影响现有服务；VPS 和 Mac 都接入为空间
+
+### 1.1 构建并装控制面（VPS）
+
+```sh
+# 在仓库里构建四个平台的二进制
+sh scripts/release.sh                       # → dist/release/cadora-{linux,darwin}-{amd64,arm64}
+
+# 装到 VPS（这里以 linux-arm64 为例），并放好给其他机器下载的二进制
+install -m 755 dist/release/cadora-linux-arm64 ~/.local/bin/cadora
+mkdir -p ~/.cadora/releases && cp dist/release/cadora-darwin-arm64 ~/.cadora/releases/
+
+printf '你的密码\n' | cadora user set-password me
+cadora service install server --public-url https://cadora.你的域名
+```
+
+- 控制面默认只监听 `127.0.0.1:8740`，不占用公网端口，不碰现有服务。
+- 在现有的反向代理（Caddy / Nginx）里加一个站点指向 `127.0.0.1:8740`，要支持长连接（SSE 和空间的长轮询）。Caddy 示例：
+
+  ```
+  cadora.你的域名 {
+      reverse_proxy 127.0.0.1:8740 {
+          flush_interval -1
+      }
+  }
+  ```
+
+- 看日志：`journalctl --user -u cadora-server -f`；服务开机自启（已经帮你开了 `loginctl enable-linger`，SSH 断开后也不会停）。
+
+应该看到：手机打开 `https://cadora.你的域名`，登录后是 bot 列表。
+
+### 1.2 VPS 和 Mac 接入为空间
+
+在手机上：**空间 → 接入新空间 → 生成邀请**，复制那一条命令，分别在 VPS 和 Mac 上运行（每台机器各生成一次邀请，`--name` 改成 `vps` / `mac`）：
+
+```sh
+curl -fsSL https://cadora.你的域名/install.sh | sh -s -- space --invite <邀请码> --name mac
+```
+
+它会下载这台机器对应的二进制、加入、并设为开机自启（Mac 上是 launchd，日志在 `~/.cadora/space.log`）。
+
+应该看到：空间页两台机器都是「在线」，列出各自检测到的引擎（Claude Code 等）、浏览器、CPU 和内存。
+
+---
+
+## 2. companion-chat：带界面改动的需求，从手机走完全程
+
+### 2.1 接入项目
+
+```sh
+# 在 VPS 上（控制面所在的机器）
+cadora project add companion-chat --repo git@github.com:你/companion-chat.git --target main --name companion-chat
+cadora project assign companion-chat vps
+cadora project assign companion-chat mac
+```
+
+两台空间都要能 `git clone` 这个仓库（SSH key 或 token），合并走 PR 时空间上要装好并登录 `gh`。
+不想走 PR 可以在项目设置里把「合并方式」改成「直接推送」。
+
+### 2.2 把 AEL 的知识搬过来（可选，但推荐）
+
+companion-chat 已经有 `.ael/` 下的方向、规范和决策（64 份，约 600KB，在上限之内）：
+
+```sh
+cd ~/project/companion-chat
+cadora knowledge import-ael .               # 复制到 .cadora/，.ael 不动
+cp ~/cadora/docs/examples/companion-chat-verify.yaml .cadora/recipes/verify.yaml   # 验收配方草稿，按需调整
+git add .cadora && git commit -m "chore: cadora 知识和验收配方" && git push
+```
+
+应该看到：项目组右上角的「项目知识」页里有方向和规范；之后开发 bot 的派工说明会按改动范围带上相关规范。
+
+### 2.3 走一遍
+
+在手机上，companion-chat 的 PM 对话里说一个**带界面改动**的需求，例如「聊天页加一个收藏按钮，收藏的消息能在新的收藏夹页里看到」。
+
+应该依次看到（全程不用登录任何机器）：
+
+1. PM 回复：这个有界面改动，先出原型；项目组里出现派给设计 bot 的消息。
+2. 设计 bot 做完后，收件箱和 PM 对话里出现原型卡片；点开能在手机上直接点原型，有 375 和 1280 两张截图。
+3. 「修改」写意见 → 出第 2 版；「通过」→ 开发任务开始排队，带着原型。
+4. 开发 bot 提交 → 验收（配方里的检查 + 截图）；任务页能看到每项检查、截图，和原型并排对比。
+5. 验收通过 → 收件箱「待合并」→ 点「合并」→ 项目组里「已合并到 main」。
+
+---
+
+## 3. 纯后端需求跳过设计，在 Mac 上验收
+
+项目设置 → 空间分配 → **验收空间**只选 `mac`（开发空间可以选 `vps`）。
+
+在 PM 对话里说一个纯后端需求（不含页面、按钮等字眼），例如「记忆检索接口按时间倒序返回」。
+
+应该看到：PM 直接建开发任务，没有设计环节；开发在 VPS 上跑，「开始验收：… @ mac」；通过后合并。
+
+---
+
+## 4. 两个任务在不同空间上并发，合并队列串行合并
+
+在 PM 对话里连着提两个改动范围不同的需求（或者在看板上建两个任务，分别派给两个开发 bot）。
+开发空间选 `vps` 和 `mac` 两台。
+
+应该看到：项目组里两条「开始开发」分别在 `@ vps` 和 `@ mac`；合并时第二个等第一个合并完，rebase 到最新 main 后再合并（如果 main 变了会重跑合并前检查）。
+
+自动测试：`TestTwoSpacesSerialMerge`（两个空间同时开发、合并不重叠、main 上两处改动都在）。
+
+---
+
+## 5. 遇到一次额度用尽：挂起，重置后自动续跑
+
+Claude 订阅窗口用满时会自然发生（空间页能看到「窗口已用 xx%」）。
+
+应该看到：任务停在「额度用尽，HH:MM 后自动续跑」，bot 状态是卡住；收件箱「额度」条目；到点后自动接着跑，不用你操作。
+如果 bot 设置了「额度用尽时改用」备用引擎，窗口用到 95% 就会提前换用。
+
+自动测试：`TestQuotaSuspendsAndResumes`、`TestFallbackWhenWindowNearlyUsed`（store 包），Claude 的额度事件解析在 `engine` 包里按真实输出验证过。
+
+---
+
+## 6. 控制面空闲内存低于 100MB
+
+```sh
+ps -o rss= -p $(systemctl --user show -p MainPID --value cadora-server) | awk '{printf "%.1f MB\n", $1/1024}'
+```
+
+参考：空库空闲约 13MB（2026-12-10 在 linux-arm64 上测得）。
+
+---
+
+## 接入模型（有 key 之后）
+
+PM 走 OpenAI 兼容接口。把这些写进控制面的 `~/.cadora/env`，再 `systemctl --user restart cadora-server`：
+
+```
+CADORA_PROVIDER_URL=https://api.deepseek.com/v1
+CADORA_PROVIDER_KEY=sk-...
+CADORA_PROVIDER_MODEL=deepseek-chat
+CADORA_PROVIDER_PRICE=0.27,1.10        # 每百万 token 的输入、输出价格（美元），用于记账，可省
+```
+
+PM 对话的标题栏会从「Mock（未配置模型）」变成模型名。
+
+## 已知限制
+
+- Codex、OpenCode 引擎按文档实现，还没有对真实 CLI 验证；第一次用时看一下运行日志。
+- PR 合并方式依赖空间上的 `gh`，还没有在真实 GitHub 仓库上跑过；先用「直接推送」最稳。
+- 欠账的「派给 bot 补上」目前只是关掉提醒。

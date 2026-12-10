@@ -74,7 +74,7 @@ export const httpApi = {
 
   prototypeInfo: (id: string) => call<PrototypeInfo>('GET', `/prototypes/${enc(id)}`),
   feedback: (taskId: string, text: string) => call<Task>('POST', `/tasks/${enc(taskId)}/feedback`, { text }),
-  createInvite: () => call<{ code: string; command: string }>('POST', '/spaces/invites'),
+  createInvite: () => call<{ code: string; command: string; manual?: string }>('POST', '/spaces/invites'),
   createTask: (projectId: string, v: { title: string; brief: string; bot: string }) => call<Task>('POST', `/projects/${enc(projectId)}/tasks`, v),
   runLog: (runId: string) => call<{ lines: string[] }>('GET', `/runs/${enc(runId)}/log`),
   cancelRun: (runId: string) => call('POST', `/runs/${enc(runId)}/cancel`),

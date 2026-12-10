@@ -105,7 +105,7 @@ export const api = {
       { checks: [], screenshots: [] },
     ),
   artifactUrl: (_id: string) => '',
-  createInvite: async () => ({ code: 'inv_demo', command: 'cadora space join https://你的控制面地址 --invite inv_demo --name <这台机器的名字>' }),
+  createInvite: async () => ({ code: 'inv_demo', command: 'curl -fsSL https://你的控制面地址/install.sh | sh -s -- space --invite inv_demo --name <这台机器的名字>', manual: 'cadora space join https://你的控制面地址 --invite inv_demo --name <这台机器的名字>' }),
   async createTask(projectId: string, v: { title: string; brief: string; bot: string }) {
     await wait(200)
     const id = `T-${30 + (seq++ % 60)}`

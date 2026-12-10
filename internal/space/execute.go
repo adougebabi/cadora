@@ -241,7 +241,9 @@ func (n *Node) prepare(ctx context.Context, spec store.RunSpec, rep *reporter, n
 	return work, base, nil
 }
 
-func git(ctx context.Context, dir string, args ...string) (string, error) { return gitIn(ctx, dir, args...) }
+func git(ctx context.Context, dir string, args ...string) (string, error) {
+	return gitIn(ctx, dir, args...)
+}
 
 func gitIn(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
@@ -308,8 +310,11 @@ func (r *reporter) add(e store.RunEvent) {
 	r.mu.Unlock()
 }
 
-func (r *reporter) log(text string)      { r.add(store.RunEvent{Kind: "log", Text: text}) }
-func (r *reporter) activity(text string) { r.add(store.RunEvent{Kind: "activity", Text: text}); r.log("· " + text) }
+func (r *reporter) log(text string) { r.add(store.RunEvent{Kind: "log", Text: text}) }
+func (r *reporter) activity(text string) {
+	r.add(store.RunEvent{Kind: "activity", Text: text})
+	r.log("· " + text)
+}
 func (r *reporter) usage(cost, utilization float64) {
 	r.add(store.RunEvent{Kind: "usage", CostUSD: cost, Utilization: utilization})
 }
@@ -369,7 +374,6 @@ func (r *reporter) loop(ctx context.Context) {
 }
 
 func (r *reporter) stop() { r.once.Do(func() { close(r.done) }) }
-
 
 // releaseBranch detaches any kept worktree that still has the branch checked out.
 func releaseBranch(ctx context.Context, cache, branch string) {

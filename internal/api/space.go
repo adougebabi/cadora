@@ -2,9 +2,15 @@ package api
 
 import (
 	"context"
+	_ "embed"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -161,15 +167,10 @@ func (s *Server) webSpaceRoutes(a func(string, handler)) {
 		if err != nil {
 			return nil, err
 		}
-		origin := s.PublicURL
-		if origin == "" {
-			scheme := "http"
-			if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
-				scheme = "https"
-			}
-			origin = scheme + "://" + r.Host
-		}
-		return map[string]string{"code": code, "command": brand.Binary + " space join " + origin + " --invite " + code + " --name <这台机器的名字>"}, nil
+		origin := s.origin(r)
+		return map[string]string{"code": code,
+			"command": "curl -fsSL " + origin + "/install.sh | sh -s -- space --invite " + code + " --name <这台机器的名字>",
+			"manual":  brand.Binary + " space join " + origin + " --invite " + code + " --name <这台机器的名字>"}, nil
 	})
 	a("POST /api/v1/projects", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		var in struct {
@@ -202,5 +203,55 @@ func (s *Server) webSpaceRoutes(a func(string, handler)) {
 	})
 	a("POST /api/v1/runs/{id}/cancel", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return ok(s.Store.CancelRun(r.PathValue("id")))
+	})
+}
+
+// origin is the address spaces use to reach this server.
+func (s *Server) origin(r *http.Request) string {
+	if s.PublicURL != "" {
+		return strings.TrimRight(s.PublicURL, "/")
+	}
+	scheme := "http"
+	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+		scheme = "https"
+	}
+	return scheme + "://" + r.Host
+}
+
+//go:embed assets/install.sh
+var installScript string
+
+var downloadName = regexp.MustCompile(`^cadora-(linux|darwin)-(amd64|arm64)$`)
+
+// installRoutes serve the installer and binaries without a login: the control plane is where a new machine
+// gets the software. This server's own binary covers its platform; others come from <data>/releases.
+func (s *Server) installRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /install.sh", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
+		io.WriteString(w, strings.ReplaceAll(installScript, "__BASE__", s.origin(r)))
+	})
+	mux.HandleFunc("GET /download/{name}", func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("name")
+		if !downloadName.MatchString(name) || brand.Binary != "cadora" && !strings.HasPrefix(name, brand.Binary) {
+			http.NotFound(w, r)
+			return
+		}
+		path := filepath.Join(s.DataDir, "releases", name)
+		if name == fmt.Sprintf("cadora-%s-%s", runtime.GOOS, runtime.GOARCH) {
+			if self, err := os.Executable(); err == nil {
+				if _, err := os.Stat(path); err != nil {
+					path = self
+				}
+			}
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			http.Error(w, "no binary for this platform on this server: build it with scripts/release.sh and copy it to "+filepath.Join(s.DataDir, "releases"), http.StatusNotFound)
+			return
+		}
+		defer f.Close()
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", "attachment; filename="+name)
+		http.ServeContent(w, r, name, time.Time{}, f)
 	})
 }

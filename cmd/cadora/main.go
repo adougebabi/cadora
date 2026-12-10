@@ -54,6 +54,10 @@ func main() {
 		err = pluginCmd(os.Args[2:])
 	case "bot":
 		err = botCmd(os.Args[2:])
+	case "service":
+		err = serviceCmd(os.Args[2:])
+	case "knowledge":
+		err = knowledgeCmd(os.Args[2:])
 	case "version", "--version":
 		fmt.Println(brand.Binary, Version)
 	case "help", "-h", "--help":
@@ -81,6 +85,8 @@ Usage: %s <command> [flags]
   space         join <server-url> --invite CODE --name NAME [--slots N] [--labels a,b] | run
   plugin        add <dir|git-url> [--yes] | list | remove <name>   (on the machine that runs it)
   bot           add <project> --role dev|design|verify --engine KEY --name NAME
+  service       install server [--addr A] [--public-url U] | install space | uninstall server|space [--print]
+  knowledge     import-ael <checkout>: copy an AEL project's .ael/ knowledge into .cadora/
   version       print the version
 
 Common flag: --data DIR (default $%sDATA or ~/%s)
