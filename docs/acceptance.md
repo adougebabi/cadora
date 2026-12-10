@@ -14,7 +14,11 @@
 
 ## 1. 控制面装在 VPS 上，不影响现有服务；VPS 和 Mac 都接入为空间
 
-### 1.1 构建并装控制面（VPS）
+### 1.1 装控制面（VPS）
+
+用 Docker：按 [deploy/README.md](../deploy/README.md) 用 `deploy/compose.yaml` 起一个容器（镜像里已经带了 Mac 和 Linux 的 cadora，1.2 的接入命令直接能用），然后跳到下面「反向代理」那一条。
+
+不用 Docker：
 
 ```sh
 # 在仓库里构建四个平台的二进制
