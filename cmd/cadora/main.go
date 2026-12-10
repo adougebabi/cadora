@@ -10,8 +10,10 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -19,6 +21,7 @@ import (
 	"cadora/internal/api"
 	"cadora/internal/brand"
 	"cadora/internal/events"
+	"cadora/internal/plugin"
 	"cadora/internal/pm"
 	"cadora/internal/provider"
 	"cadora/internal/seed"
@@ -47,6 +50,10 @@ func main() {
 		err = spaceCmd(os.Args[2:])
 	case "project":
 		err = projectCmd(os.Args[2:])
+	case "plugin":
+		err = pluginCmd(os.Args[2:])
+	case "bot":
+		err = botCmd(os.Args[2:])
 	case "version", "--version":
 		fmt.Println(brand.Binary, Version)
 	case "help", "-h", "--help":
@@ -72,6 +79,8 @@ Usage: %s <command> [flags]
   backup        <file>: write a consistent copy of the database
   project       add <id> --repo URL [--target main] [--name NAME] | assign <project> <space>
   space         join <server-url> --invite CODE --name NAME [--slots N] [--labels a,b] | run
+  plugin        add <dir|git-url> [--yes] | list | remove <name>   (on the machine that runs it)
+  bot           add <project> --role dev|design|verify --engine KEY --name NAME
   version       print the version
 
 Common flag: --data DIR (default $%sDATA or ~/%s)
@@ -272,6 +281,13 @@ func spaceCmd(args []string) error {
 		}
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
+		keys, errs := plugin.RegisterEngines(*dir)
+		for _, e := range errs {
+			log.Printf("plugin not loaded: %v", e)
+		}
+		if len(keys) > 0 {
+			log.Printf("plugin engines: %s", strings.Join(keys, ", "))
+		}
 		n := &space.Node{Dir: *dir, Cfg: cfg, Version: Version}
 		return n.Run(ctx)
 	}
@@ -311,4 +327,99 @@ func projectCmd(args []string) error {
 		return st.AssignSpace(pos[0], pos[1])
 	}
 	return fmt.Errorf("unknown project command %q", args[0])
+}
+
+func pluginCmd(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("usage: %s plugin add <dir|git-url> [--yes] | list | remove <name>", brand.Binary)
+	}
+	fs := flag.NewFlagSet("plugin", flag.ExitOnError)
+	dir := dataDir(fs)
+	yes := fs.Bool("yes", false, "grant the permissions the plugin asks for without asking")
+	pos := splitFlags(fs, args[1:])
+	root := filepath.Join(*dir, "plugins")
+	switch args[0] {
+	case "list":
+		ps, errs := plugin.Installed(*dir)
+		for _, p := range ps {
+			m := p.Manifest
+			fmt.Printf("%s %s  %s engine %q  secrets=%v network=%v\n", m.Name, m.Version, m.Side, m.Engine.Key, m.Permissions.Secrets, m.Permissions.Network)
+		}
+		for _, e := range errs {
+			fmt.Printf("(broken) %v\n", e)
+		}
+		return nil
+	case "remove":
+		if len(pos) != 1 || !regexp.MustCompile(`^[a-z0-9-]+$`).MatchString(pos[0]) {
+			return fmt.Errorf("usage: %s plugin remove <name>", brand.Binary)
+		}
+		return os.RemoveAll(filepath.Join(root, pos[0]))
+	case "add":
+		if len(pos) != 1 {
+			return fmt.Errorf("usage: %s plugin add <dir|git-url> [--yes]", brand.Binary)
+		}
+		src := pos[0]
+		tmp, err := os.MkdirTemp(*dir, "plugin-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(tmp)
+		if strings.Contains(src, "://") || strings.HasPrefix(src, "git@") {
+			if out, err := exec.Command("git", "clone", "-q", "--depth", "1", src, filepath.Join(tmp, "p")).CombinedOutput(); err != nil {
+				return fmt.Errorf("git clone: %v %s", err, out)
+			}
+		} else if out, err := exec.Command("cp", "-R", src, filepath.Join(tmp, "p")).CombinedOutput(); err != nil {
+			return fmt.Errorf("copy: %v %s", err, out)
+		}
+		m, err := plugin.Load(filepath.Join(tmp, "p"))
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "plugin %s %s: %s engine %q\n", m.Name, m.Version, m.Side, m.Engine.Key)
+		fmt.Fprintf(os.Stderr, "  asks for: network=%v, secrets=%v\n", m.Permissions.Network, m.Permissions.Secrets)
+		if !*yes {
+			fmt.Fprint(os.Stderr, "grant these permissions and install? [y/N] ")
+			line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+			if !strings.EqualFold(strings.TrimSpace(line), "y") {
+				return fmt.Errorf("not installed")
+			}
+		}
+		if err := os.MkdirAll(root, 0o700); err != nil {
+			return err
+		}
+		dst := filepath.Join(root, m.Name)
+		os.RemoveAll(dst)
+		if err := os.Rename(filepath.Join(tmp, "p"), dst); err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "installed; restart `%s space run` to load it, then give a bot the engine %q\n", brand.Binary, m.Engine.Key)
+		return nil
+	}
+	return fmt.Errorf("unknown plugin command %q", args[0])
+}
+
+func botCmd(args []string) error {
+	if len(args) == 0 || args[0] != "add" {
+		return fmt.Errorf("usage: %s bot add <project> --role dev|design|verify --engine KEY --name NAME", brand.Binary)
+	}
+	fs := flag.NewFlagSet("bot", flag.ExitOnError)
+	dir := dataDir(fs)
+	role := fs.String("role", "dev", "dev, design or verify")
+	eng := fs.String("engine", "claude", "engine key (built-in or a plugin engine a space reports)")
+	name := fs.String("name", "", "display name")
+	pos := splitFlags(fs, args[1:])
+	if len(pos) != 1 || *name == "" {
+		return fmt.Errorf("usage: %s bot add <project> --role dev|design|verify --engine KEY --name NAME", brand.Binary)
+	}
+	st, err := openStore(*dir)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	b, err := st.AddBot(pos[0], *role, *name, *eng)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "bot %s added (%s, engine %s)\n", b.ID, b.Role, *eng)
+	return nil
 }

@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"sort"
 	"os"
 	"os/exec"
 	"strings"
@@ -77,13 +78,26 @@ func Register(e Engine) { registry[e.Info().Key] = e }
 
 func Get(key string) (Engine, bool) { e, ok := registry[key]; return e, ok }
 
-// All lists registered engines in a stable order.
+// All lists registered engines: built-ins first, then plugin engines by key.
 func All() []Engine {
 	out := []Engine{}
-	for _, k := range []string{"claude", "codex", "opencode", "script"} {
+	builtin := []string{"claude", "codex", "opencode", "script"}
+	seen := map[string]bool{}
+	for _, k := range builtin {
 		if e, ok := registry[k]; ok {
 			out = append(out, e)
+			seen[k] = true
 		}
+	}
+	var rest []string
+	for k := range registry {
+		if !seen[k] {
+			rest = append(rest, k)
+		}
+	}
+	sort.Strings(rest)
+	for _, k := range rest {
+		out = append(out, registry[k])
 	}
 	return out
 }

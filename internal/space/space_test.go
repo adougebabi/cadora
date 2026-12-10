@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"cadora/internal/api"
 	"cadora/internal/events"
 	"cadora/internal/model"
+	"cadora/internal/plugin"
 	"cadora/internal/space"
 	"cadora/internal/store"
 )
@@ -364,4 +366,78 @@ func fileExists(p string) bool {
 	}
 	_, err := os.Stat(p)
 	return err == nil
+}
+
+// TestPluginEngineEndToEnd: an engine plugin installed on the space is reported to the control plane,
+// a bot uses it, and a task runs through it to a pushed commit.
+func TestPluginEngineEndToEnd(t *testing.T) {
+	tmp := t.TempDir()
+	nodeDir := filepath.Join(tmp, "node")
+	pluginTestBuild(t, filepath.Join(nodeDir, "plugins"))
+	keys, errs := plugin.RegisterEngines(nodeDir)
+	if len(errs) > 0 || len(keys) != 1 || keys[0] != "shout" {
+		t.Fatalf("register: %v %v", keys, errs)
+	}
+	origin := filepath.Join(tmp, "origin.git")
+	seedRepo := filepath.Join(tmp, "seed")
+	run(t, tmp, "git", "init", "-q", "--bare", "-b", "main", origin)
+	run(t, tmp, "git", "init", "-q", "-b", "main", seedRepo)
+	os.WriteFile(filepath.Join(seedRepo, "README.md"), []byte("hello\n"), 0o644)
+	run(t, seedRepo, "git", "add", ".")
+	run(t, seedRepo, "git", "commit", "-q", "-m", "init")
+	run(t, seedRepo, "git", "push", "-q", origin, "main")
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	st.DataDir = filepath.Join(tmp, "control")
+	api.NextPoll = 300 * time.Millisecond
+	srv := httptest.NewServer((&api.Server{Store: st, Events: events.New(), DataDir: st.DataDir}).Handler(nil))
+	defer srv.Close()
+	st.CreateProject("demo", "Demo", origin, "main")
+	if _, err := st.AddBot("demo", "dev", "插件", "shout"); err == nil {
+		t.Fatal("no space reports shout yet: adding the bot must fail")
+	}
+	code, _ := st.CreateInvite()
+	cfg, err := space.Join(nodeDir, srv.URL, code, "laptop", 1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.AssignSpace("demo", cfg.SpaceID)
+	bot, err := st.AddBot("demo", "dev", "插件", "shout")
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, _ := st.CreateTask("demo", store.NewTask{Title: "make it loud", Bot: bot.ID})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go (&space.Node{Dir: nodeDir, Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)}).Run(ctx)
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		got, _ := st.Task(task.ID)
+		if got.State == "verifying" || got.State == "awaiting_merge" {
+			break
+		}
+		if got.State == "parked" || time.Now().After(deadline) {
+			t.Fatalf("task %s (%s)", got.State, got.ParkedReason)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	cancel()
+	if body := run(t, tmp, "git", "--git-dir", origin, "show", task.Branch+":SHOUT.md"); !strings.Contains(body, "MAKE IT LOUD") {
+		t.Fatalf("SHOUT.md = %s", body)
+	}
+}
+
+func pluginTestBuild(t *testing.T, dir string) {
+	t.Helper()
+	src, _ := filepath.Abs("../../examples/plugins/engine-shout")
+	dst := filepath.Join(dir, "engine-shout")
+	os.MkdirAll(dst, 0o755)
+	raw, _ := os.ReadFile(filepath.Join(src, "plugin.json"))
+	os.WriteFile(filepath.Join(dst, "plugin.json"), raw, 0o644)
+	cmd := exec.Command(filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-o", filepath.Join(dst, "engine-shout"), ".")
+	cmd.Dir = src
+	cmd.Env = append(os.Environ(), "GOTOOLCHAIN=local")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build plugin: %v %s", err, out)
+	}
 }

@@ -1,0 +1,11 @@
+{
+  "name": "engine-shout",
+  "version": "0.1.0",
+  "description": "Example engine plugin: writes SHOUT.md with the task title in capitals. Shows the protocol, not a real agent.",
+  "slot": "engine",
+  "side": "space",
+  "protocol": 1,
+  "command": ["./engine-shout"],
+  "engine": { "key": "shout", "label": "Shout（示例插件）" },
+  "permissions": { "network": false, "secrets": ["SHOUT_TOKEN"] }
+}

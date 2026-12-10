@@ -208,7 +208,13 @@ func syncEngines(tx *sql.Tx, spaceID string, det Detected, now int64) error {
 	for _, e := range det.Engines {
 		have[e] = true
 	}
-	for _, key := range []string{"claude", "codex", "opencode", "script"} {
+	keys := []string{"claude", "codex", "opencode", "script"}
+	for _, k := range det.Engines {
+		if !contains(keys, k) {
+			keys = append(keys, k) // plugin engines
+		}
+	}
+	for _, key := range keys {
 		state := "missing"
 		if have[key] {
 			state = "ok"
@@ -1293,7 +1299,12 @@ func (s *Store) AddBot(projectID, role, name, engineKey string) (*model.Bot, err
 	}
 	label := engineLabel(engineKey)
 	if label == engineKey {
-		return nil, fail(400, "INVALID", "unknown engine %s", engineKey)
+		// Not built in: allowed when some space runs it as a plugin engine.
+		var n int
+		s.db.QueryRow("SELECT COUNT(*) FROM engine_accounts WHERE engine=?", engineKey).Scan(&n)
+		if n == 0 {
+			return nil, fail(400, "INVALID", "unknown engine %s (no space reports it)", engineKey)
+		}
 	}
 	if _, err := s.Project(projectID); err != nil {
 		return nil, err
