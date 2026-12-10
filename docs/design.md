@@ -1,0 +1,543 @@
+# Cadora 设计（草案 v1）
+
+日期：2026-12-09
+依据：[scope.md](scope.md)（草案 v3）。本文回答「怎么做」。
+
+---
+
+## 1. 总体结构
+
+```
+┌──────────────────────── 控制面（cadora server，VPS 上） ────────────────────────┐
+│  Web/PWA ── HTTP API + SSE ──┐                                                    │
+│                              ├─ flow：状态机、检查、超时（纯逻辑）                │
+│  Channel（Web 内置 / 插件）──┤─ sched：调度、冲突、WIP（纯逻辑）                  │
+│                              ├─ pm：PM bot、收件箱 bot、记忆（调 Provider）       │
+│  Provider / Notifier /       ├─ knowledge：仓库知识的镜像、提案（沿用 AEL kb/hub）│
+│  Policy / Template（插件位）─┤─ spacehub：空间节点协议的服务端                    │
+│                              └─ store：SQLite                                     │
+└──────────────────────────────────────▲───────────────────────────────────────────┘
+                                       │ HTTPS，由空间主动连出
+        ┌──────────────────────────────┼──────────────────────────────┐
+   ┌────┴─────┐                   ┌────┴─────┐                   ┌────┴─────┐
+   │ 空间 VPS │                   │ 空间 Mac │                   │ 空间 …   │
+   │ cadora   │  runner：worktree、隔离、日志                    │          │
+   │ space    │  Engine（claude/codex/opencode/插件）             │          │
+   │          │  Verifier（脚本/HTTP/Playwright/LLM/插件）        │          │
+   └──────────┘                   └──────────┘                   └──────────┘
+```
+
+- 只有**一个二进制** `cadora`：`cadora server` 启动控制面，`cadora space join` 让一台机器作为空间节点接入，`cadora run …` 是运行中的 agent 用来回报的小工具，`cadora plugin …` 管理插件。
+- 控制面**不需要 git 凭据，也不需要克隆代码**。凡是要碰代码的工作（开发、验收、合并、知识写回），都作为一次「运行」派到空间上执行。
+- 控制面是唯一的权威：任务状态、归属、调度都由它决定，空间只执行被派来的运行。
+
+### 1.1 Go 包和依赖方向
+
+```
+cmd/cadora
+internal/brand        产品名、二进制名、环境变量前缀、目录名（§16「名字可以替换」）
+internal/store        SQLite（modernc.org/sqlite）、迁移、备份
+internal/flow         任务和运行的状态机、检查结果、超时规则（纯逻辑，不做 IO）
+internal/sched        调度决策（纯函数：输入快照，输出派工）
+internal/knowledge    仓库知识：方向、规范、设计规范、决策、规则、配方（由 AEL kb 演进）
+internal/pm           PM bot、收件箱 bot、context 组装、记忆、工具
+internal/conv         对话和时间线（消息、卡片、系统事件）
+internal/spacehub     节点协议服务端、空间登记、在线状态
+internal/space        节点端：连接、运行执行器（runner）、worktree、隔离、产物上传
+internal/slot         扩展位接口：Engine、Verifier、Provider、Channel、Notifier、Policy、Template
+internal/slot/builtin 内置实现
+internal/plugin       外部插件宿主：清单、进程管理、JSON-RPC 适配
+internal/api          HTTP API、SSE、认证（由 AEL hub/auth 演进）
+internal/release      签名发行、升级（沿用 AEL）
+internal/webui        嵌入的前端产物
+web/                  React + Vite 的 PWA（技术栈见 §11.1）
+```
+
+依赖方向：`api → {pm, flow, sched, conv, knowledge, spacehub, store}`；`pm → {slot, knowledge, conv, store}`；`space → {slot, plugin}`。`flow`、`sched` 和 `knowledge` 不依赖 `store`，方便单测。
+
+## 2. 核心概念和数据模型
+
+以下是 SQLite 的表（字段只列关键的）。表名和列名都不带品牌名。
+
+### 2.1 项目、bot、空间
+
+| 表 | 关键字段 | 说明 |
+|---|---|---|
+| `projects` | id, name, repo_url, target_branch, settings(json) | settings 包括：是否启用设计环节、合并方式（direct/pr）、是否自动合并、打回上限、WIP 上限、超时默认动作、预算 |
+| `bots` | id, project_id, role(pm/design/dev/verify), name, engine, engine_opts(json), default_space_id, instructions, fallback_engine, limits(json), enabled | PM 也是一个 bot（engine 填 Provider）。收件箱 bot 是全局唯一的，不建在这张表里 |
+| `spaces` | id, name, token_hash, profile, labels(json), slots, detected(json), last_seen_at, state(online/offline/disabled) | detected 存自动探测的结果：CPU、内存、docker、浏览器、已登录的 CLI |
+| `space_assignments` | project_id, space_id, roles(json: design/dev/verify/integrate) | 多对多。验收空间没单独指定时，就用开发空间 |
+| `engine_accounts` | space_id, engine, state(ok/limited/missing), limited_until, last_error | 额度状态按「空间 × 引擎」记录，因为登录和订阅都绑在那台机器上 |
+| `secrets` | id, project_id, name, ciphertext | 用控制面的密钥文件加密；派运行时只发该次运行被授予的那几项 |
+
+### 2.2 工作
+
+| 表 | 关键字段 | 说明 |
+|---|---|---|
+| `requirements` | id, project_id, kind(bug/feature/question/idea), title, body, source_msg_id, state | PM 分诊后的需求，对应项目组里的一个话题 |
+| `tasks` | id, project_id, requirement_id, kind(design/dev/spike/knowledge), title, brief, criteria(json), areas(json), deps(json), state, bot_id, base_sha, branch, rework_count, milestone_id, flags(json), parked_reason, deadline_at | criteria 是验收标准列表，每条形如 `{id, text(EARS), check_ids[]}`。areas 是预计改动的路径，用于冲突检测 |
+| `runs` | id, task_id, kind(design/dev/verify/integrate/spike/knowledge/setup), bot_id, space_id, engine, state, attempt, started_at, heartbeat_at, ended_at, outcome, result(json), usage(json) | 一个任务会有多次运行 |
+| `artifacts` | id, run_id, kind(screenshot/prototype/log/report/diff), path, sha256, size, meta(json) | 文件存在控制面的数据目录里，按内容寻址 |
+| `check_results` | run_id, check_id, criterion_id, status(pass/fail/error/baseline_fail/skip), summary, artifact_ids | 验收运行的逐项结果 |
+| `prototypes` | id, task_id, version, artifact_id, state(draft/approved/rejected), feedback | 设计原型，存在控制面本地，不进 git |
+| `milestones` | id, project_id, title, state | 你批量验收的单位 |
+| `decisions` | id, project_id, task_id, question, options(json), recommendation, choice, rationale, rejected(json), state(open/answered/defaulted), default_action, deadline_at, write_back(bool) | 需要你拍板的事。answered 之后可以写回仓库 |
+| `debts` | id, project_id, task_id, kind, text, state(open/cleared) | 「带标记放行」留下的欠账 |
+| `usage_ledger` | id, project_id, bot_id, run_id, engine, tokens_in, tokens_out, cost, seconds, at | 记账：能算钱的就记钱，算不了的就记次数和时长 |
+
+### 2.3 对话和记忆
+
+| 表 | 关键字段 | 说明 |
+|---|---|---|
+| `conversations` | id, kind(inbox/pm/group), project_id | 首页的每一行就是一个对话 |
+| `messages` | id, conversation_id, author(user/pm/bot:<id>/system), kind(text/card/event), body, payload(json), refs(json), at | 卡片和事件带结构化的 payload，前端据此渲染 |
+| `pm_state` | project_id, summary, summary_version, progress_log(最近 N 行), updated_at | 滚动摘要和进度日志 |
+| `pm_summaries` | project_id, version, summary, at | 历史版本，用来回溯 |
+| `constraints` | id, project_id, text(原话), source_msg_id, state | 你原话说过的约束，永远不做摘要 |
+| `rule_proposals` | id, project_id, text, evidence(json), state | 复盘得出的纠偏规则提议；你批准后转成知识提案 |
+
+### 2.4 知识（仓库里的 `.cadora/`）
+
+```
+.cadora/
+  direction.md            方向（沿用 AEL 格式）
+  specs/**.md             规范，front matter 里的 paths 决定适用范围（沿用 AEL）
+  design/**.md            设计规范：颜色、间距、组件、交互约定
+  decisions/*.md          决策：选了什么、否了什么、为什么
+  rules/*.md              纠偏规则（来自复盘）
+  recipes/verify.yaml     验收配方（§6）
+  recipes/env/<profile>.yaml   空间环境配方（按空间的 profile 区分，不含密钥）
+```
+
+目录名 `.cadora` 通过 `brand` 包取得，读取时也认别名。
+
+**镜像**：每次运行开始时，空间把基线 commit 上的 `.cadora/` 打包上传，控制面按内容寻址存成快照（沿用 AEL hub 的快照机制）。PM 和 context 组装读的都是这份镜像。
+
+**写回**：被批准的知识提案（规范更新、纠偏规则、需要写回的决策）累积起来，由一个 `knowledge` 任务在空间上提交到分支，然后走正常的合并队列。这里不再沿用 AEL 那套「sync 时把内容写进各个 checkout」的做法：知识变更和代码变更走同一条 git 路径。写回没完成只记一条欠账，不影响原任务完成。
+
+## 3. 任务状态机
+
+### 3.1 状态
+
+```
+triage ──► designing ──► awaiting_approval ──► ready ──► contracting ──► developing
+  │             ▲                │                ▲                          │
+  │             └── 修改意见 ────┘                │                          ▼
+  └──（跳过设计）─────────────────────────────────┘                     verifying
+                                                   ▲                         │
+                                                   └──── 打回 rework ◄───────┤
+                                                                             ▼
+                                                    done ◄── integrating ◄── awaiting_merge
+另有：parked（停在原地等待，带原因）、canceled
+```
+
+| 状态 | 中文 | 由谁推进 |
+|---|---|---|
+| triage | 待分诊 | PM |
+| designing | 设计中 | 设计运行 |
+| awaiting_approval | 原型待确认 | 人 |
+| ready | 待开发 | 调度器（先过 DoR 检查） |
+| contracting | 开工合约 | 开发运行提交计划，由规则或验收 bot 批准 |
+| developing | 开发中 | 开发运行 |
+| verifying | 验收中 | 验收运行 |
+| awaiting_merge | 待合并 | 人或自动 |
+| integrating | 合并中 | 合并运行 |
+| done | 已完成 | 先过 DoD 检查 |
+| parked | 停在原地 | 带原因，见 §3.3 |
+
+spike 任务走的是 `triage → developing（产出决策笔记）→ awaiting_approval（你选方案）→ done`，然后 PM 再把选定的方案拆成开发任务。
+
+### 3.2 检查结果：四种
+
+每个关口（DoR、合约、DoD、合并前）都会跑一组检查，每项检查只有四种结果：
+
+```go
+type Outcome int // Pass, AutoFill, Flag, Stop
+type CheckResult struct {
+    Name    string
+    Outcome Outcome
+    Detail  string
+    Fix     func(*Task) // 只在 AutoFill 时使用：由系统补齐
+}
+```
+
+- 只要有一项是 **Stop**，任务就转入 `parked`，并写明原因。只有以下两类检查允许返回 Stop：
+  - 「会把没有通过验收的代码合进目标分支」
+  - 「超出额度或预算」
+- 有 **AutoFill** 的项，先补齐，再继续往下走。
+- 有 **Flag** 的项，记成 `debts` 欠账，任务继续往下走。
+
+以 DoR 为例：
+
+| 检查项 | 不满足时 |
+|---|---|
+| 有验收标准 | AutoFill：PM 生成一份，标上「自动生成」 |
+| 每条验收标准都有对应的检查 | Flag：这条先由验收 bot 用 LLM 判定，同时记一条欠账「补脚本」 |
+| 依赖已完成 | 不属于检查：调度器先不派这个任务，任务状态保持 `ready` |
+| 需要的设计稿已批准 | 不属于检查：任务还停在 `awaiting_approval`，进不了 `ready` |
+| 已链接相关规范 | AutoFill：按 areas 自动匹配 |
+
+### 3.3 不会卡死：每个非终止状态都有出口
+
+| 状态 | 超时（默认值，可配置） | 自动出口 |
+|---|---|---|
+| triage | 30 分钟 | PM 再试一次。还不行就转成一项决策交给你，同时附上 PM 的草稿 |
+| designing / developing / verifying / integrating | 由运行的心跳决定 | 运行失联后回收，重新排队，`attempt+1`。连续失联 3 次，就换空间或者换 bot |
+| contracting | 15 分钟 | 合约一直没人批，就按规则自动批准，并记一条欠账 |
+| awaiting_approval / awaiting_merge | 按项目设置 | 默认一直等，但不阻塞其他任务。可以设成超时后按推荐方案执行 |
+| rework 达到上限 | — | 转成 spike，或者转成一项决策（换方案 / 继续 / 取消），给出推荐方案，你点一下就执行。不需要你写复核材料 |
+| parked（额度） | 到 `limited_until` | 自动恢复成原状态，重新派工 |
+| parked（预算） | 不设超时 | 转成一项决策：加预算 / 取消 |
+
+**人工操作永远可用**：在任何状态下，你都能执行「重试 / 跳过此步 / 取消 / 改派」，不需要先满足什么前置条件。
+
+### 3.4 运行的状态
+
+```
+queued → assigned(space) → running → succeeded | failed | lost | suspended(quota) | canceled
+```
+
+- 运行期间，日志和事件的上报本身就充当心跳。超过 `2 × 心跳间隔` 没有消息，就判定为 `lost`。
+- 空间重连时，要上报自己手上还在跑的运行。控制面已经判为 lost 的那些，会让空间直接杀掉，空间不需要先确认。
+- 引擎上报额度用尽（`quota_exhausted`）时，运行转为 `suspended`，同时更新 `engine_accounts.limited_until`。
+
+## 4. 调度
+
+调度器是一个纯函数：`Plan(snapshot) []Assignment`。下面这些时机会重新跑一次：任何状态变化、空间上线或下线、额度恢复，以及每分钟一次兜底。
+
+处理顺序：
+
+1. 按优先级、里程碑和创建时间排序，取出待执行的运行，包括：ready 状态的任务要开的开发运行、待验收、待设计、合并队列的队首。
+2. **WIP 和人力上限**：如果等你处理的事项（原型待确认、待合并、待决策）已经达到上限，就先不派「会产出新待审项」的运行（设计、开发），但验收和合并照常进行。
+3. **冲突检测**：如果某个任务的 areas 和正在开发的任务有重叠，就先跳过它（写操作只走一条线）。areas 在分诊时由 PM 估算，合约阶段再用开发计划里的文件列表修正。
+4. **挑选 bot 和空间**：
+   - bot 的角色要匹配，并且处于启用状态。
+   - 空间要满足：已分配给这个项目、负责对应角色、在线、有空闲槽位、标签满足任务需要（比如 `local-model`）、对应引擎可用并且没有被限流。
+   - 如果主引擎被限流而 bot 配置了备用引擎，就换用备用引擎。
+5. **合并队列**：每个项目同时只允许一个 integrating。
+
+内置的 Policy 就是上面这套规则。Policy 这个扩展位允许整体替换它，或者只替换其中的排序步骤。
+
+## 5. 空间节点协议
+
+只做三件事：**领一个运行、回传日志和事件、回报结果**。全部基于 HTTPS 短连接，加上长轮询，能穿过各种代理。
+
+| 请求 | 作用 |
+|---|---|
+| `POST /space/v1/hello` | 上报版本、探测结果（CPU、内存、docker、浏览器、CLI 是否已登录）、当前还在跑的运行。返回配置、需要杀掉的运行 |
+| `POST /space/v1/next` | 长轮询 30 秒，返回一个运行的完整说明（见下），或者 204 表示暂时没有 |
+| `POST /space/v1/runs/{id}/events` | 批量上报日志片段、进度、用量，以及引擎事件（比如额度用尽）。返回 `{cancel: bool}` |
+| `PUT  /space/v1/runs/{id}/artifacts/{name}` | 上传产物：截图、原型、报告 |
+| `POST /space/v1/runs/{id}/result` | 回报最终结果 |
+
+没有 lease，没有指纹，也没有续约。控制面根据「运行最后一次上报事件的时间」判断它是不是还活着。
+
+**认证**：`cadora space join <url> --token <一次性邀请码>` 用邀请码换取长期的空间 token。控制面只保存这个 token 的哈希。
+
+### 5.1 运行说明（控制面 → 空间）
+
+```json
+{
+  "run_id": "R-381", "kind": "dev", "task_id": "T-12",
+  "repo": {"url": "...", "base_sha": "abc123", "branch": "cadora/T-12", "target": "main"},
+  "engine": {"name": "codex", "model": "...", "limits": {"max_minutes": 60, "max_turns": 80}},
+  "brief": "...（渲染好的派工说明，见 §7.3）",
+  "files": {"prototype/": "artifact:sha256:...", "verify.yaml": "..."},
+  "env_recipe": "recipes/env/vps.yaml",
+  "secrets": {"DATABASE_URL": "..."},
+  "callbacks": {"token": "run-scoped-token"}
+}
+```
+
+### 5.2 空间上的执行器
+
+1. **准备**：
+   - 每个项目在空间上保留一份裸仓库缓存，先 fetch。
+   - 在 `base_sha` 上建一个 worktree，切到任务分支。
+   - 运行目录放在 `<数据目录>/runs/<id>/`，里面有 `brief.md`、`result.json` 和 `artifacts/`，不放进 worktree。
+2. **环境**：执行环境配方里的 setup 步骤。配方的哈希没变，就跳过已经做过的步骤。
+3. **隔离**：
+   - 每次运行单独一个进程组。
+   - Linux 上用 `systemd-run --user --scope -p MemoryMax=…` 限制内存（没有 systemd 时退回成只用进程组）。
+   - 以后可以选择改用容器或独立的系统用户。
+   - 清理时只杀本次运行的进程组。
+4. **执行**：交给对应的 Engine 或 Verifier。
+5. **回报**：
+   - agent 在运行过程中可以调用 `cadora run note|ask|done`，凭运行令牌回报。这些调用经由空间进程转发给控制面。
+   - 如果 agent 没有调用 `done`，执行器就从 `result.json`、git 状态和引擎的最终输出里自己拼出结果。
+6. **收尾**：
+   - 开发运行由执行器负责 push 任务分支，agent 不能碰其他分支。推送用的凭据只在空间本地。
+   - worktree 保留 N 天，方便排查问题。
+
+## 6. 验收
+
+### 6.1 验收配方 `.cadora/recipes/verify.yaml`
+
+```yaml
+build: ["pnpm install --frozen-lockfile", "pnpm build"]
+services:
+  - name: app
+    start: "pnpm preview --port {{port}}"
+    health: "http://127.0.0.1:{{port}}/healthz"
+checks:
+  - id: unit
+    kind: script
+    run: "pnpm test"
+  - id: checkin-avatar
+    kind: playwright
+    script: "verify/checkin.spec.ts"
+    criteria: ["C1", "C2"]          # 对应任务验收标准的编号；没写的检查只当通用检查
+    viewports: [375, 1280]
+  - id: api-health
+    kind: http
+    request: "GET /api/checkin/today"
+    expect: {status: 200, json_has: ["avatar_url"]}
+screenshots:
+  - {name: checkin, url: "/checkin", viewports: [375], states: [empty, loaded, error]}
+pre_merge: [unit, api-health]        # 合并前重跑的子集
+```
+
+### 6.2 验收运行的流程
+
+1. 构建一次，然后启动服务。
+2. 跑确定性检查：脚本、HTTP 和 Playwright。这一步不花 token。
+3. **对比基线**：同一个基线 commit 加同一份配方，基线结果只跑一次，之后缓存。基线上就已经失败的检查，结果记为 `baseline_fail`，单独列出来，不算在这次改动头上。
+4. **对比设计稿**（如果有原型）：先用 Playwright 在原型和实现上取同样的关键元素和状态，做确定性比较。再把同一视口下的两张截图并排存为产物。
+5. **LLM 判定**：只在两种情况下才调用：
+   - 某条验收标准没有对应的检查
+   - 某项检查失败，需要解释原因
+   
+   LLM 只拿到失败摘要和相关截图。它的输出只用来**解释失败原因**。验收能不能通过，由确定性检查决定。没有对应检查的那条标准，LLM 的判定只能记成「建议通过」，同时记一条欠账。
+6. 输出结构化结果：每条验收标准的状态，加上一句话结论，例如「12 项通过，1 项基线失败」。打回时，开发 bot 收到的是这份结果，不是对话记录。
+
+**校准**：你在里程碑验收时推翻的判定，会存成校准样本。每次更新验收 bot 的 prompt 之前，先拿这些样本回放一遍。
+
+## 7. PM bot
+
+### 7.1 什么时候调用 PM（LLM）
+
+| 触发 | 调用 PM 吗 |
+|---|---|
+| 你在 PM 对话里发消息 | 调用 |
+| 有新需求进入分诊 | 调用 |
+| 原型通过了，要拆成开发任务 | 调用 |
+| spike 结束，要整理选项 | 调用 |
+| 任务完成，要回报给你 | 不调用。由模板生成卡片；只有你追问时才调用 |
+| 验收失败、打回、超时、额度、调度 | 不调用。全部由规则处理 |
+| 每日简报 | 用模板汇总数据，再调用一次便宜模型写成一段话（可以关闭） |
+| 每周复盘，提出纠偏规则 | 每周调用一次 |
+
+### 7.2 每次调用的上下文（scope §7）
+
+```
+[固定前缀]   角色 + 规则 + 方向（direction.md 摘要）+ 已接受的纠偏规则标题    ← 可以命中 prompt cache
+[状态快照]   进行中的任务、等你处理的事项、未结决策、约束原话、最近的进度日志  ← 从数据库渲染
+[滚动摘要]   pm_state.summary（约 1–2k token）
+[最近消息]   最近 10–20 条
+[工具]       见下表
+```
+
+**工具**（PM 只能通过工具改动状态）：
+
+| 工具 | 作用 |
+|---|---|
+| `list_tasks` / `get_task` / `get_run_result` | 读取 |
+| `read_knowledge(id)` / `search_knowledge(q)` | 读规范、决策全文 |
+| `create_requirement` / `create_tasks` | 分诊、拆分任务（附验收标准和 areas） |
+| `request_design(task)` / `start_spike(...)` | 让任务进入设计环节，或者发起一次 spike |
+| `record_constraint(原话)` / `record_idea` | 先抽取，再摘要 |
+| `ask_decision(question, options, recommendation)` | 发起一项决策，交给你选 |
+| `propose_knowledge(kind, path, content)` | 提议更新规范、设计规范或规则，等你确认 |
+| `propose_setting(key, value)` | 提议修改项目设置（例如「验收放到 Mac 上」），等你确认后生效 |
+| `reply(text)` | 回复你 |
+
+「先抽取，再摘要」体现在两处：PM 在同一次调用里通过 `record_*` 和 `ask_decision` 这类工具，把约束和决策写进表里。摘要器只处理剩下的内容。
+
+### 7.3 派工说明（交给开发、设计、验收 bot）
+
+派工说明由模板渲染（Template 扩展位），内容是固定的这几块：
+
+```
+任务：标题、背景（需求原文和 PM 的说明）
+验收标准：C1…Cn（EARS 句式）
+设计稿：prototype/（如果有）以及设计规范
+相关规范：按 areas 匹配，在篇幅预算内给全文，超出部分只列标题（沿用 AEL context 的排序和预算）
+约束：项目里的约束原话 + 相关的纠偏规则
+环境：怎么构建、怎么启动、坑点（来自环境配方）
+回报方式：cadora run note/ask/done；只改任务分支；不要发确认类消息
+上一次的失败报告（如果这是一次打回后的运行）
+```
+
+### 7.4 滚动摘要
+
+满足以下任一条件时触发后台重写：未摘要的消息超过 30 条、有任务或决策关闭、到了每日简报的时间。
+
+- 重写由 Provider 里配置的「便宜模型」完成。输入是旧摘要、新消息和状态快照，输出新摘要。
+- 输出中如果出现决策或约束，要回头核对：表里没有的，转成一个提议给你确认，摘要本身不承载这类信息。
+
+### 7.5 收件箱 bot
+
+- **平时不调用 LLM**：收件箱只是一个查询视图，内容包括各项目等你处理的原型、合并、决策、欠账，以及额度告警、空间离线。每一条都带有能直接执行的操作。
+- **你和它对话时**才调用 LLM。它能用跨项目的只读工具。需要动具体项目的事，它会转给对应项目的 PM，比如：「已转给项目A的 PM：……」。
+
+## 8. 设计 bot
+
+1. 设计运行拿到的输入：需求、设计规范、现有页面的截图（可选，由验收配方里的 screenshots 现截）。
+2. 产出写进运行目录的 `prototype/`，包括 `index.html`（可交互）和 `notes.md`（设计说明，以及对设计规范的更新提议）。
+3. 执行器在同一个空间上，用 Playwright 对原型截关键状态的图，然后连同原型一起上传。
+4. 控制面通过 `/proto/<id>/` 提供原型预览。原型放在 sandbox iframe 里，并设置严格的 CSP，避免原型里的脚本碰到控制面的 Cookie。
+5. 你在手机上看原型，可以点「通过」，或者写修改意见（会触发新一版原型）。通过后：
+   - PM 把它拆成开发任务。
+   - notes.md 里的设计规范更新提议进入知识提案。
+
+## 9. 扩展位和插件
+
+### 9.1 Go 接口（内置和插件共用）
+
+```go
+type Engine interface {
+    Describe() EngineInfo                               // 名称、支持的模型、能力
+    Detect(ctx context.Context) Availability            // 是否安装、是否登录
+    Start(ctx context.Context, inv Invocation) (Session, error)
+}
+type Session interface {
+    Events() <-chan EngineEvent // text / tool / usage / quota_exhausted{reset_at} / error
+    Wait() (EngineResult, error)
+    Cancel() error
+}
+
+type Verifier interface {
+    Kind() string                                        // script / http / playwright / llm / …
+    Run(ctx context.Context, step Step, env VerifyEnv) StepResult
+}
+
+type Provider interface {     // OpenAI 兼容的对话接口 + 工具调用
+    Chat(ctx context.Context, req ChatRequest) (ChatResponse, error)
+}
+type Channel interface {
+    Start(ctx context.Context, in chan<- Inbound) error  // 外部消息进入
+    Send(ctx context.Context, out Outbound) error        // 文本、卡片、按钮
+}
+type Notifier interface { Notify(ctx context.Context, n Notice) error }
+type Policy   interface { Plan(s Snapshot) []Assignment }
+type Template interface { Render(kind string, data any) (string, error) }
+```
+
+扩展位分别跑在哪一侧：Engine 和 Verifier 跑在**空间**上；Provider、Channel、Notifier、Policy、Template 跑在**控制面**上。
+
+### 9.2 外部插件
+
+- **清单** `plugin.json`：
+
+```json
+{
+  "name": "engine-gemini", "version": "0.1.0",
+  "slot": "engine", "side": "space",
+  "protocol": 1,
+  "command": ["./engine-gemini"],
+  "permissions": {"network": true, "secrets": ["GEMINI_API_KEY"]},
+  "config_schema": {"type": "object", "properties": {"model": {"type": "string"}}}
+}
+```
+
+- **协议**：JSON-RPC 2.0 over stdio，消息用 `Content-Length` 分帧（同 LSP）。
+  - 握手：`initialize{protocol, config, grants}` 返回 `{protocol, capabilities}`。协议版本不兼容时拒绝加载，并把原因展示给你。
+  - 方法名按扩展位分组，和 Go 接口一一对应。例如 `engine.detect`、`engine.start`、`engine.cancel`；`engine.event` 是插件发给宿主的通知。最后用 `shutdown` 结束。
+  - 方法名里不出现产品名。
+- **宿主**：`internal/plugin` 为每个插件包一层适配器，让它实现上面的 Go 接口，所以对调用方来说，内置实现和插件没有区别。插件进程崩溃后会自动重启，重启有次数上限；超过上限就把这个插件标为不可用，并在收件箱里提示你。
+- **安装**：`cadora plugin add <路径|git URL>`，安装到数据目录的 `plugins/` 下。插件属于空间侧时，由控制面把它下发到相关空间，或者你在空间上单独安装。
+- **MVP 验证**：要有一个示例 Engine 插件，用脚本模拟一个 agent，从安装到运行完整跑通。
+
+## 10. 额度和预算
+
+- 各个引擎适配器负责把 CLI 的输出归类成 `quota_exhausted{reset_at}`。各家 CLI 的具体报错格式，要在实现阶段对照实际输出整理。识别不出 reset_at 时，默认等 1 小时，再用一次很小的试探运行确认额度是否恢复。
+- 预算有三个层级：
+  - **任务上限**：最多几次运行、总时长、费用。
+  - **bot 每天的上限**。
+  - **项目每天的上限**。
+  
+  超出上限时返回 Stop，任务进入 parked，同时生成一项决策：加预算还是取消。
+- 用量统计：PM 和收件箱用 Provider，Provider 返回的 usage 记成费用；Engine 能拿到 usage 就记 token，拿不到就只记次数和时长。
+
+## 11. 界面（React + Vite，PWA）
+
+| 路由 | 页面 |
+|---|---|
+| `/` | 首页 bot 列表：收件箱、各项目的 PM、各项目组；带未读数和待处理数 |
+| `/inbox` | 收件箱：上面是可以直接操作的待办列表，下面是和收件箱 bot 的对话 |
+| `/p/:id/pm` | 你和 PM 的对话（文本消息加卡片） |
+| `/p/:id/group` | 项目组：bot 卡片条 → 任务看板 → 时间线 |
+| `/p/:id/task/:tid` | 任务详情：验收标准、运行记录、检查结果、截图对比、原型、决策 |
+| `/p/:id/settings` | 项目设置：bot、空间分配、流程设置、预算 |
+| `/spaces` | 空间：是否在线、探测结果、槽位、标签、邀请命令 |
+| `/settings` | Provider、插件、密钥、通知 |
+| `/proto/:id/` | 原型预览（sandbox） |
+
+- 实时更新用 SSE，一条连接按订阅的对话和项目接收推送。收到推送后，让 TanStack Query 里对应的缓存失效并重新拉取。
+- 移动端优先：卡片上的操作按钮放在拇指够得到的位置；一屏内就能看完里程碑清单并逐条确认。
+
+### 11.1 前端技术栈
+
+选 React 的理由：Cadora 自己就要靠 agent 来开发，而 LLM 写得最稳的前端组合就是 React + Tailwind + shadcn/ui。开源社区里能参与贡献的人也更多。放弃 AEL 的 Vue 组件，损失很小。
+
+| 用途 | 选型 | 说明 |
+|---|---|---|
+| UI 组件 | shadcn/ui（底层 Radix UI） | 组件代码复制进仓库，想改就改 |
+| 样式 | Tailwind CSS v4 | 设计规范里的颜色、间距等变量做成 CSS 变量，明暗两套主题 |
+| 图标 | Lucide React | 按需引入 |
+| 路由 | TanStack Router | 类型安全；每个路由按需加载代码 |
+| 数据请求 | TanStack Query | 服务端状态的唯一来源，SSE 推送时让缓存失效 |
+| 客户端状态 | Zustand | 只放纯界面状态：当前选中的 bot、抽屉开关、草稿 |
+| 表单 | react-hook-form + zod | 用于设置页、bot 配置、验收标准编辑 |
+| 动画 | Motion | 只用在必要的转场和反馈上，按需加载 |
+| 长列表 | TanStack Virtual | 时间线、运行日志 |
+| Markdown | react-markdown | 用于 PM 消息、规范、决策 |
+| 提示 | sonner | shadcn 默认的 toast 组件 |
+| 拖拽 | dnd-kit | 只用来调整任务优先级和顺序。**不能靠拖拽改任务状态**：状态只能由状态机推进 |
+| 分栏布局 | react-resizable-panels | 只在桌面宽屏上使用（比如左边群聊、右边任务详情）；手机上不分栏 |
+| 图表 | Recharts | 用于用量和花费统计；页面打开时才加载 |
+| PWA | vite-plugin-pwa | 生成 manifest 和 service worker |
+| 多语言 | i18next | 开源要面向中英文用户；文案从第一天起就不硬编码 |
+| 测试 | Vitest + Playwright | Playwright 同时用于 Cadora 自己的端到端测试 |
+
+**不用 Magic UI 和 Aceternity UI。** 它们是做落地页用的炫技组件，动画重、体积大、耗电。放在手机上频繁打开的工作台里，只会拖慢速度、分散注意力。以后做官网或落地页时再用。
+
+**体积预算**：首屏 JS 压缩后不超过约 200KB，其余页面按路由拆分、按需加载。CI 检查体积，超出预算就报警。
+
+## 12. 从 AEL 复用
+
+| AEL 里的部分 | 做法 | 说明 |
+|---|---|---|
+| `internal/kb`（方向、规范、paths 匹配、lint） | **演进**成 `knowledge` | 加上 design、rules、recipes 三类；保留 front matter 和 paths 的规则 |
+| `ael context` 的排序和篇幅预算 | **搬过来** | 派工说明里「相关规范」那一块就用它 |
+| `hub` 的知识快照和提案 | **改造** | 快照机制保留；写回改为走 git 运行（§2.4） |
+| `hub/auth`（会话、token 只存哈希） | **搬过来** | 加上空间 token 和运行 token |
+| `release`（签名清单、升级） | **搬过来** | 名字改为从 brand 包读取 |
+| `task`（状态机、领取、退回计数） | **只借概念** | 状态机重写：去掉领取和到期，加上 parked 和自动出口 |
+| 看板前端（Vue 3） | **不用** | 前端改用 React（§11.1），只借用页面上的交互经验 |
+| `migrate` | **不用** | |
+
+## 13. 实施顺序
+
+每个阶段结束时都要有能跑起来的东西：
+
+| 阶段 | 内容 | 能演示什么 |
+|---|---|---|
+| M0 骨架 | brand、store、server、认证、Web 外壳、首页 | 能登录，能看到空的首页 |
+| M1 空间和运行 | 节点协议、join、执行器、worktree、claude/codex 引擎、日志流 | 手动建一个任务，在 VPS 上跑出一个提交 |
+| M2 流程 | 状态机、四种检查结果、超时出口、调度器、合并队列 | 任务自动走完开发、验收（脚本）和合并 |
+| M3 PM 和对话 | Provider、PM 工具、context 组装、项目组时间线、收件箱 | 在手机上说一句话，任务就跑起来了 |
+| M4 验收 | 验收配方、Playwright、基线、产物、LLM 解释失败 | 「12 项通过」加上截图 |
+| M5 设计 | 设计 bot、原型预览、确认关口、按设计稿验收 | 带界面改动的需求完整走通 |
+| M6 额度和预算 | 额度识别、挂起后续跑、备用引擎、预算 | 额度用尽后能自动续跑 |
+| M7 插件 | 插件宿主、协议、示例 Engine 插件 | 外部插件从安装到运行跑通 |
+| M8 吃自己的狗粮 | 接入 companion-chat，Mac 作为空间 | scope §14 的验收标准全部满足 |
+
+## 14. 待定的设计问题
+
+1. ~~前端框架~~：已定为 React，技术栈见 §11.1。
+2. 各家 CLI 的无头调用方式和额度报错格式（`claude -p --output-format stream-json`、`codex exec --json`、`opencode run`），要在 M1 对照当前版本逐一确认。
+3. 空间侧的插件，是由控制面下发，还是在每个空间上手动安装？倾向第一版手动安装，因为下发涉及签名和平台差异。
+4. 合并方式选 PR 时，需要 GitHub token。这个 token 放在控制面还是空间上？倾向放在空间上：合并运行在空间上执行，控制面就继续不碰 git 凭据。
+5. 原型预览要不要用独立的源（子域名）来隔离？sandbox iframe 加 CSP 对单用户够用；以后做 SaaS 时再改成独立的源。
+6. 用一个 SQLite 文件还是像 AEL 那样分成两个？倾向用一个文件，开 WAL 模式。
