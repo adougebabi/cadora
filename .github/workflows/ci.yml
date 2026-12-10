@@ -1,6 +1,6 @@
 name: CI
 
-# Pull requests run it here; pushes to main and release tags run it through docker.yml before publishing.
+# Pull requests (to dev or main) run it here; pushes to dev and release tags run it through docker.yml before publishing.
 on:
   pull_request:
   workflow_call:

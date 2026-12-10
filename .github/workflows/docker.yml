@@ -1,11 +1,12 @@
 name: Docker image
 
 # Publishes the control plane image to Docker Hub after the full CI passes on the same commit.
-#   tag v1.2.3  → :1.2.3, :1.2, :latest
-#   push to main → :edge (the newest merged code, for trying things out; not for production)
+#   push to dev       → :dev, :dev-<short sha>   development image (the newest merged work; not for production)
+#   tag v1.2.3 on main → :1.2.3, :1.2, :latest    release image
+# Work goes feature branch → PR to dev; a release is a PR from dev to main, then a vX.Y.Z tag on main.
 on:
   push:
-    branches: [main]
+    branches: [dev]
     tags: ['v*.*.*']
   workflow_dispatch:
 
@@ -24,16 +25,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Only main and version tags on main publish
+      - name: Only dev and version tags on main publish
         run: |
           case "$GITHUB_REF" in
-            refs/heads/main) exit 0 ;;
+            refs/heads/dev) exit 0 ;;
             refs/tags/*)
               echo "$GITHUB_REF_NAME" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::Tag must look like v1.2.3"; exit 1; }
               git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::Release tags must point at a commit on main"; exit 1; }
               ;;
             *)
-              echo "::error::Images are published from main (:edge) or a vX.Y.Z tag on main, not from $GITHUB_REF. Branches are checked by the PR's CI."
+              echo "::error::Images are published from dev (:dev) or a vX.Y.Z tag on main, not from $GITHUB_REF. Other branches are checked by the PR's CI."
               exit 1 ;;
           esac
 
@@ -61,7 +62,8 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable=${{ github.ref_type == 'tag' }}
-            type=edge,branch=main
+            type=raw,value=dev,enable=${{ github.ref == 'refs/heads/dev' }}
+            type=sha,prefix=dev-,enable=${{ github.ref == 'refs/heads/dev' }}
           labels: |
             org.opencontainers.image.title=Cadora
             org.opencontainers.image.description=AI project team (PM, design, dev, verify) on your own machines, run from your phone
@@ -78,7 +80,7 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: VERSION=${{ github.ref_type == 'tag' && github.ref_name || format('edge-{0}', github.sha) }}
+          build-args: VERSION=${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.sha) }}
           provenance: mode=max
           sbom: true
           cache-from: type=gha

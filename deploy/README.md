@@ -8,7 +8,7 @@
 |---|---|
 | `0.1.0`、`0.1` | 正式版本，生产用这个 |
 | `latest` | 最新的正式版本 |
-| `edge` | main 上最新合并的代码，试用，不保证稳定 |
+| `dev`、`dev-<提交>` | 开发镜像：dev 分支上最新合并的代码，试用，不保证稳定 |
 
 ```sh
 mkdir cadora && cd cadora
@@ -31,6 +31,8 @@ printf '%s\n' '一个够长的密码' | docker compose exec -T cadora cadora use
 
 ## 发布流程（维护者）
 
-1. 改动走分支和 PR，CI（格式、vet、全部测试、前端构建、镜像构建）通过后合并到 main；main 自动发布 `edge`。
-2. 发正式版本：在 main 上打 `vX.Y.Z` 标签并推送。工作流会先在这个提交上再跑一遍 CI，确认标签在 main 上，然后构建多架构镜像推到 Docker Hub（`X.Y.Z`、`X.Y`、`latest`），附带 SBOM 和构建来源证明。
+分支：`dev` 是开发分支，`main` 是发布分支，两个都只接受 PR（在 GitHub 上开分支保护，要求 CI 通过）。
+
+1. 日常改动：从 `dev` 拉功能分支，PR 合回 `dev`。CI（格式、vet、全部测试、前端构建、镜像构建）通过才能合并；合并后自动发布开发镜像 `dev`、`dev-<提交>`。
+2. 发正式版本：从 `dev` 向 `main` 提 PR，合并后在 main 上打 `vX.Y.Z` 标签并推送。工作流会先在这个提交上再跑一遍 CI，确认标签在 main 上，然后构建多架构镜像推到 Docker Hub（`X.Y.Z`、`X.Y`、`latest`），附带 SBOM 和构建来源证明。
 3. 需要的仓库 Secrets：`DOCKER_HUB_USERNAME`、`DOCKER_HUB_ACCESS_TOKEN`（Docker Hub 的 Access Token，权限 Read & Write）。
