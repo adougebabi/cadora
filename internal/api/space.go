@@ -144,15 +144,11 @@ func (s *Server) webSpaceRoutes(a func(string, handler)) {
 		return ok(s.Store.AssignSpace(r.PathValue("p"), r.PathValue("s")))
 	})
 	a("POST /api/v1/projects/{p}/tasks", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
-		var in struct {
-			Title string `json:"title"`
-			Brief string `json:"brief"`
-			Bot   string `json:"bot"`
-		}
+		var in store.NewTask
 		if err := decode(r, &in, 64<<10); err != nil {
 			return nil, err
 		}
-		return s.Store.CreateTask(r.PathValue("p"), in.Title, in.Brief, in.Bot)
+		return s.Store.CreateTask(r.PathValue("p"), in)
 	})
 	a("GET /api/v1/runs/{id}/log", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		lines, err := s.Store.RunLog(r.PathValue("id"), 400)

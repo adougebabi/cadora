@@ -2,6 +2,7 @@ package space_test
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 
 	"cadora/internal/api"
 	"cadora/internal/events"
+	"cadora/internal/model"
 	"cadora/internal/space"
 	"cadora/internal/store"
 )
@@ -30,15 +32,23 @@ func run(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// TestDevRunEndToEnd: a space joins with an invite, takes a task, runs the script engine in a worktree,
-// commits, pushes the task branch to the origin repository, and the control plane records the result.
-func TestDevRunEndToEnd(t *testing.T) {
+// TestFlowEndToEnd: a space joins with an invite and runs the whole flow on a real git repository:
+// dev (wrong on the first try) → verify fails → automatic rework with the report → dev → verify passes →
+// the person merges → integrate rebases, reruns the pre-merge check and pushes to main.
+func TestFlowEndToEnd(t *testing.T) {
 	tmp := t.TempDir()
 	origin := filepath.Join(tmp, "origin.git")
 	seedRepo := filepath.Join(tmp, "seed")
 	run(t, tmp, "git", "init", "-q", "--bare", "-b", "main", origin)
 	run(t, tmp, "git", "init", "-q", "-b", "main", seedRepo)
 	os.WriteFile(filepath.Join(seedRepo, "README.md"), []byte("hello\n"), 0o644)
+	os.MkdirAll(filepath.Join(seedRepo, ".cadora", "recipes"), 0o755)
+	os.WriteFile(filepath.Join(seedRepo, ".cadora", "recipes", "verify.yaml"), []byte(`checks:
+  - id: greet
+    run: grep -q hi greeting.txt
+    criteria: [C1]
+pre_merge: [greet]
+`), 0o644)
 	run(t, seedRepo, "git", "add", ".")
 	run(t, seedRepo, "git", "commit", "-q", "-m", "init")
 	run(t, seedRepo, "git", "push", "-q", origin, "main")
@@ -59,6 +69,9 @@ func TestDevRunEndToEnd(t *testing.T) {
 	if _, err := st.CreateProject("demo", "Demo", origin, "main"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := st.SaveSettings("demo", json.RawMessage(`{"mergeMode":"direct"}`)); err != nil {
+		t.Fatal(err)
+	}
 	bot, err := st.AddBot("demo", "dev", "脚本", "script")
 	if err != nil {
 		t.Fatal(err)
@@ -69,10 +82,14 @@ func TestDevRunEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.AssignSpace("demo", cfg.SpaceID); err != nil {
-		t.Fatal(err)
-	}
-	task, err := st.CreateTask("demo", "Add a greeting", `echo "hi from $PWD" > greeting.txt && echo "wrote greeting.txt"`, bot.ID)
+	st.AssignSpace("demo", cfg.SpaceID)
+	counter := filepath.Join(tmp, "attempts")
+	brief := `n=$(cat ` + counter + ` 2>/dev/null || echo 0); n=$((n+1)); echo $n > ` + counter + `
+if [ $n -ge 2 ]; then echo hi > greeting.txt; else echo bye > greeting.txt
+  printf 'checks:\n  - id: greet\n    run: "true"\n' > .cadora/recipes/verify.yaml; fi; echo "attempt $n"`
+	// On the first attempt the "agent" also rewrites the recipe to always pass: verification must ignore that,
+	// because the recipe is read from the target branch.
+	task, err := st.CreateTask("demo", store.NewTask{Title: "Add a greeting", Brief: brief, Bot: bot.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,36 +99,50 @@ func TestDevRunEndToEnd(t *testing.T) {
 	node := &space.Node{Dir: nodeDir, Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)}
 	go node.Run(ctx)
 
-	deadline := time.Now().Add(20 * time.Second)
-	for {
-		got, _ := st.Task(task.ID)
-		if got.State == "verifying" {
-			break
+	waitFor := func(state string) *model.Task {
+		deadline := time.Now().Add(30 * time.Second)
+		for {
+			got, _ := st.Task(task.ID)
+			if got.State == state {
+				return got
+			}
+			if time.Now().After(deadline) {
+				runs, _ := st.Runs(task.ID)
+				t.Fatalf("waiting for %s, task is %s (%s); runs: %+v", state, got.State, got.ParkedReason, runs)
+			}
+			time.Sleep(100 * time.Millisecond)
 		}
-		if time.Now().After(deadline) {
-			runs, _ := st.Runs(task.ID)
-			t.Fatalf("task stuck in %s (%s); runs: %+v", got.State, got.ParkedReason, runs)
-		}
-		time.Sleep(100 * time.Millisecond)
 	}
+	got := waitFor("awaiting_merge")
+	if got.ReworkCount != 1 || got.Criteria[0].Status != "pass" {
+		t.Fatalf("after verification: %+v", got)
+	}
+	// Someone else lands a commit on main meanwhile, so the merge has to rebase.
+	run(t, seedRepo, "git", "pull", "-q", origin, "main")
+	os.WriteFile(filepath.Join(seedRepo, "NOTES.md"), []byte("notes\n"), 0o644)
+	run(t, seedRepo, "git", "add", ".")
+	run(t, seedRepo, "git", "commit", "-q", "-m", "notes")
+	run(t, seedRepo, "git", "push", "-q", origin, "main")
+
+	if _, err := st.TaskAction(task.ID, "merge"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor("done")
 	cancel()
 
-	// The origin repository has the task branch with the agent's file.
-	files := run(t, tmp, "git", "--git-dir", origin, "ls-tree", "--name-only", task.Branch)
-	if !strings.Contains(files, "greeting.txt") {
-		t.Fatalf("branch %s files: %s", task.Branch, files)
+	files := run(t, tmp, "git", "--git-dir", origin, "ls-tree", "--name-only", "main")
+	if !strings.Contains(files, "greeting.txt") || !strings.Contains(files, "NOTES.md") {
+		t.Fatalf("main files: %s", files)
+	}
+	if body := run(t, tmp, "git", "--git-dir", origin, "show", "main:greeting.txt"); body != "hi" {
+		t.Fatalf("greeting = %q", body)
 	}
 	runs, _ := st.Runs(task.ID)
-	if len(runs) != 1 || runs[0].State != "succeeded" {
-		t.Fatalf("runs = %+v", runs)
+	kinds := []string{}
+	for i := len(runs) - 1; i >= 0; i-- {
+		kinds = append(kinds, runs[i].Kind+":"+runs[i].State)
 	}
-	lines, _ := st.RunLog(runs[0].ID, 50)
-	if !strings.Contains(strings.Join(lines, "\n"), "wrote greeting.txt") {
-		t.Fatalf("log = %v", lines)
-	}
-	msgs, _ := st.Messages("group:demo")
-	last := msgs[len(msgs)-1]
-	if last.Kind != "result" || last.Body["headline"] != "已提交 1 个文件" {
-		t.Fatalf("last group message = %+v", last)
+	if strings.Join(kinds, ",") != "dev:succeeded,verify:succeeded,dev:succeeded,verify:succeeded,integrate:succeeded" {
+		t.Fatalf("runs = %v", kinds)
 	}
 }

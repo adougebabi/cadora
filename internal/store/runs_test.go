@@ -43,7 +43,7 @@ func spaceSetup(t *testing.T) (*store.Store, *clock, string, string) {
 
 func TestRunNeedsAssignmentAndSlot(t *testing.T) {
 	s, _, sp, _ := spaceSetup(t)
-	task, err := s.CreateTask("demo", "Fix the header", "echo hi", "demo-dev-1")
+	task, err := s.CreateTask("demo", store.NewTask{Title: "Fix the header", Brief: "echo hi", Bot: "demo-dev-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestRunNeedsAssignmentAndSlot(t *testing.T) {
 	if spec.Repo.Branch != task.Branch || spec.Engine.Key != "claude" || !strings.Contains(spec.Brief, "Fix the header") {
 		t.Fatalf("spec = %+v", spec)
 	}
-	s.CreateTask("demo", "Second", "", "demo-dev-1")
+	s.CreateTask("demo", store.NewTask{Title: "Second", Brief: "", Bot: "demo-dev-1"})
 	if more, _ := s.NextRun(sp); more != nil {
 		t.Fatal("one slot: the second run must wait")
 	}
@@ -74,7 +74,7 @@ func TestRunNeedsAssignmentAndSlot(t *testing.T) {
 func TestRunEventsResultAndCancel(t *testing.T) {
 	s, _, sp, _ := spaceSetup(t)
 	s.AssignSpace("demo", sp)
-	task, _ := s.CreateTask("demo", "Fix", "", "demo-dev-1")
+	task, _ := s.CreateTask("demo", store.NewTask{Title: "Fix", Brief: "", Bot: "demo-dev-1"})
 	spec, _ := s.NextRun(sp)
 	cancel, err := s.RunEvents(sp, spec.RunID, []store.RunEvent{{Kind: "activity", Text: "改 app.tsx"}, {Kind: "log", Text: "line 1"}, {Kind: "log", Text: "line 2"}})
 	if err != nil || cancel {
@@ -102,7 +102,7 @@ func TestRunEventsResultAndCancel(t *testing.T) {
 		t.Fatalf("result card = %+v", last)
 	}
 
-	t2, _ := s.CreateTask("demo", "Another", "", "demo-dev-1")
+	t2, _ := s.CreateTask("demo", store.NewTask{Title: "Another", Brief: "", Bot: "demo-dev-1"})
 	spec2, _ := s.NextRun(sp)
 	if err := s.CancelRun(spec2.RunID); err != nil {
 		t.Fatal(err)
@@ -116,7 +116,7 @@ func TestRunEventsResultAndCancel(t *testing.T) {
 func TestQuotaSuspendsAndResumes(t *testing.T) {
 	s, c, sp, _ := spaceSetup(t)
 	s.AssignSpace("demo", sp)
-	task, _ := s.CreateTask("demo", "Fix", "", "demo-dev-1")
+	task, _ := s.CreateTask("demo", store.NewTask{Title: "Fix", Brief: "", Bot: "demo-dev-1"})
 	spec, _ := s.NextRun(sp)
 	reset := c.t.Add(2 * time.Hour).UnixMilli()
 	if err := s.FinishRun(sp, spec.RunID, store.RunResult{Outcome: "quota", Summary: "usage limit", ResetAt: reset}); err != nil {
@@ -134,7 +134,7 @@ func TestQuotaSuspendsAndResumes(t *testing.T) {
 	if !found {
 		t.Fatal("quota item missing from inbox")
 	}
-	s.CreateTask("demo", "Other", "", "demo-dev-1")
+	s.CreateTask("demo", store.NewTask{Title: "Other", Brief: "", Bot: "demo-dev-1"})
 	if spec, _ := s.NextRun(sp); spec != nil {
 		t.Fatal("no claude runs while the account is limited")
 	}
@@ -155,7 +155,7 @@ func TestQuotaSuspendsAndResumes(t *testing.T) {
 func TestLostRunsRequeueThenStop(t *testing.T) {
 	s, c, sp, _ := spaceSetup(t)
 	s.AssignSpace("demo", sp)
-	task, _ := s.CreateTask("demo", "Fix", "", "demo-dev-1")
+	task, _ := s.CreateTask("demo", store.NewTask{Title: "Fix", Brief: "", Bot: "demo-dev-1"})
 	for attempt := 1; attempt <= store.MaxAttempts; attempt++ {
 		spec, _ := s.NextRun(sp)
 		if spec == nil || spec.Attempt != attempt {

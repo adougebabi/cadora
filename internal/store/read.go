@@ -61,12 +61,12 @@ func (s *Store) Project(id string) (*model.Project, error) {
 
 // ---------- bots ----------
 
-const botCols = "id,project_id,role,name,engine,model,space_id,status,current_task_id,activity,last_seen,cost_today,enabled,avatar,engine_key"
+const botCols = "id,project_id,role,name,engine,model,space_id,status,current_task_id,activity,last_seen,cost_today,enabled,avatar,engine_key,fallback_engine"
 
 func scanBot(sc interface{ Scan(...any) error }) (model.Bot, error) {
 	var b model.Bot
 	var avatar string
-	err := sc.Scan(&b.ID, &b.ProjectID, &b.Role, &b.Name, &b.Engine, &b.Model, &b.SpaceID, &b.Status, &b.CurrentTaskID, &b.Activity, &b.LastSeen, &b.CostToday, &b.Enabled, &avatar, &b.EngineKey)
+	err := sc.Scan(&b.ID, &b.ProjectID, &b.Role, &b.Name, &b.Engine, &b.Model, &b.SpaceID, &b.Status, &b.CurrentTaskID, &b.Activity, &b.LastSeen, &b.CostToday, &b.Enabled, &avatar, &b.EngineKey, &b.FallbackEngine)
 	decodeJSON(avatar, &b.Avatar)
 	return b, err
 }
@@ -108,13 +108,14 @@ func (s *Store) Bot(id string) (*model.Bot, error) {
 
 // ---------- tasks and runs ----------
 
-const taskCols = "id,project_id,kind,title,state,parked_reason,bot_id,criteria,deps,rework_count,branch,milestone,prototype_id,summary,flags,updated,brief"
+const taskCols = "id,project_id,kind,title,state,parked_reason,bot_id,criteria,deps,rework_count,branch,milestone,prototype_id,summary,flags,updated,brief,areas,last_report"
 
 func scanTask(sc interface{ Scan(...any) error }) (model.Task, error) {
 	var t model.Task
-	var criteria, deps, flags string
-	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt, &t.Brief)
-	t.Criteria, t.Deps, t.Flags = []model.Criterion{}, []string{}, []string{}
+	var criteria, deps, flags, areas string
+	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt, &t.Brief, &areas, &t.LastReport)
+	t.Criteria, t.Deps, t.Flags, t.Areas = []model.Criterion{}, []string{}, []string{}, []string{}
+	decodeJSON(areas, &t.Areas)
 	decodeJSON(criteria, &t.Criteria)
 	decodeJSON(deps, &t.Deps)
 	decodeJSON(flags, &t.Flags)
@@ -529,7 +530,7 @@ func (s *Store) clock(ms int64) string {
 }
 
 func (s *Store) Decisions(state string) ([]model.Decision, error) {
-	rows, err := s.db.Query("SELECT id,project_id,task_id,question,options,recommendation,choice,state,created FROM decisions WHERE state=? OR ?='' ORDER BY created", state, state)
+	rows, err := s.db.Query("SELECT id,project_id,task_id,question,options,recommendation,choice,state,created,kind FROM decisions WHERE state=? OR ?='' ORDER BY created", state, state)
 	if err != nil {
 		return nil, err
 	}
@@ -538,7 +539,7 @@ func (s *Store) Decisions(state string) ([]model.Decision, error) {
 	for rows.Next() {
 		var d model.Decision
 		var opts string
-		if err := rows.Scan(&d.ID, &d.ProjectID, &d.TaskID, &d.Question, &opts, &d.Recommendation, &d.Choice, &d.State, &d.CreatedAt); err != nil {
+		if err := rows.Scan(&d.ID, &d.ProjectID, &d.TaskID, &d.Question, &opts, &d.Recommendation, &d.Choice, &d.State, &d.CreatedAt, &d.Kind); err != nil {
 			return nil, err
 		}
 		decodeJSON(opts, &d.Options)

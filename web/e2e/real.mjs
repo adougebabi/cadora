@@ -32,7 +32,7 @@ await expect(mergeCard.waitFor({ state: 'detached', timeout: 5000 }).then(() => 
 await shot('2-inbox-after-merge')
 
 await page.goto(base + '/#/p/cc/group')
-await expect(page.getByText('T-21 已合并').waitFor({ timeout: 5000 }).then(() => true, () => false), 'merge event in group chat')
+await expect(page.getByText('T-21 进入合并队列').waitFor({ timeout: 5000 }).then(() => true, () => false), 'merge event in group chat')
 await shot('3-group')
 
 // A second tab changes data; SSE should refresh this page without reload.

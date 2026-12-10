@@ -114,7 +114,7 @@ func TestReadAndWriteFlow(t *testing.T) {
 	if first["kind"] != "dispatch" || first["to"] != "cc-dev-1" || first["conversationId"] != "group:cc" {
 		t.Fatalf("first group message = %v", first)
 	}
-	if code, body, _ := c.do("POST", "/api/v1/tasks/T-21/actions/merge", ""); code != 200 || body["state"] != "done" {
+	if code, body, _ := c.do("POST", "/api/v1/tasks/T-21/actions/merge", ""); code != 200 || body["state"] != "integrating" {
 		t.Fatalf("merge = %d %v", code, body)
 	}
 	if code, _, _ := c.do("POST", "/api/v1/tasks/T-21/actions/merge", ""); code != 409 {

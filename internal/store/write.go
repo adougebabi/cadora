@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"fmt"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -192,58 +193,121 @@ func (s *Store) SaveSettings(projectID string, patch json.RawMessage) (*model.Pr
 	return s.Project(projectID)
 }
 
-// TaskAction applies a person's action to a task.
-// Interim (M0): states change directly here. M2 replaces this with the flow state machine and its checks.
+// TaskAction applies a person's action to a task through the flow (design §3.3: "人工操作永远可用").
+//   merge  — awaiting_merge → queue the merge (the only way to land code: it must have passed verification)
+//   back   — send it back to the dev bot with the person's note as the report
+//   retry  — run the current step again (parked or stalled tasks)
+//   skip   — skip verification and wait for merge, recorded as a debt
+//   cancel — stop all its runs and cancel the task
+//   approve — design prototypes (awaiting_approval)
 func (s *Store) TaskAction(id, action string) (*model.Task, error) {
 	t, err := s.Task(id)
 	if err != nil {
 		return nil, err
 	}
-	type step struct {
-		from  []string
-		to    string
-		event string
-	}
-	steps := map[string]step{
-		"approve": {[]string{"awaiting_approval"}, "done", "你通过了 " + id + " 的原型"},
-		"merge":   {[]string{"awaiting_merge"}, "done", id + " 已合并"},
-		"back":    {[]string{"awaiting_merge", "verifying", "awaiting_approval"}, "developing", id + " 被你打回"},
-		"retry":   {nil, "ready", id + " 重新排队"},
-		"skip":    {nil, "", ""},
-		"cancel":  {nil, "canceled", id + " 已取消"},
-	}
-	st, ok := steps[action]
-	if !ok || action == "skip" {
-		return nil, fail(400, "INVALID", "unknown or not yet supported action %s", action)
-	}
-	if st.from != nil && !contains(st.from, t.State) {
-		return nil, fail(409, "STATE", "%s is %s; %s is not possible now", id, t.State, action)
-	}
 	if t.State == "done" || t.State == "canceled" {
 		return nil, fail(409, "STATE", "%s is already finished", id)
 	}
-	err = s.write([]string{TopicTasks, TopicMessages, TopicInbox}, func(tx *sql.Tx) error {
-		now := s.now()
-		rework := t.ReworkCount
-		if action == "back" {
-			rework++
+	need := func(states ...string) error {
+		if !contains(states, t.State) {
+			return fail(409, "STATE", "%s is %s; %s is not possible now", id, t.State, action)
 		}
-		if _, err := tx.Exec("UPDATE tasks SET state=?, rework_count=?, parked_reason='', updated=? WHERE id=?", st.to, rework, now, id); err != nil {
+		return nil
+	}
+	err = s.write([]string{TopicTasks, TopicMessages, TopicInbox, TopicBots}, func(tx *sql.Tx) error {
+		now := s.now()
+		p, err := projectTx(tx, t.ProjectID)
+		if err != nil {
 			return err
 		}
-		if action == "approve" {
-			// Tasks that depend on this design are released by the scheduler (M2), not here.
+		f := &flowTx{s: s, tx: tx, now: now, t: t, p: p}
+		switch action {
+		case "merge":
+			if err := need("awaiting_merge"); err != nil {
+				return err
+			}
+			tx.Exec("UPDATE tasks SET state='integrating', updated=? WHERE id=?", now, id)
+			if err := queueRun(tx, now, id, "integrate", "", 1); err != nil {
+				return err
+			}
+			return f.event(id + " 进入合并队列")
+		case "back":
+			if err := need("verifying", "awaiting_merge", "parked"); err != nil {
+				return err
+			}
+			cancelActive(tx, now, id)
+			count := t.ReworkCount + 1
+			report := "你看过之后打回了，请按验收标准重新检查并修改。"
+			tx.Exec("UPDATE tasks SET state='ready', rework_count=?, last_report=?, parked_reason='', updated=? WHERE id=?", count, report, now, id)
+			if err := queueRun(tx, now, id, "dev", t.BotID, 1); err != nil {
+				return err
+			}
+			_, err := insertMessage(tx, now, "group:"+t.ProjectID, "pm", "dispatch", map[string]any{"to": t.BotID, "taskId": id, "title": t.Title, "note": fmt.Sprintf("被你打回（第 %d 次），请重新检查", count), "criteria": len(t.Criteria), "rework": true})
+			return err
+		case "retry":
+			if hasActive(tx, id) {
+				return fail(409, "STATE", "%s already has a run queued or running", id)
+			}
+			kind, bot := "dev", t.BotID
+			var lastKind, lastBot string
+			if tx.QueryRow("SELECT kind, bot_id FROM runs WHERE task_id=? ORDER BY created DESC, id DESC LIMIT 1", id).Scan(&lastKind, &lastBot) == nil && lastKind != "" {
+				kind, bot = lastKind, lastBot
+			}
+			state := map[string]string{"dev": "ready", "verify": "verifying", "integrate": "integrating"}[kind]
+			tx.Exec("UPDATE tasks SET state=?, parked_reason='', updated=? WHERE id=?", state, now, id)
+			closeDecisions(tx, id)
+			if err := queueRun(tx, now, id, kind, bot, 1); err != nil {
+				return err
+			}
+			return f.event(id + " 重新排队")
+		case "skip":
+			if err := need("verifying"); err != nil {
+				return err
+			}
+			cancelActive(tx, now, id)
+			tx.Exec("UPDATE tasks SET state='awaiting_merge', updated=? WHERE id=?", now, id)
+			if err := f.debt("跳过了验收，合并前没有自动检查"); err != nil {
+				return err
+			}
+			return f.event(id + " 跳过验收，等你合并")
+		case "cancel":
+			cancelActive(tx, now, id)
+			closeDecisions(tx, id)
+			tx.Exec("UPDATE tasks SET state='canceled', parked_reason='', updated=? WHERE id=?", now, id)
+			tx.Exec("UPDATE bots SET status='idle', activity='', current_task_id='' WHERE current_task_id=?", id)
+			return f.event(id + " 已取消")
+		case "approve":
+			if err := need("awaiting_approval"); err != nil {
+				return err
+			}
+			tx.Exec("UPDATE tasks SET state='done', updated=? WHERE id=?", now, id)
 			if err := setPrototypeState(tx, id, "approved"); err != nil {
 				return err
 			}
+			return f.event("你通过了 " + id + " 的原型")
 		}
-		_, err := insertMessage(tx, now, "group:"+t.ProjectID, "system", "event", map[string]any{"text": st.event})
-		return err
+		return fail(400, "INVALID", "unknown action %s", action)
 	})
 	if err != nil {
 		return nil, err
 	}
 	return s.Task(id)
+}
+
+func hasActive(tx *sql.Tx, taskID string) bool {
+	var n int
+	tx.QueryRow("SELECT COUNT(*) FROM runs WHERE task_id=? AND state IN ('queued','running')", taskID).Scan(&n)
+	return n > 0
+}
+
+// cancelActive drops queued runs and asks spaces to stop running ones.
+func cancelActive(tx *sql.Tx, now int64, taskID string) {
+	tx.Exec("UPDATE runs SET state='canceled', ended=? WHERE task_id=? AND state='queued'", now, taskID)
+	tx.Exec("UPDATE runs SET cancel=1 WHERE task_id=? AND state='running'", taskID)
+}
+
+func closeDecisions(tx *sql.Tx, taskID string) {
+	tx.Exec("UPDATE decisions SET state='answered', choice='superseded' WHERE task_id=? AND state='open'", taskID)
 }
 
 func contains(list []string, v string) bool {
@@ -289,7 +353,7 @@ func setPrototypeState(tx *sql.Tx, taskID, state string) error {
 func (s *Store) Decide(id, optionID string) (*model.Decision, error) {
 	var d model.Decision
 	var opts string
-	err := s.db.QueryRow("SELECT id,project_id,task_id,question,options,state FROM decisions WHERE id=?", id).Scan(&d.ID, &d.ProjectID, &d.TaskID, &d.Question, &opts, &d.State)
+	err := s.db.QueryRow("SELECT id,project_id,task_id,question,options,state,kind FROM decisions WHERE id=?", id).Scan(&d.ID, &d.ProjectID, &d.TaskID, &d.Question, &opts, &d.State, &d.Kind)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, notFound("decision", id)
 	}
@@ -343,7 +407,48 @@ func (s *Store) Decide(id, optionID string) (*model.Decision, error) {
 		return nil, err
 	}
 	d.Choice, d.State = optionID, "answered"
+	if err := s.applyDecision(d); err != nil {
+		return nil, err
+	}
 	return &d, nil
+}
+
+// applyDecision carries out the person's choice on a flow decision.
+func (s *Store) applyDecision(d model.Decision) error {
+	var kind string
+	s.db.QueryRow("SELECT kind FROM decisions WHERE id=?", d.ID).Scan(&kind)
+	if kind == "" || d.TaskID == "" {
+		return nil // demo or informational decisions only record the choice
+	}
+	switch d.Choice {
+	case "cancel":
+		_, err := s.TaskAction(d.TaskID, "cancel")
+		return err
+	case "retry":
+		_, err := s.TaskAction(d.TaskID, "retry")
+		return err
+	case "continue":
+		return s.write([]string{TopicTasks, TopicMessages}, func(tx *sql.Tx) error {
+			now := s.now()
+			t, err := taskTx(tx, d.TaskID)
+			if err != nil {
+				return err
+			}
+			p, err := projectTx(tx, t.ProjectID)
+			if err != nil {
+				return err
+			}
+			// Two more tries before the cap is reached again.
+			count := max(0, p.Settings.ReworkCap-3)
+			tx.Exec("UPDATE tasks SET state='ready', rework_count=?, parked_reason='', updated=? WHERE id=?", count, now, t.ID)
+			if err := queueRun(tx, now, t.ID, "dev", t.BotID, 1); err != nil {
+				return err
+			}
+			_, err = insertMessage(tx, now, "group:"+t.ProjectID, "pm", "dispatch", map[string]any{"to": t.BotID, "taskId": t.ID, "title": t.Title, "note": "你决定再给 2 次机会，带着上次的失败报告继续修", "criteria": len(t.Criteria), "rework": true})
+			return err
+		})
+	}
+	return nil
 }
 
 // DismissInbox hides an informational inbox item (quota, space, debt reminders).

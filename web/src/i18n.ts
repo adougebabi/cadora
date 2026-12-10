@@ -130,6 +130,7 @@ const zh = {
     minutes: '{{count}} 分钟',
     notFound: '找不到这个任务',
   },
+  runKind: { dev: '开发', verify: '验收', integrate: '合并', design: '设计', spike: '调研' },
   run: { queued: '排队中', running: '运行中', succeeded: '成功', failed: '失败', lost: '失联', suspended: '挂起', canceled: '已取消', log: '日志', noLog: '还没有日志', cancel: '取消运行', canceled_toast: '已请求取消' },
   spaces: {
     title: '空间',

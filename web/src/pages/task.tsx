@@ -42,7 +42,7 @@ export default function TaskPage() {
 function TaskMenu({ task }: { task: Task }) {
   const { t } = useTranslation()
   const act = useTaskAction()
-  const items = ['retry', 'skip', 'reassign', 'cancel'] as const
+  const items = ['retry', 'skip', 'cancel'] as const
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<Button variant="ghost" size="icon-touch" aria-label="更多操作" />}>
@@ -50,7 +50,7 @@ function TaskMenu({ task }: { task: Task }) {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {items.map((a) => (
-          <DropdownMenuItem key={a} className="min-h-11" variant={a === 'cancel' ? 'destructive' : 'default'} onClick={() => act.mutate({ taskId: task.id, action: a }, { onSuccess: () => toast(t('toast.done')) })}>
+          <DropdownMenuItem key={a} className="min-h-11" variant={a === 'cancel' ? 'destructive' : 'default'} onClick={() => act.mutate({ taskId: task.id, action: a }, { onSuccess: () => toast(t('toast.done')), onError: (e) => toast.error(e.message) })}>
             {t(`task.actions.${a}`)}
           </DropdownMenuItem>
         ))}
@@ -177,7 +177,7 @@ function RunRow({ run: r, spaceName }: { run: Run; spaceName?: string }) {
         <div className="pt-1.5"><StatusDot tone={runTone[r.state]} pulse={r.state === 'running'} /></div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="text-[15px] font-medium">{t(`role.${r.kind === 'verify' ? 'verify' : r.kind === 'design' ? 'design' : 'dev'}`)}</span>
+            <span className="text-[15px] font-medium">{t(`runKind.${r.kind}`)}</span>
             {r.state === 'succeeded' ? <span className="text-xs text-muted-foreground">{t('run.succeeded')}</span> : <Pill tone={runTone[r.state]}>{t(`run.${r.state}`)}</Pill>}
             <span className="text-xs text-muted-foreground">
               {r.engine}{spaceName ? ` @ ${spaceName}` : ''}{r.minutes ? ` · ${t('task.minutes', { count: r.minutes })}` : ''}

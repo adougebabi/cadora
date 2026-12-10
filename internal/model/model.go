@@ -36,6 +36,7 @@ type Bot struct {
 	Name          string  `json:"name"`
 	Engine        string  `json:"engine"`
 	EngineKey     string  `json:"engineKey,omitempty"`
+	FallbackEngine string `json:"fallbackEngine,omitempty"`
 	Model         string  `json:"model,omitempty"`
 	SpaceID       string  `json:"spaceId,omitempty"`
 	Status        string  `json:"status"`
@@ -72,6 +73,8 @@ type Task struct {
 	Summary      string      `json:"summary,omitempty"`
 	Flags        []string    `json:"flags"`
 	Brief        string      `json:"brief,omitempty"`
+	Areas        []string    `json:"areas"`
+	LastReport   string      `json:"lastReport,omitempty"`
 }
 
 type Run struct {
@@ -164,6 +167,7 @@ func (m Message) MarshalJSON() ([]byte, error) {
 
 type Decision struct {
 	ID             string   `json:"id"`
+	Kind           string   `json:"kind,omitempty"`
 	ProjectID      string   `json:"projectId"`
 	TaskID         string   `json:"taskId,omitempty"`
 	Question       string   `json:"question"`

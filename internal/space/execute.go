@@ -60,6 +60,12 @@ func (n *Node) execute(parent context.Context, spec store.RunSpec) {
 }
 
 func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) store.RunResult {
+	switch spec.Kind {
+	case "verify":
+		return n.verify(ctx, spec, rep)
+	case "integrate":
+		return n.integrate(ctx, spec, rep)
+	}
 	failed := func(format string, args ...any) store.RunResult {
 		msg := fmt.Sprintf(format, args...)
 		rep.log("错误：" + msg)
@@ -70,7 +76,7 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) store.
 		return failed("这台机器上没有可用的 %s", spec.Engine.Key)
 	}
 	rep.activity("准备工作区")
-	work, base, err := n.prepare(ctx, spec, rep)
+	work, base, err := n.prepare(ctx, spec, rep, false)
 	if err != nil {
 		return failed("准备工作区失败：%v", err)
 	}
@@ -158,7 +164,9 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) store.
 
 // prepare keeps a bare cache of the repository and adds a worktree for this run on the task branch.
 // A rework run continues from the task branch if it was pushed before; otherwise it starts from the target.
-func (n *Node) prepare(ctx context.Context, spec store.RunSpec, rep *reporter) (work, base string, err error) {
+//
+// needBranch (verify, integrate): the task branch must already exist on the origin.
+func (n *Node) prepare(ctx context.Context, spec store.RunSpec, rep *reporter, needBranch bool) (work, base string, err error) {
 	sum := sha256.Sum256([]byte(spec.Repo.URL))
 	cache := filepath.Join(n.Dir, "space", "repos", hex.EncodeToString(sum[:8])+".git")
 	if _, statErr := os.Stat(cache); os.IsNotExist(statErr) {
@@ -176,6 +184,8 @@ func (n *Node) prepare(ctx context.Context, spec store.RunSpec, rep *reporter) (
 	startRef := "origin/" + spec.Repo.Target
 	if _, err := git(ctx, cache, "rev-parse", "--verify", "-q", "origin/"+spec.Repo.Branch); err == nil {
 		startRef = "origin/" + spec.Repo.Branch
+	} else if needBranch {
+		return "", "", fmt.Errorf("任务分支 %s 不存在（开发还没推送过）", spec.Repo.Branch)
 	}
 	base, err = git(ctx, cache, "rev-parse", startRef)
 	if err != nil {
@@ -185,8 +195,17 @@ func (n *Node) prepare(ctx context.Context, spec store.RunSpec, rep *reporter) (
 	work = filepath.Join(n.Dir, "space", "work", spec.RunID)
 	os.RemoveAll(work)
 	git(ctx, cache, "worktree", "prune")
-	if _, err := git(ctx, cache, "worktree", "add", "-q", "-f", "-B", spec.Repo.Branch, work, base); err != nil {
-		return "", "", err
+	if needBranch {
+		// Verify and integrate only read and push: a detached HEAD never fights over the branch.
+		if _, err := git(ctx, cache, "worktree", "add", "-q", "-f", "--detach", work, base); err != nil {
+			return "", "", err
+		}
+	} else {
+		// Earlier runs' worktrees are kept for inspection; release the task branch from them first.
+		releaseBranch(ctx, cache, spec.Repo.Branch)
+		if _, err := git(ctx, cache, "worktree", "add", "-q", "-f", "-B", spec.Repo.Branch, work, base); err != nil {
+			return "", "", err
+		}
 	}
 	// Commits made by the agent or the executor need an identity even on a fresh machine.
 	if name, _ := git(ctx, work, "config", "user.name"); strings.TrimSpace(name) == "" {
@@ -324,3 +343,17 @@ func (r *reporter) loop(ctx context.Context) {
 
 func (r *reporter) stop() { r.once.Do(func() { close(r.done) }) }
 
+
+// releaseBranch detaches any kept worktree that still has the branch checked out.
+func releaseBranch(ctx context.Context, cache, branch string) {
+	out := gitOr(ctx, cache, "worktree", "list", "--porcelain")
+	var path string
+	for _, line := range strings.Split(out, "\n") {
+		if p, ok := strings.CutPrefix(line, "worktree "); ok {
+			path = p
+		}
+		if line == "branch refs/heads/"+branch && path != "" {
+			git(ctx, path, "checkout", "-q", "--detach")
+		}
+	}
+}

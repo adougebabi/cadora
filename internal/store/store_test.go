@@ -82,7 +82,7 @@ func TestTaskActions(t *testing.T) {
 		t.Fatal("merging a task that is still in development must fail")
 	}
 	task, err := s.TaskAction("T-21", "merge")
-	if err != nil || task.State != "done" {
+	if err != nil || task.State != "integrating" {
 		t.Fatalf("merge: %v %+v", err, task)
 	}
 	task, err = s.TaskAction("T-22", "approve")

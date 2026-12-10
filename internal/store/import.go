@@ -61,14 +61,14 @@ func (s *Store) Import(d ImportData) error {
 			if b.EngineKey == "" {
 				b.EngineKey = engineKeyOf(b.Engine)
 			}
-			if _, err := tx.Exec("INSERT INTO bots("+botCols+",position) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-				b.ID, b.ProjectID, b.Role, b.Name, b.Engine, b.Model, b.SpaceID, b.Status, b.CurrentTaskID, b.Activity, b.LastSeen, b.CostToday, b.Enabled, encodeJSON(b.Avatar), b.EngineKey, i); err != nil {
+			if _, err := tx.Exec("INSERT INTO bots("+botCols+",position) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+				b.ID, b.ProjectID, b.Role, b.Name, b.Engine, b.Model, b.SpaceID, b.Status, b.CurrentTaskID, b.Activity, b.LastSeen, b.CostToday, b.Enabled, encodeJSON(b.Avatar), b.EngineKey, b.FallbackEngine, i); err != nil {
 				return err
 			}
 		}
 		for _, t := range d.Tasks {
-			if _, err := tx.Exec("INSERT INTO tasks("+taskCols+") VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-				t.ID, t.ProjectID, t.Kind, t.Title, t.State, t.ParkedReason, t.BotID, encodeJSON(orEmpty(t.Criteria)), encodeJSON(orEmpty(t.Deps)), t.ReworkCount, t.Branch, t.Milestone, t.PrototypeID, t.Summary, encodeJSON(orEmpty(t.Flags)), t.UpdatedAt, t.Brief); err != nil {
+			if _, err := tx.Exec("INSERT INTO tasks("+taskCols+") VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+				t.ID, t.ProjectID, t.Kind, t.Title, t.State, t.ParkedReason, t.BotID, encodeJSON(orEmpty(t.Criteria)), encodeJSON(orEmpty(t.Deps)), t.ReworkCount, t.Branch, t.Milestone, t.PrototypeID, t.Summary, encodeJSON(orEmpty(t.Flags)), t.UpdatedAt, t.Brief, encodeJSON(orEmpty(t.Areas)), t.LastReport); err != nil {
 				return err
 			}
 		}

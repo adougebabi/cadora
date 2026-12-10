@@ -2,7 +2,10 @@ module cadora
 
 go 1.26.11
 
-require modernc.org/sqlite v1.44.3
+require (
+	gopkg.in/yaml.v3 v3.0.1
+	modernc.org/sqlite v1.44.3
+)
 
 require (
 	github.com/dustin/go-humanize v1.0.1 // indirect
