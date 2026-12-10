@@ -1,0 +1,490 @@
+package store
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"path"
+	"sort"
+	"strings"
+	"testing/fstest"
+	"unicode/utf8"
+
+	"cadora/internal/brand"
+	"cadora/internal/knowledge"
+	"cadora/internal/model"
+)
+
+// Knowledge layer (design §2.4): direction, specs, design spec, decisions and correction rules live in the
+// repository under .cadora/. Spaces upload a snapshot of the target branch's knowledge files; PM, briefs
+// and the person read it from here. Changes are proposals the person approves; an approved proposal becomes
+// a knowledge task that commits the files and goes through the normal merge queue.
+
+const (
+	maxKnowledgeFiles = 300
+	maxKnowledgeBytes = 1 << 20
+)
+
+// KnowledgeWant asks a space to refresh a project's knowledge snapshot (sent with the hello answer).
+type KnowledgeWant struct {
+	ProjectID string `json:"projectId"`
+	Repo      string `json:"repo"`
+	Target    string `json:"target"`
+	Have      string `json:"have"` // sha of the snapshot the control plane holds
+}
+
+// KnowledgeRefresh is how often a snapshot is reconfirmed when nothing marked it stale.
+const KnowledgeRefresh = 10 * 60 * 1000
+
+func knowledgeWants(tx *sql.Tx, spaceID string, now int64) []KnowledgeWant {
+	rows, err := tx.Query(`SELECT p.id, p.repo, p.target_branch, p.settings, COALESCE(k.sha,''), COALESCE(k.at,0), COALESCE(k.stale,1)
+		FROM projects p LEFT JOIN knowledge_snapshots k ON k.project_id=p.id`)
+	if err != nil {
+		return nil
+	}
+	type row struct {
+		w        KnowledgeWant
+		settings string
+		at       int64
+		stale    int
+	}
+	var all []row
+	for rows.Next() {
+		var r row
+		rows.Scan(&r.w.ProjectID, &r.w.Repo, &r.w.Target, &r.settings, &r.w.Have, &r.at, &r.stale)
+		all = append(all, r)
+	}
+	rows.Close()
+	out := []KnowledgeWant{}
+	for _, r := range all {
+		var st model.ProjectSettings
+		decodeJSON(r.settings, &st)
+		if r.w.Repo == "" || !spaceAllowed(tx, r.w.ProjectID, spaceID, "dev", st) {
+			continue
+		}
+		if r.stale == 1 || r.w.Have == "" || now-r.at > KnowledgeRefresh {
+			out = append(out, r.w)
+		}
+	}
+	return out
+}
+
+// markKnowledgeStale: the target branch moved, so the snapshot should be refreshed at the next hello.
+func markKnowledgeStale(tx *sql.Tx, projectID string) {
+	tx.Exec("UPDATE knowledge_snapshots SET stale=1 WHERE project_id=?", projectID)
+}
+
+// SaveKnowledge stores a space's snapshot of a project's knowledge at a target-branch commit. With
+// unchanged, the space only confirms the snapshot the control plane already has.
+func (s *Store) SaveKnowledge(spaceID, projectID, sha string, files map[string]string, unchanged bool) error {
+	if len(files) > maxKnowledgeFiles {
+		return fail(413, "TOO_LARGE", "too many knowledge files (%d, at most %d)", len(files), maxKnowledgeFiles)
+	}
+	total := 0
+	for p, c := range files {
+		if !knowledge.IsKnowledgePath(p) {
+			return fail(400, "INVALID", "%s is not a knowledge file", p)
+		}
+		total += len(c)
+	}
+	if total > maxKnowledgeBytes {
+		return fail(413, "TOO_LARGE", "knowledge files are larger than 1 MB")
+	}
+	return s.write([]string{TopicProjects}, func(tx *sql.Tx) error {
+		var st model.ProjectSettings
+		var raw string
+		if err := tx.QueryRow("SELECT settings FROM projects WHERE id=?", projectID).Scan(&raw); err != nil {
+			return notFound("project", projectID)
+		}
+		decodeJSON(raw, &st)
+		if !spaceAllowed(tx, projectID, spaceID, "dev", st) && !spaceAllowed(tx, projectID, spaceID, "verify", st) {
+			return fail(403, "FORBIDDEN", "this space does not work on project %s", projectID)
+		}
+		if unchanged {
+			_, err := tx.Exec("UPDATE knowledge_snapshots SET at=?, stale=0 WHERE project_id=? AND sha=?", s.now(), projectID, sha)
+			return err
+		}
+		if files == nil {
+			files = map[string]string{}
+		}
+		_, err := tx.Exec(`INSERT INTO knowledge_snapshots(project_id,sha,files,at,stale) VALUES(?,?,?,?,0)
+			ON CONFLICT(project_id) DO UPDATE SET sha=excluded.sha, files=excluded.files, at=excluded.at, stale=0`, projectID, sha, encodeJSON(files), s.now())
+		return err
+	})
+}
+
+// Knowledge is a project's parsed knowledge at the last snapshot (an empty base when none arrived yet).
+type Knowledge struct {
+	SHA  string          `json:"sha"`
+	At   int64           `json:"at"`
+	Base *knowledge.Base `json:"-"`
+}
+
+func (s *Store) Knowledge(projectID string) (*Knowledge, error) {
+	var k Knowledge
+	var raw string
+	err := s.db.QueryRow("SELECT sha, files, at FROM knowledge_snapshots WHERE project_id=?", projectID).Scan(&k.SHA, &raw, &k.At)
+	if errors.Is(err, sql.ErrNoRows) {
+		k.Base = &knowledge.Base{Docs: []knowledge.Doc{}, Issues: []knowledge.Issue{}}
+		return &k, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	files := map[string]string{}
+	decodeJSON(raw, &files)
+	fsys := fstest.MapFS{}
+	for p, c := range files {
+		fsys[p] = &fstest.MapFile{Data: []byte(c), Mode: 0o644}
+	}
+	base, err := knowledge.LoadFS(fsys)
+	if err != nil {
+		return nil, err
+	}
+	k.Base = base
+	return &k, nil
+}
+
+func knowledgeTx(tx *sql.Tx, projectID string) *knowledge.Base {
+	var raw string
+	if tx.QueryRow("SELECT files FROM knowledge_snapshots WHERE project_id=?", projectID).Scan(&raw) != nil {
+		return &knowledge.Base{}
+	}
+	files := map[string]string{}
+	decodeJSON(raw, &files)
+	fsys := fstest.MapFS{}
+	for p, c := range files {
+		fsys[p] = &fstest.MapFile{Data: []byte(c), Mode: 0o644}
+	}
+	base, err := knowledge.LoadFS(fsys)
+	if err != nil {
+		return &knowledge.Base{}
+	}
+	return base
+}
+
+// KnowledgeBudget is how much knowledge text a brief may carry in full; the rest is listed by title.
+const KnowledgeBudget = 6000
+
+// knowledgeSection renders the knowledge that applies to a run (design §7.3): correction rules always,
+// design spec for design runs, and specs whose paths match the task's change areas (or that apply
+// everywhere). Full text within the budget, closest first; the rest by title and summary.
+func knowledgeSection(b *knowledge.Base, areas []string, design bool) string {
+	if b == nil || len(b.Docs) == 0 {
+		return ""
+	}
+	type pick struct {
+		doc  knowledge.Doc
+		rank int
+	}
+	var picks []pick
+	for _, d := range b.Docs {
+		if !d.Effective() {
+			continue
+		}
+		isDesign := strings.HasPrefix(d.Path, knowledge.DesignDir+"/")
+		isRule := d.Kind == knowledge.KindCorrection
+		switch {
+		case isRule:
+			picks = append(picks, pick{d, 0})
+		case isDesign && design:
+			picks = append(picks, pick{d, 1})
+		case d.Kind == knowledge.KindSpec && !isDesign && len(d.Paths) > 0 && len(areas) > 0 && knowledge.Overlaps(d.Paths, areas):
+			picks = append(picks, pick{d, 2})
+		case d.Kind == knowledge.KindSpec && !isDesign && len(d.Paths) == 0:
+			picks = append(picks, pick{d, 3})
+		case isDesign && !design:
+			picks = append(picks, pick{d, 4}) // dev runs: the design spec by title, full text if room
+		}
+	}
+	if len(picks) == 0 {
+		return ""
+	}
+	sort.SliceStable(picks, func(i, j int) bool { return picks[i].rank < picks[j].rank })
+	var full, listed []string
+	used := 0
+	for _, p := range picks {
+		body := fmt.Sprintf("### %s（%s）\n%s\n", p.doc.Title, p.doc.Path, p.doc.Body)
+		if used+utf8.RuneCountInString(body) <= KnowledgeBudget {
+			full = append(full, body)
+			used += utf8.RuneCountInString(body)
+		} else {
+			listed = append(listed, fmt.Sprintf("- %s（%s）：%s", p.doc.Title, p.doc.Path, knowledge.Describe(p.doc, 80)))
+		}
+	}
+	var out strings.Builder
+	out.WriteString("## 项目规范（必须遵守）\n")
+	out.WriteString(strings.Join(full, "\n"))
+	if len(listed) > 0 {
+		out.WriteString("\n其他相关规范（需要时在仓库里打开读）：\n" + strings.Join(listed, "\n") + "\n")
+	}
+	return out.String() + "\n"
+}
+
+// ---------- proposals ----------
+
+type Proposal struct {
+	ID        string `json:"id"`
+	ProjectID string `json:"projectId"`
+	Path      string `json:"path"`
+	Title     string `json:"title"` // first heading of the content
+	Kind      string `json:"kind"`  // 方向, 规则, 规范, 设计规范, 决策 (for people)
+	Content   string `json:"content"`
+	Reason    string `json:"reason"`
+	Source    string `json:"source"` // pm, design, person
+	State     string `json:"state"`  // open, approved, rejected, applied
+	TaskID    string `json:"taskId,omitempty"`
+	Created   int64  `json:"created"`
+}
+
+// ProposeKnowledge records a change to a knowledge file for the person to approve. rel is relative to the
+// knowledge directory (e.g. "rules/no-inline-styles.md") or a full path under it.
+func (s *Store) ProposeKnowledge(projectID, rel, content, reason, source string) (*Proposal, error) {
+	if strings.TrimSpace(reason) == "" && source == "person" {
+		reason = "你在知识页里修改"
+	}
+	p := KnowledgePath(rel)
+	if !knowledge.IsKnowledgePath(p) {
+		return nil, fail(400, "INVALID", "%s is not a knowledge file (direction.md, specs/, design/, decisions/, rules/)", p)
+	}
+	content = strings.TrimSpace(content) + "\n"
+	if utf8.RuneCountInString(content) > 20000 {
+		return nil, fail(400, "INVALID", "knowledge file is too long")
+	}
+	if _, err := knowledge.Parse(p, []byte(content)); err != nil {
+		return nil, fail(400, "INVALID", "the proposed file would not be valid: %v", err)
+	}
+	if _, err := s.Project(projectID); err != nil {
+		return nil, err
+	}
+	var out *Proposal
+	err := s.write([]string{TopicInbox, TopicProjects}, func(tx *sql.Tx) error {
+		var err error
+		out, err = insertProposal(tx, s.now(), projectID, p, content, reason, source)
+		return err
+	})
+	return out, err
+}
+
+func insertProposal(tx *sql.Tx, now int64, projectID, p, content, reason, source string) (*Proposal, error) {
+	// A newer proposal for the same file replaces an open one.
+	tx.Exec("UPDATE knowledge_proposals SET state='rejected' WHERE project_id=? AND path=? AND state='open'", projectID, p)
+	id, err := nextFreeID(tx, "proposal", "KP-", "knowledge_proposals")
+	if err != nil {
+		return nil, err
+	}
+	out := &Proposal{ID: id, ProjectID: projectID, Path: p, Content: content, Reason: truncate(reason, 300), Source: source, State: "open", Created: now}
+	out.describe()
+	_, err = tx.Exec("INSERT INTO knowledge_proposals(id,project_id,path,content,reason,source,state,created) VALUES(?,?,?,?,?,?,'open',?)", id, projectID, p, content, out.Reason, source, now)
+	return out, err
+}
+
+// KnowledgePath normalises a path given relative to the knowledge directory.
+func KnowledgePath(rel string) string {
+	p := path.Clean(strings.TrimPrefix(strings.TrimSpace(rel), "/"))
+	if !strings.HasPrefix(p, brand.RepoDir+"/") {
+		p = brand.RepoDir + "/" + p
+	}
+	if !strings.HasSuffix(p, ".md") {
+		p += ".md"
+	}
+	return p
+}
+
+const proposalCols = "id,project_id,path,content,reason,source,state,task_id,created"
+
+func scanProposal(sc interface{ Scan(...any) error }) (Proposal, error) {
+	var p Proposal
+	err := sc.Scan(&p.ID, &p.ProjectID, &p.Path, &p.Content, &p.Reason, &p.Source, &p.State, &p.TaskID, &p.Created)
+	p.describe()
+	return p, err
+}
+
+func (s *Store) Proposal(id string) (*Proposal, error) {
+	p, err := scanProposal(s.db.QueryRow("SELECT "+proposalCols+" FROM knowledge_proposals WHERE id=?", id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, notFound("proposal", id)
+	}
+	return &p, err
+}
+
+func (s *Store) Proposals(state string) ([]Proposal, error) {
+	rows, err := s.db.Query("SELECT "+proposalCols+" FROM knowledge_proposals WHERE state=? OR ?='' ORDER BY created", state, state)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Proposal{}
+	for rows.Next() {
+		p, err := scanProposal(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// ReviewProposal approves (→ a knowledge task that commits the file and waits for merge) or rejects a proposal.
+func (s *Store) ReviewProposal(id string, approve bool) (*Proposal, error) {
+	p, err := s.Proposal(id)
+	if err != nil {
+		return nil, err
+	}
+	if p.State != "open" {
+		return nil, fail(409, "STATE", "proposal %s is already %s", id, p.State)
+	}
+	err = s.write([]string{TopicInbox, TopicTasks, TopicMessages, TopicProjects}, func(tx *sql.Tx) error {
+		now := s.now()
+		if !approve {
+			_, err := tx.Exec("UPDATE knowledge_proposals SET state='rejected' WHERE id=?", id)
+			return err
+		}
+		taskID, err := nextFreeID(tx, "task", "T-", "tasks")
+		if err != nil {
+			return err
+		}
+		title := truncate("写入"+p.Kind+"："+p.Title, 120)
+		if _, err := tx.Exec("INSERT INTO tasks("+taskCols+") VALUES(?,?,'knowledge',?,'ready','','','[]','[]',0,?,'','','','[]',?,?,'[]','','[]')",
+			taskID, p.ProjectID, title, brand.BranchPrefix+taskID, now, p.Reason); err != nil {
+			return err
+		}
+		if err := queueRun(tx, now, taskID, "knowledge", "", 1); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("UPDATE knowledge_proposals SET state='approved', task_id=? WHERE id=?", taskID, id); err != nil {
+			return err
+		}
+		_, err = insertMessage(tx, now, "group:"+p.ProjectID, "system", "event", map[string]any{"text": fmt.Sprintf("你批准了知识提案 %s，%s 会把 %s 提交到仓库", id, taskID, p.Path)})
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.Proposal(id)
+}
+
+// knowledgeWrites returns the approved proposals a knowledge task commits.
+func knowledgeWrites(tx *sql.Tx, taskID string) map[string]string {
+	rows, err := tx.Query("SELECT path, content FROM knowledge_proposals WHERE task_id=?", taskID)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var p, c string
+		rows.Scan(&p, &c)
+		out[p] = c
+	}
+	return out
+}
+
+// designNotesProposal turns the "设计规范更新" part of a design bot's notes into a proposal (design §8).
+func designNotesProposal(notes string) string {
+	i := strings.Index(notes, "设计规范更新")
+	if i < 0 {
+		return ""
+	}
+	rest := notes[i:]
+	if nl := strings.Index(rest, "\n"); nl >= 0 {
+		rest = rest[nl+1:]
+	} else {
+		return ""
+	}
+	// Stop at the next heading of the same or a higher level.
+	var keep []string
+	for _, line := range strings.Split(rest, "\n") {
+		if strings.HasPrefix(line, "# ") || strings.HasPrefix(line, "## ") {
+			break
+		}
+		keep = append(keep, line)
+	}
+	return strings.TrimSpace(strings.Join(keep, "\n"))
+}
+
+// KnowledgeDoc is one knowledge file as the knowledge page shows it.
+type KnowledgeDoc struct {
+	ID      string   `json:"id"`
+	Group   string   `json:"group"` // direction, spec, design, decision, rule
+	Title   string   `json:"title"`
+	Path    string   `json:"path"`
+	Status  string   `json:"status"`
+	Summary string   `json:"summary"`
+	Paths   []string `json:"paths"`
+	Body    string   `json:"body"`
+}
+
+type KnowledgeView struct {
+	SHA       string            `json:"sha"`
+	At        int64             `json:"at"`
+	Docs      []KnowledgeDoc    `json:"docs"`
+	Issues    []knowledge.Issue `json:"issues"`
+	Proposals []Proposal        `json:"proposals"`
+}
+
+func docGroup(d knowledge.Doc) string {
+	switch {
+	case d.Kind == knowledge.KindDirection:
+		return "direction"
+	case strings.HasPrefix(d.Path, knowledge.DesignDir+"/"):
+		return "design"
+	case d.Kind == knowledge.KindCorrection:
+		return "rule"
+	case d.Kind == knowledge.KindDecision:
+		return "decision"
+	}
+	return "spec"
+}
+
+// KnowledgeView is a project's knowledge plus its proposals (open ones and the latest handled).
+func (s *Store) KnowledgeView(projectID string) (*KnowledgeView, error) {
+	if _, err := s.Project(projectID); err != nil {
+		return nil, err
+	}
+	k, err := s.Knowledge(projectID)
+	if err != nil {
+		return nil, err
+	}
+	v := &KnowledgeView{SHA: k.SHA, At: k.At, Docs: []KnowledgeDoc{}, Issues: orEmpty(k.Base.Issues), Proposals: []Proposal{}}
+	if d := k.Base.Direction; d != nil {
+		v.Docs = append(v.Docs, KnowledgeDoc{ID: "direction", Group: "direction", Title: "方向", Path: knowledge.DirectionFile, Status: "current", Paths: []string{}, Body: d.Doc.Body, Summary: knowledge.Describe(d.Doc, 80)})
+	}
+	for _, d := range k.Base.Docs {
+		v.Docs = append(v.Docs, KnowledgeDoc{ID: d.ID, Group: docGroup(d), Title: d.Title, Path: d.Path, Status: d.Status, Summary: knowledge.Describe(d, 80), Paths: orEmpty(d.Paths), Body: d.Body})
+	}
+	rows, err := s.db.Query("SELECT "+proposalCols+" FROM knowledge_proposals WHERE project_id=? ORDER BY state<>'open', created DESC LIMIT 20", projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		p, err := scanProposal(rows)
+		if err != nil {
+			return nil, err
+		}
+		v.Proposals = append(v.Proposals, p)
+	}
+	return v, rows.Err()
+}
+
+// describe fills what people read instead of the file path: its kind and title.
+func (p *Proposal) describe() {
+	rel := strings.TrimPrefix(p.Path, brand.RepoDir+"/")
+	switch {
+	case rel == "direction.md":
+		p.Kind = "方向"
+	case strings.HasPrefix(rel, "rules/"):
+		p.Kind = "规则"
+	case strings.HasPrefix(rel, "design/"):
+		p.Kind = "设计规范"
+	case strings.HasPrefix(rel, "decisions/"):
+		p.Kind = "决策"
+	default:
+		p.Kind = "规范"
+	}
+	p.Title = strings.TrimSuffix(path.Base(rel), ".md")
+	if d, err := knowledge.Parse(p.Path, []byte(p.Content)); err == nil && d.Title != "" {
+		p.Title = d.Title
+	}
+}

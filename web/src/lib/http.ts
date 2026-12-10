@@ -1,5 +1,5 @@
 // Client for the control plane API (/api/v1). Same surface as the mock in src/mock/api.ts.
-import type { Bot, Conversation, InboxItem, Me, Message, Project, ProjectSettings, PrototypeInfo, Run, Space, Spend, Task, Verification } from './types'
+import type { Bot, Conversation, InboxItem, Me, Message, Project, ProjectSettings, PrototypeInfo, Run, Space, Spend, Task, Verification, KnowledgeView, Proposal } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -68,6 +68,9 @@ export const httpApi = {
   saveSettings: (projectId: string, patch: Partial<ProjectSettings>) => call('PATCH', `/projects/${enc(projectId)}/settings`, patch),
   updateBot: (id: string, patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine'>>) => call('PATCH', `/bots/${enc(id)}`, patch),
   spend: (projectId: string) => call<Spend>('GET', `/projects/${enc(projectId)}/spend`),
+  knowledge: (projectId: string) => call<KnowledgeView>('GET', `/projects/${enc(projectId)}/knowledge`),
+  writeKnowledge: (projectId: string, path: string, content: string) => call<Proposal>('POST', `/projects/${enc(projectId)}/knowledge`, { path, content }),
+  reviewProposal: (id: string, verdict: 'approve' | 'reject') => call<Proposal>('POST', `/proposals/${enc(id)}/${verdict}`),
 
   prototypeInfo: (id: string) => call<PrototypeInfo>('GET', `/prototypes/${enc(id)}`),
   feedback: (taskId: string, text: string) => call<Task>('POST', `/tasks/${enc(taskId)}/feedback`, { text }),

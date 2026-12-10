@@ -441,3 +441,86 @@ func pluginTestBuild(t *testing.T, dir string) {
 		t.Fatalf("build plugin: %v %s", err, out)
 	}
 }
+
+// TestKnowledgeFlow: the space sends the repository's knowledge to the control plane, dev briefs carry the
+// rules that apply, and an approved proposal is committed and merged, after which the snapshot refreshes.
+func TestKnowledgeFlow(t *testing.T) {
+	tmp := t.TempDir()
+	origin := filepath.Join(tmp, "origin.git")
+	seedRepo := filepath.Join(tmp, "seed")
+	run(t, tmp, "git", "init", "-q", "--bare", "-b", "main", origin)
+	run(t, tmp, "git", "init", "-q", "-b", "main", seedRepo)
+	os.MkdirAll(filepath.Join(seedRepo, ".cadora", "rules"), 0o755)
+	os.MkdirAll(filepath.Join(seedRepo, ".cadora", "specs"), 0o755)
+	os.WriteFile(filepath.Join(seedRepo, ".cadora", "direction.md"), []byte("# 方向\n\n做一个陪伴聊天应用。\n"), 0o644)
+	os.WriteFile(filepath.Join(seedRepo, ".cadora", "rules", "no-alert.md"), []byte("# 不要用 alert 弹窗\n\n提示一律用页面内的提示条。\n"), 0o644)
+	os.WriteFile(filepath.Join(seedRepo, ".cadora", "specs", "api.md"), []byte("---\npaths: [server/]\n---\n# 接口规范\n\n接口返回 JSON。\n"), 0o644)
+	os.WriteFile(filepath.Join(seedRepo, "README.md"), []byte("hello\n"), 0o644)
+	run(t, seedRepo, "git", "add", ".")
+	run(t, seedRepo, "git", "commit", "-q", "-m", "init")
+	run(t, seedRepo, "git", "push", "-q", origin, "main")
+
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	st.DataDir = filepath.Join(tmp, "control")
+	api.NextPoll = 300 * time.Millisecond
+	srv := httptest.NewServer((&api.Server{Store: st, Events: events.New(), DataDir: st.DataDir}).Handler(nil))
+	defer srv.Close()
+	st.CreateProject("demo", "Demo", origin, "main")
+	st.SaveSettings("demo", []byte(`{"mergeMode":"direct","autoMerge":true}`))
+	code, _ := st.CreateInvite()
+	nodeDir := filepath.Join(tmp, "node")
+	cfg, err := space.Join(nodeDir, srv.URL, code, "laptop", 1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.AssignSpace("demo", cfg.SpaceID)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go (&space.Node{Dir: nodeDir, Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)}).Run(ctx)
+
+	until := func(what string, ok func() bool) {
+		t.Helper()
+		deadline := time.Now().Add(40 * time.Second)
+		for !ok() {
+			if time.Now().After(deadline) {
+				t.Fatalf("timed out waiting for %s", what)
+			}
+			time.Sleep(150 * time.Millisecond)
+		}
+	}
+	until("the first snapshot", func() bool {
+		v, _ := st.KnowledgeView("demo")
+		return v != nil && len(v.Docs) == 3
+	})
+
+	// A dev run's brief carries the rule (always) but not the API spec (its paths do not match).
+	bot, _ := st.AddBot("demo", "dev", "脚本", "script")
+	task, _ := st.CreateTask("demo", store.NewTask{Title: "改首页", Brief: `printf '%s' "$TASK_PROMPT" > brief.txt; echo ok`, Bot: bot.ID, Areas: []string{"web/"}})
+	until("the dev run", func() bool {
+		got, _ := st.Task(task.ID)
+		return got.State == "done" || got.State == "awaiting_merge" || got.State == "parked"
+	})
+	brief := run(t, tmp, "git", "--git-dir", origin, "show", task.Branch+":brief.txt")
+	if !strings.Contains(brief, "不要用 alert 弹窗") || strings.Contains(brief, "接口返回 JSON") {
+		t.Fatalf("brief knowledge section wrong:\n%s", brief)
+	}
+
+	// A proposal, approved, is committed and merged; the snapshot then includes it.
+	p, err := st.ProposeKnowledge("demo", "rules/short-copy", "# 文案要短\n\n按钮文案不超过四个字。", "他说以后都这样", "pm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ReviewProposal(p.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	until("the knowledge file on main", func() bool {
+		out, err := exec.Command("git", "--git-dir", origin, "show", "main:.cadora/rules/short-copy.md").CombinedOutput()
+		return err == nil && strings.Contains(string(out), "按钮文案不超过四个字")
+	})
+	until("the refreshed snapshot", func() bool {
+		v, _ := st.KnowledgeView("demo")
+		return v != nil && len(v.Docs) == 4
+	})
+	cancel()
+}

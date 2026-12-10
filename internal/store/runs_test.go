@@ -176,7 +176,7 @@ func TestLostRunsRequeueThenStop(t *testing.T) {
 			t.Fatalf("silent space should be offline, is %s", x.State)
 		}
 	}
-	kill, err := s.Hello(sp, "dev", store.Detected{Engines: []string{"claude"}}, []string{"R-1"})
+	kill, _, err := s.Hello(sp, "dev", store.Detected{Engines: []string{"claude"}}, []string{"R-1"})
 	if err != nil || len(kill) != 1 {
 		t.Fatalf("hello must ask to kill a run it gave up on: %v %v", err, kill)
 	}

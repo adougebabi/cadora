@@ -93,6 +93,19 @@ func TestQuestionConstraintNoteAndInbox(t *testing.T) {
 	if len(cs) != 1 || cs[0].Text != "不要改动登录页的样式" {
 		t.Fatalf("constraints = %+v", cs)
 	}
+	// A lasting constraint also becomes a rule proposal waiting in the inbox.
+	props, _ := st.Proposals("open")
+	if len(props) != 1 || !strings.HasPrefix(props[0].Path, ".cadora/rules/") || !strings.Contains(props[0].Content, "不要改动登录页的样式") {
+		t.Fatalf("proposals = %+v", props)
+	}
+	items, _ := st.Inbox()
+	found := false
+	for _, it := range items {
+		found = found || (it.Kind == "knowledge" && it.ProposalID == props[0].ID)
+	}
+	if !found {
+		t.Fatalf("the proposal should be in the inbox: %+v", items)
+	}
 	say(t, st, a, "pm:demo", "加一个导出按钮", "")
 	tasks, _ := st.Tasks("demo")
 	var devTask string

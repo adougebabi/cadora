@@ -166,6 +166,21 @@ func (f *flowTx) approvePrototype() error {
 		return fail(409, "STATE", "%s has no prototype to approve", f.t.ID)
 	}
 	f.tx.Exec("UPDATE prototypes SET state='approved' WHERE id=?", f.t.PrototypeID)
+	// Design write-back (design §8): new conventions in the notes become a design-spec proposal.
+	var notesPath string
+	f.tx.QueryRow("SELECT a.path FROM prototypes p JOIN artifacts a ON a.id=p.notes_artifact WHERE p.id=?", f.t.PrototypeID).Scan(&notesPath)
+	if notesPath != "" {
+		if p := notesPath; true {
+			if raw, err := os.ReadFile(p); err == nil && len(raw) <= 64<<10 {
+				if section := designNotesProposal(string(raw)); section != "" {
+					body := fmt.Sprintf("# 设计规范更新（%s）\n\n%s\n", f.t.Title, section)
+					if _, err := insertProposal(f.tx, f.now, f.t.ProjectID, KnowledgePath("design/"+strings.ToLower(f.t.ID)), body, "设计 bot 在 "+f.t.ID+" 定下的新规范", "design"); err != nil {
+						return err
+					}
+				}
+			}
+		}
+	}
 	f.tx.Exec("UPDATE tasks SET state='done', updated=? WHERE id=?", f.now, f.t.ID)
 	if err := setPrototypeState(f.tx, f.t.ID, "approved"); err != nil {
 		return err

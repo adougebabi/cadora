@@ -79,11 +79,22 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 		if err := decode(r, &in, 64<<10); err != nil {
 			return nil, err
 		}
-		kill, err := s.Store.Hello(id, in.Version, in.Detected, in.Running)
+		kill, wants, err := s.Store.Hello(id, in.Version, in.Detected, in.Running)
 		if kill == nil {
 			kill = []string{}
 		}
-		return map[string]any{"kill": kill}, err
+		return map[string]any{"kill": kill, "knowledge": wants}, err
+	}))
+	mux.Handle("POST /space/v1/projects/{p}/knowledge", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
+		var in struct {
+			SHA       string            `json:"sha"`
+			Files     map[string]string `json:"files"`
+			Unchanged bool              `json:"unchanged"`
+		}
+		if err := decode(r, &in, 2<<20); err != nil {
+			return nil, err
+		}
+		return map[string]bool{"ok": true}, s.Store.SaveKnowledge(id, r.PathValue("p"), in.SHA, in.Files, in.Unchanged)
 	}))
 	mux.Handle("POST /space/v1/next", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
 		ctx, cancel := context.WithTimeout(r.Context(), NextPoll)

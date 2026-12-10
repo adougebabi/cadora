@@ -1,5 +1,5 @@
 // Demo scenario: companion-chat is busy, ael is quiet. Every state the UI must show appears at least once.
-import type { Bot, InboxItem, Message, Project, Run, Space, Task } from '@/lib/types'
+import type { Bot, InboxItem, Message, Project, Run, Space, Task, KnowledgeView } from '@/lib/types'
 
 const now = Date.now()
 const min = (n: number) => now - n * 60_000
@@ -155,6 +155,11 @@ export const spaces: Space[] = [
 
 export const inbox: InboxItem[] = [
   {
+    id: 'knowledge:KP-3', kind: 'knowledge', projectId: 'cc', proposalId: 'KP-3', title: 'PM提议新规则：不要用系统弹窗',
+    detail: '你说以后都不要用系统弹窗，写成规则后每次派工都会带上', at: min(40),
+    actions: [{ id: 'reject', label: '不要' }, { id: 'view', label: '看内容' }, { id: 'approve', label: '写入', primary: true }],
+  },
+  {
     id: 'prototype:T-22', kind: 'prototype', projectId: 'cc', taskId: 'T-22', prototypeId: 'P-9', title: 'T-22 收藏功能原型（第 2 版）',
     detail: '阿绘 按你的意见把收藏入口改成了长按菜单', at: min(18),
     actions: [{ id: 'view', label: '查看原型' }, { id: 'approve', label: '通过', primary: true }],
@@ -260,3 +265,32 @@ header{position:sticky;top:0;background:var(--card);border-bottom:1px solid var(
 <div id="empty" class="empty" style="display:none">还没有收藏的消息<br>在聊天里长按一条消息就能收藏<br><button>回到聊天</button></div>
 <script>function show(a){document.getElementById('list').style.display=a?'grid':'none';document.getElementById('empty').style.display=a?'none':'block';document.querySelectorAll('.tab').forEach((t,i)=>t.classList.toggle('on',a?i===0:i===1))}</script>
 </body></html>`
+
+export const knowledge: Record<string, KnowledgeView> = {
+  cc: {
+    sha: '8f3c2a1d', at: min(6), issues: [],
+    docs: [
+      { id: 'direction', group: 'direction', title: '方向', path: '.cadora/direction.md', status: 'current', paths: [], summary: '一个温和、不打扰的陪伴聊天应用',
+        body: '## 目标\n做一个温和、不打扰的陪伴聊天应用：打开就能聊，记得用户说过的事。\n\n## 近期重点\n- 收藏和回看聊天里的重要片段\n- 手机上单手好用\n\n## 不做\n- 社交、广场、排行榜' },
+      { id: 'spec/api', group: 'spec', title: '接口规范', path: '.cadora/specs/api.md', status: 'current', paths: ['server/'], summary: '接口统一返回 JSON，错误带 code 和 message',
+        body: '- 接口统一返回 JSON；错误返回 `{ "error": { "code", "message" } }`\n- 时间一律用毫秒时间戳\n- 列表接口带 `cursor` 分页，不用页码' },
+      { id: 'spec/commit', group: 'spec', title: '提交规范', path: '.cadora/specs/commit.md', status: 'current', paths: [], summary: '提交信息用中文，一个提交只做一件事',
+        body: '- 提交信息用中文，第一行不超过 50 字\n- 一个提交只做一件事；格式化和功能改动分开提交' },
+      { id: 'design/base', group: 'design', title: '基础设计规范', path: '.cadora/design/base.md', status: 'current', paths: [], summary: '主色靛蓝，卡片圆角 12px，触控区域至少 44px',
+        body: '- 主色靛蓝 `#4f46e5`，强调只用主色\n- 卡片圆角 12px，不用分割线，用间距分组\n- 触控区域至少 44×44px\n- 空、加载中、出错三种状态都要设计' },
+      { id: 'design/t-22', group: 'design', title: '设计规范更新（收藏功能）', path: '.cadora/design/t-22.md', status: 'current', paths: [], summary: '长按消息出现操作菜单；收藏用星标',
+        body: '- 长按消息出现操作菜单（收藏、复制、删除）\n- 收藏用星标图标，已收藏为实心' },
+      { id: 'decision/2026-12-02-no-login-wall', group: 'decision', title: '先不做强制登录', path: '.cadora/decisions/2026-12-02-no-login-wall.md', status: 'accepted', paths: [], summary: '第一版不做登录墙，数据先存在本机',
+        body: '第一版不做登录墙，打开即可聊天；数据先存在本机，等有了同步需求再做账号。' },
+      { id: 'rule/keep-copy-short', group: 'rule', title: '按钮文案不超过四个字', path: '.cadora/rules/keep-copy-short.md', status: 'accepted', paths: [], summary: 'T-12 打回过一次：按钮文案太长换行了',
+        body: 'T-12 打回过一次：设置页的按钮文案太长，在 375px 宽下换行了。以后按钮文案不超过四个字。' },
+    ],
+    proposals: [
+      { id: 'KP-3', projectId: 'cc', path: '.cadora/rules/no-alert.md', title: '不要用系统弹窗', kind: '规则', source: 'pm', state: 'open', created: min(40),
+        reason: '你说以后都不要用系统弹窗，写成规则后每次派工都会带上',
+        content: '# 不要用系统弹窗\n\n他在对话里说：「以后都不要用 alert 和 confirm 弹窗」。提示一律用页面内的提示条，确认用底部弹出的面板。\n' },
+      { id: 'KP-2', projectId: 'cc', path: '.cadora/design/t-22.md', title: '设计规范更新（收藏功能）', kind: '设计规范', source: 'design', state: 'approved', taskId: 'T-24', created: min(180),
+        reason: '设计 bot 在 T-22 定下的新规范', content: '# 设计规范更新（收藏功能）\n\n- 长按消息出现操作菜单\n' },
+    ],
+  },
+}

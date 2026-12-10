@@ -522,6 +522,16 @@ func (s *Store) Inbox() ([]model.InboxItem, error) {
 		}
 	}
 
+	if props, err := s.Proposals("open"); err == nil {
+		for _, p := range props {
+			who := map[string]string{"pm": "PM", "design": "设计 bot", "person": "你"}[p.Source]
+			add(model.InboxItem{ID: "knowledge:" + p.ID, Kind: "knowledge", ProjectID: p.ProjectID, ProposalID: p.ID,
+				Title:  fmt.Sprintf("%s提议新%s：%s", firstNonEmpty(who, p.Source), p.Kind, truncate(p.Title, 40)),
+				Detail: firstNonEmpty(p.Reason, truncate(p.Content, 120)), At: p.Created,
+				Actions: []model.Action{{ID: "reject", Label: "不要"}, {ID: "view", Label: "看内容"}, {ID: "approve", Label: "写入", Primary: true}}})
+		}
+	}
+
 	debts, err := s.Debts("open")
 	if err != nil {
 		return nil, err
@@ -541,7 +551,7 @@ func (s *Store) Inbox() ([]model.InboxItem, error) {
 			Actions: []model.Action{{ID: "later", Label: "稍后"}, {ID: "assign", Label: "派给 bot 补上", Primary: true}}})
 	}
 
-	order := map[string]int{"prototype": 0, "merge": 1, "decision": 2, "budget": 3, "quota": 4, "space": 5, "debt": 6}
+	order := map[string]int{"prototype": 0, "merge": 1, "decision": 2, "knowledge": 3, "budget": 4, "quota": 5, "space": 6, "debt": 7}
 	sort.SliceStable(out, func(i, j int) bool { return order[out[i].Kind] < order[out[j].Kind] })
 	return out, nil
 }

@@ -35,6 +35,9 @@ type demo struct {
 	Messages  []message        `json:"messages"`
 	Decisions []model.Decision `json:"decisions"`
 	Debts     []model.Debt     `json:"debts"`
+	// Knowledge: project → knowledge file path → content (as if a space had synced the repository).
+	Knowledge map[string]map[string]string `json:"knowledge"`
+	Proposals []store.Proposal             `json:"proposals"`
 }
 
 // Demo imports the demo scenario into an empty store, with times rebased to now,
@@ -73,7 +76,10 @@ func Demo(s *store.Store, dataDir string) error {
 	for i := range d.Debts {
 		d.Debts[i].CreatedAt = at(d.Debts[i].CreatedAt)
 	}
-	in := store.ImportData{Projects: d.Projects, Spaces: d.Spaces, Bots: d.Bots, Tasks: d.Tasks, Runs: d.Runs, Decisions: d.Decisions, Debts: d.Debts}
+	for i := range d.Proposals {
+		d.Proposals[i].Created = at(d.Proposals[i].Created)
+	}
+	in := store.ImportData{Projects: d.Projects, Spaces: d.Spaces, Bots: d.Bots, Tasks: d.Tasks, Runs: d.Runs, Decisions: d.Decisions, Debts: d.Debts, Knowledge: d.Knowledge, Proposals: d.Proposals}
 	for _, m := range d.Messages {
 		in.Messages = append(in.Messages, model.Message{ID: m.ID, ConversationID: m.ConversationID, Author: m.Author, Kind: m.Kind, At: at(m.At), Body: m.Body})
 	}

@@ -60,6 +60,12 @@ func (t *tools) defs() []provider.Tool {
 			}, "title", "criteria")},
 		}, "tasks")),
 		fn("record_constraint", "原样记下他说的约束（不要……、必须……、以后都……）", obj(map[string]any{"text": map[string]any{"type": "string"}}, "text")),
+		fn("read_knowledge", "读一份项目知识的全文（方向、规范、设计规范、决策、规则）", obj(map[string]any{"id": map[string]any{"type": "string", "description": "知识的 id（如 spec/api、rule/xxx）或路径"}}, "id")),
+		fn("propose_knowledge", "提议新增或修改一份项目知识，他批准后提交到仓库", obj(map[string]any{
+			"path":    map[string]any{"type": "string", "description": "相对知识目录的路径：direction.md、specs/<名>.md、design/<名>.md、decisions/<日期>-<名>.md、rules/<名>.md"},
+			"content": map[string]any{"type": "string", "description": "完整的 markdown 内容，第一行是 # 标题"},
+			"reason":  map[string]any{"type": "string", "description": "一句话说明为什么要写这份"},
+		}, "path", "content", "reason")),
 		fn("ask_decision", "需要他拍板时提一个问题，给 2 到 4 个选项并标出推荐", obj(map[string]any{
 			"question": map[string]any{"type": "string"},
 			"task_id":  map[string]any{"type": "string"},
@@ -182,6 +188,30 @@ func (t *tools) run(name, args string) (string, string) {
 			return fail(err)
 		}
 		return jsonText(c), "记下约束：" + truncate(c.Text, 30)
+	case "read_knowledge":
+		var in struct{ ID string }
+		json.Unmarshal([]byte(args), &in)
+		k, err := t.st.Knowledge(t.projectID)
+		if err != nil {
+			return fail(err)
+		}
+		if in.ID == "direction" && k.Base.Direction != nil {
+			return jsonText(map[string]string{"id": "direction", "body": k.Base.Direction.Doc.Body}), ""
+		}
+		for _, d := range k.Base.Docs {
+			if d.ID == in.ID || d.Path == in.ID || d.Path == store.KnowledgePath(in.ID) {
+				return jsonText(map[string]any{"id": d.ID, "title": d.Title, "status": d.Status, "paths": d.Paths, "body": d.Body}), ""
+			}
+		}
+		return fail(fmt.Errorf("没有 %s", in.ID))
+	case "propose_knowledge":
+		var in struct{ Path, Content, Reason string }
+		json.Unmarshal([]byte(args), &in)
+		p, err := t.st.ProposeKnowledge(t.projectID, in.Path, in.Content, in.Reason, "pm")
+		if err != nil {
+			return fail(err)
+		}
+		return jsonText(map[string]string{"id": p.ID, "path": p.Path, "state": "等他批准"}), fmt.Sprintf("提议新%s：%s", p.Kind, truncate(p.Title, 24))
 	case "ask_decision":
 		var in struct {
 			Question string

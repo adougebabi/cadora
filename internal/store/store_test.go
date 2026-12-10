@@ -46,7 +46,7 @@ func TestDemoImportAndInbox(t *testing.T) {
 	for _, it := range items {
 		kinds = append(kinds, it.Kind)
 	}
-	if got := strings.Join(kinds, ","); got != "prototype,merge,decision,quota,space,debt" {
+	if got := strings.Join(kinds, ","); got != "prototype,merge,decision,knowledge,quota,space,debt" {
 		t.Fatalf("inbox kinds = %s", got)
 	}
 	if err := s.Import(store.ImportData{}); err == nil {
@@ -60,7 +60,7 @@ func TestConversationsPreviewAndUnread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cs) != 5 || cs[0].ID != "inbox" || cs[0].Pending != 6 {
+	if len(cs) != 5 || cs[0].ID != "inbox" || cs[0].Pending != 7 {
 		t.Fatalf("conversations = %+v", cs)
 	}
 	group := cs[2]

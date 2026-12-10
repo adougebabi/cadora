@@ -1,11 +1,11 @@
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { CheckCheck, Eye, GitPullRequest, HelpCircle, NotebookPen, Server, Wallet, Zap } from 'lucide-react'
+import { BookOpen, CheckCheck, Eye, GitPullRequest, HelpCircle, NotebookPen, Server, Wallet, Zap } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EmptyState, ListSkeleton, PageHeader, Pill, QueryView, Section, TimeAgo } from '@/components/common'
 import { Composer, MessageList } from '@/components/chat'
-import { useDecide, useInbox, useMessages, useProjects, useResolveInbox, useTaskAction } from '@/lib/queries'
+import { useDecide, useInbox, useMessages, useProjects, useResolveInbox, useReviewProposal, useTaskAction } from '@/lib/queries'
 import type { InboxItem, InboxKind } from '@/lib/types'
 import type { Tone } from '@/lib/status'
 
@@ -13,6 +13,7 @@ const kindMeta: Record<InboxKind, { tone: Tone; icon: typeof Eye }> = {
   prototype: { tone: 'warning', icon: Eye },
   merge: { tone: 'success', icon: GitPullRequest },
   decision: { tone: 'warning', icon: HelpCircle },
+  knowledge: { tone: 'info', icon: BookOpen },
   budget: { tone: 'warning', icon: Wallet },
   quota: { tone: 'info', icon: Zap },
   space: { tone: 'neutral', icon: Server },
@@ -60,12 +61,19 @@ function InboxCard({ item }: { item: InboxItem }) {
   const act = useTaskAction()
   const decide = useDecide()
   const resolve = useResolveInbox()
+  const review = useReviewProposal()
   const meta = kindMeta[item.kind]
   const Icon = meta.icon
   const project = projects.data?.find((p) => p.id === item.projectId)
-  const busy = act.isPending || decide.isPending || resolve.isPending
+  const busy = act.isPending || decide.isPending || resolve.isPending || review.isPending
 
   const run = (actionId: string) => {
+    if (item.kind === 'knowledge') {
+      if (actionId === 'view' && item.projectId) navigate({ to: '/p/$pid/knowledge', params: { pid: item.projectId } })
+      else if (item.proposalId && (actionId === 'approve' || actionId === 'reject'))
+        review.mutate({ id: item.proposalId, verdict: actionId }, { onSuccess: () => toast.success(actionId === 'approve' ? '已批准，团队会提交到仓库' : '这条不写了') })
+      return
+    }
     if (actionId === 'view') {
       if (item.kind === 'prototype' && item.prototypeId) navigate({ to: '/proto/$protoId', params: { protoId: item.prototypeId }, search: { task: item.taskId } })
       else if (item.taskId && item.projectId) navigate({ to: '/p/$pid/task/$tid', params: { pid: item.projectId, tid: item.taskId } })

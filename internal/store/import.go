@@ -16,6 +16,8 @@ type ImportData struct {
 	Messages  []model.Message
 	Decisions []model.Decision
 	Debts     []model.Debt
+	Knowledge map[string]map[string]string // project → path → content
+	Proposals []Proposal
 }
 
 // Empty reports whether the database has no projects yet.
@@ -99,6 +101,17 @@ func (s *Store) Import(d ImportData) error {
 		}
 		for _, db := range d.Debts {
 			if _, err := tx.Exec("INSERT INTO debts(id,project_id,task_id,text,state,created) VALUES(?,?,?,?,'open',?)", db.ID, db.ProjectID, db.TaskID, db.Text, db.CreatedAt); err != nil {
+				return err
+			}
+		}
+		for pid, files := range d.Knowledge {
+			if _, err := tx.Exec("INSERT INTO knowledge_snapshots(project_id,sha,files,at,stale) VALUES(?,?,?,?,0)", pid, "demo", encodeJSON(files), s.now()); err != nil {
+				return err
+			}
+		}
+		for _, p := range d.Proposals {
+			if _, err := tx.Exec("INSERT INTO knowledge_proposals(id,project_id,path,content,reason,source,state,task_id,created) VALUES(?,?,?,?,?,?,?,?,?)",
+				p.ID, p.ProjectID, p.Path, p.Content, p.Reason, p.Source, p.State, p.TaskID, p.Created); err != nil {
 				return err
 			}
 		}

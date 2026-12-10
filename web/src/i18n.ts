@@ -54,6 +54,7 @@ const zh = {
       space: '空间',
       debt: '欠账',
       budget: '预算',
+      knowledge: '知识提案',
     },
     askPlaceholder: '问收件箱：今天各项目怎么样？',
     done: '已处理',

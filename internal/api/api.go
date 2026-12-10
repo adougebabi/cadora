@@ -60,6 +60,37 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		}
 		return s.Store.SaveSettings(r.PathValue("p"), raw)
 	})
+	a("GET /api/v1/projects/{p}/knowledge", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return s.Store.KnowledgeView(r.PathValue("p"))
+	})
+	a("POST /api/v1/projects/{p}/knowledge", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		// The person writes a knowledge file: their own proposal, approved at once.
+		var in struct {
+			Path    string `json:"path"`
+			Content string `json:"content"`
+			Reason  string `json:"reason"`
+		}
+		if err := decode(r, &in, 64<<10); err != nil {
+			return nil, err
+		}
+		p, err := s.Store.ProposeKnowledge(r.PathValue("p"), in.Path, in.Content, in.Reason, "person")
+		if err != nil {
+			return nil, err
+		}
+		return s.Store.ReviewProposal(p.ID, true)
+	})
+	a("GET /api/v1/proposals/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return s.Store.Proposal(r.PathValue("id"))
+	})
+	a("POST /api/v1/proposals/{id}/{verdict}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		switch r.PathValue("verdict") {
+		case "approve":
+			return s.Store.ReviewProposal(r.PathValue("id"), true)
+		case "reject":
+			return s.Store.ReviewProposal(r.PathValue("id"), false)
+		}
+		return nil, store.Fail(404, "NOT_FOUND", "unknown verdict")
+	})
 	a("GET /api/v1/projects/{p}/spend", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return s.Store.SpendToday(r.PathValue("p"))
 	})

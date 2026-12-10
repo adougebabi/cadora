@@ -127,7 +127,7 @@ export interface Me {
   provider?: string
 }
 
-export type InboxKind = 'prototype' | 'merge' | 'decision' | 'budget' | 'quota' | 'space' | 'debt'
+export type InboxKind = 'prototype' | 'merge' | 'decision' | 'knowledge' | 'budget' | 'quota' | 'space' | 'debt'
 
 export interface InboxItem {
   id: string
@@ -135,6 +135,7 @@ export interface InboxItem {
   projectId?: string
   taskId?: string
   prototypeId?: string
+  proposalId?: string
   title: string
   detail: string
   at: number
@@ -267,4 +268,40 @@ export interface Spend {
   minutes: number
   pmTokens: number
   budget: number
+}
+
+// ---------- knowledge (.cadora/ in the repository) ----------
+export type KnowledgeGroup = 'direction' | 'spec' | 'design' | 'decision' | 'rule'
+
+export interface KnowledgeDoc {
+  id: string
+  group: KnowledgeGroup
+  title: string
+  path: string
+  status: string
+  summary: string
+  paths: string[]
+  body: string
+}
+
+export interface Proposal {
+  id: string
+  projectId: string
+  path: string
+  title: string
+  kind: string
+  content: string
+  reason: string
+  source: 'pm' | 'design' | 'person'
+  state: 'open' | 'approved' | 'rejected'
+  taskId?: string
+  created: number
+}
+
+export interface KnowledgeView {
+  sha: string
+  at: number
+  docs: KnowledgeDoc[]
+  issues: { path: string; code: string; message: string }[]
+  proposals: Proposal[]
 }

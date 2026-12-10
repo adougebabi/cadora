@@ -127,6 +127,7 @@ type InboxItem struct {
 	ProjectID string   `json:"projectId,omitempty"`
 	TaskID      string   `json:"taskId,omitempty"`
 	PrototypeID string   `json:"prototypeId,omitempty"`
+	ProposalID  string   `json:"proposalId,omitempty"`
 	Title     string   `json:"title"`
 	Detail    string   `json:"detail"`
 	At        int64    `json:"at"`

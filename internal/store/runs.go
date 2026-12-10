@@ -47,6 +47,8 @@ type RunSpec struct {
 	// Files are artifacts the space downloads into the run directory first (e.g. the approved prototype).
 	// The brief refers to them as {{file:<path>}}; the space replaces that with the local path.
 	Files []RunFile `json:"files,omitempty"`
+	// Writes are knowledge files a knowledge run commits (path → content).
+	Writes map[string]string `json:"writes,omitempty"`
 }
 
 type RunFile struct {
@@ -261,8 +263,9 @@ func (s *Store) SpaceByToken(token string) (string, error) {
 
 // Hello marks a space online, updates what it can do, and returns runs it should kill:
 // ones it still runs but the control plane has already given up on (lost, canceled, or reassigned).
-func (s *Store) Hello(spaceID, version string, det Detected, running []string) ([]string, error) {
+func (s *Store) Hello(spaceID, version string, det Detected, running []string) ([]string, []KnowledgeWant, error) {
 	var kill []string
+	var wants []KnowledgeWant
 	err := s.write([]string{TopicSpaces}, func(tx *sql.Tx) error {
 		now := s.now()
 		if _, err := tx.Exec("UPDATE spaces SET state='online', last_seen=?, version=?, detected=?, cpu=?, memory=? WHERE id=?",
@@ -276,9 +279,10 @@ func (s *Store) Hello(spaceID, version string, det Detected, running []string) (
 				kill = append(kill, id)
 			}
 		}
+		wants = knowledgeWants(tx, spaceID, now)
 		return syncEngines(tx, spaceID, det, now)
 	})
-	return kill, err
+	return kill, wants, err
 }
 
 func (s *Store) touchSpace(tx *sql.Tx, spaceID string) error {
@@ -599,12 +603,28 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			if c.kind == "verify" {
 				decodeJSON(c.checks, &sp.Checks)
 			}
+			if c.kind == "knowledge" {
+				sp.Writes = knowledgeWrites(tx, c.taskID)
+			}
+			if c.kind == "dev" || c.kind == "design" {
+				// Project knowledge that applies to this run (design §7.3).
+				var areas []string
+				decodeJSON(c.areas, &areas)
+				if ks := knowledgeSection(knowledgeTx(tx, c.projectID), areas, c.kind == "design"); ks != "" {
+					marker := map[string]string{"dev": "## 工作方式", "design": "## 交付"}[c.kind]
+					if strings.Contains(sp.Brief, marker) {
+						sp.Brief = strings.Replace(sp.Brief, marker, ks+marker, 1)
+					} else {
+						sp.Brief += "\n" + ks
+					}
+				}
+			}
 			spec = &sp
 			now := s.now()
 			if _, err := tx.Exec("UPDATE runs SET state='running', space_id=?, started=?, heartbeat=?, spec=?, engine=?, summary='开工' WHERE id=?", spaceID, now, now, encodeJSON(sp), firstNonEmpty(engineName, "git"), sp.RunID); err != nil {
 				return err
 			}
-			taskState := map[string]string{"dev": "developing", "verify": "verifying", "integrate": "integrating", "design": "designing"}[c.kind]
+			taskState := map[string]string{"dev": "developing", "verify": "verifying", "integrate": "integrating", "design": "designing", "knowledge": "developing"}[c.kind]
 			if _, err := tx.Exec("UPDATE tasks SET state=?, parked_reason='', updated=? WHERE id=?", taskState, now, sp.TaskID); err != nil {
 				return err
 			}
@@ -627,6 +647,8 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 				text = fmt.Sprintf("%s 开始出原型：%s（%s @ %s）", sp.TaskID, c.botName, engineName, spaceName)
 			case "integrate":
 				text = fmt.Sprintf("%s 开始合并到 %s（@ %s）", sp.TaskID, c.target, spaceName)
+			case "knowledge":
+				text = fmt.Sprintf("%s 开始写入知识（@ %s）", sp.TaskID, spaceName)
 			}
 			if sp.Attempt > 1 {
 				text += fmt.Sprintf("，第 %d 次尝试", sp.Attempt)
@@ -1026,9 +1048,18 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				"actions":  []map[string]any{{"id": "back", "label": "打回"}, {"id": "merge", "label": "合并", "primary": true}}})
 			return err
 
+		case "knowledge":
+			if outcome != "succeeded" || r.Commits == 0 {
+				return f.park("知识没写进仓库："+truncate(summary, 80), "knowledge_failed")
+			}
+			// The person approved the content already: merge it without a verification round.
+			tx.Exec("UPDATE tasks SET state='integrating', summary=?, updated=? WHERE id=?", summary, now, taskID)
+			return queueRun(tx, now, taskID, "integrate", "", 1)
+
 		case "integrate":
 			switch {
 			case r.Merged:
+				markKnowledgeStale(tx, t.ProjectID)
 				tx.Exec("UPDATE tasks SET state='done', parked_reason='', updated=? WHERE id=?", now, taskID)
 				text := fmt.Sprintf("%s 已合并到 %s（%s）", taskID, p.TargetBranch, shortSHA(r.MergeSHA))
 				if err := f.event(text); err != nil {
@@ -1094,8 +1125,8 @@ func (f *flowTx) rework(report, from string) error {
 			return err
 		}
 		runKind := "dev"
-		if f.t.Kind == "design" {
-			runKind = "design"
+		if f.t.Kind == "design" || f.t.Kind == "knowledge" {
+			runKind = f.t.Kind // a knowledge task rewrites its files on the latest target
 		}
 		if err := queueRun(f.tx, f.now, f.t.ID, runKind, f.t.BotID, 1); err != nil {
 			return err

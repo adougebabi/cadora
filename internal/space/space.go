@@ -136,6 +136,8 @@ type Node struct {
 
 	mu      sync.Mutex
 	running map[string]context.CancelFunc
+	syncing map[string]bool
+	repoMu  map[string]*sync.Mutex // one clone/fetch at a time per repository cache
 	base    *baselineCache
 }
 
@@ -200,7 +202,8 @@ func (n *Node) runningIDs() []string {
 
 func (n *Node) hello(ctx context.Context) error {
 	var out struct {
-		Kill []string `json:"kill"`
+		Kill      []string              `json:"kill"`
+		Knowledge []store.KnowledgeWant `json:"knowledge"`
 	}
 	if _, err := n.call(ctx, "POST", "/hello", map[string]any{"version": n.Version, "detected": Detect(), "running": n.runningIDs()}, &out); err != nil {
 		return err
@@ -213,6 +216,9 @@ func (n *Node) hello(ctx context.Context) error {
 		}
 	}
 	n.mu.Unlock()
+	for _, w := range out.Knowledge {
+		go n.syncKnowledge(ctx, w)
+	}
 	return nil
 }
 

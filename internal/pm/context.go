@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"strings"
 
+	"cadora/internal/knowledge"
 	"cadora/internal/model"
 	"cadora/internal/provider"
+	"cadora/internal/store"
 )
 
 // RecentMessages is how many chat messages PM sees verbatim (design §7.2).
@@ -21,7 +23,8 @@ const systemPrompt = `你是这个项目的 PM bot。你和一个人对话：他
 4. 他原话说的约束（「不要……」「必须……」「以后都……」）用 record_constraint 原样记下。
 5. 需要他拍板时用 ask_decision，给 2 到 4 个选项并标出你推荐的那个。
 6. 回复用中文，短，直接说结果和下一步。不说「收到」「好的呢」这类客套话，不用感叹号，不用 emoji。
-7. 验收、打回、合并、额度这些由系统规则处理，你不用管，也不要替系统做决定。`
+7. 验收、打回、合并、额度这些由系统规则处理，你不用管，也不要替系统做决定。
+8. 项目知识（方向、规范、设计规范、决策、纠正规则）在仓库里，是长期有效的。建任务前对照方向和相关规范；需要全文时用 read_knowledge。他说的约束如果以后都要遵守，记下后再用 propose_knowledge 写成 rules/ 下的规则提案；他做了影响以后的重要决定，写成 decisions/ 下的决策提案。提案要他批准才写入，不要说「已经写进规范」。`
 
 func (a *Agent) context(projectID, conversation string) ([]provider.Message, error) {
 	p, err := a.Store.Project(projectID)
@@ -34,6 +37,10 @@ func (a *Agent) context(projectID, conversation string) ([]provider.Message, err
 		b.WriteString("设计环节：开。有新页面、新交互或明显的界面改动时，建任务时带上 design=true。\n\n")
 	} else {
 		b.WriteString("设计环节：关。\n\n")
+	}
+
+	if k, err := a.Store.Knowledge(projectID); err == nil {
+		b.WriteString(knowledgeBrief(k))
 	}
 
 	bots, _ := a.Store.Bots(projectID)
@@ -131,6 +138,36 @@ func chatText(m model.Message) string {
 		return "[原型] " + str("taskId") + " " + str("note")
 	}
 	return ""
+}
+
+// knowledgeBrief is the direction in full (trimmed) and every other knowledge file by title and summary.
+func knowledgeBrief(k *store.Knowledge) string {
+	var b strings.Builder
+	b.WriteString("## 项目知识\n")
+	if d := k.Base.Direction; d != nil && !d.Unfilled() {
+		body := d.Doc.Body
+		if r := []rune(body); len(r) > 1200 {
+			body = string(r[:1200]) + "…"
+		}
+		b.WriteString("### 方向\n" + body + "\n")
+	} else {
+		b.WriteString("还没有写方向（" + knowledge.DirectionFile + "）。他说清楚项目目标时，可以用 propose_knowledge 提一份 direction.md。\n")
+	}
+	n := 0
+	for _, d := range k.Base.Docs {
+		if !d.Effective() {
+			continue
+		}
+		if n == 0 {
+			b.WriteString("### 规范和决策（需要全文用 read_knowledge）\n")
+		}
+		n++
+		if n > 40 {
+			continue
+		}
+		fmt.Fprintf(&b, "- %s：%s — %s\n", d.ID, d.Title, knowledge.Describe(d, 60))
+	}
+	return b.String() + "\n"
 }
 
 func roleName(r string) string {

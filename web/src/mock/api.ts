@@ -12,6 +12,7 @@ const db = {
   spaces: structuredClone(seed.spaces),
   inbox: structuredClone(seed.inbox),
   messages: structuredClone(seed.messages),
+  knowledge: structuredClone(seed.knowledge),
 }
 
 let seq = 100
@@ -55,6 +56,37 @@ export const api = {
   conversations: () => respond(buildConversations(), []),
   prototype: (_id: string) => respond({ html: seed.prototypeHtml } as { url?: string; html?: string }, {}),
   me: async () => ({ user: 'demo', csrf: '' }),
+  knowledge: (projectId: string) =>
+    respond(db.knowledge[projectId] ?? { sha: '', at: 0, docs: [], issues: [], proposals: [] }, { sha: '', at: 0, docs: [], issues: [], proposals: [] }),
+  async reviewProposal(id: string, verdict: 'approve' | 'reject') {
+    await wait(200)
+    for (const k of Object.values(db.knowledge)) {
+      const p = k.proposals.find((x) => x.id === id)
+      if (!p) continue
+      p.state = verdict === 'approve' ? 'approved' : 'rejected'
+      if (verdict === 'approve') {
+        const name = p.path.replace(/^\.cadora\//, '').replace(/\.md$/, '')
+        const group = name.startsWith('rules/') ? 'rule' : name.startsWith('design/') ? 'design' : name.startsWith('decisions/') ? 'decision' : name === 'direction' ? 'direction' : 'spec'
+        const title = p.content.match(/^#\s+(.+)$/m)?.[1] ?? name
+        const body = p.content.replace(/^#\s+.+\n+/, '').trim()
+        k.docs = k.docs.filter((d) => d.path !== p.path)
+        k.docs.push({ id: name.replace(/^rules\//, 'rule/').replace(/^specs\//, 'spec/').replace(/^decisions\//, 'decision/'), group, title, path: p.path, status: 'current', paths: [], summary: body.slice(0, 40), body })
+        addEvent(p.projectId, `你批准了知识提案 ${p.id}，已提交到仓库`)
+      }
+      db.inbox = db.inbox.filter((i) => i.proposalId !== id)
+      notify()
+      return structuredClone(p)
+    }
+    throw new Error('没有这个提案')
+  },
+  async writeKnowledge(projectId: string, path: string, content: string) {
+    await wait(200)
+    const k = (db.knowledge[projectId] ??= { sha: '', at: Date.now(), docs: [], issues: [], proposals: [] })
+    const full = '.cadora/' + path.replace(/^\.cadora\//, '').replace(/(\.md)?$/, '.md')
+    const p = { id: nextId('KP-'), projectId, path: full, title: content.match(/^#\s+(.+)$/m)?.[1] ?? full, kind: '规则', content, reason: '你在知识页里修改', source: 'person' as const, state: 'open' as const, created: Date.now() }
+    k.proposals.unshift(p)
+    return api.reviewProposal(p.id, 'approve')
+  },
   spend: (projectId: string) => respond({ day: '', cost: projectId === 'cc' ? 0.94 : 0.05, runs: 6, minutes: 58, pmTokens: 42000, budget: db.projects.find((p) => p.id === projectId)?.settings.dailyBudget ?? 0 }, { day: '', cost: 0, runs: 0, minutes: 0, pmTokens: 0, budget: 0 }),
   prototypeInfo: (id: string) =>
     respond<import('@/lib/types').PrototypeInfo | null>(

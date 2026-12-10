@@ -64,7 +64,19 @@ func (Mock) Chat(_ context.Context, req Request) (Response, error) {
 		if !has("record_constraint") {
 			return call("record_constraint", map[string]string{"text": user}), nil
 		}
-		return say("记下了，以后派工都会带上这条：「" + user + "」。"), nil
+		if !has("propose_knowledge") {
+			// A lasting constraint becomes a correction rule in the repository, once he approves it.
+			title := user
+			if utf8.RuneCountInString(title) > 30 {
+				title = string([]rune(title)[:30]) + "…"
+			}
+			return call("propose_knowledge", map[string]string{
+				"path":    fmt.Sprintf("rules/r-%08x.md", fnv32(user)),
+				"content": "# " + title + "\n\n他在对话里说：「" + user + "」。开发和设计都要遵守。",
+				"reason":  "你说以后都要遵守，写成规则后每次派工都会带上",
+			}), nil
+		}
+		return say("记下了：「" + user + "」。我也提议把它写成项目规则，在收件箱里批准后提交到仓库，以后每次派工都会带上。"), nil
 	case questionRe.MatchString(user):
 		if !has("list_tasks") {
 			return call("list_tasks", map[string]any{}), nil
@@ -133,4 +145,13 @@ func createdFrom(resultJSON string) string {
 		return fmt.Sprintf("这个有界面改动，先出原型：%s 交给设计 bot，你在手机上确认原型后，%s「%s」再交给 %s 开发。验收标准写了 %d 条（标了「自动生成」，你可以改）。", c.Design, c.ID, c.Title, c.Bot, c.Criteria)
 	}
 	return fmt.Sprintf("好的，建了 %s「%s」，验收标准写了 %d 条（标了「自动生成」，你可以改），已派给 %s。进度在项目组里看。", c.ID, c.Title, c.Criteria, c.Bot)
+}
+
+func fnv32(s string) uint32 {
+	h := uint32(2166136261)
+	for i := 0; i < len(s); i++ {
+		h ^= uint32(s[i])
+		h *= 16777619
+	}
+	return h
 }

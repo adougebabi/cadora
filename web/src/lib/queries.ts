@@ -12,6 +12,15 @@ export const useRuns = (taskId: string) => useQuery({ queryKey: ['runs', taskId]
 export const useVerification = (taskId: string) => useQuery({ queryKey: ['verification', taskId], queryFn: () => api.verification(taskId) })
 export const useSpaces = () => useQuery({ queryKey: ['spaces'], queryFn: api.spaces })
 export const useSpend = (projectId: string) => useQuery({ queryKey: ['spend', projectId], queryFn: () => api.spend(projectId) })
+export const useKnowledge = (projectId: string) => useQuery({ queryKey: ['knowledge', projectId], queryFn: () => api.knowledge(projectId) })
+export function useWriteKnowledge(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({ mutationFn: (v: { path: string; content: string }) => api.writeKnowledge(projectId, v.path, v.content), onSuccess: () => qc.invalidateQueries() })
+}
+export function useReviewProposal() {
+  const qc = useQueryClient()
+  return useMutation({ mutationFn: (v: { id: string; verdict: 'approve' | 'reject' }) => api.reviewProposal(v.id, v.verdict), onSuccess: () => qc.invalidateQueries() })
+}
 export const useInbox = () => useQuery({ queryKey: ['inbox'], queryFn: api.inbox })
 export const useConversations = () => useQuery({ queryKey: ['conversations'], queryFn: api.conversations })
 export const useMessages = (conversationId: string) =>

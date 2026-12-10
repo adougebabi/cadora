@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { MessageCircle, SlidersHorizontal } from 'lucide-react'
+import { MessageCircle, SlidersHorizontal, BookOpen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EmptyState, ListSkeleton, PageHeader, QueryView, Segmented } from '@/components/common'
 import { AvatarStack } from '@/components/bot'
@@ -55,6 +55,9 @@ export default function GroupPage() {
           <>
             <Button variant="ghost" size="icon-touch" aria-label={t('home.pmTitle', { project: name })} render={<Link to="/p/$pid/pm" params={{ pid }} />}>
               <MessageCircle />
+            </Button>
+            <Button variant="ghost" size="icon-touch" aria-label="项目知识" render={<Link to="/p/$pid/knowledge" params={{ pid }} />}>
+              <BookOpen />
             </Button>
             <Button variant="ghost" size="icon-touch" aria-label={t('group.settings')} render={<Link to="/p/$pid/settings" params={{ pid }} />}>
               <SlidersHorizontal />

@@ -57,6 +57,10 @@ func (n *Node) execute(parent context.Context, spec store.RunSpec) {
 		}
 	}
 	n.Log.Printf("%s: %s — %s", spec.RunID, result.Outcome, result.Summary)
+	if spec.Kind == "integrate" && result.Merged {
+		// The target branch moved: its knowledge may have changed.
+		go n.syncKnowledge(parent, store.KnowledgeWant{ProjectID: spec.ProjectID, Repo: spec.Repo.URL, Target: spec.Repo.Target})
+	}
 }
 
 func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) store.RunResult {
@@ -65,6 +69,8 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) store.
 		return n.verify(ctx, spec, rep)
 	case "integrate":
 		return n.integrate(ctx, spec, rep)
+	case "knowledge":
+		return n.writeKnowledge(ctx, spec, rep)
 	}
 	failed := func(format string, args ...any) store.RunResult {
 		msg := fmt.Sprintf(format, args...)
@@ -160,23 +166,46 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) store.
 // A rework run continues from the task branch if it was pushed before; otherwise it starts from the target.
 //
 // needBranch (verify, integrate): the task branch must already exist on the origin.
-func (n *Node) prepare(ctx context.Context, spec store.RunSpec, rep *reporter, needBranch bool) (work, base string, err error) {
-	sum := sha256.Sum256([]byte(spec.Repo.URL))
+// cache keeps a bare clone of a repository per URL and fetches it.
+func (n *Node) cache(ctx context.Context, url string, rep *reporter) (string, error) {
+	sum := sha256.Sum256([]byte(url))
 	cache := filepath.Join(n.Dir, "space", "repos", hex.EncodeToString(sum[:8])+".git")
+	n.mu.Lock()
+	if n.repoMu == nil {
+		n.repoMu = map[string]*sync.Mutex{}
+	}
+	lock, ok := n.repoMu[cache]
+	if !ok {
+		lock = &sync.Mutex{}
+		n.repoMu[cache] = lock
+	}
+	n.mu.Unlock()
+	lock.Lock()
+	defer lock.Unlock()
 	if _, statErr := os.Stat(cache); os.IsNotExist(statErr) {
-		rep.log("克隆仓库 " + spec.Repo.URL)
-		if _, err := gitIn(ctx, "", "clone", "-q", "--bare", spec.Repo.URL, cache); err != nil {
-			return "", "", err
+		if rep != nil {
+			rep.log("克隆仓库 " + url)
+		}
+		if _, err := gitIn(ctx, "", "clone", "-q", "--bare", url, cache); err != nil {
+			return "", err
 		}
 		if _, err := git(ctx, cache, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"); err != nil {
-			return "", "", err
+			return "", err
 		}
 	}
 	if _, err := git(ctx, cache, "fetch", "-q", "--prune", "origin"); err != nil {
+		return "", err
+	}
+	return cache, nil
+}
+
+func (n *Node) prepare(ctx context.Context, spec store.RunSpec, rep *reporter, needBranch bool) (work, base string, err error) {
+	cache, err := n.cache(ctx, spec.Repo.URL, rep)
+	if err != nil {
 		return "", "", err
 	}
 	startRef := "origin/" + spec.Repo.Target
-	if spec.Kind == "design" {
+	if spec.Kind == "design" || spec.Kind == "knowledge" {
 		needBranch = false
 	} else if _, err := git(ctx, cache, "rev-parse", "--verify", "-q", "origin/"+spec.Repo.Branch); err == nil {
 		startRef = "origin/" + spec.Repo.Branch

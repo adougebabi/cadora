@@ -34,8 +34,11 @@ var schemaV6 string
 //go:embed schema_v7.sql
 var schemaV7 string
 
+//go:embed schema_v8.sql
+var schemaV8 string
+
 // migrations[i] moves the schema from version i to i+1.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8}
 
 // Store is the control plane's database. Writes are serialised; every successful write calls OnChange.
 type Store struct {
@@ -157,3 +160,6 @@ func nextID(tx *sql.Tx, counter, prefix string) (string, error) {
 	}
 	return fmt.Sprintf("%s%d", prefix, v), nil
 }
+
+// Fail is an API error with an HTTP status (for handlers outside the store).
+func Fail(status int, code, format string, args ...any) error { return fail(status, code, format, args...) }
