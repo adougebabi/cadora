@@ -75,7 +75,13 @@ func FromEnv() Provider {
 	key := os.Getenv(brand.EnvPrefix + "PROVIDER_KEY")
 	model := os.Getenv(brand.EnvPrefix + "PROVIDER_MODEL")
 	if url != "" && key != "" && model != "" {
-		return &OpenAI{BaseURL: url, Key: key, Model: model}
+		o := &OpenAI{BaseURL: url, Key: key, Model: model}
+		// <PREFIX>PROVIDER_PRICE="0.27,1.10" is the USD price per million input and output tokens.
+		if in, out, ok := strings.Cut(os.Getenv(brand.EnvPrefix+"PROVIDER_PRICE"), ","); ok {
+			fmt.Sscan(strings.TrimSpace(in), &o.PriceIn)
+			fmt.Sscan(strings.TrimSpace(out), &o.PriceOut)
+		}
+		return o
 	}
 	return Mock{}
 }
@@ -87,6 +93,16 @@ type OpenAI struct {
 	Key     string
 	Model   string
 	HTTP    *http.Client
+	// PriceIn and PriceOut are USD per million tokens (0 when unknown: tokens are still counted).
+	PriceIn, PriceOut float64
+}
+
+// Cost prices a call's usage for providers that know their price.
+func Cost(p Provider, u Usage) float64 {
+	if o, ok := p.(*OpenAI); ok {
+		return (float64(u.PromptTokens)*o.PriceIn + float64(u.CompletionTokens)*o.PriceOut) / 1e6
+	}
+	return 0
 }
 
 func (o *OpenAI) Name() string { return o.Model }

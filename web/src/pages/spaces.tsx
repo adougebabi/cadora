@@ -78,6 +78,7 @@ function SpaceCard({ space }: { space: Space }) {
               <Pill key={e.name} tone={e.state === 'ok' ? 'neutral' : e.state === 'limited' ? 'warning' : 'neutral'} className={e.state === 'missing' ? 'opacity-60' : undefined}>
                 {e.name}
                 {e.state === 'limited' && e.until && <> · {t('spaces.limitedUntil', { time: new Date(e.until).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) })}</>}
+                {e.state === 'ok' && !!e.utilization && <> · {t('spaces.window', { pct: Math.round(e.utilization * 100) })}</>}
                 {e.state === 'missing' && <> · {t('spaces.missing')}</>}
               </Pill>
             ))}

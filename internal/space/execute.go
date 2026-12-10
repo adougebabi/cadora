@@ -281,7 +281,9 @@ func (r *reporter) add(e store.RunEvent) {
 
 func (r *reporter) log(text string)      { r.add(store.RunEvent{Kind: "log", Text: text}) }
 func (r *reporter) activity(text string) { r.add(store.RunEvent{Kind: "activity", Text: text}); r.log("· " + text) }
-func (r *reporter) usage(cost float64)   { r.add(store.RunEvent{Kind: "usage", CostUSD: cost}) }
+func (r *reporter) usage(cost, utilization float64) {
+	r.add(store.RunEvent{Kind: "usage", CostUSD: cost, Utilization: utilization})
+}
 
 func (r *reporter) canceled() bool {
 	r.mu.Lock()
@@ -371,7 +373,7 @@ func (n *Node) runEngine(ctx context.Context, eng engine.Engine, spec store.RunS
 				rep.add(store.RunEvent{Kind: "activity", Text: e.Text})
 			case "usage":
 				if e.Usage != nil {
-					rep.usage(e.Usage.CostUSD)
+					rep.usage(e.Usage.CostUSD, e.Usage.Utilization)
 				}
 			case "quota":
 				quotaReset = e.ResetAt

@@ -197,13 +197,13 @@ func (s *Store) Spaces() ([]model.Space, error) {
 		if err := s.db.QueryRow("SELECT COUNT(*) FROM runs WHERE space_id=? AND state='running'", sp.ID).Scan(&sp.SlotsUsed); err != nil {
 			return nil, err
 		}
-		er, err := s.db.Query("SELECT engine,state,limited_until FROM engine_accounts WHERE space_id=? ORDER BY rowid", sp.ID)
+		er, err := s.db.Query("SELECT engine,state,limited_until,utilization FROM engine_accounts WHERE space_id=? ORDER BY rowid", sp.ID)
 		if err != nil {
 			return nil, err
 		}
 		for er.Next() {
 			var e model.EngineState
-			if err := er.Scan(&e.Name, &e.State, &e.Until); err != nil {
+			if err := er.Scan(&e.Name, &e.State, &e.Until, &e.Utilization); err != nil {
 				er.Close()
 				return nil, err
 			}
@@ -501,6 +501,27 @@ func (s *Store) Inbox() ([]model.InboxItem, error) {
 	}
 	sr.Close()
 
+	// Projects that used up today's budget: new agent work pauses until tomorrow or a higher budget.
+	if projects, err := s.Projects(); err == nil {
+		day := s.day(s.now())
+		for _, p := range projects {
+			if p.Settings.DailyBudget <= 0 {
+				continue
+			}
+			tx, err := s.db.Begin()
+			if err != nil {
+				return nil, err
+			}
+			over, sp := overBudget(tx, p.ID, day, p.Settings)
+			tx.Rollback()
+			if over {
+				add(model.InboxItem{ID: "budget:" + p.ID + ":" + day, Kind: "budget", ProjectID: p.ID, Title: p.Name + " 今天的预算用完了",
+					Detail: fmt.Sprintf("已用 %s / 预算 %s。新的开发和设计先暂停，验收和合并照常；明天自动恢复，也可以在项目设置里提高预算", money(sp.Cost), money(p.Settings.DailyBudget)), At: s.now(),
+					Actions: []model.Action{{ID: "settings", Label: "提高预算"}, {ID: "ok", Label: "明天再说", Primary: true}}})
+			}
+		}
+	}
+
 	debts, err := s.Debts("open")
 	if err != nil {
 		return nil, err
@@ -520,7 +541,7 @@ func (s *Store) Inbox() ([]model.InboxItem, error) {
 			Actions: []model.Action{{ID: "later", Label: "稍后"}, {ID: "assign", Label: "派给 bot 补上", Primary: true}}})
 	}
 
-	order := map[string]int{"prototype": 0, "merge": 1, "decision": 2, "quota": 3, "space": 4, "debt": 5}
+	order := map[string]int{"prototype": 0, "merge": 1, "decision": 2, "budget": 3, "quota": 4, "space": 5, "debt": 6}
 	sort.SliceStable(out, func(i, j int) bool { return order[out[i].Kind] < order[out[j].Kind] })
 	return out, nil
 }

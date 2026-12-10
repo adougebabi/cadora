@@ -92,6 +92,8 @@ type RunEvent struct {
 	At      int64   `json:"at,omitempty"`
 	ResetAt int64   `json:"resetAt,omitempty"` // ms
 	CostUSD float64 `json:"costUSD,omitempty"`
+	// Utilization of the engine's subscription window (0..1), when the CLI reports it.
+	Utilization float64 `json:"utilization,omitempty"`
 }
 
 // RunResult is a space's final report on a run.
@@ -531,6 +533,20 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 				}
 				situations[c.projectID] = sit
 			}
+			if c.kind == "dev" || c.kind == "design" {
+				// Stop checks (design §3.2): today's budget, and how many agent runs this task may use.
+				if over, _ := overBudget(tx, c.projectID, s.day(s.now()), st); over {
+					continue
+				}
+				var extra int
+				tx.QueryRow("SELECT extra_runs FROM tasks WHERE id=?", c.taskID).Scan(&extra)
+				if used := agentRunsUsed(tx, c.taskID); used >= taskMaxRuns(st)+extra {
+					if err := s.parkOverRuns(tx, c.runID, c.taskID, used); err != nil {
+						return err
+					}
+					continue
+				}
+			}
 			fc := flow.Candidate{RunKind: c.kind, ProjectID: c.projectID, TaskID: c.taskID}
 			decodeJSON(c.deps, &fc.Deps)
 			decodeJSON(c.areas, &fc.Areas)
@@ -540,11 +556,14 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			engineKey := c.engineKey
 			engineName := c.engine
 			if c.kind == "dev" || c.kind == "design" {
-				if !engineUsable(tx, spaceID, engineKey) {
-					if c.fallback == "" || !engineUsable(tx, spaceID, c.fallback) {
+				usable := engineUsable(tx, spaceID, engineKey)
+				nearlyOut := usable && engineUtilization(tx, spaceID, engineKey) >= NearlyOutOfQuota
+				if !usable || nearlyOut {
+					if c.fallback != "" && engineUsable(tx, spaceID, c.fallback) {
+						engineKey, engineName = c.fallback, engineLabel(c.fallback)
+					} else if !usable {
 						continue
 					}
-					engineKey, engineName = c.fallback, engineLabel(c.fallback)
 				}
 			}
 			sp := RunSpec{RunID: c.runID, Kind: c.kind, TaskID: c.taskID, ProjectID: c.projectID, Attempt: c.attempt, Title: c.title,
@@ -594,7 +613,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			case "dev":
 				text = fmt.Sprintf("%s 开始开发：%s（%s @ %s）", sp.TaskID, c.botName, engineName, spaceName)
 				if engineKey != c.engineKey {
-					text += "，主引擎不可用，改用备用引擎"
+					text += "，主引擎额度快用完或不可用，改用备用引擎"
 				}
 			case "verify":
 				text = fmt.Sprintf("%s 开始验收：%s @ %s", sp.TaskID, firstNonEmpty(c.botName, "验收"), spaceName)
@@ -764,6 +783,9 @@ func (s *Store) RunEvents(spaceID, runID string, evs []RunEvent) (bool, error) {
 				tx.Exec("UPDATE runs SET summary=? WHERE id=?", act, runID)
 			case "usage":
 				tx.Exec("UPDATE runs SET cost=? WHERE id=?", e.CostUSD, runID)
+				if e.Utilization > 0 {
+					tx.Exec("UPDATE engine_accounts SET utilization=? WHERE space_id=? AND engine=(SELECT engine FROM runs WHERE id=?)", e.Utilization, spaceID, runID)
+				}
 			}
 		}
 		return nil
@@ -885,6 +907,9 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		}
 		summary := truncate(r.Summary, 300)
 		if _, err := tx.Exec("UPDATE runs SET state=?, ended=?, minutes=?, summary=?, result=?, cost=? WHERE id=?", outcome, now, minutes, summary, encodeJSON(r), r.CostUSD, runID); err != nil {
+			return err
+		}
+		if err := recordUsage(tx, s.day(now), now, t.ProjectID, botID, runID, "run", engine, 0, 0, r.CostUSD, (now-started)/1000); err != nil {
 			return err
 		}
 		if botID != "" {
@@ -1202,6 +1227,9 @@ func (s *Store) Sweep() error {
 				return err
 			}
 		}
+		if err := s.resetDailyCost(tx, now); err != nil {
+			return err
+		}
 		// Waiting on the person too long: the project's setting decides (wait / do the recommended thing / cancel).
 		if err := s.approvalTimeouts(tx, now); err != nil {
 			return err
@@ -1506,4 +1534,39 @@ func (s *Store) LatestVerification(taskID string) (*Verification, error) {
 		v.Checks[i].Output = truncate(v.Checks[i].Output, 1500)
 	}
 	return &v, nil
+}
+
+// NearlyOutOfQuota is the subscription-window use above which a bot switches to its fallback engine early.
+const NearlyOutOfQuota = 0.95
+
+func engineUtilization(tx *sql.Tx, spaceID, key string) float64 {
+	var u float64
+	tx.QueryRow("SELECT utilization FROM engine_accounts WHERE space_id=? AND engine=?", spaceID, engineLabel(key)).Scan(&u)
+	return u
+}
+
+// parkOverRuns stops a task that used its agent runs and asks the person whether to allow more.
+func (s *Store) parkOverRuns(tx *sql.Tx, runID, taskID string, used int) error {
+	now := s.now()
+	tx.Exec("UPDATE runs SET state='canceled', ended=? WHERE id=?", now, runID)
+	t, err := taskTx(tx, taskID)
+	if err != nil {
+		return err
+	}
+	p, err := projectTx(tx, t.ProjectID)
+	if err != nil {
+		return err
+	}
+	f := &flowTx{s: s, tx: tx, now: now, t: t, p: p}
+	reason := fmt.Sprintf("已经用了 %d 次开发运行，到了单个任务的上限", used)
+	if _, err := tx.Exec("UPDATE tasks SET state='parked', parked_reason=?, updated=? WHERE id=?", reason, now, taskID); err != nil {
+		return err
+	}
+	if err := f.event(taskID + " 停下：" + reason); err != nil {
+		return err
+	}
+	return f.decision("task_budget", fmt.Sprintf("%s %s %s。还要继续吗？", taskID, t.Title, reason), []model.Option{
+		{ID: "more", Label: "再给 3 次", Detail: "继续跑，最多再用 3 次", Recommended: true},
+		{ID: "cancel", Label: "取消任务", Detail: "先不做了，分支保留"},
+	})
 }

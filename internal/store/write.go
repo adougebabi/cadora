@@ -89,9 +89,10 @@ func (s *Store) MarkRead(conversationID string) error {
 
 // BotPatch holds the fields a person may change on a bot.
 type BotPatch struct {
-	Name    *string       `json:"name"`
-	Avatar  *model.Avatar `json:"avatar"`
-	Enabled *bool         `json:"enabled"`
+	Name     *string       `json:"name"`
+	Avatar   *model.Avatar `json:"avatar"`
+	Enabled  *bool         `json:"enabled"`
+	Fallback *string       `json:"fallbackEngine"` // engine key, or "" for none
 }
 
 func (s *Store) UpdateBot(id string, p BotPatch) (*model.Bot, error) {
@@ -102,6 +103,9 @@ func (s *Store) UpdateBot(id string, p BotPatch) (*model.Bot, error) {
 		}
 		p.Name = &n
 	}
+	if p.Fallback != nil && *p.Fallback != "" && !contains([]string{"claude", "codex", "opencode", "script"}, *p.Fallback) {
+		return nil, fail(400, "INVALID", "unknown fallback engine %s", *p.Fallback)
+	}
 	if p.Avatar != nil && p.Avatar.Shape != "round" && p.Avatar.Shape != "squircle" && p.Avatar.Shape != "blob" {
 		return nil, fail(400, "INVALID", "avatar shape must be round, squircle or blob")
 	}
@@ -109,8 +113,9 @@ func (s *Store) UpdateBot(id string, p BotPatch) (*model.Bot, error) {
 		res, err := tx.Exec(`UPDATE bots SET
 			name = COALESCE(?, name),
 			avatar = COALESCE(?, avatar),
-			enabled = COALESCE(?, enabled) WHERE id=?`,
-			nullable(p.Name), nullableJSON(p.Avatar), nullable(p.Enabled), id)
+			enabled = COALESCE(?, enabled),
+			fallback_engine = COALESCE(?, fallback_engine) WHERE id=?`,
+			nullable(p.Name), nullableJSON(p.Avatar), nullable(p.Enabled), nullable(p.Fallback), id)
 		if err != nil {
 			return err
 		}
@@ -424,6 +429,15 @@ func (s *Store) applyDecision(d model.Decision) error {
 	case "retry":
 		_, err := s.TaskAction(d.TaskID, "retry")
 		return err
+	case "more":
+		if err := s.write([]string{TopicTasks}, func(tx *sql.Tx) error {
+			_, err := tx.Exec("UPDATE tasks SET extra_runs=extra_runs+3 WHERE id=?", d.TaskID)
+			return err
+		}); err != nil {
+			return err
+		}
+		_, err := s.TaskAction(d.TaskID, "retry")
+		return err
 	case "continue":
 		return s.write([]string{TopicTasks, TopicMessages}, func(tx *sql.Tx) error {
 			now := s.now()
@@ -452,7 +466,7 @@ func (s *Store) applyDecision(d model.Decision) error {
 // DismissInbox hides an informational inbox item (quota, space, debt reminders).
 func (s *Store) DismissInbox(key string) error {
 	kind, _, _ := strings.Cut(key, ":")
-	if kind != "quota" && kind != "space" && kind != "debt" {
+	if kind != "quota" && kind != "space" && kind != "debt" && kind != "budget" {
 		return fail(400, "INVALID", "%s items go away when their task or decision is handled", kind)
 	}
 	return s.write([]string{TopicInbox}, func(tx *sql.Tx) error {

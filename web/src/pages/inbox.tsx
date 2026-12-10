@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { CheckCheck, Eye, GitPullRequest, HelpCircle, NotebookPen, Server, Zap } from 'lucide-react'
+import { CheckCheck, Eye, GitPullRequest, HelpCircle, NotebookPen, Server, Wallet, Zap } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EmptyState, ListSkeleton, PageHeader, Pill, QueryView, Section, TimeAgo } from '@/components/common'
 import { Composer, MessageList } from '@/components/chat'
@@ -13,6 +13,7 @@ const kindMeta: Record<InboxKind, { tone: Tone; icon: typeof Eye }> = {
   prototype: { tone: 'warning', icon: Eye },
   merge: { tone: 'success', icon: GitPullRequest },
   decision: { tone: 'warning', icon: HelpCircle },
+  budget: { tone: 'warning', icon: Wallet },
   quota: { tone: 'info', icon: Zap },
   space: { tone: 'neutral', icon: Server },
   debt: { tone: 'neutral', icon: NotebookPen },
@@ -68,6 +69,10 @@ function InboxCard({ item }: { item: InboxItem }) {
     if (actionId === 'view') {
       if (item.kind === 'prototype' && item.prototypeId) navigate({ to: '/proto/$protoId', params: { protoId: item.prototypeId }, search: { task: item.taskId } })
       else if (item.taskId && item.projectId) navigate({ to: '/p/$pid/task/$tid', params: { pid: item.projectId, tid: item.taskId } })
+      return
+    }
+    if (item.kind === 'budget' && actionId === 'settings' && item.projectId) {
+      navigate({ to: '/p/$pid/settings', params: { pid: item.projectId } })
       return
     }
     if (item.kind === 'merge' && actionId === 'merge') {

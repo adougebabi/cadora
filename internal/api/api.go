@@ -60,6 +60,9 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		}
 		return s.Store.SaveSettings(r.PathValue("p"), raw)
 	})
+	a("GET /api/v1/projects/{p}/spend", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return s.Store.SpendToday(r.PathValue("p"))
+	})
 	a("GET /api/v1/projects/{p}/bots", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		if _, err := s.Store.Project(r.PathValue("p")); err != nil {
 			return nil, err

@@ -40,6 +40,7 @@ export interface ProjectSettings {
   humanWipCap: number
   approvalTimeout: 'wait' | 'recommended' | 'cancel'
   dailyBudget: number
+  taskMaxRuns?: number
   devSpaces: string[]
   verifySpaces: string[]
 }
@@ -59,6 +60,7 @@ export interface Bot {
   costToday: number
   enabled: boolean
   avatar: { seed: number; shape: 'round' | 'squircle' | 'blob' }
+  fallbackEngine?: string
   /** What the bot is doing right now, in a few words (shown in the activity bar). */
   activity?: string
 }
@@ -114,7 +116,7 @@ export interface Space {
   slotsUsed: number
   cpu: string
   memory: string
-  engines: { name: string; state: 'ok' | 'limited' | 'missing'; until?: number }[]
+  engines: { name: string; state: 'ok' | 'limited' | 'missing'; until?: number; utilization?: number }[]
   projects: string[]
 }
 
@@ -125,7 +127,7 @@ export interface Me {
   provider?: string
 }
 
-export type InboxKind = 'prototype' | 'merge' | 'decision' | 'quota' | 'space' | 'debt'
+export type InboxKind = 'prototype' | 'merge' | 'decision' | 'budget' | 'quota' | 'space' | 'debt'
 
 export interface InboxItem {
   id: string
@@ -256,4 +258,13 @@ export interface PrototypeInfo {
   feedback?: string
   notes?: string
   screenshots: { name: string; viewport: number; artifactId?: string }[]
+}
+
+export interface Spend {
+  day: string
+  cost: number
+  runs: number
+  minutes: number
+  pmTokens: number
+  budget: number
 }

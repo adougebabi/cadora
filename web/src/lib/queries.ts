@@ -11,6 +11,7 @@ export const useTask = (id: string) => useQuery({ queryKey: ['task', id], queryF
 export const useRuns = (taskId: string) => useQuery({ queryKey: ['runs', taskId], queryFn: () => api.runs(taskId) })
 export const useVerification = (taskId: string) => useQuery({ queryKey: ['verification', taskId], queryFn: () => api.verification(taskId) })
 export const useSpaces = () => useQuery({ queryKey: ['spaces'], queryFn: api.spaces })
+export const useSpend = (projectId: string) => useQuery({ queryKey: ['spend', projectId], queryFn: () => api.spend(projectId) })
 export const useInbox = () => useQuery({ queryKey: ['inbox'], queryFn: api.inbox })
 export const useConversations = () => useQuery({ queryKey: ['conversations'], queryFn: api.conversations })
 export const useMessages = (conversationId: string) =>
@@ -83,5 +84,5 @@ export function useSaveSettings(projectId: string) {
 
 export function useUpdateBot() {
   const done = useInvalidateAll()
-  return useMutation({ mutationFn: (v: { id: string; patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled'>> }) => api.updateBot(v.id, v.patch), onSuccess: done })
+  return useMutation({ mutationFn: (v: { id: string; patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine'>> }) => api.updateBot(v.id, v.patch), onSuccess: done })
 }

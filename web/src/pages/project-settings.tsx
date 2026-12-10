@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from '@tanstack/react-router'
 import { toast } from 'sonner'
@@ -10,7 +10,7 @@ import { EmptyState, PageHeader, Pill, QueryView, Section, Segmented } from '@/c
 import { BotAvatar } from '@/components/bot/avatar'
 import { moodOf } from '@/components/chat'
 import { useUi } from '@/store/ui'
-import { useBots, useProject, useSaveSettings, useSpaces } from '@/lib/queries'
+import { useBots, useProject, useSaveSettings, useSpaces, useSpend } from '@/lib/queries'
 import type { Project, ProjectSettings } from '@/lib/types'
 
 export default function ProjectSettingsPage() {
@@ -148,11 +148,48 @@ function SettingsBody({ project }: { project: Project }) {
               ]}
             />
           </div>
-          <Row label={t('settings.budget')}>
-            <span className="text-[15px] tabular-nums">¥{s.dailyBudget}</span>
-          </Row>
         </div>
       </Section>
+
+      <BudgetSection project={project} onSave={set} />
     </div>
+  )
+}
+
+function BudgetSection({ project, onSave }: { project: Project; onSave: (patch: Partial<ProjectSettings>) => void }) {
+  const { t } = useTranslation()
+  const spend = useSpend(project.id)
+  const s = project.settings
+  const [draft, setDraft] = useState(String(s.dailyBudget))
+  useEffect(() => setDraft(String(s.dailyBudget)), [s.dailyBudget])
+  const commit = () => {
+    const v = Math.max(0, Math.round(Number(draft) * 100) / 100)
+    if (Number.isFinite(v) && v !== s.dailyBudget) onSave({ dailyBudget: v })
+    else setDraft(String(s.dailyBudget))
+  }
+  const over = spend.data && s.dailyBudget > 0 && spend.data.cost >= s.dailyBudget
+  return (
+    <Section title={t('settings.budgetSection')}>
+      <div className="rounded-xl border bg-card p-1">
+        <div className="space-y-2 rounded-lg px-3 py-2.5">
+          <div className="flex items-center gap-3">
+            <label htmlFor="daily-budget" className="min-w-0 flex-1 text-[15px]">{t('settings.budget')}</label>
+            <div className="flex items-center gap-2">
+              <span className="text-[15px] text-muted-foreground">$</span>
+              <input id="daily-budget" type="text" inputMode="decimal" value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()} aria-describedby="daily-budget-hint" className="h-11 w-24 rounded-lg border bg-background px-3 text-right tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/50" />
+            </div>
+          </div>
+          <p id="daily-budget-hint" className="text-xs text-muted-foreground">{t('settings.budgetHint')}{s.dailyBudget === 0 ? ` · ${t('settings.noLimit')}` : ''}</p>
+          {spend.data && (
+            <p className={over ? 'text-[13px] text-warning' : 'text-[13px] text-muted-foreground'}>
+              {t('settings.spentToday', { cost: spend.data.cost.toFixed(2), runs: spend.data.runs, minutes: spend.data.minutes })}
+            </p>
+          )}
+        </div>
+        <Row label={t('settings.taskMaxRuns')} hint={t('settings.taskMaxRunsHint')}>
+          <Stepper label={t('settings.taskMaxRuns')} value={s.taskMaxRuns || 8} max={20} onChange={(v) => onSave({ taskMaxRuns: v })} />
+        </Row>
+      </div>
+    </Section>
   )
 }

@@ -116,6 +116,9 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 			reply = failureText(err)
 			break
 		}
+		if res.Usage.PromptTokens+res.Usage.CompletionTokens > 0 {
+			a.Store.RecordPMUsage(projectID, int64(res.Usage.PromptTokens), int64(res.Usage.CompletionTokens), provider.Cost(a.Provider, res.Usage))
+		}
 		m := res.Message
 		if len(m.ToolCalls) == 0 {
 			reply = strings.TrimSpace(m.Content)

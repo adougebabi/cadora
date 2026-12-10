@@ -100,6 +100,21 @@ function BotDetail({ bot }: { bot: Bot }) {
         </Button>
       </div>
 
+      {(bot.role === 'dev' || bot.role === 'design') && bot.engineKey && (
+        <div className="space-y-2 rounded-xl border bg-card p-3">
+          <p className="text-[15px]">{t('bot.fallback')}</p>
+          <p className="text-xs text-muted-foreground">{t('bot.fallbackHint')}</p>
+          <div className="overflow-x-auto no-scrollbar">
+            <Segmented<string>
+              label={t('bot.fallback')}
+              value={bot.fallbackEngine ?? ''}
+              onChange={(v) => update.mutate({ id: bot.id, patch: { fallbackEngine: v } })}
+              options={[{ value: '', label: t('bot.none') }, ...[['claude', 'Claude'], ['codex', 'Codex'], ['opencode', 'OpenCode']].filter(([k]) => k !== bot.engineKey).map(([value, label]) => ({ value, label }))]}
+            />
+          </div>
+        </div>
+      )}
+
       <dl className="rounded-xl border bg-card p-1 text-[15px]">
         <div className="flex min-h-12 items-center gap-3 px-3">
           <dt className="w-16 shrink-0 text-[13px] text-muted-foreground">{t('bot.status')}</dt>
@@ -133,7 +148,7 @@ function BotDetail({ bot }: { bot: Bot }) {
         )}
         <div className="flex min-h-12 items-center gap-3 px-3">
           <dt className="w-16 shrink-0 text-[13px] text-muted-foreground">{t('bot.cost')}</dt>
-          <dd className="tabular-nums">¥{bot.costToday.toFixed(2)}</dd>
+          <dd className="tabular-nums">${bot.costToday.toFixed(2)}</dd>
         </div>
         <div className="flex min-h-12 items-center gap-3 px-3">
           <dt className="w-16 shrink-0 text-[13px] text-muted-foreground">{t('bot.lastSeen')}</dt>
