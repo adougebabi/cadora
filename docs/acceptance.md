@@ -32,8 +32,8 @@ printf '你的密码\n' | cadora user set-password me
 cadora service install server --public-url https://cadora.你的域名
 ```
 
-- 控制面默认只监听 `127.0.0.1:8740`，不占用公网端口，不碰现有服务。
-- 在现有的反向代理（Caddy / Nginx）里加一个站点指向 `127.0.0.1:8740`，要支持长连接（SSE 和空间的长轮询）。Caddy 示例：
+- 控制面默认监听所有网卡的 8740 端口。只想让本机的反向代理访问，就装的时候加 `--addr 127.0.0.1:8740`。
+- 在反向代理（Caddy / Nginx）里加一个站点指向控制面的 8740 端口，要支持长连接（SSE 和空间的长轮询）。Caddy 示例：
 
   ```
   cadora.你的域名 {
@@ -146,16 +146,13 @@ ps -o rss= -p $(systemctl --user show -p MainPID --value cadora-server) | awk '{
 
 ## 接入模型（有 key 之后）
 
-PM 走 OpenAI 兼容接口。把这些写进控制面的 `~/.cadora/env`，再 `systemctl --user restart cadora-server`：
+PM 走 OpenAI 兼容接口，在应用里配置：设置 → 模型来源。
 
-```
-CADORA_PROVIDER_URL=https://api.deepseek.com/v1
-CADORA_PROVIDER_KEY=sk-...
-CADORA_PROVIDER_MODEL=deepseek-chat
-CADORA_PROVIDER_PRICE=0.27,1.10        # 每百万 token 的输入、输出价格（美元），用于记账，可省
-```
+- API 地址：到 `/v1` 为止，例如 `https://api.deepseek.com/v1`
+- API Key、模型（例如 `deepseek-chat`）
+- 价格：每百万 token 的输入、输出价格（美元），用于记账，可不填
 
-PM 对话的标题栏会从「Mock（未配置模型）」变成模型名。
+先点「测试连接」，看到「连接正常」再保存。保存后立即生效，不用重启；PM 对话的标题栏会从「Mock（未配置模型）」变成模型名。Key 只存在服务器上，页面上不会再显示。
 
 ## 已知限制
 

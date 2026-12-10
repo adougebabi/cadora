@@ -127,6 +127,33 @@ export interface Me {
   provider?: string
 }
 
+/** The model behind PM, set in Settings. The key stays on the server: only whether one is saved. */
+export interface ProviderSettings {
+  url: string
+  model: string
+  priceIn: number
+  priceOut: number
+  hasKey: boolean
+  /** The model PM is using now. */
+  active: string
+}
+
+/** A change to the model settings. An empty key keeps the saved one; empty url and model go back to the mock. */
+export interface ProviderInput {
+  url: string
+  key?: string
+  model: string
+  priceIn: number
+  priceOut: number
+}
+
+export interface ProviderTest {
+  ok: boolean
+  reply?: string
+  error?: string
+  ms?: number
+}
+
 export type InboxKind = 'prototype' | 'merge' | 'decision' | 'knowledge' | 'budget' | 'quota' | 'space' | 'debt'
 
 export interface InboxItem {

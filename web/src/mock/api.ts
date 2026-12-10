@@ -1,8 +1,7 @@
 // In-memory stand-in for the control plane API. Swap these functions for fetch calls later;
 // the query hooks in lib/queries.ts stay the same.
 import * as seed from './data'
-import { useUi } from '@/store/ui'
-import type { Bot, Conversation, InboxItem, Message, ProgressMessage, ProjectSettings, Task } from '@/lib/types'
+import type { Bot, Conversation, InboxItem, Message, ProgressMessage, ProjectSettings, ProviderInput, ProviderSettings, Task } from '@/lib/types'
 
 const db = {
   projects: structuredClone(seed.projects),
@@ -19,14 +18,13 @@ let seq = 100
 const nextId = (p: string) => `${p}${++seq}`
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-async function respond<T>(value: T, empty: T): Promise<T> {
-  const mode = useUi.getState().demoMode
-  if (mode === 'loading') return new Promise(() => {})
+// The second argument is the empty value of each call, kept so loading / empty states stay easy to try by hand.
+async function respond<T>(value: T, _empty?: T): Promise<T> {
   await wait(250)
-  if (mode === 'error') throw new Error('demo error')
-  if (mode === 'empty') return empty
   return structuredClone(value)
 }
+
+let provider: ProviderSettings = { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: 'Mock（未配置模型）' }
 
 function push(m: Message) {
   db.messages.push(m)
@@ -214,6 +212,20 @@ export const api = {
     await wait(200)
     const p = db.projects.find((x) => x.id === projectId)
     if (p) p.settings = { ...p.settings, ...patch }
+  },
+
+  provider: () => respond(provider),
+  async saveProvider(v: ProviderInput) {
+    await wait(200)
+    const clear = !v.url.trim() && !v.model.trim()
+    provider = clear
+      ? { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: 'Mock（未配置模型）' }
+      : { url: v.url.trim(), model: v.model.trim(), priceIn: v.priceIn, priceOut: v.priceOut, hasKey: provider.hasKey || !!v.key, active: v.model.trim() }
+    return structuredClone(provider)
+  },
+  async testProvider(_v: ProviderInput) {
+    await wait(400)
+    return { ok: true, reply: 'ok', ms: 400 }
   },
 
   async updateBot(id: string, patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine'>>) {

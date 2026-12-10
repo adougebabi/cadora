@@ -23,11 +23,6 @@ const queryClient = new QueryClient({
   }),
 })
 
-// Switching the demo data mode re-runs every query so loading / empty / error show up at once.
-useUi.subscribe((s, prev) => {
-  if (s.demoMode !== prev.demoMode) queryClient.resetQueries()
-})
-
 /** Shows the login page until there is a session, then keeps the data live over server-sent events. */
 function AuthGate({ children }: { children: ReactNode }) {
   const me = useMe()

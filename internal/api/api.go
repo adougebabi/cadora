@@ -19,6 +19,7 @@ import (
 	"cadora/internal/brand"
 	"cadora/internal/events"
 	"cadora/internal/model"
+	"cadora/internal/provider"
 	"cadora/internal/store"
 )
 
@@ -33,8 +34,8 @@ type Server struct {
 	PublicURL string
 	// OnUserMessage is told about each message the person posts (PM picks it up). Optional.
 	OnUserMessage func(*model.Message)
-	// ProviderName names the model behind PM, shown in settings.
-	ProviderName string
+	// Provider is the model behind PM; the app's settings change it while the server runs (nil: the mock, fixed).
+	Provider *provider.Switch
 }
 
 type handler func(w http.ResponseWriter, r *http.Request, ses *store.Session) (any, error)
@@ -48,8 +49,9 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 
 	a("POST /api/v1/logout", s.logout)
 	a("GET /api/v1/me", func(_ http.ResponseWriter, _ *http.Request, ses *store.Session) (any, error) {
-		return map[string]any{"user": ses.User, "csrf": ses.CSRF, "version": s.Version, "product": brand.Name, "provider": s.ProviderName}, nil
+		return map[string]any{"user": ses.User, "csrf": ses.CSRF, "version": s.Version, "product": brand.Name, "provider": s.providerName()}, nil
 	})
+	s.providerRoutes(a)
 	a("GET /api/v1/projects", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) { return s.Store.Projects() })
 	a("GET /api/v1/projects/{p}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return s.Store.Project(r.PathValue("p"))

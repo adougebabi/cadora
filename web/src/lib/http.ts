@@ -1,5 +1,5 @@
 // Client for the control plane API (/api/v1). Same surface as the mock in src/mock/api.ts.
-import type { Bot, Conversation, InboxItem, Me, Message, Project, ProjectSettings, PrototypeInfo, Run, Space, Spend, Task, Verification, KnowledgeView, Proposal } from './types'
+import type { Bot, Conversation, InboxItem, Me, Message, Project, ProjectSettings, PrototypeInfo, ProviderInput, ProviderSettings, ProviderTest, Run, Space, Spend, Task, Verification, KnowledgeView, Proposal } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -66,6 +66,9 @@ export const httpApi = {
   decide: (decisionId: string, optionId: string) => call('POST', `/decisions/${enc(decisionId)}/choose`, { option: optionId }),
   resolveInbox: (id: string) => call('POST', `/inbox/${enc(id)}/dismiss`),
   saveSettings: (projectId: string, patch: Partial<ProjectSettings>) => call('PATCH', `/projects/${enc(projectId)}/settings`, patch),
+  provider: () => call<ProviderSettings>('GET', '/provider'),
+  saveProvider: (v: ProviderInput) => call<ProviderSettings>('PUT', '/provider', v),
+  testProvider: (v: ProviderInput) => call<ProviderTest>('POST', '/provider/test', v),
   updateBot: (id: string, patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine'>>) => call('PATCH', `/bots/${enc(id)}`, patch),
   spend: (projectId: string) => call<Spend>('GET', `/projects/${enc(projectId)}/spend`),
   knowledge: (projectId: string) => call<KnowledgeView>('GET', `/projects/${enc(projectId)}/knowledge`),
