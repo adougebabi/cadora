@@ -3,6 +3,7 @@ package pm
 import (
 	"context"
 	"strings"
+	"time"
 
 	"cadora/internal/provider"
 )
@@ -51,4 +52,26 @@ func (a *Agent) maybeSummarize(ctx context.Context, projectID string) {
 		summary = "他最近说过：\n" + strings.Join(lines, "\n")
 	}
 	a.Store.SaveSummary(projectID, summary, upTo)
+}
+
+// ExplainFailure turns a verification failure report into one or two plain sentences for the person.
+// It only explains; the checks already decided the result. Mock (or a failed call) gives the first failing line.
+func (a *Agent) ExplainFailure(report string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	res, err := a.Provider.Chat(ctx, provider.Request{Messages: []provider.Message{
+		{Role: "system", Content: "用一两句中文向不看代码的人解释这次验收为什么没通过，说清是哪里不对、会影响什么。不要判断是否该通过，不要给修复代码，不要客套。"},
+		{Role: "user", Content: report},
+	}})
+	if err == nil && len(res.Message.ToolCalls) == 0 {
+		if text := strings.TrimSpace(res.Message.Content); text != "" && !strings.HasPrefix(text, "我在") && !strings.HasPrefix(text, "好的") {
+			return text
+		}
+	}
+	for _, l := range strings.Split(report, "\n") {
+		if l = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(l), "-")); strings.Contains(l, "未通过") {
+			return l
+		}
+	}
+	return ""
 }

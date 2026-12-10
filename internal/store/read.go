@@ -108,13 +108,14 @@ func (s *Store) Bot(id string) (*model.Bot, error) {
 
 // ---------- tasks and runs ----------
 
-const taskCols = "id,project_id,kind,title,state,parked_reason,bot_id,criteria,deps,rework_count,branch,milestone,prototype_id,summary,flags,updated,brief,areas,last_report"
+const taskCols = "id,project_id,kind,title,state,parked_reason,bot_id,criteria,deps,rework_count,branch,milestone,prototype_id,summary,flags,updated,brief,areas,last_report,checks"
 
 func scanTask(sc interface{ Scan(...any) error }) (model.Task, error) {
 	var t model.Task
-	var criteria, deps, flags, areas string
-	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt, &t.Brief, &areas, &t.LastReport)
-	t.Criteria, t.Deps, t.Flags, t.Areas = []model.Criterion{}, []string{}, []string{}, []string{}
+	var criteria, deps, flags, areas, checks string
+	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt, &t.Brief, &areas, &t.LastReport, &checks)
+	t.Criteria, t.Deps, t.Flags, t.Areas, t.Checks = []model.Criterion{}, []string{}, []string{}, []string{}, []model.Check{}
+	decodeJSON(checks, &t.Checks)
 	decodeJSON(areas, &t.Areas)
 	decodeJSON(criteria, &t.Criteria)
 	decodeJSON(deps, &t.Deps)

@@ -200,7 +200,7 @@ export interface ResultCardMessage extends MessageBase {
   headline: string
   detail?: string
   outcome?: 'pass' | 'fail' | 'info'
-  evidence?: { kind: 'screenshot' | 'link' | 'checks'; label: string }[]
+  evidence?: { kind: 'screenshot' | 'link' | 'checks'; label: string; artifactId?: string; viewport?: string }[]
   actions?: { id: string; label: string; primary?: boolean }[]
 }
 
@@ -230,3 +230,18 @@ export type Message =
   | ResultCardMessage
   | DecisionCardMessage
   | PrototypeCardMessage
+
+export interface CheckResult {
+  id: string
+  status: 'pass' | 'fail' | 'error' | 'skip' | 'baseline_fail'
+  summary?: string
+  criteria?: string[]
+  output?: string
+}
+
+export interface Verification {
+  runId?: string
+  at?: number
+  checks: CheckResult[]
+  screenshots: { name: string; viewport: number; artifactId?: string }[]
+}

@@ -1,42 +1,69 @@
 package space
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
 	"gopkg.in/yaml.v3"
 
+	"cadora/internal/brand"
 	"cadora/internal/flow"
+	"cadora/internal/model"
 	"cadora/internal/store"
 )
 
-// Recipe is a project's verification recipe (<repo>/.cadora/recipes/verify.yaml). M2 runs script checks;
-// services, screenshots and baselines come in M4.
+// Recipe is a project's verification recipe (<repo>/.cadora/recipes/verify.yaml), read from the target branch.
 //
-//	setup: ["npm ci"]
-//	checks:
+//	setup: ["npm ci", "npm run build"]
+//	services:
+//	  - name: app
+//	    start: npm run preview -- --port {{port}}
+//	    health: /                   # path on the service, or a full URL
+//	    timeout: 60                 # seconds to become healthy
+//	checks:                         # general regression checks (task checks carry the acceptance criteria)
 //	  - id: unit
 //	    run: npm test
-//	    criteria: [C1]
-//	    timeout: 300        # seconds, default 600
-//	pre_merge: [unit]       # rerun before merging when the target branch moved
+//	  - id: api
+//	    http: { url: /api/health, status: 200, json_has: [ok] }
+//	screenshots:
+//	  - { name: home, path: /, viewports: [375, 1280] }
+//	pre_merge: [unit, api]          # rerun before merging when the target branch moved
 type Recipe struct {
-	Setup    []string      `yaml:"setup"`
-	Checks   []RecipeCheck `yaml:"checks"`
-	PreMerge []string      `yaml:"pre_merge"`
+	Setup       []string         `yaml:"setup"`
+	Services    []Service        `yaml:"services"`
+	Checks      []model.Check    `yaml:"checks"`
+	Screenshots []ScreenshotSpec `yaml:"screenshots"`
+	PreMerge    []string         `yaml:"pre_merge"`
+	raw         []byte
 }
 
-type RecipeCheck struct {
-	ID       string   `yaml:"id"`
-	Run      string   `yaml:"run"`
-	Criteria []string `yaml:"criteria"`
-	Timeout  int      `yaml:"timeout"`
+type Service struct {
+	Name    string `yaml:"name"`
+	Start   string `yaml:"start"`
+	Health  string `yaml:"health"`
+	Timeout int    `yaml:"timeout"`
+}
+
+type ScreenshotSpec struct {
+	Name      string `yaml:"name"`
+	Path      string `yaml:"path"`
+	Viewports []int  `yaml:"viewports"`
 }
 
 // loadRecipe reads the recipe from the target branch, never from the task branch: the dev agent must not be
@@ -49,29 +76,148 @@ func loadRecipe(ctx context.Context, work, target string) (*Recipe, bool, error)
 		}
 		return nil, false, err
 	}
-	raw := []byte(out)
 	var r Recipe
-	if err := yaml.Unmarshal(raw, &r); err != nil {
+	if err := yaml.Unmarshal([]byte(out), &r); err != nil {
 		return nil, true, fmt.Errorf("验收配方格式不对：%v", err)
 	}
+	r.raw = []byte(out)
 	for i, c := range r.Checks {
 		if c.ID == "" {
 			r.Checks[i].ID = fmt.Sprintf("check-%d", i+1)
 		}
-		if strings.TrimSpace(c.Run) == "" {
-			return nil, true, fmt.Errorf("验收配方里的检查 %s 没有 run 命令", r.Checks[i].ID)
+		if strings.TrimSpace(c.Run) == "" && (c.HTTP == nil || c.HTTP.URL == "") {
+			return nil, true, fmt.Errorf("验收配方里的检查 %s 既没有 run 也没有 http", r.Checks[i].ID)
+		}
+		// Recipe checks are project-wide; acceptance criteria belong to tasks.
+		r.Checks[i].Criteria = nil
+	}
+	for i, sv := range r.Services {
+		if strings.TrimSpace(sv.Start) == "" {
+			return nil, true, fmt.Errorf("验收配方里的服务 %d 没有 start 命令", i+1)
+		}
+		if sv.Name == "" {
+			r.Services[i].Name = fmt.Sprintf("service-%d", i+1)
 		}
 	}
 	return &r, true, nil
 }
 
-// runShell runs one recipe command in its own process group, with a timeout, keeping the output's tail.
-func runShell(ctx context.Context, dir, command string, timeout time.Duration, rep *reporter) (ok bool, tail string, err error) {
+// ---------- environment: setup + services ----------
+
+type verifyEnv struct {
+	work    string
+	port    int
+	baseURL string
+	procs   []*exec.Cmd
+}
+
+func freePort() int {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 0
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+func (e *verifyEnv) expand(s string) string {
+	return strings.ReplaceAll(s, "{{port}}", strconv.Itoa(e.port))
+}
+
+func (e *verifyEnv) url(pathOrURL string) string {
+	u := e.expand(pathOrURL)
+	if strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://") {
+		return u
+	}
+	if !strings.HasPrefix(u, "/") {
+		u = "/" + u
+	}
+	return e.baseURL + u
+}
+
+func (e *verifyEnv) environ() []string {
+	return append(os.Environ(), "CI=1", "PORT="+strconv.Itoa(e.port), "BASE_URL="+e.baseURL)
+}
+
+// start runs setup commands and starts services. A failure comes back as a check result.
+func startEnv(ctx context.Context, work string, r *Recipe, rep *reporter) (*verifyEnv, *flow.CheckResult) {
+	e := &verifyEnv{work: work, port: freePort()}
+	e.baseURL = "http://127.0.0.1:" + strconv.Itoa(e.port)
+	for i, cmd := range r.Setup {
+		rep.activity("准备：" + shortCmd(cmd))
+		ok, tail, err := e.shell(ctx, cmd, 15*time.Minute, rep)
+		if err != nil || !ok {
+			return e, &flow.CheckResult{ID: fmt.Sprintf("setup-%d", i+1), Status: "error", Summary: "准备步骤失败：" + shortCmd(cmd), Output: firstNonEmptyStr(tail, errString(err))}
+		}
+	}
+	for _, sv := range r.Services {
+		rep.activity("启动服务 " + sv.Name)
+		cmd := exec.Command("sh", "-c", e.expand(sv.Start))
+		cmd.Dir = work
+		cmd.Env = e.environ()
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		out := &lineTail{max: 40, rep: rep}
+		cmd.Stdout, cmd.Stderr = out, out
+		if err := cmd.Start(); err != nil {
+			return e, &flow.CheckResult{ID: "service-" + sv.Name, Status: "error", Summary: "服务启动失败", Output: err.Error()}
+		}
+		e.procs = append(e.procs, cmd)
+		health := sv.Health
+		if health == "" {
+			health = "/"
+		}
+		timeout := time.Duration(sv.Timeout) * time.Second
+		if timeout <= 0 {
+			timeout = 60 * time.Second
+		}
+		if !waitHealthy(ctx, e.url(health), timeout) {
+			return e, &flow.CheckResult{ID: "service-" + sv.Name, Status: "error", Summary: fmt.Sprintf("服务 %s 在 %v 内没有就绪", sv.Name, timeout), Output: out.String()}
+		}
+		rep.log(fmt.Sprintf("服务 %s 就绪：%s", sv.Name, e.baseURL))
+	}
+	return e, nil
+}
+
+func waitHealthy(ctx context.Context, url string, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	client := &http.Client{Timeout: 3 * time.Second}
+	for time.Now().Before(deadline) && ctx.Err() == nil {
+		if res, err := client.Get(url); err == nil {
+			res.Body.Close()
+			if res.StatusCode < 500 {
+				return true
+			}
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	return false
+}
+
+func (e *verifyEnv) stop() {
+	for _, p := range e.procs {
+		if p.Process != nil {
+			_ = syscall.Kill(-p.Process.Pid, syscall.SIGTERM)
+		}
+	}
+	for _, p := range e.procs {
+		done := make(chan struct{})
+		go func() { p.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			_ = syscall.Kill(-p.Process.Pid, syscall.SIGKILL)
+		}
+	}
+	e.procs = nil
+}
+
+// shell runs one command in its own process group, with a timeout, keeping the output's tail.
+func (e *verifyEnv) shell(ctx context.Context, command string, timeout time.Duration, rep *reporter) (ok bool, tail string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.Command("sh", "-c", command)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "CI=1")
+	cmd := exec.Command("sh", "-c", e.expand(command))
+	cmd.Dir = e.work
+	cmd.Env = e.environ()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	out := &lineTail{max: 40, rep: rep}
 	cmd.Stdout, cmd.Stderr = out, out
@@ -102,43 +248,257 @@ func runShell(ctx context.Context, dir, command string, timeout time.Duration, r
 	}
 }
 
-// runChecks runs setup and the selected checks; ids=nil runs all.
-func runChecks(ctx context.Context, work string, r *Recipe, ids []string, rep *reporter) ([]flow.CheckResult, error) {
-	var results []flow.CheckResult
-	for i, cmd := range r.Setup {
-		rep.activity("准备：" + shortCmd(cmd))
-		ok, tail, err := runShell(ctx, work, cmd, 15*time.Minute, rep)
-		if err != nil {
-			return nil, err
-		}
-		if !ok {
-			return append(results, flow.CheckResult{ID: fmt.Sprintf("setup-%d", i+1), Status: "error", Summary: "准备步骤失败：" + shortCmd(cmd), Output: tail}), nil
-		}
+// ---------- checks ----------
+
+func (e *verifyEnv) check(ctx context.Context, c model.Check, rep *reporter) flow.CheckResult {
+	rep.activity("检查 " + c.ID)
+	res := flow.CheckResult{ID: c.ID, Status: "pass", Criteria: c.Criteria}
+	timeout := time.Duration(c.Timeout) * time.Second
+	if timeout <= 0 {
+		timeout = 10 * time.Minute
 	}
-	for _, c := range r.Checks {
-		if ids != nil && !containsStr(ids, c.ID) {
-			continue
+	if c.HTTP != nil && c.HTTP.URL != "" {
+		if msg := e.httpCheck(ctx, *c.HTTP, timeout); msg != "" {
+			res.Status, res.Summary, res.Output = "fail", msg, msg
 		}
-		rep.activity("检查 " + c.ID)
-		timeout := time.Duration(c.Timeout) * time.Second
-		if timeout <= 0 {
-			timeout = 10 * time.Minute
-		}
-		ok, tail, err := runShell(ctx, work, c.Run, timeout, rep)
-		if err != nil {
-			return nil, err
-		}
-		res := flow.CheckResult{ID: c.ID, Status: "pass", Criteria: c.Criteria}
-		if !ok {
+	} else {
+		ok, tail, err := e.shell(ctx, c.Run, timeout, rep)
+		switch {
+		case err != nil:
+			res.Status, res.Summary, res.Output = "error", err.Error(), tail
+		case !ok:
 			res.Status, res.Summary, res.Output = "fail", lastLine(tail), tail
 		}
-		rep.log(fmt.Sprintf("检查 %s：%s", c.ID, res.Status))
-		results = append(results, res)
 	}
-	return results, nil
+	rep.log(fmt.Sprintf("检查 %s：%s", c.ID, res.Status))
+	return res
 }
 
-// verify runs the recipe against the task branch.
+func (e *verifyEnv) httpCheck(ctx context.Context, h model.HTTPCheck, timeout time.Duration) string {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	method := strings.ToUpper(firstNonEmptyStr(h.Method, "GET"))
+	var body io.Reader
+	if h.Body != "" {
+		body = strings.NewReader(e.expand(h.Body))
+	}
+	req, err := http.NewRequestWithContext(ctx, method, e.url(h.URL), body)
+	if err != nil {
+		return "请求写法不对：" + err.Error()
+	}
+	if h.Body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return fmt.Sprintf("%s %s 请求失败：%v", method, h.URL, err)
+	}
+	defer res.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	want := h.Status
+	if want == 0 {
+		want = 200
+	}
+	if res.StatusCode != want {
+		return fmt.Sprintf("%s %s 返回 %d，应为 %d", method, h.URL, res.StatusCode, want)
+	}
+	for _, s := range h.Has {
+		if !bytes.Contains(raw, []byte(s)) {
+			return fmt.Sprintf("%s %s 的返回里没有「%s」", method, h.URL, s)
+		}
+	}
+	if len(h.JSONHas) > 0 {
+		var obj map[string]any
+		if err := json.Unmarshal(raw, &obj); err != nil {
+			return fmt.Sprintf("%s %s 返回的不是 JSON 对象", method, h.URL)
+		}
+		for _, k := range h.JSONHas {
+			if _, ok := obj[k]; !ok {
+				return fmt.Sprintf("%s %s 的 JSON 缺少字段 %s", method, h.URL, k)
+			}
+		}
+	}
+	return ""
+}
+
+// ---------- screenshots ----------
+
+// playwright returns the command that runs the Playwright CLI: <PREFIX>PLAYWRIGHT if set, else npx.
+func playwright() []string {
+	if p := os.Getenv(brand.EnvPrefix + "PLAYWRIGHT"); p != "" {
+		return strings.Fields(p)
+	}
+	return []string{"npx", "-y", "playwright@1.58.0"}
+}
+
+func (n *Node) screenshots(ctx context.Context, e *verifyEnv, runID string, specs []ScreenshotSpec, rep *reporter) []model.Screenshot {
+	var out []model.Screenshot
+	dir, _ := os.MkdirTemp(filepath.Join(n.Dir, "space"), "shots-")
+	defer os.RemoveAll(dir)
+	for _, sp := range specs {
+		vps := sp.Viewports
+		if len(vps) == 0 {
+			vps = []int{375}
+		}
+		for _, w := range vps {
+			name := fmt.Sprintf("%s-%d.png", safeName(firstNonEmptyStr(sp.Name, "page")), w)
+			rep.activity("截图 " + name)
+			h := 812
+			if w > 600 {
+				h = 900
+			}
+			file := filepath.Join(dir, name)
+			pw := playwright()
+			args := append(pw[1:], "screenshot", "--viewport-size="+strconv.Itoa(w)+","+strconv.Itoa(h), "--wait-for-timeout=500", "--full-page", e.url(firstNonEmptyStr(sp.Path, "/")), file)
+			cctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+			cmd := exec.CommandContext(cctx, pw[0], args...)
+			cmd.Dir = e.work
+			cmd.Env = e.environ()
+			outb, err := cmd.CombinedOutput()
+			cancel()
+			if err != nil {
+				rep.log(fmt.Sprintf("截图 %s 失败：%v %s", name, err, lastLine(string(outb))))
+				continue
+			}
+			data, err := os.ReadFile(file)
+			if err != nil {
+				continue
+			}
+			var res struct {
+				ID string `json:"id"`
+			}
+			if _, err := n.upload(ctx, runID, name, data, &res); err != nil {
+				rep.log("上传截图失败：" + err.Error())
+				continue
+			}
+			out = append(out, model.Screenshot{Name: firstNonEmptyStr(sp.Name, "page"), Viewport: w, ArtifactID: res.ID})
+		}
+	}
+	return out
+}
+
+func safeName(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+			b.WriteRune(r)
+		}
+	}
+	if b.Len() == 0 {
+		return "page"
+	}
+	return b.String()
+}
+
+// ---------- baseline: is a failing recipe check already failing on the target? ----------
+
+type baselineCache struct {
+	mu   sync.Mutex
+	path string
+	data map[string]string
+}
+
+func (n *Node) baseline() *baselineCache {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.base == nil {
+		p := filepath.Join(n.Dir, "space", "baseline.json")
+		b := &baselineCache{path: p, data: map[string]string{}}
+		if raw, err := os.ReadFile(p); err == nil {
+			json.Unmarshal(raw, &b.data)
+		}
+		n.base = b
+	}
+	return n.base
+}
+
+func (b *baselineCache) get(k string) (string, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	v, ok := b.data[k]
+	return v, ok
+}
+
+func (b *baselineCache) put(k, v string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.data[k] = v
+	if len(b.data) > 2000 {
+		b.data = map[string]string{k: v}
+	}
+	raw, _ := json.Marshal(b.data)
+	os.WriteFile(b.path, raw, 0o600)
+}
+
+func baselineKey(targetSHA string, r *Recipe, c model.Check) string {
+	def, _ := json.Marshal(c)
+	h := sha256.New()
+	h.Write([]byte(targetSHA))
+	h.Write(r.raw)
+	h.Write(def)
+	return hex.EncodeToString(h.Sum(nil))[:24]
+}
+
+// markBaseline reruns the failed recipe checks on the target branch (cached per target commit and check)
+// and marks those that fail there too as baseline_fail.
+func (n *Node) markBaseline(ctx context.Context, spec store.RunSpec, r *Recipe, results []flow.CheckResult, rep *reporter) {
+	cache := n.baseline()
+	var targetSHA string
+	sum := sha256.Sum256([]byte(spec.Repo.URL))
+	bare := filepath.Join(n.Dir, "space", "repos", hex.EncodeToString(sum[:8])+".git")
+	targetSHA = strings.TrimSpace(gitOr(ctx, bare, "rev-parse", "origin/"+spec.Repo.Target))
+	recipeChecks := map[string]model.Check{}
+	for _, c := range r.Checks {
+		recipeChecks[c.ID] = c
+	}
+	var todo []model.Check
+	for i, res := range results {
+		c, ok := recipeChecks[res.ID]
+		if !ok || res.Status == "pass" || targetSHA == "" {
+			continue
+		}
+		if v, ok := cache.get(baselineKey(targetSHA, r, c)); ok {
+			if v != "pass" {
+				results[i].Status = "baseline_fail"
+			}
+			continue
+		}
+		todo = append(todo, c)
+	}
+	if len(todo) == 0 {
+		return
+	}
+	rep.activity("在目标分支上复查失败的检查")
+	work := filepath.Join(n.Dir, "space", "work", spec.RunID+"-base")
+	os.RemoveAll(work)
+	if _, err := git(ctx, bare, "worktree", "add", "-q", "-f", "--detach", work, targetSHA); err != nil {
+		rep.log("准备基线工作区失败：" + err.Error())
+		return
+	}
+	defer func() {
+		git(context.WithoutCancel(ctx), bare, "worktree", "remove", "--force", work)
+	}()
+	env, broken := startEnv(ctx, work, r, rep)
+	defer env.stop()
+	for _, c := range todo {
+		status := "fail"
+		if broken == nil {
+			status = env.check(ctx, c, rep).Status
+		}
+		cache.put(baselineKey(targetSHA, r, c), status)
+		if status != "pass" {
+			for i := range results {
+				if results[i].ID == c.ID {
+					results[i].Status = "baseline_fail"
+				}
+			}
+		}
+	}
+}
+
+// ---------- the verify and integrate runs ----------
+
+// verify runs the target branch's recipe and the task's own checks against the task branch.
 func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) store.RunResult {
 	rep.activity("准备验收")
 	work, base, err := n.prepare(ctx, spec, rep, true)
@@ -149,15 +509,32 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 	if err != nil {
 		return store.RunResult{Outcome: "failed", Summary: err.Error()}
 	}
-	if !ok {
-		rep.log("这个项目还没有验收配方（" + flow.RecipePath + "）")
+	if !ok && len(spec.Checks) == 0 {
+		rep.log("这个项目还没有验收配方（" + flow.RecipePath + "），任务也没有自己的检查")
 		return store.RunResult{Outcome: "succeeded", Summary: "没有验收配方", NoRecipe: true, HeadSHA: base}
 	}
-	checks, err := runChecks(ctx, work, recipe, nil, rep)
-	if err != nil {
-		return store.RunResult{Outcome: "failed", Summary: "运行检查出错：" + err.Error()}
+	if recipe == nil {
+		recipe = &Recipe{}
 	}
-	return store.RunResult{Outcome: "succeeded", Summary: fmt.Sprintf("跑了 %d 项检查", len(checks)), Checks: checks, HeadSHA: base}
+	env, broken := startEnv(ctx, work, recipe, rep)
+	defer env.stop()
+	var results []flow.CheckResult
+	if broken != nil {
+		results = append(results, *broken)
+	} else {
+		for _, c := range append(append([]model.Check{}, recipe.Checks...), spec.Checks...) {
+			results = append(results, env.check(ctx, c, rep))
+		}
+	}
+	var shots []model.Screenshot
+	if broken == nil && len(recipe.Screenshots) > 0 {
+		shots = n.screenshots(ctx, env, spec.RunID, recipe.Screenshots, rep)
+	}
+	env.stop()
+	if broken == nil {
+		n.markBaseline(ctx, spec, recipe, results, rep)
+	}
+	return store.RunResult{Outcome: "succeeded", Summary: fmt.Sprintf("跑了 %d 项检查", len(results)), Checks: results, NoRecipe: !ok, HeadSHA: base, Screenshots: shots}
 }
 
 // integrate lands the task branch on the target: rebase onto the latest target, rerun pre-merge checks
@@ -176,8 +553,7 @@ func (n *Node) integrate(ctx context.Context, spec store.RunSpec, rep *reporter)
 	target := "origin/" + spec.Repo.Target
 	mergeBase := strings.TrimSpace(gitOr(ctx, work, "merge-base", "HEAD", target))
 	targetHead := strings.TrimSpace(gitOr(ctx, work, "rev-parse", target))
-	moved := mergeBase != targetHead
-	if moved {
+	if mergeBase != targetHead {
 		rep.activity("rebase 到最新的 " + spec.Repo.Target)
 		if _, err := git(ctx, work, "rebase", "-q", target); err != nil {
 			files := strings.Fields(gitOr(ctx, work, "diff", "--name-only", "--diff-filter=U"))
@@ -189,10 +565,18 @@ func (n *Node) integrate(ctx context.Context, spec store.RunSpec, rep *reporter)
 			return store.RunResult{Outcome: "failed", Summary: "rebase 时有冲突", Conflict: true, ConflictFiles: files, BaseSHA: base}
 		}
 		if recipe, ok, err := loadRecipe(ctx, work, spec.Repo.Target); err == nil && ok && len(recipe.PreMerge) > 0 {
-			checks, err := runChecks(ctx, work, recipe, recipe.PreMerge, rep)
-			if err != nil {
-				return failed("运行合并前检查出错：%v", err)
+			env, broken := startEnv(ctx, work, recipe, rep)
+			var checks []flow.CheckResult
+			if broken != nil {
+				checks = append(checks, *broken)
+			} else {
+				for _, c := range recipe.Checks {
+					if containsStr(recipe.PreMerge, c.ID) {
+						checks = append(checks, env.check(ctx, c, rep))
+					}
+				}
 			}
+			env.stop()
 			for _, c := range checks {
 				if c.Status != "pass" {
 					return store.RunResult{Outcome: "failed", Summary: "合并前检查没通过", Checks: checks}
@@ -218,7 +602,7 @@ func (n *Node) integrate(ctx context.Context, spec store.RunSpec, rep *reporter)
 		}
 		rep.activity("创建 PR")
 		title := fmt.Sprintf("%s: %s", spec.TaskID, spec.Title)
-		if out, err := ghRun(ctx, work, "pr", "create", "--base", spec.Repo.Target, "--head", spec.Repo.Branch, "--title", title, "--body", "由 Cadora 合并："+spec.TaskID); err != nil && !strings.Contains(out, "already exists") {
+		if out, err := ghRun(ctx, work, "pr", "create", "--base", spec.Repo.Target, "--head", spec.Repo.Branch, "--title", title, "--body", "由 "+brand.Name+" 合并："+spec.TaskID); err != nil && !strings.Contains(out, "already exists") {
 			return failed("创建 PR 失败：%s", strings.TrimSpace(out))
 		}
 		rep.activity("合并 PR")
@@ -260,8 +644,25 @@ func lastLine(s string) string {
 	return strings.TrimSpace(lines[len(lines)-1])
 }
 
+func firstNonEmptyStr(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func errString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
 // lineTail keeps the last lines of output and forwards complete lines to the run log.
 type lineTail struct {
+	mu      sync.Mutex
 	max     int
 	lines   []string
 	partial string
@@ -269,6 +670,8 @@ type lineTail struct {
 }
 
 func (t *lineTail) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	t.partial += string(p)
 	for {
 		i := strings.IndexByte(t.partial, '\n')
@@ -292,10 +695,16 @@ func (t *lineTail) push(l string) {
 }
 
 func (t *lineTail) flush() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	if t.partial != "" {
 		t.push(t.partial)
 		t.partial = ""
 	}
 }
 
-func (t *lineTail) String() string { return strings.Join(t.lines, "\n") }
+func (t *lineTail) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return strings.Join(t.lines, "\n")
+}

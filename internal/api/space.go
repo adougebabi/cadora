@@ -102,6 +102,17 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 		cancel, err := s.Store.RunEvents(id, r.PathValue("id"), evs)
 		return map[string]bool{"cancel": cancel}, err
 	}))
+	mux.Handle("PUT /space/v1/runs/{id}/artifacts/{name}", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
+		data, err := readBody(r, store.MaxArtifactBytes)
+		if err != nil {
+			return nil, err
+		}
+		aid, err := s.Store.AddArtifact(id, r.PathValue("id"), r.PathValue("name"), data)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]string{"id": aid}, nil
+	}))
 	mux.Handle("POST /space/v1/runs/{id}/result", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
 		var res store.RunResult
 		if err := decode(r, &res, 64<<10); err != nil {

@@ -131,6 +131,7 @@ func serve(args []string) error {
 	st.OnChange = hub.Publish
 	prov := provider.FromEnv()
 	agent := pm.New(st, prov)
+	st.ExplainFailure = agent.ExplainFailure
 	log.Printf("PM model: %s", prov.Name())
 	srv := &api.Server{Store: st, Events: hub, DataDir: *dir, Version: Version, PublicURL: strings.TrimRight(*publicURL, "/"),
 		OnUserMessage: agent.Handle, ProviderName: prov.Name()}

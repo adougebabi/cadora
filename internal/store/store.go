@@ -25,8 +25,11 @@ var schemaV3 string
 //go:embed schema_v4.sql
 var schemaV4 string
 
+//go:embed schema_v5.sql
+var schemaV5 string
+
 // migrations[i] moves the schema from version i to i+1.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5}
 
 // Store is the control plane's database. Writes are serialised; every successful write calls OnChange.
 type Store struct {
@@ -37,6 +40,9 @@ type Store struct {
 	OnChange func(topics ...string)
 	// DataDir holds run logs and artifacts next to the database ("" keeps them in a temp dir, for tests).
 	DataDir string
+	// ExplainFailure turns a verification failure report into one or two plain sentences (the model).
+	// Optional; it never decides whether verification passed.
+	ExplainFailure func(report string) string
 }
 
 // Error is a request-level failure with an HTTP-like status.

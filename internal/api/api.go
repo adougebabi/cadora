@@ -83,6 +83,13 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 	a("GET /api/v1/tasks/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return s.Store.Task(r.PathValue("id"))
 	})
+	a("GET /api/v1/tasks/{id}/verification", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		v, err := s.Store.LatestVerification(r.PathValue("id"))
+		if err != nil || v != nil {
+			return v, err
+		}
+		return map[string]any{"checks": []any{}, "screenshots": []any{}}, nil
+	})
 	a("GET /api/v1/tasks/{id}/runs", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		if _, err := s.Store.Task(r.PathValue("id")); err != nil {
 			return nil, err
@@ -133,6 +140,21 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 	s.webSpaceRoutes(a)
 	s.spaceRoutes(mux)
 	mux.Handle("GET /api/v1/prototypes/{id}/view", s.auth(s.prototype))
+	mux.Handle("GET /api/v1/artifacts/{id}", s.auth(func(w http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		path, ctype, err := s.Store.Artifact(r.PathValue("id"))
+		if err != nil {
+			return nil, err
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, &store.Error{Status: 404, Code: "NOT_FOUND", Message: "artifact file is missing"}
+		}
+		defer f.Close()
+		w.Header().Set("Content-Type", ctype)
+		w.Header().Set("Cache-Control", "private, max-age=86400, immutable")
+		io.Copy(w, f)
+		return nil, nil
+	}))
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeErr(w, &store.Error{Status: 404, Code: "NOT_FOUND", Message: "no such endpoint"})

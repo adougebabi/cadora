@@ -1,5 +1,5 @@
 // Client for the control plane API (/api/v1). Same surface as the mock in src/mock/api.ts.
-import type { Bot, Conversation, InboxItem, Me, Message, Project, ProjectSettings, Run, Space, Task } from './types'
+import type { Bot, Conversation, InboxItem, Me, Message, Project, ProjectSettings, Run, Space, Task, Verification } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -51,6 +51,8 @@ export const httpApi = {
   tasks: (projectId: string) => call<Task[]>('GET', `/projects/${enc(projectId)}/tasks`),
   task: (id: string) => call<Task | null>('GET', `/tasks/${enc(id)}`),
   runs: (taskId: string) => call<Run[]>('GET', `/tasks/${enc(taskId)}/runs`),
+  verification: (taskId: string) => call<Verification>('GET', `/tasks/${enc(taskId)}/verification`),
+  artifactUrl: (id: string) => `/api/v1/artifacts/${enc(id)}`,
   spaces: () => call<Space[]>('GET', '/spaces'),
   inbox: () => call<InboxItem[]>('GET', '/inbox'),
   messages: (conversationId: string) => call<Message[]>('GET', `/conversations/${enc(conversationId)}/messages`),

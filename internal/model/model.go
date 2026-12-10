@@ -75,6 +75,7 @@ type Task struct {
 	Brief        string      `json:"brief,omitempty"`
 	Areas        []string    `json:"areas"`
 	LastReport   string      `json:"lastReport,omitempty"`
+	Checks       []Check     `json:"checks"`
 }
 
 type Run struct {
@@ -192,4 +193,31 @@ type Debt struct {
 	Text      string `json:"text"`
 	State     string `json:"state"`
 	CreatedAt int64  `json:"createdAt"`
+}
+
+// Check is one verification step: a shell command or an HTTP request. Project recipes hold general
+// checks (no criteria); a task's own checks name the acceptance criteria they prove.
+type Check struct {
+	ID       string     `json:"id" yaml:"id"`
+	Run      string     `json:"run,omitempty" yaml:"run"`
+	HTTP     *HTTPCheck `json:"http,omitempty" yaml:"http"`
+	Timeout  int        `json:"timeout,omitempty" yaml:"timeout"` // seconds
+	Criteria []string   `json:"criteria,omitempty" yaml:"criteria"`
+}
+
+// HTTPCheck requests a URL (absolute, or a path on the first service) and checks the answer.
+type HTTPCheck struct {
+	Method  string   `json:"method,omitempty" yaml:"method"`
+	URL     string   `json:"url" yaml:"url"`
+	Body    string   `json:"body,omitempty" yaml:"body"`
+	Status  int      `json:"status,omitempty" yaml:"status"`     // default 200
+	Has     []string `json:"contains,omitempty" yaml:"contains"` // substrings the body must contain
+	JSONHas []string `json:"jsonHas,omitempty" yaml:"json_has"`  // top-level JSON keys that must exist
+}
+
+// Screenshot is a picture the verify run takes and uploads.
+type Screenshot struct {
+	Name       string `json:"name"`
+	Viewport   int    `json:"viewport"`
+	ArtifactID string `json:"artifactId,omitempty"`
 }

@@ -177,3 +177,38 @@ func TestApprovalTimeoutFollowsSetting(t *testing.T) {
 		t.Fatalf("recommended timeout should merge: %s", got.State)
 	}
 }
+
+func TestArtifactsAndCalibration(t *testing.T) {
+	s, _, sp, _ := spaceSetup(t)
+	s.AssignSpace("demo", sp)
+	task, _ := s.CreateTask("demo", store.NewTask{Title: "A", Bot: "demo-dev-1",
+		Criteria: []model.Criterion{{Text: "当……时，应……"}},
+		Checks:   []model.Check{{Run: "true", Criteria: []string{"C1"}}}})
+	if _, err := s.CreateTask("demo", store.NewTask{Title: "B", Bot: "demo-dev-1", Checks: []model.Check{{Run: "true", Criteria: []string{"C9"}}}}); err == nil {
+		t.Fatal("a check must name an existing criterion")
+	}
+	dev, _ := s.NextRun(sp)
+	png := append([]byte{0x89, 'P', 'N', 'G'}, make([]byte, 100)...)
+	for _, bad := range []string{"../x.png", "run.sh", ".hidden.png"} {
+		if _, err := s.AddArtifact(sp, dev.RunID, bad, png); err == nil {
+			t.Fatalf("%s must be refused", bad)
+		}
+	}
+	if _, err := s.AddArtifact("other", dev.RunID, "a.png", png); err == nil {
+		t.Fatal("another space cannot add artifacts to this run")
+	}
+	id, err := s.AddArtifact(sp, dev.RunID, "home-375.png", png)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path, ctype, err := s.Artifact(id); err != nil || ctype != "image/png" || !strings.HasSuffix(path, ".png") {
+		t.Fatalf("artifact: %v %s %s", err, ctype, path)
+	}
+	s.FinishRun(sp, dev.RunID, store.RunResult{Outcome: "succeeded", Commits: 1, FilesChanged: 1})
+	if _, err := s.TaskAction(task.ID, "skip"); err != nil {
+		t.Fatal(err)
+	}
+	if s.CalibrationCount() != 1 {
+		t.Fatal("skipping verification is kept as a calibration case")
+	}
+}

@@ -265,6 +265,7 @@ func (s *Store) TaskAction(id, action string) (*model.Task, error) {
 				return err
 			}
 			cancelActive(tx, now, id)
+			recordCalibration(tx, now, id, "skip_verify")
 			tx.Exec("UPDATE tasks SET state='awaiting_merge', updated=? WHERE id=?", now, id)
 			if err := f.debt("跳过了验收，合并前没有自动检查"); err != nil {
 				return err
@@ -439,6 +440,7 @@ func (s *Store) applyDecision(d model.Decision) error {
 				return err
 			}
 			// Two more tries before the cap is reached again.
+			recordCalibration(tx, now, t.ID, "continue_after_fail")
 			count := max(0, p.Settings.ReworkCap-3)
 			tx.Exec("UPDATE tasks SET state='ready', rework_count=?, parked_reason='', updated=? WHERE id=?", count, now, t.ID)
 			if err := queueRun(tx, now, t.ID, "dev", t.BotID, 1); err != nil {

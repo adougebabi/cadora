@@ -9,6 +9,7 @@ import { Pill, TimeAgo } from '@/components/common'
 import { BotAvatar, type AvatarMood } from '@/components/bot/avatar'
 import { ScreenshotThumb } from '@/components/task/screens'
 import { useAllBots, useDecide, useSend, useTaskAction } from '@/lib/queries'
+import { api } from '@/lib/backend'
 import { useUi } from '@/store/ui'
 import type { Author, Bot, DecisionCardMessage, DispatchMessage, Message, PrototypeCardMessage, ProgressMessage, ResultCardMessage, TextMessage } from '@/lib/types'
 
@@ -343,7 +344,16 @@ function ResultCard({ m, onTaskClick }: { m: ResultCardMessage; onTaskClick?: (i
           {m.evidence.map((e) =>
             e.kind === 'screenshot' ? (
               <button key={e.label} onClick={() => onTaskClick?.(m.taskId)} className="shrink-0 text-left">
-                <ScreenshotThumb variant={m.outcome === 'fail' ? 'fail' : 'impl'} className="h-24 w-14" />
+                {e.artifactId ? (
+                  <img
+                    src={api.artifactUrl(e.artifactId)}
+                    alt={e.label}
+                    loading="lazy"
+                    className={Number(e.viewport) > 600 ? 'h-24 w-40 rounded-md border bg-muted object-cover object-left-top' : 'h-24 w-14 rounded-md border bg-muted object-cover object-top'}
+                  />
+                ) : (
+                  <ScreenshotThumb variant={m.outcome === 'fail' ? 'fail' : 'impl'} className="h-24 w-14" />
+                )}
                 <span className="mt-1 block text-[11px] text-muted-foreground">{e.label}</span>
               </button>
             ) : (

@@ -74,3 +74,10 @@ func TestEligible(t *testing.T) {
 		t.Error("one merge at a time per project")
 	}
 }
+
+func TestJudgeBaseline(t *testing.T) {
+	v := Judge([]model.Criterion{{ID: "C1"}}, []CheckResult{{ID: "unit", Status: "pass", Criteria: []string{"C1"}}, {ID: "lint", Status: "baseline_fail"}}, false)
+	if !v.Passed || v.Summary != "1 项检查通过，1 项基线失败（与这次改动无关）" || len(v.Debts) != 1 {
+		t.Fatalf("verdict = %+v", v)
+	}
+}

@@ -50,6 +50,12 @@ func (t *tools) defs() []provider.Tool {
 				"areas":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "预计改动的目录或文件"},
 				"deps":     strArr,
 				"bot":      map[string]any{"type": "string", "description": "开发 bot 的 id；不填就派给第一个可用的开发 bot"},
+				"checks": map[string]any{"type": "array", "description": "证明验收标准的检查。能写就写：命令（run）或 HTTP 请求（url + contains）", "items": obj(map[string]any{
+					"criterion": map[string]any{"type": "integer", "description": "对应第几条验收标准（从 1 开始）"},
+					"run":       map[string]any{"type": "string", "description": "在仓库根目录运行、成功退出即通过的命令"},
+					"url":       map[string]any{"type": "string", "description": "请求的路径（服务上的）或完整 URL"},
+					"contains":  strArr,
+				}, "criterion")},
 			}, "title", "criteria")},
 		}, "tasks")),
 		fn("record_constraint", "原样记下他说的约束（不要……、必须……、以后都……）", obj(map[string]any{"text": map[string]any{"type": "string"}}, "text")),
@@ -98,6 +104,12 @@ func (t *tools) run(name, args string) (string, string) {
 				Areas    []string
 				Deps     []string
 				Bot      string
+				Checks   []struct {
+					Criterion int
+					Run       string
+					URL       string
+					Contains  []string
+				}
 			}
 		}
 		if err := json.Unmarshal([]byte(args), &in); err != nil || len(in.Tasks) == 0 {
@@ -124,7 +136,18 @@ func (t *tools) run(name, args string) (string, string) {
 					crit = append(crit, model.Criterion{Text: c})
 				}
 			}
-			task, err := t.st.CreateTask(t.projectID, store.NewTask{Title: x.Title, Brief: x.Brief, Bot: bot, Criteria: crit, Areas: x.Areas, Deps: x.Deps, By: "pm"})
+			var checks []model.Check
+			for i, c := range x.Checks {
+				if c.Criterion < 1 || c.Criterion > len(crit) || (c.Run == "" && c.URL == "") {
+					continue
+				}
+				chk := model.Check{ID: fmt.Sprintf("c%d", i+1), Run: c.Run, Criteria: []string{fmt.Sprintf("C%d", c.Criterion)}}
+				if c.URL != "" {
+					chk.HTTP = &model.HTTPCheck{URL: c.URL, Has: c.Contains}
+				}
+				checks = append(checks, chk)
+			}
+			task, err := t.st.CreateTask(t.projectID, store.NewTask{Title: x.Title, Brief: x.Brief, Bot: bot, Criteria: crit, Areas: x.Areas, Deps: x.Deps, Checks: checks, By: "pm"})
 			if err != nil {
 				errs = append(errs, x.Title+"："+err.Error())
 				continue

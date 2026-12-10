@@ -136,6 +136,7 @@ type Node struct {
 
 	mu      sync.Mutex
 	running map[string]context.CancelFunc
+	base    *baselineCache
 }
 
 func (n *Node) call(ctx context.Context, method, path string, in, out any) (int, error) {
@@ -166,6 +167,25 @@ func (n *Node) call(ctx context.Context, method, path string, in, out any) (int,
 		return res.StatusCode, json.Unmarshal(raw, out)
 	}
 	return res.StatusCode, nil
+}
+
+// upload sends one artifact file for a run.
+func (n *Node) upload(ctx context.Context, runID, name string, data []byte, out any) (int, error) {
+	req, err := http.NewRequestWithContext(ctx, "PUT", n.Cfg.Server+"/space/v1/runs/"+runID+"/artifacts/"+name, bytes.NewReader(data))
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+n.Cfg.Token)
+	res, err := n.HTTP.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer res.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if res.StatusCode >= 300 {
+		return res.StatusCode, fmt.Errorf("upload %s: %d %s", name, res.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	return res.StatusCode, json.Unmarshal(raw, out)
 }
 
 func (n *Node) runningIDs() []string {

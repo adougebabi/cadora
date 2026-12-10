@@ -55,6 +55,14 @@ export const api = {
   conversations: () => respond(buildConversations(), []),
   prototype: (_id: string) => respond({ html: seed.prototypeHtml } as { url?: string; html?: string }, {}),
   me: async () => ({ user: 'demo', csrf: '' }),
+  verification: (taskId: string) =>
+    respond<import('@/lib/types').Verification>(
+      taskId === 'T-21'
+        ? { checks: [{ id: 'unit', status: 'pass' }, { id: 'avatar-375', status: 'pass', criteria: ['C3'] }, { id: 'lint', status: 'baseline_fail', summary: 'login.tsx: 2 problems' }], screenshots: [] }
+        : { checks: [], screenshots: [] },
+      { checks: [], screenshots: [] },
+    ),
+  artifactUrl: (_id: string) => '',
   createInvite: async () => ({ code: 'inv_demo', command: 'cadora space join https://你的控制面地址 --invite inv_demo --name <这台机器的名字>' }),
   async createTask(projectId: string, v: { title: string; brief: string; bot: string }) {
     await wait(200)

@@ -2,14 +2,16 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { ChevronDown, CircleAlert, ExternalLink, MoreHorizontal, NotebookPen } from 'lucide-react'
+import { Check, ChevronDown, CircleAlert, ExternalLink, MoreHorizontal, NotebookPen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, TaskStateBadge, TimeAgo } from '@/components/common'
 import { BranchLabel, CriteriaList } from '@/components/task'
 import { ScreenshotThumb } from '@/components/task/screens'
-import { useBots, useCancelRun, useRunLog, useRuns, useSpaces, useTask, useTaskAction } from '@/lib/queries'
+import { useBots, useCancelRun, useRunLog, useRuns, useSpaces, useTask, useTaskAction, useVerification } from '@/lib/queries'
+import { api, isMock } from '@/lib/backend'
+import type { CheckResult } from '@/lib/types'
 import type { Run, Task } from '@/lib/types'
 import type { Tone } from '@/lib/status'
 
@@ -66,7 +68,8 @@ function TaskBody({ task, pid }: { task: Task; pid: string }) {
   const spaces = useSpaces()
   const act = useTaskAction()
   const bot = bots.data?.find((b) => b.id === task.botId)
-  const hasCompare = task.state === 'awaiting_merge' || task.state === 'done' || task.state === 'integrating'
+  const hasCompare = isMock && (task.state === 'awaiting_merge' || task.state === 'done' || task.state === 'integrating')
+  const verification = useVerification(task.id)
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 px-3 py-4 lg:px-6">
@@ -90,6 +93,27 @@ function TaskBody({ task, pid }: { task: Task; pid: string }) {
       <Section title={t('task.criteria')}>
         {task.criteria.length > 0 ? <CriteriaList criteria={task.criteria} /> : <p className="px-1 text-[13px] text-muted-foreground">{t('task.noCriteria')}</p>}
       </Section>
+
+      {verification.data && verification.data.checks.length > 0 && (
+        <Section title={t('task.verification')}>
+          <ul className="space-y-1 rounded-xl border bg-card p-1">
+            {verification.data.checks.map((c) => <CheckRow key={c.id} check={c} />)}
+          </ul>
+        </Section>
+      )}
+
+      {verification.data && verification.data.screenshots.some((s) => s.artifactId) && (
+        <Section title={t('task.screenshots')}>
+          <div className="grid grid-cols-2 items-start gap-3 sm:grid-cols-3">
+            {verification.data.screenshots.filter((s) => s.artifactId).map((s) => (
+              <a key={s.artifactId} href={api.artifactUrl(s.artifactId!)} target="_blank" rel="noreferrer" className="space-y-1.5">
+                <img src={api.artifactUrl(s.artifactId!)} alt={`${s.name} · ${s.viewport}px`} loading="lazy" className={s.viewport > 600 ? 'aspect-video w-full rounded-lg border bg-muted object-cover object-left-top' : 'aspect-[9/16] w-full rounded-lg border bg-muted object-cover object-top'} />
+                <span className="block text-center text-xs text-muted-foreground">{s.name} · {s.viewport}px</span>
+              </a>
+            ))}
+          </div>
+        </Section>
+      )}
 
       {hasCompare && (
         <Section title={t('task.compare')}>
@@ -201,6 +225,37 @@ function RunRow({ run: r, spaceName }: { run: Run; spaceName?: string }) {
             </Button>
           )}
         </div>
+      )}
+    </li>
+  )
+}
+
+function CheckRow({ check: c }: { check: CheckResult }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const failed = c.status === 'fail' || c.status === 'error'
+  const tone = failed ? 'destructive' : c.status === 'baseline_fail' ? 'warning' : 'neutral'
+  return (
+    <li className="rounded-lg px-3 py-2.5">
+      <div className="flex items-baseline gap-2">
+        <span className="min-w-0 flex-1 font-mono text-[13px] break-all">{c.id}</span>
+        {c.criteria && c.criteria.length > 0 && <span className="shrink-0 font-mono text-xs text-muted-foreground">{c.criteria.join(' ')}</span>}
+        {c.status === 'pass' ? (
+          <span className="inline-flex shrink-0 items-center gap-1 self-center text-xs text-muted-foreground"><Check className="size-3.5" aria-hidden />{t('check.pass')}</span>
+        ) : (
+          <Pill tone={tone} className="self-center">{t(`check.${c.status}`)}</Pill>
+        )}
+      </div>
+      {c.status === 'baseline_fail' && <p className="mt-1 text-xs text-muted-foreground">{t('task.baselineHint')}</p>}
+      {failed && c.summary && <p className="mt-1 text-[13px] text-destructive">{c.summary}</p>}
+      {failed && c.output && (
+        <>
+          <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className="mt-1 inline-flex min-h-9 items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+            <ChevronDown className={open ? 'size-3.5 rotate-180' : 'size-3.5'} />
+            {t('task.showOutput')}
+          </button>
+          {open && <pre className="mt-1 max-h-56 overflow-auto overscroll-contain rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap select-text [overflow-wrap:anywhere]">{c.output}</pre>}
+        </>
       )}
     </li>
   )

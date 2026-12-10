@@ -52,7 +52,7 @@ func Ready(t model.Task) ([]Check, []model.Criterion) {
 // CheckResult is one verification step reported by a space.
 type CheckResult struct {
 	ID       string   `json:"id"`
-	Status   string   `json:"status"` // pass, fail, error, skip
+	Status   string   `json:"status"` // pass, fail, error, skip, baseline_fail (fails on the target branch too)
 	Summary  string   `json:"summary,omitempty"`
 	Criteria []string `json:"criteria,omitempty"`
 	Output   string   `json:"output,omitempty"` // last lines, for the failure report
@@ -73,13 +73,17 @@ type Verdict struct {
 func Judge(criteria []model.Criterion, results []CheckResult, noRecipe bool) Verdict {
 	v := Verdict{Passed: true}
 	covered := map[string]string{} // criterion → worst status
-	pass, fail := 0, 0
+	pass, fail, baseline := 0, 0, 0
 	var report []string
 	for _, r := range results {
 		switch r.Status {
 		case "pass":
 			pass++
 		case "skip":
+		case "baseline_fail":
+			// Already broken on the target branch: not this change's fault, but worth knowing.
+			baseline++
+			v.Debts = append(v.Debts, fmt.Sprintf("检查 %s 在目标分支上本来就不通过", r.ID))
 		default:
 			fail++
 			v.Passed = false
@@ -91,7 +95,7 @@ func Judge(criteria []model.Criterion, results []CheckResult, noRecipe bool) Ver
 		}
 		for _, c := range r.Criteria {
 			if covered[c] != "fail" {
-				covered[c] = map[bool]string{true: "pass", false: "fail"}[r.Status == "pass" || r.Status == "skip"]
+				covered[c] = map[bool]string{true: "pass", false: "fail"}[r.Status == "pass" || r.Status == "skip" || r.Status == "baseline_fail"]
 			}
 		}
 	}
@@ -115,6 +119,8 @@ func Judge(criteria []model.Criterion, results []CheckResult, noRecipe bool) Ver
 		v.Summary = "没有验收配方，未做自动检查"
 	case fail > 0:
 		v.Summary = fmt.Sprintf("%d 项检查未通过，%d 项通过", fail, pass)
+	case baseline > 0:
+		v.Summary = fmt.Sprintf("%d 项检查通过，%d 项基线失败（与这次改动无关）", pass, baseline)
 	default:
 		v.Summary = fmt.Sprintf("%d 项检查全部通过", pass)
 	}

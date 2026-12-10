@@ -9,6 +9,7 @@ export const useAllBots = () => useQuery({ queryKey: ['bots'], queryFn: api.allB
 export const useTasks = (projectId: string) => useQuery({ queryKey: ['tasks', projectId], queryFn: () => api.tasks(projectId) })
 export const useTask = (id: string) => useQuery({ queryKey: ['task', id], queryFn: () => api.task(id) })
 export const useRuns = (taskId: string) => useQuery({ queryKey: ['runs', taskId], queryFn: () => api.runs(taskId) })
+export const useVerification = (taskId: string) => useQuery({ queryKey: ['verification', taskId], queryFn: () => api.verification(taskId) })
 export const useSpaces = () => useQuery({ queryKey: ['spaces'], queryFn: api.spaces })
 export const useInbox = () => useQuery({ queryKey: ['inbox'], queryFn: api.inbox })
 export const useConversations = () => useQuery({ queryKey: ['conversations'], queryFn: api.conversations })
