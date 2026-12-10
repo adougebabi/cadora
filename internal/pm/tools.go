@@ -50,6 +50,7 @@ func (t *tools) defs() []provider.Tool {
 				"areas":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "预计改动的目录或文件"},
 				"deps":     strArr,
 				"bot":      map[string]any{"type": "string", "description": "开发 bot 的 id；不填就派给第一个可用的开发 bot"},
+				"design":   map[string]any{"type": "boolean", "description": "有新页面、新交互或明显的界面改动时为 true：先让设计 bot 出原型，他确认后再开发"},
 				"checks": map[string]any{"type": "array", "description": "证明验收标准的检查。能写就写：命令（run）或 HTTP 请求（url + contains）", "items": obj(map[string]any{
 					"criterion": map[string]any{"type": "integer", "description": "对应第几条验收标准（从 1 开始）"},
 					"run":       map[string]any{"type": "string", "description": "在仓库根目录运行、成功退出即通过的命令"},
@@ -104,6 +105,7 @@ func (t *tools) run(name, args string) (string, string) {
 				Areas    []string
 				Deps     []string
 				Bot      string
+				Design   bool
 				Checks   []struct {
 					Criterion int
 					Run       string
@@ -121,6 +123,7 @@ func (t *tools) run(name, args string) (string, string) {
 		type created struct {
 			ID, Title, Bot string
 			Criteria       int
+			Design         string `json:",omitempty"` // the design task in front, if any
 		}
 		var out []created
 		var errs []string
@@ -147,12 +150,16 @@ func (t *tools) run(name, args string) (string, string) {
 				}
 				checks = append(checks, chk)
 			}
-			task, err := t.st.CreateTask(t.projectID, store.NewTask{Title: x.Title, Brief: x.Brief, Bot: bot, Criteria: crit, Areas: x.Areas, Deps: x.Deps, Checks: checks, By: "pm"})
+			task, err := t.st.CreateTask(t.projectID, store.NewTask{Title: x.Title, Brief: x.Brief, Bot: bot, Criteria: crit, Areas: x.Areas, Deps: x.Deps, Checks: checks, Design: x.Design, By: "pm"})
 			if err != nil {
 				errs = append(errs, x.Title+"："+err.Error())
 				continue
 			}
-			out = append(out, created{task.ID, task.Title, botName, len(task.Criteria)})
+			c := created{ID: task.ID, Title: task.Title, Bot: botName, Criteria: len(task.Criteria)}
+			if x.Design && len(task.Deps) > len(x.Deps) {
+				c.Design = task.Deps[len(task.Deps)-1]
+			}
+			out = append(out, c)
 		}
 		res := map[string]any{"created": out}
 		if len(errs) > 0 {

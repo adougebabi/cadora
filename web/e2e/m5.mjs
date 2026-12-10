@@ -1,0 +1,23 @@
+// M5 screens: the prototype card in the PM chat and the prototype page (sandboxed iframe).
+import { chromium } from '@playwright/test'
+const [base, out, user, password, project, proto, task] = process.argv.slice(2)
+const browser = await chromium.launch()
+const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 2 })
+const page = await ctx.newPage()
+const problems = []
+page.on('pageerror', (e) => problems.push(e.message))
+page.on('console', (m) => m.type() === 'error' && !m.text().includes('401') && problems.push(m.text()))
+await page.goto(base + '/')
+await page.getByLabel('用户名').fill(user)
+await page.getByLabel('密码').fill(password)
+await page.getByRole('button', { name: '登录' }).click()
+await page.getByText('消息').first().waitFor()
+await page.goto(`${base}/#/p/${project}/pm`)
+await page.waitForTimeout(1500)
+await page.screenshot({ path: `${out}/m5-pm.png` })
+await page.goto(`${base}/#/proto/${proto}?task=${task}`)
+await page.frameLocator('iframe').locator('body').waitFor()
+await page.waitForTimeout(1200)
+await page.screenshot({ path: `${out}/m5-proto.png` })
+await browser.close()
+console.log(problems.length ? problems.join('\n') : 'no problems')

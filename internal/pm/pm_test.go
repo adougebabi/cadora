@@ -95,8 +95,14 @@ func TestQuestionConstraintNoteAndInbox(t *testing.T) {
 	}
 	say(t, st, a, "pm:demo", "加一个导出按钮", "")
 	tasks, _ := st.Tasks("demo")
+	var devTask string
+	for _, x := range tasks {
+		if x.BotID == "demo-dev-1" {
+			devTask = x.ID
+		}
+	}
 	say(t, st, a, "group:demo", "按钮放在右上角", "demo-dev-1")
-	got, _ := st.Task(tasks[0].ID)
+	got, _ := st.Task(devTask)
 	if !strings.Contains(got.Brief, "按钮放在右上角") {
 		t.Fatalf("note not added to the brief: %q", got.Brief)
 	}
@@ -161,5 +167,25 @@ func TestModelDownStillAnswers(t *testing.T) {
 	ms, _ := st.Messages("pm:demo")
 	if ms[1].Body["done"] != true {
 		t.Fatal("the progress line must not stay spinning")
+	}
+}
+
+func TestUIRequestGoesThroughDesign(t *testing.T) {
+	st, a := setup(t, provider.Mock{})
+	say(t, st, a, "pm:demo", "加一个收藏夹页面，能看到收藏的消息", "")
+	tasks, _ := st.Tasks("demo")
+	if len(tasks) != 2 {
+		t.Fatalf("expected a design task and a dev task, got %+v", tasks)
+	}
+	var design, dev string
+	for _, x := range tasks {
+		if x.Kind == "design" {
+			design = x.ID
+		} else {
+			dev = x.ID
+		}
+	}
+	if r := last(st, "pm:demo"); !strings.Contains(r["text"].(string), "先出原型") || !strings.Contains(r["text"].(string), design) || !strings.Contains(r["text"].(string), dev) {
+		t.Fatalf("reply = %v", r)
 	}
 }

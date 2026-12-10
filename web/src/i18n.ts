@@ -228,7 +228,7 @@ const zh = {
     wrong: '用户名或密码不对',
     failed: '登录失败，请检查控制面是否在运行',
   },
-  proto: { title: '原型 {{id}}', approve: '通过原型', changes: '提修改意见', note: '设计说明', width: '预览宽度', fullWidth: '全宽', missing: '原型不存在', changesSoon: '提修改意见会打开 PM 对话并带上这一版原型（M5 实现）' },
+  proto: { title: '原型 {{id}}', approve: '通过原型', changes: '提修改意见', note: '设计说明', width: '预览宽度', fullWidth: '全宽', missing: '原型不存在', version: '第 {{v}} 版', feedbackTitle: '要改哪里', feedbackHint: '说具体一点，比如「标题再大一点」「空状态加一个返回按钮」', send: '发给设计 bot', sent: '已发给设计 bot，新一版出来后会通知你', earlier: '上一版的意见：{{text}}', approvedState: '已通过', rejectedState: '已退回' },
   state: {
     errorTitle: '加载失败',
     errorDetail: '控制面暂时连不上，数据已保留',

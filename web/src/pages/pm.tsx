@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { EmptyState, ListSkeleton, PageHeader, QueryView } from '@/components/common'
 import { Composer, MessageList, moodOf } from '@/components/chat'
 import { BotAvatar } from '@/components/bot/avatar'
-import { useBots, useMarkRead, useMessages, useProject } from '@/lib/queries'
+import { useBots, useMarkRead, useMe, useMessages, useProject } from '@/lib/queries'
 import { useUi } from '@/store/ui'
 
 export default function PmPage() {
@@ -23,6 +23,7 @@ export default function PmPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastId])
   const openBot = useUi((s) => s.openBot)
+  const me = useMe()
   const pm = bots.data?.find((b) => b.role === 'pm')
   const name = project.data?.name ?? ''
 
@@ -40,7 +41,7 @@ export default function PmPage() {
             t('home.pmTitle', { project: name })
           )
         }
-        subtitle={pm ? `${name} · ${pm.activity ? pm.activity + '…' : `${pm.engine} · ${t('group.costToday', { cost: pm.costToday.toFixed(2) })}`}` : undefined}
+        subtitle={pm ? `${name} · ${pm.activity ? pm.activity + '…' : `${me.data?.provider || pm.engine} · ${t('group.costToday', { cost: pm.costToday.toFixed(2) })}`}` : undefined}
         actions={
           <Button variant="ghost" size="icon-touch" aria-label={t('home.groupTitle', { project: name })} render={<Link to="/p/$pid/group" params={{ pid }} />}>
             <Users />

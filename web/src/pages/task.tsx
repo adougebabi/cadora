@@ -9,7 +9,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, TaskStateBadge, TimeAgo } from '@/components/common'
 import { BranchLabel, CriteriaList } from '@/components/task'
 import { ScreenshotThumb } from '@/components/task/screens'
-import { useBots, useCancelRun, useRunLog, useRuns, useSpaces, useTask, useTaskAction, useVerification } from '@/lib/queries'
+import { useBots, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useTaskAction, useVerification } from '@/lib/queries'
 import { api, isMock } from '@/lib/backend'
 import type { CheckResult } from '@/lib/types'
 import type { Run, Task } from '@/lib/types'
@@ -70,6 +70,12 @@ function TaskBody({ task, pid }: { task: Task; pid: string }) {
   const bot = bots.data?.find((b) => b.id === task.botId)
   const hasCompare = isMock && (task.state === 'awaiting_merge' || task.state === 'done' || task.state === 'integrating')
   const verification = useVerification(task.id)
+  const proto = usePrototypeInfo(task.prototypeId)
+  // Design vs implementation: pair the approved prototype's screenshots with the latest verification's, by width.
+  const pairs = (proto.data?.screenshots ?? [])
+    .filter((p) => p.artifactId)
+    .map((p) => ({ viewport: p.viewport, proto: p.artifactId!, impl: verification.data?.screenshots.find((v) => v.viewport === p.viewport && v.artifactId)?.artifactId }))
+    .filter((x) => x.impl)
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 px-3 py-4 lg:px-6">
@@ -102,7 +108,7 @@ function TaskBody({ task, pid }: { task: Task; pid: string }) {
         </Section>
       )}
 
-      {verification.data && verification.data.screenshots.some((s) => s.artifactId) && (
+      {pairs.length === 0 && verification.data && verification.data.screenshots.some((s) => s.artifactId) && (
         <Section title={t('task.screenshots')}>
           <div className="grid grid-cols-2 items-start gap-3 sm:grid-cols-3">
             {verification.data.screenshots.filter((s) => s.artifactId).map((s) => (
@@ -115,7 +121,24 @@ function TaskBody({ task, pid }: { task: Task; pid: string }) {
         </Section>
       )}
 
-      {hasCompare && (
+      {pairs.length > 0 && (
+        <Section title={t('task.compare')}>
+          <div className="space-y-3">
+            {pairs.map((x) => (
+              <div key={x.viewport} className={x.viewport > 600 ? 'grid gap-3' : 'grid grid-cols-2 gap-3'}>
+                {[{ id: x.proto, label: t('task.prototype') }, { id: x.impl!, label: t('task.implementation') }].map((s) => (
+                  <a key={s.id} href={api.artifactUrl(s.id)} target="_blank" rel="noreferrer" className="space-y-1.5">
+                    <img src={api.artifactUrl(s.id)} alt={`${s.label} · ${x.viewport}px`} loading="lazy" className={x.viewport > 600 ? 'aspect-video w-full rounded-lg border bg-muted object-cover object-left-top' : 'aspect-[9/16] w-full rounded-lg border bg-muted object-cover object-top'} />
+                    <span className="block text-center text-xs text-muted-foreground">{s.label} · {x.viewport}px</span>
+                  </a>
+                ))}
+              </div>
+            ))}
+          </div>
+        </Section>
+      )}
+
+      {hasCompare && pairs.length === 0 && (
         <Section title={t('task.compare')}>
           <div className="grid grid-cols-2 justify-items-center gap-3 rounded-xl border bg-card p-3">
             <figure className="w-full max-w-36 space-y-1.5">

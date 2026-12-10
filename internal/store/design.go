@@ -1,0 +1,232 @@
+package store
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"unicode/utf8"
+
+	"cadora/internal/model"
+)
+
+// Design stage (design §8): a design task produces an interactive HTML prototype; the person approves it
+// or sends feedback (a new version); on approval the dev tasks that depend on it start, with the
+// prototype attached to their brief. Prototypes live in the artifact store, never in the repository.
+
+type Prototype struct {
+	ID          string             `json:"id"`
+	TaskID      string             `json:"taskId"`
+	Version     int                `json:"version"`
+	State       string             `json:"state"` // draft, approved, rejected
+	Note        string             `json:"note"`
+	Feedback    string             `json:"feedback,omitempty"`
+	HTML        string             `json:"htmlArtifact"`
+	Notes       string             `json:"notes,omitempty"` // the design notes (markdown), when small enough
+	Screenshots []model.Screenshot `json:"screenshots"`
+	Created     int64              `json:"created"`
+}
+
+// Prototype returns one prototype with its notes text.
+func (s *Store) Prototype(id string) (*Prototype, error) {
+	var p Prototype
+	var shots, notesArtifact string
+	err := s.db.QueryRow("SELECT id, task_id, version, state, note, feedback, html_artifact, notes_artifact, screenshots, created FROM prototypes WHERE id=?", id).
+		Scan(&p.ID, &p.TaskID, &p.Version, &p.State, &p.Note, &p.Feedback, &p.HTML, &notesArtifact, &shots, &p.Created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, notFound("prototype", id)
+	}
+	if err != nil {
+		return nil, err
+	}
+	p.Screenshots = []model.Screenshot{}
+	decodeJSON(shots, &p.Screenshots)
+	if notesArtifact != "" {
+		if path, _, err := s.Artifact(notesArtifact); err == nil {
+			if raw, err := os.ReadFile(path); err == nil && len(raw) <= 16<<10 {
+				p.Notes = string(raw)
+			}
+		}
+	}
+	return &p, nil
+}
+
+// designBot is the project's first enabled design bot that can run on a space.
+func designBot(tx *sql.Tx, projectID string) (id, name string) {
+	tx.QueryRow("SELECT id, name FROM bots WHERE project_id=? AND role='design' AND enabled=1 AND engine_key<>'' ORDER BY position LIMIT 1", projectID).Scan(&id, &name)
+	return
+}
+
+// createDesignTask adds the design task in front of a dev task. It returns "" when the project has the design
+// stage off or no design bot (then the dev task simply starts on its own).
+func (s *Store) createDesignTask(tx *sql.Tx, now int64, projectID string, in NewTask, criteria []model.Criterion, settings model.ProjectSettings) (string, error) {
+	if !settings.DesignStage {
+		return "", nil
+	}
+	bot, botName := designBot(tx, projectID)
+	if bot == "" {
+		return "", nil
+	}
+	id, err := nextFreeID(tx, "task", "T-", "tasks")
+	if err != nil {
+		return "", err
+	}
+	title := "设计：" + in.Title
+	if utf8.RuneCountInString(title) > 120 {
+		title = string([]rune(title)[:120])
+	}
+	if _, err := tx.Exec("INSERT INTO tasks("+taskCols+") VALUES(?,?,'design',?,'ready','',?,?,'[]',0,'','','','','[]',?,?,'[]','','[]')",
+		id, projectID, title, bot, encodeJSON(criteria), now, in.Brief); err != nil {
+		return "", err
+	}
+	if err := queueRun(tx, now, id, "design", bot, 1); err != nil {
+		return "", err
+	}
+	if in.By == "pm" {
+		_, err = insertMessage(tx, now, "group:"+projectID, "pm", "dispatch", map[string]any{"to": bot, "taskId": id, "title": title,
+			"note": "有界面改动，先出可点的原型，他确认后再开发。" + truncate(in.Brief, 100), "criteria": len(criteria)})
+	} else {
+		_, err = insertMessage(tx, now, "group:"+projectID, "system", "event", map[string]any{"text": fmt.Sprintf("新任务 %s：%s，排队等 %s 出原型", id, title, botName)})
+	}
+	return id, err
+}
+
+// renderDesignBrief is the design bot's instructions.
+func renderDesignBrief(taskID, title, brief string, criteria []model.Criterion, feedback string, revision bool) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# 设计任务 %s：%s\n\n", taskID, title)
+	if brief != "" {
+		b.WriteString(brief + "\n\n")
+	}
+	if len(criteria) > 0 {
+		b.WriteString("## 验收标准（原型要能演示这些）\n")
+		for _, c := range criteria {
+			fmt.Fprintf(&b, "- %s：%s\n", c.ID, c.Text)
+		}
+		b.WriteString("\n")
+	}
+	if feedback != "" {
+		b.WriteString("## 他对上一版原型的修改意见\n" + feedback + "\n\n")
+		if revision {
+			b.WriteString("上一版原型在 {{file:previous.html}}，在它的基础上改。\n\n")
+		}
+	}
+	b.WriteString(`## 交付
+- 只交付原型，不要改仓库里的任何文件，不要 git commit。
+- 把可交互的原型写到 {{prototype_dir}}/index.html：一个文件，CSS 和 JS 都内联，不引用任何外部资源（字体、脚本、图片都不行，图片用 CSS 或内联 SVG）。
+- 手机优先（375px 宽也要好用），桌面宽度下布局合理；用真实的中文文案，不要用占位文字。
+- 关键状态都要能看到：正常、空、加载中、出错（可以在页面上放一个切换器）。
+- 先看看仓库里现有的界面风格和设计规范（.cadora/design/、docs/ 下的前端或设计规范、现有页面的样式），原型要和它们一致。
+- 再写 {{prototype_dir}}/notes.md：两三句话说明设计思路；如果这次定下了新的颜色、间距、组件用法，列在「设计规范更新」下面。
+- 做完后用两三句话说明原型做了什么（给不看代码的人看：不要写文件路径和技术细节），不要写确认类的话。
+`)
+	return b.String()
+}
+
+// designDevBriefSection tells the dev bot where the approved prototype is.
+const designDevBriefSection = "## 设计稿\n他已经确认了原型：{{file:prototype/index.html}}（用浏览器打开就能点）。按原型实现布局、文案和交互，关键状态（空、加载中、出错）也要有。\n\n"
+
+// recordPrototype stores a design run's output and asks the person to look at it.
+func (f *flowTx) recordPrototype(runID, botID string, r RunResult) error {
+	var version int
+	f.tx.QueryRow("SELECT COUNT(*) FROM prototypes WHERE task_id=?", f.t.ID).Scan(&version)
+	version++
+	id, err := nextFreeID(f.tx, "prototype", "P-", "prototypes")
+	if err != nil {
+		return err
+	}
+	note := truncate(firstNonEmpty(r.Summary, "原型做好了"), 90)
+	if _, err := f.tx.Exec("INSERT INTO prototypes(id,task_id,version,run_id,html_artifact,notes_artifact,note,screenshots,state,created) VALUES(?,?,?,?,?,?,?,?,'draft',?)",
+		id, f.t.ID, version, runID, r.PrototypeArtifact, r.NotesArtifact, note, encodeJSON(orEmpty(r.Screenshots)), f.now); err != nil {
+		return err
+	}
+	if _, err := f.tx.Exec("UPDATE tasks SET state='awaiting_approval', prototype_id=?, summary=?, updated=? WHERE id=?", id, note, f.now, f.t.ID); err != nil {
+		return err
+	}
+	var shot string
+	for _, sh := range r.Screenshots {
+		if sh.Viewport <= 600 && sh.ArtifactID != "" {
+			shot = sh.ArtifactID
+			break
+		}
+	}
+	card := map[string]any{"taskId": f.t.ID, "prototypeId": id, "version": version, "note": note, "state": "draft", "screenshot": shot}
+	for _, conv := range []string{"group:" + f.t.ProjectID, "pm:" + f.t.ProjectID} {
+		if _, err := insertMessage(f.tx, f.now, conv, "bot:"+botID, "prototype", card); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// approvePrototype finishes the design task and lets the dev tasks that waited for it start, with the prototype.
+func (f *flowTx) approvePrototype() error {
+	if f.t.PrototypeID == "" {
+		return fail(409, "STATE", "%s has no prototype to approve", f.t.ID)
+	}
+	f.tx.Exec("UPDATE prototypes SET state='approved' WHERE id=?", f.t.PrototypeID)
+	f.tx.Exec("UPDATE tasks SET state='done', updated=? WHERE id=?", f.now, f.t.ID)
+	if err := setPrototypeState(f.tx, f.t.ID, "approved"); err != nil {
+		return err
+	}
+	res, err := f.tx.Exec("UPDATE tasks SET prototype_id=?, updated=? WHERE project_id=? AND deps LIKE ? AND state NOT IN ('done','canceled')", f.t.PrototypeID, f.now, f.t.ProjectID, `%"`+f.t.ID+`"%`)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	text := "你通过了 " + f.t.ID + " 的原型"
+	if n > 0 {
+		text += "，按原型开发的任务开始排队"
+	}
+	return f.event(text)
+}
+
+// PrototypeFeedback sends the person's changes back to the design bot for a new version.
+func (s *Store) PrototypeFeedback(taskID, feedback string) (*model.Task, error) {
+	feedback = strings.TrimSpace(feedback)
+	if feedback == "" || utf8.RuneCountInString(feedback) > 2000 {
+		return nil, fail(400, "INVALID", "feedback must be 1 to 2000 characters")
+	}
+	t, err := s.Task(taskID)
+	if err != nil {
+		return nil, err
+	}
+	if t.State != "awaiting_approval" || t.PrototypeID == "" {
+		return nil, fail(409, "STATE", "%s has no prototype waiting for you", taskID)
+	}
+	err = s.write([]string{TopicTasks, TopicMessages, TopicInbox}, func(tx *sql.Tx) error {
+		now := s.now()
+		tx.Exec("UPDATE prototypes SET state='rejected', feedback=? WHERE id=?", feedback, t.PrototypeID)
+		if err := setPrototypeState(tx, taskID, "rejected"); err != nil {
+			return err
+		}
+		tx.Exec("UPDATE tasks SET state='ready', last_report=?, updated=? WHERE id=?", feedback, now, taskID)
+		if err := queueRun(tx, now, taskID, "design", t.BotID, 1); err != nil {
+			return err
+		}
+		_, err := insertMessage(tx, now, "group:"+t.ProjectID, "pm", "dispatch", map[string]any{"to": t.BotID, "taskId": taskID, "title": t.Title,
+			"note": "他看了原型，要改：" + truncate(feedback, 120), "criteria": len(t.Criteria), "rework": true})
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.Task(taskID)
+}
+
+// prototypeFile is the HTML artifact of a task's approved (or latest) prototype.
+func prototypeFile(tx *sql.Tx, prototypeID string) string {
+	var a string
+	tx.QueryRow("SELECT html_artifact FROM prototypes WHERE id=?", prototypeID).Scan(&a)
+	return a
+}
+
+// TaskByPrototype finds the task that points at a prototype (demo data, where prototypes are plain files).
+func (s *Store) TaskByPrototype(id string) (*model.Task, error) {
+	t, err := scanTask(s.db.QueryRow("SELECT "+taskCols+" FROM tasks WHERE prototype_id=? ORDER BY kind='design' DESC LIMIT 1", id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, notFound("prototype", id)
+	}
+	return &t, err
+}

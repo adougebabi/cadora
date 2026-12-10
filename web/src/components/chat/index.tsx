@@ -431,7 +431,11 @@ function PrototypeCard({ m, onTaskClick }: { m: PrototypeCardMessage; onTaskClic
     <CardShell>
       <div className="flex gap-3 p-3">
         <Link to="/proto/$protoId" params={{ protoId: m.prototypeId }} search={{ task: m.taskId }} className="shrink-0" aria-label={t('chat.viewPrototype')}>
-          <ScreenshotThumb variant="proto" className="h-28 w-16" />
+          {m.screenshot ? (
+            <img src={api.artifactUrl(m.screenshot)} alt="" loading="lazy" className="h-28 w-16 rounded-md border bg-muted object-cover object-top" />
+          ) : (
+            <ScreenshotThumb variant="proto" className="h-28 w-16" />
+          )}
         </Link>
         <div className="min-w-0 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">

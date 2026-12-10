@@ -16,6 +16,12 @@ export const useConversations = () => useQuery({ queryKey: ['conversations'], qu
 export const useMessages = (conversationId: string) =>
   useQuery({ queryKey: ['messages', conversationId], queryFn: () => api.messages(conversationId) })
 export const usePrototype = (id: string) => useQuery({ queryKey: ['prototype', id], queryFn: () => api.prototype(id) })
+export const usePrototypeInfo = (id?: string) => useQuery({ queryKey: ['prototypeInfo', id], queryFn: () => api.prototypeInfo(id!), enabled: !!id })
+
+export function useFeedback() {
+  const qc = useQueryClient()
+  return useMutation({ mutationFn: (v: { taskId: string; text: string }) => api.feedback(v.taskId, v.text), onSuccess: () => qc.invalidateQueries() })
+}
 export const useMe = () => useQuery({ queryKey: ['me'], queryFn: api.me, retry: false, staleTime: Infinity })
 
 export function useLogin() {

@@ -18,6 +18,8 @@ type Mock struct{}
 func (Mock) Name() string { return "Mock（未配置模型）" }
 
 var (
+	bugRe        = regexp.MustCompile(`不显示|不对|错|失败|报错|崩|卡|没反应|不能|无法|bug`)
+	uiChangeRe   = regexp.MustCompile(`页面|界面|按钮|弹窗|样式|布局|入口|收藏夹|列表页|设置页|首页|tab|Tab|UI|ui|交互`)
 	questionRe   = regexp.MustCompile(`[？?]|进度|怎么样|状态|还有多少|做到哪`)
 	constraintRe = regexp.MustCompile(`^(不要|别|必须|一律|以后都|千万)`)
 )
@@ -81,6 +83,7 @@ func (Mock) Chat(_ context.Context, req Request) (Response, error) {
 				"title":    title,
 				"brief":    "你在 PM 对话里说：「" + user + "」。先复现或确认现状，再动手。",
 				"criteria": criteriaFor(user),
+				"design":   uiChangeRe.MatchString(user) && !bugRe.MatchString(user),
 			}}}), nil
 		}
 		return say(createdFrom(lastResult)), nil
@@ -88,8 +91,7 @@ func (Mock) Chat(_ context.Context, req Request) (Response, error) {
 }
 
 func criteriaFor(text string) []string {
-	bug := regexp.MustCompile(`不显示|不对|错|失败|报错|崩|卡|没反应|不能|无法|bug`).MatchString(text)
-	if bug {
+	if bugRe.MatchString(text) {
 		return []string{
 			fmt.Sprintf("当按你描述的方式操作时，应不再出现「%s」的问题", text),
 			"当屏幕宽度为 375px 时，相关页面布局应保持正常",
@@ -117,8 +119,8 @@ func statusFrom(listJSON string) string {
 func createdFrom(resultJSON string) string {
 	var res struct {
 		Created []struct {
-			ID, Title, Bot string
-			Criteria       int
+			ID, Title, Bot, Design string
+			Criteria               int
 		}
 		Error string
 	}
@@ -127,5 +129,8 @@ func createdFrom(resultJSON string) string {
 		return "没能建任务：" + res.Error
 	}
 	c := res.Created[0]
+	if c.Design != "" {
+		return fmt.Sprintf("这个有界面改动，先出原型：%s 交给设计 bot，你在手机上确认原型后，%s「%s」再交给 %s 开发。验收标准写了 %d 条（标了「自动生成」，你可以改）。", c.Design, c.ID, c.Title, c.Bot, c.Criteria)
+	}
 	return fmt.Sprintf("好的，建了 %s「%s」，验收标准写了 %d 条（标了「自动生成」，你可以改），已派给 %s。进度在项目组里看。", c.ID, c.Title, c.Criteria, c.Bot)
 }

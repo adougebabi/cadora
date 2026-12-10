@@ -244,3 +244,124 @@ screenshots:
 		t.Fatalf("artifact %s: %v %s %d bytes", shotID, err, ctype, len(data))
 	}
 }
+
+// TestDesignFlow: a design task produces a prototype (served locally, screenshotted, uploaded), the person
+// asks for changes (version 2), approves it, and the dev task that waited starts with the prototype attached.
+func TestDesignFlow(t *testing.T) {
+	if pw, _ := filepath.Abs("../../web/node_modules/.bin/playwright"); fileExists(pw) {
+		t.Setenv("CADORA_PLAYWRIGHT", pw)
+	}
+	tmp := t.TempDir()
+	origin := filepath.Join(tmp, "origin.git")
+	seedRepo := filepath.Join(tmp, "seed")
+	run(t, tmp, "git", "init", "-q", "--bare", "-b", "main", origin)
+	run(t, tmp, "git", "init", "-q", "-b", "main", seedRepo)
+	os.WriteFile(filepath.Join(seedRepo, "README.md"), []byte("hello\n"), 0o644)
+	run(t, seedRepo, "git", "add", ".")
+	run(t, seedRepo, "git", "commit", "-q", "-m", "init")
+	run(t, seedRepo, "git", "push", "-q", origin, "main")
+
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	st.DataDir = filepath.Join(tmp, "control")
+	api.NextPoll = 300 * time.Millisecond
+	srv := httptest.NewServer((&api.Server{Store: st, Events: events.New(), DataDir: st.DataDir}).Handler(nil))
+	defer srv.Close()
+	st.CreateProject("demo", "Demo", origin, "main")
+	st.SaveSettings("demo", json.RawMessage(`{"mergeMode":"direct"}`))
+	// Swap the default Claude bots for script bots so the test runs anywhere.
+	st.UpdateBot("demo-design-1", store.BotPatch{Enabled: ptr(false)})
+	st.UpdateBot("demo-dev-1", store.BotPatch{Enabled: ptr(false)})
+	st.AddBot("demo", "design", "脚本设计", "script")
+	devBot, _ := st.AddBot("demo", "dev", "脚本开发", "script")
+	code, _ := st.CreateInvite()
+	nodeDir := filepath.Join(tmp, "node")
+	cfg, err := space.Join(nodeDir, srv.URL, code, "laptop", 1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.AssignSpace("demo", cfg.SpaceID)
+	// One brief serves both bots: as the design bot it writes a prototype; as the dev bot it copies the
+	// approved prototype it was given into the repository.
+	brief := `if [ -n "$PROTOTYPE_DIR" ]; then n=$(ls $PROTOTYPE_DIR/../previous.html 2>/dev/null | wc -l); printf '<!doctype html><meta charset=utf-8><h1>收藏夹 v%s</h1>' $((n+1)) > "$PROTOTYPE_DIR/index.html"; echo "design notes" > "$PROTOTYPE_DIR/notes.md"; echo "原型做好了";
+else f=$(printf '%s' "$TASK_PROMPT" | grep -o '/[^（）]*/prototype/index.html' | head -1); cp "$f" page.html; echo "照原型实现了"; fi`
+	task, err := st.CreateTask("demo", store.NewTask{Title: "收藏夹页面", Brief: brief, Bot: devBot.ID, Design: true,
+		Criteria: []model.Criterion{{Text: "当打开收藏夹时，应看到标题"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(task.Deps) != 1 {
+		t.Fatalf("the dev task must wait for a design task: %+v", task)
+	}
+	designID := task.Deps[0]
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go (&space.Node{Dir: nodeDir, Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)}).Run(ctx)
+	wait := func(id, state string) *model.Task {
+		deadline := time.Now().Add(40 * time.Second)
+		for {
+			got, _ := st.Task(id)
+			if got.State == state {
+				return got
+			}
+			if got.State == "parked" || time.Now().After(deadline) {
+				runs, _ := st.Runs(id)
+				var log []string
+				if len(runs) > 0 {
+					log, _ = st.RunLog(runs[0].ID, 30)
+				}
+				t.Fatalf("%s: waiting for %s, is %s (%s)\n%s", id, state, got.State, got.ParkedReason, strings.Join(log, "\n"))
+			}
+			time.Sleep(150 * time.Millisecond)
+		}
+	}
+	d := wait(designID, "awaiting_approval")
+	p1, err := st.Prototype(d.PrototypeID)
+	if err != nil || p1.Version != 1 || p1.Notes != "design notes\n" {
+		t.Fatalf("prototype v1: %v %+v", err, p1)
+	}
+	if dev, _ := st.Task(task.ID); dev.State == "developing" || dev.State == "verifying" {
+		t.Fatal("development must wait for the prototype to be approved")
+	}
+	if _, err := st.PrototypeFeedback(designID, "标题要大一点"); err != nil {
+		t.Fatal(err)
+	}
+	d = wait(designID, "awaiting_approval")
+	p2, _ := st.Prototype(d.PrototypeID)
+	if p2.Version != 2 || p2.ID == p1.ID {
+		t.Fatalf("prototype v2: %+v", p2)
+	}
+	path, _, _ := st.Artifact(p2.HTML)
+	if html, _ := os.ReadFile(path); !strings.Contains(string(html), "v2") {
+		t.Fatalf("v2 should build on v1: %s", html)
+	}
+	if _, err := st.TaskAction(designID, "approve"); err != nil {
+		t.Fatal(err)
+	}
+	dev := wait(task.ID, "awaiting_merge")
+	if dev.PrototypeID != p2.ID {
+		t.Fatalf("dev task should carry the approved prototype: %+v", dev)
+	}
+	cancel()
+	files := run(t, tmp, "git", "--git-dir", origin, "show", dev.Branch+":page.html")
+	if !strings.Contains(files, "收藏夹 v2") {
+		t.Fatalf("the dev bot should have the approved prototype: %s", files)
+	}
+	if fileExists(os.Getenv("CADORA_PLAYWRIGHT")) && len(p2.Screenshots) != 2 {
+		t.Fatalf("prototype screenshots = %+v", p2.Screenshots)
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
+
+func fileExists(p string) bool {
+	if p == "" {
+		return false
+	}
+	_, err := os.Stat(p)
+	return err == nil
+}

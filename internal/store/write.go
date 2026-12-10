@@ -281,11 +281,7 @@ func (s *Store) TaskAction(id, action string) (*model.Task, error) {
 			if err := need("awaiting_approval"); err != nil {
 				return err
 			}
-			tx.Exec("UPDATE tasks SET state='done', updated=? WHERE id=?", now, id)
-			if err := setPrototypeState(tx, id, "approved"); err != nil {
-				return err
-			}
-			return f.event("你通过了 " + id + " 的原型")
+			return f.approvePrototype()
 		}
 		return fail(400, "INVALID", "unknown action %s", action)
 	})

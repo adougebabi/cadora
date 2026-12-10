@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -27,6 +29,9 @@ func (s *Server) spaceAuth(fn spaceHandler) http.Handler {
 			return
 		}
 		out, err := fn(w, r, id)
+		if err == errWritten {
+			return
+		}
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -38,6 +43,9 @@ func (s *Server) spaceAuth(fn spaceHandler) http.Handler {
 		writeJSON(w, http.StatusOK, out)
 	})
 }
+
+// errWritten tells spaceAuth the handler already wrote the response (file downloads).
+var errWritten = errors.New("response written")
 
 // NextPoll is how long /space/v1/next waits for work before answering 204.
 var NextPoll = 25 * time.Second
@@ -112,6 +120,19 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 			return nil, err
 		}
 		return map[string]string{"id": aid}, nil
+	}))
+	mux.Handle("GET /space/v1/artifacts/{id}", s.spaceAuth(func(w http.ResponseWriter, r *http.Request, _ string) (any, error) {
+		path, ctype, err := s.Store.Artifact(r.PathValue("id"))
+		if err != nil {
+			return nil, err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, &store.Error{Status: 404, Code: "NOT_FOUND", Message: "artifact file is missing"}
+		}
+		w.Header().Set("Content-Type", ctype)
+		w.Write(data)
+		return nil, errWritten
 	}))
 	mux.Handle("POST /space/v1/runs/{id}/result", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
 		var res store.RunResult

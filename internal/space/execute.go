@@ -76,41 +76,35 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) store.
 		return failed("这台机器上没有可用的 %s", spec.Engine.Key)
 	}
 	rep.activity("准备工作区")
+	if spec.Kind == "design" {
+		return n.design(ctx, spec, rep, func(work, brief string, env map[string]string) (string, bool, *store.RunResult) {
+			res, quotaReset, err := n.runEngine(ctx, eng, spec, work, brief, env, rep)
+			if res.QuotaHit {
+				r := store.RunResult{Outcome: "quota", Summary: res.Summary, CostUSD: res.Usage.CostUSD}
+				if !res.ResetAt.IsZero() {
+					r.ResetAt = res.ResetAt.UnixMilli()
+				} else if !quotaReset.IsZero() {
+					r.ResetAt = quotaReset.UnixMilli()
+				}
+				return "", false, &r
+			}
+			if err != nil {
+				rep.log("错误：" + err.Error())
+				return err.Error(), false, nil
+			}
+			return res.Summary, res.OK, nil
+		})
+	}
 	work, base, err := n.prepare(ctx, spec, rep, false)
 	if err != nil {
 		return failed("准备工作区失败：%v", err)
 	}
+	if err := n.fetchFiles(ctx, &spec, rep); err != nil {
+		return failed("%v", err)
+	}
 
 	rep.activity("开工")
-	events := make(chan engine.Event, 64)
-	var wg sync.WaitGroup
-	var quotaReset time.Time
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		for e := range events {
-			switch e.Kind {
-			case "log":
-				rep.log(e.Text)
-			case "activity":
-				// The engine already logs its own "→ …" line; only update what the bot is doing.
-				rep.add(store.RunEvent{Kind: "activity", Text: e.Text})
-			case "usage":
-				if e.Usage != nil {
-					rep.usage(e.Usage.CostUSD)
-				}
-			case "quota":
-				quotaReset = e.ResetAt
-				rep.log("额度用尽")
-			}
-		}
-	}()
-	res, runErr := eng.Run(ctx, engine.Invocation{
-		Dir: work, Prompt: spec.Brief, Model: spec.Engine.Model, Command: spec.Engine.Command,
-		Limits: engine.Limits{MaxMinutes: spec.Engine.MaxMinutes, MaxTurns: spec.Engine.MaxTurns},
-	}, events)
-	close(events)
-	wg.Wait()
+	res, quotaReset, runErr := n.runEngine(ctx, eng, spec, work, spec.Brief, nil, rep)
 
 	if res.QuotaHit {
 		r := store.RunResult{Outcome: "quota", Summary: res.Summary, CostUSD: res.Usage.CostUSD}
@@ -182,7 +176,9 @@ func (n *Node) prepare(ctx context.Context, spec store.RunSpec, rep *reporter, n
 		return "", "", err
 	}
 	startRef := "origin/" + spec.Repo.Target
-	if _, err := git(ctx, cache, "rev-parse", "--verify", "-q", "origin/"+spec.Repo.Branch); err == nil {
+	if spec.Kind == "design" {
+		needBranch = false
+	} else if _, err := git(ctx, cache, "rev-parse", "--verify", "-q", "origin/"+spec.Repo.Branch); err == nil {
 		startRef = "origin/" + spec.Repo.Branch
 	} else if needBranch {
 		return "", "", fmt.Errorf("任务分支 %s 不存在（开发还没推送过）", spec.Repo.Branch)
@@ -195,8 +191,8 @@ func (n *Node) prepare(ctx context.Context, spec store.RunSpec, rep *reporter, n
 	work = filepath.Join(n.Dir, "space", "work", spec.RunID)
 	os.RemoveAll(work)
 	git(ctx, cache, "worktree", "prune")
-	if needBranch {
-		// Verify and integrate only read and push: a detached HEAD never fights over the branch.
+	if needBranch || spec.Kind == "design" {
+		// Verify, integrate and design only read (and push): a detached HEAD never fights over the branch.
 		if _, err := git(ctx, cache, "worktree", "add", "-q", "-f", "--detach", work, base); err != nil {
 			return "", "", err
 		}
@@ -356,4 +352,38 @@ func releaseBranch(ctx context.Context, cache, branch string) {
 			git(ctx, path, "checkout", "-q", "--detach")
 		}
 	}
+}
+
+// runEngine runs the agent and relays its events to the run log; it reports a quota reset time if seen.
+func (n *Node) runEngine(ctx context.Context, eng engine.Engine, spec store.RunSpec, work, brief string, env map[string]string, rep *reporter) (engine.Result, time.Time, error) {
+	events := make(chan engine.Event, 64)
+	var wg sync.WaitGroup
+	var quotaReset time.Time
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for e := range events {
+			switch e.Kind {
+			case "log":
+				rep.log(e.Text)
+			case "activity":
+				// The engine already logs its own "→ …" line; only update what the bot is doing.
+				rep.add(store.RunEvent{Kind: "activity", Text: e.Text})
+			case "usage":
+				if e.Usage != nil {
+					rep.usage(e.Usage.CostUSD)
+				}
+			case "quota":
+				quotaReset = e.ResetAt
+				rep.log("额度用尽")
+			}
+		}
+	}()
+	res, err := eng.Run(ctx, engine.Invocation{
+		Dir: work, Prompt: brief, Model: spec.Engine.Model, Command: spec.Engine.Command, Env: env,
+		Limits: engine.Limits{MaxMinutes: spec.Engine.MaxMinutes, MaxTurns: spec.Engine.MaxTurns},
+	}, events)
+	close(events)
+	wg.Wait()
+	return res, quotaReset, err
 }

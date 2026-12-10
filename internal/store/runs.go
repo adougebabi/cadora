@@ -44,6 +44,14 @@ type RunSpec struct {
 	Merge     MergeSpec  `json:"merge"`
 	// Checks are the task's own checks (verify runs); the project recipe is read from the target branch.
 	Checks []model.Check `json:"checks,omitempty"`
+	// Files are artifacts the space downloads into the run directory first (e.g. the approved prototype).
+	// The brief refers to them as {{file:<path>}}; the space replaces that with the local path.
+	Files []RunFile `json:"files,omitempty"`
+}
+
+type RunFile struct {
+	ArtifactID string `json:"artifactId"`
+	Path       string `json:"path"`
 }
 
 // MergeSpec says how an integrate run lands the task branch: "direct" pushes to the target branch,
@@ -106,6 +114,10 @@ type RunResult struct {
 	Merged        bool               `json:"merged,omitempty"`
 	MergeSHA      string             `json:"mergeSha,omitempty"`
 	Screenshots   []model.Screenshot `json:"screenshots,omitempty"`
+
+	// design runs
+	PrototypeArtifact string `json:"prototypeArtifact,omitempty"`
+	NotesArtifact     string `json:"notesArtifact,omitempty"`
 }
 
 // ---------- invites and joining ----------
@@ -299,6 +311,7 @@ func (s *Store) CreateProject(id, name, repo, target string) (*model.Project, er
 			{ID: id + "-pm", Role: "pm", Name: "PM", Engine: "DeepSeek", Avatar: model.Avatar{Seed: 7, Shape: "squircle"}},
 			{ID: id + "-dev-1", Role: "dev", Name: "开发-1", Engine: "Claude Code", EngineKey: "claude", Avatar: model.Avatar{Seed: 5, Shape: "round"}},
 			{ID: id + "-verify-1", Role: "verify", Name: "验收-1", Engine: "脚本", EngineKey: "script", Avatar: model.Avatar{Seed: 44, Shape: "squircle"}},
+			{ID: id + "-design-1", Role: "design", Name: "设计-1", Engine: "Claude Code", EngineKey: "claude", Avatar: model.Avatar{Seed: 31, Shape: "blob"}},
 		} {
 			if _, err := tx.Exec("INSERT INTO bots("+botCols+",position) VALUES(?,?,?,?,?,'','','idle','','',0,0,1,?,?,'',?)",
 				b.ID, id, b.Role, b.Name, b.Engine, encodeJSON(b.Avatar), b.EngineKey, i); err != nil {
@@ -335,6 +348,9 @@ type NewTask struct {
 	// Checks prove the acceptance criteria (each names the criteria it covers). Written by PM or the
 	// person, never by the dev bot.
 	Checks []model.Check `json:"checks"`
+	// Design asks for a prototype first (when the project has the design stage on and a design bot):
+	// a design task is created in front, and this task waits for its approval.
+	Design bool `json:"design"`
 	// By is "pm" when PM created the task: it hands it out with an @mention in the group, and its
 	// acceptance criteria are marked as written by the system until the person edits them.
 	By string `json:"-"`
@@ -381,15 +397,32 @@ func (s *Store) CreateTask(projectID string, in NewTask) (*model.Task, error) {
 	var id string
 	err = s.write([]string{TopicTasks, TopicMessages}, func(tx *sql.Tx) error {
 		var err error
+		now := s.now()
+		designID := ""
+		if in.Design {
+			p, err := projectTx(tx, projectID)
+			if err != nil {
+				return err
+			}
+			if designID, err = s.createDesignTask(tx, now, projectID, in, criteria, p.Settings); err != nil {
+				return err
+			}
+			if designID != "" {
+				in.Deps = append(in.Deps, designID)
+			}
+		}
 		if id, err = nextFreeID(tx, "task", "T-", "tasks"); err != nil {
 			return err
 		}
-		now := s.now()
 		if _, err := tx.Exec("INSERT INTO tasks("+taskCols+") VALUES(?,?,'dev',?,'ready','',?,?,?,0,?,'','','','[]',?,?,?,'',?)",
 			id, projectID, in.Title, in.Bot, encodeJSON(criteria), encodeJSON(orEmpty(in.Deps)), brand.BranchPrefix+id, now, in.Brief, encodeJSON(orEmpty(in.Areas)), encodeJSON(checks)); err != nil {
 			return err
 		}
 		if err := queueRun(tx, now, id, "dev", in.Bot, 1); err != nil {
+			return err
+		}
+		if designID != "" {
+			_, err = insertMessage(tx, now, "group:"+projectID, "system", "event", map[string]any{"text": fmt.Sprintf("%s 等 %s 的原型确认后再开发", id, designID)})
 			return err
 		}
 		if in.By == "pm" {
@@ -462,11 +495,11 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			return nil
 		}
 		type cand struct {
-			runID, taskID, kind, botID, projectID, title, brief, branch, criteria, deps, areas, lastReport, checks string
+			runID, taskID, kind, botID, projectID, title, brief, branch, criteria, deps, areas, lastReport, checks, prototypeID string
 			botName, engine, engineKey, fallback, model, repo, target, settings                       string
 			attempt                                                                                   int
 		}
-		rows, err := tx.Query(`SELECT r.id, r.task_id, r.kind, r.bot_id, r.attempt, t.project_id, t.title, t.brief, t.branch, t.criteria, t.deps, t.areas, t.last_report, t.checks,
+		rows, err := tx.Query(`SELECT r.id, r.task_id, r.kind, r.bot_id, r.attempt, t.project_id, t.title, t.brief, t.branch, t.criteria, t.deps, t.areas, t.last_report, t.checks, t.prototype_id,
 				COALESCE(b.name,''), COALESCE(b.engine,''), COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), COALESCE(b.model,''), p.repo, p.target_branch, p.settings
 			FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id JOIN projects p ON p.id=t.project_id
 			WHERE r.state='queued' ORDER BY r.created, r.id`)
@@ -476,7 +509,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 		var cands []cand
 		for rows.Next() {
 			var c cand
-			if err := rows.Scan(&c.runID, &c.taskID, &c.kind, &c.botID, &c.attempt, &c.projectID, &c.title, &c.brief, &c.branch, &c.criteria, &c.deps, &c.areas, &c.lastReport, &c.checks,
+			if err := rows.Scan(&c.runID, &c.taskID, &c.kind, &c.botID, &c.attempt, &c.projectID, &c.title, &c.brief, &c.branch, &c.criteria, &c.deps, &c.areas, &c.lastReport, &c.checks, &c.prototypeID,
 				&c.botName, &c.engine, &c.engineKey, &c.fallback, &c.model, &c.repo, &c.target, &c.settings); err != nil {
 				rows.Close()
 				return err
@@ -518,7 +551,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 				Repo:   RepoSpec{URL: c.repo, Target: c.target, Branch: c.branch},
 				Engine: EngineSpec{Key: engineKey, Model: c.model, MaxMinutes: 60},
 				Merge:  MergeSpec{Mode: st.MergeMode}}
-			if sp.Engine.Key == "script" && c.kind == "dev" {
+			if sp.Engine.Key == "script" && (c.kind == "dev" || c.kind == "design") {
 				// The script engine runs the task's brief as a shell command (tests, simple chores).
 				sp.Engine.Command = c.brief
 			}
@@ -526,6 +559,17 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			decodeJSON(c.criteria, &criteria)
 			if c.kind == "dev" {
 				sp.Brief = renderBrief(c.taskID, c.title, c.brief, criteria, c.branch, c.lastReport)
+				if html := prototypeFile(tx, c.prototypeID); html != "" {
+					sp.Files = append(sp.Files, RunFile{ArtifactID: html, Path: "prototype/index.html"})
+					sp.Brief = strings.Replace(sp.Brief, "## 工作方式", designDevBriefSection+"## 工作方式", 1)
+				}
+			}
+			if c.kind == "design" {
+				prev := prototypeFile(tx, c.prototypeID)
+				sp.Brief = renderDesignBrief(c.taskID, c.title, c.brief, criteria, c.lastReport, prev != "")
+				if prev != "" {
+					sp.Files = append(sp.Files, RunFile{ArtifactID: prev, Path: "previous.html"})
+				}
 			}
 			if c.kind == "verify" {
 				decodeJSON(c.checks, &sp.Checks)
@@ -535,12 +579,12 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			if _, err := tx.Exec("UPDATE runs SET state='running', space_id=?, started=?, heartbeat=?, spec=?, engine=?, summary='开工' WHERE id=?", spaceID, now, now, encodeJSON(sp), firstNonEmpty(engineName, "git"), sp.RunID); err != nil {
 				return err
 			}
-			taskState := map[string]string{"dev": "developing", "verify": "verifying", "integrate": "integrating"}[c.kind]
+			taskState := map[string]string{"dev": "developing", "verify": "verifying", "integrate": "integrating", "design": "designing"}[c.kind]
 			if _, err := tx.Exec("UPDATE tasks SET state=?, parked_reason='', updated=? WHERE id=?", taskState, now, sp.TaskID); err != nil {
 				return err
 			}
 			if c.botID != "" {
-				act := map[string]string{"dev": "准备工作区", "verify": "准备验收"}[c.kind]
+				act := map[string]string{"dev": "准备工作区", "verify": "准备验收", "design": "看现有界面"}[c.kind]
 				if _, err := tx.Exec("UPDATE bots SET status='working', current_task_id=?, activity=?, space_id=?, last_seen=? WHERE id=?", sp.TaskID, act, spaceID, now, c.botID); err != nil {
 					return err
 				}
@@ -554,6 +598,8 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 				}
 			case "verify":
 				text = fmt.Sprintf("%s 开始验收：%s @ %s", sp.TaskID, firstNonEmpty(c.botName, "验收"), spaceName)
+			case "design":
+				text = fmt.Sprintf("%s 开始出原型：%s（%s @ %s）", sp.TaskID, c.botName, engineName, spaceName)
 			case "integrate":
 				text = fmt.Sprintf("%s 开始合并到 %s（@ %s）", sp.TaskID, c.target, spaceName)
 			}
@@ -862,6 +908,14 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		}
 
 		switch kind {
+		case "design":
+			if outcome == "succeeded" && r.PrototypeArtifact != "" {
+				return f.recordPrototype(runID, botID, r)
+			}
+			if _, err := insertMessage(tx, now, group, "bot:"+botID, "result", map[string]any{"taskId": taskID, "phase": "result", "outcome": "fail", "headline": "原型没做出来", "detail": summary}); err != nil {
+				return err
+			}
+			return f.rework("原型没做出来："+summary, "design")
 		case "dev":
 			if outcome == "failed" {
 				tx.Exec("UPDATE tasks SET state='ready', parked_reason=?, updated=? WHERE id=?", "上次开发没完成："+truncate(summary, 60), now, taskID)
@@ -1008,10 +1062,14 @@ func (f *flowTx) rework(report, from string) error {
 		if _, err := f.tx.Exec("UPDATE tasks SET state='ready', rework_count=?, last_report=?, updated=? WHERE id=?", count, report, f.now, f.t.ID); err != nil {
 			return err
 		}
-		if err := queueRun(f.tx, f.now, f.t.ID, "dev", f.t.BotID, 1); err != nil {
+		runKind := "dev"
+		if f.t.Kind == "design" {
+			runKind = "design"
+		}
+		if err := queueRun(f.tx, f.now, f.t.ID, runKind, f.t.BotID, 1); err != nil {
 			return err
 		}
-		label := map[string]string{"verify": "验收没通过", "merge": "合并前发现问题", "dev": "上次没做完"}[from]
+		label := map[string]string{"verify": "验收没通过", "merge": "合并前发现问题", "dev": "上次没做完", "design": "原型没做出来"}[from]
 		_, err := insertMessage(f.tx, f.now, "group:"+f.t.ProjectID, "pm", "dispatch", map[string]any{"to": f.t.BotID, "taskId": f.t.ID, "title": f.t.Title,
 			"note": fmt.Sprintf("%s（第 %d 次打回）：%s", label, count, truncate(firstLineOf(report), 120)), "criteria": len(f.t.Criteria), "rework": true})
 		return err
@@ -1334,7 +1392,7 @@ func (s *Store) explain(j explainJob) {
 
 var artifactName = regexp.MustCompile(`^[A-Za-z0-9._-]{1,80}$`)
 
-var artifactTypes = map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".txt": "text/plain; charset=utf-8", ".log": "text/plain; charset=utf-8"}
+var artifactTypes = map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".txt": "text/plain; charset=utf-8", ".log": "text/plain; charset=utf-8", ".md": "text/markdown; charset=utf-8", ".html": "text/html; charset=utf-8"}
 
 // MaxArtifactBytes caps one uploaded file.
 const MaxArtifactBytes = 10 << 20

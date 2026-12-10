@@ -140,6 +140,34 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 	s.webSpaceRoutes(a)
 	s.spaceRoutes(mux)
 	mux.Handle("GET /api/v1/prototypes/{id}/view", s.auth(s.prototype))
+	a("GET /api/v1/prototypes/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		id := r.PathValue("id")
+		p, err := s.Store.Prototype(id)
+		if err == nil || !protoID.MatchString(id) {
+			return p, err
+		}
+		// Demo prototypes are plain files: describe them from the task that points at them.
+		if _, ferr := os.Stat(filepath.Join(s.DataDir, "prototypes", id, "index.html")); ferr != nil {
+			return nil, err
+		}
+		if t, terr := s.Store.TaskByPrototype(id); terr == nil {
+			state := "draft"
+			if t.State != "awaiting_approval" {
+				state = "approved"
+			}
+			return &store.Prototype{ID: id, TaskID: t.ID, Version: 1, State: state, Note: t.Summary, Screenshots: []model.Screenshot{}}, nil
+		}
+		return nil, err
+	})
+	a("POST /api/v1/tasks/{id}/feedback", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		var in struct {
+			Text string `json:"text"`
+		}
+		if err := decode(r, &in, 16<<10); err != nil {
+			return nil, err
+		}
+		return s.Store.PrototypeFeedback(r.PathValue("id"), in.Text)
+	})
 	mux.Handle("GET /api/v1/artifacts/{id}", s.auth(func(w http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		path, ctype, err := s.Store.Artifact(r.PathValue("id"))
 		if err != nil {
@@ -316,7 +344,18 @@ func (s *Server) prototype(w http.ResponseWriter, r *http.Request, _ *store.Sess
 	if !protoID.MatchString(id) {
 		return nil, &store.Error{Status: 404, Code: "NOT_FOUND", Message: "prototype not found"}
 	}
-	html, err := os.ReadFile(filepath.Join(s.DataDir, "prototypes", id, "index.html"))
+	var html []byte
+	var err error
+	if p, perr := s.Store.Prototype(id); perr == nil {
+		path, _, aerr := s.Store.Artifact(p.HTML)
+		if aerr != nil {
+			return nil, aerr
+		}
+		html, err = os.ReadFile(path)
+	} else {
+		// Demo prototypes are plain files under the data directory.
+		html, err = os.ReadFile(filepath.Join(s.DataDir, "prototypes", id, "index.html"))
+	}
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, &store.Error{Status: 404, Code: "NOT_FOUND", Message: "prototype " + id + " not found"}
 	}

@@ -220,6 +220,7 @@ export interface PrototypeCardMessage extends MessageBase {
   version: number
   note: string
   state: 'draft' | 'approved' | 'rejected'
+  screenshot?: string
 }
 
 export type Message =
@@ -243,5 +244,16 @@ export interface Verification {
   runId?: string
   at?: number
   checks: CheckResult[]
+  screenshots: { name: string; viewport: number; artifactId?: string }[]
+}
+
+export interface PrototypeInfo {
+  id: string
+  taskId: string
+  version: number
+  state: 'draft' | 'approved' | 'rejected'
+  note: string
+  feedback?: string
+  notes?: string
   screenshots: { name: string; viewport: number; artifactId?: string }[]
 }
