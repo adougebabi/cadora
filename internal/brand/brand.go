@@ -1,0 +1,21 @@
+// Package brand is the only place the product name appears in code (scope §16 "名字可以替换").
+// Data formats, API paths, table names and protocol methods never use it.
+package brand
+
+const (
+	// Name is the product name shown to people.
+	Name = "Cadora"
+	// Binary is the executable name used in help text and install commands.
+	Binary = "cadora"
+	// EnvPrefix prefixes environment variables, e.g. CADORA_DATA.
+	EnvPrefix = "CADORA_"
+	// DataDir is the default data directory name under the user's home.
+	DataDir = ".cadora"
+	// RepoDir is the knowledge directory inside a project repository.
+	RepoDir = ".cadora"
+	// SessionCookie names the browser session cookie.
+	SessionCookie = "cadora_session"
+)
+
+// RepoDirAliases are older names still read for a project's knowledge directory after a rename.
+var RepoDirAliases = []string{}

@@ -1,0 +1,298 @@
+// Package api is the control plane's HTTP interface for the web app.
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"cadora/internal/brand"
+	"cadora/internal/events"
+	"cadora/internal/store"
+)
+
+const csrfHeader = "X-CSRF-Token"
+
+type Server struct {
+	Store   *store.Store
+	Events  *events.Hub
+	DataDir string
+	Version string
+}
+
+type handler func(w http.ResponseWriter, r *http.Request, ses *store.Session) (any, error)
+
+// Handler serves the API under /api/v1 and the web app from ui (nil to serve the API only).
+func (s *Server) Handler(ui fs.FS) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
+	mux.HandleFunc("POST /api/v1/login", s.login)
+	a := func(pattern string, fn handler) { mux.Handle(pattern, s.auth(fn)) }
+
+	a("POST /api/v1/logout", s.logout)
+	a("GET /api/v1/me", func(_ http.ResponseWriter, _ *http.Request, ses *store.Session) (any, error) {
+		return map[string]any{"user": ses.User, "csrf": ses.CSRF, "version": s.Version, "product": brand.Name}, nil
+	})
+	a("GET /api/v1/projects", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) { return s.Store.Projects() })
+	a("GET /api/v1/projects/{p}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return s.Store.Project(r.PathValue("p"))
+	})
+	a("PATCH /api/v1/projects/{p}/settings", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		raw, err := readBody(r, 16<<10)
+		if err != nil {
+			return nil, err
+		}
+		return s.Store.SaveSettings(r.PathValue("p"), raw)
+	})
+	a("GET /api/v1/projects/{p}/bots", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		if _, err := s.Store.Project(r.PathValue("p")); err != nil {
+			return nil, err
+		}
+		return s.Store.Bots(r.PathValue("p"))
+	})
+	a("GET /api/v1/projects/{p}/tasks", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		if _, err := s.Store.Project(r.PathValue("p")); err != nil {
+			return nil, err
+		}
+		return s.Store.Tasks(r.PathValue("p"))
+	})
+	a("GET /api/v1/bots", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) { return s.Store.Bots("") })
+	a("PATCH /api/v1/bots/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		var p store.BotPatch
+		if err := decode(r, &p, 16<<10); err != nil {
+			return nil, err
+		}
+		return s.Store.UpdateBot(r.PathValue("id"), p)
+	})
+	a("GET /api/v1/tasks/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return s.Store.Task(r.PathValue("id"))
+	})
+	a("GET /api/v1/tasks/{id}/runs", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		if _, err := s.Store.Task(r.PathValue("id")); err != nil {
+			return nil, err
+		}
+		return s.Store.Runs(r.PathValue("id"))
+	})
+	a("POST /api/v1/tasks/{id}/actions/{action}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return s.Store.TaskAction(r.PathValue("id"), r.PathValue("action"))
+	})
+	a("POST /api/v1/decisions/{id}/choose", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		var in struct {
+			Option string `json:"option"`
+		}
+		if err := decode(r, &in, 4<<10); err != nil {
+			return nil, err
+		}
+		return s.Store.Decide(r.PathValue("id"), in.Option)
+	})
+	a("GET /api/v1/spaces", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) { return s.Store.Spaces() })
+	a("GET /api/v1/inbox", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) { return s.Store.Inbox() })
+	a("POST /api/v1/inbox/{key}/dismiss", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return ok(s.Store.DismissInbox(r.PathValue("key")))
+	})
+	a("GET /api/v1/conversations", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) {
+		return s.Store.Conversations()
+	})
+	a("GET /api/v1/conversations/{id}/messages", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return s.Store.Messages(r.PathValue("id"))
+	})
+	a("POST /api/v1/conversations/{id}/messages", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		var in struct {
+			Text string `json:"text"`
+			To   string `json:"to"`
+		}
+		if err := decode(r, &in, 64<<10); err != nil {
+			return nil, err
+		}
+		return s.Store.PostUserMessage(r.PathValue("id"), in.Text, in.To)
+	})
+	a("POST /api/v1/conversations/{id}/read", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return ok(s.Store.MarkRead(r.PathValue("id")))
+	})
+	a("GET /api/v1/events", s.stream)
+	mux.Handle("GET /api/v1/prototypes/{id}/view", s.auth(s.prototype))
+
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
+		writeErr(w, &store.Error{Status: 404, Code: "NOT_FOUND", Message: "no such endpoint"})
+	})
+	if ui != nil {
+		mux.Handle("/", http.FileServerFS(ui))
+	}
+	return secureHeaders(mux)
+}
+
+func ok(err error) (any, error) {
+	if err != nil {
+		return nil, err
+	}
+	return map[string]bool{"ok": true}, nil
+}
+
+func secureHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		if !strings.HasPrefix(r.URL.Path, "/api/v1/prototypes/") {
+			h.Set("X-Frame-Options", "DENY")
+			h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-src 'self'; frame-ancestors 'none'")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, err error) {
+	var se *store.Error
+	if errors.As(err, &se) {
+		writeJSON(w, se.Status, map[string]any{"error": se})
+		return
+	}
+	log.Printf("internal error: %v", err)
+	writeJSON(w, 500, map[string]any{"error": store.Error{Code: "INTERNAL", Message: "internal error"}})
+}
+
+func readBody(r *http.Request, limit int64) ([]byte, error) {
+	raw, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(raw)) > limit {
+		return nil, &store.Error{Status: 413, Code: "TOO_LARGE", Message: "request body too large"}
+	}
+	return raw, nil
+}
+
+func decode(r *http.Request, v any, limit int64) error {
+	dec := json.NewDecoder(io.LimitReader(r.Body, limit))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil && !errors.Is(err, io.EOF) {
+		return &store.Error{Status: 400, Code: "INVALID_JSON", Message: err.Error()}
+	}
+	return nil
+}
+
+func (s *Server) auth(fn handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := r.Cookie(brand.SessionCookie)
+		if err != nil {
+			writeErr(w, &store.Error{Status: 401, Code: "UNAUTHORIZED", Message: "log in first"})
+			return
+		}
+		ses, err := s.Store.SessionUser(c.Value)
+		if err == nil && r.Method != http.MethodGet && r.Header.Get(csrfHeader) != ses.CSRF {
+			err = &store.Error{Status: 403, Code: "CSRF", Message: "missing or wrong " + csrfHeader + " header"}
+		}
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		out, err := fn(w, r, ses)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		if out != nil {
+			writeJSON(w, http.StatusOK, out)
+		}
+	})
+}
+
+func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		User     string `json:"user"`
+		Password string `json:"password"`
+	}
+	if err := decode(r, &in, 8<<10); err != nil {
+		writeErr(w, err)
+		return
+	}
+	ses, err := s.Store.Login(in.User, in.Password)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: brand.SessionCookie, Value: ses.Secret, Path: "/", HttpOnly: true,
+		Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https", SameSite: http.SameSiteStrictMode, MaxAge: int(store.SessionTTL.Seconds())})
+	writeJSON(w, http.StatusOK, ses)
+}
+
+func (s *Server) logout(w http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+	if c, err := r.Cookie(brand.SessionCookie); err == nil {
+		if err := s.Store.Logout(c.Value); err != nil {
+			return nil, err
+		}
+	}
+	http.SetCookie(w, &http.Cookie{Name: brand.SessionCookie, Value: "", Path: "/", MaxAge: -1})
+	return map[string]bool{"ok": true}, nil
+}
+
+// stream sends change notifications as server-sent events; the client refetches the named topics.
+func (s *Server) stream(w http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+	fl, okFlush := w.(http.Flusher)
+	if !okFlush {
+		return nil, fmt.Errorf("streaming unsupported")
+	}
+	h := w.Header()
+	h.Set("Content-Type", "text/event-stream")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Accel-Buffering", "no")
+	ch, cancel := s.Events.Subscribe()
+	defer cancel()
+	fmt.Fprint(w, "retry: 3000\n\n")
+	fl.Flush()
+	ping := time.NewTicker(25 * time.Second)
+	defer ping.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return nil, nil
+		case topics := <-ch:
+			b, _ := json.Marshal(topics)
+			fmt.Fprintf(w, "event: change\ndata: %s\n\n", b)
+			fl.Flush()
+		case <-ping.C:
+			fmt.Fprint(w, ": ping\n\n")
+			fl.Flush()
+		}
+	}
+}
+
+var protoID = regexp.MustCompile(`^P-[0-9]{1,9}$`)
+
+// prototype serves a design prototype's HTML for a sandboxed iframe: its own strict CSP, no access to the app's origin.
+func (s *Server) prototype(w http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+	id := r.PathValue("id")
+	if !protoID.MatchString(id) {
+		return nil, &store.Error{Status: 404, Code: "NOT_FOUND", Message: "prototype not found"}
+	}
+	html, err := os.ReadFile(filepath.Join(s.DataDir, "prototypes", id, "index.html"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, &store.Error{Status: 404, Code: "NOT_FOUND", Message: "prototype " + id + " not found"}
+	}
+	if err != nil {
+		return nil, err
+	}
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Frame-Options", "SAMEORIGIN")
+	h.Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:; frame-ancestors 'self'")
+	w.Write(html)
+	return nil, nil
+}

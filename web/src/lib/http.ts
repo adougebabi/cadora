@@ -1,0 +1,81 @@
+// Client for the control plane API (/api/v1). Same surface as the mock in src/mock/api.ts.
+import type { Bot, Conversation, InboxItem, Me, Message, Project, ProjectSettings, Run, Space, Task } from './types'
+
+export class ApiError extends Error {
+  status: number
+  code: string
+  constructor(status: number, code: string, message: string) {
+    super(message)
+    this.status = status
+    this.code = code
+  }
+}
+
+let csrf = ''
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`/api/v1${path}`, {
+    method,
+    credentials: 'same-origin',
+    headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(method !== 'GET' && csrf ? { 'X-CSRF-Token': csrf } : {}) },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  })
+  const text = await res.text()
+  const data = text ? JSON.parse(text) : null
+  if (!res.ok) {
+    const e = data?.error ?? {}
+    throw new ApiError(res.status, e.code ?? 'HTTP', e.message ?? res.statusText)
+  }
+  return data as T
+}
+
+const enc = encodeURIComponent
+
+export const httpApi = {
+  async me(): Promise<Me> {
+    const me = await call<Me>('GET', '/me')
+    csrf = me.csrf
+    return me
+  },
+  async login(user: string, password: string): Promise<Me> {
+    const me = await call<Me>('POST', '/login', { user, password })
+    csrf = me.csrf
+    return me
+  },
+  logout: () => call('POST', '/logout'),
+
+  projects: () => call<Project[]>('GET', '/projects'),
+  project: (id: string) => call<Project | null>('GET', `/projects/${enc(id)}`),
+  bots: (projectId: string) => call<Bot[]>('GET', `/projects/${enc(projectId)}/bots`),
+  allBots: () => call<Bot[]>('GET', '/bots'),
+  tasks: (projectId: string) => call<Task[]>('GET', `/projects/${enc(projectId)}/tasks`),
+  task: (id: string) => call<Task | null>('GET', `/tasks/${enc(id)}`),
+  runs: (taskId: string) => call<Run[]>('GET', `/tasks/${enc(taskId)}/runs`),
+  spaces: () => call<Space[]>('GET', '/spaces'),
+  inbox: () => call<InboxItem[]>('GET', '/inbox'),
+  messages: (conversationId: string) => call<Message[]>('GET', `/conversations/${enc(conversationId)}/messages`),
+  conversations: () => call<Conversation[]>('GET', '/conversations'),
+  /** Prototypes are served by the control plane into a sandboxed iframe. */
+  prototype: async (id: string) => ({ url: `/api/v1/prototypes/${enc(id)}/view` }) as { url?: string; html?: string },
+
+  send: (conversationId: string, text: string, to?: string) => call('POST', `/conversations/${enc(conversationId)}/messages`, { text, ...(to ? { to } : {}) }),
+  markRead: (conversationId: string) => call('POST', `/conversations/${enc(conversationId)}/read`),
+  act: (taskId: string, action: string) => call('POST', `/tasks/${enc(taskId)}/actions/${enc(action)}`),
+  decide: (decisionId: string, optionId: string) => call('POST', `/decisions/${enc(decisionId)}/choose`, { option: optionId }),
+  resolveInbox: (id: string) => call('POST', `/inbox/${enc(id)}/dismiss`),
+  saveSettings: (projectId: string, patch: Partial<ProjectSettings>) => call('PATCH', `/projects/${enc(projectId)}/settings`, patch),
+  updateBot: (id: string, patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled'>>) => call('PATCH', `/bots/${enc(id)}`, patch),
+
+  /** Server-sent change notifications; returns a function that closes the stream. */
+  subscribe(onChange: (topics: string[]) => void) {
+    const es = new EventSource('/api/v1/events')
+    es.addEventListener('change', (e) => {
+      try {
+        onChange(JSON.parse((e as MessageEvent).data))
+      } catch {
+        onChange([])
+      }
+    })
+    return () => es.close()
+  },
+}

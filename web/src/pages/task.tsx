@@ -106,7 +106,7 @@ function TaskBody({ task, pid }: { task: Task; pid: string }) {
       )}
 
       {task.prototypeId && (
-        <Button variant="outline" size="touch" className="w-full" render={<Link to="/proto/$protoId" params={{ protoId: task.prototypeId }} />}>
+        <Button variant="outline" size="touch" className="w-full" render={<Link to="/proto/$protoId" params={{ protoId: task.prototypeId }} search={{ task: task.id }} />}>
           <ExternalLink />
           {t('chat.viewPrototype')}
         </Button>

@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { MessageCircle, SlidersHorizontal } from 'lucide-react'
@@ -6,7 +7,7 @@ import { EmptyState, ListSkeleton, PageHeader, QueryView, Segmented } from '@/co
 import { AvatarStack } from '@/components/bot'
 import { TaskBoard } from '@/components/task'
 import { ActivityBar, Composer, MessageList } from '@/components/chat'
-import { useBots, useMessages, useProject, useTasks } from '@/lib/queries'
+import { useBots, useMarkRead, useMessages, useProject, useTasks } from '@/lib/queries'
 import { useUi } from '@/store/ui'
 
 /**
@@ -26,6 +27,12 @@ export default function GroupPage() {
   const setTab = (v: 'chat' | 'board') => navigate({ to: '/p/$pid/group', params: { pid }, search: v === 'board' ? { tab: 'board' } : {}, replace: true })
   const openMembers = useUi((s) => s.openMembers)
   const navigate = useNavigate()
+  const markRead = useMarkRead()
+  const lastId = timeline.data?.[timeline.data.length - 1]?.id
+  useEffect(() => {
+    if (lastId) markRead.mutate(`group:${pid}`)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastId])
   const name = project.data?.name ?? ''
   const goTask = (tid: string) => navigate({ to: '/p/$pid/task/$tid', params: { pid, tid } })
   const openCount = tasks.data?.filter((x) => !['done', 'canceled'].includes(x.state)).length ?? 0

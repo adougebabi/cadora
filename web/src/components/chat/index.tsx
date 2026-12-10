@@ -402,7 +402,7 @@ function PrototypeCard({ m, onTaskClick }: { m: PrototypeCardMessage; onTaskClic
   return (
     <CardShell>
       <div className="flex gap-3 p-3">
-        <Link to="/proto/$protoId" params={{ protoId: m.prototypeId }} className="shrink-0" aria-label={t('chat.viewPrototype')}>
+        <Link to="/proto/$protoId" params={{ protoId: m.prototypeId }} search={{ task: m.taskId }} className="shrink-0" aria-label={t('chat.viewPrototype')}>
           <ScreenshotThumb variant="proto" className="h-28 w-16" />
         </Link>
         <div className="min-w-0 space-y-1.5">
@@ -417,7 +417,7 @@ function PrototypeCard({ m, onTaskClick }: { m: PrototypeCardMessage; onTaskClic
         </div>
       </div>
       <div className="flex gap-2 px-2 pb-2">
-        <Button variant="outline" size="touch" className="flex-1" onClick={() => navigate({ to: '/proto/$protoId', params: { protoId: m.prototypeId } })}>
+        <Button variant="outline" size="touch" className="flex-1" onClick={() => navigate({ to: '/proto/$protoId', params: { protoId: m.prototypeId }, search: { task: m.taskId } })}>
           <ExternalLink />
           {t('chat.viewPrototype')}
         </Button>

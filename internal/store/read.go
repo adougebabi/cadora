@@ -1,0 +1,565 @@
+package store
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"cadora/internal/model"
+)
+
+func decodeJSON[T any](raw string, into *T) {
+	if raw == "" {
+		return
+	}
+	_ = json.Unmarshal([]byte(raw), into)
+}
+
+func encodeJSON(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+// ---------- projects ----------
+
+func (s *Store) Projects() ([]model.Project, error) {
+	rows, err := s.db.Query("SELECT id,name,repo,target_branch,settings FROM projects ORDER BY created, id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.Project{}
+	for rows.Next() {
+		var p model.Project
+		var settings string
+		if err := rows.Scan(&p.ID, &p.Name, &p.Repo, &p.TargetBranch, &settings); err != nil {
+			return nil, err
+		}
+		decodeJSON(settings, &p.Settings)
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) Project(id string) (*model.Project, error) {
+	var p model.Project
+	var settings string
+	err := s.db.QueryRow("SELECT id,name,repo,target_branch,settings FROM projects WHERE id=?", id).Scan(&p.ID, &p.Name, &p.Repo, &p.TargetBranch, &settings)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, notFound("project", id)
+	}
+	if err != nil {
+		return nil, err
+	}
+	decodeJSON(settings, &p.Settings)
+	return &p, nil
+}
+
+// ---------- bots ----------
+
+const botCols = "id,project_id,role,name,engine,model,space_id,status,current_task_id,activity,last_seen,cost_today,enabled,avatar"
+
+func scanBot(sc interface{ Scan(...any) error }) (model.Bot, error) {
+	var b model.Bot
+	var avatar string
+	err := sc.Scan(&b.ID, &b.ProjectID, &b.Role, &b.Name, &b.Engine, &b.Model, &b.SpaceID, &b.Status, &b.CurrentTaskID, &b.Activity, &b.LastSeen, &b.CostToday, &b.Enabled, &avatar)
+	decodeJSON(avatar, &b.Avatar)
+	return b, err
+}
+
+// Bots lists a project's bots, or every bot when projectID is empty.
+func (s *Store) Bots(projectID string) ([]model.Bot, error) {
+	q := "SELECT " + botCols + " FROM bots"
+	args := []any{}
+	if projectID != "" {
+		q += " WHERE project_id=?"
+		args = append(args, projectID)
+	}
+	rows, err := s.db.Query(q+" ORDER BY project_id, position, id", args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.Bot{}
+	for rows.Next() {
+		b, err := scanBot(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) Bot(id string) (*model.Bot, error) {
+	b, err := scanBot(s.db.QueryRow("SELECT "+botCols+" FROM bots WHERE id=?", id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, notFound("bot", id)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &b, nil
+}
+
+// ---------- tasks and runs ----------
+
+const taskCols = "id,project_id,kind,title,state,parked_reason,bot_id,criteria,deps,rework_count,branch,milestone,prototype_id,summary,flags,updated"
+
+func scanTask(sc interface{ Scan(...any) error }) (model.Task, error) {
+	var t model.Task
+	var criteria, deps, flags string
+	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt)
+	t.Criteria, t.Deps, t.Flags = []model.Criterion{}, []string{}, []string{}
+	decodeJSON(criteria, &t.Criteria)
+	decodeJSON(deps, &t.Deps)
+	decodeJSON(flags, &t.Flags)
+	return t, err
+}
+
+func (s *Store) Tasks(projectID string) ([]model.Task, error) {
+	rows, err := s.db.Query("SELECT "+taskCols+" FROM tasks WHERE project_id=? ORDER BY updated DESC", projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.Task{}
+	for rows.Next() {
+		t, err := scanTask(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) Task(id string) (*model.Task, error) {
+	t, err := scanTask(s.db.QueryRow("SELECT "+taskCols+" FROM tasks WHERE id=?", id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, notFound("task", id)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
+func (s *Store) Runs(taskID string) ([]model.Run, error) {
+	rows, err := s.db.Query("SELECT id,task_id,kind,bot_id,space_id,engine,state,started,ended,summary,minutes,cost FROM runs WHERE task_id=? ORDER BY started DESC", taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.Run{}
+	for rows.Next() {
+		var r model.Run
+		var cost sql.NullFloat64
+		if err := rows.Scan(&r.ID, &r.TaskID, &r.Kind, &r.BotID, &r.SpaceID, &r.Engine, &r.State, &r.StartedAt, &r.EndedAt, &r.Summary, &r.Minutes, &cost); err != nil {
+			return nil, err
+		}
+		if cost.Valid {
+			r.Cost = &cost.Float64
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// ---------- spaces ----------
+
+func (s *Store) Spaces() ([]model.Space, error) {
+	rows, err := s.db.Query("SELECT id,name,state,last_seen,labels,slots,cpu,memory FROM spaces ORDER BY name")
+	if err != nil {
+		return nil, err
+	}
+	out := []model.Space{}
+	for rows.Next() {
+		var sp model.Space
+		var labels string
+		if err := rows.Scan(&sp.ID, &sp.Name, &sp.State, &sp.LastSeen, &labels, &sp.Slots, &sp.CPU, &sp.Memory); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		sp.Labels, sp.Engines, sp.Projects = []string{}, []model.EngineState{}, []string{}
+		decodeJSON(labels, &sp.Labels)
+		out = append(out, sp)
+	}
+	rows.Close()
+	for i := range out {
+		sp := &out[i]
+		if err := s.db.QueryRow("SELECT COUNT(*) FROM runs WHERE space_id=? AND state='running'", sp.ID).Scan(&sp.SlotsUsed); err != nil {
+			return nil, err
+		}
+		er, err := s.db.Query("SELECT engine,state,limited_until FROM engine_accounts WHERE space_id=? ORDER BY rowid", sp.ID)
+		if err != nil {
+			return nil, err
+		}
+		for er.Next() {
+			var e model.EngineState
+			if err := er.Scan(&e.Name, &e.State, &e.Until); err != nil {
+				er.Close()
+				return nil, err
+			}
+			sp.Engines = append(sp.Engines, e)
+		}
+		er.Close()
+		pr, err := s.db.Query("SELECT project_id FROM space_assignments WHERE space_id=? ORDER BY project_id", sp.ID)
+		if err != nil {
+			return nil, err
+		}
+		for pr.Next() {
+			var p string
+			pr.Scan(&p)
+			sp.Projects = append(sp.Projects, p)
+		}
+		pr.Close()
+	}
+	return out, nil
+}
+
+// ---------- messages and conversations ----------
+
+func (s *Store) Messages(conversationID string) ([]model.Message, error) {
+	rows, err := s.db.Query("SELECT id,conversation_id,author,kind,at,body FROM messages WHERE conversation_id=? ORDER BY at, seq", conversationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.Message{}
+	for rows.Next() {
+		var m model.Message
+		var body string
+		if err := rows.Scan(&m.ID, &m.ConversationID, &m.Author, &m.Kind, &m.At, &body); err != nil {
+			return nil, err
+		}
+		m.Body = map[string]any{}
+		decodeJSON(body, &m.Body)
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) lastMessage(conversationID string) (*model.Message, int64, error) {
+	var m model.Message
+	var body string
+	var seq int64
+	err := s.db.QueryRow("SELECT seq,id,conversation_id,author,kind,at,body FROM messages WHERE conversation_id=? ORDER BY at DESC, seq DESC LIMIT 1", conversationID).Scan(&seq, &m.ID, &m.ConversationID, &m.Author, &m.Kind, &m.At, &body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, 0, nil
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	m.Body = map[string]any{}
+	decodeJSON(body, &m.Body)
+	return &m, seq, nil
+}
+
+func (s *Store) unread(conversationID string) (int, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM messages WHERE conversation_id=? AND author<>'user' AND kind<>'event'
+		AND seq > COALESCE((SELECT last_seq FROM reads WHERE conversation_id=?), 0)`, conversationID, conversationID).Scan(&n)
+	return n, err
+}
+
+// Conversations is the home list: the inbox, then each project's PM chat and group.
+func (s *Store) Conversations() ([]model.Conversation, error) {
+	inbox, err := s.Inbox()
+	if err != nil {
+		return nil, err
+	}
+	bots, err := s.Bots("")
+	if err != nil {
+		return nil, err
+	}
+	names := map[string]string{}
+	for _, b := range bots {
+		names["bot:"+b.ID] = b.Name
+		if b.Role == "pm" {
+			names["pm@"+b.ProjectID] = b.Name
+		}
+	}
+	preview := func(m *model.Message, projectID string) string {
+		if m == nil {
+			return ""
+		}
+		who := ""
+		switch {
+		case m.Author == "user":
+			who = "你"
+		case m.Author == "pm":
+			who = names["pm@"+projectID]
+		case m.Author == "inbox":
+			who = "收件箱"
+		case strings.HasPrefix(m.Author, "bot:"):
+			who = names[m.Author]
+		}
+		text := previewText(m, names)
+		if who == "" {
+			return text
+		}
+		return who + "：" + text
+	}
+
+	out := []model.Conversation{}
+	last, _, err := s.lastMessage("inbox")
+	if err != nil {
+		return nil, err
+	}
+	at := int64(0)
+	if last != nil {
+		at = last.At
+	}
+	for _, it := range inbox {
+		at = max(at, it.At)
+	}
+	out = append(out, model.Conversation{ID: "inbox", Kind: "inbox", Title: "收件箱", Preview: preview(last, ""), At: at, Pending: len(inbox)})
+
+	projects, err := s.Projects()
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range projects {
+		pending := 0
+		for _, it := range inbox {
+			if it.ProjectID == p.ID {
+				pending++
+			}
+		}
+		for _, kind := range []string{"pm", "group"} {
+			id := kind + ":" + p.ID
+			m, _, err := s.lastMessage(id)
+			if err != nil {
+				return nil, err
+			}
+			unread, err := s.unread(id)
+			if err != nil {
+				return nil, err
+			}
+			c := model.Conversation{ID: id, Kind: kind, ProjectID: p.ID, Title: p.Name, Preview: preview(m, p.ID), Unread: unread}
+			if m != nil {
+				c.At = m.At
+			}
+			if kind == "pm" {
+				c.Pending = pending
+			}
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+func previewText(m *model.Message, names map[string]string) string {
+	str := func(k string) string { v, _ := m.Body[k].(string); return v }
+	switch m.Kind {
+	case "text", "event":
+		return str("text")
+	case "result":
+		return str("headline")
+	case "decision":
+		return str("question")
+	case "prototype":
+		return fmt.Sprintf("原型第 %v 版", m.Body["version"])
+	case "dispatch":
+		return fmt.Sprintf("@%s %s 交给你", names["bot:"+str("to")], str("taskId"))
+	case "progress":
+		if done, _ := m.Body["done"].(bool); done {
+			return str("summary")
+		}
+		if steps, ok := m.Body["steps"].([]any); ok {
+			for _, st := range steps {
+				if mm, ok := st.(map[string]any); ok && mm["state"] == "active" {
+					return fmt.Sprint(mm["label"]) + "…"
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// ---------- inbox (derived) ----------
+
+// Inbox lists what waits for the person across all projects. Items come from task, decision, debt,
+// space and engine state; informational items can be dismissed.
+func (s *Store) Inbox() ([]model.InboxItem, error) {
+	dismissed := map[string]bool{}
+	rows, err := s.db.Query("SELECT item_key FROM inbox_dismissed")
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var k string
+		rows.Scan(&k)
+		dismissed[k] = true
+	}
+	rows.Close()
+
+	out := []model.InboxItem{}
+	add := func(it model.InboxItem) {
+		if !dismissed[it.ID] {
+			out = append(out, it)
+		}
+	}
+
+	tr, err := s.db.Query("SELECT " + taskCols + " FROM tasks WHERE state IN ('awaiting_approval','awaiting_merge')")
+	if err != nil {
+		return nil, err
+	}
+	var waiting []model.Task
+	for tr.Next() {
+		t, err := scanTask(tr)
+		if err != nil {
+			tr.Close()
+			return nil, err
+		}
+		waiting = append(waiting, t)
+	}
+	tr.Close()
+	for _, t := range waiting {
+		switch t.State {
+		case "awaiting_approval":
+			if t.PrototypeID == "" {
+				continue
+			}
+			add(model.InboxItem{ID: "prototype:" + t.ID, Kind: "prototype", ProjectID: t.ProjectID, TaskID: t.ID, PrototypeID: t.PrototypeID, Title: t.ID + " " + t.Title + "（原型）", Detail: "原型等你确认，通过后才开始开发", At: t.UpdatedAt,
+				Actions: []model.Action{{ID: "view", Label: "查看原型"}, {ID: "approve", Label: "通过", Primary: true}}})
+		case "awaiting_merge":
+			detail := t.Summary
+			if detail == "" {
+				detail = "验收已通过，等你合并"
+			}
+			add(model.InboxItem{ID: "merge:" + t.ID, Kind: "merge", ProjectID: t.ProjectID, TaskID: t.ID, Title: t.ID + " " + t.Title, Detail: detail, At: t.UpdatedAt,
+				Actions: []model.Action{{ID: "view", Label: "看证据"}, {ID: "merge", Label: "合并", Primary: true}}})
+		}
+	}
+
+	decisions, err := s.Decisions("open")
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range decisions {
+		it := model.InboxItem{ID: "decision:" + d.ID, Kind: "decision", ProjectID: d.ProjectID, TaskID: d.TaskID, Title: d.Question, At: d.CreatedAt}
+		for _, o := range d.Options {
+			if o.Recommended {
+				it.Detail = "推荐：" + o.Label + "。" + o.Detail
+			}
+		}
+		// Phones fit two buttons: the recommended option, and the last option (usually "cancel").
+		if n := len(d.Options); n > 0 {
+			lastOpt := d.Options[n-1]
+			for _, o := range d.Options {
+				if o.Recommended && o.ID != lastOpt.ID {
+					it.Actions = append(it.Actions, model.Action{ID: lastOpt.ID, Label: lastOpt.Label}, model.Action{ID: o.ID, Label: o.Label, Primary: true})
+				}
+			}
+			if len(it.Actions) == 0 {
+				it.Actions = append(it.Actions, model.Action{ID: lastOpt.ID, Label: lastOpt.Label, Primary: true})
+			}
+		}
+		add(it)
+	}
+
+	er, err := s.db.Query(`SELECT e.space_id, s.name, e.engine, e.limited_until FROM engine_accounts e JOIN spaces s ON s.id=e.space_id WHERE e.state='limited'`)
+	if err != nil {
+		return nil, err
+	}
+	for er.Next() {
+		var spaceID, spaceName, engine string
+		var until int64
+		er.Scan(&spaceID, &spaceName, &engine, &until)
+		detail := "受影响的任务已挂起，额度恢复后自动续跑"
+		if until > 0 {
+			detail = fmt.Sprintf("受影响的任务已挂起，%s 后自动续跑；也可以改派给别的引擎", s.clock(until))
+		}
+		add(model.InboxItem{ID: "quota:" + spaceID + ":" + engine, Kind: "quota", Title: spaceName + " 上 " + engine + " 额度用尽", Detail: detail, At: s.now(),
+			Actions: []model.Action{{ID: "reassign", Label: "改派"}, {ID: "ok", Label: "等它恢复", Primary: true}}})
+	}
+	er.Close()
+
+	sr, err := s.db.Query(`SELECT id, name, last_seen, (SELECT COUNT(*) FROM space_assignments a WHERE a.space_id=spaces.id) FROM spaces WHERE state='offline'`)
+	if err != nil {
+		return nil, err
+	}
+	for sr.Next() {
+		var id, name string
+		var lastSeen int64
+		var assigned int
+		sr.Scan(&id, &name, &lastSeen, &assigned)
+		detail := "没有分配给任何项目，不影响任务"
+		if assigned > 0 {
+			detail = "分配给它的任务会改派到其他在线空间"
+		}
+		add(model.InboxItem{ID: "space:" + id, Kind: "space", Title: name + " 离线", Detail: detail, At: lastSeen,
+			Actions: []model.Action{{ID: "disable", Label: "停用"}, {ID: "ok", Label: "知道了", Primary: true}}})
+	}
+	sr.Close()
+
+	debts, err := s.Debts("open")
+	if err != nil {
+		return nil, err
+	}
+	byProject := map[string][]model.Debt{}
+	for _, d := range debts {
+		byProject[d.ProjectID] = append(byProject[d.ProjectID], d)
+	}
+	for pid, ds := range byProject {
+		texts := make([]string, 0, len(ds))
+		at := int64(0)
+		for _, d := range ds {
+			texts = append(texts, d.Text)
+			at = max(at, d.CreatedAt)
+		}
+		add(model.InboxItem{ID: "debt:" + pid, Kind: "debt", ProjectID: pid, Title: fmt.Sprintf("%d 条欠账", len(ds)), Detail: strings.Join(texts, "；"), At: at,
+			Actions: []model.Action{{ID: "later", Label: "稍后"}, {ID: "assign", Label: "派给 bot 补上", Primary: true}}})
+	}
+
+	order := map[string]int{"prototype": 0, "merge": 1, "decision": 2, "quota": 3, "space": 4, "debt": 5}
+	sort.SliceStable(out, func(i, j int) bool { return order[out[i].Kind] < order[out[j].Kind] })
+	return out, nil
+}
+
+// clock formats a moment as local HH:MM, the way people read reset times.
+func (s *Store) clock(ms int64) string {
+	return time.UnixMilli(ms).In(s.Now().Location()).Format("15:04")
+}
+
+func (s *Store) Decisions(state string) ([]model.Decision, error) {
+	rows, err := s.db.Query("SELECT id,project_id,task_id,question,options,recommendation,choice,state,created FROM decisions WHERE state=? OR ?='' ORDER BY created", state, state)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.Decision{}
+	for rows.Next() {
+		var d model.Decision
+		var opts string
+		if err := rows.Scan(&d.ID, &d.ProjectID, &d.TaskID, &d.Question, &opts, &d.Recommendation, &d.Choice, &d.State, &d.CreatedAt); err != nil {
+			return nil, err
+		}
+		decodeJSON(opts, &d.Options)
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) Debts(state string) ([]model.Debt, error) {
+	rows, err := s.db.Query("SELECT id,project_id,task_id,text,state,created FROM debts WHERE state=? OR ?='' ORDER BY created", state, state)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.Debt{}
+	for rows.Next() {
+		var d model.Debt
+		if err := rows.Scan(&d.ID, &d.ProjectID, &d.TaskID, &d.Text, &d.State, &d.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}

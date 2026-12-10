@@ -1,23 +1,45 @@
-import { StrictMode, useEffect } from 'react'
+import { StrictMode, useEffect, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { applyTheme, useUi } from '@/store/ui'
-import { subscribe } from '@/mock/api'
+import { api } from '@/lib/backend'
+import { ApiError } from '@/lib/http'
+import { useMe } from '@/lib/queries'
+import LoginPage from '@/pages/login'
 import { router } from './router'
 import './i18n'
 import './index.css'
 
-const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 5_000 } } })
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { retry: false, staleTime: 5_000 } },
+  // A session that expired mid-use sends the person back to the login page.
+  queryCache: new QueryCache({
+    onError: (e) => {
+      if (e instanceof ApiError && e.status === 401) queryClient.setQueryData(['me'], null)
+    },
+  }),
+})
 
-// Background changes in the mock (PM replies, merges finishing) stand in for SSE pushes.
-subscribe(() => queryClient.invalidateQueries())
 // Switching the demo data mode re-runs every query so loading / empty / error show up at once.
 useUi.subscribe((s, prev) => {
   if (s.demoMode !== prev.demoMode) queryClient.resetQueries()
 })
+
+/** Shows the login page until there is a session, then keeps the data live over server-sent events. */
+function AuthGate({ children }: { children: ReactNode }) {
+  const me = useMe()
+  const signedIn = !!me.data
+  useEffect(() => {
+    if (!signedIn) return
+    return api.subscribe(() => queryClient.invalidateQueries())
+  }, [signedIn])
+  if (me.isPending) return <div className="min-h-svh bg-background" aria-busy />
+  if (!signedIn) return <LoginPage />
+  return <>{children}</>
+}
 
 function App() {
   const theme = useUi((s) => s.theme)
@@ -37,7 +59,9 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider delay={350}>
-        <RouterProvider router={router} />
+        <AuthGate>
+          <RouterProvider router={router} />
+        </AuthGate>
         <Toaster position="top-center" />
       </TooltipProvider>
     </QueryClientProvider>

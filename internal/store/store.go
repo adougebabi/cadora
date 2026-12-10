@@ -1,0 +1,131 @@
+// Package store keeps the control plane's process state in one SQLite file (WAL mode).
+package store
+
+import (
+	"context"
+	"database/sql"
+	_ "embed"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+//go:embed schema.sql
+var schemaV1 string
+
+// Store is the control plane's database. Writes are serialised; every successful write calls OnChange.
+type Store struct {
+	db  *sql.DB
+	mu  sync.Mutex
+	Now func() time.Time
+	// OnChange is called after each committed write with the topics it touched (used for SSE).
+	OnChange func(topics ...string)
+}
+
+// Error is a request-level failure with an HTTP-like status.
+type Error struct {
+	Status  int    `json:"-"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e *Error) Error() string { return e.Message }
+
+func fail(status int, code, format string, args ...any) error {
+	return &Error{Status: status, Code: code, Message: fmt.Sprintf(format, args...)}
+}
+
+// ErrNotFound reports a missing record.
+func notFound(what, id string) error { return fail(404, "NOT_FOUND", "%s %s not found", what, id) }
+
+// Open opens (and if needed creates and migrates) the database at path. Use ":memory:" for tests.
+func Open(path string) (*Store, error) {
+	dsn := "file:" + path + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
+	if path != ":memory:" {
+		dsn += "&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
+	}
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	s := &Store{db: db, Now: time.Now, OnChange: func(...string) {}}
+	if err := s.migrate(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Store) Close() error { return s.db.Close() }
+
+func (s *Store) migrate() error {
+	var v int
+	if err := s.db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
+		return err
+	}
+	switch v {
+	case 0:
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		if _, err := tx.Exec(schemaV1); err != nil {
+			return fmt.Errorf("create schema: %w", err)
+		}
+		if _, err := tx.Exec("PRAGMA user_version = 1"); err != nil {
+			return err
+		}
+		return tx.Commit()
+	case 1:
+		return nil
+	default:
+		return fmt.Errorf("database schema version %d is newer than this binary supports (1); upgrade the binary", v)
+	}
+}
+
+func (s *Store) now() int64 { return s.Now().UnixMilli() }
+
+// write runs fn in a transaction and announces the topics it touched once the transaction commits.
+func (s *Store) write(topics []string, fn func(tx *sql.Tx) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.BeginTx(context.Background(), nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.OnChange(topics...)
+	return nil
+}
+
+// Backup writes a consistent copy of the database to path while the server runs.
+func (s *Store) Backup(path string) error {
+	_, err := s.db.Exec("VACUUM INTO ?", path)
+	return err
+}
+
+func nextID(tx *sql.Tx, counter, prefix string) (string, error) {
+	var v int64
+	err := tx.QueryRow("SELECT value FROM counters WHERE name=?", counter).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		v = 0
+	} else if err != nil {
+		return "", err
+	}
+	v++
+	if _, err := tx.Exec("INSERT INTO counters(name,value) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value", counter, v); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s%d", prefix, v), nil
+}

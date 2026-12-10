@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api } from '@/mock/api'
+import { api } from './backend'
 import type { Bot, ProjectSettings } from './types'
 
 export const useProjects = () => useQuery({ queryKey: ['projects'], queryFn: api.projects })
@@ -15,6 +15,17 @@ export const useConversations = () => useQuery({ queryKey: ['conversations'], qu
 export const useMessages = (conversationId: string) =>
   useQuery({ queryKey: ['messages', conversationId], queryFn: () => api.messages(conversationId) })
 export const usePrototype = (id: string) => useQuery({ queryKey: ['prototype', id], queryFn: () => api.prototype(id) })
+export const useMe = () => useQuery({ queryKey: ['me'], queryFn: api.me, retry: false, staleTime: Infinity })
+
+export function useLogin() {
+  const qc = useQueryClient()
+  return useMutation({ mutationFn: (v: { user: string; password: string }) => api.login(v.user, v.password), onSuccess: () => qc.invalidateQueries() })
+}
+
+export function useMarkRead() {
+  const qc = useQueryClient()
+  return useMutation({ mutationFn: (id: string) => api.markRead(id), onSuccess: () => qc.invalidateQueries({ queryKey: ['conversations'] }) })
+}
 
 /** Any write invalidates everything: cheap with mock data, and the real server will push precise invalidations over SSE. */
 function useInvalidateAll() {

@@ -7,4 +7,6 @@ export default defineConfig({
   base: './',
   plugins: [react(), tailwindcss()],
   resolve: { alias: { '@': path.resolve(import.meta.dirname, 'src') } },
+  // `pnpm dev` talks to a local control plane (cadora server) for /api.
+  server: { proxy: { '/api': { target: process.env.CADORA_API ?? 'http://127.0.0.1:8740', changeOrigin: false } } },
 })

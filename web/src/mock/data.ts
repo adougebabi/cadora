@@ -155,32 +155,32 @@ export const spaces: Space[] = [
 
 export const inbox: InboxItem[] = [
   {
-    id: 'I-1', kind: 'prototype', projectId: 'cc', taskId: 'T-22', title: 'T-22 收藏功能原型（第 2 版）',
+    id: 'prototype:T-22', kind: 'prototype', projectId: 'cc', taskId: 'T-22', prototypeId: 'P-9', title: 'T-22 收藏功能原型（第 2 版）',
     detail: '阿绘 按你的意见把收藏入口改成了长按菜单', at: min(18),
     actions: [{ id: 'view', label: '查看原型' }, { id: 'approve', label: '通过', primary: true }],
   },
   {
-    id: 'I-2', kind: 'merge', projectId: 'cc', taskId: 'T-21', title: 'T-21 签到页头像不显示',
+    id: 'merge:T-21', kind: 'merge', projectId: 'cc', taskId: 'T-21', title: 'T-21 签到页头像不显示',
     detail: '12 项检查通过 · 1 项基线失败（与本次无关）', at: min(12),
     actions: [{ id: 'view', label: '看证据' }, { id: 'merge', label: '合并', primary: true }],
   },
   {
-    id: 'I-3', kind: 'decision', projectId: 'cc', taskId: 'T-16', title: 'T-16 已打回 3 次',
+    id: 'decision:D-7', kind: 'decision', projectId: 'cc', taskId: 'T-16', title: 'T-16 已打回 3 次',
     detail: 'PM 推荐：先做一次调研，确认 ComfyUI 的超时机制', at: hr(2),
     actions: [{ id: 'cancel', label: '取消任务' }, { id: 'spike', label: '先调研', primary: true }],
   },
   {
-    id: 'I-4', kind: 'quota', projectId: 'cc', taskId: 'T-18', title: 'VPS-A 上 Codex 额度用尽',
+    id: 'quota:vps-a:Codex', kind: 'quota', projectId: 'cc', taskId: 'T-18', title: 'VPS-A 上 Codex 额度用尽',
     detail: 'T-18 已挂起，14:00 后自动续跑；也可以改派给 Claude Code', at: min(40),
     actions: [{ id: 'reassign', label: '改派' }, { id: 'ok', label: '等它恢复', primary: true }],
   },
   {
-    id: 'I-5', kind: 'space', title: 'VPS-B 离线 2 天',
+    id: 'space:vps-b', kind: 'space', title: 'VPS-B 离线 2 天',
     detail: '没有分配给任何项目，不影响任务', at: hr(50),
     actions: [{ id: 'disable', label: '停用' }, { id: 'ok', label: '知道了', primary: true }],
   },
   {
-    id: 'I-6', kind: 'debt', projectId: 'cc', taskId: 'T-20', title: '2 条欠账',
+    id: 'debt:cc', kind: 'debt', projectId: 'cc', taskId: 'T-20', title: '2 条欠账',
     detail: 'T-20 的 C2 没有验收脚本；T-15 的设计规范没写回', at: hr(1),
     actions: [{ id: 'later', label: '稍后' }, { id: 'assign', label: '派给 bot 补上', primary: true }],
   },

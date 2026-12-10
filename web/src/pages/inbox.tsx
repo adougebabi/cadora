@@ -66,7 +66,7 @@ function InboxCard({ item }: { item: InboxItem }) {
 
   const run = (actionId: string) => {
     if (actionId === 'view') {
-      if (item.kind === 'prototype') navigate({ to: '/proto/$protoId', params: { protoId: 'P-9' } })
+      if (item.kind === 'prototype' && item.prototypeId) navigate({ to: '/proto/$protoId', params: { protoId: item.prototypeId }, search: { task: item.taskId } })
       else if (item.taskId && item.projectId) navigate({ to: '/p/$pid/task/$tid', params: { pid: item.projectId, tid: item.taskId } })
       return
     }
@@ -75,7 +75,7 @@ function InboxCard({ item }: { item: InboxItem }) {
     } else if (item.kind === 'prototype' && actionId === 'approve') {
       act.mutate({ taskId: item.taskId!, action: 'approve' }, { onSuccess: () => toast.success(t('toast.approved', { task: item.taskId })) })
     } else if (item.kind === 'decision') {
-      decide.mutate({ decisionId: 'D-7', optionId: actionId }, { onSuccess: () => toast.success(t('toast.done')) })
+      decide.mutate({ decisionId: item.id.replace(/^decision:/, ''), optionId: actionId }, { onSuccess: () => toast.success(t('toast.done')) })
     } else {
       resolve.mutate(item.id, { onSuccess: () => toast(t('toast.done')) })
     }

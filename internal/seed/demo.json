@@ -1,0 +1,999 @@
+{
+ "projects": [
+  {
+   "id": "cc",
+   "name": "companion-chat",
+   "repo": "github.com/you/companion-chat",
+   "targetBranch": "master",
+   "settings": {
+    "designStage": true,
+    "mergeMode": "pr",
+    "autoMerge": false,
+    "reworkCap": 3,
+    "humanWipCap": 4,
+    "approvalTimeout": "wait",
+    "dailyBudget": 20,
+    "devSpaces": [
+     "vps-a",
+     "mac"
+    ],
+    "verifySpaces": [
+     "mac"
+    ]
+   }
+  },
+  {
+   "id": "ael",
+   "name": "ael",
+   "repo": "github.com/you/ael",
+   "targetBranch": "main",
+   "settings": {
+    "designStage": false,
+    "mergeMode": "direct",
+    "autoMerge": false,
+    "reworkCap": 3,
+    "humanWipCap": 3,
+    "approvalTimeout": "wait",
+    "dailyBudget": 10,
+    "devSpaces": [
+     "vps-a"
+    ],
+    "verifySpaces": []
+   }
+  }
+ ],
+ "spaces": [
+  {
+   "id": "vps-a",
+   "name": "VPS-A",
+   "state": "online",
+   "lastSeen": 37,
+   "labels": [
+    "linux",
+    "arm64"
+   ],
+   "slots": 3,
+   "slotsUsed": 1,
+   "cpu": "4 核",
+   "memory": "24 GB",
+   "engines": [
+    {
+     "name": "Codex",
+     "state": "limited",
+     "until": 7200037
+    },
+    {
+     "name": "Claude Code",
+     "state": "ok"
+    },
+    {
+     "name": "OpenCode",
+     "state": "ok"
+    }
+   ],
+   "projects": [
+    "cc",
+    "ael"
+   ]
+  },
+  {
+   "id": "mac",
+   "name": "Mac",
+   "state": "online",
+   "lastSeen": 37,
+   "labels": [
+    "macos",
+    "local-model",
+    "browser"
+   ],
+   "slots": 2,
+   "slotsUsed": 2,
+   "cpu": "M2 Pro",
+   "memory": "32 GB",
+   "engines": [
+    {
+     "name": "Claude Code",
+     "state": "ok"
+    },
+    {
+     "name": "Gemini",
+     "state": "missing"
+    }
+   ],
+   "projects": [
+    "cc"
+   ]
+  },
+  {
+   "id": "vps-b",
+   "name": "VPS-B",
+   "state": "offline",
+   "lastSeen": -179999963,
+   "labels": [
+    "linux",
+    "x64"
+   ],
+   "slots": 1,
+   "slotsUsed": 0,
+   "cpu": "1 核",
+   "memory": "1 GB",
+   "engines": [
+    {
+     "name": "Codex",
+     "state": "ok"
+    }
+   ],
+   "projects": []
+  }
+ ],
+ "bots": [
+  {
+   "id": "cc-pm",
+   "projectId": "cc",
+   "role": "pm",
+   "name": "小澄 PM",
+   "engine": "DeepSeek",
+   "model": "deepseek-chat",
+   "status": "idle",
+   "lastSeen": -119963,
+   "costToday": 0.82,
+   "enabled": true,
+   "avatar": {
+    "seed": 7,
+    "shape": "squircle"
+   }
+  },
+  {
+   "id": "cc-design-1",
+   "projectId": "cc",
+   "role": "design",
+   "name": "阿绘",
+   "engine": "Claude Code",
+   "spaceId": "vps-a",
+   "status": "waiting",
+   "currentTaskId": "T-22",
+   "lastSeen": -1079963,
+   "costToday": 0,
+   "enabled": true,
+   "avatar": {
+    "seed": 31,
+    "shape": "blob"
+   },
+   "activity": "等你看原型"
+  },
+  {
+   "id": "cc-dev-1",
+   "projectId": "cc",
+   "role": "dev",
+   "name": "码头",
+   "engine": "Codex",
+   "spaceId": "vps-a",
+   "status": "stuck",
+   "currentTaskId": "T-18",
+   "lastSeen": -2399963,
+   "costToday": 0,
+   "enabled": true,
+   "avatar": {
+    "seed": 12,
+    "shape": "round"
+   },
+   "activity": "额度用尽，14:00 续跑"
+  },
+  {
+   "id": "cc-dev-2",
+   "projectId": "cc",
+   "role": "dev",
+   "name": "小克",
+   "engine": "Claude Code",
+   "spaceId": "mac",
+   "status": "working",
+   "currentTaskId": "T-19",
+   "lastSeen": -59963,
+   "costToday": 0,
+   "enabled": true,
+   "avatar": {
+    "seed": 5,
+    "shape": "round"
+   },
+   "activity": "正在给换装请求加超时"
+  },
+  {
+   "id": "cc-verify-1",
+   "projectId": "cc",
+   "role": "verify",
+   "name": "验验",
+   "engine": "脚本 + Playwright",
+   "spaceId": "mac",
+   "status": "working",
+   "currentTaskId": "T-20",
+   "lastSeen": -59963,
+   "costToday": 0.12,
+   "enabled": true,
+   "avatar": {
+    "seed": 44,
+    "shape": "squircle"
+   },
+   "activity": "跑到第 7/9 项检查"
+  },
+  {
+   "id": "ael-pm",
+   "projectId": "ael",
+   "role": "pm",
+   "name": "PM",
+   "engine": "DeepSeek",
+   "model": "deepseek-chat",
+   "status": "idle",
+   "lastSeen": -17999963,
+   "costToday": 0.05,
+   "enabled": true,
+   "avatar": {
+    "seed": 3,
+    "shape": "squircle"
+   }
+  },
+  {
+   "id": "ael-dev-1",
+   "projectId": "ael",
+   "role": "dev",
+   "name": "开发-1",
+   "engine": "OpenCode",
+   "model": "glm-4.6",
+   "spaceId": "vps-a",
+   "status": "idle",
+   "lastSeen": -17999963,
+   "costToday": 0,
+   "enabled": true,
+   "avatar": {
+    "seed": 21,
+    "shape": "blob"
+   }
+  }
+ ],
+ "tasks": [
+  {
+   "id": "T-21",
+   "projectId": "cc",
+   "kind": "dev",
+   "title": "签到页头像不显示",
+   "state": "awaiting_merge",
+   "botId": "cc-dev-1",
+   "criteria": [
+    {
+     "id": "C1",
+     "text": "当用户已上传头像时，签到页应显示该头像",
+     "status": "pass"
+    },
+    {
+     "id": "C2",
+     "text": "当头像加载失败时，签到页应显示首字母占位",
+     "status": "pass"
+    },
+    {
+     "id": "C3",
+     "text": "当屏幕宽度为 375px 时，头像不应遮挡签到按钮",
+     "status": "pass"
+    }
+   ],
+   "deps": [],
+   "reworkCount": 1,
+   "branch": "cadora/T-21",
+   "updatedAt": -719963,
+   "milestone": "12 月第二周",
+   "summary": "12 项检查通过，1 项基线失败（与本次改动无关）",
+   "flags": []
+  },
+  {
+   "id": "T-22",
+   "projectId": "cc",
+   "kind": "design",
+   "title": "收藏功能：消息收藏和收藏夹页面",
+   "state": "awaiting_approval",
+   "botId": "cc-design-1",
+   "criteria": [
+    {
+     "id": "C1",
+     "text": "当用户长按一条消息时，应出现「收藏」操作"
+    },
+    {
+     "id": "C2",
+     "text": "当用户打开收藏夹时，应按时间倒序列出收藏的消息"
+    },
+    {
+     "id": "C3",
+     "text": "当收藏夹为空时，应显示说明和返回聊天的入口",
+     "autoGenerated": true
+    }
+   ],
+   "deps": [],
+   "reworkCount": 0,
+   "updatedAt": -1079963,
+   "prototypeId": "P-9",
+   "milestone": "12 月第二周",
+   "flags": []
+  },
+  {
+   "id": "T-23",
+   "projectId": "cc",
+   "kind": "dev",
+   "title": "收藏功能：收藏 API 和存储",
+   "state": "ready",
+   "criteria": [
+    {
+     "id": "C1",
+     "text": "当收藏一条消息时，系统应持久化并在 200ms 内返回"
+    }
+   ],
+   "deps": [
+    "T-22"
+   ],
+   "reworkCount": 0,
+   "updatedAt": -1079963,
+   "flags": []
+  },
+  {
+   "id": "T-19",
+   "projectId": "cc",
+   "kind": "dev",
+   "title": "换装接口偶发超时",
+   "state": "developing",
+   "botId": "cc-dev-2",
+   "criteria": [
+    {
+     "id": "C1",
+     "text": "当连续请求换装 20 次时，P95 延迟应低于 1.5s"
+    },
+    {
+     "id": "C2",
+     "text": "当本地模型不可用时，应在 3s 内返回可读错误",
+     "autoGenerated": true
+    }
+   ],
+   "deps": [],
+   "reworkCount": 0,
+   "branch": "cadora/T-19",
+   "updatedAt": -359963,
+   "flags": []
+  },
+  {
+   "id": "T-20",
+   "projectId": "cc",
+   "kind": "dev",
+   "title": "意图跟进排进日程",
+   "state": "verifying",
+   "botId": "cc-dev-2",
+   "criteria": [
+    {
+     "id": "C1",
+     "text": "当意图有目标时，Core 应把它排成一条日程并收尾",
+     "status": "pass"
+    },
+    {
+     "id": "C2",
+     "text": "当意图没有目标时，应只能过期结束",
+     "status": "suggested"
+    }
+   ],
+   "deps": [],
+   "reworkCount": 0,
+   "branch": "cadora/T-20",
+   "updatedAt": -179963,
+   "flags": [
+    "C2 没有对应脚本，先由 LLM 判定"
+   ]
+  },
+  {
+   "id": "T-18",
+   "projectId": "cc",
+   "kind": "dev",
+   "title": "设置页保存后不刷新",
+   "state": "parked",
+   "parkedReason": "Codex 额度用尽，14:00 后自动续跑",
+   "botId": "cc-dev-1",
+   "criteria": [
+    {
+     "id": "C1",
+     "text": "当用户保存设置后，页面应立即显示新值"
+    }
+   ],
+   "deps": [],
+   "reworkCount": 0,
+   "branch": "cadora/T-18",
+   "updatedAt": -2399963,
+   "flags": []
+  },
+  {
+   "id": "T-16",
+   "projectId": "cc",
+   "kind": "dev",
+   "title": "照片生成队列卡死",
+   "state": "parked",
+   "parkedReason": "打回 3 次，等你决定",
+   "botId": "cc-dev-1",
+   "criteria": [
+    {
+     "id": "C1",
+     "text": "当 ComfyUI 无响应时，队列应在 60s 内放弃并通知角色"
+    }
+   ],
+   "deps": [],
+   "reworkCount": 3,
+   "branch": "cadora/T-16",
+   "updatedAt": -7199963,
+   "flags": []
+  },
+  {
+   "id": "T-15",
+   "projectId": "cc",
+   "kind": "dev",
+   "title": "衣柜整套换装",
+   "state": "done",
+   "botId": "cc-dev-2",
+   "criteria": [
+    {
+     "id": "C1",
+     "text": "当换上一件单品时，应换成包含它的整套",
+     "status": "pass"
+    }
+   ],
+   "deps": [],
+   "reworkCount": 0,
+   "updatedAt": -71999963,
+   "flags": []
+  },
+  {
+   "id": "T-4",
+   "projectId": "ael",
+   "kind": "dev",
+   "title": "context 输出加上规范来源",
+   "state": "done",
+   "botId": "ael-dev-1",
+   "criteria": [
+    {
+     "id": "C1",
+     "text": "当输出一条规范时，应标注它的文件路径",
+     "status": "pass"
+    }
+   ],
+   "deps": [],
+   "reworkCount": 0,
+   "updatedAt": -17999963,
+   "flags": []
+  }
+ ],
+ "runs": [
+  {
+   "id": "R-90",
+   "taskId": "T-21",
+   "kind": "dev",
+   "botId": "cc-dev-1",
+   "spaceId": "vps-a",
+   "engine": "Codex",
+   "state": "succeeded",
+   "startedAt": -10799963,
+   "endedAt": -9359963,
+   "summary": "改了 3 个文件：头像组件、签到页、占位逻辑",
+   "minutes": 24
+  },
+  {
+   "id": "R-91",
+   "taskId": "T-21",
+   "kind": "verify",
+   "botId": "cc-verify-1",
+   "spaceId": "mac",
+   "engine": "脚本 + Playwright",
+   "state": "failed",
+   "startedAt": -8999963,
+   "endedAt": -8639963,
+   "summary": "C3 失败：375px 下头像遮挡签到按钮",
+   "minutes": 6
+  },
+  {
+   "id": "R-92",
+   "taskId": "T-21",
+   "kind": "dev",
+   "botId": "cc-dev-1",
+   "spaceId": "vps-a",
+   "engine": "Codex",
+   "state": "succeeded",
+   "startedAt": -5399963,
+   "endedAt": -4319963,
+   "summary": "按失败报告调整头像尺寸",
+   "minutes": 11
+  },
+  {
+   "id": "R-93",
+   "taskId": "T-21",
+   "kind": "verify",
+   "botId": "cc-verify-1",
+   "spaceId": "mac",
+   "engine": "脚本 + Playwright",
+   "state": "succeeded",
+   "startedAt": -1199963,
+   "endedAt": -719963,
+   "summary": "12 项通过，1 项基线失败",
+   "minutes": 8,
+   "cost": 0
+  },
+  {
+   "id": "R-95",
+   "taskId": "T-19",
+   "kind": "dev",
+   "botId": "cc-dev-2",
+   "spaceId": "mac",
+   "engine": "Claude Code",
+   "state": "running",
+   "startedAt": -359963,
+   "summary": "正在给换装请求加超时和缓存",
+   "minutes": 6
+  },
+  {
+   "id": "R-96",
+   "taskId": "T-20",
+   "kind": "verify",
+   "botId": "cc-verify-1",
+   "spaceId": "mac",
+   "engine": "脚本 + Playwright",
+   "state": "running",
+   "startedAt": -179963,
+   "summary": "跑到第 7/9 项检查",
+   "minutes": 3
+  },
+  {
+   "id": "R-88",
+   "taskId": "T-18",
+   "kind": "dev",
+   "botId": "cc-dev-1",
+   "spaceId": "vps-a",
+   "engine": "Codex",
+   "state": "suspended",
+   "startedAt": -3299963,
+   "endedAt": -2399963,
+   "summary": "Codex 额度用尽，已保存进度",
+   "minutes": 15
+  }
+ ],
+ "messages": [
+  {
+   "id": "m1",
+   "conversationId": "pm:cc",
+   "author": "user",
+   "kind": "text",
+   "at": -11519963,
+   "body": {
+    "text": "签到页头像不显示了"
+   }
+  },
+  {
+   "id": "m2",
+   "conversationId": "pm:cc",
+   "author": "pm",
+   "kind": "text",
+   "at": -11159963,
+   "body": {
+    "text": "收到。我建了 T-21，验收标准写了 3 条（含 375px 宽度不遮挡按钮），派给码头。"
+   }
+  },
+  {
+   "id": "m3",
+   "conversationId": "pm:cc",
+   "author": "user",
+   "kind": "text",
+   "at": -3599963,
+   "body": {
+    "text": "再加个收藏功能吧，聊天里的消息能收藏，有个收藏夹页面"
+   }
+  },
+  {
+   "id": "m4",
+   "conversationId": "pm:cc",
+   "author": "pm",
+   "kind": "text",
+   "at": -3419963,
+   "body": {
+    "text": "这个有新页面和新交互，我先让阿绘 出原型，你确认后再拆开发。收藏 API（T-23）会等原型通过后开工。"
+   }
+  },
+  {
+   "id": "m5",
+   "conversationId": "pm:cc",
+   "author": "bot:cc-design-1",
+   "kind": "prototype",
+   "at": -1079963,
+   "body": {
+    "taskId": "T-22",
+    "prototypeId": "P-9",
+    "version": 2,
+    "note": "按你的意见：收藏入口改成长按菜单；收藏夹按时间倒序，空状态带返回入口。",
+    "state": "draft"
+   }
+  },
+  {
+   "id": "m6",
+   "conversationId": "pm:cc",
+   "author": "pm",
+   "kind": "result",
+   "at": -719963,
+   "body": {
+    "taskId": "T-21",
+    "phase": "result",
+    "outcome": "pass",
+    "headline": "T-21 签到页头像已修好，等你合并",
+    "detail": "12 项检查通过，1 项基线失败（登录页的老问题，与本次无关）",
+    "evidence": [
+     {
+      "kind": "screenshot",
+      "label": "375px 截图"
+     },
+     {
+      "kind": "checks",
+      "label": "检查结果"
+     },
+     {
+      "kind": "link",
+      "label": "预览"
+     }
+    ],
+    "actions": [
+     {
+      "id": "back",
+      "label": "打回"
+     },
+     {
+      "id": "merge",
+      "label": "合并",
+      "primary": true
+     }
+    ]
+   }
+  },
+  {
+   "id": "m7",
+   "conversationId": "pm:cc",
+   "author": "pm",
+   "kind": "decision",
+   "at": -599963,
+   "body": {
+    "decisionId": "D-7",
+    "taskId": "T-16",
+    "question": "T-16 照片生成队列已经打回 3 次，每次都卡在 ComfyUI 超时上。怎么处理？",
+    "options": [
+     {
+      "id": "spike",
+      "label": "先做一次调研",
+      "detail": "限 30 分钟，搞清 ComfyUI 的超时和取消机制，再定方案",
+      "recommended": true
+     },
+     {
+      "id": "continue",
+      "label": "继续让码头 修",
+      "detail": "再给 2 次机会"
+     },
+     {
+      "id": "cancel",
+      "label": "取消任务",
+      "detail": "先不管这个问题"
+     }
+    ]
+   }
+  },
+  {
+   "id": "g1",
+   "conversationId": "group:cc",
+   "author": "pm",
+   "kind": "dispatch",
+   "at": -11159963,
+   "body": {
+    "to": "cc-dev-1",
+    "taskId": "T-21",
+    "title": "签到页头像不显示",
+    "note": "你说签到页头像不显示了。先复现，再修；375px 下头像不能挡住签到按钮。",
+    "criteria": 3
+   }
+  },
+  {
+   "id": "g2",
+   "conversationId": "group:cc",
+   "author": "bot:cc-dev-1",
+   "kind": "text",
+   "at": -10979963,
+   "body": {
+    "to": "pm",
+    "taskId": "T-21",
+    "text": "收到，先在 VPS-A 上复现。"
+   }
+  },
+  {
+   "id": "g3",
+   "conversationId": "group:cc",
+   "author": "bot:cc-dev-1",
+   "kind": "result",
+   "at": -9359963,
+   "body": {
+    "taskId": "T-21",
+    "phase": "result",
+    "outcome": "info",
+    "headline": "已提交 3 个文件",
+    "detail": "头像组件、签到页、首字母占位逻辑 · 24 分钟"
+   }
+  },
+  {
+   "id": "g4",
+   "conversationId": "group:cc",
+   "author": "pm",
+   "kind": "text",
+   "at": -9287963,
+   "body": {
+    "to": "cc-verify-1",
+    "taskId": "T-21",
+    "text": "T-21 交给你验收，按验收标准 C1–C3 来。"
+   }
+  },
+  {
+   "id": "g5",
+   "conversationId": "group:cc",
+   "author": "bot:cc-verify-1",
+   "kind": "result",
+   "at": -8639963,
+   "body": {
+    "taskId": "T-21",
+    "phase": "result",
+    "outcome": "fail",
+    "headline": "C3 不通过：375px 下头像遮挡签到按钮",
+    "evidence": [
+     {
+      "kind": "screenshot",
+      "label": "375px 截图"
+     }
+    ]
+   }
+  },
+  {
+   "id": "g6",
+   "conversationId": "group:cc",
+   "author": "pm",
+   "kind": "dispatch",
+   "at": -8603963,
+   "body": {
+    "to": "cc-dev-1",
+    "taskId": "T-21",
+    "title": "签到页头像不显示",
+    "note": "C3 没过：375px 下头像挡住了签到按钮。失败报告和截图已附上，改完再交验收。",
+    "criteria": 3,
+    "rework": true
+   }
+  },
+  {
+   "id": "g7",
+   "conversationId": "group:cc",
+   "author": "bot:cc-dev-1",
+   "kind": "text",
+   "at": -4319963,
+   "body": {
+    "to": "pm",
+    "taskId": "T-21",
+    "text": "改好了：头像在窄屏下缩到 56px，按钮下移 8px。"
+   }
+  },
+  {
+   "id": "g8",
+   "conversationId": "group:cc",
+   "author": "pm",
+   "kind": "dispatch",
+   "at": -3299963,
+   "body": {
+    "to": "cc-design-1",
+    "taskId": "T-22",
+    "title": "收藏功能：消息收藏和收藏夹页面",
+    "note": "有新页面和新交互，先出可点的原型。参考设计规范里的列表和空状态。",
+    "criteria": 3
+   }
+  },
+  {
+   "id": "g9",
+   "conversationId": "group:cc",
+   "author": "system",
+   "kind": "event",
+   "at": -2399963,
+   "body": {
+    "text": "T-18 挂起：VPS-A 上 Codex 额度用尽，14:00 后自动续跑"
+   }
+  },
+  {
+   "id": "g10",
+   "conversationId": "group:cc",
+   "author": "bot:cc-design-1",
+   "kind": "prototype",
+   "at": -1079963,
+   "body": {
+    "taskId": "T-22",
+    "prototypeId": "P-9",
+    "version": 2,
+    "note": "收藏入口改成长按菜单；收藏夹按时间倒序，空状态带返回入口。",
+    "state": "draft"
+   }
+  },
+  {
+   "id": "g11",
+   "conversationId": "group:cc",
+   "author": "bot:cc-verify-1",
+   "kind": "result",
+   "at": -719963,
+   "body": {
+    "taskId": "T-21",
+    "phase": "result",
+    "outcome": "pass",
+    "headline": "T-21 通过：12 项通过 · 1 项基线失败",
+    "detail": "基线失败是登录页的老问题，和这次无关",
+    "evidence": [
+     {
+      "kind": "screenshot",
+      "label": "截图对比"
+     },
+     {
+      "kind": "checks",
+      "label": "检查结果"
+     }
+    ]
+   }
+  },
+  {
+   "id": "g12",
+   "conversationId": "group:cc",
+   "author": "pm",
+   "kind": "text",
+   "at": -659963,
+   "body": {
+    "taskId": "T-21",
+    "text": "T-21 验收通过，已放进你的收件箱等合并。"
+   }
+  },
+  {
+   "id": "g13",
+   "conversationId": "group:cc",
+   "author": "pm",
+   "kind": "dispatch",
+   "at": -419963,
+   "body": {
+    "to": "cc-dev-2",
+    "taskId": "T-19",
+    "title": "换装接口偶发超时",
+    "note": "连续换装 20 次 P95 要低于 1.5s；本地模型不可用时 3 秒内返回可读错误。",
+    "criteria": 2
+   }
+  },
+  {
+   "id": "g14",
+   "conversationId": "group:cc",
+   "author": "bot:cc-dev-2",
+   "kind": "text",
+   "at": -359963,
+   "body": {
+    "to": "pm",
+    "taskId": "T-19",
+    "text": "开工合约：改 outfit_service.go 和 comfy_client.go，用压测脚本验证 P95。"
+   }
+  },
+  {
+   "id": "g15",
+   "conversationId": "group:cc",
+   "author": "system",
+   "kind": "event",
+   "at": -359963,
+   "body": {
+    "text": "T-19 开工合约已批准"
+   }
+  },
+  {
+   "id": "g16",
+   "conversationId": "group:cc",
+   "author": "pm",
+   "kind": "text",
+   "at": -179963,
+   "body": {
+    "to": "cc-verify-1",
+    "taskId": "T-20",
+    "text": "T-20 交给你验收。C2 还没有脚本，先由你判定，记一条欠账。"
+   }
+  },
+  {
+   "id": "g17",
+   "conversationId": "group:cc",
+   "author": "bot:cc-verify-1",
+   "kind": "text",
+   "at": -149963,
+   "body": {
+    "to": "pm",
+    "taskId": "T-20",
+    "text": "收到，开始跑。"
+   }
+  },
+  {
+   "id": "a1",
+   "conversationId": "pm:ael",
+   "author": "user",
+   "kind": "text",
+   "at": -21599963,
+   "body": {
+    "text": "context 输出里加上每条规范的来源文件"
+   }
+  },
+  {
+   "id": "a2",
+   "conversationId": "pm:ael",
+   "author": "pm",
+   "kind": "result",
+   "at": -17999963,
+   "body": {
+    "taskId": "T-4",
+    "phase": "result",
+    "outcome": "pass",
+    "headline": "T-4 已合并",
+    "detail": "4 项检查通过 · 直接推送到 main"
+   }
+  },
+  {
+   "id": "a3",
+   "conversationId": "group:ael",
+   "author": "system",
+   "kind": "event",
+   "at": -17999963,
+   "body": {
+    "text": "T-4 已合并到 main"
+   }
+  },
+  {
+   "id": "i1",
+   "conversationId": "inbox",
+   "author": "inbox",
+   "kind": "text",
+   "at": -3599963,
+   "body": {
+    "text": "今天 companion-chat 完成 1 项、等你处理 3 项；ael 很安静。Codex 额度 14:00 恢复。"
+   }
+  }
+ ],
+ "decisions": [
+  {
+   "id": "D-7",
+   "projectId": "cc",
+   "taskId": "T-16",
+   "question": "T-16 照片生成队列已经打回 3 次，每次都卡在 ComfyUI 超时上。怎么处理？",
+   "options": [
+    {
+     "id": "spike",
+     "label": "先做一次调研",
+     "detail": "限 30 分钟，搞清 ComfyUI 的超时和取消机制，再定方案",
+     "recommended": true
+    },
+    {
+     "id": "continue",
+     "label": "继续让码头 修",
+     "detail": "再给 2 次机会"
+    },
+    {
+     "id": "cancel",
+     "label": "取消任务",
+     "detail": "先不管这个问题"
+    }
+   ],
+   "createdAt": -599963,
+   "state": "open"
+  }
+ ],
+ "debts": [
+  {
+   "id": "DB-1",
+   "projectId": "cc",
+   "taskId": "T-20",
+   "text": "T-20 的 C2 没有验收脚本",
+   "createdAt": -3600000
+  },
+  {
+   "id": "DB-2",
+   "projectId": "cc",
+   "taskId": "T-15",
+   "text": "T-15 的设计规范没写回",
+   "createdAt": -3600000
+  }
+ ]
+}

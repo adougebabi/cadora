@@ -199,7 +199,16 @@ const zh = {
     lastSeen: '最近活动',
     enabled: '启用',
   },
-  proto: { title: '原型 {{id}}', approve: '通过原型', changes: '提修改意见', note: '设计说明' },
+  login: {
+    title: '登录 Cadora',
+    hint: '用服务器上设置的账号登录',
+    user: '用户名',
+    password: '密码',
+    submit: '登录',
+    wrong: '用户名或密码不对',
+    failed: '登录失败，请检查控制面是否在运行',
+  },
+  proto: { title: '原型 {{id}}', approve: '通过原型', changes: '提修改意见', note: '设计说明', width: '预览宽度', fullWidth: '全宽', missing: '原型不存在', changesSoon: '提修改意见会打开 PM 对话并带上这一版原型（M5 实现）' },
   state: {
     errorTitle: '加载失败',
     errorDetail: '控制面暂时连不上，数据已保留',

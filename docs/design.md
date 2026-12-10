@@ -533,11 +533,19 @@ type Template interface { Render(kind string, data any) (string, error) }
 | M7 插件 | 插件宿主、协议、示例 Engine 插件 | 外部插件从安装到运行跑通 |
 | M8 吃自己的狗粮 | 接入 companion-chat，Mac 作为空间 | scope §14 的验收标准全部满足 |
 
-## 14. 待定的设计问题
+## 14. 设计问题的结论
 
-1. ~~前端框架~~：已定为 React，技术栈见 §11.1。
-2. 各家 CLI 的无头调用方式和额度报错格式（`claude -p --output-format stream-json`、`codex exec --json`、`opencode run`），要在 M1 对照当前版本逐一确认。
-3. 空间侧的插件，是由控制面下发，还是在每个空间上手动安装？倾向第一版手动安装，因为下发涉及签名和平台差异。
-4. 合并方式选 PR 时，需要 GitHub token。这个 token 放在控制面还是空间上？倾向放在空间上：合并运行在空间上执行，控制面就继续不碰 git 凭据。
-5. 原型预览要不要用独立的源（子域名）来隔离？sandbox iframe 加 CSP 对单用户够用；以后做 SaaS 时再改成独立的源。
-6. 用一个 SQLite 文件还是像 AEL 那样分成两个？倾向用一个文件，开 WAL 模式。
+已定（2026-12-10）：
+1. 前端用 React，技术栈见 §11.1。
+2. 各家 CLI 的无头调用方式和额度报错格式，在 M1 对照当前版本逐一确认（待做）。
+3. 空间侧插件第一版手动安装；由控制面下发以后再做。
+4. 合并方式选 PR 时，GitHub token 放在空间上，控制面不碰 git 凭据。
+5. 原型预览：第一版用 sandbox iframe 加独立 CSP（`/api/v1/prototypes/{id}/view`），做 SaaS 时再换成独立的源。
+6. SQLite 用一个文件（`control.db`），WAL 模式。
+
+## 15. 进度
+
+| 阶段 | 状态 |
+|---|---|
+| M0 骨架 | 完成：单二进制（API + 内嵌前端）、SQLite 和迁移、登录（会话 + CSRF）、读接口和基础写接口、SSE 变更推送、demo 种子数据、空闲内存约 12MB。任务操作暂时直接改状态，M2 换成状态机 |
+| M1 空间和运行 | 下一步 |

@@ -1,0 +1,22 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#f6f5fb;--card:#fff;--fg:#1d1b2a;--muted:#6b6880;--pri:#5b4fd6;--line:#e7e5f0}
+@media (prefers-color-scheme:dark){:root{--bg:#16151d;--card:#211f2b;--fg:#efeef5;--muted:#a19eb3;--pri:#8f86f0;--line:#2e2c3a}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 -apple-system,"PingFang SC",sans-serif;background:var(--bg);color:var(--fg)}
+header{position:sticky;top:0;background:var(--card);border-bottom:1px solid var(--line);padding:12px 16px;font-weight:600;display:flex;justify-content:space-between}
+.tabs{display:flex;gap:8px;padding:12px 16px}.tab{padding:6px 12px;border-radius:999px;background:var(--card);border:1px solid var(--line);font-size:13px;cursor:pointer}
+.tab.on{background:var(--pri);color:#fff;border-color:var(--pri)}
+.list{padding:0 16px 24px;display:grid;gap:10px}.item{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+.who{font-size:12px;color:var(--muted);margin-bottom:4px}.empty{text-align:center;color:var(--muted);padding:48px 16px}
+.empty button{margin-top:12px;background:var(--pri);color:#fff;border:0;border-radius:8px;padding:10px 16px;font-size:15px}
+</style></head><body>
+<header><span>收藏夹</span><span style="color:var(--muted);font-weight:400;font-size:13px">12 条</span></header>
+<div class="tabs"><span class="tab on" onclick="show(true)">全部</span><span class="tab" onclick="show(false)">空状态预览</span></div>
+<div id="list" class="list">
+<div class="item"><div class="who">小澄 · 昨天 23:10</div>今天穿了新买的那条裙子，你说好看我就一直穿着啦</div>
+<div class="item"><div class="who">小澄 · 12 月 7 日</div>下次去海边的话，记得提醒我带那顶草帽</div>
+<div class="item"><div class="who">你 · 12 月 5 日</div>你的生日是 3 月 14 日，我记住了</div>
+</div>
+<div id="empty" class="empty" style="display:none">还没有收藏的消息<br>在聊天里长按一条消息就能收藏<br><button>回到聊天</button></div>
+<script>function show(a){document.getElementById('list').style.display=a?'grid':'none';document.getElementById('empty').style.display=a?'none':'block';document.querySelectorAll('.tab').forEach((t,i)=>t.classList.toggle('on',a?i===0:i===1))}</script>
+</body></html>

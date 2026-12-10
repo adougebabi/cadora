@@ -53,7 +53,12 @@ export const api = {
   inbox: () => respond(db.inbox, []),
   messages: (conversationId: string) => respond(db.messages.filter((m) => m.conversationId === conversationId).sort((a, b) => a.at - b.at), []),
   conversations: () => respond(buildConversations(), []),
-  prototype: (_id: string) => respond(seed.prototypeHtml, ''),
+  prototype: (_id: string) => respond({ html: seed.prototypeHtml } as { url?: string; html?: string }, {}),
+  me: async () => ({ user: 'demo', csrf: '' }),
+  login: async (_u: string, _p: string) => ({ user: 'demo', csrf: '' }),
+  logout: async () => {},
+  markRead: async (_id: string) => {},
+  subscribe: (fn: (topics: string[]) => void) => subscribe(() => fn([])),
 
   async send(conversationId: string, text: string, to?: string) {
     await wait(120)

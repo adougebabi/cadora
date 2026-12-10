@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { Users } from 'lucide-react'
@@ -5,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { EmptyState, ListSkeleton, PageHeader, QueryView } from '@/components/common'
 import { Composer, MessageList, moodOf } from '@/components/chat'
 import { BotAvatar } from '@/components/bot/avatar'
-import { useBots, useMessages, useProject } from '@/lib/queries'
+import { useBots, useMarkRead, useMessages, useProject } from '@/lib/queries'
 import { useUi } from '@/store/ui'
 
 export default function PmPage() {
@@ -15,6 +16,12 @@ export default function PmPage() {
   const bots = useBots(pid)
   const messages = useMessages(`pm:${pid}`)
   const navigate = useNavigate()
+  const markRead = useMarkRead()
+  const lastId = messages.data?.[messages.data.length - 1]?.id
+  useEffect(() => {
+    if (lastId) markRead.mutate(`pm:${pid}`)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastId])
   const openBot = useUi((s) => s.openBot)
   const pm = bots.data?.find((b) => b.role === 'pm')
   const name = project.data?.name ?? ''

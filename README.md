@@ -1,0 +1,26 @@
+# Cadora
+
+Your AI project team (PM, design, dev, verify) on your own cheap machines, run from your phone like a group chat. Every "done" comes with evidence.
+
+Status: early development (M0: control plane skeleton). Scope and design: [docs/scope.md](docs/scope.md), [docs/design.md](docs/design.md). Frontend rules: [docs/frontend-spec.md](docs/frontend-spec.md), [docs/ui-spec.md](docs/ui-spec.md).
+
+## Run it
+
+```sh
+sh scripts/build.sh                      # builds web/ and the single binary dist/cadora (needs Go 1.26 and pnpm)
+dist/cadora user set-password me         # password on stdin, 12+ characters
+dist/cadora server --seed demo           # http://127.0.0.1:8740 ; --seed demo loads sample data into an empty data dir
+```
+
+Data lives in `~/.cadora` (or `--data DIR`, or `CADORA_DATA`): one SQLite file `control.db` plus prototype files. `dist/cadora backup FILE` writes a consistent copy while the server runs.
+
+## Develop
+
+```sh
+go test ./...
+cd web && pnpm dev                       # proxies /api to a local `cadora server` (CADORA_API to change)
+VITE_DATA=mock pnpm build                # standalone demo on mock data, no server needed
+node scripts/gen-demo-seed.mjs           # after editing web/src/mock/data.ts: regenerate the server's demo seed
+```
+
+Browser checks (with `pnpm preview --port 4917` or a running server): `web/e2e/screens.mjs`, `web/e2e/flow.mjs` (mock build), `web/e2e/real.mjs` (real server with the demo seed).

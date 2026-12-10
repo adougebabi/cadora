@@ -117,6 +117,12 @@ export interface Space {
   projects: string[]
 }
 
+export interface Me {
+  user: string
+  csrf: string
+  version?: string
+}
+
 export type InboxKind = 'prototype' | 'merge' | 'decision' | 'quota' | 'space' | 'debt'
 
 export interface InboxItem {
@@ -124,6 +130,7 @@ export interface InboxItem {
   kind: InboxKind
   projectId?: string
   taskId?: string
+  prototypeId?: string
   title: string
   detail: string
   at: number
