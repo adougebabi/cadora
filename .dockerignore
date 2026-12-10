@@ -1,0 +1,16 @@
+.git
+.github
+dist
+docs
+**/node_modules
+web/dist
+internal/webui/dist/*
+!internal/webui/dist/README.txt
+examples/plugins/*/engine-*
+!examples/plugins/*/*.json
+!examples/plugins/*/*.go
+!examples/plugins/*/go.mod
+*.zip
+*.log
+Dockerfile
+.dockerignore

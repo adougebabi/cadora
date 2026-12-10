@@ -56,6 +56,8 @@ func main() {
 		err = botCmd(os.Args[2:])
 	case "service":
 		err = serviceCmd(os.Args[2:])
+	case "healthcheck":
+		err = healthcheck(os.Args[2:])
 	case "knowledge":
 		err = knowledgeCmd(os.Args[2:])
 	case "version", "--version":
@@ -87,6 +89,7 @@ Usage: %s <command> [flags]
   bot           add <project> --role dev|design|verify --engine KEY --name NAME
   service       install server [--addr A] [--public-url U] | install space | uninstall server|space [--print]
   knowledge     import-ael <checkout>: copy an AEL project's .ael/ knowledge into .cadora/
+  healthcheck   [url]: exit 0 when the server answers /healthz (default http://127.0.0.1:8740), for containers
   version       print the version
 
 Common flag: --data DIR (default $%sDATA or ~/%s)
@@ -427,5 +430,22 @@ func botCmd(args []string) error {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "bot %s added (%s, engine %s)\n", b.ID, b.Role, *eng)
+	return nil
+}
+
+func healthcheck(args []string) error {
+	base := "http://127.0.0.1:8740"
+	if len(args) > 0 {
+		base = strings.TrimRight(args[0], "/")
+	}
+	c := &http.Client{Timeout: 3 * time.Second}
+	res, err := c.Get(base + "/healthz")
+	if err != nil {
+		return err
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("healthz: %s", res.Status)
+	}
 	return nil
 }

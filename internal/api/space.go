@@ -224,7 +224,8 @@ var installScript string
 var downloadName = regexp.MustCompile(`^cadora-(linux|darwin)-(amd64|arm64)$`)
 
 // installRoutes serve the installer and binaries without a login: the control plane is where a new machine
-// gets the software. This server's own binary covers its platform; others come from <data>/releases.
+// gets the software. Binaries come from <data>/releases, then $CADORA_RELEASES (the container image ships
+// all platforms there), then this server's own binary for its own platform.
 func (s *Server) installRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /install.sh", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
@@ -237,11 +238,14 @@ func (s *Server) installRoutes(mux *http.ServeMux) {
 			return
 		}
 		path := filepath.Join(s.DataDir, "releases", name)
-		if name == fmt.Sprintf("cadora-%s-%s", runtime.GOOS, runtime.GOARCH) {
+		if _, err := os.Stat(path); err != nil {
+			if dir := os.Getenv(brand.EnvPrefix + "RELEASES"); dir != "" {
+				path = filepath.Join(dir, name)
+			}
+		}
+		if _, err := os.Stat(path); err != nil && name == fmt.Sprintf("cadora-%s-%s", runtime.GOOS, runtime.GOARCH) {
 			if self, err := os.Executable(); err == nil {
-				if _, err := os.Stat(path); err != nil {
-					path = self
-				}
+				path = self
 			}
 		}
 		f, err := os.Open(path)

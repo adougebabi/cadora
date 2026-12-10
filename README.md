@@ -6,6 +6,9 @@ Status: MVP ready for acceptance (M0–M8). Scope and design: [docs/scope.md](do
 
 ## Install
 
+With Docker (recommended for the server): see [deploy/README.md](deploy/README.md) — `deploy/compose.yaml`, image
+`<docker-hub-username>/cadora` for linux/amd64 and linux/arm64. Without Docker:
+
 ```sh
 sh scripts/release.sh                                   # dist/release/cadora-{linux,darwin}-{amd64,arm64}
 # on the server (VPS):

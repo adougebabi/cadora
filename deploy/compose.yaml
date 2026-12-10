@@ -1,0 +1,17 @@
+# Cadora control plane with Docker Compose.
+#   cp .env.example .env   # then edit
+#   docker compose up -d
+#   printf '%s\n' 'a long password' | docker compose exec -T cadora cadora user set-password me
+services:
+  cadora:
+    image: ${CADORA_IMAGE:?set CADORA_IMAGE in .env}
+    restart: unless-stopped
+    # Only on the host's loopback: put your existing reverse proxy (Caddy, Nginx) in front for HTTPS.
+    ports:
+      - "127.0.0.1:${CADORA_PORT:-8740}:8740"
+    env_file: .env
+    volumes:
+      - cadora-data:/data
+
+volumes:
+  cadora-data:
