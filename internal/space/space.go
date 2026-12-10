@@ -1,0 +1,262 @@
+// Package space is the node side of the space protocol (design §5): a machine that runs agent work.
+// It only ever connects out to the control plane: join once, then hello → next (long poll) → events → result.
+package space
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"cadora/internal/engine"
+	"cadora/internal/store"
+)
+
+// Config is what `space join` saves (0600) in <data>/space/config.json.
+type Config struct {
+	Server  string   `json:"server"`
+	SpaceID string   `json:"spaceId"`
+	Token   string   `json:"token"`
+	Name    string   `json:"name"`
+	Slots   int      `json:"slots"`
+	Labels  []string `json:"labels"`
+}
+
+func configPath(dir string) string { return filepath.Join(dir, "space", "config.json") }
+
+func LoadConfig(dir string) (*Config, error) {
+	raw, err := os.ReadFile(configPath(dir))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("this machine has not joined yet; run `space join` with an invite from the Spaces page")
+	}
+	if err != nil {
+		return nil, err
+	}
+	var c Config
+	return &c, json.Unmarshal(raw, &c)
+}
+
+// Detect reports what this machine can do.
+func Detect() store.Detected {
+	d := store.Detected{OS: runtime.GOOS, Arch: runtime.GOARCH, CPUs: runtime.NumCPU(), MemoryM: memoryMB(), Engines: []string{}}
+	_, err := exec.LookPath("docker")
+	d.Docker = err == nil
+	d.Browser = hasBrowser()
+	for _, e := range engine.All() {
+		if e.Available() {
+			d.Engines = append(d.Engines, e.Info().Key)
+		}
+	}
+	return d
+}
+
+func memoryMB() int64 {
+	if raw, err := os.ReadFile("/proc/meminfo"); err == nil {
+		for _, line := range strings.Split(string(raw), "\n") {
+			if f := strings.Fields(line); len(f) >= 2 && f[0] == "MemTotal:" {
+				kb, _ := strconv.ParseInt(f[1], 10, 64)
+				return kb / 1024
+			}
+		}
+	}
+	if out, err := exec.Command("sysctl", "-n", "hw.memsize").Output(); err == nil {
+		b, _ := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64)
+		return b / (1 << 20)
+	}
+	return 0
+}
+
+func hasBrowser() bool {
+	for _, b := range []string{"chromium", "chromium-browser", "google-chrome"} {
+		if _, err := exec.LookPath(b); err == nil {
+			return true
+		}
+	}
+	home, _ := os.UserHomeDir()
+	entries, _ := os.ReadDir(filepath.Join(home, ".cache", "ms-playwright"))
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "chromium") {
+			return true
+		}
+	}
+	return false
+}
+
+// Join trades an invite for a space token and saves the configuration.
+func Join(dir, server, invite, name string, slots int, labels []string) (*Config, error) {
+	server = strings.TrimRight(server, "/")
+	body, _ := json.Marshal(map[string]any{"invite": invite, "name": name, "slots": slots, "labels": labels, "detected": Detect()})
+	res, err := http.Post(server+"/space/v1/join", "application/json", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	var out struct {
+		SpaceID string `json:"spaceId"`
+		Token   string `json:"token"`
+		Error   *struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	json.NewDecoder(res.Body).Decode(&out)
+	if res.StatusCode != 200 {
+		msg := res.Status
+		if out.Error != nil {
+			msg = out.Error.Message
+		}
+		return nil, fmt.Errorf("join failed: %s", msg)
+	}
+	c := &Config{Server: server, SpaceID: out.SpaceID, Token: out.Token, Name: name, Slots: slots, Labels: labels}
+	if err := os.MkdirAll(filepath.Dir(configPath(dir)), 0o700); err != nil {
+		return nil, err
+	}
+	raw, _ := json.MarshalIndent(c, "", "  ")
+	return c, os.WriteFile(configPath(dir), raw, 0o600)
+}
+
+// Node runs work for the control plane.
+type Node struct {
+	Dir     string
+	Cfg     *Config
+	Version string
+	HTTP    *http.Client
+	Log     *log.Logger
+
+	mu      sync.Mutex
+	running map[string]context.CancelFunc
+}
+
+func (n *Node) call(ctx context.Context, method, path string, in, out any) (int, error) {
+	var body io.Reader
+	if in != nil {
+		raw, _ := json.Marshal(in)
+		body = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, n.Cfg.Server+"/space/v1"+path, body)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+n.Cfg.Token)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := n.HTTP.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode == http.StatusNoContent {
+		return res.StatusCode, nil
+	}
+	raw, _ := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+	if res.StatusCode >= 300 {
+		return res.StatusCode, fmt.Errorf("%s %s: %d %s", method, path, res.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	if out != nil {
+		return res.StatusCode, json.Unmarshal(raw, out)
+	}
+	return res.StatusCode, nil
+}
+
+func (n *Node) runningIDs() []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	ids := []string{}
+	for id := range n.running {
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func (n *Node) hello(ctx context.Context) error {
+	var out struct {
+		Kill []string `json:"kill"`
+	}
+	if _, err := n.call(ctx, "POST", "/hello", map[string]any{"version": n.Version, "detected": Detect(), "running": n.runningIDs()}, &out); err != nil {
+		return err
+	}
+	n.mu.Lock()
+	for _, id := range out.Kill {
+		if cancel, ok := n.running[id]; ok {
+			n.Log.Printf("control plane gave up on %s; stopping it", id)
+			cancel()
+		}
+	}
+	n.mu.Unlock()
+	return nil
+}
+
+// Run serves until ctx ends: one worker per slot, plus a periodic hello.
+func (n *Node) Run(ctx context.Context) error {
+	if n.HTTP == nil {
+		n.HTTP = &http.Client{Timeout: 60 * time.Second}
+	}
+	if n.Log == nil {
+		n.Log = log.Default()
+	}
+	n.running = map[string]context.CancelFunc{}
+	if err := n.hello(ctx); err != nil {
+		return fmt.Errorf("cannot reach the control plane: %w", err)
+	}
+	n.Log.Printf("space %s connected to %s (%d slot(s))", n.Cfg.SpaceID, n.Cfg.Server, n.Cfg.Slots)
+	var wg sync.WaitGroup
+	for i := 0; i < max(1, n.Cfg.Slots); i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			n.worker(ctx)
+		}()
+	}
+	tick := time.NewTicker(30 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			wg.Wait()
+			return nil
+		case <-tick.C:
+			if err := n.hello(ctx); err != nil && ctx.Err() == nil {
+				n.Log.Printf("hello: %v", err)
+			}
+		}
+	}
+}
+
+func (n *Node) worker(ctx context.Context) {
+	backoff := time.Second
+	for ctx.Err() == nil {
+		var spec store.RunSpec
+		code, err := n.call(ctx, "POST", "/next", nil, &spec)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			n.Log.Printf("next: %v (retrying in %v)", err, backoff)
+			sleep(ctx, backoff)
+			backoff = min(backoff*2, time.Minute)
+			continue
+		}
+		backoff = time.Second
+		if code == http.StatusNoContent || spec.RunID == "" {
+			continue // long poll ended with nothing to do
+		}
+		n.execute(ctx, spec)
+	}
+}
+
+func sleep(ctx context.Context, d time.Duration) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
+	}
+}

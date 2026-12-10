@@ -20,6 +20,7 @@ import (
 	"cadora/internal/brand"
 	"cadora/internal/events"
 	"cadora/internal/seed"
+	"cadora/internal/space"
 	"cadora/internal/store"
 	"cadora/internal/webui"
 )
@@ -40,6 +41,10 @@ func main() {
 		err = user(os.Args[2:])
 	case "backup":
 		err = backup(os.Args[2:])
+	case "space":
+		err = spaceCmd(os.Args[2:])
+	case "project":
+		err = projectCmd(os.Args[2:])
 	case "version", "--version":
 		fmt.Println(brand.Binary, Version)
 	case "help", "-h", "--help":
@@ -63,6 +68,8 @@ Usage: %s <command> [flags]
   server        run the control plane (web app + API)
   user          set-password <name>: create a login or change its password (reads the password from stdin)
   backup        <file>: write a consistent copy of the database
+  project       add <id> --repo URL [--target main] [--name NAME] | assign <project> <space>
+  space         join <server-url> --invite CODE --name NAME [--slots N] [--labels a,b] | run
   version       print the version
 
 Common flag: --data DIR (default $%sDATA or ~/%s)
@@ -90,6 +97,7 @@ func serve(args []string) error {
 	dir := dataDir(fs)
 	addr := fs.String("addr", "127.0.0.1:8740", "listen address")
 	seedName := fs.String("seed", "", "load a scenario into an empty database (demo)")
+	publicURL := fs.String("public-url", os.Getenv(brand.EnvPrefix+"PUBLIC_URL"), "address spaces use to reach this server (shown in join commands)")
 	fs.Parse(args)
 
 	st, err := openStore(*dir)
@@ -97,6 +105,7 @@ func serve(args []string) error {
 		return err
 	}
 	defer st.Close()
+	st.DataDir = *dir
 	if *seedName != "" {
 		if *seedName != "demo" {
 			return fmt.Errorf("unknown seed %q (only demo exists)", *seedName)
@@ -118,7 +127,7 @@ func serve(args []string) error {
 
 	hub := events.New()
 	st.OnChange = hub.Publish
-	srv := &api.Server{Store: st, Events: hub, DataDir: *dir, Version: Version}
+	srv := &api.Server{Store: st, Events: hub, DataDir: *dir, Version: Version, PublicURL: strings.TrimRight(*publicURL, "/")}
 	ui := webui.FS()
 	if ui == nil {
 		log.Printf("this binary has no web app built in; serving the API only")
@@ -127,6 +136,21 @@ func serve(args []string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// The clock tick: offline spaces, lost runs, quota resets (store.Sweep).
+	go func() {
+		t := time.NewTicker(15 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if err := st.Sweep(); err != nil {
+					log.Printf("sweep: %v", err)
+				}
+			}
+		}
+	}()
 	go func() {
 		<-ctx.Done()
 		shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -188,4 +212,96 @@ func backup(args []string) error {
 	}
 	defer st.Close()
 	return st.Backup(fs.Arg(0))
+}
+
+// splitFlags lets positional arguments and flags come in any order (Go's flag package stops at the first positional).
+func splitFlags(fs *flag.FlagSet, args []string) []string {
+	var pos []string
+	for len(args) > 0 {
+		fs.Parse(args)
+		args = fs.Args()
+		if len(args) == 0 {
+			break
+		}
+		pos = append(pos, args[0])
+		args = args[1:]
+	}
+	return pos
+}
+
+func spaceCmd(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("usage: %s space join <server-url> --invite CODE --name NAME | space run", brand.Binary)
+	}
+	fs := flag.NewFlagSet("space", flag.ExitOnError)
+	dir := dataDir(fs)
+	invite := fs.String("invite", "", "one-time invite code from the Spaces page")
+	host, _ := os.Hostname()
+	name := fs.String("name", host, "name shown for this machine")
+	slots := fs.Int("slots", 1, "how many runs at once")
+	labels := fs.String("labels", "", "comma-separated labels, e.g. local-model,gpu")
+	pos := splitFlags(fs, args[1:])
+	switch args[0] {
+	case "join":
+		if len(pos) != 1 || *invite == "" {
+			return fmt.Errorf("usage: %s space join <server-url> --invite CODE --name NAME [--slots N] [--labels a,b]", brand.Binary)
+		}
+		var ls []string
+		for _, l := range strings.Split(*labels, ",") {
+			if l = strings.TrimSpace(l); l != "" {
+				ls = append(ls, l)
+			}
+		}
+		cfg, err := space.Join(*dir, pos[0], *invite, *name, *slots, ls)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "joined as space %s; start it with `%s space run --data %s`\n", cfg.SpaceID, brand.Binary, *dir)
+		return nil
+	case "run":
+		cfg, err := space.LoadConfig(*dir)
+		if err != nil {
+			return err
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		n := &space.Node{Dir: *dir, Cfg: cfg, Version: Version}
+		return n.Run(ctx)
+	}
+	return fmt.Errorf("unknown space command %q", args[0])
+}
+
+func projectCmd(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("usage: %s project add <id> --repo URL | project assign <project> <space>", brand.Binary)
+	}
+	fs := flag.NewFlagSet("project", flag.ExitOnError)
+	dir := dataDir(fs)
+	repo := fs.String("repo", "", "git URL the spaces clone and push to")
+	target := fs.String("target", "main", "branch tasks start from and merge into")
+	name := fs.String("name", "", "display name")
+	pos := splitFlags(fs, args[1:])
+	st, err := openStore(*dir)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	switch args[0] {
+	case "add":
+		if len(pos) != 1 {
+			return fmt.Errorf("usage: %s project add <id> --repo URL [--target main] [--name NAME]", brand.Binary)
+		}
+		p, err := st.CreateProject(pos[0], *name, *repo, *target)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "project %s added (bots: PM, 开发-1 on Claude Code)\n", p.ID)
+		return nil
+	case "assign":
+		if len(pos) != 2 {
+			return fmt.Errorf("usage: %s project assign <project> <space>", brand.Binary)
+		}
+		return st.AssignSpace(pos[0], pos[1])
+	}
+	return fmt.Errorf("unknown project command %q", args[0])
 }

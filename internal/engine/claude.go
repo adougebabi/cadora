@@ -1,0 +1,174 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Claude drives `claude -p` with stream-json output (verified against Claude Code 2.1.327).
+//
+// The stream is JSON lines: {"type":"system","subtype":"init"}, {"type":"assistant","message":{content:[…]}},
+// {"type":"rate_limit_event","rate_limit_info":{status,resetsAt,unifiedWindows}}, and a final
+// {"type":"result","is_error","result","total_cost_usd","usage","api_error_status"}.
+type Claude struct{}
+
+func (Claude) Info() Info      { return Info{Key: "claude", Label: "Claude Code", Binary: "claude"} }
+func (Claude) Available() bool { return installed("claude") }
+
+func (Claude) Args(inv Invocation) []string {
+	args := []string{"-p", inv.Prompt, "--output-format", "stream-json", "--verbose", "--permission-mode", "bypassPermissions"}
+	if inv.Model != "" {
+		args = append(args, "--model", inv.Model)
+	}
+	if inv.Limits.MaxTurns > 0 {
+		args = append(args, "--max-turns", strconv.Itoa(inv.Limits.MaxTurns))
+	}
+	return args
+}
+
+func (c Claude) Run(ctx context.Context, inv Invocation, events chan<- Event) (Result, error) {
+	cmd := exec.Command("claude", c.Args(inv)...)
+	cmd.Dir = inv.Dir
+	cmd.Env = baseEnv(inv.Env)
+	p := &claudeParser{events: events}
+	tail := &tailBuffer{}
+	err := runProcess(ctx, cmd, p.line, tail)
+	res := p.result()
+	if err != nil && !p.sawResult {
+		if ctx.Err() != nil {
+			return res, ctx.Err()
+		}
+		if res.QuotaHit {
+			return res, nil
+		}
+		return res, fmt.Errorf("claude: %v: %s", err, shorten(tail.String(), 300))
+	}
+	return res, nil
+}
+
+type claudeParser struct {
+	events    chan<- Event
+	res       Result
+	sawResult bool
+}
+
+type claudeLine struct {
+	Type    string `json:"type"`
+	Subtype string `json:"subtype"`
+	Message struct {
+		Content []struct {
+			Type  string          `json:"type"`
+			Text  string          `json:"text"`
+			Name  string          `json:"name"`
+			Input json.RawMessage `json:"input"`
+		} `json:"content"`
+	} `json:"message"`
+	RateLimit *struct {
+		Status         string `json:"status"`
+		ResetsAt       int64  `json:"resetsAt"`
+		UnifiedWindows map[string]struct {
+			Utilization float64 `json:"utilization"`
+			Status      string  `json:"status"`
+			ResetsAt    int64   `json:"resetsAt"`
+		} `json:"unifiedWindows"`
+	} `json:"rate_limit_info"`
+	IsError        bool    `json:"is_error"`
+	Result         string  `json:"result"`
+	TotalCostUSD   float64 `json:"total_cost_usd"`
+	APIErrorStatus *int    `json:"api_error_status"`
+	SessionID      string  `json:"session_id"`
+	Usage          struct {
+		InputTokens  int64 `json:"input_tokens"`
+		OutputTokens int64 `json:"output_tokens"`
+		CacheRead    int64 `json:"cache_read_input_tokens"`
+		CacheCreate  int64 `json:"cache_creation_input_tokens"`
+	} `json:"usage"`
+}
+
+func (p *claudeParser) line(raw string) {
+	var l claudeLine
+	if err := json.Unmarshal([]byte(raw), &l); err != nil {
+		send(p.events, Event{Kind: "log", Text: raw})
+		return
+	}
+	switch l.Type {
+	case "assistant":
+		for _, c := range l.Message.Content {
+			switch c.Type {
+			case "text":
+				if t := strings.TrimSpace(c.Text); t != "" {
+					send(p.events, Event{Kind: "log", Text: t})
+				}
+			case "tool_use":
+				act := toolActivity(c.Name, c.Input)
+				send(p.events, Event{Kind: "activity", Text: act})
+				send(p.events, Event{Kind: "log", Text: "→ " + act})
+			}
+		}
+	case "rate_limit_event":
+		if l.RateLimit == nil {
+			return
+		}
+		util := 0.0
+		for _, w := range l.RateLimit.UnifiedWindows {
+			util = max(util, w.Utilization)
+		}
+		p.res.Usage.Utilization = util
+		if l.RateLimit.Status != "" && l.RateLimit.Status != "allowed" && l.RateLimit.Status != "allowed_warning" {
+			p.res.QuotaHit = true
+			if l.RateLimit.ResetsAt > 0 {
+				p.res.ResetAt = time.Unix(l.RateLimit.ResetsAt, 0)
+			}
+			send(p.events, Event{Kind: "quota", ResetAt: p.res.ResetAt, Text: "额度用尽"})
+		}
+	case "result":
+		p.sawResult = true
+		p.res.SessionID = l.SessionID
+		p.res.Summary = shorten(l.Result, 600)
+		p.res.Usage.InputTokens = l.Usage.InputTokens + l.Usage.CacheRead + l.Usage.CacheCreate
+		p.res.Usage.OutputTokens = l.Usage.OutputTokens
+		p.res.Usage.CostUSD = l.TotalCostUSD
+		if l.APIErrorStatus != nil && *l.APIErrorStatus == 429 {
+			p.res.QuotaHit = true
+		}
+		lower := strings.ToLower(l.Result)
+		if l.IsError && (strings.Contains(lower, "usage limit") || strings.Contains(lower, "rate limit")) {
+			p.res.QuotaHit = true
+		}
+		p.res.OK = !l.IsError && !p.res.QuotaHit
+		u := p.res.Usage
+		send(p.events, Event{Kind: "usage", Usage: &u})
+	}
+}
+
+func (p *claudeParser) result() Result { return p.res }
+
+// toolActivity turns a tool call into a few words for the activity bar.
+func toolActivity(name string, input json.RawMessage) string {
+	var in map[string]any
+	_ = json.Unmarshal(input, &in)
+	str := func(k string) string { v, _ := in[k].(string); return v }
+	base := func(path string) string {
+		if i := strings.LastIndex(path, "/"); i >= 0 {
+			return path[i+1:]
+		}
+		return path
+	}
+	switch name {
+	case "Read":
+		return "读 " + base(str("file_path"))
+	case "Edit", "MultiEdit", "Write":
+		return "改 " + base(str("file_path"))
+	case "Bash":
+		return "运行 " + shorten(str("command"), 40)
+	case "Grep", "Glob":
+		return "搜索 " + shorten(str("pattern"), 30)
+	default:
+		return name
+	}
+}

@@ -35,6 +35,7 @@ type Bot struct {
 	Role          string  `json:"role"`
 	Name          string  `json:"name"`
 	Engine        string  `json:"engine"`
+	EngineKey     string  `json:"engineKey,omitempty"`
 	Model         string  `json:"model,omitempty"`
 	SpaceID       string  `json:"spaceId,omitempty"`
 	Status        string  `json:"status"`
@@ -70,6 +71,7 @@ type Task struct {
 	PrototypeID  string      `json:"prototypeId,omitempty"`
 	Summary      string      `json:"summary,omitempty"`
 	Flags        []string    `json:"flags"`
+	Brief        string      `json:"brief,omitempty"`
 }
 
 type Run struct {

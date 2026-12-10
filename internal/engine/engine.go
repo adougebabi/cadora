@@ -1,0 +1,223 @@
+// Package engine drives coding agents (the Engine slot, design §9). Each adapter turns one agent CLI
+// into a stream of Events and a Result, and recognises when the account has run out of quota.
+package engine
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// Invocation is one agent session: a fresh session per task run.
+type Invocation struct {
+	Dir     string            // working directory (the run's worktree)
+	Prompt  string            // the rendered brief
+	Model   string            // optional model override
+	Command string            // script engine only: shell command to run
+	Env     map[string]string // extra environment (secrets granted to this run)
+	Limits  Limits
+}
+
+type Limits struct {
+	MaxMinutes int
+	MaxTurns   int
+}
+
+// Event is something worth showing while the agent works.
+type Event struct {
+	Kind string // "log" (a line of output), "activity" (what it is doing, a few words), "quota"
+	Text string
+	// Quota is set for Kind "quota": the account is out of quota until ResetAt (zero if unknown).
+	ResetAt time.Time
+	Usage   *Usage
+}
+
+type Usage struct {
+	InputTokens  int64   `json:"inputTokens"`
+	OutputTokens int64   `json:"outputTokens"`
+	CostUSD      float64 `json:"costUSD"`
+	// Utilization of the subscription window (0..1) when the CLI reports it.
+	Utilization float64 `json:"utilization,omitempty"`
+}
+
+// Result is how the session ended.
+type Result struct {
+	OK        bool      `json:"ok"`
+	Summary   string    `json:"summary"`             // the agent's final message, shortened
+	QuotaHit  bool      `json:"quotaHit"`            // stopped because the account ran out of quota
+	ResetAt   time.Time `json:"resetAt"`             // when quota comes back, if known
+	Usage     Usage     `json:"usage"`
+	SessionID string    `json:"sessionId,omitempty"`
+}
+
+// Info describes an engine for detection and the UI.
+type Info struct {
+	Key    string `json:"key"`    // claude, codex, opencode, script
+	Label  string `json:"label"`  // shown to people
+	Binary string `json:"binary"` // executable it needs ("" for script)
+}
+
+// Engine is the slot interface; built-ins and plugins both implement it.
+type Engine interface {
+	Info() Info
+	// Available reports whether this machine can run the engine (installed; login is checked on first run).
+	Available() bool
+	Run(ctx context.Context, inv Invocation, events chan<- Event) (Result, error)
+}
+
+var registry = map[string]Engine{}
+
+func Register(e Engine) { registry[e.Info().Key] = e }
+
+func Get(key string) (Engine, bool) { e, ok := registry[key]; return e, ok }
+
+// All lists registered engines in a stable order.
+func All() []Engine {
+	out := []Engine{}
+	for _, k := range []string{"claude", "codex", "opencode", "script"} {
+		if e, ok := registry[k]; ok {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func init() {
+	Register(Claude{})
+	Register(Codex{})
+	Register(Script{})
+}
+
+func installed(bin string) bool {
+	_, err := exec.LookPath(bin)
+	return err == nil
+}
+
+// runProcess starts cmd in its own process group, feeds stdout lines to onLine, and kills the whole group
+// when ctx ends (timeout or cancel) so no agent child processes outlive the run.
+func runProcess(ctx context.Context, cmd *exec.Cmd, onLine func(string), stderrTail *tailBuffer) error {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	cmd.Stderr = stderrTail
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			}
+		case <-done:
+		}
+	}()
+	sc := bufio.NewScanner(stdout)
+	sc.Buffer(make([]byte, 64<<10), 8<<20)
+	for sc.Scan() {
+		onLine(sc.Text())
+	}
+	err = cmd.Wait()
+	close(done)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return err
+}
+
+func baseEnv(extra map[string]string) []string {
+	env := os.Environ()
+	for k, v := range extra {
+		env = append(env, k+"="+v)
+	}
+	return env
+}
+
+// tailBuffer keeps the last bytes written (stderr), for error messages.
+type tailBuffer struct {
+	mu  sync.Mutex
+	buf []byte
+}
+
+func (t *tailBuffer) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.buf = append(t.buf, p...)
+	if len(t.buf) > 4096 {
+		t.buf = t.buf[len(t.buf)-4096:]
+	}
+	return len(p), nil
+}
+
+func (t *tailBuffer) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return strings.TrimSpace(string(t.buf))
+}
+
+func shorten(s string, n int) string {
+	s = strings.TrimSpace(s)
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
+}
+
+func send(events chan<- Event, e Event) {
+	if events != nil {
+		events <- e
+	}
+}
+
+// ---------- script: runs a shell command (tests, examples, deterministic checks) ----------
+
+type Script struct{}
+
+func (Script) Info() Info      { return Info{Key: "script", Label: "脚本"} }
+func (Script) Available() bool { return true }
+
+func (Script) Run(ctx context.Context, inv Invocation, events chan<- Event) (Result, error) {
+	if strings.TrimSpace(inv.Command) == "" {
+		return Result{}, errors.New("script engine needs a command")
+	}
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), "sh", "-c", inv.Command)
+	cmd.Dir = inv.Dir
+	cmd.Env = append(baseEnv(inv.Env), "TASK_PROMPT="+inv.Prompt)
+	cmd.Stdin = strings.NewReader(inv.Prompt)
+	var last string
+	tail := &tailBuffer{}
+	err := runProcess(ctx, cmd, func(line string) {
+		last = line
+		send(events, Event{Kind: "log", Text: line})
+	}, tail)
+	if err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			return Result{OK: false, Summary: shorten(firstNonEmpty(tail.String(), last), 300)}, nil
+		}
+		return Result{}, err
+	}
+	return Result{OK: true, Summary: shorten(last, 300)}, nil
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}

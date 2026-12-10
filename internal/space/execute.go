@@ -1,0 +1,326 @@
+package space
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"cadora/internal/brand"
+	"cadora/internal/engine"
+	"cadora/internal/store"
+)
+
+// execute runs one dev run: prepare a worktree on the task branch, run the engine, commit and push.
+// Every failure ends in a result report; the control plane decides what happens next.
+func (n *Node) execute(parent context.Context, spec store.RunSpec) {
+	limit := time.Duration(max(spec.Engine.MaxMinutes, 1)) * time.Minute
+	ctx, cancel := context.WithTimeout(parent, limit)
+	defer cancel()
+	n.mu.Lock()
+	n.running[spec.RunID] = cancel
+	n.mu.Unlock()
+	defer func() {
+		n.mu.Lock()
+		delete(n.running, spec.RunID)
+		n.mu.Unlock()
+	}()
+	n.Log.Printf("%s: %s on %s", spec.RunID, spec.TaskID, spec.Repo.Branch)
+
+	rep := newReporter(n, spec.RunID, cancel)
+	go rep.loop(ctx)
+	result := n.do(ctx, spec, rep)
+	rep.flush(context.WithoutCancel(ctx))
+	rep.stop()
+
+	if parent.Err() != nil {
+		return // shutting down: the control plane requeues the run when it goes silent
+	}
+	if ctx.Err() == context.DeadlineExceeded && result.Outcome == "" {
+		result = store.RunResult{Outcome: "failed", Summary: fmt.Sprintf("超过 %d 分钟没做完，已停止", spec.Engine.MaxMinutes)}
+	}
+	if rep.canceled() {
+		result = store.RunResult{Outcome: "failed", Summary: "已取消"}
+	}
+	for attempt := 0; attempt < 5; attempt++ {
+		if _, err := n.call(context.WithoutCancel(parent), "POST", "/runs/"+spec.RunID+"/result", result, nil); err == nil {
+			break
+		} else {
+			n.Log.Printf("%s: report result: %v", spec.RunID, err)
+			sleep(parent, time.Duration(attempt+1)*2*time.Second)
+		}
+	}
+	n.Log.Printf("%s: %s — %s", spec.RunID, result.Outcome, result.Summary)
+}
+
+func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) store.RunResult {
+	failed := func(format string, args ...any) store.RunResult {
+		msg := fmt.Sprintf(format, args...)
+		rep.log("错误：" + msg)
+		return store.RunResult{Outcome: "failed", Summary: msg}
+	}
+	eng, ok := engine.Get(spec.Engine.Key)
+	if !ok || !eng.Available() {
+		return failed("这台机器上没有可用的 %s", spec.Engine.Key)
+	}
+	rep.activity("准备工作区")
+	work, base, err := n.prepare(ctx, spec, rep)
+	if err != nil {
+		return failed("准备工作区失败：%v", err)
+	}
+
+	rep.activity("开工")
+	events := make(chan engine.Event, 64)
+	var wg sync.WaitGroup
+	var quotaReset time.Time
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for e := range events {
+			switch e.Kind {
+			case "log":
+				rep.log(e.Text)
+			case "activity":
+				// The engine already logs its own "→ …" line; only update what the bot is doing.
+				rep.add(store.RunEvent{Kind: "activity", Text: e.Text})
+			case "usage":
+				if e.Usage != nil {
+					rep.usage(e.Usage.CostUSD)
+				}
+			case "quota":
+				quotaReset = e.ResetAt
+				rep.log("额度用尽")
+			}
+		}
+	}()
+	res, runErr := eng.Run(ctx, engine.Invocation{
+		Dir: work, Prompt: spec.Brief, Model: spec.Engine.Model, Command: spec.Engine.Command,
+		Limits: engine.Limits{MaxMinutes: spec.Engine.MaxMinutes, MaxTurns: spec.Engine.MaxTurns},
+	}, events)
+	close(events)
+	wg.Wait()
+
+	if res.QuotaHit {
+		r := store.RunResult{Outcome: "quota", Summary: res.Summary, CostUSD: res.Usage.CostUSD}
+		if !res.ResetAt.IsZero() {
+			r.ResetAt = res.ResetAt.UnixMilli()
+		} else if !quotaReset.IsZero() {
+			r.ResetAt = quotaReset.UnixMilli()
+		}
+		return r
+	}
+	if runErr != nil {
+		if ctx.Err() != nil {
+			return store.RunResult{}
+		}
+		return failed("%v", runErr)
+	}
+
+	// Keep whatever the agent left uncommitted, so nothing is lost between runs.
+	rep.activity("提交改动")
+	if dirty, _ := git(ctx, work, "status", "--porcelain"); strings.TrimSpace(dirty) != "" {
+		msg := fmt.Sprintf("%s: %s", spec.TaskID, firstLine(res.Summary, "未提交的改动"))
+		if _, err := git(ctx, work, "add", "-A"); err != nil {
+			return failed("git add: %v", err)
+		}
+		if _, err := git(ctx, work, "commit", "-q", "-m", msg); err != nil {
+			return failed("git commit: %v", err)
+		}
+	}
+	head, _ := git(ctx, work, "rev-parse", "HEAD")
+	head = strings.TrimSpace(head)
+	commits := countLines(gitOr(ctx, work, "rev-list", base+"..HEAD"))
+	files := countLines(gitOr(ctx, work, "diff", "--name-only", base, "HEAD"))
+	out := store.RunResult{Summary: res.Summary, Commits: commits, FilesChanged: files, BaseSHA: base, HeadSHA: head, CostUSD: res.Usage.CostUSD}
+	if commits > 0 {
+		rep.activity("推送分支")
+		if _, err := git(ctx, work, "push", "-q", "--force-with-lease", "origin", "HEAD:refs/heads/"+spec.Repo.Branch); err != nil {
+			out.Outcome = "failed"
+			out.Summary = fmt.Sprintf("改动已提交但推送失败：%v", err)
+			rep.log(out.Summary)
+			return out
+		}
+		out.Pushed = true
+	}
+	if res.OK {
+		out.Outcome = "succeeded"
+	} else {
+		out.Outcome = "failed"
+	}
+	return out
+}
+
+// prepare keeps a bare cache of the repository and adds a worktree for this run on the task branch.
+// A rework run continues from the task branch if it was pushed before; otherwise it starts from the target.
+func (n *Node) prepare(ctx context.Context, spec store.RunSpec, rep *reporter) (work, base string, err error) {
+	sum := sha256.Sum256([]byte(spec.Repo.URL))
+	cache := filepath.Join(n.Dir, "space", "repos", hex.EncodeToString(sum[:8])+".git")
+	if _, statErr := os.Stat(cache); os.IsNotExist(statErr) {
+		rep.log("克隆仓库 " + spec.Repo.URL)
+		if _, err := gitIn(ctx, "", "clone", "-q", "--bare", spec.Repo.URL, cache); err != nil {
+			return "", "", err
+		}
+		if _, err := git(ctx, cache, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"); err != nil {
+			return "", "", err
+		}
+	}
+	if _, err := git(ctx, cache, "fetch", "-q", "--prune", "origin"); err != nil {
+		return "", "", err
+	}
+	startRef := "origin/" + spec.Repo.Target
+	if _, err := git(ctx, cache, "rev-parse", "--verify", "-q", "origin/"+spec.Repo.Branch); err == nil {
+		startRef = "origin/" + spec.Repo.Branch
+	}
+	base, err = git(ctx, cache, "rev-parse", startRef)
+	if err != nil {
+		return "", "", fmt.Errorf("目标分支 %s 不存在", spec.Repo.Target)
+	}
+	base = strings.TrimSpace(base)
+	work = filepath.Join(n.Dir, "space", "work", spec.RunID)
+	os.RemoveAll(work)
+	git(ctx, cache, "worktree", "prune")
+	if _, err := git(ctx, cache, "worktree", "add", "-q", "-f", "-B", spec.Repo.Branch, work, base); err != nil {
+		return "", "", err
+	}
+	// Commits made by the agent or the executor need an identity even on a fresh machine.
+	if name, _ := git(ctx, work, "config", "user.name"); strings.TrimSpace(name) == "" {
+		git(ctx, work, "config", "user.name", brand.Name+" bot")
+		git(ctx, work, "config", "user.email", brand.Binary+"-bot@localhost")
+	}
+	rep.log(fmt.Sprintf("工作区就绪：%s @ %s", spec.Repo.Branch, base[:min(7, len(base))]))
+	return work, base, nil
+}
+
+func git(ctx context.Context, dir string, args ...string) (string, error) { return gitIn(ctx, dir, args...) }
+
+func gitIn(ctx context.Context, dir string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	if dir != "" {
+		cmd.Dir = dir
+	}
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return string(out), fmt.Errorf("git %s: %v: %s", args[0], err, strings.TrimSpace(string(out)))
+	}
+	return string(out), nil
+}
+
+func gitOr(ctx context.Context, dir string, args ...string) string {
+	out, _ := git(ctx, dir, args...)
+	return out
+}
+
+func countLines(s string) int {
+	n := 0
+	for _, l := range strings.Split(s, "\n") {
+		if strings.TrimSpace(l) != "" {
+			n++
+		}
+	}
+	return n
+}
+
+func firstLine(s, fallback string) string {
+	for _, l := range strings.Split(s, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			r := []rune(l)
+			if len(r) > 72 {
+				return string(r[:72])
+			}
+			return l
+		}
+	}
+	return fallback
+}
+
+// ---------- reporter: batches events every second; each batch is also the heartbeat ----------
+
+type reporter struct {
+	n        *Node
+	runID    string
+	cancelFn context.CancelFunc
+	mu       sync.Mutex
+	buf      []store.RunEvent
+	cancel   bool
+	done     chan struct{}
+	once     sync.Once
+}
+
+func newReporter(n *Node, runID string, cancel context.CancelFunc) *reporter {
+	return &reporter{n: n, runID: runID, cancelFn: cancel, done: make(chan struct{})}
+}
+
+func (r *reporter) add(e store.RunEvent) {
+	e.At = time.Now().UnixMilli()
+	r.mu.Lock()
+	r.buf = append(r.buf, e)
+	r.mu.Unlock()
+}
+
+func (r *reporter) log(text string)      { r.add(store.RunEvent{Kind: "log", Text: text}) }
+func (r *reporter) activity(text string) { r.add(store.RunEvent{Kind: "activity", Text: text}); r.log("· " + text) }
+func (r *reporter) usage(cost float64)   { r.add(store.RunEvent{Kind: "usage", CostUSD: cost}) }
+
+func (r *reporter) canceled() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.cancel
+}
+
+func (r *reporter) flush(ctx context.Context) {
+	r.mu.Lock()
+	batch := r.buf
+	r.buf = nil
+	r.mu.Unlock()
+	if batch == nil {
+		batch = []store.RunEvent{}
+	}
+	var out struct {
+		Cancel bool `json:"cancel"`
+	}
+	if _, err := r.n.call(ctx, "POST", "/runs/"+r.runID+"/events", batch, &out); err != nil {
+		r.mu.Lock()
+		r.buf = append(batch, r.buf...) // keep them for the next try
+		r.mu.Unlock()
+		return
+	}
+	if out.Cancel {
+		r.mu.Lock()
+		r.cancel = true
+		r.mu.Unlock()
+		r.cancelFn()
+	}
+}
+
+func (r *reporter) loop(ctx context.Context) {
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	last := time.Now()
+	for {
+		select {
+		case <-r.done:
+			return
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			r.mu.Lock()
+			pending := len(r.buf)
+			r.mu.Unlock()
+			// Send when there is something to say, and at least every 30s as a heartbeat.
+			if pending > 0 || time.Since(last) > 30*time.Second {
+				r.flush(ctx)
+				last = time.Now()
+			}
+		}
+	}
+}
+
+func (r *reporter) stop() { r.once.Do(func() { close(r.done) }) }
+

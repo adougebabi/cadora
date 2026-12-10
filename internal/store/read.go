@@ -61,12 +61,12 @@ func (s *Store) Project(id string) (*model.Project, error) {
 
 // ---------- bots ----------
 
-const botCols = "id,project_id,role,name,engine,model,space_id,status,current_task_id,activity,last_seen,cost_today,enabled,avatar"
+const botCols = "id,project_id,role,name,engine,model,space_id,status,current_task_id,activity,last_seen,cost_today,enabled,avatar,engine_key"
 
 func scanBot(sc interface{ Scan(...any) error }) (model.Bot, error) {
 	var b model.Bot
 	var avatar string
-	err := sc.Scan(&b.ID, &b.ProjectID, &b.Role, &b.Name, &b.Engine, &b.Model, &b.SpaceID, &b.Status, &b.CurrentTaskID, &b.Activity, &b.LastSeen, &b.CostToday, &b.Enabled, &avatar)
+	err := sc.Scan(&b.ID, &b.ProjectID, &b.Role, &b.Name, &b.Engine, &b.Model, &b.SpaceID, &b.Status, &b.CurrentTaskID, &b.Activity, &b.LastSeen, &b.CostToday, &b.Enabled, &avatar, &b.EngineKey)
 	decodeJSON(avatar, &b.Avatar)
 	return b, err
 }
@@ -108,12 +108,12 @@ func (s *Store) Bot(id string) (*model.Bot, error) {
 
 // ---------- tasks and runs ----------
 
-const taskCols = "id,project_id,kind,title,state,parked_reason,bot_id,criteria,deps,rework_count,branch,milestone,prototype_id,summary,flags,updated"
+const taskCols = "id,project_id,kind,title,state,parked_reason,bot_id,criteria,deps,rework_count,branch,milestone,prototype_id,summary,flags,updated,brief"
 
 func scanTask(sc interface{ Scan(...any) error }) (model.Task, error) {
 	var t model.Task
 	var criteria, deps, flags string
-	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt)
+	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt, &t.Brief)
 	t.Criteria, t.Deps, t.Flags = []model.Criterion{}, []string{}, []string{}
 	decodeJSON(criteria, &t.Criteria)
 	decodeJSON(deps, &t.Deps)
@@ -150,7 +150,7 @@ func (s *Store) Task(id string) (*model.Task, error) {
 }
 
 func (s *Store) Runs(taskID string) ([]model.Run, error) {
-	rows, err := s.db.Query("SELECT id,task_id,kind,bot_id,space_id,engine,state,started,ended,summary,minutes,cost FROM runs WHERE task_id=? ORDER BY started DESC", taskID)
+	rows, err := s.db.Query("SELECT id,task_id,kind,bot_id,space_id,engine,state,CASE WHEN started=0 THEN created ELSE started END AS st,ended,summary,minutes,cost FROM runs WHERE task_id=? ORDER BY st DESC, id DESC", taskID)
 	if err != nil {
 		return nil, err
 	}

@@ -58,14 +58,17 @@ func (s *Store) Import(d ImportData) error {
 			}
 		}
 		for i, b := range d.Bots {
-			if _, err := tx.Exec("INSERT INTO bots("+botCols+",position) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-				b.ID, b.ProjectID, b.Role, b.Name, b.Engine, b.Model, b.SpaceID, b.Status, b.CurrentTaskID, b.Activity, b.LastSeen, b.CostToday, b.Enabled, encodeJSON(b.Avatar), i); err != nil {
+			if b.EngineKey == "" {
+				b.EngineKey = engineKeyOf(b.Engine)
+			}
+			if _, err := tx.Exec("INSERT INTO bots("+botCols+",position) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+				b.ID, b.ProjectID, b.Role, b.Name, b.Engine, b.Model, b.SpaceID, b.Status, b.CurrentTaskID, b.Activity, b.LastSeen, b.CostToday, b.Enabled, encodeJSON(b.Avatar), b.EngineKey, i); err != nil {
 				return err
 			}
 		}
 		for _, t := range d.Tasks {
-			if _, err := tx.Exec("INSERT INTO tasks("+taskCols+") VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-				t.ID, t.ProjectID, t.Kind, t.Title, t.State, t.ParkedReason, t.BotID, encodeJSON(orEmpty(t.Criteria)), encodeJSON(orEmpty(t.Deps)), t.ReworkCount, t.Branch, t.Milestone, t.PrototypeID, t.Summary, encodeJSON(orEmpty(t.Flags)), t.UpdatedAt); err != nil {
+			if _, err := tx.Exec("INSERT INTO tasks("+taskCols+") VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+				t.ID, t.ProjectID, t.Kind, t.Title, t.State, t.ParkedReason, t.BotID, encodeJSON(orEmpty(t.Criteria)), encodeJSON(orEmpty(t.Deps)), t.ReworkCount, t.Branch, t.Milestone, t.PrototypeID, t.Summary, encodeJSON(orEmpty(t.Flags)), t.UpdatedAt, t.Brief); err != nil {
 				return err
 			}
 		}
@@ -110,4 +113,17 @@ func orEmpty[T any](v []T) []T {
 		return []T{}
 	}
 	return v
+}
+
+// engineKeyOf maps an engine's display name to its adapter key.
+func engineKeyOf(label string) string {
+	switch label {
+	case "Claude Code":
+		return "claude"
+	case "Codex":
+		return "codex"
+	case "OpenCode":
+		return "opencode"
+	}
+	return ""
 }

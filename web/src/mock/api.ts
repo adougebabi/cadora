@@ -55,6 +55,18 @@ export const api = {
   conversations: () => respond(buildConversations(), []),
   prototype: (_id: string) => respond({ html: seed.prototypeHtml } as { url?: string; html?: string }, {}),
   me: async () => ({ user: 'demo', csrf: '' }),
+  createInvite: async () => ({ code: 'inv_demo', command: 'cadora space join https://你的控制面地址 --invite inv_demo --name <这台机器的名字>' }),
+  async createTask(projectId: string, v: { title: string; brief: string; bot: string }) {
+    await wait(200)
+    const id = `T-${30 + (seq++ % 60)}`
+    const t: Task = { id, projectId, kind: 'dev', title: v.title, state: 'ready', botId: v.bot, criteria: [], deps: [], reworkCount: 0, updatedAt: Date.now(), flags: [] }
+    db.tasks.push(t)
+    db.runs.push({ id: nextId('R-'), taskId: id, kind: 'dev', botId: v.bot, spaceId: '', engine: bot(v.bot)?.engine ?? '', state: 'queued', startedAt: Date.now(), summary: '排队中', minutes: 0 })
+    push({ id: nextId('g'), conversationId: `group:${projectId}`, author: 'system', at: Date.now(), kind: 'event', text: `新任务 ${id}：${v.title}，排队等 ${bot(v.bot)?.name} 开工` })
+    return t
+  },
+  runLog: async (_id: string) => ({ lines: ['· 准备工作区', '克隆仓库 git@github.com:you/companion-chat.git', '工作区就绪：cadora/T-21 @ 3f2a9c1', '· 开工', '→ 读 Avatar.tsx', '→ 改 Avatar.tsx', '→ 运行 pnpm test avatar', '12 passed', '头像在窄屏下缩到 56px，按钮下移 8px。', '· 提交改动', '· 推送分支'] }),
+  cancelRun: async (_id: string) => {},
   login: async (_u: string, _p: string) => ({ user: 'demo', csrf: '' }),
   logout: async () => {},
   markRead: async (_id: string) => {},

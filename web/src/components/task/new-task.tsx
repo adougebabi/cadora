@@ -1,0 +1,92 @@
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
+import { Plus } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
+import { BotAvatar } from '@/components/bot/avatar'
+import { useCreateTask } from '@/lib/queries'
+import { cn } from '@/lib/utils'
+import type { Bot } from '@/lib/types'
+
+/** Hand a task to a dev bot directly (M1). Later PM creates tasks from the conversation. */
+export function NewTaskButton({ projectId, bots }: { projectId: string; bots: Bot[] }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const devs = bots.filter((b) => b.role === 'dev' && b.engineKey)
+  const [title, setTitle] = useState('')
+  const [brief, setBrief] = useState('')
+  const [bot, setBot] = useState<string>('')
+  const create = useCreateTask(projectId)
+  const chosen = bot || devs[0]?.id || ''
+  return (
+    <>
+      <Button variant="outline" size="touch" onClick={() => setOpen(true)}>
+        <Plus />
+        {t('group.newTask')}
+      </Button>
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetContent side="bottom" className="mx-auto max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <form
+            className="space-y-5 px-4 pt-5"
+            onSubmit={(e) => {
+              e.preventDefault()
+              create.mutate(
+                { title, brief, bot: chosen },
+                {
+                  onSuccess: () => {
+                    toast.success(t('group.created'))
+                    setOpen(false)
+                    setTitle('')
+                    setBrief('')
+                  },
+                  onError: (err) => toast.error(err.message),
+                },
+              )
+            }}
+          >
+            <div>
+              <SheetTitle className="text-[17px] font-semibold">{t('group.newTask')}</SheetTitle>
+              <SheetDescription className="text-[13px]">{t('group.newTaskHint')}</SheetDescription>
+            </div>
+            {devs.length === 0 ? (
+              <p className="text-[15px] text-muted-foreground">{t('group.noDevBot')}</p>
+            ) : (
+              <>
+                <div className="space-y-1">
+                  <label htmlFor="task-title" className="text-[13px] text-muted-foreground">{t('group.taskTitle')}</label>
+                  <input id="task-title" required maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} className="h-11 w-full rounded-lg border bg-card px-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50" />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="task-brief" className="text-[13px] text-muted-foreground">{t('group.taskBrief')}</label>
+                  <textarea id="task-brief" rows={4} value={brief} onChange={(e) => setBrief(e.target.value)} aria-describedby="task-brief-hint" className="w-full resize-none rounded-lg border bg-card px-3 py-2.5 outline-none [field-sizing:content] focus-visible:ring-3 focus-visible:ring-ring/50" />
+                  <p id="task-brief-hint" className="text-xs text-muted-foreground">{t('group.taskBriefHint')}</p>
+                </div>
+                <fieldset className="space-y-2">
+                  <legend className="text-[13px] text-muted-foreground">{t('group.taskBot')}</legend>
+                  <div className="flex flex-wrap gap-2">
+                    {devs.map((b) => (
+                      <button
+                        type="button"
+                        key={b.id}
+                        aria-pressed={chosen === b.id}
+                        onClick={() => setBot(b.id)}
+                        className={cn('flex h-11 items-center gap-2 rounded-full border pr-3 pl-1.5 text-[13px]', chosen === b.id ? 'border-primary bg-primary/10 text-primary' : 'hover:bg-accent')}
+                      >
+                        <BotAvatar role={b.role} seed={b.avatar.seed} shape={b.avatar.shape} size={30} />
+                        {b.name} · {b.engine}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+                <Button type="submit" size="touch" className="w-full" disabled={!title.trim() || create.isPending}>
+                  {t('group.create')}
+                </Button>
+              </>
+            )}
+          </form>
+        </SheetContent>
+      </Sheet>
+    </>
+  )
+}

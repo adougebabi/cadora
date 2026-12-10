@@ -13,6 +13,8 @@ const (
 	DataDir = ".cadora"
 	// RepoDir is the knowledge directory inside a project repository.
 	RepoDir = ".cadora"
+	// BranchPrefix starts the name of each task branch in a project repository (e.g. cadora/T-12).
+	BranchPrefix = "cadora/"
 	// SessionCookie names the browser session cookie.
 	SessionCookie = "cadora_session"
 )

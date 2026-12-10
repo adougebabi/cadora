@@ -16,6 +16,12 @@ import (
 //go:embed schema.sql
 var schemaV1 string
 
+//go:embed schema_v2.sql
+var schemaV2 string
+
+// migrations[i] moves the schema from version i to i+1.
+var migrations = []string{schemaV1, schemaV2}
+
 // Store is the control plane's database. Writes are serialised; every successful write calls OnChange.
 type Store struct {
 	db  *sql.DB
@@ -23,6 +29,8 @@ type Store struct {
 	Now func() time.Time
 	// OnChange is called after each committed write with the topics it touched (used for SSE).
 	OnChange func(topics ...string)
+	// DataDir holds run logs and artifacts next to the database ("" keeps them in a temp dir, for tests).
+	DataDir string
 }
 
 // Error is a request-level failure with an HTTP-like status.
@@ -67,25 +75,27 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
 		return err
 	}
-	switch v {
-	case 0:
+	if v > len(migrations) {
+		return fmt.Errorf("database schema version %d is newer than this binary supports (%d); upgrade the binary", v, len(migrations))
+	}
+	for ; v < len(migrations); v++ {
 		tx, err := s.db.Begin()
 		if err != nil {
 			return err
 		}
-		defer tx.Rollback()
-		if _, err := tx.Exec(schemaV1); err != nil {
-			return fmt.Errorf("create schema: %w", err)
+		if _, err := tx.Exec(migrations[v]); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("migrate schema to v%d: %w", v+1, err)
 		}
-		if _, err := tx.Exec("PRAGMA user_version = 1"); err != nil {
+		if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", v+1)); err != nil {
+			tx.Rollback()
 			return err
 		}
-		return tx.Commit()
-	case 1:
-		return nil
-	default:
-		return fmt.Errorf("database schema version %d is newer than this binary supports (1); upgrade the binary", v)
+		if err := tx.Commit(); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 func (s *Store) now() int64 { return s.Now().UnixMilli() }

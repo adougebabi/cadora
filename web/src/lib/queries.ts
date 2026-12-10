@@ -22,6 +22,22 @@ export function useLogin() {
   return useMutation({ mutationFn: (v: { user: string; password: string }) => api.login(v.user, v.password), onSuccess: () => qc.invalidateQueries() })
 }
 
+export const useRunLog = (runId: string | null) => useQuery({ queryKey: ['runLog', runId], queryFn: () => api.runLog(runId!), enabled: !!runId })
+
+export function useCreateInvite() {
+  return useMutation({ mutationFn: () => api.createInvite() })
+}
+
+export function useCreateTask(projectId: string) {
+  const done = useInvalidateAll()
+  return useMutation({ mutationFn: (v: { title: string; brief: string; bot: string }) => api.createTask(projectId, v), onSuccess: done })
+}
+
+export function useCancelRun() {
+  const done = useInvalidateAll()
+  return useMutation({ mutationFn: (runId: string) => api.cancelRun(runId), onSuccess: done })
+}
+
 export function useMarkRead() {
   const qc = useQueryClient()
   return useMutation({ mutationFn: (id: string) => api.markRead(id), onSuccess: () => qc.invalidateQueries({ queryKey: ['conversations'] }) })

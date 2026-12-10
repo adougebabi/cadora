@@ -27,6 +27,8 @@ type Server struct {
 	Events  *events.Hub
 	DataDir string
 	Version string
+	// PublicURL is how spaces reach this server (used in join commands); empty means "the address the browser used".
+	PublicURL string
 }
 
 type handler func(w http.ResponseWriter, r *http.Request, ses *store.Session) (any, error)
@@ -119,6 +121,8 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		return ok(s.Store.MarkRead(r.PathValue("id")))
 	})
 	a("GET /api/v1/events", s.stream)
+	s.webSpaceRoutes(a)
+	s.spaceRoutes(mux)
 	mux.Handle("GET /api/v1/prototypes/{id}/view", s.auth(s.prototype))
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {

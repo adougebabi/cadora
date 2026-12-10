@@ -47,7 +47,7 @@
    "id": "vps-a",
    "name": "VPS-A",
    "state": "online",
-   "lastSeen": 37,
+   "lastSeen": 29,
    "labels": [
     "linux",
     "arm64"
@@ -60,7 +60,7 @@
     {
      "name": "Codex",
      "state": "limited",
-     "until": 7200037
+     "until": 7200029
     },
     {
      "name": "Claude Code",
@@ -80,7 +80,7 @@
    "id": "mac",
    "name": "Mac",
    "state": "online",
-   "lastSeen": 37,
+   "lastSeen": 29,
    "labels": [
     "macos",
     "local-model",
@@ -108,7 +108,7 @@
    "id": "vps-b",
    "name": "VPS-B",
    "state": "offline",
-   "lastSeen": -179999963,
+   "lastSeen": -179999971,
    "labels": [
     "linux",
     "x64"
@@ -135,7 +135,7 @@
    "engine": "DeepSeek",
    "model": "deepseek-chat",
    "status": "idle",
-   "lastSeen": -119963,
+   "lastSeen": -119971,
    "costToday": 0.82,
    "enabled": true,
    "avatar": {
@@ -149,10 +149,11 @@
    "role": "design",
    "name": "阿绘",
    "engine": "Claude Code",
+   "engineKey": "claude",
    "spaceId": "vps-a",
    "status": "waiting",
    "currentTaskId": "T-22",
-   "lastSeen": -1079963,
+   "lastSeen": -1079971,
    "costToday": 0,
    "enabled": true,
    "avatar": {
@@ -167,10 +168,11 @@
    "role": "dev",
    "name": "码头",
    "engine": "Codex",
+   "engineKey": "codex",
    "spaceId": "vps-a",
    "status": "stuck",
    "currentTaskId": "T-18",
-   "lastSeen": -2399963,
+   "lastSeen": -2399971,
    "costToday": 0,
    "enabled": true,
    "avatar": {
@@ -185,10 +187,11 @@
    "role": "dev",
    "name": "小克",
    "engine": "Claude Code",
+   "engineKey": "claude",
    "spaceId": "mac",
    "status": "working",
    "currentTaskId": "T-19",
-   "lastSeen": -59963,
+   "lastSeen": -59971,
    "costToday": 0,
    "enabled": true,
    "avatar": {
@@ -206,7 +209,7 @@
    "spaceId": "mac",
    "status": "working",
    "currentTaskId": "T-20",
-   "lastSeen": -59963,
+   "lastSeen": -59971,
    "costToday": 0.12,
    "enabled": true,
    "avatar": {
@@ -223,7 +226,7 @@
    "engine": "DeepSeek",
    "model": "deepseek-chat",
    "status": "idle",
-   "lastSeen": -17999963,
+   "lastSeen": -17999971,
    "costToday": 0.05,
    "enabled": true,
    "avatar": {
@@ -237,10 +240,11 @@
    "role": "dev",
    "name": "开发-1",
    "engine": "OpenCode",
+   "engineKey": "opencode",
    "model": "glm-4.6",
    "spaceId": "vps-a",
    "status": "idle",
-   "lastSeen": -17999963,
+   "lastSeen": -17999971,
    "costToday": 0,
    "enabled": true,
    "avatar": {
@@ -277,7 +281,7 @@
    "deps": [],
    "reworkCount": 1,
    "branch": "cadora/T-21",
-   "updatedAt": -719963,
+   "updatedAt": -719971,
    "milestone": "12 月第二周",
    "summary": "12 项检查通过，1 项基线失败（与本次改动无关）",
    "flags": []
@@ -306,7 +310,7 @@
    ],
    "deps": [],
    "reworkCount": 0,
-   "updatedAt": -1079963,
+   "updatedAt": -1079971,
    "prototypeId": "P-9",
    "milestone": "12 月第二周",
    "flags": []
@@ -327,7 +331,7 @@
     "T-22"
    ],
    "reworkCount": 0,
-   "updatedAt": -1079963,
+   "updatedAt": -1079971,
    "flags": []
   },
   {
@@ -351,7 +355,7 @@
    "deps": [],
    "reworkCount": 0,
    "branch": "cadora/T-19",
-   "updatedAt": -359963,
+   "updatedAt": -359971,
    "flags": []
   },
   {
@@ -376,7 +380,7 @@
    "deps": [],
    "reworkCount": 0,
    "branch": "cadora/T-20",
-   "updatedAt": -179963,
+   "updatedAt": -179971,
    "flags": [
     "C2 没有对应脚本，先由 LLM 判定"
    ]
@@ -398,7 +402,7 @@
    "deps": [],
    "reworkCount": 0,
    "branch": "cadora/T-18",
-   "updatedAt": -2399963,
+   "updatedAt": -2399971,
    "flags": []
   },
   {
@@ -418,7 +422,7 @@
    "deps": [],
    "reworkCount": 3,
    "branch": "cadora/T-16",
-   "updatedAt": -7199963,
+   "updatedAt": -7199971,
    "flags": []
   },
   {
@@ -437,7 +441,7 @@
    ],
    "deps": [],
    "reworkCount": 0,
-   "updatedAt": -71999963,
+   "updatedAt": -71999971,
    "flags": []
   },
   {
@@ -456,7 +460,7 @@
    ],
    "deps": [],
    "reworkCount": 0,
-   "updatedAt": -17999963,
+   "updatedAt": -17999971,
    "flags": []
   }
  ],
@@ -469,8 +473,8 @@
    "spaceId": "vps-a",
    "engine": "Codex",
    "state": "succeeded",
-   "startedAt": -10799963,
-   "endedAt": -9359963,
+   "startedAt": -10799971,
+   "endedAt": -9359971,
    "summary": "改了 3 个文件：头像组件、签到页、占位逻辑",
    "minutes": 24
   },
@@ -482,8 +486,8 @@
    "spaceId": "mac",
    "engine": "脚本 + Playwright",
    "state": "failed",
-   "startedAt": -8999963,
-   "endedAt": -8639963,
+   "startedAt": -8999971,
+   "endedAt": -8639971,
    "summary": "C3 失败：375px 下头像遮挡签到按钮",
    "minutes": 6
   },
@@ -495,8 +499,8 @@
    "spaceId": "vps-a",
    "engine": "Codex",
    "state": "succeeded",
-   "startedAt": -5399963,
-   "endedAt": -4319963,
+   "startedAt": -5399971,
+   "endedAt": -4319971,
    "summary": "按失败报告调整头像尺寸",
    "minutes": 11
   },
@@ -508,8 +512,8 @@
    "spaceId": "mac",
    "engine": "脚本 + Playwright",
    "state": "succeeded",
-   "startedAt": -1199963,
-   "endedAt": -719963,
+   "startedAt": -1199971,
+   "endedAt": -719971,
    "summary": "12 项通过，1 项基线失败",
    "minutes": 8,
    "cost": 0
@@ -522,7 +526,7 @@
    "spaceId": "mac",
    "engine": "Claude Code",
    "state": "running",
-   "startedAt": -359963,
+   "startedAt": -359971,
    "summary": "正在给换装请求加超时和缓存",
    "minutes": 6
   },
@@ -534,7 +538,7 @@
    "spaceId": "mac",
    "engine": "脚本 + Playwright",
    "state": "running",
-   "startedAt": -179963,
+   "startedAt": -179971,
    "summary": "跑到第 7/9 项检查",
    "minutes": 3
   },
@@ -546,8 +550,8 @@
    "spaceId": "vps-a",
    "engine": "Codex",
    "state": "suspended",
-   "startedAt": -3299963,
-   "endedAt": -2399963,
+   "startedAt": -3299971,
+   "endedAt": -2399971,
    "summary": "Codex 额度用尽，已保存进度",
    "minutes": 15
   }
@@ -558,7 +562,7 @@
    "conversationId": "pm:cc",
    "author": "user",
    "kind": "text",
-   "at": -11519963,
+   "at": -11519971,
    "body": {
     "text": "签到页头像不显示了"
    }
@@ -568,7 +572,7 @@
    "conversationId": "pm:cc",
    "author": "pm",
    "kind": "text",
-   "at": -11159963,
+   "at": -11159971,
    "body": {
     "text": "收到。我建了 T-21，验收标准写了 3 条（含 375px 宽度不遮挡按钮），派给码头。"
    }
@@ -578,7 +582,7 @@
    "conversationId": "pm:cc",
    "author": "user",
    "kind": "text",
-   "at": -3599963,
+   "at": -3599971,
    "body": {
     "text": "再加个收藏功能吧，聊天里的消息能收藏，有个收藏夹页面"
    }
@@ -588,7 +592,7 @@
    "conversationId": "pm:cc",
    "author": "pm",
    "kind": "text",
-   "at": -3419963,
+   "at": -3419971,
    "body": {
     "text": "这个有新页面和新交互，我先让阿绘 出原型，你确认后再拆开发。收藏 API（T-23）会等原型通过后开工。"
    }
@@ -598,7 +602,7 @@
    "conversationId": "pm:cc",
    "author": "bot:cc-design-1",
    "kind": "prototype",
-   "at": -1079963,
+   "at": -1079971,
    "body": {
     "taskId": "T-22",
     "prototypeId": "P-9",
@@ -612,7 +616,7 @@
    "conversationId": "pm:cc",
    "author": "pm",
    "kind": "result",
-   "at": -719963,
+   "at": -719971,
    "body": {
     "taskId": "T-21",
     "phase": "result",
@@ -651,7 +655,7 @@
    "conversationId": "pm:cc",
    "author": "pm",
    "kind": "decision",
-   "at": -599963,
+   "at": -599971,
    "body": {
     "decisionId": "D-7",
     "taskId": "T-16",
@@ -681,7 +685,7 @@
    "conversationId": "group:cc",
    "author": "pm",
    "kind": "dispatch",
-   "at": -11159963,
+   "at": -11159971,
    "body": {
     "to": "cc-dev-1",
     "taskId": "T-21",
@@ -695,7 +699,7 @@
    "conversationId": "group:cc",
    "author": "bot:cc-dev-1",
    "kind": "text",
-   "at": -10979963,
+   "at": -10979971,
    "body": {
     "to": "pm",
     "taskId": "T-21",
@@ -707,7 +711,7 @@
    "conversationId": "group:cc",
    "author": "bot:cc-dev-1",
    "kind": "result",
-   "at": -9359963,
+   "at": -9359971,
    "body": {
     "taskId": "T-21",
     "phase": "result",
@@ -721,7 +725,7 @@
    "conversationId": "group:cc",
    "author": "pm",
    "kind": "text",
-   "at": -9287963,
+   "at": -9287971,
    "body": {
     "to": "cc-verify-1",
     "taskId": "T-21",
@@ -733,7 +737,7 @@
    "conversationId": "group:cc",
    "author": "bot:cc-verify-1",
    "kind": "result",
-   "at": -8639963,
+   "at": -8639971,
    "body": {
     "taskId": "T-21",
     "phase": "result",
@@ -752,7 +756,7 @@
    "conversationId": "group:cc",
    "author": "pm",
    "kind": "dispatch",
-   "at": -8603963,
+   "at": -8603971,
    "body": {
     "to": "cc-dev-1",
     "taskId": "T-21",
@@ -767,7 +771,7 @@
    "conversationId": "group:cc",
    "author": "bot:cc-dev-1",
    "kind": "text",
-   "at": -4319963,
+   "at": -4319971,
    "body": {
     "to": "pm",
     "taskId": "T-21",
@@ -779,7 +783,7 @@
    "conversationId": "group:cc",
    "author": "pm",
    "kind": "dispatch",
-   "at": -3299963,
+   "at": -3299971,
    "body": {
     "to": "cc-design-1",
     "taskId": "T-22",
@@ -793,7 +797,7 @@
    "conversationId": "group:cc",
    "author": "system",
    "kind": "event",
-   "at": -2399963,
+   "at": -2399971,
    "body": {
     "text": "T-18 挂起：VPS-A 上 Codex 额度用尽，14:00 后自动续跑"
    }
@@ -803,7 +807,7 @@
    "conversationId": "group:cc",
    "author": "bot:cc-design-1",
    "kind": "prototype",
-   "at": -1079963,
+   "at": -1079971,
    "body": {
     "taskId": "T-22",
     "prototypeId": "P-9",
@@ -817,7 +821,7 @@
    "conversationId": "group:cc",
    "author": "bot:cc-verify-1",
    "kind": "result",
-   "at": -719963,
+   "at": -719971,
    "body": {
     "taskId": "T-21",
     "phase": "result",
@@ -841,7 +845,7 @@
    "conversationId": "group:cc",
    "author": "pm",
    "kind": "text",
-   "at": -659963,
+   "at": -659971,
    "body": {
     "taskId": "T-21",
     "text": "T-21 验收通过，已放进你的收件箱等合并。"
@@ -852,7 +856,7 @@
    "conversationId": "group:cc",
    "author": "pm",
    "kind": "dispatch",
-   "at": -419963,
+   "at": -419971,
    "body": {
     "to": "cc-dev-2",
     "taskId": "T-19",
@@ -866,7 +870,7 @@
    "conversationId": "group:cc",
    "author": "bot:cc-dev-2",
    "kind": "text",
-   "at": -359963,
+   "at": -359971,
    "body": {
     "to": "pm",
     "taskId": "T-19",
@@ -878,7 +882,7 @@
    "conversationId": "group:cc",
    "author": "system",
    "kind": "event",
-   "at": -359963,
+   "at": -359971,
    "body": {
     "text": "T-19 开工合约已批准"
    }
@@ -888,7 +892,7 @@
    "conversationId": "group:cc",
    "author": "pm",
    "kind": "text",
-   "at": -179963,
+   "at": -179971,
    "body": {
     "to": "cc-verify-1",
     "taskId": "T-20",
@@ -900,7 +904,7 @@
    "conversationId": "group:cc",
    "author": "bot:cc-verify-1",
    "kind": "text",
-   "at": -149963,
+   "at": -149971,
    "body": {
     "to": "pm",
     "taskId": "T-20",
@@ -912,7 +916,7 @@
    "conversationId": "pm:ael",
    "author": "user",
    "kind": "text",
-   "at": -21599963,
+   "at": -21599971,
    "body": {
     "text": "context 输出里加上每条规范的来源文件"
    }
@@ -922,7 +926,7 @@
    "conversationId": "pm:ael",
    "author": "pm",
    "kind": "result",
-   "at": -17999963,
+   "at": -17999971,
    "body": {
     "taskId": "T-4",
     "phase": "result",
@@ -936,7 +940,7 @@
    "conversationId": "group:ael",
    "author": "system",
    "kind": "event",
-   "at": -17999963,
+   "at": -17999971,
    "body": {
     "text": "T-4 已合并到 main"
    }
@@ -946,7 +950,7 @@
    "conversationId": "inbox",
    "author": "inbox",
    "kind": "text",
-   "at": -3599963,
+   "at": -3599971,
    "body": {
     "text": "今天 companion-chat 完成 1 项、等你处理 3 项；ael 很安静。Codex 额度 14:00 恢复。"
    }
@@ -976,7 +980,7 @@
      "detail": "先不管这个问题"
     }
    ],
-   "createdAt": -599963,
+   "createdAt": -599971,
    "state": "open"
   }
  ],

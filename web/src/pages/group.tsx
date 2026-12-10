@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { EmptyState, ListSkeleton, PageHeader, QueryView, Segmented } from '@/components/common'
 import { AvatarStack } from '@/components/bot'
 import { TaskBoard } from '@/components/task'
+import { NewTaskButton } from '@/components/task/new-task'
 import { ActivityBar, Composer, MessageList } from '@/components/chat'
 import { useBots, useMarkRead, useMessages, useProject, useTasks } from '@/lib/queries'
 import { useUi } from '@/store/ui'
@@ -86,6 +87,11 @@ export default function GroupPage() {
         </>
       ) : (
         <div role="tabpanel" aria-label={t('group.board')}>
+        {bots.data && (
+          <div className="flex justify-end px-3 pt-3 lg:px-6">
+            <NewTaskButton projectId={pid} bots={bots.data} />
+          </div>
+        )}
         <QueryView
           query={tasks}
           loading={<ListSkeleton rows={4} avatar={false} />}

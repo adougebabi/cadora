@@ -1,18 +1,19 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { CircleAlert, ExternalLink, MoreHorizontal, NotebookPen } from 'lucide-react'
+import { ChevronDown, CircleAlert, ExternalLink, MoreHorizontal, NotebookPen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, TaskStateBadge, TimeAgo } from '@/components/common'
 import { BranchLabel, CriteriaList } from '@/components/task'
 import { ScreenshotThumb } from '@/components/task/screens'
-import { useBots, useRuns, useSpaces, useTask, useTaskAction } from '@/lib/queries'
+import { useBots, useCancelRun, useRunLog, useRuns, useSpaces, useTask, useTaskAction } from '@/lib/queries'
 import type { Run, Task } from '@/lib/types'
 import type { Tone } from '@/lib/status'
 
-const runTone: Record<Run['state'], Tone> = { running: 'info', succeeded: 'neutral', failed: 'destructive', lost: 'warning', suspended: 'warning' }
+const runTone: Record<Run['state'], Tone> = { queued: 'neutral', running: 'info', succeeded: 'neutral', failed: 'destructive', lost: 'warning', suspended: 'warning', canceled: 'neutral' }
 
 export default function TaskPage() {
   const { t } = useTranslation()
@@ -87,7 +88,7 @@ function TaskBody({ task, pid }: { task: Task; pid: string }) {
       </div>
 
       <Section title={t('task.criteria')}>
-        <CriteriaList criteria={task.criteria} />
+        {task.criteria.length > 0 ? <CriteriaList criteria={task.criteria} /> : <p className="px-1 text-[13px] text-muted-foreground">{t('task.noCriteria')}</p>}
       </Section>
 
       {hasCompare && (
@@ -140,28 +141,14 @@ function TaskBody({ task, pid }: { task: Task; pid: string }) {
       <Section title={t('task.runs')}>
         <QueryView query={runs} loading={<Skeleton className="h-20 w-full rounded-xl" />} empty={<p className="px-1 text-[13px] text-muted-foreground">—</p>}>
           {(list) => (
-            <ol className="space-y-4 rounded-xl border bg-card p-4">
+            <ol className="space-y-1 rounded-xl border bg-card p-1">
               {list.map((r) => (
-                <li key={r.id} className="flex gap-3">
-                  <div className="pt-1.5"><StatusDot tone={runTone[r.state]} pulse={r.state === 'running'} /></div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span className="text-[15px] font-medium">{t(`role.${r.kind === 'verify' ? 'verify' : r.kind === 'design' ? 'design' : 'dev'}`)}</span>
-                      {r.state === 'succeeded' ? <span className="text-xs text-muted-foreground">{t('run.succeeded')}</span> : <Pill tone={runTone[r.state]}>{t(`run.${r.state}`)}</Pill>}
-                      <span className="text-xs text-muted-foreground">
-                        {r.engine} @ {spaces.data?.find((s) => s.id === r.spaceId)?.name} · {t('task.minutes', { count: r.minutes })}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-[13px] text-muted-foreground">{r.summary}</p>
-                  </div>
-                  <TimeAgo at={r.startedAt} className="shrink-0" />
-                </li>
+                <RunRow key={r.id} run={r} spaceName={spaces.data?.find((s) => s.id === r.spaceId)?.name} />
               ))}
             </ol>
           )}
         </QueryView>
       </Section>
-
       {task.state === 'awaiting_merge' && (
         <div className="pb-safe fixed inset-x-0 bottom-0 z-20 border-t bg-background/95 p-3 backdrop-blur lg:static lg:border-0 lg:bg-transparent lg:p-0">
           <div className="mx-auto flex max-w-3xl gap-2">
@@ -175,5 +162,46 @@ function TaskBody({ task, pid }: { task: Task; pid: string }) {
         </div>
       )}
     </div>
+  )
+}
+
+function RunRow({ run: r, spaceName }: { run: Run; spaceName?: string }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const log = useRunLog(open ? r.id : null)
+  const cancel = useCancelRun()
+  const live = r.state === 'running' || r.state === 'queued'
+  return (
+    <li>
+      <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full gap-3 rounded-lg p-3 text-left hover:bg-accent active:bg-accent">
+        <div className="pt-1.5"><StatusDot tone={runTone[r.state]} pulse={r.state === 'running'} /></div>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="text-[15px] font-medium">{t(`role.${r.kind === 'verify' ? 'verify' : r.kind === 'design' ? 'design' : 'dev'}`)}</span>
+            {r.state === 'succeeded' ? <span className="text-xs text-muted-foreground">{t('run.succeeded')}</span> : <Pill tone={runTone[r.state]}>{t(`run.${r.state}`)}</Pill>}
+            <span className="text-xs text-muted-foreground">
+              {r.engine}{spaceName ? ` @ ${spaceName}` : ''}{r.minutes ? ` · ${t('task.minutes', { count: r.minutes })}` : ''}
+            </span>
+          </div>
+          <p className="mt-1 line-clamp-2 text-[13px] text-muted-foreground">{r.summary}</p>
+        </div>
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <TimeAgo at={r.startedAt} />
+          <ChevronDown className={open ? 'size-4 rotate-180 text-muted-foreground transition-transform' : 'size-4 text-muted-foreground transition-transform'} />
+        </div>
+      </button>
+      {open && (
+        <div className="space-y-2 px-3 pb-3">
+          <pre aria-label={t('run.log')} className="max-h-72 overflow-auto overscroll-contain rounded-md bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap select-text [overflow-wrap:anywhere]">
+            {log.isPending ? '…' : log.data && log.data.lines.length > 0 ? log.data.lines.join('\n') : t('run.noLog')}
+          </pre>
+          {live && (
+            <Button variant="outline" size="touch" disabled={cancel.isPending} onClick={() => cancel.mutate(r.id, { onSuccess: () => toast(t('run.canceled_toast')) })}>
+              {t('run.cancel')}
+            </Button>
+          )}
+        </div>
+      )}
+    </li>
   )
 }

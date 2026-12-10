@@ -50,6 +50,7 @@ export interface Bot {
   role: Role
   name: string
   engine: string
+  engineKey?: string
   model?: string
   spaceId?: string
   status: BotStatus
@@ -95,7 +96,7 @@ export interface Run {
   botId: string
   spaceId: string
   engine: string
-  state: 'running' | 'succeeded' | 'failed' | 'lost' | 'suspended'
+  state: 'queued' | 'running' | 'succeeded' | 'failed' | 'lost' | 'suspended' | 'canceled'
   startedAt: number
   endedAt?: number
   summary: string

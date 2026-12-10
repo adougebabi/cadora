@@ -1,0 +1,167 @@
+package api
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"time"
+
+	"cadora/internal/brand"
+	"cadora/internal/store"
+)
+
+// Space node protocol (design §5). Spaces authenticate with a bearer token from `space join`.
+
+type spaceHandler func(w http.ResponseWriter, r *http.Request, spaceID string) (any, error)
+
+func (s *Server) spaceAuth(fn spaceHandler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok {
+			writeErr(w, &store.Error{Status: 401, Code: "UNAUTHORIZED", Message: "send the space token as a bearer token"})
+			return
+		}
+		id, err := s.Store.SpaceByToken(strings.TrimSpace(token))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		out, err := fn(w, r, id)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		if out == nil {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		writeJSON(w, http.StatusOK, out)
+	})
+}
+
+// NextPoll is how long /space/v1/next waits for work before answering 204.
+var NextPoll = 25 * time.Second
+
+func (s *Server) spaceRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /space/v1/join", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Invite   string         `json:"invite"`
+			Name     string         `json:"name"`
+			Slots    int            `json:"slots"`
+			Labels   []string       `json:"labels"`
+			Detected store.Detected `json:"detected"`
+		}
+		if err := decode(r, &in, 64<<10); err != nil {
+			writeErr(w, err)
+			return
+		}
+		id, token, err := s.Store.JoinSpace(in.Invite, in.Name, in.Slots, in.Labels, in.Detected)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"spaceId": id, "token": token})
+	})
+	mux.Handle("POST /space/v1/hello", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
+		var in struct {
+			Version  string         `json:"version"`
+			Detected store.Detected `json:"detected"`
+			Running  []string       `json:"running"`
+		}
+		if err := decode(r, &in, 64<<10); err != nil {
+			return nil, err
+		}
+		kill, err := s.Store.Hello(id, in.Version, in.Detected, in.Running)
+		if kill == nil {
+			kill = []string{}
+		}
+		return map[string]any{"kill": kill}, err
+	}))
+	mux.Handle("POST /space/v1/next", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
+		ctx, cancel := context.WithTimeout(r.Context(), NextPoll)
+		defer cancel()
+		tick := time.NewTicker(time.Second)
+		defer tick.Stop()
+		for {
+			spec, err := s.Store.NextRun(id)
+			if err != nil || spec != nil {
+				return spec, err
+			}
+			select {
+			case <-ctx.Done():
+				return nil, nil
+			case <-tick.C:
+			}
+		}
+	}))
+	mux.Handle("POST /space/v1/runs/{id}/events", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
+		var evs []store.RunEvent
+		if err := decode(r, &evs, 4<<20); err != nil {
+			return nil, err
+		}
+		cancel, err := s.Store.RunEvents(id, r.PathValue("id"), evs)
+		return map[string]bool{"cancel": cancel}, err
+	}))
+	mux.Handle("POST /space/v1/runs/{id}/result", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
+		var res store.RunResult
+		if err := decode(r, &res, 64<<10); err != nil {
+			return nil, err
+		}
+		return ok(s.Store.FinishRun(id, r.PathValue("id"), res))
+	}))
+}
+
+// webSpaceRoutes are the person-facing endpoints added in M1.
+func (s *Server) webSpaceRoutes(a func(string, handler)) {
+	a("POST /api/v1/spaces/invites", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		code, err := s.Store.CreateInvite()
+		if err != nil {
+			return nil, err
+		}
+		origin := s.PublicURL
+		if origin == "" {
+			scheme := "http"
+			if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+				scheme = "https"
+			}
+			origin = scheme + "://" + r.Host
+		}
+		return map[string]string{"code": code, "command": brand.Binary + " space join " + origin + " --invite " + code + " --name <这台机器的名字>"}, nil
+	})
+	a("POST /api/v1/projects", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		var in struct {
+			ID           string `json:"id"`
+			Name         string `json:"name"`
+			Repo         string `json:"repo"`
+			TargetBranch string `json:"targetBranch"`
+		}
+		if err := decode(r, &in, 8<<10); err != nil {
+			return nil, err
+		}
+		return s.Store.CreateProject(in.ID, in.Name, in.Repo, in.TargetBranch)
+	})
+	a("PUT /api/v1/projects/{p}/spaces/{s}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return ok(s.Store.AssignSpace(r.PathValue("p"), r.PathValue("s")))
+	})
+	a("POST /api/v1/projects/{p}/tasks", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		var in struct {
+			Title string `json:"title"`
+			Brief string `json:"brief"`
+			Bot   string `json:"bot"`
+		}
+		if err := decode(r, &in, 64<<10); err != nil {
+			return nil, err
+		}
+		return s.Store.CreateTask(r.PathValue("p"), in.Title, in.Brief, in.Bot)
+	})
+	a("GET /api/v1/runs/{id}/log", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		lines, err := s.Store.RunLog(r.PathValue("id"), 400)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"lines": lines}, nil
+	})
+	a("POST /api/v1/runs/{id}/cancel", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return ok(s.Store.CancelRun(r.PathValue("id")))
+	})
+}

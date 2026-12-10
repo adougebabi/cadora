@@ -3,11 +3,10 @@ import { useTranslation } from 'react-i18next'
 import { Check, Copy, Cpu, MemoryStick, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EmptyState, ListSkeleton, PageHeader, Pill, QueryView, Section, StatusDot, TimeAgo, useTimeAgo } from '@/components/common'
-import { useProjects, useSpaces } from '@/lib/queries'
+import { useCreateInvite, useProjects, useSpaces } from '@/lib/queries'
 import { spaceStateTone } from '@/lib/status'
 import type { Space } from '@/lib/types'
 
-const joinCmd = 'curl -fsSL https://cadora.example/join | sh -s -- --token 7F3K-QX2M'
 
 export default function SpacesPage() {
   const { t } = useTranslation()
@@ -84,12 +83,12 @@ function SpaceCard({ space }: { space: Space }) {
             ))}
           </dd>
         </div>
-        <div className="flex gap-3">
+        {space.labels.length > 0 && <div className="flex gap-3">
           <dt className="w-14 shrink-0 text-muted-foreground">{t('spaces.labels')}</dt>
           <dd className="flex flex-wrap gap-1.5">
             {space.labels.map((l) => <span key={l} className="rounded-sm border px-1.5 py-0.5 font-mono text-xs">{l}</span>)}
           </dd>
-        </div>
+        </div>}
         <div className="flex gap-3">
           <dt className="w-14 shrink-0 text-muted-foreground">{t('spaces.projects')}</dt>
           <dd>{space.projects.length ? space.projects.map((id) => projects.data?.find((p) => p.id === id)?.name ?? id).join('、') : '—'}</dd>
@@ -106,32 +105,43 @@ function SpaceCard({ space }: { space: Space }) {
 
 function JoinCommand() {
   const { t } = useTranslation()
+  const invite = useCreateInvite()
   const [copied, setCopied] = useState(false)
+  const cmd = invite.data?.command
   return (
-    <div className="space-y-2 rounded-xl border bg-card p-3 text-left">
-      <p className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
-        <Plus className="size-4" />
-        {t('spaces.joinHint')}
-      </p>
-      <div className="flex items-stretch gap-2">
-        <code className="min-w-0 flex-1 overflow-x-auto rounded-md bg-muted px-3 py-2.5 font-mono text-xs whitespace-nowrap">{joinCmd}</code>
-        <Button
-          variant="outline"
-          size="icon-touch"
-          aria-label={copied ? t('spaces.copied') : t('spaces.copy')}
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(joinCmd)
-            } catch {
-              /* clipboard may be blocked; the command stays visible to copy by hand */
-            }
-            setCopied(true)
-            setTimeout(() => setCopied(false), 1500)
-          }}
-        >
-          {copied ? <Check /> : <Copy />}
+    <div className="space-y-3 rounded-xl border bg-card p-4 text-left">
+      {!cmd ? (
+        <Button size="touch" className="w-full" disabled={invite.isPending} onClick={() => invite.mutate()}>
+          <Plus />
+          {t('spaces.makeInvite')}
         </Button>
-      </div>
+      ) : (
+        <>
+          <p className="text-[13px] text-muted-foreground">{t('spaces.joinHint')}</p>
+          <div className="flex items-stretch gap-2">
+            <code className="min-w-0 flex-1 overflow-x-auto rounded-md bg-muted px-3 py-2.5 font-mono text-xs whitespace-nowrap select-text">{cmd}</code>
+            <Button
+              variant="outline"
+              size="icon-touch"
+              aria-label={copied ? t('spaces.copied') : t('spaces.copy')}
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(cmd)
+                } catch {
+                  /* clipboard may be blocked; the command stays visible to copy by hand */
+                }
+                setCopied(true)
+                setTimeout(() => setCopied(false), 1800)
+              }}
+            >
+              {copied ? <Check /> : <Copy />}
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">{t('spaces.inviteHint')}</p>
+          <p className="text-[13px] text-muted-foreground">{t('spaces.thenRun')}</p>
+          <code className="block rounded-md bg-muted px-3 py-2.5 font-mono text-xs select-text">cadora space run</code>
+        </>
+      )}
     </div>
   )
 }

@@ -66,6 +66,11 @@ export const httpApi = {
   saveSettings: (projectId: string, patch: Partial<ProjectSettings>) => call('PATCH', `/projects/${enc(projectId)}/settings`, patch),
   updateBot: (id: string, patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled'>>) => call('PATCH', `/bots/${enc(id)}`, patch),
 
+  createInvite: () => call<{ code: string; command: string }>('POST', '/spaces/invites'),
+  createTask: (projectId: string, v: { title: string; brief: string; bot: string }) => call<Task>('POST', `/projects/${enc(projectId)}/tasks`, v),
+  runLog: (runId: string) => call<{ lines: string[] }>('GET', `/runs/${enc(runId)}/log`),
+  cancelRun: (runId: string) => call('POST', `/runs/${enc(runId)}/cancel`),
+
   /** Server-sent change notifications; returns a function that closes the stream. */
   subscribe(onChange: (topics: string[]) => void) {
     const es = new EventSource('/api/v1/events')
