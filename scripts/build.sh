@@ -12,6 +12,7 @@ cd "$root/web"
 pnpm build
 rm -rf "$root/internal/webui/dist"
 cp -R dist "$root/internal/webui/dist"
+printf 'Built web app goes here (scripts/build.sh).\n' > "$root/internal/webui/dist/README.txt"
 
 cd "$root"
 mkdir -p "$(dirname "$out")"
