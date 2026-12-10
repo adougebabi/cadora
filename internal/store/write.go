@@ -417,8 +417,8 @@ func (s *Store) Decide(id, optionID string) (*model.Decision, error) {
 func (s *Store) applyDecision(d model.Decision) error {
 	var kind string
 	s.db.QueryRow("SELECT kind FROM decisions WHERE id=?", d.ID).Scan(&kind)
-	if kind == "" || d.TaskID == "" {
-		return nil // demo or informational decisions only record the choice
+	if kind == "" || kind == "pm" || d.TaskID == "" {
+		return nil // demo decisions and PM's own questions only record the choice; PM reads it from the chat
 	}
 	switch d.Choice {
 	case "cancel":

@@ -70,8 +70,9 @@ function scrollParent(el: HTMLElement | null): HTMLElement {
  * Follow new messages only while the reader is at the bottom (ui-spec I-10): within 24px counts as following;
  * scrolling up stops following and shows a "back to bottom" button with the number of new messages.
  */
-function useFollowBottom(anchor: React.RefObject<HTMLDivElement | null>, key: string, count: number, enabled: boolean) {
+function useFollowBottom(anchor: React.RefObject<HTMLDivElement | null>, list: React.RefObject<HTMLOListElement | null>, key: string, count: number, enabled: boolean) {
   const following = useRef(true)
+  const mountedAt = useRef(Date.now())
   const seen = useRef(count)
   const [unseen, setUnseen] = useState(0)
   const [away, setAway] = useState(false)
@@ -83,6 +84,12 @@ function useFollowBottom(anchor: React.RefObject<HTMLDivElement | null>, key: st
     const onScroll = () => {
       cancelAnimationFrame(raf)
       raf = requestAnimationFrame(() => {
+        // Right after mounting, scroll changes come from the page settling (route scroll reset, late
+        // layout), not from the reader: hold the bottom instead of treating them as "scrolled up".
+        if (Date.now() - mountedAt.current < 800) {
+          if (sc.scrollHeight - sc.scrollTop - sc.clientHeight > 24) sc.scrollTo({ top: sc.scrollHeight, behavior: 'instant' })
+          return
+        }
         const atBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight <= 24
         following.current = atBottom
         setAway(!atBottom)
@@ -106,6 +113,16 @@ function useFollowBottom(anchor: React.RefObject<HTMLDivElement | null>, key: st
     seen.current = count
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, count, enabled])
+  // Content that grows after rendering (avatars, cards, fonts) keeps the reader at the bottom while following.
+  useEffect(() => {
+    if (!enabled || !list.current || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => {
+      if (following.current) toBottom('instant')
+    })
+    ro.observe(list.current)
+    return () => ro.disconnect()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, list])
   const jump = () => {
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     toBottom(reduce ? 'instant' : 'smooth')
@@ -131,13 +148,14 @@ export function MessageList({
   const { t } = useTranslation()
   const lookup = useBotLookup(projectId)
   const end = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLOListElement>(null)
   const last = messages[messages.length - 1]
   const lastKey = last ? `${last.id}:${last.kind === 'progress' ? last.steps.findIndex((s) => s.state === 'active') + String(last.done) : ''}` : ''
-  const follow = useFollowBottom(end, lastKey, messages.length, autoScroll)
+  const follow = useFollowBottom(end, listRef, lastKey, messages.length, autoScroll)
 
   return (
     <>
-    <ol role="log" className="space-y-1 px-3 py-4 lg:px-6" aria-live="polite">
+    <ol ref={listRef} role="log" className="space-y-1 px-3 py-4 lg:px-6" aria-live="polite">
       {messages.map((m, i) => {
         const prev = messages[i - 1]
         const firstOfRun = !prev || prev.author !== m.author || prev.kind === 'event' || m.at - prev.at > 10 * 60_000

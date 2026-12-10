@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from '@tanstack/react-router'
 import { ChevronRight, FlaskConical, KeyRound, Puzzle } from 'lucide-react'
 import { PageHeader, Section, Segmented } from '@/components/common'
-import { useProjects } from '@/lib/queries'
+import { useMe, useProjects } from '@/lib/queries'
 import { useUi, type DemoMode, type Theme } from '@/store/ui'
 
 export default function SettingsPage() {
@@ -12,6 +12,7 @@ export default function SettingsPage() {
   const demoMode = useUi((s) => s.demoMode)
   const setDemoMode = useUi((s) => s.setDemoMode)
   const projects = useProjects()
+  const me = useMe()
 
   return (
     <div className="min-h-svh">
@@ -47,7 +48,7 @@ export default function SettingsPage() {
               />
             </div>
             {[
-              { icon: KeyRound, label: t('settings.providers'), value: 'DeepSeek（OpenAI 兼容）' },
+              { icon: KeyRound, label: t('settings.providers'), value: me.data?.provider || t('settings.providerDemo') },
               { icon: Puzzle, label: t('settings.plugins'), value: '1 个：engine-gemini（示例）' },
             ].map(({ icon: Icon, label, value }) => (
               <div key={label} className="flex min-h-14 items-center gap-3 rounded-lg px-3">

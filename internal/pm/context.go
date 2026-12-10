@@ -1,0 +1,133 @@
+package pm
+
+import (
+	"fmt"
+	"strings"
+
+	"cadora/internal/model"
+	"cadora/internal/provider"
+)
+
+// RecentMessages is how many chat messages PM sees verbatim (design §7.2).
+const RecentMessages = 16
+
+// systemPrompt is the fixed prefix: role and rules first so providers can cache it.
+const systemPrompt = `你是这个项目的 PM bot。你和一个人对话：他在手机上用一句话提需求、报 bug 或问进度。你的团队有开发 bot 和验收 bot，代码由他们写，验收由脚本和验收 bot 做，你不写代码。
+
+规则：
+1. 只能通过工具改变状态。没有调用工具，就不要说「已经建了任务」之类的话。
+2. 一个需求拆成一个或几个任务。每个任务要能在一次开发中完成；验收标准用「当……时，应……」的句式，每条都能被检查。
+3. 能判断改动范围时，用 areas 写出相关的目录或文件（比如 web/src/pages/settings.tsx），用于避免两个任务同时改同一处。
+4. 他原话说的约束（「不要……」「必须……」「以后都……」）用 record_constraint 原样记下。
+5. 需要他拍板时用 ask_decision，给 2 到 4 个选项并标出你推荐的那个。
+6. 回复用中文，短，直接说结果和下一步。不说「收到」「好的呢」这类客套话，不用感叹号，不用 emoji。
+7. 验收、打回、合并、额度这些由系统规则处理，你不用管，也不要替系统做决定。`
+
+func (a *Agent) context(projectID, conversation string) ([]provider.Message, error) {
+	p, err := a.Store.Project(projectID)
+	if err != nil {
+		return nil, err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "## 项目\n%s（仓库 %s，目标分支 %s）\n\n", p.Name, p.Repo, p.TargetBranch)
+
+	bots, _ := a.Store.Bots(projectID)
+	b.WriteString("## 团队\n")
+	for _, bt := range bots {
+		if bt.Role == "pm" {
+			continue
+		}
+		fmt.Fprintf(&b, "- %s（%s，%s，id=%s）%s\n", bt.Name, roleName(bt.Role), bt.Engine, bt.ID, map[bool]string{true: "", false: "，已停用"}[bt.Enabled])
+	}
+
+	tasks, _ := a.Store.Tasks(projectID)
+	open := 0
+	b.WriteString("\n## 进行中的任务\n")
+	for _, t := range tasks {
+		if t.State == "done" || t.State == "canceled" {
+			continue
+		}
+		open++
+		if open > 20 {
+			continue
+		}
+		fmt.Fprintf(&b, "- %s %s：%s", t.ID, t.Title, t.State)
+		if t.ParkedReason != "" {
+			fmt.Fprintf(&b, "（%s）", t.ParkedReason)
+		}
+		b.WriteString("\n")
+	}
+	if open == 0 {
+		b.WriteString("（没有）\n")
+	}
+
+	if cs, _ := a.Store.Constraints(projectID); len(cs) > 0 {
+		b.WriteString("\n## 他说过的约束（原话）\n")
+		for _, c := range cs {
+			fmt.Fprintf(&b, "- %s\n", c.Text)
+		}
+	}
+	if ds, _ := a.Store.Decisions("open"); len(ds) > 0 {
+		first := true
+		for _, d := range ds {
+			if d.ProjectID != projectID {
+				continue
+			}
+			if first {
+				b.WriteString("\n## 等他拍板的事\n")
+				first = false
+			}
+			fmt.Fprintf(&b, "- %s %s\n", d.ID, d.Question)
+		}
+	}
+	st, _ := a.Store.PMState(projectID)
+	if len(st.ProgressLog) > 0 {
+		b.WriteString("\n## 你最近做过的事\n")
+		for _, l := range st.ProgressLog[max(0, len(st.ProgressLog)-8):] {
+			fmt.Fprintf(&b, "- %s\n", l)
+		}
+	}
+	if st.Summary != "" {
+		b.WriteString("\n## 之前对话的摘要\n" + st.Summary + "\n")
+	}
+
+	msgs := []provider.Message{{Role: "system", Content: systemPrompt}, {Role: "system", Content: b.String()}}
+	recent, err := a.Store.RecentMessages(conversation, RecentMessages)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range recent {
+		if text := chatText(m); text != "" {
+			role := "assistant"
+			if m.Author == "user" {
+				role = "user"
+			}
+			msgs = append(msgs, provider.Message{Role: role, Content: text})
+		}
+	}
+	return msgs, nil
+}
+
+// chatText renders a stored message as plain text for the model; cards become one line.
+func chatText(m model.Message) string {
+	str := func(k string) string { v, _ := m.Body[k].(string); return v }
+	switch m.Kind {
+	case "text":
+		return str("text")
+	case "result":
+		return "[结果] " + str("taskId") + " " + str("headline")
+	case "decision":
+		s := "[请他决定] " + str("question")
+		if c := str("chosen"); c != "" {
+			s += "（他已选择 " + c + "）"
+		}
+		return s
+	case "prototype":
+		return "[原型] " + str("taskId") + " " + str("note")
+	}
+	return ""
+}
+
+func roleName(r string) string {
+	return map[string]string{"design": "设计", "dev": "开发", "verify": "验收"}[r]
+}

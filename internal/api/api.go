@@ -17,6 +17,7 @@ import (
 
 	"cadora/internal/brand"
 	"cadora/internal/events"
+	"cadora/internal/model"
 	"cadora/internal/store"
 )
 
@@ -29,6 +30,10 @@ type Server struct {
 	Version string
 	// PublicURL is how spaces reach this server (used in join commands); empty means "the address the browser used".
 	PublicURL string
+	// OnUserMessage is told about each message the person posts (PM picks it up). Optional.
+	OnUserMessage func(*model.Message)
+	// ProviderName names the model behind PM, shown in settings.
+	ProviderName string
 }
 
 type handler func(w http.ResponseWriter, r *http.Request, ses *store.Session) (any, error)
@@ -42,7 +47,7 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 
 	a("POST /api/v1/logout", s.logout)
 	a("GET /api/v1/me", func(_ http.ResponseWriter, _ *http.Request, ses *store.Session) (any, error) {
-		return map[string]any{"user": ses.User, "csrf": ses.CSRF, "version": s.Version, "product": brand.Name}, nil
+		return map[string]any{"user": ses.User, "csrf": ses.CSRF, "version": s.Version, "product": brand.Name, "provider": s.ProviderName}, nil
 	})
 	a("GET /api/v1/projects", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) { return s.Store.Projects() })
 	a("GET /api/v1/projects/{p}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
@@ -115,7 +120,11 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		if err := decode(r, &in, 64<<10); err != nil {
 			return nil, err
 		}
-		return s.Store.PostUserMessage(r.PathValue("id"), in.Text, in.To)
+		m, err := s.Store.PostUserMessage(r.PathValue("id"), in.Text, in.To)
+		if err == nil && s.OnUserMessage != nil {
+			s.OnUserMessage(m)
+		}
+		return m, err
 	})
 	a("POST /api/v1/conversations/{id}/read", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return ok(s.Store.MarkRead(r.PathValue("id")))

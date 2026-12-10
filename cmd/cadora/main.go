@@ -19,6 +19,8 @@ import (
 	"cadora/internal/api"
 	"cadora/internal/brand"
 	"cadora/internal/events"
+	"cadora/internal/pm"
+	"cadora/internal/provider"
 	"cadora/internal/seed"
 	"cadora/internal/space"
 	"cadora/internal/store"
@@ -127,7 +129,11 @@ func serve(args []string) error {
 
 	hub := events.New()
 	st.OnChange = hub.Publish
-	srv := &api.Server{Store: st, Events: hub, DataDir: *dir, Version: Version, PublicURL: strings.TrimRight(*publicURL, "/")}
+	prov := provider.FromEnv()
+	agent := pm.New(st, prov)
+	log.Printf("PM model: %s", prov.Name())
+	srv := &api.Server{Store: st, Events: hub, DataDir: *dir, Version: Version, PublicURL: strings.TrimRight(*publicURL, "/"),
+		OnUserMessage: agent.Handle, ProviderName: prov.Name()}
 	ui := webui.FS()
 	if ui == nil {
 		log.Printf("this binary has no web app built in; serving the API only")

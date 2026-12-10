@@ -122,6 +122,7 @@ export interface Me {
   user: string
   csrf: string
   version?: string
+  provider?: string
 }
 
 export type InboxKind = 'prototype' | 'merge' | 'decision' | 'quota' | 'space' | 'debt'

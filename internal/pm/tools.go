@@ -1,0 +1,194 @@
+package pm
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"cadora/internal/model"
+	"cadora/internal/provider"
+	"cadora/internal/store"
+)
+
+// tools are PM's only way to change anything (design §7.2).
+type tools struct {
+	st        *store.Store
+	projectID string
+	sourceMsg string
+}
+
+func toolset(st *store.Store, projectID, sourceMsg string) *tools {
+	return &tools{st: st, projectID: projectID, sourceMsg: sourceMsg}
+}
+
+func fn(name, desc string, params map[string]any) provider.Tool {
+	if params == nil {
+		params = map[string]any{"type": "object", "properties": map[string]any{}}
+	}
+	return provider.Tool{Type: "function", Function: provider.ToolFunction{Name: name, Description: desc, Parameters: params}}
+}
+
+func obj(props map[string]any, required ...string) map[string]any {
+	o := map[string]any{"type": "object", "properties": props}
+	if len(required) > 0 {
+		o["required"] = required
+	}
+	return o
+}
+
+var strArr = map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
+
+func (t *tools) defs() []provider.Tool {
+	return []provider.Tool{
+		fn("list_tasks", "列出这个项目的任务（编号、标题、状态）", nil),
+		fn("get_task", "看一个任务的详情：验收标准、状态、最近的失败原因", obj(map[string]any{"id": map[string]any{"type": "string"}}, "id")),
+		fn("create_tasks", "建任务并派给开发 bot。每个任务要能在一次开发中完成", obj(map[string]any{
+			"tasks": map[string]any{"type": "array", "items": obj(map[string]any{
+				"title":    map[string]any{"type": "string", "description": "短标题，20 字以内"},
+				"brief":    map[string]any{"type": "string", "description": "给开发 bot 的说明：背景、要做什么、注意什么"},
+				"criteria": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "验收标准，每条用「当……时，应……」"},
+				"areas":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "预计改动的目录或文件"},
+				"deps":     strArr,
+				"bot":      map[string]any{"type": "string", "description": "开发 bot 的 id；不填就派给第一个可用的开发 bot"},
+			}, "title", "criteria")},
+		}, "tasks")),
+		fn("record_constraint", "原样记下他说的约束（不要……、必须……、以后都……）", obj(map[string]any{"text": map[string]any{"type": "string"}}, "text")),
+		fn("ask_decision", "需要他拍板时提一个问题，给 2 到 4 个选项并标出推荐", obj(map[string]any{
+			"question": map[string]any{"type": "string"},
+			"task_id":  map[string]any{"type": "string"},
+			"options": map[string]any{"type": "array", "items": obj(map[string]any{
+				"label": map[string]any{"type": "string"}, "detail": map[string]any{"type": "string"}, "recommended": map[string]any{"type": "boolean"},
+			}, "label")},
+		}, "question", "options")),
+	}
+}
+
+// run executes one tool call and returns the JSON result for the model plus a short line for the
+// progress summary ("" when nothing changed).
+func (t *tools) run(name, args string) (string, string) {
+	fail := func(err error) (string, string) { return jsonText(map[string]string{"error": err.Error()}), "" }
+	switch name {
+	case "list_tasks":
+		tasks, err := t.st.Tasks(t.projectID)
+		if err != nil {
+			return fail(err)
+		}
+		type row struct{ ID, Title, State, Reason string }
+		out := []row{}
+		for _, x := range tasks {
+			if x.State != "canceled" {
+				out = append(out, row{x.ID, x.Title, x.State, x.ParkedReason})
+			}
+		}
+		return jsonText(out), ""
+	case "get_task":
+		var in struct{ ID string }
+		json.Unmarshal([]byte(args), &in)
+		task, err := t.st.Task(in.ID)
+		if err != nil || task.ProjectID != t.projectID {
+			return fail(fmt.Errorf("没有任务 %s", in.ID))
+		}
+		return jsonText(map[string]any{"id": task.ID, "title": task.Title, "state": task.State, "criteria": task.Criteria, "reworkCount": task.ReworkCount, "lastReport": truncate(task.LastReport, 600), "summary": task.Summary}), ""
+	case "create_tasks":
+		var in struct {
+			Tasks []struct {
+				Title    string
+				Brief    string
+				Criteria []string
+				Areas    []string
+				Deps     []string
+				Bot      string
+			}
+		}
+		if err := json.Unmarshal([]byte(args), &in); err != nil || len(in.Tasks) == 0 {
+			return fail(fmt.Errorf("参数不对：需要 tasks 数组"))
+		}
+		if len(in.Tasks) > 8 {
+			return fail(fmt.Errorf("一次最多建 8 个任务"))
+		}
+		type created struct {
+			ID, Title, Bot string
+			Criteria       int
+		}
+		var out []created
+		var errs []string
+		for _, x := range in.Tasks {
+			bot, botName := t.pickDev(x.Bot)
+			if bot == "" {
+				errs = append(errs, "没有可用的开发 bot")
+				break
+			}
+			crit := make([]model.Criterion, 0, len(x.Criteria))
+			for _, c := range x.Criteria {
+				if c = strings.TrimSpace(c); c != "" {
+					crit = append(crit, model.Criterion{Text: c})
+				}
+			}
+			task, err := t.st.CreateTask(t.projectID, store.NewTask{Title: x.Title, Brief: x.Brief, Bot: bot, Criteria: crit, Areas: x.Areas, Deps: x.Deps, By: "pm"})
+			if err != nil {
+				errs = append(errs, x.Title+"："+err.Error())
+				continue
+			}
+			out = append(out, created{task.ID, task.Title, botName, len(task.Criteria)})
+		}
+		res := map[string]any{"created": out}
+		if len(errs) > 0 {
+			res["error"] = strings.Join(errs, "；")
+		}
+		ids := []string{}
+		for _, c := range out {
+			ids = append(ids, c.ID)
+		}
+		line := ""
+		if len(ids) > 0 {
+			line = fmt.Sprintf("建了 %s 并派工", strings.Join(ids, "、"))
+		}
+		return jsonText(res), line
+	case "record_constraint":
+		var in struct{ Text string }
+		json.Unmarshal([]byte(args), &in)
+		c, err := t.st.AddConstraint(t.projectID, in.Text, t.sourceMsg)
+		if err != nil {
+			return fail(err)
+		}
+		return jsonText(c), "记下约束：" + truncate(c.Text, 30)
+	case "ask_decision":
+		var in struct {
+			Question string
+			TaskID   string `json:"task_id"`
+			Options  []model.Option
+		}
+		json.Unmarshal([]byte(args), &in)
+		d, err := t.st.AskDecision(t.projectID, in.TaskID, in.Question, in.Options)
+		if err != nil {
+			return fail(err)
+		}
+		return jsonText(map[string]string{"id": d.ID}), "提了一个决策"
+	}
+	return fail(fmt.Errorf("没有工具 %s", name))
+}
+
+// pickDev chooses the named dev bot, or the first enabled dev bot that can run on a space.
+func (t *tools) pickDev(want string) (string, string) {
+	bots, _ := t.st.Bots(t.projectID)
+	// Unnamed: prefer an idle bot, then a busy one; a stuck bot (out of quota, failing) comes last.
+	rank := map[string]int{"idle": 0, "working": 1, "waiting": 1, "offline": 2, "stuck": 3}
+	best, bestRank := -1, 99
+	for i, b := range bots {
+		if b.Role == "dev" && b.Enabled && b.EngineKey != "" && (want == "" || b.ID == want || b.Name == want) {
+			if want != "" {
+				return b.ID, b.Name
+			}
+			if r := rank[b.Status]; r < bestRank {
+				best, bestRank = i, r
+			}
+		}
+	}
+	if best >= 0 {
+		return bots[best].ID, bots[best].Name
+	}
+	if want != "" {
+		return t.pickDev("")
+	}
+	return "", ""
+}

@@ -1,0 +1,250 @@
+// Package pm is the project manager bot (design §7): it reads the person's message, looks at the project,
+// changes state only through tools, shows a compact live progress line, and answers. Routine flow
+// (verification, rework, merging, quota) is handled by rules, not by PM.
+package pm
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"strings"
+	"sync"
+	"time"
+
+	"cadora/internal/model"
+	"cadora/internal/provider"
+	"cadora/internal/store"
+)
+
+// MaxSteps bounds one turn's tool loop: PM must answer within this many model calls.
+const MaxSteps = 6
+
+// SummarizeAfter is how many PM-chat messages may pile up before the rolling summary is rewritten.
+const SummarizeAfter = 30
+
+type Agent struct {
+	Store    *store.Store
+	Provider provider.Provider
+	Log      *log.Logger
+
+	mu      sync.Mutex
+	queues  map[string]chan job // one worker per conversation, so turns never overlap
+	pending sync.WaitGroup
+}
+
+type job struct {
+	conversation string
+	message      *model.Message
+}
+
+func New(st *store.Store, p provider.Provider) *Agent {
+	return &Agent{Store: st, Provider: p, Log: log.Default(), queues: map[string]chan job{}}
+}
+
+// Handle is called after the person posts a message. It returns at once; PM works in the background.
+func (a *Agent) Handle(m *model.Message) {
+	conv := m.ConversationID
+	a.mu.Lock()
+	q, ok := a.queues[conv]
+	if !ok {
+		q = make(chan job, 32)
+		a.queues[conv] = q
+		go a.worker(q)
+	}
+	a.mu.Unlock()
+	a.pending.Add(1)
+	select {
+	case q <- job{conversation: conv, message: m}:
+	default:
+		a.pending.Done()
+		a.Log.Printf("pm: queue for %s is full; dropping a message", conv)
+	}
+}
+
+func (a *Agent) worker(q chan job) {
+	for j := range q {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		if err := a.turn(ctx, j); err != nil {
+			a.Log.Printf("pm: %s: %v", j.conversation, err)
+		}
+		cancel()
+		a.pending.Done()
+	}
+}
+
+// Wait blocks until every queued turn has finished (tests).
+func (a *Agent) Wait() { a.pending.Wait() }
+
+func (a *Agent) turn(ctx context.Context, j job) error {
+	kind, projectID, _ := strings.Cut(j.conversation, ":")
+	if kind == "inbox" {
+		return a.inboxTurn(ctx, j)
+	}
+	text, _ := j.message.Body["text"].(string)
+	if to, _ := j.message.Body["to"].(string); to != "" && to != "pm" {
+		return a.noteToBot(projectID, j.conversation, to, text)
+	}
+	pmBot := a.pmBot(projectID)
+	a.setPM(pmBot, "working", "理解你的需求")
+	defer a.setPM(pmBot, "idle", "")
+
+	progress, err := a.Store.PostMessage(j.conversation, "pm", "progress", progressBody(0, false, ""))
+	if err != nil {
+		return err
+	}
+	step := 0
+	advance := func(to int) {
+		if to > step {
+			step = to
+			a.Store.UpdateMessage(progress.ID, progressBody(step, false, ""))
+			a.setPM(pmBot, "working", steps[min(step, len(steps)-1)])
+		}
+	}
+
+	msgs, err := a.context(projectID, j.conversation)
+	if err != nil {
+		return err
+	}
+	tools := toolset(a.Store, projectID, j.message.ID)
+	var reply string
+	var did []string
+	for i := 0; i < MaxSteps; i++ {
+		res, err := a.Provider.Chat(ctx, provider.Request{Messages: msgs, Tools: tools.defs()})
+		if err != nil {
+			reply = failureText(err)
+			break
+		}
+		m := res.Message
+		if len(m.ToolCalls) == 0 {
+			reply = strings.TrimSpace(m.Content)
+			break
+		}
+		msgs = append(msgs, provider.Message{Role: "assistant", Content: m.Content, ToolCalls: m.ToolCalls})
+		for _, tc := range m.ToolCalls {
+			advance(stepFor(tc.Function.Name))
+			out, summary := tools.run(tc.Function.Name, tc.Function.Arguments)
+			if summary != "" {
+				did = append(did, summary)
+			}
+			msgs = append(msgs, provider.Message{Role: "tool", ToolCallID: tc.ID, Name: tc.Function.Name, Content: out})
+		}
+	}
+	if reply == "" {
+		reply = "这次没能在限定步数内想清楚，我先停在这里。你可以换个说法再说一次。"
+	}
+	summary := "处理完了"
+	if len(did) > 0 {
+		summary = strings.Join(did, "；")
+	}
+	a.Store.UpdateMessage(progress.ID, progressBody(len(steps), true, summary))
+	if _, err := a.Store.PostMessage(j.conversation, "pm", "text", map[string]any{"text": reply}); err != nil {
+		return err
+	}
+	if len(did) > 0 {
+		a.Store.LogProgress(projectID, time.Now().Format("01-02 15:04")+" "+summary)
+	}
+	a.maybeSummarize(ctx, projectID)
+	return nil
+}
+
+var steps = []string{"理解你的需求", "查看任务和约束", "拆解任务、写验收标准", "派工"}
+
+func stepFor(tool string) int {
+	switch tool {
+	case "list_tasks", "get_task", "list_constraints":
+		return 1
+	case "create_tasks":
+		return 3
+	case "record_constraint", "ask_decision":
+		return 2
+	}
+	return 1
+}
+
+func progressBody(active int, done bool, summary string) map[string]any {
+	st := make([]map[string]string, len(steps))
+	for i, l := range steps {
+		state := "todo"
+		switch {
+		case done || i < active:
+			state = "done"
+		case i == active:
+			state = "active"
+		}
+		st[i] = map[string]string{"label": l, "state": state}
+	}
+	b := map[string]any{"steps": st, "done": done}
+	if summary != "" {
+		b["summary"] = summary
+	}
+	return b
+}
+
+func failureText(err error) string {
+	var he *provider.HTTPError
+	if errors.As(err, &he) && he.Status == 429 {
+		return "PM 用的模型现在被限流或额度用完了，过一会儿再说一次；也可以在设置里换一个模型来源。"
+	}
+	if errors.As(err, &he) && (he.Status == 401 || he.Status == 403) {
+		return "PM 用的模型拒绝了请求（密钥不对或没有权限），请检查设置里的模型来源。"
+	}
+	return "PM 这次没连上模型（" + truncate(err.Error(), 80) + "），稍后再试。"
+}
+
+func (a *Agent) pmBot(projectID string) *model.Bot {
+	bots, _ := a.Store.Bots(projectID)
+	for i := range bots {
+		if bots[i].Role == "pm" {
+			return &bots[i]
+		}
+	}
+	return nil
+}
+
+func (a *Agent) setPM(b *model.Bot, status, activity string) {
+	if b != nil {
+		a.Store.SetBotActivity(b.ID, status, activity)
+	}
+}
+
+// noteToBot: "@bot …" in a group becomes an addition to that bot's current task, copied to PM.
+func (a *Agent) noteToBot(projectID, conv, botID, text string) error {
+	b, err := a.Store.Bot(botID)
+	if err != nil {
+		return err
+	}
+	tasks, _ := a.Store.Tasks(projectID)
+	var target *model.Task
+	for i := range tasks {
+		t := &tasks[i]
+		if t.BotID == botID && t.State != "done" && t.State != "canceled" {
+			if target == nil || t.UpdatedAt > target.UpdatedAt {
+				target = t
+			}
+		}
+	}
+	if target == nil {
+		_, err := a.Store.PostMessage(conv, "pm", "text", map[string]any{"text": fmt.Sprintf("%s 现在手上没有任务，这条我先记下。要做新的事，直接跟我说就行。", b.Name), "to": "user"})
+		return err
+	}
+	if err := a.Store.AddTaskNote(target.ID, text); err != nil {
+		return err
+	}
+	_, err = a.Store.PostMessage(conv, "system", "event", map[string]any{"text": fmt.Sprintf("已作为 %s 的补充说明交给 %s（下次运行生效），并抄送 PM", target.ID, b.Name)})
+	return err
+}
+
+func truncate(s string, n int) string {
+	r := []rune(strings.TrimSpace(s))
+	if len(r) <= n {
+		return string(r)
+	}
+	return string(r[:n]) + "…"
+}
+
+func jsonText(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
+}

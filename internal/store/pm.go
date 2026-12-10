@@ -1,0 +1,209 @@
+package store
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	"cadora/internal/model"
+)
+
+// ---------- messages PM updates in place ----------
+
+// UpdateMessage replaces the kind-specific fields of a message (PM's live progress line).
+func (s *Store) UpdateMessage(id string, body map[string]any) error {
+	return s.write([]string{TopicMessages}, func(tx *sql.Tx) error {
+		res, err := tx.Exec("UPDATE messages SET body=? WHERE id=?", encodeJSON(body), id)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return notFound("message", id)
+		}
+		return nil
+	})
+}
+
+// ---------- PM memory ----------
+
+type PMState struct {
+	Summary       string   `json:"summary"`
+	Version       int      `json:"version"`
+	SummarizedSeq int64    `json:"-"`
+	ProgressLog   []string `json:"progressLog"`
+}
+
+func (s *Store) PMState(projectID string) (*PMState, error) {
+	st := &PMState{ProgressLog: []string{}}
+	var log string
+	err := s.db.QueryRow("SELECT summary, version, summarized_seq, progress_log FROM pm_state WHERE project_id=?", projectID).Scan(&st.Summary, &st.Version, &st.SummarizedSeq, &log)
+	if errors.Is(err, sql.ErrNoRows) {
+		return st, nil
+	}
+	decodeJSON(log, &st.ProgressLog)
+	return st, err
+}
+
+// SaveSummary stores a new rolling summary and keeps the old version for looking back (design §7.4).
+func (s *Store) SaveSummary(projectID, summary string, upToSeq int64) error {
+	return s.write(nil, func(tx *sql.Tx) error {
+		var v int
+		tx.QueryRow("SELECT version FROM pm_state WHERE project_id=?", projectID).Scan(&v)
+		v++
+		now := s.now()
+		if _, err := tx.Exec(`INSERT INTO pm_state(project_id,summary,version,summarized_seq,updated) VALUES(?,?,?,?,?)
+			ON CONFLICT(project_id) DO UPDATE SET summary=excluded.summary, version=excluded.version, summarized_seq=excluded.summarized_seq, updated=excluded.updated`,
+			projectID, summary, v, upToSeq, now); err != nil {
+			return err
+		}
+		_, err := tx.Exec("INSERT INTO pm_summaries(project_id,version,summary,at) VALUES(?,?,?,?)", projectID, v, summary, now)
+		return err
+	})
+}
+
+// LogProgress appends one line to PM's progress log (kept short: the last 30 lines).
+func (s *Store) LogProgress(projectID, line string) error {
+	return s.write(nil, func(tx *sql.Tx) error {
+		var raw string
+		tx.QueryRow("SELECT progress_log FROM pm_state WHERE project_id=?", projectID).Scan(&raw)
+		var lines []string
+		decodeJSON(raw, &lines)
+		lines = append(lines, line)
+		if len(lines) > 30 {
+			lines = lines[len(lines)-30:]
+		}
+		_, err := tx.Exec(`INSERT INTO pm_state(project_id,progress_log,updated) VALUES(?,?,?)
+			ON CONFLICT(project_id) DO UPDATE SET progress_log=excluded.progress_log, updated=excluded.updated`, projectID, encodeJSON(lines), s.now())
+		return err
+	})
+}
+
+// UnsummarizedCount is how many PM-chat messages came after the last summary.
+func (s *Store) UnsummarizedCount(projectID string) (int, int64, error) {
+	st, err := s.PMState(projectID)
+	if err != nil {
+		return 0, 0, err
+	}
+	var n int
+	var maxSeq sql.NullInt64
+	err = s.db.QueryRow("SELECT COUNT(*), MAX(seq) FROM messages WHERE conversation_id=? AND seq>?", "pm:"+projectID, st.SummarizedSeq).Scan(&n, &maxSeq)
+	return n, maxSeq.Int64, err
+}
+
+// RecentMessages returns the last n messages of a conversation, oldest first.
+func (s *Store) RecentMessages(conversationID string, n int) ([]model.Message, error) {
+	all, err := s.Messages(conversationID)
+	if err != nil {
+		return nil, err
+	}
+	if len(all) > n {
+		all = all[len(all)-n:]
+	}
+	return all, nil
+}
+
+// ---------- constraints: the person's own words, never summarised ----------
+
+type Constraint struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
+}
+
+func (s *Store) AddConstraint(projectID, text, sourceMsg string) (*Constraint, error) {
+	text = strings.TrimSpace(text)
+	if text == "" || utf8.RuneCountInString(text) > 500 {
+		return nil, fail(400, "INVALID", "constraint must be 1 to 500 characters")
+	}
+	var c Constraint
+	err := s.write(nil, func(tx *sql.Tx) error {
+		var n int
+		tx.QueryRow("SELECT COUNT(*) FROM constraints WHERE project_id=? AND text=? AND state='active'", projectID, text).Scan(&n)
+		if n > 0 {
+			c = Constraint{Text: text}
+			return nil
+		}
+		id, err := nextFreeID(tx, "constraint", "K-", "constraints")
+		if err != nil {
+			return err
+		}
+		c = Constraint{ID: id, Text: text}
+		_, err = tx.Exec("INSERT INTO constraints(id,project_id,text,source_msg_id,created) VALUES(?,?,?,?,?)", id, projectID, text, sourceMsg, s.now())
+		return err
+	})
+	return &c, err
+}
+
+func (s *Store) Constraints(projectID string) ([]Constraint, error) {
+	rows, err := s.db.Query("SELECT id, text FROM constraints WHERE project_id=? AND state='active' ORDER BY created", projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Constraint{}
+	for rows.Next() {
+		var c Constraint
+		if err := rows.Scan(&c.ID, &c.Text); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// ---------- notes to a bot ----------
+
+// AddTaskNote appends the person's words to a task's brief; the bot's next run reads them.
+func (s *Store) AddTaskNote(taskID, note string) error {
+	note = strings.TrimSpace(note)
+	if note == "" {
+		return fail(400, "INVALID", "note is empty")
+	}
+	return s.write([]string{TopicTasks}, func(tx *sql.Tx) error {
+		res, err := tx.Exec("UPDATE tasks SET brief = brief || ?, updated=? WHERE id=?", fmt.Sprintf("\n\n## 你的补充说明\n%s", note), s.now(), taskID)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return notFound("task", taskID)
+		}
+		return nil
+	})
+}
+
+// AskDecision records a question PM puts to the person (no automatic effect when answered).
+func (s *Store) AskDecision(projectID, taskID, question string, opts []model.Option) (*model.Decision, error) {
+	question = strings.TrimSpace(question)
+	if question == "" || len(opts) < 2 || len(opts) > 4 {
+		return nil, fail(400, "INVALID", "a decision needs a question and 2 to 4 options")
+	}
+	for i := range opts {
+		if opts[i].ID == "" {
+			opts[i].ID = fmt.Sprintf("o%d", i+1)
+		}
+	}
+	var d model.Decision
+	err := s.write([]string{TopicMessages, TopicInbox}, func(tx *sql.Tx) error {
+		id, err := nextFreeID(tx, "decision", "D-", "decisions")
+		if err != nil {
+			return err
+		}
+		now := s.now()
+		d = model.Decision{ID: id, Kind: "pm", ProjectID: projectID, TaskID: taskID, Question: question, Options: opts, State: "open", CreatedAt: now}
+		if _, err := tx.Exec("INSERT INTO decisions(id,project_id,task_id,question,options,state,created,kind) VALUES(?,?,?,?,?,'open',?,'pm')", id, projectID, taskID, question, encodeJSON(opts), now); err != nil {
+			return err
+		}
+		_, err = insertMessage(tx, now, "pm:"+projectID, "pm", "decision", map[string]any{"decisionId": id, "taskId": taskID, "question": question, "options": opts})
+		return err
+	})
+	return &d, err
+}
+
+// SetBotActivity updates what a bot is doing (PM while it thinks).
+func (s *Store) SetBotActivity(botID, status, activity string) error {
+	return s.write([]string{TopicBots}, func(tx *sql.Tx) error {
+		_, err := tx.Exec("UPDATE bots SET status=?, activity=?, last_seen=? WHERE id=?", status, activity, s.now(), botID)
+		return err
+	})
+}

@@ -185,6 +185,7 @@ const zh = {
     themeLight: '浅色',
     themeDark: '深色',
     providers: '模型来源',
+    providerDemo: '演示数据',
     plugins: '插件',
     demo: '演示控制',
     demoHint: '用来检查三种状态：加载中、空、出错',
