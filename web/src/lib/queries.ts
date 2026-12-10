@@ -1,0 +1,53 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { api } from '@/mock/api'
+import type { Bot, ProjectSettings } from './types'
+
+export const useProjects = () => useQuery({ queryKey: ['projects'], queryFn: api.projects })
+export const useProject = (id: string) => useQuery({ queryKey: ['project', id], queryFn: () => api.project(id) })
+export const useBots = (projectId: string) => useQuery({ queryKey: ['bots', projectId], queryFn: () => api.bots(projectId) })
+export const useAllBots = () => useQuery({ queryKey: ['bots'], queryFn: api.allBots })
+export const useTasks = (projectId: string) => useQuery({ queryKey: ['tasks', projectId], queryFn: () => api.tasks(projectId) })
+export const useTask = (id: string) => useQuery({ queryKey: ['task', id], queryFn: () => api.task(id) })
+export const useRuns = (taskId: string) => useQuery({ queryKey: ['runs', taskId], queryFn: () => api.runs(taskId) })
+export const useSpaces = () => useQuery({ queryKey: ['spaces'], queryFn: api.spaces })
+export const useInbox = () => useQuery({ queryKey: ['inbox'], queryFn: api.inbox })
+export const useConversations = () => useQuery({ queryKey: ['conversations'], queryFn: api.conversations })
+export const useMessages = (conversationId: string) =>
+  useQuery({ queryKey: ['messages', conversationId], queryFn: () => api.messages(conversationId) })
+export const usePrototype = (id: string) => useQuery({ queryKey: ['prototype', id], queryFn: () => api.prototype(id) })
+
+/** Any write invalidates everything: cheap with mock data, and the real server will push precise invalidations over SSE. */
+function useInvalidateAll() {
+  const qc = useQueryClient()
+  return () => qc.invalidateQueries()
+}
+
+export function useSend() {
+  const done = useInvalidateAll()
+  return useMutation({ mutationFn: (v: { conversationId: string; text: string; to?: string }) => api.send(v.conversationId, v.text, v.to), onSuccess: done })
+}
+
+export function useTaskAction() {
+  const done = useInvalidateAll()
+  return useMutation({ mutationFn: (v: { taskId: string; action: string }) => api.act(v.taskId, v.action), onSuccess: done })
+}
+
+export function useDecide() {
+  const done = useInvalidateAll()
+  return useMutation({ mutationFn: (v: { decisionId: string; optionId: string }) => api.decide(v.decisionId, v.optionId), onSuccess: done })
+}
+
+export function useResolveInbox() {
+  const done = useInvalidateAll()
+  return useMutation({ mutationFn: (id: string) => api.resolveInbox(id), onSuccess: done })
+}
+
+export function useSaveSettings(projectId: string) {
+  const done = useInvalidateAll()
+  return useMutation({ mutationFn: (patch: Partial<ProjectSettings>) => api.saveSettings(projectId, patch), onSuccess: done })
+}
+
+export function useUpdateBot() {
+  const done = useInvalidateAll()
+  return useMutation({ mutationFn: (v: { id: string; patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled'>> }) => api.updateBot(v.id, v.patch), onSuccess: done })
+}

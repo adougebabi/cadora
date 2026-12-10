@@ -1,0 +1,285 @@
+// In-memory stand-in for the control plane API. Swap these functions for fetch calls later;
+// the query hooks in lib/queries.ts stay the same.
+import * as seed from './data'
+import { useUi } from '@/store/ui'
+import type { Bot, Conversation, InboxItem, Message, ProgressMessage, ProjectSettings, Task } from '@/lib/types'
+
+const db = {
+  projects: structuredClone(seed.projects),
+  bots: structuredClone(seed.bots),
+  tasks: structuredClone(seed.tasks),
+  runs: structuredClone(seed.runs),
+  spaces: structuredClone(seed.spaces),
+  inbox: structuredClone(seed.inbox),
+  messages: structuredClone(seed.messages),
+}
+
+let seq = 100
+const nextId = (p: string) => `${p}${++seq}`
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+async function respond<T>(value: T, empty: T): Promise<T> {
+  const mode = useUi.getState().demoMode
+  if (mode === 'loading') return new Promise(() => {})
+  await wait(250)
+  if (mode === 'error') throw new Error('demo error')
+  if (mode === 'empty') return empty
+  return structuredClone(value)
+}
+
+function push(m: Message) {
+  db.messages.push(m)
+  notify()
+}
+
+function bot(id: string) {
+  return db.bots.find((b) => b.id === id)
+}
+
+function setBot(id: string, patch: Partial<Bot>) {
+  const b = bot(id)
+  if (b) Object.assign(b, patch)
+}
+
+export const api = {
+  projects: () => respond(db.projects, []),
+  project: (id: string) => respond(db.projects.find((p) => p.id === id) ?? null, null),
+  bots: (projectId: string) => respond(db.bots.filter((b) => b.projectId === projectId), []),
+  allBots: () => respond(db.bots, []),
+  tasks: (projectId: string) => respond(db.tasks.filter((t) => t.projectId === projectId), []),
+  task: (id: string) => respond(db.tasks.find((t) => t.id === id) ?? null, null),
+  runs: (taskId: string) => respond(db.runs.filter((r) => r.taskId === taskId).sort((a, b) => b.startedAt - a.startedAt), []),
+  spaces: () => respond(db.spaces, []),
+  inbox: () => respond(db.inbox, []),
+  messages: (conversationId: string) => respond(db.messages.filter((m) => m.conversationId === conversationId).sort((a, b) => a.at - b.at), []),
+  conversations: () => respond(buildConversations(), []),
+  prototype: (_id: string) => respond(seed.prototypeHtml, ''),
+
+  async send(conversationId: string, text: string, to?: string) {
+    await wait(120)
+    push({ id: nextId('m'), conversationId, author: 'user', at: Date.now(), kind: 'text', text, to })
+    if (conversationId === 'inbox') {
+      await wait(1100)
+      push({ id: nextId('m'), conversationId, author: 'inbox', at: Date.now(), kind: 'text', text: '已转给 companion-chat 的 PM。它那边今天还有 3 项等你处理。' })
+      return
+    }
+    const [kind, pid] = conversationId.split(':')
+    if (kind === 'group' && to && to !== 'pm') {
+      // Talking to one bot directly: it answers, and PM is copied (shown as an event).
+      const b = bot(to)
+      await wait(900)
+      push({ id: nextId('g'), conversationId, author: 'system', at: Date.now(), kind: 'event', text: `这条消息已作为补充说明发给 ${b?.name}，并抄送 PM` })
+      await wait(1400)
+      push({ id: nextId('g'), conversationId, author: `bot:${to}`, at: Date.now(), kind: 'text', to: 'user', text: '收到，按你说的调整，改完一起交验收。' })
+      return
+    }
+    void simulateRequest(pid, conversationId, text)
+  },
+
+  async act(taskId: string, action: string) {
+    await wait(200)
+    const t = db.tasks.find((x) => x.id === taskId)
+    if (!t) return
+    const group = `group:${t.projectId}`
+    if (action === 'merge') {
+      setTask(t, 'integrating')
+      addEvent(t.projectId, `${t.id} 进入合并队列`)
+      setTimeout(() => {
+        setTask(t, 'done')
+        push({ id: nextId('g'), conversationId: group, author: 'pm', at: Date.now(), kind: 'text', taskId, text: `${t.id} 已合并（PR #${40 + (seq % 10)}），这件事完成了。` })
+      }, 2500)
+    } else if (action === 'approve') {
+      setTask(t, 'done')
+      db.messages.forEach((m) => {
+        if (m.kind === 'prototype' && m.taskId === taskId) m.state = 'approved'
+      })
+      const dep = db.tasks.find((x) => x.deps.includes(taskId))
+      push({ id: nextId('g'), conversationId: group, author: 'system', at: Date.now(), kind: 'event', text: `你通过了 ${t.id} 的原型` })
+      if (dep) {
+        setTask(dep, 'contracting')
+        dep.botId = 'cc-dev-2'
+        setTimeout(() => {
+          push({ id: nextId('g'), conversationId: group, author: 'pm', at: Date.now(), kind: 'dispatch', to: 'cc-dev-2', taskId: dep.id, title: dep.title, note: '原型已通过，按原型实现收藏 API 和存储。先交开工合约。', criteria: dep.criteria.length })
+        }, 1200)
+        setTimeout(() => {
+          push({ id: nextId('g'), conversationId: group, author: 'bot:cc-dev-2', at: Date.now(), kind: 'text', to: 'pm', taskId: dep.id, text: '收到。T-19 收尾后马上开始，预计改 3 个文件。' })
+        }, 3200)
+      }
+    } else if (action === 'back') {
+      t.reworkCount += 1
+      setTask(t, 'developing')
+      addEvent(t.projectId, `${t.id} 被你打回（第 ${t.reworkCount} 次）`)
+    } else if (action === 'retry') {
+      setTask(t, 'ready')
+      addEvent(t.projectId, `${t.id} 重新排队`)
+    }
+    db.inbox = db.inbox.filter((i) => !(i.taskId === taskId && ['merge', 'prototype'].includes(i.kind)))
+  },
+
+  async decide(decisionId: string, optionId: string) {
+    await wait(200)
+    db.messages.forEach((m) => {
+      if (m.kind === 'decision' && m.decisionId === decisionId) m.chosen = optionId
+    })
+    const t = db.tasks.find((x) => x.id === 'T-16')
+    if (t && optionId === 'spike') {
+      setTask(t, 'ready')
+      t.parkedReason = undefined
+      db.tasks.push({ id: 'T-24', projectId: 'cc', kind: 'spike', title: '调研：ComfyUI 超时和取消机制', state: 'developing', botId: 'cc-dev-2', criteria: [{ id: 'C1', text: '应产出一份决策笔记：选项、取舍、推荐' }], deps: [], reworkCount: 0, updatedAt: Date.now(), flags: [] })
+      push({ id: nextId('g'), conversationId: 'group:cc', author: 'pm', at: Date.now(), kind: 'dispatch', to: 'cc-dev-2', taskId: 'T-24', title: '调研：ComfyUI 超时和取消机制', note: '限 30 分钟，不写代码，产出一份决策笔记：有哪些做法、各自代价、你推荐哪个。', criteria: 1 })
+    } else if (t && optionId === 'cancel') {
+      setTask(t, 'canceled')
+      addEvent('cc', 'T-16 已取消')
+    } else if (t) {
+      t.reworkCount = 1
+      setTask(t, 'developing')
+      addEvent('cc', 'T-16 继续开发，再给 2 次机会')
+    }
+    db.inbox = db.inbox.filter((i) => i.taskId !== 'T-16')
+  },
+
+  async resolveInbox(id: string) {
+    await wait(150)
+    db.inbox = db.inbox.filter((i) => i.id !== id)
+  },
+
+  async saveSettings(projectId: string, patch: Partial<ProjectSettings>) {
+    await wait(200)
+    const p = db.projects.find((x) => x.id === projectId)
+    if (p) p.settings = { ...p.settings, ...patch }
+  },
+
+  async updateBot(id: string, patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled'>>) {
+    await wait(150)
+    setBot(id, patch)
+  },
+
+  inboxItem: (id: string): InboxItem | undefined => db.inbox.find((i) => i.id === id),
+}
+
+/**
+ * What happens after you tell PM about a bug or a feature: a compact progress line advances step by step,
+ * then PM reports back here and hands the work out in the project group, where the bot answers.
+ */
+async function simulateRequest(pid: string, conversationId: string, text: string) {
+  const pm = db.bots.find((b) => b.projectId === pid && b.role === 'pm')
+  const dev = db.bots.find((b) => b.projectId === pid && b.role === 'dev' && b.status !== 'stuck') ?? db.bots.find((b) => b.projectId === pid && b.role === 'dev')
+  const labels = ['理解你的需求', '查相关规范和历史决策', '拆解任务、写验收标准', '派工']
+  const progress: ProgressMessage = {
+    id: nextId('p'),
+    conversationId,
+    author: 'pm',
+    at: Date.now(),
+    kind: 'progress',
+    steps: labels.map((label, i) => ({ label, state: i === 0 ? 'active' : 'todo' })),
+    done: false,
+  }
+  if (pm) setBot(pm.id, { status: 'working', activity: labels[0] })
+  await wait(500)
+  push(progress)
+  for (let i = 1; i <= labels.length; i++) {
+    await wait(1300)
+    const live = db.messages.find((m) => m.id === progress.id) as ProgressMessage
+    live.steps = labels.map((label, j) => ({ label, state: j < i ? 'done' : j === i ? 'active' : 'todo' }))
+    if (pm) setBot(pm.id, { activity: labels[Math.min(i, labels.length - 1)] })
+    notify()
+  }
+  const taskId = `T-${25 + (seq % 50)}`
+  const title = text.length > 18 ? text.slice(0, 18) + '…' : text
+  db.tasks.push({
+    id: taskId,
+    projectId: pid,
+    kind: 'dev',
+    title,
+    state: 'contracting',
+    botId: dev?.id,
+    criteria: [
+      { id: 'C1', text: `当用户按你描述的方式操作时，应不再出现「${title}」的问题`, autoGenerated: true },
+      { id: 'C2', text: '当屏幕宽度为 375px 时，相关页面布局应保持正常', autoGenerated: true },
+    ],
+    deps: [],
+    reworkCount: 0,
+    updatedAt: Date.now(),
+    flags: [],
+  })
+  const live = db.messages.find((m) => m.id === progress.id) as ProgressMessage
+  live.done = true
+  live.summary = `拆成 1 个任务 ${taskId}，写了 2 条验收标准，派给 ${dev?.name}`
+  if (pm) setBot(pm.id, { status: 'idle', activity: undefined })
+  notify()
+  await wait(400)
+  push({ id: nextId('m'), conversationId, author: 'pm', at: Date.now(), kind: 'text', taskId, text: `好的，建了 ${taskId}，验收标准先按你的描述写了 2 条（标了「自动生成」，你可以改）。已派给 ${dev?.name}，进度在项目组里看。` })
+  push({ id: nextId('g'), conversationId: `group:${pid}`, author: 'pm', at: Date.now(), kind: 'dispatch', to: dev?.id ?? '', taskId, title, note: `你刚在 PM 对话里说：「${text}」。先复现，再交开工合约。`, criteria: 2 })
+  await wait(1800)
+  if (dev) {
+    setBot(dev.id, { status: 'working', activity: '正在复现问题', currentTaskId: taskId })
+    push({ id: nextId('g'), conversationId: `group:${pid}`, author: `bot:${dev.id}`, at: Date.now(), kind: 'text', to: 'pm', taskId, text: '收到，先复现，10 分钟内交开工合约。' })
+  }
+}
+
+function setTask(t: Task, state: Task['state']) {
+  t.state = state
+  t.updatedAt = Date.now()
+}
+
+function addEvent(projectId: string, text: string) {
+  push({ id: nextId('g'), conversationId: `group:${projectId}`, author: 'system', at: Date.now(), kind: 'event', text })
+}
+
+function lastOf(id: string): Message | undefined {
+  return db.messages.filter((m) => m.conversationId === id).sort((a, b) => b.at - a.at)[0]
+}
+
+function nameOf(author: Message['author']): string {
+  if (author === 'user') return '你'
+  if (author === 'pm') return 'PM'
+  if (author === 'inbox') return '收件箱'
+  if (author.startsWith('bot:')) return bot(author.slice(4))?.name ?? ''
+  return ''
+}
+
+function previewOf(m?: Message): string {
+  if (!m) return ''
+  const n = m.author === 'system' ? '' : nameOf(m.author)
+  const who = n ? `${n}：` : ''
+  switch (m.kind) {
+    case 'text':
+      return who + m.text
+    case 'event':
+      return m.text
+    case 'result':
+      return who + m.headline
+    case 'decision':
+      return who + m.question
+    case 'prototype':
+      return `${who}原型第 ${m.version} 版`
+    case 'dispatch':
+      return `${who}@${bot(m.to)?.name ?? ''} ${m.taskId} 交给你`
+    case 'progress':
+      return who + (m.done ? m.summary ?? '' : (m.steps.find((s) => s.state === 'active')?.label ?? '') + '…')
+  }
+}
+
+function buildConversations(): Conversation[] {
+  const list: Conversation[] = []
+  const inboxLast = lastOf('inbox')
+  list.push({ id: 'inbox', kind: 'inbox', title: '收件箱', preview: inboxLast ? previewOf(inboxLast) : '', at: Math.max(inboxLast?.at ?? 0, ...db.inbox.map((i) => i.at)), unread: 0, pending: db.inbox.length })
+  for (const p of db.projects) {
+    const pm = lastOf(`pm:${p.id}`)
+    const g = lastOf(`group:${p.id}`)
+    const pending = db.inbox.filter((i) => i.projectId === p.id).length
+    list.push({ id: `pm:${p.id}`, kind: 'pm', projectId: p.id, title: p.name, preview: previewOf(pm), at: pm?.at ?? 0, unread: p.id === 'cc' ? 2 : 0, pending })
+    list.push({ id: `group:${p.id}`, kind: 'group', projectId: p.id, title: p.name, preview: previewOf(g), at: g?.at ?? 0, unread: p.id === 'cc' ? 5 : 0, pending: 0 })
+  }
+  return list
+}
+
+// A tiny push channel standing in for SSE: listeners invalidate queries when data changes in the background.
+const listeners = new Set<() => void>()
+export function subscribe(fn: () => void) {
+  listeners.add(fn)
+  return () => listeners.delete(fn)
+}
+function notify() {
+  listeners.forEach((fn) => fn())
+}

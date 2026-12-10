@@ -1,0 +1,51 @@
+import { useTranslation } from 'react-i18next'
+import { Link, useNavigate, useParams } from '@tanstack/react-router'
+import { Users } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { EmptyState, ListSkeleton, PageHeader, QueryView } from '@/components/common'
+import { Composer, MessageList, moodOf } from '@/components/chat'
+import { BotAvatar } from '@/components/bot/avatar'
+import { useBots, useMessages, useProject } from '@/lib/queries'
+import { useUi } from '@/store/ui'
+
+export default function PmPage() {
+  const { t } = useTranslation()
+  const { pid } = useParams({ from: '/p/$pid/pm' })
+  const project = useProject(pid)
+  const bots = useBots(pid)
+  const messages = useMessages(`pm:${pid}`)
+  const navigate = useNavigate()
+  const openBot = useUi((s) => s.openBot)
+  const pm = bots.data?.find((b) => b.role === 'pm')
+  const name = project.data?.name ?? ''
+
+  return (
+    <div className="flex min-h-svh flex-col">
+      <PageHeader
+        back
+        title={
+          pm ? (
+            <button onClick={() => openBot(pm.id)} className="flex items-center gap-2 text-left">
+              <BotAvatar role="pm" seed={pm.avatar.seed} shape={pm.avatar.shape} mood={moodOf(pm)} size={28} />
+              <span className="truncate">{pm.name}</span>
+            </button>
+          ) : (
+            t('home.pmTitle', { project: name })
+          )
+        }
+        subtitle={pm ? `${name} · ${pm.activity ? pm.activity + '…' : `${pm.engine} · ${t('group.costToday', { cost: pm.costToday.toFixed(2) })}`}` : undefined}
+        actions={
+          <Button variant="ghost" size="icon-touch" aria-label={t('home.groupTitle', { project: name })} render={<Link to="/p/$pid/group" params={{ pid }} />}>
+            <Users />
+          </Button>
+        }
+      />
+      <div className="flex-1">
+        <QueryView query={messages} loading={<ListSkeleton rows={4} />} empty={<EmptyState title={t('chat.empty')} detail={t('chat.emptyDetail')} />}>
+          {(list) => <MessageList autoScroll messages={list} projectId={pid} onTaskClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: { pid, tid } })} />}
+        </QueryView>
+      </div>
+      <Composer conversationId={`pm:${pid}`} placeholder={t('chat.placeholder')} />
+    </div>
+  )
+}

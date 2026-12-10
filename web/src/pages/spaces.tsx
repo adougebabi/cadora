@@ -1,0 +1,137 @@
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Check, Copy, Cpu, MemoryStick, Plus } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { EmptyState, ListSkeleton, PageHeader, Pill, QueryView, Section, StatusDot, TimeAgo, useTimeAgo } from '@/components/common'
+import { useProjects, useSpaces } from '@/lib/queries'
+import { spaceStateTone } from '@/lib/status'
+import type { Space } from '@/lib/types'
+
+const joinCmd = 'curl -fsSL https://cadora.example/join | sh -s -- --token 7F3K-QX2M'
+
+export default function SpacesPage() {
+  const { t } = useTranslation()
+  const spaces = useSpaces()
+  return (
+    <div className="min-h-svh">
+      <PageHeader title={t('spaces.title')} subtitle={t('spaces.subtitle')} />
+      <div className="mx-auto max-w-3xl space-y-6 px-3 py-4 lg:px-6">
+        <QueryView
+          query={spaces}
+          loading={<ListSkeleton rows={3} />}
+          empty={<EmptyState title={t('spaces.empty')} detail={t('spaces.emptyDetail')} action={<JoinCommand />} />}
+        >
+          {(list) => (
+            <>
+              <ul className="space-y-3">
+                {list.map((s) => (
+                  <li key={s.id}>
+                    <SpaceCard space={s} />
+                  </li>
+                ))}
+              </ul>
+              <Section title={t('spaces.join')}>
+                <JoinCommand />
+              </Section>
+            </>
+          )}
+        </QueryView>
+      </div>
+    </div>
+  )
+}
+
+function SpaceCard({ space }: { space: Space }) {
+  const { t } = useTranslation()
+  const projects = useProjects()
+  const ago = useTimeAgo()
+  const tone = spaceStateTone[space.state]
+  return (
+    <article className="rounded-xl border bg-card">
+      <div className="flex items-center gap-3 p-3">
+        <StatusDot tone={tone} />
+        <div className="min-w-0 flex-1">
+          <p className="text-[15px] font-medium">{space.name}</p>
+          <p className="flex items-center gap-3 text-xs text-muted-foreground">
+            <span className="inline-flex items-center gap-1"><Cpu className="size-3.5" />{space.cpu}</span>
+            <span className="inline-flex items-center gap-1"><MemoryStick className="size-3.5" />{space.memory}</span>
+          </p>
+        </div>
+        <div className="text-right">
+          <Pill tone={tone}>{t(`spaceState.${space.state}`)}</Pill>
+          <p className="mt-1 text-xs text-muted-foreground tabular-nums">
+            {space.state === 'online' ? t('spaces.slots', { used: space.slotsUsed, total: space.slots }) : t('spaces.lastSeen', { time: ago(space.lastSeen) })}
+          </p>
+        </div>
+      </div>
+      {space.state === 'online' && (
+        <div className="mx-3 mb-3 flex h-1.5 gap-1" aria-label={t('spaces.slots', { used: space.slotsUsed, total: space.slots })}>
+          {Array.from({ length: space.slots }, (_, i) => (
+            <span key={i} className={i < space.slotsUsed ? 'flex-1 rounded-full bg-primary' : 'flex-1 rounded-full bg-muted'} />
+          ))}
+        </div>
+      )}
+      <dl className="space-y-2.5 px-3 pt-1 pb-3 text-[13px]">
+        <div className="flex gap-3">
+          <dt className="w-14 shrink-0 text-muted-foreground">{t('spaces.engines')}</dt>
+          <dd className="flex flex-wrap gap-1.5">
+            {space.engines.map((e) => (
+              <Pill key={e.name} tone={e.state === 'ok' ? 'neutral' : e.state === 'limited' ? 'warning' : 'neutral'} className={e.state === 'missing' ? 'opacity-60' : undefined}>
+                {e.name}
+                {e.state === 'limited' && e.until && <> · {t('spaces.limitedUntil', { time: new Date(e.until).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) })}</>}
+                {e.state === 'missing' && <> · {t('spaces.missing')}</>}
+              </Pill>
+            ))}
+          </dd>
+        </div>
+        <div className="flex gap-3">
+          <dt className="w-14 shrink-0 text-muted-foreground">{t('spaces.labels')}</dt>
+          <dd className="flex flex-wrap gap-1.5">
+            {space.labels.map((l) => <span key={l} className="rounded-sm border px-1.5 py-0.5 font-mono text-xs">{l}</span>)}
+          </dd>
+        </div>
+        <div className="flex gap-3">
+          <dt className="w-14 shrink-0 text-muted-foreground">{t('spaces.projects')}</dt>
+          <dd>{space.projects.length ? space.projects.map((id) => projects.data?.find((p) => p.id === id)?.name ?? id).join('、') : '—'}</dd>
+        </div>
+      </dl>
+      {space.state === 'offline' && (
+        <p className="px-3 pb-3 text-xs text-muted-foreground">
+          <TimeAgo at={space.lastSeen} /> 最后在线
+        </p>
+      )}
+    </article>
+  )
+}
+
+function JoinCommand() {
+  const { t } = useTranslation()
+  const [copied, setCopied] = useState(false)
+  return (
+    <div className="space-y-2 rounded-xl border bg-card p-3 text-left">
+      <p className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
+        <Plus className="size-4" />
+        {t('spaces.joinHint')}
+      </p>
+      <div className="flex items-stretch gap-2">
+        <code className="min-w-0 flex-1 overflow-x-auto rounded-md bg-muted px-3 py-2.5 font-mono text-xs whitespace-nowrap">{joinCmd}</code>
+        <Button
+          variant="outline"
+          size="icon-touch"
+          aria-label={copied ? t('spaces.copied') : t('spaces.copy')}
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(joinCmd)
+            } catch {
+              /* clipboard may be blocked; the command stays visible to copy by hand */
+            }
+            setCopied(true)
+            setTimeout(() => setCopied(false), 1500)
+          }}
+        >
+          {copied ? <Check /> : <Copy />}
+        </Button>
+      </div>
+    </div>
+  )
+}

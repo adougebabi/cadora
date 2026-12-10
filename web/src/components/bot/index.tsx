@@ -1,0 +1,203 @@
+import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useNavigate } from '@tanstack/react-router'
+import { toast } from 'sonner'
+import { ChevronRight, Dices, Pencil, Server } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Switch } from '@/components/ui/switch'
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
+import { Pill, Segmented, StatusDot, TimeAgo } from '@/components/common'
+import { BotAvatar, type AvatarShape } from './avatar'
+import { moodOf } from '@/components/chat'
+import { botStatusTone } from '@/lib/status'
+import { useAllBots, useSpaces, useTasks, useUpdateBot } from '@/lib/queries'
+import { useUi } from '@/store/ui'
+import type { Bot } from '@/lib/types'
+
+const sheetClass = 'mx-auto max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]'
+
+/** Bot detail: big live avatar, rename, new avatar, status, current work. Opened from any avatar. */
+export function BotSheet() {
+  const { t } = useTranslation()
+  const id = useUi((s) => s.botSheet)
+  const openBot = useUi((s) => s.openBot)
+  const bots = useAllBots()
+  const bot = bots.data?.find((b) => b.id === id)
+  return (
+    <Sheet open={!!id} onOpenChange={(o) => !o && openBot(null)}>
+      <SheetContent side="bottom" className={sheetClass}>
+        {bot ? <BotDetail bot={bot} /> : <SheetTitle className="sr-only">{t('bot.title')}</SheetTitle>}
+      </SheetContent>
+    </Sheet>
+  )
+}
+
+function BotDetail({ bot }: { bot: Bot }) {
+  const { t } = useTranslation()
+  const update = useUpdateBot()
+  const spaces = useSpaces()
+  const tasks = useTasks(bot.projectId)
+  const navigate = useNavigate()
+  const openBot = useUi((s) => s.openBot)
+  const [editing, setEditing] = useState(false)
+  const [name, setName] = useState(bot.name)
+  useEffect(() => setName(bot.name), [bot.name])
+  const space = spaces.data?.find((s) => s.id === bot.spaceId)
+  const task = tasks.data?.find((x) => x.id === bot.currentTaskId)
+  const save = () => {
+    const v = name.trim()
+    setEditing(false)
+    if (!v || v === bot.name) return
+    update.mutate({ id: bot.id, patch: { name: v } }, { onSuccess: () => toast(t('bot.renamed', { name: v })) })
+  }
+  const setAvatar = (patch: Partial<Bot['avatar']>) => update.mutate({ id: bot.id, patch: { avatar: { ...bot.avatar, ...patch } } })
+
+  return (
+    <div className="space-y-5 px-4 pt-6">
+      <div className="flex flex-col items-center gap-3 text-center">
+        <BotAvatar role={bot.role} seed={bot.avatar.seed} shape={bot.avatar.shape} mood={moodOf(bot)} size={96} label={bot.name} />
+        {editing ? (
+          <form
+            className="flex w-full max-w-xs gap-2"
+            onSubmit={(e) => {
+              e.preventDefault()
+              save()
+            }}
+          >
+            <label htmlFor="bot-name" className="sr-only">{t('bot.name')}</label>
+            <input id="bot-name" autoFocus maxLength={16} value={name} onChange={(e) => setName(e.target.value)} className="h-11 min-w-0 flex-1 rounded-lg border bg-card px-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50" />
+            <Button type="submit" size="touch" disabled={update.isPending}>{t('bot.save')}</Button>
+          </form>
+        ) : (
+          <div>
+            <SheetTitle className="flex items-center justify-center gap-1 text-[20px] font-semibold">
+              {bot.name}
+              <Button variant="ghost" size="icon-touch" aria-label={t('bot.rename')} onClick={() => setEditing(true)}>
+                <Pencil className="size-4" />
+              </Button>
+            </SheetTitle>
+            <SheetDescription className="text-[13px]">
+              {t(`role.${bot.role}`)} · {bot.engine}{bot.model ? ` · ${bot.model}` : ''}
+            </SheetDescription>
+          </div>
+        )}
+      </div>
+
+      <div className="flex items-center justify-between gap-3 rounded-xl border bg-card p-3">
+        <Segmented<AvatarShape>
+          label={t('bot.shape')}
+          value={bot.avatar.shape}
+          onChange={(shape) => setAvatar({ shape })}
+          options={[
+            { value: 'round', label: t('bot.shapeRound') },
+            { value: 'squircle', label: t('bot.shapeSquircle') },
+            { value: 'blob', label: t('bot.shapeBlob') },
+          ]}
+        />
+        <Button variant="outline" size="touch" onClick={() => setAvatar({ seed: Math.floor(Math.random() * 100000) })}>
+          <Dices />
+          {t('bot.reroll')}
+        </Button>
+      </div>
+
+      <dl className="rounded-xl border bg-card p-1 text-[15px]">
+        <div className="flex min-h-12 items-center gap-3 px-3">
+          <dt className="w-16 shrink-0 text-[13px] text-muted-foreground">{t('bot.status')}</dt>
+          <dd className="flex min-w-0 flex-1 items-center gap-2">
+            <StatusDot tone={botStatusTone[bot.status]} pulse={bot.status === 'working'} />
+            {t(`botStatus.${bot.status}`)}
+            {bot.activity && <span className="truncate text-[13px] text-muted-foreground">· {bot.activity}</span>}
+          </dd>
+        </div>
+        {task && (
+          <button
+            className="flex min-h-12 w-full items-center gap-3 rounded-lg px-3 text-left hover:bg-accent active:bg-accent"
+            onClick={() => {
+              openBot(null)
+              navigate({ to: '/p/$pid/task/$tid', params: { pid: bot.projectId, tid: task.id } })
+            }}
+          >
+            <dt className="w-16 shrink-0 text-[13px] text-muted-foreground">{t('bot.task')}</dt>
+            <dd className="min-w-0 flex-1 truncate">
+              <span className="mr-1.5 font-mono text-xs text-muted-foreground">{task.id}</span>
+              {task.title}
+            </dd>
+            <ChevronRight className="size-4 text-muted-foreground" />
+          </button>
+        )}
+        {space && (
+          <div className="flex min-h-12 items-center gap-3 px-3">
+            <dt className="w-16 shrink-0 text-[13px] text-muted-foreground">{t('bot.space')}</dt>
+            <dd className="flex items-center gap-1.5"><Server className="size-4 text-muted-foreground" />{space.name}</dd>
+          </div>
+        )}
+        <div className="flex min-h-12 items-center gap-3 px-3">
+          <dt className="w-16 shrink-0 text-[13px] text-muted-foreground">{t('bot.cost')}</dt>
+          <dd className="tabular-nums">¥{bot.costToday.toFixed(2)}</dd>
+        </div>
+        <div className="flex min-h-12 items-center gap-3 px-3">
+          <dt className="w-16 shrink-0 text-[13px] text-muted-foreground">{t('bot.lastSeen')}</dt>
+          <dd><TimeAgo at={bot.lastSeen} className="text-[15px] text-foreground" /></dd>
+        </div>
+        <div className="flex min-h-12 items-center gap-3 px-3">
+          <dt className="flex-1 text-[15px]">{t('bot.enabled')}</dt>
+          <dd><Switch checked={bot.enabled} aria-label={t('bot.enabled')} onCheckedChange={(enabled) => update.mutate({ id: bot.id, patch: { enabled } })} /></dd>
+        </div>
+      </dl>
+    </div>
+  )
+}
+
+/** Group members: everyone in the project team, their state, tap for details. */
+export function MemberSheet() {
+  const { t } = useTranslation()
+  const pid = useUi((s) => s.memberSheet)
+  const openMembers = useUi((s) => s.openMembers)
+  const openBot = useUi((s) => s.openBot)
+  const bots = useAllBots()
+  const list = (bots.data ?? []).filter((b) => b.projectId === pid)
+  return (
+    <Sheet open={!!pid} onOpenChange={(o) => !o && openMembers(null)}>
+      <SheetContent side="bottom" className={sheetClass}>
+        <div className="px-4 pt-5">
+          <SheetTitle className="text-[17px] font-semibold">{t('group.members')} · {list.length}</SheetTitle>
+          <SheetDescription className="text-[13px]">{t('group.membersHint')}</SheetDescription>
+        </div>
+        <ul className="px-2">
+          {list.map((b) => (
+            <li key={b.id}>
+              <button onClick={() => openBot(b.id)} className="flex min-h-16 w-full items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-accent">
+                <BotAvatar role={b.role} seed={b.avatar.seed} shape={b.avatar.shape} mood={moodOf(b)} size={44} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[15px] font-medium">{b.name}</span>
+                    <Pill tone="neutral">{t(`role.${b.role}`)}</Pill>
+                  </div>
+                  <p className="truncate text-[13px] text-muted-foreground">
+                    {b.activity ?? t(`botStatus.${b.status}`)} · {b.engine}
+                  </p>
+                </div>
+                <StatusDot tone={botStatusTone[b.status]} pulse={b.status === 'working'} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      </SheetContent>
+    </Sheet>
+  )
+}
+
+/** Overlapping avatars for headers and list rows. */
+export function AvatarStack({ bots, size = 28, max = 4 }: { bots: Bot[]; size?: number; max?: number }) {
+  const shown = bots.slice(0, max)
+  return (
+    <span className="flex items-center">
+      {shown.map((b, i) => (
+        <span key={b.id} className="rounded-full ring-2 ring-background" style={{ marginLeft: i ? -size * 0.3 : 0 }}>
+          <BotAvatar role={b.role} seed={b.avatar.seed} shape={b.avatar.shape} mood={moodOf(b)} size={size} />
+        </span>
+      ))}
+      {bots.length > max && <span className="ml-1 text-xs text-muted-foreground tabular-nums">+{bots.length - max}</span>}
+    </span>
+  )
+}

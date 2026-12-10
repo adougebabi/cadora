@@ -1,0 +1,541 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link, useNavigate } from '@tanstack/react-router'
+import { toast } from 'sonner'
+import { ArrowDown, ArrowUp, Check, CheckCircle2, ChevronDown, CornerDownRight, ExternalLink, FileCheck2, FileText, ImageIcon, Link2, Loader2, Sparkles, X, XCircle } from 'lucide-react'
+import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+import { Pill, TimeAgo } from '@/components/common'
+import { BotAvatar, type AvatarMood } from '@/components/bot/avatar'
+import { ScreenshotThumb } from '@/components/task/screens'
+import { useAllBots, useDecide, useSend, useTaskAction } from '@/lib/queries'
+import { useUi } from '@/store/ui'
+import type { Author, Bot, DecisionCardMessage, DispatchMessage, Message, PrototypeCardMessage, ProgressMessage, ResultCardMessage, TextMessage } from '@/lib/types'
+
+// ---------- authors ----------
+
+export function moodOf(bot?: Bot): AvatarMood {
+  if (!bot) return 'idle'
+  if (bot.role === 'pm' && bot.status === 'working') return 'thinking'
+  return bot.status
+}
+
+function useBotLookup(projectId?: string) {
+  const bots = useAllBots()
+  const list = bots.data ?? []
+  const pm = list.find((b) => b.role === 'pm' && b.projectId === projectId)
+  return (author: Author | string): Bot | undefined => {
+    if (author === 'pm') return pm
+    if (author.startsWith('bot:')) return list.find((b) => b.id === author.slice(4))
+    return list.find((b) => b.id === author)
+  }
+}
+
+/** Avatar for any author; bots open their detail sheet when tapped. */
+export function AuthorAvatar({ author, bot, size = 32 }: { author: Author; bot?: Bot; size?: number }) {
+  const { t } = useTranslation()
+  const openBot = useUi((s) => s.openBot)
+  if (author === 'inbox') return <BotAvatar role="inbox" seed={9} shape="squircle" size={size} />
+  if (!bot) return <span className="inline-block rounded-full bg-muted" style={{ width: size, height: size }} />
+  return (
+    <button onClick={() => openBot(bot.id)} aria-label={t('bot.open', { name: bot.name })} className="rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+      <BotAvatar role={bot.role} seed={bot.avatar.seed} shape={bot.avatar.shape} mood={moodOf(bot)} size={size} />
+    </button>
+  )
+}
+
+function Mention({ bot, you }: { bot?: Bot; you?: boolean }) {
+  const { t } = useTranslation()
+  const openBot = useUi((s) => s.openBot)
+  if (you) return <span className="font-medium text-primary">@{t('chat.you')}</span>
+  if (!bot) return null
+  return (
+    <button onClick={() => openBot(bot.id)} className="font-medium text-primary hover:underline">
+      @{bot.name}
+    </button>
+  )
+}
+
+// ---------- list ----------
+
+function scrollParent(el: HTMLElement | null): HTMLElement {
+  for (let p = el?.parentElement; p; p = p.parentElement) {
+    const oy = getComputedStyle(p).overflowY
+    if ((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight) return p
+  }
+  return document.scrollingElement as HTMLElement
+}
+
+/**
+ * Follow new messages only while the reader is at the bottom (ui-spec I-10): within 24px counts as following;
+ * scrolling up stops following and shows a "back to bottom" button with the number of new messages.
+ */
+function useFollowBottom(anchor: React.RefObject<HTMLDivElement | null>, key: string, count: number, enabled: boolean) {
+  const following = useRef(true)
+  const seen = useRef(count)
+  const [unseen, setUnseen] = useState(0)
+  const [away, setAway] = useState(false)
+  useEffect(() => {
+    if (!enabled) return
+    const sc = scrollParent(anchor.current)
+    const target: HTMLElement | Window = sc === document.scrollingElement ? window : sc
+    let raf = 0
+    const onScroll = () => {
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(() => {
+        const atBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight <= 24
+        following.current = atBottom
+        setAway(!atBottom)
+        if (atBottom) setUnseen(0)
+      })
+    }
+    target.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      target.removeEventListener('scroll', onScroll)
+      cancelAnimationFrame(raf)
+    }
+  }, [anchor, enabled])
+  const toBottom = (behavior: ScrollBehavior) => {
+    const sc = scrollParent(anchor.current)
+    sc.scrollTo({ top: sc.scrollHeight, behavior })
+  }
+  useEffect(() => {
+    if (!enabled) return
+    if (following.current) toBottom('instant')
+    else setUnseen((n) => n + Math.max(0, count - seen.current))
+    seen.current = count
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, count, enabled])
+  const jump = () => {
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    toBottom(reduce ? 'instant' : 'smooth')
+    following.current = true
+    setUnseen(0)
+  }
+  return { away: enabled && away, unseen, jump }
+}
+
+export function MessageList({
+  messages,
+  projectId,
+  onTaskClick,
+  autoScroll = false,
+  jumpOffset = 'bottom-24',
+}: {
+  messages: Message[]
+  projectId?: string
+  onTaskClick?: (taskId: string) => void
+  autoScroll?: boolean
+  jumpOffset?: string
+}) {
+  const { t } = useTranslation()
+  const lookup = useBotLookup(projectId)
+  const end = useRef<HTMLDivElement>(null)
+  const last = messages[messages.length - 1]
+  const lastKey = last ? `${last.id}:${last.kind === 'progress' ? last.steps.findIndex((s) => s.state === 'active') + String(last.done) : ''}` : ''
+  const follow = useFollowBottom(end, lastKey, messages.length, autoScroll)
+
+  return (
+    <>
+    <ol role="log" className="space-y-1 px-3 py-4 lg:px-6" aria-live="polite">
+      {messages.map((m, i) => {
+        const prev = messages[i - 1]
+        const firstOfRun = !prev || prev.author !== m.author || prev.kind === 'event' || m.at - prev.at > 10 * 60_000
+        return (
+          <li key={m.id} className={cn(firstOfRun && i > 0 && 'pt-3')}>
+            <MessageRow message={m} bot={lookup(m.author)} lookup={lookup} showHead={firstOfRun} onTaskClick={onTaskClick} />
+          </li>
+        )
+      })}
+      <div ref={end} className="h-px [overflow-anchor:auto]" />
+    </ol>
+    {follow.away && (
+      <div className={cn('pointer-events-none sticky z-10 flex justify-center', jumpOffset)}>
+        <Button variant="outline" size="touch" onClick={follow.jump} className="pointer-events-auto rounded-full bg-popover shadow-[0_1px_2px_rgb(0_0_0/0.06),0_10px_26px_-6px_rgb(0_0_0/0.12)]">
+          <ArrowDown />
+          {follow.unseen > 0 ? t('chat.newMessages', { count: follow.unseen }) : t('chat.toBottom')}
+        </Button>
+      </div>
+    )}
+    </>
+  )
+}
+
+function MessageRow({ message: m, bot, lookup, showHead, onTaskClick }: { message: Message; bot?: Bot; lookup: (a: string) => Bot | undefined; showHead: boolean; onTaskClick?: (id: string) => void }) {
+  const { t } = useTranslation()
+  if (m.kind === 'event') {
+    return (
+      <div className="flex justify-center py-1">
+        <p className="max-w-[85%] text-center text-xs text-muted-foreground">
+          {m.text} · <TimeAgo at={m.at} />
+        </p>
+      </div>
+    )
+  }
+  if (m.author === 'user' && m.kind === 'text') {
+    const target = m.to ? lookup(m.to) : undefined
+    return (
+      <div className="flex justify-end">
+        <div className="max-w-[80%] rounded-2xl rounded-br-md bg-primary px-3.5 py-2 text-[15px] text-primary-foreground">
+          {target && <span className="mr-1 font-medium opacity-80">@{target.name}</span>}
+          {m.text}
+        </div>
+      </div>
+    )
+  }
+  const name = m.author === 'inbox' ? t('role.inbox') : bot?.name ?? ''
+  return (
+    <div className="flex gap-2.5">
+      <div className="w-8 shrink-0">{showHead && <AuthorAvatar author={m.author} bot={bot} />}</div>
+      <div className="min-w-0 max-w-[88%] flex-1 lg:max-w-xl">
+        {showHead && (
+          <div className="mb-1 flex items-baseline gap-2">
+            <span className="text-[13px] font-medium">{name}</span>
+            {bot && <span className="text-xs text-muted-foreground">{t(`role.${bot.role}`)}</span>}
+            <TimeAgo at={m.at} />
+          </div>
+        )}
+        {m.kind === 'text' && <TextBubble m={m} lookup={lookup} onTaskClick={onTaskClick} />}
+        {m.kind === 'dispatch' && <DispatchCard m={m} to={lookup(m.to)} onTaskClick={onTaskClick} />}
+        {m.kind === 'progress' && <ProgressLine m={m} />}
+        {m.kind === 'result' && <ResultCard m={m} onTaskClick={onTaskClick} />}
+        {m.kind === 'decision' && <DecisionCard m={m} />}
+        {m.kind === 'prototype' && <PrototypeCard m={m} onTaskClick={onTaskClick} />}
+      </div>
+    </div>
+  )
+}
+
+function TextBubble({ m, lookup, onTaskClick }: { m: TextMessage; lookup: (a: string) => Bot | undefined; onTaskClick?: (id: string) => void }) {
+  return (
+    <div className="inline-block max-w-full rounded-2xl rounded-tl-md border bg-card px-3.5 py-2 text-[15px]">
+      {m.to && (
+        <span className="mr-1">
+          <Mention bot={m.to === 'user' ? undefined : lookup(m.to)} you={m.to === 'user'} />
+        </span>
+      )}
+      {m.text}
+      {m.taskId && (
+        <span className="ml-1.5 align-middle">
+          <TaskRef id={m.taskId} onClick={onTaskClick} />
+        </span>
+      )}
+    </div>
+  )
+}
+
+// ---------- cards (frontend-spec §4.3) ----------
+
+function CardShell({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cn('overflow-hidden rounded-xl border bg-card', className)}>{children}</div>
+}
+
+function TaskRef({ id, onClick }: { id: string; onClick?: (id: string) => void }) {
+  return (
+    <button onClick={() => onClick?.(id)} className="rounded-sm font-mono text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
+      {id}
+    </button>
+  )
+}
+
+/** PM handing a task to a bot: an @mention plus the brief's summary, like a message in a work group. */
+function DispatchCard({ m, to, onTaskClick }: { m: DispatchMessage; to?: Bot; onTaskClick?: (id: string) => void }) {
+  const { t } = useTranslation()
+  return (
+    <CardShell>
+      <div className="space-y-1.5 p-3">
+        <p className="text-[15px]">
+          <Mention bot={to} /> {m.rework ? t('chat.dispatchRework', { task: m.taskId }) : t('chat.dispatch', { task: m.taskId })}
+        </p>
+        <p className="text-[15px] font-medium">{m.title}</p>
+        <p className="text-[13px] text-muted-foreground">{m.note}</p>
+      </div>
+      <button onClick={() => onTaskClick?.(m.taskId)} className="mx-1.5 mb-1.5 flex w-[calc(100%-0.75rem)] items-center gap-2 rounded-lg bg-muted px-3 py-2.5 text-left text-[13px] text-muted-foreground outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent">
+        <FileText className="size-4" />
+        <span className="flex-1">{t('chat.brief', { count: m.criteria })}</span>
+        <span className="font-mono text-xs">{m.taskId}</span>
+      </button>
+    </CardShell>
+  )
+}
+
+/** Compact live progress (one line), tap to see the steps. */
+function ProgressLine({ m }: { m: ProgressMessage }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const active = m.steps.find((s) => s.state === 'active')
+  const doneCount = m.steps.filter((s) => s.state === 'done').length
+  return (
+    <div className="inline-block max-w-full rounded-2xl rounded-tl-md border bg-card">
+      <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex min-h-11 w-full items-center gap-2 px-3.5 py-2 text-left text-[15px] outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+        {m.done ? <CheckCircle2 className="size-4 shrink-0 text-success" /> : <Loader2 className="size-4 shrink-0 animate-spin text-info" />}
+        <span className={cn('min-w-0 flex-1', !m.done && 'text-muted-foreground')}>{m.done ? m.summary : `${active?.label ?? ''}…`}</span>
+        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+          {doneCount}/{m.steps.length}
+        </span>
+        <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground transition-transform duration-150', open && 'rotate-180')} />
+      </button>
+      {open && (
+        <ol className="space-y-1.5 px-3.5 pt-0.5 pb-3" aria-label={t('chat.steps')}>
+          {m.steps.map((s) => (
+            <li key={s.label} className="flex items-center gap-2 text-[13px]">
+              {s.state === 'done' ? <Check className="size-3.5 text-success" /> : s.state === 'active' ? <Loader2 className="size-3.5 animate-spin text-info" /> : <span className="mx-[3px] size-2 rounded-full border border-muted-foreground/50" />}
+              <span className={s.state === 'todo' ? 'text-muted-foreground' : undefined}>{s.label}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  )
+}
+
+function ResultCard({ m, onTaskClick }: { m: ResultCardMessage; onTaskClick?: (id: string) => void }) {
+  const { t } = useTranslation()
+  const act = useTaskAction()
+  const [done, setDone] = useState<string | null>(null)
+  const outcomeIcon =
+    m.outcome === 'pass' ? <CheckCircle2 className="size-4 text-success" /> : m.outcome === 'fail' ? <XCircle className="size-4 text-destructive" /> : null
+  const run = (id: string) => {
+    act.mutate(
+      { taskId: m.taskId, action: id },
+      {
+        onSuccess: () => {
+          setDone(id)
+          if (id === 'merge') toast.success(t('toast.merged', { task: m.taskId }))
+          else toast(t('toast.done'))
+        },
+      },
+    )
+  }
+  return (
+    <CardShell>
+      <div className="space-y-1.5 p-3">
+        <div className="flex items-center gap-2">
+          <TaskRef id={m.taskId} onClick={onTaskClick} />
+          {m.phase !== 'result' && <Pill tone="neutral">{m.phase === 'ack' ? '收到' : '进度'}</Pill>}
+        </div>
+        <div className="flex items-start gap-1.5 text-[15px] font-medium">
+          {outcomeIcon && <span className="mt-0.5">{outcomeIcon}</span>}
+          <span>{m.headline}</span>
+        </div>
+        {m.detail && <p className="text-[13px] text-muted-foreground">{m.detail}</p>}
+      </div>
+      {m.evidence && (
+        <div className="flex gap-2 overflow-x-auto px-3 pb-3 no-scrollbar">
+          {m.evidence.map((e) =>
+            e.kind === 'screenshot' ? (
+              <button key={e.label} onClick={() => onTaskClick?.(m.taskId)} className="shrink-0 text-left">
+                <ScreenshotThumb variant={m.outcome === 'fail' ? 'fail' : 'impl'} className="h-24 w-14" />
+                <span className="mt-1 block text-[11px] text-muted-foreground">{e.label}</span>
+              </button>
+            ) : (
+              <button key={e.label} onClick={() => onTaskClick?.(m.taskId)} className="flex h-9 shrink-0 items-center gap-1.5 self-start rounded-md border px-2.5 text-xs">
+                {e.kind === 'checks' ? <FileCheck2 className="size-3.5" /> : <Link2 className="size-3.5" />}
+                {e.label}
+              </button>
+            ),
+          )}
+        </div>
+      )}
+      {m.actions && !done && (
+        <div className="flex gap-2 px-2 pb-2">
+          {m.actions.map((a) => (
+            <Button key={a.id} variant={a.primary ? 'default' : 'outline'} size="touch" className="flex-1" disabled={act.isPending} onClick={() => run(a.id)}>
+              {a.label}
+            </Button>
+          ))}
+        </div>
+      )}
+      {done && <div className="px-3 pb-3 text-[13px] text-muted-foreground">{t('toast.done')}</div>}
+    </CardShell>
+  )
+}
+
+function DecisionCard({ m }: { m: DecisionCardMessage }) {
+  const { t } = useTranslation()
+  const decide = useDecide()
+  return (
+    <CardShell className="border-warning/40">
+      <div className="space-y-1 p-3">
+        <Pill tone="warning">待决策</Pill>
+        <p className="pt-1 text-[15px] font-medium">{m.question}</p>
+      </div>
+      <div className="space-y-2 px-3 pb-3">
+        {m.options.map((o) => {
+          const isChosen = m.chosen === o.id
+          return (
+            <button
+              key={o.id}
+              disabled={!!m.chosen || decide.isPending}
+              onClick={() => decide.mutate({ decisionId: m.decisionId, optionId: o.id }, { onSuccess: () => toast.success(t('toast.chosen', { option: o.label })) })}
+              className={cn(
+                'w-full rounded-lg border p-3 text-left transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
+                !m.chosen && 'hover:bg-accent active:bg-accent',
+                o.recommended && !m.chosen && 'border-primary/50 bg-primary/5',
+                isChosen && 'border-success/50 bg-success/8',
+                m.chosen && !isChosen && 'opacity-50',
+              )}
+            >
+              <div className="flex items-center gap-2">
+                <span className="text-[15px] font-medium">{o.label}</span>
+                {o.recommended && (
+                  <Pill tone="primary">
+                    <Sparkles className="size-3" />
+                    {t('chat.recommended')}
+                  </Pill>
+                )}
+                {isChosen && <Pill tone="success">{t('chat.chosen')}</Pill>}
+              </div>
+              <p className="mt-0.5 text-[13px] text-muted-foreground">{o.detail}</p>
+            </button>
+          )
+        })}
+      </div>
+    </CardShell>
+  )
+}
+
+function PrototypeCard({ m, onTaskClick }: { m: PrototypeCardMessage; onTaskClick?: (id: string) => void }) {
+  const { t } = useTranslation()
+  const act = useTaskAction()
+  const navigate = useNavigate()
+  return (
+    <CardShell>
+      <div className="flex gap-3 p-3">
+        <Link to="/proto/$protoId" params={{ protoId: m.prototypeId }} className="shrink-0" aria-label={t('chat.viewPrototype')}>
+          <ScreenshotThumb variant="proto" className="h-28 w-16" />
+        </Link>
+        <div className="min-w-0 space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <TaskRef id={m.taskId} onClick={onTaskClick} />
+            <Pill tone={m.state === 'approved' ? 'success' : 'warning'}>
+              <ImageIcon className="size-3" />
+              {m.state === 'approved' ? t('chat.approved') : t('chat.version', { v: m.version })}
+            </Pill>
+          </div>
+          <p className="text-[15px]">{m.note}</p>
+        </div>
+      </div>
+      <div className="flex gap-2 px-2 pb-2">
+        <Button variant="outline" size="touch" className="flex-1" onClick={() => navigate({ to: '/proto/$protoId', params: { protoId: m.prototypeId } })}>
+          <ExternalLink />
+          {t('chat.viewPrototype')}
+        </Button>
+        {m.state === 'draft' && (
+          <Button size="touch" className="flex-1" disabled={act.isPending} onClick={() => act.mutate({ taskId: m.taskId, action: 'approve' }, { onSuccess: () => toast.success(t('toast.approved', { task: m.taskId })) })}>
+            {t('chat.approve')}
+          </Button>
+        )}
+      </div>
+    </CardShell>
+  )
+}
+
+// ---------- activity bar: who is working right now ----------
+
+export function ActivityBar({ bots, onTaskClick }: { bots: Bot[]; onTaskClick?: (id: string) => void }) {
+  const { t } = useTranslation()
+  const busy = bots.filter((b) => b.activity && (b.status === 'working' || b.status === 'stuck' || b.status === 'waiting'))
+  if (busy.length === 0) return null
+  return (
+    <div aria-label={t('chat.activity')} className="flex gap-2 overflow-x-auto border-t bg-background/95 px-3 py-2 no-scrollbar lg:px-6">
+      {busy.map((b) => (
+        <button
+          key={b.id}
+          onClick={() => b.currentTaskId && onTaskClick?.(b.currentTaskId)}
+          className={cn('flex h-9 shrink-0 items-center gap-2 rounded-full border bg-card pr-3 pl-1 text-[13px] outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50', b.status === 'stuck' && 'border-destructive/40')}
+        >
+          <BotAvatar role={b.role} seed={b.avatar.seed} shape={b.avatar.shape} mood={moodOf(b)} size={28} />
+          <span className="font-medium">{b.name}</span>
+          <span className="text-muted-foreground">{b.activity}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+// ---------- composer ----------
+
+export function Composer({ conversationId, placeholder, bots, top }: { conversationId: string; placeholder: string; bots?: Bot[]; top?: ReactNode }) {
+  const { t } = useTranslation()
+  const draft = useUi((s) => s.drafts[conversationId] ?? '')
+  const setDraft = useUi((s) => s.setDraft)
+  const [to, setTo] = useState<string | undefined>()
+  const [picking, setPicking] = useState(false)
+  const send = useSend()
+  const target = bots?.find((b) => b.id === to)
+  const submit = () => {
+    const text = draft.trim()
+    if (!text) return
+    send.mutate({ conversationId, text, to }, { onSuccess: () => setDraft(conversationId, '') })
+  }
+  const mentionable = bots?.filter((b) => b.role !== 'pm') ?? []
+  // Phones: the keyboard's return key makes a new line, the button sends (ui-spec F-06).
+  const coarse = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches
+  return (
+    <div className="pb-safe sticky bottom-0 z-10 bg-background/95 backdrop-blur">
+      {top}
+      {picking && mentionable.length > 0 && (
+        <ul className="flex gap-2 overflow-x-auto border-t px-3 py-2 no-scrollbar lg:px-6" aria-label={t('chat.mentionPick')}>
+          {mentionable.map((b) => (
+            <li key={b.id}>
+              <button
+                onClick={() => {
+                  setTo(b.id)
+                  setPicking(false)
+                }}
+                className="flex h-11 shrink-0 items-center gap-2 rounded-full border bg-card pr-3 pl-1.5 text-[13px] hover:bg-accent"
+              >
+                <BotAvatar role={b.role} seed={b.avatar.seed} shape={b.avatar.shape} mood={moodOf(b)} size={30} />
+                {b.name}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form
+        className="border-t"
+        onSubmit={(e) => {
+          e.preventDefault()
+          submit()
+        }}
+      >
+        {target && (
+          <div className="flex items-center gap-2 px-3 pt-2 text-[13px] lg:px-6">
+            <CornerDownRight className="size-4 text-muted-foreground" />
+            <span>
+              {t('chat.toBot')} <span className="font-medium text-primary">@{target.name}</span>
+            </span>
+            <button type="button" onClick={() => setTo(undefined)} aria-label={t('chat.clearMention')} className="ml-auto flex size-8 items-center justify-center rounded-full hover:bg-accent">
+              <X className="size-4" />
+            </button>
+          </div>
+        )}
+        <div className="flex items-end gap-2 p-2 lg:px-6 lg:py-3">
+          {mentionable.length > 0 && (
+            <Button type="button" variant="ghost" size="icon-touch" aria-label={t('chat.mention')} aria-expanded={picking} onClick={() => setPicking((v) => !v)} className="text-[17px] font-semibold text-muted-foreground">
+              @
+            </Button>
+          )}
+          <textarea
+            rows={1}
+            value={draft}
+            onChange={(e) => setDraft(conversationId, e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229 && !coarse) {
+                e.preventDefault()
+                submit()
+              }
+            }}
+            placeholder={target ? t('chat.placeholderBot', { name: target.name }) : placeholder}
+            aria-label={placeholder}
+            className="max-h-32 min-h-11 flex-1 resize-none rounded-2xl border bg-card px-4 py-2.5 leading-normal outline-none [field-sizing:content] placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+          />
+          <Button type="submit" size="icon-touch" className="rounded-full" aria-label={t('chat.send')} disabled={!draft.trim() || send.isPending}>
+            <ArrowUp />
+          </Button>
+        </div>
+      </form>
+    </div>
+  )
+}

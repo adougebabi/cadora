@@ -1,0 +1,158 @@
+import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useParams } from '@tanstack/react-router'
+import { toast } from 'sonner'
+import { Minus, Plus, Server } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Switch } from '@/components/ui/switch'
+import { Skeleton } from '@/components/ui/skeleton'
+import { EmptyState, PageHeader, Pill, QueryView, Section, Segmented } from '@/components/common'
+import { BotAvatar } from '@/components/bot/avatar'
+import { moodOf } from '@/components/chat'
+import { useUi } from '@/store/ui'
+import { useBots, useProject, useSaveSettings, useSpaces } from '@/lib/queries'
+import type { Project, ProjectSettings } from '@/lib/types'
+
+export default function ProjectSettingsPage() {
+  const { t } = useTranslation()
+  const { pid } = useParams({ from: '/p/$pid/settings' })
+  const project = useProject(pid)
+  return (
+    <div className="min-h-svh pb-10">
+      <PageHeader back title={t('settings.project')} subtitle={project.data?.name} />
+      <QueryView
+        query={project}
+        loading={<div className="space-y-3 p-4">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-24 w-full rounded-xl" />)}</div>}
+        empty={<EmptyState title="—" />}
+      >
+        {(p) => <SettingsBody project={p!} />}
+      </QueryView>
+    </div>
+  )
+}
+
+function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <div className="flex min-h-14 items-center gap-3 px-3 py-2.5">
+      <div className="min-w-0 flex-1">
+        <p className="text-[15px]">{label}</p>
+        {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+      </div>
+      <div className="shrink-0">{children}</div>
+    </div>
+  )
+}
+
+function Stepper({ value, onChange, min = 1, max = 10, label }: { value: number; onChange: (v: number) => void; min?: number; max?: number; label: string }) {
+  return (
+    <div className="flex items-center gap-1" role="group" aria-label={label}>
+      <Button variant="outline" size="icon-touch" aria-label="减少" disabled={value <= min} onClick={() => onChange(value - 1)}><Minus /></Button>
+      <span className="w-8 text-center text-[15px] tabular-nums">{value}</span>
+      <Button variant="outline" size="icon-touch" aria-label="增加" disabled={value >= max} onClick={() => onChange(value + 1)}><Plus /></Button>
+    </div>
+  )
+}
+
+function SettingsBody({ project }: { project: Project }) {
+  const { t } = useTranslation()
+  const bots = useBots(project.id)
+  const spaces = useSpaces()
+  const save = useSaveSettings(project.id)
+  const openBot = useUi((s) => s.openBot)
+  const s = project.settings
+  const set = (patch: Partial<ProjectSettings>) => save.mutate(patch, { onSuccess: () => toast(t('settings.saved')) })
+  const spaceName = (id: string) => spaces.data?.find((x) => x.id === id)?.name ?? id
+  const toggleSpace = (key: 'devSpaces' | 'verifySpaces', id: string) =>
+    set({ [key]: s[key].includes(id) ? s[key].filter((x) => x !== id) : [...s[key], id] })
+
+  return (
+    <div className="mx-auto max-w-2xl space-y-6 px-3 py-4 lg:px-6">
+      <Section title={t('settings.bots')} action={<Button variant="ghost" size="touch" onClick={() => toast('演示：添加 bot 的表单还没做')}><Plus />{t('settings.addBot')}</Button>}>
+        <QueryView query={bots} empty={<EmptyState title="—" />}>
+          {(list) => (
+            <ul className="rounded-xl border bg-card p-1">
+              {list.map((b) => (
+                <li key={b.id} className="flex min-h-14 items-center gap-3 px-3 py-2.5">
+                  <button onClick={() => openBot(b.id)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+                  <BotAvatar role={b.role} seed={b.avatar.seed} shape={b.avatar.shape} mood={moodOf(b)} size={36} />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[15px]">{b.name}</p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {b.engine}{b.model ? ` · ${b.model}` : ''}{b.spaceId ? ` · ${spaceName(b.spaceId)}` : ''}
+                    </p>
+                  </div>
+                  </button>
+                  <Switch checked={b.enabled} aria-label={`${b.name} 启用`} onCheckedChange={() => openBot(b.id)} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </QueryView>
+      </Section>
+
+      <Section title={t('settings.spaceAssign')}>
+        <div className="rounded-xl border bg-card p-1">
+          {(['devSpaces', 'verifySpaces'] as const).map((key) => (
+            <div key={key} className="space-y-2 p-3">
+              <p className="text-[15px]">{key === 'devSpaces' ? t('settings.devSpaces') : t('settings.verifySpaces')}</p>
+              <div className="flex flex-wrap gap-2">
+                {spaces.data?.map((sp) => {
+                  const on = s[key].includes(sp.id)
+                  return (
+                    <button
+                      key={sp.id}
+                      aria-pressed={on}
+                      onClick={() => toggleSpace(key, sp.id)}
+                      className={on ? 'inline-flex h-11 items-center gap-1.5 rounded-lg border border-primary bg-primary/10 px-3 text-[13px] font-medium text-primary' : 'inline-flex h-11 items-center gap-1.5 rounded-lg border px-3 text-[13px] text-muted-foreground hover:bg-accent'}
+                    >
+                      <Server className="size-4" />
+                      {sp.name}
+                      {sp.state !== 'online' && <span className="text-xs">（{t(`spaceState.${sp.state}`)}）</span>}
+                    </button>
+                  )
+                })}
+              </div>
+              {key === 'verifySpaces' && s.verifySpaces.length === 0 && <Pill tone="neutral">{t('settings.sameAsDev')}</Pill>}
+            </div>
+          ))}
+        </div>
+      </Section>
+
+      <Section title={t('settings.flow')}>
+        <div className="rounded-xl border bg-card p-1">
+          <Row label={t('settings.designStage')} hint={t('settings.designStageHint')}>
+            <Switch checked={s.designStage} aria-label={t('settings.designStage')} onCheckedChange={(v) => set({ designStage: v })} />
+          </Row>
+          <Row label={t('settings.mergeMode')}>
+            <Segmented label={t('settings.mergeMode')} value={s.mergeMode} onChange={(v) => set({ mergeMode: v })} options={[{ value: 'pr', label: t('settings.mergePr') }, { value: 'direct', label: t('settings.mergeDirect') }]} />
+          </Row>
+          <Row label={t('settings.autoMerge')} hint={t('settings.autoMergeHint')}>
+            <Switch checked={s.autoMerge} aria-label={t('settings.autoMerge')} onCheckedChange={(v) => set({ autoMerge: v })} />
+          </Row>
+          <Row label={t('settings.reworkCap')} hint={t('settings.reworkCapHint')}>
+            <Stepper label={t('settings.reworkCap')} value={s.reworkCap} onChange={(v) => set({ reworkCap: v })} />
+          </Row>
+          <Row label={t('settings.humanWip')} hint={t('settings.humanWipHint')}>
+            <Stepper label={t('settings.humanWip')} value={s.humanWipCap} onChange={(v) => set({ humanWipCap: v })} />
+          </Row>
+          <div className="space-y-2 p-3">
+            <p className="text-[15px]">{t('settings.approvalTimeout')}</p>
+            <Segmented
+              label={t('settings.approvalTimeout')}
+              value={s.approvalTimeout}
+              onChange={(v) => set({ approvalTimeout: v })}
+              options={[
+                { value: 'wait', label: t('settings.timeoutWait') },
+                { value: 'recommended', label: t('settings.timeoutRecommended') },
+                { value: 'cancel', label: t('settings.timeoutCancel') },
+              ]}
+            />
+          </div>
+          <Row label={t('settings.budget')}>
+            <span className="text-[15px] tabular-nums">¥{s.dailyBudget}</span>
+          </Row>
+        </div>
+      </Section>
+    </div>
+  )
+}

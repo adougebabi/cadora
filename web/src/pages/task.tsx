@@ -1,0 +1,179 @@
+import { useTranslation } from 'react-i18next'
+import { Link, useParams } from '@tanstack/react-router'
+import { toast } from 'sonner'
+import { CircleAlert, ExternalLink, MoreHorizontal, NotebookPen } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, TaskStateBadge, TimeAgo } from '@/components/common'
+import { BranchLabel, CriteriaList } from '@/components/task'
+import { ScreenshotThumb } from '@/components/task/screens'
+import { useBots, useRuns, useSpaces, useTask, useTaskAction } from '@/lib/queries'
+import type { Run, Task } from '@/lib/types'
+import type { Tone } from '@/lib/status'
+
+const runTone: Record<Run['state'], Tone> = { running: 'info', succeeded: 'neutral', failed: 'destructive', lost: 'warning', suspended: 'warning' }
+
+export default function TaskPage() {
+  const { t } = useTranslation()
+  const { pid, tid } = useParams({ from: '/p/$pid/task/$tid' })
+  const task = useTask(tid)
+  return (
+    <div className="min-h-svh pb-24">
+      <PageHeader back title={tid} subtitle={task.data?.title} actions={task.data && <TaskMenu task={task.data} />} />
+      <QueryView
+        query={task}
+        loading={
+          <div className="space-y-3 p-4">
+            <Skeleton className="h-6 w-2/3" />
+            <Skeleton className="h-24 w-full rounded-xl" />
+            <Skeleton className="h-40 w-full rounded-xl" />
+          </div>
+        }
+        empty={<EmptyState title={t('task.notFound')} />}
+      >
+        {(data) => <TaskBody task={data!} pid={pid} />}
+      </QueryView>
+    </div>
+  )
+}
+
+function TaskMenu({ task }: { task: Task }) {
+  const { t } = useTranslation()
+  const act = useTaskAction()
+  const items = ['retry', 'skip', 'reassign', 'cancel'] as const
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Button variant="ghost" size="icon-touch" aria-label="更多操作" />}>
+        <MoreHorizontal />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {items.map((a) => (
+          <DropdownMenuItem key={a} className="min-h-11" variant={a === 'cancel' ? 'destructive' : 'default'} onClick={() => act.mutate({ taskId: task.id, action: a }, { onSuccess: () => toast(t('toast.done')) })}>
+            {t(`task.actions.${a}`)}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+function TaskBody({ task, pid }: { task: Task; pid: string }) {
+  const { t } = useTranslation()
+  const runs = useRuns(task.id)
+  const bots = useBots(pid)
+  const spaces = useSpaces()
+  const act = useTaskAction()
+  const bot = bots.data?.find((b) => b.id === task.botId)
+  const hasCompare = task.state === 'awaiting_merge' || task.state === 'done' || task.state === 'integrating'
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-6 px-3 py-4 lg:px-6">
+      <div className="space-y-2">
+        <h2 className="text-[20px] leading-snug font-semibold">{task.title}</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <TaskStateBadge state={task.state} />
+          {bot && <span className="text-[13px] text-muted-foreground">{bot.name} · {bot.engine}</span>}
+          {task.branch && <BranchLabel branch={task.branch} />}
+          {task.reworkCount > 0 && <Pill tone="warning">{t('task.rework', { count: task.reworkCount })}</Pill>}
+        </div>
+        {task.parkedReason && (
+          <p className="flex items-start gap-1.5 rounded-lg bg-warning/10 p-3 text-[13px] text-warning">
+            <CircleAlert className="mt-0.5 size-4 shrink-0" />
+            {task.parkedReason}
+          </p>
+        )}
+        {task.summary && <p className="text-[15px]">{task.summary}</p>}
+      </div>
+
+      <Section title={t('task.criteria')}>
+        <CriteriaList criteria={task.criteria} />
+      </Section>
+
+      {hasCompare && (
+        <Section title={t('task.compare')}>
+          <div className="grid grid-cols-2 justify-items-center gap-3 rounded-xl border bg-card p-3">
+            <figure className="w-full max-w-36 space-y-1.5">
+              <ScreenshotThumb variant="proto" className="aspect-[6/11] w-full" />
+              <figcaption className="text-center text-xs text-muted-foreground">{t('task.prototype')} · 375px</figcaption>
+            </figure>
+            <figure className="w-full max-w-36 space-y-1.5">
+              <ScreenshotThumb variant="impl" className="aspect-[6/11] w-full" />
+              <figcaption className="text-center text-xs text-muted-foreground">{t('task.implementation')} · 375px</figcaption>
+            </figure>
+          </div>
+        </Section>
+      )}
+
+      {task.prototypeId && (
+        <Button variant="outline" size="touch" className="w-full" render={<Link to="/proto/$protoId" params={{ protoId: task.prototypeId }} />}>
+          <ExternalLink />
+          {t('chat.viewPrototype')}
+        </Button>
+      )}
+
+      {task.flags.length > 0 && (
+        <Section title={t('task.flags')}>
+          <ul className="space-y-2">
+            {task.flags.map((f) => (
+              <li key={f} className="flex items-start gap-2 rounded-lg border bg-card p-3 text-[13px]">
+                <NotebookPen className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                {f}
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+
+      {task.deps.length > 0 && (
+        <Section title={t('task.deps')}>
+          <div className="flex gap-2">
+            {task.deps.map((d) => (
+              <Link key={d} to="/p/$pid/task/$tid" params={{ pid, tid: d }} className="rounded-md border bg-card px-3 py-2 font-mono text-[13px] hover:bg-accent">
+                {d}
+              </Link>
+            ))}
+          </div>
+        </Section>
+      )}
+
+      <Section title={t('task.runs')}>
+        <QueryView query={runs} loading={<Skeleton className="h-20 w-full rounded-xl" />} empty={<p className="px-1 text-[13px] text-muted-foreground">—</p>}>
+          {(list) => (
+            <ol className="space-y-4 rounded-xl border bg-card p-4">
+              {list.map((r) => (
+                <li key={r.id} className="flex gap-3">
+                  <div className="pt-1.5"><StatusDot tone={runTone[r.state]} pulse={r.state === 'running'} /></div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="text-[15px] font-medium">{t(`role.${r.kind === 'verify' ? 'verify' : r.kind === 'design' ? 'design' : 'dev'}`)}</span>
+                      {r.state === 'succeeded' ? <span className="text-xs text-muted-foreground">{t('run.succeeded')}</span> : <Pill tone={runTone[r.state]}>{t(`run.${r.state}`)}</Pill>}
+                      <span className="text-xs text-muted-foreground">
+                        {r.engine} @ {spaces.data?.find((s) => s.id === r.spaceId)?.name} · {t('task.minutes', { count: r.minutes })}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[13px] text-muted-foreground">{r.summary}</p>
+                  </div>
+                  <TimeAgo at={r.startedAt} className="shrink-0" />
+                </li>
+              ))}
+            </ol>
+          )}
+        </QueryView>
+      </Section>
+
+      {task.state === 'awaiting_merge' && (
+        <div className="pb-safe fixed inset-x-0 bottom-0 z-20 border-t bg-background/95 p-3 backdrop-blur lg:static lg:border-0 lg:bg-transparent lg:p-0">
+          <div className="mx-auto flex max-w-3xl gap-2">
+            <Button variant="outline" size="touch" className="flex-1" disabled={act.isPending} onClick={() => act.mutate({ taskId: task.id, action: 'back' }, { onSuccess: () => toast(t('toast.done')) })}>
+              {t('task.actions.back')}
+            </Button>
+            <Button size="touch" className="flex-[2]" disabled={act.isPending} onClick={() => act.mutate({ taskId: task.id, action: 'merge' }, { onSuccess: () => toast.success(t('toast.merged', { task: task.id })) })}>
+              {t('task.actions.merge')}
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
