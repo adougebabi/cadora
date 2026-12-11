@@ -114,6 +114,12 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) store.
 	if err := n.fetchFiles(ctx, &spec, rep); err != nil {
 		return failed("%v", err)
 	}
+	// The project's own preparation (prepare.yaml) runs before the engine, in the working directory.
+	if msg := n.runPrepare(ctx, spec, work, rep); msg != "" {
+		return failed("%s", msg)
+	} else if ctx.Err() != nil {
+		return store.RunResult{}
+	}
 
 	rep.activity("开工")
 	res, quotaReset, runErr := n.runEngine(ctx, eng, spec, work, spec.Brief, nil, rep)

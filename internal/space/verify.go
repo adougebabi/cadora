@@ -213,16 +213,35 @@ func (e *verifyEnv) stop() {
 
 // shell runs one command in its own process group, with a timeout, keeping the output's tail.
 func (e *verifyEnv) shell(ctx context.Context, command string, timeout time.Duration, rep *reporter) (ok bool, tail string, err error) {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	r, err := runShell(ctx, e.work, e.expand(command), e.environ(), timeout, rep)
+	if err != nil {
+		return false, r.tail, err
+	}
+	if r.timedOut {
+		return false, r.tail + fmt.Sprintf("\n（超过 %v 没跑完，已停止）", timeout), nil
+	}
+	return r.exit == 0, r.tail, nil
+}
+
+type shellResult struct {
+	tail     string // last lines of output
+	exit     int    // exit code (-1 when killed by a signal)
+	timedOut bool
+}
+
+// runShell runs one command with sh -c in dir, in its own process group, killed after timeout. Every output
+// line goes to the run log. err is only for a command that could not start or a canceled run.
+func runShell(parent context.Context, dir, command string, env []string, timeout time.Duration, rep *reporter) (shellResult, error) {
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
-	cmd := exec.Command("sh", "-c", e.expand(command))
-	cmd.Dir = e.work
-	cmd.Env = e.environ()
+	cmd := exec.Command("sh", "-c", command)
+	cmd.Dir = dir
+	cmd.Env = env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	out := &lineTail{max: 40, rep: rep}
 	cmd.Stdout, cmd.Stderr = out, out
 	if err := cmd.Start(); err != nil {
-		return false, "", err
+		return shellResult{exit: -1}, err
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
@@ -232,19 +251,19 @@ func (e *verifyEnv) shell(ctx context.Context, command string, timeout time.Dura
 		if werr != nil {
 			var ee *exec.ExitError
 			if errors.As(werr, &ee) {
-				return false, out.String(), nil
+				return shellResult{tail: out.String(), exit: ee.ExitCode()}, nil
 			}
-			return false, out.String(), werr
+			return shellResult{tail: out.String(), exit: -1}, werr
 		}
-		return true, out.String(), nil
+		return shellResult{tail: out.String()}, nil
 	case <-ctx.Done():
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		<-done
 		out.flush()
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return false, out.String() + fmt.Sprintf("\n（超过 %v 没跑完，已停止）", timeout), nil
+		if parent.Err() == nil {
+			return shellResult{tail: out.String(), exit: -1, timedOut: true}, nil
 		}
-		return false, out.String(), ctx.Err()
+		return shellResult{tail: out.String(), exit: -1}, parent.Err()
 	}
 }
 

@@ -106,6 +106,7 @@ web/                  React + Vite 的 PWA（技术栈见 §11.1）
   decisions/*.md          决策：选了什么、否了什么、为什么
   rules/*.md              纠偏规则（来自复盘）
   recipes/verify.yaml     验收配方（§6）
+  recipes/prepare.yaml    开发运行的准备步骤（§5.2）
   recipes/env/<profile>.yaml   空间环境配方（按空间的 profile 区分，不含密钥）
 ```
 
@@ -256,6 +257,8 @@ queued → assigned(space) → running → succeeded | failed | lost | suspended
    - 在 `base_sha` 上建一个 worktree，切到任务分支。
    - 运行目录放在 `<数据目录>/runs/<id>/`，里面有 `brief.md`、`result.json` 和 `artifacts/`，不放进 worktree。
 2. **环境**：执行环境配方里的 setup 步骤。配方的哈希没变，就跳过已经做过的步骤。
+   - 开发运行：仓库里有 `.cadora/recipes/prepare.yaml`（格式同验收配方的 `setup`，可加 `timeout` 单步秒数、默认 900，和 `env`）时，启动引擎前在工作目录里按顺序执行。每条命令、输出和环境变量都写进运行日志；某步失败（退出码非 0、超时、启动不了）整次运行失败，结论里写明是哪条命令、为什么。
+   - 复用上次的工作目录时，`prepare.yaml` 和所有已提交的锁文件（`package-lock.json`、`pnpm-lock.yaml`、`go.sum` 等）都没变就跳过；上次没准备成功或有变化就重跑。指纹记在 `reuse.json` 的 `prepared` 里。
 3. **隔离**：
    - 每次运行单独一个进程组。
    - Linux 上用 `systemd-run --user --scope -p MemoryMax=…` 限制内存（没有 systemd 时退回成只用进程组）。
