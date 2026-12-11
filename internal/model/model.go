@@ -130,7 +130,13 @@ type Task struct {
 	Size string `json:"size"`
 	// QueuePos is the task's place in the project's queue, from 1 (runs first); 0 once done or canceled.
 	QueuePos int `json:"queuePos"`
+	// Labels sort tasks by what kind of work they are: one of PresetLabels or anything the person types.
+	// Always an array (empty when the task has none).
+	Labels []string `json:"labels"`
 }
+
+// PresetLabels are the labels offered when a task is created or edited; others may be typed in.
+var PresetLabels = []string{"bug", "优化", "新功能", "体验", "技术债"}
 
 type Run struct {
 	ID        string   `json:"id"`
