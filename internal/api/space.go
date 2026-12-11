@@ -54,6 +54,9 @@ func (s *Server) spaceAuth(fn spaceHandler) http.Handler {
 // errWritten tells spaceAuth the handler already wrote the response (file downloads).
 var errWritten = errors.New("response written")
 
+// SlotsHeader carries the space's current slot count on every /space/v1/next answer.
+const SlotsHeader = "X-Cadora-Slots"
+
 // NextPoll is how long /space/v1/next waits for work before answering 204.
 var NextPoll = 25 * time.Second
 
@@ -118,14 +121,19 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 		}
 		return map[string]bool{"ok": true}, s.Store.SaveKnowledge(id, r.PathValue("p"), in.SHA, in.Files, in.Unchanged)
 	}))
-	mux.Handle("POST /space/v1/next", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
+	mux.Handle("POST /space/v1/next", s.spaceAuth(func(w http.ResponseWriter, r *http.Request, id string) (any, error) {
 		ctx, cancel := context.WithTimeout(r.Context(), NextPoll)
 		defer cancel()
 		tick := time.NewTicker(time.Second)
 		defer tick.Stop()
+		// Every answer carries the space's slot count, so a change made in the app reaches the space at
+		// its next poll (not only at its next hello). A change during the wait ends the wait early.
+		slots := s.Store.SpaceSlots(id)
 		for {
 			spec, err := s.Store.NextRun(id)
-			if err != nil || spec != nil {
+			now := s.Store.SpaceSlots(id)
+			w.Header().Set(SlotsHeader, strconv.Itoa(now))
+			if err != nil || spec != nil || now != slots {
 				return spec, err
 			}
 			select {

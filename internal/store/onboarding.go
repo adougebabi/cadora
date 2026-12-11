@@ -467,7 +467,15 @@ func SlotLimits(d Detected) (maxSlots, recommended int) {
 	return maxSlots, max(1, min(recommended, maxSlots))
 }
 
-// SetSlots changes how many runs a space takes at once. The space hears it at its next hello.
+// SpaceSlots is how many runs a space may take at once now (0 when the space is unknown).
+func (s *Store) SpaceSlots(spaceID string) int {
+	var slots int
+	s.db.QueryRow("SELECT slots FROM spaces WHERE id=?", spaceID).Scan(&slots)
+	return slots
+}
+
+// SetSlots changes how many runs a space takes at once. The space hears it at its next poll for work
+// (every /next answer carries the count) or its next hello, whichever comes first.
 func (s *Store) SetSlots(spaceID string, slots int) (*model.Space, error) {
 	var detected string
 	err := s.db.QueryRow("SELECT detected FROM spaces WHERE id=?", spaceID).Scan(&detected)
