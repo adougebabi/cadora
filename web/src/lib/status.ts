@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   PauseCircle,
   XCircle,
+  Pause,
   type LucideIcon,
 } from 'lucide-react'
 import type { BotStatus, CheckStatus, Role, SpaceState, TaskState } from './types'
@@ -48,12 +49,13 @@ export const taskStateMeta: Record<TaskState, { tone: Tone; icon: LucideIcon }> 
   integrating: { tone: 'info', icon: GitMerge },
   done: { tone: 'success', icon: CheckCircle2 },
   parked: { tone: 'warning', icon: PauseCircle },
+  paused: { tone: 'neutral', icon: Pause },
   canceled: { tone: 'neutral', icon: XCircle },
 }
 
 /** Board columns: a few groups of task states, in flow order. */
 export const boardColumns: { id: string; states: TaskState[] }[] = [
-  { id: 'todo', states: ['triage', 'ready', 'parked'] },
+  { id: 'todo', states: ['triage', 'ready', 'parked', 'paused'] },
   { id: 'design', states: ['designing', 'awaiting_approval'] },
   { id: 'doing', states: ['contracting', 'developing', 'verifying'] },
   { id: 'merge', states: ['awaiting_merge', 'integrating'] },

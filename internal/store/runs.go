@@ -1048,6 +1048,15 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			return fail(400, "INVALID", "outcome must be succeeded, failed or quota")
 		}
 		summary := truncate(r.Summary, 300)
+		if t.State == "canceled" || t.State == "paused" {
+			// The person stopped the task while this run was going: record the run, but the flow stays put
+			// (a late result must not send a paused or canceled task back into work).
+			tx.Exec("UPDATE runs SET state='canceled', ended=?, minutes=?, summary=?, result=?, cost=? WHERE id=?", now, minutes, summary, encodeJSON(r), r.CostUSD, runID)
+			if botID != "" {
+				tx.Exec("UPDATE bots SET status='idle', activity='', current_task_id='' WHERE id=? AND current_task_id=?", botID, taskID)
+			}
+			return nil
+		}
 		if _, err := tx.Exec("UPDATE runs SET state=?, ended=?, minutes=?, summary=?, result=?, cost=? WHERE id=?", outcome, now, minutes, summary, encodeJSON(r), r.CostUSD, runID); err != nil {
 			return err
 		}

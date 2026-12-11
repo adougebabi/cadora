@@ -205,6 +205,12 @@ export const api = {
       t.reworkCount += 1
       setTask(t, 'developing')
       addEvent(t.projectId, `${t.id} 被你打回（第 ${t.reworkCount} 次）`)
+    } else if (action === 'pause') {
+      setTask(t, 'paused')
+      addEvent(t.projectId, `${t.id} 已暂停`)
+    } else if (action === 'resume') {
+      setTask(t, 'ready')
+      addEvent(t.projectId, `${t.id} 继续，重新排队`)
     } else if (action === 'retry') {
       setTask(t, 'ready')
       addEvent(t.projectId, `${t.id} 重新排队`)

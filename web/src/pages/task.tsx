@@ -44,7 +44,9 @@ export default function TaskPage() {
 function TaskMenu({ task }: { task: Task }) {
   const { t } = useTranslation()
   const act = useTaskAction()
-  const items = ['retry', 'skip', 'cancel'] as const
+  // Pause takes the task out of the work (and out of the person's pile) until it is resumed.
+  const pausable = ['ready', 'designing', 'developing', 'verifying', 'parked', 'awaiting_approval', 'awaiting_merge'].includes(task.state)
+  const items = task.state === 'paused' ? (['resume', 'cancel'] as const) : pausable ? (['pause', 'retry', 'skip', 'cancel'] as const) : (['retry', 'skip', 'cancel'] as const)
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<Button variant="ghost" size="icon-touch" aria-label="更多操作" />}>

@@ -14,6 +14,7 @@ export type TaskState =
   | 'integrating'
   | 'done'
   | 'parked'
+  | 'paused'
   | 'canceled'
 
 export type TaskKind = 'design' | 'dev' | 'spike' | 'knowledge'

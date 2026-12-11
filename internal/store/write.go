@@ -282,26 +282,41 @@ func (s *Store) TaskAction(id, action string) (*model.Task, error) {
 			}
 			_, err := insertMessage(tx, now, "group:"+t.ProjectID, "pm", "dispatch", map[string]any{"to": t.BotID, "taskId": id, "title": t.Title, "note": fmt.Sprintf("被你打回（第 %d 次），请重新检查", count), "criteria": len(t.Criteria), "rework": true})
 			return err
+		case "pause":
+			// Stop work on the task for now: it gives up its slot, its open questions are put away and it
+			// no longer counts as waiting on the person. Resume picks it up where it was paused.
+			if err := need("ready", "designing", "developing", "verifying", "parked", "awaiting_approval", "awaiting_merge"); err != nil {
+				return err
+			}
+			cancelActive(tx, now, id)
+			tx.Exec("UPDATE runs SET state='canceled', ended=? WHERE task_id=? AND state='suspended'", now, id)
+			closeDecisions(tx, id)
+			tx.Exec("UPDATE tasks SET state='paused', paused_from=?, parked_reason='', updated=? WHERE id=?", t.State, now, id)
+			tx.Exec("UPDATE bots SET status='idle', activity='', current_task_id='' WHERE current_task_id=?", id)
+			return f.event(id + " 已暂停")
+		case "resume":
+			if err := need("paused"); err != nil {
+				return err
+			}
+			var from string
+			tx.QueryRow("SELECT paused_from FROM tasks WHERE id=?", id).Scan(&from)
+			if from == "awaiting_approval" || from == "awaiting_merge" {
+				// Nothing was running: it goes back to waiting for the person.
+				tx.Exec("UPDATE tasks SET state=?, paused_from='', updated=? WHERE id=?", from, now, id)
+				return f.event(id + " 继续：回到" + map[string]string{"awaiting_approval": "原型待确认", "awaiting_merge": "待合并"}[from])
+			}
+			tx.Exec("UPDATE tasks SET paused_from='' WHERE id=?", id)
+			if err := requeueStep(tx, now, t); err != nil {
+				return err
+			}
+			return f.event(id + " 继续，重新排队")
 		case "retry":
 			var running int
 			tx.QueryRow("SELECT COUNT(*) FROM runs WHERE task_id=? AND state='running'", id).Scan(&running)
 			if running > 0 {
 				return fail(409, "STATE", "%s already has a run going", id)
 			}
-			// A run that has waited in the queue (lost and requeued, or waiting for an engine) is replaced.
-			tx.Exec("UPDATE runs SET state='canceled', ended=?, summary='已重新排队' WHERE task_id=? AND state='queued'", now, id)
-			kind, bot := "dev", t.BotID
-			var lastKind, lastBot string
-			if tx.QueryRow("SELECT kind, bot_id FROM runs WHERE task_id=? ORDER BY created DESC, id DESC LIMIT 1", id).Scan(&lastKind, &lastBot) == nil && lastKind != "" {
-				kind, bot = lastKind, lastBot
-			}
-			state := map[string]string{"dev": "ready", "design": "designing", "knowledge": "developing", "verify": "verifying", "integrate": "integrating"}[kind]
-			if state == "" {
-				kind, state = "dev", "ready"
-			}
-			tx.Exec("UPDATE tasks SET state=?, parked_reason='', updated=? WHERE id=?", state, now, id)
-			closeDecisions(tx, id)
-			if err := queueRun(tx, now, id, kind, bot, 1); err != nil {
+			if err := requeueStep(tx, now, t); err != nil {
 				return err
 			}
 			return f.event(id + " 重新排队")
@@ -346,6 +361,25 @@ func hasActive(tx *sql.Tx, taskID string) bool {
 func cancelActive(tx *sql.Tx, now int64, taskID string) {
 	tx.Exec("UPDATE runs SET state='canceled', ended=? WHERE task_id=? AND state='queued'", now, taskID)
 	tx.Exec("UPDATE runs SET cancel=1 WHERE task_id=? AND state='running'", taskID)
+}
+
+// requeueStep queues the task's last step again (dev when it never ran), replacing a run that has waited
+// in the queue (lost and requeued, or waiting for an engine).
+func requeueStep(tx *sql.Tx, now int64, t *model.Task) error {
+	id := t.ID
+	tx.Exec("UPDATE runs SET state='canceled', ended=?, summary='已重新排队' WHERE task_id=? AND state='queued'", now, id)
+	kind, bot := "dev", t.BotID
+	var lastKind, lastBot string
+	if tx.QueryRow("SELECT kind, bot_id FROM runs WHERE task_id=? ORDER BY created DESC, id DESC LIMIT 1", id).Scan(&lastKind, &lastBot) == nil && lastKind != "" {
+		kind, bot = lastKind, lastBot
+	}
+	state := map[string]string{"dev": "ready", "design": "designing", "knowledge": "developing", "verify": "verifying", "integrate": "integrating"}[kind]
+	if state == "" {
+		kind, state = "dev", "ready"
+	}
+	tx.Exec("UPDATE tasks SET state=?, parked_reason='', updated=? WHERE id=?", state, now, id)
+	closeDecisions(tx, id)
+	return queueRun(tx, now, id, kind, bot, 1)
 }
 
 func closeDecisions(tx *sql.Tx, taskID string) {
