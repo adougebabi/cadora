@@ -460,6 +460,9 @@ type NewTask struct {
 	Title    string            `json:"title"`
 	Brief    string            `json:"brief"`
 	Bot      string            `json:"bot"`
+	// Pool makes Bot only a first choice: the bot pool may hand the work to another suitable bot (another
+	// engine when this one is out of quota, a bot for the task's size). Otherwise the task keeps Bot.
+	Pool     bool              `json:"pool"`
 	Criteria []model.Criterion `json:"criteria"`
 	Deps     []string          `json:"deps"`
 	Areas    []string          `json:"areas"`
@@ -567,6 +570,11 @@ func (s *Store) CreateTask(projectID string, in NewTask) (*model.Task, error) {
 		if _, err := tx.Exec("INSERT INTO tasks("+taskCols+") VALUES(?,?,'dev',?,'ready','',?,?,?,0,?,'','','','[]',?,?,?,'',?)",
 			id, projectID, in.Title, in.Bot, encodeJSON(criteria), encodeJSON(orEmpty(in.Deps)), brand.BranchPrefix+id, now, in.Brief, encodeJSON(orEmpty(in.Areas)), encodeJSON(checks)); err != nil {
 			return err
+		}
+		if !in.Pool {
+			if _, err := tx.Exec("UPDATE tasks SET bot_pinned=1 WHERE id=?", id); err != nil {
+				return err
+			}
 		}
 		if in.Parent != "" {
 			if _, err := tx.Exec("UPDATE tasks SET parent_id=? WHERE id=?", in.Parent, id); err != nil {
@@ -746,6 +754,18 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			decodeJSON(c.areas, &fc.Areas)
 			if ok, _ := flow.Eligible(fc, *sit); !ok {
 				continue
+			}
+			if (c.kind == "dev" || c.kind == "design") && !taskPinned(tx, c.taskID) {
+				// Pool task: the bot that can run it here now (see pickPoolBot).
+				b, ok := pickPoolBot(tx, spaceID, c.projectID, c.kind, c.size, c.botID)
+				if !ok {
+					continue
+				}
+				if b.id != c.botID {
+					c.botID, c.botName, c.engine, c.engineKey, c.fallback, c.model = b.id, b.name, b.engine, b.engineKey, b.fallback, b.model
+					tx.Exec("UPDATE runs SET bot_id=?, engine=? WHERE id=?", b.id, b.engine, c.runID)
+					tx.Exec("UPDATE tasks SET bot_id=? WHERE id=?", b.id, c.taskID)
+				}
 			}
 			engineKey := c.engineKey
 			engineName := c.engine
@@ -1218,12 +1238,38 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		group := "group:" + t.ProjectID
 		f := &flowTx{s: s, tx: tx, now: now, t: t, p: p}
 
+		agent := kind == "dev" || kind == "design"
+		stepState := map[string]string{"dev": "ready", "design": "designing"}[kind]
+		if agent && outcome != "suspended" {
+			// Engines that do not say they are out of quota (or are signed out, misconfigured) fail fast
+			// without changing anything: after a few in a row the engine is paused like an exhausted one.
+			quick := outcome == "failed" && r.Commits == 0 && now-started < QuickFailure.Milliseconds()
+			if why := s.noteEngineResult(tx, spaceID, engine, quick, summary); why != "" {
+				// The engine is to blame, not the task: queue the step again (another bot of the pool, or the
+				// fallback engine) without counting it as a rework.
+				if err := queueRun(tx, now, taskID, kind, botID, 1); err != nil {
+					return err
+				}
+				tx.Exec("UPDATE tasks SET state=?, parked_reason=?, updated=? WHERE id=?", stepState, truncate(why, 120), now, taskID)
+				return f.event(taskID + "：" + why + "，已重新排队")
+			}
+		}
+
 		if outcome == "suspended" {
 			until := r.ResetAt
 			if until == 0 {
 				until = s.Now().Add(time.Hour).UnixMilli() // unknown reset: probe again in an hour (design §10)
 			}
 			tx.Exec("UPDATE engine_accounts SET state='limited', limited_until=? WHERE space_id=? AND engine=?", until, spaceID, engine)
+			if agent && !t.BotPinned && poolHasOther(tx, t.ProjectID, kind, t.Size, engine) {
+				// Pool task: another bot (another engine) may take it right away.
+				if err := queueRun(tx, now, taskID, kind, botID, 1); err != nil {
+					return err
+				}
+				tx.Exec("UPDATE runs SET state='canceled' WHERE id=?", runID) // not resumed by the sweep: the new run carries on
+				tx.Exec("UPDATE tasks SET state=?, parked_reason='', updated=? WHERE id=?", stepState, now, taskID)
+				return f.event(fmt.Sprintf("%s：%s 额度用尽（%s 恢复），重新排队，交给能用的 bot", taskID, engine, s.clock(until)))
+			}
 			reason := fmt.Sprintf("%s 额度用尽，%s 后自动续跑", engine, s.clock(until))
 			tx.Exec("UPDATE tasks SET state='parked', parked_reason=?, updated=? WHERE id=?", reason, now, taskID)
 			tx.Exec("UPDATE bots SET status='stuck', activity=? WHERE id=?", truncate(reason, 40), botID)

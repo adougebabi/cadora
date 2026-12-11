@@ -10,7 +10,7 @@ import { EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, TaskStateB
 import { BranchLabel, CriteriaList, SubtaskProgressLine, botLabel } from '@/components/task'
 import { CodeDesignCard, isCodeDesign } from '@/components/design/card'
 import { ScreenshotThumb } from '@/components/task/screens'
-import { useBots, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useTaskAction, useTasks, useVerification } from '@/lib/queries'
+import { useBots, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useReassignTask, useTaskAction, useTasks, useVerification } from '@/lib/queries'
 import { SUBTASK_GROUPS, subtaskGroup, subtasksByParent } from '@/lib/queue'
 import { api, isMock } from '@/lib/backend'
 import type { CheckResult } from '@/lib/types'
@@ -65,6 +65,43 @@ function TaskMenu({ task }: { task: Task }) {
   )
 }
 
+/** Who does the task: a bot kept on it, or the bot pool (any bot that takes its size and can run now). */
+function Assignee({ task, pid }: { task: Task; pid: string }) {
+  const { t } = useTranslation()
+  const bots = useBots(pid)
+  const reassign = useReassignTask()
+  const role = task.kind === 'design' ? 'design' : 'dev'
+  const team = (bots.data ?? []).filter((b) => b.role === role && b.enabled && !b.deleted)
+  const current = team.find((b) => b.id === task.botId)
+  const value = task.botPinned === false ? 'auto' : task.botId ?? 'auto'
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <label htmlFor={`assignee-${task.id}`} className="text-[13px] text-muted-foreground">{t('task.assignee')}</label>
+      <select
+        id={`assignee-${task.id}`}
+        value={value}
+        disabled={reassign.isPending}
+        onChange={(e) => {
+          const botId = e.target.value
+          reassign.mutate(
+            { taskId: task.id, botId },
+            {
+              onSuccess: () => toast.success(botId === 'auto' ? t('task.toPool') : t('task.reassigned', { name: team.find((b) => b.id === botId)?.name ?? botId })),
+              onError: (err) => toast.error(err.message),
+            },
+          )
+        }}
+        className="h-11 min-w-0 flex-1 rounded-lg border bg-card px-3 text-[15px] outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:max-w-xs"
+      >
+        <option value="auto">{task.botPinned === false && current ? t('task.assigneeAutoNow', { name: current.name }) : t('task.assigneeAuto')}</option>
+        {team.map((b) => (
+          <option key={b.id} value={b.id}>{b.name} · {b.engine}</option>
+        ))}
+      </select>
+    </div>
+  )
+}
+
 function TaskBody({ task, pid }: { task: Task; pid: string }) {
   const { t } = useTranslation()
   const runs = useRuns(task.id)
@@ -115,6 +152,7 @@ function TaskBody({ task, pid }: { task: Task; pid: string }) {
           {task.branch && <BranchLabel branch={task.targetBranch ? `${task.branch} → ${task.targetBranch}` : task.branch} title={task.targetBranch ? t('task.targetBranch') : undefined} />}
           {task.reworkCount > 0 && <Pill tone="warning">{t('task.rework', { count: task.reworkCount })}</Pill>}
         </div>
+        {(task.kind === 'dev' || task.kind === 'design') && !['done', 'canceled'].includes(task.state) && <Assignee task={task} pid={pid} />}
         {task.parkedReason && (
           <p className="flex items-start gap-1.5 rounded-lg bg-warning/10 p-3 text-[13px] text-warning">
             <CircleAlert className="mt-0.5 size-4 shrink-0" />

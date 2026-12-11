@@ -200,9 +200,23 @@ type TaskPatch struct {
 	Priority *string   `json:"priority"`
 	Size     *string   `json:"size"`
 	Labels   *[]string `json:"labels"`
+	// BotID reassigns the task to that bot (and keeps it there); "auto" hands it back to the bot pool.
+	BotID *string `json:"botId"`
 }
 
 func (s *Store) UpdateTask(taskID string, p TaskPatch) (*model.Task, error) {
+	if p.BotID != nil {
+		if *p.BotID == "auto" {
+			if err := s.UnpinTask(taskID); err != nil {
+				return nil, err
+			}
+		} else if _, err := s.ReassignTask(taskID, *p.BotID); err != nil {
+			return nil, err
+		}
+		if p.Priority == nil && p.Size == nil && p.Labels == nil {
+			return s.Task(taskID)
+		}
+	}
 	err := s.write([]string{TopicTasks}, func(tx *sql.Tx) error {
 		if _, err := taskTx(tx, taskID); err != nil {
 			return err

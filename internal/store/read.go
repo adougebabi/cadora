@@ -66,13 +66,18 @@ func (s *Store) Project(id string) (*model.Project, error) {
 const botCols = "id,project_id,role,name,engine,model,space_id,status,current_task_id,activity,last_seen,cost_today,enabled,avatar,engine_key,fallback_engine"
 
 // botReadCols are botCols plus the columns that are never written on insert.
-const botReadCols = botCols + ",deleted"
+const botReadCols = botCols + ",deleted,levels"
 
 func scanBot(sc interface{ Scan(...any) error }) (model.Bot, error) {
 	var b model.Bot
-	var avatar string
-	err := sc.Scan(&b.ID, &b.ProjectID, &b.Role, &b.Name, &b.Engine, &b.Model, &b.SpaceID, &b.Status, &b.CurrentTaskID, &b.Activity, &b.LastSeen, &b.CostToday, &b.Enabled, &avatar, &b.EngineKey, &b.FallbackEngine, &b.Deleted)
+	var avatar, levels string
+	err := sc.Scan(&b.ID, &b.ProjectID, &b.Role, &b.Name, &b.Engine, &b.Model, &b.SpaceID, &b.Status, &b.CurrentTaskID, &b.Activity, &b.LastSeen, &b.CostToday, &b.Enabled, &avatar, &b.EngineKey, &b.FallbackEngine, &b.Deleted, &levels)
 	decodeJSON(avatar, &b.Avatar)
+	b.Levels = []string{}
+	decodeJSON(levels, &b.Levels)
+	if b.Levels == nil {
+		b.Levels = []string{}
+	}
 	return b, err
 }
 
@@ -126,12 +131,12 @@ const taskCols = "id,project_id,kind,title,state,parked_reason,bot_id,criteria,d
 
 // taskReadCols are taskCols plus the columns set by the database on insert (target_branch: see schema v11)
 // the queue columns set by enqueue (see queue.go), the labels (schema v18) and the parent (schema v19).
-const taskReadCols = taskCols + ",target_branch,priority,size,labels,parent_id," + queuePosCol
+const taskReadCols = taskCols + ",target_branch,priority,size,labels,parent_id,bot_pinned," + queuePosCol
 
 func scanTask(sc interface{ Scan(...any) error }) (model.Task, error) {
 	var t model.Task
 	var criteria, deps, flags, areas, checks, labels string
-	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt, &t.Brief, &areas, &t.LastReport, &checks, &t.TargetBranch, &t.Priority, &t.Size, &labels, &t.ParentID, &t.QueuePos)
+	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt, &t.Brief, &areas, &t.LastReport, &checks, &t.TargetBranch, &t.Priority, &t.Size, &labels, &t.ParentID, &t.BotPinned, &t.QueuePos)
 	t.Criteria, t.Deps, t.Flags, t.Areas, t.Checks, t.Labels = []model.Criterion{}, []string{}, []string{}, []string{}, []model.Check{}, []string{}
 	decodeJSON(labels, &t.Labels)
 	if t.Labels == nil {

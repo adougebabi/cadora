@@ -30,7 +30,7 @@ const systemPrompt = `你是这个项目的 PM bot。你和一个人对话：他
 9. 建任务时可按缓急传 priority（high/medium/low，默认 medium）和 size（small/medium/large），并用 labels 标出任务类型：优先用预置的 bug、优化、新功能、体验、技术债，都不合适再自定义。他要求把某个任务提前或先做时，调用 move_task 移到队列最前并告知新顺序；队列顺序他手动调过就不要擅自改回。
 10. 他问进度、哪里卡住、为什么没动、出了什么问题时，先用 project_status 看全局，需要时用 task_runs 看具体任务的运行和日志，再回答：说清楚每件事卡在哪、原因是什么、建议他做什么（比如先处理哪几件待处理、暂停哪个任务、给 bot 换引擎）。不要只把任务列表念一遍，不知道就说查不到，不要编。
 11. 他要求重做、重派、再来一次某个已有任务（包括让设计重新出原型）时，对原任务用 task_action（retry，把他的要求写在 note 里），不要新建任务。建任务前看一眼 list_tasks，已有相似的未完成任务就不要再建。
-12. 暂停、继续、取消任务用 task_action。取消只在他明确说要取消时做；暂停适合「先放一放」「别占着」。`
+12. 他要换 bot、换模型来做某个任务时用 reassign_task；说「交给池子」「谁有空谁做」时 bot 填 auto。暂停、继续、取消任务用 task_action。取消只在他明确说要取消时做；暂停适合「先放一放」「别占着」。`
 
 func (a *Agent) context(projectID, conversation string) ([]provider.Message, error) {
 	p, err := a.Store.Project(projectID)
@@ -58,8 +58,17 @@ func (a *Agent) context(projectID, conversation string) ([]provider.Message, err
 		if bt.Role == "pm" {
 			continue
 		}
-		fmt.Fprintf(&b, "- %s（%s，%s，id=%s）%s\n", bt.Name, roleName(bt.Role), bt.Engine, bt.ID, map[bool]string{true: "", false: "，已停用"}[bt.Enabled])
+		levels := "接任何难度"
+		if len(bt.Levels) > 0 {
+			var names []string
+			for _, l := range bt.Levels {
+				names = append(names, map[string]string{"small": "小", "medium": "中", "large": "大"}[l])
+			}
+			levels = "接" + strings.Join(names, "、") + "难度"
+		}
+		fmt.Fprintf(&b, "- %s（%s，%s，%s，id=%s）%s\n", bt.Name, roleName(bt.Role), bt.Engine, levels, bt.ID, map[bool]string{true: "", false: "，已停用"}[bt.Enabled])
 	}
+	b.WriteString("建任务时不指定 bot，就进 bot 池：轮到它时由能接这个难度（size）、引擎可用的 bot 来做；只有他点名要某个 bot 时才填 bot。\n")
 
 	tasks, _ := a.Store.Tasks(projectID)
 	var openTasks []model.Task
