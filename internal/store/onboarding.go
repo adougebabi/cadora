@@ -276,10 +276,14 @@ func checkWants(tx *sql.Tx, spaceID string, now int64) []CheckWant {
 	return out
 }
 
-// SaveCheck records what a space found for a project.
-func (s *Store) SaveCheck(spaceID, projectID string, items []CheckItem) error {
+// SaveCheck records what a space found for a project, and the repository's branches it saw (nil: the
+// space did not list them, e.g. an older version; the last list is kept).
+func (s *Store) SaveCheck(spaceID, projectID string, items []CheckItem, branches []string) error {
 	if len(items) > 10 {
 		return fail(400, "INVALID", "too many check items")
+	}
+	if len(branches) > 1000 {
+		branches = branches[:1000]
 	}
 	for i := range items {
 		if utf8.RuneCountInString(items[i].Detail) > 500 {
@@ -290,9 +294,14 @@ func (s *Store) SaveCheck(spaceID, projectID string, items []CheckItem) error {
 		if err := s.touchSpace(tx, spaceID); err != nil {
 			return err
 		}
-		_, err := tx.Exec(`INSERT INTO project_checks(project_id, space_id, result, at, stale, asked) VALUES(?,?,?,?,0,0)
-			ON CONFLICT(project_id, space_id) DO UPDATE SET result=excluded.result, at=excluded.at, stale=0, asked=0`,
-			projectID, spaceID, encodeJSON(items), s.now())
+		var list any // NULL keeps the stored list
+		if branches != nil {
+			list = encodeJSON(branches)
+		}
+		_, err := tx.Exec(`INSERT INTO project_checks(project_id, space_id, result, at, stale, asked, branches) VALUES(?,?,?,?,0,0,COALESCE(?,'[]'))
+			ON CONFLICT(project_id, space_id) DO UPDATE SET result=excluded.result, at=excluded.at, stale=0, asked=0,
+			branches=COALESCE(?, project_checks.branches)`,
+			projectID, spaceID, encodeJSON(items), s.now(), list, list)
 		if err != nil && strings.Contains(err.Error(), "FOREIGN KEY") {
 			return notFound("project", projectID)
 		}

@@ -27,7 +27,7 @@ func encodeJSON(v any) string {
 // ---------- projects ----------
 
 func (s *Store) Projects() ([]model.Project, error) {
-	rows, err := s.db.Query("SELECT id,name,repo,target_branch,settings FROM projects ORDER BY created, id")
+	rows, err := s.db.Query("SELECT id,name,repo,target_branch,target_prev,target_changed,settings FROM projects ORDER BY created, id")
 	if err != nil {
 		return nil, err
 	}
@@ -36,7 +36,7 @@ func (s *Store) Projects() ([]model.Project, error) {
 	for rows.Next() {
 		var p model.Project
 		var settings string
-		if err := rows.Scan(&p.ID, &p.Name, &p.Repo, &p.TargetBranch, &settings); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Repo, &p.TargetBranch, &p.TargetPrev, &p.TargetChanged, &settings); err != nil {
 			return nil, err
 		}
 		decodeJSON(settings, &p.Settings)
@@ -48,7 +48,7 @@ func (s *Store) Projects() ([]model.Project, error) {
 func (s *Store) Project(id string) (*model.Project, error) {
 	var p model.Project
 	var settings string
-	err := s.db.QueryRow("SELECT id,name,repo,target_branch,settings FROM projects WHERE id=?", id).Scan(&p.ID, &p.Name, &p.Repo, &p.TargetBranch, &settings)
+	err := s.db.QueryRow("SELECT id,name,repo,target_branch,target_prev,target_changed,settings FROM projects WHERE id=?", id).Scan(&p.ID, &p.Name, &p.Repo, &p.TargetBranch, &p.TargetPrev, &p.TargetChanged, &settings)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, notFound("project", id)
 	}
@@ -63,20 +63,32 @@ func (s *Store) Project(id string) (*model.Project, error) {
 
 const botCols = "id,project_id,role,name,engine,model,space_id,status,current_task_id,activity,last_seen,cost_today,enabled,avatar,engine_key,fallback_engine"
 
+// botReadCols are botCols plus the columns that are never written on insert.
+const botReadCols = botCols + ",deleted"
+
 func scanBot(sc interface{ Scan(...any) error }) (model.Bot, error) {
 	var b model.Bot
 	var avatar string
-	err := sc.Scan(&b.ID, &b.ProjectID, &b.Role, &b.Name, &b.Engine, &b.Model, &b.SpaceID, &b.Status, &b.CurrentTaskID, &b.Activity, &b.LastSeen, &b.CostToday, &b.Enabled, &avatar, &b.EngineKey, &b.FallbackEngine)
+	err := sc.Scan(&b.ID, &b.ProjectID, &b.Role, &b.Name, &b.Engine, &b.Model, &b.SpaceID, &b.Status, &b.CurrentTaskID, &b.Activity, &b.LastSeen, &b.CostToday, &b.Enabled, &avatar, &b.EngineKey, &b.FallbackEngine, &b.Deleted)
 	decodeJSON(avatar, &b.Avatar)
 	return b, err
 }
 
-// Bots lists a project's bots, or every bot when projectID is empty.
-func (s *Store) Bots(projectID string) ([]model.Bot, error) {
-	q := "SELECT " + botCols + " FROM bots"
+// Bots lists a project's team (bots not deleted), or every team when projectID is empty.
+func (s *Store) Bots(projectID string) ([]model.Bot, error) { return s.bots(projectID, false) }
+
+// BotsOnRecord also lists deleted bots, so tasks, runs and messages that name them can still show them.
+// Callers that show the team filter on Deleted.
+func (s *Store) BotsOnRecord(projectID string) ([]model.Bot, error) { return s.bots(projectID, true) }
+
+func (s *Store) bots(projectID string, withDeleted bool) ([]model.Bot, error) {
+	q := "SELECT " + botReadCols + " FROM bots WHERE 1=1"
 	args := []any{}
+	if !withDeleted {
+		q += " AND deleted=0"
+	}
 	if projectID != "" {
-		q += " WHERE project_id=?"
+		q += " AND project_id=?"
 		args = append(args, projectID)
 	}
 	rows, err := s.db.Query(q+" ORDER BY project_id, position, id", args...)
@@ -96,7 +108,7 @@ func (s *Store) Bots(projectID string) ([]model.Bot, error) {
 }
 
 func (s *Store) Bot(id string) (*model.Bot, error) {
-	b, err := scanBot(s.db.QueryRow("SELECT "+botCols+" FROM bots WHERE id=?", id))
+	b, err := scanBot(s.db.QueryRow("SELECT "+botReadCols+" FROM bots WHERE id=?", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, notFound("bot", id)
 	}
@@ -110,10 +122,13 @@ func (s *Store) Bot(id string) (*model.Bot, error) {
 
 const taskCols = "id,project_id,kind,title,state,parked_reason,bot_id,criteria,deps,rework_count,branch,milestone,prototype_id,summary,flags,updated,brief,areas,last_report,checks"
 
+// taskReadCols are taskCols plus the columns set by the database on insert (target_branch: see schema v11).
+const taskReadCols = taskCols + ",target_branch"
+
 func scanTask(sc interface{ Scan(...any) error }) (model.Task, error) {
 	var t model.Task
 	var criteria, deps, flags, areas, checks string
-	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt, &t.Brief, &areas, &t.LastReport, &checks)
+	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt, &t.Brief, &areas, &t.LastReport, &checks, &t.TargetBranch)
 	t.Criteria, t.Deps, t.Flags, t.Areas, t.Checks = []model.Criterion{}, []string{}, []string{}, []string{}, []model.Check{}
 	decodeJSON(checks, &t.Checks)
 	decodeJSON(areas, &t.Areas)
@@ -124,7 +139,7 @@ func scanTask(sc interface{ Scan(...any) error }) (model.Task, error) {
 }
 
 func (s *Store) Tasks(projectID string) ([]model.Task, error) {
-	rows, err := s.db.Query("SELECT "+taskCols+" FROM tasks WHERE project_id=? ORDER BY updated DESC", projectID)
+	rows, err := s.db.Query("SELECT "+taskReadCols+" FROM tasks WHERE project_id=? ORDER BY updated DESC", projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +156,7 @@ func (s *Store) Tasks(projectID string) ([]model.Task, error) {
 }
 
 func (s *Store) Task(id string) (*model.Task, error) {
-	t, err := scanTask(s.db.QueryRow("SELECT "+taskCols+" FROM tasks WHERE id=?", id))
+	t, err := scanTask(s.db.QueryRow("SELECT "+taskReadCols+" FROM tasks WHERE id=?", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, notFound("task", id)
 	}
@@ -275,7 +290,7 @@ func (s *Store) Conversations() ([]model.Conversation, error) {
 	if err != nil {
 		return nil, err
 	}
-	bots, err := s.Bots("")
+	bots, err := s.BotsOnRecord("")
 	if err != nil {
 		return nil, err
 	}
@@ -408,7 +423,7 @@ func (s *Store) Inbox() ([]model.InboxItem, error) {
 		}
 	}
 
-	tr, err := s.db.Query("SELECT " + taskCols + " FROM tasks WHERE state IN ('awaiting_approval','awaiting_merge')")
+	tr, err := s.db.Query("SELECT " + taskReadCols + " FROM tasks WHERE state IN ('awaiting_approval','awaiting_merge')")
 	if err != nil {
 		return nil, err
 	}

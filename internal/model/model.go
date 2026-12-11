@@ -18,11 +18,14 @@ type ProjectSettings struct {
 }
 
 type Project struct {
-	ID           string          `json:"id"`
-	Name         string          `json:"name"`
-	Repo         string          `json:"repo"`
-	TargetBranch string          `json:"targetBranch"`
-	Settings     ProjectSettings `json:"settings"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Repo         string `json:"repo"`
+	TargetBranch string `json:"targetBranch"`
+	// The branch the target was last changed from in the app, and when (0: never changed).
+	TargetPrev    string          `json:"targetPrev,omitempty"`
+	TargetChanged int64           `json:"targetChanged,omitempty"`
+	Settings      ProjectSettings `json:"settings"`
 }
 
 type Avatar struct {
@@ -47,6 +50,8 @@ type Bot struct {
 	Enabled        bool    `json:"enabled"`
 	Avatar         Avatar  `json:"avatar"`
 	Activity       string  `json:"activity,omitempty"`
+	// Deleted bots leave the team but stay on record, so past tasks and messages still show who did the work.
+	Deleted bool `json:"deleted,omitempty"`
 }
 
 type Criterion struct {
@@ -77,6 +82,8 @@ type Task struct {
 	Areas        []string    `json:"areas"`
 	LastReport   string      `json:"lastReport,omitempty"`
 	Checks       []Check     `json:"checks"`
+	// TargetBranch is the project's target branch when the task was opened; the task merges there.
+	TargetBranch string `json:"targetBranch,omitempty"`
 }
 
 type Run struct {

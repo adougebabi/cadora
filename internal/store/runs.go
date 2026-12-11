@@ -405,7 +405,7 @@ func (s *Store) CreateTask(projectID string, in NewTask) (*model.Task, error) {
 	if err != nil {
 		return nil, err
 	}
-	if b.ProjectID != projectID || b.Role != "dev" {
+	if b.ProjectID != projectID || b.Role != "dev" || b.Deleted {
 		return nil, fail(400, "INVALID", "%s is not a dev bot of this project", in.Bot)
 	}
 	if b.EngineKey == "" {
@@ -535,7 +535,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			attempt                                                                                                             int
 		}
 		rows, err := tx.Query(`SELECT r.id, r.task_id, r.kind, r.bot_id, r.attempt, t.project_id, t.title, t.brief, t.branch, t.criteria, t.deps, t.areas, t.last_report, t.checks, t.prototype_id,
-				COALESCE(b.name,''), COALESCE(b.engine,''), COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), COALESCE(b.model,''), p.repo, p.target_branch, p.settings
+				COALESCE(b.name,''), COALESCE(b.engine,''), COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), COALESCE(b.model,''), p.repo, COALESCE(NULLIF(t.target_branch,''), p.target_branch), p.settings
 			FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id JOIN projects p ON p.id=t.project_id
 			WHERE r.state='queued' ORDER BY r.created, r.id`)
 		if err != nil {
@@ -1088,14 +1088,15 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			case r.Merged:
 				markKnowledgeStale(tx, t.ProjectID)
 				tx.Exec("UPDATE tasks SET state='done', parked_reason='', updated=? WHERE id=?", now, taskID)
-				text := fmt.Sprintf("%s 已合并到 %s（%s）", taskID, p.TargetBranch, shortSHA(r.MergeSHA))
+				text := fmt.Sprintf("%s 已合并到 %s（%s）", taskID, firstNonEmpty(t.TargetBranch, p.TargetBranch), shortSHA(r.MergeSHA))
 				if err := f.event(text); err != nil {
 					return err
 				}
 				_, err := insertMessage(tx, now, "pm:"+t.ProjectID, "pm", "text", map[string]any{"taskId": taskID, "text": fmt.Sprintf("%s %s 已合并，这件事完成了。", taskID, t.Title)})
 				return err
 			case r.Conflict:
-				return f.rework(fmt.Sprintf("合并前 rebase 到最新的 %s 时有冲突，冲突文件：%s。请在任务分支上基于最新的 %s 解决冲突。", p.TargetBranch, strings.Join(r.ConflictFiles, "、"), p.TargetBranch), "merge")
+				target := firstNonEmpty(t.TargetBranch, p.TargetBranch)
+				return f.rework(fmt.Sprintf("合并前 rebase 到最新的 %s 时有冲突，冲突文件：%s。请在任务分支上基于最新的 %s 解决冲突。", target, strings.Join(r.ConflictFiles, "、"), target), "merge")
 			case len(r.Checks) > 0 && outcome == "failed":
 				v := flow.Judge(t.Criteria, r.Checks, false)
 				return f.rework("rebase 到最新代码后，合并前检查没有通过。\n"+v.Report, "merge")
@@ -1123,7 +1124,7 @@ func (f *flowTx) event(text string) error {
 
 func (f *flowTx) queueVerify() error {
 	var verifier string
-	f.tx.QueryRow("SELECT id FROM bots WHERE project_id=? AND role='verify' AND enabled=1 ORDER BY position LIMIT 1", f.t.ProjectID).Scan(&verifier)
+	f.tx.QueryRow("SELECT id FROM bots WHERE project_id=? AND role='verify' AND enabled=1 AND deleted=0 ORDER BY position LIMIT 1", f.t.ProjectID).Scan(&verifier)
 	return queueRun(f.tx, f.now, f.t.ID, "verify", verifier, 1)
 }
 
@@ -1210,7 +1211,7 @@ func firstLineOf(s string) string {
 }
 
 func taskTx(tx *sql.Tx, id string) (*model.Task, error) {
-	t, err := scanTask(tx.QueryRow("SELECT "+taskCols+" FROM tasks WHERE id=?", id))
+	t, err := scanTask(tx.QueryRow("SELECT "+taskReadCols+" FROM tasks WHERE id=?", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, notFound("task", id)
 	}
