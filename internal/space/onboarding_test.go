@@ -28,6 +28,11 @@ func TestOnboarding(t *testing.T) {
 	run(t, tmp, "git", "init", "-q", "--bare", "-b", "main", origin)
 	run(t, tmp, "git", "init", "-q", "-b", "main", seedRepo)
 	os.WriteFile(filepath.Join(seedRepo, "README.md"), []byte("hello\n"), 0o644)
+	// A Node project installed with npm, with no project description (neither CLAUDE.md nor the direction file).
+	os.WriteFile(filepath.Join(seedRepo, "package.json"), []byte(`{"scripts":{"dev":"vite"}}`), 0o644)
+	os.WriteFile(filepath.Join(seedRepo, "package-lock.json"), []byte("{}\n"), 0o644)
+	os.MkdirAll(filepath.Join(seedRepo, "src", "pages"), 0o755)
+	os.WriteFile(filepath.Join(seedRepo, "src", "pages", "home.tsx"), []byte("export {}\n"), 0o644)
 	run(t, seedRepo, "git", "add", ".")
 	run(t, seedRepo, "git", "commit", "-q", "-m", "init")
 	run(t, seedRepo, "git", "push", "-q", origin, "main")
@@ -101,6 +106,15 @@ func TestOnboarding(t *testing.T) {
 	if _, ok := got["gh"]; !ok {
 		t.Fatalf("gh was not checked for a pull-request project: %+v", checks[0].Items)
 	}
+	// The check also looked at the repository: no project description, npm.
+	docs, err := st.DocsCheck("demo")
+	if err != nil || docs.State != "missing" || docs.ClaudeMD || docs.Direction || !docs.Node || docs.PackageManager != "npm" || docs.Lockfile != "package-lock.json" {
+		t.Fatalf("docs check = %+v %v", docs, err)
+	}
+	facts, _ := st.RepoFacts("demo")
+	if !strings.Contains(strings.Join(facts.Tree, " "), "src/pages/") || !strings.Contains(facts.Files["package.json"], "vite") {
+		t.Fatalf("facts = %+v", facts)
+	}
 	// The dry run must not have created the branch.
 	if heads := run(t, tmp, "git", "--git-dir", origin, "branch", "--list"); strings.Contains(heads, "access-check") {
 		t.Fatalf("the push check changed the repository: %s", heads)
@@ -131,6 +145,9 @@ func TestOnboarding(t *testing.T) {
 		c, _ := st.ProjectChecks("broken")
 		return len(c) == 1 && !c[0].Pending && len(c[0].Items) >= 1 && c[0].Items[0].Key == "read" && !c[0].Items[0].OK && c[0].Items[0].Detail != ""
 	})
+	if d, _ := st.DocsCheck("broken"); d.State != "error" || d.Detail == "" {
+		t.Fatalf("docs check of a broken repository = %+v", d)
+	}
 
 	// The custom engine shows up on the space, and a bot can use it.
 	until("the custom engine on the space", func() bool {

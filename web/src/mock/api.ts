@@ -2,7 +2,7 @@
 // the query hooks in lib/queries.ts stay the same.
 import * as seed from './data'
 import { toPlainText } from '@/lib/markdown'
-import type { Bot, Conversation, CustomEngine, EngineChoice, InboxItem, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderInput, ProviderSettings, Role, Task, TextMessage } from '@/lib/types'
+import type { Bot, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderInput, ProviderSettings, Role, Task, TextMessage } from '@/lib/types'
 
 const db = {
   projects: structuredClone(seed.projects),
@@ -288,6 +288,30 @@ export const api = {
         .filter((sp) => sp.projects.includes(projectId))
         .map((sp) => ({ spaceId: sp.id, spaceName: sp.name, spaceState: sp.state, pending: false, at: Date.now(), items: [{ key: 'read', ok: true }, { key: 'target', ok: true }, { key: 'push', ok: true }, { key: 'gh', ok: false, detail: 'You are not logged into any GitHub hosts.' }] })),
     ),
+  docsCheck: (projectId: string) => {
+    const k = db.knowledge[projectId]
+    const direction = !!k?.docs.some((d) => d.group === 'direction')
+    const proposal = k?.proposals.find((p) => p.path === '.cadora/direction.md' && p.source === 'pm')
+    return respond<DocsCheck>({
+      state: direction ? 'ok' : 'missing', target: db.projects.find((p) => p.id === projectId)?.targetBranch ?? 'main', at: Date.now(),
+      claudeMd: false, direction, node: true, packageManager: 'npm', lockfile: 'package-lock.json',
+      reads: ['package.json', 'package-lock.json', 'src/', 'README.md'], proposal: direction ? undefined : proposal && structuredClone(proposal),
+    })
+  },
+  async draftDoc(projectId: string) {
+    await wait(1500)
+    const k = (db.knowledge[projectId] ??= { sha: '', at: Date.now(), docs: [], issues: [], proposals: [] })
+    const name = db.projects.find((p) => p.id === projectId)?.name ?? projectId
+    const content = `# ${name} 项目说明\n\n## 技术栈\n- Node.js，包管理：npm\n\n## 目录结构\n- \`src/\`\n\n## 常用命令\n- 安装依赖：\`npm ci\`\n- 本地运行：\`npm run dev\`\n\n## 待确认\n- 各目录具体放什么，需要你补充\n`
+    const reason = '写到 .cadora/direction.md：技术栈、目录结构、常用命令。接入检查发现仓库里没有项目说明。'
+    for (const old of k.proposals) if (old.path === '.cadora/direction.md' && old.state === 'open') old.state = 'rejected'
+    db.inbox = db.inbox.filter((i) => !k.proposals.some((p) => p.id === i.proposalId && p.state !== 'open'))
+    const p = { id: nextId('KP-'), projectId, path: '.cadora/direction.md', title: `${name} 项目说明`, kind: '方向', content, reason, source: 'pm' as const, state: 'open' as const, created: Date.now() }
+    k.proposals.unshift(p)
+    db.inbox.unshift({ id: `knowledge:${p.id}`, kind: 'knowledge', projectId, proposalId: p.id, title: `PM提议新方向：${p.title}`, detail: reason, at: Date.now(), actions: [{ id: 'reject', label: '不要' }, { id: 'view', label: '看内容' }, { id: 'approve', label: '写入', primary: true }] })
+    notify()
+    return structuredClone(p)
+  },
   async recheck(_projectId: string) {
     await wait(150)
   },

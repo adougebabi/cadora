@@ -95,7 +95,7 @@ func TestSetTargetBranch(t *testing.T) {
 	if _, err := s.SetTargetBranch("demo", "main"); code(err) != "UNCHANGED" {
 		t.Fatalf("same branch: %v", err)
 	}
-	if err := s.SaveCheck(sp, "demo", []store.CheckItem{{Key: "read", OK: true}}, []string{"main", "develop", "release/2.0"}); err != nil {
+	if err := s.SaveCheck(sp, "demo", []store.CheckItem{{Key: "read", OK: true}}, []string{"main", "develop", "release/2.0"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := s.ProjectBranches("demo"); !b.Known || len(b.Branches) != 3 || b.Branches[0] != "main" {
@@ -109,7 +109,7 @@ func TestSetTargetBranch(t *testing.T) {
 		t.Fatalf("set: %v %+v", err, p)
 	}
 	// An older space reports no branch list: the last list is kept.
-	s.SaveCheck(sp, "demo", []store.CheckItem{{Key: "read", OK: true}}, nil)
+	s.SaveCheck(sp, "demo", []store.CheckItem{{Key: "read", OK: true}}, nil, nil)
 	if b, _ := s.ProjectBranches("demo"); len(b.Branches) != 3 || b.Branches[0] != "release/2.0" {
 		t.Fatalf("branches after an older space checked = %+v", b)
 	}

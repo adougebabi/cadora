@@ -155,7 +155,7 @@ func serve(args []string) error {
 	st.ExplainFailure = agent.ExplainFailure
 	log.Printf("PM model: %s", prov.Name())
 	srv := &api.Server{Store: st, Events: hub, DataDir: *dir, Version: Version, PublicURL: strings.TrimRight(*publicURL, "/"),
-		OnUserMessage: agent.Handle, Provider: prov}
+		OnUserMessage: agent.Handle, Provider: prov, DraftDoc: agent.DraftDoc}
 	ui := webui.FS()
 	if ui == nil {
 		log.Printf("this binary has no web app built in; serving the API only")

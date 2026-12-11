@@ -57,6 +57,12 @@ export function useCreateProject() {
   const done = useInvalidateAll()
   return useMutation({ mutationFn: (v: NewProject) => api.createProject(v), onSuccess: done })
 }
+export const useDocsCheck = (projectId: string) =>
+  useQuery({ queryKey: ['docs', projectId], queryFn: () => api.docsCheck(projectId), refetchInterval: (q) => (q.state.data?.state === 'pending' ? 3000 : false) })
+export function useDraftDoc(projectId: string) {
+  const done = useInvalidateAll()
+  return useMutation({ mutationFn: () => api.draftDoc(projectId), onSuccess: done })
+}
 export function useRecheck(projectId: string) {
   const done = useInvalidateAll()
   return useMutation({ mutationFn: () => api.recheck(projectId), onSuccess: done })

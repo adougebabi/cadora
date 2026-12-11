@@ -29,9 +29,10 @@ type Agent struct {
 	Provider provider.Provider
 	Log      *log.Logger
 
-	mu      sync.Mutex
-	queues  map[string]chan job // one worker per conversation, so turns never overlap
-	pending sync.WaitGroup
+	mu       sync.Mutex
+	queues   map[string]chan job // one worker per conversation, so turns never overlap
+	drafting map[string]bool     // projects whose description PM is drafting
+	pending  sync.WaitGroup
 }
 
 type job struct {

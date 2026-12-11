@@ -98,11 +98,12 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 		var in struct {
 			Items    []store.CheckItem `json:"items"`
 			Branches []string          `json:"branches"` // the repository's branches (newer spaces)
+			Facts    *store.RepoFacts  `json:"facts"`    // what the space saw in the repository (newer spaces)
 		}
 		if err := decode(r, &in, 256<<10); err != nil {
 			return nil, err
 		}
-		return map[string]bool{"ok": true}, s.Store.SaveCheck(id, r.PathValue("p"), in.Items, in.Branches)
+		return map[string]bool{"ok": true}, s.Store.SaveCheck(id, r.PathValue("p"), in.Items, in.Branches, in.Facts)
 	}))
 	mux.Handle("POST /space/v1/projects/{p}/knowledge", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
 		var in struct {
@@ -239,6 +240,19 @@ func (s *Server) webSpaceRoutes(a func(string, handler)) {
 	})
 	a("POST /api/v1/projects/{p}/checks", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return ok(s.Store.RecheckProject(r.PathValue("p")))
+	})
+	a("GET /api/v1/projects/{p}/docs", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return s.Store.DocsCheck(r.PathValue("p"))
+	})
+	// PM drafts a project description from what the access check saw; it lands in the inbox as a knowledge
+	// proposal and is written to the repository only once approved.
+	a("POST /api/v1/projects/{p}/docs/draft", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		if s.DraftDoc == nil {
+			return nil, &store.Error{Status: 503, Code: "UNAVAILABLE", Message: "PM 没有在运行"}
+		}
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Minute)
+		defer cancel()
+		return s.DraftDoc(ctx, r.PathValue("p"))
 	})
 	a("POST /api/v1/projects/{p}/bots", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		var in struct {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 	"unicode/utf8"
 )
@@ -58,6 +59,11 @@ func (Mock) Chat(_ context.Context, req Request) (Response, error) {
 	say := func(text string) Response { return Response{Message: Message{Role: "assistant", Content: text}} }
 
 	switch {
+	case strings.HasPrefix(user, DraftMarker):
+		if has("propose_knowledge") {
+			return say("草稿放进收件箱了，等你批准。"), nil
+		}
+		return call("propose_knowledge", map[string]string{"path": "direction.md", "content": mockDraft(user), "reason": "接入检查发现仓库里没有项目说明"}), nil
 	case user == "":
 		return say("我在。说说你想做什么，或者问问进度。"), nil
 	case constraintRe.MatchString(user):
@@ -154,4 +160,94 @@ func fnv32(s string) uint32 {
 		h *= 16777619
 	}
 	return h
+}
+
+// DraftMarker starts PM's request to draft a project description (the mock answers it with a draft).
+const DraftMarker = "【起草项目说明】"
+
+// mockDraft writes a plain project description from the repository overview PM is given: name, package
+// manager, top-level entries and the files it quotes.
+func mockDraft(req string) string {
+	field := func(key string) string {
+		for _, l := range strings.Split(req, "\n") {
+			if v, ok := strings.CutPrefix(l, "- "+key+"："); ok {
+				return strings.TrimSpace(v)
+			}
+		}
+		return ""
+	}
+	file := func(name string) string {
+		_, rest, ok := strings.Cut(req, "## 文件 "+name+"\n```\n")
+		if !ok {
+			return ""
+		}
+		body, _, _ := strings.Cut(rest, "\n```")
+		return body
+	}
+	name := field("名称")
+	pm, _, _ := strings.Cut(field("包管理器"), "（")
+	var stack, cmds []string
+	if pkg := file("package.json"); pkg != "" {
+		var v struct {
+			Scripts         map[string]string `json:"scripts"`
+			Dependencies    map[string]string `json:"dependencies"`
+			DevDependencies map[string]string `json:"devDependencies"`
+		}
+		json.Unmarshal([]byte(pkg), &v)
+		line := "Node.js，包管理：" + pm
+		for _, d := range []string{"react", "vue", "svelte", "next", "express", "vite", "typescript"} {
+			if v.Dependencies[d] != "" || v.DevDependencies[d] != "" {
+				line += "，" + d
+			}
+		}
+		stack = append(stack, line)
+		install := pm + " install"
+		if pm == "npm" && strings.Contains(field("包管理器"), "package-lock.json") {
+			install = "npm ci"
+		}
+		cmds = append(cmds, "安装依赖：`"+install+"`")
+		keys := make([]string, 0, len(v.Scripts))
+		for k := range v.Scripts {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			cmds = append(cmds, fmt.Sprintf("`%s run %s`：%s", pm, k, v.Scripts[k]))
+		}
+	}
+	if mod := file("go.mod"); mod != "" {
+		ver := ""
+		for _, l := range strings.Split(mod, "\n") {
+			if v, ok := strings.CutPrefix(l, "go "); ok {
+				ver = " " + strings.TrimSpace(v)
+			}
+		}
+		stack = append(stack, "Go"+ver)
+		cmds = append(cmds, "构建：`go build ./...`", "测试：`go test ./...`")
+	}
+	if file("Makefile") != "" {
+		cmds = append(cmds, "Makefile 里有常用目标，用 `make <目标>`")
+	}
+	if len(stack) == 0 {
+		stack = append(stack, "从文件里看不出来，需要你补充")
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "# %s 项目说明\n\n## 技术栈\n", name)
+	for _, l := range stack {
+		b.WriteString("- " + l + "\n")
+	}
+	b.WriteString("\n## 目录结构\n")
+	for _, e := range strings.Fields(field("顶层")) {
+		if strings.HasSuffix(e, "/") && !strings.HasPrefix(e, ".") {
+			b.WriteString("- `" + e + "`\n")
+		}
+	}
+	if len(cmds) > 0 {
+		b.WriteString("\n## 常用命令\n")
+		for _, c := range cmds {
+			b.WriteString("- " + c + "\n")
+		}
+	}
+	b.WriteString("\n## 待确认\n- 各目录具体放什么，需要你补充\n")
+	return b.String()
 }
