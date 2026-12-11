@@ -52,7 +52,10 @@ func (t *tools) defs() []provider.Tool {
 				"deps":          strArr,
 				"parent":        map[string]any{"type": "string", "description": "把这个任务挂到已有任务下做子任务时填父任务编号（如 T-5）；子任务不能再有子任务"},
 				"bot":           map[string]any{"type": "string", "description": "开发 bot 的 id；不填就派给第一个可用的开发 bot"},
-				"design":        map[string]any{"type": "boolean", "description": "有新页面、新交互或明显的界面改动时为 true：先让设计 bot 出原型，他确认后再开发"},
+				"design":        map[string]any{"type": "boolean", "description": "有新页面、新交互或明显的界面改动时为 true：先让设计 bot 出原型，他确认后再开发。同一次调用里 design=true 的任务共用一个设计任务（一个设计 bot 一次设计完），不会每个任务各设计一次"},
+				"design_group":  map[string]any{"type": "string", "description": "很少用。同一次调用里确实是互不相关的几处界面、需要分开设计时，给每组起一个不同的名字；同名（或都不填）的共用一个设计任务"},
+				"design_title":  map[string]any{"type": "string", "description": "共用的设计任务的标题（不含「设计：」），比如「改版：整体框架」；不填就用这些任务的标题拼起来"},
+				"design_task":   map[string]any{"type": "string", "description": "已有一个还没完成的设计任务（如 T-57）覆盖这次改动时填它的编号：这个任务等它的原型确认后再开发，不另建设计任务，也不用再填 design"},
 				"design_reason": map[string]any{"type": "string", "description": "一句话说明为什么要（或不要）先出设计，比如「新增设置页，交互要先确认」「只改接口，没有界面改动」。会显示在任务详情里，每个任务都写"},
 				"priority":      map[string]any{"type": "string", "enum": []string{"high", "medium", "low"}, "description": "优先级，决定进队列的位置（排在同级最前）；不填为 medium"},
 				"size":          map[string]any{"type": "string", "enum": []string{"small", "medium", "large"}, "description": "预计工作量；不填为 medium"},
@@ -148,6 +151,9 @@ func (t *tools) run(name, args string) (string, string) {
 				Bot          string
 				Design       bool
 				DesignReason string `json:"design_reason"`
+				DesignGroup  string `json:"design_group"`
+				DesignTitle  string `json:"design_title"`
+				DesignTask   string `json:"design_task"`
 				Priority     string
 				Size         string
 				Labels       []string
@@ -179,11 +185,38 @@ func (t *tools) run(name, args string) (string, string) {
 		type existing struct{ ID, Title, State string }
 		var dups []existing
 		open, _ := t.st.Tasks(t.projectID)
-		for _, x := range in.Tasks {
+		skip := make([]*model.Task, len(in.Tasks))
+		for i, x := range in.Tasks {
 			if !x.DuplicateOK {
-				if d := similarOpenTask(open, x.Title); d != nil {
-					dups = append(dups, existing{d.ID, d.Title, d.State})
-					continue
+				skip[i] = similarOpenTask(open, x.Title)
+			}
+		}
+		// One design task per design group: a redesign split into several dev tasks is designed once,
+		// by one design bot, and every dev task waits for that prototype.
+		groups := map[string][]int{}
+		for i, x := range in.Tasks {
+			if x.Design && strings.TrimSpace(x.DesignTask) == "" && skip[i] == nil {
+				k := strings.TrimSpace(x.DesignGroup)
+				groups[k] = append(groups[k], i)
+			}
+		}
+		groupDesign := map[string]string{}
+		for i, x := range in.Tasks {
+			if d := skip[i]; d != nil {
+				dups = append(dups, existing{d.ID, d.Title, d.State})
+				continue
+			}
+			var scope *store.DesignScope
+			designTask := strings.TrimSpace(x.DesignTask)
+			if x.Design && designTask == "" {
+				k := strings.TrimSpace(x.DesignGroup)
+				if id := groupDesign[k]; id != "" {
+					designTask = id
+				} else if members := groups[k]; len(members) > 1 {
+					scope = sharedDesignScope(members, func(j int) (string, string, []string, string) {
+						m := in.Tasks[j]
+						return m.Title, m.Brief, m.Criteria, m.DesignTitle
+					})
 				}
 			}
 			bot, botName := t.pickDev(x.Bot)
@@ -208,14 +241,17 @@ func (t *tools) run(name, args string) (string, string) {
 				}
 				checks = append(checks, chk)
 			}
-			task, err := t.st.CreateTask(t.projectID, store.NewTask{Title: x.Title, Brief: x.Brief, Bot: bot, Pool: x.Bot == "", Criteria: crit, Areas: x.Areas, Deps: x.Deps, Parent: x.Parent, Checks: checks, Design: x.Design, DesignReason: x.DesignReason, Priority: x.Priority, Size: x.Size, Labels: x.Labels, By: "pm"})
+			task, err := t.st.CreateTask(t.projectID, store.NewTask{Title: x.Title, Brief: x.Brief, Bot: bot, Pool: x.Bot == "", Criteria: crit, Areas: x.Areas, Deps: x.Deps, Parent: x.Parent, Checks: checks, Design: x.Design && designTask == "", DesignTask: designTask, DesignScope: scope, DesignReason: x.DesignReason, Priority: x.Priority, Size: x.Size, Labels: x.Labels, By: "pm"})
 			if err != nil {
 				errs = append(errs, x.Title+"："+err.Error())
 				continue
 			}
 			c := created{ID: task.ID, Title: task.Title, Bot: botName, Priority: task.Priority, Labels: task.Labels, Criteria: len(task.Criteria), Queue: task.QueuePos}
-			if x.Design && len(task.Deps) > len(x.Deps) {
+			if designTask != "" {
+				c.Design = designTask
+			} else if x.Design && len(task.Deps) > len(x.Deps) {
 				c.Design = task.Deps[len(task.Deps)-1]
+				groupDesign[strings.TrimSpace(x.DesignGroup)] = c.Design
 			}
 			out = append(out, c)
 			open = append(open, *task)
@@ -509,4 +545,44 @@ func dice(a, b string) float64 {
 		return 0
 	}
 	return 2 * float64(common) / float64(na+nb)
+}
+
+// sharedDesignScope is what one design task covers when several dev tasks share it: every task's title,
+// brief and criteria, so the design bot designs them together, once.
+func sharedDesignScope(members []int, get func(int) (title, brief string, criteria []string, designTitle string)) *store.DesignScope {
+	var titles []string
+	var name string
+	var b strings.Builder
+	b.WriteString("这一个设计任务覆盖下面几个开发任务。它们属于同一次改动，要一起设计、共用同一套布局和样式，一次交付；确认后这几个开发任务按这份设计分别实现。\n")
+	seen := map[string]bool{}
+	var crit []model.Criterion
+	for n, j := range members {
+		title, brief, criteria, dt := get(j)
+		titles = append(titles, title)
+		if name == "" {
+			name = strings.TrimSpace(dt)
+		}
+		fmt.Fprintf(&b, "\n### %d. %s\n", n+1, title)
+		if brief = strings.TrimSpace(brief); brief != "" {
+			b.WriteString(brief + "\n")
+		}
+		for _, c := range criteria {
+			c = strings.TrimSpace(c)
+			if c == "" || seen[c] {
+				continue
+			}
+			seen[c] = true
+			crit = append(crit, model.Criterion{Text: c})
+		}
+	}
+	if name == "" {
+		name = strings.Join(titles, "、")
+	}
+	if r := []rune(name); len(r) > 60 {
+		name = string(r[:60]) + "…"
+	}
+	if len(crit) > 30 {
+		crit = crit[:30]
+	}
+	return &store.DesignScope{Title: name, Brief: b.String(), Criteria: crit}
 }
