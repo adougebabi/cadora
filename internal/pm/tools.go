@@ -40,7 +40,7 @@ var strArr = map[string]any{"type": "array", "items": map[string]any{"type": "st
 
 func (t *tools) defs() []provider.Tool {
 	return []provider.Tool{
-		fn("list_tasks", "列出这个项目的任务（编号、标题、状态）", nil),
+		fn("list_tasks", "列出这个项目的任务（编号、标题、状态、优先级、队列位置）", nil),
 		fn("get_task", "看一个任务的详情：验收标准、状态、最近的失败原因", obj(map[string]any{"id": map[string]any{"type": "string"}}, "id")),
 		fn("create_tasks", "建任务并派给开发 bot。每个任务要能在一次开发中完成", obj(map[string]any{
 			"tasks": map[string]any{"type": "array", "items": obj(map[string]any{
@@ -51,6 +51,8 @@ func (t *tools) defs() []provider.Tool {
 				"deps":     strArr,
 				"bot":      map[string]any{"type": "string", "description": "开发 bot 的 id；不填就派给第一个可用的开发 bot"},
 				"design":   map[string]any{"type": "boolean", "description": "有新页面、新交互或明显的界面改动时为 true：先让设计 bot 出原型，他确认后再开发"},
+				"priority": map[string]any{"type": "string", "enum": []string{"high", "medium", "low"}, "description": "优先级，决定进队列的位置（排在同级最前）；不填为 medium"},
+				"size":     map[string]any{"type": "string", "enum": []string{"small", "medium", "large"}, "description": "预计工作量；不填为 medium"},
 				"checks": map[string]any{"type": "array", "description": "证明验收标准的检查。能写就写：命令（run）或 HTTP 请求（url + contains）", "items": obj(map[string]any{
 					"criterion": map[string]any{"type": "integer", "description": "对应第几条验收标准（从 1 开始）"},
 					"run":       map[string]any{"type": "string", "description": "在仓库根目录运行、成功退出即通过的命令"},
@@ -59,6 +61,10 @@ func (t *tools) defs() []provider.Tool {
 				}, "criterion")},
 			}, "title", "criteria")},
 		}, "tasks")),
+		fn("move_task", "调整任务在队列里的位置（他要求先做某个任务时用）。队列顺序他手动调过就别再改回去", obj(map[string]any{
+			"id":       map[string]any{"type": "string"},
+			"position": map[string]any{"type": "integer", "description": "移到第几位，1 是最前"},
+		}, "id", "position")),
 		fn("record_constraint", "原样记下他说的约束（不要……、必须……、以后都……）", obj(map[string]any{"text": map[string]any{"type": "string"}}, "text")),
 		fn("read_knowledge", "读一份项目知识的全文（方向、规范、设计规范、决策、规则）", obj(map[string]any{"id": map[string]any{"type": "string", "description": "知识的 id（如 spec/api、rule/xxx）或路径"}}, "id")),
 		fn("propose_knowledge", "提议新增或修改一份项目知识，他批准后提交到仓库", obj(map[string]any{
@@ -86,11 +92,14 @@ func (t *tools) run(name, args string) (string, string) {
 		if err != nil {
 			return fail(err)
 		}
-		type row struct{ ID, Title, State, Reason string }
+		type row struct {
+			ID, Title, State, Reason, Priority string
+			Queue                              int `json:",omitempty"` // place in the queue (1 runs first)
+		}
 		out := []row{}
 		for _, x := range tasks {
 			if x.State != "canceled" {
-				out = append(out, row{x.ID, x.Title, x.State, x.ParkedReason})
+				out = append(out, row{x.ID, x.Title, x.State, x.ParkedReason, x.Priority, x.QueuePos})
 			}
 		}
 		return jsonText(out), ""
@@ -112,6 +121,8 @@ func (t *tools) run(name, args string) (string, string) {
 				Deps     []string
 				Bot      string
 				Design   bool
+				Priority string
+				Size     string
 				Checks   []struct {
 					Criterion int
 					Run       string
@@ -156,7 +167,7 @@ func (t *tools) run(name, args string) (string, string) {
 				}
 				checks = append(checks, chk)
 			}
-			task, err := t.st.CreateTask(t.projectID, store.NewTask{Title: x.Title, Brief: x.Brief, Bot: bot, Criteria: crit, Areas: x.Areas, Deps: x.Deps, Checks: checks, Design: x.Design, By: "pm"})
+			task, err := t.st.CreateTask(t.projectID, store.NewTask{Title: x.Title, Brief: x.Brief, Bot: bot, Criteria: crit, Areas: x.Areas, Deps: x.Deps, Checks: checks, Design: x.Design, Priority: x.Priority, Size: x.Size, By: "pm"})
 			if err != nil {
 				errs = append(errs, x.Title+"："+err.Error())
 				continue
@@ -180,6 +191,25 @@ func (t *tools) run(name, args string) (string, string) {
 			line = fmt.Sprintf("建了 %s 并派工", strings.Join(ids, "、"))
 		}
 		return jsonText(res), line
+	case "move_task":
+		var in struct {
+			ID       string
+			Position int
+		}
+		json.Unmarshal([]byte(args), &in)
+		task, err := t.st.Task(in.ID)
+		if err != nil || task.ProjectID != t.projectID {
+			return fail(fmt.Errorf("没有任务 %s", in.ID))
+		}
+		q, err := t.st.MoveTask(in.ID, in.Position)
+		if err != nil {
+			return fail(err)
+		}
+		ids := make([]string, len(q))
+		for i, e := range q {
+			ids[i] = e.ID
+		}
+		return jsonText(map[string]any{"queue": ids}), fmt.Sprintf("把 %s 调到队列第 %d 位", in.ID, min(in.Position, len(q)))
 	case "record_constraint":
 		var in struct{ Text string }
 		json.Unmarshal([]byte(args), &in)

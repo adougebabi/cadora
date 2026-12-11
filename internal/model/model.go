@@ -84,6 +84,13 @@ type Task struct {
 	Checks       []Check     `json:"checks"`
 	// TargetBranch is the project's target branch when the task was opened; the task merges there.
 	TargetBranch string `json:"targetBranch,omitempty"`
+	// Priority is high, medium or low (default medium). It only decides where the task enters the queue;
+	// after that the order is whatever the person or PM set with a move.
+	Priority string `json:"priority"`
+	// Size is small, medium or large (default medium): how big PM or the person expects the work to be.
+	Size string `json:"size"`
+	// QueuePos is the task's place in the project's queue, from 1 (runs first); 0 once done or canceled.
+	QueuePos int `json:"queuePos"`
 }
 
 type Run struct {

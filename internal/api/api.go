@@ -139,6 +139,32 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 	a("GET /api/v1/tasks/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return s.Store.Task(r.PathValue("id"))
 	})
+	a("PATCH /api/v1/tasks/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		// Priority and size only; changing them does not move the task in the queue.
+		var p store.TaskPatch
+		if err := decode(r, &p, 4<<10); err != nil {
+			return nil, err
+		}
+		return s.Store.UpdateTask(r.PathValue("id"), p)
+	})
+	a("GET /api/v1/projects/{p}/queue", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return s.Store.Queue(r.PathValue("p"))
+	})
+	a("POST /api/v1/tasks/{id}/move", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		// Dragging, pinning to the top and PM moving a task up all come here. Body: {"position": k} (1 is the
+		// front) or {"top": true}. The answer is the whole queue in its new order.
+		var in struct {
+			Position int  `json:"position"`
+			Top      bool `json:"top"`
+		}
+		if err := decode(r, &in, 4<<10); err != nil {
+			return nil, err
+		}
+		if in.Top {
+			in.Position = 1
+		}
+		return s.Store.MoveTask(r.PathValue("id"), in.Position)
+	})
 	a("GET /api/v1/tasks/{id}/verification", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		v, err := s.Store.LatestVerification(r.PathValue("id"))
 		if err != nil || v != nil {
