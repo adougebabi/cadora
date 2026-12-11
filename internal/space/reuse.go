@@ -30,6 +30,8 @@ type workRecord struct {
 	Branch  string    `json:"branch"`
 	Runs    []string  `json:"runs"` // the dev runs that used it, oldest first
 	Updated time.Time `json:"updated"`
+	// Prepared fingerprints prepare.yaml and the lock files the last successful preparation ran with.
+	Prepared string `json:"prepared,omitempty"`
 }
 
 func (r workRecord) lastRun() string {
