@@ -22,6 +22,7 @@ import { Pill } from '@/components/common'
 import { api } from '@/lib/backend'
 import { useFeedback, useTaskAction } from '@/lib/queries'
 import { cn } from '@/lib/utils'
+import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText } from '@/components/chat/card'
 import type { PrototypeScreenshot } from '@/lib/types'
 
 /** Whether a prototype record or chat card represents code-mode design (branch/commit instead of HTML). */
@@ -120,157 +121,133 @@ export function CodeDesignCard({
   const activeShot = previewIdx !== null ? shots[previewIdx] : undefined
 
   return (
-    <article className={cn('@container overflow-hidden rounded-xl border bg-card', className)}>
-      <div className="space-y-3 p-4">
-        <div className="flex flex-wrap items-center gap-2">
+    <ChatCard className={className} busy={act.isPending}>
+      <ChatCardText>
+        <ChatCardMeta>
           {headerStart}
           <Pill tone={pillTone} className="tabular-nums">
             {state === 'approved' ? (
-              <CheckCircle2 className="size-3" aria-hidden />
+              <CheckCircle2 className="size-3.5" aria-hidden />
             ) : state === 'rejected' ? (
-              <XCircle className="size-3" aria-hidden />
+              <XCircle className="size-3.5" aria-hidden />
             ) : (
-              <ImageIcon className="size-3" aria-hidden />
+              <ImageIcon className="size-3.5" aria-hidden />
             )}
             {pillLabel}
           </Pill>
-          {state === 'approved' && (
-            <span className="text-xs text-muted-foreground tabular-nums">{t('chat.version', { v: version })}</span>
-          )}
-        </div>
-
-        {shots.length > 0 && (
-          <div
-            className={cn(
-              'grid items-start gap-2',
-              variant === 'task'
-                ? 'grid-cols-2 sm:grid-cols-3'
-                : shots.length === 1
-                  ? 'grid-cols-1 max-w-52'
-                  : 'grid-cols-2',
-            )}
-          >
-            {shots.map((s, idx) => {
-              const url = api.artifactUrl(s.artifactId!)
-              const label = `${s.name} · ${s.viewport}px`
-              const wide = s.viewport > 600
-              return (
-                <button
-                  key={`${s.artifactId}-${idx}`}
-                  type="button"
-                  onClick={() => setPreviewIdx(idx)}
-                  aria-label={t('design.viewScreenshot', { label })}
-                  className="group flex flex-col gap-1.5 rounded-lg text-start outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-                >
-                  <span
-                    className={cn(
-                      'block w-full overflow-hidden rounded-lg bg-muted',
-                      wide ? 'aspect-video' : 'aspect-[9/16] max-h-56',
-                    )}
-                  >
-                    <img
-                      src={url}
-                      alt={label}
-                      loading="lazy"
-                      className={cn(
-                        'h-full w-full object-cover',
-                        wide ? 'object-top' : 'object-top',
-                      )}
-                    />
-                  </span>
-                  <span className="block w-full min-w-0 truncate text-xs text-muted-foreground tabular-nums">
-                    {label}
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-        )}
-
-        {note && <p className="max-w-[65ch] text-[15px] leading-[1.6] text-pretty text-foreground">{note}</p>}
-
-        {notes && notes.trim() !== note.trim() && variant === 'task' && (
-          <details className="rounded-lg bg-muted px-3 py-2 text-[13px]">
-            <summary className="min-h-8 list-item py-1 font-medium text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-              {t('design.notes')}
-            </summary>
-            <p className="max-w-[65ch] pt-1 pb-1 leading-[1.6] whitespace-pre-wrap text-foreground">{notes}</p>
-          </details>
-        )}
-
+          {state === 'approved' && <span className="tabular-nums">{t('chat.version', { v: version })}</span>}
+        </ChatCardMeta>
+        {note &&
+          (variant === 'chat' ? (
+            <ChatCardBody className="max-w-[65ch] text-[15px] leading-[1.6] text-foreground">{note}</ChatCardBody>
+          ) : (
+            <p className="max-w-[65ch] text-[15px] leading-[1.6] text-pretty text-foreground [overflow-wrap:anywhere]">{note}</p>
+          ))}
         {earlierFeedback && variant === 'task' && (
           <p className="text-[13px] text-muted-foreground">{t('proto.earlier', { text: earlierFeedback })}</p>
         )}
+      </ChatCardText>
 
-        {(branch || commitShort) && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
-            {branch && (
-              <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 font-mono">
-                <GitBranch className="size-3.5 shrink-0" aria-hidden />
-                <MiddleTruncate value={branch} />
-              </span>
-            )}
-            {commitShort &&
-              (commitUrl ? (
-                <a
-                  href={commitUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title={commitSha}
-                  className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-sm font-mono text-foreground underline decoration-muted-foreground/60 underline-offset-3 outline-none hover:text-primary hover:decoration-primary focus-visible:ring-3 focus-visible:ring-ring/50"
-                >
-                  <GitCommitHorizontal className="size-3.5 shrink-0" aria-hidden />
-                  <span className="tabular-nums select-text">{t('design.commit', { sha: commitShort })}</span>
-                  <ExternalLink className="size-3 shrink-0" aria-hidden />
-                </a>
-              ) : (
-                <span
-                  title={commitSha}
-                  className="inline-flex shrink-0 items-center gap-1 font-mono text-foreground"
-                >
-                  <GitCommitHorizontal className="size-3.5 shrink-0" aria-hidden />
-                  <span className="tabular-nums select-text">{t('design.commit', { sha: commitShort })}</span>
+      {(shots.length > 0 || (notes && notes.trim() !== note.trim() && variant === 'task') || branch || commitShort || showActions) && (
+        <ChatCardInset>
+          {shots.length > 0 && (
+            <div
+              className={cn(
+                'grid items-start gap-1.5',
+                variant === 'task' ? 'grid-cols-2 sm:grid-cols-3' : shots.length === 1 ? 'max-w-52 grid-cols-1' : 'grid-cols-2',
+              )}
+            >
+              {shots.map((s, idx) => {
+                const url = api.artifactUrl(s.artifactId!)
+                const label = `${s.name} · ${s.viewport}px`
+                const wide = s.viewport > 600
+                return (
+                  <button
+                    key={`${s.artifactId}-${idx}`}
+                    type="button"
+                    onClick={() => setPreviewIdx(idx)}
+                    aria-label={t('design.viewScreenshot', { label })}
+                    className="flex min-w-0 flex-col gap-1.5 rounded-lg bg-muted p-1.5 text-start outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent"
+                  >
+                    {/* 10px tile − 6px padding = 4px (U-05) */}
+                    <span className={cn('block w-full overflow-hidden rounded-[4px] bg-background', wide ? 'aspect-video' : 'aspect-[9/16] max-h-56')}>
+                      <img src={url} alt={label} loading="lazy" className="h-full w-full object-cover object-top" />
+                    </span>
+                    <span className="block w-full min-w-0 truncate px-0.5 text-xs text-muted-foreground tabular-nums">{label}</span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+
+          {notes && notes.trim() !== note.trim() && variant === 'task' && (
+            <details className="rounded-lg bg-muted px-3 py-1 text-[13px]">
+              <summary className="flex min-h-11 cursor-pointer items-center font-medium text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+                {t('design.notes')}
+              </summary>
+              <p className="max-w-[65ch] pb-2 leading-[1.6] whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">{notes}</p>
+            </details>
+          )}
+
+          {(branch || commitShort) && (
+            <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-muted px-3 py-1.5 text-xs text-muted-foreground">
+              {branch && (
+                <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 font-mono">
+                  <GitBranch className="size-3.5 shrink-0" aria-hidden />
+                  <MiddleTruncate value={branch} />
                 </span>
-              ))}
-          </div>
-        )}
-      </div>
+              )}
+              {commitShort &&
+                (commitUrl ? (
+                  <a
+                    href={commitUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={commitSha}
+                    className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-sm font-mono text-foreground underline decoration-muted-foreground/60 underline-offset-3 outline-none hover:text-primary hover:decoration-primary focus-visible:ring-3 focus-visible:ring-ring/50 [@media(pointer:coarse)]:min-h-11"
+                  >
+                    <GitCommitHorizontal className="size-3.5 shrink-0" aria-hidden />
+                    <span className="tabular-nums select-text">{t('design.commit', { sha: commitShort })}</span>
+                    <ExternalLink className="size-3 shrink-0" aria-hidden />
+                  </a>
+                ) : (
+                  <span title={commitSha} className="inline-flex shrink-0 items-center gap-1 font-mono text-foreground">
+                    <GitCommitHorizontal className="size-3.5 shrink-0" aria-hidden />
+                    <span className="tabular-nums select-text">{t('design.commit', { sha: commitShort })}</span>
+                  </span>
+                ))}
+            </div>
+          )}
 
-      {showActions && (
-        <div className="flex flex-wrap gap-2 px-4 pb-4">
-          <Button
-            type="button"
-            variant="outline"
-            size="touch"
-            className="flex-1"
-            disabled={act.isPending}
-            onClick={() => setFeedbackOpen(true)}
-          >
-            {t('proto.changes')}
-          </Button>
-          <Button
-            type="button"
-            size="touch"
-            className="flex-1"
-            disabled={act.isPending}
-            aria-busy={act.isPending || undefined}
-            onClick={() =>
-              act.mutate(
-                { taskId, action: 'approve' },
-                {
-                  onSuccess: () => {
-                    toast.success(t('toast.approvedDesign', { task: taskId }))
-                    onActionDone?.()
-                  },
-                  onError: (err) => toast.error(err.message),
-                },
-              )
-            }
-          >
-            {act.isPending && <Loader2 className="animate-spin" data-icon="inline-start" aria-hidden />}
-            {t('design.approve')}
-          </Button>
-        </div>
+          {showActions && (
+            <ChatCardActions>
+              <Button type="button" variant="outline" size="touch" disabled={act.isPending} onClick={() => setFeedbackOpen(true)}>
+                {t('proto.changes')}
+              </Button>
+              <Button
+                type="button"
+                size="touch"
+                disabled={act.isPending}
+                aria-busy={act.isPending || undefined}
+                onClick={() =>
+                  act.mutate(
+                    { taskId, action: 'approve' },
+                    {
+                      onSuccess: () => {
+                        toast.success(t('toast.approvedDesign', { task: taskId }))
+                        onActionDone?.()
+                      },
+                      onError: (err) => toast.error(err.message),
+                    },
+                  )
+                }
+              >
+                {act.isPending && <Loader2 className="animate-spin" data-icon="inline-start" aria-hidden />}
+                {t('design.approve')}
+              </Button>
+            </ChatCardActions>
+          )}
+        </ChatCardInset>
       )}
 
       <FeedbackSheet
@@ -287,7 +264,7 @@ export function CodeDesignCard({
         onChangeIndex={setPreviewIdx}
         active={activeShot}
       />
-    </article>
+    </ChatCard>
   )
 }
 
