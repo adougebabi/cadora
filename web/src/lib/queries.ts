@@ -2,8 +2,9 @@ import { useCallback, useMemo } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { api } from './backend'
 import { ApiError } from './http'
+import { applyMoveToTasks, mergeQueuePositions } from './queue'
 import { EMPTY_OUTBOX, mergeMessages, retryOptimistic, sendOptimistic, useOutbox } from '@/store/outbox'
-import type { Bot, ChatImage, CustomEngine, NewProject, Project, ProjectSettings, ProviderInput, Role } from './types'
+import type { Bot, ChatImage, CustomEngine, NewProject, Project, ProjectSettings, ProviderInput, Role, Task } from './types'
 
 export const useProjects = () => useQuery({ queryKey: ['projects'], queryFn: api.projects })
 export const useProject = (id: string) => useQuery({ queryKey: ['project', id], queryFn: () => api.project(id) })
@@ -261,6 +262,31 @@ export function useSaveSettings(projectId: string) {
       void qc.invalidateQueries({ queryKey: ['project', projectId] })
       void qc.invalidateQueries({ queryKey: ['projects'] })
       void qc.invalidateQueries({ queryKey: ['spend', projectId] })
+    },
+  })
+}
+
+export function useMoveTask(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { taskId: string; position?: number; top?: boolean }) =>
+      api.moveTask(v.taskId, v.top ? { top: true } : { position: v.position }),
+    onMutate: async (v) => {
+      await qc.cancelQueries({ queryKey: ['tasks', projectId] })
+      const prev = qc.getQueryData<Task[]>(['tasks', projectId])
+      if (prev) {
+        qc.setQueryData<Task[]>(['tasks', projectId], applyMoveToTasks(prev, v.taskId, v))
+      }
+      return { prev }
+    },
+    onSuccess: (queue) => {
+      qc.setQueryData<Task[]>(['tasks', projectId], (old) => (old ? mergeQueuePositions(old, queue) : old))
+    },
+    onError: (_err, _v, ctx) => {
+      if (ctx?.prev !== undefined) qc.setQueryData(['tasks', projectId], ctx.prev)
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['tasks', projectId] })
     },
   })
 }

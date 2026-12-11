@@ -119,6 +119,17 @@ export interface Task {
 export type TaskPriority = 'high' | 'medium' | 'low'
 export type TaskSize = 'small' | 'medium' | 'large'
 
+export interface QueueEntry {
+  id: string
+  title: string
+  state: TaskState
+  kind: TaskKind
+  priority: TaskPriority
+  size: TaskSize
+  queuePos: number
+  waiting?: string
+}
+
 export interface Run {
   id: string
   taskId: string

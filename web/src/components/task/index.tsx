@@ -1,10 +1,119 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from '@tanstack/react-router'
-import { Check, CircleAlert, Clock, GitBranch, Repeat } from 'lucide-react'
+import { toast } from 'sonner'
+import {
+  AlertTriangle,
+  ArrowUpDown,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  CircleAlert,
+  Clock,
+  Diamond,
+  GitBranch,
+  GitMerge,
+  GripVertical,
+  Inbox,
+  Info,
+  ListOrdered,
+  Lock,
+  Pin,
+  PlayCircle,
+  Repeat,
+  type LucideIcon,
+} from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Pill, TaskStateBadge, TimeAgo } from '@/components/common'
-import { boardColumns, checkTone } from '@/lib/status'
+import { checkTone } from '@/lib/status'
+import {
+  BOARD_LANES,
+  computeDropSlotIndex,
+  computeMovePayload,
+  doneTasks,
+  laneTasks,
+  normalizePriority,
+  normalizeSize,
+  type BoardLaneKey,
+} from '@/lib/queue'
+import { useMoveTask } from '@/lib/queries'
 import type { Bot, Criterion, Task } from '@/lib/types'
+
+const LANE_META: Record<BoardLaneKey, { icon: LucideIcon; iconClass: string; skeletonCount: number }> = {
+  ready: { icon: ListOrdered, iconClass: 'text-primary', skeletonCount: 3 },
+  running: { icon: PlayCircle, iconClass: 'text-info', skeletonCount: 2 },
+  merge: { icon: GitMerge, iconClass: 'text-muted-foreground', skeletonCount: 2 },
+}
+
+const TOUCH_HOLD_MS = 350
+const TOUCH_CANCEL_DIST = 8
+const POINTER_START_DIST = 4
+
+interface Point {
+  clientX: number
+  clientY: number
+}
+
+interface PendingDrag {
+  kind: 'pointer' | 'touch'
+  taskId: string
+  handle: HTMLButtonElement
+  point: Point
+  id: number
+  timer?: number
+}
+
+interface ActiveDrag {
+  kind: 'pointer' | 'touch' | 'keyboard'
+  taskId: string
+  taskTitle: string
+  handle: HTMLButtonElement
+  centers: number[]
+  count: number
+  originalIndex: number
+  targetIndex: number
+  valid: boolean
+  slotHeight: number
+  ghostWidth: number
+  id?: number
+  point?: Point
+  frame?: number
+}
+
+interface DragViewState {
+  taskId: string
+  taskTitle: string
+  kind: 'pointer' | 'touch' | 'keyboard'
+  targetIndex: number
+  valid: boolean
+  slotHeight: number
+  ghostWidth: number
+}
+
+function pointDistance(a: Point, b: Point) {
+  return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
+}
+
+function findTouch(touches: TouchList, id: number): Touch | undefined {
+  for (let i = 0; i < touches.length; i += 1) {
+    if (touches[i].identifier === id) return touches[i]
+  }
+  return undefined
+}
+
+function findScrollContainer(el: HTMLElement | null): HTMLElement | null {
+  let cur = el?.parentElement ?? null
+  while (cur && cur !== document.documentElement) {
+    const style = getComputedStyle(cur)
+    if ((style.overflowY === 'auto' || style.overflowY === 'scroll') && cur.scrollHeight > cur.clientHeight) {
+      return cur
+    }
+    cur = cur.parentElement
+  }
+  return null
+}
 
 export function TaskRow({ task, bot, className }: { task: Task; bot?: Bot; className?: string }) {
   const { t } = useTranslation()
@@ -12,10 +121,13 @@ export function TaskRow({ task, bot, className }: { task: Task; bot?: Bot; class
     <Link
       to="/p/$pid/task/$tid"
       params={{ pid: task.projectId, tid: task.id }}
-      className={cn('block rounded-xl border bg-card p-3 transition-colors outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent', className)}
+      className={cn(
+        'block rounded-xl border bg-card p-3 transition-colors outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent',
+        className,
+      )}
     >
       <div className="flex items-center gap-2">
-        <span className="font-mono text-xs text-muted-foreground">{task.id}</span>
+        <span className="font-mono text-xs text-muted-foreground tabular-nums">{task.id}</span>
         {task.kind !== 'dev' && <Pill tone="neutral">{t(`taskKind.${task.kind}`)}</Pill>}
         <span className="flex-1" />
         <TimeAgo at={task.updatedAt} />
@@ -23,7 +135,11 @@ export function TaskRow({ task, bot, className }: { task: Task; bot?: Bot; class
       <p className="mt-1 line-clamp-2 text-[15px] font-medium">{task.title}</p>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
         <TaskStateBadge state={task.state} />
-        {bot && <span className="text-xs text-muted-foreground">{botLabel(bot)} · {bot.engine}</span>}
+        {bot && (
+          <span className="text-xs text-muted-foreground">
+            {botLabel(bot)} · {bot.engine}
+          </span>
+        )}
         {task.targetBranch && <BranchLabel branch={task.targetBranch} title={t('task.targetBranch')} />}
         {task.reworkCount > 0 && (
           <span className="inline-flex items-center gap-1 text-xs text-warning">
@@ -48,28 +164,906 @@ export function TaskRow({ task, bot, className }: { task: Task; bot?: Bot; class
   )
 }
 
-export function TaskBoard({ tasks, bots }: { tasks: Task[]; bots: Bot[] }) {
+function BoardHeader({
+  countText,
+  headerAction,
+}: {
+  countText?: string
+  headerAction?: ReactNode
+}) {
   const { t } = useTranslation()
-  const botOf = (id?: string) => bots.find((b) => b.id === id)
   return (
-    <div className="space-y-5 p-3 lg:flex lg:items-start lg:gap-3 lg:space-y-0 lg:overflow-x-auto lg:p-6">
-      {boardColumns.map((col) => {
-        const items = tasks.filter((x) => col.states.includes(x.state)).sort((a, b) => b.updatedAt - a.updatedAt)
-        return (
-          <section key={col.id} aria-label={t(`board.${col.id}`)} className="space-y-2 lg:w-72 lg:shrink-0">
-            <h3 className="flex items-center gap-2 px-1 text-[13px] font-medium text-muted-foreground">
-              {t(`board.${col.id}`)}
-              <span className="rounded-sm bg-muted px-1.5 text-xs tabular-nums">{items.length}</span>
-            </h3>
-            {items.length === 0 ? (
-              <p className="rounded-xl border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">{t('group.noTask')}</p>
-            ) : (
-              items.map((task) => <TaskRow key={task.id} task={task} bot={botOf(task.botId)} />)
-            )}
-          </section>
-        )
-      })}
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+          <h2 className="text-[20px] leading-[1.3] font-semibold tracking-[-0.025em] text-balance">
+            {t('board.title')}
+          </h2>
+          {countText && (
+            <span className="text-[13px] text-muted-foreground tabular-nums" data-testid="board-total">
+              {countText}
+            </span>
+          )}
+        </div>
+        {headerAction && <div className="flex shrink-0 flex-wrap items-center gap-2">{headerAction}</div>}
+      </div>
+      <div className="board-tint flex items-start gap-2 rounded-[var(--radius)] px-4 py-3 text-[13px] text-muted-foreground">
+        <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+        <p className="min-w-0 text-pretty">
+          <strong className="font-semibold text-foreground">{t('board.guideLead')}</strong>
+          {' · '}
+          {t('board.guideText')}
+        </p>
+      </div>
     </div>
+  )
+}
+
+function LaneHeader({
+  laneKey,
+  sortable,
+  count,
+}: {
+  laneKey: BoardLaneKey
+  sortable: boolean
+  count?: number
+}) {
+  const { t } = useTranslation()
+  const meta = LANE_META[laneKey]
+  const Icon = meta.icon
+  const title = t(`board.${laneKey}`)
+  return (
+    <header className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-1 pt-0.5 pb-1.5">
+      <div className="flex items-center gap-1.5">
+        <Icon className={cn('size-4 shrink-0', meta.iconClass)} aria-hidden />
+        <h3 id={`lane-${laneKey}`} className="text-[15px] leading-[1.3] font-semibold text-balance">
+          {title}
+        </h3>
+        {count !== undefined && (
+          <span
+            data-testid={`lane-count-${laneKey}`}
+            aria-label={t('board.laneCount', { count })}
+            className="inline-grid min-w-6 place-items-center rounded-full bg-card px-1.5 text-xs text-muted-foreground tabular-nums"
+          >
+            {count}
+          </span>
+        )}
+      </div>
+      <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+        {sortable ? (
+          <ArrowUpDown className="size-3 shrink-0" aria-hidden />
+        ) : (
+          <Lock className="size-3 shrink-0" aria-hidden />
+        )}
+        {sortable ? t('board.sortable') : t('board.locked')}
+      </span>
+    </header>
+  )
+}
+
+export function TaskBoardSkeleton({ headerAction }: { headerAction?: ReactNode }) {
+  const { t } = useTranslation()
+  return (
+    <div className="@container mx-auto w-full max-w-[72rem] space-y-5 px-4 py-5 sm:px-6" aria-busy="true">
+      <BoardHeader headerAction={headerAction} />
+      <div className="grid grid-cols-1 gap-5 @[52rem]:grid-cols-3 @[52rem]:gap-4" aria-label={t('board.ariaLabel')}>
+        {BOARD_LANES.map((lane) => (
+          <section
+            key={lane.key}
+            data-lane={lane.key}
+            aria-labelledby={`lane-${lane.key}`}
+            className="flex min-w-0 flex-col gap-2 rounded-[calc(var(--radius)+0.75rem)] bg-muted p-3 @[52rem]:min-h-[28rem]"
+          >
+            <LaneHeader laneKey={lane.key} sortable={lane.sortable} />
+            <ul className="grid content-start gap-2" aria-hidden="true">
+              {Array.from({ length: LANE_META[lane.key].skeletonCount }, (_, idx) => (
+                <li key={idx} className="grid min-w-0 gap-2 rounded-[var(--radius)] border bg-card p-3">
+                  <div className="flex min-h-5 items-center">
+                    <Skeleton className="h-3.5 w-10" />
+                  </div>
+                  <Skeleton className="h-4 w-2/3" />
+                  <Skeleton className="h-3.5 w-1/2" />
+                  <div className="mt-1 flex min-h-11 items-center justify-between gap-2 md:min-h-8">
+                    <div className="flex items-center gap-1.5">
+                      <Skeleton className="h-5 w-16 rounded-full" />
+                      <Skeleton className="h-5 w-14 rounded-full" />
+                    </div>
+                    <Skeleton className="h-5 w-10" />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+export function TaskBoardError({ onRetry, headerAction }: { onRetry: () => void; headerAction?: ReactNode }) {
+  const { t } = useTranslation()
+  return (
+    <div className="@container mx-auto w-full max-w-[72rem] space-y-5 px-4 py-5 sm:px-6" role="alert">
+      <BoardHeader headerAction={headerAction} />
+      <div className="grid grid-cols-1 gap-5 @[52rem]:grid-cols-3 @[52rem]:gap-4" aria-label={t('board.ariaLabel')}>
+        {BOARD_LANES.map((lane) => {
+          const laneTitle = t(`board.${lane.key}`)
+          return (
+            <section
+              key={lane.key}
+              data-lane={lane.key}
+              aria-labelledby={`lane-${lane.key}`}
+              className="flex min-w-0 flex-col gap-2 rounded-[calc(var(--radius)+0.75rem)] bg-muted p-3 @[52rem]:min-h-[28rem]"
+            >
+              <LaneHeader laneKey={lane.key} sortable={lane.sortable} />
+              <div className="grid min-h-36 content-start justify-items-start gap-2 rounded-[var(--radius)] border bg-card p-4">
+                <span className="grid size-8 place-items-center text-destructive" aria-hidden>
+                  <AlertTriangle className="size-5" />
+                </span>
+                <h4 className="text-[15px] leading-[1.3] font-semibold text-balance">
+                  {t('board.errorTitle', { lane: laneTitle })}
+                </h4>
+                <p className="text-[13px] text-muted-foreground text-pretty">{t('board.errorDetail')}</p>
+                <Button type="button" size="touch" className="mt-1" onClick={onRetry}>
+                  {t('board.retry')}
+                </Button>
+              </div>
+            </section>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+export function TaskBoard({
+  projectId,
+  tasks,
+  bots,
+  headerAction,
+  emptyAction,
+}: {
+  projectId: string
+  tasks: Task[]
+  bots: Bot[]
+  headerAction?: ReactNode
+  emptyAction?: ReactNode
+}) {
+  const { t } = useTranslation()
+  const moveTask = useMoveTask(projectId)
+  const boardRef = useRef<HTMLDivElement>(null)
+  const readyLaneRef = useRef<HTMLElement>(null)
+  const readyListRef = useRef<HTMLOListElement>(null)
+  const ghostRef = useRef<HTMLDivElement>(null)
+  const dropSlotRef = useRef<HTMLLIElement>(null)
+
+  const pendingRef = useRef<PendingDrag | null>(null)
+  const dragRef = useRef<ActiveDrag | null>(null)
+  const restoreFocusTaskIdRef = useRef<string | null>(null)
+
+  const [holdingId, setHoldingId] = useState<string | null>(null)
+  const [dragView, setDragView] = useState<DragViewState | null>(null)
+  const [announcement, setAnnouncement] = useState('')
+  const [doneOpen, setDoneOpen] = useState(false)
+
+  const lanesMap = useMemo(
+    () => ({
+      ready: laneTasks(tasks, 'ready'),
+      running: laneTasks(tasks, 'running'),
+      merge: laneTasks(tasks, 'merge'),
+    }),
+    [tasks],
+  )
+  const completed = useMemo(() => doneTasks(tasks), [tasks])
+  const activeCount = lanesMap.ready.length + lanesMap.running.length + lanesMap.merge.length
+  const tasksRef = useRef(tasks)
+  const readyItemsRef = useRef(lanesMap.ready)
+  useEffect(() => {
+    tasksRef.current = tasks
+    readyItemsRef.current = lanesMap.ready
+  }, [tasks, lanesMap.ready])
+
+  const botOf = (id?: string) => bots.find((b) => b.id === id)
+
+  const announce = useCallback((msg: string) => {
+    setAnnouncement('')
+    requestAnimationFrame(() => setAnnouncement(msg))
+  }, [])
+
+  const clearPending = useCallback(() => {
+    const p = pendingRef.current
+    if (!p) return
+    if (p.timer !== undefined) window.clearTimeout(p.timer)
+    pendingRef.current = null
+    setHoldingId(null)
+  }, [])
+
+  const positionGhost = useCallback((point: Point) => {
+    const ghostEl = ghostRef.current
+    const drag = dragRef.current
+    const laneEl = readyLaneRef.current
+    if (!ghostEl || !drag || !laneEl) return
+    const area = laneEl.getBoundingClientRect()
+    const ghostW = ghostEl.offsetWidth || drag.ghostWidth
+    const minLeft = point.clientX >= area.left && point.clientX <= area.right ? area.left + area.width * 0.45 : 0
+    const left = Math.min(document.documentElement.clientWidth - ghostW - 4, Math.max(minLeft, point.clientX - ghostW / 2))
+    const top = point.clientY + (drag.kind === 'touch' ? 20 : 10)
+    ghostEl.style.transform = `translate3d(${left}px, ${top}px, 0)`
+  }, [])
+
+  const updateDragSlot = useCallback(
+    (targetIndex: number, valid: boolean) => {
+      const drag = dragRef.current
+      if (!drag) return
+      if (drag.targetIndex === targetIndex && drag.valid === valid) return
+      drag.targetIndex = targetIndex
+      drag.valid = valid
+      setDragView((prev) => (prev ? { ...prev, targetIndex, valid } : null))
+      announce(valid ? t('board.dropAt', { pos: targetIndex + 1 }) : t('board.dropOutside'))
+    },
+    [announce, t],
+  )
+
+  const moveDrag = useCallback(
+    (point: Point) => {
+      const drag = dragRef.current
+      const laneEl = readyLaneRef.current
+      const listEl = readyListRef.current
+      if (!drag || !laneEl || !listEl) return
+      drag.point = point
+      positionGhost(point)
+
+      const area = laneEl.getBoundingClientRect()
+      const box = listEl.getBoundingClientRect()
+      const valid =
+        point.clientX >= area.left &&
+        point.clientX <= area.right &&
+        point.clientY >= area.top &&
+        point.clientY <= box.bottom + 16
+      if (!valid) {
+        updateDragSlot(drag.targetIndex, false)
+        return
+      }
+      const y = point.clientY - box.top
+      updateDragSlot(computeDropSlotIndex(drag.centers, y), true)
+    },
+    [positionGhost, updateDragSlot],
+  )
+
+  const finishDrag = useCallback(
+    (commit: boolean, restoreFocus = commit) => {
+      const drag = dragRef.current
+      if (!drag) return
+      dragRef.current = null
+      if (drag.frame !== undefined) cancelAnimationFrame(drag.frame)
+      document.documentElement.classList.remove('board-grabbing')
+      setDragView(null)
+
+      if (commit && drag.valid && drag.targetIndex !== drag.originalIndex) {
+        const payload = computeMovePayload(tasksRef.current, 'ready', drag.taskId, drag.targetIndex)
+        const targetPos = drag.targetIndex + 1
+        if (drag.kind === 'keyboard' && restoreFocus) {
+          restoreFocusTaskIdRef.current = drag.taskId
+        }
+        moveTask.mutate(
+          { taskId: drag.taskId, ...payload },
+          {
+            onError: () => {
+              toast.error(t('board.orderFailed'), { id: 'board-order' })
+            },
+          },
+        )
+        const msg = t('board.movedToast', { id: drag.taskId, pos: targetPos })
+        announce(msg)
+        toast.success(msg, { id: 'board-order' })
+      } else {
+        announce(commit && drag.valid ? t('board.orderUnchanged') : t('board.orderCanceled'))
+        if (drag.kind === 'keyboard' && restoreFocus) {
+          drag.handle.focus({ preventScroll: true })
+        }
+      }
+    },
+    [announce, moveTask, t],
+  )
+
+  const lift = useCallback(
+    (handle: HTMLButtonElement, taskId: string, kind: 'pointer' | 'touch' | 'keyboard', point?: Point, id?: number) => {
+      const listEl = readyListRef.current
+      if (!listEl) return
+      const cards = Array.from(listEl.querySelectorAll<HTMLLIElement>(':scope > li[data-task-id]'))
+      const cardEl = cards.find((el) => el.dataset.taskId === taskId)
+      if (!cardEl) return
+      const task = readyItemsRef.current.find((item) => item.id === taskId)
+      if (!task) return
+
+      // Batch all layout reads before any writes (U-77).
+      const listTop = listEl.getBoundingClientRect().top
+      const bounds = cardEl.getBoundingClientRect()
+      const centers = cards.map((item) => {
+        const rect = item.getBoundingClientRect()
+        return rect.top + rect.height / 2 - listTop
+      })
+      const originalIndex = cards.indexOf(cardEl)
+      const ghostWidth = Math.min(bounds.width * 0.52, 208)
+
+      const active: ActiveDrag = {
+        kind,
+        taskId,
+        taskTitle: task.title,
+        handle,
+        centers,
+        count: cards.length,
+        originalIndex,
+        targetIndex: originalIndex,
+        valid: true,
+        slotHeight: bounds.height,
+        ghostWidth,
+        id,
+        point,
+      }
+      dragRef.current = active
+      if (point) {
+        document.documentElement.classList.add('board-grabbing')
+      }
+      setDragView({
+        taskId,
+        taskTitle: task.title,
+        kind,
+        targetIndex: originalIndex,
+        valid: true,
+        slotHeight: bounds.height,
+        ghostWidth,
+      })
+      announce(t('board.dropAt', { pos: originalIndex + 1 }))
+
+      if (point) {
+        const scrollStep = () => {
+          const cur = dragRef.current
+          if (!cur || !cur.point || !readyListRef.current) return
+          const edge = 64
+          const boundsRect = readyListRef.current.getBoundingClientRect()
+          const scroller = findScrollContainer(readyListRef.current)
+          const viewTop = scroller ? scroller.getBoundingClientRect().top : 0
+          const viewBottom = scroller ? scroller.getBoundingClientRect().bottom : document.documentElement.clientHeight
+          const pt = cur.point
+          let step = 0
+          if (pt.clientX >= boundsRect.left - 12 && pt.clientX <= boundsRect.right + 12) {
+            if (pt.clientY < viewTop + edge && boundsRect.top < viewTop + edge) {
+              step = -(viewTop + edge - pt.clientY) / 5
+            } else if (pt.clientY > viewBottom - edge && boundsRect.bottom > viewBottom - edge) {
+              step = (pt.clientY - (viewBottom - edge)) / 5
+            }
+          }
+          if (step) {
+            if (scroller) {
+              const prev = scroller.scrollTop
+              scroller.scrollTop += step
+              if (scroller.scrollTop !== prev) moveDrag(pt)
+            } else {
+              const prev = window.scrollY
+              window.scrollBy(0, step)
+              if (window.scrollY !== prev) moveDrag(pt)
+            }
+          }
+          cur.frame = requestAnimationFrame(scrollStep)
+        }
+        active.frame = requestAnimationFrame(scrollStep)
+      }
+    },
+    [announce, moveDrag, t],
+  )
+
+  useLayoutEffect(() => {
+    if (dragView && dragRef.current?.point && ghostRef.current) {
+      positionGhost(dragRef.current.point)
+    }
+  }, [dragView, positionGhost])
+
+  useLayoutEffect(() => {
+    if (dragView?.kind === 'keyboard' && dropSlotRef.current) {
+      dropSlotRef.current.scrollIntoView({ block: 'nearest' })
+    }
+  }, [dragView?.kind, dragView?.targetIndex])
+
+  useLayoutEffect(() => {
+    const taskId = restoreFocusTaskIdRef.current
+    if (!taskId || dragView) return
+    restoreFocusTaskIdRef.current = null
+    const handle = readyListRef.current?.querySelector<HTMLButtonElement>(`button[data-drag-handle][data-task-id="${taskId}"]`)
+    handle?.focus({ preventScroll: true })
+  }, [tasks, dragView])
+
+  useEffect(() => {
+    const boardEl = boardRef.current
+    if (!boardEl) return
+
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null
+      const handle = target?.closest<HTMLButtonElement>('button[data-drag-handle]')
+      if (!handle || e.pointerType === 'touch' || e.button !== 0 || dragRef.current || pendingRef.current) return
+      const taskId = handle.dataset.taskId
+      if (!taskId) return
+      try {
+        handle.setPointerCapture(e.pointerId)
+      } catch {
+        /* synthetic events without an active pointer id can safely skip capture */
+      }
+      pendingRef.current = {
+        kind: 'pointer',
+        taskId,
+        handle,
+        point: { clientX: e.clientX, clientY: e.clientY },
+        id: e.pointerId,
+      }
+    }
+
+    const onPointerMove = (e: PointerEvent) => {
+      const pending = pendingRef.current
+      if (pending?.kind === 'pointer' && pending.id === e.pointerId) {
+        const pt = { clientX: e.clientX, clientY: e.clientY }
+        if (pointDistance(pt, pending.point) > POINTER_START_DIST) {
+          const { handle, taskId, point } = pending
+          clearPending()
+          lift(handle, taskId, 'pointer', point, e.pointerId)
+          moveDrag(pt)
+          return
+        }
+      }
+      if (dragRef.current?.kind === 'pointer' && dragRef.current.id === e.pointerId) {
+        moveDrag({ clientX: e.clientX, clientY: e.clientY })
+      }
+    }
+
+    const onPointerUp = (e: PointerEvent) => {
+      if (pendingRef.current?.kind === 'pointer' && pendingRef.current.id === e.pointerId) {
+        clearPending()
+      }
+      if (dragRef.current?.kind === 'pointer' && dragRef.current.id === e.pointerId) {
+        moveDrag({ clientX: e.clientX, clientY: e.clientY })
+        finishDrag(true)
+      }
+    }
+
+    const onPointerCancel = (e: PointerEvent) => {
+      if (pendingRef.current?.kind === 'pointer' && pendingRef.current.id === e.pointerId) {
+        clearPending()
+      }
+      if (dragRef.current?.kind === 'pointer' && dragRef.current.id === e.pointerId) {
+        finishDrag(false)
+      }
+    }
+
+    const onTouchStart = (e: TouchEvent) => {
+      const target = e.target as HTMLElement | null
+      const handle = target?.closest<HTMLButtonElement>('button[data-drag-handle]')
+      if (!handle || e.touches.length !== 1 || pendingRef.current || dragRef.current) return
+      const taskId = handle.dataset.taskId
+      if (!taskId) return
+      const touch = e.changedTouches[0]
+      const point = { clientX: touch.clientX, clientY: touch.clientY }
+      const touchId = touch.identifier
+      setHoldingId(taskId)
+      const timer = window.setTimeout(() => {
+        clearPending()
+        lift(handle, taskId, 'touch', point, touchId)
+      }, TOUCH_HOLD_MS)
+      pendingRef.current = { kind: 'touch', taskId, handle, point, id: touchId, timer }
+    }
+
+    const onTouchMove = (e: TouchEvent) => {
+      const pending = pendingRef.current
+      if (pending?.kind === 'touch') {
+        const touch = findTouch(e.touches, pending.id)
+        if (!touch || !e.cancelable || e.touches.length > 1 || pointDistance(touch, pending.point) > TOUCH_CANCEL_DIST) {
+          clearPending()
+        }
+      }
+      const drag = dragRef.current
+      if (drag?.kind !== 'touch' || drag.id === undefined) return
+      const touch = findTouch(e.touches, drag.id)
+      if (!touch || !e.cancelable || e.touches.length > 1) {
+        finishDrag(false)
+        return
+      }
+      e.preventDefault()
+      moveDrag({ clientX: touch.clientX, clientY: touch.clientY })
+    }
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (pendingRef.current?.kind === 'touch' && findTouch(e.changedTouches, pendingRef.current.id)) {
+        clearPending()
+      }
+      const drag = dragRef.current
+      if (drag?.kind !== 'touch' || drag.id === undefined) return
+      const touch = findTouch(e.changedTouches, drag.id)
+      if (!touch) return
+      if (e.type === 'touchend') {
+        if (e.cancelable) e.preventDefault()
+        moveDrag({ clientX: touch.clientX, clientY: touch.clientY })
+        finishDrag(true)
+      } else {
+        finishDrag(false)
+      }
+    }
+
+    const onContextMenu = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null
+      if (target?.closest('button[data-drag-handle]')) e.preventDefault()
+    }
+
+    const onDragStart = (e: DragEvent) => {
+      e.preventDefault()
+    }
+
+    const onKeyDownGlobal = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && (dragRef.current || pendingRef.current)) {
+        e.preventDefault()
+        clearPending()
+        finishDrag(false, true)
+      }
+    }
+
+    const onWindowBlur = () => {
+      clearPending()
+      finishDrag(false)
+    }
+
+    boardEl.addEventListener('pointerdown', onPointerDown)
+    boardEl.addEventListener('touchstart', onTouchStart, { passive: true })
+    boardEl.addEventListener('contextmenu', onContextMenu)
+    boardEl.addEventListener('dragstart', onDragStart)
+    window.addEventListener('pointermove', onPointerMove)
+    window.addEventListener('pointerup', onPointerUp)
+    window.addEventListener('pointercancel', onPointerCancel)
+    window.addEventListener('touchmove', onTouchMove, { passive: false })
+    window.addEventListener('touchend', onTouchEnd, { passive: false })
+    window.addEventListener('touchcancel', onTouchEnd)
+    document.addEventListener('keydown', onKeyDownGlobal)
+    window.addEventListener('blur', onWindowBlur)
+
+    return () => {
+      clearPending()
+      if (dragRef.current?.frame !== undefined) cancelAnimationFrame(dragRef.current.frame)
+      dragRef.current = null
+      document.documentElement.classList.remove('board-grabbing')
+      boardEl.removeEventListener('pointerdown', onPointerDown)
+      boardEl.removeEventListener('touchstart', onTouchStart)
+      boardEl.removeEventListener('contextmenu', onContextMenu)
+      boardEl.removeEventListener('dragstart', onDragStart)
+      window.removeEventListener('pointermove', onPointerMove)
+      window.removeEventListener('pointerup', onPointerUp)
+      window.removeEventListener('pointercancel', onPointerCancel)
+      window.removeEventListener('touchmove', onTouchMove)
+      window.removeEventListener('touchend', onTouchEnd)
+      window.removeEventListener('touchcancel', onTouchEnd)
+      document.removeEventListener('keydown', onKeyDownGlobal)
+      window.removeEventListener('blur', onWindowBlur)
+    }
+  }, [clearPending, finishDrag, lift, moveDrag])
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, task: Task) => {
+    if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+      e.preventDefault()
+      if (!dragRef.current) {
+        lift(e.currentTarget, task.id, 'keyboard')
+      } else if (dragRef.current.kind === 'keyboard') {
+        finishDrag(true)
+      }
+      return
+    }
+    if (dragRef.current?.kind !== 'keyboard' || dragRef.current.taskId !== task.id) return
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      const maxIndex = Math.max(0, dragRef.current.count - 1)
+      const next = dragRef.current.targetIndex + (e.key === 'ArrowDown' ? 1 : -1)
+      updateDragSlot(Math.min(maxIndex, Math.max(0, next)), true)
+    }
+  }
+
+  const handleBlur = (taskId: string) => {
+    if (dragRef.current?.kind === 'keyboard' && dragRef.current.taskId === taskId) {
+      finishDrag(false, false)
+    }
+  }
+
+  const handlePin = (laneKey: BoardLaneKey, task: Task, buttonEl: HTMLButtonElement) => {
+    if (dragRef.current) return
+    const items = lanesMap[laneKey]
+    const alreadyFirstInLane = items[0]?.id === task.id
+    if (!alreadyFirstInLane || task.queuePos !== 1) {
+      moveTask.mutate(
+        { taskId: task.id, top: true },
+        {
+          onError: () => {
+            toast.error(t('board.orderFailed'), { id: 'board-order' })
+          },
+        },
+      )
+      requestAnimationFrame(() => {
+        buttonEl.focus({ preventScroll: true })
+        buttonEl.closest('li')?.scrollIntoView({ block: 'nearest' })
+      })
+    }
+    const msg = t('board.pinnedToast', { id: task.id })
+    announce(msg)
+    toast.success(msg, { id: 'board-order' })
+  }
+
+  return (
+    <div className="@container mx-auto w-full max-w-[72rem] space-y-5 px-4 py-5 sm:px-6" ref={boardRef}>
+      <BoardHeader countText={t('board.total', { count: activeCount })} headerAction={headerAction} />
+      <p className="sr-only" id="board-keyboard-help">
+        {t('board.keyboardHelp')}
+      </p>
+
+      <div
+        data-testid="kanban-board"
+        aria-label={t('board.ariaLabel')}
+        className="grid grid-cols-1 items-stretch gap-5 @[52rem]:grid-cols-3 @[52rem]:gap-4"
+      >
+        {BOARD_LANES.map((lane) => {
+          const items = lanesMap[lane.key]
+          const laneTitle = t(`board.${lane.key}`)
+          const isReady = lane.key === 'ready'
+          return (
+            <section
+              key={lane.key}
+              ref={isReady ? readyLaneRef : undefined}
+              data-lane={lane.key}
+              aria-labelledby={`lane-${lane.key}`}
+              className="flex min-w-0 flex-col gap-2 rounded-[calc(var(--radius)+0.75rem)] bg-muted p-3 @[52rem]:min-h-[28rem]"
+            >
+              <LaneHeader laneKey={lane.key} sortable={lane.sortable} count={items.length} />
+
+              {items.length === 0 ? (
+                <div className="grid min-h-36 content-start justify-items-start gap-2 rounded-[var(--radius)] border bg-card p-4">
+                  <span className="grid size-8 place-items-center text-muted-foreground" aria-hidden>
+                    <Inbox className="size-5" />
+                  </span>
+                  <h4 className="text-[15px] leading-[1.3] font-semibold text-balance">
+                    {t('board.emptyTitle', { lane: laneTitle })}
+                  </h4>
+                  <p className="text-[13px] text-muted-foreground text-pretty">{t(`board.empty.${lane.key}`)}</p>
+                  {lane.key === 'ready' && activeCount === 0 && emptyAction && <div className="mt-1">{emptyAction}</div>}
+                </div>
+              ) : (
+                <ol
+                  ref={isReady ? readyListRef : undefined}
+                  role="list"
+                  data-lane-list={lane.key}
+                  className="grid content-start gap-2"
+                >
+                  {(() => {
+                    const activeDragHere = isReady && dragView ? dragView : null
+                    const nodes: ReactNode[] = []
+                    let otherIdx = 0
+                    const renderSlot = () => {
+                      if (!activeDragHere) return null
+                      return (
+                        <li
+                          key="__drop-slot__"
+                          ref={dropSlotRef}
+                          data-testid="drop-slot"
+                          data-slot-index={activeDragHere.targetIndex}
+                          data-valid={activeDragHere.valid ? 'true' : 'false'}
+                          aria-hidden="true"
+                          style={{ minHeight: `${activeDragHere.slotHeight}px` }}
+                          className={cn(
+                            'flex items-center justify-start gap-1.5 rounded-[var(--radius)] border border-dashed px-3 text-[13px] font-semibold',
+                            activeDragHere.valid
+                              ? 'board-tint border-primary text-primary'
+                              : 'border-muted-foreground bg-transparent text-muted-foreground',
+                            activeDragHere.kind === 'keyboard' && 'outline-2 outline-offset-2 outline-primary',
+                          )}
+                        >
+                          <ArrowUpDown className="size-4 shrink-0" aria-hidden />
+                          <span>
+                            {activeDragHere.valid
+                              ? t('board.dropAt', { pos: activeDragHere.targetIndex + 1 })
+                              : t('board.dropOutside')}
+                          </span>
+                        </li>
+                      )
+                    }
+
+                    for (const task of items) {
+                      const isMoving = activeDragHere?.taskId === task.id
+                      if (activeDragHere && !isMoving && otherIdx === activeDragHere.targetIndex) {
+                        nodes.push(renderSlot())
+                      }
+                      nodes.push(
+                        <BoardCard
+                          key={task.id}
+                          task={task}
+                          bot={botOf(task.botId)}
+                          laneKey={lane.key}
+                          sortable={lane.sortable}
+                          isMoving={isMoving}
+                          holding={holdingId === task.id}
+                          onHandleKeyDown={(e) => handleKeyDown(e, task)}
+                          onHandleBlur={() => handleBlur(task.id)}
+                          onPin={(btn) => handlePin(lane.key, task, btn)}
+                        />,
+                      )
+                      if (!isMoving) otherIdx += 1
+                    }
+                    if (activeDragHere && activeDragHere.targetIndex >= otherIdx) {
+                      nodes.push(renderSlot())
+                    }
+                    return nodes
+                  })()}
+                </ol>
+              )}
+            </section>
+          )
+        })}
+      </div>
+
+      {completed.length > 0 && (
+        <section aria-labelledby="lane-done" className="space-y-2 pt-2">
+          <button
+            type="button"
+            aria-expanded={doneOpen}
+            aria-controls="done-task-list"
+            onClick={() => setDoneOpen((v) => !v)}
+            className="board-btn inline-flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-[13px] font-medium text-muted-foreground select-none outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          >
+            <ChevronDown className={cn('size-4 transition-transform', doneOpen && 'rotate-180')} aria-hidden />
+            <span id="lane-done">{t('board.done')}</span>
+            <span className="rounded-full bg-muted px-2 py-0.5 text-xs tabular-nums">{completed.length}</span>
+          </button>
+          {doneOpen && (
+            <ul id="done-task-list" className="grid grid-cols-1 gap-2 @[52rem]:grid-cols-3">
+              {completed.map((task) => (
+                <li key={task.id} className="min-w-0">
+                  <TaskRow task={task} bot={botOf(task.botId)} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {dragView && dragView.kind !== 'keyboard' && (
+        <div className="pointer-events-none fixed inset-0 z-40" aria-hidden="true">
+          <div
+            ref={ghostRef}
+            data-testid="drag-ghost"
+            style={{ width: `${dragView.ghostWidth}px` }}
+            className="absolute start-0 top-0 grid gap-1 rounded-[var(--radius)] border border-primary bg-card px-2.5 py-2 shadow-lg"
+          >
+            <span className="font-mono text-xs text-muted-foreground tabular-nums">{dragView.taskId}</span>
+            <span className="text-[15px] leading-[1.3] font-semibold [overflow-wrap:anywhere]">{dragView.taskTitle}</span>
+          </div>
+        </div>
+      )}
+
+      <span className="sr-only" role="status" aria-live="polite">
+        {announcement}
+      </span>
+    </div>
+  )
+}
+
+function BoardCard({
+  task,
+  bot,
+  laneKey,
+  sortable,
+  isMoving,
+  holding,
+  onHandleKeyDown,
+  onHandleBlur,
+  onPin,
+}: {
+  task: Task
+  bot?: Bot
+  laneKey: BoardLaneKey
+  sortable: boolean
+  isMoving: boolean
+  holding: boolean
+  onHandleKeyDown: (e: React.KeyboardEvent<HTMLButtonElement>) => void
+  onHandleBlur: () => void
+  onPin: (buttonEl: HTMLButtonElement) => void
+}) {
+  const { t } = useTranslation()
+  const priority = normalizePriority(task.priority)
+  const size = normalizeSize(task.size)
+  const detailText = task.summary || (!task.parkedReason && !task.waiting && bot ? `${botLabel(bot)} · ${bot.engine}` : undefined)
+
+  return (
+    <li
+      data-task-id={task.id}
+      data-lane={laneKey}
+      data-sortable={sortable ? 'true' : 'false'}
+      className={cn(
+        'relative isolate grid min-w-0 gap-1.5 rounded-[var(--radius)] border bg-card p-3',
+        isMoving && 'board-moving',
+      )}
+    >
+      <div className={cn('relative flex min-h-5 items-center gap-2', sortable && 'pe-11')}>
+        <span className="font-mono text-xs text-muted-foreground tabular-nums">{task.id}</span>
+        {task.kind !== 'dev' && <Pill tone="neutral">{t(`taskKind.${task.kind}`)}</Pill>}
+        {sortable && (
+          <button
+            type="button"
+            data-drag-handle
+            data-task-id={task.id}
+            data-holding={holding ? 'true' : undefined}
+            aria-label={t('board.dragAria', { title: task.title })}
+            aria-describedby="board-keyboard-help"
+            onKeyDown={onHandleKeyDown}
+            onBlur={onHandleBlur}
+            className="board-btn board-handle absolute -end-1 -top-1.5 z-10 inline-flex cursor-grab items-center justify-center rounded-[calc(var(--radius)*0.8)] p-1 text-muted-foreground select-none outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          >
+            <GripVertical className="size-4 shrink-0" aria-hidden />
+          </button>
+        )}
+      </div>
+
+      <h4 className={cn('text-[15px] leading-[1.3] font-semibold [overflow-wrap:anywhere]', sortable && 'pe-10')}>
+        <Link
+          to="/p/$pid/task/$tid"
+          params={{ pid: task.projectId, tid: task.id }}
+          className="rounded-sm text-foreground outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        >
+          {task.title}
+        </Link>
+      </h4>
+
+      {detailText && (
+        <p className="text-[13px] text-muted-foreground text-pretty [overflow-wrap:anywhere]">{detailText}</p>
+      )}
+
+      {task.parkedReason && (
+        <p className="flex items-start gap-1.5 text-[13px] text-warning [overflow-wrap:anywhere]">
+          <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1">{task.parkedReason}</span>
+        </p>
+      )}
+
+      {task.waiting && (
+        <p className="flex items-start gap-1.5 text-[13px] text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
+          <Clock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1">{task.waiting}</span>
+        </p>
+      )}
+
+      <div className="mt-0.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1" aria-label={t('board.tagsAria')}>
+          <span
+            data-tag="priority"
+            data-priority={priority}
+            className={cn(
+              'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium',
+              priority === 'high' ? 'board-tag-high' : 'bg-muted text-muted-foreground',
+            )}
+          >
+            <ChevronUp className="size-3 shrink-0" aria-hidden />
+            {t(`board.priority.${priority}`)}
+          </span>
+          <span
+            data-tag="difficulty"
+            data-size={size}
+            className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"
+          >
+            <Diamond className="size-3 shrink-0" aria-hidden />
+            {t(`board.difficulty.${size}`)}
+          </span>
+        </div>
+
+        <button
+          type="button"
+          data-pin-button
+          aria-label={t('board.pinAria', { title: task.title })}
+          onClick={(e) => onPin(e.currentTarget)}
+          className="board-btn ms-auto inline-flex shrink-0 cursor-pointer items-center justify-center gap-1 rounded-[calc(var(--radius)*0.8)] px-2 py-1 text-[13px] font-medium text-muted-foreground select-none outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        >
+          <Pin className="size-4 shrink-0" aria-hidden />
+          <span>{t('board.pin')}</span>
+        </button>
+      </div>
+    </li>
   )
 }
 
