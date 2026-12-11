@@ -28,6 +28,7 @@ printf '%s\n' '一个够长的密码' | docker compose exec -T cadora cadora use
 - 镜像里带着 Linux 和 macOS 的 cadora，空间页的「接入」命令（`curl …/install.sh | sh -s -- space …`）直接能用，Mac 不用另外下载。
 - 第一次用：先在「空间」页接入一台机器，再在消息页右上角「新建项目」，跟着「接入检查」把仓库权限和 gh 配好；bot 在项目设置里加。空间可以在空间页删除。
 - 空间（干活的机器）不放进容器：它要用机器上的 git、Claude Code 和浏览器，按接入命令装在机器上。
+- 空间会跟着服务端自动更新：服务端里空间相关的代码有变化（`store.SpaceRevision` 加了 1）时，空间等手头任务跑完，从服务端下载同版本的程序、校验后替换自己并原地重启。只改服务端的发布不会让空间重启。不想自动更新：服务端设 `CADORA_SPACE_AUTO_UPDATE=off`，或者在单台空间上用 `cadora space run --no-auto-update`（或在空间的 `config.json` 里写 `"noAutoUpdate": true`）。这个功能之前装的空间要手动更新一次，空间页会给出命令。
 
 ## 不用 Docker
 
@@ -40,3 +41,4 @@ printf '%s\n' '一个够长的密码' | docker compose exec -T cadora cadora use
 1. 日常改动：从 `dev` 拉功能分支，PR 合回 `dev`。CI（格式、vet、全部测试、前端构建、镜像构建）通过才能合并；合并后自动发布开发镜像 `dev`、`dev-<提交>`。
 2. 发正式版本：从 `dev` 向 `main` 提 PR，合并后在 main 上打 `vX.Y.Z` 标签并推送。工作流会先在这个提交上再跑一遍 CI，确认标签在 main 上，然后构建多架构镜像推到 Docker Hub（`X.Y.Z`、`X.Y`、`latest`），附带 SBOM 和构建来源证明。
 3. 需要的仓库 Secrets：`DOCKER_HUB_USERNAME`、`DOCKER_HUB_ACCESS_TOKEN`（Docker Hub 的 Access Token，权限 Read & Write）。
+4. 改了空间端的行为（`internal/space`、`internal/engine`，或空间必须理解的新 `RunSpec` 字段）时，把 `internal/store/runs.go` 里的 `SpaceRevision` 加 1，空间才会自动更新到这个版本。

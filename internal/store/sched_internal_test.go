@@ -24,7 +24,7 @@ func schedSetup(t *testing.T, sizes ...string) (*Store, string) {
 		t.Fatal(err)
 	}
 	code, _ := s.CreateInvite()
-	sp, _, err := s.JoinSpace(code, "VPS", 1, []string{"linux"}, Detected{OS: "linux", CPUs: 4, MemoryM: 8192, Engines: []string{"claude", "script"}})
+	sp, _, err := s.JoinSpace(code, "VPS", 1, []string{"linux"}, Detected{OS: "linux", CPUs: 4, MemoryM: 8192, Engines: []string{"claude", "script"}, Features: []string{FeatureDesignCode}})
 	if err != nil {
 		t.Fatal(err)
 	}

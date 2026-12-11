@@ -302,6 +302,7 @@ func spaceCmd(args []string) error {
 	name := fs.String("name", host, "name shown for this machine")
 	slots := fs.Int("slots", 1, "how many runs at once")
 	labels := fs.String("labels", "", "comma-separated labels, e.g. local-model,gpu")
+	noUpdate := fs.Bool("no-auto-update", false, "keep this program when the control plane offers a newer one")
 	pos := splitFlags(fs, args[1:])
 	switch args[0] {
 	case "join":
@@ -334,14 +335,19 @@ func spaceCmd(args []string) error {
 		if len(keys) > 0 {
 			log.Printf("plugin engines: %s", strings.Join(keys, ", "))
 		}
-		n := &space.Node{Dir: *dir, Cfg: cfg, Version: Version}
-		if err := n.Run(ctx); errors.Is(err, space.ErrRemoved) {
+		n := &space.Node{Dir: *dir, Cfg: cfg, Version: Version, NoAutoUpdate: *noUpdate || cfg.NoAutoUpdate}
+		err = n.Run(ctx)
+		switch {
+		case errors.Is(err, space.ErrRemoved):
 			// Exit 0: a service manager should not keep restarting a space that no longer exists.
 			log.Print(err)
 			return nil
-		} else {
-			return err
+		case errors.Is(err, space.ErrRestart):
+			// The program on disk is the new version: run it in this process.
+			stop()
+			return space.Restart()
 		}
+		return err
 	}
 	return fmt.Errorf("unknown space command %q", args[0])
 }

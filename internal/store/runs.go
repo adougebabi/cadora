@@ -102,6 +102,40 @@ type Detected struct {
 	// Disk used by run worktrees (<data>/space/work) and repository caches (<data>/space/repos), in bytes.
 	WorkBytes int64 `json:"workBytes,omitempty"`
 	RepoBytes int64 `json:"repoBytes,omitempty"`
+	// Features this space's program supports (FeatureAutoUpdate, FeatureDesignCode). Older spaces send
+	// none, so the control plane does not hand them work they would run the old way.
+	Features []string `json:"features,omitempty"`
+	// AutoUpdate: the space updates itself when the control plane offers a new version (not turned off).
+	AutoUpdate bool `json:"autoUpdate,omitempty"`
+	// Updating is the version it will update to once its runs finish; UpdateError why the last try failed.
+	Updating    string `json:"updating,omitempty"`
+	UpdateError string `json:"updateError,omitempty"`
+	// Revision is the space's SpaceRevision (0: a program from before revisions).
+	Revision int `json:"revision,omitempty"`
+}
+
+// SpaceRevision is the revision of the space side of the program. Bump it when what a space does changes
+// (how it runs work, what it reports, new RunSpec fields it must act on): a space with a lower revision is
+// offered this server's binary and updates itself. Server-only changes leave it alone, so deploying the
+// server does not restart every space.
+const SpaceRevision = 1
+
+// Space program features, reported in Detected.Features.
+const (
+	FeatureAutoUpdate = "auto-update" // updates itself from HelloReply.Update
+	FeatureDesignCode = "design-code" // runs code-mode design on the task branch (RunSpec.DesignMode)
+)
+
+// HasFeature reports whether the space said its program supports f.
+func (d Detected) HasFeature(f string) bool { return slices.Contains(d.Features, f) }
+
+// SpaceUpdate offers a space the control plane's own version of the program.
+type SpaceUpdate struct {
+	Version  string `json:"version"`
+	Revision int    `json:"revision"`
+	URL      string `json:"url"` // path on the control plane, e.g. /download/cadora-linux-arm64
+	SHA256   string `json:"sha256"`
+	Size     int64  `json:"size"`
 }
 
 // RunEvent is one item a space sends while a run is going.
@@ -292,6 +326,8 @@ func (s *Store) SpaceByToken(token string) (string, error) {
 
 // HelloReply tells a space what to do besides running work.
 type HelloReply struct {
+	// Update: a newer program for this space; it installs it once its runs finish (when auto-update is on).
+	Update *SpaceUpdate `json:"update,omitempty"`
 	// Kill: runs it still runs but the control plane has already given up on (lost, canceled, or reassigned).
 	Kill      []string        `json:"kill"`
 	Knowledge []KnowledgeWant `json:"knowledge"`
@@ -780,6 +816,11 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			if !spaceAllowed(tx, c.projectID, spaceID, c.kind, st) {
 				continue
 			}
+			if c.kind == "design" && designRunsInCode(tx, c.prototypeID, c.branch, st) && !spaceHasFeature(tx, spaceID, FeatureDesignCode) {
+				// An older space would run it as a prototype and throw the bot's code away: leave it
+				// for a space that is up to date (spaces update themselves, see HelloReply.Update).
+				continue
+			}
 			sit, ok := situations[c.projectID]
 			if !ok {
 				if sit, err = situation(tx, c.projectID, st); err != nil {
@@ -875,8 +916,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			}
 			if c.kind == "design" {
 				prevHTML, prevBranch, _ := prototypeRef(tx, c.prototypeID)
-				codeMode := prevBranch != "" || (prevHTML == "" && (c.branch != "" || st.EffectiveDesignMode() == model.DesignModeCode))
-				if codeMode {
+				if designRunsInCode(tx, c.prototypeID, c.branch, st) {
 					sp.DesignMode = model.DesignModeCode
 					sp.Repo.Branch = firstNonEmpty(prevBranch, sp.Repo.Branch, brand.BranchPrefix+c.taskID)
 					tx.Exec("UPDATE tasks SET branch=? WHERE id=? AND branch=''", sp.Repo.Branch, c.taskID)
@@ -1028,6 +1068,22 @@ func situation(tx *sql.Tx, projectID string, st model.ProjectSettings) (*flow.Si
 
 // spaceAllowed: verify runs go to the project's verify spaces, then its dev spaces; other runs to its dev
 // spaces; with none named, to every space assigned to the project.
+// designRunsInCode: a design run works on its task branch (code mode) rather than making an HTML prototype.
+// A task that started in one mode stays in it.
+func designRunsInCode(tx *sql.Tx, prototypeID, branch string, st model.ProjectSettings) bool {
+	prevHTML, prevBranch, _ := prototypeRef(tx, prototypeID)
+	return prevBranch != "" || (prevHTML == "" && (branch != "" || st.EffectiveDesignMode() == model.DesignModeCode))
+}
+
+// spaceHasFeature reads what the space's program supports from its last hello.
+func spaceHasFeature(tx *sql.Tx, spaceID, f string) bool {
+	var raw string
+	tx.QueryRow("SELECT detected FROM spaces WHERE id=?", spaceID).Scan(&raw)
+	var d Detected
+	decodeJSON(raw, &d)
+	return d.HasFeature(f)
+}
+
 func spaceAllowed(tx *sql.Tx, projectID, spaceID, kind string, st model.ProjectSettings) bool {
 	if kind == "verify" && len(st.VerifySpaces) > 0 {
 		return contains(st.VerifySpaces, spaceID)

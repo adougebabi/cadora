@@ -340,7 +340,7 @@ func TestCodeDesignSpecAndNoRetryFinish(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, _ := s.CreateInvite()
-	sp, _, err := s.JoinSpace(code, "mac", 2, nil, Detected{CPUs: 4, MemoryM: 8192, Engines: []string{"claude"}})
+	sp, _, err := s.JoinSpace(code, "mac", 2, nil, Detected{CPUs: 4, MemoryM: 8192, Engines: []string{"claude"}, Features: []string{FeatureDesignCode}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -530,7 +530,7 @@ func TestCodeDesignConfirmFeedbackAndDevHandoff(t *testing.T) {
 	}
 
 	code, _ := s.CreateInvite()
-	sp, _, err := s.JoinSpace(code, "mac", 2, nil, Detected{CPUs: 4, MemoryM: 8192, Engines: []string{"claude"}})
+	sp, _, err := s.JoinSpace(code, "mac", 2, nil, Detected{CPUs: 4, MemoryM: 8192, Engines: []string{"claude"}, Features: []string{FeatureDesignCode}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -193,6 +193,16 @@ export interface Space {
   projects: string[]
   /** One entry per occupied slot. */
   running?: SlotRun[]
+  /** Version of the space's program. */
+  version?: string
+  /** Its program can update itself (older ones need one manual update). */
+  selfUpdates?: boolean
+  /** It updates itself when the control plane offers a new version (not turned off). */
+  autoUpdate?: boolean
+  /** The version it switches to once its current runs finish. */
+  updating?: string
+  /** Why its last update failed. */
+  updateError?: string
 }
 
 /** A run occupying one of a space's slots. */

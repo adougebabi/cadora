@@ -32,6 +32,8 @@ type Server struct {
 	Events  *events.Hub
 	DataDir string
 	Version string
+
+	releaseSums sumCache // SHA-256 of the binaries offered to spaces as updates
 	// PublicURL is how spaces reach this server (used in join commands); empty means "the address the browser used".
 	PublicURL string
 	// OnUserMessage is told about each message the person posts (PM picks it up). Optional.
@@ -344,8 +346,9 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeErr(w, &store.Error{Status: 404, Code: "NOT_FOUND", Message: "no such endpoint"})
 	})
+	// The installer and binaries are served also without the web app: spaces update themselves from them.
+	s.installRoutes(mux)
 	if ui != nil {
-		s.installRoutes(mux)
 		mime.AddExtensionType(".webmanifest", "application/manifest+json")
 		mux.Handle("/", http.FileServerFS(ui))
 	}

@@ -240,7 +240,7 @@ func TestCodeDesignPrototypeAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sp, _, err := c.store.JoinSpace(inv, "mac", 2, nil, store.Detected{CPUs: 4, MemoryM: 8192, Engines: []string{"claude"}})
+	sp, _, err := c.store.JoinSpace(inv, "mac", 2, nil, store.Detected{CPUs: 4, MemoryM: 8192, Engines: []string{"claude"}, Features: []string{store.FeatureDesignCode}})
 	if err != nil {
 		t.Fatal(err)
 	}
