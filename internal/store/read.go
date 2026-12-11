@@ -397,6 +397,9 @@ func previewText(m *model.Message, names map[string]string) string {
 	case "decision":
 		return str("question")
 	case "prototype":
+		if str("branch") != "" || str("commitSha") != "" {
+			return fmt.Sprintf("设计第 %v 版", m.Body["version"])
+		}
 		return fmt.Sprintf("原型第 %v 版", m.Body["version"])
 	case "dispatch":
 		return fmt.Sprintf("@%s %s 交给你", names["bot:"+str("to")], str("taskId"))
@@ -459,8 +462,15 @@ func (s *Store) Inbox() ([]model.InboxItem, error) {
 			if t.PrototypeID == "" {
 				continue
 			}
-			add(model.InboxItem{ID: "prototype:" + t.ID, Kind: "prototype", ProjectID: t.ProjectID, TaskID: t.ID, PrototypeID: t.PrototypeID, Title: t.ID + " " + t.Title + "（原型）", Detail: "原型等你确认，通过后才开始开发", At: t.UpdatedAt,
-				Actions: []model.Action{{ID: "view", Label: "查看原型"}, {ID: "approve", Label: "通过", Primary: true}}})
+			var html, protoBranch, protoCommit string
+			s.db.QueryRow("SELECT COALESCE(html_artifact,''), branch, commit_sha FROM prototypes WHERE id=?", t.PrototypeID).Scan(&html, &protoBranch, &protoCommit)
+			if html == "" && (protoBranch != "" || protoCommit != "") {
+				add(model.InboxItem{ID: "prototype:" + t.ID, Kind: "prototype", ProjectID: t.ProjectID, TaskID: t.ID, Title: t.ID + " " + t.Title + "（设计）", Detail: firstNonEmpty(t.Summary, "设计等你确认，通过后开发会在此分支上继续"), At: t.UpdatedAt,
+					Actions: []model.Action{{ID: "view", Label: "查看设计"}, {ID: "approve", Label: "通过", Primary: true}}})
+			} else {
+				add(model.InboxItem{ID: "prototype:" + t.ID, Kind: "prototype", ProjectID: t.ProjectID, TaskID: t.ID, PrototypeID: t.PrototypeID, Title: t.ID + " " + t.Title + "（原型）", Detail: "原型等你确认，通过后才开始开发", At: t.UpdatedAt,
+					Actions: []model.Action{{ID: "view", Label: "查看原型"}, {ID: "approve", Label: "通过", Primary: true}}})
+			}
 		case "awaiting_merge":
 			detail := t.Summary
 			if detail == "" {

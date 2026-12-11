@@ -428,7 +428,7 @@ func contains(list []string, v string) bool {
 	return false
 }
 
-func setPrototypeState(tx *sql.Tx, taskID, state string) error {
+func setPrototypeState(tx *sql.Tx, taskID, prototypeID, state string) error {
 	rows, err := tx.Query("SELECT seq, body FROM messages WHERE kind='prototype'")
 	if err != nil {
 		return err
@@ -444,7 +444,7 @@ func setPrototypeState(tx *sql.Tx, taskID, state string) error {
 		rows.Scan(&seq, &raw)
 		body := map[string]any{}
 		decodeJSON(raw, &body)
-		if body["taskId"] == taskID {
+		if body["taskId"] == taskID && (prototypeID == "" || body["prototypeId"] == prototypeID) {
 			body["state"] = state
 			ups = append(ups, upd{seq, body})
 		}

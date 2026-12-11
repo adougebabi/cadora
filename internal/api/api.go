@@ -449,6 +449,9 @@ func (s *Server) prototype(w http.ResponseWriter, r *http.Request, _ *store.Sess
 	var html []byte
 	var err error
 	if p, perr := s.Store.Prototype(id); perr == nil {
+		if p.HTML == "" {
+			return nil, &store.Error{Status: 404, Code: "NOT_FOUND", Message: "prototype " + id + " has no html"}
+		}
 		path, _, aerr := s.Store.Artifact(p.HTML)
 		if aerr != nil {
 			return nil, aerr

@@ -65,9 +65,10 @@ type MergeSpec struct {
 }
 
 type RepoSpec struct {
-	URL    string `json:"url"`
-	Target string `json:"target"` // branch the task starts from and later merges into
-	Branch string `json:"branch"` // the task's own branch
+	URL         string `json:"url"`
+	Target      string `json:"target"`                // branch the task starts from (by default) and later merges into
+	Branch      string `json:"branch"`                // the task's own branch
+	StartBranch string `json:"startBranch,omitempty"` // optional branch to start from before Branch exists on origin (e.g. approved code-mode design branch)
 }
 
 type EngineSpec struct {
@@ -517,11 +518,13 @@ func (s *Store) CreateTask(projectID string, in NewTask) (*model.Task, error) {
 		var err error
 		now := s.now()
 		designID := ""
+		designMode := model.DesignModeOff
 		if in.Design {
 			p, err := projectTx(tx, projectID)
 			if err != nil {
 				return err
 			}
+			designMode = p.Settings.EffectiveDesignMode()
 			if designID, err = s.createDesignTask(tx, now, projectID, in, criteria, p.Settings); err != nil {
 				return err
 			}
@@ -543,7 +546,11 @@ func (s *Store) CreateTask(projectID string, in NewTask) (*model.Task, error) {
 			return err
 		}
 		if designID != "" {
-			_, err = insertMessage(tx, now, "group:"+projectID, "system", "event", map[string]any{"text": fmt.Sprintf("%s 等 %s 的原型确认后再开发", id, designID)})
+			ev := fmt.Sprintf("%s 等 %s 的原型确认后再开发", id, designID)
+			if designMode == model.DesignModeCode {
+				ev = fmt.Sprintf("%s 等 %s 的设计确认后再开发", id, designID)
+			}
+			_, err = insertMessage(tx, now, "group:"+projectID, "system", "event", map[string]any{"text": ev})
 			return err
 		}
 		if in.By == "pm" {
@@ -736,25 +743,30 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			decodeJSON(c.criteria, &criteria)
 			if c.kind == "dev" {
 				sp.Brief = renderBrief(c.taskID, c.title, c.brief, criteria, c.branch, c.lastReport)
-				if html := prototypeFile(tx, c.prototypeID); html != "" {
+				html, protoBranch, protoCommit := prototypeRef(tx, c.prototypeID)
+				if html != "" {
 					sp.Files = append(sp.Files, RunFile{ArtifactID: html, Path: "prototype/index.html"})
 					sp.Brief = strings.Replace(sp.Brief, "## 工作方式", designDevBriefSection+"## 工作方式", 1)
+				} else if protoBranch != "" || protoCommit != "" {
+					if protoBranch != "" {
+						sp.Repo.StartBranch = protoBranch
+					}
+					sp.Brief = strings.Replace(sp.Brief, "## 工作方式", codeDesignDevBriefSection(protoBranch, protoCommit)+"## 工作方式", 1)
 				}
 			}
 			if c.kind == "design" {
-				if st.EffectiveDesignMode() == model.DesignModeCode {
+				prevHTML, prevBranch, _ := prototypeRef(tx, c.prototypeID)
+				codeMode := prevBranch != "" || (prevHTML == "" && (c.branch != "" || st.EffectiveDesignMode() == model.DesignModeCode))
+				if codeMode {
 					sp.DesignMode = model.DesignModeCode
-					if sp.Repo.Branch == "" {
-						sp.Repo.Branch = brand.BranchPrefix + c.taskID
-						tx.Exec("UPDATE tasks SET branch=? WHERE id=? AND branch=''", sp.Repo.Branch, c.taskID)
-					}
+					sp.Repo.Branch = firstNonEmpty(prevBranch, sp.Repo.Branch, brand.BranchPrefix+c.taskID)
+					tx.Exec("UPDATE tasks SET branch=? WHERE id=? AND branch=''", sp.Repo.Branch, c.taskID)
 					sp.Brief = renderCodeDesignBrief(c.taskID, c.title, c.brief, sp.Repo.Branch, criteria, c.lastReport, c.prototypeID != "")
 				} else {
 					sp.DesignMode = model.DesignModePrototype
-					prev := prototypeFile(tx, c.prototypeID)
-					sp.Brief = renderDesignBrief(c.taskID, c.title, c.brief, criteria, c.lastReport, prev != "")
-					if prev != "" {
-						sp.Files = append(sp.Files, RunFile{ArtifactID: prev, Path: "previous.html"})
+					sp.Brief = renderDesignBrief(c.taskID, c.title, c.brief, criteria, c.lastReport, prevHTML != "")
+					if prevHTML != "" {
+						sp.Files = append(sp.Files, RunFile{ArtifactID: prevHTML, Path: "previous.html"})
 					}
 				}
 			}
@@ -804,7 +816,11 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			case "verify":
 				text = fmt.Sprintf("%s 开始验收：%s @ %s", sp.TaskID, firstNonEmpty(c.botName, "验收"), spaceName)
 			case "design":
-				text = fmt.Sprintf("%s 开始出原型：%s（%s @ %s）", sp.TaskID, c.botName, engineName, spaceName)
+				if sp.DesignMode == model.DesignModeCode {
+					text = fmt.Sprintf("%s 开始设计界面：%s（%s @ %s）", sp.TaskID, c.botName, engineName, spaceName)
+				} else {
+					text = fmt.Sprintf("%s 开始出原型：%s（%s @ %s）", sp.TaskID, c.botName, engineName, spaceName)
+				}
 			case "integrate":
 				text = fmt.Sprintf("%s 开始合并到 %s（@ %s）", sp.TaskID, c.target, spaceName)
 			case "knowledge":

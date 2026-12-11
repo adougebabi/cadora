@@ -1,0 +1,522 @@
+import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
+import {
+  AlertCircle,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  GitBranch,
+  GitCommitHorizontal,
+  Image as ImageIcon,
+  Loader2,
+  X,
+  XCircle,
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { Label } from '@/components/ui/label'
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
+import { Pill } from '@/components/common'
+import { api } from '@/lib/backend'
+import { useFeedback, useTaskAction } from '@/lib/queries'
+import { cn } from '@/lib/utils'
+import type { PrototypeScreenshot } from '@/lib/types'
+
+/** Whether a prototype record or chat card represents code-mode design (branch/commit instead of HTML). */
+export function isCodeDesign(p: { htmlArtifact?: string; branch?: string; commitSha?: string } | null | undefined): boolean {
+  if (!p) return false
+  return !p.htmlArtifact && Boolean(p.branch || p.commitSha)
+}
+
+function shortSha(sha?: string): string {
+  if (!sha) return ''
+  return sha.length > 7 ? sha.slice(0, 7) : sha
+}
+
+/** U-18 middle truncation for branch names, keeping the last 7 characters visible. */
+function MiddleTruncate({ value, className }: { value: string; className?: string }) {
+  if (value.length < 12) {
+    return (
+      <span title={value} className={cn('min-w-0 truncate select-text', className)}>
+        {value}
+      </span>
+    )
+  }
+  const head = value.slice(0, -7)
+  const tail = value.slice(-7)
+  return (
+    <span title={value} className={cn('flex min-w-0 max-w-full select-text', className)}>
+      <span className="min-w-[3ch] flex-[0_1_auto] truncate">{head}</span>
+      <span className="flex-none whitespace-nowrap">{tail}</span>
+    </span>
+  )
+}
+
+export interface CodeDesignCardProps {
+  taskId: string
+  version: number
+  state: 'draft' | 'approved' | 'rejected'
+  note: string
+  notes?: string
+  feedback?: string
+  branch?: string
+  commitSha?: string
+  commitUrl?: string
+  screenshots?: PrototypeScreenshot[]
+  fallbackScreenshot?: string
+  /** Optional leading task badge (used in chat cards). */
+  headerStart?: ReactNode
+  /** Whether approve / request-changes actions are available on this card. */
+  canAct?: boolean
+  /** Layout context: compact in chat stream, roomier on task page. */
+  variant?: 'chat' | 'task'
+  /** Optional callback after approval or feedback succeeds. */
+  onActionDone?: () => void
+  className?: string
+}
+
+export function CodeDesignCard({
+  taskId,
+  version,
+  state,
+  note,
+  notes,
+  feedback: earlierFeedback,
+  branch,
+  commitSha,
+  commitUrl,
+  screenshots,
+  fallbackScreenshot,
+  headerStart,
+  canAct = state === 'draft',
+  variant = 'chat',
+  onActionDone,
+  className,
+}: CodeDesignCardProps) {
+  const { t } = useTranslation()
+  const act = useTaskAction()
+  const [feedbackOpen, setFeedbackOpen] = useState(false)
+  const [previewIdx, setPreviewIdx] = useState<number | null>(null)
+
+  const shots: PrototypeScreenshot[] =
+    screenshots && screenshots.some((s) => s.artifactId)
+      ? screenshots.filter((s) => s.artifactId)
+      : fallbackScreenshot
+        ? [{ name: '预览', viewport: 375, artifactId: fallbackScreenshot }]
+        : []
+
+  const commitShort = shortSha(commitSha)
+  const showActions = canAct && state === 'draft'
+  const pillTone = state === 'approved' ? 'success' : state === 'rejected' ? 'neutral' : 'warning'
+  const pillLabel =
+    state === 'approved'
+      ? t('chat.approved')
+      : state === 'rejected'
+        ? t('design.versionRejected', { v: version })
+        : t('chat.version', { v: version })
+
+  const activeShot = previewIdx !== null ? shots[previewIdx] : undefined
+
+  return (
+    <article className={cn('@container overflow-hidden rounded-xl border bg-card', className)}>
+      <div className="space-y-3 p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          {headerStart}
+          <Pill tone={pillTone} className="tabular-nums">
+            {state === 'approved' ? (
+              <CheckCircle2 className="size-3" aria-hidden />
+            ) : state === 'rejected' ? (
+              <XCircle className="size-3" aria-hidden />
+            ) : (
+              <ImageIcon className="size-3" aria-hidden />
+            )}
+            {pillLabel}
+          </Pill>
+          {state === 'approved' && (
+            <span className="text-xs text-muted-foreground tabular-nums">{t('chat.version', { v: version })}</span>
+          )}
+        </div>
+
+        {shots.length > 0 && (
+          <div
+            className={cn(
+              'grid items-start gap-2',
+              variant === 'task'
+                ? 'grid-cols-2 sm:grid-cols-3'
+                : shots.length === 1
+                  ? 'grid-cols-1 max-w-52'
+                  : 'grid-cols-2',
+            )}
+          >
+            {shots.map((s, idx) => {
+              const url = api.artifactUrl(s.artifactId!)
+              const label = `${s.name} · ${s.viewport}px`
+              const wide = s.viewport > 600
+              return (
+                <button
+                  key={`${s.artifactId}-${idx}`}
+                  type="button"
+                  onClick={() => setPreviewIdx(idx)}
+                  aria-label={t('design.viewScreenshot', { label })}
+                  className="group flex flex-col gap-1.5 rounded-lg text-start outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                >
+                  <span
+                    className={cn(
+                      'block w-full overflow-hidden rounded-lg bg-muted',
+                      wide ? 'aspect-video' : 'aspect-[9/16] max-h-56',
+                    )}
+                  >
+                    <img
+                      src={url}
+                      alt={label}
+                      loading="lazy"
+                      className={cn(
+                        'h-full w-full object-cover',
+                        wide ? 'object-top' : 'object-top',
+                      )}
+                    />
+                  </span>
+                  <span className="block w-full min-w-0 truncate text-xs text-muted-foreground tabular-nums">
+                    {label}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+
+        {note && <p className="max-w-[65ch] text-[15px] leading-[1.6] text-pretty text-foreground">{note}</p>}
+
+        {notes && notes.trim() !== note.trim() && variant === 'task' && (
+          <details className="rounded-lg bg-muted px-3 py-2 text-[13px]">
+            <summary className="min-h-8 list-item py-1 font-medium text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+              {t('design.notes')}
+            </summary>
+            <p className="max-w-[65ch] pt-1 pb-1 leading-[1.6] whitespace-pre-wrap text-foreground">{notes}</p>
+          </details>
+        )}
+
+        {earlierFeedback && variant === 'task' && (
+          <p className="text-[13px] text-muted-foreground">{t('proto.earlier', { text: earlierFeedback })}</p>
+        )}
+
+        {(branch || commitShort) && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
+            {branch && (
+              <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 font-mono">
+                <GitBranch className="size-3.5 shrink-0" aria-hidden />
+                <MiddleTruncate value={branch} />
+              </span>
+            )}
+            {commitShort &&
+              (commitUrl ? (
+                <a
+                  href={commitUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={commitSha}
+                  className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-sm font-mono text-foreground underline decoration-muted-foreground/60 underline-offset-3 outline-none hover:text-primary hover:decoration-primary focus-visible:ring-3 focus-visible:ring-ring/50"
+                >
+                  <GitCommitHorizontal className="size-3.5 shrink-0" aria-hidden />
+                  <span className="tabular-nums select-text">{t('design.commit', { sha: commitShort })}</span>
+                  <ExternalLink className="size-3 shrink-0" aria-hidden />
+                </a>
+              ) : (
+                <span
+                  title={commitSha}
+                  className="inline-flex shrink-0 items-center gap-1 font-mono text-foreground"
+                >
+                  <GitCommitHorizontal className="size-3.5 shrink-0" aria-hidden />
+                  <span className="tabular-nums select-text">{t('design.commit', { sha: commitShort })}</span>
+                </span>
+              ))}
+          </div>
+        )}
+      </div>
+
+      {showActions && (
+        <div className="flex flex-wrap gap-2 px-4 pb-4">
+          <Button
+            type="button"
+            variant="outline"
+            size="touch"
+            className="flex-1"
+            disabled={act.isPending}
+            onClick={() => setFeedbackOpen(true)}
+          >
+            {t('proto.changes')}
+          </Button>
+          <Button
+            type="button"
+            size="touch"
+            className="flex-1"
+            disabled={act.isPending}
+            aria-busy={act.isPending || undefined}
+            onClick={() =>
+              act.mutate(
+                { taskId, action: 'approve' },
+                {
+                  onSuccess: () => {
+                    toast.success(t('toast.approvedDesign', { task: taskId }))
+                    onActionDone?.()
+                  },
+                  onError: (err) => toast.error(err.message),
+                },
+              )
+            }
+          >
+            {act.isPending && <Loader2 className="animate-spin" data-icon="inline-start" aria-hidden />}
+            {t('design.approve')}
+          </Button>
+        </div>
+      )}
+
+      <FeedbackSheet
+        open={feedbackOpen}
+        onOpenChange={setFeedbackOpen}
+        taskId={taskId}
+        hint={t('design.feedbackHint')}
+        onSuccess={onActionDone}
+      />
+
+      <ScreenshotLightbox
+        shots={shots}
+        index={previewIdx}
+        onChangeIndex={setPreviewIdx}
+        active={activeShot}
+      />
+    </article>
+  )
+}
+
+function ScreenshotLightbox({
+  shots,
+  index,
+  onChangeIndex,
+  active,
+}: {
+  shots: PrototypeScreenshot[]
+  index: number | null
+  onChangeIndex: (i: number | null) => void
+  active?: PrototypeScreenshot
+}) {
+  const { t } = useTranslation()
+  const open = index !== null && Boolean(active?.artifactId)
+  const total = shots.length
+
+  useEffect(() => {
+    if (!open || total <= 1 || index === null) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault()
+        onChangeIndex((index - 1 + total) % total)
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault()
+        onChangeIndex((index + 1) % total)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, index, total, onChangeIndex])
+
+  if (!active?.artifactId || index === null) {
+    return null
+  }
+  const url = api.artifactUrl(active.artifactId)
+  const label = `${active.name} · ${active.viewport}px`
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && onChangeIndex(null)}>
+      <DialogContent
+        showCloseButton={false}
+        className="flex max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-4xl flex-col gap-3 p-4 sm:max-w-4xl"
+      >
+        <div className="flex items-center gap-2">
+          <DialogTitle className="min-w-0 flex-1 truncate text-[15px] font-medium tabular-nums">
+            {label}
+          </DialogTitle>
+          {total > 1 && (
+            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+              {index + 1} / {total}
+            </span>
+          )}
+          <a
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            {t('design.openOriginal')}
+            <ExternalLink className="size-3.5" aria-hidden />
+          </a>
+          <DialogClose
+            render={<Button type="button" variant="ghost" size="icon-touch" aria-label={t('design.closePreview')} />}
+          >
+            <X className="size-4" aria-hidden />
+          </DialogClose>
+        </div>
+
+        <div className="min-h-60 flex-1 overflow-auto overscroll-contain rounded-lg bg-muted p-2">
+          <img
+            src={url}
+            alt={label}
+            width={active.viewport}
+            height={active.viewport > 600 ? 900 : 812}
+            className="mx-auto h-auto max-w-full rounded-md"
+          />
+        </div>
+
+        {total > 1 && (
+          <div className="flex items-center justify-between gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="touch"
+              onClick={() => onChangeIndex((index - 1 + total) % total)}
+            >
+              <ChevronLeft data-icon="inline-start" aria-hidden />
+              {t('design.prevScreenshot')}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="touch"
+              onClick={() => onChangeIndex((index + 1) % total)}
+            >
+              {t('design.nextScreenshot')}
+              <ChevronRight data-icon="inline-end" aria-hidden />
+            </Button>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+export function FeedbackSheet({
+  open,
+  onOpenChange,
+  taskId,
+  hint,
+  onSuccess,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  taskId: string
+  hint?: string
+  onSuccess?: () => void
+}) {
+  const { t } = useTranslation()
+  const feedback = useFeedback()
+  const fieldId = useId()
+  const hintId = useId()
+  const errorId = useId()
+  const [text, setText] = useState('')
+  const [touched, setTouched] = useState(false)
+  const [submitError, setSubmitError] = useState<string | null>(null)
+
+  const trimmed = text.trim()
+  const validationError = touched && !trimmed ? t('design.feedbackEmpty') : null
+  const errorMsg = submitError ?? validationError
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+    setTouched(true)
+    if (!trimmed) return
+    setSubmitError(null)
+    feedback.mutate(
+      { taskId, text: trimmed },
+      {
+        onSuccess: () => {
+          toast.success(t('proto.sent'))
+          setText('')
+          setTouched(false)
+          setSubmitError(null)
+          onOpenChange(false)
+          onSuccess?.()
+        },
+        onError: (err) => {
+          setSubmitError(t('design.feedbackFailed', { reason: err.message }))
+        },
+      },
+    )
+  }
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent
+        side="bottom"
+        className="mx-auto max-h-[85dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]"
+      >
+        <form className="space-y-4 px-4 pt-5" onSubmit={handleSubmit} noValidate>
+          <div className="space-y-1">
+            <SheetTitle className="text-[17px] font-semibold">{t('proto.feedbackTitle')}</SheetTitle>
+            <SheetDescription id={hintId} className="text-[13px]">
+              {hint ?? t('proto.feedbackHint')}
+            </SheetDescription>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor={fieldId}>{t('design.feedbackLabel')}</Label>
+            <textarea
+              id={fieldId}
+              rows={4}
+              autoFocus
+              value={text}
+              placeholder={t('design.feedbackPlaceholder')}
+              aria-invalid={Boolean(errorMsg) || undefined}
+              aria-describedby={errorMsg ? `${hintId} ${errorId}` : hintId}
+              onBlur={() => setTouched(true)}
+              onChange={(e) => {
+                setText(e.target.value)
+                if (submitError) setSubmitError(null)
+              }}
+              className={cn(
+                'w-full resize-none rounded-lg border bg-card px-3 py-2.5 text-[15px] leading-[1.55] outline-none [field-sizing:content] placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50',
+                errorMsg && 'border-destructive',
+              )}
+            />
+            {errorMsg && (
+              <p id={errorId} role="alert" className="flex items-start gap-1.5 text-[13px] text-destructive">
+                <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
+                <span>{errorMsg}</span>
+              </p>
+            )}
+          </div>
+          <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="touch"
+              className="order-2 sm:order-1"
+              onClick={() => onOpenChange(false)}
+            >
+              {t('design.cancel')}
+            </Button>
+            <Button
+              type="submit"
+              size="touch"
+              className="order-1 sm:order-2"
+              disabled={feedback.isPending}
+              aria-busy={feedback.isPending || undefined}
+            >
+              <span className="inline-grid place-items-center">
+                <span className={cn('inline-flex items-center gap-1.5 [grid-area:1/1]', feedback.isPending && 'invisible opacity-0')}>
+                  {submitError ? t('design.retrySend') : t('proto.send')}
+                </span>
+                <span
+                  aria-hidden={!feedback.isPending}
+                  className={cn('inline-flex items-center gap-1.5 [grid-area:1/1]', !feedback.isPending && 'invisible opacity-0')}
+                >
+                  <Loader2 className="size-4 animate-spin" aria-hidden />
+                  {t('design.sending')}
+                </span>
+              </span>
+            </Button>
+          </div>
+        </form>
+      </SheetContent>
+    </Sheet>
+  )
+}
