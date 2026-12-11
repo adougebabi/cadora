@@ -123,34 +123,58 @@ func installed(bin string) bool {
 // when ctx ends (timeout or cancel) so no agent child processes outlive the run.
 func runProcess(ctx context.Context, cmd *exec.Cmd, onLine func(string), stderrTail *tailBuffer) error {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	stdout, err := cmd.StdoutPipe()
+	// Our own pipe rather than StdoutPipe: the run ends when the engine exits, even if something it started
+	// in the background (a dev server, a watcher) still holds the other end.
+	r, w, err := os.Pipe()
 	if err != nil {
 		return err
 	}
+	defer r.Close()
+	cmd.Stdout = w
 	cmd.Stderr = stderrTail
+	cmd.WaitDelay = 2 * time.Second // do not wait on stderr for leftovers either
 	if err := cmd.Start(); err != nil {
+		w.Close()
 		return err
 	}
+	w.Close()
+	pgid := cmd.Process.Pid
 	done := make(chan struct{})
 	go func() {
 		select {
 		case <-ctx.Done():
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+			_ = syscall.Kill(-pgid, syscall.SIGTERM)
 			select {
 			case <-done:
 			case <-time.After(5 * time.Second):
-				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+				_ = syscall.Kill(-pgid, syscall.SIGKILL)
 			}
 		case <-done:
 		}
 	}()
-	sc := bufio.NewScanner(stdout)
-	sc.Buffer(make([]byte, 64<<10), 8<<20)
-	for sc.Scan() {
-		onLine(sc.Text())
-	}
+	read := make(chan struct{})
+	go func() {
+		defer close(read)
+		sc := bufio.NewScanner(r)
+		sc.Buffer(make([]byte, 64<<10), 8<<20)
+		for sc.Scan() {
+			onLine(sc.Text())
+		}
+	}()
 	err = cmd.Wait()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil // the engine exited cleanly; a leftover child kept stderr open
+	}
 	close(done)
+	// The engine is gone: stop whatever it left running in its process group, then take the output still
+	// in the pipe and stop reading.
+	_ = syscall.Kill(-pgid, syscall.SIGTERM)
+	select {
+	case <-read:
+	case <-time.After(2 * time.Second):
+		r.SetReadDeadline(time.Now())
+		<-read
+	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
