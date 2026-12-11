@@ -13,6 +13,7 @@ import {
   Clock,
   Diamond,
   GitBranch,
+  CheckCircle2,
   GitMerge,
   GripVertical,
   Inbox,
@@ -20,6 +21,7 @@ import {
   ListOrdered,
   ListTree,
   Lock,
+  PenTool,
   Pin,
   PlayCircle,
   Repeat,
@@ -34,7 +36,6 @@ import {
   BOARD_LANES,
   computeDropSlotIndex,
   computeMovePayload,
-  doneTasks,
   laneTasks,
   normalizePriority,
   normalizeSize,
@@ -46,10 +47,19 @@ import { useMoveTask } from '@/lib/queries'
 import type { Bot, Criterion, Task } from '@/lib/types'
 
 const LANE_META: Record<BoardLaneKey, { icon: LucideIcon; iconClass: string; skeletonCount: number }> = {
-  ready: { icon: ListOrdered, iconClass: 'text-primary', skeletonCount: 3 },
-  running: { icon: PlayCircle, iconClass: 'text-info', skeletonCount: 2 },
+  todo: { icon: ListOrdered, iconClass: 'text-primary', skeletonCount: 3 },
+  design: { icon: PenTool, iconClass: 'text-info', skeletonCount: 1 },
+  doing: { icon: PlayCircle, iconClass: 'text-info', skeletonCount: 2 },
   merge: { icon: GitMerge, iconClass: 'text-muted-foreground', skeletonCount: 2 },
+  done: { icon: CheckCircle2, iconClass: 'text-success', skeletonCount: 1 },
 }
+
+/** Columns sit side by side and scroll horizontally on narrow screens; wide containers fit all five. */
+const BOARD_ROW =
+  'flex snap-x snap-mandatory scroll-px-4 items-stretch gap-3 overflow-x-auto overscroll-x-contain px-4 pb-3 sm:scroll-px-6 sm:px-6 @[76rem]:snap-none @[76rem]:gap-4'
+const BOARD_LANE =
+  'flex w-[min(19rem,calc(100cqw-3.5rem))] shrink-0 snap-start flex-col gap-2 rounded-[calc(var(--radius)+0.75rem)] bg-muted p-3 min-h-[24rem] @[76rem]:w-auto @[76rem]:min-w-0 @[76rem]:flex-1 @[76rem]:basis-0'
+const BOARD_WRAP = '@container mx-auto w-full max-w-[96rem] space-y-5 py-5'
 
 const TOUCH_HOLD_MS = 350
 const TOUCH_CANCEL_DIST = 8
@@ -62,6 +72,7 @@ interface Point {
 
 interface PendingDrag {
   kind: 'pointer' | 'touch'
+  laneKey: BoardLaneKey
   taskId: string
   handle: HTMLButtonElement
   point: Point
@@ -71,6 +82,7 @@ interface PendingDrag {
 
 interface ActiveDrag {
   kind: 'pointer' | 'touch' | 'keyboard'
+  laneKey: BoardLaneKey
   taskId: string
   taskTitle: string
   handle: HTMLButtonElement
@@ -87,6 +99,7 @@ interface ActiveDrag {
 }
 
 interface DragViewState {
+  laneKey: BoardLaneKey
   taskId: string
   taskTitle: string
   kind: 'pointer' | 'touch' | 'keyboard'
@@ -260,7 +273,7 @@ function BoardHeader({
 }) {
   const { t } = useTranslation()
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 px-4 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
           <h2 className="text-[20px] leading-[1.3] font-semibold tracking-[-0.025em] text-balance">
@@ -331,15 +344,15 @@ function LaneHeader({
 export function TaskBoardSkeleton({ headerAction }: { headerAction?: ReactNode }) {
   const { t } = useTranslation()
   return (
-    <div className="@container mx-auto w-full max-w-[72rem] space-y-5 px-4 py-5 sm:px-6" aria-busy="true">
+    <div className={BOARD_WRAP} aria-busy="true">
       <BoardHeader headerAction={headerAction} />
-      <div className="grid grid-cols-1 gap-5 @[52rem]:grid-cols-3 @[52rem]:gap-4" aria-label={t('board.ariaLabel')}>
+      <div className={BOARD_ROW} aria-label={t('board.ariaLabel')}>
         {BOARD_LANES.map((lane) => (
           <section
             key={lane.key}
             data-lane={lane.key}
             aria-labelledby={`lane-${lane.key}`}
-            className="flex min-w-0 flex-col gap-2 rounded-[calc(var(--radius)+0.75rem)] bg-muted p-3 @[52rem]:min-h-[28rem]"
+            className={BOARD_LANE}
           >
             <LaneHeader laneKey={lane.key} sortable={lane.sortable} />
             <ul className="grid content-start gap-2" aria-hidden="true">
@@ -370,9 +383,9 @@ export function TaskBoardSkeleton({ headerAction }: { headerAction?: ReactNode }
 export function TaskBoardError({ onRetry, headerAction }: { onRetry: () => void; headerAction?: ReactNode }) {
   const { t } = useTranslation()
   return (
-    <div className="@container mx-auto w-full max-w-[72rem] space-y-5 px-4 py-5 sm:px-6" role="alert">
+    <div className={BOARD_WRAP} role="alert">
       <BoardHeader headerAction={headerAction} />
-      <div className="grid grid-cols-1 gap-5 @[52rem]:grid-cols-3 @[52rem]:gap-4" aria-label={t('board.ariaLabel')}>
+      <div className={BOARD_ROW} aria-label={t('board.ariaLabel')}>
         {BOARD_LANES.map((lane) => {
           const laneTitle = t(`board.${lane.key}`)
           return (
@@ -380,7 +393,7 @@ export function TaskBoardError({ onRetry, headerAction }: { onRetry: () => void;
               key={lane.key}
               data-lane={lane.key}
               aria-labelledby={`lane-${lane.key}`}
-              className="flex min-w-0 flex-col gap-2 rounded-[calc(var(--radius)+0.75rem)] bg-muted p-3 @[52rem]:min-h-[28rem]"
+              className={BOARD_LANE}
             >
               <LaneHeader laneKey={lane.key} sortable={lane.sortable} />
               <div className="grid min-h-36 content-start justify-items-start gap-2 rounded-[var(--radius)] border bg-card p-4">
@@ -417,10 +430,11 @@ export function TaskBoard({
   emptyAction?: ReactNode
 }) {
   const { t } = useTranslation()
-  const moveTask = useMoveTask(projectId)
+  // mutate is stable; the mutation result object is not, and must not re-bind the drag listeners mid-drag.
+  const { mutate: moveTask } = useMoveTask(projectId)
   const boardRef = useRef<HTMLDivElement>(null)
-  const readyLaneRef = useRef<HTMLElement>(null)
-  const readyListRef = useRef<HTMLOListElement>(null)
+  const laneEls = useRef(new Map<BoardLaneKey, HTMLElement>())
+  const listEls = useRef(new Map<BoardLaneKey, HTMLOListElement>())
   const ghostRef = useRef<HTMLDivElement>(null)
   const dropSlotRef = useRef<HTMLLIElement>(null)
 
@@ -431,25 +445,19 @@ export function TaskBoard({
   const [holdingId, setHoldingId] = useState<string | null>(null)
   const [dragView, setDragView] = useState<DragViewState | null>(null)
   const [announcement, setAnnouncement] = useState('')
-  const [doneOpen, setDoneOpen] = useState(false)
 
   const lanesMap = useMemo(
-    () => ({
-      ready: laneTasks(tasks, 'ready'),
-      running: laneTasks(tasks, 'running'),
-      merge: laneTasks(tasks, 'merge'),
-    }),
+    () => Object.fromEntries(BOARD_LANES.map((l) => [l.key, laneTasks(tasks, l.key)])) as Record<BoardLaneKey, Task[]>,
     [tasks],
   )
-  const completed = useMemo(() => doneTasks(tasks), [tasks])
   const subtasks = useMemo(() => subtasksByParent(tasks), [tasks])
-  const activeCount = lanesMap.ready.length + lanesMap.running.length + lanesMap.merge.length
+  const activeCount = BOARD_LANES.reduce((n, l) => (l.key === 'done' ? n : n + lanesMap[l.key].length), 0)
   const tasksRef = useRef(tasks)
-  const readyItemsRef = useRef(lanesMap.ready)
+  const lanesRef = useRef(lanesMap)
   useEffect(() => {
     tasksRef.current = tasks
-    readyItemsRef.current = lanesMap.ready
-  }, [tasks, lanesMap.ready])
+    lanesRef.current = lanesMap
+  }, [tasks, lanesMap])
 
   const botOf = (id?: string) => bots.find((b) => b.id === id)
 
@@ -469,7 +477,7 @@ export function TaskBoard({
   const positionGhost = useCallback((point: Point) => {
     const ghostEl = ghostRef.current
     const drag = dragRef.current
-    const laneEl = readyLaneRef.current
+    const laneEl = drag ? laneEls.current.get(drag.laneKey) : undefined
     if (!ghostEl || !drag || !laneEl) return
     const area = laneEl.getBoundingClientRect()
     const ghostW = ghostEl.offsetWidth || drag.ghostWidth
@@ -495,8 +503,8 @@ export function TaskBoard({
   const moveDrag = useCallback(
     (point: Point) => {
       const drag = dragRef.current
-      const laneEl = readyLaneRef.current
-      const listEl = readyListRef.current
+      const laneEl = drag ? laneEls.current.get(drag.laneKey) : undefined
+      const listEl = drag ? listEls.current.get(drag.laneKey) : undefined
       if (!drag || !laneEl || !listEl) return
       drag.point = point
       positionGhost(point)
@@ -528,12 +536,12 @@ export function TaskBoard({
       setDragView(null)
 
       if (commit && drag.valid && drag.targetIndex !== drag.originalIndex) {
-        const payload = computeMovePayload(tasksRef.current, 'ready', drag.taskId, drag.targetIndex)
+        const payload = computeMovePayload(tasksRef.current, drag.laneKey, drag.taskId, drag.targetIndex)
         const targetPos = drag.targetIndex + 1
         if (drag.kind === 'keyboard' && restoreFocus) {
           restoreFocusTaskIdRef.current = drag.taskId
         }
-        moveTask.mutate(
+        moveTask(
           { taskId: drag.taskId, ...payload },
           {
             onError: () => {
@@ -555,13 +563,21 @@ export function TaskBoard({
   )
 
   const lift = useCallback(
-    (handle: HTMLButtonElement, taskId: string, kind: 'pointer' | 'touch' | 'keyboard', point?: Point, id?: number) => {
-      const listEl = readyListRef.current
+    (
+      handle: HTMLButtonElement,
+      laneKey: BoardLaneKey,
+      taskId: string,
+      kind: 'pointer' | 'touch' | 'keyboard',
+      point?: Point,
+      id?: number,
+    ) => {
+      if (!BOARD_LANES.find((l) => l.key === laneKey)?.sortable) return
+      const listEl = listEls.current.get(laneKey)
       if (!listEl) return
       const cards = Array.from(listEl.querySelectorAll<HTMLLIElement>(':scope > li[data-task-id]'))
       const cardEl = cards.find((el) => el.dataset.taskId === taskId)
       if (!cardEl) return
-      const task = readyItemsRef.current.find((item) => item.id === taskId)
+      const task = lanesRef.current[laneKey].find((item) => item.id === taskId)
       if (!task) return
 
       // Batch all layout reads before any writes (U-77).
@@ -576,6 +592,7 @@ export function TaskBoard({
 
       const active: ActiveDrag = {
         kind,
+        laneKey,
         taskId,
         taskTitle: task.title,
         handle,
@@ -594,6 +611,7 @@ export function TaskBoard({
         document.documentElement.classList.add('board-grabbing')
       }
       setDragView({
+        laneKey,
         taskId,
         taskTitle: task.title,
         kind,
@@ -607,10 +625,11 @@ export function TaskBoard({
       if (point) {
         const scrollStep = () => {
           const cur = dragRef.current
-          if (!cur || !cur.point || !readyListRef.current) return
+          const curList = cur ? listEls.current.get(cur.laneKey) : undefined
+          if (!cur || !cur.point || !curList) return
           const edge = 64
-          const boundsRect = readyListRef.current.getBoundingClientRect()
-          const scroller = findScrollContainer(readyListRef.current)
+          const boundsRect = curList.getBoundingClientRect()
+          const scroller = findScrollContainer(curList)
           const viewTop = scroller ? scroller.getBoundingClientRect().top : 0
           const viewBottom = scroller ? scroller.getBoundingClientRect().bottom : document.documentElement.clientHeight
           const pt = cur.point
@@ -657,7 +676,7 @@ export function TaskBoard({
     const taskId = restoreFocusTaskIdRef.current
     if (!taskId || dragView) return
     restoreFocusTaskIdRef.current = null
-    const handle = readyListRef.current?.querySelector<HTMLButtonElement>(`button[data-drag-handle][data-task-id="${taskId}"]`)
+    const handle = boardRef.current?.querySelector<HTMLButtonElement>(`button[data-drag-handle][data-task-id="${taskId}"]`)
     handle?.focus({ preventScroll: true })
   }, [tasks, dragView])
 
@@ -670,7 +689,8 @@ export function TaskBoard({
       const handle = target?.closest<HTMLButtonElement>('button[data-drag-handle]')
       if (!handle || e.pointerType === 'touch' || e.button !== 0 || dragRef.current || pendingRef.current) return
       const taskId = handle.dataset.taskId
-      if (!taskId) return
+      const laneKey = handle.dataset.lane as BoardLaneKey | undefined
+      if (!taskId || !laneKey) return
       try {
         handle.setPointerCapture(e.pointerId)
       } catch {
@@ -678,6 +698,7 @@ export function TaskBoard({
       }
       pendingRef.current = {
         kind: 'pointer',
+        laneKey,
         taskId,
         handle,
         point: { clientX: e.clientX, clientY: e.clientY },
@@ -690,9 +711,9 @@ export function TaskBoard({
       if (pending?.kind === 'pointer' && pending.id === e.pointerId) {
         const pt = { clientX: e.clientX, clientY: e.clientY }
         if (pointDistance(pt, pending.point) > POINTER_START_DIST) {
-          const { handle, taskId, point } = pending
+          const { handle, laneKey, taskId, point } = pending
           clearPending()
-          lift(handle, taskId, 'pointer', point, e.pointerId)
+          lift(handle, laneKey, taskId, 'pointer', point, e.pointerId)
           moveDrag(pt)
           return
         }
@@ -726,16 +747,17 @@ export function TaskBoard({
       const handle = target?.closest<HTMLButtonElement>('button[data-drag-handle]')
       if (!handle || e.touches.length !== 1 || pendingRef.current || dragRef.current) return
       const taskId = handle.dataset.taskId
-      if (!taskId) return
+      const laneKey = handle.dataset.lane as BoardLaneKey | undefined
+      if (!taskId || !laneKey) return
       const touch = e.changedTouches[0]
       const point = { clientX: touch.clientX, clientY: touch.clientY }
       const touchId = touch.identifier
       setHoldingId(taskId)
       const timer = window.setTimeout(() => {
         clearPending()
-        lift(handle, taskId, 'touch', point, touchId)
+        lift(handle, laneKey, taskId, 'touch', point, touchId)
       }, TOUCH_HOLD_MS)
-      pendingRef.current = { kind: 'touch', taskId, handle, point, id: touchId, timer }
+      pendingRef.current = { kind: 'touch', laneKey, taskId, handle, point, id: touchId, timer }
     }
 
     const onTouchMove = (e: TouchEvent) => {
@@ -829,11 +851,11 @@ export function TaskBoard({
     }
   }, [clearPending, finishDrag, lift, moveDrag])
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, task: Task) => {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, laneKey: BoardLaneKey, task: Task) => {
     if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
       e.preventDefault()
       if (!dragRef.current) {
-        lift(e.currentTarget, task.id, 'keyboard')
+        lift(e.currentTarget, laneKey, task.id, 'keyboard')
       } else if (dragRef.current.kind === 'keyboard') {
         finishDrag(true)
       }
@@ -855,11 +877,11 @@ export function TaskBoard({
   }
 
   const handlePin = (laneKey: BoardLaneKey, task: Task, buttonEl: HTMLButtonElement) => {
-    if (dragRef.current) return
+    if (dragRef.current || !BOARD_LANES.find((l) => l.key === laneKey)?.sortable) return
     const items = lanesMap[laneKey]
     const alreadyFirstInLane = items[0]?.id === task.id
     if (!alreadyFirstInLane || task.queuePos !== 1) {
-      moveTask.mutate(
+      moveTask(
         { taskId: task.id, top: true },
         {
           onError: () => {
@@ -878,7 +900,7 @@ export function TaskBoard({
   }
 
   return (
-    <div className="@container mx-auto w-full max-w-[72rem] space-y-5 px-4 py-5 sm:px-6" ref={boardRef}>
+    <div className={BOARD_WRAP} ref={boardRef}>
       <BoardHeader countText={t('board.total', { count: activeCount })} headerAction={headerAction} />
       <p className="sr-only" id="board-keyboard-help">
         {t('board.keyboardHelp')}
@@ -887,19 +909,26 @@ export function TaskBoard({
       <div
         data-testid="kanban-board"
         aria-label={t('board.ariaLabel')}
-        className="grid grid-cols-1 items-stretch gap-5 @[52rem]:grid-cols-3 @[52rem]:gap-4"
+        className={BOARD_ROW}
       >
         {BOARD_LANES.map((lane) => {
           const items = lanesMap[lane.key]
           const laneTitle = t(`board.${lane.key}`)
-          const isReady = lane.key === 'ready'
+          const setLaneEl = (el: HTMLElement | null) => {
+            if (el) laneEls.current.set(lane.key, el)
+            else laneEls.current.delete(lane.key)
+          }
+          const setListEl = (el: HTMLOListElement | null) => {
+            if (el) listEls.current.set(lane.key, el)
+            else listEls.current.delete(lane.key)
+          }
           return (
             <section
               key={lane.key}
-              ref={isReady ? readyLaneRef : undefined}
+              ref={setLaneEl}
               data-lane={lane.key}
               aria-labelledby={`lane-${lane.key}`}
-              className="flex min-w-0 flex-col gap-2 rounded-[calc(var(--radius)+0.75rem)] bg-muted p-3 @[52rem]:min-h-[28rem]"
+              className={BOARD_LANE}
             >
               <LaneHeader laneKey={lane.key} sortable={lane.sortable} count={items.length} />
 
@@ -912,17 +941,17 @@ export function TaskBoard({
                     {t('board.emptyTitle', { lane: laneTitle })}
                   </h4>
                   <p className="text-[13px] text-muted-foreground text-pretty">{t(`board.empty.${lane.key}`)}</p>
-                  {lane.key === 'ready' && activeCount === 0 && emptyAction && <div className="mt-1">{emptyAction}</div>}
+                  {lane.key === 'todo' && activeCount === 0 && emptyAction && <div className="mt-1">{emptyAction}</div>}
                 </div>
               ) : (
                 <ol
-                  ref={isReady ? readyListRef : undefined}
+                  ref={setListEl}
                   role="list"
                   data-lane-list={lane.key}
                   className="grid content-start gap-2"
                 >
                   {(() => {
-                    const activeDragHere = isReady && dragView ? dragView : null
+                    const activeDragHere = dragView?.laneKey === lane.key ? dragView : null
                     const nodes: ReactNode[] = []
                     let otherIdx = 0
                     const renderSlot = () => {
@@ -969,7 +998,7 @@ export function TaskBoard({
                           sortable={lane.sortable}
                           isMoving={isMoving}
                           holding={holdingId === task.id}
-                          onHandleKeyDown={(e) => handleKeyDown(e, task)}
+                          onHandleKeyDown={(e) => handleKeyDown(e, lane.key, task)}
                           onHandleBlur={() => handleBlur(task.id)}
                           onPin={(btn) => handlePin(lane.key, task, btn)}
                         />,
@@ -987,31 +1016,6 @@ export function TaskBoard({
           )
         })}
       </div>
-
-      {completed.length > 0 && (
-        <section aria-labelledby="lane-done" className="space-y-2 pt-2">
-          <button
-            type="button"
-            aria-expanded={doneOpen}
-            aria-controls="done-task-list"
-            onClick={() => setDoneOpen((v) => !v)}
-            className="board-btn inline-flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-[13px] font-medium text-muted-foreground select-none outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-          >
-            <ChevronDown className={cn('size-4 transition-transform', doneOpen && 'rotate-180')} aria-hidden />
-            <span id="lane-done">{t('board.done')}</span>
-            <span className="rounded-full bg-muted px-2 py-0.5 text-xs tabular-nums">{completed.length}</span>
-          </button>
-          {doneOpen && (
-            <ul id="done-task-list" className="grid grid-cols-1 gap-2 @[52rem]:grid-cols-3">
-              {completed.map((task) => (
-                <li key={task.id} className="min-w-0">
-                  <TaskRow task={task} bot={botOf(task.botId)} subtasks={subtasks.get(task.id)} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
 
       {dragView && dragView.kind !== 'keyboard' && (
         <div className="pointer-events-none fixed inset-0 z-40" aria-hidden="true">
@@ -1080,6 +1084,7 @@ function BoardCard({
             type="button"
             data-drag-handle
             data-task-id={task.id}
+            data-lane={laneKey}
             data-holding={holding ? 'true' : undefined}
             aria-label={t('board.dragAria', { title: task.title })}
             aria-describedby="board-keyboard-help"
@@ -1145,6 +1150,7 @@ function BoardCard({
           </span>
         </div>
 
+        {sortable && (
         <button
           type="button"
           data-pin-button
@@ -1155,6 +1161,7 @@ function BoardCard({
           <Pin className="size-4 shrink-0" aria-hidden />
           <span>{t('board.pin')}</span>
         </button>
+        )}
       </div>
     </li>
   )

@@ -17,6 +17,27 @@ const db = {
   knowledge: structuredClone(seed.knowledge),
 }
 
+// The real store keeps queue order in the database; the mock keeps it in localStorage so a reload shows the saved order.
+const QUEUE_KEY = 'cadora-mock-queue'
+function loadQueue() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(QUEUE_KEY) ?? '{}') as Record<string, number>
+    db.tasks = db.tasks.map((t) => (typeof saved[t.id] === 'number' && isOpenTask(t) ? { ...t, queuePos: saved[t.id] } : t))
+  } catch {
+    /* storage unavailable or corrupt: keep the seed order */
+  }
+}
+function saveQueue() {
+  try {
+    const saved: Record<string, number> = {}
+    for (const t of db.tasks) if (isOpenTask(t) && t.queuePos) saved[t.id] = t.queuePos
+    localStorage.setItem(QUEUE_KEY, JSON.stringify(saved))
+  } catch {
+    /* storage unavailable: order lasts until reload */
+  }
+}
+loadQueue()
+
 let seq = 100
 const nextId = (p: string) => `${p}${++seq}`
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -93,6 +114,7 @@ export const api = {
     const updated = applyMoveToTasks(projectTasks, taskId, input)
     const byId = new Map(updated.map((t) => [t.id, t]))
     db.tasks = db.tasks.map((t) => byId.get(t.id) ?? t)
+    saveQueue()
     notify()
     return structuredClone(projectQueue(target.projectId))
   },

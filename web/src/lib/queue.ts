@@ -1,18 +1,21 @@
 import type { QueueEntry, Task, TaskPriority, TaskSize, TaskState } from './types'
 
-export type BoardLaneKey = 'ready' | 'running' | 'merge'
+export type BoardLaneKey = 'todo' | 'design' | 'doing' | 'merge' | 'done'
 
 export interface BoardLane {
   key: BoardLaneKey
   states: readonly TaskState[]
+  /** Sortable lanes can be reordered by drag and pin; the rest follow the system order. */
   sortable: boolean
 }
 
-/** The three active kanban lanes, matching the project queue order. */
+/** Kanban columns, in flow order. Groups restored from the original board (todo / design / doing / merge / done). */
 export const BOARD_LANES: readonly BoardLane[] = [
-  { key: 'ready', states: ['triage', 'ready', 'parked', 'paused'], sortable: true },
-  { key: 'running', states: ['designing', 'awaiting_approval', 'contracting', 'developing', 'verifying'], sortable: false },
+  { key: 'todo', states: ['triage', 'ready', 'parked', 'paused'], sortable: true },
+  { key: 'design', states: ['designing', 'awaiting_approval'], sortable: true },
+  { key: 'doing', states: ['contracting', 'developing', 'verifying'], sortable: false },
   { key: 'merge', states: ['awaiting_merge', 'integrating'], sortable: false },
+  { key: 'done', states: ['done'], sortable: false },
 ] as const
 
 export function isOpenTask(task: Pick<Task, 'state'>): boolean {
@@ -39,10 +42,16 @@ function topLevel(tasks: readonly Task[]): Task[] {
   return tasks.filter((t) => !isFoldedSubtask(t, ids))
 }
 
+/** Tasks in one lane: open lanes follow the project queue; the done lane shows the latest finished first. */
 export function laneTasks(tasks: readonly Task[], key: BoardLaneKey): Task[] {
+  if (key === 'done') return doneTasks(tasks)
   const lane = BOARD_LANES.find((l) => l.key === key)
   if (!lane) return []
   return topLevel(tasks).filter((t) => lane.states.includes(t.state)).sort(sortByQueue)
+}
+
+export function laneOf(task: Pick<Task, 'state'>): BoardLaneKey | undefined {
+  return BOARD_LANES.find((l) => l.states.includes(task.state))?.key
 }
 
 export function doneTasks(tasks: readonly Task[]): Task[] {
@@ -78,11 +87,11 @@ export function subtaskProgress(subtasks: readonly Pick<Task, 'state'>[]): Subta
 /** Which board group a task's state falls in, for grouping sub-tasks in the parent's detail. */
 export type SubtaskGroup = BoardLaneKey | 'done' | 'canceled'
 
-export const SUBTASK_GROUPS: readonly SubtaskGroup[] = ['running', 'ready', 'merge', 'done', 'canceled']
+export const SUBTASK_GROUPS: readonly SubtaskGroup[] = ['doing', 'merge', 'design', 'todo', 'done', 'canceled']
 
 export function subtaskGroup(state: TaskState): SubtaskGroup {
   if (state === 'done' || state === 'canceled') return state
-  return BOARD_LANES.find((l) => l.states.includes(state))?.key ?? 'ready'
+  return laneOf({ state }) ?? 'todo'
 }
 
 export function normalizePriority(priority?: TaskPriority): TaskPriority {
