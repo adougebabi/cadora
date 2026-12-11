@@ -160,12 +160,9 @@ function ProviderSheet({ open, onOpenChange, current }: { open: boolean; onOpenC
   )
 }
 
-// Each example was run through the custom engine on a fresh task worktree (gemini 0.73, qwen 0.29, aider 0.86).
-// - The brief also arrives on stdin, and gemini/qwen append stdin to the prompt: `< /dev/null` keeps it from being sent twice.
-// - gemini refuses to run headless in a folder it has not been told to trust (exit 55); every task worktree is new, hence --skip-trust.
-// - aider exits 0 even when the API call fails or the quota is used up, so a quota text would never match; none is given.
-//   It leaves no files of its own in the repository (history to /dev/null, its tag cache removed, .gitignore untouched).
-// Keys and models stay in each tool's own environment on the space (GEMINI_API_KEY, OPENAI_API_KEY, AIDER_MODEL…), never in the command.
+// The same list as EngineExamples in internal/onboard/engines.go, which says why each flag is there; a Go test
+// holds the two together and TestEngineExamplesLive runs each one with the real CLI. Keys and models stay in
+// each tool's own environment on the space, never in the command.
 const examples: CustomEngine[] = [
   { key: 'gemini', command: 'gemini --yolo --skip-trust -p {prompt} < /dev/null', quotaText: 'quota|rate limit|resource exhausted|429' },
   { key: 'qwen', command: 'qwen --yolo {prompt} < /dev/null', quotaText: 'quota|rate limit|429' },

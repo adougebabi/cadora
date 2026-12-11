@@ -25,6 +25,7 @@ import (
 	"cadora/internal/brand"
 	"cadora/internal/flow"
 	"cadora/internal/model"
+	"cadora/internal/onboard"
 	"cadora/internal/store"
 )
 
@@ -634,11 +635,10 @@ func (n *Node) integrate(ctx context.Context, spec store.RunSpec, rep *reporter)
 	return store.RunResult{Outcome: "succeeded", Summary: "已合并到 " + spec.Repo.Target, Merged: true, MergeSHA: head, BaseSHA: base, HeadSHA: head}
 }
 
-// ghRun runs gh in dir against the host of repo (see ghEnv).
+// ghRun runs gh in dir against the host of repo (see onboard.GHEnv).
 func ghRun(ctx context.Context, dir, repo string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "gh", args...)
+	cmd := onboard.GHCommand(ctx, repo, args...)
 	cmd.Dir = dir
-	cmd.Env = ghEnv(repoHost(repo))
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
