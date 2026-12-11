@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { AlertCircle, ArrowDown, ArrowUp, Check, CheckCircle2, ChevronDown, CornerDownRight, ExternalLink, FileCheck2, FileText, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, Sparkles, X, XCircle } from 'lucide-react'
+import { AlertCircle, ArrowDown, ArrowUp, Check, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, CornerDownRight, FileCheck2, FileText, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, X, XCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Pill, TimeAgo } from '@/components/common'
@@ -12,6 +12,7 @@ import { ScreenshotThumb } from '@/components/task/screens'
 import { useAllBots, useDecide, useRetrySend, useSend, useTaskAction } from '@/lib/queries'
 import { api } from '@/lib/backend'
 import { Markdown } from './markdown'
+import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskRef, cardRowClass } from './card'
 import { AttachNoticeBar, AttachTray, BubbleImages } from './images'
 import { addImageFiles, restoredImageCount, restoreImages } from '@/lib/attach'
 import { IMAGE_ACCEPT, MAX_IMAGES } from '@/lib/images'
@@ -58,7 +59,7 @@ function Mention({ bot, you }: { bot?: Bot; you?: boolean }) {
   if (you) return <span className="font-medium text-primary">@{t('chat.you')}</span>
   if (!bot) return null
   return (
-    <button onClick={() => openBot(bot.id)} className="font-medium text-primary hover:underline">
+    <button type="button" onClick={() => openBot(bot.id)} className="relative rounded-sm font-medium text-primary outline-none after:absolute after:inset-x-0 after:-inset-y-3.5 hover:underline focus-visible:ring-3 focus-visible:ring-ring/50">
       @{bot.name}
     </button>
   )
@@ -344,7 +345,7 @@ function MessageRow({
         {m.kind === 'text' && <TextBubble m={m} lookup={lookup} onTaskClick={onTaskClick} />}
         {m.kind === 'dispatch' && <DispatchCard m={m} to={lookup(m.to)} onTaskClick={onTaskClick} />}
         {m.kind === 'result' && <ResultCard m={m} onTaskClick={onTaskClick} />}
-        {m.kind === 'decision' && <DecisionCard m={m} />}
+        {m.kind === 'decision' && <DecisionCard m={m} onTaskClick={onTaskClick} />}
         {m.kind === 'prototype' && <PrototypeCard m={m} onTaskClick={onTaskClick} />}
       </div>
     </div>
@@ -438,36 +439,27 @@ function TextBubble({ m, lookup, onTaskClick }: { m: TextMessage; lookup: (a: st
 
 // ---------- cards (frontend-spec §4.3) ----------
 
-function CardShell({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('overflow-hidden rounded-xl border bg-card', className)}>{children}</div>
-}
-
-function TaskRef({ id, onClick }: { id: string; onClick?: (id: string) => void }) {
-  return (
-    <button onClick={() => onClick?.(id)} className="rounded-sm font-mono text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
-      {id}
-    </button>
-  )
-}
-
 /** PM handing a task to a bot: an @mention plus the brief's summary, like a message in a work group. */
 function DispatchCard({ m, to, onTaskClick }: { m: DispatchMessage; to?: Bot; onTaskClick?: (id: string) => void }) {
   const { t } = useTranslation()
   return (
-    <CardShell>
-      <div className="space-y-1.5 p-3">
-        <p className="text-[15px]">
+    <ChatCard>
+      <ChatCardText>
+        <p className="text-[13px] leading-snug text-muted-foreground [overflow-wrap:anywhere]">
           <Mention bot={to} /> {m.rework ? t('chat.dispatchRework', { task: m.taskId }) : t('chat.dispatch', { task: m.taskId })}
         </p>
-        <p className="text-[15px] font-medium">{m.title}</p>
-        <p className="text-[13px] text-muted-foreground">{m.note}</p>
-      </div>
-      <button onClick={() => onTaskClick?.(m.taskId)} className="mx-1.5 mb-1.5 flex w-[calc(100%-0.75rem)] items-center gap-2 rounded-lg bg-muted px-3 py-2.5 text-left text-[13px] text-muted-foreground outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent">
-        <FileText className="size-4" />
-        <span className="flex-1">{t('chat.brief', { count: m.criteria })}</span>
-        <span className="font-mono text-xs">{m.taskId}</span>
-      </button>
-    </CardShell>
+        <ChatCardTitle>{m.title}</ChatCardTitle>
+        {m.note && <ChatCardBody>{m.note}</ChatCardBody>}
+      </ChatCardText>
+      <ChatCardInset>
+        <button type="button" onClick={() => onTaskClick?.(m.taskId)} className={cardRowClass}>
+          <FileText className="size-4 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1 truncate">{t('chat.brief', { count: m.criteria })}</span>
+          <span className="shrink-0 font-mono text-xs">{m.taskId}</span>
+          <ChevronRight className="size-4 shrink-0 rtl:-scale-x-100" aria-hidden />
+        </button>
+      </ChatCardInset>
+    </ChatCard>
   )
 }
 
@@ -513,8 +505,6 @@ function ResultCard({ m, onTaskClick }: { m: ResultCardMessage; onTaskClick?: (i
   const { t } = useTranslation()
   const act = useTaskAction()
   const [done, setDone] = useState<string | null>(null)
-  const outcomeIcon =
-    m.outcome === 'pass' ? <CheckCircle2 className="size-4 text-success" /> : m.outcome === 'fail' ? <XCircle className="size-4 text-destructive" /> : null
   const run = (id: string) => {
     act.mutate(
       { taskId: m.taskId, action: id },
@@ -527,100 +517,141 @@ function ResultCard({ m, onTaskClick }: { m: ResultCardMessage; onTaskClick?: (i
       },
     )
   }
+  // Heavy last: the primary action sits against the right edge (A-01).
+  const actions = [...(m.actions ?? [])].sort((x, y) => Number(!!x.primary) - Number(!!y.primary))
+  const evidence = m.evidence ?? []
   return (
-    <CardShell>
-      <div className="space-y-1.5 p-3">
-        <div className="flex items-center gap-2">
+    <ChatCard busy={act.isPending}>
+      <ChatCardText>
+        <ChatCardMeta>
           <TaskRef id={m.taskId} onClick={onTaskClick} />
-          {m.phase !== 'result' && <Pill tone="neutral">{m.phase === 'ack' ? '收到' : '进度'}</Pill>}
-        </div>
-        <div className="flex items-start gap-1.5 text-[15px] font-medium">
-          {outcomeIcon && <span className="mt-0.5">{outcomeIcon}</span>}
-          <span>{m.headline}</span>
-        </div>
-        {m.detail && <p className="text-[13px] text-muted-foreground">{m.detail}</p>}
-      </div>
-      {m.evidence && (
-        <div className="flex gap-2 overflow-x-auto px-3 pb-3 no-scrollbar">
-          {m.evidence.map((e) =>
-            e.kind === 'screenshot' ? (
-              <button key={e.label} onClick={() => onTaskClick?.(m.taskId)} className="shrink-0 text-left">
-                {e.artifactId ? (
-                  <img
-                    src={api.artifactUrl(e.artifactId)}
-                    alt={e.label}
-                    loading="lazy"
-                    className={Number(e.viewport) > 600 ? 'h-24 w-40 rounded-md border bg-muted object-cover object-left-top' : 'h-24 w-14 rounded-md border bg-muted object-cover object-top'}
-                  />
-                ) : (
-                  <ScreenshotThumb variant={m.outcome === 'fail' ? 'fail' : 'impl'} className="h-24 w-14" />
-                )}
-                <span className="mt-1 block text-[11px] text-muted-foreground">{e.label}</span>
-              </button>
-            ) : (
-              <button key={e.label} onClick={() => onTaskClick?.(m.taskId)} className="flex h-9 shrink-0 items-center gap-1.5 self-start rounded-md border px-2.5 text-xs">
-                {e.kind === 'checks' ? <FileCheck2 className="size-3.5" /> : <Link2 className="size-3.5" />}
-                {e.label}
-              </button>
-            ),
+          {m.phase !== 'result' && <Pill tone="neutral">{m.phase === 'ack' ? t('chat.phaseAck') : t('chat.phaseProgress')}</Pill>}
+          {m.outcome === 'pass' && (
+            <Pill tone="success">
+              <CheckCircle2 className="size-3.5" aria-hidden />
+              {t('chat.outcomePass')}
+            </Pill>
           )}
-        </div>
+          {m.outcome === 'fail' && (
+            <Pill tone="destructive">
+              <XCircle className="size-3.5" aria-hidden />
+              {t('chat.outcomeFail')}
+            </Pill>
+          )}
+        </ChatCardMeta>
+        <ChatCardTitle>{m.headline}</ChatCardTitle>
+        {m.detail && <ChatCardBody>{m.detail}</ChatCardBody>}
+        {done && (
+          <p className="flex items-center gap-1 text-[13px] text-muted-foreground">
+            <Check className="size-3.5 shrink-0" aria-hidden />
+            {t('chat.handled')}
+          </p>
+        )}
+      </ChatCardText>
+      {(evidence.length > 0 || (actions.length > 0 && !done)) && (
+        <ChatCardInset>
+          {evidence.length > 0 && (
+            <div className="flex min-w-0 items-start gap-1.5 overflow-x-auto no-scrollbar">
+              {evidence.map((e) =>
+                e.kind === 'screenshot' ? (
+                  <button
+                    key={e.label}
+                    type="button"
+                    onClick={() => onTaskClick?.(m.taskId)}
+                    aria-label={e.label}
+                    className="flex shrink-0 flex-col gap-1 rounded-lg bg-muted p-1.5 text-start outline-none hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring active:bg-accent"
+                  >
+                    {e.artifactId ? (
+                      <img
+                        src={api.artifactUrl(e.artifactId)}
+                        alt=""
+                        loading="lazy"
+                        className={cn('rounded-[4px] bg-background object-cover', Number(e.viewport) > 600 ? 'h-24 w-40 object-left-top' : 'h-24 w-14 object-top')}
+                      />
+                    ) : (
+                      <ScreenshotThumb variant={m.outcome === 'fail' ? 'fail' : 'impl'} className="h-24 w-14 rounded-[4px] border-0" />
+                    )}
+                    <span className="max-w-40 truncate px-0.5 text-[11px] text-muted-foreground">{e.label}</span>
+                  </button>
+                ) : (
+                  <button key={e.label} type="button" onClick={() => onTaskClick?.(m.taskId)} className={cn(cardRowClass, 'w-auto shrink-0 text-xs')}>
+                    {e.kind === 'checks' ? <FileCheck2 className="size-3.5 shrink-0" aria-hidden /> : <Link2 className="size-3.5 shrink-0" aria-hidden />}
+                    <span className="whitespace-nowrap">{e.label}</span>
+                  </button>
+                ),
+              )}
+            </div>
+          )}
+          {actions.length > 0 && !done && (
+            <ChatCardActions>
+              {actions.map((a) => (
+                <Button key={a.id} type="button" variant={a.primary ? 'default' : 'outline'} size="touch" disabled={act.isPending} onClick={() => run(a.id)}>
+                  {a.label}
+                </Button>
+              ))}
+            </ChatCardActions>
+          )}
+        </ChatCardInset>
       )}
-      {m.actions && !done && (
-        <div className="flex gap-2 px-2 pb-2">
-          {m.actions.map((a) => (
-            <Button key={a.id} variant={a.primary ? 'default' : 'outline'} size="touch" className="flex-1" disabled={act.isPending} onClick={() => run(a.id)}>
-              {a.label}
-            </Button>
-          ))}
-        </div>
-      )}
-      {done && <div className="px-3 pb-3 text-[13px] text-muted-foreground">{t('toast.done')}</div>}
-    </CardShell>
+    </ChatCard>
   )
 }
 
-function DecisionCard({ m }: { m: DecisionCardMessage }) {
+function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?: (id: string) => void }) {
   const { t } = useTranslation()
   const decide = useDecide()
   return (
-    <CardShell className="border-warning/40">
-      <div className="space-y-1 p-3">
-        <Pill tone="warning">待决策</Pill>
-        <p className="pt-1 text-[15px] font-medium">{m.question}</p>
-      </div>
-      <div className="space-y-2 px-3 pb-3">
+    <ChatCard busy={decide.isPending}>
+      <ChatCardText>
+        <ChatCardMeta>
+          {m.taskId && <TaskRef id={m.taskId} onClick={onTaskClick} />}
+          {m.chosen ? (
+            <Pill tone="success">
+              <CheckCircle2 className="size-3.5" aria-hidden />
+              {t('chat.chosen')}
+            </Pill>
+          ) : (
+            <Pill tone="warning">
+              <CircleHelp className="size-3.5" aria-hidden />
+              {t('chat.decisionPending')}
+            </Pill>
+          )}
+        </ChatCardMeta>
+        <ChatCardTitle>{m.question}</ChatCardTitle>
+      </ChatCardText>
+      <ChatCardInset>
         {m.options.map((o) => {
           const isChosen = m.chosen === o.id
           return (
             <button
               key={o.id}
+              type="button"
               disabled={!!m.chosen || decide.isPending}
+              aria-pressed={m.chosen ? isChosen : undefined}
               onClick={() => decide.mutate({ decisionId: m.decisionId, optionId: o.id }, { onSuccess: () => toast.success(t('toast.chosen', { option: o.label })) })}
               className={cn(
-                'w-full rounded-lg border p-3 text-left transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
-                !m.chosen && 'hover:bg-accent active:bg-accent',
-                o.recommended && !m.chosen && 'border-primary/50 bg-primary/5',
-                isChosen && 'border-success/50 bg-success/8',
-                m.chosen && !isChosen && 'opacity-50',
+                cardRowClass,
+                'flex-col items-start gap-0.5 py-2.5 disabled:cursor-default',
+                m.chosen ? 'hover:bg-muted hover:text-muted-foreground' : '',
+                m.chosen && !isChosen && 'bg-transparent opacity-60 hover:bg-transparent',
               )}
             >
-              <div className="flex items-center gap-2">
-                <span className="text-[15px] font-medium">{o.label}</span>
-                {o.recommended && (
-                  <Pill tone="primary">
-                    <Sparkles className="size-3" />
-                    {t('chat.recommended')}
+              <span className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="min-w-0 text-[15px] font-medium text-foreground [overflow-wrap:anywhere]">{o.label}</span>
+                {o.recommended && !m.chosen && <Pill tone="primary">{t('chat.recommended')}</Pill>}
+                {isChosen && (
+                  <Pill tone="success">
+                    <Check className="size-3.5" aria-hidden />
+                    {t('chat.chosen')}
                   </Pill>
                 )}
-                {isChosen && <Pill tone="success">{t('chat.chosen')}</Pill>}
-              </div>
-              <p className="mt-0.5 text-[13px] text-muted-foreground">{o.detail}</p>
+              </span>
+              {o.detail && <span className="leading-relaxed [overflow-wrap:anywhere]">{o.detail}</span>}
             </button>
           )
         })}
-      </div>
-    </CardShell>
+      </ChatCardInset>
+    </ChatCard>
   )
 }
 
@@ -630,56 +661,53 @@ function PrototypeCard({ m, onTaskClick }: { m: PrototypeCardMessage; onTaskClic
   const navigate = useNavigate()
   if (isCodeDesign(m)) {
     return (
-      <div className="w-full max-w-md">
-        <CodeDesignCard
-          taskId={m.taskId}
-          version={m.version}
-          state={m.state}
-          note={m.note}
-          branch={m.branch}
-          commitSha={m.commitSha}
-          commitUrl={m.commitUrl}
-          screenshots={m.screenshots}
-          fallbackScreenshot={m.screenshot}
-          headerStart={<TaskRef id={m.taskId} onClick={onTaskClick} />}
-          variant="chat"
-        />
-      </div>
+      <CodeDesignCard
+        taskId={m.taskId}
+        version={m.version}
+        state={m.state}
+        note={m.note}
+        branch={m.branch}
+        commitSha={m.commitSha}
+        commitUrl={m.commitUrl}
+        screenshots={m.screenshots}
+        fallbackScreenshot={m.screenshot}
+        headerStart={<TaskRef id={m.taskId} onClick={onTaskClick} />}
+        variant="chat"
+      />
     )
   }
+  const open = () => navigate({ to: '/proto/$protoId', params: { protoId: m.prototypeId }, search: { task: m.taskId } })
   return (
-    <CardShell>
-      <div className="flex gap-3 p-3">
-        <Link to="/proto/$protoId" params={{ protoId: m.prototypeId }} search={{ task: m.taskId }} className="shrink-0" aria-label={t('chat.viewPrototype')}>
+    <ChatCard busy={act.isPending}>
+      <ChatCardText>
+        <ChatCardMeta>
+          <TaskRef id={m.taskId} onClick={onTaskClick} />
+          <Pill tone={m.state === 'approved' ? 'success' : m.state === 'rejected' ? 'neutral' : 'warning'} className="tabular-nums">
+            {m.state === 'approved' ? <CheckCircle2 className="size-3.5" aria-hidden /> : m.state === 'rejected' ? <XCircle className="size-3.5" aria-hidden /> : <ImageIcon className="size-3.5" aria-hidden />}
+            {m.state === 'approved' ? t('chat.approved') : m.state === 'rejected' ? t('design.versionRejected', { v: m.version }) : t('chat.version', { v: m.version })}
+          </Pill>
+        </ChatCardMeta>
+        {m.note && <ChatCardBody className="text-[15px] text-foreground">{m.note}</ChatCardBody>}
+      </ChatCardText>
+      <ChatCardInset>
+        <button type="button" onClick={open} className={cn(cardRowClass, 'gap-3 p-1.5 pe-3')}>
           {m.screenshot ? (
-            <img src={api.artifactUrl(m.screenshot)} alt="" loading="lazy" className="h-28 w-16 rounded-md border bg-muted object-cover object-top" />
+            <img src={api.artifactUrl(m.screenshot)} alt="" loading="lazy" className="h-20 w-12 shrink-0 rounded-[4px] bg-background object-cover object-top" />
           ) : (
-            <ScreenshotThumb variant="proto" className="h-28 w-16" />
+            <ScreenshotThumb variant="proto" className="h-20 w-12 shrink-0 rounded-[4px] border-0" />
           )}
-        </Link>
-        <div className="min-w-0 space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <TaskRef id={m.taskId} onClick={onTaskClick} />
-            <Pill tone={m.state === 'approved' ? 'success' : m.state === 'rejected' ? 'neutral' : 'warning'}>
-              <ImageIcon className="size-3" />
-              {m.state === 'approved' ? t('chat.approved') : m.state === 'rejected' ? t('design.versionRejected', { v: m.version }) : t('chat.version', { v: m.version })}
-            </Pill>
-          </div>
-          <p className="text-[15px]">{m.note}</p>
-        </div>
-      </div>
-      <div className="flex gap-2 px-2 pb-2">
-        <Button variant="outline" size="touch" className="flex-1" onClick={() => navigate({ to: '/proto/$protoId', params: { protoId: m.prototypeId }, search: { task: m.taskId } })}>
-          <ExternalLink />
-          {t('chat.viewPrototype')}
-        </Button>
+          <span className="min-w-0 flex-1 font-medium text-foreground">{t('chat.viewPrototype')}</span>
+          <ChevronRight className="size-4 shrink-0 rtl:-scale-x-100" aria-hidden />
+        </button>
         {m.state === 'draft' && (
-          <Button size="touch" className="flex-1" disabled={act.isPending} onClick={() => act.mutate({ taskId: m.taskId, action: 'approve' }, { onSuccess: () => toast.success(t('toast.approved', { task: m.taskId })) })}>
-            {t('chat.approve')}
-          </Button>
+          <ChatCardActions>
+            <Button type="button" size="touch" disabled={act.isPending} onClick={() => act.mutate({ taskId: m.taskId, action: 'approve' }, { onSuccess: () => toast.success(t('toast.approved', { task: m.taskId })) })}>
+              {t('chat.approve')}
+            </Button>
+          </ChatCardActions>
         )}
-      </div>
-    </CardShell>
+      </ChatCardInset>
+    </ChatCard>
   )
 }
 

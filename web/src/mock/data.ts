@@ -275,7 +275,7 @@ export const messages: Message[] = [
   {
     id: 'm6', conversationId: 'pm:cc', author: 'pm', at: min(12), kind: 'result', taskId: 'T-21', phase: 'result', outcome: 'pass',
     headline: 'T-21 签到页头像已修好，等你合并',
-    detail: '12 项检查通过，1 项基线失败（登录页的老问题，与本次无关）',
+    detail: '12 项检查通过，1 项基线失败（登录页的老问题，与本次无关）。改动集中在 src/components/checkin/avatar-fallback-placeholder-with-initials.tsx 和签到页布局；窄屏下头像缩到 56px，签到按钮下移 8px，加载失败时显示首字母占位。预览环境已部署，截图覆盖 375 与 414 两个宽度。',
     evidence: [{ kind: 'screenshot', label: '375px 截图' }, { kind: 'checks', label: '检查结果' }, { kind: 'link', label: '预览' }],
     actions: [{ id: 'back', label: '打回' }, { id: 'merge', label: '合并', primary: true }],
   },
@@ -312,7 +312,7 @@ export const messages: Message[] = [
       '| 375px | 56px | 212px | 否 |',
       '| 414px | 64px | 220px | 否 |',
     ].join('\n') },
-  { id: 'g8', conversationId: 'group:cc', author: 'pm', at: min(55), kind: 'dispatch', to: 'cc-design-1', taskId: 'T-22', title: '收藏功能：消息收藏和收藏夹页面', note: '有新页面和新交互，先出可点的原型。参考设计规范里的列表和空状态。', criteria: 3 },
+  { id: 'g8', conversationId: 'group:cc', author: 'pm', at: min(55), kind: 'dispatch', to: 'cc-design-1', taskId: 'T-22', title: '收藏功能：消息收藏和收藏夹页面', note: '有新页面和新交互，先出可点的原型。参考设计规范里的列表和空状态。收藏入口放在消息长按菜单里，桌面端右键也要能打开同一个菜单；收藏夹页面按收藏时间倒序，每条显示原消息的发送人、所在会话和时间，点开跳回原消息并高亮两秒。空状态写清楚怎么收藏，并给一个回到聊天的按钮。取消收藏要能撤销，撤销入口保留 5 秒。原型先覆盖 375 和 1280 两个宽度。', criteria: 3 },
   { id: 'g9', conversationId: 'group:cc', author: 'system', at: min(40), kind: 'event', text: 'T-18 挂起：VPS-A 上 Codex 额度用尽，14:00 后自动续跑' },
   { id: 'g10', conversationId: 'group:cc', author: 'bot:cc-design-1', at: min(18), kind: 'prototype', taskId: 'T-22', prototypeId: 'P-9', version: 2, note: '收藏入口改成长按菜单；收藏夹按时间倒序，空状态带返回入口。', state: 'draft' },
   { id: 'g11', conversationId: 'group:cc', author: 'bot:cc-verify-1', at: min(12), kind: 'result', taskId: 'T-21', phase: 'result', outcome: 'pass', headline: 'T-21 通过：12 项通过 · 1 项基线失败', detail: '基线失败是登录页的老问题，和这次无关', evidence: [{ kind: 'screenshot', label: '截图对比' }, { kind: 'checks', label: '检查结果' }] },

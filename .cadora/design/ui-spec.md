@@ -485,6 +485,21 @@
 
 ---
 
+### C-20 聊天内卡片（派活 / 结果 / 待决策 / 原型与设计结果）
+
+- **推荐控件**：`web/src/components/chat/card.tsx` 的 `ChatCard`（外框）+ `ChatCardHead`（编号行 + 标题）+ `ChatCardBody`（可折叠正文）+ `ChatCardInset`（贴边区：链接行、证据、选项、按钮）+ `CardRow`（贴边区里的整行链接/按钮）；`TaskRef`（任务编号小链接）。聊天里的 `DispatchCard`、`ResultCard`、`DecisionCard`、`PrototypeCard` 与 `CodeDesignCard` 都用这一套。
+- **场景 → 选择**
+  - **外框**：只有一层 `rounded-2xl border bg-card`（18px，与消息气泡同圆角），不加阴影，不用彩色边框表达状态（状态交给编号行里的 `Pill`：图标 + 文字，U-34、C-12）；外框无 `hover:`、无 `cursor-pointer`（U-25）；宽度跟随消息列（`min-w-0 w-full`），不另设固定宽度。
+  - **文字区**：`px-4 pt-3.5 pb-3`，内部 `gap-1.5`（U-01：16 ≥ 1.25 × 6）。层级固定三级（U-14）：编号行 12–13px（`TaskRef` + 状态 `Pill` + 次要说明）→ 标题 15px `font-medium leading-snug` → 正文 13px `text-muted-foreground leading-relaxed`。文字区里不放带圆角的子元素（外圆角 18 − 内边距 16 − 边框 1 ≈ 0，U-05）。
+  - **贴边区**：链接行、证据、选项和操作按钮统一放在文字区下方的 `px-1.5 pb-1.5`（6px）贴边区，子元素圆角 `rounded-lg`（10px ≈ 18 − 6 − 1，U-05）；贴边区内只用 `bg-muted` 面差区分，不加边框（U-06），不用左侧竖条（A-02）；子项间距 `gap-1.5`。
+  - **可点击区域**：整行链接/按钮用原生 `<button>` / `<a>`，`min-h-11`（44px，U-39），`hover:bg-accent`、`active:bg-accent`、`focus-visible:ring-3 ring-ring/50`（U-71）；`TaskRef` 文字小，用透明 `::after` 把热区扩到 44×44。
+  - **操作按钮**：`Button size="touch"` 放在贴边区最后一行，右对齐、左轻右重（A-01），至多一个实心主按钮（U-38），文案用具体动词（A-08）；窄于 20rem 的卡（`@container`）按钮等分整行。
+  - **长内容**：正文超过 3 行时 `line-clamp-3` 折叠成摘要，下方给「展开 / 收起」文字按钮（`aria-expanded`，热区同上）；短于 3 行不显示按钮。所有文字 `[overflow-wrap:anywhere]`，无空格长串不撑破聊天区（U-16）；证据缩略图一行放不下时横向滚动，不撑宽卡片。
+- **禁止**
+  - 禁止卡片里再套带边框的选项卡、证据卡或缩略图描边（U-06）。
+  - 禁止给卡片外框、编号行、只读 `Pill` 加悬停态（U-25、C-12）。
+  - 禁止装饰性 `Sparkles` 等「AI」图标和带色外框表达推荐、待决策（A-06、U-27）。
+
 ## 5. 细节打磨（P）：适用规则与适用性判定
 
 ### 5.1 适用的规则
