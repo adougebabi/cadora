@@ -114,6 +114,8 @@ export interface Task {
   size?: TaskSize
   /** Place in the project's queue, 1 runs first; 0 once done or canceled. */
   queuePos?: number
+  /** The task this one is a sub-task of (one level only). */
+  parentId?: string
 }
 
 export type TaskPriority = 'high' | 'medium' | 'low'

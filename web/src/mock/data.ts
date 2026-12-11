@@ -54,8 +54,15 @@ export const bots: Bot[] = [
 
 export const tasks: Task[] = [
   {
-    id: 'T-23', projectId: 'cc', kind: 'dev', title: '收藏功能：收藏 API 和存储', state: 'ready',
-    priority: 'high', size: 'medium', queuePos: 1,
+    id: 'T-28', projectId: 'cc', kind: 'dev', title: '收藏功能上线', state: 'ready',
+    priority: 'high', size: 'large', queuePos: 1,
+    summary: '拆成接口、收藏夹页面和长按入口三个子任务',
+    criteria: [{ id: 'C1', text: '当子任务全部完成时，应能从聊天收藏消息并在收藏夹查看' }],
+    deps: [], reworkCount: 0, updatedAt: min(15), flags: [],
+  },
+  {
+    id: 'T-23', projectId: 'cc', kind: 'dev', title: '收藏功能：收藏 API 和存储', state: 'ready', parentId: 'T-28',
+    priority: 'high', size: 'medium', queuePos: 2,
     summary: '实现消息收藏接口与本地持久化',
     waiting: '依赖 T-22 还没完成',
     criteria: [{ id: 'C1', text: '当收藏一条消息时，系统应持久化并在 200ms 内返回' }],
@@ -63,26 +70,26 @@ export const tasks: Task[] = [
   },
   {
     id: 'T-26', projectId: 'cc', kind: 'dev', title: '导出聊天记录支持按日期筛选', state: 'ready',
-    priority: 'medium', size: 'small', queuePos: 2,
+    priority: 'medium', size: 'small', queuePos: 3,
     summary: '在导出面板增加起止日期选择器',
     criteria: [{ id: 'C1', text: '当选择起止日期导出时，应只导出该区间内的聊天记录' }],
     deps: [], reworkCount: 0, updatedAt: min(25), flags: [],
   },
   {
     id: 'T-18', projectId: 'cc', kind: 'dev', title: '设置页保存后不刷新', state: 'parked', parkedReason: 'Codex 额度用尽，14:00 后自动续跑', botId: 'cc-dev-1',
-    priority: 'medium', size: 'small', queuePos: 3,
+    priority: 'medium', size: 'small', queuePos: 4,
     criteria: [{ id: 'C1', text: '当用户保存设置后，页面应立即显示新值' }],
     deps: [], reworkCount: 0, branch: 'cadora/T-18', updatedAt: min(40), flags: [],
   },
   {
     id: 'T-16', projectId: 'cc', kind: 'dev', title: '照片生成队列卡死', state: 'parked', parkedReason: '打回 3 次，等你决定', botId: 'cc-dev-1',
-    priority: 'low', size: 'large', queuePos: 4,
+    priority: 'low', size: 'large', queuePos: 5,
     criteria: [{ id: 'C1', text: '当 ComfyUI 无响应时，队列应在 60s 内放弃并通知角色' }],
     deps: [], reworkCount: 3, branch: 'cadora/T-16', updatedAt: hr(2), flags: [],
   },
   {
     id: 'T-19', projectId: 'cc', kind: 'dev', title: '换装接口偶发超时', state: 'developing', botId: 'cc-dev-2',
-    priority: 'high', size: 'large', queuePos: 5,
+    priority: 'high', size: 'large', queuePos: 6,
     summary: '给换装请求补充超时控制和可读错误',
     criteria: [
       { id: 'C1', text: '当连续请求换装 20 次时，P95 延迟应低于 1.5s' },
@@ -91,8 +98,14 @@ export const tasks: Task[] = [
     deps: [], reworkCount: 0, branch: 'cadora/T-19', updatedAt: min(6), flags: [],
   },
   {
+    id: 'T-17', projectId: 'cc', kind: 'dev', title: '收藏夹页面和空状态', state: 'developing', botId: 'cc-dev-1', parentId: 'T-28',
+    priority: 'medium', size: 'medium', queuePos: 7,
+    criteria: [{ id: 'C1', text: '当收藏夹为空时，应显示说明和返回聊天的入口' }],
+    deps: [], reworkCount: 0, branch: 'cadora/T-17', updatedAt: min(14), flags: [],
+  },
+  {
     id: 'T-20', projectId: 'cc', kind: 'dev', title: '意图跟进排进日程', state: 'verifying', botId: 'cc-dev-2',
-    priority: 'medium', size: 'medium', queuePos: 6,
+    priority: 'medium', size: 'medium', queuePos: 8,
     summary: '同步意图目标到日程并校验过期行为',
     criteria: [
       { id: 'C1', text: '当意图有目标时，Core 应把它排成一条日程并收尾', status: 'pass' },
@@ -102,7 +115,7 @@ export const tasks: Task[] = [
   },
   {
     id: 'T-22', projectId: 'cc', kind: 'design', title: '收藏功能：消息收藏和收藏夹页面', state: 'awaiting_approval', botId: 'cc-design-1',
-    priority: 'medium', size: 'medium', queuePos: 7,
+    priority: 'medium', size: 'medium', queuePos: 9,
     summary: '长按收藏入口和收藏夹空状态原型待确认',
     criteria: [
       { id: 'C1', text: '当用户长按一条消息时，应出现「收藏」操作' },
@@ -113,7 +126,7 @@ export const tasks: Task[] = [
   },
   {
     id: 'T-21', projectId: 'cc', kind: 'dev', title: '签到页头像不显示', state: 'awaiting_merge', botId: 'cc-dev-1',
-    priority: 'high', size: 'small', queuePos: 8,
+    priority: 'high', size: 'small', queuePos: 10,
     criteria: [
       { id: 'C1', text: '当用户已上传头像时，签到页应显示该头像', status: 'pass' },
       { id: 'C2', text: '当头像加载失败时，签到页应显示首字母占位', status: 'pass' },
@@ -124,10 +137,35 @@ export const tasks: Task[] = [
   },
   {
     id: 'T-27', projectId: 'cc', kind: 'dev', title: '补充空收件箱提示', state: 'awaiting_merge', botId: 'cc-dev-2',
-    priority: 'low', size: 'small', queuePos: 9,
+    priority: 'low', size: 'small', queuePos: 11,
     summary: '空列表和无筛选结果已验收',
     criteria: [{ id: 'C1', text: '当收件箱为空时，应显示引导说明' }],
     deps: [], reworkCount: 0, branch: 'cadora/T-27', updatedAt: min(30), flags: [],
+  },
+  {
+    id: 'T-31', projectId: 'cc', kind: 'dev', title: '签到页体验打磨', state: 'awaiting_merge', botId: 'cc-dev-2',
+    priority: 'medium', size: 'medium', queuePos: 12,
+    summary: '两个子任务都已完成，等合并',
+    criteria: [{ id: 'C1', text: '当用户连续点击签到时，应只记一次签到', status: 'pass' }],
+    deps: [], reworkCount: 0, branch: 'cadora/T-31', updatedAt: min(9), flags: [],
+  },
+  {
+    id: 'T-32', projectId: 'cc', kind: 'dev', title: '签到按钮防重复点击', state: 'done', botId: 'cc-dev-2', parentId: 'T-31',
+    priority: 'medium', size: 'small', queuePos: 0,
+    criteria: [{ id: 'C1', text: '当用户 1 秒内点两次签到时，应只发一次请求', status: 'pass' }],
+    deps: [], reworkCount: 0, updatedAt: min(50), flags: [],
+  },
+  {
+    id: 'T-33', projectId: 'cc', kind: 'dev', title: '签到成功后的反馈文案', state: 'done', botId: 'cc-dev-1', parentId: 'T-31',
+    priority: 'low', size: 'small', queuePos: 0,
+    criteria: [{ id: 'C1', text: '当签到成功时，应显示连续签到天数', status: 'pass' }],
+    deps: [], reworkCount: 0, updatedAt: hr(1), flags: [],
+  },
+  {
+    id: 'T-25', projectId: 'cc', kind: 'dev', title: '消息长按菜单加收藏入口', state: 'done', botId: 'cc-dev-2', parentId: 'T-28',
+    priority: 'medium', size: 'small', queuePos: 0,
+    criteria: [{ id: 'C1', text: '当用户长按一条消息时，应出现「收藏」操作', status: 'pass' }],
+    deps: [], reworkCount: 0, updatedAt: hr(3), flags: [],
   },
   {
     id: 'T-15', projectId: 'cc', kind: 'dev', title: '衣柜整套换装', state: 'done', botId: 'cc-dev-2',

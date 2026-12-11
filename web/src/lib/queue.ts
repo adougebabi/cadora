@@ -26,14 +26,63 @@ export function sortByQueue(a: Pick<Task, 'id' | 'queuePos'>, b: Pick<Task, 'id'
   return a.id.localeCompare(b.id)
 }
 
+/**
+ * Sub-tasks whose parent is in the same list are folded under the parent's card and never get a card
+ * of their own. A sub-task whose parent is missing (another page, deleted) still shows as a normal card.
+ */
+export function isFoldedSubtask(task: Pick<Task, 'parentId'>, ids: ReadonlySet<string>): boolean {
+  return !!task.parentId && ids.has(task.parentId)
+}
+
+function topLevel(tasks: readonly Task[]): Task[] {
+  const ids = new Set(tasks.map((t) => t.id))
+  return tasks.filter((t) => !isFoldedSubtask(t, ids))
+}
+
 export function laneTasks(tasks: readonly Task[], key: BoardLaneKey): Task[] {
   const lane = BOARD_LANES.find((l) => l.key === key)
   if (!lane) return []
-  return tasks.filter((t) => lane.states.includes(t.state)).sort(sortByQueue)
+  return topLevel(tasks).filter((t) => lane.states.includes(t.state)).sort(sortByQueue)
 }
 
 export function doneTasks(tasks: readonly Task[]): Task[] {
-  return tasks.filter((t) => t.state === 'done').sort((a, b) => b.updatedAt - a.updatedAt)
+  return topLevel(tasks).filter((t) => t.state === 'done').sort((a, b) => b.updatedAt - a.updatedAt)
+}
+
+/** Sub-tasks by parent id, each list in queue order (finished ones last, by id). */
+export function subtasksByParent(tasks: readonly Task[]): Map<string, Task[]> {
+  const out = new Map<string, Task[]>()
+  for (const t of tasks) {
+    if (!t.parentId) continue
+    const list = out.get(t.parentId)
+    if (list) list.push(t)
+    else out.set(t.parentId, [t])
+  }
+  for (const list of out.values()) list.sort(sortByQueue)
+  return out
+}
+
+export interface SubtaskProgress {
+  done: number
+  /** Sub-tasks that count: canceled ones are left out, they will never be done. */
+  total: number
+  allDone: boolean
+}
+
+export function subtaskProgress(subtasks: readonly Pick<Task, 'state'>[]): SubtaskProgress {
+  const counted = subtasks.filter((t) => t.state !== 'canceled')
+  const done = counted.filter((t) => t.state === 'done').length
+  return { done, total: counted.length, allDone: counted.length > 0 && done === counted.length }
+}
+
+/** Which board group a task's state falls in, for grouping sub-tasks in the parent's detail. */
+export type SubtaskGroup = BoardLaneKey | 'done' | 'canceled'
+
+export const SUBTASK_GROUPS: readonly SubtaskGroup[] = ['running', 'ready', 'merge', 'done', 'canceled']
+
+export function subtaskGroup(state: TaskState): SubtaskGroup {
+  if (state === 'done' || state === 'canceled') return state
+  return BOARD_LANES.find((l) => l.states.includes(state))?.key ?? 'ready'
 }
 
 export function normalizePriority(priority?: TaskPriority): TaskPriority {

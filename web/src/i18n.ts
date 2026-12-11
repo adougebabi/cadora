@@ -66,6 +66,18 @@ const zh = {
       small: '低难度',
     },
   },
+  subtask: {
+    title: '子任务',
+    progress: '子任务 {{done}}/{{total}}',
+    progressAria: '子任务完成 {{done}} 项，共 {{total}} 项',
+    allDone: '已全部完成',
+    expand: '展开',
+    collapse: '收起',
+    listAria: '{{id}} 的子任务',
+    parent: '父任务',
+    canceledHint: '已取消的子任务不计入进度',
+    groups: { running: '正在运行', ready: '待开发', merge: '待合并', done: '已完成', canceled: '已取消' },
+  },
   botStatus: { idle: '空闲', working: '工作中', stuck: '卡住', waiting: '等待中', offline: '离线' },
   spaceState: { online: '在线', offline: '离线', disabled: '已停用' },
   check: {
