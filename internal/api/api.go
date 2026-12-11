@@ -40,6 +40,8 @@ type Server struct {
 	Provider *provider.Switch
 	// DraftDoc asks PM to draft the project description as a knowledge proposal. Optional.
 	DraftDoc func(ctx context.Context, projectID string) (*store.Proposal, error)
+
+	overview *overviewCache
 }
 
 type handler func(w http.ResponseWriter, r *http.Request, ses *store.Session) (any, error)
@@ -100,6 +102,11 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 	})
 	a("GET /api/v1/projects/{p}/spend", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return s.Store.SpendToday(r.PathValue("p"))
+	})
+	// First-screen summary: spaces and slots, tasks, spend and budget, inbox in one parallel, briefly cached read.
+	s.overview = newOverviewCache(overviewTTL, s.overviewSources()...)
+	a("GET /api/v1/projects/{p}/overview", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return s.overview.get(r.PathValue("p")), nil
 	})
 	a("GET /api/v1/projects/{p}/bots", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		if _, err := s.Store.Project(r.PathValue("p")); err != nil {
