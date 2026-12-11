@@ -61,20 +61,17 @@ export function ImageLightbox({
   const setState = (st: 'ready' | 'error') => cur && setView((v) => ({ src: cur.src, state: st, actual: v.src === cur.src && v.actual }))
   const setActual = (f: (v: boolean) => boolean) => cur && setView((v) => ({ ...v, src: cur.src, actual: f(v.src === cur.src && v.actual) }))
 
-  useEffect(() => {
-    if (!open || total <= 1 || index === null) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowLeft') {
-        e.preventDefault()
-        onIndex((index - 1 + total) % total)
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault()
-        onIndex((index + 1) % total)
-      }
+  // ←/→ on the popup itself: the dialog keeps key events inside, so a window listener never sees them.
+  const onKey = (e: React.KeyboardEvent) => {
+    if (total <= 1 || index === null) return
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault()
+      onIndex((index - 1 + total) % total)
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault()
+      onIndex((index + 1) % total)
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [open, index, total, onIndex])
+  }
 
   const meta = cur && [cur.mime && formatLabel(cur.mime), cur.width && cur.height ? `${cur.width}×${cur.height}` : '', cur.size ? formatBytes(cur.size) : ''].filter(Boolean).join(' · ')
   const iconBtn = 'text-white hover:bg-white/12 hover:text-white focus-visible:ring-white/60 aria-expanded:bg-white/12'
@@ -85,12 +82,13 @@ export function ImageLightbox({
         <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-black/85 duration-150 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 motion-reduce:duration-75" />
         <DialogPrimitive.Popup
           finalFocus={returnFocus}
+          onKeyDown={onKey}
           data-testid="image-viewer"
           className="fixed inset-0 z-50 flex flex-col text-white outline-none [contain:layout_style_paint] [color-scheme:dark]"
         >
           {cur && index !== null && (
             <>
-              <div className="flex min-h-13 items-center gap-1 pt-[env(safe-area-inset-top)] pr-1 pl-3">
+              <div className="flex min-h-13 items-center gap-1 bg-black/60 pt-[env(safe-area-inset-top)] pr-1 pl-3">
                 <div className="min-w-0 flex-1">
                   <DialogPrimitive.Title className="flex min-w-0 items-baseline gap-2 text-sm font-medium">
                     <MiddleName name={cur.name} className="min-w-0" />

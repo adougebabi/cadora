@@ -40,6 +40,10 @@ func (Mock) Chat(_ context.Context, req Request) (Response, error) {
 	for i := len(req.Messages) - 1; i >= 0; i-- {
 		if req.Messages[i].Role == "user" {
 			user = strings.TrimSpace(req.Messages[i].Content)
+			// The note PM adds for attached images is not part of what the person asked for.
+			if j := strings.Index(user, "\n［图片"); j >= 0 {
+				user = strings.TrimSpace(user[:j])
+			}
 			break
 		}
 	}
