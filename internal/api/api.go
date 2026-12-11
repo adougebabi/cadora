@@ -242,7 +242,7 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		}
 		if len(in.Images) > 0 && !s.acceptsImages() {
 			// Refused before anything is stored: the app keeps the text and the images and offers to send the text alone.
-			return nil, &store.Error{Status: 422, Code: "IMAGES_UNSUPPORTED", Message: fmt.Sprintf("当前模型 %s 不支持图片，消息没有发出，文字已保留", s.providerName())}
+			return nil, &store.Error{Status: 422, Code: "IMAGES_UNSUPPORTED", Message: fmt.Sprintf("当前模型 %s 不支持图片（或还没开启看图片），消息没有发出，文字已保留。模型支持图片的话，到「设置 → 模型」打开「模型能看图片」", s.providerName())}
 		}
 		m, err := s.Store.PostUserMessageWithImages(r.PathValue("id"), in.Text, in.To, in.Images)
 		if err == nil && s.OnUserMessage != nil {
