@@ -3,6 +3,7 @@ package store_test
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"cadora/internal/store"
 )
@@ -59,5 +60,40 @@ func TestPauseAndResume(t *testing.T) {
 	}
 	if _, err := s.TaskAction(b.ID, "resume"); err == nil {
 		t.Fatal("resumed a task that is not paused")
+	}
+}
+
+func TestStoppedRunDoesNotHoldSlotOrRestart(t *testing.T) {
+	for _, tc := range []struct{ action, want string }{
+		{"pause", "paused"},
+		{"skip", "awaiting_merge"},
+	} {
+		t.Run(tc.action, func(t *testing.T) {
+			s, c, sp, _ := spaceSetup(t)
+			s.AssignSpace("demo", sp)
+			a, _ := s.CreateTask("demo", store.NewTask{Title: "A", Bot: "demo-dev-1"})
+			ver := devToVerify(t, s, sp, a.ID)
+			if _, err := s.TaskAction(a.ID, tc.action); err != nil {
+				t.Fatal(err)
+			}
+			b, _ := s.CreateTask("demo", store.NewTask{Title: "B", Bot: "demo-dev-1"})
+			if next, err := s.NextRun(sp); err != nil || next == nil || next.TaskID != b.ID {
+				t.Errorf("stopping A must release the slot for B: %+v %v", next, err)
+			}
+			c.add(store.RunLostAfter + time.Second)
+			if err := s.Sweep(); err != nil {
+				t.Fatal(err)
+			}
+			// A late result and the timeout sweep are both allowed after a stop.
+			if err := s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "succeeded", NoRecipe: true}); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := s.Task(a.ID); got.State != tc.want {
+				t.Fatalf("expected %s after stopping, got %s", tc.want, got.State)
+			}
+			if next, _ := s.NextRun(sp); next != nil && next.TaskID == a.ID {
+				t.Fatalf("stopped task was started again: %+v", next)
+			}
+		})
 	}
 }

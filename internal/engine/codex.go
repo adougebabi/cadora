@@ -8,28 +8,32 @@ import (
 	"strings"
 )
 
-// Codex drives `codex exec --json`.
-//
-// NOT YET VERIFIED against a real Codex CLI (not installed where this was written). The event names below
-// follow Codex's documented JSONL stream (thread.started, item.completed, turn.completed with usage,
-// turn.failed / error). Check them on first use and adjust; unknown lines are logged as-is.
+// Codex drives the JSONL stream from `codex exec` and `codex exec resume`.
 type Codex struct{}
 
 func (Codex) Info() Info      { return Info{Key: "codex", Label: "Codex", Binary: "codex"} }
 func (Codex) Available() bool { return installed("codex") }
 
 func (Codex) Args(inv Invocation) []string {
-	args := []string{"exec", "--json", "--full-auto", "--skip-git-repo-check"}
+	args := []string{"exec", "--json", "--skip-git-repo-check",
+		"-c", `approval_policy="never"`, "-c", `sandbox_mode="workspace-write"`}
+	if dir := inv.Env["PROTOTYPE_DIR"]; dir != "" {
+		args = append(args, "--add-dir", dir)
+	}
 	if inv.Model != "" {
 		args = append(args, "--model", inv.Model)
 	}
-	return append(args, inv.Prompt)
+	if inv.SessionID != "" {
+		args = append(args, "resume", inv.SessionID)
+	}
+	return append(args, "-")
 }
 
 func (c Codex) Run(ctx context.Context, inv Invocation, events chan<- Event) (Result, error) {
 	cmd := exec.Command("codex", c.Args(inv)...)
 	cmd.Dir = inv.Dir
 	cmd.Env = baseEnv(inv.Env)
+	cmd.Stdin = strings.NewReader(inv.Prompt)
 	p := &codexParser{events: events}
 	tail := &tailBuffer{}
 	err := runProcess(ctx, cmd, p.line, tail)
@@ -63,8 +67,9 @@ func quotaText(s string) bool {
 
 func (p *codexParser) line(raw string) {
 	var l struct {
-		Type string `json:"type"`
-		Item struct {
+		Type     string `json:"type"`
+		ThreadID string `json:"thread_id"`
+		Item     struct {
 			Type    string `json:"type"`
 			Text    string `json:"text"`
 			Command string `json:"command"`
@@ -86,6 +91,8 @@ func (p *codexParser) line(raw string) {
 		return
 	}
 	switch l.Type {
+	case "thread.started":
+		p.res.SessionID = l.ThreadID
 	case "item.started", "item.completed":
 		switch l.Item.Type {
 		case "agent_message":

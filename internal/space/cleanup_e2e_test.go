@@ -21,7 +21,7 @@ import (
 )
 
 // TestWorktreesCleanedAfterReworks: a task is sent back twice by verification, then passes and is merged.
-// The reworks run in the first dev run's directory, so dependencies are installed once. While the task is
+// The reworks resume the first Codex session in its directory, so dependencies are installed once. While the task is
 // going the space keeps only that directory and its latest run's worktree; once it is done, none at all,
 // and the repository cache no longer lists any of them. The space reports its disk use in hello.
 func TestWorktreesCleanedAfterReworks(t *testing.T) {
@@ -49,7 +49,7 @@ func TestWorktreesCleanedAfterReworks(t *testing.T) {
 	defer srv.Close()
 	st.CreateProject("demo", "Demo", origin, "main")
 	st.SaveSettings("demo", json.RawMessage(`{"mergeMode":"direct","reworkCap":5}`))
-	bot, err := st.AddBot("demo", "dev", "脚本", "script")
+	bot, err := st.AddBot("demo", "dev", "Codex", "codex")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,14 +60,38 @@ func TestWorktreesCleanedAfterReworks(t *testing.T) {
 		t.Fatal(err)
 	}
 	st.AssignSpace("demo", cfg.SpaceID)
-	counter := filepath.Join(tmp, "attempts")
 	installs := filepath.Join(tmp, "installs")
-	// Fails verification on the first two attempts; it "installs" a big ignored dependency dir when missing.
-	brief := `n=$(cat ` + counter + ` 2>/dev/null || echo 0); n=$((n+1)); echo $n > ` + counter + `
-if [ ! -f node_modules/big.bin ]; then mkdir -p node_modules && head -c 100000 /dev/zero > node_modules/big.bin && echo $n >> ` + installs + `; fi
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("CADORA_TEST_COUNTER", filepath.Join(tmp, "attempts"))
+	t.Setenv("CADORA_TEST_INSTALLS", installs)
+	// The fake CLI fails verification twice and accepts each follow-up only in the original session.
+	codex := `#!/bin/sh
+set -eu
+prompt=$(cat)
+n=$(cat "$CADORA_TEST_COUNTER" 2>/dev/null || echo 0)
+n=$((n+1))
+if [ "$n" -gt 1 ]; then
+	case " $* " in
+		*" resume original-dev-session - "*) ;;
+		*) exit 2 ;;
+	esac
+	printf '%s\n' "$prompt" | grep -q '验收没有通过'
+fi
+echo "$n" > "$CADORA_TEST_COUNTER"
+if [ ! -f node_modules/big.bin ]; then
+	mkdir -p node_modules
+	head -c 100000 /dev/zero > node_modules/big.bin
+	echo "$n" >> "$CADORA_TEST_INSTALLS"
+fi
 echo node_modules > .gitignore
-echo $n > attempt.txt; echo "attempt $n"`
-	task, err := st.CreateTask("demo", store.NewTask{Title: "Third time lucky", Brief: brief, Bot: bot.ID,
+echo "$n" > attempt.txt
+printf '%s\n' '{"type":"thread.started","thread_id":"original-dev-session"}' '{"type":"turn.completed","usage":{}}'
+`
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(codex), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	task, err := st.CreateTask("demo", store.NewTask{Title: "Third time lucky", Bot: bot.ID,
 		Criteria: []model.Criterion{{Text: "当打开 attempt.txt 时，应看到 3"}},
 		Checks:   []model.Check{{ID: "third", Run: "grep -qx 3 attempt.txt", Criteria: []string{"C1"}}}})
 	if err != nil {

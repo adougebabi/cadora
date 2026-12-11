@@ -123,9 +123,10 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) store.
 
 	rep.activity("开工")
 	res, quotaReset, runErr := n.runEngine(ctx, eng, spec, work, spec.Brief, nil, rep)
+	sessionID := firstNonEmptyStr(res.SessionID, spec.Engine.SessionID)
 
 	if res.QuotaHit {
-		r := store.RunResult{Outcome: "quota", Summary: res.Summary, CostUSD: res.Usage.CostUSD}
+		r := store.RunResult{Outcome: "quota", Summary: res.Summary, CostUSD: res.Usage.CostUSD, SessionID: sessionID}
 		if !res.ResetAt.IsZero() {
 			r.ResetAt = res.ResetAt.UnixMilli()
 		} else if !quotaReset.IsZero() {
@@ -137,7 +138,12 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) store.
 		if ctx.Err() != nil {
 			return store.RunResult{}
 		}
-		return failed("%v", runErr)
+		out := failed("%v", runErr)
+		out.SessionID = sessionID
+		return out
+	}
+	if ctx.Err() != nil {
+		return store.RunResult{}
 	}
 
 	// Keep whatever the agent left uncommitted, so nothing is lost between runs.
@@ -155,7 +161,7 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) store.
 	head = strings.TrimSpace(head)
 	commits := countLines(gitOr(ctx, work, "rev-list", base+"..HEAD"))
 	files := countLines(gitOr(ctx, work, "diff", "--name-only", base, "HEAD"))
-	out := store.RunResult{Summary: res.Summary, Commits: commits, FilesChanged: files, BaseSHA: base, HeadSHA: head, CostUSD: res.Usage.CostUSD}
+	out := store.RunResult{Summary: res.Summary, Commits: commits, FilesChanged: files, BaseSHA: base, HeadSHA: head, CostUSD: res.Usage.CostUSD, SessionID: sessionID}
 	if commits > 0 {
 		rep.activity("推送分支")
 		if _, err := git(ctx, work, "push", "-q", "--force-with-lease", "origin", "HEAD:refs/heads/"+spec.Repo.Branch); err != nil {
@@ -225,6 +231,9 @@ func (n *Node) prepare(ctx context.Context, spec store.RunSpec, rep *reporter, n
 		work = n.reuseWork(ctx, cache, spec, base, rep)
 	}
 	if work == "" {
+		if spec.Engine.SessionID != "" {
+			return "", "", fmt.Errorf("原开发会话的工作区不可用")
+		}
 		if work, err = n.addWorktree(ctx, cache, spec, base, needBranch, rep); err != nil {
 			return "", "", err
 		}
@@ -445,10 +454,11 @@ func branchHolder(err error) string {
 // child of the work root that no run of this space is using goes; it reports whether it went.
 func (n *Node) dropWorktree(ctx context.Context, cache, path string) bool {
 	name := filepath.Base(path)
-	root, _ := filepath.Abs(n.workRoot())
-	if filepath.Clean(path) != filepath.Join(root, name) || n.busy(name) {
+	// Git reports the physical path, which can differ from the data path (e.g. macOS /var).
+	if !sameDir(filepath.Dir(path), n.workRoot()) || !n.claim(name, cleaner) {
 		return false
 	}
+	defer n.release(name, cleaner)
 	p := n.workPath(name)
 	if p == "" {
 		return false
@@ -489,7 +499,7 @@ func (n *Node) runEngine(ctx context.Context, eng engine.Engine, spec store.RunS
 		}
 	}()
 	res, err := eng.Run(ctx, engine.Invocation{
-		Dir: work, Prompt: brief, Model: spec.Engine.Model, Command: spec.Engine.Command, Env: env,
+		Dir: work, Prompt: brief, Model: spec.Engine.Model, Command: spec.Engine.Command, Env: env, SessionID: spec.Engine.SessionID,
 		Limits: engine.Limits{MaxMinutes: spec.Engine.MaxMinutes, MaxTurns: spec.Engine.MaxTurns},
 	}, events)
 	close(events)

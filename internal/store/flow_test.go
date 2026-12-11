@@ -212,3 +212,49 @@ func TestArtifactsAndCalibration(t *testing.T) {
 		t.Fatal("skipping verification is kept as a calibration case")
 	}
 }
+
+func TestVerifyReworkResumesOriginalDevSession(t *testing.T) {
+	s, _, sp, _ := spaceSetup(t)
+	s.AssignSpace("demo", sp)
+	invite, _ := s.CreateInvite()
+	other, _, err := s.JoinSpace(invite, "Other", 1, nil, store.Detected{Engines: []string{"claude", "script"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.AssignSpace("demo", other)
+	bot, err := s.AddBot("demo", "dev", "Developer", "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := s.CreateTask("demo", store.NewTask{Title: "Fix", Bot: bot.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev, _ := s.NextRun(sp)
+	if dev == nil || dev.Engine.SessionID != "" {
+		t.Fatalf("initial development must start a fresh session: %+v", dev)
+	}
+	for _, feedback := range []string{"first check output", "second check output"} {
+		if err := s.FinishRun(sp, dev.RunID, store.RunResult{Outcome: "succeeded", Commits: 1, SessionID: "dev-session"}); err != nil {
+			t.Fatal(err)
+		}
+		verify, _ := s.NextRun(other)
+		if verify == nil || verify.Kind != "verify" {
+			t.Fatalf("expected verify on the other space: %+v", verify)
+		}
+		if err := s.FinishRun(other, verify.RunID, store.RunResult{
+			Outcome: "succeeded", SessionID: "verify-session",
+			Checks: []flow.CheckResult{{ID: "smoke", Status: "fail", Output: feedback}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := s.NextRun(other); err != nil || got != nil {
+			t.Fatalf("a space without the dev session must not take the rework: %+v %v", got, err)
+		}
+		dev, err = s.NextRun(sp)
+		if err != nil || dev == nil || dev.TaskID != task.ID || dev.Kind != "dev" ||
+			dev.Engine.SessionID != "dev-session" || dev.Engine.Key != "claude" || !strings.Contains(dev.Brief, feedback) {
+			t.Fatalf("rework must resume the original dev session with %q: %+v %v", feedback, dev, err)
+		}
+	}
+}

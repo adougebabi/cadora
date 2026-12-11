@@ -55,7 +55,9 @@ func TestNextRunPrefersMergeVerifyRework(t *testing.T) {
 		}
 	}
 	s.testExec(t, "UPDATE tasks SET rework_count=1, last_report='验收没通过：标题没对齐' WHERE id='T-2'")
+	s.testExec(t, "UPDATE tasks SET state='verifying' WHERE id='T-3'")
 	s.testExec(t, "UPDATE runs SET kind='verify', bot_id='' WHERE task_id='T-3'")
+	s.testExec(t, "UPDATE tasks SET state='integrating' WHERE id='T-4'")
 	s.testExec(t, "UPDATE runs SET kind='integrate', bot_id='' WHERE task_id='T-4'")
 
 	label := map[string]string{"T-1": "新开发", "T-2": "打回重做", "T-3": "验收", "T-4": "合并", "T-5": "新开发"}
@@ -79,6 +81,7 @@ func TestNextRunPrefersMergeVerifyRework(t *testing.T) {
 func TestNextRunMergeBeforeNewDev(t *testing.T) {
 	s, sp := schedSetup(t, "", "")
 	s.MoveTask("T-1", 1)
+	s.testExec(t, "UPDATE tasks SET state='integrating' WHERE id='T-2'")
 	s.testExec(t, "UPDATE runs SET kind='integrate', bot_id='' WHERE task_id='T-2'")
 	spec, err := s.NextRun(sp)
 	if err != nil || spec == nil || spec.Kind != "integrate" || spec.TaskID != "T-2" {
@@ -92,6 +95,7 @@ func TestNextRunVerifyBeforeRework(t *testing.T) {
 	s, sp := schedSetup(t, "", "")
 	s.MoveTask("T-1", 1)
 	s.testExec(t, "UPDATE tasks SET rework_count=1, last_report='验收没通过' WHERE id='T-1'")
+	s.testExec(t, "UPDATE tasks SET state='verifying' WHERE id='T-2'")
 	s.testExec(t, "UPDATE runs SET kind='verify', bot_id='' WHERE task_id='T-2'")
 	first, err := s.NextRun(sp)
 	if err != nil || first == nil || first.Kind != "verify" {
@@ -156,5 +160,38 @@ func TestTaskMaxRunsBySize(t *testing.T) {
 	s.db.QueryRow("SELECT state FROM tasks WHERE id='T-1'").Scan(&state)
 	if state != "parked" {
 		t.Fatalf("the medium task stops at its cap, state %s", state)
+	}
+}
+
+func TestSchedulerRetiresStaleRunsForTasksWaitingOnPeople(t *testing.T) {
+	for _, state := range []string{"paused", "parked", "awaiting_approval", "awaiting_merge"} {
+		t.Run(state, func(t *testing.T) {
+			s, sp := schedSetup(t, "medium", "medium")
+			old, err := s.NextRun(sp)
+			if err != nil || old == nil {
+				t.Fatalf("start old run: %+v %v", old, err)
+			}
+			// Recreate the inconsistent rows left by the old scheduler.
+			s.testExec(t, "UPDATE tasks SET state=? WHERE id IN ('T-1','T-2')", state)
+			ready, err := s.CreateTask("demo", NewTask{Title: "Ready", Bot: "demo-dev-1"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Sweep(); err != nil {
+				t.Fatal(err)
+			}
+			next, err := s.NextRun(sp)
+			if err != nil || next == nil || next.TaskID != ready.ID {
+				var snapshot string
+				s.db.QueryRow(`SELECT group_concat(r.id || ':' || r.task_id || ':' || r.state || ':' || t.state, ' ') FROM runs r JOIN tasks t ON t.id=r.task_id`).Scan(&snapshot)
+				t.Fatalf("stale running and queued rows must give way to T-3: %+v %v (%s; %+v)", next, err, snapshot, s.waitReasons("demo"))
+			}
+			for _, id := range []string{"T-1", "T-2"} {
+				task, err := s.Task(id)
+				if err != nil || task.State != state {
+					t.Fatalf("task must stay in %s: %+v %v", state, task, err)
+				}
+			}
+		})
 	}
 }
