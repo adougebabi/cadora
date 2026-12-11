@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"cadora/internal/brand"
+	"cadora/internal/engine"
 	"cadora/internal/store"
 )
 
@@ -85,11 +86,16 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 		if err := decode(r, &in, 64<<10); err != nil {
 			return nil, err
 		}
-		kill, wants, err := s.Store.Hello(id, in.Version, in.Detected, in.Running)
-		if kill == nil {
-			kill = []string{}
+		return s.Store.Hello(id, in.Version, in.Detected, in.Running)
+	}))
+	mux.Handle("POST /space/v1/projects/{p}/checks", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
+		var in struct {
+			Items []store.CheckItem `json:"items"`
 		}
-		return map[string]any{"kill": kill, "knowledge": wants}, err
+		if err := decode(r, &in, 64<<10); err != nil {
+			return nil, err
+		}
+		return map[string]bool{"ok": true}, s.Store.SaveCheck(id, r.PathValue("p"), in.Items)
 	}))
 	mux.Handle("POST /space/v1/projects/{p}/knowledge", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
 		var in struct {
@@ -174,18 +180,86 @@ func (s *Server) webSpaceRoutes(a func(string, handler)) {
 	})
 	a("POST /api/v1/projects", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		var in struct {
-			ID           string `json:"id"`
-			Name         string `json:"name"`
-			Repo         string `json:"repo"`
-			TargetBranch string `json:"targetBranch"`
+			ID           string   `json:"id"`
+			Name         string   `json:"name"`
+			Repo         string   `json:"repo"`
+			TargetBranch string   `json:"targetBranch"`
+			MergeMode    string   `json:"mergeMode"` // pr (default) or direct
+			Spaces       []string `json:"spaces"`    // spaces that work on it
 		}
 		if err := decode(r, &in, 8<<10); err != nil {
 			return nil, err
 		}
-		return s.Store.CreateProject(in.ID, in.Name, in.Repo, in.TargetBranch)
+		if in.MergeMode != "" && in.MergeMode != "pr" && in.MergeMode != "direct" {
+			return nil, &store.Error{Status: 400, Code: "INVALID", Message: "mergeMode must be pr or direct"}
+		}
+		// Check the spaces first so a typo does not leave a half-made project behind.
+		known, err := s.Store.Spaces()
+		if err != nil {
+			return nil, err
+		}
+		for _, sp := range in.Spaces {
+			found := false
+			for _, k := range known {
+				found = found || k.ID == sp
+			}
+			if !found {
+				return nil, &store.Error{Status: 404, Code: "NOT_FOUND", Message: "space " + sp + " not found"}
+			}
+		}
+		p, err := s.Store.CreateProject(in.ID, in.Name, in.Repo, in.TargetBranch)
+		if err != nil {
+			return nil, err
+		}
+		for _, sp := range in.Spaces {
+			if err := s.Store.AssignSpace(p.ID, sp); err != nil {
+				return nil, err
+			}
+		}
+		if in.MergeMode == "direct" {
+			return s.Store.SaveSettings(p.ID, []byte(`{"mergeMode":"direct"}`))
+		}
+		return p, nil
 	})
 	a("PUT /api/v1/projects/{p}/spaces/{s}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return ok(s.Store.AssignSpace(r.PathValue("p"), r.PathValue("s")))
+	})
+	a("DELETE /api/v1/projects/{p}/spaces/{s}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return ok(s.Store.UnassignSpace(r.PathValue("p"), r.PathValue("s")))
+	})
+	a("GET /api/v1/projects/{p}/checks", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return s.Store.ProjectChecks(r.PathValue("p"))
+	})
+	a("POST /api/v1/projects/{p}/checks", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return ok(s.Store.RecheckProject(r.PathValue("p")))
+	})
+	a("POST /api/v1/projects/{p}/bots", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		var in struct {
+			Role   string `json:"role"`
+			Name   string `json:"name"`
+			Engine string `json:"engine"`
+		}
+		if err := decode(r, &in, 4<<10); err != nil {
+			return nil, err
+		}
+		return s.Store.AddBot(r.PathValue("p"), in.Role, in.Name, in.Engine)
+	})
+	a("GET /api/v1/engines", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) {
+		return s.Store.Engines()
+	})
+	a("PUT /api/v1/engines/{key}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		var in engine.CustomDef
+		if err := decode(r, &in, 8<<10); err != nil {
+			return nil, err
+		}
+		in.Key = r.PathValue("key")
+		return s.Store.SaveCustomEngine(in)
+	})
+	a("DELETE /api/v1/engines/{key}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return ok(s.Store.DeleteCustomEngine(r.PathValue("key")))
+	})
+	a("DELETE /api/v1/spaces/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return ok(s.Store.DeleteSpace(r.PathValue("id")))
 	})
 	a("POST /api/v1/projects/{p}/tasks", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		var in store.NewTask

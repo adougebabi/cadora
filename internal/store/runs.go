@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"cadora/internal/brand"
+	"cadora/internal/engine"
 	"cadora/internal/flow"
 	"cadora/internal/model"
 )
@@ -69,11 +70,12 @@ type RepoSpec struct {
 }
 
 type EngineSpec struct {
-	Key        string `json:"key"`
-	Model      string `json:"model,omitempty"`
-	Command    string `json:"command,omitempty"` // script engine only
-	MaxMinutes int    `json:"maxMinutes"`
-	MaxTurns   int    `json:"maxTurns,omitempty"`
+	Key        string            `json:"key"`
+	Custom     *engine.CustomDef `json:"custom,omitempty"` // an engine defined in the app (any CLI)
+	Model      string            `json:"model,omitempty"`
+	Command    string            `json:"command,omitempty"` // script engine only
+	MaxMinutes int               `json:"maxMinutes"`
+	MaxTurns   int               `json:"maxTurns,omitempty"`
 }
 
 // Detected is what a space reports about itself.
@@ -211,6 +213,9 @@ func syncEngines(tx *sql.Tx, spaceID string, det Detected, now int64) error {
 		have[e] = true
 	}
 	keys := []string{"claude", "codex", "opencode", "script"}
+	for _, d := range customEnginesTx(tx) {
+		keys = append(keys, d.Key) // defined in the app: missing until the space reports it
+	}
 	for _, k := range det.Engines {
 		if !contains(keys, k) {
 			keys = append(keys, k) // plugin engines
@@ -261,11 +266,22 @@ func (s *Store) SpaceByToken(token string) (string, error) {
 	return id, err
 }
 
-// Hello marks a space online, updates what it can do, and returns runs it should kill:
-// ones it still runs but the control plane has already given up on (lost, canceled, or reassigned).
-func (s *Store) Hello(spaceID, version string, det Detected, running []string) ([]string, []KnowledgeWant, error) {
+// HelloReply tells a space what to do besides running work.
+type HelloReply struct {
+	// Kill: runs it still runs but the control plane has already given up on (lost, canceled, or reassigned).
+	Kill      []string        `json:"kill"`
+	Knowledge []KnowledgeWant `json:"knowledge"`
+	// Checks: projects whose repository access (and GitHub CLI) it should check.
+	Checks []CheckWant `json:"checks"`
+	// Engines defined in the app; the space offers those whose program is installed.
+	Engines []engine.CustomDef `json:"engines"`
+}
+
+// Hello marks a space online, updates what it can do, and says what else it should do.
+func (s *Store) Hello(spaceID, version string, det Detected, running []string) (HelloReply, error) {
 	var kill []string
 	var wants []KnowledgeWant
+	var checks []CheckWant
 	err := s.write([]string{TopicSpaces}, func(tx *sql.Tx) error {
 		now := s.now()
 		if _, err := tx.Exec("UPDATE spaces SET state='online', last_seen=?, version=?, detected=?, cpu=?, memory=? WHERE id=?",
@@ -280,9 +296,13 @@ func (s *Store) Hello(spaceID, version string, det Detected, running []string) (
 			}
 		}
 		wants = knowledgeWants(tx, spaceID, now)
+		checks = checkWants(tx, spaceID, now)
 		return syncEngines(tx, spaceID, det, now)
 	})
-	return kill, wants, err
+	if kill == nil {
+		kill = []string{}
+	}
+	return HelloReply{Kill: kill, Knowledge: wants, Checks: checks, Engines: s.CustomEngines()}, err
 }
 
 func (s *Store) touchSpace(tx *sql.Tx, spaceID string) error {
@@ -499,7 +519,10 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 		}
 		var slots, busy int
 		var spaceName string
-		if err := tx.QueryRow("SELECT slots, name FROM spaces WHERE id=?", spaceID).Scan(&slots, &spaceName); err != nil {
+		if err := tx.QueryRow("SELECT slots, name FROM spaces WHERE id=?", spaceID).Scan(&slots, &spaceName); errors.Is(err, sql.ErrNoRows) {
+			// Deleted while it was waiting for work.
+			return fail(401, "UNAUTHORIZED", "this space was removed")
+		} else if err != nil {
 			return err
 		}
 		tx.QueryRow("SELECT COUNT(*) FROM runs WHERE space_id=? AND state='running'", spaceID).Scan(&busy)
@@ -580,6 +603,11 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 				Repo:   RepoSpec{URL: c.repo, Target: c.target, Branch: c.branch},
 				Engine: EngineSpec{Key: engineKey, Model: c.model, MaxMinutes: 60},
 				Merge:  MergeSpec{Mode: st.MergeMode}}
+			if (c.kind == "dev" || c.kind == "design") && !engine.Builtin(sp.Engine.Key) {
+				if d, ok := customEngineTx(tx, sp.Engine.Key); ok {
+					sp.Engine.Custom = &d
+				}
+			}
 			if sp.Engine.Key == "script" && (c.kind == "dev" || c.kind == "design") {
 				// The script engine runs the task's brief as a shell command (tests, simple chores).
 				sp.Engine.Command = c.brief
@@ -1328,11 +1356,11 @@ func (s *Store) AddBot(projectID, role, name, engineKey string) (*model.Bot, err
 	}
 	label := engineLabel(engineKey)
 	if label == engineKey {
-		// Not built in: allowed when some space runs it as a plugin engine.
+		// Not built in: allowed when it is defined in the app or some space runs it as a plugin engine.
 		var n int
 		s.db.QueryRow("SELECT COUNT(*) FROM engine_accounts WHERE engine=?", engineKey).Scan(&n)
-		if n == 0 {
-			return nil, fail(400, "INVALID", "unknown engine %s (no space reports it)", engineKey)
+		if _, defined := s.customEngine(engineKey); n == 0 && !defined {
+			return nil, fail(400, "INVALID", "unknown engine %s (not defined in Settings and no space reports it)", engineKey)
 		}
 	}
 	if _, err := s.Project(projectID); err != nil {

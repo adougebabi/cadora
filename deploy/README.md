@@ -26,6 +26,7 @@ printf '%s\n' '一个够长的密码' | docker compose exec -T cadora cadora use
 - 数据在 `cadora-data` 卷里（一个 SQLite 文件和原型文件）。备份：`docker compose exec cadora cadora backup /data/backup.db`，再从卷里拷出来。
 - 升级：改 `.env` 里的版本号，`docker compose pull && docker compose up -d`。
 - 镜像里带着 Linux 和 macOS 的 cadora，空间页的「接入」命令（`curl …/install.sh | sh -s -- space …`）直接能用，Mac 不用另外下载。
+- 第一次用：先在「空间」页接入一台机器，再在消息页右上角「新建项目」，跟着「接入检查」把仓库权限和 gh 配好；bot 在项目设置里加。空间可以在空间页删除。
 - 空间（干活的机器）不放进容器：它要用机器上的 git、Claude Code 和浏览器，按接入命令装在机器上。
 
 ## 不用 Docker

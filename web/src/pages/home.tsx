@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
-import { MessagesSquare } from 'lucide-react'
+import { Link } from '@tanstack/react-router'
+import { FolderPlus, MessagesSquare } from 'lucide-react'
 import { PageHeader } from '@/components/common'
 import { ConversationList } from '@/components/layout'
 
@@ -9,7 +10,14 @@ export default function HomePage() {
     <>
       {/* Phone: the conversation list is the home page. */}
       <div className="lg:hidden">
-        <PageHeader title={t('home.title')} />
+        <PageHeader
+          title={t('home.title')}
+          actions={
+            <Link to="/projects/new" aria-label={t('home.newProject')} className="flex size-11 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent">
+              <FolderPlus className="size-5" />
+            </Link>
+          }
+        />
         <ConversationList />
       </div>
       {/* Desktop: the list lives in the sidebar, so the content pane shows a hint. */}

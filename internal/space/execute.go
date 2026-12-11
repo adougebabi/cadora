@@ -78,6 +78,11 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) store.
 		return store.RunResult{Outcome: "failed", Summary: msg}
 	}
 	eng, ok := engine.Get(spec.Engine.Key)
+	if spec.Engine.Custom != nil {
+		eng, ok = engine.Custom{Def: *spec.Engine.Custom}, true
+	} else if d, found := n.customEngine(spec.Engine.Key); !ok && found {
+		eng, ok = engine.Custom{Def: d}, true
+	}
 	if !ok || !eng.Available() {
 		return failed("这台机器上没有可用的 %s", spec.Engine.Key)
 	}

@@ -1,5 +1,5 @@
 // Client for the control plane API (/api/v1). Same surface as the mock in src/mock/api.ts.
-import type { Bot, Conversation, InboxItem, Me, Message, Project, ProjectSettings, PrototypeInfo, ProviderInput, ProviderSettings, ProviderTest, Run, Space, Spend, Task, Verification, KnowledgeView, Proposal } from './types'
+import type { Bot, Conversation, CustomEngine, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderInput, ProviderSettings, ProviderTest, Role, Run, Space, Spend, Task, Verification, KnowledgeView, Proposal } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -67,6 +67,16 @@ export const httpApi = {
   resolveInbox: (id: string) => call('POST', `/inbox/${enc(id)}/dismiss`),
   saveSettings: (projectId: string, patch: Partial<ProjectSettings>) => call('PATCH', `/projects/${enc(projectId)}/settings`, patch),
   provider: () => call<ProviderSettings>('GET', '/provider'),
+  createProject: (v: NewProject) => call<Project>('POST', '/projects', v),
+  projectChecks: (projectId: string) => call<ProjectCheck[]>('GET', `/projects/${enc(projectId)}/checks`),
+  recheck: (projectId: string) => call('POST', `/projects/${enc(projectId)}/checks`),
+  assignSpace: (projectId: string, spaceId: string) => call('PUT', `/projects/${enc(projectId)}/spaces/${enc(spaceId)}`),
+  unassignSpace: (projectId: string, spaceId: string) => call('DELETE', `/projects/${enc(projectId)}/spaces/${enc(spaceId)}`),
+  addBot: (projectId: string, v: { role: Exclude<Role, 'pm'>; name: string; engine: string }) => call<Bot>('POST', `/projects/${enc(projectId)}/bots`, v),
+  engines: () => call<EngineChoice[]>('GET', '/engines'),
+  saveEngine: (v: CustomEngine) => call<CustomEngine>('PUT', `/engines/${enc(v.key)}`, v),
+  deleteEngine: (key: string) => call('DELETE', `/engines/${enc(key)}`),
+  deleteSpace: (id: string) => call('DELETE', `/spaces/${enc(id)}`),
   saveProvider: (v: ProviderInput) => call<ProviderSettings>('PUT', '/provider', v),
   testProvider: (v: ProviderInput) => call<ProviderTest>('POST', '/provider/test', v),
   updateBot: (id: string, patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine'>>) => call('PATCH', `/bots/${enc(id)}`, patch),

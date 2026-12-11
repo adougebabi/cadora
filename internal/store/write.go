@@ -189,8 +189,12 @@ func (s *Store) SaveSettings(projectID string, patch json.RawMessage) (*model.Pr
 		next.VerifySpaces = []string{}
 	}
 	err = s.write([]string{TopicProjects}, func(tx *sql.Tx) error {
-		_, err := tx.Exec("UPDATE projects SET settings=? WHERE id=?", encodeJSON(next), projectID)
-		return err
+		if _, err := tx.Exec("UPDATE projects SET settings=? WHERE id=?", encodeJSON(next), projectID); err != nil {
+			return err
+		}
+		// Which spaces work on it, or how it merges, may have changed: check access again.
+		markChecksStale(tx, projectID)
+		return nil
 	})
 	if err != nil {
 		return nil, err

@@ -65,15 +65,16 @@ curl -fsSL https://cadora.你的域名/install.sh | sh -s -- space --invite <邀
 
 ### 2.1 接入项目
 
-```sh
-# 在 VPS 上（控制面所在的机器）
-cadora project add companion-chat --repo git@github.com:你/companion-chat.git --target main --name companion-chat
-cadora project assign companion-chat vps
-cadora project assign companion-chat mac
-```
+手机或电脑上：消息页右上角「新建项目」→ 填仓库地址（如 `git@github.com:你/companion-chat.git`）、目标分支，勾选 `vps` 和 `mac`，选合并方式 → 「建好，去检查」。
 
-两台空间都要能 `git clone` 这个仓库（SSH key 或 token），合并走 PR 时空间上要装好并登录 `gh`。
-不想走 PR 可以在项目设置里把「合并方式」改成「直接推送」。
+接入检查页会让每台空间检查一遍，结果逐项显示：
+
+- 读取仓库、目标分支、推送权限：用 `git ls-remote` 和 `git push --dry-run` 检查，不会改动仓库；
+- GitHub CLI（gh）：合并方式是「开 PR」时才检查，要装好并登录；
+- 没通过的项下面有原因和要在那台机器上执行的命令（比如 `gh auth login`），处理完点「重新检查」。
+
+同一页还能看到每个 bot 的引擎在哪些空间上可用、PM 的模型是否配置，全部通过后「和 PM 对话」。
+以后在项目设置里也能打开「接入检查」。命令行的 `cadora project add` / `project assign` 仍然可用。
 
 ### 2.2 把 AEL 的知识搬过来（可选，但推荐）
 
@@ -143,6 +144,16 @@ ps -o rss= -p $(systemctl --user show -p MainPID --value cadora-server) | awk '{
 参考：空库空闲约 13MB（2026-12-10 在 linux-arm64 上测得）。
 
 ---
+
+## 其他命令行工具当引擎（Gemini、Qwen、Aider…）
+
+设置 → 自定义引擎 → 添加引擎，写一条命令，例如 `gemini --yolo -p {prompt}`：
+
+- `{prompt}` 换成任务说明，`{prompt_file}` 换成存着任务说明的文件路径，`{model}` 换成 bot 的模型，都会自动加引号；任务说明也从标准输入传入，并放在 `$TASK_PROMPT`、`$TASK_PROMPT_FILE` 里；
+- 空间在任务的工作目录里执行它，退出码 0 算完成，改动由空间提交；
+- 「额度用完的标志」填了的话，失败输出里出现这些文字时按额度用尽处理（挂起，恢复后续跑）。
+
+定义会下发到所有空间，装了这个程序的空间自动提供这个引擎（空间页能看到），然后在「添加 bot」里选它。
 
 ## 接入模型（有 key 之后）
 

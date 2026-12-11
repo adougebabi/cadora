@@ -1,14 +1,15 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { ChevronRight, KeyRound } from 'lucide-react'
+import { ChevronRight, KeyRound, Plus, Terminal } from 'lucide-react'
 import { PageHeader, Section, Segmented } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
-import { useProjects, useProvider, useSaveProvider, useTestProvider } from '@/lib/queries'
+import { useDeleteEngine, useEngines, useProjects, useProvider, useSaveEngine, useSaveProvider, useTestProvider } from '@/lib/queries'
 import { useUi, type Theme } from '@/store/ui'
-import type { ProviderInput, ProviderSettings, ProviderTest } from '@/lib/types'
+import type { CustomEngine, EngineChoice, ProviderInput, ProviderSettings, ProviderTest } from '@/lib/types'
 
 export default function SettingsPage() {
   const { t } = useTranslation()
@@ -59,6 +60,8 @@ export default function SettingsPage() {
             </button>
           </div>
         </Section>
+
+        <EnginesSection />
       </div>
       {provider.data && <ProviderSheet key={editing ? 'open' : 'closed'} open={editing} onOpenChange={setEditing} current={provider.data} />}
     </div>
@@ -149,6 +152,138 @@ function ProviderSheet({ open, onOpenChange, current }: { open: boolean; onOpenC
           {(current.url || current.hasKey) && (
             <Button type="button" variant="ghost" size="touch" className="w-full text-muted-foreground" disabled={save.isPending} onClick={() => submit({ url: '', model: '', priceIn: 0, priceOut: 0 })}>
               {t('settings.providerClear')}
+            </Button>
+          )}
+        </form>
+      </SheetContent>
+    </Sheet>
+  )
+}
+
+const examples: CustomEngine[] = [
+  { key: 'gemini', command: 'gemini --yolo -p {prompt}', quotaText: 'quota|rate limit|resource exhausted|429' },
+  { key: 'qwen', command: 'qwen --yolo -p {prompt}', quotaText: 'quota|rate limit|429' },
+  { key: 'aider', command: 'aider --yes-always --no-auto-commits --message-file {prompt_file}', quotaText: 'rate limit|quota|429' },
+]
+
+/** Engines defined in the app: any coding CLI, run by one shell command on the spaces that have it. */
+function EnginesSection() {
+  const { t } = useTranslation()
+  const engines = useEngines()
+  const [editing, setEditing] = useState<CustomEngine | null>(null)
+  const custom = (engines.data ?? []).filter((e) => e.custom)
+  return (
+    <Section title={t('engines.title')} action={<Button variant="ghost" size="touch" onClick={() => setEditing({ key: '', command: '' })}><Plus />{t('engines.add')}</Button>}>
+      <p className="px-1 text-xs text-muted-foreground">{t('engines.hint')}</p>
+      {custom.length > 0 ? (
+        <ul className="rounded-xl border bg-card p-1">
+          {custom.map((e) => (
+            <li key={e.key}>
+              <button onClick={() => setEditing(e.custom!)} className="flex min-h-14 w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-accent">
+                <Terminal className="size-5 shrink-0 text-muted-foreground" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[15px]">{e.key}</p>
+                  <p className="truncate font-mono text-xs text-muted-foreground">{e.custom!.command}</p>
+                </div>
+                <span className="shrink-0 text-xs text-muted-foreground">{availability(e, t)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="rounded-xl border border-dashed bg-card p-3 text-[13px] text-muted-foreground">{t('engines.empty')}</p>
+      )}
+      {editing && <EngineSheet key={editing.key || 'new'} initial={editing} onClose={() => setEditing(null)} />}
+    </Section>
+  )
+}
+
+function availability(e: EngineChoice, t: TFunction) {
+  const ok = e.spaces.filter((s) => s.state !== 'missing')
+  return ok.length ? t('engines.availableOn', { spaces: ok.map((s) => s.name).join('、') }) : t('engines.notFound')
+}
+
+function EngineSheet({ initial, onClose }: { initial: CustomEngine; onClose: () => void }) {
+  const { t } = useTranslation()
+  const isNew = !initial.key
+  const [v, setV] = useState<CustomEngine>(initial)
+  const save = useSaveEngine()
+  const remove = useDeleteEngine()
+  const set = (patch: Partial<CustomEngine>) => setV((x) => ({ ...x, ...patch }))
+  return (
+    <Sheet open onOpenChange={(o) => !o && onClose()}>
+      <SheetContent side="bottom" className="mx-auto max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <form
+          className="space-y-5 px-4 pt-5"
+          onSubmit={(e) => {
+            e.preventDefault()
+            save.mutate(
+              { key: v.key.trim(), command: v.command.trim(), binary: v.binary?.trim() || undefined, quotaText: v.quotaText?.trim() || undefined },
+              {
+                onSuccess: (d) => {
+                  toast.success(t('engines.saved', { key: d.key }))
+                  onClose()
+                },
+                onError: (err) => toast.error(err.message),
+              },
+            )
+          }}
+        >
+          <div>
+            <SheetTitle className="text-[17px] font-semibold">{isNew ? t('engines.add') : t('engines.edit')}</SheetTitle>
+            <SheetDescription className="text-[13px]">{t('engines.hint')}</SheetDescription>
+          </div>
+          {isNew && (
+            <div className="space-y-2">
+              <p className="text-[13px] text-muted-foreground">{t('engines.examples')}</p>
+              <div className="flex flex-wrap gap-2">
+                {examples.map((ex) => (
+                  <Button key={ex.key} type="button" variant="outline" size="sm" onClick={() => setV(ex)}>{ex.key}</Button>
+                ))}
+              </div>
+            </div>
+          )}
+          <div className="space-y-1">
+            <label htmlFor="eng-key" className="text-[13px] text-muted-foreground">{t('engines.key')}</label>
+            <input id="eng-key" required readOnly={!isNew} pattern="[a-z][a-z0-9\-]{0,23}" autoCapitalize="off" spellCheck={false} placeholder="gemini" value={v.key} onChange={(e) => set({ key: e.target.value })} aria-describedby="eng-key-hint" className={field + (isNew ? '' : ' text-muted-foreground')} />
+            <p id="eng-key-hint" className="text-xs text-muted-foreground">{t('engines.keyHint')}</p>
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="eng-cmd" className="text-[13px] text-muted-foreground">{t('engines.command')}</label>
+            <textarea id="eng-cmd" required rows={3} autoCapitalize="off" spellCheck={false} placeholder="gemini --yolo -p {prompt}" value={v.command} onChange={(e) => set({ command: e.target.value })} aria-describedby="eng-cmd-hint" className="w-full resize-none rounded-lg border bg-card px-3 py-2.5 font-mono text-[13px] outline-none [field-sizing:content] focus-visible:ring-3 focus-visible:ring-ring/50" />
+            <p id="eng-cmd-hint" className="text-xs text-muted-foreground">{t('engines.commandHint')}</p>
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="eng-bin" className="text-[13px] text-muted-foreground">{t('engines.binary')}</label>
+            <input id="eng-bin" autoCapitalize="off" spellCheck={false} placeholder={v.command.trim().split(/\s+/)[0] ?? ''} value={v.binary ?? ''} onChange={(e) => set({ binary: e.target.value })} aria-describedby="eng-bin-hint" className={field} />
+            <p id="eng-bin-hint" className="text-xs text-muted-foreground">{t('engines.binaryHint')}</p>
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="eng-quota" className="text-[13px] text-muted-foreground">{t('engines.quota')}</label>
+            <input id="eng-quota" autoCapitalize="off" spellCheck={false} placeholder="quota|rate limit|429" value={v.quotaText ?? ''} onChange={(e) => set({ quotaText: e.target.value })} aria-describedby="eng-quota-hint" className={field} />
+            <p id="eng-quota-hint" className="text-xs text-muted-foreground">{t('engines.quotaHint')}</p>
+          </div>
+          <Button type="submit" size="touch" className="w-full" disabled={!v.key.trim() || !v.command.trim() || save.isPending}>
+            {t('engines.save')}
+          </Button>
+          {!isNew && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="touch"
+              className="w-full text-destructive"
+              disabled={remove.isPending}
+              onClick={() =>
+                remove.mutate(v.key, {
+                  onSuccess: () => {
+                    toast.success(t('engines.removed', { key: v.key }))
+                    onClose()
+                  },
+                  onError: (err) => toast.error(err.message),
+                })
+              }
+            >
+              {t('engines.remove')}
             </Button>
           )}
         </form>

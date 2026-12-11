@@ -1,7 +1,7 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useRouter } from '@tanstack/react-router'
-import { AlertTriangle, ChevronLeft, Inbox, RotateCw } from 'lucide-react'
+import { AlertTriangle, Check, ChevronLeft, Copy, Inbox, RotateCw } from 'lucide-react'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -216,4 +216,30 @@ export function QueryView<T>({
   const blank = data == null || (Array.isArray(data) && data.length === 0) || (isEmpty?.(data) ?? false)
   if (blank) return <>{empty}</>
   return <>{children(data)}</>
+}
+
+/** A shell command to run by hand, with a copy button. */
+export function CopyCommand({ command, label }: { command: string; label: string }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <div className="flex items-stretch gap-2">
+      <pre className="min-w-0 flex-1 overflow-x-auto rounded-md bg-muted px-3 py-2.5 font-mono text-xs select-text">{command}</pre>
+      <Button
+        variant="outline"
+        size="icon-touch"
+        aria-label={label}
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(command)
+          } catch {
+            /* clipboard may be blocked; the command stays visible to copy by hand */
+          }
+          setCopied(true)
+          setTimeout(() => setCopied(false), 1800)
+        }}
+      >
+        {copied ? <Check /> : <Copy />}
+      </Button>
+    </div>
+  )
 }

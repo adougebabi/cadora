@@ -1,13 +1,14 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useParams } from '@tanstack/react-router'
+import { Link, useParams } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Minus, Plus, Server } from 'lucide-react'
+import { ChevronRight, ClipboardCheck, Minus, Plus, Server } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, PageHeader, Pill, QueryView, Section, Segmented } from '@/components/common'
 import { BotAvatar } from '@/components/bot/avatar'
+import { AddBotSheet } from '@/components/bot/add-bot'
 import { moodOf } from '@/components/chat'
 import { useUi } from '@/store/ui'
 import { useBots, useProject, useSaveSettings, useSpaces, useSpend } from '@/lib/queries'
@@ -59,6 +60,7 @@ function SettingsBody({ project }: { project: Project }) {
   const spaces = useSpaces()
   const save = useSaveSettings(project.id)
   const openBot = useUi((s) => s.openBot)
+  const [adding, setAdding] = useState(false)
   const s = project.settings
   const set = (patch: Partial<ProjectSettings>) => save.mutate(patch, { onSuccess: () => toast(t('settings.saved')) })
   const spaceName = (id: string) => spaces.data?.find((x) => x.id === id)?.name ?? id
@@ -67,7 +69,13 @@ function SettingsBody({ project }: { project: Project }) {
 
   return (
     <div className="mx-auto max-w-2xl space-y-6 px-3 py-4 lg:px-6">
-      <Section title={t('settings.bots')} action={<Button variant="ghost" size="touch" onClick={() => toast('演示：添加 bot 的表单还没做')}><Plus />{t('settings.addBot')}</Button>}>
+      <Link to="/p/$pid/setup" params={{ pid: project.id }} className="flex min-h-14 items-center gap-3 rounded-xl border bg-card px-3 hover:bg-accent">
+        <ClipboardCheck className="size-5 text-muted-foreground" />
+        <span className="flex-1 text-[15px]">{t('onboard.openSetup')}</span>
+        <ChevronRight className="size-4 text-muted-foreground" />
+      </Link>
+      <AddBotSheet projectId={project.id} open={adding} onOpenChange={setAdding} />
+      <Section title={t('settings.bots')} action={<Button variant="ghost" size="touch" onClick={() => setAdding(true)}><Plus />{t('settings.addBot')}</Button>}>
         <QueryView query={bots} empty={<EmptyState title="—" />}>
           {(list) => (
             <ul className="rounded-xl border bg-card p-1">

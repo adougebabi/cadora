@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './backend'
-import type { Bot, ProjectSettings, ProviderInput } from './types'
+import type { Bot, CustomEngine, NewProject, ProjectSettings, ProviderInput, Role } from './types'
 
 export const useProjects = () => useQuery({ queryKey: ['projects'], queryFn: api.projects })
 export const useProject = (id: string) => useQuery({ queryKey: ['project', id], queryFn: () => api.project(id) })
@@ -31,6 +31,37 @@ export const usePrototypeInfo = (id?: string) => useQuery({ queryKey: ['prototyp
 export function useFeedback() {
   const qc = useQueryClient()
   return useMutation({ mutationFn: (v: { taskId: string; text: string }) => api.feedback(v.taskId, v.text), onSuccess: () => qc.invalidateQueries() })
+}
+export const useEngines = () => useQuery({ queryKey: ['engines'], queryFn: api.engines })
+export const useProjectChecks = (projectId: string) =>
+  useQuery({ queryKey: ['checks', projectId], queryFn: () => api.projectChecks(projectId), refetchInterval: (q) => (q.state.data?.some((c) => c.pending) ? 3000 : false) })
+export function useCreateProject() {
+  const done = useInvalidateAll()
+  return useMutation({ mutationFn: (v: NewProject) => api.createProject(v), onSuccess: done })
+}
+export function useRecheck(projectId: string) {
+  const done = useInvalidateAll()
+  return useMutation({ mutationFn: () => api.recheck(projectId), onSuccess: done })
+}
+export function useToggleSpace(projectId: string) {
+  const done = useInvalidateAll()
+  return useMutation({ mutationFn: (v: { spaceId: string; on: boolean }) => (v.on ? api.assignSpace(projectId, v.spaceId) : api.unassignSpace(projectId, v.spaceId)), onSuccess: done })
+}
+export function useAddBot(projectId: string) {
+  const done = useInvalidateAll()
+  return useMutation({ mutationFn: (v: { role: Exclude<Role, 'pm'>; name: string; engine: string }) => api.addBot(projectId, v), onSuccess: done })
+}
+export function useSaveEngine() {
+  const done = useInvalidateAll()
+  return useMutation({ mutationFn: (v: CustomEngine) => api.saveEngine(v), onSuccess: done })
+}
+export function useDeleteEngine() {
+  const done = useInvalidateAll()
+  return useMutation({ mutationFn: (key: string) => api.deleteEngine(key), onSuccess: done })
+}
+export function useDeleteSpace() {
+  const done = useInvalidateAll()
+  return useMutation({ mutationFn: (id: string) => api.deleteSpace(id), onSuccess: done })
 }
 export const useProvider = () => useQuery({ queryKey: ['provider'], queryFn: api.provider })
 export function useSaveProvider() {

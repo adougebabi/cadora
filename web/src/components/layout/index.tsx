@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useRouterState } from '@tanstack/react-router'
 import { Group, Panel, Separator } from 'react-resizable-panels'
-import { Inbox, MessageCircle, Server, Settings } from 'lucide-react'
+import { FolderPlus, Inbox, MessageCircle, Server, Settings } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { EmptyState, ListSkeleton, ErrorState, TimeAgo } from '@/components/common'
 import { BotAvatar } from '@/components/bot/avatar'
@@ -92,6 +92,9 @@ function SideRail() {
   return (
     <div className="flex h-14 items-center gap-1 border-b px-3">
       <span className="flex-1 text-[17px] font-semibold">{t('app.name')}</span>
+      <Link to="/projects/new" aria-label={t('home.newProject')} title={t('home.newProject')} className={cn('flex size-9 items-center justify-center rounded-md outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50', path === '/projects/new' ? 'bg-accent text-foreground' : 'text-muted-foreground')}>
+        <FolderPlus className="size-[18px]" />
+      </Link>
       {tabs.slice(1).map(({ to, key, icon: Icon }) => (
         <Link key={to} to={to} aria-label={t(`nav.${key}`)} title={t(`nav.${key}`)} className={cn('flex size-9 items-center justify-center rounded-md outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50', path === to ? 'bg-accent text-foreground' : 'text-muted-foreground')}>
           <Icon className="size-[18px]" />
@@ -106,7 +109,14 @@ export function ConversationList() {
   const q = useConversations()
   if (q.isPending) return <ListSkeleton rows={5} />
   if (q.isError) return <ErrorState onRetry={() => q.refetch()} />
-  if (!q.data.length) return <EmptyState title={t('chat.empty')} detail={t('home.selectHintDetail')} />
+  if (!q.data.length)
+    return (
+      <EmptyState
+        title={t('chat.empty')}
+        detail={t('onboard.newHint')}
+        action={<Link to="/projects/new" className="inline-flex h-11 items-center gap-2 rounded-lg bg-primary px-4 text-[15px] font-medium text-primary-foreground"><FolderPlus className="size-[18px]" />{t('home.newProject')}</Link>}
+      />
+    )
   return (
     <ul className="py-1">
       {q.data.map((c) => (
