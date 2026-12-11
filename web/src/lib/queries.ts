@@ -142,7 +142,7 @@ export function useMarkRead() {
 
 const topicKeys: Record<string, readonly (readonly string[])[]> = {
   messages: [['messages'], ['conversations']],
-  tasks: [['tasks'], ['task'], ['runs'], ['verification']],
+  tasks: [['tasks'], ['task'], ['runs'], ['verification'], ['prototypeInfo']],
   bots: [['bots']],
   projects: [['projects'], ['project'], ['spend'], ['knowledge'], ['checks'], ['docs']],
   inbox: [['inbox'], ['conversations']],

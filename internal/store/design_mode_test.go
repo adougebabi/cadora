@@ -421,3 +421,312 @@ func TestCodeDesignSpecAndNoRetryFinish(t *testing.T) {
 		t.Fatalf("RunResultOf = %+v, err=%v", res2, err)
 	}
 }
+
+// TestPrototypeSchemaV15ToV16Migration verifies upgrading a real v15 SQLite DB to v16 preserves
+// existing prototype rows and lets code-mode prototypes store branch + commit_sha with empty/NULL html_artifact.
+func TestPrototypeSchemaV15ToV16Migration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v15.db")
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 15; i++ {
+		if _, err := db.Exec(migrations[i]); err != nil {
+			db.Close()
+			t.Fatalf("apply schema v%d: %v", i+1, err)
+		}
+	}
+	if _, err := db.Exec("PRAGMA user_version = 15"); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO projects(id,name,repo,target_branch,settings,created) VALUES('p1','P1','https://github.com/you/app.git','main','{"designMode":"code"}',1000)`); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO tasks(id,project_id,kind,title,state,bot_id,updated) VALUES('T-1','p1','design','设计：旧任务','awaiting_approval','',1000)`); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO prototypes(id,task_id,version,run_id,html_artifact,notes_artifact,note,screenshots,state,feedback,created) VALUES('P-1','T-1',1,'R-1','A-1','','旧原型','[]','draft','',1000)`); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open v15 db: %v", err)
+	}
+	defer s.Close()
+
+	var uv int
+	if err := s.db.QueryRow("PRAGMA user_version").Scan(&uv); err != nil || uv != len(migrations) {
+		t.Fatalf("user_version = %d, want %d (err=%v)", uv, len(migrations), err)
+	}
+	oldProto, err := s.Prototype("P-1")
+	if err != nil || oldProto.HTML != "A-1" || oldProto.Branch != "" || oldProto.CommitSHA != "" {
+		t.Fatalf("migrated P-1 = %+v, err=%v", oldProto, err)
+	}
+
+	// Code-mode prototype with NULL html_artifact + branch + commit_sha must succeed and scan cleanly.
+	if _, err := s.db.Exec(`INSERT INTO prototypes(id,task_id,version,run_id,html_artifact,note,screenshots,state,branch,commit_sha,created) VALUES('P-2','T-1',2,'R-2',NULL,'代码模式设计','[]','draft','cadora/T-1','abcdef1234567',2000)`); err != nil {
+		t.Fatalf("insert code-mode prototype with NULL html_artifact: %v", err)
+	}
+	codeProto, err := s.Prototype("P-2")
+	if err != nil {
+		t.Fatalf("Prototype(P-2): %v", err)
+	}
+	if codeProto.HTML != "" || codeProto.Branch != "cadora/T-1" || codeProto.CommitSHA != "abcdef1234567" || codeProto.CommitURL != "https://github.com/you/app/commit/abcdef1234567" {
+		t.Fatalf("codeProto = %+v", codeProto)
+	}
+}
+
+func TestCommitWebURL(t *testing.T) {
+	cases := []struct {
+		repo string
+		sha  string
+		want string
+	}{
+		{"https://github.com/you/app.git", "deadbeef1234", "https://github.com/you/app/commit/deadbeef1234"},
+		{"https://github.com/you/app", "deadbeef1234", "https://github.com/you/app/commit/deadbeef1234"},
+		{"git@github.com:you/app.git", "deadbeef1234", "https://github.com/you/app/commit/deadbeef1234"},
+		{"ssh://git@github.com/you/app.git", "deadbeef1234", "https://github.com/you/app/commit/deadbeef1234"},
+		{"github.com/you/companion-chat", "deadbeef1234", "https://github.com/you/companion-chat/commit/deadbeef1234"},
+		{"https://gitlab.example.com/team/sub/app.git", "deadbeef1234", "https://gitlab.example.com/team/sub/app/-/commit/deadbeef1234"},
+		{"http://gitea.local:3000/you/app.git", "deadbeef1234", "http://gitea.local:3000/you/app/commit/deadbeef1234"},
+		{"file:///tmp/origin.git", "deadbeef1234", ""},
+		{"/tmp/origin.git", "deadbeef1234", ""},
+		{"https://github.com/you/app.git", "", ""},
+	}
+	for _, tc := range cases {
+		if got := CommitWebURL(tc.repo, tc.sha); got != tc.want {
+			t.Errorf("CommitWebURL(%q, %q) = %q, want %q", tc.repo, tc.sha, got, tc.want)
+		}
+	}
+}
+
+// TestCodeDesignConfirmFeedbackAndDevHandoff verifies C1, C2, C3/C4 (store level), and C6 (prototype mode untouched).
+func TestCodeDesignConfirmFeedbackAndDevHandoff(t *testing.T) {
+	s, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	if _, err := s.CreateProject("codeproj", "CodeProj", "git@github.com:you/codeproj.git", "main"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveSettings("codeproj", json.RawMessage(`{"designMode":"code"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateProject("protoproj", "ProtoProj", "git@github.com:you/protoproj.git", "main"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveSettings("protoproj", json.RawMessage(`{"designMode":"prototype"}`)); err != nil {
+		t.Fatal(err)
+	}
+
+	code, _ := s.CreateInvite()
+	sp, _, err := s.JoinSpace(code, "mac", 2, nil, Detected{CPUs: 4, MemoryM: 8192, Engines: []string{"claude"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.AssignSpace("codeproj", sp)
+	s.AssignSpace("protoproj", sp)
+
+	// ---- Code mode: v1 -> feedback -> v2 -> approve -> dev NextRun ----
+	devTask, err := s.CreateTask("codeproj", NewTask{
+		Title:    "收藏夹功能",
+		Brief:    "支持消息收藏和列表展示",
+		Bot:      "codeproj-dev-1",
+		Criteria: []model.Criterion{{Text: "当点击收藏时，应加入收藏夹"}},
+		Design:   true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	designID := devTask.Deps[0]
+
+	spec1, err := s.NextRun(sp)
+	if err != nil || spec1 == nil || spec1.TaskID != designID || spec1.DesignMode != model.DesignModeCode {
+		t.Fatalf("v1 spec = %+v, err=%v", spec1, err)
+	}
+	designBranch := spec1.Repo.Branch
+	if err := s.FinishRun(sp, spec1.RunID, RunResult{
+		Outcome:     "succeeded",
+		Summary:     "完成收藏夹第一版界面",
+		Branch:      designBranch,
+		HeadSHA:     "1111111aaaaaaa",
+		Commits:     1,
+		Pushed:      true,
+		Screenshots: []model.Screenshot{{Name: "fav", Viewport: 375, ArtifactID: "A-10"}, {Name: "fav", Viewport: 1280, ArtifactID: "A-11"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	d1, _ := s.Task(designID)
+	p1, err := s.Prototype(d1.PrototypeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p1.Version != 1 || p1.HTML != "" || p1.Branch != designBranch || p1.CommitSHA != "1111111aaaaaaa" || p1.CommitURL != "https://github.com/you/codeproj/commit/1111111aaaaaaa" || len(p1.Screenshots) != 2 {
+		t.Fatalf("p1 = %+v", p1)
+	}
+
+	// Verify C1: chat card carries branch, commitSha, commitUrl, screenshots and inbox does not link to HTML view.
+	pmMsgs, _ := s.Messages("pm:codeproj")
+	var v1Card map[string]any
+	for _, m := range pmMsgs {
+		if m.Kind == "prototype" && m.Body["prototypeId"] == p1.ID {
+			v1Card = m.Body
+		}
+	}
+	if v1Card == nil || v1Card["branch"] != designBranch || v1Card["commitSha"] != "1111111aaaaaaa" || v1Card["commitUrl"] != "https://github.com/you/codeproj/commit/1111111aaaaaaa" {
+		t.Fatalf("v1 chat card = %+v", v1Card)
+	}
+	inboxItems, _ := s.Inbox()
+	for _, it := range inboxItems {
+		if it.TaskID == designID {
+			if it.PrototypeID != "" {
+				t.Fatalf("code-mode inbox item must not route to /proto HTML viewer, got %+v", it)
+			}
+		}
+	}
+
+	// Verify C2: feedback schedules v2 on the SAME branch with feedback in brief.
+	if _, err := s.PrototypeFeedback(designID, "空状态加一个返回按钮"); err != nil {
+		t.Fatal(err)
+	}
+	spec2, err := s.NextRun(sp)
+	if err != nil || spec2 == nil || spec2.TaskID != designID {
+		t.Fatalf("v2 spec = %+v, err=%v", spec2, err)
+	}
+	if spec2.DesignMode != model.DesignModeCode || spec2.Repo.Branch != designBranch {
+		t.Fatalf("v2 must stay on same branch %s in code mode: %+v", designBranch, spec2)
+	}
+	if !strings.Contains(spec2.Brief, "空状态加一个返回按钮") {
+		t.Fatalf("v2 brief missing feedback:\n%s", spec2.Brief)
+	}
+	if err := s.FinishRun(sp, spec2.RunID, RunResult{
+		Outcome:     "succeeded",
+		Summary:     "空状态已补返回按钮",
+		Branch:      designBranch,
+		HeadSHA:     "2222222bbbbbbb",
+		Commits:     1,
+		Pushed:      true,
+		Screenshots: []model.Screenshot{{Name: "fav", Viewport: 375, ArtifactID: "A-20"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	d2, _ := s.Task(designID)
+	p2, err := s.Prototype(d2.PrototypeID)
+	if err != nil || p2.Version != 2 || p2.Branch != designBranch || p2.CommitSHA != "2222222bbbbbbb" {
+		t.Fatalf("p2 = %+v, err=%v", p2, err)
+	}
+
+	// Approve v2: design task becomes done (never integrates), v1 stays rejected, dev task gets StartBranch + code-mode brief (C3/C4).
+	if _, err := s.TaskAction(designID, "approve"); err != nil {
+		t.Fatal(err)
+	}
+	doneDesign, _ := s.Task(designID)
+	if doneDesign.State != "done" {
+		t.Fatalf("approved design task state = %s, want done", doneDesign.State)
+	}
+	designRuns, _ := s.Runs(designID)
+	for _, r := range designRuns {
+		if r.Kind == "integrate" || r.Kind == "verify" {
+			t.Fatalf("design task must not queue %s run: %+v", r.Kind, designRuns)
+		}
+	}
+	pmMsgs, _ = s.Messages("pm:codeproj")
+	for _, m := range pmMsgs {
+		if m.Kind != "prototype" {
+			continue
+		}
+		if m.Body["prototypeId"] == p1.ID && m.Body["state"] != "rejected" {
+			t.Fatalf("v1 card should remain rejected after v2 approval, got %+v", m.Body)
+		}
+		if m.Body["prototypeId"] == p2.ID && m.Body["state"] != "approved" {
+			t.Fatalf("v2 card should be approved, got %+v", m.Body)
+		}
+	}
+
+	devSpec, err := s.NextRun(sp)
+	if err != nil || devSpec == nil || devSpec.TaskID != devTask.ID || devSpec.Kind != "dev" {
+		t.Fatalf("dev spec = %+v, err=%v", devSpec, err)
+	}
+	if devSpec.Repo.StartBranch != designBranch {
+		t.Fatalf("dev spec StartBranch = %q, want %q", devSpec.Repo.StartBranch, designBranch)
+	}
+	if len(devSpec.Files) != 0 {
+		t.Fatalf("code-mode dev spec must not attach HTML prototype file: %+v", devSpec.Files)
+	}
+	for _, want := range []string{"2222222", "在已有界面上接真实数据", "不要重写界面"} {
+		if !strings.Contains(devSpec.Brief, want) {
+			t.Errorf("code-mode dev brief missing %q:\n%s", want, devSpec.Brief)
+		}
+	}
+	if strings.Contains(devSpec.Brief, "按原型实现") {
+		t.Errorf("code-mode dev brief must not say 按原型实现:\n%s", devSpec.Brief)
+	}
+
+	// ---- Prototype mode (C6): confirm behavior is unchanged ----
+	protoDev, err := s.CreateTask("protoproj", NewTask{
+		Title:    "旧原型任务",
+		Brief:    "保持原型流程不变",
+		Bot:      "protoproj-dev-1",
+		Criteria: []model.Criterion{{Text: "当打开页面时，应按原型呈现"}},
+		Design:   true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	protoDesignID := protoDev.Deps[0]
+	pSpec, err := s.NextRun(sp)
+	if err != nil || pSpec == nil || pSpec.TaskID != protoDesignID || pSpec.DesignMode != model.DesignModePrototype {
+		t.Fatalf("prototype design spec = %+v, err=%v", pSpec, err)
+	}
+	if err := s.FinishRun(sp, pSpec.RunID, RunResult{
+		Outcome:           "succeeded",
+		Summary:           "原型做好了",
+		PrototypeArtifact: "A-html-1",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.TaskAction(protoDesignID, "approve"); err != nil {
+		t.Fatal(err)
+	}
+	// Finish codeproj dev run so space slot is free, then pick protoproj dev run.
+	s.FinishRun(sp, devSpec.RunID, RunResult{Outcome: "succeeded", Summary: "done", Commits: 1, HeadSHA: "3333333"})
+	// Verify run for codeproj dev task might come before protoproj dev run; drain until protoproj dev run appears.
+	var protoDevSpec *RunSpec
+	for i := 0; i < 4; i++ {
+		next, err := s.NextRun(sp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if next == nil {
+			break
+		}
+		if next.TaskID == protoDev.ID {
+			protoDevSpec = next
+			break
+		}
+		s.FinishRun(sp, next.RunID, RunResult{Outcome: "succeeded", Summary: "ok", NoRecipe: true})
+	}
+	if protoDevSpec == nil {
+		t.Fatalf("expected prototype-mode dev spec for %s", protoDev.ID)
+	}
+	if protoDevSpec.Repo.StartBranch != "" {
+		t.Fatalf("prototype-mode dev StartBranch = %q, want empty", protoDevSpec.Repo.StartBranch)
+	}
+	if len(protoDevSpec.Files) != 1 || protoDevSpec.Files[0].ArtifactID != "A-html-1" || protoDevSpec.Files[0].Path != "prototype/index.html" {
+		t.Fatalf("prototype-mode dev files = %+v", protoDevSpec.Files)
+	}
+	if !strings.Contains(protoDevSpec.Brief, "按原型实现") {
+		t.Fatalf("prototype-mode dev brief must keep 按原型实现:\n%s", protoDevSpec.Brief)
+	}
+}

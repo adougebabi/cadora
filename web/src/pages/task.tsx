@@ -8,6 +8,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, TaskStateBadge, TimeAgo } from '@/components/common'
 import { BranchLabel, CriteriaList, botLabel } from '@/components/task'
+import { CodeDesignCard, isCodeDesign } from '@/components/design/card'
 import { ScreenshotThumb } from '@/components/task/screens'
 import { useBots, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useTaskAction, useVerification } from '@/lib/queries'
 import { api, isMock } from '@/lib/backend'
@@ -73,10 +74,18 @@ function TaskBody({ task, pid }: { task: Task; pid: string }) {
   const hasCompare = isMock && (task.state === 'awaiting_merge' || task.state === 'done' || task.state === 'integrating')
   const verification = useVerification(task.id)
   const proto = usePrototypeInfo(task.prototypeId)
-  // Design vs implementation: pair the approved prototype's screenshots with the latest verification's, by width.
+  const codeDesign = isCodeDesign(proto.data)
+  // Design vs implementation: pair the approved prototype's screenshots with the latest verification's, by name+width (falling back to width).
   const pairs = (proto.data?.screenshots ?? [])
     .filter((p) => p.artifactId)
-    .map((p) => ({ viewport: p.viewport, proto: p.artifactId!, impl: verification.data?.screenshots.find((v) => v.viewport === p.viewport && v.artifactId)?.artifactId }))
+    .map((p) => ({
+      viewport: p.viewport,
+      proto: p.artifactId!,
+      impl: (
+        verification.data?.screenshots.find((v) => v.viewport === p.viewport && v.name === p.name && v.artifactId) ??
+        verification.data?.screenshots.find((v) => v.viewport === p.viewport && v.artifactId)
+      )?.artifactId,
+    }))
     .filter((x) => x.impl)
 
   return (
@@ -111,6 +120,25 @@ function TaskBody({ task, pid }: { task: Task; pid: string }) {
         {task.summary && <p className="text-[15px]">{task.summary}</p>}
       </div>
 
+      {task.kind === 'design' && task.prototypeId && codeDesign && proto.data && (
+        <Section title={t('design.sectionTitle')}>
+          <CodeDesignCard
+            taskId={task.id}
+            version={proto.data.version}
+            state={proto.data.state}
+            note={proto.data.note}
+            notes={proto.data.notes}
+            feedback={proto.data.feedback}
+            branch={proto.data.branch}
+            commitSha={proto.data.commitSha}
+            commitUrl={proto.data.commitUrl}
+            screenshots={proto.data.screenshots}
+            canAct={task.state === 'awaiting_approval'}
+            variant="task"
+          />
+        </Section>
+      )}
+
       <Section title={t('task.criteria')}>
         {task.criteria.length > 0 ? <CriteriaList criteria={task.criteria} /> : <p className="px-1 text-[13px] text-muted-foreground">{t('task.noCriteria')}</p>}
       </Section>
@@ -140,7 +168,7 @@ function TaskBody({ task, pid }: { task: Task; pid: string }) {
         <Section title={t('task.compare')}>
           <div className="space-y-3">
             {pairs.map((x) => (
-              <div key={x.viewport} className={x.viewport > 600 ? 'grid gap-3' : 'grid grid-cols-2 gap-3'}>
+              <div key={`${x.proto}-${x.viewport}`} className={x.viewport > 600 ? 'grid gap-3' : 'grid grid-cols-2 gap-3'}>
                 {[{ id: x.proto, label: t('task.prototype') }, { id: x.impl!, label: t('task.implementation') }].map((s) => (
                   <a key={s.id} href={api.artifactUrl(s.id)} target="_blank" rel="noreferrer" className="space-y-1.5">
                     <img src={api.artifactUrl(s.id)} alt={`${s.label} · ${x.viewport}px`} loading="lazy" className={x.viewport > 600 ? 'aspect-video w-full rounded-lg border bg-muted object-cover object-left-top' : 'aspect-[9/16] w-full rounded-lg border bg-muted object-cover object-top'} />
@@ -168,7 +196,26 @@ function TaskBody({ task, pid }: { task: Task; pid: string }) {
         </Section>
       )}
 
-      {task.prototypeId && (
+      {task.kind !== 'design' && task.prototypeId && codeDesign && proto.data && (
+        <Section title={t('design.sectionTitle')}>
+          <CodeDesignCard
+            taskId={task.id}
+            version={proto.data.version}
+            state={proto.data.state}
+            note={proto.data.note}
+            notes={proto.data.notes}
+            feedback={proto.data.feedback}
+            branch={proto.data.branch}
+            commitSha={proto.data.commitSha}
+            commitUrl={proto.data.commitUrl}
+            screenshots={proto.data.screenshots}
+            canAct={false}
+            variant="task"
+          />
+        </Section>
+      )}
+
+      {task.prototypeId && !codeDesign && (proto.data || proto.isError) && (
         <Button variant="outline" size="touch" className="w-full" render={<Link to="/proto/$protoId" params={{ protoId: task.prototypeId }} search={{ task: task.id }} />}>
           <ExternalLink />
           {t('chat.viewPrototype')}

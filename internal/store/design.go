@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 	"unicode/utf8"
@@ -12,9 +13,9 @@ import (
 	"cadora/internal/model"
 )
 
-// Design stage (design §8): a design task produces an interactive HTML prototype; the person approves it
-// or sends feedback (a new version); on approval the dev tasks that depend on it start, with the
-// prototype attached to their brief. Prototypes live in the artifact store, never in the repository.
+// Design stage (design §8): in prototype mode a design task produces an interactive HTML prototype in the
+// artifact store; in code mode it commits UI code on the design task's branch and captures screenshots.
+// The person approves it or sends feedback (a new version); on approval the dev tasks that depend on it start.
 
 type Prototype struct {
 	ID          string             `json:"id"`
@@ -23,18 +24,22 @@ type Prototype struct {
 	State       string             `json:"state"` // draft, approved, rejected
 	Note        string             `json:"note"`
 	Feedback    string             `json:"feedback,omitempty"`
-	HTML        string             `json:"htmlArtifact"`
+	HTML        string             `json:"htmlArtifact,omitempty"`
+	Branch      string             `json:"branch,omitempty"`
+	CommitSHA   string             `json:"commitSha,omitempty"`
+	CommitURL   string             `json:"commitUrl,omitempty"`
 	Notes       string             `json:"notes,omitempty"` // the design notes (markdown), when small enough
 	Screenshots []model.Screenshot `json:"screenshots"`
 	Created     int64              `json:"created"`
 }
 
-// Prototype returns one prototype with its notes text.
+// Prototype returns one prototype with its notes text and commit link (when applicable).
 func (s *Store) Prototype(id string) (*Prototype, error) {
 	var p Prototype
-	var shots, notesArtifact string
-	err := s.db.QueryRow("SELECT id, task_id, version, state, note, feedback, html_artifact, notes_artifact, screenshots, created FROM prototypes WHERE id=?", id).
-		Scan(&p.ID, &p.TaskID, &p.Version, &p.State, &p.Note, &p.Feedback, &p.HTML, &notesArtifact, &shots, &p.Created)
+	var shots, notesArtifact, repo string
+	err := s.db.QueryRow(`SELECT p.id, p.task_id, p.version, p.state, p.note, p.feedback, COALESCE(p.html_artifact,''), p.notes_artifact, p.screenshots, p.branch, p.commit_sha, p.created, COALESCE(pr.repo,'')
+		FROM prototypes p LEFT JOIN tasks t ON t.id=p.task_id LEFT JOIN projects pr ON pr.id=t.project_id WHERE p.id=?`, id).
+		Scan(&p.ID, &p.TaskID, &p.Version, &p.State, &p.Note, &p.Feedback, &p.HTML, &notesArtifact, &shots, &p.Branch, &p.CommitSHA, &p.Created, &repo)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, notFound("prototype", id)
 	}
@@ -43,6 +48,9 @@ func (s *Store) Prototype(id string) (*Prototype, error) {
 	}
 	p.Screenshots = []model.Screenshot{}
 	decodeJSON(shots, &p.Screenshots)
+	if p.CommitSHA != "" && repo != "" {
+		p.CommitURL = CommitWebURL(repo, p.CommitSHA)
+	}
 	if notesArtifact != "" {
 		if path, _, err := s.Artifact(notesArtifact); err == nil {
 			if raw, err := os.ReadFile(path); err == nil && len(raw) <= 16<<10 {
@@ -51,6 +59,63 @@ func (s *Store) Prototype(id string) (*Prototype, error) {
 		}
 	}
 	return &p, nil
+}
+
+// CommitWebURL turns a remote git repository URL and commit SHA into a browseable web commit URL.
+// It returns "" for local filesystem paths or repositories whose host cannot be determined.
+func CommitWebURL(repo, sha string) string {
+	repo = strings.TrimSpace(repo)
+	sha = strings.TrimSpace(sha)
+	if repo == "" || sha == "" || strings.ContainsAny(sha, " /\\?#") {
+		return ""
+	}
+	var scheme, host, repoPath string
+	switch {
+	case strings.Contains(repo, "://"):
+		u, err := url.Parse(repo)
+		if err != nil || u.Scheme == "file" || u.Host == "" {
+			return ""
+		}
+		if u.Scheme == "http" {
+			scheme = "http"
+			host = u.Host
+		} else {
+			scheme = "https"
+			host = u.Hostname()
+		}
+		repoPath = strings.Trim(u.Path, "/")
+	case strings.HasPrefix(repo, "/") || strings.HasPrefix(repo, "./") || strings.HasPrefix(repo, "../"):
+		return ""
+	default:
+		// scp-like syntax: [user@]host:owner/repo[.git]
+		colon := strings.Index(repo, ":")
+		if colon > 0 && !strings.Contains(repo[:colon], "/") {
+			h := repo[:colon]
+			if at := strings.LastIndex(h, "@"); at >= 0 {
+				h = h[at+1:]
+			}
+			scheme = "https"
+			host = strings.Trim(h, "[]")
+			repoPath = strings.Trim(repo[colon+1:], "/")
+		} else if slash := strings.Index(repo, "/"); slash > 0 && strings.Contains(repo[:slash], ".") {
+			// host/owner/repo (e.g. "github.com/you/app")
+			scheme = "https"
+			host = repo[:slash]
+			repoPath = strings.Trim(repo[slash+1:], "/")
+		} else {
+			return ""
+		}
+	}
+	repoPath = strings.TrimSuffix(repoPath, ".git")
+	repoPath = strings.Trim(repoPath, "/")
+	if host == "" || repoPath == "" || !strings.Contains(repoPath, "/") {
+		return ""
+	}
+	seg := "/commit/"
+	if strings.Contains(strings.ToLower(host), "gitlab") {
+		seg = "/-/commit/"
+	}
+	return scheme + "://" + host + "/" + repoPath + seg + sha
 }
 
 // designBot is the project's first enabled design bot that can run on a space.
@@ -94,10 +159,18 @@ func (s *Store) createDesignTask(tx *sql.Tx, now int64, projectID string, in New
 		return "", err
 	}
 	if in.By == "pm" {
+		note := "有界面改动，先出可点的原型，他确认后再开发。" + truncate(in.Brief, 100)
+		if mode == model.DesignModeCode {
+			note = "有界面改动，先在代码分支里做好界面，他确认后再接真实数据。" + truncate(in.Brief, 100)
+		}
 		_, err = insertMessage(tx, now, "group:"+projectID, "pm", "dispatch", map[string]any{"to": bot, "taskId": id, "title": title,
-			"note": "有界面改动，先出可点的原型，他确认后再开发。" + truncate(in.Brief, 100), "criteria": len(criteria)})
+			"note": note, "criteria": len(criteria)})
 	} else {
-		_, err = insertMessage(tx, now, "group:"+projectID, "system", "event", map[string]any{"text": fmt.Sprintf("新任务 %s：%s，排队等 %s 出原型", id, title, botName)})
+		ev := fmt.Sprintf("新任务 %s：%s，排队等 %s 出原型", id, title, botName)
+		if mode == model.DesignModeCode {
+			ev = fmt.Sprintf("新任务 %s：%s，排队等 %s 设计界面", id, title, botName)
+		}
+		_, err = insertMessage(tx, now, "group:"+projectID, "system", "event", map[string]any{"text": ev})
 	}
 	return id, err
 }
@@ -169,8 +242,21 @@ func renderCodeDesignBrief(taskID, title, brief, branch string, criteria []model
 	return b.String()
 }
 
-// designDevBriefSection tells the dev bot where the approved prototype is.
+// designDevBriefSection tells the dev bot where the approved prototype is (prototype mode).
 const designDevBriefSection = "## 设计稿\n他已经确认了原型：{{file:prototype/index.html}}（用浏览器打开就能点）。按原型实现布局、文案和交互，关键状态（空、加载中、出错）也要有。\n\n"
+
+// codeDesignDevBriefSection tells the dev bot to build on the approved code-mode design branch without rewriting the UI.
+func codeDesignDevBriefSection(branch, commitSHA string) string {
+	ref := shortSHA(commitSHA)
+	switch {
+	case branch != "" && ref != "":
+		return fmt.Sprintf("## 已确认的界面设计\n界面已经在分支 %s 上做好了（提交 %s），工作区已从这个提交开始。请在已有界面上接真实数据、补全状态，不要重写界面。\n\n", branch, ref)
+	case ref != "":
+		return fmt.Sprintf("## 已确认的界面设计\n界面已经在分支上做好了（提交 %s），工作区已从这个提交开始。请在已有界面上接真实数据、补全状态，不要重写界面。\n\n", ref)
+	default:
+		return fmt.Sprintf("## 已确认的界面设计\n界面已经在分支 %s 上做好了，工作区已从这个分支的最新提交开始。请在已有界面上接真实数据、补全状态，不要重写界面。\n\n", branch)
+	}
+}
 
 // recordPrototype stores a design run's output and asks the person to look at it.
 func (f *flowTx) recordPrototype(runID, botID string, r RunResult) error {
@@ -181,13 +267,19 @@ func (f *flowTx) recordPrototype(runID, botID string, r RunResult) error {
 	if err != nil {
 		return err
 	}
+	branch := strings.TrimSpace(r.Branch)
+	commitSHA := strings.TrimSpace(r.HeadSHA)
+	if r.PrototypeArtifact == "" && branch == "" && commitSHA != "" {
+		branch = f.t.Branch
+	}
+	isCode := r.PrototypeArtifact == "" && (branch != "" || commitSHA != "")
 	fallback := "原型做好了"
-	if r.PrototypeArtifact == "" && r.Branch != "" {
+	if isCode {
 		fallback = "设计做好了"
 	}
 	note := truncate(firstNonEmpty(r.Summary, fallback), 90)
-	if _, err := f.tx.Exec("INSERT INTO prototypes(id,task_id,version,run_id,html_artifact,notes_artifact,note,screenshots,state,created) VALUES(?,?,?,?,?,?,?,?,'draft',?)",
-		id, f.t.ID, version, runID, r.PrototypeArtifact, r.NotesArtifact, note, encodeJSON(orEmpty(r.Screenshots)), f.now); err != nil {
+	if _, err := f.tx.Exec("INSERT INTO prototypes(id,task_id,version,run_id,html_artifact,notes_artifact,note,screenshots,state,branch,commit_sha,created) VALUES(?,?,?,?,?,?,?,?,'draft',?,?,?)",
+		id, f.t.ID, version, runID, r.PrototypeArtifact, r.NotesArtifact, note, encodeJSON(orEmpty(r.Screenshots)), branch, commitSHA, f.now); err != nil {
 		return err
 	}
 	if _, err := f.tx.Exec("UPDATE tasks SET state='awaiting_approval', prototype_id=?, summary=?, updated=? WHERE id=?", id, note, f.now, f.t.ID); err != nil {
@@ -200,7 +292,31 @@ func (f *flowTx) recordPrototype(runID, botID string, r RunResult) error {
 			break
 		}
 	}
+	if shot == "" {
+		for _, sh := range r.Screenshots {
+			if sh.ArtifactID != "" {
+				shot = sh.ArtifactID
+				break
+			}
+		}
+	}
 	card := map[string]any{"taskId": f.t.ID, "prototypeId": id, "version": version, "note": note, "state": "draft", "screenshot": shot}
+	if isCode {
+		if branch != "" {
+			card["branch"] = branch
+		}
+		if commitSHA != "" {
+			card["commitSha"] = commitSHA
+			if f.p != nil {
+				if u := CommitWebURL(f.p.Repo, commitSHA); u != "" {
+					card["commitUrl"] = u
+				}
+			}
+		}
+		if len(r.Screenshots) > 0 {
+			card["screenshots"] = r.Screenshots
+		}
+	}
 	for _, conv := range []string{"group:" + f.t.ProjectID, "pm:" + f.t.ProjectID} {
 		if _, err := insertMessage(f.tx, f.now, conv, "bot:"+botID, "prototype", card); err != nil {
 			return err
@@ -219,19 +335,17 @@ func (f *flowTx) approvePrototype() error {
 	var notesPath string
 	f.tx.QueryRow("SELECT a.path FROM prototypes p JOIN artifacts a ON a.id=p.notes_artifact WHERE p.id=?", f.t.PrototypeID).Scan(&notesPath)
 	if notesPath != "" {
-		if p := notesPath; true {
-			if raw, err := os.ReadFile(p); err == nil && len(raw) <= 64<<10 {
-				if section := designNotesProposal(string(raw)); section != "" {
-					body := fmt.Sprintf("# 设计规范更新（%s）\n\n%s\n", f.t.Title, section)
-					if _, err := insertProposal(f.tx, f.now, f.t.ProjectID, KnowledgePath("design/"+strings.ToLower(f.t.ID)), body, "设计 bot 在 "+f.t.ID+" 定下的新规范", "design"); err != nil {
-						return err
-					}
+		if raw, err := os.ReadFile(notesPath); err == nil && len(raw) <= 64<<10 {
+			if section := designNotesProposal(string(raw)); section != "" {
+				body := fmt.Sprintf("# 设计规范更新（%s）\n\n%s\n", f.t.Title, section)
+				if _, err := insertProposal(f.tx, f.now, f.t.ProjectID, KnowledgePath("design/"+strings.ToLower(f.t.ID)), body, "设计 bot 在 "+f.t.ID+" 定下的新规范", "design"); err != nil {
+					return err
 				}
 			}
 		}
 	}
 	f.tx.Exec("UPDATE tasks SET state='done', updated=? WHERE id=?", f.now, f.t.ID)
-	if err := setPrototypeState(f.tx, f.t.ID, "approved"); err != nil {
+	if err := setPrototypeState(f.tx, f.t.ID, f.t.PrototypeID, "approved"); err != nil {
 		return err
 	}
 	res, err := f.tx.Exec("UPDATE tasks SET prototype_id=?, updated=? WHERE project_id=? AND deps LIKE ? AND state NOT IN ('done','canceled')", f.t.PrototypeID, f.now, f.t.ProjectID, `%"`+f.t.ID+`"%`)
@@ -239,9 +353,18 @@ func (f *flowTx) approvePrototype() error {
 		return err
 	}
 	n, _ := res.RowsAffected()
+	html, protoBranch, protoCommit := prototypeRef(f.tx, f.t.PrototypeID)
+	isCode := html == "" && (protoBranch != "" || protoCommit != "")
 	text := "你通过了 " + f.t.ID + " 的原型"
+	if isCode {
+		text = "你通过了 " + f.t.ID + " 的设计"
+	}
 	if n > 0 {
-		text += "，按原型开发的任务开始排队"
+		if isCode {
+			text += "，开发任务将在设计分支上继续"
+		} else {
+			text += "，按原型开发的任务开始排队"
+		}
 	}
 	return f.event(text)
 }
@@ -261,16 +384,22 @@ func (s *Store) PrototypeFeedback(taskID, feedback string) (*model.Task, error) 
 	}
 	err = s.write([]string{TopicTasks, TopicMessages, TopicInbox}, func(tx *sql.Tx) error {
 		now := s.now()
+		html, protoBranch, protoCommit := prototypeRef(tx, t.PrototypeID)
+		isCode := html == "" && (protoBranch != "" || protoCommit != "")
 		tx.Exec("UPDATE prototypes SET state='rejected', feedback=? WHERE id=?", feedback, t.PrototypeID)
-		if err := setPrototypeState(tx, taskID, "rejected"); err != nil {
+		if err := setPrototypeState(tx, taskID, t.PrototypeID, "rejected"); err != nil {
 			return err
 		}
 		tx.Exec("UPDATE tasks SET state='ready', last_report=?, updated=? WHERE id=?", feedback, now, taskID)
 		if err := queueRun(tx, now, taskID, "design", t.BotID, 1); err != nil {
 			return err
 		}
+		note := "他看了原型，要改：" + truncate(feedback, 120)
+		if isCode {
+			note = "他看了设计，要改：" + truncate(feedback, 120)
+		}
 		_, err := insertMessage(tx, now, "group:"+t.ProjectID, "pm", "dispatch", map[string]any{"to": t.BotID, "taskId": taskID, "title": t.Title,
-			"note": "他看了原型，要改：" + truncate(feedback, 120), "criteria": len(t.Criteria), "rework": true})
+			"note": note, "criteria": len(t.Criteria), "rework": true})
 		return err
 	})
 	if err != nil {
@@ -281,9 +410,17 @@ func (s *Store) PrototypeFeedback(taskID, feedback string) (*model.Task, error) 
 
 // prototypeFile is the HTML artifact of a task's approved (or latest) prototype.
 func prototypeFile(tx *sql.Tx, prototypeID string) string {
-	var a string
-	tx.QueryRow("SELECT html_artifact FROM prototypes WHERE id=?", prototypeID).Scan(&a)
-	return a
+	html, _, _ := prototypeRef(tx, prototypeID)
+	return html
+}
+
+// prototypeRef reads a prototype's HTML artifact (prototype mode) or branch & commit SHA (code mode).
+func prototypeRef(tx *sql.Tx, prototypeID string) (html, branch, commitSHA string) {
+	if prototypeID == "" {
+		return "", "", ""
+	}
+	tx.QueryRow("SELECT COALESCE(html_artifact,''), branch, commit_sha FROM prototypes WHERE id=?", prototypeID).Scan(&html, &branch, &commitSHA)
+	return
 }
 
 // TaskByPrototype finds the task that points at a prototype (demo data, where prototypes are plain files).

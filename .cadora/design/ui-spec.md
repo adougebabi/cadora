@@ -419,6 +419,24 @@
   - 禁止在卡片内再给单选项套带边框的子卡片（U-06），或用左侧彩色竖条标选中态（A-02）。
   - 禁止用 `<div onClick>` 冒充单选项（U-25），禁止缺失焦点环或方向键切换（U-71、U-72）。
 
+### C-16 设计确认卡片（Prototype / Code 设计结果卡）
+
+- **推荐控件**：共享卡片组件 `CodeDesignCard` + 反馈抽屉 `FeedbackSheet` + 截图预览 `Dialog`（基于 `@/components/ui/button`、`@/components/ui/sheet`、`@/components/ui/dialog`、`@/components/common` 的 `Pill`，不新增依赖），复用于聊天消息（PM / 群聊）与任务详情页。
+- **场景 → 选择**
+  - **独立原型模式（prototype）**：保持现有原型卡片行为——缩略图与「查看原型」入口跳 `/proto/$protoId`，待确认态带「通过」主按钮。
+  - **代码模式（code，有分支与提交 SHA、无 HTML 原型）**：
+    - 外壳遵循 U-01、U-06、U-25、P-13（`@container rounded-xl border bg-card`，内容区内边距 ≥ 1.25 × 组内间距，卡片外壳无 hover 态）。
+    - 顶行展示任务编号（聊天内）与版本/状态徽标（`Pill`，`tabular-nums`，U-15、U-34、C-12：`draft` 用 `warning`「第 N 版」，`approved` 用 `success`「已通过」，`rejected` 用 `neutral`「第 N 版 · 已退回」）。
+    - **截图区**：每张截图外框预设固定 `aspect-ratio`（`<=600px` 视口用 `aspect-[9/16]`，`>600px` 用 `aspect-video`）+ `bg-muted` 占位（U-13 零 CLS），同心圆角（U-05），每张缩略图为原生 `<button type="button">`（U-25、U-71），点击在模态 `Dialog` 查看大图（纯半透明暗色背景，无全屏 `backdrop-filter` 动画，支持 Esc、左右切换与关闭后焦点归还，U-48、U-55、U-74、U-76）。
+    - **说明与提交信息**：说明文字 15px `leading-[1.6] text-pretty max-w-[65ch]`（U-11、P-01）。分支名与提交 SHA 放在卡内 `bg-muted rounded-lg px-3 py-2` 元数据条（无嵌套边框 U-06，无左侧竖条 A-02）；分支名按 U-18 中间截断、保留 `title` 与 `select-text`（U-45）；有仓库网页地址时提交 SHA 渲染为原生 `<a target="_blank" rel="noopener noreferrer">` 外链（显示短 SHA 与外链图标，热区与焦点环满足 U-39、U-71），本地仓库无网页地址时展示可复制的等宽短 SHA 文本。
+    - **操作栏**：不显示「打开原型」/「查看原型」入口；待确认态（`draft`）底部显示「提修改意见」（`variant="outline" size="touch"`）与「通过」（`variant="default" size="touch"`），按 A-01 左轻右重、U-38 至多一个实心主按钮、A-08 具体动词排布。
+    - **提修改意见抽屉（`FeedbackSheet`）**：点「提修改意见」打开底部 `Sheet`（C-03、U-48、U-74），配可见 `<Label htmlFor>`（U-67）与示例 placeholder（A-10），失焦/提交时行内校验（U-61、U-34、C-02），提交失败保留已填文本并切主按钮为「重试发送」（U-70、A-09），提交中按钮内显示 `Loader2` 且宽度不塌（U-51、C-06）。
+- **禁止**
+  - 禁止在 code 模式下显示「打开原型」「查看原型」或指向 `/proto/$protoId` 的空 iframe 链接。
+  - 禁止在卡片内给截图区或提交条再套带重边框/阴影的子卡片（U-06），禁止用左侧彩色竖条强调（A-02）。
+  - 禁止在未绑定动作的卡片外壳上加 `hover:` 或 `cursor-pointer`（U-25）；禁止用 `<div onClick>` 包裹截图缩略图。
+  - 禁止在没有网页地址的本地仓库上渲染空 `href` 死链。
+
 ---
 
 ## 5. 细节打磨（P）：适用规则与适用性判定

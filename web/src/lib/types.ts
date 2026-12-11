@@ -364,6 +364,12 @@ export interface DecisionCardMessage extends MessageBase {
   chosen?: string
 }
 
+export interface PrototypeScreenshot {
+  name: string
+  viewport: number
+  artifactId?: string
+}
+
 export interface PrototypeCardMessage extends MessageBase {
   kind: 'prototype'
   taskId: string
@@ -372,6 +378,10 @@ export interface PrototypeCardMessage extends MessageBase {
   note: string
   state: 'draft' | 'approved' | 'rejected'
   screenshot?: string
+  screenshots?: PrototypeScreenshot[]
+  branch?: string
+  commitSha?: string
+  commitUrl?: string
 }
 
 export type Message =
@@ -405,8 +415,12 @@ export interface PrototypeInfo {
   state: 'draft' | 'approved' | 'rejected'
   note: string
   feedback?: string
+  htmlArtifact?: string
+  branch?: string
+  commitSha?: string
+  commitUrl?: string
   notes?: string
-  screenshots: { name: string; viewport: number; artifactId?: string }[]
+  screenshots: PrototypeScreenshot[]
 }
 
 export interface Spend {

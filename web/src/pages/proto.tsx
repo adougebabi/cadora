@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { EmptyState, PageHeader, Pill, QueryView, Segmented } from '@/components/common'
+import { CodeDesignCard, isCodeDesign } from '@/components/design/card'
 import { useFeedback, usePrototype, usePrototypeInfo, useTask, useTaskAction } from '@/lib/queries'
 
 export default function ProtoPage() {
@@ -24,6 +25,36 @@ export default function ProtoPage() {
   const tid = taskId ?? info.data?.taskId
   const waiting = task.data?.state === 'awaiting_approval' && task.data.prototypeId === protoId
   const p = info.data
+  const codeMode = isCodeDesign(p)
+
+  if (codeMode && p) {
+    return (
+      <div className="min-h-svh pb-10">
+        <PageHeader
+          back
+          title={t('design.sectionTitle')}
+          subtitle={task.data ? `${task.data.id} · ${task.data.title}` : undefined}
+        />
+        <div className="mx-auto max-w-3xl px-3 py-4 lg:px-6">
+          <CodeDesignCard
+            taskId={tid ?? p.taskId}
+            version={p.version}
+            state={p.state}
+            note={p.note}
+            notes={p.notes}
+            feedback={p.feedback}
+            branch={p.branch}
+            commitSha={p.commitSha}
+            commitUrl={p.commitUrl}
+            screenshots={p.screenshots}
+            canAct={Boolean(tid && waiting)}
+            variant="task"
+            onActionDone={() => router.history.back()}
+          />
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="flex h-dvh flex-col">

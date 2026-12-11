@@ -503,3 +503,215 @@ func TestCodeDesignNoPreviewServiceFailsWithoutRetry(t *testing.T) {
 		})
 	}
 }
+
+// TestCodeDesignApproveDevHandoffAndMergeEndToEnd covers T-30 C1, C2, C3, C4, and C5 end-to-end
+// with a real git repository, control plane, and space node:
+//   - Design v1 commits on cadora/<designID> with screenshots; Prototype record has branch + commitSha, no HTML.
+//   - Feedback schedules v2 on the same branch; Prototype v2 is version 2 with new commitSha.
+//   - Approving design finishes the design task without merging it; dev task's first run starts from
+//     the design branch's latest commit (workspace has design files + git history has design commits)
+//     and receives the "在已有界面上接真实数据" brief (not "按原型实现").
+//   - Even after main advances, merging ONLY the dev branch lands both design and dev commits on main
+//     with a single unified UI implementation.
+func TestCodeDesignApproveDevHandoffAndMergeEndToEnd(t *testing.T) {
+	t.Setenv("CADORA_PLAYWRIGHT", fakePlaywright(t))
+	verifyYAML := `services:
+  - name: preview
+    start: python3 -m http.server {{port}} --bind 127.0.0.1 --directory web
+    health: /
+    timeout: 20
+checks:
+  - id: ui-wired
+    run: grep -q 'REAL_API_DATA' web/favorites.html && test -f api/favorites.txt
+`
+	tmp, origin := setupCodeDesignRepo(t, verifyYAML)
+	mainSHA := run(t, tmp, "git", "--git-dir", origin, "rev-parse", "main")
+
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	st.DataDir = filepath.Join(tmp, "control")
+	api.NextPoll = 200 * time.Millisecond
+	srv := httptest.NewServer((&api.Server{Store: st, Events: events.New(), DataDir: st.DataDir}).Handler(nil))
+	defer srv.Close()
+
+	if _, err := st.CreateProject("demo", "Demo", origin, "main"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SaveSettings("demo", json.RawMessage(`{"designMode":"code","mergeMode":"direct"}`)); err != nil {
+		t.Fatal(err)
+	}
+	st.UpdateBot("demo-design-1", store.BotPatch{Enabled: ptr(false)})
+	st.UpdateBot("demo-dev-1", store.BotPatch{Enabled: ptr(false)})
+	st.AddBot("demo", "design", "脚本设计", "script")
+	devBot, _ := st.AddBot("demo", "dev", "脚本开发", "script")
+
+	code, _ := st.CreateInvite()
+	nodeDir := filepath.Join(tmp, "node")
+	cfg, err := space.Join(nodeDir, srv.URL, code, "laptop", 1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.AssignSpace("demo", cfg.SpaceID)
+
+	devPromptLog := filepath.Join(tmp, "dev-prompt.txt")
+	devLogBefore := filepath.Join(tmp, "dev-git-log.txt")
+	// One script handles both design bot ($PROTOTYPE_DIR is set) and dev bot ($PROTOTYPE_DIR is empty).
+	brief := `if [ -n "$PROTOTYPE_DIR" ]; then
+  if [ ! -f web/favorites.html ]; then
+    echo '<!doctype html><h1>收藏夹 v1</h1><div id="data">MOCK_DATA</div>' > web/favorites.html
+    printf '/favorites.html\n' > "$PROTOTYPE_DIR/pages.txt"
+    echo "设计了收藏夹第一版界面"
+  else
+    echo '<!doctype html><h1>收藏夹 v2</h1><button>返回</button><div id="data">MOCK_DATA</div>' > web/favorites.html
+    printf '/favorites.html\n' > "$PROTOTYPE_DIR/pages.txt"
+    echo "按意见在空状态加了返回按钮"
+  fi
+else
+  printf '%s' "$TASK_PROMPT" > ` + devPromptLog + `
+  git rev-list HEAD > ` + devLogBefore + `
+  # C3: the approved v2 design file must already be in the dev workspace before dev touches anything.
+  grep -q '收藏夹 v2' web/favorites.html
+  # Wire real data onto the existing UI file without duplicating it.
+  sed 's/MOCK_DATA/REAL_API_DATA/' web/favorites.html > web/favorites.html.tmp && mv web/favorites.html.tmp web/favorites.html
+  mkdir -p api
+  echo "favorites endpoint" > api/favorites.txt
+  echo "在已有界面上接入了真实收藏数据"
+fi`
+
+	devTask, err := st.CreateTask("demo", store.NewTask{
+		Title:    "收藏夹页面",
+		Brief:    brief,
+		Bot:      devBot.ID,
+		Design:   true,
+		Criteria: []model.Criterion{{Text: "当打开收藏夹时，应展示真实数据"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	designID := devTask.Deps[0]
+	designTask, _ := st.Task(designID)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go (&space.Node{Dir: nodeDir, Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)}).Run(ctx)
+
+	waitState := func(id, want string) *model.Task {
+		t.Helper()
+		deadline := time.Now().Add(40 * time.Second)
+		for {
+			got, _ := st.Task(id)
+			if got.State == want {
+				return got
+			}
+			if got.State == "parked" || time.Now().After(deadline) {
+				runs, _ := st.Runs(id)
+				var lines []string
+				if len(runs) > 0 {
+					lines, _ = st.RunLog(runs[0].ID, 50)
+				}
+				t.Fatalf("%s: waiting for %s, got %s (%s)\n%s", id, want, got.State, got.ParkedReason, strings.Join(lines, "\n"))
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+
+	// ---- Step 1: Design v1 (C1) ----
+	d1 := waitState(designID, "awaiting_approval")
+	v1SHA := run(t, tmp, "git", "--git-dir", origin, "rev-parse", designTask.Branch)
+	p1, err := st.Prototype(d1.PrototypeID)
+	if err != nil || p1.Version != 1 || p1.HTML != "" || p1.Branch != designTask.Branch || p1.CommitSHA != v1SHA || len(p1.Screenshots) != 2 {
+		t.Fatalf("p1 = %+v (want branch=%s sha=%s), err=%v", p1, designTask.Branch, v1SHA, err)
+	}
+
+	// ---- Step 2: Feedback -> Design v2 on same branch (C2) ----
+	if _, err := st.PrototypeFeedback(designID, "空状态加一个返回按钮"); err != nil {
+		t.Fatal(err)
+	}
+	d2 := waitState(designID, "awaiting_approval")
+	v2SHA := run(t, tmp, "git", "--git-dir", origin, "rev-parse", designTask.Branch)
+	if v2SHA == v1SHA {
+		t.Fatalf("v2 did not advance design branch %s", designTask.Branch)
+	}
+	p2, err := st.Prototype(d2.PrototypeID)
+	if err != nil || p2.Version != 2 || p2.HTML != "" || p2.Branch != designTask.Branch || p2.CommitSHA != v2SHA {
+		t.Fatalf("p2 = %+v (want v2 branch=%s sha=%s), err=%v", p2, designTask.Branch, v2SHA, err)
+	}
+
+	// Advance origin/main with an unrelated commit before dev merges to verify rebase keeps design + dev commits.
+	other := filepath.Join(tmp, "other")
+	run(t, tmp, "git", "clone", "-q", origin, other)
+	os.WriteFile(filepath.Join(other, "OTHER.md"), []byte("main moved\n"), 0o644)
+	run(t, other, "git", "add", ".")
+	run(t, other, "git", "commit", "-q", "-m", "unrelated main commit")
+	run(t, other, "git", "push", "-q", "origin", "main")
+	movedMainSHA := run(t, tmp, "git", "--git-dir", origin, "rev-parse", "main")
+	if movedMainSHA == mainSHA {
+		t.Fatal("main did not advance")
+	}
+
+	// ---- Step 3: Approve design -> Dev starts from design branch latest commit (C3 + C4) ----
+	if _, err := st.TaskAction(designID, "approve"); err != nil {
+		t.Fatal(err)
+	}
+	// Dev runs, passes verify (which checks REAL_API_DATA in web/favorites.html + api/favorites.txt), waits for merge.
+	waitState(devTask.ID, "awaiting_merge")
+
+	// Assert C3: dev workspace history contained v1 and v2 design commits before dev committed.
+	histBytes, err := os.ReadFile(devLogBefore)
+	if err != nil {
+		t.Fatalf("read dev git log: %v", err)
+	}
+	hist := string(histBytes)
+	if !strings.Contains(hist, v1SHA) || !strings.Contains(hist, v2SHA) {
+		t.Fatalf("dev workspace history missing design commits v1=%s v2=%s:\n%s", v1SHA, v2SHA, hist)
+	}
+
+	// Assert C4: dev brief tells bot to wire real data on existing UI, not implement from prototype.
+	devPromptBytes, err := os.ReadFile(devPromptLog)
+	if err != nil {
+		t.Fatalf("read dev prompt: %v", err)
+	}
+	devPrompt := string(devPromptBytes)
+	for _, want := range []string{v2SHA[:7], "在已有界面上接真实数据", "不要重写界面"} {
+		if !strings.Contains(devPrompt, want) {
+			t.Errorf("dev prompt missing %q:\n%s", want, devPrompt)
+		}
+	}
+	if strings.Contains(devPrompt, "按原型实现") {
+		t.Errorf("dev prompt must not contain 按原型实现:\n%s", devPrompt)
+	}
+
+	// ---- Step 4: Merge dev branch only (C5) ----
+	if _, err := st.TaskAction(devTask.ID, "merge"); err != nil {
+		t.Fatal(err)
+	}
+	waitState(devTask.ID, "done")
+	cancel()
+
+	// Design task itself must never have an integrate run.
+	designRuns, _ := st.Runs(designID)
+	for _, r := range designRuns {
+		if r.Kind == "integrate" {
+			t.Fatalf("design task must not be merged separately: %+v", designRuns)
+		}
+	}
+
+	// Main must contain design v1, design v2, and dev commits, plus the unrelated main commit.
+	subjects := run(t, tmp, "git", "--git-dir", origin, "log", "--format=%s", mainSHA+"..main")
+	for _, want := range []string{"设计了收藏夹第一版界面", "按意见在空状态加了返回按钮", "在已有界面上接入了真实收藏数据", "unrelated main commit"} {
+		if !strings.Contains(subjects, want) {
+			t.Errorf("merged main history missing %q:\n%s", want, subjects)
+		}
+	}
+	// Single unified UI file with both v2 design (返回 button) and real data wired by dev.
+	mergedUI := run(t, tmp, "git", "--git-dir", origin, "show", "main:web/favorites.html")
+	if !strings.Contains(mergedUI, "收藏夹 v2") || !strings.Contains(mergedUI, "返回") || !strings.Contains(mergedUI, "REAL_API_DATA") || strings.Contains(mergedUI, "MOCK_DATA") {
+		t.Fatalf("merged web/favorites.html = %q", mergedUI)
+	}
+	if got := run(t, tmp, "git", "--git-dir", origin, "show", "main:api/favorites.txt"); !strings.Contains(got, "favorites endpoint") {
+		t.Fatalf("merged api/favorites.txt = %q", got)
+	}
+}

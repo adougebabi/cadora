@@ -167,7 +167,13 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) store.
 	commits := countLines(gitOr(ctx, work, "rev-list", base+"..HEAD"))
 	files := countLines(gitOr(ctx, work, "diff", "--name-only", base, "HEAD"))
 	out := store.RunResult{Summary: res.Summary, Commits: commits, FilesChanged: files, BaseSHA: base, HeadSHA: head, CostUSD: res.Usage.CostUSD, SessionID: sessionID}
-	if commits > 0 {
+	shouldPush := commits > 0
+	if !shouldPush && res.OK && spec.Repo.StartBranch != "" {
+		if _, err := git(ctx, work, "rev-parse", "--verify", "-q", "origin/"+spec.Repo.Branch); err != nil {
+			shouldPush = true
+		}
+	}
+	if shouldPush {
 		rep.activity("推送分支")
 		if _, err := git(ctx, work, "push", "-q", "--force-with-lease", "origin", "HEAD:refs/heads/"+spec.Repo.Branch); err != nil {
 			out.Outcome = "failed"
@@ -219,6 +225,7 @@ func (n *Node) prepare(ctx context.Context, spec store.RunSpec, rep *reporter, n
 		return "", "", err
 	}
 	startRef := "origin/" + spec.Repo.Target
+	fromDesign := false
 	if (spec.Kind == "design" && !isCodeDesign(spec)) || spec.Kind == "knowledge" {
 		needBranch = false
 	} else if spec.Repo.Branch != "" && func() bool {
@@ -228,9 +235,15 @@ func (n *Node) prepare(ctx context.Context, spec store.RunSpec, rep *reporter, n
 		startRef = "origin/" + spec.Repo.Branch
 	} else if needBranch {
 		return "", "", fmt.Errorf("任务分支 %s 不存在（开发还没推送过）", spec.Repo.Branch)
+	} else if spec.Kind == "dev" && spec.Repo.StartBranch != "" {
+		startRef = "origin/" + spec.Repo.StartBranch
+		fromDesign = true
 	}
 	base, err = git(ctx, cache, "rev-parse", startRef)
 	if err != nil {
+		if fromDesign {
+			return "", "", fmt.Errorf("设计分支 %s 不存在", spec.Repo.StartBranch)
+		}
 		return "", "", fmt.Errorf("目标分支 %s 不存在", spec.Repo.Target)
 	}
 	base = strings.TrimSpace(base)
@@ -251,7 +264,11 @@ func (n *Node) prepare(ctx context.Context, spec store.RunSpec, rep *reporter, n
 		git(ctx, work, "config", "user.name", brand.Name+" bot")
 		git(ctx, work, "config", "user.email", brand.Binary+"-bot@localhost")
 	}
-	rep.log(fmt.Sprintf("工作区就绪：%s @ %s", spec.Repo.Branch, base[:min(7, len(base))]))
+	if fromDesign {
+		rep.log(fmt.Sprintf("工作区就绪：%s @ %s（基于设计分支 %s）", spec.Repo.Branch, base[:min(7, len(base))], spec.Repo.StartBranch))
+	} else {
+		rep.log(fmt.Sprintf("工作区就绪：%s @ %s", spec.Repo.Branch, base[:min(7, len(base))]))
+	}
 	return work, base, nil
 }
 

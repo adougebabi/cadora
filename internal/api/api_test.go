@@ -14,15 +14,17 @@ import (
 
 	"cadora/internal/api"
 	"cadora/internal/events"
+	"cadora/internal/model"
 	"cadora/internal/seed"
 	"cadora/internal/store"
 )
 
 type client struct {
-	t    *testing.T
-	base string
-	http *http.Client
-	csrf string
+	t     *testing.T
+	base  string
+	http  *http.Client
+	csrf  string
+	store *store.Store
 }
 
 func setup(t *testing.T) *client {
@@ -45,7 +47,7 @@ func setup(t *testing.T) *client {
 	srv := httptest.NewServer((&api.Server{Store: st, Events: hub, DataDir: dir}).Handler(nil))
 	t.Cleanup(srv.Close)
 	jar, _ := cookiejar.New(nil)
-	return &client{t: t, base: srv.URL, http: &http.Client{Jar: jar}}
+	return &client{t: t, base: srv.URL, http: &http.Client{Jar: jar}, store: st}
 }
 
 func (c *client) do(method, path, body string) (int, map[string]any, []any) {
@@ -221,5 +223,88 @@ func TestProjectDesignModeSettingsAndDocsAPI(t *testing.T) {
 	code, docs, _ := c.do("GET", "/api/v1/projects/cc/docs", "")
 	if code != 200 || docs["recipePath"] != ".cadora/recipes/verify.yaml" || docs["previewService"] != false {
 		t.Fatalf("docs = %d %v", code, docs)
+	}
+}
+
+func TestCodeDesignPrototypeAPI(t *testing.T) {
+	c := setup(t)
+	c.login()
+
+	if _, err := c.store.CreateProject("code-api", "CodeAPI", "https://github.com/you/companion-chat.git", "main"); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _ := c.do("PATCH", "/api/v1/projects/code-api/settings", `{"designMode":"code"}`); code != 200 {
+		t.Fatalf("enable code design mode: %d", code)
+	}
+	inv, err := c.store.CreateInvite()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp, _, err := c.store.JoinSpace(inv, "mac", 2, nil, store.Detected{CPUs: 4, MemoryM: 8192, Engines: []string{"claude"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.store.AssignSpace("code-api", sp)
+	devTask, err := c.store.CreateTask("code-api", store.NewTask{
+		Title:  "代码设计测试",
+		Brief:  "画一个新界面",
+		Bot:    "code-api-dev-1",
+		Design: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	designID := devTask.Deps[0]
+	spec, err := c.store.NextRun(sp)
+	if err != nil || spec == nil || spec.TaskID != designID {
+		t.Fatalf("NextRun = %+v, err=%v", spec, err)
+	}
+	if err := c.store.FinishRun(sp, spec.RunID, store.RunResult{
+		Outcome:     "succeeded",
+		Summary:     "完成首版设计",
+		Branch:      spec.Repo.Branch,
+		HeadSHA:     "cafebabe123456",
+		Commits:     1,
+		Pushed:      true,
+		Screenshots: []model.Screenshot{{Name: "home", Viewport: 375, ArtifactID: "A-1"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	d, _ := c.store.Task(designID)
+	code, proto, _ := c.do("GET", "/api/v1/prototypes/"+d.PrototypeID, "")
+	if code != 200 {
+		t.Fatalf("GET prototype = %d %v", code, proto)
+	}
+	if proto["branch"] != spec.Repo.Branch || proto["commitSha"] != "cafebabe123456" || proto["commitUrl"] != "https://github.com/you/companion-chat/commit/cafebabe123456" {
+		t.Fatalf("code prototype payload = %v", proto)
+	}
+	if _, hasHTML := proto["htmlArtifact"]; hasHTML {
+		t.Fatalf("code prototype must omit empty htmlArtifact: %v", proto)
+	}
+	// /view returns 404 because code-mode prototypes have no HTML artifact.
+	res, err := c.http.Get(c.base + "/api/v1/prototypes/" + d.PrototypeID + "/view")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 404 {
+		t.Fatalf("GET /prototypes/%s/view = %d, want 404", d.PrototypeID, res.StatusCode)
+	}
+	// Chat messages include the code-mode prototype card fields.
+	code, _, msgs := c.do("GET", "/api/v1/conversations/pm:code-api/messages", "")
+	if code != 200 || len(msgs) == 0 {
+		t.Fatalf("GET pm messages = %d %v", code, msgs)
+	}
+	card, _ := msgs[len(msgs)-1].(map[string]any)
+	if card["kind"] != "prototype" || card["branch"] != spec.Repo.Branch || card["commitSha"] != "cafebabe123456" || card["commitUrl"] != "https://github.com/you/companion-chat/commit/cafebabe123456" {
+		t.Fatalf("pm prototype card = %v", card)
+	}
+	// Feedback endpoint queues a new run on the same branch.
+	if code, body, _ := c.do("POST", "/api/v1/tasks/"+designID+"/feedback", `{"text":"字号再大一点"}`); code != 200 {
+		t.Fatalf("POST feedback = %d %v", code, body)
+	}
+	spec2, err := c.store.NextRun(sp)
+	if err != nil || spec2 == nil || spec2.TaskID != designID || spec2.Repo.Branch != spec.Repo.Branch || !strings.Contains(spec2.Brief, "字号再大一点") {
+		t.Fatalf("spec2 after API feedback = %+v, err=%v", spec2, err)
 	}
 }

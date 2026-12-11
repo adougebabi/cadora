@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Pill, TimeAgo } from '@/components/common'
 import { BotAvatar, type AvatarMood } from '@/components/bot/avatar'
+import { CodeDesignCard, isCodeDesign } from '@/components/design/card'
 import { ScreenshotThumb } from '@/components/task/screens'
 import { useAllBots, useDecide, useRetrySend, useSend, useTaskAction } from '@/lib/queries'
 import { api } from '@/lib/backend'
@@ -522,6 +523,25 @@ function PrototypeCard({ m, onTaskClick }: { m: PrototypeCardMessage; onTaskClic
   const { t } = useTranslation()
   const act = useTaskAction()
   const navigate = useNavigate()
+  if (isCodeDesign(m)) {
+    return (
+      <div className="w-full max-w-md">
+        <CodeDesignCard
+          taskId={m.taskId}
+          version={m.version}
+          state={m.state}
+          note={m.note}
+          branch={m.branch}
+          commitSha={m.commitSha}
+          commitUrl={m.commitUrl}
+          screenshots={m.screenshots}
+          fallbackScreenshot={m.screenshot}
+          headerStart={<TaskRef id={m.taskId} onClick={onTaskClick} />}
+          variant="chat"
+        />
+      </div>
+    )
+  }
   return (
     <CardShell>
       <div className="flex gap-3 p-3">
@@ -535,9 +555,9 @@ function PrototypeCard({ m, onTaskClick }: { m: PrototypeCardMessage; onTaskClic
         <div className="min-w-0 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <TaskRef id={m.taskId} onClick={onTaskClick} />
-            <Pill tone={m.state === 'approved' ? 'success' : 'warning'}>
+            <Pill tone={m.state === 'approved' ? 'success' : m.state === 'rejected' ? 'neutral' : 'warning'}>
               <ImageIcon className="size-3" />
-              {m.state === 'approved' ? t('chat.approved') : t('chat.version', { v: m.version })}
+              {m.state === 'approved' ? t('chat.approved') : m.state === 'rejected' ? t('design.versionRejected', { v: m.version }) : t('chat.version', { v: m.version })}
             </Pill>
           </div>
           <p className="text-[15px]">{m.note}</p>
