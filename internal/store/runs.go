@@ -512,6 +512,12 @@ type NewTask struct {
 	// DesignReason is why the task does or does not need a design first (PM writes it; shown in the task
 	// detail). Kept on the dev task and on the design task in front of it.
 	DesignReason string `json:"designReason"`
+	// DesignTask makes this task wait for an existing design task instead of getting its own, so several
+	// dev tasks of one redesign share one prototype. Design is ignored when it is set.
+	DesignTask string `json:"designTask"`
+	// DesignScope overrides what the design task created for this task covers (title, brief, criteria):
+	// PM sets it when one design task serves several dev tasks.
+	DesignScope *DesignScope `json:"-"`
 	// Priority (high/medium/low) decides where the task enters the queue; Size (small/medium/large) is
 	// the expected amount of work. Both default to medium.
 	Priority string `json:"priority"`
@@ -528,6 +534,13 @@ type NewTask struct {
 
 // CreateTask adds a task, runs the definition-of-ready checks (missing criteria are filled in, never
 // blocking), and queues the first dev run.
+// DesignScope is what a shared design task covers.
+type DesignScope struct {
+	Title    string
+	Brief    string
+	Criteria []model.Criterion
+}
+
 func (s *Store) CreateTask(projectID string, in NewTask) (*model.Task, error) {
 	in.Title, in.Brief = strings.TrimSpace(in.Title), strings.TrimSpace(in.Brief)
 	if in.Title == "" || utf8.RuneCountInString(in.Title) > 120 {
@@ -594,7 +607,29 @@ func (s *Store) CreateTask(projectID string, in NewTask) (*model.Task, error) {
 		now := s.now()
 		designID := ""
 		designMode := model.DesignModeOff
-		if in.Design {
+		designPrototype := ""
+		if in.DesignTask = strings.TrimSpace(in.DesignTask); in.DesignTask != "" {
+			p, err := projectTx(tx, projectID)
+			if err != nil {
+				return err
+			}
+			designMode = p.Settings.EffectiveDesignMode()
+			var kind, state, proj string
+			err = tx.QueryRow("SELECT kind, state, project_id, prototype_id FROM tasks WHERE id=?", in.DesignTask).Scan(&kind, &state, &proj, &designPrototype)
+			if err != nil || proj != projectID {
+				return fail(400, "INVALID", "design task %s does not exist in this project", in.DesignTask)
+			}
+			if kind != "design" || state == "canceled" {
+				return fail(400, "INVALID", "%s is not an open design task", in.DesignTask)
+			}
+			if state != "done" {
+				designPrototype = "" // set when the prototype is approved
+			}
+			designID = in.DesignTask
+			if !slices.Contains(in.Deps, designID) {
+				in.Deps = append(in.Deps, designID)
+			}
+		} else if in.Design {
 			p, err := projectTx(tx, projectID)
 			if err != nil {
 				return err
@@ -629,6 +664,11 @@ func (s *Store) CreateTask(projectID string, in NewTask) (*model.Task, error) {
 				return err
 			}
 		}
+		if designPrototype != "" {
+			if _, err := tx.Exec("UPDATE tasks SET prototype_id=? WHERE id=?", designPrototype, id); err != nil {
+				return err
+			}
+		}
 		if err := enqueue(tx, id, in.Priority, in.Size); err != nil {
 			return err
 		}
@@ -638,7 +678,7 @@ func (s *Store) CreateTask(projectID string, in NewTask) (*model.Task, error) {
 		if err := queueRun(tx, now, id, "dev", in.Bot, 1); err != nil {
 			return err
 		}
-		if designID != "" {
+		if designID != "" && designPrototype == "" {
 			ev := fmt.Sprintf("%s 等 %s 的原型确认后再开发", id, designID)
 			if designMode == model.DesignModeCode {
 				ev = fmt.Sprintf("%s 等 %s 的设计确认后再开发", id, designID)

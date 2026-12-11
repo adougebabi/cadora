@@ -500,7 +500,9 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, _ *store.Session
 			fmt.Fprintf(w, "event: change\ndata: %s\n\n", b)
 			fl.Flush()
 		case <-ping.C:
-			fmt.Fprint(w, ": ping\n\n")
+			// A named event, not a comment: the browser sees it and can tell a live stream from one a
+			// proxy is buffering or has silently dropped.
+			fmt.Fprint(w, "event: ping\ndata: {}\n\n")
 			fl.Flush()
 		}
 	}

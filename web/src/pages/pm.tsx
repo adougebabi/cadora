@@ -7,15 +7,16 @@ import { EmptyState, ListSkeleton, PageHeader, QueryView } from '@/components/co
 import { Composer, MessageList, moodOf } from '@/components/chat'
 import { ChatDropZone } from '@/components/chat/images'
 import { BotAvatar } from '@/components/bot/avatar'
-import { useBots, useMarkRead, useMe, useMessages, useProject } from '@/lib/queries'
+import { awaitingReply, useBots, useMarkRead, useMe, useMessages, useProject } from '@/lib/queries'
 import { useUi } from '@/store/ui'
 
 export default function PmPage() {
   const { t } = useTranslation()
   const { pid } = useParams({ from: '/p/$pid/pm' })
   const project = useProject(pid)
-  const bots = useBots(pid)
   const messages = useMessages(`pm:${pid}`)
+  // PM's "thinking…" line in the header comes from its bot status: keep it fresh while a reply is coming.
+  const bots = useBots(pid, awaitingReply(messages.data) ? 3_000 : undefined)
   const navigate = useNavigate()
   const markRead = useMarkRead()
   const lastId = [...(messages.data ?? [])].reverse().find((m) => !(m.kind === 'text' && m.localStatus))?.id

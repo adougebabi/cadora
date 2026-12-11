@@ -8,6 +8,7 @@ import { applyTheme, useUi } from '@/store/ui'
 import { api, isMock } from '@/lib/backend'
 import { ApiError } from '@/lib/http'
 import { invalidateTopics, useMe } from '@/lib/queries'
+import { setLive } from '@/lib/live'
 import LoginPage from '@/pages/login'
 import { router } from './router'
 import './i18n'
@@ -29,7 +30,7 @@ function AuthGate({ children }: { children: ReactNode }) {
   const signedIn = !!me.data
   useEffect(() => {
     if (!signedIn) return
-    return api.subscribe((topics) => invalidateTopics(queryClient, topics))
+    return api.subscribe((topics) => invalidateTopics(queryClient, topics), setLive)
   }, [signedIn])
   if (me.isPending) return <div className="min-h-svh bg-background" aria-busy />
   if (!signedIn) return <LoginPage />
