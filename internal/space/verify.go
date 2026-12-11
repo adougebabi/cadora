@@ -649,7 +649,16 @@ func (n *Node) integrate(ctx context.Context, spec store.RunSpec, rep *reporter)
 			}
 		}
 	}
-	head := strings.TrimSpace(gitOr(ctx, work, "rev-parse", "HEAD"))
+	rawHead, err := git(ctx, work, "rev-parse", "HEAD")
+	if err != nil {
+		return failed("无法读取合并后的提交：%v", err)
+	}
+	head := strings.TrimSpace(rawHead)
+	if head == targetHead {
+		summary := "目标分支 " + spec.Repo.Target + " 已包含此任务的全部改动"
+		rep.log(summary)
+		return store.RunResult{Outcome: "succeeded", Summary: summary, Merged: true, MergeSHA: head, BaseSHA: base, HeadSHA: head}
+	}
 	rep.activity("推送任务分支")
 	if _, err := git(ctx, work, "push", "-q", "--force-with-lease", "origin", "HEAD:refs/heads/"+spec.Repo.Branch); err != nil {
 		return failed("推送任务分支失败：%v", err)

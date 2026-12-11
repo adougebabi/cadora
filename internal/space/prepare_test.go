@@ -102,3 +102,61 @@ func readFile(t *testing.T, path string) string {
 	}
 	return string(b)
 }
+
+func TestIntegrateAlreadyIncludedTask(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		targetNext bool
+	}{
+		{name: "same commit"},
+		{name: "target moved", targetNext: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			ctx := context.Background()
+			t.Setenv("GIT_AUTHOR_NAME", "t")
+			t.Setenv("GIT_AUTHOR_EMAIL", "t@t")
+			t.Setenv("GIT_COMMITTER_NAME", "t")
+			t.Setenv("GIT_COMMITTER_EMAIL", "t@t")
+			origin := filepath.Join(root, "origin.git")
+			seed := filepath.Join(root, "seed")
+			runGit := func(dir string, args ...string) string {
+				t.Helper()
+				out, err := git(ctx, dir, args...)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return strings.TrimSpace(out)
+			}
+			runGit(root, "init", "-q", "--bare", "-b", "main", origin)
+			runGit(root, "init", "-q", "-b", "main", seed)
+			runGit(seed, "commit", "--allow-empty", "-qm", "already landed")
+			runGit(seed, "branch", "cadora/T-1")
+			if tc.targetNext {
+				runGit(seed, "commit", "--allow-empty", "-qm", "unrelated target change")
+			}
+			runGit(seed, "push", "-q", origin, "main", "cadora/T-1")
+			target := runGit(seed, "rev-parse", "main")
+			originalBranch := runGit(seed, "rev-parse", "cadora/T-1")
+
+			bin := t.TempDir()
+			if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\necho 'no commits between branches' >&2\nexit 2\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			node := &Node{Dir: filepath.Join(root, "data"), Log: log.New(io.Discard, "", 0)}
+			spec := store.RunSpec{
+				RunID: "R-1", TaskID: "T-1", Kind: "integrate",
+				Repo:  store.RepoSpec{URL: origin, Target: "main", Branch: "cadora/T-1"},
+				Merge: store.MergeSpec{Mode: "pr"},
+			}
+			got := node.integrate(ctx, spec, newReporter(node, spec.RunID, nil))
+			if got.Outcome != "succeeded" || !got.Merged || got.MergeSHA != target {
+				t.Fatalf("already included task must finish without a PR: %+v", got)
+			}
+			if raw := runGit(origin, "rev-parse", "cadora/T-1"); raw != originalBranch {
+				t.Fatalf("task branch was unnecessarily pushed: got %s, want %s", raw, originalBranch)
+			}
+		})
+	}
+}
