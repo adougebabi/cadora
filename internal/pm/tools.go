@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"unicode"
 
 	"cadora/internal/model"
 	"cadora/internal/provider"
@@ -73,6 +74,13 @@ func (t *tools) defs() []provider.Tool {
 			"content": map[string]any{"type": "string", "description": "完整的 markdown 内容，第一行是 # 标题"},
 			"reason":  map[string]any{"type": "string", "description": "一句话说明为什么要写这份"},
 		}, "path", "content", "reason")),
+		fn("project_status", "看项目现在的整体情况：空间和槽位上在跑什么（多久没动静）、引擎额度、今天花费和预算、等他处理的事（及上限）、排队任务各自为什么没开始、最近 24 小时失败或失联的运行。回答进度、卡住、为什么没动之类的问题前先调用", nil),
+		fn("task_runs", "看一个任务的运行记录（每次是哪一步、结果、摘要），以及最近一次运行的日志末尾。排查某个任务为什么失败或卡住时用", obj(map[string]any{"id": map[string]any{"type": "string"}}, "id")),
+		fn("task_action", "对已有任务操作：retry 让它重跑当前这一步（重做、重派、再来一次都用这个，包括设计任务重出原型），pause 暂停（不占槽位、不算待处理），resume 继续，cancel 取消（只在他明确要取消时用）。note 写他补充的要求，会交给下一次运行的 bot", obj(map[string]any{
+			"id":     map[string]any{"type": "string"},
+			"action": map[string]any{"type": "string", "enum": []string{"retry", "pause", "resume", "cancel"}},
+			"note":   map[string]any{"type": "string", "description": "给下一次运行的补充要求（retry、resume 时可用）"},
+		}, "id", "action")),
 		fn("ask_decision", "需要他拍板时提一个问题，给 2 到 4 个选项并标出推荐", obj(map[string]any{
 			"question": map[string]any{"type": "string"},
 			"task_id":  map[string]any{"type": "string"},
@@ -132,7 +140,9 @@ func (t *tools) run(name, args string) (string, string) {
 				Design   bool
 				Priority string
 				Size     string
-				Checks   []struct {
+				// DuplicateOK: he explicitly wants another task like an open one.
+				DuplicateOK bool `json:"duplicate_ok"`
+				Checks      []struct {
 					Criterion int
 					Run       string
 					URL       string
@@ -154,7 +164,16 @@ func (t *tools) run(name, args string) (string, string) {
 		}
 		var out []created
 		var errs []string
+		type existing struct{ ID, Title, State string }
+		var dups []existing
+		open, _ := t.st.Tasks(t.projectID)
 		for _, x := range in.Tasks {
+			if !x.DuplicateOK {
+				if d := similarOpenTask(open, x.Title); d != nil {
+					dups = append(dups, existing{d.ID, d.Title, d.State})
+					continue
+				}
+			}
 			bot, botName := t.pickDev(x.Bot)
 			if bot == "" {
 				errs = append(errs, "没有可用的开发 bot")
@@ -187,8 +206,13 @@ func (t *tools) run(name, args string) (string, string) {
 				c.Design = task.Deps[len(task.Deps)-1]
 			}
 			out = append(out, c)
+			open = append(open, *task)
 		}
 		res := map[string]any{"created": out}
+		if len(dups) > 0 {
+			res["notCreated"] = dups
+			res["notCreatedWhy"] = "已有相似的未完成任务，没有重复建。要重做或重派就对原任务用 task_action（retry，可带 note）；他明确要再建一个时才传 duplicate_ok"
+		}
 		if len(errs) > 0 {
 			res["error"] = strings.Join(errs, "；")
 		}
@@ -268,6 +292,75 @@ func (t *tools) run(name, args string) (string, string) {
 			return fail(err)
 		}
 		return jsonText(map[string]string{"id": p.ID, "path": p.Path, "state": "等他批准"}), fmt.Sprintf("提议新%s：%s", p.Kind, truncate(p.Title, 24))
+	case "project_status":
+		st, err := t.st.Status(t.projectID)
+		if err != nil {
+			return fail(err)
+		}
+		return jsonText(st), ""
+	case "task_runs":
+		var in struct{ ID string }
+		json.Unmarshal([]byte(args), &in)
+		task, err := t.st.Task(in.ID)
+		if err != nil || task.ProjectID != t.projectID {
+			return fail(fmt.Errorf("没有任务 %s", in.ID))
+		}
+		runs, err := t.st.Runs(task.ID)
+		if err != nil {
+			return fail(err)
+		}
+		type runRow struct {
+			ID, Kind, State, Engine, Summary string
+			Minutes                          int
+		}
+		var rows []runRow
+		for i, r := range runs {
+			if i == 8 {
+				break
+			}
+			rows = append(rows, runRow{r.ID, r.Kind, r.State, r.Engine, truncate(r.Summary, 200), r.Minutes})
+		}
+		res := map[string]any{"task": task.ID, "state": task.State, "runs": rows}
+		if task.ParkedReason != "" {
+			res["parkedReason"] = task.ParkedReason
+		}
+		if task.Waiting != "" {
+			res["waiting"] = task.Waiting
+		}
+		for _, r := range runs { // the newest run that actually ran (a queued one has no log yet)
+			if r.State == "queued" {
+				continue
+			}
+			if lines, err := t.st.RunLog(r.ID, 40); err == nil {
+				for i := range lines {
+					lines[i] = truncate(lines[i], 200)
+				}
+				res["latestLog"], res["latestLogRun"] = lines, r.ID
+			}
+			break
+		}
+		return jsonText(res), ""
+	case "task_action":
+		var in struct{ ID, Action, Note string }
+		json.Unmarshal([]byte(args), &in)
+		task, err := t.st.Task(in.ID)
+		if err != nil || task.ProjectID != t.projectID {
+			return fail(fmt.Errorf("没有任务 %s", in.ID))
+		}
+		if !map[string]bool{"retry": true, "pause": true, "resume": true, "cancel": true}[in.Action] {
+			return fail(fmt.Errorf("action 只能是 retry、pause、resume、cancel"))
+		}
+		if in.Note != "" && (in.Action == "retry" || in.Action == "resume") {
+			if err := t.st.NoteForNextRun(task.ID, in.Note); err != nil {
+				return fail(err)
+			}
+		}
+		got, err := t.st.TaskAction(task.ID, in.Action)
+		if err != nil {
+			return fail(err)
+		}
+		verb := map[string]string{"retry": "重新排队", "pause": "暂停", "resume": "继续", "cancel": "取消"}[in.Action]
+		return jsonText(map[string]string{"id": got.ID, "state": got.State}), verb + " " + got.ID
 	case "ask_decision":
 		var in struct {
 			Question string
@@ -307,4 +400,73 @@ func (t *tools) pickDev(want string) (string, string) {
 		return t.pickDev("")
 	}
 	return "", ""
+}
+
+// similarOpenTask finds an open task whose title is the same as title, or nearly (one contains the
+// other, or most of their character pairs match): PM asked to "redo" something often re-creates it.
+func similarOpenTask(tasks []model.Task, title string) *model.Task {
+	want := normTitle(title)
+	if want == "" {
+		return nil
+	}
+	for i := range tasks {
+		t := &tasks[i]
+		if t.State == "done" || t.State == "canceled" {
+			continue
+		}
+		have := normTitle(t.Title)
+		if have == "" {
+			continue
+		}
+		if have == want {
+			return t
+		}
+		short, long := have, want
+		if len([]rune(short)) > len([]rune(long)) {
+			short, long = long, short
+		}
+		if len([]rune(short)) >= 6 && strings.Contains(long, short) {
+			return t
+		}
+		if dice(have, want) >= 0.8 {
+			return t
+		}
+	}
+	return nil
+}
+
+// normTitle keeps letters and digits, lowercased: punctuation and spacing do not make a task different.
+func normTitle(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// dice is the Sørensen–Dice coefficient over character pairs.
+func dice(a, b string) float64 {
+	pairs := func(s string) map[string]int {
+		r := []rune(s)
+		m := map[string]int{}
+		for i := 0; i+1 < len(r); i++ {
+			m[string(r[i:i+2])]++
+		}
+		return m
+	}
+	pa, pb := pairs(a), pairs(b)
+	na, nb, common := 0, 0, 0
+	for k, v := range pa {
+		na += v
+		common += min(v, pb[k])
+	}
+	for _, v := range pb {
+		nb += v
+	}
+	if na+nb == 0 {
+		return 0
+	}
+	return 2 * float64(common) / float64(na+nb)
 }

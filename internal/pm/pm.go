@@ -157,9 +157,9 @@ var steps = []string{"理解你的需求", "查看任务和约束", "拆解任�
 
 func stepFor(tool string) int {
 	switch tool {
-	case "list_tasks", "get_task", "list_constraints":
+	case "list_tasks", "get_task", "list_constraints", "project_status", "task_runs":
 		return 1
-	case "create_tasks", "move_task":
+	case "create_tasks", "move_task", "task_action":
 		return 3
 	case "record_constraint", "ask_decision":
 		return 2
