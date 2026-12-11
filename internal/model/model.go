@@ -12,7 +12,7 @@ type ProjectSettings struct {
 	HumanWipCap     int      `json:"humanWipCap"`
 	ApprovalTimeout string   `json:"approvalTimeout"`
 	DailyBudget     float64  `json:"dailyBudget"` // USD per day for agent runs and PM; 0 = no limit
-	TaskMaxRuns     int      `json:"taskMaxRuns"` // dev/design runs one task may use before asking; 0 = default (8)
+	TaskMaxRuns     int      `json:"taskMaxRuns"` // dev/design runs a small or medium task may use before asking; 0 = default (8). Large tasks get 4 more (store.LargeTaskExtraRuns)
 	DevSpaces       []string `json:"devSpaces"`
 	VerifySpaces    []string `json:"verifySpaces"`
 }

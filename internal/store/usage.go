@@ -12,7 +12,8 @@ import (
 // Usage and budgets (design §10). Spend is recorded per run and per PM call; the project's daily budget and
 // the per-task run cap are the "Stop" checks: they pause new agent work and ask the person.
 
-// DefaultTaskMaxRuns is used when a project does not set taskMaxRuns.
+// DefaultTaskMaxRuns is used for small and medium tasks when a project does not set taskMaxRuns
+// (large tasks get more; see TaskMaxRunsBySize).
 const DefaultTaskMaxRuns = 8
 
 func (s *Store) day(ms int64) string {
@@ -79,13 +80,6 @@ func (s *Store) SpendToday(projectID string) (*Spend, error) {
 func overBudget(tx *sql.Tx, projectID, day string, st model.ProjectSettings) (bool, Spend) {
 	sp := spendTx(tx, projectID, day)
 	return st.DailyBudget > 0 && sp.Cost >= st.DailyBudget, sp
-}
-
-func taskMaxRuns(st model.ProjectSettings) int {
-	if st.TaskMaxRuns > 0 {
-		return st.TaskMaxRuns
-	}
-	return DefaultTaskMaxRuns
 }
 
 // agentRunsUsed counts a task's finished or running agent runs (dev and design).

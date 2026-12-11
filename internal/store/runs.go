@@ -527,7 +527,9 @@ func queueRun(tx *sql.Tx, now int64, taskID, kind, botID string, attempt int) er
 
 // ---------- taking work ----------
 
-// NextRun hands the first suitable queued run (in task queue order, then oldest first) to a space, or returns nil when there is nothing for it.
+// NextRun hands the first suitable queued run to a space, or returns nil when there is nothing for it.
+// Order: merges, then verifications, then reworks, then new dev/design work (runClassCol); within each,
+// task queue order, then oldest first.
 // Suitable: the project lets this space do this kind of work, the scheduling rules allow it
 // (dependencies, overlapping changes, how much waits on the person, one merge at a time), and for
 // agent runs the bot's engine — or its fallback — is usable on this space with a free slot.
@@ -552,19 +554,20 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 		type cand struct {
 			runID, taskID, kind, botID, projectID, title, brief, branch, criteria, deps, areas, lastReport, checks, prototypeID string
 			botName, engine, engineKey, fallback, model, repo, target, settings                                                 string
+			size                                                                                                                string
 			attempt                                                                                                             int
 		}
-		rows, err := tx.Query(`SELECT r.id, r.task_id, r.kind, r.bot_id, r.attempt, t.project_id, t.title, t.brief, t.branch, t.criteria, t.deps, t.areas, t.last_report, t.checks, t.prototype_id,
+		rows, err := tx.Query(`SELECT r.id, r.task_id, r.kind, r.bot_id, r.attempt, t.project_id, t.title, t.brief, t.branch, t.criteria, t.deps, t.areas, t.last_report, t.checks, t.prototype_id, t.size,
 				COALESCE(b.name,''), COALESCE(b.engine,''), COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), COALESCE(b.model,''), p.repo, COALESCE(NULLIF(t.target_branch,''), p.target_branch), p.settings
 			FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id JOIN projects p ON p.id=t.project_id
-			WHERE r.state='queued' ORDER BY t.queue_pos, r.created, r.id`)
+			WHERE r.state='queued' ORDER BY ` + runClassCol + `, t.queue_pos, r.created, r.id`)
 		if err != nil {
 			return err
 		}
 		var cands []cand
 		for rows.Next() {
 			var c cand
-			if err := rows.Scan(&c.runID, &c.taskID, &c.kind, &c.botID, &c.attempt, &c.projectID, &c.title, &c.brief, &c.branch, &c.criteria, &c.deps, &c.areas, &c.lastReport, &c.checks, &c.prototypeID,
+			if err := rows.Scan(&c.runID, &c.taskID, &c.kind, &c.botID, &c.attempt, &c.projectID, &c.title, &c.brief, &c.branch, &c.criteria, &c.deps, &c.areas, &c.lastReport, &c.checks, &c.prototypeID, &c.size,
 				&c.botName, &c.engine, &c.engineKey, &c.fallback, &c.model, &c.repo, &c.target, &c.settings); err != nil {
 				rows.Close()
 				return err
@@ -593,7 +596,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 				}
 				var extra int
 				tx.QueryRow("SELECT extra_runs FROM tasks WHERE id=?", c.taskID).Scan(&extra)
-				if used := agentRunsUsed(tx, c.taskID); used >= taskMaxRuns(st)+extra {
+				if used := agentRunsUsed(tx, c.taskID); used >= taskMaxRunsFor(st, c.size)+extra {
 					if err := s.parkOverRuns(tx, c.runID, c.taskID, used); err != nil {
 						return err
 					}
@@ -621,7 +624,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			}
 			sp := RunSpec{RunID: c.runID, Kind: c.kind, TaskID: c.taskID, ProjectID: c.projectID, Attempt: c.attempt, Title: c.title,
 				Repo:   RepoSpec{URL: c.repo, Target: c.target, Branch: c.branch},
-				Engine: EngineSpec{Key: engineKey, Model: c.model, MaxMinutes: 60},
+				Engine: EngineSpec{Key: engineKey, Model: c.model, MaxMinutes: runMinutes(c.size)},
 				Merge:  MergeSpec{Mode: st.MergeMode}}
 			if (c.kind == "dev" || c.kind == "design") && !engine.Builtin(sp.Engine.Key) {
 				if d, ok := customEngineTx(tx, sp.Engine.Key); ok {
