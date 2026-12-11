@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import { api } from './backend'
 import { ApiError } from './http'
 import { EMPTY_OUTBOX, mergeMessages, retryOptimistic, sendOptimistic, useOutbox } from '@/store/outbox'
-import type { Bot, CustomEngine, NewProject, Project, ProjectSettings, ProviderInput, Role } from './types'
+import type { Bot, ChatImage, CustomEngine, NewProject, Project, ProjectSettings, ProviderInput, Role } from './types'
 
 export const useProjects = () => useQuery({ queryKey: ['projects'], queryFn: api.projects })
 export const useProject = (id: string) => useQuery({ queryKey: ['project', id], queryFn: () => api.project(id) })
@@ -187,33 +187,33 @@ function formatSendError(err: unknown): string | undefined {
   return undefined
 }
 
+function sendTransport(qc: QueryClient) {
+  return {
+    send: api.send,
+    formatError: formatSendError,
+    errorCode: (err: unknown) => (err instanceof ApiError ? err.code : undefined),
+    onError: (err: unknown) => {
+      if (err instanceof ApiError && err.status === 401) qc.setQueryData(['me'], null)
+    },
+  }
+}
+
 export function useSend() {
   const qc = useQueryClient()
   return useCallback(
-    (params: { conversationId: string; text: string; to?: string }) => {
-      sendOptimistic(qc, params, {
-        send: api.send,
-        formatError: formatSendError,
-        onError: (err) => {
-          if (err instanceof ApiError && err.status === 401) qc.setQueryData(['me'], null)
-        },
-      })
+    (params: { conversationId: string; text: string; to?: string; images?: ChatImage[] }) => {
+      sendOptimistic(qc, params, sendTransport(qc))
     },
     [qc],
   )
 }
 
+/** Retries a failed send; `textOnly` sends just the text when the model cannot read the images. */
 export function useRetrySend() {
   const qc = useQueryClient()
   return useCallback(
-    (conversationId: string, localId: string) => {
-      void retryOptimistic(qc, conversationId, localId, {
-        send: api.send,
-        formatError: formatSendError,
-        onError: (err) => {
-          if (err instanceof ApiError && err.status === 401) qc.setQueryData(['me'], null)
-        },
-      })
+    (conversationId: string, localId: string, opts?: { textOnly?: boolean }) => {
+      void retryOptimistic(qc, conversationId, localId, sendTransport(qc), opts)
     },
     [qc],
   )

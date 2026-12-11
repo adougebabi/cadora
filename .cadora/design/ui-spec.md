@@ -437,6 +437,23 @@
   - 禁止在未绑定动作的卡片外壳上加 `hover:` 或 `cursor-pointer`（U-25）；禁止用 `<div onClick>` 包裹截图缩略图。
   - 禁止在没有网页地址的本地仓库上渲染空 `href` 死链。
 
+### C-17 聊天图片附件（预览条 / 拖拽层 / 气泡图片 / 大图查看器）
+
+- **推荐控件**：`web/src/components/chat/images.tsx` 的 `AttachTray`（输入框内预览条）、`AttachNoticeBar`（行内提示条）、`ChatDropZone`（聊天区拖拽层）、`BubbleImages`（气泡图片区）、`ImageLightbox`（基于 Base UI `Dialog` 原语的全屏查看器）；校验与上传统一走 `web/src/lib/attach.ts` + `web/src/lib/images.ts`，不新增依赖。设计依据见 `.cadora/design/t-13.md`。
+- **场景 → 选择**
+  - 粘贴（`paste` 里有文件）、拖入聊天区（`drop`）、工具栏「添加图片」按钮（隐藏 `<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple>`）→ 同一个 `addImageFiles()`：先校验，再出 64×64 缩略图并立即作为独立对象上传；纯文本粘贴不拦截。
+  - 待发送图片 → 放在 U-43 单层外框（`rounded-2xl p-2`）内、`<textarea>` 正上方；缩略图 `size-16 rounded-lg object-cover`（U-05：18 − 8 = 10px）；右上角常驻 20px 圆形移除按钮，`::after` 扩展热区（U-39）；删除后焦点按 U-73 落到相邻移除按钮或输入框。上传中缩略图上叠转圈，失败叠「重试」按钮并加 `destructive` 描边。
+  - 校验失败（非 PNG/JPEG/WebP/GIF、单张 > 10 MB、超过每条 4 张）→ 输入框内 `role="alert"` 行内提示条：`bg-muted rounded-[10px]` + `AlertCircle` + 中间截断文件名（U-18）+ 原因与下一步（A-09），可关闭；不用 Toast（C-08），不用左侧竖条（A-02）。
+  - 拖入文件 → 聊天容器内 `absolute inset-2` 虚线覆盖层（`border-2 border-dashed border-primary` + 背景混 12% primary），文案「松手添加到消息」；不用全屏重遮罩（U-76）。
+  - 气泡内图片 → 图片区在气泡顶部 `p-1.5`、文字在下；内层圆角 10px；1 张按自然宽高比预留 `aspect-ratio`（宽 132–240px，手机 ≤ 220px，高 ≤ 240px，U-13），2/3/4 张为 2×1 / 3×1 / 2×2 方格（`gap-1`）；每张是原生 `<button aria-label="查看大图：文件名">`（U-25）。
+  - 大图 → `ImageLightbox`：纯 `bg-black/85` 遮罩（无 `backdrop-filter`，U-76）、顶栏中间截断文件名 + 序号（`tabular-nums`）+ 格式/尺寸/体积，「原始尺寸 / 适应屏幕」「下载」「关闭」均为 44px 图标按钮（U-39）；多图左右按钮、底部缩略图条、`←`/`→` 切换；Esc 与点空白关闭，焦点归还原缩略图（U-74）。
+  - 模型不支持图片（接口返回 `IMAGES_UNSUPPORTED`）→ 沿用失败气泡（`border` 混 35% `destructive` + `bg-card`），文字和缩略图都保留（U-70）；气泡下 `role="alert"` 写明原因与「文字已保留」，右对齐「退回编辑」（ghost）→「仅发文字」（outline）→「重试发送」（实心，A-01、A-08）。
+- **禁止**
+  - 禁止把图片数据（base64、data URL）写进消息正文；消息只存图片对象 ID（`images: [id]`）。
+  - 禁止只靠 hover 显示移除按钮；禁止用 `<div onClick>` 做缩略图。
+  - 禁止拦截纯文本粘贴；禁止超限或非图片文件进入预览条后才在发送时报错。
+  - 禁止发送失败时清空输入框里的文字或图片。
+
 ---
 
 ## 5. 细节打磨（P）：适用规则与适用性判定
@@ -506,11 +523,11 @@
 | `breadcrumbs-collapse` | 不适用 | 层级浅（项目 → 任务），用 `PageHeader` 返回按钮，没有面包屑 |
 | `context-menu-flip` | 不适用 | 没有右键菜单；下拉菜单的边界翻转由 Base UI 定位处理 |
 | `tag-overflow` | 不适用 | 没有单行多标签组 |
-| `thumbhash-blur-up` | 不适用 | 没有图片封面与缩略图 |
+| `thumbhash-blur-up` | 不适用 | 聊天图片缩略图（C-17）用预留 `aspect-ratio` + `bg-muted` 占位，不做模糊预览图 |
 | `clip-path-tab-invert` | 不适用 | 装饰性反色动效，分段控件按 U-37 处理 |
 | `group-aware-nav-pill` | 不适用 | 侧栏不是多分组目录导航 |
 | `terminal-input-history` | 不适用 | 聊天输入框不是命令栏，↑ 键需保留给多行光标移动 |
-| `drag-edge-autoscroll` | 不适用 | 没有拖拽 |
+| `drag-edge-autoscroll` | 不适用 | 只有文件拖入聊天区（C-17），没有需要边缘自动滚动的拖拽排序 |
 | `tree-tri-state-check` | 不适用 | 没有树形勾选 |
 | `canvas-pan-zoom-viewport` | 不适用 | 没有画布/节点图 |
 | `scroll-driven-view-reveal` | 不适用 | 工具类界面，滚动入场属装饰动效 |

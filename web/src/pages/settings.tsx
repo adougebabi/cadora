@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { ChevronRight, KeyRound, Plus, Terminal } from 'lucide-react'
 import { PageHeader, Section, Segmented } from '@/components/common'
 import { Button } from '@/components/ui/button'
+import { Switch } from '@/components/ui/switch'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { useDeleteEngine, useEngines, useProjects, useProvider, useSaveEngine, useSaveProvider, useTestProvider } from '@/lib/queries'
 import { useUi, type Theme } from '@/store/ui'
@@ -78,10 +79,11 @@ function ProviderSheet({ open, onOpenChange, current }: { open: boolean; onOpenC
   const [model, setModel] = useState(current.model)
   const [priceIn, setPriceIn] = useState(current.priceIn ? String(current.priceIn) : '')
   const [priceOut, setPriceOut] = useState(current.priceOut ? String(current.priceOut) : '')
+  const [vision, setVision] = useState(!!current.vision)
   const [result, setResult] = useState<ProviderTest | null>(null)
   const save = useSaveProvider()
   const test = useTestProvider()
-  const input = (): ProviderInput => ({ url, key: key || undefined, model, priceIn: Number(priceIn) || 0, priceOut: Number(priceOut) || 0 })
+  const input = (): ProviderInput => ({ url, key: key || undefined, model, priceIn: Number(priceIn) || 0, priceOut: Number(priceOut) || 0, vision })
   const complete = !!url.trim() && !!model.trim() && (!!key || current.hasKey)
   const submit = (v: ProviderInput) =>
     save.mutate(v, {
@@ -127,6 +129,13 @@ function ProviderSheet({ open, onOpenChange, current }: { open: boolean; onOpenC
               <input type="number" inputMode="decimal" min={0} step="any" aria-label={t('settings.providerPriceOut')} placeholder={t('settings.providerPriceOut')} value={priceOut} onChange={(e) => setPriceOut(e.target.value)} className={field} />
             </div>
           </fieldset>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <label htmlFor="pv-vision" className="text-[15px]">{t('settings.providerVision')}</label>
+              <p id="pv-vision-hint" className="text-xs text-muted-foreground">{t('settings.providerVisionHint')}</p>
+            </div>
+            <Switch id="pv-vision" aria-label={t('settings.providerVision')} checked={vision} onCheckedChange={setVision} aria-describedby="pv-vision-hint" className="mt-1" />
+          </div>
           {result && (
             <p role="status" className={result.ok ? 'text-[13px] text-emerald-600 dark:text-emerald-400' : 'text-[13px] break-words text-destructive'}>
               {result.ok ? t('settings.providerTestOk', { ms: result.ms, reply: result.reply || '—' }) : t('settings.providerTestFail', { error: result.error })}

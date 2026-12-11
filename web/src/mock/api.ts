@@ -2,7 +2,8 @@
 // the query hooks in lib/queries.ts stay the same.
 import * as seed from './data'
 import { toPlainText } from '@/lib/markdown'
-import type { Bot, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderInput, ProviderSettings, Role, Task, TextMessage } from '@/lib/types'
+import { ApiError } from '@/lib/http'
+import type { Bot, ChatImage, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderInput, ProviderSettings, Role, Task, TextMessage } from '@/lib/types'
 
 const db = {
   projects: structuredClone(seed.projects),
@@ -26,6 +27,7 @@ async function respond<T>(value: T, _empty?: T): Promise<T> {
 }
 
 let customEngines: CustomEngine[] = []
+const images = new Map<string, { url: string; image: ChatImage }>()
 let provider: ProviderSettings = { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: 'Mock（未配置模型）' }
 
 function push(m: Message) {
@@ -151,9 +153,30 @@ export const api = {
   markRead: async (_id: string) => {},
   subscribe: (fn: (topics: string[]) => void) => subscribe(() => fn([])),
 
-  async send(conversationId: string, text: string, to?: string): Promise<TextMessage> {
+  /** Images live in memory as object URLs, like the server's image store: messages keep only the id. */
+  async uploadImage(_conversationId: string, file: File): Promise<ChatImage> {
+    await wait(300 + Math.min(1200, file.size / 20000))
+    const url = URL.createObjectURL(file)
+    const [width, height] = await new Promise<[number, number]>((resolve) => {
+      const img = new Image()
+      img.onload = () => resolve([img.naturalWidth, img.naturalHeight])
+      img.onerror = () => resolve([0, 0])
+      img.src = url
+    })
+    const image: ChatImage = { id: nextId('I-'), name: file.name, mime: file.type, size: file.size, width, height }
+    images.set(image.id, { url, image })
+    return structuredClone(image)
+  },
+  imageUrl: (id: string, _download = false) => images.get(id)?.url ?? '',
+
+  async send(conversationId: string, text: string, to?: string, imageIds?: string[]): Promise<TextMessage> {
     await wait(120)
-    const msg: TextMessage = { id: nextId('m'), conversationId, author: 'user', at: Date.now(), kind: 'text', text, to }
+    // Same rule as the server: a configured model without image support refuses the message before storing it.
+    if (imageIds?.length && provider.model && !provider.vision) {
+      throw new ApiError(422, 'IMAGES_UNSUPPORTED', `当前模型 ${provider.active} 不支持图片，消息没有发出，文字已保留`)
+    }
+    const attached = (imageIds ?? []).map((id) => images.get(id)?.image).filter((x): x is ChatImage => !!x)
+    const msg: TextMessage = { id: nextId('m'), conversationId, author: 'user', at: Date.now(), kind: 'text', text, to, ...(attached.length ? { images: attached } : {}) }
     push(msg)
     if (conversationId === 'inbox') {
       void (async () => {
@@ -171,6 +194,13 @@ export const api = {
         push({ id: nextId('g'), conversationId, author: 'system', at: Date.now(), kind: 'event', text: `这条消息已作为补充说明发给 ${b?.name}，并抄送 PM` })
         await wait(1400)
         void streamReply({ id: nextId('g'), conversationId, author: `bot:${to}`, at: Date.now(), kind: 'text', to: 'user', text: '' }, botReply)
+      })()
+      return structuredClone(msg)
+    }
+    if (!text.trim() && attached.length) {
+      void (async () => {
+        await wait(900)
+        push({ id: nextId('m'), conversationId, author: 'pm', at: Date.now(), kind: 'text', text: `看到了 ${attached.length} 张图。想让我针对图里的哪一处做改动？说一句就行。` })
       })()
       return structuredClone(msg)
     }
@@ -350,7 +380,7 @@ export const api = {
     const clear = !v.url.trim() && !v.model.trim()
     provider = clear
       ? { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: 'Mock（未配置模型）' }
-      : { url: v.url.trim(), model: v.model.trim(), priceIn: v.priceIn, priceOut: v.priceOut, hasKey: provider.hasKey || !!v.key, active: v.model.trim() }
+      : { url: v.url.trim(), model: v.model.trim(), priceIn: v.priceIn, priceOut: v.priceOut, vision: !!v.vision, hasKey: provider.hasKey || !!v.key, active: v.model.trim() }
     return structuredClone(provider)
   },
   async testProvider(_v: ProviderInput) {
