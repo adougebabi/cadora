@@ -396,6 +396,16 @@
 - 浏览为主、偶尔看单条 → 底部/右侧 `Sheet`，关闭后保留列表滚动位置。
 - 详情含长表单、多标签页、需要独立网址分享 → 整页路由，顶部 `PageHeader back`。
 
+### C-14 消息正文的 Markdown 渲染
+
+- **推荐控件**：`web/src/components/chat/markdown.tsx` 的 `Markdown`（解析在 `web/src/lib/markdown.ts`，零依赖）。聊天气泡（用户 `tone="primary"`、bot 默认 `card`）的正文一律经它渲染；会话列表预览用 `toPlainText` 去掉符号。
+- **支持范围**：标题、段落（单个换行即换行）、有序/无序列表（可嵌套，悬挂左槽 U-08）、粗体/斜体/删除线、行内代码、代码块、GFM 表格、引用、分隔线、链接。
+- **排版**：正文 15px、`leading-[1.6]`（P-01）；气泡内标题 17/16/15px `font-semibold leading-[1.3] text-balance`；行内代码 `font-mono bg-muted rounded-sm px-1`，字号 0.8125em；代码块 `font-mono text-[13px] leading-[1.5]`、`bg-muted rounded-sm`、`overflow-x-auto` 在块内横向滚动，不换行也不撑宽气泡；块间距 `gap-2`。
+- **表格**：按 C-04「跨行对比」处理，在气泡内横向滚动 + 首列冻结（U-59），单元格最宽 22em 后折行，不逐字折行。
+- **安全**：只生成 React 元素，原始 HTML（含 `<script>`）原样显示为文本；禁止 `dangerouslySetInnerHTML`；链接只接受 `http(s):`/`mailto:`，`target="_blank" rel="noopener noreferrer"`。
+- **流式**：块按位置作 key 并 `memo`，流式时只重渲染最后一块；未闭合的代码块直接按代码块显示，最后一块未闭合的 `**` / `` ` `` 先按闭合渲染，避免符号闪现再跳变（U-40 的跟底由列表 ResizeObserver 负责）。
+- **禁止**：引用块用左侧彩色竖条（A-02，改用 `bg-muted` 面差）；气泡内代码块/表格再加边框阴影（U-06）。
+
 ---
 
 ## 5. 细节打磨（P）：适用规则与适用性判定
@@ -599,6 +609,7 @@
 - **C-11** · [人工] `Segmented`/`ToggleGroup` 选项 ≤5 且单行不折行；超过 5 项用 `Tabs`。
 - **C-12** · [人工] 只读徽标（`Badge`/`Pill`/`StatusDot`）无悬停态和点击行为。
 - **C-13** · [人工] 新增详情展示方式与 C-13 的场景对应（连续切换用分栏、偶尔查看用 Sheet、长表单用整页）。
+- **C-14** · [命令] `VITE_DATA=mock pnpm --dir web build && pnpm --dir web preview --port 4917` 后运行 `node web/e2e/t12-markdown.mjs http://localhost:4917 <out-dir>` → 通过：输出 `all checks passed`；另 `grep -rn dangerouslySetInnerHTML web/src` 无输出。
 
 ### 7.4 细节打磨
 

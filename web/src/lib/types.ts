@@ -250,7 +250,10 @@ interface MessageBase {
 
 export interface TextMessage extends MessageBase {
   kind: 'text'
+  /** Markdown source; rendered as Markdown in the bubble, raw HTML stays text. */
   text: string
+  /** True while the reply is still being written; the bubble renders each chunk as it arrives. */
+  streaming?: boolean
   /** Who the message is addressed to: a bot id or 'pm'. Rendered as an @mention. */
   to?: string
   taskId?: string

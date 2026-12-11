@@ -1,7 +1,8 @@
 // In-memory stand-in for the control plane API. Swap these functions for fetch calls later;
 // the query hooks in lib/queries.ts stay the same.
 import * as seed from './data'
-import type { Bot, Conversation, CustomEngine, EngineChoice, InboxItem, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderInput, ProviderSettings, Role, Task } from '@/lib/types'
+import { toPlainText } from '@/lib/markdown'
+import type { Bot, Conversation, CustomEngine, EngineChoice, InboxItem, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderInput, ProviderSettings, Role, Task, TextMessage } from '@/lib/types'
 
 const db = {
   projects: structuredClone(seed.projects),
@@ -29,6 +30,35 @@ let provider: ProviderSettings = { url: '', model: '', priceIn: 0, priceOut: 0, 
 
 function push(m: Message) {
   db.messages.push(m)
+  notify()
+}
+
+const botReply = [
+  '收到，按你说的调整，改完一起交验收。计划：',
+  '',
+  '1. 先在本地复现，确认是 **头像 URL 过期** 还是缓存问题',
+  '2. 补一条回归用例，覆盖 375px 宽度',
+  '',
+  '复现命令：',
+  '',
+  '```bash',
+  'pnpm --filter web exec playwright test e2e/avatar.spec.ts --project=mobile --reporter=line --retries=0',
+  '```',
+  '',
+  '跑完把截图贴在任务里，详细步骤见 [排查记录](https://example.com/notes/avatar)。',
+].join('\n')
+
+/** Writes a bot reply a few characters at a time, the way a model streams tokens. */
+async function streamReply(m: TextMessage, full: string) {
+  const live: TextMessage = { ...m, text: '', streaming: true }
+  db.messages.push(live)
+  for (let i = 0; i < full.length; ) {
+    i = Math.min(full.length, i + 3 + Math.floor(Math.random() * 6))
+    live.text = full.slice(0, i)
+    notify()
+    await wait(45)
+  }
+  live.streaming = false
   notify()
 }
 
@@ -136,7 +166,7 @@ export const api = {
       await wait(900)
       push({ id: nextId('g'), conversationId, author: 'system', at: Date.now(), kind: 'event', text: `这条消息已作为补充说明发给 ${b?.name}，并抄送 PM` })
       await wait(1400)
-      push({ id: nextId('g'), conversationId, author: `bot:${to}`, at: Date.now(), kind: 'text', to: 'user', text: '收到，按你说的调整，改完一起交验收。' })
+      void streamReply({ id: nextId('g'), conversationId, author: `bot:${to}`, at: Date.now(), kind: 'text', to: 'user', text: '' }, botReply)
       return
     }
     void simulateRequest(pid, conversationId, text)
@@ -420,7 +450,7 @@ function previewOf(m?: Message): string {
   const who = n ? `${n}：` : ''
   switch (m.kind) {
     case 'text':
-      return who + m.text
+      return who + toPlainText(m.text)
     case 'event':
       return m.text
     case 'result':
