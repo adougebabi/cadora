@@ -1,0 +1,88 @@
+// T-46 unit tests: the restored five-column board (todo / design / doing / merge / done) and in-lane moves.
+// Run from web/: node --test e2e/t46-lanes.test.mjs
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { applyMoveToTasks, BOARD_LANES, computeMovePayload, laneOf, laneTasks } from '../src/lib/queue.ts'
+
+const makeTask = (id, state, queuePos, extra = {}) => ({
+  id,
+  projectId: 'cc',
+  kind: 'dev',
+  title: `Task ${id}`,
+  state,
+  criteria: [],
+  deps: [],
+  reworkCount: 0,
+  updatedAt: 1000,
+  flags: [],
+  queuePos,
+  ...extra,
+})
+
+const ALL_STATES = [
+  'triage', 'designing', 'awaiting_approval', 'ready', 'contracting', 'developing', 'verifying',
+  'awaiting_merge', 'integrating', 'done', 'parked', 'paused', 'canceled',
+]
+
+test('C1: lanes and groups match the original board', () => {
+  assert.deepEqual(
+    BOARD_LANES.map((l) => [l.key, [...l.states]]),
+    [
+      ['todo', ['triage', 'ready', 'parked', 'paused']],
+      ['design', ['designing', 'awaiting_approval']],
+      ['doing', ['contracting', 'developing', 'verifying']],
+      ['merge', ['awaiting_merge', 'integrating']],
+      ['done', ['done']],
+    ],
+  )
+  // Every state except canceled lands in exactly one lane.
+  for (const state of ALL_STATES) {
+    const hits = BOARD_LANES.filter((l) => l.states.includes(state)).length
+    assert.equal(hits, state === 'canceled' ? 0 : 1, state)
+  }
+  assert.equal(laneOf({ state: 'awaiting_approval' }), 'design')
+})
+
+test('C2: dragging inside the design lane only reorders the design lane', () => {
+  const tasks = [
+    makeTask('T-1', 'ready', 1),
+    makeTask('T-2', 'designing', 2),
+    makeTask('T-3', 'developing', 3),
+    makeTask('T-4', 'awaiting_approval', 4),
+    makeTask('T-5', 'ready', 5),
+    makeTask('T-6', 'designing', 6),
+  ]
+  assert.deepEqual(laneTasks(tasks, 'design').map((t) => t.id), ['T-2', 'T-4', 'T-6'])
+
+  const toFirst = computeMovePayload(tasks, 'design', 'T-6', 0)
+  assert.deepEqual(toFirst, { top: true })
+  const a = applyMoveToTasks(tasks, 'T-6', toFirst)
+  assert.deepEqual(laneTasks(a, 'design').map((t) => t.id), ['T-6', 'T-2', 'T-4'])
+
+  const toSecond = computeMovePayload(a, 'design', 'T-4', 1)
+  const b = applyMoveToTasks(a, 'T-4', toSecond)
+  assert.deepEqual(laneTasks(b, 'design').map((t) => t.id), ['T-6', 'T-4', 'T-2'])
+
+  const toEnd = computeMovePayload(b, 'design', 'T-6', 2)
+  const c = applyMoveToTasks(b, 'T-6', toEnd)
+  assert.deepEqual(laneTasks(c, 'design').map((t) => t.id), ['T-4', 'T-2', 'T-6'])
+
+  // Other lanes keep their order.
+  assert.deepEqual(laneTasks(c, 'todo').map((t) => t.id), ['T-1', 'T-5'])
+  assert.deepEqual(laneTasks(c, 'doing').map((t) => t.id), ['T-3'])
+})
+
+test('C3: locked lanes follow the system order: queue for doing/merge, latest finished first for done', () => {
+  const tasks = [
+    makeTask('T-1', 'verifying', 2),
+    makeTask('T-2', 'developing', 1),
+    makeTask('T-3', 'integrating', 4),
+    makeTask('T-4', 'awaiting_merge', 3),
+    makeTask('T-5', 'done', 0, { updatedAt: 10 }),
+    makeTask('T-6', 'done', 0, { updatedAt: 30 }),
+    makeTask('T-7', 'done', 0, { updatedAt: 20 }),
+  ]
+  assert.deepEqual(laneTasks(tasks, 'doing').map((t) => t.id), ['T-2', 'T-1'])
+  assert.deepEqual(laneTasks(tasks, 'merge').map((t) => t.id), ['T-4', 'T-3'])
+  assert.deepEqual(laneTasks(tasks, 'done').map((t) => t.id), ['T-6', 'T-7', 'T-5'])
+})
