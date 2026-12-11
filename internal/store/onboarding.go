@@ -292,14 +292,20 @@ func checkWants(tx *sql.Tx, spaceID string, now int64) []CheckWant {
 	return out
 }
 
-// SaveCheck records what a space found for a project, and the repository's branches it saw (nil: the
-// space did not list them, e.g. an older version; the last list is kept).
-func (s *Store) SaveCheck(spaceID, projectID string, items []CheckItem, branches []string) error {
+// SaveCheck records what a space found for a project, the repository's branches it saw and what it saw in
+// the repository. branches nil (the space did not list them, e.g. an older version) keeps the last list;
+// facts may be nil too: older spaces do not send them.
+func (s *Store) SaveCheck(spaceID, projectID string, items []CheckItem, branches []string, facts *RepoFacts) error {
 	if len(items) > 10 {
 		return fail(400, "INVALID", "too many check items")
 	}
 	if len(branches) > 1000 {
 		branches = branches[:1000]
+	}
+	rawFacts := ""
+	if facts != nil {
+		facts.trim()
+		rawFacts = encodeJSON(facts)
 	}
 	for i := range items {
 		if utf8.RuneCountInString(items[i].Detail) > 500 {
@@ -314,10 +320,10 @@ func (s *Store) SaveCheck(spaceID, projectID string, items []CheckItem, branches
 		if branches != nil {
 			list = encodeJSON(branches)
 		}
-		_, err := tx.Exec(`INSERT INTO project_checks(project_id, space_id, result, at, stale, asked, branches) VALUES(?,?,?,?,0,0,COALESCE(?,'[]'))
-			ON CONFLICT(project_id, space_id) DO UPDATE SET result=excluded.result, at=excluded.at, stale=0, asked=0,
+		_, err := tx.Exec(`INSERT INTO project_checks(project_id, space_id, result, facts, at, stale, asked, branches) VALUES(?,?,?,?,?,0,0,COALESCE(?,'[]'))
+			ON CONFLICT(project_id, space_id) DO UPDATE SET result=excluded.result, facts=excluded.facts, at=excluded.at, stale=0, asked=0,
 			branches=COALESCE(?, project_checks.branches)`,
-			projectID, spaceID, encodeJSON(items), s.now(), list, list)
+			projectID, spaceID, encodeJSON(items), rawFacts, s.now(), list, list)
 		if err != nil && strings.Contains(err.Error(), "FOREIGN KEY") {
 			return notFound("project", projectID)
 		}

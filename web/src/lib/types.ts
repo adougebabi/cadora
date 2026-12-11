@@ -205,6 +205,26 @@ export interface ProjectCheck {
   items: { key: CheckKey; ok: boolean; detail?: string }[]
 }
 
+/** Whether the repository describes itself to coding engines (CLAUDE.md or the direction file). */
+export type DocsState = 'none' | 'pending' | 'ok' | 'missing' | 'empty' | 'error'
+
+export interface DocsCheck {
+  state: DocsState
+  target: string
+  spaceName?: string
+  at?: number
+  claudeMd: boolean
+  direction: boolean
+  node: boolean
+  packageManager?: string
+  lockfile?: string
+  detail?: string
+  /** What PM reads when it drafts, most telling first. */
+  reads: string[]
+  /** PM's latest draft of the direction file. */
+  proposal?: Proposal
+}
+
 export interface NewProject {
   id: string
   name: string
@@ -390,7 +410,7 @@ export interface Proposal {
   content: string
   reason: string
   source: 'pm' | 'design' | 'person'
-  state: 'open' | 'approved' | 'rejected'
+  state: 'open' | 'approved' | 'rejected' | 'applied'
   taskId?: string
   created: number
 }

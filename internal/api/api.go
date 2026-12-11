@@ -2,6 +2,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,6 +37,8 @@ type Server struct {
 	OnUserMessage func(*model.Message)
 	// Provider is the model behind PM; the app's settings change it while the server runs (nil: the mock, fixed).
 	Provider *provider.Switch
+	// DraftDoc asks PM to draft the project description as a knowledge proposal. Optional.
+	DraftDoc func(ctx context.Context, projectID string) (*store.Proposal, error)
 }
 
 type handler func(w http.ResponseWriter, r *http.Request, ses *store.Session) (any, error)

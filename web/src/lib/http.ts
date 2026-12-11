@@ -1,5 +1,5 @@
 // Client for the control plane API (/api/v1). Same surface as the mock in src/mock/api.ts.
-import type { Bot, Branches, Conversation, CustomEngine, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderInput, ProviderSettings, ProviderTest, Role, Run, Space, Spend, Task, Verification, KnowledgeView, Proposal } from './types'
+import type { Bot, Branches, Conversation, CustomEngine, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderInput, ProviderSettings, ProviderTest, Role, Run, Space, Spend, Task, Verification, KnowledgeView, Proposal, DocsCheck } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -70,6 +70,8 @@ export const httpApi = {
   createProject: (v: NewProject) => call<Project>('POST', '/projects', v),
   projectChecks: (projectId: string) => call<ProjectCheck[]>('GET', `/projects/${enc(projectId)}/checks`),
   recheck: (projectId: string) => call('POST', `/projects/${enc(projectId)}/checks`),
+  docsCheck: (projectId: string) => call<DocsCheck>('GET', `/projects/${enc(projectId)}/docs`),
+  draftDoc: (projectId: string) => call<Proposal>('POST', `/projects/${enc(projectId)}/docs/draft`),
   assignSpace: (projectId: string, spaceId: string) => call('PUT', `/projects/${enc(projectId)}/spaces/${enc(spaceId)}`),
   unassignSpace: (projectId: string, spaceId: string) => call('DELETE', `/projects/${enc(projectId)}/spaces/${enc(spaceId)}`),
   addBot: (projectId: string, v: { role: Exclude<Role, 'pm'>; name: string; engine: string }) => call<Bot>('POST', `/projects/${enc(projectId)}/bots`, v),

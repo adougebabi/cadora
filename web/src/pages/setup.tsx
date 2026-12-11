@@ -5,6 +5,7 @@ import { CheckCircle2, CircleDashed, Loader2, Plus, RotateCw, Server, XCircle } 
 import { Button } from '@/components/ui/button'
 import { CopyCommand, EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, useTimeAgo } from '@/components/common'
 import { AddBotSheet, engineSpaces } from '@/components/bot/add-bot'
+import { DocsSection } from '@/components/setup/docs-card'
 import { useTeam, useEngines, useProject, useProjectChecks, useProvider, useRecheck, useSpaces, useToggleSpace } from '@/lib/queries'
 import { spaceStateTone } from '@/lib/status'
 import { cn } from '@/lib/utils'
@@ -87,6 +88,8 @@ function SetupBody({ project }: { project: Project }) {
           </ul>
         )}
       </Section>
+
+      {list.length > 0 && <DocsSection projectId={project.id} target={project.targetBranch} />}
 
       <Section
         title={t('onboard.botsTitle')}
