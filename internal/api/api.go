@@ -188,7 +188,22 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		if err := decode(r, &in, 4<<10); err != nil {
 			return nil, err
 		}
-		return s.Store.Decide(r.PathValue("id"), in.Option)
+		d, err := s.Store.Decide(r.PathValue("id"), in.Option)
+		if err != nil {
+			return nil, err
+		}
+		// PM asked this itself: the choice is the person's answer, so PM carries on with it.
+		if d.Kind == "pm" {
+			for _, o := range d.Options {
+				if o.ID == d.Choice {
+					m, err := s.Store.PostUserMessage("pm:"+d.ProjectID, "我选「"+o.Label+"」", "")
+					if err == nil && s.OnUserMessage != nil {
+						s.OnUserMessage(m)
+					}
+				}
+			}
+		}
+		return d, nil
 	})
 	a("GET /api/v1/spaces", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) { return s.Store.Spaces() })
 	a("GET /api/v1/inbox", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) { return s.Store.Inbox() })
