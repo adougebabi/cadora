@@ -59,7 +59,7 @@ func (s *Store) waitReasons(projectID string) map[string]string {
 		spaces[i].free = max(spaces[i].slots-busy, 0)
 	}
 
-	rows, err = tx.Query(`SELECT r.task_id, r.kind, t.deps, t.areas, t.size, r.bot_id, t.last_report, COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,'')
+	rows, err = tx.Query(`SELECT r.task_id, r.kind, t.deps, t.areas, t.size, COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,'')
 		FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id
 		WHERE r.state='queued' AND r.cancel=0 AND (`+runnableTaskState+`) AND t.project_id=?
 			AND NOT EXISTS (SELECT 1 FROM runs r2 WHERE r2.task_id=r.task_id AND r2.state='running')
@@ -67,14 +67,11 @@ func (s *Store) waitReasons(projectID string) map[string]string {
 	if err != nil {
 		return out
 	}
-	type queuedRun struct {
-		task, kind, deps, areas, size, bot, engine, fallback string
-		lastReport                                           string
-	}
+	type queuedRun struct{ task, kind, deps, areas, size, engine, fallback string }
 	var queued []queuedRun
 	for rows.Next() {
 		var q queuedRun
-		rows.Scan(&q.task, &q.kind, &q.deps, &q.areas, &q.size, &q.bot, &q.lastReport, &q.engine, &q.fallback)
+		rows.Scan(&q.task, &q.kind, &q.deps, &q.areas, &q.size, &q.engine, &q.fallback)
 		queued = append(queued, q)
 	}
 	rows.Close()
@@ -99,19 +96,12 @@ func (s *Store) waitReasons(projectID string) map[string]string {
 			out[q.task] = why
 			continue
 		}
-		var session devSession
-		if q.kind == "dev" && q.lastReport != "" {
-			session, _ = previousDevSession(tx, q.task, q.bot)
-			if session.id != "" {
-				q.engine, q.fallback = session.engine, ""
-			}
-		}
 		// Which spaces could take it: allowed for this kind, online, and (for agent runs) with the engine.
 		var allowed, online, withEngine []*spaceInfo
 		limitedUntil := int64(0)
 		for i := range spaces {
 			sp := &spaces[i]
-			if (session.id != "" && session.space != sp.id) || !spaceAllowed(tx, projectID, sp.id, q.kind, st) {
+			if !spaceAllowed(tx, projectID, sp.id, q.kind, st) {
 				continue
 			}
 			allowed = append(allowed, sp)
@@ -128,10 +118,6 @@ func (s *Store) waitReasons(projectID string) map[string]string {
 			if until > 0 && (limitedUntil == 0 || until < limitedUntil) {
 				limitedUntil = until
 			}
-		}
-		if session.id != "" && len(withEngine) == 0 {
-			out[q.task] = "等待原开发会话所在的空间和引擎恢复可用"
-			continue
 		}
 		switch {
 		case len(allowed) == 0:
