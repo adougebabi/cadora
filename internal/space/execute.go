@@ -224,8 +224,15 @@ func (n *Node) prepare(ctx context.Context, spec store.RunSpec, rep *reporter, n
 	} else {
 		// The latest earlier run's worktree is kept for inspection until the control plane says it can go
 		// (see cleanWork); release the task branch from any kept worktree first.
-		releaseBranch(ctx, cache, spec.Repo.Branch)
-		if _, err := git(ctx, cache, "worktree", "add", "-q", "-f", "-B", spec.Repo.Branch, work, base); err != nil {
+		n.releaseBranch(ctx, cache, spec.Repo.Branch)
+		_, err := git(ctx, cache, "worktree", "add", "-q", "-f", "-B", spec.Repo.Branch, work, base)
+		if holder := branchHolder(err); holder != "" && n.dropWorktree(ctx, cache, holder) {
+			// The kept worktree could not let go of the branch (say, a merge or rebase left half done):
+			// this run supersedes it, so it goes and the add is tried once more.
+			rep.log("移除占用任务分支的旧工作区 " + filepath.Base(holder))
+			_, err = git(ctx, cache, "worktree", "add", "-q", "-f", "-B", spec.Repo.Branch, work, base)
+		}
+		if err != nil {
 			return "", "", err
 		}
 	}
@@ -372,18 +379,62 @@ func (r *reporter) loop(ctx context.Context) {
 
 func (r *reporter) stop() { r.once.Do(func() { close(r.done) }) }
 
-// releaseBranch detaches any kept worktree that still has the branch checked out.
-func releaseBranch(ctx context.Context, cache, branch string) {
+// releaseBranch detaches any kept worktree that still has the branch checked out. HEAD is detached with
+// update-ref rather than checkout, which refuses while the worktree has an unresolved merge.
+func (n *Node) releaseBranch(ctx context.Context, cache, branch string) {
 	out := gitOr(ctx, cache, "worktree", "list", "--porcelain")
-	var path string
+	var path, head string
 	for _, line := range strings.Split(out, "\n") {
 		if p, ok := strings.CutPrefix(line, "worktree "); ok {
-			path = p
+			path, head = p, ""
 		}
-		if line == "branch refs/heads/"+branch && path != "" {
-			git(ctx, path, "checkout", "-q", "--detach")
+		if h, ok := strings.CutPrefix(line, "HEAD "); ok {
+			head = h
+		}
+		if line == "branch refs/heads/"+branch && path != "" && head != "" {
+			if _, err := git(ctx, path, "update-ref", "--no-deref", "HEAD", head); err != nil {
+				n.Log.Printf("release branch %s from %s: %v", branch, path, err)
+			}
 		}
 	}
+}
+
+// branchHolder returns the worktree path git names when it refuses to move a branch checked out there.
+func branchHolder(err error) string {
+	if err == nil {
+		return ""
+	}
+	_, rest, ok := strings.Cut(err.Error(), "used by worktree at '")
+	if !ok {
+		return ""
+	}
+	path, _, ok := strings.Cut(rest, "'")
+	if !ok {
+		return ""
+	}
+	return path
+}
+
+// dropWorktree removes a kept worktree of an earlier run so its branch can be used again. Only a direct
+// child of the work root that no run of this space is using goes; it reports whether it went.
+func (n *Node) dropWorktree(ctx context.Context, cache, path string) bool {
+	name := filepath.Base(path)
+	root, _ := filepath.Abs(n.workRoot())
+	if filepath.Clean(path) != filepath.Join(root, name) || n.busy(name) {
+		return false
+	}
+	p := n.workPath(name)
+	if p == "" {
+		return false
+	}
+	if err := os.RemoveAll(p); err != nil {
+		n.Log.Printf("drop worktree %s: %v", name, err)
+		return false
+	}
+	if _, err := git(ctx, cache, "worktree", "prune"); err != nil {
+		n.Log.Printf("git worktree prune in %s: %v", filepath.Base(cache), err)
+	}
+	return true
 }
 
 // runEngine runs the agent and relays its events to the run log; it reports a quota reset time if seen.
