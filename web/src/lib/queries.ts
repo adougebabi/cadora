@@ -4,7 +4,25 @@ import type { Bot, CustomEngine, NewProject, ProjectSettings, ProviderInput, Rol
 
 export const useProjects = () => useQuery({ queryKey: ['projects'], queryFn: api.projects })
 export const useProject = (id: string) => useQuery({ queryKey: ['project', id], queryFn: () => api.project(id) })
+/** A project's bots, deleted ones included (marked), for showing who did past work. */
 export const useBots = (projectId: string) => useQuery({ queryKey: ['bots', projectId], queryFn: () => api.bots(projectId) })
+const onTeam = (list: Bot[]) => list.filter((b) => !b.deleted)
+/** A project's team: the bots that are not deleted. */
+export const useTeam = (projectId: string) => useQuery({ queryKey: ['bots', projectId], queryFn: () => api.bots(projectId), select: onTeam })
+export const useBranches = (projectId: string, enabled: boolean) =>
+  useQuery({ queryKey: ['branches', projectId], queryFn: () => api.branches(projectId), enabled, staleTime: 0 })
+export function useDeleteBot() {
+  const done = useInvalidateAll()
+  return useMutation({ mutationFn: (id: string) => api.deleteBot(id), onSettled: done })
+}
+export function useRestoreBot() {
+  const done = useInvalidateAll()
+  return useMutation({ mutationFn: (id: string) => api.restoreBot(id), onSuccess: done })
+}
+export function useSetTargetBranch(projectId: string) {
+  const done = useInvalidateAll()
+  return useMutation({ mutationFn: (branch: string) => api.setTargetBranch(projectId, branch), onSuccess: done })
+}
 export const useAllBots = () => useQuery({ queryKey: ['bots'], queryFn: api.allBots })
 export const useTasks = (projectId: string) => useQuery({ queryKey: ['tasks', projectId], queryFn: () => api.tasks(projectId) })
 export const useTask = (id: string) => useQuery({ queryKey: ['task', id], queryFn: () => api.task(id) })

@@ -285,6 +285,40 @@ export const api = {
     return { ok: true, reply: 'ok', ms: 400 }
   },
 
+  async deleteBot(id: string) {
+    await wait(600)
+    const b = bot(id)
+    if (!b || b.deleted) throw Object.assign(new Error(`bot ${id} not found`), { status: 404, code: 'NOT_FOUND' })
+    if (b.role === 'pm') throw Object.assign(new Error('产品经理是项目自带的，不能删除'), { status: 400, code: 'INVALID' })
+    const busy = db.tasks.filter((t) => t.botId === id && t.state !== 'done' && t.state !== 'canceled').map((t) => t.id)
+    if (busy.length) throw Object.assign(new Error(`${b.name}还有 ${busy.length} 个进行中的任务（${busy.join('、')}），任务结束后才能删除`), { status: 409, code: 'BOT_BUSY' })
+    b.deleted = true
+    notify()
+  },
+  async restoreBot(id: string) {
+    await wait(200)
+    setBot(id, { deleted: false })
+    notify()
+    return bot(id)
+  },
+  async branches(projectId: string) {
+    await wait(500)
+    const p = db.projects.find((x) => x.id === projectId)
+    const list = ['main', 'master', 'develop', 'release/2.0', 'release/2.1-rc']
+    return { target: p?.targetBranch ?? '', branches: [p?.targetBranch ?? 'main', ...list.filter((b) => b !== p?.targetBranch)], known: true }
+  },
+  async setTargetBranch(projectId: string, branch: string) {
+    await wait(700)
+    const p = db.projects.find((x) => x.id === projectId)!
+    const { branches } = await api.branches(projectId)
+    if (branch === p.targetBranch) throw Object.assign(new Error('这就是当前的目标分支，不需要保存'), { status: 400, code: 'UNCHANGED' })
+    if (!branches.includes(branch)) throw Object.assign(new Error(`仓库里没有找到 ${branch}。先在仓库里建好这个分支，或从上面选一个`), { status: 400, code: 'BRANCH_NOT_FOUND' })
+    for (const t of db.tasks) if (t.projectId === projectId && !t.targetBranch) t.targetBranch = p.targetBranch
+    Object.assign(p, { targetPrev: p.targetBranch, targetChanged: Date.now(), targetBranch: branch })
+    notify()
+    return structuredClone(p)
+  },
+
   async updateBot(id: string, patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine'>>) {
     await wait(150)
     setBot(id, patch)

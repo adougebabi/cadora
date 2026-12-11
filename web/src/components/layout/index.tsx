@@ -138,7 +138,7 @@ function ConversationRow({ c }: { c: Conversation }) {
         ? ({ to: '/p/$pid/pm', params: { pid: c.projectId! } } as const)
         : ({ to: '/p/$pid/group', params: { pid: c.projectId! } } as const)
   const bots = useAllBots()
-  const team = (bots.data ?? []).filter((b) => b.projectId === c.projectId)
+  const team = (bots.data ?? []).filter((b) => b.projectId === c.projectId && !b.deleted)
   const pm = team.find((b) => b.role === 'pm')
   const href = c.kind === 'inbox' ? '/inbox' : `/p/${c.projectId}/${c.kind}`
   const active = path === href

@@ -177,18 +177,18 @@ export function EmptyState({ title, detail, action, icon }: { title: string; det
   )
 }
 
-export function ErrorState({ onRetry }: { onRetry: () => void }) {
+export function ErrorState({ onRetry, title, detail, retry }: { onRetry: () => void; title?: string; detail?: string; retry?: string }) {
   const { t } = useTranslation()
   return (
     <div role="alert" className="flex flex-col items-center px-6 py-14 text-center">
       <div className="mb-3 flex size-12 items-center justify-center rounded-full bg-destructive/12 text-destructive">
         <AlertTriangle className="size-5" />
       </div>
-      <p className="text-[15px] font-medium">{t('state.errorTitle')}</p>
-      <p className="mt-1 max-w-xs text-[13px] text-muted-foreground">{t('state.errorDetail')}</p>
+      <p className="text-[15px] font-medium">{title ?? t('state.errorTitle')}</p>
+      <p className="mt-1 max-w-xs text-[13px] text-muted-foreground">{detail ?? t('state.errorDetail')}</p>
       <Button variant="outline" size="touch" className="mt-4" onClick={onRetry}>
         <RotateCw />
-        {t('state.retry')}
+        {retry ?? t('state.retry')}
       </Button>
     </div>
   )
@@ -202,16 +202,19 @@ export function QueryView<T>({
   isEmpty,
   loading,
   empty,
+  error,
   children,
 }: {
   query: UseQueryResult<T>
   isEmpty?: (data: T) => boolean
   loading?: ReactNode
   empty: ReactNode
+  /** Custom error state; defaults to the generic one. */
+  error?: (retry: () => void) => ReactNode
   children: (data: T) => ReactNode
 }) {
   if (query.isPending) return <>{loading ?? <ListSkeleton />}</>
-  if (query.isError) return <ErrorState onRetry={() => query.refetch()} />
+  if (query.isError) return <>{error ? error(() => query.refetch()) : <ErrorState onRetry={() => query.refetch()} />}</>
   const data = query.data
   const blank = data == null || (Array.isArray(data) && data.length === 0) || (isEmpty?.(data) ?? false)
   if (blank) return <>{empty}</>

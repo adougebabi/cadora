@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { Segmented } from '@/components/common'
-import { useAddBot, useBots, useEngines, useSpaces } from '@/lib/queries'
+import { useAddBot, useTeam, useEngines, useSpaces } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import type { EngineChoice, Role } from '@/lib/types'
 
@@ -20,7 +20,7 @@ export function AddBotSheet({ projectId, open, onOpenChange }: { projectId: stri
   const { t } = useTranslation()
   const engines = useEngines()
   const spaces = useSpaces()
-  const bots = useBots(projectId)
+  const bots = useTeam(projectId)
   const add = useAddBot(projectId)
   const [role, setRole] = useState<BotRole>('dev')
   const [name, setName] = useState('')

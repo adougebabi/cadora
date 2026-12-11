@@ -8,7 +8,7 @@ import { AvatarStack } from '@/components/bot'
 import { TaskBoard } from '@/components/task'
 import { NewTaskButton } from '@/components/task/new-task'
 import { ActivityBar, Composer, MessageList } from '@/components/chat'
-import { useBots, useMarkRead, useMessages, useProject, useTasks } from '@/lib/queries'
+import { useBots, useTeam, useMarkRead, useMessages, useProject, useTasks } from '@/lib/queries'
 import { useUi } from '@/store/ui'
 
 /**
@@ -19,7 +19,8 @@ export default function GroupPage() {
   const { t } = useTranslation()
   const { pid } = useParams({ from: '/p/$pid/group' })
   const project = useProject(pid)
-  const bots = useBots(pid)
+  const bots = useTeam(pid)
+  const onRecord = useBots(pid)
   const tasks = useTasks(pid)
   const timeline = useMessages(`group:${pid}`)
   // The open tab lives in the URL, so a refresh or a shared link keeps it (ui-spec I-18).
@@ -106,7 +107,7 @@ export default function GroupPage() {
             />
           }
         >
-          {(list) => <TaskBoard tasks={list} bots={bots.data ?? []} />}
+          {(list) => <TaskBoard tasks={list} bots={onRecord.data ?? []} />}
         </QueryView>
         </div>
       )}

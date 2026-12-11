@@ -5,7 +5,7 @@ import { CheckCircle2, CircleDashed, Loader2, Plus, RotateCw, Server, XCircle } 
 import { Button } from '@/components/ui/button'
 import { CopyCommand, EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, useTimeAgo } from '@/components/common'
 import { AddBotSheet, engineSpaces } from '@/components/bot/add-bot'
-import { useBots, useEngines, useProject, useProjectChecks, useProvider, useRecheck, useSpaces, useToggleSpace } from '@/lib/queries'
+import { useTeam, useEngines, useProject, useProjectChecks, useProvider, useRecheck, useSpaces, useToggleSpace } from '@/lib/queries'
 import { spaceStateTone } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import type { CheckKey, Project, ProjectCheck } from '@/lib/types'
@@ -60,7 +60,7 @@ export default function SetupPage() {
 function SetupBody({ project }: { project: Project }) {
   const { t } = useTranslation()
   const checks = useProjectChecks(project.id)
-  const bots = useBots(project.id)
+  const bots = useTeam(project.id)
   const engines = useEngines()
   const provider = useProvider()
   const [adding, setAdding] = useState(false)
