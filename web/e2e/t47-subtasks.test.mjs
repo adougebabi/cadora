@@ -18,8 +18,8 @@ const tasks = [
 ]
 
 test('C3: folded sub-tasks never get their own card in any lane', () => {
-  assert.deepEqual(laneTasks(tasks, 'ready').map((t) => t.id), ['T-1', 'T-5', 'T-6'])
-  assert.deepEqual(laneTasks(tasks, 'running').map((t) => t.id), [])
+  assert.deepEqual(laneTasks(tasks, 'todo').map((t) => t.id), ['T-1', 'T-5', 'T-6'])
+  assert.deepEqual(laneTasks(tasks, 'doing').map((t) => t.id), [])
   assert.deepEqual(doneTasks(tasks).map((t) => t.id), [])
 })
 
@@ -35,16 +35,17 @@ test('C1/C4: progress counts done over total, canceled left out', () => {
 })
 
 test('C2: detail groups follow the board lanes', () => {
-  assert.equal(subtaskGroup('developing'), 'running')
-  assert.equal(subtaskGroup('parked'), 'ready')
+  assert.equal(subtaskGroup('developing'), 'doing')
+  assert.equal(subtaskGroup('parked'), 'todo')
+  assert.equal(subtaskGroup('awaiting_approval'), 'design')
   assert.equal(subtaskGroup('awaiting_merge'), 'merge')
   assert.equal(subtaskGroup('done'), 'done')
   assert.equal(subtaskGroup('canceled'), 'canceled')
 })
 
 test('drag positions use the visible (folded) lane', () => {
-  // Dropping T-5 at the top of the visible ready lane puts it first in the project queue.
-  assert.deepEqual(computeMovePayload(tasks, 'ready', 'T-5', 0), { top: true })
+  // Dropping T-5 at the top of the visible todo lane puts it first in the project queue.
+  assert.deepEqual(computeMovePayload(tasks, 'todo', 'T-5', 0), { top: true })
   // Dropping T-1 below T-5 (visible index 1) puts it before T-6.
-  assert.deepEqual(computeMovePayload(tasks, 'ready', 'T-1', 1), { position: 4 })
+  assert.deepEqual(computeMovePayload(tasks, 'todo', 'T-1', 1), { position: 4 })
 })

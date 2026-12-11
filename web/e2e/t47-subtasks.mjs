@@ -62,7 +62,7 @@ for (const width of [375, 768]) {
   const section = page.locator('[data-subtask-section]')
   await section.waitFor()
   const groups = await section.locator('[data-subtask-group]').evaluateAll((els) => els.map((e) => e.dataset.subtaskGroup))
-  check(groups.join(',') === 'running,ready,done', `C2: groups ${groups.join(',')}`)
+  check(groups.join(',') === 'doing,todo,done', `C2: groups ${groups.join(',')}`)
   const ids = await section.locator('a[data-subtask-id]').evaluateAll((els) => els.map((e) => e.dataset.subtaskId))
   check(ids.length === 3 && ['T-23', 'T-17', 'T-25'].every((id) => ids.includes(id)), 'C2: all 3 sub-tasks listed')
   check((await section.textContent()).includes('正在开发') || (await section.textContent()).includes('开发中'), 'C2: rows show each state')

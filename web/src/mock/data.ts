@@ -125,7 +125,7 @@ export const tasks: Task[] = [
     deps: [], reworkCount: 0, updatedAt: min(18), prototypeId: 'P-9', milestone: '12 月第二周', flags: [],
   },
   {
-    id: 'T-28', projectId: 'cc', kind: 'design', title: '设置页分组和搜索', state: 'designing', botId: 'cc-design-1',
+    id: 'T-34', projectId: 'cc', kind: 'design', title: '设置页分组和搜索', state: 'designing', botId: 'cc-design-1',
     priority: 'low', size: 'medium', queuePos: 10,
     summary: '正在画设置页分组和搜索框两个方案',
     criteria: [{ id: 'C1', text: '当设置项超过 10 个时，应按分组展示并可搜索' }],
