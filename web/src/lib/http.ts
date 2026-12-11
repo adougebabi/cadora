@@ -77,6 +77,7 @@ export const httpApi = {
   saveEngine: (v: CustomEngine) => call<CustomEngine>('PUT', `/engines/${enc(v.key)}`, v),
   deleteEngine: (key: string) => call('DELETE', `/engines/${enc(key)}`),
   deleteSpace: (id: string) => call('DELETE', `/spaces/${enc(id)}`),
+  setSlots: (id: string, slots: number) => call<Space>('PATCH', `/spaces/${enc(id)}`, { slots }),
   saveProvider: (v: ProviderInput) => call<ProviderSettings>('PUT', '/provider', v),
   testProvider: (v: ProviderInput) => call<ProviderTest>('POST', '/provider/test', v),
   deleteBot: (id: string) => call('DELETE', `/bots/${enc(id)}`),

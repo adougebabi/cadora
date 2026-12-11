@@ -190,18 +190,21 @@ func (s *Store) Runs(taskID string) ([]model.Run, error) {
 // ---------- spaces ----------
 
 func (s *Store) Spaces() ([]model.Space, error) {
-	rows, err := s.db.Query("SELECT id,name,state,last_seen,labels,slots,cpu,memory FROM spaces ORDER BY name")
+	rows, err := s.db.Query("SELECT id,name,state,last_seen,labels,slots,cpu,memory,detected FROM spaces ORDER BY name")
 	if err != nil {
 		return nil, err
 	}
 	out := []model.Space{}
 	for rows.Next() {
 		var sp model.Space
-		var labels string
-		if err := rows.Scan(&sp.ID, &sp.Name, &sp.State, &sp.LastSeen, &labels, &sp.Slots, &sp.CPU, &sp.Memory); err != nil {
+		var labels, detected string
+		if err := rows.Scan(&sp.ID, &sp.Name, &sp.State, &sp.LastSeen, &labels, &sp.Slots, &sp.CPU, &sp.Memory, &detected); err != nil {
 			rows.Close()
 			return nil, err
 		}
+		var det Detected
+		decodeJSON(detected, &det)
+		sp.MaxSlots, sp.RecommendedSlots = SlotLimits(det)
 		sp.Labels, sp.Engines, sp.Projects = []string{}, []model.EngineState{}, []string{}
 		decodeJSON(labels, &sp.Labels)
 		out = append(out, sp)

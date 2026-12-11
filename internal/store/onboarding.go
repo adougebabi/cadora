@@ -440,3 +440,60 @@ func (s *Store) DeleteSpace(id string) error {
 	}
 	return s.Sweep()
 }
+
+// MaxSlotsAny is the most slots any space may have.
+const MaxSlotsAny = 16
+
+// SlotLimits: at most one slot per CPU core (and 16); recommended half the cores or one per 4 GB of memory,
+// whichever is fewer — a run is an agent plus builds, tests and sometimes a browser. At least 1.
+func SlotLimits(d Detected) (maxSlots, recommended int) {
+	maxSlots = MaxSlotsAny
+	if d.CPUs > 0 {
+		maxSlots = min(d.CPUs, MaxSlotsAny)
+	}
+	recommended = maxSlots
+	if d.CPUs > 0 {
+		recommended = d.CPUs / 2
+	}
+	if d.MemoryM > 0 {
+		recommended = min(recommended, int(d.MemoryM/4096))
+	}
+	return maxSlots, max(1, min(recommended, maxSlots))
+}
+
+// SetSlots changes how many runs a space takes at once. The space hears it at its next hello.
+func (s *Store) SetSlots(spaceID string, slots int) (*model.Space, error) {
+	var detected string
+	err := s.db.QueryRow("SELECT detected FROM spaces WHERE id=?", spaceID).Scan(&detected)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, notFound("space", spaceID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	var det Detected
+	decodeJSON(detected, &det)
+	maxSlots, _ := SlotLimits(det)
+	if slots < 1 || slots > maxSlots {
+		if det.CPUs > 0 && slots > det.CPUs {
+			return nil, fail(400, "SLOTS", "slots can be 1 to %d: this space has %d CPU cores", maxSlots, det.CPUs)
+		}
+		return nil, fail(400, "SLOTS", "slots can be 1 to %d", maxSlots)
+	}
+	if err := s.write([]string{TopicSpaces}, func(tx *sql.Tx) error {
+		_, err := tx.Exec("UPDATE spaces SET slots=? WHERE id=?", slots, spaceID)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	list, err := s.Spaces()
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		if list[i].ID == spaceID {
+			return &list[i], nil
+		}
+	}
+	return nil, notFound("space", spaceID)
+}

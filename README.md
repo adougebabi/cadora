@@ -52,4 +52,4 @@ VITE_DATA=mock pnpm build                # standalone demo on mock data, no serv
 node scripts/gen-demo-seed.mjs           # after editing web/src/mock/data.ts: regenerate the server's demo seed
 ```
 
-Browser checks (with `pnpm preview --port 4917` or a running server): `web/e2e/screens.mjs`, `web/e2e/flow.mjs` (mock build), `web/e2e/real.mjs` (real server with the demo seed), `web/e2e/knowledge.mjs` (knowledge proposal through merge, real space), `web/e2e/pwa.mjs` (installable, offline shell), `web/e2e/onboarding.mjs` (new project, access checks, custom engine, bot, delete a space; empty server with one running space).
+Browser checks (with `pnpm preview --port 4917` or a running server): `web/e2e/screens.mjs`, `web/e2e/flow.mjs` (mock build), `web/e2e/real.mjs` (real server with the demo seed), `web/e2e/knowledge.mjs` (knowledge proposal through merge, real space), `web/e2e/pwa.mjs` (installable, offline shell), `web/e2e/onboarding.mjs` (new project, access checks, custom engine, bot, delete a space; empty server with one running space), `web/e2e/slots.mjs` (change a space's slots).

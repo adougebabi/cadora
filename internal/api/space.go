@@ -259,6 +259,15 @@ func (s *Server) webSpaceRoutes(a func(string, handler)) {
 	a("DELETE /api/v1/engines/{key}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return ok(s.Store.DeleteCustomEngine(r.PathValue("key")))
 	})
+	a("PATCH /api/v1/spaces/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		var in struct {
+			Slots int `json:"slots"`
+		}
+		if err := decode(r, &in, 1<<10); err != nil {
+			return nil, err
+		}
+		return s.Store.SetSlots(r.PathValue("id"), in.Slots)
+	})
 	a("DELETE /api/v1/spaces/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return ok(s.Store.DeleteSpace(r.PathValue("id")))
 	})

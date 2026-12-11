@@ -149,6 +149,9 @@ func (s *Store) JoinSpace(invite, name string, slots int, labels []string, det D
 	if slots < 1 || slots > 16 {
 		return "", "", fail(400, "INVALID", "slots must be 1 to 16")
 	}
+	if maxSlots, _ := SlotLimits(det); slots > maxSlots {
+		slots = maxSlots // no more than its CPU cores
+	}
 	token = RandomSecret("spc_")
 	err = s.write([]string{TopicSpaces}, func(tx *sql.Tx) error {
 		var expires int64
@@ -275,6 +278,8 @@ type HelloReply struct {
 	Checks []CheckWant `json:"checks"`
 	// Engines defined in the app; the space offers those whose program is installed.
 	Engines []engine.CustomDef `json:"engines"`
+	// Slots: how many runs it takes at once (set on the Spaces page).
+	Slots int `json:"slots"`
 }
 
 // Hello marks a space online, updates what it can do, and says what else it should do.
@@ -282,6 +287,7 @@ func (s *Store) Hello(spaceID, version string, det Detected, running []string) (
 	var kill []string
 	var wants []KnowledgeWant
 	var checks []CheckWant
+	var slots int
 	err := s.write([]string{TopicSpaces}, func(tx *sql.Tx) error {
 		now := s.now()
 		if _, err := tx.Exec("UPDATE spaces SET state='online', last_seen=?, version=?, detected=?, cpu=?, memory=? WHERE id=?",
@@ -297,12 +303,13 @@ func (s *Store) Hello(spaceID, version string, det Detected, running []string) (
 		}
 		wants = knowledgeWants(tx, spaceID, now)
 		checks = checkWants(tx, spaceID, now)
+		tx.QueryRow("SELECT slots FROM spaces WHERE id=?", spaceID).Scan(&slots)
 		return syncEngines(tx, spaceID, det, now)
 	})
 	if kill == nil {
 		kill = []string{}
 	}
-	return HelloReply{Kill: kill, Knowledge: wants, Checks: checks, Engines: s.CustomEngines()}, err
+	return HelloReply{Kill: kill, Knowledge: wants, Checks: checks, Engines: s.CustomEngines(), Slots: slots}, err
 }
 
 func (s *Store) touchSpace(tx *sql.Tx, spaceID string) error {

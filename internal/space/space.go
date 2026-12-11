@@ -141,6 +141,10 @@ type Node struct {
 	checking map[string]bool        // projects being checked now
 	custom   []engine.CustomDef     // engines defined in the app (from hello)
 	gone     chan struct{}          // closed when the control plane no longer knows this space
+	slots    int                    // how many runs at once (from the control plane)
+	workers  map[int]bool           // worker indexes that are running
+	runCtx   context.Context
+	wg       sync.WaitGroup
 	goneOnce sync.Once
 	base     *baselineCache
 }
@@ -254,6 +258,7 @@ func (n *Node) hello(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	n.setSlots(out.Slots)
 	n.mu.Lock()
 	changed := !equalDefs(n.custom, out.Engines)
 	n.custom = out.Engines
@@ -308,20 +313,20 @@ func (n *Node) Run(ctx context.Context) error {
 	n.gone = make(chan struct{})
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
+	n.mu.Lock()
+	n.workers, n.runCtx = map[int]bool{}, ctx
+	if n.slots == 0 {
+		n.slots = max(1, n.Cfg.Slots)
+	}
+	n.mu.Unlock()
 	if err := n.hello(ctx); errors.Is(err, ErrRemoved) {
 		return err
 	} else if err != nil {
 		return fmt.Errorf("cannot reach the control plane: %w", err)
 	}
-	n.Log.Printf("space %s connected to %s (%d slot(s))", n.Cfg.SpaceID, n.Cfg.Server, n.Cfg.Slots)
-	var wg sync.WaitGroup
-	for i := 0; i < max(1, n.Cfg.Slots); i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			n.worker(ctx)
-		}()
-	}
+	n.Log.Printf("space %s connected to %s (%d slot(s))", n.Cfg.SpaceID, n.Cfg.Server, n.Slots())
+	n.ensureWorkers()
+	wg := &n.wg
 	tick := time.NewTicker(HelloEvery)
 	defer tick.Stop()
 	for {
@@ -347,9 +352,63 @@ func (n *Node) Run(ctx context.Context) error {
 	}
 }
 
-func (n *Node) worker(ctx context.Context) {
+// Slots is how many runs this space takes at once now.
+func (n *Node) Slots() int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.slots
+}
+
+// setSlots applies the slot count from the control plane: more workers start at once; extra ones stop
+// after the run they are on.
+func (n *Node) setSlots(slots int) {
+	if slots < 1 {
+		return
+	}
+	n.mu.Lock()
+	changed := n.slots != 0 && n.slots != slots
+	n.slots = slots
+	n.mu.Unlock()
+	if changed {
+		n.Log.Printf("slots: %d", slots)
+	}
+	n.ensureWorkers()
+}
+
+// ensureWorkers starts a worker for every slot that has none (after Run has started).
+func (n *Node) ensureWorkers() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.workers == nil || n.runCtx == nil || n.runCtx.Err() != nil {
+		return
+	}
+	for i := 0; i < n.slots; i++ {
+		if n.workers[i] {
+			continue
+		}
+		n.workers[i] = true
+		n.wg.Add(1)
+		go func(i int) {
+			defer n.wg.Done()
+			n.worker(n.runCtx, i)
+		}(i)
+	}
+}
+
+// keepWorking: worker i stops when the slots went below it.
+func (n *Node) keepWorking(i int) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if i < n.slots {
+		return true
+	}
+	delete(n.workers, i)
+	return false
+}
+
+func (n *Node) worker(ctx context.Context, i int) {
 	backoff := time.Second
-	for ctx.Err() == nil {
+	for ctx.Err() == nil && n.keepWorking(i) {
 		var spec store.RunSpec
 		code, err := n.call(ctx, "POST", "/next", nil, &spec)
 		if code == http.StatusUnauthorized {

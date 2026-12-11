@@ -109,17 +109,21 @@ type EngineState struct {
 }
 
 type Space struct {
-	ID        string        `json:"id"`
-	Name      string        `json:"name"`
-	State     string        `json:"state"`
-	LastSeen  int64         `json:"lastSeen"`
-	Labels    []string      `json:"labels"`
-	Slots     int           `json:"slots"`
-	SlotsUsed int           `json:"slotsUsed"`
-	CPU       string        `json:"cpu"`
-	Memory    string        `json:"memory"`
-	Engines   []EngineState `json:"engines"`
-	Projects  []string      `json:"projects"`
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	State     string   `json:"state"`
+	LastSeen  int64    `json:"lastSeen"`
+	Labels    []string `json:"labels"`
+	Slots     int      `json:"slots"`
+	SlotsUsed int      `json:"slotsUsed"`
+	// MaxSlots is the most slots it may have (its CPU cores, at most 16); RecommendedSlots what suits its
+	// cores and memory.
+	MaxSlots         int           `json:"maxSlots"`
+	RecommendedSlots int           `json:"recommendedSlots"`
+	CPU              string        `json:"cpu"`
+	Memory           string        `json:"memory"`
+	Engines          []EngineState `json:"engines"`
+	Projects         []string      `json:"projects"`
 }
 
 type Action struct {

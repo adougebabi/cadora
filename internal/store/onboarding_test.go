@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"cadora/internal/engine"
@@ -85,5 +86,50 @@ func TestSwitchEngineAndRetryQueued(t *testing.T) {
 	}
 	if _, err := s.UpdateBot("demo-dev-1", store.BotPatch{Fallback: &gem}); err != nil {
 		t.Fatalf("custom fallback: %v", err)
+	}
+}
+
+func TestSlotLimits(t *testing.T) {
+	for _, c := range []struct {
+		det       store.Detected
+		max, reco int
+	}{
+		{store.Detected{CPUs: 4, MemoryM: 8192}, 4, 2},
+		{store.Detected{CPUs: 8, MemoryM: 32768}, 8, 4},
+		{store.Detected{CPUs: 4, MemoryM: 23552}, 4, 2},
+		{store.Detected{CPUs: 2, MemoryM: 2048}, 2, 1},
+		{store.Detected{CPUs: 64, MemoryM: 262144}, 16, 16},
+		{store.Detected{}, 16, 16},
+	} {
+		if m, r := store.SlotLimits(c.det); m != c.max || r != c.reco {
+			t.Errorf("%+v: max %d reco %d, want %d %d", c.det, m, r, c.max, c.reco)
+		}
+	}
+}
+
+// Slots are set from the app within the space's limits and reach the space with its next hello.
+func TestSetSlots(t *testing.T) {
+	s, _, sp, _ := spaceSetup(t) // 4 CPUs, 8 GB
+	got, err := s.SetSlots(sp, 3)
+	if err != nil || got.Slots != 3 || got.MaxSlots != 4 || got.RecommendedSlots != 2 {
+		t.Fatalf("set 3: %+v %v", got, err)
+	}
+	reply, err := s.Hello(sp, "dev", store.Detected{OS: "linux", CPUs: 4, MemoryM: 8192, Engines: []string{"claude"}}, nil)
+	if err != nil || reply.Slots != 3 {
+		t.Fatalf("hello slots = %d %v", reply.Slots, err)
+	}
+	for _, bad := range []int{0, -1, 5, 17} {
+		if _, err := s.SetSlots(sp, bad); err == nil {
+			t.Errorf("accepted %d slots", bad)
+		} else if !strings.Contains(err.Error(), "1 to 4") {
+			t.Errorf("%d: message does not give the range: %v", bad, err)
+		}
+	}
+	list, _ := s.Spaces()
+	if list[0].Slots != 3 {
+		t.Fatalf("a rejected change altered the slots: %d", list[0].Slots)
+	}
+	if _, err := s.SetSlots("nope", 1); err == nil {
+		t.Fatal("unknown space")
 	}
 }

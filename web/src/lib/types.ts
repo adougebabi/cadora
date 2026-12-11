@@ -129,6 +129,10 @@ export interface Space {
   labels: string[]
   slots: number
   slotsUsed: number
+  /** At most one slot per CPU core (and 16). */
+  maxSlots?: number
+  /** What suits its cores and memory: half the cores, or one per 4 GB, whichever is fewer. */
+  recommendedSlots?: number
   cpu: string
   memory: string
   engines: { name: string; state: 'ok' | 'limited' | 'missing'; until?: number; utilization?: number }[]
