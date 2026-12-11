@@ -239,20 +239,20 @@ func (s *Store) SaveSettings(projectID string, patch json.RawMessage) (*model.Pr
 //	cancel — stop all its runs and cancel the task
 //	approve — design prototypes (awaiting_approval)
 func (s *Store) TaskAction(id, action string) (*model.Task, error) {
-	t, err := s.Task(id)
-	if err != nil {
-		return nil, err
-	}
-	if t.State == "done" || t.State == "canceled" {
-		return nil, fail(409, "STATE", "%s is already finished", id)
-	}
-	need := func(states ...string) error {
-		if !contains(states, t.State) {
-			return fail(409, "STATE", "%s is %s; %s is not possible now", id, t.State, action)
+	err := s.write([]string{TopicTasks, TopicMessages, TopicInbox, TopicBots}, func(tx *sql.Tx) error {
+		t, err := taskTx(tx, id)
+		if err != nil {
+			return err
 		}
-		return nil
-	}
-	err = s.write([]string{TopicTasks, TopicMessages, TopicInbox, TopicBots}, func(tx *sql.Tx) error {
+		if t.State == "done" || t.State == "canceled" {
+			return fail(409, "STATE", "%s is already finished", id)
+		}
+		need := func(states ...string) error {
+			if !contains(states, t.State) {
+				return fail(409, "STATE", "%s is %s; %s is not possible now", id, t.State, action)
+			}
+			return nil
+		}
 		now := s.now()
 		p, err := projectTx(tx, t.ProjectID)
 		if err != nil {
@@ -273,7 +273,9 @@ func (s *Store) TaskAction(id, action string) (*model.Task, error) {
 			if err := need("verifying", "awaiting_merge", "parked"); err != nil {
 				return err
 			}
-			cancelActive(tx, now, id)
+			if err := cancelActive(tx, now, id); err != nil {
+				return err
+			}
 			count := t.ReworkCount + 1
 			report := "你看过之后打回了，请按验收标准重新检查并修改。"
 			tx.Exec("UPDATE tasks SET state='ready', rework_count=?, last_report=?, parked_reason='', updated=? WHERE id=?", count, report, now, id)
@@ -288,11 +290,11 @@ func (s *Store) TaskAction(id, action string) (*model.Task, error) {
 			if err := need("ready", "designing", "developing", "verifying", "parked", "awaiting_approval", "awaiting_merge"); err != nil {
 				return err
 			}
-			cancelActive(tx, now, id)
-			tx.Exec("UPDATE runs SET state='canceled', ended=? WHERE task_id=? AND state='suspended'", now, id)
+			if err := cancelActive(tx, now, id); err != nil {
+				return err
+			}
 			closeDecisions(tx, id)
 			tx.Exec("UPDATE tasks SET state='paused', paused_from=?, parked_reason='', updated=? WHERE id=?", t.State, now, id)
-			tx.Exec("UPDATE bots SET status='idle', activity='', current_task_id='' WHERE current_task_id=?", id)
 			return f.event(id + " 已暂停")
 		case "resume":
 			if err := need("paused"); err != nil {
@@ -311,6 +313,9 @@ func (s *Store) TaskAction(id, action string) (*model.Task, error) {
 			}
 			return f.event(id + " 继续，重新排队")
 		case "retry":
+			if err := need("ready", "designing", "developing", "verifying", "integrating", "parked"); err != nil {
+				return err
+			}
 			var running int
 			tx.QueryRow("SELECT COUNT(*) FROM runs WHERE task_id=? AND state='running'", id).Scan(&running)
 			if running > 0 {
@@ -324,7 +329,9 @@ func (s *Store) TaskAction(id, action string) (*model.Task, error) {
 			if err := need("verifying"); err != nil {
 				return err
 			}
-			cancelActive(tx, now, id)
+			if err := cancelActive(tx, now, id); err != nil {
+				return err
+			}
 			recordCalibration(tx, now, id, "skip_verify")
 			tx.Exec("UPDATE tasks SET state='awaiting_merge', updated=? WHERE id=?", now, id)
 			if err := f.debt("跳过了验收，合并前没有自动检查"); err != nil {
@@ -332,10 +339,11 @@ func (s *Store) TaskAction(id, action string) (*model.Task, error) {
 			}
 			return f.event(id + " 跳过验收，等你合并")
 		case "cancel":
-			cancelActive(tx, now, id)
+			if err := cancelActive(tx, now, id); err != nil {
+				return err
+			}
 			closeDecisions(tx, id)
 			tx.Exec("UPDATE tasks SET state='canceled', parked_reason='', updated=? WHERE id=?", now, id)
-			tx.Exec("UPDATE bots SET status='idle', activity='', current_task_id='' WHERE current_task_id=?", id)
 			return f.event(id + " 已取消")
 		case "approve":
 			if err := need("awaiting_approval"); err != nil {
@@ -357,17 +365,20 @@ func hasActive(tx *sql.Tx, taskID string) bool {
 	return n > 0
 }
 
-// cancelActive drops queued runs and asks spaces to stop running ones.
-func cancelActive(tx *sql.Tx, now int64, taskID string) {
-	tx.Exec("UPDATE runs SET state='canceled', ended=? WHERE task_id=? AND state='queued'", now, taskID)
-	tx.Exec("UPDATE runs SET cancel=1 WHERE task_id=? AND state='running'", taskID)
+// cancelActive releases the slot immediately. The space stops the run on its next report or hello.
+func cancelActive(tx *sql.Tx, now int64, taskID string) error {
+	if _, err := tx.Exec("UPDATE runs SET state='canceled', cancel=1, ended=?, summary='已取消' WHERE task_id=? AND state IN ('queued','running','suspended')", now, taskID); err != nil {
+		return err
+	}
+	_, err := tx.Exec("UPDATE bots SET status='idle', activity='', current_task_id='' WHERE current_task_id=?", taskID)
+	return err
 }
 
 // requeueStep queues the task's last step again (dev when it never ran), replacing a run that has waited
 // in the queue (lost and requeued, or waiting for an engine).
 func requeueStep(tx *sql.Tx, now int64, t *model.Task) error {
 	id := t.ID
-	tx.Exec("UPDATE runs SET state='canceled', ended=?, summary='已重新排队' WHERE task_id=? AND state='queued'", now, id)
+	tx.Exec("UPDATE runs SET state='canceled', ended=?, summary='已重新排队' WHERE task_id=? AND state IN ('queued','suspended')", now, id)
 	kind, bot := "dev", t.BotID
 	var lastKind, lastBot string
 	if tx.QueryRow("SELECT kind, bot_id FROM runs WHERE task_id=? ORDER BY created DESC, id DESC LIMIT 1", id).Scan(&lastKind, &lastBot) == nil && lastKind != "" {

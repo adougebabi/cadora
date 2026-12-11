@@ -102,7 +102,7 @@ func TestRunEventsResultAndCancel(t *testing.T) {
 		t.Fatalf("result card = %+v", last)
 	}
 
-	t2, _ := s.CreateTask("demo", store.NewTask{Title: "Another", Brief: "", Bot: "demo-dev-1"})
+	s.CreateTask("demo", store.NewTask{Title: "Another", Brief: "", Bot: "demo-dev-1"})
 	spec2, _ := s.NextRun(sp)
 	if err := s.CancelRun(spec2.RunID); err != nil {
 		t.Fatal(err)
@@ -110,7 +110,18 @@ func TestRunEventsResultAndCancel(t *testing.T) {
 	if cancel, _ := s.RunEvents(sp, spec2.RunID, nil); !cancel {
 		t.Fatal("space must be told to cancel")
 	}
-	_ = t2
+	if err := s.FinishRun(sp, spec2.RunID, store.RunResult{Outcome: "succeeded", NoRecipe: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Task(spec2.TaskID); got.State != "parked" {
+		t.Fatalf("canceled run advanced task to %s", got.State)
+	}
+	if _, err := s.TaskAction(spec2.TaskID, "retry"); err != nil {
+		t.Fatal(err)
+	}
+	if next, err := s.NextRun(sp); err != nil || next == nil || next.TaskID != spec2.TaskID || next.RunID == spec2.RunID {
+		t.Fatalf("retry must get a fresh run: %+v %v", next, err)
+	}
 }
 
 func TestQuotaSuspendsAndResumes(t *testing.T) {

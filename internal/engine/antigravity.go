@@ -22,6 +22,9 @@ func (Antigravity) Available() bool { return installed("agy") }
 
 func (Antigravity) Args(inv Invocation) []string {
 	args := []string{"-p", inv.Prompt, "--output-format", "stream-json", "--dangerously-skip-permissions"}
+	if inv.SessionID != "" {
+		args = append(args, "--conversation", inv.SessionID)
+	}
 	if inv.Model != "" {
 		args = append(args, "--model", inv.Model) // a slug from `agy models`
 	}

@@ -15,14 +15,15 @@ import (
 	"time"
 )
 
-// Invocation is one agent session: a fresh session per task run.
+// Invocation is one turn of a new or existing agent session.
 type Invocation struct {
-	Dir     string            // working directory (the run's worktree)
-	Prompt  string            // the rendered brief
-	Model   string            // optional model override
-	Command string            // script engine only: shell command to run
-	Env     map[string]string // extra environment (secrets granted to this run)
-	Limits  Limits
+	SessionID string            // resume this exact session when set
+	Dir       string            // working directory (the run's worktree)
+	Prompt    string            // the rendered brief
+	Model     string            // optional model override
+	Command   string            // script engine only: shell command to run
+	Env       map[string]string // extra environment (secrets granted to this run)
+	Limits    Limits
 }
 
 type Limits struct {

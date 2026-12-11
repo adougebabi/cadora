@@ -70,6 +70,7 @@ type RepoSpec struct {
 }
 
 type EngineSpec struct {
+	SessionID  string            `json:"sessionId,omitempty"`
 	Key        string            `json:"key"`
 	Custom     *engine.CustomDef `json:"custom,omitempty"` // an engine defined in the app (any CLI)
 	Model      string            `json:"model,omitempty"`
@@ -105,6 +106,7 @@ type RunEvent struct {
 
 // RunResult is a space's final report on a run.
 type RunResult struct {
+	SessionID    string  `json:"sessionId,omitempty"`
 	Outcome      string  `json:"outcome"` // succeeded, failed, quota
 	Summary      string  `json:"summary"`
 	Commits      int     `json:"commits"`
@@ -360,9 +362,10 @@ func (s *Store) StaleWork(names []string, reuse map[string]string) ([]string, er
 			continue
 		}
 		if !baseline {
-			// The latest dev run that got going (a queued rework has not taken the directory over yet).
+			// Keep the previous dev workspace while the next run is still taking it over.
 			var dev string
-			err := s.db.QueryRow("SELECT id FROM runs WHERE task_id=? AND kind='dev' AND state<>'queued' ORDER BY created DESC, rowid DESC LIMIT 1", taskID).Scan(&dev)
+			err := s.db.QueryRow(`SELECT id FROM runs WHERE task_id=? AND kind='dev'
+				AND state NOT IN ('queued','running','canceled','lost') ORDER BY created DESC, rowid DESC LIMIT 1`, taskID).Scan(&dev)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return nil, err
 			}
@@ -590,6 +593,19 @@ func queueRun(tx *sql.Tx, now int64, taskID, kind, botID string, attempt int) er
 
 // ---------- taking work ----------
 
+var runTaskStates = map[string]string{
+	"dev": "developing", "design": "designing", "knowledge": "developing", "verify": "verifying", "integrate": "integrating",
+}
+
+// runnableTaskState uses the run (r) and task (t) aliases in scheduler queries.
+const runnableTaskState = `CASE r.kind
+	WHEN 'dev' THEN t.state IN ('ready','developing')
+	WHEN 'design' THEN t.state IN ('ready','designing')
+	WHEN 'knowledge' THEN t.state IN ('ready','developing')
+	WHEN 'verify' THEN t.state='verifying'
+	WHEN 'integrate' THEN t.state='integrating'
+	ELSE 0 END`
+
 // NextRun hands the first suitable queued run to a space, or returns nil when there is nothing for it.
 // Order: merges, then verifications, then reworks, then new dev/design work (runClassCol); within each,
 // task queue order, then oldest first.
@@ -618,19 +634,21 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			runID, taskID, kind, botID, projectID, title, brief, branch, criteria, deps, areas, lastReport, checks, prototypeID string
 			botName, engine, engineKey, fallback, model, repo, target, settings                                                 string
 			size                                                                                                                string
-			attempt                                                                                                             int
+			reworkCount, attempt                                                                                                int
 		}
-		rows, err := tx.Query(`SELECT r.id, r.task_id, r.kind, r.bot_id, r.attempt, t.project_id, t.title, t.brief, t.branch, t.criteria, t.deps, t.areas, t.last_report, t.checks, t.prototype_id, t.size,
+		rows, err := tx.Query(`SELECT r.id, r.task_id, r.kind, r.bot_id, r.attempt, t.project_id, t.title, t.brief, t.branch, t.criteria, t.deps, t.areas, t.last_report, t.checks, t.prototype_id, t.size, t.rework_count,
 				COALESCE(b.name,''), COALESCE(b.engine,''), COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), COALESCE(b.model,''), p.repo, COALESCE(NULLIF(t.target_branch,''), p.target_branch), p.settings
 			FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id JOIN projects p ON p.id=t.project_id
-			WHERE r.state='queued' ORDER BY ` + runClassCol + `, t.queue_pos, r.created, r.id`)
+			WHERE r.state='queued' AND r.cancel=0 AND (` + runnableTaskState + `)
+			AND NOT EXISTS (SELECT 1 FROM runs active WHERE active.task_id=r.task_id AND active.state='running')
+			ORDER BY ` + runClassCol + `, t.queue_pos, r.created, r.id`)
 		if err != nil {
 			return err
 		}
 		var cands []cand
 		for rows.Next() {
 			var c cand
-			if err := rows.Scan(&c.runID, &c.taskID, &c.kind, &c.botID, &c.attempt, &c.projectID, &c.title, &c.brief, &c.branch, &c.criteria, &c.deps, &c.areas, &c.lastReport, &c.checks, &c.prototypeID, &c.size,
+			if err := rows.Scan(&c.runID, &c.taskID, &c.kind, &c.botID, &c.attempt, &c.projectID, &c.title, &c.brief, &c.branch, &c.criteria, &c.deps, &c.areas, &c.lastReport, &c.checks, &c.prototypeID, &c.size, &c.reworkCount,
 				&c.botName, &c.engine, &c.engineKey, &c.fallback, &c.model, &c.repo, &c.target, &c.settings); err != nil {
 				rows.Close()
 				return err
@@ -674,7 +692,20 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			}
 			engineKey := c.engineKey
 			engineName := c.engine
-			if c.kind == "dev" || c.kind == "design" {
+			var session devSession
+			if c.kind == "dev" && c.reworkCount > 0 {
+				session, err = previousDevSession(tx, c.taskID, c.botID)
+				if err != nil {
+					return err
+				}
+			}
+			modelName := c.model
+			if session.id != "" {
+				if session.space != spaceID || !engineUsable(tx, spaceID, session.engine) {
+					continue
+				}
+				engineKey, engineName, modelName = session.engine, engineLabel(session.engine), session.model
+			} else if c.kind == "dev" || c.kind == "design" {
 				usable := engineUsable(tx, spaceID, engineKey)
 				nearlyOut := usable && engineUtilization(tx, spaceID, engineKey) >= NearlyOutOfQuota
 				if !usable || nearlyOut {
@@ -687,7 +718,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			}
 			sp := RunSpec{RunID: c.runID, Kind: c.kind, TaskID: c.taskID, ProjectID: c.projectID, Attempt: c.attempt, Title: c.title,
 				Repo:   RepoSpec{URL: c.repo, Target: c.target, Branch: c.branch},
-				Engine: EngineSpec{Key: engineKey, Model: c.model, MaxMinutes: runMinutes(c.size)},
+				Engine: EngineSpec{Key: engineKey, Model: modelName, SessionID: session.id, MaxMinutes: runMinutes(c.size)},
 				Merge:  MergeSpec{Mode: st.MergeMode}}
 			if (c.kind == "dev" || c.kind == "design") && !engine.Builtin(sp.Engine.Key) {
 				if d, ok := customEngineTx(tx, sp.Engine.Key); ok {
@@ -738,7 +769,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			if _, err := tx.Exec("UPDATE runs SET state='running', space_id=?, started=?, heartbeat=?, spec=?, engine=?, summary='开工' WHERE id=?", spaceID, now, now, encodeJSON(sp), firstNonEmpty(engineName, "git"), sp.RunID); err != nil {
 				return err
 			}
-			taskState := map[string]string{"dev": "developing", "verify": "verifying", "integrate": "integrating", "design": "designing", "knowledge": "developing"}[c.kind]
+			taskState := runTaskStates[c.kind]
 			if _, err := tx.Exec("UPDATE tasks SET state=?, parked_reason='', updated=? WHERE id=?", taskState, now, sp.TaskID); err != nil {
 				return err
 			}
@@ -752,7 +783,9 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			switch c.kind {
 			case "dev":
 				text = fmt.Sprintf("%s 开始开发：%s（%s @ %s）", sp.TaskID, c.botName, engineName, spaceName)
-				if engineKey != c.engineKey {
+				if session.id != "" {
+					text += "，继续原开发会话"
+				} else if engineKey != c.engineKey {
 					text += "，主引擎额度快用完或不可用，改用备用引擎"
 				}
 			case "verify":
@@ -773,6 +806,26 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 		return nil
 	})
 	return spec, err
+}
+
+type devSession struct {
+	id, space, engine, model string
+}
+
+// A CLI session belongs to the engine and space that actually ran the bot, including when it used a fallback.
+func previousDevSession(tx *sql.Tx, taskID, botID string) (devSession, error) {
+	var session devSession
+	err := tx.QueryRow(`SELECT json_extract(result,'$.sessionId'), space_id, json_extract(spec,'$.engine.key'),
+		COALESCE(json_extract(spec,'$.engine.model'),'')
+		FROM runs WHERE task_id=? AND bot_id=? AND kind='dev' AND state NOT IN ('queued','running','lost','canceled')
+		AND COALESCE(json_extract(result,'$.sessionId'),'')<>'' AND space_id<>''
+		AND json_extract(spec,'$.engine.key') IN ('claude','codex','opencode','antigravity')
+		ORDER BY created DESC, rowid DESC LIMIT 1`, taskID, botID).
+		Scan(&session.id, &session.space, &session.engine, &session.model)
+	if errors.Is(err, sql.ErrNoRows) {
+		return devSession{}, nil
+	}
+	return session, err
 }
 
 func engineUsable(tx *sql.Tx, spaceID, key string) bool {
@@ -992,17 +1045,28 @@ func (s *Store) runState(runID string) (string, error) {
 	return st, err
 }
 
-// CancelRun asks the space to stop a run at its next report.
+// CancelRun releases the slot and leaves the last step available for an explicit retry.
 func (s *Store) CancelRun(runID string) error {
-	return s.write([]string{TopicTasks}, func(tx *sql.Tx) error {
-		res, err := tx.Exec("UPDATE runs SET cancel=1 WHERE id=? AND state IN ('queued','running')", runID)
+	return s.write([]string{TopicTasks, TopicBots, TopicSpaces}, func(tx *sql.Tx) error {
+		now := s.now()
+		var taskID, botID string
+		err := tx.QueryRow(`UPDATE runs SET state='canceled', cancel=1, ended=?, summary='已取消'
+			WHERE id=? AND state IN ('queued','running') RETURNING task_id, bot_id`, now, runID).Scan(&taskID, &botID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fail(409, "STATE", "run %s is not queued or running", runID)
+		}
 		if err != nil {
 			return err
 		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			return fail(409, "STATE", "run %s is not queued or running", runID)
+		if hasActive(tx, taskID) {
+			return nil
 		}
-		_, err = tx.Exec("UPDATE runs SET state='canceled', ended=? WHERE id=? AND state='queued'", s.now(), runID)
+		if _, err := tx.Exec(`UPDATE bots SET status='idle', activity='', current_task_id=''
+			WHERE id=? AND current_task_id=?`, botID, taskID); err != nil {
+			return err
+		}
+		_, err = tx.Exec(`UPDATE tasks SET state='parked', parked_reason='运行已取消，可重试', updated=?
+			WHERE id=? AND state IN ('ready','designing','developing','verifying','integrating')`, now, taskID)
 		return err
 	})
 }
@@ -1030,7 +1094,11 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		now := s.now()
 		var kind, taskID, botID, engine string
 		var started int64
-		tx.QueryRow("SELECT kind, task_id, bot_id, started, engine FROM runs WHERE id=?", runID).Scan(&kind, &taskID, &botID, &started, &engine)
+		var canceled int
+		if err := tx.QueryRow("SELECT kind, task_id, bot_id, started, engine, cancel FROM runs WHERE id=?", runID).
+			Scan(&kind, &taskID, &botID, &started, &engine, &canceled); err != nil {
+			return err
+		}
 		t, err := taskTx(tx, taskID)
 		if err != nil {
 			return err
@@ -1048,7 +1116,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			return fail(400, "INVALID", "outcome must be succeeded, failed or quota")
 		}
 		summary := truncate(r.Summary, 300)
-		if t.State == "canceled" || t.State == "paused" {
+		if canceled != 0 || runTaskStates[kind] != t.State {
 			// The person stopped the task while this run was going: record the run, but the flow stays put
 			// (a late result must not send a paused or canceled task back into work).
 			tx.Exec("UPDATE runs SET state='canceled', ended=?, minutes=?, summary=?, result=?, cost=? WHERE id=?", now, minutes, summary, encodeJSON(r), r.CostUSD, runID)
@@ -1346,20 +1414,32 @@ func (s *Store) Sweep() error {
 		if _, err := tx.Exec("UPDATE engine_accounts SET state='ok', limited_until=0 WHERE state='limited' AND limited_until <= ?", now); err != nil {
 			return err
 		}
+		// Retire stale rows left by earlier versions before the lost-run scan can requeue them.
+		if _, err := tx.Exec(`UPDATE runs SET state='canceled', cancel=1, ended=?, summary='已取消'
+			WHERE id IN (SELECT r.id FROM runs r JOIN tasks t ON t.id=r.task_id
+				WHERE r.state IN ('queued','running') AND NOT (`+runnableTaskState+`))`, now); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE bots SET status='idle', activity='', current_task_id=''
+			WHERE status='working'
+			AND EXISTS (SELECT 1 FROM runs r WHERE r.bot_id=bots.id AND r.task_id=bots.current_task_id AND r.state='canceled')
+			AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.bot_id=bots.id AND r.task_id=bots.current_task_id AND r.state='running')`); err != nil {
+			return err
+		}
 		// Lost runs.
-		rows, err := tx.Query(`SELECT r.id, r.task_id, r.bot_id, r.attempt, t.project_id FROM runs r JOIN tasks t ON t.id=r.task_id
+		rows, err := tx.Query(`SELECT r.id, r.task_id, r.bot_id, r.attempt, t.project_id, r.cancel FROM runs r JOIN tasks t ON t.id=r.task_id
 			WHERE r.state='running' AND r.heartbeat < ?`, now-RunLostAfter.Milliseconds())
 		if err != nil {
 			return err
 		}
 		type lost struct {
 			id, task, bot, project string
-			attempt                int
+			attempt, canceled      int
 		}
 		var ls []lost
 		for rows.Next() {
 			var l lost
-			if err := rows.Scan(&l.id, &l.task, &l.bot, &l.attempt, &l.project); err != nil {
+			if err := rows.Scan(&l.id, &l.task, &l.bot, &l.attempt, &l.project, &l.canceled); err != nil {
 				rows.Close()
 				return err
 			}
@@ -1367,7 +1447,7 @@ func (s *Store) Sweep() error {
 		}
 		rows.Close()
 		// Runs far past their time limit: the space should have stopped them; do not let them hold a slot.
-		rows, err = tx.Query(`SELECT r.id, r.task_id, r.bot_id, r.attempt, t.project_id, r.started, r.spec FROM runs r JOIN tasks t ON t.id=r.task_id
+		rows, err = tx.Query(`SELECT r.id, r.task_id, r.bot_id, r.attempt, t.project_id, r.cancel, r.started, r.spec FROM runs r JOIN tasks t ON t.id=r.task_id
 			WHERE r.state='running' AND r.started > 0 AND r.heartbeat >= ?`, now-RunLostAfter.Milliseconds())
 		if err != nil {
 			return err
@@ -1376,7 +1456,7 @@ func (s *Store) Sweep() error {
 			var l lost
 			var started int64
 			var raw string
-			if err := rows.Scan(&l.id, &l.task, &l.bot, &l.attempt, &l.project, &started, &raw); err != nil {
+			if err := rows.Scan(&l.id, &l.task, &l.bot, &l.attempt, &l.project, &l.canceled, &started, &raw); err != nil {
 				rows.Close()
 				return err
 			}
@@ -1389,6 +1469,11 @@ func (s *Store) Sweep() error {
 		}
 		rows.Close()
 		for _, l := range ls {
+			if l.canceled != 0 {
+				tx.Exec("UPDATE runs SET state='canceled', ended=?, summary='已取消' WHERE id=?", now, l.id)
+				tx.Exec("UPDATE bots SET status='idle', activity='', current_task_id='' WHERE id=? AND current_task_id=?", l.bot, l.task)
+				continue
+			}
 			tx.Exec("UPDATE runs SET state='lost', ended=?, summary='失联', cancel=1 WHERE id=?", now, l.id)
 			tx.Exec("UPDATE bots SET status='idle', activity='' WHERE id=?", l.bot)
 			text := fmt.Sprintf("%s 的运行失联", l.task)
@@ -1422,7 +1507,9 @@ func (s *Store) Sweep() error {
 		// Quota came back: suspended runs whose engine is usable again on some space go back to the queue.
 		rows, err = tx.Query(`SELECT r.id, r.task_id, r.bot_id, r.kind, r.engine, r.attempt, t.project_id FROM runs r JOIN tasks t ON t.id=r.task_id
 			WHERE r.state='suspended' AND t.state='parked'
-			AND EXISTS (SELECT 1 FROM engine_accounts e WHERE e.engine=r.engine AND e.state='ok')`)
+			AND NOT EXISTS (SELECT 1 FROM runs newer WHERE newer.task_id=r.task_id AND newer.rowid>r.rowid)
+			AND EXISTS (SELECT 1 FROM engine_accounts e WHERE e.engine=r.engine AND e.state='ok'
+				AND (COALESCE(json_extract(r.result,'$.sessionId'),'')='' OR e.space_id=r.space_id))`)
 		if err != nil {
 			return err
 		}
@@ -1550,7 +1637,9 @@ func (s *Store) approvalTimeouts(tx *sql.Tx, now int64) error {
 				return err
 			}
 		case "cancel":
-			cancelActive(tx, now, w.id)
+			if err := cancelActive(tx, now, w.id); err != nil {
+				return err
+			}
 			tx.Exec("UPDATE tasks SET state='canceled', updated=? WHERE id=?", now, w.id)
 			if err := f.event(fmt.Sprintf("%s 等你超过 %d 小时，按项目设置取消", w.id, int(ApprovalTimeout.Hours()))); err != nil {
 				return err

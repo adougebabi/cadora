@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -106,5 +107,52 @@ func TestOpenCodeParser(t *testing.T) {
 	q.line(`{"type":"error","error":{"name":"APIError","data":{"message":"Rate limit exceeded, quota reached"}}}`)
 	if !q.res.QuotaHit || !q.failed {
 		t.Fatalf("quota not detected: %+v", q.res)
+	}
+}
+
+func TestCodexWritesPrototypeAndResumesByID(t *testing.T) {
+	bin, work, output := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	script := `#!/bin/sh
+set -eu
+test "$1" = exec
+shift
+case " $* " in
+	*" --full-auto "*) exit 2 ;;
+esac
+prompt=$(cat)
+case "$prompt" in
+	"make prototype")
+		case " $* " in
+			*" --add-dir $PROTOTYPE_DIR "*) ;;
+			*) exit 3 ;;
+		esac
+		printf '<html></html>' > "$PROTOTYPE_DIR/index.html"
+		;;
+	"fix the failing check")
+		case " $* " in
+			*" resume dev-session - "*) ;;
+			*) exit 4 ;;
+		esac
+		;;
+	*) exit 5 ;;
+esac
+printf '%s\n' '{"type":"thread.started","thread_id":"dev-session"}' '{"type":"turn.completed","usage":{}}'
+`
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	inv := Invocation{Dir: work, Prompt: "make prototype", Env: map[string]string{"PROTOTYPE_DIR": output}}
+	got, err := (Codex{}).Run(context.Background(), inv, nil)
+	if err != nil || !got.OK || got.SessionID != "dev-session" {
+		t.Fatalf("new session: %+v %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(output, "index.html")); err != nil {
+		t.Fatal(err)
+	}
+	inv.Prompt, inv.SessionID, inv.Env = "fix the failing check", got.SessionID, nil
+	got, err = (Codex{}).Run(context.Background(), inv, nil)
+	if err != nil || !got.OK || got.SessionID != inv.SessionID {
+		t.Fatalf("resumed session: %+v %v", got, err)
 	}
 }

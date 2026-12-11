@@ -22,6 +22,9 @@ func (Claude) Available() bool { return installed("claude") }
 
 func (Claude) Args(inv Invocation) []string {
 	args := []string{"-p", inv.Prompt, "--output-format", "stream-json", "--verbose", "--permission-mode", "bypassPermissions"}
+	if inv.SessionID != "" {
+		args = append(args, "--resume", inv.SessionID)
+	}
 	if inv.Model != "" {
 		args = append(args, "--model", inv.Model)
 	}

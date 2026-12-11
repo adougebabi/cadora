@@ -19,6 +19,9 @@ func (OpenCode) Available() bool { return installed("opencode") }
 
 func (OpenCode) Args(inv Invocation) []string {
 	args := []string{"run", "--format", "json"}
+	if inv.SessionID != "" {
+		args = append(args, "--session", inv.SessionID)
+	}
 	if inv.Model != "" {
 		args = append(args, "--model", inv.Model) // provider/model, e.g. deepseek/deepseek-chat
 	}
@@ -58,8 +61,9 @@ type opencodeParser struct {
 
 func (p *opencodeParser) line(raw string) {
 	var l struct {
-		Type string `json:"type"`
-		Part struct {
+		Type      string `json:"type"`
+		SessionID string `json:"sessionID"`
+		Part      struct {
 			Text  string `json:"text"`
 			Tool  string `json:"tool"`
 			State struct {
@@ -86,6 +90,9 @@ func (p *opencodeParser) line(raw string) {
 		}
 		send(p.events, Event{Kind: "log", Text: raw})
 		return
+	}
+	if l.SessionID != "" {
+		p.res.SessionID = l.SessionID
 	}
 	switch l.Type {
 	case "text":
