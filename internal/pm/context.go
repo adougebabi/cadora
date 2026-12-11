@@ -159,7 +159,7 @@ func chatText(m model.Message) string {
 	switch m.Kind {
 	case "text":
 		if n := len(store.ImageIDs(m.Body)); n > 0 {
-			return strings.TrimSpace(str("text") + " " + store.ImagesNote(n))
+			return strings.TrimSpace(str("text") + "\n" + store.ImagesNote(n))
 		}
 		return str("text")
 	case "result":
