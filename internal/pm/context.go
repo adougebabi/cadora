@@ -30,7 +30,8 @@ const systemPrompt = `你是这个项目的 PM bot。你和一个人对话：他
 9. 建任务时可按缓急传 priority（high/medium/low，默认 medium）和 size（small/medium/large），并用 labels 标出任务类型：优先用预置的 bug、优化、新功能、体验、技术债，都不合适再自定义。他要求把某个任务提前或先做时，调用 move_task 移到队列最前并告知新顺序；队列顺序他手动调过就不要擅自改回。
 10. 他问进度、哪里卡住、为什么没动、出了什么问题时，先用 project_status 看全局，需要时用 task_runs 看具体任务的运行和日志，再回答：说清楚每件事卡在哪、原因是什么、建议他做什么（比如先处理哪几件待处理、暂停哪个任务、给 bot 换引擎）。不要只把任务列表念一遍，不知道就说查不到，不要编。
 11. 他要求重做、重派、再来一次某个已有任务（包括让设计重新出原型）时，对原任务用 task_action（retry，把他的要求写在 note 里），不要新建任务。建任务前看一眼 list_tasks，已有相似的未完成任务就不要再建。
-12. 他要换 bot、换模型来做某个任务时用 reassign_task；说「交给池子」「谁有空谁做」时 bot 填 auto。暂停、继续、取消任务用 task_action。取消只在他明确说要取消时做；暂停适合「先放一放」「别占着」。`
+12. 他要换 bot、换模型来做某个任务时用 reassign_task；说「交给池子」「谁有空谁做」时 bot 填 auto。暂停、继续、取消任务用 task_action。取消只在他明确说要取消时做；暂停适合「先放一放」「别占着」。
+13. 要先出设计时，一次改动只出一份设计：同一个需求拆成的几个界面任务放在同一次 create_tasks 里都带 design=true，系统会合成一个设计任务，由一个设计 bot 一次设计完，确认后几个开发任务再分别做。不要按页面或模块拆成几个设计任务，整体布局、框架类的改动尤其不能分开设计。已经有一个未完成的设计任务覆盖这次改动时，新任务用 design_task 挂到它下面，不要再带 design=true。`
 
 func (a *Agent) context(projectID, conversation string) ([]provider.Message, error) {
 	p, err := a.Store.Project(projectID)

@@ -209,7 +209,10 @@ export const api = {
   login: async (_u: string, _p: string) => ({ user: 'demo', csrf: '' }),
   logout: async () => {},
   markRead: async (_id: string) => {},
-  subscribe: (fn: (topics: string[]) => void) => subscribe(() => fn([])),
+  subscribe: (fn: (topics: string[]) => void, onLive?: (live: boolean) => void) => {
+    onLive?.(true)
+    return subscribe(() => fn([]))
+  },
 
   /** Images live in memory as object URLs, like the server's image store: messages keep only the id. */
   async uploadImage(_conversationId: string, file: File): Promise<ChatImage> {

@@ -5,12 +5,14 @@ import { ApiError } from './http'
 import { OVERVIEW_KEY, overviewKey, useOverviewSegment, type OverviewSnapshot } from './overview'
 import { applyMoveToTasks, mergeQueuePositions } from './queue'
 import { EMPTY_OUTBOX, mergeMessages, retryOptimistic, sendOptimistic, useOutbox } from '@/store/outbox'
-import type { Bot, ChatImage, CustomEngine, NewProject, Project, ProjectSettings, ProviderInput, Role, Task } from './types'
+import type { Bot, ChatImage, CustomEngine, Message, NewProject, Project, ProjectSettings, ProviderInput, Role, Task } from './types'
+import { useLive } from './live'
 
 export const useProjects = (enabled = true) => useQuery({ queryKey: ['projects'], queryFn: api.projects, enabled })
 export const useProject = (id: string) => useQuery({ queryKey: ['project', id], queryFn: () => api.project(id) })
 /** A project's bots, deleted ones included (marked), for showing who did past work. */
-export const useBots = (projectId: string) => useQuery({ queryKey: ['bots', projectId], queryFn: () => api.bots(projectId) })
+export const useBots = (projectId: string, pollMs?: number) =>
+  useQuery({ queryKey: ['bots', projectId], queryFn: () => api.bots(projectId), refetchInterval: pollMs ?? false })
 const onTeam = (list: Bot[]) => list.filter((b) => !b.deleted)
 /** A project's team: the bots that are not deleted. */
 export const useTeam = (projectId: string) => useQuery({ queryKey: ['bots', projectId], queryFn: () => api.bots(projectId), select: onTeam })
@@ -62,8 +64,34 @@ export function useInbox() {
   return segment ?? standalone
 }
 export const useConversations = () => useQuery({ queryKey: ['conversations'], queryFn: api.conversations })
+/** How often a chat refetches while change notifications are not arriving, or while PM is still answering. */
+const CHAT_POLL_MS = 3_000
+/** PM gives up on a turn after 3 minutes; past this an unfinished progress line is not worth polling for. */
+const PM_TURN_MS = 4 * 60_000
+
+/** True while the newest messages say a bot reply is still coming: the person just wrote, or PM's progress line is open. */
+export function awaitingReply(list: Message[] | undefined, now = Date.now()): boolean {
+  if (!list?.length) return false
+  for (let i = list.length - 1; i >= 0; i--) {
+    const m = list[i]
+    if (now - m.at > PM_TURN_MS) return false
+    if (m.kind === 'progress') return !m.done
+    if (m.kind === 'text') return m.author === 'user'
+  }
+  return false
+}
+
 export function useMessages(conversationId: string, enabled = true) {
-  const query = useQuery({ queryKey: ['messages', conversationId], queryFn: () => api.messages(conversationId), enabled })
+  const live = useLive((s) => s.live)
+  const query = useQuery({
+    queryKey: ['messages', conversationId],
+    queryFn: () => api.messages(conversationId),
+    enabled,
+    // Normally server-sent events refresh the chat. Poll as well when they are not arriving, and while a
+    // reply is on its way, so PM's thinking and answer show up without reloading the page.
+    refetchInterval: (q) => (!live || awaitingReply(q.state.data) ? CHAT_POLL_MS : false),
+    refetchIntervalInBackground: false,
+  })
   const outbox = useOutbox((s) => s.byConv[conversationId] ?? EMPTY_OUTBOX)
   const merged = useMemo(
     () => (query.data && outbox.length > 0 ? mergeMessages(query.data, outbox) : query.data),

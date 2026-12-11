@@ -127,16 +127,99 @@ export const httpApi = {
   runLog: (runId: string) => call<{ lines: string[] }>('GET', `/runs/${enc(runId)}/log`),
   cancelRun: (runId: string) => call('POST', `/runs/${enc(runId)}/cancel`),
 
-  /** Server-sent change notifications; returns a function that closes the stream. */
-  subscribe(onChange: (topics: string[]) => void) {
-    const es = new EventSource('/api/v1/events')
-    es.addEventListener('change', (e) => {
+  /**
+   * Server-sent change notifications; returns a function that closes the stream.
+   * The stream reconnects by itself, also after the browser gave up on it (a proxy answered 502 once,
+   * the phone slept), and treats a stream with no ping for a while as dead. After every reconnect it
+   * reports `[]` so everything is refetched: changes sent while it was down are not replayed.
+   * `onLive` tells whether notifications are currently arriving, so pages can poll while they are not.
+   */
+  subscribe(onChange: (topics: string[]) => void, onLive?: (live: boolean) => void) {
+    return liveStream('/api/v1/events', onChange, onLive)
+  },
+
+}
+
+/** Server pings every 25s; a stream silent for longer than this is treated as dead and reopened. */
+const STREAM_STALE_MS = 60_000
+
+function liveStream(url: string, onChange: (topics: string[]) => void, onLive?: (live: boolean) => void) {
+  let es: EventSource | null = null
+  let closed = false
+  let opened = false
+  let live = false
+  let lastSeen = 0
+  let failures = 0
+  let retry: ReturnType<typeof setTimeout> | undefined
+
+  const setLive = (v: boolean) => {
+    if (v !== live) {
+      live = v
+      onLive?.(v)
+    }
+  }
+  const seen = () => {
+    lastSeen = Date.now()
+    failures = 0
+    setLive(true)
+  }
+  const open = () => {
+    clearTimeout(retry)
+    retry = undefined
+    es?.close()
+    if (closed) return
+    lastSeen = Date.now()
+    const s = new EventSource(url)
+    es = s
+    s.addEventListener('open', () => {
+      seen()
+      // Everything sent while the stream was down is lost: refetch once it is back.
+      if (opened) onChange([])
+      opened = true
+    })
+    s.addEventListener('ping', seen)
+    s.addEventListener('change', (e) => {
+      seen()
       try {
         onChange(JSON.parse((e as MessageEvent).data))
       } catch {
         onChange([])
       }
     })
-    return () => es.close()
-  },
+    s.addEventListener('error', () => {
+      setLive(false)
+      // CONNECTING: the browser retries by itself. CLOSED: it gave up for good, so retry ourselves.
+      if (s.readyState === EventSource.CLOSED && es === s) reopenLater()
+    })
+  }
+  const reopenLater = () => {
+    if (closed || retry) return
+    failures++
+    retry = setTimeout(open, Math.min(30_000, 1_000 * 2 ** Math.min(failures - 1, 5)))
+  }
+  const watchdog = setInterval(() => {
+    if (!closed && Date.now() - lastSeen > STREAM_STALE_MS) {
+      setLive(false)
+      open()
+    }
+  }, 15_000)
+  const onVisible = () => {
+    if (document.hidden || closed) return
+    // Back from the background: the stream may have died silently while the page was frozen.
+    if (!es || es.readyState !== EventSource.OPEN || Date.now() - lastSeen > STREAM_STALE_MS) open()
+    else onChange([])
+  }
+  const onOnline = () => !closed && open()
+  document.addEventListener('visibilitychange', onVisible)
+  window.addEventListener('online', onOnline)
+  open()
+  return () => {
+    closed = true
+    clearTimeout(retry)
+    clearInterval(watchdog)
+    document.removeEventListener('visibilitychange', onVisible)
+    window.removeEventListener('online', onOnline)
+    es?.close()
+    setLive(false)
+  }
 }
