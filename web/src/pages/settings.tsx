@@ -160,10 +160,19 @@ function ProviderSheet({ open, onOpenChange, current }: { open: boolean; onOpenC
   )
 }
 
+// Each example was run through the custom engine on a fresh task worktree (gemini 0.73, qwen 0.29, aider 0.86).
+// - The brief also arrives on stdin, and gemini/qwen append stdin to the prompt: `< /dev/null` keeps it from being sent twice.
+// - gemini refuses to run headless in a folder it has not been told to trust (exit 55); every task worktree is new, hence --skip-trust.
+// - aider exits 0 even when the API call fails or the quota is used up, so a quota text would never match; none is given.
+//   It leaves no files of its own in the repository (history to /dev/null, its tag cache removed, .gitignore untouched).
+// Keys and models stay in each tool's own environment on the space (GEMINI_API_KEY, OPENAI_API_KEY, AIDER_MODEL…), never in the command.
 const examples: CustomEngine[] = [
-  { key: 'gemini', command: 'gemini --yolo -p {prompt}', quotaText: 'quota|rate limit|resource exhausted|429' },
-  { key: 'qwen', command: 'qwen --yolo -p {prompt}', quotaText: 'quota|rate limit|429' },
-  { key: 'aider', command: 'aider --yes-always --no-auto-commits --message-file {prompt_file}', quotaText: 'rate limit|quota|429' },
+  { key: 'gemini', command: 'gemini --yolo --skip-trust -p {prompt} < /dev/null', quotaText: 'quota|rate limit|resource exhausted|429' },
+  { key: 'qwen', command: 'qwen --yolo {prompt} < /dev/null', quotaText: 'quota|rate limit|429' },
+  {
+    key: 'aider',
+    command: 'aider --yes-always --no-auto-commits --no-gitignore --chat-history-file /dev/null --input-history-file /dev/null --message-file {prompt_file}; s=$?; rm -rf .aider.tags.cache.v4; exit $s',
+  },
 ]
 
 /** Engines defined in the app: any coding CLI, run by one shell command on the spaces that have it. */
@@ -250,7 +259,7 @@ function EngineSheet({ initial, onClose }: { initial: CustomEngine; onClose: () 
           </div>
           <div className="space-y-1">
             <label htmlFor="eng-cmd" className="text-[13px] text-muted-foreground">{t('engines.command')}</label>
-            <textarea id="eng-cmd" required rows={3} autoCapitalize="off" spellCheck={false} placeholder="gemini --yolo -p {prompt}" value={v.command} onChange={(e) => set({ command: e.target.value })} aria-describedby="eng-cmd-hint" className="w-full resize-none rounded-lg border bg-card px-3 py-2.5 font-mono text-[13px] outline-none [field-sizing:content] focus-visible:ring-3 focus-visible:ring-ring/50" />
+            <textarea id="eng-cmd" required rows={3} autoCapitalize="off" spellCheck={false} placeholder="gemini --yolo --skip-trust -p {prompt} < /dev/null" value={v.command} onChange={(e) => set({ command: e.target.value })} aria-describedby="eng-cmd-hint" className="w-full resize-none rounded-lg border bg-card px-3 py-2.5 font-mono text-[13px] outline-none [field-sizing:content] focus-visible:ring-3 focus-visible:ring-ring/50" />
             <p id="eng-cmd-hint" className="text-xs text-muted-foreground">{t('engines.commandHint')}</p>
           </div>
           <div className="space-y-1">

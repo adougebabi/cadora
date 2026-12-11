@@ -213,25 +213,49 @@ func checkGH(ctx context.Context, repo string) store.CheckItem {
 	}
 	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(cctx, "gh", args...).CombinedOutput()
+	cmd := exec.CommandContext(cctx, "gh", args...)
+	cmd.Env = ghEnv(host)
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return store.CheckItem{Key: "gh", Detail: lastLines(string(out), err)}
 	}
 	return store.CheckItem{Key: "gh", OK: true}
 }
 
-// repoHost is the host of a git URL: https://host/…, ssh://git@host/…, or git@host:owner/repo.
+// ghEnv is the environment for gh: GH_HOST points it at the repository's own host (a self-hosted
+// GitHub Enterprise, say) instead of gh's default github.com. An unknown host leaves gh's own choice.
+func ghEnv(host string) []string {
+	env := os.Environ()
+	if host != "" {
+		env = append(env, "GH_HOST="+host)
+	}
+	return env
+}
+
+// repoHost is the host of a git URL: https://host/…, ssh://git@host:port/…, git@host:owner/repo,
+// or host:owner/repo. It is "" for local paths and anything else it cannot read a host from.
 func repoHost(repo string) string {
-	if u, err := url.Parse(repo); err == nil && u.Host != "" {
-		return u.Hostname()
-	}
-	if at := strings.Index(repo, "@"); at >= 0 {
-		rest := repo[at+1:]
-		if colon := strings.Index(rest, ":"); colon > 0 {
-			return rest[:colon]
+	repo = strings.TrimSpace(repo)
+	if strings.Contains(repo, "://") {
+		if u, err := url.Parse(repo); err == nil && u.Scheme != "file" {
+			return strings.ToLower(u.Hostname())
 		}
+		return ""
 	}
-	return ""
+	// scp-like syntax: [user@]host:path, where the colon comes before any slash (git's own rule).
+	colon := strings.Index(repo, ":")
+	if colon <= 0 || strings.Contains(repo[:colon], "/") {
+		return ""
+	}
+	host := repo[:colon]
+	if at := strings.LastIndex(host, "@"); at >= 0 {
+		host = host[at+1:]
+	}
+	host = strings.Trim(host, "[]")
+	if host == "" {
+		return ""
+	}
+	return strings.ToLower(host)
 }
 
 func lastLines(out string, err error) string {

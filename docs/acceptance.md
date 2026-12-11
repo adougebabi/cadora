@@ -147,7 +147,20 @@ ps -o rss= -p $(systemctl --user show -p MainPID --value cadora-server) | awk '{
 
 ## 其他命令行工具当引擎（Gemini、Qwen、Aider…）
 
-设置 → 自定义引擎 → 添加引擎，写一条命令，例如 `gemini --yolo -p {prompt}`：
+设置 → 自定义引擎 → 添加引擎，写一条命令。添加时可以点示例一键填入，这三条都在全新的任务工作目录里实测过（2026-12-10，gemini 0.73.0、qwen 0.29.9、aider 0.86.2）：
+
+| 引擎 | 命令 | 额度用完的标志 |
+| --- | --- | --- |
+| gemini | `gemini --yolo --skip-trust -p {prompt} < /dev/null` | `quota\|rate limit\|resource exhausted\|429` |
+| qwen | `qwen --yolo {prompt} < /dev/null` | `quota\|rate limit\|429` |
+| aider | `aider --yes-always --no-auto-commits --no-gitignore --chat-history-file /dev/null --input-history-file /dev/null --message-file {prompt_file}; s=$?; rm -rf .aider.tags.cache.v4; exit $s` | 不填 |
+
+- 密钥和模型按各工具自己的方式配在空间的环境变量里（如 `GEMINI_API_KEY`；qwen 走 OpenAI 兼容接口时是 `OPENAI_API_KEY`、`OPENAI_BASE_URL`、`OPENAI_MODEL`；aider 是 `OPENAI_API_KEY` 等加 `AIDER_MODEL`），不写进命令；
+- gemini 不加 `--skip-trust` 时，在没被信任过的目录里会直接退出（退出码 55），而每个任务的工作目录都是新的；
+- gemini、qwen 会把标准输入拼到提示词后面，`< /dev/null` 避免任务说明发两遍；
+- aider 调接口失败或额度用完时也以退出码 0 结束，所以不填额度标志，这种情况表现为「完成但没有改动」；命令里的其余参数让它不往仓库里留自己的文件（不改 `.gitignore`、不写历史、删掉标签缓存）。
+
+规则：
 
 - `{prompt}` 换成任务说明，`{prompt_file}` 换成存着任务说明的文件路径，`{model}` 换成 bot 的模型，都会自动加引号；任务说明也从标准输入传入，并放在 `$TASK_PROMPT`、`$TASK_PROMPT_FILE` 里；
 - 空间在任务的工作目录里执行它，退出码 0 算完成，改动由空间提交；
@@ -168,5 +181,5 @@ PM 走 OpenAI 兼容接口，在应用里配置：设置 → 模型来源。
 ## 已知限制
 
 - Codex、OpenCode、Antigravity 引擎按文档实现，还没有对真实 CLI 验证；第一次用时看一下运行日志。Antigravity 要先在空间那台机器上运行一次 `agy` 登录。
-- PR 合并方式依赖空间上的 `gh`，还没有在真实 GitHub 仓库上跑过；先用「直接推送」最稳。
+- PR 合并方式依赖空间上的 `gh`，还没有在真实 GitHub 仓库上跑过；先用「直接推送」最稳。`gh` 连的是仓库地址里的主机（https 和 `git@host:owner/repo` 都认，通过 `GH_HOST` 传给 gh），自建的 GitHub Enterprise 先在空间上 `gh auth login --hostname <主机>`。
 - 欠账的「派给 bot 补上」目前只是关掉提醒。
