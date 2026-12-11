@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -19,10 +20,15 @@ type Mock struct{}
 func (Mock) Name() string { return "Mock（未配置模型）" }
 
 var (
-	bugRe        = regexp.MustCompile(`不显示|不对|错|失败|报错|崩|卡|没反应|不能|无法|bug`)
-	uiChangeRe   = regexp.MustCompile(`页面|界面|按钮|弹窗|样式|布局|入口|收藏夹|列表页|设置页|首页|tab|Tab|UI|ui|交互`)
-	questionRe   = regexp.MustCompile(`[？?]|进度|怎么样|状态|还有多少|做到哪`)
-	constraintRe = regexp.MustCompile(`^(不要|别|必须|一律|以后都|千万)`)
+	bugRe          = regexp.MustCompile(`不显示|不对|错|失败|报错|崩|卡|没反应|不能|无法|bug`)
+	uiChangeRe     = regexp.MustCompile(`页面|界面|按钮|弹窗|样式|布局|入口|收藏夹|列表页|设置页|首页|tab|Tab|UI|ui|交互`)
+	questionRe     = regexp.MustCompile(`[？?]|进度|怎么样|状态|还有多少|做到哪`)
+	constraintRe   = regexp.MustCompile(`^(不要|别|必须|一律|以后都|千万)`)
+	taskIDRe       = regexp.MustCompile(`(?i)\b(T-\d+)\b`)
+	moveRe         = regexp.MustCompile(`提前|置顶|优先|先做|最前|排前|调到|移到|放最前|放前面|排第`)
+	positionRe     = regexp.MustCompile(`第\s*(\d+)\s*位?`)
+	highPriorityRe = regexp.MustCompile(`(?i)高优先级|紧急|加急|马上|立刻|priority\s*=\s*high`)
+	lowPriorityRe  = regexp.MustCompile(`(?i)低优先级|不急|不紧急|有空再做|priority\s*=\s*low`)
 )
 
 func (Mock) Chat(_ context.Context, req Request) (Response, error) {
@@ -83,6 +89,18 @@ func (Mock) Chat(_ context.Context, req Request) (Response, error) {
 			}), nil
 		}
 		return say("记下了：「" + user + "」。我也提议把它写成项目规则，在收件箱里批准后提交到仓库，以后每次派工都会带上。"), nil
+	case taskIDRe.MatchString(user) && moveRe.MatchString(user):
+		id := strings.ToUpper(taskIDRe.FindStringSubmatch(user)[1])
+		pos := 1
+		if m := positionRe.FindStringSubmatch(user); len(m) == 2 {
+			if n, err := strconv.Atoi(m[1]); err == nil && n >= 1 {
+				pos = n
+			}
+		}
+		if !has("move_task") {
+			return call("move_task", map[string]any{"id": id, "position": pos}), nil
+		}
+		return say(movedFrom(id, pos, lastResult)), nil
 	case questionRe.MatchString(user):
 		if !has("list_tasks") {
 			return call("list_tasks", map[string]any{}), nil
@@ -97,12 +115,16 @@ func (Mock) Chat(_ context.Context, req Request) (Response, error) {
 			if utf8.RuneCountInString(title) > 24 {
 				title = string([]rune(title)[:24]) + "…"
 			}
-			return call("create_tasks", map[string]any{"tasks": []map[string]any{{
+			task := map[string]any{
 				"title":    title,
 				"brief":    "你在 PM 对话里说：「" + user + "」。先复现或确认现状，再动手。",
 				"criteria": criteriaFor(user),
 				"design":   uiChangeRe.MatchString(user) && !bugRe.MatchString(user),
-			}}}), nil
+			}
+			if p := priorityFor(user); p != "" {
+				task["priority"] = p
+			}
+			return call("create_tasks", map[string]any{"tasks": []map[string]any{task}}), nil
 		}
 		return say(createdFrom(lastResult)), nil
 	}
@@ -132,6 +154,34 @@ func statusFrom(listJSON string) string {
 	}
 	return fmt.Sprintf("一共 %d 个任务：开发中 %d，验收中 %d，等你合并 %d，停在原地 %d。详细看项目组的看板。",
 		len(tasks), counts["developing"]+counts["ready"], counts["verifying"], counts["awaiting_merge"], counts["parked"])
+}
+
+func priorityFor(text string) string {
+	switch {
+	case highPriorityRe.MatchString(text):
+		return "high"
+	case lowPriorityRe.MatchString(text):
+		return "low"
+	default:
+		return ""
+	}
+}
+
+func movedFrom(id string, wantPos int, resultJSON string) string {
+	var res struct {
+		Queue    []string `json:"queue"`
+		Position int      `json:"position"`
+		Error    string   `json:"error"`
+	}
+	json.Unmarshal([]byte(resultJSON), &res)
+	if res.Error != "" {
+		return "没能调整顺序：" + res.Error
+	}
+	pos := res.Position
+	if pos == 0 {
+		pos = wantPos
+	}
+	return fmt.Sprintf("已把 %s 调到队列第 %d 位，现在队列顺序：%s。", id, pos, strings.Join(res.Queue, " → "))
 }
 
 func createdFrom(resultJSON string) string {

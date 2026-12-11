@@ -159,7 +159,7 @@ func stepFor(tool string) int {
 	switch tool {
 	case "list_tasks", "get_task", "list_constraints":
 		return 1
-	case "create_tasks":
+	case "create_tasks", "move_task":
 		return 3
 	case "record_constraint", "ask_decision":
 		return 2

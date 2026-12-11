@@ -61,3 +61,42 @@ func TestMockSpeaksTheProtocol(t *testing.T) {
 		t.Fatalf("second step = %+v", res)
 	}
 }
+
+func TestMockPriorityAndMoveTask(t *testing.T) {
+	m := Mock{}
+	// High-priority request passes priority="high".
+	res, _ := m.Chat(context.Background(), Request{Messages: []Message{
+		{Role: "user", Content: "紧急修复登录报错"},
+		{Role: "tool", Name: "list_tasks", Content: "[]"},
+	}})
+	var createArgs struct {
+		Tasks []struct {
+			Priority string
+		}
+	}
+	json.Unmarshal([]byte(res.Message.ToolCalls[0].Function.Arguments), &createArgs)
+	if res.Message.ToolCalls[0].Function.Name != "create_tasks" || len(createArgs.Tasks) != 1 || createArgs.Tasks[0].Priority != "high" {
+		t.Fatalf("high-priority call = %+v", res)
+	}
+
+	// Move request calls move_task with position=1 and formats the returned queue order.
+	res, _ = m.Chat(context.Background(), Request{Messages: []Message{{Role: "user", Content: "把 T-5 提前"}}})
+	if len(res.Message.ToolCalls) != 1 || res.Message.ToolCalls[0].Function.Name != "move_task" {
+		t.Fatalf("move call = %+v", res)
+	}
+	var moveArgs struct {
+		ID       string
+		Position int
+	}
+	json.Unmarshal([]byte(res.Message.ToolCalls[0].Function.Arguments), &moveArgs)
+	if moveArgs.ID != "T-5" || moveArgs.Position != 1 {
+		t.Fatalf("move args = %+v", moveArgs)
+	}
+	res, _ = m.Chat(context.Background(), Request{Messages: []Message{
+		{Role: "user", Content: "把 T-5 提前"},
+		{Role: "tool", Name: "move_task", Content: `{"queue":["T-5","T-1","T-2"],"position":1}`},
+	}})
+	if !strings.Contains(res.Message.Content, "T-5 → T-1 → T-2") {
+		t.Fatalf("move reply = %q", res.Message.Content)
+	}
+}
