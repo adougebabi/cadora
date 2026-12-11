@@ -38,7 +38,7 @@ func (c Claude) Run(ctx context.Context, inv Invocation, events chan<- Event) (R
 	cmd := exec.Command("claude", c.Args(inv)...)
 	cmd.Dir = inv.Dir
 	cmd.Env = baseEnv(inv.Env)
-	p := &claudeParser{events: events}
+	p := &claudeParser{events: events, resuming: inv.SessionID != ""}
 	tail := &tailBuffer{}
 	err := runProcess(ctx, cmd, p.line, tail)
 	res := p.result()
@@ -56,6 +56,7 @@ func (c Claude) Run(ctx context.Context, inv Invocation, events chan<- Event) (R
 
 type claudeParser struct {
 	events    chan<- Event
+	resuming  bool
 	res       Result
 	sawResult bool
 }
@@ -80,11 +81,13 @@ type claudeLine struct {
 			ResetsAt    int64   `json:"resetsAt"`
 		} `json:"unifiedWindows"`
 	} `json:"rate_limit_info"`
-	IsError        bool    `json:"is_error"`
-	Result         string  `json:"result"`
-	TotalCostUSD   float64 `json:"total_cost_usd"`
-	APIErrorStatus *int    `json:"api_error_status"`
-	SessionID      string  `json:"session_id"`
+	IsError        bool     `json:"is_error"`
+	Result         string   `json:"result"`
+	TotalCostUSD   float64  `json:"total_cost_usd"`
+	APIErrorStatus *int     `json:"api_error_status"`
+	SessionID      string   `json:"session_id"`
+	NumTurns       int      `json:"num_turns"`
+	Errors         []string `json:"errors"`
 	Usage          struct {
 		InputTokens  int64 `json:"input_tokens"`
 		OutputTokens int64 `json:"output_tokens"`
@@ -144,6 +147,14 @@ func (p *claudeParser) line(raw string) {
 			p.res.QuotaHit = true
 		}
 		p.res.OK = !l.IsError && !p.res.QuotaHit
+		// `--resume` with a session Claude cannot find (another directory, or cleaned up) ends at once:
+		// "No conversation found with session ID: …", is_error, no turns.
+		if p.resuming && l.IsError && l.NumTurns == 0 && !p.res.QuotaHit {
+			p.res.ResumeFailed = true
+			if p.res.Summary == "" && len(l.Errors) > 0 {
+				p.res.Summary = shorten(strings.Join(l.Errors, "; "), 600)
+			}
+		}
 		u := p.res.Usage
 		send(p.events, Event{Kind: "usage", Usage: &u})
 	}
