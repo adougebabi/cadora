@@ -621,11 +621,11 @@ func (n *Node) integrate(ctx context.Context, spec store.RunSpec, rep *reporter)
 		}
 		rep.activity("创建 PR")
 		title := fmt.Sprintf("%s: %s", spec.TaskID, spec.Title)
-		if out, err := ghRun(ctx, work, "pr", "create", "--base", spec.Repo.Target, "--head", spec.Repo.Branch, "--title", title, "--body", "由 "+brand.Name+" 合并："+spec.TaskID); err != nil && !strings.Contains(out, "already exists") {
+		if out, err := ghRun(ctx, work, spec.Repo.URL, "pr", "create", "--base", spec.Repo.Target, "--head", spec.Repo.Branch, "--title", title, "--body", "由 "+brand.Name+" 合并："+spec.TaskID); err != nil && !strings.Contains(out, "already exists") {
 			return failed("创建 PR 失败：%s", strings.TrimSpace(out))
 		}
 		rep.activity("合并 PR")
-		if out, err := ghRun(ctx, work, "pr", "merge", spec.Repo.Branch, "--rebase"); err != nil {
+		if out, err := ghRun(ctx, work, spec.Repo.URL, "pr", "merge", spec.Repo.Branch, "--rebase"); err != nil {
 			return failed("合并 PR 失败：%s", strings.TrimSpace(out))
 		}
 		git(ctx, work, "fetch", "-q", "origin")
@@ -634,9 +634,11 @@ func (n *Node) integrate(ctx context.Context, spec store.RunSpec, rep *reporter)
 	return store.RunResult{Outcome: "succeeded", Summary: "已合并到 " + spec.Repo.Target, Merged: true, MergeSHA: head, BaseSHA: base, HeadSHA: head}
 }
 
-func ghRun(ctx context.Context, dir string, args ...string) (string, error) {
+// ghRun runs gh in dir against the host of repo (see ghEnv).
+func ghRun(ctx context.Context, dir, repo string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "gh", args...)
 	cmd.Dir = dir
+	cmd.Env = ghEnv(repoHost(repo))
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
