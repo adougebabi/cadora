@@ -13,8 +13,8 @@ import { useAllBots, useDecide, useRetrySend, useSend, useTaskAction } from '@/l
 import { api } from '@/lib/backend'
 import { Markdown } from './markdown'
 import { AttachNoticeBar, AttachTray, BubbleImages } from './images'
-import { addImageFiles, restoreImages } from '@/lib/attach'
-import { IMAGE_ACCEPT } from '@/lib/images'
+import { addImageFiles, restoredImageCount, restoreImages } from '@/lib/attach'
+import { IMAGE_ACCEPT, MAX_IMAGES } from '@/lib/images'
 import { EMPTY_PENDING, useAttachments } from '@/store/attachments'
 import { useOutbox } from '@/store/outbox'
 import { useUi } from '@/store/ui'
@@ -262,22 +262,25 @@ function MessageRow({
     const failed = m.localStatus === 'failed'
     const sending = m.localStatus === 'sending'
     const images = m.images ?? []
-    const noVision = failed && m.localErrorCode === 'IMAGES_UNSUPPORTED'
+    const noVision =
+      failed &&
+      images.length > 0 &&
+      (m.localErrorCode === 'IMAGES_UNSUPPORTED' || m.localErrorCode === 'ENDPOINT_IMAGES_UNSUPPORTED')
     const hasText = m.text.trim() !== '' || !!target
     return (
       <div className="flex flex-col items-end gap-1.5">
-        <div className="flex max-w-[80%] items-end gap-2 lg:max-w-xl">
+        <div className="flex max-w-[86%] items-end gap-2 sm:max-w-[80%] lg:max-w-xl">
           {sending && <SendingIndicator />}
           <div
             aria-busy={sending || undefined}
             className={cn(
-              'min-w-0 overflow-hidden rounded-2xl rounded-br-md text-[15px]',
+              'min-w-0 overflow-hidden rounded-2xl rounded-ee-md text-[15px]',
               failed
                 ? 'border border-[color-mix(in_oklch,var(--destructive)_35%,var(--border))] bg-card text-foreground'
                 : 'bg-primary text-primary-foreground',
             )}
           >
-            {images.length > 0 && <BubbleImages images={images} />}
+            {images.length > 0 && <BubbleImages images={images} tone={failed ? 'card' : 'primary'} />}
             {hasText && (
               <div className={cn('px-3.5', images.length > 0 ? 'pt-0.5 pb-2' : 'py-2')}>
                 <Markdown
@@ -297,7 +300,7 @@ function MessageRow({
         </div>
         {noVision && <NoVisionActions m={m} onRetry={onRetry} />}
         {failed && !noVision && (
-          <div role="alert" className="flex max-w-[80%] flex-wrap items-center justify-end gap-x-2 gap-y-1 text-xs text-destructive lg:max-w-xl">
+          <div role="alert" className="flex max-w-[86%] flex-wrap items-center justify-end gap-x-2 gap-y-1 text-xs text-destructive sm:max-w-[80%] lg:max-w-xl">
             <span className="inline-flex items-center gap-1">
               <AlertCircle className="size-3.5 shrink-0" aria-hidden />
               <span>{m.localError ? t('chat.sendFailedReason', { reason: m.localError }) : t('chat.sendFailed')}</span>
@@ -354,21 +357,33 @@ function NoVisionActions({ m, onRetry }: { m: TextMessage; onRetry?: RetryFn }) 
   const { t } = useTranslation()
   const images = m.images ?? []
   const backToEdit = () => {
+    if (restoredImageCount(m.conversationId, images) > MAX_IMAGES) {
+      useAttachments.getState().setNotice(m.conversationId, {
+        title: t('chat.restoreOverflowTitle'),
+        detail: t('chat.restoreOverflowDetail'),
+      })
+      focusComposer()
+      return
+    }
     const ui = useUi.getState()
-    const cur = ui.drafts[m.conversationId] ?? ''
-    ui.setDraft(m.conversationId, cur.trim() ? `${m.text}\n${cur}` : m.text)
+    const cur = (ui.drafts[m.conversationId] ?? '').trim()
+    const nextText = !cur ? m.text : cur === m.text.trim() ? cur : m.text.trim() ? `${m.text}\n${cur}` : cur
+    ui.setDraft(m.conversationId, nextText)
     restoreImages(m.conversationId, images)
     useOutbox.getState().remove(m.conversationId, m.id)
     focusComposer()
   }
   const textOnly = () => {
-    restoreImages(m.conversationId, images)
-    useAttachments.getState().setNotice(m.conversationId, { title: t('chat.imagesKeptTitle'), detail: t('chat.imagesKeptDetail') })
+    const { skipped } = restoreImages(m.conversationId, images)
+    useAttachments.getState().setNotice(m.conversationId, {
+      title: t('chat.imagesKeptTitle'),
+      detail: skipped > 0 ? t('chat.imagesKeptPartialDetail') : t('chat.imagesKeptDetail'),
+    })
     onRetry?.(m.conversationId, m.id, { textOnly: true })
   }
   return (
-    <div className="flex max-w-[80%] flex-col items-end gap-1.5 lg:max-w-xl">
-      <p role="alert" className="flex items-start gap-1 text-right text-xs text-destructive">
+    <div className="flex max-w-[86%] flex-col items-end gap-1.5 sm:max-w-[80%] lg:max-w-xl">
+      <p role="alert" className="flex items-start gap-1 text-end text-xs text-destructive">
         <AlertCircle className="mt-px size-3.5 shrink-0" aria-hidden />
         <span>{m.localError || t('chat.noVision')}</span>
       </p>
@@ -391,14 +406,21 @@ function NoVisionActions({ m, onRetry }: { m: TextMessage; onRetry?: RetryFn }) 
 }
 
 function TextBubble({ m, lookup, onTaskClick }: { m: TextMessage; lookup: (a: string) => Bot | undefined; onTaskClick?: (id: string) => void }) {
+  const images = m.images ?? []
+  const hasText = m.text.trim() !== '' || !!m.to || !!m.taskId
   return (
-    <div className="inline-block max-w-full min-w-0 rounded-2xl rounded-tl-md border bg-card px-3.5 py-2 text-[15px]" aria-busy={m.streaming || undefined}>
-      <Markdown
-        text={m.text}
-        streaming={m.streaming}
-        lead={m.to && <Mention bot={m.to === 'user' ? undefined : lookup(m.to)} you={m.to === 'user'} />}
-        trail={m.taskId && <TaskRef id={m.taskId} onClick={onTaskClick} />}
-      />
+    <div className="inline-block max-w-full min-w-0 overflow-hidden rounded-2xl rounded-ss-md border bg-card text-[15px]" aria-busy={m.streaming || undefined}>
+      {images.length > 0 && <BubbleImages images={images} tone="card" />}
+      {hasText && (
+        <div className={cn('px-3.5', images.length > 0 ? 'pt-0.5 pb-2' : 'py-2')}>
+          <Markdown
+            text={m.text}
+            streaming={m.streaming}
+            lead={m.to && <Mention bot={m.to === 'user' ? undefined : lookup(m.to)} you={m.to === 'user'} />}
+            trail={m.taskId && <TaskRef id={m.taskId} onClick={onTaskClick} />}
+          />
+        </div>
+      )}
     </div>
   )
 }
@@ -680,7 +702,9 @@ export function Composer({ conversationId, placeholder, bots, top }: { conversat
   const send = useSend()
   const target = bots?.find((b) => b.id === to)
   const pending = useAttachments((s) => s.byConv[conversationId] ?? EMPTY_PENDING)
+  const hasNotice = useAttachments((s) => !!s.notice[conversationId])
   const waiting = useAttachments((s) => !!s.sendWhenReady[conversationId])
+  const uploading = pending.some((p) => p.status === 'uploading')
   const taRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const focusInput = useCallback(() => taRef.current?.focus({ preventScroll: true }), [])
@@ -758,7 +782,7 @@ export function Composer({ conversationId, placeholder, bots, top }: { conversat
         )}
         <div data-testid="composer-frame" className="rounded-2xl border bg-card p-2 transition-shadow focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
           <AttachTray conversationId={conversationId} onFocusInput={focusInput} />
-          <AttachNoticeBar conversationId={conversationId} />
+          <AttachNoticeBar conversationId={conversationId} onFocusInput={focusInput} />
           <textarea
             ref={taRef}
             rows={1}
@@ -772,17 +796,25 @@ export function Composer({ conversationId, placeholder, bots, top }: { conversat
             }}
             onPaste={(e) => {
               // Files on the clipboard become attachments; plain text keeps the browser's own paste.
-              const files = Array.from(e.clipboardData?.files ?? [])
+              const data = e.clipboardData
+              const direct = Array.from(data?.files ?? [])
+              const files =
+                direct.length > 0
+                  ? direct
+                  : Array.from(data?.items ?? [])
+                      .map((item) => item.getAsFile())
+                      .filter((f): f is File => !!f)
               if (files.length === 0) return
               e.preventDefault()
               addImageFiles(conversationId, files)
             }}
             placeholder={target ? t('chat.placeholderBot', { name: target.name }) : placeholder}
             aria-label={placeholder}
-            aria-describedby={`composer-hint-${conversationId}`}
+            aria-invalid={hasNotice || undefined}
+            aria-describedby={hasNotice ? `composer-hint-${conversationId} attach-notice-${conversationId}` : `composer-hint-${conversationId}`}
             className="block max-h-40 min-h-10 w-full resize-none border-0 bg-transparent px-2 py-1.5 leading-normal outline-none [field-sizing:content] placeholder:text-muted-foreground"
           />
-          <div className="flex items-center gap-0.5">
+          <div className="flex items-center gap-1">
             <Button type="button" variant="ghost" size="icon" aria-label={t('chat.addImage')} title={t('chat.addImage')} onClick={() => fileRef.current?.click()} className="text-muted-foreground [@media(pointer:coarse)]:size-11">
               <ImagePlus className="size-5" />
             </Button>
@@ -791,13 +823,24 @@ export function Composer({ conversationId, placeholder, bots, top }: { conversat
                 @
               </Button>
             )}
-            <span id={`composer-hint-${conversationId}`} className="min-w-0 flex-1 truncate pl-1.5 text-xs text-muted-foreground [@media(pointer:coarse)]:invisible">
+            {pending.length > 0 && (
+              <span data-testid="attach-count" aria-live="polite" className="shrink-0 ps-1 text-xs text-muted-foreground tabular-nums">
+                {uploading ? t('chat.uploadingImages') : t('chat.imageCount', { count: pending.length, max: MAX_IMAGES })}
+              </span>
+            )}
+            <span
+              id={`composer-hint-${conversationId}`}
+              className={cn(
+                'min-w-0 flex-1 truncate ps-1.5 text-xs text-muted-foreground',
+                pending.length > 0 ? 'hidden sm:inline' : '[@media(pointer:coarse)]:invisible',
+              )}
+            >
               {t('chat.imageHint')}
             </span>
             <Button
               type="submit"
               size="icon"
-              className="ml-1 size-9 rounded-full [@media(pointer:coarse)]:size-11"
+              className="ms-auto size-9 rounded-full [@media(pointer:coarse)]:size-11"
               aria-label={waiting ? t('chat.sendWhenUploaded') : t('chat.send')}
               aria-busy={waiting || undefined}
               disabled={!canSend}

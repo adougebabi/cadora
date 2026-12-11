@@ -182,17 +182,24 @@ function useInvalidateAll() {
 function formatSendError(err: unknown): string | undefined {
   if (err instanceof ApiError) {
     if (err.status === 401) return '登录已过期，请重新登录后重试'
+    if (err.status === 405 || err.status === 501) return err.message || '当前接口不支持图片，消息没有发出，文字已保留'
     if (err.status >= 500) return '服务暂时不可用，请稍后重试'
     if (err.message) return err.message
   }
   return undefined
 }
 
+function sendErrorCode(err: unknown): string | undefined {
+  if (!(err instanceof ApiError)) return undefined
+  if (err.status === 405 || err.status === 501) return 'ENDPOINT_IMAGES_UNSUPPORTED'
+  return err.code
+}
+
 function sendTransport(qc: QueryClient) {
   return {
     send: api.send,
     formatError: formatSendError,
-    errorCode: (err: unknown) => (err instanceof ApiError ? err.code : undefined),
+    errorCode: sendErrorCode,
     onError: (err: unknown) => {
       if (err instanceof ApiError && err.status === 401) qc.setQueryData(['me'], null)
     },

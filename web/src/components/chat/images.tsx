@@ -54,12 +54,26 @@ export function ImageLightbox({
   const total = images.length
   const cur = open ? images[index] : undefined
   // View state belongs to one image: switching images starts again from "loading, fit to screen".
-  const [view, setView] = useState<{ src: string; state: 'loading' | 'ready' | 'error'; actual: boolean }>({ src: '', state: 'loading', actual: false })
+  const [view, setView] = useState<{ src: string; state: 'loading' | 'ready' | 'error'; actual: boolean; retry: number }>({
+    src: '',
+    state: 'loading',
+    actual: false,
+    retry: 0,
+  })
+  const stageRef = useRef<HTMLDivElement>(null)
   const mine = view.src === cur?.src
   const state = mine ? view.state : 'loading'
   const actual = mine && view.actual
-  const setState = (st: 'ready' | 'error') => cur && setView((v) => ({ src: cur.src, state: st, actual: v.src === cur.src && v.actual }))
-  const setActual = (f: (v: boolean) => boolean) => cur && setView((v) => ({ ...v, src: cur.src, actual: f(v.src === cur.src && v.actual) }))
+  const retry = mine ? view.retry : 0
+  const setState = (st: 'ready' | 'error') =>
+    cur && setView((v) => ({ src: cur.src, state: st, actual: v.src === cur.src && v.actual, retry: v.src === cur.src ? v.retry : 0 }))
+  const setActual = (f: (v: boolean) => boolean) =>
+    cur && setView((v) => ({ src: cur.src, state: v.src === cur.src ? v.state : 'ready', actual: f(v.src === cur.src && v.actual), retry: v.src === cur.src ? v.retry : 0 }))
+  const retryLoad = () => cur && setView((v) => ({ src: cur.src, state: 'loading', actual: false, retry: (v.src === cur.src ? v.retry : 0) + 1 }))
+
+  useEffect(() => {
+    stageRef.current?.scrollTo(0, 0)
+  }, [index, actual])
 
   // ←/→ on the popup itself: the dialog keeps key events inside, so a window listener never sees them.
   const onKey = (e: React.KeyboardEvent) => {
@@ -73,8 +87,8 @@ export function ImageLightbox({
     }
   }
 
-  const meta = cur && [cur.mime && formatLabel(cur.mime), cur.width && cur.height ? `${cur.width}×${cur.height}` : '', cur.size ? formatBytes(cur.size) : ''].filter(Boolean).join(' · ')
-  const iconBtn = 'text-white hover:bg-white/12 hover:text-white focus-visible:ring-white/60 aria-expanded:bg-white/12'
+  const meta = cur && [cur.mime && formatLabel(cur.mime), cur.width && cur.height ? `${cur.width} × ${cur.height}` : '', cur.size ? formatBytes(cur.size) : ''].filter(Boolean).join(' · ')
+  const iconBtn = 'text-white hover:bg-white/14 hover:text-white focus-visible:ring-white/60 aria-expanded:bg-white/14'
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={(next) => !next && onIndex(null)}>
@@ -88,17 +102,17 @@ export function ImageLightbox({
         >
           {cur && index !== null && (
             <>
-              <div className="flex min-h-13 items-center gap-1 bg-black/60 pt-[env(safe-area-inset-top)] pr-1 pl-3">
-                <div className="min-w-0 flex-1">
+              <div className="flex min-h-14 flex-wrap items-center gap-1 bg-black/60 pt-[max(8px,env(safe-area-inset-top))] pb-2 pe-1.5 ps-3">
+                <div className="min-w-[min(140px,100%)] flex-1">
                   <DialogPrimitive.Title className="flex min-w-0 items-baseline gap-2 text-sm font-medium">
-                    <MiddleName name={cur.name} className="min-w-0" />
+                    <MiddleName name={cur.name} className="min-w-0 select-text" />
                     {total > 1 && (
-                      <span className="shrink-0 text-xs font-normal text-white/70 tabular-nums">
+                      <span className="shrink-0 text-xs font-normal text-white/75 tabular-nums">
                         {index + 1} / {total}
                       </span>
                     )}
                   </DialogPrimitive.Title>
-                  {meta && <p className="text-xs text-white/70 tabular-nums">{meta}</p>}
+                  {meta && <p className="text-xs text-white/75 tabular-nums">{meta}</p>}
                 </div>
                 <Button type="button" variant="ghost" size="icon-touch" className={iconBtn} aria-pressed={actual} aria-label={actual ? '适应屏幕' : '原始尺寸'} title={actual ? '适应屏幕' : '原始尺寸'} onClick={() => setActual((v) => !v)} disabled={state !== 'ready'}>
                   {actual ? <Scan /> : <Maximize2 />}
@@ -111,44 +125,64 @@ export function ImageLightbox({
                 </DialogPrimitive.Close>
               </div>
 
-              <div
-                className={cn('relative flex min-h-0 flex-1 overflow-auto overscroll-contain', actual ? 'items-start justify-start' : 'items-center justify-center p-2 sm:p-4')}
-                onClick={(e) => e.target === e.currentTarget && onIndex(null)}
-              >
-                {state === 'loading' && (
-                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 text-[13px] text-white/80">
-                    <Loader2 className="size-6 animate-spin" aria-hidden />
-                    原图加载中
-                  </div>
-                )}
-                {state === 'error' && (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-center text-[13px] text-white/80">
-                    <ImageOff className="size-6" aria-hidden />
-                    原图没加载出来，检查网络后关闭再打开
-                  </div>
-                )}
-                <img
-                  key={cur.src}
-                  src={cur.src}
-                  alt={cur.name}
-                  width={cur.width || undefined}
-                  height={cur.height || undefined}
-                  draggable={false}
-                  onLoad={() => setState('ready')}
-                  onError={() => setState('error')}
-                  onClick={() => state === 'ready' && setActual((v) => !v)}
+              <div className="relative flex min-h-0 flex-1">
+                <div
+                  ref={stageRef}
                   className={cn(
-                    'select-none',
-                    actual ? 'max-w-none cursor-zoom-out' : 'h-auto max-h-full w-auto max-w-full cursor-zoom-in object-contain',
-                    state !== 'ready' && 'invisible',
+                    'flex min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain',
+                    actual ? 'items-start justify-start p-0' : total > 1 ? 'items-center justify-center px-14 py-3 sm:px-16 sm:py-4' : 'items-center justify-center p-2 sm:p-4',
                   )}
-                />
+                  onClick={(e) => e.target === e.currentTarget && onIndex(null)}
+                >
+                  {state === 'loading' && (
+                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 text-[13px] text-white/80" role="status">
+                      <Loader2 className="size-6 animate-spin" aria-hidden />
+                      原图加载中
+                    </div>
+                  )}
+                  {state === 'error' && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 px-6 text-center text-[13px] text-white/85" role="alert">
+                      <ImageOff className="size-6" aria-hidden />
+                      <p>原图没加载出来，检查网络后再试一次</p>
+                      <Button type="button" variant="outline" size="touch" onClick={retryLoad} className="border-white/30 bg-white/10 text-white hover:bg-white/20 hover:text-white">
+                        <RotateCw data-icon="inline-start" className="size-4" aria-hidden />
+                        重试加载
+                      </Button>
+                    </div>
+                  )}
+                  <img
+                    key={`${cur.src}#${retry}`}
+                    src={cur.src}
+                    alt={cur.name}
+                    width={cur.width || undefined}
+                    height={cur.height || undefined}
+                    draggable={false}
+                    onLoad={() => setState('ready')}
+                    onError={() => setState('error')}
+                    onClick={() => state === 'ready' && setActual((v) => !v)}
+                    className={cn(
+                      'select-none',
+                      actual ? 'max-w-none cursor-zoom-out' : 'h-auto max-h-full w-auto max-w-full cursor-zoom-in object-contain',
+                      state !== 'ready' && 'invisible',
+                    )}
+                  />
+                </div>
                 {total > 1 && (
                   <>
-                    <button type="button" aria-label="上一张" onClick={() => onIndex((index - 1 + total) % total)} className="absolute top-1/2 left-3 hidden size-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/45 text-white outline-none hover:bg-black/60 focus-visible:ring-3 focus-visible:ring-white/60 [@media(pointer:fine)]:flex">
+                    <button
+                      type="button"
+                      aria-label="上一张"
+                      onClick={() => onIndex((index - 1 + total) % total)}
+                      className="absolute start-2 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white outline-none hover:bg-white/16 focus-visible:ring-3 focus-visible:ring-white/60"
+                    >
                       <ChevronLeft className="size-5" aria-hidden />
                     </button>
-                    <button type="button" aria-label="下一张" onClick={() => onIndex((index + 1) % total)} className="absolute top-1/2 right-3 hidden size-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/45 text-white outline-none hover:bg-black/60 focus-visible:ring-3 focus-visible:ring-white/60 [@media(pointer:fine)]:flex">
+                    <button
+                      type="button"
+                      aria-label="下一张"
+                      onClick={() => onIndex((index + 1) % total)}
+                      className="absolute end-2 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white outline-none hover:bg-white/16 focus-visible:ring-3 focus-visible:ring-white/60"
+                    >
                       <ChevronRight className="size-5" aria-hidden />
                     </button>
                   </>
@@ -156,7 +190,7 @@ export function ImageLightbox({
               </div>
 
               {total > 1 && (
-                <ul className="flex justify-center gap-2 px-3 pt-2 pb-[calc(12px+env(safe-area-inset-bottom))]" aria-label="切换图片">
+                <ul className="flex flex-wrap justify-center gap-2 bg-black/60 px-3 pt-2 pb-[calc(12px+env(safe-area-inset-bottom))]" aria-label="切换图片">
                   {images.map((im, i) => (
                     <li key={im.src + i}>
                       <button
@@ -164,7 +198,7 @@ export function ImageLightbox({
                         aria-label={`第 ${i + 1} 张：${im.name}`}
                         aria-current={i === index || undefined}
                         onClick={() => onIndex(i)}
-                        className={cn('block size-11 overflow-hidden rounded-md bg-white/10 outline-none focus-visible:ring-3 focus-visible:ring-white/60', i === index ? 'ring-2 ring-white' : 'opacity-60 hover:opacity-100')}
+                        className={cn('block size-11 overflow-hidden rounded-md bg-white/10 outline-none focus-visible:ring-3 focus-visible:ring-white/60', i === index ? 'ring-2 ring-white' : 'opacity-65 hover:opacity-100')}
                       >
                         <img src={im.src} alt="" className="size-full object-cover" draggable={false} />
                       </button>
@@ -182,27 +216,46 @@ export function ImageLightbox({
 
 // ---------- images in a bubble ----------
 
-function Thumb({ im, onOpen, className, style }: { im: ChatImage; onOpen: (el: HTMLButtonElement) => void; className?: string; style?: React.CSSProperties }) {
+function Thumb({
+  im,
+  onOpen,
+  tone = 'primary',
+  className,
+  style,
+}: {
+  im: ChatImage
+  onOpen: (el: HTMLButtonElement) => void
+  tone?: 'primary' | 'card'
+  className?: string
+  style?: React.CSSProperties
+}) {
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   return (
     <button
       type="button"
       aria-label={`查看大图：${im.name}`}
+      title={im.name}
       onClick={(e) => onOpen(e.currentTarget)}
       style={style}
-      className={cn('relative block overflow-hidden rounded-[10px] bg-muted outline-none focus-visible:ring-3 focus-visible:ring-ring/50 cursor-zoom-in', className)}
+      className={cn(
+        'relative block overflow-hidden rounded-[10px] bg-muted outline-none cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-2',
+        tone === 'primary' ? 'focus-visible:outline-primary-foreground' : 'focus-visible:outline-ring',
+        className,
+      )}
     >
       <img
         src={api.imageUrl(im.id)}
         alt={im.name}
+        width={im.width || undefined}
+        height={im.height || undefined}
         loading="lazy"
         draggable={false}
         onLoad={() => setState('ready')}
         onError={() => setState('error')}
-        className={cn('size-full object-cover', state === 'error' && 'invisible')}
+        className={cn('size-full object-cover transition-opacity hover:opacity-90', state === 'error' && 'invisible')}
       />
       {state === 'error' && (
-        <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-[11px] text-muted-foreground">
+        <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 px-2 text-center text-[11px] text-muted-foreground">
           <ImageOff className="size-4" aria-hidden />
           图片没加载出来
         </span>
@@ -215,10 +268,9 @@ function Thumb({ im, onOpen, className, style }: { im: ChatImage; onOpen: (el: H
  * Image area at the top of a bubble (p-1.5, inner radius 10px = 16 − 6, U-05). One image keeps its aspect ratio
  * inside a reserved box (U-13); 2 → 2×1, 3 → 3×1, 4 → 2×2 squares.
  */
-export function BubbleImages({ images }: { images: ChatImage[] }) {
+export function BubbleImages({ images, tone = 'primary' }: { images: ChatImage[]; tone?: 'primary' | 'card' }) {
   const [open, setOpen] = useState<number | null>(null)
   const opener = useRef<HTMLElement | null>(null)
-  const narrow = typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches
   const viewer = images.map((im): ViewerImage => ({ src: api.imageUrl(im.id), name: im.name, mime: im.mime, size: im.size, width: im.width, height: im.height, downloadUrl: api.imageUrl(im.id, true) || api.imageUrl(im.id) }))
   const show = (i: number) => (el: HTMLButtonElement) => {
     opener.current = el
@@ -226,14 +278,22 @@ export function BubbleImages({ images }: { images: ChatImage[] }) {
   }
   let grid: ReactNode
   if (images.length === 1) {
-    const box = singleImageBox(images[0].width, images[0].height, narrow ? 220 : 240)
-    grid = <Thumb im={images[0]} onOpen={show(0)} style={{ width: box.width, aspectRatio: box.ratio, maxWidth: '100%' }} />
+    const box = singleImageBox(images[0].width, images[0].height, 240)
+    grid = (
+      <Thumb
+        im={images[0]}
+        tone={tone}
+        onOpen={show(0)}
+        style={{ width: box.width, aspectRatio: box.ratio }}
+        className="max-h-[240px] max-w-[min(100%,220px)] sm:max-w-[min(100%,240px)]"
+      />
+    )
   } else {
     const cols = images.length === 3 ? 3 : 2
     grid = (
-      <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, width: cols === 3 ? (narrow ? 216 : 240) : narrow ? 200 : 232, maxWidth: '100%' }}>
+      <div className={cn('grid max-w-full gap-1', cols === 3 ? 'w-[216px] grid-cols-3 sm:w-[240px]' : 'w-[200px] grid-cols-2 sm:w-[232px]')}>
         {images.map((im, i) => (
-          <Thumb key={im.id} im={im} onOpen={show(i)} className="aspect-square w-full" />
+          <Thumb key={im.id} im={im} tone={tone} onOpen={show(i)} className="aspect-square w-full" />
         ))}
       </div>
     )
@@ -279,12 +339,13 @@ export function AttachTray({ conversationId, onFocusInput }: { conversationId: s
   }
   return (
     <>
-      <ul ref={listRef} aria-label="待发送的图片" data-testid="attach-tray" className="flex gap-2 overflow-x-auto overscroll-x-contain px-1 pt-1 pb-1 no-scrollbar">
+      <ul ref={listRef} aria-label="待发送的图片" data-testid="attach-tray" className="flex flex-wrap gap-2 px-1 pt-1 pb-1">
         {items.map((p, i) => (
           <li key={p.key} data-state={p.status} className={cn('relative size-16 flex-none rounded-lg bg-muted', p.status === 'failed' && 'ring-[1.5px] ring-destructive')}>
             <button
               type="button"
               aria-label={`预览 ${p.name}`}
+              title={p.name}
               onClick={(e) => {
                 opener.current = e.currentTarget
                 setPreview(i)
@@ -314,8 +375,9 @@ export function AttachTray({ conversationId, onFocusInput }: { conversationId: s
               type="button"
               data-remove
               aria-label={`移除 ${p.name}`}
+              title={`移除 ${p.name}`}
               onClick={() => drop(p, i)}
-              className="absolute top-[3px] right-[3px] flex size-5 items-center justify-center rounded-full bg-[oklch(0.15_0.01_277/0.72)] text-white outline-none after:absolute after:-inset-1.5 focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:after:-inset-3"
+              className="absolute end-[3px] top-[3px] z-10 flex size-5 items-center justify-center rounded-full bg-foreground text-background shadow-xs outline-none after:absolute after:-inset-2 focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:after:-inset-3"
             >
               <X className="size-3" aria-hidden />
             </button>
@@ -333,14 +395,19 @@ export function AttachTray({ conversationId, onFocusInput }: { conversationId: s
 }
 
 /** Inline notice right above the textarea: role="alert", icon + file names + reason + next step; no toast, no side bar. */
-export function AttachNoticeBar({ conversationId }: { conversationId: string }) {
+export function AttachNoticeBar({ conversationId, onFocusInput }: { conversationId: string; onFocusInput?: () => void }) {
   const notice = useAttachments((s) => s.notice[conversationId] ?? null)
   const setNotice = useAttachments((s) => s.setNotice)
   if (!notice) return null
   const shown = notice.items?.slice(0, 3) ?? []
   const more = (notice.items?.length ?? 0) - shown.length
   return (
-    <div role="alert" data-testid="attach-notice" className="mx-1 mt-1 flex items-start gap-2 rounded-[10px] bg-muted py-2.5 pr-1 pl-3 text-[13px] leading-normal">
+    <div
+      id={`attach-notice-${conversationId}`}
+      role="alert"
+      data-testid="attach-notice"
+      className="mx-1 mt-1 flex items-start gap-2 rounded-[10px] bg-muted py-2.5 pe-1 ps-3 text-[13px] leading-normal"
+    >
       <AlertCircle className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
       <div className="min-w-0 flex-1">
         <p className="font-medium">{notice.title}</p>
@@ -349,7 +416,7 @@ export function AttachNoticeBar({ conversationId }: { conversationId: string }) 
           <ul className="mt-0.5 space-y-0.5 text-muted-foreground">
             {shown.map((r, i) => (
               <li key={r.name + i} className="flex min-w-0 flex-wrap items-baseline gap-x-1">
-                <MiddleName name={r.name} className="max-w-[16ch] text-foreground" />
+                <MiddleName name={r.name} className="max-w-[16ch] select-text text-foreground" />
                 <span>{r.reason}</span>
               </li>
             ))}
@@ -357,7 +424,17 @@ export function AttachNoticeBar({ conversationId }: { conversationId: string }) 
           </ul>
         )}
       </div>
-      <Button type="button" variant="ghost" size="icon" className="-my-1.5 shrink-0 text-muted-foreground" aria-label="关闭提示" onClick={() => setNotice(conversationId, null)}>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="-my-1.5 shrink-0 text-muted-foreground [@media(pointer:coarse)]:size-11"
+        aria-label="关闭提示"
+        onClick={() => {
+          setNotice(conversationId, null)
+          onFocusInput?.()
+        }}
+      >
         <X />
       </Button>
     </div>
@@ -372,7 +449,7 @@ function hasFiles(e: React.DragEvent | DragEvent) {
 
 /**
  * The chat area accepts dropped files: a dashed highlight inside the container (not a heavy full-screen scrim,
- * U-76) and the same check / upload / preview path as paste and the picker (C6).
+ * U-76) and the same check / upload / preview path as paste and the picker (C5).
  */
 export function ChatDropZone({ conversationId, children, className }: { conversationId: string; children: ReactNode; className?: string }) {
   const [over, setOver] = useState(false)
@@ -380,11 +457,17 @@ export function ChatDropZone({ conversationId, children, className }: { conversa
   // Files dropped next to the chat must not make the browser navigate away to the image.
   useEffect(() => {
     const stop = (e: DragEvent) => hasFiles(e) && e.preventDefault()
+    const reset = () => {
+      depth.current = 0
+      setOver(false)
+    }
     window.addEventListener('dragover', stop)
     window.addEventListener('drop', stop)
+    window.addEventListener('dragend', reset)
     return () => {
       window.removeEventListener('dragover', stop)
       window.removeEventListener('drop', stop)
+      window.removeEventListener('dragend', reset)
     }
   }, [])
   return (
@@ -412,7 +495,10 @@ export function ChatDropZone({ conversationId, children, className }: { conversa
         e.preventDefault()
         depth.current = 0
         setOver(false)
-        addImageFiles(conversationId, Array.from(e.dataTransfer.files))
+        const files = Array.from(e.dataTransfer.files)
+        if (files.length === 0) return
+        addImageFiles(conversationId, files)
+        requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('[data-testid=composer-frame] textarea')?.focus({ preventScroll: true }))
       }}
     >
       {children}
