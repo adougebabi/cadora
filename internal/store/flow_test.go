@@ -239,7 +239,7 @@ func TestVerifyReworkOffersOriginalDevSession(t *testing.T) {
 	}
 	failVerify := func(dev *store.RunSpec, devSpace, session, feedback string) string {
 		t.Helper()
-		if err := s.FinishRun(devSpace, dev.RunID, store.RunResult{Outcome: "succeeded", Commits: 1, SessionID: session}); err != nil {
+		if err := s.FinishRun(devSpace, dev.RunID, store.RunResult{Outcome: "succeeded", Commits: 1, CostUSD: 0.03, SessionID: session, SessionCost: 0.08}); err != nil {
 			t.Fatal(err)
 		}
 		verify, _ := s.NextRun(other)
@@ -262,7 +262,7 @@ func TestVerifyReworkOffersOriginalDevSession(t *testing.T) {
 	first := dev.RunID
 	dev, err = s.NextRun(other)
 	if err != nil || dev == nil || dev.Kind != "dev" || dev.Engine.Key != "claude" ||
-		dev.Engine.SessionID != "dev-session" || dev.Engine.SessionRun != first || dev.Engine.ResumePrompt != report ||
+		dev.Engine.SessionID != "dev-session" || dev.Engine.SessionRun != first || dev.Engine.ResumePrompt != report || dev.Engine.SessionCost != 0.08 ||
 		!strings.Contains(report, "first check output") || !strings.Contains(dev.Brief, report) || !strings.Contains(dev.Brief, "## 验收标准") {
 		t.Fatalf("rework must offer the original dev session with only the report: %+v %v", dev, err)
 	}

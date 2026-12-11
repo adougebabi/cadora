@@ -128,10 +128,10 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) store.
 
 	rep.activity("开工")
 	res, quotaReset, runErr := n.runDev(ctx, eng, spec, work, rep)
-	sessionID := res.SessionID
+	sessionID, sessionCost := res.SessionID, res.SessionCostUSD
 
 	if res.QuotaHit {
-		r := store.RunResult{Outcome: "quota", Summary: res.Summary, CostUSD: res.Usage.CostUSD, SessionID: sessionID}
+		r := store.RunResult{Outcome: "quota", Summary: res.Summary, CostUSD: res.Usage.CostUSD, SessionID: sessionID, SessionCost: sessionCost}
 		if !res.ResetAt.IsZero() {
 			r.ResetAt = res.ResetAt.UnixMilli()
 		} else if !quotaReset.IsZero() {
@@ -144,7 +144,7 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) store.
 			return store.RunResult{}
 		}
 		out := failed("%v", runErr)
-		out.SessionID = sessionID
+		out.SessionID, out.SessionCost = sessionID, sessionCost
 		return out
 	}
 	if ctx.Err() != nil {
@@ -166,7 +166,7 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) store.
 	head = strings.TrimSpace(head)
 	commits := countLines(gitOr(ctx, work, "rev-list", base+"..HEAD"))
 	files := countLines(gitOr(ctx, work, "diff", "--name-only", base, "HEAD"))
-	out := store.RunResult{Summary: res.Summary, Commits: commits, FilesChanged: files, BaseSHA: base, HeadSHA: head, CostUSD: res.Usage.CostUSD, SessionID: sessionID}
+	out := store.RunResult{Summary: res.Summary, Commits: commits, FilesChanged: files, BaseSHA: base, HeadSHA: head, CostUSD: res.Usage.CostUSD, SessionID: sessionID, SessionCost: sessionCost}
 	shouldPush := commits > 0
 	if !shouldPush && res.OK && spec.Repo.StartBranch != "" {
 		if _, err := git(ctx, work, "rev-parse", "--verify", "-q", "origin/"+spec.Repo.Branch); err != nil {
@@ -503,7 +503,7 @@ func (n *Node) dropWorktree(ctx context.Context, cache, path string) bool {
 // brief. If the session cannot be continued the run falls back to a fresh session, not to a failure.
 func (n *Node) runDev(ctx context.Context, eng engine.Engine, spec store.RunSpec, work string, rep *reporter) (engine.Result, time.Time, error) {
 	fresh := spec
-	fresh.Engine.SessionID, fresh.Engine.SessionRun, fresh.Engine.ResumePrompt = "", "", ""
+	fresh.Engine.SessionID, fresh.Engine.SessionRun, fresh.Engine.ResumePrompt, fresh.Engine.SessionCost = "", "", "", 0
 	if spec.Engine.SessionID == "" {
 		return n.runEngine(ctx, eng, fresh, work, spec.Brief, nil, rep)
 	}
@@ -554,7 +554,8 @@ func (n *Node) runEngine(ctx context.Context, eng engine.Engine, spec store.RunS
 		}
 	}()
 	res, err := eng.Run(ctx, engine.Invocation{
-		Dir: work, Prompt: brief, Model: spec.Engine.Model, Command: spec.Engine.Command, Env: env, SessionID: spec.Engine.SessionID,
+		Dir: work, Prompt: brief, Model: spec.Engine.Model, Command: spec.Engine.Command, Env: env,
+		SessionID: spec.Engine.SessionID, SessionCostUSD: spec.Engine.SessionCost,
 		Limits: engine.Limits{MaxMinutes: spec.Engine.MaxMinutes, MaxTurns: spec.Engine.MaxTurns},
 	}, events)
 	close(events)

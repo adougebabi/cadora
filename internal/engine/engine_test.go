@@ -55,6 +55,27 @@ func TestClaudeStreamQuota(t *testing.T) {
 	}
 }
 
+// T-9: on `--resume` Claude reports the whole session's cost (2.1.327); the run's own cost is the rest,
+// and a session it cannot find ends at once with no turns, which is a failed resume, not a failed run.
+func TestClaudeResumedCostAndMissingSession(t *testing.T) {
+	p := &claudeParser{resuming: true, costBefore: 0.0785}
+	p.line(`{"type":"result","subtype":"success","is_error":false,"num_turns":4,"result":"done","session_id":"s1","total_cost_usd":0.1064,"usage":{"input_tokens":5,"cache_read_input_tokens":58000,"output_tokens":506}}`)
+	res := p.result()
+	if !res.OK || res.ResumeFailed || res.SessionCostUSD != 0.1064 || res.Usage.CostUSD < 0.0278 || res.Usage.CostUSD > 0.0280 {
+		t.Fatalf("resumed result = %+v", res)
+	}
+	fresh := &claudeParser{}
+	fresh.line(`{"type":"result","is_error":false,"num_turns":3,"result":"done","session_id":"s1","total_cost_usd":0.0785}`)
+	if r := fresh.result(); r.Usage.CostUSD != 0.0785 || r.SessionCostUSD != 0.0785 {
+		t.Fatalf("fresh result = %+v", r)
+	}
+	gone := &claudeParser{resuming: true, costBefore: 0.0785}
+	gone.line(`{"type":"result","subtype":"error_during_execution","is_error":true,"num_turns":0,"session_id":"x","total_cost_usd":0,"errors":["No conversation found with session ID: x"]}`)
+	if r := gone.result(); r.OK || !r.ResumeFailed || r.Usage.CostUSD != 0 || !strings.Contains(r.Summary, "No conversation found") {
+		t.Fatalf("missing session = %+v", r)
+	}
+}
+
 func TestToolActivity(t *testing.T) {
 	if got := toolActivity("Edit", []byte(`{"file_path":"/w/src/app.tsx"}`)); got != "改 app.tsx" {
 		t.Fatal(got)

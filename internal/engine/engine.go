@@ -17,13 +17,17 @@ import (
 
 // Invocation is one turn of a new or existing agent session.
 type Invocation struct {
-	SessionID string            // resume this exact session when set
-	Dir       string            // working directory (the run's worktree)
-	Prompt    string            // the rendered brief
-	Model     string            // optional model override
-	Command   string            // script engine only: shell command to run
-	Env       map[string]string // extra environment (secrets granted to this run)
-	Limits    Limits
+	SessionID string // resume this exact session when set
+	// SessionCostUSD is what the resumed session had cost so far, as the engine reported it at the end of
+	// the previous run (Result.SessionCostUSD). Claude reports a resumed session's cost cumulatively; this
+	// is subtracted so Result.Usage.CostUSD is this run's own cost.
+	SessionCostUSD float64
+	Dir            string            // working directory (the run's worktree)
+	Prompt         string            // the rendered brief
+	Model          string            // optional model override
+	Command        string            // script engine only: shell command to run
+	Env            map[string]string // extra environment (secrets granted to this run)
+	Limits         Limits
 }
 
 type Limits struct {
@@ -59,6 +63,9 @@ type Result struct {
 	// ResumeFailed: the session in Invocation.SessionID could not be continued (gone, or another
 	// directory) and nothing was done; the caller should start a fresh session instead.
 	ResumeFailed bool `json:"resumeFailed,omitempty"`
+	// SessionCostUSD is the whole session's cost so far, when the engine reports it cumulatively (Claude);
+	// the next resume passes it back as Invocation.SessionCostUSD.
+	SessionCostUSD float64 `json:"sessionCostUSD,omitempty"`
 }
 
 // Info describes an engine for detection and the UI.

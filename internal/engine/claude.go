@@ -38,7 +38,7 @@ func (c Claude) Run(ctx context.Context, inv Invocation, events chan<- Event) (R
 	cmd := exec.Command("claude", c.Args(inv)...)
 	cmd.Dir = inv.Dir
 	cmd.Env = baseEnv(inv.Env)
-	p := &claudeParser{events: events, resuming: inv.SessionID != ""}
+	p := &claudeParser{events: events, resuming: inv.SessionID != "", costBefore: inv.SessionCostUSD}
 	tail := &tailBuffer{}
 	err := runProcess(ctx, cmd, p.line, tail)
 	res := p.result()
@@ -55,10 +55,11 @@ func (c Claude) Run(ctx context.Context, inv Invocation, events chan<- Event) (R
 }
 
 type claudeParser struct {
-	events    chan<- Event
-	resuming  bool
-	res       Result
-	sawResult bool
+	events     chan<- Event
+	resuming   bool
+	costBefore float64 // the resumed session's cost before this run
+	res        Result
+	sawResult  bool
 }
 
 type claudeLine struct {
@@ -138,7 +139,13 @@ func (p *claudeParser) line(raw string) {
 		p.res.Summary = shorten(l.Result, 600)
 		p.res.Usage.InputTokens = l.Usage.InputTokens + l.Usage.CacheRead + l.Usage.CacheCreate
 		p.res.Usage.OutputTokens = l.Usage.OutputTokens
+		// total_cost_usd covers the whole session, earlier `--resume` runs included (verified on 2.1.327:
+		// resuming with "ok" reported more than the previous run); usage is this run's own.
+		p.res.SessionCostUSD = l.TotalCostUSD
 		p.res.Usage.CostUSD = l.TotalCostUSD
+		if p.resuming && p.costBefore > 0 && l.TotalCostUSD >= p.costBefore {
+			p.res.Usage.CostUSD = l.TotalCostUSD - p.costBefore
+		}
 		if l.APIErrorStatus != nil && *l.APIErrorStatus == 429 {
 			p.res.QuotaHit = true
 		}
