@@ -193,7 +193,15 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		}
 		return s.Store.Runs(r.PathValue("id"))
 	})
-	a("POST /api/v1/tasks/{id}/actions/{action}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+	a("POST /api/v1/tasks/{id}/actions/{action}", func(_ http.ResponseWriter, r *http.Request, ses *store.Session) (any, error) {
+		if r.PathValue("action") == "skip_design" {
+			// Recorded with who did it (T-20): the signed-in user.
+			by := ""
+			if ses != nil {
+				by = ses.User
+			}
+			return s.Store.SkipDesign(r.PathValue("id"), by)
+		}
 		return s.Store.TaskAction(r.PathValue("id"), r.PathValue("action"))
 	})
 	a("POST /api/v1/decisions/{id}/choose", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {

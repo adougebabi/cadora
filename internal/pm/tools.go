@@ -45,17 +45,18 @@ func (t *tools) defs() []provider.Tool {
 		fn("get_task", "看一个任务的详情：验收标准、状态、最近的失败原因", obj(map[string]any{"id": map[string]any{"type": "string"}}, "id")),
 		fn("create_tasks", "建任务并派给开发 bot。每个任务要能在一次开发中完成", obj(map[string]any{
 			"tasks": map[string]any{"type": "array", "items": obj(map[string]any{
-				"title":    map[string]any{"type": "string", "description": "短标题，20 字以内"},
-				"brief":    map[string]any{"type": "string", "description": "给开发 bot 的说明：背景、要做什么、注意什么"},
-				"criteria": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "验收标准，每条用「当……时，应……」"},
-				"areas":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "预计改动的目录或文件"},
-				"deps":     strArr,
-				"parent":   map[string]any{"type": "string", "description": "把这个任务挂到已有任务下做子任务时填父任务编号（如 T-5）；子任务不能再有子任务"},
-				"bot":      map[string]any{"type": "string", "description": "开发 bot 的 id；不填就派给第一个可用的开发 bot"},
-				"design":   map[string]any{"type": "boolean", "description": "有新页面、新交互或明显的界面改动时为 true：先让设计 bot 出原型，他确认后再开发"},
-				"priority": map[string]any{"type": "string", "enum": []string{"high", "medium", "low"}, "description": "优先级，决定进队列的位置（排在同级最前）；不填为 medium"},
-				"size":     map[string]any{"type": "string", "enum": []string{"small", "medium", "large"}, "description": "预计工作量；不填为 medium"},
-				"labels":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "标签，0 到多个。优先用预置的 " + strings.Join(model.PresetLabels, "、") + "，都不合适时可以自定义（每个 20 字以内，最多 10 个）"},
+				"title":         map[string]any{"type": "string", "description": "短标题，20 字以内"},
+				"brief":         map[string]any{"type": "string", "description": "给开发 bot 的说明：背景、要做什么、注意什么"},
+				"criteria":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "验收标准，每条用「当……时，应……」"},
+				"areas":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "预计改动的目录或文件"},
+				"deps":          strArr,
+				"parent":        map[string]any{"type": "string", "description": "把这个任务挂到已有任务下做子任务时填父任务编号（如 T-5）；子任务不能再有子任务"},
+				"bot":           map[string]any{"type": "string", "description": "开发 bot 的 id；不填就派给第一个可用的开发 bot"},
+				"design":        map[string]any{"type": "boolean", "description": "有新页面、新交互或明显的界面改动时为 true：先让设计 bot 出原型，他确认后再开发"},
+				"design_reason": map[string]any{"type": "string", "description": "一句话说明为什么要（或不要）先出设计，比如「新增设置页，交互要先确认」「只改接口，没有界面改动」。会显示在任务详情里，每个任务都写"},
+				"priority":      map[string]any{"type": "string", "enum": []string{"high", "medium", "low"}, "description": "优先级，决定进队列的位置（排在同级最前）；不填为 medium"},
+				"size":          map[string]any{"type": "string", "enum": []string{"small", "medium", "large"}, "description": "预计工作量；不填为 medium"},
+				"labels":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "标签，0 到多个。优先用预置的 " + strings.Join(model.PresetLabels, "、") + "，都不合适时可以自定义（每个 20 字以内，最多 10 个）"},
 				"checks": map[string]any{"type": "array", "description": "证明验收标准的检查。能写就写：命令（run）或 HTTP 请求（url + contains）", "items": obj(map[string]any{
 					"criterion": map[string]any{"type": "integer", "description": "对应第几条验收标准（从 1 开始）"},
 					"run":       map[string]any{"type": "string", "description": "在仓库根目录运行、成功退出即通过的命令"},
@@ -138,17 +139,18 @@ func (t *tools) run(name, args string) (string, string) {
 	case "create_tasks":
 		var in struct {
 			Tasks []struct {
-				Title    string
-				Brief    string
-				Criteria []string
-				Areas    []string
-				Deps     []string
-				Parent   string
-				Bot      string
-				Design   bool
-				Priority string
-				Size     string
-				Labels   []string
+				Title        string
+				Brief        string
+				Criteria     []string
+				Areas        []string
+				Deps         []string
+				Parent       string
+				Bot          string
+				Design       bool
+				DesignReason string `json:"design_reason"`
+				Priority     string
+				Size         string
+				Labels       []string
 				// DuplicateOK: he explicitly wants another task like an open one.
 				DuplicateOK bool `json:"duplicate_ok"`
 				Checks      []struct {
@@ -206,7 +208,7 @@ func (t *tools) run(name, args string) (string, string) {
 				}
 				checks = append(checks, chk)
 			}
-			task, err := t.st.CreateTask(t.projectID, store.NewTask{Title: x.Title, Brief: x.Brief, Bot: bot, Pool: x.Bot == "", Criteria: crit, Areas: x.Areas, Deps: x.Deps, Parent: x.Parent, Checks: checks, Design: x.Design, Priority: x.Priority, Size: x.Size, Labels: x.Labels, By: "pm"})
+			task, err := t.st.CreateTask(t.projectID, store.NewTask{Title: x.Title, Brief: x.Brief, Bot: bot, Pool: x.Bot == "", Criteria: crit, Areas: x.Areas, Deps: x.Deps, Parent: x.Parent, Checks: checks, Design: x.Design, DesignReason: x.DesignReason, Priority: x.Priority, Size: x.Size, Labels: x.Labels, By: "pm"})
 			if err != nil {
 				errs = append(errs, x.Title+"："+err.Error())
 				continue

@@ -140,6 +140,27 @@ type Task struct {
 	// BotPinned: the task keeps its bot (a person or PM chose it). Otherwise any suitable bot of the
 	// pool may take it when it runs (see store.pickPoolBot).
 	BotPinned bool `json:"botPinned"`
+	// DesignReason is why the task does or does not get a design stage, as PM wrote it when creating it.
+	DesignReason string `json:"designReason,omitempty"`
+	// DesignSkip records who skipped the design stage and when (on the dev task and on the design task).
+	DesignSkip *DesignSkip `json:"designSkip,omitempty"`
+	// SkipDesign says whether "skip design" is possible now and why not; nil when the task has no design
+	// stage. Computed on read (store.Task), not stored.
+	SkipDesign *SkipDesignGate `json:"skipDesign,omitempty"`
+}
+
+type DesignSkip struct {
+	By         string `json:"by"`
+	At         int64  `json:"at"`
+	DesignTask string `json:"designTask"`
+	DevTask    string `json:"devTask"`
+}
+
+type SkipDesignGate struct {
+	DesignTask string `json:"designTask"`
+	DevTask    string `json:"devTask"`
+	Allowed    bool   `json:"allowed"`
+	Reason     string `json:"reason,omitempty"` // why it is not possible (shown next to the disabled button)
 }
 
 // PresetLabels are the labels offered when a task is created or edited; others may be typed in.

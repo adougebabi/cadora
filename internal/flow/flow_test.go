@@ -82,3 +82,41 @@ func TestJudgeBaseline(t *testing.T) {
 		t.Fatalf("verdict = %+v", v)
 	}
 }
+
+// TestSkipDesign is the "跳过设计" button's state (T-20): clickable only while the dev task has not
+// started and the design is still open; otherwise disabled with the reason shown next to it.
+func TestSkipDesign(t *testing.T) {
+	cases := []struct {
+		dev, design string
+		ok          bool
+		reason      string
+	}{
+		{"ready", "ready", true, ""},
+		{"ready", "designing", true, ""},
+		{"ready", "awaiting_approval", true, ""},
+		{"ready", "parked", true, ""},
+		{"triage", "ready", true, ""},
+		{"contracting", "awaiting_approval", false, "已经开始开发，不能再跳过设计"},
+		{"developing", "done", false, "已经开始开发，不能再跳过设计"},
+		{"developing", "awaiting_approval", false, "已经开始开发，不能再跳过设计"},
+		{"verifying", "done", false, "已经开始开发，不能再跳过设计"},
+		{"awaiting_merge", "done", false, "已经开始开发，不能再跳过设计"},
+		{"integrating", "done", false, "已经开始开发，不能再跳过设计"},
+		{"done", "done", false, "任务已完成"},
+		{"canceled", "designing", false, "任务已取消"},
+		{"parked", "designing", false, "任务卡住了，先处理卡住的原因"},
+		{"ready", "done", false, "原型已经确认，设计已完成"},
+		{"ready", "canceled", false, "设计已取消"},
+	}
+	for _, c := range cases {
+		ok, reason := SkipDesign(c.dev, c.design)
+		state := "可点"
+		if !ok {
+			state = "不可点（" + reason + "）"
+		}
+		t.Logf("开发任务 %-15s 设计任务 %-17s → 跳过设计按钮%s", c.dev, c.design, state)
+		if ok != c.ok || reason != c.reason {
+			t.Errorf("SkipDesign(%s, %s) = %v %q, want %v %q", c.dev, c.design, ok, reason, c.ok, c.reason)
+		}
+	}
+}

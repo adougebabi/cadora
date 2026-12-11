@@ -120,6 +120,28 @@ export interface Task {
   parentId?: string
   /** The task keeps its bot; otherwise the bot pool hands it to whichever suitable bot can run it. */
   botPinned?: boolean
+  /** Why the task does or does not get a design stage, as PM wrote it when creating the task. */
+  designReason?: string
+  /** Who skipped the design stage and when (on the dev task and on the canceled design task). */
+  designSkip?: DesignSkip
+  /** Whether "skip design" is possible now (computed by the server); absent when the task has no design stage. */
+  skipDesign?: SkipDesignGate
+}
+
+export interface DesignSkip {
+  /** The signed-in user name, or "person" when unknown. */
+  by: string
+  at: number
+  designTask: string
+  devTask: string
+}
+
+export interface SkipDesignGate {
+  designTask: string
+  devTask: string
+  allowed: boolean
+  /** Why it is not possible; shown next to the disabled button. */
+  reason?: string
 }
 
 export type TaskPriority = 'high' | 'medium' | 'low'
@@ -411,7 +433,7 @@ export interface PrototypeCardMessage extends MessageBase {
   prototypeId: string
   version: number
   note: string
-  state: 'draft' | 'approved' | 'rejected'
+  state: 'draft' | 'approved' | 'rejected' | 'skipped'
   screenshot?: string
   screenshots?: PrototypeScreenshot[]
   branch?: string
@@ -447,7 +469,7 @@ export interface PrototypeInfo {
   id: string
   taskId: string
   version: number
-  state: 'draft' | 'approved' | 'rejected'
+  state: PrototypeCardMessage['state']
   note: string
   feedback?: string
   htmlArtifact?: string

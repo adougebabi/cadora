@@ -682,9 +682,9 @@ function PrototypeCard({ m, onTaskClick }: { m: PrototypeCardMessage; onTaskClic
       <ChatCardText>
         <ChatCardMeta>
           <TaskRef id={m.taskId} onClick={onTaskClick} />
-          <Pill tone={m.state === 'approved' ? 'success' : m.state === 'rejected' ? 'neutral' : 'warning'} className="tabular-nums">
+          <Pill tone={m.state === 'approved' ? 'success' : m.state === 'draft' ? 'warning' : 'neutral'} className="tabular-nums">
             {m.state === 'approved' ? <CheckCircle2 className="size-3.5" aria-hidden /> : m.state === 'rejected' ? <XCircle className="size-3.5" aria-hidden /> : <ImageIcon className="size-3.5" aria-hidden />}
-            {m.state === 'approved' ? t('chat.approved') : m.state === 'rejected' ? t('design.versionRejected', { v: m.version }) : t('chat.version', { v: m.version })}
+            {m.state === 'approved' ? t('chat.approved') : m.state === 'rejected' ? t('design.versionRejected', { v: m.version }) : m.state === 'skipped' ? t('task.design.skipped') : t('chat.version', { v: m.version })}
           </Pill>
         </ChatCardMeta>
         {m.note && <ChatCardBody className="text-[15px] text-foreground">{m.note}</ChatCardBody>}
