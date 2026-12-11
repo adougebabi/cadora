@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronUp,
   CircleAlert,
+  CircleCheck,
   Clock,
   Diamond,
   GitBranch,
@@ -17,6 +18,7 @@ import {
   Inbox,
   Info,
   ListOrdered,
+  ListTree,
   Lock,
   Pin,
   PlayCircle,
@@ -36,6 +38,8 @@ import {
   laneTasks,
   normalizePriority,
   normalizeSize,
+  subtaskProgress,
+  subtasksByParent,
   type BoardLaneKey,
 } from '@/lib/queue'
 import { useMoveTask } from '@/lib/queries'
@@ -115,7 +119,7 @@ function findScrollContainer(el: HTMLElement | null): HTMLElement | null {
   return null
 }
 
-export function TaskRow({ task, bot, className }: { task: Task; bot?: Bot; className?: string }) {
+export function TaskRow({ task, bot, subtasks, className }: { task: Task; bot?: Bot; subtasks?: Task[]; className?: string }) {
   const { t } = useTranslation()
   return (
     <Link
@@ -160,7 +164,90 @@ export function TaskRow({ task, bot, className }: { task: Task; bot?: Bot; class
           <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{task.waiting}</span>
         </p>
       )}
+      {subtasks && subtasks.length > 0 && <SubtaskProgressLine subtasks={subtasks} className="mt-2" />}
     </Link>
+  )
+}
+
+/**
+ * Sub-task progress of a parent task (C-19): icon + 「子任务 已完成/总数」 + a thin meter. Once every
+ * counted sub-task is done it switches to the success tone with a check and 「已全部完成」 (C4).
+ * Read-only: no hover, no click of its own (C-12).
+ */
+export function SubtaskProgressLine({ subtasks, className }: { subtasks: readonly Task[]; className?: string }) {
+  const { t } = useTranslation()
+  const p = subtaskProgress(subtasks)
+  const Icon = p.allDone ? CircleCheck : ListTree
+  return (
+    <span
+      data-subtask-progress={`${p.done}/${p.total}`}
+      data-all-done={p.allDone ? 'true' : undefined}
+      className={cn('flex min-w-0 items-center gap-1.5 text-[13px] tabular-nums', p.allDone ? 'text-success' : 'text-muted-foreground', className)}
+    >
+      <Icon className="size-4 shrink-0" aria-hidden />
+      <span className="sr-only">{t('subtask.progressAria', { done: p.done, total: p.total })}</span>
+      <span aria-hidden className="shrink-0">
+        {t('subtask.progress', { done: p.done, total: p.total })}
+      </span>
+      {p.allDone && <span className="min-w-0 truncate font-medium">{t('subtask.allDone')}</span>}
+      <span aria-hidden className="h-1 w-12 shrink-0 overflow-hidden rounded-full bg-muted">
+        <span
+          className={cn('block h-full rounded-full', p.allDone ? 'bg-success' : 'bg-primary')}
+          style={{ width: `${p.total ? (p.done / p.total) * 100 : 0}%` }}
+        />
+      </span>
+    </span>
+  )
+}
+
+/**
+ * Sub-tasks folded under a parent card on the board (C-19, C3): one disclosure button carrying the
+ * progress, collapsed by default; open, it lists every sub-task with its state, each linking to its
+ * own detail. The rows sit inside the card on its own surface (no inner card border, U-06).
+ */
+function SubtaskFold({ parent, subtasks }: { parent: Task; subtasks: Task[] }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const listId = `subtasks-${parent.id}`
+  return (
+    <div className="-mx-1.5 grid gap-0.5">
+      <button
+        type="button"
+        data-subtask-toggle
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => setOpen((v) => !v)}
+        className="board-btn flex w-full cursor-pointer items-center justify-between gap-2 rounded-[calc(var(--radius)-6px)] px-1.5 text-start select-none outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+      >
+        <SubtaskProgressLine subtasks={subtasks} />
+        <span className="inline-flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground">
+          {open ? t('subtask.collapse') : t('subtask.expand')}
+          <ChevronDown className={cn('size-4 transition-transform motion-reduce:transition-none', open && 'rotate-180')} aria-hidden />
+        </span>
+      </button>
+      <div className="board-fold" data-open={open ? 'true' : 'false'}>
+        <div inert={!open}>
+          <ul id={listId} data-subtask-list={parent.id} aria-label={t('subtask.listAria', { id: parent.id })} className="grid gap-0.5 pt-0.5">
+            {subtasks.map((sub) => (
+              <li key={sub.id} data-subtask-id={sub.id} className="min-w-0">
+                <Link
+                  to="/p/$pid/task/$tid"
+                  params={{ pid: sub.projectId, tid: sub.id }}
+                  title={sub.title}
+                  className="board-btn flex w-full min-w-0 items-center gap-2 rounded-[calc(var(--radius)-6px)] px-1.5 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                >
+                  <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{sub.id}</span>
+                  <span className={cn('min-w-0 flex-1 truncate text-[13px]', sub.state === 'done' || sub.state === 'canceled' ? 'text-muted-foreground' : 'text-foreground')}>
+                    {sub.title}
+                  </span>
+                  <TaskStateBadge state={sub.state} className="shrink-0" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -355,6 +442,7 @@ export function TaskBoard({
     [tasks],
   )
   const completed = useMemo(() => doneTasks(tasks), [tasks])
+  const subtasks = useMemo(() => subtasksByParent(tasks), [tasks])
   const activeCount = lanesMap.ready.length + lanesMap.running.length + lanesMap.merge.length
   const tasksRef = useRef(tasks)
   const readyItemsRef = useRef(lanesMap.ready)
@@ -876,6 +964,7 @@ export function TaskBoard({
                           key={task.id}
                           task={task}
                           bot={botOf(task.botId)}
+                          subtasks={subtasks.get(task.id)}
                           laneKey={lane.key}
                           sortable={lane.sortable}
                           isMoving={isMoving}
@@ -916,7 +1005,7 @@ export function TaskBoard({
             <ul id="done-task-list" className="grid grid-cols-1 gap-2 @[52rem]:grid-cols-3">
               {completed.map((task) => (
                 <li key={task.id} className="min-w-0">
-                  <TaskRow task={task} bot={botOf(task.botId)} />
+                  <TaskRow task={task} bot={botOf(task.botId)} subtasks={subtasks.get(task.id)} />
                 </li>
               ))}
             </ul>
@@ -948,6 +1037,7 @@ export function TaskBoard({
 function BoardCard({
   task,
   bot,
+  subtasks,
   laneKey,
   sortable,
   isMoving,
@@ -958,6 +1048,7 @@ function BoardCard({
 }: {
   task: Task
   bot?: Bot
+  subtasks?: Task[]
   laneKey: BoardLaneKey
   sortable: boolean
   isMoving: boolean
@@ -1028,6 +1119,8 @@ function BoardCard({
           <span className="min-w-0 flex-1">{task.waiting}</span>
         </p>
       )}
+
+      {subtasks && subtasks.length > 0 && <SubtaskFold parent={task} subtasks={subtasks} />}
 
       <div className="mt-0.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1" aria-label={t('board.tagsAria')}>

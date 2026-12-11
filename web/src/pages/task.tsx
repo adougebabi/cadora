@@ -2,15 +2,16 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Check, ChevronDown, CircleAlert, Clock, ExternalLink, MoreHorizontal, NotebookPen } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, CircleAlert, Clock, CornerLeftUp, ExternalLink, MoreHorizontal, NotebookPen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, TaskStateBadge, TimeAgo } from '@/components/common'
-import { BranchLabel, CriteriaList, botLabel } from '@/components/task'
+import { BranchLabel, CriteriaList, SubtaskProgressLine, botLabel } from '@/components/task'
 import { CodeDesignCard, isCodeDesign } from '@/components/design/card'
 import { ScreenshotThumb } from '@/components/task/screens'
-import { useBots, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useTaskAction, useVerification } from '@/lib/queries'
+import { useBots, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useTaskAction, useTasks, useVerification } from '@/lib/queries'
+import { SUBTASK_GROUPS, subtaskGroup, subtasksByParent } from '@/lib/queue'
 import { api, isMock } from '@/lib/backend'
 import type { CheckResult } from '@/lib/types'
 import type { Run, Task } from '@/lib/types'
@@ -71,6 +72,9 @@ function TaskBody({ task, pid }: { task: Task; pid: string }) {
   const spaces = useSpaces()
   const act = useTaskAction()
   const bot = bots.data?.find((b) => b.id === task.botId)
+  const projectTasks = useTasks(pid)
+  const subtasks = projectTasks.data ? (subtasksByParent(projectTasks.data).get(task.id) ?? []) : []
+  const parent = task.parentId ? projectTasks.data?.find((x) => x.id === task.parentId) : undefined
   const hasCompare = isMock && (task.state === 'awaiting_merge' || task.state === 'done' || task.state === 'integrating')
   const verification = useVerification(task.id)
   const proto = usePrototypeInfo(task.prototypeId)
@@ -91,6 +95,19 @@ function TaskBody({ task, pid }: { task: Task; pid: string }) {
   return (
     <div className="mx-auto max-w-3xl space-y-6 px-3 py-4 lg:px-6">
       <div className="space-y-2">
+        {task.parentId && (
+          <Link
+            to="/p/$pid/task/$tid"
+            params={{ pid, tid: task.parentId }}
+            data-parent-link
+            className="-mx-1 inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-md px-1 text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 sm:min-h-8"
+          >
+            <CornerLeftUp className="size-4 shrink-0" aria-hidden />
+            <span className="shrink-0">{t('subtask.parent')}</span>
+            <span className="shrink-0 font-mono tabular-nums">{task.parentId}</span>
+            {parent && <span className="min-w-0 truncate text-foreground">{parent.title}</span>}
+          </Link>
+        )}
         <h2 className="text-[20px] leading-snug font-semibold">{task.title}</h2>
         <div className="flex flex-wrap items-center gap-2">
           <TaskStateBadge state={task.state} />
@@ -138,6 +155,8 @@ function TaskBody({ task, pid }: { task: Task; pid: string }) {
           />
         </Section>
       )}
+
+      {subtasks.length > 0 && <SubtaskSection subtasks={subtasks} pid={pid} />}
 
       <Section title={t('task.criteria')}>
         {task.criteria.length > 0 ? <CriteriaList criteria={task.criteria} /> : <p className="px-1 text-[13px] text-muted-foreground">{t('task.noCriteria')}</p>}
@@ -271,6 +290,49 @@ function TaskBody({ task, pid }: { task: Task; pid: string }) {
         </div>
       )}
     </div>
+  )
+}
+
+/**
+ * Every sub-task of a parent, grouped by where it stands (running first, finished last), each row
+ * linking to the sub-task's own detail (C-19, C2). Groups are plain headings over one list surface,
+ * no card inside a card (U-06) and no dividers (U-02).
+ */
+function SubtaskSection({ subtasks, pid }: { subtasks: Task[]; pid: string }) {
+  const { t } = useTranslation()
+  const groups = SUBTASK_GROUPS.map((g) => ({ key: g, items: subtasks.filter((s) => subtaskGroup(s.state) === g) })).filter((g) => g.items.length > 0)
+  const hasCanceled = subtasks.some((s) => s.state === 'canceled')
+  return (
+    <Section title={t('subtask.title')} action={<SubtaskProgressLine subtasks={subtasks} />}>
+      <div data-subtask-section className="space-y-3 rounded-xl border bg-card p-1 pb-2">
+        {groups.map((g) => (
+          <section key={g.key} aria-labelledby={`subtask-group-${g.key}`} data-subtask-group={g.key}>
+            <h3 id={`subtask-group-${g.key}`} className="flex items-center gap-2 px-3 pt-2 pb-1 text-xs font-medium text-muted-foreground">
+              {t(`subtask.groups.${g.key}`)}
+              <span className="rounded-full bg-muted px-1.5 text-[11px] tabular-nums">{g.items.length}</span>
+            </h3>
+            <ul className="space-y-0.5">
+              {g.items.map((s) => (
+                <li key={s.id}>
+                  <Link
+                    to="/p/$pid/task/$tid"
+                    params={{ pid, tid: s.id }}
+                    data-subtask-id={s.id}
+                    className="flex min-h-11 items-center gap-2.5 rounded-lg px-3 py-2 outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent"
+                  >
+                    <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{s.id}</span>
+                    <span className="min-w-0 flex-1 truncate text-[15px]" title={s.title}>{s.title}</span>
+                    <TaskStateBadge state={s.state} className="shrink-0" />
+                    <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+      {hasCanceled && <p className="px-1 text-xs text-muted-foreground">{t('subtask.canceledHint')}</p>}
+    </Section>
   )
 }
 
