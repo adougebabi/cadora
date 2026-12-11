@@ -52,7 +52,8 @@ func TestEligible(t *testing.T) {
 	}{
 		{Candidate{RunKind: "dev", TaskID: "T-2", Deps: []string{"T-1"}}, true, ""},
 		{Candidate{RunKind: "dev", TaskID: "T-2", Deps: []string{"T-3"}}, false, "依赖"},
-		{Candidate{RunKind: "dev", TaskID: "T-2", Areas: []string{"web/src/pages/inbox.tsx"}}, false, "重叠"},
+		{Candidate{RunKind: "dev", TaskID: "T-2", Areas: []string{"web/src/pages/inbox.tsx"}}, false, "改动范围重叠"},
+		{Candidate{RunKind: "dev", TaskID: "T-2", Areas: []string{"web/src/pages/"}}, false, "T-5"},
 		{Candidate{RunKind: "dev", TaskID: "T-2", Areas: []string{"internal/store"}}, true, ""},
 		{Candidate{RunKind: "verify", TaskID: "T-2", Areas: []string{"web/src/pages"}}, true, ""},
 	}

@@ -39,9 +39,9 @@ export function TaskRow({ task, bot, className }: { task: Task; bot?: Bot; class
         </p>
       )}
       {task.waiting && (
-        <p className="mt-2 flex items-start gap-1.5 text-[13px] text-muted-foreground">
-          <Clock className="mt-0.5 size-3.5 shrink-0" />
-          {task.waiting}
+        <p className="mt-2 flex items-start gap-1.5 text-[13px] text-muted-foreground tabular-nums">
+          <Clock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{task.waiting}</span>
         </p>
       )}
     </Link>

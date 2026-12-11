@@ -37,7 +37,7 @@ func TestSlotsFillAndChangeWithoutRestart(t *testing.T) {
 	if run, _ := s.NextRun(sp); run != nil {
 		t.Fatalf("one slot, but a second run started: %+v", run)
 	}
-	if got := waiting(t, s, ids[1]); !strings.Contains(got, "槽位都在用（1/1）") {
+	if got := waiting(t, s, ids[1]); !strings.Contains(got, "槽位已满（1/1）") {
 		t.Fatalf("B waiting = %q", got)
 	}
 	if _, err := s.SetSlots(sp, 3); err != nil {
@@ -125,5 +125,95 @@ func TestStalledAndOvertimeRuns(t *testing.T) {
 	}
 	if cancel, _ := s.RunEvents(sp, run.RunID, nil); !cancel {
 		t.Fatal("the space is not told to stop the old run")
+	}
+}
+
+// T-33 C1–C4: queued tasks report why they wait (overlapping areas with conflicting task ID, full slots,
+// no space with the bot's engine) and clear the reason once the task starts running.
+func TestTaskWaitReasonsDetailAndClear(t *testing.T) {
+	s, _, sp, _ := spaceSetup(t) // 1 slot, claude + script
+	s.AssignSpace("demo", sp)
+	if _, err := s.SetSlots(sp, 2); err != nil {
+		t.Fatal(err)
+	}
+
+	// C1: overlapping areas show "改动范围重叠" and the conflicting task ID even when a slot is free.
+	t1, err := s.CreateTask("demo", store.NewTask{Title: "edit pages", Bot: "demo-dev-1", Areas: []string{"web/src/pages/"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t2, err := s.CreateTask("demo", store.NewTask{Title: "edit task page", Bot: "demo-dev-1", Areas: []string{"web/src/pages/task.tsx"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.MoveTask(t1.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	run1, err := s.NextRun(sp)
+	if err != nil || run1 == nil || run1.TaskID != t1.ID {
+		t.Fatalf("start t1: %v %+v", err, run1)
+	}
+	if got := waiting(t, s, t2.ID); !strings.Contains(got, "改动范围重叠") || !strings.Contains(got, t1.ID) {
+		t.Fatalf("C1 overlap waiting = %q, want 改动范围重叠 and %s", got, t1.ID)
+	}
+	// C4: t1 itself is now running so it must have no waiting reason.
+	if got := waiting(t, s, t1.ID); got != "" {
+		t.Fatalf("C4 running t1 still has waiting = %q", got)
+	}
+
+	// C2: disjoint areas fill the remaining slot, and a third task waits with "槽位已满".
+	t3, err := s.CreateTask("demo", store.NewTask{Title: "store work", Bot: "demo-dev-1", Areas: []string{"internal/store/"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t4, err := s.CreateTask("demo", store.NewTask{Title: "api work", Bot: "demo-dev-1", Areas: []string{"internal/api/"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.MoveTask(t3.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	run3, err := s.NextRun(sp)
+	if err != nil || run3 == nil || run3.TaskID != t3.ID {
+		t.Fatalf("start t3: %v %+v", err, run3)
+	}
+	if got := waiting(t, s, t4.ID); !strings.Contains(got, "槽位已满") {
+		t.Fatalf("C2 full slots waiting = %q, want 槽位已满", got)
+	}
+
+	// C3: a task assigned to an engine no online space has shows "没有空间能跑这个引擎".
+	codexBot, err := s.AddBot("demo", "dev", "Codex-1", "codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t5, err := s.CreateTask("demo", store.NewTask{Title: "codex task", Bot: codexBot.ID, Areas: []string{"cmd/"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := waiting(t, s, t5.ID); !strings.Contains(got, "没有空间能跑这个引擎") {
+		t.Fatalf("C3 missing engine waiting = %q, want 没有空间能跑这个引擎", got)
+	}
+
+	// C4: once t1 finishes and t2 starts executing, t2's old overlap reason is cleared.
+	if err := s.FinishRun(sp, run1.RunID, store.RunResult{Outcome: "succeeded", Summary: "done"}); err != nil {
+		t.Fatal(err)
+	}
+	// Finish t1's queued verify run so t2 can take the slot.
+	ver1, err := s.NextRun(sp)
+	if err != nil || ver1 == nil || ver1.Kind != "verify" {
+		t.Fatalf("verify t1: %v %+v", err, ver1)
+	}
+	if err := s.FinishRun(sp, ver1.RunID, store.RunResult{Outcome: "succeeded", NoRecipe: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.MoveTask(t2.ID, 1); err != nil {
+		t.Fatal(err)
+	}
+	run2, err := s.NextRun(sp)
+	if err != nil || run2 == nil || run2.TaskID != t2.ID {
+		t.Fatalf("start t2: %v %+v", err, run2)
+	}
+	if got := waiting(t, s, t2.ID); got != "" {
+		t.Fatalf("C4 t2 started running but waiting = %q", got)
 	}
 }

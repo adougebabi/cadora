@@ -61,7 +61,9 @@ func (s *Store) waitReasons(projectID string) map[string]string {
 
 	rows, err = tx.Query(`SELECT r.task_id, r.kind, t.deps, t.areas, t.size, COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,'')
 		FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id
-		WHERE r.state='queued' AND t.project_id=? ORDER BY `+runClassCol+`, t.queue_pos, r.created, r.id`, projectID)
+		WHERE r.state='queued' AND t.project_id=? AND t.state NOT IN ('done','canceled','paused')
+			AND NOT EXISTS (SELECT 1 FROM runs r2 WHERE r2.task_id=r.task_id AND r2.state='running')
+		ORDER BY `+runClassCol+`, t.queue_pos, r.created, r.id`, projectID)
 	if err != nil {
 		return out
 	}
@@ -128,7 +130,11 @@ func (s *Store) waitReasons(projectID string) map[string]string {
 			out[q.task] = fmt.Sprintf("%s 额度用尽，%s 后恢复（可以给 bot 设一个备用引擎）", engineLabel(q.engine), s.clock(limitedUntil))
 			continue
 		case len(withEngine) == 0:
-			out[q.task] = fmt.Sprintf("在线的空间上都没有 %s", engineLabel(q.engine))
+			if lbl := engineLabel(q.engine); lbl != "" {
+				out[q.task] = fmt.Sprintf("没有空间能跑这个引擎（%s）", lbl)
+			} else {
+				out[q.task] = "没有空间能跑这个引擎"
+			}
 			continue
 		}
 		var free *spaceInfo
@@ -144,7 +150,7 @@ func (s *Store) waitReasons(projectID string) map[string]string {
 				total += sp.slots
 				used += sp.slots - sp.free
 			}
-			out[q.task] = fmt.Sprintf("空间的槽位都在用（%d/%d），等前面的运行结束", used, total)
+			out[q.task] = fmt.Sprintf("槽位已满（%d/%d），等前面的运行结束", used, total)
 			continue
 		}
 		free.free--

@@ -5,6 +5,7 @@ package flow
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"cadora/internal/brand"
@@ -183,12 +184,20 @@ func Eligible(c Candidate, s Situation) (bool, string) {
 		if s.HumanWipCap > 0 && s.WaitingOnPerson >= s.HumanWipCap {
 			return false, fmt.Sprintf("等你处理的事已有 %d 件，先暂停产出新的待审项", s.WaitingOnPerson)
 		}
-		for task, areas := range s.RunningAreas {
+		tasks := make([]string, 0, len(s.RunningAreas))
+		for task := range s.RunningAreas {
+			tasks = append(tasks, task)
+		}
+		sort.Strings(tasks)
+		for _, task := range tasks {
 			if task == c.TaskID {
 				continue
 			}
-			if a, b, ok := overlap(c.Areas, areas); ok {
-				return false, fmt.Sprintf("改动范围 %s 与 %s 正在改的 %s 重叠", a, task, b)
+			if a, b, ok := overlap(c.Areas, s.RunningAreas[task]); ok {
+				if strings.TrimSuffix(a, "/") == strings.TrimSuffix(b, "/") {
+					return false, fmt.Sprintf("改动范围重叠：与 %s 都在改 %s", task, a)
+				}
+				return false, fmt.Sprintf("改动范围重叠：%s 与 %s 正在改的 %s", a, task, b)
 			}
 		}
 	}

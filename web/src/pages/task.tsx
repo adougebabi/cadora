@@ -96,10 +96,17 @@ function TaskBody({ task, pid }: { task: Task; pid: string }) {
           </p>
         )}
         {task.waiting && (
-          <p className="flex items-start gap-1.5 rounded-lg bg-muted p-3 text-[13px] text-muted-foreground">
-            <Clock className="mt-0.5 size-4 shrink-0" />
-            {task.waiting}
-          </p>
+          <div role="status" className="flex items-start gap-2 rounded-lg border bg-muted px-3 py-2.5 text-[13px] leading-relaxed">
+            <Clock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="font-medium text-foreground">
+                {task.waiting === '马上开始' ? t('task.waitingQueue') : t('task.waitingReason')}
+              </div>
+              <p className="text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
+                <WaitingText text={task.waiting} pid={pid} />
+              </p>
+            </div>
+          </div>
         )}
         {task.summary && <p className="text-[15px]">{task.summary}</p>}
       </div>
@@ -217,6 +224,31 @@ function TaskBody({ task, pid }: { task: Task; pid: string }) {
         </div>
       )}
     </div>
+  )
+}
+
+const TASK_ID_RE = /(?<![A-Za-z0-9_/-])(T-\d+)(?![A-Za-z0-9_/-])/g
+
+function WaitingText({ text, pid }: { text: string; pid: string }) {
+  const parts = text.split(TASK_ID_RE)
+  if (parts.length === 1) return <>{text}</>
+  return (
+    <>
+      {parts.map((part, i) =>
+        i % 2 === 1 ? (
+          <Link
+            key={`${part}-${i}`}
+            to="/p/$pid/task/$tid"
+            params={{ pid, tid: part }}
+            className="rounded-sm font-mono text-foreground underline underline-offset-2 outline-none hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            {part}
+          </Link>
+        ) : (
+          <span key={i}>{part}</span>
+        ),
+      )}
+    </>
   )
 }
 
