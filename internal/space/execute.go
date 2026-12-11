@@ -30,6 +30,7 @@ func (n *Node) execute(parent context.Context, spec store.RunSpec) {
 		n.mu.Lock()
 		delete(n.running, spec.RunID)
 		n.mu.Unlock()
+		n.unclaim(spec.RunID)
 	}()
 	n.Log.Printf("%s: %s on %s", spec.RunID, spec.TaskID, spec.Repo.Branch)
 
@@ -213,26 +214,12 @@ func (n *Node) prepare(ctx context.Context, spec store.RunSpec, rep *reporter, n
 		return "", "", fmt.Errorf("目标分支 %s 不存在", spec.Repo.Target)
 	}
 	base = strings.TrimSpace(base)
-	work = filepath.Join(n.Dir, "space", "work", spec.RunID)
-	os.RemoveAll(work)
-	git(ctx, cache, "worktree", "prune")
-	if needBranch || spec.Kind == "design" {
-		// Verify, integrate and design only read (and push): a detached HEAD never fights over the branch.
-		if _, err := git(ctx, cache, "worktree", "add", "-q", "-f", "--detach", work, base); err != nil {
-			return "", "", err
-		}
-	} else {
-		// The latest earlier run's worktree is kept for inspection until the control plane says it can go
-		// (see cleanWork); release the task branch from any kept worktree first.
-		n.releaseBranch(ctx, cache, spec.Repo.Branch)
-		_, err := git(ctx, cache, "worktree", "add", "-q", "-f", "-B", spec.Repo.Branch, work, base)
-		if holder := branchHolder(err); holder != "" && n.dropWorktree(ctx, cache, holder) {
-			// The kept worktree could not let go of the branch (say, a merge or rebase left half done):
-			// this run supersedes it, so it goes and the add is tried once more.
-			rep.log("移除占用任务分支的旧工作区 " + filepath.Base(holder))
-			_, err = git(ctx, cache, "worktree", "add", "-q", "-f", "-B", spec.Repo.Branch, work, base)
-		}
-		if err != nil {
+	if spec.Kind == "dev" {
+		// A rework run on the same space continues in the previous run's directory, dependencies and all.
+		work = n.reuseWork(ctx, cache, spec, base, rep)
+	}
+	if work == "" {
+		if work, err = n.addWorktree(ctx, cache, spec, base, needBranch, rep); err != nil {
 			return "", "", err
 		}
 	}
@@ -243,6 +230,39 @@ func (n *Node) prepare(ctx context.Context, spec store.RunSpec, rep *reporter, n
 	}
 	rep.log(fmt.Sprintf("工作区就绪：%s @ %s", spec.Repo.Branch, base[:min(7, len(base))]))
 	return work, base, nil
+}
+
+// addWorktree adds a new worktree for the run, <data>/space/work/<run ID>, at base.
+func (n *Node) addWorktree(ctx context.Context, cache string, spec store.RunSpec, base string, needBranch bool, rep *reporter) (string, error) {
+	work := filepath.Join(n.Dir, "space", "work", spec.RunID)
+	os.RemoveAll(work)
+	git(ctx, cache, "worktree", "prune")
+	if needBranch || spec.Kind == "design" {
+		// Verify, integrate and design only read (and push): a detached HEAD never fights over the branch.
+		if _, err := git(ctx, cache, "worktree", "add", "-q", "-f", "--detach", work, base); err != nil {
+			return "", err
+		}
+		return work, nil
+	}
+	// The latest earlier run's worktree is kept for inspection until the control plane says it can go
+	// (see cleanWork); release the task branch from any kept worktree first.
+	n.releaseBranch(ctx, cache, spec.Repo.Branch)
+	_, err := git(ctx, cache, "worktree", "add", "-q", "-f", "-B", spec.Repo.Branch, work, base)
+	if holder := branchHolder(err); holder != "" && n.dropWorktree(ctx, cache, holder) {
+		// The kept worktree could not let go of the branch (say, a merge or rebase left half done):
+		// this run supersedes it, so it goes and the add is tried once more.
+		rep.log("移除占用任务分支的旧工作区 " + filepath.Base(holder))
+		_, err = git(ctx, cache, "worktree", "add", "-q", "-f", "-B", spec.Repo.Branch, work, base)
+	}
+	if err != nil {
+		return "", err
+	}
+	if spec.Kind == "dev" {
+		// A rework run of this task on this space reuses the directory (see reuseWork).
+		n.remember(workRecord{Dir: spec.RunID, Task: spec.TaskID, Project: spec.ProjectID, Repo: spec.Repo.URL, Branch: spec.Repo.Branch, Runs: []string{spec.RunID}})
+		rep.log("新建工作目录 " + spec.RunID)
+	}
+	return work, nil
 }
 
 func git(ctx context.Context, dir string, args ...string) (string, error) {

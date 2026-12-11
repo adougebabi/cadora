@@ -21,8 +21,9 @@ import (
 )
 
 // TestWorktreesCleanedAfterReworks: a task is sent back twice by verification, then passes and is merged.
-// While it is going the space keeps only its latest run's worktree; once it is done, none at all, and the
-// repository cache no longer lists any of them. The space reports its disk use in hello.
+// The reworks run in the first dev run's directory, so dependencies are installed once. While the task is
+// going the space keeps only that directory and its latest run's worktree; once it is done, none at all,
+// and the repository cache no longer lists any of them. The space reports its disk use in hello.
 func TestWorktreesCleanedAfterReworks(t *testing.T) {
 	tmp := t.TempDir()
 	origin := filepath.Join(tmp, "origin.git")
@@ -60,9 +61,11 @@ func TestWorktreesCleanedAfterReworks(t *testing.T) {
 	}
 	st.AssignSpace("demo", cfg.SpaceID)
 	counter := filepath.Join(tmp, "attempts")
-	// Fails verification on the first two attempts; each attempt also leaves a big untracked dependency dir.
+	installs := filepath.Join(tmp, "installs")
+	// Fails verification on the first two attempts; it "installs" a big ignored dependency dir when missing.
 	brief := `n=$(cat ` + counter + ` 2>/dev/null || echo 0); n=$((n+1)); echo $n > ` + counter + `
-mkdir -p node_modules && head -c 100000 /dev/zero > node_modules/big.bin && echo node_modules > .gitignore
+if [ ! -f node_modules/big.bin ]; then mkdir -p node_modules && head -c 100000 /dev/zero > node_modules/big.bin && echo $n >> ` + installs + `; fi
+echo node_modules > .gitignore
 echo $n > attempt.txt; echo "attempt $n"`
 	task, err := st.CreateTask("demo", store.NewTask{Title: "Third time lucky", Brief: brief, Bot: bot.ID,
 		Criteria: []model.Criterion{{Text: "当打开 attempt.txt 时，应看到 3"}},
@@ -117,19 +120,31 @@ echo $n > attempt.txt; echo "attempt $n"`
 	if got.ReworkCount != 2 {
 		t.Fatalf("rework count = %d", got.ReworkCount)
 	}
-	// Still going: only the latest run (the passing verification) keeps its worktree.
+	// Dependencies were installed by the first attempt only; the reworks said they reused its directory.
+	if got := strings.TrimSpace(run(t, tmp, "cat", installs)); got != "1" {
+		t.Fatalf("installs by attempt: %q", got)
+	}
 	runs, _ := st.Runs(task.ID) // newest first
 	if len(runs) != 6 {
 		t.Fatalf("runs = %+v", runs)
 	}
-	waitFor("only the latest worktree", func() bool { d := taskDirs(); return len(d) == 1 && d[0] == runs[0].ID })
+	firstDev := runs[5].ID
+	for _, r := range []int{3, 1} { // the two rework dev runs
+		if r := runs[r]; r.Kind != "dev" || !strings.Contains(runLog(t, st, r.ID), "复用工作目录 "+firstDev) {
+			t.Fatalf("run %s (%s) log does not show the reuse:\n%s", r.ID, r.Kind, runLog(t, st, r.ID))
+		}
+	}
+	// Still going: the reused dev directory and the latest run (the passing verification) stay.
+	waitFor("only the reused and the latest worktree", func() bool {
+		d := taskDirs()
+		return len(d) == 2 && d[0] == firstDev && d[1] == runs[0].ID
+	})
 
-	// The space reports what its worktrees and caches take. Only the latest run's worktree is left (a
-	// verification checkout, without the dependency dir), so its figure is small but not zero; once the
-	// earlier worktrees are gone it drops below a single dependency dir.
+	// The space reports what its worktrees and caches take: the reused directory with its one dependency
+	// dir and the verification checkout, not one dependency dir per attempt.
 	waitFor("disk use reported", func() bool {
 		list, _ := st.Spaces()
-		return len(list) == 1 && list[0].WorkBytes > 0 && list[0].WorkBytes < 100000 && list[0].RepoBytes > 0
+		return len(list) == 1 && list[0].WorkBytes > 100000 && list[0].WorkBytes < 200000 && list[0].RepoBytes > 0
 	})
 
 	if _, err := st.TaskAction(task.ID, "merge"); err != nil {
@@ -147,4 +162,13 @@ echo $n > attempt.txt; echo "attempt $n"`
 	if body := run(t, tmp, "git", "--git-dir", origin, "show", "main:attempt.txt"); body != "3" {
 		t.Fatalf("attempt.txt on main = %q", body)
 	}
+}
+
+func runLog(t *testing.T, st *store.Store, runID string) string {
+	t.Helper()
+	lines, err := st.RunLog(runID, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(lines, "\n")
 }
