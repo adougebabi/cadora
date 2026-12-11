@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { ChevronRight, Dices, Pencil, Server } from 'lucide-react'
+import { ChevronRight, Dices, Pencil, Server, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
@@ -13,6 +13,7 @@ import { botStatusTone } from '@/lib/status'
 import { useAllBots, useSpaces, useTasks, useUpdateBot } from '@/lib/queries'
 import { useUi } from '@/store/ui'
 import type { Bot } from '@/lib/types'
+import { DeleteBotContent, useBotWork, useDeleteFlow } from './delete-bot'
 
 const sheetClass = 'mx-auto max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]'
 
@@ -156,9 +157,45 @@ function BotDetail({ bot }: { bot: Bot }) {
         </div>
         <div className="flex min-h-12 items-center gap-3 px-3">
           <dt className="flex-1 text-[15px]">{t('bot.enabled')}</dt>
-          <dd><Switch checked={bot.enabled} aria-label={t('bot.enabled')} onCheckedChange={(enabled) => update.mutate({ id: bot.id, patch: { enabled } })} /></dd>
+          <dd><Switch checked={bot.enabled} aria-label={t('bot.enabled')} disabled={bot.deleted} onCheckedChange={(enabled) => update.mutate({ id: bot.id, patch: { enabled } })} /></dd>
         </div>
       </dl>
+      {!bot.deleted && bot.role !== 'pm' && <DeleteBotBlock bot={bot} />}
+    </div>
+  )
+}
+
+/** Delete at the bottom of the sheet: the confirm / blocked step opens in place. */
+function DeleteBotBlock({ bot }: { bot: Bot }) {
+  const { t } = useTranslation()
+  const openBot = useUi((s) => s.openBot)
+  const { active } = useBotWork(bot)
+  const flow = useDeleteFlow(bot, () => openBot(null))
+  if (flow.phase) {
+    return (
+      <div role="group" aria-label={t('botDelete.delete')} className="rounded-xl border border-destructive/35 bg-card p-4">
+        <DeleteBotContent inSheet bot={bot} phase={flow.phase} error={flow.error} pending={flow.pending} onConfirm={flow.confirm} onClose={flow.close} />
+      </div>
+    )
+  }
+  return (
+    <div className="pt-1">
+      <Button
+        variant="outline"
+        size="touch"
+        className="w-full text-destructive hover:bg-destructive/8 hover:text-destructive aria-disabled:text-muted-foreground"
+        aria-disabled={active.length > 0 || undefined}
+        aria-describedby={active.length ? 'bot-delete-reason' : undefined}
+        onClick={flow.open}
+      >
+        <Trash2 />
+        {t('botDelete.delete')}
+      </Button>
+      {active.length > 0 && (
+        <p id="bot-delete-reason" className="mt-1.5 text-center text-xs text-muted-foreground">
+          {t('botDelete.busyReason', { name: bot.name, count: active.length, tasks: active.map((x) => x.id).join('、') })}
+        </p>
+      )}
     </div>
   )
 }
@@ -170,7 +207,7 @@ export function MemberSheet() {
   const openMembers = useUi((s) => s.openMembers)
   const openBot = useUi((s) => s.openBot)
   const bots = useAllBots()
-  const list = (bots.data ?? []).filter((b) => b.projectId === pid)
+  const list = (bots.data ?? []).filter((b) => b.projectId === pid && !b.deleted)
   return (
     <Sheet open={!!pid} onOpenChange={(o) => !o && openMembers(null)}>
       <SheetContent side="bottom" className={sheetClass}>

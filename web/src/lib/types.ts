@@ -29,7 +29,18 @@ export interface Project {
   name: string
   repo: string
   targetBranch: string
+  /** The branch the target was last changed from in the app, and when (absent: never changed). */
+  targetPrev?: string
+  targetChanged?: number
   settings: ProjectSettings
+}
+
+/** Repository branches the project's spaces saw when they last checked it. */
+export interface Branches {
+  target: string
+  branches: string[]
+  /** False until a space has listed the branches: then any valid name is accepted. */
+  known: boolean
 }
 
 export interface ProjectSettings {
@@ -61,6 +72,8 @@ export interface Bot {
   enabled: boolean
   avatar: { seed: number; shape: 'round' | 'squircle' | 'blob' }
   fallbackEngine?: string
+  /** Deleted bots stay on record so past tasks and messages still show them; team lists leave them out. */
+  deleted?: boolean
   /** What the bot is doing right now, in a few words (shown in the activity bar). */
   activity?: string
 }
@@ -89,6 +102,8 @@ export interface Task {
   prototypeId?: string
   summary?: string
   flags: string[]
+  /** The target branch when the task was opened; it merges there even if the project's branch changes. */
+  targetBranch?: string
 }
 
 export interface Run {

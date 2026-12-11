@@ -23,7 +23,8 @@ export function TaskRow({ task, bot, className }: { task: Task; bot?: Bot; class
       <p className="mt-1 line-clamp-2 text-[15px] font-medium">{task.title}</p>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
         <TaskStateBadge state={task.state} />
-        {bot && <span className="text-xs text-muted-foreground">{bot.name} · {bot.engine}</span>}
+        {bot && <span className="text-xs text-muted-foreground">{botLabel(bot)} · {bot.engine}</span>}
+        {task.targetBranch && <BranchLabel branch={task.targetBranch} title={t('task.targetBranch')} />}
         {task.reworkCount > 0 && (
           <span className="inline-flex items-center gap-1 text-xs text-warning">
             <Repeat className="size-3" />
@@ -91,9 +92,14 @@ export function CriteriaList({ criteria }: { criteria: Criterion[] }) {
   )
 }
 
-export function BranchLabel({ branch }: { branch: string }) {
+/** A bot's name as shown on records; deleted bots keep their name with a marker. */
+export function botLabel(bot: Bot) {
+  return bot.deleted ? `${bot.name}（已删除）` : bot.name
+}
+
+export function BranchLabel({ branch, title }: { branch: string; title?: string }) {
   return (
-    <span className="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground">
+    <span className="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground" title={title}>
       <GitBranch className="size-3.5" />
       {branch}
     </span>

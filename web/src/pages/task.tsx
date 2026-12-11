@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, TaskStateBadge, TimeAgo } from '@/components/common'
-import { BranchLabel, CriteriaList } from '@/components/task'
+import { BranchLabel, CriteriaList, botLabel } from '@/components/task'
 import { ScreenshotThumb } from '@/components/task/screens'
 import { useBots, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useTaskAction, useVerification } from '@/lib/queries'
 import { api, isMock } from '@/lib/backend'
@@ -83,8 +83,8 @@ function TaskBody({ task, pid }: { task: Task; pid: string }) {
         <h2 className="text-[20px] leading-snug font-semibold">{task.title}</h2>
         <div className="flex flex-wrap items-center gap-2">
           <TaskStateBadge state={task.state} />
-          {bot && <span className="text-[13px] text-muted-foreground">{bot.name} · {bot.engine}</span>}
-          {task.branch && <BranchLabel branch={task.branch} />}
+          {bot && <span className="text-[13px] text-muted-foreground">{botLabel(bot)} · {bot.engine}</span>}
+          {task.branch && <BranchLabel branch={task.targetBranch ? `${task.branch} → ${task.targetBranch}` : task.branch} title={task.targetBranch ? t('task.targetBranch') : undefined} />}
           {task.reworkCount > 0 && <Pill tone="warning">{t('task.rework', { count: task.reworkCount })}</Pill>}
         </div>
         {task.parkedReason && (

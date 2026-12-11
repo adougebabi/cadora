@@ -1,5 +1,5 @@
 // Client for the control plane API (/api/v1). Same surface as the mock in src/mock/api.ts.
-import type { Bot, Conversation, CustomEngine, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderInput, ProviderSettings, ProviderTest, Role, Run, Space, Spend, Task, Verification, KnowledgeView, Proposal } from './types'
+import type { Bot, Branches, Conversation, CustomEngine, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderInput, ProviderSettings, ProviderTest, Role, Run, Space, Spend, Task, Verification, KnowledgeView, Proposal } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -79,6 +79,10 @@ export const httpApi = {
   deleteSpace: (id: string) => call('DELETE', `/spaces/${enc(id)}`),
   saveProvider: (v: ProviderInput) => call<ProviderSettings>('PUT', '/provider', v),
   testProvider: (v: ProviderInput) => call<ProviderTest>('POST', '/provider/test', v),
+  deleteBot: (id: string) => call('DELETE', `/bots/${enc(id)}`),
+  restoreBot: (id: string) => call<Bot>('POST', `/bots/${enc(id)}/restore`),
+  branches: (projectId: string) => call<Branches>('GET', `/projects/${enc(projectId)}/branches`),
+  setTargetBranch: (projectId: string, branch: string) => call<Project>('PUT', `/projects/${enc(projectId)}/target-branch`, { branch }),
   updateBot: (id: string, patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine'>>) => call('PATCH', `/bots/${enc(id)}`, patch),
   spend: (projectId: string) => call<Spend>('GET', `/projects/${enc(projectId)}/spend`),
   knowledge: (projectId: string) => call<KnowledgeView>('GET', `/projects/${enc(projectId)}/knowledge`),

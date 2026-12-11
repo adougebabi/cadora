@@ -1,18 +1,20 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { ChevronRight, ClipboardCheck, Minus, Plus, Server } from 'lucide-react'
+import { Bot as BotIcon, ChevronRight, CircleX, ClipboardCheck, GitBranch, Info, Loader2, Minus, MoreHorizontal, Plus, Server } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Skeleton } from '@/components/ui/skeleton'
-import { EmptyState, PageHeader, Pill, QueryView, Section, Segmented } from '@/components/common'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { EmptyState, ErrorState, PageHeader, Pill, QueryView, Section, Segmented, StatusDot } from '@/components/common'
 import { BotAvatar } from '@/components/bot/avatar'
 import { AddBotSheet } from '@/components/bot/add-bot'
+import { DeleteBotDialog, Note, useBotWork, useDeleteFlow } from '@/components/bot/delete-bot'
 import { moodOf } from '@/components/chat'
 import { useUi } from '@/store/ui'
-import { useBots, useProject, useSaveSettings, useSpaces, useSpend } from '@/lib/queries'
-import type { Project, ProjectSettings } from '@/lib/types'
+import { useBranches, useProject, useSaveSettings, useSetTargetBranch, useSpaces, useSpend, useTasks, useTeam, useUpdateBot } from '@/lib/queries'
+import type { Bot, Project, ProjectSettings } from '@/lib/types'
 
 export default function ProjectSettingsPage() {
   const { t } = useTranslation()
@@ -23,8 +25,18 @@ export default function ProjectSettingsPage() {
       <PageHeader back title={t('settings.project')} subtitle={project.data?.name} />
       <QueryView
         query={project}
-        loading={<div className="space-y-3 p-4">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-24 w-full rounded-xl" />)}</div>}
-        empty={<EmptyState title="—" />}
+        loading={
+          <div className="mx-auto max-w-2xl space-y-6 px-3 py-4 lg:px-6" aria-busy="true" aria-label={t('repo.loading')}>
+            {[116, 300, 96].map((h, i) => (
+              <div key={i} className="space-y-2">
+                <Skeleton className="mx-1 h-3.5 w-16" />
+                <Skeleton className="w-full rounded-xl" style={{ height: h }} />
+              </div>
+            ))}
+          </div>
+        }
+        error={(retry) => <ErrorState onRetry={retry} title={t('repo.loadFailed')} detail={t('repo.loadFailedDetail')} retry={t('repo.reload')} />}
+        empty={<EmptyState title={t('repo.notFound')} />}
       >
         {(p) => <SettingsBody project={p!} />}
       </QueryView>
@@ -56,10 +68,9 @@ function Stepper({ value, onChange, min = 1, max = 10, label }: { value: number;
 
 function SettingsBody({ project }: { project: Project }) {
   const { t } = useTranslation()
-  const bots = useBots(project.id)
+  const bots = useTeam(project.id)
   const spaces = useSpaces()
   const save = useSaveSettings(project.id)
-  const openBot = useUi((s) => s.openBot)
   const [adding, setAdding] = useState(false)
   const s = project.settings
   const set = (patch: Partial<ProjectSettings>) => save.mutate(patch, { onSuccess: () => toast(t('settings.saved')) })
@@ -74,25 +85,29 @@ function SettingsBody({ project }: { project: Project }) {
         <span className="flex-1 text-[15px]">{t('onboard.openSetup')}</span>
         <ChevronRight className="size-4 text-muted-foreground" />
       </Link>
+      <RepoSection project={project} />
       <AddBotSheet projectId={project.id} open={adding} onOpenChange={setAdding} />
-      <Section title={t('settings.bots')} action={<Button variant="ghost" size="touch" onClick={() => setAdding(true)}><Plus />{t('settings.addBot')}</Button>}>
-        <QueryView query={bots} empty={<EmptyState title="—" />}>
+      <Section
+        title={bots.data?.length ? <>{t('settings.bots')} · <span className="tabular-nums">{bots.data.length}</span></> : t('settings.bots')}
+        action={bots.data?.length ? <Button variant="ghost" size="touch" id="add-bot" onClick={() => setAdding(true)}><Plus />{t('settings.addBot')}</Button> : undefined}
+      >
+        <QueryView
+          query={bots}
+          loading={<Skeleton className="h-[300px] w-full rounded-xl" />}
+          empty={
+            <div className="rounded-xl border bg-card">
+              <EmptyState
+                icon={<BotIcon className="size-5" />}
+                title={t('botList.emptyTitle')}
+                detail={t('botList.emptyDetail')}
+                action={<Button size="touch" onClick={() => setAdding(true)}><Plus />{t('settings.addBot')}</Button>}
+              />
+            </div>
+          }
+        >
           {(list) => (
             <ul className="rounded-xl border bg-card p-1">
-              {list.map((b) => (
-                <li key={b.id} className="flex min-h-14 items-center gap-3 px-3 py-2.5">
-                  <button onClick={() => openBot(b.id)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-                  <BotAvatar role={b.role} seed={b.avatar.seed} shape={b.avatar.shape} mood={moodOf(b)} size={36} />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[15px]">{b.name}</p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {b.engine}{b.model ? ` · ${b.model}` : ''}{b.spaceId ? ` · ${spaceName(b.spaceId)}` : ''}
-                    </p>
-                  </div>
-                  </button>
-                  <Switch checked={b.enabled} aria-label={`${b.name} 启用`} onCheckedChange={() => openBot(b.id)} />
-                </li>
-              ))}
+              {list.map((b) => <BotRow key={b.id} bot={b} spaceName={spaceName} />)}
             </ul>
           )}
         </QueryView>
@@ -199,5 +214,293 @@ function BudgetSection({ project, onSave }: { project: Project; onSave: (patch: 
         </Row>
       </div>
     </Section>
+  )
+}
+
+/** One team member: tap for details; the switch enables it; the menu deletes it. */
+function BotRow({ bot, spaceName }: { bot: Bot; spaceName: (id: string) => string }) {
+  const { t } = useTranslation()
+  const openBot = useUi((s) => s.openBot)
+  const update = useUpdateBot()
+  const { active } = useBotWork(bot)
+  const flow = useDeleteFlow(bot, () => requestAnimationFrame(() => document.getElementById('add-bot')?.focus()))
+  const meta = active.length ? (
+    <>
+      <StatusDot tone="info" pulse />
+      {t('botList.running', { task: active[0].id })}
+    </>
+  ) : (
+    `${bot.engine}${bot.model ? ` · ${bot.model}` : ''}${bot.spaceId ? ` · ${spaceName(bot.spaceId)}` : ''}`
+  )
+  return (
+    <li className="flex min-h-14 items-center gap-2 py-1.5 pr-1 pl-3">
+      <button onClick={() => openBot(bot.id)} className="flex min-w-0 flex-1 items-center gap-3 py-1 text-left">
+        <BotAvatar role={bot.role} seed={bot.avatar.seed} shape={bot.avatar.shape} mood={moodOf(bot)} size={36} />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-baseline gap-1.5 text-[15px]">
+            {bot.name}
+            <span className="text-xs text-muted-foreground">{t(`role.${bot.role}`)}</span>
+            {!bot.enabled && <span className="text-xs text-muted-foreground">· {t('botList.disabled')}</span>}
+          </span>
+          <span className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">{meta}</span>
+        </span>
+      </button>
+      <span className="flex size-11 items-center justify-center">
+        <Switch
+          checked={bot.enabled}
+          aria-label={t('botList.enable', { name: bot.name })}
+          disabled={update.isPending}
+          onCheckedChange={(enabled) =>
+            update.mutate(
+              { id: bot.id, patch: { enabled } },
+              { onSuccess: () => toast(enabled ? t('botList.enabledToast', { name: bot.name }) : t('botList.disabledToast', { name: bot.name })), onError: (e) => toast.error(e.message) },
+            )
+          }
+        />
+      </span>
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<Button variant="ghost" size="icon-touch" aria-label={t('botList.more', { name: bot.name })} />}>
+          <MoreHorizontal />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-auto min-w-56">
+          <DropdownMenuItem className="min-h-11 text-[15px]" onClick={() => openBot(bot.id)}>{t('botList.details')}</DropdownMenuItem>
+          <DropdownMenuSeparator />
+          {bot.role === 'pm' ? (
+            <DropdownMenuItem className="min-h-11 flex-col items-start justify-center gap-0 text-[15px]" disabled>
+              {t('botDelete.delete')}
+              <span className="text-xs text-muted-foreground">{t('botDelete.pmKept')}</span>
+            </DropdownMenuItem>
+          ) : active.length ? (
+            <DropdownMenuItem className="min-h-11 flex-col items-start justify-center gap-0 text-[15px] text-muted-foreground" aria-disabled="true" onClick={flow.open}>
+              {t('botDelete.delete')}
+              <span className="text-xs">{t('botDelete.busyCount', { count: active.length })}</span>
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem className="min-h-11 text-[15px]" variant="destructive" onClick={flow.open}>{t('botDelete.delete')}</DropdownMenuItem>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <DeleteBotDialog bot={bot} flow={flow} />
+    </li>
+  )
+}
+
+// Git's rules for branch names (git check-ref-format), in the person's words. The server checks again.
+function branchError(v: string, t: (k: string) => string) {
+  v = v.trim()
+  if (!v) return t('repo.errEmpty')
+  if (/[\s~^:?*[\\]/.test(v) || v.includes('..') || v.includes('@{') || v.includes('//') || v.startsWith('/') || v.endsWith('/') || v.startsWith('-') || v.endsWith('.') || v.endsWith('.lock'))
+    return t('repo.errChars')
+  return ''
+}
+
+function changedLabel(at: number) {
+  const d = new Date(at)
+  const now = new Date()
+  if (d.toDateString() === now.toDateString()) return '今天'
+  const y = new Date(now)
+  y.setDate(now.getDate() - 1)
+  if (d.toDateString() === y.toDateString()) return '昨天'
+  return d.getFullYear() === now.getFullYear() ? `${d.getMonth() + 1}月${d.getDate()}日` : `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`
+}
+
+/** Repository and target branch. Changing the branch affects new tasks only. */
+function RepoSection({ project }: { project: Project }) {
+  const { t } = useTranslation()
+  const [editing, setEditing] = useState(false)
+  const editBtn = useRef<HTMLButtonElement>(null)
+  const stop = () => {
+    setEditing(false)
+    requestAnimationFrame(() => editBtn.current?.focus())
+  }
+  return (
+    <Section title={t('repo.title')}>
+      <div className="rounded-xl border bg-card p-1">
+        <div className="flex min-h-14 items-center gap-3 px-3 py-2.5">
+          <p className="flex-1 text-[15px]">{t('repo.url')}</p>
+          <span className="max-w-[60%] min-w-0 truncate font-mono text-[13px] text-muted-foreground select-text" title={project.repo}>{project.repo || '—'}</span>
+        </div>
+        {editing ? (
+          <BranchForm project={project} onDone={stop} />
+        ) : (
+          <div className="flex min-h-14 items-center gap-3 px-3 py-2.5">
+            <div className="min-w-0 flex-1">
+              <p className="text-[15px]">{t('repo.target')}</p>
+              <p className="text-xs text-muted-foreground">
+                {project.targetChanged && project.targetPrev ? (
+                  <>
+                    {changedLabel(project.targetChanged)}从 <span className="font-mono">{project.targetPrev}</span> 改为当前分支
+                  </>
+                ) : (
+                  t('repo.targetHint')
+                )}
+              </p>
+            </div>
+            <span className="inline-flex min-w-0 items-center gap-1 font-mono text-[13px] select-text">
+              <GitBranch className="size-3.5 shrink-0 text-muted-foreground" />
+              <span className="truncate">{project.targetBranch}</span>
+            </span>
+            <Button ref={editBtn} variant="ghost" size="touch" className="px-3" onClick={() => setEditing(true)}>{t('repo.edit')}</Button>
+          </div>
+        )}
+      </div>
+    </Section>
+  )
+}
+
+function BranchForm({ project, onDone }: { project: Project; onDone: () => void }) {
+  const { t } = useTranslation()
+  const [value, setValue] = useState(project.targetBranch)
+  const [error, setError] = useState('')
+  const [saveError, setSaveError] = useState('')
+  const input = useRef<HTMLInputElement>(null)
+  const branches = useBranches(project.id, true)
+  const tasks = useTasks(project.id)
+  const save = useSetTargetBranch(project.id)
+  useEffect(() => {
+    input.current?.focus()
+    input.current?.select()
+  }, [])
+  const v = value.trim()
+  const running = (tasks.data ?? []).filter((x) => x.state !== 'done' && x.state !== 'canceled' && (x.targetBranch || project.targetBranch) === project.targetBranch)
+  const change = (next: string) => {
+    setValue(next)
+    setSaveError('')
+    if (error) setError(branchError(next, t)) // already showing an error: clear it as soon as it is fixed
+  }
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (save.isPending) return
+    const err = branchError(v, t) || (v === project.targetBranch ? t('repo.errSame') : '')
+    setError(err)
+    if (err) {
+      input.current?.focus()
+      return
+    }
+    setSaveError('')
+    save.mutate(v, {
+      onSuccess: () => {
+        toast(t('repo.saved', { branch: v }))
+        onDone()
+      },
+      onError: (e) => {
+        const code = (e as { code?: string }).code
+        if (code === 'BRANCH_NOT_FOUND' || code === 'INVALID' || code === 'UNCHANGED') {
+          setError(e.message)
+          input.current?.focus()
+        } else setSaveError(code && code !== 'HTTP' ? e.message : t('repo.saveFailed'))
+      },
+    })
+  }
+  return (
+    <form
+      noValidate
+      onSubmit={submit}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && !save.isPending) {
+          e.stopPropagation()
+          onDone()
+        }
+      }}
+      className="space-y-3 p-3"
+    >
+      <div className="space-y-1.5">
+        <label htmlFor="branch-input" className="text-[15px]">{t('repo.target')}</label>
+        <input
+          ref={input}
+          id="branch-input"
+          value={value}
+          onChange={(e) => change(e.target.value)}
+          onBlur={(e) => {
+            if (e.relatedTarget && (e.relatedTarget as HTMLElement).closest('form') === e.currentTarget.form) return // moving to a chip or a button
+            setError(branchError(value, t))
+          }}
+          autoComplete="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          placeholder={t('repo.placeholder')}
+          aria-invalid={error ? true : undefined}
+          aria-describedby="branch-hint branch-err"
+          className="h-11 w-full rounded-lg border bg-background px-3 font-mono text-[15px] outline-none focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20"
+        />
+        <p id="branch-hint" className="text-xs text-muted-foreground">{t('repo.inputHint')}</p>
+        <div id="branch-err" aria-live="polite">
+          {error && (
+            <p className="flex items-start gap-1.5 text-[13px] text-destructive">
+              <CircleX className="mt-0.5 size-4 shrink-0" />
+              <span>{error}</span>
+            </p>
+          )}
+        </div>
+      </div>
+
+      <div>
+        <p className="mb-1.5 text-[13px] text-muted-foreground">{t('repo.repoBranches')}</p>
+        {branches.isPending ? (
+          <div className="flex flex-wrap gap-2" aria-busy="true" aria-label={t('repo.branchesLoading')}>
+            {[56, 72, 88, 104].map((w) => <Skeleton key={w} className="h-9 rounded-lg" style={{ width: w }} />)}
+          </div>
+        ) : branches.isError ? (
+          <p className="text-[13px] text-muted-foreground">
+            {t('repo.branchesFailed')}
+            <Button type="button" variant="link" className="h-auto px-1 text-[13px]" onClick={() => branches.refetch()}>{t('state.retry')}</Button>
+          </p>
+        ) : !branches.data.known || branches.data.branches.length === 0 ? (
+          <p className="text-[13px] text-muted-foreground">{t('repo.branchesUnknown')}</p>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {branches.data.branches.map((b) => (
+              <button
+                key={b}
+                type="button"
+                aria-pressed={b === v}
+                onClick={() => {
+                  change(b)
+                  if (error) setError(branchError(b, t))
+                  input.current?.focus()
+                }}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border bg-card px-2.5 font-mono text-[13px] hover:bg-accent aria-pressed:border-primary aria-pressed:font-medium aria-pressed:text-primary"
+              >
+                {b}
+                {b === project.targetBranch && <span className="font-sans text-muted-foreground">· {t('repo.current')}</span>}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="flex items-start gap-2 rounded-lg bg-muted px-3 py-2.5 text-[13px]">
+        <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+        <span>
+          {!v || v === project.targetBranch || branchError(v, t) ? (
+            t('repo.impactNone')
+          ) : (
+            <>
+              保存后，新建的任务从 <b className="font-mono font-medium">{v}</b> 开出并合并到 <b className="font-mono font-medium">{v}</b>。
+              {running.length > 0 && (
+                <>
+                  进行中的 {running.length} 个任务（{running.map((x) => x.id).join('、')}）仍按 <span className="font-mono">{project.targetBranch}</span> 完成。
+                </>
+              )}
+              已完成任务的记录保持不变。
+            </>
+          )}
+        </span>
+      </div>
+
+      {saveError && <Note tone="err">{saveError}</Note>}
+
+      <div className="flex justify-end gap-2 pt-1">
+        <Button type="button" variant="ghost" size="touch" disabled={save.isPending} onClick={onDone}>{t('repo.cancel')}</Button>
+        <Button type="submit" size="touch" aria-busy={save.isPending || undefined}>
+          {save.isPending ? (
+            <>
+              <Loader2 className="animate-spin" />
+              {t('repo.checking')}
+            </>
+          ) : saveError ? t('repo.retrySave') : t('repo.save')}
+        </Button>
+      </div>
+    </form>
   )
 }
