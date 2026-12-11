@@ -125,13 +125,13 @@ func (s *Store) Bot(id string) (*model.Bot, error) {
 const taskCols = "id,project_id,kind,title,state,parked_reason,bot_id,criteria,deps,rework_count,branch,milestone,prototype_id,summary,flags,updated,brief,areas,last_report,checks"
 
 // taskReadCols are taskCols plus the columns set by the database on insert (target_branch: see schema v11)
-// the queue columns set by enqueue (see queue.go) and the labels (schema v18).
-const taskReadCols = taskCols + ",target_branch,priority,size,labels," + queuePosCol
+// the queue columns set by enqueue (see queue.go), the labels (schema v18) and the parent (schema v19).
+const taskReadCols = taskCols + ",target_branch,priority,size,labels,parent_id," + queuePosCol
 
 func scanTask(sc interface{ Scan(...any) error }) (model.Task, error) {
 	var t model.Task
 	var criteria, deps, flags, areas, checks, labels string
-	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt, &t.Brief, &areas, &t.LastReport, &checks, &t.TargetBranch, &t.Priority, &t.Size, &labels, &t.QueuePos)
+	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt, &t.Brief, &areas, &t.LastReport, &checks, &t.TargetBranch, &t.Priority, &t.Size, &labels, &t.ParentID, &t.QueuePos)
 	t.Criteria, t.Deps, t.Flags, t.Areas, t.Checks, t.Labels = []model.Criterion{}, []string{}, []string{}, []string{}, []model.Check{}, []string{}
 	decodeJSON(labels, &t.Labels)
 	if t.Labels == nil {

@@ -475,6 +475,9 @@ type NewTask struct {
 	Size     string `json:"size"`
 	// Labels: any of model.PresetLabels or custom ones, zero or more.
 	Labels []string `json:"labels"`
+	// Parent makes this a sub-task of another open task of the same project. Sub-tasks cannot have
+	// sub-tasks of their own (one level), so the board can fold them under the parent's card.
+	Parent string `json:"parent"`
 	// By is "pm" when PM created the task: it hands it out with an @mention in the group, and its
 	// acceptance criteria are marked as written by the system until the person edits them.
 	By string `json:"-"`
@@ -522,6 +525,18 @@ func (s *Store) CreateTask(projectID string, in NewTask) (*model.Task, error) {
 	if in.Labels, err = normLabels(in.Labels); err != nil {
 		return nil, err
 	}
+	if in.Parent = strings.TrimSpace(in.Parent); in.Parent != "" {
+		p, err := s.Task(in.Parent)
+		if err != nil {
+			return nil, fail(400, "INVALID", "parent task %s does not exist", in.Parent)
+		}
+		if p.ProjectID != projectID {
+			return nil, fail(400, "INVALID", "parent task %s is not in this project", in.Parent)
+		}
+		if p.ParentID != "" {
+			return nil, fail(400, "INVALID", "%s is already a sub-task of %s; sub-tasks cannot have sub-tasks", in.Parent, p.ParentID)
+		}
+	}
 	readyChecks, criteria := flow.Ready(model.Task{Title: in.Title, Criteria: in.Criteria})
 	checks, err := validChecks(in.Checks, criteria)
 	if err != nil {
@@ -552,6 +567,11 @@ func (s *Store) CreateTask(projectID string, in NewTask) (*model.Task, error) {
 		if _, err := tx.Exec("INSERT INTO tasks("+taskCols+") VALUES(?,?,'dev',?,'ready','',?,?,?,0,?,'','','','[]',?,?,?,'',?)",
 			id, projectID, in.Title, in.Bot, encodeJSON(criteria), encodeJSON(orEmpty(in.Deps)), brand.BranchPrefix+id, now, in.Brief, encodeJSON(orEmpty(in.Areas)), encodeJSON(checks)); err != nil {
 			return err
+		}
+		if in.Parent != "" {
+			if _, err := tx.Exec("UPDATE tasks SET parent_id=? WHERE id=?", in.Parent, id); err != nil {
+				return err
+			}
 		}
 		if err := enqueue(tx, id, in.Priority, in.Size); err != nil {
 			return err

@@ -133,6 +133,8 @@ type Task struct {
 	// Labels sort tasks by what kind of work they are: one of PresetLabels or anything the person types.
 	// Always an array (empty when the task has none).
 	Labels []string `json:"labels"`
+	// ParentID is the task this one is a sub-task of ("" for a top-level task). Only one level deep.
+	ParentID string `json:"parentId,omitempty"`
 }
 
 // PresetLabels are the labels offered when a task is created or edited; others may be typed in.
