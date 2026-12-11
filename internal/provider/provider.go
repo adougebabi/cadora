@@ -10,11 +10,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"strings"
+	"sync"
 	"time"
-
-	"cadora/internal/brand"
 )
 
 type Message struct {
@@ -68,22 +66,41 @@ type Provider interface {
 	Chat(ctx context.Context, req Request) (Response, error)
 }
 
-// FromEnv returns the configured provider: an OpenAI-compatible API when <PREFIX>PROVIDER_URL, _KEY and
-// _MODEL are set, otherwise the rule-based Mock (so the product works end to end without a key).
-func FromEnv() Provider {
-	url := os.Getenv(brand.EnvPrefix + "PROVIDER_URL")
-	key := os.Getenv(brand.EnvPrefix + "PROVIDER_KEY")
-	model := os.Getenv(brand.EnvPrefix + "PROVIDER_MODEL")
+// New returns an OpenAI-compatible client when url, key and model are all set, otherwise the rule-based
+// Mock (so the product works end to end without a key). Prices are USD per million input and output tokens.
+func New(url, key, model string, priceIn, priceOut float64) Provider {
 	if url != "" && key != "" && model != "" {
-		o := &OpenAI{BaseURL: url, Key: key, Model: model}
-		// <PREFIX>PROVIDER_PRICE="0.27,1.10" is the USD price per million input and output tokens.
-		if in, out, ok := strings.Cut(os.Getenv(brand.EnvPrefix+"PROVIDER_PRICE"), ","); ok {
-			fmt.Sscan(strings.TrimSpace(in), &o.PriceIn)
-			fmt.Sscan(strings.TrimSpace(out), &o.PriceOut)
-		}
-		return o
+		return &OpenAI{BaseURL: url, Key: key, Model: model, PriceIn: priceIn, PriceOut: priceOut}
 	}
 	return Mock{}
+}
+
+// Switch is a Provider whose model can be changed while the server runs (from the app's settings).
+type Switch struct {
+	mu  sync.RWMutex
+	cur Provider
+}
+
+func NewSwitch(p Provider) *Switch { return &Switch{cur: p} }
+
+// Set replaces the model; calls already in flight finish on the old one.
+func (s *Switch) Set(p Provider) {
+	s.mu.Lock()
+	s.cur = p
+	s.mu.Unlock()
+}
+
+// Current returns the model in use now.
+func (s *Switch) Current() Provider {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.cur
+}
+
+func (s *Switch) Name() string { return s.Current().Name() }
+
+func (s *Switch) Chat(ctx context.Context, req Request) (Response, error) {
+	return s.Current().Chat(ctx, req)
 }
 
 // ---------- OpenAI-compatible client ----------
@@ -99,6 +116,9 @@ type OpenAI struct {
 
 // Cost prices a call's usage for providers that know their price.
 func Cost(p Provider, u Usage) float64 {
+	if sw, ok := p.(*Switch); ok {
+		p = sw.Current()
+	}
 	if o, ok := p.(*OpenAI); ok {
 		return (float64(u.PromptTokens)*o.PriceIn + float64(u.CompletionTokens)*o.PriceOut) / 1e6
 	}

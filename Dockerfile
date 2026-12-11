@@ -3,7 +3,7 @@
 # binary are built on the build machine and cross-compiled; the final stage only copies files.
 #
 #   docker build --build-arg VERSION=v0.1.0 -t cadora .
-#   docker run -d -p 127.0.0.1:8740:8740 -v cadora-data:/data cadora
+#   docker run -d -p 8740:8740 -v cadora-data:/data cadora
 
 ARG GO_VERSION=1.26.11
 ARG NODE_VERSION=24

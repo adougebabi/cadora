@@ -24,7 +24,7 @@ func serviceCmd(args []string) error {
 	action, role := args[0], args[1]
 	fset := flag.NewFlagSet("service", flag.ExitOnError)
 	dir := dataDir(fset)
-	addr := fset.String("addr", "127.0.0.1:8740", "listen address (server)")
+	addr := fset.String("addr", ":8740", "listen address (server); 127.0.0.1:8740 keeps it to this machine")
 	publicURL := fset.String("public-url", os.Getenv(brand.EnvPrefix+"PUBLIC_URL"), "address spaces use to reach the server")
 	printOnly := fset.Bool("print", false, "only print the service file and the commands")
 	splitFlags(fset, args[2:])
@@ -139,7 +139,7 @@ Wants=network-online.target
 [Service]
 ExecStart=%s
 Environment=PATH=%s
-# Provider settings (CADORA_PROVIDER_URL, _KEY, _MODEL, _PRICE) and other secrets go here, one KEY=value per line:
+# Extra settings (CADORA_PUBLIC_URL and the like) go here, one KEY=value per line:
 EnvironmentFile=-%s
 Restart=on-failure
 RestartSec=5

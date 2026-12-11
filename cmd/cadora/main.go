@@ -115,7 +115,7 @@ func openStore(dir string) (*store.Store, error) {
 func serve(args []string) error {
 	fs := flag.NewFlagSet("server", flag.ExitOnError)
 	dir := dataDir(fs)
-	addr := fs.String("addr", "127.0.0.1:8740", "listen address")
+	addr := fs.String("addr", envOr(brand.EnvPrefix+"ADDR", ":8740"), "listen address, e.g. 127.0.0.1:8740 to keep it to this machine (default $"+brand.EnvPrefix+"ADDR or :8740, every interface)")
 	seedName := fs.String("seed", "", "load a scenario into an empty database (demo)")
 	publicURL := fs.String("public-url", os.Getenv(brand.EnvPrefix+"PUBLIC_URL"), "address spaces use to reach this server (shown in join commands)")
 	fs.Parse(args)
@@ -147,12 +147,15 @@ func serve(args []string) error {
 
 	hub := events.New()
 	st.OnChange = hub.Publish
-	prov := provider.FromEnv()
+	prov, err := loadProvider(st)
+	if err != nil {
+		return err
+	}
 	agent := pm.New(st, prov)
 	st.ExplainFailure = agent.ExplainFailure
 	log.Printf("PM model: %s", prov.Name())
 	srv := &api.Server{Store: st, Events: hub, DataDir: *dir, Version: Version, PublicURL: strings.TrimRight(*publicURL, "/"),
-		OnUserMessage: agent.Handle, ProviderName: prov.Name()}
+		OnUserMessage: agent.Handle, Provider: prov}
 	ui := webui.FS()
 	if ui == nil {
 		log.Printf("this binary has no web app built in; serving the API only")
@@ -187,6 +190,40 @@ func serve(args []string) error {
 		return err
 	}
 	return nil
+}
+
+// loadProvider builds PM's model from the settings saved in the app. Settings from the old
+// <PREFIX>PROVIDER_URL/_KEY/_MODEL/_PRICE variables are copied in once, when the app has none yet.
+func loadProvider(st *store.Store) (*provider.Switch, error) {
+	cfg, saved, err := st.ProviderConfig()
+	if err != nil {
+		return nil, err
+	}
+	if !saved {
+		env := store.ProviderConfig{
+			URL:   os.Getenv(brand.EnvPrefix + "PROVIDER_URL"),
+			Key:   os.Getenv(brand.EnvPrefix + "PROVIDER_KEY"),
+			Model: os.Getenv(brand.EnvPrefix + "PROVIDER_MODEL"),
+		}
+		if in, out, ok := strings.Cut(os.Getenv(brand.EnvPrefix+"PROVIDER_PRICE"), ","); ok {
+			fmt.Sscan(strings.TrimSpace(in), &env.PriceIn)
+			fmt.Sscan(strings.TrimSpace(out), &env.PriceOut)
+		}
+		if env.Complete() {
+			if cfg, err = st.SaveProviderConfig(env); err != nil {
+				return nil, fmt.Errorf("import model settings from the environment: %w", err)
+			}
+			log.Printf("copied the model settings from %sPROVIDER_* into the app; change them in Settings from now on (the variables can go)", brand.EnvPrefix)
+		}
+	}
+	return provider.NewSwitch(provider.New(cfg.URL, cfg.Key, cfg.Model, cfg.PriceIn, cfg.PriceOut)), nil
+}
+
+func envOr(name, def string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return def
 }
 
 func user(args []string) error {

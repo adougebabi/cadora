@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './backend'
-import type { Bot, ProjectSettings } from './types'
+import type { Bot, ProjectSettings, ProviderInput } from './types'
 
 export const useProjects = () => useQuery({ queryKey: ['projects'], queryFn: api.projects })
 export const useProject = (id: string) => useQuery({ queryKey: ['project', id], queryFn: () => api.project(id) })
@@ -31,6 +31,17 @@ export const usePrototypeInfo = (id?: string) => useQuery({ queryKey: ['prototyp
 export function useFeedback() {
   const qc = useQueryClient()
   return useMutation({ mutationFn: (v: { taskId: string; text: string }) => api.feedback(v.taskId, v.text), onSuccess: () => qc.invalidateQueries() })
+}
+export const useProvider = () => useQuery({ queryKey: ['provider'], queryFn: api.provider })
+export function useSaveProvider() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: ProviderInput) => api.saveProvider(v),
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: ['provider'] }), qc.invalidateQueries({ queryKey: ['me'] })]),
+  })
+}
+export function useTestProvider() {
+  return useMutation({ mutationFn: (v: ProviderInput) => api.testProvider(v) })
 }
 export const useMe = () => useQuery({ queryKey: ['me'], queryFn: api.me, retry: false, staleTime: Infinity })
 

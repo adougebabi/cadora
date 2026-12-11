@@ -6,9 +6,10 @@ services:
   cadora:
     image: ${CADORA_IMAGE:?set CADORA_IMAGE in .env}
     restart: unless-stopped
-    # Only on the host's loopback: put your existing reverse proxy (Caddy, Nginx) in front for HTTPS.
+    # Published on every host interface, so a reverse proxy in another container or on another machine can reach
+    # it. Set CADORA_BIND=127.0.0.1 to keep it to the host's loopback (a reverse proxy on the host itself).
     ports:
-      - "127.0.0.1:${CADORA_PORT:-8740}:8740"
+      - "${CADORA_BIND:-0.0.0.0}:${CADORA_PORT:-8740}:8740"
     env_file: .env
     volumes:
       - cadora-data:/data

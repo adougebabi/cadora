@@ -1,17 +1,14 @@
 import { create } from 'zustand'
 
 export type Theme = 'system' | 'light' | 'dark'
-export type DemoMode = 'normal' | 'loading' | 'empty' | 'error'
 
 interface UiState {
   theme: Theme
-  demoMode: DemoMode
   groupTab: 'chat' | 'board'
   botSheet: string | null
   memberSheet: string | null
   drafts: Record<string, string>
   setTheme: (t: Theme) => void
-  setDemoMode: (m: DemoMode) => void
   setGroupTab: (t: 'chat' | 'board') => void
   openBot: (id: string | null) => void
   openMembers: (projectId: string | null) => void
@@ -29,7 +26,6 @@ function readTheme(): Theme {
 
 export const useUi = create<UiState>((set) => ({
   theme: readTheme(),
-  demoMode: 'normal',
   groupTab: 'chat',
   botSheet: null,
   memberSheet: null,
@@ -42,7 +38,6 @@ export const useUi = create<UiState>((set) => ({
     }
     set({ theme })
   },
-  setDemoMode: (demoMode) => set({ demoMode }),
   setGroupTab: (groupTab) => set({ groupTab }),
   openBot: (botSheet) => set({ botSheet }),
   openMembers: (memberSheet) => set({ memberSheet }),

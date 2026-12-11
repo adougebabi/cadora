@@ -23,16 +23,17 @@ Then, from the Spaces page, make an invite and run the one command it shows on e
 curl -fsSL https://cadora.example.com/install.sh | sh -s -- space --invite CODE --name mac
 ```
 
-It downloads the binary from your server, joins, and runs the space as a service. The server listens on
-`127.0.0.1:8740`; put it behind your existing reverse proxy. Model settings for PM (`CADORA_PROVIDER_URL`, `_KEY`,
-`_MODEL`, `_PRICE`) go in `~/.cadora/env`; without them PM runs on a rule-based mock.
+It downloads the binary from your server, joins, and runs the space as a service. The server listens on port 8740
+on every interface (`--addr` or `CADORA_ADDR` changes it, e.g. `127.0.0.1:8740` to keep it to the machine); put HTTPS
+in front with your reverse proxy. PM's model (any OpenAI-compatible API) is set in the app under Settings → 模型来源;
+until then PM runs on a rule-based mock.
 
 ## Run it locally
 
 ```sh
 sh scripts/build.sh                      # builds web/ and the single binary dist/cadora (needs Go 1.26 and pnpm)
 dist/cadora user set-password me         # password on stdin, 12+ characters
-dist/cadora server --seed demo           # http://127.0.0.1:8740 ; --seed demo loads sample data into an empty data dir
+dist/cadora server --seed demo           # http://localhost:8740 ; --seed demo loads sample data into an empty data dir
 ```
 
 Data lives in `~/.cadora` (or `--data DIR`, or `CADORA_DATA`): one SQLite file `control.db` plus prototype files. `dist/cadora backup FILE` writes a consistent copy while the server runs.
