@@ -288,7 +288,7 @@ const zh = {
     spentToday: '今天已用 ${{cost}}，{{runs}} 次运行，{{minutes}} 分钟',
     noLimit: '不限',
     taskMaxRuns: '单个任务最多运行',
-    taskMaxRunsHint: '开发、设计运行次数；到了会停下问你',
+    taskMaxRunsHint: '开发、设计运行次数，大任务另多 4 次；到了会停下问你',
     budgetUnit: '美元/天',
     saved: '已保存',
     general: '通用',

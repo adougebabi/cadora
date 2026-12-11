@@ -1,0 +1,160 @@
+package store
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"cadora/internal/model"
+)
+
+// schedSetup: a project with one single-slot space assigned, and the given tasks created in order
+// (each with its first dev run queued).
+func schedSetup(t *testing.T, sizes ...string) (*Store, string) {
+	t.Helper()
+	PasswordRounds = 1000
+	s, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	s.Now = func() time.Time { return time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC) }
+	s.DataDir = t.TempDir()
+	if _, err := s.CreateProject("demo", "Demo", "file:///tmp/none.git", "main"); err != nil {
+		t.Fatal(err)
+	}
+	code, _ := s.CreateInvite()
+	sp, _, err := s.JoinSpace(code, "VPS", 1, []string{"linux"}, Detected{OS: "linux", CPUs: 4, MemoryM: 8192, Engines: []string{"claude", "script"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.AssignSpace("demo", sp)
+	for i, size := range sizes {
+		if _, err := s.CreateTask("demo", NewTask{Title: "task " + string(rune('A'+i)), Bot: "demo-dev-1", Size: size}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return s, sp
+}
+
+func (s *Store) testExec(t *testing.T, q string, args ...any) {
+	t.Helper()
+	if _, err := s.db.Exec(q, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// With a merge, a verification, a rework and new dev work all runnable at once, a free slot takes them
+// in that order — even though the queue lists them the other way round. New work follows the queue.
+func TestNextRunPrefersMergeVerifyRework(t *testing.T) {
+	s, sp := schedSetup(t, "medium", "medium", "medium", "medium", "medium")
+	// Queue order T-1 … T-5: T-1 new dev, T-2 rework, T-3 verify, T-4 merge, T-5 new dev.
+	for i, id := range []string{"T-1", "T-2", "T-3", "T-4", "T-5"} {
+		if _, err := s.MoveTask(id, i+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.testExec(t, "UPDATE tasks SET rework_count=1, last_report='验收没通过：标题没对齐' WHERE id='T-2'")
+	s.testExec(t, "UPDATE runs SET kind='verify', bot_id='' WHERE task_id='T-3'")
+	s.testExec(t, "UPDATE runs SET kind='integrate', bot_id='' WHERE task_id='T-4'")
+
+	label := map[string]string{"T-1": "新开发", "T-2": "打回重做", "T-3": "验收", "T-4": "合并", "T-5": "新开发"}
+	var got []string
+	for range 5 {
+		spec, err := s.NextRun(sp)
+		if err != nil || spec == nil {
+			t.Fatalf("next: %v %v (so far %v)", err, spec, got)
+		}
+		t.Logf("第 %d 次取：%s %s（%s，队列第 %d 位）", len(got)+1, spec.TaskID, spec.Kind, label[spec.TaskID], spec.TaskID[2]-'0')
+		got = append(got, spec.TaskID+":"+spec.Kind)
+		// The run finishes, which frees the slot for the next pick.
+		s.testExec(t, "UPDATE runs SET state='done', ended=1 WHERE id=?", spec.RunID)
+	}
+	if want := "T-4:integrate T-3:verify T-2:dev T-1:dev T-5:dev"; strings.Join(got, " ") != want {
+		t.Fatalf("order = %v, want %s", got, want)
+	}
+}
+
+// C1: merge before new dev, even when the new dev task is ahead in the queue.
+func TestNextRunMergeBeforeNewDev(t *testing.T) {
+	s, sp := schedSetup(t, "", "")
+	s.MoveTask("T-1", 1)
+	s.testExec(t, "UPDATE runs SET kind='integrate', bot_id='' WHERE task_id='T-2'")
+	spec, err := s.NextRun(sp)
+	if err != nil || spec == nil || spec.Kind != "integrate" || spec.TaskID != "T-2" {
+		t.Fatalf("want the merge first: %v %+v", err, spec)
+	}
+	t.Logf("合并 + 新开发 → 取 %s %s", spec.TaskID, spec.Kind)
+}
+
+// C2: verification before rework, and the rework right after.
+func TestNextRunVerifyBeforeRework(t *testing.T) {
+	s, sp := schedSetup(t, "", "")
+	s.MoveTask("T-1", 1)
+	s.testExec(t, "UPDATE tasks SET rework_count=1, last_report='验收没通过' WHERE id='T-1'")
+	s.testExec(t, "UPDATE runs SET kind='verify', bot_id='' WHERE task_id='T-2'")
+	first, err := s.NextRun(sp)
+	if err != nil || first == nil || first.Kind != "verify" {
+		t.Fatalf("want the verification first: %v %+v", err, first)
+	}
+	s.testExec(t, "UPDATE runs SET state='done', ended=1 WHERE id=?", first.RunID)
+	second, err := s.NextRun(sp)
+	if err != nil || second == nil || second.TaskID != "T-1" || second.Kind != "dev" {
+		t.Fatalf("want the rework next: %v %+v", err, second)
+	}
+	t.Logf("验收 + 打回重做 → 先 %s %s，再 %s %s", first.TaskID, first.Kind, second.TaskID, second.Kind)
+}
+
+// C3: one run's time limit follows the task size.
+func TestRunMinutesBySize(t *testing.T) {
+	s, sp := schedSetup(t, "small", "medium", "large")
+	got := map[string]int{}
+	for range 3 {
+		spec, err := s.NextRun(sp)
+		if err != nil || spec == nil {
+			t.Fatalf("next: %v %v", err, spec)
+		}
+		got[spec.TaskID] = spec.Engine.MaxMinutes
+		s.testExec(t, "UPDATE runs SET state='done', ended=1 WHERE id=?", spec.RunID)
+	}
+	if got["T-1"] != 20 || got["T-2"] != 60 || got["T-3"] != 120 {
+		t.Fatalf("minutes small/medium/large = %v", got)
+	}
+	t.Logf("单次运行时限：小 %d 分钟，中 %d 分钟，大 %d 分钟", got["T-1"], got["T-2"], got["T-3"])
+	if runMinutes("") != 60 || runMinutes("huge") != 60 {
+		t.Fatal("unknown size runs as medium")
+	}
+}
+
+// C4: large tasks may use more runs than medium and small ones, with and without a project setting.
+func TestTaskMaxRunsBySize(t *testing.T) {
+	for _, st := range []model.ProjectSettings{{}, {TaskMaxRuns: 2}, {TaskMaxRuns: 20}} {
+		small, medium, large := taskMaxRunsFor(st, "small"), taskMaxRunsFor(st, "medium"), taskMaxRunsFor(st, "large")
+		if large <= medium || large <= small {
+			t.Fatalf("taskMaxRuns=%d: small %d medium %d large %d", st.TaskMaxRuns, small, medium, large)
+		}
+		t.Logf("项目设置 taskMaxRuns=%d：小 %d 次，中 %d 次，大 %d 次", st.TaskMaxRuns, small, medium, large)
+	}
+
+	// End to end: with taskMaxRuns=1, a medium task stops after one run while a large task keeps going.
+	s, sp := schedSetup(t, "medium", "large")
+	s.testExec(t, `UPDATE projects SET settings=json_set(settings,'$.taskMaxRuns',1) WHERE id='demo'`)
+	for range 2 {
+		spec, _ := s.NextRun(sp)
+		s.testExec(t, "UPDATE runs SET state='done', ended=1 WHERE id=?", spec.RunID)
+	}
+	s.testExec(t, "INSERT INTO runs(id,task_id,kind,bot_id,space_id,engine,state,started,created,attempt,summary) VALUES('r-m2','T-1','dev','demo-dev-1','','claude','queued',0,1,1,''),('r-l2','T-2','dev','demo-dev-1','','claude','queued',0,2,1,'')")
+	spec, err := s.NextRun(sp)
+	if err != nil || spec == nil || spec.TaskID != "T-2" {
+		t.Fatalf("the large task gets its second run: %v %+v", err, spec)
+	}
+	s.testExec(t, "UPDATE runs SET state='done', ended=1 WHERE id=?", spec.RunID)
+	if spec, _ := s.NextRun(sp); spec != nil {
+		t.Fatalf("the medium task is over its cap: %+v", spec)
+	}
+	var state string
+	s.db.QueryRow("SELECT state FROM tasks WHERE id='T-1'").Scan(&state)
+	if state != "parked" {
+		t.Fatalf("the medium task stops at its cap, state %s", state)
+	}
+}
