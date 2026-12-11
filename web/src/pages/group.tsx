@@ -30,7 +30,7 @@ export default function GroupPage() {
   const openMembers = useUi((s) => s.openMembers)
   const navigate = useNavigate()
   const markRead = useMarkRead()
-  const lastId = timeline.data?.[timeline.data.length - 1]?.id
+  const lastId = [...(timeline.data ?? [])].reverse().find((m) => !(m.kind === 'text' && m.localStatus))?.id
   useEffect(() => {
     if (lastId) markRead.mutate(`group:${pid}`)
     // eslint-disable-next-line react-hooks/exhaustive-deps

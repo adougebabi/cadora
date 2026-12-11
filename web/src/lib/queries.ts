@@ -1,5 +1,8 @@
+import { useCallback, useMemo } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './backend'
+import { ApiError } from './http'
+import { EMPTY_OUTBOX, mergeMessages, retryOptimistic, sendOptimistic, useOutbox } from '@/store/outbox'
 import type { Bot, CustomEngine, NewProject, ProjectSettings, ProviderInput, Role } from './types'
 
 export const useProjects = () => useQuery({ queryKey: ['projects'], queryFn: api.projects })
@@ -41,8 +44,15 @@ export function useReviewProposal() {
 }
 export const useInbox = () => useQuery({ queryKey: ['inbox'], queryFn: api.inbox })
 export const useConversations = () => useQuery({ queryKey: ['conversations'], queryFn: api.conversations })
-export const useMessages = (conversationId: string) =>
-  useQuery({ queryKey: ['messages', conversationId], queryFn: () => api.messages(conversationId) })
+export function useMessages(conversationId: string) {
+  const query = useQuery({ queryKey: ['messages', conversationId], queryFn: () => api.messages(conversationId) })
+  const outbox = useOutbox((s) => s.byConv[conversationId] ?? EMPTY_OUTBOX)
+  const merged = useMemo(
+    () => (query.data && outbox.length > 0 ? mergeMessages(query.data, outbox) : query.data),
+    [query.data, outbox],
+  )
+  return merged === query.data ? query : ({ ...query, data: merged } as typeof query)
+}
 export const usePrototype = (id: string) => useQuery({ queryKey: ['prototype', id], queryFn: () => api.prototype(id) })
 export const usePrototypeInfo = (id?: string) => useQuery({ queryKey: ['prototypeInfo', id], queryFn: () => api.prototypeInfo(id!), enabled: !!id })
 
@@ -136,9 +146,45 @@ function useInvalidateAll() {
   return () => qc.invalidateQueries()
 }
 
+function formatSendError(err: unknown): string | undefined {
+  if (err instanceof ApiError) {
+    if (err.status === 401) return '登录已过期，请重新登录后重试'
+    if (err.status >= 500) return '服务暂时不可用，请稍后重试'
+    if (err.message) return err.message
+  }
+  return undefined
+}
+
 export function useSend() {
-  const done = useInvalidateAll()
-  return useMutation({ mutationFn: (v: { conversationId: string; text: string; to?: string }) => api.send(v.conversationId, v.text, v.to), onSuccess: done })
+  const qc = useQueryClient()
+  return useCallback(
+    (params: { conversationId: string; text: string; to?: string }) => {
+      sendOptimistic(qc, params, {
+        send: api.send,
+        formatError: formatSendError,
+        onError: (err) => {
+          if (err instanceof ApiError && err.status === 401) qc.setQueryData(['me'], null)
+        },
+      })
+    },
+    [qc],
+  )
+}
+
+export function useRetrySend() {
+  const qc = useQueryClient()
+  return useCallback(
+    (conversationId: string, localId: string) => {
+      void retryOptimistic(qc, conversationId, localId, {
+        send: api.send,
+        formatError: formatSendError,
+        onError: (err) => {
+          if (err instanceof ApiError && err.status === 401) qc.setQueryData(['me'], null)
+        },
+      })
+    },
+    [qc],
+  )
 }
 
 export function useTaskAction() {

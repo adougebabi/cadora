@@ -1,0 +1,204 @@
+import { create } from 'zustand'
+import type { QueryClient } from '@tanstack/react-query'
+import type { LocalSendStatus, Message, TextMessage } from '@/lib/types'
+
+export interface OutboxEntry {
+  /** Temporary client-side id (e.g. "local-1-1700000000000"). */
+  id: string
+  conversationId: string
+  text: string
+  to?: string
+  at: number
+  status: LocalSendStatus
+  error?: string
+  /**
+   * Server message IDs that already existed when this send attempt began.
+   * Prevents falsely deduping a newly sent message against an older identical message,
+   * while still deduping if an SSE-driven refetch returns the new message before POST resolves.
+   */
+  baseServerIds: ReadonlySet<string>
+}
+
+export const EMPTY_OUTBOX: OutboxEntry[] = []
+
+let seq = 0
+export function nextLocalId(): string {
+  return `local-${++seq}-${Date.now()}`
+}
+
+interface OutboxState {
+  byConv: Record<string, OutboxEntry[]>
+  add: (entry: OutboxEntry) => void
+  markSending: (conversationId: string, localId: string, baseServerIds: ReadonlySet<string>) => void
+  markFailed: (conversationId: string, localId: string, error?: string) => void
+  remove: (conversationId: string, localId: string) => void
+}
+
+export const useOutbox = create<OutboxState>((set) => ({
+  byConv: {},
+  add: (entry) =>
+    set((s) => ({
+      byConv: {
+        ...s.byConv,
+        [entry.conversationId]: [...(s.byConv[entry.conversationId] ?? []), entry],
+      },
+    })),
+  markSending: (conversationId, localId, baseServerIds) =>
+    set((s) => {
+      const list = s.byConv[conversationId]
+      if (!list) return s
+      return {
+        byConv: {
+          ...s.byConv,
+          [conversationId]: list.map((m) =>
+            m.id === localId ? { ...m, status: 'sending', error: undefined, baseServerIds } : m,
+          ),
+        },
+      }
+    }),
+  markFailed: (conversationId, localId, error) =>
+    set((s) => {
+      const list = s.byConv[conversationId]
+      if (!list) return s
+      return {
+        byConv: {
+          ...s.byConv,
+          [conversationId]: list.map((m) =>
+            m.id === localId ? { ...m, status: 'failed', error } : m,
+          ),
+        },
+      }
+    }),
+  remove: (conversationId, localId) =>
+    set((s) => {
+      const list = s.byConv[conversationId]
+      if (!list) return s
+      const next = list.filter((m) => m.id !== localId)
+      const byConv = { ...s.byConv }
+      if (next.length === 0) delete byConv[conversationId]
+      else byConv[conversationId] = next
+      return { byConv }
+    }),
+}))
+
+/**
+ * Merges server-persisted messages with local pending/failed optimistic entries for a conversation.
+ * In-flight entries that already appeared via an SSE refetch are suppressed 1-to-1 so no duplicate renders.
+ */
+export function mergeMessages(serverMessages: Message[], outbox?: OutboxEntry[]): Message[] {
+  if (!outbox || outbox.length === 0) return serverMessages
+
+  const claimedServerIds = new Set<string>()
+  const extra: TextMessage[] = []
+
+  for (const entry of outbox) {
+    if (entry.status === 'sending') {
+      const match = serverMessages.find(
+        (m): m is TextMessage =>
+          m.kind === 'text' &&
+          m.author === 'user' &&
+          m.text === entry.text &&
+          (m.to ?? '') === (entry.to ?? '') &&
+          !entry.baseServerIds.has(m.id) &&
+          !claimedServerIds.has(m.id),
+      )
+      if (match) {
+        claimedServerIds.add(match.id)
+        continue
+      }
+    }
+    extra.push({
+      id: entry.id,
+      conversationId: entry.conversationId,
+      author: 'user',
+      kind: 'text',
+      at: entry.at,
+      text: entry.text,
+      to: entry.to,
+      localStatus: entry.status,
+      localError: entry.error,
+    })
+  }
+
+  return extra.length === 0 ? serverMessages : [...serverMessages, ...extra]
+}
+
+export interface SendTransport {
+  send: (conversationId: string, text: string, to?: string) => Promise<TextMessage>
+  formatError?: (err: unknown) => string | undefined
+  onError?: (err: unknown) => void
+}
+
+async function deliver(
+  qc: QueryClient,
+  conversationId: string,
+  localId: string,
+  text: string,
+  to: string | undefined,
+  transport: SendTransport,
+) {
+  try {
+    const saved = await transport.send(conversationId, text, to)
+    await qc.cancelQueries({ queryKey: ['messages', conversationId] })
+    if (saved?.id) {
+      let updated = false
+      qc.setQueryData<Message[]>(['messages', conversationId], (prev) => {
+        if (!prev) return prev
+        updated = true
+        return prev.some((m) => m.id === saved.id) ? prev : [...prev, saved]
+      })
+      if (updated) {
+        useOutbox.getState().remove(conversationId, localId)
+        void qc.invalidateQueries()
+        return
+      }
+    }
+    await qc.invalidateQueries({ queryKey: ['messages', conversationId] })
+    useOutbox.getState().remove(conversationId, localId)
+    void qc.invalidateQueries()
+  } catch (err) {
+    transport.onError?.(err)
+    useOutbox.getState().markFailed(conversationId, localId, transport.formatError?.(err))
+  }
+}
+
+/** Inserts an optimistic message immediately and delivers it in the background without blocking the composer. */
+export function sendOptimistic(
+  qc: QueryClient,
+  params: { conversationId: string; text: string; to?: string },
+  transport: SendTransport,
+): { localId: string; done: Promise<void> } {
+  const { conversationId, text, to } = params
+  const existing = qc.getQueryData<Message[]>(['messages', conversationId]) ?? []
+  const baseServerIds = new Set(existing.map((m) => m.id))
+  const lastServerAt = existing[existing.length - 1]?.at ?? 0
+  const pending = useOutbox.getState().byConv[conversationId] ?? EMPTY_OUTBOX
+  const lastPendingAt = pending[pending.length - 1]?.at ?? 0
+  const localId = nextLocalId()
+  useOutbox.getState().add({
+    id: localId,
+    conversationId,
+    text,
+    to,
+    at: Math.max(Date.now(), lastServerAt, lastPendingAt),
+    status: 'sending',
+    baseServerIds,
+  })
+  const done = deliver(qc, conversationId, localId, text, to, transport)
+  return { localId, done }
+}
+
+/** Retries a failed optimistic message in place without creating a duplicate entry. */
+export function retryOptimistic(
+  qc: QueryClient,
+  conversationId: string,
+  localId: string,
+  transport: SendTransport,
+): Promise<void> | undefined {
+  const entry = useOutbox.getState().byConv[conversationId]?.find((m) => m.id === localId)
+  if (!entry || entry.status !== 'failed') return undefined
+  const existing = qc.getQueryData<Message[]>(['messages', conversationId]) ?? []
+  const baseServerIds = new Set(existing.map((m) => m.id))
+  useOutbox.getState().markSending(conversationId, localId, baseServerIds)
+  return deliver(qc, conversationId, localId, entry.text, entry.to, transport)
+}
