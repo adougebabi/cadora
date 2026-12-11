@@ -30,7 +30,7 @@ until then PM runs on a rule-based mock.
 
 Projects are created in the app (消息 → 新建项目). Each space then checks it can read and push the repository and,
 when changes merge through pull requests, that `gh` is logged in; the setup page shows what failed and the command
-to fix it. Besides Claude Code, Codex and OpenCode, any coding CLI can be an engine: Settings → 自定义引擎 takes one
+to fix it. Besides Claude Code, Codex, OpenCode and Antigravity (`agy`, sign in once with `agy` on each space), any coding CLI can be an engine: Settings → 自定义引擎 takes one
 shell command (with `{prompt}` / `{prompt_file}` placeholders) and every space that has the program offers it.
 
 ## Run it locally

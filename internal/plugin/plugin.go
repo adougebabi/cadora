@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"cadora/internal/engine"
 )
 
 // Protocol is the plugin protocol version this host speaks.
@@ -49,8 +51,8 @@ type Permissions struct {
 var nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,39}$`)
 var keyRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,23}$`)
 
-// reservedKeys are built-in engine keys a plugin may not take over.
-var reservedKeys = map[string]bool{"claude": true, "codex": true, "opencode": true, "script": true}
+// reserved: built-in engine keys a plugin may not take over.
+func reserved(key string) bool { return engine.Builtin(key) }
 
 // Load reads and checks a plugin directory's manifest.
 func Load(dir string) (*Manifest, error) {
@@ -73,7 +75,7 @@ func Load(dir string) (*Manifest, error) {
 		return nil, fmt.Errorf("plugin %s: slot %q is not supported yet (engine is)", m.Name, m.Slot)
 	case m.Engine == nil || !keyRe.MatchString(m.Engine.Key):
 		return nil, fmt.Errorf("engine plugin %s needs engine.key (lowercase letters, digits, dashes)", m.Name)
-	case reservedKeys[m.Engine.Key]:
+	case reserved(m.Engine.Key):
 		return nil, fmt.Errorf("engine key %q is built in", m.Engine.Key)
 	}
 	if m.Side == "" {

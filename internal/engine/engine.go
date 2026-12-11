@@ -59,10 +59,14 @@ type Result struct {
 
 // Info describes an engine for detection and the UI.
 type Info struct {
-	Key    string `json:"key"`    // claude, codex, opencode, script
+	Key    string `json:"key"`    // claude, codex, opencode, antigravity, script
 	Label  string `json:"label"`  // shown to people
 	Binary string `json:"binary"` // executable it needs ("" for script)
 }
+
+// BuiltinKeys are the engines that ship with cadora, in display order. Plugins and engines defined in the
+// app cannot take these keys.
+var BuiltinKeys = []string{"claude", "codex", "opencode", "antigravity", "script"}
 
 // Engine is the slot interface; built-ins and plugins both implement it.
 type Engine interface {
@@ -81,7 +85,7 @@ func Get(key string) (Engine, bool) { e, ok := registry[key]; return e, ok }
 // All lists registered engines: built-ins first, then plugin engines by key.
 func All() []Engine {
 	out := []Engine{}
-	builtin := []string{"claude", "codex", "opencode", "script"}
+	builtin := BuiltinKeys
 	seen := map[string]bool{}
 	for _, k := range builtin {
 		if e, ok := registry[k]; ok {
@@ -106,6 +110,7 @@ func init() {
 	Register(Claude{})
 	Register(Codex{})
 	Register(OpenCode{})
+	Register(Antigravity{})
 	Register(Script{})
 }
 

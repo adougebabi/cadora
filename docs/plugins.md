@@ -24,7 +24,7 @@ unsupported slot is refused when it is installed rather than failing later.
 ```
 
 - `protocol` must match the host's version; a mismatch is refused at install and at the handshake.
-- `engine.key` is what bots refer to. Built-in keys (`claude`, `codex`, `opencode`, `script`) are reserved.
+- `engine.key` is what bots refer to. Built-in keys (`claude`, `codex`, `opencode`, `antigravity`, `script`) are reserved.
 - **Secrets are enforced**: the plugin process only gets `PATH`, `HOME`, locale variables and the environment
   variables listed in `secrets`. `network` is declared for the person to see; it is not sandboxed.
 

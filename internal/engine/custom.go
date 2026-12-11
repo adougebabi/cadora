@@ -30,9 +30,10 @@ var customKey = regexp.MustCompile(`^[a-z][a-z0-9-]{0,23}$`)
 
 // Builtin reports whether key names a built-in engine (reserved).
 func Builtin(key string) bool {
-	switch key {
-	case "claude", "codex", "opencode", "script":
-		return true
+	for _, k := range BuiltinKeys {
+		if k == key {
+			return true
+		}
 	}
 	return false
 }

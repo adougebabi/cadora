@@ -248,11 +248,11 @@ export const api = {
   provider: () => respond(provider),
   engines: () =>
     respond<EngineChoice[]>([
-      ...(['claude', 'codex', 'opencode', 'script'] as const).map((key) => ({
+      ...(['claude', 'codex', 'opencode', 'antigravity', 'script'] as const).map((key) => ({
         key,
-        label: { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', script: '脚本' }[key],
+        label: { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', antigravity: 'Antigravity', script: '脚本' }[key],
         builtin: true,
-        spaces: db.spaces.flatMap((sp) => sp.engines.filter((e) => e.name === ({ claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', script: '脚本' }[key])).map((e) => ({ id: sp.id, name: sp.name, state: e.state }))),
+        spaces: db.spaces.flatMap((sp) => sp.engines.filter((e) => e.name === ({ claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', antigravity: 'Antigravity', script: '脚本' }[key])).map((e) => ({ id: sp.id, name: sp.name, state: e.state }))),
       })),
       ...customEngines.map((c) => ({ key: c.key, label: c.key, builtin: false, custom: c, spaces: [] })),
     ]),
