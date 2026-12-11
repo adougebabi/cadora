@@ -76,15 +76,17 @@ type EngineSpec struct {
 	// with ResumePrompt — only the failure report — instead of the full Brief. SessionRun is the run that
 	// session belongs to: the space resumes only when this run takes over that run's working directory
 	// (the same judgement as directory reuse), and otherwise falls back to a fresh session with the Brief.
-	SessionID    string            `json:"sessionId,omitempty"`
-	SessionRun   string            `json:"sessionRun,omitempty"`
-	ResumePrompt string            `json:"resumePrompt,omitempty"`
-	Key          string            `json:"key"`
-	Custom       *engine.CustomDef `json:"custom,omitempty"` // an engine defined in the app (any CLI)
-	Model        string            `json:"model,omitempty"`
-	Command      string            `json:"command,omitempty"` // script engine only
-	MaxMinutes   int               `json:"maxMinutes"`
-	MaxTurns     int               `json:"maxTurns,omitempty"`
+	SessionID    string `json:"sessionId,omitempty"`
+	SessionRun   string `json:"sessionRun,omitempty"`
+	ResumePrompt string `json:"resumePrompt,omitempty"`
+	// SessionCost is the session's cumulative cost at the end of SessionRun (see engine.Invocation).
+	SessionCost float64           `json:"sessionCost,omitempty"`
+	Key         string            `json:"key"`
+	Custom      *engine.CustomDef `json:"custom,omitempty"` // an engine defined in the app (any CLI)
+	Model       string            `json:"model,omitempty"`
+	Command     string            `json:"command,omitempty"` // script engine only
+	MaxMinutes  int               `json:"maxMinutes"`
+	MaxTurns    int               `json:"maxTurns,omitempty"`
 }
 
 // Detected is what a space reports about itself.
@@ -115,7 +117,8 @@ type RunEvent struct {
 // RunResult is a space's final report on a run.
 type RunResult struct {
 	SessionID    string  `json:"sessionId,omitempty"`
-	Outcome      string  `json:"outcome"` // succeeded, failed, quota
+	SessionCost  float64 `json:"sessionCostUSD,omitempty"` // the engine session's cumulative cost, when it reports one
+	Outcome      string  `json:"outcome"`                  // succeeded, failed, quota
 	Summary      string  `json:"summary"`
 	Commits      int     `json:"commits"`
 	FilesChanged int     `json:"filesChanged"`
@@ -733,6 +736,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 				}
 				if session.engine == engineKey {
 					sp.Engine.SessionID, sp.Engine.SessionRun, sp.Engine.ResumePrompt = session.id, session.run, c.lastReport
+					sp.Engine.SessionCost = session.cost
 				}
 			}
 			if (c.kind == "dev" || c.kind == "design") && !engine.Builtin(sp.Engine.Key) {
@@ -842,6 +846,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 
 type devSession struct {
 	id, run, engine string
+	cost            float64 // the session's cumulative cost so far
 }
 
 // previousDevSession is the engine session of the task's latest finished dev run by this bot (the session
@@ -850,9 +855,10 @@ type devSession struct {
 func previousDevSession(tx *sql.Tx, taskID, botID string) (devSession, error) {
 	var session devSession
 	var id, key sql.NullString
-	err := tx.QueryRow(`SELECT id, json_extract(result,'$.sessionId'), json_extract(spec,'$.engine.key')
+	err := tx.QueryRow(`SELECT id, json_extract(result,'$.sessionId'), json_extract(spec,'$.engine.key'),
+			COALESCE(json_extract(result,'$.sessionCostUSD'), cost, 0)
 		FROM runs WHERE task_id=? AND bot_id=? AND kind='dev' AND state NOT IN ('queued','running','lost','canceled')
-		ORDER BY created DESC, rowid DESC LIMIT 1`, taskID, botID).Scan(&session.run, &id, &key)
+		ORDER BY created DESC, rowid DESC LIMIT 1`, taskID, botID).Scan(&session.run, &id, &key, &session.cost)
 	if errors.Is(err, sql.ErrNoRows) {
 		return devSession{}, nil
 	}
