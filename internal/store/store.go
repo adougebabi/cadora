@@ -55,8 +55,11 @@ var schemaV13 string
 //go:embed schema_v14.sql
 var schemaV14 string
 
+//go:embed schema_v15.sql
+var schemaV15 string
+
 // migrations[i] moves the schema from version i to i+1.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15}
 
 // Store is the control plane's database. Writes are serialised; every successful write calls OnChange.
 type Store struct {

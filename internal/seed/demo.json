@@ -6,7 +6,7 @@
    "repo": "github.com/you/companion-chat",
    "targetBranch": "master",
    "settings": {
-    "designStage": true,
+    "designMode": "prototype",
     "mergeMode": "pr",
     "autoMerge": false,
     "reworkCap": 3,
@@ -28,7 +28,7 @@
    "repo": "github.com/you/ael",
    "targetBranch": "main",
    "settings": {
-    "designStage": false,
+    "designMode": "off",
     "mergeMode": "direct",
     "autoMerge": false,
     "reworkCap": 3,

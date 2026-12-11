@@ -400,7 +400,7 @@ func (s *Store) CreateProject(id, name, repo, target string) (*model.Project, er
 	if strings.TrimSpace(name) == "" {
 		name = id
 	}
-	settings := model.ProjectSettings{DesignStage: true, MergeMode: "pr", ReworkCap: 3, HumanWipCap: 4, ApprovalTimeout: "wait", DailyBudget: 20, DevSpaces: []string{}, VerifySpaces: []string{}}
+	settings := model.ProjectSettings{DesignMode: model.DesignModePrototype, MergeMode: "pr", ReworkCap: 3, HumanWipCap: 4, ApprovalTimeout: "wait", DailyBudget: 20, DevSpaces: []string{}, VerifySpaces: []string{}}
 	err := s.write([]string{TopicProjects, TopicBots}, func(tx *sql.Tx) error {
 		_, err := tx.Exec("INSERT INTO projects(id,name,repo,target_branch,settings,created) VALUES(?,?,?,?,?,?)", id, name, repo, target, encodeJSON(settings), s.now())
 		if err != nil {
@@ -1322,6 +1322,7 @@ func projectTx(tx *sql.Tx, id string) (*model.Project, error) {
 		return nil, notFound("project", id)
 	}
 	decodeJSON(settings, &p.Settings)
+	p.Settings.DesignMode = p.Settings.EffectiveDesignMode()
 	return &p, err
 }
 

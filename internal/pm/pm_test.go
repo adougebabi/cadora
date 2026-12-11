@@ -414,3 +414,99 @@ func TestMockPMHandlesHighPriorityAndMoveAhead(t *testing.T) {
 		t.Fatalf("Mock C1 high-priority task should enter first, queue = %v", queueIDs(t, st, "demo"))
 	}
 }
+
+// TestPMDesignModes verifies PM context and create_tasks behavior for all three design modes,
+// especially C3: when designMode is "off", even design=true must not generate a design task.
+func TestPMDesignModes(t *testing.T) {
+	cases := []struct {
+		mode           string
+		wantPromptText string
+		wantDesignTask bool
+	}{
+		{mode: "off", wantPromptText: "设计方式：关闭", wantDesignTask: false},
+		{mode: "prototype", wantPromptText: "设计方式：独立原型", wantDesignTask: true},
+		{mode: "code", wantPromptText: "设计方式：在代码里做", wantDesignTask: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.mode, func(t *testing.T) {
+			var calls int32
+			var sawModeText atomic.Bool
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req struct {
+					Messages []provider.Message `json:"messages"`
+				}
+				json.NewDecoder(r.Body).Decode(&req)
+				for _, m := range req.Messages {
+					if strings.Contains(m.Content, tc.wantPromptText) {
+						sawModeText.Store(true)
+					}
+				}
+				if atomic.AddInt32(&calls, 1) == 1 {
+					args, _ := json.Marshal(map[string]any{
+						"tasks": []map[string]any{{
+							"title":    "新增设置面板",
+							"brief":    "给项目设置加一个面板",
+							"criteria": []string{"当打开设置页时，应看到新面板"},
+							"design":   true,
+						}},
+					})
+					json.NewEncoder(w).Encode(map[string]any{
+						"usage": map[string]int{"prompt_tokens": 10, "completion_tokens": 5},
+						"choices": []map[string]any{{
+							"message": map[string]any{
+								"role": "assistant",
+								"tool_calls": []map[string]any{{
+									"id":       "c1",
+									"type":     "function",
+									"function": map[string]any{"name": "create_tasks", "arguments": string(args)},
+								}},
+							},
+						}},
+					})
+					return
+				}
+				json.NewEncoder(w).Encode(map[string]any{
+					"usage": map[string]int{"prompt_tokens": 10, "completion_tokens": 3},
+					"choices": []map[string]any{{
+						"message": map[string]any{"role": "assistant", "content": "建好了。"},
+					}},
+				})
+			}))
+			defer srv.Close()
+
+			st, a := setup(t, &provider.OpenAI{BaseURL: srv.URL, Key: "k", Model: "test"})
+			if _, err := st.SaveSettings("demo", json.RawMessage(`{"designMode":"`+tc.mode+`"}`)); err != nil {
+				t.Fatal(err)
+			}
+			say(t, st, a, "pm:demo", "加一个设置面板", "")
+
+			if !sawModeText.Load() {
+				t.Fatalf("mode %s: PM prompt did not include %q", tc.mode, tc.wantPromptText)
+			}
+			tasks, _ := st.Tasks("demo")
+			var designCount, devCount int
+			var devDeps []string
+			for _, tk := range tasks {
+				switch tk.Kind {
+				case "design":
+					designCount++
+				case "dev":
+					devCount++
+					devDeps = tk.Deps
+				}
+			}
+			if devCount != 1 {
+				t.Fatalf("mode %s: devCount=%d tasks=%+v", tc.mode, devCount, tasks)
+			}
+			if tc.wantDesignTask {
+				if designCount != 1 || len(devDeps) != 1 {
+					t.Fatalf("mode %s: want 1 design task and 1 dev dep, got designCount=%d deps=%v", tc.mode, designCount, devDeps)
+				}
+			} else {
+				if designCount != 0 || len(devDeps) != 0 {
+					t.Fatalf("mode %s: must not generate design task even when PM passes design=true, got designCount=%d deps=%v", tc.mode, designCount, devDeps)
+				}
+			}
+		})
+	}
+}
