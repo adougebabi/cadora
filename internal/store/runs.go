@@ -33,16 +33,17 @@ const (
 
 // RunSpec is everything a space needs to execute a run. It is the wire format of /space/v1/next.
 type RunSpec struct {
-	RunID     string     `json:"runId"`
-	Kind      string     `json:"kind"`
-	TaskID    string     `json:"taskId"`
-	ProjectID string     `json:"projectId"`
-	Attempt   int        `json:"attempt"`
-	Repo      RepoSpec   `json:"repo"`
-	Engine    EngineSpec `json:"engine"`
-	Brief     string     `json:"brief"`
-	Title     string     `json:"title"`
-	Merge     MergeSpec  `json:"merge"`
+	RunID      string     `json:"runId"`
+	Kind       string     `json:"kind"`
+	DesignMode string     `json:"designMode,omitempty"` // design runs: "code" or "prototype" (empty = prototype)
+	TaskID     string     `json:"taskId"`
+	ProjectID  string     `json:"projectId"`
+	Attempt    int        `json:"attempt"`
+	Repo       RepoSpec   `json:"repo"`
+	Engine     EngineSpec `json:"engine"`
+	Brief      string     `json:"brief"`
+	Title      string     `json:"title"`
+	Merge      MergeSpec  `json:"merge"`
 	// Checks are the task's own checks (verify runs); the project recipe is read from the target branch.
 	Checks []model.Check `json:"checks,omitempty"`
 	// Files are artifacts the space downloads into the run directory first (e.g. the approved prototype).
@@ -127,8 +128,10 @@ type RunResult struct {
 	Screenshots   []model.Screenshot `json:"screenshots,omitempty"`
 
 	// design runs
+	Branch            string `json:"branch,omitempty"`
 	PrototypeArtifact string `json:"prototypeArtifact,omitempty"`
 	NotesArtifact     string `json:"notesArtifact,omitempty"`
+	NoRetry           bool   `json:"noRetry,omitempty"`
 }
 
 // ---------- invites and joining ----------
@@ -362,9 +365,9 @@ func (s *Store) StaleWork(names []string, reuse map[string]string) ([]string, er
 			continue
 		}
 		if !baseline {
-			// Keep the previous dev workspace while the next run is still taking it over.
+			// Keep the previous dev or code-design workspace while the next run is still taking it over.
 			var dev string
-			err := s.db.QueryRow(`SELECT id FROM runs WHERE task_id=? AND kind='dev'
+			err := s.db.QueryRow(`SELECT id FROM runs WHERE task_id=? AND kind IN ('dev','design')
 				AND state NOT IN ('queued','running','canceled','lost') ORDER BY created DESC, rowid DESC LIMIT 1`, taskID).Scan(&dev)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return nil, err
@@ -739,10 +742,20 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 				}
 			}
 			if c.kind == "design" {
-				prev := prototypeFile(tx, c.prototypeID)
-				sp.Brief = renderDesignBrief(c.taskID, c.title, c.brief, criteria, c.lastReport, prev != "")
-				if prev != "" {
-					sp.Files = append(sp.Files, RunFile{ArtifactID: prev, Path: "previous.html"})
+				if st.EffectiveDesignMode() == model.DesignModeCode {
+					sp.DesignMode = model.DesignModeCode
+					if sp.Repo.Branch == "" {
+						sp.Repo.Branch = brand.BranchPrefix + c.taskID
+						tx.Exec("UPDATE tasks SET branch=? WHERE id=? AND branch=''", sp.Repo.Branch, c.taskID)
+					}
+					sp.Brief = renderCodeDesignBrief(c.taskID, c.title, c.brief, sp.Repo.Branch, criteria, c.lastReport, c.prototypeID != "")
+				} else {
+					sp.DesignMode = model.DesignModePrototype
+					prev := prototypeFile(tx, c.prototypeID)
+					sp.Brief = renderDesignBrief(c.taskID, c.title, c.brief, criteria, c.lastReport, prev != "")
+					if prev != "" {
+						sp.Files = append(sp.Files, RunFile{ArtifactID: prev, Path: "previous.html"})
+					}
 				}
 			}
 			if c.kind == "verify" {
@@ -1153,8 +1166,14 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 
 		switch kind {
 		case "design":
-			if outcome == "succeeded" && r.PrototypeArtifact != "" {
+			if outcome == "succeeded" && (r.PrototypeArtifact != "" || (r.Branch != "" && r.HeadSHA != "")) {
 				return f.recordPrototype(runID, botID, r)
+			}
+			if r.NoRetry {
+				if _, err := insertMessage(tx, now, group, "bot:"+botID, "result", map[string]any{"taskId": taskID, "phase": "result", "outcome": "fail", "headline": "设计没能运行", "detail": summary}); err != nil {
+					return err
+				}
+				return f.park(summary, "design_failed")
 			}
 			if _, err := insertMessage(tx, now, group, "bot:"+botID, "result", map[string]any{"taskId": taskID, "phase": "result", "outcome": "fail", "headline": "原型没做出来", "detail": summary}); err != nil {
 				return err
@@ -1553,6 +1572,25 @@ func (s *Store) RunSpecOf(runID string) (json.RawMessage, error) {
 		return nil, notFound("run", runID)
 	}
 	return json.RawMessage(spec), err
+}
+
+// RunResultOf returns the recorded RunResult of a finished run.
+func (s *Store) RunResultOf(runID string) (*RunResult, error) {
+	var raw string
+	err := s.db.QueryRow("SELECT result FROM runs WHERE id=?", runID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, notFound("run", runID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	var r RunResult
+	if raw != "" {
+		if err := json.Unmarshal([]byte(raw), &r); err != nil {
+			return nil, err
+		}
+	}
+	return &r, nil
 }
 
 // AddBot adds a bot to a project's team. engineKey is the adapter a space runs (claude, codex, script, …).

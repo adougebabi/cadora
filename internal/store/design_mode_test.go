@@ -323,3 +323,101 @@ func TestDocsCheckPreviewService(t *testing.T) {
 		t.Fatalf("with preview service = %+v, err=%v", d, err)
 	}
 }
+
+// TestCodeDesignSpecAndNoRetryFinish verifies store-level code-mode RunSpec generation (branch, designMode,
+// code-mode brief) and FinishRun handling for NoRetry failures vs succeeded code-mode design results.
+func TestCodeDesignSpecAndNoRetryFinish(t *testing.T) {
+	s, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	if _, err := s.CreateProject("demo", "Demo", "file:///repo.git", "main"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveSettings("demo", json.RawMessage(`{"designMode":"code"}`)); err != nil {
+		t.Fatal(err)
+	}
+	code, _ := s.CreateInvite()
+	sp, _, err := s.JoinSpace(code, "mac", 2, nil, Detected{CPUs: 4, MemoryM: 8192, Engines: []string{"claude"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AssignSpace("demo", sp); err != nil {
+		t.Fatal(err)
+	}
+
+	devTask, err := s.CreateTask("demo", NewTask{
+		Title:    "新设置页",
+		Brief:    "调整项目设置布局",
+		Bot:      "demo-dev-1",
+		Criteria: []model.Criterion{{Text: "当打开设置页时，应看到新布局"}},
+		Design:   true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	designID := devTask.Deps[0]
+	designTask, err := s.Task(designID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if designTask.Branch != "cadora/"+designID {
+		t.Fatalf("code design task branch = %q, want cadora/%s", designTask.Branch, designID)
+	}
+
+	spec, err := s.NextRun(sp)
+	if err != nil || spec == nil {
+		t.Fatalf("NextRun = %+v, err=%v", spec, err)
+	}
+	if spec.Kind != "design" || spec.DesignMode != model.DesignModeCode || spec.Repo.Branch != designTask.Branch {
+		t.Fatalf("spec = %+v", spec)
+	}
+	for _, want := range []string{"web/src/mock/", "不接后端、不改服务端代码", "{{prototype_dir}}/pages.txt"} {
+		if !strings.Contains(spec.Brief, want) {
+			t.Errorf("code design brief missing %q:\n%s", want, spec.Brief)
+		}
+	}
+
+	// Non-retryable failure parks immediately without queueing a retry.
+	reason := "项目没有可预览的服务：在验收配方里加一个 preview 服务，或者把设计方式改成独立原型"
+	if err := s.FinishRun(sp, spec.RunID, RunResult{Outcome: "failed", Summary: reason, NoRetry: true}); err != nil {
+		t.Fatal(err)
+	}
+	parked, _ := s.Task(designID)
+	if parked.State != "parked" || parked.ParkedReason != reason || parked.ReworkCount != 0 {
+		t.Fatalf("parked task = %+v", parked)
+	}
+	if next, err := s.NextRun(sp); err != nil || next != nil {
+		t.Fatalf("expected no retry run queued, got %+v, err=%v", next, err)
+	}
+
+	// After retry, a succeeded code-mode design run (branch + headSha, no HTML artifact) moves to awaiting_approval.
+	if _, err := s.TaskAction(designID, "retry"); err != nil {
+		t.Fatal(err)
+	}
+	spec2, err := s.NextRun(sp)
+	if err != nil || spec2 == nil {
+		t.Fatalf("NextRun after retry = %+v, err=%v", spec2, err)
+	}
+	if err := s.FinishRun(sp, spec2.RunID, RunResult{
+		Outcome:     "succeeded",
+		Summary:     "完成了新设置页布局",
+		Branch:      designTask.Branch,
+		HeadSHA:     "deadbeef1234",
+		Commits:     1,
+		Pushed:      true,
+		Screenshots: []model.Screenshot{{Name: "home", Viewport: 375, ArtifactID: "A-1"}, {Name: "home", Viewport: 1280, ArtifactID: "A-2"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	waiting, _ := s.Task(designID)
+	if waiting.State != "awaiting_approval" || waiting.PrototypeID == "" {
+		t.Fatalf("after succeeded code design: %+v", waiting)
+	}
+	res2, err := s.RunResultOf(spec2.RunID)
+	if err != nil || res2.Branch != designTask.Branch || res2.HeadSHA != "deadbeef1234" || len(res2.Screenshots) != 2 {
+		t.Fatalf("RunResultOf = %+v, err=%v", res2, err)
+	}
+}

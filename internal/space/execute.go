@@ -14,8 +14,13 @@ import (
 
 	"cadora/internal/brand"
 	"cadora/internal/engine"
+	"cadora/internal/model"
 	"cadora/internal/store"
 )
+
+func isCodeDesign(spec store.RunSpec) bool {
+	return spec.Kind == "design" && spec.DesignMode == model.DesignModeCode
+}
 
 // execute runs one dev run: prepare a worktree on the task branch, run the engine, commit and push.
 // Every failure ends in a result report; the control plane decides what happens next.
@@ -89,7 +94,7 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) store.
 	}
 	rep.activity("准备工作区")
 	if spec.Kind == "design" {
-		return n.design(ctx, spec, rep, func(work, brief string, env map[string]string) (string, bool, *store.RunResult) {
+		return n.design(ctx, spec, rep, func(work, brief string, env map[string]string) (string, float64, bool, *store.RunResult) {
 			res, quotaReset, err := n.runEngine(ctx, eng, spec, work, brief, env, rep)
 			if res.QuotaHit {
 				r := store.RunResult{Outcome: "quota", Summary: res.Summary, CostUSD: res.Usage.CostUSD}
@@ -98,13 +103,13 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) store.
 				} else if !quotaReset.IsZero() {
 					r.ResetAt = quotaReset.UnixMilli()
 				}
-				return "", false, &r
+				return "", res.Usage.CostUSD, false, &r
 			}
 			if err != nil {
 				rep.log("错误：" + err.Error())
-				return err.Error(), false, nil
+				return err.Error(), res.Usage.CostUSD, false, nil
 			}
-			return res.Summary, res.OK, nil
+			return res.Summary, res.Usage.CostUSD, res.OK, nil
 		})
 	}
 	work, base, err := n.prepare(ctx, spec, rep, false)
@@ -214,9 +219,12 @@ func (n *Node) prepare(ctx context.Context, spec store.RunSpec, rep *reporter, n
 		return "", "", err
 	}
 	startRef := "origin/" + spec.Repo.Target
-	if spec.Kind == "design" || spec.Kind == "knowledge" {
+	if (spec.Kind == "design" && !isCodeDesign(spec)) || spec.Kind == "knowledge" {
 		needBranch = false
-	} else if _, err := git(ctx, cache, "rev-parse", "--verify", "-q", "origin/"+spec.Repo.Branch); err == nil {
+	} else if spec.Repo.Branch != "" && func() bool {
+		_, err := git(ctx, cache, "rev-parse", "--verify", "-q", "origin/"+spec.Repo.Branch)
+		return err == nil
+	}() {
 		startRef = "origin/" + spec.Repo.Branch
 	} else if needBranch {
 		return "", "", fmt.Errorf("任务分支 %s 不存在（开发还没推送过）", spec.Repo.Branch)
@@ -226,7 +234,7 @@ func (n *Node) prepare(ctx context.Context, spec store.RunSpec, rep *reporter, n
 		return "", "", fmt.Errorf("目标分支 %s 不存在", spec.Repo.Target)
 	}
 	base = strings.TrimSpace(base)
-	if spec.Kind == "dev" {
+	if spec.Kind == "dev" || isCodeDesign(spec) {
 		// A rework run on the same space continues in the previous run's directory, dependencies and all.
 		work = n.reuseWork(ctx, cache, spec, base, rep)
 	}
@@ -252,8 +260,8 @@ func (n *Node) addWorktree(ctx context.Context, cache string, spec store.RunSpec
 	work := filepath.Join(n.Dir, "space", "work", spec.RunID)
 	os.RemoveAll(work)
 	git(ctx, cache, "worktree", "prune")
-	if needBranch || spec.Kind == "design" {
-		// Verify, integrate and design only read (and push): a detached HEAD never fights over the branch.
+	if needBranch || (spec.Kind == "design" && !isCodeDesign(spec)) {
+		// Verify, integrate and prototype design only read (and push): a detached HEAD never fights over the branch.
 		if _, err := git(ctx, cache, "worktree", "add", "-q", "-f", "--detach", work, base); err != nil {
 			return "", err
 		}
@@ -272,7 +280,7 @@ func (n *Node) addWorktree(ctx context.Context, cache string, spec store.RunSpec
 	if err != nil {
 		return "", err
 	}
-	if spec.Kind == "dev" {
+	if spec.Kind == "dev" || isCodeDesign(spec) {
 		// A rework run of this task on this space reuses the directory (see reuseWork).
 		n.remember(workRecord{Dir: spec.RunID, Task: spec.TaskID, Project: spec.ProjectID, Repo: spec.Repo.URL, Branch: spec.Repo.Branch, Runs: []string{spec.RunID}})
 		rep.log("新建工作目录 " + spec.RunID)
