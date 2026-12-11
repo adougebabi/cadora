@@ -40,18 +40,18 @@ test('C1: laneTasks sorts by queuePos ascending and computeMovePayload places dr
     makeTask('T-16', 'parked', 7),
   ]
 
-  assert.deepEqual(laneTasks(tasks, 'ready').map((t) => t.id), ['T-23', 'T-26', 'T-18', 'T-16'])
-  assert.deepEqual(laneTasks(tasks, 'running').map((t) => t.id), ['T-19', 'T-20'])
+  assert.deepEqual(laneTasks(tasks, 'todo').map((t) => t.id), ['T-23', 'T-26', 'T-18', 'T-16'])
+  assert.deepEqual(laneTasks(tasks, 'doing').map((t) => t.id), ['T-19', 'T-20'])
   assert.deepEqual(laneTasks(tasks, 'merge').map((t) => t.id), ['T-21'])
 
   // Drag T-16 (currently 4th in ready) to index 1 (2nd in ready).
-  const payload = computeMovePayload(tasks, 'ready', 'T-16', 1)
+  const payload = computeMovePayload(tasks, 'todo', 'T-16', 1)
   assert.deepEqual(payload, { position: 4 })
 
   const after = applyMoveToTasks(tasks, 'T-16', payload)
-  assert.deepEqual(laneTasks(after, 'ready').map((t) => t.id), ['T-23', 'T-16', 'T-26', 'T-18'])
+  assert.deepEqual(laneTasks(after, 'todo').map((t) => t.id), ['T-23', 'T-16', 'T-26', 'T-18'])
   // Other lanes keep their relative order untouched.
-  assert.deepEqual(laneTasks(after, 'running').map((t) => t.id), ['T-19', 'T-20'])
+  assert.deepEqual(laneTasks(after, 'doing').map((t) => t.id), ['T-19', 'T-20'])
   assert.deepEqual(laneTasks(after, 'merge').map((t) => t.id), ['T-21'])
 })
 
@@ -63,13 +63,13 @@ test('C1: dragging the first task in ready down to index 1 (2nd) and to the end 
     makeTask('T-4', 'ready', 4),
   ]
 
-  const toSecond = computeMovePayload(tasks, 'ready', 'T-1', 1)
+  const toSecond = computeMovePayload(tasks, 'todo', 'T-1', 1)
   const afterSecond = applyMoveToTasks(tasks, 'T-1', toSecond)
-  assert.deepEqual(laneTasks(afterSecond, 'ready').map((t) => t.id), ['T-2', 'T-1', 'T-3', 'T-4'])
+  assert.deepEqual(laneTasks(afterSecond, 'todo').map((t) => t.id), ['T-2', 'T-1', 'T-3', 'T-4'])
 
-  const toEnd = computeMovePayload(afterSecond, 'ready', 'T-2', 3)
+  const toEnd = computeMovePayload(afterSecond, 'todo', 'T-2', 3)
   const afterEnd = applyMoveToTasks(afterSecond, 'T-2', toEnd)
-  assert.deepEqual(laneTasks(afterEnd, 'ready').map((t) => t.id), ['T-1', 'T-3', 'T-4', 'T-2'])
+  assert.deepEqual(laneTasks(afterEnd, 'todo').map((t) => t.id), ['T-1', 'T-3', 'T-4', 'T-2'])
 })
 
 test('C4: pinning any open card moves it to index 0 of its lane without disturbing other lanes', () => {
@@ -84,11 +84,11 @@ test('C4: pinning any open card moves it to index 0 of its lane without disturbi
   ]
 
   const pinnedReady = applyMoveToTasks(tasks, 'T-26', { top: true })
-  assert.deepEqual(laneTasks(pinnedReady, 'ready').map((t) => t.id), ['T-26', 'T-23'])
+  assert.deepEqual(laneTasks(pinnedReady, 'todo').map((t) => t.id), ['T-26', 'T-23'])
 
   const pinnedMerge = applyMoveToTasks(pinnedReady, 'T-27', { top: true })
   assert.deepEqual(laneTasks(pinnedMerge, 'merge').map((t) => t.id), ['T-27', 'T-21'])
-  assert.deepEqual(laneTasks(pinnedMerge, 'ready').map((t) => t.id), ['T-26', 'T-23'])
+  assert.deepEqual(laneTasks(pinnedMerge, 'todo').map((t) => t.id), ['T-26', 'T-23'])
   assert.deepEqual(doneTasks(pinnedMerge).map((t) => t.id), ['T-15'])
 })
 
@@ -103,16 +103,18 @@ test('C5: priority and size normalize missing values to medium and mergeQueuePos
     { id: 'T-2', title: 'Task T-2', state: 'ready', kind: 'dev', priority: 'medium', size: 'medium', queuePos: 1 },
     { id: 'T-1', title: 'Task T-1', state: 'ready', kind: 'dev', priority: 'medium', size: 'medium', queuePos: 2 },
   ])
-  assert.deepEqual(laneTasks(merged, 'ready').map((t) => t.id), ['T-2', 'T-1'])
+  assert.deepEqual(laneTasks(merged, 'todo').map((t) => t.id), ['T-2', 'T-1'])
 })
 
-test('C1/C2: only ready lane is sortable and computeDropSlotIndex resolves exact 0-based drop positions', () => {
+test('C1/C2: todo and design lanes are sortable and computeDropSlotIndex resolves exact 0-based drop positions', () => {
   assert.deepEqual(
     BOARD_LANES.map((l) => [l.key, l.sortable]),
     [
-      ['ready', true],
-      ['running', false],
+      ['todo', true],
+      ['design', true],
+      ['doing', false],
       ['merge', false],
+      ['done', false],
     ],
   )
   // Four 100px cards with 8px gap -> centers at 50, 158, 266, 374. Midpoints: 104, 212, 320.
