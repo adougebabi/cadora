@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -157,9 +158,9 @@ if [ $n -ge 2 ]; then echo hi > greeting.txt; else echo bye > greeting.txt
 // TestServicesHTTPAndScreenshots: the recipe starts a service on a free port, checks it over HTTP and takes
 // a screenshot that is uploaded and attached to the verification card.
 func TestServicesHTTPAndScreenshots(t *testing.T) {
-	pw, _ := filepath.Abs("../../web/node_modules/.bin/playwright")
-	if _, err := os.Stat(pw); err != nil {
-		t.Skip("playwright is not installed in web/node_modules")
+	pw, reason := runnablePlaywright()
+	if pw == "" {
+		t.Skip(reason)
 	}
 	t.Setenv("CADORA_PLAYWRIGHT", pw)
 	tmp := t.TempDir()
@@ -250,8 +251,12 @@ screenshots:
 // TestDesignFlow: a design task produces a prototype (served locally, screenshotted, uploaded), the person
 // asks for changes (version 2), approves it, and the dev task that waited starts with the prototype attached.
 func TestDesignFlow(t *testing.T) {
-	if pw, _ := filepath.Abs("../../web/node_modules/.bin/playwright"); fileExists(pw) {
+	pw, _ := runnablePlaywright()
+	if pw != "" {
 		t.Setenv("CADORA_PLAYWRIGHT", pw)
+	} else {
+		// Avoid invoking npx -y playwright when no runnable browser is available on this host.
+		t.Setenv("CADORA_PLAYWRIGHT", "false")
 	}
 	tmp := t.TempDir()
 	origin := filepath.Join(tmp, "origin.git")
@@ -353,7 +358,7 @@ else f=$(printf '%s' "$TASK_PROMPT" | grep -o '/[^（）]*/prototype/index.html'
 	if !strings.Contains(files, "收藏夹 v2") {
 		t.Fatalf("the dev bot should have the approved prototype: %s", files)
 	}
-	if fileExists(os.Getenv("CADORA_PLAYWRIGHT")) && len(p2.Screenshots) != 2 {
+	if pw != "" && len(p2.Screenshots) != 2 {
 		t.Fatalf("prototype screenshots = %+v", p2.Screenshots)
 	}
 }
@@ -366,6 +371,72 @@ func fileExists(p string) bool {
 	}
 	_, err := os.Stat(p)
 	return err == nil
+}
+
+type pwProbeResult struct {
+	cmd    string
+	reason string
+}
+
+var (
+	pwProbeMu    sync.Mutex
+	pwProbeCache = map[string]pwProbeResult{}
+)
+
+// runnablePlaywright returns a Playwright CLI path that can actually launch a browser and capture
+// a PNG on this host, or ("", reason) when Playwright or its browser runtime libraries are missing.
+func runnablePlaywright() (string, string) {
+	pw := strings.TrimSpace(os.Getenv("CADORA_PLAYWRIGHT"))
+	if pw == "" {
+		pw, _ = filepath.Abs("../../web/node_modules/.bin/playwright")
+		if !fileExists(pw) {
+			return "", "playwright is not installed in web/node_modules"
+		}
+	}
+	pwProbeMu.Lock()
+	if res, ok := pwProbeCache[pw]; ok {
+		pwProbeMu.Unlock()
+		return res.cmd, res.reason
+	}
+	pwProbeMu.Unlock()
+
+	res := probePlaywright(pw)
+	pwProbeMu.Lock()
+	pwProbeCache[pw] = res
+	pwProbeMu.Unlock()
+	return res.cmd, res.reason
+}
+
+func probePlaywright(pw string) pwProbeResult {
+	fields := strings.Fields(pw)
+	if len(fields) == 0 {
+		return pwProbeResult{reason: "playwright command is empty"}
+	}
+	dir, err := os.MkdirTemp("", "pw-probe-*")
+	if err != nil {
+		return pwProbeResult{reason: "playwright probe temp dir failed: " + err.Error()}
+	}
+	defer os.RemoveAll(dir)
+	outFile := filepath.Join(dir, "probe.png")
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	args := append(fields[1:], "screenshot", "--viewport-size=100,100", "data:text/html,<h1>ok</h1>", outFile)
+	out, err := exec.CommandContext(ctx, fields[0], args...).CombinedOutput()
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
+		for _, line := range strings.Split(msg, "\n") {
+			if s := strings.TrimSpace(line); s != "" && !strings.HasPrefix(s, "╔") && !strings.HasPrefix(s, "╚") {
+				msg = s
+				break
+			}
+		}
+		return pwProbeResult{reason: "playwright browser cannot launch on this host: " + msg}
+	}
+	data, err := os.ReadFile(outFile)
+	if err != nil || len(data) < 8 || string(data[1:4]) != "PNG" {
+		return pwProbeResult{reason: "playwright probe did not produce a valid PNG"}
+	}
+	return pwProbeResult{cmd: pw}
 }
 
 // TestPluginEngineEndToEnd: an engine plugin installed on the space is reported to the control plane,
