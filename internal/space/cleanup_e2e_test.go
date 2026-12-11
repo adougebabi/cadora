@@ -124,10 +124,12 @@ echo $n > attempt.txt; echo "attempt $n"`
 	}
 	waitFor("only the latest worktree", func() bool { d := taskDirs(); return len(d) == 1 && d[0] == runs[0].ID })
 
-	// The space reports what its worktrees and caches take.
+	// The space reports what its worktrees and caches take. Only the latest run's worktree is left (a
+	// verification checkout, without the dependency dir), so its figure is small but not zero; once the
+	// earlier worktrees are gone it drops below a single dependency dir.
 	waitFor("disk use reported", func() bool {
 		list, _ := st.Spaces()
-		return len(list) == 1 && list[0].WorkBytes > 100000 && list[0].RepoBytes > 0
+		return len(list) == 1 && list[0].WorkBytes > 0 && list[0].WorkBytes < 100000 && list[0].RepoBytes > 0
 	})
 
 	if _, err := st.TaskAction(task.ID, "merge"); err != nil {
