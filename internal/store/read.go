@@ -153,7 +153,12 @@ func (s *Store) Tasks(projectID string) ([]model.Task, error) {
 		}
 		out = append(out, t)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	s.fillWaiting(projectID, out)
+	return out, nil
 }
 
 func (s *Store) Task(id string) (*model.Task, error) {
@@ -164,6 +169,7 @@ func (s *Store) Task(id string) (*model.Task, error) {
 	if err != nil {
 		return nil, err
 	}
+	t.Waiting = s.waitReasons(t.ProjectID)[t.ID]
 	return &t, nil
 }
 
@@ -240,6 +246,9 @@ func (s *Store) Spaces() ([]model.Space, error) {
 			sp.Projects = append(sp.Projects, p)
 		}
 		pr.Close()
+		if sp.Running, err = s.slotRuns(sp.ID); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }

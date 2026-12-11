@@ -62,26 +62,28 @@ type Criterion struct {
 }
 
 type Task struct {
-	ID           string      `json:"id"`
-	ProjectID    string      `json:"projectId"`
-	Kind         string      `json:"kind"`
-	Title        string      `json:"title"`
-	State        string      `json:"state"`
-	ParkedReason string      `json:"parkedReason,omitempty"`
-	BotID        string      `json:"botId,omitempty"`
-	Criteria     []Criterion `json:"criteria"`
-	Deps         []string    `json:"deps"`
-	ReworkCount  int         `json:"reworkCount"`
-	Branch       string      `json:"branch,omitempty"`
-	UpdatedAt    int64       `json:"updatedAt"`
-	Milestone    string      `json:"milestone,omitempty"`
-	PrototypeID  string      `json:"prototypeId,omitempty"`
-	Summary      string      `json:"summary,omitempty"`
-	Flags        []string    `json:"flags"`
-	Brief        string      `json:"brief,omitempty"`
-	Areas        []string    `json:"areas"`
-	LastReport   string      `json:"lastReport,omitempty"`
-	Checks       []Check     `json:"checks"`
+	ID           string `json:"id"`
+	ProjectID    string `json:"projectId"`
+	Kind         string `json:"kind"`
+	Title        string `json:"title"`
+	State        string `json:"state"`
+	ParkedReason string `json:"parkedReason,omitempty"`
+	// Waiting says why a queued task has not started yet ("马上开始" when it starts at the next poll).
+	Waiting     string      `json:"waiting,omitempty"`
+	BotID       string      `json:"botId,omitempty"`
+	Criteria    []Criterion `json:"criteria"`
+	Deps        []string    `json:"deps"`
+	ReworkCount int         `json:"reworkCount"`
+	Branch      string      `json:"branch,omitempty"`
+	UpdatedAt   int64       `json:"updatedAt"`
+	Milestone   string      `json:"milestone,omitempty"`
+	PrototypeID string      `json:"prototypeId,omitempty"`
+	Summary     string      `json:"summary,omitempty"`
+	Flags       []string    `json:"flags"`
+	Brief       string      `json:"brief,omitempty"`
+	Areas       []string    `json:"areas"`
+	LastReport  string      `json:"lastReport,omitempty"`
+	Checks      []Check     `json:"checks"`
 	// TargetBranch is the project's target branch when the task was opened; the task merges there.
 	TargetBranch string `json:"targetBranch,omitempty"`
 	// Priority is high, medium or low (default medium). It only decides where the task enters the queue;
@@ -133,6 +135,20 @@ type Space struct {
 	RepoBytes        int64         `json:"repoBytes"` // disk used by repository caches
 	Engines          []EngineState `json:"engines"`
 	Projects         []string      `json:"projects"`
+	Running          []SlotRun     `json:"running"` // one per occupied slot
+}
+
+// SlotRun is a run occupying one of a space's slots.
+type SlotRun struct {
+	RunID        string `json:"runId"`
+	TaskID       string `json:"taskId"`
+	ProjectID    string `json:"projectId"`
+	Title        string `json:"title"`
+	Kind         string `json:"kind"`
+	Bot          string `json:"bot,omitempty"`
+	StartedAt    int64  `json:"startedAt"`
+	LastActivity int64  `json:"lastActivity"` // the last log line
+	Stalled      bool   `json:"stalled"`      // no log for a while, or the space stopped reporting on it
 }
 
 type Action struct {

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Check, ChevronDown, CircleAlert, ExternalLink, MoreHorizontal, NotebookPen } from 'lucide-react'
+import { Check, ChevronDown, CircleAlert, Clock, ExternalLink, MoreHorizontal, NotebookPen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -91,6 +91,12 @@ function TaskBody({ task, pid }: { task: Task; pid: string }) {
           <p className="flex items-start gap-1.5 rounded-lg bg-warning/10 p-3 text-[13px] text-warning">
             <CircleAlert className="mt-0.5 size-4 shrink-0" />
             {task.parkedReason}
+          </p>
+        )}
+        {task.waiting && (
+          <p className="flex items-start gap-1.5 rounded-lg bg-muted p-3 text-[13px] text-muted-foreground">
+            <Clock className="mt-0.5 size-4 shrink-0" />
+            {task.waiting}
           </p>
         )}
         {task.summary && <p className="text-[15px]">{task.summary}</p>}

@@ -2,13 +2,14 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { toast } from 'sonner'
+import { Link } from '@tanstack/react-router'
 import { Check, Copy, Cpu, MemoryStick, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EmptyState, ListSkeleton, PageHeader, Pill, QueryView, Section, StatusDot, TimeAgo, useTimeAgo } from '@/components/common'
 import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useSpaces } from '@/lib/queries'
 import { spaceStateTone } from '@/lib/status'
 import type { Space } from '@/lib/types'
-import { formatBytes } from '@/lib/utils'
+import { cn, formatBytes } from '@/lib/utils'
 
 
 export default function SpacesPage() {
@@ -66,13 +67,7 @@ function SpaceCard({ space }: { space: Space }) {
           </p>
         </div>
       </div>
-      {space.state === 'online' && (
-        <div className="mx-3 mb-3 flex h-1.5 gap-1" aria-label={t('spaces.slots', { used: space.slotsUsed, total: space.slots })}>
-          {Array.from({ length: space.slots }, (_, i) => (
-            <span key={i} className={i < space.slotsUsed ? 'flex-1 rounded-full bg-primary' : 'flex-1 rounded-full bg-muted'} />
-          ))}
-        </div>
-      )}
+      {space.state === 'online' && <SlotList space={space} />}
       <dl className="space-y-2.5 px-3 pt-1 pb-3 text-[13px]">
         <div className="flex gap-3">
           <dt className="w-14 shrink-0 text-muted-foreground">{t('spaces.engines')}</dt>
@@ -111,6 +106,38 @@ function SpaceCard({ space }: { space: Space }) {
       <p className="px-3 pb-3 text-xs text-muted-foreground">{t('spaces.dataDir')}</p>
       <RemoveSpace space={space} />
     </article>
+  )
+}
+
+/** One row per slot: the task it runs and when it last did something, or free. */
+function SlotList({ space }: { space: Space }) {
+  const { t } = useTranslation()
+  const ago = useTimeAgo()
+  const running = space.running ?? []
+  const free = Math.max(space.slots - running.length, 0)
+  return (
+    <ul className="mx-3 mb-3 space-y-1" aria-label={t('spaces.slots', { used: space.slotsUsed, total: space.slots })}>
+      {running.map((r) => (
+        <li key={r.runId}>
+          <Link
+            to="/p/$pid/task/$tid"
+            params={{ pid: r.projectId, tid: r.taskId }}
+            className={cn('flex min-h-11 items-center gap-2 rounded-lg border px-3 py-1.5 text-[13px] hover:bg-accent', r.stalled ? 'border-warning/50 bg-warning/5' : 'border-primary/30 bg-primary/5')}
+          >
+            <span className="font-mono text-xs font-medium">{r.taskId}</span>
+            <span className="min-w-0 flex-1 truncate">{r.title}</span>
+            <span className={cn('shrink-0 text-xs', r.stalled ? 'text-warning' : 'text-muted-foreground')}>
+              {r.stalled ? t('spaces.slotStalled', { time: ago(r.lastActivity) }) : t('spaces.slotActive', { time: ago(r.lastActivity) })}
+            </span>
+          </Link>
+        </li>
+      ))}
+      {Array.from({ length: free }, (_, i) => (
+        <li key={`free-${i}`} className="flex min-h-11 items-center rounded-lg border border-dashed px-3 text-[13px] text-muted-foreground">
+          {t('spaces.slotFree')}
+        </li>
+      ))}
+    </ul>
   )
 }
 

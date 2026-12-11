@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { Link } from '@tanstack/react-router'
-import { Check, CircleAlert, GitBranch, Repeat } from 'lucide-react'
+import { Check, CircleAlert, Clock, GitBranch, Repeat } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Pill, TaskStateBadge, TimeAgo } from '@/components/common'
 import { boardColumns, checkTone } from '@/lib/status'
@@ -36,6 +36,12 @@ export function TaskRow({ task, bot, className }: { task: Task; bot?: Bot; class
         <p className="mt-2 flex items-start gap-1.5 text-[13px] text-warning">
           <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
           {task.parkedReason}
+        </p>
+      )}
+      {task.waiting && (
+        <p className="mt-2 flex items-start gap-1.5 text-[13px] text-muted-foreground">
+          <Clock className="mt-0.5 size-3.5 shrink-0" />
+          {task.waiting}
         </p>
       )}
     </Link>

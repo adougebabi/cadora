@@ -135,6 +135,7 @@ export const spaces: Space[] = [
       { name: 'OpenCode', state: 'ok' },
     ],
     projects: ['cc', 'ael'],
+    running: [{ runId: 'R-91', taskId: 'T-19', projectId: 'cc', title: '换装接口偶发超时', kind: 'dev', bot: '开发-2', startedAt: min(12), lastActivity: min(1), stalled: false }],
   },
   {
     id: 'mac', name: 'Mac', state: 'online', lastSeen: min(0), labels: ['macos', 'local-model', 'browser'], slots: 2, slotsUsed: 2,
@@ -144,6 +145,10 @@ export const spaces: Space[] = [
       { name: 'Gemini', state: 'missing' },
     ],
     projects: ['cc'],
+    running: [
+      { runId: 'R-92', taskId: 'T-20', projectId: 'cc', title: '意图跟进排进日程', kind: 'verify', startedAt: min(4), lastActivity: min(0), stalled: false },
+      { runId: 'R-90', taskId: 'T-17', projectId: 'cc', title: '收藏夹空状态', kind: 'dev', bot: '开发-1', startedAt: min(48), lastActivity: min(14), stalled: true },
+    ],
   },
   {
     id: 'vps-b', name: 'VPS-B', state: 'offline', lastSeen: hr(50), labels: ['linux', 'x64'], slots: 1, slotsUsed: 0,
