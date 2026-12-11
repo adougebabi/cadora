@@ -4,6 +4,8 @@ export type Theme = 'system' | 'light' | 'dark'
 
 interface UiState {
   theme: Theme
+  workspaceNav: boolean
+  setWorkspaceNav: (open: boolean) => void
   groupTab: 'chat' | 'board'
   botSheet: string | null
   memberSheet: string | null
@@ -27,6 +29,8 @@ function readTheme(): Theme {
 export const useUi = create<UiState>((set) => ({
   theme: readTheme(),
   groupTab: 'chat',
+  workspaceNav: false,
+  setWorkspaceNav: (workspaceNav) => set({ workspaceNav }),
   botSheet: null,
   memberSheet: null,
   drafts: {},
@@ -49,7 +53,13 @@ export function applyTheme(theme: Theme) {
   const host = document.documentElement.dataset.theme
   const systemDark = host === 'dark' || (host !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)
   const dark = theme === 'dark' || (theme === 'system' && systemDark)
-  document.documentElement.classList.toggle('dark', dark)
+  const root = document.documentElement
+  if (root.classList.contains('dark') !== dark) {
+    root.classList.add('theme-switching')
+    root.classList.toggle('dark', dark)
+    getComputedStyle(document.body).getPropertyValue('opacity')
+    root.classList.remove('theme-switching')
+  }
   const bg = getComputedStyle(document.documentElement).getPropertyValue('--background').trim()
   let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
   if (!meta) {

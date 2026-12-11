@@ -18,6 +18,7 @@ import {
   GripVertical,
   Inbox,
   Info,
+  Terminal,
   ListOrdered,
   ListTree,
   Lock,
@@ -29,6 +30,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Pill, TaskStateBadge, TimeAgo } from '@/components/common'
 import { checkTone } from '@/lib/status'
@@ -43,7 +45,8 @@ import {
   subtasksByParent,
   type BoardLaneKey,
 } from '@/lib/queue'
-import { useMoveTask } from '@/lib/queries'
+import { isMock } from '@/lib/backend'
+import { useMoveTask, useRuns } from '@/lib/queries'
 import type { Bot, Criterion, Task } from '@/lib/types'
 
 const LANE_META: Record<BoardLaneKey, { icon: LucideIcon; iconClass: string; skeletonCount: number }> = {
@@ -54,12 +57,13 @@ const LANE_META: Record<BoardLaneKey, { icon: LucideIcon; iconClass: string; ske
   done: { icon: CheckCircle2, iconClass: 'text-success', skeletonCount: 1 },
 }
 
-/** Columns sit side by side and scroll horizontally on narrow screens; wide containers fit all five. */
+/** The four active lanes fit together in wide workspaces. On smaller screens only the lane row scrolls sideways. */
 const BOARD_ROW =
-  'flex snap-x snap-mandatory scroll-px-4 items-stretch gap-3 overflow-x-auto overscroll-x-contain px-4 pb-3 sm:scroll-px-6 sm:px-6 @[76rem]:snap-none @[76rem]:gap-4'
+  'flex snap-x snap-mandatory scroll-ps-(--workspace-gutter) items-stretch gap-3 overflow-x-auto overscroll-x-contain px-(--workspace-gutter) pb-3 @[58rem]:snap-none'
 const BOARD_LANE =
-  'flex w-[min(19rem,calc(100cqw-3.5rem))] shrink-0 snap-start flex-col gap-2 rounded-[calc(var(--radius)+0.75rem)] bg-muted p-3 min-h-[24rem] @[76rem]:w-auto @[76rem]:min-w-0 @[76rem]:flex-1 @[76rem]:basis-0'
-const BOARD_WRAP = '@container mx-auto w-full max-w-[96rem] space-y-5 py-5'
+  'flex w-[min(19rem,calc(100cqw-3.5rem))] shrink-0 snap-start flex-col gap-2 rounded-[calc(var(--radius)+0.75rem)] bg-muted p-3 min-h-[24rem] @[58rem]:w-auto @[58rem]:min-w-0 @[58rem]:flex-1 @[58rem]:basis-0'
+const BOARD_WRAP = '@container mx-auto w-full max-w-[96rem] space-y-4 py-5'
+const ACTIVE_LANES = BOARD_LANES.filter(({ key }) => key !== 'done')
 
 const TOUCH_HOLD_MS = 350
 const TOUCH_CANCEL_DIST = 8
@@ -267,13 +271,15 @@ function SubtaskFold({ parent, subtasks }: { parent: Task; subtasks: Task[] }) {
 function BoardHeader({
   countText,
   headerAction,
+  children,
 }: {
   countText?: string
   headerAction?: ReactNode
+  children?: ReactNode
 }) {
   const { t } = useTranslation()
   return (
-    <div className="space-y-4 px-4 sm:px-6">
+    <div className="space-y-3 px-(--workspace-gutter)">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
           <h2 className="text-[20px] leading-[1.3] font-semibold tracking-[-0.025em] text-balance">
@@ -287,14 +293,14 @@ function BoardHeader({
         </div>
         {headerAction && <div className="flex shrink-0 flex-wrap items-center gap-2">{headerAction}</div>}
       </div>
-      <div className="board-tint flex items-start gap-2 rounded-[var(--radius)] px-4 py-3 text-[13px] text-muted-foreground">
+      {children ?? <div className="board-tint flex items-start gap-2 rounded-[var(--radius)] px-4 py-3 text-[13px] text-muted-foreground">
         <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
         <p className="min-w-0 text-pretty">
           <strong className="font-semibold text-foreground">{t('board.guideLead')}</strong>
           {' · '}
           {t('board.guideText')}
         </p>
-      </div>
+      </div>}
     </div>
   )
 }
@@ -347,7 +353,7 @@ export function TaskBoardSkeleton({ headerAction }: { headerAction?: ReactNode }
     <div className={BOARD_WRAP} aria-busy="true">
       <BoardHeader headerAction={headerAction} />
       <div className={BOARD_ROW} aria-label={t('board.ariaLabel')}>
-        {BOARD_LANES.map((lane) => (
+        {ACTIVE_LANES.map((lane) => (
           <section
             key={lane.key}
             data-lane={lane.key}
@@ -386,7 +392,7 @@ export function TaskBoardError({ onRetry, headerAction }: { onRetry: () => void;
     <div className={BOARD_WRAP} role="alert">
       <BoardHeader headerAction={headerAction} />
       <div className={BOARD_ROW} aria-label={t('board.ariaLabel')}>
-        {BOARD_LANES.map((lane) => {
+        {ACTIVE_LANES.map((lane) => {
           const laneTitle = t(`board.${lane.key}`)
           return (
             <section
@@ -422,12 +428,18 @@ export function TaskBoard({
   bots,
   headerAction,
   emptyAction,
+  lane,
+  onLaneChange,
+  notice,
 }: {
   projectId: string
   tasks: Task[]
   bots: Bot[]
   headerAction?: ReactNode
   emptyAction?: ReactNode
+  lane?: BoardLaneKey
+  onLaneChange?: (lane?: BoardLaneKey) => void
+  notice?: ReactNode
 }) {
   const { t } = useTranslation()
   // mutate is stable; the mutation result object is not, and must not re-bind the drag listeners mid-drag.
@@ -452,6 +464,7 @@ export function TaskBoard({
   )
   const subtasks = useMemo(() => subtasksByParent(tasks), [tasks])
   const activeCount = BOARD_LANES.reduce((n, l) => (l.key === 'done' ? n : n + lanesMap[l.key].length), 0)
+  const visibleLanes = lane ? BOARD_LANES.filter(({ key }) => key === lane) : ACTIVE_LANES
   const tasksRef = useRef(tasks)
   const lanesRef = useRef(lanesMap)
   useEffect(() => {
@@ -901,7 +914,19 @@ export function TaskBoard({
 
   return (
     <div className={BOARD_WRAP} ref={boardRef}>
-      <BoardHeader countText={t('board.total', { count: activeCount })} headerAction={headerAction} />
+      <BoardHeader countText={t('board.total', { count: activeCount })} headerAction={headerAction}>
+        <div role="group" aria-label="按任务阶段筛选" className="flex flex-wrap gap-1.5">
+          <Button type="button" variant={!lane ? 'secondary' : 'ghost'} size="touch" className="rounded-lg" aria-pressed={!lane} onClick={() => onLaneChange?.()}>
+            全部 <span className="text-xs text-muted-foreground tabular-nums">{activeCount}</span>
+          </Button>
+          {BOARD_LANES.map(({ key }) => (
+            <Button key={key} type="button" variant={lane === key ? 'secondary' : 'ghost'} size="touch" className="rounded-lg" aria-pressed={lane === key} onClick={() => onLaneChange?.(key)}>
+              {t(`board.${key}`)} <span className="text-xs text-muted-foreground tabular-nums">{lanesMap[key].length}</span>
+            </Button>
+          ))}
+        </div>
+        {notice}
+      </BoardHeader>
       <p className="sr-only" id="board-keyboard-help">
         {t('board.keyboardHelp')}
       </p>
@@ -911,7 +936,7 @@ export function TaskBoard({
         aria-label={t('board.ariaLabel')}
         className={BOARD_ROW}
       >
-        {BOARD_LANES.map((lane) => {
+        {visibleLanes.map((lane) => {
           const items = lanesMap[lane.key]
           const laneTitle = t(`board.${lane.key}`)
           const setLaneEl = (el: HTMLElement | null) => {
@@ -928,12 +953,12 @@ export function TaskBoard({
               ref={setLaneEl}
               data-lane={lane.key}
               aria-labelledby={`lane-${lane.key}`}
-              className={BOARD_LANE}
+              className={cn(BOARD_LANE, visibleLanes.length === 1 && "w-full max-w-lg")}
             >
               <LaneHeader laneKey={lane.key} sortable={lane.sortable} count={items.length} />
 
               {items.length === 0 ? (
-                <div className="grid min-h-36 content-start justify-items-start gap-2 rounded-[var(--radius)] border bg-card p-4">
+                <div className="grid min-h-36 content-center justify-items-center gap-2 rounded-lg bg-background/55 p-4 text-center">
                   <span className="grid size-8 place-items-center text-muted-foreground" aria-hidden>
                     <Inbox className="size-5" />
                   </span>
@@ -1126,6 +1151,7 @@ function BoardCard({
       )}
 
       {subtasks && subtasks.length > 0 && <SubtaskFold parent={task} subtasks={subtasks} />}
+      {isMock && laneKey === 'doing' && <BoardRun taskId={task.id} />}
 
       <div className="mt-0.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1" aria-label={t('board.tagsAria')}>
@@ -1164,6 +1190,30 @@ function BoardCard({
         )}
       </div>
     </li>
+  )
+}
+
+function BoardRun({ taskId }: { taskId: string }) {
+  const query = useRuns(taskId)
+  const run = query.data?.find(({ state }) => state === 'running')
+  if (!run) return null
+  const trace = run.progress?.trace ?? [run.summary]
+  return (
+    <div className="grid min-w-0 gap-2 pt-2">
+      {run.progress && <Progress aria-label="运行进度" value={run.progress.percent} className="gap-1.5">
+        <span aria-hidden className="flex w-full justify-between gap-1 text-xs text-muted-foreground"><span>{run.progress.label}</span><span className="tabular-nums">{run.progress.percent}%</span></span>
+      </Progress>}
+      <details className="min-w-0 rounded-md bg-muted">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 md:min-h-8 [&::-webkit-details-marker]:hidden">
+          <Terminal className="size-3.5 shrink-0" aria-hidden />
+          Trace
+          <ChevronDown className="ms-auto size-3.5 shrink-0" aria-hidden />
+        </summary>
+        <ol className="grid gap-1 px-2 pb-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+          {trace.map((event) => <li key={event}>{event}</li>)}
+        </ol>
+      </details>
+    </div>
   )
 }
 

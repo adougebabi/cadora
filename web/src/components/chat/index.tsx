@@ -70,7 +70,7 @@ function Mention({ bot, you }: { bot?: Bot; you?: boolean }) {
 function scrollParent(el: HTMLElement | null): HTMLElement {
   for (let p = el?.parentElement; p; p = p.parentElement) {
     const oy = getComputedStyle(p).overflowY
-    if ((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight) return p
+    if (oy === 'auto' || oy === 'scroll') return p
   }
   return document.scrollingElement as HTMLElement
 }
@@ -740,7 +740,7 @@ export function ActivityBar({ bots, onTaskClick }: { bots: Bot[]; onTaskClick?: 
  * One outer frame (U-43): images waiting to be sent and the inline notice sit inside it right above the textarea
  * (design t-13); the toolbar below holds the image picker, @ and send. Paste, drop and the picker share one path.
  */
-export function Composer({ conversationId, placeholder, bots, top }: { conversationId: string; placeholder: string; bots?: Bot[]; top?: ReactNode }) {
+export function Composer({ id, conversationId, placeholder, bots, top, className }: { id?: string; conversationId: string; placeholder: string; bots?: Bot[]; top?: ReactNode; className?: string }) {
   const { t } = useTranslation()
   const draft = useUi((s) => s.drafts[conversationId] ?? '')
   const setDraft = useUi((s) => s.setDraft)
@@ -789,7 +789,7 @@ export function Composer({ conversationId, placeholder, bots, top }: { conversat
   const coarse = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches
   const canSend = (draft.trim() !== '' || pending.length > 0) && !waiting
   return (
-    <div className="pb-safe sticky bottom-0 z-10 bg-background/95 backdrop-blur">
+    <div className={cn("pb-safe sticky bottom-0 z-10 bg-background/95 backdrop-blur", className)}>
       {top}
       {picking && mentionable.length > 0 && (
         <ul className="flex gap-2 overflow-x-auto border-t px-3 py-2 no-scrollbar lg:px-6" aria-label={t('chat.mentionPick')}>
@@ -832,6 +832,7 @@ export function Composer({ conversationId, placeholder, bots, top }: { conversat
           <AttachNoticeBar conversationId={conversationId} onFocusInput={focusInput} />
           <textarea
             ref={taRef}
+            id={id}
             rows={1}
             value={draft}
             onChange={(e) => setDraft(conversationId, e.target.value)}

@@ -195,8 +195,8 @@ export const runs: Run[] = [
   { id: 'R-91', taskId: 'T-21', kind: 'verify', botId: 'cc-verify-1', spaceId: 'mac', engine: '脚本 + Playwright', state: 'failed', startedAt: hr(2.5), endedAt: hr(2.4), summary: 'C3 失败：375px 下头像遮挡签到按钮', minutes: 6 },
   { id: 'R-92', taskId: 'T-21', kind: 'dev', botId: 'cc-dev-1', spaceId: 'vps-a', engine: 'Codex', state: 'succeeded', startedAt: hr(1.5), endedAt: hr(1.2), summary: '按失败报告调整头像尺寸', minutes: 11 },
   { id: 'R-93', taskId: 'T-21', kind: 'verify', botId: 'cc-verify-1', spaceId: 'mac', engine: '脚本 + Playwright', state: 'succeeded', startedAt: min(20), endedAt: min(12), summary: '12 项通过，1 项基线失败', minutes: 8, cost: 0 },
-  { id: 'R-95', taskId: 'T-19', kind: 'dev', botId: 'cc-dev-2', spaceId: 'mac', engine: 'Claude Code', state: 'running', startedAt: min(6), summary: '正在给换装请求加超时和缓存', minutes: 6 },
-  { id: 'R-96', taskId: 'T-20', kind: 'verify', botId: 'cc-verify-1', spaceId: 'mac', engine: '脚本 + Playwright', state: 'running', startedAt: min(3), summary: '跑到第 7/9 项检查', minutes: 3 },
+  { id: 'R-95', taskId: 'T-19', kind: 'dev', botId: 'cc-dev-2', spaceId: 'mac', engine: 'Claude Code', state: 'running', startedAt: min(6), summary: '正在给换装请求加超时和缓存', minutes: 6, progress: { percent: 64, label: '正在运行压测', trace: ['已复现换装接口超时', '已补充请求超时和错误映射', '正在测量 20 次连续换装的延迟'] } },
+  { id: 'R-96', taskId: 'T-20', kind: 'verify', botId: 'cc-verify-1', spaceId: 'mac', engine: '脚本 + Playwright', state: 'running', startedAt: min(3), summary: '跑到第 7/9 项检查', minutes: 3, progress: { percent: 78, label: '已检查 7 / 9 项', trace: ['已验证日程创建和同步', '已通过 7 项检查', '正在验证过期行为'] } },
   { id: 'R-88', taskId: 'T-18', kind: 'dev', botId: 'cc-dev-1', spaceId: 'vps-a', engine: 'Codex', state: 'suspended', startedAt: min(55), endedAt: min(40), summary: 'Codex 额度用尽，已保存进度', minutes: 15 },
 ]
 
@@ -331,6 +331,9 @@ export const messages: Message[] = [
   { id: 'g15', conversationId: 'group:cc', author: 'system', at: min(6), kind: 'event', text: 'T-19 开工合约已批准' },
   { id: 'g16', conversationId: 'group:cc', author: 'pm', at: min(3), kind: 'text', to: 'cc-verify-1', taskId: 'T-20', text: 'T-20 交给你验收。C2 还没有脚本，先由你判定，记一条欠账。' },
   { id: 'g17', conversationId: 'group:cc', author: 'bot:cc-verify-1', at: min(2.5), kind: 'text', to: 'pm', taskId: 'T-20', text: '收到，开始跑。' },
+  { id: 'g18', conversationId: 'group:cc', author: 'pm', at: min(2), kind: 'dispatch', to: 'cc-dev-2', taskId: 'T-19', title: '核对换装接口的超时处理', note: '在本地验收环境连续请求换装 20 次，记录 P95 延迟，并断开本地模型确认错误返回时间。验收时还要核对请求取消后队列是否释放，重试时是否会重复创建任务，以及用户能否从错误提示重新发起换装。把压测命令和关键输出贴到群里，方便验收复查。先跑原版本记录基线，再跑本次分支；两次测试都用同一份素材和相同并发数。若某次请求达到超时阈值，记录对应时间和请求编号，并把接口日志附在验收记录里。所有检查通过后再通知验收智能体复跑。', criteria: 2 },
+  { id: 'g19', conversationId: 'group:cc', author: 'bot:cc-dev-2', at: min(1.5), kind: 'text', taskId: 'T-19', text: '已跑完本地压测\n\n```text\n$ pnpm test:outfit --runs 20\n✓ 20 requests (P95 1.24 s)\n✓ timeout fallback (3.0 s)\n```' },
+  { id: 'g20', conversationId: 'group:cc', author: 'bot:cc-verify-1', at: min(1), kind: 'result', outcome: 'info', phase: 'result', taskId: 'T-20', headline: '已核对 7 / 9 项检查', detail: '日程创建与同步已通过，正在重跑两项过期行为检查' },
   // ael · PM
   { id: 'a1', conversationId: 'pm:ael', author: 'user', at: hr(6), kind: 'text', text: 'context 输出里加上每条规范的来源文件' },
   { id: 'a2', conversationId: 'pm:ael', author: 'pm', at: hr(5), kind: 'result', taskId: 'T-4', phase: 'result', outcome: 'pass', headline: 'T-4 已合并', detail: '4 项检查通过 · 直接推送到 main' },

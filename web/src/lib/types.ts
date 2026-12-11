@@ -170,6 +170,7 @@ export interface Run {
   endedAt?: number
   summary: string
   minutes: number
+  progress?: { percent: number; label: string; trace: string[] }
   cost?: number
 }
 

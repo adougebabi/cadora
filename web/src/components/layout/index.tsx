@@ -1,9 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams, useRouterState } from '@tanstack/react-router'
-import { Group, Panel, Separator } from 'react-resizable-panels'
-import { FolderPlus, Inbox, MessageCircle, Server, Settings, TriangleAlert } from 'lucide-react'
+import { FolderPlus, Inbox, MessageCircle, Server, Settings, TriangleAlert, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { Sheet, SheetClose, SheetContent, SheetTitle } from '@/components/ui/sheet'
+import { Button } from '@/components/ui/button'
+import { useUi } from '@/store/ui'
+import { WorkspaceNavigation } from './workspace-navigation'
 import { EmptyState, ListSkeleton, ErrorState, TimeAgo } from '@/components/common'
 import { BotAvatar } from '@/components/bot/avatar'
 import { BotSheet, MemberSheet } from '@/components/bot'
@@ -69,30 +72,31 @@ function OverviewNotice({ failed }: { failed: boolean }) {
 function ShellLayout({ path, children }: { path: string; children: ReactNode }) {
   const desktop = useIsDesktop()
   const topLevel = tabs.some((t) => t.to === path)
+  const navOpen = useUi((s) => s.workspaceNav)
+  const setNavOpen = useUi((s) => s.setWorkspaceNav)
+  const locationKey = useRouterState({ select: (s) => s.location.href })
+  const navPreview = useRouterState({ select: (s) => 'nav' in s.location.search && s.location.search.nav === 'open' })
+  const [dismissedPreview, setDismissedPreview] = useState<string>()
 
-  if (desktop) {
-    return (
-      <Group orientation="horizontal" className="h-dvh">
-        <Panel defaultSize={320} minSize={280} maxSize={400} className="flex flex-col border-r bg-muted/40">
-          <SideRail />
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <ConversationList />
-          </div>
-        </Panel>
-        <Separator className="w-1 bg-transparent transition-colors outline-none hover:bg-ring/40 focus-visible:bg-ring/60" />
-        <Panel className="min-w-0">
-          <main className="h-dvh overflow-y-auto">{children}</main>
-        </Panel>
-        <BotSheet />
-        <MemberSheet />
-      </Group>
-    )
+  const dismiss = () => {
+    setNavOpen(false)
+    if (navPreview) setDismissedPreview(locationKey)
   }
 
   return (
-    <div className="min-h-svh">
-      <main className={cn(topLevel && 'pb-20')}>{children}</main>
-      {topLevel && <TabBar path={path} />}
+    <div className="workspace-shell min-h-svh lg:grid lg:h-dvh lg:min-h-0 lg:grid-cols-[16.5rem_minmax(0,1fr)]">
+      {desktop && <aside className="min-h-0 border-e"><WorkspaceNavigation /></aside>}
+      <main className={cn('min-w-0 lg:h-dvh lg:overflow-y-auto', topLevel && 'pb-20 lg:pb-0')}>{children}</main>
+      {!desktop && topLevel && <TabBar path={path} />}
+      {!desktop && (
+        <Sheet open={navOpen || (navPreview && dismissedPreview !== locationKey)} onOpenChange={(open) => open ? setNavOpen(true) : dismiss()}>
+          <SheetContent side="left" showCloseButton={false} className="w-[min(18rem,82vw)] gap-0 bg-sidebar shadow-none motion-reduce:transition-none">
+            <SheetTitle className="sr-only">工作区导航</SheetTitle>
+            <SheetClose render={<Button aria-label="关闭工作区导航" variant="ghost" size="icon-touch" className="absolute end-2 top-2" />}><X /></SheetClose>
+            <WorkspaceNavigation onNavigate={dismiss} />
+          </SheetContent>
+        </Sheet>
+      )}
       <BotSheet />
       <MemberSheet />
     </div>
@@ -117,25 +121,6 @@ function TabBar({ path }: { path: string }) {
         })}
       </ul>
     </nav>
-  )
-}
-
-/** Desktop only: the tab destinations as a compact row above the conversation list. */
-function SideRail() {
-  const { t } = useTranslation()
-  const path = useRouterState({ select: (s) => s.location.pathname })
-  return (
-    <div className="flex h-14 items-center gap-1 border-b px-3">
-      <span className="flex-1 text-[17px] font-semibold">{t('app.name')}</span>
-      <Link to="/projects/new" aria-label={t('home.newProject')} title={t('home.newProject')} className={cn('flex size-9 items-center justify-center rounded-md outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50', path === '/projects/new' ? 'bg-accent text-foreground' : 'text-muted-foreground')}>
-        <FolderPlus className="size-[18px]" />
-      </Link>
-      {tabs.slice(1).map(({ to, key, icon: Icon }) => (
-        <Link key={to} to={to} aria-label={t(`nav.${key}`)} title={t(`nav.${key}`)} className={cn('flex size-9 items-center justify-center rounded-md outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50', path === to ? 'bg-accent text-foreground' : 'text-muted-foreground')}>
-          <Icon className="size-[18px]" />
-        </Link>
-      ))}
-    </div>
   )
 }
 
