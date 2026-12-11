@@ -2,13 +2,13 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { ArrowDown, ArrowUp, Check, CheckCircle2, ChevronDown, CornerDownRight, ExternalLink, FileCheck2, FileText, ImageIcon, Link2, Loader2, Sparkles, X, XCircle } from 'lucide-react'
+import { AlertCircle, ArrowDown, ArrowUp, Check, CheckCircle2, ChevronDown, CornerDownRight, ExternalLink, FileCheck2, FileText, ImageIcon, Link2, Loader2, RotateCw, Sparkles, X, XCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Pill, TimeAgo } from '@/components/common'
 import { BotAvatar, type AvatarMood } from '@/components/bot/avatar'
 import { ScreenshotThumb } from '@/components/task/screens'
-import { useAllBots, useDecide, useSend, useTaskAction } from '@/lib/queries'
+import { useAllBots, useDecide, useRetrySend, useSend, useTaskAction } from '@/lib/queries'
 import { api } from '@/lib/backend'
 import { Markdown } from './markdown'
 import { useUi } from '@/store/ui'
@@ -72,7 +72,14 @@ function scrollParent(el: HTMLElement | null): HTMLElement {
  * Follow new messages only while the reader is at the bottom (ui-spec I-10): within 24px counts as following;
  * scrolling up stops following and shows a "back to bottom" button with the number of new messages.
  */
-function useFollowBottom(anchor: React.RefObject<HTMLDivElement | null>, list: React.RefObject<HTMLOListElement | null>, key: string, count: number, enabled: boolean) {
+function useFollowBottom(
+  anchor: React.RefObject<HTMLDivElement | null>,
+  list: React.RefObject<HTMLOListElement | null>,
+  key: string,
+  count: number,
+  enabled: boolean,
+  forceBottomKey: string,
+) {
   const following = useRef(true)
   const mountedAt = useRef(Date.now())
   const seen = useRef(count)
@@ -108,6 +115,12 @@ function useFollowBottom(anchor: React.RefObject<HTMLDivElement | null>, list: R
     const sc = scrollParent(anchor.current)
     sc.scrollTo({ top: sc.scrollHeight, behavior })
   }
+  useEffect(() => {
+    if (!enabled || !forceBottomKey) return
+    following.current = true
+    toBottom('instant')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [forceBottomKey, enabled])
   useEffect(() => {
     if (!enabled) return
     if (following.current) toBottom('instant')
@@ -149,11 +162,22 @@ export function MessageList({
 }) {
   const { t } = useTranslation()
   const lookup = useBotLookup(projectId)
+  const retrySend = useRetrySend()
   const end = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLOListElement>(null)
   const last = messages[messages.length - 1]
-  const lastKey = last ? `${last.id}:${last.kind === 'progress' ? last.steps.findIndex((s) => s.state === 'active') + String(last.done) : ''}` : ''
-  const follow = useFollowBottom(end, listRef, lastKey, messages.length, autoScroll)
+  const lastKey = last
+    ? `${last.id}:${last.kind === 'progress' ? last.steps.findIndex((s) => s.state === 'active') + String(last.done) : last.kind === 'text' ? (last.localStatus ?? '') : ''}`
+    : ''
+  let latestSendingId = ''
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]
+    if (m.kind === 'text' && m.author === 'user' && m.localStatus === 'sending') {
+      latestSendingId = m.id
+      break
+    }
+  }
+  const follow = useFollowBottom(end, listRef, lastKey, messages.length, autoScroll, latestSendingId)
 
   return (
     <>
@@ -162,8 +186,13 @@ export function MessageList({
         const prev = messages[i - 1]
         const firstOfRun = !prev || prev.author !== m.author || prev.kind === 'event' || m.at - prev.at > 10 * 60_000
         return (
-          <li key={m.id} className={cn(firstOfRun && i > 0 && 'pt-3')}>
-            <MessageRow message={m} bot={lookup(m.author)} lookup={lookup} showHead={firstOfRun} onTaskClick={onTaskClick} />
+          <li
+            key={m.id}
+            data-message-id={m.id}
+            data-send-status={m.kind === 'text' ? m.localStatus : undefined}
+            className={cn(firstOfRun && i > 0 && 'pt-3')}
+          >
+            <MessageRow message={m} bot={lookup(m.author)} lookup={lookup} showHead={firstOfRun} onTaskClick={onTaskClick} onRetry={retrySend} />
           </li>
         )
       })}
@@ -181,7 +210,37 @@ export function MessageList({
   )
 }
 
-function MessageRow({ message: m, bot, lookup, showHead, onTaskClick }: { message: Message; bot?: Bot; lookup: (a: string) => Bot | undefined; showHead: boolean; onTaskClick?: (id: string) => void }) {
+/** Delayed spinner for slow sends so fast (<250ms) sends stay visually quiet (ui-spec C-06). */
+function SendingIndicator() {
+  const { t } = useTranslation()
+  const [visible, setVisible] = useState(false)
+  useEffect(() => {
+    const id = window.setTimeout(() => setVisible(true), 250)
+    return () => window.clearTimeout(id)
+  }, [])
+  if (!visible) return null
+  return (
+    <span className="inline-flex shrink-0 items-center pb-2 text-muted-foreground" aria-label={t('chat.sending')}>
+      <Loader2 className="size-3.5 animate-spin" aria-hidden />
+    </span>
+  )
+}
+
+function MessageRow({
+  message: m,
+  bot,
+  lookup,
+  showHead,
+  onTaskClick,
+  onRetry,
+}: {
+  message: Message
+  bot?: Bot
+  lookup: (a: string) => Bot | undefined
+  showHead: boolean
+  onTaskClick?: (id: string) => void
+  onRetry?: (conversationId: string, localId: string) => void
+}) {
   const { t } = useTranslation()
   if (m.kind === 'event') {
     return (
@@ -194,11 +253,52 @@ function MessageRow({ message: m, bot, lookup, showHead, onTaskClick }: { messag
   }
   if (m.author === 'user' && m.kind === 'text') {
     const target = m.to ? lookup(m.to) : undefined
+    const failed = m.localStatus === 'failed'
+    const sending = m.localStatus === 'sending'
     return (
-      <div className="flex justify-end">
-        <div className="min-w-0 max-w-[80%] lg:max-w-xl rounded-2xl rounded-br-md bg-primary px-3.5 py-2 text-[15px] text-primary-foreground">
-          <Markdown text={m.text} tone="primary" lead={target && <span className="font-medium opacity-80">@{target.name}</span>} />
+      <div className="flex flex-col items-end gap-1.5">
+        <div className="flex max-w-[80%] items-end gap-2 lg:max-w-xl">
+          {sending && <SendingIndicator />}
+          <div
+            aria-busy={sending || undefined}
+            className={cn(
+              'min-w-0 rounded-2xl rounded-br-md px-3.5 py-2 text-[15px]',
+              failed
+                ? 'border border-[color-mix(in_oklch,var(--destructive)_35%,var(--border))] bg-card text-foreground'
+                : 'bg-primary text-primary-foreground',
+            )}
+          >
+            <Markdown
+              text={m.text}
+              tone={failed ? 'card' : 'primary'}
+              lead={
+                target && (
+                  <span className={cn('font-medium', failed ? 'text-primary' : 'opacity-80')}>
+                    @{target.name}
+                  </span>
+                )
+              }
+            />
+          </div>
         </div>
+        {failed && (
+          <div role="alert" className="flex max-w-[80%] flex-wrap items-center justify-end gap-x-2 gap-y-1 text-xs text-destructive lg:max-w-xl">
+            <span className="inline-flex items-center gap-1">
+              <AlertCircle className="size-3.5 shrink-0" aria-hidden />
+              <span>{m.localError ? t('chat.sendFailedReason', { reason: m.localError }) : t('chat.sendFailed')}</span>
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="default"
+              onClick={() => onRetry?.(m.conversationId, m.id)}
+              className="min-h-8 border-[color-mix(in_oklch,var(--destructive)_35%,var(--border))] text-xs text-foreground [@media(pointer:coarse)]:min-h-11"
+            >
+              <RotateCw data-icon="inline-start" className="size-3.5" aria-hidden />
+              {t('chat.retrySend')}
+            </Button>
+          </div>
+        )}
       </div>
     )
   }
@@ -494,7 +594,8 @@ export function Composer({ conversationId, placeholder, bots, top }: { conversat
   const submit = () => {
     const text = draft.trim()
     if (!text) return
-    send.mutate({ conversationId, text, to }, { onSuccess: () => setDraft(conversationId, '') })
+    setDraft(conversationId, '')
+    send({ conversationId, text, to })
   }
   const mentionable = bots?.filter((b) => b.role !== 'pm') ?? []
   // Phones: the keyboard's return key makes a new line, the button sends (ui-spec F-06).
@@ -558,7 +659,7 @@ export function Composer({ conversationId, placeholder, bots, top }: { conversat
             aria-label={placeholder}
             className="max-h-32 min-h-11 flex-1 resize-none rounded-2xl border bg-card px-4 py-2.5 leading-normal outline-none [field-sizing:content] placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
           />
-          <Button type="submit" size="icon-touch" className="rounded-full" aria-label={t('chat.send')} disabled={!draft.trim() || send.isPending}>
+          <Button type="submit" size="icon-touch" className="rounded-full" aria-label={t('chat.send')} disabled={!draft.trim()}>
             <ArrowUp />
           </Button>
         </div>

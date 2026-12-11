@@ -17,7 +17,7 @@ export default function PmPage() {
   const messages = useMessages(`pm:${pid}`)
   const navigate = useNavigate()
   const markRead = useMarkRead()
-  const lastId = messages.data?.[messages.data.length - 1]?.id
+  const lastId = [...(messages.data ?? [])].reverse().find((m) => !(m.kind === 'text' && m.localStatus))?.id
   useEffect(() => {
     if (lastId) markRead.mutate(`pm:${pid}`)
     // eslint-disable-next-line react-hooks/exhaustive-deps

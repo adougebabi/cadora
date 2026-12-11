@@ -298,6 +298,8 @@ interface MessageBase {
   at: number
 }
 
+export type LocalSendStatus = 'sending' | 'failed'
+
 export interface TextMessage extends MessageBase {
   kind: 'text'
   /** Markdown source; rendered as Markdown in the bubble, raw HTML stays text. */
@@ -307,6 +309,10 @@ export interface TextMessage extends MessageBase {
   /** Who the message is addressed to: a bot id or 'pm'. Rendered as an @mention. */
   to?: string
   taskId?: string
+  /** Client-only optimistic delivery state for user messages; absent once confirmed by the server. */
+  localStatus?: LocalSendStatus
+  /** Client-only failure reason shown beside the retry button when localStatus is 'failed'. */
+  localError?: string
 }
 
 /** PM hands a task to a bot. The brief itself is structured; the chat only shows its summary. */

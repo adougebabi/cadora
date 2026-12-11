@@ -1,5 +1,5 @@
 // Client for the control plane API (/api/v1). Same surface as the mock in src/mock/api.ts.
-import type { Bot, Branches, Conversation, CustomEngine, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderInput, ProviderSettings, ProviderTest, Role, Run, Space, Spend, Task, Verification, KnowledgeView, Proposal, DocsCheck } from './types'
+import type { Bot, Branches, Conversation, CustomEngine, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderInput, ProviderSettings, ProviderTest, Role, Run, Space, Spend, Task, TextMessage, Verification, KnowledgeView, Proposal, DocsCheck } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -60,7 +60,7 @@ export const httpApi = {
   /** Prototypes are served by the control plane into a sandboxed iframe. */
   prototype: async (id: string) => ({ url: `/api/v1/prototypes/${enc(id)}/view` }) as { url?: string; html?: string },
 
-  send: (conversationId: string, text: string, to?: string) => call('POST', `/conversations/${enc(conversationId)}/messages`, { text, ...(to ? { to } : {}) }),
+  send: (conversationId: string, text: string, to?: string) => call<TextMessage>('POST', `/conversations/${enc(conversationId)}/messages`, { text, ...(to ? { to } : {}) }),
   markRead: (conversationId: string) => call('POST', `/conversations/${enc(conversationId)}/read`),
   act: (taskId: string, action: string) => call('POST', `/tasks/${enc(taskId)}/actions/${enc(action)}`),
   decide: (decisionId: string, optionId: string) => call('POST', `/decisions/${enc(decisionId)}/choose`, { option: optionId }),

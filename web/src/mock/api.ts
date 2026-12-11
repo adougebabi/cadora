@@ -151,25 +151,31 @@ export const api = {
   markRead: async (_id: string) => {},
   subscribe: (fn: (topics: string[]) => void) => subscribe(() => fn([])),
 
-  async send(conversationId: string, text: string, to?: string) {
+  async send(conversationId: string, text: string, to?: string): Promise<TextMessage> {
     await wait(120)
-    push({ id: nextId('m'), conversationId, author: 'user', at: Date.now(), kind: 'text', text, to })
+    const msg: TextMessage = { id: nextId('m'), conversationId, author: 'user', at: Date.now(), kind: 'text', text, to }
+    push(msg)
     if (conversationId === 'inbox') {
-      await wait(1100)
-      push({ id: nextId('m'), conversationId, author: 'inbox', at: Date.now(), kind: 'text', text: '已转给 companion-chat 的 PM。它那边今天还有 3 项等你处理。' })
-      return
+      void (async () => {
+        await wait(1100)
+        push({ id: nextId('m'), conversationId, author: 'inbox', at: Date.now(), kind: 'text', text: '已转给 companion-chat 的 PM。它那边今天还有 3 项等你处理。' })
+      })()
+      return structuredClone(msg)
     }
     const [kind, pid] = conversationId.split(':')
     if (kind === 'group' && to && to !== 'pm') {
       // Talking to one bot directly: it answers, and PM is copied (shown as an event).
       const b = bot(to)
-      await wait(900)
-      push({ id: nextId('g'), conversationId, author: 'system', at: Date.now(), kind: 'event', text: `这条消息已作为补充说明发给 ${b?.name}，并抄送 PM` })
-      await wait(1400)
-      void streamReply({ id: nextId('g'), conversationId, author: `bot:${to}`, at: Date.now(), kind: 'text', to: 'user', text: '' }, botReply)
-      return
+      void (async () => {
+        await wait(900)
+        push({ id: nextId('g'), conversationId, author: 'system', at: Date.now(), kind: 'event', text: `这条消息已作为补充说明发给 ${b?.name}，并抄送 PM` })
+        await wait(1400)
+        void streamReply({ id: nextId('g'), conversationId, author: `bot:${to}`, at: Date.now(), kind: 'text', to: 'user', text: '' }, botReply)
+      })()
+      return structuredClone(msg)
     }
     void simulateRequest(pid, conversationId, text)
+    return structuredClone(msg)
   },
 
   async act(taskId: string, action: string) {
