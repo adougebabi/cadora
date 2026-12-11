@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { api } from './backend'
 import { ApiError } from './http'
 import { EMPTY_OUTBOX, mergeMessages, retryOptimistic, sendOptimistic, useOutbox } from '@/store/outbox'
@@ -140,6 +140,38 @@ export function useMarkRead() {
   return useMutation({ mutationFn: (id: string) => api.markRead(id), onSuccess: () => qc.invalidateQueries({ queryKey: ['conversations'] }) })
 }
 
+const topicKeys: Record<string, readonly (readonly string[])[]> = {
+  messages: [['messages'], ['conversations']],
+  tasks: [['tasks'], ['task'], ['runs'], ['verification']],
+  bots: [['bots']],
+  projects: [['projects'], ['project'], ['spend'], ['knowledge'], ['checks'], ['docs']],
+  inbox: [['inbox'], ['conversations']],
+  spaces: [['spaces']],
+  engines: [['engines'], ['bots']],
+}
+
+/** Invalidates only the query families matching the SSE topics; falls back to all queries when topics are empty or unknown. */
+export function invalidateTopics(qc: QueryClient, topics: string[]) {
+  if (topics.length === 0) {
+    void qc.invalidateQueries()
+    return
+  }
+  const seen = new Set<string>()
+  for (const topic of topics) {
+    const keys = topicKeys[topic]
+    if (!keys) {
+      void qc.invalidateQueries()
+      return
+    }
+    for (const queryKey of keys) {
+      const id = queryKey[0]
+      if (seen.has(id)) continue
+      seen.add(id)
+      void qc.invalidateQueries({ queryKey })
+    }
+  }
+}
+
 /** Any write invalidates everything: cheap with mock data, and the real server will push precise invalidations over SSE. */
 function useInvalidateAll() {
   const qc = useQueryClient()
@@ -207,21 +239,51 @@ export function useSaveSettings(projectId: string) {
   return useMutation({
     mutationFn: (patch: Partial<ProjectSettings>) => api.saveSettings(projectId, patch),
     onMutate: async (patch) => {
-      await qc.cancelQueries({ queryKey: ['project', projectId] })
+      await Promise.all([
+        qc.cancelQueries({ queryKey: ['project', projectId] }),
+        qc.cancelQueries({ queryKey: ['projects'] }),
+      ])
       const prev = qc.getQueryData<Project | null>(['project', projectId])
+      const prevProjects = qc.getQueryData<Project[]>(['projects'])
       if (prev) {
         qc.setQueryData<Project>(['project', projectId], { ...prev, settings: { ...prev.settings, ...patch } })
       }
-      return { prev }
+      qc.setQueryData<Project[]>(['projects'], (old) =>
+        old?.map((p) => (p.id === projectId ? { ...p, settings: { ...p.settings, ...patch } } : p)),
+      )
+      return { prev, prevProjects }
     },
     onError: (_err, _patch, ctx) => {
       if (ctx?.prev !== undefined) qc.setQueryData(['project', projectId], ctx.prev)
+      if (ctx?.prevProjects !== undefined) qc.setQueryData(['projects'], ctx.prevProjects)
     },
-    onSettled: () => qc.invalidateQueries(),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['project', projectId] })
+      void qc.invalidateQueries({ queryKey: ['projects'] })
+      void qc.invalidateQueries({ queryKey: ['spend', projectId] })
+    },
   })
 }
 
 export function useUpdateBot() {
-  const done = useInvalidateAll()
-  return useMutation({ mutationFn: (v: { id: string; patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine' | 'engineKey'>> }) => api.updateBot(v.id, v.patch), onSuccess: done })
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { id: string; patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine' | 'engineKey'>> }) => api.updateBot(v.id, v.patch),
+    onMutate: async (v) => {
+      await qc.cancelQueries({ queryKey: ['bots'] })
+      const prev = qc.getQueriesData<Bot[]>({ queryKey: ['bots'] })
+      qc.setQueriesData<Bot[]>({ queryKey: ['bots'] }, (old) =>
+        old?.map((b) => (b.id === v.id ? { ...b, ...v.patch } : b)),
+      )
+      return { prev }
+    },
+    onError: (_err, _v, ctx) => {
+      if (!ctx) return
+      for (const [key, data] of ctx.prev) qc.setQueryData(key, data)
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['bots'] })
+      void qc.invalidateQueries({ queryKey: ['messages'] })
+    },
+  })
 }

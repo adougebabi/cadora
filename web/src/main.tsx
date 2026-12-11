@@ -7,7 +7,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { applyTheme, useUi } from '@/store/ui'
 import { api, isMock } from '@/lib/backend'
 import { ApiError } from '@/lib/http'
-import { useMe } from '@/lib/queries'
+import { invalidateTopics, useMe } from '@/lib/queries'
 import LoginPage from '@/pages/login'
 import { router } from './router'
 import './i18n'
@@ -29,7 +29,7 @@ function AuthGate({ children }: { children: ReactNode }) {
   const signedIn = !!me.data
   useEffect(() => {
     if (!signedIn) return
-    return api.subscribe(() => queryClient.invalidateQueries())
+    return api.subscribe((topics) => invalidateTopics(queryClient, topics))
   }, [signedIn])
   if (me.isPending) return <div className="min-h-svh bg-background" aria-busy />
   if (!signedIn) return <LoginPage />
