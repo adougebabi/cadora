@@ -147,7 +147,7 @@ ps -o rss= -p $(systemctl --user show -p MainPID --value cadora-server) | awk '{
 
 ## 其他命令行工具当引擎（Gemini、Qwen、Aider…）
 
-设置 → 自定义引擎 → 添加引擎，写一条命令。添加时可以点示例一键填入，这三条都在全新的任务工作目录里实测过（2026-12-10，gemini 0.73.0、qwen 0.29.9、aider 0.86.2）：
+设置 → 自定义引擎 → 添加引擎，写一条命令。添加时可以点示例一键填入，这三条都在全新的任务工作目录里实测过（2026-12-11，gemini 0.73.0、qwen 0.29.9、aider 0.86.2）。示例的唯一来源是 `internal/onboard/engines.go`，装好三个工具、配好密钥后可以重跑实测：`CADORA_LIVE_ENGINES=1 go test -run TestEngineExamplesLive -v ./internal/onboard/`。
 
 | 引擎 | 命令 | 额度用完的标志 |
 | --- | --- | --- |

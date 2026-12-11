@@ -3,13 +3,13 @@ package space
 import (
 	"context"
 	"encoding/json"
-	"net/url"
 	"os"
 	"os/exec"
 	"strings"
 	"time"
 
 	"cadora/internal/knowledge"
+	"cadora/internal/onboard"
 	"cadora/internal/store"
 )
 
@@ -35,7 +35,7 @@ func (n *Node) checkProject(parent context.Context, w store.CheckWant) {
 	defer cancel()
 	items, branches, facts := checkRepo(ctx, n, w)
 	if w.GH {
-		items = append(items, checkGH(ctx, w.Repo))
+		items = append(items, onboard.CheckGH(ctx, w.Repo))
 	}
 	body := map[string]any{"items": items, "facts": facts}
 	if branches != nil {
@@ -71,7 +71,7 @@ func checkRepo(ctx context.Context, n *Node, w store.CheckWant) ([]store.CheckIt
 	out, err := gitBatch(lctx, "", "ls-remote", "--heads", w.Repo)
 	cancel()
 	if err != nil {
-		detail := lastLines(out, err)
+		detail := onboard.LastLines(out, err)
 		return []store.CheckItem{{Key: "read", Detail: detail}}, nil, &store.RepoFacts{Error: detail}
 	}
 	branches := remoteHeads(out)
@@ -95,7 +95,7 @@ func checkRepo(ctx context.Context, n *Node, w store.CheckWant) ([]store.CheckIt
 	out, err = gitBatch(pctx, cache, "push", "--dry-run", "origin", "refs/remotes/origin/"+w.Target+":refs/heads/cadora-access-check")
 	cancel()
 	if err != nil {
-		return append(items, store.CheckItem{Key: "push", Detail: lastLines(out, err)}), branches, facts
+		return append(items, store.CheckItem{Key: "push", Detail: onboard.LastLines(out, err)}), branches, facts
 	}
 	return append(items, store.CheckItem{Key: "push", OK: true}), branches, facts
 }
@@ -200,76 +200,4 @@ func packageManagerField(pkg string) string {
 	}
 	name, _, _ := strings.Cut(v.PackageManager, "@")
 	return strings.ToLower(name)
-}
-
-func checkGH(ctx context.Context, repo string) store.CheckItem {
-	if _, err := exec.LookPath("gh"); err != nil {
-		return store.CheckItem{Key: "gh", Detail: "这台机器上没有 gh"}
-	}
-	host := repoHost(repo)
-	args := []string{"auth", "status"}
-	if host != "" {
-		args = append(args, "--hostname", host)
-	}
-	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(cctx, "gh", args...)
-	cmd.Env = ghEnv(host)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return store.CheckItem{Key: "gh", Detail: lastLines(string(out), err)}
-	}
-	return store.CheckItem{Key: "gh", OK: true}
-}
-
-// ghEnv is the environment for gh: GH_HOST points it at the repository's own host (a self-hosted
-// GitHub Enterprise, say) instead of gh's default github.com. An unknown host leaves gh's own choice.
-func ghEnv(host string) []string {
-	env := os.Environ()
-	if host != "" {
-		env = append(env, "GH_HOST="+host)
-	}
-	return env
-}
-
-// repoHost is the host of a git URL: https://host/…, ssh://git@host:port/…, git@host:owner/repo,
-// or host:owner/repo. It is "" for local paths and anything else it cannot read a host from.
-func repoHost(repo string) string {
-	repo = strings.TrimSpace(repo)
-	if strings.Contains(repo, "://") {
-		if u, err := url.Parse(repo); err == nil && u.Scheme != "file" {
-			return strings.ToLower(u.Hostname())
-		}
-		return ""
-	}
-	// scp-like syntax: [user@]host:path, where the colon comes before any slash (git's own rule).
-	colon := strings.Index(repo, ":")
-	if colon <= 0 || strings.Contains(repo[:colon], "/") {
-		return ""
-	}
-	host := repo[:colon]
-	if at := strings.LastIndex(host, "@"); at >= 0 {
-		host = host[at+1:]
-	}
-	host = strings.Trim(host, "[]")
-	if host == "" {
-		return ""
-	}
-	return strings.ToLower(host)
-}
-
-func lastLines(out string, err error) string {
-	lines := []string{}
-	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			lines = append(lines, l)
-		}
-	}
-	if len(lines) > 4 {
-		lines = lines[len(lines)-4:]
-	}
-	if len(lines) == 0 {
-		return err.Error()
-	}
-	return strings.Join(lines, "\n")
 }
