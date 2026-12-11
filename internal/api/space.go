@@ -90,12 +90,13 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 	}))
 	mux.Handle("POST /space/v1/projects/{p}/checks", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
 		var in struct {
-			Items []store.CheckItem `json:"items"`
+			Items    []store.CheckItem `json:"items"`
+			Branches []string          `json:"branches"` // the repository's branches (newer spaces)
 		}
-		if err := decode(r, &in, 64<<10); err != nil {
+		if err := decode(r, &in, 256<<10); err != nil {
 			return nil, err
 		}
-		return map[string]bool{"ok": true}, s.Store.SaveCheck(id, r.PathValue("p"), in.Items)
+		return map[string]bool{"ok": true}, s.Store.SaveCheck(id, r.PathValue("p"), in.Items, in.Branches)
 	}))
 	mux.Handle("POST /space/v1/projects/{p}/knowledge", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
 		var in struct {

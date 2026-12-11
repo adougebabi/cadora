@@ -54,7 +54,7 @@ func (s *Store) Prototype(id string) (*Prototype, error) {
 
 // designBot is the project's first enabled design bot that can run on a space.
 func designBot(tx *sql.Tx, projectID string) (id, name string) {
-	tx.QueryRow("SELECT id, name FROM bots WHERE project_id=? AND role='design' AND enabled=1 AND engine_key<>'' ORDER BY position LIMIT 1", projectID).Scan(&id, &name)
+	tx.QueryRow("SELECT id, name FROM bots WHERE project_id=? AND role='design' AND enabled=1 AND deleted=0 AND engine_key<>'' ORDER BY position LIMIT 1", projectID).Scan(&id, &name)
 	return
 }
 
@@ -239,7 +239,7 @@ func prototypeFile(tx *sql.Tx, prototypeID string) string {
 
 // TaskByPrototype finds the task that points at a prototype (demo data, where prototypes are plain files).
 func (s *Store) TaskByPrototype(id string) (*model.Task, error) {
-	t, err := scanTask(s.db.QueryRow("SELECT "+taskCols+" FROM tasks WHERE prototype_id=? ORDER BY kind='design' DESC LIMIT 1", id))
+	t, err := scanTask(s.db.QueryRow("SELECT "+taskReadCols+" FROM tasks WHERE prototype_id=? ORDER BY kind='design' DESC LIMIT 1", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, notFound("prototype", id)
 	}

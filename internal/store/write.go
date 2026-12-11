@@ -53,8 +53,10 @@ func (s *Store) PostUserMessage(conversationID, text, to string) (*model.Message
 	}
 	body := map[string]any{"text": text}
 	if to != "" {
-		if _, err := s.Bot(to); err != nil {
+		if b, err := s.Bot(to); err != nil {
 			return nil, err
+		} else if b.Deleted {
+			return nil, fail(400, "INVALID", "%s 已删除，不能再 @ 它", b.Name)
 		}
 		body["to"] = to
 	}
@@ -114,7 +116,7 @@ func (s *Store) UpdateBot(id string, p BotPatch) (*model.Bot, error) {
 			name = COALESCE(?, name),
 			avatar = COALESCE(?, avatar),
 			enabled = COALESCE(?, enabled),
-			fallback_engine = COALESCE(?, fallback_engine) WHERE id=?`,
+			fallback_engine = COALESCE(?, fallback_engine) WHERE id=? AND deleted=0`,
 			nullable(p.Name), nullableJSON(p.Avatar), nullable(p.Enabled), nullable(p.Fallback), id)
 		if err != nil {
 			return err

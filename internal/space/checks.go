@@ -31,11 +31,15 @@ func (n *Node) checkProject(parent context.Context, w store.CheckWant) {
 	}()
 	ctx, cancel := context.WithTimeout(parent, 15*time.Minute)
 	defer cancel()
-	items := checkRepo(ctx, n, w)
+	items, branches := checkRepo(ctx, n, w)
 	if w.GH {
 		items = append(items, checkGH(ctx, w.Repo))
 	}
-	if _, err := n.call(ctx, "POST", "/projects/"+w.ProjectID+"/checks", map[string]any{"items": items}, nil); err != nil {
+	body := map[string]any{"items": items}
+	if branches != nil {
+		body["branches"] = branches
+	}
+	if _, err := n.call(ctx, "POST", "/projects/"+w.ProjectID+"/checks", body, nil); err != nil {
 		n.Log.Printf("check %s: %v", w.ProjectID, err)
 	}
 }
@@ -58,33 +62,47 @@ func sshBatch() string {
 	return base + " -o BatchMode=yes"
 }
 
-func checkRepo(ctx context.Context, n *Node, w store.CheckWant) []store.CheckItem {
+// checkRepo checks access to the repository and lists its branches (nil when it could not read them).
+func checkRepo(ctx context.Context, n *Node, w store.CheckWant) ([]store.CheckItem, []string) {
 	lctx, cancel := context.WithTimeout(ctx, time.Minute)
 	out, err := gitBatch(lctx, "", "ls-remote", "--heads", w.Repo)
 	cancel()
 	if err != nil {
-		return []store.CheckItem{{Key: "read", Detail: lastLines(out, err)}}
+		return []store.CheckItem{{Key: "read", Detail: lastLines(out, err)}}, nil
 	}
+	branches := remoteHeads(out)
 	items := []store.CheckItem{{Key: "read", OK: true}}
-	if strings.TrimSpace(out) == "" {
-		return append(items, store.CheckItem{Key: "target", Detail: "仓库是空的：先推一个 " + w.Target + " 分支（哪怕只有一个 README）"})
+	if len(branches) == 0 {
+		return append(items, store.CheckItem{Key: "target", Detail: "仓库是空的：先推一个 " + w.Target + " 分支（哪怕只有一个 README）"}), branches
 	}
-	if !strings.Contains(out, "\trefs/heads/"+w.Target+"\n") && !strings.HasSuffix(out, "\trefs/heads/"+w.Target) {
-		return append(items, store.CheckItem{Key: "target", Detail: "仓库里没有 " + w.Target + " 分支"})
+	if !contains(branches, w.Target) {
+		return append(items, store.CheckItem{Key: "target", Detail: "仓库里没有 " + w.Target + " 分支"}), branches
 	}
 	items = append(items, store.CheckItem{Key: "target", OK: true})
 	// Push: a dry run against the real remote checks write access without changing anything.
 	cache, err := n.cache(ctx, w.Repo, nil)
 	if err != nil {
-		return append(items, store.CheckItem{Key: "push", Detail: "克隆失败：" + err.Error()})
+		return append(items, store.CheckItem{Key: "push", Detail: "克隆失败：" + err.Error()}), branches
 	}
 	pctx, cancel := context.WithTimeout(ctx, time.Minute)
 	out, err = gitBatch(pctx, cache, "push", "--dry-run", "origin", "refs/remotes/origin/"+w.Target+":refs/heads/cadora-access-check")
 	cancel()
 	if err != nil {
-		return append(items, store.CheckItem{Key: "push", Detail: lastLines(out, err)})
+		return append(items, store.CheckItem{Key: "push", Detail: lastLines(out, err)}), branches
 	}
-	return append(items, store.CheckItem{Key: "push", OK: true})
+	return append(items, store.CheckItem{Key: "push", OK: true}), branches
+}
+
+// remoteHeads reads branch names from `git ls-remote --heads` output ("<sha>\trefs/heads/<name>" lines).
+func remoteHeads(out string) []string {
+	heads := []string{}
+	for _, line := range strings.Split(out, "\n") {
+		_, ref, ok := strings.Cut(strings.TrimSpace(line), "\t")
+		if name, isHead := strings.CutPrefix(ref, "refs/heads/"); ok && isHead && name != "" {
+			heads = append(heads, name)
+		}
+	}
+	return heads
 }
 
 func checkGH(ctx context.Context, repo string) store.CheckItem {

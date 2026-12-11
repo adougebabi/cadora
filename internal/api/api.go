@@ -101,7 +101,8 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		if _, err := s.Store.Project(r.PathValue("p")); err != nil {
 			return nil, err
 		}
-		return s.Store.Bots(r.PathValue("p"))
+		// Deleted bots too (marked deleted): past tasks and messages still show them. The team list filters them.
+		return s.Store.BotsOnRecord(r.PathValue("p"))
 	})
 	a("GET /api/v1/projects/{p}/tasks", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		if _, err := s.Store.Project(r.PathValue("p")); err != nil {
@@ -109,7 +110,25 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		}
 		return s.Store.Tasks(r.PathValue("p"))
 	})
-	a("GET /api/v1/bots", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) { return s.Store.Bots("") })
+	a("GET /api/v1/bots", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) { return s.Store.BotsOnRecord("") })
+	a("DELETE /api/v1/bots/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return ok(s.Store.DeleteBot(r.PathValue("id")))
+	})
+	a("POST /api/v1/bots/{id}/restore", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return s.Store.RestoreBot(r.PathValue("id"))
+	})
+	a("GET /api/v1/projects/{p}/branches", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return s.Store.ProjectBranches(r.PathValue("p"))
+	})
+	a("PUT /api/v1/projects/{p}/target-branch", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		var in struct {
+			Branch string `json:"branch"`
+		}
+		if err := decode(r, &in, 4<<10); err != nil {
+			return nil, err
+		}
+		return s.Store.SetTargetBranch(r.PathValue("p"), in.Branch)
+	})
 	a("PATCH /api/v1/bots/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		var p store.BotPatch
 		if err := decode(r, &p, 16<<10); err != nil {
