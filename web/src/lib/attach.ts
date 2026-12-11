@@ -2,19 +2,29 @@
 import { useCallback } from 'react'
 import { api } from './backend'
 import { ApiError } from './http'
-import { checkImageFiles, fileLabel } from './images'
+import { checkImageFiles, fileLabel, MAX_IMAGES, resolveImageMime } from './images'
 import type { ChatImage } from './types'
 import { EMPTY_PENDING, nextAttachKey, useAttachments, type PendingImage } from '@/store/attachments'
 
 /** Clipboard screenshots arrive as "image.png"; give them a dated name so the viewer and the server have something readable. */
 function named(f: File): File {
-  if (f.name && f.name !== 'image.png') return f
-  const ext = (f.type.split('/')[1] ?? 'png').replace('jpeg', 'jpg')
+  const mime = resolveImageMime(f)
+  if (f.name && f.name !== 'image.png') {
+    if (!f.type && mime) {
+      try {
+        return new File([f], f.name, { type: mime, lastModified: f.lastModified })
+      } catch {
+        return f
+      }
+    }
+    return f
+  }
+  const ext = ((mime || f.type).split('/')[1] ?? 'png').replace('jpeg', 'jpg')
   const d = new Date()
   const pad = (n: number) => String(n).padStart(2, '0')
   const name = `截图 ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}.${pad(d.getMinutes())}.${pad(d.getSeconds())}.${ext}`
   try {
-    return new File([f], name, { type: f.type, lastModified: f.lastModified })
+    return new File([f], name, { type: mime || f.type, lastModified: f.lastModified })
   } catch {
     return f
   }
@@ -66,15 +76,32 @@ export function addImageFiles(conversationId: string, files: File[]) {
   items.forEach((it) => void upload(conversationId, it.key, it.file!))
 }
 
-/** Puts already-uploaded images back into the composer (failed message → edit, or text sent alone). */
-export function restoreImages(conversationId: string, images: ChatImage[]) {
+/** Total unique images the composer would hold if `images` were restored into it. */
+export function restoredImageCount(conversationId: string, images: ChatImage[]): number {
+  const waiting = useAttachments.getState().byConv[conversationId] ?? EMPTY_PENDING
+  const have = new Set(waiting.map((p) => p.image?.id).filter(Boolean))
+  const unique = images.filter((im) => !have.has(im.id))
+  return waiting.length + unique.length
+}
+
+/** Puts already-uploaded images back into the composer (up to MAX_IMAGES). */
+export function restoreImages(conversationId: string, images: ChatImage[]): { restored: number; skipped: number } {
   const st = useAttachments.getState()
   const waiting = st.byConv[conversationId] ?? EMPTY_PENDING
-  const have = new Set(waiting.map((p) => p.image?.id))
-  const items: PendingImage[] = images
-    .filter((im) => !have.has(im.id))
-    .map((im) => ({ key: nextAttachKey(), name: im.name, size: im.size, previewUrl: api.imageUrl(im.id), status: 'done', image: im }))
+  const have = new Set(waiting.map((p) => p.image?.id).filter(Boolean))
+  const unique = images.filter((im) => !have.has(im.id))
+  const room = Math.max(0, MAX_IMAGES - waiting.length)
+  const chosen = unique.slice(0, room)
+  const items: PendingImage[] = chosen.map((im) => ({
+    key: nextAttachKey(),
+    name: im.name,
+    size: im.size,
+    previewUrl: api.imageUrl(im.id),
+    status: 'done',
+    image: im,
+  }))
   if (items.length) st.add(conversationId, items)
+  return { restored: chosen.length, skipped: unique.length - chosen.length }
 }
 
 export function retryUpload(conversationId: string, key: string) {

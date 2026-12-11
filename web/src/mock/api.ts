@@ -175,12 +175,17 @@ export const api = {
   async uploadImage(_conversationId: string, file: File): Promise<ChatImage> {
     await wait(300 + Math.min(1200, file.size / 20000))
     const url = URL.createObjectURL(file)
-    const [width, height] = await new Promise<[number, number]>((resolve) => {
+    const dims = await new Promise<[number, number] | null>((resolve) => {
       const img = new Image()
       img.onload = () => resolve([img.naturalWidth, img.naturalHeight])
-      img.onerror = () => resolve([0, 0])
+      img.onerror = () => resolve(null)
       img.src = url
     })
+    if (!dims) {
+      URL.revokeObjectURL(url)
+      throw new ApiError(415, 'UNSUPPORTED_IMAGE', '无法读取图片，请重新导出为 PNG、JPEG、WebP 或 GIF 后再添加')
+    }
+    const [width, height] = dims
     const image: ChatImage = { id: nextId('I-'), name: file.name, mime: file.type, size: file.size, width, height }
     images.set(image.id, { url, image })
     return structuredClone(image)

@@ -5,6 +5,7 @@ import { BookOpen, CheckCheck, Eye, GitPullRequest, HelpCircle, NotebookPen, Ser
 import { Button } from '@/components/ui/button'
 import { EmptyState, ListSkeleton, PageHeader, Pill, QueryView, Section, TimeAgo } from '@/components/common'
 import { Composer, MessageList } from '@/components/chat'
+import { ChatDropZone } from '@/components/chat/images'
 import { useDecide, useInbox, useMessages, useProjects, useResolveInbox, useReviewProposal, useTaskAction } from '@/lib/queries'
 import type { InboxItem, InboxKind } from '@/lib/types'
 import type { Tone } from '@/lib/status'
@@ -27,29 +28,31 @@ export default function InboxPage() {
   return (
     <div className="flex min-h-svh flex-col">
       <PageHeader title={t('inbox.title')} subtitle={t('inbox.subtitle')} />
-      <div className="flex-1 space-y-6 px-3 py-4 lg:px-6">
-        <QueryView
-          query={inbox}
-          loading={<ListSkeleton rows={4} avatar={false} />}
-          empty={<EmptyState icon={<CheckCheck className="size-5" />} title={t('inbox.allClear')} detail={t('inbox.allClearDetail')} />}
-        >
-          {(items) => (
-            <ul className="space-y-2.5">
-              {items.map((item) => (
-                <li key={item.id}>
-                  <InboxCard item={item} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </QueryView>
-        <Section title={t('role.inbox') + ' bot'}>
-          <QueryView query={chat} loading={<ListSkeleton rows={1} />} empty={null}>
-            {(messages) => <MessageList messages={messages} />}
+      <ChatDropZone conversationId="inbox" className="flex flex-1 flex-col">
+        <div className="flex-1 space-y-6 px-3 py-4 lg:px-6">
+          <QueryView
+            query={inbox}
+            loading={<ListSkeleton rows={4} avatar={false} />}
+            empty={<EmptyState icon={<CheckCheck className="size-5" />} title={t('inbox.allClear')} detail={t('inbox.allClearDetail')} />}
+          >
+            {(items) => (
+              <ul className="space-y-2.5">
+                {items.map((item) => (
+                  <li key={item.id}>
+                    <InboxCard item={item} />
+                  </li>
+                ))}
+              </ul>
+            )}
           </QueryView>
-        </Section>
-      </div>
-      <Composer conversationId="inbox" placeholder={t('inbox.askPlaceholder')} />
+          <Section title={t('role.inbox') + ' bot'}>
+            <QueryView query={chat} loading={<ListSkeleton rows={1} />} empty={null}>
+              {(messages) => <MessageList messages={messages} />}
+            </QueryView>
+          </Section>
+        </div>
+        <Composer conversationId="inbox" placeholder={t('inbox.askPlaceholder')} />
+      </ChatDropZone>
     </div>
   )
 }

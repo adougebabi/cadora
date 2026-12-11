@@ -3,8 +3,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { QueryClient } from '@tanstack/react-query'
-import { checkImageFiles, formatBytes, MAX_IMAGE_BYTES, singleImageBox, splitName } from '../src/lib/images.ts'
+import { checkImageFiles, formatBytes, MAX_IMAGE_BYTES, resolveImageMime, singleImageBox, splitName } from '../src/lib/images.ts'
 import { EMPTY_OUTBOX, mergeMessages, retryOptimistic, sendOptimistic, useOutbox } from '../src/store/outbox.ts'
+import { useAttachments } from '../src/store/attachments.ts'
 
 const f = (name, type, size = 1000) => ({ name, type, size })
 
@@ -30,6 +31,16 @@ test('C3: the per-message cap counts images already waiting in the composer', ()
 test('clipboard screenshot without a name still gets a readable label', () => {
   const { rejected } = checkImageFiles([f('', 'application/pdf')], 0)
   assert.equal(rejected[0].name, '粘贴的文件')
+})
+
+test('C3: falls back to file extension when OS omits MIME type, still rejects non-images', () => {
+  assert.equal(resolveImageMime({ name: 'cover.webp', type: '' }), 'image/webp')
+  assert.equal(resolveImageMime({ name: 'photo.JPG', type: '' }), 'image/jpeg')
+  assert.equal(resolveImageMime({ name: 'spec.txt', type: '' }), '')
+  const { accepted, rejected } = checkImageFiles([f('cover.webp', ''), f('spec.txt', '')], 0)
+  assert.deepEqual(accepted.map((x) => x.name), ['cover.webp'])
+  assert.equal(rejected.length, 1)
+  assert.match(rejected[0].reason, /不是图片/)
 })
 
 test('helpers: sizes, middle truncation keeps the extension, single-image box stays within 132–240px', () => {
@@ -96,5 +107,33 @@ test('C4: a model without image support fails the send but keeps text and images
   assert.match(m.localError, /文字已保留/)
   await retryOptimistic(qc, 'pm:cc', localId, transport, { textOnly: true })
   assert.deepEqual(calls.at(-1), ['pm:cc', '保留我', undefined])
+  assert.equal((useOutbox.getState().byConv['pm:cc'] ?? EMPTY_OUTBOX).length, 0)
+})
+
+test('C4: endpoint unsupported error also preserves text and images for retry or text-only send', async () => {
+  useOutbox.setState({ byConv: {} })
+  useAttachments.setState({ byConv: {}, notice: {}, sendWhenReady: {} })
+  const qc = new QueryClient()
+  qc.setQueryData(['messages', 'pm:cc'], [])
+  const transport = {
+    send: async (...args) => {
+      if (args[3]?.length) {
+        const e = new Error('当前接口不支持图片，消息没有发出，文字已保留')
+        e.code = 'ENDPOINT_IMAGES_UNSUPPORTED'
+        throw e
+      }
+      return { id: 'm10', conversationId: 'pm:cc', author: 'user', kind: 'text', at: 1, text: args[1] }
+    },
+    formatError: (e) => e.message,
+    errorCode: (e) => e.code,
+  }
+  const { localId, done } = sendOptimistic(qc, { conversationId: 'pm:cc', text: '接口仅支持文字', images: [img('I-8')] }, transport)
+  await done
+  const [m] = mergeMessages([], useOutbox.getState().byConv['pm:cc'])
+  assert.equal(m.localStatus, 'failed')
+  assert.equal(m.localErrorCode, 'ENDPOINT_IMAGES_UNSUPPORTED')
+  assert.equal(m.text, '接口仅支持文字')
+  assert.deepEqual(m.images.map((i) => i.id), ['I-8'])
+  await retryOptimistic(qc, 'pm:cc', localId, transport, { textOnly: true })
   assert.equal((useOutbox.getState().byConv['pm:cc'] ?? EMPTY_OUTBOX).length, 0)
 })
