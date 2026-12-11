@@ -472,6 +472,9 @@ type NewTask struct {
 	// Design asks for a prototype first (when the project has the design stage on and a design bot):
 	// a design task is created in front, and this task waits for its approval.
 	Design bool `json:"design"`
+	// DesignReason is why the task does or does not need a design first (PM writes it; shown in the task
+	// detail). Kept on the dev task and on the design task in front of it.
+	DesignReason string `json:"designReason"`
 	// Priority (high/medium/low) decides where the task enters the queue; Size (small/medium/large) is
 	// the expected amount of work. Both default to medium.
 	Priority string `json:"priority"`
@@ -495,6 +498,9 @@ func (s *Store) CreateTask(projectID string, in NewTask) (*model.Task, error) {
 	}
 	if utf8.RuneCountInString(in.Brief) > 20000 {
 		return nil, fail(400, "INVALID", "brief is too long")
+	}
+	if in.DesignReason = strings.TrimSpace(in.DesignReason); utf8.RuneCountInString(in.DesignReason) > 500 {
+		return nil, fail(400, "INVALID", "designReason must be at most 500 characters")
 	}
 	if _, err := s.Project(projectID); err != nil {
 		return nil, err
@@ -578,6 +584,11 @@ func (s *Store) CreateTask(projectID string, in NewTask) (*model.Task, error) {
 		}
 		if in.Parent != "" {
 			if _, err := tx.Exec("UPDATE tasks SET parent_id=? WHERE id=?", in.Parent, id); err != nil {
+				return err
+			}
+		}
+		if in.DesignReason != "" {
+			if _, err := tx.Exec("UPDATE tasks SET design_reason=? WHERE id=?", in.DesignReason, id); err != nil {
 				return err
 			}
 		}

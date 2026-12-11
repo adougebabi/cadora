@@ -63,7 +63,7 @@ export default function ProtoPage() {
         title={
           <span className="flex items-center gap-2">
             {t('proto.title', { id: protoId })}
-            {p && <Pill tone={p.state === 'approved' ? 'success' : p.state === 'rejected' ? 'neutral' : 'warning'}>{p.state === 'approved' ? t('proto.approvedState') : p.state === 'rejected' ? t('proto.rejectedState') : t('proto.version', { v: p.version })}</Pill>}
+            {p && <Pill tone={p.state === 'approved' ? 'success' : p.state === 'draft' ? 'warning' : 'neutral'}>{p.state === 'approved' ? t('proto.approvedState') : p.state === 'rejected' ? t('proto.rejectedState') : p.state === 'skipped' ? t('task.design.skipped') : t('proto.version', { v: p.version })}</Pill>}
           </span>
         }
         subtitle={task.data ? `${task.data.id} · ${task.data.title}` : undefined}

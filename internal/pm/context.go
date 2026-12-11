@@ -48,6 +48,8 @@ func (a *Agent) context(projectID, conversation string) ([]provider.Message, err
 		b.WriteString("设计方式：关闭。\n\n")
 	}
 
+	b.WriteString("建任务时，在 design_reason 里用一句话写明是否要先设计的理由。\n\n")
+
 	if k, err := a.Store.Knowledge(projectID); err == nil {
 		b.WriteString(knowledgeBrief(k))
 	}

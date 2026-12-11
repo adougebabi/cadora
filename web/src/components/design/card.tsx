@@ -58,7 +58,7 @@ function MiddleTruncate({ value, className }: { value: string; className?: strin
 export interface CodeDesignCardProps {
   taskId: string
   version: number
-  state: 'draft' | 'approved' | 'rejected'
+  state: 'draft' | 'approved' | 'rejected' | 'skipped'
   note: string
   notes?: string
   feedback?: string
@@ -110,13 +110,15 @@ export function CodeDesignCard({
 
   const commitShort = shortSha(commitSha)
   const showActions = canAct && state === 'draft'
-  const pillTone = state === 'approved' ? 'success' : state === 'rejected' ? 'neutral' : 'warning'
+  const pillTone = state === 'approved' ? 'success' : state === 'draft' ? 'warning' : 'neutral'
   const pillLabel =
     state === 'approved'
       ? t('chat.approved')
       : state === 'rejected'
         ? t('design.versionRejected', { v: version })
-        : t('chat.version', { v: version })
+        : state === 'skipped'
+          ? t('task.design.skipped')
+          : t('chat.version', { v: version })
 
   const activeShot = previewIdx !== null ? shots[previewIdx] : undefined
 

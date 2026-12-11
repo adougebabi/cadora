@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"cadora/internal/flow"
 	"cadora/internal/model"
 )
 
@@ -130,17 +131,21 @@ func (s *Store) Bot(id string) (*model.Bot, error) {
 const taskCols = "id,project_id,kind,title,state,parked_reason,bot_id,criteria,deps,rework_count,branch,milestone,prototype_id,summary,flags,updated,brief,areas,last_report,checks"
 
 // taskReadCols are taskCols plus the columns set by the database on insert (target_branch: see schema v11)
-// the queue columns set by enqueue (see queue.go), the labels (schema v18) and the parent (schema v19).
-const taskReadCols = taskCols + ",target_branch,priority,size,labels,parent_id,bot_pinned," + queuePosCol
+// plus the queue, labels, parent, and design metadata.
+const taskReadCols = taskCols + ",target_branch,priority,size,labels,parent_id,bot_pinned," + queuePosCol + ",design_reason,design_skip"
 
 func scanTask(sc interface{ Scan(...any) error }) (model.Task, error) {
 	var t model.Task
-	var criteria, deps, flags, areas, checks, labels string
-	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt, &t.Brief, &areas, &t.LastReport, &checks, &t.TargetBranch, &t.Priority, &t.Size, &labels, &t.ParentID, &t.BotPinned, &t.QueuePos)
+	var criteria, deps, flags, areas, checks, labels, skip string
+	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt, &t.Brief, &areas, &t.LastReport, &checks, &t.TargetBranch, &t.Priority, &t.Size, &labels, &t.ParentID, &t.BotPinned, &t.QueuePos, &t.DesignReason, &skip)
 	t.Criteria, t.Deps, t.Flags, t.Areas, t.Checks, t.Labels = []model.Criterion{}, []string{}, []string{}, []string{}, []model.Check{}, []string{}
 	decodeJSON(labels, &t.Labels)
 	if t.Labels == nil {
 		t.Labels = []string{}
+	}
+	if skip != "" {
+		t.DesignSkip = &model.DesignSkip{}
+		decodeJSON(skip, t.DesignSkip)
 	}
 	decodeJSON(checks, &t.Checks)
 	decodeJSON(areas, &t.Areas)
@@ -169,6 +174,9 @@ func (s *Store) Tasks(projectID string) ([]model.Task, error) {
 	}
 	rows.Close()
 	s.fillWaiting(projectID, out)
+	for i := range out {
+		out[i].SkipDesign = designGate(&out[i], out)
+	}
 	return out, nil
 }
 
@@ -180,9 +188,77 @@ func (s *Store) Task(id string) (*model.Task, error) {
 	if err != nil {
 		return nil, err
 	}
+	related, err := s.designRelated(s.db, &t)
+	if err != nil {
+		return nil, err
+	}
+	t.SkipDesign = designGate(&t, related)
 	t.Waiting = s.waitReasons(t.ProjectID)[t.ID]
 	return &t, nil
 }
+
+type querier interface {
+	Query(query string, args ...any) (*sql.Rows, error)
+}
+
+// designRelated loads the tasks a design gate looks at: the task's dependencies (its design task) and
+// the tasks that depend on it (the dev task waiting for a design task).
+func (s *Store) designRelated(q querier, t *model.Task) ([]model.Task, error) {
+	if t.Kind != "dev" && t.Kind != "design" {
+		return nil, nil
+	}
+	rows, err := q.Query("SELECT "+taskReadCols+" FROM tasks WHERE project_id=? AND (id IN (SELECT value FROM json_each(?)) OR deps LIKE ?)",
+		t.ProjectID, encodeJSON(t.Deps), `%"`+t.ID+`"%`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.Task
+	for rows.Next() {
+		r, err := scanTask(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// designGate works out whether the task's design stage can be skipped now (flow.SkipDesign). A dev task
+// looks at the design task among its dependencies; a design task at the dev task waiting for it. Once
+// skipped, the link is gone from the dependencies and the skip record answers instead. Nil when the task
+// has no design stage at all.
+func designGate(t *model.Task, related []model.Task) *model.SkipDesignGate {
+	var dev, design *model.Task
+	switch t.Kind {
+	case "dev":
+		dev = t
+		for i := range related {
+			r := &related[i]
+			if r.Kind == "design" && contains(t.Deps, r.ID) && (design == nil || !isOpen(design.State)) {
+				design = r
+			}
+		}
+	case "design":
+		design = t
+		for i := range related {
+			r := &related[i]
+			if r.Kind == "dev" && contains(r.Deps, t.ID) && (dev == nil || !isOpen(dev.State)) {
+				dev = r
+			}
+		}
+	}
+	if dev == nil || design == nil {
+		if t.DesignSkip != nil {
+			return &model.SkipDesignGate{DesignTask: t.DesignSkip.DesignTask, DevTask: t.DesignSkip.DevTask, Reason: "已经跳过了设计"}
+		}
+		return nil
+	}
+	ok, why := flow.SkipDesign(dev.State, design.State)
+	return &model.SkipDesignGate{DesignTask: design.ID, DevTask: dev.ID, Allowed: ok, Reason: why}
+}
+
+func isOpen(state string) bool { return state != "done" && state != "canceled" }
 
 func (s *Store) Runs(taskID string) ([]model.Run, error) {
 	rows, err := s.db.Query("SELECT id,task_id,kind,bot_id,space_id,engine,state,CASE WHEN started=0 THEN created ELSE started END AS st,ended,summary,minutes,cost FROM runs WHERE task_id=? ORDER BY st DESC, id DESC", taskID)

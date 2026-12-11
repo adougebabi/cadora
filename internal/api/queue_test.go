@@ -205,3 +205,25 @@ func TestTaskWaitingReasonsOverHTTP(t *testing.T) {
 		t.Fatalf("C4 HTTP detail waiting after start = %q, want empty", w)
 	}
 }
+
+// The skip-design action records the signed-in user (T-20, C4).
+func TestSkipDesignRecordsUser(t *testing.T) {
+	c := queueClient(t)
+	code, task, _ := c.do("POST", "/api/v1/projects/demo/tasks", `{"title":"收藏夹页面","bot":"demo-dev-1","design":true,"designReason":"有新页面，先出原型"}`)
+	if code != 200 || task["designReason"] != "有新页面，先出原型" {
+		t.Fatalf("create: %d %v", code, task)
+	}
+	gate, _ := task["skipDesign"].(map[string]any)
+	if gate == nil || gate["allowed"] != true {
+		t.Fatalf("gate: %v", task["skipDesign"])
+	}
+	id := task["id"].(string)
+	code, got, _ := c.do("POST", "/api/v1/tasks/"+id+"/actions/skip_design", "")
+	rec, _ := got["designSkip"].(map[string]any)
+	if code != 200 || got["state"] != "ready" || rec == nil || rec["by"] != "me" || rec["at"] == nil {
+		t.Fatalf("skip: %d %v", code, got)
+	}
+	if code, _, _ := c.do("POST", "/api/v1/tasks/"+id+"/actions/skip_design", ""); code != 409 {
+		t.Fatalf("second skip: %d", code)
+	}
+}

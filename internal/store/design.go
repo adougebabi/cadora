@@ -151,6 +151,9 @@ func (s *Store) createDesignTask(tx *sql.Tx, now int64, projectID string, in New
 		id, projectID, title, bot, encodeJSON(criteria), branch, now, in.Brief); err != nil {
 		return "", err
 	}
+	if _, err := tx.Exec("UPDATE tasks SET design_reason=? WHERE id=?", in.DesignReason, id); err != nil {
+		return "", err
+	}
 	// The design task enters with the dev task's priority and labels; its size is the default.
 	if err := enqueue(tx, id, in.Priority, "medium"); err != nil {
 		return "", err
@@ -433,4 +436,87 @@ func (s *Store) TaskByPrototype(id string) (*model.Task, error) {
 		return nil, notFound("prototype", id)
 	}
 	return &t, err
+}
+
+// SkipDesign lets a task go to development without waiting for its prototype (T-20). It works from the
+// dev task or from the design task in front of it, only while flow.SkipDesign allows it (the dev task has
+// not started, the design is still open). The design task is canceled, the dev task drops it from its
+// dependencies and is ready to be picked up, and both keep a record of who skipped it and when.
+func (s *Store) SkipDesign(id, by string) (*model.Task, error) {
+	by = strings.TrimSpace(by)
+	if by == "" {
+		by = "person"
+	}
+	err := s.write([]string{TopicTasks, TopicMessages, TopicInbox, TopicBots}, func(tx *sql.Tx) error {
+		now := s.now()
+		t, err := taskTx(tx, id)
+		if err != nil {
+			return err
+		}
+		related, err := s.designRelated(tx, t)
+		if err != nil {
+			return err
+		}
+		gate := designGate(t, related)
+		if gate == nil {
+			return fail(409, "STATE", "%s has no design stage to skip", id)
+		}
+		if !gate.Allowed {
+			return fail(409, "STATE", "%s：%s", id, gate.Reason)
+		}
+		design, dev := gate.DesignTask, gate.DevTask
+		designTask, devTask := t, t
+		for i := range related {
+			switch related[i].ID {
+			case design:
+				designTask = &related[i]
+			case dev:
+				devTask = &related[i]
+			}
+		}
+		rec := encodeJSON(model.DesignSkip{By: by, At: now, DesignTask: design, DevTask: dev})
+
+		// The design task stops: no more runs, no open questions, its prototype card no longer asks for approval.
+		if err := cancelActive(tx, now, design); err != nil {
+			return err
+		}
+		closeDecisions(tx, design)
+		if _, err := tx.Exec("UPDATE tasks SET state='canceled', parked_reason='', design_skip=?, updated=? WHERE id=?", rec, now, design); err != nil {
+			return err
+		}
+		if designTask.PrototypeID != "" {
+			res, err := tx.Exec("UPDATE prototypes SET state='skipped' WHERE id=? AND state='draft'", designTask.PrototypeID)
+			if err != nil {
+				return err
+			}
+			if changed, _ := res.RowsAffected(); changed > 0 {
+				if err := setPrototypeState(tx, design, designTask.PrototypeID, "skipped"); err != nil {
+					return err
+				}
+			}
+		}
+
+		// The dev task no longer waits for it.
+		deps := []string{}
+		for _, d := range devTask.Deps {
+			if d != design {
+				deps = append(deps, d)
+			}
+		}
+		if _, err := tx.Exec("UPDATE tasks SET state='ready', deps=?, design_skip=?, updated=? WHERE id=?", encodeJSON(deps), rec, now, dev); err != nil {
+			return err
+		}
+		if !hasActive(tx, dev) {
+			if err := queueRun(tx, now, dev, "dev", devTask.BotID, 1); err != nil {
+				return err
+			}
+		}
+		_, err = insertMessage(tx, now, "group:"+t.ProjectID, "system", "event", map[string]any{
+			"text": fmt.Sprintf("%s 跳过了 %s 的设计（%s 已取消），%s 不等原型，直接排队开发", by, dev, design, dev)})
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.Task(id)
 }
