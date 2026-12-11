@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { QueryClient } from '@tanstack/react-query'
-import type { LocalSendStatus, Message, TextMessage } from '@/lib/types'
+import type { ChatImage, LocalSendStatus, Message, TextMessage } from '@/lib/types'
 
 export interface OutboxEntry {
   /** Temporary client-side id (e.g. "local-1-1700000000000"). */
@@ -8,9 +8,13 @@ export interface OutboxEntry {
   conversationId: string
   text: string
   to?: string
+  /** Already-uploaded image objects the message refers to. */
+  images?: ChatImage[]
   at: number
   status: LocalSendStatus
   error?: string
+  /** Server error code of the last failure (IMAGES_UNSUPPORTED keeps text and images for "send text only"). */
+  errorCode?: string
   /**
    * Server message IDs that already existed when this send attempt began.
    * Prevents falsely deduping a newly sent message against an older identical message,
@@ -30,7 +34,8 @@ interface OutboxState {
   byConv: Record<string, OutboxEntry[]>
   add: (entry: OutboxEntry) => void
   markSending: (conversationId: string, localId: string, baseServerIds: ReadonlySet<string>) => void
-  markFailed: (conversationId: string, localId: string, error?: string) => void
+  markFailed: (conversationId: string, localId: string, error?: string, errorCode?: string) => void
+  dropImages: (conversationId: string, localId: string) => void
   remove: (conversationId: string, localId: string) => void
 }
 
@@ -51,12 +56,12 @@ export const useOutbox = create<OutboxState>((set) => ({
         byConv: {
           ...s.byConv,
           [conversationId]: list.map((m) =>
-            m.id === localId ? { ...m, status: 'sending', error: undefined, baseServerIds } : m,
+            m.id === localId ? { ...m, status: 'sending', error: undefined, errorCode: undefined, baseServerIds } : m,
           ),
         },
       }
     }),
-  markFailed: (conversationId, localId, error) =>
+  markFailed: (conversationId, localId, error, errorCode) =>
     set((s) => {
       const list = s.byConv[conversationId]
       if (!list) return s
@@ -64,10 +69,16 @@ export const useOutbox = create<OutboxState>((set) => ({
         byConv: {
           ...s.byConv,
           [conversationId]: list.map((m) =>
-            m.id === localId ? { ...m, status: 'failed', error } : m,
+            m.id === localId ? { ...m, status: 'failed', error, errorCode } : m,
           ),
         },
       }
+    }),
+  dropImages: (conversationId, localId) =>
+    set((s) => {
+      const list = s.byConv[conversationId]
+      if (!list) return s
+      return { byConv: { ...s.byConv, [conversationId]: list.map((m) => (m.id === localId ? { ...m, images: undefined } : m)) } }
     }),
   remove: (conversationId, localId) =>
     set((s) => {
@@ -99,6 +110,7 @@ export function mergeMessages(serverMessages: Message[], outbox?: OutboxEntry[])
           m.author === 'user' &&
           m.text === entry.text &&
           (m.to ?? '') === (entry.to ?? '') &&
+          sameImages(m.images, entry.images) &&
           !entry.baseServerIds.has(m.id) &&
           !claimedServerIds.has(m.id),
       )
@@ -115,17 +127,26 @@ export function mergeMessages(serverMessages: Message[], outbox?: OutboxEntry[])
       at: entry.at,
       text: entry.text,
       to: entry.to,
+      ...(entry.images?.length ? { images: entry.images } : {}),
       localStatus: entry.status,
       localError: entry.error,
+      localErrorCode: entry.errorCode,
     })
   }
 
   return extra.length === 0 ? serverMessages : [...serverMessages, ...extra]
 }
 
+function sameImages(a?: ChatImage[], b?: ChatImage[]): boolean {
+  const x = (a ?? []).map((i) => i.id).join(',')
+  const y = (b ?? []).map((i) => i.id).join(',')
+  return x === y
+}
+
 export interface SendTransport {
-  send: (conversationId: string, text: string, to?: string) => Promise<TextMessage>
+  send: (conversationId: string, text: string, to?: string, images?: string[]) => Promise<TextMessage>
   formatError?: (err: unknown) => string | undefined
+  errorCode?: (err: unknown) => string | undefined
   onError?: (err: unknown) => void
 }
 
@@ -135,10 +156,11 @@ async function deliver(
   localId: string,
   text: string,
   to: string | undefined,
+  images: ChatImage[] | undefined,
   transport: SendTransport,
 ) {
   try {
-    const saved = await transport.send(conversationId, text, to)
+    const saved = images?.length ? await transport.send(conversationId, text, to, images.map((i) => i.id)) : await transport.send(conversationId, text, to)
     await qc.cancelQueries({ queryKey: ['messages', conversationId] })
     if (saved?.id) {
       let updated = false
@@ -158,17 +180,18 @@ async function deliver(
     void qc.invalidateQueries()
   } catch (err) {
     transport.onError?.(err)
-    useOutbox.getState().markFailed(conversationId, localId, transport.formatError?.(err))
+    useOutbox.getState().markFailed(conversationId, localId, transport.formatError?.(err), transport.errorCode?.(err))
   }
 }
 
 /** Inserts an optimistic message immediately and delivers it in the background without blocking the composer. */
 export function sendOptimistic(
   qc: QueryClient,
-  params: { conversationId: string; text: string; to?: string },
+  params: { conversationId: string; text: string; to?: string; images?: ChatImage[] },
   transport: SendTransport,
 ): { localId: string; done: Promise<void> } {
   const { conversationId, text, to } = params
+  const images = params.images?.length ? params.images : undefined
   const existing = qc.getQueryData<Message[]>(['messages', conversationId]) ?? []
   const baseServerIds = new Set(existing.map((m) => m.id))
   const lastServerAt = existing[existing.length - 1]?.at ?? 0
@@ -180,25 +203,35 @@ export function sendOptimistic(
     conversationId,
     text,
     to,
+    images,
     at: Math.max(Date.now(), lastServerAt, lastPendingAt),
     status: 'sending',
     baseServerIds,
   })
-  const done = deliver(qc, conversationId, localId, text, to, transport)
+  const done = deliver(qc, conversationId, localId, text, to, images, transport)
   return { localId, done }
 }
 
-/** Retries a failed optimistic message in place without creating a duplicate entry. */
+/**
+ * Retries a failed optimistic message in place without creating a duplicate entry.
+ * `textOnly` sends the text without its images (the model cannot read them); the caller keeps the images.
+ */
 export function retryOptimistic(
   qc: QueryClient,
   conversationId: string,
   localId: string,
   transport: SendTransport,
+  opts?: { textOnly?: boolean },
 ): Promise<void> | undefined {
-  const entry = useOutbox.getState().byConv[conversationId]?.find((m) => m.id === localId)
+  let entry = useOutbox.getState().byConv[conversationId]?.find((m) => m.id === localId)
   if (!entry || entry.status !== 'failed') return undefined
+  if (opts?.textOnly) {
+    if (!entry.text.trim()) return undefined
+    useOutbox.getState().dropImages(conversationId, localId)
+    entry = { ...entry, images: undefined }
+  }
   const existing = qc.getQueryData<Message[]>(['messages', conversationId]) ?? []
   const baseServerIds = new Set(existing.map((m) => m.id))
   useOutbox.getState().markSending(conversationId, localId, baseServerIds)
-  return deliver(qc, conversationId, localId, entry.text, entry.to, transport)
+  return deliver(qc, conversationId, localId, entry.text, entry.to, entry.images, transport)
 }

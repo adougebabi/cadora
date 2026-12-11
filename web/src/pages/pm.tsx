@@ -5,6 +5,7 @@ import { Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EmptyState, ListSkeleton, PageHeader, QueryView } from '@/components/common'
 import { Composer, MessageList, moodOf } from '@/components/chat'
+import { ChatDropZone } from '@/components/chat/images'
 import { BotAvatar } from '@/components/bot/avatar'
 import { useBots, useMarkRead, useMe, useMessages, useProject } from '@/lib/queries'
 import { useUi } from '@/store/ui'
@@ -48,12 +49,14 @@ export default function PmPage() {
           </Button>
         }
       />
-      <div className="flex-1">
-        <QueryView query={messages} loading={<ListSkeleton rows={4} />} empty={<EmptyState title={t('chat.empty')} detail={t('chat.emptyDetail')} />}>
-          {(list) => <MessageList autoScroll messages={list} projectId={pid} onTaskClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: { pid, tid } })} />}
-        </QueryView>
-      </div>
-      <Composer conversationId={`pm:${pid}`} placeholder={t('chat.placeholder')} />
+      <ChatDropZone conversationId={`pm:${pid}`} className="flex flex-1 flex-col">
+        <div className="flex-1">
+          <QueryView query={messages} loading={<ListSkeleton rows={4} />} empty={<EmptyState title={t('chat.empty')} detail={t('chat.emptyDetail')} />}>
+            {(list) => <MessageList autoScroll messages={list} projectId={pid} onTaskClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: { pid, tid } })} />}
+          </QueryView>
+        </div>
+        <Composer conversationId={`pm:${pid}`} placeholder={t('chat.placeholder')} />
+      </ChatDropZone>
     </div>
   )
 }

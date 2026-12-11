@@ -184,6 +184,8 @@ export interface ProviderSettings {
   model: string
   priceIn: number
   priceOut: number
+  /** The model reads images; chat images are refused (text kept) when it does not. */
+  vision?: boolean
   hasKey: boolean
   /** The model PM is using now. */
   active: string
@@ -196,6 +198,7 @@ export interface ProviderInput {
   model: string
   priceIn: number
   priceOut: number
+  vision?: boolean
 }
 
 /** An engine defined in the app: any coding CLI driven by one shell command. */
@@ -305,6 +308,17 @@ interface MessageBase {
 
 export type LocalSendStatus = 'sending' | 'failed'
 
+/** A chat image stored as its own object; messages carry only these references (never the image bytes). */
+export interface ChatImage {
+  id: string
+  name: string
+  mime: string
+  size: number
+  /** Pixel size read on upload; 0 when unknown (the bubble then reserves a square). */
+  width: number
+  height: number
+}
+
 export interface TextMessage extends MessageBase {
   kind: 'text'
   /** Markdown source; rendered as Markdown in the bubble, raw HTML stays text. */
@@ -318,6 +332,10 @@ export interface TextMessage extends MessageBase {
   localStatus?: LocalSendStatus
   /** Client-only failure reason shown beside the retry button when localStatus is 'failed'. */
   localError?: string
+  /** Client-only error code of a failed send (e.g. IMAGES_UNSUPPORTED: the model cannot read images). */
+  localErrorCode?: string
+  /** Images sent with the message (references to stored image objects). */
+  images?: ChatImage[]
 }
 
 /** PM hands a task to a bot. The brief itself is structured; the chat only shows its summary. */

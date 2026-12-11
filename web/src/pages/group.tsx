@@ -8,6 +8,7 @@ import { AvatarStack } from '@/components/bot'
 import { TaskBoard } from '@/components/task'
 import { NewTaskButton } from '@/components/task/new-task'
 import { ActivityBar, Composer, MessageList } from '@/components/chat'
+import { ChatDropZone } from '@/components/chat/images'
 import { useBots, useTeam, useMarkRead, useMessages, useProject, useTasks } from '@/lib/queries'
 import { useUi } from '@/store/ui'
 
@@ -81,14 +82,14 @@ export default function GroupPage() {
       </div>
 
       {tab === 'chat' ? (
-        <>
+        <ChatDropZone conversationId={`group:${pid}`} className="flex flex-1 flex-col">
           <div role="tabpanel" aria-label={t('group.chat')} className="flex-1">
             <QueryView query={timeline} loading={<ListSkeleton rows={5} />} empty={<EmptyState title={t('chat.empty')} detail={t('group.emptyChat')} />}>
               {(list) => <MessageList autoScroll jumpOffset="bottom-40" messages={list} projectId={pid} onTaskClick={goTask} />}
             </QueryView>
           </div>
           <Composer conversationId={`group:${pid}`} placeholder={t('group.placeholder')} bots={bots.data} top={bots.data && <ActivityBar bots={bots.data} onTaskClick={goTask} />} />
-        </>
+        </ChatDropZone>
       ) : (
         <div role="tabpanel" aria-label={t('group.board')}>
         {bots.data && (

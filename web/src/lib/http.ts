@@ -1,5 +1,5 @@
 // Client for the control plane API (/api/v1). Same surface as the mock in src/mock/api.ts.
-import type { Bot, Branches, Conversation, CustomEngine, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderInput, ProviderSettings, ProviderTest, Role, Run, Space, Spend, Task, TextMessage, Verification, KnowledgeView, Proposal, DocsCheck } from './types'
+import type { Bot, Branches, ChatImage, Conversation, CustomEngine, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderInput, ProviderSettings, ProviderTest, Role, Run, Space, Spend, Task, TextMessage, Verification, KnowledgeView, Proposal, DocsCheck } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -60,7 +60,27 @@ export const httpApi = {
   /** Prototypes are served by the control plane into a sandboxed iframe. */
   prototype: async (id: string) => ({ url: `/api/v1/prototypes/${enc(id)}/view` }) as { url?: string; html?: string },
 
-  send: (conversationId: string, text: string, to?: string) => call<TextMessage>('POST', `/conversations/${enc(conversationId)}/messages`, { text, ...(to ? { to } : {}) }),
+  send: (conversationId: string, text: string, to?: string, images?: string[]) =>
+    call<TextMessage>('POST', `/conversations/${enc(conversationId)}/messages`, { text, ...(to ? { to } : {}), ...(images?.length ? { images } : {}) }),
+  /** Uploads one image as its own object; the message later refers to it by id. */
+  async uploadImage(conversationId: string, file: File): Promise<ChatImage> {
+    const res = await fetch(`/api/v1/conversations/${enc(conversationId)}/images`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-File-Name': enc(file.name), ...(csrf ? { 'X-CSRF-Token': csrf } : {}) },
+      body: file,
+    })
+    const text = await res.text()
+    let data: { error?: { code?: string; message?: string } } | null = null
+    try {
+      data = text ? JSON.parse(text) : null
+    } catch {
+      /* a proxy error page: fall through to the status text */
+    }
+    if (!res.ok) throw new ApiError(res.status, data?.error?.code ?? 'HTTP', data?.error?.message ?? res.statusText)
+    return data as unknown as ChatImage
+  },
+  imageUrl: (id: string, download = false) => `/api/v1/images/${enc(id)}${download ? '?download=1' : ''}`,
   markRead: (conversationId: string) => call('POST', `/conversations/${enc(conversationId)}/read`),
   act: (taskId: string, action: string) => call('POST', `/tasks/${enc(taskId)}/actions/${enc(action)}`),
   decide: (decisionId: string, optionId: string) => call('POST', `/decisions/${enc(decisionId)}/choose`, { option: optionId }),
