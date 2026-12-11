@@ -274,7 +274,7 @@ func (s *Store) SaveSettings(projectID string, patch json.RawMessage) (*model.Pr
 // TaskAction applies a person's action to a task through the flow (design §3.3: "人工操作永远可用").
 //
 //	merge  — awaiting_merge → queue the merge (the only way to land code: it must have passed verification)
-//	back   — send it back to the dev bot with the person's note as the report
+//	back   — send it back to the original bot with the person's note as the report
 //	retry  — run the current step again (parked or stalled tasks)
 //	skip   — skip verification and wait for merge, recorded as a debt
 //	cancel — stop all its runs and cancel the task
@@ -317,10 +317,11 @@ func (s *Store) TaskAction(id, action string) (*model.Task, error) {
 			if err := cancelActive(tx, now, id); err != nil {
 				return err
 			}
+			closeDecisions(tx, id)
 			count := t.ReworkCount + 1
 			report := "你看过之后打回了，请按验收标准重新检查并修改。"
 			tx.Exec("UPDATE tasks SET state='ready', rework_count=?, last_report=?, parked_reason='', updated=? WHERE id=?", count, report, now, id)
-			if err := queueRun(tx, now, id, "dev", t.BotID, 1); err != nil {
+			if err := queueRun(tx, now, id, initialRunKind(t.Kind), t.BotID, 1); err != nil {
 				return err
 			}
 			_, err := insertMessage(tx, now, "group:"+t.ProjectID, "pm", "dispatch", map[string]any{"to": t.BotID, "taskId": id, "title": t.Title, "note": fmt.Sprintf("被你打回（第 %d 次），请重新检查", count), "criteria": len(t.Criteria), "rework": true})
@@ -415,21 +416,30 @@ func cancelActive(tx *sql.Tx, now int64, taskID string) error {
 	return err
 }
 
-// requeueStep queues the task's last step again (dev when it never ran), replacing a run that has waited
-// in the queue (lost and requeued, or waiting for an engine).
+// requeueStep repeats the last compatible step, or starts the task's first step if there is none.
 func requeueStep(tx *sql.Tx, now int64, t *model.Task) error {
 	id := t.ID
-	tx.Exec("UPDATE runs SET state='canceled', ended=?, summary='已重新排队' WHERE task_id=? AND state IN ('queued','suspended')", now, id)
-	kind, bot := "dev", t.BotID
-	var lastKind, lastBot string
-	if tx.QueryRow("SELECT kind, bot_id FROM runs WHERE task_id=? ORDER BY created DESC, id DESC LIMIT 1", id).Scan(&lastKind, &lastBot) == nil && lastKind != "" {
-		kind, bot = lastKind, lastBot
+	if _, err := tx.Exec("UPDATE runs SET state='canceled', ended=?, summary='已重新排队' WHERE task_id=? AND state IN ('queued','suspended')", now, id); err != nil {
+		return err
 	}
-	state := map[string]string{"dev": "ready", "design": "designing", "knowledge": "developing", "verify": "verifying", "integrate": "integrating"}[kind]
-	if state == "" {
-		kind, state = "dev", "ready"
+	kind, bot := initialRunKind(t.Kind), t.BotID
+	if t.Kind != "design" {
+		var lastKind, lastBot string
+		err := tx.QueryRow(`SELECT kind, bot_id FROM runs WHERE task_id=? ORDER BY rowid DESC LIMIT 1`, id).Scan(&lastKind, &lastBot)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if runTaskStates[lastKind] != "" {
+			kind, bot = lastKind, lastBot
+		}
 	}
-	tx.Exec("UPDATE tasks SET state=?, parked_reason='', updated=? WHERE id=?", state, now, id)
+	state := runTaskStates[kind]
+	if kind == "dev" {
+		state = "ready"
+	}
+	if _, err := tx.Exec("UPDATE tasks SET state=?, parked_reason='', updated=? WHERE id=?", state, now, id); err != nil {
+		return err
+	}
 	closeDecisions(tx, id)
 	return queueRun(tx, now, id, kind, bot, 1)
 }
@@ -571,6 +581,9 @@ func (s *Store) applyDecision(d model.Decision) error {
 			if err != nil {
 				return err
 			}
+			if t.State != "parked" {
+				return nil
+			}
 			p, err := projectTx(tx, t.ProjectID)
 			if err != nil {
 				return err
@@ -579,7 +592,7 @@ func (s *Store) applyDecision(d model.Decision) error {
 			recordCalibration(tx, now, t.ID, "continue_after_fail")
 			count := max(0, p.Settings.ReworkCap-3)
 			tx.Exec("UPDATE tasks SET state='ready', rework_count=?, parked_reason='', updated=? WHERE id=?", count, now, t.ID)
-			if err := queueRun(tx, now, t.ID, "dev", t.BotID, 1); err != nil {
+			if err := queueRun(tx, now, t.ID, initialRunKind(t.Kind), t.BotID, 1); err != nil {
 				return err
 			}
 			_, err = insertMessage(tx, now, "group:"+t.ProjectID, "pm", "dispatch", map[string]any{"to": t.BotID, "taskId": t.ID, "title": t.Title, "note": "你决定再给 2 次机会，带着上次的失败报告继续修", "criteria": len(t.Criteria), "rework": true})

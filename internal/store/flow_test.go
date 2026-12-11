@@ -234,7 +234,7 @@ func TestVerifyReworkResumesOriginalDevSession(t *testing.T) {
 	if dev == nil || dev.Engine.SessionID != "" {
 		t.Fatalf("initial development must start a fresh session: %+v", dev)
 	}
-	for _, feedback := range []string{"first check output", "second check output"} {
+	for _, feedback := range []string{"first check output", "second check output", "failure at the rework cap"} {
 		if err := s.FinishRun(sp, dev.RunID, store.RunResult{Outcome: "succeeded", Commits: 1, SessionID: "dev-session"}); err != nil {
 			t.Fatal(err)
 		}
@@ -247,6 +247,15 @@ func TestVerifyReworkResumesOriginalDevSession(t *testing.T) {
 			Checks: []flow.CheckResult{{ID: "smoke", Status: "fail", Output: feedback}},
 		}); err != nil {
 			t.Fatal(err)
+		}
+		if feedback == "failure at the rework cap" {
+			decisions, err := s.Decisions("open")
+			if err != nil || len(decisions) != 1 {
+				t.Fatalf("expected one decision at the rework cap: %+v %v", decisions, err)
+			}
+			if _, err := s.Decide(decisions[0].ID, "continue"); err != nil {
+				t.Fatal(err)
+			}
 		}
 		if got, err := s.NextRun(other); err != nil || got != nil {
 			t.Fatalf("a space without the dev session must not take the rework: %+v %v", got, err)

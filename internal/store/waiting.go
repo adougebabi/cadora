@@ -59,7 +59,7 @@ func (s *Store) waitReasons(projectID string) map[string]string {
 		spaces[i].free = max(spaces[i].slots-busy, 0)
 	}
 
-	rows, err = tx.Query(`SELECT r.task_id, r.kind, t.deps, t.areas, t.size, r.bot_id, t.rework_count, COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,'')
+	rows, err = tx.Query(`SELECT r.task_id, r.kind, t.deps, t.areas, t.size, r.bot_id, t.last_report, COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,'')
 		FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id
 		WHERE r.state='queued' AND r.cancel=0 AND (`+runnableTaskState+`) AND t.project_id=?
 			AND NOT EXISTS (SELECT 1 FROM runs r2 WHERE r2.task_id=r.task_id AND r2.state='running')
@@ -69,12 +69,12 @@ func (s *Store) waitReasons(projectID string) map[string]string {
 	}
 	type queuedRun struct {
 		task, kind, deps, areas, size, bot, engine, fallback string
-		reworks                                              int
+		lastReport                                           string
 	}
 	var queued []queuedRun
 	for rows.Next() {
 		var q queuedRun
-		rows.Scan(&q.task, &q.kind, &q.deps, &q.areas, &q.size, &q.bot, &q.reworks, &q.engine, &q.fallback)
+		rows.Scan(&q.task, &q.kind, &q.deps, &q.areas, &q.size, &q.bot, &q.lastReport, &q.engine, &q.fallback)
 		queued = append(queued, q)
 	}
 	rows.Close()
@@ -100,7 +100,7 @@ func (s *Store) waitReasons(projectID string) map[string]string {
 			continue
 		}
 		var session devSession
-		if q.kind == "dev" && q.reworks > 0 {
+		if q.kind == "dev" && q.lastReport != "" {
 			session, _ = previousDevSession(tx, q.task, q.bot)
 			if session.id != "" {
 				q.engine, q.fallback = session.engine, ""
