@@ -50,6 +50,7 @@ func (t *tools) defs() []provider.Tool {
 				"criteria": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "验收标准，每条用「当……时，应……」"},
 				"areas":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "预计改动的目录或文件"},
 				"deps":     strArr,
+				"parent":   map[string]any{"type": "string", "description": "把这个任务挂到已有任务下做子任务时填父任务编号（如 T-5）；子任务不能再有子任务"},
 				"bot":      map[string]any{"type": "string", "description": "开发 bot 的 id；不填就派给第一个可用的开发 bot"},
 				"design":   map[string]any{"type": "boolean", "description": "有新页面、新交互或明显的界面改动时为 true：先让设计 bot 出原型，他确认后再开发"},
 				"priority": map[string]any{"type": "string", "enum": []string{"high", "medium", "low"}, "description": "优先级，决定进队列的位置（排在同级最前）；不填为 medium"},
@@ -138,6 +139,7 @@ func (t *tools) run(name, args string) (string, string) {
 				Criteria []string
 				Areas    []string
 				Deps     []string
+				Parent   string
 				Bot      string
 				Design   bool
 				Priority string
@@ -200,7 +202,7 @@ func (t *tools) run(name, args string) (string, string) {
 				}
 				checks = append(checks, chk)
 			}
-			task, err := t.st.CreateTask(t.projectID, store.NewTask{Title: x.Title, Brief: x.Brief, Bot: bot, Criteria: crit, Areas: x.Areas, Deps: x.Deps, Checks: checks, Design: x.Design, Priority: x.Priority, Size: x.Size, Labels: x.Labels, By: "pm"})
+			task, err := t.st.CreateTask(t.projectID, store.NewTask{Title: x.Title, Brief: x.Brief, Bot: bot, Criteria: crit, Areas: x.Areas, Deps: x.Deps, Parent: x.Parent, Checks: checks, Design: x.Design, Priority: x.Priority, Size: x.Size, Labels: x.Labels, By: "pm"})
 			if err != nil {
 				errs = append(errs, x.Title+"："+err.Error())
 				continue
