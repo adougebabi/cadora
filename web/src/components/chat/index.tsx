@@ -321,6 +321,15 @@ function MessageRow({
     )
   }
   const name = m.author === 'inbox' ? t('role.inbox') : bot?.name ?? ''
+  if (m.kind === 'progress') {
+    // Thinking is not a message: the avatar and one quiet line, no name, time or bubble.
+    return (
+      <div className="flex items-start gap-2.5">
+        <div className="flex min-h-11 w-8 shrink-0 items-center">{showHead && <AuthorAvatar author={m.author} bot={bot} />}</div>
+        <ProgressLine m={m} />
+      </div>
+    )
+  }
   return (
     <div className="flex gap-2.5">
       <div className="w-8 shrink-0">{showHead && <AuthorAvatar author={m.author} bot={bot} />}</div>
@@ -334,7 +343,6 @@ function MessageRow({
         )}
         {m.kind === 'text' && <TextBubble m={m} lookup={lookup} onTaskClick={onTaskClick} />}
         {m.kind === 'dispatch' && <DispatchCard m={m} to={lookup(m.to)} onTaskClick={onTaskClick} />}
-        {m.kind === 'progress' && <ProgressLine m={m} />}
         {m.kind === 'result' && <ResultCard m={m} onTaskClick={onTaskClick} />}
         {m.kind === 'decision' && <DecisionCard m={m} />}
         {m.kind === 'prototype' && <PrototypeCard m={m} onTaskClick={onTaskClick} />}
@@ -388,6 +396,9 @@ function NoVisionActions({ m, onRetry }: { m: TextMessage; onRetry?: RetryFn }) 
         <span>{m.localError || t('chat.noVision')}</span>
       </p>
       <div className="flex flex-wrap justify-end gap-2">
+        <Link to="/settings" className="inline-flex min-h-8 items-center rounded-lg px-2.5 text-xs text-primary hover:bg-accent [@media(pointer:coarse)]:min-h-11">
+          {t('chat.openModelSettings')}
+        </Link>
         <Button type="button" variant="ghost" size="default" onClick={backToEdit} className="min-h-8 text-xs [@media(pointer:coarse)]:min-h-11">
           {t('chat.backToEdit')}
         </Button>
@@ -460,28 +471,36 @@ function DispatchCard({ m, to, onTaskClick }: { m: DispatchMessage; to?: Bot; on
   )
 }
 
-/** Compact live progress (one line), tap to see the steps. */
+/** PM thinking: a quiet line of text next to its avatar (no bubble), shimmering while it works;
+ * tap to see the steps. Once done it settles into a muted one-line summary. */
 function ProgressLine({ m }: { m: ProgressMessage }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const active = m.steps.find((s) => s.state === 'active')
-  const doneCount = m.steps.filter((s) => s.state === 'done').length
   return (
-    <div className="inline-block max-w-full rounded-2xl rounded-tl-md border bg-card">
-      <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex min-h-11 w-full items-center gap-2 px-3.5 py-2 text-left text-[15px] outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-        {m.done ? <CheckCircle2 className="size-4 shrink-0 text-success" /> : <Loader2 className="size-4 shrink-0 animate-spin text-info" />}
-        <span className={cn('min-w-0 flex-1', !m.done && 'text-muted-foreground')}>{m.done ? m.summary : `${active?.label ?? ''}…`}</span>
-        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-          {doneCount}/{m.steps.length}
-        </span>
-        <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground transition-transform duration-150', open && 'rotate-180')} />
+    <div className="min-w-0">
+      <button
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-label={t('chat.steps')}
+        className="inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-md text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        {m.done ? (
+          <span className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
+            <Check className="size-3.5 shrink-0" aria-hidden />
+            <span className="truncate">{m.summary}</span>
+          </span>
+        ) : (
+          <span className="shimmer-text truncate text-[15px]" aria-live="polite">{active?.label ?? t('chat.thinking')}</span>
+        )}
+        <ChevronDown className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform duration-150', open && 'rotate-180')} aria-hidden />
       </button>
       {open && (
-        <ol className="space-y-1.5 px-3.5 pt-0.5 pb-3" aria-label={t('chat.steps')}>
+        <ol className="mb-1 ml-1 space-y-1.5 border-l pl-3" aria-label={t('chat.steps')}>
           {m.steps.map((s) => (
             <li key={s.label} className="flex items-center gap-2 text-[13px]">
-              {s.state === 'done' ? <Check className="size-3.5 text-success" /> : s.state === 'active' ? <Loader2 className="size-3.5 animate-spin text-info" /> : <span className="mx-[3px] size-2 rounded-full border border-muted-foreground/50" />}
-              <span className={s.state === 'todo' ? 'text-muted-foreground' : undefined}>{s.label}</span>
+              {s.state === 'done' ? <Check className="size-3.5 text-muted-foreground" /> : s.state === 'active' ? <Loader2 className="size-3.5 animate-spin text-muted-foreground" /> : <span className="mx-[3px] size-2 rounded-full border border-muted-foreground/50" />}
+              <span className={s.state === 'done' ? 'text-muted-foreground' : s.state === 'todo' ? 'text-muted-foreground/60' : undefined}>{s.label}</span>
             </li>
           ))}
         </ol>

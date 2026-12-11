@@ -231,6 +231,20 @@
   .board-btn:active { transform: none; }
 }
 
+/* ---------- PM thinking line (components/chat): text with a light sweeping across it ---------- */
+.shimmer-text {
+  background: linear-gradient(90deg, var(--muted-foreground) 0%, var(--muted-foreground) 35%, var(--foreground) 50%, var(--muted-foreground) 65%, var(--muted-foreground) 100%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: text-shimmer 2.2s linear infinite;
+}
+@keyframes text-shimmer { from { background-position: 100% 0; } to { background-position: 0% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .shimmer-text { animation: none; background: none; color: var(--muted-foreground); }
+}
+
 /* ---------- bot avatars (components/bot/avatar.tsx) ---------- */
 .bot-avatar .avatar-eyes,
 .bot-avatar .avatar-body,
