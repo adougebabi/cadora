@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"cadora/internal/brand"
 	"cadora/internal/model"
 )
 
@@ -61,10 +62,10 @@ func designBot(tx *sql.Tx, projectID string) (id, name string) {
 // createDesignTask adds the design task in front of a dev task. It returns "" when the project has designMode
 // set to off or no design bot (then the dev task simply starts on its own).
 func (s *Store) createDesignTask(tx *sql.Tx, now int64, projectID string, in NewTask, criteria []model.Criterion, settings model.ProjectSettings) (string, error) {
-	if settings.EffectiveDesignMode() == model.DesignModeOff {
+	mode := settings.EffectiveDesignMode()
+	if mode == model.DesignModeOff {
 		return "", nil
 	}
-	// Both "prototype" and "code" run as prototype design tasks for now (D2 wires up code-mode execution).
 	bot, botName := designBot(tx, projectID)
 	if bot == "" {
 		return "", nil
@@ -77,8 +78,12 @@ func (s *Store) createDesignTask(tx *sql.Tx, now int64, projectID string, in New
 	if utf8.RuneCountInString(title) > 120 {
 		title = string([]rune(title)[:120])
 	}
-	if _, err := tx.Exec("INSERT INTO tasks("+taskCols+") VALUES(?,?,'design',?,'ready','',?,?,'[]',0,'','','','','[]',?,?,'[]','','[]')",
-		id, projectID, title, bot, encodeJSON(criteria), now, in.Brief); err != nil {
+	branch := ""
+	if mode == model.DesignModeCode {
+		branch = brand.BranchPrefix + id
+	}
+	if _, err := tx.Exec("INSERT INTO tasks("+taskCols+") VALUES(?,?,'design',?,'ready','',?,?,'[]',0,?,'','','','[]',?,?,'[]','','[]')",
+		id, projectID, title, bot, encodeJSON(criteria), branch, now, in.Brief); err != nil {
 		return "", err
 	}
 	// The design task enters with the dev task's priority; its size is the default.
@@ -129,6 +134,41 @@ func renderDesignBrief(taskID, title, brief string, criteria []model.Criterion, 
 	return b.String()
 }
 
+// renderCodeDesignBrief is the design bot's instructions in code mode: build the UI directly on the
+// design task's branch with the project's real components and mock data.
+func renderCodeDesignBrief(taskID, title, brief, branch string, criteria []model.Criterion, feedback string, revision bool) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# 设计任务 %s：%s\n\n", taskID, title)
+	if brief != "" {
+		b.WriteString(brief + "\n\n")
+	}
+	if len(criteria) > 0 {
+		b.WriteString("## 验收标准（界面要能演示这些）\n")
+		for _, c := range criteria {
+			fmt.Fprintf(&b, "- %s：%s\n", c.ID, c.Text)
+		}
+		b.WriteString("\n")
+	}
+	if feedback != "" {
+		b.WriteString("## 他对上一版设计的修改意见\n" + feedback + "\n\n")
+		if revision {
+			b.WriteString("工作区已经在上一版设计的分支上，直接基于现有代码继续修改，不要从头重写。\n\n")
+		}
+	}
+	b.WriteString("## 交付\n")
+	if branch != "" {
+		fmt.Fprintf(&b, "- 你在设计任务自己的分支 %s 上工作，只在这个分支上改代码，不要切换或修改其他分支，不要 push（空间会在你结束后自动提交并推送）。\n", branch)
+	}
+	b.WriteString(`- 用项目现有的组件库、样式体系和设计变量写界面，遵循仓库里的设计规范（.cadora/design/、docs/ 下的前端或设计规范、现有页面写法），不要另写独立 HTML 原型。
+- 数据用项目已有的假数据（本仓库在 web/src/mock/，其他项目按仓库已有的 mock 数据组织方式扩展）；只做前端界面和假数据，不接后端、不改服务端代码。
+- 手机优先（375px 宽也要好用），桌面宽度（1280px）下布局合理；用真实的中文文案，不要用占位文字。
+- 把需要截图的页面路径每行一个写到 {{prototype_dir}}/pages.txt（例如 / 或 /#/inbox，按项目路由方式写）。
+- 如果这次定下了新的颜色、间距或组件用法，可以写到 {{prototype_dir}}/notes.md 的「设计规范更新」下面。
+- 做完后用两三句话说明做了什么（给不看代码的人看：不要写文件路径和技术细节），不要写确认类的话。
+`)
+	return b.String()
+}
+
 // designDevBriefSection tells the dev bot where the approved prototype is.
 const designDevBriefSection = "## 设计稿\n他已经确认了原型：{{file:prototype/index.html}}（用浏览器打开就能点）。按原型实现布局、文案和交互，关键状态（空、加载中、出错）也要有。\n\n"
 
@@ -141,7 +181,11 @@ func (f *flowTx) recordPrototype(runID, botID string, r RunResult) error {
 	if err != nil {
 		return err
 	}
-	note := truncate(firstNonEmpty(r.Summary, "原型做好了"), 90)
+	fallback := "原型做好了"
+	if r.PrototypeArtifact == "" && r.Branch != "" {
+		fallback = "设计做好了"
+	}
+	note := truncate(firstNonEmpty(r.Summary, fallback), 90)
 	if _, err := f.tx.Exec("INSERT INTO prototypes(id,task_id,version,run_id,html_artifact,notes_artifact,note,screenshots,state,created) VALUES(?,?,?,?,?,?,?,?,'draft',?)",
 		id, f.t.ID, version, runID, r.PrototypeArtifact, r.NotesArtifact, note, encodeJSON(orEmpty(r.Screenshots)), f.now); err != nil {
 		return err

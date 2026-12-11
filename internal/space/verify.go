@@ -103,13 +103,36 @@ func loadRecipe(ctx context.Context, work, target string) (*Recipe, bool, error)
 	return &r, true, nil
 }
 
+// previewService returns the service named "preview" if present, otherwise the first service with a start command.
+func previewService(r *Recipe) (Service, bool) {
+	if r == nil {
+		return Service{}, false
+	}
+	for _, sv := range r.Services {
+		if sv.Name == "preview" && strings.TrimSpace(sv.Start) != "" {
+			return sv, true
+		}
+	}
+	for _, sv := range r.Services {
+		if strings.TrimSpace(sv.Start) != "" {
+			return sv, true
+		}
+	}
+	return Service{}, false
+}
+
 // ---------- environment: setup + services ----------
+
+type serviceProc struct {
+	cmd  *exec.Cmd
+	done chan struct{}
+}
 
 type verifyEnv struct {
 	work    string
 	port    int
 	baseURL string
-	procs   []*exec.Cmd
+	procs   []*serviceProc
 }
 
 func freePort() int {
@@ -162,7 +185,12 @@ func startEnv(ctx context.Context, work string, r *Recipe, rep *reporter) (*veri
 		if err := cmd.Start(); err != nil {
 			return e, &flow.CheckResult{ID: "service-" + sv.Name, Status: "error", Summary: "服务启动失败", Output: err.Error()}
 		}
-		e.procs = append(e.procs, cmd)
+		proc := &serviceProc{cmd: cmd, done: make(chan struct{})}
+		go func() {
+			_ = cmd.Wait()
+			close(proc.done)
+		}()
+		e.procs = append(e.procs, proc)
 		health := sv.Health
 		if health == "" {
 			health = "/"
@@ -171,42 +199,59 @@ func startEnv(ctx context.Context, work string, r *Recipe, rep *reporter) (*veri
 		if timeout <= 0 {
 			timeout = 60 * time.Second
 		}
-		if !waitHealthy(ctx, e.url(health), timeout) {
-			return e, &flow.CheckResult{ID: "service-" + sv.Name, Status: "error", Summary: fmt.Sprintf("服务 %s 在 %v 内没有就绪", sv.Name, timeout), Output: out.String()}
+		if ok, exited := waitHealthy(ctx, e.url(health), timeout, proc.done); !ok {
+			out.flush()
+			summary := fmt.Sprintf("服务 %s 在 %v 内没有就绪", sv.Name, timeout)
+			if exited {
+				summary = fmt.Sprintf("服务 %s 启动后提前退出", sv.Name)
+			}
+			return e, &flow.CheckResult{ID: "service-" + sv.Name, Status: "error", Summary: summary, Output: out.String()}
 		}
 		rep.log(fmt.Sprintf("服务 %s 就绪：%s", sv.Name, e.baseURL))
 	}
 	return e, nil
 }
 
-func waitHealthy(ctx context.Context, url string, timeout time.Duration) bool {
+func waitHealthy(ctx context.Context, url string, timeout time.Duration, exited <-chan struct{}) (ok, earlyExit bool) {
 	deadline := time.Now().Add(timeout)
 	client := &http.Client{Timeout: 3 * time.Second}
-	for time.Now().Before(deadline) && ctx.Err() == nil {
-		if res, err := client.Get(url); err == nil {
-			res.Body.Close()
-			if res.StatusCode < 500 {
-				return true
-			}
+	probe := func() bool {
+		res, err := client.Get(url)
+		if err != nil {
+			return false
 		}
-		time.Sleep(300 * time.Millisecond)
+		res.Body.Close()
+		return res.StatusCode < 500
 	}
-	return false
+	for time.Now().Before(deadline) && ctx.Err() == nil {
+		if probe() {
+			return true, false
+		}
+		select {
+		case <-exited:
+			return probe(), true
+		case <-ctx.Done():
+			return false, false
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+	return false, false
 }
 
 func (e *verifyEnv) stop() {
 	for _, p := range e.procs {
-		if p.Process != nil {
-			_ = syscall.Kill(-p.Process.Pid, syscall.SIGTERM)
+		if p.cmd.Process != nil {
+			_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGTERM)
 		}
 	}
 	for _, p := range e.procs {
-		done := make(chan struct{})
-		go func() { p.Wait(); close(done) }()
 		select {
-		case <-done:
+		case <-p.done:
 		case <-time.After(5 * time.Second):
-			_ = syscall.Kill(-p.Process.Pid, syscall.SIGKILL)
+			if p.cmd.Process != nil {
+				_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+			}
+			<-p.done
 		}
 	}
 	e.procs = nil

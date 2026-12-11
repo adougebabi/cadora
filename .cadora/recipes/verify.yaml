@@ -1,0 +1,21 @@
+# Cadora 验收与代码设计预览配方（从目标分支读取）
+setup:
+  - cd web && pnpm install --frozen-lockfile
+
+services:
+  - name: preview
+    start: cd web && VITE_DATA=mock pnpm build && pnpm exec vite preview --host 127.0.0.1 --port {{port}} --strictPort
+    health: /
+    timeout: 180
+
+checks:
+  - id: go-vet
+    run: go vet ./...
+    timeout: 300
+  - id: web-typecheck
+    run: cd web && pnpm exec tsc -b
+    timeout: 300
+  - id: preview-loads
+    http: { url: /, status: 200, contains: ['<div id="root">'] }
+
+pre_merge: [go-vet, web-typecheck]
