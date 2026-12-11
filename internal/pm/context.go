@@ -130,8 +130,23 @@ func chatText(m model.Message) string {
 		return "[结果] " + str("taskId") + " " + str("headline")
 	case "decision":
 		s := "[请他决定] " + str("question")
-		if c := str("chosen"); c != "" {
-			s += "（他已选择 " + c + "）"
+		chosen := str("chosen")
+		var labels []string
+		opts, _ := m.Body["options"].([]any)
+		for _, o := range opts {
+			o, _ := o.(map[string]any)
+			id, _ := o["id"].(string)
+			label, _ := o["label"].(string)
+			if id != "" && id == chosen {
+				chosen = label
+			}
+			labels = append(labels, label)
+		}
+		if len(labels) > 0 {
+			s += " 选项：" + strings.Join(labels, " / ")
+		}
+		if chosen != "" {
+			s += "（他已选择「" + chosen + "」）"
 		}
 		return s
 	case "prototype":
