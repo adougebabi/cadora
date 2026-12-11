@@ -129,6 +129,7 @@ type QueueEntry struct {
 	Priority string `json:"priority"`
 	Size     string `json:"size"`
 	QueuePos int    `json:"queuePos"`
+	Waiting  string `json:"waiting,omitempty"`
 }
 
 // Queue lists a project's open tasks in the order they run.
@@ -150,7 +151,15 @@ func (s *Store) Queue(projectID string) ([]QueueEntry, error) {
 		e.QueuePos = len(out) + 1
 		out = append(out, e)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	reasons := s.waitReasons(projectID)
+	for i := range out {
+		out[i].Waiting = reasons[out[i].ID]
+	}
+	return out, nil
 }
 
 // MoveTask puts an open task at place `to` (1-based; 1 is the front) of its project's queue. A place past

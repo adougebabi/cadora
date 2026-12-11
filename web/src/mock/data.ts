@@ -74,6 +74,7 @@ export const tasks: Task[] = [
   },
   {
     id: 'T-23', projectId: 'cc', kind: 'dev', title: '收藏功能：收藏 API 和存储', state: 'ready',
+    waiting: '依赖 T-22 还没完成',
     criteria: [{ id: 'C1', text: '当收藏一条消息时，系统应持久化并在 200ms 内返回' }],
     deps: ['T-22'], reworkCount: 0, updatedAt: min(18), flags: [],
   },

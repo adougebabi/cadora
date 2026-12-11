@@ -132,3 +132,76 @@ func TestQueueOverHTTP(t *testing.T) {
 		t.Fatalf("position 0: %d, want 400", code)
 	}
 }
+
+func TestTaskWaitingReasonsOverHTTP(t *testing.T) {
+	store.PasswordRounds = 1000
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	if _, err := st.CreateProject("demo", "Demo", "file:///tmp/none.git", "main"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetPassword("me", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	code, _ := st.CreateInvite()
+	sp, _, err := st.JoinSpace(code, "VPS", 1, []string{"linux"}, store.Detected{OS: "linux", CPUs: 4, MemoryM: 8192, Engines: []string{"claude", "script"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AssignSpace("demo", sp); err != nil {
+		t.Fatal(err)
+	}
+	hub := events.New()
+	st.OnChange = hub.Publish
+	srv := httptest.NewServer((&api.Server{Store: st, Events: hub, DataDir: t.TempDir()}).Handler(nil))
+	t.Cleanup(srv.Close)
+	jar, _ := cookiejar.New(nil)
+	c := &client{t: t, base: srv.URL, http: &http.Client{Jar: jar}}
+	c.login()
+
+	detailWaiting := func(id string) string {
+		t.Helper()
+		status, got, _ := c.do("GET", "/api/v1/tasks/"+id, "")
+		if status != 200 {
+			t.Fatalf("GET /api/v1/tasks/%s: %d", id, status)
+		}
+		v, _ := got["waiting"].(string)
+		return v
+	}
+
+	t1, _ := st.CreateTask("demo", store.NewTask{Title: "A", Bot: "demo-dev-1", Areas: []string{"web/src/"}})
+	t2, _ := st.CreateTask("demo", store.NewTask{Title: "B", Bot: "demo-dev-1", Areas: []string{"web/src/pages/"}})
+	t3, _ := st.CreateTask("demo", store.NewTask{Title: "C", Bot: "demo-dev-1", Areas: []string{"internal/"}})
+	codexBot, _ := st.AddBot("demo", "dev", "Codex", "codex")
+	t4, _ := st.CreateTask("demo", store.NewTask{Title: "D", Bot: codexBot.ID, Areas: []string{"cmd/"}})
+	st.MoveTask(t1.ID, 1)
+
+	if run, err := st.NextRun(sp); err != nil || run == nil || run.TaskID != t1.ID {
+		t.Fatalf("start t1: %v %+v", err, run)
+	}
+	// C1: overlap
+	if w := detailWaiting(t2.ID); !strings.Contains(w, "改动范围重叠") || !strings.Contains(w, t1.ID) {
+		t.Fatalf("C1 HTTP detail waiting = %q", w)
+	}
+	// C2: full slots
+	if w := detailWaiting(t3.ID); !strings.Contains(w, "槽位已满") {
+		t.Fatalf("C2 HTTP detail waiting = %q", w)
+	}
+	// C3: no space for engine
+	if w := detailWaiting(t4.ID); !strings.Contains(w, "没有空间能跑这个引擎") {
+		t.Fatalf("C3 HTTP detail waiting = %q", w)
+	}
+	// C4: once t3 gets a slot and starts running, its waiting reason is cleared.
+	if _, err := st.SetSlots(sp, 2); err != nil {
+		t.Fatal(err)
+	}
+	if run, err := st.NextRun(sp); err != nil || run == nil || run.TaskID != t3.ID {
+		t.Fatalf("start t3: %v %+v", err, run)
+	}
+	if w := detailWaiting(t3.ID); w != "" {
+		t.Fatalf("C4 HTTP detail waiting after start = %q, want empty", w)
+	}
+}

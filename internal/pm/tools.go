@@ -116,6 +116,9 @@ func (t *tools) run(name, args string) (string, string) {
 		if task.QueuePos > 0 {
 			res["queue"] = task.QueuePos
 		}
+		if task.Waiting != "" {
+			res["waiting"] = task.Waiting
+		}
 		return jsonText(res), ""
 	case "create_tasks":
 		var in struct {
