@@ -11,6 +11,7 @@ import (
 	"log"
 	"mime"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -221,18 +222,55 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 	})
 	a("POST /api/v1/conversations/{id}/messages", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		var in struct {
-			Text string `json:"text"`
-			To   string `json:"to"`
+			Text   string   `json:"text"`
+			To     string   `json:"to"`
+			Images []string `json:"images"`
 		}
 		if err := decode(r, &in, 64<<10); err != nil {
 			return nil, err
 		}
-		m, err := s.Store.PostUserMessage(r.PathValue("id"), in.Text, in.To)
+		if len(in.Images) > 0 && !s.acceptsImages() {
+			// Refused before anything is stored: the app keeps the text and the images and offers to send the text alone.
+			return nil, &store.Error{Status: 422, Code: "IMAGES_UNSUPPORTED", Message: fmt.Sprintf("当前模型 %s 不支持图片，消息没有发出，文字已保留", s.providerName())}
+		}
+		m, err := s.Store.PostUserMessageWithImages(r.PathValue("id"), in.Text, in.To, in.Images)
 		if err == nil && s.OnUserMessage != nil {
 			s.OnUserMessage(m)
 		}
 		return m, err
 	})
+	a("POST /api/v1/conversations/{id}/images", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		// The raw image is the body; the file name rides in a header (URL-encoded) so no multipart parsing is needed.
+		name, _ := url.QueryUnescape(r.Header.Get("X-File-Name"))
+		data, err := readBody(r, store.MaxImageBytes)
+		if err != nil {
+			var se *store.Error
+			if errors.As(err, &se) && se.Code == "TOO_LARGE" {
+				return nil, &store.Error{Status: 413, Code: "TOO_LARGE", Message: fmt.Sprintf("「%s」超过 %d MB，压缩或截取一部分后再发", name, store.MaxImageBytes>>20)}
+			}
+			return nil, err
+		}
+		return s.Store.AddImage(r.PathValue("id"), name, data)
+	})
+	mux.Handle("GET /api/v1/images/{id}", s.auth(func(w http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		path, img, err := s.Store.ImageFile(r.PathValue("id"))
+		if err != nil {
+			return nil, err
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, &store.Error{Status: 404, Code: "NOT_FOUND", Message: "image file is missing"}
+		}
+		defer f.Close()
+		w.Header().Set("Content-Type", img.Mime)
+		w.Header().Set("Cache-Control", "private, max-age=86400, immutable")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+		if r.URL.Query().Get("download") != "" {
+			w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": img.Name}))
+		}
+		io.Copy(w, f)
+		return nil, nil
+	}))
 	a("POST /api/v1/conversations/{id}/read", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return ok(s.Store.MarkRead(r.PathValue("id")))
 	})
@@ -293,6 +331,14 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		mux.Handle("/", http.FileServerFS(ui))
 	}
 	return secureHeaders(mux)
+}
+
+// acceptsImages reports whether the model reading the chat can take images.
+func (s *Server) acceptsImages() bool {
+	if s.Provider == nil {
+		return provider.AcceptsImages(provider.Mock{})
+	}
+	return provider.AcceptsImages(s.Provider)
 }
 
 func ok(err error) (any, error) {

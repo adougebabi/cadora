@@ -216,7 +216,7 @@ func loadProvider(st *store.Store) (*provider.Switch, error) {
 			log.Printf("copied the model settings from %sPROVIDER_* into the app; change them in Settings from now on (the variables can go)", brand.EnvPrefix)
 		}
 	}
-	return provider.NewSwitch(provider.New(cfg.URL, cfg.Key, cfg.Model, cfg.PriceIn, cfg.PriceOut)), nil
+	return provider.NewSwitch(provider.WithVision(provider.New(cfg.URL, cfg.Key, cfg.Model, cfg.PriceIn, cfg.PriceOut), cfg.Vision)), nil
 }
 
 func envOr(name, def string) string {

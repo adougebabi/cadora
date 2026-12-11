@@ -19,6 +19,10 @@ type Mock struct{}
 
 func (Mock) Name() string { return "Mock（未配置模型）" }
 
+// AcceptsImages: the mock takes messages with images so the whole flow can be tried without a key; it reads
+// only their text.
+func (Mock) AcceptsImages() bool { return true }
+
 var (
 	bugRe          = regexp.MustCompile(`不显示|不对|错|失败|报错|崩|卡|没反应|不能|无法|bug`)
 	uiChangeRe     = regexp.MustCompile(`页面|界面|按钮|弹窗|样式|布局|入口|收藏夹|列表页|设置页|首页|tab|Tab|UI|ui|交互`)

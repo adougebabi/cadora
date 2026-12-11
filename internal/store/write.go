@@ -45,14 +45,26 @@ func validConversation(id string) bool {
 
 // PostUserMessage stores what the person typed. `to` addresses a bot in a group (an @mention).
 func (s *Store) PostUserMessage(conversationID, text, to string) (*model.Message, error) {
+	return s.PostUserMessageWithImages(conversationID, text, to, nil)
+}
+
+// PostUserMessageWithImages is PostUserMessage with images added beforehand (AddImage). The message stores
+// only the image ids; text may be empty when there is at least one image.
+func (s *Store) PostUserMessageWithImages(conversationID, text, to string, images []string) (*model.Message, error) {
 	text = strings.TrimSpace(text)
 	if !validConversation(conversationID) {
 		return nil, fail(404, "NOT_FOUND", "conversation %s not found", conversationID)
 	}
-	if text == "" || utf8.RuneCountInString(text) > 4000 {
+	if len(images) > MaxMessageImages {
+		return nil, fail(400, "INVALID", "一条消息最多带 %d 张图片", MaxMessageImages)
+	}
+	if (text == "" && len(images) == 0) || utf8.RuneCountInString(text) > 4000 {
 		return nil, fail(400, "INVALID", "message must be 1 to 4000 characters")
 	}
 	body := map[string]any{"text": text}
+	if len(images) > 0 {
+		body["images"] = append([]string(nil), images...)
+	}
 	if to != "" {
 		if b, err := s.Bot(to); err != nil {
 			return nil, err
@@ -65,9 +77,16 @@ func (s *Store) PostUserMessage(conversationID, text, to string) (*model.Message
 	err := s.write([]string{TopicMessages}, func(tx *sql.Tx) error {
 		var err error
 		m, err = insertMessage(tx, s.now(), conversationID, "user", "text", body)
-		return err
+		if err != nil || len(images) == 0 {
+			return err
+		}
+		return claimImages(tx, conversationID, m.ID, images)
 	})
-	return &m, err
+	if err != nil {
+		return nil, err
+	}
+	s.expandImages(&m)
+	return &m, nil
 }
 
 // PostMessage stores a message from a bot, PM, the inbox bot or the system.

@@ -274,7 +274,14 @@ func (s *Store) Messages(conversationID string) ([]model.Message, error) {
 		decodeJSON(body, &m.Body)
 		out = append(out, m)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	for i := range out {
+		s.expandImages(&out[i])
+	}
+	return out, nil
 }
 
 func (s *Store) lastMessage(conversationID string) (*model.Message, int64, error) {
@@ -391,6 +398,9 @@ func previewText(m *model.Message, names map[string]string) string {
 	str := func(k string) string { v, _ := m.Body[k].(string); return v }
 	switch m.Kind {
 	case "text", "event":
+		if n := len(ImageIDs(m.Body)); n > 0 {
+			return strings.TrimSpace(ImagesNote(n) + " " + str("text"))
+		}
 		return str("text")
 	case "result":
 		return str("headline")

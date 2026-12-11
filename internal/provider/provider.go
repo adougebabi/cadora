@@ -21,6 +21,51 @@ type Message struct {
 	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
 	ToolCallID string     `json:"tool_call_id,omitempty"`
 	Name       string     `json:"name,omitempty"`
+	// Images are data URLs sent with a user message to a model that can see images (AcceptsImages). They go
+	// out as OpenAI content parts; a message without images keeps the plain string content.
+	Images []string `json:"-"`
+}
+
+func (m Message) MarshalJSON() ([]byte, error) {
+	type plain Message
+	if len(m.Images) == 0 {
+		return json.Marshal(plain(m))
+	}
+	parts := []map[string]any{}
+	if m.Content != "" {
+		parts = append(parts, map[string]any{"type": "text", "text": m.Content})
+	}
+	for _, u := range m.Images {
+		parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]string{"url": u}})
+	}
+	return json.Marshal(struct {
+		plain
+		Content []map[string]any `json:"content"`
+	}{plain(m), parts})
+}
+
+// ImageCapable is a Provider that can say whether it reads images.
+type ImageCapable interface {
+	AcceptsImages() bool
+}
+
+// AcceptsImages reports whether messages with images may be sent to p.
+func AcceptsImages(p Provider) bool {
+	if sw, ok := p.(*Switch); ok {
+		p = sw.Current()
+	}
+	if c, ok := p.(ImageCapable); ok {
+		return c.AcceptsImages()
+	}
+	return false
+}
+
+// WithVision marks an OpenAI-compatible model as able to read images (the person says so in settings).
+func WithVision(p Provider, on bool) Provider {
+	if o, ok := p.(*OpenAI); ok {
+		o.Vision = on
+	}
+	return p
 }
 
 type ToolCall struct {
@@ -112,7 +157,11 @@ type OpenAI struct {
 	HTTP    *http.Client
 	// PriceIn and PriceOut are USD per million tokens (0 when unknown: tokens are still counted).
 	PriceIn, PriceOut float64
+	// Vision says the model reads images; without it, messages with images are refused before they are sent.
+	Vision bool
 }
+
+func (o *OpenAI) AcceptsImages() bool { return o.Vision }
 
 // Cost prices a call's usage for providers that know their price.
 func Cost(p Provider, u Usage) float64 {

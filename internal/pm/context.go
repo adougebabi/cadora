@@ -1,6 +1,7 @@
 package pm
 
 import (
+	"encoding/base64"
 	"fmt"
 	"sort"
 	"strings"
@@ -121,16 +122,35 @@ func (a *Agent) context(projectID, conversation string) ([]provider.Message, err
 	if err != nil {
 		return nil, err
 	}
+	lastUser, lastUserIDs := -1, []string(nil)
 	for _, m := range recent {
 		if text := chatText(m); text != "" {
 			role := "assistant"
 			if m.Author == "user" {
 				role = "user"
+				lastUser, lastUserIDs = len(msgs), store.ImageIDs(m.Body)
 			}
 			msgs = append(msgs, provider.Message{Role: role, Content: text})
 		}
 	}
+	// The person's latest message carries its images when the model can see them; older ones stay a text note.
+	if lastUser >= 0 && len(lastUserIDs) > 0 && provider.AcceptsImages(a.Provider) {
+		msgs[lastUser].Images = a.imageURLs(lastUserIDs)
+	}
 	return msgs, nil
+}
+
+// imageURLs reads stored images as data URLs for the model (unreadable ones are skipped).
+func (a *Agent) imageURLs(ids []string) []string {
+	var out []string
+	for _, id := range ids {
+		mime, data, err := a.Store.ImageData(id)
+		if err != nil {
+			continue
+		}
+		out = append(out, "data:"+mime+";base64,"+base64.StdEncoding.EncodeToString(data))
+	}
+	return out
 }
 
 // chatText renders a stored message as plain text for the model; cards become one line.
@@ -138,6 +158,9 @@ func chatText(m model.Message) string {
 	str := func(k string) string { v, _ := m.Body[k].(string); return v }
 	switch m.Kind {
 	case "text":
+		if n := len(store.ImageIDs(m.Body)); n > 0 {
+			return strings.TrimSpace(str("text") + " " + store.ImagesNote(n))
+		}
 		return str("text")
 	case "result":
 		return "[结果] " + str("taskId") + " " + str("headline")
