@@ -18,7 +18,8 @@ export function NewTaskButton({ projectId, bots }: { projectId: string; bots: Bo
   const [brief, setBrief] = useState('')
   const [bot, setBot] = useState<string>('')
   const create = useCreateTask(projectId)
-  const chosen = bot || devs[0]?.id || ''
+  // '' (the default) hands the task to the bot pool.
+  const chosen = bot
   return (
     <>
       <Button variant="outline" size="touch" onClick={() => setOpen(true)}>
@@ -65,6 +66,14 @@ export function NewTaskButton({ projectId, bots }: { projectId: string; bots: Bo
                 <fieldset className="space-y-2">
                   <legend className="text-[13px] text-muted-foreground">{t('group.taskBot')}</legend>
                   <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      aria-pressed={chosen === ''}
+                      onClick={() => setBot('')}
+                      className={cn('flex h-11 items-center rounded-full border px-3 text-[13px]', chosen === '' ? 'border-primary bg-primary/10 text-primary' : 'hover:bg-accent')}
+                    >
+                      {t('group.taskBotAuto')}
+                    </button>
                     {devs.map((b) => (
                       <button
                         type="button"
@@ -78,6 +87,7 @@ export function NewTaskButton({ projectId, bots }: { projectId: string; bots: Bo
                       </button>
                     ))}
                   </div>
+                  {chosen === '' && <p className="text-xs text-muted-foreground">{t('group.taskBotAuto')}：{t('group.taskBotAutoHint')}</p>}
                 </fieldset>
                 <Button type="submit" size="touch" className="w-full" disabled={!title.trim() || create.isPending}>
                   {t('group.create')}

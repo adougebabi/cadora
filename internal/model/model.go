@@ -89,6 +89,8 @@ type Bot struct {
 	Activity       string  `json:"activity,omitempty"`
 	// Deleted bots leave the team but stay on record, so past tasks and messages still show who did the work.
 	Deleted bool `json:"deleted,omitempty"`
+	// Levels are the task sizes (small/medium/large) this bot takes from the pool; empty: any.
+	Levels []string `json:"levels"`
 }
 
 type Criterion struct {
@@ -135,6 +137,9 @@ type Task struct {
 	Labels []string `json:"labels"`
 	// ParentID is the task this one is a sub-task of ("" for a top-level task). Only one level deep.
 	ParentID string `json:"parentId,omitempty"`
+	// BotPinned: the task keeps its bot (a person or PM chose it). Otherwise any suitable bot of the
+	// pool may take it when it runs (see store.pickPoolBot).
+	BotPinned bool `json:"botPinned"`
 }
 
 // PresetLabels are the labels offered when a task is created or edited; others may be typed in.

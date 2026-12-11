@@ -109,7 +109,7 @@ export const httpApi = {
   restoreBot: (id: string) => call<Bot>('POST', `/bots/${enc(id)}/restore`),
   branches: (projectId: string) => call<Branches>('GET', `/projects/${enc(projectId)}/branches`),
   setTargetBranch: (projectId: string, branch: string) => call<Project>('PUT', `/projects/${enc(projectId)}/target-branch`, { branch }),
-  updateBot: (id: string, patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine' | 'engineKey'>>) => call('PATCH', `/bots/${enc(id)}`, patch),
+  updateBot: (id: string, patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine' | 'engineKey' | 'levels'>>) => call('PATCH', `/bots/${enc(id)}`, patch),
   spend: (projectId: string) => call<Spend>('GET', `/projects/${enc(projectId)}/spend`),
   knowledge: (projectId: string) => call<KnowledgeView>('GET', `/projects/${enc(projectId)}/knowledge`),
   writeKnowledge: (projectId: string, path: string, content: string) => call<Proposal>('POST', `/projects/${enc(projectId)}/knowledge`, { path, content }),
@@ -118,6 +118,8 @@ export const httpApi = {
   prototypeInfo: (id: string) => call<PrototypeInfo>('GET', `/prototypes/${enc(id)}`),
   feedback: (taskId: string, text: string) => call<Task>('POST', `/tasks/${enc(taskId)}/feedback`, { text }),
   createInvite: () => call<{ code: string; command: string; manual?: string }>('POST', '/spaces/invites'),
+  /** Reassign to a bot (kept there), or 'auto' to hand it to the bot pool. */
+  reassignTask: (taskId: string, botId: string) => call<Task>('PATCH', `/tasks/${enc(taskId)}`, { botId }),
   createTask: (projectId: string, v: { title: string; brief: string; bot: string }) => call<Task>('POST', `/projects/${enc(projectId)}/tasks`, v),
   runLog: (runId: string) => call<{ lines: string[] }>('GET', `/runs/${enc(runId)}/log`),
   cancelRun: (runId: string) => call('POST', `/runs/${enc(runId)}/cancel`),

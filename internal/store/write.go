@@ -116,6 +116,7 @@ type BotPatch struct {
 	Enabled  *bool         `json:"enabled"`
 	Fallback *string       `json:"fallbackEngine"` // engine key, or "" for none
 	Engine   *string       `json:"engineKey"`      // switch the bot to another engine (key)
+	Levels   *[]string     `json:"levels"`         // task sizes it takes from the pool; empty: any
 }
 
 func (s *Store) UpdateBot(id string, p BotPatch) (*model.Bot, error) {
@@ -125,6 +126,19 @@ func (s *Store) UpdateBot(id string, p BotPatch) (*model.Bot, error) {
 			return nil, fail(400, "INVALID", "name must be 1 to 16 characters")
 		}
 		p.Name = &n
+	}
+	var levels any
+	if p.Levels != nil {
+		clean := []string{}
+		for _, l := range *p.Levels {
+			if l != "small" && l != "medium" && l != "large" {
+				return nil, fail(400, "INVALID", "levels are small, medium or large")
+			}
+			if !contains(clean, l) {
+				clean = append(clean, l)
+			}
+		}
+		levels = encodeJSON(clean)
 	}
 	if p.Fallback != nil && *p.Fallback != "" && !s.knownEngine(*p.Fallback) {
 		return nil, fail(400, "INVALID", "unknown fallback engine %s", *p.Fallback)
@@ -153,8 +167,9 @@ func (s *Store) UpdateBot(id string, p BotPatch) (*model.Bot, error) {
 			enabled = COALESCE(?, enabled),
 			fallback_engine = COALESCE(?, fallback_engine),
 			engine = COALESCE(?, engine),
-			engine_key = COALESCE(?, engine_key) WHERE id=? AND deleted=0`,
-			nullable(p.Name), nullableJSON(p.Avatar), nullable(p.Enabled), nullable(p.Fallback), engineLabelNew, nullable(p.Engine), id)
+			engine_key = COALESCE(?, engine_key),
+			levels = COALESCE(?, levels) WHERE id=? AND deleted=0`,
+			nullable(p.Name), nullableJSON(p.Avatar), nullable(p.Enabled), nullable(p.Fallback), engineLabelNew, nullable(p.Engine), levels, id)
 		if err != nil {
 			return err
 		}

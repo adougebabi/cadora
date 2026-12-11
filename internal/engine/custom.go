@@ -22,7 +22,8 @@ type CustomDef struct {
 	// Binary is the executable that must be installed (empty: the first word of Command).
 	Binary string `json:"binary,omitempty"`
 	// QuotaText, when it appears in the output of a failed run, means the account ran out of quota.
-	// Case-insensitive; several alternatives separated by |.
+	// Case-insensitive; several alternatives separated by |. Empty: the usual phrases (rate limit, quota,
+	// 429, RESOURCE_EXHAUSTED, usage limit…) at the end of the output.
 	QuotaText string `json:"quotaText,omitempty"`
 }
 
@@ -99,7 +100,12 @@ func (c Custom) Expand(prompt, promptFile, model string) string {
 
 func (c Custom) quota(out string) bool {
 	if c.Def.QuotaText == "" {
-		return false
+		// Nothing configured: the phrases the known CLIs use (see quotaPhrases), in the last of the output
+		// only — the error is at the end, and the agent's earlier work may mention anything.
+		if len(out) > 2000 {
+			out = out[len(out)-2000:]
+		}
+		return quotaText(out)
 	}
 	low := strings.ToLower(out)
 	for _, alt := range strings.Split(strings.ToLower(c.Def.QuotaText), "|") {

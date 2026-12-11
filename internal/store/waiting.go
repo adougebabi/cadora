@@ -59,7 +59,7 @@ func (s *Store) waitReasons(projectID string) map[string]string {
 		spaces[i].free = max(spaces[i].slots-busy, 0)
 	}
 
-	rows, err = tx.Query(`SELECT r.task_id, r.kind, t.deps, t.areas, t.size, COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,'')
+	rows, err = tx.Query(`SELECT r.task_id, r.kind, t.deps, t.areas, t.size, COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), r.bot_id, t.bot_pinned
 		FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id
 		WHERE r.state='queued' AND r.cancel=0 AND (`+runnableTaskState+`) AND t.project_id=?
 			AND NOT EXISTS (SELECT 1 FROM runs r2 WHERE r2.task_id=r.task_id AND r2.state='running')
@@ -67,11 +67,14 @@ func (s *Store) waitReasons(projectID string) map[string]string {
 	if err != nil {
 		return out
 	}
-	type queuedRun struct{ task, kind, deps, areas, size, engine, fallback string }
+	type queuedRun struct {
+		task, kind, deps, areas, size, engine, fallback, bot string
+		pinned                                               bool
+	}
 	var queued []queuedRun
 	for rows.Next() {
 		var q queuedRun
-		rows.Scan(&q.task, &q.kind, &q.deps, &q.areas, &q.size, &q.engine, &q.fallback)
+		rows.Scan(&q.task, &q.kind, &q.deps, &q.areas, &q.size, &q.engine, &q.fallback, &q.bot, &q.pinned)
 		queued = append(queued, q)
 	}
 	rows.Close()
@@ -109,6 +112,12 @@ func (s *Store) waitReasons(projectID string) map[string]string {
 				continue
 			}
 			online = append(online, sp)
+			if agent && !q.pinned {
+				if _, ok := pickPoolBot(tx, sp.id, projectID, q.kind, q.size, q.bot); ok {
+					withEngine = append(withEngine, sp)
+				}
+				continue
+			}
 			if !agent || engineUsable(tx, sp.id, q.engine) || (q.fallback != "" && engineUsable(tx, sp.id, q.fallback)) {
 				withEngine = append(withEngine, sp)
 				continue
@@ -125,6 +134,9 @@ func (s *Store) waitReasons(projectID string) map[string]string {
 			continue
 		case len(online) == 0:
 			out[q.task] = "能做这一步的空间都不在线"
+			continue
+		case len(withEngine) == 0 && agent && !q.pinned:
+			out[q.task] = poolSummary(tx, projectID, q.kind, q.size)
 			continue
 		case len(withEngine) == 0 && limitedUntil > 0:
 			out[q.task] = fmt.Sprintf("%s 额度用尽，%s 后恢复（可以给 bot 设一个备用引擎）", engineLabel(q.engine), s.clock(limitedUntil))

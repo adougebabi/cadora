@@ -298,6 +298,19 @@ func (s *Server) webSpaceRoutes(a func(string, handler)) {
 		if err := decode(r, &in, 64<<10); err != nil {
 			return nil, err
 		}
+		if in.Bot == "" || in.Bot == "auto" {
+			// No bot named: the pool picks one when the task runs; the first dev bot is only a placeholder.
+			in.Pool = true
+			in.Bot = ""
+			if bots, err := s.Store.Bots(r.PathValue("p")); err == nil {
+				for _, b := range bots {
+					if b.Role == "dev" && b.Enabled && b.EngineKey != "" {
+						in.Bot = b.ID
+						break
+					}
+				}
+			}
+		}
 		return s.Store.CreateTask(r.PathValue("p"), in)
 	})
 	a("GET /api/v1/runs/{id}/log", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {

@@ -14,7 +14,7 @@ import { useAllBots, useEngines, useSpaces, useTasks, useUpdateBot } from '@/lib
 import { engineSpaces } from './add-bot'
 import { cn } from '@/lib/utils'
 import { useUi } from '@/store/ui'
-import type { Bot } from '@/lib/types'
+import type { Bot, TaskSize } from '@/lib/types'
 import { DeleteBotContent, useBotWork, useDeleteFlow } from './delete-bot'
 
 const sheetClass = 'mx-auto max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]'
@@ -44,6 +44,11 @@ function EngineChoice({ bot }: { bot: Bot }) {
   const projectSpaces = (spaces.data ?? []).filter((s) => s.projects.includes(bot.projectId)).map((s) => s.id)
   // Script runs the brief as a command: only verification bots use it.
   const list = (engines.data ?? []).filter((e) => bot.role === 'verify' || e.key !== 'script')
+  const levels = bot.levels ?? []
+  const toggleLevel = (l: TaskSize) => {
+    const next = levels.includes(l) ? levels.filter((x) => x !== l) : [...levels, l]
+    update.mutate({ id: bot.id, patch: { levels: next } }, { onSuccess: () => toast.success(t('settings.saved')), onError: (e) => toast.error(e.message) })
+  }
   const set = (patch: { engineKey?: string; fallbackEngine?: string }, done: string) =>
     update.mutate({ id: bot.id, patch }, { onSuccess: () => toast.success(done), onError: (e) => toast.error(e.message) })
   return (
@@ -86,6 +91,27 @@ function EngineChoice({ bot }: { bot: Bot }) {
               <option key={e.key} value={e.key}>{e.label}</option>
             ))}
           </select>
+        </div>
+      )}
+      {(bot.role === 'dev' || bot.role === 'design') && (
+        <div role="group" aria-labelledby={`levels-${bot.id}`} className="space-y-2 border-t pt-3">
+          <p id={`levels-${bot.id}`} className="text-[15px]">{t('bot.levels')}</p>
+          <p className="text-xs text-muted-foreground">{t('bot.levelsHint')}</p>
+          <div className="flex flex-wrap gap-2">
+            {(['small', 'medium', 'large'] as const).map((l) => (
+              <button
+                key={l}
+                type="button"
+                aria-pressed={levels.includes(l)}
+                disabled={update.isPending}
+                onClick={() => toggleLevel(l)}
+                className={cn('h-11 rounded-lg border px-3 text-[13px]', levels.includes(l) ? 'border-primary bg-primary/10 font-medium text-primary' : 'text-muted-foreground hover:bg-accent')}
+              >
+                {t(`board.difficulty.${l}`)}
+              </button>
+            ))}
+            {levels.length === 0 && <span className="self-center text-xs text-muted-foreground">{t('bot.levelsAny')}</span>}
+          </div>
         </div>
       )}
     </div>

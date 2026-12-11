@@ -59,10 +59,25 @@ type codexParser struct {
 	failed bool
 }
 
+// quotaPhrases are how coding CLIs and model APIs say the account is out of quota or rate limited:
+// Codex ("You've hit your usage limit"), Gemini / Antigravity (RESOURCE_EXHAUSTED, "Quota exceeded"),
+// OpenAI-style APIs (insufficient_quota, 429 Too Many Requests), Claude ("limit reached").
+var quotaPhrases = []string{
+	"usage limit", "rate limit", "rate_limit", "ratelimit", "quota", "resource exhausted", "resource_exhausted",
+	"too many requests", "429", "insufficient_quota", "limit reached", "hit your limit", "limit exceeded",
+	"credit balance", "out of credits", "exceeded your current", "try again later", "overloaded",
+}
+
+// quotaText reports whether the text of a failed run says the account is out of quota (or rate limited
+// for now): either way the engine should rest and the work go elsewhere.
 func quotaText(s string) bool {
 	s = strings.ToLower(s)
-	return strings.Contains(s, "usage limit") || strings.Contains(s, "rate limit") || strings.Contains(s, "quota") ||
-		strings.Contains(s, "resource exhausted") || strings.Contains(s, "resource_exhausted")
+	for _, p := range quotaPhrases {
+		if strings.Contains(s, p) {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *codexParser) line(raw string) {

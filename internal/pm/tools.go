@@ -83,6 +83,10 @@ func (t *tools) defs() []provider.Tool {
 			"action": map[string]any{"type": "string", "enum": []string{"retry", "pause", "resume", "cancel"}},
 			"note":   map[string]any{"type": "string", "description": "给下一次运行的补充要求（retry、resume 时可用）"},
 		}, "id", "action")),
+		fn("reassign_task", "把任务改派给另一个 bot（他要换人、换模型来做时用），之后固定由这个 bot 做；bot 填 auto 则交回 bot 池，轮到它时由能接这个难度、引擎可用的 bot 来做。正在跑的那次会停下，交给新 bot 重跑", obj(map[string]any{
+			"id":  map[string]any{"type": "string"},
+			"bot": map[string]any{"type": "string", "description": "bot 的 id 或名字；auto 表示交回 bot 池"},
+		}, "id", "bot")),
 		fn("ask_decision", "需要他拍板时提一个问题，给 2 到 4 个选项并标出推荐", obj(map[string]any{
 			"question": map[string]any{"type": "string"},
 			"task_id":  map[string]any{"type": "string"},
@@ -202,7 +206,7 @@ func (t *tools) run(name, args string) (string, string) {
 				}
 				checks = append(checks, chk)
 			}
-			task, err := t.st.CreateTask(t.projectID, store.NewTask{Title: x.Title, Brief: x.Brief, Bot: bot, Criteria: crit, Areas: x.Areas, Deps: x.Deps, Parent: x.Parent, Checks: checks, Design: x.Design, Priority: x.Priority, Size: x.Size, Labels: x.Labels, By: "pm"})
+			task, err := t.st.CreateTask(t.projectID, store.NewTask{Title: x.Title, Brief: x.Brief, Bot: bot, Pool: x.Bot == "", Criteria: crit, Areas: x.Areas, Deps: x.Deps, Parent: x.Parent, Checks: checks, Design: x.Design, Priority: x.Priority, Size: x.Size, Labels: x.Labels, By: "pm"})
 			if err != nil {
 				errs = append(errs, x.Title+"："+err.Error())
 				continue
@@ -346,6 +350,34 @@ func (t *tools) run(name, args string) (string, string) {
 			break
 		}
 		return jsonText(res), ""
+	case "reassign_task":
+		var in struct{ ID, Bot string }
+		json.Unmarshal([]byte(args), &in)
+		task, err := t.st.Task(in.ID)
+		if err != nil || task.ProjectID != t.projectID {
+			return fail(fmt.Errorf("没有任务 %s", in.ID))
+		}
+		if strings.TrimSpace(in.Bot) == "auto" {
+			if err := t.st.UnpinTask(task.ID); err != nil {
+				return fail(err)
+			}
+			return jsonText(map[string]string{"id": task.ID, "bot": "auto"}), task.ID + " 交回 bot 池"
+		}
+		bots, _ := t.st.Bots(t.projectID)
+		botID, name := "", ""
+		for _, b := range bots {
+			if b.ID == in.Bot || b.Name == in.Bot {
+				botID, name = b.ID, b.Name
+			}
+		}
+		if botID == "" {
+			return fail(fmt.Errorf("没有叫 %s 的 bot", in.Bot))
+		}
+		got, err := t.st.ReassignTask(task.ID, botID)
+		if err != nil {
+			return fail(err)
+		}
+		return jsonText(map[string]string{"id": got.ID, "bot": name, "state": got.State}), got.ID + " 改派给 " + name
 	case "task_action":
 		var in struct{ ID, Action, Note string }
 		json.Unmarshal([]byte(args), &in)

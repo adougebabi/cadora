@@ -79,6 +79,8 @@ export interface Bot {
   deleted?: boolean
   /** What the bot is doing right now, in a few words (shown in the activity bar). */
   activity?: string
+  /** Task sizes it takes from the bot pool; empty: any. */
+  levels?: TaskSize[]
 }
 
 export interface Criterion {
@@ -116,6 +118,8 @@ export interface Task {
   queuePos?: number
   /** The task this one is a sub-task of (one level only). */
   parentId?: string
+  /** The task keeps its bot; otherwise the bot pool hands it to whichever suitable bot can run it. */
+  botPinned?: boolean
 }
 
 export type TaskPriority = 'high' | 'medium' | 'low'

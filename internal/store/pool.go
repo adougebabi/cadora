@@ -1,0 +1,259 @@
+package store
+
+import (
+	"database/sql"
+	"fmt"
+	"strings"
+	"time"
+
+	"cadora/internal/model"
+)
+
+// ---------- the bot pool ----------
+//
+// A task that was not given a bot on purpose (not pinned) goes to whichever bot of the right role can
+// run it when it is its turn: the bot takes the task's size (Bot.Levels), and its engine — or its
+// fallback — is usable on the space asking for work. The previous bot comes first (a rework continues
+// its session), then idle bots before busy ones, then the team order.
+
+type poolBot struct {
+	id, name, engine, engineKey, fallback, model string
+}
+
+// runRole is the bot role that does a kind of run.
+func runRole(kind string) string {
+	if kind == "design" {
+		return "design"
+	}
+	return "dev"
+}
+
+// takesLevel: a bot with no levels takes any size.
+func takesLevel(levels []string, size string) bool {
+	if len(levels) == 0 {
+		return true
+	}
+	if size == "" {
+		size = "medium"
+	}
+	return contains(levels, size)
+}
+
+// pickPoolBot returns the bot that should run this task's next run on spaceID, ok=false when no bot of
+// the pool can run it there now.
+func pickPoolBot(tx *sql.Tx, spaceID, projectID, kind, size, previous string) (poolBot, bool) {
+	rows, err := tx.Query(`SELECT id, name, engine, engine_key, fallback_engine, model, levels, status FROM bots
+		WHERE project_id=? AND role=? AND enabled=1 AND deleted=0 ORDER BY position, id`, projectID, runRole(kind))
+	if err != nil {
+		return poolBot{}, false
+	}
+	type row struct {
+		b      poolBot
+		levels []string
+		busy   bool
+	}
+	var all []row
+	for rows.Next() {
+		var r row
+		var levels, status string
+		rows.Scan(&r.b.id, &r.b.name, &r.b.engine, &r.b.engineKey, &r.b.fallback, &r.b.model, &levels, &status)
+		decodeJSON(levels, &r.levels)
+		r.busy = status == "working"
+		all = append(all, r)
+	}
+	rows.Close()
+	usable := func(b poolBot) bool {
+		return (engineUsable(tx, spaceID, b.engineKey) && engineUtilization(tx, spaceID, b.engineKey) < NearlyOutOfQuota) ||
+			(b.fallback != "" && engineUsable(tx, spaceID, b.fallback))
+	}
+	// Three passes: the previous bot, idle bots, busy bots.
+	for pass := 0; pass < 3; pass++ {
+		for _, r := range all {
+			switch pass {
+			case 0:
+				if r.b.id != previous {
+					continue
+				}
+			case 1:
+				if r.b.id == previous || r.busy {
+					continue
+				}
+			case 2:
+				if r.b.id == previous || !r.busy {
+					continue
+				}
+			}
+			if takesLevel(r.levels, size) && usable(r.b) {
+				return r.b, true
+			}
+		}
+	}
+	return poolBot{}, false
+}
+
+// poolChoice explains, for people, which bots could take the task (used when nothing can).
+func poolSummary(tx *sql.Tx, projectID, kind, size string) string {
+	rows, err := tx.Query("SELECT name, levels FROM bots WHERE project_id=? AND role=? AND enabled=1 AND deleted=0 ORDER BY position", projectID, runRole(kind))
+	if err != nil {
+		return ""
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var name, levels string
+		var lv []string
+		rows.Scan(&name, &levels)
+		decodeJSON(levels, &lv)
+		if takesLevel(lv, size) {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return "没有接这个难度的 bot（在 bot 详情里设置它接哪些难度）"
+	}
+	return "能接它的 " + strings.Join(names, "、") + " 现在都用不了（引擎额度用尽或空间上没有）"
+}
+
+// ---------- reassigning ----------
+
+// ReassignTask gives a task to another bot of the right role and pins it there. A queued run moves to
+// the new bot; a running one is stopped and its step queued again for the new bot.
+func (s *Store) ReassignTask(taskID, botID string) (*model.Task, error) {
+	err := s.write([]string{TopicTasks, TopicMessages, TopicBots}, func(tx *sql.Tx) error {
+		now := s.now()
+		t, err := taskTx(tx, taskID)
+		if err != nil {
+			return err
+		}
+		if t.State == "done" || t.State == "canceled" {
+			return fail(409, "STATE", "%s is already finished", taskID)
+		}
+		var role, name, project string
+		var enabled, deleted bool
+		if err := tx.QueryRow("SELECT role, name, project_id, enabled, deleted FROM bots WHERE id=?", botID).Scan(&role, &name, &project, &enabled, &deleted); err != nil {
+			return fail(404, "NOT_FOUND", "bot %s not found", botID)
+		}
+		want := runRole(t.Kind)
+		if project != t.ProjectID || role != want || deleted {
+			return fail(400, "INVALID", "%s 不能接这个任务：要同一项目里的%s bot", name, map[string]string{"dev": "开发", "design": "设计"}[want])
+		}
+		if !enabled {
+			return fail(400, "INVALID", "%s 已停用", name)
+		}
+		var engine string
+		tx.QueryRow("SELECT engine FROM bots WHERE id=?", botID).Scan(&engine)
+		if _, err := tx.Exec("UPDATE tasks SET bot_id=?, bot_pinned=1, updated=? WHERE id=?", botID, now, taskID); err != nil {
+			return err
+		}
+		tx.Exec("UPDATE runs SET bot_id=?, engine=? WHERE task_id=? AND state='queued' AND kind IN ('dev','design')", botID, engine, taskID)
+		var runID, kind string
+		if tx.QueryRow("SELECT id, kind FROM runs WHERE task_id=? AND state='running' AND kind IN ('dev','design')", taskID).Scan(&runID, &kind) == nil {
+			tx.Exec("UPDATE runs SET state='canceled', ended=?, summary='改派给 '||?, cancel=1 WHERE id=?", now, name, runID)
+			tx.Exec("UPDATE bots SET status='idle', activity='', current_task_id='' WHERE current_task_id=?", taskID)
+			if err := queueRun(tx, now, taskID, kind, botID, 1); err != nil {
+				return err
+			}
+			state := map[string]string{"dev": "ready", "design": "designing"}[kind]
+			tx.Exec("UPDATE tasks SET state=? WHERE id=?", state, taskID)
+		}
+		_, err = insertMessage(tx, now, "group:"+t.ProjectID, "system", "event", map[string]any{"text": fmt.Sprintf("%s 改派给 %s", taskID, name)})
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.Task(taskID)
+}
+
+// ---------- engines that keep failing ----------
+
+// QuickFailure: an agent run that failed this soon, having changed nothing, says more about the engine
+// (out of quota, signed out, misconfigured) than about the task.
+const QuickFailure = 3 * time.Minute
+
+// EngineFailsToPause: this many quick failures in a row pause the engine on that space for a while, as
+// if it were out of quota; the pause doubles each time it trips again (up to EnginePauseMax).
+const (
+	EngineFailsToPause = 2
+	EnginePauseFirst   = 30 * time.Minute
+	EnginePauseMax     = 4 * time.Hour
+)
+
+// noteEngineResult counts quick failures per engine and space. It returns a reason when the engine was
+// just paused ("" otherwise). A run that got anywhere resets the count.
+func (s *Store) noteEngineResult(tx *sql.Tx, spaceID, engine string, quick bool, summary string) string {
+	if !quick {
+		tx.Exec("UPDATE engine_accounts SET fails=0 WHERE space_id=? AND engine=?", spaceID, engine)
+		return ""
+	}
+	tx.Exec("UPDATE engine_accounts SET fails=fails+1 WHERE space_id=? AND engine=?", spaceID, engine)
+	var fails int
+	if tx.QueryRow("SELECT fails FROM engine_accounts WHERE space_id=? AND engine=?", spaceID, engine).Scan(&fails) != nil || fails < EngineFailsToPause {
+		return ""
+	}
+	pause := EnginePauseFirst
+	for n := fails - EngineFailsToPause; n > 0 && pause < EnginePauseMax; n-- {
+		pause *= 2
+	}
+	pause = min(pause, EnginePauseMax)
+	until := s.now() + pause.Milliseconds()
+	tx.Exec("UPDATE engine_accounts SET state='limited', limited_until=? WHERE space_id=? AND engine=?", until, spaceID, engine)
+	return fmt.Sprintf("%s 连续 %d 次很快就失败（%s），先停用到 %s，期间改用其他 bot 或备用引擎", engine, fails, truncate(summary, 60), s.clock(until))
+}
+
+func taskPinned(tx *sql.Tx, taskID string) bool {
+	var pinned bool
+	tx.QueryRow("SELECT bot_pinned FROM tasks WHERE id=?", taskID).Scan(&pinned)
+	return pinned
+}
+
+// poolHasOther reports whether another bot of the pool (on another engine than the one that just ran
+// out) could take a task of this kind and size on some space now.
+func poolHasOther(tx *sql.Tx, projectID, kind, size, exhaustedEngine string) bool {
+	rows, err := tx.Query("SELECT engine_key, fallback_engine, levels FROM bots WHERE project_id=? AND role=? AND enabled=1 AND deleted=0", projectID, runRole(kind))
+	if err != nil {
+		return false
+	}
+	type b struct {
+		key, fallback string
+		levels        []string
+	}
+	var list []b
+	for rows.Next() {
+		var x b
+		var levels string
+		rows.Scan(&x.key, &x.fallback, &levels)
+		decodeJSON(levels, &x.levels)
+		list = append(list, x)
+	}
+	rows.Close()
+	ok := func(key string) bool {
+		if key == "" || engineLabel(key) == exhaustedEngine {
+			return false
+		}
+		var n int
+		tx.QueryRow("SELECT COUNT(*) FROM engine_accounts WHERE engine=? AND state='ok'", engineLabel(key)).Scan(&n)
+		return n > 0
+	}
+	for _, x := range list {
+		if takesLevel(x.levels, size) && (ok(x.key) || ok(x.fallback)) {
+			return true
+		}
+	}
+	return false
+}
+
+// UnpinTask hands a task back to the bot pool: its next run goes to whichever suitable bot can take it.
+func (s *Store) UnpinTask(taskID string) error {
+	return s.write([]string{TopicTasks, TopicMessages}, func(tx *sql.Tx) error {
+		t, err := taskTx(tx, taskID)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec("UPDATE tasks SET bot_pinned=0, updated=? WHERE id=?", s.now(), taskID); err != nil {
+			return err
+		}
+		_, err = insertMessage(tx, s.now(), "group:"+t.ProjectID, "system", "event", map[string]any{"text": taskID + " 交给 bot 池：轮到它时由能接的 bot 来做"})
+		return err
+	})
+}

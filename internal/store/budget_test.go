@@ -51,7 +51,7 @@ func TestDailyBudgetPausesAgentWorkUntilTomorrow(t *testing.T) {
 }
 
 func TestTaskRunCapBecomesDecision(t *testing.T) {
-	s, _, sp, _ := spaceSetup(t)
+	s, c, sp, _ := spaceSetup(t)
 	s.AssignSpace("demo", sp)
 	s.SaveSettings("demo", json.RawMessage(`{"taskMaxRuns":2,"reworkCap":10}`))
 	task, _ := s.CreateTask("demo", store.NewTask{Title: "A", Bot: "demo-dev-1"})
@@ -60,6 +60,7 @@ func TestTaskRunCapBecomesDecision(t *testing.T) {
 		if dev == nil {
 			t.Fatalf("run %d should start", i+1)
 		}
+		c.add(10 * time.Minute) // real work that failed, not an engine failing at once (see TestEngineThatKeepsFailingIsPaused)
 		s.FinishRun(sp, dev.RunID, store.RunResult{Outcome: "failed", Summary: "broke"})
 	}
 	if next, _ := s.NextRun(sp); next != nil {

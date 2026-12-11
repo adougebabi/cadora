@@ -232,6 +232,11 @@ export function useTaskAction() {
   return useMutation({ mutationFn: (v: { taskId: string; action: string }) => api.act(v.taskId, v.action), onSuccess: done })
 }
 
+export function useReassignTask() {
+  const done = useInvalidateAll()
+  return useMutation({ mutationFn: (v: { taskId: string; botId: string }) => api.reassignTask(v.taskId, v.botId), onSuccess: done })
+}
+
 export function useDecide() {
   const done = useInvalidateAll()
   return useMutation({ mutationFn: (v: { decisionId: string; optionId: string }) => api.decide(v.decisionId, v.optionId), onSuccess: done })
@@ -301,7 +306,7 @@ export function useMoveTask(projectId: string) {
 export function useUpdateBot() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (v: { id: string; patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine' | 'engineKey'>> }) => api.updateBot(v.id, v.patch),
+    mutationFn: (v: { id: string; patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine' | 'engineKey' | 'levels'>> }) => api.updateBot(v.id, v.patch),
     onMutate: async (v) => {
       await qc.cancelQueries({ queryKey: ['bots'] })
       const prev = qc.getQueriesData<Bot[]>({ queryKey: ['bots'] })
