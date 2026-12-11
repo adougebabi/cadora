@@ -467,6 +467,17 @@ export interface Spend {
   budget: number
 }
 
+export interface OverviewData {
+  spaces: Space[]
+  tasks: Task[]
+  spend: Spend
+  inbox: InboxItem[]
+}
+
+export interface Overview {
+  segments: { [K in keyof OverviewData]: { data: OverviewData[K] | null; error?: { code: string } } }
+}
+
 // ---------- knowledge (.cadora/ in the repository) ----------
 export type KnowledgeGroup = 'direction' | 'spec' | 'design' | 'decision' | 'rule'
 

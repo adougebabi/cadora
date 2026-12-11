@@ -1,14 +1,15 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useRouterState } from '@tanstack/react-router'
+import { Link, useParams, useRouterState } from '@tanstack/react-router'
 import { Group, Panel, Separator } from 'react-resizable-panels'
-import { FolderPlus, Inbox, MessageCircle, Server, Settings } from 'lucide-react'
+import { FolderPlus, Inbox, MessageCircle, Server, Settings, TriangleAlert } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { EmptyState, ListSkeleton, ErrorState, TimeAgo } from '@/components/common'
 import { BotAvatar } from '@/components/bot/avatar'
 import { BotSheet, MemberSheet } from '@/components/bot'
 import { moodOf } from '@/components/chat'
-import { useAllBots, useConversations } from '@/lib/queries'
+import { useAllBots, useConversations, useProjects } from '@/lib/queries'
+import { OverviewContext, useOverview } from '@/lib/overview'
 import type { Bot, Conversation } from '@/lib/types'
 
 function useIsDesktop() {
@@ -31,8 +32,42 @@ const tabs = [
 ] as const
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const desktop = useIsDesktop()
   const path = useRouterState({ select: (s) => s.location.pathname })
+  const routeProject = useParams({ strict: false, select: (params) => params.pid })
+  // Inbox and spaces are global segments. Any existing project can supply them.
+  const needsGlobalSegments = path === '/inbox' || path === '/spaces'
+  const projects = useProjects(needsGlobalSegments)
+  const projectId = routeProject ?? (needsGlobalSegments ? projects.data?.[0]?.id : undefined)
+  const query = useOverview(projectId)
+  return (
+    <OverviewContext.Provider value={{ projectId, waitingForProject: needsGlobalSegments && projects.isPending, query }}>
+      <ShellLayout path={path}>
+        <OverviewNotice failed={!!projectId && !!query.data?.failures} />
+        {children}
+      </ShellLayout>
+    </OverviewContext.Provider>
+  )
+}
+
+function OverviewNotice({ failed }: { failed: boolean }) {
+  const { t } = useTranslation()
+  return (
+    <div role="status">
+      {failed && (
+        <div className="mx-3 my-2 flex items-start gap-2 rounded-md bg-warning/10 px-3 py-2.5 text-[13px] text-foreground">
+          <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+          <div>
+            <p>{t('state.errorDetail')}</p>
+            <p className="text-muted-foreground">{t('state.overviewRetry')}</p>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ShellLayout({ path, children }: { path: string; children: ReactNode }) {
+  const desktop = useIsDesktop()
   const topLevel = tabs.some((t) => t.to === path)
 
   if (desktop) {
