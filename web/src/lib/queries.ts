@@ -153,5 +153,5 @@ export function useSaveSettings(projectId: string) {
 
 export function useUpdateBot() {
   const done = useInvalidateAll()
-  return useMutation({ mutationFn: (v: { id: string; patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine'>> }) => api.updateBot(v.id, v.patch), onSuccess: done })
+  return useMutation({ mutationFn: (v: { id: string; patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine' | 'engineKey'>> }) => api.updateBot(v.id, v.patch), onSuccess: done })
 }

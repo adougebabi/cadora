@@ -47,6 +47,22 @@ func (s *Store) customEngine(key string) (engine.CustomDef, bool) {
 	return engine.CustomDef{}, false
 }
 
+// knownEngine: a built-in engine, one defined in Settings, or a plugin engine some space reports.
+func (s *Store) knownEngine(key string) bool {
+	if key == "" {
+		return false
+	}
+	if engineLabel(key) != key {
+		return true
+	}
+	if _, ok := s.customEngine(key); ok {
+		return true
+	}
+	var n int
+	s.db.QueryRow("SELECT COUNT(*) FROM engine_accounts WHERE engine=?", key).Scan(&n)
+	return n > 0
+}
+
 // CustomEngines lists the engines defined in the app, by key.
 func (s *Store) CustomEngines() []engine.CustomDef {
 	out := customEnginesTx(s.db)
@@ -84,7 +100,7 @@ func (s *Store) SaveCustomEngine(d engine.CustomDef) (engine.CustomDef, error) {
 func (s *Store) DeleteCustomEngine(key string) error {
 	return s.write([]string{TopicSpaces}, func(tx *sql.Tx) error {
 		var names []string
-		rows, err := tx.Query("SELECT name FROM bots WHERE engine_key=? OR fallback_engine=?", key, key)
+		rows, err := tx.Query("SELECT name FROM bots WHERE deleted=0 AND (engine_key=? OR fallback_engine=?)", key, key)
 		if err != nil {
 			return err
 		}
