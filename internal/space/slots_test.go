@@ -68,9 +68,11 @@ func TestSlotsFromTheApp(t *testing.T) {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	node := &space.Node{Dir: nodeDir, Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)}
-	go node.Run(ctx)
+	stopped := make(chan struct{})
+	go func() { node.Run(ctx); close(stopped) }()
+	// Stop the node and let its runs and cleanup finish before the temp dir goes away.
+	defer func() { cancel(); <-stopped }()
 
 	running := func() int {
 		list, _ := st.Spaces()

@@ -8,6 +8,7 @@ import { EmptyState, ListSkeleton, PageHeader, Pill, QueryView, Section, StatusD
 import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useSpaces } from '@/lib/queries'
 import { spaceStateTone } from '@/lib/status'
 import type { Space } from '@/lib/types'
+import { formatBytes } from '@/lib/utils'
 
 
 export default function SpacesPage() {
@@ -92,6 +93,10 @@ function SpaceCard({ space }: { space: Space }) {
             {space.labels.map((l) => <span key={l} className="rounded-sm border px-1.5 py-0.5 font-mono text-xs">{l}</span>)}
           </dd>
         </div>}
+        <div className="flex gap-3">
+          <dt className="w-14 shrink-0 text-muted-foreground">{t('spaces.disk')}</dt>
+          <dd className="tabular-nums">{t('spaces.diskUsage', { work: formatBytes(space.workBytes), repos: formatBytes(space.repoBytes) })}</dd>
+        </div>
         <div className="flex gap-3">
           <dt className="w-14 shrink-0 text-muted-foreground">{t('spaces.projects')}</dt>
           <dd>{space.projects.length ? space.projects.map((id) => projects.data?.find((p) => p.id === id)?.name ?? id).join('、') : '—'}</dd>

@@ -208,6 +208,7 @@ func (s *Store) Spaces() ([]model.Space, error) {
 		sp.MaxSlots, sp.RecommendedSlots = SlotLimits(det)
 		sp.Labels, sp.Engines, sp.Projects = []string{}, []model.EngineState{}, []string{}
 		decodeJSON(labels, &sp.Labels)
+		sp.WorkBytes, sp.RepoBytes = det.WorkBytes, det.RepoBytes
 		out = append(out, sp)
 	}
 	rows.Close()

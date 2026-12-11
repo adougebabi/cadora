@@ -224,7 +224,7 @@ queued → assigned(space) → running → succeeded | failed | lost | suspended
 
 | 请求 | 作用 |
 |---|---|
-| `POST /space/v1/hello` | 上报版本、探测结果（CPU、内存、docker、浏览器、CLI 是否已登录）、当前还在跑的运行。返回配置、需要杀掉的运行 |
+| `POST /space/v1/hello` | 上报版本、探测结果（CPU、内存、docker、浏览器、CLI 是否已登录，工作目录和仓库缓存的磁盘占用）、当前还在跑的运行、留着的工作目录。返回配置、需要杀掉的运行、可以删掉的工作目录（任务完成或取消的全部运行；进行中的任务除最近一次以外的运行）。空间另外删掉超过 7 天的工作目录，删后在仓库缓存上 `git worktree prune` |
 | `POST /space/v1/next` | 长轮询 30 秒，返回一个运行的完整说明（见下），或者 204 表示暂时没有 |
 | `POST /space/v1/runs/{id}/events` | 批量上报日志片段、进度、用量，以及引擎事件（比如额度用尽）。返回 `{cancel: bool}` |
 | `PUT  /space/v1/runs/{id}/artifacts/{name}` | 上传产物：截图、原型、报告 |

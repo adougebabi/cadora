@@ -82,11 +82,17 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 			Version  string         `json:"version"`
 			Detected store.Detected `json:"detected"`
 			Running  []string       `json:"running"`
+			Work     []string       `json:"work"` // worktree directories the space keeps
 		}
-		if err := decode(r, &in, 64<<10); err != nil {
+		if err := decode(r, &in, 256<<10); err != nil {
 			return nil, err
 		}
-		return s.Store.Hello(id, in.Version, in.Detected, in.Running)
+		reply, err := s.Store.Hello(id, in.Version, in.Detected, in.Running)
+		if err != nil {
+			return reply, err
+		}
+		reply.Clean, err = s.Store.StaleWork(in.Work)
+		return reply, err
 	}))
 	mux.Handle("POST /space/v1/projects/{p}/checks", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
 		var in struct {

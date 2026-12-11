@@ -129,6 +129,8 @@ type Space struct {
 	RecommendedSlots int           `json:"recommendedSlots"`
 	CPU              string        `json:"cpu"`
 	Memory           string        `json:"memory"`
+	WorkBytes        int64         `json:"workBytes"` // disk used by run worktrees
+	RepoBytes        int64         `json:"repoBytes"` // disk used by repository caches
 	Engines          []EngineState `json:"engines"`
 	Projects         []string      `json:"projects"`
 }
