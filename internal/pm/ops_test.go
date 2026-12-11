@@ -1,0 +1,121 @@
+package pm
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"cadora/internal/store"
+)
+
+func opsSetup(t *testing.T) (*store.Store, string) {
+	t.Helper()
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	st.DataDir = t.TempDir()
+	if _, err := st.CreateProject("demo", "Demo", "file:///tmp/none.git", "main"); err != nil {
+		t.Fatal(err)
+	}
+	code, _ := st.CreateInvite()
+	sp, _, err := st.JoinSpace(code, "box", 1, nil, store.Detected{OS: "linux", CPUs: 4, MemoryM: 8192, Engines: []string{"claude"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.AssignSpace("demo", sp)
+	return st, sp
+}
+
+func call(t *testing.T, tl *tools, name string, args any) map[string]any {
+	t.Helper()
+	raw, _ := json.Marshal(args)
+	out, _ := tl.run(name, string(raw))
+	var res map[string]any
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		t.Fatalf("%s: %s", name, out)
+	}
+	return res
+}
+
+// Asked to redo something, PM used to create the task again; a near-identical open task is now refused
+// and PM is pointed at task_action.
+func TestCreateTasksRefusesDuplicates(t *testing.T) {
+	st, _ := opsSetup(t)
+	tl := toolset(st, "demo", "")
+	first := call(t, tl, "create_tasks", map[string]any{"tasks": []map[string]any{{"title": "设置页加暗色模式", "criteria": []string{"当切换时，应变暗"}}}})
+	if n := len(first["created"].([]any)); n != 1 {
+		t.Fatalf("first: %v", first)
+	}
+	again := call(t, tl, "create_tasks", map[string]any{"tasks": []map[string]any{
+		{"title": "设置页 加暗色模式。", "criteria": []string{"当切换时，应变暗"}},
+		{"title": "首页加载慢", "criteria": []string{"当打开时，应在 1 秒内显示"}},
+	}})
+	if again["notCreated"] == nil || !strings.Contains(again["notCreatedWhy"].(string), "task_action") {
+		t.Fatalf("duplicate not refused: %v", again)
+	}
+	if n := len(again["created"].([]any)); n != 1 {
+		t.Fatalf("the different task should still be created: %v", again)
+	}
+	forced := call(t, tl, "create_tasks", map[string]any{"tasks": []map[string]any{{"title": "设置页加暗色模式", "criteria": []string{"当切换时，应变暗"}, "duplicate_ok": true}}})
+	if n := len(forced["created"].([]any)); n != 1 {
+		t.Fatalf("duplicate_ok: %v", forced)
+	}
+}
+
+func TestSimilarTitles(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		same bool
+	}{
+		{"收藏夹空状态", "收藏夹 空状态", true},
+		{"设计：收藏夹空状态页", "收藏夹空状态页", true},
+		{"换装接口偶发超时", "换装接口偶发超时排查", true},
+		{"设置页加暗色模式", "首页加载慢", false},
+		{"空间页显示槽位", "空间页显示磁盘占用", false},
+	} {
+		if got := dice(normTitle(c.a), normTitle(c.b)) >= 0.8 || strings.Contains(normTitle(c.a), normTitle(c.b)) || strings.Contains(normTitle(c.b), normTitle(c.a)); got != c.same {
+			t.Errorf("%q vs %q: similar=%v", c.a, c.b, got)
+		}
+	}
+}
+
+// PM can look into the project and act on an existing task instead of only creating new ones.
+func TestStatusRunsAndTaskAction(t *testing.T) {
+	st, sp := opsSetup(t)
+	tl := toolset(st, "demo", "")
+	task, _ := st.CreateTask("demo", store.NewTask{Title: "A", Bot: "demo-dev-1"})
+	run, _ := st.NextRun(sp)
+	st.RunEvents(sp, run.RunID, []store.RunEvent{{Kind: "log", Text: "→ 运行 go test ./..."}, {Kind: "log", Text: "FAIL: TestX"}})
+	st.FinishRun(sp, run.RunID, store.RunResult{Outcome: "failed", Summary: "测试没过"})
+
+	status := call(t, tl, "project_status", nil)
+	raw, _ := json.Marshal(status)
+	for _, want := range []string{`"spaces"`, `"box"`, `"waitingOnPerson"`, `"recentProblems"`, "测试没过"} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("status lacks %s: %s", want, raw)
+		}
+	}
+
+	runs := call(t, tl, "task_runs", map[string]any{"id": task.ID})
+	if log, _ := json.Marshal(runs["latestLog"]); !strings.Contains(string(log), "FAIL: TestX") {
+		t.Fatalf("task_runs: %v", runs)
+	}
+
+	paused := call(t, tl, "task_action", map[string]any{"id": task.ID, "action": "pause"})
+	if paused["state"] != "paused" {
+		t.Fatalf("pause: %v", paused)
+	}
+	resumed := call(t, tl, "task_action", map[string]any{"id": task.ID, "action": "resume", "note": "先只改后端"})
+	if resumed["state"] != "ready" {
+		t.Fatalf("resume: %v", resumed)
+	}
+	next, _ := st.NextRun(sp)
+	if next == nil || next.TaskID != task.ID || !strings.Contains(next.Brief, "先只改后端") {
+		t.Fatalf("the note does not reach the next run: %+v", next)
+	}
+	if bad := call(t, tl, "task_action", map[string]any{"id": task.ID, "action": "merge"}); bad["error"] == nil {
+		t.Fatal("unknown action accepted")
+	}
+}
