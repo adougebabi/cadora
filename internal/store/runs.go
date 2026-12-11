@@ -215,7 +215,7 @@ func syncEngines(tx *sql.Tx, spaceID string, det Detected, now int64) error {
 	for _, e := range det.Engines {
 		have[e] = true
 	}
-	keys := []string{"claude", "codex", "opencode", "script"}
+	keys := append([]string{}, engine.BuiltinKeys...)
 	for _, d := range customEnginesTx(tx) {
 		keys = append(keys, d.Key) // defined in the app: missing until the space reports it
 	}
@@ -250,6 +250,8 @@ func engineLabel(key string) string {
 		return "Codex"
 	case "opencode":
 		return "OpenCode"
+	case "antigravity":
+		return "Antigravity"
 	case "script":
 		return "脚本"
 	}

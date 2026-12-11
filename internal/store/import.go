@@ -150,6 +150,8 @@ func engineKeyOf(label string) string {
 		return "codex"
 	case "OpenCode":
 		return "opencode"
+	case "Antigravity":
+		return "antigravity"
 	}
 	return ""
 }

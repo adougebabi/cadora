@@ -57,7 +57,8 @@ type codexParser struct {
 
 func quotaText(s string) bool {
 	s = strings.ToLower(s)
-	return strings.Contains(s, "usage limit") || strings.Contains(s, "rate limit") || strings.Contains(s, "quota")
+	return strings.Contains(s, "usage limit") || strings.Contains(s, "rate limit") || strings.Contains(s, "quota") ||
+		strings.Contains(s, "resource exhausted") || strings.Contains(s, "resource_exhausted")
 }
 
 func (p *codexParser) line(raw string) {

@@ -155,7 +155,7 @@ func (s *Store) Engines() ([]EngineChoice, error) {
 		index[c.Key] = len(out)
 		out = append(out, c)
 	}
-	for _, k := range []string{"claude", "codex", "opencode", "script"} {
+	for _, k := range engine.BuiltinKeys {
 		add(EngineChoice{Key: k, Label: engineLabel(k), Builtin: true})
 	}
 	for _, d := range s.CustomEngines() {
@@ -168,7 +168,7 @@ func (s *Store) Engines() ([]EngineChoice, error) {
 	}
 	defer rows.Close()
 	labelKey := map[string]string{}
-	for _, k := range []string{"claude", "codex", "opencode", "script"} {
+	for _, k := range engine.BuiltinKeys {
 		labelKey[engineLabel(k)] = k
 	}
 	for rows.Next() {
