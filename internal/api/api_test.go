@@ -187,3 +187,39 @@ func TestPrototypeIsSandboxed(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectDesignModeSettingsAndDocsAPI(t *testing.T) {
+	c := setup(t)
+	c.login()
+
+	// Seeded projects have prototype (cc) and off (ael).
+	code, cc, _ := c.do("GET", "/api/v1/projects/cc", "")
+	if code != 200 || cc["settings"].(map[string]any)["designMode"] != "prototype" {
+		t.Fatalf("cc initial settings = %d %v", code, cc)
+	}
+	code, ael, _ := c.do("GET", "/api/v1/projects/ael", "")
+	if code != 200 || ael["settings"].(map[string]any)["designMode"] != "off" {
+		t.Fatalf("ael initial settings = %d %v", code, ael)
+	}
+
+	// Switch across all three modes and verify GET returns the saved mode (C2).
+	for _, mode := range []string{"code", "off", "prototype"} {
+		code, saved, _ := c.do("PATCH", "/api/v1/projects/cc/settings", `{"designMode":"`+mode+`"}`)
+		if code != 200 || saved["settings"].(map[string]any)["designMode"] != mode {
+			t.Fatalf("PATCH designMode=%s: %d %v", mode, code, saved)
+		}
+		code, fetched, _ := c.do("GET", "/api/v1/projects/cc", "")
+		if code != 200 || fetched["settings"].(map[string]any)["designMode"] != mode {
+			t.Fatalf("GET after designMode=%s: %d %v", mode, code, fetched)
+		}
+	}
+	if code, _, _ := c.do("PATCH", "/api/v1/projects/cc/settings", `{"designMode":"invalid"}`); code != 400 {
+		t.Fatalf("invalid designMode status = %d, want 400", code)
+	}
+
+	// Docs endpoint includes recipePath and previewService (C4).
+	code, docs, _ := c.do("GET", "/api/v1/projects/cc/docs", "")
+	if code != 200 || docs["recipePath"] != ".cadora/recipes/verify.yaml" || docs["previewService"] != false {
+		t.Fatalf("docs = %d %v", code, docs)
+	}
+}

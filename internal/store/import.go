@@ -39,6 +39,7 @@ func (s *Store) Import(d ImportData) error {
 	return s.write([]string{TopicProjects, TopicBots, TopicTasks, TopicMessages, TopicInbox, TopicSpaces}, func(tx *sql.Tx) error {
 		now := s.now()
 		for _, p := range d.Projects {
+			p.Settings.DesignMode = p.Settings.EffectiveDesignMode()
 			if _, err := tx.Exec("INSERT INTO projects(id,name,repo,target_branch,settings,created) VALUES(?,?,?,?,?,?)", p.ID, p.Name, p.Repo, p.TargetBranch, encodeJSON(p.Settings), now); err != nil {
 				return err
 			}

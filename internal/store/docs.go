@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"cadora/internal/flow"
 	"cadora/internal/knowledge"
 )
 
@@ -17,6 +18,8 @@ type RepoFacts struct {
 	Empty          bool   `json:"empty,omitempty"`          // the repository has no branches yet
 	ClaudeMD       bool   `json:"claudeMd"`                 // CLAUDE.md (or .claude/CLAUDE.md)
 	Direction      bool   `json:"direction"`                // .cadora/direction.md
+	VerifyRecipe   bool   `json:"verifyRecipe,omitempty"`   // .cadora/recipes/verify.yaml exists
+	PreviewService bool   `json:"previewService,omitempty"` // .cadora/recipes/verify.yaml defines a service with start
 	Node           bool   `json:"node,omitempty"`           // package.json at the root
 	PackageManager string `json:"packageManager,omitempty"` // npm, pnpm, yarn, bun
 	Lockfile       string `json:"lockfile,omitempty"`       // the lockfile that told, if any
@@ -121,6 +124,9 @@ type DocsCheck struct {
 	At             int64    `json:"at,omitempty"`
 	ClaudeMD       bool     `json:"claudeMd"`
 	Direction      bool     `json:"direction"`
+	VerifyRecipe   bool     `json:"verifyRecipe"`
+	PreviewService bool     `json:"previewService"`
+	RecipePath     string   `json:"recipePath"`
 	Node           bool     `json:"node"`
 	PackageManager string   `json:"packageManager,omitempty"`
 	Lockfile       string   `json:"lockfile,omitempty"`
@@ -183,7 +189,7 @@ func (s *Store) DocsCheck(projectID string) (*DocsCheck, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &DocsCheck{Target: p.TargetBranch, Reads: []string{}}
+	out := &DocsCheck{Target: p.TargetBranch, RecipePath: flow.RecipePath, Reads: []string{}}
 	switch {
 	case len(projectSpaces(s.db, projectID, p.Settings)) == 0:
 		out.State = "none"
@@ -201,6 +207,7 @@ func (s *Store) DocsCheck(projectID string) (*DocsCheck, error) {
 	}
 	out.SpaceName, out.At = space, at
 	out.ClaudeMD, out.Direction, out.Node = f.ClaudeMD, f.Direction, f.Node
+	out.VerifyRecipe, out.PreviewService = f.VerifyRecipe, f.PreviewService
 	out.PackageManager, out.Lockfile = f.PackageManager, f.Lockfile
 	out.Reads = f.Reads()
 	if out.State == "pending" {

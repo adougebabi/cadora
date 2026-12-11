@@ -406,6 +406,19 @@
 - **流式**：块按位置作 key 并 `memo`，流式时只重渲染最后一块；未闭合的代码块直接按代码块显示，最后一块未闭合的 `**` / `` ` `` 先按闭合渲染，避免符号闪现再跳变（U-40 的跟底由列表 ResizeObserver 负责）。
 - **禁止**：引用块用左侧彩色竖条（A-02，改用 `bg-muted` 面差）；气泡内代码块/表格再加边框阴影（U-06）。
 
+### C-15 带说明的单选组（Radio Group）
+
+- **推荐控件**：`@/components/ui/radio-group` 的 `RadioGroup` + `RadioGroupItem`（基于已安装的 `@base-ui/react/radio-group` 与 `@base-ui/react/radio`，不新增依赖），自带 `role="radiogroup"` / `role="radio"` 与 Roving Tabindex（U-72）。
+- **场景 → 选择**
+  - 2–5 个互斥选项，且每项需要附一句适用说明（如项目设置里的「设计方式」三选一）→ 纵向单选列表，每项用 `<label>` 包裹单选圆点、标题与说明；最小高度 ≥ 44px（U-39），文字可随 200% 字号自由折行（U-20）。
+  - 单选组位于已有边框的设置卡片（`rounded-xl border bg-card`）内 → 遵守 U-06（卡片最多嵌套一层）与 U-05（同心圆角），选项间用统一间距（`space-y-1`）与圆角柔底（`rounded-lg`，选中态 `bg-muted`）区分，不给单个选项加边框/阴影，不加逐项分割线（U-02），不用左侧彩色竖条（A-02）。
+  - 选中某项后需要补充前置条件提醒（如缺预览服务）→ 在组内紧邻处用 `bg-muted rounded-md px-3 py-2.5` 提示块 + 16px 图标（警示用 `TriangleAlert` + `text-warning`，U-34），不另开带边框卡片、不加彩色边框；文件路径用行内 `font-mono text-xs rounded-sm px-1 select-text` 方便复制。
+  - 即时生效的设置项 → 切换即保存并乐观更新（P-07），成功 Toast 回执（C-08），失败回滚并说明原因与下一步（A-09）。
+- **禁止**
+  - 禁止把带说明的多行选项塞进 `Segmented`（C-11 只用于短词单行）。
+  - 禁止在卡片内再给单选项套带边框的子卡片（U-06），或用左侧彩色竖条标选中态（A-02）。
+  - 禁止用 `<div onClick>` 冒充单选项（U-25），禁止缺失焦点环或方向键切换（U-71、U-72）。
+
 ---
 
 ## 5. 细节打磨（P）：适用规则与适用性判定
@@ -610,6 +623,7 @@
 - **C-12** · [人工] 只读徽标（`Badge`/`Pill`/`StatusDot`）无悬停态和点击行为。
 - **C-13** · [人工] 新增详情展示方式与 C-13 的场景对应（连续切换用分栏、偶尔查看用 Sheet、长表单用整页）。
 - **C-14** · [命令] `VITE_DATA=mock pnpm --dir web build && pnpm --dir web preview --port 4917` 后运行 `node web/e2e/t12-markdown.mjs http://localhost:4917 <out-dir>` → 通过：输出 `all checks passed`；另 `grep -rn dangerouslySetInnerHTML web/src` 无输出。
+- **C-15** · [人工] 带说明的单选组使用 `RadioGroup` + `RadioGroupItem`，卡片内无子卡片边框和左侧竖条，键盘 Tab 只停一次、方向键切换并带可见焦点环，触控高度 ≥ 44px；条件提醒使用 `bg-muted rounded-md` 提示块 + 图标 + 可选复制的路径文本。
 
 ### 7.4 细节打磨
 

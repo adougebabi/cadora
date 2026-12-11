@@ -2,8 +2,9 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Bot as BotIcon, ChevronRight, CircleX, ClipboardCheck, GitBranch, Info, Loader2, Minus, MoreHorizontal, Plus, Server } from 'lucide-react'
+import { Bot as BotIcon, ChevronRight, CircleX, ClipboardCheck, GitBranch, Info, Loader2, Minus, MoreHorizontal, Plus, Server, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Switch } from '@/components/ui/switch'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -13,8 +14,9 @@ import { AddBotSheet } from '@/components/bot/add-bot'
 import { DeleteBotDialog, Note, useBotWork, useDeleteFlow } from '@/components/bot/delete-bot'
 import { moodOf } from '@/components/chat'
 import { useUi } from '@/store/ui'
-import { useBranches, useProject, useSaveSettings, useSetTargetBranch, useSpaces, useSpend, useTasks, useTeam, useUpdateBot } from '@/lib/queries'
-import type { Bot, Project, ProjectSettings } from '@/lib/types'
+import { useBranches, useDocsCheck, useProject, useSaveSettings, useSetTargetBranch, useSpaces, useSpend, useTasks, useTeam, useUpdateBot } from '@/lib/queries'
+import { cn } from '@/lib/utils'
+import type { Bot, DesignMode, Project, ProjectSettings } from '@/lib/types'
 
 export default function ProjectSettingsPage() {
   const { t } = useTranslation()
@@ -73,7 +75,11 @@ function SettingsBody({ project }: { project: Project }) {
   const save = useSaveSettings(project.id)
   const [adding, setAdding] = useState(false)
   const s = project.settings
-  const set = (patch: Partial<ProjectSettings>) => save.mutate(patch, { onSuccess: () => toast(t('settings.saved')) })
+  const set = (patch: Partial<ProjectSettings>) =>
+    save.mutate(patch, {
+      onSuccess: () => toast(t('settings.saved')),
+      onError: () => toast.error(t('settings.saveFailed')),
+    })
   const spaceName = (id: string) => spaces.data?.find((x) => x.id === id)?.name ?? id
   const toggleSpace = (key: 'devSpaces' | 'verifySpaces', id: string) =>
     set({ [key]: s[key].includes(id) ? s[key].filter((x) => x !== id) : [...s[key], id] })
@@ -143,9 +149,7 @@ function SettingsBody({ project }: { project: Project }) {
 
       <Section title={t('settings.flow')}>
         <div className="rounded-xl border bg-card p-1">
-          <Row label={t('settings.designStage')} hint={t('settings.designStageHint')}>
-            <Switch checked={s.designStage} aria-label={t('settings.designStage')} onCheckedChange={(v) => set({ designStage: v })} />
-          </Row>
+          <DesignModeField projectId={project.id} value={s.designMode} onChange={(designMode) => set({ designMode })} />
           <Row label={t('settings.mergeMode')}>
             <Segmented label={t('settings.mergeMode')} value={s.mergeMode} onChange={(v) => set({ mergeMode: v })} options={[{ value: 'pr', label: t('settings.mergePr') }, { value: 'direct', label: t('settings.mergeDirect') }]} />
           </Row>
@@ -179,6 +183,61 @@ function SettingsBody({ project }: { project: Project }) {
   )
 }
 
+const DESIGN_MODES: readonly { value: DesignMode; labelKey: string; hintKey: string }[] = [
+  { value: 'code', labelKey: 'settings.designModeCode', hintKey: 'settings.designModeCodeHint' },
+  { value: 'prototype', labelKey: 'settings.designModePrototype', hintKey: 'settings.designModePrototypeHint' },
+  { value: 'off', labelKey: 'settings.designModeOff', hintKey: 'settings.designModeOffHint' },
+]
+
+function DesignModeField({ projectId, value, onChange }: { projectId: string; value: DesignMode; onChange: (v: DesignMode) => void }) {
+  const { t } = useTranslation()
+  const docs = useDocsCheck(projectId)
+  const needPreview = value === 'code' && docs.data !== undefined && !docs.data.previewService
+  const recipePath = docs.data?.recipePath || '.cadora/recipes/verify.yaml'
+
+  return (
+    <div className="space-y-2 p-3">
+      <p id="design-mode-label" className="text-[15px]">{t('settings.designMode')}</p>
+      <RadioGroup
+        value={value}
+        onValueChange={(v) => {
+          if (v === 'code' || v === 'prototype' || v === 'off') onChange(v)
+        }}
+        aria-labelledby="design-mode-label"
+        className="gap-1"
+      >
+        {DESIGN_MODES.map((opt) => {
+          const active = value === opt.value
+          return (
+            <label
+              key={opt.value}
+              className={cn(
+                'flex min-h-11 items-start gap-3 rounded-lg px-3 py-2.5 transition-colors has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50',
+                active ? 'bg-muted' : 'hover:bg-accent/60',
+              )}
+            >
+              <RadioGroupItem value={opt.value} className="mt-1" />
+              <span className="min-w-0 flex-1">
+                <span className="block text-[15px] leading-snug font-medium text-foreground">{t(opt.labelKey)}</span>
+                <span className="mt-0.5 block text-xs leading-normal text-muted-foreground">{t(opt.hintKey)}</span>
+              </span>
+            </label>
+          )
+        })}
+      </RadioGroup>
+      {needPreview && (
+        <div role="status" aria-live="polite" className="flex items-start gap-2 rounded-md bg-muted px-3 py-2.5 text-[13px]">
+          <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+          <span className="min-w-0 text-pretty">
+            {t('settings.designModeNeedPreview')}
+            <code className="ms-1.5 rounded-sm bg-background px-1.5 py-px font-mono text-xs select-text">{recipePath}</code>
+          </span>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function BudgetSection({ project, onSave }: { project: Project; onSave: (patch: Partial<ProjectSettings>) => void }) {
   const { t } = useTranslation()
   const spend = useSpend(project.id)
@@ -199,7 +258,7 @@ function BudgetSection({ project, onSave }: { project: Project; onSave: (patch: 
             <label htmlFor="daily-budget" className="min-w-0 flex-1 text-[15px]">{t('settings.budget')}</label>
             <div className="flex items-center gap-2">
               <span className="text-[15px] text-muted-foreground">$</span>
-              <input id="daily-budget" type="text" inputMode="decimal" value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()} aria-describedby="daily-budget-hint" className="h-11 w-24 rounded-lg border bg-background px-3 text-right tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/50" />
+              <input id="daily-budget" type="text" inputMode="decimal" value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229 && (e.currentTarget as HTMLInputElement).blur()} aria-describedby="daily-budget-hint" className="h-11 w-24 rounded-lg border bg-background px-3 text-right tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/50" />
             </div>
           </div>
           <p id="daily-budget-hint" className="text-xs text-muted-foreground">{t('settings.budgetHint')}{s.dailyBudget === 0 ? ` · ${t('settings.noLimit')}` : ''}</p>

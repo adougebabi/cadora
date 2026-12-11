@@ -4,8 +4,14 @@ package model
 
 import "encoding/json"
 
+const (
+	DesignModeCode      = "code"
+	DesignModePrototype = "prototype"
+	DesignModeOff       = "off"
+)
+
 type ProjectSettings struct {
-	DesignStage     bool     `json:"designStage"`
+	DesignMode      string   `json:"designMode"`
 	MergeMode       string   `json:"mergeMode"`
 	AutoMerge       bool     `json:"autoMerge"`
 	ReworkCap       int      `json:"reworkCap"`
@@ -15,6 +21,37 @@ type ProjectSettings struct {
 	TaskMaxRuns     int      `json:"taskMaxRuns"` // dev/design runs a small or medium task may use before asking; 0 = default (8). Large tasks get 4 more (store.LargeTaskExtraRuns)
 	DevSpaces       []string `json:"devSpaces"`
 	VerifySpaces    []string `json:"verifySpaces"`
+}
+
+// EffectiveDesignMode returns a valid designMode ("code", "prototype", or "off").
+func (s ProjectSettings) EffectiveDesignMode() string {
+	switch s.DesignMode {
+	case DesignModeCode, DesignModePrototype, DesignModeOff:
+		return s.DesignMode
+	default:
+		return DesignModeOff
+	}
+}
+
+// UnmarshalJSON accepts both the current designMode field and the legacy designStage boolean.
+func (s *ProjectSettings) UnmarshalJSON(data []byte) error {
+	type alias ProjectSettings
+	var aux struct {
+		alias
+		DesignStage *bool `json:"designStage"`
+	}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	*s = ProjectSettings(aux.alias)
+	if s.DesignMode == "" && aux.DesignStage != nil {
+		if *aux.DesignStage {
+			s.DesignMode = DesignModePrototype
+		} else {
+			s.DesignMode = DesignModeOff
+		}
+	}
+	return nil
 }
 
 type Project struct {

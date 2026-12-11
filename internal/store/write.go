@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -191,6 +192,20 @@ func (s *Store) SaveSettings(projectID string, patch json.RawMessage) (*model.Pr
 		return nil, fail(400, "INVALID_JSON", "%v", err)
 	}
 	for k, v := range in {
+		if k == "designStage" {
+			b, ok := v.(bool)
+			if !ok {
+				return nil, fail(400, "INVALID", "designStage must be boolean")
+			}
+			if _, hasMode := in["designMode"]; !hasMode {
+				if b {
+					merged["designMode"] = model.DesignModePrototype
+				} else {
+					merged["designMode"] = model.DesignModeOff
+				}
+			}
+			continue
+		}
 		if _, known := merged[k]; !known {
 			return nil, fail(400, "INVALID", "unknown setting %s", k)
 		}
@@ -201,6 +216,8 @@ func (s *Store) SaveSettings(projectID string, patch json.RawMessage) (*model.Pr
 		return nil, fail(400, "INVALID", "%v", err)
 	}
 	switch {
+	case next.DesignMode != model.DesignModeCode && next.DesignMode != model.DesignModePrototype && next.DesignMode != model.DesignModeOff:
+		return nil, fail(400, "INVALID", "designMode must be code, prototype or off")
 	case next.MergeMode != "pr" && next.MergeMode != "direct":
 		return nil, fail(400, "INVALID", "mergeMode must be pr or direct")
 	case next.ApprovalTimeout != "wait" && next.ApprovalTimeout != "recommended" && next.ApprovalTimeout != "cancel":
@@ -216,12 +233,17 @@ func (s *Store) SaveSettings(projectID string, patch json.RawMessage) (*model.Pr
 	if next.VerifySpaces == nil {
 		next.VerifySpaces = []string{}
 	}
+	recheck := next.MergeMode != p.Settings.MergeMode ||
+		!slices.Equal(next.DevSpaces, p.Settings.DevSpaces) ||
+		!slices.Equal(next.VerifySpaces, p.Settings.VerifySpaces)
 	err = s.write([]string{TopicProjects}, func(tx *sql.Tx) error {
 		if _, err := tx.Exec("UPDATE projects SET settings=? WHERE id=?", encodeJSON(next), projectID); err != nil {
 			return err
 		}
 		// Which spaces work on it, or how it merges, may have changed: check access again.
-		markChecksStale(tx, projectID)
+		if recheck {
+			markChecksStale(tx, projectID)
+		}
 		return nil
 	})
 	if err != nil {

@@ -58,12 +58,13 @@ func designBot(tx *sql.Tx, projectID string) (id, name string) {
 	return
 }
 
-// createDesignTask adds the design task in front of a dev task. It returns "" when the project has the design
-// stage off or no design bot (then the dev task simply starts on its own).
+// createDesignTask adds the design task in front of a dev task. It returns "" when the project has designMode
+// set to off or no design bot (then the dev task simply starts on its own).
 func (s *Store) createDesignTask(tx *sql.Tx, now int64, projectID string, in NewTask, criteria []model.Criterion, settings model.ProjectSettings) (string, error) {
-	if !settings.DesignStage {
+	if settings.EffectiveDesignMode() == model.DesignModeOff {
 		return "", nil
 	}
+	// Both "prototype" and "code" run as prototype design tasks for now (D2 wires up code-mode execution).
 	bot, botName := designBot(tx, projectID)
 	if bot == "" {
 		return "", nil

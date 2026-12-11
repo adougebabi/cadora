@@ -35,10 +35,13 @@ func (a *Agent) context(projectID, conversation string) ([]provider.Message, err
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "## 项目\n%s（仓库 %s，目标分支 %s）\n", p.Name, p.Repo, p.TargetBranch)
-	if p.Settings.DesignStage {
-		b.WriteString("设计环节：开。有新页面、新交互或明显的界面改动时，建任务时带上 design=true。\n\n")
-	} else {
-		b.WriteString("设计环节：关。\n\n")
+	switch p.Settings.EffectiveDesignMode() {
+	case model.DesignModeCode:
+		b.WriteString("设计方式：在代码里做。有新页面、新交互或明显的界面改动时，建任务时带上 design=true。\n\n")
+	case model.DesignModePrototype:
+		b.WriteString("设计方式：独立原型。有新页面、新交互或明显的界面改动时，建任务时带上 design=true。\n\n")
+	default:
+		b.WriteString("设计方式：关闭。\n\n")
 	}
 
 	if k, err := a.Store.Knowledge(projectID); err == nil {

@@ -306,7 +306,8 @@ export const api = {
     const proposal = k?.proposals.find((p) => p.path === '.cadora/direction.md' && p.source === 'pm')
     return respond<DocsCheck>({
       state: direction ? 'ok' : 'missing', target: db.projects.find((p) => p.id === projectId)?.targetBranch ?? 'main', at: Date.now(),
-      claudeMd: false, direction, node: true, packageManager: 'npm', lockfile: 'package-lock.json',
+      claudeMd: false, direction, verifyRecipe: projectId === 'cc', previewService: projectId === 'cc', recipePath: '.cadora/recipes/verify.yaml',
+      node: true, packageManager: 'npm', lockfile: 'package-lock.json',
       reads: ['package.json', 'package-lock.json', 'src/', 'README.md'], proposal: direction ? undefined : proposal && structuredClone(proposal),
     })
   },

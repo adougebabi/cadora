@@ -40,6 +40,7 @@ func (s *Store) Projects() ([]model.Project, error) {
 			return nil, err
 		}
 		decodeJSON(settings, &p.Settings)
+		p.Settings.DesignMode = p.Settings.EffectiveDesignMode()
 		out = append(out, p)
 	}
 	return out, rows.Err()
@@ -56,6 +57,7 @@ func (s *Store) Project(id string) (*model.Project, error) {
 		return nil, err
 	}
 	decodeJSON(settings, &p.Settings)
+	p.Settings.DesignMode = p.Settings.EffectiveDesignMode()
 	return &p, nil
 }
 

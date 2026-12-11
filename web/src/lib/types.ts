@@ -44,8 +44,10 @@ export interface Branches {
   known: boolean
 }
 
+export type DesignMode = 'code' | 'prototype' | 'off'
+
 export interface ProjectSettings {
-  designStage: boolean
+  designMode: DesignMode
   mergeMode: 'pr' | 'direct'
   autoMerge: boolean
   reworkCap: number
@@ -235,6 +237,9 @@ export interface DocsCheck {
   at?: number
   claudeMd: boolean
   direction: boolean
+  verifyRecipe?: boolean
+  previewService?: boolean
+  recipePath?: string
   node: boolean
   packageManager?: string
   lockfile?: string

@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './backend'
 import { ApiError } from './http'
 import { EMPTY_OUTBOX, mergeMessages, retryOptimistic, sendOptimistic, useOutbox } from '@/store/outbox'
-import type { Bot, CustomEngine, NewProject, ProjectSettings, ProviderInput, Role } from './types'
+import type { Bot, CustomEngine, NewProject, Project, ProjectSettings, ProviderInput, Role } from './types'
 
 export const useProjects = () => useQuery({ queryKey: ['projects'], queryFn: api.projects })
 export const useProject = (id: string) => useQuery({ queryKey: ['project', id], queryFn: () => api.project(id) })
@@ -203,8 +203,22 @@ export function useResolveInbox() {
 }
 
 export function useSaveSettings(projectId: string) {
-  const done = useInvalidateAll()
-  return useMutation({ mutationFn: (patch: Partial<ProjectSettings>) => api.saveSettings(projectId, patch), onSuccess: done })
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (patch: Partial<ProjectSettings>) => api.saveSettings(projectId, patch),
+    onMutate: async (patch) => {
+      await qc.cancelQueries({ queryKey: ['project', projectId] })
+      const prev = qc.getQueryData<Project | null>(['project', projectId])
+      if (prev) {
+        qc.setQueryData<Project>(['project', projectId], { ...prev, settings: { ...prev.settings, ...patch } })
+      }
+      return { prev }
+    },
+    onError: (_err, _patch, ctx) => {
+      if (ctx?.prev !== undefined) qc.setQueryData(['project', projectId], ctx.prev)
+    },
+    onSettled: () => qc.invalidateQueries(),
+  })
 }
 
 export function useUpdateBot() {

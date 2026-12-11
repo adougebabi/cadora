@@ -8,6 +8,9 @@ import (
 	"strings"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
+	"cadora/internal/flow"
 	"cadora/internal/knowledge"
 	"cadora/internal/onboard"
 	"cadora/internal/store"
@@ -159,6 +162,12 @@ func lookAtRepo(ctx context.Context, cache, ref string) *store.RepoFacts {
 	}
 	f.ClaudeMD = has["CLAUDE.md"] || has[".claude/CLAUDE.md"]
 	f.Direction = has[knowledge.DirectionFile]
+	if has[flow.RecipePath] {
+		f.VerifyRecipe = true
+		if body, err := git(lctx, cache, "show", ref+":"+flow.RecipePath); err == nil {
+			f.PreviewService = recipeHasPreviewService([]byte(body))
+		}
+	}
 	if has["package.json"] {
 		f.Node = true
 		for _, l := range lockfiles {
@@ -200,4 +209,18 @@ func packageManagerField(pkg string) string {
 	}
 	name, _, _ := strings.Cut(v.PackageManager, "@")
 	return strings.ToLower(name)
+}
+
+// recipeHasPreviewService reports whether verify.yaml defines at least one service with a start command.
+func recipeHasPreviewService(raw []byte) bool {
+	var r Recipe
+	if yaml.Unmarshal(raw, &r) != nil {
+		return false
+	}
+	for _, sv := range r.Services {
+		if strings.TrimSpace(sv.Start) != "" {
+			return true
+		}
+	}
+	return false
 }
