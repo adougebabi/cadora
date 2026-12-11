@@ -457,9 +457,9 @@ func (s *Store) AssignSpace(projectID, spaceID string) error {
 
 // NewTask is a task handed to a dev bot by hand (M1–M2; PM triage creates tasks in M3).
 type NewTask struct {
-	Title    string            `json:"title"`
-	Brief    string            `json:"brief"`
-	Bot      string            `json:"bot"`
+	Title string `json:"title"`
+	Brief string `json:"brief"`
+	Bot   string `json:"bot"`
 	// Pool makes Bot only a first choice: the bot pool may hand the work to another suitable bot (another
 	// engine when this one is out of quota, a bot for the task's size). Otherwise the task keeps Bot.
 	Pool     bool              `json:"pool"`

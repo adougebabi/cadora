@@ -69,7 +69,7 @@ func (s *Store) waitReasons(projectID string) map[string]string {
 	}
 	type queuedRun struct {
 		task, kind, deps, areas, size, engine, fallback, bot string
-		pinned                                         bool
+		pinned                                               bool
 	}
 	var queued []queuedRun
 	for rows.Next() {
