@@ -237,6 +237,8 @@ const zh = {
     engines: '引擎',
     labels: '标签',
     projects: '分配给',
+    disk: '磁盘',
+    diskUsage: '工作目录 {{work}} · 仓库缓存 {{repos}}',
     limitedUntil: '限流到 {{time}}',
     window: '窗口已用 {{pct}}%',
     missing: '未安装',

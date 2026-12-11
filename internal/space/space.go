@@ -147,6 +147,11 @@ type Node struct {
 	wg       sync.WaitGroup
 	goneOnce sync.Once
 	base     *baselineCache
+
+	// housekeeping of worktrees and the disk figures reported in hello
+	housekeeping         bool
+	workBytes, repoBytes int64
+	measured             time.Time
 }
 
 func (n *Node) call(ctx context.Context, method, path string, in, out any) (int, error) {
@@ -249,9 +254,16 @@ func (n *Node) customEngine(key string) (engine.CustomDef, bool) {
 	return engine.CustomDef{}, false
 }
 
+// detectWithDisk is detect plus the last measured disk use.
+func (n *Node) detectWithDisk() store.Detected {
+	d := n.detect()
+	d.WorkBytes, d.RepoBytes = n.diskUsage()
+	return d
+}
+
 func (n *Node) hello(ctx context.Context) error {
 	var out store.HelloReply
-	code, err := n.call(ctx, "POST", "/hello", map[string]any{"version": n.Version, "detected": n.detect(), "running": n.runningIDs()}, &out)
+	code, err := n.call(ctx, "POST", "/hello", map[string]any{"version": n.Version, "detected": n.detectWithDisk(), "running": n.runningIDs(), "work": n.workDirs()}, &out)
 	if code == http.StatusUnauthorized {
 		return ErrRemoved
 	}
@@ -265,7 +277,7 @@ func (n *Node) hello(ctx context.Context) error {
 	n.mu.Unlock()
 	if changed {
 		// Report the new engines' availability now rather than at the next hello.
-		if _, err := n.call(ctx, "POST", "/hello", map[string]any{"version": n.Version, "detected": n.detect(), "running": n.runningIDs()}, nil); err != nil {
+		if _, err := n.call(ctx, "POST", "/hello", map[string]any{"version": n.Version, "detected": n.detectWithDisk(), "running": n.runningIDs()}, nil); err != nil {
 			n.Log.Printf("hello: %v", err)
 		}
 	}
@@ -283,6 +295,11 @@ func (n *Node) hello(ctx context.Context) error {
 	for _, w := range out.Checks {
 		go n.checkProject(ctx, w)
 	}
+	n.wg.Add(1) // Run waits for it, so nothing is still deleting once the node has stopped
+	go func() {
+		defer n.wg.Done()
+		n.housekeep(ctx, out.Clean)
+	}()
 	return nil
 }
 

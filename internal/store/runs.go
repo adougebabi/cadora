@@ -87,6 +87,9 @@ type Detected struct {
 	Docker  bool     `json:"docker"`
 	Browser bool     `json:"browser"`
 	Engines []string `json:"engines"` // engine keys whose CLI is installed
+	// Disk used by run worktrees (<data>/space/work) and repository caches (<data>/space/repos), in bytes.
+	WorkBytes int64 `json:"workBytes,omitempty"`
+	RepoBytes int64 `json:"repoBytes,omitempty"`
 }
 
 // RunEvent is one item a space sends while a run is going.
@@ -282,6 +285,8 @@ type HelloReply struct {
 	Engines []engine.CustomDef `json:"engines"`
 	// Slots: how many runs it takes at once (set on the Spaces page).
 	Slots int `json:"slots"`
+	// Clean: worktree directories (names under <data>/space/work) the space should remove.
+	Clean []string `json:"clean"`
 }
 
 // Hello marks a space online, updates what it can do, and says what else it should do.
@@ -311,7 +316,38 @@ func (s *Store) Hello(spaceID, version string, det Detected, running []string) (
 	if kill == nil {
 		kill = []string{}
 	}
-	return HelloReply{Kill: kill, Knowledge: wants, Checks: checks, Engines: s.CustomEngines(), Slots: slots}, err
+	return HelloReply{Kill: kill, Knowledge: wants, Checks: checks, Engines: s.CustomEngines(), Slots: slots, Clean: []string{}}, err
+}
+
+// StaleWork picks, from the worktree directories a space still keeps (named after their run, verify
+// baselines with a "-base" suffix), those no longer needed: every run of a task that is done or canceled,
+// and every run of a task still going except its latest one. Directories of unknown runs are left alone
+// (the space removes them once they are old).
+func (s *Store) StaleWork(names []string) ([]string, error) {
+	out := []string{}
+	for _, name := range names {
+		id := strings.TrimSuffix(name, "-base")
+		var taskID, state string
+		err := s.db.QueryRow("SELECT r.task_id, t.state FROM runs r JOIN tasks t ON t.id=r.task_id WHERE r.id=?", id).Scan(&taskID, &state)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if state == "done" || state == "canceled" {
+			out = append(out, name)
+			continue
+		}
+		var latest string
+		if err := s.db.QueryRow("SELECT id FROM runs WHERE task_id=? ORDER BY created DESC, rowid DESC LIMIT 1", taskID).Scan(&latest); err != nil {
+			return nil, err
+		}
+		if latest != id {
+			out = append(out, name)
+		}
+	}
+	return out, nil
 }
 
 func (s *Store) touchSpace(tx *sql.Tx, spaceID string) error {

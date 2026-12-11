@@ -175,16 +175,7 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) store.
 func (n *Node) cache(ctx context.Context, url string, rep *reporter) (string, error) {
 	sum := sha256.Sum256([]byte(url))
 	cache := filepath.Join(n.Dir, "space", "repos", hex.EncodeToString(sum[:8])+".git")
-	n.mu.Lock()
-	if n.repoMu == nil {
-		n.repoMu = map[string]*sync.Mutex{}
-	}
-	lock, ok := n.repoMu[cache]
-	if !ok {
-		lock = &sync.Mutex{}
-		n.repoMu[cache] = lock
-	}
-	n.mu.Unlock()
+	lock := n.repoLock(cache)
 	lock.Lock()
 	defer lock.Unlock()
 	if _, statErr := os.Stat(cache); os.IsNotExist(statErr) {
@@ -231,7 +222,8 @@ func (n *Node) prepare(ctx context.Context, spec store.RunSpec, rep *reporter, n
 			return "", "", err
 		}
 	} else {
-		// Earlier runs' worktrees are kept for inspection; release the task branch from them first.
+		// The latest earlier run's worktree is kept for inspection until the control plane says it can go
+		// (see cleanWork); release the task branch from any kept worktree first.
 		releaseBranch(ctx, cache, spec.Repo.Branch)
 		if _, err := git(ctx, cache, "worktree", "add", "-q", "-f", "-B", spec.Repo.Branch, work, base); err != nil {
 			return "", "", err

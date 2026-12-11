@@ -143,6 +143,8 @@ export interface Space {
   recommendedSlots?: number
   cpu: string
   memory: string
+  workBytes: number // disk used by run worktrees
+  repoBytes: number // disk used by repository caches
   engines: { name: string; state: 'ok' | 'limited' | 'missing'; until?: number; utilization?: number }[]
   projects: string[]
 }

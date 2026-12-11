@@ -128,7 +128,7 @@ export const runs: Run[] = [
 export const spaces: Space[] = [
   {
     id: 'vps-a', name: 'VPS-A', state: 'online', lastSeen: min(0), labels: ['linux', 'arm64'], slots: 3, slotsUsed: 1,
-    cpu: '4 核', memory: '24 GB',
+    cpu: '4 核', memory: '24 GB', workBytes: 1_870_000_000, repoBytes: 412_000_000,
     engines: [
       { name: 'Codex', state: 'limited', until: now + 2 * 3_600_000 },
       { name: 'Claude Code', state: 'ok' },
@@ -138,7 +138,7 @@ export const spaces: Space[] = [
   },
   {
     id: 'mac', name: 'Mac', state: 'online', lastSeen: min(0), labels: ['macos', 'local-model', 'browser'], slots: 2, slotsUsed: 2,
-    cpu: 'M2 Pro', memory: '32 GB',
+    cpu: 'M2 Pro', memory: '32 GB', workBytes: 640_000_000, repoBytes: 96_000_000,
     engines: [
       { name: 'Claude Code', state: 'ok' },
       { name: 'Gemini', state: 'missing' },
@@ -147,7 +147,7 @@ export const spaces: Space[] = [
   },
   {
     id: 'vps-b', name: 'VPS-B', state: 'offline', lastSeen: hr(50), labels: ['linux', 'x64'], slots: 1, slotsUsed: 0,
-    cpu: '1 核', memory: '1 GB',
+    cpu: '1 核', memory: '1 GB', workBytes: 0, repoBytes: 25_000_000,
     engines: [{ name: 'Codex', state: 'ok' }],
     projects: [],
   },
