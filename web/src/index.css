@@ -185,7 +185,7 @@
     @apply font-sans;
     -webkit-tap-highlight-color: transparent;
     }
-  html { background-color: var(--background); color-scheme: light; }
+  html { background-color: var(--background); color-scheme: light; scrollbar-gutter: stable; }
   html.dark { color-scheme: dark; }
   input, textarea, select { font-size: 16px; }
   @media (prefers-reduced-motion: reduce) {
@@ -199,6 +199,37 @@
 .pt-safe { padding-top: env(safe-area-inset-top); }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }
+
+/* ---------- kanban board drag & touch targets (C-18, U-39, U-49, U-60) ---------- */
+.board-tint { background: color-mix(in oklch, var(--primary) 7%, var(--card)); }
+.board-tag-high { background: color-mix(in oklch, var(--warning) 10%, var(--card)); color: var(--warning); }
+.board-btn {
+  min-height: 44px;
+  min-width: 44px;
+  transition: transform 80ms ease-out, background-color 120ms ease-out, color 120ms ease-out;
+}
+.board-btn:active { transform: scale(0.97); background: var(--muted); }
+.board-handle { -webkit-touch-callout: none; }
+.board-handle[data-holding='true'] { background: color-mix(in oklch, var(--primary) 10%, var(--card)); color: var(--primary); }
+.board-moving {
+  position: fixed;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.board-grabbing, .board-grabbing * { cursor: grabbing !important; }
+@media (hover: hover) and (pointer: fine) {
+  .board-btn:hover { background: var(--muted); color: var(--foreground); }
+}
+@media (min-width: 48rem) and (pointer: fine) {
+  .board-btn { min-height: 32px; min-width: 32px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .board-btn { transition: none; }
+  .board-btn:active { transform: none; }
+}
 
 /* ---------- bot avatars (components/bot/avatar.tsx) ---------- */
 .bot-avatar .avatar-eyes,

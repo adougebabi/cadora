@@ -1,0 +1,127 @@
+// T-37 unit tests: queue lane sorting, lane-index to project-wide move mapping, optimistic reorder, and tag normalization.
+// Run from web/: node --test e2e/t37-queue.test.mjs
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  applyMoveToTasks,
+  BOARD_LANES,
+  computeDropSlotIndex,
+  computeMovePayload,
+  doneTasks,
+  laneTasks,
+  mergeQueuePositions,
+  normalizePriority,
+  normalizeSize,
+} from '../src/lib/queue.ts'
+
+const makeTask = (id, state, queuePos, extra = {}) => ({
+  id,
+  projectId: 'cc',
+  kind: 'dev',
+  title: `Task ${id}`,
+  state,
+  criteria: [],
+  deps: [],
+  reworkCount: 0,
+  updatedAt: 1000,
+  flags: [],
+  queuePos,
+  ...extra,
+})
+
+test('C1: laneTasks sorts by queuePos ascending and computeMovePayload places dragged ready task at exact lane index 1 (2nd)', () => {
+  const tasks = [
+    makeTask('T-19', 'developing', 1),
+    makeTask('T-23', 'ready', 2),
+    makeTask('T-20', 'verifying', 3),
+    makeTask('T-26', 'ready', 4),
+    makeTask('T-18', 'parked', 5),
+    makeTask('T-21', 'awaiting_merge', 6),
+    makeTask('T-16', 'parked', 7),
+  ]
+
+  assert.deepEqual(laneTasks(tasks, 'ready').map((t) => t.id), ['T-23', 'T-26', 'T-18', 'T-16'])
+  assert.deepEqual(laneTasks(tasks, 'running').map((t) => t.id), ['T-19', 'T-20'])
+  assert.deepEqual(laneTasks(tasks, 'merge').map((t) => t.id), ['T-21'])
+
+  // Drag T-16 (currently 4th in ready) to index 1 (2nd in ready).
+  const payload = computeMovePayload(tasks, 'ready', 'T-16', 1)
+  assert.deepEqual(payload, { position: 4 })
+
+  const after = applyMoveToTasks(tasks, 'T-16', payload)
+  assert.deepEqual(laneTasks(after, 'ready').map((t) => t.id), ['T-23', 'T-16', 'T-26', 'T-18'])
+  // Other lanes keep their relative order untouched.
+  assert.deepEqual(laneTasks(after, 'running').map((t) => t.id), ['T-19', 'T-20'])
+  assert.deepEqual(laneTasks(after, 'merge').map((t) => t.id), ['T-21'])
+})
+
+test('C1: dragging the first task in ready down to index 1 (2nd) and to the end works accurately', () => {
+  const tasks = [
+    makeTask('T-1', 'ready', 1),
+    makeTask('T-2', 'ready', 2),
+    makeTask('T-3', 'ready', 3),
+    makeTask('T-4', 'ready', 4),
+  ]
+
+  const toSecond = computeMovePayload(tasks, 'ready', 'T-1', 1)
+  const afterSecond = applyMoveToTasks(tasks, 'T-1', toSecond)
+  assert.deepEqual(laneTasks(afterSecond, 'ready').map((t) => t.id), ['T-2', 'T-1', 'T-3', 'T-4'])
+
+  const toEnd = computeMovePayload(afterSecond, 'ready', 'T-2', 3)
+  const afterEnd = applyMoveToTasks(afterSecond, 'T-2', toEnd)
+  assert.deepEqual(laneTasks(afterEnd, 'ready').map((t) => t.id), ['T-1', 'T-3', 'T-4', 'T-2'])
+})
+
+test('C4: pinning any open card moves it to index 0 of its lane without disturbing other lanes', () => {
+  const tasks = [
+    makeTask('T-23', 'ready', 1),
+    makeTask('T-26', 'ready', 2),
+    makeTask('T-19', 'developing', 3),
+    makeTask('T-20', 'verifying', 4),
+    makeTask('T-21', 'awaiting_merge', 5),
+    makeTask('T-27', 'awaiting_merge', 6),
+    makeTask('T-15', 'done', 0, { updatedAt: 5000 }),
+  ]
+
+  const pinnedReady = applyMoveToTasks(tasks, 'T-26', { top: true })
+  assert.deepEqual(laneTasks(pinnedReady, 'ready').map((t) => t.id), ['T-26', 'T-23'])
+
+  const pinnedMerge = applyMoveToTasks(pinnedReady, 'T-27', { top: true })
+  assert.deepEqual(laneTasks(pinnedMerge, 'merge').map((t) => t.id), ['T-27', 'T-21'])
+  assert.deepEqual(laneTasks(pinnedMerge, 'ready').map((t) => t.id), ['T-26', 'T-23'])
+  assert.deepEqual(doneTasks(pinnedMerge).map((t) => t.id), ['T-15'])
+})
+
+test('C5: priority and size normalize missing values to medium and mergeQueuePositions syncs server queuePos', () => {
+  assert.equal(normalizePriority(undefined), 'medium')
+  assert.equal(normalizePriority('high'), 'high')
+  assert.equal(normalizeSize(undefined), 'medium')
+  assert.equal(normalizeSize('large'), 'large')
+
+  const tasks = [makeTask('T-1', 'ready', 1), makeTask('T-2', 'ready', 2)]
+  const merged = mergeQueuePositions(tasks, [
+    { id: 'T-2', title: 'Task T-2', state: 'ready', kind: 'dev', priority: 'medium', size: 'medium', queuePos: 1 },
+    { id: 'T-1', title: 'Task T-1', state: 'ready', kind: 'dev', priority: 'medium', size: 'medium', queuePos: 2 },
+  ])
+  assert.deepEqual(laneTasks(merged, 'ready').map((t) => t.id), ['T-2', 'T-1'])
+})
+
+test('C1/C2: only ready lane is sortable and computeDropSlotIndex resolves exact 0-based drop positions', () => {
+  assert.deepEqual(
+    BOARD_LANES.map((l) => [l.key, l.sortable]),
+    [
+      ['ready', true],
+      ['running', false],
+      ['merge', false],
+    ],
+  )
+  // Four 100px cards with 8px gap -> centers at 50, 158, 266, 374. Midpoints: 104, 212, 320.
+  const centers = [50, 158, 266, 374]
+  assert.equal(computeDropSlotIndex(centers, 20), 0)
+  assert.equal(computeDropSlotIndex(centers, 103), 0)
+  assert.equal(computeDropSlotIndex(centers, 105), 1)
+  assert.equal(computeDropSlotIndex(centers, 158), 1)
+  assert.equal(computeDropSlotIndex(centers, 213), 2)
+  assert.equal(computeDropSlotIndex(centers, 325), 3)
+  assert.equal(computeDropSlotIndex(centers, 999), 3)
+})

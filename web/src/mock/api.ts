@@ -3,7 +3,8 @@
 import * as seed from './data'
 import { toPlainText } from '@/lib/markdown'
 import { ApiError } from '@/lib/http'
-import type { Bot, ChatImage, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderInput, ProviderSettings, Role, Task, TextMessage } from '@/lib/types'
+import { applyMoveToTasks, isOpenTask, normalizePriority, normalizeSize, sortByQueue } from '@/lib/queue'
+import type { Bot, ChatImage, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderInput, ProviderSettings, QueueEntry, Role, Task, TextMessage } from '@/lib/types'
 
 const db = {
   projects: structuredClone(seed.projects),
@@ -79,6 +80,22 @@ export const api = {
   bots: (projectId: string) => respond(db.bots.filter((b) => b.projectId === projectId), []),
   allBots: () => respond(db.bots, []),
   tasks: (projectId: string) => respond(db.tasks.filter((t) => t.projectId === projectId), []),
+  queue: (projectId: string) => respond(projectQueue(projectId), []),
+  async moveTask(taskId: string, input: { position?: number; top?: boolean }): Promise<QueueEntry[]> {
+    await wait(120)
+    const target = db.tasks.find((t) => t.id === taskId)
+    if (!target) throw new ApiError(404, 'NOT_FOUND', `找不到任务 ${taskId}`)
+    if (!isOpenTask(target)) throw new ApiError(409, 'STATE', `任务 ${taskId} 已结束，不在队列中`)
+    if (!input.top && (!input.position || input.position < 1)) {
+      throw new ApiError(400, 'INVALID', '队列位置必须大于或等于 1')
+    }
+    const projectTasks = db.tasks.filter((t) => t.projectId === target.projectId)
+    const updated = applyMoveToTasks(projectTasks, taskId, input)
+    const byId = new Map(updated.map((t) => [t.id, t]))
+    db.tasks = db.tasks.map((t) => byId.get(t.id) ?? t)
+    notify()
+    return structuredClone(projectQueue(target.projectId))
+  },
   task: (id: string) => respond(db.tasks.find((t) => t.id === id) ?? null, null),
   runs: (taskId: string) => respond(db.runs.filter((r) => r.taskId === taskId).sort((a, b) => b.startedAt - a.startedAt), []),
   spaces: () => respond(db.spaces, []),
@@ -140,7 +157,8 @@ export const api = {
   async createTask(projectId: string, v: { title: string; brief: string; bot: string }) {
     await wait(200)
     const id = `T-${30 + (seq++ % 60)}`
-    const t: Task = { id, projectId, kind: 'dev', title: v.title, state: 'ready', botId: v.bot, criteria: [], deps: [], reworkCount: 0, updatedAt: Date.now(), flags: [] }
+    const nextPos = db.tasks.filter((x) => x.projectId === projectId && isOpenTask(x)).length + 1
+    const t: Task = { id, projectId, kind: 'dev', title: v.title, state: 'ready', priority: 'medium', size: 'medium', queuePos: nextPos, botId: v.bot, criteria: [], deps: [], reworkCount: 0, updatedAt: Date.now(), flags: [] }
     db.tasks.push(t)
     db.runs.push({ id: nextId('R-'), taskId: id, kind: 'dev', botId: v.bot, spaceId: '', engine: bot(v.bot)?.engine ?? '', state: 'queued', startedAt: Date.now(), summary: '排队中', minutes: 0 })
     push({ id: nextId('g'), conversationId: `group:${projectId}`, author: 'system', at: Date.now(), kind: 'event', text: `新任务 ${id}：${v.title}，排队等 ${bot(v.bot)?.name} 开工` })
@@ -493,6 +511,22 @@ async function simulateRequest(pid: string, conversationId: string, text: string
 function setTask(t: Task, state: Task['state']) {
   t.state = state
   t.updatedAt = Date.now()
+}
+
+function projectQueue(projectId: string): QueueEntry[] {
+  return db.tasks
+    .filter((t) => t.projectId === projectId && isOpenTask(t))
+    .sort(sortByQueue)
+    .map((t, i) => ({
+      id: t.id,
+      title: t.title,
+      state: t.state,
+      kind: t.kind,
+      priority: normalizePriority(t.priority),
+      size: normalizeSize(t.size),
+      queuePos: i + 1,
+      waiting: t.waiting,
+    }))
 }
 
 function addEvent(projectId: string, text: string) {

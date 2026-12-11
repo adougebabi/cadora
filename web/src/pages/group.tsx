@@ -5,7 +5,7 @@ import { MessageCircle, SlidersHorizontal, BookOpen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EmptyState, ListSkeleton, PageHeader, QueryView, Segmented } from '@/components/common'
 import { AvatarStack } from '@/components/bot'
-import { TaskBoard } from '@/components/task'
+import { TaskBoard, TaskBoardError, TaskBoardSkeleton } from '@/components/task'
 import { NewTaskButton } from '@/components/task/new-task'
 import { ActivityBar, Composer, MessageList } from '@/components/chat'
 import { ChatDropZone } from '@/components/chat/images'
@@ -92,24 +92,38 @@ export default function GroupPage() {
         </ChatDropZone>
       ) : (
         <div role="tabpanel" aria-label={t('group.board')}>
-        {bots.data && (
-          <div className="flex justify-end px-3 pt-3 lg:px-6">
-            <NewTaskButton projectId={pid} bots={bots.data} />
-          </div>
-        )}
-        <QueryView
-          query={tasks}
-          loading={<ListSkeleton rows={4} avatar={false} />}
-          empty={
-            <EmptyState
-              title={t('group.noTasks')}
-              detail={t('group.noTasksDetail')}
-              action={<Button size="touch" onClick={() => navigate({ to: '/p/$pid/pm', params: { pid } })}>{t('group.goPm')}</Button>}
-            />
-          }
-        >
-          {(list) => <TaskBoard tasks={list} bots={onRecord.data ?? []} />}
-        </QueryView>
+          <QueryView
+            query={tasks}
+            loading={<TaskBoardSkeleton headerAction={bots.data && <NewTaskButton projectId={pid} bots={bots.data} />} />}
+            error={(retry) => <TaskBoardError onRetry={retry} headerAction={bots.data && <NewTaskButton projectId={pid} bots={bots.data} />} />}
+            empty={
+              <TaskBoard
+                projectId={pid}
+                tasks={[]}
+                bots={onRecord.data ?? []}
+                headerAction={bots.data && <NewTaskButton projectId={pid} bots={bots.data} />}
+                emptyAction={
+                  <Button size="touch" onClick={() => navigate({ to: '/p/$pid/pm', params: { pid } })}>
+                    {t('group.goPm')}
+                  </Button>
+                }
+              />
+            }
+          >
+            {(list) => (
+              <TaskBoard
+                projectId={pid}
+                tasks={list}
+                bots={onRecord.data ?? []}
+                headerAction={bots.data && <NewTaskButton projectId={pid} bots={bots.data} />}
+                emptyAction={
+                  <Button size="touch" onClick={() => navigate({ to: '/p/$pid/pm', params: { pid } })}>
+                    {t('group.goPm')}
+                  </Button>
+                }
+              />
+            )}
+          </QueryView>
         </div>
       )}
     </div>

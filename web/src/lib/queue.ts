@@ -1,0 +1,114 @@
+import type { QueueEntry, Task, TaskPriority, TaskSize, TaskState } from './types'
+
+export type BoardLaneKey = 'ready' | 'running' | 'merge'
+
+export interface BoardLane {
+  key: BoardLaneKey
+  states: readonly TaskState[]
+  sortable: boolean
+}
+
+/** The three active kanban lanes, matching the project queue order. */
+export const BOARD_LANES: readonly BoardLane[] = [
+  { key: 'ready', states: ['triage', 'ready', 'parked', 'paused'], sortable: true },
+  { key: 'running', states: ['designing', 'awaiting_approval', 'contracting', 'developing', 'verifying'], sortable: false },
+  { key: 'merge', states: ['awaiting_merge', 'integrating'], sortable: false },
+] as const
+
+export function isOpenTask(task: Pick<Task, 'state'>): boolean {
+  return task.state !== 'done' && task.state !== 'canceled'
+}
+
+export function sortByQueue(a: Pick<Task, 'id' | 'queuePos'>, b: Pick<Task, 'id' | 'queuePos'>): number {
+  const pa = a.queuePos && a.queuePos > 0 ? a.queuePos : Number.MAX_SAFE_INTEGER
+  const pb = b.queuePos && b.queuePos > 0 ? b.queuePos : Number.MAX_SAFE_INTEGER
+  if (pa !== pb) return pa - pb
+  return a.id.localeCompare(b.id)
+}
+
+export function laneTasks(tasks: readonly Task[], key: BoardLaneKey): Task[] {
+  const lane = BOARD_LANES.find((l) => l.key === key)
+  if (!lane) return []
+  return tasks.filter((t) => lane.states.includes(t.state)).sort(sortByQueue)
+}
+
+export function doneTasks(tasks: readonly Task[]): Task[] {
+  return tasks.filter((t) => t.state === 'done').sort((a, b) => b.updatedAt - a.updatedAt)
+}
+
+export function normalizePriority(priority?: TaskPriority): TaskPriority {
+  if (priority === 'high' || priority === 'medium' || priority === 'low') return priority
+  return 'medium'
+}
+
+export function normalizeSize(size?: TaskSize): TaskSize {
+  if (size === 'small' || size === 'medium' || size === 'large') return size
+  return 'medium'
+}
+
+/**
+ * Translates a 0-based target index within a single board lane into the 1-based project-wide
+ * queue payload expected by POST /api/v1/tasks/{id}/move.
+ */
+export function computeMovePayload(
+  allTasks: readonly Task[],
+  laneKey: BoardLaneKey,
+  taskId: string,
+  targetLaneIndex: number,
+): { top?: boolean; position?: number } {
+  if (targetLaneIndex <= 0) return { top: true }
+  const openOthers = allTasks.filter((t) => isOpenTask(t) && t.id !== taskId).sort(sortByQueue)
+  const laneOthers = laneTasks(allTasks, laneKey).filter((t) => t.id !== taskId)
+  if (laneOthers.length === 0) return { top: true }
+
+  if (targetLaneIndex < laneOthers.length) {
+    const before = laneOthers[targetLaneIndex]
+    const idx = openOthers.findIndex((t) => t.id === before.id)
+    return idx >= 0 ? { position: idx + 1 } : { top: true }
+  }
+
+  const after = laneOthers[laneOthers.length - 1]
+  const idx = openOthers.findIndex((t) => t.id === after.id)
+  return idx >= 0 ? { position: idx + 2 } : { position: openOthers.length + 1 }
+}
+
+/** Pure optimistic reorder matching internal/store/queue.go MoveTask. */
+export function applyMoveToTasks(
+  tasks: readonly Task[],
+  taskId: string,
+  input: { position?: number; top?: boolean },
+): Task[] {
+  const moving = tasks.find((t) => t.id === taskId)
+  if (!moving || !isOpenTask(moving)) return [...tasks]
+
+  const openOthers = tasks.filter((t) => isOpenTask(t) && t.id !== taskId).sort(sortByQueue)
+  const to = input.top ? 1 : Math.max(1, Math.floor(input.position ?? 1))
+  const insertIdx = Math.min(to - 1, openOthers.length)
+  const nextOpen = [...openOthers.slice(0, insertIdx), moving, ...openOthers.slice(insertIdx)]
+  const posById = new Map<string, number>()
+  nextOpen.forEach((t, i) => posById.set(t.id, i + 1))
+
+  return tasks.map((t) => {
+    const pos = posById.get(t.id)
+    if (pos === undefined) return t
+    return t.queuePos === pos ? t : { ...t, queuePos: pos }
+  })
+}
+
+/** Computes the 0-based target slot index from card vertical centers and pointer Y relative to list top. */
+export function computeDropSlotIndex(centers: readonly number[], y: number): number {
+  if (centers.length === 0) return 0
+  const next = centers.findIndex((center, i) => i < centers.length - 1 && y < (center + centers[i + 1]) / 2)
+  return next < 0 ? centers.length - 1 : next
+}
+
+/** Syncs authoritative queuePos values returned by POST /api/v1/tasks/{id}/move onto cached tasks. */
+export function mergeQueuePositions(tasks: readonly Task[], queue: readonly QueueEntry[]): Task[] {
+  const posById = new Map<string, number>()
+  for (const entry of queue) posById.set(entry.id, entry.queuePos)
+  return tasks.map((t) => {
+    const pos = posById.get(t.id)
+    if (pos === undefined || t.queuePos === pos) return t
+    return { ...t, queuePos: pos }
+  })
+}

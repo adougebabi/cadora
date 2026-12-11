@@ -1,5 +1,5 @@
 // Client for the control plane API (/api/v1). Same surface as the mock in src/mock/api.ts.
-import type { Bot, Branches, ChatImage, Conversation, CustomEngine, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderInput, ProviderSettings, ProviderTest, Role, Run, Space, Spend, Task, TextMessage, Verification, KnowledgeView, Proposal, DocsCheck } from './types'
+import type { Bot, Branches, ChatImage, Conversation, CustomEngine, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderInput, ProviderSettings, ProviderTest, QueueEntry, Role, Run, Space, Spend, Task, TextMessage, Verification, KnowledgeView, Proposal, DocsCheck } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -49,6 +49,9 @@ export const httpApi = {
   bots: (projectId: string) => call<Bot[]>('GET', `/projects/${enc(projectId)}/bots`),
   allBots: () => call<Bot[]>('GET', '/bots'),
   tasks: (projectId: string) => call<Task[]>('GET', `/projects/${enc(projectId)}/tasks`),
+  queue: (projectId: string) => call<QueueEntry[]>('GET', `/projects/${enc(projectId)}/queue`),
+  moveTask: (taskId: string, input: { position?: number; top?: boolean }) =>
+    call<QueueEntry[]>('POST', `/tasks/${enc(taskId)}/move`, input),
   task: (id: string) => call<Task | null>('GET', `/tasks/${enc(id)}`),
   runs: (taskId: string) => call<Run[]>('GET', `/tasks/${enc(taskId)}/runs`),
   verification: (taskId: string) => call<Verification>('GET', `/tasks/${enc(taskId)}/verification`),

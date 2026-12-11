@@ -53,13 +53,11 @@ export const taskStateMeta: Record<TaskState, { tone: Tone; icon: LucideIcon }> 
   canceled: { tone: 'neutral', icon: XCircle },
 }
 
-/** Board columns: a few groups of task states, in flow order. */
-export const boardColumns: { id: string; states: TaskState[] }[] = [
-  { id: 'todo', states: ['triage', 'ready', 'parked', 'paused'] },
-  { id: 'design', states: ['designing', 'awaiting_approval'] },
-  { id: 'doing', states: ['contracting', 'developing', 'verifying'] },
-  { id: 'merge', states: ['awaiting_merge', 'integrating'] },
-  { id: 'done', states: ['done'] },
+/** Board columns: active queue lanes in flow order. */
+export const boardColumns: { id: 'ready' | 'running' | 'merge'; states: TaskState[]; sortable: boolean }[] = [
+  { id: 'ready', states: ['triage', 'ready', 'parked', 'paused'], sortable: true },
+  { id: 'running', states: ['designing', 'awaiting_approval', 'contracting', 'developing', 'verifying'], sortable: false },
+  { id: 'merge', states: ['awaiting_merge', 'integrating'], sortable: false },
 ]
 
 export const botStatusTone: Record<BotStatus, Tone> = {
