@@ -335,7 +335,13 @@ func spaceCmd(args []string) error {
 			log.Printf("plugin engines: %s", strings.Join(keys, ", "))
 		}
 		n := &space.Node{Dir: *dir, Cfg: cfg, Version: Version}
-		return n.Run(ctx)
+		if err := n.Run(ctx); errors.Is(err, space.ErrRemoved) {
+			// Exit 0: a service manager should not keep restarting a space that no longer exists.
+			log.Print(err)
+			return nil
+		} else {
+			return err
+		}
 	}
 	return fmt.Errorf("unknown space command %q", args[0])
 }

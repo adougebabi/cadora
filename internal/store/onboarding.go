@@ -1,0 +1,417 @@
+package store
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"sort"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"cadora/internal/engine"
+	"cadora/internal/model"
+)
+
+// ---------- engines defined in the app ----------
+
+const enginesKey = "engines"
+
+func customEnginesTx(q interface {
+	QueryRow(string, ...any) *sql.Row
+}) []engine.CustomDef {
+	var raw string
+	if err := q.QueryRow(`SELECT value FROM config WHERE key = ?`, enginesKey).Scan(&raw); err != nil {
+		return nil
+	}
+	var out []engine.CustomDef
+	json.Unmarshal([]byte(raw), &out)
+	return out
+}
+
+func customEngineTx(tx *sql.Tx, key string) (engine.CustomDef, bool) {
+	for _, d := range customEnginesTx(tx) {
+		if d.Key == key {
+			return d, true
+		}
+	}
+	return engine.CustomDef{}, false
+}
+
+func (s *Store) customEngine(key string) (engine.CustomDef, bool) {
+	for _, d := range s.CustomEngines() {
+		if d.Key == key {
+			return d, true
+		}
+	}
+	return engine.CustomDef{}, false
+}
+
+// CustomEngines lists the engines defined in the app, by key.
+func (s *Store) CustomEngines() []engine.CustomDef {
+	out := customEnginesTx(s.db)
+	if out == nil {
+		out = []engine.CustomDef{}
+	}
+	return out
+}
+
+// SaveCustomEngine adds or replaces an engine defined in the app. Spaces pick it up at their next hello.
+func (s *Store) SaveCustomEngine(d engine.CustomDef) (engine.CustomDef, error) {
+	if err := d.Check(); err != nil {
+		return d, fail(400, "INVALID", "%v", err)
+	}
+	return d, s.write([]string{TopicSpaces}, func(tx *sql.Tx) error {
+		list := customEnginesTx(tx)
+		replaced := false
+		for i := range list {
+			if list[i].Key == d.Key {
+				list[i], replaced = d, true
+			}
+		}
+		if !replaced {
+			if len(list) >= 20 {
+				return fail(400, "INVALID", "at most 20 custom engines")
+			}
+			list = append(list, d)
+		}
+		_, err := tx.Exec(`INSERT INTO config (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, enginesKey, encodeJSON(list))
+		return err
+	})
+}
+
+// DeleteCustomEngine removes an engine defined in the app; bots still using it must be switched first.
+func (s *Store) DeleteCustomEngine(key string) error {
+	return s.write([]string{TopicSpaces}, func(tx *sql.Tx) error {
+		var names []string
+		rows, err := tx.Query("SELECT name FROM bots WHERE engine_key=? OR fallback_engine=?", key, key)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var n string
+			rows.Scan(&n)
+			names = append(names, n)
+		}
+		rows.Close()
+		if len(names) > 0 {
+			return fail(409, "IN_USE", "these bots still use %s: %s", key, strings.Join(names, ", "))
+		}
+		list := customEnginesTx(tx)
+		out := []engine.CustomDef{}
+		for _, d := range list {
+			if d.Key != key {
+				out = append(out, d)
+			}
+		}
+		if len(out) == len(list) {
+			return notFound("engine", key)
+		}
+		if _, err := tx.Exec("DELETE FROM engine_accounts WHERE engine=?", key); err != nil {
+			return err
+		}
+		_, err = tx.Exec(`UPDATE config SET value=? WHERE key=?`, encodeJSON(out), enginesKey)
+		return err
+	})
+}
+
+// EngineChoice is an engine a bot can use, with the spaces that can run it now.
+type EngineChoice struct {
+	Key     string              `json:"key"`
+	Label   string              `json:"label"`
+	Builtin bool                `json:"builtin"`
+	Custom  *engine.CustomDef   `json:"custom,omitempty"`
+	Spaces  []EngineChoiceSpace `json:"spaces"`
+}
+
+type EngineChoiceSpace struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	State string `json:"state"` // ok, limited, missing
+}
+
+// Engines lists built-in engines, engines defined in the app and plugin engines some space reports.
+func (s *Store) Engines() ([]EngineChoice, error) {
+	out := []EngineChoice{}
+	index := map[string]int{}
+	add := func(c EngineChoice) {
+		c.Spaces = []EngineChoiceSpace{}
+		index[c.Key] = len(out)
+		out = append(out, c)
+	}
+	for _, k := range []string{"claude", "codex", "opencode", "script"} {
+		add(EngineChoice{Key: k, Label: engineLabel(k), Builtin: true})
+	}
+	for _, d := range s.CustomEngines() {
+		d := d
+		add(EngineChoice{Key: d.Key, Label: d.Key, Custom: &d})
+	}
+	rows, err := s.db.Query("SELECT e.engine, e.state, s.id, s.name FROM engine_accounts e JOIN spaces s ON s.id=e.space_id ORDER BY s.name")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	labelKey := map[string]string{}
+	for _, k := range []string{"claude", "codex", "opencode", "script"} {
+		labelKey[engineLabel(k)] = k
+	}
+	for rows.Next() {
+		var label, state, id, name string
+		if err := rows.Scan(&label, &state, &id, &name); err != nil {
+			return nil, err
+		}
+		key := label
+		if k, ok := labelKey[label]; ok {
+			key = k
+		}
+		i, ok := index[key]
+		if !ok {
+			add(EngineChoice{Key: key, Label: label}) // a plugin engine
+			i = index[key]
+		}
+		out[i].Spaces = append(out[i].Spaces, EngineChoiceSpace{ID: id, Name: name, State: state})
+	}
+	return out, rows.Err()
+}
+
+// ---------- access checks ----------
+
+// CheckWant asks a space to check that it can work on a project.
+type CheckWant struct {
+	ProjectID string `json:"projectId"`
+	Repo      string `json:"repo"`
+	Target    string `json:"target"`
+	// GH: changes merge through pull requests, so the GitHub CLI must be installed and logged in.
+	GH bool `json:"gh"`
+}
+
+// CheckItem is one thing a space checked.
+type CheckItem struct {
+	Key    string `json:"key"` // read, target, push, gh
+	OK     bool   `json:"ok"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// ProjectCheck is what one space found for a project.
+type ProjectCheck struct {
+	SpaceID    string      `json:"spaceId"`
+	SpaceName  string      `json:"spaceName"`
+	SpaceState string      `json:"spaceState"`
+	Pending    bool        `json:"pending"` // not checked yet since the last change
+	At         int64       `json:"at"`
+	Items      []CheckItem `json:"items"`
+}
+
+// CheckRefresh is how often a space checks again by itself; CheckRetry is how long it may take to answer.
+var (
+	CheckRefresh = 6 * time.Hour
+	CheckRetry   = 2 * time.Minute
+)
+
+// projectSpaces are the spaces that do a project's work: development spaces (or the assigned ones) and
+// verification spaces.
+func projectSpaces(tx interface {
+	Query(string, ...any) (*sql.Rows, error)
+}, projectID string, st model.ProjectSettings) []string {
+	ids := append([]string{}, st.DevSpaces...)
+	if len(ids) == 0 {
+		rows, err := tx.Query("SELECT space_id FROM space_assignments WHERE project_id=? ORDER BY space_id", projectID)
+		if err == nil {
+			for rows.Next() {
+				var id string
+				rows.Scan(&id)
+				ids = append(ids, id)
+			}
+			rows.Close()
+		}
+	}
+	for _, id := range st.VerifySpaces {
+		if !contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+func markChecksStale(tx *sql.Tx, projectID string) {
+	tx.Exec("UPDATE project_checks SET stale=1, asked=0 WHERE project_id=?", projectID)
+}
+
+// checkWants lists the projects a space should check now, and notes that it was asked.
+func checkWants(tx *sql.Tx, spaceID string, now int64) []CheckWant {
+	rows, err := tx.Query("SELECT id, repo, target_branch, settings FROM projects WHERE repo<>''")
+	if err != nil {
+		return nil
+	}
+	type proj struct {
+		w  CheckWant
+		st model.ProjectSettings
+	}
+	var all []proj
+	for rows.Next() {
+		var p proj
+		var settings string
+		rows.Scan(&p.w.ProjectID, &p.w.Repo, &p.w.Target, &settings)
+		decodeJSON(settings, &p.st)
+		p.w.GH = p.st.MergeMode == "pr"
+		all = append(all, p)
+	}
+	rows.Close()
+	out := []CheckWant{}
+	for _, p := range all {
+		if !contains(projectSpaces(tx, p.w.ProjectID, p.st), spaceID) {
+			continue
+		}
+		var at, asked int64
+		stale := 1
+		tx.QueryRow("SELECT at, stale, asked FROM project_checks WHERE project_id=? AND space_id=?", p.w.ProjectID, spaceID).Scan(&at, &stale, &asked)
+		due := stale == 1 || at == 0 || now-at > CheckRefresh.Milliseconds()
+		if !due || now-asked < CheckRetry.Milliseconds() {
+			continue
+		}
+		tx.Exec(`INSERT INTO project_checks(project_id, space_id, asked) VALUES(?,?,?)
+			ON CONFLICT(project_id, space_id) DO UPDATE SET asked=excluded.asked`, p.w.ProjectID, spaceID, now)
+		out = append(out, p.w)
+	}
+	return out
+}
+
+// SaveCheck records what a space found for a project.
+func (s *Store) SaveCheck(spaceID, projectID string, items []CheckItem) error {
+	if len(items) > 10 {
+		return fail(400, "INVALID", "too many check items")
+	}
+	for i := range items {
+		if utf8.RuneCountInString(items[i].Detail) > 500 {
+			items[i].Detail = string([]rune(items[i].Detail)[:500]) + "…"
+		}
+	}
+	return s.write([]string{TopicProjects}, func(tx *sql.Tx) error {
+		if err := s.touchSpace(tx, spaceID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`INSERT INTO project_checks(project_id, space_id, result, at, stale, asked) VALUES(?,?,?,?,0,0)
+			ON CONFLICT(project_id, space_id) DO UPDATE SET result=excluded.result, at=excluded.at, stale=0, asked=0`,
+			projectID, spaceID, encodeJSON(items), s.now())
+		if err != nil && strings.Contains(err.Error(), "FOREIGN KEY") {
+			return notFound("project", projectID)
+		}
+		return err
+	})
+}
+
+// ProjectChecks shows, for every space that works on a project, whether it can.
+func (s *Store) ProjectChecks(projectID string) ([]ProjectCheck, error) {
+	p, err := s.Project(projectID)
+	if err != nil {
+		return nil, err
+	}
+	out := []ProjectCheck{}
+	for _, id := range projectSpaces(s.db, projectID, p.Settings) {
+		c := ProjectCheck{SpaceID: id, SpaceName: id, SpaceState: "removed", Pending: true, Items: []CheckItem{}}
+		s.db.QueryRow("SELECT name, state FROM spaces WHERE id=?", id).Scan(&c.SpaceName, &c.SpaceState)
+		var raw string
+		stale := 1
+		if err := s.db.QueryRow("SELECT result, at, stale FROM project_checks WHERE project_id=? AND space_id=?", projectID, id).Scan(&raw, &c.At, &stale); err == nil {
+			decodeJSON(raw, &c.Items)
+			c.Pending = stale == 1 || c.At == 0
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		if c.Items == nil {
+			c.Items = []CheckItem{}
+		}
+		out = append(out, c)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].SpaceName < out[j].SpaceName })
+	return out, nil
+}
+
+// RecheckProject asks the project's spaces to check again at their next hello.
+func (s *Store) RecheckProject(projectID string) error {
+	if _, err := s.Project(projectID); err != nil {
+		return err
+	}
+	return s.write([]string{TopicProjects}, func(tx *sql.Tx) error {
+		markChecksStale(tx, projectID)
+		return nil
+	})
+}
+
+// ---------- spaces ----------
+
+// UnassignSpace stops a space from working on a project.
+func (s *Store) UnassignSpace(projectID, spaceID string) error {
+	return s.write([]string{TopicSpaces, TopicProjects}, func(tx *sql.Tx) error {
+		if _, err := tx.Exec("DELETE FROM space_assignments WHERE project_id=? AND space_id=?", projectID, spaceID); err != nil {
+			return err
+		}
+		return dropSpaceFromSettings(tx, spaceID, projectID)
+	})
+}
+
+// dropSpaceFromSettings removes a space from projects' development and verification lists (one project, or
+// all when projectID is "").
+func dropSpaceFromSettings(tx *sql.Tx, spaceID, projectID string) error {
+	rows, err := tx.Query("SELECT id, settings FROM projects WHERE ?='' OR id=?", projectID, projectID)
+	if err != nil {
+		return err
+	}
+	type row struct{ id, settings string }
+	var all []row
+	for rows.Next() {
+		var r row
+		rows.Scan(&r.id, &r.settings)
+		all = append(all, r)
+	}
+	rows.Close()
+	for _, r := range all {
+		var st model.ProjectSettings
+		decodeJSON(r.settings, &st)
+		if !contains(st.DevSpaces, spaceID) && !contains(st.VerifySpaces, spaceID) {
+			continue
+		}
+		st.DevSpaces, st.VerifySpaces = without(st.DevSpaces, spaceID), without(st.VerifySpaces, spaceID)
+		if _, err := tx.Exec("UPDATE projects SET settings=? WHERE id=?", encodeJSON(st), r.id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func without(list []string, v string) []string {
+	out := []string{}
+	for _, x := range list {
+		if x != v {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// DeleteSpace removes a space: its token stops working, its running runs are treated as lost (and queued
+// again on another space by the next sweep), and projects stop counting on it.
+func (s *Store) DeleteSpace(id string) error {
+	err := s.write([]string{TopicSpaces, TopicProjects, TopicBots, TopicTasks}, func(tx *sql.Tx) error {
+		var n int
+		tx.QueryRow("SELECT COUNT(*) FROM spaces WHERE id=?", id).Scan(&n)
+		if n == 0 {
+			return notFound("space", id)
+		}
+		if _, err := tx.Exec("UPDATE runs SET heartbeat=0 WHERE space_id=? AND state='running'", id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("UPDATE bots SET space_id='' WHERE space_id=?", id); err != nil {
+			return err
+		}
+		if err := dropSpaceFromSettings(tx, id, ""); err != nil {
+			return err
+		}
+		_, err := tx.Exec("DELETE FROM spaces WHERE id=?", id)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	return s.Sweep()
+}

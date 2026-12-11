@@ -28,6 +28,11 @@ on every interface (`--addr` or `CADORA_ADDR` changes it, e.g. `127.0.0.1:8740` 
 in front with your reverse proxy. PM's model (any OpenAI-compatible API) is set in the app under Settings → 模型来源;
 until then PM runs on a rule-based mock.
 
+Projects are created in the app (消息 → 新建项目). Each space then checks it can read and push the repository and,
+when changes merge through pull requests, that `gh` is logged in; the setup page shows what failed and the command
+to fix it. Besides Claude Code, Codex and OpenCode, any coding CLI can be an engine: Settings → 自定义引擎 takes one
+shell command (with `{prompt}` / `{prompt_file}` placeholders) and every space that has the program offers it.
+
 ## Run it locally
 
 ```sh
@@ -47,4 +52,4 @@ VITE_DATA=mock pnpm build                # standalone demo on mock data, no serv
 node scripts/gen-demo-seed.mjs           # after editing web/src/mock/data.ts: regenerate the server's demo seed
 ```
 
-Browser checks (with `pnpm preview --port 4917` or a running server): `web/e2e/screens.mjs`, `web/e2e/flow.mjs` (mock build), `web/e2e/real.mjs` (real server with the demo seed), `web/e2e/knowledge.mjs` (knowledge proposal through merge, real space), `web/e2e/pwa.mjs` (installable, offline shell).
+Browser checks (with `pnpm preview --port 4917` or a running server): `web/e2e/screens.mjs`, `web/e2e/flow.mjs` (mock build), `web/e2e/real.mjs` (real server with the demo seed), `web/e2e/knowledge.mjs` (knowledge proposal through merge, real space), `web/e2e/pwa.mjs` (installable, offline shell), `web/e2e/onboarding.mjs` (new project, access checks, custom engine, bot, delete a space; empty server with one running space).

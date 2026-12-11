@@ -134,11 +134,15 @@ type Node struct {
 	HTTP    *http.Client
 	Log     *log.Logger
 
-	mu      sync.Mutex
-	running map[string]context.CancelFunc
-	syncing map[string]bool
-	repoMu  map[string]*sync.Mutex // one clone/fetch at a time per repository cache
-	base    *baselineCache
+	mu       sync.Mutex
+	running  map[string]context.CancelFunc
+	syncing  map[string]bool
+	repoMu   map[string]*sync.Mutex // one clone/fetch at a time per repository cache
+	checking map[string]bool        // projects being checked now
+	custom   []engine.CustomDef     // engines defined in the app (from hello)
+	gone     chan struct{}          // closed when the control plane no longer knows this space
+	goneOnce sync.Once
+	base     *baselineCache
 }
 
 func (n *Node) call(ctx context.Context, method, path string, in, out any) (int, error) {
@@ -200,13 +204,65 @@ func (n *Node) runningIDs() []string {
 	return ids
 }
 
-func (n *Node) hello(ctx context.Context) error {
-	var out struct {
-		Kill      []string              `json:"kill"`
-		Knowledge []store.KnowledgeWant `json:"knowledge"`
+// ErrRemoved: the control plane no longer knows this space (it was deleted in the app).
+var ErrRemoved = errors.New("this space was removed in the app; to use this machine again, make a new invite on the Spaces page and join with it")
+
+// detect is Detect plus the engines defined in the app whose program is installed here.
+func (n *Node) detect() store.Detected {
+	d := Detect()
+	n.mu.Lock()
+	defs := n.custom
+	n.mu.Unlock()
+	for _, def := range defs {
+		if engine.Builtin(def.Key) || contains(d.Engines, def.Key) {
+			continue
+		}
+		if (engine.Custom{Def: def}).Available() {
+			d.Engines = append(d.Engines, def.Key)
+		}
 	}
-	if _, err := n.call(ctx, "POST", "/hello", map[string]any{"version": n.Version, "detected": Detect(), "running": n.runningIDs()}, &out); err != nil {
+	return d
+}
+
+func contains(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+// customEngine returns the engine defined in the app with this key, as this space last heard of it.
+func (n *Node) customEngine(key string) (engine.CustomDef, bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for _, d := range n.custom {
+		if d.Key == key {
+			return d, true
+		}
+	}
+	return engine.CustomDef{}, false
+}
+
+func (n *Node) hello(ctx context.Context) error {
+	var out store.HelloReply
+	code, err := n.call(ctx, "POST", "/hello", map[string]any{"version": n.Version, "detected": n.detect(), "running": n.runningIDs()}, &out)
+	if code == http.StatusUnauthorized {
+		return ErrRemoved
+	}
+	if err != nil {
 		return err
+	}
+	n.mu.Lock()
+	changed := !equalDefs(n.custom, out.Engines)
+	n.custom = out.Engines
+	n.mu.Unlock()
+	if changed {
+		// Report the new engines' availability now rather than at the next hello.
+		if _, err := n.call(ctx, "POST", "/hello", map[string]any{"version": n.Version, "detected": n.detect(), "running": n.runningIDs()}, nil); err != nil {
+			n.Log.Printf("hello: %v", err)
+		}
 	}
 	n.mu.Lock()
 	for _, id := range out.Kill {
@@ -219,8 +275,26 @@ func (n *Node) hello(ctx context.Context) error {
 	for _, w := range out.Knowledge {
 		go n.syncKnowledge(ctx, w)
 	}
+	for _, w := range out.Checks {
+		go n.checkProject(ctx, w)
+	}
 	return nil
 }
+
+func equalDefs(a, b []engine.CustomDef) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// HelloEvery is how often a space says hello (reports what it can do and picks up checks).
+var HelloEvery = 30 * time.Second
 
 // Run serves until ctx ends: one worker per slot, plus a periodic hello.
 func (n *Node) Run(ctx context.Context) error {
@@ -231,7 +305,12 @@ func (n *Node) Run(ctx context.Context) error {
 		n.Log = log.Default()
 	}
 	n.running = map[string]context.CancelFunc{}
-	if err := n.hello(ctx); err != nil {
+	n.gone = make(chan struct{})
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	if err := n.hello(ctx); errors.Is(err, ErrRemoved) {
+		return err
+	} else if err != nil {
 		return fmt.Errorf("cannot reach the control plane: %w", err)
 	}
 	n.Log.Printf("space %s connected to %s (%d slot(s))", n.Cfg.SpaceID, n.Cfg.Server, n.Cfg.Slots)
@@ -243,15 +322,25 @@ func (n *Node) Run(ctx context.Context) error {
 			n.worker(ctx)
 		}()
 	}
-	tick := time.NewTicker(30 * time.Second)
+	tick := time.NewTicker(HelloEvery)
 	defer tick.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			wg.Wait()
 			return nil
+		case <-n.gone:
+			stop()
+			wg.Wait()
+			return ErrRemoved
 		case <-tick.C:
-			if err := n.hello(ctx); err != nil && ctx.Err() == nil {
+			err := n.hello(ctx)
+			if errors.Is(err, ErrRemoved) {
+				stop()
+				wg.Wait()
+				return err
+			}
+			if err != nil && ctx.Err() == nil {
 				n.Log.Printf("hello: %v", err)
 			}
 		}
@@ -263,6 +352,10 @@ func (n *Node) worker(ctx context.Context) {
 	for ctx.Err() == nil {
 		var spec store.RunSpec
 		code, err := n.call(ctx, "POST", "/next", nil, &spec)
+		if code == http.StatusUnauthorized {
+			n.goneOnce.Do(func() { close(n.gone) })
+			return
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return

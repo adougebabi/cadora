@@ -147,6 +147,44 @@ export interface ProviderInput {
   priceOut: number
 }
 
+/** An engine defined in the app: any coding CLI driven by one shell command. */
+export interface CustomEngine {
+  key: string
+  command: string
+  binary?: string
+  quotaText?: string
+}
+
+/** An engine a bot can use, with the spaces that report it. */
+export interface EngineChoice {
+  key: string
+  label: string
+  builtin: boolean
+  custom?: CustomEngine
+  spaces: { id: string; name: string; state: 'ok' | 'limited' | 'missing' }[]
+}
+
+export type CheckKey = 'read' | 'target' | 'push' | 'gh'
+
+/** What one space found when it checked that it can work on a project. */
+export interface ProjectCheck {
+  spaceId: string
+  spaceName: string
+  spaceState: SpaceState | 'removed'
+  pending: boolean
+  at: number
+  items: { key: CheckKey; ok: boolean; detail?: string }[]
+}
+
+export interface NewProject {
+  id: string
+  name: string
+  repo: string
+  targetBranch: string
+  mergeMode: 'pr' | 'direct'
+  spaces: string[]
+}
+
 export interface ProviderTest {
   ok: boolean
   reply?: string

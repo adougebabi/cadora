@@ -1,7 +1,7 @@
 // In-memory stand-in for the control plane API. Swap these functions for fetch calls later;
 // the query hooks in lib/queries.ts stay the same.
 import * as seed from './data'
-import type { Bot, Conversation, InboxItem, Message, ProgressMessage, ProjectSettings, ProviderInput, ProviderSettings, Task } from '@/lib/types'
+import type { Bot, Conversation, CustomEngine, EngineChoice, InboxItem, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderInput, ProviderSettings, Role, Task } from '@/lib/types'
 
 const db = {
   projects: structuredClone(seed.projects),
@@ -24,6 +24,7 @@ async function respond<T>(value: T, _empty?: T): Promise<T> {
   return structuredClone(value)
 }
 
+let customEngines: CustomEngine[] = []
 let provider: ProviderSettings = { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: 'Mock（未配置模型）' }
 
 function push(m: Message) {
@@ -215,6 +216,62 @@ export const api = {
   },
 
   provider: () => respond(provider),
+  engines: () =>
+    respond<EngineChoice[]>([
+      ...(['claude', 'codex', 'opencode', 'script'] as const).map((key) => ({
+        key,
+        label: { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', script: '脚本' }[key],
+        builtin: true,
+        spaces: db.spaces.flatMap((sp) => sp.engines.filter((e) => e.name === ({ claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', script: '脚本' }[key])).map((e) => ({ id: sp.id, name: sp.name, state: e.state }))),
+      })),
+      ...customEngines.map((c) => ({ key: c.key, label: c.key, builtin: false, custom: c, spaces: [] })),
+    ]),
+  async saveEngine(v: CustomEngine) {
+    await wait(200)
+    customEngines = [...customEngines.filter((c) => c.key !== v.key), v]
+    return v
+  },
+  async deleteEngine(key: string) {
+    await wait(150)
+    customEngines = customEngines.filter((c) => c.key !== key)
+  },
+  async deleteSpace(id: string) {
+    await wait(200)
+    db.spaces = db.spaces.filter((sp) => sp.id !== id)
+  },
+  async createProject(v: NewProject) {
+    await wait(300)
+    const base = db.projects[0]
+    const p = { ...structuredClone(base), id: v.id, name: v.name || v.id, repo: v.repo }
+    db.projects.push(p)
+    return p
+  },
+  projectChecks: (projectId: string) =>
+    respond<ProjectCheck[]>(
+      db.spaces
+        .filter((sp) => sp.projects.includes(projectId))
+        .map((sp) => ({ spaceId: sp.id, spaceName: sp.name, spaceState: sp.state, pending: false, at: Date.now(), items: [{ key: 'read', ok: true }, { key: 'target', ok: true }, { key: 'push', ok: true }, { key: 'gh', ok: false, detail: 'You are not logged into any GitHub hosts.' }] })),
+    ),
+  async recheck(_projectId: string) {
+    await wait(150)
+  },
+  async assignSpace(projectId: string, spaceId: string) {
+    await wait(150)
+    const sp = db.spaces.find((x) => x.id === spaceId)
+    if (sp && !sp.projects.includes(projectId)) sp.projects.push(projectId)
+  },
+  async unassignSpace(projectId: string, spaceId: string) {
+    await wait(150)
+    const sp = db.spaces.find((x) => x.id === spaceId)
+    if (sp) sp.projects = sp.projects.filter((p) => p !== projectId)
+  },
+  async addBot(projectId: string, v: { role: Exclude<Role, 'pm'>; name: string; engine: string }) {
+    await wait(200)
+    const b: Bot = { id: nextId('bot'), projectId, role: v.role, name: v.name, engine: v.engine, engineKey: v.engine, status: 'idle', lastSeen: Date.now(), costToday: 0, enabled: true, avatar: { seed: seq, shape: 'round' } }
+    db.bots.push(b)
+    notify()
+    return b
+  },
   async saveProvider(v: ProviderInput) {
     await wait(200)
     const clear = !v.url.trim() && !v.model.trim()

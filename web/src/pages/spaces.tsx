@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Check, Copy, Cpu, MemoryStick, Plus } from 'lucide-react'
+import { toast } from 'sonner'
+import { Check, Copy, Cpu, MemoryStick, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EmptyState, ListSkeleton, PageHeader, Pill, QueryView, Section, StatusDot, TimeAgo, useTimeAgo } from '@/components/common'
-import { useCreateInvite, useProjects, useSpaces } from '@/lib/queries'
+import { useCreateInvite, useDeleteSpace, useProjects, useSpaces } from '@/lib/queries'
 import { spaceStateTone } from '@/lib/status'
 import type { Space } from '@/lib/types'
 
@@ -100,7 +101,47 @@ function SpaceCard({ space }: { space: Space }) {
           <TimeAgo at={space.lastSeen} /> 最后在线
         </p>
       )}
+      <p className="px-3 pb-3 text-xs text-muted-foreground">{t('spaces.dataDir')}</p>
+      <RemoveSpace space={space} />
     </article>
+  )
+}
+
+function RemoveSpace({ space }: { space: Space }) {
+  const { t } = useTranslation()
+  const remove = useDeleteSpace()
+  const [confirming, setConfirming] = useState(false)
+  return (
+    <div className="border-t px-3 py-2">
+      {!confirming ? (
+        <Button variant="ghost" size="touch" className="text-muted-foreground" onClick={() => setConfirming(true)}>
+          <Trash2 />
+          {t('spaces.remove')}
+        </Button>
+      ) : (
+        <div className="space-y-2 py-1">
+          <p className="text-xs text-muted-foreground">{t('spaces.removeHint')}</p>
+          <div className="flex gap-2">
+            <Button
+              variant="destructive"
+              size="touch"
+              disabled={remove.isPending}
+              onClick={() =>
+                remove.mutate(space.id, {
+                  onSuccess: () => toast.success(t('spaces.removed', { name: space.name })),
+                  onError: (err) => toast.error(err.message),
+                })
+              }
+            >
+              {t('spaces.removeConfirm')}
+            </Button>
+            <Button variant="ghost" size="touch" onClick={() => setConfirming(false)}>
+              {t('spaces.keep')}
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
   )
 }
 
