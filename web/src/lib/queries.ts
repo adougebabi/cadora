@@ -77,6 +77,10 @@ export function useDeleteEngine() {
   const done = useInvalidateAll()
   return useMutation({ mutationFn: (key: string) => api.deleteEngine(key), onSuccess: done })
 }
+export function useSetSlots() {
+  const done = useInvalidateAll()
+  return useMutation({ mutationFn: (v: { id: string; slots: number }) => api.setSlots(v.id, v.slots), onSuccess: done })
+}
 export function useDeleteSpace() {
   const done = useInvalidateAll()
   return useMutation({ mutationFn: (id: string) => api.deleteSpace(id), onSuccess: done })

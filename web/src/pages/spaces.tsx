@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import { toast } from 'sonner'
 import { Check, Copy, Cpu, MemoryStick, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EmptyState, ListSkeleton, PageHeader, Pill, QueryView, Section, StatusDot, TimeAgo, useTimeAgo } from '@/components/common'
-import { useCreateInvite, useDeleteSpace, useProjects, useSpaces } from '@/lib/queries'
+import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useSpaces } from '@/lib/queries'
 import { spaceStateTone } from '@/lib/status'
 import type { Space } from '@/lib/types'
 
@@ -101,9 +102,84 @@ function SpaceCard({ space }: { space: Space }) {
           <TimeAgo at={space.lastSeen} /> 最后在线
         </p>
       )}
+      <SlotsEditor space={space} />
       <p className="px-3 pb-3 text-xs text-muted-foreground">{t('spaces.dataDir')}</p>
       <RemoveSpace space={space} />
     </article>
+  )
+}
+
+/** The range a slot count may take, and a message when the value is outside it ('' when it is fine). */
+function slotsProblem(value: string, maxSlots: number, t: TFunction) {
+  const n = Number(value)
+  if (value.trim() === '' || !Number.isInteger(n) || n < 1) return t('spaces.slotsRange', { max: maxSlots })
+  if (n > maxSlots) return t('spaces.slotsTooMany', { max: maxSlots })
+  return ''
+}
+
+function SlotsEditor({ space }: { space: Space }) {
+  const { t } = useTranslation()
+  const setSlots = useSetSlots()
+  const [value, setValue] = useState<string | null>(null)
+  const maxSlots = space.maxSlots ?? 16
+  const recommended = space.recommendedSlots ?? 1
+  if (value === null) {
+    return (
+      <div className="flex items-center gap-3 border-t px-3 py-2">
+        <span className="w-14 shrink-0 text-[13px] text-muted-foreground">{t('spaces.slotsLabel')}</span>
+        <span className="flex-1 text-[15px] tabular-nums">{space.slots}</span>
+        <Button variant="ghost" size="touch" onClick={() => setValue(String(space.slots))}>{t('spaces.slotsEdit')}</Button>
+      </div>
+    )
+  }
+  const problem = slotsProblem(value, maxSlots, t)
+  return (
+    <form
+      className="space-y-2 border-t px-3 py-3"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (problem) return
+        setSlots.mutate(
+          { id: space.id, slots: Number(value) },
+          {
+            onSuccess: () => {
+              toast.success(t('spaces.slotsSaved', { name: space.name, slots: Number(value) }))
+              setValue(null)
+            },
+            onError: (err) => toast.error(err.message),
+          },
+        )
+      }}
+    >
+      <label htmlFor={`slots-${space.id}`} className="text-[13px] text-muted-foreground">{t('spaces.slotsLabel')}</label>
+      <div className="flex gap-2">
+        <input
+          id={`slots-${space.id}`}
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={maxSlots}
+          step={1}
+          autoFocus
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          aria-invalid={!!problem}
+          aria-describedby={`slots-hint-${space.id}`}
+          className="h-11 w-24 rounded-lg border bg-card px-3 text-[15px] tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive"
+        />
+        <Button type="submit" size="touch" disabled={!!problem || setSlots.isPending}>{t('spaces.slotsSave')}</Button>
+        <Button type="button" variant="ghost" size="touch" onClick={() => setValue(null)}>{t('spaces.keep')}</Button>
+      </div>
+      <p id={`slots-hint-${space.id}`} className="text-xs text-muted-foreground">
+        {t('spaces.slotsHint', { reco: recommended, max: maxSlots, cpu: space.cpu || '—', memory: space.memory || '—' })}
+        {recommended !== Number(value) && (
+          <button type="button" className="ml-1 text-primary underline-offset-4 hover:underline" onClick={() => setValue(String(recommended))}>
+            {t('spaces.slotsUseReco')}
+          </button>
+        )}
+      </p>
+      {problem && <p role="alert" className="text-xs text-destructive">{problem}</p>}
+    </form>
   )
 }
 

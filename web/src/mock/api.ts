@@ -235,6 +235,12 @@ export const api = {
     await wait(150)
     customEngines = customEngines.filter((c) => c.key !== key)
   },
+  async setSlots(id: string, slots: number) {
+    await wait(200)
+    const sp = db.spaces.find((x) => x.id === id)!
+    sp.slots = slots
+    return structuredClone(sp)
+  },
   async deleteSpace(id: string) {
     await wait(200)
     db.spaces = db.spaces.filter((sp) => sp.id !== id)
