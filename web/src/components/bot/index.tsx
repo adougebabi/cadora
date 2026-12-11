@@ -10,7 +10,9 @@ import { Pill, Segmented, StatusDot, TimeAgo } from '@/components/common'
 import { BotAvatar, type AvatarShape } from './avatar'
 import { moodOf } from '@/components/chat'
 import { botStatusTone } from '@/lib/status'
-import { useAllBots, useSpaces, useTasks, useUpdateBot } from '@/lib/queries'
+import { useAllBots, useEngines, useSpaces, useTasks, useUpdateBot } from '@/lib/queries'
+import { engineSpaces } from './add-bot'
+import { cn } from '@/lib/utils'
 import { useUi } from '@/store/ui'
 import type { Bot } from '@/lib/types'
 import { DeleteBotContent, useBotWork, useDeleteFlow } from './delete-bot'
@@ -30,6 +32,63 @@ export function BotSheet() {
         {bot ? <BotDetail bot={bot} /> : <SheetTitle className="sr-only">{t('bot.title')}</SheetTitle>}
       </SheetContent>
     </Sheet>
+  )
+}
+
+/** The bot's engine and, for dev and design, the engine to switch to when its quota runs low. */
+function EngineChoice({ bot }: { bot: Bot }) {
+  const { t } = useTranslation()
+  const engines = useEngines()
+  const spaces = useSpaces()
+  const update = useUpdateBot()
+  const projectSpaces = (spaces.data ?? []).filter((s) => s.projects.includes(bot.projectId)).map((s) => s.id)
+  // Script runs the brief as a command: only verification bots use it.
+  const list = (engines.data ?? []).filter((e) => bot.role === 'verify' || e.key !== 'script')
+  const set = (patch: { engineKey?: string; fallbackEngine?: string }, done: string) =>
+    update.mutate({ id: bot.id, patch }, { onSuccess: () => toast.success(done), onError: (e) => toast.error(e.message) })
+  return (
+    <div className="space-y-3 rounded-xl border bg-card p-3">
+      <div>
+        <p className="text-[15px]">{t('bot.engine')}</p>
+        <p className="text-xs text-muted-foreground">{t('bot.engineHint')}</p>
+      </div>
+      <div className="grid gap-2">
+        {list.map((e) => {
+          const where = engineSpaces(e, projectSpaces)
+          const on = bot.engineKey === e.key
+          return (
+            <button
+              key={e.key}
+              aria-pressed={on}
+              disabled={on || update.isPending}
+              onClick={() => set({ engineKey: e.key }, t('bot.engineSwitched', { engine: e.label }))}
+              className={cn('flex min-h-11 items-center gap-3 rounded-lg border px-3 py-2 text-left', on ? 'border-primary bg-primary/10' : 'hover:bg-accent', where.length === 0 && !on && 'text-muted-foreground')}
+            >
+              <span className="flex-1 text-[15px]">{e.label}</span>
+              <span className="truncate text-xs text-muted-foreground">{where.length ? t('onboard.engineOk', { spaces: where.map((s) => s.name).join('、') }) : t('engines.notFound')}</span>
+            </button>
+          )
+        })}
+      </div>
+      {(bot.role === 'dev' || bot.role === 'design') && (
+        <div className="space-y-1 border-t pt-3">
+          <label htmlFor={`fallback-${bot.id}`} className="text-[15px]">{t('bot.fallback')}</label>
+          <p className="text-xs text-muted-foreground">{t('bot.fallbackHint')}</p>
+          <select
+            id={`fallback-${bot.id}`}
+            value={bot.fallbackEngine ?? ''}
+            disabled={update.isPending}
+            onChange={(ev) => set({ fallbackEngine: ev.target.value }, t('settings.saved'))}
+            className="h-11 w-full rounded-lg border bg-card px-3 text-[15px] outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            <option value="">{t('bot.none')}</option>
+            {list.filter((e) => e.key !== bot.engineKey).map((e) => (
+              <option key={e.key} value={e.key}>{e.label}</option>
+            ))}
+          </select>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -101,20 +160,7 @@ function BotDetail({ bot }: { bot: Bot }) {
         </Button>
       </div>
 
-      {(bot.role === 'dev' || bot.role === 'design') && bot.engineKey && (
-        <div className="space-y-2 rounded-xl border bg-card p-3">
-          <p className="text-[15px]">{t('bot.fallback')}</p>
-          <p className="text-xs text-muted-foreground">{t('bot.fallbackHint')}</p>
-          <div className="overflow-x-auto no-scrollbar">
-            <Segmented<string>
-              label={t('bot.fallback')}
-              value={bot.fallbackEngine ?? ''}
-              onChange={(v) => update.mutate({ id: bot.id, patch: { fallbackEngine: v } })}
-              options={[{ value: '', label: t('bot.none') }, ...[['claude', 'Claude'], ['codex', 'Codex'], ['opencode', 'OpenCode']].filter(([k]) => k !== bot.engineKey).map(([value, label]) => ({ value, label }))]}
-            />
-          </div>
-        </div>
-      )}
+      {bot.role !== 'pm' && <EngineChoice bot={bot} />}
 
       <dl className="rounded-xl border bg-card p-1 text-[15px]">
         <div className="flex min-h-12 items-center gap-3 px-3">

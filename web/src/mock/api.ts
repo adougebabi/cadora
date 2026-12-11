@@ -319,7 +319,7 @@ export const api = {
     return structuredClone(p)
   },
 
-  async updateBot(id: string, patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine'>>) {
+  async updateBot(id: string, patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine' | 'engineKey'>>) {
     await wait(150)
     setBot(id, patch)
   },

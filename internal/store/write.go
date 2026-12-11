@@ -95,6 +95,7 @@ type BotPatch struct {
 	Avatar   *model.Avatar `json:"avatar"`
 	Enabled  *bool         `json:"enabled"`
 	Fallback *string       `json:"fallbackEngine"` // engine key, or "" for none
+	Engine   *string       `json:"engineKey"`      // switch the bot to another engine (key)
 }
 
 func (s *Store) UpdateBot(id string, p BotPatch) (*model.Bot, error) {
@@ -105,8 +106,22 @@ func (s *Store) UpdateBot(id string, p BotPatch) (*model.Bot, error) {
 		}
 		p.Name = &n
 	}
-	if p.Fallback != nil && *p.Fallback != "" && !contains([]string{"claude", "codex", "opencode", "script"}, *p.Fallback) {
+	if p.Fallback != nil && *p.Fallback != "" && !s.knownEngine(*p.Fallback) {
 		return nil, fail(400, "INVALID", "unknown fallback engine %s", *p.Fallback)
+	}
+	var engineLabelNew any
+	if p.Engine != nil {
+		b, err := s.Bot(id)
+		if err != nil {
+			return nil, err
+		}
+		if b.Role == "pm" {
+			return nil, fail(400, "INVALID", "PM uses the model set in Settings, not an engine")
+		}
+		if !s.knownEngine(*p.Engine) {
+			return nil, fail(400, "INVALID", "unknown engine %s (not defined in Settings and no space reports it)", *p.Engine)
+		}
+		engineLabelNew = engineLabel(*p.Engine)
 	}
 	if p.Avatar != nil && p.Avatar.Shape != "round" && p.Avatar.Shape != "squircle" && p.Avatar.Shape != "blob" {
 		return nil, fail(400, "INVALID", "avatar shape must be round, squircle or blob")
@@ -116,13 +131,24 @@ func (s *Store) UpdateBot(id string, p BotPatch) (*model.Bot, error) {
 			name = COALESCE(?, name),
 			avatar = COALESCE(?, avatar),
 			enabled = COALESCE(?, enabled),
-			fallback_engine = COALESCE(?, fallback_engine) WHERE id=? AND deleted=0`,
-			nullable(p.Name), nullableJSON(p.Avatar), nullable(p.Enabled), nullable(p.Fallback), id)
+			fallback_engine = COALESCE(?, fallback_engine),
+			engine = COALESCE(?, engine),
+			engine_key = COALESCE(?, engine_key) WHERE id=? AND deleted=0`,
+			nullable(p.Name), nullableJSON(p.Avatar), nullable(p.Enabled), nullable(p.Fallback), engineLabelNew, nullable(p.Engine), id)
 		if err != nil {
 			return err
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
 			return notFound("bot", id)
+		}
+		if p.Engine != nil {
+			// A fallback equal to the new engine means nothing.
+			tx.Exec("UPDATE bots SET fallback_engine='' WHERE id=? AND fallback_engine=?", id, *p.Engine)
+			// Runs waiting for the old engine's quota now wait for the new engine (the sweep resumes them
+			// as soon as some space can run it). Queued runs already follow the bot's engine.
+			if _, err := tx.Exec("UPDATE runs SET engine=? WHERE bot_id=? AND state='suspended'", engineLabelNew, id); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
@@ -257,15 +283,22 @@ func (s *Store) TaskAction(id, action string) (*model.Task, error) {
 			_, err := insertMessage(tx, now, "group:"+t.ProjectID, "pm", "dispatch", map[string]any{"to": t.BotID, "taskId": id, "title": t.Title, "note": fmt.Sprintf("被你打回（第 %d 次），请重新检查", count), "criteria": len(t.Criteria), "rework": true})
 			return err
 		case "retry":
-			if hasActive(tx, id) {
-				return fail(409, "STATE", "%s already has a run queued or running", id)
+			var running int
+			tx.QueryRow("SELECT COUNT(*) FROM runs WHERE task_id=? AND state='running'", id).Scan(&running)
+			if running > 0 {
+				return fail(409, "STATE", "%s already has a run going", id)
 			}
+			// A run that has waited in the queue (lost and requeued, or waiting for an engine) is replaced.
+			tx.Exec("UPDATE runs SET state='canceled', ended=?, summary='已重新排队' WHERE task_id=? AND state='queued'", now, id)
 			kind, bot := "dev", t.BotID
 			var lastKind, lastBot string
 			if tx.QueryRow("SELECT kind, bot_id FROM runs WHERE task_id=? ORDER BY created DESC, id DESC LIMIT 1", id).Scan(&lastKind, &lastBot) == nil && lastKind != "" {
 				kind, bot = lastKind, lastBot
 			}
-			state := map[string]string{"dev": "ready", "verify": "verifying", "integrate": "integrating"}[kind]
+			state := map[string]string{"dev": "ready", "design": "designing", "knowledge": "developing", "verify": "verifying", "integrate": "integrating"}[kind]
+			if state == "" {
+				kind, state = "dev", "ready"
+			}
 			tx.Exec("UPDATE tasks SET state=?, parked_reason='', updated=? WHERE id=?", state, now, id)
 			closeDecisions(tx, id)
 			if err := queueRun(tx, now, id, kind, bot, 1); err != nil {
