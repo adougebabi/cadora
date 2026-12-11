@@ -49,6 +49,9 @@ func TestPrepareTakesBranchFromStuckWorktree(t *testing.T) {
 		"echo mine > f && git commit -qam mine && (git merge side >/dev/null 2>&1 || true) && git checkout -q --detach 2>/dev/null; "+
 		"test \"$(git symbolic-ref -q HEAD)\" = refs/heads/cadora/T-1")
 
+	// The kept worktrees here are not on the reuse record (left by an older version, or by a run whose
+	// directory could not be reused), so each run adds its own.
+	os.Remove(n.reusePath())
 	second, _, err := n.prepare(ctx, spec("R-2"), newReporter(n, "R-2", nil), false)
 	if err != nil {
 		t.Fatalf("rework run could not prepare: %v", err)
@@ -68,6 +71,7 @@ func TestPrepareTakesBranchFromStuckWorktree(t *testing.T) {
 	// A rebase left half done keeps the branch even with HEAD detached: R-2 is superseded and removed.
 	sh(second, "git checkout -q -b side2 && echo s2 > f && git commit -qam s2 && git checkout -q cadora/T-1 && "+
 		"echo m2 > f && git commit -qam m2 && (git rebase side2 >/dev/null 2>&1 || true) && test -d \"$(git rev-parse --git-path rebase-merge)\"")
+	os.Remove(n.reusePath())
 	third, _, err := n.prepare(ctx, spec("R-3"), newReporter(n, "R-3", nil), false)
 	if err != nil {
 		t.Fatalf("R-3 could not prepare: %v", err)

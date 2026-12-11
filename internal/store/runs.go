@@ -321,14 +321,27 @@ func (s *Store) Hello(spaceID, version string, det Detected, running []string) (
 
 // StaleWork picks, from the worktree directories a space still keeps (named after their run, verify
 // baselines with a "-base" suffix), those no longer needed: every run of a task that is done or canceled,
-// and every run of a task still going except its latest one. Directories of unknown runs are left alone
-// (the space removes them once they are old).
-func (s *Store) StaleWork(names []string) ([]string, error) {
+// and every run of a task still going except its latest one and the working directory of its latest dev
+// run, which a rework run on the same space reuses (keeping dependencies and build output).
+//
+// reuse maps a directory to the run now using it, for directories a later dev run of the same task took
+// over; a directory is judged by that run, not by the run it is named after. Directories of unknown runs
+// are left alone (the space removes them once they are old).
+func (s *Store) StaleWork(names []string, reuse map[string]string) ([]string, error) {
 	out := []string{}
 	for _, name := range names {
 		id := strings.TrimSuffix(name, "-base")
+		baseline := id != name
+		owner := id
+		if r := reuse[name]; r != "" && !baseline {
+			owner = r
+		}
 		var taskID, state string
-		err := s.db.QueryRow("SELECT r.task_id, t.state FROM runs r JOIN tasks t ON t.id=r.task_id WHERE r.id=?", id).Scan(&taskID, &state)
+		err := s.db.QueryRow("SELECT r.task_id, t.state FROM runs r JOIN tasks t ON t.id=r.task_id WHERE r.id=?", owner).Scan(&taskID, &state)
+		if errors.Is(err, sql.ErrNoRows) && owner != id {
+			owner = id
+			err = s.db.QueryRow("SELECT r.task_id, t.state FROM runs r JOIN tasks t ON t.id=r.task_id WHERE r.id=?", owner).Scan(&taskID, &state)
+		}
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
@@ -343,9 +356,21 @@ func (s *Store) StaleWork(names []string) ([]string, error) {
 		if err := s.db.QueryRow("SELECT id FROM runs WHERE task_id=? ORDER BY created DESC, rowid DESC LIMIT 1", taskID).Scan(&latest); err != nil {
 			return nil, err
 		}
-		if latest != id {
-			out = append(out, name)
+		if latest == owner {
+			continue
 		}
+		if !baseline {
+			// The latest dev run that got going (a queued rework has not taken the directory over yet).
+			var dev string
+			err := s.db.QueryRow("SELECT id FROM runs WHERE task_id=? AND kind='dev' AND state<>'queued' ORDER BY created DESC, rowid DESC LIMIT 1", taskID).Scan(&dev)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
+			}
+			if dev == owner {
+				continue
+			}
+		}
+		out = append(out, name)
 	}
 	return out, nil
 }

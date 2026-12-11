@@ -38,12 +38,14 @@ func (n *Node) workDirs() []string {
 	return names
 }
 
-// busy reports whether a worktree directory belongs to a run going on now (its own, or its verify baseline).
+// busy reports whether a worktree directory belongs to a run going on now (its own, its verify baseline, or
+// the directory of an earlier run it reuses) or is being removed.
 func (n *Node) busy(name string) bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	_, ok := n.running[strings.TrimSuffix(name, "-base")]
-	return ok
+	_, taken := n.inUse[name]
+	return ok || taken
 }
 
 // workPath returns the path of a worktree directory, or "" unless it is a direct child of the work root.
@@ -81,17 +83,22 @@ func (n *Node) cleanWork(ctx context.Context, names []string) int {
 	}
 	removed := 0
 	for name := range want {
-		if n.busy(name) {
+		// The claim keeps a run from starting to reuse the directory while it is being removed.
+		if n.busy(name) || !n.claim(name, cleaner) {
 			continue
 		}
 		p := n.workPath(name)
 		if p == "" {
+			n.release(name, cleaner)
 			continue
 		}
-		if err := os.RemoveAll(p); err != nil {
+		err := os.RemoveAll(p)
+		n.release(name, cleaner)
+		if err != nil {
 			n.Log.Printf("clean worktree %s: %v", name, err)
 			continue
 		}
+		n.forget(name)
 		removed++
 	}
 	if removed > 0 {

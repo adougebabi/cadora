@@ -147,6 +147,8 @@ type Node struct {
 	wg       sync.WaitGroup
 	goneOnce sync.Once
 	base     *baselineCache
+	inUse    map[string]string // worktree directory → who has it now (a run reusing it, or the cleaner)
+	recMu    sync.Mutex        // guards reuse.json
 
 	// housekeeping of worktrees and the disk figures reported in hello
 	housekeeping         bool
@@ -263,7 +265,7 @@ func (n *Node) detectWithDisk() store.Detected {
 
 func (n *Node) hello(ctx context.Context) error {
 	var out store.HelloReply
-	code, err := n.call(ctx, "POST", "/hello", map[string]any{"version": n.Version, "detected": n.detectWithDisk(), "running": n.runningIDs(), "work": n.workDirs()}, &out)
+	code, err := n.call(ctx, "POST", "/hello", map[string]any{"version": n.Version, "detected": n.detectWithDisk(), "running": n.runningIDs(), "work": n.workDirs(), "reuse": n.reuseMap()}, &out)
 	if code == http.StatusUnauthorized {
 		return ErrRemoved
 	}
