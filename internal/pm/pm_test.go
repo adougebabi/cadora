@@ -205,3 +205,212 @@ func TestUIRequestGoesThroughDesign(t *testing.T) {
 		t.Fatalf("reply = %v", r)
 	}
 }
+
+func queueIDs(t *testing.T, st *store.Store, projectID string) []string {
+	t.Helper()
+	q, err := st.Queue(projectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := make([]string, len(q))
+	for i, e := range q {
+		ids[i] = e.ID
+	}
+	return ids
+}
+
+func TestPMCreateTaskHighPriorityEnqueuesFirst(t *testing.T) {
+	var calls int32
+	var sawPriorityEnum, sawMoveTool atomic.Bool
+	var toolResult string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Messages []provider.Message `json:"messages"`
+			Tools    []provider.Tool    `json:"tools"`
+		}
+		json.NewDecoder(r.Body).Decode(&req)
+		for _, tl := range req.Tools {
+			if tl.Function.Name == "create_tasks" {
+				if raw, err := json.Marshal(tl.Function.Parameters); err == nil && strings.Contains(string(raw), `"high"`) && strings.Contains(string(raw), `"priority"`) {
+					sawPriorityEnum.Store(true)
+				}
+			}
+			if tl.Function.Name == "move_task" {
+				sawMoveTool.Store(true)
+			}
+		}
+		if atomic.AddInt32(&calls, 1) == 1 {
+			args, _ := json.Marshal(map[string]any{"tasks": []map[string]any{{
+				"title":    "紧急修复支付回调",
+				"brief":    "高优修复",
+				"criteria": []string{"当支付回调到达时，应正确更新订单状态"},
+				"priority": "high",
+			}}})
+			json.NewEncoder(w).Encode(map[string]any{"choices": []map[string]any{{"message": map[string]any{
+				"role": "assistant",
+				"tool_calls": []map[string]any{{"id": "c1", "type": "function", "function": map[string]any{
+					"name": "create_tasks", "arguments": string(args),
+				}}},
+			}}}})
+			return
+		}
+		for _, m := range req.Messages {
+			if m.Role == "tool" && m.Name == "create_tasks" {
+				toolResult = m.Content
+			}
+		}
+		json.NewEncoder(w).Encode(map[string]any{"choices": []map[string]any{{"message": map[string]any{"role": "assistant", "content": "已按高优先级建了任务并排到最前。"}}}})
+	}))
+	defer srv.Close()
+
+	st, a := setup(t, &provider.OpenAI{BaseURL: srv.URL, Key: "k", Model: "test"})
+	// Existing medium and low tasks in the queue.
+	t1, err := st.CreateTask("demo", store.NewTask{Title: "普通任务", Bot: "demo-dev-1", Priority: "medium"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t2, err := st.CreateTask("demo", store.NewTask{Title: "低优任务", Bot: "demo-dev-1", Priority: "low"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	say(t, st, a, "pm:demo", "紧急修一下支付回调", "")
+
+	if !sawPriorityEnum.Load() || !sawMoveTool.Load() {
+		t.Fatalf("tools defs missing priority or move_task: priority=%v move=%v", sawPriorityEnum.Load(), sawMoveTool.Load())
+	}
+	got := queueIDs(t, st, "demo")
+	if strings.Join(got, " ") != "T-3 "+t1.ID+" "+t2.ID {
+		t.Fatalf("C1 queue = %v, want [T-3 %s %s]", got, t1.ID, t2.ID)
+	}
+	t3, err := st.Task("T-3")
+	if err != nil || t3.Priority != "high" || t3.QueuePos != 1 {
+		t.Fatalf("C1 T-3 = %+v (err=%v)", t3, err)
+	}
+	if !strings.Contains(toolResult, `"Priority":"high"`) || !strings.Contains(toolResult, `"Queue":1`) {
+		t.Fatalf("create_tasks tool result = %s", toolResult)
+	}
+}
+
+func TestPMMoveTaskToFrontAndReturnsOrder(t *testing.T) {
+	var calls int32
+	var toolResult string
+	var sawQueueInContext atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Messages []provider.Message `json:"messages"`
+		}
+		json.NewDecoder(r.Body).Decode(&req)
+		for _, m := range req.Messages {
+			if m.Role == "system" && strings.Contains(m.Content, "#5 T-5") {
+				sawQueueInContext.Store(true)
+			}
+		}
+		step := atomic.AddInt32(&calls, 1)
+		switch step {
+		case 1:
+			args, _ := json.Marshal(map[string]any{"id": "T-5", "position": 1})
+			json.NewEncoder(w).Encode(map[string]any{"choices": []map[string]any{{"message": map[string]any{
+				"role": "assistant",
+				"tool_calls": []map[string]any{{"id": "m1", "type": "function", "function": map[string]any{
+					"name": "move_task", "arguments": string(args),
+				}}},
+			}}}})
+		case 2:
+			for _, m := range req.Messages {
+				if m.Role == "tool" && m.Name == "move_task" {
+					toolResult = m.Content
+				}
+			}
+			json.NewEncoder(w).Encode(map[string]any{"choices": []map[string]any{{"message": map[string]any{"role": "assistant", "content": "已把 T-5 移到最前。"}}}})
+		case 3:
+			// Also verify top=true moves a task to the front.
+			args, _ := json.Marshal(map[string]any{"id": "T-1", "top": true})
+			json.NewEncoder(w).Encode(map[string]any{"choices": []map[string]any{{"message": map[string]any{
+				"role": "assistant",
+				"tool_calls": []map[string]any{{"id": "m2", "type": "function", "function": map[string]any{
+					"name": "move_task", "arguments": string(args),
+				}}},
+			}}}})
+		default:
+			json.NewEncoder(w).Encode(map[string]any{"choices": []map[string]any{{"message": map[string]any{"role": "assistant", "content": "已把 T-1 置顶。"}}}})
+		}
+	}))
+	defer srv.Close()
+
+	st, a := setup(t, &provider.OpenAI{BaseURL: srv.URL, Key: "k", Model: "test"})
+	// Create T-1..T-5 so T-5 sits at position 5.
+	for i := 1; i <= 4; i++ {
+		if _, err := st.CreateTask("demo", store.NewTask{Title: "任务", Bot: "demo-dev-1", Priority: "medium"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.CreateTask("demo", store.NewTask{Title: "目标任务", Bot: "demo-dev-1", Priority: "low"}); err != nil {
+		t.Fatal(err)
+	}
+	if before := queueIDs(t, st, "demo"); before[len(before)-1] != "T-5" {
+		t.Fatalf("setup queue = %v, want T-5 last", before)
+	}
+
+	say(t, st, a, "pm:demo", "把 T-5 提前", "")
+
+	if !sawQueueInContext.Load() {
+		t.Fatal("PM context should include task queue position")
+	}
+	want := "T-5 T-4 T-3 T-2 T-1"
+	if got := strings.Join(queueIDs(t, st, "demo"), " "); got != want {
+		t.Fatalf("C2 queue = %q, want %q", got, want)
+	}
+	var res struct {
+		Queue    []string `json:"queue"`
+		Position int      `json:"position"`
+	}
+	if err := json.Unmarshal([]byte(toolResult), &res); err != nil {
+		t.Fatalf("toolResult JSON = %q: %v", toolResult, err)
+	}
+	if strings.Join(res.Queue, " ") != want || res.Position != 1 {
+		t.Fatalf("C2 move_task result = %+v, want queue %q pos 1", res, want)
+	}
+	ms, _ := st.Messages("pm:demo")
+	if !strings.Contains(ms[1].Body["summary"].(string), "把 T-5 调到队列第 1 位") {
+		t.Fatalf("progress summary = %v", ms[1].Body)
+	}
+
+	// Second turn: move T-1 to top using top=true.
+	say(t, st, a, "pm:demo", "再把 T-1 置顶", "")
+	if got := strings.Join(queueIDs(t, st, "demo"), " "); got != "T-1 T-5 T-4 T-3 T-2" {
+		t.Fatalf("top=true queue = %q", got)
+	}
+}
+
+func TestMockPMHandlesHighPriorityAndMoveAhead(t *testing.T) {
+	st, a := setup(t, provider.Mock{})
+	for i := 1; i <= 4; i++ {
+		if _, err := st.CreateTask("demo", store.NewTask{Title: "任务", Bot: "demo-dev-1", Priority: "medium"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.CreateTask("demo", store.NewTask{Title: "待提前任务", Bot: "demo-dev-1", Priority: "low"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// C2 via Mock: "把 T-5 提前" moves T-5 to position 1 and replies with the new order.
+	say(t, st, a, "pm:demo", "把 T-5 提前", "")
+	if got := strings.Join(queueIDs(t, st, "demo"), " "); got != "T-5 T-4 T-3 T-2 T-1" {
+		t.Fatalf("Mock C2 queue = %q", got)
+	}
+	reply := last(st, "pm:demo")["text"].(string)
+	if !strings.Contains(reply, "T-5") || !strings.Contains(reply, "T-5 → T-4") {
+		t.Fatalf("Mock C2 reply should include new order, got %q", reply)
+	}
+
+	// C1 via Mock: high-priority request enters as high priority.
+	say(t, st, a, "pm:demo", "紧急修复接口超时", "")
+	t6, err := st.Task("T-6")
+	if err != nil || t6.Priority != "high" {
+		t.Fatalf("Mock C1 T-6 = %+v (err=%v)", t6, err)
+	}
+	if got := queueIDs(t, st, "demo")[0]; got != "T-6" {
+		t.Fatalf("Mock C1 high-priority task should enter first, queue = %v", queueIDs(t, st, "demo"))
+	}
+}

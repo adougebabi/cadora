@@ -61,10 +61,11 @@ func (t *tools) defs() []provider.Tool {
 				}, "criterion")},
 			}, "title", "criteria")},
 		}, "tasks")),
-		fn("move_task", "调整任务在队列里的位置（他要求先做某个任务时用）。队列顺序他手动调过就别再改回去", obj(map[string]any{
-			"id":       map[string]any{"type": "string"},
-			"position": map[string]any{"type": "integer", "description": "移到第几位，1 是最前"},
-		}, "id", "position")),
+		fn("move_task", "调整任务在队列里的位置（他要求先做某个任务或把某个任务提前时用）。队列顺序他手动调过就别再改回去", obj(map[string]any{
+			"id":       map[string]any{"type": "string", "description": "任务编号，如 T-5"},
+			"position": map[string]any{"type": "integer", "description": "移到第几位，1 是最前；不填且 top=true 时移到最前"},
+			"top":      map[string]any{"type": "boolean", "description": "为 true 时移到队列最前（等价于 position=1）"},
+		}, "id")),
 		fn("record_constraint", "原样记下他说的约束（不要……、必须……、以后都……）", obj(map[string]any{"text": map[string]any{"type": "string"}}, "text")),
 		fn("read_knowledge", "读一份项目知识的全文（方向、规范、设计规范、决策、规则）", obj(map[string]any{"id": map[string]any{"type": "string", "description": "知识的 id（如 spec/api、rule/xxx）或路径"}}, "id")),
 		fn("propose_knowledge", "提议新增或修改一份项目知识，他批准后提交到仓库", obj(map[string]any{
@@ -111,7 +112,11 @@ func (t *tools) run(name, args string) (string, string) {
 		if err != nil || task.ProjectID != t.projectID {
 			return fail(fmt.Errorf("没有任务 %s", in.ID))
 		}
-		return jsonText(map[string]any{"id": task.ID, "title": task.Title, "state": task.State, "criteria": task.Criteria, "reworkCount": task.ReworkCount, "lastReport": truncate(task.LastReport, 600), "summary": task.Summary}), ""
+		res := map[string]any{"id": task.ID, "title": task.Title, "state": task.State, "priority": task.Priority, "size": task.Size, "criteria": task.Criteria, "reworkCount": task.ReworkCount, "lastReport": truncate(task.LastReport, 600), "summary": task.Summary}
+		if task.QueuePos > 0 {
+			res["queue"] = task.QueuePos
+		}
+		return jsonText(res), ""
 	case "create_tasks":
 		var in struct {
 			Tasks []struct {
@@ -139,9 +144,10 @@ func (t *tools) run(name, args string) (string, string) {
 			return fail(fmt.Errorf("一次最多建 8 个任务"))
 		}
 		type created struct {
-			ID, Title, Bot string
-			Criteria       int
-			Design         string `json:",omitempty"` // the design task in front, if any
+			ID, Title, Bot, Priority string
+			Criteria                 int
+			Queue                    int    `json:",omitempty"`
+			Design                   string `json:",omitempty"` // the design task in front, if any
 		}
 		var out []created
 		var errs []string
@@ -173,7 +179,7 @@ func (t *tools) run(name, args string) (string, string) {
 				errs = append(errs, x.Title+"："+err.Error())
 				continue
 			}
-			c := created{ID: task.ID, Title: task.Title, Bot: botName, Criteria: len(task.Criteria)}
+			c := created{ID: task.ID, Title: task.Title, Bot: botName, Priority: task.Priority, Criteria: len(task.Criteria), Queue: task.QueuePos}
 			if x.Design && len(task.Deps) > len(x.Deps) {
 				c.Design = task.Deps[len(task.Deps)-1]
 			}
@@ -196,9 +202,24 @@ func (t *tools) run(name, args string) (string, string) {
 		var in struct {
 			ID       string
 			Position int
+			Top      bool
 		}
-		json.Unmarshal([]byte(args), &in)
+		if err := json.Unmarshal([]byte(args), &in); err != nil {
+			return fail(fmt.Errorf("参数不对：%v", err))
+		}
+		in.ID = strings.TrimSpace(in.ID)
+		if in.Top {
+			in.Position = 1
+		}
 		task, err := t.st.Task(in.ID)
+		if err != nil && strings.ToUpper(in.ID) != in.ID {
+			if upper := strings.ToUpper(in.ID); upper != "" {
+				if alt, altErr := t.st.Task(upper); altErr == nil {
+					task, err = alt, nil
+					in.ID = upper
+				}
+			}
+		}
 		if err != nil || task.ProjectID != t.projectID {
 			return fail(fmt.Errorf("没有任务 %s", in.ID))
 		}
@@ -210,7 +231,8 @@ func (t *tools) run(name, args string) (string, string) {
 		for i, e := range q {
 			ids[i] = e.ID
 		}
-		return jsonText(map[string]any{"queue": ids}), fmt.Sprintf("把 %s 调到队列第 %d 位", in.ID, min(in.Position, len(q)))
+		pos := min(in.Position, len(q))
+		return jsonText(map[string]any{"queue": ids, "position": pos}), fmt.Sprintf("把 %s 调到队列第 %d 位", in.ID, pos)
 	case "record_constraint":
 		var in struct{ Text string }
 		json.Unmarshal([]byte(args), &in)

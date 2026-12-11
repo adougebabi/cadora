@@ -2,6 +2,7 @@ package pm
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"cadora/internal/knowledge"
@@ -24,7 +25,8 @@ const systemPrompt = `你是这个项目的 PM bot。你和一个人对话：他
 5. 需要他拍板时用 ask_decision，给 2 到 4 个选项并标出你推荐的那个。
 6. 回复用中文，短，直接说结果和下一步。不说「收到」「好的呢」这类客套话，不用感叹号，不用 emoji。
 7. 验收、打回、合并、额度这些由系统规则处理，你不用管，也不要替系统做决定。
-8. 项目知识（方向、规范、设计规范、决策、纠正规则）在仓库里，是长期有效的。建任务前对照方向和相关规范；需要全文时用 read_knowledge。他说的约束如果以后都要遵守，记下后再用 propose_knowledge 写成 rules/ 下的规则提案；他做了影响以后的重要决定，写成 decisions/ 下的决策提案。提案要他批准才写入，不要说「已经写进规范」。`
+8. 项目知识（方向、规范、设计规范、决策、纠正规则）在仓库里，是长期有效的。建任务前对照方向和相关规范；需要全文时用 read_knowledge。他说的约束如果以后都要遵守，记下后再用 propose_knowledge 写成 rules/ 下的规则提案；他做了影响以后的重要决定，写成 decisions/ 下的决策提案。提案要他批准才写入，不要说「已经写进规范」。
+9. 建任务时可按缓急传 priority（high/medium/low，默认 medium）和 size（small/medium/large）。他要求把某个任务提前或先做时，调用 move_task 移到队列最前并告知新顺序；队列顺序他手动调过就不要擅自改回。`
 
 func (a *Agent) context(projectID, conversation string) ([]provider.Message, error) {
 	p, err := a.Store.Project(projectID)
@@ -53,23 +55,31 @@ func (a *Agent) context(projectID, conversation string) ([]provider.Message, err
 	}
 
 	tasks, _ := a.Store.Tasks(projectID)
-	open := 0
-	b.WriteString("\n## 进行中的任务\n")
+	var openTasks []model.Task
 	for _, t := range tasks {
 		if t.State == "done" || t.State == "canceled" {
 			continue
 		}
-		open++
-		if open > 20 {
-			continue
+		openTasks = append(openTasks, t)
+	}
+	sort.SliceStable(openTasks, func(i, j int) bool {
+		if openTasks[i].QueuePos != openTasks[j].QueuePos {
+			return openTasks[i].QueuePos < openTasks[j].QueuePos
 		}
-		fmt.Fprintf(&b, "- %s %s：%s", t.ID, t.Title, t.State)
+		return openTasks[i].ID < openTasks[j].ID
+	})
+	b.WriteString("\n## 进行中的任务（按队列顺序）\n")
+	for i, t := range openTasks {
+		if i >= 20 {
+			break
+		}
+		fmt.Fprintf(&b, "- #%d %s %s：%s（优先级 %s）", t.QueuePos, t.ID, t.Title, t.State, t.Priority)
 		if t.ParkedReason != "" {
 			fmt.Fprintf(&b, "（%s）", t.ParkedReason)
 		}
 		b.WriteString("\n")
 	}
-	if open == 0 {
+	if len(openTasks) == 0 {
 		b.WriteString("（没有）\n")
 	}
 
