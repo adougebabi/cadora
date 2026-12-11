@@ -24,7 +24,7 @@ export function BotSheet() {
   const { t } = useTranslation()
   const id = useUi((s) => s.botSheet)
   const openBot = useUi((s) => s.openBot)
-  const bots = useAllBots()
+  const bots = useAllBots(!!id)
   const bot = bots.data?.find((b) => b.id === id)
   return (
     <Sheet open={!!id} onOpenChange={(o) => !o && openBot(null)}>

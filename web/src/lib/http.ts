@@ -13,10 +13,11 @@ export class ApiError extends Error {
 
 let csrf = ''
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function call<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(`/api/v1${path}`, {
     method,
     credentials: 'same-origin',
+    signal,
     headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(method !== 'GET' && csrf ? { 'X-CSRF-Token': csrf } : {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
@@ -46,6 +47,8 @@ export const httpApi = {
 
   projects: () => call<Project[]>('GET', '/projects'),
   project: (id: string) => call<Project | null>('GET', `/projects/${enc(id)}`),
+  overview: (id: string, signal: AbortSignal) =>
+    call<import('./types').Overview>('GET', `/projects/${enc(id)}/overview`, undefined, signal),
   bots: (projectId: string) => call<Bot[]>('GET', `/projects/${enc(projectId)}/bots`),
   allBots: () => call<Bot[]>('GET', '/bots'),
   tasks: (projectId: string) => call<Task[]>('GET', `/projects/${enc(projectId)}/tasks`),

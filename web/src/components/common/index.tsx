@@ -205,7 +205,7 @@ export function QueryView<T>({
   error,
   children,
 }: {
-  query: UseQueryResult<T>
+  query: Pick<UseQueryResult<T>, 'data' | 'isPending' | 'isError'> & { refetch: () => unknown }
   isEmpty?: (data: T) => boolean
   loading?: ReactNode
   empty: ReactNode
@@ -214,7 +214,7 @@ export function QueryView<T>({
   children: (data: T) => ReactNode
 }) {
   if (query.isPending) return <>{loading ?? <ListSkeleton />}</>
-  if (query.isError) return <>{error ? error(() => query.refetch()) : <ErrorState onRetry={() => query.refetch()} />}</>
+  if (query.isError && query.data === undefined) return <>{error ? error(() => query.refetch()) : <ErrorState onRetry={() => query.refetch()} />}</>
   const data = query.data
   const blank = data == null || (Array.isArray(data) && data.length === 0) || (isEmpty?.(data) ?? false)
   if (blank) return <>{empty}</>

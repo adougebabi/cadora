@@ -41,6 +41,10 @@ loadQueue()
 let seq = 100
 const nextId = (p: string) => `${p}${++seq}`
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const mockSpend = (projectId: string) => ({
+  day: '', cost: projectId === 'cc' ? 0.94 : 0.05, runs: 6, minutes: 58, pmTokens: 42000,
+  budget: db.projects.find((p) => p.id === projectId)?.settings.dailyBudget ?? 0,
+})
 
 // The second argument is the empty value of each call, kept so loading / empty states stay easy to try by hand.
 async function respond<T>(value: T, _empty?: T): Promise<T> {
@@ -98,6 +102,14 @@ function setBot(id: string, patch: Partial<Bot>) {
 export const api = {
   projects: () => respond(db.projects, []),
   project: (id: string) => respond(db.projects.find((p) => p.id === id) ?? null, null),
+  overview: (id: string) => respond({
+    segments: {
+      tasks: { data: db.tasks.filter((t) => t.projectId === id) },
+      spaces: { data: db.spaces },
+      spend: { data: mockSpend(id) },
+      inbox: { data: db.inbox },
+    },
+  }),
   bots: (projectId: string) => respond(db.bots.filter((b) => b.projectId === projectId), []),
   allBots: () => respond(db.bots, []),
   tasks: (projectId: string) => respond(db.tasks.filter((t) => t.projectId === projectId), []),
@@ -157,7 +169,7 @@ export const api = {
     k.proposals.unshift(p)
     return api.reviewProposal(p.id, 'approve')
   },
-  spend: (projectId: string) => respond({ day: '', cost: projectId === 'cc' ? 0.94 : 0.05, runs: 6, minutes: 58, pmTokens: 42000, budget: db.projects.find((p) => p.id === projectId)?.settings.dailyBudget ?? 0 }, { day: '', cost: 0, runs: 0, minutes: 0, pmTokens: 0, budget: 0 }),
+  spend: (projectId: string) => respond(mockSpend(projectId)),
   prototypeInfo: (id: string) =>
     respond<import('@/lib/types').PrototypeInfo | null>(
       { id, taskId: 'T-22', version: 2, state: 'draft', htmlArtifact: 'A-demo-proto', note: '收藏入口改成长按菜单；收藏夹按时间倒序，空状态带返回入口。', notes: '列表沿用聊天气泡的卡片样式；空状态给出回到聊天的入口。', screenshots: [] },

@@ -23,15 +23,15 @@ export default function GroupPage() {
   const bots = useTeam(pid)
   const onRecord = useBots(pid)
   const tasks = useTasks(pid)
-  const timeline = useMessages(`group:${pid}`)
   // The open tab lives in the URL, so a refresh or a shared link keeps it (ui-spec I-18).
   const search = useSearch({ from: '/p/$pid/group' })
   const tab = search.tab ?? 'chat'
+  const timeline = useMessages(`group:${pid}`, tab === 'chat')
   const setTab = (v: 'chat' | 'board') => navigate({ to: '/p/$pid/group', params: { pid }, search: v === 'board' ? { tab: 'board' } : {}, replace: true })
   const openMembers = useUi((s) => s.openMembers)
   const navigate = useNavigate()
   const markRead = useMarkRead()
-  const lastId = [...(timeline.data ?? [])].reverse().find((m) => !(m.kind === 'text' && m.localStatus))?.id
+  const lastId = tab === 'chat' ? [...(timeline.data ?? [])].reverse().find((m) => !(m.kind === 'text' && m.localStatus))?.id : undefined
   useEffect(() => {
     if (lastId) markRead.mutate(`group:${pid}`)
     // eslint-disable-next-line react-hooks/exhaustive-deps
