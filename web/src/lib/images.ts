@@ -6,6 +6,22 @@ export const MAX_IMAGE_MB = 10
 export const MAX_IMAGE_BYTES = MAX_IMAGE_MB * 1024 * 1024
 export const MAX_IMAGES = 4
 
+const EXT_TO_MIME: Record<string, (typeof IMAGE_TYPES)[number]> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  gif: 'image/gif',
+}
+
+/** Resolves a file's MIME type, falling back to its extension when the OS omits file.type. */
+export function resolveImageMime(f: { name?: string; type?: string }): string {
+  const raw = (f.type ?? '').toLowerCase()
+  if (raw) return raw
+  const ext = (f.name ?? '').toLowerCase().split('.').pop() ?? ''
+  return EXT_TO_MIME[ext] ?? ''
+}
+
 export interface Rejected {
   name: string
   reason: string
@@ -26,7 +42,7 @@ export function fileLabel(f: { name?: string; type?: string }): string {
 }
 
 function reasonFor(f: { name?: string; type?: string; size: number }): string | null {
-  const type = (f.type ?? '').toLowerCase()
+  const type = resolveImageMime(f)
   const ext = (f.name ?? '').toLowerCase().split('.').pop() ?? ''
   if (!(IMAGE_TYPES as readonly string[]).includes(type)) {
     if (type === 'image/heic' || type === 'image/heif' || ext === 'heic' || ext === 'heif') return 'HEIC 格式暂不支持，在相册里导出为 JPG 再发'
