@@ -816,7 +816,8 @@ func situation(tx *sql.Tx, projectID string, st model.ProjectSettings) (*flow.Si
 	rows.Close()
 	var waiting, open int
 	tx.QueryRow("SELECT COUNT(*) FROM tasks WHERE project_id=? AND state IN ('awaiting_merge','awaiting_approval')", projectID).Scan(&waiting)
-	tx.QueryRow("SELECT COUNT(*) FROM decisions WHERE project_id=? AND state='open'", projectID).Scan(&open)
+	// PM's own questions ("只查询还是建任务？") do not hold up the team's work.
+	tx.QueryRow("SELECT COUNT(*) FROM decisions WHERE project_id=? AND state='open' AND COALESCE(kind,'')<>'pm'", projectID).Scan(&open)
 	sit.WaitingOnPerson = waiting + open
 	return sit, nil
 }
@@ -1356,8 +1357,30 @@ func (s *Store) Sweep() error {
 			ls = append(ls, l)
 		}
 		rows.Close()
+		// Runs far past their time limit: the space should have stopped them; do not let them hold a slot.
+		rows, err = tx.Query(`SELECT r.id, r.task_id, r.bot_id, r.attempt, t.project_id, r.started, r.spec FROM runs r JOIN tasks t ON t.id=r.task_id
+			WHERE r.state='running' AND r.started > 0 AND r.heartbeat >= ?`, now-RunLostAfter.Milliseconds())
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var l lost
+			var started int64
+			var raw string
+			if err := rows.Scan(&l.id, &l.task, &l.bot, &l.attempt, &l.project, &started, &raw); err != nil {
+				rows.Close()
+				return err
+			}
+			var sp RunSpec
+			decodeJSON(raw, &sp)
+			limit := time.Duration(max(sp.Engine.MaxMinutes, runMinutes("large"))) * time.Minute
+			if now-started > (limit + RunOvertimeGrace).Milliseconds() {
+				ls = append(ls, l)
+			}
+		}
+		rows.Close()
 		for _, l := range ls {
-			tx.Exec("UPDATE runs SET state='lost', ended=?, summary='失联' WHERE id=?", now, l.id)
+			tx.Exec("UPDATE runs SET state='lost', ended=?, summary='失联', cancel=1 WHERE id=?", now, l.id)
 			tx.Exec("UPDATE bots SET status='idle', activity='' WHERE id=?", l.bot)
 			text := fmt.Sprintf("%s 的运行失联", l.task)
 			if l.attempt < MaxAttempts {
@@ -1378,6 +1401,9 @@ func (s *Store) Sweep() error {
 			}
 		}
 		if err := s.resetDailyCost(tx, now); err != nil {
+			return err
+		}
+		if err := requeueOrphans(tx, now); err != nil {
 			return err
 		}
 		// Waiting on the person too long: the project's setting decides (wait / do the recommended thing / cancel).

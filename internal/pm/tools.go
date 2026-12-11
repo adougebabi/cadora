@@ -94,12 +94,13 @@ func (t *tools) run(name, args string) (string, string) {
 		}
 		type row struct {
 			ID, Title, State, Reason, Priority string
-			Queue                              int `json:",omitempty"` // place in the queue (1 runs first)
+			Queue                              int    `json:",omitempty"` // place in the queue (1 runs first)
+			Waiting                            string `json:",omitempty"` // why it has not started yet
 		}
 		out := []row{}
 		for _, x := range tasks {
 			if x.State != "canceled" {
-				out = append(out, row{x.ID, x.Title, x.State, x.ParkedReason, x.Priority, x.QueuePos})
+				out = append(out, row{x.ID, x.Title, x.State, x.ParkedReason, x.Priority, x.QueuePos, x.Waiting})
 			}
 		}
 		return jsonText(out), ""

@@ -92,6 +92,8 @@ export interface Task {
   title: string
   state: TaskState
   parkedReason?: string
+  /** Why a queued task has not started yet ("马上开始" when it starts at the next poll). */
+  waiting?: string
   botId?: string
   criteria: Criterion[]
   deps: string[]
@@ -147,6 +149,23 @@ export interface Space {
   repoBytes: number // disk used by repository caches
   engines: { name: string; state: 'ok' | 'limited' | 'missing'; until?: number; utilization?: number }[]
   projects: string[]
+  /** One entry per occupied slot. */
+  running?: SlotRun[]
+}
+
+/** A run occupying one of a space's slots. */
+export interface SlotRun {
+  runId: string
+  taskId: string
+  projectId: string
+  title: string
+  kind: string
+  bot?: string
+  startedAt: number
+  /** The last log line. */
+  lastActivity: number
+  /** No log for a while, or the space stopped reporting on it. */
+  stalled: boolean
 }
 
 export interface Me {
