@@ -151,8 +151,11 @@ func (s *Store) createDesignTask(tx *sql.Tx, now int64, projectID string, in New
 		id, projectID, title, bot, encodeJSON(criteria), branch, now, in.Brief); err != nil {
 		return "", err
 	}
-	// The design task enters with the dev task's priority; its size is the default.
+	// The design task enters with the dev task's priority and labels; its size is the default.
 	if err := enqueue(tx, id, in.Priority, "medium"); err != nil {
+		return "", err
+	}
+	if err := setLabels(tx, id, in.Labels); err != nil {
 		return "", err
 	}
 	if err := queueRun(tx, now, id, "design", bot, 1); err != nil {
