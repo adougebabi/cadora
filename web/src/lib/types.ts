@@ -109,6 +109,7 @@ export interface Task {
   prototypeId?: string
   summary?: string
   flags: string[]
+  labels?: string[]
   /** The target branch when the task was opened; it merges there even if the project's branch changes. */
   targetBranch?: string
   /** Decides only where the task enters the queue (in front of its own priority); later moves stick. */

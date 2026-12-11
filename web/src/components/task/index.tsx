@@ -31,6 +31,8 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Pill, TaskStateBadge, TimeAgo } from '@/components/common'
+import { distinctLabels, labelKey } from '@/lib/labels'
+import { CardLabels } from './labels'
 import { checkTone } from '@/lib/status'
 import {
   BOARD_LANES,
@@ -267,9 +269,11 @@ function SubtaskFold({ parent, subtasks }: { parent: Task; subtasks: Task[] }) {
 function BoardHeader({
   countText,
   headerAction,
+  filter,
 }: {
   countText?: string
   headerAction?: ReactNode
+  filter?: ReactNode
 }) {
   const { t } = useTranslation()
   return (
@@ -287,6 +291,7 @@ function BoardHeader({
         </div>
         {headerAction && <div className="flex shrink-0 flex-wrap items-center gap-2">{headerAction}</div>}
       </div>
+      {filter}
       <div className="board-tint flex items-start gap-2 rounded-[var(--radius)] px-4 py-3 text-[13px] text-muted-foreground">
         <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
         <p className="min-w-0 text-pretty">
@@ -422,12 +427,16 @@ export function TaskBoard({
   bots,
   headerAction,
   emptyAction,
+  label,
+  onLabelChange,
 }: {
   projectId: string
   tasks: Task[]
   bots: Bot[]
   headerAction?: ReactNode
   emptyAction?: ReactNode
+  label?: string
+  onLabelChange?: (label?: string) => void
 }) {
   const { t } = useTranslation()
   // mutate is stable; the mutation result object is not, and must not re-bind the drag listeners mid-drag.
@@ -446,11 +455,17 @@ export function TaskBoard({
   const [dragView, setDragView] = useState<DragViewState | null>(null)
   const [announcement, setAnnouncement] = useState('')
 
-  const lanesMap = useMemo(
-    () => Object.fromEntries(BOARD_LANES.map((l) => [l.key, laneTasks(tasks, l.key)])) as Record<BoardLaneKey, Task[]>,
-    [tasks],
+  const labels = useMemo(() => distinctLabels(tasks.flatMap((task) => task.labels ?? [])), [tasks])
+  const visible = useMemo(
+    () => label ? tasks.filter((task) => task.labels?.some((item) => labelKey(item) === labelKey(label))) : tasks,
+    [label, tasks],
   )
-  const subtasks = useMemo(() => subtasksByParent(tasks), [tasks])
+  const lanesMap = useMemo(
+    () => Object.fromEntries(BOARD_LANES.map((l) => [l.key, laneTasks(visible, l.key)])) as Record<BoardLaneKey, Task[]>,
+    [visible],
+  )
+  const subtasks = useMemo(() => subtasksByParent(visible), [visible])
+  const hasMatches = BOARD_LANES.some(({ key }) => lanesMap[key].length > 0)
   const activeCount = BOARD_LANES.reduce((n, l) => (l.key === 'done' ? n : n + lanesMap[l.key].length), 0)
   const tasksRef = useRef(tasks)
   const lanesRef = useRef(lanesMap)
@@ -536,7 +551,7 @@ export function TaskBoard({
       setDragView(null)
 
       if (commit && drag.valid && drag.targetIndex !== drag.originalIndex) {
-        const payload = computeMovePayload(tasksRef.current, drag.laneKey, drag.taskId, drag.targetIndex)
+        const payload = computeMovePayload(tasksRef.current, drag.laneKey, drag.taskId, drag.targetIndex, lanesRef.current[drag.laneKey])
         const targetPos = drag.targetIndex + 1
         if (drag.kind === 'keyboard' && restoreFocus) {
           restoreFocusTaskIdRef.current = drag.taskId
@@ -901,7 +916,34 @@ export function TaskBoard({
 
   return (
     <div className={BOARD_WRAP} ref={boardRef}>
-      <BoardHeader countText={t('board.total', { count: activeCount })} headerAction={headerAction} />
+      <BoardHeader
+        countText={t('board.total', { count: activeCount })}
+        headerAction={headerAction}
+        filter={onLabelChange && (labels.length > 0 || label) && (
+          <div className="grid gap-1">
+            <h3 className="text-[13px] font-medium">{t('labels.filter')}</h3>
+            <div role="group" aria-label={t('labels.filter')} className="flex flex-wrap gap-1.5">
+              {[undefined, ...distinctLabels(label ? [...labels, label] : labels)].map((choice) => {
+                const selected = labelKey(choice ?? '') === labelKey(label ?? '')
+                return (
+                  <Button
+                    key={choice ?? ''}
+                    type="button"
+                    size="touch"
+                    variant={selected ? 'secondary' : 'ghost'}
+                    aria-pressed={selected}
+                    className={cn('h-auto min-h-11 min-w-11 max-w-full rounded-full px-2.5 py-1 text-[13px] whitespace-normal [overflow-wrap:anywhere]', selected && 'underline underline-offset-4')}
+                    onClick={() => onLabelChange(choice)}
+                  >
+                    {choice ?? t('labels.all')}
+                  </Button>
+                )
+              })}
+            </div>
+            {label && !hasMatches && <p role="status" className="text-[13px] text-muted-foreground">{t('labels.noMatches', { label })}</p>}
+          </div>
+        )}
+      />
       <p className="sr-only" id="board-keyboard-help">
         {t('board.keyboardHelp')}
       </p>
@@ -940,8 +982,8 @@ export function TaskBoard({
                   <h4 className="text-[15px] leading-[1.3] font-semibold text-balance">
                     {t('board.emptyTitle', { lane: laneTitle })}
                   </h4>
-                  <p className="text-[13px] text-muted-foreground text-pretty">{t(`board.empty.${lane.key}`)}</p>
-                  {lane.key === 'todo' && activeCount === 0 && emptyAction && <div className="mt-1">{emptyAction}</div>}
+                  {!label && <p className="text-[13px] text-muted-foreground text-pretty">{t(`board.empty.${lane.key}`)}</p>}
+                  {!label && lane.key === 'todo' && activeCount === 0 && emptyAction && <div className="mt-1">{emptyAction}</div>}
                 </div>
               ) : (
                 <ol
@@ -1097,15 +1139,18 @@ function BoardCard({
         )}
       </div>
 
-      <h4 className={cn('text-[15px] leading-[1.3] font-semibold [overflow-wrap:anywhere]', sortable && 'pe-10')}>
-        <Link
-          to="/p/$pid/task/$tid"
-          params={{ pid: task.projectId, tid: task.id }}
-          className="rounded-sm text-foreground outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-        >
-          {task.title}
-        </Link>
-      </h4>
+      <div className={cn('flex min-w-0 items-start gap-1.5', sortable && (task.labels?.length ? 'pe-7' : 'pe-10'))}>
+        <h4 className="min-w-0 flex-1 text-[15px] leading-[1.3] font-semibold text-balance [overflow-wrap:anywhere]">
+          <Link
+            to="/p/$pid/task/$tid"
+            params={{ pid: task.projectId, tid: task.id }}
+            className="rounded-sm text-foreground outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          >
+            {task.title}
+          </Link>
+        </h4>
+        <CardLabels labels={task.labels} />
+      </div>
 
       {detailText && (
         <p className="text-[13px] text-muted-foreground text-pretty [overflow-wrap:anywhere]">{detailText}</p>

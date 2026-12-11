@@ -9,6 +9,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, TaskStateBadge, TimeAgo } from '@/components/common'
 import { BranchLabel, CriteriaList, SubtaskProgressLine, botLabel } from '@/components/task'
 import { CodeDesignCard, isCodeDesign } from '@/components/design/card'
+import { TaskLabels } from '@/components/task/labels'
 import { ScreenshotThumb } from '@/components/task/screens'
 import { useBots, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useReassignTask, useTaskAction, useTasks, useVerification } from '@/lib/queries'
 import { SUBTASK_GROUPS, subtaskGroup, subtasksByParent } from '@/lib/queue'
@@ -152,6 +153,7 @@ function TaskBody({ task, pid }: { task: Task; pid: string }) {
           {task.branch && <BranchLabel branch={task.targetBranch ? `${task.branch} → ${task.targetBranch}` : task.branch} title={task.targetBranch ? t('task.targetBranch') : undefined} />}
           {task.reworkCount > 0 && <Pill tone="warning">{t('task.rework', { count: task.reworkCount })}</Pill>}
         </div>
+        <TaskLabels key={task.id} taskId={task.id} projectId={pid} labels={task.labels} />
         {(task.kind === 'dev' || task.kind === 'design') && !['done', 'canceled'].includes(task.state) && <Assignee task={task} pid={pid} />}
         {task.parkedReason && (
           <p className="flex items-start gap-1.5 rounded-lg bg-warning/10 p-3 text-[13px] text-warning">

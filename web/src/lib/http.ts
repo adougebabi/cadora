@@ -52,6 +52,8 @@ export const httpApi = {
   queue: (projectId: string) => call<QueueEntry[]>('GET', `/projects/${enc(projectId)}/queue`),
   moveTask: (taskId: string, input: { position?: number; top?: boolean }) =>
     call<QueueEntry[]>('POST', `/tasks/${enc(taskId)}/move`, input),
+  taskLabelChoices: (projectId: string) => call<{ presets: string[]; custom: string[] }>('GET', `/projects/${enc(projectId)}/labels`),
+  saveTaskLabels: (id: string, labels: string[]) => call<Task>('PATCH', `/tasks/${enc(id)}`, { labels }),
   task: (id: string) => call<Task | null>('GET', `/tasks/${enc(id)}`),
   runs: (taskId: string) => call<Run[]>('GET', `/tasks/${enc(taskId)}/runs`),
   verification: (taskId: string) => call<Verification>('GET', `/tasks/${enc(taskId)}/verification`),

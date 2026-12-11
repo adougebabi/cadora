@@ -55,14 +55,14 @@ export const bots: Bot[] = [
 export const tasks: Task[] = [
   {
     id: 'T-28', projectId: 'cc', kind: 'dev', title: '收藏功能上线', state: 'ready',
-    priority: 'high', size: 'large', queuePos: 1,
+    priority: 'high', size: 'large', queuePos: 1, labels: ['新功能', '体验', '收藏'],
     summary: '拆成接口、收藏夹页面和长按入口三个子任务',
     criteria: [{ id: 'C1', text: '当子任务全部完成时，应能从聊天收藏消息并在收藏夹查看' }],
     deps: [], reworkCount: 0, updatedAt: min(15), flags: [],
   },
   {
     id: 'T-23', projectId: 'cc', kind: 'dev', title: '收藏功能：收藏 API 和存储', state: 'ready', parentId: 'T-28',
-    priority: 'high', size: 'medium', queuePos: 2,
+    priority: 'high', size: 'medium', queuePos: 2, labels: ['技术债'],
     summary: '实现消息收藏接口与本地持久化',
     waiting: '依赖 T-22 还没完成',
     criteria: [{ id: 'C1', text: '当收藏一条消息时，系统应持久化并在 200ms 内返回' }],
@@ -70,14 +70,14 @@ export const tasks: Task[] = [
   },
   {
     id: 'T-26', projectId: 'cc', kind: 'dev', title: '导出聊天记录支持按日期筛选', state: 'ready',
-    priority: 'medium', size: 'small', queuePos: 3,
+    priority: 'medium', size: 'small', queuePos: 3, labels: ['优化'],
     summary: '在导出面板增加起止日期选择器',
     criteria: [{ id: 'C1', text: '当选择起止日期导出时，应只导出该区间内的聊天记录' }],
     deps: [], reworkCount: 0, updatedAt: min(25), flags: [],
   },
   {
     id: 'T-18', projectId: 'cc', kind: 'dev', title: '设置页保存后不刷新', state: 'parked', parkedReason: 'Codex 额度用尽，14:00 后自动续跑', botId: 'cc-dev-1',
-    priority: 'medium', size: 'small', queuePos: 4,
+    priority: 'medium', size: 'small', queuePos: 4, labels: ['bug', '体验'],
     criteria: [{ id: 'C1', text: '当用户保存设置后，页面应立即显示新值' }],
     deps: [], reworkCount: 0, branch: 'cadora/T-18', updatedAt: min(40), flags: [],
   },

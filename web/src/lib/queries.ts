@@ -29,6 +29,25 @@ export function useSetTargetBranch(projectId: string) {
 }
 export const useAllBots = () => useQuery({ queryKey: ['bots'], queryFn: api.allBots })
 export const useTasks = (projectId: string) => useQuery({ queryKey: ['tasks', projectId], queryFn: () => api.tasks(projectId) })
+export const useTaskLabelChoices = (projectId: string, enabled: boolean) =>
+  useQuery({ queryKey: ['taskLabelChoices', projectId], queryFn: () => api.taskLabelChoices(projectId), enabled })
+
+export function useSaveTaskLabels(projectId: string, taskId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (labels: string[]) => api.saveTaskLabels(taskId, labels),
+    onSuccess: (task) => {
+      qc.setQueryData<Task>(['task', taskId], (current) => current ? { ...current, labels: task.labels } : task)
+      qc.setQueryData<Task[]>(['tasks', projectId], (current) =>
+        current?.map((item) => item.id === taskId ? { ...item, labels: task.labels } : item),
+      )
+      void qc.invalidateQueries({ queryKey: ['task', taskId] })
+      void qc.invalidateQueries({ queryKey: ['tasks', projectId] })
+      void qc.invalidateQueries({ queryKey: ['taskLabelChoices', projectId] })
+    },
+  })
+}
+
 export const useTask = (id: string) => useQuery({ queryKey: ['task', id], queryFn: () => api.task(id) })
 export const useRuns = (taskId: string) => useQuery({ queryKey: ['runs', taskId], queryFn: () => api.runs(taskId) })
 export const useVerification = (taskId: string) => useQuery({ queryKey: ['verification', taskId], queryFn: () => api.verification(taskId) })
@@ -143,7 +162,7 @@ export function useMarkRead() {
 
 const topicKeys: Record<string, readonly (readonly string[])[]> = {
   messages: [['messages'], ['conversations']],
-  tasks: [['tasks'], ['task'], ['runs'], ['verification'], ['prototypeInfo']],
+  tasks: [['tasks'], ['task'], ['taskLabelChoices'], ['runs'], ['verification'], ['prototypeInfo']],
   bots: [['bots']],
   projects: [['projects'], ['project'], ['spend'], ['knowledge'], ['checks'], ['docs']],
   inbox: [['inbox'], ['conversations']],

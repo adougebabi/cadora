@@ -24,10 +24,16 @@ export default function GroupPage() {
   const onRecord = useBots(pid)
   const tasks = useTasks(pid)
   const timeline = useMessages(`group:${pid}`)
-  // The open tab lives in the URL, so a refresh or a shared link keeps it (ui-spec I-18).
+  // Keep the tab and label in the URL for refreshes and shared links.
   const search = useSearch({ from: '/p/$pid/group' })
   const tab = search.tab ?? 'chat'
-  const setTab = (v: 'chat' | 'board') => navigate({ to: '/p/$pid/group', params: { pid }, search: v === 'board' ? { tab: 'board' } : {}, replace: true })
+  const setTab = (v: 'chat' | 'board') => navigate({
+    to: '/p/$pid/group', params: { pid },
+    search: (prev) => ({ ...prev, tab: v === 'board' ? v : undefined }), replace: true,
+  })
+  const setLabel = (label?: string) => navigate({
+    to: '/p/$pid/group', params: { pid }, search: { tab: 'board', label }, replace: true,
+  })
   const openMembers = useUi((s) => s.openMembers)
   const navigate = useNavigate()
   const markRead = useMarkRead()
@@ -100,6 +106,8 @@ export default function GroupPage() {
               <TaskBoard
                 projectId={pid}
                 tasks={[]}
+                label={search.label}
+                onLabelChange={setLabel}
                 bots={onRecord.data ?? []}
                 headerAction={bots.data && <NewTaskButton projectId={pid} bots={bots.data} />}
                 emptyAction={
@@ -114,6 +122,8 @@ export default function GroupPage() {
               <TaskBoard
                 projectId={pid}
                 tasks={list}
+                label={search.label}
+                onLabelChange={setLabel}
                 bots={onRecord.data ?? []}
                 headerAction={bots.data && <NewTaskButton projectId={pid} bots={bots.data} />}
                 emptyAction={
