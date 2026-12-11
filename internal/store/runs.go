@@ -473,6 +473,8 @@ type NewTask struct {
 	// the expected amount of work. Both default to medium.
 	Priority string `json:"priority"`
 	Size     string `json:"size"`
+	// Labels: any of model.PresetLabels or custom ones, zero or more.
+	Labels []string `json:"labels"`
 	// By is "pm" when PM created the task: it hands it out with an @mention in the group, and its
 	// acceptance criteria are marked as written by the system until the person edits them.
 	By string `json:"-"`
@@ -517,6 +519,9 @@ func (s *Store) CreateTask(projectID string, in NewTask) (*model.Task, error) {
 	if in.Size, err = normSize(in.Size); err != nil {
 		return nil, err
 	}
+	if in.Labels, err = normLabels(in.Labels); err != nil {
+		return nil, err
+	}
 	readyChecks, criteria := flow.Ready(model.Task{Title: in.Title, Criteria: in.Criteria})
 	checks, err := validChecks(in.Checks, criteria)
 	if err != nil {
@@ -549,6 +554,9 @@ func (s *Store) CreateTask(projectID string, in NewTask) (*model.Task, error) {
 			return err
 		}
 		if err := enqueue(tx, id, in.Priority, in.Size); err != nil {
+			return err
+		}
+		if err := setLabels(tx, id, in.Labels); err != nil {
 			return err
 		}
 		if err := queueRun(tx, now, id, "dev", in.Bot, 1); err != nil {

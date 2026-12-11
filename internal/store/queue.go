@@ -122,14 +122,15 @@ func entryIndex(order []queued, priority string) int {
 
 // QueueEntry is one task in a project's queue.
 type QueueEntry struct {
-	ID       string `json:"id"`
-	Title    string `json:"title"`
-	State    string `json:"state"`
-	Kind     string `json:"kind"`
-	Priority string `json:"priority"`
-	Size     string `json:"size"`
-	QueuePos int    `json:"queuePos"`
-	Waiting  string `json:"waiting,omitempty"`
+	ID       string   `json:"id"`
+	Title    string   `json:"title"`
+	State    string   `json:"state"`
+	Kind     string   `json:"kind"`
+	Priority string   `json:"priority"`
+	Size     string   `json:"size"`
+	Labels   []string `json:"labels"`
+	QueuePos int      `json:"queuePos"`
+	Waiting  string   `json:"waiting,omitempty"`
 }
 
 // Queue lists a project's open tasks in the order they run.
@@ -137,7 +138,7 @@ func (s *Store) Queue(projectID string) ([]QueueEntry, error) {
 	if _, err := s.Project(projectID); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query("SELECT id, title, state, kind, priority, size FROM tasks WHERE project_id=? AND "+openTaskCond+" ORDER BY queue_pos, id", projectID)
+	rows, err := s.db.Query("SELECT id, title, state, kind, priority, size, labels FROM tasks WHERE project_id=? AND "+openTaskCond+" ORDER BY queue_pos, id", projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -145,9 +146,12 @@ func (s *Store) Queue(projectID string) ([]QueueEntry, error) {
 	out := []QueueEntry{}
 	for rows.Next() {
 		var e QueueEntry
-		if err := rows.Scan(&e.ID, &e.Title, &e.State, &e.Kind, &e.Priority, &e.Size); err != nil {
+		var labels string
+		if err := rows.Scan(&e.ID, &e.Title, &e.State, &e.Kind, &e.Priority, &e.Size, &labels); err != nil {
 			return nil, err
 		}
+		decodeJSON(labels, &e.Labels)
+		e.Labels = orEmpty(e.Labels)
 		e.QueuePos = len(out) + 1
 		out = append(out, e)
 	}
@@ -190,10 +194,12 @@ func (s *Store) MoveTask(taskID string, to int) ([]QueueEntry, error) {
 	return s.Queue(projectID)
 }
 
-// TaskPatch changes a task's priority or size. It does not move the task: the queue order stays as it is.
+// TaskPatch changes a task's priority, size or labels. It does not move the task: the queue order stays as
+// it is. Labels, when given, replace the task's labels ([] clears them).
 type TaskPatch struct {
-	Priority *string `json:"priority"`
-	Size     *string `json:"size"`
+	Priority *string   `json:"priority"`
+	Size     *string   `json:"size"`
+	Labels   *[]string `json:"labels"`
 }
 
 func (s *Store) UpdateTask(taskID string, p TaskPatch) (*model.Task, error) {
@@ -216,6 +222,15 @@ func (s *Store) UpdateTask(taskID string, p TaskPatch) (*model.Task, error) {
 				return err
 			}
 			if _, err := tx.Exec("UPDATE tasks SET size=? WHERE id=?", v, taskID); err != nil {
+				return err
+			}
+		}
+		if p.Labels != nil {
+			v, err := normLabels(*p.Labels)
+			if err != nil {
+				return err
+			}
+			if err := setLabels(tx, taskID, v); err != nil {
 				return err
 			}
 		}

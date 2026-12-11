@@ -151,12 +151,16 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		return s.Store.Task(r.PathValue("id"))
 	})
 	a("PATCH /api/v1/tasks/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
-		// Priority and size only; changing them does not move the task in the queue.
+		// Priority, size and labels; changing them does not move the task in the queue.
 		var p store.TaskPatch
 		if err := decode(r, &p, 4<<10); err != nil {
 			return nil, err
 		}
 		return s.Store.UpdateTask(r.PathValue("id"), p)
+	})
+	a("GET /api/v1/projects/{p}/labels", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		// The label picker: preset labels plus the custom ones this project's tasks already use.
+		return s.Store.Labels(r.PathValue("p"))
 	})
 	a("GET /api/v1/projects/{p}/queue", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return s.Store.Queue(r.PathValue("p"))

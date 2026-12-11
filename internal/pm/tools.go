@@ -41,7 +41,7 @@ var strArr = map[string]any{"type": "array", "items": map[string]any{"type": "st
 
 func (t *tools) defs() []provider.Tool {
 	return []provider.Tool{
-		fn("list_tasks", "列出这个项目的任务（编号、标题、状态、优先级、队列位置）", nil),
+		fn("list_tasks", "列出这个项目的任务（编号、标题、状态、优先级、标签、队列位置）", nil),
 		fn("get_task", "看一个任务的详情：验收标准、状态、最近的失败原因", obj(map[string]any{"id": map[string]any{"type": "string"}}, "id")),
 		fn("create_tasks", "建任务并派给开发 bot。每个任务要能在一次开发中完成", obj(map[string]any{
 			"tasks": map[string]any{"type": "array", "items": obj(map[string]any{
@@ -54,6 +54,7 @@ func (t *tools) defs() []provider.Tool {
 				"design":   map[string]any{"type": "boolean", "description": "有新页面、新交互或明显的界面改动时为 true：先让设计 bot 出原型，他确认后再开发"},
 				"priority": map[string]any{"type": "string", "enum": []string{"high", "medium", "low"}, "description": "优先级，决定进队列的位置（排在同级最前）；不填为 medium"},
 				"size":     map[string]any{"type": "string", "enum": []string{"small", "medium", "large"}, "description": "预计工作量；不填为 medium"},
+				"labels":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "标签，0 到多个。优先用预置的 " + strings.Join(model.PresetLabels, "、") + "，都不合适时可以自定义（每个 20 字以内，最多 10 个）"},
 				"checks": map[string]any{"type": "array", "description": "证明验收标准的检查。能写就写：命令（run）或 HTTP 请求（url + contains）", "items": obj(map[string]any{
 					"criterion": map[string]any{"type": "integer", "description": "对应第几条验收标准（从 1 开始）"},
 					"run":       map[string]any{"type": "string", "description": "在仓库根目录运行、成功退出即通过的命令"},
@@ -103,13 +104,14 @@ func (t *tools) run(name, args string) (string, string) {
 		}
 		type row struct {
 			ID, Title, State, Reason, Priority string
-			Queue                              int    `json:",omitempty"` // place in the queue (1 runs first)
-			Waiting                            string `json:",omitempty"` // why it has not started yet
+			Labels                             []string `json:",omitempty"`
+			Queue                              int      `json:",omitempty"` // place in the queue (1 runs first)
+			Waiting                            string   `json:",omitempty"` // why it has not started yet
 		}
 		out := []row{}
 		for _, x := range tasks {
 			if x.State != "canceled" {
-				out = append(out, row{x.ID, x.Title, x.State, x.ParkedReason, x.Priority, x.QueuePos, x.Waiting})
+				out = append(out, row{x.ID, x.Title, x.State, x.ParkedReason, x.Priority, x.Labels, x.QueuePos, x.Waiting})
 			}
 		}
 		return jsonText(out), ""
@@ -120,7 +122,7 @@ func (t *tools) run(name, args string) (string, string) {
 		if err != nil || task.ProjectID != t.projectID {
 			return fail(fmt.Errorf("没有任务 %s", in.ID))
 		}
-		res := map[string]any{"id": task.ID, "title": task.Title, "state": task.State, "priority": task.Priority, "size": task.Size, "criteria": task.Criteria, "reworkCount": task.ReworkCount, "lastReport": truncate(task.LastReport, 600), "summary": task.Summary}
+		res := map[string]any{"id": task.ID, "title": task.Title, "state": task.State, "priority": task.Priority, "size": task.Size, "labels": task.Labels, "criteria": task.Criteria, "reworkCount": task.ReworkCount, "lastReport": truncate(task.LastReport, 600), "summary": task.Summary}
 		if task.QueuePos > 0 {
 			res["queue"] = task.QueuePos
 		}
@@ -140,6 +142,7 @@ func (t *tools) run(name, args string) (string, string) {
 				Design   bool
 				Priority string
 				Size     string
+				Labels   []string
 				// DuplicateOK: he explicitly wants another task like an open one.
 				DuplicateOK bool `json:"duplicate_ok"`
 				Checks      []struct {
@@ -158,6 +161,7 @@ func (t *tools) run(name, args string) (string, string) {
 		}
 		type created struct {
 			ID, Title, Bot, Priority string
+			Labels                   []string `json:",omitempty"`
 			Criteria                 int
 			Queue                    int    `json:",omitempty"`
 			Design                   string `json:",omitempty"` // the design task in front, if any
@@ -196,12 +200,12 @@ func (t *tools) run(name, args string) (string, string) {
 				}
 				checks = append(checks, chk)
 			}
-			task, err := t.st.CreateTask(t.projectID, store.NewTask{Title: x.Title, Brief: x.Brief, Bot: bot, Criteria: crit, Areas: x.Areas, Deps: x.Deps, Checks: checks, Design: x.Design, Priority: x.Priority, Size: x.Size, By: "pm"})
+			task, err := t.st.CreateTask(t.projectID, store.NewTask{Title: x.Title, Brief: x.Brief, Bot: bot, Criteria: crit, Areas: x.Areas, Deps: x.Deps, Checks: checks, Design: x.Design, Priority: x.Priority, Size: x.Size, Labels: x.Labels, By: "pm"})
 			if err != nil {
 				errs = append(errs, x.Title+"："+err.Error())
 				continue
 			}
-			c := created{ID: task.ID, Title: task.Title, Bot: botName, Priority: task.Priority, Criteria: len(task.Criteria), Queue: task.QueuePos}
+			c := created{ID: task.ID, Title: task.Title, Bot: botName, Priority: task.Priority, Labels: task.Labels, Criteria: len(task.Criteria), Queue: task.QueuePos}
 			if x.Design && len(task.Deps) > len(x.Deps) {
 				c.Design = task.Deps[len(task.Deps)-1]
 			}

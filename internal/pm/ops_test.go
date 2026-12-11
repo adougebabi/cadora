@@ -119,3 +119,34 @@ func TestStatusRunsAndTaskAction(t *testing.T) {
 		t.Fatal("unknown action accepted")
 	}
 }
+
+// C3: PM passes labels when it creates a task; they show in the task detail and the list.
+func TestCreateTasksWithLabels(t *testing.T) {
+	st, _ := opsSetup(t)
+	tl := toolset(st, "demo", "")
+	res := call(t, tl, "create_tasks", map[string]any{"tasks": []map[string]any{
+		{"title": "登录页报错", "criteria": []string{"当登录时，应成功"}, "labels": []string{"bug", "登录"}},
+	}})
+	created := res["created"].([]any)
+	if len(created) != 1 {
+		t.Fatalf("create: %v", res)
+	}
+	id := created[0].(map[string]any)["ID"].(string)
+	task, err := st.Task(id)
+	if err != nil || strings.Join(task.Labels, ",") != "bug,登录" {
+		t.Fatalf("task labels = %+v err=%v", task, err)
+	}
+	got := call(t, tl, "get_task", map[string]any{"id": id})
+	if labels, _ := got["labels"].([]any); len(labels) != 2 || labels[0] != "bug" {
+		t.Fatalf("get_task labels: %v", got)
+	}
+	if !strings.Contains(fmtJSON(t, tl, "list_tasks"), `"Labels":["bug","登录"]`) {
+		t.Fatalf("list_tasks must show labels: %s", fmtJSON(t, tl, "list_tasks"))
+	}
+}
+
+func fmtJSON(t *testing.T, tl *tools, name string) string {
+	t.Helper()
+	out, _ := tl.run(name, "{}")
+	return out
+}
