@@ -68,9 +68,22 @@ func (s *Store) Import(d ImportData) error {
 				return err
 			}
 		}
-		for _, t := range d.Tasks {
-			if _, err := tx.Exec("INSERT INTO tasks("+taskCols+") VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-				t.ID, t.ProjectID, t.Kind, t.Title, t.State, t.ParkedReason, t.BotID, encodeJSON(orEmpty(t.Criteria)), encodeJSON(orEmpty(t.Deps)), t.ReworkCount, t.Branch, t.Milestone, t.PrototypeID, t.Summary, encodeJSON(orEmpty(t.Flags)), t.UpdatedAt, t.Brief, encodeJSON(orEmpty(t.Areas)), t.LastReport, encodeJSON(orEmpty(t.Checks))); err != nil {
+		// Imported tasks keep their queue place when they have one; the rest follow in the order given.
+		for i, t := range d.Tasks {
+			prio, err := normPriority(t.Priority)
+			if err != nil {
+				return err
+			}
+			size, err := normSize(t.Size)
+			if err != nil {
+				return err
+			}
+			pos := t.QueuePos
+			if pos == 0 {
+				pos = len(d.Tasks) + i + 1
+			}
+			if _, err := tx.Exec("INSERT INTO tasks("+taskCols+",priority,size,queue_pos) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+				t.ID, t.ProjectID, t.Kind, t.Title, t.State, t.ParkedReason, t.BotID, encodeJSON(orEmpty(t.Criteria)), encodeJSON(orEmpty(t.Deps)), t.ReworkCount, t.Branch, t.Milestone, t.PrototypeID, t.Summary, encodeJSON(orEmpty(t.Flags)), t.UpdatedAt, t.Brief, encodeJSON(orEmpty(t.Areas)), t.LastReport, encodeJSON(orEmpty(t.Checks)), prio, size, pos); err != nil {
 				return err
 			}
 		}

@@ -104,7 +104,15 @@ export interface Task {
   flags: string[]
   /** The target branch when the task was opened; it merges there even if the project's branch changes. */
   targetBranch?: string
+  /** Decides only where the task enters the queue (in front of its own priority); later moves stick. */
+  priority?: TaskPriority
+  size?: TaskSize
+  /** Place in the project's queue, 1 runs first; 0 once done or canceled. */
+  queuePos?: number
 }
+
+export type TaskPriority = 'high' | 'medium' | 'low'
+export type TaskSize = 'small' | 'medium' | 'large'
 
 export interface Run {
   id: string

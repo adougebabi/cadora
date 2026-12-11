@@ -349,6 +349,9 @@ func (s *Store) ReviewProposal(id string, approve bool) (*Proposal, error) {
 			taskID, p.ProjectID, title, brand.BranchPrefix+taskID, now, p.Reason); err != nil {
 			return err
 		}
+		if err := enqueue(tx, taskID, "medium", "small"); err != nil {
+			return err
+		}
 		if err := queueRun(tx, now, taskID, "knowledge", "", 1); err != nil {
 			return err
 		}
