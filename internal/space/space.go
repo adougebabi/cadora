@@ -32,6 +32,8 @@ type Config struct {
 	Name    string   `json:"name"`
 	Slots   int      `json:"slots"`
 	Labels  []string `json:"labels"`
+	// NoAutoUpdate: keep this program when the control plane offers a newer one (also --no-auto-update).
+	NoAutoUpdate bool `json:"noAutoUpdate,omitempty"`
 }
 
 func configPath(dir string) string { return filepath.Join(dir, "space", "config.json") }
@@ -133,6 +135,10 @@ type Node struct {
 	Version string
 	HTTP    *http.Client
 	Log     *log.Logger
+	// NoAutoUpdate keeps this program even when the control plane offers a newer one.
+	NoAutoUpdate bool
+	// Executable is the program file an update replaces (tests); empty means this program.
+	Executable string
 
 	mu       sync.Mutex
 	running  map[string]context.CancelFunc
@@ -149,6 +155,7 @@ type Node struct {
 	base     *baselineCache
 	inUse    map[string]string // worktree directory → who has it now (a run reusing it, or the cleaner)
 	recMu    sync.Mutex        // guards reuse.json
+	upd      updateState       // self-update (update.go), guarded by mu
 
 	// housekeeping of worktrees and the disk figures reported in hello
 	housekeeping         bool
@@ -256,10 +263,11 @@ func (n *Node) customEngine(key string) (engine.CustomDef, bool) {
 	return engine.CustomDef{}, false
 }
 
-// detectWithDisk is detect plus the last measured disk use.
+// detectWithDisk is detect plus the last measured disk use and the update status.
 func (n *Node) detectWithDisk() store.Detected {
 	d := n.detect()
 	d.WorkBytes, d.RepoBytes = n.diskUsage()
+	n.updateStatus(&d)
 	return d
 }
 
@@ -273,6 +281,7 @@ func (n *Node) hello(ctx context.Context) error {
 		return err
 	}
 	n.setSlots(out.Slots)
+	n.planUpdate(out.Update)
 	n.mu.Lock()
 	changed := !equalDefs(n.custom, out.Engines)
 	n.custom = out.Engines
@@ -320,6 +329,9 @@ func equalDefs(a, b []engine.CustomDef) bool {
 // HelloEvery is how often a space says hello (reports what it can do and picks up checks).
 var HelloEvery = 30 * time.Second
 
+// UpdateCheckEvery is how often an idle worker and the main loop look again while an update waits.
+var UpdateCheckEvery = 2 * time.Second
+
 // Run serves until ctx ends: one worker per slot, plus a periodic hello.
 func (n *Node) Run(ctx context.Context) error {
 	if n.HTTP == nil {
@@ -348,6 +360,8 @@ func (n *Node) Run(ctx context.Context) error {
 	wg := &n.wg
 	tick := time.NewTicker(HelloEvery)
 	defer tick.Stop()
+	updateTick := time.NewTicker(UpdateCheckEvery) // while an update waits, notice soon that the runs finished
+	defer updateTick.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -367,6 +381,12 @@ func (n *Node) Run(ctx context.Context) error {
 			if err != nil && ctx.Err() == nil {
 				n.Log.Printf("hello: %v", err)
 			}
+		case <-updateTick.C:
+		}
+		if errors.Is(n.tryUpdate(ctx), ErrRestart) {
+			stop()
+			wg.Wait()
+			return ErrRestart
 		}
 	}
 }
@@ -428,8 +448,11 @@ func (n *Node) keepWorking(i int) bool {
 func (n *Node) worker(ctx context.Context, i int) {
 	backoff := time.Second
 	for ctx.Err() == nil && n.keepWorking(i) {
-		var spec store.RunSpec
-		code, err := n.call(ctx, "POST", "/next", nil, &spec)
+		if !n.startRun() {
+			sleep(ctx, UpdateCheckEvery) // an update waits for the runs to finish: take no new one
+			continue
+		}
+		code, err := n.nextRun(ctx)
 		if code == http.StatusUnauthorized {
 			n.goneOnce.Do(func() { close(n.gone) })
 			return
@@ -444,11 +467,19 @@ func (n *Node) worker(ctx context.Context, i int) {
 			continue
 		}
 		backoff = time.Second
-		if code == http.StatusNoContent || spec.RunID == "" {
-			continue // long poll ended with nothing to do
-		}
-		n.execute(ctx, spec)
 	}
+}
+
+// nextRun asks for a run (a long poll) and runs it, between startRun and endRun.
+func (n *Node) nextRun(ctx context.Context) (int, error) {
+	defer n.endRun()
+	var spec store.RunSpec
+	code, err := n.call(ctx, "POST", "/next", nil, &spec)
+	if err != nil || code == http.StatusNoContent || spec.RunID == "" {
+		return code, err // long poll ended with nothing to do
+	}
+	n.execute(ctx, spec)
+	return code, nil
 }
 
 func sleep(ctx context.Context, d time.Duration) {

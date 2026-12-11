@@ -284,7 +284,7 @@ func (s *Store) Runs(taskID string) ([]model.Run, error) {
 // ---------- spaces ----------
 
 func (s *Store) Spaces() ([]model.Space, error) {
-	rows, err := s.db.Query("SELECT id,name,state,last_seen,labels,slots,cpu,memory,detected FROM spaces ORDER BY name")
+	rows, err := s.db.Query("SELECT id,name,state,last_seen,labels,slots,cpu,memory,detected,COALESCE(version,'') FROM spaces ORDER BY name")
 	if err != nil {
 		return nil, err
 	}
@@ -292,7 +292,7 @@ func (s *Store) Spaces() ([]model.Space, error) {
 	for rows.Next() {
 		var sp model.Space
 		var labels, detected string
-		if err := rows.Scan(&sp.ID, &sp.Name, &sp.State, &sp.LastSeen, &labels, &sp.Slots, &sp.CPU, &sp.Memory, &detected); err != nil {
+		if err := rows.Scan(&sp.ID, &sp.Name, &sp.State, &sp.LastSeen, &labels, &sp.Slots, &sp.CPU, &sp.Memory, &detected, &sp.Version); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -302,6 +302,8 @@ func (s *Store) Spaces() ([]model.Space, error) {
 		sp.Labels, sp.Engines, sp.Projects = []string{}, []model.EngineState{}, []string{}
 		decodeJSON(labels, &sp.Labels)
 		sp.WorkBytes, sp.RepoBytes = det.WorkBytes, det.RepoBytes
+		sp.SelfUpdates = det.HasFeature(FeatureAutoUpdate)
+		sp.AutoUpdate, sp.Updating, sp.UpdateError = det.AutoUpdate, det.Updating, det.UpdateError
 		out = append(out, sp)
 	}
 	rows.Close()

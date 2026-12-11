@@ -207,6 +207,14 @@ type Space struct {
 	Engines          []EngineState `json:"engines"`
 	Projects         []string      `json:"projects"`
 	Running          []SlotRun     `json:"running"` // one per occupied slot
+	// Version of the space's program; AutoUpdate whether it updates itself to the control plane's
+	// version (older programs cannot: they need one manual update). Updating is the version it will
+	// switch to once its runs finish; UpdateError why its last update failed.
+	Version     string `json:"version"`
+	SelfUpdates bool   `json:"selfUpdates"` // its program can update itself
+	AutoUpdate  bool   `json:"autoUpdate"`
+	Updating    string `json:"updating,omitempty"`
+	UpdateError string `json:"updateError,omitempty"`
 }
 
 // SlotRun is a run occupying one of a space's slots.

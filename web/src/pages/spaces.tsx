@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 import { Link } from '@tanstack/react-router'
 import { Check, Copy, Cpu, MemoryStick, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { EmptyState, ListSkeleton, PageHeader, Pill, QueryView, Section, StatusDot, TimeAgo, useTimeAgo } from '@/components/common'
+import { CopyCommand, EmptyState, ListSkeleton, PageHeader, Pill, QueryView, Section, StatusDot, TimeAgo, useTimeAgo } from '@/components/common'
 import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useSpaces } from '@/lib/queries'
 import { spaceStateTone } from '@/lib/status'
 import type { Space } from '@/lib/types'
@@ -40,6 +40,23 @@ export default function SpacesPage() {
           )}
         </QueryView>
       </div>
+    </div>
+  )
+}
+
+/** Whether the space keeps up with the control plane by itself, and what to do when it cannot. */
+function UpdateNote({ space }: { space: Space }) {
+  const { t } = useTranslation()
+  if (space.updateError) return <p className="text-xs text-warning">{t('spaces.updateFailed', { error: space.updateError })}</p>
+  if (space.updating) return <p className="text-xs text-muted-foreground">{t('spaces.updating', { version: space.updating })}</p>
+  if (space.state !== 'online' || !space.version) return null
+  if (space.selfUpdates && !space.autoUpdate) return <p className="text-xs text-muted-foreground">{t('spaces.autoUpdateOff')}</p>
+  if (space.selfUpdates) return null
+  const command = `curl -fsSL ${window.location.origin}/install.sh | sh && (systemctl --user restart cadora-space 2>/dev/null || systemctl restart cadora-space 2>/dev/null || launchctl kickstart -k gui/$(id -u)/com.cadora.space)`
+  return (
+    <div className="space-y-1.5">
+      <p className="text-xs text-warning">{t('spaces.needsManualUpdate')}</p>
+      <CopyCommand command={command} label={t('spaces.manualUpdateLabel')} />
     </div>
   )
 }
@@ -91,6 +108,13 @@ function SpaceCard({ space }: { space: Space }) {
         <div className="flex gap-3">
           <dt className="w-14 shrink-0 text-muted-foreground">{t('spaces.disk')}</dt>
           <dd className="tabular-nums">{t('spaces.diskUsage', { work: formatBytes(space.workBytes), repos: formatBytes(space.repoBytes) })}</dd>
+        </div>
+        <div className="flex gap-3">
+          <dt className="w-14 shrink-0 text-muted-foreground">{t('spaces.version')}</dt>
+          <dd className="min-w-0 flex-1 space-y-1.5">
+            <p className="font-mono text-xs break-all">{space.version || '—'}</p>
+            <UpdateNote space={space} />
+          </dd>
         </div>
         <div className="flex gap-3">
           <dt className="w-14 shrink-0 text-muted-foreground">{t('spaces.projects')}</dt>
