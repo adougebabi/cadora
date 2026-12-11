@@ -10,6 +10,7 @@ import { BotAvatar, type AvatarMood } from '@/components/bot/avatar'
 import { ScreenshotThumb } from '@/components/task/screens'
 import { useAllBots, useDecide, useSend, useTaskAction } from '@/lib/queries'
 import { api } from '@/lib/backend'
+import { Markdown } from './markdown'
 import { useUi } from '@/store/ui'
 import type { Author, Bot, DecisionCardMessage, DispatchMessage, Message, PrototypeCardMessage, ProgressMessage, ResultCardMessage, TextMessage } from '@/lib/types'
 
@@ -195,9 +196,8 @@ function MessageRow({ message: m, bot, lookup, showHead, onTaskClick }: { messag
     const target = m.to ? lookup(m.to) : undefined
     return (
       <div className="flex justify-end">
-        <div className="max-w-[80%] rounded-2xl rounded-br-md bg-primary px-3.5 py-2 text-[15px] text-primary-foreground">
-          {target && <span className="mr-1 font-medium opacity-80">@{target.name}</span>}
-          {m.text}
+        <div className="min-w-0 max-w-[80%] lg:max-w-xl rounded-2xl rounded-br-md bg-primary px-3.5 py-2 text-[15px] text-primary-foreground">
+          <Markdown text={m.text} tone="primary" lead={target && <span className="font-medium opacity-80">@{target.name}</span>} />
         </div>
       </div>
     )
@@ -227,18 +227,13 @@ function MessageRow({ message: m, bot, lookup, showHead, onTaskClick }: { messag
 
 function TextBubble({ m, lookup, onTaskClick }: { m: TextMessage; lookup: (a: string) => Bot | undefined; onTaskClick?: (id: string) => void }) {
   return (
-    <div className="inline-block max-w-full rounded-2xl rounded-tl-md border bg-card px-3.5 py-2 text-[15px]">
-      {m.to && (
-        <span className="mr-1">
-          <Mention bot={m.to === 'user' ? undefined : lookup(m.to)} you={m.to === 'user'} />
-        </span>
-      )}
-      {m.text}
-      {m.taskId && (
-        <span className="ml-1.5 align-middle">
-          <TaskRef id={m.taskId} onClick={onTaskClick} />
-        </span>
-      )}
+    <div className="inline-block max-w-full min-w-0 rounded-2xl rounded-tl-md border bg-card px-3.5 py-2 text-[15px]" aria-busy={m.streaming || undefined}>
+      <Markdown
+        text={m.text}
+        streaming={m.streaming}
+        lead={m.to && <Mention bot={m.to === 'user' ? undefined : lookup(m.to)} you={m.to === 'user'} />}
+        trail={m.taskId && <TaskRef id={m.taskId} onClick={onTaskClick} />}
+      />
     </div>
   )
 }
