@@ -72,13 +72,19 @@ type RepoSpec struct {
 }
 
 type EngineSpec struct {
-	SessionID  string            `json:"sessionId,omitempty"`
-	Key        string            `json:"key"`
-	Custom     *engine.CustomDef `json:"custom,omitempty"` // an engine defined in the app (any CLI)
-	Model      string            `json:"model,omitempty"`
-	Command    string            `json:"command,omitempty"` // script engine only
-	MaxMinutes int               `json:"maxMinutes"`
-	MaxTurns   int               `json:"maxTurns,omitempty"`
+	// SessionID asks the space to continue this earlier engine session (a dev rework on the same engine)
+	// with ResumePrompt — only the failure report — instead of the full Brief. SessionRun is the run that
+	// session belongs to: the space resumes only when this run takes over that run's working directory
+	// (the same judgement as directory reuse), and otherwise falls back to a fresh session with the Brief.
+	SessionID    string            `json:"sessionId,omitempty"`
+	SessionRun   string            `json:"sessionRun,omitempty"`
+	ResumePrompt string            `json:"resumePrompt,omitempty"`
+	Key          string            `json:"key"`
+	Custom       *engine.CustomDef `json:"custom,omitempty"` // an engine defined in the app (any CLI)
+	Model        string            `json:"model,omitempty"`
+	Command      string            `json:"command,omitempty"` // script engine only
+	MaxMinutes   int               `json:"maxMinutes"`
+	MaxTurns     int               `json:"maxTurns,omitempty"`
 }
 
 // Detected is what a space reports about itself.
@@ -702,20 +708,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			}
 			engineKey := c.engineKey
 			engineName := c.engine
-			var session devSession
-			if c.kind == "dev" && c.reworkCount > 0 {
-				session, err = previousDevSession(tx, c.taskID, c.botID)
-				if err != nil {
-					return err
-				}
-			}
-			modelName := c.model
-			if session.id != "" {
-				if session.space != spaceID || !engineUsable(tx, spaceID, session.engine) {
-					continue
-				}
-				engineKey, engineName, modelName = session.engine, engineLabel(session.engine), session.model
-			} else if c.kind == "dev" || c.kind == "design" {
+			if c.kind == "dev" || c.kind == "design" {
 				usable := engineUsable(tx, spaceID, engineKey)
 				nearlyOut := usable && engineUtilization(tx, spaceID, engineKey) >= NearlyOutOfQuota
 				if !usable || nearlyOut {
@@ -728,8 +721,20 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			}
 			sp := RunSpec{RunID: c.runID, Kind: c.kind, TaskID: c.taskID, ProjectID: c.projectID, Attempt: c.attempt, Title: c.title,
 				Repo:   RepoSpec{URL: c.repo, Target: c.target, Branch: c.branch},
-				Engine: EngineSpec{Key: engineKey, Model: modelName, SessionID: session.id, MaxMinutes: runMinutes(c.size)},
+				Engine: EngineSpec{Key: engineKey, Model: c.model, MaxMinutes: runMinutes(c.size)},
 				Merge:  MergeSpec{Mode: st.MergeMode}}
+			// A rework continues the previous dev session when it runs on the same engine; whether it is the
+			// same space is the space's call (it resumes only in the session's own directory, see EngineSpec).
+			// Another engine, or nothing to resume, starts a fresh session with the full brief.
+			var session devSession
+			if c.kind == "dev" && c.reworkCount > 0 && strings.TrimSpace(c.lastReport) != "" {
+				if session, err = previousDevSession(tx, c.taskID, c.botID); err != nil {
+					return err
+				}
+				if session.engine == engineKey {
+					sp.Engine.SessionID, sp.Engine.SessionRun, sp.Engine.ResumePrompt = session.id, session.run, c.lastReport
+				}
+			}
 			if (c.kind == "dev" || c.kind == "design") && !engine.Builtin(sp.Engine.Key) {
 				if d, ok := customEngineTx(tx, sp.Engine.Key); ok {
 					sp.Engine.Custom = &d
@@ -808,9 +813,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			switch c.kind {
 			case "dev":
 				text = fmt.Sprintf("%s 开始开发：%s（%s @ %s）", sp.TaskID, c.botName, engineName, spaceName)
-				if session.id != "" {
-					text += "，继续原开发会话"
-				} else if engineKey != c.engineKey {
+				if engineKey != c.engineKey {
 					text += "，主引擎额度快用完或不可用，改用备用引擎"
 				}
 			case "verify":
@@ -838,23 +841,26 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 }
 
 type devSession struct {
-	id, space, engine, model string
+	id, run, engine string
 }
 
-// A CLI session belongs to the engine and space that actually ran the bot, including when it used a fallback.
+// previousDevSession is the engine session of the task's latest finished dev run by this bot (the session
+// ID is kept in the run's result, see RunResult.SessionID), with the engine that actually ran it — the
+// bot's fallback engine included. Only the latest dev run counts: an older session misses later work.
 func previousDevSession(tx *sql.Tx, taskID, botID string) (devSession, error) {
 	var session devSession
-	err := tx.QueryRow(`SELECT json_extract(result,'$.sessionId'), space_id, json_extract(spec,'$.engine.key'),
-		COALESCE(json_extract(spec,'$.engine.model'),'')
+	var id, key sql.NullString
+	err := tx.QueryRow(`SELECT id, json_extract(result,'$.sessionId'), json_extract(spec,'$.engine.key')
 		FROM runs WHERE task_id=? AND bot_id=? AND kind='dev' AND state NOT IN ('queued','running','lost','canceled')
-		AND COALESCE(json_extract(result,'$.sessionId'),'')<>'' AND space_id<>''
-		AND json_extract(spec,'$.engine.key') IN ('claude','codex','opencode','antigravity')
-		ORDER BY created DESC, rowid DESC LIMIT 1`, taskID, botID).
-		Scan(&session.id, &session.space, &session.engine, &session.model)
+		ORDER BY created DESC, rowid DESC LIMIT 1`, taskID, botID).Scan(&session.run, &id, &key)
 	if errors.Is(err, sql.ErrNoRows) {
 		return devSession{}, nil
 	}
-	return session, err
+	if err != nil || id.String == "" || !engine.Resumable(key.String) {
+		return devSession{}, err
+	}
+	session.id, session.engine = id.String, key.String
+	return session, nil
 }
 
 func engineUsable(tx *sql.Tx, spaceID, key string) bool {
@@ -1544,8 +1550,7 @@ func (s *Store) Sweep() error {
 		rows, err = tx.Query(`SELECT r.id, r.task_id, r.bot_id, r.kind, r.engine, r.attempt, t.project_id FROM runs r JOIN tasks t ON t.id=r.task_id
 			WHERE r.state='suspended' AND t.state='parked'
 			AND NOT EXISTS (SELECT 1 FROM runs newer WHERE newer.task_id=r.task_id AND newer.rowid>r.rowid)
-			AND EXISTS (SELECT 1 FROM engine_accounts e WHERE e.engine=r.engine AND e.state='ok'
-				AND (COALESCE(json_extract(r.result,'$.sessionId'),'')='' OR e.space_id=r.space_id))`)
+			AND EXISTS (SELECT 1 FROM engine_accounts e WHERE e.engine=r.engine AND e.state='ok')`)
 		if err != nil {
 			return err
 		}

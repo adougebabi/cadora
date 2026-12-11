@@ -56,6 +56,9 @@ type Result struct {
 	ResetAt   time.Time `json:"resetAt"`  // when quota comes back, if known
 	Usage     Usage     `json:"usage"`
 	SessionID string    `json:"sessionId,omitempty"`
+	// ResumeFailed: the session in Invocation.SessionID could not be continued (gone, or another
+	// directory) and nothing was done; the caller should start a fresh session instead.
+	ResumeFailed bool `json:"resumeFailed,omitempty"`
 }
 
 // Info describes an engine for detection and the UI.
@@ -265,4 +268,25 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+// Resumable reports whether an engine can continue an earlier session from its session ID with a new
+// message (a rework then sends only the failure report instead of the whole brief):
+//
+//   - claude: `claude -p <message> --resume <session_id>`; session_id comes from the result line.
+//     Verified against Claude Code 2.1.327. Claude keeps sessions per working directory, which is why a
+//     rework resumes only in the directory it reuses.
+//   - codex: `codex exec … resume <thread_id> -`; thread_id from thread.started. NOT verified against a
+//     real Codex CLI (only fake-CLI tests); a failed resume falls back to a fresh session.
+//   - opencode: `opencode run --session <sessionID>`; sessionID from the JSON events. NOT verified against
+//     a real OpenCode CLI; same fallback.
+//   - antigravity: `agy -p … --conversation <conversation_id>`, from the docs only, NOT verified.
+//
+// script and engines defined in the app (custom) have no session: every run is fresh.
+func Resumable(key string) bool {
+	switch key {
+	case "claude", "codex", "opencode", "antigravity":
+		return true
+	}
+	return false
 }

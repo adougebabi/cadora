@@ -133,6 +133,21 @@ func (n *Node) reuseMap() map[string]string {
 	return out
 }
 
+// tookOver returns the run whose working directory runID continues in (set up by reuseWork), or "" when
+// runID got a directory of its own.
+func (n *Node) tookOver(runID string) string {
+	n.recMu.Lock()
+	defer n.recMu.Unlock()
+	for _, r := range n.loadReuse() {
+		for i, id := range r.Runs {
+			if id == runID && i > 0 {
+				return r.Runs[i-1]
+			}
+		}
+	}
+	return ""
+}
+
 // claim marks a working directory as taken by owner (a run, or the cleaner). It fails when a run going on
 // now uses the directory or someone else has claimed it.
 func (n *Node) claim(dir, owner string) bool {

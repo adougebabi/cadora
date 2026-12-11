@@ -213,11 +213,14 @@ func TestArtifactsAndCalibration(t *testing.T) {
 	}
 }
 
-func TestVerifyReworkResumesOriginalDevSession(t *testing.T) {
+// T-9 C1–C3: a dev run's engine session is kept with the run. A verify rework on the same engine offers
+// that session with only the failure report as the new message (the space decides whether it really is
+// the same directory, so another space is not kept waiting); after the bot switches engines it starts fresh.
+func TestVerifyReworkOffersOriginalDevSession(t *testing.T) {
 	s, _, sp, _ := spaceSetup(t)
 	s.AssignSpace("demo", sp)
 	invite, _ := s.CreateInvite()
-	other, _, err := s.JoinSpace(invite, "Other", 1, nil, store.Detected{Engines: []string{"claude", "script"}})
+	other, _, err := s.JoinSpace(invite, "Other", 1, nil, store.Detected{Engines: []string{"claude", "codex", "script"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,16 +234,17 @@ func TestVerifyReworkResumesOriginalDevSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	dev, _ := s.NextRun(sp)
-	if dev == nil || dev.Engine.SessionID != "" {
+	if dev == nil || dev.Engine.SessionID != "" || dev.Engine.ResumePrompt != "" {
 		t.Fatalf("initial development must start a fresh session: %+v", dev)
 	}
-	for _, feedback := range []string{"first check output", "second check output"} {
-		if err := s.FinishRun(sp, dev.RunID, store.RunResult{Outcome: "succeeded", Commits: 1, SessionID: "dev-session"}); err != nil {
+	failVerify := func(dev *store.RunSpec, devSpace, session, feedback string) string {
+		t.Helper()
+		if err := s.FinishRun(devSpace, dev.RunID, store.RunResult{Outcome: "succeeded", Commits: 1, SessionID: session}); err != nil {
 			t.Fatal(err)
 		}
 		verify, _ := s.NextRun(other)
 		if verify == nil || verify.Kind != "verify" {
-			t.Fatalf("expected verify on the other space: %+v", verify)
+			t.Fatalf("expected verify: %+v", verify)
 		}
 		if err := s.FinishRun(other, verify.RunID, store.RunResult{
 			Outcome: "succeeded", SessionID: "verify-session",
@@ -248,13 +252,30 @@ func TestVerifyReworkResumesOriginalDevSession(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := s.NextRun(other); err != nil || got != nil {
-			t.Fatalf("a space without the dev session must not take the rework: %+v %v", got, err)
-		}
-		dev, err = s.NextRun(sp)
-		if err != nil || dev == nil || dev.TaskID != task.ID || dev.Kind != "dev" ||
-			dev.Engine.SessionID != "dev-session" || dev.Engine.Key != "claude" || !strings.Contains(dev.Brief, feedback) {
-			t.Fatalf("rework must resume the original dev session with %q: %+v %v", feedback, dev, err)
-		}
+		got, _ := s.Task(task.ID)
+		return got.LastReport
+	}
+
+	// C2: same engine → the previous session, the report as the only new message, the full brief kept
+	// for the fallback. Any space with the engine may take it (no waiting on the original space).
+	report := failVerify(dev, sp, "dev-session", "first check output")
+	first := dev.RunID
+	dev, err = s.NextRun(other)
+	if err != nil || dev == nil || dev.Kind != "dev" || dev.Engine.Key != "claude" ||
+		dev.Engine.SessionID != "dev-session" || dev.Engine.SessionRun != first || dev.Engine.ResumePrompt != report ||
+		!strings.Contains(report, "first check output") || !strings.Contains(dev.Brief, report) || !strings.Contains(dev.Brief, "## 验收标准") {
+		t.Fatalf("rework must offer the original dev session with only the report: %+v %v", dev, err)
+	}
+
+	// C3: the bot switched engines → no session to continue, the full brief.
+	failVerify(dev, other, "dev-session-2", "second check output")
+	codex := "codex"
+	if _, err := s.UpdateBot(bot.ID, store.BotPatch{Engine: &codex}); err != nil {
+		t.Fatal(err)
+	}
+	dev, err = s.NextRun(other)
+	if err != nil || dev == nil || dev.Engine.Key != "codex" || dev.Engine.SessionID != "" || dev.Engine.ResumePrompt != "" ||
+		!strings.Contains(dev.Brief, "second check output") {
+		t.Fatalf("another engine must start a fresh session: %+v %v", dev, err)
 	}
 }

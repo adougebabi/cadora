@@ -127,8 +127,8 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) store.
 	}
 
 	rep.activity("开工")
-	res, quotaReset, runErr := n.runEngine(ctx, eng, spec, work, spec.Brief, nil, rep)
-	sessionID := firstNonEmptyStr(res.SessionID, spec.Engine.SessionID)
+	res, quotaReset, runErr := n.runDev(ctx, eng, spec, work, rep)
+	sessionID := res.SessionID
 
 	if res.QuotaHit {
 		r := store.RunResult{Outcome: "quota", Summary: res.Summary, CostUSD: res.Usage.CostUSD, SessionID: sessionID}
@@ -252,9 +252,6 @@ func (n *Node) prepare(ctx context.Context, spec store.RunSpec, rep *reporter, n
 		work = n.reuseWork(ctx, cache, spec, base, rep)
 	}
 	if work == "" {
-		if spec.Engine.SessionID != "" {
-			return "", "", fmt.Errorf("原开发会话的工作区不可用")
-		}
 		if work, err = n.addWorktree(ctx, cache, spec, base, needBranch, rep); err != nil {
 			return "", "", err
 		}
@@ -499,6 +496,39 @@ func (n *Node) dropWorktree(ctx context.Context, cache, path string) bool {
 }
 
 // runEngine runs the agent and relays its events to the run log; it reports a quota reset time if seen.
+// runDev runs the engine for a dev run. A rework continues the previous engine session (only the failure
+// report goes in as the new message) when the control plane offered one for this engine and this run took
+// over the working directory that session ran in — the directory-reuse judgement (reuseWork) is the one
+// "same space" check, so a rework on another space, or in a new directory, starts fresh with the full
+// brief. If the session cannot be continued the run falls back to a fresh session, not to a failure.
+func (n *Node) runDev(ctx context.Context, eng engine.Engine, spec store.RunSpec, work string, rep *reporter) (engine.Result, time.Time, error) {
+	fresh := spec
+	fresh.Engine.SessionID, fresh.Engine.SessionRun, fresh.Engine.ResumePrompt = "", "", ""
+	if spec.Engine.SessionID == "" {
+		return n.runEngine(ctx, eng, fresh, work, spec.Brief, nil, rep)
+	}
+	if prev := n.tookOver(spec.RunID); prev == "" || prev != spec.Engine.SessionRun || strings.TrimSpace(spec.Engine.ResumePrompt) == "" {
+		rep.log("上次的引擎会话不在这个工作目录里，开新会话")
+		return n.runEngine(ctx, eng, fresh, work, spec.Brief, nil, rep)
+	}
+	rep.log(fmt.Sprintf("接着上次运行 %s 的引擎会话 %s，只发验收失败报告", spec.Engine.SessionRun, spec.Engine.SessionID))
+	res, quotaReset, err := n.runEngine(ctx, eng, spec, work, spec.Engine.ResumePrompt, nil, rep)
+	if ctx.Err() != nil || res.QuotaHit || (err == nil && !res.ResumeFailed) {
+		return res, quotaReset, err
+	}
+	why := res.Summary
+	if err != nil {
+		why = err.Error()
+	}
+	// Anything the failed attempt left in the directory stays: the fresh session sees it, and it is
+	// committed with the rest at the end.
+	rep.log("接着上次的会话失败（" + firstLine(why, "原因不明") + "），改开新会话")
+	cost := res.Usage.CostUSD
+	res, quotaReset, err = n.runEngine(ctx, eng, fresh, work, spec.Brief, nil, rep)
+	res.Usage.CostUSD += cost
+	return res, quotaReset, err
+}
+
 func (n *Node) runEngine(ctx context.Context, eng engine.Engine, spec store.RunSpec, work, brief string, env map[string]string, rep *reporter) (engine.Result, time.Time, error) {
 	events := make(chan engine.Event, 64)
 	var wg sync.WaitGroup
