@@ -730,3 +730,67 @@ func TestCodeDesignConfirmFeedbackAndDevHandoff(t *testing.T) {
 		t.Fatalf("prototype-mode dev brief must keep 按原型实现:\n%s", protoDevSpec.Brief)
 	}
 }
+
+func TestPrototypeReworkKeepsDesignRunKind(t *testing.T) {
+	for _, action := range []string{"continue", "back", "retry", "resume", "sweep"} {
+		t.Run(action, func(t *testing.T) {
+			s, sp := schedSetup(t)
+			if _, err := s.SaveSettings("demo", json.RawMessage(`{"designMode":"prototype","reworkCap":1}`)); err != nil {
+				t.Fatal(err)
+			}
+			dev, err := s.CreateTask("demo", NewTask{Title: "New page", Bot: "demo-dev-1", Design: true})
+			if err != nil || len(dev.Deps) != 1 {
+				t.Fatalf("setup design dependency: %+v %v", dev, err)
+			}
+			designID := dev.Deps[0]
+			first, err := s.NextRun(sp)
+			if err != nil || first == nil || first.TaskID != designID || first.Kind != "design" {
+				t.Fatalf("first design run: %+v %v", first, err)
+			}
+			if err := s.FinishRun(sp, first.RunID, RunResult{Outcome: "failed", Summary: "prototype did not build"}); err != nil {
+				t.Fatal(err)
+			}
+			if action == "continue" {
+				decisions, err := s.Decisions("open")
+				if err != nil || len(decisions) != 1 || decisions[0].TaskID != designID {
+					t.Fatalf("expected rework decision: %+v %v", decisions, err)
+				}
+				if _, err := s.Decide(decisions[0].ID, "continue"); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if action == "retry" || action == "resume" || action == "sweep" {
+					// A previous version put a dev run on this prototype task.
+					s.testExec(t, `INSERT INTO runs(id,task_id,kind,bot_id,space_id,engine,state,started,created,attempt,summary)
+						SELECT 'wrong-kind',task_id,'dev',bot_id,'',engine,'queued',0,created+1,1,'' FROM runs WHERE id=?`, first.RunID)
+				}
+				if action == "sweep" {
+					s.testExec(t, "UPDATE tasks SET state='developing' WHERE id=?", designID)
+					if bad, err := s.NextRun(sp); err != nil || bad != nil {
+						t.Fatalf("must not claim the stale dev run or start the dependent task: %+v %v", bad, err)
+					}
+					if err := s.Sweep(); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					if action == "resume" {
+						if _, err := s.TaskAction(designID, "pause"); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if _, err := s.TaskAction(designID, action); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			spec, err := s.NextRun(sp)
+			if err != nil || spec == nil || spec.TaskID != designID || spec.Kind != "design" ||
+				spec.DesignMode != model.DesignModePrototype || spec.Repo.Branch != "" {
+				t.Fatalf("expected the same prototype task with a detached workspace: %+v %v", spec, err)
+			}
+			if pending, err := s.Task(dev.ID); err != nil || pending.State != "ready" {
+				t.Fatalf("developer must wait for design approval: %+v %v", pending, err)
+			}
+		})
+	}
+}

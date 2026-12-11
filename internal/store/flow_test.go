@@ -219,6 +219,9 @@ func TestArtifactsAndCalibration(t *testing.T) {
 func TestVerifyReworkOffersOriginalDevSession(t *testing.T) {
 	s, _, sp, _ := spaceSetup(t)
 	s.AssignSpace("demo", sp)
+	if _, err := s.SaveSettings("demo", json.RawMessage(`{"reworkCap":1}`)); err != nil {
+		t.Fatal(err)
+	}
 	invite, _ := s.CreateInvite()
 	other, _, err := s.JoinSpace(invite, "Other", 1, nil, store.Detected{Engines: []string{"claude", "codex", "script"}})
 	if err != nil {
@@ -252,7 +255,17 @@ func TestVerifyReworkOffersOriginalDevSession(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		got, _ := s.Task(task.ID)
+		got, err := s.Task(task.ID)
+		if err != nil || got.State != "parked" {
+			t.Fatalf("failed verification must reach the rework cap: %+v %v", got, err)
+		}
+		decisions, err := s.Decisions("open")
+		if err != nil || len(decisions) != 1 {
+			t.Fatalf("expected one decision at the rework cap: %+v %v", decisions, err)
+		}
+		if _, err := s.Decide(decisions[0].ID, "continue"); err != nil {
+			t.Fatal(err)
+		}
 		return got.LastReport
 	}
 
