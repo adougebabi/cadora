@@ -1,0 +1,134 @@
+package api_test
+
+import (
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"cadora/internal/api"
+	"cadora/internal/events"
+	"cadora/internal/store"
+)
+
+// queueClient serves an empty project "demo" (with its dev bot demo-dev-1) and logs in.
+func queueClient(t *testing.T) *client {
+	t.Helper()
+	store.PasswordRounds = 1000
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	if _, err := st.CreateProject("demo", "Demo", "file:///tmp/none.git", "main"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetPassword("me", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	hub := events.New()
+	st.OnChange = hub.Publish
+	srv := httptest.NewServer((&api.Server{Store: st, Events: hub, DataDir: t.TempDir()}).Handler(nil))
+	t.Cleanup(srv.Close)
+	jar, _ := cookiejar.New(nil)
+	c := &client{t: t, base: srv.URL, http: &http.Client{Jar: jar}}
+	c.login()
+	return c
+}
+
+func ids(list []any) string {
+	parts := make([]string, len(list))
+	for i, e := range list {
+		m := e.(map[string]any)
+		parts[i] = m["id"].(string) + "(" + m["priority"].(string)[:1] + ")"
+	}
+	return strings.Join(parts, " ")
+}
+
+func TestQueueOverHTTP(t *testing.T) {
+	c := queueClient(t)
+	create := func(body string) map[string]any {
+		t.Helper()
+		code, task, _ := c.do("POST", "/api/v1/projects/demo/tasks", body)
+		if code != 200 {
+			t.Fatalf("create %s: %d %v", body, code, task)
+		}
+		return task
+	}
+	queue := func() string {
+		t.Helper()
+		code, _, list := c.do("GET", "/api/v1/projects/demo/queue", "")
+		if code != 200 {
+			t.Fatalf("queue: %d", code)
+		}
+		for i, e := range list {
+			if pos := e.(map[string]any)["queuePos"].(float64); int(pos) != i+1 {
+				t.Fatalf("queuePos must be 1..n: %v", list)
+			}
+		}
+		return ids(list)
+	}
+
+	// C1: priority and size are stored as given and read back from the task detail.
+	create(`{"title":"a","bot":"demo-dev-1","priority":"low","size":"large"}`)
+	_, got, _ := c.do("GET", "/api/v1/tasks/T-1", "")
+	if got["priority"] != "low" || got["size"] != "large" || got["queuePos"] != 1.0 {
+		t.Fatalf("C1: %v", got)
+	}
+	t.Logf("C1 T-1 detail   → priority=%v size=%v queuePos=%v", got["priority"], got["size"], got["queuePos"])
+
+	// C4: neither given → medium/medium, no error.
+	create(`{"title":"b","bot":"demo-dev-1"}`)
+	_, got, _ = c.do("GET", "/api/v1/tasks/T-2", "")
+	if got["priority"] != "medium" || got["size"] != "medium" {
+		t.Fatalf("C4: %v", got)
+	}
+	t.Logf("C4 T-2 detail   → priority=%v size=%v queuePos=%v", got["priority"], got["size"], got["queuePos"])
+
+	// C2: a new task enters in front of its own priority; the rest keep their order.
+	create(`{"title":"c","bot":"demo-dev-1","priority":"high"}`)
+	create(`{"title":"d","bot":"demo-dev-1","priority":"medium"}`)
+	create(`{"title":"e","bot":"demo-dev-1","priority":"low"}`)
+	if q := queue(); q != "T-3(h) T-4(m) T-2(m) T-5(l) T-1(l)" {
+		t.Fatalf("C2: %s", q)
+	}
+	t.Logf("C2 after 5 new  → %s", queue())
+
+	// C3: move to place k returns the whole queue; reading it again agrees.
+	code, _, moved := c.do("POST", "/api/v1/tasks/T-1/move", `{"position":2}`)
+	if code != 200 || ids(moved) != "T-3(h) T-1(l) T-4(m) T-2(m) T-5(l)" {
+		t.Fatalf("C3 move: %d %s", code, ids(moved))
+	}
+	if q := queue(); q != ids(moved) {
+		t.Fatalf("C3 read back %s, move returned %s", q, ids(moved))
+	}
+	t.Logf("C3 T-1 → 2      → %s", queue())
+	code, _, moved = c.do("POST", "/api/v1/tasks/T-5/move", `{"top":true}`)
+	if code != 200 || ids(moved) != "T-5(l) T-3(h) T-1(l) T-4(m) T-2(m)" {
+		t.Fatalf("C3 top: %d %s", code, ids(moved))
+	}
+	t.Logf("C3 T-5 → top    → %s", queue())
+	if _, got, _ = c.do("GET", "/api/v1/tasks/T-4", ""); got["queuePos"] != 4.0 {
+		t.Fatalf("C3 detail position: %v", got["queuePos"])
+	}
+
+	// The manual order sticks: a new task and a priority change leave it alone.
+	create(`{"title":"f","bot":"demo-dev-1","priority":"high"}`)
+	if code, _, _ := c.do("PATCH", "/api/v1/tasks/T-1", `{"priority":"high"}`); code != 200 {
+		t.Fatalf("patch: %d", code)
+	}
+	if q := queue(); q != "T-5(l) T-6(h) T-3(h) T-1(h) T-4(m) T-2(m)" {
+		t.Fatalf("manual order changed: %s", q)
+	}
+	t.Logf("new high + T-1 prio→high → %s", queue())
+
+	for _, bad := range []string{`{"title":"x","bot":"demo-dev-1","priority":"urgent"}`, `{"title":"x","bot":"demo-dev-1","size":"huge"}`} {
+		if code, _, _ := c.do("POST", "/api/v1/projects/demo/tasks", bad); code != 400 {
+			t.Fatalf("%s: %d, want 400", bad, code)
+		}
+	}
+	if code, _, _ := c.do("POST", "/api/v1/tasks/T-1/move", `{"position":0}`); code != 400 {
+		t.Fatalf("position 0: %d, want 400", code)
+	}
+}
