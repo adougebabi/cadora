@@ -15,6 +15,7 @@ type ProviderConfig struct {
 	Model    string  `json:"model"`
 	PriceIn  float64 `json:"priceIn"`  // USD per million input tokens (0 when unknown)
 	PriceOut float64 `json:"priceOut"` // USD per million output tokens
+	Vision   bool    `json:"vision"`   // the model reads images (chat images are refused otherwise)
 }
 
 // Complete reports whether the config names a real model.

@@ -16,6 +16,7 @@ type providerView struct {
 	Model    string  `json:"model"`
 	PriceIn  float64 `json:"priceIn"`
 	PriceOut float64 `json:"priceOut"`
+	Vision   bool    `json:"vision"`
 	HasKey   bool    `json:"hasKey"`
 	Active   string  `json:"active"` // the model PM is using now
 }
@@ -27,6 +28,7 @@ type providerInput struct {
 	Model    string  `json:"model"`
 	PriceIn  float64 `json:"priceIn"`
 	PriceOut float64 `json:"priceOut"`
+	Vision   bool    `json:"vision"`
 }
 
 func (s *Server) providerName() string {
@@ -41,7 +43,7 @@ func (s *Server) providerView() (providerView, error) {
 	if err != nil {
 		return providerView{}, err
 	}
-	return providerView{URL: cfg.URL, Model: cfg.Model, PriceIn: cfg.PriceIn, PriceOut: cfg.PriceOut, HasKey: cfg.Key != "", Active: s.providerName()}, nil
+	return providerView{URL: cfg.URL, Model: cfg.Model, PriceIn: cfg.PriceIn, PriceOut: cfg.PriceOut, Vision: cfg.Vision, HasKey: cfg.Key != "", Active: s.providerName()}, nil
 }
 
 // merge applies the input over the saved settings. Clearing the address and model goes back to the mock and
@@ -51,7 +53,7 @@ func (s *Server) mergeProvider(in providerInput) (store.ProviderConfig, error) {
 	if err != nil {
 		return old, err
 	}
-	cfg := store.ProviderConfig{URL: in.URL, Key: strings.TrimSpace(in.Key), Model: in.Model, PriceIn: in.PriceIn, PriceOut: in.PriceOut}
+	cfg := store.ProviderConfig{URL: in.URL, Key: strings.TrimSpace(in.Key), Model: in.Model, PriceIn: in.PriceIn, PriceOut: in.PriceOut, Vision: in.Vision}
 	if cfg.Key == "" {
 		cfg.Key = old.Key
 	}
@@ -78,7 +80,7 @@ func (s *Server) providerRoutes(a func(string, handler)) {
 			return nil, err
 		}
 		if s.Provider != nil {
-			s.Provider.Set(provider.New(cfg.URL, cfg.Key, cfg.Model, cfg.PriceIn, cfg.PriceOut))
+			s.Provider.Set(provider.WithVision(provider.New(cfg.URL, cfg.Key, cfg.Model, cfg.PriceIn, cfg.PriceOut), cfg.Vision))
 		}
 		return s.providerView()
 	})
