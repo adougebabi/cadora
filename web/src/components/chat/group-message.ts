@@ -1,0 +1,41 @@
+import type { EventMessage, Message, TextMessage } from '@/lib/types'
+
+// The group API still sends handoffs and lifecycle updates as events.
+export function eventBubble(event: EventMessage): TextMessage {
+  const { id, conversationId, author, at, detail, handoff, taskId, text } = event
+  const summary = handoff ? [taskId, handoff].filter(Boolean).join(' ')
+    : text.replace(/^(T-\d+) 开始验收[：:]\s*/, '$1 开发提交 → 自动化验收: ')
+  return { id, conversationId, author, at, detail, kind: 'text', text: summary }
+}
+
+// Start events from the server contain only text. Keep the first start next to
+// its dispatch even when other tasks were dispatched in the meantime.
+export function groupDispatches(messages: Message[]) {
+  const pending = new Map<string, string>()
+  const starts = new Map<string, EventMessage>()
+  const rows: Message[] = []
+  let day = ''
+  for (const m of messages) {
+    const localDay = new Date(m.at).toDateString()
+    if (day !== localDay) pending.clear()
+    day = localDay
+    if (m.kind === 'dispatch') pending.set(m.taskId, m.id)
+    if (m.kind === 'event' && !m.handoff) {
+      const match = m.text.match(/^(T-\d+) 开始开发[：:]\s*(.+?)[（(](.+? @ .+?)[）)](.*)$/)
+      if (match) {
+        const [, taskId, bot, runtime, suffix] = match
+        const event = { ...m, taskId, text: `${taskId} 开始开发: ${bot.trim()} (${runtime})${suffix}` }
+        const dispatch = pending.get(taskId)
+        if (dispatch) starts.set(dispatch, event)
+        else rows.push(event)
+        pending.delete(taskId)
+        continue
+      }
+    }
+    rows.push(m)
+  }
+  return rows.flatMap(m => {
+    const start = starts.get(m.id)
+    return start ? [m, start] : [m]
+  })
+}

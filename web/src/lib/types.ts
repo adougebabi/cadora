@@ -403,6 +403,7 @@ export interface ChatImage {
 
 export interface TextMessage extends MessageBase {
   kind: 'text'
+  detail?: string
   /** Markdown source; rendered as Markdown in the bubble, raw HTML stays text. */
   text: string
   /** True while the reply is still being written; the bubble renders each chunk as it arrives. */
@@ -444,8 +445,8 @@ export interface ProgressMessage extends MessageBase {
 
 export interface EventMessage extends MessageBase {
   kind: 'event'
+  detail?: string
   handoff?: string
-  developmentStart?: boolean
   taskId?: string
   text: string
 }

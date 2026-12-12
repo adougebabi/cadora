@@ -15,36 +15,8 @@ import { NewTaskButton } from '@/components/task/new-task'
 import { Composer, MessageList } from '@/components/chat'
 import { ChatDropZone } from '@/components/chat/images'
 import { useBots, useTeam, useMarkRead, useMessages, useProject, useTasks } from '@/lib/queries'
-import type { Message, EventMessage } from '@/lib/types'
+import { groupDispatches } from '@/components/chat/group-message'
 import { useUi } from '@/store/ui'
-
-// Start events from the server contain only text. Keep the first start next to
-// its dispatch even when other tasks were dispatched in the meantime.
-function groupDispatches(messages: Message[]) {
-  const pending = new Map<string, string>()
-  const starts = new Map<string, EventMessage>()
-  const rows: Message[] = []
-  for (const m of messages) {
-    if (m.kind === 'dispatch') pending.set(m.taskId, m.id)
-    if (m.kind === 'event' && !m.handoff) {
-      const match = m.text.match(/^(T-\d+) 开始开发[：:]\s*(.+?)[（(](.+? @ .+?)[）)](.*)$/)
-      if (match) {
-        const [, taskId, bot, runtime, suffix] = match
-        const event = { ...m, taskId, developmentStart: true, text: `${taskId} 开始开发: ${bot.trim()} (${runtime})${suffix}` }
-        const dispatch = pending.get(taskId)
-        if (dispatch) starts.set(dispatch, event)
-        else rows.push(event)
-        pending.delete(taskId)
-        continue
-      }
-    }
-    rows.push(m)
-  }
-  return rows.flatMap(m => {
-    const start = starts.get(m.id)
-    return start ? [m, start] : [m]
-  })
-}
 
 export default function GroupPage() {
   const { t } = useTranslation()

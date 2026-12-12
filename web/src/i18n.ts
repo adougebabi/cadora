@@ -268,6 +268,7 @@ const zh = {
     you: '你',
     recommended: '推荐',
     cardExpand: '展开',
+    expandDetail: '展开详情',
     cardCollapse: '收起',
     decisionPending: '待决策',
     phaseAck: '收到',

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Paperclip, SendHorizontal, Settings, Wrench, TriangleAlert, AlertCircle, ArrowDown, ArrowUp, Crown, Check, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, FileCheck2, FileText, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
+import { Bell, Paperclip, SendHorizontal, Settings, Wrench, TriangleAlert, AlertCircle, ArrowDown, ArrowUp, Crown, Check, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, FileCheck2, FileText, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
 import { groupTaskLabel, taskStateMeta } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -16,6 +16,7 @@ import { useAllBots, useDecide, useRetrySend, useSend, useTaskAction } from '@/l
 import { api } from '@/lib/backend'
 import { AcceptanceCard, CommitCard } from './replies'
 import { DispatchAssignee } from './dispatch-assignee'
+import { eventBubble } from './group-message'
 import { Markdown } from './markdown'
 import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskRef, cardRowClass } from './card'
 import { AttachNoticeBar, AttachTray, BubbleImages } from './images'
@@ -43,6 +44,7 @@ function useBotLookup(projectId?: string) {
 export function AuthorAvatar({ author, bot, size = 32 }: { author: Author; bot?: Bot; size?: number }) {
   const { t } = useTranslation()
   const openBot = useUi((s) => s.openBot)
+  if (author === 'system') return <span className="grid place-items-center rounded-full bg-muted text-muted-foreground" style={{ width: size, height: size }}><Bell className="size-4" aria-hidden /></span>
   if (author === 'inbox') return <InboxAvatar size={size} />
   if (!bot) return <span className="inline-block rounded-full bg-muted" style={{ width: size, height: size }} />
   return (
@@ -193,31 +195,31 @@ export function MessageList({
     <ol ref={listRef} role="log" className="space-y-1 px-3 py-4 lg:px-6" aria-live="polite">
       {messages.map((m, i) => {
         const prev = messages[i - 1]
-        const start = m.kind === 'event' && m.developmentStart
-        const firstOfRun = m.kind === 'dispatch' || !prev || prev.author !== m.author || prev.kind === 'event' || m.at - prev.at > 10 * 60_000
+        const group = m.conversationId.startsWith('group:')
+        const newDay = group && prev && new Date(prev.at).toDateString() !== new Date(m.at).toDateString()
+        const firstOfRun = !prev || newDay || prev.author !== m.author ||
+          (!group && (m.kind === 'dispatch' || prev.kind === 'event' || m.at - prev.at > 10 * 60_000))
         return (
           <li
             key={m.id}
             data-message-id={m.id}
             data-send-status={m.kind === 'text' ? m.localStatus : undefined}
-            className={firstOfRun && i > 0 && !start ? 'pt-3' : undefined}
+            className={firstOfRun && i > 0 ? 'pt-3' : undefined}
           >
-            {start ? (
-              <div className="ms-10.5 flex max-w-[47rem] items-start gap-2 py-1 text-[11px] leading-4 sm:text-xs text-muted-foreground">
-                <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-current opacity-60" aria-hidden />
-                <p className="[overflow-wrap:anywhere]">{m.text} <span className="whitespace-nowrap">· <TimeAgo at={m.at} className="text-[length:inherit]" /></span></p>
+            {newDay && (
+              <div className="mb-4 flex items-center gap-3 text-xs text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
+                <time dateTime={new Date(m.at).toISOString()}>{new Date(m.at).toLocaleDateString('zh-CN', { dateStyle: 'long' })}</time>
               </div>
-            ) : (
-              <MessageRow
-                message={m}
-                task={m.kind === 'dispatch' || m.kind === 'result' ? taskById.get(m.taskId) : undefined}
-                bot={lookup(m.author)}
-                lookup={lookup}
-                showHead={firstOfRun}
-                onTaskClick={onTaskClick}
-                onRetry={retrySend}
-              />
             )}
+            <MessageRow
+              message={m}
+              task={m.kind === 'dispatch' || m.kind === 'result' ? taskById.get(m.taskId) : undefined}
+              bot={lookup(m.author)}
+              lookup={lookup}
+              showHead={firstOfRun}
+              onTaskClick={onTaskClick}
+              onRetry={retrySend}
+            />
           </li>
         )
       })}
@@ -252,7 +254,7 @@ function SendingIndicator() {
 }
 
 function MessageRow({
-  message: m,
+  message,
   task,
   bot,
   lookup,
@@ -269,14 +271,13 @@ function MessageRow({
   onRetry?: RetryFn
 }) {
   const { t } = useTranslation()
-  const group = m.conversationId.startsWith('group:')
+  const group = message.conversationId.startsWith('group:')
+  const m = group && message.kind === 'event' ? eventBubble(message) : message
   if (m.kind === 'event') {
-    const verify = group && m.text.match(/^(T-\d+) 开始验收[：:]\s*(.+)$/)
-    const relay = group && (m.handoff ? `${m.taskId} ${m.handoff}` : verify && `${verify[1]} 开发提交 → 自动化验收: ${verify[2]}`)
     return (
       <div className="flex items-center justify-center gap-2 py-1 before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
         <p className="max-w-[85%] rounded-full border px-2.5 py-1 text-center text-xs text-muted-foreground [overflow-wrap:anywhere]">
-          {relay ? <>{relay} <span className="whitespace-nowrap">· <TimeAgo at={m.at} /></span></> : m.text}
+          {m.text}
         </p>
       </div>
     )
@@ -290,37 +291,40 @@ function MessageRow({
       failed &&
       images.length > 0 &&
       (m.localErrorCode === 'IMAGES_UNSUPPORTED' || m.localErrorCode === 'ENDPOINT_IMAGES_UNSUPPORTED')
-    const hasText = m.text.trim() !== '' || !!target
+    const hasText = m.text.trim() !== '' || !!m.detail || !!target
     return (
       <div className="flex flex-col items-end gap-1.5">
         <div className="flex max-w-[86%] items-end gap-2 sm:max-w-[80%] lg:max-w-xl">
           {sending && <SendingIndicator />}
-          <div
-            aria-busy={sending || undefined}
+          <ChatCard
+            bubble
+            busy={sending}
             className={cn(
-              'min-w-0 overflow-hidden rounded-2xl rounded-ee-md text-[15px]',
+              'rounded-ee-md text-[15px]',
               failed
                 ? 'border border-[color-mix(in_oklch,var(--destructive)_35%,var(--border))] bg-card text-foreground'
-                : 'bg-primary text-primary-foreground',
+                : 'border-0 bg-primary text-primary-foreground',
             )}
           >
             {images.length > 0 && <BubbleImages images={images} tone={failed ? 'card' : 'primary'} />}
             {hasText && (
               <div className={cn('px-3.5', images.length > 0 ? 'pt-0.5 pb-2' : 'py-2')}>
-                <Markdown
-                  text={m.text}
-                  tone={failed ? 'card' : 'primary'}
-                  lead={
-                    target && (
-                      <span className={cn('font-medium', failed ? 'text-primary' : 'opacity-80')}>
-                        @{target.name}
-                      </span>
-                    )
-                  }
-                />
+                <MessageBody message={m}>
+                  <Markdown
+                    text={m.text}
+                    tone={failed ? 'card' : 'primary'}
+                    lead={
+                      target && (
+                        <span className={cn('font-medium', failed ? 'text-primary' : 'opacity-80')}>
+                          @{target.name}
+                        </span>
+                      )
+                    }
+                  />
+                </MessageBody>
               </div>
             )}
-          </div>
+          </ChatCard>
         </div>
         {noVision && <NoVisionActions m={m} onRetry={onRetry} />}
         {failed && !noVision && (
@@ -345,8 +349,8 @@ function MessageRow({
     )
   }
   const dispatch = group && m.kind === 'dispatch' && m.author === 'pm'
-  const name = m.author === 'inbox' ? t('role.inbox') : bot?.name ?? (dispatch ? 'PM Bot' : '')
-  if (m.kind === 'progress') {
+  const name = m.author === 'system' ? '系统' : m.author === 'inbox' ? t('role.inbox') : bot?.name ?? (m.author === 'pm' ? 'PM Bot' : m.author.replace(/^bot:/, ''))
+  if (!group && m.kind === 'progress') {
     // Thinking is not a message: the avatar and one quiet line, no name, time or bubble.
     return (
       <div className="flex items-start gap-2.5">
@@ -368,6 +372,7 @@ function MessageRow({
             <TimeAgo at={m.at} />
           </div>
         )}
+        {m.kind === 'progress' && <ProgressLine m={m} />}
         {m.kind === 'text' && <TextBubble m={m} lookup={lookup} onTaskClick={onTaskClick} />}
         {m.kind === 'dispatch' && <DispatchCard m={m} task={task} to={lookup(m.to)} onTaskClick={onTaskClick} />}
         {m.kind === 'result' && <ResultCard m={m} task={task} onTaskClick={onTaskClick} />}
@@ -443,6 +448,11 @@ function NoVisionActions({ m, onRetry }: { m: TextMessage; onRetry?: RetryFn }) 
   )
 }
 
+function MessageBody({ message, children }: { message: TextMessage; children: ReactNode }) {
+  if (!message.conversationId.startsWith('group:')) return children
+  return <ChatCardBody bubble detail={message.detail}>{children}</ChatCardBody>
+}
+
 function TextBubble({ m, lookup, onTaskClick }: { m: TextMessage; lookup: (a: string) => Bot | undefined; onTaskClick?: (id: string) => void }) {
   const setDraft = useUi(s => s.setDraft)
   const pid = m.conversationId.split(':')[1]
@@ -470,21 +480,23 @@ function TextBubble({ m, lookup, onTaskClick }: { m: TextMessage; lookup: (a: st
     )
   }
   const images = m.images ?? []
-  const hasText = m.text.trim() !== '' || !!m.to || !!m.taskId
+  const hasText = m.text.trim() !== '' || !!m.detail || !!m.to || !!m.taskId
   return (
-    <div className="inline-block max-w-full min-w-0 overflow-hidden rounded-2xl rounded-ss-md border bg-card text-sm" aria-busy={m.streaming || undefined}>
+    <ChatCard bubble className="rounded-ss-md text-sm" busy={m.streaming}>
       {images.length > 0 && <BubbleImages images={images} tone="card" />}
       {hasText && (
         <div className={cn('px-3.5', images.length > 0 ? 'pt-0.5 pb-2' : 'py-2')}>
-          <Markdown
-            text={m.text}
-            streaming={m.streaming}
-            lead={m.to && <Mention bot={m.to === 'user' ? undefined : lookup(m.to)} you={m.to === 'user'} />}
-            trail={m.taskId && <TaskRef id={m.taskId} onClick={onTaskClick} />}
-          />
+          <MessageBody message={m}>
+            <Markdown
+              text={m.text}
+              streaming={m.streaming}
+              lead={m.to && <Mention bot={m.to === 'user' ? undefined : lookup(m.to)} you={m.to === 'user'} />}
+              trail={m.taskId && <TaskRef id={m.taskId} onClick={onTaskClick} />}
+            />
+          </MessageBody>
         </div>
       )}
-    </div>
+    </ChatCard>
   )
 }
 
@@ -625,7 +637,7 @@ function GeneralResult({ m, onTaskClick }: { m: ResultCardMessage; onTaskClick?:
           )}
         </ChatCardMeta>
         <ChatCardTitle>{m.headline}</ChatCardTitle>
-        {m.detail && <ChatCardBody>{m.detail}</ChatCardBody>}
+        {m.detail && (m.conversationId.startsWith('group:') ? <ChatCardBody detail={m.detail} /> : <ChatCardBody>{m.detail}</ChatCardBody>)}
         {done && (
           <p className="flex items-center gap-1 text-[13px] text-muted-foreground">
             <Check className="size-3.5 shrink-0" aria-hidden />

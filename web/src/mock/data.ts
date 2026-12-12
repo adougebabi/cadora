@@ -386,7 +386,12 @@ export const messages: Message[] = [
   // ael · PM
   { id: 'a1', conversationId: 'pm:ael', author: 'user', at: hr(6), kind: 'text', text: 'context 输出里加上每条规范的来源文件' },
   { id: 'a2', conversationId: 'pm:ael', author: 'pm', at: hr(5), kind: 'result', taskId: 'T-4', phase: 'result', outcome: 'pass', headline: 'T-4 已合并', detail: '4 项检查通过 · 直接推送到 main' },
-  { id: 'a3', conversationId: 'group:ael', author: 'system', at: hr(5), kind: 'event', text: 'T-4 已合并到 main' },
+  { id: 'a3', conversationId: 'group:ael', author: 'system', at: hr(29), kind: 'event', text: 'T-4 已合并到 main' },
+  { id: 'a4', conversationId: 'group:ael', author: 'bot:ael-dev-1', at: hr(5), kind: 'event', text: '规范来源已经补好了。' },
+  { id: 'a5', conversationId: 'group:ael', author: 'bot:ael-dev-1', at: hr(4.5), kind: 'text', text: '每条规范下方都能看到文件路径。' },
+  { id: 'a6', conversationId: 'group:ael', author: 'user', at: hr(4.4), kind: 'text', text: '长路径在手机上也能看全吗？' },
+  { id: 'a7', conversationId: 'group:ael', author: 'bot:ael-dev-1', at: hr(4.3), kind: 'text', text: '可以，长路径会自动换行。', detail: '测试路径：.cadora/design/' + 'mobile-layout-'.repeat(14) + 'rules.md' },
+  { id: 'a8', conversationId: 'group:ael', author: 'bot:ael-dev-1', at: hr(4.2), kind: 'text', text: '还检查了这几种情况：\n单个来源显示相对路径。\n多个来源按引用顺序排列。\n没有来源的旧记录保留原文。' },
   // inbox bot
   { id: 'i1', conversationId: 'inbox', author: 'inbox', at: hr(1), kind: 'text', text: '今天 companion-chat 完成 1 项、等你处理 3 项；ael 很安静。Codex 额度 14:00 恢复。' },
 ]
