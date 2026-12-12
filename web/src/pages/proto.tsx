@@ -1,3 +1,4 @@
+import { useDraft } from '@/store/ui'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams, useRouter, useSearch } from '@tanstack/react-router'
@@ -27,7 +28,7 @@ export default function ProtoPage() {
   const [codeWidth, setCodeWidth] = useState<'375' | 'full'>('full')
   const [page, setPage] = useState<string>()
   const [open, setOpen] = useState(false)
-  const [text, setText] = useState('')
+  const [text, setText] = useDraft(`proto:${protoId}`)
   const tid = taskId ?? info.data?.taskId
   const waiting = task.data?.state === 'awaiting_approval' && task.data.prototypeId === protoId
   const p = info.data

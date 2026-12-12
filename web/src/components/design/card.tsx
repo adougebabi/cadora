@@ -1,3 +1,4 @@
+import { useDraft } from '@/store/ui'
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -409,7 +410,7 @@ export function FeedbackSheet({
   const fieldId = useId()
   const hintId = useId()
   const errorId = useId()
-  const [text, setText] = useState('')
+  const [text, setText] = useDraft(`feedback:${taskId}`)
   const [touched, setTouched] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
 

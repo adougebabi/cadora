@@ -65,3 +65,9 @@ export function applyTheme(theme: Theme) {
   }
   if (bg) meta.content = bg
 }
+
+// Message forms outside the chat composer share its per-location draft store.
+export function useDraft(id: string) {
+  const text = useUi((state) => state.drafts[id] ?? '')
+  return [text, (value: string) => useUi.getState().setDraft(id, value)] as const
+}
