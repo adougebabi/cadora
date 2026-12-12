@@ -4,7 +4,7 @@ import type { Task } from '../lib/types.ts'
 export const detailTasks: Task[] = [{
   id: 'T-70', projectId: 'cadora', kind: 'dev', state: 'developing',
   title: '看板加已完成开关默认隐藏',
-  designReason: '只加一个工具栏开关和一段列的显隐，沿用现有看板结构，在代码里改。',
+  designReason: '只加一个工具栏开关和一段列的显隐，沿用现有看板结构，在代码里改。[截图见这里](https://example.com/board.png)',
   branch: 'cadora/T-70', targetBranch: 'dev', botPinned: false,
   updatedAt: Date.now() - 4 * 60_000, deps: [], flags: [], reworkCount: 0,
   criteria: [

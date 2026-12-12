@@ -1,3 +1,4 @@
+import { InlineMarkdown } from '@/components/chat/markdown'
 import { ResetButton } from '@/components/engine-limit'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -305,7 +306,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
                 {verification.data.screenshots.filter((s) => s.artifactId).map((s) => (
                   <a key={s.artifactId} href={api.artifactUrl(s.artifactId!)} target="_blank" rel="noreferrer" className="space-y-1.5">
                     <img src={api.artifactUrl(s.artifactId!)} alt={`${s.name} · ${s.viewport}px`} loading="lazy" className={s.viewport > 600 ? 'aspect-video w-full rounded-lg border bg-muted object-cover object-left-top' : 'aspect-[9/16] w-full rounded-lg border bg-muted object-cover object-top'} />
-                    <span className="block text-center text-xs text-muted-foreground">{s.name} · {s.viewport}px</span>
+                    <span className="block text-center text-xs text-primary underline underline-offset-2">{s.name} · {s.viewport}px</span>
                   </a>
                 ))}
               </div>
@@ -320,7 +321,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
                     {[{ id: x.proto, label: t('task.prototype') }, { id: x.impl!, label: t('task.implementation') }].map((s) => (
                       <a key={s.id} href={api.artifactUrl(s.id)} target="_blank" rel="noreferrer" className="space-y-1.5">
                         <img src={api.artifactUrl(s.id)} alt={`${s.label} · ${x.viewport}px`} loading="lazy" className={x.viewport > 600 ? 'aspect-video w-full rounded-lg border bg-muted object-cover object-left-top' : 'aspect-[9/16] w-full rounded-lg border bg-muted object-cover object-top'} />
-                        <span className="block text-center text-xs text-muted-foreground">{s.label} · {x.viewport}px</span>
+                        <span className="block text-center text-xs text-primary underline underline-offset-2">{s.label} · {x.viewport}px</span>
                       </a>
                     ))}
                   </div>
@@ -480,9 +481,9 @@ function DesignSection({ task, pid }: { task: DetailTask; pid: string }) {
     )
   return (
     <DetailCard title="设计方案 & 判断依据" english="Design & Logic">
-      <div className="space-y-2 rounded-md bg-info/10 p-3 leading-relaxed whitespace-pre-wrap">
-        <p>{task.designReason || task.summary || task.brief || '—'}</p>
-        {task.designReason && task.summary && task.summary !== task.designReason && <p>{task.summary}</p>}
+      <div className="space-y-2 rounded-md border border-info/35 bg-info/10 p-3 leading-relaxed">
+        <p><InlineMarkdown text={task.designReason || task.summary || task.brief || '—'} /></p>
+        {task.designReason && task.summary && task.summary !== task.designReason && <p><InlineMarkdown text={task.summary} /></p>}
       </div>
       <div className="flex flex-wrap gap-x-5 gap-y-1 border-t pt-3 text-[13px] text-muted-foreground">
         <span>涉及组件　{task.components?.join('、') || '—'}</span>
