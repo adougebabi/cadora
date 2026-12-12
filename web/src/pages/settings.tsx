@@ -310,7 +310,7 @@ function EngineSheet({ initial, onClose }: { initial: CustomEngine; onClose: () 
           onSubmit={(e) => {
             e.preventDefault()
             save.mutate(
-              { key: v.key.trim(), command: v.command.trim(), binary: v.binary?.trim() || undefined, quotaText: v.quotaText?.trim() || undefined },
+              { key: v.key.trim(), command: v.command.trim(), binary: v.binary?.trim() || undefined, quotaText: v.quotaText?.trim() || undefined, format: v.format || undefined },
               {
                 onSuccess: (d) => {
                   toast.success(t('engines.saved', { key: d.key }))
@@ -354,6 +354,17 @@ function EngineSheet({ initial, onClose }: { initial: CustomEngine; onClose: () 
             <label htmlFor="eng-quota" className="text-[13px] text-muted-foreground">{t('engines.quota')}</label>
             <input id="eng-quota" autoCapitalize="off" spellCheck={false} placeholder="quota|rate limit|429" value={v.quotaText ?? ''} onChange={(e) => set({ quotaText: e.target.value })} aria-describedby="eng-quota-hint" className={field} />
             <p id="eng-quota-hint" className="text-xs text-muted-foreground">{t('engines.quotaHint')}</p>
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="eng-format" className="text-[13px] text-muted-foreground">{t('engines.format')}</label>
+            <select id="eng-format" value={v.format ?? ''} onChange={(e) => set({ format: e.target.value as CustomEngine['format'] })} aria-describedby="eng-format-hint" className={field}>
+              <option value="">{t('engines.formatPlain')}</option>
+              <option value="claude">Claude (stream-json)</option>
+              <option value="codex">Codex (json)</option>
+              <option value="opencode">OpenCode (json)</option>
+              <option value="antigravity">Antigravity (stream-json)</option>
+            </select>
+            <p id="eng-format-hint" className="text-xs text-muted-foreground">{t('engines.formatHint')}</p>
           </div>
           <Button type="submit" size="touch" className="w-full" disabled={!v.key.trim() || !v.command.trim() || save.isPending}>
             {t('engines.save')}

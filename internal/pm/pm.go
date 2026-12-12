@@ -87,10 +87,11 @@ func (a *Agent) worker(q chan job) {
 // Wait blocks until every queued turn has finished (tests).
 func (a *Agent) Wait() { a.pending.Wait() }
 
-func (a *Agent) recordUsage(projectID string, u provider.Usage) {
+func (a *Agent) recordUsage(projectID string, res provider.Response) {
+	u := res.Usage
 	cached := u.PromptTokensDetails.CachedTokens
 	if u.PromptTokens > 0 || u.CompletionTokens > 0 || cached > 0 {
-		if err := a.Store.RecordPMUsage(projectID, int64(u.PromptTokens), int64(u.CompletionTokens), int64(cached), provider.Cost(a.Provider, u)); err != nil {
+		if err := a.Store.RecordPMUsage(projectID, int64(u.PromptTokens), int64(u.CompletionTokens), int64(cached), provider.CostForModel(a.Provider, res.Model, u)); err != nil {
 			a.Log.Printf("pm: record usage for %s: %v", projectID, err)
 		}
 	}
@@ -139,7 +140,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 			reply = failureText(err)
 			break
 		}
-		a.recordUsage(projectID, res.Usage)
+		a.recordUsage(projectID, res)
 		m := res.Message
 		if len(m.ToolCalls) == 0 {
 			reply = strings.TrimSpace(m.Content)

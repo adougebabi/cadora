@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"cadora/internal/pricing"
 )
 
 type Message struct {
@@ -96,6 +98,7 @@ type Request struct {
 }
 
 type Response struct {
+	Model   string
 	Message Message
 	Usage   Usage
 }
@@ -166,15 +169,41 @@ type OpenAI struct {
 
 func (o *OpenAI) AcceptsImages() bool { return o.Vision }
 
-// Cost prices a call's usage for providers that know their price.
+// Cost prices a call's usage for providers that know their price or model.
 func Cost(p Provider, u Usage) float64 {
+	return CostForModel(p, "", u)
+}
+
+// CostForModel prices a call's usage. Explicit PriceIn/PriceOut on the provider take precedence;
+// otherwise the built-in model price table is consulted (including cache-read discounts).
+// CachedTokens is treated as a subset of PromptTokens so cached tokens are never double-charged.
+func CostForModel(p Provider, model string, u Usage) float64 {
 	if sw, ok := p.(*Switch); ok {
 		p = sw.Current()
 	}
-	if o, ok := p.(*OpenAI); ok {
-		return (float64(u.PromptTokens)*o.PriceIn + float64(u.CompletionTokens)*o.PriceOut) / 1e6
+	o, ok := p.(*OpenAI)
+	if !ok {
+		return 0
 	}
-	return 0
+	if model == "" {
+		model = o.Model
+	}
+	totalIn := int64(u.PromptTokens)
+	out := int64(u.CompletionTokens)
+	cached := int64(u.PromptTokensDetails.CachedTokens)
+	if cached > totalIn {
+		cached = totalIn
+	}
+	if o.PriceIn > 0 || o.PriceOut > 0 {
+		cacheReadRate := o.PriceIn
+		if tp, found := pricing.Lookup(model); found && tp.CacheRead > 0 {
+			cacheReadRate = tp.CacheRead
+		}
+		uncached := totalIn - cached
+		return (float64(uncached)*o.PriceIn + float64(cached)*cacheReadRate + float64(out)*o.PriceOut) / 1e6
+	}
+	cost, _ := pricing.Calculate(model, totalIn, out, cached, 0)
+	return cost
 }
 
 func (o *OpenAI) Name() string { return o.Model }
@@ -206,6 +235,7 @@ func (o *OpenAI) Chat(ctx context.Context, req Request) (Response, error) {
 		return Response{}, &HTTPError{Status: res.StatusCode, Body: strings.TrimSpace(string(out))}
 	}
 	var parsed struct {
+		Model   string `json:"model"`
 		Choices []struct {
 			Message Message `json:"message"`
 		} `json:"choices"`
@@ -217,7 +247,11 @@ func (o *OpenAI) Chat(ctx context.Context, req Request) (Response, error) {
 	if len(parsed.Choices) == 0 {
 		return Response{}, errors.New("model returned no choices")
 	}
-	return Response{Message: parsed.Choices[0].Message, Usage: parsed.Usage}, nil
+	model := parsed.Model
+	if model == "" {
+		model = o.Model
+	}
+	return Response{Model: model, Message: parsed.Choices[0].Message, Usage: parsed.Usage}, nil
 }
 
 // HTTPError is a non-200 answer from the model API. 429 means rate limited or out of quota.

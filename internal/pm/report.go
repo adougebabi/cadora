@@ -78,7 +78,7 @@ func (a *Agent) reportTurn(ctx context.Context, projectID string, r *store.Repor
 		if err != nil {
 			return fmt.Errorf("report %s: %w", r.TaskID, err)
 		}
-		a.recordUsage(projectID, res.Usage)
+		a.recordUsage(projectID, res)
 		m := res.Message
 		if len(m.ToolCalls) == 0 {
 			reply = strings.TrimSpace(m.Content)
