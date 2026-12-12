@@ -34,8 +34,27 @@ export default function ProtoPage() {
           back
           title={t('design.sectionTitle')}
           subtitle={task.data ? `${task.data.id} · ${task.data.title}` : undefined}
+          actions={
+            p.siteUrl ? (
+              <div className="hidden lg:block">
+                <Segmented label={t('proto.width')} value={width} onChange={setWidth} options={[{ value: '375', label: '375px' }, { value: 'full', label: t('proto.fullWidth') }]} />
+              </div>
+            ) : undefined
+          }
         />
+        {p.siteUrl && (
+          <div className="h-[75dvh] bg-muted/50 lg:p-6">
+            {/* The design runs on mock data in a sandbox without same-origin: it cannot reach the app's cookies or storage. */}
+            <iframe
+              title={t('design.openPreview')}
+              src={p.siteUrl}
+              sandbox="allow-scripts"
+              className={width === '375' ? 'mx-auto h-full w-full bg-background lg:w-[375px] lg:rounded-2xl lg:border lg:shadow-lg' : 'h-full w-full bg-background lg:rounded-xl lg:border'}
+            />
+          </div>
+        )}
         <div className="mx-auto max-w-3xl px-3 py-4 lg:px-6">
+          {p.siteUrl && <p className="pb-3 text-[13px] text-muted-foreground">{t('design.clickHint')}</p>}
           <CodeDesignCard
             taskId={tid ?? p.taskId}
             version={p.version}
@@ -63,7 +82,7 @@ export default function ProtoPage() {
         title={
           <span className="flex items-center gap-2">
             {t('proto.title', { id: protoId })}
-            {p && <Pill tone={p.state === 'approved' ? 'success' : p.state === 'rejected' ? 'neutral' : 'warning'}>{p.state === 'approved' ? t('proto.approvedState') : p.state === 'rejected' ? t('proto.rejectedState') : t('proto.version', { v: p.version })}</Pill>}
+            {p && <Pill tone={p.state === 'approved' ? 'success' : p.state === 'draft' ? 'warning' : 'neutral'}>{p.state === 'approved' ? t('proto.approvedState') : p.state === 'rejected' ? t('proto.rejectedState') : p.state === 'skipped' ? t('task.design.skipped') : t('proto.version', { v: p.version })}</Pill>}
           </span>
         }
         subtitle={task.data ? `${task.data.id} · ${task.data.title}` : undefined}

@@ -59,6 +59,10 @@ for (const task of db.tasks) {
 let seq = 100
 const nextId = (p: string) => `${p}${++seq}`
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const mockSpend = (projectId: string) => ({
+  day: '', cost: projectId === 'cc' ? 0.94 : 0.05, runs: 6, minutes: 58, pmTokens: 42000,
+  budget: db.projects.find((p) => p.id === projectId)?.settings.dailyBudget ?? 0,
+})
 
 // The second argument is the empty value of each call, kept so loading / empty states stay easy to try by hand.
 async function respond<T>(value: T, _empty?: T): Promise<T> {
@@ -116,9 +120,17 @@ function setBot(id: string, patch: Partial<Bot>) {
 export const api = {
   projects: () => respond(db.projects, []),
   project: (id: string) => respond(db.projects.find((p) => p.id === id) ?? null, null),
+  overview: (id: string) => respond({
+    segments: {
+      tasks: { data: db.tasks.filter((t) => t.projectId === id) },
+      spaces: { data: db.spaces },
+      spend: { data: mockSpend(id) },
+      inbox: { data: db.inbox },
+    },
+  }),
   bots: (projectId: string) => respond(db.bots.filter((b) => b.projectId === projectId), []),
   allBots: () => respond(db.bots, []),
-  tasks: (projectId: string) => respond(db.tasks.filter((t) => t.projectId === projectId), []),
+  tasks: (projectId: string) => respond(db.tasks.filter((t) => t.projectId === projectId).map(withGate), []),
   taskLabelChoices: (projectId: string) => respond({
     presets,
     custom: distinctLabels(db.tasks.filter((t) => t.projectId === projectId).flatMap((t) => t.labels ?? []))
@@ -159,7 +171,10 @@ export const api = {
     notify()
     return structuredClone(projectQueue(target.projectId))
   },
-  task: (id: string) => respond(db.tasks.find((t) => t.id === id) ?? null, null),
+  task: (id: string) => {
+    const t = db.tasks.find((x) => x.id === id)
+    return respond(t ? withGate(t) : null, null)
+  },
   runs: (taskId: string) => respond(db.runs.filter((r) => r.taskId === taskId).sort((a, b) => b.startedAt - a.startedAt), []),
   spaces: () => respond(db.spaces, []),
   inbox: () => respond(db.inbox, []),
@@ -198,7 +213,7 @@ export const api = {
     k.proposals.unshift(p)
     return api.reviewProposal(p.id, 'approve')
   },
-  spend: (projectId: string) => respond({ day: '', cost: projectId === 'cc' ? 0.94 : 0.05, runs: 6, minutes: 58, pmTokens: 42000, budget: db.projects.find((p) => p.id === projectId)?.settings.dailyBudget ?? 0 }, { day: '', cost: 0, runs: 0, minutes: 0, pmTokens: 0, budget: 0 }),
+  spend: (projectId: string) => respond(mockSpend(projectId)),
   prototypeInfo: (id: string) =>
     respond<import('@/lib/types').PrototypeInfo | null>(
       { id, taskId: 'T-22', version: 2, state: 'draft', htmlArtifact: 'A-demo-proto', note: '收藏入口改成长按菜单；收藏夹按时间倒序，空状态带返回入口。', notes: '列表沿用聊天气泡的卡片样式；空状态给出回到聊天的入口。', screenshots: [] },
@@ -235,7 +250,10 @@ export const api = {
   login: async (_u: string, _p: string) => ({ user: 'demo', csrf: '' }),
   logout: async () => {},
   markRead: async (_id: string) => {},
-  subscribe: (fn: (topics: string[]) => void) => subscribe(() => fn([])),
+  subscribe: (fn: (topics: string[]) => void, onLive?: (live: boolean) => void) => {
+    onLive?.(true)
+    return subscribe(() => fn([]))
+  },
 
   /** Images live in memory as object URLs, like the server's image store: messages keep only the id. */
   async uploadImage(_conversationId: string, file: File): Promise<ChatImage> {
@@ -339,6 +357,22 @@ export const api = {
     } else if (action === 'retry') {
       setTask(t, 'ready')
       addEvent(t.projectId, `${t.id} 重新排队`)
+    } else if (action === 'skip_design') {
+      const gate = withGate(t).skipDesign
+      if (!gate?.allowed) throw new Error(gate?.reason ?? `${t.id} 没有可跳过的设计`)
+      const design = db.tasks.find((x) => x.id === gate.designTask)!
+      const dev = db.tasks.find((x) => x.id === gate.devTask)!
+      const rec = { by: 'me', at: Date.now(), designTask: design.id, devTask: dev.id }
+      setTask(design, 'canceled')
+      design.designSkip = rec
+      dev.deps = dev.deps.filter((d) => d !== design.id)
+      dev.designSkip = rec
+      setTask(dev, 'ready')
+      db.messages.forEach((m) => {
+        if (m.kind === 'prototype' && m.taskId === design.id) m.state = 'skipped'
+      })
+      db.inbox = db.inbox.filter((i) => i.taskId !== design.id)
+      addEvent(t.projectId, `me 跳过了 ${dev.id} 的设计（${design.id} 已取消），${dev.id} 不等原型，直接排队开发`)
     }
     db.inbox = db.inbox.filter((i) => !(i.taskId === taskId && ['merge', 'prototype'].includes(i.kind)))
   },
@@ -587,6 +621,27 @@ async function simulateRequest(pid: string, conversationId: string, text: string
     setBot(dev.id, { status: 'working', activity: '正在复现问题', currentTaskId: taskId })
     push({ id: nextId('g'), conversationId: `group:${pid}`, author: `bot:${dev.id}`, at: Date.now(), kind: 'text', to: 'pm', taskId, text: '收到，先复现，10 分钟内交开工合约。' })
   }
+}
+
+// Same rule as flow.SkipDesign on the server: only while the dev task has not started and the design is open.
+function skipDesignRule(dev: Task['state'], design: Task['state']): [boolean, string?] {
+  if (dev === 'canceled') return [false, '任务已取消']
+  if (dev === 'done') return [false, '任务已完成']
+  if (dev === 'parked') return [false, '任务卡住了，先处理卡住的原因']
+  if (dev !== 'triage' && dev !== 'ready') return [false, '已经开始开发，不能再跳过设计']
+  if (design === 'done') return [false, '原型已经确认，设计已完成']
+  if (design === 'canceled') return [false, '设计已取消']
+  return [true]
+}
+
+function withGate(t: Task): Task {
+  const dev = t.kind === 'dev' ? t : db.tasks.find((x) => x.kind === 'dev' && x.deps.includes(t.id))
+  const design = t.kind === 'design' ? t : t.kind === 'dev' ? db.tasks.find((x) => x.kind === 'design' && t.deps.includes(x.id)) : undefined
+  if ((t.kind !== 'dev' && t.kind !== 'design') || !dev || !design) {
+    return t.designSkip ? { ...t, skipDesign: { designTask: t.designSkip.designTask, devTask: t.designSkip.devTask, allowed: false, reason: '已经跳过了设计' } } : t
+  }
+  const [allowed, reason] = skipDesignRule(dev.state, design.state)
+  return { ...t, skipDesign: { designTask: design.id, devTask: dev.id, allowed, reason } }
 }
 
 function setTask(t: Task, state: Task['state']) {

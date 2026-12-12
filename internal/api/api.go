@@ -32,6 +32,8 @@ type Server struct {
 	Events  *events.Hub
 	DataDir string
 	Version string
+
+	releaseSums sumCache // SHA-256 of the binaries offered to spaces as updates
 	// PublicURL is how spaces reach this server (used in join commands); empty means "the address the browser used".
 	PublicURL string
 	// OnUserMessage is told about each message the person posts (PM picks it up). Optional.
@@ -193,7 +195,15 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		}
 		return s.Store.Runs(r.PathValue("id"))
 	})
-	a("POST /api/v1/tasks/{id}/actions/{action}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+	a("POST /api/v1/tasks/{id}/actions/{action}", func(_ http.ResponseWriter, r *http.Request, ses *store.Session) (any, error) {
+		if r.PathValue("action") == "skip_design" {
+			// Recorded with who did it (T-20): the signed-in user.
+			by := ""
+			if ses != nil {
+				by = ses.User
+			}
+			return s.Store.SkipDesign(r.PathValue("id"), by)
+		}
 		return s.Store.TaskAction(r.PathValue("id"), r.PathValue("action"))
 	})
 	a("POST /api/v1/decisions/{id}/choose", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
@@ -289,6 +299,7 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 	s.webSpaceRoutes(a)
 	s.spaceRoutes(mux)
 	mux.Handle("GET /api/v1/prototypes/{id}/view", s.auth(s.prototype))
+	s.siteRoutes(mux)
 	a("GET /api/v1/prototypes/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		id := r.PathValue("id")
 		p, err := s.Store.Prototype(id)
@@ -336,8 +347,9 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeErr(w, &store.Error{Status: 404, Code: "NOT_FOUND", Message: "no such endpoint"})
 	})
+	// The installer and binaries are served also without the web app: spaces update themselves from them.
+	s.installRoutes(mux)
 	if ui != nil {
-		s.installRoutes(mux)
 		mime.AddExtensionType(".webmanifest", "application/manifest+json")
 		mux.Handle("/", http.FileServerFS(ui))
 	}
@@ -364,7 +376,7 @@ func secureHeaders(next http.Handler) http.Handler {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
-		if !strings.HasPrefix(r.URL.Path, "/api/v1/prototypes/") {
+		if !strings.HasPrefix(r.URL.Path, "/api/v1/prototypes/") && !strings.HasPrefix(r.URL.Path, store.SitePath) {
 			h.Set("X-Frame-Options", "DENY")
 			h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-src 'self'; frame-ancestors 'none'")
 		}
@@ -489,7 +501,9 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, _ *store.Session
 			fmt.Fprintf(w, "event: change\ndata: %s\n\n", b)
 			fl.Flush()
 		case <-ping.C:
-			fmt.Fprint(w, ": ping\n\n")
+			// A named event, not a comment: the browser sees it and can tell a live stream from one a
+			// proxy is buffering or has silently dropped.
+			fmt.Fprint(w, "event: ping\ndata: {}\n\n")
 			fl.Flush()
 		}
 	}

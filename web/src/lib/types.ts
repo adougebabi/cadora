@@ -121,6 +121,28 @@ export interface Task {
   parentId?: string
   /** The task keeps its bot; otherwise the bot pool hands it to whichever suitable bot can run it. */
   botPinned?: boolean
+  /** Why the task does or does not get a design stage, as PM wrote it when creating the task. */
+  designReason?: string
+  /** Who skipped the design stage and when (on the dev task and on the canceled design task). */
+  designSkip?: DesignSkip
+  /** Whether "skip design" is possible now (computed by the server); absent when the task has no design stage. */
+  skipDesign?: SkipDesignGate
+}
+
+export interface DesignSkip {
+  /** The signed-in user name, or "person" when unknown. */
+  by: string
+  at: number
+  designTask: string
+  devTask: string
+}
+
+export interface SkipDesignGate {
+  designTask: string
+  devTask: string
+  allowed: boolean
+  /** Why it is not possible; shown next to the disabled button. */
+  reason?: string
 }
 
 export type TaskPriority = 'high' | 'medium' | 'low'
@@ -172,6 +194,16 @@ export interface Space {
   projects: string[]
   /** One entry per occupied slot. */
   running?: SlotRun[]
+  /** Version of the space's program. */
+  version?: string
+  /** Its program can update itself (older ones need one manual update). */
+  selfUpdates?: boolean
+  /** It updates itself when the control plane offers a new version (not turned off). */
+  autoUpdate?: boolean
+  /** The version it switches to once its current runs finish. */
+  updating?: string
+  /** Why its last update failed. */
+  updateError?: string
 }
 
 /** A run occupying one of a space's slots. */
@@ -412,12 +444,14 @@ export interface PrototypeCardMessage extends MessageBase {
   prototypeId: string
   version: number
   note: string
-  state: 'draft' | 'approved' | 'rejected'
+  state: 'draft' | 'approved' | 'rejected' | 'skipped'
   screenshot?: string
   screenshots?: PrototypeScreenshot[]
   branch?: string
   commitSha?: string
   commitUrl?: string
+  /** A code-mode design with a clickable preview on its prototype page. */
+  site?: boolean
 }
 
 export type Message =
@@ -448,7 +482,7 @@ export interface PrototypeInfo {
   id: string
   taskId: string
   version: number
-  state: 'draft' | 'approved' | 'rejected'
+  state: PrototypeCardMessage['state']
   note: string
   feedback?: string
   htmlArtifact?: string
@@ -457,6 +491,8 @@ export interface PrototypeInfo {
   commitUrl?: string
   notes?: string
   screenshots: PrototypeScreenshot[]
+  /** A code-mode design's clickable preview (its entry page), served sandboxed. */
+  siteUrl?: string
 }
 
 export interface Spend {
@@ -466,6 +502,17 @@ export interface Spend {
   minutes: number
   pmTokens: number
   budget: number
+}
+
+export interface OverviewData {
+  spaces: Space[]
+  tasks: Task[]
+  spend: Spend
+  inbox: InboxItem[]
+}
+
+export interface Overview {
+  segments: { [K in keyof OverviewData]: { data: OverviewData[K] | null; error?: { code: string } } }
 }
 
 // ---------- knowledge (.cadora/ in the repository) ----------

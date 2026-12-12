@@ -2,14 +2,17 @@ import { useCallback, useMemo } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { api } from './backend'
 import { ApiError } from './http'
+import { OVERVIEW_KEY, overviewKey, useOverviewSegment, type OverviewSnapshot } from './overview'
 import { applyMoveToTasks, mergeQueuePositions } from './queue'
 import { EMPTY_OUTBOX, mergeMessages, retryOptimistic, sendOptimistic, useOutbox } from '@/store/outbox'
-import type { Bot, ChatImage, CustomEngine, NewProject, Project, ProjectSettings, ProviderInput, Role, Task } from './types'
+import type { Bot, ChatImage, CustomEngine, Message, NewProject, Project, ProjectSettings, ProviderInput, Role, Task } from './types'
+import { useLive } from './live'
 
-export const useProjects = () => useQuery({ queryKey: ['projects'], queryFn: api.projects })
+export const useProjects = (enabled = true) => useQuery({ queryKey: ['projects'], queryFn: api.projects, enabled })
 export const useProject = (id: string) => useQuery({ queryKey: ['project', id], queryFn: () => api.project(id) })
 /** A project's bots, deleted ones included (marked), for showing who did past work. */
-export const useBots = (projectId: string) => useQuery({ queryKey: ['bots', projectId], queryFn: () => api.bots(projectId) })
+export const useBots = (projectId: string, pollMs?: number) =>
+  useQuery({ queryKey: ['bots', projectId], queryFn: () => api.bots(projectId), refetchInterval: pollMs ?? false })
 const onTeam = (list: Bot[]) => list.filter((b) => !b.deleted)
 /** A project's team: the bots that are not deleted. */
 export const useTeam = (projectId: string) => useQuery({ queryKey: ['bots', projectId], queryFn: () => api.bots(projectId), select: onTeam })
@@ -27,8 +30,12 @@ export function useSetTargetBranch(projectId: string) {
   const done = useInvalidateAll()
   return useMutation({ mutationFn: (branch: string) => api.setTargetBranch(projectId, branch), onSuccess: done })
 }
-export const useAllBots = () => useQuery({ queryKey: ['bots'], queryFn: api.allBots })
-export const useTasks = (projectId: string) => useQuery({ queryKey: ['tasks', projectId], queryFn: () => api.tasks(projectId) })
+export const useAllBots = (enabled = true) => useQuery({ queryKey: ['bots'], queryFn: api.allBots, enabled })
+export function useTasks(projectId: string) {
+  const segment = useOverviewSegment('tasks', projectId)
+  const standalone = useQuery({ queryKey: ['tasks', projectId], queryFn: () => api.tasks(projectId), enabled: !segment })
+  return segment ?? standalone
+}
 export const useTaskLabelChoices = (projectId: string, enabled: boolean) =>
   useQuery({ queryKey: ['taskLabelChoices', projectId], queryFn: () => api.taskLabelChoices(projectId), enabled })
 
@@ -36,11 +43,13 @@ export function useSaveTaskLabels(projectId: string, taskId: string) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (labels: string[]) => api.saveTaskLabels(taskId, labels),
-    onSuccess: (task) => {
+    onSuccess: async (task) => {
+      await qc.cancelQueries({ queryKey: overviewKey(projectId) })
+      const applyLabels = (tasks: Task[]) =>
+        tasks.map((item) => item.id === taskId ? { ...item, labels: task.labels } : item)
       qc.setQueryData<Task>(['task', taskId], (current) => current ? { ...current, labels: task.labels } : task)
-      qc.setQueryData<Task[]>(['tasks', projectId], (current) =>
-        current?.map((item) => item.id === taskId ? { ...item, labels: task.labels } : item),
-      )
+      qc.setQueryData<Task[]>(['tasks', projectId], (current) => current && applyLabels(current))
+      updateOverviewTasks(qc, projectId, applyLabels)
       void qc.invalidateQueries({ queryKey: ['task', taskId] })
       void qc.invalidateQueries({ queryKey: ['tasks', projectId] })
       void qc.invalidateQueries({ queryKey: ['taskLabelChoices', projectId] })
@@ -51,8 +60,16 @@ export function useSaveTaskLabels(projectId: string, taskId: string) {
 export const useTask = (id: string) => useQuery({ queryKey: ['task', id], queryFn: () => api.task(id) })
 export const useRuns = (taskId: string) => useQuery({ queryKey: ['runs', taskId], queryFn: () => api.runs(taskId) })
 export const useVerification = (taskId: string) => useQuery({ queryKey: ['verification', taskId], queryFn: () => api.verification(taskId) })
-export const useSpaces = () => useQuery({ queryKey: ['spaces'], queryFn: api.spaces })
-export const useSpend = (projectId: string) => useQuery({ queryKey: ['spend', projectId], queryFn: () => api.spend(projectId) })
+export function useSpaces() {
+  const segment = useOverviewSegment('spaces')
+  const standalone = useQuery({ queryKey: ['spaces'], queryFn: api.spaces, enabled: !segment })
+  return segment ?? standalone
+}
+export function useSpend(projectId: string) {
+  const segment = useOverviewSegment('spend', projectId)
+  const standalone = useQuery({ queryKey: ['spend', projectId], queryFn: () => api.spend(projectId), enabled: !segment })
+  return segment ?? standalone
+}
 export const useKnowledge = (projectId: string) => useQuery({ queryKey: ['knowledge', projectId], queryFn: () => api.knowledge(projectId) })
 export function useWriteKnowledge(projectId: string) {
   const qc = useQueryClient()
@@ -62,10 +79,40 @@ export function useReviewProposal() {
   const qc = useQueryClient()
   return useMutation({ mutationFn: (v: { id: string; verdict: 'approve' | 'reject' }) => api.reviewProposal(v.id, v.verdict), onSuccess: () => qc.invalidateQueries() })
 }
-export const useInbox = () => useQuery({ queryKey: ['inbox'], queryFn: api.inbox })
+export function useInbox() {
+  const segment = useOverviewSegment('inbox')
+  const standalone = useQuery({ queryKey: ['inbox'], queryFn: api.inbox, enabled: !segment })
+  return segment ?? standalone
+}
 export const useConversations = () => useQuery({ queryKey: ['conversations'], queryFn: api.conversations })
-export function useMessages(conversationId: string) {
-  const query = useQuery({ queryKey: ['messages', conversationId], queryFn: () => api.messages(conversationId) })
+/** How often a chat refetches while change notifications are not arriving, or while PM is still answering. */
+const CHAT_POLL_MS = 3_000
+/** PM gives up on a turn after 3 minutes; past this an unfinished progress line is not worth polling for. */
+const PM_TURN_MS = 4 * 60_000
+
+/** True while the newest messages say a bot reply is still coming: the person just wrote, or PM's progress line is open. */
+export function awaitingReply(list: Message[] | undefined, now = Date.now()): boolean {
+  if (!list?.length) return false
+  for (let i = list.length - 1; i >= 0; i--) {
+    const m = list[i]
+    if (now - m.at > PM_TURN_MS) return false
+    if (m.kind === 'progress') return !m.done
+    if (m.kind === 'text') return m.author === 'user'
+  }
+  return false
+}
+
+export function useMessages(conversationId: string, enabled = true) {
+  const live = useLive((s) => s.live)
+  const query = useQuery({
+    queryKey: ['messages', conversationId],
+    queryFn: () => api.messages(conversationId),
+    enabled,
+    // Normally server-sent events refresh the chat. Poll as well when they are not arriving, and while a
+    // reply is on its way, so PM's thinking and answer show up without reloading the page.
+    refetchInterval: (q) => (!live || awaitingReply(q.state.data) ? CHAT_POLL_MS : false),
+    refetchIntervalInBackground: false,
+  })
   const outbox = useOutbox((s) => s.byConv[conversationId] ?? EMPTY_OUTBOX)
   const merged = useMemo(
     () => (query.data && outbox.length > 0 ? mergeMessages(query.data, outbox) : query.data),
@@ -173,14 +220,14 @@ const topicKeys: Record<string, readonly (readonly string[])[]> = {
 /** Invalidates only the query families matching the SSE topics; falls back to all queries when topics are empty or unknown. */
 export function invalidateTopics(qc: QueryClient, topics: string[]) {
   if (topics.length === 0) {
-    void qc.invalidateQueries()
+    void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== OVERVIEW_KEY })
     return
   }
   const seen = new Set<string>()
   for (const topic of topics) {
     const keys = topicKeys[topic]
     if (!keys) {
-      void qc.invalidateQueries()
+      void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== OVERVIEW_KEY })
       return
     }
     for (const queryKey of keys) {
@@ -297,27 +344,33 @@ export function useSaveSettings(projectId: string) {
   })
 }
 
+function updateOverviewTasks(qc: QueryClient, projectId: string, update: (tasks: Task[]) => Task[]) {
+  qc.setQueryData<OverviewSnapshot>(overviewKey(projectId), (old) =>
+    old?.data.tasks ? { ...old, data: { ...old.data, tasks: update(old.data.tasks) } } : old,
+  )
+}
+
 export function useMoveTask(projectId: string) {
   const qc = useQueryClient()
+  const key = overviewKey(projectId)
+  const updateTasks = (update: (tasks: Task[]) => Task[]) =>
+    updateOverviewTasks(qc, projectId, update)
   return useMutation({
     mutationFn: (v: { taskId: string; position?: number; top?: boolean }) =>
       api.moveTask(v.taskId, v.top ? { top: true } : { position: v.position }),
     onMutate: async (v) => {
-      await qc.cancelQueries({ queryKey: ['tasks', projectId] })
-      const prev = qc.getQueryData<Task[]>(['tasks', projectId])
-      if (prev) {
-        qc.setQueryData<Task[]>(['tasks', projectId], applyMoveToTasks(prev, v.taskId, v))
-      }
+      await qc.cancelQueries({ queryKey: key })
+      const prev = qc.getQueryData<OverviewSnapshot>(key)?.data.tasks
+      updateTasks((tasks) => applyMoveToTasks(tasks, v.taskId, v))
       return { prev }
     },
-    onSuccess: (queue) => {
-      qc.setQueryData<Task[]>(['tasks', projectId], (old) => (old ? mergeQueuePositions(old, queue) : old))
+    onSuccess: async (queue) => {
+      await qc.cancelQueries({ queryKey: key })
+      updateTasks((tasks) => mergeQueuePositions(tasks, queue))
     },
     onError: (_err, _v, ctx) => {
-      if (ctx?.prev !== undefined) qc.setQueryData(['tasks', projectId], ctx.prev)
-    },
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: ['tasks', projectId] })
+      const prev = ctx?.prev
+      if (prev) updateTasks(() => prev)
     },
   })
 }

@@ -294,7 +294,11 @@ func (s *Store) SaveSettings(projectID string, patch json.RawMessage) (*model.Pr
 //	skip   — skip verification and wait for merge, recorded as a debt
 //	cancel — stop all its runs and cancel the task
 //	approve — design prototypes (awaiting_approval)
+//	skip_design — go to development without waiting for the prototype (see SkipDesign)
 func (s *Store) TaskAction(id, action string) (*model.Task, error) {
+	if action == "skip_design" {
+		return s.SkipDesign(id, "")
+	}
 	err := s.write([]string{TopicTasks, TopicMessages, TopicInbox, TopicBots}, func(tx *sql.Tx) error {
 		t, err := taskTx(tx, id)
 		if err != nil {

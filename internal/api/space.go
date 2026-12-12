@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +14,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"cadora/internal/brand"
@@ -93,6 +96,7 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 		if err != nil {
 			return reply, err
 		}
+		reply.Update = s.spaceUpdate(in.Version, in.Detected)
 		reply.Clean, err = s.Store.StaleWork(in.Work, in.Reuse)
 		return reply, err
 	}))
@@ -155,9 +159,15 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 		return map[string]string{"id": aid}, nil
 	}))
 	mux.Handle("GET /space/v1/artifacts/{id}", s.spaceAuth(func(w http.ResponseWriter, r *http.Request, _ string) (any, error) {
-		path, ctype, err := s.Store.Artifact(r.PathValue("id"))
+		id := r.PathValue("id")
+		path, ctype, err := s.Store.Artifact(id)
 		if err != nil {
-			return nil, err
+			// A run file can also be one of the person's chat images (a task's reference images).
+			ipath, img, ierr := s.Store.ImageFile(id)
+			if ierr != nil {
+				return nil, err
+			}
+			path, ctype = ipath, img.Mime
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -337,6 +347,84 @@ func (s *Server) origin(r *http.Request) string {
 	return scheme + "://" + r.Host
 }
 
+// releasePath is where the binary called name (cadora-<os>-<arch>) is: <data>/releases, then
+// $CADORA_RELEASES (the container image ships all platforms there), then this server's own binary for its
+// own platform. The returned path may not exist.
+func (s *Server) releasePath(name string) string {
+	path := filepath.Join(s.DataDir, "releases", name)
+	if _, err := os.Stat(path); err != nil {
+		if dir := os.Getenv(brand.EnvPrefix + "RELEASES"); dir != "" {
+			path = filepath.Join(dir, name)
+		}
+	}
+	if _, err := os.Stat(path); err != nil && name == fmt.Sprintf("cadora-%s-%s", runtime.GOOS, runtime.GOARCH) {
+		if self, err := os.Executable(); err == nil {
+			path = self
+		}
+	}
+	return path
+}
+
+// spaceUpdate offers a space this server's binary when the space side changed since the space's program
+// (its revision is lower than store.SpaceRevision) and this server has a binary for its platform. Builds
+// without a version ("dev", from source) are left alone, and $CADORA_SPACE_AUTO_UPDATE=off turns it off.
+func (s *Server) spaceUpdate(version string, det store.Detected) *store.SpaceUpdate {
+	if s.Version == "" || s.Version == "dev" || version == "" || version == "dev" || version == s.Version || det.Revision >= store.SpaceRevision {
+		return nil
+	}
+	if os.Getenv(brand.EnvPrefix+"SPACE_AUTO_UPDATE") == "off" {
+		return nil
+	}
+	name := fmt.Sprintf("cadora-%s-%s", det.OS, det.Arch)
+	if !downloadName.MatchString(name) {
+		return nil
+	}
+	sum, size, err := s.releaseSums.get(s.releasePath(name))
+	if err != nil {
+		return nil
+	}
+	return &store.SpaceUpdate{Version: s.Version, Revision: store.SpaceRevision, URL: "/download/" + name, SHA256: sum, Size: size}
+}
+
+// sumCache remembers binaries' SHA-256 by path, size and modification time: spaces say hello every 30s.
+type sumCache struct {
+	mu sync.Mutex
+	m  map[string]sumEntry
+}
+
+type sumEntry struct {
+	size int64
+	mod  time.Time
+	sum  string
+}
+
+func (c *sumCache) get(path string) (string, int64, error) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return "", 0, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if e, ok := c.m[path]; ok && e.size == fi.Size() && e.mod.Equal(fi.ModTime()) {
+		return e.sum, e.size, nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return "", 0, err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", 0, err
+	}
+	if c.m == nil {
+		c.m = map[string]sumEntry{}
+	}
+	sum := hex.EncodeToString(h.Sum(nil))
+	c.m[path] = sumEntry{size: fi.Size(), mod: fi.ModTime(), sum: sum}
+	return sum, fi.Size(), nil
+}
+
 //go:embed assets/install.sh
 var installScript string
 
@@ -356,18 +444,7 @@ func (s *Server) installRoutes(mux *http.ServeMux) {
 			http.NotFound(w, r)
 			return
 		}
-		path := filepath.Join(s.DataDir, "releases", name)
-		if _, err := os.Stat(path); err != nil {
-			if dir := os.Getenv(brand.EnvPrefix + "RELEASES"); dir != "" {
-				path = filepath.Join(dir, name)
-			}
-		}
-		if _, err := os.Stat(path); err != nil && name == fmt.Sprintf("cadora-%s-%s", runtime.GOOS, runtime.GOARCH) {
-			if self, err := os.Executable(); err == nil {
-				path = self
-			}
-		}
-		f, err := os.Open(path)
+		f, err := os.Open(s.releasePath(name))
 		if err != nil {
 			http.Error(w, "no binary for this platform on this server: build it with scripts/release.sh and copy it to "+filepath.Join(s.DataDir, "releases"), http.StatusNotFound)
 			return

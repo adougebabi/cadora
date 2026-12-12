@@ -63,6 +63,7 @@ export const tasks: Task[] = [
   {
     id: 'T-23', projectId: 'cc', kind: 'dev', title: '收藏功能：收藏 API 和存储', state: 'ready', parentId: 'T-28',
     priority: 'high', size: 'medium', queuePos: 2, labels: ['技术债'],
+    designReason: '有新页面（收藏夹）和新交互（长按收藏），先出原型确认交互再开发',
     summary: '实现消息收藏接口与本地持久化',
     waiting: '依赖 T-22 还没完成',
     criteria: [{ id: 'C1', text: '当收藏一条消息时，系统应持久化并在 200ms 内返回' }],
@@ -116,6 +117,7 @@ export const tasks: Task[] = [
   {
     id: 'T-22', projectId: 'cc', kind: 'design', title: '收藏功能：消息收藏和收藏夹页面', state: 'awaiting_approval', botId: 'cc-design-1',
     priority: 'medium', size: 'medium', queuePos: 9,
+    designReason: '有新页面（收藏夹）和新交互（长按收藏），先出原型确认交互再开发',
     summary: '长按收藏入口和收藏夹空状态原型待确认',
     criteria: [
       { id: 'C1', text: '当用户长按一条消息时，应出现「收藏」操作' },

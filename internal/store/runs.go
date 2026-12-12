@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -101,6 +102,40 @@ type Detected struct {
 	// Disk used by run worktrees (<data>/space/work) and repository caches (<data>/space/repos), in bytes.
 	WorkBytes int64 `json:"workBytes,omitempty"`
 	RepoBytes int64 `json:"repoBytes,omitempty"`
+	// Features this space's program supports (FeatureAutoUpdate, FeatureDesignCode). Older spaces send
+	// none, so the control plane does not hand them work they would run the old way.
+	Features []string `json:"features,omitempty"`
+	// AutoUpdate: the space updates itself when the control plane offers a new version (not turned off).
+	AutoUpdate bool `json:"autoUpdate,omitempty"`
+	// Updating is the version it will update to once its runs finish; UpdateError why the last try failed.
+	Updating    string `json:"updating,omitempty"`
+	UpdateError string `json:"updateError,omitempty"`
+	// Revision is the space's SpaceRevision (0: a program from before revisions).
+	Revision int `json:"revision,omitempty"`
+}
+
+// SpaceRevision is the revision of the space side of the program. Bump it when what a space does changes
+// (how it runs work, what it reports, new RunSpec fields it must act on): a space with a lower revision is
+// offered this server's binary and updates itself. Server-only changes leave it alone, so deploying the
+// server does not restart every space.
+const SpaceRevision = 2
+
+// Space program features, reported in Detected.Features.
+const (
+	FeatureAutoUpdate = "auto-update" // updates itself from HelloReply.Update
+	FeatureDesignCode = "design-code" // runs code-mode design on the task branch (RunSpec.DesignMode)
+)
+
+// HasFeature reports whether the space said its program supports f.
+func (d Detected) HasFeature(f string) bool { return slices.Contains(d.Features, f) }
+
+// SpaceUpdate offers a space the control plane's own version of the program.
+type SpaceUpdate struct {
+	Version  string `json:"version"`
+	Revision int    `json:"revision"`
+	URL      string `json:"url"` // path on the control plane, e.g. /download/cadora-linux-arm64
+	SHA256   string `json:"sha256"`
+	Size     int64  `json:"size"`
 }
 
 // RunEvent is one item a space sends while a run is going.
@@ -141,7 +176,9 @@ type RunResult struct {
 	Branch            string `json:"branch,omitempty"`
 	PrototypeArtifact string `json:"prototypeArtifact,omitempty"`
 	NotesArtifact     string `json:"notesArtifact,omitempty"`
-	NoRetry           bool   `json:"noRetry,omitempty"`
+	// SiteArtifact: a code-mode design's static build (.tar.gz), clickable like an HTML prototype.
+	SiteArtifact string `json:"siteArtifact,omitempty"`
+	NoRetry      bool   `json:"noRetry,omitempty"`
 }
 
 // ---------- invites and joining ----------
@@ -291,6 +328,8 @@ func (s *Store) SpaceByToken(token string) (string, error) {
 
 // HelloReply tells a space what to do besides running work.
 type HelloReply struct {
+	// Update: a newer program for this space; it installs it once its runs finish (when auto-update is on).
+	Update *SpaceUpdate `json:"update,omitempty"`
 	// Kill: runs it still runs but the control plane has already given up on (lost, canceled, or reassigned).
 	Kill      []string        `json:"kill"`
 	Knowledge []KnowledgeWant `json:"knowledge"`
@@ -472,6 +511,18 @@ type NewTask struct {
 	// Design asks for a prototype first (when the project has the design stage on and a design bot):
 	// a design task is created in front, and this task waits for its approval.
 	Design bool `json:"design"`
+	// DesignReason is why the task does or does not need a design first (PM writes it; shown in the task
+	// detail). Kept on the dev task and on the design task in front of it.
+	DesignReason string `json:"designReason"`
+	// Images are the person's chat images (IDs) the task is built from, e.g. design mockups. The design
+	// task in front gets them too; design and dev runs receive them as files.
+	Images []string `json:"images"`
+	// DesignTask makes this task wait for an existing design task instead of getting its own, so several
+	// dev tasks of one redesign share one prototype. Design is ignored when it is set.
+	DesignTask string `json:"designTask"`
+	// DesignScope overrides what the design task created for this task covers (title, brief, criteria):
+	// PM sets it when one design task serves several dev tasks.
+	DesignScope *DesignScope `json:"-"`
 	// Priority (high/medium/low) decides where the task enters the queue; Size (small/medium/large) is
 	// the expected amount of work. Both default to medium.
 	Priority string `json:"priority"`
@@ -488,6 +539,13 @@ type NewTask struct {
 
 // CreateTask adds a task, runs the definition-of-ready checks (missing criteria are filled in, never
 // blocking), and queues the first dev run.
+// DesignScope is what a shared design task covers.
+type DesignScope struct {
+	Title    string
+	Brief    string
+	Criteria []model.Criterion
+}
+
 func (s *Store) CreateTask(projectID string, in NewTask) (*model.Task, error) {
 	in.Title, in.Brief = strings.TrimSpace(in.Title), strings.TrimSpace(in.Brief)
 	if in.Title == "" || utf8.RuneCountInString(in.Title) > 120 {
@@ -495,6 +553,9 @@ func (s *Store) CreateTask(projectID string, in NewTask) (*model.Task, error) {
 	}
 	if utf8.RuneCountInString(in.Brief) > 20000 {
 		return nil, fail(400, "INVALID", "brief is too long")
+	}
+	if in.DesignReason = strings.TrimSpace(in.DesignReason); utf8.RuneCountInString(in.DesignReason) > 500 {
+		return nil, fail(400, "INVALID", "designReason must be at most 500 characters")
 	}
 	if _, err := s.Project(projectID); err != nil {
 		return nil, err
@@ -540,6 +601,9 @@ func (s *Store) CreateTask(projectID string, in NewTask) (*model.Task, error) {
 			return nil, fail(400, "INVALID", "%s is already a sub-task of %s; sub-tasks cannot have sub-tasks", in.Parent, p.ParentID)
 		}
 	}
+	if in.Images, err = s.projectImages(projectID, in.Images); err != nil {
+		return nil, err
+	}
 	readyChecks, criteria := flow.Ready(model.Task{Title: in.Title, Criteria: in.Criteria})
 	checks, err := validChecks(in.Checks, criteria)
 	if err != nil {
@@ -551,7 +615,29 @@ func (s *Store) CreateTask(projectID string, in NewTask) (*model.Task, error) {
 		now := s.now()
 		designID := ""
 		designMode := model.DesignModeOff
-		if in.Design {
+		designPrototype := ""
+		if in.DesignTask = strings.TrimSpace(in.DesignTask); in.DesignTask != "" {
+			p, err := projectTx(tx, projectID)
+			if err != nil {
+				return err
+			}
+			designMode = p.Settings.EffectiveDesignMode()
+			var kind, state, proj string
+			err = tx.QueryRow("SELECT kind, state, project_id, prototype_id FROM tasks WHERE id=?", in.DesignTask).Scan(&kind, &state, &proj, &designPrototype)
+			if err != nil || proj != projectID {
+				return fail(400, "INVALID", "design task %s does not exist in this project", in.DesignTask)
+			}
+			if kind != "design" || state == "canceled" {
+				return fail(400, "INVALID", "%s is not an open design task", in.DesignTask)
+			}
+			if state != "done" {
+				designPrototype = "" // set when the prototype is approved
+			}
+			designID = in.DesignTask
+			if !slices.Contains(in.Deps, designID) {
+				in.Deps = append(in.Deps, designID)
+			}
+		} else if in.Design {
 			p, err := projectTx(tx, projectID)
 			if err != nil {
 				return err
@@ -581,6 +667,21 @@ func (s *Store) CreateTask(projectID string, in NewTask) (*model.Task, error) {
 				return err
 			}
 		}
+		if in.DesignReason != "" {
+			if _, err := tx.Exec("UPDATE tasks SET design_reason=? WHERE id=?", in.DesignReason, id); err != nil {
+				return err
+			}
+		}
+		if len(in.Images) > 0 {
+			if _, err := tx.Exec("UPDATE tasks SET ref_images=? WHERE id=?", encodeJSON(in.Images), id); err != nil {
+				return err
+			}
+		}
+		if designPrototype != "" {
+			if _, err := tx.Exec("UPDATE tasks SET prototype_id=? WHERE id=?", designPrototype, id); err != nil {
+				return err
+			}
+		}
 		if err := enqueue(tx, id, in.Priority, in.Size); err != nil {
 			return err
 		}
@@ -590,7 +691,7 @@ func (s *Store) CreateTask(projectID string, in NewTask) (*model.Task, error) {
 		if err := queueRun(tx, now, id, "dev", in.Bot, 1); err != nil {
 			return err
 		}
-		if designID != "" {
+		if designID != "" && designPrototype == "" {
 			ev := fmt.Sprintf("%s 等 %s 的原型确认后再开发", id, designID)
 			if designMode == model.DesignModeCode {
 				ev = fmt.Sprintf("%s 等 %s 的设计确认后再开发", id, designID)
@@ -728,6 +829,11 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			if !spaceAllowed(tx, c.projectID, spaceID, c.kind, st) {
 				continue
 			}
+			if c.kind == "design" && designRunsInCode(tx, c.prototypeID, c.branch, st) && !spaceHasFeature(tx, spaceID, FeatureDesignCode) {
+				// An older space would run it as a prototype and throw the bot's code away: leave it
+				// for a space that is up to date (spaces update themselves, see HelloReply.Update).
+				continue
+			}
 			sit, ok := situations[c.projectID]
 			if !ok {
 				if sit, err = situation(tx, c.projectID, st); err != nil {
@@ -823,8 +929,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			}
 			if c.kind == "design" {
 				prevHTML, prevBranch, _ := prototypeRef(tx, c.prototypeID)
-				codeMode := prevBranch != "" || (prevHTML == "" && (c.branch != "" || st.EffectiveDesignMode() == model.DesignModeCode))
-				if codeMode {
+				if designRunsInCode(tx, c.prototypeID, c.branch, st) {
 					sp.DesignMode = model.DesignModeCode
 					sp.Repo.Branch = firstNonEmpty(prevBranch, sp.Repo.Branch, brand.BranchPrefix+c.taskID)
 					tx.Exec("UPDATE tasks SET branch=? WHERE id=? AND branch=''", sp.Repo.Branch, c.taskID)
@@ -844,6 +949,16 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 				sp.Writes = knowledgeWrites(tx, c.taskID)
 			}
 			if c.kind == "dev" || c.kind == "design" {
+				// The person's reference images (design mockups) go along as files.
+				if files, section := refImages(tx, c.taskID, c.kind); len(files) > 0 {
+					sp.Files = append(sp.Files, files...)
+					marker := map[string]string{"dev": "## 工作方式", "design": "## 交付"}[c.kind]
+					if strings.Contains(sp.Brief, marker) {
+						sp.Brief = strings.Replace(sp.Brief, marker, section+marker, 1)
+					} else {
+						sp.Brief += "\n" + section
+					}
+				}
 				// Project knowledge that applies to this run (design §7.3).
 				var areas []string
 				decodeJSON(c.areas, &areas)
@@ -976,6 +1091,22 @@ func situation(tx *sql.Tx, projectID string, st model.ProjectSettings) (*flow.Si
 
 // spaceAllowed: verify runs go to the project's verify spaces, then its dev spaces; other runs to its dev
 // spaces; with none named, to every space assigned to the project.
+// designRunsInCode: a design run works on its task branch (code mode) rather than making an HTML prototype.
+// A task that started in one mode stays in it.
+func designRunsInCode(tx *sql.Tx, prototypeID, branch string, st model.ProjectSettings) bool {
+	prevHTML, prevBranch, _ := prototypeRef(tx, prototypeID)
+	return prevBranch != "" || (prevHTML == "" && (branch != "" || st.EffectiveDesignMode() == model.DesignModeCode))
+}
+
+// spaceHasFeature reads what the space's program supports from its last hello.
+func spaceHasFeature(tx *sql.Tx, spaceID, f string) bool {
+	var raw string
+	tx.QueryRow("SELECT detected FROM spaces WHERE id=?", spaceID).Scan(&raw)
+	var d Detected
+	decodeJSON(raw, &d)
+	return d.HasFeature(f)
+}
+
 func spaceAllowed(tx *sql.Tx, projectID, spaceID, kind string, st model.ProjectSettings) bool {
 	if kind == "verify" && len(st.VerifySpaces) > 0 {
 		return contains(st.VerifySpaces, spaceID)
@@ -1852,7 +1983,7 @@ func (s *Store) explain(j explainJob) {
 
 var artifactName = regexp.MustCompile(`^[A-Za-z0-9._-]{1,80}$`)
 
-var artifactTypes = map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".txt": "text/plain; charset=utf-8", ".log": "text/plain; charset=utf-8", ".md": "text/markdown; charset=utf-8", ".html": "text/html; charset=utf-8"}
+var artifactTypes = map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".txt": "text/plain; charset=utf-8", ".log": "text/plain; charset=utf-8", ".md": "text/markdown; charset=utf-8", ".html": "text/html; charset=utf-8", ".gz": "application/gzip"}
 
 // MaxArtifactBytes caps one uploaded file.
 const MaxArtifactBytes = 10 << 20

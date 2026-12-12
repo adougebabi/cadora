@@ -48,6 +48,35 @@ func Ready(t model.Task) ([]Check, []model.Criterion) {
 	return checks, criteria
 }
 
+// ---------- skipping the design stage ----------
+
+// SkipDesign decides whether the person may still skip a task's design stage (T-20): the dev task goes
+// straight to "ready" without waiting for the prototype. It is possible only while the dev task has not
+// started (triage or ready) and the design task is still open. The reason explains a refusal in words
+// for the person; it is shown next to the disabled button.
+func SkipDesign(devState, designState string) (bool, string) {
+	switch devState {
+	case "triage", "ready":
+	case "canceled":
+		return false, "任务已取消"
+	case "done":
+		return false, "任务已完成"
+	case "parked":
+		return false, "任务卡住了，先处理卡住的原因"
+	default: // contracting, developing, verifying, awaiting_merge, integrating
+		return false, "已经开始开发，不能再跳过设计"
+	}
+	switch designState {
+	case "triage", "ready", "designing", "awaiting_approval", "parked":
+		return true, ""
+	case "done":
+		return false, "原型已经确认，设计已完成"
+	case "canceled":
+		return false, "设计已取消"
+	}
+	return false, "设计状态未知：" + designState
+}
+
 // ---------- verification ----------
 
 // CheckResult is one verification step reported by a space.

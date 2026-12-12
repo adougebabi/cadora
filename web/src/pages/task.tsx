@@ -2,8 +2,9 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Check, ChevronDown, ChevronRight, CircleAlert, Clock, CornerLeftUp, ExternalLink, MoreHorizontal, NotebookPen } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, CircleAlert, Clock, CornerLeftUp, ExternalLink, Loader2, MoreHorizontal, NotebookPen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, TaskStateBadge, TimeAgo } from '@/components/common'
@@ -176,6 +177,8 @@ function TaskBody({ task, pid }: { task: Task; pid: string }) {
         )}
         {task.summary && <p className="text-[15px]">{task.summary}</p>}
       </div>
+
+      {(task.designReason || task.skipDesign || task.designSkip) && <DesignSection task={task} pid={pid} />}
 
       {task.kind === 'design' && task.prototypeId && codeDesign && proto.data && (
         <Section title={t('design.sectionTitle')}>
@@ -372,6 +375,88 @@ function SubtaskSection({ subtasks, pid }: { subtasks: Task[]; pid: string }) {
         ))}
       </div>
       {hasCanceled && <p className="px-1 text-xs text-muted-foreground">{t('subtask.canceledHint')}</p>}
+    </Section>
+  )
+}
+
+/** Why the task does (not) get a design, the "skip design" button, and who skipped it (T-20). */
+function DesignSection({ task, pid }: { task: Task; pid: string }) {
+  const { t } = useTranslation()
+  const act = useTaskAction()
+  const [confirming, setConfirming] = useState(false)
+  const gate = task.skipDesign
+  const skip = task.designSkip
+  // The other task of the pair: the design task from a dev task, the dev task from a design task.
+  const other = task.kind === 'design' ? (gate?.devTask ?? skip?.devTask) : (gate?.designTask ?? skip?.designTask)
+  const reasonId = `skip-design-reason-${task.id}`
+  const run = () =>
+    act.mutate(
+      { taskId: task.id, action: 'skip_design' },
+      {
+        onSuccess: () => {
+          setConfirming(false)
+          toast(t('task.design.skippedToast', { task: gate?.devTask ?? task.id }))
+        },
+        onError: (e) => toast.error(e.message),
+      },
+    )
+  return (
+    <Section title={t('task.design.title')}>
+      <div className="space-y-4 rounded-xl border bg-card p-4">
+        <dl className="grid grid-cols-[minmax(88px,104px)_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2 text-[15px]">
+          <dt className="text-[13px] text-muted-foreground">{t('task.design.reason')}</dt>
+          <dd className="m-0 min-w-0">{task.designReason || <span className="text-muted-foreground">{t('task.design.noReason')}</span>}</dd>
+          {other && (
+            <>
+              <dt className="text-[13px] text-muted-foreground">{task.kind === 'design' ? t('task.design.devTask') : t('task.design.designTask')}</dt>
+              <dd className="m-0 min-w-0">
+                <Link to="/p/$pid/task/$tid" params={{ pid, tid: other }} className="font-mono text-[13px] underline-offset-4 hover:underline">
+                  {other}
+                </Link>
+              </dd>
+            </>
+          )}
+          {skip && (
+            <>
+              <dt className="text-[13px] text-muted-foreground">{t('task.design.skipped')}</dt>
+              <dd className="m-0 min-w-0">
+                {t('task.design.skippedBy', { who: skip.by === 'person' ? t('task.design.you') : skip.by })}
+                <span className="text-muted-foreground"> · </span>
+                <time dateTime={new Date(skip.at).toISOString()} className="text-[13px] text-muted-foreground tabular-nums">
+                  {new Date(skip.at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                </time>
+              </dd>
+            </>
+          )}
+        </dl>
+        {gate && !skip && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <Button type="button" variant="outline" size="touch" disabled={!gate.allowed || act.isPending} aria-describedby={reasonId} onClick={() => setConfirming(true)}>
+              {t('task.design.skip')}
+            </Button>
+            <p id={reasonId} className="min-w-0 text-[13px] text-muted-foreground">
+              {gate.allowed ? t('task.design.skipHint') : gate.reason}
+            </p>
+          </div>
+        )}
+      </div>
+      {gate && (
+        <Dialog open={confirming} onOpenChange={(o) => !act.isPending && setConfirming(o)}>
+          <DialogContent showCloseButton={false} className="sm:max-w-[440px]">
+            <DialogTitle>{t('task.design.confirmTitle', { task: gate.devTask })}</DialogTitle>
+            <DialogDescription>{t('task.design.confirmDetail', { design: gate.designTask, dev: gate.devTask })}</DialogDescription>
+            <DialogFooter>
+              <Button type="button" variant="outline" size="touch" disabled={act.isPending} onClick={() => setConfirming(false)}>
+                {t('task.design.keepWaiting')}
+              </Button>
+              <Button type="button" size="touch" disabled={act.isPending} aria-busy={act.isPending} onClick={run}>
+                {act.isPending && <Loader2 className="animate-spin" data-icon="inline-start" />}
+                {t('task.design.skip')}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </Section>
   )
 }

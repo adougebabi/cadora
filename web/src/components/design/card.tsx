@@ -11,6 +11,7 @@ import {
   GitCommitHorizontal,
   Image as ImageIcon,
   Loader2,
+  MousePointerClick,
   X,
   XCircle,
 } from 'lucide-react'
@@ -58,7 +59,7 @@ function MiddleTruncate({ value, className }: { value: string; className?: strin
 export interface CodeDesignCardProps {
   taskId: string
   version: number
-  state: 'draft' | 'approved' | 'rejected'
+  state: 'draft' | 'approved' | 'rejected' | 'skipped'
   note: string
   notes?: string
   feedback?: string
@@ -75,6 +76,8 @@ export interface CodeDesignCardProps {
   variant?: 'chat' | 'task'
   /** Optional callback after approval or feedback succeeds. */
   onActionDone?: () => void
+  /** Opens the clickable preview (shown as a row above the screenshots). */
+  onOpenPreview?: () => void
   className?: string
 }
 
@@ -94,6 +97,7 @@ export function CodeDesignCard({
   canAct = state === 'draft',
   variant = 'chat',
   onActionDone,
+  onOpenPreview,
   className,
 }: CodeDesignCardProps) {
   const { t } = useTranslation()
@@ -110,13 +114,15 @@ export function CodeDesignCard({
 
   const commitShort = shortSha(commitSha)
   const showActions = canAct && state === 'draft'
-  const pillTone = state === 'approved' ? 'success' : state === 'rejected' ? 'neutral' : 'warning'
+  const pillTone = state === 'approved' ? 'success' : state === 'draft' ? 'warning' : 'neutral'
   const pillLabel =
     state === 'approved'
       ? t('chat.approved')
       : state === 'rejected'
         ? t('design.versionRejected', { v: version })
-        : t('chat.version', { v: version })
+        : state === 'skipped'
+          ? t('task.design.skipped')
+          : t('chat.version', { v: version })
 
   const activeShot = previewIdx !== null ? shots[previewIdx] : undefined
 
@@ -148,8 +154,19 @@ export function CodeDesignCard({
         )}
       </ChatCardText>
 
-      {(shots.length > 0 || (notes && notes.trim() !== note.trim() && variant === 'task') || branch || commitShort || showActions) && (
+      {(onOpenPreview || shots.length > 0 || (notes && notes.trim() !== note.trim() && variant === 'task') || branch || commitShort || showActions) && (
         <ChatCardInset>
+          {onOpenPreview && (
+            <button
+              type="button"
+              onClick={onOpenPreview}
+              className="flex min-h-11 w-full items-center gap-3 rounded-lg bg-muted px-3 py-2 text-start text-[15px] font-medium text-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent"
+            >
+              <MousePointerClick className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+              <span className="min-w-0 flex-1">{t('design.openPreview')}</span>
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground rtl:-scale-x-100" aria-hidden />
+            </button>
+          )}
           {shots.length > 0 && (
             <div
               className={cn(

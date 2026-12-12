@@ -123,11 +123,19 @@ func (Mock) Chat(_ context.Context, req Request) (Response, error) {
 			if utf8.RuneCountInString(title) > 24 {
 				title = string([]rune(title)[:24]) + "…"
 			}
+			design, why := uiChangeRe.MatchString(user) && !bugRe.MatchString(user), "不涉及新页面或新交互，不用先出设计"
+			switch {
+			case design:
+				why = "有界面改动，先出原型确认交互再开发"
+			case bugRe.MatchString(user):
+				why = "是修问题，按现有界面改，不用先出设计"
+			}
 			task := map[string]any{
-				"title":    title,
-				"brief":    "你在 PM 对话里说：「" + user + "」。先复现或确认现状，再动手。",
-				"criteria": criteriaFor(user),
-				"design":   uiChangeRe.MatchString(user) && !bugRe.MatchString(user),
+				"title":         title,
+				"brief":         "你在 PM 对话里说：「" + user + "」。先复现或确认现状，再动手。",
+				"criteria":      criteriaFor(user),
+				"design":        design,
+				"design_reason": why,
 			}
 			if p := priorityFor(user); p != "" {
 				task["priority"] = p
