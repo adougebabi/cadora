@@ -453,12 +453,12 @@
     background: color-mix(in oklab, var(--foreground) 6%, transparent);
   }
 }
-.rail-sidebar :is(.rail-inbox, .rail-tool, .rail-nav-row:not(.rail-team))[aria-current],
+.rail-sidebar :is(.rail-inbox, .rail-tool, .rail-nav-row:not([data-selected]))[aria-current],
 .rail-sidebar .rail-nav-row[data-selected=true] {
-  background: var(--sidebar-accent);
+  background: color-mix(in oklab, var(--primary) 22%, var(--sidebar));
   color: var(--foreground);
 }
-.rail-sidebar :is([aria-current], [data-selected=true]) > svg { color: var(--foreground); }
+.rail-sidebar :is([aria-current]:not([data-selected]), [data-selected=true]) > svg { color: var(--foreground); }
 .rail-compact {
   flex: 0 0 56px;
   --side-gutter: 6px;

@@ -41,7 +41,6 @@
   }
 }
 
-.rail-sidebar :is(.rail-nav-row, .rail-inbox)[aria-current],
 .rail-sidebar .rail-user:has(> .rail-settings[aria-current]) {
   background-color: color-mix(in oklab, var(--primary) 22%, var(--sidebar));
 }
