@@ -118,7 +118,7 @@ type Detected struct {
 // (how it runs work, what it reports, new RunSpec fields it must act on): a space with a lower revision is
 // offered this server's binary and updates itself. Server-only changes leave it alone, so deploying the
 // server does not restart every space.
-const SpaceRevision = 2
+const SpaceRevision = 3
 
 // Space program features, reported in Detected.Features.
 const (

@@ -439,7 +439,7 @@ func (n *Node) screenshots(ctx context.Context, e *verifyEnv, runID string, spec
 				rep.log("上传截图失败：" + err.Error())
 				continue
 			}
-			out = append(out, model.Screenshot{Name: firstNonEmptyStr(sp.Name, "page"), Viewport: w, ArtifactID: res.ID})
+			out = append(out, model.Screenshot{Name: firstNonEmptyStr(sp.Name, "page"), Viewport: w, Path: sp.Path, ArtifactID: res.ID})
 		}
 	}
 	return out

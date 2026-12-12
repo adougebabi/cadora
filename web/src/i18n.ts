@@ -606,6 +606,8 @@ const zh = {
   design: {
     sectionTitle: '界面设计',
     openPreview: '打开可点的预览',
+    previewPage: '预览的页面',
+    openInNewWindow: '新窗口打开',
     clickHint: '用假数据跑起来的真实界面，可以直接点',
     versionRejected: '第 {{v}} 版 · 已退回',
     commit: '提交 {{sha}}',

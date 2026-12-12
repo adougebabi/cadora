@@ -335,7 +335,9 @@ type HTTPCheck struct {
 
 // Screenshot is a picture the verify run takes and uploads.
 type Screenshot struct {
-	Name       string `json:"name"`
-	Viewport   int    `json:"viewport"`
+	Name     string `json:"name"`
+	Viewport int    `json:"viewport"`
+	// Path is the page it shows (e.g. /#/p/demo/group), so a clickable preview can open the same page.
+	Path       string `json:"path,omitempty"`
 	ArtifactID string `json:"artifactId,omitempty"`
 }

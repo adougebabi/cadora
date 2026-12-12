@@ -2,12 +2,15 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams, useRouter, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
+import { ExternalLink } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { EmptyState, PageHeader, Pill, QueryView, Segmented } from '@/components/common'
 import { CodeDesignCard, isCodeDesign } from '@/components/design/card'
 import { useFeedback, usePrototype, usePrototypeInfo, useTask, useTaskAction } from '@/lib/queries'
+import { previewPages, previewSrc } from '@/lib/preview'
+import { cn } from '@/lib/utils'
 
 export default function ProtoPage() {
   const { t } = useTranslation()
@@ -20,6 +23,9 @@ export default function ProtoPage() {
   const feedback = useFeedback()
   const router = useRouter()
   const [width, setWidth] = useState<'375' | 'full'>('375')
+  // A code-mode design is the real app: on a wide screen show it full width first (its desktop layout).
+  const [codeWidth, setCodeWidth] = useState<'375' | 'full'>('full')
+  const [page, setPage] = useState<string>()
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
   const tid = taskId ?? info.data?.taskId
@@ -28,6 +34,10 @@ export default function ProtoPage() {
   const codeMode = isCodeDesign(p)
 
   if (codeMode && p) {
+    // Open the preview on the pages the design was screenshotted on, not the app's home page.
+    const pages = previewPages(p.screenshots)
+    const current = page ?? pages[0]?.path
+    const src = p.siteUrl ? previewSrc(p.siteUrl, current) : undefined
     return (
       <div className="min-h-svh pb-10">
         <PageHeader
@@ -37,21 +47,51 @@ export default function ProtoPage() {
           actions={
             p.siteUrl ? (
               <div className="hidden lg:block">
-                <Segmented label={t('proto.width')} value={width} onChange={setWidth} options={[{ value: '375', label: '375px' }, { value: 'full', label: t('proto.fullWidth') }]} />
+                <Segmented label={t('proto.width')} value={codeWidth} onChange={setCodeWidth} options={[{ value: '375', label: '375px' }, { value: 'full', label: t('proto.fullWidth') }]} />
               </div>
             ) : undefined
           }
         />
-        {p.siteUrl && (
-          <div className="h-[75dvh] bg-muted/50 lg:p-6">
-            {/* The design runs on mock data in a sandbox without same-origin: it cannot reach the app's cookies or storage. */}
-            <iframe
-              title={t('design.openPreview')}
-              src={p.siteUrl}
-              sandbox="allow-scripts"
-              className={width === '375' ? 'mx-auto h-full w-full bg-background lg:w-[375px] lg:rounded-2xl lg:border lg:shadow-lg' : 'h-full w-full bg-background lg:rounded-xl lg:border'}
-            />
-          </div>
+        {src && (
+          <>
+            <div className="flex items-center gap-2 border-b bg-background px-3 py-2">
+              {pages.length > 1 ? (
+                <div role="tablist" aria-label={t('design.previewPage')} className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto">
+                  {pages.map((pg) => (
+                    <button
+                      key={pg.path}
+                      type="button"
+                      role="tab"
+                      aria-selected={pg.path === current}
+                      onClick={() => setPage(pg.path)}
+                      className={cn(
+                        'min-h-9 shrink-0 rounded-full border px-3 text-[13px] outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
+                        pg.path === current ? 'border-primary bg-primary text-primary-foreground' : 'bg-card text-foreground hover:bg-accent',
+                      )}
+                    >
+                      {pg.name}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">{current ?? '/'}</span>
+              )}
+              <a href={src} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-md px-2 text-[13px] text-foreground underline-offset-3 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50">
+                {t('design.openInNewWindow')}
+                <ExternalLink className="size-3.5" aria-hidden />
+              </a>
+            </div>
+            <div className="h-[75dvh] bg-muted/50 lg:p-6">
+              {/* The design runs on mock data in a sandbox without same-origin: it cannot reach the app's cookies or storage. */}
+              <iframe
+                key={src}
+                title={t('design.openPreview')}
+                src={src}
+                sandbox="allow-scripts"
+                className={codeWidth === '375' ? 'mx-auto h-full w-full bg-background lg:w-[375px] lg:rounded-2xl lg:border lg:shadow-lg' : 'h-full w-full bg-background lg:rounded-xl lg:border'}
+              />
+            </div>
+          </>
         )}
         <div className="mx-auto max-w-3xl px-3 py-4 lg:px-6">
           {p.siteUrl && <p className="pb-3 text-[13px] text-muted-foreground">{t('design.clickHint')}</p>}
