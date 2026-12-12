@@ -436,6 +436,7 @@ export interface ProgressMessage extends MessageBase {
 
 export interface EventMessage extends MessageBase {
   kind: 'event'
+  developmentStart?: boolean
   taskId?: string
   text: string
 }
