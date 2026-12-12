@@ -137,6 +137,8 @@ func (p *claudeParser) line(raw string) {
 		p.sawResult = true
 		p.res.SessionID = l.SessionID
 		p.res.Summary = shorten(l.Result, 600)
+		p.res.Usage.CachedTokens = l.Usage.CacheRead
+		p.res.Usage.CacheWriteTokens = l.Usage.CacheCreate
 		p.res.Usage.InputTokens = l.Usage.InputTokens + l.Usage.CacheRead + l.Usage.CacheCreate
 		p.res.Usage.OutputTokens = l.Usage.OutputTokens
 		// total_cost_usd covers the whole session, earlier `--resume` runs included (verified on 2.1.327:

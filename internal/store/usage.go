@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"cadora/internal/engine"
 	"cadora/internal/model"
 )
 
@@ -20,19 +21,20 @@ func (s *Store) day(ms int64) string {
 	return time.UnixMilli(ms).In(s.Now().Location()).Format("2006-01-02")
 }
 
-func recordUsage(tx *sql.Tx, day string, now int64, projectID, botID, runID, kind, engine string, in, out int64, cost float64, seconds int64) error {
+func recordUsage(tx *sql.Tx, day string, now int64, projectID, botID, runID, kind, engineName string, tokens engine.TokenUsage, cost float64, seconds int64) error {
 	// The first spending of a day marks which day bots' "cost today" belongs to, so Sweep can reset it later.
 	tx.Exec("INSERT OR IGNORE INTO counters(name,value) VALUES('cost_day',?)", strings.ReplaceAll(day, "-", ""))
-	_, err := tx.Exec("INSERT INTO usage_ledger(project_id,bot_id,run_id,kind,engine,tokens_in,tokens_out,cost,seconds,day,at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-		projectID, botID, runID, kind, engine, in, out, cost, seconds, day, now)
+	_, err := tx.Exec("INSERT INTO usage_ledger(project_id,bot_id,run_id,kind,engine,tokens_in,tokens_out,tokens_cached,tokens_cache_write,cost,seconds,day,at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+		projectID, botID, runID, kind, engineName, tokens.InputTokens, tokens.OutputTokens, tokens.CachedTokens, tokens.CacheWriteTokens, cost, seconds, day, now)
 	return err
 }
 
 // RecordPMUsage books one PM model call against the project and the PM bot.
-func (s *Store) RecordPMUsage(projectID string, in, out int64, cost float64) error {
+func (s *Store) RecordPMUsage(projectID string, in, out, cached int64, cost float64) error {
 	return s.write([]string{TopicBots}, func(tx *sql.Tx) error {
 		now := s.now()
-		if err := recordUsage(tx, s.day(now), now, projectID, projectID+"-pm", "", "pm", "provider", in, out, cost, 0); err != nil {
+		tokens := engine.TokenUsage{InputTokens: in, OutputTokens: out, CachedTokens: cached}
+		if err := recordUsage(tx, s.day(now), now, projectID, projectID+"-pm", "", "pm", "provider", tokens, cost, 0); err != nil {
 			return err
 		}
 		_, err := tx.Exec("UPDATE bots SET cost_today=cost_today+? WHERE project_id=? AND role='pm'", cost, projectID)

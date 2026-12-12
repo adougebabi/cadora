@@ -49,7 +49,7 @@ func (n *Node) execute(parent context.Context, spec store.RunSpec) {
 		return // shutting down: the control plane requeues the run when it goes silent
 	}
 	if ctx.Err() == context.DeadlineExceeded && result.Outcome == "" {
-		result = store.RunResult{Outcome: "failed", Summary: fmt.Sprintf("超过 %d 分钟没做完，已停止", spec.Engine.MaxMinutes)}
+		result = store.RunResult{TokenUsage: result.TokenUsage, Outcome: "failed", Summary: fmt.Sprintf("超过 %d 分钟没做完，已停止", spec.Engine.MaxMinutes)}
 	}
 	if rep.canceled() {
 		result = store.RunResult{Outcome: "failed", Summary: "已取消"}
@@ -69,7 +69,7 @@ func (n *Node) execute(parent context.Context, spec store.RunSpec) {
 	}
 }
 
-func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) store.RunResult {
+func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (result store.RunResult) {
 	switch spec.Kind {
 	case "verify":
 		return n.verify(ctx, spec, rep)
@@ -92,10 +92,14 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) store.
 	if !ok || !eng.Available() {
 		return failed("这台机器上没有可用的 %s", spec.Engine.Key)
 	}
+	// Keep usage even if a later step (commit, upload, etc.) fails.
+	var tokens engine.TokenUsage
+	defer func() { result.TokenUsage = tokens }()
 	rep.activity("准备工作区")
 	if spec.Kind == "design" {
 		return n.design(ctx, spec, rep, func(work, brief string, env map[string]string) (string, float64, bool, *store.RunResult) {
 			res, quotaReset, err := n.runEngine(ctx, eng, spec, work, brief, env, rep)
+			tokens = res.Usage.TokenUsage
 			if res.QuotaHit {
 				r := store.RunResult{Outcome: "quota", Summary: res.Summary, CostUSD: res.Usage.CostUSD}
 				if !res.ResetAt.IsZero() {
@@ -128,6 +132,7 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) store.
 
 	rep.activity("开工")
 	res, quotaReset, runErr := n.runDev(ctx, eng, spec, work, rep)
+	tokens = res.Usage.TokenUsage
 	sessionID, sessionCost := res.SessionID, res.SessionCostUSD
 
 	if res.QuotaHit {
@@ -523,9 +528,13 @@ func (n *Node) runDev(ctx context.Context, eng engine.Engine, spec store.RunSpec
 	// Anything the failed attempt left in the directory stays: the fresh session sees it, and it is
 	// committed with the rest at the end.
 	rep.log("接着上次的会话失败（" + firstLine(why, "原因不明") + "），改开新会话")
-	cost := res.Usage.CostUSD
+	previous := res.Usage
 	res, quotaReset, err = n.runEngine(ctx, eng, fresh, work, spec.Brief, nil, rep)
-	res.Usage.CostUSD += cost
+	res.Usage.CostUSD += previous.CostUSD
+	res.Usage.InputTokens += previous.InputTokens
+	res.Usage.OutputTokens += previous.OutputTokens
+	res.Usage.CachedTokens += previous.CachedTokens
+	res.Usage.CacheWriteTokens += previous.CacheWriteTokens
 	return res, quotaReset, err
 }
 

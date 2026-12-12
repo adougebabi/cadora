@@ -94,6 +94,7 @@ func (p *codexParser) line(raw string) {
 		} `json:"item"`
 		Usage struct {
 			InputTokens  int64 `json:"input_tokens"`
+			CachedTokens int64 `json:"cached_input_tokens"`
 			OutputTokens int64 `json:"output_tokens"`
 		} `json:"usage"`
 		Message string `json:"message"`
@@ -126,6 +127,7 @@ func (p *codexParser) line(raw string) {
 		}
 	case "turn.completed":
 		p.res.Usage.InputTokens += l.Usage.InputTokens
+		p.res.Usage.CachedTokens += l.Usage.CachedTokens
 		p.res.Usage.OutputTokens += l.Usage.OutputTokens
 		u := p.res.Usage
 		send(p.events, Event{Kind: "usage", Usage: &u})
