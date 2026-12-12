@@ -148,12 +148,16 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 	a("GET /api/v1/proposals/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return s.Store.Proposal(r.PathValue("id"))
 	})
-	a("POST /api/v1/proposals/{id}/{verdict}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+	a("POST /api/v1/proposals/{id}/{verdict}", func(_ http.ResponseWriter, r *http.Request, sess *store.Session) (any, error) {
+		who := ""
+		if sess != nil {
+			who = sess.User
+		}
 		switch r.PathValue("verdict") {
 		case "approve":
-			return s.Store.ReviewProposal(r.PathValue("id"), true)
+			return s.Store.ReviewProposalAs(r.PathValue("id"), true, who)
 		case "reject":
-			return s.Store.ReviewProposal(r.PathValue("id"), false)
+			return s.Store.ReviewProposalAs(r.PathValue("id"), false, who)
 		}
 		return nil, store.Fail(404, "NOT_FOUND", "unknown verdict")
 	})

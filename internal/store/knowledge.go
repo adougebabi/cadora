@@ -236,11 +236,22 @@ type Proposal struct {
 	State     string `json:"state"`  // open, approved, rejected, applied
 	TaskID    string `json:"taskId,omitempty"`
 	Created   int64  `json:"created"`
+	// Reviewed and Reviewer are set when the proposal leaves "open"; 0/"" when not recorded (older rows).
+	Reviewed int64  `json:"reviewed,omitempty"`
+	Reviewer string `json:"reviewer,omitempty"`
+	// OriginTaskID is the task the proposal came out of; "" when it was not raised from a task.
+	OriginTaskID string `json:"originTaskId,omitempty"`
 }
 
 // ProposeKnowledge records a change to a knowledge file for the person to approve. rel is relative to the
 // knowledge directory (e.g. "rules/no-inline-styles.md") or a full path under it.
 func (s *Store) ProposeKnowledge(projectID, rel, content, reason, source string) (*Proposal, error) {
+	return s.ProposeKnowledgeFrom(projectID, rel, content, reason, source, "")
+}
+
+// ProposeKnowledgeFrom is ProposeKnowledge recording the task the proposal came out of. An origin that is not
+// a task of the project is dropped rather than failing the proposal.
+func (s *Store) ProposeKnowledgeFrom(projectID, rel, content, reason, source, origin string) (*Proposal, error) {
 	if strings.TrimSpace(reason) == "" && source == "person" {
 		reason = "你在知识页里修改"
 	}
@@ -261,22 +272,30 @@ func (s *Store) ProposeKnowledge(projectID, rel, content, reason, source string)
 	var out *Proposal
 	err := s.write([]string{TopicInbox, TopicProjects}, func(tx *sql.Tx) error {
 		var err error
-		out, err = insertProposal(tx, s.now(), projectID, p, content, reason, source)
+		origin := strings.ToUpper(strings.TrimSpace(origin))
+		if origin != "" {
+			var n int
+			tx.QueryRow("SELECT COUNT(*) FROM tasks WHERE id=? AND project_id=?", origin, projectID).Scan(&n)
+			if n == 0 {
+				origin = ""
+			}
+		}
+		out, err = insertProposal(tx, s.now(), projectID, p, content, reason, source, origin)
 		return err
 	})
 	return out, err
 }
 
-func insertProposal(tx *sql.Tx, now int64, projectID, p, content, reason, source string) (*Proposal, error) {
+func insertProposal(tx *sql.Tx, now int64, projectID, p, content, reason, source, origin string) (*Proposal, error) {
 	// A newer proposal for the same file replaces an open one.
-	tx.Exec("UPDATE knowledge_proposals SET state='rejected' WHERE project_id=? AND path=? AND state='open'", projectID, p)
+	tx.Exec("UPDATE knowledge_proposals SET state='rejected', reviewed=?, reviewer='新提案替换' WHERE project_id=? AND path=? AND state='open'", now, projectID, p)
 	id, err := nextFreeID(tx, "proposal", "KP-", "knowledge_proposals")
 	if err != nil {
 		return nil, err
 	}
-	out := &Proposal{ID: id, ProjectID: projectID, Path: p, Content: content, Reason: truncate(reason, 300), Source: source, State: "open", Created: now}
+	out := &Proposal{ID: id, ProjectID: projectID, Path: p, Content: content, Reason: truncate(reason, 300), Source: source, State: "open", Created: now, OriginTaskID: origin}
 	out.describe()
-	_, err = tx.Exec("INSERT INTO knowledge_proposals(id,project_id,path,content,reason,source,state,created) VALUES(?,?,?,?,?,?,'open',?)", id, projectID, p, content, out.Reason, source, now)
+	_, err = tx.Exec("INSERT INTO knowledge_proposals(id,project_id,path,content,reason,source,state,created,origin_task) VALUES(?,?,?,?,?,?,'open',?,?)", id, projectID, p, content, out.Reason, source, now, origin)
 	return out, err
 }
 
@@ -292,11 +311,11 @@ func KnowledgePath(rel string) string {
 	return p
 }
 
-const proposalCols = "id,project_id,path,content,reason,source,state,task_id,created"
+const proposalCols = "id,project_id,path,content,reason,source,state,task_id,created,reviewed,reviewer,origin_task"
 
 func scanProposal(sc interface{ Scan(...any) error }) (Proposal, error) {
 	var p Proposal
-	err := sc.Scan(&p.ID, &p.ProjectID, &p.Path, &p.Content, &p.Reason, &p.Source, &p.State, &p.TaskID, &p.Created)
+	err := sc.Scan(&p.ID, &p.ProjectID, &p.Path, &p.Content, &p.Reason, &p.Source, &p.State, &p.TaskID, &p.Created, &p.Reviewed, &p.Reviewer, &p.OriginTaskID)
 	p.describe()
 	return p, err
 }
@@ -328,6 +347,11 @@ func (s *Store) Proposals(state string) ([]Proposal, error) {
 
 // ReviewProposal approves (→ a knowledge task that commits the file and waits for merge) or rejects a proposal.
 func (s *Store) ReviewProposal(id string, approve bool) (*Proposal, error) {
+	return s.ReviewProposalAs(id, approve, "")
+}
+
+// ReviewProposalAs is ReviewProposal recording who handled it (the signed-in user; "" when unknown).
+func (s *Store) ReviewProposalAs(id string, approve bool, reviewer string) (*Proposal, error) {
 	p, err := s.Proposal(id)
 	if err != nil {
 		return nil, err
@@ -338,7 +362,7 @@ func (s *Store) ReviewProposal(id string, approve bool) (*Proposal, error) {
 	err = s.write([]string{TopicInbox, TopicTasks, TopicMessages, TopicProjects}, func(tx *sql.Tx) error {
 		now := s.now()
 		if !approve {
-			_, err := tx.Exec("UPDATE knowledge_proposals SET state='rejected' WHERE id=?", id)
+			_, err := tx.Exec("UPDATE knowledge_proposals SET state='rejected', reviewed=?, reviewer=? WHERE id=?", now, reviewer, id)
 			return err
 		}
 		taskID, err := nextFreeID(tx, "task", "T-", "tasks")
@@ -356,7 +380,7 @@ func (s *Store) ReviewProposal(id string, approve bool) (*Proposal, error) {
 		if err := queueRun(tx, now, taskID, "knowledge", "", 1); err != nil {
 			return err
 		}
-		if _, err := tx.Exec("UPDATE knowledge_proposals SET state='approved', task_id=? WHERE id=?", taskID, id); err != nil {
+		if _, err := tx.Exec("UPDATE knowledge_proposals SET state='approved', task_id=?, reviewed=?, reviewer=? WHERE id=?", taskID, now, reviewer, id); err != nil {
 			return err
 		}
 		_, err = insertMessage(tx, now, "group:"+p.ProjectID, "system", "event", map[string]any{"text": fmt.Sprintf("你批准了知识提案 %s，%s 会把 %s 提交到仓库", id, taskID, p.Path)})
@@ -492,19 +516,34 @@ func (s *Store) KnowledgeView(projectID string) (*KnowledgeView, error) {
 		v.Docs = append(v.Docs, KnowledgeDoc{ID: "unreadable/" + issue.Path, Group: firstNonEmpty(group, "rule"), Title: strings.TrimSuffix(path.Base(issue.Path), ".md"), Path: issue.Path,
 			Status: "unreadable", Paths: []string{}, Category: docCategory(issue.Path, ""), Section: docSection(issue.Path)})
 	}
-	rows, err := s.db.Query("SELECT "+proposalCols+" FROM knowledge_proposals WHERE project_id=? ORDER BY state<>'open', created DESC LIMIT 20", projectID)
+	// Every open proposal, then the 20 most recently handled (newest review first).
+	rows, err := s.db.Query("SELECT "+proposalCols+" FROM knowledge_proposals WHERE project_id=? AND state='open' ORDER BY created DESC", projectID)
 	if err != nil {
 		return nil, err
 	}
+	if err := appendProposals(rows, &v.Proposals); err != nil {
+		return nil, err
+	}
+	rows, err = s.db.Query("SELECT "+proposalCols+" FROM knowledge_proposals WHERE project_id=? AND state<>'open' ORDER BY reviewed DESC, created DESC LIMIT 20", projectID)
+	if err != nil {
+		return nil, err
+	}
+	if err := appendProposals(rows, &v.Proposals); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+func appendProposals(rows *sql.Rows, out *[]Proposal) error {
 	defer rows.Close()
 	for rows.Next() {
 		p, err := scanProposal(rows)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		v.Proposals = append(v.Proposals, p)
+		*out = append(*out, p)
 	}
-	return v, rows.Err()
+	return rows.Err()
 }
 
 // describe fills what people read instead of the file path: its kind and title.

@@ -397,7 +397,7 @@ func (f *flowTx) approvePrototype() error {
 		if raw, err := os.ReadFile(notesPath); err == nil && len(raw) <= 64<<10 {
 			if section := designNotesProposal(string(raw)); section != "" {
 				body := fmt.Sprintf("# 设计规范更新（%s）\n\n%s\n", f.t.Title, section)
-				if _, err := insertProposal(f.tx, f.now, f.t.ProjectID, KnowledgePath("design/"+strings.ToLower(f.t.ID)), body, "设计 bot 在 "+f.t.ID+" 定下的新规范", "design"); err != nil {
+				if _, err := insertProposal(f.tx, f.now, f.t.ProjectID, KnowledgePath("design/"+strings.ToLower(f.t.ID)), body, "设计 bot 在 "+f.t.ID+" 定下的新规范", "design", f.t.ID); err != nil {
 					return err
 				}
 			}

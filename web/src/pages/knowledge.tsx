@@ -36,7 +36,11 @@ export default function KnowledgePage() {
   const history = k?.proposals.filter(p => p.state !== 'open').sort((a,b) => (b.reviewed ?? 0)-(a.reviewed ?? 0))
   const docs = k?.docs.filter(d => isRule(d) && !archived(d))
   const counts = {overview: pending?.length, library: docs?.length, history: history?.length}
-  const incomplete = docs?.some(d => !d.updated || !d.commit) || history?.some(p => !p.reviewer || !p.reviewed)
+  // Effective time is known only for files written through an approved proposal whose task merged; review
+  // time and reviewer only for proposals handled since they were recorded. Missing ones stay blank.
+  const undated = docs?.some(d => !d.updated)
+  const unreviewed = history?.some(p => !p.reviewer || !p.reviewed)
+  const incomplete = docs?.some(d => !d.updated || !d.commit) || unreviewed
   function change(next: Tab, initial: Selection = {pane:'list'}) {
     select(initial)
     setSearch('')
@@ -75,8 +79,16 @@ export default function KnowledgePage() {
         <Button variant="outline" className="h-11 bg-card sm:pointer-fine:h-9" onClick={() => setWriting('new')}><Plus/>新增规则</Button>
       </div>
     </header>
-    {incomplete && !query.isError && <p className="bg-muted px-4 py-2 text-xs">仓库未返回部分记录的时间、提交编号或操作人，缺失字段已留空</p>}
-    {query.isError ? <div role="alert" className="p-5 text-sm">读取项目知识失败，{query.error.message} <Button variant="outline" onClick={() => query.refetch()}>重试</Button></div>
+    {!query.isError && (library
+      ? incomplete && <p className="bg-muted px-4 py-2 text-xs">仓库未返回部分记录的时间、提交编号或操作人，缺失字段已留空</p>
+      : (undated || unreviewed) && <p className="bg-muted px-4 py-2 text-xs">
+          {undated && '直接写进仓库、未经提案合并的规则没有生效时间记录，已留空。'}
+          {unreviewed && '较早处理的提案没有记录操作人或处理时间，已留空。'}
+        </p>)}
+    {query.isError ? <div className="min-h-0 space-y-7 overflow-y-auto px-3 py-4 @3xl:px-5">
+      <div role="alert" className="text-sm">读取项目知识失败，{query.error.message} <Button variant="outline" onClick={() => query.refetch()}>重试</Button></div>
+      {tab === 'overview' && <Memories projectId={pid} />}
+    </div>
     : !k || !docs || !pending || !history ? <ListSkeleton/> : <>
       {tab === 'overview' && <TabsContent value="overview" className="min-h-0 space-y-7 overflow-y-auto px-3 py-4 @3xl:px-5">
         <section>
@@ -132,7 +144,7 @@ function ProposalCard({p,update}: {p: Proposal;update:boolean}) {
   return <article className={cn(frame,'min-w-0')}>
     <div className="space-y-2 px-3 pt-3 pb-4 @3xl:px-4">
       <div className="flex min-h-11 flex-wrap items-center gap-2">
-        <Pill tone="warning">{sourceName[p.source]} 提议的{p.kind}</Pill><TaskLink id={p.taskId}/>
+        <Pill tone="warning">{sourceName[p.source]} 提议的{p.kind}</Pill><TaskLink id={p.originTaskId}/>
         {!!p.created && <TimeAgo at={p.created} className="ml-auto"/>}
         <div className="hidden @min-[450px]:block">{actions}</div>
       </div>
@@ -146,7 +158,7 @@ function ProposalCard({p,update}: {p: Proposal;update:boolean}) {
     </div>
     <footer className="flex min-h-11 items-center justify-between border-t px-2">
       <Button variant="link" className="h-11" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded?'收起全文':'展开全文'}</Button>
-      <TaskLink id={p.taskId} label="查看关联任务"/>
+      {p.originTaskId ? <TaskLink id={p.originTaskId} label="查看关联任务"/> : <span className={cn(meta,'px-3')}>未记录关联任务</span>}
     </footer>
     <div className="p-2 pt-0 @min-[450px]:hidden [&_button]:flex-1">{actions}</div>
   </article>
@@ -161,7 +173,7 @@ function HistoryList({records,recent}: {records:Proposal[];recent?:boolean}) {
         return <li key={p.id} className="grid min-h-11 grid-cols-[1fr_auto] items-center gap-x-3 px-4 py-2 text-[13px] @3xl:grid-cols-[2fr_1.2fr_auto_1fr]">
           <span className="flex items-center gap-2">{ignored ? <X className="size-4 shrink-0 text-destructive"/>:<Check className="size-4 shrink-0 text-success"/>}{ignored?'已忽略':'已批准'}：{p.title}</span>
           <span className={cn(meta,'row-start-2 @3xl:row-auto')}>{shortPath(p.path)}</span>
-          <span className="flex min-h-11 items-center justify-end sm:pointer-fine:min-h-7"><TaskLink id={p.taskId}/></span>
+          <span className="flex min-h-11 items-center justify-end sm:pointer-fine:min-h-7"><TaskLink id={p.originTaskId || p.taskId}/></span>
           <span className={cn(meta,'text-right')}>{p.reviewer} {!!p.reviewed && <TimeAgo at={p.reviewed}/>}</span>
         </li>
       })}

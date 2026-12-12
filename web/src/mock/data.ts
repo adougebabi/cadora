@@ -280,7 +280,7 @@ export const spaces: Space[] = [
 export const inbox: InboxItem[] = [
   { id: 'decision:T-49', kind: 'decision', projectId: 'cadora', taskId: 'T-49', title: 'T-49 已达运行上限', detail: '查看任务后决定是否继续运行', at: min(1), actions: [{ id: 'view', label: '查看任务' }] },
   {
-    id: 'knowledge:KP-3', kind: 'knowledge', projectId: 'cc', proposalId: 'KP-3', title: 'PM提议新规则：不要用系统弹窗',
+    id: 'knowledge:KP-21', kind: 'knowledge', projectId: 'cc', proposalId: 'KP-21', title: 'PM提议新规则：不要用系统弹窗',
     detail: '你说以后都不要用系统弹窗，写成规则后每次派工都会带上', at: min(40),
     actions: [{ id: 'reject', label: '不要' }, { id: 'view', label: '看内容' }, { id: 'approve', label: '写入', primary: true }],
   },
@@ -446,10 +446,10 @@ export const knowledge: Record<string, KnowledgeView> = {
         body: 'T-12 打回过一次：设置页的按钮文案太长，在 375px 宽下换行了。以后按钮文案不超过四个字。' },
     ],
     proposals: [
-      { id: 'KP-3', projectId: 'cc', path: '.cadora/rules/no-alert.md', title: '不要用系统弹窗', kind: '规则', source: 'pm', state: 'open', created: min(40),
+      { id: 'KP-21', projectId: 'cc', path: '.cadora/rules/no-alert.md', title: '不要用系统弹窗', kind: '规则', source: 'pm', state: 'open', originTaskId: 'T-18', created: min(40),
         reason: '你说以后都不要用系统弹窗，写成规则后每次派工都会带上',
         content: '# 不要用系统弹窗\n\n他在对话里说：「以后都不要用 alert 和 confirm 弹窗」。提示一律用页面内的提示条，确认用底部弹出的面板。\n' },
-      { id: 'KP-2', projectId: 'cc', path: '.cadora/design/t-22.md', title: '设计规范更新（收藏功能）', kind: '设计规范', source: 'design', state: 'approved', taskId: 'T-24', created: min(180),
+      { id: 'KP-20', projectId: 'cc', path: '.cadora/design/t-22.md', title: '设计规范更新（收藏功能）', kind: '设计规范', source: 'design', state: 'approved', taskId: 'T-24', originTaskId: 'T-22', reviewer: '你', reviewed: min(170), created: min(180),
         reason: '设计 bot 在 T-22 定下的新规范', content: '# 设计规范更新（收藏功能）\n\n- 长按消息出现操作菜单\n' },
     ],
   },
