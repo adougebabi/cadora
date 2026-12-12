@@ -10,20 +10,17 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"maps"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"cadora/internal/engine"
-	"cadora/internal/processes"
 	"cadora/internal/store"
 )
 
@@ -36,8 +33,9 @@ type Config struct {
 	Slots   int      `json:"slots"`
 	Labels  []string `json:"labels"`
 	// NoAutoUpdate: keep this program when the control plane offers a newer one (also --no-auto-update).
-	NoAutoUpdate         bool   `json:"noAutoUpdate,omitempty"`
-	DependencyCacheBytes *int64 `json:"dependencyCacheBytes,omitempty"`
+	NoAutoUpdate          bool   `json:"noAutoUpdate,omitempty"`
+	PatrolIntervalSeconds int    `json:"patrolIntervalSeconds,omitempty"`
+	DependencyCacheBytes  *int64 `json:"dependencyCacheBytes,omitempty"`
 }
 
 func configPath(dir string) string { return filepath.Join(dir, "space", "config.json") }
@@ -166,7 +164,6 @@ type Node struct {
 	cacheDirty bool
 
 	// housekeeping of worktrees and the disk figures reported in hello
-	housekeeping             bool
 	workOffset, branchOffset int
 	workBytes, repoBytes     int64
 	measured                 time.Time
@@ -282,13 +279,8 @@ func (n *Node) detectWithDisk() store.Detected {
 
 func (n *Node) hello(ctx context.Context) error {
 	var out store.HelloReply
-	pending := processes.Pending(n.Dir)
 	hello := map[string]any{
 		"version": n.Version, "detected": n.detectWithDisk(), "running": n.runningIDs(),
-		"work": n.workDirs(), "branchTasks": n.branchTasks(ctx),
-	}
-	if len(pending) > 0 {
-		hello["processTasks"] = slices.Collect(maps.Keys(pending))
 	}
 	code, err := n.call(ctx, "POST", "/hello", hello, &out)
 	if code == http.StatusUnauthorized {
@@ -323,12 +315,6 @@ func (n *Node) hello(ctx context.Context) error {
 	for _, w := range out.Checks {
 		go n.checkProject(ctx, w)
 	}
-	n.wg.Add(1) // Run waits for it, so nothing is still deleting once the node has stopped
-	go func() {
-		defer n.wg.Done()
-		pending.Reap(out.ProcessStates)
-		n.housekeep(ctx, out.Cleanup)
-	}()
 	return nil
 }
 
@@ -376,6 +362,7 @@ func (n *Node) Run(ctx context.Context) error {
 	n.Log.Printf("space %s connected to %s (%d slot(s))", n.Cfg.SpaceID, n.Cfg.Server, n.Slots())
 	n.ensureWorkers()
 	wg := &n.wg
+	wg.Go(func() { n.patrolLoop(ctx) })
 	tick := time.NewTicker(HelloEvery)
 	defer tick.Stop()
 	updateTick := time.NewTicker(UpdateCheckEvery) // while an update waits, notice soon that the runs finished

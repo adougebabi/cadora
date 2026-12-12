@@ -197,6 +197,10 @@ func (n *cleanupPass) trimDependencies(periodic bool) {
 		if total <= limit {
 			break
 		}
+		if n.eligibleCaches != nil && !n.eligibleCaches[item.task] {
+			n.Log.Printf("cleanup skip task=%s path=%q reason=protected-or-unverified", item.task, item.path)
+			continue
+		}
 		if item.size == 0 {
 			continue
 		}
@@ -207,11 +211,13 @@ func (n *cleanupPass) trimDependencies(periodic bool) {
 		n.mu.Lock()
 		busy := n.cacheUsers[item.path] > 0
 		n.mu.Unlock()
-		if !busy && realDir(root) && realDir(item.path) {
+		if busy {
+			n.Log.Printf("cleanup skip task=%s path=%q reason=busy", item.task, item.path)
+		} else if realDir(root) && realDir(item.path) {
 			task, used, err := dependencyOwner(item.path)
 			if err == nil && task == item.task && used.Equal(item.used) {
 				reason := fmt.Sprintf("dependency-lru total_bytes=%d limit_bytes=%d", total, limit)
-				if err := n.removeTree(task, item.path, reason, item.size); err != nil {
+				if err := n.removeTree(task, item.path, reason, item.size, true); err != nil {
 					n.Log.Printf("clean dependency cache: %v", err)
 				} else {
 					total -= item.size
