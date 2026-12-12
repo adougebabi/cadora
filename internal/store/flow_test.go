@@ -330,7 +330,8 @@ func TestGroupReplyCards(t *testing.T) {
 }
 
 // A dev run that changed nothing (no branch on the origin) must not go on to a verify that can only
-// fail on the missing branch; it stops for the person, and retry reruns dev, not verify.
+// fail on the missing branch. It stays in development (no decision): the dev bot says why in the group
+// and @s the person, and retry reruns dev with the check's result.
 func TestDevWithoutChangesStopsInsteadOfVerifying(t *testing.T) {
 	s, _, sp, _ := spaceSetup(t)
 	s.AssignSpace("demo", sp)
@@ -340,22 +341,89 @@ func TestDevWithoutChangesStopsInsteadOfVerifying(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := s.Task(task.ID)
-	if got.State != "parked" || !strings.Contains(got.ParkedReason, "没有改任何代码") {
+	if got.State != "developing" || !strings.Contains(got.ParkedReason, "完成前检查没通过") {
 		t.Fatalf("task: %s %q", got.State, got.ParkedReason)
 	}
 	if next, _ := s.NextRun(sp); next != nil {
 		t.Fatalf("nothing should be queued, got %+v", next)
 	}
-	ds, _ := s.Decisions("open")
-	if len(ds) != 1 || ds[0].Kind != "no_changes" {
-		t.Fatalf("decisions = %+v", ds)
+	if ds, _ := s.Decisions("open"); len(ds) != 0 {
+		t.Fatalf("no decision expected: %+v", ds)
 	}
-	if _, err := s.Decide(ds[0].ID, "retry"); err != nil {
+	if _, err := s.TaskAction(task.ID, "retry"); err != nil {
 		t.Fatal(err)
 	}
 	next, _ := s.NextRun(sp)
-	if next == nil || next.Kind != "dev" || !strings.Contains(next.Brief, "没有任何代码改动") {
+	if next == nil || next.Kind != "dev" || !strings.Contains(next.Brief, "完成前检查没通过") {
 		t.Fatalf("retry must rerun dev with the note: %+v", next)
+	}
+}
+
+// C2 + C5: the space reports a failed completion check after its automatic push. The task stays in
+// development, nothing is queued, no decision is opened; the check's conclusion is the run summary and
+// the dev bot says why in the group, in the first person, addressed to the person.
+func TestDevGateFailureKeepsTaskInDevelopment(t *testing.T) {
+	s, _, sp, _ := spaceSetup(t)
+	s.AssignSpace("demo", sp)
+	task, _ := s.CreateTask("demo", store.NewTask{Title: "Fix", Bot: "demo-dev-1"})
+	dev, _ := s.NextRun(sp)
+	g := store.DevGate{Branch: "cadora/T-1", Target: "main", BranchOnRemote: true, RemoteSHA: "abc1234", HeadSHA: "abc1234", Remedied: true, PushError: "! [rejected] (non-fast-forward)"}
+	g.Evaluate()
+	g.First = g.Reasons
+	summary := "完成前检查没通过：" + g.Conclusion()
+	if err := s.FinishRun(sp, dev.RunID, store.RunResult{Outcome: "failed", Summary: summary, Gate: &g}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Task(task.ID)
+	if got.State != "developing" || !strings.Contains(got.ParkedReason, "推送被拒") {
+		t.Fatalf("task: %s %q", got.State, got.ParkedReason)
+	}
+	if next, _ := s.NextRun(sp); next != nil {
+		t.Fatalf("nothing should be queued, got %+v", next)
+	}
+	if ds, _ := s.Decisions("open"); len(ds) != 0 {
+		t.Fatalf("no decision expected: %+v", ds)
+	}
+	runs, _ := s.Runs(task.ID)
+	if len(runs) == 0 || !strings.Contains(runs[0].Summary, "相对 main 没有新 commit") {
+		t.Fatalf("run record: %+v", runs)
+	}
+	msgs, _ := s.Messages("group:demo")
+	var said bool
+	for _, m := range msgs {
+		text, _ := m.Body["text"].(string)
+		if m.Author == "bot:demo-dev-1" && m.Body["to"] == "user" && m.Body["taskId"] == task.ID && strings.HasPrefix(text, "我") && strings.Contains(text, "推送被拒") {
+			said = true
+		}
+	}
+	if !said {
+		t.Fatalf("the dev bot must say why in the group: %+v", msgs)
+	}
+}
+
+// C6: verify's recheck finds no branch or no commit of its own: straight back to dev, no decision.
+func TestVerifyRecheckSendsBackToDev(t *testing.T) {
+	for _, r := range []store.RunResult{
+		{Outcome: "failed", Summary: "验收前复核：任务分支 cadora/T-1 在远端不存在，退回开发", NoBranch: true},
+		{Outcome: "failed", Summary: "验收前复核：任务分支 cadora/T-1 相对 main 没有新 commit，退回开发", NoCommits: true},
+	} {
+		s, _, sp, _ := spaceSetup(t)
+		s.AssignSpace("demo", sp)
+		task, _ := s.CreateTask("demo", store.NewTask{Title: "Fix", Bot: "demo-dev-1"})
+		ver := devToVerify(t, s, sp, task.ID)
+		if err := s.FinishRun(sp, ver.RunID, r); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := s.Task(task.ID); got.State != "ready" {
+			t.Fatalf("state %s", got.State)
+		}
+		if ds, _ := s.Decisions("open"); len(ds) != 0 {
+			t.Fatalf("no decision expected: %+v", ds)
+		}
+		next, _ := s.NextRun(sp)
+		if next == nil || next.Kind != "dev" || !strings.Contains(next.Brief, "验收前复核") {
+			t.Fatalf("must go back to dev: %+v", next)
+		}
 	}
 }
 

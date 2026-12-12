@@ -597,9 +597,21 @@ func (n *Node) markBaseline(ctx context.Context, spec store.RunSpec, r *Recipe, 
 func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) store.RunResult {
 	rep.activity("准备验收")
 	work, base, err := n.prepare(ctx, spec, rep, true)
-	if err != nil {
-		return store.RunResult{Outcome: "failed", Summary: "准备验收失败：" + err.Error(), NoBranch: errors.Is(err, errNoBranch)}
+	if errors.Is(err, errNoBranch) {
+		// Recheck before verifying (rule dev-output-gate): nothing to verify, back to dev.
+		msg := fmt.Sprintf("验收前复核：任务分支 %s 在远端不存在，退回开发", spec.Repo.Branch)
+		rep.log(msg)
+		return store.RunResult{Outcome: "failed", Summary: msg, NoBranch: true}
 	}
+	if err != nil {
+		return store.RunResult{Outcome: "failed", Summary: "准备验收失败：" + err.Error()}
+	}
+	if n := countLines(gitOr(ctx, work, "rev-list", "--no-merges", "origin/"+spec.Repo.Target+".."+base)); n == 0 {
+		msg := fmt.Sprintf("验收前复核：任务分支 %s（%s）相对 %s 没有新 commit，退回开发", spec.Repo.Branch, base[:min(7, len(base))], spec.Repo.Target)
+		rep.log(msg)
+		return store.RunResult{Outcome: "failed", Summary: msg, NoCommits: true, HeadSHA: base}
+	}
+	rep.log(fmt.Sprintf("验收前复核通过：%s 最新 commit %s", spec.Repo.Branch, base[:min(7, len(base))]))
 	recipe, ok, err := loadRecipe(ctx, work, spec.Repo.Target)
 	if err != nil {
 		return store.RunResult{Outcome: "failed", Summary: err.Error()}

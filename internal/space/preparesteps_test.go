@@ -19,6 +19,8 @@ type prepareFixture struct {
 	t      *testing.T
 	origin string
 	n      *Node
+	// engine: the fake engine's shell command; empty runs the default one, which changes a file.
+	engine string
 }
 
 func newPrepareFixture(t *testing.T) *prepareFixture {
@@ -58,12 +60,13 @@ func (f *prepareFixture) commit(files map[string]string) {
 	f.sh(f.origin, "git add -A && git commit -qm change")
 }
 
-// run does a whole dev run of task T-1 with an engine that prints a line; it returns the result and the run log.
+// run does a whole dev run of task T-1 with an engine that prints a line and changes a file (so the
+// completion check passes); it returns the result and the run log.
 func (f *prepareFixture) run(id string) (store.RunResult, string, string) {
 	f.t.Helper()
 	spec := store.RunSpec{RunID: id, TaskID: "T-1", Kind: "dev", Brief: "do it",
 		Repo:   store.RepoSpec{URL: f.origin, Target: "main", Branch: "cadora/T-1"},
-		Engine: store.EngineSpec{Key: "fake", MaxMinutes: 5, Custom: &engine.CustomDef{Key: "fake", Binary: "sh", Command: "echo ENGINE-OUTPUT; ls node_modules 2>/dev/null | head -1"}}}
+		Engine: store.EngineSpec{Key: "fake", MaxMinutes: 5, Custom: &engine.CustomDef{Key: "fake", Binary: "sh", Command: firstNonEmptyStr(f.engine, "echo ENGINE-OUTPUT; ls node_modules 2>/dev/null | head -1; date +%s%N >> engine-out.txt")}}}
 	rep := newReporter(f.n, id, nil)
 	f.n.mu.Lock()
 	f.n.running[id] = func() {}
@@ -87,6 +90,7 @@ func TestPrepareSteps(t *testing.T) {
 	if res.Outcome != "succeeded" || strings.Contains(out, "准备步骤") {
 		t.Fatalf("without prepare.yaml: %+v\n%s", res, out)
 	}
+	f.sh(f.origin, "git branch -D cadora/T-1") // R-1 pushed its change; start R-2 over from main
 
 	// C1: steps run in order in the working directory, before the engine, with the declared env.
 	f.commit(map[string]string{
