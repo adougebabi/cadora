@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { AtSign, Paperclip, SendHorizontal, Settings, Wrench, Zap, TriangleAlert, AlertCircle, ArrowDown, ArrowUp, Check, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, CornerDownRight, FileCheck2, FileText, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, X, XCircle } from 'lucide-react'
+import { Paperclip, SendHorizontal, Settings, Wrench, TriangleAlert, AlertCircle, ArrowDown, ArrowUp, Check, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, FileCheck2, FileText, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Pill, TimeAgo } from '@/components/common'
@@ -767,16 +767,13 @@ export function ActivityBar({ bots, onTaskClick }: { bots: Bot[]; onTaskClick?: 
 
 /**
  * One outer frame (U-43): images waiting to be sent and the inline notice sit inside it right above the textarea
- * (design t-13); the toolbar below holds the image picker, @ and send. Paste, drop and the picker share one path.
+ * (design t-13); the toolbar below holds the image picker and send. Paste, drop and the picker share one path.
  */
-export function Composer({ conversationId, placeholder, bots, top, retryId, onSent }: { onSent?: () => void; retryId?: string; conversationId: string; placeholder: string; bots?: Bot[]; top?: ReactNode }) {
+export function Composer({ conversationId, placeholder, top, onSent }: { onSent?: () => void; conversationId: string; placeholder: string; top?: ReactNode }) {
   const { t } = useTranslation()
   const draft = useUi((s) => s.drafts[conversationId] ?? '')
   const setDraft = useUi((s) => s.setDraft)
-  const [to, setTo] = useState<string | undefined>()
-  const [picking, setPicking] = useState(false)
   const send = useSend()
-  const target = bots?.find((b) => to === 'pm' ? b.role === 'pm' : b.id === to)
   const pending = useAttachments((s) => s.byConv[conversationId] ?? EMPTY_PENDING)
   const hasNotice = useAttachments((s) => !!s.notice[conversationId])
   const waiting = useAttachments((s) => !!s.sendWhenReady[conversationId])
@@ -793,7 +790,7 @@ export function Composer({ conversationId, placeholder, bots, top, retryId, onSe
     setDraft(conversationId, '')
     st.clear(conversationId)
     st.setNotice(conversationId, null)
-    send({ conversationId, text, to, images })
+    send({ conversationId, text, images })
     onSent?.()
   }
   const blockedByFailed = () =>
@@ -815,38 +812,12 @@ export function Composer({ conversationId, placeholder, bots, top, retryId, onSe
   }, [waiting, pending])
 
   const group = conversationId.startsWith('group:')
-  const dev = bots?.find(b => b.role === 'dev' && b.enabled)
-  const pm = bots?.find(b => b.role === 'pm')
-  const quickDraft = (text: string, botId?: string) => {
-    setTo(botId)
-    setDraft(conversationId, draft ? draft + '\n' + text : text)
-    focusInput()
-  }
-  const mentionable = bots?.filter((b) => b.role !== 'pm') ?? []
   // Phones: the keyboard's return key makes a new line, the button sends (ui-spec F-06).
   const coarse = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches
   const canSend = (draft.trim() !== '' || pending.length > 0) && !waiting
   return (
     <div className="pb-safe sticky bottom-0 z-10 bg-background/95 backdrop-blur">
       {top}
-      {picking && mentionable.length > 0 && (
-        <ul className="flex gap-2 overflow-x-auto border-t px-3 py-2 no-scrollbar lg:px-6" aria-label={t('chat.mentionPick')}>
-          {mentionable.map((b) => (
-            <li key={b.id}>
-              <button
-                onClick={() => {
-                  setTo(b.id)
-                  setPicking(false)
-                }}
-                className="flex h-11 shrink-0 items-center gap-2 rounded-full border bg-card pr-3 pl-1.5 text-[13px] hover:bg-accent"
-              >
-                <BotAvatar role={b.role} seed={b.avatar.seed} shape={b.avatar.shape} mood={moodOf(b)} size={30} />
-                {b.name}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
       <form
         className={cn('p-2 lg:px-5 lg:pb-3', !group && 'border-t')}
         onSubmit={(e) => {
@@ -854,17 +825,6 @@ export function Composer({ conversationId, placeholder, bots, top, retryId, onSe
           submit()
         }}
       >
-        {target && (
-          <div className="flex items-center gap-2 px-1 pb-2 text-[13px]">
-            <CornerDownRight className="size-4 text-muted-foreground" />
-            <span>
-              {t('chat.toBot')} <span className="font-medium text-primary">@{target.name}</span>
-            </span>
-            <button type="button" onClick={() => setTo(undefined)} aria-label={t('chat.clearMention')} className="ml-auto flex size-8 items-center justify-center rounded-full hover:bg-accent">
-              <X className="size-4" />
-            </button>
-          </div>
-        )}
         <div data-testid="composer-frame" className="rounded-2xl border bg-card p-2 transition-shadow focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
           <AttachTray conversationId={conversationId} onFocusInput={focusInput} />
           <AttachNoticeBar conversationId={conversationId} onFocusInput={focusInput} />
@@ -893,29 +853,20 @@ export function Composer({ conversationId, placeholder, bots, top, retryId, onSe
               e.preventDefault()
               addImageFiles(conversationId, files)
             }}
-            placeholder={target ? t('chat.placeholderBot', { name: target.name }) : placeholder}
+            placeholder={placeholder}
             aria-label={placeholder}
             aria-invalid={hasNotice || undefined}
             aria-describedby={hasNotice ? `composer-hint-${conversationId} attach-notice-${conversationId}` : `composer-hint-${conversationId}`}
             className="block max-h-40 min-h-10 w-full resize-none border-0 bg-transparent px-2 py-1.5 leading-normal outline-none [field-sizing:content] placeholder:text-muted-foreground"
           />
-          <div className={cn('flex items-center gap-1', group && 'flex-wrap gap-1.5 [&_button]:text-xs [&_button]:max-w-full max-sm:[&_button:not([aria-label])]:px-1.5 max-sm:[&_button]:gap-1 [@media(pointer:coarse)]:[&_button]:min-h-11')}>
-            {group && <>
-              <Button type="button" variant="outline" onClick={() => fileRef.current?.click()}><Paperclip />添加附件</Button>
-              <Button type="button" variant="outline" onClick={() => { setTo('pm'); focusInput() }}><AtSign />指派 <span className="truncate">{pm?.name ?? 'PM Bot'}</span></Button>
-              {dev && <Button type="button" variant="outline" onClick={() => { setTo(dev.id); focusInput() }}><AtSign />指派 <span className="truncate">{dev.name}</span></Button>}
-              {bots?.some(b => b.role === 'verify') && <Button type="button" variant="outline" onClick={() => quickDraft('请运行验收测试', bots.find(b => b.role === 'verify')?.id)}><Zap />触发测试</Button>}
-              {retryId && <Button type="button" variant="outline" onClick={() => quickDraft('请重新运行 ' + retryId, dev?.id)}><RotateCw />重新运行 {retryId}</Button>}
-            </>}
-            {!group && <Button type="button" variant="ghost" size="icon" aria-label={t('chat.addImage')} title={t('chat.addImage')} onClick={() => fileRef.current?.click()} className="text-muted-foreground [@media(pointer:coarse)]:size-11">
-              <ImagePlus className="size-5" />
-            </Button>}
-            {group && mentionable.length > 0 && (
-              <Button type="button" variant="outline" aria-expanded={picking} onClick={() => setPicking((v) => !v)}><AtSign />提及其他成员</Button>
-            )}
-            {!group && mentionable.length > 0 && (
-              <Button type="button" variant="ghost" size="icon" aria-label={t('chat.mention')} aria-expanded={picking} onClick={() => setPicking((v) => !v)} className="text-[17px] font-semibold text-muted-foreground [@media(pointer:coarse)]:size-11">
-                @
+          <div className="flex items-center gap-1">
+            {group ? (
+              <Button type="button" variant="outline" className="text-xs [@media(pointer:coarse)]:min-h-11" onClick={() => fileRef.current?.click()}>
+                <Paperclip />添加附件
+              </Button>
+            ) : (
+              <Button type="button" variant="ghost" size="icon" aria-label={t('chat.addImage')} title={t('chat.addImage')} onClick={() => fileRef.current?.click()} className="text-muted-foreground [@media(pointer:coarse)]:size-11">
+                <ImagePlus className="size-5" />
               </Button>
             )}
             {pending.length > 0 && (
