@@ -5,8 +5,11 @@ import { toast } from 'sonner'
 import { ErrorState } from '@/components/common'
 import { ChunkError, loadRoute, recoverChunk } from '@/lib/chunk-recovery'
 
-function lazyRouteComponent(importer: () => Promise<{ default: ComponentType }>) {
-  return lazy(() => loadRoute(importer, () => toast('连接中断，正在重连…', { id: 'route-offline' })))
+function lazyRouteComponent<T extends Record<TKey, ComponentType>, TKey extends string = 'default'>(
+  importer: () => Promise<T>,
+  exportName?: TKey,
+) {
+  return lazy(() => loadRoute(importer, () => toast('连接中断，正在重连…', { id: 'route-offline' })), exportName)
 }
 
 // Hash history: the demo is served as static files, so deep links must not need server rewrites.
