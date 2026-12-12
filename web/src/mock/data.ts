@@ -1,3 +1,4 @@
+import { projectKnowledge } from './knowledge.ts'
 // Demo scenario: companion-chat is busy, ael is quiet. Every state the UI must show appears at least once.
 import type { Bot, InboxItem, Message, Project, Run, Space, Task, KnowledgeView } from '../lib/types.ts'
 
@@ -425,6 +426,7 @@ header{position:sticky;top:0;background:var(--card);border-bottom:1px solid var(
 </body></html>`
 
 export const knowledge: Record<string, KnowledgeView> = {
+  cadora: projectKnowledge,
   cc: {
     sha: '8f3c2a1d', at: min(6), issues: [],
     docs: [

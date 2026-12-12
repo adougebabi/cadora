@@ -27,3 +27,14 @@ export const detailTasks: Task[] = [{
     { id: 'C4', text: '当调整任务顺序后刷新时，应保留新顺序。', status: 'fail' },
   ],
 }]
+
+for (const [id, title] of [
+  ['T-102', '空间资源清理加归属检查和清理日志'],
+  ['T-78', '群聊动态改成谁做事谁说话'],
+  ['T-41', '看板支持拖动排序与置顶'],
+  ['T-45', '聊天内卡片视觉整理'],
+  ['T-61', '大框架改版先出原型'],
+]) {
+  detailTasks.push({ id, title, projectId: 'cadora', state: 'done', kind: 'dev',
+    updatedAt: Date.now() - 24 * 3600000, criteria: [], deps: [], flags: [], reworkCount: 0 })
+}
