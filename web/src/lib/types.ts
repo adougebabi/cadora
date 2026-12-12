@@ -647,8 +647,11 @@ export interface KnowledgeDoc {
 }
 
 export interface Proposal {
+  /** When and by whom it left "open"; absent on records from before this was kept. */
   reviewed?: number
   reviewer?: string
+  /** The task the proposal came out of (taskId becomes the task that writes it once approved). */
+  originTaskId?: string
   category?: KnowledgeDoc['category']
   section?: string
   id: string
