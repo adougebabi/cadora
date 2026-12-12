@@ -48,7 +48,7 @@ function SheetContent({
 }) {
   return (
     <SheetPortal>
-      <SheetOverlay />
+      <SheetOverlay className={side === "left" ? "bg-black/35 supports-backdrop-filter:backdrop-blur-none" : undefined} />
       <SheetPrimitive.Popup
         data-slot="sheet-content"
         data-side={side}

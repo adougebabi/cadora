@@ -61,8 +61,10 @@ async function check(width, root, before = false) {
     }
     if (width < 1024) {
       await page.goto(origin + '/#/')
+      await page.getByRole('button', { name: '项目导航' }).click()
       await expect(badge).toContainText('4 运行中')
       await capture('projects')
+      await page.keyboard.press('Escape')
     }
     await page.goto(origin + '/#/p/cc/group?tab=board')
     await expect(count).toHaveText('4')
@@ -84,7 +86,8 @@ async function check(width, root, before = false) {
         await expect.poll(() => polls).toBe(next)
         await expect(count).toHaveText(String(n))
         await expect(page.locator('[data-lane-list="doing"] > li[data-task-id]')).toHaveCount(n)
-        await expect(badge).toContainText(n + ' 运行中')
+        if (n) await expect(badge).toContainText(n + ' 运行中')
+        else await expect(badge).not.toContainText('运行中')
         expect(polls).toBe(next)
       }
       await capture('idle')

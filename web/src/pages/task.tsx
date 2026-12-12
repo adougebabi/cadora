@@ -1,3 +1,4 @@
+import { NavigationMenu } from '@/components/layout/menu'
 import { InlineMarkdown } from '@/components/chat/markdown'
 import { ResetButton } from '@/components/engine-limit'
 import { useState } from 'react'
@@ -70,6 +71,7 @@ function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; latest?: 
   return (
     <header className="flex flex-wrap items-center justify-between gap-x-3 border-b bg-card px-3 pb-2 @2xl:py-2 @2xl:px-5 @5xl:px-6">
       <div className="flex items-center gap-3 text-[15px]">
+        <NavigationMenu />
         <Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }} className="inline-flex min-h-11 items-center gap-2 rounded-md text-muted-foreground hover:text-foreground focus-visible:ring-2">
           <ArrowLeft className="size-4" />任务列表
         </Link>

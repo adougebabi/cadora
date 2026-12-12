@@ -1,26 +1,21 @@
-import { useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams, useRouterState } from '@tanstack/react-router'
 import { Group, Panel, Separator } from 'react-resizable-panels'
-import { Boxes, Clock, ChevronDown, ChevronRight, CircleAlert, PanelLeft, Plus, Search, SlidersHorizontal, Zap, Inbox, MessageCircle, Server, Settings, TriangleAlert } from 'lucide-react'
-import { queueText } from '@/lib/queue'
+import { BookOpen, Boxes, ChevronDown, ChevronRight, Columns3, MessageCircle, PanelLeft, Plus, RotateCw, Search, Server, Settings, SlidersHorizontal, TriangleAlert, X } from 'lucide-react'
+import { NavigationProvider } from './menu'
+import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { Pill, EmptyState, ListSkeleton, ErrorState, TimeAgo } from '@/components/common'
+import { EmptyState, ListSkeleton, ErrorState } from '@/components/common'
 import { BotSheet, MemberSheet } from '@/components/bot'
 import { useMe, useAllBots, useConversations, useProjects, useProjectActivity } from '@/lib/queries'
 import { OverviewContext, useOverview } from '@/lib/overview'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Input } from '@/components/ui/input'
 import { BotAvatar, InboxAvatar, MemberAvatar, TeamAvatar } from '@/components/bot/avatar'
 import { useIsDesktop } from '@/lib/use-desktop'
-
-const tabs = [
-  { to: '/', key: 'chats', icon: MessageCircle },
-  { to: '/inbox', key: 'inbox', icon: Inbox },
-  { to: '/spaces', key: 'spaces', icon: Server },
-  { to: '/settings', key: 'settings', icon: Settings },
-] as const
 
 export function AppShell({ children }: { children: ReactNode }) {
   const path = useRouterState({ select: (s) => s.location.pathname })
@@ -32,7 +27,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const query = useOverview(projectId)
   return (
     <OverviewContext.Provider value={{ projectId, waitingForProject: needsGlobalSegments && projects.isPending, query }}>
-      <ShellLayout path={path}>
+      <ShellLayout>
         <OverviewNotice failed={!!projectId && !!query.data?.failures} />
         {children}
       </ShellLayout>
@@ -57,160 +52,210 @@ function OverviewNotice({ failed }: { failed: boolean }) {
   )
 }
 
-function ShellLayout({ path, children }: { path: string; children: ReactNode }) {
-  const [collapsed, setCollapsed] = useState(false)
-  const desktop = useIsDesktop()
-  const topLevel = tabs.some((t) => t.to === path)
+const preference = 'cadora.sidebar.collapsed'
 
-  if (desktop) {
-    return (
-      <Group orientation="horizontal" className="h-dvh">
-        {!collapsed && <Panel defaultSize={310} minSize={284} maxSize={400}>
-          <ConversationList onToggle={() => setCollapsed(true)} />
-        </Panel>}
-        {!collapsed && <Separator className="w-1 hover:bg-ring/40 focus-visible:bg-ring/60" />}
-        <Panel className="min-w-0">
-          <main className="flex h-dvh overflow-hidden bg-sidebar">
-            {collapsed && <Button size="icon-touch" variant="ghost" aria-label="展开项目导航" onClick={() => setCollapsed(false)}><PanelLeft /></Button>}
-            <div className="min-w-0 flex-1 overflow-y-auto bg-background">{children}</div>
-          </main>
-        </Panel>
-        <BotSheet />
-        <MemberSheet />
-      </Group>
-    )
+function ShellLayout({ children }: { children: ReactNode }) {
+  const desktop = useIsDesktop('(min-width: 769px)')
+  const drawerTitle = useRef<HTMLHeadingElement>(null)
+  const [drawer, setDrawer] = useState(false)
+  const [collapsed, setCollapsed] = useState(() => {
+    try { return localStorage.getItem(preference) === 'true' } catch { return false }
+  })
+  function resize(value: boolean) {
+    setCollapsed(value)
+    try { localStorage.setItem(preference, String(value)) } catch { /* Private browsing */ }
   }
+  const pid = useParams({ strict: false, select: params => params.pid })
+  const [recent, setRecent] = useState(pid)
+  if (pid && pid !== recent) setRecent(pid)
+  if (desktop && drawer) setDrawer(false)
 
-  return (
-    <div className="min-h-svh">
-      <main className={cn(topLevel && path !== '/' && 'pb-20')}>{children}</main>
-      {topLevel && <TabBar path={path} />}
-      <BotSheet />
-      <MemberSheet />
-    </div>
-  )
+  useEffect(() => {
+    if (!drawer) return
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+    if (!meta) return
+    const previous = meta.content
+    meta.content = getComputedStyle(document.documentElement).getPropertyValue('--sidebar').trim()
+    return () => { meta.content = previous }
+  }, [drawer])
+
+  const search = useCallback(() => {
+    if (desktop) resize(false)
+    else setDrawer(true)
+    requestAnimationFrame(() => document.getElementById('project-search')?.focus())
+  }, [desktop])
+
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (event.repeat || event.isComposing || event.shiftKey || document.querySelector('[role=dialog]')) return
+      const key = event.key.toLowerCase()
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && key === 'k') {
+        event.preventDefault()
+        search()
+      } else if (desktop && event.altKey && !event.ctrlKey && !event.metaKey) {
+        const code = event.code.replace('Digit', '')
+        const target = Array.from(document.querySelectorAll<HTMLElement>('.rail-sidebar [data-key]')).find(el => el.dataset.key === code)
+        if (target) {
+          event.preventDefault()
+          target.click()
+        }
+      }
+    }
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  }, [desktop, search])
+
+  const nav = <ConversationList current={pid ?? recent} compact={desktop && collapsed} mobile={!desktop}
+    onSearch={search} onToggle={() => desktop ? resize(!collapsed) : setDrawer(false)}
+    onNavigate={() => setDrawer(false)} />
+
+  return <>
+    {desktop ? (
+      <div className="flex h-dvh bg-sidebar">
+        {collapsed && nav}
+        <Group orientation="horizontal" className="min-w-0 flex-1">
+          {!collapsed && <Panel defaultSize={316} minSize={300} maxSize={400}>{nav}</Panel>}
+          {!collapsed && <Separator className="w-1 hover:bg-ring/40 focus-visible:bg-ring/60" />}
+          <Panel id="content" className="min-w-0">
+            <main className="h-dvh min-w-0 overflow-y-auto bg-background">{children}</main>
+          </Panel>
+        </Group>
+      </div>
+    ) : (
+      <NavigationProvider open={() => setDrawer(true)}>
+        <main className="min-h-svh">{children}</main>
+        <Sheet open={drawer} onOpenChange={setDrawer}>
+          <SheetContent initialFocus={drawerTitle} side="left" showCloseButton={false} className="w-[min(330px,88vw)]! gap-0 bg-sidebar data-starting-style:-translate-x-full! data-ending-style:-translate-x-full! motion-reduce:transition-none">
+            <SheetTitle ref={drawerTitle} tabIndex={-1} className="sr-only">项目导航</SheetTitle>
+            {nav}
+          </SheetContent>
+        </Sheet>
+      </NavigationProvider>
+    )}
+    <BotSheet />
+    <MemberSheet />
+  </>
 }
 
-function TabBar({ path }: { path: string }) {
-  const { t } = useTranslation()
-  return (
-    <nav aria-label="主导航" className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 backdrop-blur">
-      <ul className="grid grid-cols-4">
-        {tabs.map(({ to, key, icon: Icon }) => {
-          const active = path === to
-          return (
-            <li key={to}>
-              <Link to={to} className={cn('flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] outline-none focus-visible:bg-accent', active ? 'text-primary' : 'text-muted-foreground')} aria-current={active ? 'page' : undefined}>
-                <Icon className="size-[22px]" strokeWidth={active ? 2.25 : 1.75} />
-                {t(`nav.${key}`)}
-              </Link>
-            </li>
-          )
-        })}
-      </ul>
-    </nav>
-  )
+type NavigationProps = {
+  current?: string
+  compact: boolean
+  mobile: boolean
+  onSearch: () => void
+  onToggle: () => void
+  onNavigate: () => void
 }
 
-function SearchBox({ id, label, value, onChange }: { id: string; label: string; value: string; onChange: (value: string) => void }) {
-  return (
-    <div className="rail-search">
-      <Search aria-hidden />
-      <Input id={id} aria-label={label} placeholder={label + '…'} type="search" value={value} onChange={(event) => onChange(event.target.value)} />
-    </div>
-  )
-}
-
-
-export function ConversationList({ onToggle }: { onToggle?: () => void }) {
+function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavigate }: NavigationProps) {
   const [query, setQuery] = useState('')
   const [onlyActive, setOnlyActive] = useState(false)
   const [expandedById, setExpanded] = useState<Record<string, boolean>>({})
   const conversations = useConversations()
-  const activity = useProjectActivity(conversations.data?.flatMap(c => c.kind === 'group' && c.projectId ? [c.projectId] : []) ?? [])
+  const groups = conversations.data?.filter(c => c.kind === 'group' && c.projectId) ?? []
+  const activity = useProjectActivity(groups.map(c => c.projectId!))
   const bots = useAllBots().data?.filter(b => !b.deleted) ?? []
   const user = useMe().data?.user ?? ''
-  const path = useRouterState({ select: s => s.location.pathname })
-  if (conversations.isPending) return <ListSkeleton rows={5} />
-  if (conversations.isError) return <ErrorState onRetry={() => conversations.refetch()} />
-  const inbox = conversations.data.find(c => c.kind === 'inbox')
-  const projects = conversations.data.flatMap(group => {
-    const id = group.projectId
-    if (!id || group.kind !== 'group') return []
-    const pm = conversations.data.find(c => c.projectId === id && c.kind === 'pm')
-    const team = bots.filter(b => b.projectId === id)
-    const { running, queued } = activity.get(id) ?? {}
-    const blocked = team.filter(b => b.status === 'stuck').length
-    const name = group.title
-    const matches = [name, pm?.preview, group.preview, ...team.map(b => b.name)].join(' ').toLowerCase().includes(query.trim().toLowerCase())
-    if (!matches || (onlyActive && !running)) return []
-    return [{ id, name, pm, team, running, queued, blocked, unread: group.unread }]
-  })
+  const location = useRouterState({ select: s => s.location })
+  const board = new URLSearchParams(location.searchStr).get('tab') === 'board'
+  const selected = groups.find(c => c.projectId === current) ?? groups[0]
+  const pending = conversations.data?.find(c => c.kind === 'inbox')?.pending ?? 0
+  const term = query.trim().toLowerCase()
+  const projects = groups.filter(c => compact ? c === selected : (!onlyActive || activity.get(c.projectId!)?.running) && (!term || [
+    c.title, ...bots.filter(b => b.projectId === c.projectId).map(b => b.name),
+    ...conversations.data!.filter(item => item.projectId === c.projectId).map(item => item.preview),
+  ].join(' ').toLowerCase().includes(term)))
   const abnormal = bots.filter(b => b.status === 'offline' || b.status === 'stuck').length
+  function hint(name: string, code: string) {
+    const shortcut = code === 'BracketLeft' ? '[' : code
+    return {
+      'aria-label': compact ? name + '  ⌥' + shortcut : name,
+      'data-icon-only': compact || undefined,
+      'data-key': code,
+    }
+  }
+  const close = mobile ? '关闭项目导航' : compact ? '展开项目导航' : '收起项目导航'
+  const toggle = <Button size="icon-touch" variant="ghost" {...hint(close, 'BracketLeft')} onClick={onToggle}>{mobile ? <X /> : <PanelLeft />}</Button>
   return (
-    <aside className="rail-sidebar" aria-label="项目导航">
+    <aside className={cn('rail-sidebar', compact && 'rail-compact')} aria-label="项目导航"
+      onClick={event => { if ((event.target as Element).closest('a')) onNavigate() }}>
       <div className="rail-side-top">
-        <div className="rail-brand">
-          <div><Boxes aria-hidden /> <span>Cadora</span></div>
-          {onToggle && <Button variant="ghost" size="icon" aria-label="收起项目导航" onClick={onToggle}><PanelLeft /></Button>}
-        </div>
-        <div className="rail-side-search">
-          <SearchBox id="project-search" label="搜索项目、消息或 Agent" value={query} onChange={setQuery} />
-          <Button size="icon" variant="outline" aria-label="只看运行中的项目" aria-pressed={onlyActive} onClick={() => setOnlyActive(!onlyActive)}><SlidersHorizontal /></Button>
-        </div>
+        {compact ? <>
+          {toggle}
+          <Button size="icon-touch" variant="ghost" aria-label="搜索 ⌘K" onClick={onSearch}><Search /></Button>
+        </> : <>
+          <div className="rail-brand"><div><Boxes aria-hidden />Cadora</div>{toggle}</div>
+          <div className="flex items-center gap-2">
+            <div className="rail-search">
+              <Search aria-hidden />
+              <Input id="project-search" aria-label="搜索项目、消息或 Agent" placeholder="搜索项目、消息…" type="search" value={query} onChange={event => setQuery(event.target.value)} />
+              {!mobile && !query && <kbd className="pointer-events-none absolute end-3 text-xs">⌘K</kbd>}
+            </div>
+            <Button size="icon-touch" variant="outline" aria-label="只看运行中的项目" aria-pressed={onlyActive}
+              className="aria-pressed:bg-accent aria-pressed:text-primary" onClick={() => setOnlyActive(!onlyActive)}><SlidersHorizontal /></Button>
+          </div>
+        </>}
       </div>
       <nav className="rail-side-scroll">
-        <Link to="/inbox" className="rail-inbox">
+        <Link to="/inbox" className="rail-inbox" {...hint('公共收件箱', '1')}>
           <InboxAvatar size={24} />
-          <span className="rail-inbox-label"><strong>公共收件箱 <span>(Shared Inbox)</span></strong><small>跨项目待办、验收、异常通知</small></span>
-          {!!inbox?.pending && <Pill tone="warning" className="rail-notice tabular-nums">{inbox.pending} 项待处理</Pill>}
+          {!compact && <span className="rail-inbox-label"><strong>公共收件箱 <span>(Shared Inbox)</span></strong><small>跨项目待办、验收、异常通知</small></span>}
+          {pending > 0 && <span className="rail-pending tabular-nums">{pending}{!compact && ' 项待处理'}</span>}
         </Link>
-        <section className="rail-projects" aria-labelledby="projects-label">
-          <div className="rail-project-heading">
-            <h2 id="projects-label">项目与智能体 <span>(PROJECTS &amp; AGENTS)</span></h2>
-            <Button size="icon" variant="ghost" aria-label="新建项目" render={<Link to="/projects/new" />}><Plus /></Button>
-          </div>
-          {projects.length === 0 && <EmptyState title="没有匹配的项目" detail="换个关键词或新建项目" />}
-          {projects.map((project, index) => {
-            const expanded = Boolean(query) || (expandedById[project.id] ?? (index < 2 || path.startsWith(`/p/${project.id}/`)))
-            const pm = project.team.find(b => b.role === 'pm')
+        <section className="rail-projects" aria-label="项目与智能体">
+          {!compact && <div className="rail-project-heading">
+            <h2>项目与智能体 <span>(PROJECTS &amp; AGENTS)</span></h2>
+            <Button size="icon-touch" variant="ghost" aria-label="新建项目" render={<Link to="/projects/new" />}><Plus /></Button>
+          </div>}
+          {conversations.isPending && (compact ? <Skeleton className="mx-auto size-8" /> : <ListSkeleton rows={4} />)}
+          {conversations.isError && (compact
+            ? <Button variant="ghost" size="icon-touch" aria-label="重新加载项目" onClick={() => conversations.refetch()}><RotateCw /></Button>
+            : <ErrorState onRetry={() => conversations.refetch()} />)}
+          {conversations.isSuccess && !projects.length && !compact &&
+            <EmptyState title="没有匹配的项目" detail={onlyActive ? "关闭运行中筛选查看全部项目" : "换个关键词或新建项目"} />}
+          {projects.map(project => {
+            const pid = project.projectId!
+            const name = project.title.split(' · ')[0]
+            const team = bots.filter(b => b.projectId === pid)
+            const pm = team.find(b => b.role === 'pm')
+            const { running, queued } = activity.get(pid) ?? {}
+            const count = [running && running + ' 运行中', queued && queued + ' 排队'].filter(Boolean).join(' · ')
+            const expanded = compact || term || (expandedById[pid] ?? project === selected)
             const Chevron = expanded ? ChevronDown : ChevronRight
+            const group = location.pathname === '/p/' + pid + '/group'
+            const navHint = (label: string, key: string) => project === selected ? hint(label, key) : {}
             return (
-              <div className="rail-project" key={project.id}>
-                <button type="button" className="rail-project-title" aria-expanded={expanded} onClick={() => {
-                  if (query) setQuery('')
-                  setExpanded(current => ({ ...current, [project.id]: !expanded }))
+              <div className="rail-project" key={pid}>
+                {!compact && <button type="button" className="rail-project-title" aria-expanded={!!expanded} onClick={() => {
+                  setQuery('')
+                  setExpanded(prev => ({ ...prev, [pid]: !expanded }))
                 }}>
-                  <Chevron aria-hidden /><strong>{project.name}</strong>
-                  {!expanded && <span className="rail-project-dot" aria-hidden />}
-                </button>
+                  <Chevron aria-hidden /><strong>{name}</strong>
+                </button>}
                 {expanded && <>
-                  <Link className="rail-nav-row" to="/p/$pid/pm" params={{ pid: project.id }}>
-                    {pm ? <MemberAvatar bot={pm} size={30} /> : <BotAvatar role="pm" seed={7} shape="squircle" size={30} />}
-                    <span className="rail-row-text"><strong>{pm?.name || 'PM Bot'}</strong><small>{project.pm?.preview || '讨论需求与拆解任务'}</small></span>
-                    <span className="rail-row-end">{!!project.pm?.at && <TimeAgo at={project.pm.at} />}{project.blocked > 0 && <Pill tone="destructive" icon={CircleAlert} className="rail-notice">{project.blocked} 阻塞</Pill>}</span>
+                  <Link className="rail-nav-row" to="/p/$pid/pm" params={{ pid }} {...navHint('PM', '2')}>
+                    {pm ? <MemberAvatar bot={pm} size={24} /> : <BotAvatar role="pm" seed={7} shape="squircle" size={24} />}
+                    {!compact && <span className="truncate">{pm?.name || 'PM'}</span>}
                   </Link>
-                  <Link className="rail-nav-row" to="/p/$pid/group" params={{ pid: project.id }}>
+                  <Link className="rail-nav-row" to="/p/$pid/group" params={{ pid }} search={{}} activeOptions={{ exact: true }}
+                    data-selected={group && !board} {...navHint('群聊', '3')}>
+                    <MessageCircle />{!compact && '群聊'}
+                  </Link>
+                  <Link className="rail-nav-row" to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }}
+                    data-selected={group && board || location.pathname.startsWith('/p/' + pid + '/task/')} {...navHint('看板', '4')}>
+                    <Columns3 />{!compact && '看板'}
+                  </Link>
+                  <Link className="rail-nav-row" to="/p/$pid/knowledge" params={{ pid }} {...navHint('项目知识', '5')}>
+                    <BookOpen />{!compact && '项目知识'}
+                  </Link>
+                  <Link className="rail-nav-row rail-team" to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }}
+                    {...navHint(name + ' · 项目组', '6')}>
                     <span className="relative flex shrink-0">
-                      <TeamAvatar team={project.team} />
-                      {project.unread > 0 && <span aria-label={`${project.unread} 条未读`} className="absolute -end-1 -top-1 size-2 rounded-full bg-primary" />}
+                      {team.length ? <TeamAvatar team={team} size={24} /> : <Boxes className="size-6" />}
+                      {compact && !!running && <span className="rail-running" aria-label="有任务运行中" />}
                     </span>
-                    <span className="rail-row-text"><strong>{project.name.split(' · ')[0]} · 项目组</strong><small>Swarm 群聊 · {project.team.filter(b => b.status !== 'offline').length} 个智能体在线</small></span>
-                    <span className="rail-row-end">
-                      {project.blocked > 0 && <Pill tone="destructive" icon={CircleAlert} className="rail-notice">{project.blocked} 阻塞</Pill>}
-                      {project.running !== undefined && <Pill tone="info" className="rail-notice"><Zap aria-hidden /> {project.running} 运行中</Pill>}
-                    </span>
+                    {!compact && <><span className="truncate">{name} · 项目组</span>
+                      {count && <span className="rail-count tabular-nums">{count}</span>}</>}
                   </Link>
-                  {project.queued?.map(task => (
-                    <Link key={task.id} className="rail-nav-row text-[13px] tabular-nums [overflow-wrap:anywhere]"
-                      to="/p/$pid/task/$tid" params={{ pid: project.id, tid: task.id }}>
-                      <Clock aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-                      <span className="min-w-0">
-                        <span className="block truncate font-medium">{task.id} {task.title}</span>
-                        <span className="text-muted-foreground">{queueText(task)}</span>
-                      </span>
-                    </Link>
-                  ))}
                 </>}
               </div>
             )
@@ -218,10 +263,12 @@ export function ConversationList({ onToggle }: { onToggle?: () => void }) {
         </section>
       </nav>
       <div className="rail-user">
-        <span className="rail-user-avatar"><Avatar className="size-8"><AvatarFallback>{user.slice(0,2).toUpperCase()}</AvatarFallback></Avatar><span aria-hidden /></span>
-        <span className="rail-row-text"><strong>{user}</strong><small>Swarm · {bots.length - abnormal} 正常 / {abnormal} 异常</small></span>
-        <Button size="icon" variant="ghost" aria-label="空间" render={<Link to="/spaces" />}><Server /></Button>
-        <Button size="icon" variant="ghost" aria-label="用户与外观设置" render={<Link to="/settings" />}><Settings /></Button>
+        {!compact && <span className="rail-row-text"><strong>{user}</strong><small>Swarm · {bots.length - abnormal} 正常 / {abnormal} 异常</small></span>}
+        <Link className="rail-tool" to="/spaces" {...hint('空间', '7')}><Server /></Link>
+        <Link className="rail-tool" to="/settings" {...hint('设置', '8')}><Settings /></Link>
+        <Link className="rail-user-avatar" to="/settings" {...hint('个人设置', '9')}>
+          <Avatar className="size-8"><AvatarFallback>{user.slice(0,2).toUpperCase()}</AvatarFallback></Avatar>
+        </Link>
       </div>
     </aside>
   )

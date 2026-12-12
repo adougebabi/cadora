@@ -1,14 +1,15 @@
+import { NavigationMenu } from '@/components/layout/menu'
 import { TeamAvatar } from '@/components/bot/avatar'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { Bell, ClipboardList, Menu, MessageSquare, Moon, Search, Settings, Sun, UsersRound, BookOpen } from 'lucide-react'
+import { Bell, ClipboardList, MessageSquare, Moon, Search, Settings, Sun, UsersRound, BookOpen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EmptyState, ListSkeleton, QueryView } from '@/components/common'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Input } from '@/components/ui/input'
 import { groupTaskLabel } from '@/lib/status'
-import { laneOf } from '@/lib/queue'
+import { laneOf, projectActivity } from '@/lib/queue'
 import { cn } from '@/lib/utils'
 import { TaskBoard, TaskBoardError, TaskBoardSkeleton } from '@/components/task'
 import { NewTaskButton } from '@/components/task/new-task'
@@ -64,6 +65,7 @@ export default function GroupPage() {
       emptyAction={<Button size="touch" render={<Link to="/p/$pid/pm" params={{ pid }} />}>{t('group.goPm')}</Button>}
     />
   )
+  const queued = tasks.data && projectActivity(tasks.data).queued
   const items = tasks.data?.filter(task => !task.parentId && task.state !== 'canceled') ?? []
   const referenced = new Set(timeline.data?.flatMap(m => 'taskId' in m && m.taskId ? [m.taskId] : []))
   const threads = items.filter(task => referenced.has(task.id)).slice(0, 4)
@@ -72,7 +74,7 @@ export default function GroupPage() {
     <div className="flex h-dvh min-w-0 flex-col bg-sidebar lg:pt-3.5 lg:pe-3.5">
       <section className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background lg:rounded-t-xl lg:border lg:border-b-0">
         <header className="flex min-h-16 shrink-0 items-center gap-1 border-b bg-toolbar px-2 sm:gap-2 sm:px-5">
-          <Button variant="ghost" size="icon-touch" className="lg:hidden" aria-label="项目导航" render={<Link to="/" />}><Menu /></Button>
+          <NavigationMenu />
           <span className="hidden size-9 shrink-0 place-items-center rounded-md bg-primary/10 text-primary sm:grid">{team.length ? <TeamAvatar team={team} size={34} /> : <UsersRound className="size-5" />}</span>
           <div className="relative min-w-0 flex-1">
             <h1 className="truncate text-[15px] font-semibold">{name.endsWith('项目') ? name + '组' : t('home.groupTitle', { project: name })}</h1>
@@ -95,6 +97,7 @@ export default function GroupPage() {
               <TabsTrigger value="chat" className="min-h-11 after:bg-primary! after:bottom-0!"><MessageSquare />群聊</TabsTrigger>
               <TabsTrigger value="board" className="min-h-11 after:bottom-0!"><ClipboardList />任务看板 ({items.length})</TabsTrigger>
             </TabsList>
+            {tab === 'board' && !!queued && <span className="ms-auto shrink-0 text-xs text-muted-foreground tabular-nums">{queued} 排队</span>}
           </div>
           <TabsContent value="chat" className="min-h-0">
             <ChatDropZone conversationId={`group:${pid}`} className="flex h-full min-h-0 flex-col">

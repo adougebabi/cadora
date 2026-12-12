@@ -49,10 +49,26 @@ for (const width of [375, 768, 1440]) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
       if (out) await page.screenshot({ path: join(out, name + '-' + width + '.png') })
     }
-    await page.goto(origin + '/#/')
-    await expect(row).toContainText('队列第 3 位，槽位已满（4/4），等待槽位空出')
+    async function openNavigation() {
+      await page.goto(origin + '/#/p/cc/group?tab=board')
+      if (width <= 768) await page.getByRole('button', { name: '项目导航', exact: true }).click()
+    }
+    for (let rank = 4; rank <= 30; rank++) {
+      tasks.push({ ...task, id: 'T-' + (100 + rank), queueRank: rank })
+    }
+    await openNavigation()
+    await expect(page.locator('.rail-count')).toHaveText('30 排队')
+    const height = () => page.locator('.rail-projects').evaluate(el => el.offsetHeight)
+    const before = await height()
+    tasks.splice(3)
+    await page.reload()
+    if (width <= 768) await page.getByRole('button', { name: '项目导航', exact: true }).click()
+    await expect(row).toHaveCount(0)
+    await expect(page.locator('.rail-count')).toHaveText('3 排队')
+    expect(await height()).toBe(before)
     await capture('sidebar')
-    await row.evaluate(link => link.click())
+    await page.locator('.rail-team').click()
+    await page.locator('[data-task-id="T-100"]').getByText(task.title, { exact: true }).first().click()
     await expect(detail).toContainText('队列第 3 位槽位已满（4/4），等待槽位空出')
     await capture('detail')
     tasks[2].queueRank = 3
@@ -60,7 +76,7 @@ for (const width of [375, 768, 1440]) {
     task.waiting = tasks[1].waiting
     await page.reload()
     await expect(detail).toContainText('队列第 1 位' + task.waiting)
-    if (width >= 1024) await expect(row).toContainText('队列第 1 位，' + task.waiting)
+    if (width >= 1024) await expect(page.locator('.rail-count')).toHaveText('3 排队')
     delete task.queueRank
     delete task.waiting
     task.state = 'developing'
