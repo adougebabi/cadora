@@ -9,7 +9,8 @@ import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Pill, TimeAgo } from '@/components/common'
 import { MemberAvatar, InboxAvatar } from '@/components/bot/avatar'
-import { CodeDesignCard, isCodeDesign } from '@/components/design/card'
+import { isCodeDesign } from '@/components/design/card'
+import { DesignChatCard } from '@/components/design/chat-card'
 import { TraceButton } from '@/components/task/trace'
 import { ScreenshotThumb } from '@/components/task/screens'
 import { useAllBots, useDecide, useRetrySend, useSend, useTaskAction } from '@/lib/queries'
@@ -190,6 +191,13 @@ export function MessageList({
     }
   }
   const follow = useFollowBottom(end, listRef, lastKey, messages.length, autoScroll, latestSendingId)
+  // Newest design version per task in this conversation: older design cards fold to one line (T-131).
+  const latestDesign = new Map<string, number>()
+  for (const m of messages) {
+    if (m.kind !== 'prototype') continue
+    const key = `${m.conversationId}|${m.taskId}`
+    latestDesign.set(key, Math.max(latestDesign.get(key) ?? 0, m.version))
+  }
 
   return (
     <>
@@ -220,6 +228,7 @@ export function MessageList({
               showHead={firstOfRun}
               onTaskClick={onTaskClick}
               onRetry={retrySend}
+              newerDesign={m.kind === 'prototype' ? latestDesign.get(`${m.conversationId}|${m.taskId}`) : undefined}
             />
           </li>
         )
@@ -262,6 +271,7 @@ function MessageRow({
   showHead,
   onTaskClick,
   onRetry,
+  newerDesign,
 }: {
   message: Message
   taskById: Map<string, Task>
@@ -270,6 +280,8 @@ function MessageRow({
   showHead: boolean
   onTaskClick?: (id: string) => void
   onRetry?: RetryFn
+  /** Newest version of this design in the conversation (prototype cards only). */
+  newerDesign?: number
 }) {
   const { t } = useTranslation()
   const task = 'taskId' in message && message.taskId ? taskById.get(message.taskId) : undefined
@@ -375,7 +387,7 @@ function MessageRow({
         {m.kind === 'dispatch' && <DispatchCard m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />}
         {m.kind === 'result' && <ResultCard m={m} task={task} onTaskClick={onTaskClick} />}
         {m.kind === 'decision' && <DecisionCard m={m} onTaskClick={onTaskClick} />}
-        {m.kind === 'prototype' && <PrototypeCard m={m} onTaskClick={onTaskClick} />}
+        {m.kind === 'prototype' && <PrototypeCard m={m} onTaskClick={onTaskClick} supersededBy={newerDesign && newerDesign > m.version ? newerDesign : undefined} />}
         {m.kind === 'investigation' && <InvestigationCard m={m} onTaskClick={onTaskClick} />}
       </div>
     </div>
@@ -824,14 +836,14 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
   )
 }
 
-function PrototypeCard({ m, onTaskClick }: { m: PrototypeCardMessage; onTaskClick?: (id: string) => void }) {
+function PrototypeCard({ m, onTaskClick, supersededBy }: { m: PrototypeCardMessage; onTaskClick?: (id: string) => void; supersededBy?: number }) {
   const { t } = useTranslation()
   const act = useTaskAction()
   const navigate = useNavigate()
   const delivery = m.conversationId.startsWith('group:') && m.state === 'approved'
-  if (isCodeDesign(m) || delivery) {
+  if (isCodeDesign(m) || delivery || supersededBy) {
     return (
-      <CodeDesignCard
+      <DesignChatCard
         taskId={m.taskId}
         version={m.version}
         state={m.state}
@@ -842,7 +854,8 @@ function PrototypeCard({ m, onTaskClick }: { m: PrototypeCardMessage; onTaskClic
         screenshots={m.screenshots}
         fallbackScreenshot={m.screenshot}
         headerStart={<TaskRef id={m.taskId} onClick={onTaskClick} />}
-        variant={delivery ? 'delivery' : 'chat'}
+        delivery={delivery}
+        supersededBy={supersededBy}
         onOpenPreview={m.site || !isCodeDesign(m) ? () => navigate({ to: '/proto/$protoId', params: { protoId: m.prototypeId }, search: { task: m.taskId } }) : undefined}
       />
     )

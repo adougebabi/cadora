@@ -33,13 +33,13 @@ export function isCodeDesign(p: { htmlArtifact?: string; branch?: string; commit
   return !p.htmlArtifact && Boolean(p.branch || p.commitSha)
 }
 
-function shortSha(sha?: string): string {
+export function shortSha(sha?: string): string {
   if (!sha) return ''
   return sha.length > 7 ? sha.slice(0, 7) : sha
 }
 
 /** U-18 middle truncation for branch names, keeping the last 7 characters visible. */
-function MiddleTruncate({ value, className }: { value: string; className?: string }) {
+export function MiddleTruncate({ value, className }: { value: string; className?: string }) {
   if (value.length < 12) {
     return (
       <span title={value} className={cn('min-w-0 truncate select-text', className)}>
@@ -288,7 +288,7 @@ export function CodeDesignCard({
   )
 }
 
-function ScreenshotLightbox({
+export function ScreenshotLightbox({
   shots,
   index,
   onChangeIndex,
