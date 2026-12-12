@@ -317,6 +317,8 @@ export const inbox: InboxItem[] = [
 export const messages: Message[] = [
   { id: 'cad-p1', conversationId: 'pm:cadora', author: 'pm', at: min(8), kind: 'text', text: 'T-50 写入规则 · 任务规则模板已合并' },
   { id: 'cad-g1', conversationId: 'group:cadora', author: 'pm', at: min(8), kind: 'text', taskId: 'T-50', text: '任务规则模板已合并到 dev' },
+  { id: 'cad-dispatch', conversationId: 'group:cadora', author: 'pm', at: min(8), kind: 'dispatch', to: 'cad-dev', taskId: 'T-48', title: '任务卡片与详情显示标签并筛选', note: '在看板和任务详情中显示任务标签，点击标签可以筛选任务。请覆盖手机和桌面布局，并验证切换项目后筛选条件不会串到其他项目。', criteria: 1 },
+  { id: 'cad-start', conversationId: 'group:cadora', author: 'system', at: min(7), kind: 'event', text: 'T-48 开始开发：Codex Bot（Codex @ oracle-vps）' },
   { id: 'cad-g2', conversationId: 'group:cadora', author: 'bot:cad-dev', at: min(7), kind: 'text', taskId: 'T-48', text: '任务卡片和详情已显示标签，正在验证筛选结果' },
   { id: 'cad-g3', conversationId: 'group:cadora', author: 'pm', at: min(6), kind: 'dispatch', to: 'cad-dev', taskId: 'T-49', title: '添加跳过设计逻辑', rework: true, failure: '未通过（测试异常）', note: '任务第 2 次打回，已附上上次的失败报告。开发进程返回 exit status 1，请检查冲突文件并修复 internal/api/queue_test.go 中的测试用例。', criteria: dispatchCriteria.length, checklist: dispatchCriteria },
   { id: 'cad-g4', conversationId: 'group:cadora', author: 'system', at: min(6), kind: 'event', taskId: 'T-49', text: 'PM Bot → Codex Bot · 任务派发与环境初始化' },

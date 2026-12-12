@@ -109,15 +109,35 @@ async function checkWidth(width, height) {
       expect(await page.locator('h1').first().boundingBox()).toEqual(header)
       await noOverflow()
       await shot(theme,'chat')
-      if (mobile) {
-        await page.waitForTimeout(450)
-        await page.getByRole('button',{name:/派工说明/}).evaluate(el => el.closest('li').scrollIntoView({block:'start'}))
-        await page.waitForTimeout(150)
-        await shot(theme,'dispatch')
+      // T-71 C1–C5 (C-20, C-12, U-39). The dispatch has a count only, like the API.
+      const row = page.locator('[data-message-id="cad-dispatch"]')
+      const card = row.locator('article')
+      const start = page.locator('[data-message-id="cad-start"]')
+      await expect(row).toContainText('需求统筹')
+      await expect(card).toContainText('T-48 派发任务: 任务卡片与详情显示标签并筛选')
+      await expect(card).toContainText('运行中')
+      await expect(card.locator('.bot-avatar')).toHaveCount(1)
+      await expect(page.locator('[data-message-id="cad-g3"] article')).toContainText('阻塞')
+      await expect(card).toHaveCSS('border-top-width', '1px')
+      await expect(card.locator('p').first()).toHaveCSS('font-size', '15px')
+      await expect(card).toContainText(/指派至:\s*Codex Bot/)
+      await expect(start).toContainText(/T-48 开始开发: Codex Bot \(Codex @ oracle-vps\) · .*前/)
+      await row.evaluate(el => el.scrollIntoView({ block: 'start', behavior: 'instant' }))
+      await page.waitForTimeout(150)
+      expect((await start.locator('div').boundingBox()).x).toBe((await card.boundingBox()).x)
+      await shot(theme,'dispatch')
+      const brief = card.getByRole('button', { name: /派工说明：验收标准 1 条/ })
+      expect((await brief.boundingBox()).height).toBeGreaterThanOrEqual(44)
+      for (const expanded of [true, false]) {
+        await click(brief)
+        await expect(brief).toHaveAttribute('aria-expanded', String(expanded))
+        await expect(card.getByText('点击标签时只显示匹配的任务')).toBeVisible({ visible: expanded })
+        expect(await brief.locator('svg').last().evaluate(el => el.classList.contains('rotate-90'))).toBe(expanded)
       }
-      await click(page.getByRole('button',{name:/派工说明/}))
+      await click(page.getByRole('button',{name:/派工说明.*T-49/}))
       await expect(page.getByRole('log')).toContainText('已有任务的队列状态保持一致')
       await click(button('T-48 运行中'))
+      await expect(start).toBeVisible()
       await expect(page.getByRole('log')).not.toContainText('TestQueueSkipDesign')
       await click(button('全部消息'))
       // T-68 C1/C4 (U-43, U-39, A-01): only attachment and send share the bottom row.
@@ -187,4 +207,4 @@ async function checkWidth(width, height) {
     await browser.close()
   }
 }
-for (const [width, height] of [[1280,900],[375,980],[768,1024]]) await checkWidth(width,height)
+for (const [width, height] of [[1440,960],[375,980],[768,1024],[1280,900]]) await checkWidth(width,height)

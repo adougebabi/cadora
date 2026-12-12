@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { EmptyState, ListSkeleton, QueryView } from '@/components/common'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Input } from '@/components/ui/input'
+import { groupTaskLabel } from '@/lib/status'
 import { laneOf } from '@/lib/queue'
 import { cn } from '@/lib/utils'
 import { TaskBoard, TaskBoardError, TaskBoardSkeleton } from '@/components/task'
@@ -14,7 +15,36 @@ import { NewTaskButton } from '@/components/task/new-task'
 import { Composer, MessageList } from '@/components/chat'
 import { ChatDropZone } from '@/components/chat/images'
 import { useBots, useTeam, useMarkRead, useMessages, useProject, useTasks } from '@/lib/queries'
+import type { Message, EventMessage } from '@/lib/types'
 import { useUi } from '@/store/ui'
+
+// Start events from the server contain only text. Keep the first start next to
+// its dispatch even when other tasks were dispatched in the meantime.
+function groupDispatches(messages: Message[]) {
+  const pending = new Map<string, string>()
+  const starts = new Map<string, EventMessage>()
+  const rows: Message[] = []
+  for (const m of messages) {
+    if (m.kind === 'dispatch') pending.set(m.taskId, m.id)
+    if (m.kind === 'event') {
+      const match = m.text.match(/^(T-\d+) 开始开发[：:]\s*(.+?)[（(](.+? @ .+?)[）)](.*)$/)
+      if (match) {
+        const [, taskId, bot, runtime, suffix] = match
+        const event = { ...m, taskId, developmentStart: true, text: `${taskId} 开始开发: ${bot.trim()} (${runtime})${suffix}` }
+        const dispatch = pending.get(taskId)
+        if (dispatch) starts.set(dispatch, event)
+        else rows.push(event)
+        pending.delete(taskId)
+        continue
+      }
+    }
+    rows.push(m)
+  }
+  return rows.flatMap(m => {
+    const start = starts.get(m.id)
+    return start ? [m, start] : [m]
+  })
+}
 
 export default function GroupPage() {
   const { t } = useTranslation()
@@ -94,7 +124,7 @@ export default function GroupPage() {
                   const running = laneOf(task) === 'doing'
                   return <button key={task.id} className="filter-chip" aria-pressed={current === task} onClick={() => setThread(task.id)}>
                     <span className={cn('size-2 rounded-full', blocked ? 'bg-warning' : running ? 'bg-info' : task.state === 'done' ? 'bg-success' : 'bg-muted-foreground')} />
-                    {task.id} {blocked ? '阻塞' : running ? '运行中' : task.state === 'done' ? '已合并' : t(`taskState.${task.state}`)}
+                    {task.id} {groupTaskLabel(task.state, t(`taskState.${task.state}`))}
                   </button>
                 })}
                 {searching && <Input type="search" autoFocus aria-label="搜索消息" placeholder="搜索消息" value={query} onChange={e => setQuery(e.target.value)} className="w-full sm:w-48" />}
@@ -102,8 +132,8 @@ export default function GroupPage() {
               <div className="min-h-0 flex-1 overflow-y-auto">
                 <QueryView query={timeline} loading={<ListSkeleton rows={5} />} empty={<EmptyState title={t('chat.empty')} detail={t('group.emptyChat')} />}>
                   {list => {
-                    const matches = list.filter(m => (!current || ('taskId' in m && m.taskId === current.id)) && (!searching || Object.values(m).join(' ').toLowerCase().includes(query.trim().toLowerCase())))
-                    return matches.length ? <MessageList key={current?.id} autoScroll jumpOffset="bottom-2" messages={matches} projectId={pid} onTaskClick={goTask} /> : <EmptyState title="没有匹配的消息" detail="试试其他任务或关键词" />
+                    const matches = groupDispatches(list).filter(m => (!current || ('taskId' in m && m.taskId === current.id)) && (!searching || Object.values(m).join(' ').toLowerCase().includes(query.trim().toLowerCase())))
+                    return matches.length ? <MessageList key={current?.id} autoScroll jumpOffset="bottom-2" messages={matches} tasks={tasks.data} projectId={pid} onTaskClick={goTask} /> : <EmptyState title="没有匹配的消息" detail="试试其他任务或关键词" />
                   }}
                 </QueryView>
               </div>
