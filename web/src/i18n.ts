@@ -737,8 +737,13 @@ const zh = {
   state: {
     errorTitle: '加载失败',
     errorDetail: '控制面暂时连不上，数据已保留',
-    overviewRetry: '页面会自动重试',
+    streamDetail: '实时连接暂时断开，数据已保留',
+    overviewRetry: '后台会自动重试',
     retry: '重试',
+    retrying: '重试中',
+    retryAfter: '重试 ({{seconds}}s)',
+    collapse: '收起',
+    sidebarUnavailable: '暂时连不上控制面，恢复后自动加载项目',
     offline: '连接中断，正在重连…',
   },
   toast: {
