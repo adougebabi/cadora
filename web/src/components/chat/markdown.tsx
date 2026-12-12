@@ -158,6 +158,10 @@ function Seam({ on }: { on: boolean }) {
   return <span aria-hidden className={cn('pointer-events-none absolute top-0 -right-3 bottom-0 w-3 bg-gradient-to-r from-black/8 to-transparent transition-opacity duration-150 dark:from-black/30', on ? 'opacity-100' : 'opacity-0')} />
 }
 
+export function InlineMarkdown({ text }: { text: string }) {
+  return <span className={cn('[overflow-wrap:anywhere]', toneClass.card)}>{renderInline(parseInline(text))}</span>
+}
+
 function renderInline(xs: Inline[]): ReactNode[] {
   return xs.map((x, i) => {
     switch (x.t) {

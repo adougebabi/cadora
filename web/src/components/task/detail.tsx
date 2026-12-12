@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Bot as BotIcon, Check, FileText, ImageIcon, Tag } from 'lucide-react'
+import { InlineMarkdown } from '@/components/chat/markdown'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { Pill } from '@/components/common'
 import { api } from '@/lib/backend'
@@ -63,7 +64,7 @@ export function Acceptance({ criteria }: { criteria: Criterion[] }) {
                   </span>
                 </span>
                 <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5 @2xl:contents">
-                  <span className="min-w-0 flex-1 leading-6"><strong className="font-semibold">{id}</strong> {c.text || '—'}</span>
+                  <span className="min-w-0 flex-1 leading-6"><strong className="font-semibold">{id}</strong> <InlineMarkdown text={c.text || '—'} /></span>
                   <Pill tone={failed ? 'destructive' : passed ? 'success' : 'warning'}>
                     <Tag aria-hidden className="size-3" />{c.status ? t(`check.${c.status}`) : '待验证'}
                   </Pill>
@@ -128,11 +129,11 @@ export function TaskAside({ task, bot, config, repo, environment, screenshots }:
             <summary className="min-h-11 cursor-pointer rounded-md py-2.5 hover:bg-muted focus-visible:ring-2">
               <FileText className="mr-1 inline size-4" />派工说明 · {task.id}
             </summary>
-            <p className="whitespace-pre-wrap text-muted-foreground">{task.brief}</p>
+            <p className="text-muted-foreground"><InlineMarkdown text={task.brief} /></p>
           </details>
         )}
         {images?.map(s => (
-          <a key={s.artifactId} href={api.artifactUrl(s.artifactId!)} target="_blank" rel="noreferrer" className="flex min-h-11 items-center gap-2 rounded-md hover:bg-muted focus-visible:ring-2">
+          <a key={s.artifactId} href={api.artifactUrl(s.artifactId!)} target="_blank" rel="noreferrer" className="flex min-h-11 items-center gap-2 rounded-md text-primary underline underline-offset-2 hover:bg-muted focus-visible:ring-2 [overflow-wrap:anywhere]">
             <ImageIcon className="size-4 shrink-0" />{s.name || '参考图片'} · {s.viewport}px
           </a>
         ))}
