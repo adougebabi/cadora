@@ -61,11 +61,14 @@ func TestCodeDesignClickablePreview(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := c.store.FinishRun(sp, spec.RunID, store.RunResult{Outcome: "succeeded", Summary: "做好了", Branch: spec.Repo.Branch, HeadSHA: "abc1234", Commits: 1, Pushed: true,
-		Screenshots: []model.Screenshot{{Name: "home", Viewport: 375, ArtifactID: "A-1"}}, SiteArtifact: site}); err != nil {
+		Screenshots: []model.Screenshot{{Name: "group", Viewport: 375, Path: "/#/p/site/group", ArtifactID: "A-1"}}, SiteArtifact: site}); err != nil {
 		t.Fatal(err)
 	}
 	d, _ := c.store.Task(dev.Deps[0])
 	_, proto, _ := c.do("GET", "/api/v1/prototypes/"+d.PrototypeID, "")
+	if shots, _ := proto["screenshots"].([]any); len(shots) != 1 || shots[0].(map[string]any)["path"] != "/#/p/site/group" {
+		t.Fatalf("screenshots do not say which page they show: %v", proto["screenshots"])
+	}
 	url, _ := proto["siteUrl"].(string)
 	if !strings.HasPrefix(url, store.SitePath) || !strings.HasSuffix(url, "/index.html") || len(url) < len(store.SitePath)+20 {
 		t.Fatalf("siteUrl = %q", url)

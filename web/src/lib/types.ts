@@ -434,6 +434,8 @@ export interface DecisionCardMessage extends MessageBase {
 export interface PrototypeScreenshot {
   name: string
   viewport: number
+  /** The page it shows (e.g. /#/p/demo/group). */
+  path?: string
   artifactId?: string
 }
 
