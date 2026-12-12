@@ -114,6 +114,7 @@ const zh = {
     expand: '展开',
     collapse: '收起',
     listAria: '{{id}} 的子任务',
+    belongsTo: '属于 {{id}}',
     parent: '父任务',
     waiting: '有 {{count}} 个任务在等它',
     unassigned: '未分配',
