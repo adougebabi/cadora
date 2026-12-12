@@ -374,7 +374,9 @@ func TestCodeDesignSpecAndNoRetryFinish(t *testing.T) {
 	if spec.Kind != "design" || spec.DesignMode != model.DesignModeCode || spec.Repo.Branch != designTask.Branch {
 		t.Fatalf("spec = %+v", spec)
 	}
-	for _, want := range []string{"web/src/mock/", "不接后端、不改服务端代码", "{{prototype_dir}}/pages.txt"} {
+	for _, want := range []string{"web/src/mock/", "不接后端、不改服务端代码", "{{prototype_dir}}/pages.txt",
+		// The design is the app itself, not a demo page beside it (a design once built a mock-only /t-59 route).
+		"直接修改现有的页面、路由和布局组件", "不要另建只用于演示的页面或路由", "只写应用里真实存在"} {
 		if !strings.Contains(spec.Brief, want) {
 			t.Errorf("code design brief missing %q:\n%s", want, spec.Brief)
 		}
