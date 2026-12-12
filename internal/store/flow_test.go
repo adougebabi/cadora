@@ -428,7 +428,7 @@ func TestVerifyRecheckSendsBackToDev(t *testing.T) {
 	}
 }
 
-// Verify that found no task branch (older spaces, or a branch deleted meanwhile): retry reruns dev.
+// Verify that found no task branch (older spaces, or a branch deleted meanwhile): straight back to dev.
 func TestVerifyWithoutBranchRetriesDev(t *testing.T) {
 	s, _, sp, _ := spaceSetup(t)
 	s.AssignSpace("demo", sp)
@@ -438,14 +438,15 @@ func TestVerifyWithoutBranchRetriesDev(t *testing.T) {
 	if err := s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "failed", Summary: "准备验收失败：任务分支 cadora/T-1 不存在（开发还没推送过）"}); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := s.Task(task.ID); got.State != "parked" {
+	// Recheck before verify (rule dev-output-gate): back to dev, never a decision stuck in verification.
+	if got, _ := s.Task(task.ID); got.State != "ready" {
 		t.Fatalf("state %s", got.State)
 	}
-	if _, err := s.TaskAction(task.ID, "retry"); err != nil {
-		t.Fatal(err)
+	if ds, _ := s.Decisions("open"); len(ds) != 0 {
+		t.Fatalf("no decision expected: %+v", ds)
 	}
 	if next, _ := s.NextRun(sp); next == nil || next.Kind != "dev" {
-		t.Fatalf("retry must rerun dev: %+v", next)
+		t.Fatalf("must rerun dev: %+v", next)
 	}
 }
 

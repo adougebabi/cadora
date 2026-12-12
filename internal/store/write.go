@@ -320,10 +320,7 @@ func (s *Store) TaskActionAs(id, action, by string) (*model.Task, error) {
 		if err != nil {
 			return err
 		}
-		if t.Kind == "parent" {
-			return fail(409, "STATE", "%s 是需求容器，请操作子任务", t.ID)
-		}
-		if t.State == "done" || t.State == "canceled" {
+		if t.Kind != "parent" && (t.State == "done" || t.State == "canceled") {
 			return fail(409, "STATE", "%s is already finished", id)
 		}
 		need := func(states ...string) error {
@@ -338,6 +335,10 @@ func (s *Store) TaskActionAs(id, action, by string) (*model.Task, error) {
 			return err
 		}
 		f := &flowTx{s: s, tx: tx, now: now, t: t, p: p}
+		if t.Kind == "parent" {
+			// A container never develops, verifies or merges; its sub-tasks are left as they are.
+			return f.containerAction(action, by)
+		}
 		if by == "user" {
 			if err := f.say("user", chatLine{Text: userActionText(t, action)}); err != nil {
 				return err
@@ -412,7 +413,7 @@ func (s *Store) TaskActionAs(id, action, by string) (*model.Task, error) {
 					return err
 				}
 				// Its work is in its sub-tasks: another dev run would change nothing again.
-				return f.say("pm", chatLine{Text: id + " 自己没有改动、只有子任务，我把它改成需求容器，子任务全部完成后它自动完成"})
+				return f.say("pm", adoptLine(id))
 			}
 			if t.State == "parked" {
 				tx.Exec("UPDATE tasks SET conflict_count=0 WHERE id=?", id) // another full round of conflict repairs
