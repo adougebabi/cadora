@@ -44,6 +44,8 @@ func main() {
 		err = serve(os.Args[2:])
 	case "user":
 		err = user(os.Args[2:])
+	case "usage":
+		err = usageCmd(os.Args[2:], os.Stdout)
 	case "backup":
 		err = backup(os.Args[2:])
 	case "space":
@@ -83,6 +85,7 @@ Usage: %s <command> [flags]
   server        run the control plane (web app + API)
   user          set-password <name>: create a login or change its password (reads the password from stdin)
   backup        <file>: write a consistent copy of the database
+  usage         --project <id> [--days N]  show usage per completed task
   project       add <id> --repo URL [--target main] [--name NAME] | assign <project> <space>
   space         join <server-url> --invite CODE --name NAME [--slots N] [--labels a,b] | run
   plugin        add <dir|git-url> [--yes] | list | remove <name>   (on the machine that runs it)
