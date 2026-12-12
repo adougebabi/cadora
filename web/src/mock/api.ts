@@ -2,10 +2,11 @@
 // the query hooks in lib/queries.ts stay the same.
 import * as seed from './data'
 import { detailTasks } from './task-detail'
+import * as mockQuota from './quota'
 import { toPlainText } from '@/lib/markdown'
 import { ApiError } from '@/lib/http'
 import { applyMoveToTasks, isOpenTask, normalizePriority, normalizeSize, sortByQueue } from '@/lib/queue'
-import type { Bot, ChatImage, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderInput, ProviderSettings, QueueEntry, Role, Task, TextMessage } from '@/lib/types'
+import type { Bot, ChatImage, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderInput, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TextMessage } from '@/lib/types'
 
 const db = {
   projects: structuredClone(seed.projects),
@@ -180,6 +181,12 @@ export const api = {
     return api.reviewProposal(p.id, 'approve')
   },
   spend: (projectId: string) => respond(mockSpend(projectId)),
+  async botQuota(botId: string, window: QuotaWindowKey) {
+    const bot = db.bots.find((b) => b.id === botId)
+    if (!bot) throw new ApiError(404, 'NOT_FOUND', `bot ${botId} not found`)
+    return mockQuota.botQuota(bot, window)
+  },
+  projectQuota: (projectId: string, window: QuotaWindowKey) => mockQuota.projectQuota(projectId, window),
   prototypeInfo: (id: string) =>
     respond<import('@/lib/types').PrototypeInfo | null>(
       { id, taskId: 'T-22', version: 2, state: 'draft', htmlArtifact: 'A-demo-proto', note: '收藏入口改成长按菜单；收藏夹按时间倒序，空状态带返回入口。', notes: '列表沿用聊天气泡的卡片样式；空状态给出回到聊天的入口。', screenshots: [] },

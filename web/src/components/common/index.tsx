@@ -138,7 +138,7 @@ export function Segmented<T extends string>({ value, options, onChange, label, a
           className={cn(
             'h-9 min-w-16 rounded-md px-3 text-[13px] font-medium transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
             value === o.value ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground active:text-foreground',
-            'select-none',
+            'whitespace-nowrap select-none',
           )}
         >
           {o.label}

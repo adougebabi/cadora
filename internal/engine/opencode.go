@@ -119,6 +119,7 @@ func (p *opencodeParser) line(raw string) {
 	case "step_finish":
 		p.res.Usage.InputTokens += l.Part.Tokens.Input
 		p.res.Usage.OutputTokens += l.Part.Tokens.Output
+		p.res.Usage.Known = true
 		p.res.Usage.CostUSD += l.Part.Cost
 		u := p.res.Usage
 		send(p.events, Event{Kind: "usage", Usage: &u})

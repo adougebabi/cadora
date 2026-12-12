@@ -599,3 +599,84 @@ export interface KnowledgeView {
   issues: { path: string; code: string; message: string }[]
   proposals: Proposal[]
 }
+
+// ---------- quota usage per bot and engine (T-76) ----------
+
+export type QuotaWindowKey = '5h' | '24h' | '7d'
+
+export interface QuotaWindowView {
+  key: QuotaWindowKey
+  label: string
+  start: number
+  end: number
+}
+
+/** Runs whose tokens the engine reported are summed; the others are counted apart, never as zero. */
+export interface TokenTotals {
+  runs: number
+  knownRuns: number
+  unknownRuns: number
+  input: number
+  output: number
+  cached: number
+  unknownReason?: string
+}
+
+export interface BotShare extends TokenTotals {
+  botId: string
+  name: string
+  projectId: string
+  deleted?: boolean
+}
+
+export interface QuotaWindowState {
+  name: string
+  /** 0..1; null when the engine named the window without a figure */
+  utilization: number | null
+  status?: string
+  resetAt?: number
+}
+
+/** One engine login on one space (the subscription account bots share). */
+export interface AccountQuota {
+  spaceId: string
+  spaceName: string
+  engine: string
+  account?: string
+  state: 'ok' | 'limited' | 'unknown'
+  reason?: string
+  windows: QuotaWindowState[]
+  checkedAt?: number
+  limitedUntil?: number
+  limitReason?: string
+  limitSource?: 'engine' | 'local'
+  total: TokenTotals
+  bots: BotShare[]
+}
+
+export interface LimitEvent {
+  runId: string
+  at: number
+  engine: string
+  spaceName: string
+  source: 'engine' | 'local'
+  kind: string
+  detail: string
+  raw: string
+  resetAt?: number
+}
+
+export interface BotQuota {
+  botId: string
+  engine: string
+  window: QuotaWindowView
+  usage: TokenTotals
+  accounts: AccountQuota[]
+  limits: LimitEvent[]
+  noQuota?: boolean
+}
+
+export interface ProjectQuota {
+  window: QuotaWindowView
+  accounts: AccountQuota[]
+}
