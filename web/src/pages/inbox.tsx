@@ -1,10 +1,11 @@
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { BookOpen, CheckCheck, Eye, GitPullRequest, HelpCircle, NotebookPen, Server, Wallet, Zap } from 'lucide-react'
+import { BookOpen, CheckCheck, Clock, Eye, GitPullRequest, HelpCircle, NotebookPen, Server, Wallet, Zap } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EmptyState, ListSkeleton, PageHeader, Pill, QueryView, Section, TimeAgo } from '@/components/common'
 import { Composer, MessageList } from '@/components/chat'
+import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskRef } from '@/components/chat/card'
 import { ChatDropZone } from '@/components/chat/images'
 import { useDecide, useInbox, useMessages, useProjects, useResolveInbox, useReviewProposal, useTaskAction } from '@/lib/queries'
 import type { InboxItem, InboxKind } from '@/lib/types'
@@ -25,9 +26,21 @@ export default function InboxPage() {
   const { t } = useTranslation()
   const inbox = useInbox()
   const chat = useMessages('inbox')
+  const pending = inbox.data?.length ?? 0
   return (
     <div className="flex min-h-svh flex-col">
-      <PageHeader title={t('inbox.title')} subtitle={t('inbox.subtitle')} />
+      <PageHeader
+        title={t('inbox.title')}
+        subtitle={t('inbox.subtitle')}
+        actions={
+          pending > 0 ? (
+            <Pill tone="warning" className="me-1 tabular-nums lg:me-0">
+              <Clock className="size-3.5" aria-hidden />
+              {t('home.pending', { count: pending })}
+            </Pill>
+          ) : undefined
+        }
+      />
       <ChatDropZone conversationId="inbox" className="flex flex-1 flex-col">
         <div className="flex-1 space-y-6 px-3 py-4 lg:px-6">
           <QueryView
@@ -36,7 +49,7 @@ export default function InboxPage() {
             empty={<EmptyState icon={<CheckCheck className="size-5" />} title={t('inbox.allClear')} detail={t('inbox.allClearDetail')} />}
           >
             {(items) => (
-              <ul className="space-y-2.5">
+              <ul className="space-y-3">
                 {items.map((item) => (
                   <li key={item.id}>
                     <InboxCard item={item} />
@@ -97,32 +110,45 @@ function InboxCard({ item }: { item: InboxItem }) {
     }
   }
 
+  // Heavy last: the primary action sits against the right edge (A-01), matching PM chat cards.
+  const actions = [...item.actions].sort((x, y) => Number(!!x.primary) - Number(!!y.primary))
+
   return (
-    <article className="overflow-hidden rounded-xl border bg-card">
-      <div className="space-y-1.5 p-3">
-        <div className="flex items-center gap-2">
+    <ChatCard busy={busy}>
+      <ChatCardText>
+        <ChatCardMeta>
+          {item.taskId && item.projectId && (
+            <TaskRef id={item.taskId} onClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: { pid: item.projectId!, tid } })} />
+          )}
           <Pill tone={meta.tone}>
-            <Icon className="size-3.5" />
+            <Icon className="size-3.5" aria-hidden />
             {t(`inbox.kind.${item.kind}`)}
           </Pill>
           {project && (
-            <Link to="/p/$pid/group" params={{ pid: project.id }} className="truncate text-xs text-muted-foreground hover:text-foreground">
+            <Link
+              to="/p/$pid/group"
+              params={{ pid: project.id }}
+              className="relative max-w-full truncate rounded-sm text-xs text-muted-foreground underline-offset-2 outline-none after:absolute after:top-1/2 after:left-1/2 after:h-11 after:w-full after:min-w-11 after:-translate-x-1/2 after:-translate-y-1/2 hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
               {project.name}
             </Link>
           )}
-          <span className="flex-1" />
-          <TimeAgo at={item.at} />
-        </div>
-        <p className="text-[15px] font-medium">{item.title}</p>
-        <p className="text-[13px] text-muted-foreground">{item.detail}</p>
-      </div>
-      <div className="flex gap-2 px-2 pb-2">
-        {item.actions.map((a) => (
-          <Button key={a.id} variant={a.primary ? 'default' : 'outline'} size="touch" className="flex-1" disabled={busy} onClick={() => run(a.id)}>
-            {a.label}
-          </Button>
-        ))}
-      </div>
-    </article>
+          <TimeAgo at={item.at} className="ms-auto shrink-0" />
+        </ChatCardMeta>
+        <ChatCardTitle>{item.title}</ChatCardTitle>
+        {item.detail && <ChatCardBody>{item.detail}</ChatCardBody>}
+      </ChatCardText>
+      {actions.length > 0 && (
+        <ChatCardInset>
+          <ChatCardActions>
+            {actions.map((a) => (
+              <Button key={a.id} type="button" variant={a.primary ? 'default' : 'outline'} size="touch" disabled={busy} onClick={() => run(a.id)}>
+                {a.label}
+              </Button>
+            ))}
+          </ChatCardActions>
+        </ChatCardInset>
+      )}
+    </ChatCard>
   )
 }

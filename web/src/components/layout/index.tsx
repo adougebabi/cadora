@@ -161,7 +161,7 @@ export function ConversationList({ onToggle }: { onToggle?: () => void }) {
         <Link to="/inbox" className="rail-inbox">
           <Inbox aria-hidden />
           <span className="rail-inbox-label"><strong>公共收件箱 <span>(Shared Inbox)</span></strong><small>跨项目待办、验收、异常通知</small></span>
-          {!!inbox?.pending && <Pill tone="warning" className="rail-notice">{inbox.pending} 项待处理</Pill>}
+          {!!inbox?.pending && <Pill tone="warning" className="rail-notice tabular-nums">{inbox.pending} 项待处理</Pill>}
         </Link>
         <section className="rail-projects" aria-labelledby="projects-label">
           <div className="rail-project-heading">
