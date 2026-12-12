@@ -3,7 +3,7 @@ import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient, ty
 import { api, isMock } from './backend'
 import { ApiError } from './http'
 import { OverviewContext, OVERVIEW_KEY, overviewKey, useOverviewSegment, type OverviewSnapshot } from './overview'
-import { applyMoveToTasks, laneTasks, mergeQueuePositions } from './queue'
+import { applyMoveToTasks, projectActivity, mergeQueuePositions } from './queue'
 import {
   clearSidebarCache,
   readCachedBots,
@@ -92,11 +92,6 @@ export function useSaveTaskLabels(projectId: string, taskId: string) {
   })
 }
 
-const projectActivity = (tasks: Task[]) => ({
-  running: laneTasks(tasks, 'doing').length,
-  queued: tasks.filter(t => t.queueRank).sort((a, b) => a.queueRank! - b.queueRank!),
-})
-
 export function useProjectActivity(projectIds: string[]) {
   const qc = useQueryClient()
   const me = qc.getQueryData<Me>(['me'])
@@ -117,7 +112,7 @@ export function useProjectActivity(projectIds: string[]) {
     queries: others.map(id => ({ ...taskQuery(id), select: projectActivity })),
   })
   const liveEntries: [string, number][] = []
-  const projects = new Map<string, { running: number; queued?: Task[] } | undefined>()
+  const projects = new Map<string, { running: number; queued?: number } | undefined>()
   for (let i = 0; i < others.length; i++) {
     const id = others[i]
     const live = results[i].data

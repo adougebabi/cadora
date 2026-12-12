@@ -1,3 +1,4 @@
+import { NavigationMenu } from '@/components/layout/menu'
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useRouter } from '@tanstack/react-router'
@@ -90,6 +91,7 @@ export function PageHeader({ title, subtitle, back, actions }: { title: ReactNod
   return (
     <header className="pt-safe sticky top-0 z-20 border-b bg-background/90 backdrop-blur supports-[backdrop-filter]:bg-background/75">
       <div className="flex min-h-14 items-center gap-2 px-2 max-lg:py-2 lg:h-14 lg:gap-1 lg:px-4">
+        <NavigationMenu />
         {back && (
           <Button variant="ghost" size="icon-touch" aria-label={t('nav.back')} className="lg:hidden" onClick={() => router.history.back()}>
             <ChevronLeft />

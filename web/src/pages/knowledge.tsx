@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router'
+import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { ArrowLeft, Brain, Check, ChevronLeft, Download, File, History, Layers, Plus, RefreshCw, Search, X } from 'lucide-react'
+import { ArrowLeft, Brain, Check, Download, File, History, Layers, Plus, RefreshCw, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -11,7 +11,7 @@ import { ListSkeleton, Pill, Section, Segmented, TimeAgo } from '@/components/co
 import { RuleText, RuleType, TaskLink } from '@/components/knowledge/shared'
 import { archived, category, compact, frame, groups, isRule, meta, row, shortPath } from '@/components/knowledge/rules'
 import { Library, type Selection } from '@/components/knowledge/library'
-import { useKnowledge, useMemories, useProject, useReviewProposal, useSetMemory, useWriteKnowledge } from '@/lib/queries'
+import { useKnowledge, useMemories, useReviewProposal, useSetMemory, useWriteKnowledge } from '@/lib/queries'
 import type { KnowledgeDoc, KnowledgeGroup, Memory, Proposal } from '@/lib/types'
 import { useDraft } from '@/store/ui'
 import { cn } from '@/lib/utils'
@@ -20,12 +20,9 @@ const tabs = [['overview','待审提案',Download],['library','生效知识库',
 type Tab = typeof tabs[number][0]
 const sourceName = { pm: 'PM', design: '设计 bot', person: '你' }
 
-export default function KnowledgePage() {
-  const {pid} = useParams({from: '/p/$pid/knowledge'})
+export default function KnowledgePanel({ pid }: { pid: string }) {
   const {tab = 'overview'} = useSearch({from: '/p/$pid/knowledge'})
   const navigate = useNavigate({from:'/p/$pid/knowledge'})
-  const router = useRouter()
-  const project = useProject(pid)
   const query = useKnowledge(pid)
   const k = query.data
   const [writing,setWriting] = useState<KnowledgeDoc | 'new'>()
@@ -53,23 +50,16 @@ export default function KnowledgePage() {
     </> : '仓库尚未同步'}
     <Button variant="ghost" size="icon-touch" className="sm:pointer-fine:size-8" aria-label="刷新知识" onClick={() => query.refetch()}><RefreshCw className={cn('size-3.5!', query.isFetching && 'animate-spin')}/></Button>
   </div>
-  return <Tabs value={tab} onValueChange={v => change(v as Tab)} className="@container h-dvh min-w-0 gap-0! [overflow-wrap:anywhere]">
-    <header className="pt-safe shrink-0 border-b bg-toolbar">
+  return <Tabs value={tab} onValueChange={v => change(v as Tab)} className="@container h-full min-w-0 gap-0! [overflow-wrap:anywhere]">
+    <div className="shrink-0 border-b bg-toolbar">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 @3xl:px-5 @min-[920px]:flex-nowrap">
-        <div className="flex min-w-0 flex-1 items-center @max-[920px]:basis-[calc(100%-120px)]">
-          <Button variant="ghost" size="icon-touch" className="-ml-2 lg:hidden" aria-label="返回" onClick={() => router.history.back()}><ChevronLeft/></Button>
-          <div className="min-w-0">
-            <h1 className="text-[17px] font-semibold">项目知识</h1>
-            <p className={cn('truncate',meta)}>{project.data?.name}<span className="hidden @min-[430px]:inline @min-[920px]:@max-[1050px]:hidden"> / {library ? '.cadora/ 实时规则库' : '知识库与规则集'}</span></p>
-          </div>
-        </div>
-        <TabsList aria-label="项目知识" className="order-3 h-auto! w-full rounded-xl @min-[690px]:w-fit @min-[920px]:order-none">
+        <TabsList aria-label="项目知识" className="h-auto! w-full rounded-xl @min-[690px]:w-fit">
           {tabs.map(([key,label,Icon]) => <TabsTrigger key={key} value={key} className="h-11! gap-1 px-1 text-[13px] tabular-nums select-none data-active:bg-card data-active:font-semibold sm:pointer-fine:h-8! @min-[500px]:px-2 @min-[1010px]:px-3 @min-[500px]:text-sm">
             <Icon className={cn('hidden @min-[500px]:block',key==='overview' && 'text-warning')}/>{label}
             {counts[key] != null && !query.isError && (key === 'overview' ? <Pill tone="warning" className="h-5 rounded-full px-1.5">{counts[key]}</Pill> : <span>({counts[key]})</span>)}
           </TabsTrigger>)}
         </TabsList>
-        <div className="order-4 flex w-full items-center justify-end @min-[690px]:w-auto @min-[920px]:order-none @min-[920px]:flex-1">
+        <div className="flex w-full items-center justify-end @min-[690px]:w-auto @min-[920px]:flex-1">
           {library ? <div className="relative w-full @min-[690px]:w-60">
             <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"/>
             <Input type="search" aria-label="搜索规则" placeholder="搜索规则名称、标签、任务编号…" value={search}
@@ -78,7 +68,7 @@ export default function KnowledgePage() {
         </div>
         <Button variant="outline" className="h-11 bg-card sm:pointer-fine:h-9" onClick={() => setWriting('new')}><Plus/>新增规则</Button>
       </div>
-    </header>
+    </div>
     {!query.isError && (library
       ? incomplete && <p className="bg-muted px-4 py-2 text-xs">仓库未返回部分记录的时间、提交编号或操作人，缺失字段已留空</p>
       : (undated || unreviewed) && <p className="bg-muted px-4 py-2 text-xs">

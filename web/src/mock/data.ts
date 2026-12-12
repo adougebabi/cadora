@@ -52,7 +52,7 @@ export const projects: Project[] = [
   },
 ]
 
-projects.unshift({ ...projects[0], id: 'cadora', name: 'Cadora · 研发项目', repo: 'github.com/you/cadora', targetBranch: 'dev' })
+projects.unshift({ ...projects[0], id: 'cadora', name: 'cadora · 研发项目', repo: 'github.com/you/cadora', targetBranch: 'dev' })
 
 export const bots: Bot[] = [
   { id: 'cc-pm', projectId: 'cc', role: 'pm', name: '小澄 PM', engine: 'DeepSeek', model: 'deepseek-chat', status: 'idle', lastSeen: min(2), costToday: 0.82, enabled: true, avatar: { seed: 7, shape: 'squircle' } },
@@ -88,6 +88,21 @@ const dispatchCriteria = [
 ]
 
 export const tasks: Task[] = [
+  {
+    id: 'T-92', projectId: 'cadora', kind: 'dev', title: '定位并优化慢接口与全量计算', state: 'ready',
+    queuePos: 3, queueRank: 1, waiting: '等待任务标签筛选合并后再开工', deps: ['T-48'],
+    criteria: [], reworkCount: 0, updatedAt: min(4), flags: [],
+  },
+  {
+    id: 'T-108', projectId: 'cadora', kind: 'dev', title: '空间资源自动清理', state: 'ready',
+    queuePos: 4, queueRank: 2, waiting: '等待开发槽位空出', deps: [],
+    criteria: [], reworkCount: 0, updatedAt: min(3), flags: [],
+  },
+  {
+    id: 'T-119', projectId: 'cadora', kind: 'dev', title: '知识页页签与待审提案总览', state: 'ready',
+    queuePos: 5, queueRank: 3, waiting: '等待开发槽位空出', deps: [],
+    criteria: [], reworkCount: 0, updatedAt: min(2), flags: [],
+  },
   {
     id: 'T-49', projectId: 'cadora', kind: 'dev', title: '任务详情加跳过设计', state: 'parked', botId: 'cad-dev',
     priority: 'medium', size: 'medium', queuePos: 1, runLimit: 11, parkedReason: '已达 11 次运行上限 · 需介入',

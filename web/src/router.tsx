@@ -5,8 +5,11 @@ import { toast } from 'sonner'
 import { ErrorState } from '@/components/common'
 import { ChunkError, loadRoute, recoverChunk } from '@/lib/chunk-recovery'
 
-function lazyRouteComponent(importer: () => Promise<{ default: ComponentType }>) {
-  return lazy(() => loadRoute(importer, () => toast('连接中断，正在重连…', { id: 'route-offline' })))
+function lazyRouteComponent<T extends Record<TKey, ComponentType>, TKey extends string = 'default'>(
+  importer: () => Promise<T>,
+  exportName?: TKey,
+) {
+  return lazy(() => loadRoute(importer, () => toast('连接中断，正在重连…', { id: 'route-offline' })), exportName)
 }
 
 // Hash history: the demo is served as static files, so deep links must not need server rewrites.
@@ -29,7 +32,7 @@ const knowledgeRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/
   validateSearch: (s: Record<string, unknown>): { tab?: 'library' | 'history' } => ({
     tab: s.tab === 'library' || s.tab === 'history' ? s.tab : undefined,
   }),
-  component: lazyRouteComponent(() => import('@/pages/knowledge')) })
+  component: lazyRouteComponent(() => import('@/pages/group'), 'KnowledgePage') })
 const newProjectRoute = createRoute({ getParentRoute: () => rootRoute, path: '/projects/new', component: lazyRouteComponent(() => import('@/pages/new-project')) })
 const setupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/setup', component: lazyRouteComponent(() => import('@/pages/setup')) })
 const protoRoute = createRoute({ getParentRoute: () => rootRoute, path: '/proto/$protoId', validateSearch: (s: Record<string, unknown>): { task?: string } => (typeof s.task === 'string' ? { task: s.task } : {}), component: lazyRouteComponent(() => import('@/pages/proto')) })
