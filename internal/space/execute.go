@@ -189,7 +189,7 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 	commits := countLines(gitOr(ctx, work, "rev-list", base+"..HEAD"))
 	files := countLines(gitOr(ctx, work, "diff", "--name-only", base, "HEAD"))
 	out := store.RunResult{Summary: res.Summary, Commits: commits, FilesChanged: files, BaseSHA: base, HeadSHA: head, CostUSD: res.Usage.CostUSD, SessionID: sessionID, SessionCost: sessionCost,
-		Files: branchFiles(ctx, work, "origin/"+spec.Repo.Target)}
+		BranchFiles: branchFiles(ctx, work, "origin/"+spec.Repo.Target)}
 	shouldPush := commits > 0
 	if !shouldPush && res.OK && spec.Repo.StartBranch != "" {
 		if _, err := git(ctx, work, "rev-parse", "--verify", "-q", "origin/"+spec.Repo.Branch); err != nil {

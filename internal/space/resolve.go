@@ -86,5 +86,5 @@ func (n *Node) resolve(ctx context.Context, spec store.RunSpec, rep *reporter) (
 		}
 	}
 	return store.RunResult{Outcome: "succeeded", Summary: summary, Commits: commits, BaseSHA: base, HeadSHA: head, Pushed: commits > 0,
-		CostUSD: result.CostUSD, Files: branchFiles(ctx, work, target), ConflictFiles: conflicts}
+		CostUSD: result.CostUSD, BranchFiles: branchFiles(ctx, work, target), ConflictFiles: conflicts}
 }

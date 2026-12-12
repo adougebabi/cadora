@@ -43,7 +43,7 @@ func toVerified(t *testing.T, s *store.Store, sp, title string, files ...string)
 		t.Fatal(err)
 	}
 	dev := next(t, s, sp, "dev", task.ID)
-	if err := s.FinishRun(sp, dev.RunID, store.RunResult{Outcome: "succeeded", Summary: "done", Commits: 1, FilesChanged: len(files), Files: files}); err != nil {
+	if err := s.FinishRun(sp, dev.RunID, store.RunResult{Outcome: "succeeded", Summary: "done", Commits: 1, FilesChanged: len(files), BranchFiles: files}); err != nil {
 		t.Fatal(err)
 	}
 	ver := next(t, s, sp, "verify", task.ID)
@@ -104,7 +104,7 @@ func TestConflictResolvedInMergeQueue(t *testing.T) {
 			t.Fatalf("resolve run bot = %+v", r)
 		}
 	}
-	if err := s.FinishRun(sp, res.RunID, store.RunResult{Outcome: "succeeded", Summary: "两边都保留", Commits: 1, ConflictFiles: []string{"web/list.ts"}, Files: []string{"web/list.ts"}}); err != nil {
+	if err := s.FinishRun(sp, res.RunID, store.RunResult{Outcome: "succeeded", Summary: "两边都保留", Commits: 1, ConflictFiles: []string{"web/list.ts"}, BranchFiles: []string{"web/list.ts"}}); err != nil {
 		t.Fatal(err)
 	}
 	ver := next(t, s, sp, "verify", a.ID)
@@ -307,7 +307,7 @@ func TestNewWorkWaitsForOverlappingMerge(t *testing.T) {
 		t.Fatal(err)
 	}
 	dev := next(t, s, sp, "dev", a.ID)
-	s.FinishRun(sp, dev.RunID, store.RunResult{Outcome: "succeeded", Summary: "done", Commits: 1, FilesChanged: 1, Files: []string{"web/src/routes.ts"}})
+	s.FinishRun(sp, dev.RunID, store.RunResult{Outcome: "succeeded", Summary: "done", Commits: 1, FilesChanged: 1, BranchFiles: []string{"web/src/routes.ts"}})
 	b, err := s.CreateTask("demo", store.NewTask{Title: "B", Bot: "demo-dev-1", Areas: []string{"web/src/"}})
 	if err != nil {
 		t.Fatal(err)

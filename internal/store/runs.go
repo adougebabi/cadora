@@ -178,9 +178,9 @@ type RunResult struct {
 	MergeSHA      string             `json:"mergeSha,omitempty"`
 	// AutoResolved: conflicted files the space settled by script (rerere, lockfiles, both-side insertions).
 	AutoResolved []string `json:"autoResolved,omitempty"`
-	// Files: the files the task branch changes against the target (dev and resolve runs), so the merge
+	// BranchFiles: the files the task branch changes against the target (dev and resolve runs), so the merge
 	// queue can tell which tasks touch the same files.
-	Files       []string           `json:"files,omitempty"`
+	BranchFiles []string           `json:"branchFiles,omitempty"`
 	Screenshots []model.Screenshot `json:"screenshots,omitempty"`
 
 	// design runs
@@ -1550,8 +1550,8 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				// Treat it like a failed check: retry with the reason, or ask the person once the cap is hit.
 				return f.rework("开发没有完成："+summary, "dev")
 			}
-			if len(r.Files) > 0 {
-				tx.Exec("UPDATE tasks SET changed_files=? WHERE id=?", encodeJSON(r.Files), taskID)
+			if len(r.BranchFiles) > 0 {
+				tx.Exec("UPDATE tasks SET changed_files=? WHERE id=?", encodeJSON(r.BranchFiles), taskID)
 			}
 			headline := fmt.Sprintf("已提交 %d 个文件", r.FilesChanged)
 			if r.Commits == 0 {

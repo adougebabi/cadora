@@ -125,8 +125,8 @@ func (f *flowTx) repairFailed(report string) error {
 // finishResolve applies a resolve run's result.
 func (f *flowTx) finishResolve(outcome string, r RunResult, botName string) error {
 	if outcome == "succeeded" {
-		if len(r.Files) > 0 {
-			f.tx.Exec("UPDATE tasks SET changed_files=? WHERE id=?", encodeJSON(r.Files), f.t.ID)
+		if len(r.BranchFiles) > 0 {
+			f.tx.Exec("UPDATE tasks SET changed_files=? WHERE id=?", encodeJSON(r.BranchFiles), f.t.ID)
 		}
 		how := "合入最新的 " + f.target() + " 时没有冲突了"
 		if len(r.ConflictFiles) > 0 {
