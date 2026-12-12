@@ -19,7 +19,8 @@ import (
 
 // Invocation is one turn of a new or existing agent session.
 type Invocation struct {
-	SessionID string // resume this exact session when set
+	DependencyDir string // managed package cache writable by sandboxed engines
+	SessionID     string // resume this exact session when set
 	// SessionCostUSD is what the resumed session had cost so far, as the engine reported it at the end of
 	// the previous run (Result.SessionCostUSD). Claude reports a resumed session's cost cumulatively; this
 	// is subtracted so Result.Usage.CostUSD is this run's own cost.

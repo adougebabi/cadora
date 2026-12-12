@@ -163,8 +163,8 @@ func (e *verifyEnv) url(pathOrURL string) string {
 	return e.baseURL + u
 }
 
-func (e *verifyEnv) environ() []string {
-	return append(os.Environ(), "CI=1", "PORT="+strconv.Itoa(e.port), "BASE_URL="+e.baseURL)
+func (e *verifyEnv) environ(ctx context.Context) []string {
+	return append(dependencyEnviron(ctx), "CI=1", "PORT="+strconv.Itoa(e.port), "BASE_URL="+e.baseURL)
 }
 
 // start runs setup commands and starts services. A failure comes back as a check result.
@@ -182,7 +182,7 @@ func startEnv(ctx context.Context, work string, r *Recipe, rep *reporter) (*veri
 		rep.activity("启动服务 " + sv.Name)
 		cmd := exec.Command("sh", "-c", e.expand(sv.Start))
 		cmd.Dir = work
-		cmd.Env = e.environ()
+		cmd.Env = e.environ(ctx)
 		cmd.WaitDelay = 2 * time.Second
 		out := &lineTail{max: 40, rep: rep}
 		cmd.Stdout, cmd.Stderr = out, out
@@ -254,7 +254,7 @@ func (e *verifyEnv) stop() {
 
 // shell runs one command in its own process group, with a timeout, keeping the output's tail.
 func (e *verifyEnv) shell(ctx context.Context, command string, timeout time.Duration, rep *reporter) (ok bool, tail string, err error) {
-	r, err := runShell(ctx, e.work, e.expand(command), e.environ(), timeout, rep)
+	r, err := runShell(ctx, e.work, e.expand(command), e.environ(ctx), timeout, rep)
 	if err != nil {
 		return false, r.tail, err
 	}
@@ -434,7 +434,7 @@ func (n *Node) screenshots(ctx context.Context, e *verifyEnv, runID string, spec
 			cctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 			cmd := exec.Command(pw[0], args...)
 			cmd.Dir = e.work
-			cmd.Env = e.environ()
+			cmd.Env = e.environ(ctx)
 			var output bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &output, &output
 			cmd.WaitDelay = 2 * time.Second
