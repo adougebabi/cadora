@@ -38,8 +38,7 @@ export default function InboxPage() {
         subtitle={t('inbox.subtitle')}
         actions={
           pending > 0 ? (
-            <Pill tone="warning" className="me-1 tabular-nums lg:me-0">
-              <Clock className="size-3.5" aria-hidden />
+            <Pill tone="warning" icon={Clock} className="me-1 tabular-nums lg:me-0">
               {t('home.pending', { count: pending })}
             </Pill>
           ) : undefined
@@ -86,7 +85,6 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
   const resolve = useResolveInbox()
   const review = useReviewProposal()
   const meta = kindMeta[item.kind]
-  const Icon = meta.icon
   const project = projects.data?.find((p) => p.id === item.projectId)
   const busy = act.isPending || decide.isPending || resolve.isPending || review.isPending
 
@@ -128,8 +126,7 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
           {item.taskId && item.projectId && (
             <TaskRef id={item.taskId} onClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: { pid: item.projectId!, tid } })} />
           )}
-          <Pill tone={meta.tone}>
-            <Icon className="size-3.5" aria-hidden />
+          <Pill tone={meta.tone} icon={meta.icon}>
             {t(`inbox.kind.${item.kind}`)}
           </Pill>
           {project && (

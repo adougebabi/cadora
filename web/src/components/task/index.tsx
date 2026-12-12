@@ -1194,9 +1194,9 @@ function BoardCard({
       )}
     >
       <div className={cn('relative flex min-h-5 items-center gap-1', sortable && 'pe-11')}>
-        {run && <span className="inline-flex min-w-0 items-center gap-1 rounded-sm bg-info/10 px-1.5 py-0.5 text-xs font-medium text-info">
+        {run && <Pill tone="info" className="h-auto min-w-0 shrink px-1.5 py-0.5">
           <Zap className="size-3.5 shrink-0" /><span className="truncate">{bot?.name}</span><span className="shrink-0">运行中 ({run.attempt}/{run.total})</span>
-        </span>}
+        </Pill>}
         {!run && <span className="font-mono text-xs shrink-0 text-muted-foreground tabular-nums">{task.id}</span>}
         {task.kind !== 'dev' && <Pill tone="neutral">{t(`taskKind.${task.kind}`)}</Pill>}
         {sortable && (
@@ -1259,25 +1259,12 @@ function BoardCard({
 
       <div className="mt-0.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1" aria-label={t('board.tagsAria')}>
-          <span
-            data-tag="priority"
-            data-priority={priority}
-            className={cn(
-              'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium',
-              priority === 'high' ? 'board-tag-high' : 'bg-muted text-muted-foreground',
-            )}
-          >
-            <ChevronUp className="size-3 shrink-0" aria-hidden />
+          <Pill data-tag="priority" data-priority={priority} tone={priority === 'high' ? 'warning' : 'neutral'} icon={ChevronUp} className="h-auto py-0.5">
             {t(`board.priority.${priority}`)}
-          </span>
-          <span
-            data-tag="difficulty"
-            data-size={size}
-            className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"
-          >
-            <Diamond className="size-3 shrink-0" aria-hidden />
+          </Pill>
+          <Pill data-tag="difficulty" data-size={size} tone="neutral" icon={Diamond} className="h-auto py-0.5">
             {t(`board.difficulty.${size}`)}
-          </span>
+          </Pill>
         </div>
 
         {sortable && (

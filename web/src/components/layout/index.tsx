@@ -188,7 +188,7 @@ export function ConversationList({ onToggle }: { onToggle?: () => void }) {
                   <Link className="rail-nav-row" to="/p/$pid/pm" params={{ pid: project.id }}>
                     {pm ? <MemberAvatar bot={pm} size={30} /> : <BotAvatar role="pm" seed={7} shape="squircle" size={30} />}
                     <span className="rail-row-text"><strong>{pm?.name || 'PM Bot'}</strong><small>{project.pm?.preview || '讨论需求与拆解任务'}</small></span>
-                    <span className="rail-row-end">{!!project.pm?.at && <TimeAgo at={project.pm.at} />}{project.blocked > 0 && <Pill tone="destructive" className="rail-notice"><CircleAlert aria-hidden /> {project.blocked} 阻塞</Pill>}</span>
+                    <span className="rail-row-end">{!!project.pm?.at && <TimeAgo at={project.pm.at} />}{project.blocked > 0 && <Pill tone="destructive" icon={CircleAlert} className="rail-notice">{project.blocked} 阻塞</Pill>}</span>
                   </Link>
                   <Link className="rail-nav-row" to="/p/$pid/group" params={{ pid: project.id }}>
                     <span className="relative flex shrink-0">
@@ -197,7 +197,7 @@ export function ConversationList({ onToggle }: { onToggle?: () => void }) {
                     </span>
                     <span className="rail-row-text"><strong>{project.name.split(' · ')[0]} · 项目组</strong><small>Swarm 群聊 · {project.team.filter(b => b.status !== 'offline').length} 个智能体在线</small></span>
                     <span className="rail-row-end">
-                      {project.blocked > 0 && <Pill tone="destructive" className="rail-notice"><CircleAlert aria-hidden /> {project.blocked} 阻塞</Pill>}
+                      {project.blocked > 0 && <Pill tone="destructive" icon={CircleAlert} className="rail-notice">{project.blocked} 阻塞</Pill>}
                       {project.running !== undefined && <Pill tone="info" className="rail-notice"><Zap aria-hidden /> {project.running} 运行中</Pill>}
                     </span>
                   </Link>

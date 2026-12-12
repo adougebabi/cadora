@@ -23,9 +23,9 @@ import { useBots, useProject, useCancelRun, usePrototypeInfo, useRunLog, useRuns
 import { queueLabel, queueReason, SUBTASK_GROUPS, subtaskGroup, subtasksByParent } from '@/lib/queue'
 import { api, isMock } from '@/lib/backend'
 import type { CheckResult, Run, Task } from '@/lib/types'
-import type { Tone } from '@/lib/status'
+import { checkTone, type Tone } from '@/lib/status'
 
-const runTone: Record<Run['state'], Tone> = { queued: 'neutral', running: 'info', succeeded: 'neutral', failed: 'destructive', lost: 'warning', suspended: 'warning', canceled: 'neutral' }
+const runTone: Record<Run['state'], Tone> = { queued: 'neutral', running: 'info', succeeded: 'success', failed: 'destructive', lost: 'warning', suspended: 'warning', canceled: 'neutral' }
 
 export default function TaskPage() {
   const { t } = useTranslation()
@@ -616,7 +616,6 @@ function CheckRow({ check: c }: { check: CheckResult }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const failed = c.status === 'fail' || c.status === 'error'
-  const tone = failed ? 'destructive' : c.status === 'baseline_fail' ? 'warning' : 'neutral'
   return (
     <li className="rounded-lg px-3 py-2.5">
       <div className="flex items-baseline gap-2">
@@ -625,7 +624,7 @@ function CheckRow({ check: c }: { check: CheckResult }) {
         {c.status === 'pass' ? (
           <span className="inline-flex shrink-0 items-center gap-1 self-center text-xs text-muted-foreground"><Check className="size-3.5" aria-hidden />{t('check.pass')}</span>
         ) : (
-          <Pill tone={tone} className="self-center">{t(`check.${c.status}`)}</Pill>
+          <Pill tone={checkTone[c.status]} className="self-center">{t(`check.${c.status}`)}</Pill>
         )}
       </div>
       {c.status === 'baseline_fail' && <p className="mt-1 text-xs text-muted-foreground">{t('task.baselineHint')}</p>}

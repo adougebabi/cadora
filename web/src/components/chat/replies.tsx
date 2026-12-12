@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from 'react'
-import { Check, FileText, GitBranch, GitCommitHorizontal, ScrollText, Search, SquareCheck } from 'lucide-react'
+import { FileText, GitBranch, GitCommitHorizontal, ScrollText, Search, SquareCheck } from 'lucide-react'
 import { Pill } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
@@ -17,7 +17,7 @@ function ReplyHeader({ m, onTaskClick, title, status, children }: ReplyProps & {
       <ChatCardTitle className="font-semibold text-foreground">
         <TaskRef id={m.taskId} onClick={onTaskClick} /> · {title}
       </ChatCardTitle>
-      <Pill tone="success" className="rounded-full tabular-nums"><Check className="size-3.5" aria-hidden />{status}</Pill>
+      <Pill tone="success" className="rounded-full tabular-nums">{status}</Pill>
       {children}
     </ChatCardMeta>
   )
