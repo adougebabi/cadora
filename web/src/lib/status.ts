@@ -1,5 +1,6 @@
 // The single source for how states look: label key, tone and icon (frontend-spec §4.2).
 import {
+  AlertTriangle,
   CircleDashed,
   PenTool,
   Eye,
@@ -20,13 +21,21 @@ import type { BotStatus, CheckStatus, Role, SpaceState, TaskState } from './type
 
 export type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'destructive' | 'primary'
 
-export const toneClass: Record<Tone, string> = {
-  neutral: 'bg-muted text-muted-foreground',
-  info: 'bg-info/12 text-info',
-  success: 'bg-success/12 text-success',
-  warning: 'bg-warning/12 text-warning',
-  destructive: 'bg-destructive/12 text-destructive',
-  primary: 'bg-primary/12 text-primary',
+export const pillPalette = {
+  neutral: 'neutral',
+  info: 'neutral',
+  primary: 'neutral',
+  success: 'success',
+  warning: 'warning',
+  destructive: 'danger',
+} as const satisfies Record<Tone, string>
+
+type Palette = typeof pillPalette[Tone]
+export const pillStyle: Record<Palette, { className: string; icon?: LucideIcon }> = {
+  success: { className: 'bg-(--pill-success-bg) text-(color:--pill-success-fg)', icon: CheckCircle2 },
+  warning: { className: 'bg-(--pill-warning-bg) text-(color:--pill-warning-fg)', icon: AlertTriangle },
+  neutral: { className: 'bg-(--pill-neutral-bg) text-(color:--pill-neutral-fg)' },
+  danger: { className: 'bg-(--pill-danger-bg) text-(color:--pill-danger-fg)', icon: XCircle },
 }
 
 export const toneDot: Record<Tone, string> = {

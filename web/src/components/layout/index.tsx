@@ -1,8 +1,8 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams, useRouterState } from '@tanstack/react-router'
 import { Group, Panel, Separator } from 'react-resizable-panels'
-import { Boxes, Clock, ChevronDown, ChevronRight, CircleAlert, PanelLeft, Plus, Search, SlidersHorizontal, Zap, Inbox, MessageCircle, Server, Settings, TriangleAlert } from 'lucide-react'
+import { Boxes, Clock, ChevronDown, ChevronRight, CircleAlert, PanelLeft, Plus, Search, SlidersHorizontal, Zap, Inbox, MoreHorizontal, MessageCircle, Server, Settings, TriangleAlert } from 'lucide-react'
 import { queueText } from '@/lib/queue'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -13,6 +13,8 @@ import { OverviewContext, useOverview } from '@/lib/overview'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Input } from '@/components/ui/input'
 import { BotAvatar, InboxAvatar, MemberAvatar, TeamAvatar } from '@/components/bot/avatar'
+import { useUi } from '@/store/ui'
+import './sidebar.css'
 import { useIsDesktop } from '@/lib/use-desktop'
 
 const tabs = [
@@ -60,7 +62,22 @@ function OverviewNotice({ failed }: { failed: boolean }) {
 function ShellLayout({ path, children }: { path: string; children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false)
   const desktop = useIsDesktop()
-  const topLevel = tabs.some((t) => t.to === path)
+  const pressed = useRef<HTMLElement | null>(null)
+  function clearPress() {
+    pressed.current?.removeAttribute('data-touch-pressed')
+    pressed.current = null
+  }
+
+  // Browsers may defer :active while distinguishing a tap from scrolling.
+  function press(event: PointerEvent) {
+    if (!event.isPrimary || event.button !== 0) return
+    clearPress()
+    if (!(event.target instanceof Element)) return
+    const target = event.target.closest<HTMLElement>('button, a[href], summary, [role=button], [role=menuitem], [role=option]')
+    if (!target || target.matches(':disabled, [aria-disabled=true]')) return
+    pressed.current = target
+    target.setAttribute('data-touch-pressed', '')
+  }
 
   if (desktop) {
     return (
@@ -82,9 +99,15 @@ function ShellLayout({ path, children }: { path: string; children: ReactNode }) 
   }
 
   return (
-    <div className="min-h-svh">
-      <main className={cn(topLevel && path !== '/' && 'pb-20')}>{children}</main>
-      {topLevel && <TabBar path={path} />}
+    <div
+      className="mobile-shell flex h-dvh flex-col"
+      onPointerDownCapture={press}
+      onPointerUpCapture={clearPress}
+      onPointerCancelCapture={clearPress}
+      onPointerLeave={clearPress}
+    >
+      <main className="flex min-h-0 flex-1 flex-col overflow-y-auto [&>*]:shrink-0">{children}</main>
+      <TabBar path={path} />
       <BotSheet />
       <MemberSheet />
     </div>
@@ -93,14 +116,16 @@ function ShellLayout({ path, children }: { path: string; children: ReactNode }) 
 
 function TabBar({ path }: { path: string }) {
   const { t } = useTranslation()
+  // Projects, tasks and prototypes belong to Messages, including project settings.
+  const section = tabs.find(tab => tab.to !== '/' && (path === tab.to || path.startsWith(tab.to + '/')))?.to ?? '/'
   return (
-    <nav aria-label="主导航" className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 backdrop-blur">
-      <ul className="grid grid-cols-4">
+    <nav aria-label="主导航" className="pb-safe relative z-30 shrink-0 border-t bg-background">
+      <ul className="grid grid-cols-4 gap-2">
         {tabs.map(({ to, key, icon: Icon }) => {
-          const active = path === to
+          const active = section === to
           return (
             <li key={to}>
-              <Link to={to} className={cn('flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] outline-none focus-visible:bg-accent', active ? 'text-primary' : 'text-muted-foreground')} aria-current={active ? 'page' : undefined}>
+              <Link to={to} activeOptions={{ exact: true }} className={cn('flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] outline-none focus-visible:bg-accent', active ? 'text-primary' : 'text-muted-foreground')} aria-current={active ? 'page' : undefined}>
                 <Icon className="size-[22px]" strokeWidth={active ? 2.25 : 1.75} />
                 {t(`nav.${key}`)}
               </Link>
@@ -123,6 +148,7 @@ function SearchBox({ id, label, value, onChange }: { id: string; label: string; 
 
 
 export function ConversationList({ onToggle }: { onToggle?: () => void }) {
+  const openBot = useUi(s => s.openBot)
   const [query, setQuery] = useState('')
   const [onlyActive, setOnlyActive] = useState(false)
   const [expandedById, setExpanded] = useState<Record<string, boolean>>({})
@@ -185,22 +211,28 @@ export function ConversationList({ onToggle }: { onToggle?: () => void }) {
                   {!expanded && <span className="rail-project-dot" aria-hidden />}
                 </button>
                 {expanded && <>
-                  <Link className="rail-nav-row" to="/p/$pid/pm" params={{ pid: project.id }}>
-                    {pm ? <MemberAvatar bot={pm} size={30} /> : <BotAvatar role="pm" seed={7} shape="squircle" size={30} />}
-                    <span className="rail-row-text"><strong>{pm?.name || 'PM Bot'}</strong><small>{project.pm?.preview || '讨论需求与拆解任务'}</small></span>
-                    <span className="rail-row-end">{!!project.pm?.at && <TimeAgo at={project.pm.at} />}{project.blocked > 0 && <Pill tone="destructive" className="rail-notice"><CircleAlert aria-hidden /> {project.blocked} 阻塞</Pill>}</span>
-                  </Link>
-                  <Link className="rail-nav-row" to="/p/$pid/group" params={{ pid: project.id }}>
-                    <span className="relative flex shrink-0">
-                      <TeamAvatar team={project.team} />
-                      {project.unread > 0 && <span aria-label={`${project.unread} 条未读`} className="absolute -end-1 -top-1 size-2 rounded-full bg-primary" />}
-                    </span>
-                    <span className="rail-row-text"><strong>{project.name.split(' · ')[0]} · 项目组</strong><small>Swarm 群聊 · {project.team.filter(b => b.status !== 'offline').length} 个智能体在线</small></span>
-                    <span className="rail-row-end">
-                      {project.blocked > 0 && <Pill tone="destructive" className="rail-notice"><CircleAlert aria-hidden /> {project.blocked} 阻塞</Pill>}
-                      {project.running !== undefined && <Pill tone="info" className="rail-notice"><Zap aria-hidden /> {project.running} 运行中</Pill>}
-                    </span>
-                  </Link>
+                  <div className="rail-conversation">
+                    <Link className="rail-nav-row" to="/p/$pid/pm" params={{ pid: project.id }}>
+                      {pm ? <MemberAvatar bot={pm} size={30} /> : <BotAvatar role="pm" seed={7} shape="squircle" size={30} />}
+                      <span className="rail-row-text"><strong>{pm?.name || 'PM Bot'}</strong><small>{project.pm?.preview || '讨论需求与拆解任务'}</small></span>
+                      <span className="rail-row-end">{!!project.pm?.at && <TimeAgo at={project.pm.at} />}{project.blocked > 0 && <Pill tone="destructive" icon={CircleAlert} className="rail-notice">{project.blocked} 阻塞</Pill>}</span>
+                    </Link>
+                    {pm && <Button size="icon-touch" variant="ghost" aria-label="查看 PM 详情" onClick={() => openBot(pm.id)}><MoreHorizontal /></Button>}
+                  </div>
+                  <div className="rail-conversation">
+                    <Link className="rail-nav-row" to="/p/$pid/group" params={{ pid: project.id }}>
+                      <span className="relative flex shrink-0">
+                        <TeamAvatar team={project.team} />
+                        {project.unread > 0 && <span aria-label={`${project.unread} 条未读`} className="absolute -end-1 -top-1 size-2 rounded-full bg-primary" />}
+                      </span>
+                      <span className="rail-row-text"><strong>{project.name.split(' · ')[0]} · 项目组</strong><small>Swarm 群聊 · {project.team.filter(b => b.status !== 'offline').length} 个智能体在线</small></span>
+                      <span className="rail-row-end">
+                        {project.blocked > 0 && <Pill tone="destructive" icon={CircleAlert} className="rail-notice">{project.blocked} 阻塞</Pill>}
+                        {project.running !== undefined && <Pill tone="info" className="rail-notice"><Zap aria-hidden /> {project.running} 运行中</Pill>}
+                      </span>
+                    </Link>
+                    <Button size="icon-touch" variant="ghost" aria-label="项目设置" render={<Link to="/p/$pid/settings" params={{ pid: project.id }} />}><Settings /></Button>
+                  </div>
                   {project.queued?.map(task => (
                     <Link key={task.id} className="rail-nav-row text-[13px] tabular-nums [overflow-wrap:anywhere]"
                       to="/p/$pid/task/$tid" params={{ pid: project.id, tid: task.id }}>
@@ -220,8 +252,8 @@ export function ConversationList({ onToggle }: { onToggle?: () => void }) {
       <div className="rail-user">
         <span className="rail-user-avatar"><Avatar className="size-8"><AvatarFallback>{user.slice(0,2).toUpperCase()}</AvatarFallback></Avatar><span aria-hidden /></span>
         <span className="rail-row-text"><strong>{user}</strong><small>Swarm · {bots.length - abnormal} 正常 / {abnormal} 异常</small></span>
-        <Button size="icon" variant="ghost" aria-label="空间" render={<Link to="/spaces" />}><Server /></Button>
-        <Button size="icon" variant="ghost" aria-label="用户与外观设置" render={<Link to="/settings" />}><Settings /></Button>
+        <Button size="icon" variant="ghost" className="rail-spaces" aria-label="空间" render={<Link to="/spaces" />}><Server /></Button>
+        <Button size="icon" variant="ghost" className="rail-settings" aria-label="用户与外观设置" render={<Link to="/settings" />}><Settings /></Button>
       </div>
     </aside>
   )

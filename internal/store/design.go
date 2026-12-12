@@ -152,12 +152,12 @@ func designBot(tx *sql.Tx, projectID string) (id, name string) {
 
 // createDesignTask adds the design task in front of a dev task. It returns "" when the project has designMode
 // set to off or no design bot (then the dev task simply starts on its own).
-func (s *Store) createDesignTask(tx *sql.Tx, now int64, projectID string, in NewTask, criteria []model.Criterion, settings model.ProjectSettings) (string, error) {
+func (s *Store) createDesignTask(tx *sql.Tx, now int64, projectID string, in NewTask, criteria []model.Criterion, settings model.ProjectSettings, cards *dispatchBatch) (string, error) {
 	mode := settings.EffectiveDesignMode()
 	if mode == model.DesignModeOff {
 		return "", nil
 	}
-	bot, botName := designBot(tx, projectID)
+	bot, _ := designBot(tx, projectID)
 	if bot == "" {
 		return "", nil
 	}
@@ -204,20 +204,11 @@ func (s *Store) createDesignTask(tx *sql.Tx, now int64, projectID string, in New
 	if err := queueRun(tx, now, id, "design", bot, 1); err != nil {
 		return "", err
 	}
-	if in.By == "pm" {
-		note := "有界面改动，先出可点的原型，他确认后再开发。" + truncate(brief, 100)
-		if mode == model.DesignModeCode {
-			note = "有界面改动，先在代码分支里做好界面，他确认后再接真实数据。" + truncate(brief, 100)
-		}
-		_, err = insertMessage(tx, now, "group:"+projectID, "pm", "dispatch", map[string]any{"to": bot, "taskId": id, "title": title,
-			"note": note, "criteria": len(criteria)})
-	} else {
-		ev := fmt.Sprintf("新任务 %s：%s，排队等 %s 出原型", id, title, botName)
-		if mode == model.DesignModeCode {
-			ev = fmt.Sprintf("新任务 %s：%s，排队等 %s 设计界面", id, title, botName)
-		}
-		_, err = insertMessage(tx, now, "group:"+projectID, "system", "event", map[string]any{"text": ev})
+	note := "有界面改动，先出可点的原型，他确认后再开发。" + truncate(brief, 100)
+	if mode == model.DesignModeCode {
+		note = "有界面改动，先在代码分支里做好界面，他确认后再接真实数据。" + truncate(brief, 100)
 	}
+	cards.add(id, title, bot, note, len(criteria))
 	return id, err
 }
 
@@ -406,7 +397,7 @@ func (f *flowTx) approvePrototype() error {
 		if raw, err := os.ReadFile(notesPath); err == nil && len(raw) <= 64<<10 {
 			if section := designNotesProposal(string(raw)); section != "" {
 				body := fmt.Sprintf("# 设计规范更新（%s）\n\n%s\n", f.t.Title, section)
-				if _, err := insertProposal(f.tx, f.now, f.t.ProjectID, KnowledgePath("design/"+strings.ToLower(f.t.ID)), body, "设计 bot 在 "+f.t.ID+" 定下的新规范", "design"); err != nil {
+				if _, err := insertProposal(f.tx, f.now, f.t.ProjectID, KnowledgePath("design/"+strings.ToLower(f.t.ID)), body, "设计 bot 在 "+f.t.ID+" 定下的新规范", "design", f.t.ID); err != nil {
 					return err
 				}
 			}

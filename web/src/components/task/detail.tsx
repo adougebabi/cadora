@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Bot as BotIcon, Check, FileText, ImageIcon, Tag } from 'lucide-react'
+import { Bot as BotIcon, Check, FileText, ImageIcon } from 'lucide-react'
 import { InlineMarkdown } from '@/components/chat/markdown'
 import { MemberAvatar } from '@/components/bot/avatar'
-import { Pill } from '@/components/common'
+import { Pill, useTimeAgo } from '@/components/common'
+import { formatPushTime, getTaskPushInfo } from '@/lib/push-status'
+import { checkTone } from '@/lib/status'
 import { api } from '@/lib/backend'
 import type { Bot, Criterion, PrototypeInfo, Task } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -39,7 +41,6 @@ export function Acceptance({ criteria }: { criteria: Criterion[] }) {
         <ul className="space-y-3">
           {criteria.map((c, i) => {
             const id = c.id || `C${i + 1}`
-            const failed = c.status === 'fail' || c.status === 'error'
             const passed = c.status === 'pass'
             return (
               <li key={id} className="flex items-start gap-0 @2xl:gap-2">
@@ -65,8 +66,8 @@ export function Acceptance({ criteria }: { criteria: Criterion[] }) {
                 </span>
                 <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5 @2xl:contents">
                   <span className="min-w-0 flex-1 leading-6"><strong className="font-semibold">{id}</strong> <InlineMarkdown text={c.text || '—'} /></span>
-                  <Pill tone={failed ? 'destructive' : passed ? 'success' : 'warning'}>
-                    <Tag aria-hidden className="size-3" />{c.status ? t(`check.${c.status}`) : '待验证'}
+                  <Pill tone={c.status ? checkTone[c.status] : 'warning'}>
+                    {c.status ? t(`check.${c.status}`) : '待验证'}
                   </Pill>
                 </div>
               </li>
@@ -80,14 +81,28 @@ export function Acceptance({ criteria }: { criteria: Criterion[] }) {
 
 function Facts({ rows }: { rows: [string, ReactNode][] }) {
   return (
-    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2">
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-2">
       {rows.map(([label, value]) => (
         <div className="contents" key={label}>
           <dt className="text-muted-foreground">{label}</dt>
-          <dd>{value || '—'}</dd>
+          <dd className="m-0 min-w-0">{value || '—'}</dd>
         </div>
       ))}
     </dl>
+  )
+}
+
+function PushTime({ at }: { at: number }) {
+  const ago = useTimeAgo()
+  return (
+    <time
+      data-task-pushed-at
+      dateTime={new Date(at).toISOString()}
+      title={new Date(at).toLocaleString('zh-CN')}
+      className="tabular-nums"
+    >
+      {formatPushTime(at, ago)}
+    </time>
   )
 }
 
@@ -101,6 +116,29 @@ export function TaskAside({ task, bot, config, repo, environment, screenshots }:
 }) {
   const { t } = useTranslation()
   const images = screenshots?.filter(s => s.artifactId)
+  const push = getTaskPushInfo(task)
+  const pushStatusNode = push.status === 'unpushed' ? (
+    <Pill data-push-status="unpushed" tone="warning">{t('task.push.unpushed')}</Pill>
+  ) : push.status === 'pushed' ? (
+    <span data-push-status="pushed" className="inline-flex items-center gap-1">
+      <Check className="size-3.5 shrink-0 text-success" aria-hidden />
+      {t('task.push.pushed')}
+    </span>
+  ) : (
+    <span data-push-status="unknown" className="text-muted-foreground">{t('task.push.unknown')}</span>
+  )
+  const commitNode = push.shortCommit ? (
+    <code data-task-commit title={push.commitSha ?? undefined} className="font-mono tabular-nums select-text">
+      {push.shortCommit}
+    </code>
+  ) : (
+    <span data-task-commit className="text-muted-foreground">{t('task.push.unknown')}</span>
+  )
+  const pushedAtNode = push.pushedAt !== null ? (
+    <PushTime at={push.pushedAt} />
+  ) : (
+    <span data-task-pushed-at className="text-muted-foreground">{t('task.push.unknown')}</span>
+  )
   return (
     <aside className="min-w-0 space-y-4">
       <DetailCard title="执行智能体" english="Agent">
@@ -121,7 +159,15 @@ export function TaskAside({ task, bot, config, repo, environment, screenshots }:
         ]} />
       </DetailCard>
       <DetailCard title="代码上下文" english="Code Context">
-        <Facts rows={[['仓库', repo && <span title={repo}>{repo.replace(/\/$/, '').split('/').pop()?.replace(/\.git$/, '')}</span>], ['目标', task.targetBranch], ['分支', task.branch], ['环境', environment]]} />
+        <Facts rows={[
+          ['仓库', repo && <span title={repo}>{repo.replace(/\/$/, '').split('/').pop()?.replace(/\.git$/, '')}</span>],
+          ['目标', task.targetBranch && <span className="font-mono select-text">{task.targetBranch}</span>],
+          ['分支', push.branch && <span data-task-branch-detail className="font-mono select-text [overflow-wrap:anywhere]">{push.branch}</span>],
+          [t('task.push.status'), pushStatusNode],
+          [t('task.push.commit'), commitNode],
+          [t('task.push.pushedAt'), pushedAtNode],
+          ['环境', environment],
+        ]} />
       </DetailCard>
       <DetailCard title="参考附件" english="Attachments">
         {task.brief && (

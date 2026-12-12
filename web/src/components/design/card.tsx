@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import {
   AlertCircle,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
@@ -134,14 +133,7 @@ export function CodeDesignCard({
       <ChatCardText>
         <ChatCardMeta>
           {delivery ? <ChatCardTitle className="font-semibold text-foreground">{headerStart} · 交互与视觉设计已交付</ChatCardTitle> : headerStart}
-          <Pill tone={pillTone} className={cn('tabular-nums', delivery && 'rounded-full')}>
-            {state === 'approved' ? (
-              <CheckCircle2 className="size-3.5" aria-hidden />
-            ) : state === 'rejected' ? (
-              <XCircle className="size-3.5" aria-hidden />
-            ) : (
-              <ImageIcon className="size-3.5" aria-hidden />
-            )}
+          <Pill tone={pillTone} icon={state === 'rejected' ? XCircle : state === 'skipped' ? ImageIcon : undefined} className="tabular-nums">
             {pillLabel}{delivery && ` · ${t('chat.version', { v: version })}`}
           </Pill>
           {!delivery && state === 'approved' && <span className="tabular-nums">{t('chat.version', { v: version })}</span>}

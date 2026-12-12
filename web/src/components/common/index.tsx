@@ -1,12 +1,12 @@
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useRouter } from '@tanstack/react-router'
-import { AlertTriangle, Check, ChevronLeft, Copy, Inbox, RotateCw } from 'lucide-react'
+import { AlertTriangle, Check, ChevronLeft, Copy, Inbox, RotateCw, type LucideIcon } from 'lucide-react'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { roleColor, taskStateMeta, toneClass, toneDot, type Tone } from '@/lib/status'
+import { roleColor, taskStateMeta, pillPalette, pillStyle, toneDot, type Tone } from '@/lib/status'
 import type { Role, TaskState } from '@/lib/types'
 
 // ---------- time ----------
@@ -34,10 +34,19 @@ export function TimeAgo({ at, className }: { at: number; className?: string }) {
 
 // ---------- status ----------
 
-export function Pill({ tone, children, className, dot }: { tone: Tone; children: ReactNode; className?: string; dot?: boolean }) {
+export function Pill({ tone, children, className, dot, icon, ...props }: {
+  tone: Tone
+  children: ReactNode
+  className?: string
+  dot?: boolean
+  icon?: LucideIcon
+}) {
+  const palette = pillPalette[tone]
+  const style = pillStyle[palette]
+  const Icon = icon ?? style.icon
   return (
-    <span className={cn('inline-flex h-6 shrink-0 items-center gap-1 rounded-sm px-2 text-xs font-medium', toneClass[tone], className)}>
-      {dot && <span className={cn('size-1.5 rounded-full', toneDot[tone])} />}
+    <span {...props} data-pill={palette} className={cn('inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2 text-xs font-medium', style.className, className)}>
+      {Icon ? <Icon className="size-3.5 shrink-0" aria-hidden /> : dot && <span className="size-1.5 rounded-full bg-current" aria-hidden />}
       {children}
     </span>
   )
@@ -46,10 +55,8 @@ export function Pill({ tone, children, className, dot }: { tone: Tone; children:
 export function TaskStateBadge({ state, className }: { state: TaskState; className?: string }) {
   const { t } = useTranslation()
   const meta = taskStateMeta[state]
-  const Icon = meta.icon
   return (
-    <Pill tone={meta.tone} className={className}>
-      <Icon className="size-3.5" aria-hidden />
+    <Pill tone={meta.tone} icon={meta.icon} className={className}>
       {t(`taskState.${state}`)}
     </Pill>
   )
@@ -82,7 +89,7 @@ export function PageHeader({ title, subtitle, back, actions }: { title: ReactNod
   const router = useRouter()
   return (
     <header className="pt-safe sticky top-0 z-20 border-b bg-background/90 backdrop-blur supports-[backdrop-filter]:bg-background/75">
-      <div className="flex h-14 items-center gap-1 px-2 lg:px-4">
+      <div className="flex min-h-14 items-center gap-2 px-2 max-lg:py-2 lg:h-14 lg:gap-1 lg:px-4">
         {back && (
           <Button variant="ghost" size="icon-touch" aria-label={t('nav.back')} className="lg:hidden" onClick={() => router.history.back()}>
             <ChevronLeft />

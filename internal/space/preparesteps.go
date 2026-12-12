@@ -107,8 +107,8 @@ func prepareKey(ctx context.Context, work string, r *PrepareRecipe) string {
 	return hex.EncodeToString(h.Sum(nil))[:16]
 }
 
-func (r *PrepareRecipe) environ() (env []string, shown []string) {
-	env = append(os.Environ(), "CI=1")
+func (r *PrepareRecipe) environ(ctx context.Context) (env []string, shown []string) {
+	env = append(dependencyEnviron(ctx), "CI=1")
 	shown = []string{"CI=1"}
 	keys := make([]string, 0, len(r.Env))
 	for k := range r.Env {
@@ -142,7 +142,7 @@ func (n *Node) runPrepare(ctx context.Context, spec store.RunSpec, work string, 
 	}
 	n.setPrepared(dir, "")
 
-	env, shown := r.environ()
+	env, shown := r.environ(ctx)
 	timeout := r.stepTimeout()
 	rep.log(fmt.Sprintf("执行准备步骤（%s，共 %d 步，单步限时 %v）；环境变量：%s", PreparePath, len(r.Setup), timeout, strings.Join(shown, " ")))
 	for i, step := range r.Setup {

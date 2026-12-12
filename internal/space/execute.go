@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -72,6 +73,8 @@ func (n *Node) execute(parent context.Context, spec store.RunSpec) {
 
 func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (result store.RunResult) {
 	ctx = processes.WithTask(ctx, n.Dir, spec.TaskID)
+	ctx, release := n.useDependencies(ctx, spec.Repo.URL, spec.TaskID)
+	defer release()
 	switch spec.Kind {
 	case "verify":
 		return n.verify(ctx, spec, rep)
@@ -705,8 +708,11 @@ func (n *Node) runEngine(ctx context.Context, eng engine.Engine, spec store.RunS
 			}
 		}
 	}()
+	extra := dependencyEnv(ctx)
+	maps.Copy(extra, env)
 	res, err := eng.Run(ctx, engine.Invocation{
-		Dir: work, Prompt: brief, Model: spec.Engine.Model, Command: spec.Engine.Command, Env: env,
+		DependencyDir: dependencyDir(ctx),
+		Dir:           work, Prompt: brief, Model: spec.Engine.Model, Command: spec.Engine.Command, Env: extra,
 		SessionID: spec.Engine.SessionID, SessionCostUSD: spec.Engine.SessionCost,
 		Limits: engine.Limits{MaxMinutes: spec.Engine.MaxMinutes, MaxTurns: spec.Engine.MaxTurns},
 	}, events)

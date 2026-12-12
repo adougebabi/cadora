@@ -63,6 +63,14 @@
 }
 
 :root {
+    --pill-success-bg: oklch(0.95 0.045 155);
+    --pill-success-fg: oklch(0.39 0.095 155);
+    --pill-warning-bg: oklch(0.95 0.075 85);
+    --pill-warning-fg: oklch(0.415 0.1 55);
+    --pill-neutral-bg: oklch(0.935 0.012 277);
+    --pill-neutral-fg: oklch(0.385 0.022 277);
+    --pill-danger-bg: oklch(0.945 0.036 22);
+    --pill-danger-fg: oklch(0.445 0.165 25);
     --interaction-duration: 150ms;
     --primary: oklch(0.205 0 0);
     --primary-foreground: oklch(0.985 0 0);
@@ -117,6 +125,14 @@
 }
 
 .dark {
+    --pill-success-bg: oklch(0.32 0.055 155);
+    --pill-success-fg: oklch(0.87 0.125 155);
+    --pill-warning-bg: oklch(0.335 0.062 65);
+    --pill-warning-fg: oklch(0.875 0.125 85);
+    --pill-neutral-bg: oklch(0.31 0.016 277);
+    --pill-neutral-fg: oklch(0.865 0.018 277);
+    --pill-danger-bg: oklch(0.325 0.075 22);
+    --pill-danger-fg: oklch(0.84 0.09 22);
     --primary: oklch(0.922 0 0);
     --primary-foreground: oklch(0.205 0 0);
     --secondary: oklch(0.269 0 0);
@@ -239,13 +255,18 @@
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }
 
+[data-pill] {
+  transition-property: color, background-color;
+  transition-duration: var(--interaction-duration);
+}
+.theme-switching [data-pill] { transition: none; }
+
 /* ---------- kanban board drag & touch targets (C-18, U-39, U-49, U-60) ---------- */
 .board-tint { background: color-mix(in oklch, var(--primary) 7%, var(--card)); }
-.board-tag-high { background: color-mix(in oklch, var(--warning) 10%, var(--card)); color: var(--warning); }
 .board-btn {
   min-height: 44px;
   min-width: 44px;
-  transition: transform var(--interaction-duration) ease-out, background-color var(--interaction-duration) ease-out, color var(--interaction-duration) ease-out;
+  transition: opacity var(--interaction-duration) ease-out, transform var(--interaction-duration) ease-out, background-color var(--interaction-duration) ease-out, color var(--interaction-duration) ease-out;
 }
 .board-btn:active { transform: scale(0.97); background: var(--muted); }
 .board-handle { -webkit-touch-callout: none; }
@@ -260,6 +281,13 @@
 }
 .board-grabbing, .board-grabbing * { cursor: grabbing !important; }
 @media (hover: hover) and (pointer: fine) {
+  .task-card:hover {
+    background-color: var(--sidebar-accent);
+    border-color: color-mix(in oklch, var(--sidebar-foreground) 30%, var(--sidebar-accent));
+  }
+  .task-card:not(:hover):not(:focus-within) :is([data-drag-handle], [data-pin-button]) {
+    opacity: 0.55;
+  }
   .board-btn:hover { background: var(--muted); color: var(--foreground); }
 }
 @media (min-width: 48rem) and (pointer: fine) {
@@ -416,3 +444,39 @@
   .filter-chip svg { display: none; }
 }
 .rail-sidebar [aria-pressed=true] { color: var(--primary); background: var(--accent); }
+
+/* The tab bar owns the bottom safe area. Only the merge toolbar is viewport-fixed. */
+.mobile-shell { --mobile-nav-height: calc(3.5rem + 1px + env(safe-area-inset-bottom)); }
+.mobile-shell > main > :is(.h-dvh, .h-full) { flex: 1; min-height: 0; }
+.mobile-shell > main > .min-h-svh { min-height: 100%; }
+.mobile-shell > main .pb-safe { padding-bottom: 0; }
+
+/* U-39, U-49 — include portalled actions, keep compact controls' visual sizes. */
+@media (width < 1024px) {
+  /* Inline links need a box for min-height to apply. Utilities still win. */
+  @layer base {
+    :is(h4, p, dd, span, li) > a[href] { display: inline-flex; align-items: center; max-width: 100%; }
+  }
+  :is(button, a[href], summary, [role=button], [role=menuitem], [role=option]):not([role=switch], [data-slot=radio-group-item], [data-remove], .min-h-12, .min-h-14, .min-h-16) {
+    min-height: 44px;
+  }
+  :is([data-icon-only], button:not([data-remove]):has(> svg:only-child)) { min-width: 44px; }
+  :is([role=switch], [data-slot=radio-group-item])::after {
+    content: "";
+    position: absolute;
+    inset: 50% auto auto 50%;
+    translate: -50% -50%;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  /* Compact action groups, including tab lists and filters. */
+  :is(.flex, .inline-flex, .grid):has(> :is(button, a[href]) ~ :is(button, a[href])):not(.rail-sidebar *, .gap-3, .gap-4) {
+    gap: 8px;
+  }
+  :is(button, a, summary, [role])[data-touch-pressed],
+  :is(button, a[href], summary, [role=button], [role=menuitem], [role=option]):not(:disabled, [aria-disabled=true]):active {
+    transition: none;
+    background-color: color-mix(in oklab, var(--primary) 24%, var(--background));
+    color: var(--foreground);
+  }
+}

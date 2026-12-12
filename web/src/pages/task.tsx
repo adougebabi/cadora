@@ -21,11 +21,12 @@ import { TaskLabels } from '@/components/task/labels'
 import { ScreenshotThumb } from '@/components/task/screens'
 import { useBots, useProject, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useReassignTask, useTaskAction, useTasks, useVerification } from '@/lib/queries'
 import { queueLabel, queueReason, SUBTASK_GROUPS, subtaskGroup, subtasksByParent } from '@/lib/queue'
+import { getTaskPushInfo } from '@/lib/push-status'
 import { api, isMock } from '@/lib/backend'
-import type { CheckResult, Run, Task } from '@/lib/types'
-import type { Tone } from '@/lib/status'
+import type { Bot as TaskBot, CheckResult, Run, Task } from '@/lib/types'
+import { checkTone, type Tone } from '@/lib/status'
 
-const runTone: Record<Run['state'], Tone> = { queued: 'neutral', running: 'info', succeeded: 'neutral', failed: 'destructive', lost: 'warning', suspended: 'warning', canceled: 'neutral' }
+const runTone: Record<Run['state'], Tone> = { queued: 'neutral', running: 'info', succeeded: 'success', failed: 'destructive', lost: 'warning', suspended: 'warning', canceled: 'neutral' }
 
 export default function TaskPage() {
   const { t } = useTranslation()
@@ -68,7 +69,7 @@ function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; latest?: 
       onError: (e) => toast.error(e.message),
     })
   return (
-    <header className="flex flex-wrap items-center justify-between gap-x-3 border-b bg-card px-3 pb-2 @2xl:py-2 @2xl:px-5 @5xl:px-6">
+    <header className="flex flex-wrap items-center justify-between gap-x-3 max-lg:gap-y-2 border-b bg-card px-3 pb-2 @2xl:py-2 @2xl:px-5 @5xl:px-6">
       <div className="flex items-center gap-3 text-[15px]">
         <Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }} className="inline-flex min-h-11 items-center gap-2 rounded-md text-muted-foreground hover:text-foreground focus-visible:ring-2">
           <ArrowLeft className="size-4" />任务列表
@@ -103,7 +104,7 @@ function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; latest?: 
           </DropdownMenu>
         ) : (
           <TaskDrawer trigger={more} title="更多操作">
-            <div className="flex flex-col gap-1 overflow-y-auto overscroll-contain">
+            <div className="flex flex-col gap-2 overflow-y-auto overscroll-contain">
               {items.map((a) => (
                 <DrawerClose
                   key={a}
@@ -182,11 +183,13 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   const config = task.botPinned == null ? '—' : task.botPinned ? '指定 bot' : '自动分配（bot 池）'
   const environment = spaces.data?.find(s => s.id === (latest?.spaceId || bot?.spaceId))?.name
   const attempt = task.execution?.attempt || history.length
+  const push = getTaskPushInfo(task)
   const chip = 'inline-flex max-w-full items-center gap-1.5 rounded-md border bg-muted/40 px-2 py-1'
   const projectTasks = useTasks(pid)
   const queued = projectTasks.data?.find(x => x.id === task.id) ?? task
   const reason = queueReason(queued)
   const subtasks = projectTasks.data ? (subtasksByParent(projectTasks.data).get(task.id) ?? []) : []
+  const dependents = projectTasks.data?.filter(x => x.id !== task.id && x.deps?.includes(task.id)) ?? []
   const parent = task.parentId ? projectTasks.data?.find((x) => x.id === task.parentId) : undefined
   const hasCompare = isMock && (task.state === 'awaiting_merge' || task.state === 'done' || task.state === 'integrating')
   const verification = useVerification(task.id)
@@ -214,12 +217,12 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
             to="/p/$pid/task/$tid"
             params={{ pid, tid: task.parentId }}
             data-parent-link
-            className="-mx-1 inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-md px-1 text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 sm:min-h-8"
+            className="-mx-1 inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-md px-1 text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 sm:pointer-fine:min-h-8"
           >
             <CornerLeftUp className="size-4 shrink-0" aria-hidden />
             <span className="shrink-0">{t('subtask.parent')}</span>
             <span className="shrink-0 font-mono tabular-nums">{task.parentId}</span>
-            {parent && <span className="min-w-0 truncate text-foreground">{parent.title}</span>}
+            {parent && <span className="min-w-0 truncate text-foreground" title={parent.title}>{parent.title}</span>}
           </Link>
         )}
         <h1 className="text-xl leading-snug font-semibold">{task.title}</h1>
@@ -228,7 +231,12 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
           <span className={chip}><Bot className="size-4 shrink-0" />{bot ? botLabel(bot) : '—'}</span>
           <span className={chip}>{task.botPinned == null ? 'bot 池 —' : config}</span>
           <span className={chip}>环境 {environment || '—'}</span>
-          <span className={chip}>git branch: {task.branch || '—'} → {task.targetBranch || '—'}</span>
+          <span className={chip}>git branch: {push.branch || '—'} → {task.targetBranch || '—'}</span>
+          {push.status === 'unpushed' && (
+            <Pill data-push-status="unpushed" tone="warning" className="h-7 rounded-full">
+              {t('task.push.unpushed')}
+            </Pill>
+          )}
           <span className={chip}>{task.updatedAt ? <TimeAgo at={task.updatedAt} /> : '—'}更新</span>
           <span className={chip}>{attempt ? `第 ${attempt} 次运行` : '运行 —'}</span>
           {task.reworkCount > 0 && <Pill tone="warning">{t('task.rework', { count: task.reworkCount })}</Pill>}
@@ -264,7 +272,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
           }>
             <QueryView query={runs} loading={<Skeleton className="h-20 w-full rounded-xl" />} empty={<p className="text-muted-foreground">暂无运行记录，任务启动后将在这里显示日志</p>}>
               {() => (
-                <ol>
+                <ol className="max-lg:space-y-2">
                   {history.map(r => <RunRow key={r.id} run={r} spaceName={spaces.data?.find(s => s.id === r.spaceId)?.name} />)}
                 </ol>
               )}
@@ -290,11 +298,18 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
             </Section>
           )}
 
-          {subtasks.length > 0 && <SubtaskSection subtasks={subtasks} pid={pid} />}
+          {subtasks.length > 0 && <SubtaskSection subtasks={subtasks} pid={pid} bots={bots.data} />}
+          {dependents.length > 0 && (
+            <Section title={<span className="tabular-nums">{t('subtask.waiting', { count: dependents.length })}</span>}>
+              <ul data-dependent-section className="max-lg:space-y-2 lg:space-y-0.5 rounded-xl border bg-card p-1">
+                {dependents.map(item => <RelatedTaskRow key={item.id} task={item} pid={pid} />)}
+              </ul>
+            </Section>
+          )}
 
           {verification.data && verification.data.checks.length > 0 && (
             <Section title={t('task.verification')}>
-              <ul className="space-y-1 rounded-xl border bg-card p-1">
+              <ul className="space-y-2 rounded-xl border bg-card p-1 lg:space-y-1">
                 {verification.data.checks.map((c) => <CheckRow key={c.id} check={c} />)}
               </ul>
             </Section>
@@ -397,7 +412,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
           )}
 
           {task.state === 'awaiting_merge' && (
-            <div className="pb-safe fixed inset-x-0 bottom-0 z-20 border-t bg-background/95 p-3 backdrop-blur lg:static lg:border-0 lg:bg-transparent lg:p-0">
+            <div className="fixed inset-x-0 bottom-[var(--mobile-nav-height,0px)] z-20 border-t bg-background/95 p-3 backdrop-blur lg:static lg:border-0 lg:bg-transparent lg:p-0">
               <div className="mx-auto flex max-w-3xl gap-2">
                 <Button variant="outline" size="touch" className="flex-1" disabled={act.isPending} onClick={() => act.mutate({ taskId: task.id, action: 'back' }, { onSuccess: () => toast(t('toast.done')) })}>
                   {t('task.actions.back')}
@@ -415,12 +430,48 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   )
 }
 
+function RelatedTaskRow({ task, pid, bots }: { task: Task; pid: string; bots?: TaskBot[] }) {
+  const { t } = useTranslation()
+  const bot = bots?.find(b => b.id === task.botId)
+  return (
+    <li>
+      <Link
+        to="/p/$pid/task/$tid"
+        params={{ pid, tid: task.id }}
+        data-subtask-id={bots ? task.id : undefined}
+        className="flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent"
+      >
+        <span className="min-w-0 flex-1 space-y-1">
+          <span className="block text-[15px] leading-5">
+            <span className="font-mono text-xs text-muted-foreground tabular-nums">{task.id}</span>{' '}
+            {task.title}
+          </span>
+          {bots && (
+            <span className="flex flex-wrap gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
+              <span className="inline-flex min-w-0 items-center gap-1">
+                <Bot className="size-4 shrink-0" aria-hidden />
+                <span className="sr-only">执行 bot</span>
+                <span>{bot ? botLabel(bot) : task.botId || t('subtask.unassigned')}</span>
+              </span>
+              <span className="tabular-nums">
+                {task.deps?.length ? t('subtask.dependencies', { ids: task.deps.join('、') }) : t('subtask.independent')}
+              </span>
+            </span>
+          )}
+        </span>
+        <TaskStateBadge state={task.state} className="shrink-0" />
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+      </Link>
+    </li>
+  )
+}
+
 /**
  * Every sub-task of a parent, grouped by where it stands (running first, finished last), each row
  * linking to the sub-task's own detail (C-19, C2). Groups are plain headings over one list surface,
  * no card inside a card (U-06) and no dividers (U-02).
  */
-function SubtaskSection({ subtasks, pid }: { subtasks: Task[]; pid: string }) {
+function SubtaskSection({ subtasks, pid, bots = [] }: { subtasks: Task[]; pid: string; bots?: TaskBot[] }) {
   const { t } = useTranslation()
   const groups = SUBTASK_GROUPS.map((g) => ({ key: g, items: subtasks.filter((s) => subtaskGroup(s.state) === g) })).filter((g) => g.items.length > 0)
   const hasCanceled = subtasks.some((s) => s.state === 'canceled')
@@ -433,21 +484,9 @@ function SubtaskSection({ subtasks, pid }: { subtasks: Task[]; pid: string }) {
               {t(`subtask.groups.${g.key}`)}
               <span className="rounded-full bg-muted px-1.5 text-[11px] tabular-nums">{g.items.length}</span>
             </h3>
-            <ul className="space-y-0.5">
-              {g.items.map((s) => (
-                <li key={s.id}>
-                  <Link
-                    to="/p/$pid/task/$tid"
-                    params={{ pid, tid: s.id }}
-                    data-subtask-id={s.id}
-                    className="flex min-h-11 items-center gap-2.5 rounded-lg px-3 py-2 outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent"
-                  >
-                    <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{s.id}</span>
-                    <span className="min-w-0 flex-1 truncate text-[15px]" title={s.title}>{s.title}</span>
-                    <TaskStateBadge state={s.state} className="shrink-0" />
-                    <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                  </Link>
-                </li>
+            <ul className="max-lg:space-y-2 lg:space-y-0.5">
+              {g.items.map(item => (
+                <RelatedTaskRow key={item.id} task={item} pid={pid} bots={bots} />
               ))}
             </ul>
           </section>
@@ -616,7 +655,6 @@ function CheckRow({ check: c }: { check: CheckResult }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const failed = c.status === 'fail' || c.status === 'error'
-  const tone = failed ? 'destructive' : c.status === 'baseline_fail' ? 'warning' : 'neutral'
   return (
     <li className="rounded-lg px-3 py-2.5">
       <div className="flex items-baseline gap-2">
@@ -625,7 +663,7 @@ function CheckRow({ check: c }: { check: CheckResult }) {
         {c.status === 'pass' ? (
           <span className="inline-flex shrink-0 items-center gap-1 self-center text-xs text-muted-foreground"><Check className="size-3.5" aria-hidden />{t('check.pass')}</span>
         ) : (
-          <Pill tone={tone} className="self-center">{t(`check.${c.status}`)}</Pill>
+          <Pill tone={checkTone[c.status]} className="self-center">{t(`check.${c.status}`)}</Pill>
         )}
       </div>
       {c.status === 'baseline_fail' && <p className="mt-1 text-xs text-muted-foreground">{t('task.baselineHint')}</p>}

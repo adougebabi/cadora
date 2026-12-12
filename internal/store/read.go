@@ -521,8 +521,11 @@ func previewText(m *model.Message, names map[string]string) string {
 			return fmt.Sprintf("设计第 %v 版", m.Body["version"])
 		}
 		return fmt.Sprintf("原型第 %v 版", m.Body["version"])
+	case "dispatch_batch":
+		items, _ := m.Body["items"].([]any)
+		return fmt.Sprintf("本批派工 · %d 个任务", len(items))
 	case "dispatch":
-		return fmt.Sprintf("@%s %s 交给你", names["bot:"+str("to")], str("taskId"))
+		return fmt.Sprintf("@%s %s 交给你", names["bot:"+firstNonEmpty(str("reassignedTo"), str("to"))], str("taskId"))
 	case "progress":
 		if done, _ := m.Body["done"].(bool); done {
 			return str("summary")

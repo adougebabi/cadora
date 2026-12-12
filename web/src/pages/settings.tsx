@@ -25,7 +25,7 @@ export default function SettingsPage() {
       <PageHeader title={t('settings.title')} />
       <div className="mx-auto max-w-2xl space-y-6 px-3 py-4 lg:px-6">
         <Section title={t('settings.project')}>
-          <ul className="rounded-xl border bg-card p-1">
+          <ul className="rounded-xl border bg-card p-1 max-lg:space-y-2">
             {projects.data?.map((p) => (
               <li key={p.id}>
                 <Link to="/p/$pid/settings" params={{ pid: p.id }} className="flex min-h-14 items-center gap-3 rounded-lg px-3 hover:bg-accent active:bg-accent">
@@ -268,7 +268,7 @@ function EnginesSection() {
     <Section title={t('engines.title')} action={<Button variant="ghost" size="touch" onClick={() => setEditing({ key: '', command: '' })}><Plus />{t('engines.add')}</Button>}>
       <p className="px-1 text-xs text-muted-foreground">{t('engines.hint')}</p>
       {custom.length > 0 ? (
-        <ul className="rounded-xl border bg-card p-1">
+        <ul className="rounded-xl border bg-card p-1 max-lg:space-y-2">
           {custom.map((e) => (
             <li key={e.key}>
               <button onClick={() => setEditing(e.custom!)} className="flex min-h-14 w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-accent">

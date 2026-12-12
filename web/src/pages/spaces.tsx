@@ -101,7 +101,7 @@ function SpaceCard({ space }: { space: Space }) {
           <dt className="w-14 shrink-0 text-muted-foreground">{t('spaces.engines')}</dt>
           <dd className="flex flex-wrap gap-1.5">
             {space.engines.map((e) => (
-              <Pill key={e.name} tone={e.state === 'ok' ? 'neutral' : e.state === 'limited' ? 'warning' : 'neutral'} className={e.state === 'missing' ? 'opacity-60' : undefined}>
+              <Pill key={e.name} tone={e.state === 'limited' ? 'warning' : 'neutral'}>
                 {e.name}
                 {e.state === 'ok' && !!e.utilization && <> · {t('spaces.window', { pct: Math.round(e.utilization * 100) })}</>}
                 {e.state === 'missing' && <> · {t('spaces.missing')}</>}
@@ -153,13 +153,13 @@ function SlotList({ space }: { space: Space }) {
   const running = space.running ?? []
   const free = Math.max(space.slots - running.length, 0)
   return (
-    <ul className="mx-3 mb-3 space-y-1" aria-label={t('spaces.slots', { used: space.slotsUsed, total: space.slots })}>
+    <ul className="mx-3 mb-3 space-y-2 lg:space-y-1" aria-label={t('spaces.slots', { used: space.slotsUsed, total: space.slots })}>
       {running.map((r) => (
         <li key={r.runId}>
           <Link
             to="/p/$pid/task/$tid"
             params={{ pid: r.projectId, tid: r.taskId }}
-            className={cn('flex min-h-11 items-center gap-2 rounded-lg border px-3 py-1.5 text-[13px] hover:bg-accent', r.stalled ? 'border-warning/50 bg-warning/5' : 'border-primary/30 bg-primary/5')}
+            className={cn('task-card flex min-h-11 items-center gap-2 rounded-lg border px-3 py-1.5 text-[13px]', r.stalled ? 'border-warning/50 bg-warning/5' : 'border-primary/30 bg-primary/5')}
           >
             <span className="font-mono text-xs font-medium">{r.taskId}</span>
             <span className="min-w-0 flex-1 truncate">{r.title}</span>

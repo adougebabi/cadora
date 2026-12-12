@@ -20,6 +20,9 @@ func (Codex) Args(inv Invocation) []string {
 	if dir := inv.Env["PROTOTYPE_DIR"]; dir != "" {
 		args = append(args, "--add-dir", dir)
 	}
+	if inv.DependencyDir != "" {
+		args = append(args, "--add-dir", inv.DependencyDir)
+	}
 	if inv.Model != "" {
 		args = append(args, "--model", inv.Model)
 	}

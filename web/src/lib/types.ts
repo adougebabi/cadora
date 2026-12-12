@@ -114,6 +114,12 @@ export interface Task {
   deps: string[]
   reworkCount: number
   branch?: string
+  /** Latest commit SHA on the task branch (full or short); provided by branch/push verification. */
+  commitSha?: string
+  /** Whether the task branch has been pushed to remote; false means explicitly unpushed. */
+  pushed?: boolean
+  /** Millisecond timestamp of the last push on the task branch; 0 or absent means unknown. */
+  pushedAt?: number
   updatedAt: number
   milestone?: string
   prototypeId?: string
@@ -426,8 +432,18 @@ export interface TextMessage extends MessageBase {
 }
 
 /** PM hands a task to a bot. The brief itself is structured; the chat only shows its summary. */
-export interface DispatchMessage extends MessageBase {
+export interface DispatchMessage extends MessageBase, DispatchItem {
   kind: 'dispatch'
+}
+
+export interface DispatchBatchMessage extends MessageBase {
+  kind: 'dispatch_batch'
+  items: DispatchItem[]
+}
+
+export interface DispatchItem {
+  live?: boolean
+  reassignedTo?: string
   to: string
   taskId: string
   title: string
@@ -518,6 +534,7 @@ export interface PrototypeCardMessage extends MessageBase {
 export type Message =
   | TextMessage
   | DispatchMessage
+  | DispatchBatchMessage
   | ProgressMessage
   | EventMessage
   | ResultCardMessage
@@ -598,8 +615,11 @@ export interface KnowledgeDoc {
 }
 
 export interface Proposal {
+  /** When and by whom it left "open"; absent on records from before this was kept. */
   reviewed?: number
   reviewer?: string
+  /** The task the proposal came out of (taskId becomes the task that writes it once approved). */
+  originTaskId?: string
   category?: KnowledgeDoc['category']
   section?: string
   id: string

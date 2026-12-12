@@ -82,6 +82,7 @@ func (t *tools) defs() []provider.Tool {
 			"path":    map[string]any{"type": "string", "description": "相对知识目录的路径：direction.md、specs/<名>.md、design/<名>.md、decisions/<日期>-<名>.md、rules/<名>.md"},
 			"content": map[string]any{"type": "string", "description": "完整的 markdown 内容，第一行是 # 标题"},
 			"reason":  map[string]any{"type": "string", "description": "一句话说明为什么要写这份"},
+			"task_id": map[string]any{"type": "string", "description": "这份知识是从哪个任务里得出的（如 T-12），没有就不填"},
 		}, "path", "content", "reason")),
 		fn("project_status", "看项目现在的整体情况：空间和槽位上在跑什么（多久没动静）、引擎额度、今天花费和预算、等他处理的事（及上限）、排队任务各自为什么没开始、最近 24 小时失败或失联的运行。回答进度、卡住、为什么没动之类的问题前先调用", nil),
 		fn("task_runs", "看一个任务的运行记录（每次是哪一步、结果、摘要），以及最近一次运行的日志末尾。排查某个任务为什么失败或卡住时用", obj(map[string]any{"id": map[string]any{"type": "string"}}, "id")),
@@ -342,9 +343,12 @@ func (t *tools) run(name, args string) (string, string) {
 		}
 		return fail(fmt.Errorf("没有 %s", in.ID))
 	case "propose_knowledge":
-		var in struct{ Path, Content, Reason string }
+		var in struct {
+			Path, Content, Reason string
+			TaskID                string `json:"task_id"`
+		}
 		json.Unmarshal([]byte(args), &in)
-		p, err := t.st.ProposeKnowledge(t.projectID, in.Path, in.Content, in.Reason, "pm")
+		p, err := t.st.ProposeKnowledgeFrom(t.projectID, in.Path, in.Content, in.Reason, "pm", in.TaskID)
 		if err != nil {
 			return fail(err)
 		}

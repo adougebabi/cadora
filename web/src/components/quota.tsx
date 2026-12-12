@@ -148,7 +148,7 @@ function AccountBlock({ a, me, projectId }: { a: AccountQuota; me?: string; proj
           <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{a.account ? t('quota.accountName', { name: a.account }) : t('quota.accountBySpace')}</p>
         </div>
         {a.state === 'limited' && (
-          <Pill tone="warning"><TriangleAlert className="size-3.5" aria-hidden />{t('quota.limited')}</Pill>
+          <Pill tone="warning">{t('quota.limited')}</Pill>
         )}
       </div>
 

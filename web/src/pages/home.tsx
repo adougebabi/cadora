@@ -7,7 +7,7 @@ import { useProjects } from '@/lib/queries'
 export default function HomePage() {
   const desktop = useIsDesktop()
   const projects = useProjects(desktop)
-  if (!desktop) return <div className="h-[calc(100dvh-3.5rem-env(safe-area-inset-bottom))]"><ConversationList /></div>
+  if (!desktop) return <div className="h-full"><ConversationList /></div>
   if (projects.isPending) return <ListSkeleton rows={4} />
   if (projects.isError) return <ErrorState onRetry={() => projects.refetch()} />
   const project = projects.data[0]

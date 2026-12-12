@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -62,7 +63,7 @@ func (n *Node) workPath(name string) string {
 		return ""
 	}
 	root, err := filepath.Abs(n.workRoot())
-	if err != nil {
+	if err != nil || !realDir(root) {
 		return ""
 	}
 	p := filepath.Join(root, name)
@@ -79,18 +80,13 @@ func (n *Node) workPath(name string) string {
 // Periodically report local task branches as well, so cleanup retries after
 // a failed git command and covers caches left by older versions.
 func (n *Node) branchTasks(ctx context.Context) []string {
-	n.mu.Lock()
-	stale := time.Since(n.measured) > DiskEvery
-	n.mu.Unlock()
-	if !stale {
-		return nil
-	}
 	caches, _ := filepath.Glob(filepath.Join(n.reposRoot(), "*.git"))
 	var tasks []string
 	prefix := "refs/heads/" + brand.BranchPrefix
 	for _, cache := range caches {
 		out, err := git(ctx, cache, "for-each-ref", "--format=%(refname)", prefix)
 		if err != nil {
+			n.Log.Printf("scan branches %s: %v", cache, err)
 			continue
 		}
 		for _, ref := range strings.Fields(out) {
@@ -103,10 +99,32 @@ func (n *Node) branchTasks(ctx context.Context) []string {
 }
 
 func (n *Node) cleanWork(ctx context.Context, items []store.CleanupItem) int {
+	return (&cleanupPass{Node: n}).cleanWork(ctx, items)
+}
+
+type cleanupPass struct {
+	*Node
+	results        map[string]store.CleanupTotals
+	eligibleCaches map[string]bool
+}
+
+func (n *cleanupPass) record(task string, delta store.CleanupTotals) {
+	if n.results == nil {
+		n.results = map[string]store.CleanupTotals{}
+	}
+	total := n.results[task]
+	total.Add(delta)
+	n.results[task] = total
+}
+
+func (n *cleanupPass) cleanWork(ctx context.Context, items []store.CleanupItem) int {
 	removed := 0
 	branches := map[string]store.CleanupItem{}
 	blocked := map[string]bool{}
 	for _, item := range items {
+		if item.TaskID == "" {
+			continue
+		}
 		name := item.Path
 		if item.Branch == brand.BranchPrefix+item.TaskID && filepath.Base(item.Cache) == item.Cache && strings.HasSuffix(item.Cache, ".git") {
 			branches[item.TaskID] = item
@@ -116,12 +134,16 @@ func (n *Node) cleanWork(ctx context.Context, items []store.CleanupItem) int {
 		}
 		if n.busy(name) || !n.claim(name, cleaner) {
 			blocked[item.TaskID] = true
+			n.Log.Printf("cleanup skip task=%s path=%q reason=busy", item.TaskID, name)
 			continue
 		}
 		p := n.workPath(name)
 		if p != "" {
-			n.Log.Printf("cleanup task=%s path=%q reason=%s", item.TaskID, p, item.Reason)
-			if err := os.RemoveAll(p); err != nil {
+			size, err := treeBytes(p)
+			if err != nil {
+				size = -1
+			}
+			if err := n.removeTree(item.TaskID, p, item.Reason, size, false); err != nil {
 				blocked[item.TaskID] = true
 				n.Log.Printf("clean worktree %s: %v", name, err)
 			} else {
@@ -150,6 +172,8 @@ func (n *Node) cleanWork(ctx context.Context, items []store.CleanupItem) int {
 			n.Log.Printf("cleanup task=%s path=%q reason=%s", id, filepath.Join(cache, ref), item.Reason)
 			if _, err := git(ctx, cache, "branch", "-D", "--", item.Branch); err != nil {
 				n.Log.Printf("clean branch %s: %v", item.Branch, err)
+			} else {
+				n.record(id, store.CleanupTotals{Branches: 1})
 			}
 		}
 		lock.Unlock()
@@ -171,7 +195,7 @@ func (n *Node) pruneWorktrees(ctx context.Context) {
 	}
 }
 
-// repoLock is the lock that serialises clone and fetch of one repository cache.
+// repoLock serialises operations on one cache without blocking unrelated repositories.
 func (n *Node) repoLock(cache string) *sync.Mutex {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -188,17 +212,50 @@ func (n *Node) repoLock(cache string) *sync.Mutex {
 
 // dirSize adds up the sizes of the files under dir (links are not followed).
 func dirSize(dir string) int64 {
+	size, _ := treeBytes(dir)
+	return size
+}
+
+func treeBytes(dir string) (int64, error) {
 	var total int64
+	// Keep partial totals for disk reporting if another run changes the tree.
+	var firstErr error
 	filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
+		if err == nil && d.Type().IsRegular() {
+			var info fs.FileInfo
+			info, err = d.Info()
+			if err == nil {
+				total += info.Size()
+			}
 		}
-		if info, err := d.Info(); err == nil && !d.IsDir() {
-			total += info.Size()
+		if firstErr == nil {
+			firstErr = err
 		}
 		return nil
 	})
-	return total
+	return total, firstErr
+}
+
+// Report logical file bytes. A partial walk or deletion cannot give a reliable count.
+func (n *cleanupPass) removeTree(task, path, reason string, size int64, cache bool) error {
+	n.Log.Printf("cleanup task=%s path=%q reason=%s", task, path, reason)
+	err := os.RemoveAll(path)
+
+	freed := "未知"
+	if size >= 0 && err == nil {
+		freed = strconv.FormatInt(size, 10)
+	}
+	if err == nil {
+		delta := store.CleanupTotals{Bytes: max(size, 0), Unknown: size < 0}
+		if cache {
+			delta.Caches = 1
+		} else {
+			delta.Directories = 1
+		}
+		n.record(task, delta)
+	}
+	n.Log.Printf("cleanup complete task=%s entry=%q freed_bytes=%s", task, filepath.Base(path), freed)
+	return err
 }
 
 // diskUsage returns the last measured disk use of worktrees and repository caches.
@@ -215,22 +272,26 @@ func (n *Node) measureDisk() {
 	n.mu.Unlock()
 }
 
-// housekeep cleans worktrees and refreshes the disk figures; one at a time, in the background of hello.
 func (n *Node) housekeep(ctx context.Context, clean []store.CleanupItem) {
-	n.mu.Lock()
-	if n.housekeeping {
-		n.mu.Unlock()
-		return
+	(&cleanupPass{Node: n}).housekeep(ctx, clean)
+}
+
+func (pass *cleanupPass) housekeep(ctx context.Context, clean []store.CleanupItem) {
+	pass.mu.Lock()
+	stale := time.Since(pass.measured) > DiskEvery
+	pass.mu.Unlock()
+	removed := pass.cleanWork(ctx, clean)
+	pass.trimDependencies(stale)
+	var sum store.CleanupTotals
+	for _, r := range pass.results {
+		sum.Add(r)
 	}
-	n.housekeeping = true
-	stale := time.Since(n.measured) > DiskEvery
-	n.mu.Unlock()
-	defer func() {
-		n.mu.Lock()
-		n.housekeeping = false
-		n.mu.Unlock()
-	}()
-	if n.cleanWork(ctx, clean) > 0 || stale {
-		n.measureDisk()
+	freed := strconv.FormatInt(sum.Bytes, 10)
+	if sum.Unknown || (sum.Directories+sum.Caches == 0 && sum.Processes+sum.Branches > 0) {
+		freed = "未知"
+	}
+	pass.Log.Printf("cleanup summary entries=%d freed_bytes=%s processes=%d directories=%d branches=%d caches=%d", sum.Entries(), freed, sum.Processes, sum.Directories, sum.Branches, sum.Caches)
+	if removed > 0 || stale || sum.Branches > 0 {
+		pass.measureDisk()
 	}
 }
