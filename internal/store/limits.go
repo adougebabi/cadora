@@ -55,9 +55,9 @@ func taskMaxRunsFor(st model.ProjectSettings, size string) int {
 // class as a SQL expression over runs r JOIN tasks t; a task that was sent back carries its failure
 // report in last_report.
 const runClassCol = `CASE
-		WHEN r.kind IN ('integrate','resolve') THEN 0
+		WHEN r.kind='integrate' THEN 0
 		WHEN r.kind IN ('verify','sync') THEN 1
-		WHEN r.kind IN ('dev','design','investigate') AND t.last_report<>'' THEN 2
+		WHEN r.kind='resolve' OR (r.kind IN ('dev','design','investigate') AND t.last_report<>'') THEN 2
 		ELSE 3 END`
 
 const dispatchOrder = runClassCol + `, t.queue_pos, r.created, r.id`

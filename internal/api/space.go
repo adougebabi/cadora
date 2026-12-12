@@ -166,6 +166,7 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 			if v, ok := s.manualCleanup.Load(id); ok && v.(*cleanupRequest).notified.CompareAndSwap(false, true) {
 				return map[string]bool{"reportNow": true}, nil
 			}
+			wait := s.wakeWait()
 			spec, err := s.Store.NextRun(id)
 			if err != nil || spec != nil {
 				return spec, err
@@ -173,6 +174,7 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 			select {
 			case <-ctx.Done():
 				return nil, nil
+			case <-wait:
 			case <-tick.C:
 			}
 		}
@@ -220,7 +222,11 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 		if err := decode(r, &res, 64<<10); err != nil {
 			return nil, err
 		}
-		return ok(s.Store.FinishRun(id, r.PathValue("id"), res))
+		err := s.Store.FinishRun(id, r.PathValue("id"), res)
+		if err == nil {
+			s.wakeSpaces()
+		}
+		return ok(err)
 	}))
 }
 
@@ -418,7 +424,11 @@ func (s *Server) webSpaceRoutes(a func(string, handler)) {
 		return map[string]any{"lines": lines}, nil
 	})
 	a("POST /api/v1/runs/{id}/cancel", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
-		return ok(s.Store.CancelRun(r.PathValue("id")))
+		err := s.Store.CancelRun(r.PathValue("id"))
+		if err == nil {
+			s.wakeSpaces()
+		}
+		return ok(err)
 	})
 }
 
