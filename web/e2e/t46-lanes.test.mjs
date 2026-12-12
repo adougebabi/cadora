@@ -29,9 +29,9 @@ test('C1: lanes and groups match the original board', () => {
     BOARD_LANES.map((l) => [l.key, [...l.states]]),
     [
       ['todo', ['triage', 'ready', 'parked', 'paused']],
-      ['design', ['designing', 'awaiting_approval']],
-      ['doing', ['contracting', 'developing', 'verifying']],
-      ['merge', ['awaiting_merge', 'integrating']],
+      ['design', ['awaiting_approval']],
+      ['doing', ['designing', 'contracting', 'developing', 'verifying', 'integrating']],
+      ['merge', ['awaiting_merge']],
       ['done', ['done']],
     ],
   )
@@ -46,11 +46,11 @@ test('C1: lanes and groups match the original board', () => {
 test('C2: dragging inside the design lane only reorders the design lane', () => {
   const tasks = [
     makeTask('T-1', 'ready', 1),
-    makeTask('T-2', 'designing', 2),
+    makeTask('T-2', 'awaiting_approval', 2),
     makeTask('T-3', 'developing', 3),
     makeTask('T-4', 'awaiting_approval', 4),
     makeTask('T-5', 'ready', 5),
-    makeTask('T-6', 'designing', 6),
+    makeTask('T-6', 'awaiting_approval', 6),
   ]
   assert.deepEqual(laneTasks(tasks, 'design').map((t) => t.id), ['T-2', 'T-4', 'T-6'])
 
@@ -82,8 +82,8 @@ test('C3: locked lanes follow the system order: queue for doing/merge, latest fi
     makeTask('T-6', 'done', 0, { updatedAt: 30 }),
     makeTask('T-7', 'done', 0, { updatedAt: 20 }),
   ]
-  assert.deepEqual(laneTasks(tasks, 'doing').map((t) => t.id), ['T-2', 'T-1'])
-  assert.deepEqual(laneTasks(tasks, 'merge').map((t) => t.id), ['T-4', 'T-3'])
+  assert.deepEqual(laneTasks(tasks, 'doing').map((t) => t.id), ['T-2', 'T-1', 'T-3'])
+  assert.deepEqual(laneTasks(tasks, 'merge').map((t) => t.id), ['T-4'])
   assert.deepEqual(laneTasks(tasks, 'done').map((t) => t.id), ['T-6', 'T-7', 'T-5'])
 })
 
@@ -100,4 +100,12 @@ test('a filtered lane moves relative to visible cards using the full project que
   assert.deepEqual(move, { position: 4 })
   const order = applyMoveToTasks(tasks, 'T-1', move)
   assert.deepEqual(laneTasks(order, 'todo').map((task) => task.id), ['T-2', 'T-4', 'T-1', 'T-5'])
+})
+
+test('T-77 C5: unmapped states are excluded and warned once across repeated lane reads', (t) => {
+  const warn = t.mock.method(console, 'warn', () => {})
+  const tasks = [makeTask('T-1', 'future_step', 1), makeTask('T-2', 'canceled', 2)]
+  for (const lane of BOARD_LANES) assert.deepEqual(laneTasks(tasks, lane.key), [])
+  assert.equal(warn.mock.callCount(), 1)
+  assert.ok(warn.mock.calls[0].arguments.includes('future_step'))
 })

@@ -99,8 +99,8 @@ function SpaceCard({ space }: { space: Space }) {
             ))}
           </dd>
         </div>
-        {space.engines.filter((e) => e.state === 'limited').map((e) => (
-          <EngineLimit key={e.name} engine={e} />
+        {space.engines.filter((e) => e.state === 'limited' || e.resets?.length).map((e) => (
+          <EngineLimit key={e.name} spaceId={space.id} engine={e} />
         ))}
         {space.labels.length > 0 && <div className="flex gap-3">
           <dt className="w-14 shrink-0 text-muted-foreground">{t('spaces.labels')}</dt>

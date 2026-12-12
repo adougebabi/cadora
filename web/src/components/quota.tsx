@@ -1,5 +1,6 @@
 // Quota usage per bot and engine (T-76): what the engine reported, per subscription account (an engine's
 // login on a space) and per bot sharing it. Unknown stays "未知" with its reason, never 0.
+import { ResetButton } from '@/components/engine-limit'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CircleHelp, RotateCw, Server, TriangleAlert } from 'lucide-react'
@@ -158,6 +159,7 @@ function AccountBlock({ a, me, projectId }: { a: AccountQuota; me?: string; proj
             <SourcePill source={a.limitSource} />
           </div>
           <p className="text-pretty [overflow-wrap:anywhere]">{a.limitReason || t('quota.noReason')}</p>
+          {!a.localPause && <div className="flex justify-end"><ResetButton spaceId={a.spaceId} name={a.engine} /></div>}
         </div>
       )}
 

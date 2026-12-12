@@ -101,6 +101,9 @@ func TestQuickFailureNotQuota(t *testing.T) {
 		}
 	}
 	reason := waiting(t, s, task.ID)
+	if err := s.ResetQuota(sp, "Claude Code", "alice", 0); err == nil {
+		t.Fatal("reset a quick failure pause")
+	}
 	if strings.Contains(reason, "额度") || !strings.Contains(reason, "本地暂停") || !strings.Contains(reason, "12:30") {
 		t.Fatal(reason)
 	}
@@ -183,5 +186,139 @@ func TestCustomQuotaRetryAt0333(t *testing.T) {
 	logs, err := s.RunLog(run.RunID, 1)
 	if err != nil || len(logs) != 1 || !strings.Contains(logs[0], "daily capacity reached") {
 		t.Fatal(logs, err)
+	}
+}
+
+func TestQuotaResetCard(t *testing.T) {
+	s, c, sp, _ := spaceSetup(t)
+	s.AssignSpace("demo", sp)
+	const name = "Claude Code"
+	account := func() model.EngineState {
+		t.Helper()
+		spaces, err := s.Spaces()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range spaces[0].Engines {
+			if e.Name == name {
+				return e
+			}
+		}
+		t.Fatal("account missing")
+		return model.EngineState{}
+	}
+	create := func(title string) string {
+		t.Helper()
+		task, err := s.CreateTask("demo", store.NewTask{Title: title, Bot: "demo-dev-1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return task.ID
+	}
+	next := func() *store.RunSpec {
+		t.Helper()
+		r, err := s.NextRun(sp)
+		if err != nil || r == nil {
+			t.Fatal(r, err)
+		}
+		return r
+	}
+	first := create("first")
+	run := next()
+	if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "quota", Summary: "exhausted", ResetAt: c.t.Add(time.Hour).UnixMilli()}); err != nil {
+		t.Fatal(err)
+	}
+	second := create("second")
+	for _, id := range []string{first, second} {
+		task, err := s.Task(id)
+		if err != nil || task.QuotaTarget == nil || task.QuotaTarget.SpaceID != sp || task.QuotaTarget.Name != name {
+			t.Fatal(task, err)
+		}
+	}
+	if err := s.DismissInbox("quota:" + sp + ":" + name); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ResetQuota(sp, "Codex", "alice", 0); err == nil {
+		t.Fatal("reset the wrong account")
+	}
+	if r, err := s.NextRun(sp); r != nil || err != nil {
+		t.Fatal(r, err)
+	}
+	at := c.t.UnixMilli()
+	if err := s.ResetQuota(sp, name, "alice", 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ResetQuota(sp, name, "alice", 0); err == nil {
+		t.Fatal("duplicate reset")
+	}
+	e := account()
+	if !e.ResetActive || e.State != "ok" || e.Until != 0 || len(e.Resets) != 1 || e.Resets[0].User != "alice" || e.Resets[0].At != at {
+		t.Fatal(e)
+	}
+	if task, _ := s.Task(first); task.State != "ready" || task.ParkedReason != "" {
+		t.Fatal(task)
+	}
+	run = next()
+	if _, err := s.RunEvents(sp, run.RunID, []store.RunEvent{{Kind: "usage", Utilization: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "succeeded", NoRecipe: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.TaskAction(run.TaskID, "cancel"); err != nil {
+		t.Fatal(err)
+	}
+	c.add(time.Minute)
+	if err := s.ResetQuota(sp, name, "bob", e.Resets[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	e = account()
+	if e.Resets[0].CanceledBy != "bob" || e.Resets[0].CanceledAt != c.t.UnixMilli() || e.Utilization != 0 || !e.ResetActive || e.State != "ok" {
+		t.Fatal(e)
+	}
+	c.add(48 * time.Hour)
+	if _, err := s.Hello(sp, "", store.Detected{Engines: []string{"claude", "script"}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Sweep(); err != nil {
+		t.Fatal(err)
+	}
+	other := next()
+	if run.TaskID == other.TaskID || !(run.TaskID == first && other.TaskID == second || run.TaskID == second && other.TaskID == first) {
+		t.Fatal(run, other)
+	}
+	raw := "HTTP 429: daily quota exceeded " + strings.Repeat("z", 600)
+	if err := s.FinishRun(sp, other.RunID, store.RunResult{Outcome: "quota", Quota: &engine.QuotaReport{Source: "429", Raw: raw}}); err != nil {
+		t.Fatal(err)
+	}
+	e = account()
+	if e.ResetActive || e.State != "limited" || len(e.Resets) != 1 {
+		t.Fatal(e)
+	}
+	runs, err := s.Runs(other.TaskID)
+	if err != nil || runs[0].State != "failed" || !strings.Contains(runs[0].Summary, "HTTP 429") {
+		t.Fatal(runs, err)
+	}
+	logs, err := s.RunLog(other.RunID, 1)
+	if err != nil || len(logs) != 1 || !strings.Contains(logs[0], raw) {
+		t.Fatal(logs, err)
+	}
+	found := false
+	for _, it := range mustInbox(t, s) {
+		if it.Kind == "quota" && strings.Contains(it.Detail, other.RunID) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("new quota notice missing")
+	}
+	if r, err := s.NextRun(sp); r != nil || err != nil {
+		t.Fatal(r, err)
+	}
+	if err := s.ResetQuota(sp, name, "alice", 0); err != nil {
+		t.Fatal(err)
+	}
+	if r := next(); r.TaskID != other.TaskID || r.RunID == other.RunID {
+		t.Fatal(r)
 	}
 }

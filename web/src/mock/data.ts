@@ -119,7 +119,7 @@ export const tasks: Task[] = [
     deps: [], reworkCount: 0, updatedAt: min(25), flags: [],
   },
   {
-    id: 'T-18', projectId: 'cc', kind: 'dev', title: '设置页保存后不刷新', state: 'parked', parkedReason: 'Codex 额度用尽，14:00 后自动续跑', botId: 'cc-dev-1',
+    id: 'T-18', projectId: 'cc', kind: 'dev', title: '设置页保存后不刷新', quotaTarget: { spaceId: 'vps-a', name: 'Codex' }, state: 'parked', parkedReason: 'Codex 额度用尽，14:00 后自动续跑', botId: 'cc-dev-1',
     priority: 'medium', size: 'small', queuePos: 4, labels: ['bug', '体验'],
     criteria: [{ id: 'C1', text: '当用户保存设置后，页面应立即显示新值' }],
     deps: [], reworkCount: 0, branch: 'cadora/T-18', updatedAt: min(40), flags: [],
@@ -298,7 +298,7 @@ export const inbox: InboxItem[] = [
     actions: [{ id: 'cancel', label: '取消任务' }, { id: 'spike', label: '先调研', primary: true }],
   },
   {
-    id: 'quota:vps-a:Codex', kind: 'quota', projectId: 'cc', taskId: 'T-18', title: 'VPS-A 上 Codex 额度用尽',
+    id: 'quota:vps-a:Codex', quotaTarget: { spaceId: 'vps-a', name: 'Codex' }, kind: 'quota', projectId: 'cc', taskId: 'T-18', title: 'VPS-A 上 Codex 额度用尽',
     detail: 'T-18 已挂起，14:00 后自动续跑；也可以改派给 Claude Code', at: min(40),
     actions: [{ id: 'reassign', label: '改派' }, { id: 'ok', label: '等它恢复', primary: true }],
   },

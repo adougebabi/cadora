@@ -12,9 +12,9 @@ export interface BoardLane {
 /** Kanban columns, in flow order. Groups restored from the original board (todo / design / doing / merge / done). */
 export const BOARD_LANES: readonly BoardLane[] = [
   { key: 'todo', states: ['triage', 'ready', 'parked', 'paused'], sortable: true },
-  { key: 'design', states: ['designing', 'awaiting_approval'], sortable: true },
-  { key: 'doing', states: ['contracting', 'developing', 'verifying'], sortable: false },
-  { key: 'merge', states: ['awaiting_merge', 'integrating'], sortable: false },
+  { key: 'design', states: ['awaiting_approval'], sortable: true },
+  { key: 'doing', states: ['designing', 'contracting', 'developing', 'verifying', 'integrating'], sortable: false },
+  { key: 'merge', states: ['awaiting_merge'], sortable: false },
   { key: 'done', states: ['done'], sortable: false },
 ] as const
 
@@ -37,25 +37,27 @@ export function isFoldedSubtask(task: Pick<Task, 'parentId'>, ids: ReadonlySet<s
   return !!task.parentId && ids.has(task.parentId)
 }
 
-function topLevel(tasks: readonly Task[]): Task[] {
-  const ids = new Set(tasks.map((t) => t.id))
-  return tasks.filter((t) => !isFoldedSubtask(t, ids))
-}
-
 /** Tasks in one lane: open lanes follow the project queue; the done lane shows the latest finished first. */
 export function laneTasks(tasks: readonly Task[], key: BoardLaneKey): Task[] {
-  if (key === 'done') return doneTasks(tasks)
-  const lane = BOARD_LANES.find((l) => l.key === key)
-  if (!lane) return []
-  return topLevel(tasks).filter((t) => lane.states.includes(t.state)).sort(sortByQueue)
+  const ids = new Set(tasks.map((t) => t.id))
+  const cards = tasks.filter((t) => laneOf(t) === key && !isFoldedSubtask(t, ids))
+  return cards.sort(key === 'done' ? (a, b) => b.updatedAt - a.updatedAt : sortByQueue)
 }
 
+const laneByState = new Map(BOARD_LANES.flatMap(lane => lane.states.map(state => [state, lane.key] as const)))
+const warnedStates = new Set<string>()
+
 export function laneOf(task: Pick<Task, 'state'>): BoardLaneKey | undefined {
-  return BOARD_LANES.find((l) => l.states.includes(task.state))?.key
+  const lane = laneByState.get(task.state)
+  if (!lane && task.state !== 'canceled' && !warnedStates.has(task.state)) {
+    warnedStates.add(task.state)
+    console.warn('未映射的任务状态，不计入运行中', task.state)
+  }
+  return lane
 }
 
 export function doneTasks(tasks: readonly Task[]): Task[] {
-  return topLevel(tasks).filter((t) => t.state === 'done').sort((a, b) => b.updatedAt - a.updatedAt)
+  return laneTasks(tasks, 'done')
 }
 
 /** Sub-tasks by parent id, each list in queue order (finished ones last, by id). */

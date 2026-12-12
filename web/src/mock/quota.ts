@@ -41,6 +41,12 @@ function total(bots: BotShare[]): TokenTotals {
   return t
 }
 
+const restored = new Set<string>()
+
+export function markReset(spaceId: string, engine: string) {
+  restored.add(spaceId + ':' + engine)
+}
+
 function accounts(scale: number): AccountQuota[] {
   if (mode() === 'empty') scale = 0
   const now = Date.now()
@@ -66,7 +72,7 @@ function accounts(scale: number): AccountQuota[] {
       checkedAt: now - 4 * 60_000, total: total(claudeBots), bots: claudeBots,
     },
     {
-      spaceId: 'vps-a', spaceName: 'VPS-A', engine: 'Codex', state: 'limited',
+      spaceId: 'vps-a', spaceName: 'VPS-A', engine: 'Codex', state: restored.has('vps-a:Codex') ? 'unknown' : 'limited',
       reason: 'Codex 不返回订阅额度余量，只能看 token 消耗', windows: [],
       limitedUntil: now + 1.2 * hour, limitSource: 'local',
       limitReason: '引擎报错匹配限额关键词，账号未上报，窗口未上报，剩余 未知 / 上限 未知，详见 R-88 日志',

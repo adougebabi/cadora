@@ -152,6 +152,7 @@ type AccountQuota struct {
 	CheckedAt    int64              `json:"checkedAt,omitempty"` // when the engine last reported its windows
 	LimitedUntil int64              `json:"limitedUntil,omitempty"`
 	LimitReason  string             `json:"limitReason,omitempty"`
+	LocalPause   bool               `json:"localPause,omitempty"`
 	LimitSource  string             `json:"limitSource,omitempty"` // engine or local
 	Total        TokenTotals        `json:"total"`
 	Bots         []BotShare         `json:"bots"`
@@ -340,6 +341,7 @@ func (s *Store) accountQuota(ctx context.Context, spaceID, engineName string, w 
 	if state != "limited" {
 		a.LimitedUntil, a.LimitReason, a.LimitSource = 0, "", ""
 	} else {
+		a.LocalPause = a.LimitSource == "quick_failure"
 		a.LimitSource = limitOrigin(a.LimitSource)
 	}
 	// The latest windows the engine reported for this account, even before the window: with when.
