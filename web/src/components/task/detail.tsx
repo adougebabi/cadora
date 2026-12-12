@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Bot as BotIcon, FileText, ImageIcon, Tag } from 'lucide-react'
+import { Bot as BotIcon, Check, FileText, ImageIcon, Tag } from 'lucide-react'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { Pill } from '@/components/common'
 import { api } from '@/lib/backend'
 import type { Bot, Criterion, PrototypeInfo, Task } from '@/lib/types'
+import { cn } from '@/lib/utils'
 import { botLabel } from './index'
 
 // The task endpoint also returns the dispatch brief and affected paths (model.Task).
@@ -38,13 +39,35 @@ export function Acceptance({ criteria }: { criteria: Criterion[] }) {
           {criteria.map((c, i) => {
             const id = c.id || `C${i + 1}`
             const failed = c.status === 'fail' || c.status === 'error'
+            const passed = c.status === 'pass'
             return (
-              <li key={id} className="flex items-start gap-2">
-                <input type="checkbox" aria-label={id} checked={c.status === 'pass'} disabled className="mt-1 size-4 shrink-0 accent-primary" />
-                <span className="min-w-0 flex-1 leading-6"><strong className="font-semibold">{id}</strong> {c.text || '—'}</span>
-                <Pill tone={failed ? 'destructive' : c.status === 'pass' ? 'success' : 'warning'}>
-                  <Tag aria-hidden className="size-3" />{c.status ? t(`check.${c.status}`) : '待验证'}
-                </Pill>
+              <li key={id} className="flex items-start gap-0 @2xl:gap-2">
+                <span className="relative -my-2.5 -ml-[11px] inline-flex size-11 shrink-0 items-center justify-center @2xl:m-0 @2xl:mt-1 @2xl:size-4">
+                  <input
+                    type="checkbox"
+                    aria-label={id}
+                    checked={passed}
+                    disabled
+                    className="peer size-4 shrink-0 accent-primary outline-none focus-visible:ring-3 focus-visible:ring-ring/50 @max-2xl:size-11 @max-2xl:appearance-none @max-2xl:rounded-md @max-2xl:bg-transparent"
+                  />
+                  <span
+                    aria-hidden
+                    className={cn(
+                      'pointer-events-none absolute flex size-[22px] items-center justify-center rounded-[5px] border-[1.5px] peer-disabled:opacity-75 @2xl:hidden',
+                      passed
+                        ? 'border-primary bg-primary text-primary-foreground'
+                        : 'border-input bg-card',
+                    )}
+                  >
+                    {passed && <Check className="size-3.5" strokeWidth={2.5} />}
+                  </span>
+                </span>
+                <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5 @2xl:contents">
+                  <span className="min-w-0 flex-1 leading-6"><strong className="font-semibold">{id}</strong> {c.text || '—'}</span>
+                  <Pill tone={failed ? 'destructive' : passed ? 'success' : 'warning'}>
+                    <Tag aria-hidden className="size-3" />{c.status ? t(`check.${c.status}`) : '待验证'}
+                  </Pill>
+                </div>
               </li>
             )
           })}
