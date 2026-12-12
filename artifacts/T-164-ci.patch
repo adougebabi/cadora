@@ -1,0 +1,34 @@
+From 954e4bf104fd9a34875b1c8812d17d4068a5792d Mon Sep 17 00:00:00 2001
+From: Cadora bot <cadora-bot@localhost>
+Date: Sat, 12 Dec 2026 15:50:59 +0000
+Subject: [PATCH] =?UTF-8?q?T-164=20=E4=BF=AE=E6=AD=A3=20flow.Situation=20?=
+ =?UTF-8?q?=E7=9A=84=20gofmt=20=E5=AF=B9=E9=BD=90=EF=BC=8C=E6=81=A2?=
+ =?UTF-8?q?=E5=A4=8D=20Go=20CI=20=E6=A0=BC=E5=BC=8F=E6=A3=80=E6=9F=A5?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ internal/flow/flow.go | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/internal/flow/flow.go b/internal/flow/flow.go
+index d2a21f37..ed07fcdb 100644
+--- a/internal/flow/flow.go
++++ b/internal/flow/flow.go
+@@ -205,9 +205,9 @@ type Situation struct {
+ 	// merge, so it starts from a target that already has their change instead of conflicting with it later.
+ 	// Landing never blocks integrate, verify, or conflict-repair runs.
+ 	Landing         map[string][]string
+-	Integrating     bool              // an integrate run is actively executing in this project right now
+-	IntegratingTask string            // the task currently executing an integrate run, if any
+-	WaitingOnPerson int               // items waiting for the person (awaiting_merge, awaiting_approval, open decisions)
++	Integrating     bool   // an integrate run is actively executing in this project right now
++	IntegratingTask string // the task currently executing an integrate run, if any
++	WaitingOnPerson int    // items waiting for the person (awaiting_merge, awaiting_approval, open decisions)
+ 	HumanWipCap     int
+ 	Repairs         map[string]Repair // tasks being repaired after a merge conflict (exempt from WIP cap; never hold the merge lock)
+ }
+-- 
+2.43.0
+
