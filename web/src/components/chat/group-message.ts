@@ -1,5 +1,10 @@
 import type { EventMessage, Message, TextMessage } from '@/lib/types'
 
+export function messageTasks(m: Message) {
+  if (m.kind === 'dispatch_batch') return m.items.map(item => item.taskId)
+  return 'taskId' in m && m.taskId ? [m.taskId] : []
+}
+
 // The group API still sends handoffs and lifecycle updates as events.
 export function eventBubble(event: EventMessage): TextMessage {
   const { id, conversationId, author, at, detail, handoff, taskId, text } = event

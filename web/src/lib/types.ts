@@ -432,8 +432,18 @@ export interface TextMessage extends MessageBase {
 }
 
 /** PM hands a task to a bot. The brief itself is structured; the chat only shows its summary. */
-export interface DispatchMessage extends MessageBase {
+export interface DispatchMessage extends MessageBase, DispatchItem {
   kind: 'dispatch'
+}
+
+export interface DispatchBatchMessage extends MessageBase {
+  kind: 'dispatch_batch'
+  items: DispatchItem[]
+}
+
+export interface DispatchItem {
+  live?: boolean
+  reassignedTo?: string
   to: string
   taskId: string
   title: string
@@ -524,6 +534,7 @@ export interface PrototypeCardMessage extends MessageBase {
 export type Message =
   | TextMessage
   | DispatchMessage
+  | DispatchBatchMessage
   | ProgressMessage
   | EventMessage
   | ResultCardMessage

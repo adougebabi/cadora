@@ -104,12 +104,13 @@ export function ChatCardActions({ children }: { children: ReactNode }) {
 }
 
 /** Task id link; small text, 44×44 transparent hit area (U-39). */
-export function TaskRef({ id, onClick }: { id: string; onClick?: (id: string) => void }) {
+export function TaskRef({ id, title, own, onClick }: { id: string; title?: string; own?: boolean; onClick?: (id: string) => void }) {
   return (
     <button
       type="button"
+      title={title}
       onClick={() => onClick?.(id)}
-      className="relative inline-flex shrink-0 items-center rounded-sm font-mono text-xs text-muted-foreground underline-offset-2 outline-none after:absolute after:top-1/2 after:left-1/2 after:size-11 after:-translate-x-1/2 after:-translate-y-1/2 hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+      className={cn('relative inline-flex shrink-0 items-center rounded-sm font-mono text-xs underline-offset-2 outline-none after:absolute after:top-1/2 after:left-1/2 after:size-11 after:-translate-x-1/2 after:-translate-y-1/2 hover:underline focus-visible:ring-3 focus-visible:ring-ring/50', own ? 'underline' : 'text-muted-foreground hover:text-foreground')}
     >
       {id}
     </button>

@@ -57,6 +57,11 @@ func TestCreateTasksShareOneDesign(t *testing.T) {
 		t.Fatalf("want 3 dev tasks, got %d", devs)
 	}
 
+	messages, err := st.Messages("group:demo")
+	if err != nil || len(messages) != 1 || messages[0].Kind != "dispatch_batch" || len(messages[0].Body["items"].([]any)) != 4 {
+		t.Fatalf("one shared design and three dev tasks in a single dispatch: %+v %v", messages, err)
+	}
+
 	// A later dev task hangs on the open design instead of getting its own.
 	more := call(t, tl, "create_tasks", map[string]any{"tasks": []map[string]any{
 		{"title": "看板接真实数据", "criteria": []string{"当有任务时，应显示在看板"}, "design_task": design},
