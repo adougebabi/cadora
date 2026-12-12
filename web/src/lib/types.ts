@@ -628,6 +628,13 @@ export interface Overview {
 export type KnowledgeGroup = 'direction' | 'spec' | 'design' | 'decision' | 'rule'
 
 export interface KnowledgeDoc {
+  category?: 'workflow' | 'design' | 'ops'
+  section?: string
+  taskId?: string
+  tags?: string[]
+  updated?: number
+  commit?: string
+  author?: string
   id: string
   group: KnowledgeGroup
   title: string
@@ -639,6 +646,10 @@ export interface KnowledgeDoc {
 }
 
 export interface Proposal {
+  reviewed?: number
+  reviewer?: string
+  category?: KnowledgeDoc['category']
+  section?: string
   id: string
   projectId: string
   path: string

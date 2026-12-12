@@ -55,7 +55,7 @@ export function AuthorAvatar({ author, bot, size = 32 }: { author: Author; bot?:
   )
 }
 
-function Mention({ bot, you, own }: { bot?: Bot; you?: boolean; own?: boolean }) {
+export function Mention({ bot, you, own }: { bot?: Bot; you?: boolean; own?: boolean }) {
   const { t } = useTranslation()
   const openBot = useUi((s) => s.openBot)
   if (you) return <span className="font-medium text-primary">@{t('chat.you')}</span>

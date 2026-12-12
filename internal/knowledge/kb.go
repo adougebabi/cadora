@@ -73,6 +73,9 @@ type Meta struct {
 	SupersededBy string   `yaml:"superseded_by,omitempty" json:"superseded_by,omitempty"`
 	Direction    []string `yaml:"direction,omitempty" json:"direction,omitempty"`
 	Tasks        []string `yaml:"tasks,omitempty" json:"tasks,omitempty"`
+	// Category groups the file on the knowledge page: workflow, design or ops (derived from the location when empty).
+	Category string   `yaml:"category,omitempty" json:"category,omitempty"`
+	Tags     []string `yaml:"tags,omitempty" json:"tags,omitempty"`
 }
 
 // Doc is one knowledge file.
