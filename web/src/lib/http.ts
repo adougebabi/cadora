@@ -1,5 +1,6 @@
 // Client for the control plane API (/api/v1). Same surface as the mock in src/mock/api.ts.
 import type { Bot, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderInput, ProviderSettings, ProviderTest, QueueEntry, Role, Run, Space, Spend, Task, TextMessage, Verification, KnowledgeView, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey } from './types'
+import { clearSidebarCache } from './sidebar-cache'
 
 export class ApiError extends Error {
   status: number
@@ -43,7 +44,10 @@ export const httpApi = {
     csrf = me.csrf
     return me
   },
-  logout: () => call('POST', '/logout'),
+  async logout() {
+    clearSidebarCache()
+    return call('POST', '/logout')
+  },
 
   projects: () => call<Project[]>('GET', '/projects'),
   project: (id: string) => call<Project | null>('GET', `/projects/${enc(id)}`),

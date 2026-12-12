@@ -8,6 +8,7 @@ import { applyTheme, useUi } from '@/store/ui'
 import { api, isMock } from '@/lib/backend'
 import { ApiError } from '@/lib/http'
 import { invalidateTopics, useMe } from '@/lib/queries'
+import { clearSidebarCache } from '@/lib/sidebar-cache'
 import { setLive } from '@/lib/live'
 import LoginPage from '@/pages/login'
 import { router } from './router'
@@ -19,7 +20,10 @@ const queryClient = new QueryClient({
   // A session that expired mid-use sends the person back to the login page.
   queryCache: new QueryCache({
     onError: (e) => {
-      if (e instanceof ApiError && e.status === 401) queryClient.setQueryData(['me'], null)
+      if (e instanceof ApiError && e.status === 401) {
+        clearSidebarCache()
+        queryClient.setQueryData(['me'], null)
+      }
     },
   }),
 })
