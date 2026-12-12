@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"cadora/internal/api"
+	"cadora/internal/brand"
 	"cadora/internal/events"
 	"cadora/internal/model"
 	"cadora/internal/processes"
@@ -232,4 +233,77 @@ func runLog(t *testing.T, st *store.Store, runID string) string {
 		t.Fatal(err)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// Exercise both authenticated HTTP protocols without opening a listener.
+func TestManualCleanupHeartbeat(t *testing.T) {
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.SetPassword("me", "test-password"); err != nil {
+		t.Fatal(err)
+	}
+	session, err := st.Login("me", "test-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	invite, _ := st.CreateInvite()
+	id, token, err := st.JoinSpace(invite, "host", 1, nil, space.Detect())
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := (&api.Server{Store: st, Events: events.New(), DataDir: t.TempDir()}).Handler(nil)
+	node := &space.Node{HTTP: &http.Client{Transport: cleanupTransport{handler}}, Dir: t.TempDir(), Cfg: &space.Config{Server: "http://localhost", SpaceID: id, Token: token, Slots: 1}, Log: log.New(io.Discard, "", 0)}
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	done := make(chan error, 1)
+	go func() { done <- node.Run(ctx) }()
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
+	for {
+		spaces, err := st.Spaces()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(spaces) == 1 && spaces[0].Resources != nil && spaces[0].Resources.DiskBytes != nil {
+			break
+		}
+		if ctx.Err() != nil {
+			t.Fatal("no resource report")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	dir := filepath.Join(node.Dir, "space", "work", "unowned")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "data"), []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", "/api/v1/spaces/"+id+"/cleanup", nil).WithContext(ctx)
+	req.AddCookie(&http.Cookie{Name: brand.SessionCookie, Value: session.Secret})
+	req.Header.Set("X-CSRF-Token", session.CSRF)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	var result store.CleanupResult
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &result) != nil || result.ID == "" || result.FreedBytes == nil || *result.FreedBytes != 0 {
+		t.Fatalf("response %d %s", rec.Code, rec.Body)
+	}
+	usageReq := httptest.NewRequest(http.MethodGet, "/api/space/usage", nil)
+	usageReq.AddCookie(&http.Cookie{Name: brand.SessionCookie, Value: session.Secret})
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, usageReq)
+	var usage map[string]*model.SpaceResources
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &usage) != nil {
+		t.Fatalf("GET /api/space/usage: %d %s", rec.Code, rec.Body)
+	}
+	got := usage[id]
+	if got == nil || got.DiskBytes == nil || *got.DiskBytes != 4 || len(got.Largest) != 1 || got.Largest[0].Path != "work/unowned" || got.Largest[0].Bytes != 4 {
+		t.Fatalf("missing refreshed figures: %s", rec.Body)
+	}
 }

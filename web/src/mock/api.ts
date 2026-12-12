@@ -497,6 +497,18 @@ export const api = {
       db.runs.unshift({ ...r, id: r.id + '-retry', state: 'queued', summary: '排队中', startedAt: 0, endedAt: undefined, minutes: 0 })
     }
   },
+  async cleanupSpace(id: string) {
+    await wait(500)
+    const space = db.spaces.find(s => s.id === id)!
+    const usage = space.resources!
+    if (!usage.largest) return { freedBytes: null }
+    const index = usage.largest.findIndex(item => item.path === 'work/R-86')
+    if (index < 0) return { freedBytes: 0 }
+    const freedBytes = usage.largest.splice(index, 1)[0].bytes!
+    space.workBytes -= freedBytes
+    usage.diskBytes = space.workBytes + space.repoBytes
+    return { freedBytes }
+  },
   async setSlots(id: string, slots: number) {
     await wait(200)
     const sp = db.spaces.find((x) => x.id === id)!

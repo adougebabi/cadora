@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
@@ -15,10 +16,12 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"cadora/internal/brand"
 	"cadora/internal/engine"
+	"cadora/internal/model"
 	"cadora/internal/store"
 )
 
@@ -82,13 +85,14 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 	})
 	mux.Handle("POST /space/v1/hello", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
 		var in struct {
-			Version      string            `json:"version"`
-			Detected     store.Detected    `json:"detected"`
-			Running      []string          `json:"running"`
-			Work         []string          `json:"work"`  // worktree directories the space keeps
-			Reuse        map[string]string `json:"reuse"` // accepted from older spaces
-			ProcessTasks []string          `json:"processTasks"`
-			BranchTasks  []string          `json:"branchTasks"`
+			Version       string               `json:"version"`
+			Detected      store.Detected       `json:"detected"`
+			Running       []string             `json:"running"`
+			Work          []string             `json:"work"`  // worktree directories the space keeps
+			Reuse         map[string]string    `json:"reuse"` // accepted from older spaces
+			CleanupResult *store.CleanupResult `json:"cleanupResult"`
+			ProcessTasks  []string             `json:"processTasks"`
+			BranchTasks   []string             `json:"branchTasks"`
 		}
 		if err := decode(r, &in, 256<<10); err != nil {
 			return nil, err
@@ -103,6 +107,9 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 		}
 		reply.Update = s.spaceUpdate(in.Version, in.Detected)
 		reply.Cleanup, err = s.Store.PendingCleanup(id, in.Work, in.BranchTasks)
+		if err == nil && in.Detected.Resources != nil && in.Work != nil {
+			reply.CleanupID = s.cleanupHeartbeat(id, in.CleanupResult)
+		}
 		return reply, err
 	}))
 	mux.Handle("POST /space/v1/cleanup/plan", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
@@ -147,6 +154,11 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 		tick := time.NewTicker(time.Second)
 		defer tick.Stop()
 		for {
+			// Wake one idle worker promptly. A fully occupied node still gets
+			// the request on its normal heartbeat.
+			if v, ok := s.manualCleanup.Load(id); ok && v.(*cleanupRequest).notified.CompareAndSwap(false, true) {
+				return map[string]bool{"reportNow": true}, nil
+			}
 			spec, err := s.Store.NextRun(id)
 			if err != nil || spec != nil {
 				return spec, err
@@ -320,6 +332,22 @@ func (s *Server) webSpaceRoutes(a func(string, handler)) {
 		}
 		return ok(s.Store.ResetQuota(r.PathValue("id"), in.Engine, session.User, in.CancelID))
 	})
+	a("GET /api/space/usage", func(_ http.ResponseWriter, _ *http.Request, _ *store.Session) (any, error) {
+		spaces, err := s.Store.Spaces()
+		if err != nil {
+			return nil, err
+		}
+		usage := make(map[string]*model.SpaceResources, len(spaces))
+		for _, sp := range spaces {
+			if sp.State == "online" {
+				usage[sp.ID] = sp.Resources
+			} else {
+				usage[sp.ID] = nil
+			}
+		}
+		return usage, nil
+	})
+	a("POST /api/v1/spaces/{id}/cleanup", s.requestCleanup)
 	a("PATCH /api/v1/spaces/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		var in struct {
 			Slots int `json:"slots"`
@@ -506,4 +534,64 @@ func (s *Server) installRoutes(mux *http.ServeMux) {
 		w.Header().Set("Content-Disposition", "attachment; filename="+name)
 		http.ServeContent(w, r, name, time.Time{}, f)
 	})
+}
+
+// A manual request only asks the next regular heartbeat to measure its existing
+// cleanup pass. The browser supplies neither paths nor task state.
+type cleanupRequest struct {
+	notified atomic.Bool
+	id       string
+	done     chan *store.CleanupResult
+}
+
+func (s *Server) cleanupHeartbeat(space string, result *store.CleanupResult) string {
+	v, ok := s.manualCleanup.Load(space)
+	if !ok {
+		return ""
+	}
+	req := v.(*cleanupRequest)
+	if result == nil || result.ID != req.id {
+		return req.id
+	}
+	select {
+	case req.done <- result:
+	default:
+	}
+	return ""
+}
+
+func (s *Server) requestCleanup(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+	id := r.PathValue("id")
+	list, err := s.Store.Spaces()
+	if err != nil {
+		return nil, err
+	}
+	for _, sp := range list {
+		if sp.ID != id {
+			continue
+		}
+		if sp.State != "online" || sp.Resources == nil {
+			return nil, &store.Error{Status: 409, Code: "SPACE_UNAVAILABLE", Message: "空间离线或节点尚未支持清理"}
+		}
+		req := &cleanupRequest{id: rand.Text(), done: make(chan *store.CleanupResult, 1)}
+		if _, busy := s.manualCleanup.LoadOrStore(id, req); busy {
+			return nil, &store.Error{Status: 409, Code: "CLEANUP_BUSY", Message: "该空间正在清理"}
+		}
+		defer s.manualCleanup.Delete(id)
+		select {
+		case result := <-req.done:
+			// Store.Hello saved the new figures before acknowledging the pass.
+			if c := s.overview; c != nil && c.cache != nil {
+				c.cache.mu.Lock()
+				clear(c.cache.entries)
+				c.cache.mu.Unlock()
+			}
+			return result, nil
+		case <-r.Context().Done():
+			return nil, r.Context().Err()
+		case <-time.After(90 * time.Second):
+			return nil, &store.Error{Status: 504, Code: "CLEANUP_TIMEOUT", Message: "等待空间上报清理结果超时"}
+		}
+	}
+	return nil, &store.Error{Status: 404, Code: "NOT_FOUND", Message: "空间不存在"}
 }

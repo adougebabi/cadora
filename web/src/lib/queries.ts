@@ -286,6 +286,15 @@ export function useResetQuota() {
     onSuccess: done,
   })
 }
+export function useCleanupSpace() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: api.cleanupSpace,
+    onSuccess: async () => {
+      await Promise.all([['spaces'], [OVERVIEW_KEY]].map(queryKey => qc.invalidateQueries({ queryKey })))
+    },
+  })
+}
 export function useSetSlots() {
   const done = useInvalidateAll()
   return useMutation({ mutationFn: (v: { id: string; slots: number }) => api.setSlots(v.id, v.slots), onSuccess: done })
