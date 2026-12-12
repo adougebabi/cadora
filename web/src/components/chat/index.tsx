@@ -6,6 +6,7 @@ import { Paperclip, SendHorizontal, Settings, Wrench, TriangleAlert, AlertCircle
 import { groupTaskLabel, taskStateMeta } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Pill, TimeAgo } from '@/components/common'
 import { MemberAvatar, InboxAvatar } from '@/components/bot/avatar'
 import { CodeDesignCard, isCodeDesign } from '@/components/design/card'
@@ -21,7 +22,7 @@ import { AttachNoticeBar, AttachTray, BubbleImages } from './images'
 import { addImageFiles, restoredImageCount, restoreImages } from '@/lib/attach'
 import { IMAGE_ACCEPT, MAX_IMAGES } from '@/lib/images'
 import { EMPTY_PENDING, useAttachments } from '@/store/attachments'
-import { useOutbox } from '@/store/outbox'
+import { EMPTY_OUTBOX, useOutbox } from '@/store/outbox'
 import { useUi } from '@/store/ui'
 import type { Author, Bot, Task, DecisionCardMessage, DispatchMessage, Message, PrototypeCardMessage, ProgressMessage, ResultCardMessage, TextMessage } from '@/lib/types'
 
@@ -822,6 +823,10 @@ export function ActivityBar({ bots, onTaskClick }: { bots: Bot[]; onTaskClick?: 
 
 // ---------- composer ----------
 
+function isImeComposing(e: React.KeyboardEvent, composing: boolean): boolean {
+  return composing || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229
+}
+
 /**
  * One outer frame (U-43): images waiting to be sent and the inline notice sit inside it right above the textarea
  * (design t-13); the toolbar below holds the image picker and send. Paste, drop and the picker share one path.
@@ -834,12 +839,18 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
   const pending = useAttachments((s) => s.byConv[conversationId] ?? EMPTY_PENDING)
   const hasNotice = useAttachments((s) => !!s.notice[conversationId])
   const waiting = useAttachments((s) => !!s.sendWhenReady[conversationId])
+  const outbox = useOutbox((s) => s.byConv[conversationId] ?? EMPTY_OUTBOX)
+  const sending = outbox.some((m) => m.status === 'sending')
+  const isSending = waiting || sending
   const uploading = pending.some((p) => p.status === 'uploading')
   const taRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const composingRef = useRef(false)
   const focusInput = useCallback(() => taRef.current?.focus({ preventScroll: true }), [])
 
   const deliverNow = () => {
+    const inFlight = (useOutbox.getState().byConv[conversationId] ?? EMPTY_OUTBOX).some((m) => m.status === 'sending')
+    if (inFlight) return
     const st = useAttachments.getState()
     const images = (st.byConv[conversationId] ?? EMPTY_PENDING).flatMap((p) => (p.status === 'done' && p.image ? [p.image] : []))
     const text = (useUi.getState().drafts[conversationId] ?? '').trim()
@@ -853,11 +864,15 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
   const blockedByFailed = () =>
     useAttachments.getState().setNotice(conversationId, { title: '还有图片没传上去，消息没有发出', detail: '点缩略图上的「重试」，或者移除它再发送。文字都还在' })
   const submit = () => {
-    const list = useAttachments.getState().byConv[conversationId] ?? EMPTY_PENDING
-    if (!draft.trim() && list.length === 0) return
+    const att = useAttachments.getState()
+    const inFlight = (useOutbox.getState().byConv[conversationId] ?? EMPTY_OUTBOX).some((m) => m.status === 'sending')
+    if (inFlight || att.sendWhenReady[conversationId]) return
+    const list = att.byConv[conversationId] ?? EMPTY_PENDING
+    const text = (useUi.getState().drafts[conversationId] ?? '').trim()
+    if (!text && list.length === 0) return
     if (list.some((p) => p.status === 'failed')) return blockedByFailed()
     // Still uploading: send by itself once the uploads finish (the button shows it is waiting).
-    if (list.some((p) => p.status === 'uploading')) return useAttachments.getState().setSendWhenReady(conversationId, true)
+    if (list.some((p) => p.status === 'uploading')) return att.setSendWhenReady(conversationId, true)
     deliverNow()
   }
   useEffect(() => {
@@ -869,9 +884,10 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
   }, [waiting, pending])
 
   const group = conversationId.startsWith('group:')
-  // Phones: the keyboard's return key makes a new line, the button sends (ui-spec F-06).
-  const coarse = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches
-  const canSend = (draft.trim() !== '' || pending.length > 0) && !waiting
+  const hasContent = draft.trim() !== '' || pending.length > 0
+  const isEmpty = !hasContent && !isSending
+  const canSend = hasContent && !isSending
+  const sendLabel = waiting ? t('chat.sendWhenUploaded') : isSending ? t('chat.sending') : t('chat.send')
   return (
     <div className="pb-safe sticky bottom-0 z-10 bg-background/95 backdrop-blur">
       {top}
@@ -890,8 +906,15 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
             rows={1}
             value={draft}
             onChange={(e) => setDraft(conversationId, e.target.value)}
+            onCompositionStart={() => {
+              composingRef.current = true
+            }}
+            onCompositionEnd={() => {
+              composingRef.current = false
+            }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229 && !coarse) {
+              if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+                if (isImeComposing(e, composingRef.current)) return
                 e.preventDefault()
                 submit()
               }
@@ -940,16 +963,28 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
             >
               {t('chat.imageHint')}
             </span>
-            <Button
-              type="submit"
-              size="icon"
-              className="ms-auto size-9 rounded-lg [@media(pointer:coarse)]:size-11"
-              aria-label={waiting ? t('chat.sendWhenUploaded') : t('chat.send')}
-              aria-busy={waiting || undefined}
-              disabled={!canSend}
-            >
-              {waiting ? <Loader2 className="animate-spin" /> : group ? <SendHorizontal /> : <ArrowUp />}
-            </Button>
+            <Tooltip disabled={!isEmpty}>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="submit"
+                    size="icon"
+                    className={cn(
+                      'ms-auto size-9 rounded-lg [@media(pointer:coarse)]:size-11',
+                      isEmpty && 'cursor-not-allowed opacity-40 hover:bg-primary active:translate-y-0',
+                      isSending && 'disabled:opacity-80',
+                    )}
+                    aria-label={sendLabel}
+                    aria-busy={isSending || undefined}
+                    disabled={!canSend}
+                    focusableWhenDisabled={isEmpty}
+                  />
+                }
+              >
+                {isSending ? <Loader2 className="animate-spin" aria-hidden /> : group ? <SendHorizontal aria-hidden /> : <ArrowUp aria-hidden />}
+              </TooltipTrigger>
+              <TooltipContent align="end">{t('chat.emptySendHint')}</TooltipContent>
+            </Tooltip>
           </div>
         </div>
         <input
