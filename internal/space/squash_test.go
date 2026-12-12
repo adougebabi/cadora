@@ -55,7 +55,7 @@ func TestSquashOntoAfterTargetMergedIn(t *testing.T) {
 	}
 	git(ctx, dir, "rebase", "--abort")
 
-	files, err := squashOnto(ctx, dir, "main", "T-1: title")
+	files, _, err := squashOnto(ctx, dir, "main", "T-1: title", nil)
 	if err != nil || len(files) != 0 {
 		t.Fatalf("squash: files=%v err=%v", files, err)
 	}
@@ -84,7 +84,7 @@ func TestSquashOntoRealConflict(t *testing.T) {
 	gitT(t, dir, "checkout", "-q", "--detach", "task")
 	head := gitT(t, dir, "rev-parse", "HEAD")
 
-	files, err := squashOnto(context.Background(), dir, "main", "T-1: title")
+	files, _, err := squashOnto(context.Background(), dir, "main", "T-1: title", nil)
 	if err != nil || strings.Join(files, ",") != "a.txt" {
 		t.Fatalf("files=%v err=%v", files, err)
 	}

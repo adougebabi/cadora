@@ -621,35 +621,56 @@ func (n *Node) integrate(ctx context.Context, spec store.RunSpec, rep *reporter)
 	target := "origin/" + spec.Repo.Target
 	mergeBase := strings.TrimSpace(gitOr(ctx, work, "merge-base", "HEAD", target))
 	targetHead := strings.TrimSpace(gitOr(ctx, work, "rev-parse", target))
+	var autoResolved []string
 	if mergeBase != targetHead {
+		recipe, hasRecipe, _ := loadRecipe(ctx, work, spec.Repo.Target)
+		if recipe == nil {
+			recipe, hasRecipe = &Recipe{}, false
+		}
+		hasRecipe = hasRecipe && len(recipe.Checks) > 0
 		rep.activity("rebase 到最新的 " + spec.Repo.Target)
 		if _, err := git(ctx, work, "rebase", "-q", target); err != nil {
-			files := strings.Fields(gitOr(ctx, work, "diff", "--name-only", "--diff-filter=U"))
+			files := unmerged(ctx, work)
 			git(ctx, work, "rebase", "--abort")
-			if len(files) == 0 {
-				return failed("rebase 失败：%v", err)
-			}
 			// A rebase replays the branch commit by commit, so a conflict in an early commit comes back even
 			// after a later commit resolved it — which is how a dev bot that cannot rewrite history fixes
-			// conflicts. A squash merge only compares the end states, so that fix is enough for it.
-			rep.log("逐个提交 rebase 有冲突（" + strings.Join(files, "、") + "），改为压成一个提交合并")
-			squashFiles, err := squashOnto(ctx, work, target, fmt.Sprintf("%s: %s", spec.TaskID, spec.Title))
+			// conflicts. A squash merge only compares the end states, so that fix is enough for it. (A rebase
+			// also stops where rerere already resolved everything, so no unmerged files is no reason to quit.)
+			if len(files) > 0 {
+				rep.log("逐个提交 rebase 有冲突（" + strings.Join(files, "、") + "），改为压成一个提交合并")
+			} else {
+				rep.log("逐个提交 rebase 没有完成（" + firstLine(err.Error(), "原因不明") + "），改为压成一个提交合并")
+			}
+			// What the squash still conflicts on is settled by script where it can be: keeping both sides'
+			// insertions needs checks to run before the result lands, so only with a recipe.
+			squashFiles, resolved, err := squashOnto(ctx, work, target, fmt.Sprintf("%s: %s", spec.TaskID, spec.Title), func() ([]string, []string) {
+				return autoResolve(ctx, work, hasRecipe, rep)
+			})
 			if err != nil {
-				return failed("压成一个提交失败：%v", err)
+				return failed("rebase 和压成一个提交都失败了：%v", err)
 			}
 			if len(squashFiles) > 0 {
 				rep.log("冲突文件：" + strings.Join(squashFiles, "、"))
 				return store.RunResult{Outcome: "failed", Summary: "rebase 时有冲突", Conflict: true, ConflictFiles: squashFiles, BaseSHA: base}
 			}
+			autoResolved = resolved
 		}
-		if recipe, ok, err := loadRecipe(ctx, work, spec.Repo.Target); err == nil && ok && len(recipe.PreMerge) > 0 {
+		// The target moved: rerun the pre-merge checks. Conflicts settled by script are checked even when
+		// the recipe names no pre-merge checks (then all of its checks run).
+		ids := recipe.PreMerge
+		if len(autoResolved) > 0 && len(ids) == 0 {
+			for _, c := range recipe.Checks {
+				ids = append(ids, c.ID)
+			}
+		}
+		if hasRecipe && len(ids) > 0 {
 			env, broken := startEnv(ctx, work, recipe, rep)
 			var checks []flow.CheckResult
 			if broken != nil {
 				checks = append(checks, *broken)
 			} else {
 				for _, c := range recipe.Checks {
-					if containsStr(recipe.PreMerge, c.ID) {
+					if containsStr(ids, c.ID) {
 						checks = append(checks, env.check(ctx, c, rep))
 					}
 				}
@@ -657,7 +678,7 @@ func (n *Node) integrate(ctx context.Context, spec store.RunSpec, rep *reporter)
 			env.stop()
 			for _, c := range checks {
 				if c.Status != "pass" {
-					return store.RunResult{Outcome: "failed", Summary: "合并前检查没通过", Checks: checks}
+					return store.RunResult{Outcome: "failed", Summary: "合并前检查没通过", Checks: checks, AutoResolved: autoResolved}
 				}
 			}
 		}
@@ -670,7 +691,7 @@ func (n *Node) integrate(ctx context.Context, spec store.RunSpec, rep *reporter)
 	if head == targetHead {
 		summary := "目标分支 " + spec.Repo.Target + " 已包含此任务的全部改动"
 		rep.log(summary)
-		return store.RunResult{Outcome: "succeeded", Summary: summary, Merged: true, MergeSHA: head, BaseSHA: base, HeadSHA: head}
+		return store.RunResult{Outcome: "succeeded", Summary: summary, Merged: true, MergeSHA: head, BaseSHA: base, HeadSHA: head, AutoResolved: autoResolved}
 	}
 	rep.activity("推送任务分支")
 	if _, err := git(ctx, work, "push", "-q", "--force-with-lease", "origin", "HEAD:refs/heads/"+spec.Repo.Branch); err != nil {
@@ -699,29 +720,39 @@ func (n *Node) integrate(ctx context.Context, spec store.RunSpec, rep *reporter)
 		git(ctx, work, "fetch", "-q", "origin")
 		head = strings.TrimSpace(gitOr(ctx, work, "rev-parse", target))
 	}
-	return store.RunResult{Outcome: "succeeded", Summary: "已合并到 " + spec.Repo.Target, Merged: true, MergeSHA: head, BaseSHA: base, HeadSHA: head}
+	return store.RunResult{Outcome: "succeeded", Summary: "已合并到 " + spec.Repo.Target, Merged: true, MergeSHA: head, BaseSHA: base, HeadSHA: head, AutoResolved: autoResolved}
 }
 
 // squashOnto replaces the detached HEAD in work with one commit on top of target that carries the
-// branch's net change (a three-way merge of the end states). On conflict it restores the old HEAD
-// and returns the conflicting files.
-func squashOnto(ctx context.Context, work, target, title string) ([]string, error) {
+// branch's net change (a three-way merge of the end states). On conflict, resolve (if given) settles what
+// it can; what is left restores the old HEAD and is returned. resolved lists what resolve settled.
+func squashOnto(ctx context.Context, work, target, title string, resolve func() (left, resolved []string)) (left, resolved []string, err error) {
 	orig := strings.TrimSpace(gitOr(ctx, work, "rev-parse", "HEAD"))
 	subjects := strings.TrimSpace(gitOr(ctx, work, "log", "--reverse", "--format=- %s", target+".."+orig))
 	if _, err := git(ctx, work, "checkout", "-q", "--detach", target); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	restore := func() {
 		git(ctx, work, "reset", "-q", "--hard")
 		git(ctx, work, "checkout", "-q", "--detach", orig)
 	}
 	if _, err := git(ctx, work, "merge", "-q", "--squash", orig); err != nil {
-		files := strings.Fields(gitOr(ctx, work, "diff", "--name-only", "--diff-filter=U"))
-		restore()
-		if len(files) == 0 {
-			return nil, err
+		files := unmerged(ctx, work)
+		// Stopped on conflicts yet nothing unmerged: rerere settled them from earlier resolutions.
+		if len(files) == 0 && !strings.Contains(err.Error(), "CONFLICT") {
+			restore()
+			return nil, nil, err
 		}
-		return files, nil
+		if len(files) > 0 {
+			if resolve == nil {
+				restore()
+				return files, nil, nil
+			}
+			if files, resolved = resolve(); len(files) > 0 {
+				restore()
+				return files, nil, nil
+			}
+		}
 	}
 	msg := title
 	if subjects != "" {
@@ -729,9 +760,9 @@ func squashOnto(ctx context.Context, work, target, title string) ([]string, erro
 	}
 	if _, err := git(ctx, work, "commit", "-q", "--allow-empty", "-m", msg); err != nil {
 		restore()
-		return nil, err
+		return nil, nil, err
 	}
-	return nil, nil
+	return nil, resolved, nil
 }
 
 // ghRun runs gh in dir against the host of repo (see onboard.GHEnv).

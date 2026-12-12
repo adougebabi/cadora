@@ -77,19 +77,16 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 		return n.integrate(ctx, spec, rep)
 	case "knowledge":
 		return n.writeKnowledge(ctx, spec, rep)
+	case "resolve":
+		return n.resolve(ctx, spec, rep)
 	}
 	failed := func(format string, args ...any) store.RunResult {
 		msg := fmt.Sprintf(format, args...)
 		rep.log("错误：" + msg)
 		return store.RunResult{Outcome: "failed", Summary: msg}
 	}
-	eng, ok := engine.Get(spec.Engine.Key)
-	if spec.Engine.Custom != nil {
-		eng, ok = engine.Custom{Def: *spec.Engine.Custom}, true
-	} else if d, found := n.customEngine(spec.Engine.Key); !ok && found {
-		eng, ok = engine.Custom{Def: d}, true
-	}
-	if !ok || !eng.Available() {
+	eng, ok := n.engineFor(spec)
+	if !ok {
 		return failed("这台机器上没有可用的 %s", spec.Engine.Key)
 	}
 	// Keep usage even if a later step (commit, upload, etc.) fails.
@@ -178,7 +175,7 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 	// Keep whatever the agent left uncommitted, so nothing is lost between runs. With a merge of the
 	// target in progress this commit completes it, so the branch history records the target as merged.
 	rep.activity("提交改动")
-	if dirty, _ := git(ctx, work, "status", "--porcelain"); strings.TrimSpace(dirty) != "" {
+	if dirty, _ := git(ctx, work, "status", "--porcelain"); strings.TrimSpace(dirty) != "" || merging(ctx, work) {
 		msg := fmt.Sprintf("%s: %s", spec.TaskID, firstLine(res.Summary, "未提交的改动"))
 		if _, err := git(ctx, work, "add", "-A"); err != nil {
 			return failed("git add: %v", err)
@@ -191,7 +188,8 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 	head = strings.TrimSpace(head)
 	commits := countLines(gitOr(ctx, work, "rev-list", base+"..HEAD"))
 	files := countLines(gitOr(ctx, work, "diff", "--name-only", base, "HEAD"))
-	out := store.RunResult{Summary: res.Summary, Commits: commits, FilesChanged: files, BaseSHA: base, HeadSHA: head, CostUSD: res.Usage.CostUSD, SessionID: sessionID, SessionCost: sessionCost}
+	out := store.RunResult{Summary: res.Summary, Commits: commits, FilesChanged: files, BaseSHA: base, HeadSHA: head, CostUSD: res.Usage.CostUSD, SessionID: sessionID, SessionCost: sessionCost,
+		BranchFiles: branchFiles(ctx, work, "origin/"+spec.Repo.Target)}
 	shouldPush := commits > 0
 	if !shouldPush && res.OK && spec.Repo.StartBranch != "" {
 		if _, err := git(ctx, work, "rev-parse", "--verify", "-q", "origin/"+spec.Repo.Branch); err != nil {
@@ -240,6 +238,11 @@ func (n *Node) cache(ctx context.Context, url string, rep *reporter) (string, er
 	}
 	if _, err := git(ctx, cache, "fetch", "-q", "--prune", "origin"); err != nil {
 		return "", err
+	}
+	// Conflict resolutions made in any worktree of this cache are recorded and replayed (see autoResolve).
+	if strings.TrimSpace(gitOr(ctx, cache, "config", "--get", "rerere.enabled")) != "true" {
+		git(ctx, cache, "config", "rerere.enabled", "true")
+		git(ctx, cache, "config", "rerere.autoUpdate", "true")
 	}
 	return cache, nil
 }
@@ -330,22 +333,53 @@ func (n *Node) addWorktree(ctx context.Context, cache string, spec store.RunSpec
 // syncTarget merges the latest target into a task branch that fell behind it, before the agent starts.
 // The agent's sandbox often cannot write the repository's git metadata, so it cannot rebase or merge
 // itself; done here, the branch history records the target as merged and integrate lands it cleanly.
-// A conflicting merge is left in progress for the agent to resolve; the conflicting files are returned.
+// Mechanical conflicts are settled first (autoResolve; verification follows before anything lands, so
+// insertions on both sides are kept too). A conflicting merge is left in progress for the agent to
+// resolve; the files that still conflict are returned.
 func syncTarget(ctx context.Context, work, target string, rep *reporter) ([]string, error) {
 	if _, err := git(ctx, work, "merge-base", "--is-ancestor", target, "HEAD"); err == nil {
 		return nil, nil
 	}
 	rep.activity("合入最新的 " + strings.TrimPrefix(target, "origin/"))
 	if _, err := git(ctx, work, "merge", "-q", "--no-edit", target); err != nil {
-		files := strings.Fields(gitOr(ctx, work, "diff", "--name-only", "--diff-filter=U"))
-		if len(files) == 0 {
+		if len(unmerged(ctx, work)) == 0 {
+			if merging(ctx, work) {
+				return nil, nil // rerere replayed every resolution: the commit at the end completes the merge
+			}
 			git(ctx, work, "merge", "--abort")
 			return nil, err
+		}
+		files, _ := autoResolve(ctx, work, true, rep)
+		if len(files) == 0 {
+			return nil, nil
 		}
 		rep.log("合入时有冲突，交给 bot 解决：" + strings.Join(files, "、"))
 		return files, nil
 	}
 	return nil, nil
+}
+
+// engineFor finds the run's engine on this machine: built in, defined in the app, or a plugin.
+func (n *Node) engineFor(spec store.RunSpec) (engine.Engine, bool) {
+	eng, ok := engine.Get(spec.Engine.Key)
+	if spec.Engine.Custom != nil {
+		eng, ok = engine.Custom{Def: *spec.Engine.Custom}, true
+	} else if d, found := n.customEngine(spec.Engine.Key); !ok && found {
+		eng, ok = engine.Custom{Def: d}, true
+	}
+	return eng, ok && eng.Available()
+}
+
+// branchFiles lists the files HEAD changes against target (since their merge base), at most 200.
+func branchFiles(ctx context.Context, work, target string) []string {
+	files := strings.Fields(gitOr(ctx, work, "diff", "--name-only", target+"...HEAD"))
+	return files[:min(len(files), 200)]
+}
+
+// merging reports whether a merge is in progress in work.
+func merging(ctx context.Context, work string) bool {
+	_, err := git(ctx, work, "rev-parse", "-q", "--verify", "MERGE_HEAD")
+	return err == nil
 }
 
 func conflictBrief(target string, files []string) string {

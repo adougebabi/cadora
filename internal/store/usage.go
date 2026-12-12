@@ -104,7 +104,7 @@ func overBudget(tx *sql.Tx, projectID, day string, st model.ProjectSettings) (bo
 // agentRunsUsed counts a task's finished or running agent runs (dev and design).
 func agentRunsUsed(tx *sql.Tx, taskID string) int {
 	var n int
-	tx.QueryRow("SELECT COUNT(*) FROM runs WHERE task_id=? AND kind IN ('dev','design') AND state NOT IN ('queued','canceled')", taskID).Scan(&n)
+	tx.QueryRow("SELECT COUNT(*) FROM runs WHERE task_id=? AND kind IN ('dev','design') AND repair=0 AND state NOT IN ('queued','canceled')", taskID).Scan(&n)
 	return n
 }
 
