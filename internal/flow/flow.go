@@ -205,9 +205,9 @@ type Situation struct {
 	// merge, so it starts from a target that already has their change instead of conflicting with it later.
 	// Landing never blocks integrate, verify, or conflict-repair runs.
 	Landing         map[string][]string
-	Integrating     bool              // an integrate run is actively executing in this project right now
-	IntegratingTask string            // the task currently executing an integrate run, if any
-	WaitingOnPerson int               // items waiting for the person (awaiting_merge, awaiting_approval, open decisions)
+	Integrating     bool   // an integrate run is actively executing in this project right now
+	IntegratingTask string // the task currently executing an integrate run, if any
+	WaitingOnPerson int    // items waiting for the person (awaiting_merge, awaiting_approval, open decisions)
 	HumanWipCap     int
 	Repairs         map[string]Repair // tasks being repaired after a merge conflict (exempt from WIP cap; never hold the merge lock)
 }
