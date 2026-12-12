@@ -44,7 +44,7 @@ export function CommitCard({ m, commit, onTaskClick }: ReplyProps & { commit: Co
           </span>
         </ReplyHeader>
         {files.length > 0 && <p className="text-[13px] font-medium">已提交 {count} 个文件变更（<Changes {...totals} /> 行）</p>}
-        {m.detail && <ChatCardBody className="text-foreground">{m.detail}</ChatCardBody>}
+        {m.detail && <ChatCardBody className="text-foreground" detail={m.detail} />}
       </ChatCardText>
       <ChatCardInset>
         {files.length > 0 && (
@@ -114,7 +114,7 @@ export function AcceptanceCard({ m, report, onTaskClick }: ReplyProps & { report
         <ReplyHeader m={m} onTaskClick={onTaskClick} title="自动验收通过（Acceptance Passed）" status={`全部通过 (${n}/${n})`} />
         <p className="text-[13px] font-semibold">{n} 项验收标准全部通过</p>
         {checklist}
-        {m.detail && <ChatCardBody>{m.detail}</ChatCardBody>}
+        {m.detail && <ChatCardBody detail={m.detail} />}
       </ChatCardText>
       <ChatCardInset>
         <div className="flex flex-wrap gap-x-5 gap-y-1.5 rounded-lg bg-muted px-3 py-2.5 text-xs text-muted-foreground tabular-nums [overflow-wrap:anywhere]">

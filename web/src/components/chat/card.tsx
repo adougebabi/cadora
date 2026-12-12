@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -7,11 +7,12 @@ import { cn } from '@/lib/utils'
  * Chat cards (ui-spec C-20): one hairline frame (`rounded-2xl` 18px, same as bubbles), a text area with no rounded
  * children, and a 6px inset area whose children are `rounded-lg` (18 − 6 − 1 ≈ 10px, U-05). No hover on the frame.
  */
-export function ChatCard({ children, className, busy }: { children: ReactNode; className?: string; busy?: boolean }) {
+export function ChatCard({ children, className, busy, bubble }: { children: ReactNode; className?: string; busy?: boolean; bubble?: boolean }) {
+  const Frame = bubble ? 'div' : 'article'
   return (
-    <article aria-busy={busy || undefined} className={cn('@container w-full min-w-0 overflow-hidden rounded-2xl border bg-card', className)}>
+    <Frame data-slot={bubble ? 'message-bubble' : undefined} aria-busy={busy || undefined} className={cn('min-w-0 overflow-hidden rounded-2xl border bg-card', bubble ? 'w-fit max-w-full' : '@container w-full', className)}>
       {children}
-    </article>
+    </Frame>
   )
 }
 
@@ -30,43 +31,57 @@ export function ChatCardTitle({ children, className }: { children: ReactNode; cl
 }
 
 /**
- * Card body that folds to a 3-line summary when long (C-20); the toggle only shows when the text actually overflows.
+ * Card body that folds to a 3-line summary when long (C-20); explicit details always get a toggle.
  */
-export function ChatCardBody({ children, className, lines = 3 }: { children: ReactNode; className?: string; lines?: 3 | 4 }) {
+export function ChatCardBody({ children, className, lines = 3, detail, bubble = false }: {
+  children?: ReactNode
+  className?: string
+  lines?: 3 | 4
+  detail?: string
+  bubble?: boolean
+}) {
   const { t } = useTranslation()
+  const id = useId()
   const ref = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
   const [long, setLong] = useState(false)
   useLayoutEffect(() => {
     const el = ref.current
     if (!el || open) return
-    const check = () => setLong(el.scrollHeight - el.clientHeight > 1)
+    // Markdown wraps a single paragraph in a flex column. Measure the
+    // clamped paragraph itself, or the outer box for multi-block content.
+    const body = el.querySelector(':scope > div > p:only-child') ?? el
+    const check = () => setLong(body.scrollHeight - el.clientHeight > 1)
     check()
     if (typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(check)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [open])
+  }, [open, children])
   return (
     <div className="flex min-w-0 flex-col items-start">
       <div
+        id={id}
         ref={ref}
         className={cn(
           'w-full text-[13px] leading-relaxed text-pretty text-muted-foreground [overflow-wrap:anywhere]',
-          !open && (lines === 3 ? 'line-clamp-3' : 'line-clamp-4'),
+          bubble && 'text-[15px] leading-[1.6] text-inherit',
+          !open && (bubble ? 'max-h-[3lh] overflow-hidden [&>div>p:only-child]:line-clamp-3' : lines === 3 ? 'line-clamp-3' : 'line-clamp-4'),
           className,
         )}
       >
         {children}
+        {open && detail && <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{detail}</p>}
       </div>
-      {long && (
+      {(long || detail) && (
         <button
           type="button"
+          aria-controls={id}
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
-          className="-my-1.5 inline-flex min-h-11 items-center gap-1 rounded-md text-[13px] font-medium text-foreground outline-none select-none hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="-my-1.5 inline-flex min-h-11 items-center gap-1 rounded-md text-[13px] font-medium outline-none select-none hover:underline active:opacity-80 focus-visible:ring-3 focus-visible:ring-ring/50"
         >
-          {open ? t('chat.cardCollapse') : t('chat.cardExpand')}
+          {open ? t('chat.cardCollapse') : t(bubble || detail ? 'chat.expandDetail' : 'chat.cardExpand')}
           <ChevronDown className={cn('size-3.5 transition-transform duration-150 motion-reduce:transition-none', open && 'rotate-180')} aria-hidden />
         </button>
       )}
