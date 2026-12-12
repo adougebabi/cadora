@@ -56,8 +56,6 @@ export default function GroupPage() {
   const referenced = new Set(timeline.data?.flatMap(m => 'taskId' in m && m.taskId ? [m.taskId] : []))
   const threads = items.filter(task => referenced.has(task.id)).slice(0, 4)
   const current = threads.find(task => task.id === thread)
-  const retry = (timeline.data ?? []).findLast(m => m.kind === 'text' && m.retry && (!current || current.id === m.taskId))
-  const retryId = retry?.kind === 'text' ? retry.taskId : undefined
   return (
     <div className="flex h-dvh min-w-0 flex-col bg-sidebar lg:pt-3.5 lg:pe-3.5">
       <section className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background lg:rounded-t-xl lg:border lg:border-b-0">
@@ -108,7 +106,7 @@ export default function GroupPage() {
                   }}
                 </QueryView>
               </div>
-              <Composer conversationId={`group:${pid}`} placeholder="说点什么，或直接指派任务…" bots={team} retryId={retryId}
+              <Composer conversationId={`group:${pid}`} placeholder="说点什么…"
                 onSent={() => { setThread(''); setSearching(false); setQuery('') }}
               />
             </ChatDropZone>

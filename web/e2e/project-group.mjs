@@ -77,6 +77,14 @@ async function checkWidth(width, height) {
     await page.addInitScript(() => localStorage.setItem('theme','dark'))
     await page.goto(width >= 1024 ? origin + '/' : origin + '/#/p/cadora/group?tab=board')
     const button = name => page.getByRole('button', { name, exact: true })
+    const checkToolbar = async () => {
+      const attach = await button('添加附件').boundingBox()
+      const send = await button('发送').boundingBox()
+      expect(attach.y + attach.height / 2).toBeCloseTo(send.y + send.height / 2)
+      expect(send.x + send.width).toBeLessThanOrEqual(width)
+      if (mobile) expect(Math.min(attach.height, send.height)).toBeGreaterThanOrEqual(44)
+      expect(await page.getByTestId('composer-frame').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    }
     if (usePdfCapture) await page.addStyleTag({ content: "*, *::after, *::before { animation: none !important; transition: none !important; }" })
     const board = page.getByTestId('kanban-board')
     for (const theme of ['dark','light']) {
@@ -112,12 +120,10 @@ async function checkWidth(width, height) {
       await click(button('T-48 运行中'))
       await expect(page.getByRole('log')).not.toContainText('TestQueueSkipDesign')
       await click(button('全部消息'))
-      await click(button('提及其他成员'))
-      await expect(page.getByRole('list',{name:'选择要 @ 的 bot'})).toBeVisible()
-      await click(button('提及其他成员'))
-      await click(button('触发测试'))
-      await expect(page.locator('textarea')).toHaveValue('请运行验收测试')
-      await fill(page.locator('textarea'), '')
+      // T-68 C1/C4 (U-43, U-39, A-01): only attachment and send share the bottom row.
+      const frame = page.getByTestId('composer-frame')
+      await expect(frame.getByRole('button')).toHaveCount(2)
+      await checkToolbar()
       expect(await page.locator('html').evaluate(el => el.classList.contains('dark'))).toBe(theme === 'dark')
       if (width < 1024) {
         await click(page.getByRole('link',{name:'项目导航',exact:true}))
@@ -147,6 +153,31 @@ async function checkWidth(width, height) {
     await expect(board).not.toContainText('再给 2 次机会')
     await click(button('新建任务'))
     await expect(page.getByRole('dialog')).toContainText('新建任务')
+    // T-68 C2/C3 (C-17): use a fresh chat so mock sends do not affect board counts.
+    await page.goto(origin + '/#/p/cc/group')
+    const input = page.getByTestId('composer-frame').locator('textarea')
+    await fill(input, '@')
+    await expect(page.getByRole('list', { name: '选择要 @ 的 bot' })).toHaveCount(0)
+    await expect(input).toHaveValue('@')
+    await click(button('发送'))
+    await expect(page.getByRole('log').getByText('@', { exact: true })).toBeVisible()
+    await expect(input).toHaveValue('')
+    const png = await input.evaluate(async el => {
+      const canvas = document.createElement('canvas')
+      const blob = await new Promise(resolve => canvas.toBlob(resolve))
+      const data = new DataTransfer()
+      data.items.add(new File([blob], 'paste.png', { type: blob.type }))
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+      return canvas.toDataURL().split(',')[1]
+    })
+    await expect(page.getByTestId('attach-tray').locator('li')).toHaveCount(1)
+    const chooser = page.waitForEvent('filechooser')
+    await click(button('添加附件'))
+    await (await chooser).setFiles({ name: 'picked.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
+    await expect(page.getByTestId('attach-count')).toHaveText('2 / 4 张')
+    await checkToolbar()
+    await click(button('发送'))
+    await expect(page.getByTestId('bubble-images').last().locator('img')).toHaveCount(2)
     expect(failures).toEqual([])
     console.log(width, 'passed')
   } catch (error) {
