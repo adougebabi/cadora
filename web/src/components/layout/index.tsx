@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { EmptyState, ListSkeleton } from '@/components/common'
 import { BotSheet, MemberSheet } from '@/components/bot'
 import { DegradedNotice } from './degraded-notice'
+import { ContentErrorBoundary } from './content-error'
 import { useMe, useAllBots, useConversations, useProjects, useProjectActivity } from '@/lib/queries'
 import { OverviewContext, useOverview } from '@/lib/overview'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -68,6 +69,8 @@ function ShellLayout({ children }: { children: ReactNode }) {
   if (pid && pid !== recent) setRecent(pid)
   if (desktop && drawer) setDrawer(false)
 
+  const path = useRouterState({ select: (s) => s.location.pathname })
+
   useEffect(() => {
     if (!drawer) return
     const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
@@ -117,7 +120,9 @@ function ShellLayout({ children }: { children: ReactNode }) {
             {!collapsed && <Panel defaultSize={316} minSize={300} maxSize={400}>{nav}</Panel>}
             {!collapsed && <Separator className="w-1 hover:bg-ring/40 focus-visible:bg-ring/60" />}
             <Panel id="content" className="min-w-0">
-              <main className="h-full min-w-0 overflow-y-auto bg-background">{children}</main>
+              <main className="h-full min-w-0 overflow-y-auto bg-background">
+                <ContentErrorBoundary resetKey={path}>{children}</ContentErrorBoundary>
+              </main>
             </Panel>
           </Group>
         </div>
@@ -131,7 +136,9 @@ function ShellLayout({ children }: { children: ReactNode }) {
           onPointerLeave={clearPress}
         >
           <DegradedNotice />
-          <main className="min-h-svh">{children}</main>
+          <main className="min-h-svh">
+            <ContentErrorBoundary resetKey={path}>{children}</ContentErrorBoundary>
+          </main>
         </div>
         <Sheet open={drawer} onOpenChange={setDrawer}>
           <SheetContent initialFocus={drawerTitle} side="left" showCloseButton={false} className="w-[min(330px,88vw)]! gap-0 bg-sidebar data-starting-style:-translate-x-full! data-ending-style:-translate-x-full! motion-reduce:transition-none">
