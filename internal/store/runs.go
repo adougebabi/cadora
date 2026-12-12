@@ -180,6 +180,10 @@ type RunResult struct {
 	// NoBranch: the task branch is not on the origin — a dev run that changed nothing, or a verify or
 	// integrate run that had nothing to work on. Rerunning verify or integrate cannot fix it.
 	NoBranch bool `json:"noBranch,omitempty"`
+	// NoCommits: verify found the task branch with no commit of its own over the target.
+	NoCommits bool `json:"noCommits,omitempty"`
+	// Gate: the completion check of a dev run the bot reported done (rule dev-output-gate).
+	Gate *DevGate `json:"gate,omitempty"`
 
 	// Development card data.
 	Files []FileChange `json:"files,omitempty"`
@@ -1473,7 +1477,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		if agent && outcome != "suspended" {
 			// Engines that do not say they are out of quota (or are signed out, misconfigured) fail fast
 			// without changing anything: after a few in a row the engine is paused like an exhausted one.
-			quick := outcome == "failed" && r.Commits == 0 && now-started < QuickFailure.Milliseconds()
+			quick := outcome == "failed" && r.Commits == 0 && r.Gate == nil && now-started < QuickFailure.Milliseconds()
 			if why, err := s.noteEngineResult(tx, spaceID, engine, runID, quick, r.Summary); err != nil {
 				return err
 			} else if why != "" {
@@ -1558,6 +1562,15 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			}
 			return f.rework("原型没做出来："+summary, "design")
 		case "dev":
+			if r.Gate != nil && !r.Gate.Passed {
+				return f.gateBlocked(botID, *r.Gate, r.Summary)
+			}
+			if outcome == "succeeded" && r.Gate == nil && r.NoBranch {
+				// Spaces from before the completion check: same stop, built from what they reported.
+				g := DevGate{Branch: t.Branch, Target: firstNonEmpty(t.TargetBranch, p.TargetBranch), NewCommits: r.Commits}
+				g.Evaluate()
+				return f.gateBlocked(botID, g, r.Summary)
+			}
 			if outcome == "failed" {
 				tx.Exec("UPDATE tasks SET state='ready', parked_reason=?, updated=? WHERE id=?", "上次开发没完成："+truncate(summary, 60), now, taskID)
 				if _, err := insertMessage(tx, now, group, "bot:"+botID, "result", map[string]any{"taskId": taskID, "phase": "result", "outcome": "fail", "headline": "开发没完成", "detail": summary}); err != nil {
@@ -1591,15 +1604,12 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			if _, err := insertMessage(tx, now, group, "bot:"+botID, "result", body); err != nil {
 				return err
 			}
-			if r.NoBranch {
-				return f.noChanges(summary)
-			}
-			tx.Exec("UPDATE tasks SET state='verifying', summary=?, updated=? WHERE id=?", summary, now, taskID)
+			tx.Exec("UPDATE tasks SET state='verifying', summary=?, parked_reason='', updated=? WHERE id=?", summary, now, taskID)
 			return f.queueVerify()
 
 		case "verify":
-			if outcome == "failed" && r.NoBranch {
-				return f.noChanges("")
+			if outcome == "failed" && (r.NoBranch || r.NoCommits) {
+				return f.backToDev(summary, "precheck")
 			}
 			if outcome == "failed" {
 				// The verification itself could not run (setup broke): that is not the code's fault.
@@ -1687,7 +1697,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		case "integrate":
 			switch {
 			case r.NoBranch:
-				return f.noChanges("")
+				return f.backToDev(summary, "precheck")
 			case r.Merged:
 				markKnowledgeStale(tx, t.ProjectID)
 				endRepair(tx, taskID)
@@ -1774,7 +1784,7 @@ func (f *flowTx) rework(report, from string) error {
 		if err := queueRun(f.tx, f.now, f.t.ID, initialRunKind(f.t.Kind), f.t.BotID, 1); err != nil {
 			return err
 		}
-		label := map[string]string{"verify": "验收没通过", "merge": "合并前发现问题", "dev": "上次没做完", "design": "原型没做出来", "investigate": "调查没做完"}[from]
+		label := map[string]string{"precheck": "验收前复核没过", "verify": "验收没通过", "merge": "合并前发现问题", "dev": "上次没做完", "design": "原型没做出来", "investigate": "调查没做完"}[from]
 		_, err := insertMessage(f.tx, f.now, "group:"+f.t.ProjectID, "pm", "dispatch", map[string]any{"to": f.t.BotID, "taskId": f.t.ID, "title": f.t.Title,
 			"note": fmt.Sprintf("%s（第 %d 次打回）：%s", label, count, truncate(firstLineOf(report), 120)), "criteria": len(f.t.Criteria), "rework": true})
 		return err
@@ -1790,27 +1800,56 @@ func (f *flowTx) rework(report, from string) error {
 	})
 }
 
-// noChanges stops a task whose dev run ended without changing anything, so there is no branch to
-// verify or merge. Verifying anyway only fails on the missing branch, and retrying that verify fails
-// the same way forever; the person decides instead, with the bot's own account in front of them.
-// Retry reruns dev (see TaskAction "retry") with a note that this round must leave committed changes.
-func (f *flowTx) noChanges(botSummary string) error {
+// gateBlocked keeps a task whose dev run failed the completion check (rule dev-output-gate) in
+// development: it does not go to verify or merge, and it does not become a decision either. The space
+// already tried one automatic commit-and-push; the dev bot now says in its own words what is wrong and
+// asks the person. Retry reruns dev with the check's result as the report.
+func (f *flowTx) gateBlocked(botID string, g DevGate, botSummary string) error {
+	if g.NewCommits == 0 && g.Dirty == 0 {
+		if ok, err := adoptAsContainer(f.tx, f.now, f.t.ID); err != nil || ok {
+			if err != nil {
+				return err
+			}
+			return f.event(f.t.ID + " 有子任务、自身没有改动：改为需求容器，子任务全部完成后自动完成")
+		}
+	}
+	conclusion := g.Conclusion()
+	note := "上一轮你报了完成，但完成前检查没通过：" + conclusion + "。请确认改动都已提交在任务分支上；如果你认为目标分支上已经满足要求，在总结里逐条说明证据。"
+	if botSummary != "" {
+		note += "\n上一轮你的总结：" + truncate(botSummary, 300)
+	}
+	if _, err := f.tx.Exec("UPDATE tasks SET state='developing', parked_reason=?, last_report=?, updated=? WHERE id=?",
+		truncate("完成前检查没通过："+g.Short(), 120), note, f.now, f.t.ID); err != nil {
+		return err
+	}
+	author := "pm"
+	if botID != "" {
+		author = "bot:" + botID
+	}
+	detail := "检查结论：" + conclusion
+	if botSummary != "" {
+		detail += "\n\n" + truncate(botSummary, 600)
+	}
+	_, err := insertMessage(f.tx, f.now, "group:"+f.t.ProjectID, author, "text", map[string]any{
+		"to": "user", "taskId": f.t.ID, "detail": detail,
+		"text": fmt.Sprintf("我报了完成，但%s，自动补推了一次也没过，任务先留在进行中，你看怎么处理。", g.Short()),
+	})
+	return err
+}
+
+// backToDev sends a task whose verify or merge found nothing to work on (no task branch on the origin,
+// or no commit of its own) straight back to its dev bot: rerunning that step cannot help.
+func (f *flowTx) backToDev(summary, from string) error {
 	if ok, err := adoptAsContainer(f.tx, f.now, f.t.ID); err != nil || ok {
 		if err != nil {
 			return err
 		}
 		return f.event(f.t.ID + " 有子任务、自身没有改动：改为需求容器，子任务全部完成后自动完成")
 	}
-	note := "上一轮开发结束时没有任何代码改动，任务分支也没推送，所以没法验收。请按任务要求实际修改代码；如果你认为目标分支上已经满足要求，在总结里逐条说明证据。"
-	if botSummary != "" {
-		note += "\n上一轮你的总结：" + truncate(botSummary, 300)
+	if summary == "" {
+		summary = fmt.Sprintf("任务分支 %s 在远端不存在", f.t.Branch)
 	}
-	f.tx.Exec("UPDATE tasks SET last_report=?, updated=? WHERE id=?", note, f.now, f.t.ID)
-	reason := "开发结束了但没有改任何代码，分支没推送"
-	if botSummary != "" {
-		reason += "（bot 的说法：" + truncate(firstLineOf(botSummary), 60) + "）"
-	}
-	return f.park(reason, "no_changes")
+	return f.rework(summary+"。请把改动提交在任务分支上，结束时分支要在远端、相对目标分支至少有一个新 commit。", from)
 }
 
 // park stops the task in place with a reason and asks the person, recommending a retry.

@@ -13,6 +13,7 @@ import { archived, category, compact, frame, groups, isRule, meta, row, shortPat
 import { Library, type Selection } from '@/components/knowledge/library'
 import { useKnowledge, useMemories, useProject, useReviewProposal, useSetMemory, useWriteKnowledge } from '@/lib/queries'
 import type { KnowledgeDoc, KnowledgeGroup, Memory, Proposal } from '@/lib/types'
+import { useDraft } from '@/store/ui'
 import { cn } from '@/lib/utils'
 
 const tabs = [['overview','待审提案',Download],['library','生效知识库',Layers],['history','变更历史',History]] as const
@@ -189,10 +190,24 @@ const writeKinds: { value: Exclude<KnowledgeGroup, 'direction'> | 'direction'; l
 
 function WriteSheet({ projectId, doc, open, onOpenChange }: { doc?: KnowledgeDoc; projectId: string; open: boolean; onOpenChange: (v: boolean) => void }) {
   const write = useWriteKnowledge(projectId)
-  const [kind, setKind] = useState<KnowledgeGroup>(doc?.group ?? 'rule')
-  const [name, setName] = useState('')
-  const [title, setTitle] = useState(doc?.title ?? '')
-  const [body, setBody] = useState(doc?.body ?? '')
+  const scope = doc ? `knowledge:${projectId}:${doc.id}` : `knowledge:${projectId}`
+  const [savedKind, setKind] = useDraft(`knowledge:${projectId}:kind`)
+  const kind: KnowledgeGroup = doc?.group ?? writeKinds.find((k) => k.value === savedKind)?.value ?? 'rule'
+  const [name, setName] = useDraft(`${scope}:name`)
+  const [titleDraft, setTitleDraft] = useDraft(`${scope}:title`)
+  const [bodyDraft, setBodyDraft] = useDraft(`${scope}:body`)
+  const [editTitle, setEditTitle] = useState(() => titleDraft || doc?.title || '')
+  const [editBody, setEditBody] = useState(() => bodyDraft || doc?.body || '')
+  const title = doc ? editTitle : titleDraft
+  const body = doc ? editBody : bodyDraft
+  const setTitle = (v: string) => {
+    setTitleDraft(v)
+    if (doc) setEditTitle(v)
+  }
+  const setBody = (v: string) => {
+    setBodyDraft(v)
+    if (doc) setEditBody(v)
+  }
   const slugOk = !!doc || kind === 'direction' || /^[a-z0-9][a-z0-9-]{1,40}$/.test(name)
   const [day] = useState(() => new Date().toISOString().slice(0, 10))
   const path = (() => {

@@ -1,3 +1,4 @@
+import { useDraft } from '@/store/ui'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -14,8 +15,8 @@ export function NewTaskButton({ projectId, bots }: { projectId: string; bots: Bo
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const devs = bots.filter((b) => b.role === 'dev' && b.engineKey)
-  const [title, setTitle] = useState('')
-  const [brief, setBrief] = useState('')
+  const [title, setTitle] = useDraft(`new-task:${projectId}:title`)
+  const [brief, setBrief] = useDraft(`new-task:${projectId}:brief`)
   const [bot, setBot] = useState<string>('')
   const create = useCreateTask(projectId)
   // '' (the default) hands the task to the bot pool.

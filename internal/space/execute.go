@@ -193,8 +193,83 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 			return failed("git commit: %v", err)
 		}
 	}
-	head, _ := git(ctx, work, "rev-parse", "HEAD")
-	head = strings.TrimSpace(head)
+	commits := countLines(gitOr(ctx, work, "rev-list", base+"..HEAD"))
+	shouldPush := commits > 0
+	if !shouldPush && res.OK && spec.Repo.StartBranch != "" {
+		if _, err := git(ctx, work, "rev-parse", "--verify", "-q", "origin/"+spec.Repo.Branch); err != nil {
+			shouldPush = true
+		}
+	}
+	pushed := false
+	var pushErr error
+	if shouldPush {
+		rep.activity("推送分支")
+		if _, pushErr = git(ctx, work, "push", "-q", "--force-with-lease", "origin", "HEAD:refs/heads/"+spec.Repo.Branch); pushErr != nil {
+			rep.log(fmt.Sprintf("推送失败：%v", pushErr))
+			if !res.OK {
+				out := devResult(ctx, work, base, spec, res, sessionID, sessionCost)
+				out.Outcome = "failed"
+				out.Summary = fmt.Sprintf("改动已提交但推送失败：%v", pushErr)
+				return out
+			}
+		} else {
+			pushed = true
+		}
+	}
+	if !res.OK {
+		out := devResult(ctx, work, base, spec, res, sessionID, sessionCost)
+		out.Pushed = pushed
+		out.Outcome = "failed"
+		if _, err := git(ctx, work, "rev-parse", "--verify", "-q", "origin/"+spec.Repo.Branch); err != nil && !pushed {
+			out.NoBranch = true
+		}
+		return out
+	}
+
+	// The bot says it is done: the branch must really be on the origin, ahead of the target, with
+	// nothing left behind in the worktree (rule dev-output-gate). One automatic commit-and-push, then
+	// check again; never a force push, never a second retry.
+	rep.activity("完成前检查")
+	gate := checkDevGate(ctx, work, spec)
+	if pushErr != nil && !gate.Passed {
+		gate.PushError = oneLine(pushErr.Error())
+	}
+	if !gate.Passed {
+		rep.log("完成前检查没通过：" + gate.Reason())
+		gate.First = gate.Reasons
+		rep.activity("自动补提交并推送")
+		if perr := remedyPush(ctx, work, spec, rep); perr != nil {
+			gate.PushError = oneLine(perr.Error())
+		} else if gate.PushError != "" {
+			gate.PushError = ""
+		}
+		again := checkDevGate(ctx, work, spec)
+		again.First, again.Remedied, again.PushError = gate.First, true, gate.PushError
+		gate = again
+	}
+	out := devResult(ctx, work, base, spec, res, sessionID, sessionCost)
+	out.Gate = &gate
+	out.Pushed = pushed || gate.Remedied && gate.BranchOnRemote && !gate.Unpushed
+	if !gate.BranchOnRemote {
+		out.NoBranch = true
+	}
+	if gate.Passed {
+		rep.log("完成前检查通过：" + gate.Conclusion())
+		out.Outcome = "succeeded"
+		return out
+	}
+	rep.log("补推后仍没通过：" + gate.Reason())
+	out.Outcome = "failed"
+	out.Summary = "完成前检查没通过：" + gate.Conclusion()
+	if s := strings.TrimSpace(res.Summary); s != "" {
+		out.Summary += "\nbot 的总结：" + s
+	}
+	return out
+}
+
+// devResult collects what a dev run leaves on the branch: commits, changed files, head.
+func devResult(ctx context.Context, work, base string, spec store.RunSpec, res engine.Result, sessionID string, sessionCost float64) store.RunResult {
+	head := strings.TrimSpace(gitOr(ctx, work, "rev-parse", "HEAD"))
 	commits := countLines(gitOr(ctx, work, "rev-list", base+"..HEAD"))
 	stats, _ := git(ctx, work, "diff", "--numstat", "-z", base, "HEAD")
 	files := parseNumstat(stats)
@@ -204,32 +279,66 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 	if data, _ := json.Marshal(out); len(data) > 60<<10 {
 		out.Files = nil
 	}
-	shouldPush := commits > 0
-	if !shouldPush && res.OK && spec.Repo.StartBranch != "" {
-		if _, err := git(ctx, work, "rev-parse", "--verify", "-q", "origin/"+spec.Repo.Branch); err != nil {
-			shouldPush = true
-		}
-	}
-	if shouldPush {
-		rep.activity("推送分支")
-		if _, err := git(ctx, work, "push", "-q", "--force-with-lease", "origin", "HEAD:refs/heads/"+spec.Repo.Branch); err != nil {
-			out.Outcome = "failed"
-			out.Summary = fmt.Sprintf("改动已提交但推送失败：%v", err)
-			rep.log(out.Summary)
-			return out
-		}
-		out.Pushed = true
-	} else if _, err := git(ctx, work, "rev-parse", "--verify", "-q", "origin/"+spec.Repo.Branch); err != nil {
-		// Nothing committed and nothing pushed before: there is nothing to verify. Say so plainly
-		// instead of letting verify fail on a missing branch.
-		out.NoBranch = true
-	}
-	if res.OK {
-		out.Outcome = "succeeded"
-	} else {
-		out.Outcome = "failed"
-	}
 	return out
+}
+
+// checkDevGate asks the origin itself (not the cached refs) whether the task branch is there, at the
+// worktree's HEAD, with at least one commit of its own over the target, and whether the worktree is clean.
+func checkDevGate(ctx context.Context, work string, spec store.RunSpec) store.DevGate {
+	g := store.DevGate{Branch: spec.Repo.Branch, Target: spec.Repo.Target}
+	g.HeadSHA = strings.TrimSpace(gitOr(ctx, work, "rev-parse", "HEAD"))
+	if out, err := git(ctx, work, "ls-remote", "--heads", "origin", "refs/heads/"+spec.Repo.Branch); err != nil {
+		g.RemoteError = oneLine(err.Error())
+	} else if f := strings.Fields(out); len(f) > 0 {
+		g.BranchOnRemote, g.RemoteSHA = true, f[0]
+	}
+	g.Unpushed = g.BranchOnRemote && g.RemoteSHA != g.HeadSHA
+	// Count on what the origin has when we know that commit, else on the worktree.
+	tip := "HEAD"
+	if g.BranchOnRemote {
+		if _, err := git(ctx, work, "cat-file", "-e", g.RemoteSHA+"^{commit}"); err == nil {
+			tip = g.RemoteSHA
+		}
+	}
+	g.NewCommits = countLines(gitOr(ctx, work, "rev-list", "--no-merges", "origin/"+spec.Repo.Target+".."+tip))
+	dirty := countLines(gitOr(ctx, work, "status", "--porcelain"))
+	if merging(ctx, work) && dirty == 0 {
+		dirty = 1
+	}
+	g.Dirty = dirty
+	g.Evaluate()
+	return g
+}
+
+// remedyPush is the one automatic repair: commit what is left and push without force. A rejected push
+// is reported, not retried.
+func remedyPush(ctx context.Context, work string, spec store.RunSpec, rep *reporter) error {
+	if dirty := strings.TrimSpace(gitOr(ctx, work, "status", "--porcelain")); dirty != "" || merging(ctx, work) {
+		if _, err := git(ctx, work, "add", "-A"); err != nil {
+			return fmt.Errorf("git add: %w", err)
+		}
+		if _, err := git(ctx, work, "commit", "-q", "-m", spec.TaskID+": 补提交未提交的改动"); err != nil {
+			return fmt.Errorf("git commit: %w", err)
+		}
+		rep.log("已补提交工作区里剩下的改动")
+	}
+	if countLines(gitOr(ctx, work, "rev-list", "--no-merges", "origin/"+spec.Repo.Target+"..HEAD")) == 0 {
+		return nil // nothing of its own to push: the recheck reports it
+	}
+	if _, err := git(ctx, work, "push", "-q", "origin", "HEAD:refs/heads/"+spec.Repo.Branch); err != nil {
+		rep.log(fmt.Sprintf("补推被拒：%v", err))
+		return err
+	}
+	rep.log("已补推到 " + spec.Repo.Branch)
+	return nil
+}
+
+func oneLine(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > 200 {
+		s = string(r[:200]) + "…"
+	}
+	return s
 }
 
 // prepare keeps a bare cache of the repository and adds a worktree for this run on the task branch.
