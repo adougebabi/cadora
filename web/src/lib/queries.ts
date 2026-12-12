@@ -1,9 +1,9 @@
-import { useCallback, useMemo } from 'react'
-import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useCallback, useContext, useMemo } from 'react'
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { api } from './backend'
 import { ApiError } from './http'
-import { OVERVIEW_KEY, overviewKey, useOverviewSegment, type OverviewSnapshot } from './overview'
-import { applyMoveToTasks, mergeQueuePositions } from './queue'
+import { OverviewContext, OVERVIEW_KEY, overviewKey, useOverviewSegment, type OverviewSnapshot } from './overview'
+import { applyMoveToTasks, laneTasks, mergeQueuePositions } from './queue'
 import { EMPTY_OUTBOX, mergeMessages, retryOptimistic, sendOptimistic, useOutbox } from '@/store/outbox'
 import type { Bot, ChatImage, CustomEngine, Message, NewProject, Project, ProjectSettings, ProviderInput, QuotaWindowKey, Role, Task } from './types'
 import { useLive } from './live'
@@ -31,11 +31,32 @@ export function useSetTargetBranch(projectId: string) {
   return useMutation({ mutationFn: (branch: string) => api.setTargetBranch(projectId, branch), onSuccess: done })
 }
 export const useAllBots = (enabled = true) => useQuery({ queryKey: ['bots'], queryFn: api.allBots, enabled })
+
+const taskQuery = (projectId: string) => ({ queryKey: ['tasks', projectId], queryFn: () => api.tasks(projectId) })
+
 export function useTasks(projectId: string) {
   const segment = useOverviewSegment('tasks', projectId)
-  const standalone = useQuery({ queryKey: ['tasks', projectId], queryFn: () => api.tasks(projectId), enabled: !segment })
+  const standalone = useQuery({ ...taskQuery(projectId), enabled: !segment })
   return segment ?? standalone
 }
+
+const runningCount = (tasks: Task[]) => laneTasks(tasks, 'doing').length
+
+export function useRunningCounts(projectIds: string[]) {
+  // Read the open board's exact snapshot, including its last good data on partial failure.
+  const overview = useContext(OverviewContext)
+  const current = overview?.projectId
+  const tasks = overview?.query.data?.data.tasks
+  const count = useMemo(() => tasks && runningCount(tasks), [tasks])
+  const others = projectIds.filter(id => id !== current)
+  const results = useQueries({
+    queries: others.map(id => ({ ...taskQuery(id), select: runningCount })),
+  })
+  const counts = new Map(others.map((id, i) => [id, results[i].data]))
+  if (current) counts.set(current, count)
+  return counts
+}
+
 export const useTask = (id: string) => useQuery({ queryKey: ['task', id], queryFn: () => api.task(id) })
 export const useRuns = (taskId: string) => useQuery({ queryKey: ['runs', taskId], queryFn: () => api.runs(taskId) })
 export const useVerification = (taskId: string) => useQuery({ queryKey: ['verification', taskId], queryFn: () => api.verification(taskId) })

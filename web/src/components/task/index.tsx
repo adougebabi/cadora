@@ -40,6 +40,7 @@ import {
   BOARD_LANES,
   computeDropSlotIndex,
   computeMovePayload,
+  laneOf,
   laneTasks,
   normalizePriority,
   normalizeSize,
@@ -272,7 +273,7 @@ function SubtaskFold({ parent, subtasks }: { parent: Task; subtasks: Task[] }) {
 const filters = [
   { label: '全部', matches: (task: Task) => task.state !== 'done', icon: null, tone: '' },
   { label: '需人工介入', matches: (task: Task) => ['parked', 'paused', 'awaiting_approval'].includes(task.state), icon: AlertTriangle, tone: 'text-warning' },
-  { label: '运行中', matches: (task: Task) => ['contracting', 'developing', 'verifying', 'integrating'].includes(task.state), icon: Zap, tone: 'text-info' },
+  { label: '运行中', matches: (task: Task) => laneOf(task) === 'doing', icon: Zap, tone: 'text-info' },
   { label: '已合并', matches: (task: Task) => task.state === 'done', icon: Check, tone: 'text-success' },
 ]
 
@@ -1013,7 +1014,7 @@ export function TaskBoard({
                     <Inbox className="size-5" />
                   </span>
                   <h4 className="text-[15px] leading-[1.3] font-semibold text-balance">
-                    {filter || query ? '没有匹配的任务' : lane.key === 'design' ? '设计中暂无任务' : lane.key === 'merge' ? '暂无待合并任务' : lane.key === 'done' ? '暂无已完成任务' : t('board.emptyTitle', { lane: laneTitle })}
+                    {filter || query ? '没有匹配的任务' : lane.key === 'design' ? '暂无待批准的设计' : lane.key === 'merge' ? '暂无待合并任务' : lane.key === 'done' ? '暂无已完成任务' : t('board.emptyTitle', { lane: laneTitle })}
                   </h4>
                   <p className="text-[13px] text-muted-foreground text-pretty">{filter || query ? '更改筛选条件后查看其他任务' : t(`board.empty.${lane.key}`)}</p>
                   {lane.key === 'todo' && activeCount === 0 && !query && !filter && emptyAction && <div className="mt-1">{emptyAction}</div>}
