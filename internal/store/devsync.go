@@ -233,7 +233,7 @@ func (f *flowTx) finishSync(outcome string, r RunResult, summary string) error {
 // decides. It goes back to the person's merge click afterwards, as before the push.
 func (f *flowTx) syncHandBack(report, why, detail string, files []string) error {
 	f.endSync()
-	ok, err := f.countConflict(report, files, false)
+	ok, n, err := f.countConflict(report, files, false)
 	if !ok || err != nil {
 		return err
 	}
@@ -241,5 +241,10 @@ func (f *flowTx) syncHandBack(report, why, detail string, files []string) error 
 		Detail: detail, Mentions: []string{f.t.BotID}}); err != nil {
 		return err
 	}
-	return f.repairByDev(report)
+	note := fmt.Sprintf("%s（自动处理第 %d/%d 次，不算打回）：%s", why, n, MaxConflictRepairs, truncate(firstNonEmpty(detail, firstLineOf(report)), 160))
+	if len(files) > 0 {
+		note = fmt.Sprintf("%s（自动处理第 %d/%d 次），冲突文件：%s。先合入最新的 %s，保留它上面的改动再接上这个任务的改动，删掉冲突标记，不算打回",
+			why, n, MaxConflictRepairs, listFiles(files, 8), f.target())
+	}
+	return f.repairByDev(report, note)
 }

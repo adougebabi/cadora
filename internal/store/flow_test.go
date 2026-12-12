@@ -103,7 +103,7 @@ func TestVerifyPassWithoutRecipeLeavesDebts(t *testing.T) {
 	if last.Kind != "result" || !strings.Contains(last.Body["headline"].(string), "等你合并") {
 		t.Fatalf("PM should report to the person: %+v", last)
 	}
-	// Merge goes through an integrate run; a conflict stays in the merge queue (see mergequeue_test.go).
+	// Merge goes through an integrate run; a conflict goes back to the task's bot (see mergequeue_test.go).
 	if _, err := s.TaskAction(task.ID, "merge"); err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestVerifyPassWithoutRecipeLeavesDebts(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ = s.Task(task.ID)
-	if got.State != "integrating" || got.ReworkCount != 0 || !strings.Contains(got.LastReport, "a.txt") {
+	if got.State != "ready" || got.ReworkCount != 0 || !strings.Contains(got.LastReport, "a.txt") {
 		t.Fatalf("after conflict: %+v", got)
 	}
 }

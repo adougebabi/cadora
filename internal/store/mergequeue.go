@@ -10,25 +10,24 @@ import (
 
 // ---------- the merge queue repairs its own conflicts ----------
 //
-// A merge that conflicts used to send the task back to development: a full dev round, a full
-// verification, the person's merge click again, and the back of the queue — long enough for the next
-// merge to make the fresh resolution stale, so tasks touching the same files kept taking turns failing.
-// Now the conflict stays in the merge queue:
+// A merge that conflicts used to send the task back to development as a rework: a full dev round, a
+// full verification, the person's merge click again, and the back of the queue. Now the conflict stays
+// in the merge flow (rule merge-strategy):
 //
 //  1. the space settles mechanical conflicts by script while merging (rerere, lockfiles, go.sum,
 //     insertions on both sides — see space.autoResolve); most conflicts end here;
-//  2. what is left goes to a resolve run: a dev bot that takes small tasks (usually the cheapest) merges
-//     the target into the task branch and edits out the conflict markers, nothing else;
-//  3. if it cannot, the task's own dev bot does it in a dev run (the conflict is its brief).
+//  2. what is left goes straight back to the task's own dev bot, with the conflicting files and how to
+//     resolve them in its note and brief; its dev run merges the latest target into the task branch
+//     first (the sync), so the conflict markers are in the files it edits.
 //
 // Then the task is verified again and merges without asking the person a second time (they let it merge
 // already). Repairs touching the same files go one at a time, oldest first, and a merge waits for an
 // earlier repair it overlaps (flow.Eligible), so a task resolves each conflict once. Repairs count in
-// conflict_count, not rework_count, and do not use up the task's run cap. Only after
-// MaxConflictRepairs rounds does the person get asked.
+// conflict_count, not rework_count, and do not use up the task's run cap. After MaxConflictRepairs
+// rounds nothing is retried in the background any more: the task stops and PM gets a decision card.
 
-// MaxConflictRepairs is how many times the merge queue repairs one task before asking the person.
-const MaxConflictRepairs = 5
+// MaxConflictRepairs is how many times one task's conflicts are handed back to its bot before PM is asked.
+const MaxConflictRepairs = 3
 
 type repairState struct {
 	since int64
@@ -46,67 +45,103 @@ func (f *flowTx) repairing() bool { return f.repair().since > 0 }
 
 func (f *flowTx) target() string { return firstNonEmpty(f.t.TargetBranch, f.p.TargetBranch) }
 
-// mergeConflict handles an integrate run that left conflicts the script could not settle.
+// conflictFiles: the files the task's last sync or merge conflicted on.
+func (f *flowTx) conflictFiles() []string {
+	var raw string
+	var files []string
+	f.tx.QueryRow("SELECT conflict_files FROM tasks WHERE id=?", f.t.ID).Scan(&raw)
+	decodeJSON(raw, &files)
+	return files
+}
+
+// listFiles names files for a one-line message: all of them up to max, then how many more.
+func listFiles(files []string, max int) string {
+	if len(files) <= max {
+		return strings.Join(files, "、")
+	}
+	return fmt.Sprintf("%s 等 %d 个文件", strings.Join(files[:max], "、"), len(files))
+}
+
+// conflictReport is the brief for the bot resolving a conflict: the files, the direction, and the tasks
+// already merged that touched them.
+func (f *flowTx) conflictReport(files []string) string {
+	target := f.target()
+	var b strings.Builder
+	fmt.Fprintf(&b, "合并到最新的 %s 时有冲突，冲突文件：%s。\n", target, strings.Join(files, "、"))
+	fmt.Fprintf(&b, "开工前会先把最新的 %s 合进任务分支，这些文件里留有冲突标记（<<<<<<< / ======= / >>>>>>>）。解决方向：保留 %s 上已有的改动，再把这个任务的改动接上去，删掉所有冲突标记；只动冲突的部分，不要顺手重构。", target, target)
+	b.WriteString("如果两边在需求上互相矛盾、没法同时成立，不要硬合，在总结里写清楚矛盾在哪。")
+	if others := mergedNeighbours(f.tx, f.t.ProjectID, f.t.ID, files); len(others) > 0 {
+		fmt.Fprintf(&b, "\n最近合进 %s、改到同样文件的任务：\n", target)
+		for _, o := range others {
+			b.WriteString("- " + o + "\n")
+		}
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// mergeConflict handles a sync or merge that left conflicts the script could not settle: the task goes
+// back to its own dev bot with the conflicting files, and merges on its own once that is resolved.
 func (f *flowTx) mergeConflict(files []string) error {
-	report := fmt.Sprintf("合并到最新的 %s 时有冲突，冲突文件：%s。开工前会先把最新的 %s 合进任务分支，冲突文件里留有冲突标记，直接改文件解决即可。",
-		f.target(), strings.Join(files, "、"), f.target())
-	ok, err := f.countRepair(report, files)
+	f.tx.Exec("UPDATE tasks SET conflict_files=? WHERE id=?", encodeJSON(files), f.t.ID)
+	report := f.conflictReport(files)
+	ok, n, err := f.countRepair(report, files)
 	if !ok || err != nil {
 		return err
 	}
-	f.tx.Exec("UPDATE tasks SET conflict_files=? WHERE id=?", encodeJSON(files), f.t.ID)
-	if f.t.Kind == "knowledge" || !hasResolveBot(f.tx, f.t.ProjectID) {
-		// A knowledge task rewrites its files on the latest target; without a bot for small tasks the
-		// task's own bot does it.
-		return f.repairByDev(report)
-	}
-	f.tx.Exec("UPDATE tasks SET state='integrating', last_report=?, parked_reason='', updated=? WHERE id=?", report, f.now, f.t.ID)
-	if err := queueRepairRun(f.tx, f.now, f.t.ID, "resolve", ""); err != nil {
-		return err
-	}
-	return f.say("pm", chatLine{Text: fmt.Sprintf("%s 合并到 %s 时有冲突，我交给 bot 去解决，这不算打回", f.t.ID, f.target()), Detail: "冲突文件：" + strings.Join(files, "、")})
+	note := fmt.Sprintf("合并到 %s 时有冲突（自动处理第 %d/%d 次），冲突文件：%s。先合入最新的 %s，保留它上面的改动再接上这个任务的改动，删掉冲突标记；解决后我自动安排验收和合并，不算打回",
+		f.target(), n, MaxConflictRepairs, listFiles(files, 8), f.target())
+	return f.repairByDev(report, note)
 }
 
-// countRepair starts or continues a repair and counts it. At the cap the task stops and the person is
-// asked (ok=false): the conflict keeps coming back, which usually means two tasks contradict each other.
-func (f *flowTx) countRepair(report string, files []string) (bool, error) {
+// countRepair starts or continues a repair and counts it; n is this round's number. Past the cap the
+// task stops and PM is asked (ok=false): the conflict keeps coming back, which usually means two tasks
+// contradict each other, and retrying in the background would only repeat it.
+func (f *flowTx) countRepair(report string, files []string) (ok bool, n int, err error) {
 	return f.countConflict(report, files, true)
 }
 
 // countConflict counts a conflict round; repair marks the task as repaired by the merge queue (it merges
 // without asking again once fixed), false only counts it (a sync after a push from outside the flow).
-func (f *flowTx) countConflict(report string, files []string, repair bool) (bool, error) {
+func (f *flowTx) countConflict(report string, files []string, repair bool) (ok bool, n int, err error) {
 	r := f.repair()
 	r.count++
 	if r.since == 0 && repair {
 		r.since = f.now
 	}
-	if r.count > MaxConflictRepairs {
-		// It no longer holds up the tasks behind it (see situation).
-		if _, err := f.tx.Exec("UPDATE tasks SET state='parked', merge_repair_at=0, conflict_count=?, last_report=?, parked_reason=?, updated=? WHERE id=?",
-			r.count, report, fmt.Sprintf("合并冲突自动处理了 %d 次仍没合进去", MaxConflictRepairs), f.now, f.t.ID); err != nil {
-			return false, err
-		}
-		if err := f.say("pm", chatLine{Text: fmt.Sprintf("%s 的合并冲突我自动处理了 %d 次还是没合进去，先停下来等你决定", f.t.ID, MaxConflictRepairs), Detail: report}); err != nil {
-			return false, err
-		}
-		what := "合并前检查一直不过"
-		if len(files) > 0 {
-			what = "冲突文件：" + strings.Join(files, "、")
-		}
-		return false, f.decision("merge_conflict_cap", fmt.Sprintf("%s %s 合并时的冲突自动处理了 %d 次还是没合进去（%s），可能和别的任务的需求互相矛盾。怎么处理？",
-			f.t.ID, f.t.Title, MaxConflictRepairs, what), []model.Option{
-			{ID: "retry", Label: "再自动处理一轮", Detail: "从合并重新开始，冲突照常自动解决", Recommended: true},
-			{ID: "cancel", Label: "取消任务", Detail: "先不做了，分支保留"},
-		})
+	if r.count <= MaxConflictRepairs {
+		_, err := f.tx.Exec("UPDATE tasks SET merge_repair_at=?, conflict_count=? WHERE id=?", r.since, r.count, f.t.ID)
+		return true, r.count, err
 	}
-	_, err := f.tx.Exec("UPDATE tasks SET merge_repair_at=?, conflict_count=? WHERE id=?", r.since, r.count, f.t.ID)
-	return true, err
+	tried := r.count - 1
+	if len(files) == 0 {
+		files = f.conflictFiles()
+	}
+	what := "冲突文件：未知"
+	if len(files) > 0 {
+		what = "冲突文件：" + strings.Join(files, "、")
+	}
+	basis := fmt.Sprintf("判定依据：任务的冲突处理计数 conflict_count=%d，上限 %d 次（交回 %s 处理 %d 次后仍没合进 %s）\n%s\n最近一次：%s",
+		tried, MaxConflictRepairs, firstNonEmpty(botName(f.tx, f.t.BotID), "开发 bot"), tried, f.target(), what, truncate(firstLineOf(report), 200))
+	// It no longer holds up the tasks behind it (see situation).
+	if _, err := f.tx.Exec("UPDATE tasks SET state='parked', merge_repair_at=0, conflict_count=?, last_report=?, parked_reason=?, updated=? WHERE id=?",
+		tried, report, fmt.Sprintf("合并冲突已自动处理 %d 次（上限 %d 次），等你决定", tried, MaxConflictRepairs), f.now, f.t.ID); err != nil {
+		return false, tried, err
+	}
+	if err := f.say("pm", chatLine{Text: fmt.Sprintf("%s 的合并冲突已经交回处理了 %d 次还是没合进去，到了 %d 次的上限，我停下自动重试，等你决定", f.t.ID, tried, MaxConflictRepairs),
+		Detail: basis}); err != nil {
+		return false, tried, err
+	}
+	return false, tried, f.decision("merge_conflict_cap", fmt.Sprintf("%s %s 合并到 %s 时的冲突已经自动处理了 %d 次（上限 %d 次）还是没合进去，%s。可能和别的任务的需求互相矛盾，怎么处理？",
+		f.t.ID, f.t.Title, f.target(), tried, MaxConflictRepairs, what), []model.Option{
+		{ID: "retry", Label: "再自动处理一轮", Detail: fmt.Sprintf("从合并重新开始，冲突照常交回 %s，最多再试 %d 次", firstNonEmpty(botName(f.tx, f.t.BotID), "开发 bot"), MaxConflictRepairs), Recommended: true},
+		{ID: "cancel", Label: "取消任务", Detail: "先不做了，分支保留，可以手动解决后再合"},
+	})
 }
 
 // repairByDev hands the repair to the task's own bot: a dev run (a knowledge run for knowledge tasks)
-// on the latest target with the report as its brief. Not a rework: rework_count stays.
-func (f *flowTx) repairByDev(report string) error {
+// on the latest target with the report as its brief, and PM's note @ the bot in the group. Not a rework:
+// rework_count stays.
+func (f *flowTx) repairByDev(report, note string) error {
 	if _, err := f.tx.Exec("UPDATE tasks SET state='ready', last_report=?, parked_reason='', updated=? WHERE id=?", report, f.now, f.t.ID); err != nil {
 		return err
 	}
@@ -114,18 +149,18 @@ func (f *flowTx) repairByDev(report string) error {
 		return err
 	}
 	_, err := insertMessage(f.tx, f.now, "group:"+f.t.ProjectID, "pm", "dispatch", map[string]any{"to": f.t.BotID, "taskId": f.t.ID, "title": f.t.Title,
-		"note": "合并时发现问题，交回处理（不算打回）：" + truncate(firstLineOf(report), 120), "criteria": len(f.t.Criteria), "rework": true})
+		"note": note, "criteria": len(f.t.Criteria), "rework": true})
 	return err
 }
 
 // repairFailed: a step of the repair (resolution, verification, pre-merge checks) found the task's
 // code at fault after the target moved. It goes to the task's bot and counts as a repair.
 func (f *flowTx) repairFailed(report string) error {
-	ok, err := f.countRepair(report, nil)
+	ok, n, err := f.countRepair(report, nil)
 	if !ok || err != nil {
 		return err
 	}
-	return f.repairByDev(report)
+	return f.repairByDev(report, fmt.Sprintf("合并时发现问题，交回处理（自动处理第 %d/%d 次，不算打回）：%s", n, MaxConflictRepairs, truncate(firstLineOf(report), 120)))
 }
 
 // finishResolve applies a resolve run's result.
@@ -163,7 +198,7 @@ func (f *flowTx) finishResolve(outcome string, r RunResult, botName string) erro
 		Detail: firstNonEmpty(r.Summary, "原因不明"), Mentions: []string{f.t.BotID}}); err != nil {
 		return err
 	}
-	return f.repairByDev(last)
+	return f.repairByDev(last, "合并冲突交回你处理（不算打回）："+truncate(firstLineOf(last), 160))
 }
 
 // endRepair: the task merged (or the person took it back).

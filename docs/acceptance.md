@@ -118,7 +118,7 @@ git add .cadora && git commit -m "chore: cadora 知识和验收配方" && git pu
 在 PM 对话里连着提两个改动范围不同的需求（或者在看板上建两个任务，分别派给两个开发 bot）。
 开发空间选 `vps` 和 `mac` 两台。
 
-应该看到：项目组里两条「开始开发」分别在 `@ vps` 和 `@ mac`；合并时第二个等第一个合并完，rebase 到最新 main 后再合并（如果 main 变了会重跑合并前检查）。
+应该看到：项目组里两条「开始开发」分别在 `@ vps` 和 `@ mac`；合并时第二个等第一个合并完，先把最新 main 合并进任务分支并重跑检查，通过后压缩成一个提交合进 main。
 
 自动测试：`TestTwoSpacesSerialMerge`（两个空间同时开发、合并不重叠、main 上两处改动都在）。
 

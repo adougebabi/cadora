@@ -41,14 +41,14 @@ func landSpec() store.RunSpec {
 
 func TestLandPRWaitsForPendingCI(t *testing.T) {
 	fakeGH(t, 3, `{"state":"OPEN","mergeStateStatus":"BLOCKED","statusCheckRollup":[{"name":"Go","status":"IN_PROGRESS","conclusion":""}]}`)
-	if r := landPR(context.Background(), t.TempDir(), landSpec(), "abc", new([]string), newReporter(nil, "R-1", nil)); r != nil {
+	if r := landPR(context.Background(), t.TempDir(), landSpec(), "abc", newReporter(nil, "R-1", nil), nil); r != nil {
 		t.Fatalf("should merge once CI is done, got %+v", r)
 	}
 }
 
 func TestLandPRFailedCIGoesBackToDev(t *testing.T) {
 	fakeGH(t, 99, `{"state":"OPEN","mergeStateStatus":"BLOCKED","statusCheckRollup":[{"name":"Go","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://ci/1"},{"context":"lint","state":"SUCCESS"}]}`)
-	r := landPR(context.Background(), t.TempDir(), landSpec(), "abc", new([]string), newReporter(nil, "R-1", nil))
+	r := landPR(context.Background(), t.TempDir(), landSpec(), "abc", newReporter(nil, "R-1", nil), nil)
 	if r == nil || r.Outcome != "failed" || len(r.Checks) != 1 || r.Checks[0].Status != "fail" || !strings.Contains(r.Checks[0].Summary, "https://ci/1") {
 		t.Fatalf("failed CI must come back as a failed check: %+v", r)
 	}
@@ -56,7 +56,7 @@ func TestLandPRFailedCIGoesBackToDev(t *testing.T) {
 
 func TestLandPRGivesUpWhenOnlyAPersonCanUnblock(t *testing.T) {
 	fakeGH(t, 99, `{"state":"OPEN","mergeStateStatus":"BLOCKED","statusCheckRollup":[{"name":"Go","status":"COMPLETED","conclusion":"SUCCESS"}]}`)
-	r := landPR(context.Background(), t.TempDir(), landSpec(), "abc", new([]string), newReporter(nil, "R-1", nil))
+	r := landPR(context.Background(), t.TempDir(), landSpec(), "abc", newReporter(nil, "R-1", nil), nil)
 	if r == nil || r.Outcome != "failed" || len(r.Checks) != 0 || !strings.Contains(r.Summary, "人工审批") {
 		t.Fatalf("got %+v", r)
 	}
@@ -64,29 +64,41 @@ func TestLandPRGivesUpWhenOnlyAPersonCanUnblock(t *testing.T) {
 
 func TestLandPRAlreadyMerged(t *testing.T) {
 	fakeGH(t, 99, `{"state":"MERGED","mergeStateStatus":"UNKNOWN","statusCheckRollup":[]}`)
-	if r := landPR(context.Background(), t.TempDir(), landSpec(), "abc", new([]string), newReporter(nil, "R-1", nil)); r != nil {
+	if r := landPR(context.Background(), t.TempDir(), landSpec(), "abc", newReporter(nil, "R-1", nil), nil); r != nil {
 		t.Fatalf("got %+v", r)
 	}
 }
 
-// A CLEAN pull request that GitHub still refuses to rebase (merge commits in the branch) lands by squash.
-func TestLandPRFallsBackToSquash(t *testing.T) {
-	dir := fakeGH(t, 99, `{"state":"OPEN","mergeStateStatus":"CLEAN","statusCheckRollup":[{"name":"Go","status":"COMPLETED","conclusion":"SUCCESS"}]}`)
-	// gh pr merge <branch> <method>
+// The pull request is always squash-merged with a one-line subject and an empty body: one task, one commit.
+func TestLandPRAlwaysSquashes(t *testing.T) {
+	dir := fakeGH(t, 1, `{}`)
 	os.WriteFile(filepath.Join(dir, "gh"), []byte(`#!/bin/sh
 d="$(dirname "$0")"
-if [ "$2" = "merge" ]; then
-  echo "$4" >> "$d/methods"
-  [ "$4" = "--squash" ] && exit 0
-  echo "X Pull request #1 is not mergeable: the base branch policy prohibits the merge."; exit 1
-fi
+[ "$2" = "merge" ] && { printf '%s|' "$@" > "$d/args"; exit 0; }
 cat "$d/view.json"
 `), 0o755)
-	if r := landPR(context.Background(), t.TempDir(), landSpec(), "abc", new([]string), newReporter(nil, "R-1", nil)); r != nil {
-		t.Fatalf("should land by squash, got %+v", r)
+	spec := landSpec()
+	spec.TaskID, spec.Title = "T-1", "加一个问候"
+	if r := landPR(context.Background(), t.TempDir(), spec, "abc", newReporter(nil, "R-1", nil), nil); r != nil {
+		t.Fatalf("got %+v", r)
 	}
-	methods, _ := os.ReadFile(filepath.Join(dir, "methods"))
-	if got := strings.Fields(string(methods)); len(got) != 2 || got[0] != "--rebase" || got[1] != "--squash" {
-		t.Fatalf("methods tried: %q", got)
+	args, _ := os.ReadFile(filepath.Join(dir, "args"))
+	if got := string(args); got != "pr|merge|cadora/T-1|--squash|--subject|T-1: 加一个问候|--body||" {
+		t.Fatalf("gh args: %q", got)
+	}
+}
+
+// A pull request that fell behind is synced (resync) instead of retried as is; a failed resync stops it.
+func TestLandPRSyncsWhenBehind(t *testing.T) {
+	fakeGH(t, 2, `{"state":"OPEN","mergeStateStatus":"BEHIND","statusCheckRollup":[]}`)
+	syncs := 0
+	resync := func() *store.RunResult { syncs++; return nil }
+	if r := landPR(context.Background(), t.TempDir(), landSpec(), "abc", newReporter(nil, "R-1", nil), resync); r != nil || syncs != 1 {
+		t.Fatalf("got %+v after %d syncs", r, syncs)
+	}
+	fakeGH(t, 99, `{"state":"OPEN","mergeStateStatus":"BEHIND","statusCheckRollup":[]}`)
+	stop := &store.RunResult{Outcome: "failed", Summary: "同步后检查没通过"}
+	if r := landPR(context.Background(), t.TempDir(), landSpec(), "abc", newReporter(nil, "R-1", nil), func() *store.RunResult { return stop }); r != stop {
+		t.Fatalf("got %+v", r)
 	}
 }

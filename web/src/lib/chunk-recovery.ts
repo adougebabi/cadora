@@ -64,6 +64,26 @@ export function recoverChunk(manual = false) {
   return pending ??= reloadWhenReady(manual).finally(() => { pending = undefined })
 }
 
+/** Manual refresh from the error page: keep unsent drafts, then reload right away. */
+export function reloadNow() {
+  try {
+    saveDrafts?.()
+  } catch {
+    // A broken draft store must not block the refresh.
+  }
+  location.reload()
+}
+
+/** Request and network failures belong to the T-91 light notice, not the error page. */
+export function isRequestFailure(error: unknown) {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return true
+  if (isRequestError(error)) return true
+  if (isChunkError(error)) return false
+  const message = error instanceof Error ? error.message : String(error)
+  return (error instanceof Error && error.name === 'AbortError') ||
+    /^(Failed to fetch|NetworkError when attempting to fetch|Load failed|network error)/i.test(message)
+}
+
 export function installChunkRecovery(snapshot: () => void) {
   saveDrafts = snapshot
   window.addEventListener('vite:preloadError', (event) => {

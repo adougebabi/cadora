@@ -72,9 +72,10 @@ func state(t *testing.T, s *store.Store, id string) *model.Task {
 	return got
 }
 
-// A conflict stays in the merge queue: a cheap bot resolves it, the task is verified again and merges
-// without the person clicking merge a second time, and nothing counts as a rework.
-func TestConflictResolvedInMergeQueue(t *testing.T) {
+// A conflict goes straight back to the task's own dev bot with the conflicting files (C1); once it is
+// resolved the task is verified again and merges without the person clicking merge a second time (C2),
+// and nothing counts as a rework or asks anybody.
+func TestConflictHandedBackToOwnBot(t *testing.T) {
 	s, sp := mqSetup(t, 1)
 	small := []string{"small"}
 	cheap, err := s.AddBot("demo", "dev", "小活", "claude")
@@ -84,27 +85,37 @@ func TestConflictResolvedInMergeQueue(t *testing.T) {
 	if _, err := s.UpdateBot(cheap.ID, store.BotPatch{Levels: &small}); err != nil {
 		t.Fatal(err)
 	}
-	a := toMerge(t, s, sp, "A", "web/list.ts")
+	a := toMerge(t, s, sp, "A", "web/list.ts", "web/app.ts")
 	in := next(t, s, sp, "integrate", a.ID)
-	if err := s.FinishRun(sp, in.RunID, store.RunResult{Outcome: "failed", Conflict: true, ConflictFiles: []string{"web/list.ts"}}); err != nil {
+	if err := s.FinishRun(sp, in.RunID, store.RunResult{Outcome: "failed", Conflict: true, ConflictFiles: []string{"web/list.ts", "web/app.ts"}}); err != nil {
 		t.Fatal(err)
 	}
 	got := state(t, s, a.ID)
-	if got.State != "integrating" || got.ReworkCount != 0 {
-		t.Fatalf("a conflict stays in the merge queue: %+v", got)
+	if got.State != "ready" || got.ReworkCount != 0 || !strings.Contains(got.LastReport, "web/list.ts、web/app.ts") || !strings.Contains(got.LastReport, "解决方向") {
+		t.Fatalf("the conflict goes back to the task's bot: %+v", got)
 	}
-	res := next(t, s, sp, "resolve", a.ID)
-	if res.Engine.Key != "claude" || !strings.Contains(res.Brief, "解决合并冲突") || !strings.Contains(res.Brief, "不要执行 git 命令") {
-		t.Fatalf("resolve spec: %+v", res)
-	}
-	// The bot that only takes small tasks does it, not the task's own bot.
-	runs, _ := s.Runs(a.ID)
-	for _, r := range runs {
-		if r.Kind == "resolve" && r.BotID != cheap.ID {
-			t.Fatalf("resolve run bot = %+v", r)
+	// PM hands it to the task's own bot in the group, with the files and the direction in the note.
+	msgs, _ := s.Messages("group:demo")
+	var note string
+	for _, m := range msgs {
+		if m.Kind == "dispatch" && m.Author == "pm" && m.Body["to"] == "demo-dev-1" && m.Body["rework"] == true {
+			note, _ = m.Body["note"].(string)
 		}
 	}
-	if err := s.FinishRun(sp, res.RunID, store.RunResult{Outcome: "succeeded", Summary: "两边都保留", Commits: 1, ConflictFiles: []string{"web/list.ts"}, BranchFiles: []string{"web/list.ts"}}); err != nil {
+	if !strings.Contains(note, "web/list.ts、web/app.ts") || !strings.Contains(note, "第 1/3 次") || !strings.Contains(note, "不算打回") {
+		t.Fatalf("dispatch note = %q", note)
+	}
+	dev := next(t, s, sp, "dev", a.ID)
+	if !strings.Contains(dev.Brief, "web/list.ts") || !strings.Contains(dev.Brief, "冲突标记") {
+		t.Fatalf("dev brief carries the conflict: %s", dev.Brief)
+	}
+	runs, _ := s.Runs(a.ID)
+	for _, r := range runs {
+		if r.Kind == "resolve" || (r.Kind == "dev" && r.BotID != "demo-dev-1") {
+			t.Fatalf("only the task's own bot resolves: %+v", r)
+		}
+	}
+	if err := s.FinishRun(sp, dev.RunID, store.RunResult{Outcome: "succeeded", Summary: "两边都保留", Commits: 1, FilesChanged: 2}); err != nil {
 		t.Fatal(err)
 	}
 	ver := next(t, s, sp, "verify", a.ID)
@@ -126,31 +137,6 @@ func TestConflictResolvedInMergeQueue(t *testing.T) {
 	}
 }
 
-// Without a bot for small tasks — or when it cannot resolve — the task's own bot does it in a dev run
-// that is neither a rework nor counted towards the run cap; the result still merges on its own.
-func TestConflictFallsBackToOwnBot(t *testing.T) {
-	s, sp := mqSetup(t, 1)
-	a := toMerge(t, s, sp, "A", "a.txt") // demo-dev-1 takes any size, so it is the resolve bot too
-	in := next(t, s, sp, "integrate", a.ID)
-	s.FinishRun(sp, in.RunID, store.RunResult{Outcome: "failed", Conflict: true, ConflictFiles: []string{"a.txt"}})
-	res := next(t, s, sp, "resolve", a.ID)
-	if err := s.FinishRun(sp, res.RunID, store.RunResult{Outcome: "failed", Summary: "冲突没有解决完，仍有冲突标记：a.txt"}); err != nil {
-		t.Fatal(err)
-	}
-	got := state(t, s, a.ID)
-	if got.State != "ready" || got.ReworkCount != 0 || !strings.Contains(got.LastReport, "a.txt") {
-		t.Fatalf("own bot takes over: %+v", got)
-	}
-	dev := next(t, s, sp, "dev", a.ID)
-	if !strings.Contains(dev.Brief, "冲突") {
-		t.Fatalf("dev brief carries the conflict: %s", dev.Brief)
-	}
-	s.FinishRun(sp, dev.RunID, store.RunResult{Outcome: "succeeded", Commits: 1, FilesChanged: 1})
-	ver := next(t, s, sp, "verify", a.ID)
-	s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "succeeded", NoRecipe: true})
-	next(t, s, sp, "integrate", a.ID)
-}
-
 // Two tasks conflicting on the same file repair one at a time, in the order they hit the conflict, and a
 // merge that touches the file waits for the repair in progress instead of making it stale.
 func TestRepairsTakeTurns(t *testing.T) {
@@ -161,7 +147,7 @@ func TestRepairsTakeTurns(t *testing.T) {
 	s.TaskAction(a.ID, "merge")
 	inA := next(t, s, sp, "integrate", a.ID)
 	s.FinishRun(sp, inA.RunID, store.RunResult{Outcome: "failed", Conflict: true, ConflictFiles: []string{"routes.ts"}})
-	resA := next(t, s, sp, "resolve", a.ID)
+	resA := next(t, s, sp, "dev", a.ID)
 	s.TaskAction(b.ID, "merge")
 	s.TaskAction(c.ID, "merge")
 	// B touches routes.ts too: its merge waits for A's repair. C does not: it merges meanwhile.
@@ -212,9 +198,13 @@ func TestRepairOrder(t *testing.T) {
 	}
 }
 
-// A conflict that keeps coming back stops after MaxConflictRepairs rounds and asks the person; retrying
-// gives the merge queue another full round.
+// A conflict that keeps coming back is handed back MaxConflictRepairs (3) times, then stops: no more
+// background retries, and PM gets a decision card with the files and the count (C3). Retrying gives the
+// merge queue another full round.
 func TestConflictCapAsksPerson(t *testing.T) {
+	if store.MaxConflictRepairs != 3 {
+		t.Fatalf("cap = %d, want 3", store.MaxConflictRepairs)
+	}
 	s, sp := mqSetup(t, 1)
 	a := toMerge(t, s, sp, "A", "a.txt")
 	for i := 0; i <= store.MaxConflictRepairs; i++ {
@@ -223,23 +213,31 @@ func TestConflictCapAsksPerson(t *testing.T) {
 		if i == store.MaxConflictRepairs {
 			break
 		}
-		res := next(t, s, sp, "resolve", a.ID)
-		s.FinishRun(sp, res.RunID, store.RunResult{Outcome: "succeeded", Commits: 0})
+		dev := next(t, s, sp, "dev", a.ID)
+		s.FinishRun(sp, dev.RunID, store.RunResult{Outcome: "succeeded", Commits: 1})
+		ver := next(t, s, sp, "verify", a.ID)
+		s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "succeeded", NoRecipe: true})
 	}
 	got := state(t, s, a.ID)
 	if got.State != "parked" || got.ReworkCount != 0 {
 		t.Fatalf("at the cap: %+v", got)
 	}
+	if r, _ := s.NextRun(sp); r != nil {
+		t.Fatalf("nothing is retried in the background: %+v", r)
+	}
 	ds, _ := s.Decisions("open")
 	if len(ds) != 1 || ds[0].Kind != "merge_conflict_cap" {
 		t.Fatalf("decisions = %+v", ds)
+	}
+	if q := ds[0].Question; !strings.Contains(q, "a.txt") || !strings.Contains(q, "处理了 3 次") || len(ds[0].Options) < 2 {
+		t.Fatalf("decision card = %+v", ds[0])
 	}
 	if _, err := s.Decide(ds[0].ID, "retry"); err != nil {
 		t.Fatal(err)
 	}
 	in := next(t, s, sp, "integrate", a.ID)
 	s.FinishRun(sp, in.RunID, store.RunResult{Outcome: "failed", Conflict: true, ConflictFiles: []string{"a.txt"}})
-	next(t, s, sp, "resolve", a.ID)
+	next(t, s, sp, "dev", a.ID)
 }
 
 // A merge that failed for another reason (the target moved during a direct push) is tried again.
@@ -273,28 +271,6 @@ func TestPreMergeChecksAreARepair(t *testing.T) {
 	ver := next(t, s, sp, "verify", a.ID)
 	s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "succeeded", NoRecipe: true})
 	next(t, s, sp, "integrate", a.ID)
-}
-
-// A resolve bot out of quota hands the conflict to the task's own bot; the sweep does not bring the
-// resolve run back when the quota returns.
-func TestResolveOutOfQuota(t *testing.T) {
-	s, sp := mqSetup(t, 1)
-	a := toMerge(t, s, sp, "A", "a.txt")
-	in := next(t, s, sp, "integrate", a.ID)
-	s.FinishRun(sp, in.RunID, store.RunResult{Outcome: "failed", Conflict: true, ConflictFiles: []string{"a.txt"}})
-	res := next(t, s, sp, "resolve", a.ID)
-	if err := s.FinishRun(sp, res.RunID, store.RunResult{Outcome: "quota", Summary: "limit"}); err != nil {
-		t.Fatal(err)
-	}
-	if got := state(t, s, a.ID); got.State != "ready" {
-		t.Fatalf("own bot takes over: %s", got.State)
-	}
-	runs, _ := s.Runs(a.ID)
-	for _, r := range runs {
-		if r.Kind == "resolve" && r.State != "canceled" {
-			t.Fatalf("resolve run left %s", r.State)
-		}
-	}
 }
 
 // Prevention: a task that would touch what another task is landing waits for that merge, so it starts

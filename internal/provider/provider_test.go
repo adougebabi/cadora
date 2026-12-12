@@ -120,3 +120,63 @@ func TestCostForModelPricingAndCache(t *testing.T) {
 		t.Fatalf("override cost = %v, want 1.1054", got2)
 	}
 }
+
+func TestOpenAIClientStreamsTextAndAssemblesToolCalls(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewDecoder(r.Body).Decode(&got)
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, line := range []string{
+			`{"model":"m-1","choices":[{"delta":{"role":"assistant","content":"先查"}}]}`,
+			`{"choices":[{"delta":{"content":"一下。"}}]}`,
+			`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"list_","arguments":"{\"a\""}}]}}]}`,
+			`{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"tasks","arguments":":1}"}}]}}]}`,
+			`{"choices":[],"usage":{"prompt_tokens":7,"completion_tokens":2}}`,
+			`[DONE]`,
+		} {
+			w.Write([]byte("data: " + line + "\n\n"))
+		}
+	}))
+	defer srv.Close()
+	var pieces []string
+	res, err := (&OpenAI{BaseURL: srv.URL, Key: "k", Model: "m"}).Chat(context.Background(), Request{OnDelta: func(s string) { pieces = append(pieces, s) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["stream"] != true {
+		t.Fatalf("request = %v", got)
+	}
+	if strings.Join(pieces, "|") != "先查|一下。" || res.Message.Content != "先查一下。" || res.Model != "m-1" || res.Usage.PromptTokens != 7 {
+		t.Fatalf("pieces = %q, response = %+v", pieces, res)
+	}
+	if tc := res.Message.ToolCalls; len(tc) != 1 || tc[0].ID != "c1" || tc[0].Function.Name != "list_tasks" || tc[0].Function.Arguments != `{"a":1}` {
+		t.Fatalf("tool calls = %+v", tc)
+	}
+}
+
+func TestOpenAIClientFallsBackWhenStreamingRefused(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req map[string]any
+		json.NewDecoder(r.Body).Decode(&req)
+		calls++
+		if req["stream"] == true {
+			http.Error(w, `{"error":"stream_options not supported"}`, 400)
+			return
+		}
+		w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"好的"}}]}`))
+	}))
+	defer srv.Close()
+	res, err := (&OpenAI{BaseURL: srv.URL, Key: "k", Model: "m"}).Chat(context.Background(), Request{OnDelta: func(string) {}})
+	if err != nil || res.Message.Content != "好的" || calls != 2 {
+		t.Fatalf("res = %+v, err = %v, calls = %d", res, err, calls)
+	}
+}
+
+func TestMockStreamsWholeReply(t *testing.T) {
+	var b strings.Builder
+	res, err := Mock{}.Chat(context.Background(), Request{Messages: []Message{{Role: "user", Content: "现在进度怎么样？"}, {Role: "tool", Name: "list_tasks", Content: "[]"}}, OnDelta: func(s string) { b.WriteString(s) }})
+	if err != nil || res.Message.Content == "" || b.String() != res.Message.Content {
+		t.Fatalf("streamed %q, reply %q, err %v", b.String(), res.Message.Content, err)
+	}
+}

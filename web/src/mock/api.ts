@@ -658,7 +658,7 @@ export const api = {
 async function simulateRequest(pid: string, conversationId: string, text: string) {
   const pm = db.bots.find((b) => b.projectId === pid && b.role === 'pm')
   const dev = db.bots.find((b) => b.projectId === pid && b.role === 'dev' && b.status !== 'stuck') ?? db.bots.find((b) => b.projectId === pid && b.role === 'dev')
-  const labels = ['理解你的需求', '查相关规范和历史决策', '拆解任务、写验收标准', '派工']
+  const labels = ['理解你的需求', '查相关规范和历史决策', '拆解任务、写验收标准', '派工', '写回复']
   const progress: ProgressMessage = {
     id: nextId('p'),
     conversationId,
@@ -671,7 +671,8 @@ async function simulateRequest(pid: string, conversationId: string, text: string
   if (pm) setBot(pm.id, { status: 'working', activity: labels[0] })
   await wait(500)
   push(progress)
-  for (let i = 1; i <= labels.length; i++) {
+  // Steps up to 派工; the last one (写回复) stays active while the reply streams in below.
+  for (let i = 1; i < labels.length; i++) {
     await wait(1300)
     const live = db.messages.find((m) => m.id === progress.id) as ProgressMessage
     live.steps = labels.map((label, j) => ({ label, state: j < i ? 'done' : j === i ? 'active' : 'todo' }))
@@ -696,13 +697,29 @@ async function simulateRequest(pid: string, conversationId: string, text: string
     updatedAt: Date.now(),
     flags: [],
   })
+  notify()
+  // Related open work in the project, named in the reply so the ids render as chips with state and bot.
+  const related = db.tasks.filter((t) => t.projectId === pid && t.id !== taskId && t.botId && t.state !== 'done').slice(0, 2)
+  const reply = [
+    `好的，建了 ${taskId}，验收标准先按你的描述写了 2 条（标了「自动生成」，你可以改）。已派给 ${dev?.name}，进度在项目组里看。`,
+    '',
+    ...(related.length ? [`顺手看了下相关的任务：${related.map((t) => `${t.id}（${t.title}）`).join('、')}，和这次改动不冲突，可以并行。`, ''] : []),
+    '接下来：',
+    '',
+    `1. ${dev?.name} 先在本地复现，确认问题范围`,
+    '2. 交开工合约，列出要改的文件',
+    '3. 改完附 375 和 768 两个宽度的截图交验收',
+    '',
+    `有新的情况我会在这里跟你说；想调整 ${taskId} 的验收标准，直接回复我就行。`,
+  ].join('\n')
+  const answer: TextMessage = { id: nextId('m'), conversationId, author: 'pm', at: Date.now(), kind: 'text', taskId, text: '' }
+  await streamReply(answer, reply)
   const live = db.messages.find((m) => m.id === progress.id) as ProgressMessage
+  live.steps = labels.map((label) => ({ label, state: 'done' }))
   live.done = true
   live.summary = `拆成 1 个任务 ${taskId}，写了 2 条验收标准，派给 ${dev?.name}`
   if (pm) setBot(pm.id, { status: 'idle', activity: undefined })
   notify()
-  await wait(400)
-  push({ id: nextId('m'), conversationId, author: 'pm', at: Date.now(), kind: 'text', taskId, text: `好的，建了 ${taskId}，验收标准先按你的描述写了 2 条（标了「自动生成」，你可以改）。已派给 ${dev?.name}，进度在项目组里看。` })
   push({ id: nextId('g'), conversationId: `group:${pid}`, author: 'pm', at: Date.now(), kind: 'dispatch', to: dev?.id ?? '', taskId, title, note: `你刚在 PM 对话里说：「${text}」。先复现，再交开工合约。`, criteria: 2 })
   await wait(1800)
   if (dev) {
