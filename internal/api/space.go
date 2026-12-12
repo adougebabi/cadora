@@ -82,17 +82,22 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 	})
 	mux.Handle("POST /space/v1/hello", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
 		var in struct {
-			Version     string            `json:"version"`
-			Detected    store.Detected    `json:"detected"`
-			Running     []string          `json:"running"`
-			Work        []string          `json:"work"`  // worktree directories the space keeps
-			Reuse       map[string]string `json:"reuse"` // accepted from older spaces
-			BranchTasks []string          `json:"branchTasks"`
+			Version      string            `json:"version"`
+			Detected     store.Detected    `json:"detected"`
+			Running      []string          `json:"running"`
+			Work         []string          `json:"work"`  // worktree directories the space keeps
+			Reuse        map[string]string `json:"reuse"` // accepted from older spaces
+			ProcessTasks []string          `json:"processTasks"`
+			BranchTasks  []string          `json:"branchTasks"`
 		}
 		if err := decode(r, &in, 256<<10); err != nil {
 			return nil, err
 		}
 		reply, err := s.Store.Hello(id, in.Version, in.Detected, in.Running)
+		if err != nil {
+			return reply, err
+		}
+		reply.ProcessStates, err = s.Store.TerminalProcessTasks(id, in.ProcessTasks)
 		if err != nil {
 			return reply, err
 		}

@@ -10,17 +10,20 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"cadora/internal/engine"
+	"cadora/internal/processes"
 	"cadora/internal/store"
 )
 
@@ -274,7 +277,15 @@ func (n *Node) detectWithDisk() store.Detected {
 
 func (n *Node) hello(ctx context.Context) error {
 	var out store.HelloReply
-	code, err := n.call(ctx, "POST", "/hello", map[string]any{"version": n.Version, "detected": n.detectWithDisk(), "running": n.runningIDs(), "work": n.workDirs(), "branchTasks": n.branchTasks(ctx)}, &out)
+	pending := processes.Pending(n.Dir)
+	hello := map[string]any{
+		"version": n.Version, "detected": n.detectWithDisk(), "running": n.runningIDs(),
+		"work": n.workDirs(), "branchTasks": n.branchTasks(ctx),
+	}
+	if len(pending) > 0 {
+		hello["processTasks"] = slices.Collect(maps.Keys(pending))
+	}
+	code, err := n.call(ctx, "POST", "/hello", hello, &out)
 	if code == http.StatusUnauthorized {
 		return ErrRemoved
 	}
@@ -310,6 +321,7 @@ func (n *Node) hello(ctx context.Context) error {
 	n.wg.Add(1) // Run waits for it, so nothing is still deleting once the node has stopped
 	go func() {
 		defer n.wg.Done()
+		pending.Reap(out.ProcessStates)
 		n.housekeep(ctx, out.Cleanup)
 	}()
 	return nil

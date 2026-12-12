@@ -362,8 +362,9 @@ type HelloReply struct {
 	// Engines defined in the app; the space offers those whose program is installed.
 	Engines []engine.CustomDef `json:"engines"`
 	// Slots: how many runs it takes at once (set on the Spaces page).
-	Slots   int           `json:"slots"`
-	Cleanup []CleanupItem `json:"cleanup"`
+	Slots         int               `json:"slots"`
+	ProcessStates map[string]string `json:"processStates,omitempty"`
+	Cleanup       []CleanupItem     `json:"cleanup"`
 }
 
 // Hello marks a space online, updates what it can do, and says what else it should do.

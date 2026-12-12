@@ -17,6 +17,7 @@ import (
 	"cadora/internal/api"
 	"cadora/internal/events"
 	"cadora/internal/model"
+	"cadora/internal/processes"
 	"cadora/internal/space"
 	"cadora/internal/store"
 )
@@ -76,6 +77,8 @@ func TestWorktreesCleanedAfterReworks(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("CADORA_TEST_COUNTER", filepath.Join(tmp, "attempts"))
 	t.Setenv("CADORA_TEST_INSTALLS", installs)
+	childFile := filepath.Join(tmp, "child")
+	t.Setenv("CADORA_TEST_CHILD", childFile)
 	// The fake CLI fails verification twice and accepts each follow-up only in the original session.
 	codex := `#!/bin/sh
 set -eu
@@ -88,6 +91,10 @@ if [ "$n" -gt 1 ]; then
 		*) exit 2 ;;
 	esac
 	printf '%s\n' "$prompt" | grep -q '验收没有通过'
+fi
+if [ "$n" -eq 1 ]; then
+ sleep 120 </dev/null >/dev/null 2>&1 &
+ echo $! > "$CADORA_TEST_CHILD"
 fi
 echo "$n" > "$CADORA_TEST_COUNTER"
 if [ ! -f node_modules/big.bin ]; then
@@ -151,7 +158,17 @@ printf '%s\n' '{"type":"thread.started","thread_id":"original-dev-session"}' '{"
 		return func() bool { got, _ := st.Task(task.ID); return got.State == s }
 	}
 
+	registry := filepath.Join(nodeDir, "space", "runs", task.ID)
+	defer func() {
+		processes.Pending(nodeDir).Reap(map[string]string{task.ID: "canceled"})
+	}()
 	waitFor("awaiting_merge", state("awaiting_merge"))
+	pid := strings.TrimSpace(run(t, tmp, "cat", childFile))
+	data, err := os.ReadFile(filepath.Join(registry, "processes.json"))
+	if err != nil || !strings.Contains(string(data), `"pid": `+pid) {
+		t.Fatalf("missing dev child %s: %s %v", pid, data, err)
+	}
+	run(t, tmp, "kill", "-0", pid)
 	got, _ := st.Task(task.ID)
 	if got.ReworkCount != 2 {
 		t.Fatalf("rework count = %d", got.ReworkCount)
@@ -187,6 +204,11 @@ printf '%s\n' '{"type":"thread.started","thread_id":"original-dev-session"}' '{"
 		t.Fatal(err)
 	}
 	waitFor("done", state("done"))
+	waitFor("process cleanup", func() bool {
+		_, err := os.Stat(filepath.Join(registry, "processes.json"))
+		log, _ := os.ReadFile(filepath.Join(registry, "cleanup.log"))
+		return os.IsNotExist(err) && strings.Contains(string(log), "pid="+pid+" reason=done")
+	})
 	waitFor("no worktrees left", func() bool { return len(taskDirs()) == 0 })
 	caches, _ := filepath.Glob(filepath.Join(nodeDir, "space", "repos", "*.git"))
 	if len(caches) != 1 {

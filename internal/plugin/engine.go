@@ -9,10 +9,10 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"cadora/internal/engine"
+	"cadora/internal/processes"
 )
 
 // Engine adapts an engine plugin to engine.Engine. Each run starts a fresh plugin process, so a crash only
@@ -38,9 +38,10 @@ func (e *Engine) Info() engine.Info {
 }
 
 type session struct {
-	cmd    *exec.Cmd
-	c      *conn
-	stderr *strings.Builder
+	process *processes.Process
+	closed  chan struct{}
+	c       *conn
+	stderr  *strings.Builder
 }
 
 func (e *Engine) start(ctx context.Context) (*session, error) {
@@ -51,7 +52,7 @@ func (e *Engine) start(ctx context.Context) (*session, error) {
 	cmd := exec.Command(bin, e.Manifest.Command[1:]...)
 	cmd.Dir = e.Dir
 	cmd.Env = environ(e.Manifest.Permissions)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.WaitDelay = 2 * time.Second
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -62,14 +63,16 @@ func (e *Engine) start(ctx context.Context) (*session, error) {
 	}
 	var stderr strings.Builder
 	cmd.Stderr = &limitedWriter{b: &stderr, max: 4096}
-	if err := cmd.Start(); err != nil {
+	process, err := processes.Start(ctx, cmd)
+	if err != nil {
 		return nil, fmt.Errorf("start plugin %s: %w", e.Manifest.Name, err)
 	}
-	s := &session{cmd: cmd, c: &conn{w: stdin, r: bufio.NewReaderSize(stdout, 64<<10)}, stderr: &stderr}
+	s := &session{process: process, closed: make(chan struct{}), c: &conn{w: stdin, r: bufio.NewReaderSize(stdout, 64<<10)}, stderr: &stderr}
 	go func() {
-		<-ctx.Done()
-		if cmd.Process != nil {
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		select {
+		case <-ctx.Done():
+			process.Stop("plugin-canceled")
+		case <-s.closed:
 		}
 	}()
 	// Handshake: the plugin must speak our protocol version.
@@ -99,15 +102,12 @@ func (e *Engine) start(ctx context.Context) (*session, error) {
 
 func (s *session) close() {
 	_ = s.c.notify("shutdown", map[string]any{})
-	done := make(chan struct{})
-	go func() { s.cmd.Wait(); close(done) }()
+	go func() { s.process.Wait(); close(s.closed) }()
 	select {
-	case <-done:
+	case <-s.closed:
 	case <-time.After(3 * time.Second):
-		if s.cmd.Process != nil {
-			_ = syscall.Kill(-s.cmd.Process.Pid, syscall.SIGKILL)
-		}
-		<-done
+		s.process.Stop("plugin-shutdown")
+		<-s.closed
 	}
 }
 
