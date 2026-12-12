@@ -1,0 +1,230 @@
+From 0149db1d0aeb94d799f44867d317fc18405a4f40 Mon Sep 17 00:00:00 2001
+From: Cadora bot <cadora-bot@localhost>
+Date: Sat, 12 Dec 2026 09:49:24 +0000
+Subject: [PATCH] =?UTF-8?q?T-97=20=E5=A2=9E=E5=8A=A0=E6=8C=89=E9=A1=B9?=
+ =?UTF-8?q?=E7=9B=AE=E5=B9=82=E7=AD=89=E5=9B=9E=E5=A1=AB=E4=B8=A4=E6=89=B9?=
+ =?UTF-8?q?=E7=88=B6=E4=BB=BB=E5=8A=A1=E7=9A=84=E5=91=BD=E4=BB=A4=E5=8F=8A?=
+ =?UTF-8?q?=E5=9B=9E=E6=BB=9A=E6=B5=8B=E8=AF=95?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ cmd/cadora/main.go                  |  9 ++-
+ internal/store/backfill_t97_test.go | 89 +++++++++++++++++++++++++++++
+ internal/store/parent.go            | 52 ++++++++++++++++-
+ 3 files changed, 147 insertions(+), 3 deletions(-)
+ create mode 100644 internal/store/backfill_t97_test.go
+
+diff --git a/cmd/cadora/main.go b/cmd/cadora/main.go
+index 93811755..376357d8 100644
+--- a/cmd/cadora/main.go
++++ b/cmd/cadora/main.go
+@@ -86,7 +86,7 @@ Usage: %s <command> [flags]
+   user          set-password <name>: create a login or change its password (reads the password from stdin)
+   backup        <file>: write a consistent copy of the database
+   usage         --project <id> [--days N]  show usage per completed task
+-  project       add <id> --repo URL [--target main] [--name NAME] | assign <project> <space>
++  project       add <id> --repo URL [--target main] [--name NAME] | assign <project> <space> | backfill-t97 <project>
+   space         join <server-url> --invite CODE --name NAME [--slots N] [--labels a,b] | run
+   plugin        add <dir|git-url> [--yes] | list | remove <name>   (on the machine that runs it)
+   bot           add <project> --role dev|design|verify --engine KEY --name NAME
+@@ -365,7 +365,7 @@ func spaceCmd(args []string) error {
+ 
+ func projectCmd(args []string) error {
+ 	if len(args) == 0 {
+-		return fmt.Errorf("usage: %s project add <id> --repo URL | project assign <project> <space>", brand.Binary)
++		return fmt.Errorf("usage: %s project add <id> --repo URL | project assign <project> <space> | project backfill-t97 <project>", brand.Binary)
+ 	}
+ 	fs := flag.NewFlagSet("project", flag.ExitOnError)
+ 	dir := dataDir(fs)
+@@ -389,6 +389,11 @@ func projectCmd(args []string) error {
+ 		}
+ 		fmt.Fprintf(os.Stderr, "project %s added (bots: PM, 开发-1 on Claude Code)\n", p.ID)
+ 		return nil
++	case "backfill-t97":
++		if len(pos) != 1 {
++			return fmt.Errorf("usage: %s project backfill-t97 <project> [--data DIR]", brand.Binary)
++		}
++		return st.BackfillT97(pos[0])
+ 	case "assign":
+ 		if len(pos) != 2 {
+ 			return fmt.Errorf("usage: %s project assign <project> <space>", brand.Binary)
+diff --git a/internal/store/backfill_t97_test.go b/internal/store/backfill_t97_test.go
+new file mode 100644
+index 00000000..4998cf55
+--- /dev/null
++++ b/internal/store/backfill_t97_test.go
+@@ -0,0 +1,89 @@
++package store
++
++import (
++	"fmt"
++	"reflect"
++	"testing"
++
++	"cadora/internal/model"
++)
++
++func TestBackfillT97(t *testing.T) {
++	s, err := Open(":memory:")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer s.Close()
++	if _, err := s.CreateProject("demo", "Demo", "file:///tmp/demo.git", "main"); err != nil {
++		t.Fatal(err)
++	}
++	for n := 78; n <= 93; n++ {
++		id := fmt.Sprintf("T-%d", n)
++		state := "ready"
++		if n >= 90 {
++			state = "done"
++		}
++		_, err := s.db.Exec(`INSERT INTO tasks(id,project_id,kind,title,state,updated,queue_pos,brief,deps,labels)
++			VALUES(?,'demo','dev',?,?,?,?,'原内容','["T-77"]','["UI","修复"]')`, id, "任务"+id, state, n, 94-n)
++		if err != nil {
++			t.Fatal(err)
++		}
++	}
++	snapshot := func() map[string]model.Task {
++		t.Helper()
++		tasks, err := s.Tasks("demo")
++		if err != nil {
++			t.Fatal(err)
++		}
++		out := map[string]model.Task{}
++		for _, task := range tasks {
++			out[task.ID] = task
++		}
++		return out
++	}
++	// A conflict at the end of the second batch must roll back both batches.
++	if _, err := s.db.Exec("UPDATE tasks SET parent_id='T-93' WHERE id='T-92'"); err != nil {
++		t.Fatal(err)
++	}
++	conflict := snapshot()
++	if err := s.BackfillT97("demo"); err == nil || !reflect.DeepEqual(snapshot(), conflict) {
++		t.Fatal("conflicting parent must abort without changes")
++	}
++	if _, err := s.db.Exec("UPDATE tasks SET parent_id='' WHERE id='T-92'"); err != nil {
++		t.Fatal(err)
++	}
++	before := snapshot()
++	if err := s.BackfillT97("demo"); err != nil {
++		t.Fatal(err)
++	}
++	after := snapshot()
++	first, second := after["T-79"].ParentID, after["T-90"].ParentID
++	if len(after) != len(before)+2 || first == second || after[first].Title != "交互优化批次" || after[second].Title != "加载失败与请求风暴修复" {
++		t.Fatalf("unexpected parent cards: %q, %q", first, second)
++	}
++	for id, state := range map[string]string{first: "triage", second: "done"} {
++		p := after[id]
++		if p.Kind != "parent" || p.ParentID != "" || p.QueuePos != 0 || p.State != state {
++			t.Fatalf("invalid parent: %+v", p)
++		}
++	}
++	for n := 78; n <= 93; n++ {
++		id := fmt.Sprintf("T-%d", n)
++		want := before[id]
++		switch {
++		case n >= 79 && n <= 89:
++			want.ParentID = first
++		case n >= 90 && n <= 92:
++			want.ParentID = second
++		}
++		if !reflect.DeepEqual(after[id], want) {
++			t.Fatalf("%s: got %+v, want %+v", id, after[id], want)
++		}
++	}
++	if err := s.BackfillT97("demo"); err != nil {
++		t.Fatal(err)
++	}
++	if !reflect.DeepEqual(snapshot(), after) {
++		t.Fatal("retry changed tasks")
++	}
++}
+diff --git a/internal/store/parent.go b/internal/store/parent.go
+index 57dbdcf3..b904ffb3 100644
+--- a/internal/store/parent.go
++++ b/internal/store/parent.go
+@@ -3,6 +3,7 @@ package store
+ import (
+ 	"database/sql"
+ 	"errors"
++	"fmt"
+ 	"slices"
+ 	"strings"
+ 	"unicode"
+@@ -86,13 +87,17 @@ func (s *Store) ensureParent(tx *sql.Tx, projectID, title string, batch []*prepa
+ 	if utf8.RuneCountInString(title) > 120 {
+ 		return "", fail(400, "INVALID", "parent title must be at most 120 characters")
+ 	}
++	return s.namedParent(tx, projectID, title, len(batch))
++}
++
++func (s *Store) namedParent(tx *sql.Tx, projectID, title string, batchSize int) (string, error) {
+ 	var id string
+ 	err := tx.QueryRow("SELECT id FROM tasks WHERE project_id=? AND kind='parent' AND title=?", projectID, title).Scan(&id)
+ 	if !errors.Is(err, sql.ErrNoRows) {
+ 		return id, err
+ 	}
+ 	// A retry may have just one new item left after duplicate filtering.
+-	if len(batch) == 1 {
++	if batchSize == 1 {
+ 		return "", nil
+ 	}
+ 	id, err = nextFreeID(tx, "task", "T-", "tasks")
+@@ -146,3 +151,48 @@ func batchTopic(batch []*preparedTask) string {
+ 	// For unfamiliar vocabulary use one representative subject, never a title list.
+ 	return string(first[:min(10, len(first))]) + "等功能改进"
+ }
++
++// BackfillT97 attaches the two existing batches without dispatching any work.
++// Reject conflicting assignments so a retry never moves a task between parents.
++func (s *Store) BackfillT97(projectID string) error {
++	return s.write([]string{TopicTasks}, func(tx *sql.Tx) error {
++		for _, batch := range []struct {
++			first, last int
++			title       string
++		}{
++			{79, 89, "交互优化批次"},
++			{90, 92, "加载失败与请求风暴修复"},
++		} {
++			parent, err := s.namedParent(tx, projectID, batch.title, batch.last-batch.first+1)
++			if err != nil {
++				return err
++			}
++			if err := validateParent(tx, projectID, parent); err != nil {
++				return err
++			}
++			for n := batch.first; n <= batch.last; n++ {
++				id := fmt.Sprintf("T-%d", n)
++				var current string
++				err := tx.QueryRow(`SELECT parent_id FROM tasks
++					WHERE project_id=? AND id=? AND kind<>'parent'
++					AND NOT EXISTS (SELECT 1 FROM tasks WHERE parent_id=?)`, projectID, id, id).Scan(&current)
++				if errors.Is(err, sql.ErrNoRows) {
++					return fmt.Errorf("%s missing or already a parent in project %s", id, projectID)
++				}
++				if err != nil {
++					return err
++				}
++				if current == parent {
++					continue
++				}
++				if current != "" {
++					return fmt.Errorf("%s already belongs to %s", id, current)
++				}
++				if _, err := tx.Exec("UPDATE tasks SET parent_id=? WHERE id=?", parent, id); err != nil {
++					return err
++				}
++			}
++		}
++		return nil
++	})
++}
+-- 
+2.43.0
+
