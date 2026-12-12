@@ -94,13 +94,14 @@ type EngineSpec struct {
 
 // Detected is what a space reports about itself.
 type Detected struct {
-	OS      string   `json:"os"`
-	Arch    string   `json:"arch"`
-	CPUs    int      `json:"cpus"`
-	MemoryM int64    `json:"memoryMB"`
-	Docker  bool     `json:"docker"`
-	Browser bool     `json:"browser"`
-	Engines []string `json:"engines"` // engine keys whose CLI is installed
+	Resources *model.SpaceResources `json:"resources,omitempty"`
+	OS        string                `json:"os"`
+	Arch      string                `json:"arch"`
+	CPUs      int                   `json:"cpus"`
+	MemoryM   int64                 `json:"memoryMB"`
+	Docker    bool                  `json:"docker"`
+	Browser   bool                  `json:"browser"`
+	Engines   []string              `json:"engines"` // engine keys whose CLI is installed
 	// Disk used by run worktrees (<data>/space/work) and repository caches (<data>/space/repos), in bytes.
 	WorkBytes int64 `json:"workBytes,omitempty"`
 	RepoBytes int64 `json:"repoBytes,omitempty"`
@@ -363,8 +364,14 @@ func (s *Store) SpaceByToken(token string) (string, error) {
 	return id, err
 }
 
+type CleanupResult struct {
+	ID         string `json:"id"`
+	FreedBytes *int64 `json:"freedBytes"`
+}
+
 // HelloReply tells a space what to do besides running work.
 type HelloReply struct {
+	CleanupID string `json:"cleanupId,omitempty"`
 	// Update: a newer program for this space; it installs it once its runs finish (when auto-update is on).
 	Update *SpaceUpdate `json:"update,omitempty"`
 	// Kill: runs it still runs but the control plane has already given up on (lost, canceled, or reassigned).

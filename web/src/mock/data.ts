@@ -6,6 +6,15 @@ const now = Date.now()
 const min = (n: number) => now - n * 60_000
 const hr = (n: number) => now - n * 3_600_000
 
+/** Mock code-mode design screenshots: phone and desktop shots of five pages (rendered by mock artifactUrl). */
+function designShots(v: number) {
+  const pages = ['聊天长按菜单', '收藏夹列表', '收藏夹空状态', '取消收藏撤销', '跳回原消息']
+  return pages.flatMap((name, i) => [
+    { name, viewport: 375, artifactId: `mock-shot-${v}-${i}-375` },
+    { name, viewport: 1280, artifactId: `mock-shot-${v}-${i}-1280` },
+  ])
+}
+
 export const projects: Project[] = [
   {
     id: 'cc',
@@ -262,6 +271,16 @@ export const runs: Run[] = [
 export const spaces: Space[] = [
   {
     id: 'vps-a', name: 'VPS-A', state: 'online', lastSeen: min(0), labels: ['linux', 'arm64'], slots: 3, slotsUsed: 1,
+    resources: {
+      memoryBytes: 9_200_000_000, diskBytes: 2_282_000_000,
+      largest: [
+        { path: 'work/R-88', bytes: 790_000_000 },
+        { path: 'work/R-91', bytes: 620_000_000 },
+        { path: 'work/R-86', bytes: 460_000_000 },
+        { path: 'repos/closet-companion-mobile-client-android.git', bytes: 310_000_000 },
+        { path: 'repos/ael.git', bytes: 102_000_000 },
+      ],
+    },
     cpu: '4 核', memory: '24 GB', workBytes: 1_870_000_000, repoBytes: 412_000_000,
     engines: [
       { name: 'Codex', state: 'limited', limitReason: '引擎报告窗口受限，账号未上报，5 小时窗口，剩余 0% / 上限 100%，详见 R-88 日志', limitReset: true, until: now + 2 * 3_600_000 },
@@ -273,6 +292,7 @@ export const spaces: Space[] = [
   },
   {
     id: 'mac', name: 'Mac', state: 'online', lastSeen: min(0), labels: ['macos', 'local-model', 'browser'], slots: 2, slotsUsed: 2,
+    resources: { memoryBytes: null, diskBytes: 736_000_000, largest: null },
     cpu: 'M2 Pro', memory: '32 GB', workBytes: 640_000_000, repoBytes: 96_000_000,
     engines: [
       { name: 'Claude Code', state: 'ok' },
@@ -396,7 +416,8 @@ export const messages: Message[] = [
     ].join('\n') },
   { id: 'g8', conversationId: 'group:cc', author: 'pm', at: min(55), kind: 'dispatch', to: 'cc-design-1', taskId: 'T-22', title: '收藏功能：消息收藏和收藏夹页面', note: '有新页面和新交互，先出可点的原型。参考设计规范里的列表和空状态。收藏入口放在消息长按菜单里，桌面端右键也要能打开同一个菜单；收藏夹页面按收藏时间倒序，每条显示原消息的发送人、所在会话和时间，点开跳回原消息并高亮两秒。空状态写清楚怎么收藏，并给一个回到聊天的按钮。取消收藏要能撤销，撤销入口保留 5 秒。原型先覆盖 375 和 1280 两个宽度。', criteria: 3 },
   { id: 'g9', conversationId: 'group:cc', author: 'system', at: min(40), kind: 'event', text: 'T-18 挂起：VPS-A 上 Codex 额度用尽，14:00 后自动续跑' },
-  { id: 'g10', conversationId: 'group:cc', author: 'bot:cc-design-1', at: min(18), kind: 'prototype', taskId: 'T-22', prototypeId: 'P-9', version: 2, note: '收藏入口改成长按菜单；收藏夹按时间倒序，空状态带返回入口。', state: 'draft' },
+  { id: 'g9a', conversationId: 'group:cc', author: 'bot:cc-design-1', at: min(30), kind: 'prototype', taskId: 'T-22', prototypeId: 'P-9', version: 1, note: '第一版：收藏入口放在消息右上角的星标，收藏夹按会话分组。', state: 'rejected', branch: 'cadora/T-22-design', commitSha: '4c1e9a07b2d3', site: true, screenshots: designShots(1) },
+  { id: 'g10', conversationId: 'group:cc', author: 'bot:cc-design-1', at: min(18), kind: 'prototype', taskId: 'T-22', prototypeId: 'P-9', version: 2, note: '收藏入口改成长按菜单；收藏夹按时间倒序，空状态带返回入口，取消收藏 5 秒内可撤销。', state: 'draft', branch: 'cadora/T-22-design', commitSha: '9f3b2c41d8e6', site: true, screenshots: designShots(2) },
   { id: 'g11', conversationId: 'group:cc', author: 'bot:cc-verify-1', at: min(12), kind: 'result', taskId: 'T-21', phase: 'result', outcome: 'pass', headline: 'T-21 通过：12 项通过 · 1 项基线失败', detail: '基线失败是登录页的老问题，和这次无关', evidence: [{ kind: 'screenshot', label: '截图对比' }, { kind: 'checks', label: '检查结果' }] },
   { id: 'g12', conversationId: 'group:cc', author: 'pm', at: min(11), kind: 'text', taskId: 'T-21', text: 'T-21 验收通过，已放进你的收件箱等合并。' },
   { id: 'g13', conversationId: 'group:cc', author: 'pm', at: min(7), kind: 'dispatch', to: 'cc-dev-2', taskId: 'T-19', title: '换装接口偶发超时', note: '连续换装 20 次 P95 要低于 1.5s；本地模型不可用时 3 秒内返回可读错误。', criteria: 2 },
