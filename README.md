@@ -33,6 +33,20 @@ when changes merge through pull requests, that `gh` is logged in; the setup page
 to fix it. Besides Claude Code, Codex, OpenCode and Antigravity (`agy`, sign in once with `agy` on each space), any coding CLI can be an engine: Settings → 自定义引擎 takes one
 shell command (with `{prompt}` / `{prompt_file}` placeholders) and every space that has the program offers it.
 
+## Space cleanup
+
+The space removes completed worktrees including nested build outputs and local caches.
+Failed and canceled tasks stay for `cleanup.retainFailedDays` days (default 3).
+Cleanup logs report logical file sizes in `freed_bytes`. Hard links and sparse files can
+make the change in free disk space differ from this count.
+
+Runs share npm, pnpm and Yarn caches per repository under `<data>/space/dependencies`.
+Set `dependencyCacheBytes` in `<data>/space/config.json` and restart the space to change
+the total limit (default 10 GiB, zero evicts all idle data). After runs and on periodic
+disk checks the space evicts entire idle stores in order of last use. Active stores
+count toward the limit and remain protected until the last user finishes.
+Caches outside this directory, including explicit recipe overrides, are unmanaged.
+
 ## Run it locally
 
 ```sh

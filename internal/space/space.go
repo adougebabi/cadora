@@ -36,7 +36,8 @@ type Config struct {
 	Slots   int      `json:"slots"`
 	Labels  []string `json:"labels"`
 	// NoAutoUpdate: keep this program when the control plane offers a newer one (also --no-auto-update).
-	NoAutoUpdate bool `json:"noAutoUpdate,omitempty"`
+	NoAutoUpdate         bool   `json:"noAutoUpdate,omitempty"`
+	DependencyCacheBytes *int64 `json:"dependencyCacheBytes,omitempty"`
 }
 
 func configPath(dir string) string { return filepath.Join(dir, "space", "config.json") }
@@ -146,7 +147,7 @@ type Node struct {
 	mu       sync.Mutex
 	running  map[string]context.CancelFunc
 	syncing  map[string]bool
-	repoMu   map[string]*sync.Mutex // one clone/fetch at a time per repository cache
+	repoMu   map[string]*sync.Mutex // serializes operations per repository or dependency cache path
 	checking map[string]bool        // projects being checked now
 	custom   []engine.CustomDef     // engines defined in the app (from hello)
 	gone     chan struct{}          // closed when the control plane no longer knows this space
@@ -159,6 +160,10 @@ type Node struct {
 	inUse    map[string]string // worktree directory → who has it now (a run reusing it, or the cleaner)
 	recMu    sync.Mutex        // guards reuse.json
 	upd      updateState       // self-update (update.go), guarded by mu
+
+	// Dependency stores in use by runs, guarded by mu.
+	cacheUsers map[string]int
+	cacheDirty bool
 
 	// housekeeping of worktrees and the disk figures reported in hello
 	housekeeping             bool

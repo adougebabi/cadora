@@ -123,7 +123,7 @@ func regenerateLockfile(ctx context.Context, work, file string, rep *reporter) b
 	defer cancel()
 	cmd := exec.CommandContext(cctx, args[0], args[1:]...)
 	cmd.Dir = filepath.Join(work, filepath.Dir(file))
-	cmd.Env = append(os.Environ(), "CI=1")
+	cmd.Env = append(dependencyEnviron(ctx), "CI=1")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		if rep != nil {
 			rep.log("重新生成 " + file + " 失败：" + lastLine(string(out)))
