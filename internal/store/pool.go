@@ -195,6 +195,9 @@ func (s *Store) ReassignTask(taskID, botID string) (*model.Task, error) {
 		if err != nil {
 			return err
 		}
+		if t.Kind == "parent" {
+			return fail(409, "STATE", "%s 是需求容器，请操作子任务", t.ID)
+		}
 		if t.State == "done" || t.State == "canceled" {
 			return fail(409, "STATE", "%s is already finished", taskID)
 		}
@@ -323,6 +326,9 @@ func (s *Store) UnpinTask(taskID string) error {
 		t, err := taskTx(tx, taskID)
 		if err != nil {
 			return err
+		}
+		if t.Kind == "parent" {
+			return fail(409, "STATE", "%s 是需求容器，请操作子任务", t.ID)
 		}
 		if _, err := tx.Exec("UPDATE tasks SET bot_pinned=0, updated=? WHERE id=?", s.now(), taskID); err != nil {
 			return err

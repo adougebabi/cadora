@@ -17,7 +17,7 @@ export type TaskState =
   | 'paused'
   | 'canceled'
 
-export type TaskKind = 'design' | 'dev' | 'spike' | 'knowledge'
+export type TaskKind = 'parent' | 'design' | 'dev' | 'spike' | 'knowledge'
 
 export type BotStatus = 'idle' | 'working' | 'stuck' | 'waiting' | 'offline'
 

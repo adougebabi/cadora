@@ -150,3 +150,27 @@ func fmtJSON(t *testing.T, tl *tools, name string) string {
 	out, _ := tl.run(name, "{}")
 	return out
 }
+
+func TestCreateTasksDispatchParent(t *testing.T) {
+	st, _ := opsSetup(t)
+	tl := toolset(st, "demo", "")
+	for _, titles := range [][2]string{{"拖动排序", "输入框粘贴"}, {"首页快捷入口", "弹窗关闭按钮"}} {
+		res := call(t, tl, "create_tasks", map[string]any{"title": "交互优化批次", "tasks": []map[string]any{{"title": titles[0]}, {"title": titles[1]}}})
+		if res["error"] != nil || len(res["created"].([]any)) != 2 {
+			t.Fatalf("dispatch: %v", res)
+		}
+	}
+	tasks, err := st.Tasks("demo")
+	if err != nil || len(tasks) != 5 {
+		t.Fatalf("tasks: %+v %v", tasks, err)
+	}
+	for _, task := range tasks {
+		if task.ID == "T-1" {
+			if task.Kind != "parent" || task.Title != "交互优化批次" {
+				t.Fatalf("parent: %+v", task)
+			}
+		} else if task.ParentID != "T-1" {
+			t.Fatalf("child: %+v", task)
+		}
+	}
+}

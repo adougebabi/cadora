@@ -191,7 +191,7 @@ func (s *Store) createDesignTask(tx *sql.Tx, now int64, projectID string, in New
 		id, projectID, title, bot, encodeJSON(criteria), branch, now, brief); err != nil {
 		return "", err
 	}
-	if _, err := tx.Exec("UPDATE tasks SET design_reason=?, ref_images=? WHERE id=?", in.DesignReason, encodeJSON(orEmpty(in.Images)), id); err != nil {
+	if _, err := tx.Exec("UPDATE tasks SET parent_id=?, design_reason=?, ref_images=? WHERE id=?", in.Parent, in.DesignReason, encodeJSON(orEmpty(in.Images)), id); err != nil {
 		return "", err
 	}
 	// The design task enters with the dev task's priority and labels; its size is the default.

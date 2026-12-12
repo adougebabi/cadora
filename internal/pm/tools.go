@@ -45,6 +45,7 @@ func (t *tools) defs() []provider.Tool {
 		fn("list_tasks", "列出这个项目的任务（编号、标题、状态、优先级、标签、队列位置）", nil),
 		fn("get_task", "看一个任务的详情：验收标准、状态、最近的失败原因", obj(map[string]any{"id": map[string]any{"type": "string"}}, "id")),
 		fn("create_tasks", "建任务并派给开发 bot。每个任务要能在一次开发中完成", obj(map[string]any{
+			"title": map[string]any{"type": "string", "description": "多个任务的父任务名，用短语概括共同需求，重复派活沿用原名"},
 			"tasks": map[string]any{"type": "array", "items": obj(map[string]any{
 				"title":         map[string]any{"type": "string", "description": "短标题，20 字以内"},
 				"brief":         map[string]any{"type": "string", "description": "给开发 bot 的说明：背景、要做什么、注意什么"},
@@ -114,15 +115,16 @@ func (t *tools) run(name, args string) (string, string) {
 			return fail(err)
 		}
 		type row struct {
-			ID, Title, State, Reason, Priority string
-			Labels                             []string `json:",omitempty"`
-			Queue                              int      `json:",omitempty"` // place in the queue (1 runs first)
-			Waiting                            string   `json:",omitempty"` // why it has not started yet
+			ID, Title, State, Reason, Priority, Kind string
+			Parent                                   string   `json:",omitempty"`
+			Labels                                   []string `json:",omitempty"`
+			Queue                                    int      `json:",omitempty"` // place in the queue (1 runs first)
+			Waiting                                  string   `json:",omitempty"` // why it has not started yet
 		}
 		out := []row{}
 		for _, x := range tasks {
 			if x.State != "canceled" {
-				out = append(out, row{x.ID, x.Title, x.State, x.ParkedReason, x.Priority, x.Labels, x.QueuePos, x.Waiting})
+				out = append(out, row{x.ID, x.Title, x.State, x.ParkedReason, x.Priority, x.Kind, x.ParentID, x.Labels, x.QueuePos, x.Waiting})
 			}
 		}
 		return jsonText(out), ""
@@ -143,6 +145,7 @@ func (t *tools) run(name, args string) (string, string) {
 		return jsonText(res), ""
 	case "create_tasks":
 		var in struct {
+			Title string
 			Tasks []struct {
 				Title        string
 				Brief        string
@@ -177,6 +180,7 @@ func (t *tools) run(name, args string) (string, string) {
 			return fail(fmt.Errorf("一次最多建 8 个任务"))
 		}
 		type created struct {
+			Parent                   string `json:",omitempty"`
 			ID, Title, Bot, Priority string
 			Labels                   []string `json:",omitempty"`
 			Criteria                 int
@@ -204,7 +208,8 @@ func (t *tools) run(name, args string) (string, string) {
 				groups[k] = append(groups[k], i)
 			}
 		}
-		groupDesign := map[string]string{}
+		var batch []store.NewTask
+		var botNames []string
 		for i, x := range in.Tasks {
 			if d := skip[i]; d != nil {
 				dups = append(dups, existing{d.ID, d.Title, d.State})
@@ -214,9 +219,7 @@ func (t *tools) run(name, args string) (string, string) {
 			designTask := strings.TrimSpace(x.DesignTask)
 			if x.Design && designTask == "" {
 				k := strings.TrimSpace(x.DesignGroup)
-				if id := groupDesign[k]; id != "" {
-					designTask = id
-				} else if members := groups[k]; len(members) > 1 {
+				if members := groups[k]; len(members) > 1 && members[0] == i {
 					scope = sharedDesignScope(members, func(j int) (string, string, []string, string) {
 						m := in.Tasks[j]
 						return m.Title, m.Brief, m.Criteria, m.DesignTitle
@@ -245,20 +248,22 @@ func (t *tools) run(name, args string) (string, string) {
 				}
 				checks = append(checks, chk)
 			}
-			task, err := t.st.CreateTask(t.projectID, store.NewTask{Title: x.Title, Brief: x.Brief, Bot: bot, Pool: x.Bot == "", Criteria: crit, Areas: x.Areas, Deps: x.Deps, Parent: x.Parent, Checks: checks, Design: x.Design && designTask == "", DesignTask: designTask, DesignScope: scope, DesignReason: x.DesignReason, Images: pickImages(x.Images, recentImages), Priority: x.Priority, Size: x.Size, Labels: x.Labels, By: "pm"})
+			botNames = append(botNames, botName)
+			batch = append(batch, store.NewTask{DesignGroup: x.DesignGroup, Title: x.Title, Brief: x.Brief, Bot: bot, Pool: x.Bot == "", Criteria: crit, Areas: x.Areas, Deps: x.Deps, Parent: x.Parent, Checks: checks, Design: x.Design && designTask == "", DesignTask: designTask, DesignScope: scope, DesignReason: x.DesignReason, Images: pickImages(x.Images, recentImages), Priority: x.Priority, Size: x.Size, Labels: x.Labels, By: "pm"})
+		}
+		if len(batch) > 0 {
+			tasks, err := t.st.CreateTasks(t.projectID, in.Title, batch)
 			if err != nil {
-				errs = append(errs, x.Title+"："+err.Error())
-				continue
+				errs = append(errs, err.Error())
 			}
-			c := created{ID: task.ID, Title: task.Title, Bot: botName, Priority: task.Priority, Labels: task.Labels, Criteria: len(task.Criteria), Queue: task.QueuePos}
-			if designTask != "" {
-				c.Design = designTask
-			} else if x.Design && len(task.Deps) > len(x.Deps) {
-				c.Design = task.Deps[len(task.Deps)-1]
-				groupDesign[strings.TrimSpace(x.DesignGroup)] = c.Design
+			for i, task := range tasks {
+				x := batch[i]
+				c := created{ID: task.ID, Title: task.Title, Bot: botNames[i], Priority: task.Priority, Labels: task.Labels, Criteria: len(task.Criteria), Queue: task.QueuePos, Parent: task.ParentID, Design: x.DesignTask}
+				if x.Design && len(task.Deps) > len(x.Deps) {
+					c.Design = task.Deps[len(task.Deps)-1]
+				}
+				out = append(out, c)
 			}
-			out = append(out, c)
-			open = append(open, *task)
 		}
 		res := map[string]any{"created": out}
 		if len(dups) > 0 {
@@ -491,7 +496,7 @@ func similarOpenTask(tasks []model.Task, title string) *model.Task {
 	}
 	for i := range tasks {
 		t := &tasks[i]
-		if t.State == "done" || t.State == "canceled" {
+		if t.Kind == "parent" || t.State == "done" || t.State == "canceled" {
 			continue
 		}
 		have := normTitle(t.Title)
