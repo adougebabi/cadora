@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
-import { BotAvatar } from '@/components/bot/avatar'
+import { MemberAvatar } from '@/components/bot/avatar'
 import { useCreateTask } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import type { Bot } from '@/lib/types'
@@ -22,7 +22,7 @@ export function NewTaskButton({ projectId, bots }: { projectId: string; bots: Bo
   const chosen = bot
   return (
     <>
-      <Button variant="outline" size="touch" onClick={() => setOpen(true)}>
+      <Button variant="outline" size="touch" className="h-8 text-sm font-semibold [@media(pointer:coarse)]:h-11" onClick={() => setOpen(true)}>
         <Plus />
         {t('group.newTask')}
       </Button>
@@ -82,7 +82,7 @@ export function NewTaskButton({ projectId, bots }: { projectId: string; bots: Bo
                         onClick={() => setBot(b.id)}
                         className={cn('flex h-11 items-center gap-2 rounded-full border pr-3 pl-1.5 text-[13px]', chosen === b.id ? 'border-primary bg-primary/10 text-primary' : 'hover:bg-accent')}
                       >
-                        <BotAvatar role={b.role} seed={b.avatar.seed} shape={b.avatar.shape} size={30} />
+                        <MemberAvatar bot={b} size={30} />
                         {b.name} · {b.engine}
                       </button>
                     ))}

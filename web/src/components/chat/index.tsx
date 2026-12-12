@@ -1,16 +1,19 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { AlertCircle, ArrowDown, ArrowUp, Check, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, CornerDownRight, FileCheck2, FileText, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, X, XCircle } from 'lucide-react'
+import { Paperclip, SendHorizontal, Settings, Wrench, TriangleAlert, AlertCircle, ArrowDown, ArrowUp, Crown, Check, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, FileCheck2, FileText, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
+import { groupTaskLabel, taskStateMeta } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Pill, TimeAgo } from '@/components/common'
-import { BotAvatar, type AvatarMood } from '@/components/bot/avatar'
+import { MemberAvatar, InboxAvatar } from '@/components/bot/avatar'
 import { CodeDesignCard, isCodeDesign } from '@/components/design/card'
+import { TraceButton } from '@/components/task/trace'
 import { ScreenshotThumb } from '@/components/task/screens'
 import { useAllBots, useDecide, useRetrySend, useSend, useTaskAction } from '@/lib/queries'
 import { api } from '@/lib/backend'
+import { DispatchAssignee } from './dispatch-assignee'
 import { Markdown } from './markdown'
 import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskRef, cardRowClass } from './card'
 import { AttachNoticeBar, AttachTray, BubbleImages } from './images'
@@ -19,15 +22,9 @@ import { IMAGE_ACCEPT, MAX_IMAGES } from '@/lib/images'
 import { EMPTY_PENDING, useAttachments } from '@/store/attachments'
 import { useOutbox } from '@/store/outbox'
 import { useUi } from '@/store/ui'
-import type { Author, Bot, DecisionCardMessage, DispatchMessage, Message, PrototypeCardMessage, ProgressMessage, ResultCardMessage, TextMessage } from '@/lib/types'
+import type { Author, Bot, Task, DecisionCardMessage, DispatchMessage, Message, PrototypeCardMessage, ProgressMessage, ResultCardMessage, TextMessage } from '@/lib/types'
 
 // ---------- authors ----------
-
-export function moodOf(bot?: Bot): AvatarMood {
-  if (!bot) return 'idle'
-  if (bot.role === 'pm' && bot.status === 'working') return 'thinking'
-  return bot.status
-}
 
 function useBotLookup(projectId?: string) {
   const bots = useAllBots()
@@ -44,11 +41,11 @@ function useBotLookup(projectId?: string) {
 export function AuthorAvatar({ author, bot, size = 32 }: { author: Author; bot?: Bot; size?: number }) {
   const { t } = useTranslation()
   const openBot = useUi((s) => s.openBot)
-  if (author === 'inbox') return <BotAvatar role="inbox" seed={9} shape="squircle" size={size} />
+  if (author === 'inbox') return <InboxAvatar size={size} />
   if (!bot) return <span className="inline-block rounded-full bg-muted" style={{ width: size, height: size }} />
   return (
-    <button onClick={() => openBot(bot.id)} aria-label={t('bot.open', { name: bot.name })} className="rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-      <BotAvatar role={bot.role} seed={bot.avatar.seed} shape={bot.avatar.shape} mood={moodOf(bot)} size={size} />
+    <button onClick={() => openBot(bot.id)} aria-label={t('bot.open', { name: bot.name })} className="relative rounded-full outline-none after:absolute after:inset-[-6px] focus-visible:ring-3 focus-visible:ring-ring/50">
+      <MemberAvatar bot={bot} size={size} />
     </button>
   )
 }
@@ -156,12 +153,14 @@ function useFollowBottom(
 
 export function MessageList({
   messages,
+  tasks,
   projectId,
   onTaskClick,
   autoScroll = false,
   jumpOffset = 'bottom-24',
 }: {
   messages: Message[]
+  tasks?: Task[]
   projectId?: string
   onTaskClick?: (taskId: string) => void
   autoScroll?: boolean
@@ -169,6 +168,7 @@ export function MessageList({
 }) {
   const { t } = useTranslation()
   const lookup = useBotLookup(projectId)
+  const taskById = new Map(tasks?.map(task => [task.id, task]))
   const retrySend = useRetrySend()
   const end = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLOListElement>(null)
@@ -191,15 +191,31 @@ export function MessageList({
     <ol ref={listRef} role="log" className="space-y-1 px-3 py-4 lg:px-6" aria-live="polite">
       {messages.map((m, i) => {
         const prev = messages[i - 1]
-        const firstOfRun = !prev || prev.author !== m.author || prev.kind === 'event' || m.at - prev.at > 10 * 60_000
+        const start = m.kind === 'event' && m.developmentStart
+        const firstOfRun = m.kind === 'dispatch' || !prev || prev.author !== m.author || prev.kind === 'event' || m.at - prev.at > 10 * 60_000
         return (
           <li
             key={m.id}
             data-message-id={m.id}
             data-send-status={m.kind === 'text' ? m.localStatus : undefined}
-            className={cn(firstOfRun && i > 0 && 'pt-3')}
+            className={firstOfRun && i > 0 && !start ? 'pt-3' : undefined}
           >
-            <MessageRow message={m} bot={lookup(m.author)} lookup={lookup} showHead={firstOfRun} onTaskClick={onTaskClick} onRetry={retrySend} />
+            {start ? (
+              <div className="ms-10.5 flex max-w-[47rem] items-start gap-2 py-1 text-[11px] leading-4 sm:text-xs text-muted-foreground">
+                <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-current opacity-60" aria-hidden />
+                <p className="[overflow-wrap:anywhere]">{m.text} <span className="whitespace-nowrap">· <TimeAgo at={m.at} className="text-[length:inherit]" /></span></p>
+              </div>
+            ) : (
+              <MessageRow
+                message={m}
+                task={m.kind === 'dispatch' ? taskById.get(m.taskId) : undefined}
+                bot={lookup(m.author)}
+                lookup={lookup}
+                showHead={firstOfRun}
+                onTaskClick={onTaskClick}
+                onRetry={retrySend}
+              />
+            )}
           </li>
         )
       })}
@@ -235,6 +251,7 @@ function SendingIndicator() {
 
 function MessageRow({
   message: m,
+  task,
   bot,
   lookup,
   showHead,
@@ -242,6 +259,7 @@ function MessageRow({
   onRetry,
 }: {
   message: Message
+  task?: Task
   bot?: Bot
   lookup: (a: string) => Bot | undefined
   showHead: boolean
@@ -249,11 +267,12 @@ function MessageRow({
   onRetry?: RetryFn
 }) {
   const { t } = useTranslation()
+  const group = m.conversationId.startsWith('group:')
   if (m.kind === 'event') {
     return (
-      <div className="flex justify-center py-1">
-        <p className="max-w-[85%] text-center text-xs text-muted-foreground">
-          {m.text} · <TimeAgo at={m.at} />
+      <div className="flex items-center justify-center gap-2 py-1 before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
+        <p className="max-w-[85%] rounded-full border px-2.5 py-1 text-center text-xs text-muted-foreground">
+          {m.text}
         </p>
       </div>
     )
@@ -321,7 +340,8 @@ function MessageRow({
       </div>
     )
   }
-  const name = m.author === 'inbox' ? t('role.inbox') : bot?.name ?? ''
+  const dispatch = group && m.kind === 'dispatch' && m.author === 'pm'
+  const name = m.author === 'inbox' ? t('role.inbox') : bot?.name ?? (dispatch ? 'PM Bot' : '')
   if (m.kind === 'progress') {
     // Thinking is not a message: the avatar and one quiet line, no name, time or bubble.
     return (
@@ -333,17 +353,19 @@ function MessageRow({
   }
   return (
     <div className="flex gap-2.5">
-      <div className="w-8 shrink-0">{showHead && <AuthorAvatar author={m.author} bot={bot} />}</div>
-      <div className="min-w-0 max-w-[88%] flex-1 lg:max-w-xl">
+      <div className="w-8 shrink-0">{showHead && <AuthorAvatar author={m.author} bot={bot} size={group ? 30 : 32} />}</div>
+      <div className={cn('min-w-0 flex-1', group ? 'max-w-[52rem]' : 'max-w-[88%] lg:max-w-xl')}>
         {showHead && (
-          <div className="mb-1 flex items-baseline gap-2">
-            <span className="text-[13px] font-medium">{name}</span>
-            {bot && <span className="text-xs text-muted-foreground">{t(`role.${bot.role}`)}</span>}
+          <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="text-sm font-semibold [overflow-wrap:anywhere]">{name}</span>
+            {dispatch ? (
+              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Crown className="size-3.5 text-warning" aria-hidden />需求统筹 ·</span>
+            ) : bot && <Pill className="h-5" tone={bot.role === 'verify' ? 'success' : bot.role === 'dev' ? 'info' : 'primary'}>{t(`role.${bot.role}`)}{group && '智能体'}</Pill>}
             <TimeAgo at={m.at} />
           </div>
         )}
         {m.kind === 'text' && <TextBubble m={m} lookup={lookup} onTaskClick={onTaskClick} />}
-        {m.kind === 'dispatch' && <DispatchCard m={m} to={lookup(m.to)} onTaskClick={onTaskClick} />}
+        {m.kind === 'dispatch' && <DispatchCard m={m} task={task} to={lookup(m.to)} onTaskClick={onTaskClick} />}
         {m.kind === 'result' && <ResultCard m={m} onTaskClick={onTaskClick} />}
         {m.kind === 'decision' && <DecisionCard m={m} onTaskClick={onTaskClick} />}
         {m.kind === 'prototype' && <PrototypeCard m={m} onTaskClick={onTaskClick} />}
@@ -418,10 +440,35 @@ function NoVisionActions({ m, onRetry }: { m: TextMessage; onRetry?: RetryFn }) 
 }
 
 function TextBubble({ m, lookup, onTaskClick }: { m: TextMessage; lookup: (a: string) => Bot | undefined; onTaskClick?: (id: string) => void }) {
+  const setDraft = useUi(s => s.setDraft)
+  const pid = m.conversationId.split(':')[1]
+  if (m.retry && m.taskId) {
+    return (
+      <ChatCard className="max-w-[46rem]">
+        <ChatCardText>
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <ChatCardTitle>正在处理 {m.taskId} 第 {m.retry.attempt} 次重试修复 (Retry #{m.retry.attempt}/{m.retry.total})</ChatCardTitle>
+            <Pill tone="warning" className="h-auto max-w-full py-0.5"><TriangleAlert className="size-3.5 shrink-0" />{m.retry.failure}</Pill>
+          </div>
+          <pre className="rounded-lg bg-background p-2 font-mono text-xs leading-[1.35] sm:text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere]"><code>{m.retry.output}</code></pre>
+          <ChatCardBody className="text-foreground">{m.text}</ChatCardBody>
+          <div className="flex flex-wrap gap-1.5 [&_button]:text-xs [&_a]:text-xs [@media(pointer:coarse)]:[&>*]:min-h-11">
+            <TraceButton taskId={m.taskId} output={m.retry.output} inline />
+            <Button variant="outline" onClick={() => {
+              const draft = useUi.getState().drafts[m.conversationId] ?? ''
+              setDraft(m.conversationId, draft || `请调整 ${m.taskId} 的修复方案，`)
+              focusComposer()
+            }}><Wrench />调整 Prompt</Button>
+            <Button variant="outline" render={<Link to="/p/$pid/settings" params={{ pid }} />}><Settings />环境配置</Button>
+          </div>
+        </ChatCardText>
+      </ChatCard>
+    )
+  }
   const images = m.images ?? []
   const hasText = m.text.trim() !== '' || !!m.to || !!m.taskId
   return (
-    <div className="inline-block max-w-full min-w-0 overflow-hidden rounded-2xl rounded-ss-md border bg-card text-[15px]" aria-busy={m.streaming || undefined}>
+    <div className="inline-block max-w-full min-w-0 overflow-hidden rounded-2xl rounded-ss-md border bg-card text-sm" aria-busy={m.streaming || undefined}>
       {images.length > 0 && <BubbleImages images={images} tone="card" />}
       {hasText && (
         <div className={cn('px-3.5', images.length > 0 ? 'pt-0.5 pb-2' : 'py-2')}>
@@ -439,26 +486,42 @@ function TextBubble({ m, lookup, onTaskClick }: { m: TextMessage; lookup: (a: st
 
 // ---------- cards (frontend-spec §4.3) ----------
 
-/** PM handing a task to a bot: an @mention plus the brief's summary, like a message in a work group. */
-function DispatchCard({ m, to, onTaskClick }: { m: DispatchMessage; to?: Bot; onTaskClick?: (id: string) => void }) {
+function DispatchCard({ m, task, to, onTaskClick }: { m: DispatchMessage; task?: Task; to?: Bot; onTaskClick?: (id: string) => void }) {
   const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const panelId = useId()
+  const checklist = m.checklist?.length ? m.checklist : task?.criteria.map(c => c.text)
   return (
-    <ChatCard>
+    <ChatCard className="max-w-[47rem]">
       <ChatCardText>
-        <p className="text-[13px] leading-snug text-muted-foreground [overflow-wrap:anywhere]">
-          <Mention bot={to} /> {m.rework ? t('chat.dispatchRework', { task: m.taskId }) : t('chat.dispatch', { task: m.taskId })}
-        </p>
-        <ChatCardTitle>{m.title}</ChatCardTitle>
-        {m.note && <ChatCardBody>{m.note}</ChatCardBody>}
+        <div className="flex items-start justify-between gap-2">
+          <ChatCardTitle className="min-w-0 font-semibold"><TaskRef id={m.taskId} onClick={onTaskClick} /> 派发任务: {m.title}</ChatCardTitle>
+          {task && (
+            <Pill tone={taskStateMeta[task.state].tone} dot className="h-5 rounded-full">
+              {groupTaskLabel(task.state, t(`taskState.${task.state}`))}
+            </Pill>
+          )}
+        </div>
+        <DispatchAssignee bot={to} fallback={m.to} />
+        <ChatCardBody className="text-foreground">
+          {m.failure && <span className="text-destructive">{m.failure} · </span>}
+          {m.note || (m.rework ? '请按反馈修改' : '请按派工说明完成任务')}
+        </ChatCardBody>
       </ChatCardText>
-      <ChatCardInset>
-        <button type="button" onClick={() => onTaskClick?.(m.taskId)} className={cardRowClass}>
-          <FileText className="size-4 shrink-0" aria-hidden />
-          <span className="min-w-0 flex-1 truncate">{t('chat.brief', { count: m.criteria })}</span>
-          <span className="shrink-0 font-mono text-xs">{m.taskId}</span>
-          <ChevronRight className="size-4 shrink-0 rtl:-scale-x-100" aria-hidden />
-        </button>
-      </ChatCardInset>
+      {!!checklist?.length && (
+        <ChatCardInset>
+          <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(v => !v)} className={cn(cardRowClass, 'select-none')}>
+            <FileText className="size-4 shrink-0" aria-hidden />
+            <span className="min-w-0 flex-1 font-medium text-foreground">派工说明：验收标准 {checklist.length} 条 <span className="select-text">({m.taskId})</span></span>
+            <ChevronRight className={cn('size-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none', open && 'rotate-90')} aria-hidden />
+          </button>
+          <div id={panelId} hidden={!open}>
+            <ol className="list-decimal space-y-1 px-7 py-2 text-[13px] [overflow-wrap:anywhere]">
+              {checklist.map((text, i) => <li key={i}>{text}</li>)}
+            </ol>
+          </div>
+        </ChatCardInset>
+      )}
     </ChatCard>
   )
 }
@@ -726,7 +789,7 @@ export function ActivityBar({ bots, onTaskClick }: { bots: Bot[]; onTaskClick?: 
           onClick={() => b.currentTaskId && onTaskClick?.(b.currentTaskId)}
           className={cn('flex h-9 shrink-0 items-center gap-2 rounded-full border bg-card pr-3 pl-1 text-[13px] outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50', b.status === 'stuck' && 'border-destructive/40')}
         >
-          <BotAvatar role={b.role} seed={b.avatar.seed} shape={b.avatar.shape} mood={moodOf(b)} size={28} />
+          <MemberAvatar bot={b} size={28} />
           <span className="font-medium">{b.name}</span>
           <span className="text-muted-foreground">{b.activity}</span>
         </button>
@@ -739,16 +802,13 @@ export function ActivityBar({ bots, onTaskClick }: { bots: Bot[]; onTaskClick?: 
 
 /**
  * One outer frame (U-43): images waiting to be sent and the inline notice sit inside it right above the textarea
- * (design t-13); the toolbar below holds the image picker, @ and send. Paste, drop and the picker share one path.
+ * (design t-13); the toolbar below holds the image picker and send. Paste, drop and the picker share one path.
  */
-export function Composer({ conversationId, placeholder, bots, top }: { conversationId: string; placeholder: string; bots?: Bot[]; top?: ReactNode }) {
+export function Composer({ conversationId, placeholder, top, onSent }: { onSent?: () => void; conversationId: string; placeholder: string; top?: ReactNode }) {
   const { t } = useTranslation()
   const draft = useUi((s) => s.drafts[conversationId] ?? '')
   const setDraft = useUi((s) => s.setDraft)
-  const [to, setTo] = useState<string | undefined>()
-  const [picking, setPicking] = useState(false)
   const send = useSend()
-  const target = bots?.find((b) => b.id === to)
   const pending = useAttachments((s) => s.byConv[conversationId] ?? EMPTY_PENDING)
   const hasNotice = useAttachments((s) => !!s.notice[conversationId])
   const waiting = useAttachments((s) => !!s.sendWhenReady[conversationId])
@@ -765,7 +825,8 @@ export function Composer({ conversationId, placeholder, bots, top }: { conversat
     setDraft(conversationId, '')
     st.clear(conversationId)
     st.setNotice(conversationId, null)
-    send({ conversationId, text, to, images })
+    send({ conversationId, text, images })
+    onSent?.()
   }
   const blockedByFailed = () =>
     useAttachments.getState().setNotice(conversationId, { title: '还有图片没传上去，消息没有发出', detail: '点缩略图上的「重试」，或者移除它再发送。文字都还在' })
@@ -785,49 +846,20 @@ export function Composer({ conversationId, placeholder, bots, top }: { conversat
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waiting, pending])
 
-  const mentionable = bots?.filter((b) => b.role !== 'pm') ?? []
+  const group = conversationId.startsWith('group:')
   // Phones: the keyboard's return key makes a new line, the button sends (ui-spec F-06).
   const coarse = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches
   const canSend = (draft.trim() !== '' || pending.length > 0) && !waiting
   return (
     <div className="pb-safe sticky bottom-0 z-10 bg-background/95 backdrop-blur">
       {top}
-      {picking && mentionable.length > 0 && (
-        <ul className="flex gap-2 overflow-x-auto border-t px-3 py-2 no-scrollbar lg:px-6" aria-label={t('chat.mentionPick')}>
-          {mentionable.map((b) => (
-            <li key={b.id}>
-              <button
-                onClick={() => {
-                  setTo(b.id)
-                  setPicking(false)
-                }}
-                className="flex h-11 shrink-0 items-center gap-2 rounded-full border bg-card pr-3 pl-1.5 text-[13px] hover:bg-accent"
-              >
-                <BotAvatar role={b.role} seed={b.avatar.seed} shape={b.avatar.shape} mood={moodOf(b)} size={30} />
-                {b.name}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
       <form
-        className="border-t p-2 lg:px-6 lg:pt-3 lg:pb-4"
+        className={cn('p-2 lg:px-5 lg:pb-3', !group && 'border-t')}
         onSubmit={(e) => {
           e.preventDefault()
           submit()
         }}
       >
-        {target && (
-          <div className="flex items-center gap-2 px-1 pb-2 text-[13px]">
-            <CornerDownRight className="size-4 text-muted-foreground" />
-            <span>
-              {t('chat.toBot')} <span className="font-medium text-primary">@{target.name}</span>
-            </span>
-            <button type="button" onClick={() => setTo(undefined)} aria-label={t('chat.clearMention')} className="ml-auto flex size-8 items-center justify-center rounded-full hover:bg-accent">
-              <X className="size-4" />
-            </button>
-          </div>
-        )}
         <div data-testid="composer-frame" className="rounded-2xl border bg-card p-2 transition-shadow focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
           <AttachTray conversationId={conversationId} onFocusInput={focusInput} />
           <AttachNoticeBar conversationId={conversationId} onFocusInput={focusInput} />
@@ -856,19 +888,20 @@ export function Composer({ conversationId, placeholder, bots, top }: { conversat
               e.preventDefault()
               addImageFiles(conversationId, files)
             }}
-            placeholder={target ? t('chat.placeholderBot', { name: target.name }) : placeholder}
+            placeholder={placeholder}
             aria-label={placeholder}
             aria-invalid={hasNotice || undefined}
             aria-describedby={hasNotice ? `composer-hint-${conversationId} attach-notice-${conversationId}` : `composer-hint-${conversationId}`}
             className="block max-h-40 min-h-10 w-full resize-none border-0 bg-transparent px-2 py-1.5 leading-normal outline-none [field-sizing:content] placeholder:text-muted-foreground"
           />
           <div className="flex items-center gap-1">
-            <Button type="button" variant="ghost" size="icon" aria-label={t('chat.addImage')} title={t('chat.addImage')} onClick={() => fileRef.current?.click()} className="text-muted-foreground [@media(pointer:coarse)]:size-11">
-              <ImagePlus className="size-5" />
-            </Button>
-            {mentionable.length > 0 && (
-              <Button type="button" variant="ghost" size="icon" aria-label={t('chat.mention')} aria-expanded={picking} onClick={() => setPicking((v) => !v)} className="text-[17px] font-semibold text-muted-foreground [@media(pointer:coarse)]:size-11">
-                @
+            {group ? (
+              <Button type="button" variant="outline" className="text-xs [@media(pointer:coarse)]:min-h-11" onClick={() => fileRef.current?.click()}>
+                <Paperclip />添加附件
+              </Button>
+            ) : (
+              <Button type="button" variant="ghost" size="icon" aria-label={t('chat.addImage')} title={t('chat.addImage')} onClick={() => fileRef.current?.click()} className="text-muted-foreground [@media(pointer:coarse)]:size-11">
+                <ImagePlus className="size-5" />
               </Button>
             )}
             {pending.length > 0 && (
@@ -880,7 +913,7 @@ export function Composer({ conversationId, placeholder, bots, top }: { conversat
               id={`composer-hint-${conversationId}`}
               className={cn(
                 'min-w-0 flex-1 truncate ps-1.5 text-xs text-muted-foreground',
-                pending.length > 0 ? 'hidden sm:inline' : '[@media(pointer:coarse)]:invisible',
+                group ? 'sr-only' : pending.length > 0 ? 'hidden sm:inline' : '[@media(pointer:coarse)]:invisible',
               )}
             >
               {t('chat.imageHint')}
@@ -888,12 +921,12 @@ export function Composer({ conversationId, placeholder, bots, top }: { conversat
             <Button
               type="submit"
               size="icon"
-              className="ms-auto size-9 rounded-full [@media(pointer:coarse)]:size-11"
+              className="ms-auto size-9 rounded-lg [@media(pointer:coarse)]:size-11"
               aria-label={waiting ? t('chat.sendWhenUploaded') : t('chat.send')}
               aria-busy={waiting || undefined}
               disabled={!canSend}
             >
-              {waiting ? <Loader2 className="animate-spin" /> : <ArrowUp />}
+              {waiting ? <Loader2 className="animate-spin" /> : group ? <SendHorizontal /> : <ArrowUp />}
             </Button>
           </div>
         </div>

@@ -1,5 +1,5 @@
 // Demo scenario: companion-chat is busy, ael is quiet. Every state the UI must show appears at least once.
-import type { Bot, InboxItem, Message, Project, Run, Space, Task, KnowledgeView } from '@/lib/types'
+import type { Bot, InboxItem, Message, Project, Run, Space, Task, KnowledgeView } from '../lib/types.ts'
 
 const now = Date.now()
 const min = (n: number) => now - n * 60_000
@@ -42,6 +42,8 @@ export const projects: Project[] = [
   },
 ]
 
+projects.unshift({ ...projects[0], id: 'cadora', name: 'Cadora · 研发项目', repo: 'github.com/you/cadora', targetBranch: 'dev' })
+
 export const bots: Bot[] = [
   { id: 'cc-pm', projectId: 'cc', role: 'pm', name: '小澄 PM', engine: 'DeepSeek', model: 'deepseek-chat', status: 'idle', lastSeen: min(2), costToday: 0.82, enabled: true, avatar: { seed: 7, shape: 'squircle' } },
   { id: 'cc-design-1', projectId: 'cc', role: 'design', name: '阿绘', engine: 'Claude Code', engineKey: 'claude', spaceId: 'vps-a', status: 'waiting', currentTaskId: 'T-22', lastSeen: min(18), costToday: 0, enabled: true, avatar: { seed: 31, shape: 'blob' }, activity: '等你看原型' },
@@ -52,7 +54,47 @@ export const bots: Bot[] = [
   { id: 'ael-dev-1', projectId: 'ael', role: 'dev', name: '开发-1', engine: 'OpenCode', engineKey: 'opencode', model: 'glm-4.6', spaceId: 'vps-a', status: 'idle', lastSeen: hr(5), costToday: 0, enabled: true, avatar: { seed: 21, shape: 'blob' } },
 ]
 
+bots.unshift(
+  { ...bots[0], id: 'cad-pm', projectId: 'cadora', name: 'PM Bot' },
+  { ...bots[3], id: 'cad-dev', projectId: 'cadora', name: 'Codex Bot', engine: 'Codex', engineKey: 'codex', currentTaskId: 'T-48', activity: '实现任务标签筛选' },
+  { ...bots[2], id: 'cad-ops', projectId: 'cadora', name: 'DevOps Bot', currentTaskId: 'T-49', activity: '等你增加运行次数' },
+  { ...bots[4], id: 'cad-qa', projectId: 'cadora', name: 'QA Bot', currentTaskId: 'T-48', activity: '验证任务筛选' },
+)
+
+const retryOutput = [
+  '$ go test ./internal/api/queue_test.go -v',
+  '=== RUN   TestQueueSkipDesign',
+  "     queue_test.go:42: expected queue status 'skipped', got 'pending'",
+  '--- FAIL: TestQueueSkipDesign (0.45s)',
+  'FAIL',
+  'exit status 1',
+].join('\n')
+
+const dispatchCriteria = [
+  '关闭设计后，任务直接进入待开发队列',
+  '开启设计后，任务仍需经过设计确认',
+  '已有任务的队列状态保持一致',
+  '队列测试通过并附上运行结果',
+]
+
 export const tasks: Task[] = [
+  {
+    id: 'T-49', projectId: 'cadora', kind: 'dev', title: '任务详情加跳过设计', state: 'parked', botId: 'cad-dev',
+    priority: 'medium', size: 'medium', queuePos: 1, runLimit: 11, parkedReason: '已达 11 次运行上限 · 需介入',
+    criteria: dispatchCriteria.map((text, i) => ({ id: 'C' + (i+1), text, status: 'pass' })),
+    deps: [], reworkCount: 2, updatedAt: min(1), flags: [],
+  },
+  {
+    id: 'T-48', projectId: 'cadora', kind: 'dev', title: '任务卡片与详情显示标签并筛选', state: 'developing', botId: 'cad-dev',
+    priority: 'medium', size: 'medium', queuePos: 2,
+    execution: { attempt: 2, total: 3, percent: 75, trace: 'bash test_dir=$(find /tmp -name cadora)\n✓ 加载项目配置\n✓ 生成任务标签\n✓ 渲染任务详情\n正在验证筛选结果' },
+    criteria: [{ id: 'C1', text: '点击标签时只显示匹配的任务' }],
+    deps: [], reworkCount: 1, updatedAt: min(3), flags: [],
+  },
+  {
+    id: 'T-50', projectId: 'cadora', kind: 'dev', title: '写入任务规则模板', state: 'done',
+    criteria: [], deps: [], reworkCount: 0, updatedAt: min(8), flags: [],
+  },
   {
     id: 'T-28', projectId: 'cc', kind: 'dev', title: '收藏功能上线', state: 'ready',
     priority: 'high', size: 'large', queuePos: 1, labels: ['新功能', '体验', '收藏'],
@@ -205,7 +247,7 @@ export const spaces: Space[] = [
     id: 'vps-a', name: 'VPS-A', state: 'online', lastSeen: min(0), labels: ['linux', 'arm64'], slots: 3, slotsUsed: 1,
     cpu: '4 核', memory: '24 GB', workBytes: 1_870_000_000, repoBytes: 412_000_000,
     engines: [
-      { name: 'Codex', state: 'limited', until: now + 2 * 3_600_000 },
+      { name: 'Codex', state: 'limited', limitReason: '引擎报告窗口受限，账号未上报，5 小时窗口，剩余 0% / 上限 100%，详见 R-88 日志', limitReset: true, until: now + 2 * 3_600_000 },
       { name: 'Claude Code', state: 'ok' },
       { name: 'OpenCode', state: 'ok' },
     ],
@@ -234,6 +276,7 @@ export const spaces: Space[] = [
 ]
 
 export const inbox: InboxItem[] = [
+  { id: 'decision:T-49', kind: 'decision', projectId: 'cadora', taskId: 'T-49', title: 'T-49 已达运行上限', detail: '查看任务后决定是否继续运行', at: min(1), actions: [{ id: 'view', label: '查看任务' }] },
   {
     id: 'knowledge:KP-3', kind: 'knowledge', projectId: 'cc', proposalId: 'KP-3', title: 'PM提议新规则：不要用系统弹窗',
     detail: '你说以后都不要用系统弹窗，写成规则后每次派工都会带上', at: min(40),
@@ -272,6 +315,15 @@ export const inbox: InboxItem[] = [
 ]
 
 export const messages: Message[] = [
+  { id: 'cad-p1', conversationId: 'pm:cadora', author: 'pm', at: min(8), kind: 'text', text: 'T-50 写入规则 · 任务规则模板已合并' },
+  { id: 'cad-g1', conversationId: 'group:cadora', author: 'pm', at: min(8), kind: 'text', taskId: 'T-50', text: '任务规则模板已合并到 dev' },
+  { id: 'cad-dispatch', conversationId: 'group:cadora', author: 'pm', at: min(8), kind: 'dispatch', to: 'cad-dev', taskId: 'T-48', title: '任务卡片与详情显示标签并筛选', note: '在看板和任务详情中显示任务标签，点击标签可以筛选任务。请覆盖手机和桌面布局，并验证切换项目后筛选条件不会串到其他项目。', criteria: 1 },
+  { id: 'cad-start', conversationId: 'group:cadora', author: 'system', at: min(7), kind: 'event', text: 'T-48 开始开发：Codex Bot（Codex @ oracle-vps）' },
+  { id: 'cad-g2', conversationId: 'group:cadora', author: 'bot:cad-dev', at: min(7), kind: 'text', taskId: 'T-48', text: '任务卡片和详情已显示标签，正在验证筛选结果' },
+  { id: 'cad-g3', conversationId: 'group:cadora', author: 'pm', at: min(6), kind: 'dispatch', to: 'cad-dev', taskId: 'T-49', title: '添加跳过设计逻辑', rework: true, failure: '未通过（测试异常）', note: '任务第 2 次打回，已附上上次的失败报告。开发进程返回 exit status 1，请检查冲突文件并修复 internal/api/queue_test.go 中的测试用例。', criteria: dispatchCriteria.length, checklist: dispatchCriteria },
+  { id: 'cad-g4', conversationId: 'group:cadora', author: 'system', at: min(6), kind: 'event', taskId: 'T-49', text: 'PM Bot → Codex Bot · 任务派发与环境初始化' },
+  { id: 'cad-g5', conversationId: 'group:cadora', author: 'bot:cad-dev', at: min(5), kind: 'text', taskId: 'T-49', retry: { attempt: 2, total: 3, failure: '单元测试失败 (Exit status 1)', output: retryOutput }, text: 'internal/api/queue_test.go 与 dev 分支的最新代码冲突。正在更新跳过设计的断言，准备第 3 次修复。' },
+  { id: 'cad-g6', conversationId: 'group:cadora', author: 'bot:cad-qa', at: min(2), kind: 'text', taskId: 'T-49', text: '自动验收发现测试覆盖率下降 4.2%，queue_test.go 第 42 行断言失败。已拦截合并，等待 Codex Bot 重新提交。' },
   // companion-chat · PM
   { id: 'm1', conversationId: 'pm:cc', author: 'user', at: hr(3.2), kind: 'text', text: '签到页头像不显示了' },
   { id: 'm2', conversationId: 'pm:cc', author: 'pm', at: hr(3.1), kind: 'text', text: '收到。我建了 T-21，验收标准写了 3 条（含 375px 宽度不遮挡按钮），派给码头。' },

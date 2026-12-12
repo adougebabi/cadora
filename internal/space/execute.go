@@ -49,7 +49,7 @@ func (n *Node) execute(parent context.Context, spec store.RunSpec) {
 		return // shutting down: the control plane requeues the run when it goes silent
 	}
 	if ctx.Err() == context.DeadlineExceeded && result.Outcome == "" {
-		result = store.RunResult{Outcome: "failed", Summary: fmt.Sprintf("超过 %d 分钟没做完，已停止", spec.Engine.MaxMinutes)}
+		result = store.RunResult{TokenUsage: result.TokenUsage, Windows: result.Windows, Outcome: "failed", Summary: fmt.Sprintf("超过 %d 分钟没做完，已停止", spec.Engine.MaxMinutes)}
 	}
 	if rep.canceled() {
 		result = store.RunResult{Outcome: "failed", Summary: "已取消"}
@@ -69,7 +69,7 @@ func (n *Node) execute(parent context.Context, spec store.RunSpec) {
 	}
 }
 
-func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) store.RunResult {
+func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (result store.RunResult) {
 	switch spec.Kind {
 	case "verify":
 		return n.verify(ctx, spec, rep)
@@ -92,12 +92,17 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) store.
 	if !ok || !eng.Available() {
 		return failed("这台机器上没有可用的 %s", spec.Engine.Key)
 	}
+	// Keep usage even if a later step (commit, upload, etc.) fails.
+	var tokens engine.TokenUsage
+	var windows []engine.QuotaWindow
+	defer func() { result.TokenUsage, result.Windows = tokens, windows }()
 	rep.activity("准备工作区")
 	if spec.Kind == "design" {
 		return n.design(ctx, spec, rep, func(work, brief string, env map[string]string) (string, float64, bool, *store.RunResult) {
 			res, quotaReset, err := n.runEngine(ctx, eng, spec, work, brief, env, rep)
+			tokens, windows = res.Usage.TokenUsage, res.Usage.Windows
 			if res.QuotaHit {
-				r := store.RunResult{Outcome: "quota", Summary: res.Summary, CostUSD: res.Usage.CostUSD}
+				r := store.RunResult{Outcome: "quota", Quota: res.Quota, Summary: res.Summary, CostUSD: res.Usage.CostUSD}
 				if !res.ResetAt.IsZero() {
 					r.ResetAt = res.ResetAt.UnixMilli()
 				} else if !quotaReset.IsZero() {
@@ -126,12 +131,26 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) store.
 		return store.RunResult{}
 	}
 
+	conflicts, err := syncTarget(ctx, work, "origin/"+spec.Repo.Target, rep)
+	if err != nil {
+		return failed("合入最新的 %s 失败：%v", spec.Repo.Target, err)
+	}
+	if len(conflicts) > 0 {
+		// Both prompts: a resumed session gets only the resume prompt, a fresh one the brief.
+		cb := conflictBrief(spec.Repo.Target, conflicts)
+		spec.Brief += cb
+		if spec.Engine.ResumePrompt != "" {
+			spec.Engine.ResumePrompt += cb
+		}
+	}
+
 	rep.activity("开工")
 	res, quotaReset, runErr := n.runDev(ctx, eng, spec, work, rep)
+	tokens, windows = res.Usage.TokenUsage, res.Usage.Windows
 	sessionID, sessionCost := res.SessionID, res.SessionCostUSD
 
 	if res.QuotaHit {
-		r := store.RunResult{Outcome: "quota", Summary: res.Summary, CostUSD: res.Usage.CostUSD, SessionID: sessionID, SessionCost: sessionCost}
+		r := store.RunResult{Outcome: "quota", Quota: res.Quota, Summary: res.Summary, CostUSD: res.Usage.CostUSD, SessionID: sessionID, SessionCost: sessionCost}
 		if !res.ResetAt.IsZero() {
 			r.ResetAt = res.ResetAt.UnixMilli()
 		} else if !quotaReset.IsZero() {
@@ -151,7 +170,13 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) store.
 		return store.RunResult{}
 	}
 
-	// Keep whatever the agent left uncommitted, so nothing is lost between runs.
+	if left := unresolved(work, conflicts); len(left) > 0 {
+		git(ctx, work, "merge", "--abort")
+		return failed("合并冲突没有解决完，仍有冲突标记：%s", strings.Join(left, "、"))
+	}
+
+	// Keep whatever the agent left uncommitted, so nothing is lost between runs. With a merge of the
+	// target in progress this commit completes it, so the branch history records the target as merged.
 	rep.activity("提交改动")
 	if dirty, _ := git(ctx, work, "status", "--porcelain"); strings.TrimSpace(dirty) != "" {
 		msg := fmt.Sprintf("%s: %s", spec.TaskID, firstLine(res.Summary, "未提交的改动"))
@@ -300,6 +325,56 @@ func (n *Node) addWorktree(ctx context.Context, cache string, spec store.RunSpec
 		rep.log("新建工作目录 " + spec.RunID)
 	}
 	return work, nil
+}
+
+// syncTarget merges the latest target into a task branch that fell behind it, before the agent starts.
+// The agent's sandbox often cannot write the repository's git metadata, so it cannot rebase or merge
+// itself; done here, the branch history records the target as merged and integrate lands it cleanly.
+// A conflicting merge is left in progress for the agent to resolve; the conflicting files are returned.
+func syncTarget(ctx context.Context, work, target string, rep *reporter) ([]string, error) {
+	if _, err := git(ctx, work, "merge-base", "--is-ancestor", target, "HEAD"); err == nil {
+		return nil, nil
+	}
+	rep.activity("合入最新的 " + strings.TrimPrefix(target, "origin/"))
+	if _, err := git(ctx, work, "merge", "-q", "--no-edit", target); err != nil {
+		files := strings.Fields(gitOr(ctx, work, "diff", "--name-only", "--diff-filter=U"))
+		if len(files) == 0 {
+			git(ctx, work, "merge", "--abort")
+			return nil, err
+		}
+		rep.log("合入时有冲突，交给 bot 解决：" + strings.Join(files, "、"))
+		return files, nil
+	}
+	return nil, nil
+}
+
+func conflictBrief(target string, files []string) string {
+	return fmt.Sprintf(`
+## 先解决合并冲突
+工作区里已经把最新的 %s 合进了任务分支，下面这些文件有冲突标记（<<<<<<< / ======= / >>>>>>>）：
+- %s
+
+直接编辑这些文件解决冲突：保留 %s 上的改动，再把这个任务的改动接上去，删掉所有冲突标记。
+不要自己执行 git rebase、git merge、git reset 或在别处另建副本，结束后执行器会提交，完成这次合并。
+`, target, strings.Join(files, "\n- "), target)
+}
+
+// unresolved returns the files among the given ones that still contain conflict markers.
+func unresolved(work string, files []string) []string {
+	var left []string
+	for _, f := range files {
+		b, err := os.ReadFile(filepath.Join(work, f))
+		if err != nil {
+			continue // deleted: a valid resolution
+		}
+		for _, l := range strings.Split(string(b), "\n") {
+			if strings.HasPrefix(l, "<<<<<<< ") || strings.HasPrefix(l, ">>>>>>> ") {
+				left = append(left, f)
+				break
+			}
+		}
+	}
+	return left
 }
 
 func git(ctx context.Context, dir string, args ...string) (string, error) {
@@ -523,9 +598,18 @@ func (n *Node) runDev(ctx context.Context, eng engine.Engine, spec store.RunSpec
 	// Anything the failed attempt left in the directory stays: the fresh session sees it, and it is
 	// committed with the rest at the end.
 	rep.log("接着上次的会话失败（" + firstLine(why, "原因不明") + "），改开新会话")
-	cost := res.Usage.CostUSD
+	previous := res.Usage
 	res, quotaReset, err = n.runEngine(ctx, eng, fresh, work, spec.Brief, nil, rep)
-	res.Usage.CostUSD += cost
+	res.Usage.CostUSD += previous.CostUSD
+	res.Usage.InputTokens += previous.InputTokens
+	res.Usage.OutputTokens += previous.OutputTokens
+	res.Usage.CachedTokens += previous.CachedTokens
+	res.Usage.CacheWriteTokens += previous.CacheWriteTokens
+	// Both sessions must have reported for the sum to be a real count.
+	res.Usage.Known = res.Usage.Known && previous.Known
+	if len(res.Usage.Windows) == 0 {
+		res.Usage.Windows = previous.Windows
+	}
 	return res, quotaReset, err
 }
 
@@ -533,6 +617,7 @@ func (n *Node) runEngine(ctx context.Context, eng engine.Engine, spec store.RunS
 	events := make(chan engine.Event, 64)
 	var wg sync.WaitGroup
 	var quotaReset time.Time
+	var quotaText string
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -549,7 +634,7 @@ func (n *Node) runEngine(ctx context.Context, eng engine.Engine, spec store.RunS
 				}
 			case "quota":
 				quotaReset = e.ResetAt
-				rep.log("额度用尽")
+				quotaText = e.Text
 			}
 		}
 	}()
@@ -560,5 +645,13 @@ func (n *Node) runEngine(ctx context.Context, eng engine.Engine, spec store.RunS
 	}, events)
 	close(events)
 	wg.Wait()
+	if res.QuotaHit && quotaText != "" {
+		if res.Quota == nil {
+			res.Quota = &engine.QuotaReport{Source: "engine"}
+		}
+		if res.Quota.Raw == "" && res.Quota.RawEvent == "" {
+			res.Quota.Raw = quotaText
+		}
+	}
 	return res, quotaReset, err
 }

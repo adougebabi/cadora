@@ -96,6 +96,8 @@ export interface Task {
   kind: TaskKind
   title: string
   state: TaskState
+  runLimit?: number
+  execution?: { attempt: number; total: number; percent: number; trace: string }
   parkedReason?: string
   /** Why a queued task has not started yet ("马上开始" when it starts at the next poll). */
   waiting?: string
@@ -190,7 +192,7 @@ export interface Space {
   memory: string
   workBytes: number // disk used by run worktrees
   repoBytes: number // disk used by repository caches
-  engines: { name: string; state: 'ok' | 'limited' | 'missing'; until?: number; utilization?: number }[]
+  engines: { name: string; state: 'ok' | 'limited' | 'missing'; until?: number; limitReason?: string; limitReset?: boolean; utilization?: number }[]
   projects: string[]
   /** One entry per occupied slot. */
   running?: SlotRun[]
@@ -239,6 +241,27 @@ export interface ProviderSettings {
   hasKey: boolean
   /** The model PM is using now. */
   active: string
+  /** The helper model for chat summaries and failure explanations. */
+  assist: AssistSettings
+}
+
+/** The helper model (辅助模型). An empty url borrows PM's address and key; an empty model means PM's model does the work. */
+export interface AssistSettings {
+  url: string
+  model: string
+  priceIn: number
+  priceOut: number
+  hasKey: boolean
+  /** The helper model in use now; '' when PM's model does the work. */
+  active: string
+}
+
+export interface AssistInput {
+  url: string
+  key?: string
+  model: string
+  priceIn: number
+  priceOut: number
 }
 
 /** A change to the model settings. An empty key keeps the saved one; empty url and model go back to the mock. */
@@ -249,6 +272,8 @@ export interface ProviderInput {
   priceIn: number
   priceOut: number
   vision?: boolean
+  /** Changes the helper model too; absent leaves it as it is. */
+  assist?: AssistInput
 }
 
 /** An engine defined in the app: any coding CLI driven by one shell command. */
@@ -378,6 +403,7 @@ export interface TextMessage extends MessageBase {
   /** Who the message is addressed to: a bot id or 'pm'. Rendered as an @mention. */
   to?: string
   taskId?: string
+  retry?: { attempt: number; total: number; output: string; failure: string }
   /** Client-only optimistic delivery state for user messages; absent once confirmed by the server. */
   localStatus?: LocalSendStatus
   /** Client-only failure reason shown beside the retry button when localStatus is 'failed'. */
@@ -396,6 +422,8 @@ export interface DispatchMessage extends MessageBase {
   title: string
   note: string
   criteria: number
+  checklist?: string[]
+  failure?: string
   rework?: boolean
 }
 
@@ -409,6 +437,8 @@ export interface ProgressMessage extends MessageBase {
 
 export interface EventMessage extends MessageBase {
   kind: 'event'
+  developmentStart?: boolean
+  taskId?: string
   text: string
 }
 
@@ -551,4 +581,85 @@ export interface KnowledgeView {
   docs: KnowledgeDoc[]
   issues: { path: string; code: string; message: string }[]
   proposals: Proposal[]
+}
+
+// ---------- quota usage per bot and engine (T-76) ----------
+
+export type QuotaWindowKey = '5h' | '24h' | '7d'
+
+export interface QuotaWindowView {
+  key: QuotaWindowKey
+  label: string
+  start: number
+  end: number
+}
+
+/** Runs whose tokens the engine reported are summed; the others are counted apart, never as zero. */
+export interface TokenTotals {
+  runs: number
+  knownRuns: number
+  unknownRuns: number
+  input: number
+  output: number
+  cached: number
+  unknownReason?: string
+}
+
+export interface BotShare extends TokenTotals {
+  botId: string
+  name: string
+  projectId: string
+  deleted?: boolean
+}
+
+export interface QuotaWindowState {
+  name: string
+  /** 0..1; null when the engine named the window without a figure */
+  utilization: number | null
+  status?: string
+  resetAt?: number
+}
+
+/** One engine login on one space (the subscription account bots share). */
+export interface AccountQuota {
+  spaceId: string
+  spaceName: string
+  engine: string
+  account?: string
+  state: 'ok' | 'limited' | 'unknown'
+  reason?: string
+  windows: QuotaWindowState[]
+  checkedAt?: number
+  limitedUntil?: number
+  limitReason?: string
+  limitSource?: 'engine' | 'local'
+  total: TokenTotals
+  bots: BotShare[]
+}
+
+export interface LimitEvent {
+  runId: string
+  at: number
+  engine: string
+  spaceName: string
+  source: 'engine' | 'local'
+  kind: string
+  detail: string
+  raw: string
+  resetAt?: number
+}
+
+export interface BotQuota {
+  botId: string
+  engine: string
+  window: QuotaWindowView
+  usage: TokenTotals
+  accounts: AccountQuota[]
+  limits: LimitEvent[]
+  noQuota?: boolean
+}
+
+export interface ProjectQuota {
+  window: QuotaWindowView
+  accounts: AccountQuota[]
 }

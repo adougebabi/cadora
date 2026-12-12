@@ -89,9 +89,7 @@ func (a *Agent) DraftDoc(ctx context.Context, projectID string) (*store.Proposal
 		if err != nil {
 			return nil, &store.Error{Status: 502, Code: "MODEL", Message: "PM 没起草出来：" + draftFailure(err) + "。仓库和收件箱都没有改动，重试一次即可。"}
 		}
-		if res.Usage.PromptTokens+res.Usage.CompletionTokens > 0 {
-			a.Store.RecordPMUsage(projectID, int64(res.Usage.PromptTokens), int64(res.Usage.CompletionTokens), provider.Cost(a.Provider, res.Usage))
-		}
+		a.recordUsage(projectID, res.Usage)
 		m := res.Message
 		if len(m.ToolCalls) == 0 {
 			msgs = append(msgs, provider.Message{Role: "assistant", Content: m.Content},

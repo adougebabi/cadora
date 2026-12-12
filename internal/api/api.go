@@ -40,6 +40,9 @@ type Server struct {
 	OnUserMessage func(*model.Message)
 	// Provider is the model behind PM; the app's settings change it while the server runs (nil: the mock, fixed).
 	Provider *provider.Switch
+	// Assist is the helper model for summaries and failure explanations; it holds nil while none is set
+	// (PM's model is used then). Nil: not wired (tests).
+	Assist *provider.Switch
 	// DraftDoc asks PM to draft the project description as a knowledge proposal. Optional.
 	DraftDoc func(ctx context.Context, projectID string) (*store.Proposal, error)
 
@@ -104,6 +107,14 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 	})
 	a("GET /api/v1/projects/{p}/spend", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return s.Store.SpendToday(r.PathValue("p"))
+	})
+	// Quota usage per bot and engine (T-76). window: 5h (default), 24h or 7d. Reads time out on their own
+	// (504) and touch nothing the runs depend on.
+	a("GET /api/v1/projects/{p}/quota", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return s.Store.ProjectQuota(r.Context(), r.PathValue("p"), r.URL.Query().Get("window"))
+	})
+	a("GET /api/v1/bots/{id}/quota", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return s.Store.BotQuota(r.Context(), r.PathValue("id"), r.URL.Query().Get("window"))
 	})
 	// First-screen summary: spaces and slots, tasks, spend and budget, inbox in one parallel, briefly cached read.
 	s.overview = newOverviewCache(overviewTTL, s.overviewSources()...)

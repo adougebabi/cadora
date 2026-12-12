@@ -1,10 +1,11 @@
-import { useId, useMemo } from 'react'
+import { Crown } from 'lucide-react'
+import { useId, useMemo, type CSSProperties } from 'react'
 import { cn } from '@/lib/utils'
-import type { BotStatus, Role } from '@/lib/types'
+import type { Bot, BotStatus, Role } from '@/lib/types'
 
 /**
  * Generated, animated bot avatar. The seed decides shape, hue offset and face; the status decides the motion:
- * idle blinks, thinking looks around, working spins a ring, waiting breathes, stuck frowns, offline greys out.
+ * online bots breathe, idle blinks, thinking looks around, working spins a ring, offline rests.
  * Avatar colours are generated art, so they are computed here instead of coming from theme tokens
  * (allowed exception in docs/frontend-spec.md).
  */
@@ -87,9 +88,9 @@ export function BotAvatar({
       aria-label={label}
       aria-hidden={label ? undefined : true}
       className={cn('bot-avatar relative inline-block shrink-0', `mood-${mood}`, className)}
-      style={{ width: size, height: size }}
+      style={{ width: size, height: size, '--avatar-delay': `${-(seed % 17) * 0.31}s` } as CSSProperties}
     >
-      <svg viewBox="0 0 40 40" width={size} height={size} className="overflow-visible">
+      <svg viewBox="0 0 40 40" width={size} height={size} className="block size-full">
         <defs>
           <radialGradient id={`g${uid}`} cx="35%" cy="30%" r="75%">
             <stop offset="0" stopColor={c1} />
@@ -130,6 +131,25 @@ export function BotAvatar({
           </g>
         </g>
       </svg>
+      {role === 'pm' && <Crown aria-hidden className="avatar-crown" />}
+    </span>
+  )
+}
+
+export function MemberAvatar({ bot, size, label }: { bot: Bot; size: number; label?: string }) {
+  const mood = bot.role === 'pm' && bot.status === 'working' ? 'thinking' : bot.status
+  return <BotAvatar role={bot.role} {...bot.avatar} mood={mood} size={size} label={label} />
+}
+
+export function InboxAvatar({ size }: { size: number }) {
+  return <BotAvatar role="inbox" seed={9} shape="squircle" size={size} />
+}
+
+export function TeamAvatar({ team, size = 30 }: { team: Bot[]; size?: number }) {
+  const cell = team.length === 1 ? size : (size - 2) / 2
+  return (
+    <span className="inline-grid shrink-0 grid-cols-2 content-center gap-[2px]" style={{ width: size, height: size }}>
+      {team.slice(0, 4).map(bot => <MemberAvatar key={bot.id} bot={bot} size={cell} />)}
     </span>
   )
 }

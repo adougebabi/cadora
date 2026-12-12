@@ -33,6 +33,9 @@ func parseFile(t *testing.T, name string) (Result, []Event) {
 
 func TestClaudeStreamOK(t *testing.T) {
 	res, evs := parseFile(t, "claude-ok.jsonl")
+	if u := res.Usage; u.InputTokens != 21914 || u.CachedTokens != 12106 || u.CacheWriteTokens != 9806 || u.OutputTokens != 4 {
+		t.Fatalf("usage = %+v", u)
+	}
 	if !res.OK || res.QuotaHit || res.Summary != "ok" || res.Usage.CostUSD <= 0 || res.Usage.Utilization != 0.32 {
 		t.Fatalf("result = %+v", res)
 	}
@@ -175,5 +178,25 @@ printf '%s\n' '{"type":"thread.started","thread_id":"dev-session"}' '{"type":"tu
 	got, err = (Codex{}).Run(context.Background(), inv, nil)
 	if err != nil || !got.OK || got.SessionID != inv.SessionID {
 		t.Fatalf("resumed session: %+v %v", got, err)
+	}
+}
+
+func TestCodexCachedTokensAcrossTurns(t *testing.T) {
+	p := &codexParser{}
+	p.line(`{"type":"turn.completed","usage":{"input_tokens":120,"cached_input_tokens":80,"output_tokens":5}}`)
+	p.line(`{"type":"turn.completed","usage":{"input_tokens":90,"cached_input_tokens":60,"output_tokens":7}}`)
+	p.line(`{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":1}}`)
+	if u := p.res.Usage; u.InputTokens != 220 || u.CachedTokens != 140 || u.OutputTokens != 13 || u.CacheWriteTokens != 0 {
+		t.Fatalf("usage = %+v", u)
+	}
+}
+
+func TestQuotaUsesRejectedWindow(t *testing.T) {
+	p := claudeParser{events: make(chan Event, 4)}
+	p.line(`{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","unifiedWindows":{"five_hour":{"status":"allowed","utilization":0.99},"seven_day":{"status":"rejected","utilization":0.75,"resetsAt":1796903400}}}}`)
+	p.line(`{"type":"result","is_error":true,"api_error_status":429,"result":"raw error"}`)
+	q := p.res.Quota
+	if q == nil || q.Raw != "raw error" || q.Window != "seven_day" || q.Remaining == nil || *q.Remaining != 25 || p.res.ResetAt.Unix() != 1796903400 {
+		t.Fatalf("%+v", q)
 	}
 }

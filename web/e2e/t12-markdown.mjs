@@ -1,4 +1,4 @@
-// T-12 self-check: Markdown in chat bubbles. Usage: node e2e/t12-markdown.mjs <baseURL> <outDir>   (mock build)
+// T-12 self-check: Markdown in chat bubbles. Usage: node e2e/t12-markdown.mjs <baseURL> <outDir>   (VITE_DATA=mock pnpm dev)
 // Sends a message mixing headings, lists, bold, inline code, a long code block, a wide table and a raw <script>,
 // then checks rendering, overflow, that no script was inserted, links open in a new tab, and that a streaming
 // reply keeps its earlier blocks in place while new text arrives.
@@ -39,9 +39,7 @@ for (const [w, h, scheme] of [[375, 812, 'light'], [1280, 820, 'dark']]) {
   await page.goto(`${base}/#/p/cc/group`)
   await page.waitForTimeout(1200)
 
-  // Send the sample straight to a bot: the user bubble renders it, the bot streams a Markdown reply.
-  await page.getByRole('button', { name: '@ 某个 bot' }).click()
-  await page.getByRole('list', { name: '选择要 @ 的 bot' }).getByRole('button').first().click()
+  // Send normally. Seed the streaming reply separately through the dev server's mock API.
   await page.getByRole('textbox').fill(sample)
   await page.getByRole('button', { name: '发送' }).click()
   await page.waitForTimeout(900)
@@ -77,6 +75,10 @@ for (const [w, h, scheme] of [[375, 812, 'light'], [1280, 820, 'dark']]) {
   await userBubble.screenshot({ path: `${out}/t12-${w}-${scheme}-bubble.png` })
 
   // C4: while the bot reply streams, the first block node is reused (no remount) and its top doesn't move.
+  await page.evaluate(async () => {
+    const { api } = await import('/src/mock/api.ts')
+    await api.send('group:cc', '请补充复现步骤', 'cc-dev-2')
+  })
   const reply = log.locator('li').filter({ hasText: '收到，按你说的调整' }).last()
   await reply.waitFor({ timeout: 6000 })
   const first = reply.locator('p').first()

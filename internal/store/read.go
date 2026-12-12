@@ -194,6 +194,7 @@ func (s *Store) Task(id string) (*model.Task, error) {
 	}
 	t.SkipDesign = designGate(&t, related)
 	t.Waiting = s.waitReasons(t.ProjectID)[t.ID]
+	s.refreshSuspension(&t)
 	return &t, nil
 }
 
@@ -312,13 +313,13 @@ func (s *Store) Spaces() ([]model.Space, error) {
 		if err := s.db.QueryRow("SELECT COUNT(*) FROM runs WHERE space_id=? AND state='running'", sp.ID).Scan(&sp.SlotsUsed); err != nil {
 			return nil, err
 		}
-		er, err := s.db.Query("SELECT engine,state,limited_until,utilization FROM engine_accounts WHERE space_id=? ORDER BY rowid", sp.ID)
+		er, err := s.db.Query("SELECT engine,state,limited_until,utilization,limit_reason,limit_reset FROM engine_accounts WHERE space_id=? ORDER BY rowid", sp.ID)
 		if err != nil {
 			return nil, err
 		}
 		for er.Next() {
 			var e model.EngineState
-			if err := er.Scan(&e.Name, &e.State, &e.Until, &e.Utilization); err != nil {
+			if err := er.Scan(&e.Name, &e.State, &e.Until, &e.Utilization, &e.LimitReason, &e.LimitReset); err != nil {
 				er.Close()
 				return nil, err
 			}
@@ -604,19 +605,21 @@ func (s *Store) Inbox() ([]model.InboxItem, error) {
 		add(it)
 	}
 
-	er, err := s.db.Query(`SELECT e.space_id, s.name, e.engine, e.limited_until FROM engine_accounts e JOIN spaces s ON s.id=e.space_id WHERE e.state='limited'`)
+	er, err := s.db.Query(`SELECT e.space_id, s.name, e.engine, e.limited_until,e.limit_reason,e.limit_reset FROM engine_accounts e JOIN spaces s ON s.id=e.space_id WHERE e.state='limited' AND e.limit_source!='quick_failure'`)
 	if err != nil {
 		return nil, err
 	}
 	for er.Next() {
 		var spaceID, spaceName, engine string
 		var until int64
-		er.Scan(&spaceID, &spaceName, &engine, &until)
-		detail := "受影响的任务已挂起，额度恢复后自动续跑"
-		if until > 0 {
-			detail = fmt.Sprintf("受影响的任务已挂起，%s 后自动续跑；也可以改派给别的引擎", s.clock(until))
+		var reason string
+		var reset bool
+		if err := er.Scan(&spaceID, &spaceName, &engine, &until, &reason, &reset); err != nil {
+			er.Close()
+			return nil, err
 		}
-		add(model.InboxItem{ID: "quota:" + spaceID + ":" + engine, Kind: "quota", Title: spaceName + " 上 " + engine + " 额度用尽", Detail: detail, At: s.now(),
+		detail := s.limitHint(reason, until, reset)
+		add(model.InboxItem{ID: "quota:" + spaceID + ":" + engine, Kind: "quota", Title: spaceName + " 上 " + engine + " 受限", Detail: detail, At: s.now(),
 			Actions: []model.Action{{ID: "reassign", Label: "改派"}, {ID: "ok", Label: "等它恢复", Primary: true}}})
 	}
 	er.Close()

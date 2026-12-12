@@ -79,8 +79,17 @@ var schemaV21 string
 //go:embed schema_v22.sql
 var schemaV22 string
 
+//go:embed schema_v23.sql
+var schemaV23 string
+
+//go:embed schema_v24.sql
+var schemaV24 string
+
+//go:embed schema_v25.sql
+var schemaV25 string
+
 // migrations[i] moves the schema from version i to i+1.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25}
 
 // Store is the control plane's database. Writes are serialised; every successful write calls OnChange.
 type Store struct {
@@ -93,7 +102,7 @@ type Store struct {
 	DataDir string
 	// ExplainFailure turns a verification failure report into one or two plain sentences (the model).
 	// Optional; it never decides whether verification passed.
-	ExplainFailure func(report string) string
+	ExplainFailure func(projectID, report string) string
 }
 
 // Error is a request-level failure with an HTTP-like status.

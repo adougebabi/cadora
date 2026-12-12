@@ -42,6 +42,9 @@ func (c Codex) Run(ctx context.Context, inv Invocation, events chan<- Event) (Re
 			return p.res, ctx.Err()
 		}
 		if quotaText(tail.String()) {
+			if p.res.Quota == nil {
+				p.res.Quota = &QuotaReport{Source: "text", Raw: tail.String()}
+			}
 			p.res.QuotaHit = true
 		}
 		if p.res.QuotaHit {
@@ -94,6 +97,7 @@ func (p *codexParser) line(raw string) {
 		} `json:"item"`
 		Usage struct {
 			InputTokens  int64 `json:"input_tokens"`
+			CachedTokens int64 `json:"cached_input_tokens"`
 			OutputTokens int64 `json:"output_tokens"`
 		} `json:"usage"`
 		Message string `json:"message"`
@@ -126,7 +130,9 @@ func (p *codexParser) line(raw string) {
 		}
 	case "turn.completed":
 		p.res.Usage.InputTokens += l.Usage.InputTokens
+		p.res.Usage.CachedTokens += l.Usage.CachedTokens
 		p.res.Usage.OutputTokens += l.Usage.OutputTokens
+		p.res.Usage.Known = true
 		u := p.res.Usage
 		send(p.events, Event{Kind: "usage", Usage: &u})
 	case "turn.failed", "error":
@@ -134,7 +140,8 @@ func (p *codexParser) line(raw string) {
 		p.failed = true
 		if quotaText(msg) {
 			p.res.QuotaHit = true
-			send(p.events, Event{Kind: "quota", Text: "额度用尽"})
+			p.res.Quota = &QuotaReport{Source: "text", Raw: msg}
+			send(p.events, Event{Kind: "quota", Text: msg})
 		}
 		send(p.events, Event{Kind: "log", Text: "错误：" + msg})
 		if p.res.Summary == "" {

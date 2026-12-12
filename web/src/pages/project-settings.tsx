@@ -9,10 +9,10 @@ import { Switch } from '@/components/ui/switch'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { EmptyState, ErrorState, PageHeader, Pill, QueryView, Section, Segmented, StatusDot } from '@/components/common'
-import { BotAvatar } from '@/components/bot/avatar'
+import { MemberAvatar } from '@/components/bot/avatar'
+import { ProjectQuotaSection } from '@/components/quota'
 import { AddBotSheet } from '@/components/bot/add-bot'
 import { DeleteBotDialog, Note, useBotWork, useDeleteFlow } from '@/components/bot/delete-bot'
-import { moodOf } from '@/components/chat'
 import { useUi } from '@/store/ui'
 import { useBranches, useDocsCheck, useProject, useSaveSettings, useSetTargetBranch, useSpaces, useSpend, useTasks, useTeam, useUpdateBot } from '@/lib/queries'
 import { cn } from '@/lib/utils'
@@ -179,6 +179,7 @@ function SettingsBody({ project }: { project: Project }) {
       </Section>
 
       <BudgetSection project={project} onSave={set} />
+      <ProjectQuotaSection projectId={project.id} />
     </div>
   )
 }
@@ -294,7 +295,7 @@ function BotRow({ bot, spaceName }: { bot: Bot; spaceName: (id: string) => strin
   return (
     <li className="flex min-h-14 items-center gap-2 py-1.5 pr-1 pl-3">
       <button onClick={() => openBot(bot.id)} className="flex min-w-0 flex-1 items-center gap-3 py-1 text-left">
-        <BotAvatar role={bot.role} seed={bot.avatar.seed} shape={bot.avatar.shape} mood={moodOf(bot)} size={36} />
+        <MemberAvatar bot={bot} size={36} />
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline gap-1.5 text-[15px]">
             {bot.name}

@@ -54,7 +54,7 @@ try {
     await chip('技术债').click()
     await expect(card('T-23')).toBeVisible()
     await expect(card('T-28')).toHaveCount(0)
-    await chip('全部').click()
+    await chip('全部标签').click()
     await expect(card('T-26')).toBeVisible()
 
     // C2 / C4 (C-01, C-02, C-12, U-70, U-73): edit all labels, validate, persist, clear.
@@ -94,8 +94,8 @@ try {
     await expect(labels.getByRole('list')).toHaveCount(0)
     await page.goBack()
     await expect(chip('2026')).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.getByRole('status').filter({ hasText: '没有带「2026」标签的任务' })).toBeVisible()
-    await chip('全部').click()
+    await expect(board.getByRole('heading', { name: '没有匹配的任务' }).first()).toBeVisible()
+    await chip('全部标签').click()
     await expect(card('T-28')).toBeVisible()
     await expect(cardLabels('T-28')).toHaveCount(0)
     expect(errors).toEqual([])

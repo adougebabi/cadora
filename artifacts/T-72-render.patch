@@ -1,0 +1,169 @@
+From bb729dc96abe56b57d26b1226ed71deada22adf8 Mon Sep 17 00:00:00 2001
+From: Cadora bot <cadora-bot@localhost>
+Date: Sat, 12 Dec 2026 03:27:54 +0000
+Subject: [PATCH] =?UTF-8?q?T-72=20=E5=A4=8D=E7=94=A8=E4=BB=BB=E5=8A=A1?=
+ =?UTF-8?q?=E8=AF=A6=E6=83=85=E9=A1=B5=E9=A2=84=E6=B8=B2=E6=9F=93=E5=AE=8C?=
+ =?UTF-8?q?=E6=95=B4=E6=93=8D=E4=BD=9C=E6=A0=8F=E3=80=81=E9=AA=8C=E6=94=B6?=
+ =?UTF-8?q?=E6=A0=87=E5=87=86=E5=92=8C=E6=89=A7=E8=A1=8C=E6=97=A5=E5=BF=97?=
+ =?UTF-8?q?=E5=B9=B6=E6=A3=80=E6=9F=A5=E5=8E=9F=E5=A7=8B=E5=93=8D=E5=BA=94?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ web/e2e/t72-detail.mjs         | 11 ++++++-
+ web/src/pages/task-preview.tsx | 38 +++++++++++++++++++++++
+ web/vite.task-details.ts       | 55 ++++++++++++++++------------------
+ 3 files changed, 74 insertions(+), 30 deletions(-)
+ create mode 100644 web/src/pages/task-preview.tsx
+
+diff --git a/web/e2e/t72-detail.mjs b/web/e2e/t72-detail.mjs
+index 1f9dd289..86cc55bf 100644
+--- a/web/e2e/t72-detail.mjs
++++ b/web/e2e/t72-detail.mjs
+@@ -13,7 +13,14 @@ const html = process.env.BASE_URL
+       return response.text()
+     })
+   : await readFile(join(dist, detailPath + '.html'), 'utf8')
+-for (const label of ['任务列表', '设计方案', '待验证']) expect(html).toContain(label)
++const requiredLabels = [
++  '任务列表', 'T-70', '重新指派', '暂停运行', '查看 Trace 日志', '更多操作',
++  '设计方案', '判断依据', '涉及组件', '修改范围', '验收标准', '自动生成',
++  '运行记录', '执行日志', '暂无运行记录', '执行智能体', '代码上下文', '参考附件',
++]
++for (const label of requiredLabels) expect(html, `GET ${detailPath} 缺少「${label}」`).toContain(label)
++expect(html.match(/待验证/g)).toHaveLength(6)
++expect(html.match(/type="checkbox"/g)).toHaveLength(6)
+ 
+ const browser = await chromium.launch()
+ try {
+@@ -30,6 +37,8 @@ try {
+       })
+       await page.goto('http://cadora.test' + detailPath)
+       await expect(page).toHaveURL('http://cadora.test/#/p/cadora/task/T-70')
++      // Wait for the interactive route to replace the server-rendered task.
++      await expect(page.locator('#root > main')).toHaveCount(0)
+       await expect(page.getByRole('button', { name: '重新指派' })).toBeVisible()
+       await expect(page.getByRole('checkbox')).toHaveCount(6)
+       await expect(page.getByText('待验证', { exact: true })).toHaveCount(6)
+diff --git a/web/src/pages/task-preview.tsx b/web/src/pages/task-preview.tsx
+new file mode 100644
+index 00000000..a313f6ce
+--- /dev/null
++++ b/web/src/pages/task-preview.tsx
+@@ -0,0 +1,38 @@
++import { renderToStaticMarkup } from 'react-dom/server'
++import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
++import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router'
++import { api } from '@/mock/api'
++import type { Task } from '@/lib/types'
++import '@/i18n'
++import TaskPage from './task'
++
++// Build-time only. Use the same page and query keys as the interactive detail route.
++export async function renderTask(task: Task) {
++  const { projectId, id, prototypeId } = task
++  const client = new QueryClient()
++  await Promise.all([
++    client.fetchQuery({ queryKey: ['task', id], queryFn: () => api.task(id) }),
++    client.fetchQuery({ queryKey: ['project', projectId], queryFn: () => api.project(projectId) }),
++    client.fetchQuery({ queryKey: ['tasks', projectId], queryFn: () => api.tasks(projectId) }),
++    client.fetchQuery({ queryKey: ['bots', projectId], queryFn: () => api.bots(projectId) }),
++    client.fetchQuery({ queryKey: ['runs', id], queryFn: () => api.runs(id) }),
++    client.fetchQuery({ queryKey: ['spaces'], queryFn: api.spaces }),
++    client.fetchQuery({ queryKey: ['verification', id], queryFn: () => api.verification(id) }),
++    prototypeId && client.fetchQuery({ queryKey: ['prototypeInfo', prototypeId], queryFn: () => api.prototypeInfo(prototypeId) }),
++  ])
++
++  const history = createMemoryHistory({ initialEntries: [`/p/${projectId}/task/${id}`] })
++  history.createHref = path => '#' + path
++  const root = createRootRoute()
++  const detail = createRoute({ getParentRoute: () => root, path: '/p/$pid/task/$tid', component: TaskPage })
++  const router = createRouter({
++    routeTree: root.addChildren([detail]),
++    history,
++  })
++  await router.load()
++  return renderToStaticMarkup(
++    <QueryClientProvider client={client}>
++      <main><RouterProvider router={router} /></main>
++    </QueryClientProvider>,
++  )
++}
+diff --git a/web/vite.task-details.ts b/web/vite.task-details.ts
+index cd41abd2..6d26f936 100644
+--- a/web/vite.task-details.ts
++++ b/web/vite.task-details.ts
+@@ -1,43 +1,40 @@
+-import { createElement as h } from 'react'
+-import { renderToStaticMarkup } from 'react-dom/server'
+-import type { Plugin } from 'vite'
++import { createServer, type Plugin } from 'vite'
+ import type { Task } from './src/lib/types.ts'
+ import { tasks } from './src/mock/data.ts'
+ import { detailTasks } from './src/mock/task-detail.ts'
+ 
+-const status = { pass: '通过', fail: '失败', error: '出错', baseline_fail: '基线失败', skip: '跳过', suggested: '建议通过' }
+-
+-// Give static preview links a readable task summary before the interactive app loads.
+-function summary(task: Task, project: string) {
+-  return renderToStaticMarkup(h('main', { className: 'mx-auto max-w-3xl space-y-4 p-4' },
+-    h('nav', null, h('a', { href: `#/p/${project}/group?tab=board` }, '← 任务列表'), ' / ', task.id),
+-    h('h1', { className: 'text-xl font-semibold' }, task.title),
+-    h('h2', { className: 'font-semibold' }, '设计方案 & 判断依据'),
+-    h('p', null, task.designReason || task.summary || '—'),
+-    h('h2', { className: 'font-semibold' }, '验收标准'),
+-    task.criteria.length ? h('ol', { className: 'space-y-3' }, task.criteria.map(c =>
+-      h('li', { key: c.id }, h('strong', null, c.id), ' ', c.text, ' · ', c.status ? status[c.status] : '待验证'),
+-    )) : h('p', null, '还没有验收标准'),
+-  ))
+-}
+-
+ export function taskDetails(): Plugin {
+   return {
+     name: 'task-detail-preview',
+     apply: 'build',
+     enforce: 'post',
+-    generateBundle(_, bundle) {
++    async generateBundle(_, bundle) {
+       const index = bundle['index.html']
+       if (index?.type !== 'asset') this.error('找不到预览入口 index.html')
+-      for (const task of [...tasks, ...detailTasks]) {
+-        const project = encodeURIComponent(task.projectId)
+-        const id = encodeURIComponent(task.id)
+-        // Restore the canonical hash URL before loading relative assets, including on mounted sites.
+-        const entry = `<base href="../"><script>history.replaceState(null, '', new URL("#/p/${project}/task/${id}", document.baseURI));document.querySelector('base').remove()</script>`
+-        const html = String(index.source)
+-          .replace('<head>', `<head>${entry}`)
+-          .replace('<div id="root"></div>', () => `<div id="root">${summary(task, project)}</div>`)
+-        this.emitFile({ type: 'asset', fileName: `tasks/${id}.html`, source: html })
++      const renderer = await createServer({
++        configFile: false,
++        resolve: { alias: this.environment.config.resolve.alias },
++        server: { middlewareMode: true, hmr: false, ws: false, watch: null },
++        optimizeDeps: { noDiscovery: true },
++      })
++      try {
++        const { renderTask } = await renderer.ssrLoadModule('/src/pages/task-preview.tsx') as {
++          renderTask: (task: Task) => Promise<string>
++        }
++        const previews = [...tasks, ...detailTasks]
++        const pages = await Promise.all(previews.map(renderTask))
++        for (const [i, task] of previews.entries()) {
++          const project = encodeURIComponent(task.projectId)
++          const id = encodeURIComponent(task.id)
++          // Restore the canonical hash URL before loading relative assets, including on mounted sites.
++          const entry = `<base href="../"><script>history.replaceState(null, '', new URL("#/p/${project}/task/${id}", document.baseURI));document.querySelector('base').remove()</script>`
++          const html = String(index.source)
++            .replace('<head>', `<head>${entry}`)
++            .replace('<div id="root"></div>', () => `<div id="root">${pages[i]}</div>`)
++          this.emitFile({ type: 'asset', fileName: `tasks/${id}.html`, source: html })
++        }
++      } finally {
++        await renderer.close()
+       }
+     },
+   }
+-- 
+2.43.0
+

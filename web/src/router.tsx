@@ -3,11 +3,7 @@ import { AppShell } from '@/components/layout'
 
 // Hash history: the demo is served as static files, so deep links must not need server rewrites.
 const rootRoute = createRootRoute({
-  component: () => (
-    <AppShell>
-      <Outlet />
-    </AppShell>
-  ),
+  component: () => <AppShell><Outlet /></AppShell>,
 })
 
 const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', component: lazyRouteComponent(() => import('@/pages/home')) })

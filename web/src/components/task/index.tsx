@@ -12,12 +12,16 @@ import {
   CircleCheck,
   Clock,
   Diamond,
+  Eye,
+  EyeOff,
   GitBranch,
   CheckCircle2,
   GitMerge,
   GripVertical,
   Inbox,
-  Info,
+  Zap,
+  Search,
+  Tag,
   ListOrdered,
   ListTree,
   Lock,
@@ -45,23 +49,24 @@ import {
   subtasksByParent,
   type BoardLaneKey,
 } from '@/lib/queue'
-import { useMoveTask } from '@/lib/queries'
+import { Input } from '@/components/ui/input'
+import { TraceButton } from './trace'
+import { useMoveTask, useTaskAction } from '@/lib/queries'
 import type { Bot, Criterion, Task } from '@/lib/types'
 
 const LANE_META: Record<BoardLaneKey, { icon: LucideIcon; iconClass: string; skeletonCount: number }> = {
-  todo: { icon: ListOrdered, iconClass: 'text-primary', skeletonCount: 3 },
+  todo: { icon: ListOrdered, iconClass: 'text-warning', skeletonCount: 3 },
   design: { icon: PenTool, iconClass: 'text-info', skeletonCount: 1 },
   doing: { icon: PlayCircle, iconClass: 'text-info', skeletonCount: 2 },
   merge: { icon: GitMerge, iconClass: 'text-muted-foreground', skeletonCount: 2 },
   done: { icon: CheckCircle2, iconClass: 'text-success', skeletonCount: 1 },
 }
 
-/** Columns sit side by side and scroll horizontally on narrow screens; wide containers fit all five. */
-const BOARD_ROW =
-  'flex snap-x snap-mandatory scroll-px-4 items-stretch gap-3 overflow-x-auto overscroll-x-contain px-4 pb-3 sm:scroll-px-6 sm:px-6 @[76rem]:snap-none @[76rem]:gap-4'
-const BOARD_LANE =
-  'flex w-[min(19rem,calc(100cqw-3.5rem))] shrink-0 snap-start flex-col gap-2 rounded-[calc(var(--radius)+0.75rem)] bg-muted p-3 min-h-[24rem] @[76rem]:w-auto @[76rem]:min-w-0 @[76rem]:flex-1 @[76rem]:basis-0'
-const BOARD_WRAP = '@container mx-auto w-full max-w-[96rem] space-y-5 py-5'
+const activeLanes = BOARD_LANES.filter(l => l.key !== 'done')
+const BOARD_ROW = 'grid flex-1 grid-cols-1 gap-2.5 p-3 @min-[36rem]:grid-cols-2 @min-[56rem]:grid-cols-4'
+const BOARD_ROW_WITH_DONE = 'grid flex-1 grid-cols-1 gap-2.5 overflow-x-auto overscroll-x-contain p-3 @min-[36rem]:grid-cols-2 @min-[56rem]:grid-cols-[repeat(5,minmax(12rem,1fr))]'
+const BOARD_LANE = 'flex min-w-0 flex-col gap-1.5 rounded-lg border bg-muted/50 p-2 dark:bg-card/80'
+const BOARD_WRAP = '@container flex min-h-full w-full flex-col'
 
 const TOUCH_HOLD_MS = 350
 const TOUCH_CANCEL_DIST = 8
@@ -266,39 +271,73 @@ function SubtaskFold({ parent, subtasks }: { parent: Task; subtasks: Task[] }) {
   )
 }
 
+const filters = [
+  { label: '全部', matches: (task: Task) => task.state !== 'done', icon: null, tone: '' },
+  { label: '需人工介入', matches: (task: Task) => ['parked', 'paused', 'awaiting_approval'].includes(task.state), icon: AlertTriangle, tone: 'text-warning' },
+  { label: '运行中', matches: (task: Task) => ['contracting', 'developing', 'verifying', 'integrating'].includes(task.state), icon: Zap, tone: 'text-info' },
+  { label: '已合并', matches: (task: Task) => task.state === 'done', icon: Check, tone: 'text-success' },
+]
+
 function BoardHeader({
-  countText,
   headerAction,
-  filter,
+  tasks = [],
+  filter = 0,
+  onFilter,
+  query = '',
+  onQuery,
+  doneCount = 0,
+  showDone = false,
+  onToggleDone,
+  labelFilter,
 }: {
-  countText?: string
   headerAction?: ReactNode
-  filter?: ReactNode
+  tasks?: Task[]
+  filter?: number
+  onFilter?: (value: number) => void
+  query?: string
+  onQuery?: (value: string) => void
+  doneCount?: number
+  showDone?: boolean
+  onToggleDone?: () => void
+  labelFilter?: ReactNode
 }) {
   const { t } = useTranslation()
   return (
-    <div className="space-y-4 px-4 sm:px-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-          <h2 className="text-[20px] leading-[1.3] font-semibold tracking-[-0.025em] text-balance">
-            {t('board.title')}
-          </h2>
-          {countText && (
-            <span className="text-[13px] text-muted-foreground tabular-nums" data-testid="board-total">
-              {countText}
-            </span>
-          )}
-        </div>
-        {headerAction && <div className="flex shrink-0 flex-wrap items-center gap-2">{headerAction}</div>}
+    <div className="flex flex-wrap items-center gap-2 border-b bg-toolbar px-2 py-2.5 @sm:px-5">
+      <div role="group" aria-label="筛选任务" className="flex flex-wrap gap-1 sm:gap-1.5">
+        {filters.map(({ label, matches, icon: Icon, tone }, i) => (
+          <button key={label} type="button" className="filter-chip" aria-pressed={filter === i} disabled={!onFilter} onClick={() => onFilter?.(i)}>
+            {Icon && <Icon className={cn('size-3.5', tone)} aria-hidden />}{label} ({tasks.filter(matches).length})
+          </button>
+        ))}
       </div>
-      {filter}
-      <div className="board-tint flex items-start gap-2 rounded-[var(--radius)] px-4 py-3 text-[13px] text-muted-foreground">
-        <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
-        <p className="min-w-0 text-pretty">
-          <strong className="font-semibold text-foreground">{t('board.guideLead')}</strong>
-          {' · '}
-          {t('board.guideText')}
-        </p>
+      {labelFilter}
+      <label className="relative flex min-w-0 flex-[1_1_12rem] items-center">
+        <Search className="pointer-events-none absolute start-2.5 size-4 text-muted-foreground" aria-hidden />
+        <Input id="board-search" aria-label="筛选任务、负责人或标签" type="search" className="ps-8 text-sm [@media(pointer:coarse)]:h-11" placeholder="筛选任务、负责人或标签…" value={query} disabled={!onQuery} onChange={e => onQuery?.(e.target.value)} />
+      </label>
+      <div className="flex w-full flex-wrap items-center justify-between gap-1.5 @sm:ms-auto @sm:w-auto @sm:justify-end @sm:gap-2">
+        {headerAction}
+        <Button
+          type="button"
+          variant="outline"
+          data-testid="toggle-done-lane"
+          aria-expanded={showDone}
+          aria-controls={showDone ? 'lane-done-section' : undefined}
+          aria-label={t(showDone ? 'board.doneToggleCollapseAria' : 'board.doneToggleExpandAria', { count: doneCount })}
+          disabled={!onToggleDone}
+          onClick={onToggleDone}
+          className={cn(
+            'h-8 gap-1.5 px-2.5 text-sm font-medium tabular-nums [@media(pointer:coarse)]:h-11',
+            showDone
+              ? 'border-input bg-accent text-foreground hover:bg-accent/90 dark:bg-accent'
+              : 'text-muted-foreground',
+          )}
+        >
+          {showDone ? <Eye className="size-3.5 shrink-0" aria-hidden /> : <EyeOff className="size-3.5 shrink-0" aria-hidden />}
+          <span>{t('board.doneToggle', { count: doneCount })}</span>
+          <ChevronDown className={cn('size-3.5 shrink-0 transition-transform motion-reduce:transition-none', showDone && 'rotate-180')} aria-hidden />
+        </Button>
       </div>
     </div>
   )
@@ -328,7 +367,7 @@ function LaneHeader({
           <span
             data-testid={`lane-count-${laneKey}`}
             aria-label={t('board.laneCount', { count })}
-            className="inline-grid min-w-6 place-items-center rounded-full bg-card px-1.5 text-xs text-muted-foreground tabular-nums"
+            className="inline-grid h-5 min-w-5 place-items-center rounded-full border bg-muted px-1.5 text-xs text-muted-foreground tabular-nums"
           >
             {count}
           </span>
@@ -352,7 +391,7 @@ export function TaskBoardSkeleton({ headerAction }: { headerAction?: ReactNode }
     <div className={BOARD_WRAP} aria-busy="true">
       <BoardHeader headerAction={headerAction} />
       <div className={BOARD_ROW} aria-label={t('board.ariaLabel')}>
-        {BOARD_LANES.map((lane) => (
+        {activeLanes.map((lane) => (
           <section
             key={lane.key}
             data-lane={lane.key}
@@ -391,7 +430,7 @@ export function TaskBoardError({ onRetry, headerAction }: { onRetry: () => void;
     <div className={BOARD_WRAP} role="alert">
       <BoardHeader headerAction={headerAction} />
       <div className={BOARD_ROW} aria-label={t('board.ariaLabel')}>
-        {BOARD_LANES.map((lane) => {
+        {activeLanes.map((lane) => {
           const laneTitle = t(`board.${lane.key}`)
           return (
             <section
@@ -401,7 +440,7 @@ export function TaskBoardError({ onRetry, headerAction }: { onRetry: () => void;
               className={BOARD_LANE}
             >
               <LaneHeader laneKey={lane.key} sortable={lane.sortable} />
-              <div className="grid min-h-36 content-start justify-items-start gap-2 rounded-[var(--radius)] border bg-card p-4">
+              <div className="grid content-start justify-items-start gap-2 px-2 py-3">
                 <span className="grid size-8 place-items-center text-destructive" aria-hidden>
                   <AlertTriangle className="size-5" />
                 </span>
@@ -455,17 +494,42 @@ export function TaskBoard({
   const [dragView, setDragView] = useState<DragViewState | null>(null)
   const [announcement, setAnnouncement] = useState('')
 
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState(0)
+  const [showDone, setShowDone] = useState(false)
   const labels = useMemo(() => distinctLabels(tasks.flatMap((task) => task.labels ?? [])), [tasks])
-  const visible = useMemo(
+  // The label filter narrows everything below it, so the status chips count only tasks with that label.
+  const labeled = useMemo(
     () => label ? tasks.filter((task) => task.labels?.some((item) => labelKey(item) === labelKey(label))) : tasks,
     [label, tasks],
   )
-  const lanesMap = useMemo(
-    () => Object.fromEntries(BOARD_LANES.map((l) => [l.key, laneTasks(visible, l.key)])) as Record<BoardLaneKey, Task[]>,
-    [visible],
+  const topLevel = useMemo(() => BOARD_LANES.flatMap(l => laneTasks(labeled, l.key)), [labeled])
+  const doneAll = useMemo(() => laneTasks(labeled, 'done'), [labeled])
+  const matchesQuery = useCallback((task: Task) => {
+    const term = query.trim().toLowerCase()
+    if (!term) return true
+    const assignee = bots.find(b => b.id === task.botId)
+    const labels = [task.id, task.title, assignee?.name, ...task.flags, ...(task.labels ?? []), t(`board.priority.${normalizePriority(task.priority)}`), t(`board.difficulty.${normalizeSize(task.size)}`)]
+    return labels.join(' ').toLowerCase().includes(term)
+  }, [bots, query, t])
+  const filtered = useMemo(
+    () => topLevel.filter(task => filters[filter].matches(task) && matchesQuery(task)),
+    [topLevel, filter, matchesQuery],
   )
-  const subtasks = useMemo(() => subtasksByParent(visible), [visible])
-  const hasMatches = BOARD_LANES.some(({ key }) => lanesMap[key].length > 0)
+  const doneFiltered = useMemo(
+    () => doneAll.filter(task => (filter === 0 || filter === 3 || filters[filter].matches(task)) && matchesQuery(task)),
+    [doneAll, filter, matchesQuery],
+  )
+  const lanesMap = useMemo(
+    () => Object.fromEntries(BOARD_LANES.map((l) => {
+      if (l.key === 'done') return [l.key, doneFiltered]
+      if (l.key === 'merge' && filter === 3 && !showDone) return [l.key, filtered]
+      return [l.key, laneTasks(filtered, l.key)]
+    })) as Record<BoardLaneKey, Task[]>,
+    [doneFiltered, filtered, filter, showDone],
+  )
+  const displayedLanes = showDone ? BOARD_LANES : activeLanes
+  const subtasks = useMemo(() => subtasksByParent(labeled), [labeled])
   const activeCount = BOARD_LANES.reduce((n, l) => (l.key === 'done' ? n : n + lanesMap[l.key].length), 0)
   const tasksRef = useRef(tasks)
   const lanesRef = useRef(lanesMap)
@@ -917,30 +981,31 @@ export function TaskBoard({
   return (
     <div className={BOARD_WRAP} ref={boardRef}>
       <BoardHeader
-        countText={t('board.total', { count: activeCount })}
+        tasks={topLevel}
+        filter={filter}
+        query={query}
+        onQuery={setQuery}
+        onFilter={setFilter}
         headerAction={headerAction}
-        filter={onLabelChange && (labels.length > 0 || label) && (
-          <div className="grid gap-1">
-            <h3 className="text-[13px] font-medium">{t('labels.filter')}</h3>
-            <div role="group" aria-label={t('labels.filter')} className="flex flex-wrap gap-1.5">
-              {[undefined, ...distinctLabels(label ? [...labels, label] : labels)].map((choice) => {
-                const selected = labelKey(choice ?? '') === labelKey(label ?? '')
-                return (
-                  <Button
-                    key={choice ?? ''}
-                    type="button"
-                    size="touch"
-                    variant={selected ? 'secondary' : 'ghost'}
-                    aria-pressed={selected}
-                    className={cn('h-auto min-h-11 min-w-11 max-w-full rounded-full px-2.5 py-1 text-[13px] whitespace-normal [overflow-wrap:anywhere]', selected && 'underline underline-offset-4')}
-                    onClick={() => onLabelChange(choice)}
-                  >
-                    {choice ?? t('labels.all')}
-                  </Button>
-                )
-              })}
-            </div>
-            {label && !hasMatches && <p role="status" className="text-[13px] text-muted-foreground">{t('labels.noMatches', { label })}</p>}
+        doneCount={doneAll.length}
+        showDone={showDone}
+        onToggleDone={() => setShowDone(v => !v)}
+        labelFilter={onLabelChange && (labels.length > 0 || label) && (
+          <div role="group" aria-label={t('labels.filter')} className="flex flex-wrap gap-1 sm:gap-1.5">
+            {[undefined, ...distinctLabels(label ? [...labels, label] : labels)].map((choice) => {
+              const selected = labelKey(choice ?? '') === labelKey(label ?? '')
+              return (
+                <button
+                  key={choice ?? ''}
+                  type="button"
+                  className="filter-chip max-w-full"
+                  aria-pressed={selected}
+                  onClick={() => onLabelChange(choice)}
+                >
+                  {choice ? <><Tag className="size-3.5 text-muted-foreground" aria-hidden /><span className="truncate">{choice}</span></> : t('labels.all')}
+                </button>
+              )
+            })}
           </div>
         )}
       />
@@ -951,9 +1016,9 @@ export function TaskBoard({
       <div
         data-testid="kanban-board"
         aria-label={t('board.ariaLabel')}
-        className={BOARD_ROW}
+        className={showDone ? BOARD_ROW_WITH_DONE : BOARD_ROW}
       >
-        {BOARD_LANES.map((lane) => {
+        {displayedLanes.map((lane) => {
           const items = lanesMap[lane.key]
           const laneTitle = t(`board.${lane.key}`)
           const setLaneEl = (el: HTMLElement | null) => {
@@ -967,6 +1032,7 @@ export function TaskBoard({
           return (
             <section
               key={lane.key}
+              id={`lane-${lane.key}-section`}
               ref={setLaneEl}
               data-lane={lane.key}
               aria-labelledby={`lane-${lane.key}`}
@@ -975,15 +1041,15 @@ export function TaskBoard({
               <LaneHeader laneKey={lane.key} sortable={lane.sortable} count={items.length} />
 
               {items.length === 0 ? (
-                <div className="grid min-h-36 content-start justify-items-start gap-2 rounded-[var(--radius)] border bg-card p-4">
+                <div className="grid content-start justify-items-start gap-2 px-2 py-3">
                   <span className="grid size-8 place-items-center text-muted-foreground" aria-hidden>
                     <Inbox className="size-5" />
                   </span>
                   <h4 className="text-[15px] leading-[1.3] font-semibold text-balance">
-                    {t('board.emptyTitle', { lane: laneTitle })}
+                    {filter || query || label ? '没有匹配的任务' : lane.key === 'design' ? '设计中暂无任务' : lane.key === 'merge' ? '暂无待合并任务' : lane.key === 'done' ? '暂无已完成任务' : t('board.emptyTitle', { lane: laneTitle })}
                   </h4>
-                  {!label && <p className="text-[13px] text-muted-foreground text-pretty">{t(`board.empty.${lane.key}`)}</p>}
-                  {!label && lane.key === 'todo' && activeCount === 0 && emptyAction && <div className="mt-1">{emptyAction}</div>}
+                  <p className="text-[13px] text-muted-foreground text-pretty">{filter || query || label ? '更改筛选条件后查看其他任务' : t(`board.empty.${lane.key}`)}</p>
+                  {lane.key === 'todo' && activeCount === 0 && !query && !filter && !label && emptyAction && <div className="mt-1">{emptyAction}</div>}
                 </div>
               ) : (
                 <ol
@@ -1037,7 +1103,7 @@ export function TaskBoard({
                           bot={botOf(task.botId)}
                           subtasks={subtasks.get(task.id)}
                           laneKey={lane.key}
-                          sortable={lane.sortable}
+                          sortable={lane.sortable && items.length > 1 && !filter && !query}
                           isMoving={isMoving}
                           holding={holdingId === task.id}
                           onHandleKeyDown={(e) => handleKeyDown(e, lane.key, task)}
@@ -1068,7 +1134,7 @@ export function TaskBoard({
             className="absolute start-0 top-0 grid gap-1 rounded-[var(--radius)] border border-primary bg-card px-2.5 py-2 shadow-lg"
           >
             <span className="font-mono text-xs text-muted-foreground tabular-nums">{dragView.taskId}</span>
-            <span className="text-[15px] leading-[1.3] font-semibold [overflow-wrap:anywhere]">{dragView.taskTitle}</span>
+            <span className="text-sm leading-[1.4] font-semibold text-balance [overflow-wrap:anywhere]">{dragView.taskTitle}</span>
           </div>
         </div>
       )}
@@ -1106,7 +1172,11 @@ function BoardCard({
   const { t } = useTranslation()
   const priority = normalizePriority(task.priority)
   const size = normalizeSize(task.size)
-  const detailText = task.summary || (!task.parkedReason && !task.waiting && bot ? `${botLabel(bot)} · ${bot.engine}` : undefined)
+  const action = useTaskAction()
+  const blocked = task.state === 'parked'
+  const run = laneKey === 'doing' ? task.execution : undefined
+  const checked = task.criteria.filter(c => c.status)
+  const detailText = run ? task.id + ' · ' + run.trace.split('\n')[0] : bot ? `PM Bot → ${botLabel(bot)}` : task.summary
 
   return (
     <li
@@ -1114,12 +1184,17 @@ function BoardCard({
       data-lane={laneKey}
       data-sortable={sortable ? 'true' : 'false'}
       className={cn(
-        'relative isolate grid min-w-0 gap-1.5 rounded-[var(--radius)] border bg-card p-3',
+        'relative isolate grid min-w-0 grid-cols-1 gap-2 rounded-md border bg-card p-2.5',
+        blocked && 'border-warning/80 bg-warning/10',
+        run && 'border-info/80 bg-info/10',
         isMoving && 'board-moving',
       )}
     >
-      <div className={cn('relative flex min-h-5 items-center gap-2', sortable && 'pe-11')}>
-        <span className="font-mono text-xs text-muted-foreground tabular-nums">{task.id}</span>
+      <div className={cn('relative flex min-h-5 items-center gap-1', sortable && 'pe-11')}>
+        {run && <span className="inline-flex min-w-0 items-center gap-1 rounded-sm bg-info/10 px-1.5 py-0.5 text-xs font-medium text-info">
+          <Zap className="size-3.5 shrink-0" /><span className="truncate">{bot?.name}</span><span className="shrink-0">运行中 ({run.attempt}/{run.total})</span>
+        </span>}
+        {!run && <span className="font-mono text-xs shrink-0 text-muted-foreground tabular-nums">{task.id}</span>}
         {task.kind !== 'dev' && <Pill tone="neutral">{t(`taskKind.${task.kind}`)}</Pill>}
         {sortable && (
           <button
@@ -1140,7 +1215,7 @@ function BoardCard({
       </div>
 
       <div className={cn('flex min-w-0 items-start gap-1.5', sortable && (task.labels?.length ? 'pe-7' : 'pe-10'))}>
-        <h4 className="min-w-0 flex-1 text-[15px] leading-[1.3] font-semibold text-balance [overflow-wrap:anywhere]">
+        <h4 className="min-w-0 flex-1 text-sm leading-[1.4] font-semibold text-balance [overflow-wrap:anywhere]">
           <Link
             to="/p/$pid/task/$tid"
             params={{ pid: task.projectId, tid: task.id }}
@@ -1153,16 +1228,22 @@ function BoardCard({
       </div>
 
       {detailText && (
-        <p className="text-[13px] text-muted-foreground text-pretty [overflow-wrap:anywhere]">{detailText}</p>
+        <p className="truncate text-[13px] text-muted-foreground" title={detailText}>{detailText}</p>
       )}
 
       {task.parkedReason && (
-        <p className="flex items-start gap-1.5 text-[13px] text-warning [overflow-wrap:anywhere]">
+        <p className="flex items-start gap-1 text-xs text-warning [overflow-wrap:anywhere]">
           <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
           <span className="min-w-0 flex-1">{task.parkedReason}</span>
         </p>
       )}
 
+      {checked.length > 0 && <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        {checked.every(c => c.status === 'pass') ? <CircleCheck className="size-3.5 text-success" /> : <CircleAlert className="size-3.5 text-warning" />}{checked.filter(c => c.status === 'pass').length}/{task.criteria.length} 检查通过
+      </p>}
+      {run && <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        进行中<progress aria-label="运行进度" value={run.percent} max={100} className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full [&::-webkit-progress-bar]:bg-muted-foreground/30 [&::-webkit-progress-value]:bg-info" />{run.percent}%
+      </div>}
       {task.waiting && (
         <p className="flex items-start gap-1.5 text-[13px] text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
           <Clock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
@@ -1208,6 +1289,12 @@ function BoardCard({
         </button>
         )}
       </div>
+      {blocked && task.runLimit && <Button variant="outline" className="border-warning/40 bg-warning/10 text-warning hover:bg-warning/20 dark:border-warning/40 dark:bg-warning/10 dark:hover:bg-warning/20 [@media(pointer:coarse)]:min-h-11" disabled={action.isPending} onClick={() => action.mutate({ taskId: task.id, action: 'retry' })}>
+        再给 2 次机会
+      </Button>}
+      {action.isError && <p role="alert" className="text-xs text-destructive">重新排队失败，请检查连接后重试</p>}
+      {run && <TraceButton taskId={task.id} output={run.trace} />}
+      {task.state === 'done' && <Pill tone="success" className="w-fit">已合并</Pill>}
     </li>
   )
 }

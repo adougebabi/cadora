@@ -1,21 +1,28 @@
 // In-memory stand-in for the control plane API. Swap these functions for fetch calls later;
 // the query hooks in lib/queries.ts stay the same.
 import * as seed from './data'
+import { detailTasks } from './task-detail'
+import * as mockQuota from './quota'
 import { toPlainText } from '@/lib/markdown'
 import { cleanLabel, distinctLabels, labelKey, MAX_LABEL_LENGTH, MAX_TASK_LABELS } from '@/lib/labels'
 import { ApiError } from '@/lib/http'
 import { applyMoveToTasks, isOpenTask, normalizePriority, normalizeSize, sortByQueue } from '@/lib/queue'
-import type { Bot, ChatImage, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderInput, ProviderSettings, QueueEntry, Role, Task, TextMessage } from '@/lib/types'
+import type { Bot, ChatImage, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderInput, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TextMessage } from '@/lib/types'
 
 const db = {
   projects: structuredClone(seed.projects),
   bots: structuredClone(seed.bots),
   tasks: structuredClone(seed.tasks),
+  detailTasks: structuredClone(detailTasks),
   runs: structuredClone(seed.runs),
   spaces: structuredClone(seed.spaces),
   inbox: structuredClone(seed.inbox),
   messages: structuredClone(seed.messages),
   knowledge: structuredClone(seed.knowledge),
+}
+
+function taskById(id: string) {
+  return db.tasks.find(t => t.id === id) ?? db.detailTasks.find(t => t.id === id)
 }
 
 // The real store keeps queue order in the database; the mock keeps it in localStorage so a reload shows the saved order.
@@ -51,7 +58,7 @@ function loadLabels(): Record<string, string[]> {
 }
 
 const savedLabels = loadLabels()
-for (const task of db.tasks) {
+for (const task of [...db.tasks, ...db.detailTasks]) {
   const labels = savedLabels[task.id]
   if (Array.isArray(labels) && labels.every((label) => typeof label === 'string')) task.labels = labels
 }
@@ -72,7 +79,8 @@ async function respond<T>(value: T, _empty?: T): Promise<T> {
 
 let customEngines: CustomEngine[] = []
 const images = new Map<string, { url: string; image: ChatImage }>()
-let provider: ProviderSettings = { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: 'Mock（未配置模型）' }
+const noAssist = { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: '' }
+let provider: ProviderSettings = { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: 'Mock（未配置模型）', assist: noAssist }
 
 function push(m: Message) {
   db.messages.push(m)
@@ -138,7 +146,7 @@ export const api = {
   }),
   async saveTaskLabels(taskId: string, labels: string[]) {
     await wait(250)
-    const task = db.tasks.find((t) => t.id === taskId)
+    const task = taskById(taskId)
     if (!task) throw new ApiError(404, 'NOT_FOUND', `找不到任务 ${taskId}`)
     const normalized = distinctLabels(labels.map(cleanLabel).filter(Boolean))
       .map((label) => presets.find((preset) => labelKey(label) === labelKey(preset)) ?? label)
@@ -172,7 +180,7 @@ export const api = {
     return structuredClone(projectQueue(target.projectId))
   },
   task: (id: string) => {
-    const t = db.tasks.find((x) => x.id === id)
+    const t = taskById(id)
     return respond(t ? withGate(t) : null, null)
   },
   runs: (taskId: string) => respond(db.runs.filter((r) => r.taskId === taskId).sort((a, b) => b.startedAt - a.startedAt), []),
@@ -181,7 +189,7 @@ export const api = {
   messages: (conversationId: string) => respond(db.messages.filter((m) => m.conversationId === conversationId).sort((a, b) => a.at - b.at), []),
   conversations: () => respond(buildConversations(), []),
   prototype: (_id: string) => respond({ html: seed.prototypeHtml } as { url?: string; html?: string }, {}),
-  me: async () => ({ user: 'demo', csrf: '' }),
+  me: async () => ({ user: 'Alex', csrf: '' }),
   knowledge: (projectId: string) =>
     respond(db.knowledge[projectId] ?? { sha: '', at: 0, docs: [], issues: [], proposals: [] }, { sha: '', at: 0, docs: [], issues: [], proposals: [] }),
   async reviewProposal(id: string, verdict: 'approve' | 'reject') {
@@ -214,6 +222,12 @@ export const api = {
     return api.reviewProposal(p.id, 'approve')
   },
   spend: (projectId: string) => respond(mockSpend(projectId)),
+  async botQuota(botId: string, window: QuotaWindowKey) {
+    const bot = db.bots.find((b) => b.id === botId)
+    if (!bot) throw new ApiError(404, 'NOT_FOUND', `bot ${botId} not found`)
+    return mockQuota.botQuota(bot, window)
+  },
+  projectQuota: (projectId: string, window: QuotaWindowKey) => mockQuota.projectQuota(projectId, window),
   prototypeInfo: (id: string) =>
     respond<import('@/lib/types').PrototypeInfo | null>(
       { id, taskId: 'T-22', version: 2, state: 'draft', htmlArtifact: 'A-demo-proto', note: '收藏入口改成长按菜单；收藏夹按时间倒序，空状态带返回入口。', notes: '列表沿用聊天气泡的卡片样式；空状态给出回到聊天的入口。', screenshots: [] },
@@ -237,7 +251,7 @@ export const api = {
     // No bot: the pool picks one; the first dev bot stands in until then.
     const pool = !v.bot
     if (pool) v = { ...v, bot: db.bots.find((b) => b.projectId === projectId && b.role === 'dev' && b.enabled)?.id ?? '' }
-    const id = `T-${30 + (seq++ % 60)}`
+    const id = nextId('T-')
     const nextPos = db.tasks.filter((x) => x.projectId === projectId && isOpenTask(x)).length + 1
     const t: Task = { id, projectId, kind: 'dev', title: v.title, state: 'ready', priority: 'medium', size: 'medium', queuePos: nextPos, botId: v.bot, botPinned: !pool, criteria: [], deps: [], reworkCount: 0, updatedAt: Date.now(), flags: [] }
     db.tasks.push(t)
@@ -247,7 +261,7 @@ export const api = {
   },
   runLog: async (_id: string) => ({ lines: ['· 准备工作区', '克隆仓库 git@github.com:you/companion-chat.git', '工作区就绪：cadora/T-21 @ 3f2a9c1', '· 开工', '→ 读 Avatar.tsx', '→ 改 Avatar.tsx', '→ 运行 pnpm test avatar', '12 passed', '头像在窄屏下缩到 56px，按钮下移 8px。', '· 提交改动', '· 推送分支'] }),
   cancelRun: async (_id: string) => {},
-  login: async (_u: string, _p: string) => ({ user: 'demo', csrf: '' }),
+  login: async (_u: string, _p: string) => ({ user: 'Alex', csrf: '' }),
   logout: async () => {},
   markRead: async (_id: string) => {},
   subscribe: (fn: (topics: string[]) => void, onLive?: (live: boolean) => void) => {
@@ -317,7 +331,7 @@ export const api = {
 
   async act(taskId: string, action: string) {
     await wait(200)
-    const t = db.tasks.find((x) => x.id === taskId)
+    const t = taskById(taskId)
     if (!t) return
     const group = `group:${t.projectId}`
     if (action === 'merge') {
@@ -355,6 +369,18 @@ export const api = {
       setTask(t, 'ready')
       addEvent(t.projectId, `${t.id} 继续，重新排队`)
     } else if (action === 'retry') {
+      if (t.runLimit && t.state === 'parked') {
+        t.runLimit += 2
+        t.parkedReason = undefined
+        db.inbox = db.inbox.filter(i => i.id !== 'decision:' + t.id)
+        for (const b of db.bots) {
+          if (b.currentTaskId === t.id && b.status === 'stuck') {
+            b.status = 'idle'
+            b.currentTaskId = undefined
+            b.activity = undefined
+          }
+        }
+      }
       setTask(t, 'ready')
       addEvent(t.projectId, `${t.id} 重新排队`)
     } else if (action === 'skip_design') {
@@ -501,9 +527,18 @@ export const api = {
   async saveProvider(v: ProviderInput) {
     await wait(200)
     const clear = !v.url.trim() && !v.model.trim()
+    let assist = provider.assist
+    if (v.assist) {
+      const a = v.assist
+      const url = a.url.trim().replace(/\/+$/, '')
+      assist = !a.model.trim() ? noAssist : { url, model: a.model.trim(), priceIn: a.priceIn, priceOut: a.priceOut, hasKey: !!url && (!!a.key || (assist.hasKey && url === assist.url)), active: '' }
+    }
     provider = clear
-      ? { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: 'Mock（未配置模型）' }
-      : { url: v.url.trim(), model: v.model.trim(), priceIn: v.priceIn, priceOut: v.priceOut, vision: !!v.vision, hasKey: provider.hasKey || !!v.key, active: v.model.trim() }
+      ? { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: 'Mock（未配置模型）', assist }
+      : { url: v.url.trim(), model: v.model.trim(), priceIn: v.priceIn, priceOut: v.priceOut, vision: !!v.vision, hasKey: provider.hasKey || !!v.key, active: v.model.trim(), assist }
+    // Like the server: the helper runs only when it has an address and key, its own or PM's.
+    const runs = !!assist.model && (assist.url ? assist.hasKey : !clear)
+    provider.assist = { ...assist, active: runs ? assist.model : '' }
     return structuredClone(provider)
   },
   async testProvider(_v: ProviderInput) {
@@ -552,7 +587,7 @@ export const api = {
 
   async reassignTask(taskId: string, botId: string) {
     await wait(150)
-    const t = db.tasks.find((x) => x.id === taskId)
+    const t = taskById(taskId)
     if (!t) throw new ApiError(404, 'NOT_FOUND', `task ${taskId} not found`)
     if (botId === 'auto') t.botPinned = false
     else Object.assign(t, { botId, botPinned: true })
@@ -590,7 +625,7 @@ async function simulateRequest(pid: string, conversationId: string, text: string
     if (pm) setBot(pm.id, { activity: labels[Math.min(i, labels.length - 1)] })
     notify()
   }
-  const taskId = `T-${25 + (seq % 50)}`
+  const taskId = nextId('T-')
   const title = text.length > 18 ? text.slice(0, 18) + '…' : text
   db.tasks.push({
     id: taskId,

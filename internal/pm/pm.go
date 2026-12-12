@@ -27,7 +27,10 @@ const SummarizeAfter = 30
 type Agent struct {
 	Store    *store.Store
 	Provider provider.Provider
-	Log      *log.Logger
+	// Assist is the helper model for summaries and failure explanations; nil, or a Switch holding nil, means
+	// "use Provider" (设置 → 模型来源 → 辅助模型 not set).
+	Assist *provider.Switch
+	Log    *log.Logger
 
 	mu       sync.Mutex
 	queues   map[string]chan job // one worker per conversation, so turns never overlap
@@ -78,6 +81,15 @@ func (a *Agent) worker(q chan job) {
 // Wait blocks until every queued turn has finished (tests).
 func (a *Agent) Wait() { a.pending.Wait() }
 
+func (a *Agent) recordUsage(projectID string, u provider.Usage) {
+	cached := u.PromptTokensDetails.CachedTokens
+	if u.PromptTokens > 0 || u.CompletionTokens > 0 || cached > 0 {
+		if err := a.Store.RecordPMUsage(projectID, int64(u.PromptTokens), int64(u.CompletionTokens), int64(cached), provider.Cost(a.Provider, u)); err != nil {
+			a.Log.Printf("pm: record usage for %s: %v", projectID, err)
+		}
+	}
+}
+
 func (a *Agent) turn(ctx context.Context, j job) error {
 	kind, projectID, _ := strings.Cut(j.conversation, ":")
 	if kind == "inbox" {
@@ -117,9 +129,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 			reply = failureText(err)
 			break
 		}
-		if res.Usage.PromptTokens+res.Usage.CompletionTokens > 0 {
-			a.Store.RecordPMUsage(projectID, int64(res.Usage.PromptTokens), int64(res.Usage.CompletionTokens), provider.Cost(a.Provider, res.Usage))
-		}
+		a.recordUsage(projectID, res.Usage)
 		m := res.Message
 		if len(m.ToolCalls) == 0 {
 			reply = strings.TrimSpace(m.Content)

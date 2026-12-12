@@ -4,9 +4,9 @@ import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EmptyState, ListSkeleton, PageHeader, QueryView } from '@/components/common'
-import { Composer, MessageList, moodOf } from '@/components/chat'
+import { Composer, MessageList } from '@/components/chat'
 import { ChatDropZone } from '@/components/chat/images'
-import { BotAvatar } from '@/components/bot/avatar'
+import { MemberAvatar } from '@/components/bot/avatar'
 import { awaitingReply, useBots, useMarkRead, useMe, useMessages, useProject } from '@/lib/queries'
 import { useUi } from '@/store/ui'
 
@@ -35,8 +35,8 @@ export default function PmPage() {
         back
         title={
           pm ? (
-            <button onClick={() => openBot(pm.id)} className="flex items-center gap-2 text-left">
-              <BotAvatar role="pm" seed={pm.avatar.seed} shape={pm.avatar.shape} mood={moodOf(pm)} size={28} />
+            <button onClick={() => openBot(pm.id)} className="flex max-w-full items-center gap-2 pt-1 text-left">
+              <MemberAvatar bot={pm} size={24} />
               <span className="truncate">{pm.name}</span>
             </button>
           ) : (

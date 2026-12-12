@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -74,12 +75,13 @@ type claudeLine struct {
 		} `json:"content"`
 	} `json:"message"`
 	RateLimit *struct {
+		Window         string `json:"rateLimitType"`
 		Status         string `json:"status"`
 		ResetsAt       int64  `json:"resetsAt"`
 		UnifiedWindows map[string]struct {
-			Utilization float64 `json:"utilization"`
-			Status      string  `json:"status"`
-			ResetsAt    int64   `json:"resetsAt"`
+			Utilization *float64 `json:"utilization"`
+			Status      string   `json:"status"`
+			ResetsAt    int64    `json:"resetsAt"`
 		} `json:"unifiedWindows"`
 	} `json:"rate_limit_info"`
 	IsError        bool     `json:"is_error"`
@@ -123,22 +125,52 @@ func (p *claudeParser) line(raw string) {
 		}
 		util := 0.0
 		for _, w := range l.RateLimit.UnifiedWindows {
-			util = max(util, w.Utilization)
+			if w.Utilization != nil {
+				util = max(util, *w.Utilization)
+			}
 		}
 		p.res.Usage.Utilization = util
+		p.res.Usage.Windows = claudeWindows(l.RateLimit.Window, l.RateLimit.Status, l.RateLimit.ResetsAt, l.RateLimit.UnifiedWindows)
 		if l.RateLimit.Status != "" && l.RateLimit.Status != "allowed" && l.RateLimit.Status != "allowed_warning" {
 			p.res.QuotaHit = true
-			if l.RateLimit.ResetsAt > 0 {
-				p.res.ResetAt = time.Unix(l.RateLimit.ResetsAt, 0)
+			info := l.RateLimit
+			q := &QuotaReport{Source: "rate_limit_event", Window: info.Window, RawEvent: raw}
+			if q.Window == "" {
+				for name, w := range info.UnifiedWindows {
+					if w.Status == "rejected" {
+						if q.Window != "" {
+							q.Window = ""
+							break
+						}
+						q.Window = name
+					}
+				}
 			}
-			send(p.events, Event{Kind: "quota", ResetAt: p.res.ResetAt, Text: "额度用尽"})
+			w := info.UnifiedWindows[q.Window]
+			if w.Utilization != nil {
+				left, limit := max(0, 1-*w.Utilization)*100, 100.0
+				q.Remaining, q.Limit, q.Unit = &left, &limit, "%"
+			}
+			reset := info.ResetsAt
+			if reset == 0 {
+				reset = w.ResetsAt
+			}
+			p.res.ResetAt = time.Time{}
+			if reset > 0 {
+				p.res.ResetAt = time.Unix(reset, 0)
+			}
+			p.res.Quota = q
+			send(p.events, Event{Kind: "quota", ResetAt: p.res.ResetAt, Text: raw})
 		}
 	case "result":
 		p.sawResult = true
 		p.res.SessionID = l.SessionID
 		p.res.Summary = shorten(l.Result, 600)
+		p.res.Usage.CachedTokens = l.Usage.CacheRead
+		p.res.Usage.CacheWriteTokens = l.Usage.CacheCreate
 		p.res.Usage.InputTokens = l.Usage.InputTokens + l.Usage.CacheRead + l.Usage.CacheCreate
 		p.res.Usage.OutputTokens = l.Usage.OutputTokens
+		p.res.Usage.Known = true
 		// total_cost_usd covers the whole session, earlier `--resume` runs included (verified on 2.1.327:
 		// resuming with "ok" reported more than the previous run); usage is this run's own.
 		p.res.SessionCostUSD = l.TotalCostUSD
@@ -152,6 +184,18 @@ func (p *claudeParser) line(raw string) {
 		lower := strings.ToLower(l.Result)
 		if l.IsError && (strings.Contains(lower, "usage limit") || strings.Contains(lower, "rate limit")) {
 			p.res.QuotaHit = true
+		}
+		if p.res.QuotaHit {
+			if p.res.Quota == nil {
+				source := "text"
+				if l.APIErrorStatus != nil && *l.APIErrorStatus == 429 {
+					source = "429"
+				}
+				p.res.Quota = &QuotaReport{Source: source}
+			}
+			if l.IsError || l.APIErrorStatus != nil && *l.APIErrorStatus == 429 {
+				p.res.Quota.Raw = strings.Join(append([]string{l.Result}, l.Errors...), "\n")
+			}
 		}
 		p.res.OK = !l.IsError && !p.res.QuotaHit
 		// `--resume` with a session Claude cannot find (another directory, or cleaned up) ends at once:
@@ -168,6 +212,30 @@ func (p *claudeParser) line(raw string) {
 }
 
 func (p *claudeParser) result() Result { return p.res }
+
+func claudeWindows(name, status string, resetsAt int64, unified map[string]struct {
+	Utilization *float64 `json:"utilization"`
+	Status      string   `json:"status"`
+	ResetsAt    int64    `json:"resetsAt"`
+}) []QuotaWindow {
+	out := []QuotaWindow{}
+	for n, w := range unified {
+		q := QuotaWindow{Name: n, Utilization: w.Utilization, Status: w.Status}
+		if w.ResetsAt > 0 {
+			q.ResetAt = w.ResetsAt * 1000
+		}
+		out = append(out, q)
+	}
+	if len(out) == 0 && name != "" {
+		q := QuotaWindow{Name: name, Status: status}
+		if resetsAt > 0 {
+			q.ResetAt = resetsAt * 1000
+		}
+		out = append(out, q)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
 
 // toolActivity turns a tool call into a few words for the activity bar.
 func toolActivity(name string, input json.RawMessage) string {
