@@ -13,7 +13,14 @@ const html = process.env.BASE_URL
       return response.text()
     })
   : await readFile(join(dist, detailPath + '.html'), 'utf8')
-for (const label of ['任务列表', '设计方案', '待验证']) expect(html).toContain(label)
+const requiredLabels = [
+  '任务列表', 'T-70', '重新指派', '暂停运行', '查看 Trace 日志', '更多操作',
+  '设计方案', '判断依据', '涉及组件', '修改范围', '验收标准', '自动生成',
+  '运行记录', '执行日志', '暂无运行记录', '执行智能体', '代码上下文', '参考附件',
+]
+for (const label of requiredLabels) expect(html, `GET ${detailPath} 缺少「${label}」`).toContain(label)
+expect(html.match(/待验证/g)).toHaveLength(6)
+expect(html.match(/type="checkbox"/g)).toHaveLength(6)
 
 const browser = await chromium.launch()
 try {
@@ -30,6 +37,8 @@ try {
       })
       await page.goto('http://cadora.test' + detailPath)
       await expect(page).toHaveURL('http://cadora.test/#/p/cadora/task/T-70')
+      // Wait for the interactive route to replace the server-rendered task.
+      await expect(page.locator('#root > main')).toHaveCount(0)
       await expect(page.getByRole('button', { name: '重新指派' })).toBeVisible()
       await expect(page.getByRole('checkbox')).toHaveCount(6)
       await expect(page.getByText('待验证', { exact: true })).toHaveCount(6)
