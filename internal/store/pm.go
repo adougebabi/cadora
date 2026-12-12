@@ -178,10 +178,16 @@ func (s *Store) AskDecision(projectID, taskID, question string, opts []model.Opt
 	if question == "" || len(opts) < 2 || len(opts) > 4 {
 		return nil, fail(400, "INVALID", "a decision needs a question and 2 to 4 options")
 	}
+	seen := make(map[string]bool)
 	for i := range opts {
+		opts[i].Label = strings.TrimSpace(opts[i].Label)
 		if opts[i].ID == "" {
 			opts[i].ID = fmt.Sprintf("o%d", i+1)
 		}
+		if opts[i].Label == "" || seen[opts[i].ID] {
+			return nil, fail(400, "INVALID", "decision options need labels and distinct ids")
+		}
+		seen[opts[i].ID] = true
 	}
 	var d model.Decision
 	err := s.write([]string{TopicMessages, TopicInbox}, func(tx *sql.Tx) error {

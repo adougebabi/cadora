@@ -271,6 +271,7 @@ const zh = {
     expandDetail: '展开详情',
     cardCollapse: '收起',
     decisionPending: '待决策',
+    decisionFailed: '「{{option}}」提交失败，请重试。',
     phaseAck: '收到',
     phaseProgress: '进度',
     handled: '已处理',

@@ -413,7 +413,7 @@ export function useReassignTask() {
 
 export function useDecide() {
   const done = useInvalidateAll()
-  return useMutation({ mutationFn: (v: { decisionId: string; optionId: string }) => api.decide(v.decisionId, v.optionId), onSuccess: done })
+  return useMutation({ mutationFn: (v: { decisionId: string; optionId: string }) => api.decide(v.decisionId, v.optionId), onSettled: done })
 }
 
 export function useResolveInbox() {
