@@ -39,7 +39,7 @@ func (s *Store) waitReasons(projectID string) waitSnapshot {
 		return snapshot
 	}
 	st := p.Settings
-	sit, err := situation(tx, projectID, st)
+	sit, err := situation(tx, projectID, st, s.now())
 	if err != nil {
 		return snapshot
 	}

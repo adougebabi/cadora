@@ -853,7 +853,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			}
 			sit, ok := situations[c.projectID]
 			if !ok {
-				if sit, err = situation(tx, c.projectID, st); err != nil {
+				if sit, err = situation(tx, c.projectID, st, s.now()); err != nil {
 					return err
 				}
 				situations[c.projectID] = sit
@@ -1133,8 +1133,11 @@ func touched(areas, changed string) []string {
 }
 
 // situation gathers what the scheduler needs to know about a project.
-func situation(tx *sql.Tx, projectID string, st model.ProjectSettings) (*flow.Situation, error) {
+func situation(tx *sql.Tx, projectID string, st model.ProjectSettings, now int64) (*flow.Situation, error) {
 	sit := &flow.Situation{DoneTasks: map[string]bool{}, RunningAreas: map[string][]string{}, HumanWipCap: st.HumanWipCap}
+	if err := tx.QueryRow("SELECT hotfix_until>? FROM projects WHERE id=?", now, projectID).Scan(&sit.Integrating); err != nil {
+		return nil, err
+	}
 	rows, err := tx.Query("SELECT id FROM tasks WHERE state='done'")
 	if err != nil {
 		return nil, err
