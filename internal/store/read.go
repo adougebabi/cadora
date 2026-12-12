@@ -193,7 +193,9 @@ func (s *Store) Task(id string) (*model.Task, error) {
 		return nil, err
 	}
 	t.SkipDesign = designGate(&t, related)
-	t.Waiting = s.waitReasons(t.ProjectID)[t.ID]
+	targets := map[string]*model.QuotaTarget{}
+	t.Waiting = s.waitReasonsWithTargets(t.ProjectID, targets)[t.ID]
+	t.QuotaTarget = targets[t.ID]
 	s.refreshSuspension(&t)
 	return &t, nil
 }
@@ -313,19 +315,41 @@ func (s *Store) Spaces() ([]model.Space, error) {
 		if err := s.db.QueryRow("SELECT COUNT(*) FROM runs WHERE space_id=? AND state='running'", sp.ID).Scan(&sp.SlotsUsed); err != nil {
 			return nil, err
 		}
-		er, err := s.db.Query("SELECT engine,state,limited_until,utilization,limit_reason,limit_reset FROM engine_accounts WHERE space_id=? ORDER BY rowid", sp.ID)
+		er, err := s.db.Query("SELECT engine,state,limited_until,utilization,limit_reason,limit_reset,limit_source='quick_failure',reset_id<>0 FROM engine_accounts WHERE space_id=? ORDER BY rowid", sp.ID)
 		if err != nil {
 			return nil, err
 		}
 		for er.Next() {
 			var e model.EngineState
-			if err := er.Scan(&e.Name, &e.State, &e.Until, &e.Utilization, &e.LimitReason, &e.LimitReset); err != nil {
+			if err := er.Scan(&e.Name, &e.State, &e.Until, &e.Utilization, &e.LimitReason, &e.LimitReset, &e.LocalPause, &e.ResetActive); err != nil {
 				er.Close()
 				return nil, err
 			}
 			sp.Engines = append(sp.Engines, e)
 		}
 		er.Close()
+		history, err := s.db.Query("SELECT engine,id,actor,at,canceled_by,canceled_at FROM quota_resets WHERE space_id=? ORDER BY id DESC", sp.ID)
+		if err != nil {
+			return nil, err
+		}
+		for history.Next() {
+			var name string
+			var reset model.QuotaReset
+			if err := history.Scan(&name, &reset.ID, &reset.User, &reset.At, &reset.CanceledBy, &reset.CanceledAt); err != nil {
+				history.Close()
+				return nil, err
+			}
+			for j := range sp.Engines {
+				e := &sp.Engines[j]
+				if e.Name == name {
+					e.Resets = append(e.Resets, reset)
+					break
+				}
+			}
+		}
+		if err := history.Err(); err != nil {
+			return nil, err
+		}
 		pr, err := s.db.Query("SELECT project_id FROM space_assignments WHERE space_id=? ORDER BY project_id", sp.ID)
 		if err != nil {
 			return nil, err
@@ -619,7 +643,7 @@ func (s *Store) Inbox() ([]model.InboxItem, error) {
 			return nil, err
 		}
 		detail := s.limitHint(reason, until, reset)
-		add(model.InboxItem{ID: "quota:" + spaceID + ":" + engine, Kind: "quota", Title: spaceName + " 上 " + engine + " 受限", Detail: detail, At: s.now(),
+		add(model.InboxItem{ID: "quota:" + spaceID + ":" + engine, Kind: "quota", QuotaTarget: &model.QuotaTarget{SpaceID: spaceID, Name: engine}, Title: spaceName + " 上 " + engine + " 受限", Detail: detail, At: s.now(),
 			Actions: []model.Action{{ID: "reassign", Label: "改派"}, {ID: "ok", Label: "等它恢复", Primary: true}}})
 	}
 	er.Close()

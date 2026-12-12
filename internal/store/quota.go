@@ -67,7 +67,12 @@ func (r limitRecord) save(tx *sql.Tx) error {
 	if _, err := tx.Exec("UPDATE runs SET limit_record=? WHERE id=?", encodeJSON(r), r.RunID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`UPDATE engine_accounts SET state='limited', limited_until=?, limit_reason=?, limit_reset=?, limit_source=? WHERE space_id=? AND engine=?`, r.RetryAt, r.reason(), r.ResetAt > r.CheckedAt, r.Source, r.SpaceID, r.Engine); err != nil {
+	if r.Failures == 0 {
+		if _, err := tx.Exec("DELETE FROM inbox_dismissed WHERE item_key=?", "quota:"+r.SpaceID+":"+r.Engine); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`UPDATE engine_accounts SET reset_id=CASE WHEN ? THEN 0 ELSE reset_id END,state='limited', limited_until=?, limit_reason=?, limit_reset=?, limit_source=? WHERE space_id=? AND engine=?`, r.Failures == 0, r.RetryAt, r.reason(), r.ResetAt > r.CheckedAt, r.Source, r.SpaceID, r.Engine); err != nil {
 		return err
 	}
 	bestEffort(tx, "额度记录 "+r.RunID, func() error { return r.noteLimit(tx) })
@@ -88,18 +93,106 @@ func (s *Store) limitHint(reason string, until int64, reset bool) string {
 	return reason + "，" + at + " 后重试"
 }
 
+// A real quota failure after reset stays failed in history but its task
+// can resume when the account is usable again.
+const quotaWaitingRun = `(r.state='suspended' OR (r.state='failed' AND r.quota_reset_id<>0 AND json_extract(NULLIF(r.result,''),'$.outcome')='quota'))`
+
 // A parked task may outlive the original pause or another run may extend it.
 func (s *Store) refreshSuspension(t *model.Task) {
 	if t.State != "parked" {
 		return
 	}
-	var name, reason string
+	var name, reason, spaceID, state string
 	var until int64
-	var reset bool
-	err := s.db.QueryRow(`SELECT r.engine,coalesce(e.limit_reason,''),coalesce(e.limited_until,0),coalesce(e.limit_reset,0)
+	var reset, canReset bool
+	err := s.db.QueryRow(`SELECT r.engine,r.space_id,r.state,coalesce(e.limit_source!='quick_failure',0),coalesce(e.limit_reason,''),coalesce(e.limited_until,0),coalesce(e.limit_reset,0)
  FROM runs r LEFT JOIN engine_accounts e ON e.space_id=r.space_id AND e.engine=r.engine AND e.state='limited'
- WHERE r.task_id=? AND r.state='suspended' AND NOT EXISTS(SELECT 1 FROM runs n WHERE n.task_id=r.task_id AND n.rowid>r.rowid)`, t.ID).Scan(&name, &reason, &until, &reset)
-	if err == nil {
+ WHERE r.task_id=? AND `+quotaWaitingRun+` AND NOT EXISTS(SELECT 1 FROM runs n WHERE n.task_id=r.task_id AND n.rowid>r.rowid)`, t.ID).Scan(&name, &spaceID, &state, &canReset, &reason, &until, &reset)
+	if err == nil && canReset {
+		t.QuotaTarget = &model.QuotaTarget{SpaceID: spaceID, Name: name}
+	}
+	if err == nil && state == "suspended" {
 		t.ParkedReason = name + " " + s.limitHint(reason, until, reset) + "，可用后自动续跑"
 	}
+}
+
+// An explicit reset resumes just the affected account. Sweep checks all accounts.
+func resumeQuota(tx *sql.Tx, now int64, spaceID, name string) error {
+	rows, err := tx.Query(`SELECT r.id, r.task_id, r.bot_id, r.kind, r.engine, r.attempt, t.project_id FROM runs r JOIN tasks t ON t.id=r.task_id
+			WHERE `+quotaWaitingRun+`
+            AND (?='' OR (r.space_id=? AND r.engine=?)) AND t.state='parked' AND (t.kind<>'design' OR r.kind='design')
+			AND NOT EXISTS (SELECT 1 FROM runs newer WHERE newer.task_id=r.task_id AND newer.rowid>r.rowid)
+			AND EXISTS (SELECT 1 FROM engine_accounts e WHERE e.engine=r.engine AND e.state='ok' AND (r.state='suspended' OR e.space_id=r.space_id))`, spaceID, spaceID, name)
+	if err != nil {
+		return err
+	}
+	type sus struct {
+		id, task, bot, kind, engine, project string
+		attempt                              int
+	}
+	var ss []sus
+	for rows.Next() {
+		var x sus
+		if err := rows.Scan(&x.id, &x.task, &x.bot, &x.kind, &x.engine, &x.attempt, &x.project); err != nil {
+			rows.Close()
+			return err
+		}
+		ss = append(ss, x)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, x := range ss {
+		if _, err := tx.Exec("UPDATE runs SET state='failed', summary='引擎曾受限，已由新的运行接续' WHERE id=? AND state='suspended'", x.id); err != nil {
+			return err
+		}
+		id, err := nextID(tx, "run", "R-")
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec("INSERT INTO runs(id,task_id,kind,bot_id,space_id,engine,state,started,created,attempt,summary) VALUES(?,?,?,?,'',?,'queued',0,?,?,'排队中')", id, x.task, x.kind, x.bot, x.engine, now, x.attempt); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("UPDATE tasks SET state='ready', parked_reason='', updated=? WHERE id=?", now, x.task); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("UPDATE bots SET status='idle', activity='' WHERE id=? AND status='stuck'", x.bot); err != nil {
+			return err
+		}
+		if _, err := insertMessage(tx, now, "group:"+x.project, "system", "event", map[string]any{"text": x.task + " 引擎可重试，已重新排队"}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ResetQuota releases only a quota pause. Cancellation never changes scheduling.
+func (s *Store) ResetQuota(spaceID, name, user string, cancelID int64) error {
+	return s.write([]string{TopicSpaces, TopicTasks, TopicBots, TopicInbox, TopicMessages}, func(tx *sql.Tx) error {
+		now := s.now()
+		if cancelID != 0 {
+			res, err := tx.Exec("UPDATE quota_resets SET canceled_by=?, canceled_at=? WHERE id=? AND space_id=? AND engine=? AND canceled_by=''", user, now, cancelID, spaceID, name)
+			if err != nil {
+				return err
+			}
+			if n, _ := res.RowsAffected(); n == 0 {
+				return fail(409, "STATE", "解除记录不存在或已取消")
+			}
+			return nil
+		}
+		var id int64
+		if err := tx.QueryRow("INSERT INTO quota_resets(space_id,engine,actor,at) VALUES(?,?,?,?) RETURNING id", spaceID, name, user, now).Scan(&id); err != nil {
+			return err
+		}
+		res, err := tx.Exec(`UPDATE engine_accounts SET state='ok',reset_id=?,utilization=0,limited_until=0,
+    limit_reason='',limit_reset=0,limit_source='',fails=0
+    WHERE space_id=? AND engine=? AND state='limited' AND limit_source!='quick_failure'`, id, spaceID, name)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return fail(409, "STATE", "该引擎当前没有可解除的额度限制")
+		}
+		return resumeQuota(tx, now, spaceID, name)
+	})
 }

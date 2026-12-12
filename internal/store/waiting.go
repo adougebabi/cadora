@@ -22,6 +22,10 @@ const RunOvertimeGrace = 10 * time.Minute
 // the same checks NextRun makes, phrased for people. A task whose run would start at the next poll gets
 // "马上开始". Tasks left "ready" without any run get a reason too (Sweep queues a run for them).
 func (s *Store) waitReasons(projectID string) map[string]string {
+	return s.waitReasonsWithTargets(projectID, nil)
+}
+
+func (s *Store) waitReasonsWithTargets(projectID string, targets map[string]*model.QuotaTarget) map[string]string {
 	out := map[string]string{}
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -59,7 +63,7 @@ func (s *Store) waitReasons(projectID string) map[string]string {
 		spaces[i].free = max(spaces[i].slots-busy, 0)
 	}
 
-	rows, err = tx.Query(`SELECT r.task_id, r.kind, t.deps, t.areas, t.size, COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), r.bot_id, t.bot_pinned
+	rows, err = tx.Query(`SELECT r.task_id, r.kind, t.deps, t.areas, t.changed_files, t.size, COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), r.bot_id, t.bot_pinned
 		FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id
 		WHERE r.state='queued' AND r.cancel=0 AND (`+runnableTaskState+`) AND t.project_id=?
 			AND NOT EXISTS (SELECT 1 FROM runs r2 WHERE r2.task_id=r.task_id AND r2.state='running')
@@ -68,13 +72,13 @@ func (s *Store) waitReasons(projectID string) map[string]string {
 		return out
 	}
 	type queuedRun struct {
-		task, kind, deps, areas, size, engine, fallback, bot string
-		pinned                                               bool
+		task, kind, deps, areas, files, size, engine, fallback, bot string
+		pinned                                                      bool
 	}
 	var queued []queuedRun
 	for rows.Next() {
 		var q queuedRun
-		rows.Scan(&q.task, &q.kind, &q.deps, &q.areas, &q.size, &q.engine, &q.fallback, &q.bot, &q.pinned)
+		rows.Scan(&q.task, &q.kind, &q.deps, &q.areas, &q.files, &q.size, &q.engine, &q.fallback, &q.bot, &q.pinned)
 		queued = append(queued, q)
 	}
 	rows.Close()
@@ -92,6 +96,7 @@ func (s *Store) waitReasons(projectID string) map[string]string {
 		fc := flow.Candidate{RunKind: q.kind, ProjectID: projectID, TaskID: q.task}
 		decodeJSON(q.deps, &fc.Deps)
 		decodeJSON(q.areas, &fc.Areas)
+		decodeJSON(q.files, &fc.Files)
 		if ok, why := flow.Eligible(fc, *sit); !ok {
 			if strings.HasPrefix(why, "等你处理的事") {
 				why += fmt.Sprintf("（上限 %d，可以先处理收件箱，或在项目设置里调高）", st.HumanWipCap)
@@ -112,6 +117,12 @@ func (s *Store) waitReasons(projectID string) map[string]string {
 				continue
 			}
 			online = append(online, sp)
+			if q.kind == "resolve" {
+				if _, ok := pickResolveBot(tx, sp.id, projectID); ok && spaceHasFeature(tx, sp.id, FeatureResolve) {
+					withEngine = append(withEngine, sp)
+				}
+				continue
+			}
 			if agent && !q.pinned {
 				if _, ok := pickPoolBot(tx, sp.id, projectID, q.kind, q.size, q.bot); ok {
 					withEngine = append(withEngine, sp)
@@ -131,7 +142,10 @@ func (s *Store) waitReasons(projectID string) map[string]string {
 			continue
 		case len(withEngine) == 0:
 			keys := []string{q.engine, q.fallback}
-			if !q.pinned && agent {
+			if q.kind == "resolve" {
+				out[q.task] = "能解决冲突的 bot 现在都用不了（没有可用引擎，或空间还没更新）"
+				continue
+			} else if !q.pinned && agent {
 				out[q.task], keys = poolSummary(tx, projectID, q.kind, q.size)
 			} else if lbl := engineLabel(q.engine); lbl != "" {
 				out[q.task] = "没有空间能跑这个引擎（" + lbl + "）"
@@ -147,11 +161,17 @@ func (s *Store) waitReasons(projectID string) map[string]string {
 					}
 					var until int64
 					var reason string
-					var reset bool
+					var reset, local bool
 					label := engineLabel(key)
-					err := tx.QueryRow("SELECT limited_until,limit_reason,limit_reset FROM engine_accounts WHERE space_id=? AND engine=? AND state='limited'", sp.id, label).Scan(&until, &reason, &reset)
+					err := tx.QueryRow("SELECT limited_until,limit_reason,limit_reset,limit_source='quick_failure' FROM engine_accounts WHERE space_id=? AND engine=? AND state='limited'", sp.id, label).Scan(&until, &reason, &reset, &local)
 					if err == nil && (earliest == 0 || until < earliest) {
 						earliest = until
+						if targets != nil {
+							delete(targets, q.task)
+							if !local {
+								targets[q.task] = &model.QuotaTarget{SpaceID: sp.id, Name: label}
+							}
+						}
 						out[q.task] = sp.name + " · " + label + " " + s.limitHint(reason, until, reset)
 					}
 				}
@@ -194,8 +214,10 @@ func (s *Store) waitReasons(projectID string) map[string]string {
 
 // fillWaiting sets Waiting on the tasks of one project.
 func (s *Store) fillWaiting(projectID string, tasks []model.Task) {
-	reasons := s.waitReasons(projectID)
+	targets := map[string]*model.QuotaTarget{}
+	reasons := s.waitReasonsWithTargets(projectID, targets)
 	for i := range tasks {
+		tasks[i].QuotaTarget = targets[tasks[i].ID]
 		tasks[i].Waiting = reasons[tasks[i].ID]
 		s.refreshSuspension(&tasks[i])
 	}

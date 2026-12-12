@@ -105,6 +105,7 @@ export const httpApi = {
   saveEngine: (v: CustomEngine) => call<CustomEngine>('PUT', `/engines/${enc(v.key)}`, v),
   deleteEngine: (key: string) => call('DELETE', `/engines/${enc(key)}`),
   deleteSpace: (id: string) => call('DELETE', `/spaces/${enc(id)}`),
+  resetQuota: (id: string, engine: string, cancelId?: number) => call<void>('POST', `/spaces/${enc(id)}/quota-reset`, { engine, cancelId }),
   setSlots: (id: string, slots: number) => call<Space>('PATCH', `/spaces/${enc(id)}`, { slots }),
   saveProvider: (v: ProviderInput) => call<ProviderSettings>('PUT', '/provider', v),
   testProvider: (v: ProviderInput, target?: 'assist') => call<ProviderTest>('POST', target ? `/provider/test?target=${target}` : '/provider/test', v),

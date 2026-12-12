@@ -1,3 +1,4 @@
+import { ResetButton } from '@/components/engine-limit'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from '@tanstack/react-router'
@@ -205,9 +206,10 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
         {task.parkedReason && (
           <p className="flex items-start gap-1.5 rounded-lg bg-warning/10 p-3 text-[13px] text-warning">
             <CircleAlert className="mt-0.5 size-4 shrink-0" />
-            {task.parkedReason}
+            <span className="min-w-0 [overflow-wrap:anywhere]">{task.parkedReason}</span>
           </p>
         )}
+        {task.quotaTarget && <ResetButton {...task.quotaTarget} />}
         {task.waiting && (
           <div role="status" className="flex items-start gap-2 rounded-lg border bg-muted px-3 py-2.5 text-[13px] leading-relaxed">
             <Clock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />

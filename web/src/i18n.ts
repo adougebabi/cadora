@@ -56,8 +56,8 @@ const zh = {
     doneToggleCollapseAria: '收起已完成列，共 {{count}} 项任务',
     empty: {
       todo: '待排期的任务会显示在这里',
-      design: '设计中和等你批准设计的任务会显示在这里',
-      doing: '开始开发或验收的任务会显示在这里',
+      design: '等待你批准设计的任务会显示在这里',
+      doing: '正在设计、开发、验收或合并的任务会显示在这里',
       merge: '通过验收、等待合并的变更会显示在这里',
       done: '合并完成的任务会显示在这里',
     },
@@ -364,7 +364,7 @@ const zh = {
     waitingReason: '排队原因',
     waitingQueue: '排队中',
   },
-  runKind: { dev: '开发', verify: '验收', integrate: '合并', design: '设计', spike: '调研' },
+  runKind: { dev: '开发', verify: '验收', integrate: '合并', resolve: '解决冲突', knowledge: '写入知识', design: '设计', spike: '调研' },
   run: { queued: '排队中', running: '运行中', succeeded: '成功', failed: '失败', lost: '失联', suspended: '挂起', canceled: '已取消', log: '日志', noLog: '还没有日志', cancel: '取消运行', canceled_toast: '已请求取消' },
   spaces: {
     title: '空间',

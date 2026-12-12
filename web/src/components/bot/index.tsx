@@ -1,3 +1,4 @@
+import { EngineLimit } from '@/components/engine-limit'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from '@tanstack/react-router'
@@ -57,6 +58,12 @@ function EngineChoice({ bot }: { bot: Bot }) {
         <p className="text-[15px]">{t('bot.engine')}</p>
         <p className="text-xs text-muted-foreground">{t('bot.engineHint')}</p>
       </div>
+      {(spaces.data ?? []).filter(s => projectSpaces.includes(s.id)).map(s =>
+        s.engines.filter(e => (e.state === 'limited' || e.resets?.length) && list.some(item => item.label === e.name)).map(e => (
+          <dl key={s.id + e.name} className="text-[13px]">
+            <EngineLimit spaceId={s.id} spaceName={s.name} engine={e} />
+          </dl>
+        )))}
       <div className="grid gap-2">
         {list.map((e) => {
           const where = engineSpaces(e, projectSpaces)
