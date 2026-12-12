@@ -660,6 +660,14 @@ func TestCodeDesignConfirmFeedbackAndDevHandoff(t *testing.T) {
 	if err != nil || devSpec == nil || devSpec.TaskID != devTask.ID || devSpec.Kind != "dev" {
 		t.Fatalf("dev spec = %+v, err=%v", devSpec, err)
 	}
+	group, err := s.Messages("group:codeproj")
+	if err != nil || len(group) == 0 {
+		t.Fatalf("missing group timeline: %v", err)
+	}
+	start := group[len(group)-1].Body
+	if start["taskId"] != devTask.ID || start["handoff"] == nil {
+		t.Fatalf("missing design handoff: %+v", start)
+	}
 	if devSpec.Repo.StartBranch != designBranch {
 		t.Fatalf("dev spec StartBranch = %q, want %q", devSpec.Repo.StartBranch, designBranch)
 	}

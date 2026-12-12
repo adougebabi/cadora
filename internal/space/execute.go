@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -189,8 +191,13 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 	head, _ := git(ctx, work, "rev-parse", "HEAD")
 	head = strings.TrimSpace(head)
 	commits := countLines(gitOr(ctx, work, "rev-list", base+"..HEAD"))
-	files := countLines(gitOr(ctx, work, "diff", "--name-only", base, "HEAD"))
-	out := store.RunResult{Summary: res.Summary, Commits: commits, FilesChanged: files, BaseSHA: base, HeadSHA: head, CostUSD: res.Usage.CostUSD, SessionID: sessionID, SessionCost: sessionCost}
+	stats, _ := git(ctx, work, "diff", "--numstat", "-z", base, "HEAD")
+	files := parseNumstat(stats)
+	out := store.RunResult{Summary: res.Summary, Commits: commits, FilesChanged: len(files), Files: files, BaseSHA: base, HeadSHA: head, CostUSD: res.Usage.CostUSD, SessionID: sessionID, SessionCost: sessionCost}
+	// The result endpoint accepts 64 KiB. Keep the count even for large changes.
+	if data, _ := json.Marshal(out); len(data) > 60<<10 {
+		out.Files = nil
+	}
 	shouldPush := commits > 0
 	if !shouldPush && res.OK && spec.Repo.StartBranch != "" {
 		if _, err := git(ctx, work, "rev-parse", "--verify", "-q", "origin/"+spec.Repo.Branch); err != nil {
@@ -396,6 +403,33 @@ func gitIn(ctx context.Context, dir string, args ...string) (string, error) {
 func gitOr(ctx context.Context, dir string, args ...string) string {
 	out, _ := git(ctx, dir, args...)
 	return out
+}
+
+// With -z a rename has an empty path followed by the old and new names.
+func parseNumstat(raw string) []store.FileChange {
+	var files []store.FileChange
+	for raw != "" {
+		var record string
+		record, raw, _ = strings.Cut(raw, "\x00")
+		plus, rest, ok := strings.Cut(record, "\t")
+		if !ok {
+			continue
+		}
+		minus, path, ok := strings.Cut(rest, "\t")
+		if !ok {
+			continue
+		}
+		if path == "" {
+			_, raw, _ = strings.Cut(raw, "\x00")
+			path, raw, _ = strings.Cut(raw, "\x00")
+		}
+		added, _ := strconv.Atoi(plus)
+		deleted, _ := strconv.Atoi(minus)
+		if path != "" {
+			files = append(files, store.FileChange{Path: path, Added: added, Deleted: deleted, Binary: plus == "-"})
+		}
+	}
+	return files
 }
 
 func countLines(s string) int {

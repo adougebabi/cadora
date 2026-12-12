@@ -13,6 +13,7 @@ import { TraceButton } from '@/components/task/trace'
 import { ScreenshotThumb } from '@/components/task/screens'
 import { useAllBots, useDecide, useRetrySend, useSend, useTaskAction } from '@/lib/queries'
 import { api } from '@/lib/backend'
+import { AcceptanceCard, CommitCard } from './replies'
 import { DispatchAssignee } from './dispatch-assignee'
 import { Markdown } from './markdown'
 import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskRef, cardRowClass } from './card'
@@ -208,7 +209,7 @@ export function MessageList({
             ) : (
               <MessageRow
                 message={m}
-                task={m.kind === 'dispatch' ? taskById.get(m.taskId) : undefined}
+                task={m.kind === 'dispatch' || m.kind === 'result' ? taskById.get(m.taskId) : undefined}
                 bot={lookup(m.author)}
                 lookup={lookup}
                 showHead={firstOfRun}
@@ -269,10 +270,12 @@ function MessageRow({
   const { t } = useTranslation()
   const group = m.conversationId.startsWith('group:')
   if (m.kind === 'event') {
+    const verify = group && m.text.match(/^(T-\d+) 开始验收[：:]\s*(.+)$/)
+    const relay = group && (m.handoff ? `${m.taskId} ${m.handoff}` : verify && `${verify[1]} 开发提交 → 自动化验收: ${verify[2]}`)
     return (
       <div className="flex items-center justify-center gap-2 py-1 before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
-        <p className="max-w-[85%] rounded-full border px-2.5 py-1 text-center text-xs text-muted-foreground">
-          {m.text}
+        <p className="max-w-[85%] rounded-full border px-2.5 py-1 text-center text-xs text-muted-foreground [overflow-wrap:anywhere]">
+          {relay ? <>{relay} <span className="whitespace-nowrap">· <TimeAgo at={m.at} /></span></> : m.text}
         </p>
       </div>
     )
@@ -366,7 +369,7 @@ function MessageRow({
         )}
         {m.kind === 'text' && <TextBubble m={m} lookup={lookup} onTaskClick={onTaskClick} />}
         {m.kind === 'dispatch' && <DispatchCard m={m} task={task} to={lookup(m.to)} onTaskClick={onTaskClick} />}
-        {m.kind === 'result' && <ResultCard m={m} onTaskClick={onTaskClick} />}
+        {m.kind === 'result' && <ResultCard m={m} task={task} onTaskClick={onTaskClick} />}
         {m.kind === 'decision' && <DecisionCard m={m} onTaskClick={onTaskClick} />}
         {m.kind === 'prototype' && <PrototypeCard m={m} onTaskClick={onTaskClick} />}
       </div>
@@ -564,7 +567,25 @@ function ProgressLine({ m }: { m: ProgressMessage }) {
   )
 }
 
-function ResultCard({ m, onTaskClick }: { m: ResultCardMessage; onTaskClick?: (id: string) => void }) {
+function ResultCard({ m, task, onTaskClick }: { m: ResultCardMessage; task?: Task; onTaskClick?: (id: string) => void }) {
+  if (m.conversationId.startsWith('group:') && m.phase === 'result' && !m.actions?.length) {
+    const legacy = m.headline.match(/^已提交 (\d+) 个文件$/)
+    if (m.outcome !== 'fail' && (m.commit || legacy)) {
+      const sha = m.detail?.match(/ · ([a-f0-9]{7,40}) · \d+ 分钟$/)?.[1]
+      const commit = m.commit ?? { count: Number(legacy?.[1]), branch: task?.branch, sha }
+      return <CommitCard m={m} commit={commit} onTaskClick={onTaskClick} />
+    }
+    const report = m.acceptance
+    if (m.outcome === 'pass' && report?.criteria.length && report.criteria.every(c =>
+      c.status === 'pass' && report.checks.some(check => check.status === 'pass' && check.criteria?.includes(c.id))
+    )) {
+      return <AcceptanceCard m={m} report={report} onTaskClick={onTaskClick} />
+    }
+  }
+  return <GeneralResult m={m} onTaskClick={onTaskClick} />
+}
+
+function GeneralResult({ m, onTaskClick }: { m: ResultCardMessage; onTaskClick?: (id: string) => void }) {
   const { t } = useTranslation()
   const act = useTaskAction()
   const [done, setDone] = useState<string | null>(null)
@@ -722,7 +743,8 @@ function PrototypeCard({ m, onTaskClick }: { m: PrototypeCardMessage; onTaskClic
   const { t } = useTranslation()
   const act = useTaskAction()
   const navigate = useNavigate()
-  if (isCodeDesign(m)) {
+  const delivery = m.conversationId.startsWith('group:') && m.state === 'approved'
+  if (isCodeDesign(m) || delivery) {
     return (
       <CodeDesignCard
         taskId={m.taskId}
@@ -735,8 +757,8 @@ function PrototypeCard({ m, onTaskClick }: { m: PrototypeCardMessage; onTaskClic
         screenshots={m.screenshots}
         fallbackScreenshot={m.screenshot}
         headerStart={<TaskRef id={m.taskId} onClick={onTaskClick} />}
-        variant="chat"
-        onOpenPreview={m.site ? () => navigate({ to: '/proto/$protoId', params: { protoId: m.prototypeId }, search: { task: m.taskId } }) : undefined}
+        variant={delivery ? 'delivery' : 'chat'}
+        onOpenPreview={m.site || !isCodeDesign(m) ? () => navigate({ to: '/proto/$protoId', params: { protoId: m.prototypeId }, search: { task: m.taskId } }) : undefined}
       />
     )
   }

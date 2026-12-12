@@ -149,6 +149,14 @@ type RunEvent struct {
 	Utilization float64 `json:"utilization,omitempty"`
 }
 
+// FileChange is the per-path numstat for a development run.
+type FileChange struct {
+	Path    string `json:"path"`
+	Added   int    `json:"added"`
+	Deleted int    `json:"deleted"`
+	Binary  bool   `json:"binary,omitempty"`
+}
+
 // RunResult is a space's final report on a run.
 type RunResult struct {
 	Quota *engine.QuotaReport `json:"quota,omitempty"`
@@ -164,6 +172,9 @@ type RunResult struct {
 	Pushed       bool    `json:"pushed"`
 	CostUSD      float64 `json:"costUSD,omitempty"`
 	ResetAt      int64   `json:"resetAt,omitempty"` // ms, when quota comes back
+
+	// Development card data.
+	Files []FileChange `json:"files,omitempty"`
 
 	// verify and integrate runs
 	Checks        []flow.CheckResult `json:"checks,omitempty"`
@@ -1013,7 +1024,15 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			if sp.Attempt > 1 {
 				text += fmt.Sprintf("，第 %d 次尝试", sp.Attempt)
 			}
-			_, err := insertMessage(tx, now, "group:"+sp.ProjectID, "system", "event", map[string]any{"text": text})
+			event := map[string]any{"text": text}
+			if c.kind == "dev" && c.prototypeID != "" && c.lastReport == "" && sp.Attempt == 1 {
+				event["taskId"] = sp.TaskID
+				event["handoff"] = "设计交付 → 开发接力: " + c.botName
+			} else if c.kind == "verify" {
+				event["taskId"] = sp.TaskID
+				event["handoff"] = "开发提交 → 自动化验收: " + strings.TrimPrefix(text, sp.TaskID+" 开始验收：")
+			}
+			_, err := insertMessage(tx, now, "group:"+sp.ProjectID, "system", "event", event)
 			return err
 		}
 		return nil
@@ -1452,11 +1471,19 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			if r.Commits == 0 {
 				headline = "没有新的改动"
 			}
-			detail := summary
-			if r.HeadSHA != "" {
-				detail = fmt.Sprintf("%s · %s · %d 分钟", summary, shortSHA(r.HeadSHA), minutes)
+			body := map[string]any{"taskId": taskID, "phase": "result", "outcome": "info", "headline": headline, "detail": summary}
+			if r.Commits > 0 {
+				url := CommitWebURL(p.Repo, r.HeadSHA)
+				if r.Commits > 1 && r.BaseSHA != "" && url != "" {
+					url = strings.TrimSuffix(url, "/commit/"+r.HeadSHA) + "/compare/" + r.BaseSHA + "..." + r.HeadSHA
+				}
+				commit := map[string]any{"count": r.FilesChanged, "branch": t.Branch, "sha": r.HeadSHA, "base": r.BaseSHA, "url": url}
+				if len(r.Files) > 0 {
+					commit["files"] = r.Files
+				}
+				body["commit"] = commit
 			}
-			if _, err := insertMessage(tx, now, group, "bot:"+botID, "result", map[string]any{"taskId": taskID, "phase": "result", "outcome": "info", "headline": headline, "detail": detail}); err != nil {
+			if _, err := insertMessage(tx, now, group, "bot:"+botID, "result", body); err != nil {
 				return err
 			}
 			tx.Exec("UPDATE tasks SET state='verifying', summary=?, updated=? WHERE id=?", summary, now, taskID)
@@ -1496,7 +1523,16 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				}
 			}
 			evidence = append(evidence, map[string]string{"kind": "checks", "label": "检查结果"})
-			card, err := insertMessage(tx, now, group, author, "result", map[string]any{"taskId": taskID, "phase": "result", "outcome": outcomeTone, "headline": v.Summary, "evidence": evidence})
+			body := map[string]any{"taskId": taskID, "phase": "result", "outcome": outcomeTone, "headline": v.Summary, "evidence": evidence}
+			// Freeze this run's verdict. Later rework must not change historical cards.
+			if v.Passed && !r.NoRecipe && len(r.Checks) > 0 && len(v.Criteria) > 0 {
+				checks := slices.Clone(r.Checks)
+				for i := range checks {
+					checks[i].Output = ""
+				}
+				body["acceptance"] = map[string]any{"runId": runID, "criteria": v.Criteria, "checks": checks}
+			}
+			card, err := insertMessage(tx, now, group, author, "result", body)
 			if err != nil {
 				return err
 			}

@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -318,6 +319,24 @@ func runShell(parent context.Context, dir, command string, env []string, timeout
 
 // ---------- checks ----------
 
+// Only retain numeric summaries from successful checks, never a raw log line.
+var unitCount = regexp.MustCompile(`(?i)\b([0-9]+) (?:tests? )?passed\b`)
+var coveragePercent = regexp.MustCompile(`(?i)coverage:?\s*([0-9]+(?:\.[0-9]+)?%)`)
+
+func checkMetric(id, tail string) string {
+	switch strings.ToLower(id) {
+	case "unit", "unit-test", "unit-tests":
+		if m := unitCount.FindStringSubmatch(tail); m != nil {
+			return m[1] + " 项"
+		}
+	case "coverage", "test-coverage":
+		if m := coveragePercent.FindStringSubmatch(tail); m != nil {
+			return m[1]
+		}
+	}
+	return ""
+}
+
 func (e *verifyEnv) check(ctx context.Context, c model.Check, rep *reporter) flow.CheckResult {
 	rep.activity("检查 " + c.ID)
 	res := flow.CheckResult{ID: c.ID, Status: "pass", Criteria: c.Criteria}
@@ -336,6 +355,8 @@ func (e *verifyEnv) check(ctx context.Context, c model.Check, rep *reporter) flo
 			res.Status, res.Summary, res.Output = "error", err.Error(), tail
 		case !ok:
 			res.Status, res.Summary, res.Output = "fail", lastLine(tail), tail
+		default:
+			res.Summary = checkMetric(c.ID, tail)
 		}
 	}
 	rep.log(fmt.Sprintf("检查 %s：%s", c.ID, res.Status))

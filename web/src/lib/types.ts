@@ -436,13 +436,31 @@ export interface ProgressMessage extends MessageBase {
 
 export interface EventMessage extends MessageBase {
   kind: 'event'
+  handoff?: string
   developmentStart?: boolean
   taskId?: string
   text: string
 }
 
+export interface CommitSummary {
+  branch?: string
+  sha?: string
+  base?: string
+  url?: string
+  count: number
+  files?: { path: string; added: number; deleted: number; binary?: boolean }[]
+}
+
+export interface AcceptanceSummary {
+  runId: string
+  criteria: Criterion[]
+  checks: CheckResult[]
+}
+
 export interface ResultCardMessage extends MessageBase {
   kind: 'result'
+  commit?: CommitSummary
+  acceptance?: AcceptanceSummary
   taskId: string
   phase: 'ack' | 'progress' | 'result'
   headline: string

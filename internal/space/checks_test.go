@@ -83,3 +83,13 @@ func TestLookAtRepoVerifyRecipePreviewService(t *testing.T) {
 		t.Fatalf("with preview service: got %+v", f)
 	}
 }
+
+func TestReplyCardStats(t *testing.T) {
+	files := parseNumstat("42\t3\t收件箱.tsx\x00-\t-\tpreview.png\x001\t0\t\x00old\x00new\tname\x00")
+	if len(files) != 3 || files[0].Added != 42 || files[0].Deleted != 3 || !files[1].Binary || files[2].Path != "new\tname" {
+		t.Fatalf("changes: %+v", files)
+	}
+	if checkMetric("unit", "12 tests passed") != "12 项" || checkMetric("coverage", "coverage: 94.2% of statements") != "94.2%" || checkMetric("coverage", "100% done") != "" {
+		t.Fatal("incorrect check summary")
+	}
+}
