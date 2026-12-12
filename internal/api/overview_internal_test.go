@@ -24,9 +24,9 @@ func countingSource(name string, calls *atomic.Int32, err error) overviewSource 
 
 func TestOverviewCacheHitWithinTTL(t *testing.T) {
 	var a, b atomic.Int32
-	c := newOverviewCache(overviewTTL, countingSource("a", &a, nil), countingSource("b", &b, nil))
+	c := newOverviewCache(defaultCacheTTL, countingSource("a", &a, nil), countingSource("b", &b, nil))
 	clk := &fakeClock{t: time.Unix(1000, 0)}
-	c.now = clk.now
+	c.cache.now = clk.now
 
 	first := c.get("p1")
 	if first.Cached || a.Load() != 1 || b.Load() != 1 {
@@ -45,7 +45,7 @@ func TestOverviewCacheHitWithinTTL(t *testing.T) {
 		t.Fatalf("other project hit the cache, calls=%d", a.Load())
 	}
 	// After the TTL it reads again.
-	clk.t = clk.t.Add(overviewTTL)
+	clk.t = clk.t.Add(defaultCacheTTL)
 	if c.get("p1").Cached || a.Load() != 3 {
 		t.Fatalf("expired entry served, calls=%d", a.Load())
 	}
@@ -59,7 +59,7 @@ func TestOverviewConcurrentRequestsShareOneRead(t *testing.T) {
 		<-release
 		return 1, nil
 	}}
-	c := newOverviewCache(overviewTTL, slow)
+	c := newOverviewCache(defaultCacheTTL, slow)
 	var wg sync.WaitGroup
 	for range 5 {
 		wg.Add(1)
@@ -75,7 +75,7 @@ func TestOverviewConcurrentRequestsShareOneRead(t *testing.T) {
 
 func TestOverviewSegmentFailureIsMarked(t *testing.T) {
 	var ok1, bad, ok2 atomic.Int32
-	c := newOverviewCache(overviewTTL,
+	c := newOverviewCache(defaultCacheTTL,
 		countingSource("spaces", &ok1, nil),
 		countingSource("tasks", &bad, errors.New("database is locked")),
 		countingSource("inbox", &ok2, nil),
@@ -99,7 +99,7 @@ func TestOverviewParallelReads(t *testing.T) {
 	sleep := func(name string) overviewSource {
 		return overviewSource{name, func(string) (any, error) { time.Sleep(100 * time.Millisecond); return name, nil }}
 	}
-	c := newOverviewCache(overviewTTL, sleep("a"), sleep("b"), sleep("c"), sleep("d"))
+	c := newOverviewCache(defaultCacheTTL, sleep("a"), sleep("b"), sleep("c"), sleep("d"))
 	got := c.get("p")
 	if got.Ms >= 300 {
 		t.Fatalf("reads look serial: %.1fms", got.Ms)
