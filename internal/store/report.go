@@ -1,0 +1,95 @@
+package store
+
+import (
+	"database/sql"
+	"encoding/json"
+	"strings"
+)
+
+// ---------- reporting back: what came of the person's message (design §7.6) ----------
+
+// SetTaskOrigin records the message (and conversation) a task came from. PM reports back there when
+// the task ends. Tasks of another project are left alone.
+func (s *Store) SetTaskOrigin(projectID string, taskIDs []string, conversation, messageID string) error {
+	if conversation == "" || messageID == "" || len(taskIDs) == 0 {
+		return nil
+	}
+	return s.write(nil, func(tx *sql.Tx) error {
+		for _, id := range taskIDs {
+			if _, err := tx.Exec("UPDATE tasks SET origin_conv=?, origin_msg=?, reported='' WHERE id=? AND project_id=?", conversation, messageID, id, projectID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// Report is one task outcome PM should tell the person about.
+type Report struct {
+	TaskID       string
+	ProjectID    string
+	Conversation string
+	MessageID    string
+	// Key is what is being reported: done, parked, canceled or decision:<id>. It is stored once reported,
+	// so the same outcome is told only once (a task that resumes and ends again is told again).
+	Key string
+}
+
+// PendingReports lists task outcomes not yet reported to the person. Completion is reported once at the
+// top: a sub-task's "done" waits for its parent (when the parent carries the origin too); a sub-task that stops or needs a decision is reported
+// itself, since the person has to act on it.
+func (s *Store) PendingReports() ([]Report, error) {
+	rows, err := s.db.Query(`SELECT t.id, t.project_id, t.origin_conv, t.origin_msg, t.state, t.kind, t.parent_id, t.reported,
+		COALESCE((SELECT d.id FROM decisions d WHERE d.task_id=t.id AND d.state='open' ORDER BY d.created DESC LIMIT 1), ''),
+		COALESCE((SELECT p.origin_msg FROM tasks p WHERE p.id=t.parent_id), '')
+		FROM tasks t WHERE t.origin_msg<>'' ORDER BY t.updated`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Report
+	for rows.Next() {
+		var r Report
+		var state, kind, parent, reported, decision, parentOrigin string
+		if err := rows.Scan(&r.TaskID, &r.ProjectID, &r.Conversation, &r.MessageID, &state, &kind, &parent, &reported, &decision, &parentOrigin); err != nil {
+			return nil, err
+		}
+		switch {
+		case kind == "investigate" && state != "parked" && state != "canceled":
+			// Its card is the report; what it leads to is reported on its own tasks.
+			continue
+		case decision != "":
+			r.Key = "decision:" + decision
+		case state == "done" && (parent == "" || parentOrigin == ""):
+			r.Key = "done"
+		case (state == "parked" || state == "canceled") && kind != "parent":
+			r.Key = state
+		default:
+			continue
+		}
+		if r.Key != reported {
+			out = append(out, r)
+		}
+	}
+	return out, rows.Err()
+}
+
+// MarkReported stores that the outcome key was reported (or deliberately not), so it is not reported again.
+func (s *Store) MarkReported(taskID, key string) error {
+	return s.write(nil, func(tx *sql.Tx) error {
+		_, err := tx.Exec("UPDATE tasks SET reported=? WHERE id=?", key, taskID)
+		return err
+	})
+}
+
+// MessageText is the text of one stored message ("" when it is gone or has no text).
+func (s *Store) MessageText(id string) string {
+	var body string
+	if err := s.db.QueryRow("SELECT body FROM messages WHERE id=?", id).Scan(&body); err != nil {
+		return ""
+	}
+	var b map[string]any
+	json.Unmarshal([]byte(body), &b)
+	text, _ := b["text"].(string)
+	return strings.TrimSpace(text)
+}

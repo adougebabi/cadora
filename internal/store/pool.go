@@ -221,15 +221,15 @@ func (s *Store) reassignTask(taskID, botID, author string) (*model.Task, error) 
 		if _, err := tx.Exec("UPDATE tasks SET bot_id=?, bot_pinned=1, updated=? WHERE id=?", botID, now, taskID); err != nil {
 			return err
 		}
-		tx.Exec("UPDATE runs SET bot_id=?, engine=? WHERE task_id=? AND state='queued' AND kind IN ('dev','design')", botID, engine, taskID)
+		tx.Exec("UPDATE runs SET bot_id=?, engine=? WHERE task_id=? AND state='queued' AND kind IN ('dev','design','investigate')", botID, engine, taskID)
 		var runID, kind string
-		if tx.QueryRow("SELECT id, kind FROM runs WHERE task_id=? AND state='running' AND kind IN ('dev','design')", taskID).Scan(&runID, &kind) == nil {
+		if tx.QueryRow("SELECT id, kind FROM runs WHERE task_id=? AND state='running' AND kind IN ('dev','design','investigate')", taskID).Scan(&runID, &kind) == nil {
 			tx.Exec("UPDATE runs SET state='canceled', ended=?, summary='改派给 '||?, cancel=1 WHERE id=?", now, name, runID)
 			tx.Exec("UPDATE bots SET status='idle', activity='', current_task_id='' WHERE current_task_id=?", taskID)
 			if err := queueRun(tx, now, taskID, kind, botID, 1); err != nil {
 				return err
 			}
-			state := map[string]string{"dev": "ready", "design": "designing"}[kind]
+			state := map[string]string{"dev": "ready", "design": "designing", "investigate": "ready"}[kind]
 			tx.Exec("UPDATE tasks SET state=? WHERE id=?", state, taskID)
 		}
 		if t.BotID == botID {

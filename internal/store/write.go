@@ -465,7 +465,7 @@ func requeueStep(tx *sql.Tx, now int64, t *model.Task) error {
 		}
 	}
 	state := runTaskStates[kind]
-	if kind == "dev" {
+	if kind == "dev" || kind == "investigate" {
 		state = "ready"
 	}
 	if _, err := tx.Exec("UPDATE tasks SET state=?, parked_reason='', updated=? WHERE id=?", state, now, id); err != nil {
@@ -609,6 +609,12 @@ func (s *Store) applyDecision(d model.Decision) error {
 	s.db.QueryRow("SELECT kind FROM decisions WHERE id=?", d.ID).Scan(&kind)
 	if kind == "" || kind == "pm" || d.TaskID == "" {
 		return nil // demo decisions and PM's own questions only record the choice; PM reads it from the chat
+	}
+	if kind == "investigate_proposal" {
+		if d.Choice == "create" {
+			return s.createFromProposal(d)
+		}
+		return nil
 	}
 	switch d.Choice {
 	case "cancel":
