@@ -242,3 +242,28 @@ func TestQueueRankRefresh(t *testing.T) {
 	check("T-1", 1, first)
 	check("T-3", 2, full)
 }
+
+// T-143 C1: stale integrate runs on non-integrating tasks and resolve runs must not hold the merge lock
+// or sit ahead of real integrate runs in the merge queue.
+func TestMergeLockIgnoresStaleAndResolveRuns(t *testing.T) {
+	s, sp := schedSetup(t, "medium", "medium", "medium")
+	if _, err := s.SetSlots(sp, 3); err != nil {
+		t.Fatal(err)
+	}
+	// T-1 has a stale running integrate run even though the task is in developing.
+	s.testExec(t, "UPDATE tasks SET state='developing' WHERE id='T-1'")
+	s.testExec(t, "UPDATE runs SET kind='integrate', state='running', space_id=? WHERE task_id='T-1'", sp)
+	// T-2 is a resolve run sitting ahead in queue_pos.
+	s.MoveTask("T-2", 1)
+	s.testExec(t, "UPDATE tasks SET state='integrating' WHERE id='T-2'")
+	s.testExec(t, "UPDATE runs SET kind='resolve', bot_id='' WHERE task_id='T-2'")
+	// T-3 is a real integrate run ready to merge.
+	s.MoveTask("T-3", 2)
+	s.testExec(t, "UPDATE tasks SET state='integrating' WHERE id='T-3'")
+	s.testExec(t, "UPDATE runs SET kind='integrate', bot_id='' WHERE task_id='T-3'")
+
+	spec, err := s.NextRun(sp)
+	if err != nil || spec == nil || spec.Kind != "integrate" || spec.TaskID != "T-3" {
+		t.Fatalf("want T-3 integrate to bypass stale integrate and resolve, got %v %+v", err, spec)
+	}
+}

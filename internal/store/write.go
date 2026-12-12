@@ -440,6 +440,7 @@ func (s *Store) TaskActionAs(id, action, by string) (*model.Task, error) {
 				return err
 			}
 			closeDecisions(tx, id)
+			endRepair(tx, id)
 			tx.Exec("UPDATE tasks SET state='canceled', parked_reason='', updated=? WHERE id=?", now, id)
 			return f.say("pm", chatLine{Text: "好，" + id + " 我取消了"})
 		case "approve":

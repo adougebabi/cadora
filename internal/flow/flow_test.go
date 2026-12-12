@@ -90,8 +90,30 @@ func TestEligible(t *testing.T) {
 		t.Error("verification continues when the person has too much waiting")
 	}
 	s.Integrating = true
-	if ok, _ := Eligible(Candidate{RunKind: "integrate", TaskID: "T-9"}, s); ok {
-		t.Error("one merge at a time per project")
+	if ok, why := Eligible(Candidate{RunKind: "integrate", TaskID: "T-9"}, s); ok || !strings.Contains(why, "同一项目一次只合并一个任务") {
+		t.Errorf("one merge at a time per project: %v %q", ok, why)
+	}
+	s.IntegratingTask = "T-8"
+	if ok, why := Eligible(Candidate{RunKind: "integrate", TaskID: "T-9"}, s); ok || !strings.Contains(why, "T-8") {
+		t.Errorf("merge lock names active merging task: %v %q", ok, why)
+	}
+	// Non-merge steps keep running while a merge holds the project merge lock.
+	if ok, why := Eligible(Candidate{RunKind: "verify", TaskID: "T-9"}, s); !ok {
+		t.Errorf("verify must not wait for merge lock: %q", why)
+	}
+	// C1: developing, verifying (landing), and conflict-repairing tasks never hold the merge lock or block merges.
+	s.Integrating, s.IntegratingTask = false, ""
+	s.RunningAreas = map[string][]string{"T-1": {"routes.ts"}}
+	s.Landing = map[string][]string{"T-2": {"routes.ts"}}
+	s.Repairs = map[string]Repair{"T-3": {Since: 1, Files: []string{"routes.ts"}}}
+	if ok, why := Eligible(Candidate{RunKind: "integrate", TaskID: "T-9", Files: []string{"routes.ts"}}, s); !ok {
+		t.Errorf("merge must not be blocked by developing/verifying/repairing tasks: %q", why)
+	}
+	if ok, why := Eligible(Candidate{RunKind: "dev", TaskID: "T-4", Files: []string{"routes.ts"}}, Situation{Repairs: map[string]Repair{
+		"T-3": {Since: 1, Files: []string{"routes.ts"}},
+		"T-4": {Since: 2, Files: []string{"routes.ts"}},
+	}}); !ok {
+		t.Errorf("conflict repair must not be blocked by another task's conflict repair: %q", why)
 	}
 }
 

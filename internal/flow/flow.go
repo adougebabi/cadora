@@ -190,9 +190,9 @@ type Candidate struct {
 	Files []string
 }
 
-// Repair is a task the merge queue is repairing after a merge conflict.
+// Repair is a task being repaired after a merge conflict.
 type Repair struct {
-	Since int64    // when the repair started: repairs touching the same files go in this order
+	Since int64    // when the repair started
 	Files []string // what the task changes and what it conflicted on
 }
 
@@ -203,40 +203,13 @@ type Situation struct {
 	// Landing: tasks done developing whose branch is on its way to the target without the person
 	// (verifying, merging): task → areas and changed files. A new dev run touching them waits for the
 	// merge, so it starts from a target that already has their change instead of conflicting with it later.
+	// Landing never blocks integrate, verify, or conflict-repair runs.
 	Landing         map[string][]string
-	Integrating     bool // a merge is already running in this project
-	WaitingOnPerson int  // items waiting for the person (awaiting_merge, awaiting_approval, open decisions)
+	Integrating     bool              // an integrate run is actively executing in this project right now
+	IntegratingTask string            // the task currently executing an integrate run, if any
+	WaitingOnPerson int               // items waiting for the person (awaiting_merge, awaiting_approval, open decisions)
 	HumanWipCap     int
-	Repairs         map[string]Repair // tasks being repaired by the merge queue
-}
-
-// repairAhead finds a repair that must finish (merge) before task may take its next merge-queue step:
-// one that touches the same files and started earlier — or, for a task not being repaired itself, any
-// that touches them. Without that order two tasks conflicting on the same lines take turns breaking
-// each other: whichever lands first makes the other's fresh resolution stale again.
-func repairAhead(task string, files []string, s Situation) (string, string, bool) {
-	mine, repairing := s.Repairs[task]
-	if repairing {
-		files = append(append([]string{}, files...), mine.Files...)
-	}
-	ids := make([]string, 0, len(s.Repairs))
-	for id := range s.Repairs {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	for _, id := range ids {
-		r := s.Repairs[id]
-		if id == task {
-			continue
-		}
-		if repairing && (r.Since > mine.Since || (r.Since == mine.Since && id > task)) {
-			continue
-		}
-		if a, _, ok := overlap(files, r.Files); ok {
-			return id, a, true
-		}
-	}
-	return "", "", false
+	Repairs         map[string]Repair // tasks being repaired after a merge conflict (exempt from WIP cap; never hold the merge lock)
 }
 
 // Eligible applies the scheduling rules (design §4) to one candidate. The reason explains a refusal.
@@ -248,19 +221,21 @@ func Eligible(c Candidate, s Situation) (bool, string) {
 	}
 	_, repairing := s.Repairs[c.TaskID]
 	switch c.RunKind {
-	case "integrate", "resolve":
-		if c.RunKind == "integrate" && s.Integrating {
+	case "integrate":
+		// The per-project merge lock is held only while an integrate run is actually executing.
+		// Developing, verifying, or conflict-repairing tasks never hold this lock or block merges.
+		if s.Integrating || s.IntegratingTask != "" {
+			if s.IntegratingTask != "" {
+				return false, fmt.Sprintf("同一项目一次只合并一个任务，等 %s 合并完成", s.IntegratingTask)
+			}
 			return false, "同一项目一次只合并一个任务"
 		}
-		if id, f, ok := repairAhead(c.TaskID, c.Files, s); ok {
-			return false, fmt.Sprintf("等 %s 先解决冲突并合并（都改了 %s）", id, f)
-		}
+	case "resolve":
+		// Conflict resolution does not hold the merge lock and does not wait on other tasks.
 	case "dev", "design":
 		if repairing {
-			// The merge queue sent it back to fix a conflict: it ends in a merge, not in the person's inbox.
-			if id, f, ok := repairAhead(c.TaskID, c.Files, s); ok {
-				return false, fmt.Sprintf("等 %s 先解决冲突并合并（都改了 %s）", id, f)
-			}
+			// Conflict repair after an approved merge: does not add a new item to the person's inbox
+			// and does not wait on other tasks' repairs or landing states.
 			break
 		}
 		if s.HumanWipCap > 0 && s.WaitingOnPerson >= s.HumanWipCap {

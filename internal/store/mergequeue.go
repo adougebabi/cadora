@@ -21,10 +21,11 @@ import (
 //     first (the sync), so the conflict markers are in the files it edits.
 //
 // Then the task is verified again and merges without asking the person a second time (they let it merge
-// already). Repairs touching the same files go one at a time, oldest first, and a merge waits for an
-// earlier repair it overlaps (flow.Eligible), so a task resolves each conflict once. Repairs count in
-// conflict_count, not rework_count, and do not use up the task's run cap. After MaxConflictRepairs
-// rounds nothing is retried in the background any more: the task stops and PM gets a decision card.
+// already). While a task is developing, verifying, or repairing a conflict it does not hold the project
+// merge lock or occupy the merge queue: other ready tasks merge one at a time without waiting for it.
+// Repairs count in conflict_count, not rework_count, and do not use up the task's run cap. After
+// MaxConflictRepairs rounds nothing is retried in the background any more: the task stops and PM gets a
+// decision card.
 
 // MaxConflictRepairs is how many times one task's conflicts are handed back to its bot before PM is asked.
 const MaxConflictRepairs = 3
@@ -97,9 +98,15 @@ func (f *flowTx) mergeConflict(files []string) error {
 // task stops and PM is asked (ok=false): the conflict keeps coming back, which usually means two tasks
 // contradict each other, and retrying in the background would only repeat it.
 func (f *flowTx) countRepair(report string, files []string) (ok bool, n int, err error) {
+	return f.countConflict(report, files, true)
+}
+
+// countConflict counts a conflict round; repair marks the task as repaired by the merge queue (it merges
+// without asking again once fixed), false only counts it (a sync after a push from outside the flow).
+func (f *flowTx) countConflict(report string, files []string, repair bool) (ok bool, n int, err error) {
 	r := f.repair()
 	r.count++
-	if r.since == 0 {
+	if r.since == 0 && repair {
 		r.since = f.now
 	}
 	if r.count <= MaxConflictRepairs {

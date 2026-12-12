@@ -137,42 +137,143 @@ func TestConflictHandedBackToOwnBot(t *testing.T) {
 	}
 }
 
-// Two tasks conflicting on the same file repair one at a time, in the order they hit the conflict, and a
-// merge that touches the file waits for the repair in progress instead of making it stale.
-func TestRepairsTakeTurns(t *testing.T) {
-	s, sp := mqSetup(t, 3)
+// C1: a task in conflict repair, developing, or verifying does not hold the project merge lock or occupy
+// the merge queue — other ready tasks merge right away, even when they touch the same files.
+func TestNonMergingTasksDoNotHoldMergeLock(t *testing.T) {
+	s, sp := mqSetup(t, 4)
 	a := toVerified(t, s, sp, "A", "routes.ts")
 	b := toVerified(t, s, sp, "B", "routes.ts", "b.ts")
 	c := toVerified(t, s, sp, "C", "other.ts")
+	// Also keep a developing task and a verifying task in the project.
+	devTask, err := s.CreateTask("demo", store.NewTask{Title: "Dev", Bot: "demo-dev-1", Areas: []string{"routes.ts"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	devRun := next(t, s, sp, "dev", devTask.ID)
+	verTask, err := s.CreateTask("demo", store.NewTask{Title: "Ver", Bot: "demo-dev-1", Areas: []string{"other.ts"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	verDev := next(t, s, sp, "dev", verTask.ID)
+	s.FinishRun(sp, verDev.RunID, store.RunResult{Outcome: "succeeded", Commits: 1, BranchFiles: []string{"other.ts"}})
+	// verTask is now verifying (queued), devTask is actively developing.
+	_ = devRun
+	// A hits a merge conflict and goes into conflict repair (ready -> developing -> verifying).
 	s.TaskAction(a.ID, "merge")
 	inA := next(t, s, sp, "integrate", a.ID)
 	s.FinishRun(sp, inA.RunID, store.RunResult{Outcome: "failed", Conflict: true, ConflictFiles: []string{"routes.ts"}})
-	resA := next(t, s, sp, "dev", a.ID)
+	if got := state(t, s, a.ID); got.State != "ready" {
+		t.Fatalf("A after conflict = %s", got.State)
+	}
+	// While A is in conflict repair (ready), devTask is developing, and verTask is awaiting verification,
+	// B (same file routes.ts!) and C are both allowed to merge.
 	s.TaskAction(b.ID, "merge")
 	s.TaskAction(c.ID, "merge")
-	// B touches routes.ts too: its merge waits for A's repair. C does not: it merges meanwhile.
+	s.MoveTask(b.ID, 1)
+	s.MoveTask(c.ID, 2)
+	// B immediately starts integrating even though A is in conflict repair on routes.ts, devTask is developing, and verTask is verifying.
+	inB := next(t, s, sp, "integrate", b.ID)
+	// C2: while B is actively executing integrate, C must wait on the project merge lock.
+	if got := state(t, s, c.ID); !strings.Contains(got.Waiting, "同一项目一次只合并一个任务") || !strings.Contains(got.Waiting, b.ID) {
+		t.Fatalf("C waiting while B merges = %q", got.Waiting)
+	}
+	// Start verTask's verify run and A's conflict repair dev run on the remaining slots — neither is blocked by B's merge lock.
+	verRun := next(t, s, sp, "verify", verTask.ID)
+	repairA := next(t, s, sp, "dev", a.ID)
+	// C3: once B finishes merging, the lock releases immediately for C even though A is still developing its conflict fix,
+	// devTask is still developing, and verTask is still verifying.
+	s.FinishRun(sp, inB.RunID, store.RunResult{Outcome: "succeeded", Merged: true, MergeSHA: "b"})
 	inC := next(t, s, sp, "integrate", c.ID)
-	if r, _ := s.NextRun(sp); r != nil {
-		t.Fatalf("B must wait for A's repair, got %+v", r)
-	}
 	s.FinishRun(sp, inC.RunID, store.RunResult{Outcome: "succeeded", Merged: true, MergeSHA: "c"})
-	if r, _ := s.NextRun(sp); r != nil {
-		t.Fatalf("B still waits for A's repair, got %+v", r)
-	}
-	if got := state(t, s, b.ID); !strings.Contains(got.Waiting, "等 "+a.ID+" 先解决冲突") {
-		t.Fatalf("B waiting = %q", got.Waiting)
-	}
-	s.FinishRun(sp, resA.RunID, store.RunResult{Outcome: "succeeded", Commits: 1, ConflictFiles: []string{"routes.ts"}})
-	ver := next(t, s, sp, "verify", a.ID)
-	s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "succeeded", NoRecipe: true})
+	// Finish A's conflict fix and let it re-verify and merge on its own.
+	s.FinishRun(sp, repairA.RunID, store.RunResult{Outcome: "succeeded", Commits: 1, BranchFiles: []string{"routes.ts"}})
+	verA := next(t, s, sp, "verify", a.ID)
+	s.FinishRun(sp, verA.RunID, store.RunResult{Outcome: "succeeded", NoRecipe: true})
 	inA = next(t, s, sp, "integrate", a.ID)
 	s.FinishRun(sp, inA.RunID, store.RunResult{Outcome: "succeeded", Merged: true, MergeSHA: "a"})
-	// A landed: B goes now, against a target that has A.
-	next(t, s, sp, "integrate", b.ID)
+	_ = verRun
+	for _, id := range []string{a.ID, b.ID, c.ID} {
+		if got := state(t, s, id); got.State != "done" {
+			t.Fatalf("%s state = %s, want done", id, got.State)
+		}
+	}
 }
 
-// Between two repairs on the same files, the one that started first goes first.
-func TestRepairOrder(t *testing.T) {
+// C2 & C3: multiple ready merges run strictly one at a time; finishing, conflicting, or canceling one
+// immediately hands the lock to the next mergeable task, and waitReasons reflects the single merge lock.
+func TestSerialMergeLockAndImmediateRelease(t *testing.T) {
+	s, sp := mqSetup(t, 4)
+	a := toVerified(t, s, sp, "A", "a.ts")
+	b := toVerified(t, s, sp, "B", "b.ts")
+	c := toVerified(t, s, sp, "C", "c.ts")
+	s.TaskAction(a.ID, "merge")
+	s.TaskAction(b.ID, "merge")
+	s.TaskAction(c.ID, "merge")
+	// Before any merge starts, the first ready merge is "马上开始" and the others wait on its merge lock
+	// without consuming extra space slots.
+	d, err := s.CreateTask("demo", store.NewTask{Title: "D", Bot: "demo-dev-1", Areas: []string{"d.ts"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Move A, B, C to known queue order: A(1), B(2), C(3), D(4).
+	s.MoveTask(a.ID, 1)
+	s.MoveTask(b.ID, 2)
+	s.MoveTask(c.ID, 3)
+	s.MoveTask(d.ID, 4)
+	if got := waiting(t, s, a.ID); got != "马上开始" {
+		t.Fatalf("A waiting = %q, want 马上开始", got)
+	}
+	if got := waiting(t, s, b.ID); !strings.Contains(got, "同一项目一次只合并一个任务") || !strings.Contains(got, a.ID) {
+		t.Fatalf("B waiting = %q, want merge lock on %s", got, a.ID)
+	}
+	if got := waiting(t, s, d.ID); got != "马上开始" {
+		t.Fatalf("D should see free slot despite queued merges, got %q", got)
+	}
+
+	// Only A starts merging; D can develop concurrently while B and C wait.
+	inA := next(t, s, sp, "integrate", a.ID)
+	devD := next(t, s, sp, "dev", d.ID)
+	if r, _ := s.NextRun(sp); r != nil {
+		t.Fatalf("second merge started while A was merging: %+v", r)
+	}
+	// A hits a conflict: lock releases immediately for B (A goes to conflict repair and does not block B).
+	s.FinishRun(sp, inA.RunID, store.RunResult{Outcome: "failed", Conflict: true, ConflictFiles: []string{"a.ts"}})
+	inB := next(t, s, sp, "integrate", b.ID)
+	// C still cannot start while B holds the lock.
+	repairA := next(t, s, sp, "dev", a.ID)
+	if r, _ := s.NextRun(sp); r != nil {
+		t.Fatalf("C started while B was merging: %+v", r)
+	}
+	// B completes: lock releases immediately for C.
+	s.FinishRun(sp, inB.RunID, store.RunResult{Outcome: "succeeded", Merged: true, MergeSHA: "b"})
+	inC := next(t, s, sp, "integrate", c.ID)
+	s.FinishRun(sp, inC.RunID, store.RunResult{Outcome: "succeeded", Merged: true, MergeSHA: "c"})
+	// Verify another project's merge is independent of demo's merge lock.
+	if _, err := s.CreateProject("other", "Other", "file:///tmp/other.git", "main"); err != nil {
+		t.Fatal(err)
+	}
+	s.AssignSpace("other", sp)
+	s.FinishRun(sp, repairA.RunID, store.RunResult{Outcome: "succeeded", Commits: 1})
+	verA := next(t, s, sp, "verify", a.ID)
+	s.FinishRun(sp, verA.RunID, store.RunResult{Outcome: "succeeded", NoRecipe: true})
+	inA2 := next(t, s, sp, "integrate", a.ID)
+	// Cancel A's merge run -> releases lock immediately; another queued merge can proceed.
+	if err := s.CancelRun(inA2.RunID); err != nil {
+		t.Fatal(err)
+	}
+	s.FinishRun(sp, devD.RunID, store.RunResult{Outcome: "succeeded", Commits: 1})
+	verD := next(t, s, sp, "verify", d.ID)
+	s.FinishRun(sp, verD.RunID, store.RunResult{Outcome: "succeeded", NoRecipe: true})
+	s.TaskAction(d.ID, "merge")
+	inD := next(t, s, sp, "integrate", d.ID)
+	s.FinishRun(sp, inD.RunID, store.RunResult{Outcome: "succeeded", Merged: true, MergeSHA: "d"})
+	if got := state(t, s, d.ID); got.State != "done" {
+		t.Fatalf("D = %s, want done", got.State)
+	}
+}
+
+// Conflict-repairing tasks do not block each other or fresh merges, and still bypass the person's WIP cap.
+func TestRepairDoesNotBlockOthers(t *testing.T) {
 	sit := flow.Situation{DoneTasks: map[string]bool{}, Repairs: map[string]flow.Repair{
 		"T-1": {Since: 10, Files: []string{"a.ts"}},
 		"T-2": {Since: 20, Files: []string{"a.ts"}},
@@ -181,17 +282,17 @@ func TestRepairOrder(t *testing.T) {
 	if ok, _ := flow.Eligible(flow.Candidate{RunKind: "resolve", TaskID: "T-1"}, sit); !ok {
 		t.Fatal("the first repair goes")
 	}
-	if ok, why := flow.Eligible(flow.Candidate{RunKind: "resolve", TaskID: "T-2"}, sit); ok || !strings.Contains(why, "T-1") {
-		t.Fatalf("the second waits for the first: %v %q", ok, why)
+	if ok, why := flow.Eligible(flow.Candidate{RunKind: "resolve", TaskID: "T-2"}, sit); !ok {
+		t.Fatalf("second repair must not wait for first: %q", why)
 	}
-	if ok, _ := flow.Eligible(flow.Candidate{RunKind: "dev", TaskID: "T-2"}, sit); ok {
-		t.Fatal("its own bot's repair waits too")
+	if ok, why := flow.Eligible(flow.Candidate{RunKind: "dev", TaskID: "T-2"}, sit); !ok {
+		t.Fatalf("its own bot's repair must not wait either: %q", why)
 	}
-	if ok, _ := flow.Eligible(flow.Candidate{RunKind: "integrate", TaskID: "T-3"}, sit); !ok {
-		t.Fatal("a repair on other files is not held up")
+	if ok, why := flow.Eligible(flow.Candidate{RunKind: "integrate", TaskID: "T-3"}, sit); !ok {
+		t.Fatalf("a merge on other files is not held up: %q", why)
 	}
-	if ok, _ := flow.Eligible(flow.Candidate{RunKind: "integrate", TaskID: "T-9", Files: []string{"a.ts"}}, sit); ok {
-		t.Fatal("a fresh merge on the same files waits for the repairs")
+	if ok, why := flow.Eligible(flow.Candidate{RunKind: "integrate", TaskID: "T-9", Files: []string{"a.ts"}}, sit); !ok {
+		t.Fatalf("a ready merge on the same files must not wait for conflict repairs: %q", why)
 	}
 	if ok, _ := flow.Eligible(flow.Candidate{RunKind: "dev", TaskID: "T-2"}, flow.Situation{HumanWipCap: 1, WaitingOnPerson: 5, Repairs: map[string]flow.Repair{"T-2": {Since: 1}}}); !ok {
 		t.Fatal("a repair is not held up by the person's inbox")
