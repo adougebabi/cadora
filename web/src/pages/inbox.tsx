@@ -1,3 +1,4 @@
+import { ResetButton } from '@/components/engine-limit'
 import { InboxAvatar, MemberAvatar } from '@/components/bot/avatar'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
@@ -149,10 +150,11 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
         <ChatCardInset>
           <ChatCardActions>
             {actions.map((a) => (
-              <Button key={a.id} type="button" variant={a.primary ? 'default' : 'outline'} size="touch" disabled={busy} onClick={() => run(a.id)}>
+              <Button key={a.id} type="button" variant={a.primary && item.kind !== 'quota' ? 'default' : 'outline'} size="touch" disabled={busy} onClick={() => run(a.id)}>
                 {a.label}
               </Button>
             ))}
+            {item.quotaTarget && <ResetButton {...item.quotaTarget} />}
           </ChatCardActions>
         </ChatCardInset>
       )}

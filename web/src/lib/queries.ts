@@ -144,6 +144,13 @@ export function useDeleteEngine() {
   const done = useInvalidateAll()
   return useMutation({ mutationFn: (key: string) => api.deleteEngine(key), onSuccess: done })
 }
+export function useResetQuota() {
+  const done = useInvalidateAll()
+  return useMutation({
+    mutationFn: (v: { id: string; engine: string; cancelId?: number }) => api.resetQuota(v.id, v.engine, v.cancelId),
+    onSuccess: done,
+  })
+}
 export function useSetSlots() {
   const done = useInvalidateAll()
   return useMutation({ mutationFn: (v: { id: string; slots: number }) => api.setSlots(v.id, v.slots), onSuccess: done })
