@@ -1,10 +1,9 @@
 import { createHashHistory, createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet } from '@tanstack/react-router'
-import { PreviewAwareShell } from '@/components/layout'
-import { isMock } from '@/lib/backend'
+import { AppShell } from '@/components/layout'
 
 // Hash history: the demo is served as static files, so deep links must not need server rewrites.
 const rootRoute = createRootRoute({
-  component: () => <PreviewAwareShell><Outlet /></PreviewAwareShell>,
+  component: () => <AppShell><Outlet /></AppShell>,
 })
 
 const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', component: lazyRouteComponent(() => import('@/pages/home')) })
@@ -20,21 +19,7 @@ const newProjectRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p
 const setupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/setup', component: lazyRouteComponent(() => import('@/pages/setup')) })
 const protoRoute = createRoute({ getParentRoute: () => rootRoute, path: '/proto/$protoId', validateSearch: (s: Record<string, unknown>): { task?: string } => (typeof s.task === 'string' ? { task: s.task } : {}), component: lazyRouteComponent(() => import('@/pages/proto')) })
 
-const frameworkRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/t-59',
-  validateSearch: (search: Record<string, unknown>) => ({
-    tab: search.tab === 'chat' ? 'chat' as const : undefined,
-    theme: search.theme === 'light' ? 'light' as const : undefined,
-    filter: typeof search.filter === 'string' ? search.filter : undefined,
-    q: typeof search.q === 'string' ? search.q : undefined,
-    thread: typeof search.thread === 'string' ? search.thread : undefined,
-    nav: search.nav === 'open' ? 'open' as const : undefined,
-  }),
-  component: lazyRouteComponent(() => import('@/pages/framework')),
-})
-
-const routeTree = rootRoute.addChildren([homeRoute, inboxRoute, spacesRoute, settingsRoute, pmRoute, groupRoute, taskRoute, projectSettingsRoute, knowledgeRoute, newProjectRoute, setupRoute, protoRoute, ...(isMock ? [frameworkRoute] : [])])
+const routeTree = rootRoute.addChildren([homeRoute, inboxRoute, spacesRoute, settingsRoute, pmRoute, groupRoute, taskRoute, projectSettingsRoute, knowledgeRoute, newProjectRoute, setupRoute, protoRoute])
 
 export const router = createRouter({ routeTree, history: createHashHistory(), defaultPreload: 'intent' })
 

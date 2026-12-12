@@ -1,33 +1,16 @@
-import { useTranslation } from 'react-i18next'
-import { Link } from '@tanstack/react-router'
-import { FolderPlus, MessagesSquare } from 'lucide-react'
-import { PageHeader } from '@/components/common'
+import { Navigate } from '@tanstack/react-router'
 import { ConversationList } from '@/components/layout'
+import { useIsDesktop } from '@/lib/use-desktop'
+import { ListSkeleton, EmptyState, ErrorState } from '@/components/common'
+import { useProjects } from '@/lib/queries'
 
 export default function HomePage() {
-  const { t } = useTranslation()
-  return (
-    <>
-      {/* Phone: the conversation list is the home page. */}
-      <div className="lg:hidden">
-        <PageHeader
-          title={t('home.title')}
-          actions={
-            <Link to="/projects/new" aria-label={t('home.newProject')} className="flex size-11 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent">
-              <FolderPlus className="size-5" />
-            </Link>
-          }
-        />
-        <ConversationList />
-      </div>
-      {/* Desktop: the list lives in the sidebar, so the content pane shows a hint. */}
-      <div className="hidden h-dvh flex-col items-center justify-center px-8 text-center lg:flex">
-        <div className="mb-4 flex size-14 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
-          <MessagesSquare className="size-6" />
-        </div>
-        <p className="text-[17px] font-medium">{t('home.selectHint')}</p>
-        <p className="mt-1 max-w-sm text-[13px] text-muted-foreground">{t('home.selectHintDetail')}</p>
-      </div>
-    </>
-  )
+  const desktop = useIsDesktop()
+  const projects = useProjects(desktop)
+  if (!desktop) return <div className="h-[calc(100dvh-3.5rem-env(safe-area-inset-bottom))]"><ConversationList /></div>
+  if (projects.isPending) return <ListSkeleton rows={4} />
+  if (projects.isError) return <ErrorState onRetry={() => projects.refetch()} />
+  const project = projects.data[0]
+  if (!project) return <EmptyState title="还没有项目" detail="在侧栏点击加号新建项目" />
+  return <Navigate to="/p/$pid/group" params={{ pid: project.id }} search={{ tab: 'board' }} replace />
 }

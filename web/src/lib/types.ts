@@ -96,6 +96,8 @@ export interface Task {
   kind: TaskKind
   title: string
   state: TaskState
+  runLimit?: number
+  execution?: { attempt: number; total: number; percent: number; trace: string }
   parkedReason?: string
   /** Why a queued task has not started yet ("马上开始" when it starts at the next poll). */
   waiting?: string
@@ -377,6 +379,7 @@ export interface TextMessage extends MessageBase {
   /** Who the message is addressed to: a bot id or 'pm'. Rendered as an @mention. */
   to?: string
   taskId?: string
+  retry?: { attempt: number; total: number; output: string; failure: string }
   /** Client-only optimistic delivery state for user messages; absent once confirmed by the server. */
   localStatus?: LocalSendStatus
   /** Client-only failure reason shown beside the retry button when localStatus is 'failed'. */
@@ -395,6 +398,8 @@ export interface DispatchMessage extends MessageBase {
   title: string
   note: string
   criteria: number
+  checklist?: string[]
+  failure?: string
   rework?: boolean
 }
 
@@ -408,6 +413,7 @@ export interface ProgressMessage extends MessageBase {
 
 export interface EventMessage extends MessageBase {
   kind: 'event'
+  taskId?: string
   text: string
 }
 
