@@ -12,6 +12,14 @@ import (
 	"cadora/internal/store"
 )
 
+type handlerTransport struct{ http.Handler }
+
+func (h handlerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec.Result(), nil
+}
+
 // queueClient serves an empty project "demo" (with its dev bot demo-dev-1) and logs in.
 func queueClient(t *testing.T) *client {
 	t.Helper()
@@ -27,12 +35,16 @@ func queueClient(t *testing.T) *client {
 	if err := st.SetPassword("me", "correct horse battery"); err != nil {
 		t.Fatal(err)
 	}
+	return loggedInQueueClient(t, st)
+}
+
+func loggedInQueueClient(t *testing.T, st *store.Store) *client {
+	t.Helper()
 	hub := events.New()
 	st.OnChange = hub.Publish
-	srv := httptest.NewServer((&api.Server{Store: st, Events: hub, DataDir: t.TempDir()}).Handler(nil))
-	t.Cleanup(srv.Close)
+	handler := (&api.Server{Store: st, Events: hub, DataDir: t.TempDir()}).Handler(nil)
 	jar, _ := cookiejar.New(nil)
-	c := &client{t: t, base: srv.URL, http: &http.Client{Jar: jar}}
+	c := &client{t: t, base: "http://localhost", http: &http.Client{Jar: jar, Transport: handlerTransport{handler}}}
 	c.login()
 	return c
 }
@@ -154,13 +166,7 @@ func TestTaskWaitingReasonsOverHTTP(t *testing.T) {
 	if err := st.AssignSpace("demo", sp); err != nil {
 		t.Fatal(err)
 	}
-	hub := events.New()
-	st.OnChange = hub.Publish
-	srv := httptest.NewServer((&api.Server{Store: st, Events: hub, DataDir: t.TempDir()}).Handler(nil))
-	t.Cleanup(srv.Close)
-	jar, _ := cookiejar.New(nil)
-	c := &client{t: t, base: srv.URL, http: &http.Client{Jar: jar}}
-	c.login()
+	c := loggedInQueueClient(t, st)
 
 	detailWaiting := func(id string) string {
 		t.Helper()
@@ -225,5 +231,43 @@ func TestSkipDesignRecordsUser(t *testing.T) {
 	}
 	if code, _, _ := c.do("POST", "/api/v1/tasks/"+id+"/actions/skip_design", ""); code != 409 {
 		t.Fatalf("second skip: %d", code)
+	}
+}
+
+func TestDispatchParentHTTP(t *testing.T) {
+	c := queueClient(t)
+	const path = "/api/v1/projects/demo/tasks"
+	code, first, _ := c.do("POST", path, `{"tasks":[{"title":"独立任务"}]}`)
+	if code != 200 || first["tasks"].([]any)[0].(map[string]any)["parentId"] != nil {
+		t.Fatalf("single: %d %v", code, first)
+	}
+	code, batch, _ := c.do("POST", path, `{"title":"交互优化批次","tasks":[{"title":"侧栏折叠"},{"title":"看板排序"}]}`)
+	if code != 200 {
+		t.Fatalf("batch: %d %v", code, batch)
+	}
+	for _, child := range batch["tasks"].([]any) {
+		if child.(map[string]any)["parentId"] != "T-2" {
+			t.Fatalf("batch: %v", batch)
+		}
+	}
+	code, patch, _ := c.do("PATCH", "/api/v1/tasks/T-1", `{"parentId":"T-2"}`)
+	if code != 200 || patch["parentId"] != "T-2" {
+		t.Fatalf("patch: %d %v", code, patch)
+	}
+	_, detail, _ := c.do("GET", "/api/v1/tasks/T-1", "")
+	_, _, board := c.do("GET", path, "")
+	if detail["parentId"] != "T-2" || len(board) != 4 {
+		t.Fatalf("detail: %v board: %v", detail, board)
+	}
+	for _, row := range board {
+		task := row.(map[string]any)
+		if task["id"] != "T-2" && task["parentId"] != "T-2" {
+			t.Fatalf("board: %v", task)
+		}
+	}
+	for _, id := range []string{"T-1", "T-2", "T-3"} {
+		if code, _, _ := c.do("PATCH", "/api/v1/tasks/"+id, `{"parentId":"T-1"}`); code < 400 {
+			t.Fatalf("nested %s", id)
+		}
 	}
 }

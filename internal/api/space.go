@@ -314,24 +314,47 @@ func (s *Server) webSpaceRoutes(a func(string, handler)) {
 		return ok(s.Store.DeleteSpace(r.PathValue("id")))
 	})
 	a("POST /api/v1/projects/{p}/tasks", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
-		var in store.NewTask
+		var in struct {
+			store.NewTask
+			Tasks []store.NewTask `json:"tasks"`
+		}
 		if err := decode(r, &in, 64<<10); err != nil {
 			return nil, err
 		}
-		if in.Bot == "" || in.Bot == "auto" {
-			// No bot named: the pool picks one when the task runs; the first dev bot is only a placeholder.
-			in.Pool = true
-			in.Bot = ""
-			if bots, err := s.Store.Bots(r.PathValue("p")); err == nil {
+		project := r.PathValue("p")
+		tasks := in.Tasks
+		if tasks == nil {
+			tasks = []store.NewTask{in.NewTask}
+		}
+		// The pool chooses at run time. Use one available bot as a placeholder.
+		var placeholder string
+		for i := range tasks {
+			if tasks[i].Bot != "" && tasks[i].Bot != "auto" {
+				continue
+			}
+			if placeholder == "" {
+				bots, err := s.Store.Bots(project)
+				if err != nil {
+					return nil, err
+				}
 				for _, b := range bots {
 					if b.Role == "dev" && b.Enabled && b.EngineKey != "" {
-						in.Bot = b.ID
+						placeholder = b.ID
 						break
 					}
 				}
 			}
+			tasks[i].Pool = true
+			tasks[i].Bot = placeholder
 		}
-		return s.Store.CreateTask(r.PathValue("p"), in)
+		if in.Tasks == nil {
+			return s.Store.CreateTask(project, tasks[0])
+		}
+		created, err := s.Store.CreateTasks(project, in.Title, tasks)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"tasks": created}, nil
 	})
 	a("GET /api/v1/runs/{id}/log", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		lines, err := s.Store.RunLog(r.PathValue("id"), 400)

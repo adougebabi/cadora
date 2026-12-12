@@ -19,11 +19,11 @@ var priorityRank = map[string]int{"high": 0, "medium": 1, "low": 2}
 var validSizes = map[string]bool{"small": true, "medium": true, "large": true}
 
 // openTaskCond selects the tasks that are in the queue.
-const openTaskCond = "state NOT IN ('done','canceled')"
+const openTaskCond = "kind<>'parent' AND state NOT IN ('done','canceled')"
 
 // queuePosCol is a task's 1-based place among its project's open tasks (0 when it is not in the queue).
-const queuePosCol = "CASE WHEN tasks.state IN ('done','canceled') THEN 0 ELSE (SELECT COUNT(*)+1 FROM tasks q WHERE q.project_id=tasks.project_id" +
-	" AND q.state NOT IN ('done','canceled') AND (q.queue_pos<tasks.queue_pos OR (q.queue_pos=tasks.queue_pos AND q.id<tasks.id))) END"
+const queuePosCol = "CASE WHEN tasks.kind='parent' OR tasks.state IN ('done','canceled') THEN 0 ELSE (SELECT COUNT(*)+1 FROM tasks q WHERE q.project_id=tasks.project_id" +
+	" AND q.kind<>'parent' AND q.state NOT IN ('done','canceled') AND (q.queue_pos<tasks.queue_pos OR (q.queue_pos=tasks.queue_pos AND q.id<tasks.id))) END"
 
 // normPriority and normSize fill in the default (medium) and reject anything else.
 func normPriority(p string) (string, error) {
@@ -178,6 +178,9 @@ func (s *Store) MoveTask(taskID string, to int) ([]QueueEntry, error) {
 		if err != nil {
 			return err
 		}
+		if t.Kind == "parent" {
+			return fail(409, "STATE", "%s 是需求容器，请操作子任务", t.ID)
+		}
 		if t.State == "done" || t.State == "canceled" {
 			return fail(409, "STATE", "task %s is %s and no longer in the queue", taskID, t.State)
 		}
@@ -197,6 +200,7 @@ func (s *Store) MoveTask(taskID string, to int) ([]QueueEntry, error) {
 // TaskPatch changes a task's priority, size or labels. It does not move the task: the queue order stays as
 // it is. Labels, when given, replace the task's labels ([] clears them).
 type TaskPatch struct {
+	ParentID *string   `json:"parentId"` // Empty detaches the task.
 	Priority *string   `json:"priority"`
 	Size     *string   `json:"size"`
 	Labels   *[]string `json:"labels"`
@@ -213,13 +217,32 @@ func (s *Store) UpdateTask(taskID string, p TaskPatch) (*model.Task, error) {
 		} else if _, err := s.ReassignTask(taskID, *p.BotID); err != nil {
 			return nil, err
 		}
-		if p.Priority == nil && p.Size == nil && p.Labels == nil {
+		if p.Priority == nil && p.Size == nil && p.Labels == nil && p.ParentID == nil {
 			return s.Task(taskID)
 		}
 	}
 	err := s.write([]string{TopicTasks}, func(tx *sql.Tx) error {
-		if _, err := taskTx(tx, taskID); err != nil {
+		t, err := taskTx(tx, taskID)
+		if err != nil {
 			return err
+		}
+		if p.ParentID != nil {
+			parent := strings.TrimSpace(*p.ParentID)
+			if parent != "" {
+				if err := validateParent(tx, t.ProjectID, parent); err != nil {
+					return err
+				}
+				var hasChildren bool
+				if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM tasks WHERE parent_id=?)", taskID).Scan(&hasChildren); err != nil {
+					return err
+				}
+				if parent == taskID || hasChildren || t.Kind == "parent" {
+					return fail(400, "INVALID", "cannot nest a parent or link a task to itself")
+				}
+			}
+			if _, err := tx.Exec("UPDATE tasks SET parent_id=?,updated=? WHERE id=?", parent, s.now(), taskID); err != nil {
+				return err
+			}
 		}
 		if p.Priority != nil {
 			v, err := normPriority(*p.Priority)

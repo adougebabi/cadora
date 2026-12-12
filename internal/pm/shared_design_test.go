@@ -23,6 +23,9 @@ func TestCreateTasksShareOneDesign(t *testing.T) {
 	var designs, devs int
 	var design string
 	for _, x := range tasks {
+		if x.Kind != "parent" && x.ParentID != "T-1" {
+			t.Fatalf("missing dispatch parent: %+v", x)
+		}
 		if x.Kind == "design" {
 			designs++
 			design = x.ID

@@ -110,7 +110,7 @@ func (s *Store) Status(projectID string) (*ProjectStatus, error) {
 	byQueue := map[int]StatusWaiting{}
 	var positions []int
 	for _, t := range tasks {
-		if t.State == "done" || t.State == "canceled" {
+		if t.Kind == "parent" || t.State == "done" || t.State == "canceled" {
 			continue
 		}
 		out.TaskCounts[t.State]++

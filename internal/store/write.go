@@ -304,6 +304,9 @@ func (s *Store) TaskAction(id, action string) (*model.Task, error) {
 		if err != nil {
 			return err
 		}
+		if t.Kind == "parent" {
+			return fail(409, "STATE", "%s 是需求容器，请操作子任务", t.ID)
+		}
 		if t.State == "done" || t.State == "canceled" {
 			return fail(409, "STATE", "%s is already finished", id)
 		}

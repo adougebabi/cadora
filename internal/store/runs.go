@@ -544,6 +544,8 @@ type NewTask struct {
 	// DesignTask makes this task wait for an existing design task instead of getting its own, so several
 	// dev tasks of one redesign share one prototype. Design is ignored when it is set.
 	DesignTask string `json:"designTask"`
+	// DesignGroup identifies tasks sharing a design within one dispatch.
+	DesignGroup string `json:"designGroup"`
 	// DesignScope overrides what the design task created for this task covers (title, brief, criteria):
 	// PM sets it when one design task serves several dev tasks.
 	DesignScope *DesignScope `json:"-"`
@@ -561,8 +563,6 @@ type NewTask struct {
 	By string `json:"-"`
 }
 
-// CreateTask adds a task, runs the definition-of-ready checks (missing criteria are filled in, never
-// blocking), and queues the first dev run.
 // DesignScope is what a shared design task covers.
 type DesignScope struct {
 	Title    string
@@ -571,6 +571,21 @@ type DesignScope struct {
 }
 
 func (s *Store) CreateTask(projectID string, in NewTask) (*model.Task, error) {
+	tasks, err := s.CreateTasks(projectID, "", []NewTask{in})
+	if err != nil {
+		return nil, err
+	}
+	return &tasks[0], nil
+}
+
+type preparedTask struct {
+	NewTask
+	botName     string
+	readyChecks []flow.Check
+	id          string
+}
+
+func (s *Store) prepareTask(projectID string, in NewTask) (*preparedTask, error) {
 	in.Title, in.Brief = strings.TrimSpace(in.Title), strings.TrimSpace(in.Brief)
 	if in.Title == "" || utf8.RuneCountInString(in.Title) > 120 {
 		return nil, fail(400, "INVALID", "title must be 1 to 120 characters")
@@ -613,18 +628,6 @@ func (s *Store) CreateTask(projectID string, in NewTask) (*model.Task, error) {
 	if in.Labels, err = normLabels(in.Labels); err != nil {
 		return nil, err
 	}
-	if in.Parent = strings.TrimSpace(in.Parent); in.Parent != "" {
-		p, err := s.Task(in.Parent)
-		if err != nil {
-			return nil, fail(400, "INVALID", "parent task %s does not exist", in.Parent)
-		}
-		if p.ProjectID != projectID {
-			return nil, fail(400, "INVALID", "parent task %s is not in this project", in.Parent)
-		}
-		if p.ParentID != "" {
-			return nil, fail(400, "INVALID", "%s is already a sub-task of %s; sub-tasks cannot have sub-tasks", in.Parent, p.ParentID)
-		}
-	}
 	if in.Images, err = s.projectImages(projectID, in.Images); err != nil {
 		return nil, err
 	}
@@ -633,114 +636,121 @@ func (s *Store) CreateTask(projectID string, in NewTask) (*model.Task, error) {
 	if err != nil {
 		return nil, err
 	}
+	in.Criteria, in.Checks = criteria, checks
+	return &preparedTask{NewTask: in, botName: b.Name, readyChecks: readyChecks}, nil
+}
+
+func (s *Store) insertTask(tx *sql.Tx, projectID string, task *preparedTask, designs map[string]string) error {
+	in := task.NewTask
+	criteria, checks := in.Criteria, in.Checks
 	var id string
-	err = s.write([]string{TopicTasks, TopicMessages}, func(tx *sql.Tx) error {
-		var err error
-		now := s.now()
-		designID := ""
-		designMode := model.DesignModeOff
-		designPrototype := ""
-		if in.DesignTask = strings.TrimSpace(in.DesignTask); in.DesignTask != "" {
-			p, err := projectTx(tx, projectID)
-			if err != nil {
-				return err
-			}
-			designMode = p.Settings.EffectiveDesignMode()
-			var kind, state, proj string
-			err = tx.QueryRow("SELECT kind, state, project_id, prototype_id FROM tasks WHERE id=?", in.DesignTask).Scan(&kind, &state, &proj, &designPrototype)
-			if err != nil || proj != projectID {
-				return fail(400, "INVALID", "design task %s does not exist in this project", in.DesignTask)
-			}
-			if kind != "design" || state == "canceled" {
-				return fail(400, "INVALID", "%s is not an open design task", in.DesignTask)
-			}
-			if state != "done" {
-				designPrototype = "" // set when the prototype is approved
-			}
-			designID = in.DesignTask
-			if !slices.Contains(in.Deps, designID) {
-				in.Deps = append(in.Deps, designID)
-			}
-		} else if in.Design {
-			p, err := projectTx(tx, projectID)
-			if err != nil {
-				return err
-			}
-			designMode = p.Settings.EffectiveDesignMode()
-			if designID, err = s.createDesignTask(tx, now, projectID, in, criteria, p.Settings); err != nil {
-				return err
-			}
-			if designID != "" {
-				in.Deps = append(in.Deps, designID)
-			}
-		}
-		if id, err = nextFreeID(tx, "task", "T-", "tasks"); err != nil {
-			return err
-		}
-		if _, err := tx.Exec("INSERT INTO tasks("+taskCols+") VALUES(?,?,'dev',?,'ready','',?,?,?,0,?,'','','','[]',?,?,?,'',?)",
-			id, projectID, in.Title, in.Bot, encodeJSON(criteria), encodeJSON(orEmpty(in.Deps)), brand.BranchPrefix+id, now, in.Brief, encodeJSON(orEmpty(in.Areas)), encodeJSON(checks)); err != nil {
-			return err
-		}
-		if !in.Pool {
-			if _, err := tx.Exec("UPDATE tasks SET bot_pinned=1 WHERE id=?", id); err != nil {
-				return err
-			}
-		}
-		if in.Parent != "" {
-			if _, err := tx.Exec("UPDATE tasks SET parent_id=? WHERE id=?", in.Parent, id); err != nil {
-				return err
-			}
-		}
-		if in.DesignReason != "" {
-			if _, err := tx.Exec("UPDATE tasks SET design_reason=? WHERE id=?", in.DesignReason, id); err != nil {
-				return err
-			}
-		}
-		if len(in.Images) > 0 {
-			if _, err := tx.Exec("UPDATE tasks SET ref_images=? WHERE id=?", encodeJSON(in.Images), id); err != nil {
-				return err
-			}
-		}
-		if designPrototype != "" {
-			if _, err := tx.Exec("UPDATE tasks SET prototype_id=? WHERE id=?", designPrototype, id); err != nil {
-				return err
-			}
-		}
-		if err := enqueue(tx, id, in.Priority, in.Size); err != nil {
-			return err
-		}
-		if err := setLabels(tx, id, in.Labels); err != nil {
-			return err
-		}
-		if err := queueRun(tx, now, id, "dev", in.Bot, 1); err != nil {
-			return err
-		}
-		if designID != "" && designPrototype == "" {
-			ev := fmt.Sprintf("%s 等 %s 的原型确认后再开发", id, designID)
-			if designMode == model.DesignModeCode {
-				ev = fmt.Sprintf("%s 等 %s 的设计确认后再开发", id, designID)
-			}
-			_, err = insertMessage(tx, now, "group:"+projectID, "system", "event", map[string]any{"text": ev})
-			return err
-		}
-		if in.By == "pm" {
-			note := firstNonEmpty(in.Brief, in.Title)
-			_, err = insertMessage(tx, now, "group:"+projectID, "pm", "dispatch", map[string]any{"to": in.Bot, "taskId": id, "title": in.Title, "note": truncate(note, 160), "criteria": len(criteria)})
-			return err
-		}
-		text := fmt.Sprintf("新任务 %s：%s，排队等 %s 开工", id, in.Title, b.Name)
-		for _, c := range readyChecks {
-			if c.Outcome == flow.AutoFill {
-				text += "（" + c.Detail + "）"
-			}
-		}
-		_, err = insertMessage(tx, now, "group:"+projectID, "system", "event", map[string]any{"text": text})
-		return err
-	})
-	if err != nil {
-		return nil, err
+	group := strings.TrimSpace(in.DesignGroup)
+	if in.Design && strings.TrimSpace(in.DesignTask) == "" {
+		in.DesignTask = designs[group]
 	}
-	return s.Task(id)
+	var err error
+	now := s.now()
+	designID := ""
+	designMode := model.DesignModeOff
+	designPrototype := ""
+	if in.DesignTask = strings.TrimSpace(in.DesignTask); in.DesignTask != "" {
+		p, err := projectTx(tx, projectID)
+		if err != nil {
+			return err
+		}
+		designMode = p.Settings.EffectiveDesignMode()
+		var kind, state, proj string
+		err = tx.QueryRow("SELECT kind, state, project_id, prototype_id FROM tasks WHERE id=?", in.DesignTask).Scan(&kind, &state, &proj, &designPrototype)
+		if err != nil || proj != projectID {
+			return fail(400, "INVALID", "design task %s does not exist in this project", in.DesignTask)
+		}
+		if kind != "design" || state == "canceled" {
+			return fail(400, "INVALID", "%s is not an open design task", in.DesignTask)
+		}
+		if state != "done" {
+			designPrototype = "" // set when the prototype is approved
+		}
+		designID = in.DesignTask
+		if !slices.Contains(in.Deps, designID) {
+			in.Deps = append(in.Deps, designID)
+		}
+	} else if in.Design {
+		p, err := projectTx(tx, projectID)
+		if err != nil {
+			return err
+		}
+		designMode = p.Settings.EffectiveDesignMode()
+		if designID, err = s.createDesignTask(tx, now, projectID, in, criteria, p.Settings); err != nil {
+			return err
+		}
+		if designID != "" {
+			designs[group] = designID
+			in.Deps = append(in.Deps, designID)
+		}
+	}
+	if id, err = nextFreeID(tx, "task", "T-", "tasks"); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("INSERT INTO tasks("+taskCols+") VALUES(?,?,'dev',?,'ready','',?,?,?,0,?,'','','','[]',?,?,?,'',?)",
+		id, projectID, in.Title, in.Bot, encodeJSON(criteria), encodeJSON(orEmpty(in.Deps)), brand.BranchPrefix+id, now, in.Brief, encodeJSON(orEmpty(in.Areas)), encodeJSON(checks)); err != nil {
+		return err
+	}
+	task.id = id
+	if !in.Pool {
+		if _, err := tx.Exec("UPDATE tasks SET bot_pinned=1 WHERE id=?", id); err != nil {
+			return err
+		}
+	}
+	if in.Parent != "" {
+		if _, err := tx.Exec("UPDATE tasks SET parent_id=? WHERE id=?", in.Parent, id); err != nil {
+			return err
+		}
+	}
+	if in.DesignReason != "" {
+		if _, err := tx.Exec("UPDATE tasks SET design_reason=? WHERE id=?", in.DesignReason, id); err != nil {
+			return err
+		}
+	}
+	if len(in.Images) > 0 {
+		if _, err := tx.Exec("UPDATE tasks SET ref_images=? WHERE id=?", encodeJSON(in.Images), id); err != nil {
+			return err
+		}
+	}
+	if designPrototype != "" {
+		if _, err := tx.Exec("UPDATE tasks SET prototype_id=? WHERE id=?", designPrototype, id); err != nil {
+			return err
+		}
+	}
+	if err := enqueue(tx, id, in.Priority, in.Size); err != nil {
+		return err
+	}
+	if err := setLabels(tx, id, in.Labels); err != nil {
+		return err
+	}
+	if err := queueRun(tx, now, id, "dev", in.Bot, 1); err != nil {
+		return err
+	}
+	if designID != "" && designPrototype == "" {
+		ev := fmt.Sprintf("%s 等 %s 的原型确认后再开发", id, designID)
+		if designMode == model.DesignModeCode {
+			ev = fmt.Sprintf("%s 等 %s 的设计确认后再开发", id, designID)
+		}
+		_, err = insertMessage(tx, now, "group:"+projectID, "system", "event", map[string]any{"text": ev})
+		return err
+	}
+	if in.By == "pm" {
+		note := firstNonEmpty(in.Brief, in.Title)
+		_, err = insertMessage(tx, now, "group:"+projectID, "pm", "dispatch", map[string]any{"to": in.Bot, "taskId": id, "title": in.Title, "note": truncate(note, 160), "criteria": len(criteria)})
+		return err
+	}
+	text := fmt.Sprintf("新任务 %s：%s，排队等 %s 开工", id, in.Title, task.botName)
+	for _, c := range task.readyChecks {
+		if c.Outcome == flow.AutoFill {
+			text += "（" + c.Detail + "）"
+		}
+	}
+	_, err = insertMessage(tx, now, "group:"+projectID, "system", "event", map[string]any{"text": text})
+	return err
 }
 
 func nextFreeID(tx *sql.Tx, counter, prefix, table string) (string, error) {
