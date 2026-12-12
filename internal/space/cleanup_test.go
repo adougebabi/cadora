@@ -8,7 +8,17 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"cadora/internal/store"
 )
+
+func cleanupItems(names ...string) []store.CleanupItem {
+	var items []store.CleanupItem
+	for _, name := range names {
+		items = append(items, store.CleanupItem{TaskID: "T-1", Path: name, Reason: "done"})
+	}
+	return items
+}
 
 func TestCleanWork(t *testing.T) {
 	dir := t.TempDir()
@@ -27,11 +37,11 @@ func TestCleanWork(t *testing.T) {
 	n.running["R-3"] = func() {}
 	n.running["R-old-running"] = func() {}
 
-	removed := n.cleanWork(context.Background(), []string{"R-1", "R-2", "R-3", "R-3-base", "..", "../outside", "link", ""})
-	if removed != 3 { // R-1, R-2 (asked) and R-old (too old)
+	removed := n.cleanWork(context.Background(), cleanupItems("R-1", "R-2", "R-3", "R-3-base", "..", "../outside", "link", ""))
+	if removed != 2 {
 		t.Fatalf("removed %d", removed)
 	}
-	for name, want := range map[string]bool{"R-1": false, "R-2": false, "R-old": false, "R-3": true, "R-3-base": true, "R-old-running": true, "R-keep": true} {
+	for name, want := range map[string]bool{"R-1": false, "R-2": false, "R-old": true, "R-3": true, "R-3-base": true, "R-old-running": true, "R-keep": true} {
 		if _, err := os.Stat(filepath.Join(work, name)); (err == nil) != want {
 			t.Errorf("%s exists=%v, want %v", name, err == nil, want)
 		}
@@ -42,7 +52,7 @@ func TestCleanWork(t *testing.T) {
 
 	os.Remove(filepath.Join(work, "link"))
 	n.measureDisk()
-	if w, r := n.diskUsage(); w != 4000 || r != 0 {
+	if w, r := n.diskUsage(); w != 5000 || r != 0 {
 		t.Fatalf("disk = %d %d", w, r)
 	}
 }

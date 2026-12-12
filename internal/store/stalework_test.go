@@ -4,15 +4,13 @@ import (
 	"reflect"
 	"sort"
 	"testing"
+	"time"
 
 	"cadora/internal/store"
 )
 
-// TestStaleWork: a task still going keeps its latest run's worktree and its latest dev run's working
-// directory (a rework reuses it); a canceled task keeps none; directories of runs the control plane does
-// not know are left to the space's age limit.
 func TestStaleWork(t *testing.T) {
-	s, _, sp, _ := spaceSetup(t)
+	s, c, sp, _ := spaceSetup(t)
 	s.AssignSpace("demo", sp)
 	task, _ := s.CreateTask("demo", store.NewTask{Title: "Fix", Brief: "", Bot: "demo-dev-1"})
 	dev, _ := s.NextRun(sp)
@@ -24,7 +22,7 @@ func TestStaleWork(t *testing.T) {
 		t.Fatalf("verify = %+v", verify)
 	}
 	names := []string{dev.RunID, verify.RunID, verify.RunID + "-base", "R-unknown"}
-	got, err := s.StaleWork(names, nil)
+	got, err := s.PendingCleanup(sp, names, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,12 +32,20 @@ func TestStaleWork(t *testing.T) {
 	if _, err := s.TaskAction(task.ID, "cancel"); err != nil {
 		t.Fatal(err)
 	}
-	got, _ = s.StaleWork(names, nil)
-	sort.Strings(got)
+	c.add(72 * time.Hour)
+	items, err := s.PendingCleanup(sp, names, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	for _, item := range items {
+		paths = append(paths, item.Path)
+	}
+	sort.Strings(paths)
 	want := []string{dev.RunID, verify.RunID, verify.RunID + "-base"}
 	sort.Strings(want)
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("after cancel: %v, want %v", got, want)
+	if !reflect.DeepEqual(paths, want) {
+		t.Fatalf("after cancel: %v, want %v", paths, want)
 	}
 }
 
@@ -54,27 +60,23 @@ func TestStaleWorkReused(t *testing.T) {
 		t.Fatal(err)
 	}
 	names := []string{first.RunID}
-	stale := func(reuse map[string]string) []string {
+	stale := func() []store.CleanupItem {
 		t.Helper()
-		got, err := s.StaleWork(names, reuse)
+		got, err := s.PendingCleanup(sp, names, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return got
 	}
 	// The rework is queued: nothing has taken the directory over yet.
-	if got := stale(nil); len(got) != 0 {
+	if got := stale(); len(got) != 0 {
 		t.Fatalf("rework queued: %v", got)
 	}
 	second, _ := s.NextRun(sp)
 	if second == nil || second.Kind != "dev" {
 		t.Fatalf("rework = %+v", second)
 	}
-	// The controller can assign a run just before the node reports that it has reused the directory.
-	if got := stale(map[string]string{first.RunID: second.RunID}); len(got) != 0 {
-		t.Fatalf("reused while running: %v", got)
-	}
-	if got := stale(nil); len(got) != 0 {
+	if got := stale(); len(got) != 0 {
 		t.Fatalf("preparing rework: %v", got)
 	}
 	if err := s.FinishRun(sp, second.RunID, store.RunResult{Outcome: "succeeded", Summary: "ok", Commits: 1, HeadSHA: "abc"}); err != nil {
@@ -83,11 +85,7 @@ func TestStaleWorkReused(t *testing.T) {
 	if v, _ := s.NextRun(sp); v == nil || v.Kind != "verify" {
 		t.Fatalf("verify = %+v", v)
 	}
-	if got := stale(nil); !reflect.DeepEqual(got, []string{first.RunID}) {
-		t.Fatalf("finished rework without reuse: %v", got)
-	}
-	// Verifying: the reused directory is the latest dev run's, so it stays; a "-base" name never borrows.
-	if got := stale(map[string]string{first.RunID: second.RunID, "R-x-base": second.RunID}); len(got) != 0 {
-		t.Fatalf("reused while verifying: %v", got)
+	if got := stale(); len(got) != 0 {
+		t.Fatalf("verifying: %v", got)
 	}
 }

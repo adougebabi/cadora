@@ -533,8 +533,7 @@ func baselineKey(targetSHA string, r *Recipe, c model.Check) string {
 func (n *Node) markBaseline(ctx context.Context, spec store.RunSpec, r *Recipe, results []flow.CheckResult, rep *reporter) {
 	cache := n.baseline()
 	var targetSHA string
-	sum := sha256.Sum256([]byte(spec.Repo.URL))
-	bare := filepath.Join(n.Dir, "space", "repos", hex.EncodeToString(sum[:8])+".git")
+	bare := filepath.Join(n.reposRoot(), store.RepoCacheName(spec.Repo.URL))
 	targetSHA = strings.TrimSpace(gitOr(ctx, bare, "rev-parse", "origin/"+spec.Repo.Target))
 	recipeChecks := map[string]model.Check{}
 	for _, c := range r.Checks {

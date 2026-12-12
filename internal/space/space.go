@@ -158,9 +158,10 @@ type Node struct {
 	upd      updateState       // self-update (update.go), guarded by mu
 
 	// housekeeping of worktrees and the disk figures reported in hello
-	housekeeping         bool
-	workBytes, repoBytes int64
-	measured             time.Time
+	housekeeping             bool
+	workOffset, branchOffset int
+	workBytes, repoBytes     int64
+	measured                 time.Time
 }
 
 func (n *Node) call(ctx context.Context, method, path string, in, out any) (int, error) {
@@ -273,7 +274,7 @@ func (n *Node) detectWithDisk() store.Detected {
 
 func (n *Node) hello(ctx context.Context) error {
 	var out store.HelloReply
-	code, err := n.call(ctx, "POST", "/hello", map[string]any{"version": n.Version, "detected": n.detectWithDisk(), "running": n.runningIDs(), "work": n.workDirs(), "reuse": n.reuseMap()}, &out)
+	code, err := n.call(ctx, "POST", "/hello", map[string]any{"version": n.Version, "detected": n.detectWithDisk(), "running": n.runningIDs(), "work": n.workDirs(), "branchTasks": n.branchTasks(ctx)}, &out)
 	if code == http.StatusUnauthorized {
 		return ErrRemoved
 	}
@@ -309,7 +310,7 @@ func (n *Node) hello(ctx context.Context) error {
 	n.wg.Add(1) // Run waits for it, so nothing is still deleting once the node has stopped
 	go func() {
 		defer n.wg.Done()
-		n.housekeep(ctx, out.Clean)
+		n.housekeep(ctx, out.Cleanup)
 	}()
 	return nil
 }

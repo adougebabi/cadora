@@ -1,0 +1,105 @@
+package store
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"math"
+	"strings"
+	"time"
+
+	"cadora/internal/brand"
+	"cadora/internal/model"
+)
+
+// RepoCacheName identifies a space's bare clone without sending repository credentials.
+func RepoCacheName(url string) string {
+	sum := sha256.Sum256([]byte(url))
+	return hex.EncodeToString(sum[:8]) + ".git"
+}
+
+type CleanupItem struct {
+	TaskID string `json:"taskId"`
+	Path   string `json:"path"`  // relative to space/work, or a Git ref for a leftover branch
+	DueAt  int64  `json:"dueAt"` // Unix milliseconds
+	Reason string `json:"reason"`
+	Cache  string `json:"cache"`
+	Branch string `json:"branch,omitempty"`
+}
+
+// PendingCleanup lists due work on this space. A reused directory always stays
+// with the same task. Branches can outlive their worktrees (including after a crash).
+func (s *Store) PendingCleanup(space string, names, branchTasks []string) ([]CleanupItem, error) {
+	if len(names)+len(branchTasks) == 0 {
+		return nil, nil
+	}
+	owners := map[string]string{}
+	for _, name := range names {
+		owners[name] = strings.TrimSuffix(name, "-base")
+	}
+	rows, err := s.db.Query(`
+ WITH directories(path,task) AS (
+   SELECT j.key,r.task_id FROM json_each(?) j JOIN runs r ON r.id=j.value WHERE r.space_id=?
+ ), candidates(path,task) AS (
+   SELECT * FROM directories
+   UNION ALL
+   SELECT DISTINCT '',j.value FROM json_each(?) j WHERE NOT EXISTS (SELECT 1 FROM directories WHERE task=j.value) AND EXISTS
+     (SELECT 1 FROM runs r WHERE r.task_id=j.value AND r.space_id=?)
+ )
+ SELECT c.path,t.id,t.state,t.cleanup_ended,p.settings,p.repo,t.branch,t.target_branch,p.target_branch
+ FROM candidates c JOIN tasks t ON t.id=c.task JOIN projects p ON p.id=t.project_id
+ WHERE (t.state IN ('done','failed','canceled') OR
+   (t.state='parked' AND EXISTS (SELECT 1 FROM decisions d WHERE d.task_id=t.id AND d.state='open'
+     AND d.kind IN ('design_failed','verify_failed','merge_failed','knowledge_failed','rework_cap','merge_conflict_cap'))))
+ AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.task_id=t.id AND r.state IN ('running','queued','suspended'))
+ ORDER BY c.path,t.id`, encodeJSON(owners), space, encodeJSON(orEmpty(branchTasks)), space)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	now := s.now()
+	var out []CleanupItem
+	for rows.Next() {
+		var item CleanupItem
+		var settings, repo, target, current string
+		if err := rows.Scan(&item.Path, &item.TaskID, &item.Reason, &item.DueAt, &settings, &repo, &item.Branch, &target, &current); err != nil {
+			return nil, err
+		}
+		if item.DueAt <= 0 {
+			continue
+		}
+		if item.Reason != "done" {
+			var st model.ProjectSettings
+			if err := json.Unmarshal([]byte(settings), &st); err != nil {
+				return nil, err
+			}
+			days := int64(3)
+			if d := st.Cleanup.RetainFailedDays; d != nil {
+				days = int64(*d)
+			}
+			day := (24 * time.Hour).Milliseconds()
+			if days < 0 || days > (math.MaxInt64-item.DueAt)/day {
+				continue
+			}
+			item.DueAt += days * day
+			if item.Reason == "parked" {
+				item.Reason = "failed"
+			}
+		}
+		if item.DueAt > now {
+			continue
+		}
+		item.Cache = RepoCacheName(repo)
+		if item.Branch != brand.BranchPrefix+item.TaskID || item.Branch == target || item.Branch == current {
+			item.Branch = ""
+		}
+		if item.Path == "" {
+			if item.Branch == "" {
+				continue
+			}
+			item.Path = "refs/heads/" + item.Branch
+		}
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}

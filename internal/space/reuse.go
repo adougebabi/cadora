@@ -18,8 +18,7 @@ import (
 // If anything about that fails the run falls back to a new worktree.
 //
 // The space keeps a record of which directory belongs to which task and which runs used it, in
-// <data>/space/reuse.json (readable for troubleshooting). Hello reports directory → run using it now, so
-// the control plane judges a reused directory by that run and does not clean it as an old run's leftover.
+// <data>/space/reuse.json (readable for troubleshooting). Cleanup is task-wide, so reuse never changes eligibility.
 
 // workRecord is one reusable working directory.
 type workRecord struct {
@@ -118,19 +117,6 @@ func (n *Node) forget(dir string) {
 	if len(kept) != len(list) {
 		n.saveReuse(kept)
 	}
-}
-
-// reuseMap is what hello reports: reused directory → the run using it now.
-func (n *Node) reuseMap() map[string]string {
-	n.recMu.Lock()
-	defer n.recMu.Unlock()
-	out := map[string]string{}
-	for _, r := range n.loadReuse() {
-		if last := r.lastRun(); last != r.Dir {
-			out[r.Dir] = last
-		}
-	}
-	return out
 }
 
 // tookOver returns the run whose working directory runID continues in (set up by reuseWork), or "" when
