@@ -25,6 +25,10 @@ type CustomDef struct {
 	// Case-insensitive; several alternatives separated by |. Empty: the usual phrases (rate limit, quota,
 	// 429, RESOURCE_EXHAUSTED, usage limit…) at the end of the output.
 	QuotaText string `json:"quotaText,omitempty"`
+	// Format tells Custom how to parse stdout lines. Empty or "plain" logs lines as-is.
+	// Setting "claude", "codex", "opencode", or "antigravity" reuses that built-in stream parser
+	// (useful for wrapper commands such as `cage claude -p {prompt} --output-format stream-json --verbose`).
+	Format string `json:"format,omitempty"`
 }
 
 var customKey = regexp.MustCompile(`^[a-z][a-z0-9-]{0,23}$`)
@@ -45,8 +49,14 @@ func (d *CustomDef) Check() error {
 	d.Command = strings.TrimSpace(d.Command)
 	d.Binary = strings.TrimSpace(d.Binary)
 	d.QuotaText = strings.TrimSpace(d.QuotaText)
+	d.Format = strings.ToLower(strings.TrimSpace(d.Format))
 	if !customKey.MatchString(d.Key) {
 		return errors.New("engine name: lowercase letters, digits and dashes, starting with a letter (at most 24)")
+	}
+	switch d.Format {
+	case "", "plain", "claude", "codex", "opencode", "antigravity":
+	default:
+		return fmt.Errorf("unknown output format %q (expected plain, claude, codex, opencode or antigravity)", d.Format)
 	}
 	if Builtin(d.Key) {
 		return fmt.Errorf("%s is a built-in engine", d.Key)
@@ -135,6 +145,69 @@ func (c Custom) Run(ctx context.Context, inv Invocation, events chan<- Event) (R
 	var last string
 	var all strings.Builder
 	tail := &tailBuffer{}
+	var parseLine func(string)
+	var finish func(err error) (Result, error)
+	switch strings.ToLower(strings.TrimSpace(c.Def.Format)) {
+	case "claude":
+		p := &claudeParser{events: events, resuming: inv.SessionID != "", costBefore: inv.SessionCostUSD}
+		parseLine = p.line
+		finish = func(err error) (Result, error) {
+			res := p.result()
+			if err != nil && !p.sawResult {
+				if res.QuotaHit {
+					return res, nil
+				}
+				return c.handleError(err, all.String()+tail.String(), tail.String(), last, events)
+			}
+			return res, nil
+		}
+	case "codex":
+		p := &codexParser{events: events}
+		parseLine = p.line
+		finish = func(err error) (Result, error) {
+			if err != nil {
+				if p.res.QuotaHit {
+					return p.res, nil
+				}
+				return c.handleError(err, all.String()+tail.String(), tail.String(), firstNonEmpty(p.res.Summary, last), events)
+			}
+			p.res.OK = !p.failed && !p.res.QuotaHit
+			return p.res, nil
+		}
+	case "opencode":
+		p := &opencodeParser{events: events}
+		parseLine = p.line
+		finish = func(err error) (Result, error) {
+			if p.res.Summary == "" {
+				p.res.Summary = shorten(p.lastText, 600)
+			}
+			if err != nil {
+				if p.res.QuotaHit {
+					return p.res, nil
+				}
+				return c.handleError(err, all.String()+tail.String(), tail.String(), firstNonEmpty(p.res.Summary, last), events)
+			}
+			p.res.OK = !p.failed && !p.res.QuotaHit
+			return p.res, nil
+		}
+	case "antigravity":
+		p := &agyParser{events: events, text: map[int]*strings.Builder{}}
+		parseLine = p.line
+		finish = func(err error) (Result, error) {
+			if p.res.Summary == "" {
+				p.res.Summary = shorten(p.lastText, 600)
+			}
+			if p.res.QuotaHit {
+				p.res.OK = false
+				return p.res, nil
+			}
+			if err != nil && !p.sawResult {
+				return c.handleError(err, all.String()+tail.String(), tail.String(), firstNonEmpty(p.res.Summary, last), events)
+			}
+			p.res.OK = p.sawResult && !p.failed
+			return p.res, nil
+		}
+	}
 	err = runProcess(ctx, cmd, func(line string) {
 		if strings.TrimSpace(line) != "" {
 			last = line
@@ -142,33 +215,43 @@ func (c Custom) Run(ctx context.Context, inv Invocation, events chan<- Event) (R
 		if all.Len() < 64<<10 {
 			all.WriteString(line + "\n")
 		}
+		if parseLine != nil {
+			parseLine(line)
+			return
+		}
 		send(events, Event{Kind: "log", Text: line})
 	}, tail)
 	if ctx.Err() != nil {
 		return Result{}, ctx.Err()
 	}
+	if finish != nil {
+		return finish(err)
+	}
 	if err != nil {
-		var ee *exec.ExitError
-		if !errors.As(err, &ee) {
-			return Result{}, err
-		}
-		output := all.String() + tail.String()
-		if c.quota(output) {
-			source := "text"
-			if c.Def.QuotaText != "" {
-				source = "custom"
-			}
-			// Keep the matching error, not unrelated output from the worktree.
-			raw := output
-			for _, line := range strings.Split(output, "\n") {
-				if c.quota(line) {
-					raw = line
-				}
-			}
-			send(events, Event{Kind: "quota", Text: raw})
-			return Result{QuotaHit: true, Summary: shorten(raw, 300), Quota: &QuotaReport{Source: source, Raw: raw}}, nil
-		}
-		return Result{OK: false, Summary: shorten(firstNonEmpty(tail.String(), last), 300)}, nil
+		return c.handleError(err, all.String()+tail.String(), tail.String(), last, events)
 	}
 	return Result{OK: true, Summary: shorten(last, 300)}, nil
+}
+
+func (c Custom) handleError(err error, output, stderrText, last string, events chan<- Event) (Result, error) {
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) {
+		return Result{}, err
+	}
+	if c.quota(output) {
+		source := "text"
+		if c.Def.QuotaText != "" {
+			source = "custom"
+		}
+		// Keep the matching error, not unrelated output from the worktree.
+		raw := output
+		for _, line := range strings.Split(output, "\n") {
+			if c.quota(line) {
+				raw = line
+			}
+		}
+		send(events, Event{Kind: "quota", Text: raw})
+		return Result{QuotaHit: true, Summary: shorten(raw, 300), Quota: &QuotaReport{Source: source, Raw: raw}}, nil
+	}
+	return Result{OK: false, Summary: shorten(firstNonEmpty(stderrText, last), 300)}, nil
 }
