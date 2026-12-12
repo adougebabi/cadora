@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Bell, Paperclip, SendHorizontal, Settings, Wrench, TriangleAlert, AlertCircle, ArrowDown, ArrowUp, Crown, Check, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, FileCheck2, FileText, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
+import { Bell, Paperclip, SendHorizontal, Settings, Wrench, AlertCircle, ArrowDown, ArrowUp, Crown, Check, ChevronDown, ChevronRight, CircleHelp, FileCheck2, FileText, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
 import { groupTaskLabel, taskStateMeta } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -462,7 +462,7 @@ function TextBubble({ m, lookup, onTaskClick }: { m: TextMessage; lookup: (a: st
         <ChatCardText>
           <div className="flex flex-wrap items-center justify-between gap-1.5">
             <ChatCardTitle>正在处理 {m.taskId} 第 {m.retry.attempt} 次重试修复 (Retry #{m.retry.attempt}/{m.retry.total})</ChatCardTitle>
-            <Pill tone="warning" className="h-auto max-w-full py-0.5"><TriangleAlert className="size-3.5 shrink-0" />{m.retry.failure}</Pill>
+            <Pill tone="warning" className="h-auto max-w-full py-0.5">{m.retry.failure}</Pill>
           </div>
           <pre className="rounded-lg bg-background p-2 font-mono text-xs leading-[1.35] sm:text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere]"><code>{m.retry.output}</code></pre>
           <ChatCardBody className="text-foreground">{m.text}</ChatCardBody>
@@ -625,13 +625,11 @@ function GeneralResult({ m, onTaskClick }: { m: ResultCardMessage; onTaskClick?:
           {m.phase !== 'result' && <Pill tone="neutral">{m.phase === 'ack' ? t('chat.phaseAck') : t('chat.phaseProgress')}</Pill>}
           {m.outcome === 'pass' && (
             <Pill tone="success">
-              <CheckCircle2 className="size-3.5" aria-hidden />
               {t('chat.outcomePass')}
             </Pill>
           )}
           {m.outcome === 'fail' && (
             <Pill tone="destructive">
-              <XCircle className="size-3.5" aria-hidden />
               {t('chat.outcomeFail')}
             </Pill>
           )}
@@ -709,12 +707,10 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
           {m.taskId && <TaskRef id={m.taskId} onClick={onTaskClick} />}
           {chosen ? (
             <Pill tone="success">
-              <CheckCircle2 className="size-3.5" aria-hidden />
               {t('chat.chosen')}
             </Pill>
           ) : (
-            <Pill tone="warning">
-              <CircleHelp className="size-3.5" aria-hidden />
+            <Pill tone="warning" icon={CircleHelp}>
               {t('chat.decisionPending')}
             </Pill>
           )}
@@ -745,7 +741,6 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
                 {decide.isPending && attempted === o.id && !chosen && <Loader2 className="size-4 animate-spin" aria-hidden />}
                 {isChosen && (
                   <Pill tone="success">
-                    <Check className="size-3.5" aria-hidden />
                     {t('chat.chosen')}
                   </Pill>
                 )}
@@ -800,8 +795,7 @@ function PrototypeCard({ m, onTaskClick }: { m: PrototypeCardMessage; onTaskClic
       <ChatCardText>
         <ChatCardMeta>
           <TaskRef id={m.taskId} onClick={onTaskClick} />
-          <Pill tone={m.state === 'approved' ? 'success' : m.state === 'draft' ? 'warning' : 'neutral'} className="tabular-nums">
-            {m.state === 'approved' ? <CheckCircle2 className="size-3.5" aria-hidden /> : m.state === 'rejected' ? <XCircle className="size-3.5" aria-hidden /> : <ImageIcon className="size-3.5" aria-hidden />}
+          <Pill tone={m.state === 'approved' ? 'success' : m.state === 'draft' ? 'warning' : 'neutral'} icon={m.state === 'rejected' ? XCircle : m.state === 'skipped' ? ImageIcon : undefined} className="tabular-nums">
             {m.state === 'approved' ? t('chat.approved') : m.state === 'rejected' ? t('design.versionRejected', { v: m.version }) : m.state === 'skipped' ? t('task.design.skipped') : t('chat.version', { v: m.version })}
           </Pill>
         </ChatCardMeta>

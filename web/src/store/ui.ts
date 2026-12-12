@@ -49,7 +49,13 @@ export function applyTheme(theme: Theme) {
   const host = document.documentElement.dataset.theme
   const systemDark = host === 'dark' || (host !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)
   const dark = theme === 'dark' || (theme === 'system' && systemDark)
-  document.documentElement.classList.toggle('dark', dark)
+  const root = document.documentElement
+  if (root.classList.contains('dark') !== dark) {
+    root.classList.add('theme-switching')
+    root.classList.toggle('dark', dark)
+    void getComputedStyle(document.body).opacity
+    root.classList.remove('theme-switching')
+  }
   const bg = getComputedStyle(document.documentElement).getPropertyValue('--background').trim()
   let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
   if (!meta) {

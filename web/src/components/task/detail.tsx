@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Bot as BotIcon, Check, FileText, ImageIcon, Tag } from 'lucide-react'
+import { Bot as BotIcon, Check, FileText, ImageIcon } from 'lucide-react'
 import { InlineMarkdown } from '@/components/chat/markdown'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { Pill } from '@/components/common'
+import { checkTone } from '@/lib/status'
 import { api } from '@/lib/backend'
 import type { Bot, Criterion, PrototypeInfo, Task } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -39,7 +40,6 @@ export function Acceptance({ criteria }: { criteria: Criterion[] }) {
         <ul className="space-y-3">
           {criteria.map((c, i) => {
             const id = c.id || `C${i + 1}`
-            const failed = c.status === 'fail' || c.status === 'error'
             const passed = c.status === 'pass'
             return (
               <li key={id} className="flex items-start gap-0 @2xl:gap-2">
@@ -65,8 +65,8 @@ export function Acceptance({ criteria }: { criteria: Criterion[] }) {
                 </span>
                 <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5 @2xl:contents">
                   <span className="min-w-0 flex-1 leading-6"><strong className="font-semibold">{id}</strong> <InlineMarkdown text={c.text || '—'} /></span>
-                  <Pill tone={failed ? 'destructive' : passed ? 'success' : 'warning'}>
-                    <Tag aria-hidden className="size-3" />{c.status ? t(`check.${c.status}`) : '待验证'}
+                  <Pill tone={c.status ? checkTone[c.status] : 'warning'}>
+                    {c.status ? t(`check.${c.status}`) : '待验证'}
                   </Pill>
                 </div>
               </li>

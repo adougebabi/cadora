@@ -101,7 +101,7 @@ function SpaceCard({ space }: { space: Space }) {
           <dt className="w-14 shrink-0 text-muted-foreground">{t('spaces.engines')}</dt>
           <dd className="flex flex-wrap gap-1.5">
             {space.engines.map((e) => (
-              <Pill key={e.name} tone={e.state === 'ok' ? 'neutral' : e.state === 'limited' ? 'warning' : 'neutral'} className={e.state === 'missing' ? 'opacity-60' : undefined}>
+              <Pill key={e.name} tone={e.state === 'limited' ? 'warning' : 'neutral'}>
                 {e.name}
                 {e.state === 'ok' && !!e.utilization && <> · {t('spaces.window', { pct: Math.round(e.utilization * 100) })}</>}
                 {e.state === 'missing' && <> · {t('spaces.missing')}</>}
