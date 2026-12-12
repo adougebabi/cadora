@@ -275,7 +275,7 @@ function SubtaskFold({ parent, subtasks }: { parent: Task; subtasks: Task[] }) {
       </button>
       <div className="board-fold" data-open={open ? 'true' : 'false'}>
         <div inert={!open}>
-          <ul id={listId} data-subtask-list={parent.id} aria-label={t('subtask.listAria', { id: parent.id })} className="grid gap-0.5 pt-0.5">
+          <ul id={listId} data-subtask-list={parent.id} aria-label={t('subtask.listAria', { id: parent.id })} className="grid gap-2 pt-1.5 lg:gap-0.5 lg:pt-0.5">
             {subtasks.map((sub) => (
               <li key={sub.id} data-subtask-id={sub.id} className="min-w-0">
                 <Link

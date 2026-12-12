@@ -71,12 +71,12 @@ export default function GroupPage() {
   return (
     <div className="flex h-dvh min-w-0 flex-col bg-sidebar lg:pt-3.5 lg:pe-3.5">
       <section className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background lg:rounded-t-xl lg:border lg:border-b-0">
-        <header className="flex min-h-16 shrink-0 items-center gap-1 border-b bg-toolbar px-2 sm:gap-2 sm:px-5">
+        <header className="flex min-h-16 shrink-0 items-center gap-2 border-b bg-toolbar px-2 sm:px-5">
           <Button variant="ghost" size="icon-touch" className="lg:hidden" aria-label="项目导航" render={<Link to="/" />}><Menu /></Button>
           <span className="hidden size-9 shrink-0 place-items-center rounded-md bg-primary/10 text-primary sm:grid">{team.length ? <TeamAvatar team={team} size={34} /> : <UsersRound className="size-5" />}</span>
-          <div className="relative min-w-0 flex-1">
+          <div className="relative min-w-0 flex-1 max-lg:my-2">
             <h1 className="truncate text-[15px] font-semibold">{name.endsWith('项目') ? name + '组' : t('home.groupTitle', { project: name })}</h1>
-            <button className="block max-w-full truncate rounded-sm text-xs text-muted-foreground after:absolute after:inset-x-0 after:-inset-y-1 hover:text-foreground focus-visible:outline-2" onClick={() => openMembers(pid)}>
+            <button className="block max-w-full truncate rounded-sm text-xs text-muted-foreground after:absolute after:inset-x-0 after:-inset-y-1 max-lg:after:inset-y-0 hover:text-foreground focus-visible:outline-2" onClick={() => openMembers(pid)}>
               <span className="hidden sm:inline">多 Agent 协同群 · </span>{team.filter(b => b.status !== 'offline').length} 个智能体在线<span className="hidden lg:inline">　{team.map(b => b.name).join('、')}</span>
             </button>
           </div>
@@ -98,7 +98,7 @@ export default function GroupPage() {
           </div>
           <TabsContent value="chat" className="min-h-0">
             <ChatDropZone conversationId={`group:${pid}`} className="flex h-full min-h-0 flex-col">
-              <div className="flex shrink-0 flex-wrap items-center gap-1 border-b bg-toolbar px-2 py-1.5 sm:gap-1.5 sm:px-5" role="group" aria-label="筛选群聊">
+              <div className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-toolbar px-2 py-2 lg:gap-1.5 lg:py-1.5 sm:px-5" role="group" aria-label="筛选群聊">
                 <button className="filter-chip" aria-pressed={!current} onClick={() => setThread('')}>全部消息</button>
                 {threads.map(task => {
                   const blocked = task.state === 'parked' || task.state === 'paused'

@@ -18,7 +18,7 @@ export function ChatCard({ children, className, busy, bubble }: { children: Reac
 
 /** Text area: meta line → title → body, fixed three levels (U-14). */
 export function ChatCardText({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('flex min-w-0 flex-col gap-1.5 px-4 pt-3.5 pb-3 last:pb-3.5', className)}>{children}</div>
+  return <div className={cn('flex min-w-0 flex-col gap-2 lg:gap-1.5 px-4 pt-3.5 pb-3 last:pb-3.5', className)}>{children}</div>
 }
 
 /** Meta line: task id, status pill, secondary note. */
@@ -66,7 +66,7 @@ export function ChatCardBody({ children, className, lines = 3, detail, bubble = 
         className={cn(
           'w-full text-[13px] leading-relaxed text-pretty text-muted-foreground [overflow-wrap:anywhere]',
           bubble && 'text-[15px] leading-[1.6] text-inherit',
-          !open && (bubble ? 'max-h-[3lh] overflow-hidden [&>div>p:only-child]:line-clamp-3' : lines === 3 ? 'line-clamp-3' : 'line-clamp-4'),
+          !open && (bubble ? 'max-h-[3lh] max-lg:has-[>div>p:only-child]:max-h-none overflow-hidden [&>div>p:only-child]:line-clamp-3' : lines === 3 ? 'line-clamp-3' : 'line-clamp-4'),
           className,
         )}
       >
@@ -79,7 +79,7 @@ export function ChatCardBody({ children, className, lines = 3, detail, bubble = 
           aria-controls={id}
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
-          className="-my-1.5 inline-flex min-h-11 items-center gap-1 rounded-md text-[13px] font-medium outline-none select-none hover:underline active:opacity-80 focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="mt-2 lg:-my-1.5 inline-flex min-h-11 items-center gap-1 rounded-md text-[13px] font-medium outline-none select-none hover:underline active:opacity-80 focus-visible:ring-3 focus-visible:ring-ring/50"
         >
           {open ? t('chat.cardCollapse') : t(bubble || detail ? 'chat.expandDetail' : 'chat.cardExpand')}
           <ChevronDown className={cn('size-3.5 transition-transform duration-150 motion-reduce:transition-none', open && 'rotate-180')} aria-hidden />
@@ -91,7 +91,7 @@ export function ChatCardBody({ children, className, lines = 3, detail, bubble = 
 
 /** 6px inset area for rows, evidence, options and actions; children use `rounded-lg` (U-05). */
 export function ChatCardInset({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('flex min-w-0 flex-col gap-1.5 px-1.5 pb-1.5', className)}>{children}</div>
+  return <div className={cn('flex min-w-0 flex-col gap-2 px-1.5 pb-1.5 lg:gap-1.5', className)}>{children}</div>
 }
 
 /** Shared look of a full-width clickable row inside the inset area (≥ 44px, hover / active / focus, U-39, U-71). */

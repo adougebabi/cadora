@@ -153,7 +153,7 @@ function SlotList({ space }: { space: Space }) {
   const running = space.running ?? []
   const free = Math.max(space.slots - running.length, 0)
   return (
-    <ul className="mx-3 mb-3 space-y-1" aria-label={t('spaces.slots', { used: space.slotsUsed, total: space.slots })}>
+    <ul className="mx-3 mb-3 space-y-2 lg:space-y-1" aria-label={t('spaces.slots', { used: space.slotsUsed, total: space.slots })}>
       {running.map((r) => (
         <li key={r.runId}>
           <Link

@@ -377,7 +377,7 @@ export function AttachTray({ conversationId, onFocusInput }: { conversationId: s
               aria-label={`移除 ${p.name}`}
               title={`移除 ${p.name}`}
               onClick={() => drop(p, i)}
-              className="absolute end-[3px] top-[3px] z-10 flex size-5 items-center justify-center rounded-full bg-foreground text-background shadow-xs outline-none after:absolute after:-inset-2 focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:after:-inset-3"
+              className="absolute end-[3px] top-[3px] z-10 flex size-5 items-center justify-center rounded-full bg-foreground text-background shadow-xs outline-none after:absolute after:-inset-3 focus-visible:ring-2 focus-visible:ring-ring lg:pointer-fine:after:-inset-2"
             >
               <X className="size-3" aria-hidden />
             </button>

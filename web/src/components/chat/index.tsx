@@ -48,7 +48,7 @@ export function AuthorAvatar({ author, bot, size = 32 }: { author: Author; bot?:
   if (author === 'inbox') return <InboxAvatar size={size} />
   if (!bot) return <span className="inline-block rounded-full bg-muted" style={{ width: size, height: size }} />
   return (
-    <button onClick={() => openBot(bot.id)} aria-label={t('bot.open', { name: bot.name })} className="relative rounded-full outline-none after:absolute after:inset-[-6px] focus-visible:ring-3 focus-visible:ring-ring/50">
+    <button onClick={() => openBot(bot.id)} aria-label={t('bot.open', { name: bot.name })} className="relative rounded-full outline-none after:absolute after:inset-[-6px] max-lg:after:inset-y-0 max-lg:after:inset-x-[-7px] focus-visible:ring-3 focus-visible:ring-ring/50">
       <MemberAvatar bot={bot} size={size} />
     </button>
   )
@@ -60,7 +60,7 @@ function Mention({ bot, you, own }: { bot?: Bot; you?: boolean; own?: boolean })
   if (you) return <span className="font-medium text-primary">@{t('chat.you')}</span>
   if (!bot) return null
   return (
-    <button type="button" title={bot.activity || t(`botStatus.${bot.status}`)} onClick={() => openBot(bot.id)} className={cn('relative max-w-full rounded-sm font-medium leading-5 [overflow-wrap:anywhere] outline-none after:absolute after:inset-x-0 after:-inset-y-3 hover:underline focus-visible:ring-3 focus-visible:ring-ring/50', own ? 'underline' : 'text-primary')}>
+    <button type="button" title={bot.activity || t(`botStatus.${bot.status}`)} onClick={() => openBot(bot.id)} className={cn('relative max-w-full max-lg:mb-2 rounded-sm font-medium leading-5 [overflow-wrap:anywhere] outline-none after:absolute after:inset-x-0 after:-inset-y-3 max-lg:after:inset-y-0 hover:underline focus-visible:ring-3 focus-visible:ring-ring/50', own ? 'underline' : 'text-primary')}>
       @{bot.name}
     </button>
   )
@@ -1018,7 +1018,7 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
             aria-label={placeholder}
             aria-invalid={hasNotice || undefined}
             aria-describedby={hasNotice ? `composer-hint-${conversationId} attach-notice-${conversationId}` : `composer-hint-${conversationId}`}
-            className="block max-h-40 min-h-10 w-full resize-none border-0 bg-transparent px-2 py-1.5 leading-normal outline-none [field-sizing:content] placeholder:text-muted-foreground"
+            className="block max-h-40 min-h-10 max-lg:min-h-11 max-lg:mb-2 w-full resize-none border-0 bg-transparent px-2 py-1.5 leading-normal outline-none [field-sizing:content] placeholder:text-muted-foreground"
           />
           <div className="flex items-center gap-1">
             {group ? (
