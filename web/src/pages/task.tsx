@@ -12,6 +12,7 @@ import { EmptyState, Pill, QueryView, Section, StatusDot, TaskStateBadge, TimeAg
 import { SubtaskProgressLine, botLabel } from '@/components/task'
 import { Acceptance, DetailCard, TaskAside, type DetailTask } from '@/components/task/detail'
 import { CodeDesignCard, isCodeDesign } from '@/components/design/card'
+import { TaskLabels } from '@/components/task/labels'
 import { ScreenshotThumb } from '@/components/task/screens'
 import { useBots, useProject, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useReassignTask, useTaskAction, useTasks, useVerification } from '@/lib/queries'
 import { SUBTASK_GROUPS, subtaskGroup, subtasksByParent } from '@/lib/queue'
@@ -203,6 +204,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
           <span className={chip}>{attempt ? `第 ${attempt} 次运行` : '运行 —'}</span>
           {task.reworkCount > 0 && <Pill tone="warning">{t('task.rework', { count: task.reworkCount })}</Pill>}
         </div>
+        <TaskLabels key={task.id} taskId={task.id} projectId={pid} labels={task.labels} />
         {task.parkedReason && (
           <p className="flex items-start gap-1.5 rounded-lg bg-warning/10 p-3 text-[13px] text-warning">
             <CircleAlert className="mt-0.5 size-4 shrink-0" />

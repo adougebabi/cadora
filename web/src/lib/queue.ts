@@ -115,10 +115,11 @@ export function computeMovePayload(
   laneKey: BoardLaneKey,
   taskId: string,
   targetLaneIndex: number,
+  visibleLane = laneTasks(allTasks, laneKey),
 ): { top?: boolean; position?: number } {
   if (targetLaneIndex <= 0) return { top: true }
   const openOthers = allTasks.filter((t) => isOpenTask(t) && t.id !== taskId).sort(sortByQueue)
-  const laneOthers = laneTasks(allTasks, laneKey).filter((t) => t.id !== taskId)
+  const laneOthers = visibleLane.filter((t) => t.id !== taskId)
   if (laneOthers.length === 0) return { top: true }
 
   if (targetLaneIndex < laneOthers.length) {

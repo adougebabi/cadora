@@ -57,7 +57,14 @@ export default function GroupPage() {
   const search = useSearch({ from: '/p/$pid/group' })
   const tab = search.tab ?? 'chat'
   const timeline = useMessages(`group:${pid}`, tab === 'chat')
-  const setTab = (v: 'chat' | 'board') => navigate({ to: '/p/$pid/group', params: { pid }, search: v === 'board' ? { tab: 'board' } : {}, replace: true })
+  // The board's label filter rides along in the URL too, so it survives a refresh and switching tabs.
+  const setTab = (v: 'chat' | 'board') => navigate({
+    to: '/p/$pid/group', params: { pid },
+    search: (prev) => ({ ...prev, tab: v === 'board' ? v : undefined }), replace: true,
+  })
+  const setLabel = (label?: string) => navigate({
+    to: '/p/$pid/group', params: { pid }, search: { tab: 'board', label }, replace: true,
+  })
   const openMembers = useUi((s) => s.openMembers)
   const navigate = useNavigate()
   const markRead = useMarkRead()
@@ -78,6 +85,8 @@ export default function GroupPage() {
     <TaskBoard
       projectId={pid}
       tasks={list}
+      label={search.label}
+      onLabelChange={setLabel}
       bots={onRecord.data ?? []}
       headerAction={createTask}
       emptyAction={<Button size="touch" render={<Link to="/p/$pid/pm" params={{ pid }} />}>{t('group.goPm')}</Button>}

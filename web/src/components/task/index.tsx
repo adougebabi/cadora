@@ -22,6 +22,7 @@ import {
   Inbox,
   Zap,
   Search,
+  Tag,
   ListOrdered,
   ListTree,
   Lock,
@@ -35,6 +36,8 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Pill, TaskStateBadge, TimeAgo } from '@/components/common'
+import { distinctLabels, labelKey } from '@/lib/labels'
+import { CardLabels } from './labels'
 import { checkTone } from '@/lib/status'
 import {
   BOARD_LANES,
@@ -287,6 +290,7 @@ function BoardHeader({
   doneCount = 0,
   showDone = false,
   onToggleDone,
+  labelFilter,
 }: {
   headerAction?: ReactNode
   tasks?: Task[]
@@ -297,6 +301,7 @@ function BoardHeader({
   doneCount?: number
   showDone?: boolean
   onToggleDone?: () => void
+  labelFilter?: ReactNode
 }) {
   const { t } = useTranslation()
   return (
@@ -308,6 +313,7 @@ function BoardHeader({
           </button>
         ))}
       </div>
+      {labelFilter}
       <label className="relative flex min-w-0 flex-[1_1_12rem] items-center">
         <Search className="pointer-events-none absolute start-2.5 size-4 text-muted-foreground" aria-hidden />
         <Input id="board-search" aria-label="筛选任务、负责人或标签" type="search" className="ps-8 text-sm [@media(pointer:coarse)]:h-11" placeholder="筛选任务、负责人或标签…" value={query} disabled={!onQuery} onChange={e => onQuery?.(e.target.value)} />
@@ -462,12 +468,16 @@ export function TaskBoard({
   bots,
   headerAction,
   emptyAction,
+  label,
+  onLabelChange,
 }: {
   projectId: string
   tasks: Task[]
   bots: Bot[]
   headerAction?: ReactNode
   emptyAction?: ReactNode
+  label?: string
+  onLabelChange?: (label?: string) => void
 }) {
   const { t } = useTranslation()
   // mutate is stable; the mutation result object is not, and must not re-bind the drag listeners mid-drag.
@@ -489,13 +499,19 @@ export function TaskBoard({
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState(0)
   const [showDone, setShowDone] = useState(false)
-  const topLevel = useMemo(() => BOARD_LANES.flatMap(l => laneTasks(tasks, l.key)), [tasks])
-  const doneAll = useMemo(() => laneTasks(tasks, 'done'), [tasks])
+  const labels = useMemo(() => distinctLabels(tasks.flatMap((task) => task.labels ?? [])), [tasks])
+  // The label filter narrows everything below it, so the status chips count only tasks with that label.
+  const labeled = useMemo(
+    () => label ? tasks.filter((task) => task.labels?.some((item) => labelKey(item) === labelKey(label))) : tasks,
+    [label, tasks],
+  )
+  const topLevel = useMemo(() => BOARD_LANES.flatMap(l => laneTasks(labeled, l.key)), [labeled])
+  const doneAll = useMemo(() => laneTasks(labeled, 'done'), [labeled])
   const matchesQuery = useCallback((task: Task) => {
     const term = query.trim().toLowerCase()
     if (!term) return true
     const assignee = bots.find(b => b.id === task.botId)
-    const labels = [task.id, task.title, assignee?.name, ...task.flags, t(`board.priority.${normalizePriority(task.priority)}`), t(`board.difficulty.${normalizeSize(task.size)}`)]
+    const labels = [task.id, task.title, assignee?.name, ...task.flags, ...(task.labels ?? []), t(`board.priority.${normalizePriority(task.priority)}`), t(`board.difficulty.${normalizeSize(task.size)}`)]
     return labels.join(' ').toLowerCase().includes(term)
   }, [bots, query, t])
   const filtered = useMemo(
@@ -515,7 +531,7 @@ export function TaskBoard({
     [doneFiltered, filtered, filter, showDone],
   )
   const displayedLanes = showDone ? BOARD_LANES : activeLanes
-  const subtasks = useMemo(() => subtasksByParent(tasks), [tasks])
+  const subtasks = useMemo(() => subtasksByParent(labeled), [labeled])
   const activeCount = BOARD_LANES.reduce((n, l) => (l.key === 'done' ? n : n + lanesMap[l.key].length), 0)
   const tasksRef = useRef(tasks)
   const lanesRef = useRef(lanesMap)
@@ -601,7 +617,7 @@ export function TaskBoard({
       setDragView(null)
 
       if (commit && drag.valid && drag.targetIndex !== drag.originalIndex) {
-        const payload = computeMovePayload(tasksRef.current, drag.laneKey, drag.taskId, drag.targetIndex)
+        const payload = computeMovePayload(tasksRef.current, drag.laneKey, drag.taskId, drag.targetIndex, lanesRef.current[drag.laneKey])
         const targetPos = drag.targetIndex + 1
         if (drag.kind === 'keyboard' && restoreFocus) {
           restoreFocusTaskIdRef.current = drag.taskId
@@ -976,6 +992,24 @@ export function TaskBoard({
         doneCount={doneAll.length}
         showDone={showDone}
         onToggleDone={() => setShowDone(v => !v)}
+        labelFilter={onLabelChange && (labels.length > 0 || label) && (
+          <div role="group" aria-label={t('labels.filter')} className="flex flex-wrap gap-1 sm:gap-1.5">
+            {[undefined, ...distinctLabels(label ? [...labels, label] : labels)].map((choice) => {
+              const selected = labelKey(choice ?? '') === labelKey(label ?? '')
+              return (
+                <button
+                  key={choice ?? ''}
+                  type="button"
+                  className="filter-chip max-w-full"
+                  aria-pressed={selected}
+                  onClick={() => onLabelChange(choice)}
+                >
+                  {choice ? <><Tag className="size-3.5 text-muted-foreground" aria-hidden /><span className="truncate">{choice}</span></> : t('labels.all')}
+                </button>
+              )
+            })}
+          </div>
+        )}
       />
       <p className="sr-only" id="board-keyboard-help">
         {t('board.keyboardHelp')}
@@ -1014,10 +1048,10 @@ export function TaskBoard({
                     <Inbox className="size-5" />
                   </span>
                   <h4 className="text-[15px] leading-[1.3] font-semibold text-balance">
-                    {filter || query ? '没有匹配的任务' : lane.key === 'design' ? '暂无待批准的设计' : lane.key === 'merge' ? '暂无待合并任务' : lane.key === 'done' ? '暂无已完成任务' : t('board.emptyTitle', { lane: laneTitle })}
+                    {filter || query || label ? '没有匹配的任务' : lane.key === 'design' ? '暂无待批准的设计' : lane.key === 'merge' ? '暂无待合并任务' : lane.key === 'done' ? '暂无已完成任务' : t('board.emptyTitle', { lane: laneTitle })}
                   </h4>
-                  <p className="text-[13px] text-muted-foreground text-pretty">{filter || query ? '更改筛选条件后查看其他任务' : t(`board.empty.${lane.key}`)}</p>
-                  {lane.key === 'todo' && activeCount === 0 && !query && !filter && emptyAction && <div className="mt-1">{emptyAction}</div>}
+                  <p className="text-[13px] text-muted-foreground text-pretty">{filter || query || label ? '更改筛选条件后查看其他任务' : t(`board.empty.${lane.key}`)}</p>
+                  {lane.key === 'todo' && activeCount === 0 && !query && !filter && !label && emptyAction && <div className="mt-1">{emptyAction}</div>}
                 </div>
               ) : (
                 <ol
@@ -1182,15 +1216,18 @@ function BoardCard({
         )}
       </div>
 
-      <h4 className={cn('text-sm leading-[1.4] font-semibold text-balance [overflow-wrap:anywhere]', sortable && 'pe-10')}>
-        <Link
-          to="/p/$pid/task/$tid"
-          params={{ pid: task.projectId, tid: task.id }}
-          className="rounded-sm text-foreground outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-        >
-          {task.title}
-        </Link>
-      </h4>
+      <div className={cn('flex min-w-0 items-start gap-1.5', sortable && (task.labels?.length ? 'pe-7' : 'pe-10'))}>
+        <h4 className="min-w-0 flex-1 text-sm leading-[1.4] font-semibold text-balance [overflow-wrap:anywhere]">
+          <Link
+            to="/p/$pid/task/$tid"
+            params={{ pid: task.projectId, tid: task.id }}
+            className="rounded-sm text-foreground outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          >
+            {task.title}
+          </Link>
+        </h4>
+        <CardLabels labels={task.labels} />
+      </div>
 
       {detailText && (
         <p className="truncate text-[13px] text-muted-foreground" title={detailText}>{detailText}</p>
