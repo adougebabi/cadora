@@ -97,9 +97,15 @@ func (f *flowTx) mergeConflict(files []string) error {
 // task stops and PM is asked (ok=false): the conflict keeps coming back, which usually means two tasks
 // contradict each other, and retrying in the background would only repeat it.
 func (f *flowTx) countRepair(report string, files []string) (ok bool, n int, err error) {
+	return f.countConflict(report, files, true)
+}
+
+// countConflict counts a conflict round; repair marks the task as repaired by the merge queue (it merges
+// without asking again once fixed), false only counts it (a sync after a push from outside the flow).
+func (f *flowTx) countConflict(report string, files []string, repair bool) (ok bool, n int, err error) {
 	r := f.repair()
 	r.count++
-	if r.since == 0 {
+	if r.since == 0 && repair {
 		r.since = f.now
 	}
 	if r.count <= MaxConflictRepairs {
