@@ -53,6 +53,17 @@ import {
   subtasksByParent,
   type BoardLaneKey,
 } from '@/lib/queue'
+import {
+  DEFAULT_BOARD_LANE_VISIBILITY,
+  TOGGLEABLE_LANES,
+  hasHiddenLaneReminder,
+  loadBoardLaneVisibility,
+  saveBoardLaneVisibility,
+  toggleBoardLane,
+  visibleBoardLanes,
+  type BoardLaneVisibility,
+  type ToggleableLaneKey,
+} from '@/lib/board-lanes'
 import { Input } from '@/components/ui/input'
 import { TraceButton } from './trace'
 import { useMoveTask, useTaskAction } from '@/lib/queries'
@@ -66,9 +77,15 @@ const LANE_META: Record<BoardLaneKey, { icon: LucideIcon; iconClass: string; ske
   done: { icon: CheckCircle2, iconClass: 'text-success', skeletonCount: 1 },
 }
 
-const activeLanes = BOARD_LANES.filter(l => l.key !== 'done')
-const BOARD_ROW = 'grid flex-1 grid-cols-1 gap-2.5 p-3 @min-[36rem]:grid-cols-2 @min-[56rem]:grid-cols-4'
-const BOARD_ROW_WITH_DONE = 'grid flex-1 grid-cols-1 gap-2.5 overflow-x-auto overscroll-x-contain p-3 @min-[36rem]:grid-cols-2 @min-[56rem]:grid-cols-[repeat(5,minmax(12rem,1fr))]'
+const defaultLanes = visibleBoardLanes(DEFAULT_BOARD_LANE_VISIBILITY)
+const BOARD_ROW_BASE = 'grid flex-1 grid-cols-1 gap-2.5 p-3 @min-[36rem]:grid-cols-2'
+const BOARD_ROW_BY_COUNT: Record<number, string> = {
+  2: `${BOARD_ROW_BASE} @min-[56rem]:grid-cols-2`,
+  3: `${BOARD_ROW_BASE} @min-[56rem]:grid-cols-3`,
+  4: `${BOARD_ROW_BASE} @min-[56rem]:grid-cols-4`,
+  5: `${BOARD_ROW_BASE} overflow-x-auto overscroll-x-contain @min-[56rem]:grid-cols-[repeat(5,minmax(12rem,1fr))]`,
+}
+const BOARD_ROW = BOARD_ROW_BY_COUNT[defaultLanes.length]
 const BOARD_LANE = 'flex min-w-0 flex-col gap-1.5 rounded-lg border bg-muted/50 p-2 dark:bg-card/80'
 const BOARD_WRAP = '@container flex min-h-full w-full flex-col'
 
@@ -296,9 +313,9 @@ function BoardHeader({
   onFilter,
   query = '',
   onQuery,
-  doneCount = 0,
-  showDone = false,
-  onToggleDone,
+  laneCounts,
+  laneVisibility = DEFAULT_BOARD_LANE_VISIBILITY,
+  onToggleLane,
   labelFilter,
 }: {
   headerAction?: ReactNode
@@ -307,9 +324,9 @@ function BoardHeader({
   onFilter?: (value: number) => void
   query?: string
   onQuery?: (value: string) => void
-  doneCount?: number
-  showDone?: boolean
-  onToggleDone?: () => void
+  laneCounts?: Record<ToggleableLaneKey, number>
+  laneVisibility?: BoardLaneVisibility
+  onToggleLane?: (lane: ToggleableLaneKey) => void
   labelFilter?: ReactNode
 }) {
   const { t } = useTranslation()
@@ -323,32 +340,57 @@ function BoardHeader({
         ))}
       </div>
       {labelFilter}
-      <label className="relative flex min-w-0 flex-[1_1_12rem] items-center">
+      <label className="relative flex min-w-0 flex-[1_1_9rem] items-center">
         <Search className="pointer-events-none absolute start-2.5 size-4 text-muted-foreground" aria-hidden />
         <Input id="board-search" aria-label="筛选任务、负责人或标签" type="search" className="ps-8 text-sm [@media(pointer:coarse)]:h-11" placeholder="筛选任务、负责人或标签…" value={query} disabled={!onQuery} onChange={e => onQuery?.(e.target.value)} />
       </label>
-      <div className="flex w-full flex-wrap items-center justify-between gap-1.5 @sm:ms-auto @sm:w-auto @sm:justify-end @sm:gap-2">
-        {headerAction}
-        <Button
-          type="button"
-          variant="outline"
-          data-testid="toggle-done-lane"
-          aria-expanded={showDone}
-          aria-controls={showDone ? 'lane-done-section' : undefined}
-          aria-label={t(showDone ? 'board.doneToggleCollapseAria' : 'board.doneToggleExpandAria', { count: doneCount })}
-          disabled={!onToggleDone}
-          onClick={onToggleDone}
-          className={cn(
-            'h-8 gap-1.5 px-2.5 text-sm font-medium tabular-nums [@media(pointer:coarse)]:h-11',
-            showDone
-              ? 'border-input bg-accent text-foreground hover:bg-accent/90 dark:bg-accent'
-              : 'text-muted-foreground',
-          )}
-        >
-          {showDone ? <Eye className="size-3.5 shrink-0" aria-hidden /> : <EyeOff className="size-3.5 shrink-0" aria-hidden />}
-          <span>{t('board.doneToggle', { count: doneCount })}</span>
-          <ChevronDown className={cn('size-3.5 shrink-0 transition-transform motion-reduce:transition-none', showDone && 'rotate-180')} aria-hidden />
-        </Button>
+      {headerAction}
+      <div
+        role="group"
+        aria-label={t('board.hiddenLanesAria')}
+        className="flex w-full flex-wrap items-center gap-1.5 @sm:ms-auto @sm:w-auto @sm:justify-end @sm:gap-2"
+      >
+        {TOGGLEABLE_LANES.map((laneKey) => {
+          const open = laneVisibility[laneKey]
+          const count = laneCounts?.[laneKey] ?? 0
+          const laneTitle = t(`board.${laneKey}`)
+          const hasReminder = hasHiddenLaneReminder(laneKey, open, count)
+          return (
+            <Button
+              key={laneKey}
+              type="button"
+              variant="outline"
+              data-testid={`toggle-${laneKey}-lane`}
+              data-lane-toggle={laneKey}
+              data-has-tasks={count > 0 ? 'true' : 'false'}
+              data-lane-reminder={hasReminder ? 'true' : undefined}
+              aria-expanded={open}
+              aria-controls={open ? `lane-${laneKey}-section` : undefined}
+              aria-label={t(open ? 'board.laneToggleCollapseAria' : 'board.laneToggleExpandAria', { lane: laneTitle, count })}
+              disabled={!onToggleLane}
+              onClick={() => onToggleLane?.(laneKey)}
+              className={cn(
+                'h-8 gap-1 px-2 text-xs font-medium tabular-nums @sm:gap-1.5 @sm:px-2.5 @sm:text-sm [@media(pointer:coarse)]:h-11',
+                open
+                  ? 'border-input bg-accent text-foreground hover:bg-accent/90 dark:bg-accent'
+                  : hasReminder
+                    ? 'border-warning/50 bg-warning/10 text-foreground hover:bg-warning/15 dark:border-warning/40 dark:bg-warning/10 dark:hover:bg-warning/15'
+                    : 'text-muted-foreground',
+              )}
+            >
+              {open ? (
+                <Eye className="size-3.5 shrink-0" aria-hidden />
+              ) : (
+                <EyeOff className={cn('size-3.5 shrink-0', hasReminder && 'text-warning')} aria-hidden />
+              )}
+              <span className="whitespace-nowrap">
+                {laneTitle}{' '}
+                <span className={cn(hasReminder && 'font-semibold text-warning')}>({count})</span>
+              </span>
+              <ChevronDown className={cn('size-3.5 shrink-0 transition-transform motion-reduce:transition-none', open && 'rotate-180')} aria-hidden />
+            </Button>
+          )
+        })}
       </div>
     </div>
   )
@@ -402,7 +444,7 @@ export function TaskBoardSkeleton({ headerAction }: { headerAction?: ReactNode }
     <div className={BOARD_WRAP} aria-busy="true">
       <BoardHeader headerAction={headerAction} />
       <div className={BOARD_ROW} aria-label={t('board.ariaLabel')}>
-        {activeLanes.map((lane) => (
+        {defaultLanes.map((lane) => (
           <section
             key={lane.key}
             data-lane={lane.key}
@@ -441,7 +483,7 @@ export function TaskBoardError({ onRetry, headerAction }: { onRetry: () => void;
     <div className={BOARD_WRAP} role="alert">
       <BoardHeader headerAction={headerAction} />
       <div className={BOARD_ROW} aria-label={t('board.ariaLabel')}>
-        {activeLanes.map((lane) => {
+        {defaultLanes.map((lane) => {
           const laneTitle = t(`board.${lane.key}`)
           return (
             <section
@@ -507,7 +549,19 @@ export function TaskBoard({
 
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState(0)
-  const [showDone, setShowDone] = useState(false)
+  const [lanesByProject, setLanesByProject] = useState<Record<string, BoardLaneVisibility>>(() => ({
+    [projectId]: loadBoardLaneVisibility(projectId),
+  }))
+  const laneVisibility = lanesByProject[projectId] ?? loadBoardLaneVisibility(projectId)
+  const showDone = laneVisibility.done
+  const toggleLane = useCallback((laneKey: ToggleableLaneKey) => {
+    setLanesByProject((prev) => {
+      const current = prev[projectId] ?? loadBoardLaneVisibility(projectId)
+      const next = toggleBoardLane(current, laneKey)
+      saveBoardLaneVisibility(projectId, next)
+      return { ...prev, [projectId]: next }
+    })
+  }, [projectId])
   const labels = useMemo(() => distinctLabels(tasks.flatMap((task) => task.labels ?? [])), [tasks])
   // The label filter narrows everything below it, so the status chips count only tasks with that label.
   const labeled = useMemo(
@@ -515,7 +569,13 @@ export function TaskBoard({
     [label, tasks],
   )
   const topLevel = useMemo(() => BOARD_LANES.flatMap(l => laneTasks(labeled, l.key)), [labeled])
+  const designAll = useMemo(() => laneTasks(labeled, 'design'), [labeled])
+  const mergeAll = useMemo(() => laneTasks(labeled, 'merge'), [labeled])
   const doneAll = useMemo(() => laneTasks(labeled, 'done'), [labeled])
+  const laneCounts = useMemo<Record<ToggleableLaneKey, number>>(
+    () => ({ design: designAll.length, merge: mergeAll.length, done: doneAll.length }),
+    [designAll.length, mergeAll.length, doneAll.length],
+  )
   const matchesQuery = useCallback((task: Task) => {
     const term = query.trim().toLowerCase()
     if (!term) return true
@@ -539,7 +599,8 @@ export function TaskBoard({
     })) as Record<BoardLaneKey, Task[]>,
     [doneFiltered, filtered, filter, showDone],
   )
-  const displayedLanes = showDone ? BOARD_LANES : activeLanes
+  const displayedLanes = useMemo(() => visibleBoardLanes(laneVisibility), [laneVisibility])
+  const boardRowClass = BOARD_ROW_BY_COUNT[displayedLanes.length] ?? BOARD_ROW_BY_COUNT[4]
   const subtasks = useMemo(() => subtasksByParent(labeled), [labeled])
   const activeCount = BOARD_LANES.reduce((n, l) => (l.key === 'done' ? n : n + lanesMap[l.key].length), 0)
   const tasksRef = useRef(tasks)
@@ -998,9 +1059,9 @@ export function TaskBoard({
         onQuery={setQuery}
         onFilter={setFilter}
         headerAction={headerAction}
-        doneCount={doneAll.length}
-        showDone={showDone}
-        onToggleDone={() => setShowDone(v => !v)}
+        laneCounts={laneCounts}
+        laneVisibility={laneVisibility}
+        onToggleLane={toggleLane}
         labelFilter={onLabelChange && (labels.length > 0 || label) && (
           <div role="group" aria-label={t('labels.filter')} className="flex flex-wrap gap-1 sm:gap-1.5">
             {[undefined, ...distinctLabels(label ? [...labels, label] : labels)].map((choice) => {
@@ -1027,7 +1088,7 @@ export function TaskBoard({
       <div
         data-testid="kanban-board"
         aria-label={t('board.ariaLabel')}
-        className={showDone ? BOARD_ROW_WITH_DONE : BOARD_ROW}
+        className={boardRowClass}
       >
         {displayedLanes.map((lane) => {
           const items = lanesMap[lane.key]

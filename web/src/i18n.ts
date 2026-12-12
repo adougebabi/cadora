@@ -74,6 +74,10 @@ const zh = {
     doneToggle: '已完成 ({{count}})',
     doneToggleExpandAria: '展开已完成列，共 {{count}} 项任务',
     doneToggleCollapseAria: '收起已完成列，共 {{count}} 项任务',
+    laneToggle: '{{lane}} ({{count}})',
+    laneToggleExpandAria: '展开{{lane}}列，共 {{count}} 项任务',
+    laneToggleCollapseAria: '收起{{lane}}列，共 {{count}} 项任务',
+    hiddenLanesAria: '切换隐藏列',
     empty: {
       todo: '待排期的任务会显示在这里',
       design: '等待你批准设计的任务会显示在这里',
