@@ -558,14 +558,18 @@ func (s *Store) ConversationsN(limit int) ([]model.Conversation, error) {
 	if err != nil {
 		return nil, err
 	}
+	pendingInbox := 0
 	at := int64(0)
 	if last != nil {
 		at = last.At
 	}
 	for _, it := range inbox {
-		at = max(at, it.At)
+		if !it.Waiting {
+			pendingInbox++
+			at = max(at, it.At)
+		}
 	}
-	out = append(out, model.Conversation{ID: "inbox", Kind: "inbox", Title: "收件箱", Preview: preview(last, ""), At: at, Pending: len(inbox)})
+	out = append(out, model.Conversation{ID: "inbox", Kind: "inbox", Title: "收件箱", Preview: preview(last, ""), At: at, Pending: pendingInbox})
 
 	projects, err := s.Projects()
 	if err != nil {
@@ -577,7 +581,7 @@ func (s *Store) ConversationsN(limit int) ([]model.Conversation, error) {
 		}
 		pending := 0
 		for _, it := range inbox {
-			if it.ProjectID == p.ID {
+			if !it.Waiting && it.ProjectID == p.ID {
 				pending++
 			}
 		}
@@ -733,24 +737,11 @@ func (s *Store) Inbox() ([]model.InboxItem, error) {
 		add(it)
 	}
 
-	er, err := s.db.Query(`SELECT e.space_id, s.name, e.engine, e.limited_until,e.limit_reason,e.limit_reset FROM engine_accounts e JOIN spaces s ON s.id=e.space_id WHERE e.state='limited' AND e.limit_source!='quick_failure'`)
+	blocked, err := s.blockedInbox(decisions, dismissed)
 	if err != nil {
 		return nil, err
 	}
-	for er.Next() {
-		var spaceID, spaceName, engine string
-		var until int64
-		var reason string
-		var reset bool
-		if err := er.Scan(&spaceID, &spaceName, &engine, &until, &reason, &reset); err != nil {
-			er.Close()
-			return nil, err
-		}
-		detail := s.limitHint(reason, until, reset)
-		add(model.InboxItem{ID: "quota:" + spaceID + ":" + engine, Kind: "quota", QuotaTarget: &model.QuotaTarget{SpaceID: spaceID, Name: engine}, Title: spaceName + " 上 " + engine + " 受限", Detail: detail, At: s.now(),
-			Actions: []model.Action{{ID: "reassign", Label: "改派"}, {ID: "ok", Label: "等它恢复", Primary: true}}})
-	}
-	er.Close()
+	out = append(out, blocked...)
 
 	sr, err := s.db.Query(`SELECT id, name, last_seen, (SELECT COUNT(*) FROM space_assignments a WHERE a.space_id=spaces.id) FROM spaces WHERE state='offline'`)
 	if err != nil {
@@ -820,7 +811,7 @@ func (s *Store) Inbox() ([]model.InboxItem, error) {
 			Actions: []model.Action{{ID: "later", Label: "稍后"}, {ID: "assign", Label: "派给 bot 补上", Primary: true}}})
 	}
 
-	order := map[string]int{"prototype": 0, "merge": 1, "decision": 2, "knowledge": 3, "budget": 4, "quota": 5, "space": 6, "debt": 7}
+	order := map[string]int{"prototype": 0, "merge": 1, "decision": 2, "failure": 2, "knowledge": 3, "budget": 4, "quota": 5, "space": 6, "debt": 7}
 	sort.SliceStable(out, func(i, j int) bool { return order[out[i].Kind] < order[out[j].Kind] })
 	return out, nil
 }

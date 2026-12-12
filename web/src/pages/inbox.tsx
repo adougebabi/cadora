@@ -3,17 +3,18 @@ import { InboxAvatar, MemberAvatar } from '@/components/bot/avatar'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { BookOpen, CheckCheck, Clock, Eye, GitPullRequest, HelpCircle, NotebookPen, Server, Wallet, Zap } from 'lucide-react'
+import { BookOpen, CheckCheck, ChevronRight, TriangleAlert, Clock, Eye, GitPullRequest, HelpCircle, NotebookPen, Server, Wallet, Zap } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EmptyState, ListSkeleton, PageHeader, Pill, QueryView, Section, TimeAgo } from '@/components/common'
 import { Composer, MessageList } from '@/components/chat'
-import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskRef } from '@/components/chat/card'
+import { cardRowClass, ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskRef } from '@/components/chat/card'
 import { ChatDropZone } from '@/components/chat/images'
 import { useAllBots, useDecide, useInbox, useMessages, useProjects, useResolveInbox, useReviewProposal, useTaskAction } from '@/lib/queries'
 import type { Bot, InboxItem, InboxKind } from '@/lib/types'
 import type { Tone } from '@/lib/status'
 
 const kindMeta: Record<InboxKind, { tone: Tone; icon: typeof Eye }> = {
+  failure: { tone: 'warning', icon: TriangleAlert },
   prototype: { tone: 'warning', icon: Eye },
   merge: { tone: 'success', icon: GitPullRequest },
   decision: { tone: 'warning', icon: HelpCircle },
@@ -30,7 +31,7 @@ export default function InboxPage() {
   const bots = useAllBots()
   const activeBots = bots.data?.filter(bot => !bot.deleted && bot.currentTaskId)
   const chat = useMessages('inbox')
-  const pending = inbox.data?.length ?? 0
+  const pending = inbox.data?.filter(item => !item.waiting).length ?? 0
   return (
     <div className="flex min-h-svh flex-col">
       <PageHeader
@@ -51,18 +52,23 @@ export default function InboxPage() {
             loading={<ListSkeleton rows={4} avatar={false} />}
             empty={<EmptyState icon={<CheckCheck className="size-5" />} title={t('inbox.allClear')} detail={t('inbox.allClearDetail')} />}
           >
-            {(items) => (
-              <ul className="space-y-3">
-                {items.map((item) => (
-                  <li key={item.id}>
-                    <InboxCard
-                      item={item}
-                      bot={activeBots?.find(b => b.projectId === item.projectId && b.currentTaskId === item.taskId)}
-                    />
-                  </li>
-                ))}
-              </ul>
-            )}
+            {(items) => [false, true].map(waiting => {
+              const group = items.filter(item => !!item.waiting === waiting)
+              return group.length > 0 && (
+                <Section key={String(waiting)} title={waiting ? '等待中' : '待处理'}>
+                  <ul className="space-y-3">
+                    {group.map(item => (
+                      <li key={item.id}>
+                        <InboxCard
+                          item={item}
+                          bot={activeBots?.find(b => b.projectId === item.projectId && b.currentTaskId === item.taskId)}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                </Section>
+              )
+            })}
           </QueryView>
           <Section title={t('role.inbox') + ' bot'}>
             <QueryView query={chat} loading={<ListSkeleton rows={1} />} empty={null}>
@@ -111,7 +117,7 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
     } else if (item.kind === 'decision') {
       decide.mutate({ decisionId: item.id.replace(/^decision:/, ''), optionId: actionId }, { onSuccess: () => toast.success(t('toast.done')) })
     } else {
-      resolve.mutate(item.id, { onSuccess: () => toast(t('toast.done')) })
+      resolve.mutate(item.id, { onSuccess: () => toast(item.kind === 'quota' ? '已移到等待中' : t('toast.done')) })
     }
   }
 
@@ -143,8 +149,16 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
         <ChatCardTitle>{item.title}</ChatCardTitle>
         {item.detail && <ChatCardBody>{item.detail}</ChatCardBody>}
       </ChatCardText>
-      {actions.length > 0 && (
+      {(actions.length > 0 || item.affectedTasks?.length || item.quotaTarget) && (
         <ChatCardInset>
+          {item.affectedTasks?.map(task => (
+            <Link key={task.id} className={cardRowClass} to="/p/$pid/task/$tid" params={{ pid: task.projectId, tid: task.id }}>
+              <span className="shrink-0 font-mono text-foreground">{task.id}</span>
+              <span className="min-w-0 flex-1 truncate" title={task.title}>{task.title}</span>
+              <span className="shrink-0">{task.state === 'parked' ? '已挂起' : t(`taskState.${task.state}`)}</span>
+              <ChevronRight className="size-4 shrink-0" aria-hidden />
+            </Link>
+          ))}
           <ChatCardActions>
             {actions.map((a) => (
               <Button key={a.id} type="button" variant={a.primary && item.kind !== 'quota' ? 'default' : 'outline'} size="touch" disabled={busy} onClick={() => run(a.id)}>

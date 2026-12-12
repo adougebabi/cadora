@@ -67,6 +67,11 @@ func TestVerifyFailReworkThenDecision(t *testing.T) {
 	if len(ds) != 1 || ds[0].Kind != "rework_cap" {
 		t.Fatalf("decisions = %+v", ds)
 	}
+	for _, item := range mustInbox(t, s) {
+		if item.TaskID == task.ID && item.Kind == "failure" {
+			t.Fatal("duplicate of open decision", item)
+		}
+	}
 	if _, err := s.Decide(ds[0].ID, "continue"); err != nil {
 		t.Fatal(err)
 	}
@@ -345,6 +350,9 @@ func TestDevWithoutChangesStopsInsteadOfVerifying(t *testing.T) {
 	if got.State != "developing" || !strings.Contains(got.ParkedReason, "完成前检查没通过") {
 		t.Fatalf("task: %s %q", got.State, got.ParkedReason)
 	}
+	if items := mustInbox(t, s); len(items) != 1 || items[0].Kind != "failure" || items[0].TaskID != task.ID {
+		t.Fatalf("missing gate failure: %+v", items)
+	}
 	if next, _ := s.NextRun(sp); next != nil {
 		t.Fatalf("nothing should be queued, got %+v", next)
 	}
@@ -378,6 +386,9 @@ func TestDevGateFailureKeepsTaskInDevelopment(t *testing.T) {
 	got, _ := s.Task(task.ID)
 	if got.State != "developing" || !strings.Contains(got.ParkedReason, "推送被拒") {
 		t.Fatalf("task: %s %q", got.State, got.ParkedReason)
+	}
+	if items := mustInbox(t, s); len(items) != 1 || items[0].Kind != "failure" || items[0].TaskID != task.ID {
+		t.Fatalf("missing gate failure: %+v", items)
 	}
 	if next, _ := s.NextRun(sp); next != nil {
 		t.Fatalf("nothing should be queued, got %+v", next)

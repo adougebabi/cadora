@@ -270,6 +270,7 @@ const zh = {
       merge: '待合并',
       decision: '待决策',
       quota: '额度',
+      failure: '任务受阻',
       space: '空间',
       debt: '欠账',
       budget: '预算',
