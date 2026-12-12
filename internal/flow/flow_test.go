@@ -63,6 +63,25 @@ func TestEligible(t *testing.T) {
 			t.Errorf("%+v → %v %q", c.c, ok, why)
 		}
 	}
+	// What a task changed in an earlier round counts like its declared areas, on both sides.
+	s.RunningAreas["T-6"] = []string{"internal/store/runs.go"}
+	if ok, why := Eligible(Candidate{RunKind: "dev", TaskID: "T-2", Files: []string{"internal/store/runs.go"}}, s); ok || !strings.Contains(why, "T-6") {
+		t.Errorf("changed files overlap a running task: %v %q", ok, why)
+	}
+	delete(s.RunningAreas, "T-6")
+	// A task on its way to the target holds up new work on the same files until it lands.
+	s.Landing = map[string][]string{"T-7": {"internal/space/verify.go"}}
+	if ok, why := Eligible(Candidate{RunKind: "dev", TaskID: "T-2", Areas: []string{"internal/space/"}}, s); ok || !strings.Contains(why, "等 T-7 合并后再开工") {
+		t.Errorf("landing overlap: %v %q", ok, why)
+	}
+	if ok, _ := Eligible(Candidate{RunKind: "dev", TaskID: "T-2", Areas: []string{"internal/flow/"}}, s); !ok {
+		t.Error("no overlap with the landing task")
+	}
+	s.Repairs = map[string]Repair{"T-2": {Since: 1}}
+	if ok, _ := Eligible(Candidate{RunKind: "dev", TaskID: "T-2", Areas: []string{"internal/space/"}}, s); !ok {
+		t.Error("a repair round is part of the merge queue and does not wait for landing tasks")
+	}
+	s.Repairs, s.Landing = nil, nil
 	s.WaitingOnPerson = 3
 	if ok, _ := Eligible(Candidate{RunKind: "dev", TaskID: "T-9"}, s); ok {
 		t.Error("dev work pauses when the person has too much waiting")

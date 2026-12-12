@@ -337,6 +337,7 @@ func (s *Store) TaskAction(id, action string) (*model.Task, error) {
 				return err
 			}
 			closeDecisions(tx, id)
+			endRepair(tx, id) // the person wants changes: it waits for their merge click again
 			count := t.ReworkCount + 1
 			report := "你看过之后打回了，请按验收标准重新检查并修改。"
 			tx.Exec("UPDATE tasks SET state='ready', rework_count=?, last_report=?, parked_reason='', updated=? WHERE id=?", count, report, now, id)
@@ -381,6 +382,9 @@ func (s *Store) TaskAction(id, action string) (*model.Task, error) {
 			tx.QueryRow("SELECT COUNT(*) FROM runs WHERE task_id=? AND state='running'", id).Scan(&running)
 			if running > 0 {
 				return fail(409, "STATE", "%s already has a run going", id)
+			}
+			if t.State == "parked" {
+				tx.Exec("UPDATE tasks SET conflict_count=0 WHERE id=?", id) // another full round of conflict repairs
 			}
 			if err := requeueStep(tx, now, t); err != nil {
 				return err
