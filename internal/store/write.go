@@ -691,7 +691,7 @@ func lastRunFoundNoBranch(tx *sql.Tx, taskID string) bool {
 		return false
 	}
 	var r RunResult
-	if json.Unmarshal([]byte(result), &r) == nil && r.NoBranch {
+	if json.Unmarshal([]byte(result), &r) == nil && (r.NoBranch || r.NoCommits) {
 		return true
 	}
 	return strings.Contains(summary, "开发还没推送过")
