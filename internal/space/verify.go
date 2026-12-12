@@ -629,8 +629,18 @@ func (n *Node) integrate(ctx context.Context, spec store.RunSpec, rep *reporter)
 			if len(files) == 0 {
 				return failed("rebase 失败：%v", err)
 			}
-			rep.log("冲突文件：" + strings.Join(files, "、"))
-			return store.RunResult{Outcome: "failed", Summary: "rebase 时有冲突", Conflict: true, ConflictFiles: files, BaseSHA: base}
+			// A rebase replays the branch commit by commit, so a conflict in an early commit comes back even
+			// after a later commit resolved it — which is how a dev bot that cannot rewrite history fixes
+			// conflicts. A squash merge only compares the end states, so that fix is enough for it.
+			rep.log("逐个提交 rebase 有冲突（" + strings.Join(files, "、") + "），改为压成一个提交合并")
+			squashFiles, err := squashOnto(ctx, work, target, fmt.Sprintf("%s: %s", spec.TaskID, spec.Title))
+			if err != nil {
+				return failed("压成一个提交失败：%v", err)
+			}
+			if len(squashFiles) > 0 {
+				rep.log("冲突文件：" + strings.Join(squashFiles, "、"))
+				return store.RunResult{Outcome: "failed", Summary: "rebase 时有冲突", Conflict: true, ConflictFiles: squashFiles, BaseSHA: base}
+			}
 		}
 		if recipe, ok, err := loadRecipe(ctx, work, spec.Repo.Target); err == nil && ok && len(recipe.PreMerge) > 0 {
 			env, broken := startEnv(ctx, work, recipe, rep)
@@ -690,6 +700,38 @@ func (n *Node) integrate(ctx context.Context, spec store.RunSpec, rep *reporter)
 		head = strings.TrimSpace(gitOr(ctx, work, "rev-parse", target))
 	}
 	return store.RunResult{Outcome: "succeeded", Summary: "已合并到 " + spec.Repo.Target, Merged: true, MergeSHA: head, BaseSHA: base, HeadSHA: head}
+}
+
+// squashOnto replaces the detached HEAD in work with one commit on top of target that carries the
+// branch's net change (a three-way merge of the end states). On conflict it restores the old HEAD
+// and returns the conflicting files.
+func squashOnto(ctx context.Context, work, target, title string) ([]string, error) {
+	orig := strings.TrimSpace(gitOr(ctx, work, "rev-parse", "HEAD"))
+	subjects := strings.TrimSpace(gitOr(ctx, work, "log", "--reverse", "--format=- %s", target+".."+orig))
+	if _, err := git(ctx, work, "checkout", "-q", "--detach", target); err != nil {
+		return nil, err
+	}
+	restore := func() {
+		git(ctx, work, "reset", "-q", "--hard")
+		git(ctx, work, "checkout", "-q", "--detach", orig)
+	}
+	if _, err := git(ctx, work, "merge", "-q", "--squash", orig); err != nil {
+		files := strings.Fields(gitOr(ctx, work, "diff", "--name-only", "--diff-filter=U"))
+		restore()
+		if len(files) == 0 {
+			return nil, err
+		}
+		return files, nil
+	}
+	msg := title
+	if subjects != "" {
+		msg += "\n\n" + subjects
+	}
+	if _, err := git(ctx, work, "commit", "-q", "--allow-empty", "-m", msg); err != nil {
+		restore()
+		return nil, err
+	}
+	return nil, nil
 }
 
 // ghRun runs gh in dir against the host of repo (see onboard.GHEnv).

@@ -1523,7 +1523,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				return err
 			case r.Conflict:
 				target := firstNonEmpty(t.TargetBranch, p.TargetBranch)
-				return f.rework(fmt.Sprintf("合并前 rebase 到最新的 %s 时有冲突，冲突文件：%s。请在任务分支上基于最新的 %s 解决冲突。", target, strings.Join(r.ConflictFiles, "、"), target), "merge")
+				return f.rework(fmt.Sprintf("合并到最新的 %s 时有冲突，冲突文件：%s。开工前会先把最新的 %s 合进任务分支，冲突文件里留有冲突标记，直接改文件解决即可。", target, strings.Join(r.ConflictFiles, "、"), target), "merge")
 			case len(r.Checks) > 0 && outcome == "failed":
 				v := flow.Judge(t.Criteria, r.Checks, false)
 				return f.rework("rebase 到最新代码后，合并前检查没有通过。\n"+v.Report, "merge")
