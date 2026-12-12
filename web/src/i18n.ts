@@ -261,6 +261,7 @@ const zh = {
     placeholder: '告诉 PM 你想做什么…',
     send: '发送',
     sending: '发送中',
+    emptySendHint: '先输入内容',
     sendFailed: '发送失败，请检查网络后重试',
     sendFailedReason: '发送失败：{{reason}}',
     retrySend: '重试',
