@@ -22,7 +22,7 @@ export function NewTaskButton({ projectId, bots }: { projectId: string; bots: Bo
   const chosen = bot
   return (
     <>
-      <Button variant="outline" size="touch" onClick={() => setOpen(true)}>
+      <Button variant="outline" size="touch" className="h-8 text-sm font-semibold [@media(pointer:coarse)]:h-11" onClick={() => setOpen(true)}>
         <Plus />
         {t('group.newTask')}
       </Button>
