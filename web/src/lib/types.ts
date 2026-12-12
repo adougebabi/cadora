@@ -108,6 +108,8 @@ export interface Task {
   parkedReason?: string
   /** One-based task rank in the project scheduler, independent of board position. */
   queueRank?: number
+  queueReason?: string
+  queueWait?: 'dependency' | 'quota'
   /** Why a queued task has not started yet ("马上开始" when it starts at the next poll). */
   waiting?: string
   botId?: string
@@ -174,6 +176,8 @@ export interface QueueEntry {
   size: TaskSize
   queuePos: number
   queueRank?: number
+  queueReason?: string
+  queueWait?: 'dependency' | 'quota'
   waiting?: string
 }
 
@@ -367,9 +371,11 @@ export interface ProviderTest {
   ms?: number
 }
 
-export type InboxKind = 'prototype' | 'merge' | 'decision' | 'knowledge' | 'budget' | 'quota' | 'space' | 'debt'
+export type InboxKind = 'failure' | 'prototype' | 'merge' | 'decision' | 'knowledge' | 'budget' | 'quota' | 'space' | 'debt'
 
 export interface InboxItem {
+  waiting?: boolean
+  affectedTasks?: Pick<Task, 'id' | 'projectId' | 'state' | 'title'>[]
   quotaTarget?: QuotaTarget
   id: string
   kind: InboxKind

@@ -276,7 +276,7 @@ export const api = {
     if (pool) v = { ...v, bot: db.bots.find((b) => b.projectId === projectId && b.role === 'dev' && b.enabled)?.id ?? '' }
     const id = nextId('T-')
     const nextPos = db.tasks.filter((x) => x.projectId === projectId && isOpenTask(x)).length + 1
-    const t: Task = { id, projectId, kind: 'dev', title: v.title, state: 'ready', priority: 'medium', size: 'medium', queuePos: nextPos, botId: v.bot, botPinned: !pool, criteria: [], deps: [], reworkCount: 0, updatedAt: Date.now(), flags: [] }
+    const t: Task = { id, projectId, kind: 'dev', title: v.title, state: 'ready', priority: 'medium', size: 'medium', queuePos: nextPos, queueRank: db.tasks.filter(x => x.projectId === projectId && x.queueRank).length + 1, queueReason: '中优先级 · 按创建顺序', botId: v.bot, botPinned: !pool, criteria: [], deps: [], reworkCount: 0, updatedAt: Date.now(), flags: [] }
     db.tasks.push(t)
     db.runs.push({ id: nextId('R-'), taskId: id, kind: 'dev', botId: v.bot, spaceId: '', engine: bot(v.bot)?.engine ?? '', state: 'queued', startedAt: Date.now(), summary: '排队中', minutes: 0 })
     push({ id: nextId('g'), conversationId: `group:${projectId}`, author: 'system', at: Date.now(), kind: 'event', text: `新任务 ${id}：${v.title}，排队等 ${bot(v.bot)?.name} 开工` })
@@ -450,7 +450,11 @@ export const api = {
 
   async resolveInbox(id: string) {
     await wait(150)
-    db.inbox = db.inbox.filter((i) => i.id !== id)
+    const item = db.inbox.find(i => i.id === id)
+    if (item?.kind === 'quota') {
+      item.waiting = true
+      item.actions = []
+    } else db.inbox = db.inbox.filter((i) => i.id !== id)
   },
 
   async saveSettings(projectId: string, patch: Partial<ProjectSettings>) {
@@ -767,6 +771,8 @@ function projectQueue(projectId: string): QueueEntry[] {
       size: normalizeSize(t.size),
       queuePos: i + 1,
       queueRank: t.queueRank,
+      queueWait: t.queueWait,
+      queueReason: t.queueReason,
       waiting: t.waiting,
     }))
 }
@@ -816,11 +822,11 @@ function previewOf(m?: Message): string {
 function buildConversations(): Conversation[] {
   const list: Conversation[] = []
   const inboxLast = lastOf('inbox')
-  list.push({ id: 'inbox', kind: 'inbox', title: '收件箱', preview: inboxLast ? previewOf(inboxLast) : '', at: Math.max(inboxLast?.at ?? 0, ...db.inbox.map((i) => i.at)), unread: 0, pending: db.inbox.length })
+  list.push({ id: 'inbox', kind: 'inbox', title: '收件箱', preview: inboxLast ? previewOf(inboxLast) : '', at: Math.max(inboxLast?.at ?? 0, ...db.inbox.map((i) => i.at)), unread: 0, pending: db.inbox.filter(i => !i.waiting).length })
   for (const p of db.projects) {
     const pm = lastOf(`pm:${p.id}`)
     const g = lastOf(`group:${p.id}`)
-    const pending = db.inbox.filter((i) => i.projectId === p.id).length
+    const pending = db.inbox.filter((i) => !i.waiting && i.projectId === p.id).length
     list.push({ id: `pm:${p.id}`, kind: 'pm', projectId: p.id, title: p.name, preview: previewOf(pm), at: pm?.at ?? 0, unread: p.id === 'cc' ? 2 : 0, pending })
     list.push({ id: `group:${p.id}`, kind: 'group', projectId: p.id, title: p.name, preview: previewOf(g), at: g?.at ?? 0, unread: p.id === 'cc' ? 5 : 0, pending: 0 })
   }

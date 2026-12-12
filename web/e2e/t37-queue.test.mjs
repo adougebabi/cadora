@@ -137,3 +137,17 @@ test('T-100 C3/C4: server rank and reason replace the previous snapshot even at 
   const [started] = mergeQueuePositions([first], [{ id: task.id, queuePos: 8 }])
   assert.equal(queueText(started), '')
 })
+
+test('T-165 C3/C5/C6: dragging leaves waiting tasks unranked and displays the manual position', () => {
+  const tasks = [
+    makeTask('T-1', 'ready', 1, { queueRank: 1, queueReason: '高优先级 · 按创建顺序' }),
+    makeTask('T-2', 'ready', 2, { queueWait: 'dependency', waiting: '依赖 T-12 还没完成，完成后自动重试' }),
+    makeTask('T-3', 'ready', 3, { queueRank: 2, queueReason: '低优先级 · 按创建顺序' }),
+  ]
+  const result = applyMoveToTasks(tasks, 'T-3', { top: true })
+  assert.deepEqual(result.map(t => t.queueRank), [2, undefined, 1])
+  assert.match(queueText(result[2]), /队列第 1 位 · 手动调整顺序/)
+  assert.equal(queueText(result[1]), '等待中 · 依赖 T-12 还没完成，完成后自动重试')
+  const [released] = mergeQueuePositions([result[1]], [{ id: 'T-2', queuePos: 3, queueRank: 3, queueReason: '中优先级 · T-10 第 2 步' }])
+  assert.match(queueText(released), /队列第 3 位 · 中优先级 · T-10 第 2 步/)
+})

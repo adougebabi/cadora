@@ -43,8 +43,8 @@ func TestProactiveBatchMergedParent(t *testing.T) {
 	}
 	parentID := kids[0].ParentID
 
-	// Merge the first child in queue order (newest enters queue front): batch is not done yet.
-	mergeChild(t, s, sp, kids[1].ID)
+	// Merge the first child in queue order: batch is not done yet.
+	mergeChild(t, s, sp, kids[0].ID)
 	for _, conv := range []string{"group:demo", "pm:demo"} {
 		for _, m := range pmMessages(t, s, conv) {
 			if strings.Contains(msgText(m), "全部收尾") {
@@ -54,7 +54,7 @@ func TestProactiveBatchMergedParent(t *testing.T) {
 	}
 
 	// Merge the last child: PM proactively announces the batch is all merged.
-	mergeChild(t, s, sp, kids[0].ID)
+	mergeChild(t, s, sp, kids[1].ID)
 	for _, conv := range []string{"group:demo", "pm:demo"} {
 		ms := pmMessages(t, s, conv)
 		if len(ms) == 0 {
@@ -86,13 +86,13 @@ func TestProactiveBatchMergedStandaloneWave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mergeChild(t, s, sp, b.ID)
+	mergeChild(t, s, sp, a.ID)
 	for _, m := range pmMessages(t, s, "group:demo") {
 		if strings.Contains(msgText(m), "队列现在空了") {
 			t.Fatalf("premature standalone batch message: %q", msgText(m))
 		}
 	}
-	mergeChild(t, s, sp, a.ID)
+	mergeChild(t, s, sp, b.ID)
 	for _, conv := range []string{"group:demo", "pm:demo"} {
 		ms := pmMessages(t, s, conv)
 		last := ms[len(ms)-1]

@@ -1,13 +1,12 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Bot as BotIcon, Check, FileText, ImageIcon } from 'lucide-react'
+import { Bot as BotIcon, Check, FileText } from 'lucide-react'
 import { InlineMarkdown } from '@/components/chat/markdown'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { Pill, useTimeAgo } from '@/components/common'
 import { formatPushTime, getTaskPushInfo } from '@/lib/push-status'
 import { checkTone } from '@/lib/status'
-import { api } from '@/lib/backend'
-import type { Bot, Criterion, PrototypeInfo, Task } from '@/lib/types'
+import type { Bot, Criterion, Task } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { botLabel } from './index'
 
@@ -106,16 +105,14 @@ function PushTime({ at }: { at: number }) {
   )
 }
 
-export function TaskAside({ task, bot, config, repo, environment, screenshots }: {
+export function TaskAside({ task, bot, config, repo, environment }: {
   task: DetailTask
   bot?: Bot & { skills?: string[] }
   config: string
   repo?: string
   environment?: string
-  screenshots?: PrototypeInfo['screenshots']
 }) {
   const { t } = useTranslation()
-  const images = screenshots?.filter(s => s.artifactId)
   const push = getTaskPushInfo(task)
   const pushStatusNode = push.status === 'unpushed' ? (
     <Pill data-push-status="unpushed" tone="warning">{t('task.push.unpushed')}</Pill>
@@ -178,12 +175,7 @@ export function TaskAside({ task, bot, config, repo, environment, screenshots }:
             <p className="text-muted-foreground"><InlineMarkdown text={task.brief} /></p>
           </details>
         )}
-        {images?.map(s => (
-          <a key={s.artifactId} href={api.artifactUrl(s.artifactId!)} target="_blank" rel="noreferrer" className="flex min-h-11 items-center gap-2 rounded-md text-primary underline underline-offset-2 hover:bg-muted focus-visible:ring-2 [overflow-wrap:anywhere]">
-            <ImageIcon className="size-4 shrink-0" />{s.name || '参考图片'} · {s.viewport}px
-          </a>
-        ))}
-        {!task.brief && !images?.length && <p className="text-muted-foreground">暂无参考附件</p>}
+        {!task.brief && <p className="text-muted-foreground">暂无参考附件</p>}
       </DetailCard>
     </aside>
   )

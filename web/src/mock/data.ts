@@ -90,17 +90,17 @@ const dispatchCriteria = [
 export const tasks: Task[] = [
   {
     id: 'T-92', projectId: 'cadora', kind: 'dev', title: '定位并优化慢接口与全量计算', state: 'ready',
-    queuePos: 3, queueRank: 1, waiting: '等待任务标签筛选合并后再开工', deps: ['T-48'],
+    queuePos: 3, queueWait: 'dependency', waiting: '依赖 T-48 还没完成，完成后自动重试', deps: ['T-48'],
     criteria: [], reworkCount: 0, updatedAt: min(4), flags: [],
   },
   {
     id: 'T-108', projectId: 'cadora', kind: 'dev', title: '空间资源自动清理', state: 'ready',
-    queuePos: 4, queueRank: 2, waiting: '等待开发槽位空出', deps: [],
+    queuePos: 4, queueRank: 1, priority: 'high', queueReason: '高优先级 · 按创建顺序', waiting: '等待开发槽位空出', deps: [],
     criteria: [], reworkCount: 0, updatedAt: min(3), flags: [],
   },
   {
     id: 'T-119', projectId: 'cadora', kind: 'dev', title: '知识页页签与待审提案总览', state: 'ready',
-    queuePos: 5, queueRank: 3, waiting: '等待开发槽位空出', deps: [],
+    queuePos: 5, queueRank: 2, queueReason: '中优先级 · 按创建顺序', waiting: '等待开发槽位空出', deps: [],
     criteria: [], reworkCount: 0, updatedAt: min(2), flags: [],
   },
   {
@@ -132,20 +132,20 @@ export const tasks: Task[] = [
     priority: 'high', size: 'medium', queuePos: 2, labels: ['技术债'],
     designReason: '有新页面（收藏夹）和新交互（长按收藏），先出原型确认交互再开发',
     summary: '实现消息收藏接口与本地持久化',
-    queueRank: 1,
-    waiting: '依赖 T-22 还没完成',
+    queueWait: 'dependency',
+    waiting: '依赖 T-22 还没完成，完成后自动重试',
     criteria: [{ id: 'C1', text: '当收藏一条消息时，系统应持久化并在 200ms 内返回' }],
     deps: ['T-22'], reworkCount: 0, updatedAt: min(18), flags: [],
   },
   {
     id: 'T-26', projectId: 'cc', kind: 'dev', title: '导出聊天记录支持按日期筛选', state: 'ready',
-    priority: 'medium', size: 'small', queuePos: 3, labels: ['优化'],
+    priority: 'medium', size: 'small', queuePos: 3, queueRank: 1, queueReason: '中优先级 · 按创建顺序', labels: ['优化'],
     summary: '在导出面板增加起止日期选择器',
     criteria: [{ id: 'C1', text: '当选择起止日期导出时，应只导出该区间内的聊天记录' }],
     deps: [], reworkCount: 0, updatedAt: min(25), flags: [],
   },
   {
-    id: 'T-18', projectId: 'cc', kind: 'dev', title: '设置页保存后不刷新', quotaTarget: { spaceId: 'vps-a', name: 'Codex' }, state: 'parked', parkedReason: 'Codex 额度用尽，14:00 后自动续跑', botId: 'cc-dev-1',
+    id: 'T-18', projectId: 'cc', kind: 'dev', title: '设置页保存后不刷新', queueWait: 'quota', quotaTarget: { spaceId: 'vps-a', name: 'Codex' }, state: 'parked', parkedReason: 'Codex 额度用尽，14:00 后自动续跑', botId: 'cc-dev-1',
     priority: 'medium', size: 'small', queuePos: 4, labels: ['bug', '体验'],
     criteria: [{ id: 'C1', text: '当用户保存设置后，页面应立即显示新值' }],
     deps: [], reworkCount: 0, branch: 'cadora/T-18', pushed: false, updatedAt: min(40), flags: [],
@@ -335,9 +335,9 @@ export const inbox: InboxItem[] = [
     actions: [{ id: 'cancel', label: '取消任务' }, { id: 'spike', label: '先调研', primary: true }],
   },
   {
-    id: 'quota:vps-a:Codex', quotaTarget: { spaceId: 'vps-a', name: 'Codex' }, kind: 'quota', projectId: 'cc', taskId: 'T-18', title: 'VPS-A 上 Codex 额度用尽',
-    detail: 'T-18 已挂起，14:00 后自动续跑；也可以改派给 Claude Code', at: min(40),
-    actions: [{ id: 'reassign', label: '改派' }, { id: 'ok', label: '等它恢复', primary: true }],
+    id: 'quota:vps-a:Codex', quotaTarget: { spaceId: 'vps-a', name: 'Codex' }, kind: 'quota', affectedTasks: tasks.filter(t => t.id === 'T-18'), title: 'VPS-A 上 Codex 额度用尽',
+    detail: '14:00 后自动续跑，可在任务详情改派', at: min(40),
+    actions: [{ id: 'ok', label: '等它恢复', primary: true }],
   },
   {
     id: 'space:vps-b', kind: 'space', title: 'VPS-B 离线 2 天',

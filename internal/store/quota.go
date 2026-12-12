@@ -68,7 +68,8 @@ func (r limitRecord) save(tx *sql.Tx) error {
 		return err
 	}
 	if r.Failures == 0 {
-		if _, err := tx.Exec("DELETE FROM inbox_dismissed WHERE item_key=?", "quota:"+r.SpaceID+":"+r.Engine); err != nil {
+		if _, err := tx.Exec(`DELETE FROM inbox_dismissed WHERE item_key=?
+			AND NOT EXISTS (SELECT 1 FROM engine_accounts WHERE space_id=? AND engine=? AND state='limited' AND limit_source!='quick_failure')`, "quota:"+r.SpaceID+":"+r.Engine, r.SpaceID, r.Engine); err != nil {
 			return err
 		}
 	}
@@ -111,8 +112,11 @@ func (s *Store) refreshSuspension(t *model.Task) {
 	if err == nil && canReset {
 		t.QuotaTarget = &model.QuotaTarget{SpaceID: spaceID, Name: name}
 	}
-	if err == nil && state == "suspended" {
-		t.ParkedReason = name + " " + s.limitHint(reason, until, reset) + "，可用后自动续跑"
+	if err == nil {
+		t.QueueWait = "quota"
+		if state == "suspended" {
+			t.ParkedReason = name + " " + s.limitHint(reason, until, reset) + "，可用后自动续跑"
+		}
 	}
 }
 

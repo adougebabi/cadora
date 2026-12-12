@@ -18,6 +18,7 @@ import { EmptyState, Pill, QueryView, Section, StatusDot, TaskStateBadge, TimeAg
 import { ParentStatus, SubtaskProgressLine, TaskLevels, botLabel } from '@/components/task'
 import { Acceptance, DetailCard, TaskAside, type DetailTask } from '@/components/task/detail'
 import { CodeDesignCard, isCodeDesign } from '@/components/design/card'
+import { TaskPrototype } from '@/components/task/prototype'
 import { TaskLabels } from '@/components/task/labels'
 import { ScreenshotThumb } from '@/components/task/screens'
 import { useBots, useProject, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useReassignTask, useTaskAction, useTasks, useVerification } from '@/lib/queries'
@@ -70,7 +71,7 @@ function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; latest?: 
       onError: (e) => toast.error(e.message),
     })
   return (
-    <header className="flex flex-wrap items-center justify-between gap-x-3 max-lg:gap-y-2 border-b bg-card px-3 pb-2 @2xl:py-2 @2xl:px-5 @5xl:px-6">
+    <header className="max-[769px]:sticky top-0 z-20 flex flex-wrap items-center justify-between gap-x-3 max-lg:gap-y-2 border-b bg-card px-3 pb-2 @2xl:py-2 @2xl:px-5 @5xl:px-6">
       <div className="flex items-center gap-3 text-[15px]">
         <NavigationMenu />
         <Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }} className="inline-flex min-h-11 items-center gap-2 rounded-md text-muted-foreground hover:text-foreground focus-visible:ring-2">
@@ -194,9 +195,9 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   const summary = parentSummary(task, subtasks)
   const dependents = projectTasks.data?.filter(x => x.id !== task.id && x.deps?.includes(task.id)) ?? []
   const parent = task.parentId ? projectTasks.data?.find((x) => x.id === task.parentId) : undefined
-  const hasCompare = isMock && (task.state === 'awaiting_merge' || task.state === 'done' || task.state === 'integrating')
+  const hasCompare = task.kind !== 'design' && isMock && (task.state === 'awaiting_merge' || task.state === 'done' || task.state === 'integrating')
   const verification = useVerification(task.id)
-  const proto = usePrototypeInfo(task.prototypeId)
+  const proto = usePrototypeInfo(task.kind === 'design' ? undefined : task.prototypeId)
   const codeDesign = isCodeDesign(proto.data)
   // Design vs implementation: pair the approved prototype's screenshots with the latest verification's, by name+width (falling back to width).
   const pairs = (proto.data?.screenshots ?? [])
@@ -267,6 +268,11 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
           </div>
         )}
       </div>
+      {task.kind === 'design' && task.prototypeId && (
+        <div className="px-3 pt-3 @2xl:px-5 @2xl:pt-5 @5xl:px-6">
+          <TaskPrototype key={task.prototypeId} task={task} currentId={task.prototypeId} />
+        </div>
+      )}
       <div className="grid items-start gap-4 p-3 @2xl:grid-cols-[minmax(0,1fr)_max(14rem,26%)] @2xl:p-5 @5xl:gap-6 @5xl:px-6">
         <div className="min-w-0 space-y-4">
           <DesignSection task={task} pid={pid} />
@@ -282,25 +288,6 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
               )}
             </QueryView>
           </DetailCard>
-
-          {task.kind === 'design' && task.prototypeId && codeDesign && proto.data && (
-            <Section title={t('design.sectionTitle')}>
-              <CodeDesignCard
-                taskId={task.id}
-                version={proto.data.version}
-                state={proto.data.state}
-                note={proto.data.note}
-                notes={proto.data.notes}
-                feedback={proto.data.feedback}
-                branch={proto.data.branch}
-                commitSha={proto.data.commitSha}
-                commitUrl={proto.data.commitUrl}
-                screenshots={proto.data.screenshots}
-                canAct={task.state === 'awaiting_approval'}
-                variant="task"
-              />
-            </Section>
-          )}
 
           {subtasks.length > 0 && <SubtaskSection subtasks={subtasks} pid={pid} bots={bots.data} />}
           {dependents.length > 0 && (
@@ -383,7 +370,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
             </Section>
           )}
 
-          {task.prototypeId && !codeDesign && (proto.data || proto.isError) && (
+          {task.kind !== 'design' && task.prototypeId && !codeDesign && (proto.data || proto.isError) && (
             <Button variant="outline" size="touch" className="w-full" render={<Link to="/proto/$protoId" params={{ protoId: task.prototypeId }} search={{ task: task.id }} />}>
               <ExternalLink />
               {t('chat.viewPrototype')}
@@ -428,7 +415,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
             </div>
           )}
         </div>
-        <TaskAside task={task} bot={bot} config={config} repo={project.data?.repo} environment={environment} screenshots={proto.data?.screenshots} />
+        <TaskAside task={task} bot={bot} config={config} repo={project.data?.repo} environment={environment} />
       </div>
     </>
   )

@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input'
 import { groupTaskLabel } from '@/lib/status'
 import { laneOf, projectActivity } from '@/lib/queue'
 import { cn } from '@/lib/utils'
-import { TaskBoard, TaskBoardError, TaskBoardSkeleton } from '@/components/task'
+import { TaskQueue, TaskBoard, TaskBoardError, TaskBoardSkeleton } from '@/components/task'
 import { NewTaskButton } from '@/components/task/new-task'
 import { Composer, MessageList } from '@/components/chat'
 import { ChatDropZone } from '@/components/chat/images'
@@ -31,7 +31,7 @@ export function KnowledgePage() {
   return <GroupView pid={pid} tab="knowledge" />
 }
 
-function GroupView({ pid, tab, label }: { pid: string; tab: 'chat' | 'board' | 'knowledge'; label?: string }) {
+function GroupView({ pid, tab, label }: { pid: string; tab: 'chat' | 'board' | 'queue' | 'knowledge'; label?: string }) {
   const { t } = useTranslation()
   const project = useProject(pid)
   const bots = useTeam(pid)
@@ -72,7 +72,10 @@ function GroupView({ pid, tab, label }: { pid: string; tab: 'chat' | 'board' | '
       label={label}
       onLabelChange={setLabel}
       bots={onRecord.data ?? []}
-      headerAction={createTask}
+      headerAction={<>
+        <Button variant="outline" size="touch" render={<Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'queue', label }} />}>队列</Button>
+        {createTask}
+      </>}
       emptyAction={<Button size="touch" render={<Link to="/p/$pid/pm" params={{ pid }} />}>{t('group.goPm')}</Button>}
     />
   )
@@ -94,14 +97,14 @@ function GroupView({ pid, tab, label }: { pid: string; tab: 'chat' | 'board' | '
             </button>
           </div>
           <div className="flex shrink-0 text-muted-foreground [&_svg]:size-4">
-            {tab !== 'knowledge' && <Button variant="ghost" size="icon-touch" aria-label="搜索" onClick={() => tab === 'board' ? document.getElementById('board-search')?.focus() : setSearching(!searching)}><Search /></Button>}
+            {tab !== 'knowledge' && tab !== 'queue' && <Button variant="ghost" size="icon-touch" aria-label="搜索" onClick={() => tab === 'board' ? document.getElementById('board-search')?.focus() : setSearching(!searching)}><Search /></Button>}
             <Button variant="ghost" size="icon-touch" className="hidden sm:flex" aria-label={t('group.members')} onClick={() => openMembers(pid)}><UsersRound /></Button>
             <Button variant="ghost" size="icon-touch" className="hidden sm:flex" aria-label="公共收件箱" render={<Link to="/inbox" />}><Bell /></Button>
             <Button variant="ghost" size="icon-touch" aria-label="切换主题" onClick={() => setTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark')}><Moon className="dark:hidden" /><Sun className="hidden dark:block" /></Button>
             <Button variant="ghost" size="icon-touch" aria-label={t('group.settings')} render={<Link to="/p/$pid/settings" params={{ pid }} />}><Settings /></Button>
           </div>
         </header>
-        <Tabs key={pid} value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
+        <Tabs key={pid} value={tab === 'queue' ? 'board' : tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
           <div className="flex h-11 shrink-0 items-center border-b bg-toolbar px-2 sm:px-4">
             <TabsList variant="line" aria-label={t('group.view')} className="gap-1 p-0 sm:gap-4">
               <TabsTrigger value="chat" className="min-h-11 after:bottom-0!"><MessageSquare />群聊</TabsTrigger>
@@ -148,9 +151,9 @@ function GroupView({ pid, tab, label }: { pid: string; tab: 'chat' | 'board' | '
               query={tasks}
               loading={<TaskBoardSkeleton headerAction={createTask} />}
               error={retry => <TaskBoardError onRetry={retry} headerAction={createTask} />}
-              empty={renderBoard([])}
+              empty={tab === 'queue' ? <TaskQueue tasks={[]} pid={pid} label={label} /> : renderBoard([])}
             >
-              {renderBoard}
+              {tab === 'queue' ? list => <TaskQueue tasks={list} pid={pid} label={label} /> : renderBoard}
             </QueryView>
           </TabsContent>
           <TabsContent value="knowledge" className="min-h-0">

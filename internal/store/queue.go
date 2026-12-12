@@ -1,18 +1,13 @@
 package store
 
 import (
+	"cmp"
 	"database/sql"
+	"slices"
 	"strings"
 
 	"cadora/internal/model"
 )
-
-// The queue: each project's open tasks (not done, not canceled) in the order they should run.
-//
-// A new task enters in front of the other open tasks with the same priority (or, when there are none,
-// in front of the first lower-priority one; else at the end). Priority is used only then: after that the
-// order changes only through MoveTask (dragging, pinning to the top, PM moving a task up), and nothing
-// re-sorts it by priority again.
 
 var priorityRank = map[string]int{"high": 0, "medium": 1, "low": 2}
 
@@ -48,11 +43,17 @@ func normSize(v string) (string, error) {
 	return v, nil
 }
 
-type queued struct{ id, priority string }
+type queued struct {
+	id, priority   string
+	group, created int64
+	manual         bool
+}
 
 // queueTx returns the project's open tasks in queue order, leaving out skip.
 func queueTx(tx *sql.Tx, projectID, skip string) ([]queued, error) {
-	rows, err := tx.Query("SELECT id, priority FROM tasks WHERE project_id=? AND id<>? AND "+openTaskCond+" ORDER BY queue_pos, id", projectID, skip)
+	rows, err := tx.Query(`SELECT id, priority, queue_manual, rowid,
+		MIN(rowid) OVER (PARTITION BY priority, COALESCE(NULLIF(parent_id,''),id))
+		FROM tasks WHERE project_id=? AND id<>? AND `+openTaskCond+` ORDER BY queue_pos=0, queue_pos, id`, projectID, skip)
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +61,7 @@ func queueTx(tx *sql.Tx, projectID, skip string) ([]queued, error) {
 	var out []queued
 	for rows.Next() {
 		var q queued
-		if err := rows.Scan(&q.id, &q.priority); err != nil {
+		if err := rows.Scan(&q.id, &q.priority, &q.manual, &q.created, &q.group); err != nil {
 			return nil, err
 		}
 		out = append(out, q)
@@ -94,78 +95,121 @@ func enqueue(tx *sql.Tx, taskID, priority, size string) error {
 	if _, err := tx.Exec("UPDATE tasks SET priority=?, size=? WHERE id=?", priority, size, taskID); err != nil {
 		return err
 	}
-	order, err := queueTx(tx, projectID, taskID)
+	return reorderQueue(tx, projectID)
+}
+
+// Keep manually moved rows in their slots. A newly inserted row has position
+// zero, so omit it when determining existing slots and append it before sorting.
+func reorderQueue(tx *sql.Tx, projectID string) error {
+	order, err := queueTx(tx, projectID, "")
 	if err != nil {
 		return err
 	}
-	return renumber(tx, insertAt(order, entryIndex(order, priority), queued{taskID, priority}))
+	auto := make([]queued, 0, len(order))
+	for _, q := range order {
+		if !q.manual {
+			auto = append(auto, q)
+		}
+	}
+	slices.SortFunc(auto, func(a, b queued) int {
+		return cmp.Or(
+			cmp.Compare(priorityRank[a.priority], priorityRank[b.priority]),
+			cmp.Compare(a.group, b.group),
+			cmp.Compare(a.created, b.created),
+		)
+	})
+	for i, q := range order {
+		if !q.manual {
+			order[i], auto = auto[0], auto[1:]
+		}
+	}
+	return renumber(tx, order)
 }
 
-// entryIndex is where a new task of this priority enters: before the first task of the same priority,
-// else before the first lower-priority task, else at the end.
-func entryIndex(order []queued, priority string) int {
-	rank := priorityRank[priority]
-	lower := -1
-	for i, q := range order {
-		if q.priority == priority {
-			return i
+func reorderProjects(tx *sql.Tx) error {
+	rows, err := tx.Query("SELECT DISTINCT project_id FROM tasks WHERE " + openTaskCond)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var projects []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return err
 		}
-		if lower < 0 && priorityRank[q.priority] > rank {
-			lower = i
+		projects = append(projects, id)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range projects {
+		if err := reorderQueue(tx, id); err != nil {
+			return err
 		}
 	}
-	if lower >= 0 {
-		return lower
-	}
-	return len(order)
+	return nil
 }
 
 // QueueEntry is one task in a project's queue.
 type QueueEntry struct {
-	ID        string   `json:"id"`
-	Title     string   `json:"title"`
-	State     string   `json:"state"`
-	Kind      string   `json:"kind"`
-	Priority  string   `json:"priority"`
-	Size      string   `json:"size"`
-	Labels    []string `json:"labels"`
-	QueuePos  int      `json:"queuePos"`
-	QueueRank int      `json:"queueRank,omitempty"`
-	Waiting   string   `json:"waiting,omitempty"`
+	ID          string   `json:"id"`
+	Title       string   `json:"title"`
+	State       string   `json:"state"`
+	Kind        string   `json:"kind"`
+	Priority    string   `json:"priority"`
+	Size        string   `json:"size"`
+	Labels      []string `json:"labels"`
+	QueuePos    int      `json:"queuePos"`
+	QueueReason string   `json:"queueReason,omitempty"`
+	QueueWait   string   `json:"queueWait,omitempty"`
+	QueueRank   int      `json:"queueRank,omitempty"`
+	Waiting     string   `json:"waiting,omitempty"`
 }
 
-// Queue lists a project's open tasks in the order they run.
+// Queue preserves board positions for moves. Holds follow the active section
+// and have no dispatch rank until their dependencies or quota recover.
 func (s *Store) Queue(projectID string) ([]QueueEntry, error) {
 	if _, err := s.Project(projectID); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query("SELECT id, title, state, kind, priority, size, labels FROM tasks WHERE project_id=? AND "+openTaskCond+" ORDER BY queue_pos, id", projectID)
+	rows, err := s.db.Query("SELECT id, title, state, kind, priority, size, labels, parked_reason FROM tasks WHERE project_id=? AND "+openTaskCond+" ORDER BY queue_pos, id", projectID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []QueueEntry{}
+	var tasks []model.Task
 	for rows.Next() {
-		var e QueueEntry
+		var t model.Task
 		var labels string
-		if err := rows.Scan(&e.ID, &e.Title, &e.State, &e.Kind, &e.Priority, &e.Size, &labels); err != nil {
+		if err := rows.Scan(&t.ID, &t.Title, &t.State, &t.Kind, &t.Priority, &t.Size, &labels, &t.ParkedReason); err != nil {
 			return nil, err
 		}
-		decodeJSON(labels, &e.Labels)
-		e.Labels = orEmpty(e.Labels)
-		e.QueuePos = len(out) + 1
-		out = append(out, e)
+		decodeJSON(labels, &t.Labels)
+		t.QueuePos = len(tasks) + 1
+		tasks = append(tasks, t)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	rows.Close()
-	snapshot := s.waitReasons(projectID)
-	for i := range out {
-		out[i].Waiting = snapshot.reasons[out[i].ID]
-		out[i].QueueRank = snapshot.ranks[out[i].ID]
+	s.fillWaiting(projectID, tasks)
+	active := make([]QueueEntry, 0, len(tasks))
+	var held []QueueEntry
+	for _, t := range tasks {
+		e := QueueEntry{
+			ID: t.ID, Title: t.Title, State: t.State, Kind: t.Kind, Priority: t.Priority,
+			Size: t.Size, Labels: orEmpty(t.Labels), QueuePos: t.QueuePos, QueueReason: t.QueueReason,
+			QueueWait: t.QueueWait, QueueRank: t.QueueRank, Waiting: t.Waiting,
+		}
+		if t.QueueWait != "" {
+			e.Waiting = firstNonEmpty(t.Waiting, t.ParkedReason)
+			held = append(held, e)
+		} else {
+			active = append(active, e)
+		}
 	}
-	return out, nil
+	return append(active, held...), nil
 }
 
 // MoveTask puts an open task at place `to` (1-based; 1 is the front) of its project's queue. A place past
@@ -191,7 +235,10 @@ func (s *Store) MoveTask(taskID string, to int) ([]QueueEntry, error) {
 		if err != nil {
 			return err
 		}
-		return renumber(tx, insertAt(order, min(to-1, len(order)), queued{taskID, t.Priority}))
+		if _, err := tx.Exec("UPDATE tasks SET queue_manual=1 WHERE id=?", taskID); err != nil {
+			return err
+		}
+		return renumber(tx, insertAt(order, min(to-1, len(order)), queued{id: taskID}))
 	})
 	if err != nil {
 		return nil, err
@@ -199,8 +246,7 @@ func (s *Store) MoveTask(taskID string, to int) ([]QueueEntry, error) {
 	return s.Queue(projectID)
 }
 
-// TaskPatch changes a task's priority, size or labels. It does not move the task: the queue order stays as
-// it is. Labels, when given, replace the task's labels ([] clears them).
+// TaskPatch replaces the given fields. Priority and parent edits re-sort automatic positions.
 type TaskPatch struct {
 	ParentID *string   `json:"parentId"` // Empty detaches the task.
 	Priority *string   `json:"priority"`
@@ -281,6 +327,9 @@ func (s *Store) UpdateTask(taskID string, p TaskPatch) (*model.Task, error) {
 			if err := setLabels(tx, taskID, v); err != nil {
 				return err
 			}
+		}
+		if p.ParentID != nil || p.Priority != nil {
+			return reorderQueue(tx, t.ProjectID)
 		}
 		return nil
 	})

@@ -3,7 +3,10 @@ package pm
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
+
+	"cadora/internal/model"
 )
 
 // inboxTurn answers in the inbox chat. The inbox lists itself without a model (design §7.5); when the
@@ -13,6 +16,7 @@ func (a *Agent) inboxTurn(_ context.Context, j job) error {
 	if err != nil {
 		return err
 	}
+	items = slices.DeleteFunc(items, func(it model.InboxItem) bool { return it.Waiting })
 	projects, _ := a.Store.Projects()
 	names := map[string]string{}
 	for _, p := range projects {

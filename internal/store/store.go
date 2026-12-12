@@ -198,6 +198,12 @@ func (s *Store) migrate() error {
 			tx.Rollback()
 			return fmt.Errorf("migrate schema to v%d: %w", v+1, err)
 		}
+		if v+1 == 36 {
+			if err := reorderProjects(tx); err != nil {
+				tx.Rollback()
+				return err
+			}
+		}
 		if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", v+1)); err != nil {
 			tx.Rollback()
 			return err

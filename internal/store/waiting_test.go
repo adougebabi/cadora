@@ -29,7 +29,7 @@ func TestSlotsFillAndChangeWithoutRestart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ids = append([]string{task.ID}, ids...) // a new task goes in front of its priority
+		ids = append(ids, task.ID)
 	}
 	if run, _ := s.NextRun(sp); run == nil || run.TaskID != ids[0] {
 		t.Fatalf("first: %+v", run)
