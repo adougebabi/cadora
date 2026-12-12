@@ -107,6 +107,7 @@ export const tasks: Task[] = [
     priority: 'high', size: 'medium', queuePos: 2, labels: ['技术债'],
     designReason: '有新页面（收藏夹）和新交互（长按收藏），先出原型确认交互再开发',
     summary: '实现消息收藏接口与本地持久化',
+    queueRank: 1,
     waiting: '依赖 T-22 还没完成',
     criteria: [{ id: 'C1', text: '当收藏一条消息时，系统应持久化并在 200ms 内返回' }],
     deps: ['T-22'], reworkCount: 0, updatedAt: min(18), flags: [],

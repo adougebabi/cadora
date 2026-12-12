@@ -122,15 +122,16 @@ func entryIndex(order []queued, priority string) int {
 
 // QueueEntry is one task in a project's queue.
 type QueueEntry struct {
-	ID       string   `json:"id"`
-	Title    string   `json:"title"`
-	State    string   `json:"state"`
-	Kind     string   `json:"kind"`
-	Priority string   `json:"priority"`
-	Size     string   `json:"size"`
-	Labels   []string `json:"labels"`
-	QueuePos int      `json:"queuePos"`
-	Waiting  string   `json:"waiting,omitempty"`
+	ID        string   `json:"id"`
+	Title     string   `json:"title"`
+	State     string   `json:"state"`
+	Kind      string   `json:"kind"`
+	Priority  string   `json:"priority"`
+	Size      string   `json:"size"`
+	Labels    []string `json:"labels"`
+	QueuePos  int      `json:"queuePos"`
+	QueueRank int      `json:"queueRank,omitempty"`
+	Waiting   string   `json:"waiting,omitempty"`
 }
 
 // Queue lists a project's open tasks in the order they run.
@@ -159,9 +160,10 @@ func (s *Store) Queue(projectID string) ([]QueueEntry, error) {
 		return nil, err
 	}
 	rows.Close()
-	reasons := s.waitReasons(projectID)
+	snapshot := s.waitReasons(projectID)
 	for i := range out {
-		out[i].Waiting = reasons[out[i].ID]
+		out[i].Waiting = snapshot.reasons[out[i].ID]
+		out[i].QueueRank = snapshot.ranks[out[i].ID]
 	}
 	return out, nil
 }

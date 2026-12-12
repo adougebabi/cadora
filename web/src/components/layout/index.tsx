@@ -2,12 +2,13 @@ import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams, useRouterState } from '@tanstack/react-router'
 import { Group, Panel, Separator } from 'react-resizable-panels'
-import { Boxes, ChevronDown, ChevronRight, CircleAlert, PanelLeft, Plus, Search, SlidersHorizontal, Zap, Inbox, MessageCircle, Server, Settings, TriangleAlert } from 'lucide-react'
+import { Boxes, Clock, ChevronDown, ChevronRight, CircleAlert, PanelLeft, Plus, Search, SlidersHorizontal, Zap, Inbox, MessageCircle, Server, Settings, TriangleAlert } from 'lucide-react'
+import { queueText } from '@/lib/queue'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Pill, EmptyState, ListSkeleton, ErrorState, TimeAgo } from '@/components/common'
 import { BotSheet, MemberSheet } from '@/components/bot'
-import { useMe, useAllBots, useConversations, useProjects, useRunningCounts } from '@/lib/queries'
+import { useMe, useAllBots, useConversations, useProjects, useProjectActivity } from '@/lib/queries'
 import { OverviewContext, useOverview } from '@/lib/overview'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Input } from '@/components/ui/input'
@@ -126,7 +127,7 @@ export function ConversationList({ onToggle }: { onToggle?: () => void }) {
   const [onlyActive, setOnlyActive] = useState(false)
   const [expandedById, setExpanded] = useState<Record<string, boolean>>({})
   const conversations = useConversations()
-  const counts = useRunningCounts(conversations.data?.flatMap(c => c.kind === 'group' && c.projectId ? [c.projectId] : []) ?? [])
+  const activity = useProjectActivity(conversations.data?.flatMap(c => c.kind === 'group' && c.projectId ? [c.projectId] : []) ?? [])
   const bots = useAllBots().data?.filter(b => !b.deleted) ?? []
   const user = useMe().data?.user ?? ''
   const path = useRouterState({ select: s => s.location.pathname })
@@ -138,12 +139,12 @@ export function ConversationList({ onToggle }: { onToggle?: () => void }) {
     if (!id || group.kind !== 'group') return []
     const pm = conversations.data.find(c => c.projectId === id && c.kind === 'pm')
     const team = bots.filter(b => b.projectId === id)
-    const running = counts.get(id)
+    const { running, queued } = activity.get(id) ?? {}
     const blocked = team.filter(b => b.status === 'stuck').length
     const name = group.title
     const matches = [name, pm?.preview, group.preview, ...team.map(b => b.name)].join(' ').toLowerCase().includes(query.trim().toLowerCase())
     if (!matches || (onlyActive && !running)) return []
-    return [{ id, name, pm, team, running, blocked, unread: group.unread }]
+    return [{ id, name, pm, team, running, queued, blocked, unread: group.unread }]
   })
   const abnormal = bots.filter(b => b.status === 'offline' || b.status === 'stuck').length
   return (
@@ -200,6 +201,16 @@ export function ConversationList({ onToggle }: { onToggle?: () => void }) {
                       {project.running !== undefined && <Pill tone="info" className="rail-notice"><Zap aria-hidden /> {project.running} 运行中</Pill>}
                     </span>
                   </Link>
+                  {project.queued?.map(task => (
+                    <Link key={task.id} className="rail-nav-row text-[13px] tabular-nums [overflow-wrap:anywhere]"
+                      to="/p/$pid/task/$tid" params={{ pid: project.id, tid: task.id }}>
+                      <Clock aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium">{task.id} {task.title}</span>
+                        <span className="text-muted-foreground">{queueText(task)}</span>
+                      </span>
+                    </Link>
+                  ))}
                 </>}
               </div>
             )

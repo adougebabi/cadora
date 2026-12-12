@@ -61,11 +61,15 @@ func TestNextRunPrefersMergeVerifyRework(t *testing.T) {
 	s.testExec(t, "UPDATE runs SET kind='integrate', bot_id='' WHERE task_id='T-4'")
 
 	label := map[string]string{"T-1": "新开发", "T-2": "打回重做", "T-3": "验收", "T-4": "合并", "T-5": "新开发"}
+	ranks := s.waitReasons("demo").ranks
 	var got []string
 	for range 5 {
 		spec, err := s.NextRun(sp)
 		if err != nil || spec == nil {
 			t.Fatalf("next: %v %v (so far %v)", err, spec, got)
+		}
+		if ranks[spec.TaskID] != len(got)+1 {
+			t.Fatalf("dispatch #%d picked %s, initial ranks %v", len(got)+1, spec.TaskID, ranks)
 		}
 		t.Logf("第 %d 次取：%s %s（%s，队列第 %d 位）", len(got)+1, spec.TaskID, spec.Kind, label[spec.TaskID], spec.TaskID[2]-'0')
 		got = append(got, spec.TaskID+":"+spec.Kind)
@@ -194,4 +198,47 @@ func TestSchedulerRetiresStaleRunsForTasksWaitingOnPeople(t *testing.T) {
 			}
 		})
 	}
+}
+
+// T-100 C1–C5: only queued tasks count, and a move updates every read path.
+func TestQueueRankRefresh(t *testing.T) {
+	s, sp := schedSetup(t, "medium", "medium", "medium", "medium")
+	if task, err := s.Task("T-1"); err != nil || task.QueueRank != 4 || task.Waiting != "槽位已用 0/1，前面的任务预计占用 1 个，等待槽位空出" {
+		t.Fatalf("before dispatch: %+v, %v", task, err)
+	}
+	run, err := s.NextRun(sp)
+	if err != nil || run == nil || run.TaskID != "T-4" {
+		t.Fatalf("first run: %+v, %v", run, err)
+	}
+	check := func(id string, rank int, reason string) {
+		t.Helper()
+		task, err := s.Task(id)
+		if err != nil || task.QueueRank != rank || task.Waiting != reason {
+			t.Fatalf("detail: %+v, %v", task, err)
+		}
+		tasks, err := s.Tasks("demo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range tasks {
+			if entry.ID == id {
+				if entry.QueueRank != rank || entry.Waiting != reason {
+					t.Fatalf("list: %+v", entry)
+				}
+				return
+			}
+		}
+		t.Fatalf("missing %s", id)
+	}
+	const full = "槽位已满（1/1），等待槽位空出"
+	const first = "槽位已满（1/1），等 T-4 运行结束释放槽位"
+	check("T-3", 1, first)
+	check("T-4", 0, "")
+	check("T-1", 3, full)
+	queue, err := s.MoveTask("T-1", 1)
+	if err != nil || queue[0].QueueRank != 1 || queue[0].Waiting != first {
+		t.Fatalf("move: %+v, %v", queue, err)
+	}
+	check("T-1", 1, first)
+	check("T-3", 2, full)
 }

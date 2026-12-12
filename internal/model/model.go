@@ -108,6 +108,8 @@ type Task struct {
 	Title        string       `json:"title"`
 	State        string       `json:"state"`
 	ParkedReason string       `json:"parkedReason,omitempty"`
+	// QueueRank counts distinct queued tasks in project dispatch order. Zero means not queued.
+	QueueRank int `json:"queueRank,omitempty"`
 	// Waiting says why a queued task has not started yet ("马上开始" when it starts at the next poll).
 	Waiting     string      `json:"waiting,omitempty"`
 	BotID       string      `json:"botId,omitempty"`

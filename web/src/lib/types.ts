@@ -105,6 +105,8 @@ export interface Task {
   runLimit?: number
   execution?: { attempt: number; total: number; percent: number; trace: string }
   parkedReason?: string
+  /** One-based task rank in the project scheduler, independent of board position. */
+  queueRank?: number
   /** Why a queued task has not started yet ("马上开始" when it starts at the next poll). */
   waiting?: string
   botId?: string
@@ -164,6 +166,7 @@ export interface QueueEntry {
   priority: TaskPriority
   size: TaskSize
   queuePos: number
+  queueRank?: number
   waiting?: string
 }
 
