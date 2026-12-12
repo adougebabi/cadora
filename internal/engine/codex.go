@@ -132,6 +132,7 @@ func (p *codexParser) line(raw string) {
 		p.res.Usage.InputTokens += l.Usage.InputTokens
 		p.res.Usage.CachedTokens += l.Usage.CachedTokens
 		p.res.Usage.OutputTokens += l.Usage.OutputTokens
+		p.res.Usage.Known = true
 		u := p.res.Usage
 		send(p.events, Event{Kind: "usage", Usage: &u})
 	case "turn.failed", "error":

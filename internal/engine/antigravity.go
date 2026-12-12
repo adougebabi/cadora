@@ -153,6 +153,7 @@ func (p *agyParser) line(raw string) {
 			p.res.SessionID = r.ConversationID
 		}
 		p.res.Usage.InputTokens, p.res.Usage.OutputTokens = r.Usage.InputTokens, r.Usage.OutputTokens
+		p.res.Usage.Known = true
 		u := p.res.Usage
 		send(p.events, Event{Kind: "usage", Usage: &u})
 		if r.Status != "SUCCESS" {

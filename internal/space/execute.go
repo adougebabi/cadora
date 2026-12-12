@@ -49,7 +49,7 @@ func (n *Node) execute(parent context.Context, spec store.RunSpec) {
 		return // shutting down: the control plane requeues the run when it goes silent
 	}
 	if ctx.Err() == context.DeadlineExceeded && result.Outcome == "" {
-		result = store.RunResult{TokenUsage: result.TokenUsage, Outcome: "failed", Summary: fmt.Sprintf("超过 %d 分钟没做完，已停止", spec.Engine.MaxMinutes)}
+		result = store.RunResult{TokenUsage: result.TokenUsage, Windows: result.Windows, Outcome: "failed", Summary: fmt.Sprintf("超过 %d 分钟没做完，已停止", spec.Engine.MaxMinutes)}
 	}
 	if rep.canceled() {
 		result = store.RunResult{Outcome: "failed", Summary: "已取消"}
@@ -94,12 +94,13 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 	}
 	// Keep usage even if a later step (commit, upload, etc.) fails.
 	var tokens engine.TokenUsage
-	defer func() { result.TokenUsage = tokens }()
+	var windows []engine.QuotaWindow
+	defer func() { result.TokenUsage, result.Windows = tokens, windows }()
 	rep.activity("准备工作区")
 	if spec.Kind == "design" {
 		return n.design(ctx, spec, rep, func(work, brief string, env map[string]string) (string, float64, bool, *store.RunResult) {
 			res, quotaReset, err := n.runEngine(ctx, eng, spec, work, brief, env, rep)
-			tokens = res.Usage.TokenUsage
+			tokens, windows = res.Usage.TokenUsage, res.Usage.Windows
 			if res.QuotaHit {
 				r := store.RunResult{Outcome: "quota", Quota: res.Quota, Summary: res.Summary, CostUSD: res.Usage.CostUSD}
 				if !res.ResetAt.IsZero() {
@@ -145,7 +146,7 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 
 	rep.activity("开工")
 	res, quotaReset, runErr := n.runDev(ctx, eng, spec, work, rep)
-	tokens = res.Usage.TokenUsage
+	tokens, windows = res.Usage.TokenUsage, res.Usage.Windows
 	sessionID, sessionCost := res.SessionID, res.SessionCostUSD
 
 	if res.QuotaHit {
@@ -604,6 +605,11 @@ func (n *Node) runDev(ctx context.Context, eng engine.Engine, spec store.RunSpec
 	res.Usage.OutputTokens += previous.OutputTokens
 	res.Usage.CachedTokens += previous.CachedTokens
 	res.Usage.CacheWriteTokens += previous.CacheWriteTokens
+	// Both sessions must have reported for the sum to be a real count.
+	res.Usage.Known = res.Usage.Known && previous.Known
+	if len(res.Usage.Windows) == 0 {
+		res.Usage.Windows = previous.Windows
+	}
 	return res, quotaReset, err
 }
 

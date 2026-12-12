@@ -14,6 +14,7 @@ import { engineSpaces } from './add-bot'
 import { cn } from '@/lib/utils'
 import { useUi } from '@/store/ui'
 import type { Bot, TaskSize } from '@/lib/types'
+import { BotQuotaCard } from '@/components/quota'
 import { DeleteBotContent, useBotWork, useDeleteFlow } from './delete-bot'
 
 const sheetClass = 'mx-auto max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]'
@@ -186,6 +187,7 @@ function BotDetail({ bot }: { bot: Bot }) {
       </div>
 
       {bot.role !== 'pm' && <EngineChoice bot={bot} />}
+      {bot.role !== 'pm' && <BotQuotaCard bot={bot} />}
 
       <dl className="rounded-xl border bg-card p-1 text-[15px]">
         <div className="flex min-h-12 items-center gap-3 px-3">

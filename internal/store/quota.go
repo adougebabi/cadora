@@ -67,8 +67,11 @@ func (r limitRecord) save(tx *sql.Tx) error {
 	if _, err := tx.Exec("UPDATE runs SET limit_record=? WHERE id=?", encodeJSON(r), r.RunID); err != nil {
 		return err
 	}
-	_, err := tx.Exec(`UPDATE engine_accounts SET state='limited', limited_until=?, limit_reason=?, limit_reset=?, limit_source=? WHERE space_id=? AND engine=?`, r.RetryAt, r.reason(), r.ResetAt > r.CheckedAt, r.Source, r.SpaceID, r.Engine)
-	return err
+	if _, err := tx.Exec(`UPDATE engine_accounts SET state='limited', limited_until=?, limit_reason=?, limit_reset=?, limit_source=? WHERE space_id=? AND engine=?`, r.RetryAt, r.reason(), r.ResetAt > r.CheckedAt, r.Source, r.SpaceID, r.Engine); err != nil {
+		return err
+	}
+	bestEffort(tx, "额度记录 "+r.RunID, func() error { return r.noteLimit(tx) })
+	return nil
 }
 
 func (s *Store) limitHint(reason string, until int64, reset bool) string {

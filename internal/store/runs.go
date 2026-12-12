@@ -165,6 +165,9 @@ type RunResult struct {
 	CostUSD      float64 `json:"costUSD,omitempty"`
 	ResetAt      int64   `json:"resetAt,omitempty"` // ms, when quota comes back
 
+	// Windows: the engine's subscription windows as last reported during the run (Claude only for now).
+	Windows []engine.QuotaWindow `json:"windows,omitempty"`
+
 	// verify and integrate runs
 	Checks        []flow.CheckResult `json:"checks,omitempty"`
 	NoRecipe      bool               `json:"noRecipe,omitempty"`
@@ -1361,9 +1364,16 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		if _, err := tx.Exec("UPDATE runs SET state=?, ended=?, minutes=?, summary=?, result=?, cost=? WHERE id=?", outcome, now, minutes, summary, encodeJSON(r), r.CostUSD, runID); err != nil {
 			return err
 		}
-		if err := recordUsage(tx, s.day(now), now, t.ProjectID, botID, runID, "run", engine, r.TokenUsage, r.CostUSD, (now-started)/1000); err != nil {
-			return err
-		}
+		// Statistics never decide the run: a failed write is undone and logged, the result still counts.
+		bestEffort(tx, "用量 "+runID, func() error {
+			if err := recordUsage(tx, s.day(now), now, t.ProjectID, botID, runID, "run", engine, r.TokenUsage, r.CostUSD, (now-started)/1000); err != nil {
+				return err
+			}
+			if kind == "dev" || kind == "design" || kind == "knowledge" {
+				return recordQuotaUsage(tx, now, t.ProjectID, botID, spaceID, runID, engine, r)
+			}
+			return nil
+		})
 		if botID != "" {
 			if _, err := tx.Exec("UPDATE bots SET status='idle', activity='', last_seen=?, cost_today=cost_today+? WHERE id=?", now, r.CostUSD, botID); err != nil {
 				return err
