@@ -53,6 +53,11 @@ func (s *Store) CreateTasks(projectID, title string, inputs []NewTask) ([]model.
 				return err
 			}
 		}
+		if parent != "" {
+			if _, err := adoptAsContainer(tx, s.now(), parent); err != nil {
+				return err
+			}
+		}
 		return cards.post(tx, s.now(), projectID)
 	})
 	if err != nil {
@@ -196,4 +201,42 @@ func (s *Store) BackfillT97(projectID string) error {
 		}
 		return nil
 	})
+}
+
+// adoptAsContainer turns a top-level dev task that has sub-tasks but no work of its own into a container
+// (kind 'parent'). The PM can hang sub-tasks under an existing task; that task stayed an ordinary dev
+// task, so it was dispatched, its bot found nothing to change (the work is in the sub-tasks), and it
+// never finished on its own — only containers follow their sub-tasks (schema_v28 trigger). A task that
+// already pushed work of its own is left alone. Reports whether it converted.
+func adoptAsContainer(tx *sql.Tx, now int64, id string) (bool, error) {
+	var kind, parent, state string
+	if err := tx.QueryRow("SELECT kind, parent_id, state FROM tasks WHERE id=?", id).Scan(&kind, &parent, &state); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	if kind != "dev" || parent != "" || state == "done" || state == "canceled" {
+		return false, nil
+	}
+	var children, pushed int
+	tx.QueryRow("SELECT COUNT(*) FROM tasks WHERE parent_id=?", id).Scan(&children)
+	tx.QueryRow("SELECT COUNT(*) FROM runs WHERE task_id=? AND json_extract(result,'$.pushed')=1", id).Scan(&pushed)
+	if children == 0 || pushed > 0 {
+		return false, nil
+	}
+	// Same rule as the trigger: done once some sub-task is done and none is still open.
+	var next string
+	tx.QueryRow(`SELECT CASE WHEN EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id=? AND c.state='done')
+		AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id=? AND c.state NOT IN ('done','canceled'))
+		THEN 'done' ELSE 'triage' END`, id, id).Scan(&next)
+	// Another container may already carry this title (unique per project): then leave the task as it is.
+	if _, err := tx.Exec("UPDATE tasks SET kind='parent', state=?, parked_reason='', updated=? WHERE id=?", next, now, id); err != nil {
+		return false, nil
+	}
+	if err := cancelActive(tx, now, id); err != nil {
+		return false, err
+	}
+	closeDecisions(tx, id)
+	return true, nil
 }

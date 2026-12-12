@@ -814,10 +814,17 @@ func landPR(ctx context.Context, work string, spec store.RunSpec, base string, a
 		rep.log("错误：" + msg)
 		return &store.RunResult{Outcome: "failed", Summary: msg}
 	}
+	// GitHub cannot rebase-merge a branch with merge commits in it (the repair flow merges the target
+	// into the task branch to settle conflicts): such a PR is refused while its status reads CLEAN. Squash
+	// lands the same end state as one commit.
+	method := "--rebase"
+	if merges, err := git(ctx, work, "rev-list", "--merges", "origin/"+spec.Repo.Target+"..HEAD"); err == nil && strings.TrimSpace(merges) != "" {
+		method = "--squash"
+	}
 	rebases, stuck := 0, 0
 	for ctx.Err() == nil {
 		rep.activity("合并 PR")
-		out, err := ghRun(ctx, work, spec.Repo.URL, "pr", "merge", spec.Repo.Branch, "--rebase")
+		out, err := ghRun(ctx, work, spec.Repo.URL, "pr", "merge", spec.Repo.Branch, method)
 		if err == nil {
 			return nil
 		}
@@ -850,6 +857,12 @@ func landPR(ctx context.Context, work string, spec store.RunSpec, base string, a
 		case st.pending > 0:
 			stuck = 0
 			rep.activity(fmt.Sprintf("等 CI 检查（%d 项还在跑）", st.pending))
+		case method == "--rebase":
+			// Nothing in the way GitHub reports, yet refused: often it cannot replay the commits (merge
+			// commits, or a rebase conflict a merge would not have). Squash does not replay them.
+			rep.log("rebase 合并被拒（" + refused + "），改用 squash 合并")
+			method = "--squash"
+			continue
 		default:
 			// Nothing pending and still refused: checks may not have registered yet right after a push,
 			// or the rule needs something only a person can give (an approving review, say).
