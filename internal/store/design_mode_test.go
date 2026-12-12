@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -665,7 +666,7 @@ func TestCodeDesignConfirmFeedbackAndDevHandoff(t *testing.T) {
 		t.Fatalf("missing group timeline: %v", err)
 	}
 	start := group[len(group)-1].Body
-	if start["taskId"] != devTask.ID || start["handoff"] == nil {
+	if sp, _ := start["speaker"].(map[string]any); start["taskId"] != devTask.ID || !strings.Contains(fmt.Sprint(start["text"]), "我接过 "+devTask.ID+" 的设计") || sp["role"] != "dev" {
 		t.Fatalf("missing design handoff: %+v", start)
 	}
 	if devSpec.Repo.StartBranch != designBranch {

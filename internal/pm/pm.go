@@ -257,7 +257,7 @@ func (a *Agent) noteToBot(projectID, conv, botID, text string) error {
 	if err := a.Store.AddTaskNote(target.ID, text); err != nil {
 		return err
 	}
-	_, err = a.Store.PostMessage(conv, "system", "event", map[string]any{"text": fmt.Sprintf("已作为 %s 的补充说明交给 %s（下次运行生效），并抄送 PM", target.ID, b.Name)})
+	_, err = a.Store.PostMessage(conv, "pm", "event", map[string]any{"text": fmt.Sprintf("收到，我把这条作为 %s 的补充说明交给 @%s，下次运行生效", target.ID, b.Name), "taskId": target.ID, "to": botID})
 	return err
 }
 

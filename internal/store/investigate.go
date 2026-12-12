@@ -236,7 +236,7 @@ func (f *flowTx) finishInvestigation(outcome string, r RunResult, botID, summary
 		return err
 	}
 	if conv != "group:"+t.ProjectID {
-		if err := f.event(t.ID + " 调查完成：" + truncate(firstLineOf(rep.Conclusion), 80)); err != nil {
+		if err := f.say(botAuthor(botID), chatLine{Text: "我调查完 " + t.ID + " 了，结论在详情里", Detail: rep.Conclusion}); err != nil {
 			return err
 		}
 	}

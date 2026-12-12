@@ -516,7 +516,7 @@ func (t *tools) run(name, args string) (string, string) {
 				return fail(err)
 			}
 		}
-		got, err := t.st.TaskAction(task.ID, in.Action)
+		got, err := t.st.TaskActionAs(task.ID, in.Action, "pm")
 		if err != nil {
 			return fail(err)
 		}

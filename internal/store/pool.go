@@ -238,7 +238,12 @@ func (s *Store) reassignTask(taskID, botID, author string) (*model.Task, error) 
 		if err := syncDispatch(tx, t.ProjectID, taskID, botID); err != nil {
 			return err
 		}
-		_, err = insertMessage(tx, now, "group:"+t.ProjectID, author, "text", map[string]any{"text": "我把这个任务改派给你了", "taskId": taskID, "to": botID})
+		// The person (or PM) hands it over in their own words and @s the new bot.
+		text := taskID + " 我改派给你了，接着做吧"
+		if author == "user" {
+			text = taskID + " 改派给你来做吧"
+		}
+		_, err = insertMessage(tx, now, "group:"+t.ProjectID, author, "text", map[string]any{"text": text, "taskId": taskID, "to": botID})
 		return err
 	})
 	if err != nil {
@@ -330,7 +335,10 @@ func poolHasOther(tx *sql.Tx, projectID, kind, size, exhaustedEngine string) boo
 }
 
 // UnpinTask hands a task back to the bot pool: its next run goes to whichever suitable bot can take it.
-func (s *Store) UnpinTask(taskID string) error {
+func (s *Store) UnpinTask(taskID string) error { return s.unpinTask(taskID, "pm") }
+
+// unpinTask is UnpinTask said by author: the person ("user") or PM.
+func (s *Store) unpinTask(taskID, author string) error {
 	return s.write([]string{TopicTasks, TopicMessages}, func(tx *sql.Tx) error {
 		t, err := taskTx(tx, taskID)
 		if err != nil {
@@ -342,7 +350,10 @@ func (s *Store) UnpinTask(taskID string) error {
 		if _, err := tx.Exec("UPDATE tasks SET bot_pinned=0, updated=? WHERE id=?", s.now(), taskID); err != nil {
 			return err
 		}
-		_, err = insertMessage(tx, s.now(), "group:"+t.ProjectID, "system", "event", map[string]any{"text": taskID + " 交给 bot 池：轮到它时由能接的 bot 来做"})
-		return err
+		text := taskID + " 我交给 bot 池了，轮到它时由能接的 bot 来做"
+		if author == "user" {
+			text = taskID + " 交给 bot 池吧，轮到时谁能接谁来做"
+		}
+		return say(tx, s.now(), t.ProjectID, author, chatLine{Text: text, TaskID: taskID})
 	})
 }
