@@ -224,20 +224,12 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		if err := decode(r, &in, 4<<10); err != nil {
 			return nil, err
 		}
-		d, err := s.Store.Decide(r.PathValue("id"), in.Option)
+		d, reply, err := s.Store.DecideWithReply(r.PathValue("id"), in.Option)
 		if err != nil {
 			return nil, err
 		}
-		// PM asked this itself: the choice is the person's answer, so PM carries on with it.
-		if d.Kind == "pm" {
-			for _, o := range d.Options {
-				if o.ID == d.Choice {
-					m, err := s.Store.PostUserMessage("pm:"+d.ProjectID, "我选「"+o.Label+"」", "")
-					if err == nil && s.OnUserMessage != nil {
-						s.OnUserMessage(m)
-					}
-				}
-			}
+		if reply != nil && s.OnUserMessage != nil {
+			s.OnUserMessage(reply)
 		}
 		return d, nil
 	})

@@ -697,12 +697,17 @@ function GeneralResult({ m, onTaskClick }: { m: ResultCardMessage; onTaskClick?:
 function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?: (id: string) => void }) {
   const { t } = useTranslation()
   const decide = useDecide()
+  const attempted = decide.variables?.optionId
+  const chosen = m.chosen || (decide.isSuccess ? attempted : undefined)
+  const choose = (optionId: string) => {
+    if (!chosen && !decide.isPending) decide.mutate({ decisionId: m.decisionId, optionId })
+  }
   return (
     <ChatCard busy={decide.isPending}>
       <ChatCardText>
         <ChatCardMeta>
           {m.taskId && <TaskRef id={m.taskId} onClick={onTaskClick} />}
-          {m.chosen ? (
+          {chosen ? (
             <Pill tone="success">
               <CheckCircle2 className="size-3.5" aria-hidden />
               {t('chat.chosen')}
@@ -718,24 +723,26 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
       </ChatCardText>
       <ChatCardInset>
         {m.options.map((o) => {
-          const isChosen = m.chosen === o.id
+          const isChosen = chosen === o.id
           return (
             <button
               key={o.id}
               type="button"
-              disabled={!!m.chosen || decide.isPending}
-              aria-pressed={m.chosen ? isChosen : undefined}
-              onClick={() => decide.mutate({ decisionId: m.decisionId, optionId: o.id }, { onSuccess: () => toast.success(t('toast.chosen', { option: o.label })) })}
+              disabled={!!chosen || decide.isPending}
+              aria-busy={decide.isPending && attempted === o.id || undefined}
+              aria-pressed={chosen ? isChosen : undefined}
+              onClick={() => choose(o.id)}
               className={cn(
                 cardRowClass,
-                'flex-col items-start gap-0.5 py-2.5 disabled:cursor-default',
-                m.chosen ? 'hover:bg-muted hover:text-muted-foreground' : '',
-                m.chosen && !isChosen && 'bg-transparent opacity-60 hover:bg-transparent',
+                'flex-col items-start gap-0.5 py-2.5 enabled:active:opacity-75 disabled:cursor-default',
+                chosen ? 'hover:bg-muted hover:text-muted-foreground' : '',
+                chosen && !isChosen && 'bg-transparent opacity-60 hover:bg-transparent',
               )}
             >
               <span className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="min-w-0 text-[15px] font-medium text-foreground [overflow-wrap:anywhere]">{o.label}</span>
-                {o.recommended && !m.chosen && <Pill tone="primary">{t('chat.recommended')}</Pill>}
+                {o.recommended && <Pill tone="primary">{t('chat.recommended')}</Pill>}
+                {decide.isPending && attempted === o.id && !chosen && <Loader2 className="size-4 animate-spin" aria-hidden />}
                 {isChosen && (
                   <Pill tone="success">
                     <Check className="size-3.5" aria-hidden />
@@ -747,6 +754,18 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
             </button>
           )
         })}
+        {!chosen && decide.isError && attempted && (
+          <div role="alert" className="flex flex-wrap items-center gap-2 px-2 text-[13px] text-destructive">
+            <AlertCircle className="size-4 shrink-0" aria-hidden />
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+              {t('chat.decisionFailed', { option: m.options.find(o => o.id === attempted)?.label })}
+            </span>
+            <Button size="touch" variant="ghost" onClick={() => choose(attempted)}>
+              <RotateCw data-icon="inline-start" aria-hidden />
+              {t('chat.retrySendFull')}
+            </Button>
+          </div>
+        )}
       </ChatCardInset>
     </ChatCard>
   )

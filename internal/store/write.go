@@ -515,18 +515,26 @@ func setPrototypeState(tx *sql.Tx, taskID, prototypeID, state string) error {
 
 // Decide records the person's choice on a decision and marks the decision cards in chats as chosen.
 func (s *Store) Decide(id, optionID string) (*model.Decision, error) {
+	d, _, err := s.DecideWithReply(id, optionID)
+	return d, err
+}
+
+// DecideWithReply commits the PM answer and card state together. Only the winning
+// request gets a message to hand to PM after commit. Flow decisions have no reply.
+func (s *Store) DecideWithReply(id, optionID string) (*model.Decision, *model.Message, error) {
+	var reply *model.Message
 	var d model.Decision
 	var opts string
 	err := s.db.QueryRow("SELECT id,project_id,task_id,question,options,state,kind FROM decisions WHERE id=?", id).Scan(&d.ID, &d.ProjectID, &d.TaskID, &d.Question, &opts, &d.State, &d.Kind)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, notFound("decision", id)
+		return nil, nil, notFound("decision", id)
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	decodeJSON(opts, &d.Options)
 	if d.State != "open" {
-		return nil, fail(409, "STATE", "decision %s is already answered", id)
+		return nil, nil, fail(409, "STATE", "decision %s is already answered", id)
 	}
 	var chosen *model.Option
 	for i := range d.Options {
@@ -535,11 +543,24 @@ func (s *Store) Decide(id, optionID string) (*model.Decision, error) {
 		}
 	}
 	if chosen == nil {
-		return nil, fail(400, "INVALID", "decision %s has no option %s", id, optionID)
+		return nil, nil, fail(400, "INVALID", "decision %s has no option %s", id, optionID)
 	}
 	err = s.write([]string{TopicMessages, TopicInbox, TopicTasks}, func(tx *sql.Tx) error {
-		if _, err := tx.Exec("UPDATE decisions SET choice=?, state='answered' WHERE id=?", optionID, id); err != nil {
+		res, err := tx.Exec("UPDATE decisions SET choice=?, state='answered' WHERE id=? AND state='open'", optionID, id)
+		if err != nil {
 			return err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n == 0 {
+			return fail(409, "STATE", "decision %s is already answered", id)
+		}
+		if d.Kind == "pm" {
+			m, err := insertMessage(tx, s.now(), "pm:"+d.ProjectID, "user", "text", map[string]any{"text": "我选「" + chosen.Label + "」"})
+			if err != nil {
+				return err
+			}
+			reply = &m
 		}
 		rows, err := tx.Query("SELECT seq, body FROM messages WHERE kind='decision'")
 		if err != nil {
@@ -568,13 +589,13 @@ func (s *Store) Decide(id, optionID string) (*model.Decision, error) {
 		return err
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	d.Choice, d.State = optionID, "answered"
 	if err := s.applyDecision(d); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return &d, nil
+	return &d, reply, nil
 }
 
 // applyDecision carries out the person's choice on a flow decision.

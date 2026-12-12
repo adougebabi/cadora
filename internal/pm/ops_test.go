@@ -174,3 +174,40 @@ func TestCreateTasksDispatchParent(t *testing.T) {
 		}
 	}
 }
+
+// T-99 C1–C4: a tool call creates one clickable card and concurrent picks produce one answer.
+func TestPMDecisionCard(t *testing.T) {
+	st, _ := opsSetup(t)
+	tl := toolset(st, "demo", "")
+	opts := []map[string]any{{"label": "提前", "recommended": true}, {"label": "不变"}, {"label": "稍后"}, {"label": "讨论"}, {"label": "其他"}}
+	for _, n := range []int{1, 5, 2, 4} {
+		got := call(t, tl, "ask_decision", map[string]any{"question": "要不要提前 T-90？", "options": opts[:n]})
+		if n == 1 || n == 5 {
+			if got["error"] == nil {
+				t.Fatalf("accepted %d options", n)
+			}
+			continue
+		}
+		id := got["id"].(string)
+		msgs, err := st.Messages("pm:demo")
+		if err != nil || len(msgs) == 0 {
+			t.Fatalf("missing decision: %v", err)
+		}
+		card := msgs[len(msgs)-1]
+		options := card.Body["options"].([]any)
+		if card.Kind != "decision" || card.Body["decisionId"] != id || len(options) != n || options[0].(map[string]any)["recommended"] != true {
+			t.Fatalf("card: %+v", card)
+		}
+		results := make(chan error, 2)
+		for range 2 {
+			go func() { _, err := st.Decide(id, "o2"); results <- err }()
+		}
+		if a, b := <-results, <-results; (a == nil) == (b == nil) {
+			t.Fatalf("expected one successful answer, got %v and %v", a, b)
+		}
+		after, err := st.Messages("pm:demo")
+		if err != nil || len(after) != len(msgs)+1 || after[len(msgs)-1].Body["chosen"] != "o2" || after[len(msgs)].Body["text"] != "我选「不变」" {
+			t.Fatalf("answers: %+v, %v", after, err)
+		}
+	}
+}
