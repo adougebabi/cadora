@@ -176,6 +176,9 @@ type RunResult struct {
 	Pushed       bool    `json:"pushed"`
 	CostUSD      float64 `json:"costUSD,omitempty"`
 	ResetAt      int64   `json:"resetAt,omitempty"` // ms, when quota comes back
+	// NoBranch: the task branch is not on the origin — a dev run that changed nothing, or a verify or
+	// integrate run that had nothing to work on. Rerunning verify or integrate cannot fix it.
+	NoBranch bool `json:"noBranch,omitempty"`
 
 	// Development card data.
 	Files []FileChange `json:"files,omitempty"`
@@ -1581,12 +1584,18 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			if _, err := insertMessage(tx, now, group, "bot:"+botID, "result", body); err != nil {
 				return err
 			}
+			if r.NoBranch {
+				return f.noChanges(summary)
+			}
 			tx.Exec("UPDATE tasks SET state='verifying', summary=?, updated=? WHERE id=?", summary, now, taskID)
 			return f.queueVerify()
 
 		case "verify":
+			if outcome == "failed" && r.NoBranch {
+				return f.noChanges("")
+			}
 			if outcome == "failed" {
-				// The verification itself could not run (setup broke, branch missing): that is not the code's fault.
+				// The verification itself could not run (setup broke): that is not the code's fault.
 				return f.park("验收没能跑起来："+truncate(summary, 80), "verify_failed")
 			}
 			v := flow.Judge(t.Criteria, r.Checks, r.NoRecipe)
@@ -1670,6 +1679,8 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 
 		case "integrate":
 			switch {
+			case r.NoBranch:
+				return f.noChanges("")
 			case r.Merged:
 				markKnowledgeStale(tx, t.ProjectID)
 				endRepair(tx, taskID)
@@ -1770,6 +1781,23 @@ func (f *flowTx) rework(report, from string) error {
 		{ID: "continue", Label: "再给 2 次机会", Detail: "让原来的 bot 带着失败报告继续处理", Recommended: true},
 		{ID: "cancel", Label: "取消任务", Detail: "先不做了，分支保留"},
 	})
+}
+
+// noChanges stops a task whose dev run ended without changing anything, so there is no branch to
+// verify or merge. Verifying anyway only fails on the missing branch, and retrying that verify fails
+// the same way forever; the person decides instead, with the bot's own account in front of them.
+// Retry reruns dev (see TaskAction "retry") with a note that this round must leave committed changes.
+func (f *flowTx) noChanges(botSummary string) error {
+	note := "上一轮开发结束时没有任何代码改动，任务分支也没推送，所以没法验收。请按任务要求实际修改代码；如果你认为目标分支上已经满足要求，在总结里逐条说明证据。"
+	if botSummary != "" {
+		note += "\n上一轮你的总结：" + truncate(botSummary, 300)
+	}
+	f.tx.Exec("UPDATE tasks SET last_report=?, updated=? WHERE id=?", note, f.now, f.t.ID)
+	reason := "开发结束了但没有改任何代码，分支没推送"
+	if botSummary != "" {
+		reason += "（bot 的说法：" + truncate(firstLineOf(botSummary), 60) + "）"
+	}
+	return f.park(reason, "no_changes")
 }
 
 // park stops the task in place with a reason and asks the person, recommending a retry.

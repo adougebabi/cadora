@@ -3,6 +3,7 @@ package space
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -217,6 +218,10 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 			return out
 		}
 		out.Pushed = true
+	} else if _, err := git(ctx, work, "rev-parse", "--verify", "-q", "origin/"+spec.Repo.Branch); err != nil {
+		// Nothing committed and nothing pushed before: there is nothing to verify. Say so plainly
+		// instead of letting verify fail on a missing branch.
+		out.NoBranch = true
 	}
 	if res.OK {
 		out.Outcome = "succeeded"
@@ -258,6 +263,10 @@ func (n *Node) cache(ctx context.Context, url string, rep *reporter) (string, er
 	return cache, nil
 }
 
+// errNoBranch: verify or integrate found no task branch on the origin — dev never pushed anything,
+// so rerunning that step cannot help; the control plane sends the task back to dev instead.
+var errNoBranch = errors.New("no task branch")
+
 func (n *Node) prepare(ctx context.Context, spec store.RunSpec, rep *reporter, needBranch bool) (work, base string, err error) {
 	cache, err := n.cache(ctx, spec.Repo.URL, rep)
 	if err != nil {
@@ -273,7 +282,7 @@ func (n *Node) prepare(ctx context.Context, spec store.RunSpec, rep *reporter, n
 	}() {
 		startRef = "origin/" + spec.Repo.Branch
 	} else if needBranch {
-		return "", "", fmt.Errorf("任务分支 %s 不存在（开发还没推送过）", spec.Repo.Branch)
+		return "", "", fmt.Errorf("任务分支 %s 不存在（开发还没推送过）: %w", spec.Repo.Branch, errNoBranch)
 	} else if spec.Kind == "dev" && spec.Repo.StartBranch != "" {
 		startRef = "origin/" + spec.Repo.StartBranch
 		fromDesign = true

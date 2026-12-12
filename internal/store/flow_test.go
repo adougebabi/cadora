@@ -328,3 +328,54 @@ func TestGroupReplyCards(t *testing.T) {
 		t.Fatalf("commit=%t relay=%t acceptance=%t", commit, relay, acceptance)
 	}
 }
+
+// A dev run that changed nothing (no branch on the origin) must not go on to a verify that can only
+// fail on the missing branch; it stops for the person, and retry reruns dev, not verify.
+func TestDevWithoutChangesStopsInsteadOfVerifying(t *testing.T) {
+	s, _, sp, _ := spaceSetup(t)
+	s.AssignSpace("demo", sp)
+	task, _ := s.CreateTask("demo", store.NewTask{Title: "Fix", Bot: "demo-dev-1"})
+	dev, _ := s.NextRun(sp)
+	if err := s.FinishRun(sp, dev.RunID, store.RunResult{Outcome: "succeeded", Summary: "看起来已经实现了", NoBranch: true}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Task(task.ID)
+	if got.State != "parked" || !strings.Contains(got.ParkedReason, "没有改任何代码") {
+		t.Fatalf("task: %s %q", got.State, got.ParkedReason)
+	}
+	if next, _ := s.NextRun(sp); next != nil {
+		t.Fatalf("nothing should be queued, got %+v", next)
+	}
+	ds, _ := s.Decisions("open")
+	if len(ds) != 1 || ds[0].Kind != "no_changes" {
+		t.Fatalf("decisions = %+v", ds)
+	}
+	if _, err := s.Decide(ds[0].ID, "retry"); err != nil {
+		t.Fatal(err)
+	}
+	next, _ := s.NextRun(sp)
+	if next == nil || next.Kind != "dev" || !strings.Contains(next.Brief, "没有任何代码改动") {
+		t.Fatalf("retry must rerun dev with the note: %+v", next)
+	}
+}
+
+// Verify that found no task branch (older spaces, or a branch deleted meanwhile): retry reruns dev.
+func TestVerifyWithoutBranchRetriesDev(t *testing.T) {
+	s, _, sp, _ := spaceSetup(t)
+	s.AssignSpace("demo", sp)
+	task, _ := s.CreateTask("demo", store.NewTask{Title: "Fix", Bot: "demo-dev-1"})
+	ver := devToVerify(t, s, sp, task.ID)
+	// an older space: no NoBranch flag, only the message
+	if err := s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "failed", Summary: "准备验收失败：任务分支 cadora/T-1 不存在（开发还没推送过）"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Task(task.ID); got.State != "parked" {
+		t.Fatalf("state %s", got.State)
+	}
+	if _, err := s.TaskAction(task.ID, "retry"); err != nil {
+		t.Fatal(err)
+	}
+	if next, _ := s.NextRun(sp); next == nil || next.Kind != "dev" {
+		t.Fatalf("retry must rerun dev: %+v", next)
+	}
+}
