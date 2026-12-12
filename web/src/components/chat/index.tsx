@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Paperclip, SendHorizontal, Settings, Wrench, TriangleAlert, AlertCircle, ArrowDown, ArrowUp, ArrowRight, Crown, Check, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, FileCheck2, FileText, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
+import { Paperclip, SendHorizontal, Settings, Wrench, TriangleAlert, AlertCircle, ArrowDown, ArrowUp, Crown, Check, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, FileCheck2, FileText, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
 import { groupTaskLabel, taskStateMeta } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -13,6 +13,7 @@ import { TraceButton } from '@/components/task/trace'
 import { ScreenshotThumb } from '@/components/task/screens'
 import { useAllBots, useDecide, useRetrySend, useSend, useTaskAction } from '@/lib/queries'
 import { api } from '@/lib/backend'
+import { DispatchAssignee } from './dispatch-assignee'
 import { Markdown } from './markdown'
 import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskRef, cardRowClass } from './card'
 import { AttachNoticeBar, AttachTray, BubbleImages } from './images'
@@ -487,7 +488,6 @@ function TextBubble({ m, lookup, onTaskClick }: { m: TextMessage; lookup: (a: st
 
 function DispatchCard({ m, task, to, onTaskClick }: { m: DispatchMessage; task?: Task; to?: Bot; onTaskClick?: (id: string) => void }) {
   const { t } = useTranslation()
-  const openBot = useUi(s => s.openBot)
   const [open, setOpen] = useState(false)
   const panelId = useId()
   const checklist = m.checklist?.length ? m.checklist : task?.criteria.map(c => c.text)
@@ -502,16 +502,7 @@ function DispatchCard({ m, task, to, onTaskClick }: { m: DispatchMessage; task?:
             </Pill>
           )}
         </div>
-        <div className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
-          <ArrowRight className="size-4 shrink-0" aria-hidden />
-          <span className="shrink-0">指派至:</span>
-          {to ? (
-            <button type="button" onClick={() => openBot(to.id)} className="relative inline-flex min-w-0 items-center gap-1 rounded-sm text-start outline-none after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:min-w-11 after:-translate-y-1/2 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50">
-              <BotAvatar role={to.role} seed={to.avatar.seed} shape={to.avatar.shape} size={16} />
-              <span className="[overflow-wrap:anywhere]">{to.name}</span>
-            </button>
-          ) : <span className="[overflow-wrap:anywhere]">{m.to || '未指派'}</span>}
-        </div>
+        <DispatchAssignee bot={to} fallback={m.to} />
         <ChatCardBody className="text-foreground">
           {m.failure && <span className="text-destructive">{m.failure} · </span>}
           {m.note || (m.rework ? '请按反馈修改' : '请按派工说明完成任务')}
