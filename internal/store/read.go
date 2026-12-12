@@ -337,6 +337,7 @@ func (s *Store) Spaces() ([]model.Space, error) {
 		sp.MaxSlots, sp.RecommendedSlots = SlotLimits(det)
 		sp.Labels, sp.Engines, sp.Projects = []string{}, []model.EngineState{}, []string{}
 		decodeJSON(labels, &sp.Labels)
+		sp.Resources = det.Resources
 		sp.WorkBytes, sp.RepoBytes = det.WorkBytes, det.RepoBytes
 		sp.SelfUpdates = det.HasFeature(FeatureAutoUpdate)
 		sp.AutoUpdate, sp.Updating, sp.UpdateError = det.AutoUpdate, det.Updating, det.UpdateError

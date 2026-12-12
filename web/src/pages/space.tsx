@@ -1,3 +1,4 @@
+import { SpaceResources } from '@/components/space/resources'
 import { EngineLimit } from '@/components/engine-limit'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -6,12 +7,15 @@ import { toast } from 'sonner'
 import { Link } from '@tanstack/react-router'
 import { Check, Copy, Cpu, Loader2, MemoryStick, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { CopyCommand, EmptyState, ListSkeleton, PageHeader, Pill, QueryView, Section, StatusDot, TimeAgo, useTimeAgo } from '@/components/common'
+import { CopyCommand, EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, TimeAgo, useTimeAgo } from '@/components/common'
 import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useSpaces } from '@/lib/queries'
 import { spaceStateTone } from '@/lib/status'
 import type { Space } from '@/lib/types'
-import { cn, formatBytes } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 
+function SpaceUsagePlaceholder() {
+  return <p role="status" className="text-sm text-muted-foreground">正在读取空间占用…</p>
+}
 
 export default function SpacesPage() {
   const { t } = useTranslation()
@@ -32,7 +36,7 @@ export default function SpacesPage() {
       <div className="mx-auto max-w-3xl space-y-6 px-3 py-4 lg:px-6">
         <QueryView
           query={spaces}
-          loading={<ListSkeleton rows={3} />}
+          loading={<SpaceUsagePlaceholder />}
           empty={<EmptyState title={t('spaces.empty')} detail={t('spaces.emptyDetail')} action={<JoinCommand />} />}
         >
           {(list) => (
@@ -85,7 +89,7 @@ function SpaceCard({ space }: { space: Space }) {
           <p className="text-[15px] font-medium">{space.name}</p>
           <p className="flex items-center gap-3 text-xs text-muted-foreground">
             <span className="inline-flex items-center gap-1"><Cpu className="size-3.5" />{space.cpu}</span>
-            <span className="inline-flex items-center gap-1"><MemoryStick className="size-3.5" />{space.memory}</span>
+            <span className="inline-flex items-center gap-1"><MemoryStick className="size-3.5" />{space.memory || '未知'}</span>
           </p>
         </div>
         <div className="text-right">
@@ -119,10 +123,6 @@ function SpaceCard({ space }: { space: Space }) {
           </dd>
         </div>}
         <div className="flex gap-3">
-          <dt className="w-14 shrink-0 text-muted-foreground">{t('spaces.disk')}</dt>
-          <dd className="tabular-nums">{t('spaces.diskUsage', { work: formatBytes(space.workBytes), repos: formatBytes(space.repoBytes) })}</dd>
-        </div>
-        <div className="flex gap-3">
           <dt className="w-14 shrink-0 text-muted-foreground">{t('spaces.version')}</dt>
           <dd className="min-w-0 flex-1 space-y-1.5">
             <p className="font-mono text-xs break-all">{space.version || '—'}</p>
@@ -139,6 +139,7 @@ function SpaceCard({ space }: { space: Space }) {
           <TimeAgo at={space.lastSeen} /> 最后在线
         </p>
       )}
+      <SpaceResources space={space} />
       <SlotsEditor space={space} />
       <p className="px-3 pb-3 text-xs text-muted-foreground">{t('spaces.dataDir')}</p>
       <RemoveSpace space={space} />

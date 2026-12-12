@@ -247,6 +247,16 @@ export const runs: Run[] = [
 export const spaces: Space[] = [
   {
     id: 'vps-a', name: 'VPS-A', state: 'online', lastSeen: min(0), labels: ['linux', 'arm64'], slots: 3, slotsUsed: 1,
+    resources: {
+      memoryBytes: 9_200_000_000, diskBytes: 2_282_000_000,
+      largest: [
+        { path: 'work/R-88', bytes: 790_000_000 },
+        { path: 'work/R-91', bytes: 620_000_000 },
+        { path: 'work/R-86', bytes: 460_000_000 },
+        { path: 'repos/closet-companion-mobile-client-android.git', bytes: 310_000_000 },
+        { path: 'repos/ael.git', bytes: 102_000_000 },
+      ],
+    },
     cpu: '4 核', memory: '24 GB', workBytes: 1_870_000_000, repoBytes: 412_000_000,
     engines: [
       { name: 'Codex', state: 'limited', limitReason: '引擎报告窗口受限，账号未上报，5 小时窗口，剩余 0% / 上限 100%，详见 R-88 日志', limitReset: true, until: now + 2 * 3_600_000 },
@@ -258,6 +268,7 @@ export const spaces: Space[] = [
   },
   {
     id: 'mac', name: 'Mac', state: 'online', lastSeen: min(0), labels: ['macos', 'local-model', 'browser'], slots: 2, slotsUsed: 2,
+    resources: { memoryBytes: null, diskBytes: 736_000_000, largest: null },
     cpu: 'M2 Pro', memory: '32 GB', workBytes: 640_000_000, repoBytes: 96_000_000,
     engines: [
       { name: 'Claude Code', state: 'ok' },

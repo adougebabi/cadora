@@ -214,14 +214,27 @@ type EngineState struct {
 	Utilization float64      `json:"utilization,omitempty"` // subscription window used, 0..1, when the CLI reports it
 }
 
+type SpaceResources struct {
+	DependencyBytes *int64      `json:"dependencyBytes"`
+	MemoryBytes     *int64      `json:"memoryBytes"`
+	DiskBytes       *int64      `json:"diskBytes"`
+	Largest         []SpacePath `json:"largest"`
+}
+
+type SpacePath struct {
+	Path  string `json:"path"`
+	Bytes int64  `json:"bytes"`
+}
+
 type Space struct {
-	ID        string   `json:"id"`
-	Name      string   `json:"name"`
-	State     string   `json:"state"`
-	LastSeen  int64    `json:"lastSeen"`
-	Labels    []string `json:"labels"`
-	Slots     int      `json:"slots"`
-	SlotsUsed int      `json:"slotsUsed"`
+	Resources *SpaceResources `json:"resources,omitempty"`
+	ID        string          `json:"id"`
+	Name      string          `json:"name"`
+	State     string          `json:"state"`
+	LastSeen  int64           `json:"lastSeen"`
+	Labels    []string        `json:"labels"`
+	Slots     int             `json:"slots"`
+	SlotsUsed int             `json:"slotsUsed"`
 	// MaxSlots is the most slots it may have (its CPU cores, at most 16); RecommendedSlots what suits its
 	// cores and memory.
 	MaxSlots         int           `json:"maxSlots"`

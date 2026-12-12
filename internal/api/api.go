@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"cadora/internal/brand"
@@ -54,9 +55,10 @@ type Server struct {
 	// running. 0: defaultSlowRequest, defaultStallRequest.
 	SlowRequest, StallRequest time.Duration
 
-	overview *overviewCache
-	reads    *readCache
-	metrics  *requestMetrics
+	manualCleanup sync.Map // space ID -> *cleanupRequest
+	overview      *overviewCache
+	reads         *readCache
+	metrics       *requestMetrics
 }
 
 func (s *Server) cacheTTL() time.Duration {

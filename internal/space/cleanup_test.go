@@ -56,3 +56,58 @@ func TestCleanWork(t *testing.T) {
 		t.Fatalf("disk = %d %d", w, r)
 	}
 }
+
+func TestSpaceResourceReport(t *testing.T) {
+	n := &Node{Dir: t.TempDir(), Log: log.New(io.Discard, "", 0)}
+	if n.detectWithDisk().Resources.DiskBytes != nil {
+		t.Fatal("unmeasured disk reported")
+	}
+	for i, name := range []string{"R-1", "R-2", "R-3", "R-4", "R-5", "cache.git"} {
+		root := n.workRoot()
+		if i == 5 {
+			root = n.reposRoot()
+		}
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(path, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(path, "file"), make([]byte, i+1), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n.measureDisk()
+	usage := n.detectWithDisk().Resources
+	if *usage.DiskBytes != 21 || len(usage.Largest) != 5 || usage.Largest[0].Path != "repos/cache.git" || usage.Largest[4].Bytes != 2 {
+		t.Fatalf("usage %+v", usage)
+	}
+	n.running = map[string]context.CancelFunc{"R-4": func() {}}
+	n.housekeepWithReport(context.Background(), cleanupItems("R-4", "R-5"), "one")
+	if *n.cleanupResult.FreedBytes != 5 || *n.resources.DiskBytes != 16 || n.resources.Largest[1].Path != "work/R-4" {
+		t.Fatal("incorrect removal or resource report")
+	}
+	n.housekeepWithReport(context.Background(), nil, "one")
+	if *n.cleanupResult.FreedBytes != 5 {
+		t.Fatal("duplicate request overwrote result")
+	}
+	n.housekeepWithReport(context.Background(), nil, "two")
+	if *n.cleanupResult.FreedBytes != 0 {
+		t.Fatal("no-op should report known zero")
+	}
+}
+
+func TestManualCleanupIncludesDependencies(t *testing.T) {
+	limit := int64(4)
+	n := &Node{Dir: t.TempDir(), Cfg: &Config{DependencyCacheBytes: &limit}, Log: log.New(io.Discard, "", 0)}
+	seedDependency(t, n, "old", "T-1", 6, 2*time.Hour)
+	seedDependency(t, n, "recent", "T-2", 4, time.Hour)
+	cleanupFile(t, filepath.Join(n.workRoot(), "R-1", "artifact"), 3)
+	n.measureDisk()
+	n.housekeepWithReport(t.Context(), cleanupItems("R-1"), "manual")
+	if freed := n.cleanupResult.FreedBytes; freed == nil || *freed != 9 {
+		t.Fatalf("expected 9 bytes from worktree and dependency cache, got %+v", n.cleanupResult)
+	}
+	usage := n.resources
+	if usage.DependencyBytes == nil || usage.DiskBytes == nil || *usage.DiskBytes != *usage.DependencyBytes || len(usage.Largest) != 1 || usage.Largest[0].Bytes != *usage.DiskBytes {
+		t.Fatalf("stale dependency usage: %+v", usage)
+	}
+}

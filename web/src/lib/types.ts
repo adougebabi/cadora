@@ -206,6 +206,12 @@ export interface Space {
   recommendedSlots?: number
   cpu: string
   memory: string
+  resources?: {
+    memoryBytes?: number | null
+    diskBytes?: number | null
+    dependencyBytes?: number | null
+    largest?: { path: string; bytes: number | null }[] | null
+  }
   workBytes: number // disk used by run worktrees
   repoBytes: number // disk used by repository caches
   engines: { name: string; state: 'ok' | 'limited' | 'missing'; until?: number; limitReason?: string; localPause?: boolean; resetActive?: boolean; resets?: { id: number; user: string; at: number; canceledBy?: string; canceledAt?: number }[]; limitReset?: boolean; utilization?: number }[]

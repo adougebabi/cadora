@@ -1,16 +1,19 @@
 package space
 
 import (
+	"cmp"
 	"context"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"cadora/internal/brand"
+	"cadora/internal/model"
 	"cadora/internal/store"
 )
 
@@ -210,6 +213,34 @@ func (n *Node) repoLock(cache string) *sync.Mutex {
 	return lock
 }
 
+func usedMemory() *int64 {
+	raw, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
+		return nil
+	}
+	total, avail := int64(-1), int64(-1)
+	for _, line := range strings.Split(string(raw), "\n") {
+		f := strings.Fields(line)
+		if len(f) != 3 || f[2] != "kB" || (f[0] != "MemTotal:" && f[0] != "MemAvailable:") {
+			continue
+		}
+		kb, err := strconv.ParseInt(f[1], 10, 64)
+		if err != nil {
+			return nil
+		}
+		if f[0] == "MemTotal:" {
+			total = kb
+		} else {
+			avail = kb
+		}
+	}
+	if total <= 0 || avail < 0 || avail > total {
+		return nil
+	}
+	used := (total - avail) * 1024
+	return &used
+}
+
 // dirSize adds up the sizes of the files under dir (links are not followed).
 func dirSize(dir string) int64 {
 	size, _ := treeBytes(dir)
@@ -258,6 +289,26 @@ func (n *cleanupPass) removeTree(task, path, reason string, size int64, cache bo
 	return err
 }
 
+func measureRoot(root string, paths *[]model.SpacePath) (int64, error) {
+	entries, err := os.ReadDir(root)
+	if os.IsNotExist(err) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	var total int64
+	for _, entry := range entries {
+		size, err := treeBytes(filepath.Join(root, entry.Name()))
+		if err != nil {
+			return 0, err
+		}
+		total += size
+		*paths = append(*paths, model.SpacePath{Path: filepath.Base(root) + "/" + entry.Name(), Bytes: size})
+	}
+	return total, nil
+}
+
 // diskUsage returns the last measured disk use of worktrees and repository caches.
 func (n *Node) diskUsage() (work, repos int64) {
 	n.mu.Lock()
@@ -266,32 +317,82 @@ func (n *Node) diskUsage() (work, repos int64) {
 }
 
 func (n *Node) measureDisk() {
-	work, repos := dirSize(n.workRoot()), dirSize(n.reposRoot())
+	paths := []model.SpacePath{}
+	work, we := measureRoot(n.workRoot(), &paths)
+	repos, re := measureRoot(n.reposRoot(), &paths)
+	usage := model.SpaceResources{}
+	deps, de := measureRoot(n.dependencyRoot(), &paths)
+	if we == nil && re == nil && de == nil {
+		total := work + repos + deps
+		usage.DependencyBytes = &deps
+		usage.DiskBytes = &total
+		slices.SortStableFunc(paths, func(a, b model.SpacePath) int { return cmp.Compare(b.Bytes, a.Bytes) })
+		usage.Largest = slices.Clone(paths[:min(5, len(paths))])
+	}
 	n.mu.Lock()
+	n.resources = usage
 	n.workBytes, n.repoBytes, n.measured = work, repos, time.Now()
 	n.mu.Unlock()
 }
 
 func (n *Node) housekeep(ctx context.Context, clean []store.CleanupItem) {
-	(&cleanupPass{Node: n}).housekeep(ctx, clean)
+	n.housekeepWithReport(ctx, clean, "")
+}
+
+func (n *Node) housekeepWithReport(ctx context.Context, clean []store.CleanupItem, id string) {
+	(&cleanupPass{Node: n}).housekeepWithReport(ctx, clean, id, nil)
 }
 
 func (pass *cleanupPass) housekeep(ctx context.Context, clean []store.CleanupItem) {
+	pass.housekeepWithReport(ctx, clean, "", nil)
+}
+
+func (pass *cleanupPass) housekeepWithReport(ctx context.Context, clean []store.CleanupItem, id string, before func()) {
 	pass.mu.Lock()
+	if pass.housekeeping || (id != "" && pass.cleanupResult != nil && pass.cleanupResult.ID == id) {
+		pass.mu.Unlock()
+		return
+	}
+	pass.housekeeping = true
+	first := pass.measured.IsZero()
 	stale := time.Since(pass.measured) > DiskEvery
 	pass.mu.Unlock()
+	if before != nil {
+		before()
+	}
 	removed := pass.cleanWork(ctx, clean)
-	pass.trimDependencies(stale)
+	pass.trimDependencies(stale || id != "")
 	var sum store.CleanupTotals
 	for _, r := range pass.results {
 		sum.Add(r)
 	}
+	unknown := sum.Unknown || (sum.Directories+sum.Caches == 0 && sum.Processes+sum.Branches > 0)
 	freed := strconv.FormatInt(sum.Bytes, 10)
-	if sum.Unknown || (sum.Directories+sum.Caches == 0 && sum.Processes+sum.Branches > 0) {
+	if unknown {
 		freed = "未知"
 	}
 	pass.Log.Printf("cleanup summary entries=%d freed_bytes=%s processes=%d directories=%d branches=%d caches=%d", sum.Entries(), freed, sum.Processes, sum.Directories, sum.Branches, sum.Caches)
-	if removed > 0 || stale || sum.Branches > 0 {
+	if removed > 0 || stale || sum.Branches > 0 || sum.Caches > 0 || id != "" {
 		pass.measureDisk()
+	}
+	pass.mu.Lock()
+	pass.housekeeping = false
+	if id != "" {
+		pass.cleanupResult = &store.CleanupResult{ID: id}
+		if !unknown {
+			freed := sum.Bytes
+			pass.cleanupResult.FreedBytes = &freed
+		}
+	}
+	pass.mu.Unlock()
+	if id != "" || first {
+		pass.requestReport()
+	}
+}
+
+func (n *Node) requestReport() {
+	select {
+	case n.reportReady <- struct{}{}:
+	default:
 	}
 }

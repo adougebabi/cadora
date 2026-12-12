@@ -21,6 +21,8 @@ import (
 	"time"
 
 	"cadora/internal/engine"
+	"cadora/internal/model"
+	"cadora/internal/processes"
 	"cadora/internal/store"
 )
 
@@ -164,6 +166,10 @@ type Node struct {
 	cacheDirty bool
 
 	// housekeeping of worktrees and the disk figures reported in hello
+	resources                model.SpaceResources
+	cleanupResult            *store.CleanupResult
+	reportReady              chan struct{}
+	housekeeping             bool
 	workOffset, branchOffset int
 	workBytes, repoBytes     int64
 	measured                 time.Time
@@ -272,15 +278,35 @@ func (n *Node) customEngine(key string) (engine.CustomDef, bool) {
 // detectWithDisk is detect plus the last measured disk use and the update status.
 func (n *Node) detectWithDisk() store.Detected {
 	d := n.detect()
-	d.WorkBytes, d.RepoBytes = n.diskUsage()
+	n.mu.Lock()
+	d.WorkBytes, d.RepoBytes = n.workBytes, n.repoBytes
+	usage := n.resources
+	n.mu.Unlock()
+	usage.MemoryBytes = usedMemory()
+	d.Resources = &usage
 	n.updateStatus(&d)
 	return d
 }
 
 func (n *Node) hello(ctx context.Context) error {
 	var out store.HelloReply
+	pending := processes.Pending(n.Dir)
+	// Capture the receipt before the figures, so an in-flight pass can never
+	// acknowledge completion with a pre-cleanup snapshot.
+	n.mu.Lock()
+	result := n.cleanupResult
+	n.mu.Unlock()
 	hello := map[string]any{
-		"version": n.Version, "detected": n.detectWithDisk(), "running": n.runningIDs(),
+		"cleanupResult": result,
+		"version":       n.Version, "detected": n.detectWithDisk(), "running": n.runningIDs(),
+		"work": n.workDirs(), "branchTasks": n.branchTasks(ctx),
+	}
+	if len(pending) > 0 {
+		tasks := make([]string, 0, len(pending))
+		for task := range pending {
+			tasks = append(tasks, task)
+		}
+		hello["processTasks"] = tasks
 	}
 	code, err := n.call(ctx, "POST", "/hello", hello, &out)
 	if code == http.StatusUnauthorized {
@@ -315,6 +341,18 @@ func (n *Node) hello(ctx context.Context) error {
 	for _, w := range out.Checks {
 		go n.checkProject(ctx, w)
 	}
+	if out.CleanupID != "" {
+		n.wg.Add(1) // Run waits for it, so nothing is still deleting once the node has stopped
+		go func() {
+			defer n.wg.Done()
+			pass := &cleanupPass{Node: n}
+			pass.housekeepWithReport(ctx, out.Cleanup, out.CleanupID, func() {
+				for task, count := range pending.Reap(out.ProcessStates) {
+					pass.record(task, store.CleanupTotals{Processes: count})
+				}
+			})
+		}()
+	}
 	return nil
 }
 
@@ -345,6 +383,7 @@ func (n *Node) Run(ctx context.Context) error {
 		n.Log = log.Default()
 	}
 	n.running = map[string]context.CancelFunc{}
+	n.reportReady = make(chan struct{}, 1)
 	n.gone = make(chan struct{})
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
@@ -368,6 +407,7 @@ func (n *Node) Run(ctx context.Context) error {
 	updateTick := time.NewTicker(UpdateCheckEvery) // while an update waits, notice soon that the runs finished
 	defer updateTick.Stop()
 	for {
+		report := true
 		select {
 		case <-ctx.Done():
 			wg.Wait()
@@ -377,6 +417,11 @@ func (n *Node) Run(ctx context.Context) error {
 			wg.Wait()
 			return ErrRemoved
 		case <-tick.C:
+		case <-n.reportReady:
+		case <-updateTick.C:
+			report = false
+		}
+		if report {
 			err := n.hello(ctx)
 			if errors.Is(err, ErrRemoved) {
 				stop()
@@ -386,7 +431,6 @@ func (n *Node) Run(ctx context.Context) error {
 			if err != nil && ctx.Err() == nil {
 				n.Log.Printf("hello: %v", err)
 			}
-		case <-updateTick.C:
 		}
 		if errors.Is(n.tryUpdate(ctx), ErrRestart) {
 			stop()
@@ -478,8 +522,15 @@ func (n *Node) worker(ctx context.Context, i int) {
 // nextRun asks for a run (a long poll) and runs it, between startRun and endRun.
 func (n *Node) nextRun(ctx context.Context) (int, error) {
 	defer n.endRun()
-	var spec store.RunSpec
-	code, err := n.call(ctx, "POST", "/next", nil, &spec)
+	var reply struct {
+		store.RunSpec
+		ReportNow bool `json:"reportNow"`
+	}
+	code, err := n.call(ctx, "POST", "/next", nil, &reply)
+	if err == nil && reply.ReportNow {
+		n.requestReport()
+	}
+	spec := reply.RunSpec
 	if err != nil || code == http.StatusNoContent || spec.RunID == "" {
 		return code, err // long poll ended with nothing to do
 	}
