@@ -217,7 +217,11 @@ export function mergeQueuePositions(tasks: readonly Task[], queue: readonly Queu
   })
 }
 
+export function isQueued(task: Task) {
+  return (task.queueRank ?? 0) > 0 && !task.queueWait
+}
+
 export const projectActivity = (tasks: Task[]) => ({
   running: laneTasks(tasks, 'doing').length,
-  queued: tasks.filter(t => t.queueRank).length,
+  queued: tasks.filter(isQueued).length,
 })

@@ -12,8 +12,8 @@ const origin = 'http://cadora.test'
 const project = { ...seed.projects[0], name: 'cadora' }
 const bots = seed.bots.filter(b => b.projectId === 'cc')
 const group = { id: 'group:cc', projectId: 'cc', kind: 'group', title: 'cadora', unread: 0 }
-for (const width of [375, 768, 1440]) {
-  const browser = await chromium.launch({ args: process.env.CADORA_SINGLE_PROCESS ? ['--single-process', '--no-zygote', '--disable-gpu'] : [] })
+for (const width of [375, 768, 1280]) {
+  const browser = await chromium.launch({ args: process.env.CADORA_SINGLE_PROCESS ? ['--single-process', '--no-zygote', '--disable-gpu', '--disable-frame-rate-limit', '--disable-gpu-vsync'] : [] })
   try {
     const page = await browser.newPage({ viewport: { width, height: 900 }, serviceWorkers: 'block' })
     const errors = []
@@ -47,27 +47,43 @@ for (const width of [375, 768, 1440]) {
     async function capture(name) {
       await page.evaluate(() => document.fonts.ready)
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
-      if (out) await page.screenshot({ path: join(out, name + '-' + width + '.png') })
+      if (out) await page.screenshot({ animations: 'disabled', path: join(out, name + '-' + width + '.png') })
     }
     async function openNavigation() {
-      await page.goto(origin + '/#/p/cc/group?tab=board')
       if (width <= 768) await page.getByRole('button', { name: '项目导航', exact: true }).click()
     }
     for (let rank = 4; rank <= 30; rank++) {
       tasks.push({ ...task, id: 'T-' + (100 + rank), queueRank: rank })
     }
-    await openNavigation()
-    await expect(page.locator('.rail-count')).toHaveText('30 排队')
-    const height = () => page.locator('.rail-projects').evaluate(el => el.offsetHeight)
-    const before = await height()
-    tasks.splice(3)
+    // T-127 C1–C6. Keep a running task and a dependency hold across both snapshots.
+    const running = { ...task, id: 'T-101', title: '同步项目配置', state: 'developing', queueRank: undefined, waiting: undefined }
+    const hold = { ...task, id: 'T-102', title: '整理依赖', queueRank: undefined, queueWait: 'dependency', waiting: '依赖 T-101' }
+    tasks.push(running, hold)
+    const sidebar = page.locator('.rail-sidebar')
+    const team = sidebar.locator('.rail-team')
+    async function checkNavigation(n) {
+      await openNavigation()
+      await expect(team.locator('.rail-count')).toHaveText('1 运行中 · ' + n + ' 排队')
+      await expect(sidebar.locator('.rail-nav-row')).toHaveCount(2)
+      await expect(sidebar).not.toContainText(/T-\d|队列第|槽位|合并后|排队任务|同步项目配置|整理依赖/)
+      await page.evaluate(() => document.fonts.ready)
+      await expect(sidebar).toBeInViewport({ ratio: 0.999 })
+      expect(await sidebar.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+      expect(await team.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+      return sidebar.locator('.rail-projects').evaluate(el => el.scrollHeight)
+    }
+    await page.goto(origin + '/#/p/cc/pm')
+    const before = await checkNavigation(30)
+    tasks.splice(3, 27)
     await page.reload()
-    if (width <= 768) await page.getByRole('button', { name: '项目导航', exact: true }).click()
-    await expect(row).toHaveCount(0)
-    await expect(page.locator('.rail-count')).toHaveText('3 排队')
-    expect(await height()).toBe(before)
+    expect(await checkNavigation(3)).toBe(before)
     await capture('sidebar')
-    await page.locator('.rail-team').click()
+    await team.click()
+    await expect(page).toHaveURL(/group\?tab=board/)
+    await expect(page.getByTestId('lane-count-doing')).toHaveText('1')
+    await expect(page.locator('[data-lane-list="todo"] > li[data-task-id]')).toHaveCount(3)
+    await expect(page.locator('[data-task-id="T-102"]').first()).toBeVisible()
+    tasks.splice(3)
     await page.locator('[data-task-id="T-100"]').getByText(task.title, { exact: true }).first().click()
     await expect(detail).toContainText('队列第 3 位槽位已满（4/4），等待槽位空出')
     await capture('detail')
@@ -85,6 +101,21 @@ for (const width of [375, 768, 1440]) {
     await expect(page.getByRole('heading', { name: task.title })).toBeVisible()
     await expect(detail).toHaveCount(0)
     await expect(row).toHaveCount(0)
+    await page.goto(origin + '/#/p/cc/group?tab=board')
+    tasks.splice(1)
+    await page.reload()
+    await openNavigation()
+    await expect(team.locator('.rail-count')).toHaveText('1 运行中')
+    tasks.splice(0, 1, { ...task, state: 'ready', queueRank: 1 })
+    await page.reload()
+    await openNavigation()
+    await expect(team.locator('.rail-count')).toHaveText('1 排队')
+    tasks.splice(0)
+    await page.reload()
+    await openNavigation()
+    await expect(team).toBeVisible()
+    await expect(page.getByTestId('lane-count-doing')).toHaveText('0')
+    await expect(team.locator('.rail-count')).toHaveCount(0)
     expect(errors).toEqual([])
   } finally {
     await browser.close()
