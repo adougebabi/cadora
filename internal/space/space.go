@@ -149,6 +149,8 @@ type Node struct {
 	syncing  map[string]bool
 	repoMu   map[string]*sync.Mutex // serializes operations per repository or dependency cache path
 	checking map[string]bool        // projects being checked now
+	watching bool                   // a target head report is under way (see watchTargets)
+	watched  time.Time              // when the target heads were last reported
 	custom   []engine.CustomDef     // engines defined in the app (from hello)
 	gone     chan struct{}          // closed when the control plane no longer knows this space
 	slots    int                    // how many runs at once (from the control plane)
@@ -340,6 +342,9 @@ func (n *Node) hello(ctx context.Context) error {
 	}
 	for _, w := range out.Checks {
 		go n.checkProject(ctx, w)
+	}
+	if len(out.Targets) > 0 {
+		go n.watchTargets(ctx, out.Targets)
 	}
 	if out.CleanupID != "" {
 		n.wg.Add(1) // Run waits for it, so nothing is still deleting once the node has stopped

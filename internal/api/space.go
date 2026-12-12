@@ -126,6 +126,13 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 		}
 		return nil, s.Store.ReportPatrol(id, in)
 	}))
+	mux.Handle("POST /space/v1/targets", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
+		var in map[string]string // project → the head of its target branch
+		if err := decode(r, &in, 64<<10); err != nil {
+			return nil, err
+		}
+		return map[string]bool{"ok": true}, s.Store.ReportTargetHeads(id, in)
+	}))
 	mux.Handle("POST /space/v1/projects/{p}/checks", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
 		var in struct {
 			Items    []store.CheckItem `json:"items"`

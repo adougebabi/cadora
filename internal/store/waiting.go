@@ -127,6 +127,9 @@ func (s *Store) waitReasons(projectID string) waitSnapshot {
 				continue
 			}
 			online = append(online, sp)
+			if q.kind == "sync" && !spaceHasFeature(tx, sp.id, FeatureSync) {
+				continue
+			}
 			if q.kind == "resolve" {
 				if _, ok := pickResolveBot(tx, sp.id, projectID); ok && spaceHasFeature(tx, sp.id, FeatureResolve) {
 					withEngine = append(withEngine, sp)
