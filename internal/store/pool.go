@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -94,6 +95,69 @@ func pickPoolBot(tx *sql.Tx, spaceID, projectID, kind, size, previous string) (p
 		}
 	}
 	return reserve, reserve.id != ""
+}
+
+// pickResolveBot picks the dev bot for a merge-queue conflict resolution on spaceID. Resolving conflicts
+// is a small, narrow job, so it goes to the bots that take small tasks, the ones taking the fewest sizes
+// first (a bot kept for easy work usually runs a cheaper model), then the team order. Its primary engine
+// must be usable here, or its fallback. ok=false: no such bot can run it here now.
+func pickResolveBot(tx *sql.Tx, spaceID, projectID string) (poolBot, bool) {
+	rows, err := tx.Query(`SELECT id, name, engine, engine_key, fallback_engine, model, levels FROM bots
+		WHERE project_id=? AND role='dev' AND enabled=1 AND deleted=0 ORDER BY position, id`, projectID)
+	if err != nil {
+		return poolBot{}, false
+	}
+	type row struct {
+		b    poolBot
+		span int
+	}
+	var all []row
+	for rows.Next() {
+		var r row
+		var levels string
+		var lv []string
+		rows.Scan(&r.b.id, &r.b.name, &r.b.engine, &r.b.engineKey, &r.b.fallback, &r.b.model, &levels)
+		decodeJSON(levels, &lv)
+		if !takesLevel(lv, "small") || r.b.engineKey == "script" {
+			continue
+		}
+		r.span = len(lv)
+		if r.span == 0 {
+			r.span = len(validSizes) // takes any size
+		}
+		all = append(all, r)
+	}
+	rows.Close()
+	sort.SliceStable(all, func(i, j int) bool { return all[i].span < all[j].span })
+	for _, r := range all {
+		if engineUsable(tx, spaceID, r.b.engineKey) {
+			return r.b, true
+		}
+		if engineUsable(tx, spaceID, r.b.fallback) {
+			r.b.engineKey, r.b.engine = r.b.fallback, engineLabel(r.b.fallback)
+			return r.b, true
+		}
+	}
+	return poolBot{}, false
+}
+
+// hasResolveBot: the project has a bot that may resolve conflicts (see pickResolveBot).
+func hasResolveBot(tx *sql.Tx, projectID string) bool {
+	rows, err := tx.Query("SELECT levels, engine_key FROM bots WHERE project_id=? AND role='dev' AND enabled=1 AND deleted=0", projectID)
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var levels, key string
+		var lv []string
+		rows.Scan(&levels, &key)
+		decodeJSON(levels, &lv)
+		if takesLevel(lv, "small") && key != "script" {
+			return true
+		}
+	}
+	return false
 }
 
 // poolSummary explains, for people, which bots could take the task (used when nothing can).

@@ -677,3 +677,82 @@ func TestTwoSpacesSerialMerge(t *testing.T) {
 		t.Fatalf("main should have both changes: %s", files)
 	}
 }
+
+// The merge-queue problem this guards against: several tasks developed side by side append to the same
+// file. Each merge used to conflict with the one before it and send the task back to development, where
+// the next merge made it conflict again. Now the merge queue settles it: every task lands with no rework.
+func TestParallelTasksOnOneFileAllLand(t *testing.T) {
+	tmp := t.TempDir()
+	origin := filepath.Join(tmp, "origin.git")
+	seedRepo := filepath.Join(tmp, "seed")
+	run(t, tmp, "git", "init", "-q", "--bare", "-b", "main", origin)
+	run(t, tmp, "git", "init", "-q", "-b", "main", seedRepo)
+	os.WriteFile(filepath.Join(seedRepo, "list.txt"), []byte("start\n"), 0o644)
+	os.MkdirAll(filepath.Join(seedRepo, ".cadora", "recipes"), 0o755)
+	os.WriteFile(filepath.Join(seedRepo, ".cadora", "recipes", "verify.yaml"), []byte("checks:\n  - id: list\n    run: grep -q start list.txt\n"), 0o644)
+	run(t, seedRepo, "git", "add", ".")
+	run(t, seedRepo, "git", "commit", "-q", "-m", "init")
+	run(t, seedRepo, "git", "push", "-q", origin, "main")
+
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	st.DataDir = filepath.Join(tmp, "control")
+	api.NextPoll = 300 * time.Millisecond
+	srv := httptest.NewServer((&api.Server{Store: st, Events: events.New(), DataDir: st.DataDir}).Handler(nil))
+	defer srv.Close()
+	st.CreateProject("demo", "Demo", origin, "main")
+	st.SaveSettings("demo", []byte(`{"mergeMode":"direct","autoMerge":true,"designStage":false}`))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	code, _ := st.CreateInvite()
+	cfg, err := space.Join(filepath.Join(tmp, "vps"), srv.URL, code, "vps", 3, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.AssignSpace("demo", cfg.SpaceID)
+	go (&space.Node{Dir: filepath.Join(tmp, "vps"), Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)}).Run(ctx)
+	var ids []string
+	for _, name := range []string{"a", "b", "c"} {
+		b, _ := st.AddBot("demo", "dev", "bot-"+name, "script")
+		task, _ := st.CreateTask("demo", store.NewTask{Title: "加 " + name, Brief: "sleep 1; echo " + name + " >> list.txt; echo 好了", Bot: b.ID})
+		ids = append(ids, task.ID)
+	}
+
+	deadline := time.Now().Add(90 * time.Second)
+	for {
+		done := 0
+		for _, id := range ids {
+			x, _ := st.Task(id)
+			if x.State == "done" {
+				done++
+			}
+			if x.State == "parked" || time.Now().After(deadline) {
+				t.Fatalf("%s: %s (%s)", id, x.State, x.ParkedReason)
+			}
+		}
+		if done == len(ids) {
+			break
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	cancel()
+	for _, id := range ids {
+		x, _ := st.Task(id)
+		runs, _ := st.Runs(id)
+		devs := 0
+		for _, r := range runs {
+			if r.Kind == "dev" {
+				devs++
+			}
+		}
+		if x.ReworkCount != 0 || devs != 1 {
+			t.Errorf("%s landed with %d reworks and %d dev runs", id, x.ReworkCount, devs)
+		}
+	}
+	list := run(t, tmp, "git", "--git-dir", origin, "show", "main:list.txt")
+	for _, name := range []string{"start", "a", "b", "c"} {
+		if !strings.Contains(list, name+"\n") && !strings.HasSuffix(list, name) {
+			t.Fatalf("main list.txt is missing %s: %q", name, list)
+		}
+	}
+}

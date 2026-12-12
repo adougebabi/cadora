@@ -118,12 +118,13 @@ type Detected struct {
 // (how it runs work, what it reports, new RunSpec fields it must act on): a space with a lower revision is
 // offered this server's binary and updates itself. Server-only changes leave it alone, so deploying the
 // server does not restart every space.
-const SpaceRevision = 3
+const SpaceRevision = 4
 
 // Space program features, reported in Detected.Features.
 const (
 	FeatureAutoUpdate = "auto-update" // updates itself from HelloReply.Update
 	FeatureDesignCode = "design-code" // runs code-mode design on the task branch (RunSpec.DesignMode)
+	FeatureResolve    = "resolve"     // runs the merge queue's conflict resolution (resolve runs) and settles mechanical conflicts by script
 )
 
 // HasFeature reports whether the space said its program supports f.
@@ -175,7 +176,12 @@ type RunResult struct {
 	ConflictFiles []string           `json:"conflictFiles,omitempty"`
 	Merged        bool               `json:"merged,omitempty"`
 	MergeSHA      string             `json:"mergeSha,omitempty"`
-	Screenshots   []model.Screenshot `json:"screenshots,omitempty"`
+	// AutoResolved: conflicted files the space settled by script (rerere, lockfiles, both-side insertions).
+	AutoResolved []string `json:"autoResolved,omitempty"`
+	// Files: the files the task branch changes against the target (dev and resolve runs), so the merge
+	// queue can tell which tasks touch the same files.
+	Files       []string           `json:"files,omitempty"`
+	Screenshots []model.Screenshot `json:"screenshots,omitempty"`
 
 	// design runs
 	Branch            string `json:"branch,omitempty"`
@@ -768,6 +774,7 @@ func initialRunKind(taskKind string) string {
 
 var runTaskStates = map[string]string{
 	"dev": "developing", "design": "designing", "knowledge": "developing", "verify": "verifying", "integrate": "integrating",
+	"resolve": "integrating", // conflict resolution is part of the merge queue
 }
 
 // runnableTaskState uses the run (r) and task (t) aliases in scheduler queries.
@@ -777,6 +784,7 @@ const runnableTaskState = `(t.kind<>'design' OR r.kind='design') AND CASE r.kind
 	WHEN 'knowledge' THEN t.state IN ('ready','developing')
 	WHEN 'verify' THEN t.state='verifying'
 	WHEN 'integrate' THEN t.state='integrating'
+	WHEN 'resolve' THEN t.state='integrating'
 	ELSE 0 END`
 
 // NextRun hands the first suitable queued run to a space, or returns nil when there is nothing for it.
@@ -806,10 +814,10 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 		type cand struct {
 			runID, taskID, kind, botID, projectID, title, brief, branch, criteria, deps, areas, lastReport, checks, prototypeID string
 			botName, engine, engineKey, fallback, model, repo, target, settings                                                 string
-			size                                                                                                                string
+			size, changedFiles                                                                                                  string
 			attempt                                                                                                             int
 		}
-		rows, err := tx.Query(`SELECT r.id, r.task_id, r.kind, r.bot_id, r.attempt, t.project_id, t.title, t.brief, t.branch, t.criteria, t.deps, t.areas, t.last_report, t.checks, t.prototype_id, t.size,
+		rows, err := tx.Query(`SELECT r.id, r.task_id, r.kind, r.bot_id, r.attempt, t.project_id, t.title, t.brief, t.branch, t.criteria, t.deps, t.areas, t.last_report, t.checks, t.prototype_id, t.size, t.changed_files,
 				COALESCE(b.name,''), COALESCE(b.engine,''), COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), COALESCE(b.model,''), p.repo, COALESCE(NULLIF(t.target_branch,''), p.target_branch), p.settings
 			FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id JOIN projects p ON p.id=t.project_id
 			WHERE r.state='queued' AND r.cancel=0 AND (` + runnableTaskState + `)
@@ -821,7 +829,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 		var cands []cand
 		for rows.Next() {
 			var c cand
-			if err := rows.Scan(&c.runID, &c.taskID, &c.kind, &c.botID, &c.attempt, &c.projectID, &c.title, &c.brief, &c.branch, &c.criteria, &c.deps, &c.areas, &c.lastReport, &c.checks, &c.prototypeID, &c.size,
+			if err := rows.Scan(&c.runID, &c.taskID, &c.kind, &c.botID, &c.attempt, &c.projectID, &c.title, &c.brief, &c.branch, &c.criteria, &c.deps, &c.areas, &c.lastReport, &c.checks, &c.prototypeID, &c.size, &c.changedFiles,
 				&c.botName, &c.engine, &c.engineKey, &c.fallback, &c.model, &c.repo, &c.target, &c.settings); err != nil {
 				rows.Close()
 				return err
@@ -865,8 +873,21 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			fc := flow.Candidate{RunKind: c.kind, ProjectID: c.projectID, TaskID: c.taskID}
 			decodeJSON(c.deps, &fc.Deps)
 			decodeJSON(c.areas, &fc.Areas)
+			decodeJSON(c.changedFiles, &fc.Files)
 			if ok, _ := flow.Eligible(fc, *sit); !ok {
 				continue
+			}
+			if c.kind == "resolve" {
+				// Only spaces that know resolve runs; the bot is the cheapest one that can run here now.
+				if !spaceHasFeature(tx, spaceID, FeatureResolve) {
+					continue
+				}
+				b, ok := pickResolveBot(tx, spaceID, c.projectID)
+				if !ok {
+					continue
+				}
+				c.botID, c.botName, c.engine, c.engineKey, c.fallback, c.model = b.id, b.name, b.engine, b.engineKey, "", b.model
+				tx.Exec("UPDATE runs SET bot_id=?, engine=? WHERE id=?", b.id, b.engine, c.runID)
 			}
 			if (c.kind == "dev" || c.kind == "design") && !taskPinned(tx, c.taskID) {
 				// Pool task: the bot that can run it here now (see pickPoolBot).
@@ -910,7 +931,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 					sp.Engine.SessionCost = session.cost
 				}
 			}
-			if (c.kind == "dev" || c.kind == "design") && !engine.Builtin(sp.Engine.Key) {
+			if (c.kind == "dev" || c.kind == "design" || c.kind == "resolve") && !engine.Builtin(sp.Engine.Key) {
 				if d, ok := customEngineTx(tx, sp.Engine.Key); ok {
 					sp.Engine.Custom = &d
 				}
@@ -952,6 +973,10 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			if c.kind == "verify" {
 				decodeJSON(c.checks, &sp.Checks)
 			}
+			if c.kind == "resolve" {
+				sp.Engine.MaxMinutes = 30
+				sp.Brief = renderResolveBrief(tx, c.taskID, c.title, c.brief, criteria, c.target)
+			}
 			if c.kind == "knowledge" {
 				sp.Writes = knowledgeWrites(tx, c.taskID)
 			}
@@ -988,7 +1013,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 				return err
 			}
 			if c.botID != "" {
-				act := map[string]string{"dev": "准备工作区", "verify": "准备验收", "design": "看现有界面"}[c.kind]
+				act := map[string]string{"dev": "准备工作区", "verify": "准备验收", "design": "看现有界面", "resolve": "解决合并冲突"}[c.kind]
 				if _, err := tx.Exec("UPDATE bots SET status='working', current_task_id=?, activity=?, space_id=?, last_seen=? WHERE id=?", sp.TaskID, act, spaceID, now, c.botID); err != nil {
 					return err
 				}
@@ -1010,6 +1035,8 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 				}
 			case "integrate":
 				text = fmt.Sprintf("%s 开始合并到 %s（@ %s）", sp.TaskID, c.target, spaceName)
+			case "resolve":
+				text = fmt.Sprintf("%s 开始解决合并冲突：%s（%s @ %s）", sp.TaskID, c.botName, engineName, spaceName)
 			case "knowledge":
 				text = fmt.Sprintf("%s 开始写入知识（@ %s）", sp.TaskID, spaceName)
 			}
@@ -1086,6 +1113,23 @@ func situation(tx *sql.Tx, projectID string, st model.ProjectSettings) (*flow.Si
 			decodeJSON(areas, &a)
 			sit.RunningAreas[id] = a
 		}
+	}
+	rows.Close()
+	// Conflict repairs in progress (a parked or paused task holds nobody up).
+	sit.Repairs = map[string]flow.Repair{}
+	rows, err = tx.Query("SELECT id, merge_repair_at, changed_files, conflict_files FROM tasks WHERE project_id=? AND merge_repair_at>0 AND state NOT IN ('done','canceled','parked','paused')", projectID)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var id, changed, conflicted string
+		var r flow.Repair
+		rows.Scan(&id, &r.Since, &changed, &conflicted)
+		var a, b []string
+		decodeJSON(changed, &a)
+		decodeJSON(conflicted, &b)
+		r.Files = append(a, b...)
+		sit.Repairs[id] = r
 	}
 	rows.Close()
 	var waiting, open int
@@ -1369,7 +1413,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			if err := recordUsage(tx, s.day(now), now, t.ProjectID, botID, runID, "run", engine, r.TokenUsage, r.CostUSD, (now-started)/1000); err != nil {
 				return err
 			}
-			if kind == "dev" || kind == "design" || kind == "knowledge" {
+			if kind == "dev" || kind == "design" || kind == "knowledge" || kind == "resolve" {
 				return recordQuotaUsage(tx, now, t.ProjectID, botID, spaceID, runID, engine, r)
 			}
 			return nil
@@ -1418,6 +1462,12 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			if err := record.save(tx); err != nil {
 				return err
 			}
+			if kind == "resolve" {
+				// The engine is out, not the task: the task's own bot takes the conflict. Not resumed by the
+				// sweep when the quota comes back: the dev run carries on.
+				tx.Exec("UPDATE runs SET state='canceled' WHERE id=?", runID)
+				return f.finishResolve(outcome, r, botName)
+			}
 			reason := engine + " " + s.limitHint(record.reason(), record.RetryAt, r.ResetAt > now) + "，可用后自动续跑"
 			if agent && !t.BotPinned && poolHasOther(tx, t.ProjectID, kind, t.Size, engine) {
 				// Pool task: another bot (another engine) may take it right away.
@@ -1435,6 +1485,8 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		}
 
 		switch kind {
+		case "resolve":
+			return f.finishResolve(outcome, r, botName)
 		case "design":
 			if outcome == "succeeded" && (r.PrototypeArtifact != "" || (r.Branch != "" && r.HeadSHA != "")) {
 				return f.recordPrototype(runID, botID, r)
@@ -1455,8 +1507,14 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				if _, err := insertMessage(tx, now, group, "bot:"+botID, "result", map[string]any{"taskId": taskID, "phase": "result", "outcome": "fail", "headline": "开发没完成", "detail": summary}); err != nil {
 					return err
 				}
+				if f.repairing() {
+					return f.repairFailed("开发没有完成：" + summary)
+				}
 				// Treat it like a failed check: retry with the reason, or ask the person once the cap is hit.
 				return f.rework("开发没有完成："+summary, "dev")
+			}
+			if len(r.Files) > 0 {
+				tx.Exec("UPDATE tasks SET changed_files=? WHERE id=?", encodeJSON(r.Files), taskID)
 			}
 			headline := fmt.Sprintf("已提交 %d 个文件", r.FilesChanged)
 			if r.Commits == 0 {
@@ -1512,7 +1570,18 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			}
 			if !v.Passed {
 				followUp = &explainJob{ProjectID: t.ProjectID, MessageID: card.ID, Report: v.Report}
+				if f.repairing() {
+					return f.repairFailed(v.Report)
+				}
 				return f.rework(v.Report, "verify")
+			}
+			if f.repairing() {
+				// Repaired after a merge conflict: the person let it merge already.
+				tx.Exec("UPDATE tasks SET state='integrating', updated=? WHERE id=?", now, taskID)
+				if err := queueRun(tx, now, taskID, "integrate", "", 1); err != nil {
+					return err
+				}
+				return f.event(taskID + " 解决冲突后重新验收通过，继续合并")
 			}
 			if p.Settings.AutoMerge {
 				tx.Exec("UPDATE tasks SET state='integrating', updated=? WHERE id=?", now, taskID)
@@ -1540,20 +1609,32 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			switch {
 			case r.Merged:
 				markKnowledgeStale(tx, t.ProjectID)
+				endRepair(tx, taskID)
 				tx.Exec("UPDATE tasks SET state='done', parked_reason='', updated=? WHERE id=?", now, taskID)
 				text := fmt.Sprintf("%s 已合并到 %s（%s）", taskID, firstNonEmpty(t.TargetBranch, p.TargetBranch), shortSHA(r.MergeSHA))
+				if len(r.AutoResolved) > 0 {
+					text += "，自动解决了冲突：" + strings.Join(r.AutoResolved, "、")
+				}
 				if err := f.event(text); err != nil {
 					return err
 				}
 				_, err := insertMessage(tx, now, "pm:"+t.ProjectID, "pm", "text", map[string]any{"taskId": taskID, "text": fmt.Sprintf("%s %s 已合并，这件事完成了。", taskID, t.Title)})
 				return err
 			case r.Conflict:
-				target := firstNonEmpty(t.TargetBranch, p.TargetBranch)
-				return f.rework(fmt.Sprintf("合并到最新的 %s 时有冲突，冲突文件：%s。开工前会先把最新的 %s 合进任务分支，冲突文件里留有冲突标记，直接改文件解决即可。", target, strings.Join(r.ConflictFiles, "、"), target), "merge")
+				return f.mergeConflict(r.ConflictFiles)
 			case len(r.Checks) > 0 && outcome == "failed":
 				v := flow.Judge(t.Criteria, r.Checks, false)
-				return f.rework("rebase 到最新代码后，合并前检查没有通过。\n"+v.Report, "merge")
+				return f.repairFailed("合入最新的代码后，合并前检查没有通过。\n" + v.Report)
 			default:
+				// Most of these pass on another try (the target moved during a direct push, a flaky remote).
+				var attempt int
+				tx.QueryRow("SELECT attempt FROM runs WHERE id=?", runID).Scan(&attempt)
+				if attempt < MaxAttempts {
+					if err := queueRun(tx, now, taskID, "integrate", "", attempt+1); err != nil {
+						return err
+					}
+					return f.event(fmt.Sprintf("%s 合并没有完成（%s），自动重试", taskID, truncate(summary, 60)))
+				}
 				return f.park("合并没有完成："+truncate(summary, 80), "merge_failed")
 			}
 		}

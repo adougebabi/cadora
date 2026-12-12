@@ -181,11 +181,19 @@ func Rework(reworkCount, cap int) (backToDev bool, decision bool) {
 
 // Candidate is a queued run the scheduler may start.
 type Candidate struct {
-	RunKind   string // dev, verify, integrate
+	RunKind   string // dev, verify, integrate, resolve
 	ProjectID string
 	TaskID    string
 	Deps      []string
 	Areas     []string
+	// Files the task branch changes (as last reported), for the merge queue's ordering.
+	Files []string
+}
+
+// Repair is a task the merge queue is repairing after a merge conflict.
+type Repair struct {
+	Since int64    // when the repair started: repairs touching the same files go in this order
+	Files []string // what the task changes and what it conflicted on
 }
 
 // Situation is what the scheduler knows about the project when it considers a candidate.
@@ -195,6 +203,36 @@ type Situation struct {
 	Integrating     bool                // a merge is already running in this project
 	WaitingOnPerson int                 // items waiting for the person (awaiting_merge, awaiting_approval, open decisions)
 	HumanWipCap     int
+	Repairs         map[string]Repair // tasks being repaired by the merge queue
+}
+
+// repairAhead finds a repair that must finish (merge) before task may take its next merge-queue step:
+// one that touches the same files and started earlier — or, for a task not being repaired itself, any
+// that touches them. Without that order two tasks conflicting on the same lines take turns breaking
+// each other: whichever lands first makes the other's fresh resolution stale again.
+func repairAhead(task string, files []string, s Situation) (string, string, bool) {
+	mine, repairing := s.Repairs[task]
+	if repairing {
+		files = append(append([]string{}, files...), mine.Files...)
+	}
+	ids := make([]string, 0, len(s.Repairs))
+	for id := range s.Repairs {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		r := s.Repairs[id]
+		if id == task {
+			continue
+		}
+		if repairing && (r.Since > mine.Since || (r.Since == mine.Since && id > task)) {
+			continue
+		}
+		if a, _, ok := overlap(files, r.Files); ok {
+			return id, a, true
+		}
+	}
+	return "", "", false
 }
 
 // Eligible applies the scheduling rules (design §4) to one candidate. The reason explains a refusal.
@@ -204,12 +242,23 @@ func Eligible(c Candidate, s Situation) (bool, string) {
 			return false, "依赖 " + d + " 还没完成"
 		}
 	}
+	_, repairing := s.Repairs[c.TaskID]
 	switch c.RunKind {
-	case "integrate":
-		if s.Integrating {
+	case "integrate", "resolve":
+		if c.RunKind == "integrate" && s.Integrating {
 			return false, "同一项目一次只合并一个任务"
 		}
+		if id, f, ok := repairAhead(c.TaskID, c.Files, s); ok {
+			return false, fmt.Sprintf("等 %s 先解决冲突并合并（都改了 %s）", id, f)
+		}
 	case "dev", "design":
+		if repairing {
+			// The merge queue sent it back to fix a conflict: it ends in a merge, not in the person's inbox.
+			if id, f, ok := repairAhead(c.TaskID, c.Files, s); ok {
+				return false, fmt.Sprintf("等 %s 先解决冲突并合并（都改了 %s）", id, f)
+			}
+			break
+		}
 		if s.HumanWipCap > 0 && s.WaitingOnPerson >= s.HumanWipCap {
 			return false, fmt.Sprintf("等你处理的事已有 %d 件，先暂停产出新的待审项", s.WaitingOnPerson)
 		}
