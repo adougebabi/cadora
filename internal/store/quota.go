@@ -111,8 +111,11 @@ func (s *Store) refreshSuspension(t *model.Task) {
 	if err == nil && canReset {
 		t.QuotaTarget = &model.QuotaTarget{SpaceID: spaceID, Name: name}
 	}
-	if err == nil && state == "suspended" {
-		t.ParkedReason = name + " " + s.limitHint(reason, until, reset) + "，可用后自动续跑"
+	if err == nil {
+		t.QueueWait = "quota"
+		if state == "suspended" {
+			t.ParkedReason = name + " " + s.limitHint(reason, until, reset) + "，可用后自动续跑"
+		}
 	}
 }
 

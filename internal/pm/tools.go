@@ -62,7 +62,7 @@ func (t *tools) defs() []provider.Tool {
 				"design_task":   map[string]any{"type": "string", "description": "已有一个还没完成的设计任务（如 T-57）覆盖这次改动时填它的编号：这个任务等它的原型确认后再开发，不另建设计任务，也不用再填 design"},
 				"images":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "他发的图片里和这个任务有关的编号（如 I-3，见消息里的「图片 N 张（编号 …）」）。设计稿、截图都要带上，设计 bot 和开发 bot 会拿到原图。不填时带上他最近几条消息里的所有图片；任务和图无关时传空数组 []"},
 				"design_reason": map[string]any{"type": "string", "description": "一句话说明为什么要（或不要）先出设计，比如「新增设置页，交互要先确认」「只改接口，没有界面改动」。会显示在任务详情里，每个任务都写"},
-				"priority":      map[string]any{"type": "string", "enum": []string{"high", "medium", "low"}, "description": "优先级，决定进队列的位置（排在同级最前）；不填为 medium"},
+				"priority":      map[string]any{"type": "string", "enum": []string{"high", "medium", "low"}, "description": "优先级，同级按父任务分组并按创建顺序排队，手动位置优先，默认 medium"},
 				"size":          map[string]any{"type": "string", "enum": []string{"small", "medium", "large"}, "description": "预计工作量；不填为 medium"},
 				"labels":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "标签，0 到多个。优先用预置的 " + strings.Join(model.PresetLabels, "、") + "，都不合适时可以自定义（每个 20 字以内，最多 10 个）"},
 				"checks": map[string]any{"type": "array", "description": "证明验收标准的检查。能写就写：命令（run）或 HTTP 请求（url + contains）", "items": obj(map[string]any{

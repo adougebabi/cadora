@@ -36,6 +36,15 @@ func TestQuotaEvidenceAndExpiry(t *testing.T) {
 			t.Fatal("raw error leaked into queue")
 		}
 	}
+	queue, err := s.Queue("demo")
+	if err != nil || len(queue) != 3 {
+		t.Fatalf("quota queue: %+v %v", queue, err)
+	}
+	for _, entry := range queue {
+		if entry.QueueWait != "quota" || entry.QueueRank != 0 || !strings.Contains(entry.Waiting, "12:15") {
+			t.Fatalf("quota wait: %+v", entry)
+		}
+	}
 	c.add(16 * time.Minute)
 	parked, _ := s.Task(task.ID)
 	if strings.Contains(parked.ParkedReason, "12:15") || !strings.Contains(parked.ParkedReason, "重新检测") {

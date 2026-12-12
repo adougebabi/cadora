@@ -276,7 +276,7 @@ export const api = {
     if (pool) v = { ...v, bot: db.bots.find((b) => b.projectId === projectId && b.role === 'dev' && b.enabled)?.id ?? '' }
     const id = nextId('T-')
     const nextPos = db.tasks.filter((x) => x.projectId === projectId && isOpenTask(x)).length + 1
-    const t: Task = { id, projectId, kind: 'dev', title: v.title, state: 'ready', priority: 'medium', size: 'medium', queuePos: nextPos, botId: v.bot, botPinned: !pool, criteria: [], deps: [], reworkCount: 0, updatedAt: Date.now(), flags: [] }
+    const t: Task = { id, projectId, kind: 'dev', title: v.title, state: 'ready', priority: 'medium', size: 'medium', queuePos: nextPos, queueRank: db.tasks.filter(x => x.projectId === projectId && x.queueRank).length + 1, queueReason: '中优先级 · 按创建顺序', botId: v.bot, botPinned: !pool, criteria: [], deps: [], reworkCount: 0, updatedAt: Date.now(), flags: [] }
     db.tasks.push(t)
     db.runs.push({ id: nextId('R-'), taskId: id, kind: 'dev', botId: v.bot, spaceId: '', engine: bot(v.bot)?.engine ?? '', state: 'queued', startedAt: Date.now(), summary: '排队中', minutes: 0 })
     push({ id: nextId('g'), conversationId: `group:${projectId}`, author: 'system', at: Date.now(), kind: 'event', text: `新任务 ${id}：${v.title}，排队等 ${bot(v.bot)?.name} 开工` })
@@ -767,6 +767,8 @@ function projectQueue(projectId: string): QueueEntry[] {
       size: normalizeSize(t.size),
       queuePos: i + 1,
       queueRank: t.queueRank,
+      queueWait: t.queueWait,
+      queueReason: t.queueReason,
       waiting: t.waiting,
     }))
 }

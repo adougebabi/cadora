@@ -69,7 +69,7 @@ func (s *Store) Import(d ImportData) error {
 				return err
 			}
 		}
-		// Imported tasks keep their queue place when they have one; the rest follow in the order given.
+		// Imported tasks keep their queue place when they have one; the rest follow automatic ordering.
 		for i, t := range d.Tasks {
 			prio, err := normPriority(t.Priority)
 			if err != nil {
@@ -87,10 +87,13 @@ func (s *Store) Import(d ImportData) error {
 			if pos == 0 {
 				pos = len(d.Tasks) + i + 1
 			}
-			if _, err := tx.Exec("INSERT INTO tasks("+taskCols+",priority,size,labels,queue_pos,parent_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-				t.ID, t.ProjectID, t.Kind, t.Title, t.State, t.ParkedReason, t.BotID, encodeJSON(orEmpty(t.Criteria)), encodeJSON(orEmpty(t.Deps)), t.ReworkCount, t.Branch, t.Milestone, t.PrototypeID, t.Summary, encodeJSON(orEmpty(t.Flags)), t.UpdatedAt, t.Brief, encodeJSON(orEmpty(t.Areas)), t.LastReport, encodeJSON(orEmpty(t.Checks)), prio, size, encodeJSON(labels), pos, t.ParentID); err != nil {
+			if _, err := tx.Exec("INSERT INTO tasks("+taskCols+",priority,size,labels,queue_pos,parent_id,queue_manual) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+				t.ID, t.ProjectID, t.Kind, t.Title, t.State, t.ParkedReason, t.BotID, encodeJSON(orEmpty(t.Criteria)), encodeJSON(orEmpty(t.Deps)), t.ReworkCount, t.Branch, t.Milestone, t.PrototypeID, t.Summary, encodeJSON(orEmpty(t.Flags)), t.UpdatedAt, t.Brief, encodeJSON(orEmpty(t.Areas)), t.LastReport, encodeJSON(orEmpty(t.Checks)), prio, size, encodeJSON(labels), pos, t.ParentID, t.QueuePos > 0); err != nil {
 				return err
 			}
+		}
+		if err := reorderProjects(tx); err != nil {
+			return err
 		}
 		for _, r := range d.Runs {
 			var cost any

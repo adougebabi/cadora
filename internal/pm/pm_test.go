@@ -357,7 +357,7 @@ func TestPMMoveTaskToFrontAndReturnsOrder(t *testing.T) {
 	if !sawQueueInContext.Load() {
 		t.Fatal("PM context should include task queue position")
 	}
-	want := "T-5 T-4 T-3 T-2 T-1"
+	want := "T-5 T-1 T-2 T-3 T-4"
 	if got := strings.Join(queueIDs(t, st, "demo"), " "); got != want {
 		t.Fatalf("C2 queue = %q, want %q", got, want)
 	}
@@ -378,7 +378,7 @@ func TestPMMoveTaskToFrontAndReturnsOrder(t *testing.T) {
 
 	// Second turn: move T-1 to top using top=true.
 	say(t, st, a, "pm:demo", "再把 T-1 置顶", "")
-	if got := strings.Join(queueIDs(t, st, "demo"), " "); got != "T-1 T-5 T-4 T-3 T-2" {
+	if got := strings.Join(queueIDs(t, st, "demo"), " "); got != "T-1 T-5 T-2 T-3 T-4" {
 		t.Fatalf("top=true queue = %q", got)
 	}
 }
@@ -396,11 +396,11 @@ func TestMockPMHandlesHighPriorityAndMoveAhead(t *testing.T) {
 
 	// C2 via Mock: "把 T-5 提前" moves T-5 to position 1 and replies with the new order.
 	say(t, st, a, "pm:demo", "把 T-5 提前", "")
-	if got := strings.Join(queueIDs(t, st, "demo"), " "); got != "T-5 T-4 T-3 T-2 T-1" {
+	if got := strings.Join(queueIDs(t, st, "demo"), " "); got != "T-5 T-1 T-2 T-3 T-4" {
 		t.Fatalf("Mock C2 queue = %q", got)
 	}
 	reply := last(st, "pm:demo")["text"].(string)
-	if !strings.Contains(reply, "T-5") || !strings.Contains(reply, "T-5 → T-4") {
+	if !strings.Contains(reply, "T-5") || !strings.Contains(reply, "T-5 → T-1") {
 		t.Fatalf("Mock C2 reply should include new order, got %q", reply)
 	}
 
@@ -410,8 +410,8 @@ func TestMockPMHandlesHighPriorityAndMoveAhead(t *testing.T) {
 	if err != nil || t6.Priority != "high" {
 		t.Fatalf("Mock C1 T-6 = %+v (err=%v)", t6, err)
 	}
-	if got := queueIDs(t, st, "demo")[0]; got != "T-6" {
-		t.Fatalf("Mock C1 high-priority task should enter first, queue = %v", queueIDs(t, st, "demo"))
+	if got := queueIDs(t, st, "demo"); got[0] != "T-5" || got[1] != "T-6" {
+		t.Fatalf("Mock C1 high-priority task should follow the manual slot, queue = %v", queueIDs(t, st, "demo"))
 	}
 }
 

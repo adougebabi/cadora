@@ -49,15 +49,5 @@ func taskMaxRunsFor(st model.ProjectSettings, size string) int {
 	return TaskMaxRunsBySize[size]
 }
 
-// Which queued run a space takes first: a merge (takes seconds and unblocks overlapping work), then a
-// verification, then a rework (a dev/design run on a task that was sent back), then new dev/design work.
-// Within one class the project queue order (tasks.queue_pos, set by T-18) decides. runClassCol is that
-// class as a SQL expression over runs r JOIN tasks t; a task that was sent back carries its failure
-// report in last_report.
-const runClassCol = `CASE
-		WHEN r.kind='integrate' THEN 0
-		WHEN r.kind IN ('verify','sync') THEN 1
-		WHEN r.kind='resolve' OR (r.kind IN ('dev','design','investigate') AND t.last_report<>'') THEN 2
-		ELSE 3 END`
-
-const dispatchOrder = runClassCol + `, t.queue_pos, r.created, r.id`
+// The same project order drives the board, live ranks and actual dispatch.
+const dispatchOrder = `t.queue_pos, r.created, r.id`

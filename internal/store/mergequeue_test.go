@@ -178,8 +178,8 @@ func TestNonMergingTasksDoNotHoldMergeLock(t *testing.T) {
 		t.Fatalf("C waiting while B merges = %q", got.Waiting)
 	}
 	// Start verTask's verify run and A's conflict repair dev run on the remaining slots — neither is blocked by B's merge lock.
-	verRun := next(t, s, sp, "verify", verTask.ID)
 	repairA := next(t, s, sp, "dev", a.ID)
+	verRun := next(t, s, sp, "verify", verTask.ID)
 	// C3: once B finishes merging, the lock releases immediately for C even though A is still developing its conflict fix,
 	// devTask is still developing, and verTask is still verifying.
 	s.FinishRun(sp, inB.RunID, store.RunResult{Outcome: "succeeded", Merged: true, MergeSHA: "b"})
@@ -238,9 +238,9 @@ func TestSerialMergeLockAndImmediateRelease(t *testing.T) {
 	}
 	// A hits a conflict: lock releases immediately for B (A goes to conflict repair and does not block B).
 	s.FinishRun(sp, inA.RunID, store.RunResult{Outcome: "failed", Conflict: true, ConflictFiles: []string{"a.ts"}})
+	repairA := next(t, s, sp, "dev", a.ID)
 	inB := next(t, s, sp, "integrate", b.ID)
 	// C still cannot start while B holds the lock.
-	repairA := next(t, s, sp, "dev", a.ID)
 	if r, _ := s.NextRun(sp); r != nil {
 		t.Fatalf("C started while B was merging: %+v", r)
 	}

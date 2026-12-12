@@ -158,3 +158,34 @@ func TestSkipDesignDisabledOnceDeveloping(t *testing.T) {
 		}
 	}
 }
+
+// T-165 C3/C4: a pinned development task cannot bypass its design.
+func TestQueueDesignDependency(t *testing.T) {
+	s, sp := schedSetup(t)
+	dev, design := designTask(t, s, "看板", "需要原型")
+	queue, err := s.MoveTask(dev, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(queue) != 2 || queue[0].ID != design || queue[1].ID != dev {
+		t.Fatalf("sections: %+v", queue)
+	}
+	for _, entry := range queue {
+		if entry.ID == dev && (entry.QueueRank != 0 || entry.QueueWait != "dependency" || !strings.Contains(entry.Waiting, design)) {
+			t.Fatalf("waiting: %+v", entry)
+		}
+		if entry.ID == design && (entry.QueueRank != 1 || entry.QueueReason != "中优先级 · 设计先行") {
+			t.Fatalf("design: %+v", entry)
+		}
+	}
+	run, err := s.NextRun(sp)
+	if err != nil || run == nil || run.TaskID != design {
+		t.Fatalf("first run: %+v %v", run, err)
+	}
+	s.testExec(t, "UPDATE runs SET state='succeeded' WHERE task_id=?", design)
+	s.testExec(t, "UPDATE tasks SET state='done' WHERE id=?", design)
+	ready, err := s.Task(dev)
+	if err != nil || ready.QueueWait != "" || ready.QueueRank != 1 || ready.QueueReason != "手动调整顺序" {
+		t.Fatalf("ready: %+v %v", ready, err)
+	}
+}

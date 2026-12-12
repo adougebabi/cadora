@@ -38,7 +38,7 @@ func TestDispatchParentLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := children[0].ParentID
-	if id != "T-1" || children[1].ParentID != id || children[0].QueuePos != 2 || children[1].QueuePos != 1 {
+	if id != "T-1" || children[1].ParentID != id || children[0].QueuePos != 1 || children[1].QueuePos != 2 {
 		t.Fatalf("batch: %+v", children)
 	}
 	parent, err := s.Task(id)
@@ -57,7 +57,7 @@ func TestDispatchParentLifecycle(t *testing.T) {
 	if _, err := s.TaskAction(id, "retry"); err == nil {
 		t.Fatal("retried a container")
 	}
-	for i := 1; i >= 0; i-- {
+	for i := range children {
 		ver := devToVerify(t, s, sp, children[i].ID)
 		if err := s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "succeeded", NoRecipe: true}); err != nil {
 			t.Fatal(err)
@@ -70,7 +70,7 @@ func TestDispatchParentLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		got, err := s.Task(id)
-		if err != nil || (got.State == "done") != (i == 0) {
+		if err != nil || (got.State == "done") != (i == len(children)-1) {
 			t.Fatalf("after child %d: %+v %v", i, got, err)
 		}
 	}
@@ -193,12 +193,12 @@ func TestContainerDoneWhenAllMerged(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := kids[0].ParentID
-	mergeChild(t, s, sp, kids[1].ID)
+	mergeChild(t, s, sp, kids[0].ID)
 	if got := state(t, s, id); got.State != "triage" {
 		t.Fatalf("one of two merged: %s", got.State)
 	}
 	noOpenDecision(t, s, id)
-	mergeChild(t, s, sp, kids[0].ID)
+	mergeChild(t, s, sp, kids[1].ID)
 	if got := state(t, s, id); got.State != "done" {
 		t.Fatalf("all merged: %s", got.State)
 	}
@@ -274,8 +274,8 @@ func TestContainerSkipLeavesChildren(t *testing.T) {
 			t.Fatalf("%s changed: %s", k.ID, got.State)
 		}
 	}
-	mergeChild(t, s, sp, kids[1].ID)
 	mergeChild(t, s, sp, kids[0].ID)
+	mergeChild(t, s, sp, kids[1].ID)
 	if got := state(t, s, id); got.State != "canceled" {
 		t.Fatalf("a closed container stays closed: %s", got.State)
 	}

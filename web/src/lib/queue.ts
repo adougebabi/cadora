@@ -27,7 +27,9 @@ export function queueReason(task: Task) {
 }
 
 export function queueText(task: Task) {
-  return [queueLabel(task), queueReason(task)].filter(Boolean).join('，')
+  if (task.queueWait) return ['等待中', task.waiting || task.parkedReason].filter(Boolean).join(' · ')
+  const position = [queueLabel(task), task.queueReason].filter(Boolean).join(' · ')
+  return [position, queueReason(task)].filter(Boolean).join('，')
 }
 
 export function isOpenTask(task: Pick<Task, 'state'>): boolean {
@@ -156,8 +158,8 @@ export function computeMovePayload(
   visibleLane = laneTasks(allTasks, laneKey),
 ): { top?: boolean; position?: number } {
   if (targetLaneIndex <= 0) return { top: true }
-  const openOthers = allTasks.filter((t) => isOpenTask(t) && t.id !== taskId).sort(sortByQueue)
-  const laneOthers = visibleLane.filter((t) => t.id !== taskId)
+  const openOthers = allTasks.filter((t) => isOpenTask(t) && t.kind !== 'parent' && t.id !== taskId).sort(sortByQueue)
+  const laneOthers = visibleLane.filter((t) => !t.queueWait && t.kind !== 'parent' && t.id !== taskId)
   if (laneOthers.length === 0) return { top: true }
 
   if (targetLaneIndex < laneOthers.length) {
@@ -178,20 +180,22 @@ export function applyMoveToTasks(
   input: { position?: number; top?: boolean },
 ): Task[] {
   const moving = tasks.find((t) => t.id === taskId)
-  if (!moving || !isOpenTask(moving)) return [...tasks]
+  if (!moving || moving.kind === 'parent' || !isOpenTask(moving)) return [...tasks]
 
-  const openOthers = tasks.filter((t) => isOpenTask(t) && t.id !== taskId).sort(sortByQueue)
+  const openOthers = tasks.filter((t) => isOpenTask(t) && t.kind !== 'parent' && t.id !== taskId).sort(sortByQueue)
   const to = input.top ? 1 : Math.max(1, Math.floor(input.position ?? 1))
   const insertIdx = Math.min(to - 1, openOthers.length)
   const nextOpen = [...openOthers.slice(0, insertIdx), moving, ...openOthers.slice(insertIdx)]
-  const posById = new Map<string, number>()
-  nextOpen.forEach((t, i) => posById.set(t.id, i + 1))
-
-  return tasks.map((t) => {
-    const pos = posById.get(t.id)
-    if (pos === undefined) return t
-    return t.queuePos === pos ? t : { ...t, queuePos: pos }
+  let rank = 0
+  const updates = new Map<string, Task>()
+  nextOpen.forEach((t, i) => {
+    const queueRank = t.queueRank && !t.queueWait ? ++rank : undefined
+    const queueReason = t.id === taskId && queueRank ? '手动调整顺序' : t.queueReason
+    if (t.queuePos !== i + 1 || t.queueRank !== queueRank || t.queueReason !== queueReason) {
+      updates.set(t.id, { ...t, queuePos: i + 1, queueRank, queueReason })
+    }
   })
+  return tasks.map(t => updates.get(t.id) ?? t)
 }
 
 /** Computes the 0-based target slot index from card vertical centers and pointer Y relative to list top. */
@@ -207,9 +211,9 @@ export function mergeQueuePositions(tasks: readonly Task[], queue: readonly Queu
   return tasks.map(t => {
     const entry = entries.get(t.id)
     if (!entry) return t
-    const { queuePos, queueRank, waiting } = entry
-    if (t.queuePos === queuePos && t.queueRank === queueRank && t.waiting === waiting) return t
-    return { ...t, queuePos, queueRank, waiting }
+    const { queuePos, queueRank, queueReason, queueWait, waiting } = entry
+    if (t.queuePos === queuePos && t.queueRank === queueRank && t.waiting === waiting && t.queueReason === queueReason && t.queueWait === queueWait) return t
+    return { ...t, queuePos, queueRank, queueReason, queueWait, waiting }
   })
 }
 

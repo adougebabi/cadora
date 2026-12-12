@@ -98,18 +98,18 @@ func TestQueueOverHTTP(t *testing.T) {
 	}
 	t.Logf("C4 T-2 detail   → priority=%v size=%v queuePos=%v", got["priority"], got["size"], got["queuePos"])
 
-	// C2: a new task enters in front of its own priority; the rest keep their order.
+	// C2: creation order within a priority.
 	create(`{"title":"c","bot":"demo-dev-1","priority":"high"}`)
 	create(`{"title":"d","bot":"demo-dev-1","priority":"medium"}`)
 	create(`{"title":"e","bot":"demo-dev-1","priority":"low"}`)
-	if q := queue(); q != "T-3(h) T-4(m) T-2(m) T-5(l) T-1(l)" {
+	if q := queue(); q != "T-3(h) T-2(m) T-4(m) T-1(l) T-5(l)" {
 		t.Fatalf("C2: %s", q)
 	}
 	t.Logf("C2 after 5 new  → %s", queue())
 
 	// C3: move to place k returns the whole queue; reading it again agrees.
 	code, _, moved := c.do("POST", "/api/v1/tasks/T-1/move", `{"position":2}`)
-	if code != 200 || ids(moved) != "T-3(h) T-1(l) T-4(m) T-2(m) T-5(l)" {
+	if code != 200 || ids(moved) != "T-3(h) T-1(l) T-2(m) T-4(m) T-5(l)" {
 		t.Fatalf("C3 move: %d %s", code, ids(moved))
 	}
 	if q := queue(); q != ids(moved) {
@@ -117,11 +117,11 @@ func TestQueueOverHTTP(t *testing.T) {
 	}
 	t.Logf("C3 T-1 → 2      → %s", queue())
 	code, _, moved = c.do("POST", "/api/v1/tasks/T-5/move", `{"top":true}`)
-	if code != 200 || ids(moved) != "T-5(l) T-3(h) T-1(l) T-4(m) T-2(m)" {
+	if code != 200 || ids(moved) != "T-5(l) T-3(h) T-1(l) T-2(m) T-4(m)" {
 		t.Fatalf("C3 top: %d %s", code, ids(moved))
 	}
 	t.Logf("C3 T-5 → top    → %s", queue())
-	if _, got, _ = c.do("GET", "/api/v1/tasks/T-4", ""); got["queuePos"] != 4.0 {
+	if _, got, _ = c.do("GET", "/api/v1/tasks/T-4", ""); got["queuePos"] != 5.0 {
 		t.Fatalf("C3 detail position: %v", got["queuePos"])
 	}
 
@@ -130,7 +130,7 @@ func TestQueueOverHTTP(t *testing.T) {
 	if code, _, _ := c.do("PATCH", "/api/v1/tasks/T-1", `{"priority":"high"}`); code != 200 {
 		t.Fatalf("patch: %d", code)
 	}
-	if q := queue(); q != "T-5(l) T-6(h) T-3(h) T-1(h) T-4(m) T-2(m)" {
+	if q := queue(); q != "T-5(l) T-3(h) T-1(h) T-6(h) T-2(m) T-4(m)" {
 		t.Fatalf("manual order changed: %s", q)
 	}
 	t.Logf("new high + T-1 prio→high → %s", queue())
