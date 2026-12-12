@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams, useRouterState } from '@tanstack/react-router'
 import { Group, Panel, Separator } from 'react-resizable-panels'
-import { Boxes, ChevronDown, ChevronRight, CircleAlert, Crown, PanelLeft, Plus, Search, SlidersHorizontal, Zap, Inbox, MessageCircle, Server, Settings, TriangleAlert } from 'lucide-react'
+import { Boxes, ChevronDown, ChevronRight, CircleAlert, PanelLeft, Plus, Search, SlidersHorizontal, Zap, Inbox, MessageCircle, Server, Settings, TriangleAlert } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Pill, EmptyState, ListSkeleton, ErrorState, TimeAgo } from '@/components/common'
@@ -11,7 +11,7 @@ import { useMe, useAllBots, useConversations, useProjects } from '@/lib/queries'
 import { OverviewContext, useOverview } from '@/lib/overview'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Input } from '@/components/ui/input'
-import { BotMark } from '@/components/bot/mark'
+import { BotAvatar, InboxAvatar, MemberAvatar, TeamAvatar } from '@/components/bot/avatar'
 import { useIsDesktop } from '@/lib/use-desktop'
 
 const tabs = [
@@ -159,7 +159,7 @@ export function ConversationList({ onToggle }: { onToggle?: () => void }) {
       </div>
       <nav className="rail-side-scroll">
         <Link to="/inbox" className="rail-inbox">
-          <Inbox aria-hidden />
+          <InboxAvatar size={24} />
           <span className="rail-inbox-label"><strong>公共收件箱 <span>(Shared Inbox)</span></strong><small>跨项目待办、验收、异常通知</small></span>
           {!!inbox?.pending && <Pill tone="warning" className="rail-notice tabular-nums">{inbox.pending} 项待处理</Pill>}
         </Link>
@@ -171,6 +171,7 @@ export function ConversationList({ onToggle }: { onToggle?: () => void }) {
           {projects.length === 0 && <EmptyState title="没有匹配的项目" detail="换个关键词或新建项目" />}
           {projects.map((project, index) => {
             const expanded = Boolean(query) || (expandedById[project.id] ?? (index < 2 || path.startsWith(`/p/${project.id}/`)))
+            const pm = project.team.find(b => b.role === 'pm')
             const Chevron = expanded ? ChevronDown : ChevronRight
             return (
               <div className="rail-project" key={project.id}>
@@ -183,12 +184,15 @@ export function ConversationList({ onToggle }: { onToggle?: () => void }) {
                 </button>
                 {expanded && <>
                   <Link className="rail-nav-row" to="/p/$pid/pm" params={{ pid: project.id }}>
-                    <span className="rail-pm-mark"><BotMark role="pm" /><Crown aria-hidden /></span>
-                    <span className="rail-row-text"><strong>{project.team.find(b => b.role === 'pm')?.name || 'PM Bot'}</strong><small>{project.pm?.preview || '讨论需求与拆解任务'}</small></span>
+                    {pm ? <MemberAvatar bot={pm} size={30} /> : <BotAvatar role="pm" seed={7} shape="squircle" size={30} />}
+                    <span className="rail-row-text"><strong>{pm?.name || 'PM Bot'}</strong><small>{project.pm?.preview || '讨论需求与拆解任务'}</small></span>
                     <span className="rail-row-end">{!!project.pm?.at && <TimeAgo at={project.pm.at} />}{project.blocked > 0 && <Pill tone="destructive" className="rail-notice"><CircleAlert aria-hidden /> {project.blocked} 阻塞</Pill>}</span>
                   </Link>
                   <Link className="rail-nav-row" to="/p/$pid/group" params={{ pid: project.id }}>
-                    <span className="rail-group-mark relative">{project.unread > 0 && <span aria-label={`${project.unread} 条未读`} className="absolute -end-1 -top-1 size-2 rounded-full bg-primary" />}{project.team.slice(0,4).map(b => <BotMark key={b.id} role={b.role} />)}</span>
+                    <span className="relative flex shrink-0">
+                      <TeamAvatar team={project.team} />
+                      {project.unread > 0 && <span aria-label={`${project.unread} 条未读`} className="absolute -end-1 -top-1 size-2 rounded-full bg-primary" />}
+                    </span>
                     <span className="rail-row-text"><strong>{project.name.split(' · ')[0]} · 项目组</strong><small>Swarm 群聊 · {project.team.filter(b => b.status !== 'offline').length} 个智能体在线</small></span>
                     <span className="rail-row-end">
                       {project.blocked > 0 && <Pill tone="destructive" className="rail-notice"><CircleAlert aria-hidden /> {project.blocked} 阻塞</Pill>}

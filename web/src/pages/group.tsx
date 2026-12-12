@@ -1,3 +1,4 @@
+import { TeamAvatar } from '@/components/bot/avatar'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
@@ -61,7 +62,7 @@ export default function GroupPage() {
       <section className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background lg:rounded-t-xl lg:border lg:border-b-0">
         <header className="flex min-h-16 shrink-0 items-center gap-1 border-b bg-toolbar px-2 sm:gap-2 sm:px-5">
           <Button variant="ghost" size="icon-touch" className="lg:hidden" aria-label="项目导航" render={<Link to="/" />}><Menu /></Button>
-          <span className="hidden size-9 shrink-0 place-items-center rounded-md bg-primary/10 text-primary sm:grid"><UsersRound className="size-5" /></span>
+          <span className="hidden size-9 shrink-0 place-items-center rounded-md bg-primary/10 text-primary sm:grid">{team.length ? <TeamAvatar team={team} size={34} /> : <UsersRound className="size-5" />}</span>
           <div className="relative min-w-0 flex-1">
             <h1 className="truncate text-[15px] font-semibold">{name.endsWith('项目') ? name + '组' : t('home.groupTitle', { project: name })}</h1>
             <button className="block max-w-full truncate rounded-sm text-xs text-muted-foreground after:absolute after:inset-x-0 after:-inset-y-1 hover:text-foreground focus-visible:outline-2" onClick={() => openMembers(pid)}>
