@@ -4,6 +4,7 @@ import { Link, useParams, useRouterState } from '@tanstack/react-router'
 import { Group, Panel, Separator } from 'react-resizable-panels'
 import { FolderPlus, Inbox, MessageCircle, Server, Settings, TriangleAlert } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { isMock } from '@/lib/backend'
 import { EmptyState, ListSkeleton, ErrorState, TimeAgo } from '@/components/common'
 import { BotAvatar } from '@/components/bot/avatar'
 import { BotSheet, MemberSheet } from '@/components/bot'
@@ -30,6 +31,11 @@ const tabs = [
   { to: '/spaces', key: 'spaces', icon: Server },
   { to: '/settings', key: 'settings', icon: Settings },
 ] as const
+
+export function PreviewAwareShell({ children }: { children: ReactNode }) {
+  const frameworkPreview = useRouterState({ select: (state) => state.location.pathname === '/t-59' })
+  return isMock && frameworkPreview ? children : <AppShell>{children}</AppShell>
+}
 
 export function AppShell({ children }: { children: ReactNode }) {
   const path = useRouterState({ select: (s) => s.location.pathname })
