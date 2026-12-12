@@ -1,17 +1,34 @@
 import { Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { useIsDesktop } from '@/lib/use-desktop'
+import { TaskDrawer, type TaskOverlayProps } from './drawer'
+
+export function TraceOverlay(props: TaskOverlayProps) {
+  const desktop = useIsDesktop()
+  if (!desktop) return <TaskDrawer {...props} />
+  return (
+    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+      <DialogTrigger render={props.trigger} />
+      <DialogContent className="min-w-0">
+        <DialogTitle>{props.title}</DialogTitle>
+        {props.children}
+      </DialogContent>
+    </Dialog>
+  )
+}
 
 export function TraceButton({ taskId, output, inline }: { taskId: string; output: string; inline?: boolean }) {
   return (
-    <Dialog>
-      <DialogTrigger render={<Button variant="outline" className="min-h-8 bg-transparent text-xs dark:bg-transparent [@media(pointer:coarse)]:min-h-11" />}>
-        {inline && <Search />}查看 Trace{inline && ' 日志'}
-      </DialogTrigger>
-      <DialogContent>
-        <DialogTitle>{taskId} · Trace 日志</DialogTitle>
-        <pre className="max-h-[60dvh] overflow-y-auto rounded-lg bg-background p-3 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{output}</pre>
-      </DialogContent>
-    </Dialog>
+    <TraceOverlay
+      title={`${taskId} · Trace 日志`}
+      trigger={
+        <Button type="button" variant="outline" className="min-h-8 bg-transparent text-xs dark:bg-transparent [@media(pointer:coarse)]:min-h-11">
+          {inline && <Search />}查看 Trace{inline && ' 日志'}
+        </Button>
+      }
+    >
+      <pre className="max-h-[60dvh] overflow-y-auto overscroll-contain rounded-lg bg-background p-3 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{output}</pre>
+    </TraceOverlay>
   )
 }
