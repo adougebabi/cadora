@@ -1,0 +1,554 @@
+From 1f3cb62a3d0650e168b3a68a8a4698aa667d1317 Mon Sep 17 00:00:00 2001
+From: Cadora bot <cadora-bot@localhost>
+Date: Sat, 12 Dec 2026 11:50:27 +0000
+Subject: [PATCH] =?UTF-8?q?T-134:=20=E5=88=86=E5=8C=85=E5=A4=B1=E8=B4=A5?=
+ =?UTF-8?q?=E6=97=B6=E6=8E=A2=E6=B5=8B=E5=85=A5=E5=8F=A3=E5=B9=B6=E6=8C=89?=
+ =?UTF-8?q?=E7=89=88=E6=9C=AC=E9=99=90=E6=AC=A1=E5=88=B7=E6=96=B0=EF=BC=8C?=
+ =?UTF-8?q?=E6=81=A2=E5=A4=8D=E8=8D=89=E7=A8=BF=E5=B9=B6=E5=8C=BA=E5=88=86?=
+ =?UTF-8?q?=E9=9D=99=E6=80=81=E7=BC=93=E5=AD=98?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ internal/api/api.go                  |  17 +++-
+ internal/api/ui_cache_test.go        |  38 ++++++++
+ web/e2e/t134-recovery.test.mjs       | 136 +++++++++++++++++++++++++++
+ web/src/components/design/card.tsx   |   3 +-
+ web/src/components/task/new-task.tsx |   5 +-
+ web/src/lib/chunk-recovery.ts        |  95 +++++++++++++++++++
+ web/src/main.tsx                     |   8 ++
+ web/src/pages/knowledge.tsx          |  10 +-
+ web/src/pages/proto.tsx              |   3 +-
+ web/src/router.tsx                   |  19 +++-
+ web/src/store/reload-drafts.ts       |  33 +++++++
+ web/src/store/ui.ts                  |   6 ++
+ 12 files changed, 362 insertions(+), 11 deletions(-)
+ create mode 100644 internal/api/ui_cache_test.go
+ create mode 100644 web/e2e/t134-recovery.test.mjs
+ create mode 100644 web/src/lib/chunk-recovery.ts
+ create mode 100644 web/src/store/reload-drafts.ts
+
+diff --git a/internal/api/api.go b/internal/api/api.go
+index ea3d62b5..2a468ce4 100644
+--- a/internal/api/api.go
++++ b/internal/api/api.go
+@@ -354,7 +354,22 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
+ 	s.installRoutes(mux)
+ 	if ui != nil {
+ 		mime.AddExtensionType(".webmanifest", "application/manifest+json")
+-		mux.Handle("/", http.FileServerFS(ui))
++		files := http.FileServerFS(ui)
++		hashed := regexp.MustCompile(`^/assets/[^/]+-[a-zA-Z0-9_-]{8}\.[a-zA-Z0-9]+$`)
++		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
++			switch {
++			case r.URL.Path == "/" || r.URL.Path == "/index.html":
++				w.Header().Set("Cache-Control", "no-cache")
++				// FileServer redirects index.html to ./; serve the probe directly.
++				r = r.Clone(r.Context())
++				r.URL.Path = "/"
++			case hashed.MatchString(r.URL.Path):
++				if _, err := fs.Stat(ui, r.URL.Path[1:]); err == nil {
++					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
++				}
++			}
++			files.ServeHTTP(w, r)
++		})
+ 	}
+ 	return secureHeaders(mux)
+ }
+diff --git a/internal/api/ui_cache_test.go b/internal/api/ui_cache_test.go
+new file mode 100644
+index 00000000..220ad516
+--- /dev/null
++++ b/internal/api/ui_cache_test.go
+@@ -0,0 +1,38 @@
++package api
++
++import (
++	"net/http/httptest"
++	"testing"
++	"testing/fstest"
++)
++
++func TestWebUICache(t *testing.T) {
++	ui := fstest.MapFS{
++		"index.html":                {Data: []byte("app")},
++		"assets/index-Ab1_2-cD.js":  {},
++		"assets/index-12345678.css": {},
++		"assets/plain.js":           {},
++		"sw.js":                     {},
++	}
++	handler := (&Server{}).Handler(ui)
++	const year = "public, max-age=31536000, immutable"
++	for _, tc := range []struct {
++		path   string
++		status int
++		cache  string
++	}{
++		{"/", 200, "no-cache"},
++		{"/index.html", 200, "no-cache"},
++		{"/assets/index-Ab1_2-cD.js", 200, year},
++		{"/assets/index-12345678.css", 200, year},
++		{"/assets/plain.js", 200, ""},
++		{"/sw.js", 200, ""},
++		{"/assets/old-12345678.js", 404, ""},
++	} {
++		w := httptest.NewRecorder()
++		handler.ServeHTTP(w, httptest.NewRequest("GET", tc.path, nil))
++		if got := w.Header().Get("Cache-Control"); w.Code != tc.status || got != tc.cache {
++			t.Errorf("%s: got %d %q, want %d %q", tc.path, w.Code, got, tc.status, tc.cache)
++		}
++	}
++}
+diff --git a/web/e2e/t134-recovery.test.mjs b/web/e2e/t134-recovery.test.mjs
+new file mode 100644
+index 00000000..8f59059f
+--- /dev/null
++++ b/web/e2e/t134-recovery.test.mjs
+@@ -0,0 +1,136 @@
++// From web/: node --test e2e/t134-recovery.test.mjs
++import assert from 'node:assert/strict'
++import { registerHooks } from 'node:module'
++import test from 'node:test'
++
++const storage = new Map()
++globalThis.sessionStorage = {
++  getItem: key => storage.get(key) ?? null,
++  setItem: (key, value) => storage.set(key, value),
++  removeItem: key => storage.delete(key),
++}
++globalThis.DOMParser = class {
++  parseFromString(src) {
++    return { querySelector: () => src ? { getAttribute: () => src } : null }
++  }
++}
++
++let generation = 0
++async function boot(t, responses = ['v1.js']) {
++  const recovery = await import(`../src/lib/chunk-recovery.ts?boot=${++generation}`)
++  const log = []
++  globalThis.window = new EventTarget()
++  globalThis.location = { reload: () => log.push('reload') }
++  navigator.onLine = true
++  globalThis.fetch = async (url, options) => {
++    log.push([url, options.cache])
++    const response = responses.shift()
++    if (response instanceof Error) throw response
++    return { ok: typeof response === 'string', text: async () => response }
++  }
++  t.mock.method(globalThis, 'setTimeout', (callback, delay) => {
++    log.push(delay)
++    if (log.length < 30) queueMicrotask(callback)
++  })
++  recovery.installChunkRecovery(() => log.push('snapshot'))
++  return { ...recovery, log }
++}
++
++const dispatch = (type, props) => window.dispatchEvent(Object.assign(new Event(type), props))
++const settle = () => new Promise(resolve => setImmediate(resolve))
++const probe = ['./index.html', 'no-cache']
++const missing = () => Promise.reject(new TypeError('Failed to fetch dynamically imported module: /old.js'))
++
++test('Vite, global error and route share one probe loop, even across gateway failures', async t => {
++  storage.clear()
++  const { loadRoute, log } = await boot(t, [502, 504, new TypeError('fetch failed'), '', 'v2.js'])
++  dispatch('vite:preloadError', { payload: new Error('CSS preload failed') })
++  dispatch('error', { error: new Error('ChunkLoadError') })
++  void loadRoute(missing)
++  await settle()
++  assert.deepEqual(log, [probe, 500, probe, 1000, probe, 2000, probe, 4000, probe, 'snapshot', 'reload'])
++
++  const next = await boot(t, ['v2.js', 'v3.js'])
++  await assert.rejects(next.loadRoute(missing), next.ChunkError)
++  assert.deepEqual(next.log, [probe])
++  dispatch('unhandledrejection', { reason: Object.assign(new Error('missing'), { name: 'ChunkLoadError' }) })
++  await settle()
++  assert.deepEqual(next.log, [probe, probe, 'snapshot', 'reload'])
++
++  const previous = await boot(t, ['v2.js'])
++  await assert.rejects(previous.loadRoute(missing), previous.ChunkError)
++  assert.deepEqual(previous.log, [probe])
++})
++
++test('route catch works without Vite and the guard expires', async t => {
++  storage.clear()
++  const now = Date.now()
++  t.mock.method(Date, 'now', () => now)
++  const first = await boot(t)
++  void first.loadRoute(missing)
++  await settle()
++  assert.deepEqual(first.log, [probe, 'snapshot', 'reload'])
++  Date.now.mock.mockImplementation(() => now + 61000)
++  const second = await boot(t)
++  dispatch('vite:preloadError', {})
++  await settle()
++  assert.deepEqual(second.log, first.log)
++})
++
++test('blocked session storage leaves the route with a Chinese error and no reload', async t => {
++  storage.clear()
++  const { loadRoute, log } = await boot(t)
++  t.mock.method(sessionStorage, 'setItem', () => { throw new Error('storage unavailable') })
++  await assert.rejects(loadRoute(missing), /页面资源加载失败/)
++  assert.deepEqual(log, [probe])
++})
++
++test('ordinary request failures pass through and offline routes retry import on reconnect', async t => {
++  storage.clear()
++  const { loadRoute, log } = await boot(t)
++  const api = new TypeError('Failed to fetch')
++  dispatch('unhandledrejection', { reason: api })
++  const http = Object.assign(new Error('ChunkLoadError'), { status: 504 })
++  dispatch('error', { error: http })
++  dispatch('vite:preloadError', { payload: http })
++  await assert.rejects(loadRoute(() => Promise.reject(api)), api)
++  navigator.onLine = false
++  dispatch('vite:preloadError', {})
++  const route = loadRoute(() => navigator.onLine ? 'online' : missing(), () => log.push('toast'))
++  await settle()
++  navigator.onLine = true
++  dispatch('online', {})
++  assert.equal(await route, 'online')
++  assert.deepEqual(log, ['toast'])
++})
++
++test('drafts are consumed once, separated by account, conversation and field', async () => {
++  // Resolve the app aliases without starting a dev server or calling the API.
++  const hooks = registerHooks({
++    resolve(id, context, next) {
++      if (id === './backend') return { shortCircuit: true, url: 'data:text/javascript,export const api={imageUrl:id=>id}' }
++      if (id.startsWith('@/')) return next(new URL('../src/' + id.slice(2) + '.ts', import.meta.url).href)
++      if (id.startsWith('./') && !id.endsWith('.ts') && context.parentURL.includes('/src/')) return next(id + '.ts')
++      return next(id)
++    },
++  })
++  const { saveReloadDrafts, restoreReloadDrafts } = await import('../src/store/reload-drafts.ts')
++  const { useUi } = await import('../src/store/ui.ts')
++  const { useAttachments } = await import('../src/store/attachments.ts')
++  hooks.deregister()
++  storage.clear()
++  const drafts = { 'pm:a': '私聊', 'group:a': '群聊', 'new-task:a:brief': '任务说明' }
++  useUi.setState({ drafts })
++  useAttachments.setState({ byConv: { 'pm:a': [{ image: { id: 'img' }, previewUrl: 'blob:local' }] } })
++  saveReloadDrafts('Alex')
++  useUi.setState({ drafts: {} })
++  useAttachments.setState({ byConv: {} })
++  restoreReloadDrafts('Alex')
++  assert.deepEqual(useUi.getState().drafts, drafts)
++  assert.equal(useAttachments.getState().byConv['pm:a'][0].previewUrl, 'img')
++  assert.equal(storage.size, 0)
++  saveReloadDrafts('Alex')
++  useUi.setState({ drafts: {} })
++  restoreReloadDrafts('Ben')
++  assert.deepEqual(useUi.getState().drafts, {})
++})
+diff --git a/web/src/components/design/card.tsx b/web/src/components/design/card.tsx
+index 9f968246..2781d7f4 100644
+--- a/web/src/components/design/card.tsx
++++ b/web/src/components/design/card.tsx
+@@ -1,3 +1,4 @@
++import { useDraft } from '@/store/ui'
+ import { useEffect, useId, useState, type ReactNode } from 'react'
+ import { useTranslation } from 'react-i18next'
+ import { toast } from 'sonner'
+@@ -409,7 +410,7 @@ export function FeedbackSheet({
+   const fieldId = useId()
+   const hintId = useId()
+   const errorId = useId()
+-  const [text, setText] = useState('')
++  const [text, setText] = useDraft(`feedback:${taskId}`)
+   const [touched, setTouched] = useState(false)
+   const [submitError, setSubmitError] = useState<string | null>(null)
+ 
+diff --git a/web/src/components/task/new-task.tsx b/web/src/components/task/new-task.tsx
+index f6831a5e..06d73c41 100644
+--- a/web/src/components/task/new-task.tsx
++++ b/web/src/components/task/new-task.tsx
+@@ -1,3 +1,4 @@
++import { useDraft } from '@/store/ui'
+ import { useState } from 'react'
+ import { useTranslation } from 'react-i18next'
+ import { toast } from 'sonner'
+@@ -14,8 +15,8 @@ export function NewTaskButton({ projectId, bots }: { projectId: string; bots: Bo
+   const { t } = useTranslation()
+   const [open, setOpen] = useState(false)
+   const devs = bots.filter((b) => b.role === 'dev' && b.engineKey)
+-  const [title, setTitle] = useState('')
+-  const [brief, setBrief] = useState('')
++  const [title, setTitle] = useDraft(`new-task:${projectId}:title`)
++  const [brief, setBrief] = useDraft(`new-task:${projectId}:brief`)
+   const [bot, setBot] = useState<string>('')
+   const create = useCreateTask(projectId)
+   // '' (the default) hands the task to the bot pool.
+diff --git a/web/src/lib/chunk-recovery.ts b/web/src/lib/chunk-recovery.ts
+new file mode 100644
+index 00000000..55eec814
+--- /dev/null
++++ b/web/src/lib/chunk-recovery.ts
+@@ -0,0 +1,95 @@
++// Vite emits preloadError before rejecting the same import. Keep the rejection
++// intact so a failed recovery can reach the route's error boundary.
++const preloadErrors = new WeakSet<object>()
++const marker = 'cadora:chunk-reload'
++const cooldown = 60_000
++let pending: Promise<void> | undefined
++let saveDrafts: () => void
++
++export class ChunkError extends Error {
++  constructor(cause: unknown) {
++    // TanStack would otherwise reload immediately for the original message.
++    super('页面资源加载失败', { cause })
++  }
++}
++
++function isRequestError(error: unknown) {
++  return error instanceof Error && 'status' in error && typeof error.status === 'number'
++}
++
++function isChunkError(error: unknown) {
++  if (isRequestError(error)) return false
++  if (error && typeof error === 'object' && preloadErrors.has(error)) return true
++  const message = error instanceof Error ? error.message : String(error)
++  return (error instanceof Error && error.name === 'ChunkLoadError') ||
++    /^(ChunkLoadError\b|Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed)/i.test(message)
++}
++
++async function reloadWhenReady(manual: boolean) {
++  for (let delay = 500; navigator.onLine; delay = Math.min(delay * 2, 8000)) {
++    let version: string | null = null
++    try {
++      const res = await fetch('./index.html', { cache: 'no-cache', signal: AbortSignal.timeout(8000) })
++      if (res.ok) {
++        const html = new DOMParser().parseFromString(await res.text(), 'text/html')
++        // Use the target build's hashed entry. The old page and its replacement
++        // must share one guard even when their own entry URLs differ.
++        version = html.querySelector('script[type="module"][src]')?.getAttribute('src') ?? null
++      }
++    } catch {
++      // A restarting container can close the connection before sending headers.
++    }
++    if (version && navigator.onLine) {
++      try {
++        const now = Date.now()
++        const attempts: Record<string, number> = JSON.parse(sessionStorage.getItem(marker) ?? '{}')
++        for (const [src, at] of Object.entries(attempts)) {
++          if (now - at >= cooldown || at > now) delete attempts[src]
++        }
++        if (!manual && Object.hasOwn(attempts, version)) return
++        sessionStorage.setItem(marker, JSON.stringify({ ...attempts, [version]: now }))
++        saveDrafts()
++      } catch {
++        // Without a durable guard an automatic reload could loop forever.
++        if (!manual) return
++      }
++      location.reload()
++      return new Promise<void>(() => {})
++    }
++    await new Promise((resolve) => setTimeout(resolve, delay))
++  }
++}
++
++export function recoverChunk(manual = false) {
++  return pending ??= reloadWhenReady(manual).finally(() => { pending = undefined })
++}
++
++export function installChunkRecovery(snapshot: () => void) {
++  saveDrafts = snapshot
++  window.addEventListener('vite:preloadError', (event) => {
++    const error = event.payload
++    if (isRequestError(error)) return
++    if (error && typeof error === 'object') preloadErrors.add(error)
++    if (navigator.onLine) void recoverChunk()
++  })
++  const handle = (error: unknown) => {
++    if (navigator.onLine && isChunkError(error)) void recoverChunk()
++  }
++  window.addEventListener('error', (event) => handle(event.error ?? event.message))
++  window.addEventListener('unhandledrejection', (event) => handle(event.reason))
++}
++
++export async function loadRoute<T>(importer: () => Promise<T>, offline: () => void): Promise<T> {
++  try {
++    return await importer()
++  } catch (error) {
++    if (!isChunkError(error)) throw error
++    if (navigator.onLine) await recoverChunk()
++    if (!navigator.onLine) {
++      offline()
++      await new Promise((resolve) => window.addEventListener('online', resolve, { once: true }))
++      return loadRoute(importer, offline)
++    }
++    throw new ChunkError(error)
++  }
++}
+diff --git a/web/src/main.tsx b/web/src/main.tsx
+index 2f8045e8..09af1f6e 100644
+--- a/web/src/main.tsx
++++ b/web/src/main.tsx
+@@ -11,6 +11,9 @@ import { invalidateTopics, useMe } from '@/lib/queries'
+ import { clearSidebarCache } from '@/lib/sidebar-cache'
+ import { setLive } from '@/lib/live'
+ import LoginPage from '@/pages/login'
++import { installChunkRecovery } from '@/lib/chunk-recovery'
++import { restoreReloadDrafts, saveReloadDrafts } from '@/store/reload-drafts'
++import type { Me } from '@/lib/types'
+ import { router } from './router'
+ import './i18n'
+ import './index.css'
+@@ -19,6 +22,9 @@ const queryClient = new QueryClient({
+   defaultOptions: { queries: { retry: false, staleTime: 5_000 } },
+   // A session that expired mid-use sends the person back to the login page.
+   queryCache: new QueryCache({
++    onSuccess: (data, query) => {
++      if (query.queryKey[0] === 'me' && data) restoreReloadDrafts((data as Me).user)
++    },
+     onError: (e) => {
+       if (e instanceof ApiError && e.status === 401) {
+         clearSidebarCache()
+@@ -28,6 +34,8 @@ const queryClient = new QueryClient({
+   }),
+ })
+ 
++installChunkRecovery(() => saveReloadDrafts(queryClient.getQueryData<Me>(['me'])?.user))
++
+ /** Shows the login page until there is a session, then keeps the data live over server-sent events. */
+ function AuthGate({ children }: { children: ReactNode }) {
+   const me = useMe()
+diff --git a/web/src/pages/knowledge.tsx b/web/src/pages/knowledge.tsx
+index c10791b1..ab7cc0d9 100644
+--- a/web/src/pages/knowledge.tsx
++++ b/web/src/pages/knowledge.tsx
+@@ -9,6 +9,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/
+ import { EmptyState, PageHeader, Pill, QueryView, Section, Segmented, TimeAgo } from '@/components/common'
+ import { useKnowledge, useProject, useReviewProposal, useWriteKnowledge } from '@/lib/queries'
+ import type { KnowledgeDoc, KnowledgeGroup, KnowledgeView, Proposal } from '@/lib/types'
++import { useDraft } from '@/store/ui'
+ import { cn } from '@/lib/utils'
+ 
+ // Project knowledge (.cadora/ in the repository): what every bot works by. Proposals wait for the person;
+@@ -279,10 +280,11 @@ const writeKinds: { value: Exclude<KnowledgeGroup, 'direction'> | 'direction'; l
+ 
+ function WriteSheet({ projectId, open, onOpenChange }: { projectId: string; open: boolean; onOpenChange: (v: boolean) => void }) {
+   const write = useWriteKnowledge(projectId)
+-  const [kind, setKind] = useState<KnowledgeGroup>('rule')
+-  const [name, setName] = useState('')
+-  const [title, setTitle] = useState('')
+-  const [body, setBody] = useState('')
++  const [savedKind, setKind] = useDraft(`knowledge:${projectId}:kind`)
++  const kind = writeKinds.find((k) => k.value === savedKind)?.value ?? 'rule'
++  const [name, setName] = useDraft(`knowledge:${projectId}:name`)
++  const [title, setTitle] = useDraft(`knowledge:${projectId}:title`)
++  const [body, setBody] = useDraft(`knowledge:${projectId}:body`)
+   const slugOk = kind === 'direction' || /^[a-z0-9][a-z0-9-]{1,40}$/.test(name)
+   const path = (() => {
+     if (kind === 'direction') return 'direction.md'
+diff --git a/web/src/pages/proto.tsx b/web/src/pages/proto.tsx
+index 3274c3c3..df8a4489 100644
+--- a/web/src/pages/proto.tsx
++++ b/web/src/pages/proto.tsx
+@@ -1,3 +1,4 @@
++import { useDraft } from '@/store/ui'
+ import { useState } from 'react'
+ import { useTranslation } from 'react-i18next'
+ import { useParams, useRouter, useSearch } from '@tanstack/react-router'
+@@ -27,7 +28,7 @@ export default function ProtoPage() {
+   const [codeWidth, setCodeWidth] = useState<'375' | 'full'>('full')
+   const [page, setPage] = useState<string>()
+   const [open, setOpen] = useState(false)
+-  const [text, setText] = useState('')
++  const [text, setText] = useDraft(`proto:${protoId}`)
+   const tid = taskId ?? info.data?.taskId
+   const waiting = task.data?.state === 'awaiting_approval' && task.data.prototypeId === protoId
+   const p = info.data
+diff --git a/web/src/router.tsx b/web/src/router.tsx
+index 59a9f4ab..72efa34a 100644
+--- a/web/src/router.tsx
++++ b/web/src/router.tsx
+@@ -1,5 +1,13 @@
+-import { createHashHistory, createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet } from '@tanstack/react-router'
++import { createHashHistory, createRootRoute, createRoute, createRouter, lazyRouteComponent as lazy, ErrorComponent, Outlet } from '@tanstack/react-router'
+ import { AppShell } from '@/components/layout'
++import type { ComponentType } from 'react'
++import { toast } from 'sonner'
++import { ErrorState } from '@/components/common'
++import { ChunkError, loadRoute, recoverChunk } from '@/lib/chunk-recovery'
++
++function lazyRouteComponent(importer: () => Promise<{ default: ComponentType }>) {
++  return lazy(() => loadRoute(importer, () => toast('连接中断，正在重连…', { id: 'route-offline' })))
++}
+ 
+ // Hash history: the demo is served as static files, so deep links must not need server rewrites.
+ const rootRoute = createRootRoute({
+@@ -24,7 +32,14 @@ const protoRoute = createRoute({ getParentRoute: () => rootRoute, path: '/proto/
+ 
+ const routeTree = rootRoute.addChildren([homeRoute, inboxRoute, spacesRoute, settingsRoute, pmRoute, groupRoute, taskRoute, projectSettingsRoute, knowledgeRoute, newProjectRoute, setupRoute, protoRoute])
+ 
+-export const router = createRouter({ routeTree, history: createHashHistory(), defaultPreload: 'intent' })
++export const router = createRouter({
++  routeTree,
++  history: createHashHistory(),
++  defaultPreload: 'intent',
++  defaultErrorComponent: ({ error }) => error instanceof ChunkError
++    ? <ErrorState title={error.message} detail="请稍后刷新页面再试。" retry="刷新页面" onRetry={() => void recoverChunk(true)} />
++    : <ErrorComponent error={error} />,
++})
+ 
+ declare module '@tanstack/react-router' {
+   interface Register {
+diff --git a/web/src/store/reload-drafts.ts b/web/src/store/reload-drafts.ts
+new file mode 100644
+index 00000000..9c6b9204
+--- /dev/null
++++ b/web/src/store/reload-drafts.ts
+@@ -0,0 +1,33 @@
++import { restoreImages } from '@/lib/attach'
++import type { ChatImage } from '@/lib/types'
++import { useAttachments } from './attachments'
++import { useUi } from './ui'
++
++const key = 'cadora:reload-drafts'
++
++export function saveReloadDrafts(user?: string) {
++  if (!user) return
++  const images: Record<string, ChatImage[]> = {}
++  for (const [id, items] of Object.entries(useAttachments.getState().byConv)) {
++    images[id] = items.flatMap((item) => item.image ? [item.image] : [])
++  }
++  sessionStorage.setItem(key, JSON.stringify({ user, drafts: useUi.getState().drafts, images }))
++}
++
++export function restoreReloadDrafts(user: string) {
++  try {
++    const raw = sessionStorage.getItem(key)
++    if (!raw) return
++    sessionStorage.removeItem(key)
++    const saved = JSON.parse(raw)
++    if (saved.user !== user) return
++    for (const [id, text] of Object.entries(saved.drafts)) {
++      if (typeof text === 'string') useUi.getState().setDraft(id, text)
++    }
++    for (const [id, images] of Object.entries(saved.images)) {
++      if (Array.isArray(images)) restoreImages(id, images)
++    }
++  } catch {
++    // Blocked session storage or an invalid snapshot must not prevent startup.
++  }
++}
+diff --git a/web/src/store/ui.ts b/web/src/store/ui.ts
+index e42ed5bd..43b7c918 100644
+--- a/web/src/store/ui.ts
++++ b/web/src/store/ui.ts
+@@ -65,3 +65,9 @@ export function applyTheme(theme: Theme) {
+   }
+   if (bg) meta.content = bg
+ }
++
++// Message forms outside the chat composer share its per-location draft store.
++export function useDraft(id: string) {
++  const text = useUi((state) => state.drafts[id] ?? '')
++  return [text, (value: string) => useUi.getState().setDraft(id, value)] as const
++}
+-- 
+2.43.0
+
