@@ -28,9 +28,10 @@ func commitFile(t *testing.T, dir, name, content, msg string) {
 	gitT(t, dir, "commit", "-q", "-m", msg)
 }
 
-// A branch whose first commit conflicts with the target, fixed by a later commit on top (what a dev bot
-// that cannot rewrite history does), still lands: the rebase would conflict on every try, the squash does not.
-func TestSquashOntoAfterConflictFixedOnTop(t *testing.T) {
+// A branch whose first commit conflicts with the target, fixed by merging the target in (what the dev run
+// now does before the bot starts), still lands: the rebase replays the first commit and conflicts on every
+// try, the squash compares against the merged-in target and does not.
+func TestSquashOntoAfterTargetMergedIn(t *testing.T) {
 	dir := t.TempDir()
 	gitT(t, dir, "init", "-q", "-b", "main")
 	gitT(t, dir, "config", "user.name", "t")
@@ -41,7 +42,11 @@ func TestSquashOntoAfterConflictFixedOnTop(t *testing.T) {
 	gitT(t, dir, "checkout", "-q", "main")
 	commitFile(t, dir, "a.txt", "main\n", "main change")
 	gitT(t, dir, "checkout", "-q", "task")
-	commitFile(t, dir, "a.txt", "main\ntask\n", "resolve on top")
+	if out, err := git(context.Background(), dir, "merge", "-q", "--no-edit", "main"); err == nil {
+		t.Fatalf("expected the merge to conflict: %s", out)
+	}
+	commitFile(t, dir, "a.txt", "main\ntask\n", "resolve the merge")
+	commitFile(t, dir, "b.txt", "more\n", "more task work")
 	gitT(t, dir, "checkout", "-q", "--detach")
 
 	ctx := context.Background()
@@ -60,7 +65,7 @@ func TestSquashOntoAfterConflictFixedOnTop(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(dir, "a.txt")); string(b) != "main\ntask\n" {
 		t.Fatalf("content = %q", b)
 	}
-	if msg := gitT(t, dir, "log", "-1", "--format=%B"); !strings.HasPrefix(msg, "T-1: title") || !strings.Contains(msg, "- resolve on top") {
+	if msg := gitT(t, dir, "log", "-1", "--format=%B"); !strings.HasPrefix(msg, "T-1: title") || !strings.Contains(msg, "- more task work") {
 		t.Fatalf("message = %q", msg)
 	}
 }
