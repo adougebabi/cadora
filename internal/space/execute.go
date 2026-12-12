@@ -130,6 +130,19 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 		return store.RunResult{}
 	}
 
+	conflicts, err := syncTarget(ctx, work, "origin/"+spec.Repo.Target, rep)
+	if err != nil {
+		return failed("合入最新的 %s 失败：%v", spec.Repo.Target, err)
+	}
+	if len(conflicts) > 0 {
+		// Both prompts: a resumed session gets only the resume prompt, a fresh one the brief.
+		cb := conflictBrief(spec.Repo.Target, conflicts)
+		spec.Brief += cb
+		if spec.Engine.ResumePrompt != "" {
+			spec.Engine.ResumePrompt += cb
+		}
+	}
+
 	rep.activity("开工")
 	res, quotaReset, runErr := n.runDev(ctx, eng, spec, work, rep)
 	tokens = res.Usage.TokenUsage
@@ -156,7 +169,13 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 		return store.RunResult{}
 	}
 
-	// Keep whatever the agent left uncommitted, so nothing is lost between runs.
+	if left := unresolved(work, conflicts); len(left) > 0 {
+		git(ctx, work, "merge", "--abort")
+		return failed("合并冲突没有解决完，仍有冲突标记：%s", strings.Join(left, "、"))
+	}
+
+	// Keep whatever the agent left uncommitted, so nothing is lost between runs. With a merge of the
+	// target in progress this commit completes it, so the branch history records the target as merged.
 	rep.activity("提交改动")
 	if dirty, _ := git(ctx, work, "status", "--porcelain"); strings.TrimSpace(dirty) != "" {
 		msg := fmt.Sprintf("%s: %s", spec.TaskID, firstLine(res.Summary, "未提交的改动"))
@@ -305,6 +324,56 @@ func (n *Node) addWorktree(ctx context.Context, cache string, spec store.RunSpec
 		rep.log("新建工作目录 " + spec.RunID)
 	}
 	return work, nil
+}
+
+// syncTarget merges the latest target into a task branch that fell behind it, before the agent starts.
+// The agent's sandbox often cannot write the repository's git metadata, so it cannot rebase or merge
+// itself; done here, the branch history records the target as merged and integrate lands it cleanly.
+// A conflicting merge is left in progress for the agent to resolve; the conflicting files are returned.
+func syncTarget(ctx context.Context, work, target string, rep *reporter) ([]string, error) {
+	if _, err := git(ctx, work, "merge-base", "--is-ancestor", target, "HEAD"); err == nil {
+		return nil, nil
+	}
+	rep.activity("合入最新的 " + strings.TrimPrefix(target, "origin/"))
+	if _, err := git(ctx, work, "merge", "-q", "--no-edit", target); err != nil {
+		files := strings.Fields(gitOr(ctx, work, "diff", "--name-only", "--diff-filter=U"))
+		if len(files) == 0 {
+			git(ctx, work, "merge", "--abort")
+			return nil, err
+		}
+		rep.log("合入时有冲突，交给 bot 解决：" + strings.Join(files, "、"))
+		return files, nil
+	}
+	return nil, nil
+}
+
+func conflictBrief(target string, files []string) string {
+	return fmt.Sprintf(`
+## 先解决合并冲突
+工作区里已经把最新的 %s 合进了任务分支，下面这些文件有冲突标记（<<<<<<< / ======= / >>>>>>>）：
+- %s
+
+直接编辑这些文件解决冲突：保留 %s 上的改动，再把这个任务的改动接上去，删掉所有冲突标记。
+不要自己执行 git rebase、git merge、git reset 或在别处另建副本，结束后执行器会提交，完成这次合并。
+`, target, strings.Join(files, "\n- "), target)
+}
+
+// unresolved returns the files among the given ones that still contain conflict markers.
+func unresolved(work string, files []string) []string {
+	var left []string
+	for _, f := range files {
+		b, err := os.ReadFile(filepath.Join(work, f))
+		if err != nil {
+			continue // deleted: a valid resolution
+		}
+		for _, l := range strings.Split(string(b), "\n") {
+			if strings.HasPrefix(l, "<<<<<<< ") || strings.HasPrefix(l, ">>>>>>> ") {
+				left = append(left, f)
+				break
+			}
+		}
+	}
+	return left
 }
 
 func git(ctx context.Context, dir string, args ...string) (string, error) {
