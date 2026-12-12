@@ -56,7 +56,7 @@ func taskMaxRunsFor(st model.ProjectSettings, size string) int {
 // report in last_report.
 const runClassCol = `CASE
 		WHEN r.kind='integrate' THEN 0
-		WHEN r.kind='verify' THEN 1
+		WHEN r.kind IN ('verify','sync') THEN 1
 		WHEN r.kind='resolve' OR (r.kind IN ('dev','design','investigate') AND t.last_report<>'') THEN 2
 		ELSE 3 END`
 

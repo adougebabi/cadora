@@ -128,6 +128,7 @@ const (
 	FeatureAutoUpdate  = "auto-update" // updates itself from HelloReply.Update
 	FeatureDesignCode  = "design-code" // runs code-mode design on the task branch (RunSpec.DesignMode)
 	FeatureResolve     = "resolve"     // runs the merge queue's conflict resolution (resolve runs) and settles mechanical conflicts by script
+	FeatureSync        = "sync"        // reports target branch heads and runs syncs after a push from outside the flow (sync runs)
 	FeatureInvestigate = "investigate" // runs investigations read-only and returns report.json (design §7.8)
 )
 
@@ -385,6 +386,8 @@ type HelloReply struct {
 	Slots         int               `json:"slots"`
 	ProcessStates map[string]string `json:"processStates,omitempty"`
 	Cleanup       []CleanupItem     `json:"cleanup"`
+	// Targets: projects whose target branch head it should report (see ReportTargetHeads).
+	Targets []TargetWatch `json:"targets,omitempty"`
 }
 
 // Hello marks a space online, updates what it can do, and says what else it should do.
@@ -392,6 +395,7 @@ func (s *Store) Hello(spaceID, version string, det Detected, running []string) (
 	var kill []string
 	var wants []KnowledgeWant
 	var checks []CheckWant
+	var targets []TargetWatch
 	var slots int
 	err := s.write([]string{TopicSpaces}, func(tx *sql.Tx) error {
 		now := s.now()
@@ -408,13 +412,14 @@ func (s *Store) Hello(spaceID, version string, det Detected, running []string) (
 		}
 		wants = knowledgeWants(tx, spaceID, now)
 		checks = checkWants(tx, spaceID, now)
+		targets = targetWatches(tx, spaceID)
 		tx.QueryRow("SELECT slots FROM spaces WHERE id=?", spaceID).Scan(&slots)
 		return syncEngines(tx, spaceID, det, now)
 	})
 	if kill == nil {
 		kill = []string{}
 	}
-	return HelloReply{Kill: kill, Knowledge: wants, Checks: checks, Engines: s.CustomEngines(), Slots: slots}, err
+	return HelloReply{Kill: kill, Knowledge: wants, Checks: checks, Engines: s.CustomEngines(), Slots: slots, Targets: targets}, err
 }
 
 func (s *Store) touchSpace(tx *sql.Tx, spaceID string) error {
@@ -752,6 +757,7 @@ func initialRunKind(taskKind string) string {
 var runTaskStates = map[string]string{
 	"dev": "developing", "design": "designing", "knowledge": "developing", "verify": "verifying", "integrate": "integrating",
 	"resolve":     "integrating", // conflict resolution is part of the merge queue
+	"sync":        "verifying",   // bringing a verified task up to date ends in verifying it again
 	"investigate": "investigating",
 }
 
@@ -764,6 +770,7 @@ const runnableTaskState = `(t.kind<>'design' OR r.kind='design') AND CASE r.kind
 	WHEN 'verify' THEN t.state='verifying'
 	WHEN 'integrate' THEN t.state='integrating'
 	WHEN 'resolve' THEN t.state='integrating'
+	WHEN 'sync' THEN t.state='verifying'
 	ELSE 0 END`
 
 // NextRun hands the first suitable queued run to a space, or returns nil when there is nothing for it.
@@ -870,6 +877,9 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			decodeJSON(c.areas, &fc.Areas)
 			decodeJSON(c.changedFiles, &fc.Files)
 			if ok, _ := flow.Eligible(fc, *sit); !ok {
+				continue
+			}
+			if c.kind == "sync" && !spaceHasFeature(tx, spaceID, FeatureSync) {
 				continue
 			}
 			if c.kind == "resolve" {
@@ -1057,6 +1067,8 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 				text = fmt.Sprintf("我开始把 %s 合并到 %s（在 %s 上）", sp.TaskID, c.target, spaceName)
 			case "resolve":
 				text = fmt.Sprintf("我开始解决 %s 的合并冲突（%s）", sp.TaskID, where)
+			case "sync":
+				text = fmt.Sprintf("我开始把最新的 %s 合进 %s（在 %s 上）", c.target, sp.TaskID, spaceName)
 			case "knowledge":
 				text = fmt.Sprintf("我开始把 %s 的知识写进仓库（在 %s 上）", sp.TaskID, spaceName)
 			case "investigate":
@@ -1574,6 +1586,8 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			return f.finishInvestigation(outcome, r, botID, summary, &after)
 		case "resolve":
 			return f.finishResolve(outcome, r, botName)
+		case "sync":
+			return f.finishSync(outcome, r, summary)
 		case "design":
 			if outcome == "succeeded" && (r.PrototypeArtifact != "" || (r.Branch != "" && r.HeadSHA != "")) {
 				return f.recordPrototype(runID, botID, r)
@@ -1689,8 +1703,16 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			if err != nil {
 				return err
 			}
+			syncing := f.syncing()
+			if syncing {
+				f.endSync()
+			}
 			if !v.Passed {
 				followUp = &explainJob{ProjectID: t.ProjectID, MessageID: card.ID, Report: v.Report}
+				if syncing && !f.repairing() {
+					return f.syncHandBack("有人在任务流程外推送了 "+f.target()+"，同步后检查没有通过。\n"+v.Report,
+						"同步最新的 "+f.target()+" 后检查没通过", firstLineOf(v.Report), nil)
+				}
 				if f.repairing() {
 					return f.repairFailed(v.Report)
 				}
@@ -1732,6 +1754,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				return f.backToDev(summary, "precheck")
 			case r.Merged:
 				markKnowledgeStale(tx, t.ProjectID)
+				rememberHead(tx, t.ProjectID, r.MergeSHA) // the flow's own push, not one from outside
 				endRepair(tx, taskID)
 				tx.Exec("UPDATE tasks SET state='done', parked_reason='', updated=? WHERE id=?", now, taskID)
 				line := chatLine{Text: fmt.Sprintf("我把 %s 合并到 %s 了（%s）", taskID, firstNonEmpty(t.TargetBranch, p.TargetBranch), shortSHA(r.MergeSHA))}

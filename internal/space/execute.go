@@ -86,6 +86,8 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 		return n.writeKnowledge(ctx, spec, rep)
 	case "resolve":
 		return n.resolve(ctx, spec, rep)
+	case "sync":
+		return n.syncBranch(ctx, spec, rep)
 	case "investigate":
 		return n.investigate(ctx, spec, rep)
 	}
