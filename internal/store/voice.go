@@ -2,10 +2,9 @@ package store
 
 import (
 	"database/sql"
-	"fmt"
+
 	"regexp"
 	"strings"
-	"unicode/utf8"
 
 	"cadora/internal/model"
 )
@@ -40,12 +39,6 @@ type chatLine struct {
 
 // MaxLineRunes is the longest reason kept inside the sentence; longer ones go to the detail.
 const MaxLineRunes = 40
-
-// short says whether s fits inside a sentence: one line, at most MaxLineRunes characters.
-func short(s string) bool {
-	s = strings.TrimSpace(s)
-	return s != "" && !strings.Contains(s, "\n") && utf8.RuneCountInString(s) <= MaxLineRunes
-}
 
 // say posts a first-person line in the project's group as author ("bot:<id>", "pm" or "user").
 func say(tx *sql.Tx, now int64, project, author string, l chatLine) error {
@@ -286,17 +279,4 @@ func voice(sp *speakers, m *model.Message) {
 		m.Body["mentions"] = mentionsOf(sp.q, mentionIDs(m.Body))
 	}
 	m.Body["refs"] = refsOf(m.Body)
-}
-
-// stopLine is "I stopped, waiting for you": the reason stays in the sentence when it is short, its
-// head ("合并没有完成") does when it carries a long tail, which goes to the detail.
-func (f *flowTx) stopLine(reason string) chatLine {
-	reason = strings.TrimSpace(reason)
-	if short(reason) {
-		return chatLine{Text: fmt.Sprintf("%s 我先停下了：%s，等你决定怎么处理", f.t.ID, reason)}
-	}
-	if head, _, ok := strings.Cut(reason, "："); ok && short(head) {
-		return chatLine{Text: fmt.Sprintf("%s 我先停下了：%s，等你决定怎么处理", f.t.ID, head), Detail: reason}
-	}
-	return chatLine{Text: f.t.ID + " 我先停下了，等你决定怎么处理", Detail: reason}
 }

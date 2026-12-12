@@ -42,12 +42,14 @@ type Report struct {
 // what to do; the container stays in progress meanwhile (T-138).
 func (s *Store) PendingReports() ([]Report, error) {
 	rows, err := s.db.Query(`SELECT t.id, t.project_id, t.origin_conv, t.origin_msg, t.state, t.kind, t.parent_id, t.reported,
-		COALESCE((SELECT d.id FROM decisions d WHERE d.task_id=t.id AND d.state='open' ORDER BY d.created DESC LIMIT 1), ''),
+		COALESCE((SELECT d.id FROM decisions d WHERE d.task_id=t.id AND d.state='open' AND d.report_key='' ORDER BY d.created DESC LIMIT 1), ''),
 		COALESCE((SELECT p.origin_msg FROM tasks p WHERE p.id=t.parent_id), ''),
 		COALESCE((SELECT p.kind FROM tasks p WHERE p.id=t.parent_id), ''),
 		CASE WHEN t.kind='parent' AND t.state NOT IN ('done','canceled') THEN COALESCE((SELECT group_concat(c.id || '=' || c.state, ',')
 			FROM (SELECT id, state FROM tasks WHERE parent_id=t.id AND state IN ('canceled','parked') ORDER BY id) c), '') ELSE '' END
-		FROM tasks t WHERE t.origin_msg<>'' OR t.kind='parent' ORDER BY t.updated`)
+		FROM tasks t WHERE (t.origin_msg<>'' OR t.kind='parent')
+		AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.project_id=t.project_id AND d.report_key<>'' AND d.report_key='task:'||t.id)
+		ORDER BY t.updated`)
 	if err != nil {
 		return nil, err
 	}

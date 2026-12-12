@@ -193,17 +193,8 @@ func (s *Store) AskDecision(projectID, taskID, question string, opts []model.Opt
 	}
 	var d model.Decision
 	err := s.write([]string{TopicMessages, TopicInbox}, func(tx *sql.Tx) error {
-		id, err := nextFreeID(tx, "decision", "D-", "decisions")
-		if err != nil {
-			return err
-		}
-		now := s.now()
-		d = model.Decision{ID: id, Kind: "pm", ProjectID: projectID, TaskID: taskID, Question: question, Options: opts, State: "open", CreatedAt: now}
-		if _, err := tx.Exec("INSERT INTO decisions(id,project_id,task_id,question,options,state,created,kind) VALUES(?,?,?,?,?,'open',?,'pm')", id, projectID, taskID, question, encodeJSON(opts), now); err != nil {
-			return err
-		}
-		_, err = insertMessage(tx, now, "pm:"+projectID, "pm", "decision", map[string]any{"decisionId": id, "taskId": taskID, "question": question, "options": opts})
-		return err
+		d = model.Decision{Kind: "pm", ProjectID: projectID, TaskID: taskID, Question: question, Options: opts, CreatedAt: s.now()}
+		return insertDecision(tx, &d, "")
 	})
 	return &d, err
 }

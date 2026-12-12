@@ -345,6 +345,11 @@ func (s *Store) TaskActionAs(id, action, by string) (*model.Task, error) {
 				return err
 			}
 		}
+		if t.State == "parked" {
+			if err := f.resolveTaskReport(action); err != nil {
+				return err
+			}
+		}
 		switch action {
 		case "merge":
 			if err := need("awaiting_merge"); err != nil {
@@ -506,7 +511,7 @@ func requeueStep(tx *sql.Tx, now int64, t *model.Task) error {
 }
 
 func closeDecisions(tx *sql.Tx, taskID string) {
-	tx.Exec("UPDATE decisions SET state='answered', choice='superseded' WHERE task_id=? AND state='open'", taskID)
+	tx.Exec("UPDATE decisions SET state='answered', choice='superseded' WHERE task_id=? AND state='open' AND report_key=''", taskID)
 }
 
 func contains(list []string, v string) bool {
@@ -678,6 +683,10 @@ func (s *Store) applyDecision(d model.Decision) error {
 			}
 			p, err := projectTx(tx, t.ProjectID)
 			if err != nil {
+				return err
+			}
+			f := flowTx{tx: tx, t: t, now: now}
+			if err := f.resolveTaskReport("continue"); err != nil {
 				return err
 			}
 			// Two more tries before the cap is reached again.

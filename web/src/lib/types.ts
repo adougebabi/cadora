@@ -519,6 +519,7 @@ export interface DecisionCardMessage extends MessageBase {
   question: string
   options: { id: string; label: string; detail: string; recommended?: boolean }[]
   chosen?: string
+  resolved?: boolean
 }
 
 export interface PrototypeScreenshot {

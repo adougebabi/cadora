@@ -326,6 +326,7 @@ const zh = {
     outcomePass: '通过',
     outcomeFail: '未通过',
     chosen: '已选择',
+    resolved: '已解决',
     viewPrototype: '查看原型',
     approve: '通过',
     requestChanges: '提修改意见',

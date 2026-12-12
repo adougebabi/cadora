@@ -128,12 +128,12 @@ func (f *flowTx) countConflict(report string, files []string, repair bool) (ok b
 		tried, report, fmt.Sprintf("合并冲突已自动处理 %d 次（上限 %d 次），等你决定", tried, MaxConflictRepairs), f.now, f.t.ID); err != nil {
 		return false, tried, err
 	}
-	if err := f.say("pm", chatLine{Text: fmt.Sprintf("%s 的合并冲突已经交回处理了 %d 次还是没合进去，到了 %d 次的上限，我停下自动重试，等你决定", f.t.ID, tried, MaxConflictRepairs),
-		Detail: basis}); err != nil {
-		return false, tried, err
+	text := fmt.Sprintf("%s 还没合进去，我看了冲突记录，交回处理了 %d 次仍有冲突，已到 %d 次上限，建议核对改动后再试一轮。", f.t.ID, tried, MaxConflictRepairs)
+	question := fmt.Sprintf("%s 的冲突已经处理了 %d 次，还要再试一轮吗？", f.t.ID, tried)
+	if len(files) > 0 {
+		question = fmt.Sprintf("%s 在 %s 的冲突已经处理了 %d 次，还要再试一轮吗？", f.t.ID, truncate(files[0], 48), tried)
 	}
-	return false, tried, f.decision("merge_conflict_cap", fmt.Sprintf("%s %s 合并到 %s 时的冲突已经自动处理了 %d 次（上限 %d 次）还是没合进去，%s。可能和别的任务的需求互相矛盾，怎么处理？",
-		f.t.ID, f.t.Title, f.target(), tried, MaxConflictRepairs, what), []model.Option{
+	return false, tried, f.escalate("merge_conflict_cap", text, basis, question, []model.Option{
 		{ID: "retry", Label: "再自动处理一轮", Detail: fmt.Sprintf("从合并重新开始，冲突照常交回 %s，最多再试 %d 次", firstNonEmpty(botName(f.tx, f.t.BotID), "开发 bot"), MaxConflictRepairs), Recommended: true},
 		{ID: "cancel", Label: "取消任务", Detail: "先不做了，分支保留，可以手动解决后再合"},
 	})
