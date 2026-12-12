@@ -1,9 +1,20 @@
 // VITE_DATA=mock vite build, then node e2e/t72-detail.mjs ../artifacts/T-72
 import { chromium, expect } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url))
+// Check the raw HTML separately from React. BASE_URL uses the actual preview server.
+const detailPath = '/tasks/T-70'
+const html = process.env.BASE_URL
+  ? await fetch(new URL(detailPath, process.env.BASE_URL)).then(response => {
+      expect(response.status).toBe(200)
+      return response.text()
+    })
+  : await readFile(join(dist, detailPath + '.html'), 'utf8')
+for (const label of ['任务列表', '设计方案', '待验证']) expect(html).toContain(label)
+
 const browser = await chromium.launch()
 try {
   for (const width of [375, 768, 1440]) {
@@ -14,8 +25,18 @@ try {
       await page.addInitScript(t => localStorage.setItem('theme', t), theme)
       await page.route('http://cadora.test/**', route => {
         const path = new URL(route.request().url()).pathname
+        if (path === detailPath) return route.fulfill({ contentType: 'text/html', body: html })
         return route.fulfill({ path: join(dist, path === '/' ? 'index.html' : path) })
       })
+      await page.goto('http://cadora.test' + detailPath)
+      await expect(page).toHaveURL('http://cadora.test/#/p/cadora/task/T-70')
+      await expect(page.getByRole('button', { name: '重新指派' })).toBeVisible()
+      await expect(page.getByRole('checkbox')).toHaveCount(6)
+      await expect(page.getByText('待验证', { exact: true })).toHaveCount(6)
+      await expect(page.getByText(/暂无运行记录/)).toBeVisible()
+      if (process.argv[2] && width < 1440) {
+        await page.screenshot({ path: join(process.argv[2], `T-70-${width}-${theme}.png`), fullPage: true })
+      }
       await page.goto('http://cadora.test/#/p/cc/task/T-19')
       await expect(page.getByText('进行中', { exact: true }).first()).toBeVisible()
       expect(await page.locator('html').evaluate(el => el.classList.contains('dark'))).toBe(theme === 'dark')
