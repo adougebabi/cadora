@@ -261,7 +261,7 @@ func requeueOrphans(tx *sql.Tx, now int64) error {
 		if err := queueRun(tx, now, o.id, o.kind, o.bot, 1); err != nil {
 			return err
 		}
-		if _, err := insertMessage(tx, now, "group:"+o.project, "system", "event", map[string]any{"text": o.id + " 是待开始状态却没有排队的运行，已重新排队"}); err != nil {
+		if err := say(tx, now, o.project, "pm", chatLine{Text: o.id + " 在等开始却没有排着的运行，我给它补排上了", TaskID: o.id}); err != nil {
 			return err
 		}
 	}

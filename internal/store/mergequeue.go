@@ -64,7 +64,7 @@ func (f *flowTx) mergeConflict(files []string) error {
 	if err := queueRepairRun(f.tx, f.now, f.t.ID, "resolve", ""); err != nil {
 		return err
 	}
-	return f.event(fmt.Sprintf("%s 合并到 %s 时有冲突（%s），交给 bot 解决，不算打回", f.t.ID, f.target(), strings.Join(files, "、")))
+	return f.say("pm", chatLine{Text: fmt.Sprintf("%s 合并到 %s 时有冲突，我交给 bot 去解决，这不算打回", f.t.ID, f.target()), Detail: "冲突文件：" + strings.Join(files, "、")})
 }
 
 // countRepair starts or continues a repair and counts it. At the cap the task stops and the person is
@@ -81,7 +81,7 @@ func (f *flowTx) countRepair(report string, files []string) (bool, error) {
 			r.count, report, fmt.Sprintf("合并冲突自动处理了 %d 次仍没合进去", MaxConflictRepairs), f.now, f.t.ID); err != nil {
 			return false, err
 		}
-		if err := f.event(fmt.Sprintf("%s 停下：合并冲突自动处理了 %d 次仍没合进去", f.t.ID, MaxConflictRepairs)); err != nil {
+		if err := f.say("pm", chatLine{Text: fmt.Sprintf("%s 的合并冲突我自动处理了 %d 次还是没合进去，先停下来等你决定", f.t.ID, MaxConflictRepairs), Detail: report}); err != nil {
 			return false, err
 		}
 		what := "合并前检查一直不过"
@@ -128,9 +128,9 @@ func (f *flowTx) finishResolve(outcome string, r RunResult, botName string) erro
 		if len(r.BranchFiles) > 0 {
 			f.tx.Exec("UPDATE tasks SET changed_files=? WHERE id=?", encodeJSON(r.BranchFiles), f.t.ID)
 		}
-		how := "合入最新的 " + f.target() + " 时没有冲突了"
+		line := chatLine{Text: f.t.ID + " 合入最新的 " + f.target() + " 时已经没有冲突了"}
 		if len(r.ConflictFiles) > 0 {
-			how = botName + " 解决了冲突（" + strings.Join(r.ConflictFiles, "、") + "）"
+			line = chatLine{Text: "我解决了 " + f.t.ID + " 的合并冲突", Detail: "解决的冲突文件：" + strings.Join(r.ConflictFiles, "、")}
 		}
 		if r.Commits == 0 {
 			// Nothing changed since it was verified: straight back to the merge.
@@ -138,18 +138,23 @@ func (f *flowTx) finishResolve(outcome string, r RunResult, botName string) erro
 			if err := queueRun(f.tx, f.now, f.t.ID, "integrate", "", 1); err != nil {
 				return err
 			}
-			return f.event(f.t.ID + "：" + how + "，继续合并")
+			line.Text += "，接着合并"
+			return f.say(f.by, line)
 		}
 		f.tx.Exec("UPDATE tasks SET state='verifying', updated=? WHERE id=?", f.now, f.t.ID)
-		if err := f.queueVerify(); err != nil {
+		verifier, err := f.queueVerify()
+		if err != nil {
 			return err
 		}
-		return f.event(f.t.ID + "：" + how + "，重新验收后自动合并")
+		line.Text += "，" + at(f.tx, verifier, "交给验收") + " 再验收一遍，通过后自动合并"
+		line.Mentions = []string{verifier}
+		return f.say(f.by, line)
 	}
 	// The cheap bot could not (or its engine is out): the task's own bot takes over, not counted again.
 	var last string
 	f.tx.QueryRow("SELECT last_report FROM tasks WHERE id=?", f.t.ID).Scan(&last)
-	if err := f.event(fmt.Sprintf("%s：%s 没能解决冲突（%s），交回 %s", f.t.ID, firstNonEmpty(botName, "bot"), truncate(firstNonEmpty(r.Summary, "原因不明"), 60), f.t.ID+" 的开发 bot")); err != nil {
+	if err := f.say(f.by, chatLine{Text: fmt.Sprintf("%s 的合并冲突我没能解决，%s 交回给你处理", f.t.ID, at(f.tx, f.t.BotID, "交回开发 bot")),
+		Detail: firstNonEmpty(r.Summary, "原因不明"), Mentions: []string{f.t.BotID}}); err != nil {
 		return err
 	}
 	return f.repairByDev(last)

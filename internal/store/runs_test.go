@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -97,9 +98,13 @@ func TestRunEventsResultAndCancel(t *testing.T) {
 		t.Fatalf("after success: %s", got.State)
 	}
 	msgs, _ := s.Messages("group:demo")
-	last := msgs[len(msgs)-1]
+	last := msgs[len(msgs)-2]
 	if last.Kind != "result" || last.Body["headline"] != "已提交 2 个文件" {
 		t.Fatalf("result card = %+v", last)
+	}
+	// The dev bot hands the task to the verify bot itself, with an @.
+	if h := msgs[len(msgs)-1]; h.Author != "bot:demo-dev-1" || !strings.Contains(fmt.Sprint(h.Body["mentions"]), "demo-verify-1") {
+		t.Fatalf("handoff to verify = %+v", h)
 	}
 
 	s.CreateTask("demo", store.NewTask{Title: "Another", Brief: "", Bot: "demo-dev-1"})

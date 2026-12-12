@@ -383,8 +383,10 @@ func (s *Store) ReviewProposalAs(id string, approve bool, reviewer string) (*Pro
 		if _, err := tx.Exec("UPDATE knowledge_proposals SET state='approved', task_id=?, reviewed=?, reviewer=? WHERE id=?", taskID, now, reviewer, id); err != nil {
 			return err
 		}
-		_, err = insertMessage(tx, now, "group:"+p.ProjectID, "system", "event", map[string]any{"text": fmt.Sprintf("你批准了知识提案 %s，%s 会把 %s 提交到仓库", id, taskID, p.Path)})
-		return err
+		if err := say(tx, now, p.ProjectID, "user", chatLine{Text: "知识提案 " + id + " 可以，写进仓库吧"}); err != nil {
+			return err
+		}
+		return say(tx, now, p.ProjectID, "pm", chatLine{Text: fmt.Sprintf("好，我开了 %s 把它提交到仓库", taskID), Detail: "写入路径：" + p.Path, TaskID: taskID})
 	})
 	if err != nil {
 		return nil, err

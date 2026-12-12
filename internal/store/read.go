@@ -471,8 +471,10 @@ func (s *Store) scanMessages(rows *sql.Rows) ([]model.Message, error) {
 		return nil, err
 	}
 	rows.Close()
+	sp := newSpeakers(s.db)
 	for i := range out {
 		s.expandImages(&out[i])
+		voice(sp, &out[i])
 	}
 	return out, nil
 }

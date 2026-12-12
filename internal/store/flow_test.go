@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -316,8 +317,8 @@ func TestGroupReplyCards(t *testing.T) {
 		if c, ok := msg.Body["commit"].(map[string]any); ok {
 			commit = c["sha"] == "abc1234" && c["count"] == float64(1)
 		}
-		if h, ok := msg.Body["handoff"].(string); ok {
-			relay = strings.Contains(h, "开发提交 → 自动化验收")
+		if ms, ok := msg.Body["mentions"].([]any); ok && len(ms) == 1 && msg.Author == "bot:demo-dev-1" {
+			relay = ms[0].(map[string]any)["id"] == "demo-verify-1" && strings.Contains(fmt.Sprint(msg.Body["text"]), "@验收-1")
 		}
 		if a, ok := msg.Body["acceptance"].(map[string]any); ok {
 			checks := a["checks"].([]any)
