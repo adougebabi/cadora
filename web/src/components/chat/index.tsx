@@ -18,6 +18,7 @@ import { AcceptanceCard, CommitCard } from './replies'
 import { DispatchAssignee } from './dispatch-assignee'
 import { eventBubble } from './group-message'
 import { Markdown } from './markdown'
+import { InvestigationCard } from './investigation'
 import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskRef, cardRowClass } from './card'
 import { AttachNoticeBar, AttachTray, BubbleImages } from './images'
 import { addImageFiles, restoredImageCount, restoreImages } from '@/lib/attach'
@@ -375,6 +376,7 @@ function MessageRow({
         {m.kind === 'result' && <ResultCard m={m} task={task} onTaskClick={onTaskClick} />}
         {m.kind === 'decision' && <DecisionCard m={m} onTaskClick={onTaskClick} />}
         {m.kind === 'prototype' && <PrototypeCard m={m} onTaskClick={onTaskClick} />}
+        {m.kind === 'investigation' && <InvestigationCard m={m} onTaskClick={onTaskClick} />}
       </div>
     </div>
   )

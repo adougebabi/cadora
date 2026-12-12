@@ -1,17 +1,18 @@
 import { useState } from 'react'
 import { useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { ArrowLeft, Check, ChevronLeft, Download, File, History, Layers, Plus, RefreshCw, Search, X } from 'lucide-react'
+import { ArrowLeft, Brain, Check, ChevronLeft, Download, File, History, Layers, Plus, RefreshCw, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
-import { ListSkeleton, Pill, Segmented, TimeAgo } from '@/components/common'
+import { ListSkeleton, Pill, Section, Segmented, TimeAgo } from '@/components/common'
 import { RuleText, RuleType, TaskLink } from '@/components/knowledge/shared'
 import { category, compact, frame, groups, meta, row, shortPath } from '@/components/knowledge/rules'
 import { Library, type Selection } from '@/components/knowledge/library'
-import { useKnowledge, useProject, useReviewProposal, useWriteKnowledge } from '@/lib/queries'
-import type { KnowledgeDoc, KnowledgeGroup, Proposal } from '@/lib/types'
+import { useKnowledge, useMemories, useProject, useReviewProposal, useSetMemory, useWriteKnowledge } from '@/lib/queries'
+import type { KnowledgeDoc, KnowledgeGroup, Memory, Proposal } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 const tabs = [['overview','待审提案',Download],['library','生效知识库',Layers],['history','变更历史',History]] as const
@@ -80,7 +81,10 @@ export default function KnowledgePage() {
       {undated && '直接写进仓库、未经提案合并的规则没有生效时间记录，已留空。'}
       {unreviewed && '较早处理的提案没有记录操作人或处理时间，已留空。'}
     </p>}
-    {query.isError ? <div role="alert" className="p-5 text-sm">读取项目知识失败，{query.error.message} <Button variant="outline" onClick={() => query.refetch()}>重试</Button></div>
+    {query.isError ? <div className="min-h-0 space-y-7 overflow-y-auto px-3 py-4 @3xl:px-5">
+      <div role="alert" className="text-sm">读取项目知识失败，{query.error.message} <Button variant="outline" onClick={() => query.refetch()}>重试</Button></div>
+      {tab === 'overview' && <Memories projectId={pid} />}
+    </div>
     : !k || !docs || !pending || !history ? <ListSkeleton/> : <>
       {tab === 'overview' && <TabsContent value="overview" className="min-h-0 space-y-7 overflow-y-auto px-3 py-4 @3xl:px-5">
         <section>
@@ -109,6 +113,7 @@ export default function KnowledgePage() {
           </div>
         </section>
         <HistoryList records={history.slice(0,5)} recent/>
+        <Memories projectId={pid} />
       </TabsContent>}
       {tab === 'history' && <TabsContent value="history" className="min-h-0 overflow-y-auto p-4"><HistoryList records={history}/></TabsContent>}
       {library && <TabsContent value="library" className="flex min-h-0 flex-col">
@@ -252,5 +257,60 @@ function WriteSheet({ projectId, doc, open, onOpenChange }: { doc?: KnowledgeDoc
         </form>
       </SheetContent>
     </Sheet>
+  )
+}
+
+// Project memory (design §7.7): facts PM keeps and the person's constraints. Suggested ones (from an
+// investigation) count only once he confirms them.
+function Memories({ projectId }: { projectId: string }) {
+  const { t } = useTranslation()
+  const memories = useMemories(projectId)
+  const set = useSetMemory(projectId)
+  const list = memories.data ?? []
+  return (
+    <Section
+      title={
+        <span className="flex items-center gap-1.5">
+          <Brain className="size-4" />
+          {t('memory.title')}
+          {list.length > 1 && <span className="tabular-nums">· {list.length}</span>}
+        </span>
+      }
+    >
+      <p className="-mt-1 px-1 text-xs text-muted-foreground">{t('memory.hint')}</p>
+      {list.length === 0 ? (
+        <div className="rounded-xl border border-dashed p-4 text-[13px] text-muted-foreground">{t('memory.empty')}</div>
+      ) : (
+        <ul className="space-y-1 rounded-xl border bg-card p-1">
+          {list.map((m: Memory) => (
+            <li key={m.id} className="flex min-h-12 items-center gap-2 px-3 py-2">
+              <div className="min-w-0 flex-1">
+                <p className="text-[14px] [overflow-wrap:anywhere]">{m.text}</p>
+                <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                  {t(m.kind === 'fact' ? 'memory.fact' : 'memory.constraint')}
+                  {m.tags.length > 0 && <span>· {m.tags.join('、')}</span>}
+                  <span>·</span>
+                  <TimeAgo at={m.created} />
+                </p>
+              </div>
+              {m.state === 'suggested' && <Pill tone="warning">{t('memory.suggested')}</Pill>}
+              {m.state === 'suggested' && (
+                <Button size="sm" disabled={set.isPending} onClick={() => set.mutate({ id: m.id, state: 'active' })}>
+                  {t('memory.confirm')}
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={set.isPending}
+                onClick={() => set.mutate({ id: m.id, state: 'deleted' }, { onSuccess: () => toast(t('memory.removed')) })}
+              >
+                {t('memory.remove')}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
   )
 }

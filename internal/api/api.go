@@ -93,6 +93,32 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		}
 		return s.Store.ReviewProposal(p.ID, true)
 	})
+	// Project memory (design §7.7): constraints and facts PM keeps; the person confirms or deletes them.
+	a("GET /api/v1/projects/{p}/memories", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return s.Store.Memories(r.PathValue("p"))
+	})
+	a("POST /api/v1/projects/{p}/memories", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		var in struct {
+			Text string   `json:"text"`
+			Tags []string `json:"tags"`
+		}
+		if err := decode(r, &in, 8<<10); err != nil {
+			return nil, err
+		}
+		return s.Store.Remember(r.PathValue("p"), in.Text, in.Tags, "", "user", false)
+	})
+	a("PATCH /api/v1/projects/{p}/memories/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		var in struct {
+			State string `json:"state"`
+		}
+		if err := decode(r, &in, 1<<10); err != nil {
+			return nil, err
+		}
+		if err := s.Store.SetMemoryState(r.PathValue("p"), r.PathValue("id"), in.State); err != nil {
+			return nil, err
+		}
+		return map[string]bool{"ok": true}, nil
+	})
 	a("GET /api/v1/proposals/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return s.Store.Proposal(r.PathValue("id"))
 	})
