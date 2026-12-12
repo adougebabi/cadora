@@ -699,7 +699,7 @@ func (s *Store) applyDecision(d model.Decision) error {
 	return nil
 }
 
-// DismissInbox hides an informational inbox item (quota, space, debt reminders).
+// DismissInbox moves quota reminders to waiting and hides other informational items.
 func (s *Store) DismissInbox(key string) error {
 	kind, _, _ := strings.Cut(key, ":")
 	if kind != "quota" && kind != "space" && kind != "debt" && kind != "budget" {

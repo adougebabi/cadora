@@ -19,21 +19,30 @@ const RunStalledAfter = 10 * time.Minute
 const RunOvertimeGrace = 10 * time.Minute
 
 type waitSnapshot struct {
+	order   map[string]string
+	blocked map[string]string
+	notices []waitNotice
 	reasons map[string]string
 	ranks   map[string]int
 	targets map[string]*model.QuotaTarget
 }
 
-// waitReasons follows NextRun within a project. Blocked tasks keep their place,
-// even when a suitable space can take a later task first.
+// waitReasons follows NextRun. Dependency and quota waits have no dispatch rank.
 func (s *Store) waitReasons(projectID string) waitSnapshot {
-	snapshot := waitSnapshot{reasons: map[string]string{}, ranks: map[string]int{}, targets: map[string]*model.QuotaTarget{}}
-	out, targets := snapshot.reasons, snapshot.targets
 	tx, err := s.db.Begin()
 	if err != nil {
-		return snapshot
+		return waitSnapshot{}
 	}
 	defer tx.Rollback()
+	return s.waitReasonsTx(tx, projectID)
+}
+
+func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
+	snapshot := waitSnapshot{
+		order: map[string]string{}, blocked: map[string]string{},
+		reasons: map[string]string{}, ranks: map[string]int{}, targets: map[string]*model.QuotaTarget{},
+	}
+	out, targets := snapshot.reasons, snapshot.targets
 	p, err := projectTx(tx, projectID)
 	if err != nil {
 		return snapshot
@@ -72,7 +81,9 @@ func (s *Store) waitReasons(projectID string) waitSnapshot {
 		return snapshot
 	}
 
-	rows, err = tx.Query(`SELECT r.task_id, r.kind, t.deps, t.areas, t.changed_files, t.size, COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), r.bot_id, t.bot_pinned
+	rows, err = tx.Query(`SELECT r.task_id, r.kind, t.deps, t.areas, t.changed_files, t.size, COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), r.bot_id, t.bot_pinned,
+			t.priority, t.parent_id, t.queue_manual, CASE WHEN t.parent_id<>'' THEN
+			(SELECT COUNT(*) FROM tasks sibling WHERE sibling.parent_id=t.parent_id AND sibling.rowid<=t.rowid) ELSE 0 END
 		FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id
 		WHERE r.state='queued' AND r.cancel=0 AND (`+runnableTaskState+`) AND t.project_id=?
 			AND NOT EXISTS (SELECT 1 FROM runs r2 WHERE r2.task_id=r.task_id AND r2.state='running')
@@ -82,29 +93,58 @@ func (s *Store) waitReasons(projectID string) waitSnapshot {
 	}
 	type queuedRun struct {
 		task, kind, deps, areas, files, size, engine, fallback, bot string
-		pinned                                                      bool
+		pinned, manual                                              bool
+		priority, parent                                            string
+		step                                                        int
 	}
 	var queued []queuedRun
 	for rows.Next() {
 		var q queuedRun
-		rows.Scan(&q.task, &q.kind, &q.deps, &q.areas, &q.files, &q.size, &q.engine, &q.fallback, &q.bot, &q.pinned)
+		if err := rows.Scan(&q.task, &q.kind, &q.deps, &q.areas, &q.files, &q.size, &q.engine, &q.fallback, &q.bot, &q.pinned, &q.priority, &q.parent, &q.manual, &q.step); err != nil {
+			rows.Close()
+			return snapshot
+		}
 		queued = append(queued, q)
 	}
 	rows.Close()
 
 	over, spend := overBudget(tx, projectID, s.day(s.now()), st)
 	for _, q := range queued {
-		if _, seen := snapshot.ranks[q.task]; seen {
-			continue
-		}
-		snapshot.ranks[q.task] = len(snapshot.ranks) + 1
-		agent := agentRun(q.kind)
-		if agent && over {
-			out[q.task] = fmt.Sprintf("今天的预算 $%.2f 已用完（已花 $%.2f），明天自动恢复；也可以在项目设置里调高", st.DailyBudget, spend.Cost)
+		if _, seen := out[q.task]; seen {
 			continue
 		}
 		fc := flow.Candidate{RunKind: q.kind, ProjectID: projectID, TaskID: q.task}
 		decodeJSON(q.deps, &fc.Deps)
+		for _, dep := range fc.Deps {
+			if !sit.DoneTasks[dep] {
+				snapshot.blocked[q.task] = "dependency"
+				snapshot.notices = append(snapshot.notices, waitNotice{"dep:" + dep, chatLine{TaskID: q.task, Text: fmt.Sprintf("%s 的依赖 %s 还没完成，我等它完成后再开始", q.task, dep)}})
+				out[q.task] = "依赖 " + dep + " 还没完成，完成后自动重试"
+				break
+			}
+		}
+		if snapshot.blocked[q.task] != "" {
+			continue
+		}
+		agent := agentRun(q.kind)
+		if agent && over {
+			snapshot.blocked[q.task] = "quota"
+			out[q.task] = fmt.Sprintf("今天的预算 $%.2f 已用完（已花 $%.2f），明天自动恢复；也可以在项目设置里调高", st.DailyBudget, spend.Cost)
+			continue
+		}
+		snapshot.ranks[q.task] = len(snapshot.ranks) + 1
+		reason := map[string]string{"high": "高", "medium": "中", "low": "低"}[q.priority] + "优先级 · "
+		switch {
+		case q.manual:
+			reason = "手动调整顺序"
+		case q.parent != "":
+			reason += fmt.Sprintf("%s 第 %d 步", q.parent, q.step)
+		case q.kind == "design":
+			reason += "设计先行"
+		default:
+			reason += "按创建顺序"
+		}
+		snapshot.order[q.task] = reason
 		decodeJSON(q.areas, &fc.Areas)
 		decodeJSON(q.files, &fc.Files)
 		if ok, why := flow.Eligible(fc, *sit); !ok {
@@ -167,25 +207,37 @@ func (s *Store) waitReasons(projectID string) waitSnapshot {
 			}
 			// Only consider accounts that could serve this task, including fallbacks.
 			var earliest int64
+			var limit waitNotice
 			for _, sp := range online {
 				for _, key := range keys {
 					if key == "" {
 						continue
 					}
 					var until int64
-					var reason string
-					var reset, local bool
+					var reason, source string
+					var reset bool
 					label := engineLabel(key)
-					err := tx.QueryRow("SELECT limited_until,limit_reason,limit_reset,limit_source='quick_failure' FROM engine_accounts WHERE space_id=? AND engine=? AND state='limited'", sp.id, label).Scan(&until, &reason, &reset, &local)
+					err := tx.QueryRow("SELECT limited_until,limit_reason,limit_reset,limit_source FROM engine_accounts WHERE space_id=? AND engine=? AND state='limited'", sp.id, label).Scan(&until, &reason, &reset, &source)
 					if err == nil && (earliest == 0 || until < earliest) {
 						earliest = until
 						delete(targets, q.task)
-						if !local {
+						limit = waitNotice{}
+						if source != "quick_failure" {
+							limit = s.limitNotice(q.task, sp.id, sp.name, label, source, until, reset)
 							targets[q.task] = &model.QuotaTarget{SpaceID: sp.id, Name: label}
 						}
 						out[q.task] = sp.name + " · " + label + " " + s.limitHint(reason, until, reset)
 					}
 				}
+			}
+			if targets[q.task] != nil {
+				snapshot.blocked[q.task] = "quota"
+				delete(snapshot.ranks, q.task)
+				delete(snapshot.order, q.task)
+			}
+			if limit.cause != "" {
+				limit.line.Detail = q.task + "：" + out[q.task]
+				snapshot.notices = append(snapshot.notices, limit)
 			}
 			continue
 		}
@@ -209,6 +261,14 @@ func (s *Store) waitReasons(projectID string) waitSnapshot {
 				out[q.task] = fmt.Sprintf("槽位已用 %d/%d，前面的任务预计占用 %d 个，等待槽位空出", used, total, ahead)
 			} else {
 				out[q.task] = fmt.Sprintf("槽位已满（%d/%d），等待槽位空出", used, total)
+			}
+			// Slots reserved for earlier queued work aren't occupied yet.
+			if ahead == 0 {
+				text := fmt.Sprintf("%s 的槽位已满（%d/%d），我等槽位空出后再安排", q.task, used, total)
+				if len(withEngine) == 1 && total == 1 && withEngine[0].holder != "" {
+					text = fmt.Sprintf("槽位已满（1/1），我等 %s 释放槽位后再安排 %s", withEngine[0].holder, q.task)
+				}
+				snapshot.notices = append(snapshot.notices, waitNotice{"slots", chatLine{TaskID: q.task, Text: text}})
 			}
 			continue
 		}
@@ -235,6 +295,8 @@ func (s *Store) waitReasons(projectID string) waitSnapshot {
 }
 
 func (w waitSnapshot) apply(t *model.Task) {
+	t.QueueWait = w.blocked[t.ID]
+	t.QueueReason = w.order[t.ID]
 	t.QueueRank = w.ranks[t.ID]
 	t.Waiting = w.reasons[t.ID]
 	t.QuotaTarget = w.targets[t.ID]

@@ -207,6 +207,29 @@ function ParentLevels({ summary }: { summary: ParentSummary }) {
   )
 }
 
+export function TaskQueue({ tasks, pid, label }: { tasks: Task[]; pid: string; label?: string }) {
+  const ready = tasks.filter(task => task.queueRank && !task.queueWait).sort((a, b) => a.queueRank! - b.queueRank!)
+  const waiting = tasks.filter(task => task.queueWait)
+  return (
+    <div className="mx-auto grid max-w-2xl gap-5 px-3 py-4 sm:px-5">
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-semibold">任务队列</h2>
+        <Button variant="outline" size="touch" render={<Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board', label }} />}>返回看板</Button>
+      </div>
+      {[{ title: '排队中', list: ready }, { title: '等待中', list: waiting }].map(({ title, list }) => (
+        <section key={title} aria-label={title} className="grid gap-2">
+          <h3 className="text-sm font-medium">{title} <span className="text-muted-foreground tabular-nums">({list.length})</span></h3>
+          {!list.length && <p className="text-sm text-muted-foreground">暂无任务</p>}
+          {list.map(task => <div key={task.id} className="min-w-0">
+            <TaskRow task={task} />
+            {task.quotaTarget && <ResetButton {...task.quotaTarget} />}
+          </div>)}
+        </section>
+      ))}
+    </div>
+  )
+}
+
 export function TaskRow({ task, bot, subtasks, className }: { task: Task; bot?: Bot; subtasks?: Task[]; className?: string }) {
   const { t } = useTranslation()
   const summary = parentSummary(task, subtasks)
@@ -249,13 +272,13 @@ export function TaskRow({ task, bot, subtasks, className }: { task: Task; bot?: 
           </span>
         )}
       </div>
-      {task.parkedReason && (
+      {task.parkedReason && !task.queueWait && (
         <p className="mt-2 flex items-start gap-1.5 text-[13px] text-warning">
           <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
           {task.parkedReason}
         </p>
       )}
-      {(task.queueRank || task.waiting) && (
+      {(task.queueRank || task.queueWait || task.waiting) && (
         <p className="mt-2 flex items-start gap-1.5 text-[13px] text-muted-foreground tabular-nums">
           <Clock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
           <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{queueText(task)}</span>
@@ -307,6 +330,8 @@ function SubtaskFold({ parent, subtasks }: { parent: Task; subtasks: Task[] }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const listId = `subtasks-${parent.id}`
+  const active = subtasks.filter(sub => !sub.queueWait)
+  const waiting = subtasks.filter(sub => sub.queueWait)
   return (
     <div className="-mx-1.5 grid gap-0.5">
       <button
@@ -326,8 +351,9 @@ function SubtaskFold({ parent, subtasks }: { parent: Task; subtasks: Task[] }) {
       <div className="board-fold" data-open={open ? 'true' : 'false'}>
         <div inert={!open}>
           <ul id={listId} data-subtask-list={parent.id} aria-label={t('subtask.listAria', { id: parent.id })} className="grid gap-2 pt-1.5 lg:gap-0.5 lg:pt-0.5">
-            {subtasks.map((sub) => (
+            {[...active, ...waiting].map((sub) => (
               <li key={sub.id} data-subtask-id={sub.id} className="min-w-0">
+                {sub === waiting[0] && <h5 className="px-1.5 pt-2 text-xs font-medium">等待中 ({waiting.length})</h5>}
                 <Link
                   to="/p/$pid/task/$tid"
                   params={{ pid: sub.projectId, tid: sub.id }}
@@ -336,10 +362,12 @@ function SubtaskFold({ parent, subtasks }: { parent: Task; subtasks: Task[] }) {
                 >
                   <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{sub.id}</span>
                   <span className={cn('min-w-0 flex-1 truncate text-[13px]', sub.state === 'done' || sub.state === 'canceled' ? 'text-muted-foreground' : 'text-foreground')}>
-                    {sub.title}
+                    <span className="block truncate">{sub.title}</span>
+                    {queueText(sub) && <span className="block whitespace-normal text-xs text-muted-foreground tabular-nums [overflow-wrap:anywhere]">{queueText(sub)}</span>}
                   </span>
                   <TaskStateBadge state={sub.state} className="shrink-0" />
                 </Link>
+                {sub.quotaTarget && <ResetButton {...sub.quotaTarget} />}
               </li>
             ))}
           </ul>
@@ -1193,7 +1221,7 @@ export function TaskBoard({
 
   const handlePin = (laneKey: BoardLaneKey, task: Task, buttonEl: HTMLButtonElement) => {
     if (dragRef.current || !BOARD_LANES.find((l) => l.key === laneKey)?.sortable) return
-    const items = lanesMap[laneKey]
+    const items = lanesMap[laneKey].filter(t => !t.queueWait && t.kind !== 'parent')
     const alreadyFirstInLane = items[0]?.id === task.id
     if (!alreadyFirstInLane || task.queuePos !== 1) {
       moveTask(
@@ -1258,7 +1286,9 @@ export function TaskBoard({
         className={boardRowClass}
       >
         {displayedLanes.map((lane) => {
-          const items = lanesMap[lane.key]
+          const cards = lanesMap[lane.key]
+          const items = cards.filter(task => !task.queueWait)
+          const waiting = cards.filter(task => task.queueWait)
           const laneTitle = t(`board.${lane.key}`)
           const setLaneEl = (el: HTMLElement | null) => {
             if (el) laneEls.current.set(lane.key, el)
@@ -1277,9 +1307,9 @@ export function TaskBoard({
               aria-labelledby={`lane-${lane.key}`}
               className={BOARD_LANE}
             >
-              <LaneHeader laneKey={lane.key} sortable={lane.sortable} count={items.length} />
+              <LaneHeader laneKey={lane.key} sortable={lane.sortable} count={cards.length} />
 
-              {items.length === 0 ? (
+              {cards.length === 0 ? (
                 <div className="grid content-start justify-items-start gap-2 px-2 py-3">
                   <span className="grid size-8 place-items-center text-muted-foreground" aria-hidden>
                     <Inbox className="size-5" />
@@ -1342,7 +1372,7 @@ export function TaskBoard({
                           bot={botOf(task.botId)}
                           subtasks={subtasks.get(task.id)}
                           laneKey={lane.key}
-                          sortable={lane.sortable && items.length > 1 && !filter && !query}
+                          sortable={task.kind !== 'parent' && lane.sortable && items.length > 1 && !filter && !query}
                           isMoving={isMoving}
                           holding={holdingId === task.id}
                           onHandleKeyDown={(e) => handleKeyDown(e, lane.key, task)}
@@ -1359,6 +1389,13 @@ export function TaskBoard({
                   })()}
                 </ol>
               )}
+              {waiting.length > 0 && <section aria-label="等待中" className="grid gap-2">
+                <h4 className="px-1 text-sm font-medium">等待中 ({waiting.length})</h4>
+                {waiting.map(task => <div key={task.id} data-task-id={task.id} className="min-w-0">
+                  <TaskRow task={task} bot={botOf(task.botId)} />
+                  {task.quotaTarget && <ResetButton {...task.quotaTarget} />}
+                </div>)}
+              </section>}
             </section>
           )
         })}
@@ -1491,7 +1528,7 @@ function BoardCard({
         </div>
       )}
 
-      {task.parkedReason && (
+      {task.parkedReason && !task.queueWait && (
         <p className="flex items-start gap-1 text-xs text-warning [overflow-wrap:anywhere]">
           <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
           <span className="min-w-0 flex-1">{task.parkedReason}</span>
@@ -1504,7 +1541,7 @@ function BoardCard({
       {run && <div className="flex items-center gap-2 text-xs text-muted-foreground">
         进行中<progress aria-label="运行进度" value={run.percent} max={100} className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full [&::-webkit-progress-bar]:bg-muted-foreground/30 [&::-webkit-progress-value]:bg-info" />{run.percent}%
       </div>}
-      {(task.queueRank || task.waiting) && (
+      {(task.queueRank || task.queueWait || task.waiting) && (
         <p className="flex items-start gap-1.5 text-[13px] text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
           <Clock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
           <span className="min-w-0 flex-1">{queueText(task)}</span>

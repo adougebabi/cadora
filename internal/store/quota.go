@@ -68,7 +68,8 @@ func (r limitRecord) save(tx *sql.Tx) error {
 		return err
 	}
 	if r.Failures == 0 {
-		if _, err := tx.Exec("DELETE FROM inbox_dismissed WHERE item_key=?", "quota:"+r.SpaceID+":"+r.Engine); err != nil {
+		if _, err := tx.Exec(`DELETE FROM inbox_dismissed WHERE item_key=?
+			AND NOT EXISTS (SELECT 1 FROM engine_accounts WHERE space_id=? AND engine=? AND state='limited' AND limit_source!='quick_failure')`, "quota:"+r.SpaceID+":"+r.Engine, r.SpaceID, r.Engine); err != nil {
 			return err
 		}
 	}
@@ -111,14 +112,17 @@ func (s *Store) refreshSuspension(t *model.Task) {
 	if err == nil && canReset {
 		t.QuotaTarget = &model.QuotaTarget{SpaceID: spaceID, Name: name}
 	}
-	if err == nil && state == "suspended" {
-		t.ParkedReason = name + " " + s.limitHint(reason, until, reset) + "，可用后自动续跑"
+	if err == nil {
+		t.QueueWait = "quota"
+		if state == "suspended" {
+			t.ParkedReason = name + " " + s.limitHint(reason, until, reset) + "，可用后自动续跑"
+		}
 	}
 }
 
 // An explicit reset resumes just the affected account. Sweep checks all accounts.
 func resumeQuota(tx *sql.Tx, now int64, spaceID, name string) error {
-	rows, err := tx.Query(`SELECT r.id, r.task_id, r.bot_id, r.kind, r.engine, r.attempt, t.project_id FROM runs r JOIN tasks t ON t.id=r.task_id
+	rows, err := tx.Query(`SELECT r.id, r.task_id, r.bot_id, r.kind, r.engine, r.attempt FROM runs r JOIN tasks t ON t.id=r.task_id
 			WHERE `+quotaWaitingRun+`
             AND (?='' OR (r.space_id=? AND r.engine=?)) AND t.state='parked' AND (t.kind<>'design' OR r.kind='design')
 			AND NOT EXISTS (SELECT 1 FROM runs newer WHERE newer.task_id=r.task_id AND newer.rowid>r.rowid)
@@ -127,13 +131,13 @@ func resumeQuota(tx *sql.Tx, now int64, spaceID, name string) error {
 		return err
 	}
 	type sus struct {
-		id, task, bot, kind, engine, project string
-		attempt                              int
+		id, task, bot, kind, engine string
+		attempt                     int
 	}
 	var ss []sus
 	for rows.Next() {
 		var x sus
-		if err := rows.Scan(&x.id, &x.task, &x.bot, &x.kind, &x.engine, &x.attempt, &x.project); err != nil {
+		if err := rows.Scan(&x.id, &x.task, &x.bot, &x.kind, &x.engine, &x.attempt); err != nil {
 			rows.Close()
 			return err
 		}
@@ -157,9 +161,6 @@ func resumeQuota(tx *sql.Tx, now int64, spaceID, name string) error {
 			return err
 		}
 		if _, err := tx.Exec("UPDATE bots SET status='idle', activity='' WHERE id=? AND status='stuck'", x.bot); err != nil {
-			return err
-		}
-		if err := say(tx, now, x.project, botAuthor(x.bot), chatLine{Text: fmt.Sprintf("%s 可以再试了，%s 我排上队接着做", firstNonEmpty(engineLabel(x.engine), "引擎"), x.task), TaskID: x.task}); err != nil {
 			return err
 		}
 	}

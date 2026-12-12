@@ -21,7 +21,7 @@ const makeTask = (id, state, queuePos, extra = {}) => ({
 
 const ALL_STATES = [
   'triage', 'designing', 'awaiting_approval', 'ready', 'contracting', 'developing', 'verifying',
-  'awaiting_merge', 'integrating', 'done', 'parked', 'paused', 'canceled',
+  'awaiting_merge', 'integrating', 'investigating', 'done', 'parked', 'paused', 'canceled',
 ]
 
 test('C1: lanes and groups match the original board', () => {
@@ -30,7 +30,7 @@ test('C1: lanes and groups match the original board', () => {
     [
       ['todo', ['triage', 'ready', 'parked', 'paused']],
       ['design', ['awaiting_approval']],
-      ['doing', ['designing', 'contracting', 'developing', 'verifying', 'integrating']],
+      ['doing', ['designing', 'contracting', 'developing', 'verifying', 'integrating', 'investigating']],
       ['merge', ['awaiting_merge']],
       ['done', ['done']],
     ],

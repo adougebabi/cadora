@@ -113,7 +113,10 @@ type Task struct {
 	Title        string       `json:"title"`
 	State        string       `json:"state"`
 	ParkedReason string       `json:"parkedReason,omitempty"`
-	// QueueRank counts distinct queued tasks in project dispatch order. Zero means not queued.
+	// QueueReason explains dispatch order. QueueWait separates dependency and quota holds.
+	QueueReason string `json:"queueReason,omitempty"`
+	QueueWait   string `json:"queueWait,omitempty"`
+	// QueueRank counts distinct queued tasks in dispatch order, excluding holds.
 	QueueRank int `json:"queueRank,omitempty"`
 	// Waiting says why a queued task has not started yet ("马上开始" when it starts at the next poll).
 	Waiting     string      `json:"waiting,omitempty"`
@@ -133,12 +136,11 @@ type Task struct {
 	Checks      []Check     `json:"checks"`
 	// TargetBranch is the project's target branch when the task was opened; the task merges there.
 	TargetBranch string `json:"targetBranch,omitempty"`
-	// Priority is high, medium or low (default medium). It only decides where the task enters the queue;
-	// after that the order is whatever the person or PM set with a move.
+	// Priority is high, medium or low (default medium). Manual positions take precedence.
 	Priority string `json:"priority"`
 	// Size is small, medium or large (default medium): how big PM or the person expects the work to be.
 	Size string `json:"size"`
-	// QueuePos is the task's place in the project's queue, from 1 (runs first); 0 once done or canceled.
+	// QueuePos is the persistent board order for drag operations, including waiting tasks.
 	QueuePos int `json:"queuePos"`
 	// Labels sort tasks by what kind of work they are: one of PresetLabels or anything the person types.
 	// Always an array (empty when the task has none).
@@ -275,18 +277,27 @@ type Action struct {
 	Primary bool   `json:"primary,omitempty"`
 }
 
+type InboxTask struct {
+	ID        string `json:"id"`
+	ProjectID string `json:"projectId"`
+	State     string `json:"state"`
+	Title     string `json:"title"`
+}
+
 type InboxItem struct {
-	QuotaTarget *QuotaTarget `json:"quotaTarget,omitempty"`
-	ID          string       `json:"id"`
-	Kind        string       `json:"kind"`
-	ProjectID   string       `json:"projectId,omitempty"`
-	TaskID      string       `json:"taskId,omitempty"`
-	PrototypeID string       `json:"prototypeId,omitempty"`
-	ProposalID  string       `json:"proposalId,omitempty"`
-	Title       string       `json:"title"`
-	Detail      string       `json:"detail"`
-	At          int64        `json:"at"`
-	Actions     []Action     `json:"actions"`
+	Waiting       bool         `json:"waiting,omitempty"`
+	AffectedTasks []InboxTask  `json:"affectedTasks,omitempty"`
+	QuotaTarget   *QuotaTarget `json:"quotaTarget,omitempty"`
+	ID            string       `json:"id"`
+	Kind          string       `json:"kind"`
+	ProjectID     string       `json:"projectId,omitempty"`
+	TaskID        string       `json:"taskId,omitempty"`
+	PrototypeID   string       `json:"prototypeId,omitempty"`
+	ProposalID    string       `json:"proposalId,omitempty"`
+	Title         string       `json:"title"`
+	Detail        string       `json:"detail"`
+	At            int64        `json:"at"`
+	Actions       []Action     `json:"actions"`
 }
 
 type Conversation struct {

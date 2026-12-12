@@ -22,8 +22,8 @@ const inboxRoute = createRoute({ getParentRoute: () => rootRoute, path: '/inbox'
 const spacesRoute = createRoute({ getParentRoute: () => rootRoute, path: '/spaces', component: lazyRouteComponent(() => import('@/pages/space')) })
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings', component: lazyRouteComponent(() => import('@/pages/settings')) })
 const pmRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/pm', component: lazyRouteComponent(() => import('@/pages/pm')) })
-const groupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/group', validateSearch: (s: Record<string, unknown>): { tab?: 'board'; label?: string } => ({
-  tab: s.tab === 'board' ? 'board' : undefined,
+const groupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/group', validateSearch: (s: Record<string, unknown>): { tab?: 'board' | 'queue'; label?: string } => ({
+  tab: s.tab === 'board' || s.tab === 'queue' ? s.tab : undefined,
   label: typeof s.label === 'string' && s.label.trim() ? s.label : undefined,
 }), component: lazyRouteComponent(() => import('@/pages/group')) })
 const taskRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/task/$tid', component: lazyRouteComponent(() => import('@/pages/task')) })

@@ -9,7 +9,7 @@ const origin = 'http://cadora.test'
 for (const width of [1280, 375, 768]) {
   for (const colorScheme of ['light', 'dark']) {
     const browser = await chromium.launch({
-      args: process.env.CADORA_SINGLE_PROCESS ? ['--single-process', '--no-zygote', '--disable-gpu'] : [],
+      args: process.env.CADORA_SINGLE_PROCESS ? ['--single-process', '--no-zygote', '--disable-gpu', '--disable-frame-rate-limit', '--disable-gpu-vsync'] : [],
     })
     try {
       const page = await browser.newPage({ colorScheme, viewport: { width, height: width === 768 ? 1024 : 860 }, serviceWorkers: 'block' })
@@ -33,7 +33,12 @@ for (const width of [1280, 375, 768]) {
       await page.goto(origin + '/#/p/cadora/group?tab=board')
       await expect(page.getByTestId('lane-count-doing')).toHaveText('1')
       if (width <= 768) {
+        // T-128 C7/C8, U-39, C-03
         await expect(rail).toHaveCount(0)
+        await expect(menu).toBeInViewport()
+        const box = await menu.boundingBox()
+        expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
+        expect(await page.locator('main').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
         await capture('board')
         await menu.click()
       }
@@ -46,13 +51,14 @@ for (const width of [1280, 375, 768]) {
         await page.mouse.click(width - 8, 300)
         await expect(sidebar).toBeHidden()
         await menu.click()
-        await sidebar.locator('[data-key="2"]').click()
-        await expect(sidebar).toBeHidden()
-        await menu.click()
-      } else {
-        await sidebar.locator('[data-key="2"]').click()
       }
+      await sidebar.locator('[data-key="2"]').click()
       await expect(page).toHaveURL(/\/pm$/)
+      if (width <= 768) {
+        await expect(sidebar).toBeHidden()
+        await expect(page.locator('main h1')).toContainText('PM')
+        await menu.click()
+      }
       await sidebar.locator('.rail-team').click()
       await expect(page).toHaveURL(/group\?tab=board/)
       const knowledge = page.getByRole('tab', { name: '项目知识' })
@@ -61,7 +67,7 @@ for (const width of [1280, 375, 768]) {
       await knowledge.click()
       await expect(page).toHaveURL(/\/knowledge$/)
       await expect(knowledge).toHaveAttribute('aria-selected', 'true')
-      await expect(page.getByText('写一条', { exact: true })).toBeVisible()
+      await expect(page.getByText('新增规则', { exact: true })).toBeVisible()
       await page.mouse.move(width - 10, 10)
       await capture('knowledge')
       await page.getByRole('tab', { name: '群聊', exact: true }).click()
@@ -75,7 +81,12 @@ for (const width of [1280, 375, 768]) {
         await expect(rail.locator('.rail-running')).toBeVisible()
         await expect(rail.locator('.rail-pending')).toHaveText(/^\d+$/)
         await page.mouse.move(600, 1)
+        // C1, C3, C4 — check geometry, shortcuts and a single active destination.
+        expect((await page.locator('main').boundingBox()).x).toBeGreaterThanOrEqual(56)
         await capture('icons')
+        for (const icon of await rail.locator('[data-key]').all()) {
+          await expect(icon).toHaveAttribute('aria-label', /.+ ⌥(?:[1-9]|\[)$/)
+        }
         await rail.getByLabel('搜索 ⌘K').hover()
         await expect(page.getByRole('tooltip')).toContainText('搜索 ⌘K')
         for (const [key, url] of [[1, '/inbox'], [2, '/pm'], [3, '/group'], [4, '/group?tab=board'], [5, '/knowledge'], [6, '/group?tab=board']]) {
@@ -84,6 +95,15 @@ for (const width of [1280, 375, 768]) {
           const active = rail.locator('[data-key="' + (key === 6 ? 4 : key) + '"]')
           await expect.poll(() => active.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
         }
+        await page.mouse.move(600, 1)
+        await expect(rail.locator('.rail-team')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+        // On global pages reloading must not silently change the target of the PM shortcut.
+        await page.goto(origin + '/#/p/cc/pm')
+        await expect(rail.locator('[data-key="2"]')).toHaveAttribute('href', /\/cc\/pm$/)
+        await rail.locator('.rail-inbox').click()
+        await expect(page).toHaveURL(/\/inbox$/)
+        await page.reload()
+        await expect(rail.locator('[data-key="2"]')).toHaveAttribute('href', /\/cc\/pm$/)
         await page.keyboard.press('Control+k')
         await expect(page.locator('#project-search')).toBeFocused()
         await page.reload()
