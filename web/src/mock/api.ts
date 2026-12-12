@@ -267,7 +267,7 @@ export const api = {
         : { checks: [], screenshots: [] },
       { checks: [], screenshots: [] },
     ),
-  artifactUrl: (_id: string) => '',
+  artifactUrl: (id: string) => mockShotUrl(id),
   createInvite: async () => ({ code: 'inv_demo', command: 'curl -fsSL https://你的控制面地址/install.sh | sh -s -- space --invite inv_demo --name <这台机器的名字>', manual: 'cadora space join https://你的控制面地址 --invite inv_demo --name <这台机器的名字>' }),
   async createTask(projectId: string, v: { title: string; brief: string; bot: string }) {
     await wait(200)
@@ -818,4 +818,17 @@ export function subscribe(fn: () => void) {
 }
 function notify() {
   listeners.forEach((fn) => fn())
+}
+
+/** Placeholder screenshot for mock design cards: a phone or desktop sized SVG. */
+function mockShotUrl(id: string): string {
+  const m = /^mock-shot-(\d+)-(\d+)-(\d+)$/.exec(id)
+  if (!m) return ''
+  const wide = Number(m[3]) > 600
+  const [w, h] = wide ? [1280, 800] : [375, 812]
+  const hue = (Number(m[2]) * 57 + Number(m[1]) * 20) % 360
+  const rows = Array.from({ length: wide ? 6 : 9 }, (_, i) => `<rect x="${wide ? 300 : 24}" y="${120 + i * (wide ? 100 : 76)}" width="${wide ? 900 : 327}" height="${wide ? 72 : 56}" rx="12" fill="hsl(${hue} 30% 92%)"/>`).join('')
+  const side = wide ? `<rect x="0" y="0" width="260" height="${h}" fill="hsl(${hue} 25% 96%)"/>` : ''
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="#fff"/>${side}<rect x="0" y="0" width="${w}" height="72" fill="hsl(${hue} 45% 55%)"/>${rows}</svg>`
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
 }
