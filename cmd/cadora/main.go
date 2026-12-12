@@ -86,7 +86,7 @@ Usage: %s <command> [flags]
   user          set-password <name>: create a login or change its password (reads the password from stdin)
   backup        <file>: write a consistent copy of the database
   usage         --project <id> [--days N]  show usage per completed task
-  project       add <id> --repo URL [--target main] [--name NAME] | assign <project> <space>
+  project       add <id> --repo URL [--target main] [--name NAME] | assign <project> <space> | backfill-t97 <project>
   space         join <server-url> --invite CODE --name NAME [--slots N] [--labels a,b] | run
   plugin        add <dir|git-url> [--yes] | list | remove <name>   (on the machine that runs it)
   bot           add <project> --role dev|design|verify --engine KEY --name NAME
@@ -365,7 +365,7 @@ func spaceCmd(args []string) error {
 
 func projectCmd(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: %s project add <id> --repo URL | project assign <project> <space>", brand.Binary)
+		return fmt.Errorf("usage: %s project add <id> --repo URL | project assign <project> <space> | project backfill-t97 <project>", brand.Binary)
 	}
 	fs := flag.NewFlagSet("project", flag.ExitOnError)
 	dir := dataDir(fs)
@@ -389,6 +389,11 @@ func projectCmd(args []string) error {
 		}
 		fmt.Fprintf(os.Stderr, "project %s added (bots: PM, 开发-1 on Claude Code)\n", p.ID)
 		return nil
+	case "backfill-t97":
+		if len(pos) != 1 {
+			return fmt.Errorf("usage: %s project backfill-t97 <project> [--data DIR]", brand.Binary)
+		}
+		return st.BackfillT97(pos[0])
 	case "assign":
 		if len(pos) != 2 {
 			return fmt.Errorf("usage: %s project assign <project> <space>", brand.Binary)

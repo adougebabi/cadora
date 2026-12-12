@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"unicode"
@@ -86,13 +87,17 @@ func (s *Store) ensureParent(tx *sql.Tx, projectID, title string, batch []*prepa
 	if utf8.RuneCountInString(title) > 120 {
 		return "", fail(400, "INVALID", "parent title must be at most 120 characters")
 	}
+	return s.namedParent(tx, projectID, title, len(batch))
+}
+
+func (s *Store) namedParent(tx *sql.Tx, projectID, title string, batchSize int) (string, error) {
 	var id string
 	err := tx.QueryRow("SELECT id FROM tasks WHERE project_id=? AND kind='parent' AND title=?", projectID, title).Scan(&id)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return id, err
 	}
 	// A retry may have just one new item left after duplicate filtering.
-	if len(batch) == 1 {
+	if batchSize == 1 {
 		return "", nil
 	}
 	id, err = nextFreeID(tx, "task", "T-", "tasks")
@@ -145,4 +150,49 @@ func batchTopic(batch []*preparedTask) string {
 	}
 	// For unfamiliar vocabulary use one representative subject, never a title list.
 	return string(first[:min(10, len(first))]) + "等功能改进"
+}
+
+// BackfillT97 attaches the two existing batches without dispatching any work.
+// Reject conflicting assignments so a retry never moves a task between parents.
+func (s *Store) BackfillT97(projectID string) error {
+	return s.write([]string{TopicTasks}, func(tx *sql.Tx) error {
+		for _, batch := range []struct {
+			first, last int
+			title       string
+		}{
+			{79, 89, "交互优化批次"},
+			{90, 92, "加载失败与请求风暴修复"},
+		} {
+			parent, err := s.namedParent(tx, projectID, batch.title, batch.last-batch.first+1)
+			if err != nil {
+				return err
+			}
+			if err := validateParent(tx, projectID, parent); err != nil {
+				return err
+			}
+			for n := batch.first; n <= batch.last; n++ {
+				id := fmt.Sprintf("T-%d", n)
+				var current string
+				err := tx.QueryRow(`SELECT parent_id FROM tasks
+					WHERE project_id=? AND id=? AND kind<>'parent'
+					AND NOT EXISTS (SELECT 1 FROM tasks WHERE parent_id=?)`, projectID, id, id).Scan(&current)
+				if errors.Is(err, sql.ErrNoRows) {
+					return fmt.Errorf("%s missing or already a parent in project %s", id, projectID)
+				}
+				if err != nil {
+					return err
+				}
+				if current == parent {
+					continue
+				}
+				if current != "" {
+					return fmt.Errorf("%s already belongs to %s", id, current)
+				}
+				if _, err := tx.Exec("UPDATE tasks SET parent_id=? WHERE id=?", parent, id); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
 }
