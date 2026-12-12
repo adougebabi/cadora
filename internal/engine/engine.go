@@ -44,10 +44,17 @@ type Event struct {
 	Usage   *Usage
 }
 
+// TokenUsage counts cache reads and writes as subsets of total input.
+type TokenUsage struct {
+	InputTokens      int64 `json:"inputTokens"`
+	OutputTokens     int64 `json:"outputTokens"`
+	CachedTokens     int64 `json:"cachedTokens,omitempty"`
+	CacheWriteTokens int64 `json:"cacheWriteTokens,omitempty"`
+}
+
 type Usage struct {
-	InputTokens  int64   `json:"inputTokens"`
-	OutputTokens int64   `json:"outputTokens"`
-	CostUSD      float64 `json:"costUSD"`
+	TokenUsage
+	CostUSD float64 `json:"costUSD"`
 	// Utilization of the subscription window (0..1) when the CLI reports it.
 	Utilization float64 `json:"utilization,omitempty"`
 }

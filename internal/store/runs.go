@@ -151,6 +151,7 @@ type RunEvent struct {
 
 // RunResult is a space's final report on a run.
 type RunResult struct {
+	engine.TokenUsage
 	SessionID    string  `json:"sessionId,omitempty"`
 	SessionCost  float64 `json:"sessionCostUSD,omitempty"` // the engine session's cumulative cost, when it reports one
 	Outcome      string  `json:"outcome"`                  // succeeded, failed, quota
@@ -1358,7 +1359,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		if _, err := tx.Exec("UPDATE runs SET state=?, ended=?, minutes=?, summary=?, result=?, cost=? WHERE id=?", outcome, now, minutes, summary, encodeJSON(r), r.CostUSD, runID); err != nil {
 			return err
 		}
-		if err := recordUsage(tx, s.day(now), now, t.ProjectID, botID, runID, "run", engine, 0, 0, r.CostUSD, (now-started)/1000); err != nil {
+		if err := recordUsage(tx, s.day(now), now, t.ProjectID, botID, runID, "run", engine, r.TokenUsage, r.CostUSD, (now-started)/1000); err != nil {
 			return err
 		}
 		if botID != "" {
@@ -1484,7 +1485,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				return err
 			}
 			if !v.Passed {
-				followUp = &explainJob{MessageID: card.ID, Report: v.Report}
+				followUp = &explainJob{ProjectID: t.ProjectID, MessageID: card.ID, Report: v.Report}
 				return f.rework(v.Report, "verify")
 			}
 			if p.Settings.AutoMerge {
@@ -1960,12 +1961,13 @@ func validChecks(checks []model.Check, criteria []model.Criterion) ([]model.Chec
 // explainJob asks the model to explain a verification failure in plain words. The model only explains:
 // whether the task passed was already decided by the checks (design §6.2 step 5).
 type explainJob struct {
+	ProjectID string
 	MessageID string
 	Report    string
 }
 
 func (s *Store) explain(j explainJob) {
-	text := strings.TrimSpace(s.ExplainFailure(j.Report))
+	text := strings.TrimSpace(s.ExplainFailure(j.ProjectID, j.Report))
 	if text == "" {
 		return
 	}
