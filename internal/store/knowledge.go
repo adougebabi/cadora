@@ -441,10 +441,6 @@ type KnowledgeDoc struct {
 	Summary string   `json:"summary"`
 	Paths   []string `json:"paths"`
 	Body    string   `json:"body"`
-	// Updated and TaskID come from the latest approved proposal for this file; absent when the file was
-	// written outside the proposal flow (the page shows them as unknown, never as 0).
-	Updated int64  `json:"updated,omitempty"`
-	TaskID  string `json:"taskId,omitempty"`
 
 	// Library view (T-120). Category is workflow, design or ops; Section is the repository folder under
 	// .cadora/. TaskID, Updated, Commit and Author come from the approved proposal whose content is the
@@ -534,35 +530,6 @@ func (s *Store) KnowledgeView(projectID string) (*KnowledgeView, error) {
 	}
 	if err := appendProposals(rows, &v.Proposals); err != nil {
 		return nil, err
-	}
-	// A file took effect when the knowledge task that committed it finished; files written any other way
-	// keep no time rather than a guessed one.
-	eff, err := s.db.Query(`SELECT p.path, p.task_id, t.cleanup_ended FROM knowledge_proposals p JOIN tasks t ON t.id=p.task_id
-		WHERE p.project_id=? AND p.state IN ('approved','applied') AND t.state='done' AND t.cleanup_ended>0 ORDER BY t.cleanup_ended`, projectID)
-	if err != nil {
-		return nil, err
-	}
-	defer eff.Close()
-	type effect struct {
-		task string
-		at   int64
-	}
-	latest := map[string]effect{}
-	for eff.Next() {
-		var p string
-		var e effect
-		if err := eff.Scan(&p, &e.task, &e.at); err != nil {
-			return nil, err
-		}
-		latest[p] = e
-	}
-	if err := eff.Err(); err != nil {
-		return nil, err
-	}
-	for i, d := range v.Docs {
-		if e, ok := latest[d.Path]; ok {
-			v.Docs[i].Updated, v.Docs[i].TaskID = e.at, e.task
-		}
 	}
 	return v, nil
 }

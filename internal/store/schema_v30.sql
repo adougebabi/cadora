@@ -21,13 +21,6 @@ CREATE TABLE investigation_proposals (
   proposal    TEXT NOT NULL
 );
 
--- Who handled a knowledge proposal and when (T-119). Older rows stay 0/'' and the page shows them as unknown.
-ALTER TABLE knowledge_proposals ADD COLUMN reviewed INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE knowledge_proposals ADD COLUMN reviewer TEXT NOT NULL DEFAULT '';
--- The task a proposal came out of (a design task, or the task the PM was discussing). task_id is reused for
--- the knowledge task that commits the file, so the origin needs its own column.
-ALTER TABLE knowledge_proposals ADD COLUMN origin_task TEXT NOT NULL DEFAULT '';
-
 -- T-92: indexes for the reads behind the first screen, the bot lists and the chat lists.
 -- Board list: WHERE project_id=? ORDER BY updated DESC.
 CREATE INDEX IF NOT EXISTS tasks_project_updated ON tasks(project_id, updated);

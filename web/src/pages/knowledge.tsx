@@ -172,7 +172,7 @@ function HistoryList({records,recent}: {records:Proposal[];recent?:boolean}) {
         return <li key={p.id} className="grid min-h-11 grid-cols-[1fr_auto] items-center gap-x-3 px-4 py-2 text-[13px] @3xl:grid-cols-[2fr_1.2fr_auto_1fr]">
           <span className="flex items-center gap-2">{ignored ? <X className="size-4 shrink-0 text-destructive"/>:<Check className="size-4 shrink-0 text-success"/>}{ignored?'已忽略':'已批准'}：{p.title}</span>
           <span className={cn(meta,'row-start-2 @3xl:row-auto')}>{shortPath(p.path)}</span>
-          <span className="flex min-h-11 items-center justify-end sm:pointer-fine:min-h-7"><TaskLink id={p.originTaskId ?? p.taskId}/></span>
+          <span className="flex min-h-11 items-center justify-end sm:pointer-fine:min-h-7"><TaskLink id={p.originTaskId || p.taskId}/></span>
           <span className={cn(meta,'text-right')}>{p.reviewer} {!!p.reviewed && <TimeAgo at={p.reviewed}/>}</span>
         </li>
       })}

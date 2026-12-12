@@ -654,10 +654,6 @@ export interface Proposal {
   originTaskId?: string
   category?: KnowledgeDoc['category']
   section?: string
-  reviewed?: number
-  reviewer?: string
-  category?: KnowledgeDoc['category']
-  section?: string
   id: string
   projectId: string
   path: string
