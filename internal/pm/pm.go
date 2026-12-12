@@ -27,7 +27,10 @@ const SummarizeAfter = 30
 type Agent struct {
 	Store    *store.Store
 	Provider provider.Provider
-	Log      *log.Logger
+	// Assist is the helper model for summaries and failure explanations; nil, or a Switch holding nil, means
+	// "use Provider" (设置 → 模型来源 → 辅助模型 not set).
+	Assist *provider.Switch
+	Log    *log.Logger
 
 	mu       sync.Mutex
 	queues   map[string]chan job // one worker per conversation, so turns never overlap

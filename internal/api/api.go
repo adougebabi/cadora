@@ -40,6 +40,9 @@ type Server struct {
 	OnUserMessage func(*model.Message)
 	// Provider is the model behind PM; the app's settings change it while the server runs (nil: the mock, fixed).
 	Provider *provider.Switch
+	// Assist is the helper model for summaries and failure explanations; it holds nil while none is set
+	// (PM's model is used then). Nil: not wired (tests).
+	Assist *provider.Switch
 	// DraftDoc asks PM to draft the project description as a knowledge proposal. Optional.
 	DraftDoc func(ctx context.Context, projectID string) (*store.Proposal, error)
 

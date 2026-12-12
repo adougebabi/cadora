@@ -156,7 +156,7 @@ export function useSaveProvider() {
   })
 }
 export function useTestProvider() {
-  return useMutation({ mutationFn: (v: ProviderInput) => api.testProvider(v) })
+  return useMutation({ mutationFn: ({ target, ...v }: ProviderInput & { target?: 'assist' }) => api.testProvider(v, target) })
 }
 export const useMe = () => useQuery({ queryKey: ['me'], queryFn: api.me, retry: false, staleTime: Infinity })
 
