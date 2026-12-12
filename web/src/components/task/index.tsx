@@ -1,3 +1,4 @@
+import { ResetButton } from '@/components/engine-limit'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from '@tanstack/react-router'
@@ -1214,6 +1215,7 @@ function BoardCard({
         </p>
       )}
 
+      {task.quotaTarget && <ResetButton {...task.quotaTarget} />}
       {subtasks && subtasks.length > 0 && <SubtaskFold parent={task} subtasks={subtasks} />}
 
       <div className="mt-0.5 flex flex-wrap items-center justify-between gap-2">
