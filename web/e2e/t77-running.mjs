@@ -35,7 +35,7 @@ const api = {
 
 async function check(width, root, before = false) {
   const browser = await chromium.launch({
-    args: process.env.CADORA_SINGLE_PROCESS ? ['--single-process', '--no-zygote', '--disable-gpu'] : [],
+    args: process.env.CADORA_SINGLE_PROCESS ? ['--single-process', '--no-zygote', '--disable-gpu', '--disable-frame-rate-limit', '--disable-gpu-vsync'] : [],
   })
   try {
     const page = await browser.newPage({ viewport: { width, height: 980 }, serviceWorkers: 'block' })
@@ -76,16 +76,28 @@ async function check(width, root, before = false) {
     }
     await capture(before ? 'before' : 'board')
     if (!before && width >= 1024) {
+      // T-128 C6. Use the production HTTP client and update both overview segments.
+      const rail = page.locator('.rail-compact')
+      const inbox = api['/projects/cc/overview'].segments.inbox
       for (const [n, states] of [
         [4, ['designing', 'contracting', 'verifying', 'integrating']],
         [2, ['done', 'ready', 'verifying', 'integrating']],
         [0, ['done', 'ready', 'triage', 'awaiting_merge']],
       ]) {
+        await page.getByLabel('收起项目导航').click()
         const next = polls + 1
+        inbox.data = Array.from({ length: n === 4 ? 100 : n }, (_, i) => ({ id: String(i) }))
         tasks.forEach((t, i) => { t.state = states[i] })
         await expect.poll(() => polls).toBe(next)
         await expect(count).toHaveText(String(n))
         await expect(page.locator('[data-lane-list="doing"] > li[data-task-id]')).toHaveCount(n)
+        if (n) {
+          await expect(rail.locator('.rail-running')).toBeVisible()
+          await expect(rail.locator('.rail-pending')).toHaveText(n === 4 ? '99+' : String(n))
+        } else {
+          await expect(rail.locator('.rail-running, .rail-pending')).toHaveCount(0)
+        }
+        await rail.getByLabel(/展开项目导航/).click()
         if (n) await expect(badge).toContainText(n + ' 运行中')
         else await expect(badge).not.toContainText('运行中')
         expect(polls).toBe(next)

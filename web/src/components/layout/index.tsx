@@ -12,7 +12,7 @@ import { BotSheet, MemberSheet } from '@/components/bot'
 import { DegradedNotice } from './degraded-notice'
 import { ContentErrorBoundary } from './content-error'
 import { useMe, useAllBots, useConversations, useProjects, useProjectActivity } from '@/lib/queries'
-import { OverviewContext, useOverview } from '@/lib/overview'
+import { OverviewContext, useOverview, useOverviewSegment } from '@/lib/overview'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Input } from '@/components/ui/input'
@@ -37,6 +37,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 }
 
 const preference = 'cadora.sidebar.collapsed'
+const lastProject = 'cadora.sidebar.project'
 
 function ShellLayout({ children }: { children: ReactNode }) {
   const desktop = useIsDesktop('(min-width: 769px)')
@@ -65,8 +66,15 @@ function ShellLayout({ children }: { children: ReactNode }) {
     try { localStorage.setItem(preference, String(value)) } catch { /* Private browsing */ }
   }
   const pid = useParams({ strict: false, select: params => params.pid })
-  const [recent, setRecent] = useState(pid)
+  // Keep project shortcuts stable across reloads of global pages in this tab.
+  const [recent, setRecent] = useState(() => {
+    try { return pid ?? sessionStorage.getItem(lastProject) ?? undefined } catch { return pid }
+  })
   if (pid && pid !== recent) setRecent(pid)
+  useEffect(() => {
+    if (!pid) return
+    try { sessionStorage.setItem(lastProject, pid) } catch { /* Private browsing */ }
+  }, [pid])
   if (desktop && drawer) setDrawer(false)
 
   const path = useRouterState({ select: (s) => s.location.pathname })
@@ -130,13 +138,14 @@ function ShellLayout({ children }: { children: ReactNode }) {
     ) : (
       <NavigationProvider open={() => setDrawer(true)}>
         <div
+          className="flex h-dvh min-w-0 flex-col"
           onPointerDownCapture={press}
           onPointerUpCapture={clearPress}
           onPointerCancelCapture={clearPress}
           onPointerLeave={clearPress}
         >
           <DegradedNotice />
-          <main className="min-h-svh">
+          <main className="min-h-0 flex-1 overflow-y-auto">
             <ContentErrorBoundary resetKey={path}>{children}</ContentErrorBoundary>
           </main>
         </div>
@@ -169,27 +178,24 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
   const [expandedById, setExpanded] = useState<Record<string, boolean>>({})
   const conversations = useConversations()
   const groups = conversations.data?.filter(c => c.kind === 'group' && c.projectId) ?? []
-  const activity = useProjectActivity(groups.map(c => c.projectId!))
   const bots = useAllBots().data?.filter(b => !b.deleted) ?? []
   const user = useMe().data?.user ?? ''
   const location = useRouterState({ select: s => s.location })
   const board = new URLSearchParams(location.searchStr).get('tab') === 'board'
   const selected = groups.find(c => c.projectId === current) ?? groups[0]
+  const visibleGroups = compact ? (selected ? [selected] : []) : groups
+  const activity = useProjectActivity(visibleGroups.map(c => c.projectId!))
   const coldError = conversations.isError && conversations.data === undefined
-  const pending = conversations.data?.find(c => c.kind === 'inbox')?.pending ?? 0
-  const pendingBadge = pending > 0 && (
+  const pending = useOverviewSegment('inbox')?.data?.length ?? conversations.data?.find(c => c.kind === 'inbox')?.pending ?? 0
+  const badge = <span className="rail-pending tabular-nums" aria-label={`${pending} 项待处理`}>{pending > 99 ? '99+' : pending}</span>
+  const pendingBadge = pending > 0 && (compact ? badge : (
     <Tooltip>
-      <TooltipTrigger
-        delay={150}
-        render={<span className="rail-pending tabular-nums" aria-label={`${pending} 项待处理`} />}
-      >
-        {pending > 99 ? '99+' : pending}
-      </TooltipTrigger>
+      <TooltipTrigger render={badge} />
       <TooltipContent>{pending} 项待处理</TooltipContent>
     </Tooltip>
-  )
+  ))
   const term = query.trim().toLowerCase()
-  const projects = groups.filter(c => compact ? c === selected : (!onlyActive || activity.get(c.projectId!)?.running) && (!term || [
+  const projects = visibleGroups.filter(c => compact || (!onlyActive || activity.get(c.projectId!)?.running) && (!term || [
     c.title, ...bots.filter(b => b.projectId === c.projectId).map(b => b.name),
     ...conversations.data!.filter(item => item.projectId === c.projectId).map(item => item.preview),
   ].join(' ').toLowerCase().includes(term)))
@@ -197,7 +203,7 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
   function hint(name: string, code: string) {
     const shortcut = code === 'BracketLeft' ? '[' : code
     return {
-      'aria-label': compact ? name + '  ⌥' + shortcut : name,
+      'aria-label': compact ? name + ' ⌥' + shortcut : name,
       'data-icon-only': compact || undefined,
       'data-key': code,
     }
@@ -225,7 +231,7 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
         </>}
       </div>
       <nav className="rail-side-scroll">
-        <Link to="/inbox" className="rail-inbox" {...hint('公共收件箱', '1')}>
+        <Link to="/inbox" className="rail-inbox" {...hint(compact && pending ? `公共收件箱 · ${pending} 项待处理` : '公共收件箱', '1')}>
           <InboxAvatar size={24} />
           {compact ? pendingBadge : (
             <span className="rail-inbox-label">
@@ -288,7 +294,7 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
                     </Link>
                   </>}
                   <Link className="rail-nav-row rail-team" to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }}
-                    data-selected={!compact && inTeam} {...navHint(name + ' · 项目组', '6')}>
+                    data-selected={(!compact && inTeam) || location.pathname === `/p/${pid}/settings`} {...navHint(name + ' · 项目组', '6')}>
                     <span className="relative flex shrink-0">
                       {team.length ? <TeamAvatar team={team} size={24} /> : <Boxes className="size-6" />}
                       {compact && !!running && <span className="rail-running" aria-label="有任务运行中" />}

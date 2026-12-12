@@ -71,7 +71,7 @@ function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; latest?: 
       onError: (e) => toast.error(e.message),
     })
   return (
-    <header className="flex flex-wrap items-center justify-between gap-x-3 max-lg:gap-y-2 border-b bg-card px-3 pb-2 @2xl:py-2 @2xl:px-5 @5xl:px-6">
+    <header className="max-[769px]:sticky top-0 z-20 flex flex-wrap items-center justify-between gap-x-3 max-lg:gap-y-2 border-b bg-card px-3 pb-2 @2xl:py-2 @2xl:px-5 @5xl:px-6">
       <div className="flex items-center gap-3 text-[15px]">
         <NavigationMenu />
         <Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }} className="inline-flex min-h-11 items-center gap-2 rounded-md text-muted-foreground hover:text-foreground focus-visible:ring-2">
