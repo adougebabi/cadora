@@ -38,6 +38,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Pill, TaskStateBadge, TimeAgo } from '@/components/common'
 import { distinctLabels, labelKey } from '@/lib/labels'
 import { getTaskPushInfo } from '@/lib/push-status'
+import { ParentTaskLink } from './parent-link'
 import { CardLabels } from './labels'
 import { checkTone } from '@/lib/status'
 import {
@@ -235,14 +236,11 @@ export function TaskRow({ task, bot, subtasks, className }: { task: Task; bot?: 
   const { t } = useTranslation()
   const summary = parentSummary(task, subtasks)
   const push = getTaskPushInfo(task)
-  return (
+  const detailLink = (
     <Link
       to="/p/$pid/task/$tid"
       params={{ pid: task.projectId, tid: task.id }}
-      className={cn(
-        'task-card block rounded-xl border bg-card p-3 transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent',
-        className,
-      )}
+      className="block rounded-2xl px-4 pt-3.5 pb-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent"
     >
       <div className="flex items-center gap-2">
         <span className="font-mono text-xs text-muted-foreground tabular-nums">{task.id}</span>
@@ -285,8 +283,14 @@ export function TaskRow({ task, bot, subtasks, className }: { task: Task; bot?: 
           <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{queueText(task)}</span>
         </p>
       )}
-      {subtasks && subtasks.length > 0 && <SubtaskProgressLine subtasks={subtasks} className="mt-2" />}
     </Link>
+  )
+  return (
+    <div className={cn('task-card rounded-2xl border bg-card transition-colors', className)}>
+      {detailLink}
+      {task.parentId && <div className="px-1.5 pb-1.5"><ParentTaskLink task={task} /></div>}
+      {subtasks && subtasks.length > 0 && <div className="px-4 pb-3"><SubtaskFold parent={task} subtasks={subtasks} /></div>}
+    </div>
   )
 }
 
@@ -312,7 +316,7 @@ export function SubtaskProgressLine({ subtasks, className }: { subtasks: readonl
         {t('subtask.progress', { done: p.done, total: p.total })}
       </span>
       {allDone && <span className="min-w-0 truncate font-medium">{t('subtask.allDone')}</span>}
-      <span aria-hidden className="h-1 w-12 shrink-0 overflow-hidden rounded-full bg-muted">
+      <span aria-hidden className="h-1 w-12 shrink-0 overflow-hidden rounded-full bg-muted-foreground/30">
         <span
           className={cn('block h-full rounded-full', allDone ? 'bg-success' : 'bg-primary')}
           style={{ width: `${p.total ? (p.done / p.total) * 100 : 0}%` }}
@@ -329,7 +333,17 @@ export function SubtaskProgressLine({ subtasks, className }: { subtasks: readonl
  */
 function SubtaskFold({ parent, subtasks }: { parent: Task; subtasks: Task[] }) {
   const { t } = useTranslation()
-  const [open, setOpen] = useState(false)
+  const storageKey = `cadora.subtasks:${parent.projectId}:${parent.id}`
+  const [open, setOpen] = useState(() => {
+    try { return sessionStorage.getItem(storageKey) === 'open' } catch { return false }
+  })
+  function toggle() {
+    setOpen(!open)
+    try {
+      if (open) sessionStorage.removeItem(storageKey)
+      else sessionStorage.setItem(storageKey, 'open')
+    } catch { /* Keep the disclosure usable when storage is disabled. */ }
+  }
   const listId = `subtasks-${parent.id}`
   const active = subtasks.filter(sub => !sub.queueWait)
   const waiting = subtasks.filter(sub => sub.queueWait)
@@ -340,7 +354,7 @@ function SubtaskFold({ parent, subtasks }: { parent: Task; subtasks: Task[] }) {
         data-subtask-toggle
         aria-expanded={open}
         aria-controls={listId}
-        onClick={() => setOpen((v) => !v)}
+        onClick={toggle}
         className="board-btn flex w-full cursor-pointer items-center justify-between gap-2 rounded-[calc(var(--radius)-6px)] px-1.5 text-start select-none outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
       >
         <SubtaskProgressLine subtasks={subtasks} />
@@ -368,6 +382,7 @@ function SubtaskFold({ parent, subtasks }: { parent: Task; subtasks: Task[] }) {
                   </span>
                   <TaskStateBadge state={sub.state} className="shrink-0" />
                 </Link>
+                <ParentTaskLink task={sub} />
                 {sub.quotaTarget && <ResetButton {...sub.quotaTarget} />}
               </li>
             ))}
@@ -1393,7 +1408,7 @@ export function TaskBoard({
               {waiting.length > 0 && <section aria-label="等待中" className="grid gap-2">
                 <h4 className="px-1 text-sm font-medium">等待中 ({waiting.length})</h4>
                 {waiting.map(task => <div key={task.id} data-task-id={task.id} className="min-w-0">
-                  <TaskRow task={task} bot={botOf(task.botId)} />
+                  <TaskRow task={task} bot={botOf(task.botId)} subtasks={subtasks.get(task.id)} />
                   {task.quotaTarget && <ResetButton {...task.quotaTarget} />}
                 </div>)}
               </section>}
@@ -1469,7 +1484,7 @@ function BoardCard({
       }}
       data-sortable={sortable ? 'true' : 'false'}
       className={cn(
-        'task-card relative isolate grid min-w-0 cursor-pointer grid-cols-1 gap-2 rounded-md border bg-card p-2.5 transition-colors',
+        'task-card relative isolate grid min-w-0 cursor-pointer grid-cols-1 gap-2 rounded-2xl border bg-card px-4 pt-3.5 pb-3 transition-colors',
         blocked && 'border-warning/80 bg-warning/10',
         run && 'border-info/80 bg-info/10',
         isMoving && 'board-moving',
@@ -1501,7 +1516,7 @@ function BoardCard({
       </div>
 
       <div className={cn('flex min-w-0 items-start gap-1.5', sortable && (task.labels?.length ? 'pe-7' : 'pe-10'))}>
-        <h4 className="min-w-0 flex-1 text-sm leading-[1.4] font-semibold text-balance [overflow-wrap:anywhere]">
+        <h4 className="min-w-0 flex-1 text-[15px] leading-[1.4] font-semibold text-balance [overflow-wrap:anywhere]">
           <Link
             to="/p/$pid/task/$tid"
             ref={taskLink}
@@ -1549,6 +1564,7 @@ function BoardCard({
         </p>
       )}
 
+      <ParentTaskLink task={task} />
       {task.quotaTarget && <ResetButton {...task.quotaTarget} />}
       {subtasks && subtasks.length > 0 && <SubtaskFold parent={task} subtasks={subtasks} />}
 
