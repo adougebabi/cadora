@@ -7,8 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { Pill, Segmented, StatusDot, TimeAgo } from '@/components/common'
-import { BotAvatar, type AvatarShape } from './avatar'
-import { moodOf } from '@/components/chat'
+import { MemberAvatar, type AvatarShape } from './avatar'
 import { botStatusTone } from '@/lib/status'
 import { useAllBots, useEngines, useSpaces, useTasks, useUpdateBot } from '@/lib/queries'
 import { engineSpaces } from './add-bot'
@@ -141,7 +140,7 @@ function BotDetail({ bot }: { bot: Bot }) {
   return (
     <div className="space-y-5 px-4 pt-6">
       <div className="flex flex-col items-center gap-3 text-center">
-        <BotAvatar role={bot.role} seed={bot.avatar.seed} shape={bot.avatar.shape} mood={moodOf(bot)} size={96} label={bot.name} />
+        <MemberAvatar bot={bot} size={96} label={bot.name} />
         {editing ? (
           <form
             className="flex w-full max-w-xs gap-2"
@@ -291,7 +290,7 @@ export function MemberSheet() {
           {list.map((b) => (
             <li key={b.id}>
               <button onClick={() => openBot(b.id)} className="flex min-h-16 w-full items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-accent">
-                <BotAvatar role={b.role} seed={b.avatar.seed} shape={b.avatar.shape} mood={moodOf(b)} size={44} />
+                <MemberAvatar bot={b} size={44} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <span className="text-[15px] font-medium">{b.name}</span>
@@ -318,7 +317,7 @@ export function AvatarStack({ bots, size = 28, max = 4 }: { bots: Bot[]; size?: 
     <span className="flex items-center">
       {shown.map((b, i) => (
         <span key={b.id} className="rounded-full ring-2 ring-background" style={{ marginLeft: i ? -size * 0.3 : 0 }}>
-          <BotAvatar role={b.role} seed={b.avatar.seed} shape={b.avatar.shape} mood={moodOf(b)} size={size} />
+          <MemberAvatar bot={b} size={size} />
         </span>
       ))}
       {bots.length > max && <span className="ml-1 text-xs text-muted-foreground tabular-nums">+{bots.length - max}</span>}

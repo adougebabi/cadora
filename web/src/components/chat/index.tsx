@@ -6,10 +6,9 @@ import { Paperclip, SendHorizontal, Settings, Wrench, TriangleAlert, AlertCircle
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Pill, TimeAgo } from '@/components/common'
-import { BotAvatar, type AvatarMood } from '@/components/bot/avatar'
+import { MemberAvatar, InboxAvatar } from '@/components/bot/avatar'
 import { CodeDesignCard, isCodeDesign } from '@/components/design/card'
 import { TraceButton } from '@/components/task/trace'
-import { BotMark } from '@/components/bot/mark'
 import { ScreenshotThumb } from '@/components/task/screens'
 import { useAllBots, useDecide, useRetrySend, useSend, useTaskAction } from '@/lib/queries'
 import { api } from '@/lib/backend'
@@ -25,12 +24,6 @@ import type { Author, Bot, DecisionCardMessage, DispatchMessage, Message, Protot
 
 // ---------- authors ----------
 
-export function moodOf(bot?: Bot): AvatarMood {
-  if (!bot) return 'idle'
-  if (bot.role === 'pm' && bot.status === 'working') return 'thinking'
-  return bot.status
-}
-
 function useBotLookup(projectId?: string) {
   const bots = useAllBots()
   const list = bots.data ?? []
@@ -43,14 +36,14 @@ function useBotLookup(projectId?: string) {
 }
 
 /** Avatar for any author; bots open their detail sheet when tapped. */
-export function AuthorAvatar({ author, bot, size = 32, compact }: { compact?: boolean; author: Author; bot?: Bot; size?: number }) {
+export function AuthorAvatar({ author, bot, size = 32 }: { author: Author; bot?: Bot; size?: number }) {
   const { t } = useTranslation()
   const openBot = useUi((s) => s.openBot)
-  if (author === 'inbox') return <BotAvatar role="inbox" seed={9} shape="squircle" size={size} />
+  if (author === 'inbox') return <InboxAvatar size={size} />
   if (!bot) return <span className="inline-block rounded-full bg-muted" style={{ width: size, height: size }} />
   return (
     <button onClick={() => openBot(bot.id)} aria-label={t('bot.open', { name: bot.name })} className="relative rounded-full outline-none after:absolute after:inset-[-6px] focus-visible:ring-3 focus-visible:ring-ring/50">
-      {compact ? <BotMark role={bot.role} /> : <BotAvatar role={bot.role} seed={bot.avatar.seed} shape={bot.avatar.shape} mood={moodOf(bot)} size={size} />}
+      <MemberAvatar bot={bot} size={size} />
     </button>
   )
 }
@@ -336,7 +329,7 @@ function MessageRow({
   }
   return (
     <div className="flex gap-2.5">
-      <div className="w-8 shrink-0">{showHead && <AuthorAvatar author={m.author} bot={bot} compact={group} />}</div>
+      <div className="w-8 shrink-0">{showHead && <AuthorAvatar author={m.author} bot={bot} size={group ? 30 : 32} />}</div>
       <div className={cn('min-w-0 flex-1', group ? 'max-w-[52rem]' : 'max-w-[88%] lg:max-w-xl')}>
         {showHead && (
           <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -754,7 +747,7 @@ export function ActivityBar({ bots, onTaskClick }: { bots: Bot[]; onTaskClick?: 
           onClick={() => b.currentTaskId && onTaskClick?.(b.currentTaskId)}
           className={cn('flex h-9 shrink-0 items-center gap-2 rounded-full border bg-card pr-3 pl-1 text-[13px] outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50', b.status === 'stuck' && 'border-destructive/40')}
         >
-          <BotAvatar role={b.role} seed={b.avatar.seed} shape={b.avatar.shape} mood={moodOf(b)} size={28} />
+          <MemberAvatar bot={b} size={28} />
           <span className="font-medium">{b.name}</span>
           <span className="text-muted-foreground">{b.activity}</span>
         </button>

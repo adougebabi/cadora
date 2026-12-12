@@ -1,3 +1,4 @@
+import { InboxAvatar, MemberAvatar } from '@/components/bot/avatar'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
@@ -7,8 +8,8 @@ import { EmptyState, ListSkeleton, PageHeader, Pill, QueryView, Section, TimeAgo
 import { Composer, MessageList } from '@/components/chat'
 import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskRef } from '@/components/chat/card'
 import { ChatDropZone } from '@/components/chat/images'
-import { useDecide, useInbox, useMessages, useProjects, useResolveInbox, useReviewProposal, useTaskAction } from '@/lib/queries'
-import type { InboxItem, InboxKind } from '@/lib/types'
+import { useAllBots, useDecide, useInbox, useMessages, useProjects, useResolveInbox, useReviewProposal, useTaskAction } from '@/lib/queries'
+import type { Bot, InboxItem, InboxKind } from '@/lib/types'
 import type { Tone } from '@/lib/status'
 
 const kindMeta: Record<InboxKind, { tone: Tone; icon: typeof Eye }> = {
@@ -25,6 +26,8 @@ const kindMeta: Record<InboxKind, { tone: Tone; icon: typeof Eye }> = {
 export default function InboxPage() {
   const { t } = useTranslation()
   const inbox = useInbox()
+  const bots = useAllBots()
+  const activeBots = bots.data?.filter(bot => !bot.deleted && bot.currentTaskId)
   const chat = useMessages('inbox')
   const pending = inbox.data?.length ?? 0
   return (
@@ -52,7 +55,10 @@ export default function InboxPage() {
               <ul className="space-y-3">
                 {items.map((item) => (
                   <li key={item.id}>
-                    <InboxCard item={item} />
+                    <InboxCard
+                      item={item}
+                      bot={activeBots?.find(b => b.projectId === item.projectId && b.currentTaskId === item.taskId)}
+                    />
                   </li>
                 ))}
               </ul>
@@ -70,7 +76,7 @@ export default function InboxPage() {
   )
 }
 
-function InboxCard({ item }: { item: InboxItem }) {
+function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
   const { t } = useTranslation()
   const projects = useProjects()
   const navigate = useNavigate()
@@ -117,6 +123,7 @@ function InboxCard({ item }: { item: InboxItem }) {
     <ChatCard busy={busy}>
       <ChatCardText>
         <ChatCardMeta>
+          {bot ? <MemberAvatar bot={bot} size={24} label={bot.name} /> : <InboxAvatar size={24} />}
           {item.taskId && item.projectId && (
             <TaskRef id={item.taskId} onClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: { pid: item.projectId!, tid } })} />
           )}
