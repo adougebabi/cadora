@@ -1,12 +1,27 @@
-import { useCallback, useContext, useMemo } from 'react'
+import { useCallback, useContext, useEffect, useMemo } from 'react'
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { api } from './backend'
+import { api, isMock } from './backend'
 import { ApiError } from './http'
 import { OverviewContext, OVERVIEW_KEY, overviewKey, useOverviewSegment, type OverviewSnapshot } from './overview'
 import { applyMoveToTasks, laneTasks, mergeQueuePositions } from './queue'
+import {
+  clearSidebarCache,
+  readCachedBots,
+  readCachedConversations,
+  readCachedRunningCounts,
+  writeSidebarCache,
+  writeSidebarRunningCounts,
+  type SidebarCacheScope,
+} from './sidebar-cache'
 import { EMPTY_OUTBOX, mergeMessages, retryOptimistic, sendOptimistic, useOutbox } from '@/store/outbox'
-import type { Bot, ChatImage, CustomEngine, Message, NewProject, Project, ProjectSettings, ProviderInput, QuotaWindowKey, Role, Task } from './types'
+import type { Bot, ChatImage, CustomEngine, Me, Message, NewProject, Project, ProjectSettings, ProviderInput, QuotaWindowKey, Role, Task } from './types'
 import { useLive } from './live'
+
+function getSidebarScope(qc: QueryClient): SidebarCacheScope | null {
+  const me = qc.getQueryData<Me>(['me'])
+  if (!me?.user) return null
+  return { user: me.user, appVersion: me.version ?? '', mode: isMock ? 'mock' : 'real' }
+}
 
 export const useProjects = (enabled = true) => useQuery({ queryKey: ['projects'], queryFn: api.projects, enabled })
 export const useProject = (id: string) => useQuery({ queryKey: ['project', id], queryFn: () => api.project(id) })
@@ -30,7 +45,24 @@ export function useSetTargetBranch(projectId: string) {
   const done = useInvalidateAll()
   return useMutation({ mutationFn: (branch: string) => api.setTargetBranch(projectId, branch), onSuccess: done })
 }
-export const useAllBots = (enabled = true) => useQuery({ queryKey: ['bots'], queryFn: api.allBots, enabled })
+export function useAllBots(enabled = true) {
+  const qc = useQueryClient()
+  return useQuery({
+    queryKey: ['bots'],
+    queryFn: async () => {
+      const data = await api.allBots()
+      const scope = getSidebarScope(qc)
+      if (scope) writeSidebarCache(scope, { bots: data })
+      return data
+    },
+    initialData: () => {
+      const scope = getSidebarScope(qc)
+      return scope ? readCachedBots(scope) : undefined
+    },
+    initialDataUpdatedAt: 0,
+    enabled,
+  })
+}
 
 const taskQuery = (projectId: string) => ({ queryKey: ['tasks', projectId], queryFn: () => api.tasks(projectId) })
 
@@ -63,6 +95,15 @@ export function useSaveTaskLabels(projectId: string, taskId: string) {
 const runningCount = (tasks: Task[]) => laneTasks(tasks, 'doing').length
 
 export function useRunningCounts(projectIds: string[]) {
+  const qc = useQueryClient()
+  const me = qc.getQueryData<Me>(['me'])
+  const user = me?.user ?? ''
+  const appVersion = me?.version ?? ''
+  const mode = isMock ? 'mock' : 'real'
+  const cached = useMemo(
+    () => (user ? readCachedRunningCounts({ user, appVersion, mode }) : undefined),
+    [user, appVersion, mode],
+  )
   // Read the open board's exact snapshot, including its last good data on partial failure.
   const overview = useContext(OverviewContext)
   const current = overview?.projectId
@@ -72,8 +113,24 @@ export function useRunningCounts(projectIds: string[]) {
   const results = useQueries({
     queries: others.map(id => ({ ...taskQuery(id), select: runningCount })),
   })
-  const counts = new Map(others.map((id, i) => [id, results[i].data]))
-  if (current) counts.set(current, count)
+  const liveEntries: [string, number][] = []
+  const counts = new Map<string, number | undefined>()
+  for (let i = 0; i < others.length; i++) {
+    const id = others[i]
+    const live = results[i].data
+    if (live !== undefined) liveEntries.push([id, live])
+    counts.set(id, live ?? cached?.[id])
+  }
+  if (current) {
+    if (count !== undefined) liveEntries.push([current, count])
+    counts.set(current, count ?? cached?.[current])
+  }
+  const liveKey = JSON.stringify(liveEntries)
+  useEffect(() => {
+    const currentScope = getSidebarScope(qc)
+    if (!currentScope || liveKey === '[]') return
+    writeSidebarRunningCounts(currentScope, Object.fromEntries(JSON.parse(liveKey) as [string, number][]))
+  }, [qc, user, appVersion, mode, liveKey])
   return counts
 }
 
@@ -109,7 +166,23 @@ export function useInbox() {
   const standalone = useQuery({ queryKey: ['inbox'], queryFn: api.inbox, enabled: !segment })
   return segment ?? standalone
 }
-export const useConversations = () => useQuery({ queryKey: ['conversations'], queryFn: api.conversations })
+export function useConversations() {
+  const qc = useQueryClient()
+  return useQuery({
+    queryKey: ['conversations'],
+    queryFn: async () => {
+      const data = await api.conversations()
+      const scope = getSidebarScope(qc)
+      if (scope) writeSidebarCache(scope, { conversations: data })
+      return data
+    },
+    initialData: () => {
+      const scope = getSidebarScope(qc)
+      return scope ? readCachedConversations(scope) : undefined
+    },
+    initialDataUpdatedAt: 0,
+  })
+}
 /** How often a chat refetches while change notifications are not arriving, or while PM is still answering. */
 const CHAT_POLL_MS = 3_000
 /** PM gives up on a turn after 3 minutes; past this an unfinished progress line is not worth polling for. */
@@ -299,7 +372,10 @@ function sendTransport(qc: QueryClient) {
     formatError: formatSendError,
     errorCode: sendErrorCode,
     onError: (err: unknown) => {
-      if (err instanceof ApiError && err.status === 401) qc.setQueryData(['me'], null)
+      if (err instanceof ApiError && err.status === 401) {
+        clearSidebarCache()
+        qc.setQueryData(['me'], null)
+      }
     },
   }
 }
