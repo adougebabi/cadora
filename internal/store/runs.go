@@ -1076,7 +1076,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			if sp.Attempt > 1 {
 				text += fmt.Sprintf("，这是第 %d 次尝试", sp.Attempt)
 			}
-			return say(tx, now, sp.ProjectID, botAuthor(c.botID), chatLine{Text: text, TaskID: sp.TaskID})
+			return announceStart(tx, now, sp.ProjectID, botAuthor(c.botID), chatLine{Text: text, TaskID: sp.TaskID})
 		}
 		return nil
 	})
@@ -1551,6 +1551,8 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				return f.finishResolve(outcome, r, botName)
 			}
 			reason := engine + " " + s.limitHint(record.reason(), record.RetryAt, r.ResetAt > now) + "，可用后自动续跑"
+			notice := s.limitNotice(taskID, spaceID, spaceName, engine, record.Source, record.RetryAt, r.ResetAt > now)
+			notice.line.Detail = "判定依据：" + reason + "\n原始记录：" + firstNonEmpty(record.Raw, record.RawEvent, r.Summary)
 			if resetID != 0 {
 				detail := firstNonEmpty(record.Raw, record.RawEvent, r.Summary)
 				summary := fmt.Sprintf("%s 额度不足，详见 %s 日志：%s", engine, runID, truncate(detail, 220))
@@ -1560,8 +1562,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				if _, err := tx.Exec("UPDATE tasks SET state='parked',parked_reason=?,updated=? WHERE id=?", summary, now, taskID); err != nil {
 					return err
 				}
-				_, err := insertMessage(tx, now, group, "bot:"+botID, "result", map[string]any{"taskId": taskID, "phase": "result", "outcome": "fail", "headline": engine + " 额度不足", "detail": summary})
-				return err
+				return notice.post(tx, now, t.ProjectID, f.by)
 			}
 			if agent && !t.BotPinned && poolHasOther(tx, t.ProjectID, kind, t.Size, engine) {
 				// Pool task: another bot (another engine) may take it right away.
@@ -1575,9 +1576,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 
 			tx.Exec("UPDATE tasks SET state='parked', parked_reason=?, updated=? WHERE id=?", reason, now, taskID)
 			tx.Exec("UPDATE bots SET status='stuck', activity=? WHERE id=?", engine+" 受限，等待重试", botID)
-			hint := s.limitHint(record.reason(), record.RetryAt, r.ResetAt > now)
-			return f.say(f.by, chatLine{Text: fmt.Sprintf("%s 我先停一下：%s 上的 %s 额度不够了，可用后我自动接着做", taskID, spaceName, engine),
-				Detail: "判定依据：" + hint + "\n原始记录：" + firstNonEmpty(record.Raw, record.RawEvent, r.Summary)})
+			return notice.post(tx, now, t.ProjectID, f.by)
 		}
 
 		switch kind {
