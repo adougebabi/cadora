@@ -582,7 +582,8 @@ func TestKnowledgeFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.ReviewProposal(p.ID, true); err != nil {
+	approved, err := st.ReviewProposal(p.ID, true)
+	if err != nil {
 		t.Fatal(err)
 	}
 	until("the knowledge file on main", func() bool {
@@ -593,6 +594,23 @@ func TestKnowledgeFlow(t *testing.T) {
 		v, _ := st.KnowledgeView("demo")
 		return v != nil && len(v.Docs) == 4
 	})
+	// The merged rule carries when it took effect and the task that wrote it; files seeded outside the
+	// proposal flow carry neither.
+	until("the rule's effective time", func() bool {
+		v, _ := st.KnowledgeView("demo")
+		for _, d := range v.Docs {
+			if d.Path == ".cadora/rules/short-copy.md" {
+				return d.Updated > 0 && d.TaskID == approved.TaskID
+			}
+		}
+		return false
+	})
+	v, _ := st.KnowledgeView("demo")
+	for _, d := range v.Docs {
+		if d.Path != ".cadora/rules/short-copy.md" && (d.Updated != 0 || d.TaskID != "") {
+			t.Fatalf("%s got an effective time it has no record of: %+v", d.Path, d)
+		}
+	}
 	cancel()
 }
 

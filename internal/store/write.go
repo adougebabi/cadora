@@ -391,6 +391,13 @@ func (s *Store) TaskAction(id, action string) (*model.Task, error) {
 			if running > 0 {
 				return fail(409, "STATE", "%s already has a run going", id)
 			}
+			if ok, err := adoptAsContainer(tx, now, id); err != nil || ok {
+				if err != nil {
+					return err
+				}
+				// Its work is in its sub-tasks: another dev run would change nothing again.
+				return f.event(id + " 有子任务、自身没有改动：改为需求容器，子任务全部完成后自动完成")
+			}
 			if t.State == "parked" {
 				tx.Exec("UPDATE tasks SET conflict_count=0 WHERE id=?", id) // another full round of conflict repairs
 			}

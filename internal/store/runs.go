@@ -1795,6 +1795,12 @@ func (f *flowTx) rework(report, from string) error {
 // the same way forever; the person decides instead, with the bot's own account in front of them.
 // Retry reruns dev (see TaskAction "retry") with a note that this round must leave committed changes.
 func (f *flowTx) noChanges(botSummary string) error {
+	if ok, err := adoptAsContainer(f.tx, f.now, f.t.ID); err != nil || ok {
+		if err != nil {
+			return err
+		}
+		return f.event(f.t.ID + " 有子任务、自身没有改动：改为需求容器，子任务全部完成后自动完成")
+	}
 	note := "上一轮开发结束时没有任何代码改动，任务分支也没推送，所以没法验收。请按任务要求实际修改代码；如果你认为目标分支上已经满足要求，在总结里逐条说明证据。"
 	if botSummary != "" {
 		note += "\n上一轮你的总结：" + truncate(botSummary, 300)

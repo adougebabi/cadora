@@ -17,14 +17,18 @@ func (a *Agent) assistChat(ctx context.Context, projectID string, req provider.R
 		if p := a.Assist.Current(); p != nil {
 			res, err := p.Chat(ctx, req)
 			if err == nil && projectID != "" {
-				a.Store.RecordAssistUsage(projectID, p.Name(), int64(res.Usage.PromptTokens), int64(res.Usage.CompletionTokens), int64(res.Usage.PromptTokensDetails.CachedTokens), provider.Cost(p, res.Usage))
+				model := res.Model
+				if model == "" {
+					model = p.Name()
+				}
+				a.Store.RecordAssistUsage(projectID, model, int64(res.Usage.PromptTokens), int64(res.Usage.CompletionTokens), int64(res.Usage.PromptTokensDetails.CachedTokens), provider.CostForModel(p, model, res.Usage))
 			}
 			return res, err
 		}
 	}
 	res, err := a.Provider.Chat(ctx, req)
 	if err == nil && projectID != "" {
-		a.recordUsage(projectID, res.Usage)
+		a.recordUsage(projectID, res)
 	}
 	return res, err
 }

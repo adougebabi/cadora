@@ -304,6 +304,7 @@ export interface CustomEngine {
   command: string
   binary?: string
   quotaText?: string
+  format?: '' | 'plain' | 'claude' | 'codex' | 'opencode' | 'antigravity'
 }
 
 /** An engine a bot can use, with the spaces that report it. */
@@ -652,8 +653,11 @@ export interface KnowledgeDoc {
 }
 
 export interface Proposal {
+  /** When and by whom it left "open"; absent on records from before this was kept. */
   reviewed?: number
   reviewer?: string
+  /** The task the proposal came out of (taskId becomes the task that writes it once approved). */
+  originTaskId?: string
   category?: KnowledgeDoc['category']
   section?: string
   id: string

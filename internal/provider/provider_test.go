@@ -100,3 +100,23 @@ func TestMockPriorityAndMoveTask(t *testing.T) {
 		t.Fatalf("move reply = %q", res.Message.Content)
 	}
 }
+
+func TestCostForModelPricingAndCache(t *testing.T) {
+	// No manual price configured -> falls back to built-in pricing table with cache-read discount.
+	p := &OpenAI{Model: "deepseek-v4.1-flash"}
+	u := Usage{PromptTokens: 1_000_000, CompletionTokens: 500_000}
+	u.PromptTokensDetails.CachedTokens = 900_000
+	got := CostForModel(p, "deepseek-v4.1-flash", u)
+	// 0.1*0.30 + 0.9*0.006 + 0.5*1.20 = 0.6354
+	if got < 0.6353 || got > 0.6355 {
+		t.Fatalf("fallback cost = %v, want 0.6354", got)
+	}
+
+	// Explicit price overrides input/output; cached tokens use table rate when model matches (no double-charging).
+	p2 := &OpenAI{Model: "deepseek-v4.1-flash", PriceIn: 1.0, PriceOut: 2.0}
+	got2 := CostForModel(p2, "deepseek-v4.1-flash", u)
+	// 0.1*1.0 + 0.9*0.006 + 0.5*2.0 = 1.1054
+	if got2 < 1.1053 || got2 > 1.1055 {
+		t.Fatalf("override cost = %v, want 1.1054", got2)
+	}
+}

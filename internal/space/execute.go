@@ -17,6 +17,7 @@ import (
 	"cadora/internal/brand"
 	"cadora/internal/engine"
 	"cadora/internal/model"
+	"cadora/internal/pricing"
 	"cadora/internal/processes"
 	"cadora/internal/store"
 )
@@ -731,6 +732,15 @@ func (n *Node) runEngine(ctx context.Context, eng engine.Engine, spec store.RunS
 	}, events)
 	close(events)
 	wg.Wait()
+	if res.Usage.Model == "" {
+		res.Usage.Model = spec.Engine.Model
+	}
+	if res.Usage.CostUSD == 0 && (res.Usage.InputTokens > 0 || res.Usage.OutputTokens > 0) {
+		if cost, ok := pricing.Calculate(res.Usage.Model, res.Usage.InputTokens, res.Usage.OutputTokens, res.Usage.CachedTokens, res.Usage.CacheWriteTokens); ok {
+			res.Usage.CostUSD = cost
+			rep.usage(cost, res.Usage.Utilization)
+		}
+	}
 	if res.QuotaHit && quotaText != "" {
 		if res.Quota == nil {
 			res.Quota = &engine.QuotaReport{Source: "engine"}
