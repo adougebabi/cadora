@@ -39,6 +39,26 @@ export function useTasks(projectId: string) {
   const standalone = useQuery({ ...taskQuery(projectId), enabled: !segment })
   return segment ?? standalone
 }
+export const useTaskLabelChoices = (projectId: string, enabled: boolean) =>
+  useQuery({ queryKey: ['taskLabelChoices', projectId], queryFn: () => api.taskLabelChoices(projectId), enabled })
+
+export function useSaveTaskLabels(projectId: string, taskId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (labels: string[]) => api.saveTaskLabels(taskId, labels),
+    onSuccess: (task) => {
+      qc.setQueryData<Task>(['task', taskId], (current) => current ? { ...current, labels: task.labels } : task)
+      const relabel = (list: Task[]) => list.map((item) => item.id === taskId ? { ...item, labels: task.labels } : item)
+      qc.setQueryData<Task[]>(['tasks', projectId], (current) => current && relabel(current))
+      qc.setQueryData<OverviewSnapshot>(overviewKey(projectId), (old) =>
+        old?.data.tasks ? { ...old, data: { ...old.data, tasks: relabel(old.data.tasks) } } : old,
+      )
+      void qc.invalidateQueries({ queryKey: ['task', taskId] })
+      void qc.invalidateQueries({ queryKey: ['tasks', projectId] })
+      void qc.invalidateQueries({ queryKey: ['taskLabelChoices', projectId] })
+    },
+  })
+}
 
 const runningCount = (tasks: Task[]) => laneTasks(tasks, 'doing').length
 
@@ -221,7 +241,7 @@ export function useMarkRead() {
 
 const topicKeys: Record<string, readonly (readonly string[])[]> = {
   messages: [['messages'], ['conversations']],
-  tasks: [['tasks'], ['task'], ['runs'], ['verification'], ['prototypeInfo']],
+  tasks: [['tasks'], ['task'], ['taskLabelChoices'], ['runs'], ['verification'], ['prototypeInfo']],
   bots: [['bots']],
   projects: [['projects'], ['project'], ['spend'], ['knowledge'], ['checks'], ['docs']],
   inbox: [['inbox'], ['conversations']],

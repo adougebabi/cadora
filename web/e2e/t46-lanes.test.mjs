@@ -87,6 +87,21 @@ test('C3: locked lanes follow the system order: queue for doing/merge, latest fi
   assert.deepEqual(laneTasks(tasks, 'done').map((t) => t.id), ['T-6', 'T-7', 'T-5'])
 })
 
+test('a filtered lane moves relative to visible cards using the full project queue', () => {
+  const tasks = [
+    makeTask('T-1', 'ready', 1),
+    makeTask('T-2', 'ready', 2),
+    makeTask('T-3', 'developing', 3),
+    makeTask('T-4', 'ready', 4),
+    makeTask('T-5', 'ready', 5),
+  ]
+  const visible = [tasks[0], tasks[3]]
+  const move = computeMovePayload(tasks, 'todo', 'T-1', 1, visible)
+  assert.deepEqual(move, { position: 4 })
+  const order = applyMoveToTasks(tasks, 'T-1', move)
+  assert.deepEqual(laneTasks(order, 'todo').map((task) => task.id), ['T-2', 'T-4', 'T-1', 'T-5'])
+})
+
 test('T-77 C5: unmapped states are excluded and warned once across repeated lane reads', (t) => {
   const warn = t.mock.method(console, 'warn', () => {})
   const tasks = [makeTask('T-1', 'future_step', 1), makeTask('T-2', 'canceled', 2)]

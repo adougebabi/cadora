@@ -4,6 +4,7 @@ import * as seed from './data'
 import { detailTasks } from './task-detail'
 import * as mockQuota from './quota'
 import { toPlainText } from '@/lib/markdown'
+import { cleanLabel, distinctLabels, labelKey, MAX_LABEL_LENGTH, MAX_TASK_LABELS } from '@/lib/labels'
 import { ApiError } from '@/lib/http'
 import { applyMoveToTasks, isOpenTask, normalizePriority, normalizeSize, sortByQueue } from '@/lib/queue'
 import type { Bot, ChatImage, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderInput, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TextMessage } from '@/lib/types'
@@ -44,6 +45,23 @@ function saveQueue() {
   }
 }
 loadQueue()
+
+const LABELS_KEY = 'cadora-mock-labels'
+const presets = ['bug', '优化', '新功能', '体验', '技术债']
+
+function loadLabels(): Record<string, string[]> {
+  try {
+    return JSON.parse(localStorage.getItem(LABELS_KEY) ?? '{}') ?? {}
+  } catch {
+    return {}
+  }
+}
+
+const savedLabels = loadLabels()
+for (const task of [...db.tasks, ...db.detailTasks]) {
+  const labels = savedLabels[task.id]
+  if (Array.isArray(labels) && labels.every((label) => typeof label === 'string')) task.labels = labels
+}
 
 let seq = 100
 const nextId = (p: string) => `${p}${++seq}`
@@ -121,6 +139,29 @@ export const api = {
   bots: (projectId: string) => respond(db.bots.filter((b) => b.projectId === projectId), []),
   allBots: () => respond(db.bots, []),
   tasks: (projectId: string) => respond(db.tasks.filter((t) => t.projectId === projectId).map(withGate), []),
+  taskLabelChoices: (projectId: string) => respond({
+    presets,
+    custom: distinctLabels(db.tasks.filter((t) => t.projectId === projectId).flatMap((t) => t.labels ?? []))
+      .filter((label) => !presets.includes(label)),
+  }),
+  async saveTaskLabels(taskId: string, labels: string[]) {
+    await wait(250)
+    const task = taskById(taskId)
+    if (!task) throw new ApiError(404, 'NOT_FOUND', `找不到任务 ${taskId}`)
+    const normalized = distinctLabels(labels.map(cleanLabel).filter(Boolean))
+      .map((label) => presets.find((preset) => labelKey(label) === labelKey(preset)) ?? label)
+    if (normalized.length > MAX_TASK_LABELS || normalized.some((label) => [...label].length > MAX_LABEL_LENGTH)) {
+      throw new ApiError(400, 'INVALID', '标签超出数量或长度限制')
+    }
+    task.labels = normalized
+    try {
+      localStorage.setItem(LABELS_KEY, JSON.stringify({ ...loadLabels(), [taskId]: normalized }))
+    } catch {
+      /* storage unavailable: edits last until reload */
+    }
+    notify()
+    return structuredClone(task)
+  },
   queue: (projectId: string) => respond(projectQueue(projectId), []),
   async moveTask(taskId: string, input: { position?: number; top?: boolean }): Promise<QueueEntry[]> {
     await wait(120)
