@@ -74,12 +74,13 @@ type claudeLine struct {
 		} `json:"content"`
 	} `json:"message"`
 	RateLimit *struct {
+		Window         string `json:"rateLimitType"`
 		Status         string `json:"status"`
 		ResetsAt       int64  `json:"resetsAt"`
 		UnifiedWindows map[string]struct {
-			Utilization float64 `json:"utilization"`
-			Status      string  `json:"status"`
-			ResetsAt    int64   `json:"resetsAt"`
+			Utilization *float64 `json:"utilization"`
+			Status      string   `json:"status"`
+			ResetsAt    int64    `json:"resetsAt"`
 		} `json:"unifiedWindows"`
 	} `json:"rate_limit_info"`
 	IsError        bool     `json:"is_error"`
@@ -123,15 +124,41 @@ func (p *claudeParser) line(raw string) {
 		}
 		util := 0.0
 		for _, w := range l.RateLimit.UnifiedWindows {
-			util = max(util, w.Utilization)
+			if w.Utilization != nil {
+				util = max(util, *w.Utilization)
+			}
 		}
 		p.res.Usage.Utilization = util
 		if l.RateLimit.Status != "" && l.RateLimit.Status != "allowed" && l.RateLimit.Status != "allowed_warning" {
 			p.res.QuotaHit = true
-			if l.RateLimit.ResetsAt > 0 {
-				p.res.ResetAt = time.Unix(l.RateLimit.ResetsAt, 0)
+			info := l.RateLimit
+			q := &QuotaReport{Source: "rate_limit_event", Window: info.Window, RawEvent: raw}
+			if q.Window == "" {
+				for name, w := range info.UnifiedWindows {
+					if w.Status == "rejected" {
+						if q.Window != "" {
+							q.Window = ""
+							break
+						}
+						q.Window = name
+					}
+				}
 			}
-			send(p.events, Event{Kind: "quota", ResetAt: p.res.ResetAt, Text: "额度用尽"})
+			w := info.UnifiedWindows[q.Window]
+			if w.Utilization != nil {
+				left, limit := max(0, 1-*w.Utilization)*100, 100.0
+				q.Remaining, q.Limit, q.Unit = &left, &limit, "%"
+			}
+			reset := info.ResetsAt
+			if reset == 0 {
+				reset = w.ResetsAt
+			}
+			p.res.ResetAt = time.Time{}
+			if reset > 0 {
+				p.res.ResetAt = time.Unix(reset, 0)
+			}
+			p.res.Quota = q
+			send(p.events, Event{Kind: "quota", ResetAt: p.res.ResetAt, Text: raw})
 		}
 	case "result":
 		p.sawResult = true
@@ -154,6 +181,18 @@ func (p *claudeParser) line(raw string) {
 		lower := strings.ToLower(l.Result)
 		if l.IsError && (strings.Contains(lower, "usage limit") || strings.Contains(lower, "rate limit")) {
 			p.res.QuotaHit = true
+		}
+		if p.res.QuotaHit {
+			if p.res.Quota == nil {
+				source := "text"
+				if l.APIErrorStatus != nil && *l.APIErrorStatus == 429 {
+					source = "429"
+				}
+				p.res.Quota = &QuotaReport{Source: source}
+			}
+			if l.IsError || l.APIErrorStatus != nil && *l.APIErrorStatus == 429 {
+				p.res.Quota.Raw = strings.Join(append([]string{l.Result}, l.Errors...), "\n")
+			}
 		}
 		p.res.OK = !l.IsError && !p.res.QuotaHit
 		// `--resume` with a session Claude cannot find (another directory, or cleaned up) ends at once:

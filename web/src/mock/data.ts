@@ -247,7 +247,7 @@ export const spaces: Space[] = [
     id: 'vps-a', name: 'VPS-A', state: 'online', lastSeen: min(0), labels: ['linux', 'arm64'], slots: 3, slotsUsed: 1,
     cpu: '4 核', memory: '24 GB', workBytes: 1_870_000_000, repoBytes: 412_000_000,
     engines: [
-      { name: 'Codex', state: 'limited', until: now + 2 * 3_600_000 },
+      { name: 'Codex', state: 'limited', limitReason: '引擎报告窗口受限，账号未上报，5 小时窗口，剩余 0% / 上限 100%，详见 R-88 日志', limitReset: true, until: now + 2 * 3_600_000 },
       { name: 'Claude Code', state: 'ok' },
       { name: 'OpenCode', state: 'ok' },
     ],

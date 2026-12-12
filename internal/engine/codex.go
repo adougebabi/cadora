@@ -42,6 +42,9 @@ func (c Codex) Run(ctx context.Context, inv Invocation, events chan<- Event) (Re
 			return p.res, ctx.Err()
 		}
 		if quotaText(tail.String()) {
+			if p.res.Quota == nil {
+				p.res.Quota = &QuotaReport{Source: "text", Raw: tail.String()}
+			}
 			p.res.QuotaHit = true
 		}
 		if p.res.QuotaHit {
@@ -136,7 +139,8 @@ func (p *codexParser) line(raw string) {
 		p.failed = true
 		if quotaText(msg) {
 			p.res.QuotaHit = true
-			send(p.events, Event{Kind: "quota", Text: "额度用尽"})
+			p.res.Quota = &QuotaReport{Source: "text", Raw: msg}
+			send(p.events, Event{Kind: "quota", Text: msg})
 		}
 		send(p.events, Event{Kind: "log", Text: "错误：" + msg})
 		if p.res.Summary == "" {

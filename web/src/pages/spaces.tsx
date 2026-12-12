@@ -1,3 +1,4 @@
+import { EngineLimit } from '@/components/engine-limit'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
@@ -92,13 +93,15 @@ function SpaceCard({ space }: { space: Space }) {
             {space.engines.map((e) => (
               <Pill key={e.name} tone={e.state === 'ok' ? 'neutral' : e.state === 'limited' ? 'warning' : 'neutral'} className={e.state === 'missing' ? 'opacity-60' : undefined}>
                 {e.name}
-                {e.state === 'limited' && e.until && <> · {t('spaces.limitedUntil', { time: new Date(e.until).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) })}</>}
                 {e.state === 'ok' && !!e.utilization && <> · {t('spaces.window', { pct: Math.round(e.utilization * 100) })}</>}
                 {e.state === 'missing' && <> · {t('spaces.missing')}</>}
               </Pill>
             ))}
           </dd>
         </div>
+        {space.engines.filter((e) => e.state === 'limited').map((e) => (
+          <EngineLimit key={e.name} engine={e} />
+        ))}
         {space.labels.length > 0 && <div className="flex gap-3">
           <dt className="w-14 shrink-0 text-muted-foreground">{t('spaces.labels')}</dt>
           <dd className="flex flex-wrap gap-1.5">

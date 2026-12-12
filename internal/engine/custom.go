@@ -152,9 +152,21 @@ func (c Custom) Run(ctx context.Context, inv Invocation, events chan<- Event) (R
 		if !errors.As(err, &ee) {
 			return Result{}, err
 		}
-		if c.quota(all.String() + tail.String()) {
-			send(events, Event{Kind: "quota", Text: "额度用尽"})
-			return Result{QuotaHit: true, Summary: "额度用尽"}, nil
+		output := all.String() + tail.String()
+		if c.quota(output) {
+			source := "text"
+			if c.Def.QuotaText != "" {
+				source = "custom"
+			}
+			// Keep the matching error, not unrelated output from the worktree.
+			raw := output
+			for _, line := range strings.Split(output, "\n") {
+				if c.quota(line) {
+					raw = line
+				}
+			}
+			send(events, Event{Kind: "quota", Text: raw})
+			return Result{QuotaHit: true, Summary: shorten(raw, 300), Quota: &QuotaReport{Source: source, Raw: raw}}, nil
 		}
 		return Result{OK: false, Summary: shorten(firstNonEmpty(tail.String(), last), 300)}, nil
 	}

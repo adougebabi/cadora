@@ -190,3 +190,13 @@ func TestCodexCachedTokensAcrossTurns(t *testing.T) {
 		t.Fatalf("usage = %+v", u)
 	}
 }
+
+func TestQuotaUsesRejectedWindow(t *testing.T) {
+	p := claudeParser{events: make(chan Event, 4)}
+	p.line(`{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","unifiedWindows":{"five_hour":{"status":"allowed","utilization":0.99},"seven_day":{"status":"rejected","utilization":0.75,"resetsAt":1796903400}}}}`)
+	p.line(`{"type":"result","is_error":true,"api_error_status":429,"result":"raw error"}`)
+	q := p.res.Quota
+	if q == nil || q.Raw != "raw error" || q.Window != "seven_day" || q.Remaining == nil || *q.Remaining != 25 || p.res.ResetAt.Unix() != 1796903400 {
+		t.Fatalf("%+v", q)
+	}
+}

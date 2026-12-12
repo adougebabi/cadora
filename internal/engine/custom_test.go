@@ -54,7 +54,7 @@ func TestCustomRun(t *testing.T) {
 
 	q := Custom{Def: CustomDef{Key: "q", Command: "echo 'Error: Resource exhausted (429)'; exit 1", QuotaText: "quota|resource exhausted"}}
 	res, err = q.Run(context.Background(), Invocation{Dir: work}, make(chan Event, 16))
-	if err != nil || !res.QuotaHit {
+	if err != nil || !res.QuotaHit || res.Quota == nil || res.Quota.Source != "custom" || res.Quota.Raw != "Error: Resource exhausted (429)" {
 		t.Fatalf("quota not recognised: %+v %v", res, err)
 	}
 	f := Custom{Def: CustomDef{Key: "f", Command: "echo trying; echo 'boom' >&2; exit 2"}}

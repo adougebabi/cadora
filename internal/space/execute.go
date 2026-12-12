@@ -101,7 +101,7 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 			res, quotaReset, err := n.runEngine(ctx, eng, spec, work, brief, env, rep)
 			tokens = res.Usage.TokenUsage
 			if res.QuotaHit {
-				r := store.RunResult{Outcome: "quota", Summary: res.Summary, CostUSD: res.Usage.CostUSD}
+				r := store.RunResult{Outcome: "quota", Quota: res.Quota, Summary: res.Summary, CostUSD: res.Usage.CostUSD}
 				if !res.ResetAt.IsZero() {
 					r.ResetAt = res.ResetAt.UnixMilli()
 				} else if !quotaReset.IsZero() {
@@ -149,7 +149,7 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 	sessionID, sessionCost := res.SessionID, res.SessionCostUSD
 
 	if res.QuotaHit {
-		r := store.RunResult{Outcome: "quota", Summary: res.Summary, CostUSD: res.Usage.CostUSD, SessionID: sessionID, SessionCost: sessionCost}
+		r := store.RunResult{Outcome: "quota", Quota: res.Quota, Summary: res.Summary, CostUSD: res.Usage.CostUSD, SessionID: sessionID, SessionCost: sessionCost}
 		if !res.ResetAt.IsZero() {
 			r.ResetAt = res.ResetAt.UnixMilli()
 		} else if !quotaReset.IsZero() {
@@ -611,6 +611,7 @@ func (n *Node) runEngine(ctx context.Context, eng engine.Engine, spec store.RunS
 	events := make(chan engine.Event, 64)
 	var wg sync.WaitGroup
 	var quotaReset time.Time
+	var quotaText string
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -627,7 +628,7 @@ func (n *Node) runEngine(ctx context.Context, eng engine.Engine, spec store.RunS
 				}
 			case "quota":
 				quotaReset = e.ResetAt
-				rep.log("额度用尽")
+				quotaText = e.Text
 			}
 		}
 	}()
@@ -638,5 +639,13 @@ func (n *Node) runEngine(ctx context.Context, eng engine.Engine, spec store.RunS
 	}, events)
 	close(events)
 	wg.Wait()
+	if res.QuotaHit && quotaText != "" {
+		if res.Quota == nil {
+			res.Quota = &engine.QuotaReport{Source: "engine"}
+		}
+		if res.Quota.Raw == "" && res.Quota.RawEvent == "" {
+			res.Quota.Raw = quotaText
+		}
+	}
 	return res, quotaReset, err
 }

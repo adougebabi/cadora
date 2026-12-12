@@ -59,14 +59,27 @@ type Usage struct {
 	Utilization float64 `json:"utilization,omitempty"`
 }
 
+// QuotaReport preserves the evidence supplied by an adapter. Missing numbers are unknown.
+type QuotaReport struct {
+	Source    string   `json:"source"`
+	RawEvent  string   `json:"rawEvent,omitempty"`
+	Raw       string   `json:"raw"`
+	Account   string   `json:"account"`
+	Window    string   `json:"window"`
+	Remaining *float64 `json:"remaining"`
+	Limit     *float64 `json:"limit"`
+	Unit      string   `json:"unit,omitempty"`
+}
+
 // Result is how the session ended.
 type Result struct {
-	OK        bool      `json:"ok"`
-	Summary   string    `json:"summary"`  // the agent's final message, shortened
-	QuotaHit  bool      `json:"quotaHit"` // stopped because the account ran out of quota
-	ResetAt   time.Time `json:"resetAt"`  // when quota comes back, if known
-	Usage     Usage     `json:"usage"`
-	SessionID string    `json:"sessionId,omitempty"`
+	Quota     *QuotaReport `json:"quota,omitempty"`
+	OK        bool         `json:"ok"`
+	Summary   string       `json:"summary"`  // the agent's final message, shortened
+	QuotaHit  bool         `json:"quotaHit"` // stopped because the account ran out of quota
+	ResetAt   time.Time    `json:"resetAt"`  // when quota comes back, if known
+	Usage     Usage        `json:"usage"`
+	SessionID string       `json:"sessionId,omitempty"`
 	// ResumeFailed: the session in Invocation.SessionID could not be continued (gone, or another
 	// directory) and nothing was done; the caller should start a fresh session instead.
 	ResumeFailed bool `json:"resumeFailed,omitempty"`
