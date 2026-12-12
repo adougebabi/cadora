@@ -1,5 +1,5 @@
 // Demo scenario: companion-chat is busy, ael is quiet. Every state the UI must show appears at least once.
-import type { Bot, InboxItem, Message, Project, Run, Space, Task, KnowledgeView } from '@/lib/types'
+import type { Bot, InboxItem, Message, Project, Run, Space, Task, KnowledgeView } from '../lib/types.ts'
 
 const now = Date.now()
 const min = (n: number) => now - n * 60_000

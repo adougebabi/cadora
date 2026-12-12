@@ -1,6 +1,7 @@
 // In-memory stand-in for the control plane API. Swap these functions for fetch calls later;
 // the query hooks in lib/queries.ts stay the same.
 import * as seed from './data'
+import { detailTasks } from './task-detail'
 import { toPlainText } from '@/lib/markdown'
 import { ApiError } from '@/lib/http'
 import { applyMoveToTasks, isOpenTask, normalizePriority, normalizeSize, sortByQueue } from '@/lib/queue'
@@ -10,11 +11,16 @@ const db = {
   projects: structuredClone(seed.projects),
   bots: structuredClone(seed.bots),
   tasks: structuredClone(seed.tasks),
+  detailTasks: structuredClone(detailTasks),
   runs: structuredClone(seed.runs),
   spaces: structuredClone(seed.spaces),
   inbox: structuredClone(seed.inbox),
   messages: structuredClone(seed.messages),
   knowledge: structuredClone(seed.knowledge),
+}
+
+function taskById(id: string) {
+  return db.tasks.find(t => t.id === id) ?? db.detailTasks.find(t => t.id === id)
 }
 
 // The real store keeps queue order in the database; the mock keeps it in localStorage so a reload shows the saved order.
@@ -132,7 +138,7 @@ export const api = {
     return structuredClone(projectQueue(target.projectId))
   },
   task: (id: string) => {
-    const t = db.tasks.find((x) => x.id === id)
+    const t = taskById(id)
     return respond(t ? withGate(t) : null, null)
   },
   runs: (taskId: string) => respond(db.runs.filter((r) => r.taskId === taskId).sort((a, b) => b.startedAt - a.startedAt), []),
@@ -277,7 +283,7 @@ export const api = {
 
   async act(taskId: string, action: string) {
     await wait(200)
-    const t = db.tasks.find((x) => x.id === taskId)
+    const t = taskById(taskId)
     if (!t) return
     const group = `group:${t.projectId}`
     if (action === 'merge') {
@@ -533,7 +539,7 @@ export const api = {
 
   async reassignTask(taskId: string, botId: string) {
     await wait(150)
-    const t = db.tasks.find((x) => x.id === taskId)
+    const t = taskById(taskId)
     if (!t) throw new ApiError(404, 'NOT_FOUND', `task ${taskId} not found`)
     if (botId === 'auto') t.botPinned = false
     else Object.assign(t, { botId, botPinned: true })
