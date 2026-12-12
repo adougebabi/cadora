@@ -191,3 +191,32 @@ func TestOutsidePushSyncHandsBackToDev(t *testing.T) {
 	}
 	noRun(t, s, sp)
 }
+
+func TestHotfixSharesMergeLock(t *testing.T) {
+	s, sp := mqSetup(t, 4)
+	p, err := s.SetTargetBranch("demo", "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := toMerge(t, s, sp, "pending", "a.txt")
+	h := store.Hotfix{ProjectID: p.ID, Repo: p.Repo, Main: strings.Repeat("a", 40)}
+	lease, err := s.Hotfix(sp, h)
+	if err != nil || lease == 0 {
+		t.Fatalf("claim: %d %v", lease, err)
+	}
+	if dup, err := s.Hotfix(sp, h); err != nil || dup != 0 {
+		t.Fatalf("duplicate claim: %d %v", dup, err)
+	}
+	if r, err := s.NextRun(sp); err != nil || r != nil {
+		t.Fatalf("task started during hotfix: %+v %v", r, err)
+	}
+	h.Lease, h.Outcome, h.Detail = lease, "failed", "push rejected"
+	if _, err := s.Hotfix(sp, h); err != nil {
+		t.Fatal(err)
+	}
+	next(t, s, sp, "integrate", task.ID)
+	h.Lease, h.Outcome, h.Main = 0, "", strings.Repeat("b", 40)
+	if got, err := s.Hotfix(sp, h); err != nil || got != 0 {
+		t.Fatalf("hotfix started during task merge: %d %v", got, err)
+	}
+}

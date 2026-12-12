@@ -590,6 +590,11 @@ func (s *Store) DecideWithReply(id, optionID string) (*model.Decision, *model.Me
 		} else if n == 0 {
 			return fail(409, "STATE", "decision %s is already answered", id)
 		}
+		if d.Kind == "hotfix" && optionID == "retry" {
+			if _, err := tx.Exec("UPDATE projects SET hotfix_main='', hotfix_decision='' WHERE id=? AND hotfix_decision=?", d.ProjectID, id); err != nil {
+				return err
+			}
+		}
 		if d.Kind == "pm" {
 			m, err := insertMessage(tx, s.now(), "pm:"+d.ProjectID, "user", "text", map[string]any{"text": "我选「" + chosen.Label + "」"})
 			if err != nil {
