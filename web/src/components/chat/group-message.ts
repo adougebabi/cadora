@@ -10,7 +10,7 @@ export function eventBubble(event: EventMessage): TextMessage {
   const { id, conversationId, author, at, detail, handoff, taskId, text } = event
   const summary = handoff ? [taskId, handoff].filter(Boolean).join(' ')
     : text.replace(/^(T-\d+) 开始验收[：:]\s*/, '$1 开发提交 → 自动化验收: ')
-  return { id, conversationId, author, at, detail, kind: 'text', text: summary }
+  return { id, conversationId, author, at, detail, kind: 'text', text: summary, taskId: author === 'user' ? taskId : undefined }
 }
 
 // Start events from the server contain only text. Keep the first start next to

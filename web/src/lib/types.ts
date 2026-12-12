@@ -411,7 +411,7 @@ interface MessageBase {
   at: number
 }
 
-export type LocalSendStatus = 'sending' | 'failed'
+export type LocalSendStatus = 'sending' | 'failed' | 'accepted'
 
 /** A chat image stored as its own object; messages carry only these references (never the image bytes). */
 export interface ChatImage {

@@ -328,6 +328,9 @@ function MessageRow({
       failed &&
       images.length > 0 &&
       (m.localErrorCode === 'IMAGES_UNSUPPORTED' || m.localErrorCode === 'ENDPOINT_IMAGES_UNSUPPORTED')
+    const prefix = group && m.taskId && m.text.startsWith(m.taskId + ' ') ? m.taskId + ' ' : ''
+    const reference = m.taskId && <TaskRef id={m.taskId} title={task && t(`taskState.${task.state}`)} onClick={onTaskClick} own={!failed} />
+    const mention = target && <Mention bot={target} own={!failed} />
     const hasText = m.text.trim() !== '' || !!m.detail || !!target
     return (
       <div className="flex flex-col items-end gap-1.5">
@@ -348,10 +351,10 @@ function MessageRow({
               <div className={cn('px-3.5', images.length > 0 ? 'pt-0.5 pb-2' : 'py-2')}>
                 <MessageBody message={m}>
                   <Markdown
-                    text={m.text}
+                    text={prefix ? m.text.slice(prefix.length) : m.text}
                     tone={failed ? 'card' : 'primary'}
-                    lead={target && <Mention bot={target} own={!failed} />}
-                    trail={m.taskId && <TaskRef id={m.taskId} title={task && t(`taskState.${task.state}`)} onClick={onTaskClick} own={!failed} />}
+                    lead={prefix ? <>{mention}{mention && ' '}{reference}</> : mention}
+                    trail={!prefix && reference}
                   />
                 </MessageBody>
               </div>
@@ -359,7 +362,13 @@ function MessageRow({
           </ChatCard>
         </div>
         {noVision && <NoVisionActions m={m} onRetry={onRetry} />}
-        {failed && !noVision && (
+        {failed && m.taskId && (
+          <p role="alert" className="flex max-w-[86%] items-start gap-1 text-xs text-destructive [overflow-wrap:anywhere] sm:max-w-[80%] lg:max-w-xl">
+            <AlertCircle className="mt-px size-3.5 shrink-0" aria-hidden />
+            操作失败，{m.localError}
+          </p>
+        )}
+        {failed && !m.taskId && !noVision && (
           <div role="alert" className="flex max-w-[86%] flex-wrap items-center justify-end gap-x-2 gap-y-1 text-xs text-destructive sm:max-w-[80%] lg:max-w-xl">
             <span className="inline-flex items-center gap-1">
               <AlertCircle className="size-3.5 shrink-0" aria-hidden />
@@ -744,11 +753,11 @@ function GeneralResult({ m, onTaskClick }: { m: ResultCardMessage; onTaskClick?:
 
 function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?: (id: string) => void }) {
   const { t } = useTranslation()
-  const decide = useDecide()
+  const decide = useDecide(m.conversationId.split(':')[1], m.taskId)
   const attempted = decide.variables?.optionId
   const chosen = m.chosen || (decide.isSuccess ? attempted : undefined)
   const choose = (optionId: string) => {
-    if (!chosen && !decide.isPending) decide.mutate({ decisionId: m.decisionId, optionId })
+    if (!chosen && !decide.isPending) decide.mutate({ decisionId: m.decisionId, optionId, label: m.options.find(o => o.id === optionId)?.label })
   }
   return (
     <ChatCard busy={decide.isPending}>
