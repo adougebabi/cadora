@@ -101,7 +101,7 @@ func (s *Store) waitReasons(projectID string) map[string]string {
 		}
 		// Which spaces could take it: allowed for this kind, online, and (for agent runs) with the engine.
 		var allowed, online, withEngine []*spaceInfo
-		limitedUntil := int64(0)
+
 		for i := range spaces {
 			sp := &spaces[i]
 			if !spaceAllowed(tx, projectID, sp.id, q.kind, st) {
@@ -120,12 +120,6 @@ func (s *Store) waitReasons(projectID string) map[string]string {
 			}
 			if !agent || engineUsable(tx, sp.id, q.engine) || (q.fallback != "" && engineUsable(tx, sp.id, q.fallback)) {
 				withEngine = append(withEngine, sp)
-				continue
-			}
-			var until int64
-			tx.QueryRow("SELECT limited_until FROM engine_accounts WHERE space_id=? AND engine=? AND state='limited'", sp.id, engineLabel(q.engine)).Scan(&until)
-			if until > 0 && (limitedUntil == 0 || until < limitedUntil) {
-				limitedUntil = until
 			}
 		}
 		switch {
@@ -135,17 +129,32 @@ func (s *Store) waitReasons(projectID string) map[string]string {
 		case len(online) == 0:
 			out[q.task] = "能做这一步的空间都不在线"
 			continue
-		case len(withEngine) == 0 && agent && !q.pinned:
-			out[q.task] = poolSummary(tx, projectID, q.kind, q.size)
-			continue
-		case len(withEngine) == 0 && limitedUntil > 0:
-			out[q.task] = fmt.Sprintf("%s 额度用尽，%s 后恢复（可以给 bot 设一个备用引擎）", engineLabel(q.engine), s.clock(limitedUntil))
-			continue
 		case len(withEngine) == 0:
-			if lbl := engineLabel(q.engine); lbl != "" {
-				out[q.task] = fmt.Sprintf("没有空间能跑这个引擎（%s）", lbl)
+			keys := []string{q.engine, q.fallback}
+			if !q.pinned && agent {
+				out[q.task], keys = poolSummary(tx, projectID, q.kind, q.size)
+			} else if lbl := engineLabel(q.engine); lbl != "" {
+				out[q.task] = "没有空间能跑这个引擎（" + lbl + "）"
 			} else {
 				out[q.task] = "没有空间能跑这个引擎"
+			}
+			// Only consider accounts that could serve this task, including fallbacks.
+			var earliest int64
+			for _, sp := range online {
+				for _, key := range keys {
+					if key == "" {
+						continue
+					}
+					var until int64
+					var reason string
+					var reset bool
+					label := engineLabel(key)
+					err := tx.QueryRow("SELECT limited_until,limit_reason,limit_reset FROM engine_accounts WHERE space_id=? AND engine=? AND state='limited'", sp.id, label).Scan(&until, &reason, &reset)
+					if err == nil && (earliest == 0 || until < earliest) {
+						earliest = until
+						out[q.task] = sp.name + " · " + label + " " + s.limitHint(reason, until, reset)
+					}
+				}
 			}
 			continue
 		}
@@ -188,6 +197,7 @@ func (s *Store) fillWaiting(projectID string, tasks []model.Task) {
 	reasons := s.waitReasons(projectID)
 	for i := range tasks {
 		tasks[i].Waiting = reasons[tasks[i].ID]
+		s.refreshSuspension(&tasks[i])
 	}
 }
 

@@ -191,7 +191,7 @@ export interface Space {
   memory: string
   workBytes: number // disk used by run worktrees
   repoBytes: number // disk used by repository caches
-  engines: { name: string; state: 'ok' | 'limited' | 'missing'; until?: number; utilization?: number }[]
+  engines: { name: string; state: 'ok' | 'limited' | 'missing'; until?: number; limitReason?: string; limitReset?: boolean; utilization?: number }[]
   projects: string[]
   /** One entry per occupied slot. */
   running?: SlotRun[]

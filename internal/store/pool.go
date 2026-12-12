@@ -62,10 +62,8 @@ func pickPoolBot(tx *sql.Tx, spaceID, projectID, kind, size, previous string) (p
 		all = append(all, r)
 	}
 	rows.Close()
-	usable := func(b poolBot) bool {
-		return (engineUsable(tx, spaceID, b.engineKey) && engineUtilization(tx, spaceID, b.engineKey) < NearlyOutOfQuota) ||
-			(b.fallback != "" && engineUsable(tx, spaceID, b.fallback))
-	}
+	// 95% is a preference, not a rejection. Keep a usable primary as a last resort.
+	var reserve poolBot
 	// Three passes: the previous bot, idle bots, busy bots.
 	for pass := 0; pass < 3; pass++ {
 		for _, r := range all {
@@ -83,35 +81,43 @@ func pickPoolBot(tx *sql.Tx, spaceID, projectID, kind, size, previous string) (p
 					continue
 				}
 			}
-			if takesLevel(r.levels, size) && usable(r.b) {
+			if !takesLevel(r.levels, size) {
+				continue
+			}
+			primary := engineUsable(tx, spaceID, r.b.engineKey)
+			if (primary && engineUtilization(tx, spaceID, r.b.engineKey) < NearlyOutOfQuota) || engineUsable(tx, spaceID, r.b.fallback) {
 				return r.b, true
+			}
+			if primary && reserve.id == "" {
+				reserve = r.b
 			}
 		}
 	}
-	return poolBot{}, false
+	return reserve, reserve.id != ""
 }
 
-// poolChoice explains, for people, which bots could take the task (used when nothing can).
-func poolSummary(tx *sql.Tx, projectID, kind, size string) string {
-	rows, err := tx.Query("SELECT name, levels FROM bots WHERE project_id=? AND role=? AND enabled=1 AND deleted=0 ORDER BY position", projectID, runRole(kind))
+// poolSummary explains, for people, which bots could take the task (used when nothing can).
+func poolSummary(tx *sql.Tx, projectID, kind, size string) (string, []string) {
+	rows, err := tx.Query("SELECT name, levels,engine_key,fallback_engine FROM bots WHERE project_id=? AND role=? AND enabled=1 AND deleted=0 ORDER BY position", projectID, runRole(kind))
 	if err != nil {
-		return ""
+		return "", nil
 	}
 	defer rows.Close()
-	var names []string
+	var names, keys []string
 	for rows.Next() {
-		var name, levels string
+		var name, levels, key, fallback string
 		var lv []string
-		rows.Scan(&name, &levels)
+		rows.Scan(&name, &levels, &key, &fallback)
 		decodeJSON(levels, &lv)
 		if takesLevel(lv, size) {
 			names = append(names, name)
+			keys = append(keys, key, fallback)
 		}
 	}
 	if len(names) == 0 {
-		return "没有接这个难度的 bot（在 bot 详情里设置它接哪些难度）"
+		return "没有接这个难度的 bot（在 bot 详情里设置它接哪些难度）", nil
 	}
-	return "能接它的 " + strings.Join(names, "、") + " 现在都用不了（引擎额度用尽或空间上没有）"
+	return "能接它的 " + strings.Join(names, "、") + " 现在都用不了（没有可用引擎）", keys
 }
 
 // ---------- reassigning ----------
@@ -181,24 +187,28 @@ const (
 
 // noteEngineResult counts quick failures per engine and space. It returns a reason when the engine was
 // just paused ("" otherwise). A run that got anywhere resets the count.
-func (s *Store) noteEngineResult(tx *sql.Tx, spaceID, engine string, quick bool, summary string) string {
+func (s *Store) noteEngineResult(tx *sql.Tx, spaceID, engine, runID string, quick bool, summary string) (string, error) {
 	if !quick {
 		tx.Exec("UPDATE engine_accounts SET fails=0 WHERE space_id=? AND engine=?", spaceID, engine)
-		return ""
+		return "", nil
 	}
 	tx.Exec("UPDATE engine_accounts SET fails=fails+1 WHERE space_id=? AND engine=?", spaceID, engine)
 	var fails int
 	if tx.QueryRow("SELECT fails FROM engine_accounts WHERE space_id=? AND engine=?", spaceID, engine).Scan(&fails) != nil || fails < EngineFailsToPause {
-		return ""
+		return "", nil
 	}
 	pause := EnginePauseFirst
 	for n := fails - EngineFailsToPause; n > 0 && pause < EnginePauseMax; n-- {
 		pause *= 2
 	}
 	pause = min(pause, EnginePauseMax)
-	until := s.now() + pause.Milliseconds()
-	tx.Exec("UPDATE engine_accounts SET state='limited', limited_until=? WHERE space_id=? AND engine=?", until, spaceID, engine)
-	return fmt.Sprintf("%s 连续 %d 次很快就失败（%s），先停用到 %s，期间改用其他 bot 或备用引擎", engine, fails, truncate(summary, 60), s.clock(until))
+	now := s.now()
+	record := limitRecord{RunID: runID, SpaceID: spaceID, Engine: engine, CheckedAt: now, RetryAt: now + pause.Milliseconds(), Failures: fails}
+	record.Source, record.Raw = "quick_failure", summary
+	if err := record.save(tx); err != nil {
+		return "", err
+	}
+	return engine + " " + record.reason(), nil
 }
 
 func taskPinned(tx *sql.Tx, taskID string) bool {

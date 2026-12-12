@@ -182,6 +182,8 @@ type Run struct {
 }
 
 type EngineState struct {
+	LimitReason string  `json:"limitReason,omitempty"`
+	LimitReset  bool    `json:"limitReset,omitempty"`
 	Name        string  `json:"name"`
 	State       string  `json:"state"`
 	Until       int64   `json:"until,omitempty"`

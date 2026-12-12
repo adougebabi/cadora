@@ -24,7 +24,7 @@ import (
 //	→ engine.detect {}                         ← {available, reason?}
 //	→ engine.start {dir, prompt, model, command, env, limits}
 //	← engine.event {kind: log|activity|usage|quota, text?, usage?, resetAt?}   (notifications, any number)
-//	← result of engine.start: {ok, summary, quotaHit, resetAt?, usage?}
+//	← result of engine.start: {ok, summary, quotaHit, resetAt?, quota?: {account, window, remaining, limit, unit, raw, source}, usage?}
 //	→ engine.cancel {}                         (notification, on timeout or cancel)
 //	→ shutdown {}
 type Engine struct {
@@ -186,16 +186,17 @@ func (e *Engine) Run(ctx context.Context, inv engine.Invocation, events chan<- e
 			return engine.Result{}, m.Error
 		}
 		var r struct {
-			OK       bool         `json:"ok"`
-			Summary  string       `json:"summary"`
-			QuotaHit bool         `json:"quotaHit"`
-			ResetAt  int64        `json:"resetAt"`
-			Usage    engine.Usage `json:"usage"`
+			OK       bool                `json:"ok"`
+			Summary  string              `json:"summary"`
+			Quota    *engine.QuotaReport `json:"quota"`
+			QuotaHit bool                `json:"quotaHit"`
+			ResetAt  int64               `json:"resetAt"`
+			Usage    engine.Usage        `json:"usage"`
 		}
 		if err := json.Unmarshal(m.Result, &r); err != nil {
 			return engine.Result{}, fmt.Errorf("plugin %s: unreadable result: %v", e.Manifest.Name, err)
 		}
-		res := engine.Result{OK: r.OK, Summary: r.Summary, QuotaHit: r.QuotaHit, Usage: r.Usage}
+		res := engine.Result{OK: r.OK, Summary: r.Summary, Quota: r.Quota, QuotaHit: r.QuotaHit, Usage: r.Usage}
 		if r.ResetAt > 0 {
 			res.ResetAt = time.UnixMilli(r.ResetAt)
 		}

@@ -85,8 +85,8 @@ func (s *Store) Status(projectID string) (*ProjectStatus, error) {
 		}
 		for _, e := range sp.Engines {
 			line := e.Name + ": " + e.State
-			if e.State == "limited" && e.Until > 0 {
-				line = e.Name + ": 额度用尽，" + s.clock(e.Until) + " 恢复"
+			if e.State == "limited" {
+				line = e.Name + ": " + s.limitHint(e.LimitReason, e.Until, e.LimitReset)
 			}
 			ss.Engines = append(ss.Engines, line)
 		}
