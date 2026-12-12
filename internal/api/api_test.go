@@ -308,3 +308,119 @@ func TestCodeDesignPrototypeAPI(t *testing.T) {
 		t.Fatalf("spec2 after API feedback = %+v, err=%v", spec2, err)
 	}
 }
+
+// T-143 C2/C3: finishing a merge immediately wakes another space long-polling /space/v1/next
+// so the next mergeable task takes the lock right away.
+func TestMergeFinishImmediatelyWakesNextMerge(t *testing.T) {
+	c := setup(t)
+	if _, err := c.store.CreateProject("mq", "MQ", "file:///tmp/mq.git", "dev"); err != nil {
+		t.Fatal(err)
+	}
+	join := func(name string) (string, string) {
+		t.Helper()
+		code, err := c.store.CreateInvite()
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, tok, err := c.store.JoinSpace(code, name, 1, []string{"linux"}, store.Detected{OS: "linux", CPUs: 4, MemoryM: 8192, Engines: []string{"claude", "script"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := c.store.AssignSpace("mq", id); err != nil {
+			t.Fatal(err)
+		}
+		return id, tok
+	}
+	sp1, tok1 := join("S1")
+	_, tok2 := join("S2")
+
+	verifyTask := func(title string) string {
+		t.Helper()
+		task, err := c.store.CreateTask("mq", store.NewTask{Title: title, Bot: "mq-dev-1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		dev, err := c.store.NextRun(sp1)
+		if err != nil || dev == nil || dev.Kind != "dev" {
+			t.Fatalf("dev: %v %+v", err, dev)
+		}
+		if err := c.store.FinishRun(sp1, dev.RunID, store.RunResult{Outcome: "succeeded", Commits: 1, FilesChanged: 1}); err != nil {
+			t.Fatal(err)
+		}
+		ver, err := c.store.NextRun(sp1)
+		if err != nil || ver == nil || ver.Kind != "verify" {
+			t.Fatalf("verify: %v %+v", err, ver)
+		}
+		if err := c.store.FinishRun(sp1, ver.RunID, store.RunResult{Outcome: "succeeded", NoRecipe: true}); err != nil {
+			t.Fatal(err)
+		}
+		return task.ID
+	}
+	t1 := verifyTask("First")
+	t2 := verifyTask("Second")
+	if _, err := c.store.TaskAction(t1, "merge"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.store.TaskAction(t2, "merge"); err != nil {
+		t.Fatal(err)
+	}
+	c.store.MoveTask(t1, 1)
+	c.store.MoveTask(t2, 2)
+
+	// Space 1 takes the first merge and holds the project merge lock.
+	in1, err := c.store.NextRun(sp1)
+	if err != nil || in1 == nil || in1.Kind != "integrate" || in1.TaskID != t1 {
+		t.Fatalf("in1 = %v %+v", err, in1)
+	}
+
+	// Space 2 starts long-polling /space/v1/next while Space 1 holds the lock.
+	type nextRes struct {
+		spec store.RunSpec
+		code int
+		err  error
+	}
+	gotCh := make(chan nextRes, 1)
+	go func() {
+		req, _ := http.NewRequest("POST", c.base+"/space/v1/next", nil)
+		req.Header.Set("Authorization", "Bearer "+tok2)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			gotCh <- nextRes{err: err}
+			return
+		}
+		defer res.Body.Close()
+		var sp store.RunSpec
+		json.NewDecoder(res.Body).Decode(&sp)
+		gotCh <- nextRes{spec: sp, code: res.StatusCode}
+	}()
+
+	// Give Space 2 a moment to enter the wait select; it must NOT receive t2 while t1 is merging.
+	select {
+	case r := <-gotCh:
+		t.Fatalf("second merge started while first still held lock: %+v", r)
+	case <-time.After(80 * time.Millisecond):
+	}
+
+	// Space 1 finishes t1's merge via HTTP; Space 2 should wake up immediately (< 500ms, well below the 1s ticker).
+	start := time.Now()
+	req, _ := http.NewRequest("POST", c.base+"/space/v1/runs/"+in1.RunID+"/result", strings.NewReader(`{"outcome":"succeeded","merged":true,"mergeSha":"abc1234"}`))
+	req.Header.Set("Authorization", "Bearer "+tok1)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil || res.StatusCode != 200 {
+		t.Fatalf("finish merge: %v %v", err, res)
+	}
+	res.Body.Close()
+
+	select {
+	case r := <-gotCh:
+		if r.err != nil || r.code != 200 || r.spec.Kind != "integrate" || r.spec.TaskID != t2 {
+			t.Fatalf("space 2 next = %+v, want integrate for %s", r, t2)
+		}
+		if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
+			t.Fatalf("space 2 took %v to wake after merge finished, want immediate wakeup", elapsed)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for space 2 to receive next merge")
+	}
+}

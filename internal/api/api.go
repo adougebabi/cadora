@@ -56,9 +56,30 @@ type Server struct {
 	SlowRequest, StallRequest time.Duration
 
 	manualCleanup sync.Map // space ID -> *cleanupRequest
+	wakeMu        sync.Mutex
+	wakeCh        chan struct{}
 	overview      *overviewCache
 	reads         *readCache
 	metrics       *requestMetrics
+}
+
+func (s *Server) wakeWait() <-chan struct{} {
+	s.wakeMu.Lock()
+	if s.wakeCh == nil {
+		s.wakeCh = make(chan struct{})
+	}
+	ch := s.wakeCh
+	s.wakeMu.Unlock()
+	return ch
+}
+
+func (s *Server) wakeSpaces() {
+	s.wakeMu.Lock()
+	if s.wakeCh != nil {
+		close(s.wakeCh)
+		s.wakeCh = nil
+	}
+	s.wakeMu.Unlock()
 }
 
 func (s *Server) cacheTTL() time.Duration {
@@ -285,9 +306,17 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 			if ses != nil {
 				by = ses.User
 			}
-			return s.Store.SkipDesign(r.PathValue("id"), by)
+			t, err := s.Store.SkipDesign(r.PathValue("id"), by)
+			if err == nil {
+				s.wakeSpaces()
+			}
+			return t, err
 		}
-		return s.Store.TaskAction(r.PathValue("id"), r.PathValue("action"))
+		t, err := s.Store.TaskAction(r.PathValue("id"), r.PathValue("action"))
+		if err == nil {
+			s.wakeSpaces()
+		}
+		return t, err
 	})
 	a("POST /api/v1/decisions/{id}/choose", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		var in struct {
@@ -300,6 +329,7 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		if err != nil {
 			return nil, err
 		}
+		s.wakeSpaces()
 		if reply != nil && s.OnUserMessage != nil {
 			s.OnUserMessage(reply)
 		}

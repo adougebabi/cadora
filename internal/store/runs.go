@@ -1133,17 +1133,18 @@ func situation(tx *sql.Tx, projectID string, st model.ProjectSettings) (*flow.Si
 		sit.DoneTasks[id] = true
 	}
 	rows.Close()
-	rows, err = tx.Query("SELECT r.kind, t.id, t.areas, t.changed_files FROM runs r JOIN tasks t ON t.id=r.task_id WHERE r.state='running' AND t.project_id=?", projectID)
+	rows, err = tx.Query("SELECT r.kind, t.id, t.state, t.areas, t.changed_files FROM runs r JOIN tasks t ON t.id=r.task_id WHERE r.state='running' AND r.cancel=0 AND t.project_id=?", projectID)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
-		var kind, id, areas, changed string
-		rows.Scan(&kind, &id, &areas, &changed)
-		if kind == "integrate" {
+		var kind, id, state, areas, changed string
+		rows.Scan(&kind, &id, &state, &areas, &changed)
+		if kind == "integrate" && state == "integrating" {
 			sit.Integrating = true
+			sit.IntegratingTask = id
 		}
-		if kind == "dev" {
+		if kind == "dev" && state == "developing" {
 			sit.RunningAreas[id] = touched(areas, changed)
 		}
 	}
@@ -1154,7 +1155,11 @@ func situation(tx *sql.Tx, projectID string, st model.ProjectSettings) (*flow.Si
 	// A parked or paused task is not in these states, so it holds nobody up.
 	sit.Landing = map[string][]string{}
 	// A verification ends in a merge only with auto-merge on, or for a task the merge queue is repairing.
-	rows, err = tx.Query("SELECT id, areas, changed_files FROM tasks WHERE project_id=? AND (state='integrating' OR (state='verifying' AND (? OR merge_repair_at>0)))", projectID, st.AutoMerge)
+	rows, err = tx.Query(`SELECT id, areas, changed_files FROM tasks
+		WHERE project_id=? AND (
+			(state='integrating' AND EXISTS (SELECT 1 FROM runs r WHERE r.task_id=tasks.id AND r.kind='integrate' AND r.state IN ('queued','running') AND r.cancel=0))
+			OR (state='verifying' AND (? OR merge_repair_at>0) AND EXISTS (SELECT 1 FROM runs r WHERE r.task_id=tasks.id AND r.kind='verify' AND r.state IN ('queued','running') AND r.cancel=0))
+		)`, projectID, st.AutoMerge)
 	if err != nil {
 		return nil, err
 	}
@@ -1166,7 +1171,8 @@ func situation(tx *sql.Tx, projectID string, st model.ProjectSettings) (*flow.Si
 		}
 	}
 	rows.Close()
-	// Conflict repairs in progress (a parked or paused task holds nobody up).
+	// Conflict repairs in progress: used only to keep a task's own repair run exempt from WIP cap and
+	// landing waits. Repairing tasks do not hold the merge lock or occupy the merge queue.
 	sit.Repairs = map[string]flow.Repair{}
 	rows, err = tx.Query("SELECT id, merge_repair_at, changed_files, conflict_files FROM tasks WHERE project_id=? AND merge_repair_at>0 AND state NOT IN ('done','canceled','parked','paused')", projectID)
 	if err != nil {
