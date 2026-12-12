@@ -17,6 +17,9 @@ checks:
   - id: web-typecheck
     run: cd web && pnpm exec tsc -b
     timeout: 300
+  - id: ship-release
+    run: sh scripts/ship_test.sh
+    timeout: 120
   - id: preview-loads
     http: { url: /, status: 200, contains: ['<div id="root">'] }
 

@@ -33,6 +33,19 @@ when changes merge through pull requests, that `gh` is logged in; the setup page
 to fix it. Besides Claude Code, Codex, OpenCode and Antigravity (`agy`, sign in once with `agy` on each space), any coding CLI can be an engine: Settings → 自定义引擎 takes one
 shell command (with `{prompt}` / `{prompt_file}` placeholders) and every space that has the program offers it.
 
+## Branches and releases
+
+Task branches squash-merge into `dev`; `main` only moves by a release. To release `dev` to `main`:
+
+```sh
+sh scripts/ship.sh v1.2.3   # PR dev → main as a merge commit (never squash), tag v1.2.3 on that merge,
+                            # merge main back into dev, append the release to docs/releases.md on dev
+```
+
+It needs an authenticated `gh`, refuses to start while `main` has commits that are not in `dev` (merge hotfixes back
+first), and can be re-run after a failure. The `v1.2.3` tag publishes the `:1.2.3` / `:latest` image (docker.yml).
+Tests: `sh scripts/ship_test.sh`.
+
 ## Space cleanup
 
 The space patrols on startup and every 30 seconds by default. Set
