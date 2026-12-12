@@ -699,12 +699,11 @@ fi`
 		}
 	}
 
-	// Main must contain design v1, design v2, and dev commits, plus the unrelated main commit.
-	subjects := run(t, tmp, "git", "--git-dir", origin, "log", "--format=%s", mainSHA+"..main")
-	for _, want := range []string{"设计了收藏夹第一版界面", "按意见在空状态加了返回按钮", "在已有界面上接入了真实收藏数据", "unrelated main commit"} {
-		if !strings.Contains(subjects, want) {
-			t.Errorf("merged main history missing %q:\n%s", want, subjects)
-		}
+	// The dev task lands squashed (rule merge-strategy): main gains one commit for it on top of the
+	// unrelated main commit; design v1, v2 and the dev work are all in its content (checked below).
+	subjects := strings.Split(run(t, tmp, "git", "--git-dir", origin, "log", "--format=%s", mainSHA+"..main"), "\n")
+	if len(subjects) != 2 || !strings.HasPrefix(subjects[0], devTask.ID+": ") || subjects[1] != "unrelated main commit" {
+		t.Errorf("main should gain the unrelated commit and one squashed commit for %s: %q", devTask.ID, subjects)
 	}
 	// Single unified UI file with both v2 design (返回 button) and real data wired by dev.
 	mergedUI := run(t, tmp, "git", "--git-dir", origin, "show", "main:web/favorites.html")

@@ -972,7 +972,8 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 					}
 				}
 			}
-			if c.kind == "verify" {
+			if c.kind == "verify" || c.kind == "integrate" {
+				// Integrate reruns the task's own checks after syncing the latest target in (rule merge-strategy).
 				decodeJSON(c.checks, &sp.Checks)
 			}
 			if c.kind == "investigate" {
