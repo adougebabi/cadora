@@ -167,6 +167,20 @@ func serve(args []string) error {
 	}
 	srv := &api.Server{Store: st, Events: hub, DataDir: *dir, Version: Version, PublicURL: strings.TrimRight(*publicURL, "/"),
 		OnUserMessage: agent.Handle, Provider: prov, Assist: assist, DraftDoc: agent.DraftDoc}
+	// Read cache lifetime and request timing thresholds (T-92), e.g. CADORA_READ_CACHE_TTL=30s (0 turns
+	// the cache off), CADORA_SLOW_REQUEST=3s, CADORA_STALL_REQUEST=15s.
+	if srv.CacheTTL, err = envDuration(brand.EnvPrefix + "READ_CACHE_TTL"); err != nil {
+		return err
+	}
+	if srv.CacheTTL == 0 && os.Getenv(brand.EnvPrefix+"READ_CACHE_TTL") != "" {
+		srv.CacheTTL = -1
+	}
+	if srv.SlowRequest, err = envDuration(brand.EnvPrefix + "SLOW_REQUEST"); err != nil {
+		return err
+	}
+	if srv.StallRequest, err = envDuration(brand.EnvPrefix + "STALL_REQUEST"); err != nil {
+		return err
+	}
 	ui := webui.FS()
 	if ui == nil {
 		log.Printf("this binary has no web app built in; serving the API only")
@@ -190,6 +204,8 @@ func serve(args []string) error {
 			}
 		}
 	}()
+	// PM reports back when a task it created from the person's message ends (design §7.6).
+	go agent.Watch(ctx, 20*time.Second)
 	go func() {
 		<-ctx.Done()
 		shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -228,6 +244,19 @@ func loadProvider(st *store.Store) (*provider.Switch, error) {
 		}
 	}
 	return provider.NewSwitch(provider.WithVision(provider.New(cfg.URL, cfg.Key, cfg.Model, cfg.PriceIn, cfg.PriceOut), cfg.Vision)), nil
+}
+
+// envDuration reads a duration such as 30s or 1500ms from the environment (0 when unset or "0").
+func envDuration(name string) (time.Duration, error) {
+	v := os.Getenv(name)
+	if v == "" || v == "0" {
+		return 0, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d < 0 {
+		return 0, fmt.Errorf("%s=%q: want a duration such as 10s or 1500ms", name, v)
+	}
+	return d, nil
 }
 
 func envOr(name, def string) string {

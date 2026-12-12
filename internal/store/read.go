@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -132,7 +133,40 @@ const taskCols = "id,project_id,kind,title,state,parked_reason,bot_id,criteria,d
 
 // taskReadCols are taskCols plus the columns set by the database on insert (target_branch: see schema v11)
 // plus the queue, labels, parent, and design metadata.
-const taskReadCols = taskCols + ",target_branch,priority,size,labels,parent_id,bot_pinned," + queuePosCol + ",design_reason,design_skip"
+const taskReadCols = taskMetaCols + queuePosCol + taskTailCols
+
+const (
+	taskMetaCols = taskCols + ",target_branch,priority,size,labels,parent_id,bot_pinned,"
+	taskTailCols = ",design_reason,design_skip"
+	// taskListCols reads the raw queue_pos instead of queuePosCol: a whole project's list ranks its open
+	// tasks in Go (rankQueue) rather than counting the tasks ahead of each one in SQL, which grows with
+	// open tasks × project tasks.
+	taskListCols = taskMetaCols + "queue_pos" + taskTailCols
+)
+
+// rankQueue turns raw queue_pos values into queue places, the same order queuePosCol uses: open tasks
+// (not parents, not done or canceled) by queue_pos then id, from 1; everything else 0.
+func rankQueue(tasks []model.Task) {
+	open := make([]int, 0, len(tasks))
+	for i := range tasks {
+		t := &tasks[i]
+		if t.Kind == "parent" || t.State == "done" || t.State == "canceled" {
+			t.QueuePos = 0
+			continue
+		}
+		open = append(open, i)
+	}
+	sort.Slice(open, func(a, b int) bool {
+		x, y := &tasks[open[a]], &tasks[open[b]]
+		if x.QueuePos != y.QueuePos {
+			return x.QueuePos < y.QueuePos
+		}
+		return x.ID < y.ID
+	})
+	for place, i := range open {
+		tasks[i].QueuePos = place + 1
+	}
+}
 
 func scanTask(sc interface{ Scan(...any) error }) (model.Task, error) {
 	var t model.Task
@@ -156,7 +190,7 @@ func scanTask(sc interface{ Scan(...any) error }) (model.Task, error) {
 }
 
 func (s *Store) Tasks(projectID string) ([]model.Task, error) {
-	rows, err := s.db.Query("SELECT "+taskReadCols+" FROM tasks WHERE project_id=? ORDER BY updated DESC", projectID)
+	rows, err := s.db.Query("SELECT "+taskListCols+" FROM tasks WHERE project_id=? ORDER BY updated DESC", projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -173,6 +207,7 @@ func (s *Store) Tasks(projectID string) ([]model.Task, error) {
 		return nil, err
 	}
 	rows.Close()
+	rankQueue(out)
 	s.fillWaiting(projectID, out)
 	for i := range out {
 		out[i].SkipDesign = designGate(&out[i], out)
@@ -367,11 +402,58 @@ func (s *Store) Spaces() ([]model.Space, error) {
 
 // ---------- messages and conversations ----------
 
+// Messages returns a whole conversation, oldest first. The API reads pages (MessagesPage) instead.
 func (s *Store) Messages(conversationID string) ([]model.Message, error) {
 	rows, err := s.db.Query("SELECT id,conversation_id,author,kind,at,body FROM messages WHERE conversation_id=? ORDER BY at, seq", conversationID)
 	if err != nil {
 		return nil, err
 	}
+	return s.scanMessages(rows)
+}
+
+// Message page sizes for GET /conversations/{id}/messages.
+const (
+	DefaultMessagePage = 500
+	MaxMessagePage     = 2000
+)
+
+// MessagesPage returns up to limit messages of a conversation, oldest first: the newest ones, or with
+// before (a message ID) the ones just older than it. more reports that older messages remain.
+func (s *Store) MessagesPage(conversationID string, limit int, before string) (msgs []model.Message, more bool, err error) {
+	if limit <= 0 {
+		limit = DefaultMessagePage
+	}
+	limit = min(limit, MaxMessagePage)
+	q := "SELECT id,conversation_id,author,kind,at,body FROM messages WHERE conversation_id=?"
+	args := []any{conversationID}
+	if before != "" {
+		var at, seq int64
+		err := s.db.QueryRow("SELECT at, seq FROM messages WHERE id=? AND conversation_id=?", before, conversationID).Scan(&at, &seq)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, false, fail(400, "INVALID", "before: message %s is not in conversation %s", before, conversationID)
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		q += " AND (at<? OR (at=? AND seq<?))"
+		args = append(args, at, at, seq)
+	}
+	rows, err := s.db.Query(q+" ORDER BY at DESC, seq DESC LIMIT ?", append(args, limit+1)...)
+	if err != nil {
+		return nil, false, err
+	}
+	msgs, err = s.scanMessages(rows)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(msgs) > limit {
+		msgs, more = msgs[:limit], true
+	}
+	slices.Reverse(msgs)
+	return msgs, more, nil
+}
+
+func (s *Store) scanMessages(rows *sql.Rows) ([]model.Message, error) {
 	defer rows.Close()
 	out := []model.Message{}
 	for rows.Next() {
@@ -417,8 +499,20 @@ func (s *Store) unread(conversationID string) (int, error) {
 	return n, err
 }
 
+// MaxConversations caps the home list (GET /conversations without ?limit).
+const MaxConversations = 200
+
 // Conversations is the home list: the inbox, then each project's PM chat and group.
 func (s *Store) Conversations() ([]model.Conversation, error) {
+	return s.ConversationsN(MaxConversations)
+}
+
+// ConversationsN is the home list cut at limit entries (at most MaxConversations); later projects'
+// chats are not read at all.
+func (s *Store) ConversationsN(limit int) ([]model.Conversation, error) {
+	if limit <= 0 || limit > MaxConversations {
+		limit = MaxConversations
+	}
 	inbox, err := s.Inbox()
 	if err != nil {
 		return nil, err
@@ -475,6 +569,9 @@ func (s *Store) Conversations() ([]model.Conversation, error) {
 		return nil, err
 	}
 	for _, p := range projects {
+		if len(out) >= limit {
+			break
+		}
 		pending := 0
 		for _, it := range inbox {
 			if it.ProjectID == p.ID {
@@ -499,6 +596,9 @@ func (s *Store) Conversations() ([]model.Conversation, error) {
 				c.Pending = pending
 			}
 			out = append(out, c)
+			if len(out) >= limit {
+				break
+			}
 		}
 	}
 	return out, nil

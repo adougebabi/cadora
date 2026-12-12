@@ -31,6 +31,21 @@ type Invocation struct {
 	Command        string            // script engine only: shell command to run
 	Env            map[string]string // extra environment (secrets granted to this run)
 	Limits         Limits
+	// ReadOnly runs the engine for an investigation (design §7.8): it may look around but only write into
+	// OutDir. Engines that can enforce it do (Claude: an allow-list; Codex: its sandbox); others only get
+	// told in the brief. Changes to the working directory are thrown away by the space either way.
+	ReadOnly bool
+	OutDir   string
+}
+
+// InvestigateCommands are the shell commands an investigation may run without asking (Claude's allow-list).
+// They look at things; node is there for Playwright scripts the engine writes into its output directory.
+var InvestigateCommands = []string{
+	"cat", "head", "tail", "less", "grep", "rg", "ls", "find", "wc", "sort", "uniq", "cut", "awk", "sed -n", "jq", "file", "stat",
+	"ps", "top -b", "uptime", "free", "df", "du", "lsof", "ss", "netstat", "ping", "dig", "nslookup", "date", "env", "which", "uname",
+	"journalctl", "systemctl status", "docker ps", "docker logs", "docker inspect", "docker stats --no-stream", "docker compose ps", "docker compose logs",
+	"curl", "wget -qO-", "git log", "git show", "git diff", "git blame", "git status", "git branch",
+	"node", "npx playwright", "python3", "sqlite3 -readonly",
 }
 
 type Limits struct {
@@ -53,6 +68,8 @@ type TokenUsage struct {
 	OutputTokens     int64 `json:"outputTokens"`
 	CachedTokens     int64 `json:"cachedTokens,omitempty"`
 	CacheWriteTokens int64 `json:"cacheWriteTokens,omitempty"`
+	// Model is the model name reported by the engine or provider, when known.
+	Model string `json:"model,omitempty"`
 	// Known: the engine reported token counts for this run. False means unknown, not zero.
 	Known bool `json:"usageKnown,omitempty"`
 }

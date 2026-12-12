@@ -1,3 +1,4 @@
+import { MarkdownReferences } from './markdown-references'
 import { memo, useMemo, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { closeDangling, parseBlocks, parseInline, type Block, type Inline } from '@/lib/markdown'
@@ -162,11 +163,13 @@ export function InlineMarkdown({ text }: { text: string }) {
   return <span className={cn('[overflow-wrap:anywhere]', toneClass.card)}>{renderInline(parseInline(text))}</span>
 }
 
-function renderInline(xs: Inline[]): ReactNode[] {
+function renderInline(xs: Inline[], references = true): ReactNode[] {
   return xs.map((x, i) => {
     switch (x.t) {
       case 'text':
-        return x.v
+        return references && /@|T-\d/.test(x.v)
+          ? <MarkdownReferences.Consumer key={i}>{render => render ? render(x.v) : x.v}</MarkdownReferences.Consumer>
+          : x.v
       case 'br':
         return <br key={i} />
       case 'code':
@@ -178,17 +181,17 @@ function renderInline(xs: Inline[]): ReactNode[] {
       case 'strong':
         return (
           <strong key={i} className="font-semibold">
-            {renderInline(x.c)}
+            {renderInline(x.c, references)}
           </strong>
         )
       case 'em':
-        return <em key={i}>{renderInline(x.c)}</em>
+        return <em key={i}>{renderInline(x.c, references)}</em>
       case 'del':
-        return <del key={i}>{renderInline(x.c)}</del>
+        return <del key={i}>{renderInline(x.c, references)}</del>
       case 'link':
         return (
           <a key={i} href={x.href} target="_blank" rel="noopener noreferrer" className="rounded-sm text-(--md-link) underline decoration-1 underline-offset-2 outline-none hover:decoration-2 focus-visible:ring-2 focus-visible:ring-ring/50">
-            {renderInline(x.c)}
+            {renderInline(x.c, false)}
           </a>
         )
     }

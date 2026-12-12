@@ -98,7 +98,7 @@ func (s *Store) waitReasons(projectID string) waitSnapshot {
 			continue
 		}
 		snapshot.ranks[q.task] = len(snapshot.ranks) + 1
-		agent := q.kind == "dev" || q.kind == "design"
+		agent := agentRun(q.kind)
 		if agent && over {
 			out[q.task] = fmt.Sprintf("今天的预算 $%.2f 已用完（已花 $%.2f），明天自动恢复；也可以在项目设置里调高", st.DailyBudget, spend.Cost)
 			continue
@@ -244,7 +244,7 @@ func (s *Store) fillWaiting(projectID string, tasks []model.Task) {
 // requeueOrphans queues a run for ready tasks that have none (a lost update, an old bug): without it
 // they would never be picked up.
 func requeueOrphans(tx *sql.Tx, now int64) error {
-	rows, err := tx.Query(`SELECT t.id, t.kind, t.bot_id, t.project_id FROM tasks t WHERE t.state='ready' AND t.kind IN ('dev','design','knowledge')
+	rows, err := tx.Query(`SELECT t.id, t.kind, t.bot_id, t.project_id FROM tasks t WHERE t.state='ready' AND t.kind IN ('dev','design','knowledge','investigate')
 		AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.task_id=t.id AND r.state IN ('queued','running'))`)
 	if err != nil {
 		return err

@@ -29,6 +29,8 @@ printf '%s\n' '一个够长的密码' | docker compose exec -T cadora cadora use
 - 第一次用：先在「空间」页接入一台机器，再在消息页右上角「新建项目」，跟着「接入检查」把仓库权限和 gh 配好；bot 在项目设置里加。空间可以在空间页删除。
 - 空间（干活的机器）不放进容器：它要用机器上的 git、Claude Code 和浏览器，按接入命令装在机器上。
 - 空间会跟着服务端自动更新：服务端里空间相关的代码有变化（`store.SpaceRevision` 加了 1）时，空间等手头任务跑完，从服务端下载同版本的程序、校验后替换自己并原地重启。只改服务端的发布不会让空间重启。不想自动更新：服务端设 `CADORA_SPACE_AUTO_UPDATE=off`，或者在单台空间上用 `cadora space run --no-auto-update`（或在空间的 `config.json` 里写 `"noAutoUpdate": true`）。这个功能之前装的空间要手动更新一次，空间页会给出命令。
+- 慢请求排查：超过 3 秒的接口请求会在服务端日志里记一行 `slow request:`（路径、状态码、耗时、是否命中缓存、当时并发数、排队等数据库的时间，看板首屏还带各部分耗时）；超过 15 秒还没返回的，在跑着的时候就记一行 `request stalled:`。`docker compose logs cadora | grep -E "slow request|request stalled"` 能查到。登录后打开 `/api/v1/debug/requests` 能看到各接口的次数、平均和最长耗时、缓存命中数和最近 100 条慢请求。阈值用 `CADORA_SLOW_REQUEST`、`CADORA_STALL_REQUEST` 改（如 `2s`）。
+- 看板首屏（overview）、bot 列表和会话列表有读缓存：有任何写入就失效，否则最多复用 `CADORA_READ_CACHE_TTL`（默认 `10s`，设 `0` 关闭）。
 
 ## 不用 Docker
 

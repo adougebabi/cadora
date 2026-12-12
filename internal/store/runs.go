@@ -88,6 +88,8 @@ type EngineSpec struct {
 	Command     string            `json:"command,omitempty"` // script engine only
 	MaxMinutes  int               `json:"maxMinutes"`
 	MaxTurns    int               `json:"maxTurns,omitempty"`
+	// ReadOnly: an investigation run (engine.Invocation.ReadOnly).
+	ReadOnly bool `json:"readOnly,omitempty"`
 }
 
 // Detected is what a space reports about itself.
@@ -118,13 +120,14 @@ type Detected struct {
 // (how it runs work, what it reports, new RunSpec fields it must act on): a space with a lower revision is
 // offered this server's binary and updates itself. Server-only changes leave it alone, so deploying the
 // server does not restart every space.
-const SpaceRevision = 4
+const SpaceRevision = 5
 
 // Space program features, reported in Detected.Features.
 const (
-	FeatureAutoUpdate = "auto-update" // updates itself from HelloReply.Update
-	FeatureDesignCode = "design-code" // runs code-mode design on the task branch (RunSpec.DesignMode)
-	FeatureResolve    = "resolve"     // runs the merge queue's conflict resolution (resolve runs) and settles mechanical conflicts by script
+	FeatureAutoUpdate  = "auto-update" // updates itself from HelloReply.Update
+	FeatureDesignCode  = "design-code" // runs code-mode design on the task branch (RunSpec.DesignMode)
+	FeatureResolve     = "resolve"     // runs the merge queue's conflict resolution (resolve runs) and settles mechanical conflicts by script
+	FeatureInvestigate = "investigate" // runs investigations read-only and returns report.json (design §7.8)
 )
 
 // HasFeature reports whether the space said its program supports f.
@@ -173,6 +176,9 @@ type RunResult struct {
 	Pushed       bool    `json:"pushed"`
 	CostUSD      float64 `json:"costUSD,omitempty"`
 	ResetAt      int64   `json:"resetAt,omitempty"` // ms, when quota comes back
+	// NoBranch: the task branch is not on the origin — a dev run that changed nothing, or a verify or
+	// integrate run that had nothing to work on. Rerunning verify or integrate cannot fix it.
+	NoBranch bool `json:"noBranch,omitempty"`
 
 	// Development card data.
 	Files []FileChange `json:"files,omitempty"`
@@ -193,6 +199,9 @@ type RunResult struct {
 	// queue can tell which tasks touch the same files.
 	BranchFiles []string           `json:"branchFiles,omitempty"`
 	Screenshots []model.Screenshot `json:"screenshots,omitempty"`
+
+	// investigate runs: the report, with evidence uploaded as artifacts.
+	Investigation *model.Investigation `json:"investigation,omitempty"`
 
 	// design runs
 	Branch            string `json:"branch,omitempty"`
@@ -720,7 +729,7 @@ func queueRun(tx *sql.Tx, now int64, taskID, kind, botID string, attempt int) er
 // initialRunKind is also the step that takes over when a task is sent back for rework.
 func initialRunKind(taskKind string) string {
 	switch taskKind {
-	case "design", "knowledge":
+	case "design", "knowledge", "investigate":
 		return taskKind
 	default:
 		return "dev"
@@ -731,7 +740,8 @@ func initialRunKind(taskKind string) string {
 
 var runTaskStates = map[string]string{
 	"dev": "developing", "design": "designing", "knowledge": "developing", "verify": "verifying", "integrate": "integrating",
-	"resolve": "integrating", // conflict resolution is part of the merge queue
+	"resolve":     "integrating", // conflict resolution is part of the merge queue
+	"investigate": "investigating",
 }
 
 // runnableTaskState uses the run (r) and task (t) aliases in scheduler queries.
@@ -739,6 +749,7 @@ const runnableTaskState = `(t.kind<>'design' OR r.kind='design') AND CASE r.kind
 	WHEN 'dev' THEN t.state IN ('ready','developing')
 	WHEN 'design' THEN t.state IN ('ready','designing')
 	WHEN 'knowledge' THEN t.state IN ('ready','developing')
+	WHEN 'investigate' THEN t.state IN ('ready','investigating')
 	WHEN 'verify' THEN t.state='verifying'
 	WHEN 'integrate' THEN t.state='integrating'
 	WHEN 'resolve' THEN t.state='integrating'
@@ -798,7 +809,12 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 		for _, c := range cands {
 			var st model.ProjectSettings
 			decodeJSON(c.settings, &st)
-			if !spaceAllowed(tx, c.projectID, spaceID, c.kind, st) {
+			if c.kind == "investigate" {
+				// Only spaces that know investigations; the one he named (by memory) when there is one.
+				if !spaceHasFeature(tx, spaceID, FeatureInvestigate) || !investigateSpaceOK(tx, c.taskID, c.projectID, spaceID, st) {
+					continue
+				}
+			} else if !spaceAllowed(tx, c.projectID, spaceID, c.kind, st) {
 				continue
 			}
 			if c.kind == "design" && designRunsInCode(tx, c.prototypeID, c.branch, st) && !spaceHasFeature(tx, spaceID, FeatureDesignCode) {
@@ -813,7 +829,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 				}
 				situations[c.projectID] = sit
 			}
-			if c.kind == "dev" || c.kind == "design" {
+			if agentRun(c.kind) {
 				// Stop checks (design §3.2): today's budget, and how many agent runs this task may use.
 				if over, _ := overBudget(tx, c.projectID, s.day(s.now()), st); over {
 					continue
@@ -846,7 +862,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 				c.botID, c.botName, c.engine, c.engineKey, c.fallback, c.model = b.id, b.name, b.engine, b.engineKey, "", b.model
 				tx.Exec("UPDATE runs SET bot_id=?, engine=? WHERE id=?", b.id, b.engine, c.runID)
 			}
-			if (c.kind == "dev" || c.kind == "design") && !taskPinned(tx, c.taskID) {
+			if agentRun(c.kind) && !taskPinned(tx, c.taskID) {
 				// Pool task: the bot that can run it here now (see pickPoolBot).
 				b, ok := pickPoolBot(tx, spaceID, c.projectID, c.kind, c.size, c.botID)
 				if !ok {
@@ -867,7 +883,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			}
 			engineKey := c.engineKey
 			engineName := c.engine
-			if c.kind == "dev" || c.kind == "design" {
+			if agentRun(c.kind) {
 				usable := engineUsable(tx, spaceID, engineKey)
 				nearlyOut := usable && engineUtilization(tx, spaceID, engineKey) >= NearlyOutOfQuota
 				if !usable || nearlyOut {
@@ -886,8 +902,8 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			// same space is the space's call (it resumes only in the session's own directory, see EngineSpec).
 			// Another engine, or nothing to resume, starts a fresh session with the full brief.
 			var session devSession
-			if c.kind == "dev" && strings.TrimSpace(c.lastReport) != "" {
-				if session, err = previousDevSession(tx, c.taskID, c.botID); err != nil {
+			if (c.kind == "dev" || c.kind == "investigate") && strings.TrimSpace(c.lastReport) != "" {
+				if session, err = previousSession(tx, c.taskID, c.botID, c.kind); err != nil {
 					return err
 				}
 				if session.engine == engineKey {
@@ -895,12 +911,12 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 					sp.Engine.SessionCost = session.cost
 				}
 			}
-			if (c.kind == "dev" || c.kind == "design" || c.kind == "resolve") && !engine.Builtin(sp.Engine.Key) {
+			if (agentRun(c.kind) || c.kind == "resolve") && !engine.Builtin(sp.Engine.Key) {
 				if d, ok := customEngineTx(tx, sp.Engine.Key); ok {
 					sp.Engine.Custom = &d
 				}
 			}
-			if sp.Engine.Key == "script" && (c.kind == "dev" || c.kind == "design") {
+			if sp.Engine.Key == "script" && agentRun(c.kind) {
 				// The script engine runs the task's brief as a shell command (tests, simple chores).
 				sp.Engine.Command = c.brief
 			}
@@ -936,6 +952,17 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			}
 			if c.kind == "verify" {
 				decodeJSON(c.checks, &sp.Checks)
+			}
+			if c.kind == "investigate" {
+				sp.Engine.ReadOnly = true
+				sp.Brief = renderInvestigateBrief(tx, c.taskID, c.projectID, c.title, c.brief, c.lastReport, sp.Engine.SessionID != "")
+				if sp.Engine.SessionID != "" {
+					sp.Engine.ResumePrompt = investigateResumePrompt(c.lastReport)
+				}
+				if files, section := refImages(tx, c.taskID, "investigate"); len(files) > 0 {
+					sp.Files = append(sp.Files, files...)
+					sp.Brief = strings.Replace(sp.Brief, "## 交付", section+"## 交付", 1)
+				}
 			}
 			if c.kind == "resolve" {
 				sp.Engine.MaxMinutes = 30
@@ -977,7 +1004,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 				return err
 			}
 			if c.botID != "" {
-				act := map[string]string{"dev": "准备工作区", "verify": "准备验收", "design": "看现有界面", "resolve": "解决合并冲突"}[c.kind]
+				act := map[string]string{"dev": "准备工作区", "verify": "准备验收", "design": "看现有界面", "resolve": "解决合并冲突", "investigate": "开始调查"}[c.kind]
 				if _, err := tx.Exec("UPDATE bots SET status='working', current_task_id=?, activity=?, space_id=?, last_seen=? WHERE id=?", sp.TaskID, act, spaceID, now, c.botID); err != nil {
 					return err
 				}
@@ -1003,6 +1030,8 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 				text = fmt.Sprintf("%s 开始解决合并冲突：%s（%s @ %s）", sp.TaskID, c.botName, engineName, spaceName)
 			case "knowledge":
 				text = fmt.Sprintf("%s 开始写入知识（@ %s）", sp.TaskID, spaceName)
+			case "investigate":
+				text = fmt.Sprintf("%s 开始调查：%s（%s @ %s）", sp.TaskID, c.botName, engineName, spaceName)
 			}
 			if sp.Attempt > 1 {
 				text += fmt.Sprintf("，第 %d 次尝试", sp.Attempt)
@@ -1032,12 +1061,18 @@ type devSession struct {
 // ID is kept in the run's result, see RunResult.SessionID), with the engine that actually ran it — the
 // bot's fallback engine included. Only the latest dev run counts: an older session misses later work.
 func previousDevSession(tx *sql.Tx, taskID, botID string) (devSession, error) {
+	return previousSession(tx, taskID, botID, "dev")
+}
+
+// previousSession is previousDevSession for any agent run kind (an investigation's follow-up continues
+// the investigation's session).
+func previousSession(tx *sql.Tx, taskID, botID, kind string) (devSession, error) {
 	var session devSession
 	var id, key sql.NullString
 	err := tx.QueryRow(`SELECT id, json_extract(result,'$.sessionId'), json_extract(spec,'$.engine.key'),
 			COALESCE(json_extract(result,'$.sessionCostUSD'), cost, 0)
-		FROM runs WHERE task_id=? AND bot_id=? AND kind='dev' AND state NOT IN ('queued','running','lost','canceled')
-		ORDER BY created DESC, rowid DESC LIMIT 1`, taskID, botID).Scan(&session.run, &id, &key, &session.cost)
+		FROM runs WHERE task_id=? AND bot_id=? AND kind=? AND state NOT IN ('queued','running','lost','canceled')
+		ORDER BY created DESC, rowid DESC LIMIT 1`, taskID, botID, kind).Scan(&session.run, &id, &key, &session.cost)
 	if errors.Is(err, sql.ErrNoRows) {
 		return devSession{}, nil
 	}
@@ -1359,7 +1394,10 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			go s.explain(*followUp)
 		}
 	}()
-	return s.write([]string{TopicTasks, TopicMessages, TopicBots, TopicSpaces, TopicInbox}, func(tx *sql.Tx) error {
+	// after runs once the result is committed: work that takes the store's lock itself (an investigation's
+	// proposals become tasks and decisions).
+	var after func()
+	err := s.write([]string{TopicTasks, TopicMessages, TopicBots, TopicSpaces, TopicInbox}, func(tx *sql.Tx) error {
 		state, err := s.ownRun(tx, spaceID, runID)
 		if err != nil {
 			return err
@@ -1410,7 +1448,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			if err := recordUsage(tx, s.day(now), now, t.ProjectID, botID, runID, "run", engine, r.TokenUsage, r.CostUSD, (now-started)/1000); err != nil {
 				return err
 			}
-			if kind == "dev" || kind == "design" || kind == "knowledge" || kind == "resolve" {
+			if kind == "dev" || kind == "design" || kind == "knowledge" || kind == "resolve" || kind == "investigate" {
 				return recordQuotaUsage(tx, now, t.ProjectID, botID, spaceID, runID, engine, r)
 			}
 			return nil
@@ -1423,8 +1461,8 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		group := "group:" + t.ProjectID
 		f := &flowTx{s: s, tx: tx, now: now, t: t, p: p}
 
-		agent := kind == "dev" || kind == "design"
-		stepState := map[string]string{"dev": "ready", "design": "designing"}[kind]
+		agent := agentRun(kind)
+		stepState := map[string]string{"dev": "ready", "design": "designing", "investigate": "ready"}[kind]
 		if agent && outcome != "suspended" {
 			// Engines that do not say they are out of quota (or are signed out, misconfigured) fail fast
 			// without changing anything: after a few in a row the engine is paused like an exhausted one.
@@ -1494,6 +1532,8 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		}
 
 		switch kind {
+		case "investigate":
+			return f.finishInvestigation(outcome, r, botID, summary, &after)
 		case "resolve":
 			return f.finishResolve(outcome, r, botName)
 		case "design":
@@ -1544,12 +1584,18 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			if _, err := insertMessage(tx, now, group, "bot:"+botID, "result", body); err != nil {
 				return err
 			}
+			if r.NoBranch {
+				return f.noChanges(summary)
+			}
 			tx.Exec("UPDATE tasks SET state='verifying', summary=?, updated=? WHERE id=?", summary, now, taskID)
 			return f.queueVerify()
 
 		case "verify":
+			if outcome == "failed" && r.NoBranch {
+				return f.noChanges("")
+			}
 			if outcome == "failed" {
-				// The verification itself could not run (setup broke, branch missing): that is not the code's fault.
+				// The verification itself could not run (setup broke): that is not the code's fault.
 				return f.park("验收没能跑起来："+truncate(summary, 80), "verify_failed")
 			}
 			v := flow.Judge(t.Criteria, r.Checks, r.NoRecipe)
@@ -1633,6 +1679,8 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 
 		case "integrate":
 			switch {
+			case r.NoBranch:
+				return f.noChanges("")
 			case r.Merged:
 				markKnowledgeStale(tx, t.ProjectID)
 				endRepair(tx, taskID)
@@ -1666,6 +1714,10 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		}
 		return nil
 	})
+	if err == nil && after != nil {
+		after()
+	}
+	return err
 }
 
 // flowTx carries what the flow steps need inside one transaction.
@@ -1715,7 +1767,7 @@ func (f *flowTx) rework(report, from string) error {
 		if err := queueRun(f.tx, f.now, f.t.ID, initialRunKind(f.t.Kind), f.t.BotID, 1); err != nil {
 			return err
 		}
-		label := map[string]string{"verify": "验收没通过", "merge": "合并前发现问题", "dev": "上次没做完", "design": "原型没做出来"}[from]
+		label := map[string]string{"verify": "验收没通过", "merge": "合并前发现问题", "dev": "上次没做完", "design": "原型没做出来", "investigate": "调查没做完"}[from]
 		_, err := insertMessage(f.tx, f.now, "group:"+f.t.ProjectID, "pm", "dispatch", map[string]any{"to": f.t.BotID, "taskId": f.t.ID, "title": f.t.Title,
 			"note": fmt.Sprintf("%s（第 %d 次打回）：%s", label, count, truncate(firstLineOf(report), 120)), "criteria": len(f.t.Criteria), "rework": true})
 		return err
@@ -1729,6 +1781,29 @@ func (f *flowTx) rework(report, from string) error {
 		{ID: "continue", Label: "再给 2 次机会", Detail: "让原来的 bot 带着失败报告继续处理", Recommended: true},
 		{ID: "cancel", Label: "取消任务", Detail: "先不做了，分支保留"},
 	})
+}
+
+// noChanges stops a task whose dev run ended without changing anything, so there is no branch to
+// verify or merge. Verifying anyway only fails on the missing branch, and retrying that verify fails
+// the same way forever; the person decides instead, with the bot's own account in front of them.
+// Retry reruns dev (see TaskAction "retry") with a note that this round must leave committed changes.
+func (f *flowTx) noChanges(botSummary string) error {
+	if ok, err := adoptAsContainer(f.tx, f.now, f.t.ID); err != nil || ok {
+		if err != nil {
+			return err
+		}
+		return f.event(f.t.ID + " 有子任务、自身没有改动：改为需求容器，子任务全部完成后自动完成")
+	}
+	note := "上一轮开发结束时没有任何代码改动，任务分支也没推送，所以没法验收。请按任务要求实际修改代码；如果你认为目标分支上已经满足要求，在总结里逐条说明证据。"
+	if botSummary != "" {
+		note += "\n上一轮你的总结：" + truncate(botSummary, 300)
+	}
+	f.tx.Exec("UPDATE tasks SET last_report=?, updated=? WHERE id=?", note, f.now, f.t.ID)
+	reason := "开发结束了但没有改任何代码，分支没推送"
+	if botSummary != "" {
+		reason += "（bot 的说法：" + truncate(firstLineOf(botSummary), 60) + "）"
+	}
+	return f.park(reason, "no_changes")
 }
 
 // park stops the task in place with a reason and asks the person, recommending a retry.

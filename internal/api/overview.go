@@ -2,16 +2,15 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"log"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
 	"cadora/internal/store"
 )
-
-// overviewTTL is how long a first-screen summary is reused: long enough to absorb a page's burst of
-// requests, short enough that nobody notices it is not live (writes also publish events that refetch).
-const overviewTTL = 1500 * time.Millisecond
 
 // overviewSegment is one part of the first-screen summary. Data has the same shape the segment's own
 // endpoint returns; Error is set instead when that part could not be read, so the rest still shows.
@@ -36,53 +35,30 @@ type overviewSource struct {
 	read func(projectID string) (any, error)
 }
 
-// overviewCache builds summaries by reading every source in parallel and keeps each for ttl.
-// Concurrent requests for the same project share one build.
+// overviewCache builds summaries by reading every source in parallel and keeps each in a readCache:
+// reused until a write commits or the TTL passes, and concurrent requests for a project share one build.
 type overviewCache struct {
 	sources []overviewSource
-	ttl     time.Duration
-	now     func() time.Time
-
-	mu      sync.Mutex
-	entries map[string]*overviewEntry
-}
-
-type overviewEntry struct {
-	done    chan struct{}
-	at      time.Time
-	summary *overview
+	cache   *readCache
 }
 
 func newOverviewCache(ttl time.Duration, sources ...overviewSource) *overviewCache {
-	return &overviewCache{sources: sources, ttl: ttl, now: time.Now, entries: map[string]*overviewEntry{}}
+	return &overviewCache{sources: sources, cache: newReadCache(ttl, nil)}
 }
 
 // get returns the project's summary, from the cache when a fresh one (or one being built) exists.
 func (c *overviewCache) get(projectID string) *overview {
-	c.mu.Lock()
-	now := c.now()
-	for k, e := range c.entries { // drop expired entries so the map stays small
-		if e.summary != nil && now.Sub(e.at) >= c.ttl {
-			delete(c.entries, k)
-		}
+	v, hit, _ := c.cache.get(projectID, func() (any, error) { return c.build(projectID), nil })
+	sum, _ := v.(*overview)
+	if sum == nil { // a build cannot fail; only a panic gets here
+		sum = &overview{Project: projectID, GeneratedAt: time.Now().UTC(), Segments: map[string]*overviewSegment{}}
 	}
-	if e, hit := c.entries[projectID]; hit {
-		c.mu.Unlock()
-		<-e.done
-		out := *e.summary
-		out.Cached = true
-		return &out
+	if !hit {
+		return sum
 	}
-	e := &overviewEntry{done: make(chan struct{})}
-	c.entries[projectID] = e
-	c.mu.Unlock()
-
-	sum := c.build(projectID)
-	c.mu.Lock()
-	e.summary, e.at = sum, c.now()
-	c.mu.Unlock()
-	close(e.done)
-	return sum
+	out := *sum
+	out.Cached = true
+	return &out
 }
 
 func (c *overviewCache) build(projectID string) *overview {
@@ -128,6 +104,20 @@ func segmentError(name string, err error) *store.Error {
 	}
 	log.Printf("overview %s: %v", name, err)
 	return &store.Error{Status: 500, Code: "INTERNAL", Message: "internal error"}
+}
+
+// timings is a one-line account of where a summary's time went, for the slow-request log.
+func (o *overview) timings() string {
+	names := make([]string, 0, len(o.Segments))
+	for name := range o.Segments {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	parts := make([]string, 0, len(names))
+	for _, name := range names {
+		parts = append(parts, fmt.Sprintf("%s=%.0fms", name, o.Segments[name].Ms))
+	}
+	return fmt.Sprintf("overview %.0fms: %s", o.Ms, strings.Join(parts, " "))
 }
 
 func msSince(t time.Time) float64 {

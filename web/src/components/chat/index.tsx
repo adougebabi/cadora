@@ -18,6 +18,7 @@ import { AcceptanceCard, CommitCard } from './replies'
 import { DispatchAssignee } from './dispatch-assignee'
 import { eventBubble } from './group-message'
 import { Markdown } from './markdown'
+import { InvestigationCard } from './investigation'
 import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskRef, cardRowClass } from './card'
 import { AttachNoticeBar, AttachTray, BubbleImages } from './images'
 import { addImageFiles, restoredImageCount, restoreImages } from '@/lib/attach'
@@ -54,7 +55,7 @@ export function AuthorAvatar({ author, bot, size = 32 }: { author: Author; bot?:
   )
 }
 
-function Mention({ bot, you, own }: { bot?: Bot; you?: boolean; own?: boolean }) {
+export function Mention({ bot, you, own }: { bot?: Bot; you?: boolean; own?: boolean }) {
   const { t } = useTranslation()
   const openBot = useUi((s) => s.openBot)
   if (you) return <span className="font-medium text-primary">@{t('chat.you')}</span>
@@ -375,6 +376,7 @@ function MessageRow({
         {m.kind === 'result' && <ResultCard m={m} task={task} onTaskClick={onTaskClick} />}
         {m.kind === 'decision' && <DecisionCard m={m} onTaskClick={onTaskClick} />}
         {m.kind === 'prototype' && <PrototypeCard m={m} onTaskClick={onTaskClick} />}
+        {m.kind === 'investigation' && <InvestigationCard m={m} onTaskClick={onTaskClick} />}
       </div>
     </div>
   )

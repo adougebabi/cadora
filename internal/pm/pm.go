@@ -41,6 +41,7 @@ type Agent struct {
 type job struct {
 	conversation string
 	message      *model.Message
+	report       *store.Report // set for a report-back turn (§7.6) instead of message
 }
 
 func New(st *store.Store, p provider.Provider) *Agent {
@@ -49,7 +50,12 @@ func New(st *store.Store, p provider.Provider) *Agent {
 
 // Handle is called after the person posts a message. It returns at once; PM works in the background.
 func (a *Agent) Handle(m *model.Message) {
-	conv := m.ConversationID
+	a.enqueue(job{conversation: m.ConversationID, message: m})
+}
+
+// enqueue hands a turn to the conversation's worker, so turns in one conversation never overlap.
+func (a *Agent) enqueue(j job) {
+	conv := j.conversation
 	a.mu.Lock()
 	q, ok := a.queues[conv]
 	if !ok {
@@ -60,7 +66,7 @@ func (a *Agent) Handle(m *model.Message) {
 	a.mu.Unlock()
 	a.pending.Add(1)
 	select {
-	case q <- job{conversation: conv, message: m}:
+	case q <- j:
 	default:
 		a.pending.Done()
 		a.Log.Printf("pm: queue for %s is full; dropping a message", conv)
@@ -81,10 +87,11 @@ func (a *Agent) worker(q chan job) {
 // Wait blocks until every queued turn has finished (tests).
 func (a *Agent) Wait() { a.pending.Wait() }
 
-func (a *Agent) recordUsage(projectID string, u provider.Usage) {
+func (a *Agent) recordUsage(projectID string, res provider.Response) {
+	u := res.Usage
 	cached := u.PromptTokensDetails.CachedTokens
 	if u.PromptTokens > 0 || u.CompletionTokens > 0 || cached > 0 {
-		if err := a.Store.RecordPMUsage(projectID, int64(u.PromptTokens), int64(u.CompletionTokens), int64(cached), provider.Cost(a.Provider, u)); err != nil {
+		if err := a.Store.RecordPMUsage(projectID, int64(u.PromptTokens), int64(u.CompletionTokens), int64(cached), provider.CostForModel(a.Provider, res.Model, u)); err != nil {
 			a.Log.Printf("pm: record usage for %s: %v", projectID, err)
 		}
 	}
@@ -94,6 +101,9 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	kind, projectID, _ := strings.Cut(j.conversation, ":")
 	if kind == "inbox" {
 		return a.inboxTurn(ctx, j)
+	}
+	if j.report != nil {
+		return a.reportTurn(ctx, projectID, j.report)
 	}
 	text, _ := j.message.Body["text"].(string)
 	if to, _ := j.message.Body["to"].(string); to != "" && to != "pm" {
@@ -121,6 +131,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		return err
 	}
 	tools := toolset(a.Store, projectID, j.message.ID)
+	tools.conv = j.conversation
 	var reply string
 	var did []string
 	for i := 0; i < MaxSteps; i++ {
@@ -129,7 +140,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 			reply = failureText(err)
 			break
 		}
-		a.recordUsage(projectID, res.Usage)
+		a.recordUsage(projectID, res)
 		m := res.Message
 		if len(m.ToolCalls) == 0 {
 			reply = strings.TrimSpace(m.Content)
@@ -167,11 +178,11 @@ var steps = []string{"理解你的需求", "查看任务和约束", "拆解任�
 
 func stepFor(tool string) int {
 	switch tool {
-	case "list_tasks", "get_task", "list_constraints", "project_status", "task_runs":
+	case "list_tasks", "get_task", "list_constraints", "project_status", "task_runs", "recall":
 		return 1
-	case "create_tasks", "move_task", "task_action", "reassign_task":
+	case "create_tasks", "move_task", "task_action", "reassign_task", "start_investigation":
 		return 3
-	case "record_constraint", "ask_decision":
+	case "record_constraint", "ask_decision", "remember":
 		return 2
 	}
 	return 1

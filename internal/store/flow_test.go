@@ -328,3 +328,99 @@ func TestGroupReplyCards(t *testing.T) {
 		t.Fatalf("commit=%t relay=%t acceptance=%t", commit, relay, acceptance)
 	}
 }
+
+// A dev run that changed nothing (no branch on the origin) must not go on to a verify that can only
+// fail on the missing branch; it stops for the person, and retry reruns dev, not verify.
+func TestDevWithoutChangesStopsInsteadOfVerifying(t *testing.T) {
+	s, _, sp, _ := spaceSetup(t)
+	s.AssignSpace("demo", sp)
+	task, _ := s.CreateTask("demo", store.NewTask{Title: "Fix", Bot: "demo-dev-1"})
+	dev, _ := s.NextRun(sp)
+	if err := s.FinishRun(sp, dev.RunID, store.RunResult{Outcome: "succeeded", Summary: "看起来已经实现了", NoBranch: true}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Task(task.ID)
+	if got.State != "parked" || !strings.Contains(got.ParkedReason, "没有改任何代码") {
+		t.Fatalf("task: %s %q", got.State, got.ParkedReason)
+	}
+	if next, _ := s.NextRun(sp); next != nil {
+		t.Fatalf("nothing should be queued, got %+v", next)
+	}
+	ds, _ := s.Decisions("open")
+	if len(ds) != 1 || ds[0].Kind != "no_changes" {
+		t.Fatalf("decisions = %+v", ds)
+	}
+	if _, err := s.Decide(ds[0].ID, "retry"); err != nil {
+		t.Fatal(err)
+	}
+	next, _ := s.NextRun(sp)
+	if next == nil || next.Kind != "dev" || !strings.Contains(next.Brief, "没有任何代码改动") {
+		t.Fatalf("retry must rerun dev with the note: %+v", next)
+	}
+}
+
+// Verify that found no task branch (older spaces, or a branch deleted meanwhile): retry reruns dev.
+func TestVerifyWithoutBranchRetriesDev(t *testing.T) {
+	s, _, sp, _ := spaceSetup(t)
+	s.AssignSpace("demo", sp)
+	task, _ := s.CreateTask("demo", store.NewTask{Title: "Fix", Bot: "demo-dev-1"})
+	ver := devToVerify(t, s, sp, task.ID)
+	// an older space: no NoBranch flag, only the message
+	if err := s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "failed", Summary: "准备验收失败：任务分支 cadora/T-1 不存在（开发还没推送过）"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Task(task.ID); got.State != "parked" {
+		t.Fatalf("state %s", got.State)
+	}
+	if _, err := s.TaskAction(task.ID, "retry"); err != nil {
+		t.Fatal(err)
+	}
+	if next, _ := s.NextRun(sp); next == nil || next.Kind != "dev" {
+		t.Fatalf("retry must rerun dev: %+v", next)
+	}
+}
+
+// Sub-tasks hung under an ordinary task that has no work of its own make it a container: it is not
+// dispatched (its bot would find nothing to change) and it follows its sub-tasks.
+func TestParentWithoutOwnWorkBecomesContainer(t *testing.T) {
+	s, _, sp, _ := spaceSetup(t)
+	s.AssignSpace("demo", sp)
+	group, _ := s.CreateTask("demo", store.NewTask{Title: "群聊改版", Bot: "demo-dev-1"})
+	kids, err := s.CreateTasks("demo", "", []store.NewTask{{Title: "子任务一", Bot: "demo-dev-1", Parent: group.ID}, {Title: "子任务二", Bot: "demo-dev-1", Parent: group.ID}})
+	if err != nil || len(kids) != 2 {
+		t.Fatal(err)
+	}
+	got, _ := s.Task(group.ID)
+	if got.Kind != "parent" {
+		t.Fatalf("kind = %s", got.Kind)
+	}
+	for i := 0; i < 3; i++ {
+		run, _ := s.NextRun(sp)
+		if run == nil {
+			break
+		}
+		if run.TaskID == group.ID {
+			t.Fatalf("a container must not be dispatched: %+v", run)
+		}
+	}
+}
+
+// A task that already pushed its own work stays a dev task when sub-tasks are hung under it.
+func TestParentWithOwnWorkStaysDevTask(t *testing.T) {
+	s, _, sp, _ := spaceSetup(t)
+	s.AssignSpace("demo", sp)
+	worked, _ := s.CreateTask("demo", store.NewTask{Title: "已有改动", Bot: "demo-dev-1"})
+	run, _ := s.NextRun(sp)
+	if run == nil || run.TaskID != worked.ID {
+		t.Fatalf("dev run: %+v", run)
+	}
+	if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "succeeded", Commits: 1, FilesChanged: 1, Pushed: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateTasks("demo", "", []store.NewTask{{Title: "补充", Bot: "demo-dev-1", Parent: worked.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Task(worked.ID); got.Kind != "dev" {
+		t.Fatalf("a task with its own pushed work stays a dev task, got %s", got.Kind)
+	}
+}

@@ -17,6 +17,8 @@ type tools struct {
 	st        *store.Store
 	projectID string
 	sourceMsg string
+	// conv is the conversation of sourceMsg: tasks PM creates remember it, so PM reports back there (§7.6).
+	conv string
 }
 
 func toolset(st *store.Store, projectID, sourceMsg string) *tools {
@@ -77,6 +79,18 @@ func (t *tools) defs() []provider.Tool {
 			"top":      map[string]any{"type": "boolean", "description": "为 true 时移到队列最前（等价于 position=1）"},
 		}, "id")),
 		fn("record_constraint", "原样记下他说的约束（不要……、必须……、以后都……）", obj(map[string]any{"text": map[string]any{"type": "string"}}, "text")),
+		fn("start_investigation", "他让你分析、排查、看看什么情况（界面怪怪的、经常超时、某个报错是怎么回事）时，发起一次调查：由开发 bot 的引擎在空间上只读地去看现场（日志、页面、代码），交回结论、证据和建议，结论会直接发给他。你不要自己猜原因，也不要直接建修复任务", obj(map[string]any{
+			"question":  map[string]any{"type": "string", "description": "他的原话，原样写，不要改写或总结"},
+			"hints":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "已知线索：项目记忆里相关的事实（部署在哪、日志在哪）、对话里提到的细节"},
+			"images":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "他发的截图编号；不填就带上他最近发的图"},
+			"space":     map[string]any{"type": "string", "description": "要在哪个空间上查（名字或 label），记忆里知道他说的环境在哪台机器时填；不填就用项目的空间"},
+			"follow_up": map[string]any{"type": "string", "description": "他在给之前的调查补证据（贴日志、截图、回答调查提的问题）时，填那次调查的任务编号，会接着查"},
+		}, "question")),
+		fn("remember", "记下一条以后用得上的项目事实（部署在哪台机器、目录、日志怎么看、测试账号叫什么、他的习惯等）。不要记密码、密钥、令牌", obj(map[string]any{
+			"text": map[string]any{"type": "string", "description": "一句话，自己就能看懂，比如「companion-chat 部署在腾讯云那台，docker compose 在 /srv/companion」"},
+			"tags": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "便于以后查找的词，如 线上、部署、日志"},
+		}, "text")),
+		fn("recall", "按关键词查项目记忆里的事实（上下文里只列了最近的几条）。他说到「线上」「那台机器」「上次说的」这类指代时用", obj(map[string]any{"query": map[string]any{"type": "string"}}, "query")),
 		fn("read_knowledge", "读一份项目知识的全文（方向、规范、设计规范、决策、规则）", obj(map[string]any{"id": map[string]any{"type": "string", "description": "知识的 id（如 spec/api、rule/xxx）或路径"}}, "id")),
 		fn("propose_knowledge", "提议新增或修改一份项目知识，他批准后提交到仓库", obj(map[string]any{
 			"path":    map[string]any{"type": "string", "description": "相对知识目录的路径：direction.md、specs/<名>.md、design/<名>.md、decisions/<日期>-<名>.md、rules/<名>.md"},
@@ -256,6 +270,16 @@ func (t *tools) run(name, args string) (string, string) {
 			if err != nil {
 				errs = append(errs, err.Error())
 			}
+			origin := []string{}
+			for _, task := range tasks {
+				origin = append(origin, task.ID)
+				if task.ParentID != "" && !slices.Contains(origin, task.ParentID) {
+					origin = append(origin, task.ParentID)
+				}
+			}
+			if err := t.st.SetTaskOrigin(t.projectID, origin, t.conv, t.sourceMsg); err != nil {
+				errs = append(errs, err.Error())
+			}
 			for i, task := range tasks {
 				x := batch[i]
 				c := created{ID: task.ID, Title: task.Title, Bot: botNames[i], Priority: task.Priority, Labels: task.Labels, Criteria: len(task.Criteria), Queue: task.QueuePos, Parent: task.ParentID, Design: x.DesignTask}
@@ -325,6 +349,54 @@ func (t *tools) run(name, args string) (string, string) {
 			return fail(err)
 		}
 		return jsonText(c), "记下约束：" + truncate(c.Text, 30)
+	case "start_investigation":
+		var in struct {
+			Question string
+			Hints    []string
+			Images   *[]string
+			Space    string
+			FollowUp string `json:"follow_up"`
+		}
+		if err := json.Unmarshal([]byte(args), &in); err != nil {
+			return fail(fmt.Errorf("参数不对：%v", err))
+		}
+		task, err := t.st.StartInvestigation(t.projectID, store.NewInvestigation{Question: in.Question, Hints: in.Hints, Images: pickImages(in.Images, t.recentImages()),
+			Space: in.Space, FollowUp: strings.ToUpper(strings.TrimSpace(in.FollowUp)), Conversation: t.conv, Message: t.sourceMsg})
+		if err != nil {
+			return fail(err)
+		}
+		res := map[string]string{"id": task.ID, "state": "排队调查，结论会由调查 bot 直接发到这个对话"}
+		if in.FollowUp != "" {
+			return jsonText(res), "接着调查 " + task.ID
+		}
+		return jsonText(res), "发起调查 " + task.ID
+	case "remember":
+		var in struct {
+			Text string
+			Tags []string
+		}
+		json.Unmarshal([]byte(args), &in)
+		m, err := t.st.Remember(t.projectID, in.Text, in.Tags, t.sourceMsg, "pm", false)
+		if err != nil {
+			return fail(err)
+		}
+		return jsonText(m), "记下：" + truncate(m.Text, 30)
+	case "recall":
+		var in struct{ Query string }
+		json.Unmarshal([]byte(args), &in)
+		ms, err := t.st.Recall(t.projectID, in.Query, 10)
+		if err != nil {
+			return fail(err)
+		}
+		if len(ms) == 0 {
+			return jsonText(map[string]string{"result": "项目记忆里没有相关的事实；不知道就问他，不要猜"}), ""
+		}
+		type row struct{ ID, Text, Tags string }
+		out := []row{}
+		for _, m := range ms {
+			out = append(out, row{m.ID, m.Text, strings.Join(m.Tags, "、")})
+		}
+		return jsonText(out), ""
 	case "read_knowledge":
 		var in struct{ ID string }
 		json.Unmarshal([]byte(args), &in)

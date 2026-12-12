@@ -14,6 +14,7 @@ import {
   PauseCircle,
   XCircle,
   Pause,
+  Search,
   type LucideIcon,
 } from 'lucide-react'
 import { laneOf } from './queue'
@@ -57,6 +58,7 @@ export const taskStateMeta: Record<TaskState, { tone: Tone; icon: LucideIcon }> 
   verifying: { tone: 'info', icon: ShieldCheck },
   awaiting_merge: { tone: 'warning', icon: GitPullRequest },
   integrating: { tone: 'info', icon: GitMerge },
+  investigating: { tone: 'info', icon: Search },
   done: { tone: 'success', icon: CheckCircle2 },
   parked: { tone: 'warning', icon: PauseCircle },
   paused: { tone: 'neutral', icon: Pause },
