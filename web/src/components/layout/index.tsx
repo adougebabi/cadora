@@ -2,13 +2,14 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent, type React
 import { useTranslation } from 'react-i18next'
 import { Link, useParams, useRouterState } from '@tanstack/react-router'
 import { Group, Panel, Separator } from 'react-resizable-panels'
-import { BookOpen, Boxes, ChevronDown, ChevronRight, Columns3, MessageCircle, PanelLeft, Plus, RotateCw, Search, Server, Settings, SlidersHorizontal, TriangleAlert, X } from 'lucide-react'
+import { BookOpen, Boxes, ChevronDown, ChevronRight, Columns3, MessageCircle, PanelLeft, Plus, RotateCw, Search, Server, Settings, SlidersHorizontal, X } from 'lucide-react'
 import { NavigationProvider } from './menu'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { EmptyState, ListSkeleton, ErrorState } from '@/components/common'
+import { EmptyState, ListSkeleton } from '@/components/common'
 import { BotSheet, MemberSheet } from '@/components/bot'
+import { DegradedNotice } from './degraded-notice'
 import { useMe, useAllBots, useConversations, useProjects, useProjectActivity } from '@/lib/queries'
 import { OverviewContext, useOverview } from '@/lib/overview'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -29,28 +30,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const query = useOverview(projectId)
   return (
     <OverviewContext.Provider value={{ projectId, waitingForProject: needsGlobalSegments && projects.isPending, query }}>
-      <ShellLayout>
-        <OverviewNotice failed={!!projectId && !!query.data?.failures} />
-        {children}
-      </ShellLayout>
+      <ShellLayout>{children}</ShellLayout>
     </OverviewContext.Provider>
-  )
-}
-
-function OverviewNotice({ failed }: { failed: boolean }) {
-  const { t } = useTranslation()
-  return (
-    <div role="status">
-      {failed && (
-        <div className="mx-3 my-2 flex items-start gap-2 rounded-md bg-warning/10 px-3 py-2.5 text-[13px] text-foreground">
-          <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
-          <div>
-            <p>{t('state.errorDetail')}</p>
-            <p className="text-muted-foreground">{t('state.overviewRetry')}</p>
-          </div>
-        </div>
-      )}
-    </div>
   )
 }
 
@@ -128,15 +109,18 @@ function ShellLayout({ children }: { children: ReactNode }) {
 
   return <>
     {desktop ? (
-      <div className="flex h-dvh bg-sidebar">
-        {collapsed && nav}
-        <Group orientation="horizontal" className="min-w-0 flex-1">
-          {!collapsed && <Panel defaultSize={316} minSize={300} maxSize={400}>{nav}</Panel>}
-          {!collapsed && <Separator className="w-1 hover:bg-ring/40 focus-visible:bg-ring/60" />}
-          <Panel id="content" className="min-w-0">
-            <main className="h-dvh min-w-0 overflow-y-auto bg-background">{children}</main>
-          </Panel>
-        </Group>
+      <div className="flex h-dvh flex-col overflow-hidden bg-sidebar">
+        <DegradedNotice />
+        <div className="flex min-h-0 flex-1">
+          {collapsed && nav}
+          <Group orientation="horizontal" className="min-w-0 flex-1">
+            {!collapsed && <Panel defaultSize={316} minSize={300} maxSize={400}>{nav}</Panel>}
+            {!collapsed && <Separator className="w-1 hover:bg-ring/40 focus-visible:bg-ring/60" />}
+            <Panel id="content" className="min-w-0">
+              <main className="h-full min-w-0 overflow-y-auto bg-background">{children}</main>
+            </Panel>
+          </Group>
+        </div>
       </div>
     ) : (
       <NavigationProvider open={() => setDrawer(true)}>
@@ -146,6 +130,7 @@ function ShellLayout({ children }: { children: ReactNode }) {
           onPointerCancelCapture={clearPress}
           onPointerLeave={clearPress}
         >
+          <DegradedNotice />
           <main className="min-h-svh">{children}</main>
         </div>
         <Sheet open={drawer} onOpenChange={setDrawer}>
@@ -171,6 +156,7 @@ type NavigationProps = {
 }
 
 function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavigate }: NavigationProps) {
+  const { t } = useTranslation()
   const [query, setQuery] = useState('')
   const [onlyActive, setOnlyActive] = useState(false)
   const [expandedById, setExpanded] = useState<Record<string, boolean>>({})
@@ -182,6 +168,7 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
   const location = useRouterState({ select: s => s.location })
   const board = new URLSearchParams(location.searchStr).get('tab') === 'board'
   const selected = groups.find(c => c.projectId === current) ?? groups[0]
+  const coldError = conversations.isError && conversations.data === undefined
   const pending = conversations.data?.find(c => c.kind === 'inbox')?.pending ?? 0
   const pendingBadge = pending > 0 && (
     <Tooltip>
@@ -249,10 +236,10 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
             <Button size="icon-touch" variant="ghost" aria-label="新建项目" render={<Link to="/projects/new" />}><Plus /></Button>
           </div>}
           {conversations.isPending && (compact ? <Skeleton className="mx-auto size-8" /> : <ListSkeleton rows={4} />)}
-          {conversations.isError && (compact
+          {coldError && (compact
             ? <Button variant="ghost" size="icon-touch" aria-label="重新加载项目" onClick={() => conversations.refetch()}><RotateCw /></Button>
-            : <ErrorState onRetry={() => conversations.refetch()} />)}
-          {conversations.isSuccess && !projects.length && !compact &&
+            : <p className="px-2 py-4 text-[13px] text-muted-foreground">{t('state.sidebarUnavailable')}</p>)}
+          {!conversations.isPending && !coldError && !projects.length && !compact &&
             <EmptyState title="没有匹配的项目" detail={onlyActive ? "关闭运行中筛选查看全部项目" : "换个关键词或新建项目"} />}
           {projects.map(project => {
             const pid = project.projectId!

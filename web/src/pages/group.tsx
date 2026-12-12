@@ -82,7 +82,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: 'chat' | 'board' | '
   const threads = items.filter(task => referenced.has(task.id)).slice(0, 4)
   const current = threads.find(task => task.id === thread)
   return (
-    <div className="flex h-dvh min-w-0 flex-col bg-sidebar lg:pt-3.5 lg:pe-3.5">
+    <div className="flex h-full min-w-0 flex-col bg-sidebar lg:pt-3.5 lg:pe-3.5">
       <section className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background lg:rounded-t-xl lg:border lg:border-b-0">
         <header className="flex min-h-16 shrink-0 items-center gap-2 border-b bg-toolbar px-2 sm:px-5">
           <NavigationMenu />

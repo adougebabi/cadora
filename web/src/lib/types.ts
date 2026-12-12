@@ -298,6 +298,7 @@ export interface CustomEngine {
   command: string
   binary?: string
   quotaText?: string
+  format?: '' | 'plain' | 'claude' | 'codex' | 'opencode' | 'antigravity'
 }
 
 /** An engine a bot can use, with the spaces that report it. */

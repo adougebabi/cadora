@@ -24,8 +24,8 @@ func (s *Store) day(ms int64) string {
 func recordUsage(tx *sql.Tx, day string, now int64, projectID, botID, runID, kind, engineName string, tokens engine.TokenUsage, cost float64, seconds int64) error {
 	// The first spending of a day marks which day bots' "cost today" belongs to, so Sweep can reset it later.
 	tx.Exec("INSERT OR IGNORE INTO counters(name,value) VALUES('cost_day',?)", strings.ReplaceAll(day, "-", ""))
-	_, err := tx.Exec("INSERT INTO usage_ledger(project_id,bot_id,run_id,kind,engine,tokens_in,tokens_out,tokens_cached,tokens_cache_write,cost,seconds,day,at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-		projectID, botID, runID, kind, engineName, tokens.InputTokens, tokens.OutputTokens, tokens.CachedTokens, tokens.CacheWriteTokens, cost, seconds, day, now)
+	_, err := tx.Exec("INSERT INTO usage_ledger(project_id,bot_id,run_id,kind,engine,model,tokens_in,tokens_out,tokens_cached,tokens_cache_write,cost,seconds,day,at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+		projectID, botID, runID, kind, engineName, tokens.Model, tokens.InputTokens, tokens.OutputTokens, tokens.CachedTokens, tokens.CacheWriteTokens, cost, seconds, day, now)
 	return err
 }
 
@@ -47,7 +47,7 @@ func (s *Store) RecordPMUsage(projectID string, in, out, cached int64, cost floa
 func (s *Store) RecordAssistUsage(projectID, model string, in, out, cached int64, cost float64) error {
 	return s.write([]string{TopicBots}, func(tx *sql.Tx) error {
 		now := s.now()
-		tokens := engine.TokenUsage{InputTokens: in, OutputTokens: out, CachedTokens: cached}
+		tokens := engine.TokenUsage{InputTokens: in, OutputTokens: out, CachedTokens: cached, Model: model}
 		if err := recordUsage(tx, s.day(now), now, projectID, projectID+"-pm", "", "assist", model, tokens, cost, 0); err != nil {
 			return err
 		}
