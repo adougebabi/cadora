@@ -78,7 +78,7 @@ func TestIntegrateSettlesMechanicalConflicts(t *testing.T) {
 	if !slices.Contains(got.AutoResolved, "routes.txt") || !slices.Contains(got.AutoResolved, "go.sum") {
 		t.Fatalf("auto resolved = %v", got.AutoResolved)
 	}
-	if routes := gitT(t, origin, "show", "main:routes.txt"); routes != "home\nother\ntask\nend" {
+	if routes := gitT(t, origin, "show", "main:routes.txt"); routes != "home\ntask\nother\nend" {
 		t.Fatalf("routes = %q", routes)
 	}
 	if sum := gitT(t, origin, "show", "main:go.sum"); sum != "a v1 h1:x\nb v1 h1:y\nc v1 h1:z" {

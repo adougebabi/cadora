@@ -644,8 +644,11 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 	return store.RunResult{Outcome: "succeeded", Summary: fmt.Sprintf("跑了 %d 项检查", len(results)), Checks: results, NoRecipe: !ok, HeadSHA: base, Screenshots: shots}
 }
 
-// integrate lands the task branch on the target: rebase onto the latest target, rerun pre-merge checks
-// if the target moved, then push (direct) or open and merge a pull request (pr, via gh).
+// integrate lands the task branch on the target as one squashed commit (rule merge-strategy): it first
+// merges the latest target into the task branch locally and reruns the task's checks, and only when they
+// pass pushes the branch and lands it — a fast-forward push of the squashed commit (direct) or a
+// squash-merged pull request (pr, via gh). A branch that fell behind is synced, not a reason to stop; a
+// sync conflict or a failed check stops before anything is merged and the task goes back to its bot.
 func (n *Node) integrate(ctx context.Context, spec store.RunSpec, rep *reporter) store.RunResult {
 	failed := func(format string, args ...any) store.RunResult {
 		msg := fmt.Sprintf(format, args...)
@@ -660,89 +663,38 @@ func (n *Node) integrate(ctx context.Context, spec store.RunSpec, rep *reporter)
 		return r
 	}
 	target := "origin/" + spec.Repo.Target
-	mergeBase := strings.TrimSpace(gitOr(ctx, work, "merge-base", "HEAD", target))
-	targetHead := strings.TrimSpace(gitOr(ctx, work, "rev-parse", target))
 	var autoResolved []string
-	if mergeBase != targetHead {
-		recipe, hasRecipe, _ := loadRecipe(ctx, work, spec.Repo.Target)
-		if recipe == nil {
-			recipe, hasRecipe = &Recipe{}, false
-		}
-		hasRecipe = hasRecipe && len(recipe.Checks) > 0
-		rep.activity("rebase 到最新的 " + spec.Repo.Target)
-		if _, err := git(ctx, work, "rebase", "-q", target); err != nil {
-			files := unmerged(ctx, work)
-			git(ctx, work, "rebase", "--abort")
-			// A rebase replays the branch commit by commit, so a conflict in an early commit comes back even
-			// after a later commit resolved it — which is how a dev bot that cannot rewrite history fixes
-			// conflicts. A squash merge only compares the end states, so that fix is enough for it. (A rebase
-			// also stops where rerere already resolved everything, so no unmerged files is no reason to quit.)
-			if len(files) > 0 {
-				rep.log("逐个提交 rebase 有冲突（" + strings.Join(files, "、") + "），改为压成一个提交合并")
-			} else {
-				rep.log("逐个提交 rebase 没有完成（" + firstLine(err.Error(), "原因不明") + "），改为压成一个提交合并")
-			}
-			// What the squash still conflicts on is settled by script where it can be: keeping both sides'
-			// insertions needs checks to run before the result lands, so only with a recipe.
-			squashFiles, resolved, err := squashOnto(ctx, work, target, fmt.Sprintf("%s: %s", spec.TaskID, spec.Title), func() ([]string, []string) {
-				return autoResolve(ctx, work, hasRecipe, rep)
-			})
-			if err != nil {
-				return failed("rebase 和压成一个提交都失败了：%v", err)
-			}
-			if len(squashFiles) > 0 {
-				rep.log("冲突文件：" + strings.Join(squashFiles, "、"))
-				return store.RunResult{Outcome: "failed", Summary: "rebase 时有冲突", Conflict: true, ConflictFiles: squashFiles, BaseSHA: base}
-			}
-			autoResolved = resolved
-		}
-		// The target moved: rerun the pre-merge checks. Conflicts settled by script are checked even when
-		// the recipe names no pre-merge checks (then all of its checks run).
-		ids := recipe.PreMerge
-		if len(autoResolved) > 0 && len(ids) == 0 {
-			for _, c := range recipe.Checks {
-				ids = append(ids, c.ID)
-			}
-		}
-		if hasRecipe && len(ids) > 0 {
-			env, broken := startEnv(ctx, work, recipe, rep)
-			var checks []flow.CheckResult
-			if broken != nil {
-				checks = append(checks, *broken)
-			} else {
-				for _, c := range recipe.Checks {
-					if containsStr(ids, c.ID) {
-						checks = append(checks, env.check(ctx, c, rep))
-					}
-				}
-			}
-			env.stop()
-			for _, c := range checks {
-				if c.Status != "pass" {
-					return store.RunResult{Outcome: "failed", Summary: "合并前检查没通过", Checks: checks, AutoResolved: autoResolved}
-				}
-			}
-		}
+	s := &targetSync{work: work, spec: spec, base: base, rep: rep, autoResolved: &autoResolved}
+	if r := s.run(ctx, false); r != nil {
+		r.AutoResolved = autoResolved
+		return *r
 	}
-	rawHead, err := git(ctx, work, "rev-parse", "HEAD")
-	if err != nil {
-		return failed("无法读取合并后的提交：%v", err)
+	targetHead := strings.TrimSpace(gitOr(ctx, work, "rev-parse", target))
+	head := strings.TrimSpace(gitOr(ctx, work, "rev-parse", "HEAD"))
+	if head == "" || targetHead == "" {
+		return failed("无法读取任务分支或 %s 的最新提交", spec.Repo.Target)
 	}
-	head := strings.TrimSpace(rawHead)
-	if head == targetHead {
+	if treeOf(ctx, work, "HEAD") == treeOf(ctx, work, target) {
 		summary := "目标分支 " + spec.Repo.Target + " 已包含此任务的全部改动"
 		rep.log(summary)
-		return store.RunResult{Outcome: "succeeded", Summary: summary, Merged: true, MergeSHA: head, BaseSHA: base, HeadSHA: head, AutoResolved: autoResolved}
+		return store.RunResult{Outcome: "succeeded", Summary: summary, Merged: true, MergeSHA: targetHead, BaseSHA: base, HeadSHA: targetHead, AutoResolved: autoResolved}
 	}
-	rep.activity("推送任务分支")
-	if _, err := git(ctx, work, "push", "-q", "--force-with-lease", "origin", "HEAD:refs/heads/"+spec.Repo.Branch); err != nil {
-		return failed("推送任务分支失败：%v", err)
+	if r := s.push(ctx); r != nil {
+		r.AutoResolved = autoResolved
+		return *r
 	}
+	subject := squashSubject(spec)
 	switch spec.Merge.Mode {
 	case "direct":
-		rep.activity("推送到 " + spec.Repo.Target)
+		// The squashed commit carries the synced branch's end state on top of the target: one commit per task.
+		raw, err := git(ctx, work, "commit-tree", "HEAD^{tree}", "-p", targetHead, "-m", subject)
+		if err != nil {
+			return failed("压成一个提交失败：%v", err)
+		}
+		head = strings.TrimSpace(raw)
+		rep.activity("压缩合并到 " + spec.Repo.Target)
 		// A plain push only fast-forwards: if the target moved again meanwhile it is rejected and the run retries.
-		if _, err := git(ctx, work, "push", "-q", "origin", "HEAD:refs/heads/"+spec.Repo.Target); err != nil {
+		if _, err := git(ctx, work, "push", "-q", "origin", head+":refs/heads/"+spec.Repo.Target); err != nil {
 			return failed("推送到 %s 失败（可能刚有别的提交，重试即可）：%v", spec.Repo.Target, err)
 		}
 	default: // pr
@@ -750,93 +702,207 @@ func (n *Node) integrate(ctx context.Context, spec store.RunSpec, rep *reporter)
 			return failed("这台空间上没有 gh，无法走 PR；装好并登录 gh，或在项目设置里把合并方式改成「直接推送」")
 		}
 		rep.activity("创建 PR")
-		title := fmt.Sprintf("%s: %s", spec.TaskID, spec.Title)
-		if out, err := ghRun(ctx, work, spec.Repo.URL, "pr", "create", "--base", spec.Repo.Target, "--head", spec.Repo.Branch, "--title", title, "--body", "由 "+brand.Name+" 合并："+spec.TaskID); err != nil && !strings.Contains(out, "already exists") {
+		if out, err := ghRun(ctx, work, spec.Repo.URL, "pr", "create", "--base", spec.Repo.Target, "--head", spec.Repo.Branch, "--title", subject, "--body", "由 "+brand.Name+" 合并："+spec.TaskID); err != nil && !strings.Contains(out, "already exists") {
 			return failed("创建 PR 失败：%s", strings.TrimSpace(out))
 		}
-		if r := landPR(ctx, work, spec, base, &autoResolved, rep); r != nil {
+		if r := landPR(ctx, work, spec, base, rep, func() *store.RunResult { return s.run(ctx, true) }); r != nil {
 			r.AutoResolved = autoResolved
 			return *r
 		}
 		git(ctx, work, "fetch", "-q", "origin")
 		head = strings.TrimSpace(gitOr(ctx, work, "rev-parse", target))
 	}
-	return store.RunResult{Outcome: "succeeded", Summary: "已合并到 " + spec.Repo.Target, Merged: true, MergeSHA: head, BaseSHA: base, HeadSHA: head, AutoResolved: autoResolved}
+	return store.RunResult{Outcome: "succeeded", Summary: "已压缩合并到 " + spec.Repo.Target, Merged: true, MergeSHA: head, BaseSHA: base, HeadSHA: head, AutoResolved: autoResolved}
 }
 
-// squashOnto replaces the detached HEAD in work with one commit on top of target that carries the
-// branch's net change (a three-way merge of the end states). On conflict, resolve (if given) settles what
-// it can; what is left restores the old HEAD and is returned. resolved lists what resolve settled.
-func squashOnto(ctx context.Context, work, target, title string, resolve func() (left, resolved []string)) (left, resolved []string, err error) {
-	orig := strings.TrimSpace(gitOr(ctx, work, "rev-parse", "HEAD"))
-	subjects := strings.TrimSpace(gitOr(ctx, work, "log", "--reverse", "--format=- %s", target+".."+orig))
-	if _, err := git(ctx, work, "checkout", "-q", "--detach", target); err != nil {
-		return nil, nil, err
+// targetSync brings the task branch (the detached HEAD in work) up to the latest target before a merge.
+type targetSync struct {
+	work         string
+	spec         store.RunSpec
+	base         string
+	rep          *reporter
+	autoResolved *[]string
+	// syncedTo is the target commit the branch was last synced to and checked against: the same batch of
+	// target commits is synced once, however often the merge is retried or GitHub reports the branch behind.
+	syncedTo string
+	// dirty: HEAD has a sync merge the task branch on origin does not have yet.
+	dirty bool
+}
+
+// run merges the latest target into the branch unless it already contains it, then reruns the task's
+// checks. nil means the branch is up to date and its checks pass. fetch fetches origin first (a later
+// sync, while a pull request waits); the first one relies on the fetch prepare did, and pushes nothing.
+func (s *targetSync) run(ctx context.Context, fetch bool) *store.RunResult {
+	stop := func(format string, args ...any) *store.RunResult {
+		msg := fmt.Sprintf(format, args...)
+		s.rep.log("错误：" + msg)
+		return &store.RunResult{Outcome: "failed", Summary: msg, BaseSHA: s.base}
 	}
-	restore := func() {
-		git(ctx, work, "reset", "-q", "--hard")
-		git(ctx, work, "checkout", "-q", "--detach", orig)
+	if fetch {
+		if _, err := git(ctx, s.work, "fetch", "-q", "origin"); err != nil {
+			return stop("fetch 失败：%v", err)
+		}
 	}
-	if _, err := git(ctx, work, "merge", "-q", "--squash", orig); err != nil {
+	name := s.spec.Repo.Target
+	target := "origin/" + name
+	targetHead := strings.TrimSpace(gitOr(ctx, s.work, "rev-parse", target))
+	if targetHead == "" {
+		return stop("目标分支 %s 不存在", name)
+	}
+	if targetHead == s.syncedTo {
+		return nil
+	}
+	if _, err := git(ctx, s.work, "merge-base", "--is-ancestor", target, "HEAD"); err == nil {
+		s.syncedTo = targetHead
+		s.rep.log(fmt.Sprintf("任务分支已包含最新的 %s（%s），不用再同步", name, shortRev(targetHead)))
+		return nil
+	}
+	recipe, hasRecipe, _ := loadRecipe(ctx, s.work, name)
+	if recipe == nil {
+		recipe, hasRecipe = &Recipe{}, false
+	}
+	hasChecks := (hasRecipe && len(recipe.Checks) > 0) || len(s.spec.Checks) > 0
+	s.rep.activity(fmt.Sprintf("把最新的 %s（%s）合并进任务分支", name, shortRev(targetHead)))
+	// Insertions on both sides are kept only when checks run on the result before it lands.
+	left, resolved, err := mergeTargetIn(ctx, s.work, target, "合入最新的 "+name, hasChecks, s.rep)
+	if err != nil {
+		return stop("把最新的 %s 合并进任务分支失败：%v", name, err)
+	}
+	if len(left) > 0 {
+		s.rep.log("同步 " + name + " 时有冲突，不发起合并：" + strings.Join(left, "、"))
+		return &store.RunResult{Outcome: "failed", Summary: "同步最新的 " + name + " 时有冲突", Conflict: true, ConflictFiles: left, BaseSHA: s.base}
+	}
+	*s.autoResolved = append(*s.autoResolved, resolved...)
+	s.syncedTo, s.dirty = targetHead, true
+	// Rerun the task's checks on the synced branch: the recipe's pre-merge checks (all of them when a
+	// conflict was settled by script) and the task's own acceptance checks.
+	ids := recipe.PreMerge
+	if len(resolved) > 0 && len(ids) == 0 {
+		for _, c := range recipe.Checks {
+			ids = append(ids, c.ID)
+		}
+	}
+	var todo []model.Check
+	if hasRecipe {
+		for _, c := range recipe.Checks {
+			if containsStr(ids, c.ID) {
+				todo = append(todo, c)
+			}
+		}
+	}
+	todo = append(todo, s.spec.Checks...)
+	if len(todo) > 0 {
+		s.rep.activity(fmt.Sprintf("同步后重跑 %d 项检查", len(todo)))
+		env, broken := startEnv(ctx, s.work, recipe, s.rep)
+		var checks []flow.CheckResult
+		if broken != nil {
+			checks = append(checks, *broken)
+		} else {
+			for _, c := range todo {
+				checks = append(checks, env.check(ctx, c, s.rep))
+			}
+		}
+		env.stop()
+		var bad []string
+		for _, c := range checks {
+			if c.Status != "pass" {
+				bad = append(bad, c.ID)
+			}
+		}
+		if len(bad) > 0 {
+			s.rep.log("同步 " + name + " 后检查没通过，不发起合并：" + strings.Join(bad, "、"))
+			return &store.RunResult{Outcome: "failed", Summary: "同步最新的 " + name + " 后合并前检查没通过：" + strings.Join(bad, "、"), Checks: checks, BaseSHA: s.base}
+		}
+	}
+	if fetch {
+		return s.push(ctx)
+	}
+	return nil
+}
+
+// push puts the synced branch on origin. The sync only adds commits, so no force is needed; a rejected
+// push means someone else pushed the task branch, and the run retries from there.
+func (s *targetSync) push(ctx context.Context) *store.RunResult {
+	if !s.dirty {
+		return nil
+	}
+	s.rep.activity("推送任务分支")
+	if _, err := git(ctx, s.work, "push", "-q", "origin", "HEAD:refs/heads/"+s.spec.Repo.Branch); err != nil {
+		msg := "推送任务分支失败：" + err.Error()
+		s.rep.log("错误：" + msg)
+		return &store.RunResult{Outcome: "failed", Summary: msg, BaseSHA: s.base}
+	}
+	s.dirty = false
+	return nil
+}
+
+// mergeTargetIn merges target into the detached HEAD in work as a merge commit with the given message.
+// Conflicts are settled by script where it can be (autoResolve); what is left aborts the merge, leaves
+// HEAD as it was and is returned. resolved lists what the script settled.
+func mergeTargetIn(ctx context.Context, work, target, msg string, allowUnion bool, rep *reporter) (left, resolved []string, err error) {
+	if _, err := git(ctx, work, "merge", "-q", "--no-ff", "-m", msg, target); err != nil {
 		files := unmerged(ctx, work)
-		// Stopped on conflicts yet nothing unmerged: rerere settled them from earlier resolutions.
-		if len(files) == 0 && !strings.Contains(err.Error(), "CONFLICT") {
-			restore()
+		// Stopped yet nothing unmerged: rerere settled every conflict from earlier resolutions.
+		if len(files) == 0 && !merging(ctx, work) {
+			git(ctx, work, "merge", "--abort")
 			return nil, nil, err
 		}
 		if len(files) > 0 {
-			if resolve == nil {
-				restore()
-				return files, nil, nil
-			}
-			if files, resolved = resolve(); len(files) > 0 {
-				restore()
-				return files, nil, nil
+			if left, resolved = autoResolve(ctx, work, allowUnion, rep); len(left) > 0 {
+				git(ctx, work, "merge", "--abort")
+				return left, nil, nil
 			}
 		}
-	}
-	msg := title
-	if subjects != "" {
-		msg += "\n\n" + subjects
-	}
-	if _, err := git(ctx, work, "commit", "-q", "--allow-empty", "-m", msg); err != nil {
-		restore()
-		return nil, nil, err
+		if _, err := git(ctx, work, "commit", "-q", "--no-edit"); err != nil {
+			git(ctx, work, "merge", "--abort")
+			return nil, nil, err
+		}
 	}
 	return nil, resolved, nil
 }
 
+// squashSubject is the message of the task's one commit on the target: a single line saying what the
+// task did — its number and title, never a raw payload.
+func squashSubject(spec store.RunSpec) string {
+	title := strings.TrimSpace(firstLine(spec.Title, ""))
+	if title == "" || strings.HasPrefix(title, "{") || strings.HasPrefix(title, "[") {
+		return spec.TaskID + ": 合并任务改动"
+	}
+	return spec.TaskID + ": " + title
+}
+
+func treeOf(ctx context.Context, work, rev string) string {
+	return strings.TrimSpace(gitOr(ctx, work, "rev-parse", rev+"^{tree}"))
+}
+
+func shortRev(sha string) string { return sha[:min(7, len(sha))] }
+
 // prPoll is how often landPR looks at a pull request it is waiting on (tests shorten it).
 var prPoll = 15 * time.Second
 
-// landPR merges the task's pull request once the target's branch rules allow it. A protected target
-// usually requires CI checks — and often that the branch is up to date — so merging right after the
-// push is refused. Instead of failing (and a retry pushing again, restarting CI, failing again), it
-// waits for the checks, rebases again when the target moved on, and stops only for what a rerun
-// cannot fix: failed CI (back to dev), a conflict (back to dev), or a rule only a person can satisfy.
+// landPR squash-merges the task's pull request once the target's branch rules allow it. A protected
+// target usually requires CI checks — and often that the branch is up to date — so merging right after
+// the push may be refused. Instead of failing, it waits for the checks, syncs again (resync: merge the
+// target in, rerun the checks, push) when the target moved on, and stops only for what a rerun cannot
+// fix: failed CI or checks (back to dev), a conflict (back to dev), or a rule only a person can satisfy.
 // nil means merged.
-// autoResolved collects files whose conflicts a rebase-again settled by script.
-func landPR(ctx context.Context, work string, spec store.RunSpec, base string, autoResolved *[]string, rep *reporter) *store.RunResult {
+func landPR(ctx context.Context, work string, spec store.RunSpec, base string, rep *reporter, resync func() *store.RunResult) *store.RunResult {
 	const (
-		maxRebases = 5
-		maxStuck   = 4 // polls with nothing pending and the merge still refused
+		maxSyncs = 5
+		maxStuck = 4 // polls with nothing pending and the merge still refused
 	)
 	failed := func(format string, args ...any) *store.RunResult {
 		msg := fmt.Sprintf(format, args...)
 		rep.log("错误：" + msg)
 		return &store.RunResult{Outcome: "failed", Summary: msg}
 	}
-	// GitHub cannot rebase-merge a branch with merge commits in it (the repair flow merges the target
-	// into the task branch to settle conflicts): such a PR is refused while its status reads CLEAN. Squash
-	// lands the same end state as one commit.
-	method := "--rebase"
-	if merges, err := git(ctx, work, "rev-list", "--merges", "origin/"+spec.Repo.Target+"..HEAD"); err == nil && strings.TrimSpace(merges) != "" {
-		method = "--squash"
-	}
-	rebases, stuck := 0, 0
+	// One task, one commit on the target: always squash, with a one-line message (an empty body keeps
+	// GitHub from listing every commit of the branch).
+	args := []string{"pr", "merge", spec.Repo.Branch, "--squash", "--subject", squashSubject(spec), "--body", ""}
+	syncs, stuck := 0, 0
 	for ctx.Err() == nil {
-		rep.activity("合并 PR")
-		out, err := ghRun(ctx, work, spec.Repo.URL, "pr", "merge", spec.Repo.Branch, method)
+		rep.activity("压缩合并 PR")
+		out, err := ghRun(ctx, work, spec.Repo.URL, args...)
 		if err == nil {
 			return nil
 		}
@@ -857,24 +923,20 @@ func landPR(ctx context.Context, work string, spec store.RunSpec, base string, a
 		}
 		switch {
 		case st.MergeStateStatus == "BEHIND" || st.MergeStateStatus == "DIRTY":
-			if rebases >= maxRebases {
-				return failed("%s 一直在前进，rebase %d 次后仍没赶上，稍后再合并", spec.Repo.Target, rebases)
+			if syncs >= maxSyncs {
+				return failed("%s 一直在前进，同步 %d 次后仍没赶上，稍后再合并", spec.Repo.Target, syncs)
 			}
-			rebases++
+			syncs++
 			stuck = 0
-			rep.activity(fmt.Sprintf("%s 前进了，重新 rebase（第 %d 次）", spec.Repo.Target, rebases))
-			if r := rebaseAndPush(ctx, work, spec, base, autoResolved, rep); r != nil {
-				return r
+			rep.activity(fmt.Sprintf("%s 前进了，把最新的合并进任务分支（第 %d 次）", spec.Repo.Target, syncs))
+			if resync != nil {
+				if r := resync(); r != nil {
+					return r
+				}
 			}
 		case st.pending > 0:
 			stuck = 0
 			rep.activity(fmt.Sprintf("等 CI 检查（%d 项还在跑）", st.pending))
-		case method == "--rebase":
-			// Nothing in the way GitHub reports, yet refused: often it cannot replay the commits (merge
-			// commits, or a rebase conflict a merge would not have). Squash does not replay them.
-			rep.log("rebase 合并被拒（" + refused + "），改用 squash 合并")
-			method = "--squash"
-			continue
 		default:
 			// Nothing pending and still refused: checks may not have registered yet right after a push,
 			// or the rule needs something only a person can give (an approving review, say).
@@ -887,34 +949,6 @@ func landPR(ctx context.Context, work string, spec store.RunSpec, base string, a
 		sleep(ctx, prPoll)
 	}
 	return failed("等待合并超时")
-}
-
-// rebaseAndPush brings the task branch onto the latest target the way integrate does — rebase, else
-// squash with conflicts settled by script — and force-pushes it, which restarts CI. Keeping both sides'
-// insertions is not allowed here: nothing guarantees a check runs on the result before it lands.
-func rebaseAndPush(ctx context.Context, work string, spec store.RunSpec, base string, autoResolved *[]string, rep *reporter) *store.RunResult {
-	if _, err := git(ctx, work, "fetch", "-q", "origin"); err != nil {
-		return &store.RunResult{Outcome: "failed", Summary: "fetch 失败：" + err.Error()}
-	}
-	target := "origin/" + spec.Repo.Target
-	if _, err := git(ctx, work, "rebase", "-q", target); err != nil {
-		git(ctx, work, "rebase", "--abort")
-		files, resolved, err := squashOnto(ctx, work, target, fmt.Sprintf("%s: %s", spec.TaskID, spec.Title), func() ([]string, []string) {
-			return autoResolve(ctx, work, false, rep)
-		})
-		if err != nil {
-			return &store.RunResult{Outcome: "failed", Summary: "rebase 和压成一个提交都失败了：" + err.Error()}
-		}
-		if len(files) > 0 {
-			rep.log("冲突文件：" + strings.Join(files, "、"))
-			return &store.RunResult{Outcome: "failed", Summary: "rebase 时有冲突", Conflict: true, ConflictFiles: files, BaseSHA: base}
-		}
-		*autoResolved = append(*autoResolved, resolved...)
-	}
-	if _, err := git(ctx, work, "push", "-q", "--force-with-lease", "origin", "HEAD:refs/heads/"+spec.Repo.Branch); err != nil {
-		return &store.RunResult{Outcome: "failed", Summary: "推送任务分支失败：" + err.Error()}
-	}
-	return nil
 }
 
 type prState struct {
