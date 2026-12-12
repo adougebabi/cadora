@@ -15,13 +15,13 @@ import { useIsDesktop } from '@/lib/use-desktop'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { EmptyState, Pill, QueryView, Section, StatusDot, TaskStateBadge, TimeAgo } from '@/components/common'
-import { SubtaskProgressLine, botLabel } from '@/components/task'
+import { ParentStatus, SubtaskProgressLine, TaskLevels, botLabel } from '@/components/task'
 import { Acceptance, DetailCard, TaskAside, type DetailTask } from '@/components/task/detail'
 import { CodeDesignCard, isCodeDesign } from '@/components/design/card'
 import { TaskLabels } from '@/components/task/labels'
 import { ScreenshotThumb } from '@/components/task/screens'
 import { useBots, useProject, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useReassignTask, useTaskAction, useTasks, useVerification } from '@/lib/queries'
-import { queueLabel, queueReason, SUBTASK_GROUPS, subtaskGroup, subtasksByParent } from '@/lib/queue'
+import { parentSummary, queueLabel, queueReason, SUBTASK_GROUPS, subtaskGroup, subtasksByParent } from '@/lib/queue'
 import { getTaskPushInfo } from '@/lib/push-status'
 import { api, isMock } from '@/lib/backend'
 import type { Bot as TaskBot, CheckResult, Run, Task } from '@/lib/types'
@@ -191,6 +191,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   const queued = projectTasks.data?.find(x => x.id === task.id) ?? task
   const reason = queueReason(queued)
   const subtasks = projectTasks.data ? (subtasksByParent(projectTasks.data).get(task.id) ?? []) : []
+  const summary = parentSummary(task, subtasks)
   const dependents = projectTasks.data?.filter(x => x.id !== task.id && x.deps?.includes(task.id)) ?? []
   const parent = task.parentId ? projectTasks.data?.find((x) => x.id === task.parentId) : undefined
   const hasCompare = isMock && (task.state === 'awaiting_merge' || task.state === 'done' || task.state === 'integrating')
@@ -229,7 +230,8 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
         )}
         <h1 className="text-xl leading-snug font-semibold">{task.title}</h1>
         <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
-          <TaskStateBadge className="h-7 rounded-full" state={task.state} />
+          {summary ? <ParentStatus summary={summary} /> : <TaskStateBadge className="h-7 rounded-full" state={task.state} />}
+          <TaskLevels task={task} />
           <span className={chip}><Bot className="size-4 shrink-0" />{bot ? botLabel(bot) : '—'}</span>
           <span className={chip}>{task.botPinned == null ? 'bot 池 —' : config}</span>
           <span className={chip}>环境 {environment || '—'}</span>
@@ -450,7 +452,8 @@ function RelatedTaskRow({ task, pid, bots }: { task: Task; pid: string; bots?: T
           </span>
           {bots && (
             <span className="flex flex-wrap gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
-              <span className="inline-flex min-w-0 items-center gap-1">
+              <TaskLevels task={task} />
+              <span className="inline-flex min-w-0 items-center gap-1 [overflow-wrap:anywhere]">
                 <Bot className="size-4 shrink-0" aria-hidden />
                 <span className="sr-only">执行 bot</span>
                 <span>{bot ? botLabel(bot) : task.botId || t('subtask.unassigned')}</span>

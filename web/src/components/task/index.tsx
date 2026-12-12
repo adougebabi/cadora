@@ -50,6 +50,9 @@ import {
   normalizeSize,
   queueText,
   subtaskProgress,
+  parentComplete,
+  parentSummary,
+  type ParentSummary,
   subtasksByParent,
   type BoardLane,
   type BoardLaneKey,
@@ -163,8 +166,50 @@ function findScrollContainer(el: HTMLElement | null): HTMLElement | null {
   return null
 }
 
+export function TaskLevels({ task }: { task: Task }) {
+  const { t } = useTranslation()
+  const priority = normalizePriority(task.priority)
+  const size = normalizeSize(task.size)
+  return (
+    <span className="flex flex-wrap items-center gap-1" aria-label={t('board.tagsAria')}>
+      <Pill data-tag="priority" data-priority={priority} tone={priority === 'high' ? 'warning' : 'neutral'} icon={ChevronUp} className="h-auto py-0.5">
+        {t(`board.priority.${priority}`)}
+      </Pill>
+      <Pill data-tag="difficulty" data-size={size} tone="neutral" icon={Diamond} className="h-auto py-0.5">
+        {t(`board.difficulty.${size}`)}
+      </Pill>
+    </span>
+  )
+}
+
+export function ParentStatus({ summary }: { summary: ParentSummary }) {
+  const { t } = useTranslation()
+  const { status } = summary
+  return (
+    <Pill data-parent-status={status} tone={status === 'blocked' ? 'warning' : status === 'done' ? 'success' : 'info'}>
+      {t(`parentSummary.${status}`)}
+    </Pill>
+  )
+}
+
+function ParentLevels({ summary }: { summary: ParentSummary }) {
+  const { t } = useTranslation()
+  const { highest, counts } = summary
+  return (
+    <span data-parent-levels className="flex flex-wrap gap-x-2 gap-y-1 text-[13px] text-muted-foreground tabular-nums">
+      {highest ? (
+        <>
+          <span>{t('parentSummary.priority', { level: t(`parentSummary.level.${highest}`) })}</span>
+          <span>{t('parentSummary.difficulty', counts)}</span>
+        </>
+      ) : t('parentSummary.empty')}
+    </span>
+  )
+}
+
 export function TaskRow({ task, bot, subtasks, className }: { task: Task; bot?: Bot; subtasks?: Task[]; className?: string }) {
   const { t } = useTranslation()
+  const summary = parentSummary(task, subtasks)
   const push = getTaskPushInfo(task)
   return (
     <Link
@@ -177,13 +222,14 @@ export function TaskRow({ task, bot, subtasks, className }: { task: Task; bot?: 
     >
       <div className="flex items-center gap-2">
         <span className="font-mono text-xs text-muted-foreground tabular-nums">{task.id}</span>
-        {task.kind !== 'dev' && <Pill tone="neutral">{t(`taskKind.${task.kind}`)}</Pill>}
+        {task.kind !== 'dev' && <Pill tone="neutral">{t(`taskKind.${task.kind}`, { defaultValue: t('taskKind.unknown') })}</Pill>}
         <span className="flex-1" />
         <TimeAgo at={task.updatedAt} />
       </div>
       <p className="mt-1 line-clamp-2 text-[15px] font-medium">{task.title}</p>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
-        <TaskStateBadge state={task.state} />
+        {summary ? <ParentStatus summary={summary} /> : <TaskStateBadge state={task.state} />}
+        {summary && <ParentLevels summary={summary} />}
         {bot && (
           <span className="text-xs text-muted-foreground">
             {botLabel(bot)} · {bot.engine}
@@ -228,22 +274,23 @@ export function TaskRow({ task, bot, subtasks, className }: { task: Task; bot?: 
 export function SubtaskProgressLine({ subtasks, className }: { subtasks: readonly Task[]; className?: string }) {
   const { t } = useTranslation()
   const p = subtaskProgress(subtasks)
-  const Icon = p.allDone ? CircleCheck : ListTree
+  const allDone = parentComplete(p, subtasks.length)
+  const Icon = allDone ? CircleCheck : ListTree
   return (
     <span
       data-subtask-progress={`${p.done}/${p.total}`}
-      data-all-done={p.allDone ? 'true' : undefined}
-      className={cn('flex min-w-0 items-center gap-1.5 text-[13px] tabular-nums', p.allDone ? 'text-success' : 'text-muted-foreground', className)}
+      data-all-done={allDone ? 'true' : undefined}
+      className={cn('flex min-w-0 items-center gap-1.5 text-[13px] tabular-nums', allDone ? 'text-success' : 'text-muted-foreground', className)}
     >
       <Icon className="size-4 shrink-0" aria-hidden />
       <span className="sr-only">{t('subtask.progressAria', { done: p.done, total: p.total })}</span>
       <span aria-hidden className="shrink-0">
         {t('subtask.progress', { done: p.done, total: p.total })}
       </span>
-      {p.allDone && <span className="min-w-0 truncate font-medium">{t('subtask.allDone')}</span>}
+      {allDone && <span className="min-w-0 truncate font-medium">{t('subtask.allDone')}</span>}
       <span aria-hidden className="h-1 w-12 shrink-0 overflow-hidden rounded-full bg-muted">
         <span
-          className={cn('block h-full rounded-full', p.allDone ? 'bg-success' : 'bg-primary')}
+          className={cn('block h-full rounded-full', allDone ? 'bg-success' : 'bg-primary')}
           style={{ width: `${p.total ? (p.done / p.total) * 100 : 0}%` }}
         />
       </span>
@@ -718,7 +765,7 @@ export function TaskBoard({
     }
     setActiveLane(best)
   }, [displayedLanes])
-  const subtasks = useMemo(() => subtasksByParent(labeled), [labeled])
+  const subtasks = useMemo(() => subtasksByParent(tasks), [tasks])
   const activeCount = BOARD_LANES.reduce((n, l) => (l.key === 'done' ? n : n + lanesMap[l.key].length), 0)
   const tasksRef = useRef(tasks)
   const lanesRef = useRef(lanesMap)
@@ -1362,11 +1409,10 @@ function BoardCard({
   onPin: (buttonEl: HTMLButtonElement) => void
 }) {
   const { t } = useTranslation()
-  const priority = normalizePriority(task.priority)
-  const size = normalizeSize(task.size)
+  const summary = parentSummary(task, subtasks)
   const action = useTaskAction()
-  const blocked = task.state === 'parked'
-  const run = laneKey === 'doing' ? task.execution : undefined
+  const blocked = summary ? summary.status === 'blocked' : task.state === 'parked'
+  const run = !summary && laneKey === 'doing' ? task.execution : undefined
   const taskLink = useRef<HTMLAnchorElement>(null)
   const checked = task.criteria.filter(c => c.status)
   const push = getTaskPushInfo(task)
@@ -1396,7 +1442,8 @@ function BoardCard({
           <Zap className="size-3.5 shrink-0" /><span className="truncate">{bot?.name}</span><span className="shrink-0">运行中 ({run.attempt}/{run.total})</span>
         </Pill>}
         {!run && <span className="font-mono text-xs shrink-0 text-muted-foreground tabular-nums">{task.id}</span>}
-        {task.kind !== 'dev' && <Pill tone="neutral">{t(`taskKind.${task.kind}`)}</Pill>}
+        {task.kind !== 'dev' && <Pill tone="neutral">{t(`taskKind.${task.kind}`, { defaultValue: t('taskKind.unknown') })}</Pill>}
+        {summary && <ParentStatus summary={summary} />}
         {sortable && (
           <button
             type="button"
@@ -1468,14 +1515,7 @@ function BoardCard({
       {subtasks && subtasks.length > 0 && <SubtaskFold parent={task} subtasks={subtasks} />}
 
       <div className="mt-0.5 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1" aria-label={t('board.tagsAria')}>
-          <Pill data-tag="priority" data-priority={priority} tone={priority === 'high' ? 'warning' : 'neutral'} icon={ChevronUp} className="h-auto py-0.5">
-            {t(`board.priority.${priority}`)}
-          </Pill>
-          <Pill data-tag="difficulty" data-size={size} tone="neutral" icon={Diamond} className="h-auto py-0.5">
-            {t(`board.difficulty.${size}`)}
-          </Pill>
-        </div>
+        {summary ? <ParentLevels summary={summary} /> : <TaskLevels task={task} />}
 
         {sortable && (
         <button
@@ -1490,12 +1530,12 @@ function BoardCard({
         </button>
         )}
       </div>
-      {blocked && task.runLimit && <Button variant="outline" className="border-warning/40 bg-warning/10 text-warning hover:bg-warning/20 dark:border-warning/40 dark:bg-warning/10 dark:hover:bg-warning/20 [@media(pointer:coarse)]:min-h-11" disabled={action.isPending} onClick={() => action.mutate({ taskId: task.id, action: 'retry' })}>
+      {!summary && blocked && task.runLimit && <Button variant="outline" className="border-warning/40 bg-warning/10 text-warning hover:bg-warning/20 dark:border-warning/40 dark:bg-warning/10 dark:hover:bg-warning/20 [@media(pointer:coarse)]:min-h-11" disabled={action.isPending} onClick={() => action.mutate({ taskId: task.id, action: 'retry' })}>
         再给 2 次机会
       </Button>}
       {action.isError && <p role="alert" className="text-xs text-destructive">重新排队失败，请检查连接后重试</p>}
       {run && <TraceButton taskId={task.id} output={run.trace} />}
-      {task.state === 'done' && <Pill tone="success" className="w-fit">已合并</Pill>}
+      {!summary && task.state === 'done' && <Pill tone="success" className="w-fit">已合并</Pill>}
     </li>
   )
 }

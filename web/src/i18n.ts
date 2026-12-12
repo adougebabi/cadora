@@ -41,7 +41,7 @@ const zh = {
     required: '请输入标签名称',
     saveFailed: '标签未能保存（{{reason}}），请重试',
   },
-  taskKind: { design: '设计', dev: '开发', spike: '调研', knowledge: '知识写回' },
+  taskKind: { parent: '父任务', investigate: '调查', unknown: '任务', design: '设计', dev: '开发', spike: '调研', knowledge: '知识写回' },
   board: {
     title: '任务看板',
     total: '{{count}} 项任务',
@@ -96,6 +96,15 @@ const zh = {
       medium: '中难度',
       small: '低难度',
     },
+  },
+  parentSummary: {
+    active: '进行中',
+    blocked: '有卡住',
+    done: '已完成',
+    level: { high: '高', medium: '中', low: '低' },
+    priority: '最高优先级：{{level}}',
+    difficulty: '难度：低 {{small}} / 中 {{medium}} / 高 {{large}}',
+    empty: '暂无子任务',
   },
   subtask: {
     title: '子任务',

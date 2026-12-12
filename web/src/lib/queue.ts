@@ -98,6 +98,32 @@ export function subtaskProgress(subtasks: readonly Pick<Task, 'state'>[]): Subta
   return { done, total: counted.length, allDone: counted.length > 0 && done === counted.length }
 }
 
+// Canceled children are excluded from the meter but still prevent parent completion.
+export function parentComplete(progress: SubtaskProgress, childCount: number) {
+  return progress.allDone && progress.total === childCount
+}
+
+export function summarizeSubtasks(subtasks: readonly Pick<Task, 'state' | 'priority' | 'size'>[]) {
+  const counts = { small: 0, medium: 0, large: 0 }
+  const priorities = new Set<TaskPriority>()
+  let blocked = false
+  for (const child of subtasks) {
+    counts[normalizeSize(child.size)]++
+    priorities.add(normalizePriority(child.priority))
+    if (child.state === 'parked' || child.state === 'paused') blocked = true
+  }
+  const highest = (['high', 'medium', 'low'] as const).find(level => priorities.has(level))
+  const complete = parentComplete(subtaskProgress(subtasks), subtasks.length)
+  const status = complete ? 'done' : blocked ? 'blocked' : 'active'
+  return { counts, highest, status } as const
+}
+
+export type ParentSummary = ReturnType<typeof summarizeSubtasks>
+
+export function parentSummary(task: Task, subtasks: readonly Task[] = []) {
+  return task.kind === 'parent' || subtasks.length ? summarizeSubtasks(subtasks) : undefined
+}
+
 /** Which board group a task's state falls in, for grouping sub-tasks in the parent's detail. */
 export type SubtaskGroup = BoardLaneKey | 'done' | 'canceled'
 
