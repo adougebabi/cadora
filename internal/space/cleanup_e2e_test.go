@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"log"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -20,9 +21,17 @@ import (
 	"cadora/internal/store"
 )
 
+type cleanupTransport struct{ http.Handler }
+
+func (h cleanupTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec.Result(), nil
+}
+
 // TestWorktreesCleanedAfterReworks: a task is sent back twice by verification, then passes and is merged.
 // The reworks resume the first Codex session in its directory, so dependencies are installed once. While the task is
-// going the space keeps only that directory and its latest run's worktree; once it is done, none at all,
+// going the space keeps that directory and all verification worktrees; once it is done, none at all,
 // and the repository cache no longer lists any of them. The space reports its disk use in hello.
 func TestWorktreesCleanedAfterReworks(t *testing.T) {
 	tmp := t.TempDir()
@@ -44,9 +53,10 @@ func TestWorktreesCleanedAfterReworks(t *testing.T) {
 	st.DataDir = filepath.Join(tmp, "control")
 	hub := events.New()
 	st.OnChange = hub.Publish
+	poll := api.NextPoll
+	defer func() { api.NextPoll = poll }()
 	api.NextPoll = 300 * time.Millisecond
-	srv := httptest.NewServer((&api.Server{Store: st, Events: hub, DataDir: st.DataDir}).Handler(nil))
-	defer srv.Close()
+	handler := (&api.Server{Store: st, Events: hub, DataDir: st.DataDir}).Handler(nil)
 	st.CreateProject("demo", "Demo", origin, "main")
 	st.SaveSettings("demo", json.RawMessage(`{"mergeMode":"direct","reworkCap":5}`))
 	bot, err := st.AddBot("demo", "dev", "Codex", "codex")
@@ -55,7 +65,8 @@ func TestWorktreesCleanedAfterReworks(t *testing.T) {
 	}
 	code, _ := st.CreateInvite()
 	nodeDir := filepath.Join(tmp, "node")
-	cfg, err := space.Join(nodeDir, srv.URL, code, "laptop", 1, nil)
+	id, token, err := st.JoinSpace(code, "laptop", 1, nil, space.Detect())
+	cfg := &space.Config{Server: "http://localhost", SpaceID: id, Token: token, Slots: 1}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,9 +113,10 @@ printf '%s\n' '{"type":"thread.started","thread_id":"original-dev-session"}' '{"
 	space.HelloEvery, space.DiskEvery = 200*time.Millisecond, 0
 	t.Cleanup(func() { space.HelloEvery, space.DiskEvery = hello, disk })
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	node := &space.Node{Dir: nodeDir, Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)}
-	go node.Run(ctx)
+	node := &space.Node{HTTP: &http.Client{Transport: cleanupTransport{handler}}, Dir: nodeDir, Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)}
+	stopped := make(chan struct{})
+	go func() { defer close(stopped); node.Run(ctx) }()
+	defer func() { cancel(); <-stopped }()
 
 	work := filepath.Join(nodeDir, "space", "work")
 	taskDirs := func() []string {
@@ -158,14 +170,14 @@ printf '%s\n' '{"type":"thread.started","thread_id":"original-dev-session"}' '{"
 			t.Fatalf("run %s (%s) log does not show the reuse:\n%s", r.ID, r.Kind, runLog(t, st, r.ID))
 		}
 	}
-	// Still going: the reused dev directory and the latest run (the passing verification) stay.
-	waitFor("only the reused and the latest worktree", func() bool {
+	// Awaiting merge keeps all verification worktrees, even after rework.
+	waitFor("all verification worktrees", func() bool {
 		d := taskDirs()
-		return len(d) == 2 && d[0] == firstDev && d[1] == runs[0].ID
+		return len(d) == 4 && d[0] == firstDev && d[1] == runs[4].ID && d[2] == runs[2].ID && d[3] == runs[0].ID
 	})
 
 	// The space reports what its worktrees and caches take: the reused directory with its one dependency
-	// dir and the verification checkout, not one dependency dir per attempt.
+	// dir and the verification checkouts, not one dependency dir per attempt.
 	waitFor("disk use reported", func() bool {
 		list, _ := st.Spaces()
 		return len(list) == 1 && list[0].WorkBytes > 100000 && list[0].WorkBytes < 200000 && list[0].RepoBytes > 0
@@ -182,6 +194,9 @@ printf '%s\n' '{"type":"thread.started","thread_id":"original-dev-session"}' '{"
 	}
 	waitFor("worktree records pruned", func() bool {
 		return !strings.Contains(run(t, caches[0], "git", "worktree", "list", "--porcelain"), work)
+	})
+	waitFor("local task branch removed", func() bool {
+		return run(t, caches[0], "git", "branch", "--list", task.Branch) == ""
 	})
 	if body := run(t, tmp, "git", "--git-dir", origin, "show", "main:attempt.txt"); body != "3" {
 		t.Fatalf("attempt.txt on main = %q", body)

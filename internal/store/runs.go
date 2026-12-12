@@ -362,9 +362,8 @@ type HelloReply struct {
 	// Engines defined in the app; the space offers those whose program is installed.
 	Engines []engine.CustomDef `json:"engines"`
 	// Slots: how many runs it takes at once (set on the Spaces page).
-	Slots int `json:"slots"`
-	// Clean: worktree directories (names under <data>/space/work) the space should remove.
-	Clean []string `json:"clean"`
+	Slots   int           `json:"slots"`
+	Cleanup []CleanupItem `json:"cleanup"`
 }
 
 // Hello marks a space online, updates what it can do, and says what else it should do.
@@ -394,64 +393,7 @@ func (s *Store) Hello(spaceID, version string, det Detected, running []string) (
 	if kill == nil {
 		kill = []string{}
 	}
-	return HelloReply{Kill: kill, Knowledge: wants, Checks: checks, Engines: s.CustomEngines(), Slots: slots, Clean: []string{}}, err
-}
-
-// StaleWork picks, from the worktree directories a space still keeps (named after their run, verify
-// baselines with a "-base" suffix), those no longer needed: every run of a task that is done or canceled,
-// and every run of a task still going except its latest one and the working directory of its latest dev
-// run, which a rework run on the same space reuses (keeping dependencies and build output).
-//
-// reuse maps a directory to the run now using it, for directories a later dev run of the same task took
-// over; a directory is judged by that run, not by the run it is named after. Directories of unknown runs
-// are left alone (the space removes them once they are old).
-func (s *Store) StaleWork(names []string, reuse map[string]string) ([]string, error) {
-	out := []string{}
-	for _, name := range names {
-		id := strings.TrimSuffix(name, "-base")
-		baseline := id != name
-		owner := id
-		if r := reuse[name]; r != "" && !baseline {
-			owner = r
-		}
-		var taskID, state string
-		err := s.db.QueryRow("SELECT r.task_id, t.state FROM runs r JOIN tasks t ON t.id=r.task_id WHERE r.id=?", owner).Scan(&taskID, &state)
-		if errors.Is(err, sql.ErrNoRows) && owner != id {
-			owner = id
-			err = s.db.QueryRow("SELECT r.task_id, t.state FROM runs r JOIN tasks t ON t.id=r.task_id WHERE r.id=?", owner).Scan(&taskID, &state)
-		}
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		if state == "done" || state == "canceled" {
-			out = append(out, name)
-			continue
-		}
-		var latest string
-		if err := s.db.QueryRow("SELECT id FROM runs WHERE task_id=? ORDER BY created DESC, rowid DESC LIMIT 1", taskID).Scan(&latest); err != nil {
-			return nil, err
-		}
-		if latest == owner {
-			continue
-		}
-		if !baseline {
-			// Keep the previous dev or code-design workspace while the next run is still taking it over.
-			var dev string
-			err := s.db.QueryRow(`SELECT id FROM runs WHERE task_id=? AND kind IN ('dev','design')
-				AND state NOT IN ('queued','running','canceled','lost') ORDER BY created DESC, rowid DESC LIMIT 1`, taskID).Scan(&dev)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return nil, err
-			}
-			if dev == owner {
-				continue
-			}
-		}
-		out = append(out, name)
-	}
-	return out, nil
+	return HelloReply{Kill: kill, Knowledge: wants, Checks: checks, Engines: s.CustomEngines(), Slots: slots}, err
 }
 
 func (s *Store) touchSpace(tx *sql.Tx, spaceID string) error {

@@ -8,14 +8,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"cadora/internal/brand"
+	"cadora/internal/store"
 )
-
-// Run worktrees live in <data>/space/work/<run ID>. The control plane says (in the hello reply) which of
-// them are no longer needed; anything older than WorkMaxAge goes regardless. Cleaning never affects a run:
-// failures are only logged, and the directory of a run this space is running now is never touched.
-
-// WorkMaxAge: worktrees older than this are removed whatever their task is doing.
-var WorkMaxAge = 7 * 24 * time.Hour
 
 // DiskEvery is how often the space measures the disk used by worktrees and repository caches.
 var DiskEvery = 5 * time.Minute
@@ -31,11 +27,23 @@ func (n *Node) workDirs() []string {
 	entries, _ := os.ReadDir(n.workRoot())
 	names := []string{}
 	for _, e := range entries {
-		if e.IsDir() && len(names) < maxWorkListed {
+		if e.IsDir() {
 			names = append(names, e.Name())
 		}
 	}
-	return names
+	return n.reportBatch(names, &n.workOffset)
+}
+
+// Rotate through large inventories so long-lived tasks cannot hide later entries.
+func (n *Node) reportBatch(names []string, offset *int) []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if *offset >= len(names) {
+		*offset = 0
+	}
+	start := *offset
+	*offset = min(start+maxWorkListed, len(names))
+	return names[start:*offset]
 }
 
 // busy reports whether a worktree directory belongs to a run going on now (its own, its verify baseline, or
@@ -68,42 +76,83 @@ func (n *Node) workPath(name string) string {
 	return p
 }
 
-// cleanWork removes the named worktrees and those older than WorkMaxAge, then prunes the repository caches'
-// worktree records. It returns how many directories it removed.
-func (n *Node) cleanWork(ctx context.Context, names []string) int {
-	want := map[string]bool{}
-	for _, name := range names {
-		want[name] = true
+// Periodically report local task branches as well, so cleanup retries after
+// a failed git command and covers caches left by older versions.
+func (n *Node) branchTasks(ctx context.Context) []string {
+	n.mu.Lock()
+	stale := time.Since(n.measured) > DiskEvery
+	n.mu.Unlock()
+	if !stale {
+		return nil
 	}
-	entries, _ := os.ReadDir(n.workRoot())
-	for _, e := range entries {
-		if info, err := e.Info(); err == nil && e.IsDir() && time.Since(info.ModTime()) > WorkMaxAge {
-			want[e.Name()] = true
+	caches, _ := filepath.Glob(filepath.Join(n.reposRoot(), "*.git"))
+	var tasks []string
+	prefix := "refs/heads/" + brand.BranchPrefix
+	for _, cache := range caches {
+		out, err := git(ctx, cache, "for-each-ref", "--format=%(refname)", prefix)
+		if err != nil {
+			continue
+		}
+		for _, ref := range strings.Fields(out) {
+			if task, ok := strings.CutPrefix(ref, prefix); ok && strings.HasPrefix(task, "T-") && len(task) <= 32 {
+				tasks = append(tasks, task)
+			}
 		}
 	}
+	return n.reportBatch(tasks, &n.branchOffset)
+}
+
+func (n *Node) cleanWork(ctx context.Context, items []store.CleanupItem) int {
 	removed := 0
-	for name := range want {
-		// The claim keeps a run from starting to reuse the directory while it is being removed.
+	branches := map[string]store.CleanupItem{}
+	blocked := map[string]bool{}
+	for _, item := range items {
+		name := item.Path
+		if item.Branch == brand.BranchPrefix+item.TaskID && filepath.Base(item.Cache) == item.Cache && strings.HasSuffix(item.Cache, ".git") {
+			branches[item.TaskID] = item
+		}
+		if strings.HasPrefix(name, "refs/heads/") {
+			continue
+		}
 		if n.busy(name) || !n.claim(name, cleaner) {
+			blocked[item.TaskID] = true
 			continue
 		}
 		p := n.workPath(name)
-		if p == "" {
-			n.release(name, cleaner)
-			continue
+		if p != "" {
+			n.Log.Printf("cleanup task=%s path=%q reason=%s", item.TaskID, p, item.Reason)
+			if err := os.RemoveAll(p); err != nil {
+				blocked[item.TaskID] = true
+				n.Log.Printf("clean worktree %s: %v", name, err)
+			} else {
+				n.forget(name)
+				removed++
+			}
 		}
-		err := os.RemoveAll(p)
 		n.release(name, cleaner)
-		if err != nil {
-			n.Log.Printf("clean worktree %s: %v", name, err)
+	}
+	if removed > 0 || len(branches) > 0 {
+		// A prior cleanup may have stopped between directory removal and pruning.
+		n.pruneWorktrees(ctx)
+	}
+	for id, item := range branches {
+		if blocked[id] {
 			continue
 		}
-		n.forget(name)
-		removed++
-	}
-	if removed > 0 {
-		n.Log.Printf("removed %d worktree(s) no longer needed", removed)
-		n.pruneWorktrees(ctx)
+		cache := filepath.Join(n.reposRoot(), item.Cache)
+		if fi, err := os.Lstat(cache); err != nil || !fi.IsDir() {
+			continue
+		}
+		lock := n.repoLock(cache)
+		lock.Lock()
+		ref := "refs/heads/" + item.Branch
+		if _, err := git(ctx, cache, "show-ref", "--verify", "--quiet", ref); err == nil {
+			n.Log.Printf("cleanup task=%s path=%q reason=%s", id, filepath.Join(cache, ref), item.Reason)
+			if _, err := git(ctx, cache, "branch", "-D", "--", item.Branch); err != nil {
+				n.Log.Printf("clean branch %s: %v", item.Branch, err)
+			}
+		}
+		lock.Unlock()
 	}
 	return removed
 }
@@ -167,7 +216,7 @@ func (n *Node) measureDisk() {
 }
 
 // housekeep cleans worktrees and refreshes the disk figures; one at a time, in the background of hello.
-func (n *Node) housekeep(ctx context.Context, clean []string) {
+func (n *Node) housekeep(ctx context.Context, clean []store.CleanupItem) {
 	n.mu.Lock()
 	if n.housekeeping {
 		n.mu.Unlock()

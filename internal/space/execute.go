@@ -2,8 +2,6 @@ package space
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -227,8 +225,7 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 // needBranch (verify, integrate): the task branch must already exist on the origin.
 // cache keeps a bare clone of a repository per URL and fetches it.
 func (n *Node) cache(ctx context.Context, url string, rep *reporter) (string, error) {
-	sum := sha256.Sum256([]byte(url))
-	cache := filepath.Join(n.Dir, "space", "repos", hex.EncodeToString(sum[:8])+".git")
+	cache := filepath.Join(n.reposRoot(), store.RepoCacheName(url))
 	lock := n.repoLock(cache)
 	lock.Lock()
 	defer lock.Unlock()

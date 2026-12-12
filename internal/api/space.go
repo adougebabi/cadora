@@ -82,12 +82,12 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 	})
 	mux.Handle("POST /space/v1/hello", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
 		var in struct {
-			Version  string         `json:"version"`
-			Detected store.Detected `json:"detected"`
-			Running  []string       `json:"running"`
-			Work     []string       `json:"work"` // worktree directories the space keeps
-			// Reuse: worktree directory → the run now using it (a rework dev run that took it over).
-			Reuse map[string]string `json:"reuse"`
+			Version     string            `json:"version"`
+			Detected    store.Detected    `json:"detected"`
+			Running     []string          `json:"running"`
+			Work        []string          `json:"work"`  // worktree directories the space keeps
+			Reuse       map[string]string `json:"reuse"` // accepted from older spaces
+			BranchTasks []string          `json:"branchTasks"`
 		}
 		if err := decode(r, &in, 256<<10); err != nil {
 			return nil, err
@@ -97,7 +97,7 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 			return reply, err
 		}
 		reply.Update = s.spaceUpdate(in.Version, in.Detected)
-		reply.Clean, err = s.Store.StaleWork(in.Work, in.Reuse)
+		reply.Cleanup, err = s.Store.PendingCleanup(id, in.Work, in.BranchTasks)
 		return reply, err
 	}))
 	mux.Handle("POST /space/v1/projects/{p}/checks", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {

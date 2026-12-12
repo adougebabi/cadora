@@ -106,8 +106,8 @@ func TestReworkReusesWorkDir(t *testing.T) {
 			t.Fatalf("%s was not kept", kept)
 		}
 	}
-	if m := n.reuseMap(); m["R-1"] != "R-3" {
-		t.Fatalf("reuse map = %v", m)
+	if r, ok := n.reusable("T-1", origin); !ok || r.lastRun() != "R-3" {
+		t.Fatalf("reuse record = %+v", r)
 	}
 	if rec := readFile(t, n.reusePath()); !strings.Contains(rec, `"task": "T-1"`) || !strings.Contains(rec, `"R-3"`) {
 		t.Fatalf("record:\n%s", rec)
@@ -115,7 +115,7 @@ func TestReworkReusesWorkDir(t *testing.T) {
 
 	// The directory is in use by a run going on now: it is neither reused nor cleaned.
 	n.claim("R-1", "R-5")
-	if n.cleanWork(ctx, []string{"R-1"}) != 0 {
+	if n.cleanWork(ctx, cleanupItems("R-1")) != 0 {
 		t.Fatal("cleaned a directory in use")
 	}
 	busy, logBusy := prep(n, spec("R-6", "T-1"))
@@ -124,7 +124,7 @@ func TestReworkReusesWorkDir(t *testing.T) {
 	}
 	n.unclaim("R-5")
 	// R-6 now owns the task's record; R-1 is an old run's directory, and goes when asked.
-	if n.cleanWork(ctx, []string{"R-1"}) != 1 {
+	if n.cleanWork(ctx, cleanupItems("R-1")) != 1 {
 		t.Fatal("old directory not cleaned")
 	}
 
@@ -144,7 +144,7 @@ func TestReworkReusesWorkDir(t *testing.T) {
 	}
 
 	// Cleaning a directory drops its record.
-	if n.cleanWork(ctx, []string{"R-7"}) != 1 {
+	if n.cleanWork(ctx, cleanupItems("R-7")) != 1 {
 		t.Fatal("R-7 not cleaned")
 	}
 	if _, ok := n.reusable("T-1", origin); ok {

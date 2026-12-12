@@ -10,17 +10,22 @@ const (
 	DesignModeOff       = "off"
 )
 
+type CleanupSettings struct {
+	RetainFailedDays *int `json:"retainFailedDays,omitempty"`
+}
+
 type ProjectSettings struct {
-	DesignMode      string   `json:"designMode"`
-	MergeMode       string   `json:"mergeMode"`
-	AutoMerge       bool     `json:"autoMerge"`
-	ReworkCap       int      `json:"reworkCap"`
-	HumanWipCap     int      `json:"humanWipCap"`
-	ApprovalTimeout string   `json:"approvalTimeout"`
-	DailyBudget     float64  `json:"dailyBudget"` // USD per day for agent runs and PM; 0 = no limit
-	TaskMaxRuns     int      `json:"taskMaxRuns"` // dev/design runs a small or medium task may use before asking; 0 = default (8). Large tasks get 4 more (store.LargeTaskExtraRuns)
-	DevSpaces       []string `json:"devSpaces"`
-	VerifySpaces    []string `json:"verifySpaces"`
+	Cleanup         CleanupSettings `json:"cleanup"`
+	DesignMode      string          `json:"designMode"`
+	MergeMode       string          `json:"mergeMode"`
+	AutoMerge       bool            `json:"autoMerge"`
+	ReworkCap       int             `json:"reworkCap"`
+	HumanWipCap     int             `json:"humanWipCap"`
+	ApprovalTimeout string          `json:"approvalTimeout"`
+	DailyBudget     float64         `json:"dailyBudget"` // USD per day for agent runs and PM; 0 = no limit
+	TaskMaxRuns     int             `json:"taskMaxRuns"` // dev/design runs a small or medium task may use before asking; 0 = default (8). Large tasks get 4 more (store.LargeTaskExtraRuns)
+	DevSpaces       []string        `json:"devSpaces"`
+	VerifySpaces    []string        `json:"verifySpaces"`
 }
 
 // EffectiveDesignMode returns a valid designMode ("code", "prototype", or "off").
