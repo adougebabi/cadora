@@ -510,3 +510,44 @@ func TestPMDesignModes(t *testing.T) {
 		})
 	}
 }
+
+// The answer streams into one text message holding the whole text so far; when the turn ends that message
+// carries the final reply, is no longer streaming, and every step is checked.
+func TestReplyStreamsIntoOneMessage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, piece := range []string{"T-1 ", "已经", "建好，", "派给开发-1。"} {
+			b, _ := json.Marshal(map[string]any{"choices": []map[string]any{{"delta": map[string]any{"content": piece}}}})
+			w.Write([]byte("data: " + string(b) + "\n\n"))
+		}
+		w.Write([]byte("data: [DONE]\n\n"))
+	}))
+	defer srv.Close()
+	st, a := setup(t, &provider.OpenAI{BaseURL: srv.URL, Key: "k", Model: "test"})
+	say(t, st, a, "pm:demo", "进度如何", "")
+	ms, _ := st.Messages("pm:demo")
+	var texts []map[string]any
+	var progress map[string]any
+	for _, m := range ms {
+		if m.Author != "pm" {
+			continue
+		}
+		switch m.Kind {
+		case "text":
+			texts = append(texts, m.Body)
+		case "progress":
+			progress = m.Body
+		}
+	}
+	if len(texts) != 1 || texts[0]["text"] != "T-1 已经建好，派给开发-1。" || texts[0]["streaming"] == true {
+		t.Fatalf("replies = %v", texts)
+	}
+	if progress["done"] != true {
+		t.Fatalf("progress = %v", progress)
+	}
+	for _, s := range progress["steps"].([]any) {
+		if s.(map[string]any)["state"] != "done" {
+			t.Fatalf("step not checked: %v", progress["steps"])
+		}
+	}
+}

@@ -7,7 +7,7 @@ import { EmptyState, ListSkeleton, PageHeader, QueryView } from '@/components/co
 import { Composer, MessageList } from '@/components/chat'
 import { ChatDropZone } from '@/components/chat/images'
 import { MemberAvatar } from '@/components/bot/avatar'
-import { awaitingReply, useBots, useMarkRead, useMe, useMessages, useProject } from '@/lib/queries'
+import { awaitingReply, useBots, useMarkRead, useMe, useMessages, useProject, useTasks } from '@/lib/queries'
 import { useUi } from '@/store/ui'
 
 export default function PmPage() {
@@ -15,6 +15,8 @@ export default function PmPage() {
   const { pid } = useParams({ from: '/p/$pid/pm' })
   const project = useProject(pid)
   const messages = useMessages(`pm:${pid}`)
+  // Task ids in PM's replies show each task's state and bot (T-98).
+  const tasks = useTasks(pid)
   // PM's "thinking…" line in the header comes from its bot status: keep it fresh while a reply is coming.
   const bots = useBots(pid, awaitingReply(messages.data) ? 3_000 : undefined)
   const navigate = useNavigate()
@@ -53,7 +55,7 @@ export default function PmPage() {
       <ChatDropZone conversationId={`pm:${pid}`} className="flex flex-1 flex-col">
         <div className="flex-1">
           <QueryView query={messages} loading={<ListSkeleton rows={4} />} empty={<EmptyState title={t('chat.empty')} detail={t('chat.emptyDetail')} />}>
-            {(list) => <MessageList autoScroll messages={list} projectId={pid} onTaskClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: { pid, tid } })} />}
+            {(list) => <MessageList autoScroll messages={list} tasks={tasks.data} projectId={pid} onTaskClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: { pid, tid } })} />}
           </QueryView>
         </div>
         <Composer conversationId={`pm:${pid}`} placeholder={t('chat.placeholder')} />

@@ -524,6 +524,19 @@
   - 禁止整屏替换（侧栏、导航跟着消失）；禁止显示英文默认错误页或直接把堆栈摊在正文。
   - 禁止卡内再套带边框的子卡（U-06）、左侧彩色竖条（A-02）、感叹号与卖萌文案（A-04）。
 
+### C-22 PM 回复的实时步骤与任务号标签
+
+- **推荐控件**：`web/src/components/chat/thinking.tsx` 的 `ThinkingSteps`（处理步骤卡）与 `TaskChip`（消息正文里的任务号标签）；外框沿用 C-20 `ChatCard`，悬停说明沿用 C-09 `Tooltip`。
+- **场景 → 选择**
+  - **处理步骤**：PM 一开始回复就出现一张 C-20 卡，贴边区首行是 `aria-expanded` 整行按钮（≥ 44px，U-39）：进行中写「正在处理 · 第 n/N 步」+ 当前步骤名，完成后换成一句话摘要。步骤列表用 `<ol>`：完成项为 `success` 色圆底对勾 + 普通文字，进行中为转圈图标 + 加粗文字，未开始为空心圆 + 弱化文字；图标之外始终有文字（U-34）。进行中默认展开，完成后自动收起；用户手动展开或收起后以用户为准，不再自动改变。
+  - **流式正文**：PM 正文在同一个气泡里逐段长出来，末尾一根闪烁的插入符（`prefers-reduced-motion` 下不闪）；每次更新替换整段已生成文本而不是追加片段，断线重连后重新拉到的是同一段完整文本。正文块按位置做 key，前面已经写完的段落不重新渲染。
+  - **任务号标签**：正文里匹配 `T-数字` 的文字渲染成原生 `<button>`：`bg-muted` 小胶囊 + 状态色圆点 + 等宽编号，`whitespace-nowrap`，透明 `::after` 把热区扩到 44×44（U-39）。点击进入该任务详情；悬停或键盘聚焦时 `Tooltip` 显示「状态 · 执行 bot」与任务标题，只放文字（C-09）。查不到的任务写「状态未知」，不写空白。手机上没有悬停，状态圆点让状态在标签上就能看到，点开详情有完整信息。
+  - **滚动跟随**：贴底时随正文增长自动跟到底；用户一上滑（滚轮、触摸拖动、键盘翻页）立即脱离跟随，不再把视图拉回，底部出现「回到底部」按钮。
+- **禁止**
+  - 禁止把步骤只做成一行会变化的小字；禁止在步骤卡外框上用彩色边框或左侧竖条表达进行中（A-02、C-20）。
+  - 禁止流式时按收到的片段向已有文本追加（重连或重复推送会出现重复段落）。
+  - 禁止在任务号 Tooltip 里放按钮或链接（C-09）。
+
 ## 5. 细节打磨（P）：适用规则与适用性判定
 
 ### 5.1 适用的规则
@@ -727,6 +740,7 @@
 - **C-13** · [人工] 新增详情展示方式与 C-13 的场景对应（连续切换用分栏、偶尔查看用 Sheet、长表单用整页）。
 - **C-14** · [命令] `VITE_DATA=mock pnpm --dir web build && pnpm --dir web preview --port 4917` 后运行 `node web/e2e/t12-markdown.mjs http://localhost:4917 <out-dir>` → 通过：输出 `all checks passed`；另 `grep -rn dangerouslySetInnerHTML web/src` 无输出。
 - **C-19** · [命令] `VITE_DATA=mock pnpm --dir web build && pnpm --dir web preview --port 4947` 后运行 `node web/e2e/t47-subtasks.mjs http://localhost:4947 <out-dir>` → 通过：输出 `all checks passed`（375 与 768 两档）。
+- **C-22** · [命令] `VITE_DATA=mock pnpm --dir web build && pnpm --dir web preview --port 4998` 后运行 `node web/e2e/t98-pm-stream.mjs http://localhost:4998 <out-dir>` → 通过：输出 `all checks passed`（375 与 1440、浅色与暗色）。
 - **C-15** · [人工] 带说明的单选组使用 `RadioGroup` + `RadioGroupItem`，卡片内无子卡片边框和左侧竖条，键盘 Tab 只停一次、方向键切换并带可见焦点环，触控高度 ≥ 44px；条件提醒使用 `bg-muted rounded-md` 提示块 + 图标 + 可选复制的路径文本。
 
 ### 7.4 细节打磨

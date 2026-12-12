@@ -348,24 +348,54 @@ const topicKeys: Record<string, readonly (readonly string[])[]> = {
 }
 
 /** Invalidates only the query families matching the SSE topics; falls back to all queries when topics are empty or unknown. */
-export function invalidateTopics(qc: QueryClient, topics: string[]) {
-  if (topics.length === 0) {
-    void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== OVERVIEW_KEY })
-    return
-  }
+export function invalidateTopics(qc: QueryClient, topics: string[]): Promise<unknown> {
+  if (topics.length === 0) return qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== OVERVIEW_KEY })
   const seen = new Set<string>()
+  const runs: Promise<unknown>[] = []
   for (const topic of topics) {
     const keys = topicKeys[topic]
-    if (!keys) {
-      void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== OVERVIEW_KEY })
-      return
-    }
+    if (!keys) return qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== OVERVIEW_KEY })
     for (const queryKey of keys) {
       const id = queryKey[0]
       if (seen.has(id)) continue
       seen.add(id)
-      void qc.invalidateQueries({ queryKey })
+      runs.push(qc.invalidateQueries({ queryKey }))
     }
+  }
+  return Promise.all(runs)
+}
+
+/**
+ * Applies change notifications without letting them starve each other (T-98). A streaming reply changes many times
+ * a second; invalidating on every change cancels the refetch in flight, and a slow connection would then see
+ * nothing until the stream ends. Here the first change refetches at once; changes that arrive meanwhile are
+ * collected and refetched once, right after the running refetch settles, so the newest state always lands.
+ */
+export function createTopicInvalidator(qc: QueryClient) {
+  let running = false
+  let startedAt = 0
+  let queued: Set<string> | null = null
+  let queuedAll = false
+  const run = (topics: string[]) => {
+    running = true
+    startedAt = Date.now()
+    void invalidateTopics(qc, topics)
+      .catch(() => {})
+      .finally(() => {
+        running = false
+        if (!queued) return
+        const next = queuedAll ? [] : [...queued]
+        queued = null
+        queuedAll = false
+        run(next)
+      })
+  }
+  return (topics: string[]) => {
+    // A refetch stuck for long (stalled connection) should not hold changes back: start over.
+    if (!running || Date.now() - startedAt > 8_000) return run(topics)
+    queued ??= new Set()
+    if (topics.length === 0) queuedAll = true
+    topics.forEach((t) => queued!.add(t))
   }
 }
 

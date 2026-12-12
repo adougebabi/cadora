@@ -5,6 +5,7 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
+    --animate-caret: caret-blink 1.05s steps(1, end) infinite;
     --default-transition-duration: var(--interaction-duration);
     --font-heading: var(--font-sans);
     --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
@@ -312,6 +313,7 @@
   color: transparent;
   animation: text-shimmer 2.2s linear infinite;
 }
+@keyframes caret-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
 @keyframes text-shimmer { from { background-position: 100% 0; } to { background-position: 0% 0; } }
 @media (prefers-reduced-motion: reduce) {
   .shimmer-text { animation: none; background: none; color: var(--muted-foreground); }
@@ -564,7 +566,8 @@
   @layer base {
     :is(h4, p, dd, span, li) > a[href] { display: inline-flex; align-items: center; max-width: 100%; }
   }
-  :is(button, a[href], summary, [role=button], [role=menuitem], [role=option]):not([role=switch], [data-slot=radio-group-item], [data-remove], .min-h-12, .min-h-14, .min-h-16) {
+  /* Inline task chips (C-22) sit in running text and get their 44px hit area from a transparent ::after. */
+  :is(button, a[href], summary, [role=button], [role=menuitem], [role=option]):not([role=switch], [data-slot=radio-group-item], [data-remove], [data-task-chip], .min-h-12, .min-h-14, .min-h-16) {
     min-height: 44px;
   }
   :is([data-icon-only], button:not([data-remove]):has(> svg:only-child)) { min-width: 44px; }

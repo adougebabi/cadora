@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Bell, Paperclip, SendHorizontal, Settings, Wrench, AlertCircle, ArrowDown, ArrowUp, Crown, Check, ChevronDown, ChevronRight, CircleHelp, FileCheck2, FileText, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
+import { Bell, Paperclip, SendHorizontal, Settings, Wrench, AlertCircle, ArrowDown, ArrowUp, Crown, Check, ChevronRight, CircleHelp, FileCheck2, FileText, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
 import { groupTaskLabel, taskStateMeta } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -19,6 +19,8 @@ import { AcceptanceCard, CommitCard } from './replies'
 import { DispatchAssignee } from './dispatch-assignee'
 import { eventBubble } from './group-message'
 import { Markdown } from './markdown'
+import { MarkdownReferences } from './markdown-references'
+import { StreamCaret, ThinkingSteps, taskReferences } from './thinking'
 import { InvestigationCard } from './investigation'
 import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskRef, cardRowClass } from './card'
 import { AttachNoticeBar, AttachTray, BubbleImages } from './images'
@@ -27,7 +29,7 @@ import { IMAGE_ACCEPT, MAX_IMAGES } from '@/lib/images'
 import { EMPTY_PENDING, useAttachments } from '@/store/attachments'
 import { EMPTY_OUTBOX, useOutbox } from '@/store/outbox'
 import { useUi } from '@/store/ui'
-import type { Author, Bot, Task, DecisionCardMessage, DispatchItem, DispatchMessage, Message, PrototypeCardMessage, ProgressMessage, ResultCardMessage, TextMessage } from '@/lib/types'
+import type { Author, Bot, Task, DecisionCardMessage, DispatchItem, DispatchMessage, Message, PrototypeCardMessage, ResultCardMessage, TextMessage } from '@/lib/types'
 
 // ---------- authors ----------
 
@@ -115,9 +117,30 @@ function useFollowBottom(
         if (atBottom) setUnseen(0)
       })
     }
+    // The reader taking over the scroll stops following at once, before the next streamed chunk can pull the view
+    // back down; the scroll handler above turns following back on when they return to the bottom.
+    const release = () => {
+      if (Date.now() - mountedAt.current < 800) return
+      following.current = false
+    }
+    const onWheel = (e: WheelEvent) => e.deltaY < 0 && release()
+    const onKey = (e: KeyboardEvent) => {
+      if (['ArrowUp', 'PageUp', 'Home'].includes(e.key) && !(e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement)) release()
+    }
+    let touchY = 0
+    const onTouchStart = (e: TouchEvent) => { touchY = e.touches[0]?.clientY ?? 0 }
+    const onTouchMove = (e: TouchEvent) => (e.touches[0]?.clientY ?? 0) > touchY + 4 && release()
     target.addEventListener('scroll', onScroll, { passive: true })
+    target.addEventListener('wheel', onWheel as EventListener, { passive: true })
+    target.addEventListener('touchstart', onTouchStart as EventListener, { passive: true })
+    target.addEventListener('touchmove', onTouchMove as EventListener, { passive: true })
+    window.addEventListener('keydown', onKey)
     return () => {
       target.removeEventListener('scroll', onScroll)
+      target.removeEventListener('wheel', onWheel as EventListener)
+      target.removeEventListener('touchstart', onTouchStart as EventListener)
+      target.removeEventListener('touchmove', onTouchMove as EventListener)
+      window.removeEventListener('keydown', onKey)
       cancelAnimationFrame(raf)
     }
   }, [anchor, enabled])
@@ -180,7 +203,7 @@ export function MessageList({
   const listRef = useRef<HTMLOListElement>(null)
   const last = messages[messages.length - 1]
   const lastKey = last
-    ? `${last.id}:${last.kind === 'progress' ? last.steps.findIndex((s) => s.state === 'active') + String(last.done) : last.kind === 'text' ? (last.localStatus ?? '') : ''}`
+    ? `${last.id}:${last.kind === 'progress' ? last.steps.findIndex((s) => s.state === 'active') + String(last.done) : last.kind === 'text' ? `${last.localStatus ?? ''}:${last.text.length}:${last.streaming ?? ''}` : ''}`
     : ''
   let latestSendingId = ''
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -359,15 +382,6 @@ function MessageRow({
   }
   const dispatch = group && (m.kind === 'dispatch' || m.kind === 'dispatch_batch') && m.author === 'pm'
   const name = m.author === 'system' ? '系统' : m.author === 'inbox' ? t('role.inbox') : bot?.name ?? (m.author === 'pm' ? 'PM Bot' : m.author.replace(/^bot:/, ''))
-  if (!group && m.kind === 'progress') {
-    // Thinking is not a message: the avatar and one quiet line, no name, time or bubble.
-    return (
-      <div className="flex items-start gap-2.5">
-        <div className="flex min-h-11 w-8 shrink-0 items-center">{showHead && <AuthorAvatar author={m.author} bot={bot} />}</div>
-        <ProgressLine m={m} />
-      </div>
-    )
-  }
   return (
     <div className="flex gap-2.5">
       <div className="w-8 shrink-0">{showHead && <AuthorAvatar author={m.author} bot={bot} size={group ? 30 : 32} />}</div>
@@ -381,8 +395,8 @@ function MessageRow({
             <TimeAgo at={m.at} />
           </div>
         )}
-        {m.kind === 'progress' && <ProgressLine m={m} />}
-        {m.kind === 'text' && <TextBubble m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />}
+        {m.kind === 'progress' && <ThinkingSteps m={m} />}
+        {m.kind === 'text' && <TextBubble m={m} task={task} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />}
         {m.kind === 'dispatch_batch' && <DispatchBatch items={m.items} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />}
         {m.kind === 'dispatch' && <DispatchCard m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />}
         {m.kind === 'result' && <ResultCard m={m} task={task} onTaskClick={onTaskClick} />}
@@ -466,7 +480,7 @@ function MessageBody({ message, children }: { message: TextMessage; children: Re
 
 type MessageLinks = { lookup: (id: string) => Bot | undefined; onTaskClick?: (id: string) => void }
 
-function TextBubble({ m, task, lookup, onTaskClick }: MessageLinks & { m: TextMessage; task?: Task }) {
+function TextBubble({ m, task, taskById, lookup, onTaskClick }: MessageLinks & { m: TextMessage; task?: Task; taskById: Map<string, Task> }) {
   const { t } = useTranslation()
   const setDraft = useUi(s => s.setDraft)
   const pid = m.conversationId.split(':')[1]
@@ -494,19 +508,23 @@ function TextBubble({ m, task, lookup, onTaskClick }: MessageLinks & { m: TextMe
     )
   }
   const images = m.images ?? []
-  const hasText = m.text.trim() !== '' || !!m.detail || !!m.to || !!m.taskId
+  const hasText = m.text.trim() !== '' || !!m.detail || !!m.to || !!m.taskId || !!m.streaming
+  // The task id already shows as a chip when the text names it; only add the trailing link when it does not.
+  const trailRef = m.taskId && !new RegExp(`\\b${m.taskId}\\b`).test(m.text) && <TaskRef id={m.taskId} title={task && t(`taskState.${task.state}`)} onClick={onTaskClick} />
   return (
     <ChatCard bubble className="rounded-ss-md text-sm" busy={m.streaming}>
       {images.length > 0 && <BubbleImages images={images} tone="card" />}
       {hasText && (
-        <div className={cn('px-3.5', images.length > 0 ? 'pt-0.5 pb-2' : 'py-2')}>
+        <div className={cn('px-3.5', images.length > 0 ? 'pt-0.5 pb-2' : 'py-2')} data-streaming={m.streaming || undefined}>
           <MessageBody message={m}>
-            <Markdown
-              text={m.text}
-              streaming={m.streaming}
-              lead={m.to && <Mention bot={m.to === 'user' ? undefined : lookup(m.to)} you={m.to === 'user'} />}
-              trail={m.taskId && <TaskRef id={m.taskId} title={task && t(`taskState.${task.state}`)} onClick={onTaskClick} />}
-            />
+            <MarkdownReferences.Provider value={taskReferences(taskById, lookup, onTaskClick)}>
+              <Markdown
+                text={m.text}
+                streaming={m.streaming}
+                lead={m.to && <Mention bot={m.to === 'user' ? undefined : lookup(m.to)} you={m.to === 'user'} />}
+                trail={(trailRef || m.streaming) && <>{trailRef}{m.streaming && <StreamCaret />}</>}
+              />
+            </MarkdownReferences.Provider>
           </MessageBody>
         </div>
       )}
@@ -609,44 +627,6 @@ function DispatchCard({ m, task, lookup, onTaskClick }: MessageLinks & { m: Disp
         </ChatCardInset>
       )}
     </ChatCard>
-  )
-}
-
-/** PM thinking: a quiet line of text next to its avatar (no bubble), shimmering while it works;
- * tap to see the steps. Once done it settles into a muted one-line summary. */
-function ProgressLine({ m }: { m: ProgressMessage }) {
-  const { t } = useTranslation()
-  const [open, setOpen] = useState(false)
-  const active = m.steps.find((s) => s.state === 'active')
-  return (
-    <div className="min-w-0">
-      <button
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        aria-label={t('chat.steps')}
-        className="inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-md text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-      >
-        {m.done ? (
-          <span className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
-            <Check className="size-3.5 shrink-0" aria-hidden />
-            <span className="truncate">{m.summary}</span>
-          </span>
-        ) : (
-          <span className="shimmer-text truncate text-[15px]" aria-live="polite">{active?.label ?? t('chat.thinking')}</span>
-        )}
-        <ChevronDown className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform duration-150', open && 'rotate-180')} aria-hidden />
-      </button>
-      {open && (
-        <ol className="mb-1 ml-1 space-y-1.5 border-l pl-3" aria-label={t('chat.steps')}>
-          {m.steps.map((s) => (
-            <li key={s.label} className="flex items-center gap-2 text-[13px]">
-              {s.state === 'done' ? <Check className="size-3.5 text-muted-foreground" /> : s.state === 'active' ? <Loader2 className="size-3.5 animate-spin text-muted-foreground" /> : <span className="mx-[3px] size-2 rounded-full border border-muted-foreground/50" />}
-              <span className={s.state === 'done' ? 'text-muted-foreground' : s.state === 'todo' ? 'text-muted-foreground/60' : undefined}>{s.label}</span>
-            </li>
-          ))}
-        </ol>
-      )}
-    </div>
   )
 }
 

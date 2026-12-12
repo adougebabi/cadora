@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -15,7 +16,11 @@ import (
 // the PM's whole loop (context, tools, progress, replies) runs without an API key. It is deliberately
 // simple: a question gets list_tasks and a status answer; "不要/别/必须…" records a constraint; anything
 // else becomes one task with acceptance criteria derived from the wording.
-type Mock struct{}
+type Mock struct {
+	// Delay is the pause between streamed pieces of a reply (Request.OnDelta), so the app shows a reply being
+	// written the way a real model does. Zero streams without pausing.
+	Delay time.Duration
+}
 
 func (Mock) Name() string { return "Mock（未配置模型）" }
 
@@ -37,7 +42,29 @@ var (
 	lowPriorityRe  = regexp.MustCompile(`(?i)低优先级|不急|不紧急|有空再做|priority\s*=\s*low`)
 )
 
-func (Mock) Chat(_ context.Context, req Request) (Response, error) {
+func (m Mock) Chat(ctx context.Context, req Request) (Response, error) {
+	res, err := m.answer(req)
+	if err != nil || req.OnDelta == nil || len(res.Message.ToolCalls) > 0 {
+		return res, err
+	}
+	// Stream the reply a few characters at a time.
+	rs := []rune(res.Message.Content)
+	for i := 0; i < len(rs); {
+		n := min(len(rs)-i, 2+int(fnv32(string(rs[:i]))%5))
+		req.OnDelta(string(rs[i : i+n]))
+		i += n
+		if m.Delay > 0 && i < len(rs) {
+			select {
+			case <-ctx.Done():
+				return Response{}, ctx.Err()
+			case <-time.After(m.Delay):
+			}
+		}
+	}
+	return res, nil
+}
+
+func (Mock) answer(req Request) (Response, error) {
 	var user string
 	for i := len(req.Messages) - 1; i >= 0; i-- {
 		if req.Messages[i].Role == "user" {
