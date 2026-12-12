@@ -292,3 +292,39 @@ func TestVerifyReworkOffersOriginalDevSession(t *testing.T) {
 		t.Fatalf("another engine must start a fresh session: %+v %v", dev, err)
 	}
 }
+
+func TestGroupReplyCards(t *testing.T) {
+	s, _, sp, _ := spaceSetup(t)
+	s.AssignSpace("demo", sp)
+	task, err := s.CreateTask("demo", store.NewTask{Title: "Fix", Bot: "demo-dev-1", Criteria: []model.Criterion{{Text: "当打开首页时，应显示问候"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ver := devToVerify(t, s, sp, task.ID)
+	if err := s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "succeeded", Checks: []flow.CheckResult{{ID: "unit", Status: "pass", Criteria: []string{"C1"}, Output: "raw log"}}}); err != nil {
+		t.Fatal(err)
+	}
+	msgs, err := s.Messages("group:demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var commit, relay, acceptance bool
+	for _, msg := range msgs {
+		if msg.Body["taskId"] != task.ID {
+			continue
+		}
+		if c, ok := msg.Body["commit"].(map[string]any); ok {
+			commit = c["sha"] == "abc1234" && c["count"] == float64(1)
+		}
+		if h, ok := msg.Body["handoff"].(string); ok {
+			relay = strings.Contains(h, "开发提交 → 自动化验收")
+		}
+		if a, ok := msg.Body["acceptance"].(map[string]any); ok {
+			checks := a["checks"].([]any)
+			acceptance = a["runId"] == ver.RunID && len(a["criteria"].([]any)) == 1 && checks[0].(map[string]any)["output"] == nil
+		}
+	}
+	if !commit || !relay || !acceptance {
+		t.Fatalf("commit=%t relay=%t acceptance=%t", commit, relay, acceptance)
+	}
+}

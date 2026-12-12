@@ -11,6 +11,7 @@ import {
   GitCommitHorizontal,
   Image as ImageIcon,
   Loader2,
+  Link2,
   MousePointerClick,
   X,
   XCircle,
@@ -23,7 +24,7 @@ import { Pill } from '@/components/common'
 import { api } from '@/lib/backend'
 import { useFeedback, useTaskAction } from '@/lib/queries'
 import { cn } from '@/lib/utils'
-import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText } from '@/components/chat/card'
+import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, cardRowClass } from '@/components/chat/card'
 import type { PrototypeScreenshot } from '@/lib/types'
 
 /** Whether a prototype record or chat card represents code-mode design (branch/commit instead of HTML). */
@@ -73,7 +74,7 @@ export interface CodeDesignCardProps {
   /** Whether approve / request-changes actions are available on this card. */
   canAct?: boolean
   /** Layout context: compact in chat stream, roomier on task page. */
-  variant?: 'chat' | 'task'
+  variant?: 'chat' | 'task' | 'delivery'
   /** Optional callback after approval or feedback succeeds. */
   onActionDone?: () => void
   /** Opens the clickable preview (shown as a row above the screenshots). */
@@ -112,6 +113,8 @@ export function CodeDesignCard({
         ? [{ name: '预览', viewport: 375, artifactId: fallbackScreenshot }]
         : []
 
+  const delivery = variant === 'delivery'
+  const preview = onOpenPreview ?? (delivery && shots.length ? () => setPreviewIdx(0) : undefined)
   const commitShort = shortSha(commitSha)
   const showActions = canAct && state === 'draft'
   const pillTone = state === 'approved' ? 'success' : state === 'draft' ? 'warning' : 'neutral'
@@ -130,8 +133,8 @@ export function CodeDesignCard({
     <ChatCard className={className} busy={act.isPending}>
       <ChatCardText>
         <ChatCardMeta>
-          {headerStart}
-          <Pill tone={pillTone} className="tabular-nums">
+          {delivery ? <ChatCardTitle className="font-semibold text-foreground">{headerStart} · 交互与视觉设计已交付</ChatCardTitle> : headerStart}
+          <Pill tone={pillTone} className={cn('tabular-nums', delivery && 'rounded-full')}>
             {state === 'approved' ? (
               <CheckCircle2 className="size-3.5" aria-hidden />
             ) : state === 'rejected' ? (
@@ -139,13 +142,13 @@ export function CodeDesignCard({
             ) : (
               <ImageIcon className="size-3.5" aria-hidden />
             )}
-            {pillLabel}
+            {pillLabel}{delivery && ` · ${t('chat.version', { v: version })}`}
           </Pill>
-          {state === 'approved' && <span className="tabular-nums">{t('chat.version', { v: version })}</span>}
+          {!delivery && state === 'approved' && <span className="tabular-nums">{t('chat.version', { v: version })}</span>}
         </ChatCardMeta>
         {note &&
-          (variant === 'chat' ? (
-            <ChatCardBody className="max-w-[65ch] text-[15px] leading-[1.6] text-foreground">{note}</ChatCardBody>
+          (variant !== 'task' ? (
+            <ChatCardBody className={delivery ? 'text-foreground' : 'max-w-[65ch] text-[15px] leading-[1.6] text-foreground'}>{note}</ChatCardBody>
           ) : (
             <p className="max-w-[65ch] text-[15px] leading-[1.6] text-pretty text-foreground [overflow-wrap:anywhere]">{note}</p>
           ))}
@@ -156,14 +159,14 @@ export function CodeDesignCard({
 
       {(onOpenPreview || shots.length > 0 || (notes && notes.trim() !== note.trim() && variant === 'task') || branch || commitShort || showActions) && (
         <ChatCardInset>
-          {onOpenPreview && (
+          {preview && (
             <button
               type="button"
-              onClick={onOpenPreview}
-              className="flex min-h-11 w-full items-center gap-3 rounded-lg bg-muted px-3 py-2 text-start text-[15px] font-medium text-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent"
+              onClick={preview}
+              className={cn(cardRowClass, 'font-medium text-foreground', !delivery && 'gap-3 text-[15px]')}
             >
               <MousePointerClick className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-              <span className="min-w-0 flex-1">{t('design.openPreview')}</span>
+              <span className="min-w-0 flex-1">{delivery ? '打开可预览（Figma 标注）' : t('design.openPreview')}</span>
               <ChevronRight className="size-4 shrink-0 text-muted-foreground rtl:-scale-x-100" aria-hidden />
             </button>
           )}
@@ -171,7 +174,7 @@ export function CodeDesignCard({
             <div
               className={cn(
                 'grid items-start gap-1.5',
-                variant === 'task' ? 'grid-cols-2 sm:grid-cols-3' : shots.length === 1 ? 'max-w-52 grid-cols-1' : 'grid-cols-2',
+                delivery ? 'max-w-[32rem] grid-cols-1 @sm:grid-cols-2' : variant === 'task' ? 'grid-cols-2 sm:grid-cols-3' : shots.length === 1 ? 'max-w-52 grid-cols-1' : 'grid-cols-2',
               )}
             >
               {shots.map((s, idx) => {
@@ -187,8 +190,8 @@ export function CodeDesignCard({
                     className="flex min-w-0 flex-col gap-1.5 rounded-lg bg-muted p-1.5 text-start outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent"
                   >
                     {/* 10px tile − 6px padding = 4px (U-05) */}
-                    <span className={cn('block w-full overflow-hidden rounded-[4px] bg-background', wide ? 'aspect-video' : 'aspect-[9/16] max-h-56')}>
-                      <img src={url} alt={label} loading="lazy" className="h-full w-full object-cover object-top" />
+                    <span className={cn('block w-full overflow-hidden rounded-[4px] bg-background', delivery || wide ? 'aspect-video' : 'aspect-[9/16] max-h-56')}>
+                      <img src={url} alt={label} loading="lazy" className={cn('h-full w-full object-top', delivery ? 'object-contain' : 'object-cover')} />
                     </span>
                     <span className="block w-full min-w-0 truncate px-0.5 text-xs text-muted-foreground tabular-nums">{label}</span>
                   </button>
@@ -206,7 +209,13 @@ export function CodeDesignCard({
             </details>
           )}
 
-          {(branch || commitShort) && (
+          {delivery && commitShort && commitUrl ? (
+            <a href={commitUrl} target="_blank" rel="noopener noreferrer" title={commitSha} className={cn(cardRowClass, 'gap-1.5 text-xs')}>
+              <Link2 className="size-3.5 shrink-0" aria-hidden />
+              {branch && <><MiddleTruncate value={branch} /><span aria-hidden>·</span></>}
+              <span className="shrink-0 tabular-nums">{t('design.commit', { sha: commitShort })}</span>
+            </a>
+          ) : (branch || commitShort) && (
             <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-muted px-3 py-1.5 text-xs text-muted-foreground">
               {branch && (
                 <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 font-mono">
@@ -214,6 +223,7 @@ export function CodeDesignCard({
                   <MiddleTruncate value={branch} />
                 </span>
               )}
+              {delivery && branch && commitShort && <span aria-hidden>·</span>}
               {commitShort &&
                 (commitUrl ? (
                   <a

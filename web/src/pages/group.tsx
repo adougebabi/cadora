@@ -26,7 +26,7 @@ function groupDispatches(messages: Message[]) {
   const rows: Message[] = []
   for (const m of messages) {
     if (m.kind === 'dispatch') pending.set(m.taskId, m.id)
-    if (m.kind === 'event') {
+    if (m.kind === 'event' && !m.handoff) {
       const match = m.text.match(/^(T-\d+) 开始开发[：:]\s*(.+?)[（(](.+? @ .+?)[）)](.*)$/)
       if (match) {
         const [, taskId, bot, runtime, suffix] = match
