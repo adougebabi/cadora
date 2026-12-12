@@ -114,6 +114,12 @@ export interface Task {
   deps: string[]
   reworkCount: number
   branch?: string
+  /** Latest commit SHA on the task branch (full or short); provided by branch/push verification. */
+  commitSha?: string
+  /** Whether the task branch has been pushed to remote; false means explicitly unpushed. */
+  pushed?: boolean
+  /** Millisecond timestamp of the last push on the task branch; 0 or absent means unknown. */
+  pushedAt?: number
   updatedAt: number
   milestone?: string
   prototypeId?: string

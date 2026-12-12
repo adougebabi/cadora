@@ -21,6 +21,7 @@ import { TaskLabels } from '@/components/task/labels'
 import { ScreenshotThumb } from '@/components/task/screens'
 import { useBots, useProject, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useReassignTask, useTaskAction, useTasks, useVerification } from '@/lib/queries'
 import { queueLabel, queueReason, SUBTASK_GROUPS, subtaskGroup, subtasksByParent } from '@/lib/queue'
+import { getTaskPushInfo } from '@/lib/push-status'
 import { api, isMock } from '@/lib/backend'
 import type { CheckResult, Run, Task } from '@/lib/types'
 import { checkTone, type Tone } from '@/lib/status'
@@ -182,6 +183,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   const config = task.botPinned == null ? '—' : task.botPinned ? '指定 bot' : '自动分配（bot 池）'
   const environment = spaces.data?.find(s => s.id === (latest?.spaceId || bot?.spaceId))?.name
   const attempt = task.execution?.attempt || history.length
+  const push = getTaskPushInfo(task)
   const chip = 'inline-flex max-w-full items-center gap-1.5 rounded-md border bg-muted/40 px-2 py-1'
   const projectTasks = useTasks(pid)
   const queued = projectTasks.data?.find(x => x.id === task.id) ?? task
@@ -228,7 +230,12 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
           <span className={chip}><Bot className="size-4 shrink-0" />{bot ? botLabel(bot) : '—'}</span>
           <span className={chip}>{task.botPinned == null ? 'bot 池 —' : config}</span>
           <span className={chip}>环境 {environment || '—'}</span>
-          <span className={chip}>git branch: {task.branch || '—'} → {task.targetBranch || '—'}</span>
+          <span className={chip}>git branch: {push.branch || '—'} → {task.targetBranch || '—'}</span>
+          {push.status === 'unpushed' && (
+            <Pill data-push-status="unpushed" tone="warning" className="h-7 rounded-full">
+              {t('task.push.unpushed')}
+            </Pill>
+          )}
           <span className={chip}>{task.updatedAt ? <TimeAgo at={task.updatedAt} /> : '—'}更新</span>
           <span className={chip}>{attempt ? `第 ${attempt} 次运行` : '运行 —'}</span>
           {task.reworkCount > 0 && <Pill tone="warning">{t('task.rework', { count: task.reworkCount })}</Pill>}

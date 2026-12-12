@@ -37,6 +37,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Pill, TaskStateBadge, TimeAgo } from '@/components/common'
 import { distinctLabels, labelKey } from '@/lib/labels'
+import { getTaskPushInfo } from '@/lib/push-status'
 import { CardLabels } from './labels'
 import { checkTone } from '@/lib/status'
 import {
@@ -144,6 +145,7 @@ function findScrollContainer(el: HTMLElement | null): HTMLElement | null {
 
 export function TaskRow({ task, bot, subtasks, className }: { task: Task; bot?: Bot; subtasks?: Task[]; className?: string }) {
   const { t } = useTranslation()
+  const push = getTaskPushInfo(task)
   return (
     <Link
       to="/p/$pid/task/$tid"
@@ -167,7 +169,13 @@ export function TaskRow({ task, bot, subtasks, className }: { task: Task; bot?: 
             {botLabel(bot)} · {bot.engine}
           </span>
         )}
-        {task.targetBranch && <BranchLabel branch={task.targetBranch} title={t('task.targetBranch')} />}
+        {push.branch && <BranchLabel branch={push.branch} title={t('task.branch')} />}
+        {push.status === 'unpushed' && (
+          <Pill data-push-status="unpushed" tone="warning" className="h-auto py-0.5">
+            {t('task.push.unpushed')}
+          </Pill>
+        )}
+        {task.targetBranch && task.targetBranch !== push.branch && <BranchLabel branch={task.targetBranch} title={t('task.targetBranch')} />}
         {task.reworkCount > 0 && (
           <span className="inline-flex items-center gap-1 text-xs text-warning">
             <Repeat className="size-3" />
@@ -512,7 +520,7 @@ export function TaskBoard({
     const term = query.trim().toLowerCase()
     if (!term) return true
     const assignee = bots.find(b => b.id === task.botId)
-    const labels = [task.id, task.title, assignee?.name, ...task.flags, ...(task.labels ?? []), t(`board.priority.${normalizePriority(task.priority)}`), t(`board.difficulty.${normalizeSize(task.size)}`)]
+    const labels = [task.id, task.title, task.branch, assignee?.name, ...task.flags, ...(task.labels ?? []), t(`board.priority.${normalizePriority(task.priority)}`), t(`board.difficulty.${normalizeSize(task.size)}`)]
     return labels.join(' ').toLowerCase().includes(term)
   }, [bots, query, t])
   const filtered = useMemo(
@@ -1179,6 +1187,7 @@ function BoardCard({
   const blocked = task.state === 'parked'
   const run = laneKey === 'doing' ? task.execution : undefined
   const checked = task.criteria.filter(c => c.status)
+  const push = getTaskPushInfo(task)
   const detailText = run ? task.id + ' · ' + run.trace.split('\n')[0] : bot ? `PM Bot → ${botLabel(bot)}` : task.summary
 
   return (
@@ -1232,6 +1241,17 @@ function BoardCard({
 
       {detailText && (
         <p className="truncate text-[13px] text-muted-foreground" title={detailText}>{detailText}</p>
+      )}
+
+      {(push.branch || push.status === 'unpushed') && (
+        <div data-task-branch className="flex min-w-0 flex-wrap items-center gap-1.5">
+          {push.branch && <BranchLabel branch={push.branch} title={t('task.branch')} className="min-w-0 max-w-full" />}
+          {push.status === 'unpushed' && (
+            <Pill data-push-status="unpushed" tone="warning" className="h-auto py-0.5">
+              {t('task.push.unpushed')}
+            </Pill>
+          )}
+        </div>
       )}
 
       {task.parkedReason && (
@@ -1320,11 +1340,27 @@ export function botLabel(bot: Bot) {
   return bot.deleted ? `${bot.name}（已删除）` : bot.name
 }
 
-export function BranchLabel({ branch, title }: { branch: string; title?: string }) {
+function BranchMiddleTruncate({ value }: { value: string }) {
+  if (value.length < 12) {
+    return <span className="min-w-0 truncate">{value}</span>
+  }
   return (
-    <span className="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground" title={title}>
-      <GitBranch className="size-3.5" />
-      {branch}
+    <span className="flex min-w-0 max-w-full">
+      <span className="min-w-[3ch] flex-[0_1_auto] truncate">{value.slice(0, -7)}</span>
+      <span className="flex-none whitespace-nowrap">{value.slice(-7)}</span>
+    </span>
+  )
+}
+
+export function BranchLabel({ branch, title, className }: { branch: string; title?: string; className?: string }) {
+  return (
+    <span
+      data-branch-name={branch}
+      className={cn('inline-flex min-w-0 max-w-full items-center gap-1 font-mono text-xs text-muted-foreground select-text', className)}
+      title={title ? `${title}: ${branch}` : branch}
+    >
+      <GitBranch className="size-3.5 shrink-0" aria-hidden />
+      <BranchMiddleTruncate value={branch} />
     </span>
   )
 }
