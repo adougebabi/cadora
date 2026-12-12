@@ -2,20 +2,20 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Check, ChevronDown, ChevronRight, CircleAlert, Clock, CornerLeftUp, ExternalLink, Loader2, MoreHorizontal, NotebookPen } from 'lucide-react'
+import { ArrowLeft, Bot, Check, ChevronDown, ChevronRight, CircleAlert, Clock, CornerLeftUp, ExternalLink, Loader2, MoreHorizontal, NotebookPen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, TaskStateBadge, TimeAgo } from '@/components/common'
-import { BranchLabel, CriteriaList, SubtaskProgressLine, botLabel } from '@/components/task'
+import { EmptyState, Pill, QueryView, Section, StatusDot, TaskStateBadge, TimeAgo } from '@/components/common'
+import { SubtaskProgressLine, botLabel } from '@/components/task'
+import { Acceptance, DetailCard, TaskAside, type DetailTask } from '@/components/task/detail'
 import { CodeDesignCard, isCodeDesign } from '@/components/design/card'
 import { ScreenshotThumb } from '@/components/task/screens'
-import { useBots, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useReassignTask, useTaskAction, useTasks, useVerification } from '@/lib/queries'
+import { useBots, useProject, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useReassignTask, useTaskAction, useTasks, useVerification } from '@/lib/queries'
 import { SUBTASK_GROUPS, subtaskGroup, subtasksByParent } from '@/lib/queue'
 import { api, isMock } from '@/lib/backend'
-import type { CheckResult } from '@/lib/types'
-import type { Run, Task } from '@/lib/types'
+import type { CheckResult, Run, Task } from '@/lib/types'
 import type { Tone } from '@/lib/status'
 
 const runTone: Record<Run['state'], Tone> = { queued: 'neutral', running: 'info', succeeded: 'neutral', failed: 'destructive', lost: 'warning', suspended: 'warning', canceled: 'neutral' }
@@ -25,8 +25,7 @@ export default function TaskPage() {
   const { pid, tid } = useParams({ from: '/p/$pid/task/$tid' })
   const task = useTask(tid)
   return (
-    <div className="min-h-svh pb-24">
-      <PageHeader back title={tid} subtitle={task.data?.title} actions={task.data && <TaskMenu task={task.data} />} />
+    <div className="@container min-h-svh bg-muted/40 pb-20 text-sm [overflow-wrap:anywhere]">
       <QueryView
         query={task}
         loading={
@@ -38,36 +37,70 @@ export default function TaskPage() {
         }
         empty={<EmptyState title={t('task.notFound')} />}
       >
-        {(data) => <TaskBody task={data!} pid={pid} />}
+        {(data) => <TaskBody key={tid} task={data!} pid={pid} />}
       </QueryView>
     </div>
   )
 }
 
-function TaskMenu({ task }: { task: Task }) {
+function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; latest?: Run }) {
   const { t } = useTranslation()
   const act = useTaskAction()
-  // Pause takes the task out of the work (and out of the person's pile) until it is resumed.
+  const [dialog, setDialog] = useState<'assign' | 'trace' | null>(null)
+  const trace = task.execution?.trace
+  const log = useRunLog(dialog === 'trace' && !trace && latest ? latest.id : null)
+  const paused = task.state === 'paused'
   const pausable = ['ready', 'designing', 'developing', 'verifying', 'parked', 'awaiting_approval', 'awaiting_merge'].includes(task.state)
-  const items = task.state === 'paused' ? (['resume', 'cancel'] as const) : pausable ? (['pause', 'retry', 'skip', 'cancel'] as const) : (['retry', 'skip', 'cancel'] as const)
+  const assignable = ['dev', 'design'].includes(task.kind) && !['done', 'canceled'].includes(task.state)
+  const items = paused ? (['cancel'] as const) : (['retry', 'skip', 'cancel'] as const)
+  const action = (name: typeof items[number] | 'pause' | 'resume') =>
+    act.mutate({ taskId: task.id, action: name }, {
+      onSuccess: () => toast(t('toast.done')),
+      onError: (e) => toast.error(e.message),
+    })
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="ghost" size="icon-touch" aria-label="更多操作" />}>
-        <MoreHorizontal />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        {items.map((a) => (
-          <DropdownMenuItem key={a} className="min-h-11" variant={a === 'cancel' ? 'destructive' : 'default'} onClick={() => act.mutate({ taskId: task.id, action: a }, { onSuccess: () => toast(t('toast.done')), onError: (e) => toast.error(e.message) })}>
-            {t(`task.actions.${a}`)}
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <header className="flex flex-wrap items-center justify-between gap-x-3 border-b bg-card px-3 pb-2 @2xl:py-2 @2xl:px-5 @5xl:px-6">
+      <div className="flex items-center gap-3 text-[15px]">
+        <Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }} className="inline-flex min-h-11 items-center gap-2 rounded-md text-muted-foreground hover:text-foreground focus-visible:ring-2">
+          <ArrowLeft className="size-4" />任务列表
+        </Link>
+        <span className="text-muted-foreground">/</span><strong>{task.id}</strong>
+      </div>
+      <div className="flex w-full items-center justify-between gap-1.5 @2xl:w-auto [&_button]:h-11 [&_button]:px-2 [&_button]:text-[13px] @2xl:[&_button]:px-3 @2xl:[&_button]:text-sm [@media(pointer:fine)]:@2xl:[&_button]:h-8">
+        <Button variant="outline" disabled={!assignable} onClick={() => setDialog('assign')}>重新指派</Button>
+        <Button variant="outline" disabled={act.isPending || (!paused && !pausable)} onClick={() => action(paused ? 'resume' : 'pause')}>
+          {paused ? '恢复运行' : '暂停运行'}
+        </Button>
+        <Button variant="outline" onClick={() => setDialog('trace')}>查看 Trace 日志</Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<Button variant="outline" size="icon-touch" aria-label="更多操作" />}>
+            <MoreHorizontal />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {items.map((a) => (
+              <DropdownMenuItem key={a} className="min-h-11" variant={a === 'cancel' ? 'destructive' : 'default'} disabled={act.isPending} onClick={() => action(a)}>
+                {t(`task.actions.${a}`)}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+      <Dialog open={!!dialog} onOpenChange={open => !open && setDialog(null)}>
+        <DialogContent className="min-w-0">
+          <DialogTitle>{task.id} · {dialog === 'assign' ? '重新指派' : 'Trace 日志'}</DialogTitle>
+          {dialog === 'assign' ? <Assignee task={task} pid={pid} onAssigned={() => setDialog(null)} /> : (
+            <pre className="max-h-[60dvh] overflow-auto rounded-lg bg-muted p-3 text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+              {trace || (log.isError ? '日志加载失败，请重新打开重试' : latest && log.isPending ? '正在加载日志…' : log.data?.lines?.join('\n') || t('run.noLog'))}
+            </pre>
+          )}
+        </DialogContent>
+      </Dialog>
+    </header>
   )
 }
 
 /** Who does the task: a bot kept on it, or the bot pool (any bot that takes its size and can run now). */
-function Assignee({ task, pid }: { task: Task; pid: string }) {
+function Assignee({ task, pid, onAssigned }: { task: Task; pid: string; onAssigned: () => void }) {
   const { t } = useTranslation()
   const bots = useBots(pid)
   const reassign = useReassignTask()
@@ -87,7 +120,10 @@ function Assignee({ task, pid }: { task: Task; pid: string }) {
           reassign.mutate(
             { taskId: task.id, botId },
             {
-              onSuccess: () => toast.success(botId === 'auto' ? t('task.toPool') : t('task.reassigned', { name: team.find((b) => b.id === botId)?.name ?? botId })),
+              onSuccess: () => {
+                onAssigned()
+                toast.success(botId === 'auto' ? t('task.toPool') : t('task.reassigned', { name: team.find((b) => b.id === botId)?.name ?? botId }))
+              },
               onError: (err) => toast.error(err.message),
             },
           )
@@ -103,13 +139,21 @@ function Assignee({ task, pid }: { task: Task; pid: string }) {
   )
 }
 
-function TaskBody({ task, pid }: { task: Task; pid: string }) {
+function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   const { t } = useTranslation()
   const runs = useRuns(task.id)
   const bots = useBots(pid)
   const spaces = useSpaces()
   const act = useTaskAction()
-  const bot = bots.data?.find((b) => b.id === task.botId)
+  const project = useProject(pid)
+  const history = [...(runs.data ?? [])].sort((a, b) => a.startedAt - b.startedAt)
+  const latest = history.find(r => r.state === 'running') ?? history.at(-1)
+  const executorId = latest?.state === 'running' ? latest.botId || task.botId : task.botId || latest?.botId
+  const bot = bots.data?.find(b => b.id === executorId)
+  const config = task.botPinned == null ? '—' : task.botPinned ? '指定 bot' : '自动分配（bot 池）'
+  const environment = spaces.data?.find(s => s.id === (latest?.spaceId || bot?.spaceId))?.name
+  const attempt = task.execution?.attempt || history.length
+  const chip = 'inline-flex max-w-full items-center gap-1.5 rounded-md border bg-muted/40 px-2 py-1'
   const projectTasks = useTasks(pid)
   const subtasks = projectTasks.data ? (subtasksByParent(projectTasks.data).get(task.id) ?? []) : []
   const parent = task.parentId ? projectTasks.data?.find((x) => x.id === task.parentId) : undefined
@@ -131,8 +175,9 @@ function TaskBody({ task, pid }: { task: Task; pid: string }) {
     .filter((x) => x.impl)
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6 px-3 py-4 lg:px-6">
-      <div className="space-y-2">
+    <>
+      <TaskToolbar task={task} pid={pid} latest={latest} />
+      <div className="space-y-3 border-b bg-card px-3 py-4 @2xl:px-5 @5xl:p-6">
         {task.parentId && (
           <Link
             to="/p/$pid/task/$tid"
@@ -146,14 +191,17 @@ function TaskBody({ task, pid }: { task: Task; pid: string }) {
             {parent && <span className="min-w-0 truncate text-foreground">{parent.title}</span>}
           </Link>
         )}
-        <h2 className="text-[20px] leading-snug font-semibold">{task.title}</h2>
-        <div className="flex flex-wrap items-center gap-2">
-          <TaskStateBadge state={task.state} />
-          {bot && <span className="text-[13px] text-muted-foreground">{botLabel(bot)} · {bot.engine}</span>}
-          {task.branch && <BranchLabel branch={task.targetBranch ? `${task.branch} → ${task.targetBranch}` : task.branch} title={task.targetBranch ? t('task.targetBranch') : undefined} />}
+        <h1 className="text-xl leading-snug font-semibold">{task.title}</h1>
+        <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
+          <TaskStateBadge className="h-7 rounded-full" state={task.state} />
+          <span className={chip}><Bot className="size-4 shrink-0" />{bot ? botLabel(bot) : '—'}</span>
+          <span className={chip}>{task.botPinned == null ? 'bot 池 —' : config}</span>
+          <span className={chip}>环境 {environment || '—'}</span>
+          <span className={chip}>git branch: {task.branch || '—'} → {task.targetBranch || '—'}</span>
+          <span className={chip}>{task.updatedAt ? <TimeAgo at={task.updatedAt} /> : '—'}更新</span>
+          <span className={chip}>{attempt ? `第 ${attempt} 次运行` : '运行 —'}</span>
           {task.reworkCount > 0 && <Pill tone="warning">{t('task.rework', { count: task.reworkCount })}</Pill>}
         </div>
-        {(task.kind === 'dev' || task.kind === 'design') && !['done', 'canceled'].includes(task.state) && <Assignee task={task} pid={pid} />}
         {task.parkedReason && (
           <p className="flex items-start gap-1.5 rounded-lg bg-warning/10 p-3 text-[13px] text-warning">
             <CircleAlert className="mt-0.5 size-4 shrink-0" />
@@ -173,164 +221,164 @@ function TaskBody({ task, pid }: { task: Task; pid: string }) {
             </div>
           </div>
         )}
-        {task.summary && <p className="text-[15px]">{task.summary}</p>}
       </div>
+      <div className="grid items-start gap-4 p-3 @2xl:grid-cols-[minmax(0,1fr)_max(14rem,26%)] @2xl:p-5 @5xl:gap-6 @5xl:px-6">
+        <div className="min-w-0 space-y-4">
+          <DesignSection task={task} pid={pid} />
+          <Acceptance criteria={task.criteria ?? []} />
+          <DetailCard title="运行记录 & 执行日志" english="Execution Trace" action={
+            latest && <Pill tone={runTone[latest.state]} dot>{latest.state === 'running' ? '正在执行' : t(`run.${latest.state}`)}</Pill>
+          }>
+            <QueryView query={runs} loading={<Skeleton className="h-20 w-full rounded-xl" />} empty={<p className="text-muted-foreground">暂无运行记录，任务启动后将在这里显示日志</p>}>
+              {() => (
+                <ol>
+                  {history.map(r => <RunRow key={r.id} run={r} spaceName={spaces.data?.find(s => s.id === r.spaceId)?.name} />)}
+                </ol>
+              )}
+            </QueryView>
+          </DetailCard>
 
-      {(task.designReason || task.skipDesign || task.designSkip) && <DesignSection task={task} pid={pid} />}
+          {task.kind === 'design' && task.prototypeId && codeDesign && proto.data && (
+            <Section title={t('design.sectionTitle')}>
+              <CodeDesignCard
+                taskId={task.id}
+                version={proto.data.version}
+                state={proto.data.state}
+                note={proto.data.note}
+                notes={proto.data.notes}
+                feedback={proto.data.feedback}
+                branch={proto.data.branch}
+                commitSha={proto.data.commitSha}
+                commitUrl={proto.data.commitUrl}
+                screenshots={proto.data.screenshots}
+                canAct={task.state === 'awaiting_approval'}
+                variant="task"
+              />
+            </Section>
+          )}
 
-      {task.kind === 'design' && task.prototypeId && codeDesign && proto.data && (
-        <Section title={t('design.sectionTitle')}>
-          <CodeDesignCard
-            taskId={task.id}
-            version={proto.data.version}
-            state={proto.data.state}
-            note={proto.data.note}
-            notes={proto.data.notes}
-            feedback={proto.data.feedback}
-            branch={proto.data.branch}
-            commitSha={proto.data.commitSha}
-            commitUrl={proto.data.commitUrl}
-            screenshots={proto.data.screenshots}
-            canAct={task.state === 'awaiting_approval'}
-            variant="task"
-          />
-        </Section>
-      )}
+          {subtasks.length > 0 && <SubtaskSection subtasks={subtasks} pid={pid} />}
 
-      {subtasks.length > 0 && <SubtaskSection subtasks={subtasks} pid={pid} />}
+          {verification.data && verification.data.checks.length > 0 && (
+            <Section title={t('task.verification')}>
+              <ul className="space-y-1 rounded-xl border bg-card p-1">
+                {verification.data.checks.map((c) => <CheckRow key={c.id} check={c} />)}
+              </ul>
+            </Section>
+          )}
 
-      <Section title={t('task.criteria')}>
-        {task.criteria.length > 0 ? <CriteriaList criteria={task.criteria} /> : <p className="px-1 text-[13px] text-muted-foreground">{t('task.noCriteria')}</p>}
-      </Section>
-
-      {verification.data && verification.data.checks.length > 0 && (
-        <Section title={t('task.verification')}>
-          <ul className="space-y-1 rounded-xl border bg-card p-1">
-            {verification.data.checks.map((c) => <CheckRow key={c.id} check={c} />)}
-          </ul>
-        </Section>
-      )}
-
-      {pairs.length === 0 && verification.data && verification.data.screenshots.some((s) => s.artifactId) && (
-        <Section title={t('task.screenshots')}>
-          <div className="grid grid-cols-2 items-start gap-3 sm:grid-cols-3">
-            {verification.data.screenshots.filter((s) => s.artifactId).map((s) => (
-              <a key={s.artifactId} href={api.artifactUrl(s.artifactId!)} target="_blank" rel="noreferrer" className="space-y-1.5">
-                <img src={api.artifactUrl(s.artifactId!)} alt={`${s.name} · ${s.viewport}px`} loading="lazy" className={s.viewport > 600 ? 'aspect-video w-full rounded-lg border bg-muted object-cover object-left-top' : 'aspect-[9/16] w-full rounded-lg border bg-muted object-cover object-top'} />
-                <span className="block text-center text-xs text-muted-foreground">{s.name} · {s.viewport}px</span>
-              </a>
-            ))}
-          </div>
-        </Section>
-      )}
-
-      {pairs.length > 0 && (
-        <Section title={t('task.compare')}>
-          <div className="space-y-3">
-            {pairs.map((x) => (
-              <div key={`${x.proto}-${x.viewport}`} className={x.viewport > 600 ? 'grid gap-3' : 'grid grid-cols-2 gap-3'}>
-                {[{ id: x.proto, label: t('task.prototype') }, { id: x.impl!, label: t('task.implementation') }].map((s) => (
-                  <a key={s.id} href={api.artifactUrl(s.id)} target="_blank" rel="noreferrer" className="space-y-1.5">
-                    <img src={api.artifactUrl(s.id)} alt={`${s.label} · ${x.viewport}px`} loading="lazy" className={x.viewport > 600 ? 'aspect-video w-full rounded-lg border bg-muted object-cover object-left-top' : 'aspect-[9/16] w-full rounded-lg border bg-muted object-cover object-top'} />
-                    <span className="block text-center text-xs text-muted-foreground">{s.label} · {x.viewport}px</span>
+          {pairs.length === 0 && verification.data && verification.data.screenshots.some((s) => s.artifactId) && (
+            <Section title={t('task.screenshots')}>
+              <div className="grid grid-cols-2 items-start gap-3 sm:grid-cols-3">
+                {verification.data.screenshots.filter((s) => s.artifactId).map((s) => (
+                  <a key={s.artifactId} href={api.artifactUrl(s.artifactId!)} target="_blank" rel="noreferrer" className="space-y-1.5">
+                    <img src={api.artifactUrl(s.artifactId!)} alt={`${s.name} · ${s.viewport}px`} loading="lazy" className={s.viewport > 600 ? 'aspect-video w-full rounded-lg border bg-muted object-cover object-left-top' : 'aspect-[9/16] w-full rounded-lg border bg-muted object-cover object-top'} />
+                    <span className="block text-center text-xs text-muted-foreground">{s.name} · {s.viewport}px</span>
                   </a>
                 ))}
               </div>
-            ))}
-          </div>
-        </Section>
-      )}
-
-      {hasCompare && pairs.length === 0 && (
-        <Section title={t('task.compare')}>
-          <div className="grid grid-cols-2 justify-items-center gap-3 rounded-xl border bg-card p-3">
-            <figure className="w-full max-w-36 space-y-1.5">
-              <ScreenshotThumb variant="proto" className="aspect-[6/11] w-full" />
-              <figcaption className="text-center text-xs text-muted-foreground">{t('task.prototype')} · 375px</figcaption>
-            </figure>
-            <figure className="w-full max-w-36 space-y-1.5">
-              <ScreenshotThumb variant="impl" className="aspect-[6/11] w-full" />
-              <figcaption className="text-center text-xs text-muted-foreground">{t('task.implementation')} · 375px</figcaption>
-            </figure>
-          </div>
-        </Section>
-      )}
-
-      {task.kind !== 'design' && task.prototypeId && codeDesign && proto.data && (
-        <Section title={t('design.sectionTitle')}>
-          <CodeDesignCard
-            taskId={task.id}
-            version={proto.data.version}
-            state={proto.data.state}
-            note={proto.data.note}
-            notes={proto.data.notes}
-            feedback={proto.data.feedback}
-            branch={proto.data.branch}
-            commitSha={proto.data.commitSha}
-            commitUrl={proto.data.commitUrl}
-            screenshots={proto.data.screenshots}
-            canAct={false}
-            variant="task"
-          />
-        </Section>
-      )}
-
-      {task.prototypeId && !codeDesign && (proto.data || proto.isError) && (
-        <Button variant="outline" size="touch" className="w-full" render={<Link to="/proto/$protoId" params={{ protoId: task.prototypeId }} search={{ task: task.id }} />}>
-          <ExternalLink />
-          {t('chat.viewPrototype')}
-        </Button>
-      )}
-
-      {task.flags.length > 0 && (
-        <Section title={t('task.flags')}>
-          <ul className="space-y-2">
-            {task.flags.map((f) => (
-              <li key={f} className="flex items-start gap-2 rounded-lg border bg-card p-3 text-[13px]">
-                <NotebookPen className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                {f}
-              </li>
-            ))}
-          </ul>
-        </Section>
-      )}
-
-      {task.deps.length > 0 && (
-        <Section title={t('task.deps')}>
-          <div className="flex gap-2">
-            {task.deps.map((d) => (
-              <Link key={d} to="/p/$pid/task/$tid" params={{ pid, tid: d }} className="rounded-md border bg-card px-3 py-2 font-mono text-[13px] hover:bg-accent">
-                {d}
-              </Link>
-            ))}
-          </div>
-        </Section>
-      )}
-
-      <Section title={t('task.runs')}>
-        <QueryView query={runs} loading={<Skeleton className="h-20 w-full rounded-xl" />} empty={<p className="px-1 text-[13px] text-muted-foreground">—</p>}>
-          {(list) => (
-            <ol className="space-y-1 rounded-xl border bg-card p-1">
-              {list.map((r) => (
-                <RunRow key={r.id} run={r} spaceName={spaces.data?.find((s) => s.id === r.spaceId)?.name} />
-              ))}
-            </ol>
+            </Section>
           )}
-        </QueryView>
-      </Section>
-      {task.state === 'awaiting_merge' && (
-        <div className="pb-safe fixed inset-x-0 bottom-0 z-20 border-t bg-background/95 p-3 backdrop-blur lg:static lg:border-0 lg:bg-transparent lg:p-0">
-          <div className="mx-auto flex max-w-3xl gap-2">
-            <Button variant="outline" size="touch" className="flex-1" disabled={act.isPending} onClick={() => act.mutate({ taskId: task.id, action: 'back' }, { onSuccess: () => toast(t('toast.done')) })}>
-              {t('task.actions.back')}
+
+          {pairs.length > 0 && (
+            <Section title={t('task.compare')}>
+              <div className="space-y-3">
+                {pairs.map((x) => (
+                  <div key={`${x.proto}-${x.viewport}`} className={x.viewport > 600 ? 'grid gap-3' : 'grid grid-cols-2 gap-3'}>
+                    {[{ id: x.proto, label: t('task.prototype') }, { id: x.impl!, label: t('task.implementation') }].map((s) => (
+                      <a key={s.id} href={api.artifactUrl(s.id)} target="_blank" rel="noreferrer" className="space-y-1.5">
+                        <img src={api.artifactUrl(s.id)} alt={`${s.label} · ${x.viewport}px`} loading="lazy" className={x.viewport > 600 ? 'aspect-video w-full rounded-lg border bg-muted object-cover object-left-top' : 'aspect-[9/16] w-full rounded-lg border bg-muted object-cover object-top'} />
+                        <span className="block text-center text-xs text-muted-foreground">{s.label} · {x.viewport}px</span>
+                      </a>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </Section>
+          )}
+
+          {hasCompare && pairs.length === 0 && (
+            <Section title={t('task.compare')}>
+              <div className="grid grid-cols-2 justify-items-center gap-3 rounded-xl border bg-card p-3">
+                <figure className="w-full max-w-36 space-y-1.5">
+                  <ScreenshotThumb variant="proto" className="aspect-[6/11] w-full" />
+                  <figcaption className="text-center text-xs text-muted-foreground">{t('task.prototype')} · 375px</figcaption>
+                </figure>
+                <figure className="w-full max-w-36 space-y-1.5">
+                  <ScreenshotThumb variant="impl" className="aspect-[6/11] w-full" />
+                  <figcaption className="text-center text-xs text-muted-foreground">{t('task.implementation')} · 375px</figcaption>
+                </figure>
+              </div>
+            </Section>
+          )}
+
+          {task.kind !== 'design' && task.prototypeId && codeDesign && proto.data && (
+            <Section title={t('design.sectionTitle')}>
+              <CodeDesignCard
+                taskId={task.id}
+                version={proto.data.version}
+                state={proto.data.state}
+                note={proto.data.note}
+                notes={proto.data.notes}
+                feedback={proto.data.feedback}
+                branch={proto.data.branch}
+                commitSha={proto.data.commitSha}
+                commitUrl={proto.data.commitUrl}
+                screenshots={proto.data.screenshots}
+                canAct={false}
+                variant="task"
+              />
+            </Section>
+          )}
+
+          {task.prototypeId && !codeDesign && (proto.data || proto.isError) && (
+            <Button variant="outline" size="touch" className="w-full" render={<Link to="/proto/$protoId" params={{ protoId: task.prototypeId }} search={{ task: task.id }} />}>
+              <ExternalLink />
+              {t('chat.viewPrototype')}
             </Button>
-            <Button size="touch" className="flex-[2]" disabled={act.isPending} onClick={() => act.mutate({ taskId: task.id, action: 'merge' }, { onSuccess: () => toast.success(t('toast.merged', { task: task.id })) })}>
-              {t('task.actions.merge')}
-            </Button>
-          </div>
+          )}
+
+          {task.flags?.length > 0 && (
+            <Section title={t('task.flags')}>
+              <ul className="space-y-2">
+                {task.flags.map((f) => (
+                  <li key={f} className="flex items-start gap-2 rounded-lg border bg-card p-3 text-[13px]">
+                    <NotebookPen className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                    {f}
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
+
+          {task.deps?.length > 0 && (
+            <Section title={t('task.deps')}>
+              <div className="flex flex-wrap gap-2">
+                {task.deps.map((d) => (
+                  <Link key={d} to="/p/$pid/task/$tid" params={{ pid, tid: d }} className="rounded-md border bg-card px-3 py-2 font-mono text-[13px] hover:bg-accent">
+                    {d}
+                  </Link>
+                ))}
+              </div>
+            </Section>
+          )}
+
+          {task.state === 'awaiting_merge' && (
+            <div className="pb-safe fixed inset-x-0 bottom-0 z-20 border-t bg-background/95 p-3 backdrop-blur lg:static lg:border-0 lg:bg-transparent lg:p-0">
+              <div className="mx-auto flex max-w-3xl gap-2">
+                <Button variant="outline" size="touch" className="flex-1" disabled={act.isPending} onClick={() => act.mutate({ taskId: task.id, action: 'back' }, { onSuccess: () => toast(t('toast.done')) })}>
+                  {t('task.actions.back')}
+                </Button>
+                <Button size="touch" className="flex-[2]" disabled={act.isPending} onClick={() => act.mutate({ taskId: task.id, action: 'merge' }, { onSuccess: () => toast.success(t('toast.merged', { task: task.id })) })}>
+                  {t('task.actions.merge')}
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
-      )}
-    </div>
+        <TaskAside task={task} bot={bot} config={config} repo={project.data?.repo} environment={environment} screenshots={proto.data?.screenshots} />
+      </div>
+    </>
   )
 }
 
@@ -378,7 +426,7 @@ function SubtaskSection({ subtasks, pid }: { subtasks: Task[]; pid: string }) {
 }
 
 /** Why the task does (not) get a design, the "skip design" button, and who skipped it (T-20). */
-function DesignSection({ task, pid }: { task: Task; pid: string }) {
+function DesignSection({ task, pid }: { task: DetailTask; pid: string }) {
   const { t } = useTranslation()
   const act = useTaskAction()
   const [confirming, setConfirming] = useState(false)
@@ -399,11 +447,17 @@ function DesignSection({ task, pid }: { task: Task; pid: string }) {
       },
     )
   return (
-    <Section title={t('task.design.title')}>
-      <div className="space-y-4 rounded-xl border bg-card p-4">
+    <DetailCard title="设计方案 & 判断依据" english="Design & Logic">
+      <div className="space-y-2 rounded-md bg-info/10 p-3 leading-relaxed whitespace-pre-wrap">
+        <p>{task.designReason || task.summary || task.brief || '—'}</p>
+        {task.designReason && task.summary && task.summary !== task.designReason && <p>{task.summary}</p>}
+      </div>
+      <div className="flex flex-wrap gap-x-5 gap-y-1 border-t pt-3 text-[13px] text-muted-foreground">
+        <span>涉及组件　{task.components?.join('、') || '—'}</span>
+        <span>修改范围　{task.areas?.join('、') || '—'}</span>
+      </div>
+      {(other || skip || gate) && <div className="space-y-4">
         <dl className="grid grid-cols-[minmax(88px,104px)_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2 text-[15px]">
-          <dt className="text-[13px] text-muted-foreground">{t('task.design.reason')}</dt>
-          <dd className="m-0 min-w-0">{task.designReason || <span className="text-muted-foreground">{t('task.design.noReason')}</span>}</dd>
           {other && (
             <>
               <dt className="text-[13px] text-muted-foreground">{task.kind === 'design' ? t('task.design.devTask') : t('task.design.designTask')}</dt>
@@ -437,7 +491,7 @@ function DesignSection({ task, pid }: { task: Task; pid: string }) {
             </p>
           </div>
         )}
-      </div>
+      </div>}
       {gate && (
         <Dialog open={confirming} onOpenChange={(o) => !act.isPending && setConfirming(o)}>
           <DialogContent showCloseButton={false} className="sm:max-w-[440px]">
@@ -455,7 +509,7 @@ function DesignSection({ task, pid }: { task: Task; pid: string }) {
           </DialogContent>
         </Dialog>
       )}
-    </Section>
+    </DetailCard>
   )
 }
 
@@ -491,28 +545,28 @@ function RunRow({ run: r, spaceName }: { run: Run; spaceName?: string }) {
   const cancel = useCancelRun()
   const live = r.state === 'running' || r.state === 'queued'
   return (
-    <li>
-      <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full gap-3 rounded-lg p-3 text-left hover:bg-accent active:bg-accent">
+    <li className="relative after:pointer-events-none after:absolute after:top-7 after:-bottom-3 after:left-2 after:w-px after:bg-border last:after:hidden">
+      <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full gap-3 rounded-md px-1 py-2.5 text-left hover:bg-accent focus-visible:ring-2 active:bg-accent">
         <div className="pt-1.5"><StatusDot tone={runTone[r.state]} pulse={r.state === 'running'} /></div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            {r.startedAt ? <TimeAgo at={r.startedAt} /> : '—'}
             <span className="text-[15px] font-medium">{t(`runKind.${r.kind}`)}</span>
-            {r.state === 'succeeded' ? <span className="text-xs text-muted-foreground">{t('run.succeeded')}</span> : <Pill tone={runTone[r.state]}>{t(`run.${r.state}`)}</Pill>}
+            {r.state === 'succeeded' ? <span className="text-xs text-muted-foreground">{t('run.succeeded')}</span> : <Pill tone={runTone[r.state]}>{r.state === 'running' ? '进行中' : t(`run.${r.state}`)}</Pill>}
             <span className="text-xs text-muted-foreground">
               {r.engine}{spaceName ? ` @ ${spaceName}` : ''}{r.minutes ? ` · ${t('task.minutes', { count: r.minutes })}` : ''}
             </span>
           </div>
-          <p className="mt-1 line-clamp-2 text-[13px] text-muted-foreground">{r.summary}</p>
+          <p className="mt-2 rounded-md bg-muted/70 px-3 py-2 text-[13px] text-muted-foreground">{r.summary || '—'}</p>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
-          <TimeAgo at={r.startedAt} />
           <ChevronDown className={open ? 'size-4 rotate-180 text-muted-foreground transition-transform' : 'size-4 text-muted-foreground transition-transform'} />
         </div>
       </button>
       {open && (
         <div className="space-y-2 px-3 pb-3">
           <pre aria-label={t('run.log')} className="max-h-72 overflow-auto overscroll-contain rounded-md bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap select-text [overflow-wrap:anywhere]">
-            {log.isPending ? '…' : log.data && log.data.lines.length > 0 ? log.data.lines.join('\n') : t('run.noLog')}
+            {log.isPending ? '…' : log.isError ? '日志加载失败，请收起后重试' : log.data?.lines?.join('\n') || t('run.noLog')}
           </pre>
           {live && (
             <Button variant="outline" size="touch" disabled={cancel.isPending} onClick={() => cancel.mutate(r.id, { onSuccess: () => toast(t('run.canceled_toast')) })}>
