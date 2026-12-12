@@ -12,6 +12,8 @@ import {
   CircleCheck,
   Clock,
   Diamond,
+  Eye,
+  EyeOff,
   GitBranch,
   CheckCircle2,
   GitMerge,
@@ -57,8 +59,9 @@ const LANE_META: Record<BoardLaneKey, { icon: LucideIcon; iconClass: string; ske
   done: { icon: CheckCircle2, iconClass: 'text-success', skeletonCount: 1 },
 }
 
-const visibleLanes = BOARD_LANES.filter(l => l.key !== 'done')
+const activeLanes = BOARD_LANES.filter(l => l.key !== 'done')
 const BOARD_ROW = 'grid flex-1 grid-cols-1 gap-2.5 p-3 @min-[36rem]:grid-cols-2 @min-[56rem]:grid-cols-4'
+const BOARD_ROW_WITH_DONE = 'grid flex-1 grid-cols-1 gap-2.5 overflow-x-auto overscroll-x-contain p-3 @min-[36rem]:grid-cols-2 @min-[56rem]:grid-cols-[repeat(5,minmax(12rem,1fr))]'
 const BOARD_LANE = 'flex min-w-0 flex-col gap-1.5 rounded-lg border bg-muted/50 p-2 dark:bg-card/80'
 const BOARD_WRAP = '@container flex min-h-full w-full flex-col'
 
@@ -272,28 +275,64 @@ const filters = [
   { label: '已合并', matches: (task: Task) => task.state === 'done', icon: Check, tone: 'text-success' },
 ]
 
-function BoardHeader({ headerAction, tasks = [], filter = 0, onFilter, query = '', onQuery }: {
+function BoardHeader({
+  headerAction,
+  tasks = [],
+  filter = 0,
+  onFilter,
+  query = '',
+  onQuery,
+  doneCount = 0,
+  showDone = false,
+  onToggleDone,
+}: {
   headerAction?: ReactNode
   tasks?: Task[]
   filter?: number
   onFilter?: (value: number) => void
   query?: string
   onQuery?: (value: string) => void
+  doneCount?: number
+  showDone?: boolean
+  onToggleDone?: () => void
 }) {
+  const { t } = useTranslation()
   return (
     <div className="flex flex-wrap items-center gap-2 border-b bg-toolbar px-2 py-2.5 @sm:px-5">
       <div role="group" aria-label="筛选任务" className="flex flex-wrap gap-1 sm:gap-1.5">
         {filters.map(({ label, matches, icon: Icon, tone }, i) => (
-          <button key={label} className="filter-chip" aria-pressed={filter === i} disabled={!onFilter} onClick={() => onFilter?.(i)}>
-            {Icon && <Icon className={cn('size-3.5', tone)} />}{label} ({tasks.filter(matches).length})
+          <button key={label} type="button" className="filter-chip" aria-pressed={filter === i} disabled={!onFilter} onClick={() => onFilter?.(i)}>
+            {Icon && <Icon className={cn('size-3.5', tone)} aria-hidden />}{label} ({tasks.filter(matches).length})
           </button>
         ))}
       </div>
       <label className="relative flex min-w-0 flex-[1_1_12rem] items-center">
-        <Search className="pointer-events-none absolute start-2.5 size-4 text-muted-foreground" />
+        <Search className="pointer-events-none absolute start-2.5 size-4 text-muted-foreground" aria-hidden />
         <Input id="board-search" aria-label="筛选任务、负责人或标签" type="search" className="ps-8 text-sm [@media(pointer:coarse)]:h-11" placeholder="筛选任务、负责人或标签…" value={query} disabled={!onQuery} onChange={e => onQuery?.(e.target.value)} />
       </label>
-      {headerAction}
+      <div className="flex w-full flex-wrap items-center justify-between gap-1.5 @sm:ms-auto @sm:w-auto @sm:justify-end @sm:gap-2">
+        {headerAction}
+        <Button
+          type="button"
+          variant="outline"
+          data-testid="toggle-done-lane"
+          aria-expanded={showDone}
+          aria-controls={showDone ? 'lane-done-section' : undefined}
+          aria-label={t(showDone ? 'board.doneToggleCollapseAria' : 'board.doneToggleExpandAria', { count: doneCount })}
+          disabled={!onToggleDone}
+          onClick={onToggleDone}
+          className={cn(
+            'h-8 gap-1.5 px-2.5 text-sm font-medium tabular-nums [@media(pointer:coarse)]:h-11',
+            showDone
+              ? 'border-input bg-accent text-foreground hover:bg-accent/90 dark:bg-accent'
+              : 'text-muted-foreground',
+          )}
+        >
+          {showDone ? <Eye className="size-3.5 shrink-0" aria-hidden /> : <EyeOff className="size-3.5 shrink-0" aria-hidden />}
+          <span>{t('board.doneToggle', { count: doneCount })}</span>
+          <ChevronDown className={cn('size-3.5 shrink-0 transition-transform motion-reduce:transition-none', showDone && 'rotate-180')} aria-hidden />
+        </Button>
+      </div>
     </div>
   )
 }
@@ -322,7 +361,7 @@ function LaneHeader({
           <span
             data-testid={`lane-count-${laneKey}`}
             aria-label={t('board.laneCount', { count })}
-            className="inline-grid size-5 place-items-center rounded-full border bg-muted text-xs text-muted-foreground tabular-nums"
+            className="inline-grid h-5 min-w-5 place-items-center rounded-full border bg-muted px-1.5 text-xs text-muted-foreground tabular-nums"
           >
             {count}
           </span>
@@ -346,7 +385,7 @@ export function TaskBoardSkeleton({ headerAction }: { headerAction?: ReactNode }
     <div className={BOARD_WRAP} aria-busy="true">
       <BoardHeader headerAction={headerAction} />
       <div className={BOARD_ROW} aria-label={t('board.ariaLabel')}>
-        {visibleLanes.map((lane) => (
+        {activeLanes.map((lane) => (
           <section
             key={lane.key}
             data-lane={lane.key}
@@ -385,7 +424,7 @@ export function TaskBoardError({ onRetry, headerAction }: { onRetry: () => void;
     <div className={BOARD_WRAP} role="alert">
       <BoardHeader headerAction={headerAction} />
       <div className={BOARD_ROW} aria-label={t('board.ariaLabel')}>
-        {visibleLanes.map((lane) => {
+        {activeLanes.map((lane) => {
           const laneTitle = t(`board.${lane.key}`)
           return (
             <section
@@ -447,19 +486,33 @@ export function TaskBoard({
 
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState(0)
+  const [showDone, setShowDone] = useState(false)
   const topLevel = useMemo(() => BOARD_LANES.flatMap(l => laneTasks(tasks, l.key)), [tasks])
-  const filtered = useMemo(() => {
+  const doneAll = useMemo(() => laneTasks(tasks, 'done'), [tasks])
+  const matchesQuery = useCallback((task: Task) => {
     const term = query.trim().toLowerCase()
-    return topLevel.filter(task => {
-      const assignee = bots.find(b => b.id === task.botId)
-      const labels = [task.id, task.title, assignee?.name, ...task.flags, t(`board.priority.${normalizePriority(task.priority)}`), t(`board.difficulty.${normalizeSize(task.size)}`)]
-      return filters[filter].matches(task) && labels.join(' ').toLowerCase().includes(term)
-    })
-  }, [topLevel, bots, filter, query, t])
-  const lanesMap = useMemo(
-    () => Object.fromEntries(BOARD_LANES.map((l) => [l.key, l.key === 'merge' && filter === 3 ? filtered : laneTasks(filtered, l.key)])) as Record<BoardLaneKey, Task[]>,
-    [filtered, filter],
+    if (!term) return true
+    const assignee = bots.find(b => b.id === task.botId)
+    const labels = [task.id, task.title, assignee?.name, ...task.flags, t(`board.priority.${normalizePriority(task.priority)}`), t(`board.difficulty.${normalizeSize(task.size)}`)]
+    return labels.join(' ').toLowerCase().includes(term)
+  }, [bots, query, t])
+  const filtered = useMemo(
+    () => topLevel.filter(task => filters[filter].matches(task) && matchesQuery(task)),
+    [topLevel, filter, matchesQuery],
   )
+  const doneFiltered = useMemo(
+    () => doneAll.filter(task => (filter === 0 || filter === 3 || filters[filter].matches(task)) && matchesQuery(task)),
+    [doneAll, filter, matchesQuery],
+  )
+  const lanesMap = useMemo(
+    () => Object.fromEntries(BOARD_LANES.map((l) => {
+      if (l.key === 'done') return [l.key, doneFiltered]
+      if (l.key === 'merge' && filter === 3 && !showDone) return [l.key, filtered]
+      return [l.key, laneTasks(filtered, l.key)]
+    })) as Record<BoardLaneKey, Task[]>,
+    [doneFiltered, filtered, filter, showDone],
+  )
+  const displayedLanes = showDone ? BOARD_LANES : activeLanes
   const subtasks = useMemo(() => subtasksByParent(tasks), [tasks])
   const activeCount = BOARD_LANES.reduce((n, l) => (l.key === 'done' ? n : n + lanesMap[l.key].length), 0)
   const tasksRef = useRef(tasks)
@@ -911,7 +964,17 @@ export function TaskBoard({
 
   return (
     <div className={BOARD_WRAP} ref={boardRef}>
-      <BoardHeader tasks={topLevel} filter={filter} query={query} onQuery={setQuery} onFilter={setFilter} headerAction={headerAction} />
+      <BoardHeader
+        tasks={topLevel}
+        filter={filter}
+        query={query}
+        onQuery={setQuery}
+        onFilter={setFilter}
+        headerAction={headerAction}
+        doneCount={doneAll.length}
+        showDone={showDone}
+        onToggleDone={() => setShowDone(v => !v)}
+      />
       <p className="sr-only" id="board-keyboard-help">
         {t('board.keyboardHelp')}
       </p>
@@ -919,9 +982,9 @@ export function TaskBoard({
       <div
         data-testid="kanban-board"
         aria-label={t('board.ariaLabel')}
-        className={BOARD_ROW}
+        className={showDone ? BOARD_ROW_WITH_DONE : BOARD_ROW}
       >
-        {visibleLanes.map((lane) => {
+        {displayedLanes.map((lane) => {
           const items = lanesMap[lane.key]
           const laneTitle = t(`board.${lane.key}`)
           const setLaneEl = (el: HTMLElement | null) => {
@@ -935,6 +998,7 @@ export function TaskBoard({
           return (
             <section
               key={lane.key}
+              id={`lane-${lane.key}-section`}
               ref={setLaneEl}
               data-lane={lane.key}
               aria-labelledby={`lane-${lane.key}`}
@@ -948,7 +1012,7 @@ export function TaskBoard({
                     <Inbox className="size-5" />
                   </span>
                   <h4 className="text-[15px] leading-[1.3] font-semibold text-balance">
-                    {filter || query ? '没有匹配的任务' : lane.key === 'design' ? '设计中暂无任务' : lane.key === 'merge' ? '暂无待合并任务' : t('board.emptyTitle', { lane: laneTitle })}
+                    {filter || query ? '没有匹配的任务' : lane.key === 'design' ? '设计中暂无任务' : lane.key === 'merge' ? '暂无待合并任务' : lane.key === 'done' ? '暂无已完成任务' : t('board.emptyTitle', { lane: laneTitle })}
                   </h4>
                   <p className="text-[13px] text-muted-foreground text-pretty">{filter || query ? '更改筛选条件后查看其他任务' : t(`board.empty.${lane.key}`)}</p>
                   {lane.key === 'todo' && activeCount === 0 && !query && !filter && emptyAction && <div className="mt-1">{emptyAction}</div>}
