@@ -2,7 +2,6 @@ package store
 
 import (
 	"database/sql"
-	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -189,6 +188,10 @@ func poolSummary(tx *sql.Tx, projectID, kind, size string) (string, []string) {
 // ReassignTask gives a task to another bot of the right role and pins it there. A queued run moves to
 // the new bot; a running one is stopped and its step queued again for the new bot.
 func (s *Store) ReassignTask(taskID, botID string) (*model.Task, error) {
+	return s.reassignTask(taskID, botID, "pm")
+}
+
+func (s *Store) reassignTask(taskID, botID, author string) (*model.Task, error) {
 	err := s.write([]string{TopicTasks, TopicMessages, TopicBots}, func(tx *sql.Tx) error {
 		now := s.now()
 		t, err := taskTx(tx, taskID)
@@ -218,18 +221,24 @@ func (s *Store) ReassignTask(taskID, botID string) (*model.Task, error) {
 		if _, err := tx.Exec("UPDATE tasks SET bot_id=?, bot_pinned=1, updated=? WHERE id=?", botID, now, taskID); err != nil {
 			return err
 		}
-		tx.Exec("UPDATE runs SET bot_id=?, engine=? WHERE task_id=? AND state='queued' AND kind IN ('dev','design')", botID, engine, taskID)
+		tx.Exec("UPDATE runs SET bot_id=?, engine=? WHERE task_id=? AND state='queued' AND kind IN ('dev','design','investigate')", botID, engine, taskID)
 		var runID, kind string
-		if tx.QueryRow("SELECT id, kind FROM runs WHERE task_id=? AND state='running' AND kind IN ('dev','design')", taskID).Scan(&runID, &kind) == nil {
+		if tx.QueryRow("SELECT id, kind FROM runs WHERE task_id=? AND state='running' AND kind IN ('dev','design','investigate')", taskID).Scan(&runID, &kind) == nil {
 			tx.Exec("UPDATE runs SET state='canceled', ended=?, summary='改派给 '||?, cancel=1 WHERE id=?", now, name, runID)
 			tx.Exec("UPDATE bots SET status='idle', activity='', current_task_id='' WHERE current_task_id=?", taskID)
 			if err := queueRun(tx, now, taskID, kind, botID, 1); err != nil {
 				return err
 			}
-			state := map[string]string{"dev": "ready", "design": "designing"}[kind]
+			state := map[string]string{"dev": "ready", "design": "designing", "investigate": "ready"}[kind]
 			tx.Exec("UPDATE tasks SET state=? WHERE id=?", state, taskID)
 		}
-		_, err = insertMessage(tx, now, "group:"+t.ProjectID, "system", "event", map[string]any{"text": fmt.Sprintf("%s 改派给 %s", taskID, name)})
+		if t.BotID == botID {
+			return nil
+		}
+		if err := syncDispatch(tx, t.ProjectID, taskID, botID); err != nil {
+			return err
+		}
+		_, err = insertMessage(tx, now, "group:"+t.ProjectID, author, "text", map[string]any{"text": "我把这个任务改派给你了", "taskId": taskID, "to": botID})
 		return err
 	})
 	if err != nil {

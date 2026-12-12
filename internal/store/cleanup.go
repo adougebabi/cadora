@@ -35,12 +35,43 @@ const terminalTask = `(t.state IN ('done','failed','canceled') OR
 // PendingCleanup lists due work on this space. A reused directory always stays
 // with the same task. Branches can outlive their worktrees (including after a crash).
 func (s *Store) PendingCleanup(space string, names, branchTasks []string) ([]CleanupItem, error) {
-	if len(names)+len(branchTasks) == 0 {
+	return s.pendingCleanup(space, PatrolInventory{Work: names, Branches: branchTasks}, nil)
+}
+
+type PatrolInventory struct {
+	Work      []string `json:"work"`
+	Branches  []string `json:"branches"`
+	Processes []string `json:"processes"`
+	Caches    []string `json:"caches"`
+}
+
+type PatrolPlan struct {
+	Cleanup   []CleanupItem     `json:"cleanup"`
+	Processes map[string]string `json:"processes"`
+	Caches    map[string]bool   `json:"caches"`
+	Skipped   []CleanupItem     `json:"skipped"`
+}
+
+func (s *Store) PlanPatrol(space string, in PatrolInventory) (PatrolPlan, error) {
+	states, err := s.TerminalProcessTasks(space, in.Processes)
+	plan := PatrolPlan{Processes: states, Caches: map[string]bool{}}
+	if err == nil {
+		plan.Cleanup, err = s.pendingCleanup(space, in, &plan)
+	}
+	return plan, err
+}
+
+func (s *Store) pendingCleanup(space string, in PatrolInventory, plan *PatrolPlan) ([]CleanupItem, error) {
+	if len(in.Work)+len(in.Branches)+len(in.Caches) == 0 {
 		return nil, nil
 	}
 	owners := map[string]string{}
-	for _, name := range names {
+	for _, name := range in.Work {
 		owners[name] = strings.TrimSuffix(name, "-base")
+	}
+	branches := map[string]bool{}
+	for _, task := range in.Branches {
+		branches[task] = true
 	}
 	rows, err := s.db.Query(`
  WITH directories(path,task) AS (
@@ -51,10 +82,9 @@ func (s *Store) PendingCleanup(space string, names, branchTasks []string) ([]Cle
    SELECT DISTINCT '',j.value FROM json_each(?) j WHERE NOT EXISTS (SELECT 1 FROM directories WHERE task=j.value) AND EXISTS
      (SELECT 1 FROM runs r WHERE r.task_id=j.value AND r.space_id=?)
  )
- SELECT c.path,t.id,t.state,t.cleanup_ended,p.settings,p.repo,t.branch,t.target_branch,p.target_branch
+ SELECT c.path,t.id,t.state,t.cleanup_ended,p.settings,p.repo,t.branch,t.target_branch,p.target_branch, (`+terminalTask+`)
  FROM candidates c JOIN tasks t ON t.id=c.task JOIN projects p ON p.id=t.project_id
- WHERE `+terminalTask+`
- ORDER BY c.path,t.id`, encodeJSON(owners), space, encodeJSON(orEmpty(branchTasks)), space)
+ ORDER BY c.path,t.id`, encodeJSON(owners), space, encodeJSON(orEmpty(append(in.Branches, in.Caches...))), space)
 	if err != nil {
 		return nil, err
 	}
@@ -63,11 +93,19 @@ func (s *Store) PendingCleanup(space string, names, branchTasks []string) ([]Cle
 	var out []CleanupItem
 	for rows.Next() {
 		var item CleanupItem
+		var terminal bool
 		var settings, repo, target, current string
-		if err := rows.Scan(&item.Path, &item.TaskID, &item.Reason, &item.DueAt, &settings, &repo, &item.Branch, &target, &current); err != nil {
+		if err := rows.Scan(&item.Path, &item.TaskID, &item.Reason, &item.DueAt, &settings, &repo, &item.Branch, &target, &current, &terminal); err != nil {
 			return nil, err
 		}
-		if item.DueAt <= 0 {
+		delete(owners, item.Path)
+		if !terminal || item.DueAt <= 0 {
+			if plan != nil {
+				if item.Path == "" {
+					item.Path = item.Branch
+				}
+				plan.Skipped = append(plan.Skipped, item)
+			}
 			continue
 		}
 		if item.Reason != "done" {
@@ -91,17 +129,25 @@ func (s *Store) PendingCleanup(space string, names, branchTasks []string) ([]Cle
 		if item.DueAt > now {
 			continue
 		}
+		if plan != nil {
+			plan.Caches[item.TaskID] = true
+		}
 		item.Cache = RepoCacheName(repo)
 		if item.Branch != brand.BranchPrefix+item.TaskID || item.Branch == target || item.Branch == current {
 			item.Branch = ""
 		}
 		if item.Path == "" {
-			if item.Branch == "" {
+			if item.Branch == "" || !branches[item.TaskID] {
 				continue
 			}
 			item.Path = "refs/heads/" + item.Branch
 		}
 		out = append(out, item)
+	}
+	if plan != nil {
+		for path := range owners {
+			plan.Skipped = append(plan.Skipped, CleanupItem{Path: path, TaskID: "未知", Reason: "no matching run on this space"})
+		}
 	}
 	return out, rows.Err()
 }

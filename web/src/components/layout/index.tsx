@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams, useRouterState } from '@tanstack/react-router'
 import { Group, Panel, Separator } from 'react-resizable-panels'
@@ -14,7 +14,9 @@ import { OverviewContext, useOverview } from '@/lib/overview'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Input } from '@/components/ui/input'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { BotAvatar, InboxAvatar, MemberAvatar, TeamAvatar } from '@/components/bot/avatar'
+import './sidebar.css'
 import { useIsDesktop } from '@/lib/use-desktop'
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -57,10 +59,25 @@ const preference = 'cadora.sidebar.collapsed'
 function ShellLayout({ children }: { children: ReactNode }) {
   const desktop = useIsDesktop('(min-width: 769px)')
   const drawerTitle = useRef<HTMLHeadingElement>(null)
+  const pressed = useRef<HTMLElement | null>(null)
   const [drawer, setDrawer] = useState(false)
   const [collapsed, setCollapsed] = useState(() => {
     try { return localStorage.getItem(preference) === 'true' } catch { return false }
   })
+  function clearPress() {
+    pressed.current?.removeAttribute('data-touch-pressed')
+    pressed.current = null
+  }
+  // Browsers may defer :active while distinguishing a tap from scrolling.
+  function press(event: PointerEvent) {
+    if (!event.isPrimary || event.button !== 0) return
+    clearPress()
+    if (!(event.target instanceof Element)) return
+    const target = event.target.closest<HTMLElement>('button, a[href], summary, [role=button], [role=menuitem], [role=option]')
+    if (!target || target.matches(':disabled, [aria-disabled=true]')) return
+    pressed.current = target
+    target.setAttribute('data-touch-pressed', '')
+  }
   function resize(value: boolean) {
     setCollapsed(value)
     try { localStorage.setItem(preference, String(value)) } catch { /* Private browsing */ }
@@ -123,7 +140,14 @@ function ShellLayout({ children }: { children: ReactNode }) {
       </div>
     ) : (
       <NavigationProvider open={() => setDrawer(true)}>
-        <main className="min-h-svh">{children}</main>
+        <div
+          onPointerDownCapture={press}
+          onPointerUpCapture={clearPress}
+          onPointerCancelCapture={clearPress}
+          onPointerLeave={clearPress}
+        >
+          <main className="min-h-svh">{children}</main>
+        </div>
         <Sheet open={drawer} onOpenChange={setDrawer}>
           <SheetContent initialFocus={drawerTitle} side="left" showCloseButton={false} className="w-[min(330px,88vw)]! gap-0 bg-sidebar data-starting-style:-translate-x-full! data-ending-style:-translate-x-full! motion-reduce:transition-none">
             <SheetTitle ref={drawerTitle} tabIndex={-1} className="sr-only">项目导航</SheetTitle>
@@ -159,6 +183,17 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
   const board = new URLSearchParams(location.searchStr).get('tab') === 'board'
   const selected = groups.find(c => c.projectId === current) ?? groups[0]
   const pending = conversations.data?.find(c => c.kind === 'inbox')?.pending ?? 0
+  const pendingBadge = pending > 0 && (
+    <Tooltip>
+      <TooltipTrigger
+        delay={150}
+        render={<span className="rail-pending tabular-nums" aria-label={`${pending} 项待处理`} />}
+      >
+        {pending > 99 ? '99+' : pending}
+      </TooltipTrigger>
+      <TooltipContent>{pending} 项待处理</TooltipContent>
+    </Tooltip>
+  )
   const term = query.trim().toLowerCase()
   const projects = groups.filter(c => compact ? c === selected : (!onlyActive || activity.get(c.projectId!)?.running) && (!term || [
     c.title, ...bots.filter(b => b.projectId === c.projectId).map(b => b.name),
@@ -198,8 +233,15 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
       <nav className="rail-side-scroll">
         <Link to="/inbox" className="rail-inbox" {...hint('公共收件箱', '1')}>
           <InboxAvatar size={24} />
-          {!compact && <span className="rail-inbox-label"><strong>公共收件箱 <span>(Shared Inbox)</span></strong><small>跨项目待办、验收、异常通知</small></span>}
-          {pending > 0 && <span className="rail-pending tabular-nums">{pending}{!compact && ' 项待处理'}</span>}
+          {compact ? pendingBadge : (
+            <span className="rail-inbox-label">
+              <span className="rail-inbox-head">
+                <strong title="Shared Inbox">公共收件箱</strong>
+                {pendingBadge}
+              </span>
+              <small className="truncate">跨项目待办、验收、异常通知</small>
+            </span>
+          )}
         </Link>
         <section className="rail-projects" aria-label="项目与智能体">
           {!compact && <div className="rail-project-heading">

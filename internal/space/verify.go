@@ -598,7 +598,7 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 	rep.activity("准备验收")
 	work, base, err := n.prepare(ctx, spec, rep, true)
 	if err != nil {
-		return store.RunResult{Outcome: "failed", Summary: "准备验收失败：" + err.Error()}
+		return store.RunResult{Outcome: "failed", Summary: "准备验收失败：" + err.Error(), NoBranch: errors.Is(err, errNoBranch)}
 	}
 	recipe, ok, err := loadRecipe(ctx, work, spec.Repo.Target)
 	if err != nil {
@@ -643,7 +643,9 @@ func (n *Node) integrate(ctx context.Context, spec store.RunSpec, rep *reporter)
 	rep.activity("准备合并")
 	work, base, err := n.prepare(ctx, spec, rep, true)
 	if err != nil {
-		return failed("准备合并失败：%v", err)
+		r := failed("准备合并失败：%v", err)
+		r.NoBranch = errors.Is(err, errNoBranch)
+		return r
 	}
 	target := "origin/" + spec.Repo.Target
 	mergeBase := strings.TrimSpace(gitOr(ctx, work, "merge-base", "HEAD", target))
@@ -740,9 +742,9 @@ func (n *Node) integrate(ctx context.Context, spec store.RunSpec, rep *reporter)
 		if out, err := ghRun(ctx, work, spec.Repo.URL, "pr", "create", "--base", spec.Repo.Target, "--head", spec.Repo.Branch, "--title", title, "--body", "由 "+brand.Name+" 合并："+spec.TaskID); err != nil && !strings.Contains(out, "already exists") {
 			return failed("创建 PR 失败：%s", strings.TrimSpace(out))
 		}
-		rep.activity("合并 PR")
-		if out, err := ghRun(ctx, work, spec.Repo.URL, "pr", "merge", spec.Repo.Branch, "--rebase"); err != nil {
-			return failed("合并 PR 失败：%s", strings.TrimSpace(out))
+		if r := landPR(ctx, work, spec, base, &autoResolved, rep); r != nil {
+			r.AutoResolved = autoResolved
+			return *r
 		}
 		git(ctx, work, "fetch", "-q", "origin")
 		head = strings.TrimSpace(gitOr(ctx, work, "rev-parse", target))
@@ -790,6 +792,172 @@ func squashOnto(ctx context.Context, work, target, title string, resolve func() 
 		return nil, nil, err
 	}
 	return nil, resolved, nil
+}
+
+// prPoll is how often landPR looks at a pull request it is waiting on (tests shorten it).
+var prPoll = 15 * time.Second
+
+// landPR merges the task's pull request once the target's branch rules allow it. A protected target
+// usually requires CI checks — and often that the branch is up to date — so merging right after the
+// push is refused. Instead of failing (and a retry pushing again, restarting CI, failing again), it
+// waits for the checks, rebases again when the target moved on, and stops only for what a rerun
+// cannot fix: failed CI (back to dev), a conflict (back to dev), or a rule only a person can satisfy.
+// nil means merged.
+// autoResolved collects files whose conflicts a rebase-again settled by script.
+func landPR(ctx context.Context, work string, spec store.RunSpec, base string, autoResolved *[]string, rep *reporter) *store.RunResult {
+	const (
+		maxRebases = 5
+		maxStuck   = 4 // polls with nothing pending and the merge still refused
+	)
+	failed := func(format string, args ...any) *store.RunResult {
+		msg := fmt.Sprintf(format, args...)
+		rep.log("错误：" + msg)
+		return &store.RunResult{Outcome: "failed", Summary: msg}
+	}
+	rebases, stuck := 0, 0
+	for ctx.Err() == nil {
+		rep.activity("合并 PR")
+		out, err := ghRun(ctx, work, spec.Repo.URL, "pr", "merge", spec.Repo.Branch, "--rebase")
+		if err == nil {
+			return nil
+		}
+		refused := lastLine(out)
+		st, verr := prStatus(ctx, work, spec.Repo.URL, spec.Repo.Branch)
+		if verr != nil {
+			return failed("合并 PR 失败：%s", strings.TrimSpace(out))
+		}
+		if st.State == "MERGED" {
+			return nil
+		}
+		if st.State == "CLOSED" {
+			return failed("PR 已被关闭，没有合并")
+		}
+		if bad := st.failedChecks(); len(bad) > 0 {
+			rep.log("CI 没通过：" + strings.Join(checkNames(bad), "、"))
+			return &store.RunResult{Outcome: "failed", Summary: "CI 没通过：" + strings.Join(checkNames(bad), "、"), Checks: bad, BaseSHA: base}
+		}
+		switch {
+		case st.MergeStateStatus == "BEHIND" || st.MergeStateStatus == "DIRTY":
+			if rebases >= maxRebases {
+				return failed("%s 一直在前进，rebase %d 次后仍没赶上，稍后再合并", spec.Repo.Target, rebases)
+			}
+			rebases++
+			stuck = 0
+			rep.activity(fmt.Sprintf("%s 前进了，重新 rebase（第 %d 次）", spec.Repo.Target, rebases))
+			if r := rebaseAndPush(ctx, work, spec, base, autoResolved, rep); r != nil {
+				return r
+			}
+		case st.pending > 0:
+			stuck = 0
+			rep.activity(fmt.Sprintf("等 CI 检查（%d 项还在跑）", st.pending))
+		default:
+			// Nothing pending and still refused: checks may not have registered yet right after a push,
+			// or the rule needs something only a person can give (an approving review, say).
+			stuck++
+			if stuck >= maxStuck {
+				return failed("合并被 %s 的分支规则挡住（CI 都过了，可能需要人工审批）：%s", spec.Repo.Target, refused)
+			}
+			rep.activity("合并被分支规则挡住，等一会儿再试")
+		}
+		sleep(ctx, prPoll)
+	}
+	return failed("等待合并超时")
+}
+
+// rebaseAndPush brings the task branch onto the latest target the way integrate does — rebase, else
+// squash with conflicts settled by script — and force-pushes it, which restarts CI. Keeping both sides'
+// insertions is not allowed here: nothing guarantees a check runs on the result before it lands.
+func rebaseAndPush(ctx context.Context, work string, spec store.RunSpec, base string, autoResolved *[]string, rep *reporter) *store.RunResult {
+	if _, err := git(ctx, work, "fetch", "-q", "origin"); err != nil {
+		return &store.RunResult{Outcome: "failed", Summary: "fetch 失败：" + err.Error()}
+	}
+	target := "origin/" + spec.Repo.Target
+	if _, err := git(ctx, work, "rebase", "-q", target); err != nil {
+		git(ctx, work, "rebase", "--abort")
+		files, resolved, err := squashOnto(ctx, work, target, fmt.Sprintf("%s: %s", spec.TaskID, spec.Title), func() ([]string, []string) {
+			return autoResolve(ctx, work, false, rep)
+		})
+		if err != nil {
+			return &store.RunResult{Outcome: "failed", Summary: "rebase 和压成一个提交都失败了：" + err.Error()}
+		}
+		if len(files) > 0 {
+			rep.log("冲突文件：" + strings.Join(files, "、"))
+			return &store.RunResult{Outcome: "failed", Summary: "rebase 时有冲突", Conflict: true, ConflictFiles: files, BaseSHA: base}
+		}
+		*autoResolved = append(*autoResolved, resolved...)
+	}
+	if _, err := git(ctx, work, "push", "-q", "--force-with-lease", "origin", "HEAD:refs/heads/"+spec.Repo.Branch); err != nil {
+		return &store.RunResult{Outcome: "failed", Summary: "推送任务分支失败：" + err.Error()}
+	}
+	return nil
+}
+
+type prState struct {
+	State            string `json:"state"`
+	MergeStateStatus string `json:"mergeStateStatus"`
+	Checks           []struct {
+		Name       string `json:"name"`    // check run
+		Context    string `json:"context"` // commit status
+		Status     string `json:"status"`
+		Conclusion string `json:"conclusion"`
+		State      string `json:"state"`
+		DetailsURL string `json:"detailsUrl"`
+		TargetURL  string `json:"targetUrl"`
+	} `json:"statusCheckRollup"`
+	pending int
+}
+
+func prStatus(ctx context.Context, work, repo, branch string) (*prState, error) {
+	out, err := ghRun(ctx, work, repo, "pr", "view", branch, "--json", "state,mergeStateStatus,statusCheckRollup")
+	if err != nil {
+		return nil, fmt.Errorf("%s", strings.TrimSpace(out))
+	}
+	var st prState
+	if err := json.Unmarshal([]byte(out), &st); err != nil {
+		return nil, err
+	}
+	for _, c := range st.Checks {
+		if c.Context != "" { // commit status: PENDING, EXPECTED, SUCCESS, FAILURE, ERROR
+			if c.State == "PENDING" || c.State == "EXPECTED" {
+				st.pending++
+			}
+		} else if c.Status != "COMPLETED" {
+			st.pending++
+		}
+	}
+	return &st, nil
+}
+
+// failedChecks lists finished checks that did not pass, as check results the flow can report.
+func (st *prState) failedChecks() []flow.CheckResult {
+	var bad []flow.CheckResult
+	for _, c := range st.Checks {
+		name, url, failedNow := c.Name, c.DetailsURL, false
+		if c.Context != "" {
+			name, url, failedNow = c.Context, c.TargetURL, c.State == "FAILURE" || c.State == "ERROR"
+		} else if c.Status == "COMPLETED" {
+			switch c.Conclusion {
+			case "FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE":
+				failedNow = true
+			}
+		}
+		if failedNow {
+			summary := "GitHub CI 没通过"
+			if url != "" {
+				summary += "，详情：" + url
+			}
+			bad = append(bad, flow.CheckResult{ID: "CI · " + name, Status: "fail", Summary: summary})
+		}
+	}
+	return bad
+}
+
+func checkNames(cs []flow.CheckResult) []string {
+	names := make([]string, len(cs))
+	for i, c := range cs {
+		names[i] = strings.TrimPrefix(c.ID, "CI · ")
+	}
+	return names
 }
 
 // ghRun runs gh in dir against the host of repo (see onboard.GHEnv).

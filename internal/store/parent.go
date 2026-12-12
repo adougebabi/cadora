@@ -45,14 +45,15 @@ func (s *Store) CreateTasks(projectID, title string, inputs []NewTask) ([]model.
 				return err
 			}
 		}
+		var cards dispatchBatch
 		designs := map[string]string{}
 		for _, task := range batch {
 			task.Parent = parent
-			if err := s.insertTask(tx, projectID, task, designs); err != nil {
+			if err := s.insertTask(tx, projectID, task, designs, &cards); err != nil {
 				return err
 			}
 		}
-		return nil
+		return cards.post(tx, s.now(), projectID)
 	})
 	if err != nil {
 		return nil, err

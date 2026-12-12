@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -46,7 +47,30 @@ type Server struct {
 	// DraftDoc asks PM to draft the project description as a knowledge proposal. Optional.
 	DraftDoc func(ctx context.Context, projectID string) (*store.Proposal, error)
 
+	// CacheTTL bounds how long the overview, bot and conversation lists are reused when nothing is
+	// written (any write ends it sooner). 0: defaultCacheTTL; negative: no caching.
+	CacheTTL time.Duration
+	// SlowRequest and StallRequest are when a request is logged as slow, and as stalled while still
+	// running. 0: defaultSlowRequest, defaultStallRequest.
+	SlowRequest, StallRequest time.Duration
+
 	overview *overviewCache
+	reads    *readCache
+	metrics  *requestMetrics
+}
+
+func (s *Server) cacheTTL() time.Duration {
+	if s.CacheTTL == 0 {
+		return defaultCacheTTL
+	}
+	return s.CacheTTL
+}
+
+// cached serves read from the read cache under key and notes the hit or miss for the request's timing.
+func (s *Server) cached(r *http.Request, key string, read func() (any, error)) (any, error) {
+	v, hit, err := s.reads.get(key, read)
+	noteCache(r, hit)
+	return v, err
 }
 
 type handler func(w http.ResponseWriter, r *http.Request, ses *store.Session) (any, error)
@@ -54,6 +78,8 @@ type handler func(w http.ResponseWriter, r *http.Request, ses *store.Session) (a
 // Handler serves the API under /api/v1 and the web app from ui (nil to serve the API only).
 func (s *Server) Handler(ui fs.FS) http.Handler {
 	mux := http.NewServeMux()
+	s.reads = newReadCache(s.cacheTTL(), s.Store.Generation)
+	s.metrics = newRequestMetrics(s.SlowRequest, s.StallRequest, func() time.Duration { return s.Store.DBStats().WaitDuration })
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok\n")) })
 	mux.HandleFunc("POST /api/v1/login", s.login)
 	a := func(pattern string, fn handler) { mux.Handle(pattern, s.auth(fn)) }
@@ -93,6 +119,32 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		}
 		return s.Store.ReviewProposal(p.ID, true)
 	})
+	// Project memory (design §7.7): constraints and facts PM keeps; the person confirms or deletes them.
+	a("GET /api/v1/projects/{p}/memories", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return s.Store.Memories(r.PathValue("p"))
+	})
+	a("POST /api/v1/projects/{p}/memories", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		var in struct {
+			Text string   `json:"text"`
+			Tags []string `json:"tags"`
+		}
+		if err := decode(r, &in, 8<<10); err != nil {
+			return nil, err
+		}
+		return s.Store.Remember(r.PathValue("p"), in.Text, in.Tags, "", "user", false)
+	})
+	a("PATCH /api/v1/projects/{p}/memories/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		var in struct {
+			State string `json:"state"`
+		}
+		if err := decode(r, &in, 1<<10); err != nil {
+			return nil, err
+		}
+		if err := s.Store.SetMemoryState(r.PathValue("p"), r.PathValue("id"), in.State); err != nil {
+			return nil, err
+		}
+		return map[string]bool{"ok": true}, nil
+	})
 	a("GET /api/v1/proposals/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return s.Store.Proposal(r.PathValue("id"))
 	})
@@ -116,17 +168,29 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 	a("GET /api/v1/bots/{id}/quota", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return s.Store.BotQuota(r.Context(), r.PathValue("id"), r.URL.Query().Get("window"))
 	})
-	// First-screen summary: spaces and slots, tasks, spend and budget, inbox in one parallel, briefly cached read.
-	s.overview = newOverviewCache(overviewTTL, s.overviewSources()...)
+	// First-screen summary: spaces and slots, tasks, spend and budget, inbox in one parallel read, cached
+	// until the next write (or CacheTTL).
+	s.overview = newOverviewCache(s.cacheTTL(), s.overviewSources()...)
+	s.overview.cache.gen = s.Store.Generation
 	a("GET /api/v1/projects/{p}/overview", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
-		return s.overview.get(r.PathValue("p")), nil
+		sum := s.overview.get(r.PathValue("p"))
+		noteCache(r, sum.Cached)
+		if sum.Cached {
+			noteDetail(r, "from cache, built earlier: "+sum.timings())
+		} else {
+			noteDetail(r, sum.timings())
+		}
+		return sum, nil
 	})
 	a("GET /api/v1/projects/{p}/bots", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
-		if _, err := s.Store.Project(r.PathValue("p")); err != nil {
-			return nil, err
-		}
-		// Deleted bots too (marked deleted): past tasks and messages still show them. The team list filters them.
-		return s.Store.BotsOnRecord(r.PathValue("p"))
+		p := r.PathValue("p")
+		return s.cached(r, "bots:"+p, func() (any, error) {
+			if _, err := s.Store.Project(p); err != nil {
+				return nil, err
+			}
+			// Deleted bots too (marked deleted): past tasks and messages still show them. The team list filters them.
+			return s.Store.BotsOnRecord(p)
+		})
 	})
 	a("GET /api/v1/projects/{p}/tasks", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		if _, err := s.Store.Project(r.PathValue("p")); err != nil {
@@ -134,7 +198,9 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		}
 		return s.Store.Tasks(r.PathValue("p"))
 	})
-	a("GET /api/v1/bots", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) { return s.Store.BotsOnRecord("") })
+	a("GET /api/v1/bots", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return s.cached(r, "bots", func() (any, error) { return s.Store.BotsOnRecord("") })
+	})
 	a("DELETE /api/v1/bots/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return ok(s.Store.DeleteBot(r.PathValue("id")))
 	})
@@ -238,11 +304,32 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 	a("POST /api/v1/inbox/{key}/dismiss", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return ok(s.Store.DismissInbox(r.PathValue("key")))
 	})
-	a("GET /api/v1/conversations", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) {
-		return s.Store.Conversations()
+	// The home list, at most ?limit= entries (default and cap store.MaxConversations).
+	a("GET /api/v1/conversations", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		limit, err := intParam(r, "limit")
+		if err != nil {
+			return nil, err
+		}
+		return s.cached(r, fmt.Sprintf("conversations:%d", limit), func() (any, error) { return s.Store.ConversationsN(limit) })
 	})
-	a("GET /api/v1/conversations/{id}/messages", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
-		return s.Store.Messages(r.PathValue("id"))
+	// A page of a chat, oldest first: the newest ?limit= messages (default store.DefaultMessagePage, cap
+	// store.MaxMessagePage), or with ?before=<message id> the ones just older. The body stays a plain list;
+	// X-Has-More says older messages remain and X-Next-Before is the ID to pass as before for them.
+	a("GET /api/v1/conversations/{id}/messages", func(w http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		limit, err := intParam(r, "limit")
+		if err != nil {
+			return nil, err
+		}
+		msgs, more, err := s.Store.MessagesPage(r.PathValue("id"), limit, r.URL.Query().Get("before"))
+		if err != nil {
+			return nil, err
+		}
+		w.Header().Set("X-Has-More", fmt.Sprint(more))
+		if more && len(msgs) > 0 {
+			w.Header().Set("X-Next-Before", msgs[0].ID)
+		}
+		noteDetail(r, fmt.Sprintf("%d messages, more=%v", len(msgs), more))
+		return msgs, nil
 	})
 	a("POST /api/v1/conversations/{id}/messages", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		var in struct {
@@ -299,6 +386,10 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		return ok(s.Store.MarkRead(r.PathValue("id")))
 	})
 	a("GET /api/v1/events", s.stream)
+	// Request timing: per-route counts and times, cache hits, and the recent slow or stalled requests.
+	a("GET /api/v1/debug/requests", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) {
+		return s.metrics.snapshot(), nil
+	})
 	s.webSpaceRoutes(a)
 	s.spaceRoutes(mux)
 	mux.Handle("GET /api/v1/prototypes/{id}/view", s.auth(s.prototype))
@@ -356,7 +447,20 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		mime.AddExtensionType(".webmanifest", "application/manifest+json")
 		mux.Handle("/", http.FileServerFS(ui))
 	}
-	return secureHeaders(mux)
+	return s.metrics.wrap(secureHeaders(mux))
+}
+
+// intParam reads an optional non-negative integer query parameter (0 when absent).
+func intParam(r *http.Request, name string) (int, error) {
+	v := r.URL.Query().Get(name)
+	if v == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
+		return 0, &store.Error{Status: 400, Code: "INVALID", Message: name + " must be a non-negative integer"}
+	}
+	return n, nil
 }
 
 // acceptsImages reports whether the model reading the chat can take images.

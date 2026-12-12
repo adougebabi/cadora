@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -100,13 +101,17 @@ var schemaV28 string
 //go:embed schema_v29.sql
 var schemaV29 string
 
+//go:embed schema_v30.sql
+var schemaV30 string
+
 // migrations[i] moves the schema from version i to i+1.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29, schemaV30}
 
 // Store is the control plane's database. Writes are serialised; every successful write calls OnChange.
 type Store struct {
 	db  *sql.DB
 	mu  sync.Mutex
+	gen atomic.Uint64 // bumped after every committed write (see Generation)
 	Now func() time.Time
 	// OnChange is called after each committed write with the topics it touched (used for SSE).
 	OnChange func(topics ...string)
@@ -199,9 +204,18 @@ func (s *Store) write(topics []string, fn func(tx *sql.Tx) error) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	s.gen.Add(1)
 	s.OnChange(topics...)
 	return nil
 }
+
+// Generation changes after every committed write. Read caches keep an answer only while it is unchanged,
+// so a cached read is never older than the last write.
+func (s *Store) Generation() uint64 { return s.gen.Load() }
+
+// DBStats reports the connection pool: the database has one connection, so WaitCount and WaitDuration
+// say how long reads queued behind other reads and writes.
+func (s *Store) DBStats() sql.DBStats { return s.db.Stats() }
 
 // Backup writes a consistent copy of the database to path while the server runs.
 func (s *Store) Backup(path string) error {

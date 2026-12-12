@@ -165,6 +165,14 @@ export function useWriteKnowledge(projectId: string) {
   const qc = useQueryClient()
   return useMutation({ mutationFn: (v: { path: string; content: string }) => api.writeKnowledge(projectId, v.path, v.content), onSuccess: () => qc.invalidateQueries() })
 }
+export const useMemories = (projectId: string) => useQuery({ queryKey: ['memories', projectId], queryFn: () => api.memories(projectId) })
+export function useSetMemory(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { id: string; state: 'active' | 'deleted' }) => api.setMemory(projectId, v.id, v.state),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['memories', projectId] }),
+  })
+}
 export function useReviewProposal() {
   const qc = useQueryClient()
   return useMutation({ mutationFn: (v: { id: string; verdict: 'approve' | 'reject' }) => api.reviewProposal(v.id, v.verdict), onSuccess: () => qc.invalidateQueries() })

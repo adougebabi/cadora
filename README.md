@@ -35,6 +35,13 @@ shell command (with `{prompt}` / `{prompt_file}` placeholders) and every space t
 
 ## Space cleanup
 
+The space patrols on startup and every 30 seconds by default. Set
+`patrolIntervalSeconds` to a positive integer in `<data>/space/config.json` and
+restart the space to change the interval. Each pass checks registered processes,
+worktrees, local task branches and dependency caches. It logs protected tasks
+and posts one summary per affected project as the first cleaned task's bot
+(in task ID order). Empty passes stay silent.
+
 The space removes completed worktrees including nested build outputs and local caches.
 Failed and canceled tasks stay for `cleanup.retainFailedDays` days (default 3).
 Cleanup logs report logical file sizes in `freed_bytes`. Hard links and sparse files can

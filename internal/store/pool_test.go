@@ -44,6 +44,20 @@ func TestPoolHandsWorkToAnotherEngine(t *testing.T) {
 		t.Fatalf("task bot = %s", got.BotID)
 	}
 
+	messages, err := s.Messages("group:demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, m := range messages {
+		if m.Kind == "dispatch" && m.Body["taskId"] == task.ID {
+			found = m.Body["to"] == "demo-dev-1" && m.Body["reassignedTo"] == codex
+		}
+	}
+	if !found {
+		t.Fatalf("missing pool handoff on dispatch: %+v", messages)
+	}
+
 	// A pinned task waits for its own bot instead.
 	pinned, _ := s.CreateTask("demo", store.NewTask{Title: "B", Bot: "demo-dev-1"})
 	if got := waiting(t, s, pinned.ID); !strings.Contains(got, "额度用尽") {

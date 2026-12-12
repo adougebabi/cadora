@@ -1,0 +1,47 @@
+.rail-conversation,
+.rail-user {
+  position: relative;
+}
+
+.rail-conversation:has(> [data-icon-only]) > .rail-nav-row {
+  padding-inline-end: 2.75rem;
+}
+
+.rail-conversation > [data-icon-only] {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 50%;
+  translate: 0 -50%;
+}
+
+.rail-conversation:not(:hover, :has(:focus-visible)) > [data-icon-only]:not([aria-current]) {
+  opacity: 0.4;
+}
+
+/* Stretch the settings link over the account row, keeping Spaces independent. */
+.rail-user > .rail-settings::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.rail-user > .rail-spaces {
+  position: relative;
+  z-index: 1;
+}
+
+.rail-user {
+  transition: background-color var(--interaction-duration);
+}
+
+@media (hover: hover) {
+  .rail-conversation:hover > .rail-nav-row,
+  .rail-user:has(> .rail-settings:hover) {
+    background-color: var(--sidebar-accent);
+  }
+}
+
+.rail-sidebar :is(.rail-nav-row, .rail-inbox)[aria-current],
+.rail-sidebar .rail-user:has(> .rail-settings[aria-current]) {
+  background-color: color-mix(in oklab, var(--primary) 22%, var(--sidebar));
+}

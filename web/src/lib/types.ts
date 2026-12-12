@@ -12,12 +12,13 @@ export type TaskState =
   | 'verifying'
   | 'awaiting_merge'
   | 'integrating'
+  | 'investigating'
   | 'done'
   | 'parked'
   | 'paused'
   | 'canceled'
 
-export type TaskKind = 'parent' | 'design' | 'dev' | 'spike' | 'knowledge'
+export type TaskKind = 'parent' | 'design' | 'dev' | 'spike' | 'knowledge' | 'investigate'
 
 export type BotStatus = 'idle' | 'working' | 'stuck' | 'waiting' | 'offline'
 
@@ -114,6 +115,12 @@ export interface Task {
   deps: string[]
   reworkCount: number
   branch?: string
+  /** Latest commit SHA on the task branch (full or short); provided by branch/push verification. */
+  commitSha?: string
+  /** Whether the task branch has been pushed to remote; false means explicitly unpushed. */
+  pushed?: boolean
+  /** Millisecond timestamp of the last push on the task branch; 0 or absent means unknown. */
+  pushedAt?: number
   updatedAt: number
   milestone?: string
   prototypeId?: string
@@ -426,8 +433,18 @@ export interface TextMessage extends MessageBase {
 }
 
 /** PM hands a task to a bot. The brief itself is structured; the chat only shows its summary. */
-export interface DispatchMessage extends MessageBase {
+export interface DispatchMessage extends MessageBase, DispatchItem {
   kind: 'dispatch'
+}
+
+export interface DispatchBatchMessage extends MessageBase {
+  kind: 'dispatch_batch'
+  items: DispatchItem[]
+}
+
+export interface DispatchItem {
+  live?: boolean
+  reassignedTo?: string
   to: string
   taskId: string
   title: string
@@ -515,9 +532,40 @@ export interface PrototypeCardMessage extends MessageBase {
   site?: boolean
 }
 
+export interface InvestigationReport {
+  conclusion: string
+  evidence_level: 'user' | 'machine' | 'external' | 'code'
+  evidence?: { file: string; note: string; artifact?: string; image?: boolean }[]
+  proposals?: { title: string; brief: string; criteria?: string[]; confidence: 'high' | 'low' }[]
+  questions?: { question: string }[]
+  need_evidence?: string[]
+  memories?: string[]
+}
+
+/** An investigation's report card (design §7.8). routed is filled in once its items have been handled. */
+export interface InvestigationMessage extends MessageBase {
+  kind: 'investigation'
+  taskId: string
+  title: string
+  report: InvestigationReport
+  routed?: { tasks: string[]; decisions: string[]; memories: string[]; errors?: string[] }
+}
+
+export interface Memory {
+  id: string
+  kind: 'constraint' | 'fact'
+  text: string
+  tags: string[]
+  state: 'active' | 'suggested'
+  source: string
+  created: number
+}
+
 export type Message =
+  | InvestigationMessage
   | TextMessage
   | DispatchMessage
+  | DispatchBatchMessage
   | ProgressMessage
   | EventMessage
   | ResultCardMessage
@@ -580,6 +628,13 @@ export interface Overview {
 export type KnowledgeGroup = 'direction' | 'spec' | 'design' | 'decision' | 'rule'
 
 export interface KnowledgeDoc {
+  category?: 'workflow' | 'design' | 'ops'
+  section?: string
+  taskId?: string
+  tags?: string[]
+  updated?: number
+  commit?: string
+  author?: string
   id: string
   group: KnowledgeGroup
   title: string
@@ -591,6 +646,10 @@ export interface KnowledgeDoc {
 }
 
 export interface Proposal {
+  reviewed?: number
+  reviewer?: string
+  category?: KnowledgeDoc['category']
+  section?: string
   id: string
   projectId: string
   path: string

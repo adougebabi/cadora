@@ -334,7 +334,8 @@ pre_merge: [unit, api-health]        # 合并前重跑的子集
 | 有新需求进入分诊 | 调用 |
 | 原型通过了，要拆成开发任务 | 调用 |
 | spike 结束，要整理选项 | 调用 |
-| 任务完成，要回报给你 | 不调用。由模板生成卡片；只有你追问时才调用 |
+| 任务完成，要回报给你 | 他的消息引出的任务（PM 建的）走到结束、停下、转决策或取消时调用一次，回报结果（§7.6）；其他任务仍由模板生成卡片 |
+| 调查结束 | 不调用。结论由调查 bot 写，控制面按模板发卡片并分流建议（§7.8） |
 | 验收失败、打回、超时、额度、调度 | 不调用。全部由规则处理 |
 | 每日简报 | 用模板汇总数据，再调用一次便宜模型写成一段话（可以关闭） |
 | 每周复盘，提出纠偏规则 | 每周调用一次 |
@@ -362,6 +363,8 @@ pre_merge: [unit, api-health]        # 合并前重跑的子集
 | `propose_knowledge(kind, path, content)` | 提议更新规范、设计规范或规则，等你确认 |
 | `propose_setting(key, value)` | 提议修改项目设置（例如「验收放到 Mac 上」），等你确认后生效 |
 | `reply(text)` | 回复你 |
+| `start_investigation(question, hints, images, space, follow_up)` | 发起调查或接着查（§7.8） |
+| `remember(text, tags)` / `recall(query)` | 记下、查找项目记忆里的事实（§7.7） |
 
 「先抽取，再摘要」体现在两处：PM 在同一次调用里通过 `record_*` 和 `ask_decision` 这类工具，把约束和决策写进表里。摘要器只处理剩下的内容。
 
@@ -391,6 +394,69 @@ pre_merge: [unit, api-health]        # 合并前重跑的子集
 
 - **平时不调用 LLM**：收件箱只是一个查询视图，内容包括各项目等你处理的原型、合并、决策、欠账，以及额度告警、空间离线。每一条都带有能直接执行的操作。
 - **你和它对话时**才调用 LLM。它能用跨项目的只读工具。需要动具体项目的事，它会转给对应项目的 PM，比如：「已转给项目A的 PM：……」。
+
+### 7.6 回报：他问的事有下文
+
+PM 因为他的一条消息建了任务，这件事就要有下文：任务做完、停下、转成决策或被取消时，PM 回到当时的对话里说一声结果。
+
+- 任务记下来源：`origin_msg`（他的那条消息）和 `origin_conv`（对话）。PM 用 `create_tasks`、`start_investigation` 建的任务都会记；他在看板上手动建的不记。
+- 检测走规则，不靠模型：后台每轮扫一遍有来源的任务，状态进入 `done`、`parked`、`canceled`，或有未结决策挂在任务上，且和上次回报时的状态不同，就给 PM 排一次回报。
+- 父子任务：完成只在顶层回报一次（父任务收尾时）；子任务停下或转决策单独回报，因为这需要他处理。
+- 回报时 PM 拿到：他的原话、任务结果（摘要、停下的原因、最近的失败报告）、当前的项目状态。如果结果正好回答了他当时的问题，直接回答；没有值得说的就回复 `SKIP`，什么都不发。
+- 回报不显示进度行，消息用一段话，最多附下一步建议。
+
+### 7.7 项目记忆
+
+他随口说过的事实，以后要能用上。比如「companion-chat 部署在腾讯云那台，docker compose 在 /srv/companion」。之后说到「线上」，PM 和调查 bot 都知道指的是哪里。
+
+- 约束表扩成记忆表：`kind` 为 `constraint`（他的约束原话，原有含义不变）或 `fact`（事实）；`status` 为 `active` 或 `suggested`（调查 bot 提议、等他确认）；带 `tags`，便于查找。
+- PM 工具：`remember(text, tags)` 记一条事实；`recall(query)` 按关键词查。约束仍然每次全部放进上下文；事实只放最近的 15 条，更多的用 `recall` 查。
+- 只存在控制面数据库里，不进仓库（里面可能有机器地址）。密钥、密码、令牌不记：PM 的规则里写明，`remember` 也会拒绝明显像密钥的内容。
+- 知识页上可以查看和删除；`suggested` 的可以确认。
+
+### 7.8 调查
+
+他说「任务面板怪怪的」「我老是加载超时，分析下」这类话时，要有人去现场看，拿证据说话，再决定改什么。调查交给开发 bot 的引擎（Claude Code、Codex 等）在空间上跑，PM 只负责发起和转交，它用的便宜模型不写分析。
+
+**发起**：PM 调 `start_investigation(question, hints, images, space)`。`question` 是他的原话；`hints` 是 PM 用 `recall` 找到的相关记忆；`space` 是从记忆中知道的那台机器（按名字或 label，不填就由 bot 池决定）。这会建一个 `kind=investigate` 的任务，由开发 bot 池接。
+
+**任务状态**：`ready → investigating → done`。运行失败就回到 `ready` 重试，沿用单任务运行次数上限，到上限转决策。
+
+**空间上的执行**（`internal/space/investigate.go`，照设计运行的做法）：
+1. 准备目标分支的只读工作区，建运行目录 `investigation/` 和其中的 `evidence/`，下载附件（他贴的截图）。
+2. 用调查说明启动引擎，引擎以只读权限运行：
+   - Claude Code：`--permission-mode dontAsk` 加 `--allowedTools` 白名单。白名单包括读文件和搜索；只读命令，如 `cat`、`grep`、`ps`、`df`、`journalctl`、`docker logs/ps/inspect`、`curl`、`git log/show/diff`；`node`（跑 Playwright 脚本）；写文件只允许写到运行目录。
+   - Codex：`--sandbox workspace-write`，工作目录设为运行目录，打开网络；仓库在沙箱里可读。
+   - 其他引擎（OpenCode、Antigravity、自定义 CLI）：只能靠说明约束。
+   - 白名单拦得住大多数误操作，但 `node`、`curl` 这类命令本身足以做更多事。生产机器上真正的保护是让空间以低权限用户运行（以后的「只观察空间」）。
+3. 引擎写出 `investigation/report.json` 和 `evidence/*`。
+4. 空间校验 report 的格式，丢掉对仓库的改动，上传证据（最多 20 个文件，每个受产物大小限制），连同 report 一起交回。
+
+**调查说明**（模板）：问题（原话）、已知线索（记忆、附件路径）、代码位置；证据按顺序找：他给的 → 这台机器上能看到的 → 从外部复现（curl、浏览器）→ 读代码推断。拿不到关键证据不要猜，写进 `need_evidence`。不要改仓库，不要重启、删除或修改任何服务和文件。
+
+**report.json**：
+
+```json
+{
+  "conclusion": "写给他的几句话：发现了什么、原因、建议",
+  "evidence_level": "user | machine | external | code",
+  "evidence": [{"file": "evidence/x.png", "note": "说明"}],
+  "proposals": [{"title": "", "brief": "", "criteria": ["当……时，应……"], "areas": [], "confidence": "high | low"}],
+  "questions": [{"question": "", "options": [{"label": "", "detail": "", "recommended": true}]}],
+  "need_evidence": ["要什么、怎么拿"],
+  "memories": ["新发现、以后用得上的事实"]
+}
+```
+
+**结果的去向**（控制面按规则处理，不调 PM）：
+- 在发起的对话里发一张调查卡片：结论原文、证据级别、证据（截图直接显示，文本可展开），以及下面各项的去向。
+- `confidence=high` 的建议直接建任务（来源沿用这次调查，做完后 §7.6 会回报）；`low` 的每条转成一项决策：「建任务 / 先不做」。
+- `questions` 转成决策。
+- `need_evidence` 不为空时，卡片上写明要什么。他补的内容发给 PM，PM 用 `start_investigation(follow_up=任务号)` 续查：同一任务回到 `ready`，补充内容写进说明，引擎接着原来的会话继续（支持的引擎）。
+- `memories` 作为 `suggested` 记忆，等他确认。
+- 调查任务随后转为 `done`。
+
+**这一版不做**：一次调查跨多台机器、浏览器 MCP、只观察空间（标签和低权限部署说明）、定时调查（如 issue 分诊）。
 
 ## 8. 设计 bot
 
@@ -569,3 +635,4 @@ type Template interface { Render(kind string, data any) (string, error) }
 | M7 插件 | 完成：插件宿主（独立进程、stdio 上的 JSON-RPC 2.0、Content-Length 分帧、协议版本握手），`plugin.json` 清单校验（内置引擎名保留、不支持的扩展位在安装时就拒绝），Engine 扩展位的插件适配（每次运行一个新进程、独立进程组、事件流、取消），权限按声明授予（插件只拿到声明过的密钥环境变量），`cadora plugin add/list/remove`、`cadora bot add`；空间启动时加载插件并把插件引擎上报给控制面，bot 可以选用；示例插件 `examples/plugins/engine-shout` 和协议文档 `docs/plugins.md`。验证：示例插件从安装到在空间上跑完任务、提交推送。未做：Verifier / Channel 等其他扩展位开放给插件；插件由控制面下发 |
 | 知识层 | 完成：仓库 `.cadora/` 下的方向（direction.md）、规范（specs/）、设计规范（design/）、决策（decisions/）、规则（rules/），解析沿用 AEL 的 kb 包（front matter、作用路径、作废链）。空间在 hello 时按需把目标分支的知识快照发给控制面（合并后立刻刷新，其余 10 分钟确认一次）；开发和设计的派工说明带上适用的知识（规则总带，规范按改动范围匹配，设计规范给设计 bot 全文），有字数上限，超出的只列标题；PM 上下文带方向全文和其他知识的目录，新增 read_knowledge、propose_knowledge 两个工具，他说「以后都……」时记约束并提规则提案（Mock 也会）；设计 bot 笔记里的「设计规范更新」在原型通过时自动成为设计规范提案。提案进收件箱，批准后成为知识任务：空间提交文件、直接进合并队列（他已审过内容，不再验收）；他在知识页写的直接生效。前端：项目知识页（等批准的提案、方向、规则、规范、设计规范、决策、最近的提案、同步时间）和写一条的面板，群聊顶部入口。真实跑通：一句「以后都不要用系统弹窗」→ 收件箱「PM提议新规则」→ 批准 → 规则文件合并进仓库 main → 知识页刷新。未做：任务结束时的复盘（从打回原因自动提规则）；提案的修改（现在只能批准或不要，或者自己写一条覆盖） |
 | M8 验收准备 | 完成（真实验收要你在 VPS、Mac 和手机上做，步骤见 docs/acceptance.md）：OpenCode 引擎（按文档实现，未对真实 CLI 验证）；PWA（manifest、图标、service worker：可加到主屏幕，断网时界面壳还能打开，API 不缓存）；一条命令安装：控制面自己提供 `/install.sh` 和各平台二进制（自身平台直接给，其他平台放 `<data>/releases`），邀请卡片给出 `curl …/install.sh \| sh -s -- space --invite … --name …`，下载、加入并注册开机服务；`cadora service install server\|space`（Linux systemd 用户服务并开启 linger，root 时为系统服务；macOS launchd，保留当前 PATH 以便找到引擎）；`scripts/release.sh` 交叉编译四个平台；`cadora knowledge import-ael` 把 AEL 项目的 .ael 知识复制到 .cadora（companion-chat 64 份、约 600KB，解析无问题）；companion-chat 验收配方草稿（docs/examples）。验证：两个空间并发开发、合并串行（`TestTwoSpacesSerialMerge`）；安装脚本从真实控制面下载安装；PWA 在 Chromium 里注册并离线打开；控制面空闲 RSS 13MB |
+| 回报、记忆、调查 | 完成（§7.6–7.8）：PM 因他的消息建的任务记下来源（schema v30），后台每 20 秒检查一次，任务完成、停下、转决策或取消时 PM 回到原对话回报一次（只能查看，可以回 SKIP 不发）；PM 的回复规则改成先结论、再原因和下一步。约束表扩成项目记忆（约束 / 事实，事实带标签，调查建议的要他确认），PM 新增 remember、recall，上下文带最近 15 条事实，拒绝看起来像密码或密钥的内容；知识页可以确认和删除。调查是新的任务和运行类型 investigate：PM 用 start_investigation 发起（原话、线索、截图、指定空间、续查），开发 bot 的引擎在空间上的只读工作区里跑（Claude 用 dontAsk 加命令白名单，只能写输出目录，已对 2.1.327 实测；Codex 打开网络、输出目录可写；其他引擎只靠说明），交回 report.json 和证据；结论以调查卡片发回原对话，把握高的建议直接建任务，拿不准的和问题转决策，新事实等他确认；缺证据时他补充的内容让同一调查接着查（支持的引擎接着原会话）。空间版本升到 5（新增 investigate 特性，旧空间不会接调查）。未做：只观察空间（标签、低权限部署说明）、定时调查（issue 分诊）、一次调查跨多台机器 |

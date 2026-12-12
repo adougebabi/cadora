@@ -13,7 +13,7 @@ export interface BoardLane {
 export const BOARD_LANES: readonly BoardLane[] = [
   { key: 'todo', states: ['triage', 'ready', 'parked', 'paused'], sortable: true },
   { key: 'design', states: ['awaiting_approval'], sortable: true },
-  { key: 'doing', states: ['designing', 'contracting', 'developing', 'verifying', 'integrating'], sortable: false },
+  { key: 'doing', states: ['designing', 'contracting', 'developing', 'verifying', 'integrating', 'investigating'], sortable: false },
   { key: 'merge', states: ['awaiting_merge'], sortable: false },
   { key: 'done', states: ['done'], sortable: false },
 ] as const

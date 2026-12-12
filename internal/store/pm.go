@@ -119,7 +119,7 @@ func (s *Store) AddConstraint(projectID, text, sourceMsg string) (*Constraint, e
 	var c Constraint
 	err := s.write(nil, func(tx *sql.Tx) error {
 		var n int
-		tx.QueryRow("SELECT COUNT(*) FROM constraints WHERE project_id=? AND text=? AND state='active'", projectID, text).Scan(&n)
+		tx.QueryRow("SELECT COUNT(*) FROM constraints WHERE project_id=? AND text=? AND state='active' AND kind='constraint'", projectID, text).Scan(&n)
 		if n > 0 {
 			c = Constraint{Text: text}
 			return nil
@@ -136,7 +136,7 @@ func (s *Store) AddConstraint(projectID, text, sourceMsg string) (*Constraint, e
 }
 
 func (s *Store) Constraints(projectID string) ([]Constraint, error) {
-	rows, err := s.db.Query("SELECT id, text FROM constraints WHERE project_id=? AND state='active' ORDER BY created", projectID)
+	rows, err := s.db.Query("SELECT id, text FROM constraints WHERE project_id=? AND state='active' AND kind='constraint' ORDER BY created", projectID)
 	if err != nil {
 		return nil, err
 	}

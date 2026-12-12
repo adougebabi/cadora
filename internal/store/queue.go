@@ -216,7 +216,7 @@ func (s *Store) UpdateTask(taskID string, p TaskPatch) (*model.Task, error) {
 			if err := s.UnpinTask(taskID); err != nil {
 				return nil, err
 			}
-		} else if _, err := s.ReassignTask(taskID, *p.BotID); err != nil {
+		} else if _, err := s.reassignTask(taskID, *p.BotID, "user"); err != nil {
 			return nil, err
 		}
 		if p.Priority == nil && p.Size == nil && p.Labels == nil && p.ParentID == nil {

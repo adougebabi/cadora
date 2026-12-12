@@ -30,6 +30,9 @@ func insertMessage(tx *sql.Tx, now int64, conv, author, kind string, body map[st
 	if body == nil {
 		body = map[string]any{}
 	}
+	if kind == "dispatch" {
+		body["live"] = true
+	}
 	m := model.Message{ID: id, ConversationID: conv, Author: author, Kind: kind, At: now, Body: body}
 	_, err = tx.Exec("INSERT INTO messages(id,conversation_id,author,kind,at,body) VALUES(?,?,?,?,?,?)", m.ID, conv, author, kind, now, encodeJSON(body))
 	return m, err
@@ -460,9 +463,13 @@ func requeueStep(tx *sql.Tx, now int64, t *model.Task) error {
 		if runTaskStates[lastKind] != "" {
 			kind, bot = lastKind, lastBot
 		}
+		if (kind == "verify" || kind == "integrate") && lastRunFoundNoBranch(tx, id) {
+			// Nothing was ever pushed: rerunning verify or integrate fails the same way again.
+			kind, bot = "dev", t.BotID
+		}
 	}
 	state := runTaskStates[kind]
-	if kind == "dev" {
+	if kind == "dev" || kind == "investigate" {
 		state = "ready"
 	}
 	if _, err := tx.Exec("UPDATE tasks SET state=?, parked_reason='', updated=? WHERE id=?", state, now, id); err != nil {
@@ -607,6 +614,12 @@ func (s *Store) applyDecision(d model.Decision) error {
 	if kind == "" || kind == "pm" || d.TaskID == "" {
 		return nil // demo decisions and PM's own questions only record the choice; PM reads it from the chat
 	}
+	if kind == "investigate_proposal" {
+		if d.Choice == "create" {
+			return s.createFromProposal(d)
+		}
+		return nil
+	}
 	switch d.Choice {
 	case "cancel":
 		_, err := s.TaskAction(d.TaskID, "cancel")
@@ -661,4 +674,18 @@ func (s *Store) DismissInbox(key string) error {
 		_, err := tx.Exec("INSERT OR REPLACE INTO inbox_dismissed(item_key, at) VALUES(?,?)", key, s.now())
 		return err
 	})
+}
+
+// lastRunFoundNoBranch: the task's latest run stopped because the task branch is not on the origin.
+// Older spaces did not report NoBranch, so their message counts too.
+func lastRunFoundNoBranch(tx *sql.Tx, taskID string) bool {
+	var result, summary string
+	if tx.QueryRow("SELECT COALESCE(result,''), COALESCE(summary,'') FROM runs WHERE task_id=? ORDER BY rowid DESC LIMIT 1", taskID).Scan(&result, &summary) != nil {
+		return false
+	}
+	var r RunResult
+	if json.Unmarshal([]byte(result), &r) == nil && r.NoBranch {
+		return true
+	}
+	return strings.Contains(summary, "开发还没推送过")
 }

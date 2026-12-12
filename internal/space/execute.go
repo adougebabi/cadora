@@ -3,6 +3,7 @@ package space
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -84,6 +85,8 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 		return n.writeKnowledge(ctx, spec, rep)
 	case "resolve":
 		return n.resolve(ctx, spec, rep)
+	case "investigate":
+		return n.investigate(ctx, spec, rep)
 	}
 	failed := func(format string, args ...any) store.RunResult {
 		msg := fmt.Sprintf(format, args...)
@@ -215,6 +218,10 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 			return out
 		}
 		out.Pushed = true
+	} else if _, err := git(ctx, work, "rev-parse", "--verify", "-q", "origin/"+spec.Repo.Branch); err != nil {
+		// Nothing committed and nothing pushed before: there is nothing to verify. Say so plainly
+		// instead of letting verify fail on a missing branch.
+		out.NoBranch = true
 	}
 	if res.OK {
 		out.Outcome = "succeeded"
@@ -256,6 +263,10 @@ func (n *Node) cache(ctx context.Context, url string, rep *reporter) (string, er
 	return cache, nil
 }
 
+// errNoBranch: verify or integrate found no task branch on the origin — dev never pushed anything,
+// so rerunning that step cannot help; the control plane sends the task back to dev instead.
+var errNoBranch = errors.New("no task branch")
+
 func (n *Node) prepare(ctx context.Context, spec store.RunSpec, rep *reporter, needBranch bool) (work, base string, err error) {
 	cache, err := n.cache(ctx, spec.Repo.URL, rep)
 	if err != nil {
@@ -271,7 +282,7 @@ func (n *Node) prepare(ctx context.Context, spec store.RunSpec, rep *reporter, n
 	}() {
 		startRef = "origin/" + spec.Repo.Branch
 	} else if needBranch {
-		return "", "", fmt.Errorf("任务分支 %s 不存在（开发还没推送过）", spec.Repo.Branch)
+		return "", "", fmt.Errorf("任务分支 %s 不存在（开发还没推送过）: %w", spec.Repo.Branch, errNoBranch)
 	} else if spec.Kind == "dev" && spec.Repo.StartBranch != "" {
 		startRef = "origin/" + spec.Repo.StartBranch
 		fromDesign = true
@@ -311,8 +322,9 @@ func (n *Node) addWorktree(ctx context.Context, cache string, spec store.RunSpec
 	work := filepath.Join(n.Dir, "space", "work", spec.RunID)
 	os.RemoveAll(work)
 	git(ctx, cache, "worktree", "prune")
-	if needBranch || (spec.Kind == "design" && !isCodeDesign(spec)) {
-		// Verify, integrate and prototype design only read (and push): a detached HEAD never fights over the branch.
+	if needBranch || (spec.Kind == "design" && !isCodeDesign(spec)) || spec.Kind == "investigate" {
+		// Verify, integrate, prototype design and investigations only read (and push): a detached HEAD never
+		// fights over the branch.
 		if _, err := git(ctx, cache, "worktree", "add", "-q", "-f", "--detach", work, base); err != nil {
 			return "", err
 		}
@@ -714,7 +726,8 @@ func (n *Node) runEngine(ctx context.Context, eng engine.Engine, spec store.RunS
 		DependencyDir: dependencyDir(ctx),
 		Dir:           work, Prompt: brief, Model: spec.Engine.Model, Command: spec.Engine.Command, Env: extra,
 		SessionID: spec.Engine.SessionID, SessionCostUSD: spec.Engine.SessionCost,
-		Limits: engine.Limits{MaxMinutes: spec.Engine.MaxMinutes, MaxTurns: spec.Engine.MaxTurns},
+		Limits:   engine.Limits{MaxMinutes: spec.Engine.MaxMinutes, MaxTurns: spec.Engine.MaxTurns},
+		ReadOnly: spec.Engine.ReadOnly, OutDir: env[investigationDirEnv],
 	}, events)
 	close(events)
 	wg.Wait()

@@ -23,6 +23,14 @@ func (Codex) Args(inv Invocation) []string {
 	if inv.DependencyDir != "" {
 		args = append(args, "--add-dir", inv.DependencyDir)
 	}
+	if inv.ReadOnly {
+		// An investigation writes its report outside the repository and needs the network (curl, the
+		// deployed site). Codex cannot keep the repository read-only here; the space discards changes to it.
+		args = append(args, "-c", "sandbox_workspace_write.network_access=true")
+		if inv.OutDir != "" {
+			args = append(args, "--add-dir", inv.OutDir)
+		}
+	}
 	if inv.Model != "" {
 		args = append(args, "--model", inv.Model)
 	}

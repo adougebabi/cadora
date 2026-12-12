@@ -105,6 +105,20 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 		reply.Cleanup, err = s.Store.PendingCleanup(id, in.Work, in.BranchTasks)
 		return reply, err
 	}))
+	mux.Handle("POST /space/v1/cleanup/plan", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
+		var in store.PatrolInventory
+		if err := decode(r, &in, 256<<10); err != nil {
+			return nil, err
+		}
+		return s.Store.PlanPatrol(id, in)
+	}))
+	mux.Handle("POST /space/v1/cleanup/report", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
+		var in map[string]store.CleanupTotals
+		if err := decode(r, &in, 1<<20); err != nil {
+			return nil, err
+		}
+		return nil, s.Store.ReportPatrol(id, in)
+	}))
 	mux.Handle("POST /space/v1/projects/{p}/checks", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
 		var in struct {
 			Items    []store.CheckItem `json:"items"`
