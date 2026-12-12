@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams, useRouterState } from '@tanstack/react-router'
 import { Group, Panel, Separator } from 'react-resizable-panels'
@@ -62,7 +62,22 @@ function OverviewNotice({ failed }: { failed: boolean }) {
 function ShellLayout({ path, children }: { path: string; children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false)
   const desktop = useIsDesktop()
-  const topLevel = tabs.some((t) => t.to === path)
+  const pressed = useRef<HTMLElement | null>(null)
+  function clearPress() {
+    pressed.current?.removeAttribute('data-touch-pressed')
+    pressed.current = null
+  }
+
+  // Browsers may defer :active while distinguishing a tap from scrolling.
+  function press(event: PointerEvent) {
+    if (!event.isPrimary || event.button !== 0) return
+    clearPress()
+    if (!(event.target instanceof Element)) return
+    const target = event.target.closest<HTMLElement>('button, a[href], summary, [role=button], [role=menuitem], [role=option]')
+    if (!target || target.matches(':disabled, [aria-disabled=true]')) return
+    pressed.current = target
+    target.setAttribute('data-touch-pressed', '')
+  }
 
   if (desktop) {
     return (
@@ -84,9 +99,15 @@ function ShellLayout({ path, children }: { path: string; children: ReactNode }) 
   }
 
   return (
-    <div className="min-h-svh">
-      <main className={cn(topLevel && path !== '/' && 'pb-20')}>{children}</main>
-      {topLevel && <TabBar path={path} />}
+    <div
+      className="mobile-shell flex h-dvh flex-col"
+      onPointerDownCapture={press}
+      onPointerUpCapture={clearPress}
+      onPointerCancelCapture={clearPress}
+      onPointerLeave={clearPress}
+    >
+      <main className="flex min-h-0 flex-1 flex-col overflow-y-auto [&>*]:shrink-0">{children}</main>
+      <TabBar path={path} />
       <BotSheet />
       <MemberSheet />
     </div>
@@ -95,14 +116,16 @@ function ShellLayout({ path, children }: { path: string; children: ReactNode }) 
 
 function TabBar({ path }: { path: string }) {
   const { t } = useTranslation()
+  // Projects, tasks and prototypes belong to Messages, including project settings.
+  const section = tabs.find(tab => tab.to !== '/' && (path === tab.to || path.startsWith(tab.to + '/')))?.to ?? '/'
   return (
-    <nav aria-label="主导航" className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 backdrop-blur">
-      <ul className="grid grid-cols-4">
+    <nav aria-label="主导航" className="pb-safe relative z-30 shrink-0 border-t bg-background">
+      <ul className="grid grid-cols-4 gap-2">
         {tabs.map(({ to, key, icon: Icon }) => {
-          const active = path === to
+          const active = section === to
           return (
             <li key={to}>
-              <Link to={to} className={cn('flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] outline-none focus-visible:bg-accent', active ? 'text-primary' : 'text-muted-foreground')} aria-current={active ? 'page' : undefined}>
+              <Link to={to} activeOptions={{ exact: true }} className={cn('flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] outline-none focus-visible:bg-accent', active ? 'text-primary' : 'text-muted-foreground')} aria-current={active ? 'page' : undefined}>
                 <Icon className="size-[22px]" strokeWidth={active ? 2.25 : 1.75} />
                 {t(`nav.${key}`)}
               </Link>

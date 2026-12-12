@@ -444,3 +444,39 @@
   .filter-chip svg { display: none; }
 }
 .rail-sidebar [aria-pressed=true] { color: var(--primary); background: var(--accent); }
+
+/* The tab bar owns the bottom safe area. Only the merge toolbar is viewport-fixed. */
+.mobile-shell { --mobile-nav-height: calc(3.5rem + 1px + env(safe-area-inset-bottom)); }
+.mobile-shell > main > :is(.h-dvh, .h-full) { flex: 1; min-height: 0; }
+.mobile-shell > main > .min-h-svh { min-height: 100%; }
+.mobile-shell > main .pb-safe { padding-bottom: 0; }
+
+/* U-39, U-49 — include portalled actions, keep compact controls' visual sizes. */
+@media (width < 1024px) {
+  /* Inline links need a box for min-height to apply. Utilities still win. */
+  @layer base {
+    :is(h4, p, dd, span, li) > a[href] { display: inline-flex; align-items: center; max-width: 100%; }
+  }
+  :is(button, a[href], summary, [role=button], [role=menuitem], [role=option]):not([role=switch], [data-slot=radio-group-item], [data-remove], .min-h-12, .min-h-14, .min-h-16) {
+    min-height: 44px;
+  }
+  :is([data-icon-only], button:not([data-remove]):has(> svg:only-child)) { min-width: 44px; }
+  :is([role=switch], [data-slot=radio-group-item])::after {
+    content: "";
+    position: absolute;
+    inset: 50% auto auto 50%;
+    translate: -50% -50%;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  /* Compact action groups, including tab lists and filters. */
+  :is(.flex, .inline-flex, .grid):has(> :is(button, a[href]) ~ :is(button, a[href])):not(.rail-sidebar *, .gap-3, .gap-4) {
+    gap: 8px;
+  }
+  :is(button, a, summary, [role])[data-touch-pressed],
+  :is(button, a[href], summary, [role=button], [role=menuitem], [role=option]):not(:disabled, [aria-disabled=true]):active {
+    transition: none;
+    background-color: color-mix(in oklab, var(--primary) 24%, var(--background));
+    color: var(--foreground);
+  }
+}

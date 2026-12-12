@@ -69,7 +69,7 @@ function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; latest?: 
       onError: (e) => toast.error(e.message),
     })
   return (
-    <header className="flex flex-wrap items-center justify-between gap-x-3 border-b bg-card px-3 pb-2 @2xl:py-2 @2xl:px-5 @5xl:px-6">
+    <header className="flex flex-wrap items-center justify-between gap-x-3 max-lg:gap-y-2 border-b bg-card px-3 pb-2 @2xl:py-2 @2xl:px-5 @5xl:px-6">
       <div className="flex items-center gap-3 text-[15px]">
         <Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }} className="inline-flex min-h-11 items-center gap-2 rounded-md text-muted-foreground hover:text-foreground focus-visible:ring-2">
           <ArrowLeft className="size-4" />任务列表
@@ -104,7 +104,7 @@ function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; latest?: 
           </DropdownMenu>
         ) : (
           <TaskDrawer trigger={more} title="更多操作">
-            <div className="flex flex-col gap-1 overflow-y-auto overscroll-contain">
+            <div className="flex flex-col gap-2 overflow-y-auto overscroll-contain">
               {items.map((a) => (
                 <DrawerClose
                   key={a}
@@ -272,7 +272,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
           }>
             <QueryView query={runs} loading={<Skeleton className="h-20 w-full rounded-xl" />} empty={<p className="text-muted-foreground">暂无运行记录，任务启动后将在这里显示日志</p>}>
               {() => (
-                <ol>
+                <ol className="max-lg:space-y-2">
                   {history.map(r => <RunRow key={r.id} run={r} spaceName={spaces.data?.find(s => s.id === r.spaceId)?.name} />)}
                 </ol>
               )}
@@ -301,7 +301,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
           {subtasks.length > 0 && <SubtaskSection subtasks={subtasks} pid={pid} bots={bots.data} />}
           {dependents.length > 0 && (
             <Section title={<span className="tabular-nums">{t('subtask.waiting', { count: dependents.length })}</span>}>
-              <ul data-dependent-section className="space-y-0.5 rounded-xl border bg-card p-1">
+              <ul data-dependent-section className="max-lg:space-y-2 lg:space-y-0.5 rounded-xl border bg-card p-1">
                 {dependents.map(item => <RelatedTaskRow key={item.id} task={item} pid={pid} />)}
               </ul>
             </Section>
@@ -309,7 +309,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
 
           {verification.data && verification.data.checks.length > 0 && (
             <Section title={t('task.verification')}>
-              <ul className="space-y-1 rounded-xl border bg-card p-1">
+              <ul className="space-y-2 rounded-xl border bg-card p-1 lg:space-y-1">
                 {verification.data.checks.map((c) => <CheckRow key={c.id} check={c} />)}
               </ul>
             </Section>
@@ -412,7 +412,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
           )}
 
           {task.state === 'awaiting_merge' && (
-            <div className="pb-safe fixed inset-x-0 bottom-0 z-20 border-t bg-background/95 p-3 backdrop-blur lg:static lg:border-0 lg:bg-transparent lg:p-0">
+            <div className="fixed inset-x-0 bottom-[var(--mobile-nav-height,0px)] z-20 border-t bg-background/95 p-3 backdrop-blur lg:static lg:border-0 lg:bg-transparent lg:p-0">
               <div className="mx-auto flex max-w-3xl gap-2">
                 <Button variant="outline" size="touch" className="flex-1" disabled={act.isPending} onClick={() => act.mutate({ taskId: task.id, action: 'back' }, { onSuccess: () => toast(t('toast.done')) })}>
                   {t('task.actions.back')}
@@ -484,7 +484,7 @@ function SubtaskSection({ subtasks, pid, bots = [] }: { subtasks: Task[]; pid: s
               {t(`subtask.groups.${g.key}`)}
               <span className="rounded-full bg-muted px-1.5 text-[11px] tabular-nums">{g.items.length}</span>
             </h3>
-            <ul className="space-y-0.5">
+            <ul className="max-lg:space-y-2 lg:space-y-0.5">
               {g.items.map(item => (
                 <RelatedTaskRow key={item.id} task={item} pid={pid} bots={bots} />
               ))}

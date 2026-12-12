@@ -89,7 +89,7 @@ export function PageHeader({ title, subtitle, back, actions }: { title: ReactNod
   const router = useRouter()
   return (
     <header className="pt-safe sticky top-0 z-20 border-b bg-background/90 backdrop-blur supports-[backdrop-filter]:bg-background/75">
-      <div className="flex h-14 items-center gap-1 px-2 lg:px-4">
+      <div className="flex min-h-14 items-center gap-2 px-2 max-lg:py-2 lg:h-14 lg:gap-1 lg:px-4">
         {back && (
           <Button variant="ghost" size="icon-touch" aria-label={t('nav.back')} className="lg:hidden" onClick={() => router.history.back()}>
             <ChevronLeft />
