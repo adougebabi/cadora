@@ -59,6 +59,9 @@ type Service struct {
 	Start   string `yaml:"start"`
 	Health  string `yaml:"health"`
 	Timeout int    `yaml:"timeout"`
+	// Site is the directory (relative to the repository) where the start command leaves a static build of
+	// the app, e.g. web/dist. A code-mode design uploads it, so the person can click through the design.
+	Site string `yaml:"site"`
 }
 
 type ScreenshotSpec struct {

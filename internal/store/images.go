@@ -249,3 +249,68 @@ func (s *Store) RawMessageBody(id string) string {
 	s.db.QueryRow("SELECT body FROM messages WHERE id=?", id).Scan(&body)
 	return body
 }
+
+// MaxTaskImages is how many reference images one task carries.
+const MaxTaskImages = 8
+
+// projectImages checks that every image was sent in one of the project's conversations and drops
+// duplicates; the IDs come from PM (a model), so unknown ones are refused rather than trusted.
+func (s *Store) projectImages(projectID string, ids []string) ([]string, error) {
+	var out []string
+	seen := map[string]bool{}
+	for _, id := range ids {
+		if id = strings.TrimSpace(id); id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		var conv string
+		if err := s.db.QueryRow("SELECT conversation_id FROM images WHERE id=?", id).Scan(&conv); err != nil {
+			return nil, fail(400, "INVALID", "没有图片 %s", id)
+		}
+		if _, p, _ := strings.Cut(conv, ":"); p != projectID {
+			return nil, fail(400, "INVALID", "图片 %s 不是这个项目里发的", id)
+		}
+		out = append(out, id)
+	}
+	if len(out) > MaxTaskImages {
+		return nil, fail(400, "INVALID", "一个任务最多带 %d 张参考图", MaxTaskImages)
+	}
+	return out, nil
+}
+
+// refImages are a task's reference images as run files (refs/<n>-<id>.<ext>) and the brief section that
+// points the bot at them.
+func refImages(tx *sql.Tx, taskID, kind string) ([]RunFile, string) {
+	var raw string
+	tx.QueryRow("SELECT ref_images FROM tasks WHERE id=?", taskID).Scan(&raw)
+	var ids []string
+	decodeJSON(raw, &ids)
+	var files []RunFile
+	var b strings.Builder
+	b.WriteString("## 参考图\n")
+	if kind == "design" {
+		b.WriteString("他提需求时给了下面这些图（设计稿或截图）。打开图片文件本身看，界面的布局、信息层级、配色、间距和文案都以图为准，尽量还原；图里看不清或和现有规范冲突的地方，按规范做，并在说明里写出和图不一样的地方。\n")
+	} else {
+		b.WriteString("他提需求时给了下面这些图（设计稿或截图）。打开图片文件本身看：已经确认过设计的，以确认的设计为准，这些图作参考；没有设计环节的，界面照着图做。\n")
+	}
+	for i, id := range ids {
+		var mime string
+		if err := tx.QueryRow("SELECT mime FROM images WHERE id=?", id).Scan(&mime); err != nil {
+			continue
+		}
+		path := fmt.Sprintf("refs/%d-%s%s", i+1, id, imageTypes[mime])
+		files = append(files, RunFile{ArtifactID: id, Path: path})
+		fmt.Fprintf(&b, "- {{file:%s}}\n", path)
+	}
+	if len(files) == 0 {
+		return nil, ""
+	}
+	return files, b.String() + "\n"
+}
+
+// MessageConversation is the conversation a message is in ("" when there is no such message).
+func (s *Store) MessageConversation(id string) string {
+	var conv string
+	s.db.QueryRow("SELECT conversation_id FROM messages WHERE id=?", id).Scan(&conv)
+	return conv
+}

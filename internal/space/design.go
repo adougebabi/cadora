@@ -265,6 +265,14 @@ func (n *Node) designCode(ctx context.Context, spec store.RunSpec, rep *reporter
 	}
 	out.Screenshots = n.screenshots(ctx, env, spec.RunID, shotSpecs, rep)
 	env.stop()
+	if site := strings.TrimSpace(sv.Site); site != "" {
+		rep.activity("上传可点的预览")
+		if id, err := n.uploadSite(ctx, spec.RunID, work, site); err != nil {
+			rep.log("可点的预览没有上传（只有截图）：" + err.Error())
+		} else {
+			out.SiteArtifact = id
+		}
+	}
 
 	if notes, err := os.ReadFile(filepath.Join(protoDir, "notes.md")); err == nil && len(notes) > 0 {
 		var nu struct {

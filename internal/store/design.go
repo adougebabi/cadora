@@ -1,6 +1,7 @@
 package store
 
 import (
+	"crypto/rand"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -31,15 +32,37 @@ type Prototype struct {
 	Notes       string             `json:"notes,omitempty"` // the design notes (markdown), when small enough
 	Screenshots []model.Screenshot `json:"screenshots"`
 	Created     int64              `json:"created"`
+	// SiteURL is where a code-mode design's clickable preview is served (its entry page), when there is one.
+	SiteURL string `json:"siteUrl,omitempty"`
+}
+
+// SitePath is the URL prefix clickable code-mode previews are served under: SitePath + token + "/" + file.
+const SitePath = "/api/v1/prototype-sites/"
+
+// PrototypeSite finds the clickable preview served under token: its prototype and .tar.gz artifact file.
+func (s *Store) PrototypeSite(token string) (protoID, archive string, err error) {
+	var artifact string
+	if token == "" {
+		return "", "", notFound("preview", token)
+	}
+	err = s.db.QueryRow("SELECT id, site_artifact FROM prototypes WHERE site_token=? AND site_artifact<>''", token).Scan(&protoID, &artifact)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", notFound("preview", token)
+	}
+	if err != nil {
+		return "", "", err
+	}
+	archive, _, err = s.Artifact(artifact)
+	return protoID, archive, err
 }
 
 // Prototype returns one prototype with its notes text and commit link (when applicable).
 func (s *Store) Prototype(id string) (*Prototype, error) {
 	var p Prototype
-	var shots, notesArtifact, repo string
-	err := s.db.QueryRow(`SELECT p.id, p.task_id, p.version, p.state, p.note, p.feedback, COALESCE(p.html_artifact,''), p.notes_artifact, p.screenshots, p.branch, p.commit_sha, p.created, COALESCE(pr.repo,'')
+	var shots, notesArtifact, repo, siteArtifact, siteToken string
+	err := s.db.QueryRow(`SELECT p.id, p.task_id, p.version, p.state, p.note, p.feedback, COALESCE(p.html_artifact,''), p.notes_artifact, p.screenshots, p.branch, p.commit_sha, p.created, COALESCE(pr.repo,''), p.site_artifact, p.site_token
 		FROM prototypes p LEFT JOIN tasks t ON t.id=p.task_id LEFT JOIN projects pr ON pr.id=t.project_id WHERE p.id=?`, id).
-		Scan(&p.ID, &p.TaskID, &p.Version, &p.State, &p.Note, &p.Feedback, &p.HTML, &notesArtifact, &shots, &p.Branch, &p.CommitSHA, &p.Created, &repo)
+		Scan(&p.ID, &p.TaskID, &p.Version, &p.State, &p.Note, &p.Feedback, &p.HTML, &notesArtifact, &shots, &p.Branch, &p.CommitSHA, &p.Created, &repo, &siteArtifact, &siteToken)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, notFound("prototype", id)
 	}
@@ -48,6 +71,9 @@ func (s *Store) Prototype(id string) (*Prototype, error) {
 	}
 	p.Screenshots = []model.Screenshot{}
 	decodeJSON(shots, &p.Screenshots)
+	if siteArtifact != "" && siteToken != "" {
+		p.SiteURL = SitePath + siteToken + "/index.html"
+	}
 	if p.CommitSHA != "" && repo != "" {
 		p.CommitURL = CommitWebURL(repo, p.CommitSHA)
 	}
@@ -165,7 +191,7 @@ func (s *Store) createDesignTask(tx *sql.Tx, now int64, projectID string, in New
 		id, projectID, title, bot, encodeJSON(criteria), branch, now, brief); err != nil {
 		return "", err
 	}
-	if _, err := tx.Exec("UPDATE tasks SET design_reason=? WHERE id=?", in.DesignReason, id); err != nil {
+	if _, err := tx.Exec("UPDATE tasks SET design_reason=?, ref_images=? WHERE id=?", in.DesignReason, encodeJSON(orEmpty(in.Images)), id); err != nil {
 		return "", err
 	}
 	// The design task enters with the dev task's priority and labels; its size is the default.
@@ -302,6 +328,17 @@ func (f *flowTx) recordPrototype(runID, botID string, r RunResult) error {
 		id, f.t.ID, version, runID, r.PrototypeArtifact, r.NotesArtifact, note, encodeJSON(orEmpty(r.Screenshots)), branch, commitSHA, f.now); err != nil {
 		return err
 	}
+	hasSite := false
+	if r.SiteArtifact != "" {
+		var owner string
+		f.tx.QueryRow("SELECT run_id FROM artifacts WHERE id=?", r.SiteArtifact).Scan(&owner)
+		if owner == runID { // only this run's own upload
+			if _, err := f.tx.Exec("UPDATE prototypes SET site_artifact=?, site_token=? WHERE id=?", r.SiteArtifact, rand.Text(), id); err != nil {
+				return err
+			}
+			hasSite = true
+		}
+	}
 	if _, err := f.tx.Exec("UPDATE tasks SET state='awaiting_approval', prototype_id=?, summary=?, updated=? WHERE id=?", id, note, f.now, f.t.ID); err != nil {
 		return err
 	}
@@ -335,6 +372,9 @@ func (f *flowTx) recordPrototype(runID, botID string, r RunResult) error {
 		}
 		if len(r.Screenshots) > 0 {
 			card["screenshots"] = r.Screenshots
+		}
+		if hasSite {
+			card["site"] = true // a clickable preview on the prototype page
 		}
 	}
 	for _, conv := range []string{"group:" + f.t.ProjectID, "pm:" + f.t.ProjectID} {

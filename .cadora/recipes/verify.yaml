@@ -7,6 +7,8 @@ services:
     start: cd web && VITE_DATA=mock pnpm build && pnpm exec vite preview --host 127.0.0.1 --port {{port}} --strictPort
     health: /
     timeout: 180
+    # The mock build the preview serves: uploaded with a code-mode design so it can be clicked through.
+    site: web/dist
 
 checks:
   - id: go-vet
