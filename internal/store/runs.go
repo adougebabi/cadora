@@ -1020,43 +1020,40 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 					return err
 				}
 			}
+			// The bot that takes the step says so itself; steps without a bot (merge, knowledge) are PM's.
+			where := fmt.Sprintf("%s @ %s", engineName, spaceName)
 			var text string
 			switch c.kind {
 			case "dev":
-				text = fmt.Sprintf("%s 开始开发：%s（%s @ %s）", sp.TaskID, c.botName, engineName, spaceName)
+				if c.prototypeID != "" && c.lastReport == "" && sp.Attempt == 1 {
+					text = fmt.Sprintf("我接过 %s 的设计开始开发（%s）", sp.TaskID, where)
+				} else {
+					text = fmt.Sprintf("我开始开发 %s（%s）", sp.TaskID, where)
+				}
 				if engineKey != c.engineKey {
-					text += "，主引擎额度快用完或不可用，改用备用引擎"
+					text += "，主引擎额度快用完或不可用，我改用备用引擎"
 				}
 			case "verify":
-				text = fmt.Sprintf("%s 开始验收：%s @ %s", sp.TaskID, firstNonEmpty(c.botName, "验收"), spaceName)
+				text = fmt.Sprintf("我开始验收 %s（在 %s 上）", sp.TaskID, spaceName)
 			case "design":
 				if sp.DesignMode == model.DesignModeCode {
-					text = fmt.Sprintf("%s 开始设计界面：%s（%s @ %s）", sp.TaskID, c.botName, engineName, spaceName)
+					text = fmt.Sprintf("我开始设计 %s 的界面（%s）", sp.TaskID, where)
 				} else {
-					text = fmt.Sprintf("%s 开始出原型：%s（%s @ %s）", sp.TaskID, c.botName, engineName, spaceName)
+					text = fmt.Sprintf("我开始给 %s 出原型（%s）", sp.TaskID, where)
 				}
 			case "integrate":
-				text = fmt.Sprintf("%s 开始合并到 %s（@ %s）", sp.TaskID, c.target, spaceName)
+				text = fmt.Sprintf("我开始把 %s 合并到 %s（在 %s 上）", sp.TaskID, c.target, spaceName)
 			case "resolve":
-				text = fmt.Sprintf("%s 开始解决合并冲突：%s（%s @ %s）", sp.TaskID, c.botName, engineName, spaceName)
+				text = fmt.Sprintf("我开始解决 %s 的合并冲突（%s）", sp.TaskID, where)
 			case "knowledge":
-				text = fmt.Sprintf("%s 开始写入知识（@ %s）", sp.TaskID, spaceName)
+				text = fmt.Sprintf("我开始把 %s 的知识写进仓库（在 %s 上）", sp.TaskID, spaceName)
 			case "investigate":
-				text = fmt.Sprintf("%s 开始调查：%s（%s @ %s）", sp.TaskID, c.botName, engineName, spaceName)
+				text = fmt.Sprintf("我开始调查 %s（%s）", sp.TaskID, where)
 			}
 			if sp.Attempt > 1 {
-				text += fmt.Sprintf("，第 %d 次尝试", sp.Attempt)
+				text += fmt.Sprintf("，这是第 %d 次尝试", sp.Attempt)
 			}
-			event := map[string]any{"text": text}
-			if c.kind == "dev" && c.prototypeID != "" && c.lastReport == "" && sp.Attempt == 1 {
-				event["taskId"] = sp.TaskID
-				event["handoff"] = "设计交付 → 开发接力: " + c.botName
-			} else if c.kind == "verify" {
-				event["taskId"] = sp.TaskID
-				event["handoff"] = "开发提交 → 自动化验收: " + strings.TrimPrefix(text, sp.TaskID+" 开始验收：")
-			}
-			_, err := insertMessage(tx, now, "group:"+sp.ProjectID, "system", "event", event)
-			return err
+			return say(tx, now, sp.ProjectID, botAuthor(c.botID), chatLine{Text: text, TaskID: sp.TaskID})
 		}
 		return nil
 	})
@@ -1470,7 +1467,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			}
 		}
 		group := "group:" + t.ProjectID
-		f := &flowTx{s: s, tx: tx, now: now, t: t, p: p}
+		f := &flowTx{s: s, tx: tx, now: now, t: t, p: p, by: botAuthor(botID)}
 
 		agent := agentRun(kind)
 		stepState := map[string]string{"dev": "ready", "design": "designing", "investigate": "ready"}[kind]
@@ -1487,7 +1484,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 					return err
 				}
 				tx.Exec("UPDATE tasks SET state=?, parked_reason=?, updated=? WHERE id=?", stepState, truncate(why, 120), now, taskID)
-				return f.event(taskID + "：" + why + "，已重新排队")
+				return f.say(f.by, chatLine{Text: fmt.Sprintf("我这边的引擎暂时用不了，%s 先放回队列，换池里别的 bot 或备用引擎接着做", taskID), Detail: why})
 			}
 		}
 
@@ -1534,12 +1531,14 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				}
 				tx.Exec("UPDATE runs SET state='canceled' WHERE id=?", runID) // not resumed by the sweep: the new run carries on
 				tx.Exec("UPDATE tasks SET state=?, parked_reason='', updated=? WHERE id=?", stepState, now, taskID)
-				return f.event(taskID + "：" + reason + "，重新排队")
+				return f.say(f.by, chatLine{Text: fmt.Sprintf("我的 %s 额度不够了，%s 交回队列，让池里别的 bot 接着做", engine, taskID), Detail: reason})
 			}
 
 			tx.Exec("UPDATE tasks SET state='parked', parked_reason=?, updated=? WHERE id=?", reason, now, taskID)
 			tx.Exec("UPDATE bots SET status='stuck', activity=? WHERE id=?", engine+" 受限，等待重试", botID)
-			return f.event(fmt.Sprintf("%s 挂起：%s 上 %s", taskID, spaceName, reason))
+			hint := s.limitHint(record.reason(), record.RetryAt, r.ResetAt > now)
+			return f.say(f.by, chatLine{Text: fmt.Sprintf("%s 我先停一下：%s 上的 %s 额度不够了，可用后我自动接着做", taskID, spaceName, engine),
+				Detail: "判定依据：" + hint + "\n原始记录：" + firstNonEmpty(record.Raw, record.RawEvent, r.Summary)})
 		}
 
 		switch kind {
@@ -1605,7 +1604,11 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				return err
 			}
 			tx.Exec("UPDATE tasks SET state='verifying', summary=?, parked_reason='', updated=? WHERE id=?", summary, now, taskID)
-			return f.queueVerify()
+			verifier, err := f.queueVerify()
+			if err != nil {
+				return err
+			}
+			return f.say(f.by, chatLine{Text: fmt.Sprintf("%s 我做完了，%s 帮我验收一下", taskID, at(tx, verifier, "交给验收")), Mentions: []string{verifier}})
 
 		case "verify":
 			if outcome == "failed" && (r.NoBranch || r.NoCommits) {
@@ -1670,14 +1673,14 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				if err := queueRun(tx, now, taskID, "integrate", "", 1); err != nil {
 					return err
 				}
-				return f.event(taskID + " 解决冲突后重新验收通过，继续合并")
+				return f.say(f.by, chatLine{Text: taskID + " 解决冲突后我重新验收通过了，接着合并"})
 			}
 			if p.Settings.AutoMerge {
 				tx.Exec("UPDATE tasks SET state='integrating', updated=? WHERE id=?", now, taskID)
 				if err := queueRun(tx, now, taskID, "integrate", "", 1); err != nil {
 					return err
 				}
-				return f.event(taskID + " 验收通过，按项目设置自动合并")
+				return f.say(f.by, chatLine{Text: taskID + " 我验收通过了，按项目设置直接合并"})
 			}
 			tx.Exec("UPDATE tasks SET state='awaiting_merge', updated=? WHERE id=?", now, taskID)
 			_, err = insertMessage(tx, now, "pm:"+t.ProjectID, "pm", "result", map[string]any{"taskId": taskID, "phase": "result", "outcome": "pass",
@@ -1702,11 +1705,19 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				markKnowledgeStale(tx, t.ProjectID)
 				endRepair(tx, taskID)
 				tx.Exec("UPDATE tasks SET state='done', parked_reason='', updated=? WHERE id=?", now, taskID)
-				text := fmt.Sprintf("%s 已合并到 %s（%s）", taskID, firstNonEmpty(t.TargetBranch, p.TargetBranch), shortSHA(r.MergeSHA))
-				if len(r.AutoResolved) > 0 {
-					text += "，自动解决了冲突：" + strings.Join(r.AutoResolved, "、")
+				line := chatLine{Text: fmt.Sprintf("我把 %s 合并到 %s 了（%s）", taskID, firstNonEmpty(t.TargetBranch, p.TargetBranch), shortSHA(r.MergeSHA))}
+				if r.MergeSHA != "" {
+					ref := map[string]any{"kind": "commit", "id": shortSHA(r.MergeSHA), "sha": r.MergeSHA}
+					if url := CommitWebURL(p.Repo, r.MergeSHA); url != "" {
+						ref["url"] = url
+					}
+					line.Refs = []map[string]any{ref}
 				}
-				if err := f.event(text); err != nil {
+				if len(r.AutoResolved) > 0 {
+					line.Text += "，顺手解决了冲突"
+					line.Detail = "自动解决的冲突文件：" + strings.Join(r.AutoResolved, "、")
+				}
+				if err := f.say("pm", line); err != nil {
 					return err
 				}
 				_, err := insertMessage(tx, now, "pm:"+t.ProjectID, "pm", "text", map[string]any{"taskId": taskID, "text": fmt.Sprintf("%s %s 已合并，这件事完成了。", taskID, t.Title)})
@@ -1724,7 +1735,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 					if err := queueRun(tx, now, taskID, "integrate", "", attempt+1); err != nil {
 						return err
 					}
-					return f.event(fmt.Sprintf("%s 合并没有完成（%s），自动重试", taskID, truncate(summary, 60)))
+					return f.say("pm", chatLine{Text: fmt.Sprintf("%s 这次没合并成功，我再试一次", taskID), Detail: summary})
 				}
 				return f.park("合并没有完成："+truncate(summary, 80), "merge_failed")
 			}
@@ -1744,17 +1755,26 @@ type flowTx struct {
 	now int64
 	t   *model.Task
 	p   *model.Project
+	// by is who did the step being applied ("bot:<id>"); PM when empty.
+	by string
 }
 
-func (f *flowTx) event(text string) error {
-	_, err := insertMessage(f.tx, f.now, "group:"+f.t.ProjectID, "system", "event", map[string]any{"text": text})
-	return err
+// say posts a first-person line about the task in its project group (see chatLine).
+func (f *flowTx) say(author string, l chatLine) error {
+	if author == "" {
+		author = "pm"
+	}
+	if l.TaskID == "" {
+		l.TaskID = f.t.ID
+	}
+	return say(f.tx, f.now, f.t.ProjectID, author, l)
 }
 
-func (f *flowTx) queueVerify() error {
+// queueVerify queues the verification and returns the verify bot it goes to ("" when there is none).
+func (f *flowTx) queueVerify() (string, error) {
 	var verifier string
 	f.tx.QueryRow("SELECT id FROM bots WHERE project_id=? AND role='verify' AND enabled=1 AND deleted=0 ORDER BY position LIMIT 1", f.t.ProjectID).Scan(&verifier)
-	return queueRun(f.tx, f.now, f.t.ID, "verify", verifier, 1)
+	return verifier, queueRun(f.tx, f.now, f.t.ID, "verify", verifier, 1)
 }
 
 // debt records a "let through, look at it later" item once per task and text.
@@ -1784,6 +1804,13 @@ func (f *flowTx) rework(report, from string) error {
 		if err := queueRun(f.tx, f.now, f.t.ID, initialRunKind(f.t.Kind), f.t.BotID, 1); err != nil {
 			return err
 		}
+		if from == "verify" {
+			// The verify bot hands it back to the dev bot itself; the report is folded under its line.
+			if err := f.say(f.by, chatLine{Text: fmt.Sprintf("%s 验收没通过，%s 退回给你改一下", f.t.ID, at(f.tx, f.t.BotID, "退回开发")),
+				Detail: report, Mentions: []string{f.t.BotID}}); err != nil {
+				return err
+			}
+		}
 		label := map[string]string{"precheck": "验收前复核没过", "verify": "验收没通过", "merge": "合并前发现问题", "dev": "上次没做完", "design": "原型没做出来", "investigate": "调查没做完"}[from]
 		_, err := insertMessage(f.tx, f.now, "group:"+f.t.ProjectID, "pm", "dispatch", map[string]any{"to": f.t.BotID, "taskId": f.t.ID, "title": f.t.Title,
 			"note": fmt.Sprintf("%s（第 %d 次打回）：%s", label, count, truncate(firstLineOf(report), 120)), "criteria": len(f.t.Criteria), "rework": true})
@@ -1810,7 +1837,7 @@ func (f *flowTx) gateBlocked(botID string, g DevGate, botSummary string) error {
 			if err != nil {
 				return err
 			}
-			return f.event(f.t.ID + " 有子任务、自身没有改动：改为需求容器，子任务全部完成后自动完成")
+			return f.say("pm", chatLine{Text: f.t.ID + " 自己没有改动、只有子任务，我把它改成需求容器，子任务全部完成后它自动完成"})
 		}
 	}
 	conclusion := g.Conclusion()
@@ -1844,7 +1871,7 @@ func (f *flowTx) backToDev(summary, from string) error {
 		if err != nil {
 			return err
 		}
-		return f.event(f.t.ID + " 有子任务、自身没有改动：改为需求容器，子任务全部完成后自动完成")
+		return f.say("pm", chatLine{Text: f.t.ID + " 自己没有改动、只有子任务，我把它改成需求容器，子任务全部完成后它自动完成"})
 	}
 	if summary == "" {
 		summary = fmt.Sprintf("任务分支 %s 在远端不存在", f.t.Branch)
@@ -1857,7 +1884,7 @@ func (f *flowTx) park(reason, kind string) error {
 	if _, err := f.tx.Exec("UPDATE tasks SET state='parked', parked_reason=?, updated=? WHERE id=?", reason, f.now, f.t.ID); err != nil {
 		return err
 	}
-	if err := f.event(f.t.ID + " 停下：" + reason); err != nil {
+	if err := f.say(f.by, f.stopLine(reason)); err != nil {
 		return err
 	}
 	return f.decision(kind, fmt.Sprintf("%s %s：%s。怎么处理？", f.t.ID, f.t.Title, reason), []model.Option{
@@ -1997,7 +2024,7 @@ func (s *Store) Sweep() error {
 			}
 			tx.Exec("UPDATE runs SET state='lost', ended=?, summary='失联', cancel=1 WHERE id=?", now, l.id)
 			tx.Exec("UPDATE bots SET status='idle', activity='' WHERE id=?", l.bot)
-			text := fmt.Sprintf("%s 的运行失联", l.task)
+			line := chatLine{TaskID: l.task}
 			if l.attempt < MaxAttempts {
 				id, err := nextID(tx, "run", "R-")
 				if err != nil {
@@ -2006,12 +2033,13 @@ func (s *Store) Sweep() error {
 				var kind, engine string
 				tx.QueryRow("SELECT kind, engine FROM runs WHERE id=?", l.id).Scan(&kind, &engine)
 				tx.Exec("INSERT INTO runs(id,task_id,kind,bot_id,space_id,engine,state,started,created,attempt,summary) VALUES(?,?,?,?,'',?,'queued',0,?,?,'排队中')", id, l.task, kind, l.bot, engine, now, l.attempt+1)
-				text += fmt.Sprintf("，已重新排队（第 %d 次）", l.attempt+1)
+				line.Text = fmt.Sprintf("我和 %s 的运行失联了，排上第 %d 次接着做", l.task, l.attempt+1)
 			} else {
 				tx.Exec("UPDATE tasks SET state='parked', parked_reason=?, updated=? WHERE id=?", fmt.Sprintf("连续失联 %d 次，等你决定", MaxAttempts), now, l.task)
-				text += fmt.Sprintf("，已连续 %d 次，停下来等你决定", MaxAttempts)
+				line.Text = fmt.Sprintf("%s 的运行已经连续失联 %d 次，我先停下来等你决定", l.task, MaxAttempts)
 			}
-			if _, err := insertMessage(tx, now, "group:"+l.project, "system", "event", map[string]any{"text": text}); err != nil {
+			line.Detail = fmt.Sprintf("运行 %s 超过时限没有回报", l.id)
+			if err := say(tx, now, l.project, botAuthor(l.bot), line); err != nil {
 				return err
 			}
 		}
@@ -2137,7 +2165,7 @@ func (s *Store) approvalTimeouts(tx *sql.Tx, now int64) error {
 			if err := queueRun(tx, now, w.id, "integrate", "", 1); err != nil {
 				return err
 			}
-			if err := f.event(fmt.Sprintf("%s 等你超过 %d 小时，按项目设置自动合并", w.id, int(ApprovalTimeout.Hours()))); err != nil {
+			if err := f.say("pm", chatLine{Text: fmt.Sprintf("%s 等你超过 %d 小时了，我按项目设置直接合并", w.id, int(ApprovalTimeout.Hours()))}); err != nil {
 				return err
 			}
 		case "cancel":
@@ -2145,7 +2173,7 @@ func (s *Store) approvalTimeouts(tx *sql.Tx, now int64) error {
 				return err
 			}
 			tx.Exec("UPDATE tasks SET state='canceled', updated=? WHERE id=?", now, w.id)
-			if err := f.event(fmt.Sprintf("%s 等你超过 %d 小时，按项目设置取消", w.id, int(ApprovalTimeout.Hours()))); err != nil {
+			if err := f.say("pm", chatLine{Text: fmt.Sprintf("%s 等你超过 %d 小时了，我按项目设置把它取消", w.id, int(ApprovalTimeout.Hours()))}); err != nil {
 				return err
 			}
 		}
@@ -2346,7 +2374,7 @@ func (s *Store) parkOverRuns(tx *sql.Tx, runID, taskID string, used int) error {
 	if _, err := tx.Exec("UPDATE tasks SET state='parked', parked_reason=?, updated=? WHERE id=?", reason, now, taskID); err != nil {
 		return err
 	}
-	if err := f.event(taskID + " 停下：" + reason); err != nil {
+	if err := f.say("pm", chatLine{Text: fmt.Sprintf("%s %s，我先停下来等你决定要不要继续", taskID, reason)}); err != nil {
 		return err
 	}
 	return f.decision("task_budget", fmt.Sprintf("%s %s %s。还要继续吗？", taskID, t.Title, reason), []model.Option{

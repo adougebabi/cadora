@@ -159,7 +159,7 @@ func resumeQuota(tx *sql.Tx, now int64, spaceID, name string) error {
 		if _, err := tx.Exec("UPDATE bots SET status='idle', activity='' WHERE id=? AND status='stuck'", x.bot); err != nil {
 			return err
 		}
-		if _, err := insertMessage(tx, now, "group:"+x.project, "system", "event", map[string]any{"text": x.task + " 引擎可重试，已重新排队"}); err != nil {
+		if err := say(tx, now, x.project, botAuthor(x.bot), chatLine{Text: fmt.Sprintf("%s 可以再试了，%s 我排上队接着做", firstNonEmpty(engineLabel(x.engine), "引擎"), x.task), TaskID: x.task}); err != nil {
 			return err
 		}
 	}

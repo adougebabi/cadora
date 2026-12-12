@@ -33,7 +33,11 @@ func insertMessage(tx *sql.Tx, now int64, conv, author, kind string, body map[st
 	if kind == "dispatch" {
 		body["live"] = true
 	}
+	if author == "system" && strings.HasPrefix(conv, "group:") {
+		author = "pm" // nothing speaks in a group without a speaker: the project's PM says it
+	}
 	m := model.Message{ID: id, ConversationID: conv, Author: author, Kind: kind, At: now, Body: body}
+	voice(newSpeakers(tx), &m)
 	_, err = tx.Exec("INSERT INTO messages(id,conversation_id,author,kind,at,body) VALUES(?,?,?,?,?,?)", m.ID, conv, author, kind, now, encodeJSON(body))
 	return m, err
 }
@@ -301,6 +305,13 @@ func (s *Store) SaveSettings(projectID string, patch json.RawMessage) (*model.Pr
 //	approve — design prototypes (awaiting_approval)
 //	skip_design — go to development without waiting for the prototype (see SkipDesign)
 func (s *Store) TaskAction(id, action string) (*model.Task, error) {
+	return s.TaskActionAs(id, action, "user")
+}
+
+// TaskActionAs is TaskAction done by someone: "user" (the person, on the board or in a card), "pm"
+// (PM on their behalf) or "" (the flow carrying out a decision the person already answered in chat).
+// The person's own actions show in the group as their own line; PM says what happens next.
+func (s *Store) TaskActionAs(id, action, by string) (*model.Task, error) {
 	if action == "skip_design" {
 		return s.SkipDesign(id, "")
 	}
@@ -327,6 +338,11 @@ func (s *Store) TaskAction(id, action string) (*model.Task, error) {
 			return err
 		}
 		f := &flowTx{s: s, tx: tx, now: now, t: t, p: p}
+		if by == "user" {
+			if err := f.say("user", chatLine{Text: userActionText(t, action)}); err != nil {
+				return err
+			}
+		}
 		switch action {
 		case "merge":
 			if err := need("awaiting_merge"); err != nil {
@@ -336,7 +352,7 @@ func (s *Store) TaskAction(id, action string) (*model.Task, error) {
 			if err := queueRun(tx, now, id, "integrate", "", 1); err != nil {
 				return err
 			}
-			return f.event(id + " 进入合并队列")
+			return f.say("pm", chatLine{Text: "好，我把 " + id + " 排进合并队列"})
 		case "back":
 			if err := need("verifying", "awaiting_merge", "parked"); err != nil {
 				return err
@@ -365,7 +381,7 @@ func (s *Store) TaskAction(id, action string) (*model.Task, error) {
 			}
 			closeDecisions(tx, id)
 			tx.Exec("UPDATE tasks SET state='paused', paused_from=?, parked_reason='', updated=? WHERE id=?", t.State, now, id)
-			return f.event(id + " 已暂停")
+			return f.say("pm", chatLine{Text: "好，" + id + " 我先停下来，槽位让给别的任务"})
 		case "resume":
 			if err := need("paused"); err != nil {
 				return err
@@ -375,13 +391,13 @@ func (s *Store) TaskAction(id, action string) (*model.Task, error) {
 			if from == "awaiting_approval" || from == "awaiting_merge" {
 				// Nothing was running: it goes back to waiting for the person.
 				tx.Exec("UPDATE tasks SET state=?, paused_from='', updated=? WHERE id=?", from, now, id)
-				return f.event(id + " 继续：回到" + map[string]string{"awaiting_approval": "原型待确认", "awaiting_merge": "待合并"}[from])
+				return f.say("pm", chatLine{Text: id + " 我放回" + map[string]string{"awaiting_approval": "原型待确认", "awaiting_merge": "待合并"}[from] + "了，等你处理"})
 			}
 			tx.Exec("UPDATE tasks SET paused_from='' WHERE id=?", id)
 			if err := requeueStep(tx, now, t); err != nil {
 				return err
 			}
-			return f.event(id + " 继续，重新排队")
+			return f.say("pm", chatLine{Text: "好，" + id + " 我接着安排，轮到时从停下的地方继续"})
 		case "retry":
 			if err := need("ready", "designing", "developing", "verifying", "integrating", "parked"); err != nil {
 				return err
@@ -396,7 +412,7 @@ func (s *Store) TaskAction(id, action string) (*model.Task, error) {
 					return err
 				}
 				// Its work is in its sub-tasks: another dev run would change nothing again.
-				return f.event(id + " 有子任务、自身没有改动：改为需求容器，子任务全部完成后自动完成")
+				return f.say("pm", chatLine{Text: id + " 自己没有改动、只有子任务，我把它改成需求容器，子任务全部完成后它自动完成"})
 			}
 			if t.State == "parked" {
 				tx.Exec("UPDATE tasks SET conflict_count=0 WHERE id=?", id) // another full round of conflict repairs
@@ -404,7 +420,7 @@ func (s *Store) TaskAction(id, action string) (*model.Task, error) {
 			if err := requeueStep(tx, now, t); err != nil {
 				return err
 			}
-			return f.event(id + " 重新排队")
+			return f.say("pm", chatLine{Text: "好，" + id + " 我再安排一次，轮到时" + at(tx, t.BotID, "能接的 bot") + " 接着做", Mentions: []string{t.BotID}})
 		case "skip":
 			if err := need("verifying"); err != nil {
 				return err
@@ -417,14 +433,14 @@ func (s *Store) TaskAction(id, action string) (*model.Task, error) {
 			if err := f.debt("跳过了验收，合并前没有自动检查"); err != nil {
 				return err
 			}
-			return f.event(id + " 跳过验收，等你合并")
+			return f.say("pm", chatLine{Text: "好，" + id + " 不验收了，我记了一笔待补的检查，等你合并"})
 		case "cancel":
 			if err := cancelActive(tx, now, id); err != nil {
 				return err
 			}
 			closeDecisions(tx, id)
 			tx.Exec("UPDATE tasks SET state='canceled', parked_reason='', updated=? WHERE id=?", now, id)
-			return f.event(id + " 已取消")
+			return f.say("pm", chatLine{Text: "好，" + id + " 我取消了"})
 		case "approve":
 			if err := need("awaiting_approval"); err != nil {
 				return err
@@ -601,8 +617,12 @@ func (s *Store) DecideWithReply(id, optionID string) (*model.Decision, *model.Me
 				return err
 			}
 		}
-		_, err = insertMessage(tx, s.now(), "group:"+d.ProjectID, "system", "event", map[string]any{"text": "你选择了「" + chosen.Label + "」：" + d.Question})
-		return err
+		// The person's own answer, in their words; the question is folded under it.
+		text := "就「" + chosen.Label + "」吧"
+		if d.TaskID != "" {
+			text = d.TaskID + " " + text
+		}
+		return say(tx, s.now(), d.ProjectID, "user", chatLine{Text: text, Detail: d.Question, TaskID: d.TaskID})
 	})
 	if err != nil {
 		return nil, nil, err
@@ -629,10 +649,10 @@ func (s *Store) applyDecision(d model.Decision) error {
 	}
 	switch d.Choice {
 	case "cancel":
-		_, err := s.TaskAction(d.TaskID, "cancel")
+		_, err := s.TaskActionAs(d.TaskID, "cancel", "")
 		return err
 	case "retry":
-		_, err := s.TaskAction(d.TaskID, "retry")
+		_, err := s.TaskActionAs(d.TaskID, "retry", "")
 		return err
 	case "more":
 		if err := s.write([]string{TopicTasks}, func(tx *sql.Tx) error {
@@ -641,7 +661,7 @@ func (s *Store) applyDecision(d model.Decision) error {
 		}); err != nil {
 			return err
 		}
-		_, err := s.TaskAction(d.TaskID, "retry")
+		_, err := s.TaskActionAs(d.TaskID, "retry", "")
 		return err
 	case "continue":
 		return s.write([]string{TopicTasks, TopicMessages}, func(tx *sql.Tx) error {
@@ -695,4 +715,27 @@ func lastRunFoundNoBranch(tx *sql.Tx, taskID string) bool {
 		return true
 	}
 	return strings.Contains(summary, "开发还没推送过")
+}
+
+// userActionText is how the person says an action they took on a task (rule chat-message-voice).
+func userActionText(t *model.Task, action string) string {
+	switch action {
+	case "merge":
+		return t.ID + " 合并吧"
+	case "back":
+		return t.ID + " 打回去再改改"
+	case "pause":
+		return t.ID + " 先暂停一下"
+	case "resume":
+		return t.ID + " 继续做吧"
+	case "retry":
+		return t.ID + " 任务重试吧"
+	case "skip":
+		return t.ID + " 跳过验收吧"
+	case "cancel":
+		return t.ID + " 不做了，取消吧"
+	case "approve":
+		return t.ID + " 我看过了，通过"
+	}
+	return t.ID + " " + action
 }

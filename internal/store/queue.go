@@ -213,7 +213,7 @@ type TaskPatch struct {
 func (s *Store) UpdateTask(taskID string, p TaskPatch) (*model.Task, error) {
 	if p.BotID != nil {
 		if *p.BotID == "auto" {
-			if err := s.UnpinTask(taskID); err != nil {
+			if err := s.unpinTask(taskID, "user"); err != nil {
 				return nil, err
 			}
 		} else if _, err := s.reassignTask(taskID, *p.BotID, "user"); err != nil {

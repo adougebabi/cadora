@@ -127,7 +127,7 @@ func TestSetTargetBranch(t *testing.T) {
 	msgs, _ := s.Messages("group:demo")
 	said := false
 	for _, m := range msgs {
-		if txt, _ := m.Body["text"].(string); strings.Contains(txt, "目标分支从 main 改为 release/2.0") {
+		if txt, _ := m.Body["text"].(string); strings.Contains(txt, "目标分支从 main 改成 release/2.0") && m.Author == "user" {
 			said = true
 		}
 	}

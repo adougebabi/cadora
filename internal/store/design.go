@@ -414,18 +414,19 @@ func (f *flowTx) approvePrototype() error {
 	n, _ := res.RowsAffected()
 	html, protoBranch, protoCommit := prototypeRef(f.tx, f.t.PrototypeID)
 	isCode := html == "" && (protoBranch != "" || protoCommit != "")
-	text := "你通过了 " + f.t.ID + " 的原型"
+	what := "原型"
 	if isCode {
-		text = "你通过了 " + f.t.ID + " 的设计"
+		what = "设计"
 	}
+	text := "好，" + f.t.ID + " 的" + what + "定下来了"
 	if n > 0 {
 		if isCode {
-			text += "，开发任务将在设计分支上继续"
+			text += "，开发任务会在设计分支上接着做"
 		} else {
-			text += "，按原型开发的任务开始排队"
+			text += "，按原型开发的任务我排上队了"
 		}
 	}
-	return f.event(text)
+	return f.say("pm", chatLine{Text: text})
 }
 
 // PrototypeFeedback sends the person's changes back to the design bot for a new version.
@@ -564,9 +565,11 @@ func (s *Store) SkipDesign(id, by string) (*model.Task, error) {
 				return err
 			}
 		}
-		_, err = insertMessage(tx, now, "group:"+t.ProjectID, "system", "event", map[string]any{
-			"text": fmt.Sprintf("%s 跳过了 %s 的设计（%s 已取消），%s 不等原型，直接排队开发", by, dev, design, dev)})
-		return err
+		// The person's own call, then PM says what it changes.
+		if err := say(tx, now, t.ProjectID, "user", chatLine{Text: dev + " 不等设计了，直接开发吧", TaskID: dev}); err != nil {
+			return err
+		}
+		return say(tx, now, t.ProjectID, "pm", chatLine{Text: fmt.Sprintf("好，%s 的设计我取消了，%s 直接排队开发", design, dev), TaskID: dev})
 	})
 	if err != nil {
 		return nil, err

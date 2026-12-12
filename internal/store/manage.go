@@ -200,9 +200,10 @@ func (s *Store) SetTargetBranch(projectID, branch string) (*model.Project, error
 		// The access checks look for the target branch, and the knowledge files are read from it.
 		markChecksStale(tx, projectID)
 		markKnowledgeStale(tx, projectID)
-		_, err = insertMessage(tx, now, "group:"+projectID, "system", "event", map[string]any{
-			"text": fmt.Sprintf("目标分支从 %s 改为 %s：之后的新任务从 %s 开出并合并回 %s，已有任务不变", p.TargetBranch, branch, branch, branch)})
-		return err
+		if err := say(tx, now, projectID, "user", chatLine{Text: fmt.Sprintf("目标分支从 %s 改成 %s 吧", p.TargetBranch, branch)}); err != nil {
+			return err
+		}
+		return say(tx, now, projectID, "pm", chatLine{Text: fmt.Sprintf("好，之后的新任务从 %s 开出并合并回 %s，已有任务不变", branch, branch)})
 	})
 	if err != nil {
 		return nil, err

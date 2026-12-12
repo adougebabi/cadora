@@ -76,8 +76,8 @@ func TestSkipDesignGoesStraightToDev(t *testing.T) {
 		t.Fatal("the design run must be dropped")
 	}
 	var event string
-	s.db.QueryRow("SELECT body FROM messages WHERE kind='event' ORDER BY seq DESC LIMIT 1").Scan(&event)
-	if !strings.Contains(event, "me 跳过了 "+dev+" 的设计") {
+	s.db.QueryRow("SELECT body FROM messages WHERE kind='event' AND author='user' ORDER BY seq DESC LIMIT 1").Scan(&event)
+	if !strings.Contains(event, dev+" 不等设计了") {
 		t.Fatalf("event: %s", event)
 	}
 	// No more waiting for a prototype: the next run is the dev run.
