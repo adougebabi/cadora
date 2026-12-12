@@ -71,9 +71,13 @@ const docs = [
 ]
 docs[0].tags = ['UI 规范']
 export const projectKnowledge: KnowledgeView = {
-  sha: '813b4fb', at: minutes(1), issues: [],
+  sha: '813b4fb', at: minutes(1),
+  issues: [{ path: '.cadora/rules/deploy-window.md', code: 'INVALID_FRONT_MATTER', message: 'yaml: line 2: field owner not found in type knowledge.Meta' }],
   docs: [...docs, { ...docs[3], id: 'K-9', status: 'archived', title: '旧版聊天卡片布局', path: '.cadora/rules/chat-card-v1.md',
-    summary: '卡片底部单独展示任务入口。', body: '任务编号和详情入口并排放在底部。此版本已由统一聊天卡片规范替代。', updated: days(12), commit: 'e7c192a' }],
+    summary: '卡片底部单独展示任务入口。', body: '任务编号和详情入口并排放在底部。此版本已由统一聊天卡片规范替代。', updated: days(12), commit: 'e7c192a' },
+    // A file the server could not parse: listed with an empty body, the issue above explains why (T-120 C7).
+    { id: 'unreadable/.cadora/rules/deploy-window.md', group: 'spec', category: 'ops', section: 'rules', title: 'deploy-window',
+      path: '.cadora/rules/deploy-window.md', status: 'unreadable', summary: '', paths: [], body: '' }],
   proposals: [
     { id: 'KP-12', projectId: 'cadora', title: '空间资源清理：归属、边界与日志', taskId: 'T-102', originTaskId: 'T-102', source: 'pm', state: 'open',
       category: 'ops', section: '资源清理', path: '.cadora/rules/resource-cleanup.md', kind: '规则', created: minutes(22),

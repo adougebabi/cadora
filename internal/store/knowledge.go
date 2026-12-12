@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"testing/fstest"
@@ -444,6 +445,17 @@ type KnowledgeDoc struct {
 	// written outside the proposal flow (the page shows them as unknown, never as 0).
 	Updated int64  `json:"updated,omitempty"`
 	TaskID  string `json:"taskId,omitempty"`
+
+	// Library view (T-120). Category is workflow, design or ops; Section is the repository folder under
+	// .cadora/. TaskID, Updated, Commit and Author come from the approved proposal whose content is the
+	// file as synced; they stay empty when the file was changed outside a knowledge task.
+	Category string   `json:"category"`
+	Section  string   `json:"section"`
+	Tags     []string `json:"tags,omitempty"`
+	TaskID   string   `json:"taskId,omitempty"`
+	Updated  int64    `json:"updated,omitempty"`
+	Commit   string   `json:"commit,omitempty"`
+	Author   string   `json:"author,omitempty"`
 }
 
 type KnowledgeView struct {
@@ -481,8 +493,32 @@ func (s *Store) KnowledgeView(projectID string) (*KnowledgeView, error) {
 	if d := k.Base.Direction; d != nil {
 		v.Docs = append(v.Docs, KnowledgeDoc{ID: "direction", Group: "direction", Title: "方向", Path: knowledge.DirectionFile, Status: "current", Paths: []string{}, Body: d.Doc.Body, Summary: knowledge.Describe(d.Doc, 80)})
 	}
+	origins, err := s.knowledgeOrigins(projectID)
+	if err != nil {
+		return nil, err
+	}
 	for _, d := range k.Base.Docs {
-		v.Docs = append(v.Docs, KnowledgeDoc{ID: d.ID, Group: docGroup(d), Title: d.Title, Path: d.Path, Status: d.Status, Summary: knowledge.Describe(d, 80), Paths: orEmpty(d.Paths), Body: d.Body})
+		doc := KnowledgeDoc{ID: d.ID, Group: docGroup(d), Title: d.Title, Path: d.Path, Status: d.Status, Summary: knowledge.Describe(d, 80), Paths: orEmpty(d.Paths), Body: d.Body,
+			Category: docCategory(d.Path, d.Category), Section: docSection(d.Path), Tags: d.Tags}
+		if len(d.Tasks) > 0 {
+			doc.TaskID = d.Tasks[len(d.Tasks)-1]
+		}
+		if o, ok := origins[d.Path]; ok {
+			doc.TaskID = o.task
+			if o.written.hash == d.Hash {
+				doc.TaskID, doc.Updated, doc.Commit, doc.Author = o.written.task, o.written.at, o.written.commit, o.written.author
+			}
+		}
+		v.Docs = append(v.Docs, doc)
+	}
+	// A file that could not be parsed still shows up, with an empty body; the page explains the issue next to it.
+	for _, issue := range k.Base.Issues {
+		if !knowledge.IsKnowledgePath(issue.Path) || slices.ContainsFunc(v.Docs, func(d KnowledgeDoc) bool { return d.Path == issue.Path }) {
+			continue
+		}
+		group := map[string]string{"design": "design", "ops": "spec"}[docCategory(issue.Path, "")]
+		v.Docs = append(v.Docs, KnowledgeDoc{ID: "unreadable/" + issue.Path, Group: firstNonEmpty(group, "rule"), Title: strings.TrimSuffix(path.Base(issue.Path), ".md"), Path: issue.Path,
+			Status: "unreadable", Paths: []string{}, Category: docCategory(issue.Path, ""), Section: docSection(issue.Path)})
 	}
 	// Every open proposal, then the 20 most recently handled (newest review first).
 	rows, err := s.db.Query("SELECT "+proposalCols+" FROM knowledge_proposals WHERE project_id=? AND state='open' ORDER BY created DESC", projectID)
@@ -562,4 +598,72 @@ func (p *Proposal) describe() {
 	if d, err := knowledge.Parse(p.Path, []byte(p.Content)); err == nil && d.Title != "" {
 		p.Title = d.Title
 	}
+}
+
+func docCategory(p, declared string) string {
+	switch declared {
+	case "workflow", "design", "ops":
+		return declared
+	}
+	switch {
+	case strings.HasPrefix(p, knowledge.DesignDir+"/"):
+		return "design"
+	case strings.HasPrefix(p, knowledge.SpecsDir+"/"):
+		return "ops"
+	}
+	return "workflow"
+}
+
+// docSection is the folder a file sits in under .cadora/ (rules, design, specs/api, ...).
+func docSection(p string) string {
+	return strings.TrimPrefix(path.Dir(p), knowledge.Dir+"/")
+}
+
+type knowledgeOrigin struct {
+	task    string         // latest approved proposal's task, done or not
+	written knowledgeWrite // latest done one
+}
+
+type knowledgeWrite struct {
+	task, commit, author, hash string
+	at                         int64
+}
+
+var proposalAuthors = map[string]string{"pm": "PM", "design": "设计 bot", "person": "你"}
+
+// knowledgeOrigins maps each knowledge path to the task of its latest approved proposal and to the latest one whose
+// task is done: when it finished, the commit (merge commit when the integrate run reported one, else the knowledge
+// commit) and the hash of the content it wrote, so callers only trust it while the file is still that content.
+func (s *Store) knowledgeOrigins(projectID string) (map[string]knowledgeOrigin, error) {
+	rows, err := s.db.Query(`SELECT p.path, p.content, p.source, p.task_id, t.state, t.updated,
+		COALESCE((SELECT GROUP_CONCAT(result, char(30)) FROM (SELECT result FROM runs WHERE task_id=p.task_id AND state='succeeded' ORDER BY ended, id)), '')
+		FROM knowledge_proposals p JOIN tasks t ON t.id=p.task_id
+		WHERE p.project_id=? AND p.state IN ('approved','applied') AND p.task_id<>''
+		ORDER BY p.created, p.id`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]knowledgeOrigin{}
+	for rows.Next() {
+		var p, content, source, task, state, results string
+		var updated int64
+		if err := rows.Scan(&p, &content, &source, &task, &state, &updated, &results); err != nil {
+			return nil, err
+		}
+		o := out[p]
+		o.task = task
+		if state == "done" {
+			var head, merge string
+			for _, raw := range strings.Split(results, "\x1e") {
+				var r RunResult
+				decodeJSON(raw, &r)
+				head = firstNonEmpty(r.HeadSHA, head)
+				merge = firstNonEmpty(r.MergeSHA, merge)
+			}
+			o.written = knowledgeWrite{task: task, commit: firstNonEmpty(merge, head), author: proposalAuthors[source], hash: knowledge.Hash([]byte(content)), at: updated}
+		}
+		out[p] = o
+	}
+	return out, rows.Err()
 }

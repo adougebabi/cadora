@@ -9,7 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { ListSkeleton, Pill, Section, Segmented, TimeAgo } from '@/components/common'
 import { RuleText, RuleType, TaskLink } from '@/components/knowledge/shared'
-import { category, compact, frame, groups, meta, row, shortPath } from '@/components/knowledge/rules'
+import { archived, category, compact, frame, groups, isRule, meta, row, shortPath } from '@/components/knowledge/rules'
 import { Library, type Selection } from '@/components/knowledge/library'
 import { useKnowledge, useMemories, useProject, useReviewProposal, useSetMemory, useWriteKnowledge } from '@/lib/queries'
 import type { KnowledgeDoc, KnowledgeGroup, Memory, Proposal } from '@/lib/types'
@@ -33,12 +33,13 @@ export default function KnowledgePage() {
   const library = tab === 'library'
   const pending = k?.proposals.filter(p => p.state === 'open')
   const history = k?.proposals.filter(p => p.state !== 'open').sort((a,b) => (b.reviewed ?? 0)-(a.reviewed ?? 0))
-  const docs = k?.docs.filter(d => d.status !== 'archived')
+  const docs = k?.docs.filter(d => isRule(d) && !archived(d))
   const counts = {overview: pending?.length, library: docs?.length, history: history?.length}
   // Effective time is known only for files written through an approved proposal whose task merged; review
   // time and reviewer only for proposals handled since they were recorded. Missing ones stay blank.
   const undated = docs?.some(d => !d.updated)
   const unreviewed = history?.some(p => !p.reviewer || !p.reviewed)
+  const incomplete = docs?.some(d => !d.updated || !d.commit) || unreviewed
   function change(next: Tab, initial: Selection = {pane:'list'}) {
     select(initial)
     setSearch('')
@@ -77,10 +78,12 @@ export default function KnowledgePage() {
         <Button variant="outline" className="h-11 bg-card sm:pointer-fine:h-9" onClick={() => setWriting('new')}><Plus/>新增规则</Button>
       </div>
     </header>
-    {(undated || unreviewed) && !query.isError && tab !== 'library' && <p className="bg-muted px-4 py-2 text-xs">
-      {undated && '直接写进仓库、未经提案合并的规则没有生效时间记录，已留空。'}
-      {unreviewed && '较早处理的提案没有记录操作人或处理时间，已留空。'}
-    </p>}
+    {!query.isError && (library
+      ? incomplete && <p className="bg-muted px-4 py-2 text-xs">仓库未返回部分记录的时间、提交编号或操作人，缺失字段已留空</p>
+      : (undated || unreviewed) && <p className="bg-muted px-4 py-2 text-xs">
+          {undated && '直接写进仓库、未经提案合并的规则没有生效时间记录，已留空。'}
+          {unreviewed && '较早处理的提案没有记录操作人或处理时间，已留空。'}
+        </p>)}
     {query.isError ? <div className="min-h-0 space-y-7 overflow-y-auto px-3 py-4 @3xl:px-5">
       <div role="alert" className="text-sm">读取项目知识失败，{query.error.message} <Button variant="outline" onClick={() => query.refetch()}>重试</Button></div>
       {tab === 'overview' && <Memories projectId={pid} />}

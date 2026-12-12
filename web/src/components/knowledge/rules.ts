@@ -13,3 +13,6 @@ export const compact = 'h-11 sm:pointer-fine:h-8 text-[13px]'
 export const meta = 'text-xs text-muted-foreground'
 export const frame = 'overflow-hidden rounded-2xl border bg-card shadow-xs'
 export const shortPath = (path: string) => path.replace(/^\.cadora\//, '')
+/** Files in force; superseded or rejected ones are history, and direction.md is not a rule. */
+export const archived = (d: KnowledgeDoc) => ['archived', 'superseded', 'rejected'].includes(d.status)
+export const isRule = (d: KnowledgeDoc) => d.group !== 'direction'

@@ -2,12 +2,13 @@ import { useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams, useRouterState } from '@tanstack/react-router'
 import { Group, Panel, Separator } from 'react-resizable-panels'
-import { Boxes, Clock, ChevronDown, ChevronRight, CircleAlert, PanelLeft, Plus, Search, SlidersHorizontal, Zap, Inbox, MoreHorizontal, MessageCircle, Server, Settings, TriangleAlert } from 'lucide-react'
+import { Boxes, Clock, ChevronDown, ChevronRight, CircleAlert, PanelLeft, Plus, Search, SlidersHorizontal, Zap, Inbox, MoreHorizontal, MessageCircle, Server, Settings } from 'lucide-react'
 import { queueText } from '@/lib/queue'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { Pill, EmptyState, ListSkeleton, ErrorState, TimeAgo } from '@/components/common'
+import { Pill, EmptyState, ListSkeleton, TimeAgo } from '@/components/common'
 import { BotSheet, MemberSheet } from '@/components/bot'
+import { DegradedNotice } from './degraded-notice'
 import { useMe, useAllBots, useConversations, useProjects, useProjectActivity } from '@/lib/queries'
 import { OverviewContext, useOverview } from '@/lib/overview'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -34,28 +35,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const query = useOverview(projectId)
   return (
     <OverviewContext.Provider value={{ projectId, waitingForProject: needsGlobalSegments && projects.isPending, query }}>
-      <ShellLayout path={path}>
-        <OverviewNotice failed={!!projectId && !!query.data?.failures} />
-        {children}
-      </ShellLayout>
+      <ShellLayout path={path}>{children}</ShellLayout>
     </OverviewContext.Provider>
-  )
-}
-
-function OverviewNotice({ failed }: { failed: boolean }) {
-  const { t } = useTranslation()
-  return (
-    <div role="status">
-      {failed && (
-        <div className="mx-3 my-2 flex items-start gap-2 rounded-md bg-warning/10 px-3 py-2.5 text-[13px] text-foreground">
-          <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
-          <div>
-            <p>{t('state.errorDetail')}</p>
-            <p className="text-muted-foreground">{t('state.overviewRetry')}</p>
-          </div>
-        </div>
-      )}
-    </div>
   )
 }
 
@@ -81,20 +62,23 @@ function ShellLayout({ path, children }: { path: string; children: ReactNode }) 
 
   if (desktop) {
     return (
-      <Group orientation="horizontal" className="h-dvh">
-        {!collapsed && <Panel defaultSize={310} minSize={284} maxSize={400}>
-          <ConversationList onToggle={() => setCollapsed(true)} />
-        </Panel>}
-        {!collapsed && <Separator className="w-1 hover:bg-ring/40 focus-visible:bg-ring/60" />}
-        <Panel className="min-w-0">
-          <main className="flex h-dvh overflow-hidden bg-sidebar">
-            {collapsed && <Button size="icon-touch" variant="ghost" aria-label="展开项目导航" onClick={() => setCollapsed(false)}><PanelLeft /></Button>}
-            <div className="min-w-0 flex-1 overflow-y-auto bg-background">{children}</div>
-          </main>
-        </Panel>
-        <BotSheet />
-        <MemberSheet />
-      </Group>
+      <div className="flex h-[100dvh] flex-col overflow-hidden bg-sidebar">
+        <DegradedNotice />
+        <Group orientation="horizontal" className="h-dvh min-h-0 flex-1">
+          {!collapsed && <Panel defaultSize={310} minSize={284} maxSize={400}>
+            <ConversationList onToggle={() => setCollapsed(true)} />
+          </Panel>}
+          {!collapsed && <Separator className="w-1 hover:bg-ring/40 focus-visible:bg-ring/60" />}
+          <Panel className="min-w-0">
+            <main className="flex h-full min-h-0 overflow-hidden bg-sidebar">
+              {collapsed && <Button size="icon-touch" variant="ghost" aria-label="展开项目导航" onClick={() => setCollapsed(false)}><PanelLeft /></Button>}
+              <div className="min-w-0 flex-1 overflow-y-auto bg-background">{children}</div>
+            </main>
+          </Panel>
+          <BotSheet />
+          <MemberSheet />
+        </Group>
+      </div>
     )
   }
 
@@ -106,6 +90,7 @@ function ShellLayout({ path, children }: { path: string; children: ReactNode }) 
       onPointerCancelCapture={clearPress}
       onPointerLeave={clearPress}
     >
+      <DegradedNotice />
       <main className="flex min-h-0 flex-1 flex-col overflow-y-auto [&>*]:shrink-0">{children}</main>
       <TabBar path={path} />
       <BotSheet />
@@ -148,6 +133,7 @@ function SearchBox({ id, label, value, onChange }: { id: string; label: string; 
 
 
 export function ConversationList({ onToggle }: { onToggle?: () => void }) {
+  const { t } = useTranslation()
   const openBot = useUi(s => s.openBot)
   const [query, setQuery] = useState('')
   const [onlyActive, setOnlyActive] = useState(false)
@@ -158,12 +144,13 @@ export function ConversationList({ onToggle }: { onToggle?: () => void }) {
   const user = useMe().data?.user ?? ''
   const path = useRouterState({ select: s => s.location.pathname })
   if (conversations.isPending) return <ListSkeleton rows={5} />
-  if (conversations.isError) return <ErrorState onRetry={() => conversations.refetch()} />
-  const inbox = conversations.data.find(c => c.kind === 'inbox')
-  const projects = conversations.data.flatMap(group => {
+  const list = conversations.data ?? []
+  const coldError = conversations.isError && conversations.data === undefined
+  const inbox = list.find(c => c.kind === 'inbox')
+  const projects = list.flatMap(group => {
     const id = group.projectId
     if (!id || group.kind !== 'group') return []
-    const pm = conversations.data.find(c => c.projectId === id && c.kind === 'pm')
+    const pm = list.find(c => c.projectId === id && c.kind === 'pm')
     const team = bots.filter(b => b.projectId === id)
     const { running, queued } = activity.get(id) ?? {}
     const blocked = team.filter(b => b.status === 'stuck').length
@@ -196,7 +183,11 @@ export function ConversationList({ onToggle }: { onToggle?: () => void }) {
             <h2 id="projects-label">项目与智能体 <span>(PROJECTS &amp; AGENTS)</span></h2>
             <Button size="icon" variant="ghost" aria-label="新建项目" render={<Link to="/projects/new" />}><Plus /></Button>
           </div>
-          {projects.length === 0 && <EmptyState title="没有匹配的项目" detail="换个关键词或新建项目" />}
+          {coldError ? (
+            <p className="px-2 py-4 text-[13px] text-muted-foreground">{t('state.sidebarUnavailable')}</p>
+          ) : projects.length === 0 ? (
+            <EmptyState title="没有匹配的项目" detail="换个关键词或新建项目" />
+          ) : null}
           {projects.map((project, index) => {
             const expanded = Boolean(query) || (expandedById[project.id] ?? (index < 2 || path.startsWith(`/p/${project.id}/`)))
             const pm = project.team.find(b => b.role === 'pm')

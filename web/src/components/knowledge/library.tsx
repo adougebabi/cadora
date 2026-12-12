@@ -6,7 +6,7 @@ import { Pill, Segmented, TimeAgo } from '@/components/common'
 import { cn } from '@/lib/utils'
 import type { KnowledgeDoc, KnowledgeView } from '@/lib/types'
 import { RuleText, RuleType, TaskLink, Updated } from './shared'
-import { category, compact, frame, groups, kind, meta, row, shortPath, types } from './rules'
+import { archived as isArchived, category, compact, frame, groups, isRule, kind, meta, row, shortPath, types } from './rules'
 
 export type Selection = {
   group?: KnowledgeDoc['category'] | 'archive'
@@ -26,10 +26,11 @@ export function Library({k,search,selection,select,edit}: {
   k:KnowledgeView; search:string; selection:Selection; select:(s:Selection)=>void; edit:(doc:KnowledgeDoc)=>void
 }) {
   const {group,section,id,type='全部',pane} = selection
-  const active = k.docs.filter(d => d.status !== 'archived')
-  const archived = k.docs.filter(d => d.status === 'archived')
+  const rules = k.docs.filter(isRule)
+  const active = rules.filter(d => !isArchived(d))
+  const archived = rules.filter(isArchived)
   const scoped = group === 'archive' ? archived : active.filter(d => (!group || category(d) === group) && (!section || d.section === section))
-  const matches = scoped.filter(d => [d.title,kind(d),d.taskId,...tags(d)].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
+  const matches = scoped.filter(d => [d.title,kind(d),d.taskId,shortPath(d.path),...tags(d)].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
   const filtered = (t:typeof type) => t === '全部' ? matches : matches.filter(d => kind(d) === t)
   const list = filtered(type)
   const selected = list.find(d => d.id === id) ?? list[0]
@@ -77,7 +78,8 @@ export function Library({k,search,selection,select,edit}: {
               className="block text-left font-semibold outline-none select-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-3 focus-visible:after:ring-ring/50 focus-visible:after:ring-inset">{d.title}</button>
             <div className={cn('flex items-center gap-1.5',meta)}><Folder className="size-3.5 shrink-0"/>{shortPath(d.path)}{d.taskId && <> · <TaskLink id={d.taskId}/></>}</div>
             <RuleType doc={d}/>
-            <p className="line-clamp-2 text-[13px]">{d.summary}</p>
+            {d.status === 'unreadable' ? <p className="line-clamp-2 text-[13px] text-destructive">文件读取失败：{k.issues.find(i => i.path === d.path)?.message ?? '原因未返回'}</p>
+              : <p className="line-clamp-2 text-[13px]">{d.summary}</p>}
             <Updated doc={d}/>
           </li>)}
         </ul>
@@ -100,7 +102,7 @@ function Detail({doc,k,error,edit}:{doc:KnowledgeDoc;k:KnowledgeView;error?:stri
         <div><p className="font-semibold">{shortPath(doc.path)}</p><Updated doc={doc}/></div>
       </div>
       <div className="flex flex-wrap gap-1.5 [&_button]:px-2">
-        <Button className={compact} variant="outline" disabled={!!missing || doc.status==='archived'} onClick={() => edit(doc)}><Pencil/>编辑规则</Button>
+        <Button className={compact} variant="outline" disabled={!!missing || isArchived(doc)} onClick={() => edit(doc)}><Pencil/>编辑规则</Button>
         <Button className={compact} variant="outline" onClick={() => setHistory(true)}><History/>版本历史</Button>
         <TaskLink id={doc.taskId} label="关联任务"/>
       </div>
