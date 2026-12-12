@@ -159,9 +159,15 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 		return map[string]string{"id": aid}, nil
 	}))
 	mux.Handle("GET /space/v1/artifacts/{id}", s.spaceAuth(func(w http.ResponseWriter, r *http.Request, _ string) (any, error) {
-		path, ctype, err := s.Store.Artifact(r.PathValue("id"))
+		id := r.PathValue("id")
+		path, ctype, err := s.Store.Artifact(id)
 		if err != nil {
-			return nil, err
+			// A run file can also be one of the person's chat images (a task's reference images).
+			ipath, img, ierr := s.Store.ImageFile(id)
+			if ierr != nil {
+				return nil, err
+			}
+			path, ctype = ipath, img.Mime
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {

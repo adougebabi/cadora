@@ -3,6 +3,7 @@ package pm
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -56,6 +57,7 @@ func (t *tools) defs() []provider.Tool {
 				"design_group":  map[string]any{"type": "string", "description": "很少用。同一次调用里确实是互不相关的几处界面、需要分开设计时，给每组起一个不同的名字；同名（或都不填）的共用一个设计任务"},
 				"design_title":  map[string]any{"type": "string", "description": "共用的设计任务的标题（不含「设计：」），比如「改版：整体框架」；不填就用这些任务的标题拼起来"},
 				"design_task":   map[string]any{"type": "string", "description": "已有一个还没完成的设计任务（如 T-57）覆盖这次改动时填它的编号：这个任务等它的原型确认后再开发，不另建设计任务，也不用再填 design"},
+				"images":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "他发的图片里和这个任务有关的编号（如 I-3，见消息里的「图片 N 张（编号 …）」）。设计稿、截图都要带上，设计 bot 和开发 bot 会拿到原图。不填时带上他最近几条消息里的所有图片；任务和图无关时传空数组 []"},
 				"design_reason": map[string]any{"type": "string", "description": "一句话说明为什么要（或不要）先出设计，比如「新增设置页，交互要先确认」「只改接口，没有界面改动」。会显示在任务详情里，每个任务都写"},
 				"priority":      map[string]any{"type": "string", "enum": []string{"high", "medium", "low"}, "description": "优先级，决定进队列的位置（排在同级最前）；不填为 medium"},
 				"size":          map[string]any{"type": "string", "enum": []string{"small", "medium", "large"}, "description": "预计工作量；不填为 medium"},
@@ -151,6 +153,7 @@ func (t *tools) run(name, args string) (string, string) {
 				Bot          string
 				Design       bool
 				DesignReason string `json:"design_reason"`
+				Images       *[]string
 				DesignGroup  string `json:"design_group"`
 				DesignTitle  string `json:"design_title"`
 				DesignTask   string `json:"design_task"`
@@ -184,6 +187,7 @@ func (t *tools) run(name, args string) (string, string) {
 		var errs []string
 		type existing struct{ ID, Title, State string }
 		var dups []existing
+		recentImages := t.recentImages()
 		open, _ := t.st.Tasks(t.projectID)
 		skip := make([]*model.Task, len(in.Tasks))
 		for i, x := range in.Tasks {
@@ -241,7 +245,7 @@ func (t *tools) run(name, args string) (string, string) {
 				}
 				checks = append(checks, chk)
 			}
-			task, err := t.st.CreateTask(t.projectID, store.NewTask{Title: x.Title, Brief: x.Brief, Bot: bot, Pool: x.Bot == "", Criteria: crit, Areas: x.Areas, Deps: x.Deps, Parent: x.Parent, Checks: checks, Design: x.Design && designTask == "", DesignTask: designTask, DesignScope: scope, DesignReason: x.DesignReason, Priority: x.Priority, Size: x.Size, Labels: x.Labels, By: "pm"})
+			task, err := t.st.CreateTask(t.projectID, store.NewTask{Title: x.Title, Brief: x.Brief, Bot: bot, Pool: x.Bot == "", Criteria: crit, Areas: x.Areas, Deps: x.Deps, Parent: x.Parent, Checks: checks, Design: x.Design && designTask == "", DesignTask: designTask, DesignScope: scope, DesignReason: x.DesignReason, Images: pickImages(x.Images, recentImages), Priority: x.Priority, Size: x.Size, Labels: x.Labels, By: "pm"})
 			if err != nil {
 				errs = append(errs, x.Title+"："+err.Error())
 				continue
@@ -585,4 +589,36 @@ func sharedDesignScope(members []int, get func(int) (title, brief string, criter
 		crit = crit[:30]
 	}
 	return &store.DesignScope{Title: name, Brief: b.String(), Criteria: crit}
+}
+
+// recentImages are the images in the person's recent messages of the conversation PM is answering
+// (newest first), which PM sees as「图片 N 张（编号 …）」.
+func (t *tools) recentImages() []string {
+	if t.sourceMsg == "" {
+		return nil
+	}
+	conv := t.st.MessageConversation(t.sourceMsg)
+	if conv == "" {
+		return nil
+	}
+	recent, _ := t.st.RecentMessages(conv, RecentMessages)
+	var out []string
+	for i := len(recent) - 1; i >= 0 && len(out) < store.MaxTaskImages; i-- {
+		if m := recent[i]; m.Author == "user" {
+			for _, id := range store.ImageIDs(m.Body) {
+				if len(out) < store.MaxTaskImages && !slices.Contains(out, id) {
+					out = append(out, id)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// pickImages: the images PM named for a task, or (when it named none) the recent ones.
+func pickImages(named *[]string, recent []string) []string {
+	if named != nil {
+		return *named
+	}
+	return recent
 }

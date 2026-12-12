@@ -449,6 +449,8 @@ export interface PrototypeCardMessage extends MessageBase {
   branch?: string
   commitSha?: string
   commitUrl?: string
+  /** A code-mode design with a clickable preview on its prototype page. */
+  site?: boolean
 }
 
 export type Message =
@@ -488,6 +490,8 @@ export interface PrototypeInfo {
   commitUrl?: string
   notes?: string
   screenshots: PrototypeScreenshot[]
+  /** A code-mode design's clickable preview (its entry page), served sandboxed. */
+  siteUrl?: string
 }
 
 export interface Spend {

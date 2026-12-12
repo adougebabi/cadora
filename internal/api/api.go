@@ -299,6 +299,7 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 	s.webSpaceRoutes(a)
 	s.spaceRoutes(mux)
 	mux.Handle("GET /api/v1/prototypes/{id}/view", s.auth(s.prototype))
+	s.siteRoutes(mux)
 	a("GET /api/v1/prototypes/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		id := r.PathValue("id")
 		p, err := s.Store.Prototype(id)
@@ -375,7 +376,7 @@ func secureHeaders(next http.Handler) http.Handler {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
-		if !strings.HasPrefix(r.URL.Path, "/api/v1/prototypes/") {
+		if !strings.HasPrefix(r.URL.Path, "/api/v1/prototypes/") && !strings.HasPrefix(r.URL.Path, store.SitePath) {
 			h.Set("X-Frame-Options", "DENY")
 			h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-src 'self'; frame-ancestors 'none'")
 		}

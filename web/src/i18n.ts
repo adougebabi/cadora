@@ -585,6 +585,8 @@ const zh = {
   proto: { title: '原型 {{id}}', approve: '通过原型', changes: '提修改意见', note: '设计说明', width: '预览宽度', fullWidth: '全宽', missing: '原型不存在', version: '第 {{v}} 版', feedbackTitle: '要改哪里', feedbackHint: '说具体一点，比如「标题再大一点」「空状态加一个返回按钮」', send: '发给设计 bot', sent: '已发给设计 bot，新一版出来后会通知你', earlier: '上一版的意见：{{text}}', approvedState: '已通过', rejectedState: '已退回' },
   design: {
     sectionTitle: '界面设计',
+    openPreview: '打开可点的预览',
+    clickHint: '用假数据跑起来的真实界面，可以直接点',
     versionRejected: '第 {{v}} 版 · 已退回',
     commit: '提交 {{sha}}',
     viewScreenshot: '查看 {{label}} 截图',

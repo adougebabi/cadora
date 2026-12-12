@@ -118,7 +118,7 @@ type Detected struct {
 // (how it runs work, what it reports, new RunSpec fields it must act on): a space with a lower revision is
 // offered this server's binary and updates itself. Server-only changes leave it alone, so deploying the
 // server does not restart every space.
-const SpaceRevision = 1
+const SpaceRevision = 2
 
 // Space program features, reported in Detected.Features.
 const (
@@ -176,7 +176,9 @@ type RunResult struct {
 	Branch            string `json:"branch,omitempty"`
 	PrototypeArtifact string `json:"prototypeArtifact,omitempty"`
 	NotesArtifact     string `json:"notesArtifact,omitempty"`
-	NoRetry           bool   `json:"noRetry,omitempty"`
+	// SiteArtifact: a code-mode design's static build (.tar.gz), clickable like an HTML prototype.
+	SiteArtifact string `json:"siteArtifact,omitempty"`
+	NoRetry      bool   `json:"noRetry,omitempty"`
 }
 
 // ---------- invites and joining ----------
@@ -512,6 +514,9 @@ type NewTask struct {
 	// DesignReason is why the task does or does not need a design first (PM writes it; shown in the task
 	// detail). Kept on the dev task and on the design task in front of it.
 	DesignReason string `json:"designReason"`
+	// Images are the person's chat images (IDs) the task is built from, e.g. design mockups. The design
+	// task in front gets them too; design and dev runs receive them as files.
+	Images []string `json:"images"`
 	// DesignTask makes this task wait for an existing design task instead of getting its own, so several
 	// dev tasks of one redesign share one prototype. Design is ignored when it is set.
 	DesignTask string `json:"designTask"`
@@ -596,6 +601,9 @@ func (s *Store) CreateTask(projectID string, in NewTask) (*model.Task, error) {
 			return nil, fail(400, "INVALID", "%s is already a sub-task of %s; sub-tasks cannot have sub-tasks", in.Parent, p.ParentID)
 		}
 	}
+	if in.Images, err = s.projectImages(projectID, in.Images); err != nil {
+		return nil, err
+	}
 	readyChecks, criteria := flow.Ready(model.Task{Title: in.Title, Criteria: in.Criteria})
 	checks, err := validChecks(in.Checks, criteria)
 	if err != nil {
@@ -661,6 +669,11 @@ func (s *Store) CreateTask(projectID string, in NewTask) (*model.Task, error) {
 		}
 		if in.DesignReason != "" {
 			if _, err := tx.Exec("UPDATE tasks SET design_reason=? WHERE id=?", in.DesignReason, id); err != nil {
+				return err
+			}
+		}
+		if len(in.Images) > 0 {
+			if _, err := tx.Exec("UPDATE tasks SET ref_images=? WHERE id=?", encodeJSON(in.Images), id); err != nil {
 				return err
 			}
 		}
@@ -936,6 +949,16 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 				sp.Writes = knowledgeWrites(tx, c.taskID)
 			}
 			if c.kind == "dev" || c.kind == "design" {
+				// The person's reference images (design mockups) go along as files.
+				if files, section := refImages(tx, c.taskID, c.kind); len(files) > 0 {
+					sp.Files = append(sp.Files, files...)
+					marker := map[string]string{"dev": "## 工作方式", "design": "## 交付"}[c.kind]
+					if strings.Contains(sp.Brief, marker) {
+						sp.Brief = strings.Replace(sp.Brief, marker, section+marker, 1)
+					} else {
+						sp.Brief += "\n" + section
+					}
+				}
 				// Project knowledge that applies to this run (design §7.3).
 				var areas []string
 				decodeJSON(c.areas, &areas)
@@ -1960,7 +1983,7 @@ func (s *Store) explain(j explainJob) {
 
 var artifactName = regexp.MustCompile(`^[A-Za-z0-9._-]{1,80}$`)
 
-var artifactTypes = map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".txt": "text/plain; charset=utf-8", ".log": "text/plain; charset=utf-8", ".md": "text/markdown; charset=utf-8", ".html": "text/html; charset=utf-8"}
+var artifactTypes = map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".txt": "text/plain; charset=utf-8", ".log": "text/plain; charset=utf-8", ".md": "text/markdown; charset=utf-8", ".html": "text/html; charset=utf-8", ".gz": "application/gzip"}
 
 // MaxArtifactBytes caps one uploaded file.
 const MaxArtifactBytes = 10 << 20
