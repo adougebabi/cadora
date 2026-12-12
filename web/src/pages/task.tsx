@@ -6,6 +6,10 @@ import { toast } from 'sonner'
 import { ArrowLeft, Bot, Check, ChevronDown, ChevronRight, CircleAlert, Clock, CornerLeftUp, ExternalLink, Loader2, MoreHorizontal, NotebookPen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog'
+import { TaskDrawer } from '@/components/task/drawer'
+import { TraceOverlay } from '@/components/task/trace'
+import { DrawerClose } from '@/components/ui/drawer'
+import { useIsDesktop } from '@/lib/use-desktop'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { EmptyState, Pill, QueryView, Section, StatusDot, TaskStateBadge, TimeAgo } from '@/components/common'
@@ -49,6 +53,8 @@ function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; latest?: 
   const { t } = useTranslation()
   const act = useTaskAction()
   const [dialog, setDialog] = useState<'assign' | 'trace' | null>(null)
+  const desktop = useIsDesktop()
+  const more = <Button type="button" variant="outline" size="icon-touch" aria-label="更多操作"><MoreHorizontal /></Button>
   const trace = task.execution?.trace
   const log = useRunLog(dialog === 'trace' && !trace && latest ? latest.id : null)
   const paused = task.state === 'paused'
@@ -73,28 +79,48 @@ function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; latest?: 
         <Button variant="outline" disabled={act.isPending || (!paused && !pausable)} onClick={() => action(paused ? 'resume' : 'pause')}>
           {paused ? '恢复运行' : '暂停运行'}
         </Button>
-        <Button variant="outline" onClick={() => setDialog('trace')}>查看 Trace 日志</Button>
-        <DropdownMenu>
-          <DropdownMenuTrigger render={<Button variant="outline" size="icon-touch" aria-label="更多操作" />}>
-            <MoreHorizontal />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            {items.map((a) => (
-              <DropdownMenuItem key={a} className="min-h-11" variant={a === 'cancel' ? 'destructive' : 'default'} disabled={act.isPending} onClick={() => action(a)}>
-                {t(`task.actions.${a}`)}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <TraceOverlay
+          title={`${task.id} · Trace 日志`}
+          trigger={<Button type="button" variant="outline">查看 Trace 日志</Button>}
+          open={dialog === 'trace'}
+          onOpenChange={open => setDialog(open ? 'trace' : null)}
+        >
+          <pre className="max-h-[60dvh] overflow-auto overscroll-contain rounded-lg bg-muted p-3 text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+            {trace || (log.isError ? '日志加载失败，请重新打开重试' : latest && log.isPending ? '正在加载日志…' : log.data?.lines?.join('\n') || t('run.noLog'))}
+          </pre>
+        </TraceOverlay>
+        {desktop ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger render={more} />
+            <DropdownMenuContent align="end">
+              {items.map((a) => (
+                <DropdownMenuItem key={a} className="min-h-11" variant={a === 'cancel' ? 'destructive' : 'default'} disabled={act.isPending} onClick={() => action(a)}>
+                  {t(`task.actions.${a}`)}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          <TaskDrawer trigger={more} title="更多操作">
+            <div className="flex flex-col gap-1 overflow-y-auto overscroll-contain">
+              {items.map((a) => (
+                <DrawerClose
+                  key={a}
+                  disabled={act.isPending}
+                  onClick={() => action(a)}
+                  render={<Button type="button" size="touch" variant={a === 'cancel' ? 'destructive' : 'ghost'} className="justify-start focus-visible:ring-inset" />}
+                >
+                  {t(`task.actions.${a}`)}
+                </DrawerClose>
+              ))}
+            </div>
+          </TaskDrawer>
+        )}
       </div>
-      <Dialog open={!!dialog} onOpenChange={open => !open && setDialog(null)}>
+      <Dialog open={dialog === 'assign'} onOpenChange={open => !open && setDialog(null)}>
         <DialogContent className="min-w-0">
-          <DialogTitle>{task.id} · {dialog === 'assign' ? '重新指派' : 'Trace 日志'}</DialogTitle>
-          {dialog === 'assign' ? <Assignee task={task} pid={pid} onAssigned={() => setDialog(null)} /> : (
-            <pre className="max-h-[60dvh] overflow-auto rounded-lg bg-muted p-3 text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
-              {trace || (log.isError ? '日志加载失败，请重新打开重试' : latest && log.isPending ? '正在加载日志…' : log.data?.lines?.join('\n') || t('run.noLog'))}
-            </pre>
-          )}
+          <DialogTitle>{task.id} · 重新指派</DialogTitle>
+          <Assignee task={task} pid={pid} onAssigned={() => setDialog(null)} />
         </DialogContent>
       </Dialog>
     </header>

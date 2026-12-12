@@ -167,7 +167,7 @@ async function checkWidth(width, height) {
     expect(dialogBox.x).toBeGreaterThanOrEqual(0)
     expect(dialogBox.x + dialogBox.width).toBeLessThanOrEqual(width)
     expect(dialogBox.y + dialogBox.height).toBeLessThanOrEqual(height)
-    await click(page.locator('[data-slot=dialog-close]'))
+    await click(page.getByRole('dialog').getByRole('button', { name: width < 1024 ? '关闭' : 'Close' }))
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await click(button('再给 2 次机会'))
     await expect(board).not.toContainText('再给 2 次机会')
