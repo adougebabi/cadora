@@ -198,10 +198,14 @@ type Repair struct {
 
 // Situation is what the scheduler knows about the project when it considers a candidate.
 type Situation struct {
-	DoneTasks       map[string]bool     // tasks finished (done)
-	RunningAreas    map[string][]string // dev runs in progress: task → areas
-	Integrating     bool                // a merge is already running in this project
-	WaitingOnPerson int                 // items waiting for the person (awaiting_merge, awaiting_approval, open decisions)
+	DoneTasks    map[string]bool     // tasks finished (done)
+	RunningAreas map[string][]string // dev runs in progress: task → areas and the files it changed so far
+	// Landing: tasks done developing whose branch is on its way to the target without the person
+	// (verifying, merging): task → areas and changed files. A new dev run touching them waits for the
+	// merge, so it starts from a target that already has their change instead of conflicting with it later.
+	Landing         map[string][]string
+	Integrating     bool // a merge is already running in this project
+	WaitingOnPerson int  // items waiting for the person (awaiting_merge, awaiting_approval, open decisions)
 	HumanWipCap     int
 	Repairs         map[string]Repair // tasks being repaired by the merge queue
 }
@@ -262,24 +266,38 @@ func Eligible(c Candidate, s Situation) (bool, string) {
 		if s.HumanWipCap > 0 && s.WaitingOnPerson >= s.HumanWipCap {
 			return false, fmt.Sprintf("等你处理的事已有 %d 件，先暂停产出新的待审项", s.WaitingOnPerson)
 		}
-		tasks := make([]string, 0, len(s.RunningAreas))
-		for task := range s.RunningAreas {
-			tasks = append(tasks, task)
-		}
-		sort.Strings(tasks)
-		for _, task := range tasks {
+		// What this task will touch: its declared areas and, after a first round, the files it changed.
+		mine := append(append([]string{}, c.Areas...), c.Files...)
+		for _, task := range sortedKeys(s.RunningAreas) {
 			if task == c.TaskID {
 				continue
 			}
-			if a, b, ok := overlap(c.Areas, s.RunningAreas[task]); ok {
+			if a, b, ok := overlap(mine, s.RunningAreas[task]); ok {
 				if strings.TrimSuffix(a, "/") == strings.TrimSuffix(b, "/") {
 					return false, fmt.Sprintf("改动范围重叠：与 %s 都在改 %s", task, a)
 				}
 				return false, fmt.Sprintf("改动范围重叠：%s 与 %s 正在改的 %s", a, task, b)
 			}
 		}
+		for _, task := range sortedKeys(s.Landing) {
+			if task == c.TaskID {
+				continue
+			}
+			if _, b, ok := overlap(mine, s.Landing[task]); ok {
+				return false, fmt.Sprintf("等 %s 合并后再开工（它改了 %s，正在验收或合并），免得合并时冲突", task, b)
+			}
+		}
 	}
 	return true, ""
+}
+
+func sortedKeys(m map[string][]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // overlap reports whether two sets of paths touch: equal, or one is a directory prefix of the other.

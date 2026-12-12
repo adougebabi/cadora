@@ -1085,6 +1085,14 @@ func engineUsable(tx *sql.Tx, spaceID, key string) bool {
 	return err == nil && state == "ok"
 }
 
+// touched: a task's declared areas plus the files its branch changed (JSON columns).
+func touched(areas, changed string) []string {
+	var a, c []string
+	decodeJSON(areas, &a)
+	decodeJSON(changed, &c)
+	return append(a, c...)
+}
+
 // situation gathers what the scheduler needs to know about a project.
 func situation(tx *sql.Tx, projectID string, st model.ProjectSettings) (*flow.Situation, error) {
 	sit := &flow.Situation{DoneTasks: map[string]bool{}, RunningAreas: map[string][]string{}, HumanWipCap: st.HumanWipCap}
@@ -1098,20 +1106,36 @@ func situation(tx *sql.Tx, projectID string, st model.ProjectSettings) (*flow.Si
 		sit.DoneTasks[id] = true
 	}
 	rows.Close()
-	rows, err = tx.Query("SELECT r.kind, t.id, t.areas FROM runs r JOIN tasks t ON t.id=r.task_id WHERE r.state='running' AND t.project_id=?", projectID)
+	rows, err = tx.Query("SELECT r.kind, t.id, t.areas, t.changed_files FROM runs r JOIN tasks t ON t.id=r.task_id WHERE r.state='running' AND t.project_id=?", projectID)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
-		var kind, id, areas string
-		rows.Scan(&kind, &id, &areas)
+		var kind, id, areas, changed string
+		rows.Scan(&kind, &id, &areas, &changed)
 		if kind == "integrate" {
 			sit.Integrating = true
 		}
 		if kind == "dev" {
-			var a []string
-			decodeJSON(areas, &a)
-			sit.RunningAreas[id] = a
+			sit.RunningAreas[id] = touched(areas, changed)
+		}
+	}
+	rows.Close()
+	// Tasks on their way to the target without the person: new work on the same files waits for them.
+	// Waiting for the person's merge click (awaiting_merge) would stall the team on the inbox, so those
+	// do not count; a conflict with them is the merge queue's to settle.
+	// A parked or paused task is not in these states, so it holds nobody up.
+	sit.Landing = map[string][]string{}
+	// A verification ends in a merge only with auto-merge on, or for a task the merge queue is repairing.
+	rows, err = tx.Query("SELECT id, areas, changed_files FROM tasks WHERE project_id=? AND (state='integrating' OR (state='verifying' AND (? OR merge_repair_at>0)))", projectID, st.AutoMerge)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var id, areas, changed string
+		rows.Scan(&id, &areas, &changed)
+		if f := touched(areas, changed); len(f) > 0 {
+			sit.Landing[id] = f
 		}
 	}
 	rows.Close()

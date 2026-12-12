@@ -296,3 +296,49 @@ func TestResolveOutOfQuota(t *testing.T) {
 		}
 	}
 }
+
+// Prevention: a task that would touch what another task is landing waits for that merge, so it starts
+// from a target that already has the change. Waiting for the person's merge click does not hold it up.
+func TestNewWorkWaitsForOverlappingMerge(t *testing.T) {
+	s, sp := mqSetup(t, 2)
+	s.SaveSettings("demo", []byte(`{"autoMerge":true}`))
+	a, err := s.CreateTask("demo", store.NewTask{Title: "A", Bot: "demo-dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev := next(t, s, sp, "dev", a.ID)
+	s.FinishRun(sp, dev.RunID, store.RunResult{Outcome: "succeeded", Summary: "done", Commits: 1, FilesChanged: 1, Files: []string{"web/src/routes.ts"}})
+	b, err := s.CreateTask("demo", store.NewTask{Title: "B", Bot: "demo-dev-1", Areas: []string{"web/src/"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.CreateTask("demo", store.NewTask{Title: "C", Bot: "demo-dev-1", Areas: []string{"internal/"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := waiting(t, s, b.ID); !strings.Contains(got, "等 "+a.ID+" 合并后再开工") {
+		t.Fatalf("B should wait for A to land: %q", got)
+	}
+	ver := next(t, s, sp, "verify", a.ID)
+	next(t, s, sp, "dev", c.ID) // unrelated work goes on
+	s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "succeeded", NoRecipe: true})
+	in := next(t, s, sp, "integrate", a.ID)
+	if r, _ := s.NextRun(sp); r != nil {
+		t.Fatalf("B started while A was merging: %+v", r)
+	}
+	s.FinishRun(sp, in.RunID, store.RunResult{Outcome: "succeeded", Merged: true, MergeSHA: "a"})
+	next(t, s, sp, "dev", b.ID)
+}
+
+// Without auto-merge a verified task waits for the person's click: that does not hold anybody up.
+func TestNewWorkDoesNotWaitForThePerson(t *testing.T) {
+	s, sp := mqSetup(t, 1)
+	a := toVerified(t, s, sp, "A", "docs/guide.md")
+	if got := state(t, s, a.ID).State; got != "awaiting_merge" {
+		t.Fatalf("A = %s", got)
+	}
+	d, _ := s.CreateTask("demo", store.NewTask{Title: "D", Bot: "demo-dev-1", Areas: []string{"docs/"}})
+	if got := waiting(t, s, d.ID); got != "马上开始" {
+		t.Fatalf("D waits on a merge only the person can start: %q", got)
+	}
+}
