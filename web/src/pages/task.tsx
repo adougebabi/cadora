@@ -23,7 +23,7 @@ import { useBots, useProject, useCancelRun, usePrototypeInfo, useRunLog, useRuns
 import { queueLabel, queueReason, SUBTASK_GROUPS, subtaskGroup, subtasksByParent } from '@/lib/queue'
 import { getTaskPushInfo } from '@/lib/push-status'
 import { api, isMock } from '@/lib/backend'
-import type { CheckResult, Run, Task } from '@/lib/types'
+import type { Bot as TaskBot, CheckResult, Run, Task } from '@/lib/types'
 import { checkTone, type Tone } from '@/lib/status'
 
 const runTone: Record<Run['state'], Tone> = { queued: 'neutral', running: 'info', succeeded: 'success', failed: 'destructive', lost: 'warning', suspended: 'warning', canceled: 'neutral' }
@@ -189,6 +189,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   const queued = projectTasks.data?.find(x => x.id === task.id) ?? task
   const reason = queueReason(queued)
   const subtasks = projectTasks.data ? (subtasksByParent(projectTasks.data).get(task.id) ?? []) : []
+  const dependents = projectTasks.data?.filter(x => x.id !== task.id && x.deps?.includes(task.id)) ?? []
   const parent = task.parentId ? projectTasks.data?.find((x) => x.id === task.parentId) : undefined
   const hasCompare = isMock && (task.state === 'awaiting_merge' || task.state === 'done' || task.state === 'integrating')
   const verification = useVerification(task.id)
@@ -216,12 +217,12 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
             to="/p/$pid/task/$tid"
             params={{ pid, tid: task.parentId }}
             data-parent-link
-            className="-mx-1 inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-md px-1 text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 sm:min-h-8"
+            className="-mx-1 inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-md px-1 text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 sm:pointer-fine:min-h-8"
           >
             <CornerLeftUp className="size-4 shrink-0" aria-hidden />
             <span className="shrink-0">{t('subtask.parent')}</span>
             <span className="shrink-0 font-mono tabular-nums">{task.parentId}</span>
-            {parent && <span className="min-w-0 truncate text-foreground">{parent.title}</span>}
+            {parent && <span className="min-w-0 truncate text-foreground" title={parent.title}>{parent.title}</span>}
           </Link>
         )}
         <h1 className="text-xl leading-snug font-semibold">{task.title}</h1>
@@ -297,7 +298,14 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
             </Section>
           )}
 
-          {subtasks.length > 0 && <SubtaskSection subtasks={subtasks} pid={pid} />}
+          {subtasks.length > 0 && <SubtaskSection subtasks={subtasks} pid={pid} bots={bots.data} />}
+          {dependents.length > 0 && (
+            <Section title={<span className="tabular-nums">{t('subtask.waiting', { count: dependents.length })}</span>}>
+              <ul data-dependent-section className="space-y-0.5 rounded-xl border bg-card p-1">
+                {dependents.map(item => <RelatedTaskRow key={item.id} task={item} pid={pid} />)}
+              </ul>
+            </Section>
+          )}
 
           {verification.data && verification.data.checks.length > 0 && (
             <Section title={t('task.verification')}>
@@ -422,12 +430,48 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   )
 }
 
+function RelatedTaskRow({ task, pid, bots }: { task: Task; pid: string; bots?: TaskBot[] }) {
+  const { t } = useTranslation()
+  const bot = bots?.find(b => b.id === task.botId)
+  return (
+    <li>
+      <Link
+        to="/p/$pid/task/$tid"
+        params={{ pid, tid: task.id }}
+        data-subtask-id={bots ? task.id : undefined}
+        className="flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent"
+      >
+        <span className="min-w-0 flex-1 space-y-1">
+          <span className="block text-[15px] leading-5">
+            <span className="font-mono text-xs text-muted-foreground tabular-nums">{task.id}</span>{' '}
+            {task.title}
+          </span>
+          {bots && (
+            <span className="flex flex-wrap gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
+              <span className="inline-flex min-w-0 items-center gap-1">
+                <Bot className="size-4 shrink-0" aria-hidden />
+                <span className="sr-only">执行 bot</span>
+                <span>{bot ? botLabel(bot) : task.botId || t('subtask.unassigned')}</span>
+              </span>
+              <span className="tabular-nums">
+                {task.deps?.length ? t('subtask.dependencies', { ids: task.deps.join('、') }) : t('subtask.independent')}
+              </span>
+            </span>
+          )}
+        </span>
+        <TaskStateBadge state={task.state} className="shrink-0" />
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+      </Link>
+    </li>
+  )
+}
+
 /**
  * Every sub-task of a parent, grouped by where it stands (running first, finished last), each row
  * linking to the sub-task's own detail (C-19, C2). Groups are plain headings over one list surface,
  * no card inside a card (U-06) and no dividers (U-02).
  */
-function SubtaskSection({ subtasks, pid }: { subtasks: Task[]; pid: string }) {
+function SubtaskSection({ subtasks, pid, bots = [] }: { subtasks: Task[]; pid: string; bots?: TaskBot[] }) {
   const { t } = useTranslation()
   const groups = SUBTASK_GROUPS.map((g) => ({ key: g, items: subtasks.filter((s) => subtaskGroup(s.state) === g) })).filter((g) => g.items.length > 0)
   const hasCanceled = subtasks.some((s) => s.state === 'canceled')
@@ -441,20 +485,8 @@ function SubtaskSection({ subtasks, pid }: { subtasks: Task[]; pid: string }) {
               <span className="rounded-full bg-muted px-1.5 text-[11px] tabular-nums">{g.items.length}</span>
             </h3>
             <ul className="space-y-0.5">
-              {g.items.map((s) => (
-                <li key={s.id}>
-                  <Link
-                    to="/p/$pid/task/$tid"
-                    params={{ pid, tid: s.id }}
-                    data-subtask-id={s.id}
-                    className="flex min-h-11 items-center gap-2.5 rounded-lg px-3 py-2 outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent"
-                  >
-                    <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{s.id}</span>
-                    <span className="min-w-0 flex-1 truncate text-[15px]" title={s.title}>{s.title}</span>
-                    <TaskStateBadge state={s.state} className="shrink-0" />
-                    <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                  </Link>
-                </li>
+              {g.items.map(item => (
+                <RelatedTaskRow key={item.id} task={item} pid={pid} bots={bots} />
               ))}
             </ul>
           </section>
