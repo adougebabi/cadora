@@ -43,6 +43,17 @@ dist/cadora server --seed demo           # http://localhost:8740 ; --seed demo l
 
 Data lives in `~/.cadora` (or `--data DIR`, or `CADORA_DATA`): one SQLite file `control.db` plus prototype files. `dist/cadora backup FILE` writes a consistent copy while the server runs.
 
+## Usage per completed task
+
+Run `cadora usage --project demo --days 7` on the server. Omit `--days` for all history.
+The window selects tasks by completion time. Each row includes every run that started, even earlier failures,
+and sums runtime in seconds. Cached reads are part of input. A dash means the full price is unavailable,
+so the task is excluded from average cost. The ledger records missing model prices as zero.
+
+The cache hit rate is cached reads divided by input. Rework counts input plus output from the first
+redispatch after a rejection through completion, divided by all tokens for the listed tasks.
+PM calls have no task ID, so their share uses all project tokens recorded during the window.
+
 ## Develop
 
 ```sh
