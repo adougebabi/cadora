@@ -1,9 +1,9 @@
-// Run with node server/src/cleanup/branch-cleanup.test.ts.
+// Run with node --test server/src/cleanup or point Node directly at this file.
 // Each Go subtest uses a fresh SQLite store, temporary Git repo, bare cache and linked worktree.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { accessSync, constants, closeSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 
@@ -11,9 +11,21 @@ const dir = mkdtempSync(join(tmpdir(), "branch-cleanup-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
 const output = join(dir, "events.jsonl");
 const fd = openSync(output, "w");
+// Some worktrees have a read-only home directory. Keep an explicit GOCACHE intact.
+const env = { ...process.env };
+if (process.platform === "linux" && !env.GOCACHE) {
+  const cache = env.XDG_CACHE_HOME || join(homedir(), ".cache");
+  try {
+    accessSync(cache, constants.W_OK);
+  } catch (error) {
+    if (error.code === "EROFS" || error.code === "EACCES") {
+      env.GOCACHE = join(tmpdir(), `cadora-go-build-${process.getuid()}`);
+    }
+  }
+}
 const result = spawnSync("go", [
   "test", "-json", "-count=1", "-run", "^(TestBranchCleanup|TestWorktreesCleanedAfterReworks)$", "./internal/space",
-], { cwd: new URL("../../../", import.meta.url), stdio: ["ignore", fd, "inherit"] });
+], { env, cwd: new URL("../../../", import.meta.url), stdio: ["ignore", fd, "inherit"] });
 closeSync(fd);
 if (result.error) throw result.error;
 const events = readFileSync(output, "utf8").trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
