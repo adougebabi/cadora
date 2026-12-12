@@ -1,0 +1,54 @@
+// VITE_DATA=mock vite build, then node e2e/t72-detail.mjs ../artifacts/T-72
+import { chromium, expect } from '@playwright/test'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const dist = fileURLToPath(new URL('../dist/', import.meta.url))
+const browser = await chromium.launch()
+try {
+  for (const width of [375, 768, 1440]) {
+    for (const theme of ['light', 'dark']) {
+      const page = await browser.newPage({ viewport: { width, height: 960 }, hasTouch: width < 1024, serviceWorkers: 'block' })
+      const errors = []
+      page.on('pageerror', e => errors.push(e.message))
+      await page.addInitScript(t => localStorage.setItem('theme', t), theme)
+      await page.route('http://cadora.test/**', route => {
+        const path = new URL(route.request().url()).pathname
+        return route.fulfill({ path: join(dist, path === '/' ? 'index.html' : path) })
+      })
+      await page.goto('http://cadora.test/#/p/cc/task/T-19')
+      await expect(page.getByText('进行中', { exact: true }).first()).toBeVisible()
+      expect(await page.locator('html').evaluate(el => el.classList.contains('dark'))).toBe(theme === 'dark')
+      const toolbar = page.locator('header').filter({ hasText: '任务列表' })
+      await expect(toolbar.getByRole('button')).toHaveCount(4)
+      await expect(toolbar).toContainText('T-19')
+      await expect(page.getByRole('checkbox')).toHaveCount(2)
+      await expect(page.getByText('2 条标准 · 自动生成')).toBeVisible()
+      const titles = page.locator('main section > header h2')
+      await expect(titles).toHaveText([/设计方案/, /验收标准/, /执行日志/, /执行智能体/, /代码上下文/, /参考附件/])
+      const first = await titles.first().boundingBox()
+      const side = await titles.nth(3).boundingBox()
+      expect(side.x > first.x).toBe(width !== 375)
+      const tops = await toolbar.getByRole('button').evaluateAll(bs => bs.map(b => b.getBoundingClientRect().top))
+      expect(new Set(tops).size).toBe(1)
+      await page.evaluate(() => document.fonts.ready)
+      const overflow = await page.locator('main *').evaluateAll(els => els.filter(e => e.clientWidth && e.scrollWidth > e.clientWidth + 1).map(e => e.className))
+      expect(overflow).toEqual([])
+      if (process.argv[2]) await page.screenshot({ path: join(process.argv[2], `task-${width}-${theme}.png`), fullPage: true, timeout: 5000 })
+      await toolbar.getByText('查看 Trace 日志').click()
+      await expect(page.getByRole('dialog').locator('pre')).toContainText('准备工作区')
+      await page.keyboard.press('Escape')
+      await toolbar.getByText('重新指派').click()
+      await expect(page.getByRole('dialog').locator('select')).toBeVisible()
+      await page.keyboard.press('Escape')
+      await page.goto('http://cadora.test/#/p/cadora/task/T-48')
+      await expect(page.getByText(/暂无运行记录/)).toBeVisible()
+      await expect(page.getByText('暂无参考附件')).toBeVisible()
+      expect(errors).toEqual([])
+      console.log(width, theme, 'OK')
+      await page.close()
+    }
+  }
+} finally {
+  await browser.close()
+}
