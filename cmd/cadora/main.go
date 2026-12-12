@@ -154,11 +154,19 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
+	assist, err := api.LoadAssist(st)
+	if err != nil {
+		return err
+	}
 	agent := pm.New(st, prov)
+	agent.Assist = assist
 	st.ExplainFailure = agent.ExplainFailure
 	log.Printf("PM model: %s", prov.Name())
+	if p := assist.Current(); p != nil {
+		log.Printf("helper model (summaries, failure explanations): %s", p.Name())
+	}
 	srv := &api.Server{Store: st, Events: hub, DataDir: *dir, Version: Version, PublicURL: strings.TrimRight(*publicURL, "/"),
-		OnUserMessage: agent.Handle, Provider: prov, DraftDoc: agent.DraftDoc}
+		OnUserMessage: agent.Handle, Provider: prov, Assist: assist, DraftDoc: agent.DraftDoc}
 	ui := webui.FS()
 	if ui == nil {
 		log.Printf("this binary has no web app built in; serving the API only")

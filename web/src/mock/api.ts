@@ -54,7 +54,8 @@ async function respond<T>(value: T, _empty?: T): Promise<T> {
 
 let customEngines: CustomEngine[] = []
 const images = new Map<string, { url: string; image: ChatImage }>()
-let provider: ProviderSettings = { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: 'Mock（未配置模型）' }
+const noAssist = { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: '' }
+let provider: ProviderSettings = { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: 'Mock（未配置模型）', assist: noAssist }
 
 function push(m: Message) {
   db.messages.push(m)
@@ -472,9 +473,18 @@ export const api = {
   async saveProvider(v: ProviderInput) {
     await wait(200)
     const clear = !v.url.trim() && !v.model.trim()
+    let assist = provider.assist
+    if (v.assist) {
+      const a = v.assist
+      const url = a.url.trim().replace(/\/+$/, '')
+      assist = !a.model.trim() ? noAssist : { url, model: a.model.trim(), priceIn: a.priceIn, priceOut: a.priceOut, hasKey: !!url && (!!a.key || (assist.hasKey && url === assist.url)), active: '' }
+    }
     provider = clear
-      ? { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: 'Mock（未配置模型）' }
-      : { url: v.url.trim(), model: v.model.trim(), priceIn: v.priceIn, priceOut: v.priceOut, vision: !!v.vision, hasKey: provider.hasKey || !!v.key, active: v.model.trim() }
+      ? { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: 'Mock（未配置模型）', assist }
+      : { url: v.url.trim(), model: v.model.trim(), priceIn: v.priceIn, priceOut: v.priceOut, vision: !!v.vision, hasKey: provider.hasKey || !!v.key, active: v.model.trim(), assist }
+    // Like the server: the helper runs only when it has an address and key, its own or PM's.
+    const runs = !!assist.model && (assist.url ? assist.hasKey : !clear)
+    provider.assist = { ...assist, active: runs ? assist.model : '' }
     return structuredClone(provider)
   },
   async testProvider(_v: ProviderInput) {
