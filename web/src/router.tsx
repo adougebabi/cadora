@@ -1,5 +1,13 @@
-import { createHashHistory, createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet } from '@tanstack/react-router'
+import { createHashHistory, createRootRoute, createRoute, createRouter, lazyRouteComponent as lazy, ErrorComponent, Outlet } from '@tanstack/react-router'
 import { AppShell } from '@/components/layout'
+import type { ComponentType } from 'react'
+import { toast } from 'sonner'
+import { ErrorState } from '@/components/common'
+import { ChunkError, loadRoute, recoverChunk } from '@/lib/chunk-recovery'
+
+function lazyRouteComponent(importer: () => Promise<{ default: ComponentType }>) {
+  return lazy(() => loadRoute(importer, () => toast('连接中断，正在重连…', { id: 'route-offline' })))
+}
 
 // Hash history: the demo is served as static files, so deep links must not need server rewrites.
 const rootRoute = createRootRoute({
@@ -24,7 +32,14 @@ const protoRoute = createRoute({ getParentRoute: () => rootRoute, path: '/proto/
 
 const routeTree = rootRoute.addChildren([homeRoute, inboxRoute, spacesRoute, settingsRoute, pmRoute, groupRoute, taskRoute, projectSettingsRoute, knowledgeRoute, newProjectRoute, setupRoute, protoRoute])
 
-export const router = createRouter({ routeTree, history: createHashHistory(), defaultPreload: 'intent' })
+export const router = createRouter({
+  routeTree,
+  history: createHashHistory(),
+  defaultPreload: 'intent',
+  defaultErrorComponent: ({ error }) => error instanceof ChunkError
+    ? <ErrorState title={error.message} detail="请稍后刷新页面再试。" retry="刷新页面" onRetry={() => void recoverChunk(true)} />
+    : <ErrorComponent error={error} />,
+})
 
 declare module '@tanstack/react-router' {
   interface Register {

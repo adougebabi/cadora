@@ -354,7 +354,22 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 	s.installRoutes(mux)
 	if ui != nil {
 		mime.AddExtensionType(".webmanifest", "application/manifest+json")
-		mux.Handle("/", http.FileServerFS(ui))
+		files := http.FileServerFS(ui)
+		hashed := regexp.MustCompile(`^/assets/[^/]+-[a-zA-Z0-9_-]{8}\.[a-zA-Z0-9]+$`)
+		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.URL.Path == "/" || r.URL.Path == "/index.html":
+				w.Header().Set("Cache-Control", "no-cache")
+				// FileServer redirects index.html to ./; serve the probe directly.
+				r = r.Clone(r.Context())
+				r.URL.Path = "/"
+			case hashed.MatchString(r.URL.Path):
+				if _, err := fs.Stat(ui, r.URL.Path[1:]); err == nil {
+					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				}
+			}
+			files.ServeHTTP(w, r)
+		})
 	}
 	return secureHeaders(mux)
 }

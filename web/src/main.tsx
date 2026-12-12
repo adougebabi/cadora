@@ -11,6 +11,9 @@ import { invalidateTopics, useMe } from '@/lib/queries'
 import { clearSidebarCache } from '@/lib/sidebar-cache'
 import { setLive } from '@/lib/live'
 import LoginPage from '@/pages/login'
+import { installChunkRecovery } from '@/lib/chunk-recovery'
+import { restoreReloadDrafts, saveReloadDrafts } from '@/store/reload-drafts'
+import type { Me } from '@/lib/types'
 import { router } from './router'
 import './i18n'
 import './index.css'
@@ -19,6 +22,9 @@ const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false, staleTime: 5_000 } },
   // A session that expired mid-use sends the person back to the login page.
   queryCache: new QueryCache({
+    onSuccess: (data, query) => {
+      if (query.queryKey[0] === 'me' && data) restoreReloadDrafts((data as Me).user)
+    },
     onError: (e) => {
       if (e instanceof ApiError && e.status === 401) {
         clearSidebarCache()
@@ -27,6 +33,8 @@ const queryClient = new QueryClient({
     },
   }),
 })
+
+installChunkRecovery(() => saveReloadDrafts(queryClient.getQueryData<Me>(['me'])?.user))
 
 /** Shows the login page until there is a session, then keeps the data live over server-sent events. */
 function AuthGate({ children }: { children: ReactNode }) {

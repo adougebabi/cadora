@@ -9,6 +9,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/
 import { EmptyState, PageHeader, Pill, QueryView, Section, Segmented, TimeAgo } from '@/components/common'
 import { useKnowledge, useProject, useReviewProposal, useWriteKnowledge } from '@/lib/queries'
 import type { KnowledgeDoc, KnowledgeGroup, KnowledgeView, Proposal } from '@/lib/types'
+import { useDraft } from '@/store/ui'
 import { cn } from '@/lib/utils'
 
 // Project knowledge (.cadora/ in the repository): what every bot works by. Proposals wait for the person;
@@ -279,10 +280,11 @@ const writeKinds: { value: Exclude<KnowledgeGroup, 'direction'> | 'direction'; l
 
 function WriteSheet({ projectId, open, onOpenChange }: { projectId: string; open: boolean; onOpenChange: (v: boolean) => void }) {
   const write = useWriteKnowledge(projectId)
-  const [kind, setKind] = useState<KnowledgeGroup>('rule')
-  const [name, setName] = useState('')
-  const [title, setTitle] = useState('')
-  const [body, setBody] = useState('')
+  const [savedKind, setKind] = useDraft(`knowledge:${projectId}:kind`)
+  const kind = writeKinds.find((k) => k.value === savedKind)?.value ?? 'rule'
+  const [name, setName] = useDraft(`knowledge:${projectId}:name`)
+  const [title, setTitle] = useDraft(`knowledge:${projectId}:title`)
+  const [body, setBody] = useDraft(`knowledge:${projectId}:body`)
   const slugOk = kind === 'direction' || /^[a-z0-9][a-z0-9-]{1,40}$/.test(name)
   const path = (() => {
     if (kind === 'direction') return 'direction.md'
