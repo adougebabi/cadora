@@ -125,6 +125,16 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 			a.setPM(pmBot, "working", steps[min(step, len(steps)-1)])
 		}
 	}
+	w := &replyWriter{store: a.Store, conv: j.conversation, onStart: func() { advance(writeStep) }}
+	finished := false
+	defer func() {
+		// A turn that ends early (store error, timeout) still closes its steps and the half-written reply,
+		// so a reloaded chat never shows PM thinking or writing forever.
+		if !finished {
+			a.Store.UpdateMessage(progress.ID, progressBody(len(steps), true, "这次没处理完"))
+			w.finish("这次没处理完，你可以再说一次。")
+		}
+	}()
 
 	msgs, err := a.context(projectID, j.conversation)
 	if err != nil {
@@ -135,7 +145,8 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	var reply string
 	var did []string
 	for i := 0; i < MaxSteps; i++ {
-		res, err := a.Provider.Chat(ctx, provider.Request{Messages: msgs, Tools: tools.defs()})
+		w.round()
+		res, err := a.Provider.Chat(ctx, provider.Request{Messages: msgs, Tools: tools.defs(), OnDelta: w.write})
 		if err != nil {
 			reply = failureText(err)
 			break
@@ -146,6 +157,8 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 			reply = strings.TrimSpace(m.Content)
 			break
 		}
+		// Text written before deciding to call tools is not the answer: clear it, keep the bubble open.
+		w.discard()
 		msgs = append(msgs, provider.Message{Role: "assistant", Content: m.Content, ToolCalls: m.ToolCalls})
 		for _, tc := range m.ToolCalls {
 			advance(stepFor(tc.Function.Name))
@@ -163,8 +176,10 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	if len(did) > 0 {
 		summary = strings.Join(did, "；")
 	}
+	finished = true
 	a.Store.UpdateMessage(progress.ID, progressBody(len(steps), true, summary))
-	if _, err := a.Store.PostMessage(j.conversation, "pm", "text", map[string]any{"text": reply}); err != nil {
+	// The final text replaces whatever was streamed: what a reconnecting client loads is the whole answer.
+	if err := w.finish(reply); err != nil {
 		return err
 	}
 	if len(did) > 0 {
@@ -174,7 +189,75 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	return nil
 }
 
-var steps = []string{"理解你的需求", "查看任务和约束", "拆解任务、写验收标准", "派工"}
+var steps = []string{"理解你的需求", "查看任务和约束", "拆解任务、写验收标准", "派工", "写回复"}
+
+// writeStep is the step shown while the reply text streams in.
+const writeStep = 4
+
+// replyFlushEvery bounds how often a streaming reply is written to the store (and pushed to clients).
+const replyFlushEvery = 120 * time.Millisecond
+
+// replyWriter streams PM's answer into one text message. Every write stores the whole text so far (never an
+// increment), so a client that misses updates or reconnects reloads the same text instead of appending twice.
+type replyWriter struct {
+	store   *store.Store
+	conv    string
+	onStart func()
+	msgID   string
+	buf     strings.Builder
+	flushed time.Time
+}
+
+// round starts a new model call: text from an earlier round is not part of this answer.
+func (w *replyWriter) round() { w.buf.Reset() }
+
+func (w *replyWriter) write(piece string) {
+	w.buf.WriteString(piece)
+	text := w.buf.String()
+	if w.msgID == "" {
+		if strings.TrimSpace(text) == "" {
+			return
+		}
+		w.onStart()
+		m, err := w.store.PostMessage(w.conv, "pm", "text", map[string]any{"text": strings.TrimLeft(text, " \n"), "streaming": true})
+		if err != nil {
+			return
+		}
+		w.msgID, w.flushed = m.ID, time.Now()
+		return
+	}
+
+	if time.Since(w.flushed) >= replyFlushEvery {
+		w.flush()
+	}
+}
+
+func (w *replyWriter) flush() {
+	w.store.UpdateMessage(w.msgID, map[string]any{"text": strings.TrimLeft(w.buf.String(), " \n"), "streaming": true})
+	w.flushed = time.Now()
+}
+
+// discard clears text streamed in a round that turned into tool calls.
+func (w *replyWriter) discard() {
+	if w.msgID != "" && strings.TrimSpace(w.buf.String()) != "" {
+		w.buf.Reset()
+		w.flush()
+	}
+	w.buf.Reset()
+}
+
+// finish stores the final reply, in the streamed message when there is one, and closes it.
+func (w *replyWriter) finish(reply string) error {
+	body := map[string]any{"text": reply}
+	if w.msgID == "" {
+		m, err := w.store.PostMessage(w.conv, "pm", "text", body)
+		if err == nil {
+			w.msgID = m.ID
+		}
+		return err
+	}
+	return w.store.UpdateMessage(w.msgID, body)
+}
 
 func stepFor(tool string) int {
 	switch tool {

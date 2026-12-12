@@ -3,6 +3,7 @@
 package provider
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -95,6 +96,10 @@ type ToolFunction struct {
 type Request struct {
 	Messages []Message
 	Tools    []Tool
+	// OnDelta, when set, asks for the answer as it is written: it receives each new piece of the reply text
+	// in order. A round that ends in tool calls may have sent some text first; the caller decides what to keep.
+	// The returned Response is the same complete message either way.
+	OnDelta func(text string)
 }
 
 type Response struct {
@@ -123,7 +128,7 @@ func New(url, key, model string, priceIn, priceOut float64) Provider {
 	if url != "" && key != "" && model != "" {
 		return &OpenAI{BaseURL: url, Key: key, Model: model, PriceIn: priceIn, PriceOut: priceOut}
 	}
-	return Mock{}
+	return Mock{Delay: 25 * time.Millisecond}
 }
 
 // Switch is a Provider whose model can be changed while the server runs (from the app's settings).
@@ -209,15 +214,32 @@ func CostForModel(p Provider, model string, u Usage) float64 {
 func (o *OpenAI) Name() string { return o.Model }
 
 func (o *OpenAI) Chat(ctx context.Context, req Request) (Response, error) {
+	if req.OnDelta != nil {
+		res, err := o.chatStream(ctx, req)
+		// Some OpenAI-compatible APIs refuse stream or stream_options: answer in one piece instead.
+		var he *HTTPError
+		if errors.As(err, &he) && (he.Status == 400 || he.Status == 422) {
+			return o.chat(ctx, req)
+		}
+		return res, err
+	}
+	return o.chat(ctx, req)
+}
+
+func (o *OpenAI) post(ctx context.Context, req Request, stream bool) (*http.Response, error) {
 	body := map[string]any{"model": o.Model, "messages": req.Messages}
 	if len(req.Tools) > 0 {
 		body["tools"] = req.Tools
 		body["tool_choice"] = "auto"
 	}
+	if stream {
+		body["stream"] = true
+		body["stream_options"] = map[string]any{"include_usage": true}
+	}
 	raw, _ := json.Marshal(body)
 	hr, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(o.BaseURL, "/")+"/chat/completions", bytes.NewReader(raw))
 	if err != nil {
-		return Response{}, err
+		return nil, err
 	}
 	hr.Header.Set("Authorization", "Bearer "+o.Key)
 	hr.Header.Set("Content-Type", "application/json")
@@ -227,13 +249,127 @@ func (o *OpenAI) Chat(ctx context.Context, req Request) (Response, error) {
 	}
 	res, err := client.Do(hr)
 	if err != nil {
+		return nil, err
+	}
+	if res.StatusCode != 200 {
+		defer res.Body.Close()
+		out, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+		return nil, &HTTPError{Status: res.StatusCode, Body: strings.TrimSpace(string(out))}
+	}
+	return res, nil
+}
+
+// chatStream reads a server-sent-events answer, passing reply text on as it arrives and assembling the same
+// complete message (content, tool calls by index, usage) a one-piece answer would have.
+func (o *OpenAI) chatStream(ctx context.Context, req Request) (Response, error) {
+	res, err := o.post(ctx, req, true)
+	if err != nil {
+		return Response{}, err
+	}
+	defer res.Body.Close()
+	if ct := res.Header.Get("Content-Type"); !strings.Contains(ct, "event-stream") {
+		// The server ignored "stream" and answered in one piece.
+		out, _ := io.ReadAll(io.LimitReader(res.Body, 8<<20))
+		r, err := o.parse(out)
+		if err == nil && r.Message.Content != "" {
+			req.OnDelta(r.Message.Content)
+		}
+		return r, err
+	}
+	var (
+		model   string
+		content strings.Builder
+		calls   []ToolCall
+		usage   Usage
+		chunks  int
+	)
+	sc := bufio.NewScanner(res.Body)
+	sc.Buffer(make([]byte, 64<<10), 8<<20)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		data, ok := strings.CutPrefix(line, "data:")
+		if !ok {
+			continue
+		}
+		data = strings.TrimSpace(data)
+		if data == "[DONE]" {
+			break
+		}
+		var chunk struct {
+			Model   string `json:"model"`
+			Choices []struct {
+				Delta struct {
+					Content   string `json:"content"`
+					ToolCalls []struct {
+						Index    int    `json:"index"`
+						ID       string `json:"id"`
+						Type     string `json:"type"`
+						Function struct {
+							Name      string `json:"name"`
+							Arguments string `json:"arguments"`
+						} `json:"function"`
+					} `json:"tool_calls"`
+				} `json:"delta"`
+			} `json:"choices"`
+			Usage *Usage `json:"usage"`
+		}
+		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
+			return Response{}, fmt.Errorf("unreadable model stream: %w", err)
+		}
+		chunks++
+		if chunk.Model != "" {
+			model = chunk.Model
+		}
+		if chunk.Usage != nil {
+			usage = *chunk.Usage
+		}
+		if len(chunk.Choices) == 0 {
+			continue
+		}
+		d := chunk.Choices[0].Delta
+		if d.Content != "" {
+			content.WriteString(d.Content)
+			req.OnDelta(d.Content)
+		}
+		for _, tc := range d.ToolCalls {
+			for len(calls) <= tc.Index {
+				calls = append(calls, ToolCall{Type: "function"})
+			}
+			c := &calls[tc.Index]
+			if tc.ID != "" {
+				c.ID = tc.ID
+			}
+			if tc.Type != "" {
+				c.Type = tc.Type
+			}
+			c.Function.Name += tc.Function.Name
+			c.Function.Arguments += tc.Function.Arguments
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return Response{}, err
+	}
+	if chunks == 0 {
+		return Response{}, errors.New("model returned no choices")
+	}
+	if model == "" {
+		model = o.Model
+	}
+	return Response{Model: model, Message: Message{Role: "assistant", Content: content.String(), ToolCalls: calls}, Usage: usage}, nil
+}
+
+func (o *OpenAI) chat(ctx context.Context, req Request) (Response, error) {
+	res, err := o.post(ctx, req, false)
+	if err != nil {
 		return Response{}, err
 	}
 	defer res.Body.Close()
 	out, _ := io.ReadAll(io.LimitReader(res.Body, 8<<20))
-	if res.StatusCode != 200 {
-		return Response{}, &HTTPError{Status: res.StatusCode, Body: strings.TrimSpace(string(out))}
-	}
+	return o.parse(out)
+}
+
+// parse reads a one-piece chat completions answer.
+func (o *OpenAI) parse(out []byte) (Response, error) {
 	var parsed struct {
 		Model   string `json:"model"`
 		Choices []struct {
