@@ -12,6 +12,7 @@ import {
   mergeQueuePositions,
   normalizePriority,
   normalizeSize,
+  queueText,
 } from '../src/lib/queue.ts'
 
 const makeTask = (id, state, queuePos, extra = {}) => ({
@@ -126,4 +127,13 @@ test('C1/C2: todo and design lanes are sortable and computeDropSlotIndex resolve
   assert.equal(computeDropSlotIndex(centers, 213), 2)
   assert.equal(computeDropSlotIndex(centers, 325), 3)
   assert.equal(computeDropSlotIndex(centers, 999), 3)
+})
+
+test('T-100 C3/C4: server rank and reason replace the previous snapshot even at the same board position', () => {
+  const task = makeTask('T-1', 'ready', 8, { queueRank: 3, waiting: '槽位已满（4/4），等待槽位空出' })
+  const [first] = mergeQueuePositions([task], [{ id: task.id, queuePos: 8, queueRank: 1, waiting: '等 T-87 合并后再开工' }])
+  assert.equal(queueText(first), '队列第 1 位，等 T-87 合并后再开工')
+  assert.equal(queueText({ ...first, waiting: undefined }), '队列第 1 位，等待槽位空出')
+  const [started] = mergeQueuePositions([first], [{ id: task.id, queuePos: 8 }])
+  assert.equal(queueText(started), '')
 })

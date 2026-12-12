@@ -193,9 +193,7 @@ func (s *Store) Task(id string) (*model.Task, error) {
 		return nil, err
 	}
 	t.SkipDesign = designGate(&t, related)
-	targets := map[string]*model.QuotaTarget{}
-	t.Waiting = s.waitReasonsWithTargets(t.ProjectID, targets)[t.ID]
-	t.QuotaTarget = targets[t.ID]
+	s.waitReasons(t.ProjectID).apply(&t)
 	s.refreshSuspension(&t)
 	return &t, nil
 }

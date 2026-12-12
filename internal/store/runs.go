@@ -843,7 +843,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id JOIN projects p ON p.id=t.project_id
 			WHERE r.state='queued' AND r.cancel=0 AND (` + runnableTaskState + `)
 			AND NOT EXISTS (SELECT 1 FROM runs active WHERE active.task_id=r.task_id AND active.state='running')
-			ORDER BY ` + runClassCol + `, t.queue_pos, r.created, r.id`)
+			ORDER BY ` + dispatchOrder)
 		if err != nil {
 			return err
 		}

@@ -714,6 +714,7 @@ function projectQueue(projectId: string): QueueEntry[] {
       priority: normalizePriority(t.priority),
       size: normalizeSize(t.size),
       queuePos: i + 1,
+      queueRank: t.queueRank,
       waiting: t.waiting,
     }))
 }

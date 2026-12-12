@@ -18,58 +18,67 @@ const RunStalledAfter = 10 * time.Minute
 // have stopped it at the limit), so it never holds a slot for good.
 const RunOvertimeGrace = 10 * time.Minute
 
-// waitReasons says, for each task of a project with a queued run, why that run has not started yet —
-// the same checks NextRun makes, phrased for people. A task whose run would start at the next poll gets
-// "马上开始". Tasks left "ready" without any run get a reason too (Sweep queues a run for them).
-func (s *Store) waitReasons(projectID string) map[string]string {
-	return s.waitReasonsWithTargets(projectID, nil)
+type waitSnapshot struct {
+	reasons map[string]string
+	ranks   map[string]int
+	targets map[string]*model.QuotaTarget
 }
 
-func (s *Store) waitReasonsWithTargets(projectID string, targets map[string]*model.QuotaTarget) map[string]string {
-	out := map[string]string{}
+// waitReasons follows NextRun within a project. Blocked tasks keep their place,
+// even when a suitable space can take a later task first.
+func (s *Store) waitReasons(projectID string) waitSnapshot {
+	snapshot := waitSnapshot{reasons: map[string]string{}, ranks: map[string]int{}, targets: map[string]*model.QuotaTarget{}}
+	out, targets := snapshot.reasons, snapshot.targets
 	tx, err := s.db.Begin()
 	if err != nil {
-		return out
+		return snapshot
 	}
 	defer tx.Rollback()
 	p, err := projectTx(tx, projectID)
 	if err != nil {
-		return out
+		return snapshot
 	}
 	st := p.Settings
 	sit, err := situation(tx, projectID, st)
 	if err != nil {
-		return out
+		return snapshot
 	}
 
 	type spaceInfo struct {
-		id, name, state string
-		free, slots     int
+		id, name, state, holder string
+		free, slots, busy       int
 	}
 	var spaces []spaceInfo
-	rows, err := tx.Query("SELECT id, name, state, slots FROM spaces ORDER BY name")
+	// Count all occupants, but only name a sole holder from this project.
+	rows, err := tx.Query(`SELECT s.id, s.name, s.state, s.slots, COUNT(r.id),
+		CASE WHEN COUNT(r.id)=1 THEN COALESCE(MAX(t.id),'') ELSE '' END
+		FROM spaces s LEFT JOIN runs r ON r.space_id=s.id AND r.state='running'
+		LEFT JOIN tasks t ON t.id=r.task_id AND t.project_id=?
+		GROUP BY s.id ORDER BY s.name, s.id`, projectID)
 	if err != nil {
-		return out
+		return snapshot
 	}
 	for rows.Next() {
 		var sp spaceInfo
-		rows.Scan(&sp.id, &sp.name, &sp.state, &sp.slots)
+		if err := rows.Scan(&sp.id, &sp.name, &sp.state, &sp.slots, &sp.busy, &sp.holder); err != nil {
+			rows.Close()
+			return snapshot
+		}
+		sp.free = max(sp.slots-sp.busy, 0)
 		spaces = append(spaces, sp)
 	}
 	rows.Close()
-	for i := range spaces {
-		var busy int
-		tx.QueryRow("SELECT COUNT(*) FROM runs WHERE space_id=? AND state='running'", spaces[i].id).Scan(&busy)
-		spaces[i].free = max(spaces[i].slots-busy, 0)
+	if rows.Err() != nil {
+		return snapshot
 	}
 
 	rows, err = tx.Query(`SELECT r.task_id, r.kind, t.deps, t.areas, t.changed_files, t.size, COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), r.bot_id, t.bot_pinned
 		FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id
 		WHERE r.state='queued' AND r.cancel=0 AND (`+runnableTaskState+`) AND t.project_id=?
 			AND NOT EXISTS (SELECT 1 FROM runs r2 WHERE r2.task_id=r.task_id AND r2.state='running')
-		ORDER BY `+runClassCol+`, t.queue_pos, r.created, r.id`, projectID)
+		ORDER BY `+dispatchOrder, projectID)
 	if err != nil {
-		return out
+		return snapshot
 	}
 	type queuedRun struct {
 		task, kind, deps, areas, files, size, engine, fallback, bot string
@@ -85,9 +94,10 @@ func (s *Store) waitReasonsWithTargets(projectID string, targets map[string]*mod
 
 	over, spend := overBudget(tx, projectID, s.day(s.now()), st)
 	for _, q := range queued {
-		if _, seen := out[q.task]; seen {
+		if _, seen := snapshot.ranks[q.task]; seen {
 			continue
 		}
+		snapshot.ranks[q.task] = len(snapshot.ranks) + 1
 		agent := q.kind == "dev" || q.kind == "design"
 		if agent && over {
 			out[q.task] = fmt.Sprintf("今天的预算 $%.2f 已用完（已花 $%.2f），明天自动恢复；也可以在项目设置里调高", st.DailyBudget, spend.Cost)
@@ -166,11 +176,9 @@ func (s *Store) waitReasonsWithTargets(projectID string, targets map[string]*mod
 					err := tx.QueryRow("SELECT limited_until,limit_reason,limit_reset,limit_source='quick_failure' FROM engine_accounts WHERE space_id=? AND engine=? AND state='limited'", sp.id, label).Scan(&until, &reason, &reset, &local)
 					if err == nil && (earliest == 0 || until < earliest) {
 						earliest = until
-						if targets != nil {
-							delete(targets, q.task)
-							if !local {
-								targets[q.task] = &model.QuotaTarget{SpaceID: sp.id, Name: label}
-							}
+						delete(targets, q.task)
+						if !local {
+							targets[q.task] = &model.QuotaTarget{SpaceID: sp.id, Name: label}
 						}
 						out[q.task] = sp.name + " · " + label + " " + s.limitHint(reason, until, reset)
 					}
@@ -186,12 +194,19 @@ func (s *Store) waitReasonsWithTargets(projectID string, targets map[string]*mod
 			}
 		}
 		if free == nil {
-			used, total := 0, 0
+			used, total, ahead := 0, 0, 0
 			for _, sp := range withEngine {
 				total += sp.slots
-				used += sp.slots - sp.free
+				used += sp.busy
+				ahead += max(sp.slots-sp.busy, 0)
 			}
-			out[q.task] = fmt.Sprintf("槽位已满（%d/%d），等前面的运行结束", used, total)
+			if snapshot.ranks[q.task] == 1 && len(withEngine) == 1 && total == 1 && withEngine[0].holder != "" {
+				out[q.task] = fmt.Sprintf("槽位已满（1/1），等 %s 运行结束释放槽位", withEngine[0].holder)
+			} else if ahead > 0 {
+				out[q.task] = fmt.Sprintf("槽位已用 %d/%d，前面的任务预计占用 %d 个，等待槽位空出", used, total, ahead)
+			} else {
+				out[q.task] = fmt.Sprintf("槽位已满（%d/%d），等待槽位空出", used, total)
+			}
 			continue
 		}
 		free.free--
@@ -209,16 +224,19 @@ func (s *Store) waitReasonsWithTargets(projectID string, targets map[string]*mod
 		}
 		rows.Close()
 	}
-	return out
+	return snapshot
 }
 
-// fillWaiting sets Waiting on the tasks of one project.
+func (w waitSnapshot) apply(t *model.Task) {
+	t.QueueRank = w.ranks[t.ID]
+	t.Waiting = w.reasons[t.ID]
+	t.QuotaTarget = w.targets[t.ID]
+}
+
 func (s *Store) fillWaiting(projectID string, tasks []model.Task) {
-	targets := map[string]*model.QuotaTarget{}
-	reasons := s.waitReasonsWithTargets(projectID, targets)
+	w := s.waitReasons(projectID)
 	for i := range tasks {
-		tasks[i].QuotaTarget = targets[tasks[i].ID]
-		tasks[i].Waiting = reasons[tasks[i].ID]
+		w.apply(&tasks[i])
 		s.refreshSuspension(&tasks[i])
 	}
 }

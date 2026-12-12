@@ -47,6 +47,7 @@ import {
   laneTasks,
   normalizePriority,
   normalizeSize,
+  queueText,
   subtaskProgress,
   subtasksByParent,
   type BoardLaneKey,
@@ -180,10 +181,10 @@ export function TaskRow({ task, bot, subtasks, className }: { task: Task; bot?: 
           {task.parkedReason}
         </p>
       )}
-      {task.waiting && (
+      {(task.queueRank || task.waiting) && (
         <p className="mt-2 flex items-start gap-1.5 text-[13px] text-muted-foreground tabular-nums">
           <Clock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{task.waiting}</span>
+          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{queueText(task)}</span>
         </p>
       )}
       {subtasks && subtasks.length > 0 && <SubtaskProgressLine subtasks={subtasks} className="mt-2" />}
@@ -1246,10 +1247,10 @@ function BoardCard({
       {run && <div className="flex items-center gap-2 text-xs text-muted-foreground">
         进行中<progress aria-label="运行进度" value={run.percent} max={100} className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full [&::-webkit-progress-bar]:bg-muted-foreground/30 [&::-webkit-progress-value]:bg-info" />{run.percent}%
       </div>}
-      {task.waiting && (
+      {(task.queueRank || task.waiting) && (
         <p className="flex items-start gap-1.5 text-[13px] text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
           <Clock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          <span className="min-w-0 flex-1">{task.waiting}</span>
+          <span className="min-w-0 flex-1">{queueText(task)}</span>
         </p>
       )}
 
