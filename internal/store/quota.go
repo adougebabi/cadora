@@ -68,7 +68,8 @@ func (r limitRecord) save(tx *sql.Tx) error {
 		return err
 	}
 	if r.Failures == 0 {
-		if _, err := tx.Exec("DELETE FROM inbox_dismissed WHERE item_key=?", "quota:"+r.SpaceID+":"+r.Engine); err != nil {
+		if _, err := tx.Exec(`DELETE FROM inbox_dismissed WHERE item_key=?
+			AND NOT EXISTS (SELECT 1 FROM engine_accounts WHERE space_id=? AND engine=? AND state='limited' AND limit_source!='quick_failure')`, "quota:"+r.SpaceID+":"+r.Engine, r.SpaceID, r.Engine); err != nil {
 			return err
 		}
 	}

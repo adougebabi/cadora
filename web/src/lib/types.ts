@@ -371,9 +371,11 @@ export interface ProviderTest {
   ms?: number
 }
 
-export type InboxKind = 'prototype' | 'merge' | 'decision' | 'knowledge' | 'budget' | 'quota' | 'space' | 'debt'
+export type InboxKind = 'failure' | 'prototype' | 'merge' | 'decision' | 'knowledge' | 'budget' | 'quota' | 'space' | 'debt'
 
 export interface InboxItem {
+  waiting?: boolean
+  affectedTasks?: Pick<Task, 'id' | 'projectId' | 'state' | 'title'>[]
   quotaTarget?: QuotaTarget
   id: string
   kind: InboxKind

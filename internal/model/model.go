@@ -277,18 +277,27 @@ type Action struct {
 	Primary bool   `json:"primary,omitempty"`
 }
 
+type InboxTask struct {
+	ID        string `json:"id"`
+	ProjectID string `json:"projectId"`
+	State     string `json:"state"`
+	Title     string `json:"title"`
+}
+
 type InboxItem struct {
-	QuotaTarget *QuotaTarget `json:"quotaTarget,omitempty"`
-	ID          string       `json:"id"`
-	Kind        string       `json:"kind"`
-	ProjectID   string       `json:"projectId,omitempty"`
-	TaskID      string       `json:"taskId,omitempty"`
-	PrototypeID string       `json:"prototypeId,omitempty"`
-	ProposalID  string       `json:"proposalId,omitempty"`
-	Title       string       `json:"title"`
-	Detail      string       `json:"detail"`
-	At          int64        `json:"at"`
-	Actions     []Action     `json:"actions"`
+	Waiting       bool         `json:"waiting,omitempty"`
+	AffectedTasks []InboxTask  `json:"affectedTasks,omitempty"`
+	QuotaTarget   *QuotaTarget `json:"quotaTarget,omitempty"`
+	ID            string       `json:"id"`
+	Kind          string       `json:"kind"`
+	ProjectID     string       `json:"projectId,omitempty"`
+	TaskID        string       `json:"taskId,omitempty"`
+	PrototypeID   string       `json:"prototypeId,omitempty"`
+	ProposalID    string       `json:"proposalId,omitempty"`
+	Title         string       `json:"title"`
+	Detail        string       `json:"detail"`
+	At            int64        `json:"at"`
+	Actions       []Action     `json:"actions"`
 }
 
 type Conversation struct {
