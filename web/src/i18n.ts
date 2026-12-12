@@ -50,7 +50,10 @@ const zh = {
     design: '设计',
     doing: '进行中',
     merge: '合并',
-    done: '完成',
+    done: '已完成',
+    doneToggle: '已完成 ({{count}})',
+    doneToggleExpandAria: '展开已完成列，共 {{count}} 项任务',
+    doneToggleCollapseAria: '收起已完成列，共 {{count}} 项任务',
     empty: {
       todo: '待排期的任务会显示在这里',
       design: '设计中和等你批准设计的任务会显示在这里',
