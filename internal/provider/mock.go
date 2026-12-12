@@ -211,8 +211,23 @@ func statusFrom(listJSON string) string {
 	for _, t := range tasks {
 		counts[t.State]++
 	}
-	return fmt.Sprintf("一共 %d 个任务：开发中 %d，验收中 %d，等你合并 %d，停在原地 %d。详细看项目组的看板。",
-		len(tasks), counts["developing"]+counts["ready"], counts["verifying"], counts["awaiting_merge"], counts["parked"])
+	var parts []string
+	if n := counts["developing"] + counts["ready"]; n > 0 {
+		parts = append(parts, fmt.Sprintf("%d 个在开发或排队", n))
+	}
+	if n := counts["verifying"]; n > 0 {
+		parts = append(parts, fmt.Sprintf("%d 个在验收", n))
+	}
+	if n := counts["awaiting_merge"]; n > 0 {
+		parts = append(parts, fmt.Sprintf("%d 个等你合并", n))
+	}
+	if n := counts["parked"]; n > 0 {
+		parts = append(parts, fmt.Sprintf("%d 个停在原地", n))
+	}
+	if len(parts) == 0 {
+		return fmt.Sprintf("现在手头有 %d 个任务在推进，详细可以在看板里看。", len(tasks))
+	}
+	return fmt.Sprintf("现在手头有 %d 个任务，其中%s，详细可以在看板里看。", len(tasks), strings.Join(parts, "、"))
 }
 
 func priorityFor(text string) string {
@@ -240,7 +255,7 @@ func movedFrom(id string, wantPos int, resultJSON string) string {
 	if pos == 0 {
 		pos = wantPos
 	}
-	return fmt.Sprintf("已把 %s 调到队列第 %d 位，现在队列顺序：%s。", id, pos, strings.Join(res.Queue, " → "))
+	return fmt.Sprintf("我把 %s 调到队列第 %d 位了，现在按 %s 的顺序跑。", id, pos, strings.Join(res.Queue, " → "))
 }
 
 func createdFrom(resultJSON string) string {
@@ -259,7 +274,7 @@ func createdFrom(resultJSON string) string {
 	if c.Design != "" {
 		return fmt.Sprintf("这个有界面改动，先出原型：%s 交给设计 bot，你在手机上确认原型后，%s「%s」再交给 %s 开发。验收标准写了 %d 条（标了「自动生成」，你可以改）。", c.Design, c.ID, c.Title, c.Bot, c.Criteria)
 	}
-	return fmt.Sprintf("好的，建了 %s「%s」，验收标准写了 %d 条（标了「自动生成」，你可以改），已派给 %s。进度在项目组里看。", c.ID, c.Title, c.Criteria, c.Bot)
+	return fmt.Sprintf("我建好 %s「%s」了，已经派给 %s（验收标准写了 %d 条，标了「自动生成」，随时可以改）。", c.ID, c.Title, c.Bot, c.Criteria)
 }
 
 func fnv32(s string) uint32 {

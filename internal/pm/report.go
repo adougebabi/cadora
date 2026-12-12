@@ -27,6 +27,9 @@ func (a *Agent) Watch(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			if err := a.Store.ReportQueueProgress(); err != nil {
+				a.Log.Printf("pm: queue progress: %v", err)
+			}
 			a.ReportPending()
 		}
 	}
@@ -99,7 +102,12 @@ func (a *Agent) reportTurn(ctx context.Context, projectID string, r *store.Repor
 	if reply == "" || strings.HasPrefix(strings.ToUpper(reply), "SKIP") {
 		return nil
 	}
-	_, err = a.Store.PostMessage(r.Conversation, "pm", "text", map[string]any{"text": reply, "taskId": r.TaskID})
+	text, detail := store.FormatPMText(reply, "")
+	body := map[string]any{"text": text, "taskId": r.TaskID}
+	if detail != "" {
+		body["detail"] = detail
+	}
+	_, err = a.Store.PostMessage(r.Conversation, "pm", "text", body)
 	return err
 }
 
@@ -154,8 +162,9 @@ func (a *Agent) reportNote(r *store.Report) (string, error) {
 	}
 	b.WriteString(`
 怎么回：
-- 用一段话说清楚结果。如果结果回答了他当时的问题（比如他让你分析原因），直接给出答案，不要只说「任务完成了」。
-- 停下或要拍板时，说清楚卡在哪、为什么、建议他怎么做。需要细节可以用 get_task、task_runs、project_status 查，但这次不能建任务或改动任何东西。
+- 先说结论，用第一人称口语化叙述（像同事聊天），不要列模板字段（如「状态：… / 错误码：…」），也不要堆状态码或日志。如果结果回答了他当时的问题，直接给出答案。
+- 停下或要拍板时，说清楚卡在哪、下一步建议怎么做。需要细节可以用 get_task、task_runs、project_status 查，但这次不能建任务或改动任何东西。
+- 需要附日志、请求数、错误码等技术细节时，正文只写一句话，把细节放进 <details>…</details> 里由系统折叠。
 - 没有值得告诉他的（比如只是完成了一个他不关心的细节），只回复 SKIP。`)
 	return b.String(), nil
 }
@@ -198,7 +207,7 @@ func (a *Agent) stuckChildrenNote(r *store.Report, t *model.Task) (string, error
 	}
 	b.WriteString(`
 怎么回：
-- 用一段话汇总：哪几个子任务被取消或停下、各自为什么，其余子任务进展如何。
+- 先给结论，用第一人称口语化汇总：哪几个子任务被取消或停下、各自卡在哪，其余子任务进展如何；不要罗列模板字段或堆状态码，技术细节放进 <details>…</details>。
 - 给出建议让他决定：重试停下的子任务、补一个替代任务，或者不要这部分了、把需求容器关掉（关掉容器不影响其他子任务）。
 - 这次只能查看（get_task、task_runs 等），不能建任务或改动任何东西。`)
 	return b.String(), nil

@@ -474,7 +474,7 @@ function NoVisionActions({ m, onRetry }: { m: TextMessage; onRetry?: RetryFn }) 
 }
 
 function MessageBody({ message, children }: { message: TextMessage; children: ReactNode }) {
-  if (!message.conversationId.startsWith('group:')) return children
+  if (!message.conversationId.startsWith('group:') && !message.detail) return children
   return <ChatCardBody bubble detail={message.detail}>{children}</ChatCardBody>
 }
 
