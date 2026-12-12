@@ -10,6 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { EmptyState, ErrorState, PageHeader, Pill, QueryView, Section, Segmented, StatusDot } from '@/components/common'
 import { MemberAvatar } from '@/components/bot/avatar'
+import { ProjectQuotaSection } from '@/components/quota'
 import { AddBotSheet } from '@/components/bot/add-bot'
 import { DeleteBotDialog, Note, useBotWork, useDeleteFlow } from '@/components/bot/delete-bot'
 import { useUi } from '@/store/ui'
@@ -178,6 +179,7 @@ function SettingsBody({ project }: { project: Project }) {
       </Section>
 
       <BudgetSection project={project} onSave={set} />
+      <ProjectQuotaSection projectId={project.id} />
     </div>
   )
 }

@@ -1,11 +1,11 @@
 import { useCallback, useMemo } from 'react'
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { api } from './backend'
 import { ApiError } from './http'
 import { OVERVIEW_KEY, overviewKey, useOverviewSegment, type OverviewSnapshot } from './overview'
 import { applyMoveToTasks, mergeQueuePositions } from './queue'
 import { EMPTY_OUTBOX, mergeMessages, retryOptimistic, sendOptimistic, useOutbox } from '@/store/outbox'
-import type { Bot, ChatImage, CustomEngine, Message, NewProject, Project, ProjectSettings, ProviderInput, Role, Task } from './types'
+import type { Bot, ChatImage, CustomEngine, Message, NewProject, Project, ProjectSettings, ProviderInput, QuotaWindowKey, Role, Task } from './types'
 import { useLive } from './live'
 
 export const useProjects = (enabled = true) => useQuery({ queryKey: ['projects'], queryFn: api.projects, enabled })
@@ -49,6 +49,11 @@ export function useSpend(projectId: string) {
   const standalone = useQuery({ queryKey: ['spend', projectId], queryFn: () => api.spend(projectId), enabled: !segment })
   return segment ?? standalone
 }
+/** Quota usage reads time out on the server (504) and never block anything else; keep the last answer while switching windows. */
+export const useBotQuota = (botId: string, window: QuotaWindowKey) =>
+  useQuery({ queryKey: ['quota', 'bot', botId, window], queryFn: ({ signal }) => api.botQuota(botId, window, signal), placeholderData: keepPreviousData, retry: 1 })
+export const useProjectQuota = (projectId: string, window: QuotaWindowKey) =>
+  useQuery({ queryKey: ['quota', 'project', projectId, window], queryFn: ({ signal }) => api.projectQuota(projectId, window, signal), placeholderData: keepPreviousData, retry: 1 })
 export const useKnowledge = (projectId: string) => useQuery({ queryKey: ['knowledge', projectId], queryFn: () => api.knowledge(projectId) })
 export function useWriteKnowledge(projectId: string) {
   const qc = useQueryClient()

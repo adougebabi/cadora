@@ -50,6 +50,17 @@ type TokenUsage struct {
 	OutputTokens     int64 `json:"outputTokens"`
 	CachedTokens     int64 `json:"cachedTokens,omitempty"`
 	CacheWriteTokens int64 `json:"cacheWriteTokens,omitempty"`
+	// Known: the engine reported token counts for this run. False means unknown, not zero.
+	Known bool `json:"usageKnown,omitempty"`
+}
+
+// QuotaWindow is one subscription window as the engine reported it (Claude's unifiedWindows).
+// A nil Utilization means the engine named the window without saying how much of it is used.
+type QuotaWindow struct {
+	Name        string   `json:"name"`
+	Utilization *float64 `json:"utilization,omitempty"` // 0..1
+	Status      string   `json:"status,omitempty"`
+	ResetAt     int64    `json:"resetAt,omitempty"` // ms
 }
 
 type Usage struct {
@@ -57,6 +68,8 @@ type Usage struct {
 	CostUSD float64 `json:"costUSD"`
 	// Utilization of the subscription window (0..1) when the CLI reports it.
 	Utilization float64 `json:"utilization,omitempty"`
+	// Windows are the subscription windows from the engine's last report, when it gives them.
+	Windows []QuotaWindow `json:"windows,omitempty"`
 }
 
 // QuotaReport preserves the evidence supplied by an adapter. Missing numbers are unknown.

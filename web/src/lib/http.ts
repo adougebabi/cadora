@@ -1,5 +1,5 @@
 // Client for the control plane API (/api/v1). Same surface as the mock in src/mock/api.ts.
-import type { Bot, Branches, ChatImage, Conversation, CustomEngine, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderInput, ProviderSettings, ProviderTest, QueueEntry, Role, Run, Space, Spend, Task, TextMessage, Verification, KnowledgeView, Proposal, DocsCheck } from './types'
+import type { Bot, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderInput, ProviderSettings, ProviderTest, QueueEntry, Role, Run, Space, Spend, Task, TextMessage, Verification, KnowledgeView, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -114,6 +114,10 @@ export const httpApi = {
   setTargetBranch: (projectId: string, branch: string) => call<Project>('PUT', `/projects/${enc(projectId)}/target-branch`, { branch }),
   updateBot: (id: string, patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine' | 'engineKey' | 'levels'>>) => call('PATCH', `/bots/${enc(id)}`, patch),
   spend: (projectId: string) => call<Spend>('GET', `/projects/${enc(projectId)}/spend`),
+  botQuota: (botId: string, window: QuotaWindowKey, signal?: AbortSignal) =>
+    call<BotQuota>('GET', `/bots/${enc(botId)}/quota?window=${enc(window)}`, undefined, signal),
+  projectQuota: (projectId: string, window: QuotaWindowKey, signal?: AbortSignal) =>
+    call<ProjectQuota>('GET', `/projects/${enc(projectId)}/quota?window=${enc(window)}`, undefined, signal),
   knowledge: (projectId: string) => call<KnowledgeView>('GET', `/projects/${enc(projectId)}/knowledge`),
   writeKnowledge: (projectId: string, path: string, content: string) => call<Proposal>('POST', `/projects/${enc(projectId)}/knowledge`, { path, content }),
   reviewProposal: (id: string, verdict: 'approve' | 'reject') => call<Proposal>('POST', `/proposals/${enc(id)}/${verdict}`),

@@ -108,6 +108,14 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 	a("GET /api/v1/projects/{p}/spend", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return s.Store.SpendToday(r.PathValue("p"))
 	})
+	// Quota usage per bot and engine (T-76). window: 5h (default), 24h or 7d. Reads time out on their own
+	// (504) and touch nothing the runs depend on.
+	a("GET /api/v1/projects/{p}/quota", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return s.Store.ProjectQuota(r.Context(), r.PathValue("p"), r.URL.Query().Get("window"))
+	})
+	a("GET /api/v1/bots/{id}/quota", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return s.Store.BotQuota(r.Context(), r.PathValue("id"), r.URL.Query().Get("window"))
+	})
 	// First-screen summary: spaces and slots, tasks, spend and budget, inbox in one parallel, briefly cached read.
 	s.overview = newOverviewCache(overviewTTL, s.overviewSources()...)
 	a("GET /api/v1/projects/{p}/overview", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {

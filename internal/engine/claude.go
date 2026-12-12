@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -129,6 +130,7 @@ func (p *claudeParser) line(raw string) {
 			}
 		}
 		p.res.Usage.Utilization = util
+		p.res.Usage.Windows = claudeWindows(l.RateLimit.Window, l.RateLimit.Status, l.RateLimit.ResetsAt, l.RateLimit.UnifiedWindows)
 		if l.RateLimit.Status != "" && l.RateLimit.Status != "allowed" && l.RateLimit.Status != "allowed_warning" {
 			p.res.QuotaHit = true
 			info := l.RateLimit
@@ -168,6 +170,7 @@ func (p *claudeParser) line(raw string) {
 		p.res.Usage.CacheWriteTokens = l.Usage.CacheCreate
 		p.res.Usage.InputTokens = l.Usage.InputTokens + l.Usage.CacheRead + l.Usage.CacheCreate
 		p.res.Usage.OutputTokens = l.Usage.OutputTokens
+		p.res.Usage.Known = true
 		// total_cost_usd covers the whole session, earlier `--resume` runs included (verified on 2.1.327:
 		// resuming with "ok" reported more than the previous run); usage is this run's own.
 		p.res.SessionCostUSD = l.TotalCostUSD
@@ -209,6 +212,30 @@ func (p *claudeParser) line(raw string) {
 }
 
 func (p *claudeParser) result() Result { return p.res }
+
+func claudeWindows(name, status string, resetsAt int64, unified map[string]struct {
+	Utilization *float64 `json:"utilization"`
+	Status      string   `json:"status"`
+	ResetsAt    int64    `json:"resetsAt"`
+}) []QuotaWindow {
+	out := []QuotaWindow{}
+	for n, w := range unified {
+		q := QuotaWindow{Name: n, Utilization: w.Utilization, Status: w.Status}
+		if w.ResetsAt > 0 {
+			q.ResetAt = w.ResetsAt * 1000
+		}
+		out = append(out, q)
+	}
+	if len(out) == 0 && name != "" {
+		q := QuotaWindow{Name: name, Status: status}
+		if resetsAt > 0 {
+			q.ResetAt = resetsAt * 1000
+		}
+		out = append(out, q)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
 
 // toolActivity turns a tool call into a few words for the activity bar.
 func toolActivity(name string, input json.RawMessage) string {
