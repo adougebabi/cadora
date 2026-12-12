@@ -89,6 +89,14 @@ func TestBranchCleanup(t *testing.T) {
 				must(err)
 				return items
 			}
+			checkProcesses := func(want string) {
+				t.Helper()
+				states, err := s.TerminalProcessTasks(sp, []string{task.ID})
+				must(err)
+				if states[task.ID] != want {
+					t.Fatalf("process cleanup: got %v, want %q", states, want)
+				}
+			}
 			keep := func() {
 				t.Helper()
 				items := pending()
@@ -101,6 +109,7 @@ func TestBranchCleanup(t *testing.T) {
 				}
 			}
 			keep()
+			checkProcesses("")
 			now = now.Add(time.Hour)
 			if tc.reason == "canceled" {
 				_, err = s.TaskAction(task.ID, "cancel")
@@ -115,6 +124,7 @@ func TestBranchCleanup(t *testing.T) {
 				} else {
 					must(s.FinishRun(sp, verify, store.RunResult{Outcome: "succeeded", NoRecipe: true}))
 					keep()
+					checkProcesses("")
 					_, err = s.TaskAction(task.ID, "merge")
 					must(err)
 					integrate := next("integrate")
@@ -122,6 +132,7 @@ func TestBranchCleanup(t *testing.T) {
 					must(s.FinishRun(sp, integrate, store.RunResult{Outcome: "succeeded", Merged: true, MergeSHA: "abc"}))
 				}
 			}
+			checkProcesses(tc.reason)
 			if tc.days > 0 {
 				now = now.Add(time.Duration(tc.days)*24*time.Hour - time.Millisecond)
 				keep()

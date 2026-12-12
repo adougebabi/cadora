@@ -15,6 +15,7 @@ import (
 	"cadora/internal/brand"
 	"cadora/internal/engine"
 	"cadora/internal/model"
+	"cadora/internal/processes"
 	"cadora/internal/store"
 )
 
@@ -70,6 +71,7 @@ func (n *Node) execute(parent context.Context, spec store.RunSpec) {
 }
 
 func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (result store.RunResult) {
+	ctx = processes.WithTask(ctx, n.Dir, spec.TaskID)
 	switch spec.Kind {
 	case "verify":
 		return n.verify(ctx, spec, rep)

@@ -18,7 +18,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -27,6 +26,7 @@ import (
 	"cadora/internal/flow"
 	"cadora/internal/model"
 	"cadora/internal/onboard"
+	"cadora/internal/processes"
 	"cadora/internal/store"
 )
 
@@ -128,8 +128,8 @@ func previewService(r *Recipe) (Service, bool) {
 // ---------- environment: setup + services ----------
 
 type serviceProc struct {
-	cmd  *exec.Cmd
-	done chan struct{}
+	process *processes.Process
+	done    chan struct{}
 }
 
 type verifyEnv struct {
@@ -183,15 +183,16 @@ func startEnv(ctx context.Context, work string, r *Recipe, rep *reporter) (*veri
 		cmd := exec.Command("sh", "-c", e.expand(sv.Start))
 		cmd.Dir = work
 		cmd.Env = e.environ()
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		cmd.WaitDelay = 2 * time.Second
 		out := &lineTail{max: 40, rep: rep}
 		cmd.Stdout, cmd.Stderr = out, out
-		if err := cmd.Start(); err != nil {
+		process, err := processes.Start(ctx, cmd)
+		if err != nil {
 			return e, &flow.CheckResult{ID: "service-" + sv.Name, Status: "error", Summary: "服务启动失败", Output: err.Error()}
 		}
-		proc := &serviceProc{cmd: cmd, done: make(chan struct{})}
+		proc := &serviceProc{process: process, done: make(chan struct{})}
 		go func() {
-			_ = cmd.Wait()
+			_ = process.Wait()
 			close(proc.done)
 		}()
 		e.procs = append(e.procs, proc)
@@ -243,21 +244,11 @@ func waitHealthy(ctx context.Context, url string, timeout time.Duration, exited 
 }
 
 func (e *verifyEnv) stop() {
+	var wg sync.WaitGroup
 	for _, p := range e.procs {
-		if p.cmd.Process != nil {
-			_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGTERM)
-		}
+		wg.Go(func() { p.process.Stop("service-stop"); <-p.done })
 	}
-	for _, p := range e.procs {
-		select {
-		case <-p.done:
-		case <-time.After(5 * time.Second):
-			if p.cmd.Process != nil {
-				_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
-			}
-			<-p.done
-		}
-	}
+	wg.Wait()
 	e.procs = nil
 }
 
@@ -287,18 +278,19 @@ func runShell(parent context.Context, dir, command string, env []string, timeout
 	cmd := exec.Command("sh", "-c", command)
 	cmd.Dir = dir
 	cmd.Env = env
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.WaitDelay = 2 * time.Second
 	out := &lineTail{max: 40, rep: rep}
 	cmd.Stdout, cmd.Stderr = out, out
-	if err := cmd.Start(); err != nil {
+	process, err := processes.Start(ctx, cmd)
+	if err != nil {
 		return shellResult{exit: -1}, err
 	}
 	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
+	go func() { done <- process.Wait() }()
 	select {
 	case werr := <-done:
 		out.flush()
-		if werr != nil {
+		if werr != nil && !errors.Is(werr, exec.ErrWaitDelay) {
 			var ee *exec.ExitError
 			if errors.As(werr, &ee) {
 				return shellResult{tail: out.String(), exit: ee.ExitCode()}, nil
@@ -307,7 +299,7 @@ func runShell(parent context.Context, dir, command string, env []string, timeout
 		}
 		return shellResult{tail: out.String()}, nil
 	case <-ctx.Done():
-		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		process.Stop("command-" + ctx.Err().Error())
 		<-done
 		out.flush()
 		if parent.Err() == nil {
@@ -440,10 +432,25 @@ func (n *Node) screenshots(ctx context.Context, e *verifyEnv, runID string, spec
 			pw := playwright()
 			args := append(pw[1:], "screenshot", "--viewport-size="+strconv.Itoa(w)+","+strconv.Itoa(h), "--wait-for-timeout=500", "--full-page", e.url(firstNonEmptyStr(sp.Path, "/")), file)
 			cctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-			cmd := exec.CommandContext(cctx, pw[0], args...)
+			cmd := exec.Command(pw[0], args...)
 			cmd.Dir = e.work
 			cmd.Env = e.environ()
-			outb, err := cmd.CombinedOutput()
+			var output bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &output, &output
+			cmd.WaitDelay = 2 * time.Second
+			process, err := processes.Start(cctx, cmd)
+			if err == nil {
+				done := make(chan error, 1)
+				go func() { done <- process.Wait() }()
+				select {
+				case err = <-done:
+				case <-cctx.Done():
+					process.Stop("screenshot-timeout")
+					<-done
+					err = cctx.Err()
+				}
+			}
+			outb := output.Bytes()
 			cancel()
 			if err != nil {
 				rep.log(fmt.Sprintf("截图 %s 失败：%v %s", name, err, lastLine(string(outb))))

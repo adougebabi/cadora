@@ -27,6 +27,11 @@ type CleanupItem struct {
 	Branch string `json:"branch,omitempty"`
 }
 
+const terminalTask = `(t.state IN ('done','failed','canceled') OR
+   (t.state='parked' AND EXISTS (SELECT 1 FROM decisions d WHERE d.task_id=t.id AND d.state='open'
+     AND d.kind IN ('design_failed','verify_failed','merge_failed','knowledge_failed','rework_cap','merge_conflict_cap'))))
+ AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.task_id=t.id AND r.state IN ('running','queued','suspended'))`
+
 // PendingCleanup lists due work on this space. A reused directory always stays
 // with the same task. Branches can outlive their worktrees (including after a crash).
 func (s *Store) PendingCleanup(space string, names, branchTasks []string) ([]CleanupItem, error) {
@@ -48,10 +53,7 @@ func (s *Store) PendingCleanup(space string, names, branchTasks []string) ([]Cle
  )
  SELECT c.path,t.id,t.state,t.cleanup_ended,p.settings,p.repo,t.branch,t.target_branch,p.target_branch
  FROM candidates c JOIN tasks t ON t.id=c.task JOIN projects p ON p.id=t.project_id
- WHERE (t.state IN ('done','failed','canceled') OR
-   (t.state='parked' AND EXISTS (SELECT 1 FROM decisions d WHERE d.task_id=t.id AND d.state='open'
-     AND d.kind IN ('design_failed','verify_failed','merge_failed','knowledge_failed','rework_cap','merge_conflict_cap'))))
- AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.task_id=t.id AND r.state IN ('running','queued','suspended'))
+ WHERE `+terminalTask+`
  ORDER BY c.path,t.id`, encodeJSON(owners), space, encodeJSON(orEmpty(branchTasks)), space)
 	if err != nil {
 		return nil, err
@@ -102,4 +104,29 @@ func (s *Store) PendingCleanup(space string, names, branchTasks []string) ([]Cle
 		out = append(out, item)
 	}
 	return out, rows.Err()
+}
+
+// TerminalProcessTasks is independent of worktree retention and shares its failure classification.
+func (s *Store) TerminalProcessTasks(space string, tasks []string) (map[string]string, error) {
+	if len(tasks) == 0 {
+		return nil, nil
+	}
+	rows, err := s.db.Query(`SELECT t.id,t.state FROM json_each(?) j JOIN tasks t ON t.id=j.value
+ WHERE `+terminalTask+` AND EXISTS (SELECT 1 FROM runs r WHERE r.space_id=? AND r.task_id=t.id)`, encodeJSON(tasks), space)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	states := map[string]string{}
+	for rows.Next() {
+		var task, state string
+		if err := rows.Scan(&task, &state); err != nil {
+			return nil, err
+		}
+		if state == "parked" {
+			state = "failed"
+		}
+		states[task] = state
+	}
+	return states, rows.Err()
 }

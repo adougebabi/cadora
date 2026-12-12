@@ -13,6 +13,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"cadora/internal/processes"
 )
 
 // Invocation is one turn of a new or existing agent session.
@@ -166,7 +168,6 @@ func installed(bin string) bool {
 // runProcess starts cmd in its own process group, feeds stdout lines to onLine, and kills the whole group
 // when ctx ends (timeout or cancel) so no agent child processes outlive the run.
 func runProcess(ctx context.Context, cmd *exec.Cmd, onLine func(string), stderrTail *tailBuffer) error {
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	// Our own pipe rather than StdoutPipe: the run ends when the engine exits, even if something it started
 	// in the background (a dev server, a watcher) still holds the other end.
 	r, w, err := os.Pipe()
@@ -177,22 +178,19 @@ func runProcess(ctx context.Context, cmd *exec.Cmd, onLine func(string), stderrT
 	cmd.Stdout = w
 	cmd.Stderr = stderrTail
 	cmd.WaitDelay = 2 * time.Second // do not wait on stderr for leftovers either
-	if err := cmd.Start(); err != nil {
+	process, err := processes.Start(ctx, cmd)
+	if err != nil {
 		w.Close()
 		return err
 	}
 	w.Close()
-	pgid := cmd.Process.Pid
 	done := make(chan struct{})
+	stopped := make(chan struct{})
 	go func() {
+		defer close(stopped)
 		select {
 		case <-ctx.Done():
-			_ = syscall.Kill(-pgid, syscall.SIGTERM)
-			select {
-			case <-done:
-			case <-time.After(5 * time.Second):
-				_ = syscall.Kill(-pgid, syscall.SIGKILL)
-			}
+			process.Stop("engine-canceled")
 		case <-done:
 		}
 	}()
@@ -205,14 +203,16 @@ func runProcess(ctx context.Context, cmd *exec.Cmd, onLine func(string), stderrT
 			onLine(sc.Text())
 		}
 	}()
-	err = cmd.Wait()
+	err = process.Wait()
 	if errors.Is(err, exec.ErrWaitDelay) {
 		err = nil // the engine exited cleanly; a leftover child kept stderr open
 	}
 	close(done)
-	// The engine is gone: stop whatever it left running in its process group, then take the output still
-	// in the pipe and stop reading.
-	_ = syscall.Kill(-pgid, syscall.SIGTERM)
+	<-stopped
+	// Standalone engines have no task lifecycle to clean up background work.
+	if !process.Tracked() {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+	}
 	select {
 	case <-read:
 	case <-time.After(2 * time.Second):
