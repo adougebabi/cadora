@@ -42,6 +42,20 @@ func (s *Store) RecordPMUsage(projectID string, in, out, cached int64, cost floa
 	})
 }
 
+// RecordAssistUsage books one helper-model call (summary, failure explanation) against the project and the
+// PM bot it works for. kind='assist' keeps it apart from PM's own calls (kind='pm'); engine is the model.
+func (s *Store) RecordAssistUsage(projectID, model string, in, out, cached int64, cost float64) error {
+	return s.write([]string{TopicBots}, func(tx *sql.Tx) error {
+		now := s.now()
+		tokens := engine.TokenUsage{InputTokens: in, OutputTokens: out, CachedTokens: cached}
+		if err := recordUsage(tx, s.day(now), now, projectID, projectID+"-pm", "", "assist", model, tokens, cost, 0); err != nil {
+			return err
+		}
+		_, err := tx.Exec("UPDATE bots SET cost_today=cost_today+? WHERE project_id=? AND role='pm'", cost, projectID)
+		return err
+	})
+}
+
 // Spend is a project's usage over a day.
 type Spend struct {
 	Day      string  `json:"day"`
@@ -49,15 +63,18 @@ type Spend struct {
 	Runs     int     `json:"runs"`
 	Minutes  int     `json:"minutes"`
 	PMTokens int64   `json:"pmTokens"`
-	Budget   float64 `json:"budget"`
+	// AssistTokens are the helper model's tokens (summaries, failure explanations), kept apart from PM's.
+	AssistTokens int64   `json:"assistTokens"`
+	Budget       float64 `json:"budget"`
 }
 
 func spendTx(tx *sql.Tx, projectID, day string) Spend {
 	sp := Spend{Day: day}
 	var secs int64
 	tx.QueryRow(`SELECT COALESCE(SUM(cost),0), COALESCE(SUM(CASE WHEN kind='run' THEN 1 ELSE 0 END),0), COALESCE(SUM(seconds),0),
-		COALESCE(SUM(CASE WHEN kind='pm' THEN tokens_in+tokens_out ELSE 0 END),0) FROM usage_ledger WHERE project_id=? AND day=?`, projectID, day).
-		Scan(&sp.Cost, &sp.Runs, &secs, &sp.PMTokens)
+		COALESCE(SUM(CASE WHEN kind='pm' THEN tokens_in+tokens_out ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN kind='assist' THEN tokens_in+tokens_out ELSE 0 END),0) FROM usage_ledger WHERE project_id=? AND day=?`, projectID, day).
+		Scan(&sp.Cost, &sp.Runs, &secs, &sp.PMTokens, &sp.AssistTokens)
 	sp.Minutes = int((secs + 59) / 60)
 	return sp
 }

@@ -83,7 +83,7 @@ web/                  React + Vite 的 PWA（技术栈见 §11.1）
 | `milestones` | id, project_id, title, state | 你批量验收的单位 |
 | `decisions` | id, project_id, task_id, question, options(json), recommendation, choice, rationale, rejected(json), state(open/answered/defaulted), default_action, deadline_at, write_back(bool) | 需要你拍板的事。answered 之后可以写回仓库 |
 | `debts` | id, project_id, task_id, kind, text, state(open/cleared) | 「带标记放行」留下的欠账 |
-| `usage_ledger` | id, project_id, bot_id, run_id, engine, tokens_in, tokens_out, cost, seconds, at | 记账：能算钱的就记钱，算不了的就记次数和时长 |
+| `usage_ledger` | id, project_id, bot_id, run_id, kind, engine, tokens_in, tokens_out, cost, seconds, at | 记账：能算钱的就记钱，算不了的就记次数和时长。kind：run（开发等运行）、pm（PM 自己的调用）、assist（辅助模型做的摘要和失败解释，engine 记模型名）|
 
 ### 2.3 对话和记忆
 

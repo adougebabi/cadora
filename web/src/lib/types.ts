@@ -240,6 +240,27 @@ export interface ProviderSettings {
   hasKey: boolean
   /** The model PM is using now. */
   active: string
+  /** The helper model for chat summaries and failure explanations. */
+  assist: AssistSettings
+}
+
+/** The helper model (辅助模型). An empty url borrows PM's address and key; an empty model means PM's model does the work. */
+export interface AssistSettings {
+  url: string
+  model: string
+  priceIn: number
+  priceOut: number
+  hasKey: boolean
+  /** The helper model in use now; '' when PM's model does the work. */
+  active: string
+}
+
+export interface AssistInput {
+  url: string
+  key?: string
+  model: string
+  priceIn: number
+  priceOut: number
 }
 
 /** A change to the model settings. An empty key keeps the saved one; empty url and model go back to the mock. */
@@ -250,6 +271,8 @@ export interface ProviderInput {
   priceIn: number
   priceOut: number
   vision?: boolean
+  /** Changes the helper model too; absent leaves it as it is. */
+  assist?: AssistInput
 }
 
 /** An engine defined in the app: any coding CLI driven by one shell command. */

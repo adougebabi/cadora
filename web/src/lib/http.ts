@@ -107,7 +107,7 @@ export const httpApi = {
   deleteSpace: (id: string) => call('DELETE', `/spaces/${enc(id)}`),
   setSlots: (id: string, slots: number) => call<Space>('PATCH', `/spaces/${enc(id)}`, { slots }),
   saveProvider: (v: ProviderInput) => call<ProviderSettings>('PUT', '/provider', v),
-  testProvider: (v: ProviderInput) => call<ProviderTest>('POST', '/provider/test', v),
+  testProvider: (v: ProviderInput, target?: 'assist') => call<ProviderTest>('POST', target ? `/provider/test?target=${target}` : '/provider/test', v),
   deleteBot: (id: string) => call('DELETE', `/bots/${enc(id)}`),
   restoreBot: (id: string) => call<Bot>('POST', `/bots/${enc(id)}/restore`),
   branches: (projectId: string) => call<Branches>('GET', `/projects/${enc(projectId)}/branches`),
