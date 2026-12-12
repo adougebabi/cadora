@@ -463,6 +463,10 @@ func requeueStep(tx *sql.Tx, now int64, t *model.Task) error {
 		if runTaskStates[lastKind] != "" {
 			kind, bot = lastKind, lastBot
 		}
+		if (kind == "verify" || kind == "integrate") && lastRunFoundNoBranch(tx, id) {
+			// Nothing was ever pushed: rerunning verify or integrate fails the same way again.
+			kind, bot = "dev", t.BotID
+		}
 	}
 	state := runTaskStates[kind]
 	if kind == "dev" || kind == "investigate" {
@@ -670,4 +674,18 @@ func (s *Store) DismissInbox(key string) error {
 		_, err := tx.Exec("INSERT OR REPLACE INTO inbox_dismissed(item_key, at) VALUES(?,?)", key, s.now())
 		return err
 	})
+}
+
+// lastRunFoundNoBranch: the task's latest run stopped because the task branch is not on the origin.
+// Older spaces did not report NoBranch, so their message counts too.
+func lastRunFoundNoBranch(tx *sql.Tx, taskID string) bool {
+	var result, summary string
+	if tx.QueryRow("SELECT COALESCE(result,''), COALESCE(summary,'') FROM runs WHERE task_id=? ORDER BY rowid DESC LIMIT 1", taskID).Scan(&result, &summary) != nil {
+		return false
+	}
+	var r RunResult
+	if json.Unmarshal([]byte(result), &r) == nil && r.NoBranch {
+		return true
+	}
+	return strings.Contains(summary, "开发还没推送过")
 }
