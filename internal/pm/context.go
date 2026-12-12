@@ -74,6 +74,15 @@ func (a *Agent) context(projectID, conversation string) ([]provider.Message, err
 	}
 	b.WriteString("建任务时不指定 bot，就进 bot 池：轮到它时由能接这个难度（size）、引擎可用的 bot 来做；只有他点名要某个 bot 时才填 bot。\n")
 
+	if cs, _ := a.Store.Constraints(projectID); len(cs) > 0 {
+		b.WriteString("\n## 他说过的约束（原话）\n")
+		for _, c := range cs {
+			fmt.Fprintf(&b, "- %s\n", c.Text)
+		}
+	}
+
+	// Everything below changes turn to turn; it goes after the history so the prefix above stays cacheable.
+	var v strings.Builder
 	tasks, _ := a.Store.Tasks(projectID)
 	var openTasks []model.Task
 	for _, t := range tasks {
@@ -88,30 +97,24 @@ func (a *Agent) context(projectID, conversation string) ([]provider.Message, err
 		}
 		return openTasks[i].ID < openTasks[j].ID
 	})
-	b.WriteString("\n## 进行中的任务（按队列顺序）\n")
+	v.WriteString("## 进行中的任务（按队列顺序）\n")
 	for i, t := range openTasks {
 		if i >= 20 {
 			break
 		}
-		fmt.Fprintf(&b, "- #%d %s %s：%s（优先级 %s）", t.QueuePos, t.ID, t.Title, t.State, t.Priority)
+		fmt.Fprintf(&v, "- #%d %s %s：%s（优先级 %s）", t.QueuePos, t.ID, t.Title, t.State, t.Priority)
 		if len(t.Labels) > 0 {
-			fmt.Fprintf(&b, "［%s］", strings.Join(t.Labels, "、"))
+			fmt.Fprintf(&v, "［%s］", strings.Join(t.Labels, "、"))
 		}
 		if t.ParkedReason != "" {
-			fmt.Fprintf(&b, "（%s）", t.ParkedReason)
+			fmt.Fprintf(&v, "（%s）", t.ParkedReason)
 		}
-		b.WriteString("\n")
+		v.WriteString("\n")
 	}
 	if len(openTasks) == 0 {
-		b.WriteString("（没有）\n")
+		v.WriteString("（没有）\n")
 	}
 
-	if cs, _ := a.Store.Constraints(projectID); len(cs) > 0 {
-		b.WriteString("\n## 他说过的约束（原话）\n")
-		for _, c := range cs {
-			fmt.Fprintf(&b, "- %s\n", c.Text)
-		}
-	}
 	if ds, _ := a.Store.Decisions("open"); len(ds) > 0 {
 		first := true
 		for _, d := range ds {
@@ -119,23 +122,24 @@ func (a *Agent) context(projectID, conversation string) ([]provider.Message, err
 				continue
 			}
 			if first {
-				b.WriteString("\n## 等他拍板的事\n")
+				v.WriteString("\n## 等他拍板的事\n")
 				first = false
 			}
-			fmt.Fprintf(&b, "- %s %s\n", d.ID, d.Question)
+			fmt.Fprintf(&v, "- %s %s\n", d.ID, d.Question)
 		}
 	}
 	st, _ := a.Store.PMState(projectID)
 	if len(st.ProgressLog) > 0 {
-		b.WriteString("\n## 你最近做过的事\n")
+		v.WriteString("\n## 你最近做过的事\n")
 		for _, l := range st.ProgressLog[max(0, len(st.ProgressLog)-8):] {
-			fmt.Fprintf(&b, "- %s\n", l)
+			fmt.Fprintf(&v, "- %s\n", l)
 		}
 	}
 	if st.Summary != "" {
-		b.WriteString("\n## 之前对话的摘要\n" + st.Summary + "\n")
+		v.WriteString("\n## 之前对话的摘要\n" + st.Summary + "\n")
 	}
 
+	// Cache-friendly order: fixed prompt, stable project brief, history, then this turn's state right before the newest user message.
 	msgs := []provider.Message{{Role: "system", Content: systemPrompt}, {Role: "system", Content: b.String()}}
 	recent, err := a.Store.RecentMessages(conversation, RecentMessages)
 	if err != nil {
@@ -151,6 +155,14 @@ func (a *Agent) context(projectID, conversation string) ([]provider.Message, err
 			}
 			msgs = append(msgs, provider.Message{Role: role, Content: text})
 		}
+	}
+	state := provider.Message{Role: "system", Content: v.String()}
+	if lastUser >= 0 && lastUser == len(msgs)-1 {
+		latest := msgs[lastUser]
+		msgs = append(msgs[:lastUser], state, latest)
+		lastUser++
+	} else {
+		msgs = append(msgs, state)
 	}
 	// The person's latest message carries its images when the model can see them; older ones stay a text note.
 	if lastUser >= 0 && len(lastUserIDs) > 0 && provider.AcceptsImages(a.Provider) {
