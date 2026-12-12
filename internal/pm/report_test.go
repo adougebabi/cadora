@@ -84,3 +84,37 @@ func TestRememberThenInContext(t *testing.T) {
 		t.Fatalf("facts = %+v", fs)
 	}
 }
+
+// T-138 C4: a canceled sub-task is summed up to PM on its container, which stays in progress.
+func TestReportStuckChildrenOnContainer(t *testing.T) {
+	rec := &noteRecorder{}
+	st, a := setup(t, rec)
+	kids, err := st.CreateTasks("demo", "批次", []store.NewTask{{Title: "子任务一", Bot: "demo-dev-1"}, {Title: "子任务二", Bot: "demo-dev-1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := kids[0].ParentID
+	if _, err := st.TaskAction(kids[0].ID, "cancel"); err != nil {
+		t.Fatal(err)
+	}
+	a.ReportPending()
+	a.Wait()
+	if !strings.Contains(rec.note, parent) || !strings.Contains(rec.note, kids[0].ID+"「子任务一」已取消") || !strings.Contains(rec.note, "保持进行中") {
+		t.Fatalf("note = %s", rec.note)
+	}
+	if got, _ := st.Task(parent); got.State != "triage" {
+		t.Fatalf("container state %s", got.State)
+	}
+	ms, _ := st.Messages("pm:demo")
+	if len(ms) == 0 || ms[len(ms)-1].Body["taskId"] != parent {
+		t.Fatalf("PM must tell the person: %+v", ms)
+	}
+}
+
+type noteRecorder struct{ note string }
+
+func (*noteRecorder) Name() string { return "recorder" }
+func (r *noteRecorder) Chat(_ context.Context, req provider.Request) (provider.Response, error) {
+	r.note = req.Messages[len(req.Messages)-1].Content
+	return provider.Response{Message: provider.Message{Role: "assistant", Content: "子任务一被取消了，你看要不要补一个"}}, nil
+}

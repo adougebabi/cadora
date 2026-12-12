@@ -818,6 +818,17 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 		rows.Close()
 		situations := map[string]*flow.Situation{}
 		for _, c := range cands {
+			if c.kind == "dev" || c.kind == "verify" || c.kind == "integrate" {
+				// Sub-tasks were hung under it after it was queued: it is a container now, not work to run.
+				if ok, err := adoptAsContainer(tx, s.now(), c.taskID); err != nil {
+					return err
+				} else if ok {
+					if err := say(tx, s.now(), c.projectID, "pm", adoptLine(c.taskID)); err != nil {
+						return err
+					}
+					continue
+				}
+			}
 			var st model.ProjectSettings
 			decodeJSON(c.settings, &st)
 			if c.kind == "investigate" {
@@ -1468,6 +1479,16 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		}
 		group := "group:" + t.ProjectID
 		f := &flowTx{s: s, tx: tx, now: now, t: t, p: p, by: botAuthor(botID)}
+		if (kind == "dev" && r.Commits == 0 && !r.Pushed) || kind == "verify" || kind == "integrate" {
+			// A task whose work lives in its sub-tasks (nothing pushed of its own) does not go on to
+			// verification or a merge, and a missing branch is no failure for it: it becomes a container.
+			if ok, err := adoptAsContainer(tx, now, taskID); err != nil || ok {
+				if err != nil {
+					return err
+				}
+				return f.say("pm", adoptLine(taskID))
+			}
+		}
 
 		agent := agentRun(kind)
 		stepState := map[string]string{"dev": "ready", "design": "designing", "investigate": "ready"}[kind]
@@ -1611,7 +1632,8 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			return f.say(f.by, chatLine{Text: fmt.Sprintf("%s 我做完了，%s 帮我验收一下", taskID, at(tx, verifier, "交给验收")), Mentions: []string{verifier}})
 
 		case "verify":
-			if outcome == "failed" && (r.NoBranch || r.NoCommits) {
+			// Older spaces report a missing task branch only in words.
+			if outcome == "failed" && (r.NoBranch || r.NoCommits || strings.Contains(summary, "开发还没推送过")) {
 				return f.backToDev(summary, "precheck")
 			}
 			if outcome == "failed" {
@@ -1837,7 +1859,7 @@ func (f *flowTx) gateBlocked(botID string, g DevGate, botSummary string) error {
 			if err != nil {
 				return err
 			}
-			return f.say("pm", chatLine{Text: f.t.ID + " 自己没有改动、只有子任务，我把它改成需求容器，子任务全部完成后它自动完成"})
+			return f.say("pm", adoptLine(f.t.ID))
 		}
 	}
 	conclusion := g.Conclusion()
@@ -1871,7 +1893,7 @@ func (f *flowTx) backToDev(summary, from string) error {
 		if err != nil {
 			return err
 		}
-		return f.say("pm", chatLine{Text: f.t.ID + " 自己没有改动、只有子任务，我把它改成需求容器，子任务全部完成后它自动完成"})
+		return f.say("pm", adoptLine(f.t.ID))
 	}
 	if summary == "" {
 		summary = fmt.Sprintf("任务分支 %s 在远端不存在", f.t.Branch)

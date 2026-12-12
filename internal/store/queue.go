@@ -223,7 +223,7 @@ func (s *Store) UpdateTask(taskID string, p TaskPatch) (*model.Task, error) {
 			return s.Task(taskID)
 		}
 	}
-	err := s.write([]string{TopicTasks}, func(tx *sql.Tx) error {
+	err := s.write([]string{TopicTasks, TopicMessages, TopicInbox}, func(tx *sql.Tx) error {
 		t, err := taskTx(tx, taskID)
 		if err != nil {
 			return err
@@ -244,6 +244,15 @@ func (s *Store) UpdateTask(taskID string, p TaskPatch) (*model.Task, error) {
 			}
 			if _, err := tx.Exec("UPDATE tasks SET parent_id=?,updated=? WHERE id=?", parent, s.now(), taskID); err != nil {
 				return err
+			}
+			if parent != "" {
+				if ok, err := adoptAsContainer(tx, s.now(), parent); err != nil {
+					return err
+				} else if ok {
+					if err := say(tx, s.now(), t.ProjectID, "pm", adoptLine(parent)); err != nil {
+						return err
+					}
+				}
 			}
 		}
 		if p.Priority != nil {

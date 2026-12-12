@@ -37,24 +37,41 @@ type Report struct {
 
 // PendingReports lists task outcomes not yet reported to the person. Completion is reported once at the
 // top: a sub-task's "done" waits for its parent (when the parent carries the origin too); a sub-task that stops or needs a decision is reported
-// itself, since the person has to act on it.
+// itself, since the person has to act on it. A container whose sub-tasks were canceled or stopped is
+// reported once per set of such sub-tasks (key "children:…"), with each one and why, so PM can ask the person
+// what to do; the container stays in progress meanwhile (T-138).
 func (s *Store) PendingReports() ([]Report, error) {
 	rows, err := s.db.Query(`SELECT t.id, t.project_id, t.origin_conv, t.origin_msg, t.state, t.kind, t.parent_id, t.reported,
 		COALESCE((SELECT d.id FROM decisions d WHERE d.task_id=t.id AND d.state='open' ORDER BY d.created DESC LIMIT 1), ''),
-		COALESCE((SELECT p.origin_msg FROM tasks p WHERE p.id=t.parent_id), '')
-		FROM tasks t WHERE t.origin_msg<>'' ORDER BY t.updated`)
+		COALESCE((SELECT p.origin_msg FROM tasks p WHERE p.id=t.parent_id), ''),
+		COALESCE((SELECT p.kind FROM tasks p WHERE p.id=t.parent_id), ''),
+		CASE WHEN t.kind='parent' AND t.state NOT IN ('done','canceled') THEN COALESCE((SELECT group_concat(c.id || '=' || c.state, ',')
+			FROM (SELECT id, state FROM tasks WHERE parent_id=t.id AND state IN ('canceled','parked') ORDER BY id) c), '') ELSE '' END
+		FROM tasks t WHERE t.origin_msg<>'' OR t.kind='parent' ORDER BY t.updated`)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []Report
+	var cleared []string
 	for rows.Next() {
 		var r Report
-		var state, kind, parent, reported, decision, parentOrigin string
-		if err := rows.Scan(&r.TaskID, &r.ProjectID, &r.Conversation, &r.MessageID, &state, &kind, &parent, &reported, &decision, &parentOrigin); err != nil {
+		var state, kind, parent, reported, decision, parentOrigin, parentKind, stuck string
+		if err := rows.Scan(&r.TaskID, &r.ProjectID, &r.Conversation, &r.MessageID, &state, &kind, &parent, &reported, &decision, &parentOrigin, &parentKind, &stuck); err != nil {
+			rows.Close()
 			return nil, err
 		}
 		switch {
+		case kind == "parent" && stuck != "":
+			r.Key = "children:" + stuck
+			if r.Conversation == "" {
+				r.Conversation = "pm:" + r.ProjectID // a container PM made without the person's message
+			}
+		case kind == "parent" && strings.HasPrefix(reported, "children:"):
+			// Its sub-tasks are back on track: a later stop is news again.
+			cleared = append(cleared, r.TaskID)
+			continue
+		case r.MessageID == "":
+			continue
 		case kind == "investigate" && state != "parked" && state != "canceled":
 			// Its card is the report; what it leads to is reported on its own tasks.
 			continue
@@ -63,6 +80,9 @@ func (s *Store) PendingReports() ([]Report, error) {
 		case state == "done" && (parent == "" || parentOrigin == ""):
 			r.Key = "done"
 		case (state == "parked" || state == "canceled") && kind != "parent":
+			if parentKind == "parent" {
+				continue // told together with its siblings, on the container
+			}
 			r.Key = state
 		default:
 			continue
@@ -71,7 +91,16 @@ func (s *Store) PendingReports() ([]Report, error) {
 			out = append(out, r)
 		}
 	}
-	return out, rows.Err()
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, id := range cleared {
+		if err := s.MarkReported(id, ""); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // MarkReported stores that the outcome key was reported (or deliberately not), so it is not reported again.

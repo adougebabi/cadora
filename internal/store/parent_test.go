@@ -118,3 +118,165 @@ func TestDispatchParentTopicAndReuse(t *testing.T) {
 		t.Fatalf("append: %+v %v", extra, err)
 	}
 }
+
+// mergeChild takes a sub-task through dev, verify and merge.
+func mergeChild(t *testing.T, s *store.Store, sp, id string) {
+	t.Helper()
+	ver := devToVerify(t, s, sp, id)
+	if err := s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "succeeded", NoRecipe: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.TaskAction(id, "merge"); err != nil {
+		t.Fatal(err)
+	}
+	run := next(t, s, sp, "integrate", id)
+	if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "succeeded", Merged: true, MergeSHA: "abc1234"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func noOpenDecision(t *testing.T, s *store.Store, id string) {
+	t.Helper()
+	ds, err := s.Decisions("open")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range ds {
+		if d.TaskID == id {
+			t.Fatalf("%s must not have a decision card: %+v", id, d)
+		}
+	}
+}
+
+// T-138 C1: a task that got sub-tasks while its own run was going (T-102) leaves dev and verify; the late
+// "task branch missing" result of its verify run neither fails it nor makes a decision card.
+func TestContainerLeavesVerify(t *testing.T) {
+	s, sp := mqSetup(t, 1)
+	group, _ := s.CreateTask("demo", store.NewTask{Title: "群聊改版", Bot: "demo-dev-1"})
+	dev := next(t, s, sp, "dev", group.ID)
+	if err := s.FinishRun(sp, dev.RunID, store.RunResult{Outcome: "succeeded", Summary: "没有改动"}); err != nil {
+		t.Fatal(err)
+	}
+	ver, _ := s.NextRun(sp)
+	kids, err := s.CreateTasks("demo", "", []store.NewTask{{Title: "子任务一", Bot: "demo-dev-1", Parent: group.ID}, {Title: "子任务二", Bot: "demo-dev-1", Parent: group.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ver != nil {
+		if err := s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "failed", Summary: "准备验收失败：任务分支 cadora/" + group.ID + " 不存在（开发还没推送过）"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := state(t, s, group.ID)
+	if got.Kind != "parent" || got.State != "triage" {
+		t.Fatalf("container: kind %s state %s", got.Kind, got.State)
+	}
+	noOpenDecision(t, s, group.ID)
+	for i := 0; i < 4; i++ {
+		r, _ := s.NextRun(sp)
+		if r == nil {
+			break
+		}
+		if r.TaskID == group.ID {
+			t.Fatalf("a container must not run: %+v", r)
+		}
+		s.FinishRun(sp, r.RunID, store.RunResult{Outcome: "succeeded", NoRecipe: true, Commits: 1, HeadSHA: "abc1234"})
+	}
+	_ = kids
+}
+
+// T-138 C2, C3: the container stays in progress without a card until every sub-task is merged, then it is done.
+func TestContainerDoneWhenAllMerged(t *testing.T) {
+	s, sp := mqSetup(t, 1)
+	kids, err := s.CreateTasks("demo", "批次", []store.NewTask{{Title: "A", Bot: "demo-dev-1"}, {Title: "B", Bot: "demo-dev-1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := kids[0].ParentID
+	mergeChild(t, s, sp, kids[1].ID)
+	if got := state(t, s, id); got.State != "triage" {
+		t.Fatalf("one of two merged: %s", got.State)
+	}
+	noOpenDecision(t, s, id)
+	mergeChild(t, s, sp, kids[0].ID)
+	if got := state(t, s, id); got.State != "done" {
+		t.Fatalf("all merged: %s", got.State)
+	}
+	if runs, _ := s.Runs(id); len(runs) != 0 {
+		t.Fatalf("container ran: %+v", runs)
+	}
+}
+
+// T-138 C4: a canceled sub-task keeps the container in progress and is reported to PM with the container.
+func TestContainerKeepsOpenOnCanceledChild(t *testing.T) {
+	s, sp := mqSetup(t, 1)
+	kids, err := s.CreateTasks("demo", "批次", []store.NewTask{{Title: "A", Bot: "demo-dev-1"}, {Title: "B", Bot: "demo-dev-1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := kids[0].ParentID
+	if _, err := s.TaskAction(kids[0].ID, "cancel"); err != nil {
+		t.Fatal(err)
+	}
+	mergeChild(t, s, sp, kids[1].ID)
+	if got := state(t, s, id); got.State != "triage" {
+		t.Fatalf("a canceled sub-task must keep it open: %s", got.State)
+	}
+	noOpenDecision(t, s, id)
+	reps, err := s.PendingReports()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found *store.Report
+	for i := range reps {
+		if reps[i].TaskID == id {
+			found = &reps[i]
+		}
+		if reps[i].TaskID == kids[0].ID {
+			t.Fatalf("the sub-task is told with its container: %+v", reps[i])
+		}
+	}
+	if found == nil || found.Key != "children:"+kids[0].ID+"=canceled" || found.Conversation != "pm:demo" {
+		t.Fatalf("container report: %+v", reps)
+	}
+	if err := s.MarkReported(id, found.Key); err != nil {
+		t.Fatal(err)
+	}
+	if reps, _ := s.PendingReports(); len(reps) != 0 {
+		t.Fatalf("told once: %+v", reps)
+	}
+}
+
+// T-138 C5: skipping or closing the container's card leaves its sub-tasks and their flow alone.
+func TestContainerSkipLeavesChildren(t *testing.T) {
+	s, sp := mqSetup(t, 1)
+	kids, err := s.CreateTasks("demo", "批次", []store.NewTask{{Title: "A", Bot: "demo-dev-1"}, {Title: "B", Bot: "demo-dev-1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := kids[0].ParentID
+	if _, err := s.TaskAction(id, "skip"); err != nil {
+		t.Fatal(err)
+	}
+	if got := state(t, s, id); got.State != "triage" {
+		t.Fatalf("skip keeps it following its sub-tasks: %s", got.State)
+	}
+	for _, k := range kids {
+		if got := state(t, s, k.ID); got.State != "ready" {
+			t.Fatalf("%s changed: %s", k.ID, got.State)
+		}
+	}
+	if _, err := s.TaskAction(id, "cancel"); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range kids {
+		if got := state(t, s, k.ID); got.State != "ready" {
+			t.Fatalf("%s changed: %s", k.ID, got.State)
+		}
+	}
+	mergeChild(t, s, sp, kids[1].ID)
+	mergeChild(t, s, sp, kids[0].ID)
+	if got := state(t, s, id); got.State != "canceled" {
+		t.Fatalf("a closed container stays closed: %s", got.State)
+	}
+}

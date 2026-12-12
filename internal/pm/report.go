@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"cadora/internal/model"
 	"cadora/internal/provider"
 	"cadora/internal/store"
 )
@@ -126,6 +127,8 @@ func (a *Agent) reportNote(r *store.Report) (string, error) {
 		head = fmt.Sprintf("%s「%s」停下了：%s", t.ID, t.Title, firstOr(t.ParkedReason, "原因未记录"))
 	case r.Key == "canceled":
 		head = fmt.Sprintf("%s「%s」已取消。", t.ID, t.Title)
+	case strings.HasPrefix(r.Key, "children:"):
+		return a.stuckChildrenNote(r, t)
 	}
 	var b strings.Builder
 	b.WriteString(ReportMarker + strings.TrimSpace(head) + "\n\n")
@@ -154,5 +157,49 @@ func (a *Agent) reportNote(r *store.Report) (string, error) {
 - 用一段话说清楚结果。如果结果回答了他当时的问题（比如他让你分析原因），直接给出答案，不要只说「任务完成了」。
 - 停下或要拍板时，说清楚卡在哪、为什么、建议他怎么做。需要细节可以用 get_task、task_runs、project_status 查，但这次不能建任务或改动任何东西。
 - 没有值得告诉他的（比如只是完成了一个他不关心的细节），只回复 SKIP。`)
+	return b.String(), nil
+}
+
+// stuckChildrenNote tells PM that sub-tasks of a container were canceled or stopped. The container stays in
+// progress (it is done only when every sub-task is merged); PM sums up which ones and why, and asks the
+// person what to do: retry them, add replacements, or close the container.
+func (a *Agent) stuckChildrenNote(r *store.Report, t *model.Task) (string, error) {
+	tasks, err := a.Store.Tasks(t.ProjectID)
+	if err != nil {
+		return "", err
+	}
+	var stuck, rest []string
+	for _, c := range tasks {
+		if c.ParentID != t.ID {
+			continue
+		}
+		switch c.State {
+		case "canceled":
+			stuck = append(stuck, fmt.Sprintf("- %s「%s」已取消：%s", c.ID, c.Title, firstOr(truncate(c.ParkedReason, 200), "取消时没有记录原因")))
+		case "parked":
+			why := firstOr(c.ParkedReason, "原因未记录")
+			if c.LastReport != "" {
+				why += "；最近的报告：" + truncate(strings.SplitN(strings.TrimSpace(c.LastReport), "\n", 2)[0], 200)
+			}
+			stuck = append(stuck, fmt.Sprintf("- %s「%s」停下了：%s", c.ID, c.Title, why))
+		default:
+			rest = append(rest, fmt.Sprintf("- %s「%s」%s", c.ID, c.Title, c.State))
+		}
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s%s「%s」有 %d 个子任务被取消或停下了，它先保持进行中，等他决定。\n\n", ReportMarker, t.ID, t.Title, len(stuck))
+	b.WriteString("这是系统通知，不是他新发的消息。这个需求容器自己没有代码，只有子任务全部合并后才会自动完成。\n")
+	if said := a.Store.MessageText(r.MessageID); said != "" {
+		fmt.Fprintf(&b, "\n他当时说：「%s」\n", truncate(said, 400))
+	}
+	b.WriteString("\n被取消或停下的子任务：\n" + strings.Join(stuck, "\n") + "\n")
+	if len(rest) > 0 {
+		b.WriteString("\n其他子任务：\n" + strings.Join(rest, "\n") + "\n")
+	}
+	b.WriteString(`
+怎么回：
+- 用一段话汇总：哪几个子任务被取消或停下、各自为什么，其余子任务进展如何。
+- 给出建议让他决定：重试停下的子任务、补一个替代任务，或者不要这部分了、把需求容器关掉（关掉容器不影响其他子任务）。
+- 这次只能查看（get_task、task_runs 等），不能建任务或改动任何东西。`)
 	return b.String(), nil
 }

@@ -225,11 +225,7 @@ func adoptAsContainer(tx *sql.Tx, now int64, id string) (bool, error) {
 	if children == 0 || pushed > 0 {
 		return false, nil
 	}
-	// Same rule as the trigger: done once some sub-task is done and none is still open.
-	var next string
-	tx.QueryRow(`SELECT CASE WHEN EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id=? AND c.state='done')
-		AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id=? AND c.state NOT IN ('done','canceled'))
-		THEN 'done' ELSE 'triage' END`, id, id).Scan(&next)
+	next := containerState(tx, id)
 	// Another container may already carry this title (unique per project): then leave the task as it is.
 	if _, err := tx.Exec("UPDATE tasks SET kind='parent', state=?, parked_reason='', updated=? WHERE id=?", next, now, id); err != nil {
 		return false, nil
@@ -239,4 +235,104 @@ func adoptAsContainer(tx *sql.Tx, now int64, id string) (bool, error) {
 	}
 	closeDecisions(tx, id)
 	return true, nil
+}
+
+// containerState is the state a container follows from its sub-tasks, the same rule as the
+// task_parent_progress trigger (schema_v33): done once every sub-task is done (merged), otherwise in
+// progress ('triage'). A canceled or stopped sub-task keeps it open for the person to decide.
+func containerState(tx *sql.Tx, id string) string {
+	next := "triage"
+	tx.QueryRow(`SELECT CASE WHEN EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id=?)
+		AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id=? AND c.state<>'done')
+		THEN 'done' ELSE 'triage' END`, id, id).Scan(&next)
+	return next
+}
+
+// adoptLine is what PM says when a task turns out to be a container (rule chat-message-voice).
+func adoptLine(id string) chatLine {
+	return chatLine{TaskID: id, Text: id + " 自己没有改动、只有子任务，我把它改成需求容器，不再开发和验收，子任务全部合并后它自动完成"}
+}
+
+// adoptContainers converts every open top-level dev task that has sub-tasks and never pushed work of its
+// own (T-102, T-108 from before containers were adopted). It runs at start-up so such a task leaves
+// development, verification and its open decision cards without waiting for someone to touch it.
+func (s *Store) adoptContainers() error {
+	rows, err := s.db.Query(`SELECT t.id FROM tasks t WHERE t.kind='dev' AND t.parent_id=''
+		AND t.state NOT IN ('done','canceled') AND EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id=t.id)`)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		rows.Scan(&id)
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		err := s.write([]string{TopicTasks, TopicMessages, TopicInbox}, func(tx *sql.Tx) error {
+			var project string
+			tx.QueryRow("SELECT project_id FROM tasks WHERE id=?", id).Scan(&project)
+			ok, err := adoptAsContainer(tx, s.now(), id)
+			if err != nil || !ok {
+				return err
+			}
+			return say(tx, s.now(), project, "pm", adoptLine(id))
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// containerAction is what the person (or PM) can do on a container card. A container has no runs of its
+// own, so nothing here starts development, verification or a merge, and nothing touches its sub-tasks
+// (they keep their own state and flow):
+//
+//	cancel — close the container itself; it stays closed whatever its sub-tasks do later
+//	skip, retry, back, … (e.g. answering an old decision card) — put its cards away and let it follow
+//	its sub-tasks again
+func (f *flowTx) containerAction(action, by string) error {
+	t := f.t
+	if t.State == "done" || t.State == "canceled" {
+		if action == "cancel" || action == "skip" {
+			closeDecisions(f.tx, t.ID)
+			return nil
+		}
+		return fail(409, "STATE", "%s is already finished", t.ID)
+	}
+	switch {
+	case action == "cancel" || action == "skip":
+	case by == "" && (action == "retry" || action == "back" || action == "continue" || action == "more"):
+		// An old decision card answered after the task became a container: nothing to rerun.
+	default:
+		return fail(409, "STATE", "%s 是需求容器，请操作子任务", t.ID)
+	}
+	if err := cancelActive(f.tx, f.now, t.ID); err != nil {
+		return err
+	}
+	closeDecisions(f.tx, t.ID)
+	if by == "user" {
+		text := t.ID + " 这张卡片先跳过"
+		if action == "cancel" {
+			text = t.ID + " 这个需求不做了，关掉吧"
+		}
+		if err := f.say("user", chatLine{Text: text}); err != nil {
+			return err
+		}
+	}
+	if action == "cancel" {
+		if _, err := f.tx.Exec("UPDATE tasks SET state='canceled', parked_reason='', updated=? WHERE id=?", f.now, t.ID); err != nil {
+			return err
+		}
+		return f.say("pm", chatLine{Text: "好，" + t.ID + " 这个需求容器我关了，子任务不动，各自照常进行"})
+	}
+	if _, err := f.tx.Exec("UPDATE tasks SET state=?, parked_reason='', updated=? WHERE id=?", containerState(f.tx, t.ID), f.now, t.ID); err != nil {
+		return err
+	}
+	return f.say("pm", chatLine{Text: "好，" + t.ID + " 的卡片我收起了，它跟着子任务走，子任务不受影响"})
 }
