@@ -159,7 +159,7 @@ function SlotList({ space }: { space: Space }) {
           <Link
             to="/p/$pid/task/$tid"
             params={{ pid: r.projectId, tid: r.taskId }}
-            className={cn('flex min-h-11 items-center gap-2 rounded-lg border px-3 py-1.5 text-[13px] hover:bg-accent', r.stalled ? 'border-warning/50 bg-warning/5' : 'border-primary/30 bg-primary/5')}
+            className={cn('task-card flex min-h-11 items-center gap-2 rounded-lg border px-3 py-1.5 text-[13px]', r.stalled ? 'border-warning/50 bg-warning/5' : 'border-primary/30 bg-primary/5')}
           >
             <span className="font-mono text-xs font-medium">{r.taskId}</span>
             <span className="min-w-0 flex-1 truncate">{r.title}</span>

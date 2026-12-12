@@ -583,7 +583,13 @@ function DispatchCard({ m, task, lookup, onTaskClick }: MessageLinks & { m: Disp
           </button>
           <div id={panelId} hidden={!open}>
             <ol className="list-decimal space-y-1 px-7 py-2 text-[13px] [overflow-wrap:anywhere]">
-              {checklist.map((text, i) => <li key={i}>{text}</li>)}
+              {checklist.map((text, i) => (
+                <li key={i}>
+                  <button type="button" onClick={() => onTaskClick?.(m.taskId)} className="w-full rounded-md px-1.5 py-1 text-start align-top hover:bg-sidebar-accent/60">
+                    {text}
+                  </button>
+                </li>
+              ))}
             </ol>
           </div>
         </ChatCardInset>

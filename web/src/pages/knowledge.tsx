@@ -160,7 +160,10 @@ function DocCard({ doc, defaultOpen }: { doc: KnowledgeDoc; defaultOpen?: boolea
   const id = `doc-${doc.id.replace(/[^a-z0-9-]/gi, '-')}`
   return (
     <article className="rounded-xl border bg-card">
-      <button aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className="flex min-h-14 w-full items-start gap-3 p-3 text-left">
+      <button aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className={cn(
+        'flex min-h-14 w-full items-start gap-3 p-3 text-left',
+        doc.group === 'rule' && 'group/rule rounded-[inherit] hover:bg-sidebar-accent/60',
+      )}>
         <div className="min-w-0 flex-1 space-y-0.5">
           <p className="text-[15px] font-medium">{doc.title}</p>
           {!open && doc.summary && <p className="line-clamp-2 text-[13px] text-muted-foreground">{doc.summary}</p>}
@@ -172,7 +175,7 @@ function DocCard({ doc, defaultOpen }: { doc: KnowledgeDoc; defaultOpen?: boolea
             </div>
           )}
         </div>
-        <ChevronDown className={cn('mt-0.5 size-5 shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')} />
+        <ChevronDown className={cn('mt-0.5 size-5 shrink-0 text-muted-foreground transition-transform ease-out motion-safe:group-hover/rule:translate-x-[3px]', open && 'rotate-180')} />
       </button>
       {open && (
         <div id={id} className="space-y-2 px-3 pb-3">
