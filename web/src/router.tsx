@@ -1,9 +1,9 @@
-import { createHashHistory, createRootRoute, createRoute, createRouter, lazyRouteComponent as lazy, ErrorComponent, Outlet } from '@tanstack/react-router'
+import { createHashHistory, createRootRoute, createRoute, createRouter, lazyRouteComponent as lazy, Outlet } from '@tanstack/react-router'
 import { AppShell } from '@/components/layout'
 import type { ComponentType } from 'react'
 import { toast } from 'sonner'
-import { ErrorState } from '@/components/common'
-import { ChunkError, loadRoute, recoverChunk } from '@/lib/chunk-recovery'
+import { RouteError, rememberComponentStack } from '@/components/layout/content-error'
+import { loadRoute } from '@/lib/chunk-recovery'
 
 function lazyRouteComponent<T extends Record<TKey, ComponentType>, TKey extends string = 'default'>(
   importer: () => Promise<T>,
@@ -43,9 +43,9 @@ export const router = createRouter({
   routeTree,
   history: createHashHistory(),
   defaultPreload: 'intent',
-  defaultErrorComponent: ({ error }) => error instanceof ChunkError
-    ? <ErrorState title={error.message} detail="请稍后刷新页面再试。" retry="刷新页面" onRetry={() => void recoverChunk(true)} />
-    : <ErrorComponent error={error} />,
+  // Renders inside the root Outlet, so a crashing page only replaces the content area.
+  defaultErrorComponent: RouteError,
+  defaultOnCatch: rememberComponentStack,
 })
 
 declare module '@tanstack/react-router' {
