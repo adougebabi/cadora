@@ -39,12 +39,12 @@ func TestQueueInsertByPriority(t *testing.T) {
 		{"medium", "T-1(m)"},
 		{"low", "T-1(m) T-2(l)"},
 		{"high", "T-3(h) T-1(m) T-2(l)"},
-		// C2: a new task goes in front of its own priority; the others keep their order.
-		{"medium", "T-3(h) T-4(m) T-1(m) T-2(l)"},
-		{"high", "T-5(h) T-3(h) T-4(m) T-1(m) T-2(l)"},
-		{"low", "T-5(h) T-3(h) T-4(m) T-1(m) T-6(l) T-2(l)"},
+		// C2: within a priority, older tasks run first.
+		{"medium", "T-3(h) T-1(m) T-4(m) T-2(l)"},
+		{"high", "T-3(h) T-5(h) T-1(m) T-4(m) T-2(l)"},
+		{"low", "T-3(h) T-5(h) T-1(m) T-4(m) T-2(l) T-6(l)"},
 		// C4: no priority given is medium.
-		{"", "T-5(h) T-3(h) T-7(m) T-4(m) T-1(m) T-6(l) T-2(l)"},
+		{"", "T-3(h) T-5(h) T-1(m) T-4(m) T-7(m) T-2(l) T-6(l)"},
 	}
 	for i, st := range steps {
 		newTask(t, s, "task", st.priority, "")
@@ -104,15 +104,15 @@ func TestQueueMoveSticks(t *testing.T) {
 	// The manual order is not undone: new tasks and priority changes leave it alone.
 	newTask(t, s, "task", "high", "")
 	t.Logf("insert <high>   → %s", queueIDs(t, s, "demo"))
-	if got := queueIDs(t, s, "demo"); got != "T-1(l) T-4(h) T-3(h) T-2(m)" {
+	if got := queueIDs(t, s, "demo"); got != "T-1(l) T-3(h) T-4(h) T-2(m)" {
 		t.Fatalf("after a new high task: %s", got)
 	}
 	high := "high"
 	if _, err := s.UpdateTask("T-2", store.TaskPatch{Priority: &high}); err != nil {
 		t.Fatal(err)
 	}
-	if got := queueIDs(t, s, "demo"); got != "T-1(l) T-4(h) T-3(h) T-2(h)" {
-		t.Fatalf("a priority change must not move the task: %s", got)
+	if got := queueIDs(t, s, "demo"); got != "T-1(l) T-2(h) T-3(h) T-4(h)" {
+		t.Fatalf("priority edits must preserve the manual slot: %s", got)
 	}
 	// Past the end goes to the end; the middle works too.
 	if _, err := s.MoveTask("T-1", 99); err != nil {
@@ -123,7 +123,7 @@ func TestQueueMoveSticks(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("move T-2 → 2    → %s", queueIDs(t, s, "demo"))
-	if got := queueIDs(t, s, "demo"); got != "T-4(h) T-2(h) T-3(h) T-1(l)" {
+	if got := queueIDs(t, s, "demo"); got != "T-3(h) T-2(h) T-4(h) T-1(l)" {
 		t.Fatalf("moves: %s", got)
 	}
 	if _, err := s.MoveTask("T-2", 0); err == nil {
@@ -142,13 +142,13 @@ func TestQueueLeavesOutClosedTasks(t *testing.T) {
 	if _, err := s.TaskAction("T-2", "cancel"); err != nil {
 		t.Fatal(err)
 	}
-	if got := queueIDs(t, s, "demo"); got != "T-3(m) T-1(m)" {
+	if got := queueIDs(t, s, "demo"); got != "T-1(m) T-3(m)" {
 		t.Fatalf("canceled task must leave the queue: %s", got)
 	}
 	if task, _ := s.Task("T-2"); task.QueuePos != 0 {
 		t.Fatalf("canceled task has no place: %+v", task)
 	}
-	if task, _ := s.Task("T-1"); task.QueuePos != 2 {
+	if task, _ := s.Task("T-3"); task.QueuePos != 2 {
 		t.Fatalf("places close up: %+v", task)
 	}
 	if _, err := s.MoveTask("T-2", 1); err == nil {
@@ -161,12 +161,45 @@ func TestSchedulerFollowsQueue(t *testing.T) {
 	s.AssignSpace("demo", sp)
 	newTask(t, s, "first", "", "")
 	newTask(t, s, "second", "", "")
-	// T-2 entered in front; pin T-1 back to the top and the space gets T-1 first.
-	if _, err := s.MoveTask("T-1", 1); err != nil {
+	// Pin the later task and check actual dispatch.
+	if _, err := s.MoveTask("T-2", 1); err != nil {
 		t.Fatal(err)
 	}
 	run, err := s.NextRun(sp)
-	if err != nil || run == nil || run.TaskID != "T-1" {
+	if err != nil || run == nil || run.TaskID != "T-2" {
 		t.Fatalf("next run must follow the queue: %v %+v", err, run)
+	}
+}
+
+// T-165 C1, C2, C5, C6: interleaved siblings form a group, and an explicit
+// move survives both reassignment and new arrivals.
+func TestQueueSiblingGroupsAndManualSlot(t *testing.T) {
+	s, _, _, _ := spaceSetup(t)
+	kids, err := s.CreateTasks("demo", "队列", []store.NewTask{{Title: "第一步", Bot: "demo-dev-1"}, {Title: "第二步", Bot: "demo-dev-1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := newTask(t, s, "独立任务", "medium", "")
+	last := newTask(t, s, "第三步", "medium", "")
+	child, err := s.UpdateTask(last, store.TaskPatch{ParentID: &kids[0].ParentID})
+	if err != nil || child.QueueRank != 3 || child.QueueReason != "中优先级 · T-1 第 3 步" {
+		t.Fatalf("group: %+v %v", child, err)
+	}
+	if got := queueIDs(t, s, "demo"); got != "T-2(m) T-3(m) T-5(m) T-4(m)" {
+		t.Fatal(got)
+	}
+	if _, err := s.MoveTask(other, 2); err != nil {
+		t.Fatal(err)
+	}
+	newTask(t, s, "紧急任务", "high", "")
+	empty := ""
+	if _, err := s.UpdateTask(last, store.TaskPatch{ParentID: &empty}); err != nil {
+		t.Fatal(err)
+	}
+	if got := queueIDs(t, s, "demo"); got != "T-6(h) T-4(m) T-2(m) T-3(m) T-5(m)" {
+		t.Fatal(got)
+	}
+	if moved, err := s.Task(other); err != nil || moved.QueueReason != "手动调整顺序" {
+		t.Fatalf("manual: %+v %v", moved, err)
 	}
 }

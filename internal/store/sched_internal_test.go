@@ -44,9 +44,8 @@ func (s *Store) testExec(t *testing.T, q string, args ...any) {
 	}
 }
 
-// With a merge, a verification, a rework and new dev work all runnable at once, a free slot takes them
-// in that order — even though the queue lists them the other way round. New work follows the queue.
-func TestNextRunPrefersMergeVerifyRework(t *testing.T) {
+// Manual order applies across run kinds, including merge, verification and rework.
+func TestNextRunFollowsManualOrderAcrossKinds(t *testing.T) {
 	s, sp := schedSetup(t, "medium", "medium", "medium", "medium", "medium")
 	// Queue order T-1 … T-5: T-1 new dev, T-2 rework, T-3 verify, T-4 merge, T-5 new dev.
 	for i, id := range []string{"T-1", "T-2", "T-3", "T-4", "T-5"} {
@@ -76,15 +75,18 @@ func TestNextRunPrefersMergeVerifyRework(t *testing.T) {
 		// The run finishes, which frees the slot for the next pick.
 		s.testExec(t, "UPDATE runs SET state='done', ended=1 WHERE id=?", spec.RunID)
 	}
-	if want := "T-4:integrate T-3:verify T-2:dev T-1:dev T-5:dev"; strings.Join(got, " ") != want {
+	if want := "T-1:dev T-2:dev T-3:verify T-4:integrate T-5:dev"; strings.Join(got, " ") != want {
 		t.Fatalf("order = %v, want %s", got, want)
 	}
 }
 
-// C1: merge before new dev, even when the new dev task is ahead in the queue.
+// A higher priority merge or verification takes precedence over older work.
 func TestNextRunMergeBeforeNewDev(t *testing.T) {
 	s, sp := schedSetup(t, "", "")
-	s.MoveTask("T-1", 1)
+	high := "high"
+	if _, err := s.UpdateTask("T-2", TaskPatch{Priority: &high}); err != nil {
+		t.Fatal(err)
+	}
 	s.testExec(t, "UPDATE tasks SET state='integrating' WHERE id='T-2'")
 	s.testExec(t, "UPDATE runs SET kind='integrate', bot_id='' WHERE task_id='T-2'")
 	spec, err := s.NextRun(sp)
@@ -97,7 +99,10 @@ func TestNextRunMergeBeforeNewDev(t *testing.T) {
 // C2: verification before rework, and the rework right after.
 func TestNextRunVerifyBeforeRework(t *testing.T) {
 	s, sp := schedSetup(t, "", "")
-	s.MoveTask("T-1", 1)
+	high := "high"
+	if _, err := s.UpdateTask("T-2", TaskPatch{Priority: &high}); err != nil {
+		t.Fatal(err)
+	}
 	s.testExec(t, "UPDATE tasks SET rework_count=1, last_report='验收没通过' WHERE id='T-1'")
 	s.testExec(t, "UPDATE tasks SET state='verifying' WHERE id='T-2'")
 	s.testExec(t, "UPDATE runs SET kind='verify', bot_id='' WHERE task_id='T-2'")
@@ -203,11 +208,11 @@ func TestSchedulerRetiresStaleRunsForTasksWaitingOnPeople(t *testing.T) {
 // T-100 C1–C5: only queued tasks count, and a move updates every read path.
 func TestQueueRankRefresh(t *testing.T) {
 	s, sp := schedSetup(t, "medium", "medium", "medium", "medium")
-	if task, err := s.Task("T-1"); err != nil || task.QueueRank != 4 || task.Waiting != "槽位已用 0/1，前面的任务预计占用 1 个，等待槽位空出" {
+	if task, err := s.Task("T-4"); err != nil || task.QueueRank != 4 || task.Waiting != "槽位已用 0/1，前面的任务预计占用 1 个，等待槽位空出" {
 		t.Fatalf("before dispatch: %+v, %v", task, err)
 	}
 	run, err := s.NextRun(sp)
-	if err != nil || run == nil || run.TaskID != "T-4" {
+	if err != nil || run == nil || run.TaskID != "T-1" {
 		t.Fatalf("first run: %+v, %v", run, err)
 	}
 	check := func(id string, rank int, reason string) {
@@ -231,16 +236,16 @@ func TestQueueRankRefresh(t *testing.T) {
 		t.Fatalf("missing %s", id)
 	}
 	const full = "槽位已满（1/1），等待槽位空出"
-	const first = "槽位已满（1/1），等 T-4 运行结束释放槽位"
-	check("T-3", 1, first)
-	check("T-4", 0, "")
-	check("T-1", 3, full)
-	queue, err := s.MoveTask("T-1", 1)
+	const first = "槽位已满（1/1），等 T-1 运行结束释放槽位"
+	check("T-2", 1, first)
+	check("T-1", 0, "")
+	check("T-4", 3, full)
+	queue, err := s.MoveTask("T-4", 1)
 	if err != nil || queue[0].QueueRank != 1 || queue[0].Waiting != first {
 		t.Fatalf("move: %+v, %v", queue, err)
 	}
-	check("T-1", 1, first)
-	check("T-3", 2, full)
+	check("T-4", 1, first)
+	check("T-2", 2, full)
 }
 
 // T-143 C1: stale integrate runs on non-integrating tasks and resolve runs must not hold the merge lock

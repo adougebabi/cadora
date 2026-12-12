@@ -774,8 +774,7 @@ const runnableTaskState = `(t.kind<>'design' OR r.kind='design') AND CASE r.kind
 	ELSE 0 END`
 
 // NextRun hands the first suitable queued run to a space, or returns nil when there is nothing for it.
-// Order: merges, then verifications, then reworks, then new dev/design work (runClassCol); within each,
-// task queue order, then oldest first.
+// Order: task queue order, then oldest run first.
 // Suitable: the project lets this space do this kind of work, the scheduling rules allow it
 // (dependencies, overlapping changes, how much waits on the person, one merge at a time), and for
 // agent runs the bot's engine — or its fallback — is usable on this space with a free slot.
