@@ -1,14 +1,15 @@
 import { useState, type ReactNode } from 'react'
 import { useParams } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { BookOpen, ChevronDown, Compass, Gavel, Palette, Plus, ScrollText, ShieldCheck } from 'lucide-react'
+import { BookOpen, Brain, ChevronDown, Compass, Gavel, Palette, Plus, ScrollText, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { EmptyState, PageHeader, Pill, QueryView, Section, Segmented, TimeAgo } from '@/components/common'
-import { useKnowledge, useProject, useReviewProposal, useWriteKnowledge } from '@/lib/queries'
-import type { KnowledgeDoc, KnowledgeGroup, KnowledgeView, Proposal } from '@/lib/types'
+import { useKnowledge, useMemories, useProject, useReviewProposal, useSetMemory, useWriteKnowledge } from '@/lib/queries'
+import type { KnowledgeDoc, KnowledgeGroup, KnowledgeView, Memory, Proposal } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 // Project knowledge (.cadora/ in the repository): what every bot works by. Proposals wait for the person;
@@ -57,6 +58,9 @@ export default function KnowledgePage() {
       >
         {(k) => <KnowledgeBody k={k!} />}
       </QueryView>
+      <div className="mx-auto max-w-2xl px-3 pb-4 lg:px-6">
+        <Memories projectId={pid} />
+      </div>
       <WriteSheet projectId={pid} open={writing} onOpenChange={setWriting} />
     </div>
   )
@@ -349,5 +353,60 @@ function WriteSheet({ projectId, open, onOpenChange }: { projectId: string; open
         </form>
       </SheetContent>
     </Sheet>
+  )
+}
+
+// Project memory (design §7.7): facts PM keeps and the person's constraints. Suggested ones (from an
+// investigation) count only once he confirms them.
+function Memories({ projectId }: { projectId: string }) {
+  const { t } = useTranslation()
+  const memories = useMemories(projectId)
+  const set = useSetMemory(projectId)
+  const list = memories.data ?? []
+  return (
+    <Section
+      title={
+        <span className="flex items-center gap-1.5">
+          <Brain className="size-4" />
+          {t('memory.title')}
+          {list.length > 1 && <span className="tabular-nums">· {list.length}</span>}
+        </span>
+      }
+    >
+      <p className="-mt-1 px-1 text-xs text-muted-foreground">{t('memory.hint')}</p>
+      {list.length === 0 ? (
+        <div className="rounded-xl border border-dashed p-4 text-[13px] text-muted-foreground">{t('memory.empty')}</div>
+      ) : (
+        <ul className="space-y-1 rounded-xl border bg-card p-1">
+          {list.map((m: Memory) => (
+            <li key={m.id} className="flex min-h-12 items-center gap-2 px-3 py-2">
+              <div className="min-w-0 flex-1">
+                <p className="text-[14px] [overflow-wrap:anywhere]">{m.text}</p>
+                <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                  {t(m.kind === 'fact' ? 'memory.fact' : 'memory.constraint')}
+                  {m.tags.length > 0 && <span>· {m.tags.join('、')}</span>}
+                  <span>·</span>
+                  <TimeAgo at={m.created} />
+                </p>
+              </div>
+              {m.state === 'suggested' && <Pill tone="warning">{t('memory.suggested')}</Pill>}
+              {m.state === 'suggested' && (
+                <Button size="sm" disabled={set.isPending} onClick={() => set.mutate({ id: m.id, state: 'active' })}>
+                  {t('memory.confirm')}
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={set.isPending}
+                onClick={() => set.mutate({ id: m.id, state: 'deleted' }, { onSuccess: () => toast(t('memory.removed')) })}
+              >
+                {t('memory.remove')}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
   )
 }

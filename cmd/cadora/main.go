@@ -190,6 +190,8 @@ func serve(args []string) error {
 			}
 		}
 	}()
+	// PM reports back when a task it created from the person's message ends (design §7.6).
+	go agent.Watch(ctx, 20*time.Second)
 	go func() {
 		<-ctx.Done()
 		shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)

@@ -7,7 +7,14 @@ import { toPlainText } from '@/lib/markdown'
 import { cleanLabel, distinctLabels, labelKey, MAX_LABEL_LENGTH, MAX_TASK_LABELS } from '@/lib/labels'
 import { ApiError } from '@/lib/http'
 import { applyMoveToTasks, isOpenTask, normalizePriority, normalizeSize, sortByQueue } from '@/lib/queue'
-import type { Bot, ChatImage, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderInput, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TextMessage } from '@/lib/types'
+import type { Bot, ChatImage, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Memory, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderInput, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TextMessage } from '@/lib/types'
+
+// Project memory in the demo (design §7.7).
+const mockMemories: Memory[] = [
+  { id: 'K-2', kind: 'fact', text: '线上部署在 tx-vps，docker compose 在 /srv/app', tags: ['部署'], state: 'active', source: 'pm', created: Date.now() - 86_400_000 },
+  { id: 'K-3', kind: 'fact', text: '后端日志用 docker logs app-api 看', tags: ['调查'], state: 'suggested', source: 'investigate', created: Date.now() - 3_600_000 },
+  { id: 'K-1', kind: 'constraint', text: '不要用系统弹窗', tags: [], state: 'active', source: 'pm', created: Date.now() - 5 * 86_400_000 },
+]
 
 const db = {
   projects: structuredClone(seed.projects),
@@ -192,6 +199,16 @@ export const api = {
   me: async () => ({ user: 'Alex', csrf: '' }),
   knowledge: (projectId: string) =>
     respond(db.knowledge[projectId] ?? { sha: '', at: 0, docs: [], issues: [], proposals: [] }, { sha: '', at: 0, docs: [], issues: [], proposals: [] }),
+  memories: (_projectId: string) => respond(mockMemories, []),
+  async setMemory(_projectId: string, id: string, state: 'active' | 'deleted') {
+    await wait(150)
+    const i = mockMemories.findIndex((m) => m.id === id)
+    if (i >= 0) {
+      if (state === 'deleted') mockMemories.splice(i, 1)
+      else mockMemories[i] = { ...mockMemories[i], state: 'active' }
+    }
+    return { ok: true }
+  },
   async reviewProposal(id: string, verdict: 'approve' | 'reject') {
     await wait(200)
     for (const k of Object.values(db.knowledge)) {
@@ -754,6 +771,8 @@ function previewOf(m?: Message): string {
       return `${who}本批派工 · ${m.items.length} 个任务`
     case 'dispatch':
       return `${who}@${bot(m.reassignedTo ?? m.to)?.name ?? ''} ${m.taskId} 交给你`
+    case 'investigation':
+      return `${who}调查结论：${m.report.conclusion}`
     case 'progress':
       return who + (m.done ? m.summary ?? '' : (m.steps.find((s) => s.state === 'active')?.label ?? '') + '…')
   }

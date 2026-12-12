@@ -12,12 +12,13 @@ export type TaskState =
   | 'verifying'
   | 'awaiting_merge'
   | 'integrating'
+  | 'investigating'
   | 'done'
   | 'parked'
   | 'paused'
   | 'canceled'
 
-export type TaskKind = 'parent' | 'design' | 'dev' | 'spike' | 'knowledge'
+export type TaskKind = 'parent' | 'design' | 'dev' | 'spike' | 'knowledge' | 'investigate'
 
 export type BotStatus = 'idle' | 'working' | 'stuck' | 'waiting' | 'offline'
 
@@ -531,7 +532,37 @@ export interface PrototypeCardMessage extends MessageBase {
   site?: boolean
 }
 
+export interface InvestigationReport {
+  conclusion: string
+  evidence_level: 'user' | 'machine' | 'external' | 'code'
+  evidence?: { file: string; note: string; artifact?: string; image?: boolean }[]
+  proposals?: { title: string; brief: string; criteria?: string[]; confidence: 'high' | 'low' }[]
+  questions?: { question: string }[]
+  need_evidence?: string[]
+  memories?: string[]
+}
+
+/** An investigation's report card (design §7.8). routed is filled in once its items have been handled. */
+export interface InvestigationMessage extends MessageBase {
+  kind: 'investigation'
+  taskId: string
+  title: string
+  report: InvestigationReport
+  routed?: { tasks: string[]; decisions: string[]; memories: string[]; errors?: string[] }
+}
+
+export interface Memory {
+  id: string
+  kind: 'constraint' | 'fact'
+  text: string
+  tags: string[]
+  state: 'active' | 'suggested'
+  source: string
+  created: number
+}
+
 export type Message =
+  | InvestigationMessage
   | TextMessage
   | DispatchMessage
   | DispatchBatchMessage

@@ -27,6 +27,8 @@ var (
 	bugRe          = regexp.MustCompile(`不显示|不对|错|失败|报错|崩|卡|没反应|不能|无法|bug`)
 	uiChangeRe     = regexp.MustCompile(`页面|界面|按钮|弹窗|样式|布局|入口|收藏夹|列表页|设置页|首页|tab|Tab|UI|ui|交互`)
 	questionRe     = regexp.MustCompile(`[？?]|进度|怎么样|状态|还有多少|做到哪`)
+	investigateRe  = regexp.MustCompile(`分析|排查|调查|查一下|查查|看看(现在)?(是)?什么情况|怎么回事`)
+	rememberRe     = regexp.MustCompile(`^(记住|记一下|记下)[：:，,\s]*`)
 	constraintRe   = regexp.MustCompile(`^(不要|别|必须|一律|以后都|千万)`)
 	taskIDRe       = regexp.MustCompile(`(?i)\b(T-\d+)\b`)
 	moveRe         = regexp.MustCompile(`提前|置顶|优先|先做|最前|排前|调到|移到|放最前|放前面|排第`)
@@ -73,11 +75,25 @@ func (Mock) Chat(_ context.Context, req Request) (Response, error) {
 	say := func(text string) Response { return Response{Message: Message{Role: "assistant", Content: text}} }
 
 	switch {
+	case strings.HasPrefix(user, ReportMarker):
+		// The first line after the marker already states the outcome in plain words.
+		line, _, _ := strings.Cut(strings.TrimPrefix(user, ReportMarker), "\n")
+		return say(strings.TrimSpace(line)), nil
 	case strings.HasPrefix(user, DraftMarker):
 		if has("propose_knowledge") {
 			return say("草稿放进收件箱了，等你批准。"), nil
 		}
 		return call("propose_knowledge", map[string]string{"path": "direction.md", "content": mockDraft(user), "reason": "接入检查发现仓库里没有项目说明"}), nil
+	case investigateRe.MatchString(user):
+		if has("start_investigation") {
+			return say("已经派人去查了，结论出来会直接发到这里。"), nil
+		}
+		return call("start_investigation", map[string]any{"question": user}), nil
+	case rememberRe.MatchString(user):
+		if has("remember") {
+			return say("记下了。"), nil
+		}
+		return call("remember", map[string]any{"text": strings.TrimSpace(rememberRe.ReplaceAllString(user, ""))}), nil
 	case user == "":
 		return say("我在。说说你想做什么，或者问问进度。"), nil
 	case constraintRe.MatchString(user):
@@ -227,6 +243,10 @@ func fnv32(s string) uint32 {
 	}
 	return h
 }
+
+// ReportMarker starts the system note PM gets when a task it created has an outcome to report (the mock
+// repeats the outcome line).
+const ReportMarker = "【回报】"
 
 // DraftMarker starts PM's request to draft a project description (the mock answers it with a draft).
 const DraftMarker = "【起草项目说明】"

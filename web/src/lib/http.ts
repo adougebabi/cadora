@@ -1,5 +1,5 @@
 // Client for the control plane API (/api/v1). Same surface as the mock in src/mock/api.ts.
-import type { Bot, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderInput, ProviderSettings, ProviderTest, QueueEntry, Role, Run, Space, Spend, Task, TextMessage, Verification, KnowledgeView, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey } from './types'
+import type { Bot, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderInput, ProviderSettings, ProviderTest, QueueEntry, Role, Run, Space, Spend, Task, TextMessage, Verification, KnowledgeView, Memory, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey } from './types'
 import { clearSidebarCache } from './sidebar-cache'
 
 export class ApiError extends Error {
@@ -128,6 +128,8 @@ export const httpApi = {
   knowledge: (projectId: string) => call<KnowledgeView>('GET', `/projects/${enc(projectId)}/knowledge`),
   writeKnowledge: (projectId: string, path: string, content: string) => call<Proposal>('POST', `/projects/${enc(projectId)}/knowledge`, { path, content }),
   reviewProposal: (id: string, verdict: 'approve' | 'reject') => call<Proposal>('POST', `/proposals/${enc(id)}/${verdict}`),
+  memories: (projectId: string) => call<Memory[]>('GET', `/projects/${enc(projectId)}/memories`),
+  setMemory: (projectId: string, id: string, state: 'active' | 'deleted') => call<{ ok: boolean }>('PATCH', `/projects/${enc(projectId)}/memories/${enc(id)}`, { state }),
 
   prototypeInfo: (id: string) => call<PrototypeInfo>('GET', `/prototypes/${enc(id)}`),
   feedback: (taskId: string, text: string) => call<Task>('POST', `/tasks/${enc(taskId)}/feedback`, { text }),

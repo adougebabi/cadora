@@ -368,3 +368,35 @@ type Screenshot struct {
 	Path       string `json:"path,omitempty"`
 	ArtifactID string `json:"artifactId,omitempty"`
 }
+
+// Investigation is what an investigation run hands back (design §7.8): report.json written by the
+// engine, with its evidence files uploaded as artifacts.
+type Investigation struct {
+	Conclusion    string                  `json:"conclusion"`
+	EvidenceLevel string                  `json:"evidence_level"` // user | machine | external | code
+	Evidence      []InvestigationEvidence `json:"evidence"`
+	Proposals     []InvestigationProposal `json:"proposals"`
+	Questions     []InvestigationQuestion `json:"questions"`
+	NeedEvidence  []string                `json:"need_evidence"`
+	Memories      []string                `json:"memories"`
+}
+
+type InvestigationEvidence struct {
+	File     string `json:"file"`
+	Note     string `json:"note"`
+	Artifact string `json:"artifact,omitempty"` // set by the space once uploaded
+	Image    bool   `json:"image,omitempty"`
+}
+
+type InvestigationProposal struct {
+	Title      string   `json:"title"`
+	Brief      string   `json:"brief"`
+	Criteria   []string `json:"criteria"`
+	Areas      []string `json:"areas"`
+	Confidence string   `json:"confidence"` // high | low
+}
+
+type InvestigationQuestion struct {
+	Question string   `json:"question"`
+	Options  []Option `json:"options"`
+}

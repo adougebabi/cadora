@@ -200,3 +200,17 @@ func TestQuotaUsesRejectedWindow(t *testing.T) {
 		t.Fatalf("%+v", q)
 	}
 }
+
+func TestClaudeReadOnlyArgs(t *testing.T) {
+	args := Claude{}.Args(Invocation{Prompt: "p", ReadOnly: true, OutDir: "/runs/r1/investigation"})
+	joined := strings.Join(args, " ")
+	if strings.Contains(joined, "bypassPermissions") || !strings.Contains(joined, "--permission-mode dontAsk") {
+		t.Fatalf("read-only must not bypass permissions: %v", args)
+	}
+	if !strings.Contains(joined, "Edit(//runs/r1/investigation/**)") || !strings.Contains(joined, "Bash(docker logs *)") {
+		t.Fatalf("allow-list: %v", args)
+	}
+	if dev := strings.Join(Claude{}.Args(Invocation{Prompt: "p"}), " "); !strings.Contains(dev, "bypassPermissions") {
+		t.Fatalf("dev runs keep bypassPermissions: %s", dev)
+	}
+}

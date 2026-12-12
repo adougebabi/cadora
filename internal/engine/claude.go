@@ -22,7 +22,22 @@ func (Claude) Info() Info      { return Info{Key: "claude", Label: "Claude Code"
 func (Claude) Available() bool { return installed("claude") }
 
 func (Claude) Args(inv Invocation) []string {
-	args := []string{"-p", inv.Prompt, "--output-format", "stream-json", "--verbose", "--permission-mode", "bypassPermissions"}
+	args := []string{"-p", inv.Prompt, "--output-format", "stream-json", "--verbose"}
+	if inv.ReadOnly {
+		// dontAsk refuses every tool not on the allow-list, so the investigation can read and run the
+		// listed commands, and write only into its output directory.
+		allow := []string{"Read", "Grep", "Glob", "WebFetch", "WebSearch", "TodoWrite"}
+		for _, c := range InvestigateCommands {
+			allow = append(allow, "Bash("+c+" *)", "Bash("+c+")")
+		}
+		if inv.OutDir != "" {
+			// Edit rules cover every file-writing tool (Write(path) rules are not matched; checked on 2.1.327).
+			allow = append(allow, "Edit(/"+inv.OutDir+"/**)")
+		}
+		args = append(args, "--permission-mode", "dontAsk", "--allowedTools", strings.Join(allow, ","))
+	} else {
+		args = append(args, "--permission-mode", "bypassPermissions")
+	}
 	if inv.SessionID != "" {
 		args = append(args, "--resume", inv.SessionID)
 	}

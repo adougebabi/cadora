@@ -1,0 +1,430 @@
+package store
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	"cadora/internal/model"
+)
+
+// ---------- investigations (design §7.8) ----------
+//
+// An investigation is a task of kind "investigate" that a dev bot's engine runs read-only on a space. It
+// hands back a report (model.Investigation) instead of code: the conclusion goes to the person as a card,
+// confident proposals become tasks, doubtful ones and open questions become decisions, and new facts wait
+// in project memory for the person to confirm.
+
+// agentRun: run kinds an engine does on behalf of a bot of the pool (budget, run caps, fallback engines).
+func agentRun(kind string) bool { return kind == "dev" || kind == "design" || kind == "investigate" }
+
+// NewInvestigation is what PM (or the person) asks to look into.
+type NewInvestigation struct {
+	Question string   // the person's own words
+	Hints    []string // what is already known: memory, earlier findings
+	Images   []string // the person's chat images (screenshots of the problem)
+	Space    string   // where to look: a space id, name or label ("" = any space of the project)
+	// FollowUp continues an earlier investigation (a task ID) with what the person added (Question).
+	FollowUp string
+	// Conversation and Message are where the request came from; the report goes back there.
+	Conversation, Message string
+}
+
+// Investigation limits: what a report may carry into the flow.
+const (
+	maxProposals = 5
+	maxQuestions = 3
+	maxMemories  = 5
+	MaxEvidence  = 20
+)
+
+func (s *Store) StartInvestigation(projectID string, in NewInvestigation) (*model.Task, error) {
+	in.Question = strings.TrimSpace(in.Question)
+	if in.Question == "" || utf8.RuneCountInString(in.Question) > 4000 {
+		return nil, fail(400, "INVALID", "question must be 1 to 4000 characters")
+	}
+	if _, err := s.Project(projectID); err != nil {
+		return nil, err
+	}
+	conv := firstNonEmpty(in.Conversation, "pm:"+projectID)
+	var id string
+	err := s.write([]string{TopicTasks, TopicMessages}, func(tx *sql.Tx) error {
+		now := s.now()
+		if in.FollowUp != "" {
+			t, err := taskTx(tx, in.FollowUp)
+			if err != nil || t.ProjectID != projectID || t.Kind != "investigate" {
+				return fail(400, "INVALID", "%s 不是这个项目的调查", in.FollowUp)
+			}
+			if t.State != "done" && t.State != "parked" {
+				return fail(409, "BUSY", "%s 还在调查中，等它交回报告再补充", t.ID)
+			}
+			id = t.ID
+			// The addition is the follow-up's prompt; the session (if the engine can resume) knows the rest.
+			if _, err := tx.Exec("UPDATE tasks SET state='ready', parked_reason='', last_report=?, reported='', updated=? WHERE id=?",
+				"## 他补充的内容\n"+in.Question, now, id); err != nil {
+				return err
+			}
+			if len(in.Images) > 0 {
+				tx.Exec("UPDATE tasks SET ref_images=? WHERE id=?", encodeJSON(in.Images), id)
+			}
+			closeDecisions(tx, id)
+			var attempt int
+			tx.QueryRow("SELECT COALESCE(MAX(attempt),0) FROM runs WHERE task_id=?", id).Scan(&attempt)
+			if err := queueRun(tx, now, id, "investigate", t.BotID, attempt+1); err != nil {
+				return err
+			}
+			_, err = insertMessage(tx, now, "group:"+projectID, "pm", "dispatch", map[string]any{"to": t.BotID, "taskId": id, "title": t.Title, "note": "接着查：" + truncate(in.Question, 120)})
+			return err
+		}
+		var err error
+		if id, err = nextFreeID(tx, "task", "T-", "tasks"); err != nil {
+			return err
+		}
+		title := "调查：" + truncate(strings.ReplaceAll(in.Question, "\n", " "), 40)
+		var b strings.Builder
+		b.WriteString("## 他的原话\n" + in.Question + "\n")
+		if len(in.Hints) > 0 {
+			b.WriteString("\n## 已知线索\n")
+			for _, h := range in.Hints {
+				if h = strings.TrimSpace(h); h != "" {
+					b.WriteString("- " + h + "\n")
+				}
+			}
+		}
+		if _, err := tx.Exec("INSERT INTO tasks("+taskCols+") VALUES(?,?,'investigate',?,'ready','','','[]','[]',0,'','','','','[]',?,?,'[]','','[]')",
+			id, projectID, title, now, b.String()); err != nil {
+			return err
+		}
+		tx.Exec("UPDATE tasks SET want_space=?, origin_conv=?, origin_msg=? WHERE id=?", strings.TrimSpace(in.Space), conv, in.Message, id)
+		if len(in.Images) > 0 {
+			tx.Exec("UPDATE tasks SET ref_images=? WHERE id=?", encodeJSON(in.Images), id)
+		}
+		// He is waiting for the answer: investigations go to the front of the queue.
+		if err := enqueue(tx, id, "high", "medium"); err != nil {
+			return err
+		}
+		if err := setLabels(tx, id, []string{"调查"}); err != nil {
+			return err
+		}
+		if err := queueRun(tx, now, id, "investigate", "", 1); err != nil {
+			return err
+		}
+		where := ""
+		if in.Space != "" {
+			where = "，在 " + in.Space + " 上查"
+		}
+		_, err = insertMessage(tx, now, "group:"+projectID, "pm", "dispatch", map[string]any{"taskId": id, "title": title, "note": "发起调查" + where + "：" + truncate(in.Question, 120)})
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.Task(id)
+}
+
+// investigateSpaceOK: the space he named (id, name or label) when there is one, else a space of the project.
+// A named space need not be assigned to the project: it may be the machine the app is deployed on.
+func investigateSpaceOK(tx *sql.Tx, taskID, projectID, spaceID string, st model.ProjectSettings) bool {
+	var want string
+	tx.QueryRow("SELECT want_space FROM tasks WHERE id=?", taskID).Scan(&want)
+	if want == "" {
+		return spaceAllowed(tx, projectID, spaceID, "dev", st)
+	}
+	var name, labels string
+	tx.QueryRow("SELECT name, labels FROM spaces WHERE id=?", spaceID).Scan(&name, &labels)
+	var ls []string
+	decodeJSON(labels, &ls)
+	return strings.EqualFold(want, spaceID) || strings.EqualFold(want, name) || containsFold(ls, want)
+}
+
+func containsFold(list []string, v string) bool {
+	for _, x := range list {
+		if strings.EqualFold(x, v) {
+			return true
+		}
+	}
+	return false
+}
+
+// OutPlaceholder is replaced by the space with the run's output directory.
+const OutPlaceholder = "{{out}}"
+
+const investigateRules = `## 交付
+你在做一次调查，不是开发。
+
+规则：
+- 不要改仓库里的文件，不要重启、停止、删除或修改任何服务、容器、数据和配置。只看，只读。
+- 证据按这个顺序找，找到能下结论的就够了：他给的（截图、原话）→ 这台机器上能看到的（日志、进程、资源、配置）→ 从外部复现（curl、写 Playwright 脚本打开页面截图、看网络耗时）→ 读代码推断。
+- 拿不到关键证据就不要猜：写进 need_evidence，说清楚要什么、他怎么拿（给出能直接复制的命令）。
+- 证据文件（截图、日志片段、统计结果）放进 ` + OutPlaceholder + `/evidence/，每个文件尽量小（日志只留相关的几十行），最多 20 个。
+- 需要临时脚本（比如 Playwright）也写在 ` + OutPlaceholder + `/ 下。
+
+最后写 ` + OutPlaceholder + `/report.json（UTF-8，严格 JSON），格式：
+{
+  "conclusion": "写给他的几句话：看到了什么、原因是什么、建议怎么办。像同事说话，不堆术语",
+  "evidence_level": "user | machine | external | code（这次结论主要靠哪一级证据）",
+  "evidence": [{"file": "evidence/xxx.png", "note": "这个证据说明了什么"}],
+  "proposals": [{"title": "20 字以内", "brief": "给开发 bot 的说明", "criteria": ["当……时，应……"], "areas": ["相关目录或文件"], "confidence": "high 或 low"}],
+  "questions": [{"question": "要他拍板的问题", "options": [{"label": "", "detail": "", "recommended": true}]}],
+  "need_evidence": ["缺什么证据、怎么拿"],
+  "memories": ["这次发现、以后用得上的事实，比如日志在哪、服务叫什么。不写密码和密钥"]
+}
+proposals 只写有证据支撑的改动；confidence=high 的会直接建成任务，拿不准的写 low，会先问他。没有就给空数组。
+`
+
+// renderInvestigateBrief is the investigation's instructions: the question, what is known (the task's
+// hints and the project's memory), and the report it must write.
+func renderInvestigateBrief(tx *sql.Tx, taskID, projectID, title, brief, lastReport string, resuming bool) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# %s %s\n\n", taskID, title)
+	b.WriteString(brief + "\n")
+	rows, err := tx.Query("SELECT text FROM constraints WHERE project_id=? AND kind='fact' AND state='active' ORDER BY created DESC LIMIT 15", projectID)
+	if err == nil {
+		first := true
+		for rows.Next() {
+			var t string
+			rows.Scan(&t)
+			if first {
+				b.WriteString("\n## 项目记忆（他以前说过的事实）\n")
+				first = false
+			}
+			b.WriteString("- " + t + "\n")
+		}
+		rows.Close()
+	}
+	b.WriteString("\n## 代码\n当前目录是目标分支的只读副本，可以读、可以搜，改了也会被丢弃。\n\n")
+	// Always in the brief: the space starts a fresh session when the old one cannot be continued.
+	_ = resuming
+	if strings.TrimSpace(lastReport) != "" {
+		b.WriteString(lastReport + "\n\n（这是一次续查：上次的调查缺证据，他补充了上面的内容。）\n\n")
+	}
+	b.WriteString(investigateRules)
+	return b.String()
+}
+
+// investigateResumePrompt continues the investigation's own session with what the person added.
+func investigateResumePrompt(lastReport string) string {
+	return lastReport + "\n\n他补充了上面的内容。接着调查，按原来的要求重新写 " + OutPlaceholder + "/report.json（完整的一份，不是增量）。"
+}
+
+// finishInvestigation records an investigation's result: the card goes back to where it was asked, and the
+// report's proposals, questions and memories are routed once the transaction is committed (after).
+func (f *flowTx) finishInvestigation(outcome string, r RunResult, botID, summary string, after *func()) error {
+	t := f.t
+	rep := r.Investigation
+	if outcome != "succeeded" || rep == nil || strings.TrimSpace(rep.Conclusion) == "" {
+		why := firstNonEmpty(summary, "没有交回 report.json")
+		if _, err := insertMessage(f.tx, f.now, "group:"+t.ProjectID, "bot:"+botID, "result", map[string]any{"taskId": t.ID, "phase": "result", "outcome": "fail", "headline": "调查没做完", "detail": why}); err != nil {
+			return err
+		}
+		report := "调查没做完：" + why
+		if added, _, ok := strings.Cut(t.LastReport, "\n\n上一次调查没做完："); strings.HasPrefix(t.LastReport, "## 他补充的内容") {
+			// Keep what he added for the retry.
+			_ = ok
+			report = added + "\n\n上一次调查没做完：" + why
+		}
+		return f.rework(report, "investigate")
+	}
+	clean(rep)
+	var conv, origin string
+	f.tx.QueryRow("SELECT origin_conv, origin_msg FROM tasks WHERE id=?", t.ID).Scan(&conv, &origin)
+	conv = firstNonEmpty(conv, "pm:"+t.ProjectID)
+	card, err := insertMessage(f.tx, f.now, conv, "bot:"+botID, "investigation", map[string]any{"taskId": t.ID, "title": t.Title, "report": rep})
+	if err != nil {
+		return err
+	}
+	if conv != "group:"+t.ProjectID {
+		if err := f.event(t.ID + " 调查完成：" + truncate(firstLineOf(rep.Conclusion), 80)); err != nil {
+			return err
+		}
+	}
+	// The card is the report: PM does not report this task again (§7.6), only what it leads to.
+	if _, err := f.tx.Exec("UPDATE tasks SET state='done', summary=?, parked_reason='', last_report='', reported='done', updated=? WHERE id=?",
+		truncate(rep.Conclusion, 300), f.now, t.ID); err != nil {
+		return err
+	}
+	s, projectID, taskID, cardID := f.s, t.ProjectID, t.ID, card.ID
+	*after = func() { s.routeInvestigation(projectID, taskID, cardID, conv, origin, rep) }
+	return nil
+}
+
+// clean trims a report to what the flow takes.
+func clean(rep *model.Investigation) {
+	if len(rep.Proposals) > maxProposals {
+		rep.Proposals = rep.Proposals[:maxProposals]
+	}
+	if len(rep.Questions) > maxQuestions {
+		rep.Questions = rep.Questions[:maxQuestions]
+	}
+	if len(rep.Memories) > maxMemories {
+		rep.Memories = rep.Memories[:maxMemories]
+	}
+	if len(rep.Evidence) > MaxEvidence {
+		rep.Evidence = rep.Evidence[:MaxEvidence]
+	}
+	switch rep.EvidenceLevel {
+	case "user", "machine", "external", "code":
+	default:
+		rep.EvidenceLevel = "code"
+	}
+	for i := range rep.Proposals {
+		if rep.Proposals[i].Confidence != "high" {
+			rep.Proposals[i].Confidence = "low"
+		}
+	}
+}
+
+// Routed is what became of a report's items; it is written onto the card.
+type Routed struct {
+	Tasks     []string `json:"tasks"`     // tasks created from confident proposals
+	Decisions []string `json:"decisions"` // doubtful proposals and questions waiting for him
+	Memories  []string `json:"memories"`  // suggested memories (IDs)
+	Errors    []string `json:"errors,omitempty"`
+}
+
+func (s *Store) routeInvestigation(projectID, taskID, cardID, conv, origin string, rep *model.Investigation) {
+	var out Routed
+	bot := s.firstDevBot(projectID)
+	var batch []NewTask
+	for _, p := range rep.Proposals {
+		if p.Confidence != "high" {
+			continue
+		}
+		batch = append(batch, proposalTask(p, taskID, bot))
+	}
+	if len(batch) > 0 {
+		if bot == "" {
+			out.Errors = append(out.Errors, "没有可用的开发 bot，建议没能建成任务")
+		} else if tasks, err := s.CreateTasks(projectID, "", batch); err != nil {
+			out.Errors = append(out.Errors, err.Error())
+		} else {
+			ids := []string{}
+			for _, t := range tasks {
+				ids = append(ids, t.ID)
+				if t.ParentID != "" && !contains(ids, t.ParentID) {
+					ids = append(ids, t.ParentID)
+				}
+				out.Tasks = append(out.Tasks, t.ID)
+			}
+			s.SetTaskOrigin(projectID, ids, conv, origin)
+		}
+	}
+	for _, p := range rep.Proposals {
+		if p.Confidence == "high" {
+			continue
+		}
+		d, err := s.proposalDecision(projectID, taskID, p)
+		if err != nil {
+			out.Errors = append(out.Errors, err.Error())
+			continue
+		}
+		out.Decisions = append(out.Decisions, d)
+	}
+	for _, q := range rep.Questions {
+		if strings.TrimSpace(q.Question) == "" || len(q.Options) < 2 {
+			continue
+		}
+		for i := range q.Options {
+			if q.Options[i].ID == "" {
+				q.Options[i].ID = fmt.Sprintf("o%d", i+1)
+			}
+		}
+		d, err := s.AskDecision(projectID, taskID, q.Question, q.Options)
+		if err != nil {
+			out.Errors = append(out.Errors, err.Error())
+			continue
+		}
+		out.Decisions = append(out.Decisions, d.ID)
+	}
+	for _, m := range rep.Memories {
+		if mem, err := s.Remember(projectID, m, []string{"调查"}, "", "investigate", true); err == nil {
+			out.Memories = append(out.Memories, mem.ID)
+		}
+	}
+	s.write([]string{TopicMessages}, func(tx *sql.Tx) error {
+		var body string
+		if err := tx.QueryRow("SELECT body FROM messages WHERE id=?", cardID).Scan(&body); err != nil {
+			return err
+		}
+		var b map[string]any
+		json.Unmarshal([]byte(body), &b)
+		b["routed"] = out
+		_, err := tx.Exec("UPDATE messages SET body=? WHERE id=?", encodeJSON(b), cardID)
+		return err
+	})
+}
+
+func proposalTask(p model.InvestigationProposal, from, bot string) NewTask {
+	crit := []model.Criterion{}
+	for _, c := range p.Criteria {
+		if c = strings.TrimSpace(c); c != "" {
+			crit = append(crit, model.Criterion{Text: c})
+		}
+	}
+	brief := strings.TrimSpace(p.Brief)
+	brief += fmt.Sprintf("\n\n（来自调查 %s，证据见那次调查的报告）", from)
+	return NewTask{Title: truncate(firstNonEmpty(p.Title, "调查提出的改动"), 60), Brief: brief, Criteria: crit, Areas: p.Areas, Bot: bot, Pool: true, By: "pm"}
+}
+
+// proposalDecision asks the person about a proposal the investigation was not sure of.
+func (s *Store) proposalDecision(projectID, taskID string, p model.InvestigationProposal) (string, error) {
+	var id string
+	err := s.write([]string{TopicMessages, TopicInbox}, func(tx *sql.Tx) error {
+		var err error
+		if id, err = nextFreeID(tx, "decision", "D-", "decisions"); err != nil {
+			return err
+		}
+		q := fmt.Sprintf("%s 建议「%s」，但把握不大：%s。要建任务吗？", taskID, p.Title, truncate(p.Brief, 120))
+		opts := []model.Option{
+			{ID: "create", Label: "建任务", Detail: "按这个建议建任务，交给开发 bot"},
+			{ID: "skip", Label: "先不做", Detail: "记在调查报告里，不建任务", Recommended: true},
+		}
+		now := s.now()
+		if _, err := tx.Exec("INSERT INTO decisions(id,project_id,task_id,question,options,state,created,kind) VALUES(?,?,?,?,?,'open',?,'investigate_proposal')", id, projectID, taskID, q, encodeJSON(opts), now); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("INSERT INTO investigation_proposals(decision_id,project_id,task_id,proposal) VALUES(?,?,?,?)", id, projectID, taskID, encodeJSON(p)); err != nil {
+			return err
+		}
+		_, err = insertMessage(tx, now, "pm:"+projectID, "pm", "decision", map[string]any{"decisionId": id, "taskId": taskID, "question": q, "options": opts})
+		return err
+	})
+	return id, err
+}
+
+// createFromProposal: he chose "建任务" on a doubtful proposal.
+func (s *Store) createFromProposal(d model.Decision) error {
+	var raw string
+	if err := s.db.QueryRow("SELECT proposal FROM investigation_proposals WHERE decision_id=?", d.ID).Scan(&raw); err != nil {
+		return err
+	}
+	var p model.InvestigationProposal
+	if err := json.Unmarshal([]byte(raw), &p); err != nil {
+		return err
+	}
+	bot := s.firstDevBot(d.ProjectID)
+	if bot == "" {
+		return fail(409, "NO_BOT", "没有可用的开发 bot")
+	}
+	tasks, err := s.CreateTasks(d.ProjectID, "", []NewTask{proposalTask(p, d.TaskID, bot)})
+	if err != nil {
+		return err
+	}
+	var conv, origin string
+	s.db.QueryRow("SELECT origin_conv, origin_msg FROM tasks WHERE id=?", d.TaskID).Scan(&conv, &origin)
+	ids := []string{}
+	for _, t := range tasks {
+		ids = append(ids, t.ID)
+	}
+	return s.SetTaskOrigin(d.ProjectID, ids, conv, origin)
+}
+
+// firstDevBot is the first enabled dev bot with an engine: the pool's starting point for tasks the flow
+// creates (the pool hands them to whichever suitable bot is free).
+func (s *Store) firstDevBot(projectID string) string {
+	var id string
+	s.db.QueryRow("SELECT id FROM bots WHERE project_id=? AND role='dev' AND enabled=1 AND deleted=0 AND engine_key<>'' ORDER BY position, id LIMIT 1", projectID).Scan(&id)
+	return id
+}
