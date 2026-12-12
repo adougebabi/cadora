@@ -1,29 +1,18 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams, useRouterState } from '@tanstack/react-router'
 import { Group, Panel, Separator } from 'react-resizable-panels'
-import { FolderPlus, Inbox, MessageCircle, Server, Settings, TriangleAlert } from 'lucide-react'
+import { Boxes, ChevronDown, ChevronRight, CircleAlert, Crown, PanelLeft, Plus, Search, SlidersHorizontal, Zap, Inbox, MessageCircle, Server, Settings, TriangleAlert } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { isMock } from '@/lib/backend'
-import { EmptyState, ListSkeleton, ErrorState, TimeAgo } from '@/components/common'
-import { BotAvatar } from '@/components/bot/avatar'
+import { Button } from '@/components/ui/button'
+import { Pill, EmptyState, ListSkeleton, ErrorState, TimeAgo } from '@/components/common'
 import { BotSheet, MemberSheet } from '@/components/bot'
-import { moodOf } from '@/components/chat'
-import { useAllBots, useConversations, useProjects } from '@/lib/queries'
+import { useMe, useAllBots, useConversations, useProjects } from '@/lib/queries'
 import { OverviewContext, useOverview } from '@/lib/overview'
-import type { Bot, Conversation } from '@/lib/types'
-
-function useIsDesktop() {
-  const q = '(min-width: 1024px)'
-  const [desktop, setDesktop] = useState(() => window.matchMedia(q).matches)
-  useEffect(() => {
-    const m = window.matchMedia(q)
-    const fn = () => setDesktop(m.matches)
-    m.addEventListener('change', fn)
-    return () => m.removeEventListener('change', fn)
-  }, [])
-  return desktop
-}
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Input } from '@/components/ui/input'
+import { BotMark } from '@/components/bot/mark'
+import { useIsDesktop } from '@/lib/use-desktop'
 
 const tabs = [
   { to: '/', key: 'chats', icon: MessageCircle },
@@ -31,11 +20,6 @@ const tabs = [
   { to: '/spaces', key: 'spaces', icon: Server },
   { to: '/settings', key: 'settings', icon: Settings },
 ] as const
-
-export function PreviewAwareShell({ children }: { children: ReactNode }) {
-  const frameworkPreview = useRouterState({ select: (state) => state.location.pathname === '/t-59' })
-  return isMock && frameworkPreview ? children : <AppShell>{children}</AppShell>
-}
 
 export function AppShell({ children }: { children: ReactNode }) {
   const path = useRouterState({ select: (s) => s.location.pathname })
@@ -73,21 +57,22 @@ function OverviewNotice({ failed }: { failed: boolean }) {
 }
 
 function ShellLayout({ path, children }: { path: string; children: ReactNode }) {
+  const [collapsed, setCollapsed] = useState(false)
   const desktop = useIsDesktop()
   const topLevel = tabs.some((t) => t.to === path)
 
   if (desktop) {
     return (
       <Group orientation="horizontal" className="h-dvh">
-        <Panel defaultSize={320} minSize={280} maxSize={400} className="flex flex-col border-r bg-muted/40">
-          <SideRail />
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <ConversationList />
-          </div>
-        </Panel>
-        <Separator className="w-1 bg-transparent transition-colors outline-none hover:bg-ring/40 focus-visible:bg-ring/60" />
+        {!collapsed && <Panel defaultSize={310} minSize={284} maxSize={400}>
+          <ConversationList onToggle={() => setCollapsed(true)} />
+        </Panel>}
+        {!collapsed && <Separator className="w-1 hover:bg-ring/40 focus-visible:bg-ring/60" />}
         <Panel className="min-w-0">
-          <main className="h-dvh overflow-y-auto">{children}</main>
+          <main className="flex h-dvh overflow-hidden bg-sidebar">
+            {collapsed && <Button size="icon-touch" variant="ghost" aria-label="展开项目导航" onClick={() => setCollapsed(false)}><PanelLeft /></Button>}
+            <div className="min-w-0 flex-1 overflow-y-auto bg-background">{children}</div>
+          </main>
         </Panel>
         <BotSheet />
         <MemberSheet />
@@ -97,7 +82,7 @@ function ShellLayout({ path, children }: { path: string; children: ReactNode }) 
 
   return (
     <div className="min-h-svh">
-      <main className={cn(topLevel && 'pb-20')}>{children}</main>
+      <main className={cn(topLevel && path !== '/' && 'pb-20')}>{children}</main>
       {topLevel && <TabBar path={path} />}
       <BotSheet />
       <MemberSheet />
@@ -126,101 +111,102 @@ function TabBar({ path }: { path: string }) {
   )
 }
 
-/** Desktop only: the tab destinations as a compact row above the conversation list. */
-function SideRail() {
-  const { t } = useTranslation()
-  const path = useRouterState({ select: (s) => s.location.pathname })
+function SearchBox({ id, label, value, onChange }: { id: string; label: string; value: string; onChange: (value: string) => void }) {
   return (
-    <div className="flex h-14 items-center gap-1 border-b px-3">
-      <span className="flex-1 text-[17px] font-semibold">{t('app.name')}</span>
-      <Link to="/projects/new" aria-label={t('home.newProject')} title={t('home.newProject')} className={cn('flex size-9 items-center justify-center rounded-md outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50', path === '/projects/new' ? 'bg-accent text-foreground' : 'text-muted-foreground')}>
-        <FolderPlus className="size-[18px]" />
-      </Link>
-      {tabs.slice(1).map(({ to, key, icon: Icon }) => (
-        <Link key={to} to={to} aria-label={t(`nav.${key}`)} title={t(`nav.${key}`)} className={cn('flex size-9 items-center justify-center rounded-md outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50', path === to ? 'bg-accent text-foreground' : 'text-muted-foreground')}>
-          <Icon className="size-[18px]" />
-        </Link>
-      ))}
+    <div className="rail-search">
+      <Search aria-hidden />
+      <Input id={id} aria-label={label} placeholder={label + '…'} type="search" value={value} onChange={(event) => onChange(event.target.value)} />
     </div>
   )
 }
 
-export function ConversationList() {
-  const { t } = useTranslation()
-  const q = useConversations()
-  if (q.isPending) return <ListSkeleton rows={5} />
-  if (q.isError) return <ErrorState onRetry={() => q.refetch()} />
-  if (!q.data.length)
-    return (
-      <EmptyState
-        title={t('chat.empty')}
-        detail={t('onboard.newHint')}
-        action={<Link to="/projects/new" className="inline-flex h-11 items-center gap-2 rounded-lg bg-primary px-4 text-[15px] font-medium text-primary-foreground"><FolderPlus className="size-[18px]" />{t('home.newProject')}</Link>}
-      />
-    )
-  return (
-    <ul className="py-1">
-      {q.data.map((c) => (
-        <li key={c.id}>
-          <ConversationRow c={c} />
-        </li>
-      ))}
-    </ul>
-  )
-}
 
-function ConversationRow({ c }: { c: Conversation }) {
-  const { t } = useTranslation()
-  const path = useRouterState({ select: (s) => s.location.pathname })
-  const link =
-    c.kind === 'inbox'
-      ? ({ to: '/inbox' } as const)
-      : c.kind === 'pm'
-        ? ({ to: '/p/$pid/pm', params: { pid: c.projectId! } } as const)
-        : ({ to: '/p/$pid/group', params: { pid: c.projectId! } } as const)
-  const bots = useAllBots()
-  const team = (bots.data ?? []).filter((b) => b.projectId === c.projectId && !b.deleted)
-  const pm = team.find((b) => b.role === 'pm')
-  const href = c.kind === 'inbox' ? '/inbox' : `/p/${c.projectId}/${c.kind}`
-  const active = path === href
-  const title = c.kind === 'inbox' ? t('home.inboxTitle') : c.kind === 'pm' ? t('home.pmTitle', { project: c.title }) : t('home.groupTitle', { project: c.title })
-
+export function ConversationList({ onToggle }: { onToggle?: () => void }) {
+  const [query, setQuery] = useState('')
+  const [onlyActive, setOnlyActive] = useState(false)
+  const [expandedById, setExpanded] = useState<Record<string, boolean>>({})
+  const conversations = useConversations()
+  const bots = useAllBots().data?.filter(b => !b.deleted) ?? []
+  const user = useMe().data?.user ?? ''
+  const path = useRouterState({ select: s => s.location.pathname })
+  if (conversations.isPending) return <ListSkeleton rows={5} />
+  if (conversations.isError) return <ErrorState onRetry={() => conversations.refetch()} />
+  const inbox = conversations.data.find(c => c.kind === 'inbox')
+  const projects = conversations.data.flatMap(group => {
+    const id = group.projectId
+    if (!id || group.kind !== 'group') return []
+    const pm = conversations.data.find(c => c.projectId === id && c.kind === 'pm')
+    const team = bots.filter(b => b.projectId === id)
+    const running = team.filter(b => b.status === 'working').length
+    const blocked = team.filter(b => b.status === 'stuck').length
+    const name = group.title
+    const matches = [name, pm?.preview, group.preview, ...team.map(b => b.name)].join(' ').toLowerCase().includes(query.trim().toLowerCase())
+    if (!matches || (onlyActive && !running)) return []
+    return [{ id, name, pm, team, running, blocked, unread: group.unread }]
+  })
+  const abnormal = bots.filter(b => b.status === 'offline' || b.status === 'stuck').length
   return (
-    <Link {...link} className={cn('flex items-center gap-3 px-4 py-3 outline-none hover:bg-accent focus-visible:bg-accent active:bg-accent', active && 'bg-accent')}>
-      {c.kind === 'group' ? (
-        <GroupIcon bots={team} />
-      ) : c.kind === 'pm' && pm ? (
-        <BotAvatar role="pm" seed={pm.avatar.seed} shape={pm.avatar.shape} mood={moodOf(pm)} size={48} />
-      ) : (
-        <BotAvatar role="inbox" seed={9} shape="squircle" size={48} />
-      )}
-      <div className="min-w-0 flex-1">
-        <div className="flex items-baseline gap-2">
-          <span className="min-w-0 flex-1 truncate text-[15px] font-medium">{title}</span>
-          {c.at > 0 && <TimeAgo at={c.at} />}
+    <aside className="rail-sidebar" aria-label="项目导航">
+      <div className="rail-side-top">
+        <div className="rail-brand">
+          <div><Boxes aria-hidden /> <span>Cadora</span></div>
+          {onToggle && <Button variant="ghost" size="icon" aria-label="收起项目导航" onClick={onToggle}><PanelLeft /></Button>}
         </div>
-        <div className="mt-0.5 flex items-center gap-2">
-          <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">{c.preview}</span>
-          {c.pending > 0 && (
-            <span className="shrink-0 rounded-full bg-warning/15 px-2 py-0.5 text-[11px] font-medium text-warning">{t('home.pending', { count: c.pending })}</span>
-          )}
-          {c.pending === 0 && c.unread > 0 && (
-            <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-medium text-primary-foreground tabular-nums">{c.unread}</span>
-          )}
+        <div className="rail-side-search">
+          <SearchBox id="project-search" label="搜索项目、消息或 Agent" value={query} onChange={setQuery} />
+          <Button size="icon" variant="outline" aria-label="只看运行中的项目" aria-pressed={onlyActive} onClick={() => setOnlyActive(!onlyActive)}><SlidersHorizontal /></Button>
         </div>
       </div>
-    </Link>
-  )
-}
-
-/** A group's icon: its first four members in a 2x2 grid, like a group chat avatar. */
-function GroupIcon({ bots }: { bots: Bot[] }) {
-  const four = bots.filter((b) => b.role !== 'pm').concat(bots.filter((b) => b.role === 'pm')).slice(0, 4)
-  return (
-    <span aria-hidden className="grid size-12 shrink-0 grid-cols-2 place-items-center gap-0.5 rounded-2xl bg-muted p-1">
-      {four.map((b) => (
-        <BotAvatar key={b.id} role={b.role} seed={b.avatar.seed} shape={b.avatar.shape} mood={b.status === 'offline' ? 'offline' : 'idle'} size={18} />
-      ))}
-    </span>
+      <nav className="rail-side-scroll">
+        <Link to="/inbox" className="rail-inbox">
+          <Inbox aria-hidden />
+          <span className="rail-inbox-label"><strong>公共收件箱 <span>(Shared Inbox)</span></strong><small>跨项目待办、验收、异常通知</small></span>
+          {!!inbox?.pending && <Pill tone="warning" className="rail-notice">{inbox.pending} 项待处理</Pill>}
+        </Link>
+        <section className="rail-projects" aria-labelledby="projects-label">
+          <div className="rail-project-heading">
+            <h2 id="projects-label">项目与智能体 <span>(PROJECTS &amp; AGENTS)</span></h2>
+            <Button size="icon" variant="ghost" aria-label="新建项目" render={<Link to="/projects/new" />}><Plus /></Button>
+          </div>
+          {projects.length === 0 && <EmptyState title="没有匹配的项目" detail="换个关键词或新建项目" />}
+          {projects.map((project, index) => {
+            const expanded = Boolean(query) || (expandedById[project.id] ?? (index < 2 || path.startsWith(`/p/${project.id}/`)))
+            const Chevron = expanded ? ChevronDown : ChevronRight
+            return (
+              <div className="rail-project" key={project.id}>
+                <button type="button" className="rail-project-title" aria-expanded={expanded} onClick={() => {
+                  if (query) setQuery('')
+                  setExpanded(current => ({ ...current, [project.id]: !expanded }))
+                }}>
+                  <Chevron aria-hidden /><strong>{project.name}</strong>
+                  {!expanded && <span className="rail-project-dot" aria-hidden />}
+                </button>
+                {expanded && <>
+                  <Link className="rail-nav-row" to="/p/$pid/pm" params={{ pid: project.id }}>
+                    <span className="rail-pm-mark"><BotMark role="pm" /><Crown aria-hidden /></span>
+                    <span className="rail-row-text"><strong>{project.team.find(b => b.role === 'pm')?.name || 'PM Bot'}</strong><small>{project.pm?.preview || '讨论需求与拆解任务'}</small></span>
+                    <span className="rail-row-end">{!!project.pm?.at && <TimeAgo at={project.pm.at} />}{project.blocked > 0 && <Pill tone="destructive" className="rail-notice"><CircleAlert aria-hidden /> {project.blocked} 阻塞</Pill>}</span>
+                  </Link>
+                  <Link className="rail-nav-row" to="/p/$pid/group" params={{ pid: project.id }}>
+                    <span className="rail-group-mark relative">{project.unread > 0 && <span aria-label={`${project.unread} 条未读`} className="absolute -end-1 -top-1 size-2 rounded-full bg-primary" />}{project.team.slice(0,4).map(b => <BotMark key={b.id} role={b.role} />)}</span>
+                    <span className="rail-row-text"><strong>{project.name.split(' · ')[0]} · 项目组</strong><small>Swarm 群聊 · {project.team.filter(b => b.status !== 'offline').length} 个智能体在线</small></span>
+                    <span className="rail-row-end">
+                      {project.blocked > 0 && <Pill tone="destructive" className="rail-notice"><CircleAlert aria-hidden /> {project.blocked} 阻塞</Pill>}
+                      {project.running > 0 && <Pill tone="info" className="rail-notice"><Zap aria-hidden /> {project.running} 运行中</Pill>}
+                    </span>
+                  </Link>
+                </>}
+              </div>
+            )
+          })}
+        </section>
+      </nav>
+      <div className="rail-user">
+        <span className="rail-user-avatar"><Avatar className="size-8"><AvatarFallback>{user.slice(0,2).toUpperCase()}</AvatarFallback></Avatar><span aria-hidden /></span>
+        <span className="rail-row-text"><strong>{user}</strong><small>Swarm · {bots.length - abnormal} 正常 / {abnormal} 异常</small></span>
+        <Button size="icon" variant="ghost" aria-label="空间" render={<Link to="/spaces" />}><Server /></Button>
+        <Button size="icon" variant="ghost" aria-label="用户与外观设置" render={<Link to="/settings" />}><Settings /></Button>
+      </div>
+    </aside>
   )
 }
