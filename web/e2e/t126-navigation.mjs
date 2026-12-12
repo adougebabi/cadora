@@ -39,6 +39,8 @@ for (const width of [1280, 375, 768]) {
       }
       await expect(sidebar.locator('.rail-count')).toHaveText('1 运行中 · 3 排队')
       await expect(sidebar).not.toContainText(/T-\d|队列第|等待槽位/)
+      await expect(sidebar.locator('.rail-nav-row')).toHaveCount(2)
+      await expect(sidebar.locator('.rail-team')).toHaveAttribute('data-selected', 'true')
       await capture('navigation')
       if (width <= 768) {
         await page.mouse.click(width - 8, 300)
@@ -53,6 +55,19 @@ for (const width of [1280, 375, 768]) {
       await expect(page).toHaveURL(/\/pm$/)
       await sidebar.locator('.rail-team').click()
       await expect(page).toHaveURL(/group\?tab=board/)
+      const knowledge = page.getByRole('tab', { name: '项目知识' })
+      await expect(knowledge).toBeVisible()
+      await expect(knowledge.locator('..').getByRole('tab')).toHaveText(['群聊', /任务看板/, '项目知识'])
+      await knowledge.click()
+      await expect(page).toHaveURL(/\/knowledge$/)
+      await expect(knowledge).toHaveAttribute('aria-selected', 'true')
+      await expect(page.getByText('写一条', { exact: true })).toBeVisible()
+      await page.mouse.move(width - 10, 10)
+      await capture('knowledge')
+      await page.getByRole('tab', { name: '群聊', exact: true }).click()
+      await expect(page).toHaveURL(/\/group$/)
+      await page.getByRole('tab', { name: /任务看板/ }).click()
+      await expect(page.getByTestId('lane-count-doing')).toHaveText('1')
       if (width === 1280) {
         await page.getByLabel('收起项目导航').click()
         await expect(rail).toHaveCSS('width', '56px')

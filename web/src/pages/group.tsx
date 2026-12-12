@@ -17,24 +17,35 @@ import { Composer, MessageList } from '@/components/chat'
 import { ChatDropZone } from '@/components/chat/images'
 import { useBots, useTeam, useMarkRead, useMessages, useProject, useTasks } from '@/lib/queries'
 import { groupDispatches } from '@/components/chat/group-message'
+import KnowledgePanel from './knowledge'
 import { useUi } from '@/store/ui'
 
 export default function GroupPage() {
-  const { t } = useTranslation()
   const { pid } = useParams({ from: '/p/$pid/group' })
+  const search = useSearch({ from: '/p/$pid/group' })
+  return <GroupView pid={pid} tab={search.tab ?? 'chat'} label={search.label} />
+}
+
+export function KnowledgePage() {
+  const { pid } = useParams({ from: '/p/$pid/knowledge' })
+  return <GroupView pid={pid} tab="knowledge" />
+}
+
+function GroupView({ pid, tab, label }: { pid: string; tab: 'chat' | 'board' | 'knowledge'; label?: string }) {
+  const { t } = useTranslation()
   const project = useProject(pid)
   const bots = useTeam(pid)
   const onRecord = useBots(pid)
   const tasks = useTasks(pid)
-  // The open tab lives in the URL, so a refresh or a shared link keeps it (ui-spec I-18).
-  const search = useSearch({ from: '/p/$pid/group' })
-  const tab = search.tab ?? 'chat'
   const timeline = useMessages(`group:${pid}`, tab === 'chat')
   // The board's label filter rides along in the URL too, so it survives a refresh and switching tabs.
-  const setTab = (v: 'chat' | 'board') => navigate({
-    to: '/p/$pid/group', params: { pid },
-    search: (prev) => ({ ...prev, tab: v === 'board' ? v : undefined }), replace: true,
-  })
+  const setTab = (value: unknown) => {
+    if (value === 'knowledge') return navigate({ to: '/p/$pid/knowledge', params: { pid } })
+    return navigate({
+      to: '/p/$pid/group', params: { pid },
+      search: { tab: value === 'board' ? 'board' : undefined, label }, replace: tab !== 'knowledge',
+    })
+  }
   const setLabel = (label?: string) => navigate({
     to: '/p/$pid/group', params: { pid }, search: { tab: 'board', label }, replace: true,
   })
@@ -58,7 +69,7 @@ export default function GroupPage() {
     <TaskBoard
       projectId={pid}
       tasks={list}
-      label={search.label}
+      label={label}
       onLabelChange={setLabel}
       bots={onRecord.data ?? []}
       headerAction={createTask}
@@ -83,21 +94,21 @@ export default function GroupPage() {
             </button>
           </div>
           <div className="flex shrink-0 text-muted-foreground [&_svg]:size-4">
-            <Button variant="ghost" size="icon-touch" aria-label="搜索" onClick={() => tab === 'board' ? document.getElementById('board-search')?.focus() : setSearching(!searching)}><Search /></Button>
+            {tab !== 'knowledge' && <Button variant="ghost" size="icon-touch" aria-label="搜索" onClick={() => tab === 'board' ? document.getElementById('board-search')?.focus() : setSearching(!searching)}><Search /></Button>}
             <Button variant="ghost" size="icon-touch" className="hidden sm:flex" aria-label={t('group.members')} onClick={() => openMembers(pid)}><UsersRound /></Button>
-            <Button variant="ghost" size="icon-touch" className="hidden sm:flex" aria-label="项目知识" render={<Link to="/p/$pid/knowledge" params={{ pid }} />}><BookOpen /></Button>
             <Button variant="ghost" size="icon-touch" className="hidden sm:flex" aria-label="公共收件箱" render={<Link to="/inbox" />}><Bell /></Button>
             <Button variant="ghost" size="icon-touch" aria-label="切换主题" onClick={() => setTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark')}><Moon className="dark:hidden" /><Sun className="hidden dark:block" /></Button>
             <Button variant="ghost" size="icon-touch" aria-label={t('group.settings')} render={<Link to="/p/$pid/settings" params={{ pid }} />}><Settings /></Button>
           </div>
         </header>
-        <Tabs key={pid} value={tab} onValueChange={value => setTab(value === 'board' ? 'board' : 'chat')} className="min-h-0 flex-1 gap-0">
-          <div className="flex h-11 shrink-0 items-center border-b bg-toolbar px-3 sm:px-4">
-            <TabsList variant="line" aria-label={t('group.view')} className="gap-4">
-              <TabsTrigger value="chat" className="min-h-11 after:bg-primary! after:bottom-0!"><MessageSquare />群聊</TabsTrigger>
+        <Tabs key={pid} value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
+          <div className="flex h-11 shrink-0 items-center border-b bg-toolbar px-2 sm:px-4">
+            <TabsList variant="line" aria-label={t('group.view')} className="gap-1 p-0 sm:gap-4">
+              <TabsTrigger value="chat" className="min-h-11 after:bottom-0!"><MessageSquare />群聊</TabsTrigger>
               <TabsTrigger value="board" className="min-h-11 after:bottom-0!"><ClipboardList />任务看板 ({items.length})</TabsTrigger>
+              <TabsTrigger value="knowledge" className="min-h-11 after:bottom-0!"><BookOpen />项目知识</TabsTrigger>
             </TabsList>
-            {tab === 'board' && !!queued && <span className="ms-auto shrink-0 text-xs text-muted-foreground tabular-nums">{queued} 排队</span>}
+            {tab === 'board' && !!queued && <span className="ms-auto hidden shrink-0 text-xs text-muted-foreground tabular-nums sm:inline">{queued} 排队</span>}
           </div>
           <TabsContent value="chat" className="min-h-0">
             <ChatDropZone conversationId={`group:${pid}`} className="flex h-full min-h-0 flex-col">
@@ -135,6 +146,9 @@ export default function GroupPage() {
             >
               {renderBoard}
             </QueryView>
+          </TabsContent>
+          <TabsContent value="knowledge" className="min-h-0 overflow-y-auto">
+            <KnowledgePanel pid={pid} />
           </TabsContent>
         </Tabs>
       </section>

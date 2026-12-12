@@ -1,13 +1,12 @@
 import { useState, type ReactNode } from 'react'
-import { useParams } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { BookOpen, ChevronDown, Compass, Gavel, Palette, Plus, ScrollText, ShieldCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
-import { EmptyState, PageHeader, Pill, QueryView, Section, Segmented, TimeAgo } from '@/components/common'
-import { useKnowledge, useProject, useReviewProposal, useWriteKnowledge } from '@/lib/queries'
+import { EmptyState, Pill, QueryView, Section, Segmented, TimeAgo } from '@/components/common'
+import { useKnowledge, useReviewProposal, useWriteKnowledge } from '@/lib/queries'
 import type { KnowledgeDoc, KnowledgeGroup, KnowledgeView, Proposal } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -24,24 +23,17 @@ const groups: { key: KnowledgeGroup; title: string; hint: string; icon: typeof B
 
 const sourceName: Record<Proposal['source'], string> = { pm: 'PM', design: '设计 bot', person: '你' }
 
-export default function KnowledgePage() {
-  const { pid } = useParams({ from: '/p/$pid/knowledge' })
-  const project = useProject(pid)
+export default function KnowledgePanel({ pid }: { pid: string }) {
   const knowledge = useKnowledge(pid)
   const [writing, setWriting] = useState(false)
   return (
-    <div className="min-h-svh pb-10">
-      <PageHeader
-        back
-        title="项目知识"
-        subtitle={project.data?.name}
-        actions={
-          <Button variant="ghost" size="touch" onClick={() => setWriting(true)}>
-            <Plus />
-            写一条
-          </Button>
-        }
-      />
+    <div className="pb-10">
+      <div className="mx-auto flex max-w-2xl justify-end px-3 pt-2 lg:px-6">
+        <Button variant="ghost" size="touch" onClick={() => setWriting(true)}>
+          <Plus />
+          写一条
+        </Button>
+      </div>
       <QueryView
         query={knowledge}
         isEmpty={(k) => !k || (k.docs.length === 0 && k.proposals.length === 0)}

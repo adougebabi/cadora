@@ -222,6 +222,8 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
             const expanded = compact || term || (expandedById[pid] ?? project === selected)
             const Chevron = expanded ? ChevronDown : ChevronRight
             const group = location.pathname === '/p/' + pid + '/group'
+            const task = location.pathname.startsWith('/p/' + pid + '/task/')
+            const inTeam = group || task || location.pathname === '/p/' + pid + '/knowledge'
             const navHint = (label: string, key: string) => project === selected ? hint(label, key) : {}
             return (
               <div className="rail-project" key={pid}>
@@ -236,19 +238,21 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
                     {pm ? <MemberAvatar bot={pm} size={24} /> : <BotAvatar role="pm" seed={7} shape="squircle" size={24} />}
                     {!compact && <span className="truncate">{pm?.name || 'PM'}</span>}
                   </Link>
-                  <Link className="rail-nav-row" to="/p/$pid/group" params={{ pid }} search={{}} activeOptions={{ exact: true }}
-                    data-selected={group && !board} {...navHint('群聊', '3')}>
-                    <MessageCircle />{!compact && '群聊'}
-                  </Link>
-                  <Link className="rail-nav-row" to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }}
-                    data-selected={group && board || location.pathname.startsWith('/p/' + pid + '/task/')} {...navHint('看板', '4')}>
-                    <Columns3 />{!compact && '看板'}
-                  </Link>
-                  <Link className="rail-nav-row" to="/p/$pid/knowledge" params={{ pid }} {...navHint('项目知识', '5')}>
-                    <BookOpen />{!compact && '项目知识'}
-                  </Link>
+                  {compact && <>
+                    <Link className="rail-nav-row" to="/p/$pid/group" params={{ pid }} search={{}} activeOptions={{ exact: true }}
+                      data-selected={group && !board} {...navHint('群聊', '3')}>
+                      <MessageCircle />
+                    </Link>
+                    <Link className="rail-nav-row" to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }}
+                      data-selected={group && board || task} {...navHint('看板', '4')}>
+                      <Columns3 />
+                    </Link>
+                    <Link className="rail-nav-row" to="/p/$pid/knowledge" params={{ pid }} {...navHint('项目知识', '5')}>
+                      <BookOpen />
+                    </Link>
+                  </>}
                   <Link className="rail-nav-row rail-team" to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }}
-                    {...navHint(name + ' · 项目组', '6')}>
+                    data-selected={!compact && inTeam} {...navHint(name + ' · 项目组', '6')}>
                     <span className="relative flex shrink-0">
                       {team.length ? <TeamAvatar team={team} size={24} /> : <Boxes className="size-6" />}
                       {compact && !!running && <span className="rail-running" aria-label="有任务运行中" />}
