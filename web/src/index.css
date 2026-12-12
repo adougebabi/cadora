@@ -5,6 +5,7 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
+    --default-transition-duration: var(--interaction-duration);
     --font-heading: var(--font-sans);
     --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
     --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
@@ -62,6 +63,7 @@
 }
 
 :root {
+    --interaction-duration: 150ms;
     --primary: oklch(0.205 0 0);
     --primary-foreground: oklch(0.985 0 0);
     --secondary: oklch(0.97 0 0);
@@ -178,12 +180,58 @@
     }
   html { background-color: var(--background); color-scheme: light; scrollbar-gutter: stable; }
   html.dark { color-scheme: dark; }
+  :where(button, a[href], summary, select, input:is([type=button], [type=submit], [type=reset], [type=checkbox], [type=radio]),
+    [role=button], [role=tab], [role=option], [role^=menuitem], [role=switch], [role=radio], [onclick], [data-clickable]) {
+    cursor: pointer;
+    transition-property: background-color, border-color, color, opacity, transform, translate, scale;
+    transition-duration: var(--interaction-duration);
+  }
   input, textarea, select { font-size: 16px; }
   @media (prefers-reduced-motion: reduce) {
     /* Remove movement, keep feedback: spinners, progress and status pulses still run (ui-spec M-06). */
     [data-slot='sheet-content'], [data-slot='dropdown-menu-content'] { translate: none !important; scale: none !important; }
     /* Dialogs are centred with translate, so only drop the zoom here. */
     [data-slot='dialog-content'] { scale: none !important; --tw-enter-scale: 1; --tw-exit-scale: 1; }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --interaction-duration: 0ms; }
+}
+/* Keep disabled controls available to pointer hover (U-38, C-09). */
+:is(button, [role=button], [role=tab], [role=option], [role^=menuitem]):is(:disabled, [aria-disabled=true], [data-disabled]) {
+  cursor: not-allowed;
+}
+/* Toolbars can override button height and padding independently of icon size. */
+[data-icon-only]:not([role=tab]) {
+  aspect-ratio: 1;
+  width: auto;
+  padding-inline: 0;
+}
+@media (hover: hover) {
+  :is([data-icon-only], [data-hover-icon]):hover {
+    --icon-hover: color-mix(in oklch, var(--foreground) 10%, var(--muted));
+    color: var(--foreground);
+  }
+  :is([data-icon-only], [data-hover-icon]):not([role=tab]):hover {
+    border-radius: 50%;
+    background-color: var(--icon-hover);
+  }
+  /* A tab can stretch across its column. Keep the highlight square behind the icon. */
+  [role=tab][data-hover-icon] {
+    position: relative;
+    isolation: isolate;
+  }
+  [role=tab][data-hover-icon]::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    height: 100%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    z-index: -1;
+    background-color: var(--icon-hover, transparent);
+    transition: background-color var(--interaction-duration);
   }
 }
 .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
@@ -197,7 +245,7 @@
 .board-btn {
   min-height: 44px;
   min-width: 44px;
-  transition: transform 80ms ease-out, background-color 120ms ease-out, color 120ms ease-out;
+  transition: transform var(--interaction-duration) ease-out, background-color var(--interaction-duration) ease-out, color var(--interaction-duration) ease-out;
 }
 .board-btn:active { transform: scale(0.97); background: var(--muted); }
 .board-handle { -webkit-touch-callout: none; }
