@@ -92,9 +92,12 @@ export function useSaveTaskLabels(projectId: string, taskId: string) {
   })
 }
 
-const runningCount = (tasks: Task[]) => laneTasks(tasks, 'doing').length
+const projectActivity = (tasks: Task[]) => ({
+  running: laneTasks(tasks, 'doing').length,
+  queued: tasks.filter(t => t.queueRank).sort((a, b) => a.queueRank! - b.queueRank!),
+})
 
-export function useRunningCounts(projectIds: string[]) {
+export function useProjectActivity(projectIds: string[]) {
   const qc = useQueryClient()
   const me = qc.getQueryData<Me>(['me'])
   const user = me?.user ?? ''
@@ -108,22 +111,32 @@ export function useRunningCounts(projectIds: string[]) {
   const overview = useContext(OverviewContext)
   const current = overview?.projectId
   const tasks = overview?.query.data?.data.tasks
-  const count = useMemo(() => tasks && runningCount(tasks), [tasks])
+  const activity = useMemo(() => tasks && projectActivity(tasks), [tasks])
   const others = projectIds.filter(id => id !== current)
   const results = useQueries({
-    queries: others.map(id => ({ ...taskQuery(id), select: runningCount })),
+    queries: others.map(id => ({ ...taskQuery(id), select: projectActivity })),
   })
   const liveEntries: [string, number][] = []
-  const counts = new Map<string, number | undefined>()
+  const projects = new Map<string, { running: number; queued?: Task[] } | undefined>()
   for (let i = 0; i < others.length; i++) {
     const id = others[i]
     const live = results[i].data
-    if (live !== undefined) liveEntries.push([id, live])
-    counts.set(id, live ?? cached?.[id])
+    if (live !== undefined) {
+      liveEntries.push([id, live.running])
+      projects.set(id, live)
+    } else {
+      const count = cached?.[id]
+      projects.set(id, count !== undefined ? { running: count } : undefined)
+    }
   }
   if (current) {
-    if (count !== undefined) liveEntries.push([current, count])
-    counts.set(current, count ?? cached?.[current])
+    if (activity !== undefined) {
+      liveEntries.push([current, activity.running])
+      projects.set(current, activity)
+    } else {
+      const count = cached?.[current]
+      projects.set(current, count !== undefined ? { running: count } : undefined)
+    }
   }
   const liveKey = JSON.stringify(liveEntries)
   useEffect(() => {
@@ -131,7 +144,7 @@ export function useRunningCounts(projectIds: string[]) {
     if (!currentScope || liveKey === '[]') return
     writeSidebarRunningCounts(currentScope, Object.fromEntries(JSON.parse(liveKey) as [string, number][]))
   }, [qc, user, appVersion, mode, liveKey])
-  return counts
+  return projects
 }
 
 export const useTask = (id: string) => useQuery({ queryKey: ['task', id], queryFn: () => api.task(id) })

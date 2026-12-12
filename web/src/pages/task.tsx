@@ -1,3 +1,4 @@
+import { InlineMarkdown } from '@/components/chat/markdown'
 import { ResetButton } from '@/components/engine-limit'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -19,7 +20,7 @@ import { CodeDesignCard, isCodeDesign } from '@/components/design/card'
 import { TaskLabels } from '@/components/task/labels'
 import { ScreenshotThumb } from '@/components/task/screens'
 import { useBots, useProject, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useReassignTask, useTaskAction, useTasks, useVerification } from '@/lib/queries'
-import { SUBTASK_GROUPS, subtaskGroup, subtasksByParent } from '@/lib/queue'
+import { queueLabel, queueReason, SUBTASK_GROUPS, subtaskGroup, subtasksByParent } from '@/lib/queue'
 import { api, isMock } from '@/lib/backend'
 import type { CheckResult, Run, Task } from '@/lib/types'
 import type { Tone } from '@/lib/status'
@@ -183,6 +184,8 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   const attempt = task.execution?.attempt || history.length
   const chip = 'inline-flex max-w-full items-center gap-1.5 rounded-md border bg-muted/40 px-2 py-1'
   const projectTasks = useTasks(pid)
+  const queued = projectTasks.data?.find(x => x.id === task.id) ?? task
+  const reason = queueReason(queued)
   const subtasks = projectTasks.data ? (subtasksByParent(projectTasks.data).get(task.id) ?? []) : []
   const parent = task.parentId ? projectTasks.data?.find((x) => x.id === task.parentId) : undefined
   const hasCompare = isMock && (task.state === 'awaiting_merge' || task.state === 'done' || task.state === 'integrating')
@@ -237,16 +240,16 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
             <span className="min-w-0 [overflow-wrap:anywhere]">{task.parkedReason}</span>
           </p>
         )}
-        {task.quotaTarget && <ResetButton {...task.quotaTarget} />}
-        {task.waiting && (
+        {queued.quotaTarget && <ResetButton {...queued.quotaTarget} />}
+        {reason && (
           <div role="status" className="flex items-start gap-2 rounded-lg border bg-muted px-3 py-2.5 text-[13px] leading-relaxed">
             <Clock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
             <div className="min-w-0 flex-1 space-y-0.5">
               <div className="font-medium text-foreground">
-                {task.waiting === '马上开始' ? t('task.waitingQueue') : t('task.waitingReason')}
+                {queueLabel(queued) || (reason === '马上开始' ? t('task.waitingQueue') : t('task.waitingReason'))}
               </div>
               <p className="text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
-                <WaitingText text={task.waiting} pid={pid} />
+                <WaitingText text={reason} pid={pid} />
               </p>
             </div>
           </div>
@@ -303,7 +306,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
                 {verification.data.screenshots.filter((s) => s.artifactId).map((s) => (
                   <a key={s.artifactId} href={api.artifactUrl(s.artifactId!)} target="_blank" rel="noreferrer" className="space-y-1.5">
                     <img src={api.artifactUrl(s.artifactId!)} alt={`${s.name} · ${s.viewport}px`} loading="lazy" className={s.viewport > 600 ? 'aspect-video w-full rounded-lg border bg-muted object-cover object-left-top' : 'aspect-[9/16] w-full rounded-lg border bg-muted object-cover object-top'} />
-                    <span className="block text-center text-xs text-muted-foreground">{s.name} · {s.viewport}px</span>
+                    <span className="block text-center text-xs text-primary underline underline-offset-2">{s.name} · {s.viewport}px</span>
                   </a>
                 ))}
               </div>
@@ -318,7 +321,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
                     {[{ id: x.proto, label: t('task.prototype') }, { id: x.impl!, label: t('task.implementation') }].map((s) => (
                       <a key={s.id} href={api.artifactUrl(s.id)} target="_blank" rel="noreferrer" className="space-y-1.5">
                         <img src={api.artifactUrl(s.id)} alt={`${s.label} · ${x.viewport}px`} loading="lazy" className={x.viewport > 600 ? 'aspect-video w-full rounded-lg border bg-muted object-cover object-left-top' : 'aspect-[9/16] w-full rounded-lg border bg-muted object-cover object-top'} />
-                        <span className="block text-center text-xs text-muted-foreground">{s.label} · {x.viewport}px</span>
+                        <span className="block text-center text-xs text-primary underline underline-offset-2">{s.label} · {x.viewport}px</span>
                       </a>
                     ))}
                   </div>
@@ -478,9 +481,9 @@ function DesignSection({ task, pid }: { task: DetailTask; pid: string }) {
     )
   return (
     <DetailCard title="设计方案 & 判断依据" english="Design & Logic">
-      <div className="space-y-2 rounded-md bg-info/10 p-3 leading-relaxed whitespace-pre-wrap">
-        <p>{task.designReason || task.summary || task.brief || '—'}</p>
-        {task.designReason && task.summary && task.summary !== task.designReason && <p>{task.summary}</p>}
+      <div className="space-y-2 rounded-md border border-info/35 bg-info/10 p-3 leading-relaxed">
+        <p><InlineMarkdown text={task.designReason || task.summary || task.brief || '—'} /></p>
+        {task.designReason && task.summary && task.summary !== task.designReason && <p><InlineMarkdown text={task.summary} /></p>}
       </div>
       <div className="flex flex-wrap gap-x-5 gap-y-1 border-t pt-3 text-[13px] text-muted-foreground">
         <span>涉及组件　{task.components?.join('、') || '—'}</span>

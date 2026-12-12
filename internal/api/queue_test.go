@@ -188,6 +188,22 @@ func TestTaskWaitingReasonsOverHTTP(t *testing.T) {
 	if run, err := st.NextRun(sp); err != nil || run == nil || run.TaskID != t1.ID {
 		t.Fatalf("start t1: %v %+v", err, run)
 	}
+	// T-100: the project task list and detail expose the same dispatch rank.
+	status, _, tasks := c.do("GET", "/api/v1/projects/demo/tasks", "")
+	if status != 200 || len(tasks) != 4 {
+		t.Fatalf("tasks: %d %v", status, tasks)
+	}
+	for _, row := range tasks {
+		item := row.(map[string]any)
+		id := item["id"].(string)
+		_, detail, _ := c.do("GET", "/api/v1/tasks/"+id, "")
+		if item["queueRank"] != detail["queueRank"] || item["waiting"] != detail["waiting"] {
+			t.Fatalf("%s queue differs: list %v, detail %v", id, item, detail)
+		}
+		if (id == t1.ID) != (item["queueRank"] == nil) {
+			t.Fatalf("%s unexpected rank: %v", id, item["queueRank"])
+		}
+	}
 	// C1: overlap
 	if w := detailWaiting(t2.ID); !strings.Contains(w, "改动范围重叠") || !strings.Contains(w, t1.ID) {
 		t.Fatalf("C1 HTTP detail waiting = %q", w)

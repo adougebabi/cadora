@@ -1,10 +1,10 @@
 import { EngineLimit } from '@/components/engine-limit'
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { toast } from 'sonner'
 import { Link } from '@tanstack/react-router'
-import { Check, Copy, Cpu, MemoryStick, Plus, Trash2 } from 'lucide-react'
+import { Check, Copy, Cpu, Loader2, MemoryStick, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CopyCommand, EmptyState, ListSkeleton, PageHeader, Pill, QueryView, Section, StatusDot, TimeAgo, useTimeAgo } from '@/components/common'
 import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useSpaces } from '@/lib/queries'
@@ -16,6 +16,16 @@ import { cn, formatBytes } from '@/lib/utils'
 export default function SpacesPage() {
   const { t } = useTranslation()
   const spaces = useSpaces()
+  const focusedSpace = useRef<{ id: string; index: number } | null>(null)
+  useLayoutEffect(() => {
+    const previous = focusedSpace.current
+    if (!previous || !spaces.data || spaces.data.some(s => s.id === previous.id)) return
+    focusedSpace.current = null
+    if (document.activeElement !== document.body) return
+    const buttons = document.querySelectorAll<HTMLButtonElement>('[data-remove-space]')
+    const next = buttons[Math.min(previous.index, buttons.length - 1)] ?? document.getElementById('join-space')
+    next?.focus({ preventScroll: true })
+  }, [spaces.data])
   return (
     <div className="min-h-svh">
       <PageHeader title={t('spaces.title')} subtitle={t('spaces.subtitle')} />
@@ -28,8 +38,8 @@ export default function SpacesPage() {
           {(list) => (
             <>
               <ul className="space-y-3">
-                {list.map((s) => (
-                  <li key={s.id}>
+                {list.map((s, index) => (
+                  <li key={s.id} onFocusCapture={() => { focusedSpace.current = { id: s.id, index } }}>
                     <SpaceCard space={s} />
                   </li>
                 ))}
@@ -136,7 +146,7 @@ function SpaceCard({ space }: { space: Space }) {
   )
 }
 
-/** One row per slot: the task it runs and when it last did something, or free. */
+/** Show running tasks individually and summarize remaining capacity. */
 function SlotList({ space }: { space: Space }) {
   const { t } = useTranslation()
   const ago = useTimeAgo()
@@ -159,11 +169,11 @@ function SlotList({ space }: { space: Space }) {
           </Link>
         </li>
       ))}
-      {Array.from({ length: free }, (_, i) => (
-        <li key={`free-${i}`} className="flex min-h-11 items-center rounded-lg border border-dashed px-3 text-[13px] text-muted-foreground">
-          {t('spaces.slotFree')}
+      {free > 0 && (
+        <li className="flex min-h-11 items-center rounded-lg border border-dashed px-3 text-[13px] text-muted-foreground tabular-nums">
+          {free === 1 ? t('spaces.slotFree') : t('spaces.slotsFree', { count: free })}
         </li>
-      ))}
+      )}
     </ul>
   )
 }
@@ -245,22 +255,35 @@ function SlotsEditor({ space }: { space: Space }) {
 function RemoveSpace({ space }: { space: Space }) {
   const { t } = useTranslation()
   const remove = useDeleteSpace()
-  const [confirming, setConfirming] = useState(false)
+  const [step, setStep] = useState<'idle' | 'confirming' | 'cancelled'>('idle')
   return (
-    <div className="border-t px-3 py-2">
-      {!confirming ? (
-        <Button variant="ghost" size="touch" className="text-muted-foreground" onClick={() => setConfirming(true)}>
-          <Trash2 />
+    <div className="mx-3 mt-3 border-t py-4">
+      {step !== 'confirming' ? (
+        <Button data-remove-space autoFocus={step === 'cancelled'} variant="destructive" size="touch" onClick={() => setStep('confirming')}>
+          <Trash2 data-icon="inline-start" />
           {t('spaces.remove')}
         </Button>
       ) : (
-        <div className="space-y-2 py-1">
-          <p className="text-xs text-muted-foreground">{t('spaces.removeHint')}</p>
-          <div className="flex gap-2">
+        <div
+          role="group"
+          aria-labelledby={`remove-title-${space.id}`}
+          aria-describedby={`remove-hint-${space.id}`}
+          className="space-y-2 rounded-xl border border-[color-mix(in_oklab,var(--destructive)_35%,var(--border))] bg-card p-4"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && !remove.isPending) setStep('cancelled')
+          }}
+        >
+          <p id={`remove-title-${space.id}`} className="font-medium [overflow-wrap:anywhere]">{t('spaces.removeTitle', { name: space.name })}</p>
+          <p id={`remove-hint-${space.id}`} className="text-[13px] leading-relaxed text-muted-foreground">{t('spaces.removeHint')}</p>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button autoFocus variant="ghost" size="touch" disabled={remove.isPending} onClick={() => setStep('cancelled')}>
+              {t('spaces.keep')}
+            </Button>
             <Button
               variant="destructive"
               size="touch"
               disabled={remove.isPending}
+              aria-busy={remove.isPending}
               onClick={() =>
                 remove.mutate(space.id, {
                   onSuccess: () => toast.success(t('spaces.removed', { name: space.name })),
@@ -268,10 +291,8 @@ function RemoveSpace({ space }: { space: Space }) {
                 })
               }
             >
+              {remove.isPending ? <Loader2 className="animate-spin" /> : <Trash2 data-icon="inline-start" />}
               {t('spaces.removeConfirm')}
-            </Button>
-            <Button variant="ghost" size="touch" onClick={() => setConfirming(false)}>
-              {t('spaces.keep')}
             </Button>
           </div>
         </div>
@@ -288,8 +309,8 @@ function JoinCommand() {
   return (
     <div className="space-y-3 rounded-xl border bg-card p-4 text-left">
       {!cmd ? (
-        <Button size="touch" className="w-full" disabled={invite.isPending} onClick={() => invite.mutate()}>
-          <Plus />
+        <Button id="join-space" variant="outline" size="touch" disabled={invite.isPending} aria-busy={invite.isPending} onClick={() => invite.mutate()}>
+          {invite.isPending ? <Loader2 className="animate-spin" /> : <Plus data-icon="inline-start" />}
           {t('spaces.makeInvite')}
         </Button>
       ) : (

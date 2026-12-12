@@ -59,3 +59,5 @@ const runClassCol = `CASE
 		WHEN r.kind='verify' THEN 1
 		WHEN r.kind IN ('dev','design') AND t.last_report<>'' THEN 2
 		ELSE 3 END`
+
+const dispatchOrder = runClassCol + `, t.queue_pos, r.created, r.id`

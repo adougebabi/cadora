@@ -18,6 +18,18 @@ export const BOARD_LANES: readonly BoardLane[] = [
   { key: 'done', states: ['done'], sortable: false },
 ] as const
 
+export function queueLabel(task: Task) {
+  return task.queueRank ? `队列第 ${task.queueRank} 位` : ''
+}
+
+export function queueReason(task: Task) {
+  return task.waiting || (task.queueRank ? '等待槽位空出' : '')
+}
+
+export function queueText(task: Task) {
+  return [queueLabel(task), queueReason(task)].filter(Boolean).join('，')
+}
+
 export function isOpenTask(task: Pick<Task, 'state'>): boolean {
   return task.state !== 'done' && task.state !== 'canceled'
 }
@@ -163,13 +175,14 @@ export function computeDropSlotIndex(centers: readonly number[], y: number): num
   return next < 0 ? centers.length - 1 : next
 }
 
-/** Syncs authoritative queuePos values returned by POST /api/v1/tasks/{id}/move onto cached tasks. */
+/** A move can change the wait reason even when a task keeps its board position. */
 export function mergeQueuePositions(tasks: readonly Task[], queue: readonly QueueEntry[]): Task[] {
-  const posById = new Map<string, number>()
-  for (const entry of queue) posById.set(entry.id, entry.queuePos)
-  return tasks.map((t) => {
-    const pos = posById.get(t.id)
-    if (pos === undefined || t.queuePos === pos) return t
-    return { ...t, queuePos: pos }
+  const entries = new Map(queue.map(entry => [entry.id, entry]))
+  return tasks.map(t => {
+    const entry = entries.get(t.id)
+    if (!entry) return t
+    const { queuePos, queueRank, waiting } = entry
+    if (t.queuePos === queuePos && t.queueRank === queueRank && t.waiting === waiting) return t
+    return { ...t, queuePos, queueRank, waiting }
   })
 }

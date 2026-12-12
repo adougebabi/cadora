@@ -214,7 +214,7 @@ function DesignModeField({ projectId, value, onChange }: { projectId: string; va
               key={opt.value}
               className={cn(
                 'flex min-h-11 items-start gap-3 rounded-lg px-3 py-2.5 transition-colors has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50',
-                active ? 'bg-muted' : 'hover:bg-accent/60',
+                active ? 'bg-muted ring-1 ring-primary/40 ring-inset' : 'hover:bg-accent/60',
               )}
             >
               <RadioGroupItem value={opt.value} className="mt-1" />
