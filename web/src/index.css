@@ -181,7 +181,9 @@
   input, textarea, select { font-size: 16px; }
   @media (prefers-reduced-motion: reduce) {
     /* Remove movement, keep feedback: spinners, progress and status pulses still run (ui-spec M-06). */
-    [data-slot='sheet-content'], [data-slot='dialog-content'], [data-slot='dropdown-menu-content'] { translate: none !important; scale: none !important; }
+    [data-slot='sheet-content'], [data-slot='dropdown-menu-content'] { translate: none !important; scale: none !important; }
+    /* Dialogs are centred with translate, so only drop the zoom here. */
+    [data-slot='dialog-content'] { scale: none !important; --tw-enter-scale: 1; --tw-exit-scale: 1; }
     .bot-avatar .avatar-face, .bot-avatar .avatar-body { animation: none !important; }
     .bot-avatar.mood-working .avatar-ring { animation-duration: 4s; }
   }

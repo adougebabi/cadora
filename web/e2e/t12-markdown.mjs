@@ -40,7 +40,7 @@ for (const [w, h, scheme] of [[375, 812, 'light'], [1280, 820, 'dark']]) {
   await page.waitForTimeout(1200)
 
   // Send the sample straight to a bot: the user bubble renders it, the bot streams a Markdown reply.
-  await page.getByRole('button', { name: '@ 某个 bot' }).click()
+  await page.getByRole('button', { name: '提及其他成员' }).click()
   await page.getByRole('list', { name: '选择要 @ 的 bot' }).getByRole('button').first().click()
   await page.getByRole('textbox').fill(sample)
   await page.getByRole('button', { name: '发送' }).click()
