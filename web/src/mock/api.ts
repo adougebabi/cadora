@@ -197,14 +197,20 @@ export const api = {
     for (const k of Object.values(db.knowledge)) {
       const p = k.proposals.find((x) => x.id === id)
       if (!p) continue
+      p.reviewed = Date.now()
+      p.reviewer = '你'
       p.state = verdict === 'approve' ? 'approved' : 'rejected'
       if (verdict === 'approve') {
         const name = p.path.replace(/^\.cadora\//, '').replace(/\.md$/, '')
         const group = name.startsWith('rules/') ? 'rule' : name.startsWith('design/') ? 'design' : name.startsWith('decisions/') ? 'decision' : name === 'direction' ? 'direction' : 'spec'
-        const title = p.content.match(/^#\s+(.+)$/m)?.[1] ?? name
+        const title = p.content.match(/^#\s+(.+)$/m)?.[1] ?? p.title
         const body = p.content.replace(/^#\s+.+\n+/, '').trim()
+        const previous = k.docs.find(d => d.path === p.path)
+        k.at = p.reviewed
+        k.sha = Math.random().toString(16).slice(2)
         k.docs = k.docs.filter((d) => d.path !== p.path)
-        k.docs.push({ id: name.replace(/^rules\//, 'rule/').replace(/^specs\//, 'spec/').replace(/^decisions\//, 'decision/'), group, title, path: p.path, status: 'current', paths: [], summary: body.slice(0, 40), body })
+        k.docs.unshift({ ...previous, updated: k.at, author: p.reviewer, commit: k.sha, taskId: p.taskId ?? previous?.taskId,
+          category: p.category ?? previous?.category, section: p.section ?? previous?.section, id: previous?.id ?? name.replace(/^rules\//, 'rule/').replace(/^specs\//, 'spec/').replace(/^decisions\//, 'decision/'), group: previous?.group ?? (p.category === 'ops' ? 'spec' : group), title, path: p.path, status: 'current', paths: previous?.paths ?? [], summary: toPlainText(body).slice(0, 40), body })
         addEvent(p.projectId, `你批准了知识提案 ${p.id}，已提交到仓库`)
       }
       db.inbox = db.inbox.filter((i) => i.proposalId !== id)
