@@ -494,6 +494,7 @@ export const api = {
     db.inbox = db.inbox.filter(i => i.id !== `quota:${id}:${engine}`)
     for (const r of db.runs.filter(r => r.spaceId === id && r.engine === engine && r.state === 'suspended')) {
       r.state = 'failed'
+      r.summary = '已手动取消额度限制'
       const bot = db.bots.find(b => b.id === r.botId)
       if (bot?.status === 'stuck') Object.assign(bot, { status: 'idle', activity: '' })
       Object.assign(db.tasks.find(t => t.id === r.taskId)!, { state: 'ready', parkedReason: '', quotaTarget: undefined })

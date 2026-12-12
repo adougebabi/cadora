@@ -257,6 +257,9 @@ func TestQuotaResetCard(t *testing.T) {
 	if err := s.ResetQuota(sp, name, "alice", 0); err != nil {
 		t.Fatal(err)
 	}
+	if history, err := s.Runs(first); err != nil || len(history) < 2 || history[1].Summary != "已手动取消额度限制" {
+		t.Fatal(history, err)
+	}
 	if err := s.ResetQuota(sp, name, "alice", 0); err == nil {
 		t.Fatal("duplicate reset")
 	}
