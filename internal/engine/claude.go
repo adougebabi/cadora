@@ -81,7 +81,9 @@ type claudeParser struct {
 type claudeLine struct {
 	Type    string `json:"type"`
 	Subtype string `json:"subtype"`
+	Model   string `json:"model"`
 	Message struct {
+		Model   string `json:"model"`
 		Content []struct {
 			Type  string          `json:"type"`
 			Text  string          `json:"text"`
@@ -121,7 +123,14 @@ func (p *claudeParser) line(raw string) {
 		return
 	}
 	switch l.Type {
+	case "system":
+		if l.Model != "" {
+			p.res.Usage.Model = l.Model
+		}
 	case "assistant":
+		if l.Message.Model != "" {
+			p.res.Usage.Model = l.Message.Model
+		}
 		for _, c := range l.Message.Content {
 			switch c.Type {
 			case "text":

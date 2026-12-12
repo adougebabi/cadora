@@ -68,6 +68,8 @@ type TokenUsage struct {
 	OutputTokens     int64 `json:"outputTokens"`
 	CachedTokens     int64 `json:"cachedTokens,omitempty"`
 	CacheWriteTokens int64 `json:"cacheWriteTokens,omitempty"`
+	// Model is the model name reported by the engine or provider, when known.
+	Model string `json:"model,omitempty"`
 	// Known: the engine reported token counts for this run. False means unknown, not zero.
 	Known bool `json:"usageKnown,omitempty"`
 }

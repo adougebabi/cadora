@@ -128,3 +128,47 @@ func TestCustomExamples(t *testing.T) {
 		}
 	}
 }
+
+func TestCustomClaudeFormatParsesStreamAndKeepsWrapperLogs(t *testing.T) {
+	work := filepath.Join(t.TempDir(), "work")
+	if err := os.Mkdir(work, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := strings.Join([]string{
+		`echo "cage: starting sandbox"`,
+		`echo '{"type":"system","subtype":"init","model":"claude-sonnet-5-5"}'`,
+		`echo '{"type":"assistant","message":{"content":[{"type":"text","text":"开始修改"}]}}'`,
+		`echo '{"type":"result","is_error":false,"result":"已修复","total_cost_usd":0.12,"session_id":"s-1","usage":{"input_tokens":100,"output_tokens":20,"cache_read_input_tokens":300,"cache_creation_input_tokens":50}}'`,
+	}, "; ")
+	d := CustomDef{Key: "cage-claude", Binary: "sh", Command: script, Format: "claude"}
+	if err := d.Check(); err != nil {
+		t.Fatalf("Check failed: %v", err)
+	}
+	bad := CustomDef{Key: "bad", Binary: "sh", Command: "echo ok", Format: "unknown"}
+	if err := bad.Check(); err == nil {
+		t.Fatal("expected Check to reject unknown format")
+	}
+
+	events := make(chan Event, 32)
+	res, err := (Custom{Def: d}).Run(context.Background(), Invocation{Dir: work}, events)
+	close(events)
+	if err != nil {
+		t.Fatalf("Run error: %v", err)
+	}
+	if !res.OK || res.Summary != "已修复" || res.SessionID != "s-1" {
+		t.Fatalf("unexpected result: %+v", res)
+	}
+	u := res.Usage
+	if u.Model != "claude-sonnet-5-5" || u.InputTokens != 450 || u.OutputTokens != 20 || u.CachedTokens != 300 || u.CacheWriteTokens != 50 || u.CostUSD != 0.12 || !u.Known {
+		t.Fatalf("unexpected usage: %+v", u)
+	}
+	var logs []string
+	for ev := range events {
+		if ev.Kind == "log" {
+			logs = append(logs, ev.Text)
+		}
+	}
+	if len(logs) != 2 || logs[0] != "cage: starting sandbox" || logs[1] != "开始修改" {
+		t.Fatalf("unexpected logs: %v", logs)
+	}
+}
