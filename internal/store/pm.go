@@ -15,14 +15,16 @@ import (
 // UpdateMessage replaces the kind-specific fields of a message (PM's live progress line).
 func (s *Store) UpdateMessage(id string, body map[string]any) error {
 	return s.write([]string{TopicMessages}, func(tx *sql.Tx) error {
-		res, err := tx.Exec("UPDATE messages SET body=? WHERE id=?", encodeJSON(body), id)
-		if err != nil {
+		var author, kind string
+		if err := tx.QueryRow("SELECT author, kind FROM messages WHERE id=?", id).Scan(&author, &kind); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return notFound("message", id)
+			}
 			return err
 		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			return notFound("message", id)
-		}
-		return nil
+		formatPMBody(author, kind, body)
+		_, err := tx.Exec("UPDATE messages SET body=? WHERE id=?", encodeJSON(body), id)
+		return err
 	})
 }
 

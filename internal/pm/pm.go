@@ -132,7 +132,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		// so a reloaded chat never shows PM thinking or writing forever.
 		if !finished {
 			a.Store.UpdateMessage(progress.ID, progressBody(len(steps), true, "这次没处理完"))
-			w.finish("这次没处理完，你可以再说一次。")
+			w.finish("这次没处理完，你可以再说一次。", "")
 		}
 	}()
 
@@ -142,13 +142,13 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	}
 	tools := toolset(a.Store, projectID, j.message.ID)
 	tools.conv = j.conversation
-	var reply string
+	var reply, replyDetail string
 	var did []string
 	for i := 0; i < MaxSteps; i++ {
 		w.round()
 		res, err := a.Provider.Chat(ctx, provider.Request{Messages: msgs, Tools: tools.defs(), OnDelta: w.write})
 		if err != nil {
-			reply = failureText(err)
+			reply, replyDetail = failureText(err)
 			break
 		}
 		a.recordUsage(projectID, res)
@@ -179,7 +179,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	finished = true
 	a.Store.UpdateMessage(progress.ID, progressBody(len(steps), true, summary))
 	// The final text replaces whatever was streamed: what a reconnecting client loads is the whole answer.
-	if err := w.finish(reply); err != nil {
+	if err := w.finish(reply, replyDetail); err != nil {
 		return err
 	}
 	if len(did) > 0 {
@@ -247,8 +247,12 @@ func (w *replyWriter) discard() {
 }
 
 // finish stores the final reply, in the streamed message when there is one, and closes it.
-func (w *replyWriter) finish(reply string) error {
-	body := map[string]any{"text": reply}
+func (w *replyWriter) finish(reply, detail string) error {
+	text, folded := store.FormatPMText(reply, detail)
+	body := map[string]any{"text": text}
+	if folded != "" {
+		body["detail"] = folded
+	}
 	if w.msgID == "" {
 		m, err := w.store.PostMessage(w.conv, "pm", "text", body)
 		if err == nil {
@@ -290,15 +294,16 @@ func progressBody(active int, done bool, summary string) map[string]any {
 	return b
 }
 
-func failureText(err error) string {
+func failureText(err error) (text, detail string) {
+	detail = strings.TrimSpace(err.Error())
 	var he *provider.HTTPError
 	if errors.As(err, &he) && he.Status == 429 {
-		return "PM 用的模型现在被限流或额度用完了，过一会儿再说一次；也可以在设置里换一个模型来源。"
+		return "我这边的模型现在被限流或额度用完了，过一会儿再试，也可以去设置里换个模型来源。", detail
 	}
 	if errors.As(err, &he) && (he.Status == 401 || he.Status == 403) {
-		return "PM 用的模型拒绝了请求（密钥不对或没有权限），请检查设置里的模型来源。"
+		return "我这边的模型鉴权没通过，你去设置里检查一下密钥和模型来源。", detail
 	}
-	return "PM 这次没连上模型（" + truncate(err.Error(), 80) + "），稍后再试。"
+	return "我刚才没连上模型，稍后再试一次吧。", detail
 }
 
 func (a *Agent) pmBot(projectID string) *model.Bot {
@@ -340,7 +345,7 @@ func (a *Agent) noteToBot(projectID, conv, botID, text string) error {
 	if err := a.Store.AddTaskNote(target.ID, text); err != nil {
 		return err
 	}
-	_, err = a.Store.PostMessage(conv, "pm", "event", map[string]any{"text": fmt.Sprintf("收到，我把这条作为 %s 的补充说明交给 @%s，下次运行生效", target.ID, b.Name), "taskId": target.ID, "to": botID})
+	_, err = a.Store.PostMessage(conv, "pm", "event", map[string]any{"text": fmt.Sprintf("我把这条作为 %s 的补充说明交给 @%s 了，下次运行就会带上", target.ID, b.Name), "taskId": target.ID, "to": botID})
 	return err
 }
 

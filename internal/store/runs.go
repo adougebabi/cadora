@@ -1753,6 +1753,10 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			case r.NoBranch:
 				return f.backToDev(summary, "precheck")
 			case r.Merged:
+				var prevParentKind, prevParentState string
+				if t.ParentID != "" {
+					tx.QueryRow("SELECT kind, state FROM tasks WHERE id=?", t.ParentID).Scan(&prevParentKind, &prevParentState)
+				}
 				markKnowledgeStale(tx, t.ProjectID)
 				rememberHead(tx, t.ProjectID, r.MergeSHA) // the flow's own push, not one from outside
 				endRepair(tx, taskID)
@@ -1772,7 +1776,11 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				if err := f.say("pm", line); err != nil {
 					return err
 				}
-				_, err := insertMessage(tx, now, "pm:"+t.ProjectID, "pm", "text", map[string]any{"taskId": taskID, "text": fmt.Sprintf("%s %s 已合并，这件事完成了。", taskID, t.Title)})
+				batchPosted, err := announceBatchMerged(tx, now, t, prevParentKind, prevParentState)
+				if err != nil || batchPosted {
+					return err
+				}
+				_, err = insertMessage(tx, now, "pm:"+t.ProjectID, "pm", "text", map[string]any{"taskId": taskID, "text": fmt.Sprintf("我把 %s「%s」合并完了。", taskID, t.Title)})
 				return err
 			case r.Conflict:
 				return f.mergeConflict(r.ConflictFiles)
@@ -1999,7 +2007,7 @@ func shortSHA(sha string) string {
 // requeued (up to MaxAttempts), engine accounts whose reset time passed become usable, and runs suspended
 // on quota go back to the queue. Every state therefore has an automatic way out (design §3.3).
 func (s *Store) Sweep() error {
-	return s.write([]string{TopicSpaces, TopicTasks, TopicMessages, TopicBots, TopicInbox}, func(tx *sql.Tx) error {
+	err := s.write([]string{TopicSpaces, TopicTasks, TopicMessages, TopicBots, TopicInbox}, func(tx *sql.Tx) error {
 		now := s.now()
 		if _, err := tx.Exec("UPDATE spaces SET state='offline' WHERE state='online' AND last_seen < ?", now-SpaceOfflineAfter.Milliseconds()); err != nil {
 			return err
@@ -2107,6 +2115,10 @@ func (s *Store) Sweep() error {
 		}
 		return resumeQuota(tx, now, "", "")
 	})
+	if err != nil {
+		return err
+	}
+	return s.ReportQueueProgress()
 }
 
 // RunSpecOf returns the spec a run was started with (for the run detail view).
