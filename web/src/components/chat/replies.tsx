@@ -101,9 +101,11 @@ export function AcceptanceCard({ m, report, onTaskClick }: ReplyProps & { report
   const checklist = (
     <ul className="space-y-1 text-[13px] leading-relaxed">
       {criteria.map(c => (
-        <li key={c.id} className="flex gap-1.5">
-          <SquareCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
-          <span className="[overflow-wrap:anywhere]">{c.id}: {c.text} — 通过</span>
+        <li key={c.id}>
+          <button type="button" onClick={() => onTaskClick?.(m.taskId)} className="flex w-full gap-1.5 rounded-md px-1.5 py-1 text-start hover:bg-sidebar-accent/60">
+            <SquareCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
+            <span className="[overflow-wrap:anywhere]">{c.id}: {c.text} — 通过</span>
+          </button>
         </li>
       ))}
     </ul>

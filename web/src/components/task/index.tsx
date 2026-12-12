@@ -151,7 +151,7 @@ export function TaskRow({ task, bot, subtasks, className }: { task: Task; bot?: 
       to="/p/$pid/task/$tid"
       params={{ pid: task.projectId, tid: task.id }}
       className={cn(
-        'block rounded-xl border bg-card p-3 transition-colors outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent',
+        'task-card block rounded-xl border bg-card p-3 transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent',
         className,
       )}
     >
@@ -1186,6 +1186,7 @@ function BoardCard({
   const action = useTaskAction()
   const blocked = task.state === 'parked'
   const run = laneKey === 'doing' ? task.execution : undefined
+  const taskLink = useRef<HTMLAnchorElement>(null)
   const checked = task.criteria.filter(c => c.status)
   const push = getTaskPushInfo(task)
   const detailText = run ? task.id + ' · ' + run.trace.split('\n')[0] : bot ? `PM Bot → ${botLabel(bot)}` : task.summary
@@ -1194,9 +1195,16 @@ function BoardCard({
     <li
       data-task-id={task.id}
       data-lane={laneKey}
+      onClick={event => {
+        // Keep text selectable and leave nested controls and portal clicks alone.
+        const target = event.target
+        if (!(target instanceof Element) || !event.currentTarget.contains(target)) return
+        if (target.closest('button, a, [role="button"]') || window.getSelection()?.toString()) return
+        taskLink.current?.click()
+      }}
       data-sortable={sortable ? 'true' : 'false'}
       className={cn(
-        'relative isolate grid min-w-0 grid-cols-1 gap-2 rounded-md border bg-card p-2.5',
+        'task-card relative isolate grid min-w-0 cursor-pointer grid-cols-1 gap-2 rounded-md border bg-card p-2.5 transition-colors',
         blocked && 'border-warning/80 bg-warning/10',
         run && 'border-info/80 bg-info/10',
         isMoving && 'board-moving',
@@ -1230,6 +1238,7 @@ function BoardCard({
         <h4 className="min-w-0 flex-1 text-sm leading-[1.4] font-semibold text-balance [overflow-wrap:anywhere]">
           <Link
             to="/p/$pid/task/$tid"
+            ref={taskLink}
             params={{ pid: task.projectId, tid: task.id }}
             className="rounded-sm text-foreground outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >

@@ -266,7 +266,7 @@
 .board-btn {
   min-height: 44px;
   min-width: 44px;
-  transition: transform var(--interaction-duration) ease-out, background-color var(--interaction-duration) ease-out, color var(--interaction-duration) ease-out;
+  transition: opacity var(--interaction-duration) ease-out, transform var(--interaction-duration) ease-out, background-color var(--interaction-duration) ease-out, color var(--interaction-duration) ease-out;
 }
 .board-btn:active { transform: scale(0.97); background: var(--muted); }
 .board-handle { -webkit-touch-callout: none; }
@@ -281,6 +281,13 @@
 }
 .board-grabbing, .board-grabbing * { cursor: grabbing !important; }
 @media (hover: hover) and (pointer: fine) {
+  .task-card:hover {
+    background-color: var(--sidebar-accent);
+    border-color: color-mix(in oklch, var(--sidebar-foreground) 30%, var(--sidebar-accent));
+  }
+  .task-card:not(:hover):not(:focus-within) :is([data-drag-handle], [data-pin-button]) {
+    opacity: 0.55;
+  }
   .board-btn:hover { background: var(--muted); color: var(--foreground); }
 }
 @media (min-width: 48rem) and (pointer: fine) {
