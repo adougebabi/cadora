@@ -910,7 +910,10 @@ export function Composer({ conversationId, placeholder, bots, top, retryId, onSe
             {!group && <Button type="button" variant="ghost" size="icon" aria-label={t('chat.addImage')} title={t('chat.addImage')} onClick={() => fileRef.current?.click()} className="text-muted-foreground [@media(pointer:coarse)]:size-11">
               <ImagePlus className="size-5" />
             </Button>}
-            {mentionable.length > 0 && (
+            {group && mentionable.length > 0 && (
+              <Button type="button" variant="outline" aria-expanded={picking} onClick={() => setPicking((v) => !v)}><AtSign />提及其他成员</Button>
+            )}
+            {!group && mentionable.length > 0 && (
               <Button type="button" variant="ghost" size="icon" aria-label={t('chat.mention')} aria-expanded={picking} onClick={() => setPicking((v) => !v)} className="text-[17px] font-semibold text-muted-foreground [@media(pointer:coarse)]:size-11">
                 @
               </Button>
