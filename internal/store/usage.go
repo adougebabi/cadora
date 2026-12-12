@@ -44,10 +44,11 @@ func (s *Store) RecordPMUsage(projectID string, in, out, cached int64, cost floa
 
 // RecordAssistUsage books one helper-model call (summary, failure explanation) against the project and the
 // PM bot it works for. kind='assist' keeps it apart from PM's own calls (kind='pm'); engine is the model.
-func (s *Store) RecordAssistUsage(projectID, model string, in, out int64, cost float64) error {
+func (s *Store) RecordAssistUsage(projectID, model string, in, out, cached int64, cost float64) error {
 	return s.write([]string{TopicBots}, func(tx *sql.Tx) error {
 		now := s.now()
-		if err := recordUsage(tx, s.day(now), now, projectID, projectID+"-pm", "", "assist", model, in, out, cost, 0); err != nil {
+		tokens := engine.TokenUsage{InputTokens: in, OutputTokens: out, CachedTokens: cached}
+		if err := recordUsage(tx, s.day(now), now, projectID, projectID+"-pm", "", "assist", model, tokens, cost, 0); err != nil {
 			return err
 		}
 		_, err := tx.Exec("UPDATE bots SET cost_today=cost_today+? WHERE project_id=? AND role='pm'", cost, projectID)

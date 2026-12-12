@@ -17,14 +17,14 @@ func (a *Agent) assistChat(ctx context.Context, projectID string, req provider.R
 		if p := a.Assist.Current(); p != nil {
 			res, err := p.Chat(ctx, req)
 			if err == nil && projectID != "" {
-				a.Store.RecordAssistUsage(projectID, p.Name(), int64(res.Usage.PromptTokens), int64(res.Usage.CompletionTokens), provider.Cost(p, res.Usage))
+				a.Store.RecordAssistUsage(projectID, p.Name(), int64(res.Usage.PromptTokens), int64(res.Usage.CompletionTokens), int64(res.Usage.PromptTokensDetails.CachedTokens), provider.Cost(p, res.Usage))
 			}
 			return res, err
 		}
 	}
 	res, err := a.Provider.Chat(ctx, req)
-	if err == nil && projectID != "" && (res.Usage.PromptTokens > 0 || res.Usage.CompletionTokens > 0) {
-		a.Store.RecordPMUsage(projectID, int64(res.Usage.PromptTokens), int64(res.Usage.CompletionTokens), provider.Cost(a.Provider, res.Usage))
+	if err == nil && projectID != "" {
+		a.recordUsage(projectID, res.Usage)
 	}
 	return res, err
 }
@@ -53,7 +53,6 @@ func (a *Agent) maybeSummarize(ctx context.Context, projectID string) {
 		{Role: "system", Content: "把对话整理成不超过 600 字的摘要，只记对话层面的东西：他最近在意什么、他的偏好、聊到一半的话题、还没变成任务的想法。不要写任务状态，不要写决策和约束（它们另有记录）。"},
 		{Role: "user", Content: b.String()},
 	}})
-	a.recordUsage(projectID, res.Usage)
 	summary := ""
 	if err == nil && len(res.Message.ToolCalls) == 0 {
 		summary = strings.TrimSpace(res.Message.Content)
@@ -85,7 +84,6 @@ func (a *Agent) ExplainFailure(projectID, report string) string {
 		{Role: "system", Content: "用一两句中文向不看代码的人解释这次验收为什么没通过，说清是哪里不对、会影响什么。不要判断是否该通过，不要给修复代码，不要客套。"},
 		{Role: "user", Content: report},
 	}})
-	a.recordUsage(projectID, res.Usage)
 	if err == nil && len(res.Message.ToolCalls) == 0 {
 		if text := strings.TrimSpace(res.Message.Content); text != "" && !strings.HasPrefix(text, "我在") && !strings.HasPrefix(text, "好的") {
 			return text
