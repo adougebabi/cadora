@@ -22,6 +22,10 @@ const RunOvertimeGrace = 10 * time.Minute
 // the same checks NextRun makes, phrased for people. A task whose run would start at the next poll gets
 // "马上开始". Tasks left "ready" without any run get a reason too (Sweep queues a run for them).
 func (s *Store) waitReasons(projectID string) map[string]string {
+	return s.waitReasonsWithTargets(projectID, nil)
+}
+
+func (s *Store) waitReasonsWithTargets(projectID string, targets map[string]*model.QuotaTarget) map[string]string {
 	out := map[string]string{}
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -157,11 +161,17 @@ func (s *Store) waitReasons(projectID string) map[string]string {
 					}
 					var until int64
 					var reason string
-					var reset bool
+					var reset, local bool
 					label := engineLabel(key)
-					err := tx.QueryRow("SELECT limited_until,limit_reason,limit_reset FROM engine_accounts WHERE space_id=? AND engine=? AND state='limited'", sp.id, label).Scan(&until, &reason, &reset)
+					err := tx.QueryRow("SELECT limited_until,limit_reason,limit_reset,limit_source='quick_failure' FROM engine_accounts WHERE space_id=? AND engine=? AND state='limited'", sp.id, label).Scan(&until, &reason, &reset, &local)
 					if err == nil && (earliest == 0 || until < earliest) {
 						earliest = until
+						if targets != nil {
+							delete(targets, q.task)
+							if !local {
+								targets[q.task] = &model.QuotaTarget{SpaceID: sp.id, Name: label}
+							}
+						}
 						out[q.task] = sp.name + " · " + label + " " + s.limitHint(reason, until, reset)
 					}
 				}
@@ -204,8 +214,10 @@ func (s *Store) waitReasons(projectID string) map[string]string {
 
 // fillWaiting sets Waiting on the tasks of one project.
 func (s *Store) fillWaiting(projectID string, tasks []model.Task) {
-	reasons := s.waitReasons(projectID)
+	targets := map[string]*model.QuotaTarget{}
+	reasons := s.waitReasonsWithTargets(projectID, targets)
 	for i := range tasks {
+		tasks[i].QuotaTarget = targets[tasks[i].ID]
 		tasks[i].Waiting = reasons[tasks[i].ID]
 		s.refreshSuspension(&tasks[i])
 	}

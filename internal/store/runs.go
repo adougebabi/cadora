@@ -1005,7 +1005,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			}
 			spec = &sp
 			now := s.now()
-			if _, err := tx.Exec("UPDATE runs SET state='running', space_id=?, started=?, heartbeat=?, spec=?, engine=?, summary='开工' WHERE id=?", spaceID, now, now, encodeJSON(sp), firstNonEmpty(engineName, "git"), sp.RunID); err != nil {
+			if _, err := tx.Exec("UPDATE runs SET state='running', space_id=?, started=?, heartbeat=?, spec=?, engine=?, summary='开工',quota_reset_id=coalesce((SELECT reset_id FROM engine_accounts WHERE space_id=? AND engine=?),0) WHERE id=?", spaceID, now, now, encodeJSON(sp), firstNonEmpty(engineName, "git"), spaceID, engineName, sp.RunID); err != nil {
 				return err
 			}
 			taskState := runTaskStates[c.kind]
@@ -1284,7 +1284,7 @@ func (s *Store) RunEvents(spaceID, runID string, evs []RunEvent) (bool, error) {
 			case "usage":
 				tx.Exec("UPDATE runs SET cost=? WHERE id=?", e.CostUSD, runID)
 				if e.Utilization > 0 {
-					tx.Exec("UPDATE engine_accounts SET utilization=? WHERE space_id=? AND engine=(SELECT engine FROM runs WHERE id=?)", e.Utilization, spaceID, runID)
+					tx.Exec("UPDATE engine_accounts SET utilization=? WHERE reset_id=0 AND space_id=? AND engine=(SELECT engine FROM runs WHERE id=?)", e.Utilization, spaceID, runID)
 				}
 			}
 		}
@@ -1399,8 +1399,9 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		var kind, taskID, botID, engine string
 		var started int64
 		var canceled int
-		if err := tx.QueryRow("SELECT kind, task_id, bot_id, started, engine, cancel FROM runs WHERE id=?", runID).
-			Scan(&kind, &taskID, &botID, &started, &engine, &canceled); err != nil {
+		var resetID int64
+		if err := tx.QueryRow("SELECT kind, task_id, bot_id, started, engine, cancel, quota_reset_id FROM runs WHERE id=?", runID).
+			Scan(&kind, &taskID, &botID, &started, &engine, &canceled, &resetID); err != nil {
 			return err
 		}
 		t, err := taskTx(tx, taskID)
@@ -1493,6 +1494,18 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				return f.finishResolve(outcome, r, botName)
 			}
 			reason := engine + " " + s.limitHint(record.reason(), record.RetryAt, r.ResetAt > now) + "，可用后自动续跑"
+			if resetID != 0 {
+				detail := firstNonEmpty(record.Raw, record.RawEvent, r.Summary)
+				summary := fmt.Sprintf("%s 额度不足，详见 %s 日志：%s", engine, runID, truncate(detail, 220))
+				if _, err := tx.Exec("UPDATE runs SET state='failed',summary=? WHERE id=?", summary, runID); err != nil {
+					return err
+				}
+				if _, err := tx.Exec("UPDATE tasks SET state='parked',parked_reason=?,updated=? WHERE id=?", summary, now, taskID); err != nil {
+					return err
+				}
+				_, err := insertMessage(tx, now, group, "bot:"+botID, "result", map[string]any{"taskId": taskID, "phase": "result", "outcome": "fail", "headline": engine + " 额度不足", "detail": summary})
+				return err
+			}
 			if agent && !t.BotPinned && poolHasOther(tx, t.ProjectID, kind, t.Size, engine) {
 				// Pool task: another bot (another engine) may take it right away.
 				if err := queueRun(tx, now, taskID, kind, botID, 1); err != nil {
@@ -1902,42 +1915,7 @@ func (s *Store) Sweep() error {
 		if err := s.approvalTimeouts(tx, now); err != nil {
 			return err
 		}
-		// Quota came back: suspended runs whose engine is usable again on some space go back to the queue.
-		rows, err = tx.Query(`SELECT r.id, r.task_id, r.bot_id, r.kind, r.engine, r.attempt, t.project_id FROM runs r JOIN tasks t ON t.id=r.task_id
-			WHERE r.state='suspended' AND t.state='parked' AND (t.kind<>'design' OR r.kind='design')
-			AND NOT EXISTS (SELECT 1 FROM runs newer WHERE newer.task_id=r.task_id AND newer.rowid>r.rowid)
-			AND EXISTS (SELECT 1 FROM engine_accounts e WHERE e.engine=r.engine AND e.state='ok')`)
-		if err != nil {
-			return err
-		}
-		type sus struct {
-			id, task, bot, kind, engine, project string
-			attempt                              int
-		}
-		var ss []sus
-		for rows.Next() {
-			var x sus
-			if err := rows.Scan(&x.id, &x.task, &x.bot, &x.kind, &x.engine, &x.attempt, &x.project); err != nil {
-				rows.Close()
-				return err
-			}
-			ss = append(ss, x)
-		}
-		rows.Close()
-		for _, x := range ss {
-			tx.Exec("UPDATE runs SET state='failed', summary='引擎曾受限，已由新的运行接续' WHERE id=?", x.id)
-			id, err := nextID(tx, "run", "R-")
-			if err != nil {
-				return err
-			}
-			tx.Exec("INSERT INTO runs(id,task_id,kind,bot_id,space_id,engine,state,started,created,attempt,summary) VALUES(?,?,?,?,'',?,'queued',0,?,?,'排队中')", id, x.task, x.kind, x.bot, x.engine, now, x.attempt)
-			tx.Exec("UPDATE tasks SET state='ready', parked_reason='', updated=? WHERE id=?", now, x.task)
-			tx.Exec("UPDATE bots SET status='idle', activity='' WHERE id=?", x.bot)
-			if _, err := insertMessage(tx, now, "group:"+x.project, "system", "event", map[string]any{"text": x.task + " 引擎可重试，已重新排队"}); err != nil {
-				return err
-			}
-		}
-		return nil
+		return resumeQuota(tx, now, "", "")
 	})
 }
 

@@ -415,6 +415,24 @@ export const api = {
     await wait(150)
     customEngines = customEngines.filter((c) => c.key !== key)
   },
+  async resetQuota(id: string, engine: string, cancelId?: number) {
+    await wait(250)
+    const e = db.spaces.find(s => s.id === id)!.engines.find(e => e.name === engine)!
+    if (cancelId) {
+      Object.assign(e.resets![0], { canceledBy: 'demo', canceledAt: Date.now() })
+      return
+    }
+    mockQuota.markReset(id, engine)
+    Object.assign(e, { state: 'ok', resetActive: true, until: 0, limitReason: '', utilization: 0, resets: [{ id: 1, user: 'demo', at: Date.now() }] })
+    db.inbox = db.inbox.filter(i => i.id !== `quota:${id}:${engine}`)
+    for (const r of db.runs.filter(r => r.spaceId === id && r.engine === engine && r.state === 'suspended')) {
+      r.state = 'failed'
+      const bot = db.bots.find(b => b.id === r.botId)
+      if (bot?.status === 'stuck') Object.assign(bot, { status: 'idle', activity: '' })
+      Object.assign(db.tasks.find(t => t.id === r.taskId)!, { state: 'ready', parkedReason: '', quotaTarget: undefined })
+      db.runs.unshift({ ...r, id: r.id + '-retry', state: 'queued', summary: '排队中', startedAt: 0, endedAt: undefined, minutes: 0 })
+    }
+  },
   async setSlots(id: string, slots: number) {
     await wait(200)
     const sp = db.spaces.find((x) => x.id === id)!

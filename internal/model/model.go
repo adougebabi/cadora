@@ -101,12 +101,13 @@ type Criterion struct {
 }
 
 type Task struct {
-	ID           string `json:"id"`
-	ProjectID    string `json:"projectId"`
-	Kind         string `json:"kind"`
-	Title        string `json:"title"`
-	State        string `json:"state"`
-	ParkedReason string `json:"parkedReason,omitempty"`
+	QuotaTarget  *QuotaTarget `json:"quotaTarget,omitempty"`
+	ID           string       `json:"id"`
+	ProjectID    string       `json:"projectId"`
+	Kind         string       `json:"kind"`
+	Title        string       `json:"title"`
+	State        string       `json:"state"`
+	ParkedReason string       `json:"parkedReason,omitempty"`
 	// Waiting says why a queued task has not started yet ("马上开始" when it starts at the next poll).
 	Waiting     string      `json:"waiting,omitempty"`
 	BotID       string      `json:"botId,omitempty"`
@@ -181,13 +182,29 @@ type Run struct {
 	Cost      *float64 `json:"cost,omitempty"`
 }
 
+type QuotaTarget struct {
+	SpaceID string `json:"spaceId"`
+	Name    string `json:"name"`
+}
+
+type QuotaReset struct {
+	ID         int64  `json:"id"`
+	User       string `json:"user"`
+	At         int64  `json:"at"`
+	CanceledBy string `json:"canceledBy,omitempty"`
+	CanceledAt int64  `json:"canceledAt,omitempty"`
+}
+
 type EngineState struct {
-	LimitReason string  `json:"limitReason,omitempty"`
-	LimitReset  bool    `json:"limitReset,omitempty"`
-	Name        string  `json:"name"`
-	State       string  `json:"state"`
-	Until       int64   `json:"until,omitempty"`
-	Utilization float64 `json:"utilization,omitempty"` // subscription window used, 0..1, when the CLI reports it
+	LocalPause  bool         `json:"localPause,omitempty"`
+	ResetActive bool         `json:"resetActive,omitempty"`
+	Resets      []QuotaReset `json:"resets,omitempty"`
+	LimitReason string       `json:"limitReason,omitempty"`
+	LimitReset  bool         `json:"limitReset,omitempty"`
+	Name        string       `json:"name"`
+	State       string       `json:"state"`
+	Until       int64        `json:"until,omitempty"`
+	Utilization float64      `json:"utilization,omitempty"` // subscription window used, 0..1, when the CLI reports it
 }
 
 type Space struct {
@@ -239,16 +256,17 @@ type Action struct {
 }
 
 type InboxItem struct {
-	ID          string   `json:"id"`
-	Kind        string   `json:"kind"`
-	ProjectID   string   `json:"projectId,omitempty"`
-	TaskID      string   `json:"taskId,omitempty"`
-	PrototypeID string   `json:"prototypeId,omitempty"`
-	ProposalID  string   `json:"proposalId,omitempty"`
-	Title       string   `json:"title"`
-	Detail      string   `json:"detail"`
-	At          int64    `json:"at"`
-	Actions     []Action `json:"actions"`
+	QuotaTarget *QuotaTarget `json:"quotaTarget,omitempty"`
+	ID          string       `json:"id"`
+	Kind        string       `json:"kind"`
+	ProjectID   string       `json:"projectId,omitempty"`
+	TaskID      string       `json:"taskId,omitempty"`
+	PrototypeID string       `json:"prototypeId,omitempty"`
+	ProposalID  string       `json:"proposalId,omitempty"`
+	Title       string       `json:"title"`
+	Detail      string       `json:"detail"`
+	At          int64        `json:"at"`
+	Actions     []Action     `json:"actions"`
 }
 
 type Conversation struct {

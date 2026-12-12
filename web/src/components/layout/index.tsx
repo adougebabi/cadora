@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Pill, EmptyState, ListSkeleton, ErrorState, TimeAgo } from '@/components/common'
 import { BotSheet, MemberSheet } from '@/components/bot'
-import { useMe, useAllBots, useConversations, useProjects } from '@/lib/queries'
+import { useMe, useAllBots, useConversations, useProjects, useRunningCounts } from '@/lib/queries'
 import { OverviewContext, useOverview } from '@/lib/overview'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Input } from '@/components/ui/input'
@@ -126,6 +126,7 @@ export function ConversationList({ onToggle }: { onToggle?: () => void }) {
   const [onlyActive, setOnlyActive] = useState(false)
   const [expandedById, setExpanded] = useState<Record<string, boolean>>({})
   const conversations = useConversations()
+  const counts = useRunningCounts(conversations.data?.flatMap(c => c.kind === 'group' && c.projectId ? [c.projectId] : []) ?? [])
   const bots = useAllBots().data?.filter(b => !b.deleted) ?? []
   const user = useMe().data?.user ?? ''
   const path = useRouterState({ select: s => s.location.pathname })
@@ -137,7 +138,7 @@ export function ConversationList({ onToggle }: { onToggle?: () => void }) {
     if (!id || group.kind !== 'group') return []
     const pm = conversations.data.find(c => c.projectId === id && c.kind === 'pm')
     const team = bots.filter(b => b.projectId === id)
-    const running = team.filter(b => b.status === 'working').length
+    const running = counts.get(id)
     const blocked = team.filter(b => b.status === 'stuck').length
     const name = group.title
     const matches = [name, pm?.preview, group.preview, ...team.map(b => b.name)].join(' ').toLowerCase().includes(query.trim().toLowerCase())
@@ -196,7 +197,7 @@ export function ConversationList({ onToggle }: { onToggle?: () => void }) {
                     <span className="rail-row-text"><strong>{project.name.split(' · ')[0]} · 项目组</strong><small>Swarm 群聊 · {project.team.filter(b => b.status !== 'offline').length} 个智能体在线</small></span>
                     <span className="rail-row-end">
                       {project.blocked > 0 && <Pill tone="destructive" className="rail-notice"><CircleAlert aria-hidden /> {project.blocked} 阻塞</Pill>}
-                      {project.running > 0 && <Pill tone="info" className="rail-notice"><Zap aria-hidden /> {project.running} 运行中</Pill>}
+                      {project.running !== undefined && <Pill tone="info" className="rail-notice"><Zap aria-hidden /> {project.running} 运行中</Pill>}
                     </span>
                   </Link>
                 </>}
