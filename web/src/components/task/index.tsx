@@ -51,6 +51,7 @@ import {
   queueText,
   subtaskProgress,
   subtasksByParent,
+  type BoardLane,
   type BoardLaneKey,
 } from '@/lib/queue'
 import {
@@ -78,15 +79,17 @@ const LANE_META: Record<BoardLaneKey, { icon: LucideIcon; iconClass: string; ske
 }
 
 const defaultLanes = visibleBoardLanes(DEFAULT_BOARD_LANE_VISIBILITY)
-const BOARD_ROW_BASE = 'grid flex-1 grid-cols-1 gap-2.5 p-3 @min-[36rem]:grid-cols-2'
+// Below 36rem the lanes become one full-width column each, paged horizontally with scroll-snap;
+// the lane switcher above the board follows the scroll position. Wider boards keep the grid.
+const BOARD_ROW_BASE = 'flex flex-1 items-start gap-2.5 overflow-x-auto overscroll-x-contain snap-x snap-mandatory scroll-px-3 p-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden @min-[36rem]:grid @min-[36rem]:snap-none @min-[36rem]:items-stretch @min-[36rem]:grid-cols-2'
 const BOARD_ROW_BY_COUNT: Record<number, string> = {
-  2: `${BOARD_ROW_BASE} @min-[56rem]:grid-cols-2`,
-  3: `${BOARD_ROW_BASE} @min-[56rem]:grid-cols-3`,
-  4: `${BOARD_ROW_BASE} @min-[56rem]:grid-cols-4`,
-  5: `${BOARD_ROW_BASE} overflow-x-auto overscroll-x-contain @min-[56rem]:grid-cols-[repeat(5,minmax(12rem,1fr))]`,
+  2: `${BOARD_ROW_BASE} @min-[36rem]:overflow-x-visible @min-[56rem]:grid-cols-2`,
+  3: `${BOARD_ROW_BASE} @min-[36rem]:overflow-x-visible @min-[56rem]:grid-cols-3`,
+  4: `${BOARD_ROW_BASE} @min-[36rem]:overflow-x-visible @min-[56rem]:grid-cols-4`,
+  5: `${BOARD_ROW_BASE} @min-[56rem]:grid-cols-[repeat(5,minmax(12rem,1fr))]`,
 }
 const BOARD_ROW = BOARD_ROW_BY_COUNT[defaultLanes.length]
-const BOARD_LANE = 'flex min-w-0 flex-col gap-1.5 rounded-lg border bg-muted/50 p-2 dark:bg-card/80'
+const BOARD_LANE = 'flex w-full min-w-0 shrink-0 snap-start snap-always flex-col gap-1.5 rounded-lg border bg-muted/50 p-2 dark:bg-card/80 @min-[36rem]:w-auto'
 const BOARD_WRAP = '@container flex min-h-full w-full flex-col'
 
 const TOUCH_HOLD_MS = 350
@@ -332,10 +335,10 @@ function BoardHeader({
   const { t } = useTranslation()
   return (
     <div className="flex flex-wrap items-center gap-2 border-b bg-toolbar px-2 py-2.5 @sm:px-5">
-      <div role="group" aria-label="筛选任务" className="flex flex-wrap gap-1 sm:gap-1.5">
+      <div role="group" aria-label="筛选任务" data-testid="status-filters" className="filter-row">
         {filters.map(({ label, matches, icon: Icon, tone }, i) => (
           <button key={label} type="button" className="filter-chip" aria-pressed={filter === i} disabled={!onFilter} onClick={() => onFilter?.(i)}>
-            {Icon && <Icon className={cn('size-3.5', tone)} aria-hidden />}{label} ({tasks.filter(matches).length})
+            {Icon && <Icon className={cn('size-3.5', tone)} aria-hidden />}{label}<span className="filter-count">({tasks.filter(matches).length})</span>
           </button>
         ))}
       </div>
@@ -389,6 +392,82 @@ function BoardHeader({
               </span>
               <ChevronDown className={cn('size-3.5 shrink-0 transition-transform motion-reduce:transition-none', open && 'rotate-180')} aria-hidden />
             </Button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+// Phone-width lane switcher (C-11 tabs): one lane shows at a time, the bar names it and its count.
+// Tapping a tab scrolls the board row to that lane; swiping the row moves the selection here.
+function LaneSwitcher({
+  lanes,
+  counts,
+  active,
+  onSelect,
+}: {
+  lanes: readonly BoardLane[]
+  counts: Record<BoardLaneKey, number>
+  active: BoardLaneKey
+  onSelect: (lane: BoardLaneKey) => void
+}) {
+  const { t } = useTranslation()
+  const listRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const tab = listRef.current?.querySelector<HTMLElement>(`[data-lane-tab="${active}"]`)
+    const list = listRef.current
+    if (!tab || !list) return
+    const left = tab.offsetLeft - list.offsetLeft
+    if (left < list.scrollLeft || left + tab.offsetWidth > list.scrollLeft + list.clientWidth) {
+      list.scrollTo({ left: Math.max(0, left - 8) })
+    }
+  }, [active])
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return
+    const i = lanes.findIndex((l) => l.key === active)
+    const n = lanes.length
+    const next = e.key === 'ArrowRight' ? (i + 1) % n : e.key === 'ArrowLeft' ? (i - 1 + n) % n : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : -1
+    if (next < 0) return
+    e.preventDefault()
+    onSelect(lanes[next].key)
+    listRef.current?.querySelector<HTMLElement>(`[data-lane-tab="${lanes[next].key}"]`)?.focus()
+  }
+  return (
+    <div className="sticky top-0 z-10 border-b bg-toolbar px-2 py-1.5 @min-[36rem]:hidden">
+      <div
+        ref={listRef}
+        role="tablist"
+        aria-label={t('board.ariaLabel')}
+        data-testid="lane-switcher"
+        onKeyDown={onKeyDown}
+        className="flex gap-1 overflow-x-auto rounded-lg bg-muted p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {lanes.map((lane) => {
+          const selected = lane.key === active
+          const meta = LANE_META[lane.key]
+          const Icon = meta.icon
+          return (
+            <button
+              key={lane.key}
+              type="button"
+              role="tab"
+              data-lane-tab={lane.key}
+              aria-selected={selected}
+              aria-controls={`lane-${lane.key}-section`}
+              tabIndex={selected ? 0 : -1}
+              onClick={() => onSelect(lane.key)}
+              className={cn(
+                'inline-flex h-11 min-w-0 flex-1 shrink-0 items-center justify-center gap-1 rounded-md px-2.5 text-[13px] whitespace-nowrap tabular-nums outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/50',
+                selected ? 'bg-background font-semibold text-foreground shadow-sm' : 'font-medium text-muted-foreground active:text-foreground',
+              )}
+            >
+              <Icon className={cn('size-3.5 shrink-0', selected ? meta.iconClass : '')} aria-hidden />
+              <span>{t(`board.${lane.key}`)}</span>
+              <span data-testid={`lane-tab-count-${lane.key}`} className={cn('rounded-full px-1.5 text-xs', selected ? 'bg-muted text-foreground' : 'text-muted-foreground')}>
+                {counts[lane.key]}
+              </span>
+            </button>
           )
         })}
       </div>
@@ -601,6 +680,44 @@ export function TaskBoard({
   )
   const displayedLanes = useMemo(() => visibleBoardLanes(laneVisibility), [laneVisibility])
   const boardRowClass = BOARD_ROW_BY_COUNT[displayedLanes.length] ?? BOARD_ROW_BY_COUNT[4]
+  const rowRef = useRef<HTMLDivElement>(null)
+  const [activeLaneState, setActiveLane] = useState<BoardLaneKey>('todo')
+  const activeLane = displayedLanes.some((l) => l.key === activeLaneState) ? activeLaneState : displayedLanes[0].key
+  const laneTabCounts = useMemo(
+    () => Object.fromEntries(BOARD_LANES.map((l) => [l.key, lanesMap[l.key].length])) as Record<BoardLaneKey, number>,
+    [lanesMap],
+  )
+  // Programmatic scrolls set this so the scroll handler does not flicker the tab through lanes in between.
+  const scrollTargetRef = useRef<BoardLaneKey | null>(null)
+  const selectLane = useCallback((laneKey: BoardLaneKey) => {
+    setActiveLane(laneKey)
+    const row = rowRef.current
+    const el = laneEls.current.get(laneKey)
+    if (!row || !el) return
+    const left = row.scrollLeft + el.getBoundingClientRect().left - row.getBoundingClientRect().left - parseFloat(getComputedStyle(row).paddingInlineStart || '0')
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    scrollTargetRef.current = laneKey
+    row.scrollTo({ left, behavior: reduce ? 'auto' : 'smooth' })
+  }, [])
+  const onRowScroll = useCallback(() => {
+    const row = rowRef.current
+    if (!row || row.scrollWidth <= row.clientWidth + 1) return
+    const rowLeft = row.getBoundingClientRect().left
+    let best: BoardLaneKey | null = null
+    let bestDist = Infinity
+    for (const lane of displayedLanes) {
+      const el = laneEls.current.get(lane.key)
+      if (!el) continue
+      const dist = Math.abs(el.getBoundingClientRect().left - rowLeft)
+      if (dist < bestDist) { bestDist = dist; best = lane.key }
+    }
+    if (!best) return
+    if (scrollTargetRef.current) {
+      if (best !== scrollTargetRef.current) return
+      scrollTargetRef.current = null
+    }
+    setActiveLane(best)
+  }, [displayedLanes])
   const subtasks = useMemo(() => subtasksByParent(labeled), [labeled])
   const activeCount = BOARD_LANES.reduce((n, l) => (l.key === 'done' ? n : n + lanesMap[l.key].length), 0)
   const tasksRef = useRef(tasks)
@@ -1063,14 +1180,14 @@ export function TaskBoard({
         laneVisibility={laneVisibility}
         onToggleLane={toggleLane}
         labelFilter={onLabelChange && (labels.length > 0 || label) && (
-          <div role="group" aria-label={t('labels.filter')} className="flex flex-wrap gap-1 sm:gap-1.5">
+          <div role="group" aria-label={t('labels.filter')} data-testid="label-filters" className="filter-row">
             {[undefined, ...distinctLabels(label ? [...labels, label] : labels)].map((choice) => {
               const selected = labelKey(choice ?? '') === labelKey(label ?? '')
               return (
                 <button
                   key={choice ?? ''}
                   type="button"
-                  className="filter-chip max-w-full"
+                  className="filter-chip max-w-[14rem]"
                   aria-pressed={selected}
                   onClick={() => onLabelChange(choice)}
                 >
@@ -1081,13 +1198,16 @@ export function TaskBoard({
           </div>
         )}
       />
+      <LaneSwitcher lanes={displayedLanes} counts={laneTabCounts} active={activeLane} onSelect={selectLane} />
       <p className="sr-only" id="board-keyboard-help">
         {t('board.keyboardHelp')}
       </p>
 
       <div
+        ref={rowRef}
         data-testid="kanban-board"
         aria-label={t('board.ariaLabel')}
+        onScroll={onRowScroll}
         className={boardRowClass}
       >
         {displayedLanes.map((lane) => {
