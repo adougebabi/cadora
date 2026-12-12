@@ -146,8 +146,12 @@ func resumeQuota(tx *sql.Tx, now int64, spaceID, name string) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	summary := "引擎曾受限，已由新的运行接续"
+	if spaceID != "" {
+		summary = "已手动取消额度限制"
+	}
 	for _, x := range ss {
-		if _, err := tx.Exec("UPDATE runs SET state='failed', summary='引擎曾受限，已由新的运行接续' WHERE id=? AND state='suspended'", x.id); err != nil {
+		if _, err := tx.Exec("UPDATE runs SET state='failed', summary=? WHERE id=? AND state='suspended'", summary, x.id); err != nil {
 			return err
 		}
 		id, err := nextID(tx, "run", "R-")
