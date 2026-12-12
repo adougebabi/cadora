@@ -45,6 +45,7 @@ import {
   computeDropSlotIndex,
   computeMovePayload,
   laneOf,
+  isQueued,
   laneTasks,
   normalizePriority,
   normalizeSize,
@@ -208,7 +209,7 @@ function ParentLevels({ summary }: { summary: ParentSummary }) {
 }
 
 export function TaskQueue({ tasks, pid, label }: { tasks: Task[]; pid: string; label?: string }) {
-  const ready = tasks.filter(task => task.queueRank && !task.queueWait).sort((a, b) => a.queueRank! - b.queueRank!)
+  const ready = tasks.filter(isQueued).sort((a, b) => a.queueRank! - b.queueRank!)
   const waiting = tasks.filter(task => task.queueWait)
   return (
     <div className="mx-auto grid max-w-2xl gap-5 px-3 py-4 sm:px-5">

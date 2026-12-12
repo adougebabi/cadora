@@ -12,6 +12,7 @@ import {
   mergeQueuePositions,
   normalizePriority,
   normalizeSize,
+  projectActivity,
   queueText,
 } from '../src/lib/queue.ts'
 
@@ -150,4 +151,16 @@ test('T-165 C3/C5/C6: dragging leaves waiting tasks unranked and displays the ma
   assert.equal(queueText(result[1]), '等待中 · 依赖 T-12 还没完成，完成后自动重试')
   const [released] = mergeQueuePositions([result[1]], [{ id: 'T-2', queuePos: 3, queueRank: 3, queueReason: '中优先级 · T-10 第 2 步' }])
   assert.match(queueText(released), /队列第 3 位 · 中优先级 · T-10 第 2 步/)
+})
+
+test('T-127 C2/C4: sidebar follows board cards and excludes holds even with stale ranks', () => {
+  const tasks = [
+    makeTask('T-1', 'developing', 1),
+    makeTask('T-2', 'ready', 2, { queueRank: 1 }),
+    makeTask('T-3', 'ready', 3, { queueRank: 2, queueWait: 'dependency' }),
+    makeTask('T-4', 'ready', 4, { queueRank: 3, queueWait: 'quota' }),
+    makeTask('T-5', 'ready', 5),
+  ]
+  assert.deepEqual(projectActivity(tasks), { running: 1, queued: 1 })
+  assert.deepEqual(projectActivity(tasks.slice(2)), { running: 0, queued: 0 })
 })
