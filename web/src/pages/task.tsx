@@ -136,7 +136,7 @@ function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; latest?: 
 function Assignee({ task, pid, onAssigned }: { task: Task; pid: string; onAssigned: () => void }) {
   const { t } = useTranslation()
   const bots = useBots(pid)
-  const reassign = useReassignTask()
+  const reassign = useReassignTask(pid)
   const role = task.kind === 'design' ? 'design' : 'dev'
   const team = (bots.data ?? []).filter((b) => b.role === role && b.enabled && !b.deleted)
   const current = team.find((b) => b.id === task.botId)

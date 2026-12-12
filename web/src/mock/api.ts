@@ -5,6 +5,7 @@ import { detailTasks } from './task-detail'
 import * as mockQuota from './quota'
 import { toPlainText } from '@/lib/markdown'
 import { cleanLabel, distinctLabels, labelKey, MAX_LABEL_LENGTH, MAX_TASK_LABELS } from '@/lib/labels'
+import { actionLines, assignmentLine } from '@/store/action-echo'
 import { ApiError } from '@/lib/http'
 import { applyMoveToTasks, isOpenTask, normalizePriority, normalizeSize, sortByQueue } from '@/lib/queue'
 import type { Bot, ChatImage, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Memory, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderInput, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TextMessage } from '@/lib/types'
@@ -357,9 +358,11 @@ export const api = {
     const t = taskById(taskId)
     if (!t) return
     const group = `group:${t.projectId}`
+    if (actionLines[action]) {
+      push({ id: nextId('g'), conversationId: group, author: 'user', at: Date.now(), kind: 'event', taskId, text: taskId + ' ' + actionLines[action] })
+    }
     if (action === 'merge') {
       setTask(t, 'integrating')
-      addEvent(t.projectId, `${t.id} 进入合并队列`)
       setTimeout(() => {
         setTask(t, 'done')
         push({ id: nextId('g'), conversationId: group, author: 'pm', at: Date.now(), kind: 'text', taskId, text: `${t.id} 已合并（PR #${40 + (seq % 10)}），这件事完成了。` })
@@ -370,7 +373,6 @@ export const api = {
         if (m.kind === 'prototype' && m.taskId === taskId) m.state = 'approved'
       })
       const dep = db.tasks.find((x) => x.deps.includes(taskId))
-      push({ id: nextId('g'), conversationId: group, author: 'system', at: Date.now(), kind: 'event', text: `你通过了 ${t.id} 的原型` })
       if (dep) {
         setTask(dep, 'contracting')
         dep.botId = 'cc-dev-2'
@@ -387,10 +389,8 @@ export const api = {
       addEvent(t.projectId, `${t.id} 被你打回（第 ${t.reworkCount} 次）`)
     } else if (action === 'pause') {
       setTask(t, 'paused')
-      addEvent(t.projectId, `${t.id} 已暂停`)
     } else if (action === 'resume') {
       setTask(t, 'ready')
-      addEvent(t.projectId, `${t.id} 继续，重新排队`)
     } else if (action === 'retry') {
       if (t.runLimit && t.state === 'parked') {
         t.runLimit += 2
@@ -405,7 +405,6 @@ export const api = {
         }
       }
       setTask(t, 'ready')
-      addEvent(t.projectId, `${t.id} 重新排队`)
     } else if (action === 'skip_design') {
       const gate = withGate(t).skipDesign
       if (!gate?.allowed) throw new Error(gate?.reason ?? `${t.id} 没有可跳过的设计`)
@@ -648,7 +647,8 @@ export const api = {
     if (!t) throw new ApiError(404, 'NOT_FOUND', `task ${taskId} not found`)
     if (botId === 'auto') t.botPinned = false
     else Object.assign(t, { botId, botPinned: true })
-    notify()
+    const line = { id: nextId('g'), conversationId: 'group:' + t.projectId, author: 'user' as const, at: Date.now(), taskId, text: taskId + ' ' + assignmentLine(botId) }
+    push(botId === 'auto' ? { ...line, kind: 'event' } : { ...line, kind: 'text', to: botId })
     return structuredClone(t)
   },
 
