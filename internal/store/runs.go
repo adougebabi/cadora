@@ -523,7 +523,6 @@ func (s *Store) CreateTask(projectID string, in NewTask) (*model.Task, error) {
 
 type preparedTask struct {
 	NewTask
-	botName     string
 	readyChecks []flow.Check
 	id          string
 }
@@ -580,10 +579,10 @@ func (s *Store) prepareTask(projectID string, in NewTask) (*preparedTask, error)
 		return nil, err
 	}
 	in.Criteria, in.Checks = criteria, checks
-	return &preparedTask{NewTask: in, botName: b.Name, readyChecks: readyChecks}, nil
+	return &preparedTask{NewTask: in, readyChecks: readyChecks}, nil
 }
 
-func (s *Store) insertTask(tx *sql.Tx, projectID string, task *preparedTask, designs map[string]string) error {
+func (s *Store) insertTask(tx *sql.Tx, projectID string, task *preparedTask, designs map[string]string, cards *dispatchBatch) error {
 	in := task.NewTask
 	criteria, checks := in.Criteria, in.Checks
 	var id string
@@ -623,7 +622,7 @@ func (s *Store) insertTask(tx *sql.Tx, projectID string, task *preparedTask, des
 			return err
 		}
 		designMode = p.Settings.EffectiveDesignMode()
-		if designID, err = s.createDesignTask(tx, now, projectID, in, criteria, p.Settings); err != nil {
+		if designID, err = s.createDesignTask(tx, now, projectID, in, criteria, p.Settings, cards); err != nil {
 			return err
 		}
 		if designID != "" {
@@ -673,27 +672,21 @@ func (s *Store) insertTask(tx *sql.Tx, projectID string, task *preparedTask, des
 	if err := queueRun(tx, now, id, "dev", in.Bot, 1); err != nil {
 		return err
 	}
+	note := truncate(firstNonEmpty(in.Brief, in.Title), 160)
 	if designID != "" && designPrototype == "" {
-		ev := fmt.Sprintf("%s 等 %s 的原型确认后再开发", id, designID)
+		note = fmt.Sprintf("等 %s 的原型确认后再开发", designID)
 		if designMode == model.DesignModeCode {
-			ev = fmt.Sprintf("%s 等 %s 的设计确认后再开发", id, designID)
+			note = fmt.Sprintf("等 %s 的设计确认后再开发", designID)
 		}
-		_, err = insertMessage(tx, now, "group:"+projectID, "system", "event", map[string]any{"text": ev})
-		return err
-	}
-	if in.By == "pm" {
-		note := firstNonEmpty(in.Brief, in.Title)
-		_, err = insertMessage(tx, now, "group:"+projectID, "pm", "dispatch", map[string]any{"to": in.Bot, "taskId": id, "title": in.Title, "note": truncate(note, 160), "criteria": len(criteria)})
-		return err
-	}
-	text := fmt.Sprintf("新任务 %s：%s，排队等 %s 开工", id, in.Title, task.botName)
-	for _, c := range task.readyChecks {
-		if c.Outcome == flow.AutoFill {
-			text += "（" + c.Detail + "）"
+	} else if in.By != "pm" {
+		for _, c := range task.readyChecks {
+			if c.Outcome == flow.AutoFill {
+				note += "（" + c.Detail + "）"
+			}
 		}
 	}
-	_, err = insertMessage(tx, now, "group:"+projectID, "system", "event", map[string]any{"text": text})
-	return err
+	cards.add(id, in.Title, in.Bot, note, len(criteria))
+	return nil
 }
 
 func nextFreeID(tx *sql.Tx, counter, prefix, table string) (string, error) {
@@ -861,8 +854,15 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 				}
 				if b.id != c.botID {
 					c.botID, c.botName, c.engine, c.engineKey, c.fallback, c.model = b.id, b.name, b.engine, b.engineKey, b.fallback, b.model
-					tx.Exec("UPDATE runs SET bot_id=?, engine=? WHERE id=?", b.id, b.engine, c.runID)
-					tx.Exec("UPDATE tasks SET bot_id=? WHERE id=?", b.id, c.taskID)
+					if _, err := tx.Exec("UPDATE runs SET bot_id=?, engine=? WHERE id=?", b.id, b.engine, c.runID); err != nil {
+						return err
+					}
+					if _, err := tx.Exec("UPDATE tasks SET bot_id=? WHERE id=?", b.id, c.taskID); err != nil {
+						return err
+					}
+					if err := syncDispatch(tx, c.projectID, c.taskID, b.id); err != nil {
+						return err
+					}
 				}
 			}
 			engineKey := c.engineKey

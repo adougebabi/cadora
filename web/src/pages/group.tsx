@@ -15,7 +15,7 @@ import { NewTaskButton } from '@/components/task/new-task'
 import { Composer, MessageList } from '@/components/chat'
 import { ChatDropZone } from '@/components/chat/images'
 import { useBots, useTeam, useMarkRead, useMessages, useProject, useTasks } from '@/lib/queries'
-import { groupDispatches } from '@/components/chat/group-message'
+import { groupDispatches, messageTasks } from '@/components/chat/group-message'
 import { useUi } from '@/store/ui'
 
 export default function GroupPage() {
@@ -65,7 +65,7 @@ export default function GroupPage() {
     />
   )
   const items = tasks.data?.filter(task => !task.parentId && task.state !== 'canceled') ?? []
-  const referenced = new Set(timeline.data?.flatMap(m => 'taskId' in m && m.taskId ? [m.taskId] : []))
+  const referenced = new Set(timeline.data?.flatMap(messageTasks))
   const threads = items.filter(task => referenced.has(task.id)).slice(0, 4)
   const current = threads.find(task => task.id === thread)
   return (
@@ -113,7 +113,13 @@ export default function GroupPage() {
               <div className="min-h-0 flex-1 overflow-y-auto">
                 <QueryView query={timeline} loading={<ListSkeleton rows={5} />} empty={<EmptyState title={t('chat.empty')} detail={t('group.emptyChat')} />}>
                   {list => {
-                    const matches = groupDispatches(list).filter(m => (!current || ('taskId' in m && m.taskId === current.id)) && (!searching || Object.values(m).join(' ').toLowerCase().includes(query.trim().toLowerCase())))
+                    const term = searching && query.trim().toLowerCase()
+                    const matches = groupDispatches(list).filter(m => {
+                      if (current && !messageTasks(m).includes(current.id)) return false
+                      if (!term) return true
+                      const fields = m.kind === 'dispatch_batch' ? m.items.flatMap(item => Object.values(item)) : Object.values(m)
+                      return fields.join(' ').toLowerCase().includes(term)
+                    })
                     return matches.length ? <MessageList key={current?.id} autoScroll jumpOffset="bottom-2" messages={matches} tasks={tasks.data} projectId={pid} onTaskClick={goTask} /> : <EmptyState title="没有匹配的消息" detail="试试其他任务或关键词" />
                   }}
                 </QueryView>

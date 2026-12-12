@@ -2,7 +2,6 @@ package store
 
 import (
 	"database/sql"
-	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -189,6 +188,10 @@ func poolSummary(tx *sql.Tx, projectID, kind, size string) (string, []string) {
 // ReassignTask gives a task to another bot of the right role and pins it there. A queued run moves to
 // the new bot; a running one is stopped and its step queued again for the new bot.
 func (s *Store) ReassignTask(taskID, botID string) (*model.Task, error) {
+	return s.reassignTask(taskID, botID, "pm")
+}
+
+func (s *Store) reassignTask(taskID, botID, author string) (*model.Task, error) {
 	err := s.write([]string{TopicTasks, TopicMessages, TopicBots}, func(tx *sql.Tx) error {
 		now := s.now()
 		t, err := taskTx(tx, taskID)
@@ -229,7 +232,13 @@ func (s *Store) ReassignTask(taskID, botID string) (*model.Task, error) {
 			state := map[string]string{"dev": "ready", "design": "designing"}[kind]
 			tx.Exec("UPDATE tasks SET state=? WHERE id=?", state, taskID)
 		}
-		_, err = insertMessage(tx, now, "group:"+t.ProjectID, "system", "event", map[string]any{"text": fmt.Sprintf("%s 改派给 %s", taskID, name)})
+		if t.BotID == botID {
+			return nil
+		}
+		if err := syncDispatch(tx, t.ProjectID, taskID, botID); err != nil {
+			return err
+		}
+		_, err = insertMessage(tx, now, "group:"+t.ProjectID, author, "text", map[string]any{"text": "我把这个任务改派给你了", "taskId": taskID, "to": botID})
 		return err
 	})
 	if err != nil {

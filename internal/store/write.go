@@ -30,6 +30,9 @@ func insertMessage(tx *sql.Tx, now int64, conv, author, kind string, body map[st
 	if body == nil {
 		body = map[string]any{}
 	}
+	if kind == "dispatch" {
+		body["live"] = true
+	}
 	m := model.Message{ID: id, ConversationID: conv, Author: author, Kind: kind, At: now, Body: body}
 	_, err = tx.Exec("INSERT INTO messages(id,conversation_id,author,kind,at,body) VALUES(?,?,?,?,?,?)", m.ID, conv, author, kind, now, encodeJSON(body))
 	return m, err

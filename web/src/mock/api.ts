@@ -750,8 +750,10 @@ function previewOf(m?: Message): string {
       return who + m.question
     case 'prototype':
       return `${who}原型第 ${m.version} 版`
+    case 'dispatch_batch':
+      return `${who}本批派工 · ${m.items.length} 个任务`
     case 'dispatch':
-      return `${who}@${bot(m.to)?.name ?? ''} ${m.taskId} 交给你`
+      return `${who}@${bot(m.reassignedTo ?? m.to)?.name ?? ''} ${m.taskId} 交给你`
     case 'progress':
       return who + (m.done ? m.summary ?? '' : (m.steps.find((s) => s.state === 'active')?.label ?? '') + '…')
   }
