@@ -20,3 +20,18 @@ CREATE TABLE investigation_proposals (
   task_id     TEXT NOT NULL,
   proposal    TEXT NOT NULL
 );
+
+-- T-92: indexes for the reads behind the first screen, the bot lists and the chat lists.
+-- Board list: WHERE project_id=? ORDER BY updated DESC.
+CREATE INDEX IF NOT EXISTS tasks_project_updated ON tasks(project_id, updated);
+-- Inbox: tasks WHERE state IN ('awaiting_approval','awaiting_merge').
+CREATE INDEX IF NOT EXISTS tasks_state ON tasks(state);
+-- A task's queue place counts the open tasks ahead of it (queuePosCol); this index holds only open tasks.
+CREATE INDEX IF NOT EXISTS tasks_open_queue ON tasks(project_id, queue_pos, id)
+  WHERE kind<>'parent' AND state NOT IN ('done','canceled');
+-- Unread count: messages after the last read seq in one conversation.
+CREATE INDEX IF NOT EXISTS messages_conversation_seq ON messages(conversation_id, seq);
+-- Slots in use and the runs holding them: runs WHERE space_id=? AND state='running'.
+CREATE INDEX IF NOT EXISTS runs_space_state ON runs(space_id, state);
+-- Bot lists: WHERE project_id=? ORDER BY project_id, position, id.
+CREATE INDEX IF NOT EXISTS bots_project_position ON bots(project_id, position, id);
