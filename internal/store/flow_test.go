@@ -379,3 +379,48 @@ func TestVerifyWithoutBranchRetriesDev(t *testing.T) {
 		t.Fatalf("retry must rerun dev: %+v", next)
 	}
 }
+
+// Sub-tasks hung under an ordinary task that has no work of its own make it a container: it is not
+// dispatched (its bot would find nothing to change) and it follows its sub-tasks.
+func TestParentWithoutOwnWorkBecomesContainer(t *testing.T) {
+	s, _, sp, _ := spaceSetup(t)
+	s.AssignSpace("demo", sp)
+	group, _ := s.CreateTask("demo", store.NewTask{Title: "群聊改版", Bot: "demo-dev-1"})
+	kids, err := s.CreateTasks("demo", "", []store.NewTask{{Title: "子任务一", Bot: "demo-dev-1", Parent: group.ID}, {Title: "子任务二", Bot: "demo-dev-1", Parent: group.ID}})
+	if err != nil || len(kids) != 2 {
+		t.Fatal(err)
+	}
+	got, _ := s.Task(group.ID)
+	if got.Kind != "parent" {
+		t.Fatalf("kind = %s", got.Kind)
+	}
+	for i := 0; i < 3; i++ {
+		run, _ := s.NextRun(sp)
+		if run == nil {
+			break
+		}
+		if run.TaskID == group.ID {
+			t.Fatalf("a container must not be dispatched: %+v", run)
+		}
+	}
+}
+
+// A task that already pushed its own work stays a dev task when sub-tasks are hung under it.
+func TestParentWithOwnWorkStaysDevTask(t *testing.T) {
+	s, _, sp, _ := spaceSetup(t)
+	s.AssignSpace("demo", sp)
+	worked, _ := s.CreateTask("demo", store.NewTask{Title: "已有改动", Bot: "demo-dev-1"})
+	run, _ := s.NextRun(sp)
+	if run == nil || run.TaskID != worked.ID {
+		t.Fatalf("dev run: %+v", run)
+	}
+	if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "succeeded", Commits: 1, FilesChanged: 1, Pushed: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateTasks("demo", "", []store.NewTask{{Title: "补充", Bot: "demo-dev-1", Parent: worked.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Task(worked.ID); got.Kind != "dev" {
+		t.Fatalf("a task with its own pushed work stays a dev task, got %s", got.Kind)
+	}
+}
