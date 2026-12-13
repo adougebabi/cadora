@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 
 	"cadora/internal/engine"
@@ -107,7 +108,11 @@ func (s *Store) limitHint(reason string, until int64, reset bool) string {
 	if reset {
 		return reason + "，预计 " + at + " 重置后重试"
 	}
-	return reason + "，" + at + " 后重试"
+	if strings.Contains(reason, "很快就失败") {
+		return reason + "，" + at + " 后重试" // a local pause for failing fast, not a quota
+	}
+	// No reset time from the engine: what it waits for is the quota itself; the time is only the next check.
+	return reason + "，没有明确恢复时间，等额度恢复，" + at + " 后重试"
 }
 
 // A real quota failure after reset stays failed in history but its task
@@ -131,7 +136,12 @@ func (s *Store) refreshSuspension(t *model.Task) {
 	if err == nil {
 		t.QueueWait = "quota"
 		if state == "suspended" {
-			t.ParkedReason = name + " " + s.limitHint(reason, until, reset) + "，可用后自动续跑"
+			suffix := "，可用后自动续跑"
+			if started, _ := taskStarted(s.db, t.ID); started {
+				// T-158: a started task is kept for its own bot, which carries on once the quota is back.
+				suffix = "，已开工，额度恢复后由 " + firstNonEmpty(botName(s.db, t.BotID), "原 bot") + " 接着做"
+			}
+			t.ParkedReason = name + " " + s.limitHint(reason, until, reset) + suffix
 		}
 	}
 }

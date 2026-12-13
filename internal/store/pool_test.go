@@ -58,7 +58,8 @@ func TestPoolHandsWorkToAnotherEngine(t *testing.T) {
 		t.Fatalf("missing pool handoff on dispatch: %+v", messages)
 	}
 
-	// A pinned task waits for its own bot instead.
+	// A pinned task created meanwhile is not taken by the pool: it waits until the sweep hands it over
+	// (it has not started, see TestQuotaHandsOverTaskNotStarted).
 	pinned, _ := s.CreateTask("demo", store.NewTask{Title: "B", Bot: "demo-dev-1"})
 	if got := waiting(t, s, pinned.ID); !strings.Contains(got, "额度用尽") {
 		t.Fatalf("pinned waiting = %q", got)
