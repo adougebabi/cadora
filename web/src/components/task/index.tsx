@@ -1578,7 +1578,7 @@ function BoardCard({
   const summary = parentSummary(task, subtasks)
   const action = useTaskAction()
   const blocked = summary ? summary.status === 'blocked' : task.state === 'parked'
-  const run = !summary && laneKey === 'doing' ? task.execution : undefined
+  const run = !summary && (laneKey === 'doing' || laneKey === 'verify') ? task.execution : undefined
   const taskLink = useRef<HTMLAnchorElement>(null)
   const checked = task.criteria.filter(c => c.status)
   const push = getTaskPushInfo(task)
@@ -1613,6 +1613,7 @@ function BoardCard({
             <Zap className="size-3.5 shrink-0" aria-hidden />运行中 ({run.attempt}/{run.total})
           </span>
         </>}
+        {!summary && task.state === 'verifying' && <TaskStateBadge state={task.state} />}
         {task.kind !== 'dev' && <Pill tone="neutral">{taskKindLabel(task.kind)}</Pill>}
         {summary && <ParentStatus summary={summary} />}
         {sortable && (
