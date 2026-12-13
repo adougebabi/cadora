@@ -45,26 +45,27 @@ var strArr = map[string]any{"type": "array", "items": map[string]any{"type": "st
 func (t *tools) defs() []provider.Tool {
 	return []provider.Tool{
 		fn("list_tasks", "列出这个项目的任务（编号、标题、状态、优先级、标签、队列位置）", nil),
-		fn("get_task", "看一个任务的详情：验收标准、状态、最近的失败原因", obj(map[string]any{"id": map[string]any{"type": "string"}}, "id")),
+		fn("get_task", "看一个任务的详情：验收标准、状态、最近的失败原因，以及它的运行用了多少 token（usage：input 含缓存读写，cost 是按 API 价格折算的美元，只用来比较任务之间的消耗）", obj(map[string]any{"id": map[string]any{"type": "string"}}, "id")),
 		fn("create_tasks", "建任务并派给开发 bot。每个任务要能在一次开发中完成", obj(map[string]any{
 			"title": map[string]any{"type": "string", "description": "多个任务的父任务名，用短语概括共同需求，重复派活沿用原名"},
 			"tasks": map[string]any{"type": "array", "items": obj(map[string]any{
-				"title":         map[string]any{"type": "string", "description": "短标题，20 字以内"},
-				"brief":         map[string]any{"type": "string", "description": "给开发 bot 的说明：背景、要做什么、注意什么"},
-				"criteria":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "验收标准，每条用「当……时，应……」"},
-				"areas":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "预计改动的目录或文件"},
-				"deps":          strArr,
-				"parent":        map[string]any{"type": "string", "description": "把这个任务挂到已有任务下做子任务时填父任务编号（如 T-5）；子任务不能再有子任务"},
-				"bot":           map[string]any{"type": "string", "description": "开发 bot 的 id；不填就派给第一个可用的开发 bot"},
-				"design":        map[string]any{"type": "boolean", "description": "有新页面、新交互或明显的界面改动时为 true：先让设计 bot 出原型，他确认后再开发。同一次调用里 design=true 的任务共用一个设计任务（一个设计 bot 一次设计完），不会每个任务各设计一次"},
-				"design_group":  map[string]any{"type": "string", "description": "很少用。同一次调用里确实是互不相关的几处界面、需要分开设计时，给每组起一个不同的名字；同名（或都不填）的共用一个设计任务"},
-				"design_title":  map[string]any{"type": "string", "description": "共用的设计任务的标题（不含「设计：」），比如「改版：整体框架」；不填就用这些任务的标题拼起来"},
-				"design_task":   map[string]any{"type": "string", "description": "已有一个还没完成的设计任务（如 T-57）覆盖这次改动时填它的编号：这个任务等它的原型确认后再开发，不另建设计任务，也不用再填 design"},
-				"images":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "他发的图片里和这个任务有关的编号（如 I-3，见消息里的「图片 N 张（编号 …）」）。设计稿、截图都要带上，设计 bot 和开发 bot 会拿到原图。不填时带上他最近几条消息里的所有图片；任务和图无关时传空数组 []"},
-				"design_reason": map[string]any{"type": "string", "description": "一句话说明为什么要（或不要）先出设计，比如「新增设置页，交互要先确认」「只改接口，没有界面改动」。会显示在任务详情里，每个任务都写"},
-				"priority":      map[string]any{"type": "string", "enum": []string{"high", "medium", "low"}, "description": "优先级，同级按父任务分组并按创建顺序排队，手动位置优先，默认 medium"},
-				"size":          map[string]any{"type": "string", "enum": []string{"small", "medium", "large"}, "description": "预计工作量；不填为 medium"},
-				"labels":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "标签，0 到多个。优先用预置的 " + strings.Join(model.PresetLabels, "、") + "，都不合适时可以自定义（每个 20 字以内，最多 10 个）"},
+				"title":           map[string]any{"type": "string", "description": "短标题，20 字以内"},
+				"brief":           map[string]any{"type": "string", "description": "给开发 bot 的说明：背景、要做什么、注意什么"},
+				"criteria":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "验收标准，每条用「当……时，应……」"},
+				"areas":           map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "预计改动的目录或文件"},
+				"deps":            strArr,
+				"parent":          map[string]any{"type": "string", "description": "把这个任务挂到已有任务下做子任务时填父任务编号（如 T-5）；子任务不能再有子任务"},
+				"bot":             map[string]any{"type": "string", "description": "开发 bot 的 id；不填就派给第一个可用的开发 bot"},
+				"design":          map[string]any{"type": "boolean", "description": "有新页面、新交互或明显的界面改动时为 true：先让设计 bot 出原型，他确认后再开发。同一次调用里 design=true 的任务共用一个设计任务（一个设计 bot 一次设计完），不会每个任务各设计一次"},
+				"design_group":    map[string]any{"type": "string", "description": "很少用。同一次调用里确实是互不相关的几处界面、需要分开设计时，给每组起一个不同的名字；同名（或都不填）的共用一个设计任务"},
+				"design_title":    map[string]any{"type": "string", "description": "共用的设计任务的标题（不含「设计：」），比如「改版：整体框架」；不填就用这些任务的标题拼起来"},
+				"design_task":     map[string]any{"type": "string", "description": "已有一个还没完成的设计任务（如 T-57）覆盖这次改动时填它的编号：这个任务等它的原型确认后再开发，不另建设计任务，也不用再填 design"},
+				"images":          map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "他发的图片里和这个任务有关的编号（如 I-3，见消息里的「图片 N 张（编号 …）」）。设计稿、截图都要带上，设计 bot 和开发 bot 会拿到原图。不填时带上他最近几条消息里的所有图片；任务和图无关时传空数组 []"},
+				"design_reason":   map[string]any{"type": "string", "description": "一句话说明为什么要（或不要）先出设计，比如「新增设置页，交互要先确认」「只改接口，没有界面改动」。会显示在任务详情里，每个任务都写"},
+				"priority":        map[string]any{"type": "string", "enum": []string{"high", "medium", "low"}, "description": "优先级，同级按父任务分组并按创建顺序排队，手动位置优先，默认 medium"},
+				"size":            map[string]any{"type": "string", "enum": []string{"small", "medium", "large"}, "description": "预计工作量；不填为 medium。large 会被拒绝：拆成几个 medium/small 的任务，确实拆不开时填 no_split_reason"},
+				"no_split_reason": map[string]any{"type": "string", "description": "size=large 又确实拆不开时，一句话说明为什么（比如「一次数据迁移，拆开会留下半迁移的库」）。能拆就不要填"},
+				"labels":          map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "标签，0 到多个。优先用预置的 " + strings.Join(model.PresetLabels, "、") + "，都不合适时可以自定义（每个 20 字以内，最多 10 个）"},
 				"checks": map[string]any{"type": "array", "description": "证明验收标准的检查。能写就写：命令（run）或 HTTP 请求（url + contains）", "items": obj(map[string]any{
 					"criterion": map[string]any{"type": "integer", "description": "对应第几条验收标准（从 1 开始）"},
 					"run":       map[string]any{"type": "string", "description": "在仓库根目录运行、成功退出即通过的命令"},
@@ -170,27 +171,31 @@ func (t *tools) run(name, args string) (string, string) {
 		if task.Waiting != "" {
 			res["waiting"] = task.Waiting
 		}
+		if u, err := t.st.TaskUsage(task.ID); err == nil && u.Runs > 0 {
+			res["usage"] = u
+		}
 		return jsonText(res), ""
 	case "create_tasks":
 		var in struct {
 			Title string
 			Tasks []struct {
-				Title        string
-				Brief        string
-				Criteria     []string
-				Areas        []string
-				Deps         []string
-				Parent       string
-				Bot          string
-				Design       bool
-				DesignReason string `json:"design_reason"`
-				Images       *[]string
-				DesignGroup  string `json:"design_group"`
-				DesignTitle  string `json:"design_title"`
-				DesignTask   string `json:"design_task"`
-				Priority     string
-				Size         string
-				Labels       []string
+				Title         string
+				Brief         string
+				Criteria      []string
+				Areas         []string
+				Deps          []string
+				Parent        string
+				Bot           string
+				Design        bool
+				DesignReason  string `json:"design_reason"`
+				Images        *[]string
+				DesignGroup   string `json:"design_group"`
+				DesignTitle   string `json:"design_title"`
+				DesignTask    string `json:"design_task"`
+				Priority      string
+				Size          string
+				Labels        []string
+				NoSplitReason string `json:"no_split_reason"`
 				// DuplicateOK: he explicitly wants another task like an open one.
 				DuplicateOK bool `json:"duplicate_ok"`
 				Checks      []struct {
@@ -206,6 +211,11 @@ func (t *tools) run(name, args string) (string, string) {
 		}
 		if len(in.Tasks) > 8 {
 			return fail(fmt.Errorf("一次最多建 8 个任务"))
+		}
+		if err := needsSplit(len(in.Tasks), func(i int) (string, string, string) {
+			return in.Tasks[i].Title, in.Tasks[i].Size, in.Tasks[i].NoSplitReason
+		}); err != nil {
+			return fail(err)
 		}
 		type created struct {
 			Parent                   string `json:",omitempty"`
@@ -761,4 +771,22 @@ func pickImages(named *[]string, recent []string) []string {
 		return *named
 	}
 	return recent
+}
+
+// needsSplit refuses large tasks: one dev session that writes thousands of lines rereads its whole,
+// ever-growing context on every turn, and is the most expensive thing a bot does (T-167: one 70-minute
+// run, 17M input tokens). Large work goes in as several medium or small tasks with deps, unless PM
+// says why it cannot be split.
+func needsSplit(n int, get func(int) (title, size, reason string)) error {
+	var large []string
+	for i := range n {
+		title, size, reason := get(i)
+		if strings.TrimSpace(size) == "large" && strings.TrimSpace(reason) == "" {
+			large = append(large, "「"+title+"」")
+		}
+	}
+	if len(large) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s 的工作量是 large，一次开发做不完，消耗也最大，没有建。把它拆成几个 medium 或 small 的任务，按层次分开（比如存储和接口、引擎、界面），用 deps 写清先后，放进同一次 create_tasks；他指定了 bot 就给每个子任务都填上。确实拆不开时，在这个任务上填 no_split_reason 说明原因", strings.Join(large, "、"))
 }
