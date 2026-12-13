@@ -287,7 +287,7 @@ function BotRow({ bot, spaceName }: { bot: Bot; spaceName: (id: string) => strin
   const meta = active.length ? (
     <>
       <StatusDot tone="info" pulse />
-      {t('botList.running', { task: active[0].id })}
+      {bot.engine} · {t('botList.running', { task: active[0].id })}
     </>
   ) : (
     `${bot.engine}${bot.model ? ` · ${bot.model}` : ''}${bot.spaceId ? ` · ${spaceName(bot.spaceId)}` : ''}`

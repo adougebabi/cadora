@@ -17,10 +17,10 @@ const project = { id: 'demo', name: 'Cadora', settings: {} }
 const origin = 'http://cadora.test'
 const offline = !!process.env.CADORA_SINGLE_PROCESS
 
-for (const width of [375, 768]) {
+for (const width of [375, 390, 768]) {
   const browser = await chromium.launch({ args: offline ? ['--single-process', '--no-zygote', '--disable-gpu'] : [] })
   try {
-    const height = 1200
+    const height = width === 390 ? 844 : 1200
     const page = await browser.newPage({ viewport: { width, height }, serviceWorkers: 'block' })
     const errors = []
     page.on('pageerror', e => errors.push(e.message))
@@ -60,6 +60,17 @@ for (const width of [375, 768]) {
     }
     // C3, C4
     await expect(card('T-161')).toContainText('验收脚本执行失败')
+    const header = page.locator('main header')
+    await expect(header.getByRole('button', { name: '返回' })).toBeVisible()
+    await expect(header.locator('svg.lucide-menu')).toHaveCount(0)
+    await expect(page.getByPlaceholder(/问收件箱/)).toHaveCount(0)
+    const failure = card('T-161')
+    await expect(failure.getByText('展开', { exact: true })).toHaveCount(0)
+    const details = await failure.getByText('查看详情').boundingBox()
+    const retry = await failure.getByText('重试', { exact: true }).boundingBox()
+    expect(retry.y).toBe(details.y)
+    expect(details.width + retry.width).toBeLessThan(width / 2)
+    expect(retry.x + retry.width).toBeGreaterThan(width - 48)
     await click(card('Antigravity').getByText('等它恢复'))
     await expect(page.getByText('等待中', { exact: true })).toBeVisible()
     await page.reload()
@@ -74,15 +85,23 @@ for (const width of [375, 768]) {
     if (offline) {
       await page.emulateMedia({ media: 'screen' })
       await page.pdf({ path: path + '.pdf', width, height, printBackground: true })
-    } else await page.screenshot({ path: path + '.png', fullPage: true })
+    } else await page.screenshot({ path: path + '.png', fullPage: width !== 390 })
     for (const task of tasks) {
-      await click(task.id === 'T-161' ? card(task.id).getByText('查看任务') : link(task.id))
+      await click(task.id === 'T-161' ? card(task.id).getByText('查看详情') : link(task.id))
       await expect(page).toHaveURL(origin + '/#/p/demo/task/' + task.id)
       await expect(page.locator('h1')).toContainText(task.title)
       await page.goBack()
       await page.reload()
       await expect(waiting).toContainText('T-160')
     }
+    await page.route('**/tasks/T-161/actions/retry', route => {
+      expect(route.request().method()).toBe('POST')
+      inbox = []
+      return route.fulfill({ json: { ...tasks.find(t => t.id === 'T-161'), state: 'ready' } })
+    })
+    await click(card('T-161').getByText('重试', { exact: true }))
+    await expect(page.getByTestId('inbox-handled')).toContainText('已重试')
+    await expect(page.getByText('都处理完了')).toBeVisible()
     expect(errors).toEqual([])
     console.log(width, 'passed')
   } finally {

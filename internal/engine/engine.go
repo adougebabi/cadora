@@ -130,7 +130,20 @@ type Info struct {
 
 // BuiltinKeys are the engines that ship with cadora, in display order. Plugins and engines defined in the
 // app cannot take these keys.
-var BuiltinKeys = []string{"claude", "codex", "opencode", "antigravity", "script"}
+var BuiltinKeys = []string{"claude", "codex", "opencode", "antigravity", "script", APIEngineKey}
+
+// APIEngineKey is the API engine (T-216): the fourth built-in engine next to Claude Code, Codex and
+// Antigravity. It calls a model API directly (Anthropic or OpenAI-compatible) with the settings saved under
+// Settings → engines, and has its own engine account, so its limits never mix with the CLI engines'.
+const APIEngineKey = "api"
+
+// APIEngineLabel is the API engine's name, shown to people and used as its engine account.
+const APIEngineLabel = "API 引擎"
+
+// ListedBuiltins are the built-in engines the app offers for bots, in display order: the three CLI engines
+// and the API engine, on an equal footing. OpenCode and the script engine stay reserved and runnable but are
+// only listed when a space reports them.
+var ListedBuiltins = []string{"claude", "codex", "antigravity", APIEngineKey}
 
 // Engine is the slot interface; built-ins and plugins both implement it.
 type Engine interface {
@@ -176,6 +189,7 @@ func init() {
 	Register(OpenCode{})
 	Register(Antigravity{})
 	Register(Script{})
+	Register(APIEngine{})
 }
 
 func installed(bin string) bool {

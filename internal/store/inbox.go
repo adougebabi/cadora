@@ -108,10 +108,14 @@ func (s *Store) blockedInbox(decisions []model.Decision, dismissed map[string]bo
 		if deciding[t.ID] {
 			continue
 		}
+		actions := []model.Action{{ID: "view", Label: "查看详情", Primary: true}}
+		if t.State == "parked" {
+			actions = []model.Action{{ID: "view", Label: "查看详情"}, {ID: "retry", Label: "重试", Primary: true}}
+		}
 		items = append(items, model.InboxItem{
 			ID: "failure:" + t.ID, Kind: "failure", TaskID: t.ID, ProjectID: t.ProjectID,
 			Title: t.Title, Detail: firstNonEmpty(t.reason, "任务已停止，请查看运行记录"), At: t.at,
-			Actions: []model.Action{{ID: "view", Label: "查看任务", Primary: true}},
+			Actions: actions,
 		})
 	}
 	return items, nil
