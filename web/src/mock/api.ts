@@ -156,13 +156,32 @@ function setBot(id: string, patch: Partial<Bot>) {
   if (b) Object.assign(b, patch)
 }
 
+function slotSnapshot() {
+  return db.spaces.map(space => {
+    if (space.state !== 'online') return space
+    const running = db.runs.flatMap(run => {
+      if (run.spaceId !== space.id || run.state !== 'running' || run.endedAt) return []
+      const task = db.tasks.find(t => t.id === run.taskId)
+      if (!task || task.kind === 'parent') return []
+      return [{ runId: run.id, taskId: task.id, projectId: task.projectId, title: task.title,
+        kind: run.kind, botId: run.botId, bot: db.bots.find(b => b.id === run.botId)?.name,
+        startedAt: run.startedAt, lastActivity: task.updatedAt, stalled: false }]
+    })
+    const queuedRuns = new Set(db.runs.filter(r => r.state === 'queued').map(r => r.taskId))
+    const queuedByBot = Object.fromEntries(db.bots.filter(b => b.spaceId === space.id).map(bot => [
+      bot.id, db.tasks.filter(t => t.botId === bot.id && t.kind !== 'parent' && t.state === 'ready' && (t.queueRank || queuedRuns.has(t.id)) && !t.queueWait).length,
+    ]))
+    return { ...space, running, slotsUsed: running.length, queuedByBot }
+  })
+}
+
 export const api = {
   projects: () => respond(db.projects, []),
   project: (id: string) => respond(db.projects.find((p) => p.id === id) ?? null, null),
   overview: (id: string) => respond({
     segments: {
       tasks: { data: db.tasks.filter((t) => t.projectId === id) },
-      spaces: { data: db.spaces },
+      spaces: { data: slotSnapshot() },
       spend: { data: mockSpend(id) },
       inbox: { data: db.inbox },
     },
@@ -231,7 +250,7 @@ export const api = {
     }
     return respond(total, total)
   },
-  spaces: () => respond(db.spaces, []),
+  spaces: () => respond(slotSnapshot(), []),
   inbox: () => respond(db.inbox, []),
   messages: (conversationId: string) => respond(db.messages.filter((m) => m.conversationId === conversationId).sort((a, b) => a.at - b.at), []),
   conversations: () => respond(buildConversations(), []),
@@ -613,7 +632,7 @@ export const api = {
       r.summary = '已手动取消额度限制'
       const bot = db.bots.find(b => b.id === r.botId)
       if (bot?.status === 'stuck') Object.assign(bot, { status: 'idle', activity: '' })
-      Object.assign(db.tasks.find(t => t.id === r.taskId)!, { state: 'ready', parkedReason: '', quotaTarget: undefined })
+      Object.assign(db.tasks.find(t => t.id === r.taskId)!, { state: 'ready', parkedReason: '', queueWait: undefined, quotaTarget: undefined })
       db.runs.unshift({ ...r, id: r.id + '-retry', state: 'queued', summary: '排队中', startedAt: 0, endedAt: undefined, minutes: 0 })
     }
   },
@@ -876,6 +895,13 @@ function withGate(t: Task): Task {
 function setTask(t: Task, state: Task['state']) {
   t.state = state
   t.updatedAt = Date.now()
+  if (state === 'paused' || state === 'done' || state === 'canceled') {
+    for (const run of db.runs) {
+      if (run.taskId !== t.id || run.state !== 'running') continue
+      run.state = state === 'done' ? 'succeeded' : 'canceled'
+      run.endedAt = t.updatedAt
+    }
+  }
 }
 
 function projectQueue(projectId: string): QueueEntry[] {

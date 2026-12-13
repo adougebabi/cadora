@@ -66,7 +66,7 @@ export const bots: Bot[] = [
 
 bots.unshift(
   { ...bots[0], id: 'cad-pm', projectId: 'cadora', name: 'PM Bot' },
-  { ...bots[3], id: 'cad-dev', projectId: 'cadora', name: 'Codex Bot', engine: 'Codex', engineKey: 'codex', currentTaskId: 'T-48', activity: '实现任务标签筛选' },
+  { ...bots[3], id: 'cad-dev', spaceId: 'vps-a', projectId: 'cadora', name: 'Codex Bot', engine: 'Codex', engineKey: 'codex', currentTaskId: 'T-48', activity: '实现任务标签筛选' },
   { ...bots[2], id: 'cad-ops', projectId: 'cadora', name: 'DevOps Bot', currentTaskId: 'T-49', activity: '等你增加运行次数' },
   { ...bots[4], id: 'cad-qa', projectId: 'cadora', name: 'QA Bot', currentTaskId: 'T-48', activity: '验证任务筛选' },
 )
@@ -171,7 +171,7 @@ export const tasks: Task[] = [
     deps: ['T-22'], reworkCount: 0, updatedAt: min(18), flags: [],
   },
   {
-    id: 'T-26', projectId: 'cc', kind: 'dev', title: '导出聊天记录支持按日期筛选', state: 'ready',
+    id: 'T-26', botId: 'cc-dev-2', projectId: 'cc', kind: 'dev', title: '导出聊天记录支持按日期筛选', state: 'ready',
     priority: 'medium', size: 'small', queuePos: 3, queueRank: 1, queueReason: '中优先级 · 按创建顺序', labels: ['优化'],
     summary: '在导出面板增加起止日期选择器',
     criteria: [{ id: 'C1', text: '当选择起止日期导出时，应只导出该区间内的聊天记录' }],
@@ -367,8 +367,7 @@ export const spaces: Space[] = [
       { name: 'OpenCode', state: 'ok' },
       { name: 'API 引擎', state: 'limited', limitReason: apiStops[0].reason, until: apiResetAt, limitReset: true },
     ],
-    projects: ['cc', 'ael'],
-    running: [{ runId: 'R-91', taskId: 'T-19', projectId: 'cc', title: '换装接口偶发超时', kind: 'dev', bot: '开发-2', startedAt: min(12), lastActivity: min(1), stalled: false }],
+    projects: ['cc', 'ael', 'cadora'],
   },
   {
     id: 'mac', name: 'Mac', state: 'online', lastSeen: min(0), labels: ['macos', 'local-model', 'browser'], slots: 2, slotsUsed: 2,
@@ -379,11 +378,7 @@ export const spaces: Space[] = [
       { name: 'Gemini', state: 'missing' },
       { name: 'API 引擎', state: 'limited', limitReason: apiStops[2].reason },
     ],
-    projects: ['cc'],
-    running: [
-      { runId: 'R-92', taskId: 'T-20', projectId: 'cc', title: '意图跟进排进日程', kind: 'verify', startedAt: min(4), lastActivity: min(0), stalled: false },
-      { runId: 'R-90', taskId: 'T-17', projectId: 'cc', title: '收藏夹空状态', kind: 'dev', bot: '开发-1', startedAt: min(48), lastActivity: min(14), stalled: true },
-    ],
+    projects: ['cc', 'cadora'],
   },
   {
     id: 'vps-b', name: 'VPS-B', state: 'offline', lastSeen: hr(50), labels: ['linux', 'x64'], slots: 1, slotsUsed: 0,

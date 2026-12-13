@@ -1,3 +1,5 @@
+import { BotSlots } from '@/components/space/bot-slots'
+import { projectRuns, useSlotSnapshot } from '@/lib/slots'
 import { QuotaActions, ResetButton } from '@/components/engine-limit'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -50,7 +52,6 @@ import {
   isBlockedSubtask,
   needsIntervention,
   hasLaneProblem,
-  isRunningTask,
   computeDropSlotIndex,
   computeMovePayload,
   isQueued,
@@ -478,7 +479,7 @@ function SubtaskFold({ parent, subtasks, bots = [] }: { parent: Task; subtasks: 
 const filters = [
   { label: '全部', matches: (task: Task) => task.state !== 'done', icon: null, tone: '' },
   { label: '需人工介入', matches: needsIntervention, icon: AlertTriangle, tone: 'text-warning' },
-  { label: '运行中', matches: isRunningTask, icon: Zap, tone: 'text-info' },
+  { label: '运行中', matches: () => false, icon: Zap, tone: 'text-info' },
 ]
 
 /** Toggle text per I-23: 「+ 设计中 (N)」 while folded, 「✓ 已完成 (N)」 for the done lane. */
@@ -526,6 +527,7 @@ function LabelFilterButton({ labels, label, onChange }: { labels: string[]; labe
 }
 
 function BoardHeader({
+  runningCount,
   headerAction,
   tasks = [],
   filter = 0,
@@ -539,6 +541,7 @@ function BoardHeader({
   labelFilter,
 }: {
   headerAction?: ReactNode
+  runningCount?: number
   tasks?: Task[]
   filter?: number
   onFilter?: (value: number) => void
@@ -558,7 +561,7 @@ function BoardHeader({
       <div role="group" aria-label="筛选任务" data-testid="status-filters" className="filter-row @min-[66rem]:flex-none">
         {filters.map(({ label, matches, icon: Icon, tone }, i) => (
           <button key={label} type="button" className="filter-chip" aria-pressed={filter === i} disabled={!onFilter} onClick={() => onFilter?.(i)}>
-            {Icon && <Icon className={cn('size-3.5', tone)} aria-hidden />}{label}<span className="filter-count">({tasks.filter(matches).length})</span>
+            {Icon && <Icon className={cn('size-3.5', tone)} aria-hidden />}{label}<span className="filter-count">({i === 2 ? runningCount ?? '未知' : tasks.filter(matches).length})</span>
           </button>
         ))}
       </div>
@@ -891,13 +894,18 @@ export function TaskBoard({
     const labels = [task.id, task.title, task.branch, assignee?.name, ...task.flags, ...(task.labels ?? []), t(`board.priority.${normalizePriority(task.priority)}`), t(`board.difficulty.${normalizeSize(task.size)}`)]
     return labels.join(' ').toLowerCase().includes(term)
   }, [bots, query, t])
+  const spaces = useSlotSnapshot()
+  const runs = useMemo(() => projectRuns(spaces.data, projectId), [spaces.data, projectId])
+  const matchesStatus = useCallback((task: Task) => filter === 2
+    ? !!runs?.some(run => run.taskId === task.id || subtasks.get(task.id)?.some(child => child.id === run.taskId))
+    : filters[filter].matches(task), [filter, runs, subtasks])
   const filtered = useMemo(
-    () => topLevel.filter(task => filters[filter].matches(task) && matchesQuery(task)),
-    [topLevel, filter, matchesQuery],
+    () => topLevel.filter(task => matchesStatus(task) && matchesQuery(task)),
+    [topLevel, matchesStatus, matchesQuery],
   )
   const doneFiltered = useMemo(
-    () => doneAll.filter(task => (filter === 0 || filters[filter].matches(task)) && matchesQuery(task)),
-    [doneAll, filter, matchesQuery],
+    () => doneAll.filter(task => (filter === 0 || matchesStatus(task)) && matchesQuery(task)),
+    [doneAll, filter, matchesStatus, matchesQuery],
   )
   const lanesMap = useMemo(
     () => Object.fromEntries(BOARD_LANES.map((l) => [l.key, l.key === 'done' ? doneFiltered : laneTasks(filtered, l.key)])) as Record<BoardLaneKey, Task[]>,
@@ -1380,6 +1388,7 @@ export function TaskBoard({
   return (
     <div className={BOARD_WRAP} ref={boardRef}>
       {desktop ? <BoardHeader
+        runningCount={runs?.length}
         tasks={topLevel}
         filter={filter}
         query={query}
@@ -1409,6 +1418,7 @@ export function TaskBoard({
           <button className="filter-chip" onClick={() => {setFilter(0); setQuery(''); onLabelChange?.(undefined)}}>清除筛选</button>
         </div>
       )}
+      <div className="mx-3 mt-2 mb-1"><BotSlots spaces={spaces.data} bots={bots} pid={projectId} /></div>
       {!desktop && <LaneSwitcher tabs={mobileTabs} active={activeTab} onSelect={setActiveTab} subtasks={subtasks} />}
       <p className="sr-only" id="board-keyboard-help">
         {t('board.keyboardHelp')}

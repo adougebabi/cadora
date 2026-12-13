@@ -267,6 +267,7 @@ export interface Space {
   projects: string[]
   /** One entry per occupied slot. */
   running?: SlotRun[]
+  queuedByBot?: Record<string, number>
   /** Version of the space's program. */
   version?: string
   /** Its program can update itself (older ones need one manual update). */
@@ -281,6 +282,7 @@ export interface Space {
 
 /** A run occupying one of a space's slots. */
 export interface SlotRun {
+  botId?: string
   runId: string
   taskId: string
   projectId: string

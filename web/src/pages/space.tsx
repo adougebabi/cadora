@@ -1,3 +1,5 @@
+import { BotSlots } from '@/components/space/bot-slots'
+import { useSlotSnapshot } from '@/lib/slots'
 import { SpaceResources } from '@/components/space/resources'
 import { EngineLimit } from '@/components/engine-limit'
 import { useLayoutEffect, useRef, useState } from 'react'
@@ -8,7 +10,7 @@ import { Link } from '@tanstack/react-router'
 import { Check, Copy, Cpu, Loader2, MemoryStick, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CopyCommand, EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, TimeAgo, useTimeAgo } from '@/components/common'
-import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useSpaces } from '@/lib/queries'
+import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useAllBots } from '@/lib/queries'
 import { spaceStateTone } from '@/lib/status'
 import type { Space } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -19,7 +21,9 @@ function SpaceUsagePlaceholder() {
 
 export default function SpacesPage() {
   const { t } = useTranslation()
-  const spaces = useSpaces()
+  const spaces = useSlotSnapshot()
+  const projects = useProjects()
+  const bots = useAllBots()
   const focusedSpace = useRef<{ id: string; index: number } | null>(null)
   useLayoutEffect(() => {
     const previous = focusedSpace.current
@@ -34,6 +38,11 @@ export default function SpacesPage() {
     <div className="min-h-svh">
       <PageHeader title={t('spaces.title')} subtitle={t('spaces.subtitle')} />
       <div className="mx-auto max-w-3xl space-y-6 px-3 py-4 lg:px-6">
+        <div className="space-y-2">
+          {projects.data?.map(project => (
+            <BotSlots key={project.id} spaces={spaces.data} bots={bots.data} pid={project.id} title={project.name} />
+          ))}
+        </div>
         <QueryView
           query={spaces}
           loading={<SpaceUsagePlaceholder />}
@@ -95,7 +104,7 @@ function SpaceCard({ space }: { space: Space }) {
         <div className="text-right">
           <Pill tone={tone}>{t(`spaceState.${space.state}`)}</Pill>
           <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-            {space.state === 'online' ? t('spaces.slots', { used: space.slotsUsed, total: space.slots }) : t('spaces.lastSeen', { time: ago(space.lastSeen) })}
+            {space.state === 'online' ? t('spaces.slots', { used: space.running?.length ?? '未知', total: space.slots }) : t('spaces.lastSeen', { time: ago(space.lastSeen) })}
           </p>
         </div>
       </div>
@@ -151,10 +160,11 @@ function SpaceCard({ space }: { space: Space }) {
 function SlotList({ space }: { space: Space }) {
   const { t } = useTranslation()
   const ago = useTimeAgo()
-  const running = space.running ?? []
+  const running = space.running
+  if (!running) return null
   const free = Math.max(space.slots - running.length, 0)
   return (
-    <ul className="mx-3 mb-3 space-y-2 lg:space-y-1" aria-label={t('spaces.slots', { used: space.slotsUsed, total: space.slots })}>
+    <ul className="mx-3 mb-3 space-y-2 lg:space-y-1" aria-label={t('spaces.slots', { used: running.length, total: space.slots })}>
       {running.map((r) => (
         <li key={r.runId}>
           <Link
