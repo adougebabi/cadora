@@ -88,29 +88,72 @@ func NormalizeProtocol(p string) string {
 	return ""
 }
 
-// APIEngine is the API engine as the space registers it: it needs no CLI, so every space that knows it
-// declares it (Detect). Its settings come with each run (RunSpec.Engine.API); the space runs it as
-// API{Engine: APIEngineKey, Conf: …}.
-type APIEngine struct{}
-
-func (APIEngine) Info() Info      { return Info{Key: APIEngineKey, Label: APIEngineLabel} }
-func (APIEngine) Available() bool { return true }
-func (APIEngine) Run(ctx context.Context, inv Invocation, events chan<- Event) (Result, error) {
-	return API{Engine: APIEngineKey}.Run(ctx, inv, events)
+// APIEngine is the API engine (T-216, T-217): an Engine of its own, next to the CLI engines, not a mode of
+// one of them. Its settings (interface format, base URL, key, model) come with each run (RunSpec.Engine.API)
+// and are all it uses: no defaults, no environment key, no mode switch. Registered with empty settings so
+// every space declares it (Detect); the space runs it as APIEngine{Conf: …} with the run's settings.
+type APIEngine struct {
+	Conf APIConfig
 }
 
-// API runs one engine through its model API.
+func (APIEngine) Info() Info { return Info{Key: APIEngineKey, Label: APIEngineLabel} }
+
+// Available: the API engine needs nothing installed, so the space can always declare it. Whether a run can
+// start is Missing: settings that are not filled in stop the run before any request.
+func (APIEngine) Available() bool { return true }
+
+// Missing lists the settings the API engine still needs, in the words of the settings page (empty: ready).
+func (e APIEngine) Missing() []string { return APIEngineMissing(e.Conf) }
+
+// APIEngineMissing lists what the API engine's settings leave out, in the words of Settings → engines → API
+// 引擎. An unknown interface format counts as missing: there is no protocol to send the request in.
+func APIEngineMissing(c APIConfig) []string {
+	var out []string
+	if NormalizeProtocol(c.Protocol) == "" {
+		out = append(out, "接口格式")
+	}
+	if strings.TrimSpace(c.BaseURL) == "" {
+		out = append(out, "Base URL")
+	}
+	if strings.TrimSpace(c.Key) == "" {
+		out = append(out, "API Key")
+	}
+	if strings.TrimSpace(c.Model) == "" {
+		out = append(out, "模型")
+	}
+	return out
+}
+
+// APIEngineSetupHint is the stop line for an incomplete API engine: what is missing and where to fill it in.
+func APIEngineSetupHint(missing []string) string {
+	what := "接口格式、Base URL、API Key 和模型"
+	if len(missing) > 0 {
+		what = strings.Join(missing, "、")
+	}
+	return "API 引擎还没配置完整（缺 " + what + "）：到「设置 → 引擎 → API 引擎」补上后重试，这次没有发出请求"
+}
+
+func (e APIEngine) Run(ctx context.Context, inv Invocation, events chan<- Event) (Result, error) {
+	if missing := e.Missing(); len(missing) > 0 {
+		return Result{Summary: APIEngineSetupHint(missing), Failure: FailureConfig}, nil
+	}
+	return runAPI(ctx, apiTarget{
+		protocol: NormalizeProtocol(e.Conf.Protocol),
+		base:     strings.TrimRight(strings.TrimSpace(e.Conf.BaseURL), "/"),
+		model:    strings.TrimSpace(e.Conf.Model),
+		key:      strings.TrimSpace(e.Conf.Key),
+		banner:   "API 引擎",
+	}, inv, events)
+}
+
+// API runs one CLI engine through its model API (T-167's API mode, still offered for Claude Code, Codex and
+// Antigravity). The API engine does not go through here: see APIEngine.
 type API struct {
 	Engine string // claude, codex, antigravity
 	Conf   APIConfig
 }
 
-func (a API) Info() Info {
-	if a.Engine == APIEngineKey {
-		return Info{Key: APIEngineKey, Label: APIEngineLabel}
-	}
-	return Info{Key: a.Engine, Label: a.Engine + " API"}
-}
+func (a API) Info() Info { return Info{Key: a.Engine, Label: a.Engine + " API"} }
 
 // Available: the engine has an API mode and a key (settings or environment).
 func (a API) Available() bool { _, _, _, key := a.resolve(""); return key != "" }
@@ -118,20 +161,6 @@ func (a API) Available() bool { _, _, _, key := a.resolve(""); return key != "" 
 // resolve fills in what the settings leave out. The bot's model is used only when it is a full API model
 // name: CLI aliases such as "opus" or "sonnet" mean nothing to the API.
 func (a API) resolve(botModel string) (protocol, base, model, key string) {
-	if a.Engine == APIEngineKey {
-		// The API engine has no defaults and no environment key: everything comes from its settings.
-		protocol = NormalizeProtocol(a.Conf.Protocol)
-		base = strings.TrimRight(strings.TrimSpace(a.Conf.BaseURL), "/")
-		model = strings.TrimSpace(a.Conf.Model)
-		if model == "" && fullModelName(botModel) {
-			model = botModel
-		}
-		key = strings.TrimSpace(a.Conf.Key)
-		if base == "" || model == "" {
-			key = ""
-		}
-		return
-	}
 	d := apiDefaults[a.Engine]
 	protocol, base, model, key = d.Protocol, d.BaseURL, d.Model, strings.TrimSpace(a.Conf.Key)
 	if b := strings.TrimRight(strings.TrimSpace(a.Conf.BaseURL), "/"); b != "" {
@@ -518,12 +547,45 @@ func (a API) Run(ctx context.Context, inv Invocation, events chan<- Event) (Resu
 	if protocol == "" {
 		return Result{}, fmt.Errorf("%s 没有 API 模式", a.Engine)
 	}
-	if key == "" && a.Engine == APIEngineKey {
-		return Result{OK: false, Summary: "API 引擎还没配置完整：到「设置 → 引擎 → API 引擎」填写接口格式、Base URL、API Key 和模型"}, nil
-	}
 	if key == "" {
-		return Result{OK: false, Summary: fmt.Sprintf("%s 设为 API 模式，但没有 API key：到「设置 → 引擎」填写，或在空间上设置 %s", a.Engine, apiDefaults[a.Engine].EnvKey)}, nil
+		return Result{OK: false, Failure: FailureConfig, Summary: fmt.Sprintf("%s 设为 API 模式，但没有 API key：到「设置 → 引擎」填写，或在空间上设置 %s", a.Engine, apiDefaults[a.Engine].EnvKey)}, nil
 	}
+	return runAPI(ctx, apiTarget{protocol: protocol, base: base, model: model, key: key, banner: "API 模式"}, inv, events)
+}
+
+// apiTarget is one resolved model API endpoint: everything a run needs to send requests.
+type apiTarget struct {
+	protocol, base, model, key string
+	banner                     string // first word of the opening log line
+}
+
+// The run's stop causes, as the control plane shows them (Result.Failure, task engineFailure).
+const (
+	FailureAuth    = "auth"          // the key is invalid or not allowed
+	FailureBalance = "balance"       // no credit left
+	FailureRate    = "rate"          // rate limited
+	FailureNetwork = "network"       // unreachable, timed out or down, after a few tries
+	FailureConfig  = "configuration" // settings incomplete: no request was sent
+)
+
+// failureOf maps an API error kind to the stop cause shown to people ("" for errors that are not one).
+func failureOf(kind string) string {
+	switch kind {
+	case "auth":
+		return FailureAuth
+	case "balance":
+		return FailureBalance
+	case "rate_limit":
+		return FailureRate
+	case "transient":
+		return FailureNetwork
+	}
+	return ""
+}
+
+// runAPI is the agent loop over the model API, shared by the API engine and the CLI engines' API mode.
+func runAPI(ctx context.Context, t apiTarget, inv Invocation, events chan<- Event) (Result, error) {
+	protocol, base, model, key := t.protocol, t.base, t.model, t.key
 	h := apiHTTP{client: apiClient, key: key, protocol: protocol, maxRetries: 3, sleep: sleepCtx}
 	tools := make([]map[string]any, len(apiTools))
 	var conv apiConv
@@ -546,10 +608,10 @@ func (a API) Run(ctx context.Context, inv Invocation, events chan<- Event) (Resu
 	if u, err := url.Parse(base); err == nil && u.Host != "" {
 		host = u.Host
 	}
-	if a.Engine == APIEngineKey {
+	if t.banner == "API 引擎" {
 		send(events, Event{Kind: "log", Text: fmt.Sprintf("API 引擎：%s · %s · %s 接口（不启动 CLI）", host, model, protocol)})
 	} else {
-		send(events, Event{Kind: "log", Text: fmt.Sprintf("API 模式：%s · %s（不启动 CLI）", host, model)})
+		send(events, Event{Kind: "log", Text: fmt.Sprintf("%s：%s · %s（不启动 CLI）", t.banner, host, model)})
 	}
 
 	maxTurns := inv.Limits.MaxTurns
@@ -578,6 +640,7 @@ func (a API) Run(ctx context.Context, inv Invocation, events chan<- Event) (Resu
 				return res, nil
 			}
 			send(events, Event{Kind: "log", Text: "错误：" + ae.Error()})
+			res.Failure = failureOf(ae.Kind)
 			switch ae.Kind {
 			case "auth", "balance", "rate_limit":
 				// The run stops where it is; the space keeps the work (see the dev run's quota path) and the
@@ -588,6 +651,9 @@ func (a API) Run(ctx context.Context, inv Invocation, events chan<- Event) (Resu
 				if !ae.RetryAt.IsZero() {
 					send(events, Event{Kind: "quota", ResetAt: ae.RetryAt, Text: res.Quota.Raw})
 				}
+			case "transient":
+				// Unreachable or down even after a few tries: stop here with the cause, no more retries.
+				res.Summary = shorten(fmt.Sprintf("连不上模型 API（%s），试了 %d 次都没成功：%s。请检查网络和 Base URL 后重试", host, h.maxRetries+1, ae.Message), 300)
 			default:
 				res.Summary = shorten(ae.Error(), 300)
 			}

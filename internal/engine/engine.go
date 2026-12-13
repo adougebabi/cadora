@@ -119,6 +119,9 @@ type Result struct {
 	// SessionCostUSD is the whole session's cost so far, when the engine reports it cumulatively (Claude);
 	// the next resume passes it back as Invocation.SessionCostUSD.
 	SessionCostUSD float64 `json:"sessionCostUSD,omitempty"`
+	// Failure is why a model API run stopped (FailureAuth, FailureBalance, FailureRate, FailureNetwork,
+	// FailureConfig); empty for every other result. Such a stop is not retried on its own.
+	Failure string `json:"failure,omitempty"`
 }
 
 // Info describes an engine for detection and the UI.

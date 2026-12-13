@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"cadora/internal/engine"
+	"cadora/internal/model"
 )
 
 // ---------- the API engine (T-216) ----------
@@ -36,7 +37,15 @@ func apiEngineConfig(q dbq) engine.APIConfig {
 
 // apiEngineReady reports whether the API engine can run: every setting is filled in.
 func apiEngineReady(c engine.APIConfig) bool {
-	return strings.TrimSpace(c.Key) != "" && strings.TrimSpace(c.BaseURL) != "" && strings.TrimSpace(c.Model) != ""
+	return len(engine.APIEngineMissing(c)) == 0
+}
+
+// apiEngineMissing lists the API engine settings still missing when key is the API engine (nil otherwise).
+func apiEngineMissing(q dbq, key string) []string {
+	if key != engine.APIEngineKey {
+		return nil
+	}
+	return engine.APIEngineMissing(apiEngineConfig(q))
 }
 
 // maskKey shows that a key is saved without revealing it: at most its last four characters, and only for
@@ -62,10 +71,10 @@ func apiEngineView(q dbq) *EngineAPIView {
 	return v
 }
 
-// apiEngineSpec is the API engine's settings handed to one run (with the key, for the space only).
+// apiEngineSpec is the API engine's settings handed to one run (with the key, for the space only). The API
+// engine is an engine of its own: no mode switch is set or read for it.
 func apiEngineSpec(q dbq) *engine.APIConfig {
 	c := apiEngineConfig(q)
-	c.Mode = "api"
 	return &c
 }
 
@@ -162,4 +171,28 @@ func (s *Store) saveAPIEngine(in EngineAPIInput) (*EngineAPIView, error) {
 		return nil
 	})
 	return view, err
+}
+
+// fillAPIEngine marks a task that runs on the API engine (EngineKey) and, when it is parked by the API
+// engine, why (EngineFailure): from the stop the last run recorded (its engineFailure, or the source of the
+// limit it hit), so the task page shows the cause and the way out (settings, lift the limit, retry).
+func (s *Store) fillAPIEngine(t *model.Task) {
+	var key string
+	s.db.QueryRow("SELECT COALESCE(engine_key,'') FROM bots WHERE id=?", t.BotID).Scan(&key)
+	var runEngine, failure, source string
+	if t.State == "parked" {
+		s.db.QueryRow(`SELECT engine, COALESCE(json_extract(NULLIF(result,''),'$.engineFailure'),''), COALESCE(json_extract(NULLIF(result,''),'$.quota.source'),'')
+			FROM runs WHERE task_id=? AND state IN ('failed','suspended') ORDER BY rowid DESC LIMIT 1`, t.ID).Scan(&runEngine, &failure, &source)
+	}
+	if key != engine.APIEngineKey && runEngine != engine.APIEngineLabel {
+		return
+	}
+	t.EngineKey = engine.APIEngineKey
+	if t.EngineFailure != "" || runEngine != engine.APIEngineLabel {
+		return
+	}
+	if failure == "" {
+		failure = map[string]string{"api_auth": engine.FailureAuth, "api_balance": engine.FailureBalance, "api_rate_limit": engine.FailureRate}[source]
+	}
+	t.EngineFailure = failure
 }
