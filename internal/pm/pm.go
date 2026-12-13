@@ -265,9 +265,9 @@ func (w *replyWriter) finish(reply, detail string) error {
 
 func stepFor(tool string) int {
 	switch tool {
-	case "list_tasks", "get_task", "list_constraints", "project_status", "task_runs", "recall":
+	case "list_tasks", "get_task", "list_constraints", "project_status", "task_runs", "recall", "diagnose_dispatch":
 		return 1
-	case "create_tasks", "move_task", "task_action", "reassign_task", "start_investigation":
+	case "create_tasks", "move_task", "task_action", "reassign_task", "start_investigation", "heal_dispatch":
 		return 3
 	case "record_constraint", "ask_decision", "remember":
 		return 2

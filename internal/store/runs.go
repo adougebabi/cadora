@@ -792,7 +792,15 @@ const runnableTaskState = `(t.kind<>'design' OR r.kind='design') AND CASE r.kind
 // Suitable: the project lets this space do this kind of work, the scheduling rules allow it
 // (dependencies, overlapping changes, how much waits on the person, one merge at a time), and for
 // agent runs the bot's engine — or its fallback — is usable on this space with a free slot.
+// NextRun hands a space its next run (nil: nothing for it now). Every answer is recorded for the
+// dispatch watch (T-171): a failing /next stops all dispatch while the control plane looks healthy.
 func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
+	spec, err := s.nextRun(spaceID)
+	s.noteNext(spaceID, err)
+	return spec, err
+}
+
+func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 	var spec *RunSpec
 	err := s.write([]string{TopicTasks, TopicMessages, TopicBots, TopicSpaces}, func(tx *sql.Tx) error {
 		if err := s.touchSpace(tx, spaceID); err != nil {
@@ -2083,6 +2091,16 @@ func shortSHA(sha string) string {
 // requeued (up to MaxAttempts), engine accounts whose reset time passed become usable, and runs suspended
 // on quota go back to the queue. Every state therefore has an automatic way out (design §3.3).
 func (s *Store) Sweep() error {
+	err := s.sweep()
+	// The dispatch watch runs even when the rest of the tick failed: a broken tick is exactly when
+	// dispatch stops, and the person must hear about it (T-171).
+	if werr := s.WatchDispatch(); werr != nil {
+		err = errors.Join(err, werr)
+	}
+	return err
+}
+
+func (s *Store) sweep() error {
 	err := s.write([]string{TopicSpaces, TopicTasks, TopicMessages, TopicBots, TopicInbox}, func(tx *sql.Tx) error {
 		now := s.now()
 		if _, err := tx.Exec("UPDATE spaces SET state='offline' WHERE state='online' AND last_seen < ?", now-SpaceOfflineAfter.Milliseconds()); err != nil {

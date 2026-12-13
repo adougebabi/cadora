@@ -311,6 +311,17 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		at, trigger, err := s.Store.LastPatrol()
 		return map[string]any{"anomalies": list, "lastPatrolAt": at, "lastTrigger": trigger}, err
 	})
+	// Dispatch diagnosis and self-healing (T-171): run right here, never queued, take no slot.
+	a("GET /api/v1/projects/{id}/dispatch", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return s.Store.DiagnoseDispatch(r.PathValue("id"))
+	})
+	a("POST /api/v1/projects/{id}/dispatch/heal", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		res, err := s.Store.HealDispatch(r.PathValue("id"))
+		if err == nil && (len(res.Released) > 0 || len(res.Requeued) > 0) {
+			s.wakeSpaces()
+		}
+		return res, err
+	})
 	a("GET /api/v1/tasks/{id}/anomalies", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		if _, err := s.Store.Task(r.PathValue("id")); err != nil {
 			return nil, err
