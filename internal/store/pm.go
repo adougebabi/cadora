@@ -82,7 +82,8 @@ func (s *Store) LogProgress(projectID, line string) error {
 	})
 }
 
-// UnsummarizedCount is how many PM-chat messages came after the last summary.
+// UnsummarizedCount is how many PM-chat messages came after the last summary (system notices left out:
+// they are not the conversation and must not trigger a rewrite).
 func (s *Store) UnsummarizedCount(projectID string) (int, int64, error) {
 	st, err := s.PMState(projectID)
 	if err != nil {
@@ -90,15 +91,22 @@ func (s *Store) UnsummarizedCount(projectID string) (int, int64, error) {
 	}
 	var n int
 	var maxSeq sql.NullInt64
-	err = s.db.QueryRow("SELECT COUNT(*), MAX(seq) FROM messages WHERE conversation_id=? AND seq>?", "pm:"+projectID, st.SummarizedSeq).Scan(&n, &maxSeq)
+	err = s.db.QueryRow("SELECT COUNT(*) FILTER (WHERE "+notSystemNotice+"), MAX(seq) FROM messages WHERE conversation_id=? AND seq>?", "pm:"+projectID, st.SummarizedSeq).Scan(&n, &maxSeq)
 	return n, maxSeq.Int64, err
 }
 
-// RecentMessages returns the last n messages of a conversation, oldest first.
+// RecentMessages returns the last n messages of a conversation, oldest first, leaving out system notices
+// (IsSystemNotice): PM's window holds what the person and PM said, not the queue's status lines.
 func (s *Store) RecentMessages(conversationID string, n int) ([]model.Message, error) {
-	all, err := s.Messages(conversationID)
+	msgs, err := s.Messages(conversationID)
 	if err != nil {
 		return nil, err
+	}
+	all := msgs[:0]
+	for _, m := range msgs {
+		if !IsSystemNotice(m) {
+			all = append(all, m)
+		}
 	}
 	if len(all) > n {
 		all = all[len(all)-n:]
@@ -205,4 +213,32 @@ func (s *Store) SetBotActivity(botID, status, activity string) error {
 		_, err := tx.Exec("UPDATE bots SET status=?, activity=?, last_seen=? WHERE id=?", status, activity, s.now(), botID)
 		return err
 	})
+}
+
+// SystemNotices is what the flow currently reports for a project, for PM's turn state: the open queue
+// stall (if any) and the newest distinct system notices of the PM chat from the last day, newest first.
+func (s *Store) SystemNotices(projectID string, n int) (stuck string, recent []string, err error) {
+	err = s.db.QueryRow("SELECT queue_stuck_summary FROM pm_state WHERE project_id=?", projectID).Scan(&stuck)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", nil, err
+	}
+	rows, err := s.db.Query(`SELECT json_extract(body,'$.text') FROM messages
+ WHERE conversation_id=? AND NOT (`+notSystemNotice+`) AND at>=? ORDER BY seq DESC LIMIT 50`,
+		"pm:"+projectID, s.now()-24*3600*1000)
+	if err != nil {
+		return stuck, nil, err
+	}
+	defer rows.Close()
+	seen := map[string]bool{}
+	for rows.Next() && len(recent) < n {
+		var text sql.NullString
+		if err := rows.Scan(&text); err != nil {
+			return stuck, nil, err
+		}
+		if t := strings.TrimSpace(text.String); t != "" && !seen[t] {
+			seen[t] = true
+			recent = append(recent, t)
+		}
+	}
+	return stuck, recent, rows.Err()
 }
