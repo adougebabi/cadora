@@ -56,7 +56,7 @@ pre_merge: [readme]
 `), 0o644)
 	run(t, seedRepo, "git", "add", ".")
 	run(t, seedRepo, "git", "commit", "-q", "-m", "init")
-	run(t, seedRepo, "git", "push", "-q", origin, "main")
+	run(t, seedRepo, "git", "push", "-q", origin, "main", "main:dev")
 
 	store.PasswordRounds = 1000
 	st, err := store.Open(":memory:")
@@ -183,7 +183,7 @@ screenshots:
 `), 0o644)
 	run(t, seedRepo, "git", "add", ".")
 	run(t, seedRepo, "git", "commit", "-q", "-m", "init")
-	run(t, seedRepo, "git", "push", "-q", origin, "main")
+	run(t, seedRepo, "git", "push", "-q", origin, "main", "main:dev")
 
 	st, err := store.Open(":memory:")
 	if err != nil {
@@ -266,7 +266,7 @@ func TestDesignFlow(t *testing.T) {
 	os.WriteFile(filepath.Join(seedRepo, "README.md"), []byte("hello\n"), 0o644)
 	run(t, seedRepo, "git", "add", ".")
 	run(t, seedRepo, "git", "commit", "-q", "-m", "init")
-	run(t, seedRepo, "git", "push", "-q", origin, "main")
+	run(t, seedRepo, "git", "push", "-q", origin, "main", "main:dev")
 
 	st, err := store.Open(":memory:")
 	if err != nil {
@@ -456,7 +456,7 @@ func TestPluginEngineEndToEnd(t *testing.T) {
 	os.WriteFile(filepath.Join(seedRepo, "README.md"), []byte("hello\n"), 0o644)
 	run(t, seedRepo, "git", "add", ".")
 	run(t, seedRepo, "git", "commit", "-q", "-m", "init")
-	run(t, seedRepo, "git", "push", "-q", origin, "main")
+	run(t, seedRepo, "git", "push", "-q", origin, "main", "main:dev")
 	st, _ := store.Open(":memory:")
 	defer st.Close()
 	st.DataDir = filepath.Join(tmp, "control")
@@ -529,7 +529,7 @@ func TestKnowledgeFlow(t *testing.T) {
 	os.WriteFile(filepath.Join(seedRepo, "README.md"), []byte("hello\n"), 0o644)
 	run(t, seedRepo, "git", "add", ".")
 	run(t, seedRepo, "git", "commit", "-q", "-m", "init")
-	run(t, seedRepo, "git", "push", "-q", origin, "main")
+	run(t, seedRepo, "git", "push", "-q", origin, "main", "main:dev")
 
 	st, _ := store.Open(":memory:")
 	defer st.Close()
@@ -625,7 +625,7 @@ func TestTwoSpacesSerialMerge(t *testing.T) {
 	os.WriteFile(filepath.Join(seedRepo, "README.md"), []byte("hello\n"), 0o644)
 	run(t, seedRepo, "git", "add", ".")
 	run(t, seedRepo, "git", "commit", "-q", "-m", "init")
-	run(t, seedRepo, "git", "push", "-q", origin, "main")
+	run(t, seedRepo, "git", "push", "-q", origin, "main", "main:dev")
 
 	st, _ := store.Open(":memory:")
 	defer st.Close()
@@ -710,7 +710,7 @@ func TestParallelTasksOnOneFileAllLand(t *testing.T) {
 	os.WriteFile(filepath.Join(seedRepo, ".cadora", "recipes", "verify.yaml"), []byte("checks:\n  - id: list\n    run: grep -q start list.txt\n"), 0o644)
 	run(t, seedRepo, "git", "add", ".")
 	run(t, seedRepo, "git", "commit", "-q", "-m", "init")
-	run(t, seedRepo, "git", "push", "-q", origin, "main")
+	run(t, seedRepo, "git", "push", "-q", origin, "main", "main:dev")
 
 	st, _ := store.Open(":memory:")
 	defer st.Close()

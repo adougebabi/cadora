@@ -27,7 +27,7 @@ func TestSlotsFromTheApp(t *testing.T) {
 	os.WriteFile(filepath.Join(seedRepo, "README.md"), []byte("hello\n"), 0o644)
 	run(t, seedRepo, "git", "add", ".")
 	run(t, seedRepo, "git", "commit", "-q", "-m", "init")
-	run(t, seedRepo, "git", "push", "-q", origin, "main")
+	run(t, seedRepo, "git", "push", "-q", origin, "main", "main:dev")
 
 	store.PasswordRounds = 1000
 	st, err := store.Open(":memory:")
