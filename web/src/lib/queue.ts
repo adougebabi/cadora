@@ -1,6 +1,6 @@
 import type { QueueEntry, Task, TaskPriority, TaskSize, TaskState } from './types'
 
-export type BoardLaneKey = 'todo' | 'design' | 'doing' | 'merge' | 'done'
+export type BoardLaneKey = 'todo' | 'design' | 'doing' | 'verify' | 'merge' | 'done'
 
 export interface BoardLane {
   key: BoardLaneKey
@@ -9,11 +9,12 @@ export interface BoardLane {
   sortable: boolean
 }
 
-/** Kanban columns, in flow order. Groups restored from the original board (todo / design / doing / merge / done). */
+/** Kanban columns, in flow order: todo / design / doing / verify / merge / done (I-23 keeps 验收中 as its own column). */
 export const BOARD_LANES: readonly BoardLane[] = [
   { key: 'todo', states: ['triage', 'ready', 'parked', 'paused'], sortable: true },
   { key: 'design', states: ['awaiting_approval'], sortable: true },
-  { key: 'doing', states: ['designing', 'contracting', 'developing', 'verifying', 'integrating', 'investigating'], sortable: false },
+  { key: 'doing', states: ['designing', 'contracting', 'developing', 'integrating', 'investigating'], sortable: false },
+  { key: 'verify', states: ['verifying'], sortable: false },
   { key: 'merge', states: ['awaiting_merge'], sortable: false },
   { key: 'done', states: ['done'], sortable: false },
 ] as const
@@ -68,6 +69,22 @@ export function laneOf(task: Pick<Task, 'state'>): BoardLaneKey | undefined {
     console.warn('未映射的任务状态，不计入运行中', task.state)
   }
   return lane
+}
+
+/** A bot is working on it right now: the 进行中 and 验收中 columns. */
+export function isRunningTask(task: Pick<Task, 'state'>): boolean {
+  const lane = laneByState.get(task.state)
+  return lane === 'doing' || lane === 'verify'
+}
+
+/**
+ * A card that needs someone to look at it even inside a collapsed column (T-191 C4): parked or paused,
+ * stopped by a quota, carrying a parked reason, or with a failing check.
+ */
+export function hasLaneProblem(task: Pick<Task, 'state' | 'parkedReason' | 'queueWait' | 'criteria'>): boolean {
+  if (task.state === 'parked' || task.state === 'paused') return true
+  if (task.parkedReason || task.queueWait === 'quota') return true
+  return (task.criteria ?? []).some(c => c.status === 'fail' || c.status === 'error' || c.status === 'baseline_fail')
 }
 
 export function doneTasks(tasks: readonly Task[]): Task[] {
@@ -244,6 +261,6 @@ export function isQueued(task: Task) {
 }
 
 export const projectActivity = (tasks: Task[]) => ({
-  running: laneTasks(tasks, 'doing').length,
+  running: laneTasks(tasks, 'doing').length + laneTasks(tasks, 'verify').length,
   queued: tasks.filter(isQueued).length,
 })

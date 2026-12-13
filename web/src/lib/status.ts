@@ -17,7 +17,7 @@ import {
   Search,
   type LucideIcon,
 } from 'lucide-react'
-import { laneOf } from './queue'
+import { isRunningTask } from './queue'
 import type { BotStatus, CheckStatus, Role, SpaceState, TaskState } from './types'
 
 export type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'destructive' | 'primary'
@@ -68,7 +68,7 @@ export const taskStateMeta: Record<TaskState, { tone: Tone; icon: LucideIcon }> 
 /** Group filters and dispatches use the same short labels. */
 export function groupTaskLabel(state: TaskState, label: string) {
   if (state === 'parked' || state === 'paused') return '阻塞'
-  if (laneOf({ state }) === 'doing') return '运行中'
+  if (isRunningTask({ state })) return '运行中'
   if (state === 'done') return '已合并'
   return label
 }

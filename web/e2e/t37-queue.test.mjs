@@ -43,7 +43,8 @@ test('C1: laneTasks sorts by queuePos ascending and computeMovePayload places dr
   ]
 
   assert.deepEqual(laneTasks(tasks, 'todo').map((t) => t.id), ['T-23', 'T-26', 'T-18', 'T-16'])
-  assert.deepEqual(laneTasks(tasks, 'doing').map((t) => t.id), ['T-19', 'T-20'])
+  assert.deepEqual(laneTasks(tasks, 'doing').map((t) => t.id), ['T-19'])
+  assert.deepEqual(laneTasks(tasks, 'verify').map((t) => t.id), ['T-20'])
   assert.deepEqual(laneTasks(tasks, 'merge').map((t) => t.id), ['T-21'])
 
   // Drag T-16 (currently 4th in ready) to index 1 (2nd in ready).
@@ -53,7 +54,8 @@ test('C1: laneTasks sorts by queuePos ascending and computeMovePayload places dr
   const after = applyMoveToTasks(tasks, 'T-16', payload)
   assert.deepEqual(laneTasks(after, 'todo').map((t) => t.id), ['T-23', 'T-16', 'T-26', 'T-18'])
   // Other lanes keep their relative order untouched.
-  assert.deepEqual(laneTasks(after, 'doing').map((t) => t.id), ['T-19', 'T-20'])
+  assert.deepEqual(laneTasks(after, 'doing').map((t) => t.id), ['T-19'])
+  assert.deepEqual(laneTasks(after, 'verify').map((t) => t.id), ['T-20'])
   assert.deepEqual(laneTasks(after, 'merge').map((t) => t.id), ['T-21'])
 })
 
@@ -115,6 +117,7 @@ test('C1/C2: todo and design lanes are sortable and computeDropSlotIndex resolve
       ['todo', true],
       ['design', true],
       ['doing', false],
+      ['verify', false],
       ['merge', false],
       ['done', false],
     ],
