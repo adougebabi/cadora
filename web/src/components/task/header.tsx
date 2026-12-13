@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { DrawerClose } from '@/components/ui/drawer'
 import { TaskStateBadge, TimeAgo } from '@/components/common'
-import { useBots, useProject, useReassignTask, useRunLog, useTaskAction } from '@/lib/queries'
+import { useBots, useReassignTask, useRunLog, useTaskAction } from '@/lib/queries'
 import type { Run, Task } from '@/lib/types'
 import { ParentStatus, TaskLevels } from './index'
 import { TaskDrawer } from './drawer'
@@ -19,8 +19,6 @@ import { hasValue } from '@/lib/task-detail'
 export function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; latest?: Run }) {
   const { t } = useTranslation()
   const act = useTaskAction()
-  const project = useProject(pid)
-  const projectName = project.data?.name || pid
   const [dialog, setDialog] = useState<'assign' | 'trace' | null>(null)
   const trace = task.execution?.trace
   const log = useRunLog(dialog === 'trace' && !trace && latest ? latest.id : null, latest?.state === 'running' || latest?.state === 'queued')
@@ -43,7 +41,7 @@ export function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; la
   return (
     <header className="sticky top-0 z-20 flex min-h-12 items-center justify-between gap-2 bg-card px-4 min-[769px]:flex-wrap min-[769px]:px-6 min-[769px]:py-2">
       <nav aria-label="任务导航" className="flex items-center gap-3 text-[15px] font-medium">
-        <Link to="/p/$pid/group" params={{ pid }} search={{}} className="hidden rounded-md text-muted-foreground hover:text-foreground focus-visible:ring-2 min-[769px]:block">{projectName}</Link>
+        <Link to="/p/$pid/group" params={{ pid }} search={{}} className="hidden rounded-md text-muted-foreground hover:text-foreground focus-visible:ring-2 min-[769px]:block">{pid}</Link>
         <span className="hidden text-muted-foreground min-[769px]:block">/</span>
         <Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }} className="inline-flex min-h-11 items-center gap-2 rounded-md text-muted-foreground hover:text-foreground focus-visible:ring-2">
           <ArrowLeft className="size-5 min-[769px]:hidden" />
