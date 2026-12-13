@@ -100,7 +100,7 @@ export const tasks: Task[] = [
   },
   {
     id: 'T-108', projectId: 'cadora', kind: 'dev', branch: 'cadora/T-108', labels: ['新功能'], botId: 'cad-dev', title: '空间资源自动清理', state: 'ready',
-    queuePos: 4, queueRank: 1, priority: 'high', queueReason: '高优先级 · 按创建顺序', waiting: '等待开发槽位空出', deps: [],
+    queuePos: 1, pinned: true, queueRank: 1, priority: 'high', queueReason: '高优先级 · 手动置顶', waiting: '等待开发槽位空出', deps: [],
     criteria: [], reworkCount: 0, updatedAt: min(3), flags: [],
   },
   {
@@ -110,7 +110,7 @@ export const tasks: Task[] = [
   },
   {
     id: 'T-49', projectId: 'cadora', kind: 'dev', branch: 'cadora/T-49', labels: ['体验'], title: '任务详情加跳过设计', state: 'parked', botId: 'cad-dev',
-    priority: 'medium', size: 'medium', queuePos: 1, runLimit: 11, parkedReason: '已达 11 次运行上限 · 需介入',
+    priority: 'medium', size: 'medium', queuePos: 4, runLimit: 11, parkedReason: '已达 11 次运行上限 · 需介入',
     criteria: dispatchCriteria.map((text, i) => ({ id: 'C' + (i+1), text, status: 'pass' })),
     deps: [], reworkCount: 2, updatedAt: min(1), flags: [],
   },
@@ -359,14 +359,16 @@ export const inbox: InboxItem[] = [
 ]
 
 export const messages: Message[] = [
-  { id: 'cad-p-stuck', conversationId: 'pm:cadora', author: 'pm', at: min(16), kind: 'text', taskId: 'T-50', text: '队列停住了，我查了空间分配和在线状态，没找到能接手的空间，建议先接通或分配一个空间。', detail: 'T-50 的执行空间已离线' },
+  { id: 'cad-offline', conversationId: 'pm:cadora', author: 'system', at: min(17), kind: 'event', text: 'T-50 的执行空间已离线' },
+  { id: 'cad-p-stuck', conversationId: 'pm:cadora', author: 'pm', at: min(16), kind: 'text', taskId: 'T-50', text: '我没找到能接手 T-50 的在线空间。' },
   {
     id: 'cad-p-card', conversationId: 'pm:cadora', author: 'pm', at: min(16), kind: 'decision', decisionId: 'D-50', taskId: 'T-50',
-    question: 'T-50 接下来怎么安排？', resolved: true,
+    question: 'T-50 接下来怎么安排？', resolved: true, chosen: 'first',
     options: [{ id: 'first', detail: '', label: '我去接通或分配空间', recommended: true }, { id: 'second', detail: '', label: '先暂停这项任务' }],
   },
-  { id: 'cad-p-recovered', conversationId: 'pm:cadora', author: 'pm', at: min(14), kind: 'text', taskId: 'T-50', text: '我确认队列恢复了，T-50 已经跑起来了。' },
-  { id: 'cad-p1', conversationId: 'pm:cadora', author: 'pm', at: min(8), kind: 'text', text: 'T-50 写入规则 · 任务规则模板已合并' },
+  { id: 'cad-p-recovered', conversationId: 'pm:cadora', author: 'pm', at: min(14), kind: 'text', taskId: 'T-50', text: '我已重新启动 T-50。' },
+  { id: 'cad-p1', conversationId: 'pm:cadora', author: 'system', at: min(8), kind: 'event', text: 'T-50 已合并到 dev' },
+  { id: 'cad-rule', conversationId: 'pm:cadora', author: 'system', at: min(7), kind: 'event', text: '任务规则模板已写入仓库' },
   { id: 'cad-batch', conversationId: 'group:cadora', author: 'pm', at: min(9), kind: 'dispatch_batch', items: [
     { taskId: 'T-49', title: '任务详情加跳过设计', to: 'cad-ops', reassignedTo: 'cad-dev', note: '', criteria: 3 },
     { taskId: 'T-50', title: '写入任务规则模板', to: 'cad-dev', note: '', criteria: 0 },
@@ -386,9 +388,19 @@ export const messages: Message[] = [
   { id: 'cad-user', conversationId: 'group:cadora', author: 'user', at: min(1.3), kind: 'text', text: '先验收 T-48 吧。' },
   { id: 'cad-wait', conversationId: 'group:cadora', author: 'user', at: min(1.2), kind: 'text', text: 'T-49 等我调整运行次数。' },
   { id: 'cad-check', conversationId: 'group:cadora', author: 'bot:cad-qa', at: min(0.5), kind: 'text', text: '收到，我正在验收 T-48。', detail: '正在检查切换项目后的筛选结果' },
-  { id: 'cad-p2', conversationId: 'pm:cadora', author: 'pm', at: min(6), kind: 'text', text: '我查了剩下的两项任务。\n\n1. T-49 的队列测试没通过，已经跑了 11 次。我让 Codex Bot 先停下，等你调整运行次数。\n2. T-48 的标签筛选已经改好了，QA Bot 正在验证切换项目后能不能清掉旧的筛选条件。' },
+  { id: 'cad-p2', conversationId: 'pm:cadora', author: 'pm', at: min(6), kind: 'text', text: '我查了另外两项任务。\n\n1. T-49 已跑满 11 次，队列测试仍未通过。我会等你调整运行上限。\n2. T-48 正在验收，QA Bot 在检查切换项目后能否清空筛选条件。' },
   { id: 'cad-p3', conversationId: 'pm:cadora', author: 'user', at: min(2), kind: 'text', text: '先验收标签筛选，其他任务按顺序来。' },
-  { id: 'cad-p4', conversationId: 'pm:cadora', author: 'pm', at: min(1), kind: 'text', text: '好，我会先跟进 T-48。等它合并，我再安排慢接口优化。' },
+  { id: 'cad-p4', conversationId: 'pm:cadora', author: 'pm', at: min(1), kind: 'text', text: '好，我先跟进 T-48。' },
+  {
+    id: 'cad-progress', conversationId: 'pm:cadora', author: 'pm', at: min(0.5), kind: 'progress', done: false,
+    steps: [
+      { label: '检查任务依赖', state: 'done' },
+      { label: '跟进 T-48 验收', state: 'active' },
+      { label: '核对验收结果', state: 'todo' },
+      { label: '检查合并状态', state: 'todo' },
+      { label: '重新排队 T-92', state: 'todo' },
+    ],
+  },
   // companion-chat · PM
   { id: 'm1', conversationId: 'pm:cc', author: 'user', at: hr(3.2), kind: 'text', text: '签到页头像不显示了' },
   { id: 'm2', conversationId: 'pm:cc', author: 'pm', at: hr(3.1), kind: 'text', text: '收到。我建了 T-21，验收标准写了 3 条（含 375px 宽度不遮挡按钮），派给码头。' },

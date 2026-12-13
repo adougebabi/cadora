@@ -182,6 +182,27 @@ function useFollowBottom(
   return { away: enabled && away, unseen, jump }
 }
 
+function isPrivateUpdate(m?: Message) {
+  return typeof m?.conversationId === 'string' && m.conversationId.startsWith('pm:') && (m.kind === 'event' || (m.kind === 'text' && m.author === 'system'))
+}
+
+function StatusUpdates({ updates }: { updates: string[] }) {
+  const lines = updates.map((text, i) => <p key={i} className="py-1 [overflow-wrap:anywhere]"><InlineMarkdown text={text} /></p>)
+  return (
+    <div className="text-center text-xs text-muted-foreground tabular-nums">
+      {updates.length === 1 ? lines : (
+        <details className="group">
+          <summary className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-full px-3 hover:bg-muted">
+            {updates.length} 条状态更新
+            <ChevronDown className="size-3.5 group-open:rotate-180" aria-hidden />
+          </summary>
+          {lines}
+        </details>
+      )}
+    </div>
+  )
+}
+
 export function MessageList({
   messages,
   tasks,
@@ -238,15 +259,24 @@ export function MessageList({
         const group = typeof m.conversationId === 'string' && m.conversationId.startsWith('group:')
         const newDay = group && prev && Number.isFinite(m.at) && Number.isFinite(prev.at) &&
           new Date(prev.at).toDateString() !== new Date(m.at).toDateString()
+        if (isPrivateUpdate(m)) {
+          if (isPrivateUpdate(prev)) return null
+          const updates: string[] = []
+          for (let j = i; isPrivateUpdate(messages[j]); j++) {
+            const update = messages[j]
+            if (update.kind === 'event' || update.kind === 'text') updates.push(update.text)
+          }
+          return <li key={m.id} data-message-id={m.id}><MessageBoundary message={m}><StatusUpdates updates={updates} /></MessageBoundary></li>
+        }
         // The thinking line carries no name head, so whatever follows it starts a new run (ui-design-language 一.4).
         const firstOfRun = !prev || newDay || prev.author !== m.author || prev.kind === 'progress' ||
-          (!group && (m.kind === 'dispatch' || prev.kind === 'event' || m.at - prev.at > 10 * 60_000))
+          (!compact && !group && (m.kind === 'dispatch' || prev.kind === 'event' || m.at - prev.at > 10 * 60_000))
         return (
           <li
             key={m.id}
             data-message-id={m.id}
             data-send-status={m.kind === 'text' ? m.localStatus : undefined}
-            className={firstOfRun && i > 0 ? 'pt-3 max-[769px]:pt-5' : undefined}
+            className={firstOfRun && i > 0 && !isPrivateUpdate(prev) ? 'pt-3' : undefined}
           >
             <MessageBoundary message={m}>
               {newDay && <DaySeparator at={m.at} />}
@@ -451,7 +481,7 @@ function MessageRow({
   return (
     <div className="flex gap-2.5">
       <div className="w-8 shrink-0">{showHead && <AuthorAvatar author={m.author} bot={bot} size={group ? 30 : 32} />}</div>
-      <div className={cn('min-w-0 flex-1', compact && '[&>article]:border-0 [&>article]:bg-transparent [&>article]:rounded-none [&>article>div]:px-0', group ? 'max-w-[52rem]' : 'max-w-[88%] lg:max-w-xl')}>
+      <div className={cn('min-w-0 flex-1', compact && 'max-w-[85%] [&>article]:border-0 [&>article]:bg-transparent [&>article]:rounded-none [&>article>div]:px-0', !compact && (group ? 'max-w-[52rem]' : 'max-w-[88%] lg:max-w-xl'))}>
         {showHead && (
           <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="text-sm font-semibold [overflow-wrap:anywhere]">{name}</span>
@@ -462,14 +492,14 @@ function MessageRow({
           </div>
         )}
         {compact && m.kind === 'decision' && m.resolved && !m.chosen ?
-          <div className="text-[15px]"><Markdown text={m.question}/><p className="mt-1 text-xs text-muted-foreground">已解决 · <TimeAgo at={m.at}/></p></div>
+          <p className="py-2 text-sm text-muted-foreground">已处理 · {m.question}（未记录选项）</p>
           : compact && (m.kind === 'dispatch' || m.kind === 'dispatch_batch') ?
           (m.kind === 'dispatch' ? [m] : m.items).map(item => <div key={item.taskId} className="mb-1 text-[15px]">
-            <Markdown text={`我把 ${item.taskId} 交给你${item.rework ? '返工' : ''}，${item.title}。`} lead={<Mention bot={lookup(item.reassignedTo ?? item.to)} />} />
+            <BotBubble><Markdown text={`我把 ${item.taskId} 交给你${item.rework ? '返工' : ''}，${item.title}。`} lead={<Mention bot={lookup(item.reassignedTo ?? item.to)} />} /></BotBubble>
             <button onClick={() => onTaskClick?.(item.taskId)} className="relative mt-1 flex min-h-0! max-w-full items-center gap-1 truncate text-xs text-muted-foreground after:absolute after:inset-x-0 after:-inset-y-3"><FileText className="size-3.5"/>派工说明 · 验收标准 {item.criteria} 条 · <TimeAgo at={m.at}/></button>
           </div>) : compact && m.kind === 'result' && !m.actions?.length ?
           <div className="text-[15px]">
-            <Markdown text={m.headline} trail={!m.headline.includes(m.taskId) && <TaskChip id={m.taskId} task={task} onClick={onTaskClick}/>} />
+            <BotBubble><Markdown text={m.headline} trail={!m.headline.includes(m.taskId) && <TaskChip id={m.taskId} task={task} onClick={onTaskClick}/>} /></BotBubble>
             <div className="mt-1 flex min-w-0 items-center gap-1 whitespace-nowrap text-xs text-muted-foreground">
               {m.outcome === 'pass' && <Check className="size-3.5 text-success"/>}
               <span className="truncate">{m.commit ? <InlineMarkdown text={`git: ${m.commit.sha ?? '未知'} · ${m.commit.count} 个文件`} /> : m.detail}</span>
@@ -554,6 +584,10 @@ function NoVisionActions({ m, onRetry }: { m: TextMessage; onRetry?: RetryFn }) 
   )
 }
 
+function BotBubble({ children }: { children: ReactNode }) {
+  return <div className="w-fit max-w-full rounded-2xl rounded-es-md bg-muted px-3.5 py-2 text-[15px] [overflow-wrap:anywhere] [&_[data-inline-ref]]:bg-card">{children}</div>
+}
+
 function MessageBody({ message, children, compact }: { message: TextMessage; children: ReactNode; compact?: boolean }) {
   if (compact && message.author === 'user') return <>{children}{message.detail && <p className="truncate text-xs opacity-80" title={message.detail}>{message.detail}</p>}</>
   if (compact) {
@@ -562,7 +596,7 @@ function MessageBody({ message, children, compact }: { message: TextMessage; chi
       {detail && <><span className="truncate"><InlineMarkdown text={detail}/></span>·</>}
       <TimeAgo at={message.at} className="shrink-0"/>
     </div>
-    return <>{children}{detail && (detail.length > 36 || detail.includes('\n')) ?
+    return <><BotBubble>{children}</BotBubble>{detail && (detail.length > 36 || detail.includes('\n')) ?
       <details><summary className="flex cursor-pointer list-none items-center gap-1 [&>div]:flex-1">{meta}<ChevronDown className="size-3.5 shrink-0 text-muted-foreground"/></summary><p className="mt-2 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{detail}</p></details> : meta}</>
   }
   if (!message.conversationId?.startsWith('group:') && !message.detail) return children
@@ -585,7 +619,7 @@ function TextBubble({ m, task, lookup, onTaskClick, compact }: MessageLinks & { 
       <Button variant="outline" render={<Link to="/p/$pid/settings" params={{ pid }} />}><Settings />环境配置</Button>
     </div>
     if (compact) return <div className="text-[15px]">
-      <Markdown text={m.text} trail={!m.text.includes(m.taskId) && <TaskChip id={m.taskId} task={task} onClick={onTaskClick}/>} />
+      <BotBubble><Markdown text={m.text} trail={!m.text.includes(m.taskId) && <TaskChip id={m.taskId} task={task} onClick={onTaskClick}/>} /></BotBubble>
       <details className="text-xs text-muted-foreground">
         <summary className="truncate leading-10">第 {m.retry.attempt} 次重试 · {m.retry.failure} · <TimeAgo at={m.at}/></summary>
         <pre className="mb-2 whitespace-pre-wrap [overflow-wrap:anywhere]">{m.retry.output}</pre>

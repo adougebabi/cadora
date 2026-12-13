@@ -93,7 +93,7 @@ export default function InboxPage() {
   const sourceBot = (item: InboxItem) => activeBots?.find(b => b.projectId === item.projectId && b.currentTaskId === item.taskId)
 
   const content = (
-    <div className="flex-1 space-y-6 px-2 py-2 lg:px-6">
+    <div className="flex-1 space-y-6 px-2 py-2 max-lg:pb-[calc(6rem+env(safe-area-inset-bottom))] lg:px-6">
       <QueryView
         query={inbox}
         isEmpty={(list) => list.length === 0 && history.length === 0}
@@ -135,7 +135,7 @@ export default function InboxPage() {
     </div>
   )
   return (
-    <div className="flex min-h-svh flex-col">
+    <div className="flex min-h-svh flex-col max-[769px]:[&>header]:bg-background!">
       <PageHeader back={desktop ? false : "home"}
         title={t('inbox.title')}
         actions={
@@ -299,14 +299,15 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
             {t(`inbox.kind.${item.kind}`)}
           </Pill>
           {(project || source) && (
-            <span className="flex min-w-0 flex-1 items-center gap-1 text-[13px] font-medium text-foreground" data-testid="inbox-source">
-              {source && <span className="truncate">{source}</span>}
+            <span className="flex min-w-0 flex-1 basis-32 items-center gap-1 text-[13px] font-medium text-foreground" data-testid="inbox-source">
+              {source && <span className="shrink-0 max-w-full [overflow-wrap:anywhere]">{source}</span>}
               {project && source && <span aria-hidden>·</span>}
               {project && (
                 <Link
                   to="/p/$pid/group"
                   params={{ pid: project.id }}
-                  className="relative min-h-0! max-w-full truncate rounded-sm text-[13px] underline-offset-2 outline-none after:absolute after:top-1/2 after:left-1/2 after:h-11 after:w-full after:min-w-11 after:-translate-x-1/2 after:-translate-y-1/2 hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+                  title={project.name}
+                  className="relative min-h-0! min-w-0 max-w-full truncate rounded-sm text-[13px] underline-offset-2 outline-none after:absolute after:top-1/2 after:left-1/2 after:h-11 after:w-full after:min-w-11 after:-translate-x-1/2 after:-translate-y-1/2 hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
                 >
                   {project.name.split(' · ')[0]}
                 </Link>

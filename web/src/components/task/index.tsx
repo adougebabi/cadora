@@ -1351,6 +1351,7 @@ export function TaskBoard({
     }
   }
 
+  const [pinnedId, setPinnedId] = useState<string>()
   const handlePin = (laneKey: BoardLaneKey, task: Task, buttonEl: HTMLButtonElement) => {
     if (dragRef.current || !BOARD_LANES.find((l) => l.key === laneKey)?.sortable) return
     const items = lanesRef.current[laneKey].filter(t => !t.queueWait && t.kind !== 'parent')
@@ -1359,6 +1360,7 @@ export function TaskBoard({
       moveTask(
         { taskId: task.id, top: true },
         {
+          onSuccess: () => setPinnedId(task.id),
           onError: () => {
             toast.error(t('board.orderFailed'), { id: 'board-order' })
           },
@@ -1369,6 +1371,7 @@ export function TaskBoard({
         buttonEl.closest('li')?.scrollIntoView({ block: 'nearest' })
       })
     }
+    if (alreadyFirstInLane && task.queuePos === 1) setPinnedId(task.id)
     const msg = t('board.pinnedToast', { id: task.id })
     announce(msg)
     toast.success(msg, { id: 'board-order' })
@@ -1429,7 +1432,8 @@ export function TaskBoard({
               bots={bots}
               subtasks={subtasks.get(task.id)}
               laneKey={desktop ? lane.key : laneOf(task) ?? lane.key}
-              sortable={!task.queueWait && lane.sortable && (desktop || laneOf(task) === lane.key) && task.kind !== 'parent' && items.length > 1 && !filter && !query}
+              pinned={task.queuePos === 1 && (pinnedId ? task.id === pinnedId : task.pinned)}
+              sortable={(desktop || toolbar === 'filter') && !task.queueWait && lane.sortable && (desktop || laneOf(task) === lane.key) && task.kind !== 'parent' && items.length > 1 && !filter && !query}
               isMoving={isMoving}
               holding={holdingId === task.id}
               onHandleKeyDown={(e) => handleKeyDown(e, lane.key, task)}
@@ -1573,6 +1577,7 @@ function BoardCard({
   subtasks,
   laneKey,
   sortable,
+  pinned,
   isMoving,
   holding,
   onHandleKeyDown,
@@ -1586,6 +1591,7 @@ function BoardCard({
   subtasks?: Task[]
   laneKey: BoardLaneKey
   sortable: boolean
+  pinned?: boolean
   isMoving: boolean
   holding: boolean
   onHandleKeyDown: (e: React.KeyboardEvent<HTMLButtonElement>) => void
@@ -1620,8 +1626,7 @@ function BoardCard({
       className={cn(
         'task-card relative isolate grid min-w-0 cursor-pointer grid-cols-1 gap-2 rounded-2xl border bg-card px-4 pt-3.5 pb-3 transition-colors',
         compact && 'flex flex-col rounded-xl gap-1.5',
-        blocked && 'border-warning/80 bg-warning/10',
-        run && 'border-info/80 bg-info/10',
+        !compact && !blocked && run && 'border-info/80 bg-info/10',
         isMoving && 'board-moving',
       )}
     >
@@ -1729,13 +1734,17 @@ function BoardCard({
         {compact && reason && (
           <button type="button" aria-expanded={reasonOpen} onClick={() => setReasonOpen(open => !open)}
             className={cn('relative inline-flex min-h-0! items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-xs leading-4 after:absolute after:inset-x-0 after:-inset-y-2.5',
-              blocked ? 'border-warning/40 text-warning' : 'text-muted-foreground hover:bg-muted')}>
+              blocked ? 'border-warning/40 bg-warning/10 text-warning' : 'text-muted-foreground hover:bg-muted')}>
             {blocked ? '阻塞原因' : '排队原因'}
             <ChevronDown className={cn('size-3.5', reasonOpen && 'rotate-180')}/>
           </button>
         )}
         {compact && hasProblem(task) && !blocked && !task.queueWait && <Pill tone="warning">失败或阻塞</Pill>}
-        {sortable && (
+        {compact && pinned ? (
+          <span className="inline-flex w-full items-center gap-1 text-xs font-medium text-primary">
+            <Pin className="size-3.5" aria-hidden />置顶
+          </span>
+        ) : sortable && (
         <button
           type="button"
           data-pin-button
@@ -1744,7 +1753,7 @@ function BoardCard({
           className="board-btn ms-auto inline-flex max-[769px]:min-h-0! max-[769px]:p-0 max-[769px]:relative max-[769px]:after:absolute max-[769px]:after:inset-x-0 max-[769px]:after:-inset-y-3 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-[calc(var(--radius)*0.8)] px-2 py-1 text-[13px] font-medium text-muted-foreground select-none outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         >
           <Pin className="size-4 shrink-0" aria-hidden />
-          <span className="max-[769px]:sr-only">{t('board.pin')}</span>
+          <span>{t('board.pin')}</span>
         </button>
         )}
       </div>

@@ -19,6 +19,7 @@ export function ThinkingSteps({ m, name, avatar }: { m: ProgressMessage; name?: 
   const activeIndex = m.steps.findIndex((s) => s.state === 'active')
   const active = m.steps[activeIndex]
   const doneCount = m.steps.filter((s) => s.state === 'done').length
+  const executing = !m.done && m.conversationId.startsWith('pm:')
   const who = name ?? 'PM Bot'
   return (
     <div data-testid="thinking-line" aria-busy={!m.done || undefined} className="min-w-0">
@@ -31,8 +32,8 @@ export function ThinkingSteps({ m, name, avatar }: { m: ProgressMessage; name?: 
         className="group flex min-h-11 max-w-full items-center gap-2 rounded-full pe-2 text-start text-[13px] text-muted-foreground outline-none select-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
       >
         <span className="relative flex size-6 shrink-0 items-center justify-center" aria-hidden>
-          <span className={cn('relative flex rounded-full', !m.done && 'animate-pulse ring-2 ring-[#06B6D4]/45 motion-reduce:animate-none')}>
-            {avatar ?? <span className="size-6 rounded-full bg-muted" />}
+          <span className={cn('relative flex rounded-full', !m.done && 'animate-pulse ring-2 ring-primary/25 motion-reduce:animate-none')}>
+            {executing ? <span className="size-2 rounded-full bg-primary" /> : avatar ?? <span className="size-6 rounded-full bg-muted" />}
           </span>
         </span>
         <span className="min-w-0 truncate">
@@ -44,7 +45,7 @@ export function ThinkingSteps({ m, name, avatar }: { m: ProgressMessage; name?: 
             </>
           ) : (
             <>
-              {' '}{t('chat.thinkingNow')}
+              {' '}{executing ? '正在执行' : t('chat.thinkingNow')}
               {active?.label && <> · {active.label}</>}
               {total > 0 && <span className="tabular-nums"> {t('chat.stepOf', { n: Math.max(activeIndex, doneCount) + 1, total })}</span>}
             </>
