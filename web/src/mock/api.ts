@@ -296,7 +296,12 @@ export const api = {
   },
   verification: (taskId: string) =>
     respond<import('@/lib/types').Verification>(
-      taskId === 'T-21'
+      taskId === 'T-193' ? { checks: ['go-vet', 'web-typecheck', 'ship-release', 'preview-loads'].map(id => ({ id, status: 'pass' as const })), screenshots: [] }
+        : taskId === 'T-48' ? { checks: [
+          { id: 'label-filter', status: 'pass', criteria: ['C1'] },
+          { id: 'project-switch', status: 'fail', criteria: ['C2'], summary: '切换项目后仍显示上一个项目的标签。', output: '期望筛选条件为空，实际保留了「体验」。' },
+        ], screenshots: [] }
+        : taskId === 'T-21'
         ? { checks: [{ id: 'unit', status: 'pass' }, { id: 'avatar-375', status: 'pass', criteria: ['C3'] }, { id: 'lint', status: 'baseline_fail', summary: 'login.tsx: 2 problems' }], screenshots: [] }
         : { checks: [], screenshots: [] },
       { checks: [], screenshots: [] },
@@ -316,7 +321,9 @@ export const api = {
     push({ id: nextId('g'), conversationId: `group:${projectId}`, author: 'system', at: Date.now(), kind: 'event', text: `新任务 ${id}：${v.title}，排队等 ${bot(v.bot)?.name} 开工` })
     return t
   },
-  runLog: async (_id: string) => ({ lines: ['· 准备工作区', '克隆仓库 git@github.com:you/companion-chat.git', '工作区就绪：cadora/T-21 @ 3f2a9c1', '· 开工', '→ 读 Avatar.tsx', '→ 改 Avatar.tsx', '→ 运行 pnpm test avatar', '12 passed', '头像在窄屏下缩到 56px，按钮下移 8px。', '· 提交改动', '· 推送分支'] }),
+  runLog: async (_id: string) => _id.startsWith('R-193-') || _id === 'R-48-dev'
+    ? { lines: db.runs.filter(r => r.id === _id).map(r => `${r.taskId} · ${r.engine}\n${r.summary}`) }
+    : ({ lines: ['· 准备工作区', '克隆仓库 git@github.com:you/companion-chat.git', '工作区就绪：cadora/T-21 @ 3f2a9c1', '· 开工', '→ 读 Avatar.tsx', '→ 改 Avatar.tsx', '→ 运行 pnpm test avatar', '12 passed', '头像在窄屏下缩到 56px，按钮下移 8px。', '· 提交改动', '· 推送分支'] }),
   cancelRun: async (_id: string) => {},
   login: async (_u: string, _p: string) => ({ user: 'Alex', csrf: '' }),
   logout: async () => {},
@@ -423,6 +430,9 @@ export const api = {
     } else if (action === 'pause') {
       setTask(t, 'paused')
     } else if (action === 'resume') {
+      setTask(t, 'ready')
+    } else if (action === 'reopen') {
+      if (t.state !== 'done' || t.kind === 'parent') throw new Error(`${t.id} 还没完成，不能重新打开`)
       setTask(t, 'ready')
     } else if (action === 'retry') {
       if (t.runLimit && t.state === 'parked') {
