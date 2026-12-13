@@ -371,6 +371,7 @@ export const messages: Message[] = [
   { id: 'cad-g3', live: true, reassignedTo: 'cad-dev', conversationId: 'group:cadora', author: 'pm', at: min(6), kind: 'dispatch', to: 'cad-ops', taskId: 'T-49', title: '添加跳过设计逻辑', rework: true, failure: '未通过（测试异常）', note: '任务第 2 次打回，已附上上次的失败报告。开发进程返回 exit status 1，请检查冲突文件并修复 internal/api/queue_test.go 中的测试用例。', criteria: dispatchCriteria.length, checklist: dispatchCriteria },
   { id: 'cad-g4', conversationId: 'group:cadora', author: 'system', at: min(6), kind: 'event', taskId: 'T-49', text: 'PM Bot → Codex Bot · 任务派发与环境初始化' },
   { id: 'cad-g5', conversationId: 'group:cadora', author: 'bot:cad-dev', at: min(5), kind: 'text', taskId: 'T-49', retry: { attempt: 2, total: 3, failure: '单元测试失败 (Exit status 1)', output: retryOutput }, text: 'internal/api/queue_test.go 与 dev 分支的最新代码冲突。正在更新跳过设计的断言，准备第 3 次修复。' },
+  { id: 'cad-g-refs', conversationId: 'group:cadora', author: 'bot:cad-dev', at: min(3), kind: 'text', taskId: 'T-48', text: '@QA Bot T-48 我改完了，提交在 3f9c2ab，PR #212 已开好；T-49 的断言修复等 @DevOps Bot 加完运行次数再接着跑。' },
   { id: 'cad-g6', conversationId: 'group:cadora', author: 'bot:cad-qa', at: min(2), kind: 'text', taskId: 'T-49', text: '自动验收发现测试覆盖率下降 4.2%，queue_test.go 第 42 行断言失败。已拦截合并，等待 Codex Bot 重新提交。' },
   // companion-chat · PM
   { id: 'm1', conversationId: 'pm:cc', author: 'user', at: hr(3.2), kind: 'text', text: '签到页头像不显示了' },

@@ -26,6 +26,12 @@ func (s *Store) limitNotice(task, spaceID, space, engine, source string, until i
 	if reset && until > s.now() {
 		when = "我等 " + time.UnixMilli(until).In(s.Now().Location()).Format("01-02 15:04 MST") + " 重置后再试"
 	}
+	if w, manual, ok := apiLimitText(source); ok {
+		why = w
+		if manual != "" {
+			when = manual
+		}
+	}
 	return waitNotice{"limit:" + spaceID + ":" + engine + ":" + why, chatLine{TaskID: task, Text: fmt.Sprintf("%s 卡住了，%s 上的 %s %s，%s", task, space, engine, why, when)}}
 }
 

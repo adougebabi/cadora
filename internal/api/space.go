@@ -38,10 +38,12 @@ func (s *Server) spaceAuth(fn spaceHandler) http.Handler {
 		}
 		id, err := s.Store.SpaceByToken(strings.TrimSpace(token))
 		if err != nil {
+			s.noteNext(r, nil, err)
 			writeErr(w, err)
 			return
 		}
 		out, err := fn(w, r, id)
+		s.noteNext(r, out, err)
 		if err == errWritten {
 			return
 		}
@@ -55,6 +57,24 @@ func (s *Server) spaceAuth(fn spaceHandler) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, out)
 	})
+}
+
+// noteNext records how a call to the dispatch endpoint ended, for PM's diagnosis: 5xx with the real
+// error (the response itself only says "internal error"), and whether it handed out a run.
+func (s *Server) noteNext(r *http.Request, out any, err error) {
+	if r.URL.Path != "/space/v1/next" {
+		return
+	}
+	status := http.StatusOK
+	if err != nil {
+		status = http.StatusInternalServerError
+		var se *store.Error
+		if errors.As(err, &se) {
+			status = se.Status
+		}
+	}
+	spec, _ := out.(*store.RunSpec)
+	s.Store.NoteNext(status, err, spec != nil)
 }
 
 // errWritten tells spaceAuth the handler already wrote the response (file downloads).
@@ -171,15 +191,20 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 			// Wake one idle worker promptly. A fully occupied node still gets
 			// the request on its normal heartbeat.
 			if v, ok := s.manualCleanup.Load(id); ok && v.(*cleanupRequest).notified.CompareAndSwap(false, true) {
+				s.Store.RecordNext(id, nil)
 				return map[string]bool{"reportNow": true}, nil
 			}
 			wait := s.wakeWait()
 			spec, err := s.Store.NextRun(id)
 			if err != nil || spec != nil {
+				s.Store.RecordNext(id, err)
 				return spec, err
 			}
 			select {
 			case <-ctx.Done():
+				if r.Context().Err() == nil {
+					s.Store.RecordNext(id, nil) // the long poll ended normally (204)
+				}
 				return nil, nil
 			case <-wait:
 			case <-tick.C:
@@ -338,6 +363,22 @@ func (s *Server) webSpaceRoutes(a func(string, handler)) {
 		}
 		in.Key = r.PathValue("key")
 		return s.Store.SaveCustomEngine(in)
+	})
+	a("PUT /api/v1/engines/{key}/api", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		var in store.EngineAPIInput
+		if err := decode(r, &in, 4<<10); err != nil {
+			return nil, err
+		}
+		return s.Store.SaveEngineAPI(r.PathValue("key"), in)
+	})
+	a("POST /api/v1/tasks/{id}/engine-mode", func(_ http.ResponseWriter, r *http.Request, session *store.Session) (any, error) {
+		var in struct {
+			Mode string `json:"mode"`
+		}
+		if err := decode(r, &in, 1<<10); err != nil {
+			return nil, err
+		}
+		return ok(s.Store.SetTaskEngineMode(r.PathValue("id"), in.Mode, session.User))
 	})
 	a("DELETE /api/v1/engines/{key}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return ok(s.Store.DeleteCustomEngine(r.PathValue("key")))

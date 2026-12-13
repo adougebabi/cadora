@@ -24,6 +24,18 @@ func (r limitRecord) reason() string {
 	if r.Failures > 0 {
 		return fmt.Sprintf("本地暂停，连续 %d 次很快就失败（不足 %d 分钟且无提交），详见 %s 日志", r.Failures, int(QuickFailure.Minutes()), r.RunID)
 	}
+	if text := apiSourceText(r.Source); text != "" {
+		// API mode: the API's own answer is the evidence; there is no subscription window.
+		text += "，接口 " + firstNonEmpty(r.Account, "未上报")
+		if r.Raw != "" {
+			text += "，原始回复：" + truncate(r.Raw, 160)
+		}
+		text += "，详见 " + r.RunID + " 日志"
+		if r.Source == "api_rate_limit" && r.ResetAt <= r.CheckedAt {
+			text += "，接口没给重试时间，按本地规则等待 1 小时"
+		}
+		return text
+	}
 	source := "引擎报告额度用尽"
 	switch r.Source {
 	case "text":
@@ -86,6 +98,10 @@ func (s *Store) limitHint(reason string, until int64, reset bool) string {
 	}
 	if until <= s.now() {
 		return reason + "，已到重试时间，等待重新检测"
+	}
+	if until-s.now() > (apiManualPause - 24*time.Hour).Milliseconds() {
+		// An invalid API key or an empty balance: no retry time, a person has to act.
+		return reason + "；更新 API key 或充值后自动继续，也可以就地解除或改回订阅 CLI"
 	}
 	at := time.UnixMilli(until).In(s.Now().Location()).Format("01-02 15:04 MST")
 	if reset {

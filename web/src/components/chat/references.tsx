@@ -1,0 +1,143 @@
+import { useCallback, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useQueryClient } from '@tanstack/react-query'
+import { cn } from '@/lib/utils'
+import { overviewKey } from '@/lib/overview'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useUi } from '@/store/ui'
+import type { Bot, Task } from '@/lib/types'
+import { TaskChip } from './thinking'
+import { commitHref, pullHref } from '@/lib/repo-links'
+
+// References inside message text (T-105, ui-spec C-22): @bot, task ids, commit short shas and PR numbers.
+// Plain text segments are split here; code spans and links never reach this (see markdown.tsx renderInline).
+
+/** Transparent ::after that grows the target to at least 44×44 without moving the text (U-39). */
+const hit = 'relative after:absolute after:top-1/2 after:left-1/2 after:h-11 after:w-full after:min-w-11 after:-translate-x-1/2 after:-translate-y-1/2'
+
+/**
+ * Refetches the data a reference tooltip shows when it opens, so its state is the latest and never a value kept
+ * from an earlier render (T-105 C4). Data loaded in the last second counts as fresh, to avoid a burst while the
+ * pointer moves across several chips.
+ */
+export function useFreshReferences(projectId?: string) {
+  const qc = useQueryClient()
+  return useCallback((open: boolean) => {
+    if (!open) return
+    const keys = [['bots'], ...(projectId ? [overviewKey(projectId), ['tasks', projectId]] : [])] as const
+    for (const queryKey of keys) {
+      const state = qc.getQueryState(queryKey)
+      if (state && state.fetchStatus === 'idle' && Date.now() - state.dataUpdatedAt > 1_000) {
+        void qc.invalidateQueries({ queryKey, exact: true, refetchType: 'active' })
+      }
+    }
+  }, [qc, projectId])
+}
+
+/** Present tense of a bot's state for tooltips: its current activity line, else the status word. */
+export function botStateText(bot: Bot, t: (key: string) => string) {
+  const status = t(`botStatus.${bot.status}`)
+  return bot.activity && bot.activity !== status ? `${status} · ${bot.activity}` : status
+}
+
+/**
+ * `@bot` in text (C-09 tooltip, U-39 target): highlighted, tap opens the bot's detail sheet, hover or focus shows
+ * its name and current state. Long names wrap inside the bubble instead of widening it.
+ */
+export function MentionChip({ bot, own, onOpenChange }: { bot: Bot; own?: boolean; onOpenChange?: (open: boolean) => void }) {
+  const { t } = useTranslation()
+  const openBot = useUi(s => s.openBot)
+  const state = botStateText(bot, t)
+  return (
+    <Tooltip onOpenChange={onOpenChange}>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            data-mention={bot.id}
+            data-inline-ref
+            aria-label={`@${bot.name} · ${state}`}
+            onClick={() => openBot(bot.id)}
+            className={cn(hit, 'rounded-sm font-medium [overflow-wrap:anywhere] outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50', own ? 'underline' : 'text-primary')}
+          />
+        }
+      >
+        @{bot.name}
+      </TooltipTrigger>
+      <TooltipContent>
+        <span className="font-medium">{bot.name}</span> · {state}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
+/** A commit or PR number as a link to the repository page; plain monospace text when the repository is unknown. */
+export function RepoLink({ href, label, children }: { href?: string; label: string; children: ReactNode }) {
+  if (!href) return <span className="font-mono text-[0.8125em]">{children}</span>
+  return (
+    <a
+      data-inline-ref
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={label}
+      className={cn(hit, 'rounded-sm font-mono text-[0.8125em] text-(--md-link) underline decoration-1 underline-offset-2 outline-none hover:decoration-2 focus-visible:ring-2 focus-visible:ring-ring/50')}
+    >
+      {children}
+    </a>
+  )
+}
+
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+// Short sha: 7–40 lowercase hex with at least one digit and one letter, so plain numbers and words stay text.
+const SHA = '(?<![\\w/.-])(?=[0-9a-f]*\\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}(?![\\w-])'
+// PR: "PR #12", "PR 12", "PR#12" or a bare "#12" that is not part of a word, an entity or a path.
+const PR = '\\bPR ?#?\\d+\\b|(?<![\\w&/#])#\\d+\\b'
+const TASK = '\\bT-\\d+\\b'
+
+export type ReferenceContext = {
+  taskById: Map<string, Task>
+  lookup: (id: string) => Bot | undefined
+  bots: Bot[]
+  repo?: string
+  onTaskClick?: (id: string) => void
+  onOpenChange?: (open: boolean) => void
+}
+
+/** Splits plain text into strings and reference elements; used through MarkdownReferences. */
+export function messageReferences({ taskById, lookup, bots, repo, onTaskClick, onOpenChange }: ReferenceContext): (text: string) => ReactNode {
+  // Longest names first, so "@Dev Pro" wins over "@Dev". Unknown @names stay text: no guessing.
+  const byName = new Map<string, Bot>()
+  for (const b of bots) if (b.name && (!byName.has(b.name) || byName.get(b.name)?.deleted)) byName.set(b.name, b)
+  const names = [...byName.keys()].sort((a, b) => b.length - a.length).map(escape)
+  const parts = [`(?<task>${TASK})`, `(?<pr>${PR})`, `(?<sha>${SHA})`]
+  if (names.length) parts.unshift(`(?<mention>@(?:${names.join('|')}))`)
+  const pattern = new RegExp(parts.join('|'), 'g')
+  return (text) => {
+    const out: ReactNode[] = []
+    let at = 0
+    for (const m of text.matchAll(pattern)) {
+      const g = m.groups ?? {}
+      const v = m[0]
+      const i = m.index
+      if (i > at) out.push(text.slice(at, i))
+      at = i + v.length
+      if (g.mention) {
+        const bot = byName.get(v.slice(1))
+        out.push(bot ? <MentionChip key={i} bot={bot} onOpenChange={onOpenChange} /> : v)
+      } else if (g.task) {
+        const task = taskById.get(v)
+        out.push(<TaskChip key={i} id={v} task={task} bot={task?.botId ? lookup(task.botId) : undefined} onClick={onTaskClick} onOpenChange={onOpenChange} />)
+      } else if (g.pr) {
+        const n = v.replace(/\D/g, '')
+        out.push(<RepoLink key={i} href={pullHref(repo, n)} label={`在仓库打开 PR #${n}`}>{v}</RepoLink>)
+      } else if (g.sha) {
+        out.push(<RepoLink key={i} href={commitHref(repo, v)} label={`在仓库打开 commit ${v}`}>{v}</RepoLink>)
+      }
+    }
+    if (!out.length) return text
+    if (at < text.length) out.push(text.slice(at))
+    return out
+  }
+}
