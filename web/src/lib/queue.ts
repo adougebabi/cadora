@@ -280,7 +280,16 @@ export function isQueued(task: Task) {
   return (task.queueRank ?? 0) > 0 && !task.queueWait
 }
 
-export const projectActivity = (tasks: Task[]) => ({
-  running: runningTaskCount(tasks),
-  queued: tasks.filter(isQueued).length,
-})
+export function readyQueue(tasks: Task[]) {
+  return tasks.filter(isQueued).sort((a, b) => a.queueRank! - b.queueRank!)
+}
+
+export function projectActivity(tasks: Task[]) {
+  const ready = readyQueue(tasks)
+  const next = ready.find(isOpenTask)
+  return {
+    running: runningTaskCount(tasks),
+    queued: ready.length,
+    next: next && { id: next.id, title: next.title },
+  }
+}
