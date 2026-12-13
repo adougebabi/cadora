@@ -1,0 +1,293 @@
+package store
+
+import (
+	"database/sql"
+	"fmt"
+	"strings"
+)
+
+// ---------- out of quota: hand over work not started yet (T-158) ----------
+//
+// When a bot runs out of quota, what happens to its tasks depends on whether they have started:
+//
+//   - not started (no run of its own that did anything, no commit, nothing on the task branch): it goes
+//     to another bot that takes its size and whose engine is usable now, without waiting for the quota.
+//     The bot that ran out says so in the group, and the old run keeps why and to whom (run record).
+//   - started: it stays with its bot, waiting for the quota to come back (its session and work directory
+//     belong to that bot). A pool task is not taken by another bot of the pool either.
+//   - no bot can take it: it keeps waiting, showing when the quota comes back, or that it waits for it.
+//
+// Parent tasks never get here: they have no runs of their own (rule parent-task-flow).
+
+// quotaHold is a bot that cannot run anywhere now because its engine accounts are out of quota.
+type quotaHold struct {
+	spaceID, space, account, reason, source string
+	until                                   int64
+	reset                                   bool
+}
+
+// botQuotaHold reports whether botID cannot run a step of kind on any online space allowed for the
+// project because its engine (and fallback) are out of quota there. A bot whose engine is merely
+// missing, paused for failing fast (quick_failure), or whose spaces are offline is not held by quota.
+func botQuotaHold(tx *sql.Tx, projectID, botID, kind string, apiTask bool) (quotaHold, bool) {
+	var key, fallback string
+	if botID == "" || tx.QueryRow("SELECT engine_key, fallback_engine FROM bots WHERE id=?", botID).Scan(&key, &fallback) != nil {
+		return quotaHold{}, false
+	}
+	p, err := projectTx(tx, projectID)
+	if err != nil {
+		return quotaHold{}, false
+	}
+	type sp struct{ id, name string }
+	var spaces []sp
+	rows, err := tx.Query("SELECT id, name FROM spaces WHERE state='online' ORDER BY name, id")
+	if err != nil {
+		return quotaHold{}, false
+	}
+	for rows.Next() {
+		var x sp
+		rows.Scan(&x.id, &x.name)
+		spaces = append(spaces, x)
+	}
+	rows.Close()
+	var hold quotaHold
+	for _, x := range spaces {
+		if !spaceAllowed(tx, projectID, x.id, kind, p.Settings) {
+			continue
+		}
+		for _, k := range []string{key, fallback} {
+			if k == "" {
+				continue
+			}
+			if engineUsableFor(tx, x.id, k, apiTask) {
+				return quotaHold{}, false
+			}
+			label := engineAccount(tx, k, apiTask)
+			var h quotaHold
+			err := tx.QueryRow(`SELECT limited_until, limit_reason, limit_reset, limit_source FROM engine_accounts
+				WHERE space_id=? AND engine=? AND state='limited' AND limit_source<>'quick_failure'`, x.id, label).
+				Scan(&h.until, &h.reason, &h.reset, &h.source)
+			if err == nil && (hold.account == "" || h.until < hold.until) {
+				h.spaceID, h.space, h.account = x.id, x.name, label
+				hold = h
+			}
+		}
+	}
+	return hold, hold.account != ""
+}
+
+// taskStarted reports whether a task has any progress a new bot would lose: a run that did something
+// (anything but a quota stop that changed nothing), a commit, or changes on its branch. why says which.
+func taskStarted(tx dbq, taskID string) (started bool, why string) {
+	var changed string
+	var rework int
+	if err := tx.QueryRow("SELECT changed_files, rework_count FROM tasks WHERE id=?", taskID).Scan(&changed, &rework); err != nil {
+		return true, "读不到任务，按已开工处理"
+	}
+	var files []string
+	decodeJSON(changed, &files)
+	if len(files) > 0 {
+		return true, "任务分支已有改动"
+	}
+	if rework > 0 {
+		return true, "任务已返工过"
+	}
+	rows, err := tx.Query("SELECT id, state, COALESCE(result,'') FROM runs WHERE task_id=? AND (started>0 OR state='running') ORDER BY rowid", taskID)
+	if err != nil {
+		return true, "读不到运行记录，按已开工处理"
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, state, raw string
+		rows.Scan(&id, &state, &raw)
+		if state == "running" {
+			return true, id + " 正在运行"
+		}
+		var r RunResult
+		decodeJSON(raw, &r)
+		if raw == "" || !emptyQuotaStop(r) {
+			return true, "已有运行记录 " + id
+		}
+	}
+	return false, ""
+}
+
+// emptyQuotaStop: a run the engine refused for quota before it did anything — no commit, no push, no
+// changed file, no output. It is no progress: the task has not started.
+func emptyQuotaStop(r RunResult) bool {
+	return r.Outcome == "quota" && r.Commits == 0 && !r.Pushed && r.FilesChanged == 0 && len(r.Files) == 0 &&
+		len(r.BranchFiles) == 0 && !(r.Known && r.OutputTokens > 0)
+}
+
+// keptForQuota: the task has started and its bot is out of quota, so it waits for that bot (rule: no
+// other bot of the pool takes it over). The hold says what it waits for.
+func keptForQuota(tx *sql.Tx, projectID, taskID, botID, kind string, apiTask bool) (quotaHold, bool) {
+	if botID == "" {
+		return quotaHold{}, false
+	}
+	hold, ok := botQuotaHold(tx, projectID, botID, kind, apiTask)
+	if !ok {
+		return quotaHold{}, false
+	}
+	if started, _ := taskStarted(tx, taskID); !started {
+		return quotaHold{}, false
+	}
+	return hold, true
+}
+
+// pickStandIn picks the bot that takes over a task its bot cannot run for quota: same role, takes the
+// size, enabled, and its engine (or fallback) usable now on an online space allowed for the project.
+// Idle bots first, then the team order.
+func pickStandIn(tx *sql.Tx, projectID, kind, size, exclude string, apiTask bool) (poolBot, bool) {
+	p, err := projectTx(tx, projectID)
+	if err != nil {
+		return poolBot{}, false
+	}
+	var spaces []string
+	rows, err := tx.Query("SELECT id FROM spaces WHERE state='online' ORDER BY name, id")
+	if err != nil {
+		return poolBot{}, false
+	}
+	for rows.Next() {
+		var id string
+		rows.Scan(&id)
+		spaces = append(spaces, id)
+	}
+	rows.Close()
+	var allowed []string
+	for _, id := range spaces {
+		if spaceAllowed(tx, projectID, id, kind, p.Settings) {
+			allowed = append(allowed, id)
+		}
+	}
+	rows, err = tx.Query(`SELECT id, name, engine, engine_key, fallback_engine, model, levels, status FROM bots
+		WHERE project_id=? AND role=? AND enabled=1 AND deleted=0 AND id<>? ORDER BY position, id`, projectID, runRole(kind), exclude)
+	if err != nil {
+		return poolBot{}, false
+	}
+	type row struct {
+		b    poolBot
+		busy bool
+	}
+	var list []row
+	for rows.Next() {
+		var r row
+		var levels, status string
+		var lv []string
+		rows.Scan(&r.b.id, &r.b.name, &r.b.engine, &r.b.engineKey, &r.b.fallback, &r.b.model, &levels, &status)
+		decodeJSON(levels, &lv)
+		if !takesLevel(lv, size) {
+			continue
+		}
+		r.busy = status == "working"
+		list = append(list, r)
+	}
+	rows.Close()
+	for _, busy := range []bool{false, true} {
+		for _, r := range list {
+			if r.busy != busy {
+				continue
+			}
+			for _, id := range allowed {
+				if engineUsableFor(tx, id, r.b.engineKey, apiTask) || engineUsableFor(tx, id, r.b.fallback, apiTask) {
+					return r.b, true
+				}
+			}
+		}
+	}
+	return poolBot{}, false
+}
+
+// quotaHandOver moves a task that has not started from a bot out of quota to stand-in. oldRun (queued or
+// suspended) is retired with the reason and the result written on it; a new run is queued for stand-in.
+func (s *Store) quotaHandOver(tx *sql.Tx, now int64, projectID, taskID, kind, oldRun, from string, hold quotaHold, to poolBot) error {
+	fromName := firstNonEmpty(botName(tx, from), from)
+	evidence := hold.account + " " + s.limitHint(hold.reason, hold.until, hold.reset)
+	record := fmt.Sprintf("%s 的 %s 额度用完，%s 还没开工（没有运行记录、提交或任务分支改动），改派给 %s。判定依据：%s", fromName, hold.account, taskID, to.name, evidence)
+	if _, err := tx.Exec("UPDATE runs SET state='canceled', ended=CASE WHEN ended=0 THEN ? ELSE ended END, summary=? WHERE id=?", now, truncate(record, 300), oldRun); err != nil {
+		return err
+	}
+	if err := queueRun(tx, now, taskID, kind, to.id, 1); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("UPDATE runs SET summary=? WHERE task_id=? AND bot_id=? AND state='queued'",
+		truncate(fmt.Sprintf("由 %s 改派（%s 额度用完，见 %s）", fromName, hold.account, oldRun), 300), taskID, to.id); err != nil {
+		return err
+	}
+	state := map[string]string{"dev": "ready", "design": "designing", "investigate": "ready"}[kind]
+	if _, err := tx.Exec("UPDATE tasks SET bot_id=?, state=?, parked_reason='', updated=? WHERE id=?", to.id, state, now, taskID); err != nil {
+		return err
+	}
+	tx.Exec("UPDATE bots SET status='idle', activity='', current_task_id='' WHERE id=? AND current_task_id=?", from, taskID)
+	// The wait is over: the old bot's "waiting for quota" line no longer applies.
+	if _, err := tx.Exec("DELETE FROM task_waits WHERE task_id=?", taskID); err != nil {
+		return err
+	}
+	if err := syncDispatch(tx, projectID, taskID, to.id); err != nil {
+		return err
+	}
+	return say(tx, now, projectID, botAuthor(from), chatLine{
+		TaskID:   taskID,
+		Text:     fmt.Sprintf("我的 %s 额度用完了，%s 还没开工，改派给 %s 来做", hold.account, taskID, at(tx, to.id, to.name)),
+		Detail:   "判定依据：" + evidence + "\n改派前检查：" + taskID + " 没有运行记录、提交或任务分支改动\n运行记录：" + oldRun + " 已取消并记下改派原因",
+		Mentions: []string{to.id},
+	})
+}
+
+// quotaTriage hands over the waiting tasks that have not started and whose bot is out of quota (queued,
+// or parked on a quota stop), when another bot can take them. Started tasks and tasks no bot can take
+// keep waiting. Called from Sweep and when a run stops for quota.
+func (s *Store) quotaTriage(tx *sql.Tx, now int64) error {
+	rows, err := tx.Query(`SELECT r.id, r.task_id, r.kind, r.bot_id, t.project_id, t.size, t.engine_mode='api'
+		FROM runs r JOIN tasks t ON t.id=r.task_id
+		WHERE t.kind<>'parent' AND r.kind IN ('dev','design','investigate') AND r.bot_id<>''
+		AND NOT EXISTS (SELECT 1 FROM runs n WHERE n.task_id=r.task_id AND n.state='running')
+		AND ((r.state='queued' AND r.cancel=0 AND (` + runnableTaskState + `))
+			OR (r.state='suspended' AND t.state='parked' AND (t.kind<>'design' OR r.kind='design')
+				AND NOT EXISTS (SELECT 1 FROM runs n WHERE n.task_id=r.task_id AND n.rowid>r.rowid)))
+		ORDER BY r.rowid`)
+	if err != nil {
+		return err
+	}
+	type waiting struct {
+		run, task, kind, bot, project, size string
+		api                                 bool
+	}
+	var list []waiting
+	for rows.Next() {
+		var w waiting
+		if err := rows.Scan(&w.run, &w.task, &w.kind, &w.bot, &w.project, &w.size, &w.api); err != nil {
+			rows.Close()
+			return err
+		}
+		list = append(list, w)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, w := range list {
+		hold, held := botQuotaHold(tx, w.project, w.bot, w.kind, w.api)
+		if !held {
+			continue
+		}
+		if started, _ := taskStarted(tx, w.task); started {
+			continue
+		}
+		to, ok := pickStandIn(tx, w.project, w.kind, w.size, w.bot, w.api)
+		if !ok {
+			continue
+		}
+		if err := s.quotaHandOver(tx, now, w.project, w.task, w.kind, w.run, w.bot, hold, to); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// keptWaiting is what a started task waiting for its own bot's quota shows.
+func (s *Store) keptWaiting(tx *sql.Tx, botID string, hold quotaHold) string {
+	name := firstNonEmpty(botName(tx, botID), botID)
+	text := "已开工，留给 " + name + "，等 " + hold.account + " 额度恢复后由 " + name + " 接着做："
+	return text + strings.TrimSpace(hold.space+" · "+hold.account+" "+s.limitHint(hold.reason, hold.until, hold.reset))
+}
