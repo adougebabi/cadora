@@ -602,6 +602,12 @@ export interface DecisionCardMessage extends MessageBase, PMChoice {
   decisionId: string
   taskId?: string
   question: string
+  context?: string
+  draft?: {
+    summary: string
+    tasks: { title: string; assignee: string; criteria: string[] }[]
+  }
+  createdTasks?: { id: string; assignee: string }[]
   options: { id: string; label: string; detail: string; recommended?: boolean }[]
 }
 
