@@ -181,6 +181,7 @@ export const tasks: Task[] = [
       { id: 'C2', text: '当意图没有目标时，应只能过期结束', status: 'suggested' },
     ],
     deps: [], reworkCount: 0, branch: 'cadora/T-20', pushed: true, updatedAt: min(3), flags: ['C2 没有对应脚本，先由 LLM 判定'],
+    execution: { attempt: 1, total: 3, percent: 40, trace: '验收 C2：意图没有目标时只能过期结束\n✓ C1 已通过\n正在判定 C2' },
   },
   {
     id: 'T-22', projectId: 'cc', kind: 'design', title: '收藏功能：消息收藏和收藏夹页面', state: 'awaiting_approval', botId: 'cc-design-1',

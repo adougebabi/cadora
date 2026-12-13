@@ -413,7 +413,7 @@ func TestSchemaV41Idempotent(t *testing.T) {
 			t.Fatalf("run %d: %v", i+1, err)
 		}
 	}
-	if err := checkSchema(s.db, len(migrations)); err != nil {
+	if err := checkSchema(s.db, len(migrations), nil); err != nil {
 		t.Fatal(err)
 	}
 	old, err := Open(":memory:")
