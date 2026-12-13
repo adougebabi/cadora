@@ -34,28 +34,28 @@ export function DetailCard({ title, action, children, muted }: {
   )
 }
 
-export function Acceptance({ criteria, checks = [] }: { criteria: Criterion[]; checks?: CheckResult[] }) {
-  const { t } = useTranslation()
+export function Acceptance({ criteria, checks }: { criteria: Criterion[]; checks?: CheckResult[] }) {
+  // Keep original positions for checks that refer to an implicit C-number.
+  criteria = criteria.map((c, i) => hasValue(c.id) ? c : { ...c, id: `C${i + 1}` })
+    .filter(c => hasValue(c.text))
+  if (!criteria.length) return null
   return (
     <DetailCard title={`验收标准 (${criteria.length})`}>
-      {criteria.length ? (
-        <ul className="space-y-3">
-          {criteria.map((c, i) => {
-            const id = c.id || `C${i + 1}`
-            const status = criterionStatus(c.id ? c : { ...c, id }, checks)
-            return (
-              <li key={id} className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-1.5 leading-6">
-                <strong className="font-semibold tabular-nums">{id}</strong>
-                <div><InlineMarkdown text={c.text} />{' '}
-                  <span className={cn('ml-1 inline-flex items-center gap-1 align-middle text-[13px] whitespace-nowrap', status === 'pass' ? 'text-success' : status === 'fail' ? 'text-destructive' : 'text-muted-foreground')}>
-                    {status === 'pass' ? <><Check className="size-4" />验收通过</> : status === 'fail' ? '未通过' : '待验证'}
-                  </span>
-                </div>
-              </li>
-            )
-          })}
-        </ul>
-      ) : <p className="text-muted-foreground">{t('task.noCriteria')}</p>}
+      <ul className="space-y-3">
+        {criteria.map(c => {
+          const status = checks ? criterionStatus(c, checks) : 'pending'
+          return (
+            <li key={c.id} className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-1.5 leading-6">
+              <strong className="font-semibold tabular-nums">{c.id}</strong>
+              <div><InlineMarkdown text={c.text} />{' '}
+                <span className={cn('ml-1 inline-flex items-center gap-1 align-middle text-[13px] whitespace-nowrap', status === 'pass' ? 'text-success' : status === 'fail' ? 'text-destructive' : 'text-muted-foreground')}>
+                  {status === 'pass' ? <><Check className="size-4" />验收通过</> : status === 'fail' ? '未通过' : '待验证'}
+                </span>
+              </div>
+            </li>
+          )
+        })}
+      </ul>
     </DetailCard>
   )
 }
@@ -96,8 +96,15 @@ export function TaskAside({ task, bot, merged, repo, environment }: {
 }) {
   const { t } = useTranslation()
   const push = getTaskPushInfo(task)
-  const repoName = hasValue(repo) ? repo.replace(/\/$/, '').split('/').pop()?.replace(/\.git$/, '') : undefined
+  const repoBase = hasValue(repo) ? repo.trim().replace(/\/$/, '').split('/').pop()?.replace(/\.git$/, '') : undefined
+  const repoName = hasValue(repoBase) ? repoBase : undefined
   const target = hasValue(task.targetBranch) ? task.targetBranch : undefined
+  const agent = hasValue(bot?.name) ? bot : undefined
+  const metadata = agent ? [
+    hasValue(agent.role) ? t(`role.${agent.role}`) : null,
+    task.engineKey === 'api' ? 'API 引擎' : agent.engine,
+    task.botPinned == null ? null : task.botPinned ? '指定 bot' : '自动分配',
+  ].filter(hasValue).join(' · ') : ''
   const skills = bot?.skills?.filter(hasValue)
   const rows: [string, ReactNode][] = [
     [repoName && target ? '仓库 / 目标' : repoName ? '仓库' : '目标分支', [repoName, target].filter(Boolean).join(' → ')],
@@ -111,13 +118,13 @@ export function TaskAside({ task, bot, merged, repo, environment }: {
   ]
   return (
     <>
-      <DetailCard title={bot ? '执行智能体 & 资源消耗' : '资源消耗'}>
-        {bot && (
+      <DetailCard title={agent ? '执行智能体 & 资源消耗' : '资源消耗'}>
+        {agent && (
           <div className="space-y-2">
             <div className="flex items-start gap-1.5 text-[13px]">
               <BotIcon className="mt-0.5 size-4 shrink-0 text-primary" />
-              <p><span className="font-medium">{botLabel(bot)}</span>
-                <span className="text-muted-foreground"> · {[t(`role.${bot.role}`), task.engineKey === 'api' ? 'API 引擎' : bot.engine, task.botPinned == null ? null : task.botPinned ? '指定 bot' : '自动分配'].filter(hasValue).join(' · ')}</span>
+              <p><span className="font-medium">{botLabel(agent)}</span>
+                {metadata && <span className="text-muted-foreground"> · {metadata}</span>}
               </p>
             </div>
             {!!skills?.length && <p className="text-muted-foreground">技能　{skills.join('、')}</p>}
