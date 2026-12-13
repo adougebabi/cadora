@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"cadora/internal/brand"
 	"cadora/internal/model"
 )
 
@@ -170,32 +171,77 @@ func (s *Store) reportProjectQueueProgress(projectID string) error {
 		// Report individual waits even when another task is making progress.
 		// A project-wide stall shares the lead task's group message.
 		now := s.now()
-		shared := false
+		var oldKey string
+		err := tx.QueryRow("SELECT queue_stuck_key FROM pm_state WHERE project_id=?", projectID).Scan(&oldKey)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		snapshot := s.waitReasonsTx(tx, projectID)
+		// A quota stop may have parked the last task, leaving no queued row.
+		// Enrich the bot's existing notice instead of adding another group bubble.
+		if stuck.key == "" && len(healthyRunning) == 0 && len(snapshot.reasons) == 0 {
+			var n waitNotice
+			err := tx.QueryRow(`SELECT r.task_id,w.cause,json_extract(m.body,'$.text'),t.parked_reason
+ FROM tasks t JOIN runs r ON r.task_id=t.id JOIN task_waits w ON w.task_id=t.id
+ JOIN messages m ON m.id=w.message_id
+ WHERE t.project_id=? AND t.state='parked' AND w.cause LIKE 'limit:%'
+ AND `+quotaWaitingRun+` AND NOT EXISTS(SELECT 1 FROM runs newer WHERE newer.task_id=t.id AND newer.rowid>r.rowid)
+ ORDER BY r.rowid DESC,m.seq DESC LIMIT 1`, projectID).Scan(&n.line.TaskID, &n.cause, &n.line.Text, &n.line.Detail)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if err == nil {
+				if oldKey == n.cause {
+					return nil
+				}
+				stuck = queueStuck{key: n.cause, taskID: n.line.TaskID, detail: n.line.Detail}
+				snapshot.reasons[n.line.TaskID] = n.line.Detail
+				snapshot.notices = append(snapshot.notices, n)
+			}
+		}
+		for _, n := range snapshot.notices {
+			if n.line.TaskID == stuck.taskID && strings.HasPrefix(n.cause, "limit:") {
+				stuck.key = n.cause
+				stuck.summary = strings.Split(n.line.Text, "，需要你运行")[0]
+				stuck.summary = strings.TrimPrefix(stuck.summary, "我这边派工停了，原因是")
+			}
+		}
+		if stuck.key != "" {
+			if !strings.HasPrefix(stuck.key, "stalled:") && !strings.HasPrefix(stuck.key, "dispatch:") && (snapshot.reasons[stuck.taskID] == "" || snapshot.reasons[stuck.taskID] == "马上开始") {
+				return nil
+			}
+			if err := stuck.explainStop(tx, projectID, st, snapshot); err != nil {
+				return err
+			}
+		}
 		// Also pick up existing queues on the first patrol after migration.
 		if _, err := checkDependencyChanges(tx, now); err != nil {
 			return err
 		}
-		snapshot := s.waitReasonsTx(tx, projectID)
 		covered, err := snapshot.graph.announced(tx, projectID)
 		if err != nil {
 			return err
 		}
+		if stuck.key != "" && stuck.key != oldKey && !covered[stuck.taskID] {
+			d, err := s.diagnose(tx, stuck.taskID)
+			if err != nil {
+				d.detail += "\n日志读取失败：" + err.Error()
+			}
+			stuck.detail += "\n" + d.detail
+			if err := recordPM(tx, now, d.run, stuck.text, stuck.detail); err != nil {
+				return err
+			}
+		}
+		shared := false
 		for _, n := range snapshot.notices {
-			if covered[n.line.TaskID] {
+			if covered[n.line.TaskID] || (strings.HasPrefix(n.cause, "limit:") && n.cause == stuck.key && n.line.TaskID != stuck.taskID) {
 				continue
 			}
 			if n.line.TaskID == stuck.taskID {
 				shared = true
-				if strings.HasPrefix(stuck.key, "dep:") {
-					n.line.Text = stuck.text
-				} else {
-					if strings.HasPrefix(n.cause, "limit:") {
-						stuck.key += ":" + n.cause
-						if len(stuck.choices) > 0 {
-							n.line.Text = "我查了引擎记录，" + n.line.Text + "，建议先换个可用引擎"
-						}
-					}
-					stuck.text = n.line.Text
+				n.line.Text = stuck.text
+				if stuck.key == oldKey {
+					continue
 				}
 				n.line.Detail = stuck.detail
 			}
@@ -205,11 +251,6 @@ func (s *Store) reportProjectQueueProgress(projectID string) error {
 		}
 		if covered[stuck.taskID] {
 			return nil
-		}
-		var oldKey string
-		err = tx.QueryRow("SELECT queue_stuck_key FROM pm_state WHERE project_id=?", projectID).Scan(&oldKey)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
 		}
 		if stuck.key == oldKey {
 			return nil
@@ -251,6 +292,83 @@ func (s *Store) reportProjectQueueProgress(projectID string) error {
 	})
 }
 
+// Use a project-level cause so changing the lead task does not repeat the alert.
+func (stuck *queueStuck) explainStop(tx *sql.Tx, projectID string, st *ProjectStatus, snapshot waitSnapshot) error {
+	command := brand.Binary + " project status " + projectID
+	next := "查看阻塞项并处理"
+	switch {
+	case strings.HasPrefix(stuck.key, "dispatch:"):
+		stuck.summary = "派工异常，空间领活持续失败，不是引擎限额"
+		next = "检查派工接口"
+	case strings.HasPrefix(stuck.key, "stalled:"):
+		stuck.summary = "队列卡在 " + stuck.taskID + "，超时后我会重新排队"
+		next = "核对运行状态"
+	case strings.HasPrefix(stuck.key, "space:"):
+		var space string
+		if len(st.Spaces) == 0 {
+			stuck.key = "unassigned"
+			stuck.summary = "项目未分配空间"
+			if tx.QueryRow("SELECT id FROM spaces WHERE state='online' ORDER BY id LIMIT 1").Scan(&space) == nil {
+				command = brand.Binary + " project assign " + projectID + " " + space
+				next = "分配空间"
+			} else {
+				command = brand.Binary + " space run"
+				next = "启动已接入的空间并分配给项目"
+			}
+		} else {
+			command = brand.Binary + " space run"
+			next = "在空间主机上启动工作进程"
+		}
+	case strings.HasPrefix(stuck.key, "no_bot:"):
+		var kind string
+		if err := tx.QueryRow("SELECT kind FROM runs WHERE task_id=? AND state='queued' LIMIT 1", stuck.taskID).Scan(&kind); err != nil {
+			return err
+		}
+		stuck.key = "no_bot:" + runRole(kind) + ":" + snapshot.reasons[stuck.taskID]
+		if agentRun(kind) && !taskPinned(tx, stuck.taskID) && strings.Contains(snapshot.reasons[stuck.taskID], "没有接") {
+			var key string
+			err := tx.QueryRow(`SELECT CASE e.engine WHEN 'Codex' THEN 'codex' WHEN 'Claude Code' THEN 'claude' END
+ FROM engine_accounts e JOIN space_assignments a ON a.space_id=e.space_id JOIN spaces sp ON sp.id=a.space_id
+ WHERE a.project_id=? AND e.state='ok' AND sp.state='online' AND e.engine IN ('Codex','Claude Code')
+ ORDER BY e.engine='Codex' DESC LIMIT 1`, projectID).Scan(&key)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if key != "" {
+				command = fmt.Sprintf("%s bot add %s --role %s --engine %s --name %s-%s", brand.Binary, projectID, runRole(kind), key, runRole(kind), key)
+				next = "补一个能接这个难度的 bot"
+			}
+		} else {
+			next = "核对指定引擎和可用空间"
+		}
+	case strings.HasPrefix(stuck.key, "budget:"):
+		command = brand.Binary + " usage --project " + projectID
+		next = "核对用量后调整每日预算"
+	case strings.HasPrefix(stuck.key, "wip_cap:"):
+		stuck.summary = fmt.Sprintf("已到待处理上限（%d 件）", st.WaitingOnPerson.Count)
+		next = "查看待处理项，处理完我就继续"
+	case strings.HasPrefix(stuck.key, "dep:"):
+		stuck.summary = strings.TrimSuffix(stuck.text, "。")
+		next = "检查上游任务"
+	case strings.HasPrefix(stuck.key, "limit:"):
+		next = "核对额度，按需在任务页解除限制"
+		if len(stuck.choices) > 0 {
+			next = "核对额度，我建议先换个可用引擎"
+		}
+	}
+	if !strings.Contains(stuck.summary, stuck.taskID) {
+		stuck.summary = stuck.taskID + " " + stuck.summary
+	}
+	if stuck.text != "" && !strings.HasPrefix(stuck.key, "dep:") {
+		stuck.detail = stuck.text + "\n" + stuck.detail
+	}
+	stuck.text = fmt.Sprintf("我这边派工停了，原因是%s，需要你运行 `%s` %s", strings.TrimSuffix(stuck.summary, "。"), command, next)
+	if strings.HasPrefix(stuck.key, "space:") || stuck.key == "unassigned" {
+		stuck.text = fmt.Sprintf("派工停了，我查了空间状态，原因是%s，建议先接通空间，需要你运行 `%s` %s", stuck.summary, command, next)
+	}
+	return nil
+}
+
 func queueChoices(recommend, alternative string) []model.Option {
 	return []model.Option{{ID: "first", Label: recommend, Recommended: true}, {ID: "second", Label: alternative}}
 }
@@ -289,14 +407,8 @@ func (s *Store) inspectQueueProgress(projectID string, st *ProjectStatus) (stuck
 			mins := max(r.quietMins, int(RunStalledAfter.Minutes()))
 			detailLines = append(detailLines, fmt.Sprintf("- %s %s（空间 %s，已 %d 分钟无新日志）", r.taskID, r.title, r.spaceName, mins))
 		}
-		mins := max(stalled[0].quietMins, int(RunStalledAfter.Minutes()))
-		text := fmt.Sprintf("队列卡在 %s 上了，它已经 %d 分钟没动静，我继续盯着，超时会自动重新排队。", stalled[0].taskID, mins)
-		if len(stalled) > 1 {
-			text = fmt.Sprintf("队列卡住了，%s 等 %d 个任务都超过 %d 分钟没动静，我继续盯着，超时会自动重新排队。", stalled[0].taskID, len(stalled), mins)
-		}
 		return queueStuck{
 			key:     "stalled:" + strings.Join(ids, ","),
-			text:    text,
 			detail:  "停滞中的运行：\n" + strings.Join(detailLines, "\n"),
 			taskID:  stalled[0].taskID,
 			summary: stalled[0].taskID + " 长时间没动静",
@@ -455,7 +567,7 @@ func (s *Store) inspectQueueProgress(projectID string, st *ProjectStatus) (stuck
 			text = fmt.Sprintf("%s 还没开工，我查了依赖链，要等 %s 完成后才能继续。", lead.Task, firstNonEmpty(depID, "前置任务"))
 		}
 		return queueStuck{
-			key:     fmt.Sprintf("dep:%s->%s:%s", lead.Task, depID, depState),
+			key:     fmt.Sprintf("dep:%s:%s", depID, depState),
 			text:    text,
 			detail:  qDetail,
 			taskID:  lead.Task,
@@ -465,11 +577,11 @@ func (s *Store) inspectQueueProgress(projectID string, st *ProjectStatus) (stuck
 
 	default:
 		return queueStuck{
-			key:     "blocked:" + lead.Task + ":" + truncate(w, 40),
+			key:     "blocked:" + truncate(w, 40),
 			text:    fmt.Sprintf("队列卡住了，我查了排队记录，%s 等 %d 个任务还没满足开工条件，我会继续跟进。", lead.Task, len(blocked)),
 			detail:  qDetail,
 			taskID:  lead.Task,
-			summary: "队列阻塞",
+			summary: truncate(w, 40),
 		}, nil, nil
 	}
 }

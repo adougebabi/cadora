@@ -265,7 +265,7 @@ func TestSchemaV42Idempotent(t *testing.T) {
 	if _, err := s.db.Exec(schemaV42); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkSchema(s.db, len(migrations)); err != nil {
+	if err := checkSchema(s.db, len(migrations), nil); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -62,7 +62,9 @@ var expectedSchemas = sync.OnceValues(func() ([]schema, error) {
 	return versions, nil
 })
 
-func checkSchema(db *sql.DB, version int) error {
+// checkSchema reports tables and columns that version should have but db lacks.
+// skip (optional) excludes objects a pending migration restores.
+func checkSchema(db *sql.DB, version int, skip func(schemaKey) bool) error {
 	expected, err := expectedSchemas()
 	if err != nil {
 		return fmt.Errorf("cannot build expected database schema: %w", err)
@@ -71,10 +73,22 @@ func checkSchema(db *sql.DB, version int) error {
 	if err != nil {
 		return fmt.Errorf("database schema probe failed: cannot read tables and columns: %w", err)
 	}
+	// The first v36 and message-only v37 releases can lack exactly the
+	// objects repairV37Schema restores. Still report the full diagnostic
+	// if any other drift is present.
+	repairable := version == 36 || version == 37
 	var missing []string
 	for key, introduced := range expected[version] {
-		if _, ok := actual[key]; ok {
+		if _, ok := actual[key]; ok || skip != nil && skip(key) {
 			continue
+		}
+		switch {
+		case key.table == "task_waits":
+			_, tableExists := actual[schemaKey{table: key.table}]
+			repairable = repairable && !tableExists
+		case key.table == "projects" && introduced == 36 && strings.HasPrefix(key.column, "hotfix_"):
+		default:
+			repairable = false
 		}
 		item := "table " + key.table
 		if key.column != "" {
@@ -89,7 +103,7 @@ func checkSchema(db *sql.DB, version int) error {
 		}
 		missing = append(missing, fmt.Sprintf("%s (apply missing DDL from v%d internal/store/%s)", item, introduced, file))
 	}
-	if len(missing) > 0 {
+	if len(missing) > 0 && !repairable {
 		sort.Strings(missing)
 		return fmt.Errorf("database schema mismatch at v%d: missing %s", version, strings.Join(missing, "; "))
 	}

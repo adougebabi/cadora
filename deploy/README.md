@@ -23,7 +23,7 @@ printf '%s\n' '一个够长的密码' | docker compose exec -T cadora cadora use
   - 反向代理也在 Docker 里时，最好让两个容器进同一个网络，代理直接指 `cadora:8740`，这时可以把 `CADORA_BIND` 改成 `127.0.0.1`，不对外暴露明文端口。
   - 注意：Docker 发布的端口会绕过 ufw。不想让 8740 被公网直接访问，就用上面的 `CADORA_BIND=127.0.0.1` 或者云厂商的安全组挡住。
 - 模型（PM 用的 OpenAI 兼容接口）在应用里配置：设置 → 模型来源，填地址、Key、模型，先「测试连接」再保存，立即生效，不用重启。以前写在 `.env` 里的 `CADORA_PROVIDER_*` 会在第一次启动时自动导入，之后可以删掉。
-- 数据在 `cadora-data` 卷里（一个 SQLite 文件和原型文件）。备份：`docker compose exec cadora cadora backup /data/backup.db`，再从卷里拷出来。
+- 数据在 `cadora-data` 卷里（一个 SQLite 文件和原型文件）。备份：`docker compose exec cadora cadora backup /data/backup.db`，再从卷里拷出来。升级数据库结构前，启动时会先在同目录写一份 `control.db.v<旧版本>-<时间>.bak` 并校验（完整性和版本号），校验不通过就不升级；确认升级正常后可以手动删掉。
 - 升级：改 `.env` 里的版本号，`docker compose pull && docker compose up -d`。
 - 镜像里带着 Linux 和 macOS 的 cadora，空间页的「接入」命令（`curl …/install.sh | sh -s -- space …`）直接能用，Mac 不用另外下载。
 - 第一次用：先在「空间」页接入一台机器，再在消息页右上角「新建项目」，跟着「接入检查」把仓库权限和 gh 配好；bot 在项目设置里加。空间可以在空间页删除。
