@@ -98,8 +98,10 @@ function GroupView({ pid, tab, label }: { pid: string; tab: 'chat' | 'board' | '
     {/* T-191: the board toolbar keeps one row, so the queue view moves here. */}
     {view === 'board' && <DropdownMenuItem onClick={() => navigate({ to: '/p/$pid/group', params: { pid }, search: { tab: 'queue', label } })}><ListOrdered />任务队列</DropdownMenuItem>}
     <DropdownMenuItem onClick={() => openMembers(pid)}><UsersRound />{t('group.members')}</DropdownMenuItem>
-    <DropdownMenuItem onClick={() => navigate({ to: '/inbox' })}><Bell />公共收件箱</DropdownMenuItem>
-    <DropdownMenuItem onClick={() => setTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark')}><Moon className="dark:hidden" /><Sun className="hidden dark:block" />切换主题</DropdownMenuItem>
+    {desktop && <>
+      <DropdownMenuItem onClick={() => navigate({ to: '/inbox' })}><Bell />公共收件箱</DropdownMenuItem>
+      <DropdownMenuItem onClick={() => setTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark')}><Moon className="dark:hidden" /><Sun className="hidden dark:block" />切换主题</DropdownMenuItem>
+    </>}
     <DropdownMenuItem onClick={() => navigate({ to: '/p/$pid/settings', params: { pid } })}><Settings />{t('group.settings')}</DropdownMenuItem>
   </>
   return (
