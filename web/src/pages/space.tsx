@@ -101,6 +101,16 @@ function SpaceCard({ space }: { space: Space }) {
           </p>
         </div>
       </div>
+      {!!members?.length && (
+        <ul aria-label="空间成员" className="flex flex-wrap gap-x-4 gap-y-2 px-3 pb-3">
+          {members.map(bot => (
+            <li key={bot.id} className="flex min-w-0 items-center gap-1.5 text-sm">
+              <MemberAvatar bot={bot} size={24} mood={space.state === 'offline' ? 'offline' : bot.status} />
+              <span className="truncate">{bot.name}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       {space.state === 'online' && <SlotList space={space} />}
       <dl className="space-y-2.5 px-3 pt-1 pb-3 text-[13px]">
         <div className="flex gap-3">
@@ -140,16 +150,6 @@ function SpaceCard({ space }: { space: Space }) {
         <p className="px-3 pb-3 text-xs text-muted-foreground">
           <TimeAgo at={space.lastSeen} /> 最后在线
         </p>
-      )}
-      {!!members?.length && (
-        <ul className="flex flex-wrap gap-x-4 gap-y-2 px-3 pb-3">
-          {members.map(bot => (
-            <li key={bot.id} className="flex min-w-0 items-center gap-1.5 text-sm">
-              <MemberAvatar bot={bot} size={24} />
-              <span className="truncate">{bot.name}</span>
-            </li>
-          ))}
-        </ul>
       )}
       <SpaceResources space={space} />
       <SlotsEditor space={space} />

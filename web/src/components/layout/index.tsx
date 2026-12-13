@@ -280,7 +280,7 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
                 </button>}
                 {expanded && <>
                   <Link className="rail-nav-row" to="/p/$pid/pm" params={{ pid }} {...navHint('PM', '2')}>
-                    {pm ? <MemberAvatar bot={pm} size={24} /> : <BotAvatar role="pm" seed={7} shape="squircle" size={24} />}
+                    {pm ? <MemberAvatar bot={pm} size={24} /> : <BotAvatar role="pm" size={24} />}
                     {!compact && <span className="truncate">{pm?.name || 'PM'}</span>}
                   </Link>
                   {compact && <>

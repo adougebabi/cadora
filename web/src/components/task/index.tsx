@@ -1676,9 +1676,11 @@ function BoardCard({
         {/* Parent tasks are containers: no assignee or branch, their fold below carries the progress. */}
         {task.kind !== 'parent' && (
           <p data-assignment className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
+            <span className="max-w-[30%] truncate">{pm?.name ?? 'PM'}</span>
+            <span aria-label="派给">→</span>
             <TaskAvatar bot={bot} task={task} />
             <span className="min-w-0 truncate" title={push.branch ?? undefined}>
-              {pm?.name ?? 'PM'} → {bot?.name ?? '待分派'} · {push.branch || '分支未知'}
+              {bot?.name ?? '待分派'} · {push.branch || '分支未知'}
             </span>
             {push.status === 'unpushed' && (
               <Pill data-push-status="unpushed" tone="warning" className="h-auto shrink-0 py-0.5">{t('task.push.unpushed')}</Pill>

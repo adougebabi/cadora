@@ -98,8 +98,8 @@ export default function InboxPage() {
   }
   const sourceBot = (item: InboxItem) => activeBots?.find(b => b.projectId === item.projectId && b.currentTaskId === item.taskId)
     ?? activeBots?.find(b => item.affectedTasks?.some(task => task.id === b.currentTaskId && task.projectId === b.projectId))
-    ?? bots.data?.find(b => !b.deleted && b.role === 'pm' && b.projectId === item.projectId && defaultSource[item.kind])
     ?? bots.data?.find(b => item.taskId && b.projectId === item.projectId && b.id === executors.get(item.taskId))
+    ?? bots.data?.find(b => !b.deleted && b.role === 'pm' && b.projectId === item.projectId && defaultSource[item.kind])
 
   const content = (
     <div className="flex-1 space-y-6 px-2 py-2 max-lg:pb-[calc(6rem+env(safe-area-inset-bottom))] lg:px-6">

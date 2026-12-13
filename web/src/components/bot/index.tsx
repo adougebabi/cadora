@@ -3,12 +3,12 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { ChevronRight, Dices, Pencil, Server, Trash2 } from 'lucide-react'
+import { ChevronRight, Pencil, Server, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
-import { Pill, Segmented, StatusDot, TimeAgo } from '@/components/common'
-import { MemberAvatar, type AvatarShape } from './avatar'
+import { Pill, StatusDot, TimeAgo } from '@/components/common'
+import { MemberAvatar, AvatarKey } from './avatar'
 import { botStatusTone } from '@/lib/status'
 import { useAllBots, useEngines, useSpaces, useTasks, useUpdateBot } from '@/lib/queries'
 import { unavailable } from '@/lib/types'
@@ -21,7 +21,7 @@ import { DeleteBotContent, useBotWork, useDeleteFlow } from './delete-bot'
 
 const sheetClass = 'mx-auto max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]'
 
-/** Bot detail: big live avatar, rename, new avatar, status, current work. Opened from any avatar. */
+/** Bot detail: big live avatar, rename, avatar states, status, current work. Opened from any avatar. */
 export function BotSheet() {
   const { t } = useTranslation()
   const id = useUi((s) => s.botSheet)
@@ -133,7 +133,7 @@ function BotDetail({ bot }: { bot: Bot }) {
     if (!v || v === bot.name) return
     update.mutate({ id: bot.id, patch: { name: v } }, { onSuccess: () => toast(t('bot.renamed', { name: v })) })
   }
-  const setAvatar = (patch: Partial<Bot['avatar']>) => update.mutate({ id: bot.id, patch: { avatar: { ...bot.avatar, ...patch } } })
+
 
   return (
     <div className="space-y-5 px-4 pt-6">
@@ -166,22 +166,7 @@ function BotDetail({ bot }: { bot: Bot }) {
         )}
       </div>
 
-      <div className="flex items-center justify-between gap-2 rounded-2xl border bg-card p-3 [&_[role=radio]]:min-w-12 [&_[role=radio]]:px-2">
-        <Segmented<AvatarShape>
-          label={t('bot.shape')}
-          value={bot.avatar.shape}
-          onChange={(shape) => setAvatar({ shape })}
-          options={[
-            { value: 'round', label: t('bot.shapeRound') },
-            { value: 'squircle', label: t('bot.shapeSquircle') },
-            { value: 'blob', label: t('bot.shapeBlob') },
-          ]}
-        />
-        <Button variant="outline" size="touch" onClick={() => setAvatar({ seed: Math.floor(Math.random() * 100000) })}>
-          <Dices />
-          {t('bot.reroll')}
-        </Button>
-      </div>
+      <AvatarKey />
 
       <EngineChoice bot={bot} />
       {(bot.role !== 'pm' || bot.engineKey === 'api') && <BotQuotaCard key={bot.engine} bot={bot} />}

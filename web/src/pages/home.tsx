@@ -124,7 +124,7 @@ function Workbench() {
               {open && (
                 <ul className="space-y-1">
                   <Row kind="pm" pid={pid} title="PM" conversation={pm}
-                    avatar={pmBot ? <MemberAvatar bot={pmBot} size={40} /> : <BotAvatar role="pm" seed={7} shape="squircle" size={40} />} />
+                    avatar={pmBot ? <MemberAvatar bot={pmBot} size={40} /> : <BotAvatar role="pm" size={40} />} />
                   <Row kind="group" pid={pid} title={`${name} · 项目组`} conversation={group}
                     avatar={<TeamAvatar team={team} size={40} />} />
                 </ul>

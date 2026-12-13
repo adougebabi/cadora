@@ -21,7 +21,7 @@ export default function LoginPage() {
         }}
       >
         <div className="flex flex-col items-center gap-3 text-center">
-          <BotAvatar role="pm" seed={7} shape="squircle" mood={login.isPending ? 'thinking' : 'idle'} size={64} />
+          <BotAvatar role="pm" mood={login.isPending ? 'thinking' : 'idle'} size={64} />
           <h1 className="text-[20px] font-semibold tracking-tight">{t('login.title')}</h1>
           <p className="text-[13px] text-muted-foreground">{t('login.hint')}</p>
         </div>

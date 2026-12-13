@@ -35,19 +35,19 @@ const observer = typeof window === 'undefined' ? null : new IntersectionObserver
 globalThis.document?.addEventListener('visibilitychange', sync)
 reduced?.addEventListener('change', sync)
 
-// Values are eye height, lid curvature, asymmetry, mouth width and smile depth.
-const idle = [4, 0, 0, 2.4, 2]
-const focus = [3, 0, 0, 1.6, 0]
-const puzzled = [3.4, 0, 1.5, 1.5, -1.4]
-const rest = [0, 1.5, 0, 1, 1]
+// Capsule length, lid bend, vertical offset, slant and cross opening.
+const idle = [7, 0, 0, 1, 0]
+const focus = [4, 0, 0, 5.6, 0]
+const puzzled = [6, 0, -2.3, 1, 0]
+const rest = [0, 4, 0, 0, 0]
 const faces: Record<AvatarMood, number[]> = {
   idle, working: focus, thinking: focus, waiting: puzzled, confused: puzzled,
-  stuck: [1, 0, 0, 2.7, -3], happy: [0, -4, 0, 3, 4],
+  stuck: [0, 0, 0, 0, 1], happy: [0, -7, 0, 0, 0],
   offline: rest, sleeping: rest,
 }
 
 export function animateFace(root: SVGGElement, pose: { current: Pose }) {
-  const [left, right, mouth] = root.querySelectorAll('path')
+  const [left, right] = root.querySelectorAll('path')
   const values = [...faces[pose.current.mood], 0, 0, 0]
   const velocity = values.map(() => 0)
   let drawn: ReturnType<typeof geometry> | undefined
@@ -72,10 +72,10 @@ export function animateFace(root: SVGGElement, pose: { current: Pose }) {
         y = dy / distance
       }
     }
-    const looking = !still && face !== rest && !!point && age < until
+    const looking = !still && face[0] > 0 && !!point && age < until
     const scanning = !still && !quiet && face === focus
     const goals = [...face, looking ? x : scanning ? .65 * Math.sin(age * 2) : 0,
-      looking ? y : face === focus ? -.52 : face === puzzled ? -.28 : 0,
+      looking ? y : face === focus ? -.85 : face === puzzled ? -.28 : 0,
       !still && age >= blink && face[0] > 1 ? 1 : 0]
     let dirty = false
     // Exact critically damped spring step, independent of the display refresh rate.
@@ -99,7 +99,6 @@ export function animateFace(root: SVGGElement, pose: { current: Pose }) {
       left.setAttribute('stroke-width', next.stroke)
       right.setAttribute('stroke-width', next.stroke)
     }
-    if (drawn?.mouth !== next.mouth) mouth.setAttribute('d', next.mouth)
     drawn = next
   }
   const player = { visible: false, tick }
@@ -120,18 +119,24 @@ export function updateFace(root: SVGGElement) {
 
 export function staticFace(mood: AvatarMood) {
   const face = faces[mood]
-  return geometry([...face, 0, face === focus ? -.52 : face === puzzled ? -.28 : 0, 0])
+  return geometry([...face, 0, face === focus ? -.85 : face === puzzled ? -.28 : 0, 0])
 }
 
-function geometry([height, curve, tilt, width, smile, u, v, closed]: number[]) {
-  // Orthographic projection of a small patch on the front hemisphere.
-  const scale = Math.sqrt(1 - .09 * (u*u + v*v))
-  const h = height * (1 - closed)
-  const w = 2.1 * Math.max(0, 1 - h / 3)
-  const eye = (side: number) => `M${side*6-w} ${side*tilt-h/2} q${w} ${curve+h/2} ${2*w} ${h}`
+function geometry([height, curve, tilt, lean, cross, u, v, closed]: number[]) {
+  const scale = Math.sqrt(1 - .1 * (u*u + v*v))
+  const open = 1 - closed
+  const eye = (side: number) => {
+    const x = side * 6.7, y = side * tilt
+    const h = (height - side * tilt) * open / 2
+    const w = 3.25 * (1 - height * open / 7)
+    const dx = w - (lean + side * tilt) * open / 2
+    const dy = h + 3.1 * cross
+    // Both strokes coincide until the failure expression opens into a cross.
+    const line = (d: number) => `M${x-dx} ${y-d} Q${x} ${y+curve} ${x+dx} ${y+d}`
+    return line(dy) + line(dy - 6.2 * cross)
+  }
   return {
     transform: `translate(${20 + u*3.7} ${20 + v*3}) scale(${scale})`,
-    left: eye(-1), right: eye(1), stroke: String(2 + .48*h),
-    mouth: `M${-width} 5 q${width} ${smile} ${width*2} 0`,
+    left: eye(-1), right: eye(1), stroke: String(3.3 + .39 * height * open),
   }
 }

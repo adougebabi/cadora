@@ -12,13 +12,15 @@ try {
     for (const [name, route, selector] of [
       ['chat', 'p/cc/group', '[role=log]'],
       ['board', 'p/cc/group?tab=board', '[data-task-id]'],
-      ['detail', 'p/cadora/task/T-193', 'main'],
+      ['detail', 'p/cc/task/T-16', 'main'],
       ['pm', 'p/cc/pm', '[role=log]'],
       ['inbox', 'inbox', 'main'],
-      ['spaces', 'spaces', 'article'],
+      ['spaces', 'spaces', 'article [aria-label=空间成员]'],
     ]) {
       await page.goto(base + '/#/' + route)
       await page.locator(selector + ' .bot-avatar:visible').first().waitFor()
+      if (name === 'inbox') await page.locator('main li .bot-avatar[data-mood=waiting]').first().waitFor()
+      if (name === 'board') await page.locator('[data-task-id="T-16"] .bot-avatar[data-mood=waiting]').first().waitFor()
       await page.evaluate(() => document.fonts.ready)
       if (name === 'board') {
         const toggle = page.locator('[data-subtask-toggle][aria-expanded=false]:visible').first()
@@ -37,6 +39,19 @@ try {
         assert.ok(await element.evaluate(node => node.isConnected))
       }
       await page.screenshot({ path: `${out}/${name}-${width}.png` })
+      if (name === 'chat') {
+        await page.locator('[data-message-id=g2] [data-author-avatar]').first().click()
+        await page.getByText('头像与状态', { exact: true }).click()
+        const key = page.locator('details[open]').filter({ hasText: '头像与状态' })
+        assert.equal(await key.locator('tbody .bot-avatar').count(), 20)
+        await key.getByText('看这里').click()
+        await page.waitForTimeout(450)
+        await key.screenshot({ path: `${out}/gaze-${width}.png` })
+        await page.emulateMedia({ reducedMotion: 'reduce' })
+        await key.screenshot({ path: `${out}/still-${width}.png` })
+        await page.emulateMedia({ reducedMotion: 'no-preference' })
+        await page.keyboard.press('Escape')
+      }
     }
     await page.close()
   }

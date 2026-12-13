@@ -158,12 +158,12 @@ export function TaskHeading({ task, bot, parent, summary, botName, attempt }: {
         </Link>
       )}
       <h1 className="break-words text-xl leading-snug font-semibold @4xl:text-[22px]">{task.title}</h1>
-      <div className="flex items-center gap-1 whitespace-nowrap @2xl:gap-2 [&_[data-pill]]:h-6 [&_[data-pill]]:px-1.5 @2xl:[&_[data-pill]]:px-2 [&_[data-tag]]:border [&_[data-tag][data-pill=neutral]]:bg-transparent [&>[aria-label]]:flex-nowrap">
+      <div className="flex flex-wrap items-center gap-1 whitespace-nowrap @2xl:gap-2 [&_[data-pill]]:h-6 [&_[data-pill]]:px-1.5 @2xl:[&_[data-pill]]:px-2 [&_[data-tag]]:border [&_[data-tag][data-pill=neutral]]:bg-transparent [&>[aria-label]]:flex-nowrap">
         {summary ? <ParentStatus summary={summary} /> : <TaskStateBadge state={task.state} />}
         <TaskLevels task={task} />
         {task.engineKey === 'api' && <span className="hidden h-6 items-center rounded-full border min-[769px]:inline-flex px-1.5 text-xs @2xl:px-2">API 引擎</span>}
         <span className="inline-flex h-6 min-w-0 items-center gap-1 rounded-full border px-1.5 text-xs @2xl:px-2">
-          <TaskAvatar bot={bot} task={task} /><span className="truncate" title={botName}>{hasValue(botName) ? botName : '未指派'}</span>
+          <TaskAvatar size={20} bot={bot} task={task} /><span className="truncate" title={botName}>{hasValue(botName) ? botName : '未指派'}</span>
         </span>
       </div>
       <TaskLabels taskId={task.id} projectId={task.projectId} labels={task.labels} />

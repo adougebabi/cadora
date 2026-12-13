@@ -123,7 +123,7 @@ export function TaskAside({ task, bot, merged, repo, environment }: {
         {agent && (
           <div className="space-y-2">
             <div className="flex items-start gap-1.5 text-[13px]">
-              <TaskAvatar bot={agent} task={task} />
+              <TaskAvatar size={24} bot={agent} task={task} />
               <p><span className="font-medium">{botLabel(agent)}</span>
                 {metadata && <span className="text-muted-foreground"> · {metadata}</span>}
               </p>

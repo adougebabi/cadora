@@ -32,7 +32,7 @@ function path() {
   return { setAttribute(key, value) { this[key] = value } }
 }
 const group = Array.from({ length: 40 }, () => {
-  const paths = [path(), path(), path()]
+  const paths = [path(), path()]
   const target = {
     ...path(), querySelectorAll: () => paths,
     ownerSVGElement: { getBoundingClientRect: () => ({ x: 0, y: 0, width: 32, height: 32 }) },
@@ -62,11 +62,11 @@ assert.match(first.target.transform, /^translate\(23.7 20\)/)
 media.matches = true
 motion()
 assert.equal(pending.size, 0)
-for (const mood of ['happy', 'thinking', 'confused', 'sleeping', 'idle']) {
+for (const mood of ['happy', 'thinking', 'confused', 'sleeping', 'idle', 'stuck', 'working', 'waiting']) {
   first.pose.current.mood = mood
   updateFace(first.target)
   assert.equal(first.paths[0].d, staticFace(mood).left)
-  assert.equal(first.paths[2].d, staticFace(mood).mouth)
+  assert.equal(first.paths[1].d, staticFace(mood).right)
   assert.equal(pending.size, 0)
 }
 media.matches = false
