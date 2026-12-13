@@ -1,8 +1,9 @@
+import { useIsDesktop } from '@/lib/use-desktop'
 import { Component, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Bell, Settings, Wrench, AlertCircle, ArrowDown, ArrowUp, Crown, Check, ChevronDown, ChevronRight, CircleHelp, FileCheck2, FileText, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
+import { Bell, Settings, Wrench, AlertCircle, ArrowDown, ArrowUp, CodeXml, Plus, Send, Crown, Check, ChevronDown, ChevronRight, CircleHelp, FileCheck2, FileText, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
 import { groupTaskLabel, taskStateMeta } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -55,7 +56,10 @@ export function AuthorAvatar({ author, bot, size = 32 }: { author: Author; bot?:
   if (!bot) return <span className="inline-block rounded-full bg-muted" style={{ width: size, height: size }} />
   return (
     <button onClick={() => openBot(bot.id)} aria-label={t('bot.open', { name: bot.name })} className="relative rounded-full outline-none after:absolute after:inset-[-6px] max-lg:after:inset-y-0 max-lg:after:inset-x-[-7px] focus-visible:ring-3 focus-visible:ring-ring/50">
-      <MemberAvatar bot={bot} size={size} />
+      <span className="hidden min-[769px]:block"><MemberAvatar bot={bot} size={size} /></span>
+      <span className={cn('grid place-items-center rounded-full text-[13px] font-medium min-[769px]:hidden',
+        bot.role === 'pm' ? 'bg-primary/10 text-primary' : bot.role === 'verify' ? 'bg-success/10 text-success' : 'bg-info/10 text-info')}
+        style={{width:size,height:size}}>{bot.role === 'pm' ? 'PM' : bot.role === 'verify' ? <Check className="size-4"/> : <CodeXml className="size-4"/>}</span>
     </button>
   )
 }
@@ -194,6 +198,7 @@ export function MessageList({
   jumpOffset?: string
 }) {
   const { t } = useTranslation()
+  const compact = !useIsDesktop('(min-width: 769px)')
   const lookup = useBotLookup(projectId)
   const taskById = new Map(tasks?.map(task => [task.id, task]))
   const references = useMessageReferences({ taskById, lookup, projectId, onTaskClick })
@@ -227,7 +232,7 @@ export function MessageList({
 
   return (
     <MarkdownReferences.Provider value={references}>
-    <ol ref={listRef} role="log" className="space-y-1 px-3 py-4 lg:px-6" aria-live="polite">
+    <ol ref={listRef} role="log" className="space-y-1 px-4 py-5 lg:px-6" aria-live="polite">
       {messages.map((m, i) => {
         const prev = messages[i - 1]
         const group = typeof m.conversationId === 'string' && m.conversationId.startsWith('group:')
@@ -241,11 +246,12 @@ export function MessageList({
             key={m.id}
             data-message-id={m.id}
             data-send-status={m.kind === 'text' ? m.localStatus : undefined}
-            className={firstOfRun && i > 0 ? 'pt-3' : undefined}
+            className={firstOfRun && i > 0 ? 'pt-3 max-[769px]:pt-5' : undefined}
           >
             <MessageBoundary message={m}>
               {newDay && <DaySeparator at={m.at} />}
               <MessageRow
+                compact={compact}
                 message={m}
                 taskById={taskById}
                 lookup={lookup}
@@ -332,6 +338,7 @@ class MessageBoundary extends Component<{ message: Message; children: ReactNode 
 }
 
 function MessageRow({
+  compact,
   message,
   taskById,
   lookup,
@@ -340,6 +347,7 @@ function MessageRow({
   onRetry,
   newerDesign,
 }: {
+  compact: boolean
   message: Message
   taskById: Map<string, Task>
   lookup: (a: string) => Bot | undefined
@@ -397,7 +405,7 @@ function MessageRow({
             {images.length > 0 && <BubbleImages images={images} tone={failed ? 'card' : 'primary'} />}
             {hasText && (
               <div className={cn('px-3.5', images.length > 0 ? 'pt-0.5 pb-2' : 'py-2')}>
-                <MessageBody message={m}>
+                <MessageBody message={m} compact={compact}>
                   <Markdown
                     text={prefix ? m.text.slice(prefix.length) : m.text}
                     tone={failed ? 'card' : 'primary'}
@@ -443,23 +451,39 @@ function MessageRow({
   return (
     <div className="flex gap-2.5">
       <div className="w-8 shrink-0">{showHead && <AuthorAvatar author={m.author} bot={bot} size={group ? 30 : 32} />}</div>
-      <div className={cn('min-w-0 flex-1', group ? 'max-w-[52rem]' : 'max-w-[88%] lg:max-w-xl')}>
+      <div className={cn('min-w-0 flex-1', compact && '[&>article]:border-0 [&>article]:bg-transparent [&>article]:rounded-none [&>article>div]:px-0', group ? 'max-w-[52rem]' : 'max-w-[88%] lg:max-w-xl')}>
         {showHead && (
           <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="text-sm font-semibold [overflow-wrap:anywhere]">{name}</span>
-            {dispatch ? (
+            {!compact && (dispatch ? (
               <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Crown className="size-3.5 text-warning" aria-hidden />需求统筹 ·</span>
-            ) : bot && <Pill className="h-5" tone={bot.role === 'verify' ? 'success' : bot.role === 'dev' ? 'info' : 'primary'}>{t(`role.${bot.role}`)}{group && '智能体'}</Pill>}
-            <TimeAgo at={m.at} />
+            ) : bot && <Pill className="h-5" tone={bot.role === 'verify' ? 'success' : bot.role === 'dev' ? 'info' : 'primary'}>{t(`role.${bot.role}`)}{group && '智能体'}</Pill>)}
+            {!compact && <TimeAgo at={m.at} />}
           </div>
         )}
-        {m.kind === 'text' && <TextBubble m={m} task={task} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />}
+        {compact && m.kind === 'decision' && m.resolved && !m.chosen ?
+          <div className="text-[15px]"><Markdown text={m.question}/><p className="mt-1 text-xs text-muted-foreground">已解决 · <TimeAgo at={m.at}/></p></div>
+          : compact && (m.kind === 'dispatch' || m.kind === 'dispatch_batch') ?
+          (m.kind === 'dispatch' ? [m] : m.items).map(item => <div key={item.taskId} className="mb-1 text-[15px]">
+            <Markdown text={`我把 ${item.taskId} 交给你${item.rework ? '返工' : ''}，${item.title}。`} lead={<Mention bot={lookup(item.reassignedTo ?? item.to)} />} />
+            <button onClick={() => onTaskClick?.(item.taskId)} className="relative mt-1 flex min-h-0! max-w-full items-center gap-1 truncate text-xs text-muted-foreground after:absolute after:inset-x-0 after:-inset-y-3"><FileText className="size-3.5"/>派工说明 · 验收标准 {item.criteria} 条 · <TimeAgo at={m.at}/></button>
+          </div>) : compact && m.kind === 'result' && !m.actions?.length ?
+          <div className="text-[15px]">
+            <Markdown text={m.headline} trail={!m.headline.includes(m.taskId) && <TaskChip id={m.taskId} task={task} onClick={onTaskClick}/>} />
+            <div className="mt-1 flex min-w-0 items-center gap-1 whitespace-nowrap text-xs text-muted-foreground">
+              {m.outcome === 'pass' && <Check className="size-3.5 text-success"/>}
+              <span className="truncate">{m.commit ? <InlineMarkdown text={`git: ${m.commit.sha ?? '未知'} · ${m.commit.count} 个文件`} /> : m.detail}</span>
+              <TimeAgo className="shrink-0" at={m.at}/>
+            </div>
+          </div> : <>
+        {m.kind === 'text' && <TextBubble compact={compact} m={m} task={task} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />}
         {m.kind === 'dispatch_batch' && <DispatchBatch items={m.items} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />}
         {m.kind === 'dispatch' && <DispatchCard m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />}
         {m.kind === 'result' && <ResultCard m={m} task={task} onTaskClick={onTaskClick} />}
         {m.kind === 'decision' && <DecisionCard m={m} onTaskClick={onTaskClick} />}
         {m.kind === 'prototype' && <PrototypeCard m={m} onTaskClick={onTaskClick} supersededBy={newerDesign && newerDesign > m.version ? newerDesign : undefined} />}
         {m.kind === 'investigation' && <InvestigationCard m={m} onTaskClick={onTaskClick} />}
+        </>}
       </div>
     </div>
   )
@@ -530,17 +554,44 @@ function NoVisionActions({ m, onRetry }: { m: TextMessage; onRetry?: RetryFn }) 
   )
 }
 
-function MessageBody({ message, children }: { message: TextMessage; children: ReactNode }) {
+function MessageBody({ message, children, compact }: { message: TextMessage; children: ReactNode; compact?: boolean }) {
+  if (compact && message.author === 'user') return <>{children}{message.detail && <p className="truncate text-xs opacity-80" title={message.detail}>{message.detail}</p>}</>
+  if (compact) {
+    const detail = message.detail
+    const meta = <div className="mt-1 flex min-w-0 items-center gap-1 whitespace-nowrap text-xs text-muted-foreground">
+      {detail && <><span className="truncate"><InlineMarkdown text={detail}/></span>·</>}
+      <TimeAgo at={message.at} className="shrink-0"/>
+    </div>
+    return <>{children}{detail && (detail.length > 36 || detail.includes('\n')) ?
+      <details><summary className="flex cursor-pointer list-none items-center gap-1 [&>div]:flex-1">{meta}<ChevronDown className="size-3.5 shrink-0 text-muted-foreground"/></summary><p className="mt-2 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{detail}</p></details> : meta}</>
+  }
   if (!message.conversationId?.startsWith('group:') && !message.detail) return children
   return <ChatCardBody bubble detail={message.detail}>{children}</ChatCardBody>
 }
 
 type MessageLinks = { lookup: (id: string) => Bot | undefined; onTaskClick?: (id: string) => void }
 
-function TextBubble({ m, task, lookup, onTaskClick }: MessageLinks & { m: TextMessage; task?: Task; taskById: Map<string, Task> }) {
+function TextBubble({ m, task, lookup, onTaskClick, compact }: MessageLinks & { compact: boolean; m: TextMessage; task?: Task; taskById: Map<string, Task> }) {
   const setDraft = useUi(s => s.setDraft)
   const pid = m.conversationId.split(':')[1]
   if (m.retry && m.taskId) {
+    const controls = <div className="flex flex-wrap gap-1.5 [&_button]:text-xs [&_a]:text-xs [@media(pointer:coarse)]:[&>*]:min-h-11">
+      <TraceButton taskId={m.taskId} output={m.retry.output} inline />
+      <Button variant="outline" onClick={() => {
+        const draft = useUi.getState().drafts[m.conversationId] ?? ''
+        setDraft(m.conversationId, draft || `请调整 ${m.taskId} 的修复方案，`)
+        focusComposer()
+      }}><Wrench />调整 Prompt</Button>
+      <Button variant="outline" render={<Link to="/p/$pid/settings" params={{ pid }} />}><Settings />环境配置</Button>
+    </div>
+    if (compact) return <div className="text-[15px]">
+      <Markdown text={m.text} trail={!m.text.includes(m.taskId) && <TaskChip id={m.taskId} task={task} onClick={onTaskClick}/>} />
+      <details className="text-xs text-muted-foreground">
+        <summary className="truncate leading-10">第 {m.retry.attempt} 次重试 · {m.retry.failure} · <TimeAgo at={m.at}/></summary>
+        <pre className="mb-2 whitespace-pre-wrap [overflow-wrap:anywhere]">{m.retry.output}</pre>
+        {controls}
+      </details>
+    </div>
     return (
       <ChatCard className="max-w-[46rem]">
         <ChatCardText>
@@ -550,15 +601,7 @@ function TextBubble({ m, task, lookup, onTaskClick }: MessageLinks & { m: TextMe
           </div>
           <pre className="rounded-lg bg-background p-2 font-mono text-xs leading-[1.35] sm:text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere]"><code>{m.retry.output}</code></pre>
           <ChatCardBody className="text-foreground">{m.text}</ChatCardBody>
-          <div className="flex flex-wrap gap-1.5 [&_button]:text-xs [&_a]:text-xs [@media(pointer:coarse)]:[&>*]:min-h-11">
-            <TraceButton taskId={m.taskId} output={m.retry.output} inline />
-            <Button variant="outline" onClick={() => {
-              const draft = useUi.getState().drafts[m.conversationId] ?? ''
-              setDraft(m.conversationId, draft || `请调整 ${m.taskId} 的修复方案，`)
-              focusComposer()
-            }}><Wrench />调整 Prompt</Button>
-            <Button variant="outline" render={<Link to="/p/$pid/settings" params={{ pid }} />}><Settings />环境配置</Button>
-          </div>
+          {controls}
         </ChatCardText>
       </ChatCard>
     )
@@ -568,11 +611,11 @@ function TextBubble({ m, task, lookup, onTaskClick }: MessageLinks & { m: TextMe
   // The task id already shows as a chip when the text names it; only add the trailing link when it does not.
   const trailRef = m.taskId && !new RegExp(`\\b${m.taskId}\\b`).test(m.text) && <TaskChip id={m.taskId} task={task} bot={task?.botId ? lookup(task.botId) : undefined} onClick={onTaskClick} />
   return (
-    <ChatCard bubble className="rounded-ss-md text-sm" busy={m.streaming}>
+    <ChatCard bubble className={compact ? 'w-full rounded-none border-0 bg-transparent text-[15px] overflow-visible' : 'rounded-ss-md text-sm'} busy={m.streaming}>
       {images.length > 0 && <BubbleImages images={images} tone="card" />}
       {hasText && (
-        <div className={cn('px-3.5', images.length > 0 ? 'pt-0.5 pb-2' : 'py-2')} data-streaming={m.streaming || undefined}>
-          <MessageBody message={m}>
+        <div className={compact ? '' : cn('px-3.5', images.length > 0 ? 'pt-0.5 pb-2' : 'py-2')} data-streaming={m.streaming || undefined}>
+          <MessageBody message={m} compact={compact}>
             <Markdown
               text={m.text}
               streaming={m.streaming}
@@ -1040,15 +1083,16 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
     <div className="pb-safe sticky bottom-0 z-10 bg-background/95 backdrop-blur">
       {top}
       <form
-        className="p-2 lg:px-5 lg:pb-3"
+        className="p-2 max-[769px]:border-t max-[769px]:px-4 max-[769px]:pb-4 lg:px-5 lg:pb-3"
         onSubmit={(e) => {
           e.preventDefault()
           submit()
         }}
       >
-        <div data-testid="composer-frame" className="rounded-2xl border bg-card p-2 transition-shadow focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
+        <div data-testid="composer-frame" className="max-[769px]:rounded-[24px] max-[769px]:p-0 rounded-2xl border bg-card p-2 transition-shadow focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
           <AttachTray conversationId={conversationId} onFocusInput={focusInput} />
           <AttachNoticeBar conversationId={conversationId} onFocusInput={focusInput} />
+          <div className="max-[769px]:flex max-[769px]:items-center">
           <textarea
             ref={taRef}
             rows={1}
@@ -1085,21 +1129,21 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
             aria-label={placeholder}
             aria-invalid={hasNotice || undefined}
             aria-describedby={hasNotice ? `composer-hint-${conversationId} attach-notice-${conversationId}` : `composer-hint-${conversationId}`}
-            className="block max-h-40 min-h-10 max-lg:min-h-11 max-lg:mb-2 w-full resize-none border-0 bg-transparent px-2 py-1.5 leading-normal outline-none [field-sizing:content] placeholder:text-muted-foreground"
+            className="max-[769px]:min-w-0 max-[769px]:flex-1 max-[769px]:mb-0! max-[769px]:h-11 max-[769px]:overflow-hidden max-[769px]:whitespace-pre max-[769px]:p-0 max-[769px]:leading-[44px]! block max-h-40 min-h-10 max-lg:min-h-11 max-lg:mb-2 w-full resize-none border-0 bg-transparent px-2 py-1.5 leading-normal outline-none [field-sizing:content] placeholder:text-muted-foreground"
           />
-          <div className="flex items-center gap-1">
-            <Button type="button" variant="ghost" size="icon" aria-label={t('chat.addImage')} title={t('chat.addImage')} onClick={() => fileRef.current?.click()} className="text-muted-foreground [@media(pointer:coarse)]:size-11">
-              <ImagePlus className="size-5" />
+          <div className="flex items-center gap-1 max-[769px]:contents">
+            <Button type="button" variant="ghost" size="icon" aria-label={t('chat.addImage')} title={t('chat.addImage')} onClick={() => fileRef.current?.click()} className="max-[769px]:-order-1 max-[769px]:size-11 max-[769px]:rounded-full text-muted-foreground [@media(pointer:coarse)]:size-11">
+              <ImagePlus className="size-5 max-[769px]:hidden" /><Plus className="size-5! min-[769px]:hidden" />
             </Button>
             {pending.length > 0 && (
-              <span data-testid="attach-count" aria-live="polite" className="shrink-0 ps-1 text-xs text-muted-foreground tabular-nums">
+              <span data-testid="attach-count" aria-live="polite" className="max-[769px]:sr-only shrink-0 ps-1 text-xs text-muted-foreground tabular-nums">
                 {uploading ? t('chat.uploadingImages') : t('chat.imageCount', { count: pending.length, max: MAX_IMAGES })}
               </span>
             )}
             <span
               id={`composer-hint-${conversationId}`}
               className={cn(
-                'min-w-0 flex-1 truncate ps-1.5 text-xs text-muted-foreground',
+                'max-[769px]:sr-only min-w-0 flex-1 truncate ps-1.5 text-xs text-muted-foreground',
                 pending.length > 0 ? 'hidden sm:inline' : '[@media(pointer:coarse)]:invisible',
               )}
             >
@@ -1112,7 +1156,7 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
                     type="submit"
                     size="icon"
                     className={cn(
-                      'ms-auto size-9 rounded-lg [@media(pointer:coarse)]:size-11',
+                      'max-[769px]:size-11 max-[769px]:rounded-full max-[769px]:bg-transparent! max-[769px]:text-primary ms-auto size-9 rounded-lg [@media(pointer:coarse)]:size-11',
                       isEmpty && 'cursor-not-allowed opacity-40 hover:bg-primary active:translate-y-0',
                       isSending && 'disabled:opacity-80',
                     )}
@@ -1123,10 +1167,11 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
                   />
                 }
               >
-                {isSending ? <Loader2 className="animate-spin" aria-hidden /> : <ArrowUp aria-hidden />}
+                {isSending ? <Loader2 className="animate-spin" aria-hidden /> : <><ArrowUp className="max-[769px]:hidden" aria-hidden /><Send className="size-5! min-[769px]:hidden" aria-hidden /></>}
               </TooltipTrigger>
               <TooltipContent align="end">{t('chat.emptySendHint')}</TooltipContent>
             </Tooltip>
+          </div>
           </div>
         </div>
         <input
