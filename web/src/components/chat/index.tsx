@@ -2,7 +2,7 @@ import { Component, useCallback, useEffect, useId, useRef, useState, type ReactN
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Bell, Settings, Wrench, AlertCircle, ArrowDown, ArrowUp, Crown, Check, ChevronRight, CircleHelp, FileCheck2, FileText, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
+import { Bell, Settings, Wrench, AlertCircle, ArrowDown, ArrowUp, Crown, Check, ChevronDown, ChevronRight, CircleHelp, FileCheck2, FileText, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
 import { groupTaskLabel, taskStateMeta } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -804,18 +804,16 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
   const choose = (optionId: string) => {
     if (!chosen && !decide.isPending) decide.mutate({ decisionId: m.decisionId, optionId, label: m.options.find(o => o.id === optionId)?.label })
   }
-  return (
-    <ChatCard busy={decide.isPending}>
+  const [expanded, setExpanded] = useState(false)
+  const choice = m.options.find(o => o.id === chosen)
+  const details = (!chosen || expanded) && (
+    <>
       <ChatCardText>
         <ChatCardMeta>
           {m.taskId && <TaskRef id={m.taskId} onClick={onTaskClick} />}
           {m.resolved ? (
             <Pill tone="success">{t('chat.resolved')}</Pill>
-          ) : chosen ? (
-            <Pill tone="success">
-              {t('chat.chosen')}
-            </Pill>
-          ) : (
+          ) : !chosen && (
             <Pill tone="warning" icon={CircleHelp}>
               {t('chat.decisionPending')}
             </Pill>
@@ -837,8 +835,10 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
               className={cn(
                 cardRowClass,
                 'flex-col items-start gap-0.5 py-2.5 enabled:active:opacity-75 disabled:cursor-default',
-                chosen ? 'hover:bg-muted hover:text-muted-foreground' : '',
-                chosen && !isChosen && 'bg-transparent opacity-60 hover:bg-transparent',
+                !chosen && o.recommended && 'bg-primary/5',
+                chosen && 'hover:text-muted-foreground',
+                isChosen && 'bg-primary/10 hover:bg-primary/10',
+                chosen && !isChosen && 'bg-transparent hover:bg-transparent',
               )}
             >
               <span className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -846,7 +846,7 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
                 {o.recommended && <Pill tone="primary">{t('chat.recommended')}</Pill>}
                 {decide.isPending && attempted === o.id && !chosen && <Loader2 className="size-4 animate-spin" aria-hidden />}
                 {isChosen && (
-                  <Pill tone="success">
+                  <Pill tone="success" icon={Check}>
                     {t('chat.chosen')}
                   </Pill>
                 )}
@@ -868,6 +868,23 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
           </div>
         )}
       </ChatCardInset>}
+    </>
+  )
+  return (
+    <ChatCard busy={decide.isPending}>
+      {chosen && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(open => !open)}
+          className="flex min-h-11 w-full items-center gap-2 rounded-2xl px-4 text-start text-sm font-medium outline-none transition-colors hover:bg-accent focus-visible:inset-ring-3 focus-visible:inset-ring-ring/50 active:bg-accent"
+        >
+          <Check className="size-4 shrink-0 text-success" aria-hidden />
+          <span className="min-w-0 flex-1 truncate">{t('chat.chosen')}：{choice?.label || chosen}</span>
+          <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground', expanded && 'rotate-180')} aria-hidden />
+        </button>
+      )}
+      {details}
     </ChatCard>
   )
 }
