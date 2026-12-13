@@ -804,7 +804,9 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
       <ChatCardText>
         <ChatCardMeta>
           {m.taskId && <TaskRef id={m.taskId} onClick={onTaskClick} />}
-          {chosen ? (
+          {m.resolved ? (
+            <Pill tone="success">{t('chat.resolved')}</Pill>
+          ) : chosen ? (
             <Pill tone="success">
               {t('chat.chosen')}
             </Pill>
@@ -816,7 +818,7 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
         </ChatCardMeta>
         <ChatCardTitle>{m.question}</ChatCardTitle>
       </ChatCardText>
-      <ChatCardInset>
+      {(!m.resolved || chosen) && <ChatCardInset>
         {m.options.map((o) => {
           const isChosen = chosen === o.id
           return (
@@ -860,7 +862,7 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
             </Button>
           </div>
         )}
-      </ChatCardInset>
+      </ChatCardInset>}
     </ChatCard>
   )
 }

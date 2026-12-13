@@ -125,8 +125,11 @@ var schemaV36 string
 //go:embed schema_v37.sql
 var schemaV37 string
 
+//go:embed schema_v38.sql
+var schemaV38 string
+
 // migrations[i] moves the schema from version i to i+1.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29, schemaV30, schemaV31, schemaV32, schemaV33, schemaV34, schemaV35, schemaV36, schemaV37}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29, schemaV30, schemaV31, schemaV32, schemaV33, schemaV34, schemaV35, schemaV36, schemaV37, schemaV38}
 
 // Store is the control plane's database. Writes are serialised; every successful write calls OnChange.
 type Store struct {
@@ -201,10 +204,31 @@ func (s *Store) migrate() error {
 			return err
 		}
 	}
+	// T-172 also shipped as v37. Its databases may still have the early
+	// v36 layout. Check only the schema here, without replaying message edits.
+	if v == 37 {
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		if err := repairV37Schema(tx); err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
 	for ; v < len(migrations); v++ {
 		tx, err := s.db.Begin()
 		if err != nil {
 			return err
+		}
+		if v+1 == 37 {
+			if err := repairV37Schema(tx); err != nil {
+				tx.Rollback()
+				return fmt.Errorf("repair v37 schema: %w", err)
+			}
 		}
 		if _, err := tx.Exec(migrations[v]); err != nil {
 			tx.Rollback()

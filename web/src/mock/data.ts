@@ -352,6 +352,13 @@ export const inbox: InboxItem[] = [
 ]
 
 export const messages: Message[] = [
+  { id: 'cad-p-stuck', conversationId: 'pm:cadora', author: 'pm', at: min(16), kind: 'text', taskId: 'T-50', text: '队列停住了，我查了空间分配和在线状态，没找到能接手的空间，建议先接通或分配一个空间。', detail: 'T-50 的执行空间已离线' },
+  {
+    id: 'cad-p-card', conversationId: 'pm:cadora', author: 'pm', at: min(16), kind: 'decision', decisionId: 'D-50', taskId: 'T-50',
+    question: 'T-50 接下来怎么安排？', resolved: true,
+    options: [{ id: 'first', detail: '', label: '我去接通或分配空间', recommended: true }, { id: 'second', detail: '', label: '先暂停这项任务' }],
+  },
+  { id: 'cad-p-recovered', conversationId: 'pm:cadora', author: 'pm', at: min(14), kind: 'text', taskId: 'T-50', text: '我确认队列恢复了，T-50 已经跑起来了。' },
   { id: 'cad-p1', conversationId: 'pm:cadora', author: 'pm', at: min(8), kind: 'text', text: 'T-50 写入规则 · 任务规则模板已合并' },
   { id: 'cad-batch', conversationId: 'group:cadora', author: 'pm', at: min(9), kind: 'dispatch_batch', items: [
     { taskId: 'T-49', title: '任务详情加跳过设计', to: 'cad-ops', reassignedTo: 'cad-dev', note: '', criteria: 3 },
