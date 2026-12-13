@@ -11,12 +11,15 @@ import (
 	"cadora/internal/store"
 )
 
+// ReportSteps bounds a report turn's model calls (a prototype review looks at pictures first).
+const ReportSteps = 6
+
 // ReportMarker starts the note PM gets when a task it created from the person's message has an outcome
 // (design §7.6). It is a system notice, not something the person said.
 const ReportMarker = provider.ReportMarker
 
 // reportTools are the tools PM may use while reporting: looking only, never changing anything.
-var reportTools = []string{"get_task", "task_runs", "project_status", "list_tasks", "recall", "diagnose", "engine_quota", "task_log"}
+var reportTools = []string{"view_prototype", "view_images", "get_task", "task_runs", "project_status", "list_tasks", "recall", "diagnose", "engine_quota", "task_log"}
 
 // Watch reports task outcomes back to the person until ctx ends (design §7.6).
 func (a *Agent) Watch(ctx context.Context, every time.Duration) {
@@ -68,6 +71,7 @@ func (a *Agent) reportTurn(ctx context.Context, projectID string, r *store.Repor
 	}
 	msgs = append(msgs, provider.Message{Role: "user", Content: note})
 	tools := toolset(a.Store, projectID, "")
+	tools.vision = provider.AcceptsImages(a.Provider)
 	var defs []provider.Tool
 	for _, d := range tools.defs() {
 		for _, n := range reportTools {
@@ -77,14 +81,18 @@ func (a *Agent) reportTurn(ctx context.Context, projectID string, r *store.Repor
 		}
 	}
 	var reply string
-	for i := 0; i < 4; i++ {
-		res, err := a.Provider.Chat(ctx, provider.Request{Messages: msgs, Tools: defs})
+	for i := 0; i < ReportSteps; i++ {
+		req := provider.Request{Messages: msgs, Tools: defs}
+		if i == ReportSteps-1 {
+			req.Tools = nil // last call: answer from what was found
+		}
+		res, err := a.Provider.Chat(ctx, req)
 		if err != nil {
 			return fmt.Errorf("report %s: %w", r.TaskID, err)
 		}
 		a.recordUsage(projectID, res)
 		m := res.Message
-		if len(m.ToolCalls) == 0 {
+		if len(m.ToolCalls) == 0 || req.Tools == nil {
 			reply = strings.TrimSpace(m.Content)
 			break
 		}
@@ -97,6 +105,9 @@ func (a *Agent) reportTurn(ctx context.Context, projectID string, r *store.Repor
 				}
 			}
 			msgs = append(msgs, provider.Message{Role: "tool", ToolCallID: tc.ID, Name: tc.Function.Name, Content: out})
+		}
+		if look := tools.takeLooks(); look != nil {
+			msgs = append(msgs, *look)
 		}
 	}
 	if reply == "" || strings.HasPrefix(strings.ToUpper(reply), "SKIP") {
@@ -135,6 +146,8 @@ func (a *Agent) reportNote(r *store.Report) (string, error) {
 		head = fmt.Sprintf("%s「%s」停下了：%s", t.ID, t.Title, firstOr(t.ParkedReason, "原因未记录"))
 	case r.Key == "canceled":
 		head = fmt.Sprintf("%s「%s」已取消。", t.ID, t.Title)
+	case strings.HasPrefix(r.Key, "prototype:"):
+		return a.prototypeNote(r, t)
 	case strings.HasPrefix(r.Key, "children:"):
 		return a.stuckChildrenNote(r, t)
 	}
@@ -210,5 +223,28 @@ func (a *Agent) stuckChildrenNote(r *store.Report, t *model.Task) (string, error
 - 先给结论，用第一人称口语化汇总：哪几个子任务被取消或停下、各自卡在哪，其余子任务进展如何；不要罗列模板字段或堆状态码，技术细节放进 <details>…</details>。
 - 给出建议让他决定：重试停下的子任务、补一个替代任务，或者不要这部分了、把需求容器关掉（关掉容器不影响其他子任务）。
 - 这次只能查看（get_task、task_runs 等），不能建任务或改动任何东西。`)
+	return b.String(), nil
+}
+
+// prototypeNote asks PM to review a new prototype before the person does: look at it against what they
+// asked for and the mockups, then say whether to approve or send it back, and what to change.
+func (a *Agent) prototypeNote(r *store.Report, t *model.Task) (string, error) {
+	var b strings.Builder
+	version := ""
+	if p, err := a.Store.Prototype(strings.TrimPrefix(r.Key, "prototype:")); err == nil {
+		version = fmt.Sprintf("第 %d 版", p.Version)
+	}
+	fmt.Fprintf(&b, "%s%s「%s」%s原型交上来了，等他确认。\n\n", ReportMarker, t.ID, t.Title, version)
+	b.WriteString("这是系统通知，不是他新发的消息。原型卡片（提修改意见 / 确认通过）系统已经发给他了；你要做的是先替他把关。\n")
+	if said := a.Store.MessageText(r.MessageID); said != "" {
+		fmt.Fprintf(&b, "\n他当时说：「%s」\n", truncate(said, 400))
+	}
+	b.WriteString(`
+怎么做：
+- 先用 view_prototype 看这一版（截图和他给的参考图会直接给你看）；有上一版时可以对比上一版和他的修改意见，确认改到了。
+- 自己对照他当时的要求、参考图和设计规范下判断，不要转述设计 bot 的说明。
+- 回复：第一句给结论（建议通过，或建议打回改哪几处）；问题按「效果图里有、原型没对上」「效果图没有、需要补」「顺手发现的问题」分组，每条一句话说清在哪个页面、哪里不对、应该怎样。问题多时正文只留结论和最要紧的两三条，完整清单放进 <details>…</details>。
+- 你看不了图（工具说看不了）时，照实说只能根据说明判断，并提醒他在设置里给 PM 换能看图的模型。
+- 这次只能看，不能改动任何东西；他同意你的意见后会自己点卡片，或让你把意见交给设计 bot。`)
 	return b.String(), nil
 }
