@@ -13,15 +13,18 @@ func TestOpenSchema(t *testing.T) {
 		want         []string
 	}{
 		{"complete", "ALTER TABLE projects ADD COLUMN extra TEXT", nil},
-		{"v36 drift", `DROP TABLE task_waits;
-			ALTER TABLE projects DROP COLUMN hotfix_main;
-			ALTER TABLE projects DROP COLUMN hotfix_space;
+		// v43 restores task_waits and hotfix_*; queue_manual was in the shipped v36.
+		{"v36 drift", `DROP TABLE step_skips;
+			DROP TRIGGER dependency_project; DROP TRIGGER dependency_queue; DROP TRIGGER dependency_run;
+			DROP TRIGGER dependency_task; DROP TRIGGER dependency_bot_added; DROP TRIGGER dependency_bot;
+			DROP TABLE dependency_watch; DROP INDEX active_pm_report; ALTER TABLE decisions DROP COLUMN report_key;
+			DROP TABLE task_waits;
 			ALTER TABLE projects DROP COLUMN hotfix_until;
-			ALTER TABLE projects DROP COLUMN hotfix_decision;
 			ALTER TABLE tasks DROP COLUMN queue_manual;
-			PRAGMA user_version=36`, []string{
-			"mismatch at v36", "table task_waits", "projects.hotfix_main", "projects.hotfix_space",
-			"projects.hotfix_until", "projects.hotfix_decision", "tasks.queue_manual", "schema_v36.sql",
+			PRAGMA user_version=36`, []string{"mismatch at v36", "tasks.queue_manual", "schema_v36.sql"}},
+		{"repaired leftovers still required", `DROP TABLE task_waits;
+			ALTER TABLE projects DROP COLUMN hotfix_main`, []string{
+			"mismatch at v43", "table task_waits", "projects.hotfix_main", "schema_v36.sql",
 		}},
 		{"current version drift", `ALTER TABLE task_waits DROP COLUMN checks;
 			ALTER TABLE tasks DROP COLUMN changed_files;
@@ -56,6 +59,9 @@ func TestOpenSchema(t *testing.T) {
 					t.Errorf("missing %q in %v", part, err)
 				}
 			}
+			if tc.name == "v36 drift" && (strings.Contains(err.Error(), "task_waits") || strings.Contains(err.Error(), "hotfix")) {
+				t.Errorf("reported objects v43 restores: %v", err)
+			}
 		})
 	}
 }
@@ -72,7 +78,7 @@ func TestSchemaProbeFailure(t *testing.T) {
 			t.Fatalf("expected probe failure, got %v", err)
 		}
 	}
-	assertProbeFailure(checkSchema(db, len(migrations)))
+	assertProbeFailure(checkSchema(db, len(migrations), nil))
 	_, err = Open(t.TempDir()) // A directory cannot be opened as a database.
 	assertProbeFailure(err)
 }
