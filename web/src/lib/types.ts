@@ -485,7 +485,13 @@ export interface ChatImage {
   height: number
 }
 
-export interface TextMessage extends MessageBase {
+interface ReplyStatus {
+  finishReason?: string
+  replyNotice?: string
+  replyStatus?: 'length' | 'unconfirmed' | 'read_error' | 'error' | 'interrupted'
+}
+
+export interface TextMessage extends MessageBase, ReplyStatus {
   kind: 'text'
   detail?: string
   /** Markdown source; rendered as Markdown in the bubble, raw HTML stays text. */
@@ -530,9 +536,9 @@ export interface DispatchItem {
 }
 
 /** A live, compact progress line (e.g. PM breaking a request into tasks). Expands to its steps. */
-export interface ProgressMessage extends MessageBase {
+export interface ProgressMessage extends MessageBase, ReplyStatus {
   kind: 'progress'
-  steps: { label: string; state: 'done' | 'active' | 'todo' }[]
+  steps: { label: string; state: 'done' | 'active' | 'todo' | 'interrupted' }[]
   done: boolean
   summary?: string
 }
