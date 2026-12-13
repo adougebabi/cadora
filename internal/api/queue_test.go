@@ -287,3 +287,15 @@ func TestDispatchParentHTTP(t *testing.T) {
 		}
 	}
 }
+
+func TestSlotSharesHTTP(t *testing.T) {
+	c := queueClient(t)
+	code, p, _ := c.do("GET", "/api/v1/projects/demo/slot-shares", "")
+	if code != 200 || p["total"] != 0.0 || p["eligible"] != 0.0 || len(p["bots"].([]any)) == 0 {
+		t.Fatal(code, p)
+	}
+	code, _, _ = c.do("GET", "/api/v1/projects/missing/slot-shares", "")
+	if code != 404 {
+		t.Fatal(code)
+	}
+}
