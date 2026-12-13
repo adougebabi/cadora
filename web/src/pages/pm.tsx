@@ -1,7 +1,8 @@
+import { MemberAvatar } from '@/components/bot/avatar'
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
-import { ChevronLeft, Crown, Settings } from 'lucide-react'
+import { ChevronLeft, Settings } from 'lucide-react'
 import { EmptyState, ListSkeleton, QueryView } from '@/components/common'
 import { Composer, MessageList } from '@/components/chat'
 import { ChatDropZone } from '@/components/chat/images'
@@ -64,7 +65,7 @@ function PmBar({ name, pm }: { name: string; pm?: Bot }) {
         >
           <ChevronLeft className="size-5" />
         </Link>
-        <span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary/10 lg:hidden"><Crown className="size-5 text-warning"/></span>
+        {pm && <MemberAvatar bot={pm} size={32} className="lg:hidden" />}
         <div className="flex min-w-0 flex-1 gap-0.5 max-lg:ps-1 max-lg:flex-col lg:items-center lg:gap-3">
           <h1 className="flex min-w-0 items-center gap-1.5 text-[15px] font-medium">
             <span className="truncate lg:hidden">{pm?.name ?? 'PM'}</span>

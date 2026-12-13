@@ -32,9 +32,7 @@ export function ThinkingSteps({ m, name, avatar }: { m: ProgressMessage; name?: 
         className="group flex min-h-11 max-w-full items-center gap-2 rounded-full pe-2 text-start text-[13px] text-muted-foreground outline-none select-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
       >
         <span className="relative flex size-6 shrink-0 items-center justify-center" aria-hidden>
-          <span className={cn('relative flex rounded-full', !m.done && 'animate-pulse ring-2 ring-primary/25 motion-reduce:animate-none')}>
-            {executing ? <span className="size-2 rounded-full bg-primary" /> : avatar ?? <span className="size-6 rounded-full bg-muted" />}
-          </span>
+          {avatar}
         </span>
         <span className="min-w-0 truncate">
           <span className="font-medium text-foreground">{who}</span>

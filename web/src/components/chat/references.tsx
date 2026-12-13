@@ -1,6 +1,6 @@
 import { useCallback, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Code2, Crown, PenTool, ShieldCheck, type LucideIcon } from 'lucide-react'
+import { MemberAvatar, TaskAvatar } from '@/components/bot/avatar'
 import { useQueryClient } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
 import { overviewKey } from '@/lib/overview'
@@ -41,24 +41,21 @@ export function botStateText(bot: Bot, t: (key: string) => string) {
   return bot.activity && bot.activity !== status ? `${status} · ${bot.activity}` : status
 }
 
-/** Role icon in front of a bot's name (ui-design-language 一.3). */
-const roleIcon: Record<Bot['role'], LucideIcon> = { pm: Crown, design: PenTool, dev: Code2, verify: ShieldCheck }
-
 /** Light inline capsule shared by bot mentions and the "you" mention; same shape as TaskChip. */
 export const mentionCapsule =
   'mx-0.5 inline-flex h-[1.4em] max-w-full translate-y-[-1px] items-center gap-1 rounded-md bg-muted px-1.5 align-middle text-[0.8125em] leading-none font-medium whitespace-nowrap text-foreground'
 
 /**
- * `@bot` in text (C-09 tooltip, U-39 target): a light capsule with the role icon and the name, never the raw `@`
+ * `@bot` in text (C-09 tooltip, U-39 target): a light capsule with the avatar and the name, never the raw `@`
  * (ui-design-language 一.3). Tap opens the bot's detail sheet, hover or focus shows its name and current state.
  * Long names truncate inside the capsule; the full name stays in the label and tooltip.
  */
-export function MentionChip({ bot, pill, onOpenChange }: { bot: Bot; own?: boolean; pill?: boolean; onOpenChange?: (open: boolean) => void }) {
+export function MentionChip({ bot, pill, task, onOpenChange }: { bot: Bot; own?: boolean; pill?: boolean; task?: Task; onOpenChange?: (open: boolean) => void }) {
   const { t } = useTranslation()
   const openBot = useUi(s => s.openBot)
   const state = botStateText(bot, t)
-  if (pill) return <BotPill bot={bot} state={state} onOpen={() => openBot(bot.id)} onOpenChange={onOpenChange} />
-  const Icon = roleIcon[bot.role] ?? Code2
+  if (pill) return <BotPill bot={bot} task={task} state={state} onOpen={() => openBot(bot.id)} onOpenChange={onOpenChange} />
+
   return (
     <Tooltip onOpenChange={onOpenChange}>
       <TooltipTrigger
@@ -73,7 +70,7 @@ export function MentionChip({ bot, pill, onOpenChange }: { bot: Bot; own?: boole
           />
         }
       >
-        <Icon className="size-[1.05em] shrink-0 text-muted-foreground" aria-hidden />
+        <MemberAvatar bot={bot} size={16} quiet />
         <span className="truncate">{bot.name}</span>
       </TooltipTrigger>
       <TooltipContent>
@@ -85,10 +82,9 @@ export function MentionChip({ bot, pill, onOpenChange }: { bot: Bot; own?: boole
 
 /**
  * The same bot reference as a chip, for cards (T-191 C6): no raw `@`, the shape and tooltip of TaskChip,
- * a status dot from the bot's state; tap opens the bot's detail sheet.
+ * an avatar from the bot's state; tap opens the bot's detail sheet.
  */
-function BotPill({ bot, state, onOpen, onOpenChange }: { bot: Bot; state: string; onOpen: () => void; onOpenChange?: (open: boolean) => void }) {
-  const dot = bot.status === 'working' ? 'bg-info' : bot.status === 'stuck' ? 'bg-destructive' : bot.status === 'waiting' ? 'bg-warning' : 'bg-muted-foreground'
+function BotPill({ bot, task, state, onOpen, onOpenChange }: { bot: Bot; task?: Task; state: string; onOpen: () => void; onOpenChange?: (open: boolean) => void }) {
   const name = bot.deleted ? `${bot.name}（已删除）` : bot.name
   return (
     <Tooltip onOpenChange={onOpenChange}>
@@ -105,7 +101,7 @@ function BotPill({ bot, state, onOpen, onOpenChange }: { bot: Bot; state: string
           />
         }
       >
-        <span className={cn('size-1.5 shrink-0 rounded-full', dot)} aria-hidden />
+        {task ? <TaskAvatar bot={bot} task={task} /> : <MemberAvatar bot={bot} size={16} quiet />}
         <span className="min-w-0 truncate">{name}</span>
       </TooltipTrigger>
       <TooltipContent>

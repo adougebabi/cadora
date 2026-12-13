@@ -7,8 +7,8 @@ import type { UseQueryResult } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { roleColor, taskStateMeta, pillPalette, pillStyle, toneDot, type Tone } from '@/lib/status'
-import type { Role, TaskState } from '@/lib/types'
+import { taskStateMeta, pillPalette, pillStyle, toneDot, type Tone } from '@/lib/status'
+import type { TaskState } from '@/lib/types'
 
 // ---------- time ----------
 
@@ -68,17 +68,6 @@ export function StatusDot({ tone, pulse }: { tone: Tone; pulse?: boolean }) {
     <span className="relative inline-flex size-2.5">
       {pulse && <span className={cn('absolute inset-0 animate-ping rounded-full opacity-60', toneDot[tone])} />}
       <span className={cn('relative inline-flex size-2.5 rounded-full', toneDot[tone])} />
-    </span>
-  )
-}
-
-// ---------- avatars ----------
-
-export function RoleAvatar({ role, label, size = 'md', className }: { role: Role | 'inbox'; label: string; size?: 'sm' | 'md' | 'lg'; className?: string }) {
-  const sizes = { sm: 'size-8 text-xs', md: 'size-10 text-sm', lg: 'size-12 text-base' }
-  return (
-    <span aria-hidden className={cn('inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white dark:text-background', roleColor[role], sizes[size], className)}>
-      {label}
     </span>
   )
 }

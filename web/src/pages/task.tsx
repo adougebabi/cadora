@@ -1,3 +1,4 @@
+import { TaskAvatar } from '@/components/bot/avatar'
 import { TaskHeading, TaskToolbar } from '@/components/task/header'
 import { InlineMarkdown } from '@/components/chat/markdown'
 import { EngineLimit, QuotaActions } from '@/components/engine-limit'
@@ -5,7 +6,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Bot, Check, ChevronDown, ChevronRight, CircleAlert, Clock, ExternalLink, Loader2, NotebookPen } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, CircleAlert, Clock, ExternalLink, Loader2, NotebookPen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -120,7 +121,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
       <div className="grid content-start @4xl:content-stretch @4xl:min-h-[calc(100dvh-60px)] @4xl:grid-cols-[minmax(0,1fr)_max(360px,35%)]">
         <div className="contents @4xl:block @4xl:min-w-0 @4xl:space-y-6 @4xl:p-6">
           <div className="min-w-0 space-y-5 @max-4xl:px-4 @max-4xl:pt-3">
-            <TaskHeading task={task} parent={parent} summary={summary} botName={bot ? botLabel(bot) : executorId} attempt={attempt} />
+            <TaskHeading bot={bot} task={task} parent={parent} summary={summary} botName={bot ? botLabel(bot) : executorId} attempt={attempt} />
             {task.engineFailure ? <ApiRecovery task={task} /> : hasValue(task.parkedReason) && (
               <p className="flex items-start gap-1.5 rounded-lg bg-warning/10 p-3 text-[13px] text-warning">
                 <CircleAlert className="mt-0.5 size-4 shrink-0" />
@@ -312,8 +313,7 @@ function RelatedTaskRow({ task, pid, bots }: { task: Task; pid: string; bots?: T
             <span className="flex flex-wrap gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
               <TaskLevels task={task} />
               <span data-icon-hint className="inline-flex min-w-0 items-center gap-1 [overflow-wrap:anywhere]">
-                <Bot className="size-4 shrink-0" aria-label="执行 bot" />
-                <span>{bot ? botLabel(bot) : task.botId || t('subtask.unassigned')}</span>
+                <TaskAvatar bot={bot} task={task} /><span>{bot ? botLabel(bot) : task.botId || t('subtask.unassigned')}</span>
               </span>
               <span className="tabular-nums">
                 {task.deps?.length ? t('subtask.dependencies', { ids: task.deps.join('、') }) : t('subtask.independent')}

@@ -1,3 +1,4 @@
+import { MemberAvatar } from '@/components/bot/avatar'
 import { SpaceResources } from '@/components/space/resources'
 import { EngineLimit } from '@/components/engine-limit'
 import { useLayoutEffect, useRef, useState } from 'react'
@@ -8,7 +9,7 @@ import { Link } from '@tanstack/react-router'
 import { Check, Copy, Cpu, Loader2, MemoryStick, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CopyCommand, EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, TimeAgo, useTimeAgo } from '@/components/common'
-import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useSpaces } from '@/lib/queries'
+import { useAllBots, useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useSpaces } from '@/lib/queries'
 import { spaceStateTone } from '@/lib/status'
 import type { Space } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -78,6 +79,7 @@ function UpdateNote({ space }: { space: Space }) {
 
 function SpaceCard({ space }: { space: Space }) {
   const { t } = useTranslation()
+  const members = useAllBots().data?.filter(bot => !bot.deleted && bot.spaceId === space.id)
   const projects = useProjects()
   const ago = useTimeAgo()
   const tone = spaceStateTone[space.state]
@@ -138,6 +140,16 @@ function SpaceCard({ space }: { space: Space }) {
         <p className="px-3 pb-3 text-xs text-muted-foreground">
           <TimeAgo at={space.lastSeen} /> 最后在线
         </p>
+      )}
+      {!!members?.length && (
+        <ul className="flex flex-wrap gap-x-4 gap-y-2 px-3 pb-3">
+          {members.map(bot => (
+            <li key={bot.id} className="flex min-w-0 items-center gap-1.5 text-sm">
+              <MemberAvatar bot={bot} size={24} />
+              <span className="truncate">{bot.name}</span>
+            </li>
+          ))}
+        </ul>
       )}
       <SpaceResources space={space} />
       <SlotsEditor space={space} />

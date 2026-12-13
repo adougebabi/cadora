@@ -18,7 +18,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { isRunningTask } from './queue'
-import type { BotStatus, CheckStatus, Role, SpaceState, TaskState } from './types'
+import type { BotStatus, CheckStatus, SpaceState, TaskState } from './types'
 
 export type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'destructive' | 'primary'
 
@@ -94,12 +94,4 @@ export const checkTone: Record<CheckStatus | 'suggested', Tone> = {
   baseline_fail: 'warning',
   skip: 'neutral',
   suggested: 'info',
-}
-
-export const roleColor: Record<Role | 'inbox', string> = {
-  pm: 'bg-role-pm',
-  design: 'bg-role-design',
-  dev: 'bg-role-dev',
-  verify: 'bg-role-verify',
-  inbox: 'bg-role-inbox',
 }

@@ -1,9 +1,10 @@
+import type { Point } from '@/components/bot/motion'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { Component, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Bell, Settings, Wrench, AlertCircle, ArrowDown, ArrowUp, CodeXml, Plus, Send, Crown, Check, ChevronDown, ChevronRight, CircleHelp, FileCheck2, FileText, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
+import { Bell, Settings, Wrench, AlertCircle, ArrowDown, ArrowUp, Plus, Send, Crown, Check, ChevronDown, ChevronRight, CircleHelp, FileCheck2, FileText, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
 import { groupTaskLabel, taskStateMeta } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -48,18 +49,15 @@ function useBotLookup(projectId?: string) {
 }
 
 /** Avatar for any author; bots open their detail sheet when tapped. */
-export function AuthorAvatar({ author, bot, size = 32 }: { author: Author; bot?: Bot; size?: number }) {
+export function AuthorAvatar({ author, bot, gaze, size = 32 }: { gaze?: Point; author: Author; bot?: Bot; size?: number }) {
   const { t } = useTranslation()
   const openBot = useUi((s) => s.openBot)
   if (author === 'system') return <span className="grid place-items-center rounded-full bg-muted text-muted-foreground" style={{ width: size, height: size }}><Bell className="size-4" aria-hidden /></span>
   if (author === 'inbox') return <InboxAvatar size={size} />
   if (!bot) return <span className="inline-block rounded-full bg-muted" style={{ width: size, height: size }} />
   return (
-    <button onClick={() => openBot(bot.id)} aria-label={t('bot.open', { name: bot.name })} className="relative rounded-full outline-none after:absolute after:inset-[-6px] max-lg:after:inset-y-0 max-lg:after:inset-x-[-7px] focus-visible:ring-3 focus-visible:ring-ring/50">
-      <span className="hidden min-[769px]:block"><MemberAvatar bot={bot} size={size} /></span>
-      <span className={cn('grid place-items-center rounded-full text-[13px] font-medium min-[769px]:hidden',
-        bot.role === 'pm' ? 'bg-primary/10 text-primary' : bot.role === 'verify' ? 'bg-success/10 text-success' : 'bg-info/10 text-info')}
-        style={{width:size,height:size}}>{bot.role === 'pm' ? 'PM' : bot.role === 'verify' ? <Check className="size-4"/> : <CodeXml className="size-4"/>}</span>
+    <button onClick={() => openBot(bot.id)} data-author-avatar aria-label={t('bot.open', { name: bot.name })} className="relative rounded-full outline-none after:absolute after:inset-[-6px] max-lg:after:inset-y-0 max-lg:after:inset-x-[-7px] focus-visible:ring-3 focus-visible:ring-ring/50">
+      <MemberAvatar bot={bot} size={size} target={gaze} />
     </button>
   )
 }
@@ -227,6 +225,24 @@ export function MessageList({
   const end = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLOListElement>(null)
   const last = messages[messages.length - 1]
+  const [gaze, setGaze] = useState<Point>()
+  const previousMessage = useRef(last?.id)
+  useEffect(() => {
+    function look() {
+      const input = document.activeElement?.closest('[data-testid=composer-frame] textarea')
+      const newest = last?.id !== previousMessage.current ? listRef.current?.querySelector('li:last-of-type') : null
+      const box = (input ?? newest)?.getBoundingClientRect()
+      setGaze(box ? { x: box.x + box.width / 2, y: box.y + box.height / 2, transient: !input } : undefined)
+    }
+    look()
+    previousMessage.current = last?.id
+    document.addEventListener('focusin', look)
+    document.addEventListener('focusout', look)
+    return () => {
+      document.removeEventListener('focusin', look)
+      document.removeEventListener('focusout', look)
+    }
+  }, [last?.id])
   let lastKey = last?.id ?? ''
   if (last?.kind === 'progress') {
     const active = Array.isArray(last.steps) ? last.steps.findIndex(step => step?.state === 'active') : -1
@@ -268,9 +284,7 @@ export function MessageList({
           }
           return <li key={m.id} data-message-id={m.id}><MessageBoundary message={m}><StatusUpdates updates={updates} /></MessageBoundary></li>
         }
-        // The thinking line carries no name head, so whatever follows it starts a new run (ui-design-language 一.4).
-        const firstOfRun = !prev || newDay || prev.author !== m.author || prev.kind === 'progress' ||
-          (!compact && !group && (m.kind === 'dispatch' || prev.kind === 'event' || m.at - prev.at > 10 * 60_000))
+        const firstOfRun = !prev || newDay || prev.author !== m.author || isPrivateUpdate(prev)
         return (
           <li
             key={m.id}
@@ -285,7 +299,7 @@ export function MessageList({
                 message={m}
                 taskById={taskById}
                 lookup={lookup}
-                showHead={firstOfRun}
+                showHead={firstOfRun} gaze={gaze}
                 onTaskClick={onTaskClick}
                 onRetry={retrySend}
                 newerDesign={m.kind === 'prototype' ? latestDesign.get(`${m.conversationId}|${m.taskId}`) : undefined}
@@ -372,7 +386,7 @@ function MessageRow({
   message,
   taskById,
   lookup,
-  showHead,
+  showHead, gaze,
   onTaskClick,
   onRetry,
   newerDesign,
@@ -381,6 +395,7 @@ function MessageRow({
   message: Message
   taskById: Map<string, Task>
   lookup: (a: string) => Bot | undefined
+  gaze?: Point
   showHead: boolean
   onTaskClick?: (id: string) => void
   onRetry?: RetryFn
@@ -477,10 +492,10 @@ function MessageRow({
   }
   const dispatch = group && (m.kind === 'dispatch' || m.kind === 'dispatch_batch') && m.author === 'pm'
   const name = m.author === 'system' ? '系统' : m.author === 'inbox' ? t('role.inbox') : bot?.name ?? (m.author === 'pm' ? 'PM Bot' : m.author.replace(/^bot:/, ''))
-  if (m.kind === 'progress') return <ThinkingSteps m={m} name={name} avatar={bot ? <MemberAvatar bot={bot} size={24} /> : undefined} />
+  if (m.kind === 'progress') return <ThinkingSteps m={m} name={name} avatar={showHead && bot && <MemberAvatar bot={bot} size={24} mood={m.done ? 'happy' : 'thinking'} target={gaze} />} />
   return (
     <div className="flex gap-2.5">
-      <div className="w-8 shrink-0">{showHead && <AuthorAvatar author={m.author} bot={bot} size={group ? 30 : 32} />}</div>
+      <div className={cn("w-8 shrink-0", showHead && "pt-6")}>{showHead && <AuthorAvatar gaze={gaze} author={m.author} bot={bot} size={group ? 30 : 32} />}</div>
       <div className={cn('min-w-0 flex-1', compact && 'max-w-[85%] [&>article]:border-0 [&>article]:bg-transparent [&>article]:rounded-none [&>article>div]:px-0', !compact && (group ? 'max-w-[52rem]' : 'max-w-[88%] lg:max-w-xl'))}>
         {showHead && (
           <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">

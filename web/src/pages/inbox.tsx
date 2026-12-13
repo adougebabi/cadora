@@ -1,3 +1,5 @@
+import { useQueries } from '@tanstack/react-query'
+import { MemberAvatar, InboxAvatar } from '@/components/bot/avatar'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { Composer, MessageList } from '@/components/chat'
 import { ChatDropZone } from '@/components/chat/images'
@@ -8,12 +10,12 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { useState, useSyncExternalStore } from 'react'
 import { cn } from 'cn'
-import { Bot as BotIcon, Crown, BookOpen, Check, CheckCheck, ChevronDown, ChevronRight, ListFilter, RotateCw, TriangleAlert, Clock, Eye, GitPullRequest, HelpCircle, NotebookPen, Server, Wallet, Zap } from 'lucide-react'
+import { BookOpen, Check, CheckCheck, ChevronDown, ChevronRight, ListFilter, RotateCw, TriangleAlert, Clock, Eye, GitPullRequest, HelpCircle, NotebookPen, Server, Wallet, Zap } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { EmptyState, ListSkeleton, PageHeader, Pill, QueryView, Section, TimeAgo } from '@/components/common'
 import { cardRowClass, ChatCard, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle } from '@/components/chat/card'
-import { useAllBots, useDecide, useInbox, useMessages, useProjects, useResolveInbox, useReviewProposal, useSpaces, useTaskAction } from '@/lib/queries'
+import { taskQuery, useAllBots, useDecide, useInbox, useMessages, useProjects, useResolveInbox, useReviewProposal, useSpaces, useTaskAction } from '@/lib/queries'
 import type { Bot, InboxItem, InboxKind } from '@/lib/types'
 import type { Tone } from '@/lib/status'
 
@@ -80,6 +82,9 @@ export default function InboxPage() {
   const [refreshing, setRefreshing] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(true)
   const items = inbox.data ?? []
+  const projectIds = new Set(items.flatMap(item => item.taskId && item.projectId ? [item.projectId] : []))
+  const projects = useQueries({ queries: Array.from(projectIds, taskQuery) })
+  const executors = new Map(projects.flatMap(p => p.data?.map(task => [task.id, task.botId] as const) ?? []))
   const pending = items.filter(item => !item.waiting).length
   const liveIds = new Set(items.map(item => item.id))
   // An id that came back (e.g. the same failure again) is pending again, not history.
@@ -92,6 +97,9 @@ export default function InboxPage() {
     try { await inbox.refetch() } finally { setRefreshing(false) }
   }
   const sourceBot = (item: InboxItem) => activeBots?.find(b => b.projectId === item.projectId && b.currentTaskId === item.taskId)
+    ?? activeBots?.find(b => item.affectedTasks?.some(task => task.id === b.currentTaskId && task.projectId === b.projectId))
+    ?? bots.data?.find(b => !b.deleted && b.role === 'pm' && b.projectId === item.projectId && defaultSource[item.kind])
+    ?? bots.data?.find(b => item.taskId && b.projectId === item.projectId && b.id === executors.get(item.taskId))
 
   const content = (
     <div className="flex-1 space-y-6 px-2 py-2 max-lg:pb-[calc(6rem+env(safe-area-inset-bottom))] lg:px-6">
@@ -300,7 +308,7 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
       <ChatCardText className="gap-1.5 px-3 pt-3 pb-2">
         <ChatCardMeta>
           <span className="size-2 rounded-full bg-warning" aria-hidden />
-          {source === 'PM' ? <Crown className="size-4 text-warning"/> : <BotIcon className="size-4 text-info"/>}
+          {bot ? <MemberAvatar bot={bot} size={24} mood={['failure', 'quota', 'budget'].includes(item.kind) ? 'stuck' : 'waiting'} /> : <InboxAvatar size={24} />}
           <Pill tone={meta.tone} icon={meta.icon}>
             {t(`inbox.kind.${item.kind}`)}
           </Pill>

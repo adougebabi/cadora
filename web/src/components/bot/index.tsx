@@ -138,7 +138,7 @@ function BotDetail({ bot }: { bot: Bot }) {
   return (
     <div className="space-y-5 px-4 pt-6">
       <div className="flex flex-col items-center gap-3 text-center">
-        <MemberAvatar bot={bot} size={96} label={bot.name} />
+        <MemberAvatar bot={bot} size={64} label={bot.name} />
         {editing ? (
           <form
             className="flex w-full max-w-xs gap-2"

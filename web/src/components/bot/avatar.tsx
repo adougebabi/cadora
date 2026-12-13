@@ -1,20 +1,17 @@
-import { Crown } from 'lucide-react'
-import { useId, useMemo, type CSSProperties } from 'react'
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
-import type { Bot, BotStatus, Role } from '@/lib/types'
+import type { Bot, Role, Task } from '@/lib/types'
+import { animateFace, staticFace, updateFace, type AvatarMood, type Pose } from './motion'
 
-/**
- * Generated, animated bot avatar. The seed decides shape, hue offset and face; the status decides the motion:
- * online bots breathe, idle blinks, thinking looks around, working spins a ring, offline rests.
- * Avatar colours are generated art, so they are computed here instead of coming from theme tokens
- * (allowed exception in docs/frontend-spec.md).
- */
-
-export type AvatarMood = BotStatus | 'thinking'
+export type { AvatarMood }
 export type AvatarShape = 'round' | 'squircle' | 'blob'
-
-const roleHue: Record<Role | 'inbox', number> = { pm: 290, design: 350, dev: 245, verify: 152, inbox: 62 }
-
+const profiles = {
+  pm: { hue: 293, lobes: 2, depth: .04, aspect: 1 },
+  dev: { hue: 238, lobes: 4, depth: -.085, aspect: .91 },
+  verify: { hue: 162, lobes: 3, depth: .106, aspect: .98 },
+  design: { hue: 355, lobes: 5, depth: .095, aspect: .98 },
+  inbox: { hue: 66, lobes: 2, depth: .08, aspect: 1 },
+}
 function rng(seed: number) {
   let s = seed >>> 0 || 1
   return () => {
@@ -25,12 +22,16 @@ function rng(seed: number) {
   }
 }
 
-function blobPath(r: () => number) {
-  const n = 7
+function blobPath(role: keyof typeof profiles, shape: AvatarShape, r: () => number) {
+  const n = 24
+  const { lobes, depth, aspect } = profiles[role]
+  const phase = r() * .55
+  const ripple = shape === 'blob' ? .065 : .018
   const pts = Array.from({ length: n }, (_, i) => {
     const a = (i / n) * Math.PI * 2
-    const rad = 16 + r() * 3.5
-    return [20 + Math.cos(a) * rad, 20 + Math.sin(a) * rad]
+    const rad = 17 * (1 + depth * Math.cos(lobes*a + (lobes === 3 ? Math.PI/2 : 0))
+      + ripple * Math.sin((lobes === 3 ? 2 : 3)*a + phase) - (shape === 'squircle' ? .045 : 0) * Math.cos(4*a))
+    return [20 + Math.cos(a) * rad, 20 + Math.sin(a) * rad * aspect]
   })
   // closed Catmull-Rom through the points, converted to cubic Béziers
   let d = `M${pts[0][0].toFixed(2)},${pts[0][1].toFixed(2)}`
@@ -43,102 +44,64 @@ function blobPath(r: () => number) {
   return d + 'Z'
 }
 
-export function BotAvatar({
-  role,
-  seed,
-  shape = 'round',
-  mood = 'idle',
-  size = 40,
-  className,
-  label,
-}: {
-  role: Role | 'inbox'
-  seed: number
-  shape?: AvatarShape
-  mood?: AvatarMood
-  size?: number
-  className?: string
-  label?: string
-}) {
-  const uid = useId().replace(/:/g, '')
-  const look = useMemo(() => {
+type Props = Partial<Pose> & { size?: number; label?: string; className?: string }
+export function BotAvatar({ role, seed, shape = 'round', mood = 'idle', target, quiet, size = 40, label, className }:
+  Props & { role: Role | 'inbox'; seed: number; shape?: AvatarShape }) {
+  const id = useId()
+  const { hue, body } = useMemo(() => {
     const r = rng(seed * 9973 + 17)
-    const hue = roleHue[role] + (r() - 0.5) * 50
-    const hue2 = hue + 25 + r() * 40
-    const eyeGap = 5 + r() * 2.5
-    const eyeH = 3.6 + r() * 1.6
-    const eyeW = 2.6 + r() * 1.2
-    const eyeY = 17.5 + r() * 2.5
-    const mouth = r() > 0.45
-    const cheeks = r() > 0.55
-    const body =
-      shape === 'blob' ? blobPath(r) : shape === 'squircle' ? 'M20,3 C33,3 37,7 37,20 C37,33 33,37 20,37 C7,37 3,33 3,20 C3,7 7,3 20,3Z' : 'M20,3 a17,17 0 1,0 0.01,0Z'
-    return { hue, hue2, eyeGap, eyeH, eyeW, eyeY, mouth, cheeks, body }
+    return { hue: profiles[role].hue + (r() - .5)*42, body: blobPath(role, shape, r) }
   }, [role, seed, shape])
-
-  const offline = mood === 'offline'
-  const stuck = mood === 'stuck'
-  const c1 = offline ? 'oklch(0.72 0 0)' : `oklch(0.74 0.15 ${look.hue})`
-  const c2 = offline ? 'oklch(0.58 0 0)' : `oklch(0.6 0.17 ${look.hue2})`
-  const face = 'oklch(0.22 0.03 280)'
-
+  const [initial] = useState(() => staticFace(mood))
+  const face = useRef<SVGGElement>(null)
+  const pose = useRef<Pose>({ mood, target, quiet })
+  useLayoutEffect(() => {
+    pose.current = { mood, target, quiet }
+    updateFace(face.current!)
+  }, [mood, target, quiet])
+  useLayoutEffect(() => animateFace(face.current!, pose), [])
   return (
-    <span
-      role={label ? 'img' : undefined}
-      aria-label={label}
-      aria-hidden={label ? undefined : true}
-      className={cn('bot-avatar relative inline-block shrink-0', `mood-${mood}`, className)}
-      style={{ width: size, height: size, '--avatar-delay': `${-(seed % 17) * 0.31}s` } as CSSProperties}
-    >
+    <span role={label ? 'img' : undefined} aria-label={label} aria-hidden={!label}
+      className={cn('bot-avatar inline-block shrink-0 align-middle', className)}
+      data-mood={mood} style={{ width: size, height: size }}>
       <svg viewBox="0 0 40 40" width={size} height={size} className="block size-full">
         <defs>
-          <radialGradient id={`g${uid}`} cx="35%" cy="30%" r="75%">
-            <stop offset="0" stopColor={c1} />
-            <stop offset="1" stopColor={c2} />
+          <radialGradient id={id} cx="35%" cy="23%" r="80%">
+            <stop stopColor={`oklch(92% .065 ${hue - 12})`} />
+            <stop offset=".66" stopColor={`oklch(79% .131 ${hue})`} />
+            <stop offset="1" stopColor={`oklch(65% .16 ${hue + 13})`} />
           </radialGradient>
         </defs>
-        {(mood === 'working' || stuck) && (
-          <circle cx="20" cy="20" r="19.3" fill="none" strokeWidth="1.6" strokeLinecap="round" className={cn('avatar-ring', stuck ? 'stroke-destructive' : 'stroke-info')} strokeDasharray={stuck ? undefined : '18 12'} />
-        )}
-        <g className="avatar-body">
-          <path d={look.body} fill={`url(#g${uid})`} />
-          <g className="avatar-face">
-            {offline ? (
-              <>
-                <path d={`M${20 - look.eyeGap - 1.6},${look.eyeY + 1} h3.2 M${20 + look.eyeGap - 1.6},${look.eyeY + 1} h3.2`} stroke={face} strokeWidth="1.4" strokeLinecap="round" />
-              </>
-            ) : (
-              <g className="avatar-eyes">
-                <rect x={20 - look.eyeGap - look.eyeW / 2} y={look.eyeY - look.eyeH / 2} width={look.eyeW} height={stuck ? 1.6 : look.eyeH} rx={look.eyeW / 2} fill={face} />
-                <rect x={20 + look.eyeGap - look.eyeW / 2} y={look.eyeY - look.eyeH / 2} width={look.eyeW} height={stuck ? 1.6 : look.eyeH} rx={look.eyeW / 2} fill={face} />
-              </g>
-            )}
-            {look.cheeks && !offline && (
-              <>
-                <circle cx={20 - look.eyeGap - 2.5} cy={look.eyeY + 5} r="1.8" fill="white" opacity="0.28" />
-                <circle cx={20 + look.eyeGap + 2.5} cy={look.eyeY + 5} r="1.8" fill="white" opacity="0.28" />
-              </>
-            )}
-            {look.mouth && !offline && (
-              <path
-                d={stuck ? `M17.5,${look.eyeY + 8} q2.5,-2 5,0` : `M17.5,${look.eyeY + 6.5} q2.5,2.2 5,0`}
-                fill="none"
-                stroke={face}
-                strokeWidth="1.3"
-                strokeLinecap="round"
-              />
-            )}
+        <g transform={role === 'pm' ? 'translate(0 6) scale(1 .86)' : undefined}>
+          <path d={body} fill={`url(#${id})`} />
+          <g className="avatar-face" ref={face} transform={initial.transform} fill="none" stroke="oklch(23% .045 266)" strokeLinecap="round" strokeWidth="2.1">
+            <path d={initial.left} strokeWidth={initial.stroke} />
+            <path d={initial.right} strokeWidth={initial.stroke} />
+            <path d={initial.mouth} />
+            {size >= 24 && <g stroke="white" opacity=".44"><path d="M-10 4h2M8 4h2" /></g>}
           </g>
         </g>
+        {role === 'pm' && <path className="avatar-crown" d="M12 3L17 6L20 1L23 6L28 3L26 10H14Z" fill="#ffcf49" stroke="#bd790c" strokeWidth="1.3" strokeLinejoin="round" />}
       </svg>
-      {role === 'pm' && <Crown aria-hidden className="avatar-crown" />}
     </span>
   )
 }
 
-export function MemberAvatar({ bot, size, label }: { bot: Bot; size: number; label?: string }) {
-  const mood = bot.role === 'pm' && bot.status === 'working' ? 'thinking' : bot.status
-  return <BotAvatar role={bot.role} {...bot.avatar} mood={mood} size={size} label={label} />
+export function MemberAvatar({ bot, ...props }: Props & { bot: Bot }) {
+  return <BotAvatar role={bot.role} {...bot.avatar} mood={bot.status} {...props} />
+}
+
+function taskMood(task: Task): AvatarMood {
+  if (task.state === 'done') return 'happy'
+  if (task.state === 'parked' && /决定|决策|批准|增加运行次数/.test(task.parkedReason ?? '')) return 'waiting'
+  if (task.queueWait === 'quota' || task.quotaTarget || task.state === 'parked') return 'stuck'
+  if (task.state === 'awaiting_approval' || task.state === 'awaiting_merge') return 'waiting'
+  if (task.waiting || task.state === 'paused' || task.state === 'canceled') return 'sleeping'
+  return ['designing', 'contracting', 'developing', 'verifying', 'integrating', 'investigating'].includes(task.state) ? 'working' : 'idle'
+}
+
+export function TaskAvatar({ bot, task }: { bot?: Bot; task: Task }) {
+  return bot ? <MemberAvatar bot={bot} mood={taskMood(task)} size={16} quiet label={bot.name} /> : null
 }
 
 export function InboxAvatar({ size }: { size: number }) {
@@ -148,7 +111,7 @@ export function InboxAvatar({ size }: { size: number }) {
 export function TeamAvatar({ team, size = 30 }: { team: Bot[]; size?: number }) {
   const cell = team.length === 1 ? size : (size - 2) / 2
   return (
-    <span className="inline-grid shrink-0 grid-cols-2 content-center gap-[2px]" style={{ width: size, height: size }}>
+    <span className="inline-flex shrink-0 flex-wrap items-center justify-center gap-[2px]" style={{ width: size, height: size }}>
       {team.slice(0, 4).map(bot => <MemberAvatar key={bot.id} bot={bot} size={cell} />)}
     </span>
   )

@@ -72,7 +72,7 @@ export function useAllBots(enabled = true) {
   })
 }
 
-const taskQuery = (projectId: string) => ({ queryKey: ['tasks', projectId], queryFn: () => api.tasks(projectId) })
+export const taskQuery = (projectId: string) => ({ queryKey: ['tasks', projectId], queryFn: () => api.tasks(projectId) })
 
 export function useTasks(projectId: string) {
   const segment = useOverviewSegment('tasks', projectId)
