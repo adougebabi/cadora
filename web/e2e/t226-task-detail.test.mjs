@@ -52,7 +52,8 @@ test('真实详情组件渲染验收、检查、依赖、费用、提交和运�
     assert.equal(html.split('href="#/p/cadora/task/' + id + '"').length, 2)
   }
   assert.match(text, /折合费用 未计费/)
-  assert.ok(text.includes('最新提交 ' + task.commitSha.slice(0, 7)))
+  assert.match(text, /推送状态 已推送 最新提交 39ef058d 推送时间 未记录/)
+  assert.match(html, /title="39ef058def3d6bf77ad38948cd3328e7b45b45dc"/)
   assert.match(text, /执行时间线 执行 .* 验收 .* 合并 .* 展开日志/)
   const timeline = html.split('执行时间线')[1].split('检查项')[0]
   assert.deepEqual(timeline.match(/aria-expanded="true"/g), ['aria-expanded="true"'])

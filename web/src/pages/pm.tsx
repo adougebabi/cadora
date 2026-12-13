@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate, useParams, useRouter } from '@tanstack/react-router'
+import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { ChevronLeft, Crown, Settings } from 'lucide-react'
 import { EmptyState, ListSkeleton, QueryView } from '@/components/common'
 import { Composer, MessageList } from '@/components/chat'
@@ -51,21 +51,19 @@ export default function PmPage() {
 
 function PmBar({ name, pm }: { name: string; pm?: Bot }) {
   const { t } = useTranslation()
-  const router = useRouter()
   const { pid } = useParams({ from: '/p/$pid/pm' })
   const online = pm ? pm.status !== 'offline' : undefined
   return (
     <header data-testid="pm-bar" className="pt-safe sticky top-0 z-20 bg-background/90 backdrop-blur supports-[backdrop-filter]:bg-background/75">
       <div className="flex h-16 border-b lg:h-12 items-center gap-1 px-1 sm:px-3">
 
-        <button
-          type="button"
+        <Link
+          to="/"
           aria-label={t('nav.back')}
-          onClick={() => router.navigate({to:'/'})}
           className="grid size-11 shrink-0 place-items-center rounded-full text-foreground hover:bg-black/[0.04] focus-visible:outline-2 focus-visible:outline-ring lg:hidden dark:hover:bg-white/10"
         >
           <ChevronLeft className="size-5" />
-        </button>
+        </Link>
         <span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary/10 lg:hidden"><Crown className="size-5 text-warning"/></span>
         <div className="flex min-w-0 flex-1 gap-0.5 max-lg:ps-1 max-lg:flex-col lg:items-center lg:gap-3">
           <h1 className="flex min-w-0 items-center gap-1.5 text-[15px] font-medium">
@@ -75,8 +73,8 @@ function PmBar({ name, pm }: { name: string; pm?: Bot }) {
             <span className="hidden shrink-0 lg:block">PM 直连</span>
           </h1>
           {pm && (
-            <p data-testid="pm-bar-status" className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground tabular-nums">
-              <span className="max-w-20 truncate lg:hidden">{name.split(' · ')[0]} ·</span>
+            <p data-testid="pm-bar-status" className="flex min-w-0 items-center gap-2 whitespace-nowrap text-xs text-muted-foreground tabular-nums">
+              {name && <span className="min-w-0 max-w-20 truncate lg:hidden">{name.split(' · ')[0]} ·</span>}
               <span>{Number.isFinite(pm.costToday) ? t('group.costToday', { cost: pm.costToday.toFixed(2) }) : '今日花费未知'}</span>
               <span aria-hidden>·</span>
               <span className="inline-flex items-center gap-1">
@@ -86,7 +84,7 @@ function PmBar({ name, pm }: { name: string; pm?: Bot }) {
             </p>
           )}
         </div>
-        <Link to="/p/$pid/settings" params={{ pid }} aria-label="项目设置" className="grid size-11 place-items-center lg:hidden"><Settings className="size-5"/></Link>
+        <Link to="/p/$pid/settings" params={{ pid }} aria-label="项目设置" className="grid size-11 shrink-0 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-ring lg:hidden"><Settings className="size-5"/></Link>
       </div>
     </header>
   )
