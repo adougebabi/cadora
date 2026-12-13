@@ -136,7 +136,6 @@ func TestIntegrateAlreadyIncludedTask(t *testing.T) {
 				runGit(seed, "commit", "--allow-empty", "-qm", "unrelated target change")
 			}
 			runGit(seed, "push", "-q", origin, "main", "cadora/T-1")
-			target := runGit(seed, "rev-parse", "main")
 			originalBranch := runGit(seed, "rev-parse", "cadora/T-1")
 
 			bin := t.TempDir()
@@ -151,7 +150,7 @@ func TestIntegrateAlreadyIncludedTask(t *testing.T) {
 				Merge: store.MergeSpec{Mode: "pr"},
 			}
 			got := node.integrate(ctx, spec, newReporter(node, spec.RunID, nil))
-			if got.Outcome != "succeeded" || !got.Merged || got.MergeSHA != target {
+			if got.Outcome != "succeeded" || !got.Merged || !got.AlreadyIncluded || got.MergeSHA != "" || got.HeadSHA != "" || got.Pushed {
 				t.Fatalf("already included task must finish without a PR: %+v", got)
 			}
 			if raw := runGit(origin, "rev-parse", "cadora/T-1"); raw != originalBranch {

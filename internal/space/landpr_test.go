@@ -41,14 +41,14 @@ func landSpec() store.RunSpec {
 
 func TestLandPRWaitsForPendingCI(t *testing.T) {
 	fakeGH(t, 3, `{"state":"OPEN","mergeStateStatus":"BLOCKED","statusCheckRollup":[{"name":"Go","status":"IN_PROGRESS","conclusion":""}]}`)
-	if r := landPR(context.Background(), t.TempDir(), landSpec(), "abc", newReporter(nil, "R-1", nil), nil); r != nil {
+	if r := landPR(context.Background(), t.TempDir(), landSpec(), "42", "abc", newReporter(nil, "R-1", nil), nil); r != nil {
 		t.Fatalf("should merge once CI is done, got %+v", r)
 	}
 }
 
 func TestLandPRFailedCIGoesBackToDev(t *testing.T) {
 	fakeGH(t, 99, `{"state":"OPEN","mergeStateStatus":"BLOCKED","statusCheckRollup":[{"name":"Go","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://ci/1"},{"context":"lint","state":"SUCCESS"}]}`)
-	r := landPR(context.Background(), t.TempDir(), landSpec(), "abc", newReporter(nil, "R-1", nil), nil)
+	r := landPR(context.Background(), t.TempDir(), landSpec(), "42", "abc", newReporter(nil, "R-1", nil), nil)
 	if r == nil || r.Outcome != "failed" || len(r.Checks) != 1 || r.Checks[0].Status != "fail" || !strings.Contains(r.Checks[0].Summary, "https://ci/1") {
 		t.Fatalf("failed CI must come back as a failed check: %+v", r)
 	}
@@ -56,7 +56,7 @@ func TestLandPRFailedCIGoesBackToDev(t *testing.T) {
 
 func TestLandPRGivesUpWhenOnlyAPersonCanUnblock(t *testing.T) {
 	fakeGH(t, 99, `{"state":"OPEN","mergeStateStatus":"BLOCKED","statusCheckRollup":[{"name":"Go","status":"COMPLETED","conclusion":"SUCCESS"}]}`)
-	r := landPR(context.Background(), t.TempDir(), landSpec(), "abc", newReporter(nil, "R-1", nil), nil)
+	r := landPR(context.Background(), t.TempDir(), landSpec(), "42", "abc", newReporter(nil, "R-1", nil), nil)
 	if r == nil || r.Outcome != "failed" || len(r.Checks) != 0 || !strings.Contains(r.Summary, "人工审批") {
 		t.Fatalf("got %+v", r)
 	}
@@ -64,7 +64,7 @@ func TestLandPRGivesUpWhenOnlyAPersonCanUnblock(t *testing.T) {
 
 func TestLandPRAlreadyMerged(t *testing.T) {
 	fakeGH(t, 99, `{"state":"MERGED","mergeStateStatus":"UNKNOWN","statusCheckRollup":[]}`)
-	if r := landPR(context.Background(), t.TempDir(), landSpec(), "abc", newReporter(nil, "R-1", nil), nil); r != nil {
+	if r := landPR(context.Background(), t.TempDir(), landSpec(), "42", "abc", newReporter(nil, "R-1", nil), nil); r != nil {
 		t.Fatalf("got %+v", r)
 	}
 }
@@ -79,11 +79,11 @@ cat "$d/view.json"
 `), 0o755)
 	spec := landSpec()
 	spec.TaskID, spec.Title = "T-1", "加一个问候"
-	if r := landPR(context.Background(), t.TempDir(), spec, "abc", newReporter(nil, "R-1", nil), nil); r != nil {
+	if r := landPR(context.Background(), t.TempDir(), spec, "42", "abc", newReporter(nil, "R-1", nil), nil); r != nil {
 		t.Fatalf("got %+v", r)
 	}
 	args, _ := os.ReadFile(filepath.Join(dir, "args"))
-	if got := string(args); got != "pr|merge|cadora/T-1|--squash|--subject|T-1: 加一个问候|--body||" {
+	if got := string(args); got != "pr|merge|42|--squash|--subject|T-1: 加一个问候|--body||" {
 		t.Fatalf("gh args: %q", got)
 	}
 }
@@ -93,12 +93,12 @@ func TestLandPRSyncsWhenBehind(t *testing.T) {
 	fakeGH(t, 2, `{"state":"OPEN","mergeStateStatus":"BEHIND","statusCheckRollup":[]}`)
 	syncs := 0
 	resync := func() *store.RunResult { syncs++; return nil }
-	if r := landPR(context.Background(), t.TempDir(), landSpec(), "abc", newReporter(nil, "R-1", nil), resync); r != nil || syncs != 1 {
+	if r := landPR(context.Background(), t.TempDir(), landSpec(), "42", "abc", newReporter(nil, "R-1", nil), resync); r != nil || syncs != 1 {
 		t.Fatalf("got %+v after %d syncs", r, syncs)
 	}
 	fakeGH(t, 99, `{"state":"OPEN","mergeStateStatus":"BEHIND","statusCheckRollup":[]}`)
 	stop := &store.RunResult{Outcome: "failed", Summary: "同步后检查没通过"}
-	if r := landPR(context.Background(), t.TempDir(), landSpec(), "abc", newReporter(nil, "R-1", nil), func() *store.RunResult { return stop }); r != stop {
+	if r := landPR(context.Background(), t.TempDir(), landSpec(), "42", "abc", newReporter(nil, "R-1", nil), func() *store.RunResult { return stop }); r != stop {
 		t.Fatalf("got %+v", r)
 	}
 }
@@ -106,8 +106,49 @@ func TestLandPRSyncsWhenBehind(t *testing.T) {
 func TestMergedPRCommit(t *testing.T) {
 	fakeGH(t, 1, `{"state":"MERGED","baseRefName":"main","headRefOid":"synced","mergeCommit":{"oid":"squash"}}`)
 	for head, want := range map[string]string{"synced": "squash", "different": "", "": ""} {
-		if got := mergedPRCommit(context.Background(), t.TempDir(), landSpec(), head); got != want {
+		if got := mergedPRCommit(context.Background(), t.TempDir(), landSpec(), "42", head); got != want {
 			t.Fatalf("head %q: got %q, want %q", head, got, want)
 		}
+	}
+}
+
+func TestIntegratePRTargetAdvances(t *testing.T) {
+	for _, mode := range []string{"created", "existing"} {
+		t.Run(mode, func(t *testing.T) {
+			origin, node := behindRepo(t, "")
+			spec := integrateSpec(origin)
+			spec.Merge.Mode = "pr"
+			t.Setenv("PR_MODE", mode)
+			dir := fakeGH(t, 1, "")
+			script := `#!/bin/sh
+set -eu
+case "$2" in
+create)
+  if [ "$PR_MODE" = existing ]; then
+    echo "pull request already exists:" >&2
+    echo "  https://github.com/example/repo/pull/42" >&2
+    exit 1
+  fi
+  echo https://github.com/example/repo/pull/42 ;;
+merge)
+  test "$3" = 42
+  squash=$(git commit-tree HEAD^{tree} -p origin/main -m task)
+  next=$(git commit-tree HEAD^{tree} -p "$squash" -m concurrent)
+  git push -q origin "$next:refs/heads/main" ;;
+view)
+  test "$3" = 42
+  printf '{"state":"MERGED","baseRefName":"main","headRefOid":"%s","mergeCommit":{"oid":"%s"}}' "$(git rev-parse HEAD)" "$(git rev-parse origin/main~1)" ;;
+*) exit 1 ;;
+esac
+`
+			if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			got := node.integrate(context.Background(), spec, newReporter(node, spec.RunID, nil))
+			want := gitT(t, origin, "rev-parse", "main~1")
+			if !got.Merged || got.AlreadyIncluded || got.MergeSHA != want || got.HeadSHA != want || gitT(t, origin, "log", "-1", "--format=%s") != "concurrent" {
+				t.Fatalf("expected PR 42 commit %s, got %+v", want, got)
+			}
+		})
 	}
 }
