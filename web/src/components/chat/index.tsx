@@ -609,15 +609,17 @@ function BotBubble({ children }: { children: ReactNode }) {
 function MessageBody({ message, children, compact }: { message: TextMessage; children: ReactNode; compact?: boolean }) {
   if (compact && message.author === 'user') return <>{children}{message.detail && <p className="truncate text-xs opacity-80" title={message.detail}>{message.detail}</p>}</>
   if (compact && message.conversationId?.startsWith('group:')) return <><BotBubble>{children}</BotBubble><MetaLine text={message.detail} at={message.at} /></>
-  if (compact) {
-    const detail = message.detail
-    const meta = <div className="mt-1 flex min-w-0 items-center gap-1 whitespace-nowrap text-xs text-muted-foreground">
-      {detail && <><span className="truncate"><InlineMarkdown text={detail}/></span>·</>}
-      <TimeAgo at={message.at} className="shrink-0"/>
-    </div>
-    return <><BotBubble>{children}</BotBubble>{detail && (detail.length > 36 || detail.includes('\n')) ?
-      <details><summary className="flex cursor-pointer list-none items-center gap-1 [&>div]:flex-1">{meta}<ChevronDown className="size-3.5 shrink-0 text-muted-foreground"/></summary><p className="mt-2 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{detail}</p></details> : meta}</>
-  }
+  if (compact) return (
+    <>
+      <BotBubble>{children}</BotBubble>
+      {message.detail && (
+        <div className="mt-1 whitespace-pre-wrap text-sm text-muted-foreground [overflow-wrap:anywhere]">
+          <InlineMarkdown text={message.detail} />
+        </div>
+      )}
+      <MetaLine at={message.at} />
+    </>
+  )
   if (!message.conversationId?.startsWith('group:') && !message.detail) return children
   return <ChatCardBody bubble detail={message.detail}>{children}</ChatCardBody>
 }
