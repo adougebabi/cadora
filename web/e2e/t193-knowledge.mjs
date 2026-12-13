@@ -17,6 +17,21 @@ try {
     await page.goto('http://cadora.test/#/p/cadora/knowledge')
     const tabs = page.getByRole('tablist', { name: '项目知识' }).getByRole('tab')
     await expect(tabs).toHaveText([/待审提案/, /生效知识库/, /变更历史/])
+    async function checkToolbar(library = false) {
+      const controls = [
+        tabs.nth(0), tabs.nth(1), tabs.nth(2), page.getByLabel('刷新知识'),
+        page.getByRole('button', { name: '新增规则' }),
+      ]
+      if (library) controls.push(page.getByLabel('搜索规则'), page.getByRole('button', { name: '规则目录' }))
+      await expect(page.getByLabel('刷新知识')).toBeVisible()
+      const centers = await Promise.all(controls.map(control => control.evaluate(el => {
+        const rect = el.getBoundingClientRect()
+        return rect.top + rect.height / 2
+      })))
+      expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(2)
+      await expect(page.getByText(/已留空|智能体在线/)).toHaveCount(0)
+    }
+    if (width >= 1280) await checkToolbar()
     // Approve a mock proposal so only the ops domain exceeds the limit.
     const proposal = page.getByRole('article').filter({ hasText: '空间资源清理' })
     await proposal.getByRole('button', { name: '写入仓库' }).click()
@@ -28,11 +43,16 @@ try {
       const other = page.getByRole('region', { name: '协作与流程规范' })
       await expect(ops.locator('li')).toHaveText([/空间资源清理/, /父子任务/, /运行失败/])
       await expect(page.getByText(/查看全部 .* 条/)).toHaveCount(1)
+      const toggle = ops.locator('h3 button')
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false')
       await more.click()
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true')
       await expect(ops.locator('li')).toHaveCount(4)
       await expect(other.locator('li')).toHaveCount(3)
       expect(page.url()).toBe(url)
       await ops.getByText('收起', { exact: true }).click()
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      expect(page.url()).toBe(url)
       await expect(ops.locator('li')).toHaveCount(3)
     }
     if (width >= 1280) await checkExpansion()
@@ -43,13 +63,7 @@ try {
     await expect(list.locator('ul')).toHaveCount(3)
     for (const group of await list.locator('ul').all()) await expect(group.locator('li')).toHaveCount(3)
     if (width >= 1280) {
-      const controls = [tabs.first(), page.getByLabel('刷新知识'), page.getByLabel('搜索规则'), page.getByRole('button', { name: '新增规则' })]
-      const centers = await Promise.all(controls.map(control => control.evaluate(el => {
-        const rect = el.getBoundingClientRect()
-        return rect.top + rect.height / 2
-      })))
-      expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(2)
-      await expect(page.getByText(/已留空|智能体在线/)).toHaveCount(0)
+      await checkToolbar(true)
       await checkExpansion()
       await list.evaluate(el => { el.scrollTop = 0 })
     }
@@ -63,6 +77,9 @@ try {
       await expect(list.locator('li')).toHaveCount(1)
       await list.locator('li button').click()
       await expect(page.getByRole('region', { name: '规则详情' })).toContainText('空间资源清理')
+      await tabs.nth(2).click()
+      await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true')
+      await checkToolbar()
     } else {
       await more.click()
       await expect(list.locator('li')).toHaveCount(4)
