@@ -73,13 +73,22 @@ export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider }
 
 type Hint = { anchor: HTMLElement; text: string; icon?: boolean }
 
+// Accessible labels may sit beside an icon or deep inside a text row.
+function hasVisibleText(element: Element): boolean {
+  return Array.from(element.childNodes).some(node => {
+    if (node.nodeType === Node.TEXT_NODE) return !!node.textContent?.trim()
+    if (!(node instanceof HTMLElement) || node.matches(".sr-only, [hidden]")) return false
+    return getComputedStyle(node).display !== "none" && hasVisibleText(node)
+  })
+}
+
 function hintFor(target: Element): Hint | undefined {
   if (target.closest('[data-slot="tooltip-trigger"], [role="tooltip"]')) return
   const control = target.closest<HTMLElement>(
     'button, a[href], [role="button"], [role="tab"], [data-disabled-reason]'
   )
   const icon = control?.matches('[data-icon-only]') ||
-    (!!control?.querySelector(':scope > svg') && (!control.innerText.trim() || !!control.querySelector(".sr-only")))
+    (!!control?.querySelector(':scope > svg') && !hasVisibleText(control))
   if (control?.matches(':disabled, [aria-disabled=true], [data-disabled]')) {
     const description = control.getAttribute("aria-describedby")
     const text = control.dataset.disabledReason ||
@@ -87,6 +96,10 @@ function hintFor(target: Element): Hint | undefined {
       control.title || (control.ariaBusy === "true" ? "正在处理，请稍候" : "当前状态下无法使用此操作")
     return { anchor: control, text, icon }
   }
+
+  const label = target.closest<HTMLElement>("[data-icon-hint]")
+  const hint = label?.querySelector(":scope > svg[aria-label]")?.ariaLabel
+  if (label && hint) return { anchor: label, text: hint }
 
   const clipped = target.closest<HTMLElement>(
     '.truncate, .text-ellipsis, [class*="line-clamp-"], .rail-row-text small, [data-slot="select-value"]'
@@ -172,7 +185,7 @@ function SharedHints({ delay, closeDelay }: { delay: number; closeDelay: number 
       if (!current || !(event.target instanceof Element)) return
       if (!current.anchor.contains(event.target) && event.target.closest("[role=tooltip]")?.id !== id) return
       if (event.relatedTarget instanceof Node && current.anchor.contains(event.relatedTarget)) return
-      if (!visible || event.type === "focusout") return clear()
+      if (!visible || event.type === "focusout" || current.anchor.hasAttribute("data-icon-hint")) return clear()
       clearTimeout(timer)
       timer = window.setTimeout(clear, closeDelay)
     }

@@ -296,7 +296,7 @@ function RelatedTaskRow({ task, pid, bots }: { task: Task; pid: string; bots?: T
         to="/p/$pid/task/$tid"
         params={{ pid, tid: task.id }}
         data-subtask-id={bots ? task.id : undefined}
-        className="flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent"
+        className="group/related flex min-h-11 cursor-pointer items-center gap-2 overflow-hidden rounded-lg [--radius:8px] px-3 py-2 outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent"
       >
         <span className="min-w-0 flex-1 space-y-1">
           <span className="block text-[15px] leading-5">
@@ -311,9 +311,8 @@ function RelatedTaskRow({ task, pid, bots }: { task: Task; pid: string; bots?: T
           {bots && (
             <span className="flex flex-wrap gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
               <TaskLevels task={task} />
-              <span className="inline-flex min-w-0 items-center gap-1 [overflow-wrap:anywhere]">
-                <Bot className="size-4 shrink-0" aria-hidden />
-                <span className="sr-only">执行 bot</span>
+              <span data-icon-hint className="inline-flex min-w-0 items-center gap-1 [overflow-wrap:anywhere]">
+                <Bot className="size-4 shrink-0" aria-label="执行 bot" />
                 <span>{bot ? botLabel(bot) : task.botId || t('subtask.unassigned')}</span>
               </span>
               <span className="tabular-nums">
@@ -323,7 +322,7 @@ function RelatedTaskRow({ task, pid, bots }: { task: Task; pid: string; bots?: T
           )}
         </span>
         <TaskStateBadge state={task.state} className="shrink-0" />
-        <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover/related:translate-x-0.5 motion-reduce:transition-none" aria-hidden />
       </Link>
     </li>
   )

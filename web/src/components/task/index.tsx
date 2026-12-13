@@ -442,19 +442,19 @@ function SubtaskFold({ parent, subtasks, bots = [] }: { parent: Task; subtasks: 
       </button>
       <div className="board-fold" data-open={open ? 'true' : 'false'}>
         <div inert={!open}>
-          <ul id={listId} data-subtask-list={parent.id} aria-label={t('subtask.listAria', { id: parent.id })} className="grid gap-2 pt-1.5 lg:gap-0.5 lg:pt-0.5">
+          <ul id={listId} data-subtask-list={parent.id} aria-label={t('subtask.listAria', { id: parent.id })} className="grid gap-2 px-1.5 pt-1.5 lg:gap-0.5 lg:pt-0.5">
             {subtasks.map(sub => {
               const blocked = isBlockedSubtask(sub)
               const reason = blocked ? blockedReason(sub) || t(`taskState.${sub.state}`) : queueText(sub)
               return (
-                <li key={sub.id} data-subtask-id={sub.id} className={cn('min-w-0', blocked && 'rounded-lg bg-warning/10')}>
-                  <div className="flex min-w-0 items-center gap-1 ps-1.5">
+                <li key={sub.id} data-subtask-id={sub.id} className={cn('min-w-0 rounded-md', blocked && 'bg-warning/10')}>
+                  <div className="flex min-w-0 items-center gap-1 overflow-hidden rounded-md ps-1.5 transition-colors hover:bg-muted">
                   <CardTaskChip task={sub} bot={bots.find(b => b.id === sub.botId)} />
                   <Link
                     to="/p/$pid/task/$tid"
                     params={{ pid: sub.projectId, tid: sub.id }}
                     title={sub.title}
-                    className="board-btn flex min-w-0 flex-1 items-center gap-2 rounded-[calc(var(--radius)-6px)] px-1.5 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                    className="board-btn flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-1.5 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
                   >
                     <span className={cn('min-w-0 flex-1 truncate text-[13px]', sub.state === 'done' || sub.state === 'canceled' ? 'text-muted-foreground' : 'text-foreground')}>
                       <span className="block truncate">{sub.title}</span>
@@ -463,7 +463,6 @@ function SubtaskFold({ parent, subtasks, bots = [] }: { parent: Task; subtasks: 
                     <TaskStateBadge state={sub.state} className="shrink-0" />
                   </Link>
                   </div>
-                  <ParentTaskLink task={sub} />
                   {sub.quotaTarget && <ResetButton {...sub.quotaTarget} />}
                 </li>
               )
