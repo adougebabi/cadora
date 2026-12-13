@@ -268,6 +268,9 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		// The label picker: preset labels plus the custom ones this project's tasks already use.
 		return s.Store.Labels(r.PathValue("p"))
 	})
+	a("GET /api/v1/projects/{p}/slot-shares", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return s.Store.SlotShares(r.PathValue("p"))
+	})
 	a("GET /api/v1/projects/{p}/queue", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return s.Store.Queue(r.PathValue("p"))
 	})
