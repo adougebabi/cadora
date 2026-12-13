@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { DrawerClose } from '@/components/ui/drawer'
 import { TaskStateBadge, TimeAgo } from '@/components/common'
-import { useBots, useReassignTask, useRunLog, useTaskAction } from '@/lib/queries'
+import { useBots, useProject, useReassignTask, useRunLog, useTaskAction } from '@/lib/queries'
 import type { Run, Task } from '@/lib/types'
 import { ParentStatus, TaskLevels } from './index'
 import { TaskDrawer } from './drawer'
@@ -19,11 +19,15 @@ import { hasValue } from '@/lib/task-detail'
 export function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; latest?: Run }) {
   const { t } = useTranslation()
   const act = useTaskAction()
+  const project = useProject(pid)
+  const projectName = project.data?.name || pid
   const [dialog, setDialog] = useState<'assign' | 'trace' | null>(null)
   const trace = task.execution?.trace
   const log = useRunLog(dialog === 'trace' && !trace && latest ? latest.id : null, latest?.state === 'running' || latest?.state === 'queued')
   const paused = task.state === 'paused'
   const done = task.state === 'done'
+  // A container finishes by itself when its sub-tasks do: there is nothing of its own to reopen.
+  const reopenable = done && task.kind !== 'parent'
   const running = isRunningTask(task)
     && (!latest || latest.state === 'running') && task.kind !== 'parent'
   const assignable = ['dev', 'design'].includes(task.kind) && !['done', 'canceled'].includes(task.state)
@@ -31,7 +35,7 @@ export function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; la
   if (!paused) items.push('retry')
   if (task.canSkip) items.push('skip')
   items.push('cancel')
-  const action = (name: typeof items[number] | 'pause' | 'resume') =>
+  const action = (name: typeof items[number] | 'pause' | 'resume' | 'reopen') =>
     act.mutate({ taskId: task.id, action: name }, {
       onSuccess: () => { if (name !== 'skip') toast(t('toast.done')) },
       onError: (e) => { if (name !== 'skip') toast.error(e.message) },
@@ -39,7 +43,7 @@ export function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; la
   return (
     <header className="sticky top-0 z-20 flex min-h-12 items-center justify-between gap-2 bg-card px-4 min-[769px]:flex-wrap min-[769px]:px-6 min-[769px]:py-2">
       <nav aria-label="任务导航" className="flex items-center gap-3 text-[15px] font-medium">
-        <Link to="/p/$pid/group" params={{ pid }} search={{}} className="hidden rounded-md text-muted-foreground hover:text-foreground focus-visible:ring-2 min-[769px]:block">{pid}</Link>
+        <Link to="/p/$pid/group" params={{ pid }} search={{}} className="hidden rounded-md text-muted-foreground hover:text-foreground focus-visible:ring-2 min-[769px]:block">{projectName}</Link>
         <span className="hidden text-muted-foreground min-[769px]:block">/</span>
         <Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }} className="inline-flex min-h-11 items-center gap-2 rounded-md text-muted-foreground hover:text-foreground focus-visible:ring-2">
           <ArrowLeft className="size-5 min-[769px]:hidden" />
@@ -50,7 +54,7 @@ export function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; la
         <Link to="/p/$pid/task/$tid" params={{ pid, tid: task.id }} aria-current="page" className="hidden rounded-md font-semibold hover:underline focus-visible:ring-2 min-[769px]:block">{task.id}</Link>
       </nav>
       <div role="group" aria-label="任务操作" className="flex items-center gap-1.5 max-[769px]:fixed max-[769px]:inset-x-0 max-[769px]:bottom-0 max-[769px]:bg-card max-[769px]:px-3 max-[360px]:[&>button]:px-1 max-[769px]:pt-2 max-[769px]:pb-[calc(.75rem+env(safe-area-inset-bottom))] max-[769px]:border-t max-[769px]:border-border/50 max-[769px]:[&>button]:flex-1 [&>button]:h-11 [&>button]:px-2 [&>button]:text-[13px] min-[769px]:pointer-fine:[&>button]:h-8 @4xl:[&>button]:px-3 @4xl:[&>button]:text-sm">
-        {done && <Button variant="outline" disabled={act.isPending} onClick={() => action('retry')}>重新打开</Button>}
+        {reopenable && <Button variant="outline" disabled={act.isPending} onClick={() => action('reopen')}>重新打开</Button>}
         {assignable && <Button variant="outline" onClick={() => setDialog('assign')}>重新指派</Button>}
         {(running || paused) && <Button variant="outline" disabled={act.isPending} onClick={() => action(paused ? 'resume' : 'pause')}>
           {paused ? '恢复运行' : '暂停运行'}
