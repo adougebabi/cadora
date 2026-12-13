@@ -300,13 +300,17 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		return s.Store.Runs(r.PathValue("id"))
 	})
 	a("POST /api/v1/tasks/{id}/actions/{action}", func(_ http.ResponseWriter, r *http.Request, ses *store.Session) (any, error) {
-		if r.PathValue("action") == "skip_design" {
+		if r.PathValue("action") == "skip_design" || r.PathValue("action") == "skip" {
 			// Recorded with who did it (T-20): the signed-in user.
 			by := ""
 			if ses != nil {
 				by = ses.User
 			}
-			t, err := s.Store.SkipDesign(r.PathValue("id"), by)
+			skip := s.Store.SkipDesign
+			if r.PathValue("action") == "skip" {
+				skip = s.Store.SkipStep
+			}
+			t, err := skip(r.PathValue("id"), by)
 			if err == nil {
 				s.wakeSpaces()
 			}
@@ -318,14 +322,18 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		}
 		return t, err
 	})
-	a("POST /api/v1/decisions/{id}/choose", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+	a("POST /api/v1/decisions/{id}/choose", func(_ http.ResponseWriter, r *http.Request, ses *store.Session) (any, error) {
 		var in struct {
 			Option string `json:"option"`
 		}
 		if err := decode(r, &in, 4<<10); err != nil {
 			return nil, err
 		}
-		d, reply, err := s.Store.DecideWithReply(r.PathValue("id"), in.Option)
+		user := ""
+		if ses != nil {
+			user = ses.User
+		}
+		d, reply, err := s.Store.DecideWithReplyAs(r.PathValue("id"), in.Option, user)
 		if err != nil {
 			return nil, err
 		}

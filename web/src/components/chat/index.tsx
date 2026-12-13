@@ -13,7 +13,7 @@ import { isCodeDesign } from '@/components/design/card'
 import { DesignChatCard } from '@/components/design/chat-card'
 import { TraceButton } from '@/components/task/trace'
 import { ScreenshotThumb } from '@/components/task/screens'
-import { useAllBots, useDecide, useRetrySend, useSend, useTaskAction } from '@/lib/queries'
+import { skipError, useAllBots, useDecide, useRetrySend, useSend, useTaskAction } from '@/lib/queries'
 import { api } from '@/lib/backend'
 import { AcceptanceCard, CommitCard } from './replies'
 import { DispatchAssignee } from './dispatch-assignee'
@@ -854,11 +854,11 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
           <div role="alert" className="flex flex-wrap items-center gap-2 px-2 text-[13px] text-destructive">
             <AlertCircle className="size-4 shrink-0" aria-hidden />
             <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-              {t('chat.decisionFailed', { option: m.options.find(o => o.id === attempted)?.label })}
+              {attempted === 'skip' ? skipError(decide.error) : t('chat.decisionFailed', { option: m.options.find(o => o.id === attempted)?.label })}
             </span>
             <Button size="touch" variant="ghost" onClick={() => choose(attempted)}>
               <RotateCw data-icon="inline-start" aria-hidden />
-              {t('chat.retrySendFull')}
+              {attempted === 'skip' ? '重新跳过' : t('chat.retrySendFull')}
             </Button>
           </div>
         )}

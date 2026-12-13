@@ -31,6 +31,11 @@ func insertDecision(tx *sql.Tx, d *model.Decision, key string) error {
 		return err
 	}
 	d.ID, d.State = id, "open"
+	if key == "task:"+d.TaskID {
+		if err := addSkipOption(tx, d); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.Exec("INSERT INTO decisions(id,project_id,task_id,question,options,state,created,kind,report_key) VALUES(?,?,?,?,?,'open',?,?,?)", id, d.ProjectID, d.TaskID, d.Question, encodeJSON(d.Options), d.CreatedAt, d.Kind, key); err != nil {
 		return err
 	}
