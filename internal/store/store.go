@@ -173,7 +173,7 @@ func Open(path string) (*Store, error) {
 	}
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("database schema probe failed: cannot open database: %w", err)
 	}
 	db.SetMaxOpenConns(1)
 	s := &Store{db: db, Now: time.Now, OnChange: func(...string) {}}
@@ -193,15 +193,45 @@ func (s *Store) Close() error { return s.db.Close() }
 func (s *Store) migrate() error {
 	var v int
 	if err := s.db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
-		return err
+		return fmt.Errorf("database schema probe failed: cannot read user_version: %w", err)
+	}
+	if v < 0 {
+		return fmt.Errorf("invalid database schema version %d", v)
 	}
 	if v > len(migrations) {
 		return fmt.Errorf("database schema version %d is newer than this binary supports (%d); upgrade the binary", v, len(migrations))
+	}
+	// Detect drift before pending migrations can fail on a missing dependency.
+	if v > 0 && v < len(migrations) {
+		if err := checkSchema(s.db, v); err != nil {
+			return err
+		}
+	}
+	// T-172 also shipped as v37. Its databases may still have the early
+	// v36 layout. Check only the schema here, without replaying message edits.
+	if v == 37 {
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		if err := repairV37Schema(tx); err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
 	}
 	for ; v < len(migrations); v++ {
 		tx, err := s.db.Begin()
 		if err != nil {
 			return err
+		}
+		if v+1 == 37 {
+			if err := repairV37Schema(tx); err != nil {
+				tx.Rollback()
+				return fmt.Errorf("repair v37 schema: %w", err)
+			}
 		}
 		if _, err := tx.Exec(migrations[v]); err != nil {
 			tx.Rollback()
@@ -227,7 +257,7 @@ func (s *Store) migrate() error {
 			return err
 		}
 	}
-	return nil
+	return checkSchema(s.db, v)
 }
 
 func (s *Store) now() int64 { return s.Now().UnixMilli() }
@@ -243,6 +273,15 @@ func (s *Store) write(topics []string, fn func(tx *sql.Tx) error) error {
 	defer tx.Rollback()
 	if err := fn(tx); err != nil {
 		return err
+	}
+	if contains(topics, TopicTasks) || contains(topics, TopicBots) {
+		posted, err := checkDependencyChanges(tx, s.now())
+		if err != nil {
+			return err
+		}
+		if posted && !contains(topics, TopicMessages) {
+			topics = append(topics, TopicMessages)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return err

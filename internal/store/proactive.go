@@ -171,7 +171,19 @@ func (s *Store) reportProjectQueueProgress(projectID string) error {
 		// A project-wide stall shares the lead task's group message.
 		now := s.now()
 		shared := false
-		for _, n := range s.waitReasonsTx(tx, projectID).notices {
+		// Also pick up existing queues on the first patrol after migration.
+		if _, err := checkDependencyChanges(tx, now); err != nil {
+			return err
+		}
+		snapshot := s.waitReasonsTx(tx, projectID)
+		covered, err := snapshot.graph.announced(tx, projectID)
+		if err != nil {
+			return err
+		}
+		for _, n := range snapshot.notices {
+			if covered[n.line.TaskID] {
+				continue
+			}
 			if n.line.TaskID == stuck.taskID {
 				shared = true
 				if strings.HasPrefix(stuck.key, "dep:") {
@@ -191,8 +203,11 @@ func (s *Store) reportProjectQueueProgress(projectID string) error {
 				return err
 			}
 		}
+		if covered[stuck.taskID] {
+			return nil
+		}
 		var oldKey string
-		err := tx.QueryRow("SELECT queue_stuck_key FROM pm_state WHERE project_id=?", projectID).Scan(&oldKey)
+		err = tx.QueryRow("SELECT queue_stuck_key FROM pm_state WHERE project_id=?", projectID).Scan(&oldKey)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
