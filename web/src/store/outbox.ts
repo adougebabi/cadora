@@ -11,6 +11,7 @@ export interface OutboxEntry {
   /** Already-uploaded image objects the message refers to. */
   images?: ChatImage[]
   at: number
+  taskId?: string
   status: LocalSendStatus
   error?: string
   /** Server error code of the last failure (IMAGES_UNSUPPORTED keeps text and images for "send text only"). */
@@ -33,6 +34,7 @@ export function nextLocalId(): string {
 interface OutboxState {
   byConv: Record<string, OutboxEntry[]>
   add: (entry: OutboxEntry) => void
+  accept: (conversationId: string, localId: string) => void
   markSending: (conversationId: string, localId: string, baseServerIds: ReadonlySet<string>) => void
   markFailed: (conversationId: string, localId: string, error?: string, errorCode?: string) => void
   dropImages: (conversationId: string, localId: string) => void
@@ -48,6 +50,12 @@ export const useOutbox = create<OutboxState>((set) => ({
         [entry.conversationId]: [...(s.byConv[entry.conversationId] ?? []), entry],
       },
     })),
+  accept: (conversationId, localId) =>
+    set((s) => {
+      const list = s.byConv[conversationId]
+      if (!list) return s
+      return { byConv: { ...s.byConv, [conversationId]: list.map(m => m.id === localId ? { ...m, status: 'accepted' } : m) } }
+    }),
   markSending: (conversationId, localId, baseServerIds) =>
     set((s) => {
       const list = s.byConv[conversationId]
@@ -103,14 +111,14 @@ export function mergeMessages(serverMessages: Message[], outbox?: OutboxEntry[])
   const extra: TextMessage[] = []
 
   for (const entry of outbox) {
-    if (entry.status === 'sending') {
+    if (entry.status !== 'failed') {
       const match = serverMessages.find(
-        (m): m is TextMessage =>
-          m.kind === 'text' &&
+        (m) =>
+          (m.kind === 'text' || (entry.taskId && m.kind === 'event')) &&
           m.author === 'user' &&
           m.text === entry.text &&
-          (m.to ?? '') === (entry.to ?? '') &&
-          sameImages(m.images, entry.images) &&
+          (!entry.taskId || (m.taskId === entry.taskId && (entry.baseServerIds.size > 0 || m.at >= entry.at))) &&
+          (m.kind !== 'text' || ((m.to ?? '') === (entry.to ?? '') && sameImages(m.images, entry.images))) &&
           !entry.baseServerIds.has(m.id) &&
           !claimedServerIds.has(m.id),
       )
@@ -128,8 +136,11 @@ export function mergeMessages(serverMessages: Message[], outbox?: OutboxEntry[])
       text: entry.text,
       to: entry.to,
       ...(entry.images?.length ? { images: entry.images } : {}),
+      taskId: entry.taskId,
       localStatus: entry.status,
-      localError: entry.error,
+      ...(entry.taskId && entry.error && /[\r\n]|.{49}/.test(entry.error)
+        ? { detail: entry.error, localError: '请展开详情查看原因' }
+        : { localError: entry.error }),
       localErrorCode: entry.errorCode,
     })
   }
@@ -224,7 +235,7 @@ export function retryOptimistic(
   opts?: { textOnly?: boolean },
 ): Promise<void> | undefined {
   let entry = useOutbox.getState().byConv[conversationId]?.find((m) => m.id === localId)
-  if (!entry || entry.status !== 'failed') return undefined
+  if (!entry || entry.taskId || entry.status !== 'failed') return undefined
   if (opts?.textOnly) {
     if (!entry.text.trim()) return undefined
     useOutbox.getState().dropImages(conversationId, localId)

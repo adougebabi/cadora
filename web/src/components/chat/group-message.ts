@@ -1,7 +1,7 @@
 import type { EventMessage, Message, TextMessage } from '@/lib/types'
 
 export function messageTasks(m: Message) {
-  if (m.kind === 'dispatch_batch') return m.items.map(item => item.taskId)
+  if (m.kind === 'dispatch_batch') return Array.isArray(m.items) ? m.items.map(item => item?.taskId) : []
   return 'taskId' in m && m.taskId ? [m.taskId] : []
 }
 
@@ -10,7 +10,7 @@ export function eventBubble(event: EventMessage): TextMessage {
   const { id, conversationId, author, at, detail, handoff, taskId, text } = event
   const summary = handoff ? [taskId, handoff].filter(Boolean).join(' ')
     : text.replace(/^(T-\d+) 开始验收[：:]\s*/, '$1 开发提交 → 自动化验收: ')
-  return { id, conversationId, author, at, detail, kind: 'text', text: summary }
+  return { id, conversationId, author, at, detail, kind: 'text', text: summary, taskId: author === 'user' ? taskId : undefined }
 }
 
 // Start events from the server contain only text. Keep the first start next to
@@ -25,7 +25,7 @@ export function groupDispatches(messages: Message[]) {
     if (day !== localDay) pending.clear()
     day = localDay
     if (m.kind === 'dispatch') pending.set(m.taskId, m.id)
-    if (m.kind === 'event' && !m.handoff) {
+    if (m.kind === 'event' && !m.handoff && typeof m.text === 'string') {
       const match = m.text.match(/^(T-\d+) 开始开发[：:]\s*(.+?)[（(](.+? @ .+?)[）)](.*)$/)
       if (match) {
         const [, taskId, bot, runtime, suffix] = match

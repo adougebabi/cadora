@@ -5,6 +5,7 @@ import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import {
   AlertTriangle,
+  ChevronRight,
   ArrowUpDown,
   Check,
   ChevronDown,
@@ -38,13 +39,18 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Pill, TaskStateBadge, TimeAgo } from '@/components/common'
 import { distinctLabels, labelKey } from '@/lib/labels'
 import { getTaskPushInfo } from '@/lib/push-status'
+import { ParentTaskLink } from './parent-link'
 import { CardLabels } from './labels'
 import { checkTone } from '@/lib/status'
 import {
   BOARD_LANES,
+  blockedReason,
+  isBlockedSubtask,
+  needsIntervention,
   computeDropSlotIndex,
   computeMovePayload,
   laneOf,
+  isQueued,
   laneTasks,
   normalizePriority,
   normalizeSize,
@@ -208,7 +214,7 @@ function ParentLevels({ summary }: { summary: ParentSummary }) {
 }
 
 export function TaskQueue({ tasks, pid, label }: { tasks: Task[]; pid: string; label?: string }) {
-  const ready = tasks.filter(task => task.queueRank && !task.queueWait).sort((a, b) => a.queueRank! - b.queueRank!)
+  const ready = tasks.filter(isQueued).sort((a, b) => a.queueRank! - b.queueRank!)
   const waiting = tasks.filter(task => task.queueWait)
   return (
     <div className="mx-auto grid max-w-2xl gap-5 px-3 py-4 sm:px-5">
@@ -230,18 +236,49 @@ export function TaskQueue({ tasks, pid, label }: { tasks: Task[]; pid: string; l
   )
 }
 
-export function TaskRow({ task, bot, subtasks, className }: { task: Task; bot?: Bot; subtasks?: Task[]; className?: string }) {
+function BlockedSubtasks({ subtasks, bots, className }: { subtasks: Task[]; bots: Bot[]; className?: string }) {
+  const { t } = useTranslation()
+  const blocked = subtasks.filter(isBlockedSubtask)
+  if (!blocked.length) return null
+  return (
+    <div data-blocked-subtasks className={cn('min-w-0 text-[13px] font-medium text-warning tabular-nums', className)}>
+      {blocked.map((task, index) => {
+        const bot = bots.find(b => b.id === task.botId)
+        return (
+          <Link
+            key={task.id}
+            to="/p/$pid/task/$tid"
+            params={{ pid: task.projectId, tid: task.id }}
+            className="block rounded-lg outline-none hover:bg-warning/10 focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {index === 0 && (
+              <span className="flex items-center gap-1.5">
+                <AlertTriangle className="size-4" aria-hidden />
+                {t('subtask.blocked', { count: blocked.length })}
+              </span>
+            )}
+            <span className="flex min-h-11 items-center gap-2 px-1.5 py-1">
+              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                {task.id} {bot ? botLabel(bot) : task.botId || t('subtask.unassigned')} · {blockedReason(task) || t(`taskState.${task.state}`)}
+              </span>
+              <ChevronRight className="size-4 shrink-0" aria-hidden />
+            </span>
+          </Link>
+        )
+      })}
+    </div>
+  )
+}
+
+export function TaskRow({ task, bot, bots = [], subtasks, className }: { task: Task; bot?: Bot; bots?: Bot[]; subtasks?: Task[]; className?: string }) {
   const { t } = useTranslation()
   const summary = parentSummary(task, subtasks)
   const push = getTaskPushInfo(task)
-  return (
+  const detailLink = (
     <Link
       to="/p/$pid/task/$tid"
       params={{ pid: task.projectId, tid: task.id }}
-      className={cn(
-        'task-card block rounded-xl border bg-card p-3 transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent',
-        className,
-      )}
+      className="block rounded-2xl px-4 pt-3.5 pb-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent"
     >
       <div className="flex items-center gap-2">
         <span className="font-mono text-xs text-muted-foreground tabular-nums">{task.id}</span>
@@ -284,8 +321,15 @@ export function TaskRow({ task, bot, subtasks, className }: { task: Task; bot?: 
           <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{queueText(task)}</span>
         </p>
       )}
-      {subtasks && subtasks.length > 0 && <SubtaskProgressLine subtasks={subtasks} className="mt-2" />}
     </Link>
+  )
+  return (
+    <div className={cn('task-card rounded-2xl border bg-card transition-colors', className)}>
+      {subtasks && <BlockedSubtasks subtasks={subtasks} bots={bots} className="px-4 pt-3" />}
+      {detailLink}
+      {task.parentId && <div className="px-1.5 pb-1.5"><ParentTaskLink task={task} /></div>}
+      {subtasks && subtasks.length > 0 && <div className="px-4 pb-3"><SubtaskFold parent={task} subtasks={subtasks} /></div>}
+    </div>
   )
 }
 
@@ -311,7 +355,7 @@ export function SubtaskProgressLine({ subtasks, className }: { subtasks: readonl
         {t('subtask.progress', { done: p.done, total: p.total })}
       </span>
       {allDone && <span className="min-w-0 truncate font-medium">{t('subtask.allDone')}</span>}
-      <span aria-hidden className="h-1 w-12 shrink-0 overflow-hidden rounded-full bg-muted">
+      <span aria-hidden className="h-1 w-12 shrink-0 overflow-hidden rounded-full bg-muted-foreground/30">
         <span
           className={cn('block h-full rounded-full', allDone ? 'bg-success' : 'bg-primary')}
           style={{ width: `${p.total ? (p.done / p.total) * 100 : 0}%` }}
@@ -328,10 +372,18 @@ export function SubtaskProgressLine({ subtasks, className }: { subtasks: readonl
  */
 function SubtaskFold({ parent, subtasks }: { parent: Task; subtasks: Task[] }) {
   const { t } = useTranslation()
-  const [open, setOpen] = useState(false)
+  const storageKey = `cadora.subtasks:${parent.projectId}:${parent.id}`
+  const [open, setOpen] = useState(() => {
+    try { return sessionStorage.getItem(storageKey) === 'open' } catch { return false }
+  })
+  function toggle() {
+    setOpen(!open)
+    try {
+      if (open) sessionStorage.removeItem(storageKey)
+      else sessionStorage.setItem(storageKey, 'open')
+    } catch { /* Keep the disclosure usable when storage is disabled. */ }
+  }
   const listId = `subtasks-${parent.id}`
-  const active = subtasks.filter(sub => !sub.queueWait)
-  const waiting = subtasks.filter(sub => sub.queueWait)
   return (
     <div className="-mx-1.5 grid gap-0.5">
       <button
@@ -339,7 +391,7 @@ function SubtaskFold({ parent, subtasks }: { parent: Task; subtasks: Task[] }) {
         data-subtask-toggle
         aria-expanded={open}
         aria-controls={listId}
-        onClick={() => setOpen((v) => !v)}
+        onClick={toggle}
         className="board-btn flex w-full cursor-pointer items-center justify-between gap-2 rounded-[calc(var(--radius)-6px)] px-1.5 text-start select-none outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
       >
         <SubtaskProgressLine subtasks={subtasks} />
@@ -351,25 +403,29 @@ function SubtaskFold({ parent, subtasks }: { parent: Task; subtasks: Task[] }) {
       <div className="board-fold" data-open={open ? 'true' : 'false'}>
         <div inert={!open}>
           <ul id={listId} data-subtask-list={parent.id} aria-label={t('subtask.listAria', { id: parent.id })} className="grid gap-2 pt-1.5 lg:gap-0.5 lg:pt-0.5">
-            {[...active, ...waiting].map((sub) => (
-              <li key={sub.id} data-subtask-id={sub.id} className="min-w-0">
-                {sub === waiting[0] && <h5 className="px-1.5 pt-2 text-xs font-medium">等待中 ({waiting.length})</h5>}
-                <Link
-                  to="/p/$pid/task/$tid"
-                  params={{ pid: sub.projectId, tid: sub.id }}
-                  title={sub.title}
-                  className="board-btn flex w-full min-w-0 items-center gap-2 rounded-[calc(var(--radius)-6px)] px-1.5 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                >
-                  <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{sub.id}</span>
-                  <span className={cn('min-w-0 flex-1 truncate text-[13px]', sub.state === 'done' || sub.state === 'canceled' ? 'text-muted-foreground' : 'text-foreground')}>
-                    <span className="block truncate">{sub.title}</span>
-                    {queueText(sub) && <span className="block whitespace-normal text-xs text-muted-foreground tabular-nums [overflow-wrap:anywhere]">{queueText(sub)}</span>}
-                  </span>
-                  <TaskStateBadge state={sub.state} className="shrink-0" />
-                </Link>
-                {sub.quotaTarget && <ResetButton {...sub.quotaTarget} />}
-              </li>
-            ))}
+            {subtasks.map(sub => {
+              const blocked = isBlockedSubtask(sub)
+              const reason = blocked ? blockedReason(sub) || t(`taskState.${sub.state}`) : queueText(sub)
+              return (
+                <li key={sub.id} data-subtask-id={sub.id} className={cn('min-w-0', blocked && 'rounded-lg bg-warning/10')}>
+                  <Link
+                    to="/p/$pid/task/$tid"
+                    params={{ pid: sub.projectId, tid: sub.id }}
+                    title={sub.title}
+                    className="board-btn flex w-full min-w-0 items-center gap-2 rounded-[calc(var(--radius)-6px)] px-1.5 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  >
+                    <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{sub.id}</span>
+                    <span className={cn('min-w-0 flex-1 truncate text-[13px]', sub.state === 'done' || sub.state === 'canceled' ? 'text-muted-foreground' : 'text-foreground')}>
+                      <span className="block truncate">{sub.title}</span>
+                      {reason && <span className={cn('block whitespace-normal text-xs tabular-nums [overflow-wrap:anywhere]', blocked ? 'font-medium text-warning' : 'text-muted-foreground')}>{reason}</span>}
+                    </span>
+                    <TaskStateBadge state={sub.state} className="shrink-0" />
+                  </Link>
+                  <ParentTaskLink task={sub} />
+                  {sub.quotaTarget && <ResetButton {...sub.quotaTarget} />}
+                </li>
+              )
+            })}
           </ul>
         </div>
       </div>
@@ -379,7 +435,7 @@ function SubtaskFold({ parent, subtasks }: { parent: Task; subtasks: Task[] }) {
 
 const filters = [
   { label: '全部', matches: (task: Task) => task.state !== 'done', icon: null, tone: '' },
-  { label: '需人工介入', matches: (task: Task) => ['parked', 'paused', 'awaiting_approval'].includes(task.state), icon: AlertTriangle, tone: 'text-warning' },
+  { label: '需人工介入', matches: needsIntervention, icon: AlertTriangle, tone: 'text-warning' },
   { label: '运行中', matches: (task: Task) => laneOf(task) === 'doing', icon: Zap, tone: 'text-info' },
   { label: '已合并', matches: (task: Task) => task.state === 'done', icon: Check, tone: 'text-success' },
 ]
@@ -1370,6 +1426,7 @@ export function TaskBoard({
                           key={task.id}
                           task={task}
                           bot={botOf(task.botId)}
+                          bots={bots}
                           subtasks={subtasks.get(task.id)}
                           laneKey={lane.key}
                           sortable={task.kind !== 'parent' && lane.sortable && items.length > 1 && !filter && !query}
@@ -1392,7 +1449,7 @@ export function TaskBoard({
               {waiting.length > 0 && <section aria-label="等待中" className="grid gap-2">
                 <h4 className="px-1 text-sm font-medium">等待中 ({waiting.length})</h4>
                 {waiting.map(task => <div key={task.id} data-task-id={task.id} className="min-w-0">
-                  <TaskRow task={task} bot={botOf(task.botId)} />
+                  <TaskRow task={task} bot={botOf(task.botId)} bots={bots} subtasks={subtasks.get(task.id)} />
                   {task.quotaTarget && <ResetButton {...task.quotaTarget} />}
                 </div>)}
               </section>}
@@ -1425,6 +1482,7 @@ export function TaskBoard({
 function BoardCard({
   task,
   bot,
+  bots,
   subtasks,
   laneKey,
   sortable,
@@ -1436,6 +1494,7 @@ function BoardCard({
 }: {
   task: Task
   bot?: Bot
+  bots: Bot[]
   subtasks?: Task[]
   laneKey: BoardLaneKey
   sortable: boolean
@@ -1468,12 +1527,13 @@ function BoardCard({
       }}
       data-sortable={sortable ? 'true' : 'false'}
       className={cn(
-        'task-card relative isolate grid min-w-0 cursor-pointer grid-cols-1 gap-2 rounded-md border bg-card p-2.5 transition-colors',
+        'task-card relative isolate grid min-w-0 cursor-pointer grid-cols-1 gap-2 rounded-2xl border bg-card px-4 pt-3.5 pb-3 transition-colors',
         blocked && 'border-warning/80 bg-warning/10',
         run && 'border-info/80 bg-info/10',
         isMoving && 'board-moving',
       )}
     >
+      {subtasks && <BlockedSubtasks subtasks={subtasks} bots={bots} />}
       <div className={cn('relative flex min-h-5 items-center gap-1', sortable && 'pe-11')}>
         {run && <Pill tone="info" className="h-auto min-w-0 shrink px-1.5 py-0.5">
           <Zap className="size-3.5 shrink-0" /><span className="truncate">{bot?.name}</span><span className="shrink-0">运行中 ({run.attempt}/{run.total})</span>
@@ -1500,7 +1560,7 @@ function BoardCard({
       </div>
 
       <div className={cn('flex min-w-0 items-start gap-1.5', sortable && (task.labels?.length ? 'pe-7' : 'pe-10'))}>
-        <h4 className="min-w-0 flex-1 text-sm leading-[1.4] font-semibold text-balance [overflow-wrap:anywhere]">
+        <h4 className="min-w-0 flex-1 text-[15px] leading-[1.4] font-semibold text-balance [overflow-wrap:anywhere]">
           <Link
             to="/p/$pid/task/$tid"
             ref={taskLink}
@@ -1548,6 +1608,7 @@ function BoardCard({
         </p>
       )}
 
+      <ParentTaskLink task={task} />
       {task.quotaTarget && <ResetButton {...task.quotaTarget} />}
       {subtasks && subtasks.length > 0 && <SubtaskFold parent={task} subtasks={subtasks} />}
 

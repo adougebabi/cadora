@@ -74,7 +74,25 @@ export function doneTasks(tasks: readonly Task[]): Task[] {
   return laneTasks(tasks, 'done')
 }
 
-/** Sub-tasks by parent id, each list in queue order (finished ones last, by id). */
+// Design prerequisites are also in deps. Among runnable siblings keep manual queue order.
+function executionOrder(tasks: Task[]) {
+  const pending = new Map(tasks.sort(sortByQueue).map(task => [task.id, task]))
+  const ordered: Task[] = []
+  while (pending.size) {
+    let next: Task | undefined
+    for (const task of pending.values()) {
+      if (task.deps?.some(id => pending.has(id))) continue
+      next = task
+      break
+    }
+    // A cycle must not hide the remaining rows.
+    if (!next) return [...ordered, ...pending.values()]
+    ordered.push(next)
+    pending.delete(next.id)
+  }
+  return ordered
+}
+
 export function subtasksByParent(tasks: readonly Task[]): Map<string, Task[]> {
   const out = new Map<string, Task[]>()
   for (const t of tasks) {
@@ -83,7 +101,7 @@ export function subtasksByParent(tasks: readonly Task[]): Map<string, Task[]> {
     if (list) list.push(t)
     else out.set(t.parentId, [t])
   }
-  for (const list of out.values()) list.sort(sortByQueue)
+  for (const [id, list] of out) out.set(id, executionOrder(list))
   return out
 }
 
@@ -105,14 +123,28 @@ export function parentComplete(progress: SubtaskProgress, childCount: number) {
   return progress.allDone && progress.total === childCount
 }
 
-export function summarizeSubtasks(subtasks: readonly Pick<Task, 'state' | 'priority' | 'size'>[]) {
+export function needsIntervention(task: Pick<Task, 'state'>) {
+  return ['parked', 'paused', 'awaiting_approval'].includes(task.state)
+}
+
+type SubtaskStatus = Pick<Task, 'state' | 'queueWait' | 'parkedReason' | 'waiting'>
+
+export function isBlockedSubtask(task: SubtaskStatus) {
+  return isOpenTask(task) && (needsIntervention(task) || task.queueWait === 'quota' || !!task.parkedReason)
+}
+
+export function blockedReason(task: SubtaskStatus) {
+  return (task.waiting || task.parkedReason || '').split('\n', 1)[0]
+}
+
+export function summarizeSubtasks(subtasks: readonly (SubtaskStatus & Pick<Task, 'priority' | 'size'>)[]) {
   const counts = { small: 0, medium: 0, large: 0 }
   const priorities = new Set<TaskPriority>()
   let blocked = false
   for (const child of subtasks) {
     counts[normalizeSize(child.size)]++
     priorities.add(normalizePriority(child.priority))
-    if (child.state === 'parked' || child.state === 'paused') blocked = true
+    if (isBlockedSubtask(child)) blocked = true
   }
   const highest = (['high', 'medium', 'low'] as const).find(level => priorities.has(level))
   const complete = parentComplete(subtaskProgress(subtasks), subtasks.length)
@@ -124,16 +156,6 @@ export type ParentSummary = ReturnType<typeof summarizeSubtasks>
 
 export function parentSummary(task: Task, subtasks: readonly Task[] = []) {
   return task.kind === 'parent' || subtasks.length ? summarizeSubtasks(subtasks) : undefined
-}
-
-/** Which board group a task's state falls in, for grouping sub-tasks in the parent's detail. */
-export type SubtaskGroup = BoardLaneKey | 'done' | 'canceled'
-
-export const SUBTASK_GROUPS: readonly SubtaskGroup[] = ['doing', 'merge', 'design', 'todo', 'done', 'canceled']
-
-export function subtaskGroup(state: TaskState): SubtaskGroup {
-  if (state === 'done' || state === 'canceled') return state
-  return laneOf({ state }) ?? 'todo'
 }
 
 export function normalizePriority(priority?: TaskPriority): TaskPriority {
@@ -217,7 +239,11 @@ export function mergeQueuePositions(tasks: readonly Task[], queue: readonly Queu
   })
 }
 
+export function isQueued(task: Task) {
+  return (task.queueRank ?? 0) > 0 && !task.queueWait
+}
+
 export const projectActivity = (tasks: Task[]) => ({
   running: laneTasks(tasks, 'doing').length,
-  queued: tasks.filter(t => t.queueRank).length,
+  queued: tasks.filter(isQueued).length,
 })

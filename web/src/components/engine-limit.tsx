@@ -5,7 +5,7 @@ import { useResetQuota } from '@/lib/queries'
 import { History, TriangleAlert } from 'lucide-react'
 import type { Space } from '@/lib/types'
 
-const restored = '已使用重置卡，额度恢复，可用到下次用完'
+const restored = '已取消额度限制'
 
 export function ResetButton({ spaceId, name, cancelId }: { spaceId: string; name: string; cancelId?: number }) {
   const action = useResetQuota()
@@ -42,16 +42,16 @@ export function EngineLimit({ engine, spaceId, spaceName }: { spaceId: string; s
     <div role="status" className="flex items-start gap-2 rounded-md bg-muted px-3 py-2.5">
       <dt className="shrink-0">
         {limited ? <TriangleAlert className="size-4 text-warning" aria-hidden /> : <History className="size-4" aria-hidden />}
-        <span className="sr-only">{limited ? '引擎暂停' : '重置记录'}</span>
+        <span className="sr-only">{limited ? '引擎暂停' : '额度限制解除记录'}</span>
       </dt>
       <dd className="min-w-0 flex-1 space-y-2 tabular-nums [overflow-wrap:anywhere]">
         <p>{spaceName && spaceName + ' · '}{name} · {limited
           ? <>{limitReason || '暂停原因未记录'}，{!time ? '等待重新检测' : limitReset ? `预计 ${time} 重置后重试` : `${time} 后重试`}</>
-          : engine.resetActive && engine.state === 'ok' ? restored : '重置记录'}</p>
+          : engine.resetActive && engine.state === 'ok' ? restored : '额度限制解除记录'}</p>
         {!!recent && <div className="max-h-32 space-y-1 overflow-y-auto">
           {engine.resets?.map(r => (
             <p key={r.id} className="text-xs text-muted-foreground">
-              {r.user} 于 {new Date(r.at).toLocaleString('zh-CN')} 使用重置卡
+              {r.user} 于 {new Date(r.at).toLocaleString('zh-CN')} 已手动取消额度限制
               {r.canceledBy && <>，{r.canceledBy} 于 {new Date(r.canceledAt!).toLocaleString('zh-CN')} 取消这次解除</>}
             </p>
           ))}

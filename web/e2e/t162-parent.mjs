@@ -11,7 +11,9 @@ const parent = tasks.find(task => task.id === 'T-28')
 Object.assign(parent, { kind: 'parent', state: 'triage', priority: 'medium', size: 'medium' })
 tasks.push(
   { ...parent, id: 'T-101', title: '图片上传', summary: '', labels: [], queuePos: 2 },
-  { ...parent, id: 'T-102', kind: 'dev', parentId: 'T-101', title: '上传进度', state: 'parked' },
+  { ...parent, id: 'T-102', kind: 'dev', parentId: 'T-101', title: '上传进度', state: 'ready', botId: 'cc-dev-1', queueWait: 'quota', waiting: 'Codex 额度不足', deps: ['T-104'] },
+  { ...parent, id: 'T-103', kind: 'design', parentId: 'T-101', title: '上传交互', state: 'done', queuePos: 0 },
+  { ...parent, id: 'T-104', kind: 'dev', parentId: 'T-101', title: '上传接口', state: 'parked', botId: 'cc-dev-2', parkedReason: '执行失败，等你决定', deps: ['T-103'] },
 )
 const responses = {
   '/me': { user: 'Alex', csrf: '' },
@@ -54,7 +56,10 @@ for (const width of [375, 768]) {
       return route.fulfill({ path: join(dist, pathname === '/' ? 'index.html' : pathname) })
     })
     const capture = async name => {
-      if (out) await page.screenshot({ path: join(out, name + '-' + width + '.png') })
+      if (out && process.env.CADORA_SINGLE_PROCESS) {
+        await page.emulateMedia({ media: 'screen' })
+        await page.pdf({ width: width + 'px', height: '1350px', printBackground: true, pageRanges: '1', path: join(out, name + '-' + width + '.pdf') })
+      } else if (out) await page.screenshot({ path: join(out, name + '-' + width + '.png') })
     }
     // C1, C4 (U-15, C-12) 当父卡片折叠时，应显示完整统计和汇总状态。
     await page.goto(origin + '/#/p/cc/group?tab=board')
@@ -98,7 +103,52 @@ for (const width of [375, 768]) {
     await expect(page.locator('[data-tag="priority"]')).toHaveText('中优先级')
     await expect(page.locator('[data-tag="difficulty"]')).toHaveText('低难度')
     await capture('detail')
-    console.log(width, 'C1–C4 passed')
+    // T-163 C1–C5 (C-19, U-34, U-39) 当父卡折叠时，应可直接打开每个卡住的子任务。
+    const click = async locator => {
+      if (!process.env.CADORA_SINGLE_PROCESS) return locator.click()
+      // Single-process Chromium may not produce animation frames for Playwright's stability check.
+      await locator.evaluate(el => {
+        el.scrollIntoView({ block: 'center', behavior: 'instant' })
+        const box = el.getBoundingClientRect()
+        const target = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+        if (!el.contains(target)) throw new Error('Click target is obscured')
+        target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }))
+      })
+    }
+    const board = origin + '/#/p/cc/group?tab=board'
+    await page.goto(board)
+    await expect(card).toBeVisible()
+    await expect(card.locator('[data-blocked-subtasks]')).toHaveCount(0)
+    const blocked = page.locator('li[data-task-id="T-101"]')
+    const notice = blocked.locator('[data-blocked-subtasks]')
+    await expect(notice).toContainText('2 个子任务卡住')
+    await blocked.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+    await capture('blocked')
+    for (const [id, bot, reason] of [['T-102', '码头', 'Codex 额度不足'], ['T-104', '小克', '执行失败，等你决定']]) {
+      const link = notice.getByRole('link').filter({ hasText: id })
+      await expect(link).toContainText(bot)
+      await expect(link).toContainText(reason)
+      await click(link)
+      await expect(page.locator('[data-parent-link]')).toContainText('T-101')
+      expect(page.url()).toContain('/task/' + id)
+      await page.goto(board)
+    }
+    await click(blocked.locator('[data-subtask-toggle]'))
+    const checkRows = async container => {
+      const rows = container.locator('[data-subtask-id]')
+      await expect(rows).toHaveCount(3)
+      expect(await rows.evaluateAll(els => els.map(el => el.dataset.subtaskId))).toEqual(['T-103', 'T-104', 'T-102'])
+      await expect(rows.nth(0)).toContainText('已完成')
+      await expect(rows.nth(1).locator('.text-warning')).toContainText('执行失败，等你决定')
+      await expect(rows.nth(2).locator('.text-warning')).toContainText('Codex 额度不足')
+      expect(await container.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    }
+    await checkRows(blocked)
+    await page.goto(origin + '/#/p/cc/task/T-101')
+    await checkRows(section)
+    await section.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+    await capture('order')
+    console.log(width, 'T-162 C1–C4, T-163 C1–C5 passed')
   } finally {
     await browser.close()
   }

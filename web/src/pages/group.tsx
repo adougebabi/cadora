@@ -134,7 +134,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: 'chat' | 'board' | '
                     const matches = groupDispatches(list).filter(m => {
                       if (current && !messageTasks(m).includes(current.id)) return false
                       if (!term) return true
-                      const fields = m.kind === 'dispatch_batch' ? m.items.flatMap(item => Object.values(item)) : Object.values(m)
+                      const fields = m.kind === 'dispatch_batch' && Array.isArray(m.items) ? m.items.flatMap(item => Object.values(item ?? {})) : Object.values(m)
                       return fields.join(' ').toLowerCase().includes(term)
                     })
                     return matches.length ? <MessageList key={current?.id} autoScroll jumpOffset="bottom-2" messages={matches} tasks={tasks.data} projectId={pid} onTaskClick={goTask} /> : <EmptyState title="没有匹配的消息" detail="试试其他任务或关键词" />

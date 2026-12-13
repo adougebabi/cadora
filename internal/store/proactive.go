@@ -18,10 +18,7 @@ import (
 //     or recovers from being stuck, PM proactively posts a short first-person update stating where it
 //     is stuck and what happens next, deduplicated by fingerprint in pm_state.
 
-var (
-	clockTimeRE = regexp.MustCompile(`\b\d{2}:\d{2}\b`)
-	depTaskIDRE = regexp.MustCompile(`\bT-\d+\b`)
-)
+var depTaskIDRE = regexp.MustCompile(`\bT-\d+\b`)
 
 // postPMProactive posts a single proactive first-person PM progress update to both the project group
 // chat and PM chat. insertMessage automatically runs formatPMBody to enforce C3/C4.
@@ -29,13 +26,11 @@ func postPMProactive(tx *sql.Tx, now int64, projectID, text, detail, taskID stri
 	if err := say(tx, now, projectID, "pm", chatLine{Text: text, Detail: detail, TaskID: taskID}); err != nil {
 		return err
 	}
-	body := map[string]any{"text": strings.TrimSpace(text)}
-	if d := strings.TrimSpace(detail); d != "" {
-		body["detail"] = d
-	}
-	if taskID != "" {
-		body["taskId"] = taskID
-	}
+	return mirrorPM(tx, now, projectID, chatLine{Text: text, Detail: detail, TaskID: taskID})
+}
+
+func mirrorPM(tx *sql.Tx, now int64, projectID string, line chatLine) error {
+	body := line.body(tx, projectID)
 	_, err := insertMessage(tx, now, "pm:"+projectID, "pm", "text", body)
 	return err
 }
@@ -172,6 +167,30 @@ func (s *Store) reportProjectQueueProgress(projectID string) error {
 	}
 	stuck, healthyRunning, readyQueued := s.inspectQueueProgress(projectID, st)
 	return s.write([]string{TopicMessages, TopicInbox}, func(tx *sql.Tx) error {
+		// Report individual waits even when another task is making progress.
+		// A project-wide stall shares the lead task's group message.
+		now := s.now()
+		shared := false
+		for _, n := range s.waitReasonsTx(tx, projectID).notices {
+			if n.line.TaskID == stuck.taskID {
+				shared = true
+				if strings.HasPrefix(stuck.key, "dep:") {
+					n.line.Text = stuck.text
+				} else {
+					if strings.HasPrefix(n.cause, "limit:") {
+						stuck.key += ":" + n.cause
+						if len(stuck.choices) > 0 {
+							n.line.Text = "我查了引擎记录，" + n.line.Text + "，建议先换个可用引擎"
+						}
+					}
+					stuck.text = n.line.Text
+				}
+				n.line.Detail = stuck.detail
+			}
+			if err := n.post(tx, now, projectID, "pm"); err != nil {
+				return err
+			}
+		}
 		var oldKey string
 		err := tx.QueryRow("SELECT queue_stuck_key FROM pm_state WHERE project_id=?", projectID).Scan(&oldKey)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -180,7 +199,6 @@ func (s *Store) reportProjectQueueProgress(projectID string) error {
 		if stuck.key == oldKey {
 			return nil
 		}
-		now := s.now()
 		if oldKey != "" {
 			if _, err := resolveProblem(tx, projectID, "queue:"+oldKey); err != nil {
 				return err
@@ -192,8 +210,17 @@ func (s *Store) reportProjectQueueProgress(projectID string) error {
 				projectID, stuck.key, stuck.summary, now); err != nil {
 				return err
 			}
+			line := chatLine{Text: stuck.text, Detail: stuck.detail, TaskID: stuck.taskID}
+			if shared {
+				// The wait notice already owns the group message.
+				if err := mirrorPM(tx, now, projectID, line); err != nil || len(stuck.choices) == 0 {
+					return err
+				}
+				d := model.Decision{ProjectID: projectID, TaskID: stuck.taskID, Kind: "pm",
+					Question: stuck.taskID + " 接下来怎么安排？", Options: stuck.choices, CreatedAt: now}
+				return insertDecision(tx, &d, "queue:"+stuck.key)
+			}
 			if len(stuck.choices) > 0 {
-				line := chatLine{Text: stuck.text, Detail: stuck.detail, TaskID: stuck.taskID}
 				return reportProblem(tx, now, projectID, "queue:"+stuck.key, line, "pm", stuck.taskID+" 接下来怎么安排？", stuck.choices)
 			}
 			return postPMProactive(tx, now, projectID, stuck.text, stuck.detail, stuck.taskID)
@@ -328,14 +355,14 @@ func (s *Store) inspectQueueProgress(projectID string, st *ProjectStatus) (stuck
 		}, nil, nil
 
 	case strings.Contains(w, "额度") || strings.Contains(w, "限流") || strings.Contains(w, "本地规则") || strings.Contains(w, "引擎报告"):
-		tm := clockTimeRE.FindString(w)
-		key := "quota:" + quotaFingerprint(w, tm)
+		key := "quota:" + lead.Task
 		var choices []model.Option
-		text := fmt.Sprintf("队列卡住了，%s 开不了工，我查到引擎受限，恢复时间还没确定，建议先换个可用引擎。", lead.Task)
-		if tm != "" {
-			text = fmt.Sprintf("队列卡住了，%s 开不了工，我查了引擎的限流记录，建议等到 %s 自动恢复。", lead.Task, tm)
-		} else {
+		text := fmt.Sprintf("%s 的引擎受限，我等引擎恢复可用后再试。", lead.Task)
+		// A local retry time is not an engine reset estimate.
+		if !strings.HasSuffix(w, "重置后重试") {
+			key += ":unknown"
 			choices = queueChoices("换个可用引擎", "等待额度恢复")
+			text = fmt.Sprintf("%s 开不了工，我查到引擎受限，恢复时间还没确定，建议先换个可用引擎。", lead.Task)
 		}
 		return queueStuck{
 			key:     key,
@@ -368,10 +395,10 @@ func (s *Store) inspectQueueProgress(projectID string, st *ProjectStatus) (stuck
 		var choices []model.Option
 		switch depState {
 		case "parked":
-			text = fmt.Sprintf("%s 还在等 %s，我查到 %s 已经停下，建议先处理上游任务。", lead.Task, depID, depID)
+			text = fmt.Sprintf("%s 卡在依赖上了，我查到 %s 已经停下，建议先处理它再继续。", lead.Task, depID)
 		case "paused":
 			choices = queueChoices("恢复 "+depID, "继续等待")
-			text = fmt.Sprintf("%s 还在等 %s，我查到 %s 暂停了，建议先恢复上游任务。", lead.Task, depID, depID)
+			text = fmt.Sprintf("%s 卡在依赖上了，我查到 %s 暂停了，建议先恢复它再继续。", lead.Task, depID)
 		case "canceled":
 			choices = queueChoices("调整依赖", "先暂停这项任务")
 			text = fmt.Sprintf("%s 开不了工，我查了依赖链，发现前置任务 %s 已经取消，建议先调整依赖。", lead.Task, depID)
@@ -410,6 +437,12 @@ func recoverySentence(healthyRunning, readyQueued []string) (text, leadTask stri
 	return "我确认之前的阻塞已经解除，队列恢复正常了。", ""
 }
 
+// short keeps a brief hotfix summary in the PM sentence and folds longer details.
+func short(s string) bool {
+	s = strings.TrimSpace(s)
+	return s != "" && !strings.Contains(s, "\n") && len([]rune(s)) <= MaxLineRunes
+}
+
 func joinTaskIDs(ids []string) string {
 	if len(ids) <= 3 {
 		return strings.Join(ids, "、")
@@ -442,17 +475,4 @@ func spaceDetailLines(spaces []StatusSpace) string {
 		lines = append(lines, fmt.Sprintf("- %s（%s，%d 槽位）", sp.Name, sp.State, sp.Slots))
 	}
 	return "空间状态：\n" + strings.Join(lines, "\n")
-}
-
-func quotaFingerprint(waiting, resetTime string) string {
-	head := waiting
-	if idx := strings.Index(head, "（"); idx > 0 {
-		head = head[:idx]
-	}
-	if idx := strings.Index(head, "限流"); idx > 0 {
-		head = strings.TrimSpace(head[:idx])
-	} else if idx := strings.Index(head, "额度"); idx > 0 {
-		head = strings.TrimSpace(head[:idx])
-	}
-	return strings.TrimSpace(head) + "@" + resetTime
 }

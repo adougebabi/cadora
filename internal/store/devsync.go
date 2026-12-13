@@ -31,6 +31,8 @@ type TargetWatch struct {
 	ProjectID string `json:"projectId"`
 	Repo      string `json:"repo"`
 	Target    string `json:"target"`
+	WatchMain bool   `json:"watchMain,omitempty"`
+	MainSeen  string `json:"mainSeen,omitempty"`
 }
 
 // knownHeads is how many target heads a project remembers. Older ones only matter for a report that
@@ -43,7 +45,7 @@ var syncStates = []string{"awaiting_merge"}
 
 // targetWatches lists the projects this space can see (the ones it works for).
 func targetWatches(tx *sql.Tx, spaceID string) []TargetWatch {
-	rows, err := tx.Query("SELECT id, repo, target_branch, settings FROM projects WHERE repo<>'' AND target_branch<>''")
+	rows, err := tx.Query("SELECT id, repo, target_branch, settings, CASE WHEN hotfix_until=0 THEN hotfix_main ELSE '' END FROM projects WHERE repo<>'' AND target_branch<>''")
 	if err != nil {
 		return nil
 	}
@@ -55,7 +57,7 @@ func targetWatches(tx *sql.Tx, spaceID string) []TargetWatch {
 	for rows.Next() {
 		var p proj
 		var settings string
-		rows.Scan(&p.w.ProjectID, &p.w.Repo, &p.w.Target, &settings)
+		rows.Scan(&p.w.ProjectID, &p.w.Repo, &p.w.Target, &settings, &p.w.MainSeen)
 		decodeJSON(settings, &p.st)
 		all = append(all, p)
 	}
@@ -63,6 +65,7 @@ func targetWatches(tx *sql.Tx, spaceID string) []TargetWatch {
 	out := []TargetWatch{}
 	for _, p := range all {
 		if contains(projectSpaces(tx, p.w.ProjectID, p.st), spaceID) {
+			p.w.WatchMain = p.w.Target == "dev" && spaceAllowed(tx, p.w.ProjectID, spaceID, "integrate", p.st)
 			out = append(out, p.w)
 		}
 	}

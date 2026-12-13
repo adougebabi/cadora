@@ -32,13 +32,23 @@ func (n *Node) watchTargets(parent context.Context, targets []store.TargetWatch)
 	heads := map[string]string{}
 	for _, w := range targets {
 		ctx, cancel := context.WithTimeout(parent, time.Minute)
-		out, err := gitBatch(ctx, "", "ls-remote", w.Repo, "refs/heads/"+w.Target)
+		args := []string{"ls-remote", "--", w.Repo, "refs/heads/" + w.Target}
+		if w.WatchMain {
+			args = append(args, "refs/heads/main")
+		}
+		out, err := gitBatch(ctx, "", args...)
 		cancel()
 		if err != nil {
 			continue // the repository check reports access problems
 		}
 		if sha := remoteHead(out, w.Target); sha != "" {
 			heads[w.ProjectID] = sha
+		}
+		// A missing dev must also surface as a failure, never create it implicitly.
+		if main := remoteHead(out, "main"); w.WatchMain && main != "" && main != w.MainSeen {
+			if merged := n.syncMain(parent, w, main); merged != "" {
+				heads[w.ProjectID] = merged
+			}
 		}
 	}
 	if len(heads) == 0 || parent.Err() != nil {

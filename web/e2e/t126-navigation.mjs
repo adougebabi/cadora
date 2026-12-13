@@ -42,7 +42,7 @@ for (const width of [1280, 375, 768]) {
         await capture('board')
         await menu.click()
       }
-      await expect(sidebar.locator('.rail-count')).toHaveText('1 运行中 · 3 排队')
+      await expect(sidebar.locator('.rail-count')).toHaveText('1 运行中 · 2 排队')
       await expect(sidebar).not.toContainText(/T-\d|队列第|等待槽位/)
       await expect(sidebar.locator('.rail-nav-row')).toHaveCount(2)
       await expect(sidebar.locator('.rail-team')).toHaveAttribute('data-selected', 'true')

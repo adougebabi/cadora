@@ -13,6 +13,7 @@ import {
   writeSidebarRunningCounts,
   type SidebarCacheScope,
 } from './sidebar-cache'
+import { actionLines, assignmentLine, withActionEcho } from '@/store/action-echo'
 import { EMPTY_OUTBOX, mergeMessages, retryOptimistic, sendOptimistic, useOutbox } from '@/store/outbox'
 import type { Bot, ChatImage, CustomEngine, Me, Message, NewProject, Project, ProjectSettings, ProviderInput, QuotaWindowKey, Role, Task } from './types'
 import { useLive } from './live'
@@ -232,6 +233,14 @@ export function useMessages(conversationId: string, enabled = true) {
     () => (query.data && outbox.length > 0 ? mergeMessages(query.data, outbox) : query.data),
     [query.data, outbox],
   )
+  useEffect(() => {
+    if (!query.data || !merged) return
+    for (const entry of outbox) {
+      if (entry.status === 'accepted' && !merged.some(m => m.id === entry.id)) {
+        useOutbox.getState().remove(conversationId, entry.id)
+      }
+    }
+  }, [conversationId, query.data, merged, outbox])
   return merged === query.data ? query : ({ ...query, data: merged } as typeof query)
 }
 export const usePrototype = (id: string) => useQuery({ queryKey: ['prototype', id], queryFn: () => api.prototype(id) })
@@ -456,19 +465,39 @@ export function useRetrySend() {
   )
 }
 
-export function useTaskAction() {
-  const done = useInvalidateAll()
-  return useMutation({ mutationFn: (v: { taskId: string; action: string }) => api.act(v.taskId, v.action), onSuccess: done })
+export function useTaskAction(projectId?: string) {
+  const qc = useQueryClient()
+  const project = useContext(OverviewContext)?.projectId
+  return useMutation({
+    mutationFn: ({ taskId, action }: { taskId: string; action: string }) =>
+      withActionEcho(qc, {
+        projectId: projectId ?? qc.getQueryData<Task>(['task', taskId])?.projectId ?? project,
+        taskId, line: actionLines[action],
+      }, () => api.act(taskId, action)),
+    onSuccess: useInvalidateAll(),
+  })
 }
 
-export function useReassignTask() {
-  const done = useInvalidateAll()
-  return useMutation({ mutationFn: (v: { taskId: string; botId: string }) => api.reassignTask(v.taskId, v.botId), onSuccess: done })
+export function useReassignTask(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ taskId, botId }: { taskId: string; botId: string }) =>
+      withActionEcho(qc, {
+        projectId, taskId, line: assignmentLine(botId), to: botId === 'auto' ? undefined : botId,
+      }, () => api.reassignTask(taskId, botId)),
+    onSuccess: useInvalidateAll(),
+  })
 }
 
-export function useDecide() {
-  const done = useInvalidateAll()
-  return useMutation({ mutationFn: (v: { decisionId: string; optionId: string }) => api.decide(v.decisionId, v.optionId), onSettled: done })
+export function useDecide(projectId?: string, taskId?: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ decisionId, optionId, label }: { decisionId: string; optionId: string; label?: string }) =>
+      withActionEcho(qc, {
+        projectId, decisionId, taskId: taskId ?? '', line: taskId && label ? `就「${label}」吧` : undefined,
+      }, () => api.decide(decisionId, optionId)),
+    onSettled: useInvalidateAll(),
+  })
 }
 
 export function useResolveInbox() {
