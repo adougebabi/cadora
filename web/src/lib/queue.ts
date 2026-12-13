@@ -77,6 +77,11 @@ export function isRunningTask(task: Pick<Task, 'state'>): boolean {
   return lane === 'doing' || lane === 'verify'
 }
 
+// Count actual work, including folded subtasks but excluding their parent container.
+export function runningTaskCount(tasks: readonly Pick<Task, 'kind' | 'state'>[]) {
+  return tasks.filter(task => task.kind !== 'parent' && isRunningTask(task)).length
+}
+
 /**
  * A card that needs someone to look at it even inside a collapsed column (T-191 C4): parked or paused,
  * stopped by a quota, carrying a parked reason, or with a failing check.
