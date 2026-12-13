@@ -176,7 +176,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		}
 		// Text written before deciding to call tools is not the answer: clear it, keep the bubble open.
 		w.discard()
-		msgs = append(msgs, provider.Message{Role: "assistant", Content: m.Content, ToolCalls: m.ToolCalls})
+		msgs = append(msgs, provider.Message{Role: "assistant", Content: m.Content, ToolCalls: m.ToolCalls, ReasoningContent: m.ReasoningContent})
 		for _, tc := range m.ToolCalls {
 			advance(stepFor(tc.Function.Name))
 			out, summary := tools.run(tc.Function.Name, tc.Function.Arguments)

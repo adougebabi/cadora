@@ -24,6 +24,9 @@ type Message struct {
 	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
 	ToolCallID string     `json:"tool_call_id,omitempty"`
 	Name       string     `json:"name,omitempty"`
+	// ReasoningContent is a thinking model's reasoning (DeepSeek and others). It must go back with the
+	// assistant message inside a tool-call round, or the API refuses the next call.
+	ReasoningContent string `json:"reasoning_content,omitempty"`
 	// Images are data URLs sent with a user message to a model that can see images (AcceptsImages). They go
 	// out as OpenAI content parts; a message without images keeps the plain string content.
 	Images []string `json:"-"`
@@ -279,6 +282,7 @@ func (o *OpenAI) chatStream(ctx context.Context, req Request) (Response, error) 
 	var (
 		model   string
 		content strings.Builder
+		reason  strings.Builder
 		calls   []ToolCall
 		usage   Usage
 		chunks  int
@@ -299,8 +303,9 @@ func (o *OpenAI) chatStream(ctx context.Context, req Request) (Response, error) 
 			Model   string `json:"model"`
 			Choices []struct {
 				Delta struct {
-					Content   string `json:"content"`
-					ToolCalls []struct {
+					Content          string `json:"content"`
+					ReasoningContent string `json:"reasoning_content"`
+					ToolCalls        []struct {
 						Index    int    `json:"index"`
 						ID       string `json:"id"`
 						Type     string `json:"type"`
@@ -327,6 +332,7 @@ func (o *OpenAI) chatStream(ctx context.Context, req Request) (Response, error) 
 			continue
 		}
 		d := chunk.Choices[0].Delta
+		reason.WriteString(d.ReasoningContent)
 		if d.Content != "" {
 			content.WriteString(d.Content)
 			req.OnDelta(d.Content)
@@ -355,7 +361,7 @@ func (o *OpenAI) chatStream(ctx context.Context, req Request) (Response, error) 
 	if model == "" {
 		model = o.Model
 	}
-	return Response{Model: model, Message: Message{Role: "assistant", Content: content.String(), ToolCalls: calls}, Usage: usage}, nil
+	return Response{Model: model, Message: Message{Role: "assistant", Content: content.String(), ToolCalls: calls, ReasoningContent: reason.String()}, Usage: usage}, nil
 }
 
 func (o *OpenAI) chat(ctx context.Context, req Request) (Response, error) {

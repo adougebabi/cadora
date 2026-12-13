@@ -96,7 +96,7 @@ func (a *Agent) reportTurn(ctx context.Context, projectID string, r *store.Repor
 			reply = strings.TrimSpace(m.Content)
 			break
 		}
-		msgs = append(msgs, provider.Message{Role: "assistant", Content: m.Content, ToolCalls: m.ToolCalls})
+		msgs = append(msgs, provider.Message{Role: "assistant", Content: m.Content, ToolCalls: m.ToolCalls, ReasoningContent: m.ReasoningContent})
 		for _, tc := range m.ToolCalls {
 			out := jsonText(map[string]string{"error": "回报时只能查看，不能改动"})
 			for _, n := range reportTools {

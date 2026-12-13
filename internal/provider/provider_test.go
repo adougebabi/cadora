@@ -180,3 +180,41 @@ func TestMockStreamsWholeReply(t *testing.T) {
 		t.Fatalf("streamed %q, reply %q, err %v", b.String(), res.Message.Content, err)
 	}
 }
+
+// DeepSeek's thinking mode streams reasoning_content apart from the reply; it is kept (not shown) and sent
+// back with the assistant message.
+func TestOpenAIClientKeepsAndReturnsReasoning(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewDecoder(r.Body).Decode(&got)
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, line := range []string{
+			`{"choices":[{"delta":{"role":"assistant","reasoning_content":"想一"}}]}`,
+			`{"choices":[{"delta":{"reasoning_content":"想。"}}]}`,
+			`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"list_tasks","arguments":"{}"}}]}}]}`,
+			`[DONE]`,
+		} {
+			w.Write([]byte("data: " + line + "\n\n"))
+		}
+	}))
+	defer srv.Close()
+	o := &OpenAI{BaseURL: srv.URL, Key: "k", Model: "m"}
+	var pieces []string
+	res, err := o.Chat(context.Background(), Request{OnDelta: func(s string) { pieces = append(pieces, s) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Message.ReasoningContent != "想一想。" || len(pieces) != 0 {
+		t.Fatalf("reasoning = %q, shown = %q", res.Message.ReasoningContent, pieces)
+	}
+	if _, err := o.Chat(context.Background(), Request{Messages: []Message{{Role: "user", Content: "hi"}, res.Message}, OnDelta: func(string) {}}); err != nil {
+		t.Fatal(err)
+	}
+	msgs := got["messages"].([]any)
+	if a := msgs[1].(map[string]any); a["reasoning_content"] != "想一想。" {
+		t.Fatalf("assistant message sent = %v", a)
+	}
+	if _, has := msgs[0].(map[string]any)["reasoning_content"]; has {
+		t.Fatalf("user message carries reasoning_content: %v", msgs[0])
+	}
+}
