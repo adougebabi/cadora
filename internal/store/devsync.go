@@ -201,8 +201,7 @@ func (f *flowTx) finishSync(outcome string, r RunResult, summary string) error {
 	case r.Conflict:
 		report := fmt.Sprintf("有人在任务流程外推送了 %s，同步最新的 %s 时有冲突，冲突文件：%s。开工前会先把最新的 %s 合进任务分支，冲突文件里留有冲突标记，直接改文件解决即可。",
 			target, target, strings.Join(r.ConflictFiles, "、"), target)
-		f.tx.Exec("UPDATE tasks SET conflict_files=? WHERE id=?", encodeJSON(r.ConflictFiles), f.t.ID)
-		return f.syncHandBack(report, "同步最新的 "+target+" 时有冲突", "冲突文件："+strings.Join(r.ConflictFiles, "、"), r.ConflictFiles)
+		return f.handBackConflict(report, "同步冲突", r.ConflictFiles, false)
 	case outcome != "succeeded":
 		// Not the code's fault (a push refused, the remote away): no retry here — the merge brings the
 		// branch up to date anyway.
@@ -229,25 +228,4 @@ func (f *flowTx) finishSync(outcome string, r RunResult, summary string) error {
 		line.Detail = "自动解决的冲突文件：" + strings.Join(r.AutoResolved, "、")
 	}
 	return f.say("pm", line)
-}
-
-// syncHandBack: the sync found a conflict, or the checks failed after it. The task's own dev bot takes
-// it (not a rework, not retried in place); counted like merge-conflict repairs, so past the cap the person
-// decides. It goes back to the person's merge click afterwards, as before the push.
-func (f *flowTx) syncHandBack(report, why, detail string, files []string) error {
-	f.endSync()
-	ok, n, err := f.countConflict(report, files, false)
-	if !ok || err != nil {
-		return err
-	}
-	if err := f.say("pm", chatLine{Text: fmt.Sprintf("%s %s，%s 交回给你处理", f.t.ID, why, at(f.tx, f.t.BotID, "交回开发 bot")),
-		Detail: detail, Mentions: []string{f.t.BotID}}); err != nil {
-		return err
-	}
-	note := fmt.Sprintf("%s（自动处理第 %d/%d 次，不算打回）：%s", why, n, MaxConflictRepairs, truncate(firstNonEmpty(detail, firstLineOf(report)), 160))
-	if len(files) > 0 {
-		note = fmt.Sprintf("%s（自动处理第 %d/%d 次），冲突文件：%s。先合入最新的 %s，保留它上面的改动再接上这个任务的改动，删掉冲突标记，不算打回",
-			why, n, MaxConflictRepairs, listFiles(files, 8), f.target())
-	}
-	return f.repairByDev(report, note)
 }

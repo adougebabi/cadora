@@ -397,7 +397,7 @@ func (s *Store) Hello(spaceID, version string, det Detected, running []string) (
 	var checks []CheckWant
 	var targets []TargetWatch
 	var slots int
-	err := s.write([]string{TopicSpaces}, func(tx *sql.Tx) error {
+	err := s.write([]string{TopicSpaces, TopicTasks, TopicMessages, TopicBots, TopicInbox}, func(tx *sql.Tx) error {
 		now := s.now()
 		if _, err := tx.Exec("UPDATE spaces SET state='online', last_seen=?, version=?, detected=?, cpu=?, memory=? WHERE id=?",
 			now, version, encodeJSON(det), describeCPU(det), describeMem(det), spaceID); err != nil {
@@ -410,11 +410,17 @@ func (s *Store) Hello(spaceID, version string, det Detected, running []string) (
 				kill = append(kill, id)
 			}
 		}
+		if err := syncEngines(tx, spaceID, det, now); err != nil {
+			return err
+		}
+		if err := s.reconcileSlots(tx, now, spaceID, running); err != nil {
+			return err
+		}
 		wants = knowledgeWants(tx, spaceID, now)
 		checks = checkWants(tx, spaceID, now)
 		targets = targetWatches(tx, spaceID)
 		tx.QueryRow("SELECT slots FROM spaces WHERE id=?", spaceID).Scan(&slots)
-		return syncEngines(tx, spaceID, det, now)
+		return nil
 	})
 	if kill == nil {
 		kill = []string{}
@@ -801,10 +807,11 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			botName, engine, engineKey, fallback, model, repo, target, settings                                                 string
 			size, changedFiles                                                                                                  string
 			attempt                                                                                                             int
+			repair                                                                                                              bool
 		}
-		rows, err := tx.Query(`SELECT r.id, r.task_id, r.kind, r.bot_id, r.attempt, t.project_id, t.title, t.brief, t.branch, t.criteria, t.deps, t.areas, t.last_report, t.checks, t.prototype_id, t.size, t.changed_files,
+		rows, err := tx.Query(`SELECT r.id, r.task_id, r.kind, r.bot_id, r.attempt, r.repair, t.project_id, t.title, t.brief, t.branch, t.criteria, t.deps, t.areas, t.last_report, t.checks, t.prototype_id, t.size, t.changed_files,
 				COALESCE(b.name,''), COALESCE(b.engine,''), COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), COALESCE(b.model,''), p.repo, COALESCE(NULLIF(t.target_branch,''), p.target_branch), p.settings
-			FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id JOIN projects p ON p.id=t.project_id
+			FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id AND b.enabled AND NOT b.deleted JOIN projects p ON p.id=t.project_id
 			WHERE r.state='queued' AND r.cancel=0 AND (` + runnableTaskState + `)
 			AND NOT EXISTS (SELECT 1 FROM runs active WHERE active.task_id=r.task_id AND active.state='running')
 			ORDER BY ` + dispatchOrder)
@@ -814,7 +821,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 		var cands []cand
 		for rows.Next() {
 			var c cand
-			if err := rows.Scan(&c.runID, &c.taskID, &c.kind, &c.botID, &c.attempt, &c.projectID, &c.title, &c.brief, &c.branch, &c.criteria, &c.deps, &c.areas, &c.lastReport, &c.checks, &c.prototypeID, &c.size, &c.changedFiles,
+			if err := rows.Scan(&c.runID, &c.taskID, &c.kind, &c.botID, &c.attempt, &c.repair, &c.projectID, &c.title, &c.brief, &c.branch, &c.criteria, &c.deps, &c.areas, &c.lastReport, &c.checks, &c.prototypeID, &c.size, &c.changedFiles,
 				&c.botName, &c.engine, &c.engineKey, &c.fallback, &c.model, &c.repo, &c.target, &c.settings); err != nil {
 				rows.Close()
 				return err
@@ -893,7 +900,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 				c.botID, c.botName, c.engine, c.engineKey, c.fallback, c.model = b.id, b.name, b.engine, b.engineKey, "", b.model
 				tx.Exec("UPDATE runs SET bot_id=?, engine=? WHERE id=?", b.id, b.engine, c.runID)
 			}
-			if agentRun(c.kind) && !taskPinned(tx, c.taskID) {
+			if agentRun(c.kind) && !taskPinned(tx, c.taskID) && !c.repair {
 				// Pool task: the bot that can run it here now (see pickPoolBot).
 				b, ok := pickPoolBot(tx, spaceID, c.projectID, c.kind, c.size, c.botID)
 				if !ok {
@@ -1371,8 +1378,8 @@ func (s *Store) appendLog(runID string, lines []string) error {
 
 // RunLog returns the last lines of a run's log.
 func (s *Store) RunLog(runID string, last int) ([]string, error) {
-	var record string
-	err := s.db.QueryRow("SELECT limit_record FROM runs WHERE id=?", runID).Scan(&record)
+	var record, pmLog string
+	err := s.db.QueryRow("SELECT limit_record, pm_log FROM runs WHERE id=?", runID).Scan(&record, &pmLog)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, notFound("run", runID)
 	}
@@ -1386,6 +1393,9 @@ func (s *Store) RunLog(runID string, last int) ([]string, error) {
 	lines := []string{}
 	if len(raw) > 0 {
 		lines = strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+	}
+	if pmLog != "" {
+		lines = append(lines, strings.Split(strings.TrimSpace(pmLog), "\n")...)
 	}
 	if record != "" {
 		lines = append(lines, "引擎判定 "+record)
@@ -1567,14 +1577,11 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				}
 				return notice.post(tx, now, t.ProjectID, f.by)
 			}
-			if agent && !t.BotPinned && poolHasOther(tx, t.ProjectID, kind, t.Size, engine) {
-				// Pool task: another bot (another engine) may take it right away.
-				if err := queueRun(tx, now, taskID, kind, botID, 1); err != nil {
+			if agent && !t.BotPinned && !f.repairing() {
+				handled, err := s.takeOverQuota(tx, now, taskID, runID, kind, botID, reason)
+				if err != nil || handled {
 					return err
 				}
-				tx.Exec("UPDATE runs SET state='canceled' WHERE id=?", runID) // not resumed by the sweep: the new run carries on
-				tx.Exec("UPDATE tasks SET state=?, parked_reason='', updated=? WHERE id=?", stepState, now, taskID)
-				return f.say(f.by, chatLine{Text: fmt.Sprintf("我的 %s 额度不够了，%s 交回队列，让池里别的 bot 接着做", engine, taskID), Detail: reason})
 			}
 
 			tx.Exec("UPDATE tasks SET state='parked', parked_reason=?, updated=? WHERE id=?", reason, now, taskID)
@@ -1711,8 +1718,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			if !v.Passed {
 				followUp = &explainJob{ProjectID: t.ProjectID, MessageID: card.ID, Report: v.Report}
 				if syncing && !f.repairing() {
-					return f.syncHandBack("有人在任务流程外推送了 "+f.target()+"，同步后检查没有通过。\n"+v.Report,
-						"同步最新的 "+f.target()+" 后检查没通过", firstLineOf(v.Report), nil)
+					return f.handBackConflict("有人在任务流程外推送了 "+f.target()+"，同步后检查没有通过。\n"+v.Report, "同步检查问题", nil, false)
 				}
 				if f.repairing() {
 					return f.repairFailed(v.Report)
@@ -1784,7 +1790,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				_, err = insertMessage(tx, now, "pm:"+t.ProjectID, "pm", "text", map[string]any{"taskId": taskID, "text": fmt.Sprintf("我把 %s「%s」合并完了。", taskID, t.Title)})
 				return err
 			case r.Conflict:
-				return f.mergeConflict(r.ConflictFiles)
+				return f.handBackConflict(f.conflictReport(r.ConflictFiles), "合并冲突", r.ConflictFiles, true)
 			case len(r.Checks) > 0 && outcome == "failed":
 				v := flow.Judge(t.Criteria, r.Checks, false)
 				return f.repairFailed("合入最新的代码后，合并前检查没有通过。\n" + v.Report)
@@ -1803,6 +1809,9 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		}
 		return nil
 	})
+	if err == nil {
+		s.signalQueueChange()
+	}
 	if err == nil && after != nil {
 		after()
 	}
@@ -2016,7 +2025,10 @@ func (s *Store) Sweep() error {
 		if _, err := tx.Exec("UPDATE engine_accounts SET state='ok', limited_until=0, utilization=0, limit_reason='', limit_reset=0, limit_source='' WHERE state='limited' AND limited_until <= ?", now); err != nil {
 			return err
 		}
-		// Retire stale rows left by earlier versions before the lost-run scan can requeue them.
+		// Record any occupied slot before retiring incompatible legacy claims.
+		if err := s.reportStaleSlots(tx, now); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(`UPDATE runs SET state='canceled', cancel=1, ended=?, summary='已取消'
 			WHERE id IN (SELECT r.id FROM runs r JOIN tasks t ON t.id=r.task_id
 				WHERE r.state IN ('queued','running') AND NOT (`+runnableTaskState+`))`, now); err != nil {
@@ -2035,86 +2047,68 @@ func (s *Store) Sweep() error {
 			AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.bot_id=bots.id AND r.task_id=bots.current_task_id AND r.state='running')`); err != nil {
 			return err
 		}
-		// Lost runs.
-		rows, err := tx.Query(`SELECT r.id, r.task_id, r.bot_id, r.attempt, t.project_id, r.cancel FROM runs r JOIN tasks t ON t.id=r.task_id
-			WHERE r.state='running' AND r.heartbeat < ?`, now-RunLostAfter.Milliseconds())
+		// Revalidate each anomaly against the current run before releasing anything.
+		rows, err := tx.Query("SELECT id,task_id,heartbeat,started,spec,cancel FROM runs WHERE state='running'")
 		if err != nil {
 			return err
 		}
 		type lost struct {
-			id, task, bot, project string
-			attempt, canceled      int
+			id, task, reason string
+			canceled         bool
 		}
 		var ls []lost
 		for rows.Next() {
 			var l lost
-			if err := rows.Scan(&l.id, &l.task, &l.bot, &l.attempt, &l.project, &l.canceled); err != nil {
+			var heartbeat, started int64
+			var raw string
+			if err := rows.Scan(&l.id, &l.task, &heartbeat, &started, &raw, &l.canceled); err != nil {
 				rows.Close()
 				return err
+			}
+			if now-heartbeat > RunLostAfter.Milliseconds() {
+				l.reason = fmt.Sprintf("运行 %s 已 %d 秒没有心跳，超过 %s", l.id, (now-heartbeat)/1000, RunLostAfter)
+			} else {
+				var sp RunSpec
+				decodeJSON(raw, &sp)
+				limit := time.Duration(max(sp.Engine.MaxMinutes, runMinutes("large")))*time.Minute + RunOvertimeGrace
+				if started <= 0 || now-started <= limit.Milliseconds() {
+					continue
+				}
+				l.reason = fmt.Sprintf("运行 %s 已超过执行时限和宽限期 %s", l.id, limit)
 			}
 			ls = append(ls, l)
 		}
-		rows.Close()
-		// Runs far past their time limit: the space should have stopped them; do not let them hold a slot.
-		rows, err = tx.Query(`SELECT r.id, r.task_id, r.bot_id, r.attempt, t.project_id, r.cancel, r.started, r.spec FROM runs r JOIN tasks t ON t.id=r.task_id
-			WHERE r.state='running' AND r.started > 0 AND r.heartbeat >= ?`, now-RunLostAfter.Milliseconds())
-		if err != nil {
+		if err := rows.Err(); err != nil {
 			return err
 		}
-		for rows.Next() {
-			var l lost
-			var started int64
-			var raw string
-			if err := rows.Scan(&l.id, &l.task, &l.bot, &l.attempt, &l.project, &l.canceled, &started, &raw); err != nil {
-				rows.Close()
-				return err
-			}
-			var sp RunSpec
-			decodeJSON(raw, &sp)
-			limit := time.Duration(max(sp.Engine.MaxMinutes, runMinutes("large"))) * time.Minute
-			if now-started > (limit + RunOvertimeGrace).Milliseconds() {
-				ls = append(ls, l)
-			}
-		}
-		rows.Close()
 		for _, l := range ls {
-			if l.canceled != 0 {
-				tx.Exec("UPDATE runs SET state='canceled', ended=?, summary='已取消' WHERE id=?", now, l.id)
-				tx.Exec("UPDATE bots SET status='idle', activity='', current_task_id='' WHERE id=? AND current_task_id=?", l.bot, l.task)
-				continue
-			}
-			tx.Exec("UPDATE runs SET state='lost', ended=?, summary='失联', cancel=1 WHERE id=?", now, l.id)
-			tx.Exec("UPDATE bots SET status='idle', activity='' WHERE id=?", l.bot)
-			line := chatLine{TaskID: l.task}
-			if l.attempt < MaxAttempts {
-				id, err := nextID(tx, "run", "R-")
-				if err != nil {
+			if l.canceled {
+				if _, err := tx.Exec("UPDATE runs SET state='canceled', ended=?, summary='已取消' WHERE id=?", now, l.id); err != nil {
 					return err
 				}
-				var kind, engine string
-				tx.QueryRow("SELECT kind, engine FROM runs WHERE id=?", l.id).Scan(&kind, &engine)
-				tx.Exec("INSERT INTO runs(id,task_id,kind,bot_id,space_id,engine,state,started,created,attempt,summary) VALUES(?,?,?,?,'',?,'queued',0,?,?,'排队中')", id, l.task, kind, l.bot, engine, now, l.attempt+1)
-				line.Text = fmt.Sprintf("我和 %s 的运行失联了，排上第 %d 次接着做", l.task, l.attempt+1)
-			} else {
-				tx.Exec("UPDATE tasks SET state='parked', parked_reason=?, updated=? WHERE id=?", fmt.Sprintf("连续失联 %d 次，等你决定", MaxAttempts), now, l.task)
-				line.Text = fmt.Sprintf("%s 的运行已经连续失联 %d 次，我先停下来等你决定", l.task, MaxAttempts)
+				if _, err := tx.Exec("UPDATE bots SET status='idle', activity='', current_task_id='' WHERE current_task_id=?", l.task); err != nil {
+					return err
+				}
+				continue
 			}
-			line.Detail = fmt.Sprintf("运行 %s 超过时限没有回报", l.id)
-			if err := say(tx, now, l.project, botAuthor(l.bot), line); err != nil {
+			if err := s.releaseSlot(tx, now, l.task, l.id, l.reason); err != nil {
 				return err
 			}
 		}
 		if err := s.resetDailyCost(tx, now); err != nil {
 			return err
 		}
-		if err := requeueOrphans(tx, now); err != nil {
+		if err := s.requeueOrphans(tx, now); err != nil {
 			return err
 		}
 		// Waiting on the person too long: the project's setting decides (wait / do the recommended thing / cancel).
 		if err := s.approvalTimeouts(tx, now); err != nil {
 			return err
 		}
-		return resumeQuota(tx, now, "", "")
+		if err := resumeQuota(tx, now, "", ""); err != nil {
+			return err
+		}
+		return s.repairAssignments(tx, now)
 	})
 	if err != nil {
 		return err

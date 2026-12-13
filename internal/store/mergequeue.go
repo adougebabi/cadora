@@ -80,25 +80,47 @@ func (f *flowTx) conflictReport(files []string) string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
-// mergeConflict handles a sync or merge that left conflicts the script could not settle: the task goes
-// back to its own dev bot with the conflicting files, and merges on its own once that is resolved.
-func (f *flowTx) mergeConflict(files []string) error {
-	f.tx.Exec("UPDATE tasks SET conflict_files=? WHERE id=?", encodeJSON(files), f.t.ID)
-	report := f.conflictReport(files)
-	ok, n, err := f.countRepair(report, files)
-	if !ok || err != nil {
-		return err
-	}
-	note := fmt.Sprintf("合并到 %s 时有冲突（自动处理第 %d/%d 次），冲突文件：%s。先合入最新的 %s，保留它上面的改动再接上这个任务的改动，删掉冲突标记；解决后我自动安排验收和合并，不算打回",
-		f.target(), n, MaxConflictRepairs, listFiles(files, 8), f.target())
-	return f.repairByDev(report, note)
-}
-
-// countRepair starts or continues a repair and counts it; n is this round's number. Past the cap the
-// task stops and PM is asked (ok=false): the conflict keeps coming back, which usually means two tasks
-// contradict each other, and retrying in the background would only repeat it.
-func (f *flowTx) countRepair(report string, files []string) (ok bool, n int, err error) {
-	return f.countConflict(report, files, true)
+// Sync conflicts and merge repairs share one diagnosis, retry counter and
+// handoff. Only repairs of an approved merge keep automatic merge approval.
+func (f *flowTx) handBackConflict(report, why string, files []string, repair bool) error {
+	return f.s.heal(f.tx, f.now, f.t.ID, why, func(_ *flowTx, d diagnosis) error {
+		if !repair {
+			f.endSync()
+		}
+		if files != nil {
+			if _, err := f.tx.Exec("UPDATE tasks SET conflict_files=? WHERE id=?", encodeJSON(files), f.t.ID); err != nil {
+				return err
+			}
+			d.detail += "\n冲突文件：" + strings.Join(files, "、")
+		}
+		if d.blocked {
+			return f.stopHealing(d, "上游任务未完成")
+		}
+		ok, n, err := f.countConflict(report, files, repair)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return recordPM(f.tx, f.now, d.run, "合并冲突已达上限，转交决策", d.detail)
+		}
+		if agentRun(initialRunKind(f.t.Kind)) {
+			var enabled bool
+			if err := f.tx.QueryRow("SELECT EXISTS(SELECT 1 FROM bots WHERE id=? AND project_id=? AND enabled AND NOT deleted)", f.t.BotID, f.t.ProjectID).Scan(&enabled); err != nil {
+				return err
+			}
+			if !enabled {
+				return fmt.Errorf("原开发 bot %s 不可用", f.t.BotID)
+			}
+		}
+		note := fmt.Sprintf("%s，我把 %s 的%s交回给你处理（第 %d/%d 次，不算打回）", at(f.tx, f.t.BotID, "原开发 bot"), f.t.ID, why, n, MaxConflictRepairs)
+		if names := strings.Join(files, "、"); short(names) {
+			note += "，涉及 " + names
+		}
+		if err := f.repairByDev(report, note); err != nil {
+			return err
+		}
+		return recordPM(f.tx, f.now, d.run, note, d.detail)
+	})
 }
 
 // countConflict counts a conflict round; repair marks the task as repaired by the merge queue (it merges
@@ -150,18 +172,14 @@ func (f *flowTx) repairByDev(report, note string) error {
 		return err
 	}
 	_, err := insertMessage(f.tx, f.now, "group:"+f.t.ProjectID, "pm", "dispatch", map[string]any{"to": f.t.BotID, "taskId": f.t.ID, "title": f.t.Title,
-		"note": note, "criteria": len(f.t.Criteria), "rework": true})
+		"text": note, "note": note, "detail": report, "criteria": len(f.t.Criteria), "rework": true})
 	return err
 }
 
 // repairFailed: a step of the repair (resolution, verification, pre-merge checks) found the task's
 // code at fault after the target moved. It goes to the task's bot and counts as a repair.
 func (f *flowTx) repairFailed(report string) error {
-	ok, n, err := f.countRepair(report, nil)
-	if !ok || err != nil {
-		return err
-	}
-	return f.repairByDev(report, fmt.Sprintf("合并时发现问题，交回处理（自动处理第 %d/%d 次，不算打回）：%s", n, MaxConflictRepairs, truncate(firstLineOf(report), 120)))
+	return f.handBackConflict(report, "合并检查问题", nil, true)
 }
 
 // finishResolve applies a resolve run's result.

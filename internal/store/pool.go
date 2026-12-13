@@ -298,42 +298,6 @@ func taskPinned(tx *sql.Tx, taskID string) bool {
 	return pinned
 }
 
-// poolHasOther reports whether another bot of the pool (on another engine than the one that just ran
-// out) could take a task of this kind and size on some space now.
-func poolHasOther(tx *sql.Tx, projectID, kind, size, exhaustedEngine string) bool {
-	rows, err := tx.Query("SELECT engine_key, fallback_engine, levels FROM bots WHERE project_id=? AND role=? AND enabled=1 AND deleted=0", projectID, runRole(kind))
-	if err != nil {
-		return false
-	}
-	type b struct {
-		key, fallback string
-		levels        []string
-	}
-	var list []b
-	for rows.Next() {
-		var x b
-		var levels string
-		rows.Scan(&x.key, &x.fallback, &levels)
-		decodeJSON(levels, &x.levels)
-		list = append(list, x)
-	}
-	rows.Close()
-	ok := func(key string) bool {
-		if key == "" || engineLabel(key) == exhaustedEngine {
-			return false
-		}
-		var n int
-		tx.QueryRow("SELECT COUNT(*) FROM engine_accounts WHERE engine=? AND state='ok'", engineLabel(key)).Scan(&n)
-		return n > 0
-	}
-	for _, x := range list {
-		if takesLevel(x.levels, size) && (ok(x.key) || ok(x.fallback)) {
-			return true
-		}
-	}
-	return false
-}
-
 // UnpinTask hands a task back to the bot pool: its next run goes to whichever suitable bot can take it.
 func (s *Store) UnpinTask(taskID string) error { return s.unpinTask(taskID, "pm") }
 

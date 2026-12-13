@@ -122,15 +122,19 @@ var schemaV35 string
 //go:embed schema_v36.sql
 var schemaV36 string
 
+//go:embed schema_v37.sql
+var schemaV37 string
+
 // migrations[i] moves the schema from version i to i+1.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29, schemaV30, schemaV31, schemaV32, schemaV33, schemaV34, schemaV35, schemaV36}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29, schemaV30, schemaV31, schemaV32, schemaV33, schemaV34, schemaV35, schemaV36, schemaV37}
 
 // Store is the control plane's database. Writes are serialised; every successful write calls OnChange.
 type Store struct {
-	db  *sql.DB
-	mu  sync.Mutex
-	gen atomic.Uint64 // bumped after every committed write (see Generation)
-	Now func() time.Time
+	db           *sql.DB
+	queueChanged chan struct{}
+	mu           sync.Mutex
+	gen          atomic.Uint64 // bumped after every committed write (see Generation)
+	Now          func() time.Time
 	// OnChange is called after each committed write with the topics it touched (used for SSE).
 	OnChange func(topics ...string)
 	// DataDir holds run logs and artifacts next to the database ("" keeps them in a temp dir, for tests).
@@ -167,7 +171,7 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	s := &Store{db: db, Now: time.Now, OnChange: func(...string) {}}
+	s := &Store{db: db, queueChanged: make(chan struct{}, 1), Now: time.Now, OnChange: func(...string) {}}
 	if err := s.migrate(); err != nil {
 		db.Close()
 		return nil, err
