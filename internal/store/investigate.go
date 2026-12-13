@@ -115,7 +115,7 @@ func (s *Store) StartInvestigation(projectID string, in NewInvestigation) (*mode
 		if in.Space != "" {
 			where = "，在 " + in.Space + " 上查"
 		}
-		_, err = insertMessage(tx, now, "group:"+projectID, "pm", "dispatch", map[string]any{"taskId": id, "title": title, "note": "发起调查" + where + "：" + truncate(in.Question, 120)})
+		_, err = insertMessage(tx, now, "group:"+projectID, "pm", "dispatch", map[string]any{"to": "", "taskId": id, "title": title, "note": "我发起了调查" + where + "：" + truncate(in.Question, 120)})
 		return err
 	})
 	if err != nil {

@@ -121,7 +121,7 @@ const zh = {
     dependencies: '依赖 {{ids}}',
     independent: '无依赖',
     canceledHint: '已取消的子任务不计入进度',
-    groups: { doing: '进行中', merge: '合并', design: '设计', todo: '待办', done: '完成', canceled: '已取消' },
+    blocked: '{{count}} 个子任务卡住',
   },
   botStatus: { idle: '空闲', working: '工作中', stuck: '卡住', waiting: '等待中', offline: '离线' },
   spaceState: { online: '在线', offline: '离线', disabled: '已停用' },

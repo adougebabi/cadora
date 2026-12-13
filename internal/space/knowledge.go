@@ -74,7 +74,7 @@ func (n *Node) readKnowledge(ctx context.Context, repo, target string) (string, 
 	return sha, files, nil
 }
 
-// writeKnowledge commits the approved knowledge files on the task branch (started from the latest target).
+// writeKnowledge commits the approved knowledge files on the task branch (started from the latest origin/dev).
 func (n *Node) writeKnowledge(ctx context.Context, spec store.RunSpec, rep *reporter) store.RunResult {
 	failed := func(format string, args ...any) store.RunResult {
 		msg := fmt.Sprintf(format, args...)

@@ -69,7 +69,7 @@ type RepoSpec struct {
 	URL         string `json:"url"`
 	Target      string `json:"target"`                // branch the task starts from (by default) and later merges into
 	Branch      string `json:"branch"`                // the task's own branch
-	StartBranch string `json:"startBranch,omitempty"` // optional branch to start from before Branch exists on origin (e.g. approved code-mode design branch)
+	StartBranch string `json:"startBranch,omitempty"` // approved design branch to merge into a new task
 }
 
 type EngineSpec struct {

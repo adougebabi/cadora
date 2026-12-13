@@ -211,7 +211,7 @@ func (n *Node) reuseWork(ctx context.Context, cache string, spec store.RunSpec, 
 	}
 	// Another kept worktree may still have the branch; this directory takes it.
 	n.releaseBranch(ctx, cache, spec.Repo.Branch)
-	if _, err := git(ctx, work, "checkout", "-q", "-f", "-B", spec.Repo.Branch, base); err != nil {
+	if _, err := git(ctx, work, "checkout", "-q", "-f", spec.Repo.Branch); err != nil {
 		n.forget(rec.Dir)
 		return fallback("更新到任务分支失败：" + err.Error())
 	}
