@@ -15,7 +15,7 @@ const compact = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFra
 const full = new Intl.NumberFormat('zh-CN')
 const at = (ms: number) => new Date(ms).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 
-function Tokens({ n }: { n: number }) {
+export function Tokens({ n }: { n: number }) {
   return <span title={`${full.format(n)} token`}>{compact.format(n)}</span>
 }
 

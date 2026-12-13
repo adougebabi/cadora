@@ -208,6 +208,37 @@ export interface Run {
   summary: string
   minutes: number
   cost?: number
+  /** Tokens the engine reported; absent for runs that start no model (verify, integrate). */
+  usage?: RunUsage
+}
+
+/** One run's tokens. `input` counts every input token, cache reads and writes included. `cost` is the
+ * API-price equivalent: the engine's own figure (`costSource: 'engine'`) or the built-in price table
+ * (`'price'`); without either it is 0 and `costSource` is absent. `known: false`: no tokens reported. */
+export interface RunUsage {
+  input: number
+  output: number
+  cached: number
+  cacheWrite: number
+  model?: string
+  cost: number
+  costSource?: 'engine' | 'price'
+  known: boolean
+}
+
+/** A task's model runs added up (a parent task's include its sub-tasks). Runs that reported nothing are
+ * counted in `unknownRuns`, never as zero; `unpriced` runs have tokens but no price. */
+export interface TaskUsage {
+  runs: number
+  unknownRuns: number
+  input: number
+  output: number
+  cached: number
+  cacheWrite: number
+  cost: number
+  estimated?: boolean
+  unpriced?: number
+  subtasks?: number
 }
 
 export interface Space {

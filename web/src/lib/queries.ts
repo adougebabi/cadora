@@ -152,6 +152,7 @@ export function useProjectActivity(projectIds: string[]) {
 
 export const useTask = (id: string) => useQuery({ queryKey: ['task', id], queryFn: () => api.task(id) })
 export const useRuns = (taskId: string) => useQuery({ queryKey: ['runs', taskId], queryFn: () => api.runs(taskId) })
+export const useTaskUsage = (taskId: string) => useQuery({ queryKey: ['taskUsage', taskId], queryFn: () => api.taskUsage(taskId) })
 export const useVerification = (taskId: string) => useQuery({ queryKey: ['verification', taskId], queryFn: () => api.verification(taskId) })
 export function useSpaces() {
   const segment = useOverviewSegment('spaces')
@@ -387,7 +388,7 @@ export function useMarkRead() {
 
 const topicKeys: Record<string, readonly (readonly string[])[]> = {
   messages: [['messages'], ['conversations']],
-  tasks: [['tasks'], ['task'], ['taskLabelChoices'], ['runs'], ['verification'], ['prototypeInfo'], [OVERVIEW_KEY]],
+  tasks: [['tasks'], ['task'], ['taskLabelChoices'], ['runs'], ['taskUsage'], ['verification'], ['prototypeInfo'], [OVERVIEW_KEY]],
   bots: [['bots']],
   projects: [['projects'], ['project'], ['spend'], ['knowledge'], ['checks'], ['docs'], [OVERVIEW_KEY]],
   inbox: [['inbox'], ['conversations'], [OVERVIEW_KEY]],
