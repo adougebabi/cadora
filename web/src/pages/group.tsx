@@ -141,7 +141,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: 'chat' | 'board' | '
                   }}
                 </QueryView>
               </div>
-              <Composer conversationId={`group:${pid}`} placeholder="说点什么…"
+              <Composer conversationId={`group:${pid}`} placeholder={t('group.placeholder')}
                 onSent={() => { setThread(''); setSearching(false); setQuery('') }}
               />
             </ChatDropZone>

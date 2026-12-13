@@ -2,7 +2,7 @@ import { Component, useCallback, useEffect, useId, useRef, useState, type ReactN
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Bell, Paperclip, SendHorizontal, Settings, Wrench, AlertCircle, ArrowDown, ArrowUp, Crown, Check, ChevronRight, CircleHelp, FileCheck2, FileText, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
+import { Bell, Settings, Wrench, AlertCircle, ArrowDown, ArrowUp, Crown, Check, ChevronRight, CircleHelp, FileCheck2, FileText, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
 import { groupTaskLabel, taskStateMeta } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -18,10 +18,10 @@ import { api } from '@/lib/backend'
 import { AcceptanceCard, CommitCard } from './replies'
 import { DispatchAssignee } from './dispatch-assignee'
 import { eventBubble } from './group-message'
-import { Markdown } from './markdown'
+import { InlineMarkdown, Markdown } from './markdown'
 import { MarkdownReferences } from './markdown-references'
-import { StreamCaret, ThinkingSteps } from './thinking'
-import { MentionChip, messageReferences, useFreshReferences, type ReferenceContext } from './references'
+import { StreamCaret, TaskChip, ThinkingSteps } from './thinking'
+import { MentionChip, mentionCapsule, messageReferences, useFreshReferences, type ReferenceContext } from './references'
 import { InvestigationCard } from './investigation'
 import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskRef, cardRowClass } from './card'
 import { AttachNoticeBar, AttachTray, BubbleImages } from './images'
@@ -63,7 +63,7 @@ export function AuthorAvatar({ author, bot, size = 32 }: { author: Author; bot?:
 export function Mention({ bot, you, own }: { bot?: Bot; you?: boolean; own?: boolean }) {
   const { t } = useTranslation()
   const fresh = useFreshReferences()
-  if (you) return <span className="font-medium text-primary">@{t('chat.you')}</span>
+  if (you) return <span className={mentionCapsule}>{t('chat.you')}</span>
   if (!bot) return null
   return <MentionChip bot={bot} own={own} onOpenChange={fresh} />
 }
@@ -361,7 +361,7 @@ function MessageRow({
     return (
       <div className="flex items-center justify-center gap-2 py-1 before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
         <p className="max-w-[85%] rounded-full border px-2.5 py-1 text-center text-xs text-muted-foreground [overflow-wrap:anywhere]">
-          {m.text}
+          <InlineMarkdown text={m.text} />
         </p>
       </div>
     )
@@ -376,7 +376,7 @@ function MessageRow({
       images.length > 0 &&
       (m.localErrorCode === 'IMAGES_UNSUPPORTED' || m.localErrorCode === 'ENDPOINT_IMAGES_UNSUPPORTED')
     const prefix = group && m.taskId && m.text?.startsWith(m.taskId + ' ') ? m.taskId + ' ' : ''
-    const reference = m.taskId && <TaskRef id={m.taskId} title={task && t(`taskState.${task.state}`)} onClick={onTaskClick} own={!failed} />
+    const reference = m.taskId && <TaskChip id={m.taskId} task={task} bot={task?.botId ? lookup(task.botId) : undefined} onClick={onTaskClick} />
     const mention = target && <Mention bot={target} own={!failed} />
     const hasText = m.text.trim() !== '' || !!m.detail || !!target
     return (
@@ -390,7 +390,7 @@ function MessageRow({
               'rounded-ee-md text-[15px]',
               failed
                 ? 'border border-[color-mix(in_oklch,var(--destructive)_35%,var(--border))] bg-card text-foreground'
-                : 'border-0 bg-primary text-primary-foreground',
+                : 'chat-own border-0 bg-primary text-primary-foreground',
             )}
           >
             {images.length > 0 && <BubbleImages images={images} tone={failed ? 'card' : 'primary'} />}
@@ -537,7 +537,6 @@ function MessageBody({ message, children }: { message: TextMessage; children: Re
 type MessageLinks = { lookup: (id: string) => Bot | undefined; onTaskClick?: (id: string) => void }
 
 function TextBubble({ m, task, lookup, onTaskClick }: MessageLinks & { m: TextMessage; task?: Task; taskById: Map<string, Task> }) {
-  const { t } = useTranslation()
   const setDraft = useUi(s => s.setDraft)
   const pid = m.conversationId.split(':')[1]
   if (m.retry && m.taskId) {
@@ -566,7 +565,7 @@ function TextBubble({ m, task, lookup, onTaskClick }: MessageLinks & { m: TextMe
   const images = m.images ?? []
   const hasText = m.text.trim() !== '' || !!m.detail || !!m.to || !!m.taskId || !!m.streaming
   // The task id already shows as a chip when the text names it; only add the trailing link when it does not.
-  const trailRef = m.taskId && !new RegExp(`\\b${m.taskId}\\b`).test(m.text) && <TaskRef id={m.taskId} title={task && t(`taskState.${task.state}`)} onClick={onTaskClick} />
+  const trailRef = m.taskId && !new RegExp(`\\b${m.taskId}\\b`).test(m.text) && <TaskChip id={m.taskId} task={task} bot={task?.botId ? lookup(task.botId) : undefined} onClick={onTaskClick} />
   return (
     <ChatCard bubble className="rounded-ss-md text-sm" busy={m.streaming}>
       {images.length > 0 && <BubbleImages images={images} tone="card" />}
@@ -1015,7 +1014,6 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waiting, pending])
 
-  const group = conversationId.startsWith('group:')
   const hasContent = draft.trim() !== '' || pending.length > 0
   const isEmpty = !hasContent && !isSending
   const canSend = hasContent && !isSending
@@ -1024,7 +1022,7 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
     <div className="pb-safe sticky bottom-0 z-10 bg-background/95 backdrop-blur">
       {top}
       <form
-        className={cn('p-2 lg:px-5 lg:pb-3', !group && 'border-t')}
+        className="p-2 lg:px-5 lg:pb-3"
         onSubmit={(e) => {
           e.preventDefault()
           submit()
@@ -1072,15 +1070,9 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
             className="block max-h-40 min-h-10 max-lg:min-h-11 max-lg:mb-2 w-full resize-none border-0 bg-transparent px-2 py-1.5 leading-normal outline-none [field-sizing:content] placeholder:text-muted-foreground"
           />
           <div className="flex items-center gap-1">
-            {group ? (
-              <Button type="button" variant="outline" className="text-xs [@media(pointer:coarse)]:min-h-11" onClick={() => fileRef.current?.click()}>
-                <Paperclip />添加附件
-              </Button>
-            ) : (
-              <Button type="button" variant="ghost" size="icon" aria-label={t('chat.addImage')} title={t('chat.addImage')} onClick={() => fileRef.current?.click()} className="text-muted-foreground [@media(pointer:coarse)]:size-11">
-                <ImagePlus className="size-5" />
-              </Button>
-            )}
+            <Button type="button" variant="ghost" size="icon" aria-label={t('chat.addImage')} title={t('chat.addImage')} onClick={() => fileRef.current?.click()} className="text-muted-foreground [@media(pointer:coarse)]:size-11">
+              <ImagePlus className="size-5" />
+            </Button>
             {pending.length > 0 && (
               <span data-testid="attach-count" aria-live="polite" className="shrink-0 ps-1 text-xs text-muted-foreground tabular-nums">
                 {uploading ? t('chat.uploadingImages') : t('chat.imageCount', { count: pending.length, max: MAX_IMAGES })}
@@ -1090,7 +1082,7 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
               id={`composer-hint-${conversationId}`}
               className={cn(
                 'min-w-0 flex-1 truncate ps-1.5 text-xs text-muted-foreground',
-                group ? 'sr-only' : pending.length > 0 ? 'hidden sm:inline' : '[@media(pointer:coarse)]:invisible',
+                pending.length > 0 ? 'hidden sm:inline' : '[@media(pointer:coarse)]:invisible',
               )}
             >
               {t('chat.imageHint')}
@@ -1113,7 +1105,7 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
                   />
                 }
               >
-                {isSending ? <Loader2 className="animate-spin" aria-hidden /> : group ? <SendHorizontal aria-hidden /> : <ArrowUp aria-hidden />}
+                {isSending ? <Loader2 className="animate-spin" aria-hidden /> : <ArrowUp aria-hidden />}
               </TooltipTrigger>
               <TooltipContent align="end">{t('chat.emptySendHint')}</TooltipContent>
             </Tooltip>
