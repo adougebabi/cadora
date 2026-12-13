@@ -195,10 +195,31 @@ func (s *Store) migrate() error {
 	if v > len(migrations) {
 		return fmt.Errorf("database schema version %d is newer than this binary supports (%d); upgrade the binary", v, len(migrations))
 	}
+	// T-172 also shipped as v37. Its databases may still have the early
+	// v36 layout. Check only the schema here, without replaying message edits.
+	if v == 37 {
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		if err := repairV37Schema(tx); err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
 	for ; v < len(migrations); v++ {
 		tx, err := s.db.Begin()
 		if err != nil {
 			return err
+		}
+		if v+1 == 37 {
+			if err := repairV37Schema(tx); err != nil {
+				tx.Rollback()
+				return fmt.Errorf("repair v37 schema: %w", err)
+			}
 		}
 		if _, err := tx.Exec(migrations[v]); err != nil {
 			tx.Rollback()
