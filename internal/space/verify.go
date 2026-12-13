@@ -674,10 +674,10 @@ func (n *Node) integrate(ctx context.Context, spec store.RunSpec, rep *reporter)
 	if head == "" || targetHead == "" {
 		return failed("无法读取任务分支或 %s 的最新提交", spec.Repo.Target)
 	}
-	if treeOf(ctx, work, "HEAD") == treeOf(ctx, work, target) {
+	if tree := treeOf(ctx, work, "HEAD"); tree != "" && tree == treeOf(ctx, work, target) {
 		summary := "目标分支 " + spec.Repo.Target + " 已包含此任务的全部改动"
 		rep.log(summary)
-		return store.RunResult{Outcome: "succeeded", Summary: summary, Merged: true, MergeSHA: targetHead, BaseSHA: base, HeadSHA: targetHead, AutoResolved: autoResolved}
+		return store.RunResult{Outcome: "succeeded", Summary: summary, Merged: true, AlreadyIncluded: true, BaseSHA: base, AutoResolved: autoResolved}
 	}
 	if r := s.push(ctx); r != nil {
 		r.AutoResolved = autoResolved
@@ -704,21 +704,30 @@ func (n *Node) integrate(ctx context.Context, spec store.RunSpec, rep *reporter)
 			return failed("这台空间上没有 gh，无法走 PR；装好并登录 gh，或在项目设置里把合并方式改成「直接推送」")
 		}
 		rep.activity("创建 PR")
-		if out, err := ghRun(ctx, work, spec.Repo.URL, "pr", "create", "--base", spec.Repo.Target, "--head", spec.Repo.Branch, "--title", subject, "--body", "由 "+brand.Name+" 合并："+spec.TaskID); err != nil && !strings.Contains(out, "already exists") {
+		out, err := ghRun(ctx, work, spec.Repo.URL, "pr", "create", "--base", spec.Repo.Target, "--head", spec.Repo.Branch, "--title", subject, "--body", "由 "+brand.Name+" 合并："+spec.TaskID)
+		if err != nil && !strings.Contains(out, "already exists") {
 			return failed("创建 PR 失败：%s", strings.TrimSpace(out))
 		}
-		if r := landPR(ctx, work, spec, base, rep, func() *store.RunResult { return s.run(ctx, true) }); r != nil {
+		// gh prints the PR URL both on creation and when the PR already exists.
+		match := prURL.FindStringSubmatch(out)
+		if match == nil {
+			return failed("无法从 gh 输出确认 PR 编号：%s", strings.TrimSpace(out))
+		}
+		number := match[1]
+		if r := landPR(ctx, work, spec, number, base, rep, func() *store.RunResult { return s.run(ctx, true) }); r != nil {
 			r.AutoResolved = autoResolved
 			return *r
 		}
-		head = mergedPRCommit(ctx, work, spec, strings.TrimSpace(gitOr(ctx, work, "rev-parse", "HEAD")))
+		head = mergedPRCommit(ctx, work, spec, number, strings.TrimSpace(gitOr(ctx, work, "rev-parse", "HEAD")))
 	}
 	return store.RunResult{Outcome: "succeeded", Summary: "已压缩合并到 " + spec.Repo.Target, Merged: true, Pushed: head != "", PushedAt: pushedAt, MergeSHA: head, BaseSHA: base, HeadSHA: head, AutoResolved: autoResolved}
 }
 
+var prURL = regexp.MustCompile(`(?m)^\s*https?://[^\s]+/pull/([1-9][0-9]*)/?\s*$`)
+
 // The target may already have advanced. Only use the PR for the synced task head.
-func mergedPRCommit(ctx context.Context, work string, spec store.RunSpec, head string) string {
-	out, err := ghRun(ctx, work, spec.Repo.URL, "pr", "view", spec.Repo.Branch, "--json", "state,baseRefName,headRefOid,mergeCommit")
+func mergedPRCommit(ctx context.Context, work string, spec store.RunSpec, number, head string) string {
+	out, err := ghRun(ctx, work, spec.Repo.URL, "pr", "view", number, "--json", "state,baseRefName,headRefOid,mergeCommit")
 	var pr struct {
 		State, BaseRefName, HeadRefOID string
 		MergeCommit                    struct{ OID string }
@@ -901,7 +910,7 @@ var prPoll = 15 * time.Second
 // target in, rerun the checks, push) when the target moved on, and stops only for what a rerun cannot
 // fix: failed CI or checks (back to dev), a conflict (back to dev), or a rule only a person can satisfy.
 // nil means merged.
-func landPR(ctx context.Context, work string, spec store.RunSpec, base string, rep *reporter, resync func() *store.RunResult) *store.RunResult {
+func landPR(ctx context.Context, work string, spec store.RunSpec, number, base string, rep *reporter, resync func() *store.RunResult) *store.RunResult {
 	const (
 		maxSyncs = 5
 		maxStuck = 4 // polls with nothing pending and the merge still refused
@@ -913,7 +922,7 @@ func landPR(ctx context.Context, work string, spec store.RunSpec, base string, r
 	}
 	// One task, one commit on the target: always squash, with a one-line message (an empty body keeps
 	// GitHub from listing every commit of the branch).
-	args := []string{"pr", "merge", spec.Repo.Branch, "--squash", "--subject", squashSubject(spec), "--body", ""}
+	args := []string{"pr", "merge", number, "--squash", "--subject", squashSubject(spec), "--body", ""}
 	syncs, stuck := 0, 0
 	for ctx.Err() == nil {
 		rep.activity("压缩合并 PR")
@@ -922,7 +931,7 @@ func landPR(ctx context.Context, work string, spec store.RunSpec, base string, r
 			return nil
 		}
 		refused := lastLine(out)
-		st, verr := prStatus(ctx, work, spec.Repo.URL, spec.Repo.Branch)
+		st, verr := prStatus(ctx, work, spec.Repo.URL, number)
 		if verr != nil {
 			return failed("合并 PR 失败：%s", strings.TrimSpace(out))
 		}
@@ -981,8 +990,8 @@ type prState struct {
 	pending int
 }
 
-func prStatus(ctx context.Context, work, repo, branch string) (*prState, error) {
-	out, err := ghRun(ctx, work, repo, "pr", "view", branch, "--json", "state,mergeStateStatus,statusCheckRollup")
+func prStatus(ctx context.Context, work, repo, number string) (*prState, error) {
+	out, err := ghRun(ctx, work, repo, "pr", "view", number, "--json", "state,mergeStateStatus,statusCheckRollup")
 	if err != nil {
 		return nil, fmt.Errorf("%s", strings.TrimSpace(out))
 	}

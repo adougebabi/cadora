@@ -203,9 +203,11 @@ type RunResult struct {
 	NoRecipe      bool               `json:"noRecipe,omitempty"`
 	Conflict      bool               `json:"conflict,omitempty"`
 	ConflictFiles []string           `json:"conflictFiles,omitempty"`
-	Merged        bool               `json:"merged,omitempty"`
-	PushedAt      int64              `json:"pushedAt,omitempty"` // Target push acknowledgement, in Unix milliseconds.
-	MergeSHA      string             `json:"mergeSha,omitempty"`
+	// AlreadyIncluded means the target already contained the changes and no commit was created.
+	AlreadyIncluded bool   `json:"alreadyIncluded,omitempty"`
+	Merged          bool   `json:"merged,omitempty"`
+	PushedAt        int64  `json:"pushedAt,omitempty"` // Target push acknowledgement, in Unix milliseconds.
+	MergeSHA        string `json:"mergeSha,omitempty"`
 	// AutoResolved: conflicted files the space settled by script (rerere, lockfiles, both-side insertions).
 	AutoResolved []string `json:"autoResolved,omitempty"`
 	// BranchFiles: the files the task branch changes against the target (dev and resolve runs), so the merge
@@ -1892,8 +1894,11 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				rememberHead(tx, t.ProjectID, r.MergeSHA) // the flow's own push, not one from outside
 				endRepair(tx, taskID)
 				tx.Exec("UPDATE tasks SET state='done', parked_reason='', updated=? WHERE id=?", now, taskID)
-				line := chatLine{Text: fmt.Sprintf("我把 %s 合并到 %s 了", taskID, firstNonEmpty(t.TargetBranch, p.TargetBranch))}
-				if r.MergeSHA != "" {
+				target := firstNonEmpty(t.TargetBranch, p.TargetBranch)
+				line := chatLine{Text: fmt.Sprintf("我把 %s 合并到 %s 了", taskID, target)}
+				if r.AlreadyIncluded {
+					line.Text = fmt.Sprintf("我确认 %s 已包含 %s 的全部改动，无需再合并", target, taskID)
+				} else if r.MergeSHA != "" {
 					line.Text += "（" + shortSHA(r.MergeSHA) + "）"
 					ref := map[string]any{"kind": "commit", "id": shortSHA(r.MergeSHA), "sha": r.MergeSHA}
 					if url := CommitWebURL(p.Repo, r.MergeSHA); url != "" {
