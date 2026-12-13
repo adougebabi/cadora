@@ -7,7 +7,7 @@ import { Composer, MessageList } from '@/components/chat'
 import { ChatDropZone } from '@/components/chat/images'
 import { awaitingReply, useBots, useMarkRead, useMessages, useProject, useTasks } from '@/lib/queries'
 import { cn } from '@/lib/utils'
-import type { Bot } from '@/lib/types'
+import type { Bot, DecisionCardMessage, Message } from '@/lib/types'
 
 /** ui-design-language 三.2: PM 直连 is a one-on-one room, so the feed keeps to one centred 860px column. */
 const COLUMN = 'mx-auto w-full max-w-[860px]'
@@ -38,7 +38,7 @@ export default function PmPage() {
       <ChatDropZone conversationId={`pm:${pid}`} className="flex min-h-0 flex-1 flex-col">
         <div className={cn(COLUMN, 'flex-1 max-[769px]:overflow-y-auto')}>
           <QueryView query={messages} loading={<ListSkeleton rows={4} />} empty={<EmptyState title={t('chat.empty')} detail={t('chat.emptyDetail')} />}>
-            {(list) => <MessageList autoScroll messages={list} tasks={tasks.data} projectId={pid} onTaskClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: { pid, tid } })} />}
+            {(list) => <MessageList autoScroll messages={pmCards(list)} tasks={tasks.data} projectId={pid} onTaskClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: { pid, tid } })} />}
           </QueryView>
         </div>
         <div className={cn(COLUMN, 'sticky bottom-0 z-10')}>
@@ -84,4 +84,30 @@ function PmBar({ name, pm }: { name: string; pm?: Bot }) {
       </div>
     </header>
   )
+}
+
+// PM sends the draft and its confirmation separately. Keep the original feed
+// intact for read receipts and reply tracking, and combine only linked cards.
+function pmCards(messages: Message[]): Message[] {
+  const drafts = new Map<string, DecisionCardMessage>()
+  for (const m of messages) {
+    if (m.author !== 'pm' || m.kind !== 'text' || !m.tasks?.length || !m.decisionId || !m.question) continue
+    drafts.set(m.id, {
+      ...m, kind: 'decision', draftId: m.id, decisionId: m.decisionId,
+      question: m.question, options: m.options ?? [],
+      resolved: m.resolved || m.draftState === 'created' || m.draftState === 'superseded',
+      draft: {
+        summary: m.summary || m.text,
+        tasks: m.tasks.map(({ side, title, botName, criteria }) => ({
+          title: side + '：' + title.replace(/^(前端|后端)\s*[:：]\s*/, ''),
+          assignee: botName, criteria: criteria ?? [],
+        })),
+      },
+    })
+  }
+  return messages.flatMap<Message>(m => {
+    if (m.kind === 'decision' && m.author === 'pm' && m.draftId &&
+        drafts.get(m.draftId)?.decisionId === m.decisionId) return []
+    return drafts.get(m.id) ?? m
+  })
 }
