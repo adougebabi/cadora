@@ -1,8 +1,8 @@
-// T-47 unit tests: sub-tasks fold under their parent on the board, progress counts, detail grouping.
+// T-47 unit tests: sub-tasks fold under their parent on the board, progress counts, execution order.
 // Run from web/: node --test e2e/t47-subtasks.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { computeMovePayload, doneTasks, laneTasks, subtaskGroup, subtaskProgress, subtasksByParent } from '../src/lib/queue.ts'
+import { computeMovePayload, doneTasks, laneTasks, isBlockedSubtask, blockedReason, subtaskProgress, subtasksByParent } from '../src/lib/queue.ts'
 
 const task = (id, state, queuePos, extra = {}) => ({
   id, projectId: 'cc', kind: 'dev', title: id, state, criteria: [], deps: [], reworkCount: 0, updatedAt: 1000, flags: [], queuePos, ...extra,
@@ -34,13 +34,26 @@ test('C1/C4: progress counts done over total, canceled left out', () => {
   assert.equal(subtaskProgress([]).allDone, false)
 })
 
-test('C2: detail groups follow the board lanes', () => {
-  assert.equal(subtaskGroup('developing'), 'doing')
-  assert.equal(subtaskGroup('parked'), 'todo')
-  assert.equal(subtaskGroup('awaiting_approval'), 'design')
-  assert.equal(subtaskGroup('awaiting_merge'), 'merge')
-  assert.equal(subtaskGroup('done'), 'done')
-  assert.equal(subtaskGroup('canceled'), 'canceled')
+test('T-163 C4 当依赖跨状态时，应先列出设计和其他前置任务，忽略外部依赖', () => {
+  const children = [
+    task('T-2', 'developing', 1, { deps: ['T-3', 'T-4'] }),
+    task('T-3', 'ready', 2, { deps: ['T-5'] }),
+    task('T-4', 'parked', 3, { deps: ['T-99'] }),
+    task('T-5', 'done', 0, { kind: 'design' }),
+  ].map(child => ({ ...child, parentId: 'T-1' }))
+  const order = () => subtasksByParent(children).get('T-1').map(t => t.id)
+  assert.deepEqual(order(), ['T-4', 'T-5', 'T-3', 'T-2'])
+  children[3].deps = ['T-3']
+  assert.deepEqual(order(), ['T-4', 'T-2', 'T-3', 'T-5'])
+})
+
+test('T-163 C1/C5 当子任务正常排队或已结束时，应忽略等待文案', () => {
+  for (const state of ['parked', 'paused', 'awaiting_approval']) assert.ok(isBlockedSubtask({ state }))
+  assert.ok(isBlockedSubtask({ state: 'ready', queueWait: 'quota', waiting: '额度不足' }))
+  assert.equal(blockedReason({ waiting: '额度不足', parkedReason: '旧原因' }), '额度不足')
+  assert.equal(blockedReason({ parkedReason: '执行失败\n日志' }), '执行失败')
+  assert.equal(isBlockedSubtask({ state: 'ready', waiting: '马上开始' }), false)
+  assert.equal(isBlockedSubtask({ state: 'done', parkedReason: '旧原因' }), false)
 })
 
 test('drag positions use the visible (folded) lane', () => {
