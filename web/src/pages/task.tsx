@@ -87,7 +87,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   const latest = history.find(r => r.state === 'running') ?? newest
   const executorId = latest?.state === 'running' ? latest.botId || task.botId : task.botId || latest?.botId
   const bot = bots.data?.find(b => b.id === executorId)
-  const merged = task.state === 'done' && history.some(run => run.kind === 'integrate' && run.state === 'succeeded')
+  const merged = task.state === 'done' && (Boolean(task.commitSha && task.pushed) || history.some(run => run.kind === 'integrate' && run.state === 'succeeded'))
   const environment = spaces.data?.find(s => s.id === (latest?.spaceId || bot?.spaceId))?.name
   const attempt = task.execution?.attempt || history.length
   const projectTasks = useTasks(pid)

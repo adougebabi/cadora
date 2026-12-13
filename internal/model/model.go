@@ -138,6 +138,9 @@ type Task struct {
 	Deps        []string    `json:"deps"`
 	ReworkCount int         `json:"reworkCount"`
 	Branch      string      `json:"branch,omitempty"`
+	CommitSHA   string      `json:"commitSha,omitempty"`
+	Pushed      bool        `json:"pushed,omitempty"`
+	PushedAt    int64       `json:"pushedAt,omitempty"`
 	UpdatedAt   int64       `json:"updatedAt"`
 	Milestone   string      `json:"milestone,omitempty"`
 	PrototypeID string      `json:"prototypeId,omitempty"`

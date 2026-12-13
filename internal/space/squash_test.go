@@ -92,7 +92,7 @@ func TestIntegrateSyncsThenSquashes(t *testing.T) {
 	if body := gitT(t, origin, "show", "main:task.txt"); body != "3" {
 		t.Fatalf("task.txt = %q", body)
 	}
-	if got.MergeSHA != gitT(t, origin, "rev-parse", "main") {
+	if !got.Pushed || got.PushedAt <= 0 || got.MergeSHA != gitT(t, origin, "rev-parse", "main") {
 		t.Fatalf("merge sha %s", got.MergeSHA)
 	}
 	// The synced branch was pushed: it now contains main as it was before the merge.
