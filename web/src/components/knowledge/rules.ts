@@ -16,3 +16,5 @@ export const shortPath = (path: string) => path.replace(/^\.cadora\//, '')
 /** Files in force; superseded or rejected ones are history, and direction.md is not a rule. */
 export const archived = (d: KnowledgeDoc) => ['archived', 'superseded', 'rejected'].includes(d.status)
 export const isRule = (d: KnowledgeDoc) => d.group !== 'direction'
+
+export const newestFirst = (a: KnowledgeDoc, b: KnowledgeDoc) => (b.updated ?? 0) - (a.updated ?? 0)
