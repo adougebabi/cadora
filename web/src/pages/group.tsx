@@ -3,13 +3,13 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { Bell, Ellipsis, ListFilter, Moon, Search, Settings, Sun, UsersRound } from 'lucide-react'
+import { Bell, Ellipsis, ListFilter, ListOrdered, Moon, Search, Settings, Sun, UsersRound } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EmptyState, ListSkeleton, QueryView } from '@/components/common'
 import { Tabs, TabsContent } from '@/components/ui/tabs'
 import { Input } from '@/components/ui/input'
 import { groupTaskLabel } from '@/lib/status'
-import { laneOf } from '@/lib/queue'
+import { isRunningTask } from '@/lib/queue'
 import { cn } from '@/lib/utils'
 import { TaskQueue, TaskBoard, TaskBoardError, TaskBoardSkeleton } from '@/components/task'
 import { NewTaskButton } from '@/components/task/new-task'
@@ -80,10 +80,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: 'chat' | 'board' | '
       label={label}
       onLabelChange={setLabel}
       bots={onRecord.data ?? []}
-      headerAction={<>
-        <Button variant="outline" size="touch" render={<Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'queue', label }} />}>队列</Button>
-        {createTask}
-      </>}
+      headerAction={createTask}
       emptyAction={<Button size="touch" render={<Link to="/p/$pid/pm" params={{ pid }} />}>{t('group.goPm')}</Button>}
     />
   )
@@ -102,6 +99,8 @@ function GroupView({ pid, tab, label }: { pid: string; tab: 'chat' | 'board' | '
             <DropdownMenu>
               <DropdownMenuTrigger render={<Button variant="ghost" size="icon-touch" aria-label="更多" />}><Ellipsis /></DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-44 rounded-xl p-1.5 [&_[data-slot=dropdown-menu-item]]:min-h-11 [&_[data-slot=dropdown-menu-item]]:gap-2.5 [&_[data-slot=dropdown-menu-item]]:px-2.5">
+                {/* T-191: the board toolbar keeps one row, so the queue view moves here. */}
+                {view === 'board' && <DropdownMenuItem onClick={() => navigate({ to: '/p/$pid/group', params: { pid }, search: { tab: 'queue', label } })}><ListOrdered />任务队列</DropdownMenuItem>}
                 <DropdownMenuItem onClick={() => openMembers(pid)}><UsersRound />{t('group.members')}</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => navigate({ to: '/inbox' })}><Bell />公共收件箱</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark')}><Moon className="dark:hidden" /><Sun className="hidden dark:block" />切换主题</DropdownMenuItem>
@@ -117,7 +116,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: 'chat' | 'board' | '
                 <button className="filter-chip" aria-pressed={!current} onClick={() => setThread('')}>全部消息</button>
                 {threads.map(task => {
                   const blocked = task.state === 'parked' || task.state === 'paused'
-                  const running = laneOf(task) === 'doing'
+                  const running = isRunningTask(task)
                   return <button key={task.id} className="filter-chip" aria-pressed={current === task} onClick={() => setThread(task.id)}>
                     <span className={cn('size-2 rounded-full', blocked ? 'bg-warning' : running ? 'bg-info' : task.state === 'done' ? 'bg-success' : 'bg-muted-foreground')} />
                     {task.id} {groupTaskLabel(task.state, t(`taskState.${task.state}`))}

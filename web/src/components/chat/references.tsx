@@ -53,10 +53,11 @@ export const mentionCapsule =
  * (ui-design-language 一.3). Tap opens the bot's detail sheet, hover or focus shows its name and current state.
  * Long names truncate inside the capsule; the full name stays in the label and tooltip.
  */
-export function MentionChip({ bot, onOpenChange }: { bot: Bot; own?: boolean; onOpenChange?: (open: boolean) => void }) {
+export function MentionChip({ bot, pill, onOpenChange }: { bot: Bot; own?: boolean; pill?: boolean; onOpenChange?: (open: boolean) => void }) {
   const { t } = useTranslation()
   const openBot = useUi(s => s.openBot)
   const state = botStateText(bot, t)
+  if (pill) return <BotPill bot={bot} state={state} onOpen={() => openBot(bot.id)} onOpenChange={onOpenChange} />
   const Icon = roleIcon[bot.role] ?? Code2
   return (
     <Tooltip onOpenChange={onOpenChange}>
@@ -77,6 +78,38 @@ export function MentionChip({ bot, onOpenChange }: { bot: Bot; own?: boolean; on
       </TooltipTrigger>
       <TooltipContent>
         <span className="font-medium">{bot.name}</span> · {state}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
+/**
+ * The same bot reference as a chip, for cards (T-191 C6): no raw `@`, the shape and tooltip of TaskChip,
+ * a status dot from the bot's state; tap opens the bot's detail sheet.
+ */
+function BotPill({ bot, state, onOpen, onOpenChange }: { bot: Bot; state: string; onOpen: () => void; onOpenChange?: (open: boolean) => void }) {
+  const dot = bot.status === 'working' ? 'bg-info' : bot.status === 'stuck' ? 'bg-destructive' : bot.status === 'waiting' ? 'bg-warning' : 'bg-muted-foreground'
+  const name = bot.deleted ? `${bot.name}（已删除）` : bot.name
+  return (
+    <Tooltip onOpenChange={onOpenChange}>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            data-mention={bot.id}
+            data-bot-chip={bot.id}
+            data-inline-ref
+            aria-label={`${name} · ${state}`}
+            onClick={onOpen}
+            className={cn(hit, 'inline-flex h-[1.4rem] min-w-0 max-w-full items-center gap-1 rounded-md bg-muted px-1.5 align-middle text-xs leading-none whitespace-nowrap text-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent')}
+          />
+        }
+      >
+        <span className={cn('size-1.5 shrink-0 rounded-full', dot)} aria-hidden />
+        <span className="min-w-0 truncate">{name}</span>
+      </TooltipTrigger>
+      <TooltipContent>
+        <span className="font-medium">{name}</span> · {state}
       </TooltipContent>
     </Tooltip>
   )

@@ -27,26 +27,26 @@ test('C1: design, merge, and done are hidden by default', () => {
   assert.deepEqual(vis, DEFAULT_BOARD_LANE_VISIBILITY)
   assert.deepEqual(
     visibleBoardLanes(vis).map((l) => l.key),
-    ['todo', 'doing'],
+    ['todo', 'doing', 'verify'],
   )
 })
 
 test('C2: toggling lanes keeps canonical flow order', () => {
   let vis = { ...DEFAULT_BOARD_LANE_VISIBILITY }
   vis = toggleBoardLane(vis, 'design')
-  assert.deepEqual(visibleBoardLanes(vis).map((l) => l.key), ['todo', 'design', 'doing'])
+  assert.deepEqual(visibleBoardLanes(vis).map((l) => l.key), ['todo', 'design', 'doing', 'verify'])
 
   vis = toggleBoardLane(vis, 'merge')
-  assert.deepEqual(visibleBoardLanes(vis).map((l) => l.key), ['todo', 'design', 'doing', 'merge'])
+  assert.deepEqual(visibleBoardLanes(vis).map((l) => l.key), ['todo', 'design', 'doing', 'verify', 'merge'])
 
   vis = toggleBoardLane(vis, 'done')
-  assert.deepEqual(visibleBoardLanes(vis).map((l) => l.key), ['todo', 'design', 'doing', 'merge', 'done'])
+  assert.deepEqual(visibleBoardLanes(vis).map((l) => l.key), ['todo', 'design', 'doing', 'verify', 'merge', 'done'])
 
   vis = toggleBoardLane(vis, 'design')
-  assert.deepEqual(visibleBoardLanes(vis).map((l) => l.key), ['todo', 'doing', 'merge', 'done'])
+  assert.deepEqual(visibleBoardLanes(vis).map((l) => l.key), ['todo', 'doing', 'verify', 'merge', 'done'])
 })
 
-test('C3: reminder highlights hidden design/merge lanes with non-zero tasks', () => {
+test('C3 (T-191 C4): red dot only on hidden design/merge lanes holding failed or blocked tasks', () => {
   assert.equal(hasHiddenLaneReminder('design', false, 0), false)
   assert.equal(hasHiddenLaneReminder('design', false, 2), true)
   assert.equal(hasHiddenLaneReminder('design', true, 2), false)
