@@ -683,6 +683,7 @@ func (n *Node) integrate(ctx context.Context, spec store.RunSpec, rep *reporter)
 		r.AutoResolved = autoResolved
 		return *r
 	}
+	var pushedAt int64
 	subject := squashSubject(spec)
 	switch spec.Merge.Mode {
 	case "direct":
@@ -697,6 +698,7 @@ func (n *Node) integrate(ctx context.Context, spec store.RunSpec, rep *reporter)
 		if _, err := git(ctx, work, "push", "-q", "origin", head+":refs/heads/"+spec.Repo.Target); err != nil {
 			return failed("推送到 %s 失败（可能刚有别的提交，重试即可）：%v", spec.Repo.Target, err)
 		}
+		pushedAt = time.Now().UnixMilli()
 	default: // pr
 		if _, err := exec.LookPath("gh"); err != nil {
 			return failed("这台空间上没有 gh，无法走 PR；装好并登录 gh，或在项目设置里把合并方式改成「直接推送」")
@@ -709,10 +711,23 @@ func (n *Node) integrate(ctx context.Context, spec store.RunSpec, rep *reporter)
 			r.AutoResolved = autoResolved
 			return *r
 		}
-		git(ctx, work, "fetch", "-q", "origin")
-		head = strings.TrimSpace(gitOr(ctx, work, "rev-parse", target))
+		head = mergedPRCommit(ctx, work, spec, strings.TrimSpace(gitOr(ctx, work, "rev-parse", "HEAD")))
 	}
-	return store.RunResult{Outcome: "succeeded", Summary: "已压缩合并到 " + spec.Repo.Target, Merged: true, MergeSHA: head, BaseSHA: base, HeadSHA: head, AutoResolved: autoResolved}
+	return store.RunResult{Outcome: "succeeded", Summary: "已压缩合并到 " + spec.Repo.Target, Merged: true, Pushed: head != "", PushedAt: pushedAt, MergeSHA: head, BaseSHA: base, HeadSHA: head, AutoResolved: autoResolved}
+}
+
+// The target may already have advanced. Only use the PR for the synced task head.
+func mergedPRCommit(ctx context.Context, work string, spec store.RunSpec, head string) string {
+	out, err := ghRun(ctx, work, spec.Repo.URL, "pr", "view", spec.Repo.Branch, "--json", "state,baseRefName,headRefOid,mergeCommit")
+	var pr struct {
+		State, BaseRefName, HeadRefOID string
+		MergeCommit                    struct{ OID string }
+	}
+	if err != nil || json.Unmarshal([]byte(out), &pr) != nil || pr.State != "MERGED" ||
+		pr.BaseRefName != spec.Repo.Target || head == "" || pr.HeadRefOID != head {
+		return ""
+	}
+	return pr.MergeCommit.OID
 }
 
 // targetSync brings the task branch (the detached HEAD in work) up to the latest target before a merge.

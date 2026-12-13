@@ -113,8 +113,8 @@ export function TaskAside({ task, bot, merged, repo, environment }: {
     [t('task.push.status'), push.status === 'unpushed'
       ? <Pill data-push-status="unpushed" tone="warning">{t('task.push.unpushed')}</Pill>
       : push.status === 'pushed' && <span data-push-status="pushed">{t('task.push.pushed')}</span>],
-    [t('task.push.commit'), push.shortCommit && /^[0-9a-f]+$/i.test(push.commitSha ?? '') && <code data-task-commit title={push.commitSha ?? undefined} className="font-mono select-text">{push.shortCommit}</code>],
-    [t('task.push.pushedAt'), push.pushedAt !== null && <PushTime at={push.pushedAt} />],
+    [t('task.push.commit'), push.shortCommit && /^[0-9a-f]+$/i.test(push.commitSha ?? '') && <code data-task-commit title={push.commitSha ?? undefined} className="font-mono select-text">{merged ? push.commitSha?.slice(0, 8) : push.shortCommit}</code>],
+    [t('task.push.pushedAt'), push.pushedAt !== null ? <PushTime at={push.pushedAt} /> : merged && push.status === 'pushed' && '未记录'],
   ]
   return (
     <>

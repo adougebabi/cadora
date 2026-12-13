@@ -102,3 +102,12 @@ func TestLandPRSyncsWhenBehind(t *testing.T) {
 		t.Fatalf("got %+v", r)
 	}
 }
+
+func TestMergedPRCommit(t *testing.T) {
+	fakeGH(t, 1, `{"state":"MERGED","baseRefName":"main","headRefOid":"synced","mergeCommit":{"oid":"squash"}}`)
+	for head, want := range map[string]string{"synced": "squash", "different": "", "": ""} {
+		if got := mergedPRCommit(context.Background(), t.TempDir(), landSpec(), head); got != want {
+			t.Fatalf("head %q: got %q, want %q", head, got, want)
+		}
+	}
+}
