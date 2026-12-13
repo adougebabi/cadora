@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -24,7 +25,7 @@ func TestOpenSchema(t *testing.T) {
 			PRAGMA user_version=36`, []string{"mismatch at v36", "tasks.queue_manual", "schema_v36.sql"}},
 		{"repaired leftovers still required", `DROP TABLE task_waits;
 			ALTER TABLE projects DROP COLUMN hotfix_main`, []string{
-			"mismatch at v43", "table task_waits", "projects.hotfix_main", "schema_v36.sql",
+			fmt.Sprintf("mismatch at v%d", len(migrations)), "table task_waits", "projects.hotfix_main", "schema_v36.sql",
 		}},
 		{"current version drift", `ALTER TABLE task_waits DROP COLUMN checks;
 			ALTER TABLE tasks DROP COLUMN changed_files;

@@ -1,6 +1,7 @@
 // Demo quota usage (T-76). Two shared accounts: Claude Code on Mac (engine reports its windows) and Codex
 // on VPS-A (no windows, paused by a local judgement). Add ?quota=timeout or ?quota=empty to the page URL
 // to see the timeout and no-runs states.
+import { apiStops, apiResetAt } from './data'
 import { ApiError } from '@/lib/http'
 import type { AccountQuota, BotQuota, BotShare, LimitEvent, ProjectQuota, QuotaWindowKey, QuotaWindowView, TokenTotals } from '@/lib/types'
 
@@ -43,6 +44,10 @@ function total(bots: BotShare[]): TokenTotals {
 
 const restored = new Set<string>()
 
+export function restoreLimit(spaceId: string, engine: string) {
+  restored.delete(spaceId + ':' + engine)
+}
+
 export function markReset(spaceId: string, engine: string) {
   restored.add(spaceId + ':' + engine)
 }
@@ -62,7 +67,18 @@ function accounts(scale: number): AccountQuota[] {
         share('cad-dev', 'Codex Bot', 'cadora', 1, 0, 151_200, 12_400, scale),
       ]
     : []
+  const apiBots = scale ? [share('cc-dev-2', '小克', 'cc', 1, 0, 24600, 3200, 1)] : []
   return [
+    ...[apiStops[0], apiStops[2]].map((item): AccountQuota => {
+      const bots = item.spaceId === 'mac' ? apiBots : []
+      const limited = !restored.has(item.spaceId + ':API 引擎') && (item.failure === 'balance' || now < apiResetAt)
+      return {
+        spaceId: item.spaceId, spaceName: item.spaceId === 'mac' ? 'Mac' : 'VPS-A', engine: 'API 引擎',
+        state: limited ? 'limited' : 'unknown', windows: [], limitSource: 'engine',
+        limitedUntil: limited && item.failure === 'rate' ? apiResetAt : undefined,
+        limitReason: limited ? item.reason : undefined, reason: '服务商未返回可用额度', total: total(bots), bots,
+      }
+    }),
     {
       spaceId: 'mac', spaceName: 'Mac mini', engine: 'Claude Code', state: 'ok',
       windows: [
@@ -82,6 +98,11 @@ function accounts(scale: number): AccountQuota[] {
 }
 
 const limits = (): LimitEvent[] => [
+  ...[apiStops[0], apiStops[2]].map((item): LimitEvent => ({
+    runId: 'R-' + item.id.slice(2), at: apiResetAt - 30 * 60_000, engine: 'API 引擎',
+    spaceName: item.spaceId === 'mac' ? 'Mac' : 'VPS-A', source: 'engine', kind: item.failure,
+    detail: item.reason, raw: item.raw, resetAt: item.failure === 'rate' ? apiResetAt : undefined,
+  })),
   {
     runId: 'R-88', at: Date.now() - 40 * 60_000, engine: 'Codex', spaceName: 'VPS-A', source: 'local', kind: 'text',
     detail: '引擎报错匹配限额关键词，账号未上报，窗口未上报，剩余 未知 / 上限 未知，详见 R-88 日志',
@@ -108,7 +129,7 @@ export function projectQuota(_projectId: string, key: QuotaWindowKey): Promise<P
 export function botQuota(bot: { id: string; engine: string }, key: QuotaWindowKey): Promise<BotQuota> {
   const w = view(key)
   if (bot.engine.startsWith('脚本')) return delay({ botId: bot.id, engine: bot.engine, window: w, usage: total([]), accounts: [], limits: [], noQuota: true })
-  const mine = accounts(windows[w.key].scale).filter((a) => a.engine === bot.engine && (a.bots.some((b) => b.botId === bot.id) || mode() === 'empty'))
+  const mine = accounts(windows[w.key].scale).filter((a) => a.engine === bot.engine && (bot.engine === 'API 引擎' || a.bots.some((b) => b.botId === bot.id) || mode() === 'empty'))
   const fallback: AccountQuota[] = mine.length
     ? mine
     : [{ spaceId: 'vps-a', spaceName: 'VPS-A', engine: bot.engine, state: 'unknown', reason: `${bot.engine} 不返回订阅额度余量，只能看 token 消耗`, windows: [], total: total([]), bots: [] }]
