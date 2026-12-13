@@ -1,5 +1,5 @@
 // Client for the control plane API (/api/v1). Same surface as the mock in src/mock/api.ts.
-import type { Bot, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderInput, ProviderSettings, ProviderTest, QueueEntry, Role, Run, Space, Spend, Task, TextMessage, Verification, KnowledgeView, Memory, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey } from './types'
+import type { Bot, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineApi, EngineApiInput, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderInput, ProviderSettings, ProviderTest, QueueEntry, Role, Run, Space, Spend, Task, TextMessage, Verification, KnowledgeView, Memory, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey } from './types'
 import { clearSidebarCache } from './sidebar-cache'
 
 export class ApiError extends Error {
@@ -110,6 +110,8 @@ export const httpApi = {
   engines: () => call<EngineChoice[]>('GET', '/engines'),
   saveEngine: (v: CustomEngine) => call<CustomEngine>('PUT', `/engines/${enc(v.key)}`, v),
   deleteEngine: (key: string) => call('DELETE', `/engines/${enc(key)}`),
+  saveEngineApi: (key: string, v: EngineApiInput) => call<EngineApi>('PUT', `/engines/${enc(key)}/api`, v),
+  setTaskEngineMode: (taskId: string, mode: 'api' | 'cli') => call<void>('POST', `/tasks/${enc(taskId)}/engine-mode`, { mode }),
   deleteSpace: (id: string) => call('DELETE', `/spaces/${enc(id)}`),
   resetQuota: (id: string, engine: string, cancelId?: number) => call<void>('POST', `/spaces/${enc(id)}/quota-reset`, { engine, cancelId }),
   cleanupSpace: (id: string) => call<{ freedBytes: number | null }>('POST', `/spaces/${enc(id)}/cleanup`),

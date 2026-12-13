@@ -98,6 +98,9 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 	}
 	eng, ok := n.engineFor(spec)
 	if !ok {
+		if spec.Engine.API != nil && spec.Engine.API.APIOn() {
+			return store.RunResult{Outcome: "failed", NoRetry: true, Summary: fmt.Sprintf("%s 设为 API 模式，但这台机器拿不到 API key：到「设置 → 引擎」填写", spec.Engine.Key)}
+		}
 		return failed("这台机器上没有可用的 %s", spec.Engine.Key)
 	}
 	// Keep usage even if a later step (commit, upload, etc.) fails.
@@ -163,6 +166,11 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 			r.ResetAt = res.ResetAt.UnixMilli()
 		} else if !quotaReset.IsZero() {
 			r.ResetAt = quotaReset.UnixMilli()
+		}
+		// The next run (the same engine later, or API mode now) starts from the task branch: keep what this
+		// one got done so far there, instead of losing it to the next run's clean working directory.
+		if ctx.Err() == nil {
+			r.Pushed = keepUnfinished(ctx, work, base, spec, conflicts, rep)
 		}
 		return r
 	}
@@ -267,6 +275,35 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 		out.Summary += "\nbot 的总结：" + s
 	}
 	return out
+}
+
+// keepUnfinished commits what a run stopped by quota left in the working directory and pushes it to the task
+// branch, so the run that continues the task (in this directory or another one, CLI or API) sees it. Nothing
+// is committed while merge conflicts are unresolved. One push, no force beyond the usual lease, no retry.
+func keepUnfinished(ctx context.Context, work, base string, spec store.RunSpec, conflicts []string, rep *reporter) bool {
+	if left := unresolved(work, conflicts); len(left) > 0 {
+		rep.log("额度用尽时还有没解决的合并冲突，未提交的改动没有保存：" + strings.Join(left, "、"))
+		return false
+	}
+	if dirty, _ := git(ctx, work, "status", "--porcelain"); strings.TrimSpace(dirty) != "" || merging(ctx, work) {
+		if _, err := git(ctx, work, "add", "-A"); err != nil {
+			rep.log(fmt.Sprintf("额度用尽，保存未提交的改动失败：%v", err))
+			return false
+		}
+		if _, err := git(ctx, work, "commit", "-q", "-m", spec.TaskID+": 额度用尽前的进度（未完成）"); err != nil {
+			rep.log(fmt.Sprintf("额度用尽，保存未提交的改动失败：%v", err))
+			return false
+		}
+	}
+	if countLines(gitOr(ctx, work, "rev-list", base+"..HEAD")) == 0 {
+		return false
+	}
+	if _, err := git(ctx, work, "push", "-q", "--force-with-lease", "origin", "HEAD:refs/heads/"+spec.Repo.Branch); err != nil {
+		rep.log(fmt.Sprintf("额度用尽，已提交的进度推送失败（留在工作目录 %s）：%v", filepath.Base(work), err))
+		return false
+	}
+	rep.log("额度用尽，已把目前的进度提交并推到 " + spec.Repo.Branch + "，接着跑的运行从这里继续")
+	return true
 }
 
 // devResult collects what a dev run leaves on the branch: commits, changed files, head.
@@ -494,6 +531,14 @@ func syncTarget(ctx context.Context, work, target string, rep *reporter) ([]stri
 
 // engineFor finds the run's engine on this machine: built in, defined in the app, or a plugin.
 func (n *Node) engineFor(spec store.RunSpec) (engine.Engine, bool) {
+	if spec.Engine.API != nil && spec.Engine.API.APIOn() {
+		// API mode: the model API instead of the subscription CLI; no CLI process is started.
+		if !engine.APICapable(spec.Engine.Key) {
+			return nil, false
+		}
+		eng := engine.API{Engine: spec.Engine.Key, Conf: *spec.Engine.API}
+		return eng, eng.Available()
+	}
 	eng, ok := engine.Get(spec.Engine.Key)
 	if spec.Engine.Custom != nil {
 		eng, ok = engine.Custom{Def: *spec.Engine.Custom}, true

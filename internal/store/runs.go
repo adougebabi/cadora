@@ -84,6 +84,9 @@ type EngineSpec struct {
 	SessionCost float64           `json:"sessionCost,omitempty"`
 	Key         string            `json:"key"`
 	Custom      *engine.CustomDef `json:"custom,omitempty"` // an engine defined in the app (any CLI)
+	// API: run through the engine's model API instead of its CLI (API mode). The key is filled in only in the
+	// spec handed to the space; the copy kept with the run has it removed (see redactSpec).
+	API *engine.APIConfig `json:"api,omitempty"`
 	Model       string            `json:"model,omitempty"`
 	Command     string            `json:"command,omitempty"` // script engine only
 	MaxMinutes  int               `json:"maxMinutes"`
@@ -102,6 +105,8 @@ type Detected struct {
 	Docker    bool                  `json:"docker"`
 	Browser   bool                  `json:"browser"`
 	Engines   []string              `json:"engines"` // engine keys whose CLI is installed
+	// APIEngines: engine keys whose model API key the space holds in its environment (API mode, T-167).
+	APIEngines []string `json:"apiEngines,omitempty"`
 	// Disk used by run worktrees (<data>/space/work) and repository caches (<data>/space/repos), in bytes.
 	WorkBytes int64 `json:"workBytes,omitempty"`
 	RepoBytes int64 `json:"repoBytes,omitempty"`
@@ -332,7 +337,7 @@ func syncEngines(tx *sql.Tx, spaceID string, det Detected, now int64) error {
 			return err
 		}
 	}
-	return nil
+	return syncAPIAccounts(tx, spaceID, det.APIEngines, now)
 }
 
 // Engine accounts are shown by label (as in the demo data); runs refer to engines by key.
@@ -799,10 +804,10 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 		type cand struct {
 			runID, taskID, kind, botID, projectID, title, brief, branch, criteria, deps, areas, lastReport, checks, prototypeID string
 			botName, engine, engineKey, fallback, model, repo, target, settings                                                 string
-			size, changedFiles                                                                                                  string
+			size, changedFiles, engineMode                                                                                      string
 			attempt                                                                                                             int
 		}
-		rows, err := tx.Query(`SELECT r.id, r.task_id, r.kind, r.bot_id, r.attempt, t.project_id, t.title, t.brief, t.branch, t.criteria, t.deps, t.areas, t.last_report, t.checks, t.prototype_id, t.size, t.changed_files,
+		rows, err := tx.Query(`SELECT r.id, r.task_id, r.kind, r.bot_id, r.attempt, t.project_id, t.title, t.brief, t.branch, t.criteria, t.deps, t.areas, t.last_report, t.checks, t.prototype_id, t.size, t.changed_files, t.engine_mode,
 				COALESCE(b.name,''), COALESCE(b.engine,''), COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), COALESCE(b.model,''), p.repo, COALESCE(NULLIF(t.target_branch,''), p.target_branch), p.settings
 			FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id JOIN projects p ON p.id=t.project_id
 			WHERE r.state='queued' AND r.cancel=0 AND (` + runnableTaskState + `)
@@ -814,7 +819,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 		var cands []cand
 		for rows.Next() {
 			var c cand
-			if err := rows.Scan(&c.runID, &c.taskID, &c.kind, &c.botID, &c.attempt, &c.projectID, &c.title, &c.brief, &c.branch, &c.criteria, &c.deps, &c.areas, &c.lastReport, &c.checks, &c.prototypeID, &c.size, &c.changedFiles,
+			if err := rows.Scan(&c.runID, &c.taskID, &c.kind, &c.botID, &c.attempt, &c.projectID, &c.title, &c.brief, &c.branch, &c.criteria, &c.deps, &c.areas, &c.lastReport, &c.checks, &c.prototypeID, &c.size, &c.changedFiles, &c.engineMode,
 				&c.botName, &c.engine, &c.engineKey, &c.fallback, &c.model, &c.repo, &c.target, &c.settings); err != nil {
 				rows.Close()
 				return err
@@ -895,7 +900,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			}
 			if agentRun(c.kind) && !taskPinned(tx, c.taskID) {
 				// Pool task: the bot that can run it here now (see pickPoolBot).
-				b, ok := pickPoolBot(tx, spaceID, c.projectID, c.kind, c.size, c.botID)
+				b, ok := pickPoolBot(tx, spaceID, c.projectID, c.kind, c.size, c.botID, c.engineMode == "api")
 				if !ok {
 					continue
 				}
@@ -914,21 +919,33 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			}
 			engineKey := c.engineKey
 			engineName := c.engine
+			apiTask := c.engineMode == "api"
 			if agentRun(c.kind) {
-				usable := engineUsable(tx, spaceID, engineKey)
-				nearlyOut := usable && engineUtilization(tx, spaceID, engineKey) >= NearlyOutOfQuota
+				usable := engineUsableFor(tx, spaceID, engineKey, apiTask)
+				nearlyOut := usable && !runsAPI(tx, engineKey, apiTask) && engineUtilization(tx, spaceID, engineKey) >= NearlyOutOfQuota
 				if !usable || nearlyOut {
-					if c.fallback != "" && engineUsable(tx, spaceID, c.fallback) {
+					if c.fallback != "" && engineUsableFor(tx, spaceID, c.fallback, apiTask) {
 						engineKey, engineName = c.fallback, engineLabel(c.fallback)
 					} else if !usable {
 						continue
 					}
 				}
 			}
+			// API mode (T-167): the run goes through the model API, under the engine's API account.
+			useAPI := (agentRun(c.kind) || c.kind == "resolve") && runsAPI(tx, engineKey, apiTask)
+			if useAPI {
+				engineName = apiLabel(engineKey)
+			}
 			sp := RunSpec{RunID: c.runID, Kind: c.kind, TaskID: c.taskID, ProjectID: c.projectID, Attempt: c.attempt, Title: c.title,
 				Repo:   RepoSpec{URL: c.repo, Target: c.target, Branch: c.branch},
 				Engine: EngineSpec{Key: engineKey, Model: c.model, MaxMinutes: runMinutes(c.size)},
 				Merge:  MergeSpec{Mode: st.MergeMode}}
+			if useAPI {
+				sp.Engine.API = apiSpec(tx, engineKey)
+				if sp.Engine.MaxTurns == 0 {
+					sp.Engine.MaxTurns = engine.DefaultAPIMaxTurns
+				}
+			}
 			// A rework continues the previous dev session when it runs on the same engine; whether it is the
 			// same space is the space's call (it resumes only in the session's own directory, see EngineSpec).
 			// Another engine, or nothing to resume, starts a fresh session with the full brief.
@@ -937,7 +954,9 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 				if session, err = previousSession(tx, c.taskID, c.botID, c.kind); err != nil {
 					return err
 				}
-				if session.engine == engineKey {
+				// An API run has no CLI session to continue: it gets the full brief (and the task branch with
+				// the earlier progress).
+				if session.engine == engineKey && !useAPI {
 					sp.Engine.SessionID, sp.Engine.SessionRun, sp.Engine.ResumePrompt = session.id, session.run, c.lastReport
 					sp.Engine.SessionCost = session.cost
 				}
@@ -1028,7 +1047,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			}
 			spec = &sp
 			now := s.now()
-			if _, err := tx.Exec("UPDATE runs SET state='running', space_id=?, started=?, heartbeat=?, spec=?, engine=?, summary='开工',quota_reset_id=coalesce((SELECT reset_id FROM engine_accounts WHERE space_id=? AND engine=?),0) WHERE id=?", spaceID, now, now, encodeJSON(sp), firstNonEmpty(engineName, "git"), spaceID, engineName, sp.RunID); err != nil {
+			if _, err := tx.Exec("UPDATE runs SET state='running', space_id=?, started=?, heartbeat=?, spec=?, engine=?, summary='开工',quota_reset_id=coalesce((SELECT reset_id FROM engine_accounts WHERE space_id=? AND engine=?),0) WHERE id=?", spaceID, now, now, encodeJSON(redactSpec(sp)), firstNonEmpty(engineName, "git"), spaceID, engineName, sp.RunID); err != nil {
 				return err
 			}
 			taskState := runTaskStates[c.kind]
@@ -1053,6 +1072,8 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 				}
 				if engineKey != c.engineKey {
 					text += "，主引擎额度快用完或不可用，我改用备用引擎"
+				} else if useAPI && apiTask {
+					text += "，这次直接调模型 API，不走订阅 CLI"
 				}
 			case "verify":
 				text = fmt.Sprintf("我开始验收 %s（在 %s 上）", sp.TaskID, spaceName)
@@ -1114,12 +1135,16 @@ func previousSession(tx *sql.Tx, taskID, botID, kind string) (devSession, error)
 	return session, nil
 }
 
-func engineUsable(tx *sql.Tx, spaceID, key string) bool {
+// engineUsable: key can run on spaceID now, through the account it uses (its CLI, or its API in API mode).
+func engineUsable(tx *sql.Tx, spaceID, key string) bool { return engineUsableFor(tx, spaceID, key, false) }
+
+// engineUsableFor is engineUsable for a task that may have been switched to API mode (apiTask).
+func engineUsableFor(tx *sql.Tx, spaceID, key string, apiTask bool) bool {
 	if key == "" {
 		return false
 	}
 	var state string
-	err := tx.QueryRow("SELECT state FROM engine_accounts WHERE space_id=? AND engine=?", spaceID, engineLabel(key)).Scan(&state)
+	err := tx.QueryRow("SELECT state FROM engine_accounts WHERE space_id=? AND engine=?", spaceID, engineAccount(tx, key, apiTask)).Scan(&state)
 	return err == nil && state == "ok"
 }
 
@@ -1541,7 +1566,12 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			if record.Raw == "" && record.RawEvent == "" {
 				record.Raw = r.Summary
 			}
-			if record.RetryAt <= now {
+			if apiManualSource(record.Source) {
+				// Invalid key, empty balance: retrying cannot help. Stop here until a person acts (a new key in
+				// Settings, lifting the limit, or going back to the CLI) — never an endless retry loop.
+				record.RetryAt, record.ResetAt = now+apiManualPause.Milliseconds(), 0
+				r.ResetAt = 0
+			} else if record.RetryAt <= now {
 				record.RetryAt = now + time.Hour.Milliseconds()
 			}
 			if err := record.save(tx); err != nil {
@@ -2418,7 +2448,7 @@ const NearlyOutOfQuota = 0.95
 
 func engineUtilization(tx *sql.Tx, spaceID, key string) float64 {
 	var u float64
-	tx.QueryRow("SELECT utilization FROM engine_accounts WHERE space_id=? AND engine=?", spaceID, engineLabel(key)).Scan(&u)
+	tx.QueryRow("SELECT utilization FROM engine_accounts WHERE space_id=? AND engine=?", spaceID, engineAccount(tx, key, false)).Scan(&u)
 	return u
 }
 

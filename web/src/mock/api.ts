@@ -8,7 +8,7 @@ import { cleanLabel, distinctLabels, labelKey, MAX_LABEL_LENGTH, MAX_TASK_LABELS
 import { actionLines, assignmentLine } from '@/store/action-echo'
 import { ApiError } from '@/lib/http'
 import { applyMoveToTasks, isOpenTask, normalizePriority, normalizeSize, sortByQueue } from '@/lib/queue'
-import type { Bot, ChatImage, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Memory, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderInput, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TextMessage } from '@/lib/types'
+import type { Bot, ChatImage, Conversation, CustomEngine, DocsCheck, EngineApi, EngineApiInput, EngineChoice, InboxItem, Memory, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderInput, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TextMessage } from '@/lib/types'
 
 // Project memory in the demo (design §7.7).
 const mockMemories: Memory[] = [
@@ -86,6 +86,23 @@ async function respond<T>(value: T, _empty?: T): Promise<T> {
 }
 
 let customEngines: CustomEngine[] = []
+// API mode of the built-in engines (T-167). Codex has a key (so T-18 can switch to the API); Claude has none.
+const apiDefaults: Record<string, Pick<EngineApi, 'envKey' | 'defaultBaseUrl' | 'defaultModel' | 'protocol'>> = {
+  claude: { envKey: 'ANTHROPIC_API_KEY', defaultBaseUrl: 'https://api.anthropic.com', defaultModel: 'claude-opus-5-5', protocol: 'anthropic' },
+  codex: { envKey: 'OPENAI_API_KEY', defaultBaseUrl: 'https://api.openai.com/v1', defaultModel: 'gpt-5', protocol: 'openai' },
+  antigravity: { envKey: 'GEMINI_API_KEY', defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', defaultModel: 'gemini-2.5-pro', protocol: 'openai' },
+}
+const engineApis: Record<string, { mode: 'cli' | 'api'; hasKey: boolean; baseUrl?: string; model?: string }> = {
+  claude: { mode: 'cli', hasKey: false },
+  codex: { mode: 'cli', hasKey: true },
+  antigravity: { mode: 'cli', hasKey: false },
+}
+const apiView = (key: string): EngineApi | undefined => {
+  const d = apiDefaults[key]
+  if (!d) return undefined
+  const c = engineApis[key]
+  return { ...d, ...c, envSpaces: [], ready: c.hasKey }
+}
 const images = new Map<string, { url: string; image: ChatImage }>()
 const noAssist = { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: '' }
 let provider: ProviderSettings = { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: 'Mock（未配置模型）', assist: noAssist }
@@ -469,10 +486,30 @@ export const api = {
         key,
         label: { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', antigravity: 'Antigravity', script: '脚本' }[key],
         builtin: true,
+        api: apiView(key),
         spaces: db.spaces.flatMap((sp) => sp.engines.filter((e) => e.name === ({ claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', antigravity: 'Antigravity', script: '脚本' }[key])).map((e) => ({ id: sp.id, name: sp.name, state: e.state }))),
       })),
       ...customEngines.map((c) => ({ key: c.key, label: c.key, builtin: false, custom: c, spaces: [] })),
     ]),
+  async saveEngineApi(key: string, v: EngineApiInput) {
+    await wait(200)
+    const c = engineApis[key]
+    if (!c) throw new ApiError(400, 'INVALID', `${key} 没有 API 模式`)
+    const hasKey = (c.hasKey && !v.clearKey) || !!v.key
+    if (v.mode === 'api' && !hasKey) throw new ApiError(409, 'API_KEY_MISSING', '还没有配置 API key，API 模式用不了。到「设置 → 引擎」填写 API key 后再切换')
+    engineApis[key] = { mode: hasKey ? v.mode ?? c.mode : 'cli', hasKey, baseUrl: v.baseUrl || undefined, model: v.model || undefined }
+    return apiView(key)!
+  },
+  async setTaskEngineMode(taskId: string, mode: 'api' | 'cli') {
+    await wait(200)
+    const task = db.tasks.find((t) => t.id === taskId)
+    if (!task) throw new ApiError(404, 'NOT_FOUND', `找不到任务 ${taskId}`)
+    const engine = db.bots.find((b) => b.id === task.botId)?.engineKey ?? ''
+    if (mode === 'api' && !engineApis[engine]?.hasKey) throw new ApiError(409, 'API_KEY_MISSING', '还没有配置这个引擎的 API key，API 模式用不了。到「设置 → 引擎」填写后再切换')
+    Object.assign(task, mode === 'api'
+      ? { engineMode: 'api', state: task.state === 'parked' ? 'ready' : task.state, parkedReason: '', quotaTarget: undefined, queueWait: undefined }
+      : { engineMode: undefined })
+  },
   async saveEngine(v: CustomEngine) {
     await wait(200)
     customEngines = [...customEngines.filter((c) => c.key !== v.key), v]

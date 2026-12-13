@@ -137,7 +137,7 @@ const taskReadCols = taskMetaCols + queuePosCol + taskTailCols
 
 const (
 	taskMetaCols = taskCols + ",target_branch,priority,size,labels,parent_id,bot_pinned,"
-	taskTailCols = ",design_reason,design_skip"
+	taskTailCols = ",design_reason,design_skip,engine_mode"
 	// taskListCols reads the raw queue_pos instead of queuePosCol: a whole project's list ranks its open
 	// tasks in Go (rankQueue) rather than counting the tasks ahead of each one in SQL, which grows with
 	// open tasks × project tasks.
@@ -171,7 +171,7 @@ func rankQueue(tasks []model.Task) {
 func scanTask(sc interface{ Scan(...any) error }) (model.Task, error) {
 	var t model.Task
 	var criteria, deps, flags, areas, checks, labels, skip string
-	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt, &t.Brief, &areas, &t.LastReport, &checks, &t.TargetBranch, &t.Priority, &t.Size, &labels, &t.ParentID, &t.BotPinned, &t.QueuePos, &t.DesignReason, &skip)
+	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt, &t.Brief, &areas, &t.LastReport, &checks, &t.TargetBranch, &t.Priority, &t.Size, &labels, &t.ParentID, &t.BotPinned, &t.QueuePos, &t.DesignReason, &skip, &t.EngineMode)
 	t.Criteria, t.Deps, t.Flags, t.Areas, t.Checks, t.Labels = []model.Criterion{}, []string{}, []string{}, []string{}, []model.Check{}, []string{}
 	decodeJSON(labels, &t.Labels)
 	if t.Labels == nil {
