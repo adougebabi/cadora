@@ -65,7 +65,7 @@ export const bots: Bot[] = [
 ]
 
 bots.unshift(
-  { ...bots[0], id: 'cad-pm', projectId: 'cadora', name: 'PM Bot' },
+  { ...bots[0], id: 'cad-pm', costToday: 0.03, projectId: 'cadora', name: 'PM Bot' },
   { ...bots[3], id: 'cad-dev', projectId: 'cadora', name: 'Codex Bot', engine: 'Codex', engineKey: 'codex', currentTaskId: 'T-48', activity: '实现任务标签筛选' },
   { ...bots[2], id: 'cad-ops', projectId: 'cadora', name: 'DevOps Bot', currentTaskId: 'T-49', activity: '等你增加运行次数' },
   { ...bots[4], id: 'cad-qa', projectId: 'cadora', name: 'QA Bot', currentTaskId: 'T-48', activity: '验证任务筛选' },
@@ -474,6 +474,35 @@ export const messages: Message[] = [
       { label: '检查合并状态', state: 'todo' },
       { label: '重新排队 T-92', state: 'todo' },
     ],
+  },
+  {
+    id: 'cad-built', conversationId: 'pm:cadora', author: 'pm', at: min(0.4), kind: 'decision', decisionId: 'D-built',
+    question: '按这个草案建 2 个任务吗？', resolved: true, chosen: 'create',
+    options: [{ id: 'create', label: '按这个建', detail: '' }],
+    createdTasks: [{ id: 'T-48', assignee: 'Codex Bot' }, { id: 'T-49', assignee: 'Codex Bot' }],
+  },
+  {
+    id: 'cad-limit', conversationId: 'pm:cadora', author: 'pm', at: min(0.3), kind: 'decision', decisionId: 'D-limit', taskId: 'T-49',
+    question: '任务已达运行上限，怎么处理？',
+    context: '我已运行 11 次，队列测试仍未通过。你可以加一次运行机会，或先暂停排查。',
+    options: [
+      { id: 'pause', label: '暂停任务，先排查', detail: '保留当前分支和运行记录', recommended: true },
+      { id: 'retry', label: '增加一次运行机会', detail: '从上次失败的步骤继续' },
+    ],
+  },
+  {
+    id: 'cad-draft', conversationId: 'pm:cadora', author: 'pm', at: min(0.2), kind: 'decision', decisionId: 'D-draft',
+    question: '按这个草案建 2 个任务吗？',
+    draft: {
+      summary: '我把这次改动拆成两条：后端整理开发提交结果，前端按效果图展示进度、提交记录和停住的原因。',
+      tasks: [
+        { title: '后端：结构化开发提交、清理与停住结果字段', assignee: 'Codex Bot',
+          criteria: ['提交记录包含分支和短 SHA。', '文件列表逐项显示增删行数。', '任务停住时返回原因和恢复条件。'] },
+        { title: '前端：实现开发进度行、提交卡与停住卡组件', assignee: 'DevOps Bot',
+          criteria: ['进行中显示当前步骤。', '点击提交卡可展开文件列表。', '停住卡在手机上完整显示原因。'] },
+      ],
+    },
+    options: [{ id: 'create', label: '按这个建', detail: '', recommended: true }, { id: 'revise', label: '我再改改', detail: '' }],
   },
   // companion-chat · PM
   { id: 'm1', conversationId: 'pm:cc', author: 'user', at: hr(3.2), kind: 'text', text: '签到页头像不显示了' },

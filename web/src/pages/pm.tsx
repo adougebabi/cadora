@@ -42,7 +42,7 @@ export default function PmPage() {
           </QueryView>
         </div>
         <div className={cn(COLUMN, 'sticky bottom-0 z-10')}>
-          <Composer conversationId={`pm:${pid}`} placeholder={t('chat.placeholder')} />
+          <Composer conversationId={`pm:${pid}`} placeholder={`问 ${name.split(' · ')[0] || '项目'} · PM…`} />
         </div>
       </ChatDropZone>
     </div>
@@ -55,7 +55,7 @@ function PmBar({ name, pm }: { name: string; pm?: Bot }) {
   const online = pm ? pm.status !== 'offline' : undefined
   return (
     <header data-testid="pm-bar" className="pt-safe sticky top-0 z-20 bg-background/90 backdrop-blur supports-[backdrop-filter]:bg-background/75">
-      <div className="flex h-16 border-b lg:h-12 items-center gap-1 px-1 sm:px-3">
+      <div className="flex h-16 border-b items-center gap-1 px-1 sm:px-3">
 
         <Link
           to="/"
@@ -64,21 +64,17 @@ function PmBar({ name, pm }: { name: string; pm?: Bot }) {
         >
           <ChevronLeft className="size-5" />
         </Link>
-        <span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary/10 lg:hidden"><Crown className="size-5 text-warning"/></span>
-        <div className="flex min-w-0 flex-1 gap-0.5 max-lg:ps-1 max-lg:flex-col lg:items-center lg:gap-3">
-          <h1 className="flex min-w-0 items-center gap-1.5 text-[15px] font-medium">
-            <span className="truncate lg:hidden">{pm?.name ?? 'PM'}</span>
-            <span className="hidden min-w-0 truncate lg:block">{name || 'cadora'}</span>
-            <span className="hidden shrink-0 text-muted-foreground lg:block" aria-hidden>/</span>
-            <span className="hidden shrink-0 lg:block">PM 直连</span>
-          </h1>
+        <span className="hidden max-w-[30%] truncate font-medium text-muted-foreground lg:block">{name.split(' · ')[0]}</span>
+        <span className="mx-2 hidden text-muted-foreground/60 lg:block" aria-hidden>/</span>
+        <Crown className="me-1 size-5 shrink-0 fill-current text-primary" aria-hidden />
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <h1 className="text-[15px] font-semibold">PM 直连</h1>
           {pm && (
-            <p data-testid="pm-bar-status" className="flex min-w-0 items-center gap-2 whitespace-nowrap text-xs text-muted-foreground tabular-nums">
-              {name && <span className="min-w-0 max-w-20 truncate lg:hidden">{name.split(' · ')[0]} ·</span>}
+            <p data-testid="pm-bar-status" className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground tabular-nums">
+              <span>PM 智能体 ·</span>
               <span>{Number.isFinite(pm.costToday) ? t('group.costToday', { cost: pm.costToday.toFixed(2) }) : '今日花费未知'}</span>
               <span aria-hidden>·</span>
-              <span className="inline-flex items-center gap-1">
-                <span className={cn('size-1.5 rounded-full', online ? 'bg-[#06B6D4]' : 'bg-muted-foreground/50')} aria-hidden />
+              <span className={cn(online && 'text-success')}>
                 {online ? t('spaceState.online') : t('spaceState.offline')}
               </span>
             </p>

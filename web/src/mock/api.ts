@@ -507,8 +507,32 @@ export const api = {
       return { stepSkip: task?.stepSkips?.at(-1) }
     }
     db.messages.forEach((m) => {
-      if (m.kind === 'decision' && m.decisionId === decisionId) m.chosen = optionId
+      if (m.kind !== 'decision' || m.decisionId !== decisionId) return
+      m.chosen = optionId
+      if (m.draft && optionId === 'create' && !m.createdTasks) {
+        const projectId = m.conversationId.split(':')[1]
+        const parentId = 'T-254'
+        const base = { projectId, criteria: [], deps: [], reworkCount: 0, updatedAt: Date.now(), flags: [] }
+        db.tasks.push({ ...base, id: parentId, kind: 'parent', title: '开发进度与提交结果展示', state: 'ready' })
+        m.createdTasks = m.draft.tasks.map(({ title, assignee, criteria }, index) => {
+          const id = `T-${255 + index}`
+          const botId = db.bots.find(bot => bot.projectId === projectId && bot.name === assignee)?.id
+          db.tasks.push({ ...base, id, parentId, kind: 'dev', title, state: 'ready', botId,
+            criteria: criteria.map((text, i) => ({ id: `C${i + 1}`, text })) })
+          return { id, assignee }
+        })
+      }
     })
+    if (decisionId === 'D-draft') return
+    if (decisionId === 'D-limit') {
+      const task = taskById('T-49')
+      if (task && optionId === 'retry') {
+        task.parkedReason = undefined
+        setTask(task, 'ready')
+        db.inbox = db.inbox.filter(item => item.taskId !== task.id)
+      }
+      return
+    }
     const t = db.tasks.find((x) => x.id === 'T-16')
     if (t && optionId === 'spike') {
       setTask(t, 'ready')
