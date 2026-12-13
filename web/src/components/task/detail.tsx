@@ -1,4 +1,4 @@
-import { hasValue } from '@/lib/task-detail'
+import { criterionStatus, hasValue } from '@/lib/task-detail'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Bot as BotIcon, Check, Paperclip, ChevronRight } from 'lucide-react'
@@ -34,15 +34,6 @@ export function DetailCard({ title, action, children, muted }: {
   )
 }
 
-function criterionStatus(c: Criterion, checks: CheckResult[]) {
-  if (c.status === 'pass') return 'pass'
-  if (c.status === 'skip') return 'pending'
-  const results = checks.filter(check => check.criteria?.includes(c.id))
-  if ([c.status, ...results.map(r => r.status)].some(value => value === 'fail' || value === 'error' || value === 'baseline_fail')) return 'fail'
-  if (results.length && results.every(r => r.status === 'pass')) return 'pass'
-  return 'pending'
-}
-
 export function Acceptance({ criteria, checks = [] }: { criteria: Criterion[]; checks?: CheckResult[] }) {
   const { t } = useTranslation()
   return (
@@ -51,7 +42,7 @@ export function Acceptance({ criteria, checks = [] }: { criteria: Criterion[]; c
         <ul className="space-y-3">
           {criteria.map((c, i) => {
             const id = c.id || `C${i + 1}`
-            const status = criterionStatus(c, checks)
+            const status = criterionStatus(c.id ? c : { ...c, id }, checks)
             return (
               <li key={id} className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-1.5 leading-6">
                 <strong className="font-semibold tabular-nums">{id}</strong>
@@ -115,7 +106,7 @@ export function TaskAside({ task, bot, merged, repo, environment }: {
     [t('task.push.status'), push.status === 'unpushed'
       ? <Pill data-push-status="unpushed" tone="warning">{t('task.push.unpushed')}</Pill>
       : push.status === 'pushed' && <span data-push-status="pushed">{t('task.push.pushed')}</span>],
-    [t('task.push.commit'), hasValue(push.shortCommit) && <code data-task-commit title={push.commitSha ?? undefined} className="font-mono select-text">{push.shortCommit}</code>],
+    [t('task.push.commit'), push.shortCommit && /^[0-9a-f]+$/i.test(push.commitSha ?? '') && <code data-task-commit title={push.commitSha ?? undefined} className="font-mono select-text">{push.shortCommit}</code>],
     [t('task.push.pushedAt'), push.pushedAt !== null && <PushTime at={push.pushedAt} />],
   ]
   return (
@@ -167,18 +158,19 @@ function UsageCard({ taskId }: { taskId: string }) {
 
 function UsageFacts({ usage: u }: { usage: TaskUsage }) {
   if (u.runs === 0) return <p className="text-muted-foreground">还没有调用模型的运行</p>
-  const known = u.runs - u.unknownRuns > 0
+  const known = u.runs > u.unknownRuns
+  const priced = u.runs - u.unknownRuns > (u.unpriced ?? 0) && u.cost > 0
   return (
     <div data-task-usage className="space-y-3">
       <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-[13px] tabular-nums [&_dt]:text-xs [&_dt]:text-muted-foreground">
-        <div><dt>折合费用</dt><dd>{known && u.cost > 0 ? formatCost(u.cost) : '未计费'}</dd></div>
+        <div><dt>折合费用</dt><dd>{priced ? formatCost(u.cost) : '未计费'}</dd></div>
         {known && <>
           <div><dt>输入 Token</dt><dd><Tokens n={u.input} />{u.cached > 0 && <span className="inline-block text-xs text-muted-foreground">（缓存读 <Tokens n={u.cached} />）</span>}</dd></div>
           <div><dt>输出 Token</dt><dd><Tokens n={u.output} /> token</dd></div>
         </>}
         <div><dt>运行次数</dt><dd>{u.runs} 次{u.unknownRuns > 0 && ` · ${u.unknownRuns} 次未报用量`}{!!u.subtasks && ` · 含 ${u.subtasks} 个子任务`}</dd></div>
       </dl>
-      {u.cost > 0 && <p className="text-xs text-muted-foreground">{u.estimated ? '部分费用按价格表估算' : '费用按模型用量折算'}{u.unpriced ? `，另有 ${u.unpriced} 次未计费` : ''}</p>}
+      {priced && <p className="text-xs text-muted-foreground">{u.estimated ? '部分费用按价格表估算' : '费用按模型用量折算'}{u.unpriced ? `，另有 ${u.unpriced} 次未计费` : ''}</p>}
     </div>
   )
 }

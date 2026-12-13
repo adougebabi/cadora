@@ -23,9 +23,9 @@ export function NewTaskButton({ projectId, bots }: { projectId: string; bots: Bo
   const chosen = bot
   return (
     <>
-      <Button variant="outline" size="touch" className="h-8 text-sm font-semibold [@media(pointer:coarse)]:h-11" onClick={() => setOpen(true)}>
+      <Button variant="outline" size="touch" aria-label={t('group.newTask')} className="max-[769px]:p-0 h-8 text-sm font-semibold [@media(pointer:coarse)]:h-11" onClick={() => setOpen(true)}>
         <Plus />
-        {t('group.newTask')}
+        <span className="max-[769px]:sr-only">{t('group.newTask')}</span>
       </Button>
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent side="bottom" className="mx-auto max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]">

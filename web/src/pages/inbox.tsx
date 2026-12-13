@@ -1,17 +1,18 @@
+import { useIsDesktop } from '@/lib/use-desktop'
+import { Composer, MessageList } from '@/components/chat'
+import { ChatDropZone } from '@/components/chat/images'
 import { ResetButton } from '@/components/engine-limit'
-import { InboxAvatar, MemberAvatar } from '@/components/bot/avatar'
+import { TaskChip } from '@/components/chat/thinking'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { useState, useSyncExternalStore } from 'react'
 import { cn } from 'cn'
-import { BookOpen, Check, CheckCheck, ChevronDown, ChevronRight, ListFilter, RotateCw, TriangleAlert, Clock, Eye, GitPullRequest, HelpCircle, NotebookPen, Server, Wallet, Zap } from 'lucide-react'
+import { Bot as BotIcon, Crown, BookOpen, Check, CheckCheck, ChevronDown, ChevronRight, ListFilter, RotateCw, TriangleAlert, Clock, Eye, GitPullRequest, HelpCircle, NotebookPen, Server, Wallet, Zap } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { EmptyState, ListSkeleton, PageHeader, Pill, QueryView, Section, TimeAgo } from '@/components/common'
-import { Composer, MessageList } from '@/components/chat'
-import { cardRowClass, ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskRef } from '@/components/chat/card'
-import { ChatDropZone } from '@/components/chat/images'
+import { cardRowClass, ChatCard, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle } from '@/components/chat/card'
 import { useAllBots, useDecide, useInbox, useMessages, useProjects, useResolveInbox, useReviewProposal, useSpaces, useTaskAction } from '@/lib/queries'
 import type { Bot, InboxItem, InboxKind } from '@/lib/types'
 import type { Tone } from '@/lib/status'
@@ -68,10 +69,12 @@ const defaultSource: Partial<Record<InboxKind, string>> = { knowledge: 'PM', dec
 
 export default function InboxPage() {
   const { t } = useTranslation()
+  const desktop = useIsDesktop('(min-width: 769px)')
+  const chat = useMessages('inbox', desktop)
   const inbox = useInbox()
   const bots = useAllBots()
   const activeBots = bots.data?.filter(bot => !bot.deleted && bot.currentTaskId)
-  const chat = useMessages('inbox')
+
   const handled = useHandled()
   const [filter, setFilter] = useState<InboxKind | 'all'>('all')
   const [refreshing, setRefreshing] = useState(false)
@@ -89,9 +92,51 @@ export default function InboxPage() {
   }
   const sourceBot = (item: InboxItem) => activeBots?.find(b => b.projectId === item.projectId && b.currentTaskId === item.taskId)
 
+  const content = (
+    <div className="flex-1 space-y-6 px-2 py-2 max-lg:pb-[calc(6rem+env(safe-area-inset-bottom))] lg:px-6">
+      <QueryView
+        query={inbox}
+        isEmpty={(list) => list.length === 0 && history.length === 0}
+        loading={<ListSkeleton rows={4} avatar={false} />}
+        empty={<EmptyState icon={<CheckCheck className="size-5" />} title={t('inbox.allClear')} detail={t('inbox.allClearDetail')} />}
+      >
+        {(list) => (
+          <>
+            {pending === 0 && history.length > 0 && filter === 'all' && (
+              <EmptyState icon={<CheckCheck className="size-5" />} title={t('inbox.allClear')} detail={t('inbox.allClearDetail')} />
+            )}
+            {[false, true].map(waiting => {
+              const group = list.filter(item => !!item.waiting === waiting && shown(item.kind)).sort(newestFirst)
+              return group.length > 0 && (
+                <Section key={String(waiting)} className={waiting ? '' : 'max-[769px]:[&>div:first-child]:sr-only'} title={waiting ? '等待中' : '待处理'}>
+                  <ul className="space-y-2">
+                    {group.map(item => (
+                      <li key={item.id}>
+                        <InboxCard item={item} bot={sourceBot(item)} />
+                      </li>
+                    ))}
+                  </ul>
+                </Section>
+              )
+            })}
+            <HandledSection
+              entries={history.filter(h => shown(h.item.kind))}
+              open={historyOpen}
+              onToggle={() => setHistoryOpen(o => !o)}
+            />
+          </>
+        )}
+      </QueryView>
+      {desktop && <Section title={t('role.inbox') + ' bot'}>
+        <QueryView query={chat} loading={<ListSkeleton rows={1} />} empty={null}>
+          {(messages) => <MessageList messages={messages} />}
+        </QueryView>
+      </Section>}
+    </div>
+  )
   return (
-    <div className="flex min-h-svh flex-col">
-      <PageHeader
+    <div className="flex min-h-svh flex-col max-[769px]:[&>header]:bg-background!">
+      <PageHeader back={desktop ? false : "home"}
         title={t('inbox.title')}
         actions={
           <>
@@ -100,7 +145,7 @@ export default function InboxPage() {
                 {t('home.pending', { count: pending })}
               </Pill>
             )}
-            <Button variant="ghost" size="icon-touch" aria-label="刷新" disabled={refreshing} onClick={refresh}>
+            <Button variant="ghost" size="icon-touch" className="order-last" aria-label="刷新" disabled={refreshing} onClick={refresh}>
               <RotateCw className={cn(refreshing && 'animate-spin motion-reduce:animate-none')} />
             </Button>
             <DropdownMenu>
@@ -124,49 +169,10 @@ export default function InboxPage() {
           </>
         }
       />
-      <ChatDropZone conversationId="inbox" className="flex flex-1 flex-col">
-        <div className="flex-1 space-y-6 px-3 py-4 lg:px-6">
-          <QueryView
-            query={inbox}
-            isEmpty={(list) => list.length === 0 && history.length === 0}
-            loading={<ListSkeleton rows={4} avatar={false} />}
-            empty={<EmptyState icon={<CheckCheck className="size-5" />} title={t('inbox.allClear')} detail={t('inbox.allClearDetail')} />}
-          >
-            {(list) => (
-              <>
-                {pending === 0 && history.length > 0 && filter === 'all' && (
-                  <EmptyState icon={<CheckCheck className="size-5" />} title={t('inbox.allClear')} detail={t('inbox.allClearDetail')} />
-                )}
-                {[false, true].map(waiting => {
-                  const group = list.filter(item => !!item.waiting === waiting && shown(item.kind)).sort(newestFirst)
-                  return group.length > 0 && (
-                    <Section key={String(waiting)} title={waiting ? '等待中' : '待处理'}>
-                      <ul className="space-y-3">
-                        {group.map(item => (
-                          <li key={item.id}>
-                            <InboxCard item={item} bot={sourceBot(item)} />
-                          </li>
-                        ))}
-                      </ul>
-                    </Section>
-                  )
-                })}
-                <HandledSection
-                  entries={history.filter(h => shown(h.item.kind))}
-                  open={historyOpen}
-                  onToggle={() => setHistoryOpen(o => !o)}
-                />
-              </>
-            )}
-          </QueryView>
-          <Section title={t('role.inbox') + ' bot'}>
-            <QueryView query={chat} loading={<ListSkeleton rows={1} />} empty={null}>
-              {(messages) => <MessageList messages={messages} />}
-            </QueryView>
-          </Section>
-        </div>
+      {desktop ? <ChatDropZone conversationId="inbox" className="flex flex-1 flex-col">
+        {content}
         <Composer conversationId="inbox" placeholder={t('inbox.askPlaceholder')} />
-      </ChatDropZone>
+      </ChatDropZone> : content}
     </div>
   )
 }
@@ -284,38 +290,40 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
   const source = bot?.name ?? defaultSource[item.kind] ?? (space && `空间 ${space}`)
 
   return (
-    <ChatCard busy={busy}>
-      <ChatCardText>
+    <ChatCard busy={busy} className="max-[769px]:rounded-xl max-[769px]:border-transparent max-[769px]:bg-transparent">
+      <ChatCardText className="gap-1.5 px-3 pt-3 pb-2">
         <ChatCardMeta>
-          {bot ? <MemberAvatar bot={bot} size={24} label={bot.name} /> : <InboxAvatar size={24} />}
-          {item.taskId && item.projectId && (
-            <TaskRef id={item.taskId} onClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: { pid: item.projectId!, tid } })} />
-          )}
+          <span className="size-2 rounded-full bg-warning" aria-hidden />
+          {source === 'PM' ? <Crown className="size-4 text-warning"/> : <BotIcon className="size-4 text-info"/>}
           <Pill tone={meta.tone} icon={meta.icon}>
             {t(`inbox.kind.${item.kind}`)}
           </Pill>
           {(project || source) && (
-            <span className="flex min-w-0 items-center gap-1" data-testid="inbox-source">
+            <span className="flex min-w-0 flex-1 basis-32 items-center gap-1 text-[13px] font-medium text-foreground" data-testid="inbox-source">
+              {source && <span className="shrink-0 max-w-full [overflow-wrap:anywhere]">{source}</span>}
+              {project && source && <span aria-hidden>·</span>}
               {project && (
                 <Link
                   to="/p/$pid/group"
                   params={{ pid: project.id }}
-                  className="relative max-w-full truncate rounded-sm text-xs text-muted-foreground underline-offset-2 outline-none after:absolute after:top-1/2 after:left-1/2 after:h-11 after:w-full after:min-w-11 after:-translate-x-1/2 after:-translate-y-1/2 hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+                  title={project.name}
+                  className="relative min-h-0! min-w-0 max-w-full truncate rounded-sm text-[13px] underline-offset-2 outline-none after:absolute after:top-1/2 after:left-1/2 after:h-11 after:w-full after:min-w-11 after:-translate-x-1/2 after:-translate-y-1/2 hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
                 >
-                  {project.name}
+                  {project.name.split(' · ')[0]}
                 </Link>
               )}
-              {project && source && <span aria-hidden>·</span>}
-              {source && <span className="truncate">{source}</span>}
+
             </span>
           )}
           <TimeAgo at={item.at} className="ms-auto shrink-0" />
         </ChatCardMeta>
-        <ChatCardTitle>{item.title}</ChatCardTitle>
-        {item.detail && <ChatCardBody>{item.detail}</ChatCardBody>}
+        <ChatCardTitle className="font-semibold">
+          {item.taskId && item.projectId && <TaskChip id={item.taskId} onClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: {pid:item.projectId!,tid} })} />}
+          {item.taskId && item.title.startsWith(item.taskId + ' ') ? item.title.slice(item.taskId.length + 1) : item.title}</ChatCardTitle>
+        {item.detail && <p className="text-sm text-muted-foreground whitespace-pre-line [overflow-wrap:anywhere]">{item.detail}</p>}
       </ChatCardText>
       {(actions.length > 0 || item.affectedTasks?.length || item.quotaTarget) && (
-        <ChatCardInset>
+        <ChatCardInset className="px-3 pb-3">
           {item.affectedTasks?.map(task => (
             <Link key={task.id} className={cardRowClass} to="/p/$pid/task/$tid" params={{ pid: task.projectId, tid: task.id }}>
               <span className="shrink-0 font-mono text-foreground">{task.id}</span>
@@ -324,14 +332,14 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
               <ChevronRight className="size-4 shrink-0" aria-hidden />
             </Link>
           ))}
-          <ChatCardActions>
+          <div className="flex flex-wrap items-center justify-end gap-2">
             {actions.map((a) => (
-              <Button key={a.id} type="button" variant={a.primary && item.kind !== 'quota' ? 'default' : 'outline'} size="touch" disabled={busy} onClick={() => run(a.id)}>
+              <Button key={a.id} type="button" variant={a.primary && item.kind !== 'quota' ? 'default' : 'outline'} size="sm" className="relative min-h-0! h-8 max-w-full rounded-lg px-3 text-[13px] after:absolute after:inset-x-0 after:-inset-y-1.5" disabled={busy} onClick={() => run(a.id)}>
                 {a.label}
               </Button>
             ))}
             {item.quotaTarget && <ResetButton {...item.quotaTarget} />}
-          </ChatCardActions>
+          </div>
         </ChatCardInset>
       )}
     </ChatCard>

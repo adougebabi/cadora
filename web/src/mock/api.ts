@@ -431,6 +431,9 @@ export const api = {
       setTask(t, 'paused')
     } else if (action === 'resume') {
       setTask(t, 'ready')
+    } else if (action === 'reopen') {
+      if (t.state !== 'done' || t.kind === 'parent') throw new Error(`${t.id} 还没完成，不能重新打开`)
+      setTask(t, 'ready')
     } else if (action === 'retry') {
       if (t.runLimit && t.state === 'parked') {
         t.runLimit += 2
