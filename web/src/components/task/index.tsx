@@ -332,7 +332,7 @@ export function TaskRow({ task, bot, bots = [], subtasks, className }: { task: T
         {summary && <ParentLevels summary={summary} />}
         {bot && (
           <span className="inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-            <CardBotChip bot={bot} /> {bot.engine}
+            <CardBotChip bot={bot} /> {task.engineKey === 'api' ? 'API 引擎' : bot.engine}
           </span>
         )}
         {push.branch && <BranchLabel branch={push.branch} title={t('task.branch')} />}
@@ -1608,7 +1608,9 @@ function BoardCard({
   const push = getTaskPushInfo(task)
   const pm = bots.find(b => b.role === 'pm' && !b.deleted)
   const [reasonOpen, setReasonOpen] = useState(false)
-  const reason = [task.parkedReason, queueText(task) || task.queueReason].filter(Boolean).join(' · ')
+  // queueText already carries the parked reason for waiting tasks; don't repeat it in the expanded reason.
+  const queued = queueText(task) || task.queueReason || ''
+  const reason = [task.parkedReason && !queued.includes(task.parkedReason) ? task.parkedReason : '', queued].filter(Boolean).join(' · ')
   const detailText = run ? run.trace.split('\n')[0] : bot ? '' : task.summary
 
   return (
@@ -1663,9 +1665,17 @@ function BoardCard({
       </div>
 
       {compact ? <>
-        <p className="truncate text-[13px] text-muted-foreground" title={push.branch ?? undefined}>
-          {pm?.name ?? 'PM'} → {bot?.name ?? '待分派'} · {push.branch || '分支未知'}
-        </p>
+        {/* Parent tasks are containers: no assignee or branch, their fold below carries the progress. */}
+        {task.kind !== 'parent' && (
+          <p data-assignment className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
+            <span className="min-w-0 truncate" title={push.branch ?? undefined}>
+              {pm?.name ?? 'PM'} → {bot?.name ?? '待分派'} · {push.branch || '分支未知'}
+            </span>
+            {push.status === 'unpushed' && (
+              <Pill data-push-status="unpushed" tone="warning" className="h-auto shrink-0 py-0.5">{t('task.push.unpushed')}</Pill>
+            )}
+          </p>
+        )}
       </> : <>
       <div className={cn('flex min-w-0 items-start gap-1.5', sortable && (task.labels?.length ? 'pe-7' : 'pe-10'))}>
         <h4 className="min-w-0 flex-1 text-[15px] leading-[1.4] font-semibold text-balance [overflow-wrap:anywhere]">

@@ -117,7 +117,7 @@ export function TaskAside({ task, bot, merged, repo, environment }: {
             <div className="flex items-start gap-1.5 text-[13px]">
               <BotIcon className="mt-0.5 size-4 shrink-0 text-primary" />
               <p><span className="font-medium">{botLabel(bot)}</span>
-                <span className="text-muted-foreground"> · {[t(`role.${bot.role}`), bot.engine, task.botPinned == null ? null : task.botPinned ? '指定 bot' : '自动分配'].filter(hasValue).join(' · ')}</span>
+                <span className="text-muted-foreground"> · {[t(`role.${bot.role}`), task.engineKey === 'api' ? 'API 引擎' : bot.engine, task.botPinned == null ? null : task.botPinned ? '指定 bot' : '自动分配'].filter(hasValue).join(' · ')}</span>
               </p>
             </div>
             {!!skills?.length && <p className="text-muted-foreground">技能　{skills.join('、')}</p>}

@@ -1,6 +1,6 @@
 import { TaskHeading, TaskToolbar } from '@/components/task/header'
 import { InlineMarkdown } from '@/components/chat/markdown'
-import { QuotaActions } from '@/components/engine-limit'
+import { EngineLimit, QuotaActions } from '@/components/engine-limit'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from '@tanstack/react-router'
@@ -17,7 +17,8 @@ import { hasValue, runTimeline, taskDependencies } from '@/lib/task-detail'
 import { formatCost } from '@/lib/utils'
 import { CodeDesignCard, isCodeDesign } from '@/components/design/card'
 import { TaskPrototype } from '@/components/task/prototype'
-import { useBots, useProject, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useTaskAction, useTasks, useVerification } from '@/lib/queries'
+import { apiReady } from '@/lib/types'
+import { useEngines, useBots, useProject, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useTaskAction, useTasks, useVerification } from '@/lib/queries'
 import { parentSummary, queueLabel, queueReason, isBlockedSubtask, blockedReason, subtasksByParent } from '@/lib/queue'
 import { api } from '@/lib/backend'
 import type { Bot as TaskBot, CheckResult, Run, RunUsage, StepSkip, Task } from '@/lib/types'
@@ -44,6 +45,31 @@ export default function TaskPage() {
       >
         {(data) => <TaskBody key={tid} task={data!} pid={pid} />}
       </QueryView>
+    </div>
+  )
+}
+
+function ApiRecovery({ task }: { task: Task }) {
+  const engines = useEngines()
+  const spaces = useSpaces()
+  const retry = useTaskAction()
+  const space = spaces.data?.find(s => s.id === task.quotaTarget?.spaceId)
+  const limit = space?.engines.find(e => e.name === task.quotaTarget?.name)
+  const ready = apiReady(engines.data?.find(e => e.key === 'api')?.api)
+  return (
+    <div className="space-y-2 text-[13px]">
+      {space && limit && (limit.state === 'limited' || !!limit.resets?.length) && <dl><EngineLimit spaceId={space.id} spaceName={space.name} engine={limit} /></dl>}
+      {limit?.state !== 'limited' && <p className="flex items-start gap-2 rounded-lg bg-muted p-3">
+        <CircleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
+        {task.quotaTarget ? '本地拦截已解除。请确认服务商额度已恢复，再手动重试。'
+          : task.engineFailure === 'configuration' && ready ? '配置已补全，可手动重试。' : task.parkedReason}
+      </p>}
+      {engines.isSuccess && !ready && task.engineFailure !== 'configuration' && <p className="text-muted-foreground">当前配置不完整，请先补全 API Key 和模型。</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button size="touch" variant="outline" render={<Link to="/settings" search={{ section: 'engines' }} />}>去设置</Button>
+        {ready && (!task.quotaTarget || limit?.state === 'ok') && <Button size="touch" disabled={retry.isPending}
+          onClick={() => retry.mutate({ taskId: task.id, action: 'retry' }, { onError: err => toast.error(err.message) })}>重试</Button>}
+      </div>
     </div>
   )
 }
@@ -94,13 +120,13 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
         <div className="contents @4xl:block @4xl:min-w-0 @4xl:space-y-6 @4xl:p-6">
           <div className="min-w-0 space-y-5 @max-4xl:px-4 @max-4xl:pt-3">
             <TaskHeading task={task} parent={parent} summary={summary} botName={bot ? botLabel(bot) : executorId} attempt={attempt} />
-            {hasValue(task.parkedReason) && (
+            {task.engineFailure ? <ApiRecovery task={task} /> : hasValue(task.parkedReason) && (
               <p className="flex items-start gap-1.5 rounded-lg bg-warning/10 p-3 text-[13px] text-warning">
                 <CircleAlert className="mt-0.5 size-4 shrink-0" />
                 <span className="min-w-0 [overflow-wrap:anywhere]">{task.parkedReason}</span>
               </p>
             )}
-            <QuotaActions task={queued} />
+            {!task.engineFailure && <QuotaActions task={queued} />}
             {hasValue(reason) && (
               <div role="status" className="flex items-start gap-2 rounded-lg border bg-muted px-3 py-2.5 text-[13px] leading-relaxed">
                 <Clock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
