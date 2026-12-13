@@ -47,16 +47,17 @@ async function check(width, theme) {
   }
   await counts()
   await toggle.click()
-  await expect(links).toHaveCount(3)
+  await expect(links).toHaveCount(0)
+  await expect(parent.locator('[data-subtask-id]')).toHaveCount(3)
   await counts()
   await page.reload()
   await expect(toggle).toHaveAttribute('aria-expanded', 'true')
-  await expect(links.last()).toBeInViewport()
+  await expect(parent.locator('[data-subtask-id]').last()).toBeInViewport()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
   if (out) await page.screenshot({ path: join(out, `board-${theme}-${width}.png`) })
 
   // C3 (U-39, U-71): the two destinations are independent.
-  await links.first().click()
+  await parent.locator('a[href$="/task/T-28"]').first().click()
   await expect(page.locator('[data-subtask-section]')).toBeVisible()
   await expect(page).toHaveURL(/task\/T-28$/)
   await page.goBack()
