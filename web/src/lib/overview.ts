@@ -2,9 +2,14 @@ import { createContext, useContext, useEffect, useSyncExternalStore } from 'reac
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './backend'
 import { ApiError } from './http'
+import { useLive } from './live'
+import { backoffDelay } from './request'
 import type { Overview, OverviewData } from './types'
 
+/** Polling while change notifications are not arriving. */
 const POLL_INTERVAL = 3_000
+/** While they arrive, tasks/spaces/inbox/spend changes refresh the overview; this is only a safety net (C3: >30s). */
+const LIVE_POLL_INTERVAL = 60_000
 const MAX_RETRY_INTERVAL = 30_000
 const REQUEST_TIMEOUT = 15_000
 /** Failed first loads before a page shows its error state; until then it keeps the skeleton and retries quickly. */
@@ -31,6 +36,7 @@ function subscribeToVisibility(notify: () => void) {
 export function useOverview(projectId?: string) {
   const client = useQueryClient()
   const visible = useSyncExternalStore(subscribeToVisibility, () => !document.hidden)
+  const live = useLive((s) => s.live)
 
   useEffect(() => {
     if (projectId && !visible) void client.cancelQueries({ queryKey: overviewKey(projectId) })
@@ -84,9 +90,10 @@ export function useOverview(projectId?: string) {
     refetchInterval: (query) => {
       const snap = query.state.data
       const failures = snap?.failures ?? 0
-      // Nothing to show yet: retry soon (1s, 2s, 4s …) rather than backing off from the poll interval.
-      if (failures > 0 && !snap?.data.tasks) return Math.min(8_000, 1_000 * 2 ** (failures - 1))
-      return Math.min(MAX_RETRY_INTERVAL, POLL_INTERVAL * 2 ** failures)
+      // Nothing to show yet: retry soon (1s, 2s, 4s … with jitter) rather than backing off from the poll interval.
+      if (failures > 0 && !snap?.data.tasks) return backoffDelay(failures - 1, 1_000, 8_000)
+      if (failures > 0) return backoffDelay(failures, POLL_INTERVAL, MAX_RETRY_INTERVAL)
+      return live ? LIVE_POLL_INTERVAL : POLL_INTERVAL
     },
   })
 }

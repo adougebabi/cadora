@@ -9,6 +9,8 @@ import { api, isMock } from '@/lib/backend'
 import { ApiError } from '@/lib/http'
 import { createTopicInvalidator, useMe } from '@/lib/queries'
 import { clearSidebarCache } from '@/lib/sidebar-cache'
+import { backoffDelay } from '@/lib/request'
+import { isDegradedError } from '@/lib/degraded'
 import { setLive } from '@/lib/live'
 import LoginPage from '@/pages/login'
 import { installChunkRecovery } from '@/lib/chunk-recovery'
@@ -18,8 +20,26 @@ import { router } from './router'
 import './i18n'
 import './index.css'
 
+/** Failed reads retry a few times, 1s/2s/4s… apart with jitter (C4); only control-plane outages are retried, not 4xx. */
+const MAX_RETRIES = 3
+function shouldRetry(failures: number, error: unknown) {
+  if (failures >= MAX_RETRIES) return false
+  if (error instanceof DOMException && error.name === 'AbortError') return false
+  return isDegradedError(error)
+}
+
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: false, staleTime: 5_000 } },
+  defaultOptions: {
+    queries: {
+      retry: shouldRetry,
+      retryDelay: (attempt) => backoffDelay(attempt),
+      // Change notifications keep the data current (T-90): an idle page does not refetch on its own (C3), and
+      // coming back to the tab or the network refetches through the notification stream, not once per query.
+      staleTime: 30_000,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+    },
+  },
   // A session that expired mid-use sends the person back to the login page.
   queryCache: new QueryCache({
     onSuccess: (data, query) => {
@@ -42,7 +62,12 @@ function AuthGate({ children }: { children: ReactNode }) {
   const signedIn = !!me.data
   useEffect(() => {
     if (!signedIn) return
-    return api.subscribe(createTopicInvalidator(queryClient), setLive)
+    const invalidate = createTopicInvalidator(queryClient)
+    const close = api.subscribe(invalidate, setLive)
+    return () => {
+      close()
+      invalidate.dispose()
+    }
   }, [signedIn])
   if (me.isPending) return <div className="min-h-svh bg-background" aria-busy />
   if (!signedIn) return <LoginPage />

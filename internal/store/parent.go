@@ -63,6 +63,7 @@ func (s *Store) CreateTasks(projectID, title string, inputs []NewTask) ([]model.
 	if err != nil {
 		return nil, err
 	}
+	s.signalQueueChange()
 	out := make([]model.Task, len(batch))
 	for i, task := range batch {
 		t, err := s.Task(task.id)

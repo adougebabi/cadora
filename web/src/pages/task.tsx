@@ -62,7 +62,7 @@ function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; latest?: 
   const desktop = useIsDesktop()
   const more = <Button type="button" variant="outline" size="icon-touch" aria-label="更多操作"><MoreHorizontal /></Button>
   const trace = task.execution?.trace
-  const log = useRunLog(dialog === 'trace' && !trace && latest ? latest.id : null)
+  const log = useRunLog(dialog === 'trace' && !trace && latest ? latest.id : null, latest?.state === 'running' || latest?.state === 'queued')
   const paused = task.state === 'paused'
   const pausable = ['ready', 'designing', 'developing', 'verifying', 'parked', 'awaiting_approval', 'awaiting_merge'].includes(task.state)
   const assignable = ['dev', 'design'].includes(task.kind) && !['done', 'canceled'].includes(task.state)
@@ -614,9 +614,9 @@ function SkipRecord({ record }: { record: StepSkip }) {
 function RunRow({ run: r, spaceName }: { run: Run; spaceName?: string }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
-  const log = useRunLog(open ? r.id : null)
-  const cancel = useCancelRun()
   const live = r.state === 'running' || r.state === 'queued'
+  const log = useRunLog(open ? r.id : null, live)
+  const cancel = useCancelRun()
   return (
     <li className="relative after:pointer-events-none after:absolute after:top-7 after:-bottom-3 after:left-2 after:w-px after:bg-border last:after:hidden">
       <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full gap-3 rounded-md px-1 py-2.5 text-left hover:bg-accent focus-visible:ring-2 active:bg-accent">

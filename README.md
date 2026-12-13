@@ -75,7 +75,7 @@ dist/cadora user set-password me         # password on stdin, 12+ characters
 dist/cadora server --seed demo           # http://localhost:8740 ; --seed demo loads sample data into an empty data dir
 ```
 
-Data lives in `~/.cadora` (or `--data DIR`, or `CADORA_DATA`): one SQLite file `control.db` plus prototype files. `dist/cadora backup FILE` writes a consistent copy while the server runs.
+Data lives in `~/.cadora` (or `--data DIR`, or `CADORA_DATA`): one SQLite file `control.db` plus prototype files. `dist/cadora backup FILE` writes a consistent copy while the server runs. Before upgrading an existing database's schema, startup also writes `control.db.v<N>-<time>.bak` next to it and checks the copy (integrity and version); if the copy fails, the upgrade does not start.
 
 ## Usage per completed task
 

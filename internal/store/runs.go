@@ -403,7 +403,7 @@ func (s *Store) Hello(spaceID, version string, det Detected, running []string) (
 	var checks []CheckWant
 	var targets []TargetWatch
 	var slots int
-	err := s.write([]string{TopicSpaces}, func(tx *sql.Tx) error {
+	err := s.write([]string{TopicSpaces, TopicTasks, TopicMessages, TopicBots, TopicInbox}, func(tx *sql.Tx) error {
 		now := s.now()
 		if _, err := tx.Exec("UPDATE spaces SET state='online', last_seen=?, version=?, detected=?, cpu=?, memory=? WHERE id=?",
 			now, version, encodeJSON(det), describeCPU(det), describeMem(det), spaceID); err != nil {
@@ -424,11 +424,17 @@ func (s *Store) Hello(spaceID, version string, det Detected, running []string) (
 				kill = append(kill, id)
 			}
 		}
+		if err := syncEngines(tx, spaceID, det, now); err != nil {
+			return err
+		}
+		if err := s.reconcileSlots(tx, now, spaceID, running); err != nil {
+			return err
+		}
 		wants = knowledgeWants(tx, spaceID, now)
 		checks = checkWants(tx, spaceID, now)
 		targets = targetWatches(tx, spaceID)
 		tx.QueryRow("SELECT slots FROM spaces WHERE id=?", spaceID).Scan(&slots)
-		return syncEngines(tx, spaceID, det, now)
+		return nil
 	})
 	if kill == nil {
 		kill = []string{}
@@ -792,7 +798,15 @@ const runnableTaskState = `(t.kind<>'design' OR r.kind='design') AND CASE r.kind
 // Suitable: the project lets this space do this kind of work, the scheduling rules allow it
 // (dependencies, overlapping changes, how much waits on the person, one merge at a time), and for
 // agent runs the bot's engine — or its fallback — is usable on this space with a free slot.
+// NextRun hands a space its next run (nil: nothing for it now). Every answer is recorded for the
+// dispatch watch (T-171): a failing /next stops all dispatch while the control plane looks healthy.
 func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
+	spec, err := s.nextRun(spaceID)
+	s.noteNext(spaceID, err)
+	return spec, err
+}
+
+func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 	var spec *RunSpec
 	err := s.write([]string{TopicTasks, TopicMessages, TopicBots, TopicSpaces}, func(tx *sql.Tx) error {
 		if err := s.touchSpace(tx, spaceID); err != nil {
@@ -815,10 +829,11 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 			botName, engine, engineKey, fallback, model, repo, target, settings                                                 string
 			size, changedFiles, engineMode                                                                                      string
 			attempt                                                                                                             int
+			repair                                                                                                              bool
 		}
-		rows, err := tx.Query(`SELECT r.id, r.task_id, r.kind, r.bot_id, r.attempt, t.project_id, t.title, t.brief, t.branch, t.criteria, t.deps, t.areas, t.last_report, t.checks, t.prototype_id, t.size, t.changed_files, t.engine_mode,
+		rows, err := tx.Query(`SELECT r.id, r.task_id, r.kind, r.bot_id, r.attempt, r.repair, t.project_id, t.title, t.brief, t.branch, t.criteria, t.deps, t.areas, t.last_report, t.checks, t.prototype_id, t.size, t.changed_files, t.engine_mode,
 				COALESCE(b.name,''), COALESCE(b.engine,''), COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), COALESCE(b.model,''), p.repo, COALESCE(NULLIF(t.target_branch,''), p.target_branch), p.settings
-			FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id JOIN projects p ON p.id=t.project_id
+			FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id AND b.enabled AND NOT b.deleted JOIN projects p ON p.id=t.project_id
 			WHERE r.state='queued' AND r.cancel=0 AND (` + runnableTaskState + `)
 			AND NOT EXISTS (SELECT 1 FROM runs active WHERE active.task_id=r.task_id AND active.state='running')
 			ORDER BY ` + dispatchOrder)
@@ -828,7 +843,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 		var cands []cand
 		for rows.Next() {
 			var c cand
-			if err := rows.Scan(&c.runID, &c.taskID, &c.kind, &c.botID, &c.attempt, &c.projectID, &c.title, &c.brief, &c.branch, &c.criteria, &c.deps, &c.areas, &c.lastReport, &c.checks, &c.prototypeID, &c.size, &c.changedFiles, &c.engineMode,
+			if err := rows.Scan(&c.runID, &c.taskID, &c.kind, &c.botID, &c.attempt, &c.repair, &c.projectID, &c.title, &c.brief, &c.branch, &c.criteria, &c.deps, &c.areas, &c.lastReport, &c.checks, &c.prototypeID, &c.size, &c.changedFiles, &c.engineMode,
 				&c.botName, &c.engine, &c.engineKey, &c.fallback, &c.model, &c.repo, &c.target, &c.settings); err != nil {
 				rows.Close()
 				return err
@@ -907,7 +922,7 @@ func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
 				c.botID, c.botName, c.engine, c.engineKey, c.fallback, c.model = b.id, b.name, b.engine, b.engineKey, "", b.model
 				tx.Exec("UPDATE runs SET bot_id=?, engine=? WHERE id=?", b.id, b.engine, c.runID)
 			}
-			if agentRun(c.kind) && !taskPinned(tx, c.taskID) {
+			if agentRun(c.kind) && !taskPinned(tx, c.taskID) && !c.repair {
 				// Pool task: the bot that can run it here now (see pickPoolBot).
 				b, ok := pickPoolBot(tx, spaceID, c.projectID, c.kind, c.size, c.botID, c.engineMode == "api")
 				if !ok {
@@ -1429,8 +1444,8 @@ func (s *Store) appendLog(runID string, lines []string) error {
 
 // RunLog returns the last lines of a run's log.
 func (s *Store) RunLog(runID string, last int) ([]string, error) {
-	var record string
-	err := s.db.QueryRow("SELECT limit_record FROM runs WHERE id=?", runID).Scan(&record)
+	var record, pmLog string
+	err := s.db.QueryRow("SELECT limit_record, coalesce(json_extract(nullif(result,''),'$.pmLog'),'') FROM runs WHERE id=?", runID).Scan(&record, &pmLog)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, notFound("run", runID)
 	}
@@ -1444,6 +1459,9 @@ func (s *Store) RunLog(runID string, last int) ([]string, error) {
 	lines := []string{}
 	if len(raw) > 0 {
 		lines = strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+	}
+	if pmLog != "" {
+		lines = append(lines, strings.Split(strings.TrimSpace(pmLog), "\n")...)
 	}
 	if record != "" {
 		lines = append(lines, "引擎判定 "+record)
@@ -1508,8 +1526,10 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		var started int64
 		var canceled int
 		var resetID int64
-		if err := tx.QueryRow("SELECT kind, task_id, bot_id, started, engine, cancel, quota_reset_id FROM runs WHERE id=?", runID).
-			Scan(&kind, &taskID, &botID, &started, &engine, &canceled, &resetID); err != nil {
+		var pmLog string
+		if err := tx.QueryRow(`SELECT kind, task_id, bot_id, started, engine, cancel, quota_reset_id,
+			coalesce(json_extract(nullif(result,''),'$.pmLog'),'') FROM runs WHERE id=?`, runID).
+			Scan(&kind, &taskID, &botID, &started, &engine, &canceled, &resetID, &pmLog); err != nil {
 			return err
 		}
 		t, err := taskTx(tx, taskID)
@@ -1528,17 +1548,22 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		if outcome == "" {
 			return fail(400, "INVALID", "outcome must be succeeded, failed or quota")
 		}
+		// Preserve PM records written before dispatch. Workers cannot set this field.
+		result := encodeJSON(struct {
+			RunResult
+			PMLog string `json:"pmLog,omitempty"`
+		}{r, pmLog})
 		summary := truncate(r.Summary, 300)
 		if canceled != 0 || runTaskStates[kind] != t.State || (t.Kind == "design" && kind != "design") {
 			// The person stopped the task while this run was going: record the run, but the flow stays put
 			// (a late result must not send a paused or canceled task back into work).
-			tx.Exec("UPDATE runs SET state='canceled', ended=?, minutes=?, summary=?, result=?, cost=? WHERE id=?", now, minutes, summary, encodeJSON(r), r.CostUSD, runID)
+			tx.Exec("UPDATE runs SET state='canceled', ended=?, minutes=?, summary=?, result=?, cost=? WHERE id=?", now, minutes, summary, result, r.CostUSD, runID)
 			if botID != "" {
 				tx.Exec("UPDATE bots SET status='idle', activity='', current_task_id='' WHERE id=? AND current_task_id=?", botID, taskID)
 			}
 			return nil
 		}
-		if _, err := tx.Exec("UPDATE runs SET state=?, ended=?, minutes=?, summary=?, result=?, cost=? WHERE id=?", outcome, now, minutes, summary, encodeJSON(r), r.CostUSD, runID); err != nil {
+		if _, err := tx.Exec("UPDATE runs SET state=?, ended=?, minutes=?, summary=?, result=?, cost=? WHERE id=?", outcome, now, minutes, summary, result, r.CostUSD, runID); err != nil {
 			return err
 		}
 		// Statistics never decide the run: a failed write is undone and logged, the result still counts.
@@ -1630,14 +1655,11 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				}
 				return notice.post(tx, now, t.ProjectID, f.by)
 			}
-			if agent && !t.BotPinned && poolHasOther(tx, t.ProjectID, kind, t.Size, engine) {
-				// Pool task: another bot (another engine) may take it right away.
-				if err := queueRun(tx, now, taskID, kind, botID, 1); err != nil {
+			if agent && !t.BotPinned && !f.repairing() {
+				handled, err := s.takeOverQuota(tx, now, taskID, runID, kind, botID, reason)
+				if err != nil || handled {
 					return err
 				}
-				tx.Exec("UPDATE runs SET state='canceled' WHERE id=?", runID) // not resumed by the sweep: the new run carries on
-				tx.Exec("UPDATE tasks SET state=?, parked_reason='', updated=? WHERE id=?", stepState, now, taskID)
-				return f.say(f.by, chatLine{Text: fmt.Sprintf("我的 %s 额度不够了，%s 交回队列，让池里别的 bot 接着做", engine, taskID), Detail: reason})
 			}
 
 			tx.Exec("UPDATE tasks SET state='parked', parked_reason=?, updated=? WHERE id=?", reason, now, taskID)
@@ -1774,8 +1796,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			if !v.Passed {
 				followUp = &explainJob{ProjectID: t.ProjectID, MessageID: card.ID, Report: v.Report}
 				if syncing && !f.repairing() {
-					return f.syncHandBack("有人在任务流程外推送了 "+f.target()+"，同步后检查没有通过。\n"+v.Report,
-						"同步最新的 "+f.target()+" 后检查没通过", firstLineOf(v.Report), nil)
+					return f.handBackConflict("有人在任务流程外推送了 "+f.target()+"，同步后检查没有通过。\n"+v.Report, "同步检查问题", nil, false)
 				}
 				if f.repairing() {
 					return f.repairFailed(v.Report)
@@ -1847,7 +1868,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				_, err = insertMessage(tx, now, "pm:"+t.ProjectID, "pm", "text", map[string]any{"taskId": taskID, "text": fmt.Sprintf("我把 %s「%s」合并完了。", taskID, t.Title)})
 				return err
 			case r.Conflict:
-				return f.mergeConflict(r.ConflictFiles)
+				return f.handBackConflict(f.conflictReport(r.ConflictFiles), "合并冲突", r.ConflictFiles, true)
 			case len(r.Checks) > 0 && outcome == "failed":
 				v := flow.Judge(t.Criteria, r.Checks, false)
 				return f.repairFailed("合入最新的代码后，合并前检查没有通过。\n" + v.Report)
@@ -1866,6 +1887,9 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		}
 		return nil
 	})
+	if err == nil {
+		s.signalQueueChange()
+	}
 	if err == nil && after != nil {
 		after()
 	}
@@ -2041,6 +2065,31 @@ func (f *flowTx) park(reason, kind string) error {
 	})
 }
 
+// Self-healing already posted the group explanation. Use the same task
+// fingerprint and recovery path as other PM escalations without posting twice.
+func (f *flowTx) decision(kind, question string, opts []model.Option) error {
+	var lost bool
+	if err := f.tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM runs
+		WHERE task_id=? AND state='lost' AND attempt>=?
+		AND rowid=(SELECT MAX(rowid) FROM runs WHERE task_id=?))`, f.t.ID, MaxAttempts, f.t.ID).Scan(&lost); err != nil {
+		return err
+	}
+	if lost {
+		kind = "lost"
+		question = f.t.ID + " 要重新排队吗？"
+	}
+	for i := range opts {
+		if opts[i].ID == "retry" {
+			opts[i].Recommended = true
+			if lost {
+				opts[i].Detail = "建议确认空间在线后重试"
+			}
+		}
+	}
+	d := model.Decision{ProjectID: f.t.ProjectID, TaskID: f.t.ID, Kind: kind, Question: question, Options: opts, CreatedAt: f.now}
+	return insertDecision(f.tx, &d, "task:"+f.t.ID)
+}
+
 func firstLineOf(s string) string {
 	for _, l := range strings.Split(s, "\n") {
 		if l = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(l), "-")); l != "" && !strings.HasPrefix(l, "验收没有通过") {
@@ -2082,7 +2131,17 @@ func shortSHA(sha string) string {
 // Sweep is the control plane's clock tick: spaces that went quiet go offline, silent runs are lost and
 // requeued (up to MaxAttempts), engine accounts whose reset time passed become usable, and runs suspended
 // on quota go back to the queue. Every state therefore has an automatic way out (design §3.3).
-func (s *Store) Sweep() (err error) {
+func (s *Store) Sweep() error {
+	err := s.sweep()
+	// The dispatch watch runs even when the rest of the tick failed: a broken tick is exactly when
+	// dispatch stops, and the person must hear about it (T-171).
+	if werr := s.WatchDispatch(); werr != nil {
+		err = errors.Join(err, werr)
+	}
+	return err
+}
+
+func (s *Store) sweep() (err error) {
 	defer func() { s.diag.noteSweep(s.now(), err) }()
 	err = s.write([]string{TopicSpaces, TopicTasks, TopicMessages, TopicBots, TopicInbox}, func(tx *sql.Tx) error {
 		now := s.now()
@@ -2092,7 +2151,10 @@ func (s *Store) Sweep() (err error) {
 		if _, err := tx.Exec("UPDATE engine_accounts SET state='ok', limited_until=0, utilization=0, limit_reason='', limit_reset=0, limit_source='' WHERE state='limited' AND limited_until <= ?", now); err != nil {
 			return err
 		}
-		// Retire stale rows left by earlier versions before the lost-run scan can requeue them.
+		// Record any occupied slot before retiring incompatible legacy claims.
+		if err := s.reportStaleSlots(tx, now); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(`UPDATE runs SET state='canceled', cancel=1, ended=?, summary='已取消'
 			WHERE id IN (SELECT r.id FROM runs r JOIN tasks t ON t.id=r.task_id
 				WHERE r.state IN ('queued','running') AND NOT (`+runnableTaskState+`))`, now); err != nil {
@@ -2111,93 +2173,68 @@ func (s *Store) Sweep() (err error) {
 			AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.bot_id=bots.id AND r.task_id=bots.current_task_id AND r.state='running')`); err != nil {
 			return err
 		}
-		// Lost runs.
-		rows, err := tx.Query(`SELECT r.id, r.task_id, r.bot_id, r.attempt, t.project_id, r.cancel FROM runs r JOIN tasks t ON t.id=r.task_id
-			WHERE r.state='running' AND r.heartbeat < ?`, now-RunLostAfter.Milliseconds())
+		// Revalidate each anomaly against the current run before releasing anything.
+		rows, err := tx.Query("SELECT id,task_id,heartbeat,started,spec,cancel FROM runs WHERE state='running'")
 		if err != nil {
 			return err
 		}
 		type lost struct {
-			id, task, bot, project string
-			attempt, canceled      int
+			id, task, reason string
+			canceled         bool
 		}
 		var ls []lost
 		for rows.Next() {
 			var l lost
-			if err := rows.Scan(&l.id, &l.task, &l.bot, &l.attempt, &l.project, &l.canceled); err != nil {
+			var heartbeat, started int64
+			var raw string
+			if err := rows.Scan(&l.id, &l.task, &heartbeat, &started, &raw, &l.canceled); err != nil {
 				rows.Close()
 				return err
+			}
+			if now-heartbeat > RunLostAfter.Milliseconds() {
+				l.reason = fmt.Sprintf("运行 %s 已 %d 秒没有心跳，超过 %s", l.id, (now-heartbeat)/1000, RunLostAfter)
+			} else {
+				var sp RunSpec
+				decodeJSON(raw, &sp)
+				limit := time.Duration(max(sp.Engine.MaxMinutes, runMinutes("large")))*time.Minute + RunOvertimeGrace
+				if started <= 0 || now-started <= limit.Milliseconds() {
+					continue
+				}
+				l.reason = fmt.Sprintf("运行 %s 已超过执行时限和宽限期 %s", l.id, limit)
 			}
 			ls = append(ls, l)
 		}
-		rows.Close()
-		// Runs far past their time limit: the space should have stopped them; do not let them hold a slot.
-		rows, err = tx.Query(`SELECT r.id, r.task_id, r.bot_id, r.attempt, t.project_id, r.cancel, r.started, r.spec FROM runs r JOIN tasks t ON t.id=r.task_id
-			WHERE r.state='running' AND r.started > 0 AND r.heartbeat >= ?`, now-RunLostAfter.Milliseconds())
-		if err != nil {
+		if err := rows.Err(); err != nil {
 			return err
 		}
-		for rows.Next() {
-			var l lost
-			var started int64
-			var raw string
-			if err := rows.Scan(&l.id, &l.task, &l.bot, &l.attempt, &l.project, &l.canceled, &started, &raw); err != nil {
-				rows.Close()
-				return err
-			}
-			var sp RunSpec
-			decodeJSON(raw, &sp)
-			limit := time.Duration(max(sp.Engine.MaxMinutes, runMinutes("large"))) * time.Minute
-			if now-started > (limit + RunOvertimeGrace).Milliseconds() {
-				ls = append(ls, l)
-			}
-		}
-		rows.Close()
 		for _, l := range ls {
-			if l.canceled != 0 {
-				tx.Exec("UPDATE runs SET state='canceled', ended=?, summary='已取消' WHERE id=?", now, l.id)
-				tx.Exec("UPDATE bots SET status='idle', activity='', current_task_id='' WHERE id=? AND current_task_id=?", l.bot, l.task)
-				continue
-			}
-			tx.Exec("UPDATE runs SET state='lost', ended=?, summary='失联', cancel=1 WHERE id=?", now, l.id)
-			tx.Exec("UPDATE bots SET status='idle', activity='' WHERE id=?", l.bot)
-			line := chatLine{TaskID: l.task, Detail: fmt.Sprintf("运行 %s 超过时限没有回报", l.id)}
-			if l.attempt < MaxAttempts {
-				id, err := nextID(tx, "run", "R-")
-				if err != nil {
+			if l.canceled {
+				if _, err := tx.Exec("UPDATE runs SET state='canceled', ended=?, summary='已取消' WHERE id=?", now, l.id); err != nil {
 					return err
 				}
-				var kind, engine string
-				tx.QueryRow("SELECT kind, engine FROM runs WHERE id=?", l.id).Scan(&kind, &engine)
-				tx.Exec("INSERT INTO runs(id,task_id,kind,bot_id,space_id,engine,state,started,created,attempt,summary) VALUES(?,?,?,?,'',?,'queued',0,?,?,'排队中')", id, l.task, kind, l.bot, engine, now, l.attempt+1)
-				line.Text = fmt.Sprintf("我和 %s 的运行失联了，排上第 %d 次接着做", l.task, l.attempt+1)
-			} else {
-				if _, err := tx.Exec("UPDATE tasks SET state='parked', parked_reason=?, updated=? WHERE id=?", fmt.Sprintf("连续失联 %d 次，等你决定", MaxAttempts), now, l.task); err != nil {
-					return err
-				}
-				line.Text = fmt.Sprintf("%s 停下来了，我查了运行记录，连续 %d 次没收到回报，建议确认空间在线后重试。", l.task, MaxAttempts)
-				if err := reportProblem(tx, now, l.project, "task:"+l.task, line, "lost", l.task+" 要重新排队吗？", []model.Option{
-					{ID: "retry", Label: "重试", Recommended: true}, {ID: "cancel", Label: "取消任务"},
-				}); err != nil {
+				if _, err := tx.Exec("UPDATE bots SET status='idle', activity='', current_task_id='' WHERE id=(SELECT bot_id FROM runs WHERE id=?) AND current_task_id=?", l.id, l.task); err != nil {
 					return err
 				}
 				continue
 			}
-			if err := say(tx, now, l.project, botAuthor(l.bot), line); err != nil {
+			if err := s.releaseSlot(tx, now, l.task, l.id, l.reason); err != nil {
 				return err
 			}
 		}
 		if err := s.resetDailyCost(tx, now); err != nil {
 			return err
 		}
-		if err := requeueOrphans(tx, now); err != nil {
+		if err := s.requeueOrphans(tx, now); err != nil {
 			return err
 		}
 		// Waiting on the person too long: the project's setting decides (wait / do the recommended thing / cancel).
 		if err := s.approvalTimeouts(tx, now); err != nil {
 			return err
 		}
-		return resumeQuota(tx, now, "", "")
+		if err := resumeQuota(tx, now, "", ""); err != nil {
+			return err
+		}
+		return s.repairAssignments(tx, now)
 	})
 	if err != nil {
 		return err
