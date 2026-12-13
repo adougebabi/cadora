@@ -80,13 +80,13 @@ func TestAPIRunAnthropic(t *testing.T) {
 	var mu sync.Mutex
 	srv := fakeAnthropic(t, "sk-test-123", &reqs, &mu)
 	defer srv.Close()
-	t.Setenv("PATH", "/usr/bin:/bin") // no claude CLI anywhere: API mode must not need it
+	t.Setenv("PATH", "/usr/bin:/bin") // no claude CLI anywhere: the API engine must not need it
 	if _, err := exec.LookPath("claude"); err == nil {
 		t.Skip("a claude binary is on the reduced PATH")
 	}
 	dir := t.TempDir()
 	events := make(chan Event, 100)
-	a := API{Engine: "claude", Conf: APIConfig{Mode: "api", Key: "sk-test-123", BaseURL: srv.URL}}
+	a := APIEngine{Conf: APIConfig{Protocol: "anthropic", Model: "claude-opus-5-5", Key: "sk-test-123", BaseURL: srv.URL}}
 	res, err := a.Run(context.Background(), Invocation{Dir: dir, Prompt: "写一个 hello.txt", Model: "opus"}, events)
 	close(events)
 	if err != nil {
@@ -138,7 +138,7 @@ func TestAPIRunErrorsStopWithReason(t *testing.T) {
 			w.WriteHeader(c.status)
 			io.WriteString(w, c.body)
 		}))
-		a := API{Engine: "claude", Conf: APIConfig{Mode: "api", Key: "sk-bad-999", BaseURL: srv.URL}}
+		a := APIEngine{Conf: APIConfig{Protocol: "anthropic", Model: "claude-opus-5-5", Key: "sk-bad-999", BaseURL: srv.URL}}
 		res, err := a.Run(context.Background(), Invocation{Dir: t.TempDir(), Prompt: "x"}, nil)
 		srv.Close()
 		if err != nil {
@@ -187,7 +187,7 @@ func TestAPIRunOpenAIProtocolAndBoundedRetry(t *testing.T) {
 	}))
 	defer srv.Close()
 	dir := t.TempDir()
-	a := API{Engine: "codex", Conf: APIConfig{Mode: "api", Key: "k", BaseURL: srv.URL}}
+	a := APIEngine{Conf: APIConfig{Protocol: "openai", Model: "gpt-5", Key: "k", BaseURL: srv.URL}}
 	h := apiClient
 	defer func() { apiClient = h }()
 	res, err := runWithFastRetry(a, Invocation{Dir: dir, Prompt: "x"})
@@ -200,7 +200,7 @@ func TestAPIRunOpenAIProtocolAndBoundedRetry(t *testing.T) {
 }
 
 // runWithFastRetry runs with the retry pause shortened.
-func runWithFastRetry(a API, inv Invocation) (Result, error) {
+func runWithFastRetry(a APIEngine, inv Invocation) (Result, error) {
 	old := apiRetryPause
 	apiRetryPause = time.Millisecond
 	defer func() { apiRetryPause = old }()
@@ -222,20 +222,5 @@ func TestAPIToolPathsStayInside(t *testing.T) {
 	}
 	if _, err := ro.path(filepath.Join(dir, "out", "report.md"), true); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestAPIWithoutKey(t *testing.T) {
-	t.Setenv("ANTHROPIC_API_KEY", "")
-	a := API{Engine: "claude", Conf: APIConfig{Mode: "api"}}
-	if a.Available() {
-		t.Fatal("available without a key")
-	}
-	t.Setenv("ANTHROPIC_API_KEY", "from-env")
-	if !a.Available() {
-		t.Fatal("env key not used")
-	}
-	if got := APIEnvKeys(); len(got) == 0 || got[0] != "claude" {
-		t.Fatalf("env keys %v", got)
 	}
 }

@@ -138,10 +138,7 @@ type EngineChoice struct {
 	Builtin bool                `json:"builtin"`
 	Custom  *engine.CustomDef   `json:"custom,omitempty"`
 	Spaces  []EngineChoiceSpace `json:"spaces"`
-	// API: the engine's API mode (built-in engines that have one). Mode "api" sends its runs to the model API.
-	API *EngineAPIView `json:"api,omitempty"`
-	// APISpaces: spaces that can run it through the API now (state as for Spaces).
-	APISpaces []EngineChoiceSpace `json:"apiSpaces,omitempty"`
+	API     *EngineAPIView      `json:"api,omitempty"`
 }
 
 type EngineChoiceSpace struct {
@@ -159,8 +156,13 @@ func (s *Store) Engines() ([]EngineChoice, error) {
 		index[c.Key] = len(out)
 		out = append(out, c)
 	}
-	for _, k := range engine.BuiltinKeys {
-		add(EngineChoice{Key: k, Label: engineLabel(k), Builtin: true, API: engineAPIView(s.db, k)})
+	// The four built-in engines, on an equal footing: Claude Code, Codex, Antigravity and the API engine.
+	for _, k := range engine.ListedBuiltins {
+		c := EngineChoice{Key: k, Label: engineLabel(k), Builtin: true}
+		if k == engine.APIEngineKey {
+			c.API = apiEngineView(s.db)
+		}
+		add(c)
 	}
 	for _, d := range s.CustomEngines() {
 		d := d
@@ -179,13 +181,6 @@ func (s *Store) Engines() ([]EngineChoice, error) {
 		var label, state, id, name string
 		if err := rows.Scan(&label, &state, &id, &name); err != nil {
 			return nil, err
-		}
-		if isAPILabel(label) {
-			k := labelKey[strings.TrimSuffix(label, apiLabelSuffix)]
-			if i, ok := index[k]; ok {
-				out[i].APISpaces = append(out[i].APISpaces, EngineChoiceSpace{ID: id, Name: name, State: state})
-			}
-			continue
 		}
 		key := label
 		if k, ok := labelKey[label]; ok {

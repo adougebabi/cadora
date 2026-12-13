@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -140,7 +141,11 @@ const (
 	taskTailCols = `,design_reason,design_skip,
  CASE WHEN state IN ('parked','verifying') THEN coalesce((SELECT kind FROM runs WHERE task_id=tasks.id ORDER BY rowid DESC LIMIT 1),'') ELSE '' END,
  (SELECT json_group_array(json(record) ORDER BY rowid) FROM step_skips WHERE task_id=tasks.id),
- engine_mode`
+ CASE WHEN state='done' THEN coalesce((
+   SELECT result FROM runs WHERE task_id=tasks.id AND kind='integrate' AND state='succeeded'
+     AND CASE WHEN json_valid(result) THEN json_type(result,'$.merged')='true' END
+   ORDER BY ended DESC, rowid DESC LIMIT 1
+ ),'') ELSE '' END`
 	// taskListCols reads the raw queue_pos instead of queuePosCol: a whole project's list ranks its open
 	// tasks in Go (rankQueue) rather than counting the tasks ahead of each one in SQL, which grows with
 	// open tasks × project tasks.
@@ -171,10 +176,34 @@ func rankQueue(tasks []model.Task) {
 	}
 }
 
+// A no-op integration also reports merged=true, but its SHA is just the
+// target tip. Only the squash path emitted this success summary historically.
+func readMergedCommit(t *model.Task, result string) {
+	var r RunResult
+	if json.Unmarshal([]byte(result), &r) != nil || !r.Merged || r.Outcome != "succeeded" ||
+		!strings.HasPrefix(r.Summary, "已压缩合并到 ") || r.MergeSHA != r.HeadSHA || r.MergeSHA == r.BaseSHA {
+		return
+	}
+	sha := r.MergeSHA
+	if len(sha) != 40 || strings.Trim(sha, "0") == "" {
+		return
+	}
+	if _, err := hex.DecodeString(sha); err != nil {
+		return
+	}
+	t.CommitSHA, t.Pushed = sha, true
+	if r.PushedAt > 0 {
+		t.PushedAt = r.PushedAt
+	}
+}
+
 func scanTask(sc interface{ Scan(...any) error }) (model.Task, error) {
 	var t model.Task
-	var criteria, deps, flags, areas, checks, labels, skip, history string
-	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt, &t.Brief, &areas, &t.LastReport, &checks, &t.TargetBranch, &t.Priority, &t.Size, &labels, &t.ParentID, &t.BotPinned, &t.QueuePos, &t.DesignReason, &skip, &t.CurrentRunKind, &history, &t.EngineMode)
+	var criteria, deps, flags, areas, checks, labels, skip, history, merge string
+	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt, &t.Brief, &areas, &t.LastReport, &checks, &t.TargetBranch, &t.Priority, &t.Size, &labels, &t.ParentID, &t.BotPinned, &t.QueuePos, &t.DesignReason, &skip, &t.CurrentRunKind, &history, &merge)
+	if merge != "" {
+		readMergedCommit(&t, merge)
+	}
 	decodeJSON(history, &t.StepSkips)
 	t.SkipReason = planSkip(&t).reason
 	t.CanSkip = t.SkipReason == ""

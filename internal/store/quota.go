@@ -26,7 +26,7 @@ func (r limitRecord) reason() string {
 		return fmt.Sprintf("本地暂停，连续 %d 次很快就失败（不足 %d 分钟且无提交），详见 %s 日志", r.Failures, int(QuickFailure.Minutes()), r.RunID)
 	}
 	if text := apiSourceText(r.Source); text != "" {
-		// API mode: the API's own answer is the evidence; there is no subscription window.
+		// API engine: the API's own answer is the evidence; there is no subscription window.
 		text += "，接口 " + firstNonEmpty(r.Account, "未上报")
 		if r.Raw != "" {
 			text += "，原始回复：" + truncate(r.Raw, 160)
@@ -121,6 +121,7 @@ const quotaWaitingRun = `(r.state='suspended' OR (r.state='failed' AND r.quota_r
 
 // A parked task may outlive the original pause or another run may extend it.
 func (s *Store) refreshSuspension(t *model.Task) {
+	s.fillAPIEngine(t)
 	if t.State != "parked" {
 		return
 	}

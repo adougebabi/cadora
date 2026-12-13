@@ -245,7 +245,7 @@ func (f *flowTx) availableBot(kind, previous string) (string, error) {
 		if kind == "design" && designRunsInCode(f.tx, f.t.PrototypeID, f.t.Branch, p.Settings) && !spaceHasFeature(f.tx, sp, FeatureDesignCode) {
 			continue
 		}
-		b, ok := pickPoolBot(f.tx, sp, p.ID, kind, f.t.Size, previous, f.t.EngineMode == "api")
+		b, ok := pickPoolBot(f.tx, sp, p.ID, kind, f.t.Size, previous)
 		if !ok {
 			continue
 		}
@@ -322,7 +322,7 @@ func (s *Store) repairAssignments(tx *sql.Tx, now int64) error {
 			if d.blocked {
 				return nil
 			}
-			if _, kept := keptForQuota(tx, f.t.ProjectID, c.task, c.bot, c.kind, f.t.EngineMode == "api"); kept {
+			if _, kept := keptForQuota(tx, f.t.ProjectID, c.task, c.bot, c.kind); kept {
 				// Started and its bot is out of quota: it waits for that bot (T-158).
 				return nil
 			}

@@ -24,6 +24,7 @@ func TestDesignRunGetsTheReferenceImages(t *testing.T) {
 		t.Fatalf("PM does not see the image numbers: %q", got)
 	}
 	tl := toolset(st, "demo", m.ID)
+	tl.confirmed = true // the create_tasks internals, as run for a draft he agreed to
 	res := call(t, tl, "create_tasks", map[string]any{"tasks": []map[string]any{
 		{"title": "整体框架改版", "criteria": []string{"当打开首页时，应和参考图一致"}, "design": true},
 	}})

@@ -9,6 +9,7 @@ export const actionLines: Record<string, string> = {
   approve: '我看过了，通过',
   pause: '先暂停一下',
   resume: '继续做吧',
+  reopen: '重新打开再做一轮',
 }
 
 export function assignmentLine(botId: string) {

@@ -98,8 +98,15 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 	}
 	eng, ok := n.engineFor(spec)
 	if !ok {
-		if spec.Engine.API != nil && spec.Engine.API.APIOn() {
-			return store.RunResult{Outcome: "failed", NoRetry: true, Summary: fmt.Sprintf("%s 设为 API 模式，但这台机器拿不到 API key：到「设置 → 引擎」填写", spec.Engine.Key)}
+		if spec.Engine.Key == engine.APIEngineKey {
+			// Stopped before any request (C4): what is missing and where to fill it in.
+			var conf engine.APIConfig
+			if spec.Engine.API != nil {
+				conf = *spec.Engine.API
+			}
+			msg := engine.APIEngineSetupHint(engine.APIEngineMissing(conf))
+			rep.log(msg)
+			return store.RunResult{Outcome: "failed", NoRetry: true, EngineFailure: engine.FailureConfig, Summary: msg}
 		}
 		return failed("这台机器上没有可用的 %s", spec.Engine.Key)
 	}
@@ -173,13 +180,13 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 	sessionID, sessionCost := res.SessionID, res.SessionCostUSD
 
 	if res.QuotaHit {
-		r := store.RunResult{Outcome: "quota", Quota: res.Quota, Summary: res.Summary, CostUSD: res.Usage.CostUSD, SessionID: sessionID, SessionCost: sessionCost}
+		r := store.RunResult{Outcome: "quota", Quota: res.Quota, Summary: res.Summary, CostUSD: res.Usage.CostUSD, SessionID: sessionID, SessionCost: sessionCost, EngineFailure: res.Failure}
 		if !res.ResetAt.IsZero() {
 			r.ResetAt = res.ResetAt.UnixMilli()
 		} else if !quotaReset.IsZero() {
 			r.ResetAt = quotaReset.UnixMilli()
 		}
-		// The next run (the same engine later, or API mode now) starts from the task branch: keep what this
+		// The next run starts from the task branch: keep what this
 		// one got done so far there, instead of losing it to the next run's clean working directory.
 		if ctx.Err() == nil {
 			r.Pushed = keepUnfinished(ctx, work, base, spec, conflicts, rep)
@@ -210,6 +217,9 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 			}
 			out := failed("引擎没有正常结束：%s（合并冲突还没处理：%s）", why, strings.Join(left, "、"))
 			out.SessionID, out.SessionCost = sessionID, sessionCost
+			if res.Failure != "" {
+				out.NoRetry, out.EngineFailure = true, res.Failure
+			}
 			return out
 		}
 		return failed("合并冲突没有解决完，仍有冲突标记：%s", strings.Join(left, "、"))
@@ -254,6 +264,11 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 		out := devResult(ctx, work, base, spec, res, sessionID, sessionCost)
 		out.Pushed = pushed
 		out.Outcome = "failed"
+		if res.Failure != "" {
+			// The model API stopped the run (network, settings): the task stops here with the cause and a
+			// way out instead of going round the rework loop on the same error.
+			out.NoRetry, out.EngineFailure = true, res.Failure
+		}
 		if _, err := git(ctx, work, "rev-parse", "--verify", "-q", "origin/"+spec.Repo.Branch); err != nil && !pushed {
 			out.NoBranch = true
 		}
@@ -579,13 +594,15 @@ func syncTarget(ctx context.Context, work, target string, rep *reporter) ([]stri
 
 // engineFor finds the run's engine on this machine: built in, defined in the app, or a plugin.
 func (n *Node) engineFor(spec store.RunSpec) (engine.Engine, bool) {
-	if spec.Engine.API != nil && spec.Engine.API.APIOn() {
-		// API mode: the model API instead of the subscription CLI; no CLI process is started.
-		if !engine.APICapable(spec.Engine.Key) {
-			return nil, false
+	if spec.Engine.Key == engine.APIEngineKey {
+		// The API engine (T-216, T-217): an engine of its own, its settings come with the run; nothing is
+		// installed on the machine and no CLI process is started. Incomplete settings: not runnable.
+		var conf engine.APIConfig
+		if spec.Engine.API != nil {
+			conf = *spec.Engine.API
 		}
-		eng := engine.API{Engine: spec.Engine.Key, Conf: *spec.Engine.API}
-		return eng, eng.Available()
+		eng := engine.APIEngine{Conf: conf}
+		return eng, len(eng.Missing()) == 0
 	}
 	eng, ok := engine.Get(spec.Engine.Key)
 	if spec.Engine.Custom != nil {

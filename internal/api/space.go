@@ -365,20 +365,17 @@ func (s *Server) webSpaceRoutes(a func(string, handler)) {
 		return s.Store.SaveCustomEngine(in)
 	})
 	a("PUT /api/v1/engines/{key}/api", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		if r.PathValue("key") != engine.APIEngineKey {
+			return nil, &store.Error{Status: 410, Code: "GONE", Message: "该操作已下线，请使用独立的 API 引擎"}
+		}
 		var in store.EngineAPIInput
 		if err := decode(r, &in, 4<<10); err != nil {
 			return nil, err
 		}
 		return s.Store.SaveEngineAPI(r.PathValue("key"), in)
 	})
-	a("POST /api/v1/tasks/{id}/engine-mode", func(_ http.ResponseWriter, r *http.Request, session *store.Session) (any, error) {
-		var in struct {
-			Mode string `json:"mode"`
-		}
-		if err := decode(r, &in, 1<<10); err != nil {
-			return nil, err
-		}
-		return ok(s.Store.SetTaskEngineMode(r.PathValue("id"), in.Mode, session.User))
+	a("POST /api/v1/tasks/{id}/engine-mode", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) {
+		return nil, &store.Error{Status: 410, Code: "GONE", Message: "该操作已下线，请在 bot 详情里选择引擎"}
 	})
 	a("DELETE /api/v1/engines/{key}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return ok(s.Store.DeleteCustomEngine(r.PathValue("key")))

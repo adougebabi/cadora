@@ -119,13 +119,18 @@ type Task struct {
 	StepSkips      []StepSkip `json:"stepSkips,omitempty"`
 	CurrentRunKind string     `json:"-"`
 
-	QuotaTarget  *QuotaTarget `json:"quotaTarget,omitempty"`
-	ID           string       `json:"id"`
-	ProjectID    string       `json:"projectId"`
-	Kind         string       `json:"kind"`
-	Title        string       `json:"title"`
-	State        string       `json:"state"`
-	ParkedReason string       `json:"parkedReason,omitempty"`
+	QuotaTarget *QuotaTarget `json:"quotaTarget,omitempty"`
+	// EngineKey is "api" when the task's bot runs on the API engine (empty otherwise).
+	EngineKey string `json:"engineKey,omitempty"`
+	// EngineFailure is why the API engine stopped or holds the task: auth, balance, rate, network or
+	// configuration (settings incomplete, no request sent). Empty when it is not stopped by the API engine.
+	EngineFailure string `json:"engineFailure,omitempty"`
+	ID            string `json:"id"`
+	ProjectID     string `json:"projectId"`
+	Kind          string `json:"kind"`
+	Title         string `json:"title"`
+	State         string `json:"state"`
+	ParkedReason  string `json:"parkedReason,omitempty"`
 	// QueueReason explains dispatch order. QueueWait separates dependency and quota holds.
 	QueueReason string `json:"queueReason,omitempty"`
 	QueueWait   string `json:"queueWait,omitempty"`
@@ -138,6 +143,9 @@ type Task struct {
 	Deps        []string    `json:"deps"`
 	ReworkCount int         `json:"reworkCount"`
 	Branch      string      `json:"branch,omitempty"`
+	CommitSHA   string      `json:"commitSha,omitempty"`
+	Pushed      bool        `json:"pushed,omitempty"`
+	PushedAt    int64       `json:"pushedAt,omitempty"`
 	UpdatedAt   int64       `json:"updatedAt"`
 	Milestone   string      `json:"milestone,omitempty"`
 	PrototypeID string      `json:"prototypeId,omitempty"`
@@ -163,9 +171,6 @@ type Task struct {
 	// BotPinned: the task keeps its bot (a person or PM chose it). Otherwise any suitable bot of the
 	// pool may take it when it runs (see store.pickPoolBot).
 	BotPinned bool `json:"botPinned"`
-	// EngineMode "api": this task runs through the engine's model API even when the engine itself is on its
-	// subscription CLI (switched over when the CLI ran out of quota). Empty: the engine's own mode.
-	EngineMode string `json:"engineMode,omitempty"`
 	// DesignReason is why the task does or does not get a design stage, as PM wrote it when creating it.
 	DesignReason string `json:"designReason,omitempty"`
 	// DesignSkip records who skipped the design stage and when (on the dev task and on the design task).
