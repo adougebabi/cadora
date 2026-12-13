@@ -43,7 +43,8 @@ for (const width of [1280, 375, 768]) {
         await menu.click()
       }
       await expect(sidebar.locator('.rail-count')).toHaveText('1 运行中 · 2 排队')
-      await expect(sidebar).not.toContainText(/T-\d|队列第|等待槽位/)
+      await expect(sidebar.locator('.rail-next')).toHaveText('下一个：T-108 空间资源自动清理')
+      await expect(sidebar).not.toContainText(/队列第|等待槽位/)
       await expect(sidebar.locator('.rail-nav-row')).toHaveCount(2)
       await expect(sidebar.locator('.rail-team')).toHaveAttribute('data-selected', 'true')
       await capture('navigation')
@@ -76,6 +77,7 @@ for (const width of [1280, 375, 768]) {
       await expect(page.getByTestId('lane-count-doing')).toHaveText('1')
       if (width === 1280) {
         await page.getByLabel('收起项目导航').click()
+        await expect(rail.locator('.rail-next')).toHaveCount(0)
         await expect(rail).toHaveCSS('width', '56px')
         await page.reload()
         await expect(rail.locator('.rail-running')).toBeVisible()

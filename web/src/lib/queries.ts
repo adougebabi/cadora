@@ -120,7 +120,7 @@ export function useProjectActivity(projectIds: string[]) {
     queries: others.map(id => ({ ...taskQuery(id), select: projectActivity })),
   })
   const liveEntries: [string, number][] = []
-  const projects = new Map<string, { running: number; queued?: number } | undefined>()
+  const projects = new Map<string, { running: number; queued?: number; next?: Pick<Task, 'id' | 'title'> } | undefined>()
   for (let i = 0; i < others.length; i++) {
     const id = others[i]
     const live = results[i].data
