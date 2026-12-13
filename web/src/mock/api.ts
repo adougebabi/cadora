@@ -8,6 +8,7 @@ import { cleanLabel, distinctLabels, labelKey, MAX_LABEL_LENGTH, MAX_TASK_LABELS
 import { actionLines, assignmentLine } from '@/store/action-echo'
 import { ApiError } from '@/lib/http'
 import { applyMoveToTasks, isOpenTask, normalizePriority, normalizeSize, sortByQueue } from '@/lib/queue'
+import { apiReady } from '@/lib/types'
 import type { Bot, ChatImage, Conversation, CustomEngine, DocsCheck, EngineApi, EngineApiInput, EngineChoice, InboxItem, Memory, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderInput, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TaskUsage, TextMessage } from '@/lib/types'
 
 // Project memory in the demo (design §7.7).
@@ -71,11 +72,11 @@ for (const task of [...db.tasks, ...db.detailTasks]) {
   if (Array.isArray(labels) && labels.every((label) => typeof label === 'string')) task.labels = labels
 }
 
-let seq = 100
+let seq = 119
 const nextId = (p: string) => `${p}${++seq}`
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const mockSpend = (projectId: string) => ({
-  day: '', cost: projectId === 'cc' ? 0.94 : 0.05, runs: 6, minutes: 58, pmTokens: 42000,
+  day: '', cost: projectId === 'cc' ? 1 : 0.05, runs: projectId === 'cc' ? 11 : 6, minutes: projectId === 'cc' ? 70 : 58, pmTokens: 42000,
   budget: db.projects.find((p) => p.id === projectId)?.settings.dailyBudget ?? 0,
 })
 
@@ -86,23 +87,28 @@ async function respond<T>(value: T, _empty?: T): Promise<T> {
 }
 
 let customEngines: CustomEngine[] = []
-// API mode of the built-in engines (T-167). Codex has a key (so T-18 can switch to the API); Claude has none.
-const apiDefaults: Record<string, Pick<EngineApi, 'envKey' | 'defaultBaseUrl' | 'defaultModel' | 'protocol'>> = {
-  claude: { envKey: 'ANTHROPIC_API_KEY', defaultBaseUrl: 'https://api.anthropic.com', defaultModel: 'claude-opus-5-5', protocol: 'anthropic' },
-  codex: { envKey: 'OPENAI_API_KEY', defaultBaseUrl: 'https://api.openai.com/v1', defaultModel: 'gpt-5', protocol: 'openai' },
-  antigravity: { envKey: 'GEMINI_API_KEY', defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', defaultModel: 'gemini-2.5-pro', protocol: 'openai' },
+const labels: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', api: 'API 引擎' }
+const configKey = 'cadora.mock.apiEngine'
+let config: EngineApi = { protocol: 'anthropic', baseUrl: '', model: '', hasKey: false }
+try {
+  const saved = JSON.parse(localStorage.getItem(configKey) ?? 'null')
+  if (saved && typeof saved.model === 'string' && typeof saved.baseUrl === 'string' &&
+    (saved.protocol === 'anthropic' || saved.protocol === 'openai')) {
+    config = { protocol: saved.protocol, model: saved.model, baseUrl: saved.baseUrl, hasKey: saved.hasKey === true }
+  }
+} catch { /* Storage can be disabled. */ }
+
+function engineFields(key: string) {
+  if (key === 'api' && !apiReady(config)) throw new ApiError(409, 'NOT_READY', '请先在设置中配置 API 引擎')
+  return { engineKey: key, engine: labels[key] ?? key, model: key === 'api' ? config.model : undefined }
 }
-const engineApis: Record<string, { mode: 'cli' | 'api'; hasKey: boolean; baseUrl?: string; model?: string }> = {
-  claude: { mode: 'cli', hasKey: false },
-  codex: { mode: 'cli', hasKey: true },
-  antigravity: { mode: 'cli', hasKey: false },
-}
-const apiView = (key: string): EngineApi | undefined => {
-  const d = apiDefaults[key]
-  if (!d) return undefined
-  const c = engineApis[key]
-  return { ...d, ...c, envSpaces: [], ready: c.hasKey }
-}
+
+if (typeof window !== 'undefined') window.setTimeout(() => {
+  const rate = db.spaces.find(s => s.id === 'vps-a')?.engines.find(e => e.name === 'API 引擎')
+  if (rate) rate.state = 'ok'
+  notify()
+}, Math.max(0, seed.apiResetAt - Date.now()))
+
 const images = new Map<string, { url: string; image: ChatImage }>()
 const noAssist = { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: '' }
 let provider: ProviderSettings = { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: 'Mock（未配置模型）', assist: noAssist }
@@ -313,6 +319,7 @@ export const api = {
     // No bot: the pool picks one; the first dev bot stands in until then.
     const pool = !v.bot
     if (pool) v = { ...v, bot: db.bots.find((b) => b.projectId === projectId && b.role === 'dev' && b.enabled)?.id ?? '' }
+    if (bot(v.bot)?.engineKey === 'api') engineFields('api')
     const id = nextId('T-')
     const nextPos = db.tasks.filter((x) => x.projectId === projectId && isOpenTask(x)).length + 1
     const t: Task = { id, projectId, kind: 'dev', title: v.title, state: 'ready', priority: 'medium', size: 'medium', queuePos: nextPos, queueRank: db.tasks.filter(x => x.projectId === projectId && x.queueRank).length + 1, queueReason: '中优先级 · 按创建顺序', botId: v.bot, botPinned: !pool, criteria: [], deps: [], reworkCount: 0, updatedAt: Date.now(), flags: [] }
@@ -321,9 +328,15 @@ export const api = {
     push({ id: nextId('g'), conversationId: `group:${projectId}`, author: 'system', at: Date.now(), kind: 'event', text: `新任务 ${id}：${v.title}，排队等 ${bot(v.bot)?.name} 开工` })
     return t
   },
-  runLog: async (_id: string) => _id.startsWith('R-193-') || _id === 'R-48-dev'
-    ? { lines: db.runs.filter(r => r.id === _id).map(r => `${r.taskId} · ${r.engine}\n${r.summary}`) }
-    : ({ lines: ['· 准备工作区', '克隆仓库 git@github.com:you/companion-chat.git', '工作区就绪：cadora/T-21 @ 3f2a9c1', '· 开工', '→ 读 Avatar.tsx', '→ 改 Avatar.tsx', '→ 运行 pnpm test avatar', '12 passed', '头像在窄屏下缩到 56px，按钮下移 8px。', '· 提交改动', '· 推送分支'] }),
+  runLog: async (id: string) => {
+    const run = db.runs.find(r => r.id === id)
+    if (run?.engine === 'API 引擎') {
+      const stop = seed.apiStops.find(item => 'R-' + item.id.slice(2) === id)
+      return { lines: ['API 引擎 · 直接调用模型接口', ...(stop ? [stop.raw] : []), run.summary] }
+    }
+    if (id.startsWith('R-193-') || id === 'R-48-dev') return { lines: db.runs.filter(r => r.id === id).map(r => `${r.taskId} · ${r.engine}\n${r.summary}`) }
+    return { lines: ['· 准备工作区', '克隆仓库 git@github.com:you/companion-chat.git', '工作区就绪：cadora/T-21 @ 3f2a9c1', '· 开工', '→ 读 Avatar.tsx', '→ 改 Avatar.tsx', '→ 运行 pnpm test avatar', '12 passed', '头像在窄屏下缩到 56px，按钮下移 8px。', '· 提交改动', '· 推送分支'] }
+  },
   cancelRun: async (_id: string) => {},
   login: async (_u: string, _p: string) => ({ user: 'Alex', csrf: '' }),
   logout: async () => {},
@@ -431,7 +444,19 @@ export const api = {
       setTask(t, 'paused')
     } else if (action === 'resume') {
       setTask(t, 'ready')
+    } else if (action === 'reopen') {
+      if (t.state !== 'done' || t.kind === 'parent') throw new Error(`${t.id} 还没完成，不能重新打开`)
+      setTask(t, 'ready')
     } else if (action === 'retry') {
+      if ((t.engineKey ?? bot(t.botId ?? '')?.engineKey) === 'api') {
+        if (!apiReady(config)) throw new ApiError(409, 'NOT_READY', '请先在设置中补全 API Key 和模型，尚未发送请求')
+        const target = t.quotaTarget
+        const limit = db.spaces.find(s => s.id === target?.spaceId)?.engines.find(e => e.name === target?.name)
+        if (limit?.state === 'limited') throw new ApiError(409, 'LIMITED', limit.limitReason ?? '请先解除额度限制')
+        db.runs.unshift({ id: nextId('R-'), taskId, kind: 'dev', botId: t.botId ?? '', spaceId: target?.spaceId ?? 'mac',
+          engine: 'API 引擎', state: 'queued', startedAt: Date.now(), minutes: 0, summary: '已手动重试，等待 API 引擎执行' })
+        Object.assign(t, { engineFailure: undefined, parkedReason: undefined, quotaTarget: undefined })
+      }
       if (t.runLimit && t.state === 'parked') {
         t.runLimit += 2
         t.parkedReason = undefined
@@ -519,36 +544,29 @@ export const api = {
   provider: () => respond(provider),
   engines: () =>
     respond<EngineChoice[]>([
-      ...(['claude', 'codex', 'opencode', 'antigravity', 'script'] as const).map((key) => ({
-        key,
-        label: { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', antigravity: 'Antigravity', script: '脚本' }[key],
-        builtin: true,
-        api: apiView(key),
-        spaces: db.spaces.flatMap((sp) => sp.engines.filter((e) => e.name === ({ claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', antigravity: 'Antigravity', script: '脚本' }[key])).map((e) => ({ id: sp.id, name: sp.name, state: e.state }))),
+      ...Object.entries(labels).map(([key, label]) => ({
+        key, label, builtin: true,
+        ...(key === 'api' ? { api: config } : {}),
+        spaces: db.spaces.flatMap(sp => sp.engines.filter(e => e.name === label).map(e => ({ id: sp.id, name: sp.name, state: e.state }))),
       })),
       ...customEngines.map((c) => ({ key: c.key, label: c.key, builtin: false, custom: c, spaces: [] })),
     ]),
   async saveEngineApi(key: string, v: EngineApiInput) {
     await wait(200)
-    const c = engineApis[key]
-    if (!c) throw new ApiError(400, 'INVALID', `${key} 没有 API 模式`)
-    const hasKey = (c.hasKey && !v.clearKey) || !!v.key
-    if (v.mode === 'api' && !hasKey) throw new ApiError(409, 'API_KEY_MISSING', '还没有配置 API key，API 模式用不了。到「设置 → 引擎」填写 API key 后再切换')
-    engineApis[key] = { mode: hasKey ? v.mode ?? c.mode : 'cli', hasKey, baseUrl: v.baseUrl || undefined, model: v.model || undefined }
-    return apiView(key)!
+    if (key !== 'api') throw new ApiError(410, 'GONE', '该操作已下线')
+    const next = { protocol: v.protocol, baseUrl: v.baseUrl, model: v.model, hasKey: config.hasKey || !!v.key?.trim() }
+    if (!apiReady(next)) throw new ApiError(400, 'INVALID', '请补全 API 引擎配置')
+    try { localStorage.setItem(configKey, JSON.stringify(next)) } catch { /* Keep session state. */ }
+    config = next
+    for (const b of db.bots) if (b.engineKey === 'api') b.model = config.model
+    return { ...config }
   },
-  async setTaskEngineMode(taskId: string, mode: 'api' | 'cli') {
-    await wait(200)
-    const task = db.tasks.find((t) => t.id === taskId)
-    if (!task) throw new ApiError(404, 'NOT_FOUND', `找不到任务 ${taskId}`)
-    const engine = db.bots.find((b) => b.id === task.botId)?.engineKey ?? ''
-    if (mode === 'api' && !engineApis[engine]?.hasKey) throw new ApiError(409, 'API_KEY_MISSING', '还没有配置这个引擎的 API key，API 模式用不了。到「设置 → 引擎」填写后再切换')
-    Object.assign(task, mode === 'api'
-      ? { engineMode: 'api', state: task.state === 'parked' ? 'ready' : task.state, parkedReason: '', quotaTarget: undefined, queueWait: undefined }
-      : { engineMode: undefined })
+  async setTaskEngineMode() {
+    throw new ApiError(410, 'GONE', '该操作已下线，请在 bot 详情里选择引擎')
   },
   async saveEngine(v: CustomEngine) {
     await wait(200)
+    if (Object.hasOwn(labels, v.key)) throw new ApiError(409, 'INVALID', '这个标识已由内置引擎使用')
     customEngines = [...customEngines.filter((c) => c.key !== v.key), v]
     return v
   },
@@ -559,6 +577,30 @@ export const api = {
   async resetQuota(id: string, engine: string, cancelId?: number) {
     await wait(250)
     const e = db.spaces.find(s => s.id === id)!.engines.find(e => e.name === engine)!
+    if (engine === 'API 引擎') {
+      const recent = e.resets?.[0]
+      if (cancelId && recent?.id === cancelId) {
+        Object.assign(recent, { canceledBy: 'demo', canceledAt: Date.now() })
+        e.resetActive = false
+        e.state = e.until && e.until <= Date.now() ? 'ok' : 'limited'
+        mockQuota.restoreLimit(id, engine)
+      } else if (!cancelId && e.state === 'limited') {
+        const at = Date.now()
+        const expiresAt = Math.min(at + 15 * 60_000, e.until ?? Infinity)
+        e.resets = [{ id: at, user: 'demo', at, expiresAt }, ...(e.resets ?? [])]
+        e.resetActive = true
+        e.state = 'ok'
+        mockQuota.markReset(id, engine)
+        setTimeout(() => {
+          if (e.resets?.[0].id !== at || !e.resetActive) return
+          e.resetActive = false
+          e.state = e.until && e.until <= Date.now() ? 'ok' : 'limited'
+          mockQuota.restoreLimit(id, engine)
+          notify()
+        }, expiresAt - at)
+      }
+      return
+    }
     if (cancelId) {
       Object.assign(e.resets![0], { canceledBy: 'demo', canceledAt: Date.now() })
       return
@@ -648,9 +690,9 @@ export const api = {
     const sp = db.spaces.find((x) => x.id === spaceId)
     if (sp) sp.projects = sp.projects.filter((p) => p !== projectId)
   },
-  async addBot(projectId: string, v: { role: Exclude<Role, 'pm'>; name: string; engine: string }) {
+  async addBot(projectId: string, v: { role: Role; name: string; engine: string }) {
     await wait(200)
-    const b: Bot = { id: nextId('bot'), projectId, role: v.role, name: v.name, engine: v.engine, engineKey: v.engine, status: 'idle', lastSeen: Date.now(), costToday: 0, enabled: true, avatar: { seed: seq, shape: 'round' } }
+    const b: Bot = { id: nextId('bot'), projectId, role: v.role, name: v.name, ...engineFields(v.engine), status: 'idle', lastSeen: Date.now(), costToday: 0, enabled: true, avatar: { seed: seq, shape: 'round' } }
     db.bots.push(b)
     notify()
     return b
@@ -713,7 +755,8 @@ export const api = {
 
   async updateBot(id: string, patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine' | 'engineKey' | 'levels'>>) {
     await wait(150)
-    setBot(id, patch)
+    if (patch.fallbackEngine) engineFields(patch.fallbackEngine)
+    setBot(id, patch.engineKey ? { ...patch, ...engineFields(patch.engineKey) } : patch)
   },
 
   async reassignTask(taskId: string, botId: string) {

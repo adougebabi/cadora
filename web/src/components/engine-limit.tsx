@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
-import { useResetQuota, useSetTaskEngineMode } from '@/lib/queries'
-import { ApiError } from '@/lib/http'
-import { History, Settings, TriangleAlert, Zap } from 'lucide-react'
+import { useResetQuota } from '@/lib/queries'
+import { History, Settings, TriangleAlert } from 'lucide-react'
 import type { Space, Task } from '@/lib/types'
 
 const restored = '已取消额度限制'
@@ -14,14 +13,14 @@ export function ResetButton({ spaceId, name, cancelId }: { spaceId: string; name
   const submit = async () => {
     try {
       await action.mutateAsync({ id: spaceId, engine: name, cancelId })
-      toast.success(cancelId ? '已记录取消，额度状态不变' : restored)
+      toast.success(cancelId ? name === 'API 引擎' ? '已撤销解除' : '已记录取消，额度状态不变' : restored)
     } catch (err) {
       toast.error((err instanceof Error ? err.message : '未能提交记录') + '，请刷新后重试')
     }
   }
   return (
     <Button type="button" variant={cancelId ? 'outline' : 'default'} size="touch" disabled={action.isPending} onClick={submit}>
-      {action.isPending ? '提交中…' : cancelId ? '取消这次解除' : '解除额度限制'}
+      {action.isPending ? '提交中…' : cancelId ? '取消这次解除' : name === 'API 引擎' ? '临时解除限制' : '解除额度限制'}
     </Button>
   )
 }
@@ -47,21 +46,24 @@ export function EngineLimit({ engine, spaceId, spaceName }: { spaceId: string; s
         <span className="sr-only">{limited ? '引擎暂停' : '额度限制解除记录'}</span>
       </dt>
       <dd className="min-w-0 flex-1 space-y-2 tabular-nums [overflow-wrap:anywhere]">
-        <p>{spaceName && spaceName + ' · '}{name} · {limited
-          ? <>{limitReason || '暂停原因未记录'}，{!time ? '等待重新检测' : limitReset ? `预计 ${time} 重置后重试` : `${time} 后重试`}</>
-          : engine.resetActive && engine.state === 'ok' ? restored : '额度限制解除记录'}</p>
+        <p className="font-medium">{spaceName && spaceName + ' · '}{name} · {limited ? '额度受限' : engine.resetActive ? restored : '额度限制记录'}</p>
+        {limited && <p>{limitReason || '暂停原因未记录'}</p>}
+        {limited && time && <p>{name === 'API 引擎' ? `可在 ${time} 后手动重试` : limitReset ? `预计 ${time} 重置后重试` : `${time} 后重试`}</p>}
+        {limited && !time && name !== 'API 引擎' && <p>等待重新检测</p>}
         {!!recent && <div className="max-h-32 space-y-1 overflow-y-auto">
           {engine.resets?.map(r => (
             <p key={r.id} className="text-xs text-muted-foreground">
               {r.user} 于 {new Date(r.at).toLocaleString('zh-CN')} 已手动取消额度限制
+              {r.expiresAt && <>，有效期至 {new Date(r.expiresAt).toLocaleString('zh-CN')}</>}
               {r.canceledBy && <>，{r.canceledBy} 于 {new Date(r.canceledAt!).toLocaleString('zh-CN')} 取消这次解除</>}
             </p>
           ))}
         </div>}
+        {limited && name === 'API 引擎' && <p className="text-xs text-muted-foreground">最多解除 15 分钟，仅跳过本地拦截。服务商仍可能拒绝请求。</p>}
         {limited && !engine.localPause && <div className="flex justify-end"><ResetButton spaceId={spaceId} name={name} /></div>}
         {engine.resetActive && recent && !recent.canceledBy && (
           <div className="flex flex-wrap items-center justify-end gap-2">
-            <span className="text-xs text-muted-foreground">仅记录取消操作，额度状态不变</span>
+            <span className="text-xs text-muted-foreground">{recent.expiresAt ? '撤销后立即恢复拦截' : '仅记录取消操作，额度状态不变'}</span>
             <ResetButton spaceId={spaceId} name={name} cancelId={recent.id} />
           </div>
         )}
@@ -70,44 +72,15 @@ export function EngineLimit({ engine, spaceId, spaceName }: { spaceId: string; s
   )
 }
 
-/**
- * What the person can do where a task waits on an engine limit (rule limit-explain-and-override): lift the
- * limit, switch this task to the engine's model API (subscription CLI out of quota), or — when the API itself
- * refused (invalid key, no balance) — go back to the CLI or fix the key in Settings.
- */
-export function QuotaActions({ task }: { task: Pick<Task, 'id' | 'quotaTarget' | 'engineMode'> }) {
+export function QuotaActions({ task }: { task: Pick<Task, 'quotaTarget'> }) {
   const target = task.quotaTarget
-  const mode = useSetTaskEngineMode()
-  const navigate = useNavigate()
   if (!target) return null
-  const apiLimited = target.name.endsWith(' API')
-  const switchTo = async (to: 'api' | 'cli') => {
-    try {
-      await mode.mutateAsync({ taskId: task.id, mode: to })
-      toast.success(to === 'api' ? `${task.id} 改用 API 继续，已重新排队` : `${task.id} 已改回订阅 CLI`)
-    } catch (err) {
-      const missing = err instanceof ApiError && err.code === 'API_KEY_MISSING'
-      toast.error(err instanceof Error ? err.message : '没能切换', missing ? { action: { label: '去设置', onClick: () => { void navigate({ to: '/settings' }) } } } : undefined)
-    }
-  }
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2">
       <ResetButton {...target} />
-      {!apiLimited && task.engineMode !== 'api' && (
-        <Button type="button" variant="outline" size="touch" disabled={mode.isPending} aria-busy={mode.isPending} onClick={() => switchTo('api')}>
-          <Zap aria-hidden />{mode.isPending ? '切换中…' : '改用 API 继续'}
-        </Button>
-      )}
-      {apiLimited && task.engineMode === 'api' && (
-        <Button type="button" variant="outline" size="touch" disabled={mode.isPending} onClick={() => switchTo('cli')}>
-          {mode.isPending ? '切换中…' : '改回订阅 CLI'}
-        </Button>
-      )}
-      {apiLimited && (
-        <Button type="button" variant="ghost" size="touch" render={<Link to="/settings" />}>
-          <Settings aria-hidden />去设置 API key
-        </Button>
-      )}
+      {target.name === 'API 引擎' && <Button variant="ghost" size="touch" render={<Link to="/settings" search={{ section: 'engines' }} />}>
+        <Settings aria-hidden />去设置
+      </Button>}
     </div>
   )
 }

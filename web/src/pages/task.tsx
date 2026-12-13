@@ -1,6 +1,6 @@
 import { TaskHeading, TaskToolbar } from '@/components/task/header'
 import { InlineMarkdown } from '@/components/chat/markdown'
-import { QuotaActions } from '@/components/engine-limit'
+import { EngineLimit, QuotaActions } from '@/components/engine-limit'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from '@tanstack/react-router'
@@ -13,11 +13,12 @@ import { EmptyState, Pill, QueryView, Section, StatusDot, TaskStateBadge, TimeAg
 import { SubtaskProgressLine, TaskLevels, botLabel } from '@/components/task'
 import { Acceptance, DetailCard, TaskAside, type DetailTask } from '@/components/task/detail'
 import { Tokens } from '@/components/quota'
-import { hasValue } from '@/lib/task-detail'
+import { hasValue, runTimeline, taskDependencies } from '@/lib/task-detail'
 import { formatCost } from '@/lib/utils'
 import { CodeDesignCard, isCodeDesign } from '@/components/design/card'
 import { TaskPrototype } from '@/components/task/prototype'
-import { useBots, useProject, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useTaskAction, useTasks, useVerification } from '@/lib/queries'
+import { apiReady } from '@/lib/types'
+import { useEngines, useBots, useProject, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useTaskAction, useTasks, useVerification } from '@/lib/queries'
 import { parentSummary, queueLabel, queueReason, isBlockedSubtask, blockedReason, subtasksByParent } from '@/lib/queue'
 import { api } from '@/lib/backend'
 import type { Bot as TaskBot, CheckResult, Run, RunUsage, StepSkip, Task } from '@/lib/types'
@@ -48,6 +49,31 @@ export default function TaskPage() {
   )
 }
 
+function ApiRecovery({ task }: { task: Task }) {
+  const engines = useEngines()
+  const spaces = useSpaces()
+  const retry = useTaskAction()
+  const space = spaces.data?.find(s => s.id === task.quotaTarget?.spaceId)
+  const limit = space?.engines.find(e => e.name === task.quotaTarget?.name)
+  const ready = apiReady(engines.data?.find(e => e.key === 'api')?.api)
+  return (
+    <div className="space-y-2 text-[13px]">
+      {space && limit && (limit.state === 'limited' || !!limit.resets?.length) && <dl><EngineLimit spaceId={space.id} spaceName={space.name} engine={limit} /></dl>}
+      {limit?.state !== 'limited' && <p className="flex items-start gap-2 rounded-lg bg-muted p-3">
+        <CircleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
+        {task.quotaTarget ? '本地拦截已解除。请确认服务商额度已恢复，再手动重试。'
+          : task.engineFailure === 'configuration' && ready ? '配置已补全，可手动重试。' : task.parkedReason}
+      </p>}
+      {engines.isSuccess && !ready && task.engineFailure !== 'configuration' && <p className="text-muted-foreground">当前配置不完整，请先补全 API Key 和模型。</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button size="touch" variant="outline" render={<Link to="/settings" search={{ section: 'engines' }} />}>去设置</Button>
+        {ready && (!task.quotaTarget || limit?.state === 'ok') && <Button size="touch" disabled={retry.isPending}
+          onClick={() => retry.mutate({ taskId: task.id, action: 'retry' }, { onError: err => toast.error(err.message) })}>重试</Button>}
+      </div>
+    </div>
+  )
+}
+
 function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   const { t } = useTranslation()
   const runs = useRuns(task.id)
@@ -55,11 +81,10 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   const spaces = useSpaces()
   const act = useTaskAction()
   const project = useProject(pid)
-  const history = [...(runs.data ?? [])].sort((a, b) => a.startedAt - b.startedAt)
-  const stage = (run: Run) => run.kind === 'integrate' ? 2 : run.kind === 'verify' ? 1 : 0
-  const timeline = [...history].sort((a, b) => stage(a) - stage(b))
+  const history = runs.data ?? []
+  const { timeline, newest } = runTimeline(history)
   const lastSkip = task.stepSkips?.at(-1)
-  const latest = history.find(r => r.state === 'running') ?? history.at(-1)
+  const latest = history.find(r => r.state === 'running') ?? newest
   const executorId = latest?.state === 'running' ? latest.botId || task.botId : task.botId || latest?.botId
   const bot = bots.data?.find(b => b.id === executorId)
   const merged = task.state === 'done' && history.some(run => run.kind === 'integrate' && run.state === 'succeeded')
@@ -70,9 +95,10 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   const reason = queueReason(queued)
   const subtasks = projectTasks.data ? (subtasksByParent(projectTasks.data).get(task.id) ?? []) : []
   const summary = parentSummary(task, subtasks)
-  const dependents = projectTasks.data?.filter(x => x.id !== task.id && x.deps?.includes(task.id)) ?? []
+  const flags = task.flags?.filter(hasValue) ?? []
   const parent = task.parentId ? projectTasks.data?.find((x) => x.id === task.parentId) : undefined
   const verification = useVerification(task.id)
+  const checks = verification.data?.checks.filter(c => hasValue(c.id))
   const proto = usePrototypeInfo(task.kind === 'design' ? undefined : task.prototypeId)
   const codeDesign = isCodeDesign(proto.data)
   // Design vs implementation: pair the approved prototype's screenshots with the latest verification's, by name+width (falling back to width).
@@ -95,14 +121,14 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
         <div className="contents @4xl:block @4xl:min-w-0 @4xl:space-y-6 @4xl:p-6">
           <div className="min-w-0 space-y-5 @max-4xl:px-4 @max-4xl:pt-3">
             <TaskHeading task={task} parent={parent} summary={summary} botName={bot ? botLabel(bot) : executorId} attempt={attempt} />
-            {task.parkedReason && (
+            {task.engineFailure ? <ApiRecovery task={task} /> : hasValue(task.parkedReason) && (
               <p className="flex items-start gap-1.5 rounded-lg bg-warning/10 p-3 text-[13px] text-warning">
                 <CircleAlert className="mt-0.5 size-4 shrink-0" />
                 <span className="min-w-0 [overflow-wrap:anywhere]">{task.parkedReason}</span>
               </p>
             )}
-            <QuotaActions task={queued} />
-            {reason && (
+            {!task.engineFailure && <QuotaActions task={queued} />}
+            {hasValue(reason) && (
               <div role="status" className="flex items-start gap-2 rounded-lg border bg-muted px-3 py-2.5 text-[13px] leading-relaxed">
                 <Clock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
                 <div className="min-w-0 flex-1 space-y-0.5">
@@ -179,10 +205,10 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
               </Button>
             )}
 
-            {task.flags?.length > 0 && (
+            {flags.length > 0 && (
               <Section title={t('task.flags')}>
                 <ul className="space-y-2">
-                  {task.flags.map((f) => (
+                  {flags.map((f) => (
                     <li key={f} className="flex items-start gap-2 rounded-lg border bg-card p-3 text-[13px]">
                       <NotebookPen className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                       {f}
@@ -211,7 +237,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
               <QueryView query={runs} loading={<Skeleton className="h-20 w-full rounded-xl" />} empty={lastSkip ? <></> : <p className="text-muted-foreground">暂无运行记录，任务启动后将在这里显示日志</p>}>
                 {() => (
                   <ol>
-                    {timeline.map(r => <RunRow key={r.id} run={r} latest={r.id === latest?.id} spaceName={spaces.data?.find(s => s.id === r.spaceId)?.name} />)}
+                    {timeline.map(r => <RunRow key={r.id} run={r} latest={r.id === newest?.id} spaceName={spaces.data?.find(s => s.id === r.spaceId)?.name} />)}
                   </ol>
                 )}
               </QueryView>
@@ -219,14 +245,14 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
           </div>
         </div>
         <aside className="min-w-0 space-y-5 p-4 @4xl:bg-muted/40 @4xl:p-5 @5xl:p-6">
-          {!!verification.data?.checks.length && (
+          {!!checks?.length && (
             <DetailCard title="检查项">
               <ul className="space-y-2">
-                {verification.data.checks.map(c => <CheckRow key={c.id} check={c} />)}
+                {checks.map(c => <CheckRow key={c.id} check={c} />)}
               </ul>
             </DetailCard>
           )}
-          <Dependencies task={task} dependents={dependents} />
+          <Dependencies task={task} projectTasks={projectTasks.data ?? []} />
           <TaskAside task={task} bot={bot} merged={merged} repo={project.data?.repo} environment={environment} />
         </aside>
       </div>
@@ -234,9 +260,9 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   )
 }
 
-function Dependencies({ task, dependents }: { task: Task; dependents: Task[] }) {
+function Dependencies({ task, projectTasks }: { task: Task; projectTasks: Task[] }) {
   const pid = task.projectId
-  const deps = task.deps?.filter(id => id !== task.parentId) ?? []
+  const { deps, dependents } = taskDependencies(task, projectTasks)
   if (!deps.length && !dependents.length) return null
   const link = 'inline-flex min-h-11 items-center rounded-md text-primary hover:bg-accent focus-visible:ring-2 pointer-fine:min-h-7'
   const waiting = `${dependents.length} 个任务在等它`
@@ -326,7 +352,8 @@ function DesignSection({ task, pid }: { task: DetailTask; pid: string }) {
   const gate = task.skipDesign
   const skip = task.designSkip
   // The other task of the pair: the design task from a dev task, the dev task from a design task.
-  const other = task.kind === 'design' ? (gate?.devTask ?? skip?.devTask) : (gate?.designTask ?? skip?.designTask)
+  const pairedId = task.kind === 'design' ? (gate?.devTask ?? skip?.devTask) : (gate?.designTask ?? skip?.designTask)
+  const other = hasValue(pairedId) && pairedId !== task.parentId ? pairedId : undefined
   const reasonId = `skip-design-reason-${task.id}`
   const run = () =>
     act.mutate(
@@ -495,21 +522,22 @@ function RunUsageText({ usage: u }: { usage: RunUsage }) {
 function CheckRow({ check: c }: { check: CheckResult }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
-  const failed = c.status === 'fail' || c.status === 'error'
+  const failed = c.status === 'fail' || c.status === 'error' || c.status === 'baseline_fail'
+  const criteria = c.criteria?.filter(hasValue).join(' ')
   return (
     <li className="rounded-lg py-0.5">
       <div className="flex items-baseline gap-2">
         <span className="min-w-0 flex-1 text-sm break-all">{c.id}</span>
-        {c.criteria && c.criteria.length > 0 && <span className="shrink-0 font-mono text-xs text-muted-foreground">{c.criteria.join(' ')}</span>}
+        {criteria && <span className="max-w-[40%] font-mono text-xs text-muted-foreground">{criteria}</span>}
         {c.status === 'pass' ? (
           <span className="inline-flex shrink-0 items-center gap-1 self-center text-[13px] text-success"><Check className="size-3.5" aria-hidden />{t('check.pass')}</span>
         ) : (
-          <span className={c.status === 'skip' ? 'text-muted-foreground' : 'text-destructive'}>{c.status === 'skip' ? '待验证' : '未通过'}</span>
+          <span className={failed ? 'shrink-0 text-destructive' : 'shrink-0 text-muted-foreground'}>{failed ? '未通过' : '待验证'}</span>
         )}
       </div>
       {c.status === 'baseline_fail' && <p className="mt-1 text-xs text-muted-foreground">{t('task.baselineHint')}</p>}
-      {failed && c.summary && <p className="mt-1 text-[13px] text-destructive">{c.summary}</p>}
-      {failed && c.output && (
+      {failed && hasValue(c.summary) && <p className="mt-1 text-[13px] text-destructive">{c.summary}</p>}
+      {failed && hasValue(c.output) && (
         <>
           <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className="mt-1 inline-flex min-h-9 items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
             <ChevronDown className={open ? 'size-3.5 rotate-180' : 'size-3.5'} />

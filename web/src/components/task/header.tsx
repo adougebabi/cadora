@@ -24,14 +24,18 @@ export function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; la
   const log = useRunLog(dialog === 'trace' && !trace && latest ? latest.id : null, latest?.state === 'running' || latest?.state === 'queued')
   const paused = task.state === 'paused'
   const done = task.state === 'done'
+  // A container finishes by itself when its sub-tasks do: there is nothing of its own to reopen.
+  const reopenable = done && task.kind !== 'parent'
   const running = isRunningTask(task)
     && (!latest || latest.state === 'running') && task.kind !== 'parent'
   const assignable = ['dev', 'design'].includes(task.kind) && !['done', 'canceled'].includes(task.state)
-  const items: ('retry' | 'skip' | 'cancel')[] = []
+  const items: ('retry' | 'skip' | 'cancel' | 'pause' | 'resume')[] = []
+  if (running) items.push('pause')
+  if (paused) items.push('resume')
   if (!paused) items.push('retry')
   if (task.canSkip) items.push('skip')
   items.push('cancel')
-  const action = (name: typeof items[number] | 'pause' | 'resume') =>
+  const action = (name: typeof items[number] | 'reopen') =>
     act.mutate({ taskId: task.id, action: name }, {
       onSuccess: () => { if (name !== 'skip') toast(t('toast.done')) },
       onError: (e) => { if (name !== 'skip') toast.error(e.message) },
@@ -43,16 +47,16 @@ export function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; la
         <span className="hidden text-muted-foreground min-[769px]:block">/</span>
         <Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }} className="inline-flex min-h-11 items-center gap-2 rounded-md text-muted-foreground hover:text-foreground focus-visible:ring-2">
           <ArrowLeft className="size-5 min-[769px]:hidden" />
-          <span className="text-foreground min-[769px]:hidden">{task.id} · 任务详情</span>
+          <span className="whitespace-nowrap text-foreground min-[769px]:hidden">{task.id} · 任务详情</span>
           <span className="hidden min-[769px]:block">任务看板</span>
         </Link>
         <span className="hidden text-muted-foreground min-[769px]:block">/</span>
         <Link to="/p/$pid/task/$tid" params={{ pid, tid: task.id }} aria-current="page" className="hidden rounded-md font-semibold hover:underline focus-visible:ring-2 min-[769px]:block">{task.id}</Link>
       </nav>
       <div role="group" aria-label="任务操作" className="flex items-center gap-1.5 max-[769px]:fixed max-[769px]:inset-x-0 max-[769px]:bottom-0 max-[769px]:bg-card max-[769px]:px-3 max-[360px]:[&>button]:px-1 max-[769px]:pt-2 max-[769px]:pb-[calc(.75rem+env(safe-area-inset-bottom))] max-[769px]:border-t max-[769px]:border-border/50 max-[769px]:[&>button]:flex-1 [&>button]:h-11 [&>button]:px-2 [&>button]:text-[13px] min-[769px]:pointer-fine:[&>button]:h-8 @4xl:[&>button]:px-3 @4xl:[&>button]:text-sm">
-        {done && <Button variant="outline" disabled={act.isPending} onClick={() => action('retry')}>重新打开</Button>}
+        {reopenable && <Button variant="outline" disabled={act.isPending} onClick={() => action('reopen')}>重新打开</Button>}
         {assignable && <Button variant="outline" onClick={() => setDialog('assign')}>重新指派</Button>}
-        {(running || paused) && <Button variant="outline" disabled={act.isPending} onClick={() => action(paused ? 'resume' : 'pause')}>
+        {(running || paused) && <Button className="max-[769px]:hidden" variant="outline" disabled={act.isPending} onClick={() => action(paused ? 'resume' : 'pause')}>
           {paused ? '恢复运行' : '暂停运行'}
         </Button>}
         <TraceOverlay
@@ -75,7 +79,7 @@ export function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; la
                   onClick={() => action(a)}
                   render={<Button type="button" size="touch" variant={a === 'cancel' ? 'destructive' : 'ghost'} className="justify-start focus-visible:ring-inset" />}
                 >
-                  {t(`task.actions.${a}`)}
+                  {a === 'pause' ? '暂停运行' : a === 'resume' ? '恢复运行' : t(`task.actions.${a}`)}
                 </DrawerClose>
               ))}
             </div>
@@ -151,10 +155,11 @@ export function TaskHeading({ task, parent, summary, botName, attempt }: {
           </span>
         </Link>
       )}
-      <h1 className="text-xl leading-snug font-semibold @4xl:text-[22px]">{task.title}</h1>
+      <h1 className="break-words text-xl leading-snug font-semibold @4xl:text-[22px]">{task.title}</h1>
       <div className="flex items-center gap-1 whitespace-nowrap @2xl:gap-2 [&_[data-pill]]:h-6 [&_[data-pill]]:px-1.5 @2xl:[&_[data-pill]]:px-2 [&_[data-tag]]:border [&_[data-tag][data-pill=neutral]]:bg-transparent [&>[aria-label]]:flex-nowrap">
         {summary ? <ParentStatus summary={summary} /> : <TaskStateBadge state={task.state} />}
         <TaskLevels task={task} />
+        {task.engineKey === 'api' && <span className="hidden h-6 items-center rounded-full border min-[769px]:inline-flex px-1.5 text-xs @2xl:px-2">API 引擎</span>}
         <span className="inline-flex h-6 min-w-0 items-center gap-1 rounded-full border px-1.5 text-xs @2xl:px-2">
           <Bot className="size-3.5 shrink-0 text-primary" /><span className="truncate" title={botName}>{hasValue(botName) ? botName : '未指派'}</span>
         </span>
