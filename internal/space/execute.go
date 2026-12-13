@@ -200,6 +200,18 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 
 	if left := unresolved(work, conflicts); len(left) > 0 {
 		git(ctx, work, "merge", "--abort")
+		if !res.OK {
+			// The engine stopped on its own error (API unreachable, CLI crash…): that is the cause, the
+			// markers are only what it left untouched. Reporting the markers sent every retry after the
+			// conflict instead of the engine.
+			why := oneLine(res.Summary)
+			if why == "" {
+				why = "原因不明"
+			}
+			out := failed("引擎没有正常结束：%s（合并冲突还没处理：%s）", why, strings.Join(left, "、"))
+			out.SessionID, out.SessionCost = sessionID, sessionCost
+			return out
+		}
 		return failed("合并冲突没有解决完，仍有冲突标记：%s", strings.Join(left, "、"))
 	}
 
