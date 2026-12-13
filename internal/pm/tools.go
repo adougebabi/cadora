@@ -79,7 +79,9 @@ func (t *tools) defs() []provider.Tool {
 			"top":      map[string]any{"type": "boolean", "description": "为 true 时移到队列最前（等价于 position=1）"},
 		}, "id")),
 		fn("record_constraint", "原样记下他说的约束（不要……、必须……、以后都……）", obj(map[string]any{"text": map[string]any{"type": "string"}}, "text")),
-		fn("start_investigation", "他让你分析、排查、看看什么情况（界面怪怪的、经常超时、某个报错是怎么回事）时，发起一次调查：由开发 bot 的引擎在空间上只读地去看现场（日志、页面、代码），交回结论、证据和建议，结论会直接发给他。你不要自己猜原因，也不要直接建修复任务", obj(map[string]any{
+		fn("diagnose_dispatch", "队列不动、任务一直 ready、槽位说满了却没在跑、派工是不是停了——这类问题你自己直接查，不要发起调查（调查也要靠派工才能跑，派工停了就永远等不到）。立即执行、只读、不占槽位、不进队列。返回：是否停摆、原因、要他在哪台机器上执行什么命令、影响多少个排队运行、调度/worker/槽位/派工接口的依据", nil),
+		fn("heal_dispatch", "派工自愈：释放被空间早就没在跑的运行空占的槽位（运行重新排队），给在等开始却没有排着运行的任务补排。立即执行，不占槽位、不进队列、不改队列顺序；做了什么会由你在群里一句话说明。先 diagnose_dispatch 看过再用", nil),
+		fn("start_investigation", "他让你分析、排查、看看什么情况（界面怪怪的、经常超时、某个报错是怎么回事）时，发起一次调查：由开发 bot 的引擎在空间上只读地去看现场（日志、页面、代码），交回结论、证据和建议，结论会直接发给他。你不要自己猜原因，也不要直接建修复任务。队列、派工、槽位、worker 的问题不要用它，用 diagnose_dispatch", obj(map[string]any{
 			"question":  map[string]any{"type": "string", "description": "他的原话，原样写，不要改写或总结"},
 			"hints":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "已知线索：项目记忆里相关的事实（部署在哪、日志在哪）、对话里提到的细节"},
 			"images":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "他发的截图编号；不填就带上他最近发的图"},
@@ -363,6 +365,21 @@ func (t *tools) run(name, args string) (string, string) {
 			return fail(err)
 		}
 		return jsonText(c), "记下约束：" + truncate(c.Text, 30)
+	case "diagnose_dispatch":
+		d, err := t.st.DiagnoseDispatch(t.projectID)
+		if err != nil {
+			return fail(err)
+		}
+		return jsonText(d), ""
+	case "heal_dispatch":
+		h, err := t.st.HealDispatch(t.projectID)
+		if err != nil {
+			return fail(err)
+		}
+		if h.Text == "" {
+			return jsonText(map[string]any{"released": h.Released, "requeued": h.Requeued, "note": "没有空占的槽位，也没有漏排的任务，什么都没改"}), ""
+		}
+		return jsonText(h), h.Text
 	case "start_investigation":
 		var in struct {
 			Question string
@@ -373,6 +390,13 @@ func (t *tools) run(name, args string) (string, string) {
 		}
 		if err := json.Unmarshal([]byte(args), &in); err != nil {
 			return fail(fmt.Errorf("参数不对：%v", err))
+		}
+		if in.FollowUp == "" {
+			// An investigation is a queued run: when the question is about dispatch itself, or dispatch is
+			// stalled right now, it would never start. Look directly instead (rule pm-self-diagnosis).
+			if d, err := t.st.DiagnoseDispatch(t.projectID); err == nil && (d.Stalled || DispatchQuestion(in.Question)) {
+				return jsonText(map[string]any{"direct": true, "note": "这是派工/队列的问题，调查要排队派工才能跑，我直接查了，没有建调查任务", "diagnosis": d}), ""
+			}
 		}
 		task, err := t.st.StartInvestigation(t.projectID, store.NewInvestigation{Question: in.Question, Hints: in.Hints, Images: pickImages(in.Images, t.recentImages()),
 			Space: in.Space, FollowUp: strings.ToUpper(strings.TrimSpace(in.FollowUp)), Conversation: t.conv, Message: t.sourceMsg})
@@ -761,4 +785,17 @@ func pickImages(named *[]string, recent []string) []string {
 		return *named
 	}
 	return recent
+}
+
+// DispatchQuestion: the question is about the queue or dispatch itself (nothing starts, slots, workers),
+// which PM looks into directly instead of queueing an investigation that needs dispatch to run.
+func DispatchQuestion(q string) bool {
+	q = strings.ToLower(q)
+	for _, k := range []string{"派工", "队列不动", "队列卡", "排队不动", "一直 ready", "一直ready", "一直在排队", "一直排队", "没派出去", "派不出去", "领不到任务",
+		"槽位", "worker", "调度", "没在跑", "不开始", "不跑了", "没人干活", "/next"} {
+		if strings.Contains(q, k) {
+			return true
+		}
+	}
+	return false
 }
