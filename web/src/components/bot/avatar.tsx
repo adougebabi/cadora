@@ -31,7 +31,7 @@ type Props = Partial<Pose> & { still?: boolean; size?: number; label?: string; c
 export function BotAvatar({ role, still, mood = 'idle', target, quiet, size = 40, label, className }:
   Props & { role: Role | 'inbox' }) {
   const [start] = useState(() => staticFace(mood))
-  const initial = still ? staticFace('idle') : start
+  const initial = still ? staticFace(mood) : start
   const face = useRef<SVGGElement>(null)
   const pose = useRef<Pose>({ mood, target, quiet })
   useLayoutEffect(() => {
@@ -114,7 +114,7 @@ export function AvatarKey() {
           <span className="mr-auto text-muted-foreground">16 px</span>
           {roles.map(([role, name]) => <BotAvatar key={role} role={role} label={name} size={16} still={still} target={target} />)}
         </div>
-        <p className="leading-5 text-muted-foreground">{still ? '所有表情均显示静态空闲眼。' : '眼睛变成 × 表示额度受限或出错。'}<span className="motion-safe:hidden">系统已开启减少动态效果，头像统一显示静态空闲眼。</span></p>
+        <p className="leading-5 text-muted-foreground">{still ? '各状态保留当前表情，停止眨眼和扫视。' : '眼睛变成 × 表示额度受限或出错。'}<span className="motion-safe:hidden">系统已开启减少动态效果，头像保留当前表情。</span></p>
         <div className="flex items-center justify-between gap-2 motion-reduce:hidden">
           <button type="button" disabled={still} className="min-h-11 rounded-full bg-muted px-3 disabled:opacity-50"
             onClick={event => {
