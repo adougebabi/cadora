@@ -69,7 +69,19 @@ func formatPMBody(author, kind string, body map[string]any) {
 		return
 	}
 	existingDetail, _ := body["detail"].(string)
+	// Never polish away a partial sentence.
+	if body["replyStatus"] != nil {
+		return
+	}
 	headline, detail := FormatPMText(text, existingDetail)
+	// For plain multi-paragraph answers, fold the original paragraphs without
+	// replacing the formatter's handling of explicit details or technical logs.
+	if body["finishReason"] == "stop" && detail == "" {
+		first, rest, multiline := strings.Cut(text, "\n")
+		if multiline && strings.HasPrefix(headline, first+"\n") {
+			headline, detail = first, rest
+		}
+	}
 	body["text"] = headline
 	if detail != "" {
 		body["detail"] = detail

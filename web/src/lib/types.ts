@@ -485,7 +485,29 @@ export interface ChatImage {
   height: number
 }
 
-export interface TextMessage extends MessageBase {
+interface ReplyStatus {
+  finishReason?: string
+  replyNotice?: string
+  replyStatus?: 'length' | 'unconfirmed' | 'read_error' | 'error' | 'interrupted'
+}
+
+interface PMChoice {
+  chosen?: string
+  chosenLabel?: string
+  chosenAt?: number
+  taskIds?: string[]
+  botNames?: string[]
+  resolved?: boolean
+}
+
+export interface TextMessage extends MessageBase, PMChoice, ReplyStatus {
+  draftState?: 'open' | 'created' | 'superseded'
+  summary?: string
+  tasks?: { title: string; side: '前端' | '后端'; botName: string; criteria: string[] }[]
+  criteriaCount?: number
+  decisionId?: string
+  question?: string
+  options?: DecisionCardMessage['options']
   kind: 'text'
   detail?: string
   /** Markdown source; rendered as Markdown in the bubble, raw HTML stays text. */
@@ -530,9 +552,9 @@ export interface DispatchItem {
 }
 
 /** A live, compact progress line (e.g. PM breaking a request into tasks). Expands to its steps. */
-export interface ProgressMessage extends MessageBase {
+export interface ProgressMessage extends MessageBase, ReplyStatus {
   kind: 'progress'
-  steps: { label: string; state: 'done' | 'active' | 'todo' }[]
+  steps: { label: string; state: 'done' | 'active' | 'todo' | 'interrupted' }[]
   done: boolean
   summary?: string
 }
@@ -573,7 +595,9 @@ export interface ResultCardMessage extends MessageBase {
   actions?: { id: string; label: string; primary?: boolean }[]
 }
 
-export interface DecisionCardMessage extends MessageBase {
+export interface DecisionCardMessage extends MessageBase, PMChoice {
+  situation?: string
+  draftId?: string
   kind: 'decision'
   decisionId: string
   taskId?: string
@@ -585,8 +609,6 @@ export interface DecisionCardMessage extends MessageBase {
   }
   createdTasks?: { id: string; assignee: string }[]
   options: { id: string; label: string; detail: string; recommended?: boolean }[]
-  chosen?: string
-  resolved?: boolean
 }
 
 export interface PrototypeScreenshot {

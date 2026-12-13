@@ -623,33 +623,39 @@ func (s *Store) DecideWithReplyAs(id, optionID, user string) (*model.Decision, *
 			}
 		}
 		if d.Kind == "pm" {
-			m, err := insertMessage(tx, s.now(), "pm:"+d.ProjectID, "user", "text", map[string]any{"text": "我选「" + chosen.Label + "」"})
+			m, err := insertMessage(tx, s.now(), "pm:"+d.ProjectID, "user", "text", map[string]any{
+				"text": "我选「" + chosen.Label + "」", "decisionId": d.ID, "optionId": optionID,
+			})
 			if err != nil {
 				return err
 			}
 			reply = &m
-		}
-		rows, err := tx.Query("SELECT seq, body FROM messages WHERE kind='decision'")
-		if err != nil {
-			return err
-		}
-		var seqs []int64
-		var bodies []map[string]any
-		for rows.Next() {
-			var seq int64
-			var raw string
-			rows.Scan(&seq, &raw)
-			body := map[string]any{}
-			decodeJSON(raw, &body)
-			if body["decisionId"] == id {
-				body["chosen"] = optionID
-				seqs, bodies = append(seqs, seq), append(bodies, body)
-			}
-		}
-		rows.Close()
-		for i := range seqs {
-			if _, err := tx.Exec("UPDATE messages SET body=? WHERE seq=?", encodeJSON(bodies[i]), seqs[i]); err != nil {
+			if err := answerPMCard(tx, &d, *chosen, m.At); err != nil {
 				return err
+			}
+		} else {
+			rows, err := tx.Query("SELECT seq, body FROM messages WHERE kind='decision'")
+			if err != nil {
+				return err
+			}
+			var seqs []int64
+			var bodies []map[string]any
+			for rows.Next() {
+				var seq int64
+				var raw string
+				rows.Scan(&seq, &raw)
+				body := map[string]any{}
+				decodeJSON(raw, &body)
+				if body["decisionId"] == id {
+					body["chosen"] = optionID
+					seqs, bodies = append(seqs, seq), append(bodies, body)
+				}
+			}
+			rows.Close()
+			for i := range seqs {
+				if _, err := tx.Exec("UPDATE messages SET body=? WHERE seq=?", encodeJSON(bodies[i]), seqs[i]); err != nil {
+					return err
+				}
 			}
 		}
 		if skip {

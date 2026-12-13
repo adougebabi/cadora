@@ -184,6 +184,11 @@ func (s *Store) AddTaskNote(taskID, note string) error {
 
 // AskDecision records a question PM puts to the person (no automatic effect when answered).
 func (s *Store) AskDecision(projectID, taskID, question string, opts []model.Option) (*model.Decision, error) {
+	return s.AskPMDecision(projectID, taskID, question, "", opts, nil)
+}
+
+// AskPMDecision posts an optional direct-chat draft and its decision atomically.
+func (s *Store) AskPMDecision(projectID, taskID, question, situation string, opts []model.Option, draft *model.Message) (*model.Decision, error) {
 	question = strings.TrimSpace(question)
 	if question == "" || len(opts) < 2 || len(opts) > 4 {
 		return nil, fail(400, "INVALID", "a decision needs a question and 2 to 4 options")
@@ -202,7 +207,7 @@ func (s *Store) AskDecision(projectID, taskID, question string, opts []model.Opt
 	var d model.Decision
 	err := s.write([]string{TopicMessages, TopicInbox}, func(tx *sql.Tx) error {
 		d = model.Decision{Kind: "pm", ProjectID: projectID, TaskID: taskID, Question: question, Options: opts, CreatedAt: s.now()}
-		return insertDecision(tx, &d, "")
+		return insertDecisionCard(tx, &d, "", strings.TrimSpace(situation), draft)
 	})
 	return &d, err
 }
@@ -241,4 +246,76 @@ func (s *Store) SystemNotices(projectID string, n int) (stuck string, recent []s
 		}
 	}
 	return stuck, recent, rows.Err()
+}
+
+// Keep both representations of a direct-chat draft in sync. The inbox keeps
+// the original options for auditing, but answered messages expose none.
+func updatePMCards(tx *sql.Tx, project, id string, fields map[string]any) error {
+	fields["options"] = []model.Option{}
+	_, err := tx.Exec(`UPDATE messages SET body=json_patch(body,?)
+ WHERE conversation_id IN (?,?) AND author='pm' AND kind IN ('text','decision')
+ AND json_extract(body,'$.decisionId')=?`, encodeJSON(fields), "pm:"+project, "group:"+project, id)
+	return err
+}
+
+func answerPMCard(tx *sql.Tx, d *model.Decision, chosen model.Option, at int64) error {
+	ids, names := []string{}, []string{}
+	if d.TaskID != "" {
+		ids = append(ids, d.TaskID)
+		var name string
+		err := tx.QueryRow(`SELECT b.name FROM tasks t JOIN bots b ON b.id=t.bot_id WHERE t.id=? AND t.project_id=?`, d.TaskID, d.ProjectID).Scan(&name)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if name != "" {
+			names = append(names, name)
+		}
+	}
+	d.PMAnswer = &model.PMAnswer{ChosenLabel: chosen.Label, ChosenAt: at, TaskIDs: ids, BotNames: names}
+	d.Options = []model.Option{}
+	return updatePMCards(tx, d.ProjectID, d.ID, map[string]any{"chosen": chosen.ID, "chosenLabel": chosen.Label, "chosenAt": at, "taskIds": ids, "botNames": names})
+}
+
+// FinishPMDraft also closes the inbox entry for verbal approval or replacement.
+func (s *Store) FinishPMDraft(project, id, state string, ids, names []string) error {
+	return s.write([]string{TopicMessages, TopicInbox}, func(tx *sql.Tx) error {
+		fields := map[string]any{"resolved": true}
+		choice := "superseded"
+		if state == "created" {
+			choice = "build"
+			fields["taskIds"], fields["botNames"] = ids, names
+		}
+		res, err := tx.Exec("UPDATE decisions SET state='answered',choice=? WHERE id=? AND project_id=? AND kind='pm' AND state='open'", choice, id, project)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n > 0 && state == "created" {
+			fields["chosen"], fields["chosenLabel"], fields["chosenAt"] = choice, "按这个建", s.now()
+		}
+		if err := updatePMCards(tx, project, id, fields); err != nil {
+			return err
+		}
+		_, err = tx.Exec(`UPDATE messages SET body=json_set(body,'$.draftState',?) WHERE conversation_id IN (?,?) AND author='pm' AND kind='text' AND json_extract(body,'$.decisionId')=?`, state, "pm:"+project, "group:"+project, id)
+		return err
+	})
+}
+
+// OpenPMDraft resolves a card click only within its project, including drafts posted in group chat.
+func (s *Store) OpenPMDraft(project, decisionID string) (*model.Message, error) {
+	rows, err := s.db.Query(`SELECT id,conversation_id,author,kind,at,body FROM messages
+ WHERE conversation_id IN (?,?) AND author='pm' AND kind='text'
+ AND json_extract(body,'$.decisionId')=? AND json_extract(body,'$.draftState')='open'`,
+		"pm:"+project, "group:"+project, decisionID)
+	if err != nil {
+		return nil, err
+	}
+	ms, err := s.scanMessages(rows)
+	if err != nil || len(ms) == 0 {
+		return nil, err
+	}
+	return &ms[0], nil
 }

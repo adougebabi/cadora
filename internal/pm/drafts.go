@@ -28,13 +28,15 @@ type draftArgs struct {
 	Title   string
 	Summary string
 	Tasks   []struct {
-		Title    string
-		Criteria []string
-		Deps     []string
-		Design   bool
-		Size     string
-		Bot      string
-		Images   *[]string
+		Title         string
+		Side          string
+		Areas, Labels []string
+		Criteria      []string
+		Deps          []string
+		Design        bool
+		Size          string
+		Bot           string
+		Images        *[]string
 	}
 }
 
@@ -88,7 +90,6 @@ func (t *tools) propose(args string) (string, string) {
 		}
 	}
 	conv := t.conversation()
-	t.supersedeDrafts(conv)
 	body := map[string]any{
 		"text":        strings.TrimSpace(in.Summary),
 		"detail":      draftDetail(in),
@@ -96,23 +97,52 @@ func (t *tools) propose(args string) (string, string) {
 		draftStateKey: "open",
 		"draftSource": t.sourceMsg, // the request the draft answers: built tasks report back to it
 	}
-	m, err := t.st.PostMessage(conv, "pm", "text", body)
-	if err != nil {
-		return fail(err)
+	m := model.Message{ConversationID: conv, Body: body}
+	if conv == "pm:"+t.projectID {
+		t.addDraftFields(body, in)
 	}
 	q := fmt.Sprintf("按这个草案建 %d 个任务吗？", len(in.Tasks))
 	if in.Title != "" {
 		q = fmt.Sprintf("「%s」按这个草案建 %d 个任务吗？", in.Title, len(in.Tasks))
 	}
-	d, err := t.st.AskDecision(t.projectID, "", q, []model.Option{
+	d, err := t.st.AskPMDecision(t.projectID, "", q, "", []model.Option{
 		{ID: draftOptBuild, Label: "按这个建", Recommended: true},
 		{ID: draftOptEdit, Label: "我再改改"},
-	})
+	}, &m)
 	if err != nil {
 		return fail(err)
 	}
 	return jsonText(map[string]any{"draft": m.ID, "decision": d.ID,
 		"note": "草案和确认卡已经发给他了。回复里不要再罗列任务，一句话说明在等他确认即可"}), "出了任务草案"
+}
+
+func (t *tools) addDraftFields(body map[string]any, in draftArgs) {
+	tasks := make([]map[string]any, 0, len(in.Tasks))
+	count := 0
+	for _, x := range in.Tasks {
+		side := x.Side
+		if side != "前端" && side != "后端" {
+			// Older providers only send labels, paths and titles.
+			hints := strings.Join(x.Labels, " ") + " " + strings.Join(x.Areas, " ") + " " + x.Title
+			side = "后端"
+			if strings.Contains(hints, "前端") || strings.Contains(hints, "web/") || strings.Contains(hints, "页面") || x.Design && !strings.Contains(hints, "后端") {
+				side = "前端"
+			}
+		}
+		_, name := t.pickDev(x.Bot)
+		if name == "" {
+			name = "待分派"
+		}
+		criteria := []string{}
+		for _, c := range x.Criteria {
+			if c = strings.TrimSpace(c); c != "" {
+				criteria = append(criteria, c)
+			}
+		}
+		count += len(criteria)
+		tasks = append(tasks, map[string]any{"title": x.Title, "side": side, "botName": name, "criteria": criteria})
+	}
+	body["summary"], body["tasks"], body["criteriaCount"] = body["text"], tasks, count
 }
 
 // confirm builds the open draft (or the named one) through create_tasks.
@@ -126,6 +156,11 @@ func (t *tools) confirm(args string) (string, string) {
 	if m == nil {
 		return fail(fmt.Errorf("没有等他确认的草案"))
 	}
+	return t.buildDraft(m)
+}
+
+func (t *tools) buildDraft(m *model.Message) (string, string) {
+	fail := func(err error) (string, string) { return jsonText(map[string]string{"error": err.Error()}), "" }
 	raw, _ := m.Body[draftKey].(string)
 	source := t.sourceMsg
 	if s, _ := m.Body["draftSource"].(string); s != "" {
@@ -134,11 +169,24 @@ func (t *tools) confirm(args string) (string, string) {
 	t.confirmed = true
 	out, summary := t.run("create_tasks", raw)
 	t.confirmed, t.sourceMsg = false, source
-	if strings.Contains(out, `"error"`) && !strings.Contains(out, `"ID"`) {
+	var result struct {
+		Error   string
+		Created []struct{ ID, Bot string }
+	}
+	if err := json.Unmarshal([]byte(out), &result); err != nil {
+		return fail(err)
+	}
+	if result.Error != "" && len(result.Created) == 0 {
 		return out, summary
 	}
-	m.Body[draftStateKey] = "created"
-	t.st.UpdateMessage(m.ID, m.Body)
+	ids, names := []string{}, []string{}
+	for _, c := range result.Created {
+		ids = append(ids, c.ID)
+		names = append(names, c.Bot)
+	}
+	if err := t.finishDraft(m, "created", ids, names); err != nil {
+		return fail(err)
+	}
 	return out, summary
 }
 
@@ -161,13 +209,12 @@ func (t *tools) openDraft(conv, id string) *model.Message {
 	return nil
 }
 
-func (t *tools) supersedeDrafts(conv string) {
-	for m := t.openDraft(conv, ""); m != nil; m = t.openDraft(conv, "") {
-		m.Body[draftStateKey] = "superseded"
-		if t.st.UpdateMessage(m.ID, m.Body) != nil {
-			return
-		}
+func (t *tools) finishDraft(m *model.Message, state string, ids, names []string) error {
+	if id, _ := m.Body["decisionId"].(string); id != "" {
+		return t.st.FinishPMDraft(t.projectID, id, state, ids, names)
 	}
+	m.Body[draftStateKey] = state
+	return t.st.UpdateMessage(m.ID, m.Body)
 }
 
 // draftDetail is the task list the person reads under the summary.
