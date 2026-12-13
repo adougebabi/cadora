@@ -326,6 +326,13 @@ export const runs: Run[] = [
   { id: 'R-100', taskId: 'T-15', kind: 'dev', botId: 'cc-dev-2', spaceId: 'mac', engine: 'API 引擎', state: 'succeeded',
     startedAt: min(128), endedAt: min(120), summary: '模型 API 已完成换装逻辑，提交 8b3e0ad 已推送到 cadora/T-15。', minutes: 8,
     usage: { input: 24600, output: 3200, cached: 14760, cacheWrite: 0, model: 'gpt-5', cost: 0.06, costSource: 'engine', known: true } },
+  ...apiStops.filter(item => item.raw).map((item): Run => ({
+    id: 'R-' + item.id.slice(2), taskId: item.id, kind: 'dev', botId: 'cc-dev-2', spaceId: item.spaceId,
+    engine: 'API 引擎', state: 'failed', startedAt: min(11), endedAt: min(10), summary: item.reason, minutes: 1,
+  })),
+  { id: 'R-100', taskId: 'T-15', kind: 'dev', botId: 'cc-dev-2', spaceId: 'mac', engine: 'API 引擎', state: 'succeeded',
+    startedAt: min(128), endedAt: min(120), summary: '模型 API 已完成换装逻辑，提交 8b3e0ad 已推送到 cadora/T-15。', minutes: 8,
+    usage: { input: 24600, output: 3200, cached: 14760, cacheWrite: 0, model: 'gpt-5', cost: 0.06, costSource: 'engine', known: true } },
   { id: 'R-193-dev', taskId: 'T-193', kind: 'dev', botId: 'cad-dev', spaceId: 'vps-a', engine: 'Codex', state: 'succeeded', startedAt: min(30), endedAt: min(14), minutes: 16,
     summary: '已调整标签顺序，补充分组展开的回归测试。', usage: { known: true, input: 906312, cached: 865280, output: 3588, cacheWrite: 0, cost: 0 } },
   { id: 'R-193-qa', taskId: 'T-193', kind: 'verify', botId: 'cad-qa', spaceId: 'vps-a', engine: 'Playwright', state: 'succeeded', startedAt: min(13), endedAt: min(9), minutes: 4, summary: '4 项检查全部通过' },
