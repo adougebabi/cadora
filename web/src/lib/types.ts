@@ -491,7 +491,23 @@ interface ReplyStatus {
   replyStatus?: 'length' | 'unconfirmed' | 'read_error' | 'error' | 'interrupted'
 }
 
-export interface TextMessage extends MessageBase, ReplyStatus {
+interface PMChoice {
+  chosen?: string
+  chosenLabel?: string
+  chosenAt?: number
+  taskIds?: string[]
+  botNames?: string[]
+  resolved?: boolean
+}
+
+export interface TextMessage extends MessageBase, PMChoice, ReplyStatus {
+  draftState?: 'open' | 'created' | 'superseded'
+  summary?: string
+  tasks?: { title: string; side: '前端' | '后端'; botName: string; criteria: string[] }[]
+  criteriaCount?: number
+  decisionId?: string
+  question?: string
+  options?: DecisionCardMessage['options']
   kind: 'text'
   detail?: string
   /** Markdown source; rendered as Markdown in the bubble, raw HTML stays text. */
@@ -579,14 +595,14 @@ export interface ResultCardMessage extends MessageBase {
   actions?: { id: string; label: string; primary?: boolean }[]
 }
 
-export interface DecisionCardMessage extends MessageBase {
+export interface DecisionCardMessage extends MessageBase, PMChoice {
+  situation?: string
+  draftId?: string
   kind: 'decision'
   decisionId: string
   taskId?: string
   question: string
   options: { id: string; label: string; detail: string; recommended?: boolean }[]
-  chosen?: string
-  resolved?: boolean
 }
 
 export interface PrototypeScreenshot {

@@ -1011,7 +1011,7 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
           className="flex min-h-11 w-full items-center gap-2 rounded-2xl px-4 text-start text-sm font-medium outline-none transition-colors hover:bg-accent focus-visible:inset-ring-3 focus-visible:inset-ring-ring/50 active:bg-accent"
         >
           <Check className="size-4 shrink-0 text-success" aria-hidden />
-          <span className="min-w-0 flex-1 truncate">{t('chat.chosen')}：{choice?.label || chosen}</span>
+          <span className="min-w-0 flex-1 truncate">{t('chat.chosen')}：{m.chosenLabel || choice?.label || chosen}</span>
           <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground', expanded && 'rotate-180')} aria-hidden />
         </button>
       )}
