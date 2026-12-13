@@ -204,6 +204,7 @@ function StatusUpdates({ updates }: { updates: string[] }) {
 }
 
 export function MessageList({
+  directPm,
   messages,
   tasks,
   projectId,
@@ -211,6 +212,7 @@ export function MessageList({
   autoScroll = false,
   jumpOffset = 'bottom-24',
 }: {
+  directPm?: Bot
   messages: Message[]
   tasks?: Task[]
   projectId?: string
@@ -281,6 +283,7 @@ export function MessageList({
             <MessageBoundary message={m}>
               {newDay && <DaySeparator at={m.at} />}
               <MessageRow
+                directPm={directPm}
                 compact={compact}
                 message={m}
                 taskById={taskById}
@@ -368,6 +371,7 @@ class MessageBoundary extends Component<{ message: Message; children: ReactNode 
 }
 
 function MessageRow({
+  directPm,
   compact,
   message,
   taskById,
@@ -377,6 +381,7 @@ function MessageRow({
   onRetry,
   newerDesign,
 }: {
+  directPm?: Bot
   compact: boolean
   message: Message
   taskById: Map<string, Task>
@@ -476,18 +481,19 @@ function MessageRow({
     )
   }
   const direct = m.conversationId?.startsWith('pm:')
-  const pmHead = direct && (m.author === 'pm' || bot?.role === 'pm')
+  const headerBot = directPm && (m.author === 'pm' || m.author.replace(/^bot:/, '') === directPm.id) ? directPm : bot
+  const pmHead = direct && (m.author === 'pm' || headerBot?.role === 'pm')
   const framed = direct && m.kind === 'decision'
   const dispatch = group && (m.kind === 'dispatch' || m.kind === 'dispatch_batch') && m.author === 'pm'
   const name = m.author === 'system' ? '系统' : m.author === 'inbox' ? t('role.inbox') : bot?.name ?? (m.author === 'pm' ? 'PM Bot' : m.author.replace(/^bot:/, ''))
   if (m.kind === 'progress') return <ThinkingSteps m={m} name={name} avatar={bot ? <MemberAvatar bot={bot} size={24} /> : undefined} />
   return (
     <div className="flex gap-2.5">
-      <div className="w-8 shrink-0">{showHead && <AuthorAvatar crowned={pmHead} author={m.author} bot={bot} size={group ? 30 : 32} />}</div>
+      <div className="w-8 shrink-0">{showHead && <AuthorAvatar crowned={pmHead} author={m.author} bot={headerBot} size={group ? 30 : 32} />}</div>
       <div className={cn('min-w-0 flex-1', framed ? 'max-w-full' : compact && 'max-w-[85%] [&>article]:border-0 [&>article]:bg-transparent [&>article]:rounded-none [&>article>div]:px-0', !framed && !compact && (group ? 'max-w-[52rem]' : 'max-w-[88%] lg:max-w-xl'))}>
         {showHead && (
           <div className={cn("mb-1 flex flex-wrap items-center gap-x-2 gap-y-1", framed && "mb-1.5 gap-x-1.5")}>
-            <span className="text-sm font-semibold [overflow-wrap:anywhere]">{name}</span>
+            <span className="text-sm font-semibold [overflow-wrap:anywhere]">{headerBot?.name ?? name}</span>
             {pmHead ? <span className="text-xs text-muted-foreground">· 需求统筹{(!compact || framed) && ' ·'}</span> : !compact && (dispatch ? (
               <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Crown className="size-3.5 text-warning" aria-hidden />需求统筹 ·</span>
             ) : bot && <Pill className="h-5" tone={bot.role === 'verify' ? 'success' : bot.role === 'dev' ? 'info' : 'primary'}>{t(`role.${bot.role}`)}{group && '智能体'}</Pill>)}

@@ -28,31 +28,31 @@ export default function PmPage() {
     if (lastId) markRead.mutate(`pm:${pid}`)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastId])
-  const pm = bots.data?.find((b) => b.role === 'pm')
-  const name = project.data?.name ?? ''
+  const pm = bots.data?.find((b) => b.role === 'pm' && !b.deleted)
+  const name = project.data?.name.split(' · ')[0].trim() ?? ''
 
   return (
     // The user bubble and primary actions here use the brand Indigo #4F46E5 (ui-design-language 一.2), light theme only.
     <div className="flex min-h-svh flex-col max-[769px]:h-full max-[769px]:min-h-0 [--primary:#4F46E5] [--primary-foreground:#FFFFFF] dark:[--primary:oklch(0.8_0.12_277)] dark:[--primary-foreground:oklch(0.17_0.02_277)]">
-      <PmBar name={name} pm={pm} />
+      <PmBar name={name} pm={pm} loading={bots.isPending} />
       <ChatDropZone conversationId={`pm:${pid}`} className="flex min-h-0 flex-1 flex-col">
         <div className={cn(COLUMN, 'flex-1 max-[769px]:overflow-y-auto')}>
           <QueryView query={messages} loading={<ListSkeleton rows={4} />} empty={<EmptyState title={t('chat.empty')} detail={t('chat.emptyDetail')} />}>
-            {(list) => <MessageList autoScroll messages={pmCards(list)} tasks={tasks.data} projectId={pid} onTaskClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: { pid, tid } })} />}
+            {(list) => <MessageList autoScroll directPm={pm} messages={pmCards(list)} tasks={tasks.data} projectId={pid} onTaskClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: { pid, tid } })} />}
           </QueryView>
         </div>
         <div className={cn(COLUMN, 'sticky bottom-0 z-10')}>
-          <Composer conversationId={`pm:${pid}`} placeholder={`问 ${name.split(' · ')[0] || '项目'} · PM…`} />
+          <Composer conversationId={`pm:${pid}`} placeholder={`问 ${name || '项目'} · PM…`} />
         </div>
       </ChatDropZone>
     </div>
   )
 }
 
-function PmBar({ name, pm }: { name: string; pm?: Bot }) {
+function PmBar({ name, pm, loading }: { name: string; pm?: Bot; loading: boolean }) {
   const { t } = useTranslation()
   const { pid } = useParams({ from: '/p/$pid/pm' })
-  const online = pm ? pm.status !== 'offline' : undefined
+  const online = pm?.enabled !== false && !!pm?.status && pm.status !== 'offline'
   return (
     <header data-testid="pm-bar" className="pt-safe sticky top-0 z-20 bg-background/90 backdrop-blur supports-[backdrop-filter]:bg-background/75">
       <div className="flex h-16 border-b items-center gap-1 px-1 sm:px-3">
@@ -64,19 +64,23 @@ function PmBar({ name, pm }: { name: string; pm?: Bot }) {
         >
           <ChevronLeft className="size-5" />
         </Link>
-        <span className="hidden max-w-[30%] truncate font-medium text-muted-foreground lg:block">{name.split(' · ')[0]}</span>
+        <span className="hidden max-w-[30%] truncate font-medium text-muted-foreground lg:block">{name}</span>
         <span className="mx-2 hidden text-muted-foreground/60 lg:block" aria-hidden>/</span>
         <Crown className="me-1 size-5 shrink-0 fill-current text-primary" aria-hidden />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <h1 className="text-[15px] font-semibold">PM 直连</h1>
-          {pm && (
+          {pm ? (
             <p data-testid="pm-bar-status" className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground tabular-nums">
               <span>PM 智能体 ·</span>
               <span>{Number.isFinite(pm.costToday) ? t('group.costToday', { cost: pm.costToday.toFixed(2) }) : '今日花费未知'}</span>
               <span aria-hidden>·</span>
               <span className={cn(online && 'text-success')}>
-                {online ? t('spaceState.online') : t('spaceState.offline')}
+                {online ? t('spaceState.online') : pm.status ? t('spaceState.offline') : '状态未知'}
               </span>
+            </p>
+          ) : (
+            <p data-testid="pm-bar-status" className="text-xs text-muted-foreground">
+              PM 智能体 · {loading ? '加载中…' : '今日花费未知 · 状态未知'}
             </p>
           )}
         </div>
