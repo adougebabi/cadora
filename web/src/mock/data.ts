@@ -91,7 +91,7 @@ const knowledgeTask: Task & { areas: string[]; brief: string } = {
   id: 'T-193', projectId: 'cadora', parentId: 'T-189', kind: 'dev', state: 'done',
   title: 'PC 知识页标签顺序与分组限高', botId: 'cad-dev', botPinned: false,
   priority: 'medium', size: 'medium', labels: ['体验', '优化'],
-  branch: 'cadora/T-193', targetBranch: 'dev', pushed: true, commitSha: '20c5ba56', pushedAt: min(14),
+  branch: 'cadora/T-193', targetBranch: 'dev', pushed: true, commitSha: '39ef058def3d6bf77ad38948cd3328e7b45b45dc',
   designReason: '沿用已有的 PC 原型，统一知识页的标签顺序。每组先展示 3 条规则，其余内容在当前页展开。',
   areas: ['web/src/pages/knowledge'],
   brief: '按桌面原型调整知识页，在 1280 和 1440 宽度下核对标签顺序、分组高度和展开交互。',
