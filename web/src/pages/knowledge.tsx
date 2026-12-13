@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearch } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
@@ -21,7 +22,7 @@ const tabs = [['overview','待审提案',Download],['library','生效知识库',
 type Tab = typeof tabs[number][0]
 const sourceName = { pm: 'PM', design: '设计 bot', person: '你' }
 
-export default function KnowledgePanel({ pid }: { pid: string }) {
+export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar: HTMLElement | null }) {
   const panel = useRef<HTMLDivElement>(null)
   const [wide, setWide] = useState(false)
   useLayoutEffect(() => {
@@ -53,34 +54,33 @@ export default function KnowledgePanel({ pid }: { pid: string }) {
   const history = k?.proposals.filter(p => p.state !== 'open').sort((a,b) => (b.reviewed ?? 0)-(a.reviewed ?? 0))
   const docs = k?.docs.filter(d => isRule(d) && !archived(d))
   const counts = {overview: pending?.length, library: docs?.length, history: history?.length}
-  // Effective time is known only for files written through an approved proposal whose task merged; review
-  // time and reviewer only for proposals handled since they were recorded. Missing ones stay blank.
-  const undated = docs?.some(d => !d.updated)
-  const unreviewed = history?.some(p => !p.reviewer || !p.reviewed)
-  const incomplete = docs?.some(d => !d.updated || !d.commit) || unreviewed
   function change(next: Tab, initial: Selection = {pane:'list'}) {
     setCurrent(initial)
     setSearch('')
     void navigate({search: {tab: next === 'overview' ? undefined : next}, hash:initial.group ?? ''})
   }
-  const sync = k && !query.isError && <div className={cn('flex items-center gap-1.5 whitespace-nowrap',meta)}>
+  const sync = k && <div className={cn('flex items-center gap-1.5 whitespace-nowrap',meta)}>
     {k.sha ? <>
       <span className="size-2 rounded-full bg-success"/>.cadora/ · <code>{k.sha.slice(0,7)}</code>
       {k.at > 0 ? <span>· <TimeAgo at={k.at}/>同步</span> : '未返回同步时间'}
     </> : '仓库尚未同步'}
-    <Button variant="ghost" size="icon-touch" className="sm:pointer-fine:size-8" aria-label="刷新知识" onClick={() => query.refetch()}><RefreshCw className={cn('size-3.5!', query.isFetching && 'animate-spin')}/></Button>
+    <Button variant="ghost" size="icon-touch" className="sm:pointer-fine:size-8" aria-label="刷新知识" disabled={query.isFetching} aria-busy={query.isFetching} onClick={() => query.refetch()}><RefreshCw className={cn('size-3.5!', query.isFetching && 'animate-spin')}/></Button>
   </div>
   return <Tabs ref={panel} value={tab} onValueChange={v => change(v as Tab)} className="@container h-full min-w-0 gap-0! [overflow-wrap:anywhere]">
+    {toolbar && createPortal(<>
+      <Button size="icon-touch" variant="ghost" aria-label="刷新知识" disabled={query.isFetching} aria-busy={query.isFetching} onClick={() => query.refetch()}><RefreshCw className={cn(query.isFetching && 'animate-spin')}/></Button>
+      <Button size="icon-touch" variant="ghost" aria-label="新增规则" onClick={() => setWriting('new')}><Plus/></Button>
+    </>,toolbar)}
     <div className="shrink-0">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 @3xl:px-5 @min-[920px]:flex-nowrap">
-        <TabsList aria-label="项目知识" className="h-auto! w-full rounded-xl @min-[690px]:w-fit @min-[920px]:gap-2 @min-[920px]:bg-transparent @min-[920px]:p-0">
-          {tabs.map(([key,label,Icon]) => <TabsTrigger key={key} value={key} className="h-11! gap-1 px-1 text-[13px] tabular-nums select-none data-active:bg-card data-active:font-semibold sm:pointer-fine:h-8! @min-[500px]:px-2 @min-[1010px]:px-3 @min-[500px]:text-sm @min-[920px]:rounded-full @min-[920px]:border-border @min-[920px]:data-active:bg-primary @min-[920px]:data-active:text-primary-foreground">
+        <TabsList aria-label="项目知识" className="h-auto! w-full rounded-full @min-[690px]:w-fit @min-[920px]:gap-2 @min-[920px]:bg-transparent @min-[920px]:p-0">
+          {tabs.map(([key,label,Icon]) => <TabsTrigger key={key} value={key} className="h-11! rounded-full gap-1 px-1 data-active:text-primary text-[13px] tabular-nums select-none data-active:bg-card data-active:font-semibold sm:pointer-fine:h-8! @min-[500px]:px-2 @min-[1010px]:px-3 @min-[500px]:text-sm @min-[920px]:rounded-full @min-[920px]:border-border @min-[920px]:data-active:bg-primary @min-[920px]:data-active:text-primary-foreground">
             <Icon className={cn('hidden @min-[500px]:block @min-[920px]:hidden',key==='overview' && 'text-warning')}/>{label}
-            {counts[key] != null && !query.isError && (key === 'overview' ? <Pill tone="warning" className="h-5 rounded-full px-1.5">{counts[key]}</Pill> : <span>({counts[key]})</span>)}
+            {counts[key] != null && (key === 'overview' ? <Pill tone="warning" className="h-5 rounded-full px-1.5">{counts[key]}</Pill> : <span>({counts[key]})</span>)}
           </TabsTrigger>)}
         </TabsList>
         {wide && library && sync}
-        <div className={cn('flex items-center justify-end',library ? 'min-w-0 flex-1' : 'w-full @min-[690px]:w-auto @min-[920px]:flex-1')}>
+        <div className={cn(toolbar && (!library || preview) && 'hidden!', 'flex items-center justify-end',library ? 'min-w-0 flex-1' : 'w-full @min-[690px]:w-auto @min-[920px]:flex-1')}>
           {library ? <div className="relative w-full @min-[690px]:max-w-60">
             <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"/>
             <Input type="search" aria-label="搜索规则" placeholder={wide ? "搜索规则" : "搜索规则、标签、任务"} value={search}
@@ -92,17 +92,14 @@ export default function KnowledgePanel({ pid }: { pid: string }) {
           onClick={() => select({pane:preview ? 'tree' : 'list'})}>
           {preview ? <FolderOpen/> : <ArrowLeft/>}
         </Button>}
-        <Button variant={wide ? 'default' : 'outline'} className={cn('h-11 sm:pointer-fine:h-9', !wide && 'bg-card')} onClick={() => setWriting('new')}><Plus/>新增规则</Button>
+        <Button variant={wide ? 'default' : 'outline'} className={cn('h-11 sm:pointer-fine:h-9', toolbar && 'hidden', !wide && 'bg-card')} onClick={() => setWriting('new')}><Plus/>新增规则</Button>
       </div>
     </div>
-    {!wide && !query.isError && (library
-      ? incomplete && <p className="px-4 py-2 text-xs text-muted-foreground">仓库未返回的时间、提交编号或操作人已留空</p>
-      : (undated || unreviewed) && <p className="px-4 py-2 text-xs text-muted-foreground">
-          {undated && '直接写进仓库、未经提案合并的规则没有生效时间记录，已留空。'}
-          {unreviewed && '较早处理的提案没有记录操作人或处理时间，已留空。'}
-        </p>)}
-    {query.isError ? <div className="min-h-0 space-y-7 overflow-y-auto px-3 py-4 @3xl:px-5">
-      <div role="alert" className="text-sm">读取项目知识失败，{query.error.message} <Button variant="outline" onClick={() => query.refetch()}>重试</Button></div>
+    {query.isError && <div role="alert" className="px-3 py-2 text-sm @3xl:px-5">
+      {k ? '更新失败，仍显示上次的内容' : '读取项目知识失败'}，{query.error.message}{' '}
+      <Button variant="outline" disabled={query.isFetching} onClick={() => query.refetch()}>重试</Button>
+    </div>}
+    {query.isError && !k ? <div className="min-h-0 space-y-7 overflow-y-auto px-3 py-4 @3xl:px-5">
       {tab === 'overview' && <Memories projectId={pid} />}
     </div>
     : !k || !docs || !pending || !history ? <ListSkeleton/> : <>
@@ -126,10 +123,10 @@ export default function KnowledgePanel({ pid }: { pid: string }) {
       </TabsContent>}
       {tab === 'history' && <TabsContent value="history" className="min-h-0 overflow-y-auto p-4"><HistoryList records={history}/></TabsContent>}
       {library && <TabsContent value="library" className="flex min-h-0 flex-col">
-        {!wide && <div className="flex shrink-0 flex-wrap items-center justify-between px-3 py-1 @3xl:px-5 @3xl:py-3">
-          <Button variant="ghost" className="-ml-2 h-11 sm:pointer-fine:h-9" onClick={() => group ? select({pane:'list',type:selection.type}) : change('overview')}><ArrowLeft/>{group ? '返回分组' : '返回总览'}</Button>{sync}
+        {!wide && (!toolbar || !preview) && <div className="flex shrink-0 flex-wrap items-center justify-between px-3 py-1 @3xl:px-5 @3xl:py-3">
+          <Button variant="ghost" className="-ml-2 h-11 sm:pointer-fine:h-9" onClick={() => group ? select({pane:'list',type:selection.type}) : change('overview')}><ArrowLeft/>{group ? '返回分组' : '返回总览'}</Button>{!toolbar && sync}
         </div>}
-        <Library wide={wide} preview={wide && preview} k={k} search={search} selection={selection} select={select} edit={setWriting}/>
+        <Library wide={wide} preview={(wide || !!toolbar) && preview} k={k} search={search} selection={selection} select={select} edit={setWriting}/>
       </TabsContent>}
     </>}
     {writing && <WriteSheet projectId={pid} doc={writing === 'new' ? undefined : writing} open onOpenChange={open => {if(!open)setWriting(undefined)}}/>}
@@ -300,8 +297,11 @@ function Memories({ projectId }: { projectId: string }) {
         </span>
       }
     >
-      <p className="-mt-1 px-1 text-xs text-muted-foreground">{t('memory.hint')}</p>
-      {list.length === 0 ? (
+      {memories.isError && <div role="alert" className="text-sm">
+        读取项目记忆失败，{memories.error.message}{' '}
+        <Button variant="outline" disabled={memories.isFetching} onClick={() => memories.refetch()}>重试</Button>
+      </div>}
+      {memories.isPending ? <ListSkeleton rows={2} avatar={false}/> : memories.isError && !memories.data ? null : list.length === 0 ? (
         <div className="rounded-xl border border-dashed p-4 text-[13px] text-muted-foreground">{t('memory.empty')}</div>
       ) : (
         <ul className="space-y-1 rounded-xl border bg-card p-1">

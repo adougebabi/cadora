@@ -1,12 +1,13 @@
+import { runningTaskCount } from '@/lib/queue'
 import { useState, type ReactNode } from 'react'
 import { Link, Navigate } from '@tanstack/react-router'
-import { Boxes, ChevronDown, ChevronRight, Plus, Search } from 'lucide-react'
+import { Boxes, UsersRound, ChevronDown, ChevronRight, Plus, Search } from 'lucide-react'
 import { NavigationMenu } from '@/components/layout/menu'
 import { ListSkeleton, EmptyState, ErrorState } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { BotAvatar, MemberAvatar, TeamAvatar } from '@/components/bot/avatar'
-import { useAllBots, useConversations, useProjects } from '@/lib/queries'
+import { BotAvatar, MemberAvatar } from '@/components/bot/avatar'
+import { useTasks, useAllBots, useConversations, useProjects } from '@/lib/queries'
 import { useIsDesktop } from '@/lib/use-desktop'
 import type { Conversation } from '@/lib/types'
 import { lastGroupView } from '@/store/ui'
@@ -115,16 +116,17 @@ function Workbench() {
           return (
             <section key={pid} aria-label={name}>
               <button type="button" aria-expanded={open} onClick={() => toggle(pid)}
-                className="-ms-1 flex min-h-11 w-full items-center gap-1.5 rounded-lg px-1 text-start text-[13px] font-medium text-[#6B7280] dark:text-muted-foreground">
+                className="-ms-1 flex min-h-11 w-full items-center gap-1.5 rounded-lg px-1 text-start text-base font-semibold">
                 <Chevron aria-hidden className="size-3.5" />
                 <span className="truncate">{name}</span>
+                <RunningCount pid={pid} />
               </button>
               {open && (
-                <ul className="space-y-0.5 rounded-2xl border border-gray-200/60 bg-white p-1 dark:border-border dark:bg-card">
+                <ul className="space-y-1">
                   <Row kind="pm" pid={pid} title="PM" conversation={pm}
                     avatar={pmBot ? <MemberAvatar bot={pmBot} size={40} /> : <BotAvatar role="pm" seed={7} shape="squircle" size={40} />} />
                   <Row kind="group" pid={pid} title={`${name} · 项目组`} conversation={group}
-                    avatar={team.length ? <TeamAvatar team={team} size={40} /> : <Boxes className="size-10 p-2 text-muted-foreground" />} />
+                    avatar={<UsersRound aria-hidden="true" className="size-11 rounded-full bg-muted p-2.5 text-muted-foreground" />} />
                 </ul>
               )}
             </section>
@@ -159,7 +161,7 @@ function Row({ kind, pid, title, conversation, avatar }: {
           <span className="mt-0.5 block truncate text-[13px] text-muted-foreground">{preview || '还没有消息'}</span>
         </span>
   </>
-  const className = 'flex min-h-16 items-center gap-3 rounded-xl px-3 py-2.5 hover:bg-black/[0.03] dark:hover:bg-white/5'
+  const className = 'flex min-h-[76px] items-center gap-3 rounded-xl px-1 py-2.5 hover:bg-black/[0.03] dark:hover:bg-white/5'
   return (
     <li>
       {kind === 'pm'
@@ -170,4 +172,18 @@ function Row({ kind, pid, title, conversation, avatar }: {
           : <Link to="/p/$pid/group" params={{ pid }} search={lastGroupView(pid) === 'board' ? { tab: 'board' } : {}} data-testid="workbench-row" className={className}>{body}</Link>}
     </li>
   )
+}
+
+function RunningCount({ pid }: { pid: string }) {
+  const tasks = useTasks(pid)
+  const count = tasks.data && runningTaskCount(tasks.data)
+  if (count === undefined) {
+    return <span className="ms-auto shrink-0 text-[13px] font-normal text-muted-foreground">
+      {tasks.isError ? '运行数获取失败' : '统计中…'}
+    </span>
+  }
+  return <span className="ms-auto inline-flex shrink-0 items-center gap-1.5 text-[13px] font-normal text-muted-foreground tabular-nums">
+    <span className={count ? 'size-2 rounded-full bg-info' : 'size-2 rounded-full bg-muted-foreground/50'} />
+    {count} 运行中
+  </span>
 }

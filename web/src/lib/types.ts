@@ -149,6 +149,7 @@ export interface Task {
   size?: TaskSize
   /** Place in the project's queue, 1 runs first; 0 once done or canceled. */
   queuePos?: number
+  pinned?: boolean
   /** The task this one is a sub-task of (one level only). */
   parentId?: string
   /** The task keeps its bot; otherwise the bot pool hands it to whichever suitable bot can run it. */

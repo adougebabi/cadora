@@ -121,6 +121,7 @@ const quotaWaitingRun = `(r.state='suspended' OR (r.state='failed' AND r.quota_r
 
 // A parked task may outlive the original pause or another run may extend it.
 func (s *Store) refreshSuspension(t *model.Task) {
+	s.fillAPIEngine(t)
 	if t.State != "parked" {
 		return
 	}

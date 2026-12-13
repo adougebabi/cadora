@@ -16,7 +16,7 @@ import {
 } from './sidebar-cache'
 import { actionLines, assignmentLine, withActionEcho } from '@/store/action-echo'
 import { EMPTY_OUTBOX, mergeMessages, retryOptimistic, sendOptimistic, useOutbox } from '@/store/outbox'
-import type { Bot, ChatImage, Conversation, CustomEngine, EngineApiInput, Me, Message, NewProject, Project, ProjectSettings, ProviderInput, QuotaWindowKey, Role, StepSkip, Task } from './types'
+import type { Bot, ChatImage, Conversation, CustomEngine, EngineApiInput, EngineChoice, Me, Message, NewProject, Project, ProjectSettings, ProviderInput, QuotaWindowKey, Role, StepSkip, Task } from './types'
 import { useLive } from './live'
 import { noteReason } from './request'
 
@@ -295,7 +295,17 @@ export function useDeleteEngine() {
 }
 export function useSaveEngineApi() {
   const done = useInvalidateAll()
-  return useMutation({ gcTime: 0, mutationFn: (input: EngineApiInput) => api.saveEngineApi('api', input), onSuccess: done })
+  const qc = useQueryClient()
+  return useMutation({
+    gcTime: 0,
+    mutationFn: (input: EngineApiInput) => api.saveEngineApi('api', input),
+    onSuccess: ({ protocol, baseUrl, model, hasKey }) => {
+      // Apply the safe response immediately, even if the background refresh fails.
+      qc.setQueryData<EngineChoice[]>(['engines'], list => list?.map(engine =>
+        engine.key === 'api' ? { ...engine, api: { protocol, baseUrl, model, hasKey } } : engine))
+      void done()
+    },
+  })
 }
 export function useResetQuota() {
   const done = useInvalidateAll()
@@ -703,6 +713,13 @@ export function useUpdateBot() {
         old?.map((b) => (b.id === v.id ? { ...b, ...v.patch } : b)),
       )
       return { prev }
+    },
+    onSuccess: (saved, { patch }) => {
+      if (!saved || !patch.engineKey) return
+      // The server returns the display label and may clear a matching fallback.
+      qc.setQueriesData<Bot[]>({ queryKey: ['bots'] }, old =>
+        old?.map(bot => bot.id === saved.id ? saved : bot),
+      )
     },
     onError: (_err, _v, ctx) => {
       if (!ctx) return

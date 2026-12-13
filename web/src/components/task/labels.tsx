@@ -97,7 +97,15 @@ export function TaskLabels({ taskId, projectId, labels = [] }: { taskId: string;
 
   return (
     <section aria-label={t('labels.title')} className="space-y-2">
-      <div className="flex flex-wrap items-center gap-x-2">
+      {!draft ? (
+        <div className="flex items-center gap-1 text-[13px]">
+          <span className="truncate" title={labels.join(' · ')}>标签：{labels.join(' · ') || '暂无'}</span>
+          <span className="text-muted-foreground">·</span>
+          <Button ref={editRef} variant="ghost" size="touch" className="h-11 px-1.5 text-[13px] text-muted-foreground pointer-fine:h-7" onClick={beginEdit}>
+            {t('labels.edit')}
+          </Button>
+        </div>
+      ) : <div className="flex flex-wrap items-center gap-x-2">
         {(current.length > 0 || draft) && <h3 className="text-[13px] font-medium">{t('labels.title')}</h3>}
         {current.length > 0 && (
           <div className="flex min-w-0 flex-wrap items-center gap-1.5" role="list" aria-label={t('labels.title')}>
@@ -127,12 +135,7 @@ export function TaskLabels({ taskId, projectId, labels = [] }: { taskId: string;
             ))}
           </div>
         )}
-        {!draft && (
-          <Button ref={editRef} variant="ghost" size="touch" className="px-2 text-[13px]" onClick={beginEdit}>
-            {t('labels.edit')}
-          </Button>
-        )}
-      </div>
+      </div>}
       {saved && <p role="status" className="text-[13px] text-muted-foreground">{t('labels.saved')}</p>}
       {draft && (
         <form
