@@ -29,16 +29,11 @@ import (
 // One report per cause (dispatch_stalls); when dispatch recovers the record goes, so a new stall is
 // reported again.
 
+// DispatchStallAfter, NextFailStreak and NextEndpoint are shared with the read-only diagnosis (diagnose.go).
 const (
-	// DispatchStallAfter: a startable run waiting this long with no run of the project started meanwhile.
-	DispatchStallAfter = 10 * time.Minute
-	// NextFailStreak: this many 5xx answers of /next in a row (no success between) is a broken dispatch.
-	NextFailStreak = 3
 	// WorkerPollStale: an online space with a free slot that has not asked /next for work for this long
 	// has a worker that stopped polling.
 	WorkerPollStale = 3 * time.Minute
-	// NextEndpoint is the dispatch endpoint spaces poll.
-	NextEndpoint = "/space/v1/next"
 )
 
 // Stall causes.
@@ -773,7 +768,7 @@ func (d *DispatchDiagnosis) stallLine() (text, detail string) {
 	text += "。"
 	lines := []string{"判定依据："}
 	if d.Next != nil {
-		lines = append(lines, fmt.Sprintf("接口：POST %s", NextEndpoint), fmt.Sprintf("返回：%d，连续 %d 次", d.Next.Status, d.Next.Count), "报错原文："+d.Next.Error)
+		lines = append(lines, "接口："+NextEndpoint, fmt.Sprintf("返回：%d，连续 %d 次", d.Next.Status, d.Next.Count), "报错原文："+d.Next.Error)
 	}
 	lines = append(lines, fmt.Sprintf("受影响的排队运行：%d 个（%s）", d.Affected, strings.Join(d.Tasks, "、")))
 	if d.Waiting > 0 {

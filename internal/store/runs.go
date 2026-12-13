@@ -2100,8 +2100,9 @@ func (s *Store) Sweep() error {
 	return err
 }
 
-func (s *Store) sweep() error {
-	err := s.write([]string{TopicSpaces, TopicTasks, TopicMessages, TopicBots, TopicInbox}, func(tx *sql.Tx) error {
+func (s *Store) sweep() (err error) {
+	defer func() { s.diag.noteSweep(s.now(), err) }()
+	err = s.write([]string{TopicSpaces, TopicTasks, TopicMessages, TopicBots, TopicInbox}, func(tx *sql.Tx) error {
 		now := s.now()
 		if _, err := tx.Exec("UPDATE spaces SET state='offline' WHERE state='online' AND last_seen < ?", now-SpaceOfflineAfter.Milliseconds()); err != nil {
 			return err

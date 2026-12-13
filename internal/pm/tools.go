@@ -100,8 +100,16 @@ func (t *tools) defs() []provider.Tool {
 			"reason":  map[string]any{"type": "string", "description": "一句话说明为什么要写这份"},
 			"task_id": map[string]any{"type": "string", "description": "这份知识是从哪个任务里得出的（如 T-12），没有就不填"},
 		}, "path", "content", "reason")),
-		fn("project_status", "看项目现在的整体情况：空间和槽位上在跑什么（多久没动静）、引擎额度、今天花费和预算、等他处理的事（及上限）、排队任务各自为什么没开始、最近 24 小时失败或失联的运行。回答进度、卡住、为什么没动之类的问题前先调用", nil),
+		fn("project_status", "看项目现在的整体情况：空间和槽位上在跑什么（多久没动静）、引擎额度、今天花费和预算、等他处理的事（及上限）、实际排队的运行数（queuedRuns）、排队任务各自为什么没开始、每个空间领活是否正常（dispatch：连续领活失败是派工异常，和引擎限额分开看）、最近 24 小时失败或失联的运行。回答进度、卡住、为什么没动之类的问题前先调用", nil),
 		fn("task_runs", "看一个任务的运行记录（每次是哪一步、结果、摘要），以及最近一次运行的日志末尾。排查某个任务为什么失败或卡住时用", obj(map[string]any{"id": map[string]any{"type": "string"}}, "id")),
+		fn("diagnose", "只读诊断派工是否正常（不派 bot、不改现场）：调度循环最后推进时间、派工接口 /next 最近应答与连续报错（出错接口、错误摘要、首次出现时间）、ready 任务多久没被拉起、在线空间数与心跳、已占槽位与每个槽位上的运行。verdict 是 healthy/unhealthy/unknown，unhealthy 时 cause 区分「调度没拉起」(not_dispatching) 和「拉起了但 /next 报错」(next_error)；unknown 表示有数据取不到，不能当正常。队列不动、任务一直 ready、槽位说满了但没在跑时先调用这个，不要派 bot 去查", nil),
+		fn("engine_quota", "只读查看引擎额度判定：每个空间上每个引擎现在是否受限、判定依据（触发的运行、引擎原始报错摘要、记录时间、重试/重置时间）、是否已解除及怎么解除的（手动解除人和时间，或到时自动恢复）", obj(map[string]any{
+			"engine": map[string]any{"type": "string", "description": "引擎名的一部分，如 claude、codex；不填看全部"},
+		})),
+		fn("task_log", "只读查看一个任务最近一次运行的日志最后若干行（不含还在排队没开始的运行）。取不到时会说明原因", obj(map[string]any{
+			"id":    map[string]any{"type": "string", "description": "任务编号，如 T-5"},
+			"lines": map[string]any{"type": "integer", "description": "要最后几行，默认 60，最多 300"},
+		}, "id")),
 		fn("task_action", "对已有任务操作：retry 让它重跑当前这一步（重做、重派、再来一次都用这个，包括设计任务重出原型），pause 暂停（不占槽位、不算待处理），resume 继续，cancel 取消（只在他明确要取消时用）。note 写他补充的要求，会交给下一次运行的 bot", obj(map[string]any{
 			"id":     map[string]any{"type": "string"},
 			"action": map[string]any{"type": "string", "enum": []string{"retry", "pause", "resume", "cancel"}},
@@ -119,6 +127,11 @@ func (t *tools) defs() []provider.Tool {
 			}, "label")},
 		}, "question", "options")),
 	}
+}
+
+// unavailable says a read-only look could not be done and why, so it is never read as "nothing wrong".
+func unavailable(what string, err error) (string, string) {
+	return jsonText(map[string]any{"available": false, "error": what + "取不到：" + err.Error()}), ""
 }
 
 // run executes one tool call and returns the JSON result for the model plus a short line for the
@@ -455,6 +468,50 @@ func (t *tools) run(name, args string) (string, string) {
 			return fail(err)
 		}
 		return jsonText(st), ""
+	case "diagnose":
+		return jsonText(t.st.Diagnose(t.projectID)), ""
+	case "engine_quota":
+		var in struct{ Engine string }
+		json.Unmarshal([]byte(args), &in)
+		qs, err := t.st.EngineQuotas(t.projectID, strings.TrimSpace(in.Engine))
+		if err != nil {
+			return unavailable("引擎额度", err)
+		}
+		res := map[string]any{"engines": qs}
+		if len(qs) == 0 {
+			res["note"] = "这个项目的空间上没有找到匹配的引擎账号（空间还没上报过引擎，或引擎名不对）"
+			if in.Engine == "" {
+				res["note"] = "这个项目的空间上还没有任何引擎账号（空间没上报过引擎，或项目没有分配空间）"
+			}
+		}
+		return jsonText(res), ""
+	case "task_log":
+		var in struct {
+			ID    string
+			Lines int
+		}
+		json.Unmarshal([]byte(args), &in)
+		task, err := t.st.Task(in.ID)
+		if err != nil || task.ProjectID != t.projectID {
+			return fail(fmt.Errorf("没有任务 %s", in.ID))
+		}
+		n := in.Lines
+		if n <= 0 {
+			n = 60
+		}
+		n = min(n, 300)
+		run, state, lines, err := t.st.TaskLogTail(task.ID, n)
+		if err != nil {
+			res := map[string]any{"available": false, "task": task.ID, "error": "取不到日志：" + err.Error()}
+			if run != "" {
+				res["run"], res["runState"] = run, state
+			}
+			return jsonText(res), ""
+		}
+		for i := range lines {
+			lines[i] = truncate(lines[i], 300)
+		}
+		return jsonText(map[string]any{"available": true, "task": task.ID, "run": run, "runState": state, "lines": lines}), ""
 	case "task_runs":
 		var in struct{ ID string }
 		json.Unmarshal([]byte(args), &in)
@@ -493,6 +550,8 @@ func (t *tools) run(name, args string) (string, string) {
 					lines[i] = truncate(lines[i], 200)
 				}
 				res["latestLog"], res["latestLogRun"] = lines, r.ID
+			} else {
+				res["latestLogRun"], res["latestLogError"] = r.ID, "取不到日志："+err.Error()
 			}
 			break
 		}

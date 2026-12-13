@@ -11,6 +11,7 @@ import { EmptyState, ListSkeleton } from '@/components/common'
 import { BotSheet, MemberSheet } from '@/components/bot'
 import { DegradedNotice } from './degraded-notice'
 import { ContentErrorBoundary } from './content-error'
+import { MobileTabBar, isTabPath } from './tab-bar'
 import { useMe, useAllBots, useConversations, useProjects, useProjectActivity } from '@/lib/queries'
 import { OverviewContext, useOverview, useOverviewSegment } from '@/lib/overview'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -138,7 +139,7 @@ function ShellLayout({ children }: { children: ReactNode }) {
     ) : (
       <NavigationProvider open={() => setDrawer(true)}>
         <div
-          className="flex h-dvh min-w-0 flex-col"
+          className={cn('flex h-dvh min-w-0 flex-col', isTabPath(path) && 'tab-shell')}
           onPointerDownCapture={press}
           onPointerUpCapture={clearPress}
           onPointerCancelCapture={clearPress}
@@ -148,6 +149,7 @@ function ShellLayout({ children }: { children: ReactNode }) {
           <main className="min-h-0 flex-1 overflow-y-auto">
             <ContentErrorBoundary resetKey={path}>{children}</ContentErrorBoundary>
           </main>
+          {isTabPath(path) && <MobileTabBar path={path} />}
         </div>
         <Sheet open={drawer} onOpenChange={setDrawer}>
           <SheetContent initialFocus={drawerTitle} side="left" showCloseButton={false} className="w-[min(330px,88vw)]! gap-0 bg-sidebar data-starting-style:-translate-x-full! data-ending-style:-translate-x-full! motion-reduce:transition-none">
