@@ -1,4 +1,4 @@
-import { ResetButton } from '@/components/engine-limit'
+import { QuotaActions, ResetButton } from '@/components/engine-limit'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from '@tanstack/react-router'
@@ -39,6 +39,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Pill, TaskStateBadge, TimeAgo } from '@/components/common'
 import { distinctLabels, labelKey } from '@/lib/labels'
 import { getTaskPushInfo } from '@/lib/push-status'
+import { taskKindLabel } from '@/lib/task-kind'
 import { ParentTaskLink } from './parent-link'
 import { CardLabels } from './labels'
 import { checkTone } from '@/lib/status'
@@ -282,7 +283,7 @@ export function TaskRow({ task, bot, bots = [], subtasks, className }: { task: T
     >
       <div className="flex items-center gap-2">
         <span className="font-mono text-xs text-muted-foreground tabular-nums">{task.id}</span>
-        {task.kind !== 'dev' && <Pill tone="neutral">{t(`taskKind.${task.kind}`, { defaultValue: t('taskKind.unknown') })}</Pill>}
+        {task.kind !== 'dev' && <Pill tone="neutral">{taskKindLabel(task.kind)}</Pill>}
         <span className="flex-1" />
         <TimeAgo at={task.updatedAt} />
       </div>
@@ -1539,7 +1540,7 @@ function BoardCard({
           <Zap className="size-3.5 shrink-0" /><span className="truncate">{bot?.name}</span><span className="shrink-0">运行中 ({run.attempt}/{run.total})</span>
         </Pill>}
         {!run && <span className="font-mono text-xs shrink-0 text-muted-foreground tabular-nums">{task.id}</span>}
-        {task.kind !== 'dev' && <Pill tone="neutral">{t(`taskKind.${task.kind}`, { defaultValue: t('taskKind.unknown') })}</Pill>}
+        {task.kind !== 'dev' && <Pill tone="neutral">{taskKindLabel(task.kind)}</Pill>}
         {summary && <ParentStatus summary={summary} />}
         {sortable && (
           <button
@@ -1609,7 +1610,7 @@ function BoardCard({
       )}
 
       <ParentTaskLink task={task} />
-      {task.quotaTarget && <ResetButton {...task.quotaTarget} />}
+      <QuotaActions task={task} />
       {subtasks && subtasks.length > 0 && <SubtaskFold parent={task} subtasks={subtasks} />}
 
       <div className="mt-0.5 flex flex-wrap items-center justify-between gap-2">

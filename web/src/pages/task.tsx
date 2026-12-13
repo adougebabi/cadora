@@ -1,6 +1,6 @@
 import { NavigationMenu } from '@/components/layout/menu'
 import { InlineMarkdown } from '@/components/chat/markdown'
-import { ResetButton } from '@/components/engine-limit'
+import { QuotaActions } from '@/components/engine-limit'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from '@tanstack/react-router'
@@ -60,7 +60,7 @@ function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; latest?: 
   const desktop = useIsDesktop()
   const more = <Button type="button" variant="outline" size="icon-touch" aria-label="更多操作"><MoreHorizontal /></Button>
   const trace = task.execution?.trace
-  const log = useRunLog(dialog === 'trace' && !trace && latest ? latest.id : null)
+  const log = useRunLog(dialog === 'trace' && !trace && latest ? latest.id : null, latest?.state === 'running' || latest?.state === 'queued')
   const paused = task.state === 'paused'
   const pausable = ['ready', 'designing', 'developing', 'verifying', 'parked', 'awaiting_approval', 'awaiting_merge'].includes(task.state)
   const assignable = ['dev', 'design'].includes(task.kind) && !['done', 'canceled'].includes(task.state)
@@ -258,7 +258,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
             <span className="min-w-0 [overflow-wrap:anywhere]">{task.parkedReason}</span>
           </p>
         )}
-        {queued.quotaTarget && <ResetButton {...queued.quotaTarget} />}
+        <QuotaActions task={queued} />
         {reason && (
           <div role="status" className="flex items-start gap-2 rounded-lg border bg-muted px-3 py-2.5 text-[13px] leading-relaxed">
             <Clock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
@@ -612,9 +612,9 @@ function SkipRecord({ record }: { record: StepSkip }) {
 function RunRow({ run: r, spaceName }: { run: Run; spaceName?: string }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
-  const log = useRunLog(open ? r.id : null)
-  const cancel = useCancelRun()
   const live = r.state === 'running' || r.state === 'queued'
+  const log = useRunLog(open ? r.id : null, live)
+  const cancel = useCancelRun()
   return (
     <li className="relative after:pointer-events-none after:absolute after:top-7 after:-bottom-3 after:left-2 after:w-px after:bg-border last:after:hidden">
       <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full gap-3 rounded-md px-1 py-2.5 text-left hover:bg-accent focus-visible:ring-2 active:bg-accent">

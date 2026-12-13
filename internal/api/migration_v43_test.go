@@ -42,10 +42,15 @@ func TestOldDatabasesUpgradeAndClaimWork(t *testing.T) {
 		{"early v36 missing two columns", 36, undoV39 + undoV38 +
 			`ALTER TABLE projects DROP COLUMN hotfix_until; ALTER TABLE projects DROP COLUMN hotfix_decision;`, false},
 		{"v37 from early v36", 37, undoV39 + undoV38 + dropWaits + dropHotfix, false},
+		{"v38 from early v36", 38, undoV39 + dropWaits + dropHotfix, false},
 		{"v39 from early v36", 39, dropWaits + dropHotfix, false},
 		{"complete v36", 36, undoV39 + undoV38, true},
 		{"complete v39", 39, "", true},
-		{"already repaired v40", 40, "", true},
+		{"v40 from early v36", 40, dropWaits + dropHotfix, false},
+		{"v41 missing task_waits", 41, dropWaits, false},
+		{"v42 missing hotfix_space", 42, "ALTER TABLE projects DROP COLUMN hotfix_space;", false},
+		{"complete v42", 42, "", true},
+		{"already repaired v43", 43, "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "control.db")
@@ -99,6 +104,15 @@ func TestOldDatabasesUpgradeAndClaimWork(t *testing.T) {
 			exec(`UPDATE tasks SET deps='["T-404"]', queue_manual=1 WHERE id=?`, waiting.ID)
 			exec(`INSERT INTO task_waits(task_id,cause,message_id,checks) SELECT ?,'deps',id,7 FROM messages LIMIT 1`, waiting.ID)
 			exec(`UPDATE projects SET hotfix_main='sha',hotfix_space='sp',hotfix_until=123,hotfix_decision='D-1'`)
+			if tc.version < 42 {
+				exec("DROP TABLE dispatch_stalls")
+			}
+			if tc.version < 41 {
+				exec("DROP TABLE patrol_runs; DROP TABLE patrol_anomalies; DROP TABLE run_progress; DROP TABLE space_reports")
+			}
+			if tc.version < 40 {
+				exec("ALTER TABLE tasks DROP COLUMN engine_mode")
+			}
 			exec(tc.change)
 			exec(fmt.Sprintf("PRAGMA user_version=%d", tc.version))
 			leftovers := schemaOf(t, db, "task_waits", "projects")
@@ -110,7 +124,7 @@ func TestOldDatabasesUpgradeAndClaimWork(t *testing.T) {
 					t.Fatalf("open %d: %v", open+1, err)
 				}
 				var version int
-				if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 40 {
+				if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 43 {
 					t.Fatalf("version=%d err=%v", version, err)
 				}
 				got := schemaOf(t, db, "task_waits", "projects")

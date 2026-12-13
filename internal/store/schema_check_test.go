@@ -13,7 +13,7 @@ func TestOpenSchema(t *testing.T) {
 		want         []string
 	}{
 		{"complete", "ALTER TABLE projects ADD COLUMN extra TEXT", nil},
-		// v40 restores task_waits and hotfix_*; queue_manual was in the shipped v36.
+		// v43 restores task_waits and hotfix_*; queue_manual was in the shipped v36.
 		{"v36 drift", `DROP TABLE step_skips;
 			DROP TRIGGER dependency_project; DROP TRIGGER dependency_queue; DROP TRIGGER dependency_run;
 			DROP TRIGGER dependency_task; DROP TRIGGER dependency_bot_added; DROP TRIGGER dependency_bot;
@@ -24,7 +24,7 @@ func TestOpenSchema(t *testing.T) {
 			PRAGMA user_version=36`, []string{"mismatch at v36", "tasks.queue_manual", "schema_v36.sql"}},
 		{"repaired leftovers still required", `DROP TABLE task_waits;
 			ALTER TABLE projects DROP COLUMN hotfix_main`, []string{
-			"mismatch at v40", "table task_waits", "projects.hotfix_main", "schema_v36.sql",
+			"mismatch at v43", "table task_waits", "projects.hotfix_main", "schema_v36.sql",
 		}},
 		{"current version drift", `ALTER TABLE task_waits DROP COLUMN checks;
 			ALTER TABLE tasks DROP COLUMN changed_files;
@@ -60,7 +60,7 @@ func TestOpenSchema(t *testing.T) {
 				}
 			}
 			if tc.name == "v36 drift" && (strings.Contains(err.Error(), "task_waits") || strings.Contains(err.Error(), "hotfix")) {
-				t.Errorf("reported objects v40 restores: %v", err)
+				t.Errorf("reported objects v43 restores: %v", err)
 			}
 		})
 	}

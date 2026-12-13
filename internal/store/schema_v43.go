@@ -6,7 +6,7 @@ import (
 )
 
 // v36Leftovers are the columns appended to schema_v36.sql after it shipped.
-// schema_v40.sql recreates task_waits; this adds whichever columns are missing.
+// schema_v43.sql recreates task_waits; this adds whichever columns are missing.
 var v36Leftovers = []struct{ name, definition string }{
 	{"hotfix_main", "TEXT NOT NULL DEFAULT ''"},
 	{"hotfix_space", "TEXT NOT NULL DEFAULT ''"},
@@ -29,10 +29,10 @@ func repairV36Leftovers(tx *sql.Tx) error {
 	return nil
 }
 
-// repairedByV40 reports whether v40 will add key, so a database between v36
-// and v39 that lacks it is upgraded instead of refused at startup.
-func repairedByV40(version int, key schemaKey) bool {
-	if version < 36 || version >= 40 {
+// repairedByV43 reports whether v43 will add key, so a database between v36
+// and v42 that lacks it is upgraded instead of refused at startup.
+func repairedByV43(version int, key schemaKey) bool {
+	if version < 36 || version >= 43 {
 		return false
 	}
 	return key.table == "task_waits" || key.table == "projects" && strings.HasPrefix(key.column, "hotfix_")
