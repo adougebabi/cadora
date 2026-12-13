@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearch } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { ArrowLeft, Brain, Check, Download, File, History, Layers, Plus, RefreshCw, Search, X } from 'lucide-react'
+import { ArrowLeft, Brain, Check, Download, File, FolderOpen, History, Layers, Plus, RefreshCw, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -22,12 +22,22 @@ type Tab = typeof tabs[number][0]
 const sourceName = { pm: 'PM', design: '设计 bot', person: '你' }
 
 export default function KnowledgePanel({ pid }: { pid: string }) {
+  const panel = useRef<HTMLDivElement>(null)
+  const [wide, setWide] = useState(false)
+  useLayoutEffect(() => {
+    const node = panel.current!
+    const measure = () => setWide(node.clientWidth >= 920)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
   const {tab = 'overview'} = useSearch({from: '/p/$pid/knowledge'})
   const navigate = useNavigate({from:'/p/$pid/knowledge'})
   const query = useKnowledge(pid)
   const k = query.data
   const [writing,setWriting] = useState<KnowledgeDoc | 'new'>()
-  // Keep the expanded domain in the URL so browser Back restores the grouped preview.
+  // Keep the selected directory in the URL so browser Back restores the grouped preview.
   const hash = useLocation({select: location => location.hash})
   const group = hash === 'archive' ? 'archive' : groups.find(([key]) => key === hash)?.[0]
   const [current,setCurrent] = useState<Selection>({pane:'list'})
@@ -38,6 +48,7 @@ export default function KnowledgePanel({ pid }: { pid: string }) {
   }
   const [search,setSearch] = useState('')
   const library = tab === 'library'
+  const preview = !group && selection.pane === 'list'
   const pending = k?.proposals.filter(p => p.state === 'open')
   const history = k?.proposals.filter(p => p.state !== 'open').sort((a,b) => (b.reviewed ?? 0)-(a.reviewed ?? 0))
   const docs = k?.docs.filter(d => isRule(d) && !archived(d))
@@ -59,26 +70,32 @@ export default function KnowledgePanel({ pid }: { pid: string }) {
     </> : '仓库尚未同步'}
     <Button variant="ghost" size="icon-touch" className="sm:pointer-fine:size-8" aria-label="刷新知识" onClick={() => query.refetch()}><RefreshCw className={cn('size-3.5!', query.isFetching && 'animate-spin')}/></Button>
   </div>
-  return <Tabs value={tab} onValueChange={v => change(v as Tab)} className="@container h-full min-w-0 gap-0! [overflow-wrap:anywhere]">
+  return <Tabs ref={panel} value={tab} onValueChange={v => change(v as Tab)} className="@container h-full min-w-0 gap-0! [overflow-wrap:anywhere]">
     <div className="shrink-0">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 @3xl:px-5 @min-[920px]:flex-nowrap">
-        <TabsList aria-label="项目知识" className="h-auto! w-full rounded-xl @min-[690px]:w-fit">
-          {tabs.map(([key,label,Icon]) => <TabsTrigger key={key} value={key} className="h-11! gap-1 px-1 text-[13px] tabular-nums select-none data-active:bg-card data-active:font-semibold sm:pointer-fine:h-8! @min-[500px]:px-2 @min-[1010px]:px-3 @min-[500px]:text-sm">
-            <Icon className={cn('hidden @min-[500px]:block',key==='overview' && 'text-warning')}/>{label}
+        <TabsList aria-label="项目知识" className="h-auto! w-full rounded-xl @min-[690px]:w-fit @min-[920px]:gap-2 @min-[920px]:bg-transparent @min-[920px]:p-0">
+          {tabs.map(([key,label,Icon]) => <TabsTrigger key={key} value={key} className="h-11! gap-1 px-1 text-[13px] tabular-nums select-none data-active:bg-card data-active:font-semibold sm:pointer-fine:h-8! @min-[500px]:px-2 @min-[1010px]:px-3 @min-[500px]:text-sm @min-[920px]:rounded-full @min-[920px]:border-border @min-[920px]:data-active:bg-primary @min-[920px]:data-active:text-primary-foreground">
+            <Icon className={cn('hidden @min-[500px]:block @min-[920px]:hidden',key==='overview' && 'text-warning')}/>{label}
             {counts[key] != null && !query.isError && (key === 'overview' ? <Pill tone="warning" className="h-5 rounded-full px-1.5">{counts[key]}</Pill> : <span>({counts[key]})</span>)}
           </TabsTrigger>)}
         </TabsList>
+        {wide && library && sync}
         <div className={cn('flex items-center justify-end',library ? 'min-w-0 flex-1' : 'w-full @min-[690px]:w-auto @min-[920px]:flex-1')}>
           {library ? <div className="relative w-full @min-[690px]:max-w-60">
             <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"/>
-            <Input type="search" aria-label="搜索规则" placeholder="搜索规则、标签、任务" value={search}
-              onChange={e => {setSearch(e.target.value);select({...selection,pane:'list'})}} className="h-11 bg-card pl-9 sm:pointer-fine:h-9 md:text-[13px]"/>
+            <Input type="search" aria-label="搜索规则" placeholder={wide ? "搜索规则" : "搜索规则、标签、任务"} value={search}
+              onChange={e => {setSearch(e.target.value);if (!wide) select({...selection,pane:'list'})}} className="h-11 bg-card pl-9 sm:pointer-fine:h-9 md:text-[13px]"/>
           </div> : sync}
         </div>
-        <Button variant="outline" className="h-11 bg-card sm:pointer-fine:h-9" onClick={() => setWriting('new')}><Plus/>新增规则</Button>
+        {wide && library && <Button variant="ghost" size="icon-touch" className="pointer-fine:size-9"
+          title={preview ? '规则目录' : '返回分组'} aria-label={preview ? '规则目录' : '返回分组'}
+          onClick={() => select({pane:preview ? 'tree' : 'list'})}>
+          {preview ? <FolderOpen/> : <ArrowLeft/>}
+        </Button>}
+        <Button variant={wide ? 'default' : 'outline'} className={cn('h-11 sm:pointer-fine:h-9', !wide && 'bg-card')} onClick={() => setWriting('new')}><Plus/>新增规则</Button>
       </div>
     </div>
-    {!query.isError && (library
+    {!wide && !query.isError && (library
       ? incomplete && <p className="px-4 py-2 text-xs text-muted-foreground">仓库未返回的时间、提交编号或操作人已留空</p>
       : (undated || unreviewed) && <p className="px-4 py-2 text-xs text-muted-foreground">
           {undated && '直接写进仓库、未经提案合并的规则没有生效时间记录，已留空。'}
@@ -100,7 +117,7 @@ export default function KnowledgePanel({ pid }: { pid: string }) {
         <section>
           <h2 className="mb-3 font-semibold">生效知识库 {!!docs.length && `（.cadora/ 实时规则 · ${docs.length} 条已生效）`}<span className="ml-3 hidden text-xs font-normal text-muted-foreground sm:inline">—　按规范域分组</span></h2>
           {k.issues.map(issue => <p key={issue.path} role="alert" className="mb-2 text-destructive">{issue.path} 读取失败，{issue.message}</p>)}
-          <RuleGroups docs={docs} className="@min-[900px]:grid-cols-3"
+          <RuleGroups docs={docs} wide={wide}
             openGroup={group => change('library',{group,pane:'list'})}
             openRule={d => change('library',{group:category(d),id:d.id,pane:'detail'})}/>
         </section>
@@ -109,10 +126,10 @@ export default function KnowledgePanel({ pid }: { pid: string }) {
       </TabsContent>}
       {tab === 'history' && <TabsContent value="history" className="min-h-0 overflow-y-auto p-4"><HistoryList records={history}/></TabsContent>}
       {library && <TabsContent value="library" className="flex min-h-0 flex-col">
-        <div className="flex shrink-0 flex-wrap items-center justify-between px-3 py-1 @3xl:px-5 @3xl:py-3">
+        {!wide && <div className="flex shrink-0 flex-wrap items-center justify-between px-3 py-1 @3xl:px-5 @3xl:py-3">
           <Button variant="ghost" className="-ml-2 h-11 sm:pointer-fine:h-9" onClick={() => group ? select({pane:'list',type:selection.type}) : change('overview')}><ArrowLeft/>{group ? '返回分组' : '返回总览'}</Button>{sync}
-        </div>
-        <Library k={k} search={search} selection={selection} select={select} edit={setWriting}/>
+        </div>}
+        <Library wide={wide} preview={wide && preview} k={k} search={search} selection={selection} select={select} edit={setWriting}/>
       </TabsContent>}
     </>}
     {writing && <WriteSheet projectId={pid} doc={writing === 'new' ? undefined : writing} open onOpenChange={open => {if(!open)setWriting(undefined)}}/>}

@@ -23,8 +23,8 @@ const column = 'min-w-0 overflow-y-auto @min-[920px]:block'
 const directory = cn(row,'flex w-full items-center gap-2 rounded-lg px-2 text-left min-h-11 sm:pointer-fine:min-h-9 @max-[1040px]:text-[13px] aria-pressed:bg-muted aria-pressed:font-semibold')
 const tags = (doc:KnowledgeDoc) => [doc.section,...(doc.tags ?? [])].filter(Boolean)
 
-export function Library({k,search,selection,select,edit}: {
-  k:KnowledgeView; search:string; selection:Selection; select:(s:Selection)=>void; edit:(doc:KnowledgeDoc)=>void
+export function Library({wide,preview,k,search,selection,select,edit}: {
+  wide:boolean; preview:boolean; k:KnowledgeView; search:string; selection:Selection; select:(s:Selection)=>void; edit:(doc:KnowledgeDoc)=>void
 }) {
   const {group,section,id,type='全部',pane} = selection
   const rules = k.docs.filter(isRule)
@@ -41,14 +41,14 @@ export function Library({k,search,selection,select,edit}: {
     <div className="flex justify-center py-1 @min-[920px]:hidden [&_button]:h-11">
       <Segmented label="知识库视图" value={pane} options={[...panes]} onChange={next => select({...selection,pane:next})}/>
     </div>
-    <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] @min-[920px]:grid-cols-[minmax(184px,18%)_32%_1fr]">
-      <nav aria-label="规则目录" className={cn(column,'@min-[920px]:border-r',pane!=='tree' && 'hidden')}>
+    <div className={cn('grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)]', !preview && '@min-[920px]:grid-cols-[minmax(184px,18%)_32%_1fr]')}>
+      {!preview && <nav aria-label="规则目录" className={cn(column,'@min-[920px]:border-r',pane!=='tree' && 'hidden')}>
         <div className={heading}>
           <h2 className="font-semibold">规则目录 <span className="hidden @min-[1030px]:inline">(Directories)</span></h2>
           <p className={meta}>.cadora/rules/</p>
         </div>
         <div className="space-y-1 p-2">
-          <button className={directory} aria-pressed={!group} onClick={() => select({pane:'list'})}><FolderOpen className="size-4 shrink-0"/>全部规则 ({active.length})</button>
+          <button className={directory} aria-pressed={!group} onClick={() => select({pane:wide ? 'tree' : 'list'})}><FolderOpen className="size-4 shrink-0"/>全部规则 ({active.length})</button>
           {groups.map(([key,label]) => {
             const items = active.filter(d => category(d) === key)
             return <div key={key}>
@@ -62,18 +62,18 @@ export function Library({k,search,selection,select,edit}: {
           })}
           <button className={cn(directory,'text-muted-foreground')} aria-pressed={group==='archive'} onClick={() => select({group:'archive',pane:'list'})}><Archive className="size-4"/>已归档历史 ({archived.length})</button>
         </div>
-      </nav>
-      <section key={group} aria-label="规则列表" className={cn(column,'@min-[920px]:border-r',pane!=='list' && 'hidden')}>
-        <div className={cn(heading,'px-3')}>
+      </nav>}
+      <section key={group} aria-label="规则列表" className={cn(column,preview ? 'px-2 [scrollbar-gutter:stable]' : '@min-[920px]:border-r',pane!=='list' && 'hidden')}>
+        {!preview && <div className={cn(heading,'px-3')}>
           <h2 aria-live="polite" className="mb-2 font-semibold tabular-nums">{groups.find(([key]) => key === group)?.[1]} 共 {list.length} 条规则{section && ' · '+section}</h2>
           <div className="flex flex-wrap gap-1">
             {types.map(t => <button key={t} aria-pressed={type===t} onClick={() => select({...selection,type:t,id:undefined})}
               className={cn(row,'min-h-11 min-w-11 rounded-full border px-1.5 text-xs tabular-nums @min-[1040px]:px-2 aria-pressed:bg-muted aria-pressed:font-semibold sm:pointer-fine:min-h-8 sm:pointer-fine:min-w-8')}>{t}{t !== '全部' && ` (${filtered(t).length})`}</button>)}
           </div>
-        </div>
+        </div>}
         {k.issues.map(issue => !k.docs.some(d => d.path === issue.path) && <p role="alert" key={issue.path} className="p-3 text-destructive">{issue.path} 读取失败，{issue.message}</p>)}
         {!selected && empty}
-        {!group ? <RuleGroups className="px-3 pb-4" docs={list} selectedId={selected?.id}
+        {!group ? <RuleGroups wide={wide} className="px-3 pb-4" docs={list} selectedId={preview ? undefined : selected?.id}
           openGroup={group => select({group,type,pane:'list'})}
           openRule={d => select({...selection,id:d.id,pane:'detail'})}/>
         : <ul className="space-y-2.5 p-3" key={JSON.stringify([group,section,type,search])}>
@@ -88,9 +88,9 @@ export function Library({k,search,selection,select,edit}: {
           </li>)}
         </ul>}
       </section>
-      <section key={selected?.id} aria-label="规则详情" className={cn(column,'bg-card',pane!=='detail' && 'hidden')}>
+      {!preview && <section key={selected?.id} aria-label="规则详情" className={cn(column,'bg-card',pane!=='detail' && 'hidden')}>
         {selected ? <Detail doc={selected} k={k} error={error?.message} edit={edit}/> : empty}
-      </section>
+      </section>}
     </div>
   </>
 }
