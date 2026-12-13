@@ -194,6 +194,8 @@ var PresetLabels = []string{"bug", "优化", "新功能", "体验", "技术债"}
 
 type Run struct {
 	StepSkip *StepSkip `json:"stepSkip,omitempty"`
+	// Anomalies the PM patrol found on this run (T-154), oldest first.
+	Anomalies []Anomaly `json:"anomalies,omitempty"`
 
 	ID        string   `json:"id"`
 	TaskID    string   `json:"taskId"`
@@ -207,6 +209,24 @@ type Run struct {
 	Summary   string   `json:"summary"`
 	Minutes   int      `json:"minutes"`
 	Cost      *float64 `json:"cost,omitempty"`
+}
+
+// Anomaly is one problem the PM patrol found (T-154). The fingerprint is the same every time the same
+// problem is seen again (same kind, same task / project / space) and differs between problems; later
+// self-healing and reporting deduplicate on it. ResolvedAt is set by the first patrol that no longer sees it.
+type Anomaly struct {
+	Fingerprint string   `json:"fingerprint"`
+	Kind        string   `json:"kind"` // task_failed, retry_exceeded, idle_queue, slot_mismatch, stalled
+	ProjectID   string   `json:"projectId,omitempty"`
+	TaskID      string   `json:"taskId,omitempty"`
+	Tasks       []string `json:"tasks"`
+	RunID       string   `json:"runId,omitempty"`
+	SpaceID     string   `json:"spaceId,omitempty"`
+	FirstSeen   int64    `json:"firstSeen"`
+	LastSeen    int64    `json:"lastSeen"`
+	ResolvedAt  int64    `json:"resolvedAt,omitempty"`
+	Trigger     string   `json:"trigger"` // what started the patrol that first found it: interval, or event:<kinds>
+	Detail      string   `json:"detail"`
 }
 
 type QuotaTarget struct {
