@@ -2082,8 +2082,9 @@ func shortSHA(sha string) string {
 // Sweep is the control plane's clock tick: spaces that went quiet go offline, silent runs are lost and
 // requeued (up to MaxAttempts), engine accounts whose reset time passed become usable, and runs suspended
 // on quota go back to the queue. Every state therefore has an automatic way out (design §3.3).
-func (s *Store) Sweep() error {
-	err := s.write([]string{TopicSpaces, TopicTasks, TopicMessages, TopicBots, TopicInbox}, func(tx *sql.Tx) error {
+func (s *Store) Sweep() (err error) {
+	defer func() { s.diag.noteSweep(s.now(), err) }()
+	err = s.write([]string{TopicSpaces, TopicTasks, TopicMessages, TopicBots, TopicInbox}, func(tx *sql.Tx) error {
 		now := s.now()
 		if _, err := tx.Exec("UPDATE spaces SET state='offline' WHERE state='online' AND last_seen < ?", now-SpaceOfflineAfter.Milliseconds()); err != nil {
 			return err

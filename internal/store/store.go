@@ -153,6 +153,8 @@ type Store struct {
 	// ExplainFailure turns a verification failure report into one or two plain sentences (the model).
 	// Optional; it never decides whether verification passed.
 	ExplainFailure func(projectID, report string) string
+	// diag remembers how the clock tick and the dispatch endpoint fared, for PM's diagnosis (diagnose.go).
+	diag diagState
 }
 
 // Error is a request-level failure with an HTTP-like status.
@@ -183,6 +185,7 @@ func Open(path string) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 	s := &Store{db: db, Now: time.Now, OnChange: func(...string) {}}
+	s.diag.c.since = s.now()
 	if err := s.migrate(); err != nil {
 		db.Close()
 		return nil, err
