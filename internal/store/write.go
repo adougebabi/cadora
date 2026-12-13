@@ -302,6 +302,7 @@ func (s *Store) SaveSettings(projectID string, patch json.RawMessage) (*model.Pr
 //	back   — send it back to the original bot with the person's note as the report
 //	retry  — run the current step again (parked or stalled tasks)
 //	skip   — advance past the current step, retaining a manual audit record
+//	reopen — done → back to the queue for another round (the person wants it done again)
 //	cancel — stop all its runs and cancel the task
 //	approve — design prototypes (awaiting_approval)
 //	skip_design — go to development without waiting for the prototype (see SkipDesign)
@@ -327,7 +328,7 @@ func (s *Store) TaskActionAs(id, action, by string) (*model.Task, error) {
 		if err != nil {
 			return err
 		}
-		if t.Kind != "parent" && (t.State == "done" || t.State == "canceled") {
+		if t.Kind != "parent" && (t.State == "done" || t.State == "canceled") && !(action == "reopen" && t.State == "done") {
 			return fail(409, "STATE", "%s is already finished", id)
 		}
 		need := func(states ...string) error {
@@ -434,6 +435,20 @@ func (s *Store) TaskActionAs(id, action, by string) (*model.Task, error) {
 				return err
 			}
 			return f.say("pm", chatLine{Text: "好，" + id + " 我再安排一次，轮到时" + at(tx, t.BotID, "能接的 bot") + " 接着做", Mentions: []string{t.BotID}})
+		case "reopen":
+			// A finished task the person wants done again: it goes back to the queue for another round of
+			// the same flow (develop, verify, merge) with the person's request as the report.
+			if err := need("done"); err != nil {
+				return err
+			}
+			closeDecisions(tx, id)
+			endRepair(tx, id)
+			report := "你重新打开了这个任务，请按验收标准重新检查并修改。"
+			tx.Exec("UPDATE tasks SET state='ready', last_report=?, parked_reason='', updated=? WHERE id=?", report, now, id)
+			if err := queueRun(tx, now, id, initialRunKind(t.Kind), t.BotID, 1); err != nil {
+				return err
+			}
+			return f.say("pm", chatLine{Text: "好，" + id + " 我重新打开了，轮到时" + at(tx, t.BotID, "能接的 bot") + " 再做一轮", Mentions: []string{t.BotID}})
 		case "cancel":
 			if err := cancelActive(tx, now, id); err != nil {
 				return err
@@ -761,6 +776,8 @@ func userActionText(t *model.Task, action string) string {
 		return t.ID + " 继续做吧"
 	case "retry":
 		return t.ID + " 任务重试吧"
+	case "reopen":
+		return t.ID + " 重新打开再做一轮"
 	case "cancel":
 		return t.ID + " 不做了，取消吧"
 	case "approve":

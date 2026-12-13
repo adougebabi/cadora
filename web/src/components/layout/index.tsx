@@ -238,7 +238,7 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
           {compact ? pendingBadge : (
             <span className="rail-inbox-label">
               <span className="rail-inbox-head">
-                <strong title="Shared Inbox">公共收件箱</strong>
+                <strong>公共收件箱</strong>
                 {pendingBadge}
               </span>
               <small className="truncate">跨项目待办、验收、异常通知</small>
@@ -247,7 +247,7 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
         </Link>
         <section className="rail-projects" aria-label="项目与智能体">
           {!compact && <div className="rail-project-heading">
-            <h2>项目与智能体 <span>(PROJECTS &amp; AGENTS)</span></h2>
+            <h2>项目与智能体</h2>
             <Button size="icon-touch" variant="ghost" aria-label="新建项目" render={<Link to="/projects/new" />}><Plus /></Button>
           </div>}
           {conversations.isPending && (compact ? <Skeleton className="mx-auto size-8" /> : <ListSkeleton rows={4} />)}
