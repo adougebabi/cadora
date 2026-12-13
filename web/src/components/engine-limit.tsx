@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
-import { useResetQuota } from '@/lib/queries'
-import { History, TriangleAlert } from 'lucide-react'
-import type { Space } from '@/lib/types'
+import { useResetQuota, useSetTaskEngineMode } from '@/lib/queries'
+import { ApiError } from '@/lib/http'
+import { History, Settings, TriangleAlert, Zap } from 'lucide-react'
+import type { Space, Task } from '@/lib/types'
 
 const restored = '已取消额度限制'
 
@@ -64,6 +66,48 @@ export function EngineLimit({ engine, spaceId, spaceName }: { spaceId: string; s
           </div>
         )}
       </dd>
+    </div>
+  )
+}
+
+/**
+ * What the person can do where a task waits on an engine limit (rule limit-explain-and-override): lift the
+ * limit, switch this task to the engine's model API (subscription CLI out of quota), or — when the API itself
+ * refused (invalid key, no balance) — go back to the CLI or fix the key in Settings.
+ */
+export function QuotaActions({ task }: { task: Pick<Task, 'id' | 'quotaTarget' | 'engineMode'> }) {
+  const target = task.quotaTarget
+  const mode = useSetTaskEngineMode()
+  const navigate = useNavigate()
+  if (!target) return null
+  const apiLimited = target.name.endsWith(' API')
+  const switchTo = async (to: 'api' | 'cli') => {
+    try {
+      await mode.mutateAsync({ taskId: task.id, mode: to })
+      toast.success(to === 'api' ? `${task.id} 改用 API 继续，已重新排队` : `${task.id} 已改回订阅 CLI`)
+    } catch (err) {
+      const missing = err instanceof ApiError && err.code === 'API_KEY_MISSING'
+      toast.error(err instanceof Error ? err.message : '没能切换', missing ? { action: { label: '去设置', onClick: () => { void navigate({ to: '/settings' }) } } } : undefined)
+    }
+  }
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      <ResetButton {...target} />
+      {!apiLimited && task.engineMode !== 'api' && (
+        <Button type="button" variant="outline" size="touch" disabled={mode.isPending} aria-busy={mode.isPending} onClick={() => switchTo('api')}>
+          <Zap aria-hidden />{mode.isPending ? '切换中…' : '改用 API 继续'}
+        </Button>
+      )}
+      {apiLimited && task.engineMode === 'api' && (
+        <Button type="button" variant="outline" size="touch" disabled={mode.isPending} onClick={() => switchTo('cli')}>
+          {mode.isPending ? '切换中…' : '改回订阅 CLI'}
+        </Button>
+      )}
+      {apiLimited && (
+        <Button type="button" variant="ghost" size="touch" render={<Link to="/settings" />}>
+          <Settings aria-hidden />去设置 API key
+        </Button>
+      )}
     </div>
   )
 }

@@ -139,7 +139,8 @@ const (
 	taskMetaCols = taskCols + ",target_branch,priority,size,labels,parent_id,bot_pinned,"
 	taskTailCols = `,design_reason,design_skip,
  CASE WHEN state IN ('parked','verifying') THEN coalesce((SELECT kind FROM runs WHERE task_id=tasks.id ORDER BY rowid DESC LIMIT 1),'') ELSE '' END,
- (SELECT json_group_array(json(record) ORDER BY rowid) FROM step_skips WHERE task_id=tasks.id)`
+ (SELECT json_group_array(json(record) ORDER BY rowid) FROM step_skips WHERE task_id=tasks.id),
+ engine_mode`
 	// taskListCols reads the raw queue_pos instead of queuePosCol: a whole project's list ranks its open
 	// tasks in Go (rankQueue) rather than counting the tasks ahead of each one in SQL, which grows with
 	// open tasks × project tasks.
@@ -173,7 +174,7 @@ func rankQueue(tasks []model.Task) {
 func scanTask(sc interface{ Scan(...any) error }) (model.Task, error) {
 	var t model.Task
 	var criteria, deps, flags, areas, checks, labels, skip, history string
-	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt, &t.Brief, &areas, &t.LastReport, &checks, &t.TargetBranch, &t.Priority, &t.Size, &labels, &t.ParentID, &t.BotPinned, &t.QueuePos, &t.DesignReason, &skip, &t.CurrentRunKind, &history)
+	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt, &t.Brief, &areas, &t.LastReport, &checks, &t.TargetBranch, &t.Priority, &t.Size, &labels, &t.ParentID, &t.BotPinned, &t.QueuePos, &t.DesignReason, &skip, &t.CurrentRunKind, &history, &t.EngineMode)
 	decodeJSON(history, &t.StepSkips)
 	t.SkipReason = planSkip(&t).reason
 	t.CanSkip = t.SkipReason == ""

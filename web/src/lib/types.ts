@@ -109,6 +109,8 @@ export interface Task {
   skipReason?: string
   stepSkips?: StepSkip[]
   quotaTarget?: QuotaTarget
+  /** "api": this task runs through its engine's model API (switched over when the CLI ran out of quota). */
+  engineMode?: 'api'
   id: string
   projectId: string
   kind: TaskKind
@@ -329,6 +331,34 @@ export interface EngineChoice {
   builtin: boolean
   custom?: CustomEngine
   spaces: { id: string; name: string; state: 'ok' | 'limited' | 'missing' }[]
+  /** API mode of a built-in engine (absent: the engine has none). */
+  api?: EngineApi
+  /** Spaces that can run it through the API now. */
+  apiSpaces?: { id: string; name: string; state: 'ok' | 'limited' | 'missing' }[]
+}
+
+/** How a built-in engine reaches its model API. The key itself never comes back from the server. */
+export interface EngineApi {
+  mode: 'cli' | 'api'
+  hasKey: boolean
+  baseUrl?: string
+  model?: string
+  envSpaces: string[]
+  /** A key exists (in settings or in a space's environment): API mode can be turned on. */
+  ready: boolean
+  envKey: string
+  defaultBaseUrl: string
+  defaultModel: string
+  protocol: 'anthropic' | 'openai'
+}
+
+export interface EngineApiInput {
+  mode?: 'cli' | 'api'
+  /** Empty keeps the saved key. */
+  key?: string
+  clearKey?: boolean
+  baseUrl?: string
+  model?: string
 }
 
 export type CheckKey = 'read' | 'target' | 'push' | 'gh'
