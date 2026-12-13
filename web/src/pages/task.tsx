@@ -1,6 +1,6 @@
 import { NavigationMenu } from '@/components/layout/menu'
 import { InlineMarkdown } from '@/components/chat/markdown'
-import { QuotaActions } from '@/components/engine-limit'
+import { EngineLimit, QuotaActions } from '@/components/engine-limit'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from '@tanstack/react-router'
@@ -23,7 +23,8 @@ import { CodeDesignCard, isCodeDesign } from '@/components/design/card'
 import { TaskPrototype } from '@/components/task/prototype'
 import { TaskLabels } from '@/components/task/labels'
 import { ScreenshotThumb } from '@/components/task/screens'
-import { useBots, useProject, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useReassignTask, useTaskAction, useTasks, useVerification } from '@/lib/queries'
+import { apiReady } from '@/lib/types'
+import { useEngines, useBots, useProject, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useReassignTask, useTaskAction, useTasks, useVerification } from '@/lib/queries'
 import { parentSummary, queueLabel, queueReason, isBlockedSubtask, blockedReason, subtasksByParent } from '@/lib/queue'
 import { getTaskPushInfo } from '@/lib/push-status'
 import { api, isMock } from '@/lib/backend'
@@ -177,6 +178,31 @@ function Assignee({ task, pid, onAssigned }: { task: Task; pid: string; onAssign
   )
 }
 
+function ApiRecovery({ task }: { task: Task }) {
+  const engines = useEngines()
+  const spaces = useSpaces()
+  const retry = useTaskAction()
+  const space = spaces.data?.find(s => s.id === task.quotaTarget?.spaceId)
+  const limit = space?.engines.find(e => e.name === task.quotaTarget?.name)
+  const ready = apiReady(engines.data?.find(e => e.key === 'api')?.api)
+  return (
+    <div className="space-y-2 text-[13px]">
+      {space && limit && (limit.state === 'limited' || !!limit.resets?.length) && <dl><EngineLimit spaceId={space.id} spaceName={space.name} engine={limit} /></dl>}
+      {limit?.state !== 'limited' && <p className="flex items-start gap-2 rounded-lg bg-muted p-3">
+        <CircleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
+        {task.quotaTarget ? '本地拦截已解除。请确认服务商额度已恢复，再手动重试。'
+          : task.engineFailure === 'configuration' && ready ? '配置已补全，可手动重试。' : task.parkedReason}
+      </p>}
+      {engines.isSuccess && !ready && task.engineFailure !== 'configuration' && <p className="text-muted-foreground">当前配置不完整，请先补全 API Key 和模型。</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button size="touch" variant="outline" render={<Link to="/settings" search={{ section: 'engines' }} />}>去设置</Button>
+        {ready && (!task.quotaTarget || limit?.state === 'ok') && <Button size="touch" disabled={retry.isPending}
+          onClick={() => retry.mutate({ taskId: task.id, action: 'retry' }, { onError: err => toast.error(err.message) })}>重试</Button>}
+      </div>
+    </div>
+  )
+}
+
 function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   const { t } = useTranslation()
   const runs = useRuns(task.id)
@@ -239,6 +265,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
         <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
           {summary ? <ParentStatus summary={summary} /> : <TaskStateBadge className="h-7 rounded-full" state={task.state} />}
           <TaskLevels task={task} />
+          {task.engineKey === 'api' && <span className={chip}>API 引擎</span>}
           <span className={chip}><Bot className="size-4 shrink-0" />{bot ? botLabel(bot) : '—'}</span>
           <span className={chip}>{task.botPinned == null ? 'bot 池 —' : config}</span>
           <span className={chip}>环境 {environment || '—'}</span>
@@ -254,13 +281,13 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
         </div>
         <TaskLabels key={task.id} taskId={task.id} projectId={pid} labels={task.labels} />
         {lastSkip && <SkipRecord record={lastSkip} />}
-        {task.parkedReason && (
+        {task.engineFailure ? <ApiRecovery task={task} /> : task.parkedReason && (
           <p className="flex items-start gap-1.5 rounded-lg bg-warning/10 p-3 text-[13px] text-warning">
             <CircleAlert className="mt-0.5 size-4 shrink-0" />
             <span className="min-w-0 [overflow-wrap:anywhere]">{task.parkedReason}</span>
           </p>
         )}
-        <QuotaActions task={queued} />
+        {!task.engineFailure && <QuotaActions task={queued} />}
         {reason && (
           <div role="status" className="flex items-start gap-2 rounded-lg border bg-muted px-3 py-2.5 text-[13px] leading-relaxed">
             <Clock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />

@@ -146,7 +146,7 @@ export function TaskAside({ task, bot, config, repo, environment }: {
           {bot && !bot.deleted ? <MemberAvatar bot={bot} size={40} /> : <BotIcon className="size-10 shrink-0 rounded-full bg-muted p-2 text-muted-foreground" />}
           <div className="min-w-0">
             <p className="font-semibold">{bot ? botLabel(bot) : '—'}</p>
-            <p className="text-[13px] text-muted-foreground">{bot ? t(`role.${bot.role}`) : '—'} · {bot?.engine || '—'}</p>
+            <p className="text-[13px] text-muted-foreground">{bot ? t(`role.${bot.role}`) : '—'} · {task.engineKey === 'api' ? 'API 引擎' : bot?.engine || '—'}</p>
           </div>
         </div>
         <Facts rows={[
