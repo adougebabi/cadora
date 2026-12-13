@@ -1,5 +1,6 @@
-// T-194 regression: at 375px the 进行中 lane shows a visible「验收中」badge on the verifying card
-// (even while it has run progress), not on the developing card, and survives lane toggles and reload.
+// T-194 regression: the verifying card shows a visible「验收中」badge (even while it has run progress),
+// the developing card does not, and this survives lane toggles and reload.
+// Since T-191 verifying cards live in their own 验收中 lane (always shown), not in 进行中.
 // Checks rendered card text, not only which lane a task lands in.
 // Build with VITE_DATA=mock, then run: node web/e2e/t194-verifying-badge.mjs <screenshot-dir>
 import { chromium } from '@playwright/test'
@@ -13,7 +14,7 @@ const out = process.argv[2]
 if (out) await mkdir(out, { recursive: true })
 
 const VERIFYING = 'T-20' // mock: state verifying, with execution progress
-const DEVELOPING = 'T-19' // mock: state developing, same lane
+const DEVELOPING = 'T-19' // mock: state developing, 进行中 lane
 
 const problems = []
 const check = (cond, msg) => {
@@ -45,20 +46,21 @@ for (const width of [375, 768]) {
   await page.reload()
 
   const doing = page.locator('section[data-lane="doing"]')
+  const verify = page.locator('section[data-lane="verify"]')
   const card = (id) => doing.locator(`[data-lane-list="doing"] > li[data-task-id="${id}"]`)
+  const verifyCard = (id) => verify.locator(`[data-lane-list="verify"] > li[data-task-id="${id}"]`)
 
   const inspect = async (label) => {
-    await doing.waitFor({ state: 'attached' })
     if (mobile) {
-      await page.locator('[data-lane-tab="doing"]').tap()
+      await page.locator('[data-lane-tab="verify"]').tap()
       await page.waitForTimeout(700)
     }
-    const v = card(VERIFYING)
-    const d = card(DEVELOPING)
+    await verify.waitFor({ state: 'attached' })
+    const v = verifyCard(VERIFYING)
     // Wait for the mock data to render after a reload instead of reading an empty lane.
     await v.waitFor({ timeout: 5000 }).catch(() => {})
     const vBadge = v.getByText('验收中', { exact: true })
-    check((await v.count()) === 1, `${label}: ${VERIFYING} is a card in 进行中`)
+    check((await v.count()) === 1, `${label}: ${VERIFYING} is a card in 验收中`)
     check(await vBadge.isVisible(), `${label}: ${VERIFYING} card shows visible「验收中」`)
     const progress = v.locator('progress[aria-label="运行进度"]')
     check(await progress.isVisible(), `${label}: ${VERIFYING} run progress still visible next to the badge`)
@@ -71,12 +73,18 @@ for (const width of [375, 768]) {
       })
       check(fits, `${label}: badge sits fully inside the card`)
     }
+    if (mobile) {
+      await page.locator('[data-lane-tab="doing"]').tap()
+      await page.waitForTimeout(700)
+    }
+    await doing.waitFor({ state: 'attached' })
+    const d = card(DEVELOPING)
     check((await d.count()) === 1, `${label}: ${DEVELOPING} is a card in 进行中`)
     check(!(await d.innerText()).includes('验收中'), `${label}: ${DEVELOPING} card has no「验收中」`)
 
     const listed = await doing.locator('[data-lane-list="doing"] > li[data-task-id]').evaluateAll((els) => els.map((e) => e.dataset.taskId))
     const once = (id) => listed.filter((x) => x === id).length === 1
-    check(once(VERIFYING) && once(DEVELOPING), `${label}: each card listed once (${listed.join(', ')})`)
+    check(once(DEVELOPING) && !listed.includes(VERIFYING), `${label}: ${DEVELOPING} listed once, ${VERIFYING} not duplicated in 进行中 (${listed.join(', ')})`)
     const header = Number(await page.locator('[data-testid="lane-count-doing"]').innerText())
     check(header === listed.length + (await doing.locator('section[aria-label="等待中"] [data-task-id]').count()), `${label}: lane count ${header} matches cards`)
     if (mobile) {

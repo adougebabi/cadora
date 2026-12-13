@@ -57,14 +57,17 @@ try {
       return route.fulfill({ path: fileURLToPath(new URL('../dist' + (path === '/' ? '/index.html' : path), import.meta.url)) })
     })
     await page.goto('http://cadora.test/#/p/cadora/pm')
-    const frame = page.locator('[role=log] article').filter({ hasText: card.question })
-    const rows = frame.locator('button').filter({ hasText: /提前到队首|保持原顺序|先评估影响/ })
+    const frame = page.locator('[role=log] [data-message-id=m1] article')
+    const rows = frame.locator('button:not([aria-expanded])').filter({ hasText: /提前到队首|保持原顺序|先评估影响/ })
     // C1, C2, C6 · C-20, C-12, U-39, U-71
     await expect(rows).toHaveCount(3)
     await expect(rows.first()).toContainText('推荐')
+    await expect(frame).toHaveClass(/rounded-2xl/)
+    await expect(frame).toHaveCSS('border-top-width', '1px')
     expect(await page.locator('html').evaluate(el => el.classList.contains('dark'))).toBe(theme === 'dark')
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
     for (const row of await rows.all()) {
+      await expect(row).toHaveCSS('border-top-width', '0px')
       await expect(row).toHaveCSS('cursor', 'pointer')
       const box = await row.boundingBox()
       expect(box.height).toBeGreaterThanOrEqual(44)
@@ -84,16 +87,39 @@ try {
     gate.resolve()
     await expect(frame.getByRole('alert')).toContainText('保持原顺序')
     await capture('error')
+    // withActionEcho deduplicates clicks for 500 ms after the request settles.
+    await page.waitForTimeout(550)
     await frame.getByRole('button', { name: '重试发送' }).click()
-    await expect(target).toHaveAttribute('aria-pressed', 'true')
-    await expect(target).toContainText('已选择')
     await expect(page.getByText('我选「保持原顺序」', { exact: true })).toHaveCount(1)
-    await expect(frame.getByRole('alert')).toHaveCount(0)
-    for (const row of await rows.all()) {
-      await expect(row).toBeDisabled()
-      await row.evaluate(el => el.click())
+    // T-192 · freshly chosen in PM, then loaded from history in group chat.
+    const summary = frame.getByRole('button', { name: '已选择：保持原顺序', exact: true })
+    for (const channel of ['pm', 'group']) {
+      if (channel === 'group') {
+        data['conversations/group:cadora/messages'] = [{ ...card, conversationId: 'group:cadora' }]
+        await page.goto('http://cadora.test/#/p/cadora/group')
+        await page.reload()
+      }
+      await expect(summary).toHaveAttribute('aria-expanded', 'false')
+      await expect(frame).toHaveText('已选择：保持原顺序')
+      expect((await frame.boundingBox()).height).toBeLessThanOrEqual(46)
+      await capture(channel + '-chosen')
+      await summary.click()
+      await expect(summary).toHaveAttribute('aria-expanded', 'true')
+      await expect(frame).toContainText(card.question)
+      await expect(rows).toHaveCount(3)
+      await expect(rows.first()).toContainText(card.options[0].detail)
+      await expect(rows.first()).toContainText('推荐')
+      await expect(target).toHaveAttribute('aria-pressed', 'true')
+      await expect(target).toContainText('已选择')
+      await expect(frame.getByRole('alert')).toHaveCount(0)
+      for (const row of await rows.all()) {
+        await expect(row).toBeDisabled()
+        await row.evaluate(el => el.click())
+      }
+      await capture(channel + '-expanded')
+      await summary.click()
+      await expect(frame).toHaveText('已选择：保持原顺序')
     }
-    await capture('chosen')
     expect(requests).toEqual([{ option: 'o2' }, { option: 'o2' }])
     await page.close()
     console.log(width, theme, 'passed')

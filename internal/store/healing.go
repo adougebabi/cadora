@@ -322,6 +322,10 @@ func (s *Store) repairAssignments(tx *sql.Tx, now int64) error {
 			if d.blocked {
 				return nil
 			}
+			if _, kept := keptForQuota(tx, f.t.ProjectID, c.task, c.bot, c.kind, f.t.EngineMode == "api"); kept {
+				// Started and its bot is out of quota: it waits for that bot (T-158).
+				return nil
+			}
 			bot, err := f.availableBot(c.kind, firstNonEmpty(c.bot, f.t.BotID))
 			if err != nil || bot == "" || bot == c.bot {
 				return err
@@ -378,6 +382,10 @@ func (s *Store) reportStaleSlots(tx *sql.Tx, now int64) error {
 // A different engine may become available after the original suspension.
 // Retire that suspension atomically so its reset cannot enqueue a second run.
 func (s *Store) takeOverQuota(tx *sql.Tx, now int64, task, run, kind, previous, reason string) (bool, error) {
+	if started, _ := taskStarted(tx, task); started {
+		// Started: it waits for its own bot's quota, keeping its session and work directory (T-158).
+		return false, nil
+	}
 	handled := true
 	err := s.heal(tx, now, task, reason, func(f *flowTx, d diagnosis) error {
 		bot, err := f.availableBot(kind, previous)

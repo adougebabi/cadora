@@ -2,7 +2,7 @@ import { Component, useCallback, useEffect, useId, useRef, useState, type ReactN
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Bell, Settings, Wrench, AlertCircle, ArrowDown, ArrowUp, Crown, Check, ChevronRight, CircleHelp, FileCheck2, FileText, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
+import { Bell, Settings, Wrench, AlertCircle, ArrowDown, ArrowUp, Crown, Check, ChevronDown, ChevronRight, CircleHelp, FileCheck2, FileText, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
 import { groupTaskLabel, taskStateMeta } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -233,7 +233,8 @@ export function MessageList({
         const group = typeof m.conversationId === 'string' && m.conversationId.startsWith('group:')
         const newDay = group && prev && Number.isFinite(m.at) && Number.isFinite(prev.at) &&
           new Date(prev.at).toDateString() !== new Date(m.at).toDateString()
-        const firstOfRun = !prev || newDay || prev.author !== m.author ||
+        // The thinking line carries no name head, so whatever follows it starts a new run (ui-design-language 一.4).
+        const firstOfRun = !prev || newDay || prev.author !== m.author || prev.kind === 'progress' ||
           (!group && (m.kind === 'dispatch' || prev.kind === 'event' || m.at - prev.at > 10 * 60_000))
         return (
           <li
@@ -438,6 +439,7 @@ function MessageRow({
   }
   const dispatch = group && (m.kind === 'dispatch' || m.kind === 'dispatch_batch') && m.author === 'pm'
   const name = m.author === 'system' ? '系统' : m.author === 'inbox' ? t('role.inbox') : bot?.name ?? (m.author === 'pm' ? 'PM Bot' : m.author.replace(/^bot:/, ''))
+  if (m.kind === 'progress') return <ThinkingSteps m={m} name={name} avatar={bot ? <MemberAvatar bot={bot} size={24} /> : undefined} />
   return (
     <div className="flex gap-2.5">
       <div className="w-8 shrink-0">{showHead && <AuthorAvatar author={m.author} bot={bot} size={group ? 30 : 32} />}</div>
@@ -451,7 +453,6 @@ function MessageRow({
             <TimeAgo at={m.at} />
           </div>
         )}
-        {m.kind === 'progress' && <ThinkingSteps m={m} />}
         {m.kind === 'text' && <TextBubble m={m} task={task} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />}
         {m.kind === 'dispatch_batch' && <DispatchBatch items={m.items} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />}
         {m.kind === 'dispatch' && <DispatchCard m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />}
@@ -803,18 +804,16 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
   const choose = (optionId: string) => {
     if (!chosen && !decide.isPending) decide.mutate({ decisionId: m.decisionId, optionId, label: m.options.find(o => o.id === optionId)?.label })
   }
-  return (
-    <ChatCard busy={decide.isPending}>
+  const [expanded, setExpanded] = useState(false)
+  const choice = m.options.find(o => o.id === chosen)
+  const details = (!chosen || expanded) && (
+    <>
       <ChatCardText>
         <ChatCardMeta>
           {m.taskId && <TaskRef id={m.taskId} onClick={onTaskClick} />}
           {m.resolved ? (
             <Pill tone="success">{t('chat.resolved')}</Pill>
-          ) : chosen ? (
-            <Pill tone="success">
-              {t('chat.chosen')}
-            </Pill>
-          ) : (
+          ) : !chosen && (
             <Pill tone="warning" icon={CircleHelp}>
               {t('chat.decisionPending')}
             </Pill>
@@ -836,8 +835,10 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
               className={cn(
                 cardRowClass,
                 'flex-col items-start gap-0.5 py-2.5 enabled:active:opacity-75 disabled:cursor-default',
-                chosen ? 'hover:bg-muted hover:text-muted-foreground' : '',
-                chosen && !isChosen && 'bg-transparent opacity-60 hover:bg-transparent',
+                !chosen && o.recommended && 'bg-primary/5',
+                chosen && 'hover:text-muted-foreground',
+                isChosen && 'bg-primary/10 hover:bg-primary/10',
+                chosen && !isChosen && 'bg-transparent hover:bg-transparent',
               )}
             >
               <span className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -845,7 +846,7 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
                 {o.recommended && <Pill tone="primary">{t('chat.recommended')}</Pill>}
                 {decide.isPending && attempted === o.id && !chosen && <Loader2 className="size-4 animate-spin" aria-hidden />}
                 {isChosen && (
-                  <Pill tone="success">
+                  <Pill tone="success" icon={Check}>
                     {t('chat.chosen')}
                   </Pill>
                 )}
@@ -867,6 +868,23 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
           </div>
         )}
       </ChatCardInset>}
+    </>
+  )
+  return (
+    <ChatCard busy={decide.isPending}>
+      {chosen && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(open => !open)}
+          className="flex min-h-11 w-full items-center gap-2 rounded-2xl px-4 text-start text-sm font-medium outline-none transition-colors hover:bg-accent focus-visible:inset-ring-3 focus-visible:inset-ring-ring/50 active:bg-accent"
+        >
+          <Check className="size-4 shrink-0 text-success" aria-hidden />
+          <span className="min-w-0 flex-1 truncate">{t('chat.chosen')}：{choice?.label || chosen}</span>
+          <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground', expanded && 'rotate-180')} aria-hidden />
+        </button>
+      )}
+      {details}
     </ChatCard>
   )
 }

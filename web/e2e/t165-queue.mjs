@@ -58,7 +58,9 @@ for (const width of [375, 768]) {
     await expect(page.locator('[data-lane-list=todo]')).not.toContainText('接入看板设计')
     await expect(page.getByRole('region', { name: '等待中' })).toContainText('依赖 T-161')
     await capture('board')
-    await follow(page.getByRole('link', { name: '队列', exact: true }))
+    // T-191 moved the queue entry into the top bar's 更多 menu.
+    await follow(page.getByRole('button', { name: '更多' }))
+    await follow(page.getByRole('menuitem', { name: '任务队列' }))
     const ready = page.getByRole('region', { name: '排队中' })
     await expect(ready).toContainText('队列第 2 位 · 高优先级 · T-125 第 2 步')
     await expect(ready.getByRole('link')).toHaveCount(2)

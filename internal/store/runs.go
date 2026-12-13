@@ -923,6 +923,11 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				tx.Exec("UPDATE runs SET bot_id=?, engine=? WHERE id=?", b.id, b.engine, c.runID)
 			}
 			if agentRun(c.kind) && !taskPinned(tx, c.taskID) && !c.repair {
+				// A started task waits for its own bot's quota; another bot of the pool does not take it (T-158).
+				// One not started is handed over by quotaTriage, which says so in the group.
+				if _, held := botQuotaHold(tx, c.projectID, c.botID, c.kind, c.engineMode == "api"); held {
+					continue
+				}
 				// Pool task: the bot that can run it here now (see pickPoolBot).
 				b, ok := pickPoolBot(tx, spaceID, c.projectID, c.kind, c.size, c.botID, c.engineMode == "api")
 				if !ok {
@@ -1635,6 +1640,10 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			if err := record.save(tx); err != nil {
 				return err
 			}
+			// The bot's other waiting tasks that have not started go to another bot now (T-158).
+			if err := s.quotaTriage(tx, now); err != nil {
+				return err
+			}
 			if kind == "resolve" {
 				// The engine is out, not the task: the task's own bot takes the conflict. Not resumed by the
 				// sweep when the quota comes back: the dev run carries on.
@@ -1655,13 +1664,28 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				}
 				return notice.post(tx, now, t.ProjectID, f.by)
 			}
-			if agent && !t.BotPinned && !f.repairing() {
+			started, _ := taskStarted(tx, taskID)
+			if agent && !started && t.Kind != "parent" {
+				// Not started (T-158): another bot that takes its size and can run now takes it, pinned or not,
+				// without waiting for the quota. The run keeps why (quotaHandOver).
+				if hold, held := botQuotaHold(tx, t.ProjectID, botID, kind, t.EngineMode == "api"); held {
+					if to, ok := pickStandIn(tx, t.ProjectID, kind, t.Size, botID, t.EngineMode == "api"); ok {
+						return s.quotaHandOver(tx, now, t.ProjectID, taskID, kind, runID, botID, hold, to)
+					}
+				}
+			}
+			if agent && !started && t.Kind != "parent" && !t.BotPinned && !f.repairing() {
+				// No stand-in for the size: PM self-healing may still find a bot on another engine (T-155).
 				handled, err := s.takeOverQuota(tx, now, taskID, runID, kind, botID, reason)
 				if err != nil || handled {
 					return err
 				}
 			}
-
+			if started {
+				// Started: the task stays with this bot, its session and work directory; it carries on here
+				// once the quota is back.
+				reason = engine + " " + s.limitHint(record.reason(), record.RetryAt, r.ResetAt > now) + "，已开工，额度恢复后由 " + firstNonEmpty(botName, "原 bot") + " 接着做"
+			}
 			tx.Exec("UPDATE tasks SET state='parked', parked_reason=?, updated=? WHERE id=?", reason, now, taskID)
 			tx.Exec("UPDATE bots SET status='stuck', activity=? WHERE id=?", engine+" 受限，等待重试", botID)
 			return notice.post(tx, now, t.ProjectID, f.by)
@@ -2229,6 +2253,10 @@ func (s *Store) sweep() (err error) {
 		}
 		// Waiting on the person too long: the project's setting decides (wait / do the recommended thing / cancel).
 		if err := s.approvalTimeouts(tx, now); err != nil {
+			return err
+		}
+		// Bots out of quota: tasks they have not started go to another bot (T-158).
+		if err := s.quotaTriage(tx, now); err != nil {
 			return err
 		}
 		if err := resumeQuota(tx, now, "", ""); err != nil {
