@@ -287,35 +287,67 @@ func (s *Store) fillWaiting(projectID string, tasks []model.Task) {
 
 // requeueOrphans queues a run for ready tasks that have none (a lost update, an old bug): without it
 // they would never be picked up.
-func requeueOrphans(tx *sql.Tx, now int64) error {
-	rows, err := tx.Query(`SELECT t.id, t.kind, t.bot_id, t.project_id FROM tasks t WHERE t.state='ready' AND t.kind IN ('dev','design','knowledge','investigate')
+func (s *Store) requeueOrphans(tx *sql.Tx, now int64) error {
+	rows, err := tx.Query(`SELECT t.id, t.kind, t.bot_id FROM tasks t WHERE t.state='ready' AND t.kind IN ('dev','design','knowledge','investigate')
 		AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.task_id=t.id AND r.state IN ('queued','running'))`)
 	if err != nil {
 		return err
 	}
-	type orphan struct{ id, kind, bot, project string }
+	type orphan struct{ id, kind, bot string }
 	var list []orphan
 	for rows.Next() {
 		var o orphan
-		rows.Scan(&o.id, &o.kind, &o.bot, &o.project)
+		if err := rows.Scan(&o.id, &o.kind, &o.bot); err != nil {
+			rows.Close()
+			return err
+		}
 		list = append(list, o)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
 	for _, o := range list {
-		if err := queueRun(tx, now, o.id, o.kind, o.bot, 1); err != nil {
-			return err
-		}
-		if err := say(tx, now, o.project, "pm", chatLine{Text: o.id + " 在等开始却没有排着的运行，我给它补排上了", TaskID: o.id}); err != nil {
+		if err := s.heal(tx, now, o.id, "任务已就绪，但没有排队或运行中的记录", func(f *flowTx, d diagnosis) error {
+			bot := o.bot
+			if agentRun(o.kind) && !f.t.BotPinned && !d.blocked {
+				choice, err := f.availableBot(o.kind, bot)
+				if err != nil {
+					return err
+				}
+				if choice != "" {
+					bot = choice
+				}
+			}
+			if err := queueRun(tx, now, o.id, o.kind, bot, 1); err != nil {
+				return err
+			}
+			var run string
+			if err := tx.QueryRow("SELECT id FROM runs WHERE task_id=? AND state='queued'", o.id).Scan(&run); err != nil {
+				return err
+			}
+			if bot != o.bot {
+				if err := f.assignQueued(run, bot); err != nil {
+					return err
+				}
+			}
+			text := "我已按原顺序给 " + o.id + " 补排了运行"
+			if bot != "" {
+				text += "，交给 " + at(tx, bot, "原 bot") + " 接续"
+			}
+			return f.healed(d, run, text, bot)
+		}); err != nil {
 			return err
 		}
 	}
+
 	return nil
 }
 
 // slotRuns lists what is running on a space: one entry per occupied slot.
 func (s *Store) slotRuns(spaceID string) ([]model.SlotRun, error) {
 	rows, err := s.db.Query(`SELECT r.id, r.task_id, t.project_id, t.title, r.kind, r.started, r.heartbeat, COALESCE(b.name,'') FROM runs r
-		JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id WHERE r.space_id=? AND r.state='running' ORDER BY r.started`, spaceID)
+		JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id AND b.enabled AND NOT b.deleted WHERE r.space_id=? AND r.state='running' ORDER BY r.started`, spaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -347,10 +379,10 @@ type queuedRun struct {
 }
 
 func queuedRuns(tx *sql.Tx, projectID string) ([]queuedRun, error) {
-	rows, err := tx.Query(`SELECT r.task_id, r.kind, t.deps, t.areas, t.changed_files, t.size, COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), r.bot_id, t.bot_pinned,
+	rows, err := tx.Query(`SELECT r.task_id, r.kind, t.deps, t.areas, t.changed_files, t.size, COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), r.bot_id, (t.bot_pinned OR r.repair),
 			t.priority, t.parent_id, t.queue_manual, CASE WHEN t.parent_id<>'' THEN
 			(SELECT COUNT(*) FROM tasks sibling WHERE sibling.parent_id=t.parent_id AND sibling.rowid<=t.rowid) ELSE 0 END, t.engine_mode='api'
-		FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id
+		FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id AND b.enabled AND NOT b.deleted
 		WHERE r.state='queued' AND r.cancel=0 AND (`+runnableTaskState+`) AND t.project_id=?
 			AND NOT EXISTS (SELECT 1 FROM runs r2 WHERE r2.task_id=r.task_id AND r2.state='running')
 		ORDER BY `+dispatchOrder, projectID)
