@@ -71,3 +71,23 @@ export function useDraft(id: string) {
   const text = useUi((state) => state.drafts[id] ?? '')
   return [text, (value: string) => useUi.getState().setDraft(id, value)] as const
 }
+
+// The project group remembers which view (群聊 / 任务看板 / 项目知识) was open last, per project.
+export type GroupView = 'chat' | 'board' | 'knowledge'
+
+export function lastGroupView(projectId: string): GroupView {
+  try {
+    const v = localStorage.getItem('group-view:' + projectId)
+    return v === 'board' || v === 'knowledge' ? v : 'chat'
+  } catch {
+    return 'chat'
+  }
+}
+
+export function rememberGroupView(projectId: string, view: GroupView) {
+  try {
+    localStorage.setItem('group-view:' + projectId, view)
+  } catch {
+    /* storage can be unavailable; the view just isn't remembered */
+  }
+}

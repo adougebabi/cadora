@@ -1,6 +1,6 @@
 import { NavigationMenu } from '@/components/layout/menu'
 import { InlineMarkdown } from '@/components/chat/markdown'
-import { ResetButton } from '@/components/engine-limit'
+import { QuotaActions } from '@/components/engine-limit'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from '@tanstack/react-router'
@@ -25,7 +25,7 @@ import { useBots, useProject, useCancelRun, usePrototypeInfo, useRunLog, useRuns
 import { parentSummary, queueLabel, queueReason, isBlockedSubtask, blockedReason, subtasksByParent } from '@/lib/queue'
 import { getTaskPushInfo } from '@/lib/push-status'
 import { api, isMock } from '@/lib/backend'
-import type { Bot as TaskBot, CheckResult, Run, Task } from '@/lib/types'
+import type { Bot as TaskBot, CheckResult, Run, StepSkip, Task } from '@/lib/types'
 import { checkTone, type Tone } from '@/lib/status'
 
 const runTone: Record<Run['state'], Tone> = { queued: 'neutral', running: 'info', succeeded: 'success', failed: 'destructive', lost: 'warning', suspended: 'warning', canceled: 'neutral' }
@@ -60,15 +60,18 @@ function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; latest?: 
   const desktop = useIsDesktop()
   const more = <Button type="button" variant="outline" size="icon-touch" aria-label="更多操作"><MoreHorizontal /></Button>
   const trace = task.execution?.trace
-  const log = useRunLog(dialog === 'trace' && !trace && latest ? latest.id : null)
+  const log = useRunLog(dialog === 'trace' && !trace && latest ? latest.id : null, latest?.state === 'running' || latest?.state === 'queued')
   const paused = task.state === 'paused'
   const pausable = ['ready', 'designing', 'developing', 'verifying', 'parked', 'awaiting_approval', 'awaiting_merge'].includes(task.state)
   const assignable = ['dev', 'design'].includes(task.kind) && !['done', 'canceled'].includes(task.state)
-  const items = paused ? (['cancel'] as const) : (['retry', 'skip', 'cancel'] as const)
+  const items: ('retry' | 'skip' | 'cancel')[] = []
+  if (!paused) items.push('retry')
+  if (task.canSkip) items.push('skip')
+  items.push('cancel')
   const action = (name: typeof items[number] | 'pause' | 'resume') =>
     act.mutate({ taskId: task.id, action: name }, {
-      onSuccess: () => toast(t('toast.done')),
-      onError: (e) => toast.error(e.message),
+      onSuccess: () => { if (name !== 'skip') toast(t('toast.done')) },
+      onError: (e) => { if (name !== 'skip') toast.error(e.message) },
     })
   return (
     <header className="max-[769px]:sticky top-0 z-20 flex flex-wrap items-center justify-between gap-x-3 max-lg:gap-y-2 border-b bg-card px-3 pb-2 @2xl:py-2 @2xl:px-5 @5xl:px-6">
@@ -180,6 +183,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   const act = useTaskAction()
   const project = useProject(pid)
   const history = [...(runs.data ?? [])].sort((a, b) => a.startedAt - b.startedAt)
+  const lastSkip = task.stepSkips?.at(-1)
   const latest = history.find(r => r.state === 'running') ?? history.at(-1)
   const executorId = latest?.state === 'running' ? latest.botId || task.botId : task.botId || latest?.botId
   const bot = bots.data?.find(b => b.id === executorId)
@@ -247,13 +251,14 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
           {task.reworkCount > 0 && <Pill tone="warning">{t('task.rework', { count: task.reworkCount })}</Pill>}
         </div>
         <TaskLabels key={task.id} taskId={task.id} projectId={pid} labels={task.labels} />
+        {lastSkip && <SkipRecord record={lastSkip} />}
         {task.parkedReason && (
           <p className="flex items-start gap-1.5 rounded-lg bg-warning/10 p-3 text-[13px] text-warning">
             <CircleAlert className="mt-0.5 size-4 shrink-0" />
             <span className="min-w-0 [overflow-wrap:anywhere]">{task.parkedReason}</span>
           </p>
         )}
-        {queued.quotaTarget && <ResetButton {...queued.quotaTarget} />}
+        <QuotaActions task={queued} />
         {reason && (
           <div role="status" className="flex items-start gap-2 rounded-lg border bg-muted px-3 py-2.5 text-[13px] leading-relaxed">
             <Clock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
@@ -280,7 +285,8 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
           <DetailCard title="运行记录 & 执行日志" english="Execution Trace" action={
             latest && <Pill tone={runTone[latest.state]} dot>{latest.state === 'running' ? '正在执行' : t(`run.${latest.state}`)}</Pill>
           }>
-            <QueryView query={runs} loading={<Skeleton className="h-20 w-full rounded-xl" />} empty={<p className="text-muted-foreground">暂无运行记录，任务启动后将在这里显示日志</p>}>
+            {task.stepSkips?.slice().reverse().map((record, i) => <SkipRecord key={i} record={record} />)}
+            <QueryView query={runs} loading={<Skeleton className="h-20 w-full rounded-xl" />} empty={lastSkip ? <></> : <p className="text-muted-foreground">暂无运行记录，任务启动后将在这里显示日志</p>}>
               {() => (
                 <ol className="max-lg:space-y-2">
                   {history.map(r => <RunRow key={r.id} run={r} spaceName={spaces.data?.find(s => s.id === r.spaceId)?.name} />)}
@@ -592,12 +598,23 @@ function WaitingText({ text, pid }: { text: string; pid: string }) {
   )
 }
 
+function SkipRecord({ record }: { record: StepSkip }) {
+  const date = new Date(record.at)
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2 text-[13px] [overflow-wrap:anywhere]">
+      <span>已跳过{record.step}，{record.next}</span>
+      <span className="text-muted-foreground">{record.by} · {record.source}</span>
+      <time className="tabular-nums text-muted-foreground" dateTime={date.toISOString()}>{date.toLocaleString('zh-CN')}</time>
+    </p>
+  )
+}
+
 function RunRow({ run: r, spaceName }: { run: Run; spaceName?: string }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
-  const log = useRunLog(open ? r.id : null)
-  const cancel = useCancelRun()
   const live = r.state === 'running' || r.state === 'queued'
+  const log = useRunLog(open ? r.id : null, live)
+  const cancel = useCancelRun()
   return (
     <li className="relative after:pointer-events-none after:absolute after:top-7 after:-bottom-3 after:left-2 after:w-px after:bg-border last:after:hidden">
       <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full gap-3 rounded-md px-1 py-2.5 text-left hover:bg-accent focus-visible:ring-2 active:bg-accent">

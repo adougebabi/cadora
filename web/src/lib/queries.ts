@@ -1,6 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo } from 'react'
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { api, isMock } from './backend'
+import { toast } from 'sonner'
 import { ApiError } from './http'
 import { OverviewContext, OVERVIEW_KEY, overviewKey, useOverviewSegment, type OverviewSnapshot } from './overview'
 import { applyMoveToTasks, projectActivity, mergeQueuePositions } from './queue'
@@ -15,8 +16,9 @@ import {
 } from './sidebar-cache'
 import { actionLines, assignmentLine, withActionEcho } from '@/store/action-echo'
 import { EMPTY_OUTBOX, mergeMessages, retryOptimistic, sendOptimistic, useOutbox } from '@/store/outbox'
-import type { Bot, ChatImage, CustomEngine, Me, Message, NewProject, Project, ProjectSettings, ProviderInput, QuotaWindowKey, Role, Task } from './types'
+import type { Bot, ChatImage, Conversation, CustomEngine, EngineApiInput, Me, Message, NewProject, Project, ProjectSettings, ProviderInput, QuotaWindowKey, Role, StepSkip, Task } from './types'
 import { useLive } from './live'
+import { noteReason } from './request'
 
 function getSidebarScope(qc: QueryClient): SidebarCacheScope | null {
   const me = qc.getQueryData<Me>(['me'])
@@ -26,9 +28,14 @@ function getSidebarScope(qc: QueryClient): SidebarCacheScope | null {
 
 export const useProjects = (enabled = true) => useQuery({ queryKey: ['projects'], queryFn: api.projects, enabled })
 export const useProject = (id: string) => useQuery({ queryKey: ['project', id], queryFn: () => api.project(id) })
-/** A project's bots, deleted ones included (marked), for showing who did past work. */
-export const useBots = (projectId: string, pollMs?: number) =>
-  useQuery({ queryKey: ['bots', projectId], queryFn: () => api.bots(projectId), refetchInterval: pollMs ?? false })
+/**
+ * A project's bots, deleted ones included (marked), for showing who did past work. `pollMs` only applies while change
+ * notifications are not arriving: when they are, a bot's status change comes as a `bots` notification.
+ */
+export function useBots(projectId: string, pollMs?: number) {
+  const live = useLive((s) => s.live)
+  return useQuery({ queryKey: ['bots', projectId], queryFn: () => api.bots(projectId), refetchInterval: !live && pollMs ? pollMs : false })
+}
 const onTeam = (list: Bot[]) => list.filter((b) => !b.deleted)
 /** A project's team: the bots that are not deleted. */
 export const useTeam = (projectId: string) => useQuery({ queryKey: ['bots', projectId], queryFn: () => api.bots(projectId), select: onTeam })
@@ -200,8 +207,10 @@ export function useConversations() {
     initialDataUpdatedAt: 0,
   })
 }
-/** How often a chat refetches while change notifications are not arriving, or while PM is still answering. */
+/** How often a chat refetches while change notifications are not arriving. */
 const CHAT_POLL_MS = 3_000
+/** While PM is answering and notifications do arrive, each step comes as a notification; this is only a safety net. */
+const CHAT_REPLY_SAFETY_MS = 15_000
 /** PM gives up on a turn after 3 minutes; past this an unfinished progress line is not worth polling for. */
 const PM_TURN_MS = 4 * 60_000
 
@@ -223,9 +232,9 @@ export function useMessages(conversationId: string, enabled = true) {
     queryKey: ['messages', conversationId],
     queryFn: () => api.messages(conversationId),
     enabled,
-    // Normally server-sent events refresh the chat. Poll as well when they are not arriving, and while a
-    // reply is on its way, so PM's thinking and answer show up without reloading the page.
-    refetchInterval: (q) => (!live || awaitingReply(q.state.data) ? CHAT_POLL_MS : false),
+    // Normally server-sent events refresh the chat. Poll when they are not arriving, and slowly while a reply
+    // is on its way, so PM's thinking and answer show up without reloading even if a notification is lost.
+    refetchInterval: (q) => (!live ? CHAT_POLL_MS : awaitingReply(q.state.data) ? CHAT_REPLY_SAFETY_MS : false),
     refetchIntervalInBackground: false,
   })
   const outbox = useOutbox((s) => s.byConv[conversationId] ?? EMPTY_OUTBOX)
@@ -283,6 +292,14 @@ export function useDeleteEngine() {
   const done = useInvalidateAll()
   return useMutation({ mutationFn: (key: string) => api.deleteEngine(key), onSuccess: done })
 }
+export function useSaveEngineApi() {
+  const done = useInvalidateAll()
+  return useMutation({ mutationFn: (v: { key: string; input: EngineApiInput }) => api.saveEngineApi(v.key, v.input), onSuccess: done })
+}
+export function useSetTaskEngineMode() {
+  const done = useInvalidateAll()
+  return useMutation({ mutationFn: (v: { taskId: string; mode: 'api' | 'cli' }) => api.setTaskEngineMode(v.taskId, v.mode), onSuccess: done })
+}
 export function useResetQuota() {
   const done = useInvalidateAll()
   return useMutation({
@@ -325,7 +342,19 @@ export function useLogin() {
   return useMutation({ mutationFn: (v: { user: string; password: string }) => api.login(v.user, v.password), onSuccess: () => qc.invalidateQueries() })
 }
 
-export const useRunLog = (runId: string | null) => useQuery({ queryKey: ['runLog', runId], queryFn: () => api.runLog(runId!), enabled: !!runId })
+/**
+ * One run's log, fetched only when its row is opened (C6). A finished run's log never changes, so it stays cached:
+ * reopening the row, or a refresh after a change notification, does not fetch it again. A running one is reread
+ * when reopened after a few seconds.
+ */
+export const useRunLog = (runId: string | null, running = false) =>
+  useQuery({
+    queryKey: ['runLog', runId],
+    queryFn: () => api.runLog(runId!),
+    enabled: !!runId,
+    staleTime: running ? 5_000 : Infinity,
+    gcTime: 30 * 60_000,
+  })
 
 export function useCreateInvite() {
   return useMutation({ mutationFn: () => api.createInvite() })
@@ -341,77 +370,152 @@ export function useCancelRun() {
   return useMutation({ mutationFn: (runId: string) => api.cancelRun(runId), onSuccess: done })
 }
 
+/**
+ * Marks a conversation read. The unread count is cleared in place; the list itself is refetched only when change
+ * notifications are down, since the server announces the read as a `messages` change (T-90: no extra /conversations).
+ */
 export function useMarkRead() {
   const qc = useQueryClient()
-  return useMutation({ mutationFn: (id: string) => api.markRead(id), onSuccess: () => qc.invalidateQueries({ queryKey: ['conversations'] }) })
+  return useMutation({
+    mutationFn: (id: string) => api.markRead(id),
+    onSuccess: (_r, id) => {
+      qc.setQueryData<Conversation[]>(['conversations'], (old) => old?.map((c) => (c.id === id && c.unread ? { ...c, unread: 0 } : c)))
+      if (!useLive.getState().live) return qc.invalidateQueries({ queryKey: ['conversations'] })
+    },
+  })
 }
 
 const topicKeys: Record<string, readonly (readonly string[])[]> = {
   messages: [['messages'], ['conversations']],
-  tasks: [['tasks'], ['task'], ['taskLabelChoices'], ['runs'], ['verification'], ['prototypeInfo']],
+  tasks: [['tasks'], ['task'], ['taskLabelChoices'], ['runs'], ['verification'], ['prototypeInfo'], [OVERVIEW_KEY]],
   bots: [['bots']],
-  projects: [['projects'], ['project'], ['spend'], ['knowledge'], ['checks'], ['docs']],
-  inbox: [['inbox'], ['conversations']],
-  spaces: [['spaces']],
+  projects: [['projects'], ['project'], ['spend'], ['knowledge'], ['checks'], ['docs'], [OVERVIEW_KEY]],
+  inbox: [['inbox'], ['conversations'], [OVERVIEW_KEY]],
+  spaces: [['spaces'], [OVERVIEW_KEY]],
   engines: [['engines'], ['bots']],
+}
+
+/** Query families a set of topics touches; null means everything (a reconnect, or a topic this build does not know). */
+export function keysForTopics(topics: string[]): string[] | null {
+  if (topics.length === 0) return null
+  const ids = new Set<string>()
+  for (const topic of topics) {
+    const keys = topicKeys[topic]
+    if (!keys) return null
+    for (const k of keys) ids.add(k[0])
+  }
+  return [...ids]
 }
 
 /** Invalidates only the query families matching the SSE topics; falls back to all queries when topics are empty or unknown. */
 export function invalidateTopics(qc: QueryClient, topics: string[]): Promise<unknown> {
-  if (topics.length === 0) return qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== OVERVIEW_KEY })
-  const seen = new Set<string>()
-  const runs: Promise<unknown>[] = []
-  for (const topic of topics) {
-    const keys = topicKeys[topic]
-    if (!keys) return qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== OVERVIEW_KEY })
-    for (const queryKey of keys) {
-      const id = queryKey[0]
-      if (seen.has(id)) continue
-      seen.add(id)
-      runs.push(qc.invalidateQueries({ queryKey }))
-    }
-  }
-  return Promise.all(runs)
+  const ids = keysForTopics(topics)
+  return qc.invalidateQueries(
+    { predicate: (q) => !CACHED_FOR_GOOD.has(String(q.queryKey[0])) && (ids === null || ids.includes(String(q.queryKey[0]))) },
+    { cancelRefetch: false },
+  )
 }
+
+/** How long change notifications are gathered before one refresh (C2: 300–500ms). */
+export const EVENT_DEBOUNCE_MS = 400
+/** Run logs of finished runs never change; invalidating everything must not refetch them (C6). */
+const CACHED_FOR_GOOD = new Set(['runLog'])
 
 /**
- * Applies change notifications without letting them starve each other (T-98). A streaming reply changes many times
- * a second; invalidating on every change cancels the refetch in flight, and a slow connection would then see
- * nothing until the stream ends. Here the first change refetches at once; changes that arrive meanwhile are
- * collected and refetched once, right after the running refetch settles, so the newest state always lands.
+ * Applies change notifications (T-90). A notification only marks the affected query families stale; changes are
+ * gathered for EVENT_DEBOUNCE_MS and applied as one refresh, in which each query is fetched at most once and only
+ * if something on screen uses it (inactive queries are just marked stale and load when next shown).
+ *
+ * A query already being fetched is not cancelled and refetched (that is how /conversations overlapped). If that
+ * fetch started after the first change of the batch arrived it already carries the change; otherwise the query is
+ * refreshed once more right after it lands, so the newest state still shows (T-98). While the tab is hidden nothing
+ * is fetched; the gathered changes are applied once when it is shown again.
  */
 export function createTopicInvalidator(qc: QueryClient) {
-  let running = false
-  let startedAt = 0
-  let queued: Set<string> | null = null
-  let queuedAll = false
-  const run = (topics: string[]) => {
-    running = true
-    startedAt = Date.now()
-    void invalidateTopics(qc, topics)
-      .catch(() => {})
-      .finally(() => {
-        running = false
-        if (!queued) return
-        const next = queuedAll ? [] : [...queued]
-        queued = null
-        queuedAll = false
-        run(next)
-      })
+  const cache = qc.getQueryCache()
+  const fetchStartedAt = new Map<string, number>()
+  const unsubscribe = cache.subscribe((e) => {
+    if (e.type === 'updated' && e.action.type === 'fetch') fetchStartedAt.set(e.query.queryHash, Date.now())
+    else if (e.type === 'removed') fetchStartedAt.delete(e.query.queryHash)
+  })
+  let topics = new Set<string>()
+  let all = false
+  let batchAt = 0
+  /** Queries a batch touched while they were mid-fetch with older data: refresh them once they land. */
+  const deferred = new Map<string, number>()
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  const schedule = (ms = EVENT_DEBOUNCE_MS) => {
+    if (timer || document.hidden) return
+    timer = setTimeout(flush, ms)
   }
-  return (topics: string[]) => {
-    // A refetch stuck for long (stalled connection) should not hold changes back: start over.
-    if (!running || Date.now() - startedAt > 8_000) return run(topics)
-    queued ??= new Set()
-    if (topics.length === 0) queuedAll = true
-    topics.forEach((t) => queued!.add(t))
+
+  const flush = () => {
+    timer = undefined
+    if (document.hidden) return
+    const ids = all ? null : keysForTopics([...topics])
+    const since = batchAt
+    const label = all ? 'event:all' : `event:${[...topics].join(',')}`
+    const hadBatch = all || topics.size > 0
+    topics = new Set()
+    all = false
+    batchAt = 0
+    const refresh = new Set<string>()
+    const consider = (q: ReturnType<typeof cache.getAll>[number], changedAt: number) => {
+      if (CACHED_FOR_GOOD.has(String(q.queryKey[0]))) return
+      const started = fetchStartedAt.get(q.queryHash) ?? 0
+      // Fetched (or being fetched) after the change arrived: it already has it.
+      if (started >= changedAt) return deferred.delete(q.queryHash)
+      if (q.state.fetchStatus === 'fetching') {
+        const prev = deferred.get(q.queryHash)
+        deferred.set(q.queryHash, prev === undefined ? changedAt : Math.min(prev, changedAt))
+        return
+      }
+      deferred.delete(q.queryHash)
+      refresh.add(q.queryHash)
+    }
+    if (hadBatch) {
+      for (const q of cache.getAll()) if (ids === null || ids.includes(String(q.queryKey[0]))) consider(q, since)
+    }
+    for (const [hash, changedAt] of [...deferred]) {
+      const q = cache.get(hash)
+      if (!q) deferred.delete(hash)
+      else consider(q, changedAt)
+    }
+    if (refresh.size > 0) {
+      noteReason(label)
+      void qc.invalidateQueries({ predicate: (q) => refresh.has(q.queryHash) }, { cancelRefetch: false }).catch(() => {})
+    }
+    // Still waiting on fetches that started before the change: look again shortly.
+    if (deferred.size > 0) schedule(EVENT_DEBOUNCE_MS)
   }
+
+  const onVisible = () => {
+    if (!document.hidden && (all || topics.size > 0 || deferred.size > 0)) schedule(0)
+  }
+  document.addEventListener('visibilitychange', onVisible)
+
+  const apply = (changed: string[]) => {
+    if (!batchAt) batchAt = Date.now()
+    if (changed.length === 0) all = true
+    changed.forEach((t) => topics.add(t))
+    schedule()
+  }
+  apply.dispose = () => {
+    clearTimeout(timer)
+    unsubscribe()
+    document.removeEventListener('visibilitychange', onVisible)
+  }
+  return apply
 }
 
-/** Any write invalidates everything: cheap with mock data, and the real server will push precise invalidations over SSE. */
+/** After a write, refetch what is on screen; run logs of finished runs stay cached (C6). */
 function useInvalidateAll() {
   const qc = useQueryClient()
-  return () => qc.invalidateQueries()
+  return () => {
+    noteReason('mutation')
+    return qc.invalidateQueries({ predicate: (q) => !CACHED_FOR_GOOD.has(String(q.queryKey[0])) })
+  }
 }
 
 function formatSendError(err: unknown): string | undefined {
@@ -465,6 +569,22 @@ export function useRetrySend() {
   )
 }
 
+function showSkip(record?: StepSkip) {
+  if (record) toast.success(`已跳过${record.step}，${record.next}`)
+  else toast.error('没有收到跳过记录，请刷新任务详情确认进度')
+}
+
+export function skipError(error: Error) {
+  if (error instanceof ApiError) {
+    if (error.code === 'SKIP') return error.message
+    if (error.status === 401) return '登录已过期，请重新登录后再试'
+    if (error.status === 403) return '无法确认操作权限，请刷新页面或重新登录再试'
+    if (error.status >= 500) return '服务暂时不可用，请稍后刷新任务详情再试'
+    return '任务或决策已变化，请刷新后查看当前步骤'
+  }
+  return '未收到操作结果，请检查网络并刷新任务详情后再试'
+}
+
 export function useTaskAction(projectId?: string) {
   const qc = useQueryClient()
   const project = useContext(OverviewContext)?.projectId
@@ -474,7 +594,13 @@ export function useTaskAction(projectId?: string) {
         projectId: projectId ?? qc.getQueryData<Task>(['task', taskId])?.projectId ?? project,
         taskId, line: actionLines[action],
       }, () => api.act(taskId, action)),
-    onSuccess: useInvalidateAll(),
+    onSuccess: (task, { action }) => {
+      if (action === 'skip') showSkip(task?.stepSkips?.at(-1))
+    },
+    onError: (error, { action }) => {
+      if (action === 'skip') toast.error(skipError(error))
+    },
+    onSettled: useInvalidateAll(),
   })
 }
 
@@ -494,8 +620,14 @@ export function useDecide(projectId?: string, taskId?: string) {
   return useMutation({
     mutationFn: ({ decisionId, optionId, label }: { decisionId: string; optionId: string; label?: string }) =>
       withActionEcho(qc, {
-        projectId, decisionId, taskId: taskId ?? '', line: taskId && label ? `就「${label}」吧` : undefined,
+        projectId, decisionId, taskId: taskId ?? '', line: taskId && label && optionId !== 'skip' ? `就「${label}」吧` : undefined,
       }, () => api.decide(decisionId, optionId)),
+    onSuccess: (result, { optionId }) => {
+      if (optionId === 'skip') showSkip(result?.stepSkip)
+    },
+    onError: (error, { optionId }) => {
+      if (optionId === 'skip') toast.error(skipError(error))
+    },
     onSettled: useInvalidateAll(),
   })
 }

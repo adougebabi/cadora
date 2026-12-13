@@ -1,6 +1,7 @@
 package store
 
 import (
+	"fmt"
 	"sort"
 	"strconv"
 	"time"
@@ -14,6 +15,7 @@ type ProjectStatus struct {
 	WaitingOnPerson StatusPile      `json:"waitingOnPerson"`
 	TaskCounts      map[string]int  `json:"taskCounts"` // by state, open tasks only
 	Queued          []StatusWaiting `json:"queued"`     // queued tasks in queue order, with why each has not started
+	QueuedRuns      int             `json:"queuedRuns"` // runs actually queued, whether or not they have a waiting text
 	RecentProblems  []StatusProblem `json:"recentProblems"`
 }
 
@@ -23,6 +25,19 @@ type StatusSpace struct {
 	Slots   int             `json:"slots"`
 	Running []StatusRunning `json:"running"`
 	Engines []string        `json:"engines"` // "Claude Code: ok", "Codex: 限流到 05:25"
+	// Dispatch is how taking work (/space/v1/next) goes for this space, apart from engine limits.
+	Dispatch StatusDispatch `json:"dispatch"`
+}
+
+// StatusDispatch tells "the space cannot take work" (the dispatch endpoint fails) apart from
+// "the engine is limited". /healthz only says the server is alive; this says whether /next works.
+type StatusDispatch struct {
+	State       string `json:"state"`       // ok, failing (DispatchFailAfter failures in a row), unknown
+	Summary     string `json:"summary"`     // one sentence for people
+	Failures    int    `json:"failures"`    // consecutive failed /next requests
+	LastError   string `json:"lastError"`   // the last /next error, "" when none since the server started
+	LastErrorAt string `json:"lastErrorAt"` // when, "未知" when none
+	LastOKAt    string `json:"lastOkAt"`    // the last normal /next answer (204 included), "未知" when none
 }
 
 type StatusRunning struct {
@@ -90,7 +105,12 @@ func (s *Store) Status(projectID string) (*ProjectStatus, error) {
 			}
 			ss.Engines = append(ss.Engines, line)
 		}
+		ss.Dispatch = dispatchStatus(s.Dispatch(sp.ID), now)
 		out.Spaces = append(out.Spaces, ss)
+	}
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM runs r JOIN tasks t ON t.id=r.task_id
+		WHERE t.project_id=? AND r.state='queued' AND r.cancel=0`, projectID).Scan(&out.QueuedRuns); err != nil {
+		return nil, err
 	}
 
 	tx, err := s.db.Begin()
@@ -155,6 +175,30 @@ func (s *Store) Status(projectID string) (*ProjectStatus, error) {
 		rows.Close()
 	}
 	return out, nil
+}
+
+func dispatchStatus(h DispatchHealth, now int64) StatusDispatch {
+	at := func(ms int64) string {
+		if ms == 0 {
+			return "未知"
+		}
+		return agoText(now - ms)
+	}
+	d := StatusDispatch{State: "ok", Failures: h.Failures, LastError: truncate(h.LastError, 300),
+		LastErrorAt: at(h.LastErrorAt), LastOKAt: at(h.LastOK)}
+	switch {
+	case h.Abnormal():
+		d.State = "failing"
+		d.Summary = fmt.Sprintf("派工异常：连续 %d 次领活失败（派工接口返回 %d），不是引擎限额，最近一次在 %s", h.Failures, h.LastStatus, d.LastErrorAt)
+	case h.LastOK == 0 && h.LastErrorAt == 0:
+		d.State = "unknown"
+		d.Summary = "服务启动后还没收到这台空间的领活请求"
+	case h.Failures > 0:
+		d.Summary = fmt.Sprintf("最近领活失败 %d 次（%s），还在重试", h.Failures, d.LastErrorAt)
+	default:
+		d.Summary = "领活正常，最近一次 " + d.LastOKAt
+	}
+	return d
 }
 
 func agoText(ms int64) string {

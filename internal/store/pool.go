@@ -41,7 +41,7 @@ func takesLevel(levels []string, size string) bool {
 
 // pickPoolBot returns the bot that should run this task's next run on spaceID, ok=false when no bot of
 // the pool can run it there now.
-func pickPoolBot(tx *sql.Tx, spaceID, projectID, kind, size, previous string) (poolBot, bool) {
+func pickPoolBot(tx *sql.Tx, spaceID, projectID, kind, size, previous string, apiTask bool) (poolBot, bool) {
 	rows, err := tx.Query(`SELECT id, name, engine, engine_key, fallback_engine, model, levels, status FROM bots
 		WHERE project_id=? AND role=? AND enabled=1 AND deleted=0 ORDER BY position, id`, projectID, runRole(kind))
 	if err != nil {
@@ -84,8 +84,8 @@ func pickPoolBot(tx *sql.Tx, spaceID, projectID, kind, size, previous string) (p
 			if !takesLevel(r.levels, size) {
 				continue
 			}
-			primary := engineUsable(tx, spaceID, r.b.engineKey)
-			if (primary && engineUtilization(tx, spaceID, r.b.engineKey) < NearlyOutOfQuota) || engineUsable(tx, spaceID, r.b.fallback) {
+			primary := engineUsableFor(tx, spaceID, r.b.engineKey, apiTask)
+			if (primary && (runsAPI(tx, r.b.engineKey, apiTask) || engineUtilization(tx, spaceID, r.b.engineKey) < NearlyOutOfQuota)) || engineUsableFor(tx, spaceID, r.b.fallback, apiTask) {
 				return r.b, true
 			}
 			if primary && reserve.id == "" {
@@ -159,28 +159,45 @@ func hasResolveBot(tx *sql.Tx, projectID string) bool {
 	return false
 }
 
-// poolSummary explains, for people, which bots could take the task (used when nothing can).
-func poolSummary(tx *sql.Tx, projectID, kind, size string) (string, []string) {
-	rows, err := tx.Query("SELECT name, levels,engine_key,fallback_engine FROM bots WHERE project_id=? AND role=? AND enabled=1 AND deleted=0 ORDER BY position", projectID, runRole(kind))
+// poolCoverage separates automatic matches from enabled same-role bots that
+// PM can explicitly pin via ReassignTask. No engine or slot check is implied.
+type poolCoverage struct {
+	names, keys, manual []string
+}
+
+func inspectPool(tx *sql.Tx, projectID, kind, size string) (poolCoverage, error) {
+	var c poolCoverage
+	rows, err := tx.Query("SELECT name, levels,engine_key,fallback_engine FROM bots WHERE project_id=? AND role=? AND enabled=1 AND deleted=0 ORDER BY position,id", projectID, runRole(kind))
 	if err != nil {
-		return "", nil
+		return c, err
 	}
 	defer rows.Close()
-	var names, keys []string
 	for rows.Next() {
 		var name, levels, key, fallback string
 		var lv []string
-		rows.Scan(&name, &levels, &key, &fallback)
+		if err := rows.Scan(&name, &levels, &key, &fallback); err != nil {
+			return c, err
+		}
 		decodeJSON(levels, &lv)
 		if takesLevel(lv, size) {
-			names = append(names, name)
-			keys = append(keys, key, fallback)
+			c.names = append(c.names, name)
+			c.keys = append(c.keys, key, fallback)
+		} else {
+			c.manual = append(c.manual, name)
 		}
 	}
-	if len(names) == 0 {
+	return c, rows.Err()
+}
+
+func poolSummary(tx *sql.Tx, projectID, kind, size string) (string, []string) {
+	c, err := inspectPool(tx, projectID, kind, size)
+	if err != nil {
+		return "", nil
+	}
+	if len(c.names) == 0 {
 		return "没有接这个难度的 bot（在 bot 详情里设置它接哪些难度）", nil
 	}
-	return "能接它的 " + strings.Join(names, "、") + " 现在都用不了（没有可用引擎）", keys
+	return "能接它的 " + strings.Join(c.names, "、") + " 现在都用不了（没有可用引擎）", c.keys
 }
 
 // ---------- reassigning ----------

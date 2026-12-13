@@ -1,6 +1,8 @@
 // Client for the control plane API (/api/v1). Same surface as the mock in src/mock/api.ts.
-import type { Bot, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderInput, ProviderSettings, ProviderTest, QueueEntry, Role, Run, Space, Spend, Task, TextMessage, Verification, KnowledgeView, Memory, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey } from './types'
+import type { Bot, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineApi, EngineApiInput, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderInput, ProviderSettings, ProviderTest, QueueEntry, Role, Run, Space, Spend, StepSkip, Task, TextMessage, Verification, KnowledgeView, Memory, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey } from './types'
 import { clearSidebarCache } from './sidebar-cache'
+import { backoffDelay, dedupe, markInFlightStale } from './request'
+import { subscribeShared } from './events'
 
 export class ApiError extends Error {
   status: number
@@ -14,7 +16,7 @@ export class ApiError extends Error {
 
 let csrf = ''
 
-async function call<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+async function send<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(`/api/v1${path}`, {
     method,
     credentials: 'same-origin',
@@ -29,6 +31,12 @@ async function call<T>(method: string, path: string, body?: unknown, signal?: Ab
     throw new ApiError(res.status, e.code ?? 'HTTP', e.message ?? res.statusText)
   }
   return data as T
+}
+
+/** Reads share one request per path while it is in flight (T-90); a finished write makes in-flight reads refetch. */
+function call<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  if (method === 'GET') return dedupe(`GET ${path}`, (shared) => send<T>(method, path, body, shared), signal)
+  return send<T>(method, path, body, signal).finally(markInFlightStale)
 }
 
 const enc = encodeURIComponent
@@ -94,8 +102,8 @@ export const httpApi = {
   },
   imageUrl: (id: string, download = false) => `/api/v1/images/${enc(id)}${download ? '?download=1' : ''}`,
   markRead: (conversationId: string) => call('POST', `/conversations/${enc(conversationId)}/read`),
-  act: (taskId: string, action: string) => call('POST', `/tasks/${enc(taskId)}/actions/${enc(action)}`),
-  decide: (decisionId: string, optionId: string) => call('POST', `/decisions/${enc(decisionId)}/choose`, { option: optionId }),
+  act: (taskId: string, action: string) => call<Task>('POST', `/tasks/${enc(taskId)}/actions/${enc(action)}`),
+  decide: (decisionId: string, optionId: string) => call<{ stepSkip?: StepSkip }>('POST', `/decisions/${enc(decisionId)}/choose`, { option: optionId }),
   resolveInbox: (id: string) => call('POST', `/inbox/${enc(id)}/dismiss`),
   saveSettings: (projectId: string, patch: Partial<ProjectSettings>) => call('PATCH', `/projects/${enc(projectId)}/settings`, patch),
   provider: () => call<ProviderSettings>('GET', '/provider'),
@@ -110,6 +118,8 @@ export const httpApi = {
   engines: () => call<EngineChoice[]>('GET', '/engines'),
   saveEngine: (v: CustomEngine) => call<CustomEngine>('PUT', `/engines/${enc(v.key)}`, v),
   deleteEngine: (key: string) => call('DELETE', `/engines/${enc(key)}`),
+  saveEngineApi: (key: string, v: EngineApiInput) => call<EngineApi>('PUT', `/engines/${enc(key)}/api`, v),
+  setTaskEngineMode: (taskId: string, mode: 'api' | 'cli') => call<void>('POST', `/tasks/${enc(taskId)}/engine-mode`, { mode }),
   deleteSpace: (id: string) => call('DELETE', `/spaces/${enc(id)}`),
   resetQuota: (id: string, engine: string, cancelId?: number) => call<void>('POST', `/spaces/${enc(id)}/quota-reset`, { engine, cancelId }),
   cleanupSpace: (id: string) => call<{ freedBytes: number | null }>('POST', `/spaces/${enc(id)}/cleanup`),
@@ -147,9 +157,10 @@ export const httpApi = {
    * the phone slept), and treats a stream with no ping for a while as dead. After every reconnect it
    * reports `[]` so everything is refetched: changes sent while it was down are not replayed.
    * `onLive` tells whether notifications are currently arriving, so pages can poll while they are not.
+   * Only one tab holds the stream; the others get its notifications over a BroadcastChannel (T-90).
    */
   subscribe(onChange: (topics: string[]) => void, onLive?: (live: boolean) => void) {
-    return liveStream('/api/v1/events', onChange, onLive)
+    return subscribeShared((change, live, opts) => liveStream('/api/v1/events', change, live, opts), onChange, onLive)
   },
 
 }
@@ -157,10 +168,11 @@ export const httpApi = {
 /** Server pings every 25s; a stream silent for longer than this is treated as dead and reopened. */
 const STREAM_STALE_MS = 60_000
 
-function liveStream(url: string, onChange: (topics: string[]) => void, onLive?: (live: boolean) => void) {
+function liveStream(url: string, onChange: (topics: string[]) => void, onLive?: (live: boolean) => void, opts?: { resyncOnFirstOpen?: boolean }) {
   let es: EventSource | null = null
   let closed = false
-  let opened = false
+  // A tab taking the stream over from another one missed what was sent in between: refetch on its first open too.
+  let opened = !!opts?.resyncOnFirstOpen
   let live = false
   let lastSeen = 0
   let failures = 0
@@ -209,7 +221,7 @@ function liveStream(url: string, onChange: (topics: string[]) => void, onLive?: 
   const reopenLater = () => {
     if (closed || retry) return
     failures++
-    retry = setTimeout(open, Math.min(30_000, 1_000 * 2 ** Math.min(failures - 1, 5)))
+    retry = setTimeout(open, backoffDelay(failures - 1))
   }
   const watchdog = setInterval(() => {
     if (!closed && Date.now() - lastSeen > STREAM_STALE_MS) {
@@ -219,9 +231,9 @@ function liveStream(url: string, onChange: (topics: string[]) => void, onLive?: 
   }, 15_000)
   const onVisible = () => {
     if (document.hidden || closed) return
-    // Back from the background: the stream may have died silently while the page was frozen.
+    // Back from the background: the stream may have died silently while the page was frozen. Reopening refetches
+    // everything once it is back; a stream that stayed open missed nothing, so nothing is refetched.
     if (!es || es.readyState !== EventSource.OPEN || Date.now() - lastSeen > STREAM_STALE_MS) open()
-    else onChange([])
   }
   const onOnline = () => !closed && open()
   document.addEventListener('visibilitychange', onVisible)

@@ -299,14 +299,47 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		}
 		return s.Store.Runs(r.PathValue("id"))
 	})
+	// PM patrol records (T-154): ?open=1 leaves out the ones that cleared up.
+	a("GET /api/v1/projects/{id}/anomalies", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		if _, err := s.Store.Project(r.PathValue("id")); err != nil {
+			return nil, err
+		}
+		list, err := s.Store.Anomalies(r.PathValue("id"), r.URL.Query().Get("open") == "1")
+		if err != nil {
+			return nil, err
+		}
+		at, trigger, err := s.Store.LastPatrol()
+		return map[string]any{"anomalies": list, "lastPatrolAt": at, "lastTrigger": trigger}, err
+	})
+	// Dispatch diagnosis and self-healing (T-171): run right here, never queued, take no slot.
+	a("GET /api/v1/projects/{id}/dispatch", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return s.Store.DiagnoseDispatch(r.PathValue("id"))
+	})
+	a("POST /api/v1/projects/{id}/dispatch/heal", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		res, err := s.Store.HealDispatch(r.PathValue("id"))
+		if err == nil && (len(res.Released) > 0 || len(res.Requeued) > 0) {
+			s.wakeSpaces()
+		}
+		return res, err
+	})
+	a("GET /api/v1/tasks/{id}/anomalies", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		if _, err := s.Store.Task(r.PathValue("id")); err != nil {
+			return nil, err
+		}
+		return s.Store.TaskAnomalies(r.PathValue("id"))
+	})
 	a("POST /api/v1/tasks/{id}/actions/{action}", func(_ http.ResponseWriter, r *http.Request, ses *store.Session) (any, error) {
-		if r.PathValue("action") == "skip_design" {
+		if r.PathValue("action") == "skip_design" || r.PathValue("action") == "skip" {
 			// Recorded with who did it (T-20): the signed-in user.
 			by := ""
 			if ses != nil {
 				by = ses.User
 			}
-			t, err := s.Store.SkipDesign(r.PathValue("id"), by)
+			skip := s.Store.SkipDesign
+			if r.PathValue("action") == "skip" {
+				skip = s.Store.SkipStep
+			}
+			t, err := skip(r.PathValue("id"), by)
 			if err == nil {
 				s.wakeSpaces()
 			}
@@ -318,14 +351,18 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		}
 		return t, err
 	})
-	a("POST /api/v1/decisions/{id}/choose", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+	a("POST /api/v1/decisions/{id}/choose", func(_ http.ResponseWriter, r *http.Request, ses *store.Session) (any, error) {
 		var in struct {
 			Option string `json:"option"`
 		}
 		if err := decode(r, &in, 4<<10); err != nil {
 			return nil, err
 		}
-		d, reply, err := s.Store.DecideWithReply(r.PathValue("id"), in.Option)
+		user := ""
+		if ses != nil {
+			user = ses.User
+		}
+		d, reply, err := s.Store.DecideWithReplyAs(r.PathValue("id"), in.Option, user)
 		if err != nil {
 			return nil, err
 		}

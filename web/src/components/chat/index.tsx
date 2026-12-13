@@ -13,14 +13,15 @@ import { isCodeDesign } from '@/components/design/card'
 import { DesignChatCard } from '@/components/design/chat-card'
 import { TraceButton } from '@/components/task/trace'
 import { ScreenshotThumb } from '@/components/task/screens'
-import { useAllBots, useDecide, useRetrySend, useSend, useTaskAction } from '@/lib/queries'
+import { skipError, useAllBots, useDecide, useProjects, useRetrySend, useSend, useTaskAction } from '@/lib/queries'
 import { api } from '@/lib/backend'
 import { AcceptanceCard, CommitCard } from './replies'
 import { DispatchAssignee } from './dispatch-assignee'
 import { eventBubble } from './group-message'
 import { Markdown } from './markdown'
 import { MarkdownReferences } from './markdown-references'
-import { StreamCaret, ThinkingSteps, taskReferences } from './thinking'
+import { StreamCaret, ThinkingSteps } from './thinking'
+import { MentionChip, messageReferences, useFreshReferences, type ReferenceContext } from './references'
 import { InvestigationCard } from './investigation'
 import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskRef, cardRowClass } from './card'
 import { AttachNoticeBar, AttachTray, BubbleImages } from './images'
@@ -61,14 +62,10 @@ export function AuthorAvatar({ author, bot, size = 32 }: { author: Author; bot?:
 
 export function Mention({ bot, you, own }: { bot?: Bot; you?: boolean; own?: boolean }) {
   const { t } = useTranslation()
-  const openBot = useUi((s) => s.openBot)
+  const fresh = useFreshReferences()
   if (you) return <span className="font-medium text-primary">@{t('chat.you')}</span>
   if (!bot) return null
-  return (
-    <button type="button" title={bot.activity || t(`botStatus.${bot.status}`)} onClick={() => openBot(bot.id)} className={cn('relative max-w-full max-lg:mb-2 rounded-sm font-medium leading-5 [overflow-wrap:anywhere] outline-none after:absolute after:inset-x-0 after:-inset-y-3 max-lg:after:inset-y-0 hover:underline focus-visible:ring-3 focus-visible:ring-ring/50', own ? 'underline' : 'text-primary')}>
-      @{bot.name}
-    </button>
-  )
+  return <MentionChip bot={bot} own={own} onOpenChange={fresh} />
 }
 
 // ---------- list ----------
@@ -199,6 +196,7 @@ export function MessageList({
   const { t } = useTranslation()
   const lookup = useBotLookup(projectId)
   const taskById = new Map(tasks?.map(task => [task.id, task]))
+  const references = useMessageReferences({ taskById, lookup, projectId, onTaskClick })
   const retrySend = useRetrySend()
   const end = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLOListElement>(null)
@@ -228,7 +226,7 @@ export function MessageList({
   }
 
   return (
-    <>
+    <MarkdownReferences.Provider value={references}>
     <ol ref={listRef} role="log" className="space-y-1 px-3 py-4 lg:px-6" aria-live="polite">
       {messages.map((m, i) => {
         const prev = messages[i - 1]
@@ -269,8 +267,17 @@ export function MessageList({
         </Button>
       </div>
     )}
-    </>
+    </MarkdownReferences.Provider>
   )
+}
+
+/** Message text references for one list: bots of this project are matched first when names repeat. */
+function useMessageReferences({ projectId, ...rest }: Omit<ReferenceContext, 'bots' | 'repo' | 'onOpenChange'> & { projectId?: string }) {
+  const all = useAllBots().data ?? []
+  const repo = useProjects().data?.find(p => p.id === projectId)?.repo
+  const onOpenChange = useFreshReferences(projectId)
+  const bots = projectId ? [...all.filter(b => b.projectId === projectId), ...all.filter(b => b.projectId !== projectId)] : all
+  return messageReferences({ ...rest, bots, repo, onOpenChange })
 }
 
 /** Delayed spinner for slow sends so fast (<250ms) sends stay visually quiet (ui-spec C-06). */
@@ -529,7 +536,7 @@ function MessageBody({ message, children }: { message: TextMessage; children: Re
 
 type MessageLinks = { lookup: (id: string) => Bot | undefined; onTaskClick?: (id: string) => void }
 
-function TextBubble({ m, task, taskById, lookup, onTaskClick }: MessageLinks & { m: TextMessage; task?: Task; taskById: Map<string, Task> }) {
+function TextBubble({ m, task, lookup, onTaskClick }: MessageLinks & { m: TextMessage; task?: Task; taskById: Map<string, Task> }) {
   const { t } = useTranslation()
   const setDraft = useUi(s => s.setDraft)
   const pid = m.conversationId.split(':')[1]
@@ -566,14 +573,12 @@ function TextBubble({ m, task, taskById, lookup, onTaskClick }: MessageLinks & {
       {hasText && (
         <div className={cn('px-3.5', images.length > 0 ? 'pt-0.5 pb-2' : 'py-2')} data-streaming={m.streaming || undefined}>
           <MessageBody message={m}>
-            <MarkdownReferences.Provider value={taskReferences(taskById, lookup, onTaskClick)}>
-              <Markdown
-                text={m.text}
-                streaming={m.streaming}
-                lead={m.to && <Mention bot={m.to === 'user' ? undefined : lookup(m.to)} you={m.to === 'user'} />}
-                trail={(trailRef || m.streaming) && <>{trailRef}{m.streaming && <StreamCaret />}</>}
-              />
-            </MarkdownReferences.Provider>
+            <Markdown
+              text={m.text}
+              streaming={m.streaming}
+              lead={m.to && <Mention bot={m.to === 'user' ? undefined : lookup(m.to)} you={m.to === 'user'} />}
+              trail={(trailRef || m.streaming) && <>{trailRef}{m.streaming && <StreamCaret />}</>}
+            />
           </MessageBody>
         </div>
       )}
@@ -854,11 +859,11 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
           <div role="alert" className="flex flex-wrap items-center gap-2 px-2 text-[13px] text-destructive">
             <AlertCircle className="size-4 shrink-0" aria-hidden />
             <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-              {t('chat.decisionFailed', { option: m.options.find(o => o.id === attempted)?.label })}
+              {attempted === 'skip' ? skipError(decide.error) : t('chat.decisionFailed', { option: m.options.find(o => o.id === attempted)?.label })}
             </span>
             <Button size="touch" variant="ghost" onClick={() => choose(attempted)}>
               <RotateCw data-icon="inline-start" aria-hidden />
-              {t('chat.retrySendFull')}
+              {attempted === 'skip' ? '重新跳过' : t('chat.retrySendFull')}
             </Button>
           </div>
         )}

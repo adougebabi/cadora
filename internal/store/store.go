@@ -128,8 +128,20 @@ var schemaV37 string
 //go:embed schema_v38.sql
 var schemaV38 string
 
+//go:embed schema_v39.sql
+var schemaV39 string
+
+//go:embed schema_v40.sql
+var schemaV40 string
+
+//go:embed schema_v41.sql
+var schemaV41 string
+
+//go:embed schema_v42.sql
+var schemaV42 string
+
 // migrations[i] moves the schema from version i to i+1.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29, schemaV30, schemaV31, schemaV32, schemaV33, schemaV34, schemaV35, schemaV36, schemaV37, schemaV38}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29, schemaV30, schemaV31, schemaV32, schemaV33, schemaV34, schemaV35, schemaV36, schemaV37, schemaV38, schemaV39, schemaV40, schemaV41, schemaV42}
 
 // Store is the control plane's database. Writes are serialised; every successful write calls OnChange.
 type Store struct {
@@ -137,7 +149,9 @@ type Store struct {
 	queueChanged chan struct{}
 	mu           sync.Mutex
 	gen          atomic.Uint64 // bumped after every committed write (see Generation)
-	Now          func() time.Time
+	// nextHealth keeps each space's recent /space/v1/next outcomes (see RecordNext).
+	nextHealth nextBook
+	Now        func() time.Time
 	// OnChange is called after each committed write with the topics it touched (used for SSE).
 	OnChange func(topics ...string)
 	// DataDir holds run logs and artifacts next to the database ("" keeps them in a temp dir, for tests).
@@ -145,6 +159,11 @@ type Store struct {
 	// ExplainFailure turns a verification failure report into one or two plain sentences (the model).
 	// Optional; it never decides whether verification passed.
 	ExplainFailure func(projectID, report string) string
+
+	// next tracks how /space/v1/next answers (T-171): the dispatch watch reports a run of 5xx at once.
+	next nextHealth
+	// diag remembers how the clock tick and the dispatch endpoint fared, for PM's diagnosis (diagnose.go).
+	diag diagState
 }
 
 // Error is a request-level failure with an HTTP-like status.
@@ -171,10 +190,11 @@ func Open(path string) (*Store, error) {
 	}
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("database schema probe failed: cannot open database: %w", err)
 	}
 	db.SetMaxOpenConns(1)
 	s := &Store{db: db, queueChanged: make(chan struct{}, 1), Now: time.Now, OnChange: func(...string) {}}
+	s.diag.c.since = s.now()
 	if err := s.migrate(); err != nil {
 		db.Close()
 		return nil, err
@@ -191,32 +211,67 @@ func (s *Store) Close() error { return s.db.Close() }
 func (s *Store) migrate() error {
 	var v int
 	if err := s.db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
-		return err
+		return fmt.Errorf("database schema probe failed: cannot read user_version: %w", err)
+	}
+	if v < 0 {
+		return fmt.Errorf("invalid database schema version %d", v)
 	}
 	if v > len(migrations) {
 		return fmt.Errorf("database schema version %d is newer than this binary supports (%d); upgrade the binary", v, len(migrations))
+	}
+	// Detect drift before pending migrations can fail on a missing dependency.
+	if v > 0 && v < len(migrations) {
+		if err := checkSchema(s.db, v); err != nil {
+			return err
+		}
+	}
+	// T-172 also shipped as v37. Its databases may still have the early
+	// v36 layout. Check only the schema here, without replaying message edits.
+	if v == 37 {
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		if err := repairV37Schema(tx); err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
 	}
 	for ; v < len(migrations); v++ {
 		tx, err := s.db.Begin()
 		if err != nil {
 			return err
 		}
+		if v+1 == 37 {
+			if err := repairV37Schema(tx); err != nil {
+				tx.Rollback()
+				return fmt.Errorf("repair v37 schema: %w", err)
+			}
+		}
 		migration := migrations[v]
-		if v+1 == 38 {
-			// The task branch briefly added pm_log in v37. Preserve any logs
-			// written there while upgrading databases from either v37.
-			var hasLog bool
-			if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('runs') WHERE name='pm_log')").Scan(&hasLog); err != nil {
+		if v+1 == 40 {
+			// SQLite has no ADD COLUMN IF NOT EXISTS; skip v40 when tasks.engine_mode is already there.
+			var exists bool
+			if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('tasks') WHERE name = 'engine_mode')`).Scan(&exists); err != nil {
 				tx.Rollback()
 				return err
 			}
-			if hasLog {
+			if exists {
 				migration = ""
 			}
 		}
 		if _, err := tx.Exec(migration); err != nil {
 			tx.Rollback()
 			return fmt.Errorf("migrate schema to v%d: %w", v+1, err)
+		}
+		if v+1 == 39 {
+			if err := upgradeSkipCards(tx); err != nil {
+				tx.Rollback()
+				return err
+			}
 		}
 		if v+1 == 36 {
 			if err := reorderProjects(tx); err != nil {
@@ -232,7 +287,7 @@ func (s *Store) migrate() error {
 			return err
 		}
 	}
-	return nil
+	return checkSchema(s.db, v)
 }
 
 func (s *Store) now() int64 { return s.Now().UnixMilli() }
@@ -248,6 +303,15 @@ func (s *Store) write(topics []string, fn func(tx *sql.Tx) error) error {
 	defer tx.Rollback()
 	if err := fn(tx); err != nil {
 		return err
+	}
+	if contains(topics, TopicTasks) || contains(topics, TopicBots) {
+		posted, err := checkDependencyChanges(tx, s.now())
+		if err != nil {
+			return err
+		}
+		if posted && !contains(topics, TopicMessages) {
+			topics = append(topics, TopicMessages)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return err

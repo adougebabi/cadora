@@ -214,7 +214,15 @@ func (s *Store) reportProjectQueueProgress(projectID string) error {
 				return err
 			}
 		}
-		if stuck.key != "" && stuck.key != oldKey {
+		// Also pick up existing queues on the first patrol after migration.
+		if _, err := checkDependencyChanges(tx, now); err != nil {
+			return err
+		}
+		covered, err := snapshot.graph.announced(tx, projectID)
+		if err != nil {
+			return err
+		}
+		if stuck.key != "" && stuck.key != oldKey && !covered[stuck.taskID] {
 			d, err := s.diagnose(tx, stuck.taskID)
 			if err != nil {
 				d.detail += "\n日志读取失败：" + err.Error()
@@ -226,7 +234,7 @@ func (s *Store) reportProjectQueueProgress(projectID string) error {
 		}
 		shared := false
 		for _, n := range snapshot.notices {
-			if strings.HasPrefix(n.cause, "limit:") && n.cause == stuck.key && n.line.TaskID != stuck.taskID {
+			if covered[n.line.TaskID] || (strings.HasPrefix(n.cause, "limit:") && n.cause == stuck.key && n.line.TaskID != stuck.taskID) {
 				continue
 			}
 			if n.line.TaskID == stuck.taskID {
@@ -240,6 +248,9 @@ func (s *Store) reportProjectQueueProgress(projectID string) error {
 			if err := n.post(tx, now, projectID, "pm"); err != nil {
 				return err
 			}
+		}
+		if covered[stuck.taskID] {
+			return nil
 		}
 		if stuck.key == oldKey {
 			return nil
@@ -399,6 +410,40 @@ func (s *Store) inspectQueueProgress(projectID string, st *ProjectStatus) (stuck
 			taskID:  stalled[0].taskID,
 			summary: stalled[0].taskID + " 长时间没动静",
 		}, nil, nil
+	}
+
+	// Zero running tasks with work queued: if a space keeps failing to take work, the queue cannot
+	// move however ready it looks, and engine limits are not the reason.
+	if st.QueuedRuns > 0 {
+		var failing []StatusSpace
+		takingWork := false // another online space still takes work normally
+		for _, sp := range st.Spaces {
+			if sp.Dispatch.State == "failing" {
+				failing = append(failing, sp)
+			} else if sp.State == "online" {
+				takingWork = true
+			}
+		}
+		if len(failing) > 0 && !takingWork {
+			names := make([]string, len(failing))
+			var lines []string
+			for i, sp := range failing {
+				names[i] = sp.Name
+				lines = append(lines, fmt.Sprintf("- %s：连续 %d 次领活失败，最近一次 %s，上次正常 %s\n  %s",
+					sp.Name, sp.Dispatch.Failures, sp.Dispatch.LastErrorAt, sp.Dispatch.LastOKAt, sp.Dispatch.LastError))
+			}
+			lead := ""
+			if len(st.Queued) > 0 {
+				lead = st.Queued[0].Task
+			}
+			return queueStuck{
+				key:     "dispatch:" + strings.Join(names, ","),
+				text:    fmt.Sprintf("派工异常：空间 %s 在线，但一直领不到活，派工接口持续报错，不是引擎限额；%d 个运行在排队，我继续盯着，恢复后告诉你。", strings.Join(names, "、"), st.QueuedRuns),
+				detail:  "领活失败记录：\n" + strings.Join(lines, "\n"),
+				taskID:  lead,
+				summary: "空间领活持续失败",
+			}, nil, nil
+		}
 	}
 
 	// Zero running tasks: check queued tasks.
