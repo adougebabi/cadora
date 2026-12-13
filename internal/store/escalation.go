@@ -52,7 +52,11 @@ func insertDecisionCard(tx *sql.Tx, d *model.Decision, key, situation string, dr
 		for _, k := range []string{"decisionId", "question", "options"} {
 			draft.Body[k] = body[k]
 		}
-		*draft, err = insertMessage(tx, d.CreatedAt, "pm:"+d.ProjectID, "pm", "text", draft.Body)
+		conv := draft.ConversationID
+		if conv == "" {
+			conv = "pm:" + d.ProjectID
+		}
+		*draft, err = insertMessage(tx, d.CreatedAt, conv, "pm", "text", draft.Body)
 		if err != nil {
 			return err
 		}

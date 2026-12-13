@@ -253,8 +253,8 @@ func (s *Store) SystemNotices(projectID string, n int) (stuck string, recent []s
 func updatePMCards(tx *sql.Tx, project, id string, fields map[string]any) error {
 	fields["options"] = []model.Option{}
 	_, err := tx.Exec(`UPDATE messages SET body=json_patch(body,?)
- WHERE conversation_id=? AND author='pm' AND kind IN ('text','decision')
- AND json_extract(body,'$.decisionId')=?`, encodeJSON(fields), "pm:"+project, id)
+ WHERE conversation_id IN (?,?) AND author='pm' AND kind IN ('text','decision')
+ AND json_extract(body,'$.decisionId')=?`, encodeJSON(fields), "pm:"+project, "group:"+project, id)
 	return err
 }
 
@@ -299,7 +299,23 @@ func (s *Store) FinishPMDraft(project, id, state string, ids, names []string) er
 		if err := updatePMCards(tx, project, id, fields); err != nil {
 			return err
 		}
-		_, err = tx.Exec(`UPDATE messages SET body=json_set(body,'$.draftState',?) WHERE conversation_id=? AND author='pm' AND kind='text' AND json_extract(body,'$.decisionId')=?`, state, "pm:"+project, id)
+		_, err = tx.Exec(`UPDATE messages SET body=json_set(body,'$.draftState',?) WHERE conversation_id IN (?,?) AND author='pm' AND kind='text' AND json_extract(body,'$.decisionId')=?`, state, "pm:"+project, "group:"+project, id)
 		return err
 	})
+}
+
+// OpenPMDraft resolves a card click only within its project, including drafts posted in group chat.
+func (s *Store) OpenPMDraft(project, decisionID string) (*model.Message, error) {
+	rows, err := s.db.Query(`SELECT id,conversation_id,author,kind,at,body FROM messages
+ WHERE conversation_id IN (?,?) AND author='pm' AND kind='text'
+ AND json_extract(body,'$.decisionId')=? AND json_extract(body,'$.draftState')='open'`,
+		"pm:"+project, "group:"+project, decisionID)
+	if err != nil {
+		return nil, err
+	}
+	ms, err := s.scanMessages(rows)
+	if err != nil || len(ms) == 0 {
+		return nil, err
+	}
+	return &ms[0], nil
 }
