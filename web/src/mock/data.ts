@@ -476,7 +476,7 @@ export const messages: Message[] = [
     ],
   },
   {
-    id: 'cad-built', conversationId: 'pm:cadora', author: 'pm', at: min(0.4), kind: 'decision', decisionId: 'D-built',
+    id: 'cad-built', conversationId: 'pm:cadora', author: 'pm', at: min(0.2), kind: 'decision', decisionId: 'D-built',
     question: '按这个草案建 2 个任务吗？', resolved: true, chosen: 'create',
     options: [{ id: 'create', label: '按这个建', detail: '' }],
     createdTasks: [{ id: 'T-48', assignee: 'Codex Bot' }, { id: 'T-49', assignee: 'Codex Bot' }],
@@ -487,11 +487,11 @@ export const messages: Message[] = [
     context: '我已运行 11 次，队列测试仍未通过。你可以加一次运行机会，或先暂停排查。',
     options: [
       { id: 'pause', label: '暂停任务，先排查', detail: '保留当前分支和运行记录', recommended: true },
-      { id: 'retry', label: '增加一次运行机会', detail: '从上次失败的步骤继续' },
+      { id: 'retry', label: '增加一次运行机会', detail: '' },
     ],
   },
   {
-    id: 'cad-draft', conversationId: 'pm:cadora', author: 'pm', at: min(0.2), kind: 'decision', decisionId: 'D-draft',
+    id: 'cad-draft', conversationId: 'pm:cadora', author: 'pm', at: min(0.4), kind: 'decision', decisionId: 'D-draft',
     question: '按这个草案建 2 个任务吗？',
     draft: {
       summary: '我把这次改动拆成两条：后端整理开发提交结果，前端按效果图展示进度、提交记录和停住的原因。',

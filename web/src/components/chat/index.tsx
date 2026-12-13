@@ -3,7 +3,7 @@ import { Component, useCallback, useEffect, useId, useRef, useState, type ReactN
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Bell, Settings, Wrench, AlertCircle, ArrowDown, ArrowUp, CodeXml, Plus, Send, Crown, Check, ChevronDown, ChevronRight, CircleHelp, FileCheck2, FileText, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
+import { Bell, Settings, Wrench, AlertCircle, ArrowDown, ArrowUp, CornerDownRight, CodeXml, Plus, Send, Crown, Check, ChevronDown, ChevronRight, CircleHelp, FileCheck2, FileText, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
 import { groupTaskLabel, taskStateMeta } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -486,12 +486,12 @@ function MessageRow({
       <div className="w-8 shrink-0">{showHead && <AuthorAvatar crowned={pmHead} author={m.author} bot={bot} size={group ? 30 : 32} />}</div>
       <div className={cn('min-w-0 flex-1', framed ? 'max-w-full' : compact && 'max-w-[85%] [&>article]:border-0 [&>article]:bg-transparent [&>article]:rounded-none [&>article>div]:px-0', !framed && !compact && (group ? 'max-w-[52rem]' : 'max-w-[88%] lg:max-w-xl'))}>
         {showHead && (
-          <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+          <div className={cn("mb-1 flex flex-wrap items-center gap-x-2 gap-y-1", framed && "mb-1.5 gap-x-1.5")}>
             <span className="text-sm font-semibold [overflow-wrap:anywhere]">{name}</span>
-            {pmHead ? <span className="text-xs text-muted-foreground">· 需求统筹{!compact && ' ·'}</span> : !compact && (dispatch ? (
+            {pmHead ? <span className="text-xs text-muted-foreground">· 需求统筹{(!compact || framed) && ' ·'}</span> : !compact && (dispatch ? (
               <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Crown className="size-3.5 text-warning" aria-hidden />需求统筹 ·</span>
             ) : bot && <Pill className="h-5" tone={bot.role === 'verify' ? 'success' : bot.role === 'dev' ? 'info' : 'primary'}>{t(`role.${bot.role}`)}{group && '智能体'}</Pill>)}
-            {!compact && <TimeAgo at={m.at} />}
+            {(!compact || framed) && <TimeAgo at={m.at} />}
           </div>
         )}
         {compact && !framed && m.kind === 'decision' && m.resolved && !m.chosen ?
@@ -930,6 +930,7 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
     if (!chosen && !decide.isPending) decide.mutate({ decisionId: m.decisionId, optionId, label: m.options.find(o => o.id === optionId)?.label })
   }
   const [expanded, setExpanded] = useState(false)
+  const [showCriteria, setShowCriteria] = useState(false)
   const choice = m.options.find(o => o.id === chosen)
   const direct = m.conversationId?.startsWith('pm:')
   const draft = direct && m.draft
@@ -938,21 +939,28 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
   if (direct && (chosen || m.resolved)) {
     const first = created[0]?.id ?? m.taskId
     return (
-      <ChatCard className="bg-muted/40 px-4 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+      <ChatCard className="bg-muted/35 px-3 sm:px-4 text-xs text-muted-foreground [overflow-wrap:anywhere]">
         <div className="flex flex-wrap items-center gap-2 py-3">
-          {first && <span className="inline-flex items-center gap-1 rounded-md border bg-card px-2 py-1">
+          {first && <span className="inline-flex items-center gap-1 rounded-md border bg-card px-1.5 py-0.5 font-medium">
             <span className="size-2 rounded-full bg-success" />
             <TaskRef id={first} onClick={onTaskClick} />
             {created.length > 1 && <>～ <TaskRef id={created[created.length - 1].id} onClick={onTaskClick} /></>}
           </span>}
-          <Pill tone="success" icon={Check} className="h-auto max-w-full py-1">
+          <Pill tone="success" icon={Check} className="h-auto max-w-full py-1 whitespace-normal">
             {chosen ? `已选择：${choice?.label || chosen}` : '已处理（未记录选项）'}
           </Pill>
           {created.length > 0 && <span className="ms-auto">草案已执行</span>}
           {!chosen && <span>{m.question}</span>}
         </div>
-        {created.length > 0 && <div className="flex flex-wrap items-center justify-between gap-x-2 border-t py-1">
-          <span className="py-2">已自动创建 {created.map(t => t.id).join('、')} 并派发至 {[...new Set(created.map(t => t.assignee))].join(' 与 ')}</span>
+        {created.length > 0 && <div className="flex flex-wrap items-center justify-between gap-x-2 border-t border-border/60 py-1">
+          <div className="flex min-w-0 items-start gap-2 py-2 leading-5">
+            <CornerDownRight className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <span>已自动创建 {created.map(t => t.id).join('、')} 并派发至{' '}
+              {[...new Set(created.map(t => t.assignee))].map((name, i) => (
+                <span key={name}>{i > 0 && ' 与 '}<CodeXml aria-hidden className="inline size-3.5 align-text-bottom" /> {name}</span>
+              ))}
+            </span>
+          </div>
           <button type="button" className="ms-auto flex min-h-11 items-center font-medium hover:text-foreground" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
             {expanded ? '收起已建任务' : '查看已建任务'} <ChevronRight className={cn('size-4', expanded && 'rotate-90')} />
           </button>
@@ -965,27 +973,27 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
   }
   const details = (!chosen || expanded) && (
     <>
-      {direct ? <ChatCardText>
+      {direct ? <ChatCardText className="px-3 pt-3 sm:px-4 lg:gap-2">
         {draft && <>
           <p className="text-sm leading-relaxed [overflow-wrap:anywhere]">{draft.summary}</p>
-          <div className="mb-1 border-y bg-muted/40 px-2 text-sm [overflow-wrap:anywhere]">
-            <ol className="divide-y">
+          <div className="my-1 rounded-lg border bg-muted/35 px-2 sm:px-3 text-sm [overflow-wrap:anywhere]">
+            <ol className="divide-y divide-border/60">
               {draft.tasks.map((task, index) => (
-                <li key={index} className="flex items-center gap-1.5 py-2">
+                <li key={index} className="flex items-center gap-1.5 py-2 last:pb-0">
                   <span className="self-start text-muted-foreground">{index + 1}.</span>
                   <span className="min-w-0 flex-1">{task.title}</span>
-                  <span className="flex max-w-[42%] items-center gap-1 rounded-full border bg-card px-2 py-0.5 text-xs"><CodeXml className="size-3.5 shrink-0" />{task.assignee}</span>
+                  <span className="flex max-w-[42%] items-center gap-1 rounded-full border bg-card px-1.5 py-0.5 text-xs font-medium text-muted-foreground"><CodeXml className="size-3.5 shrink-0" />{task.assignee}</span>
                 </li>
               ))}
             </ol>
-            {criteria.length > 0 && <button type="button" className="flex min-h-11 w-full items-center text-start text-[13px] hover:text-primary" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-              {expanded ? '收起' : '展开'}验收标准明细（{criteria.length} 条）<ChevronDown className={cn('size-4', expanded && 'rotate-180')} />
+            {criteria.length > 0 && <button type="button" className="flex min-h-11 w-full items-center text-start text-[13px] hover:text-primary" aria-expanded={showCriteria} onClick={() => setShowCriteria(!showCriteria)}>
+              {showCriteria ? '收起' : '展开'}验收标准明细（{criteria.length} 条）<ChevronDown className={cn('size-4', showCriteria && 'rotate-180')} />
             </button>}
-            {expanded && <ol className="list-decimal space-y-1 ps-5 pb-3 text-[13px] text-muted-foreground">{criteria.map((line, i) => <li key={i}>{line}</li>)}</ol>}
+            {showCriteria && <ol className="list-decimal space-y-1 ps-5 pb-3 text-[13px] text-muted-foreground">{criteria.map((line, i) => <li key={i}>{line}</li>)}</ol>}
           </div>
         </>}
         <div className={cn('flex flex-wrap items-center gap-2', draft && 'flex-col items-start')}>
-          {m.taskId && <span className="flex items-center gap-1 rounded-md border px-2 py-1"><span className="size-2 rounded-full bg-primary" /><TaskRef id={m.taskId} onClick={onTaskClick} /></span>}
+          {m.taskId && <span className="flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-medium"><span className="size-2 rounded-full bg-primary" /><TaskRef id={m.taskId} onClick={onTaskClick} /></span>}
           <Pill tone="warning" icon={CircleHelp}>{t('chat.decisionPending')}</Pill>
           <ChatCardTitle className="min-w-0 font-semibold">{m.question}</ChatCardTitle>
         </div>
@@ -1004,7 +1012,7 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
         </ChatCardMeta>
         <ChatCardTitle>{m.question}</ChatCardTitle>
       </ChatCardText>)}
-      {(!m.resolved || chosen) && <ChatCardInset>
+      {(!m.resolved || chosen) && <ChatCardInset className={direct ? 'gap-2 px-3 pb-3 sm:px-4 lg:gap-2' : undefined}>
         {m.options.map((o) => {
           const isChosen = chosen === o.id
           return (
@@ -1018,16 +1026,16 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
               className={cn(
                 cardRowClass,
                 'flex-col items-start gap-0.5 py-2.5 enabled:active:opacity-75 disabled:cursor-default',
-                !chosen && o.recommended && (direct ? 'bg-primary/10 inset-ring inset-ring-primary/20 hover:bg-primary/15' : 'bg-primary/5'),
-                direct && 'justify-center',
+                direct && 'justify-center bg-muted/65 py-2',
+                !chosen && o.recommended && (direct ? 'bg-primary/[0.08] inset-ring inset-ring-primary/20 hover:bg-primary/15' : 'bg-primary/5'),
                 chosen && 'hover:text-muted-foreground',
                 isChosen && 'bg-primary/10 hover:bg-primary/10',
                 chosen && !isChosen && 'bg-transparent hover:bg-transparent',
               )}
             >
               <span className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                <span className={cn('min-w-0 text-[15px] font-medium text-foreground [overflow-wrap:anywhere]', direct && o.recommended && 'text-primary')}>{o.label}</span>
-                {o.recommended && <Pill tone="primary">{t('chat.recommended')}</Pill>}
+                <span className={cn('min-w-0 text-[15px] font-medium text-foreground [overflow-wrap:anywhere]', direct && 'text-sm font-semibold text-foreground/80', direct && o.recommended && 'text-primary')}>{o.label}</span>
+                {o.recommended && <Pill tone="primary" className={direct ? "h-5 bg-primary/10 px-1.5 text-primary" : undefined}>{t('chat.recommended')}</Pill>}
                 {decide.isPending && attempted === o.id && !chosen && <Loader2 className="size-4 animate-spin" aria-hidden />}
                 {isChosen && (
                   <Pill tone="success" icon={Check}>
@@ -1035,7 +1043,7 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
                   </Pill>
                 )}
               </span>
-              {o.detail && <span className="leading-relaxed [overflow-wrap:anywhere]">{o.detail}</span>}
+              {o.detail && <span className={cn("leading-relaxed [overflow-wrap:anywhere]", direct && "max-w-full text-xs text-muted-foreground")}>{o.detail}</span>}
             </button>
           )
         })}
