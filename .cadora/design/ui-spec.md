@@ -213,16 +213,17 @@
 
 **U-77 布局读写分批**　当计算瀑布流跨度、动态行高或批量定位元素时，禁止在同一循环里交替读几何属性和写样式；应先一轮只读（`offsetHeight`/`getBoundingClientRect()` 存数组），再一轮统一写，整组包在 `requestAnimationFrame` 内。来源：`layout-thrashing-batch`
 
-### C-19 父子任务（看板折叠 / 进度 / 详情分组）
+### C-19 父子任务（看板折叠 / 进度 / 执行顺序）
 
-- **推荐控件**：`web/src/components/task/index.tsx` 的 `SubtaskFold`（看板父卡内折叠区）与 `SubtaskProgressLine`（只读进度），详情页 `pages/task.tsx` 的 `SubtaskSection`；数据用任务的 `parentId`（只有一层），分组与计数走 `lib/queue.ts` 的 `subtasksByParent`、`subtaskProgress`、`subtaskGroup`。
+- **推荐控件**：`web/src/components/task/index.tsx` 的 `SubtaskFold`（看板父卡内折叠区）与 `SubtaskProgressLine`（只读进度），详情页 `pages/task.tsx` 的 `SubtaskSection`；数据用任务的 `parentId`（只有一层），分组与计数走 `lib/queue.ts` 的 `subtasksByParent`、`subtaskProgress`。
 - **场景 → 选择**
   - **看板不重复占卡**：父任务在同一列表里时，子任务不再单独成卡（三列与「已完成」都一样）；父任务不在列表里的子任务照常成卡。拖动排序的列内位置按折叠后可见的卡片计算（C-18）。
   - **进度**：父卡在说明下方显示 `ListTree` 图标 +「子任务 已完成/总数」（`tabular-nums`，U-15）+ 48px 细进度条（`aria-hidden`，读屏读 sr-only 完整句）；已取消的子任务不计入总数，详情里写明。全部完成时换 `CircleCheck` + `text-success`「已全部完成」，进度条换 success 色（U-34：图标 + 文字，不只靠颜色）。
   - **折叠展开**：进度行本身是折叠头——原生 `<button type="button" aria-expanded aria-controls>`（`board-btn` 热区，触屏 ≥ 44px、桌面 ≥ 32px，U-39；`select-none`，U-45），右侧「展开 / 收起」+ 旋转箭头；默认收起。面板用 `grid-template-rows: 0fr→1fr` 240ms（P-05、U-37，减弱动效下直接切换），收起时加 `inert` 不进 Tab 顺序（P-04）。
   - **父任务链接**：子任务行与独立子卡用「属于 T-xx」小标签链接到父任务详情，使用独立的 `Link`，与子任务链接并列，热区至少 44px（U-39、U-71）。按项目与父任务在当前标签页会话内记忆展开状态。
   - **折叠区行**：每行是一个 `<Link>` 跳子任务详情：编号（等宽）+ 标题（`flex-1 min-w-0 truncate` + `title`，U-16）+ `TaskStateBadge`（`shrink-0`）。行在父卡内不加边框和底色，只有悬停/按下底色，圆角与卡片同心（`radius − 6px`，U-05、U-06），行间 2px 间距不用分割线（U-02）。
-  - **详情分组**：父任务详情在验收标准之前加「子任务」分区，标题行右侧放同一个进度组件；分组顺序为 正在运行 → 待开发 → 待合并 → 已完成 → 已取消（与看板列同名），空组不显示，组头为小号灰字 + 计数胶囊；整块是一张卡，组内行是整行 `<Link>`（≥ 44px，带状态徽标和右箭头）。子任务详情顶部显示「父任务 T-x 标题」返回链接。
+  - **卡住提醒**：当子任务卡住时，父卡顶部显示警示图标、数量和逐项链接（编号、执行 bot、已有原因，U-34、U-39）。折叠区和详情行用警示色显示原因，保留原有悬停效果。没有卡住的子任务时隐藏提醒。
+  - **执行顺序**：折叠区和父任务详情按依赖顺序列出子任务，设计先于依赖它的开发任务。详情标题行右侧放同一个进度组件，整块是一张卡，整行 `<Link>`（≥ 44px，带状态徽标和右箭头），不按状态分组。子任务详情顶部显示「父任务 T-x 标题」返回链接。
 - **禁止**
   - 禁止子任务在看板上既折叠在父卡下又单独成卡。
   - 禁止把折叠区做成带边框的卡中卡（U-06），或把折叠头的按钮嵌进标题 `<Link>`（C-18）。

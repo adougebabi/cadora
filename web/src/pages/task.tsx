@@ -22,7 +22,7 @@ import { TaskPrototype } from '@/components/task/prototype'
 import { TaskLabels } from '@/components/task/labels'
 import { ScreenshotThumb } from '@/components/task/screens'
 import { useBots, useProject, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useReassignTask, useTaskAction, useTasks, useVerification } from '@/lib/queries'
-import { parentSummary, queueLabel, queueReason, SUBTASK_GROUPS, subtaskGroup, subtasksByParent } from '@/lib/queue'
+import { parentSummary, queueLabel, queueReason, isBlockedSubtask, blockedReason, subtasksByParent } from '@/lib/queue'
 import { getTaskPushInfo } from '@/lib/push-status'
 import { api, isMock } from '@/lib/backend'
 import type { Bot as TaskBot, CheckResult, Run, Task } from '@/lib/types'
@@ -424,8 +424,9 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
 function RelatedTaskRow({ task, pid, bots }: { task: Task; pid: string; bots?: TaskBot[] }) {
   const { t } = useTranslation()
   const bot = bots?.find(b => b.id === task.botId)
+  const blocked = bots && isBlockedSubtask(task)
   return (
-    <li>
+    <li className={blocked ? 'rounded-lg bg-warning/10' : undefined}>
       <Link
         to="/p/$pid/task/$tid"
         params={{ pid, tid: task.id }}
@@ -437,6 +438,11 @@ function RelatedTaskRow({ task, pid, bots }: { task: Task; pid: string; bots?: T
             <span className="font-mono text-xs text-muted-foreground tabular-nums">{task.id}</span>{' '}
             {task.title}
           </span>
+          {blocked && (
+            <span className="block text-[13px] font-medium text-warning [overflow-wrap:anywhere]">
+              {blockedReason(task) || t(`taskState.${task.state}`)}
+            </span>
+          )}
           {bots && (
             <span className="flex flex-wrap gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
               <TaskLevels task={task} />
@@ -458,32 +464,16 @@ function RelatedTaskRow({ task, pid, bots }: { task: Task; pid: string; bots?: T
   )
 }
 
-/**
- * Every sub-task of a parent, grouped by where it stands (running first, finished last), each row
- * linking to the sub-task's own detail (C-19, C2). Groups are plain headings over one list surface,
- * no card inside a card (U-06) and no dividers (U-02).
- */
 function SubtaskSection({ subtasks, pid, bots = [] }: { subtasks: Task[]; pid: string; bots?: TaskBot[] }) {
   const { t } = useTranslation()
-  const groups = SUBTASK_GROUPS.map((g) => ({ key: g, items: subtasks.filter((s) => subtaskGroup(s.state) === g) })).filter((g) => g.items.length > 0)
   const hasCanceled = subtasks.some((s) => s.state === 'canceled')
   return (
     <Section title={t('subtask.title')} action={<SubtaskProgressLine subtasks={subtasks} />}>
-      <div data-subtask-section className="space-y-3 rounded-xl border bg-card p-1 pb-2">
-        {groups.map((g) => (
-          <section key={g.key} aria-labelledby={`subtask-group-${g.key}`} data-subtask-group={g.key}>
-            <h3 id={`subtask-group-${g.key}`} className="flex items-center gap-2 px-3 pt-2 pb-1 text-xs font-medium text-muted-foreground">
-              {t(`subtask.groups.${g.key}`)}
-              <span className="rounded-full bg-muted px-1.5 text-[11px] tabular-nums">{g.items.length}</span>
-            </h3>
-            <ul className="max-lg:space-y-2 lg:space-y-0.5">
-              {g.items.map(item => (
-                <RelatedTaskRow key={item.id} task={item} pid={pid} bots={bots} />
-              ))}
-            </ul>
-          </section>
+      <ul data-subtask-section className="space-y-2 rounded-xl border bg-card p-1 lg:space-y-0.5">
+        {subtasks.map(item => (
+          <RelatedTaskRow key={item.id} task={item} pid={pid} bots={bots} />
         ))}
-      </div>
+      </ul>
       {hasCanceled && <p className="px-1 text-xs text-muted-foreground">{t('subtask.canceledHint')}</p>}
     </Section>
   )
