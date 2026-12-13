@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate, useSearch } from '@tanstack/react-router'
+import { useLocation, useNavigate, useSearch } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { ArrowLeft, Brain, Check, Download, File, History, Layers, Plus, RefreshCw, Search, X } from 'lucide-react'
@@ -8,8 +8,9 @@ import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { ListSkeleton, Pill, Section, Segmented, TimeAgo } from '@/components/common'
-import { RuleText, RuleType, TaskLink } from '@/components/knowledge/shared'
-import { archived, category, compact, frame, groups, isRule, meta, row, shortPath } from '@/components/knowledge/rules'
+import { RuleText, TaskLink } from '@/components/knowledge/shared'
+import { archived, category, compact, frame, groups, isRule, meta, shortPath } from '@/components/knowledge/rules'
+import { RuleGroups } from '@/components/knowledge/rule-groups'
 import { Library, type Selection } from '@/components/knowledge/library'
 import { useKnowledge, useMemories, useReviewProposal, useSetMemory, useWriteKnowledge } from '@/lib/queries'
 import type { KnowledgeDoc, KnowledgeGroup, Memory, Proposal } from '@/lib/types'
@@ -26,7 +27,15 @@ export default function KnowledgePanel({ pid }: { pid: string }) {
   const query = useKnowledge(pid)
   const k = query.data
   const [writing,setWriting] = useState<KnowledgeDoc | 'new'>()
-  const [selection,select] = useState<Selection>({pane:'list'})
+  // Keep the expanded domain in the URL so browser Back restores the grouped preview.
+  const hash = useLocation({select: location => location.hash})
+  const group = hash === 'archive' ? 'archive' : groups.find(([key]) => key === hash)?.[0]
+  const [current,setCurrent] = useState<Selection>({pane:'list'})
+  const selection: Selection = current.group === group ? current : {group,pane:'list'}
+  function select(next: Selection) {
+    setCurrent(next)
+    if (next.group !== group) void navigate({search:true, hash:next.group ?? ''})
+  }
   const [search,setSearch] = useState('')
   const library = tab === 'library'
   const pending = k?.proposals.filter(p => p.state === 'open')
@@ -39,9 +48,9 @@ export default function KnowledgePanel({ pid }: { pid: string }) {
   const unreviewed = history?.some(p => !p.reviewer || !p.reviewed)
   const incomplete = docs?.some(d => !d.updated || !d.commit) || unreviewed
   function change(next: Tab, initial: Selection = {pane:'list'}) {
-    select(initial)
+    setCurrent(initial)
     setSearch('')
-    void navigate({search: {tab: next === 'overview' ? undefined : next}})
+    void navigate({search: {tab: next === 'overview' ? undefined : next}, hash:initial.group ?? ''})
   }
   const sync = k && !query.isError && <div className={cn('flex items-center gap-1.5 whitespace-nowrap',meta)}>
     {k.sha ? <>
@@ -51,7 +60,7 @@ export default function KnowledgePanel({ pid }: { pid: string }) {
     <Button variant="ghost" size="icon-touch" className="sm:pointer-fine:size-8" aria-label="刷新知识" onClick={() => query.refetch()}><RefreshCw className={cn('size-3.5!', query.isFetching && 'animate-spin')}/></Button>
   </div>
   return <Tabs value={tab} onValueChange={v => change(v as Tab)} className="@container h-full min-w-0 gap-0! [overflow-wrap:anywhere]">
-    <div className="shrink-0 border-b bg-toolbar">
+    <div className="shrink-0">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 @3xl:px-5 @min-[920px]:flex-nowrap">
         <TabsList aria-label="项目知识" className="h-auto! w-full rounded-xl @min-[690px]:w-fit">
           {tabs.map(([key,label,Icon]) => <TabsTrigger key={key} value={key} className="h-11! gap-1 px-1 text-[13px] tabular-nums select-none data-active:bg-card data-active:font-semibold sm:pointer-fine:h-8! @min-[500px]:px-2 @min-[1010px]:px-3 @min-[500px]:text-sm">
@@ -59,10 +68,10 @@ export default function KnowledgePanel({ pid }: { pid: string }) {
             {counts[key] != null && !query.isError && (key === 'overview' ? <Pill tone="warning" className="h-5 rounded-full px-1.5">{counts[key]}</Pill> : <span>({counts[key]})</span>)}
           </TabsTrigger>)}
         </TabsList>
-        <div className="flex w-full items-center justify-end @min-[690px]:w-auto @min-[920px]:flex-1">
-          {library ? <div className="relative w-full @min-[690px]:w-60">
+        <div className={cn('flex items-center justify-end',library ? 'min-w-0 flex-1' : 'w-full @min-[690px]:w-auto @min-[920px]:flex-1')}>
+          {library ? <div className="relative w-full @min-[690px]:max-w-60">
             <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"/>
-            <Input type="search" aria-label="搜索规则" placeholder="搜索规则名称、标签、任务编号…" value={search}
+            <Input type="search" aria-label="搜索规则" placeholder="搜索规则、标签、任务" value={search}
               onChange={e => {setSearch(e.target.value);select({...selection,pane:'list'})}} className="h-11 bg-card pl-9 sm:pointer-fine:h-9 md:text-[13px]"/>
           </div> : sync}
         </div>
@@ -70,8 +79,8 @@ export default function KnowledgePanel({ pid }: { pid: string }) {
       </div>
     </div>
     {!query.isError && (library
-      ? incomplete && <p className="bg-muted px-4 py-2 text-xs">仓库未返回部分记录的时间、提交编号或操作人，缺失字段已留空</p>
-      : (undated || unreviewed) && <p className="bg-muted px-4 py-2 text-xs">
+      ? incomplete && <p className="px-4 py-2 text-xs text-muted-foreground">仓库未返回的时间、提交编号或操作人已留空</p>
+      : (undated || unreviewed) && <p className="px-4 py-2 text-xs text-muted-foreground">
           {undated && '直接写进仓库、未经提案合并的规则没有生效时间记录，已留空。'}
           {unreviewed && '较早处理的提案没有记录操作人或处理时间，已留空。'}
         </p>)}
@@ -89,30 +98,19 @@ export default function KnowledgePanel({ pid }: { pid: string }) {
           {!pending.length && <p className={meta}>没有待处理的提案</p>}
         </section>
         <section>
-          <h2 className="mb-3 font-semibold">生效知识库 {!!docs.length && `（.cadora/ 实时规则 · ${docs.length} 条已生效）`}<span className="ml-3 hidden text-xs font-normal text-muted-foreground sm:inline">—　按模块分类</span></h2>
+          <h2 className="mb-3 font-semibold">生效知识库 {!!docs.length && `（.cadora/ 实时规则 · ${docs.length} 条已生效）`}<span className="ml-3 hidden text-xs font-normal text-muted-foreground sm:inline">—　按规范域分组</span></h2>
           {k.issues.map(issue => <p key={issue.path} role="alert" className="mb-2 text-destructive">{issue.path} 读取失败，{issue.message}</p>)}
-          <div className="grid items-start gap-4 @min-[900px]:grid-cols-3">
-            {groups.map(([key,label,en]) => {
-              const items = docs.filter(d => category(d) === key)
-              return <div key={key} className={cn(frame,'divide-y')}>
-                <button className={cn(row,'flex min-h-11 w-full items-center justify-between bg-muted/60 px-3 text-left font-semibold')} onClick={() => change('library',{group:key,pane:'list'})}>
-                  <span>{label}<span className="hidden @min-[1050px]:inline">（{en}）</span></span>
-                  <span className="shrink-0 text-xs font-normal text-muted-foreground">{items.length} 条</span>
-                </button>
-                {items.map(d => <button key={d.id} className={cn(row,'flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left text-[13px]')} onClick={() => change('library',{group:key,id:d.id,pane:'detail'})}>
-                  <span className="min-w-0 flex-1">{d.title}</span><RuleType doc={d}/>{!!d.updated && <TimeAgo at={d.updated} className="shrink-0"/>}
-                </button>)}
-              </div>
-            })}
-          </div>
+          <RuleGroups docs={docs} className="@min-[900px]:grid-cols-3"
+            openGroup={group => change('library',{group,pane:'list'})}
+            openRule={d => change('library',{group:category(d),id:d.id,pane:'detail'})}/>
         </section>
         <HistoryList records={history.slice(0,5)} recent/>
         <Memories projectId={pid} />
       </TabsContent>}
       {tab === 'history' && <TabsContent value="history" className="min-h-0 overflow-y-auto p-4"><HistoryList records={history}/></TabsContent>}
       {library && <TabsContent value="library" className="flex min-h-0 flex-col">
-        <div className="flex shrink-0 flex-wrap items-center justify-between border-b px-3 py-1 @3xl:px-5 @3xl:py-3">
-          <Button variant="ghost" className="-ml-2 h-11 sm:pointer-fine:h-9" onClick={() => change('overview')}><ArrowLeft/>返回总览</Button>{sync}
+        <div className="flex shrink-0 flex-wrap items-center justify-between px-3 py-1 @3xl:px-5 @3xl:py-3">
+          <Button variant="ghost" className="-ml-2 h-11 sm:pointer-fine:h-9" onClick={() => group ? select({pane:'list',type:selection.type}) : change('overview')}><ArrowLeft/>{group ? '返回分组' : '返回总览'}</Button>{sync}
         </div>
         <Library k={k} search={search} selection={selection} select={select} edit={setWriting}/>
       </TabsContent>}
@@ -146,7 +144,7 @@ function ProposalCard({p,update}: {p: Proposal;update:boolean}) {
         <RuleText text={p.content.replace(/^#\s+.*\n*/, '') || p.content}/>
       </div>
     </div>
-    <footer className="flex min-h-11 items-center justify-between border-t px-2">
+    <footer className="flex min-h-11 items-center justify-between px-2">
       <Button variant="link" className="h-11" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded?'收起全文':'展开全文'}</Button>
       {p.originTaskId ? <TaskLink id={p.originTaskId} label="查看关联任务"/> : <span className={cn(meta,'px-3')}>未记录关联任务</span>}
     </footer>
@@ -157,7 +155,7 @@ function ProposalCard({p,update}: {p: Proposal;update:boolean}) {
 function HistoryList({records,recent}: {records:Proposal[];recent?:boolean}) {
   return <section>
     <h2 className="mb-3 font-semibold">{recent?'最近提交历史（Recent Commits）':'变更历史'}</h2>
-    {!records.length ? <p className={meta}>还没有处理过的提案</p> : <ul className={cn(frame,'divide-y')}>
+    {!records.length ? <p className={meta}>还没有处理过的提案</p> : <ul className={cn(frame,'space-y-1')}>
       {records.map(p => {
         const ignored = p.state === 'rejected'
         return <li key={p.id} className="grid min-h-11 grid-cols-[1fr_auto] items-center gap-x-3 px-4 py-2 text-[13px] @3xl:grid-cols-[2fr_1.2fr_auto_1fr]">
