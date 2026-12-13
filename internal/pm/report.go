@@ -16,7 +16,7 @@ import (
 const ReportMarker = provider.ReportMarker
 
 // reportTools are the tools PM may use while reporting: looking only, never changing anything.
-var reportTools = []string{"get_task", "task_runs", "project_status", "list_tasks", "recall"}
+var reportTools = []string{"get_task", "task_runs", "project_status", "list_tasks", "recall", "diagnose", "engine_quota", "task_log"}
 
 // Watch reports task outcomes back to the person until ctx ends (design §7.6).
 func (a *Agent) Watch(ctx context.Context, every time.Duration) {
