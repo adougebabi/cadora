@@ -1,83 +1,77 @@
-import { useId, useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, ChevronRight, Loader2 } from 'lucide-react'
 import { taskStateMeta, toneDot } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { Bot, ProgressMessage, Task } from '@/lib/types'
-import { ChatCard, ChatCardInset, cardRowClass } from './card'
 
 /**
- * PM's processing steps as a live list in a C-20 card (ui-spec C-22): open while PM works, each step ticked as it
- * finishes, folded to a one-line summary when done. Once the reader opens or closes it, their choice wins.
+ * A bot's processing steps as one borderless live line under the newest message (ui-design-language 一.4):
+ * pulsing avatar · "<name> 正在思考 · <current step> (第 n/total 步) ▸". Folded by default, also while the bot works;
+ * tapping the line opens the steps in place, lightly, without a card.
  */
-export function ThinkingSteps({ m }: { m: ProgressMessage }) {
+export function ThinkingSteps({ m, name, avatar }: { m: ProgressMessage; name?: string; avatar?: ReactNode }) {
   const { t } = useTranslation()
   const panelId = useId()
-  const [choice, setChoice] = useState<boolean | null>(null)
-  const open = choice ?? !m.done
+  const [open, setOpen] = useState(false)
   const total = m.steps.length
   const activeIndex = m.steps.findIndex((s) => s.state === 'active')
   const active = m.steps[activeIndex]
   const doneCount = m.steps.filter((s) => s.state === 'done').length
+  const who = name ?? 'PM Bot'
   return (
-    <ChatCard busy={!m.done} className="max-w-[30rem]">
-      <ChatCardInset className="gap-0 pt-1.5 lg:gap-0">
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={panelId}
-          onClick={() => setChoice(!open)}
-          data-testid="thinking-toggle"
-          className={cn(cardRowClass, 'items-start bg-transparent py-2.5 select-none')}
-        >
-          <span className="flex size-5 shrink-0 items-center justify-center" aria-hidden>
-            {m.done ? <Check className="size-4 text-success" /> : <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />}
+    <div data-testid="thinking-line" aria-busy={!m.done || undefined} className="min-w-0">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen(!open)}
+        data-testid="thinking-toggle"
+        className="group flex min-h-11 max-w-full items-center gap-2 rounded-full pe-2 text-start text-[13px] text-muted-foreground outline-none select-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        <span className="relative flex size-6 shrink-0 items-center justify-center" aria-hidden>
+          <span className={cn('relative flex rounded-full', !m.done && 'animate-pulse ring-2 ring-[#06B6D4]/45 motion-reduce:animate-none')}>
+            {avatar ?? <span className="size-6 rounded-full bg-muted" />}
           </span>
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-snug">
-            {m.done ? (
-              <>
-                <span className="text-xs">{t('chat.stepsDone', { total })}</span>
-                {m.summary && <span className="font-medium text-foreground [overflow-wrap:anywhere]">{m.summary}</span>}
-              </>
-            ) : (
-              <>
-                <span className="text-xs tabular-nums">{t('chat.stepsLive', { n: Math.max(activeIndex, doneCount) + 1, total })}</span>
-                <span className="font-medium text-foreground [overflow-wrap:anywhere]">{active?.label ?? t('chat.thinking')}</span>
-              </>
-            )}
-          </span>
-          <ChevronRight className={cn('mt-0.5 size-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none', open && 'rotate-90')} aria-hidden />
-        </button>
-        <div
-          id={panelId}
-          aria-hidden={!open}
-          inert={!open}
-          className={cn('grid transition-[grid-template-rows] duration-240 motion-reduce:transition-none', open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')}
-        >
-          <div className="min-h-0 overflow-hidden">
-            <ol aria-label={t('chat.steps')} data-testid="thinking-steps" className="flex flex-col gap-0.5 px-3 pt-0.5 pb-2">
-              {m.steps.map((s, i) => (
-                <li key={`${i}:${s.label}`} data-state={s.state} className="flex min-h-8 items-center gap-2.5 text-[13px]">
-                  <StepIcon state={s.state} />
-                  <span
-                    className={cn(
-                      'min-w-0 flex-1 leading-snug [overflow-wrap:anywhere]',
-                      s.state === 'active' && 'font-medium text-foreground',
-                      s.state === 'done' && 'text-foreground/80',
-                      s.state === 'todo' && 'text-muted-foreground/70',
-                    )}
-                  >
-                    {s.label}
-                  </span>
-                  <span className="sr-only">{t(s.state === 'done' ? 'chat.stepDone' : s.state === 'active' ? 'chat.stepActive' : 'chat.stepTodo')}</span>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </div>
-      </ChatCardInset>
-    </ChatCard>
+        </span>
+        <span className="min-w-0 truncate">
+          <span className="font-medium text-foreground">{who}</span>
+          {m.done ? (
+            <>
+              {' '}{t('chat.stepsDone', { total })}
+              {m.summary && <> · {m.summary}</>}
+            </>
+          ) : (
+            <>
+              {' '}{t('chat.thinkingNow')}
+              {active?.label && <> · {active.label}</>}
+              {total > 0 && <span className="tabular-nums"> {t('chat.stepOf', { n: Math.max(activeIndex, doneCount) + 1, total })}</span>}
+            </>
+          )}
+        </span>
+        <ChevronRight className={cn('size-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none', open && 'rotate-90')} aria-hidden />
+      </button>
+      {/* Opens in one step, not animated: a growing list would outrun the chat's keep-at-bottom check. */}
+      <ol id={panelId} hidden={!open} aria-label={t('chat.steps')} data-testid="thinking-steps" className="flex flex-col gap-0.5 ps-8 pb-1">
+        {m.steps.map((s, i) => (
+          <li key={`${i}:${s.label}`} data-state={s.state} className="flex min-h-7 items-center gap-2.5 text-[13px]">
+            <StepIcon state={s.state} />
+            <span
+              className={cn(
+                'min-w-0 flex-1 leading-snug [overflow-wrap:anywhere]',
+                s.state === 'active' && 'font-medium text-foreground',
+                s.state === 'done' && 'text-foreground/80',
+                s.state === 'todo' && 'text-muted-foreground/70',
+              )}
+            >
+              {s.label}
+            </span>
+            <span className="sr-only">{t(s.state === 'done' ? 'chat.stepDone' : s.state === 'active' ? 'chat.stepActive' : 'chat.stepTodo')}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
   )
 }
 
