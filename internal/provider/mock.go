@@ -39,6 +39,8 @@ var (
 	moveRe         = regexp.MustCompile(`提前|置顶|优先|先做|最前|排前|调到|移到|放最前|放前面|排第`)
 	positionRe     = regexp.MustCompile(`第\s*(\d+)\s*位?`)
 	highPriorityRe = regexp.MustCompile(`(?i)高优先级|紧急|加急|马上|立刻|priority\s*=\s*high`)
+	confirmDraftRe = regexp.MustCompile(`按这个建|就按这个|可以，建吧|就这样建`)
+	reviseDraftRe  = regexp.MustCompile(`我再改改`)
 	lowPriorityRe  = regexp.MustCompile(`(?i)低优先级|不急|不紧急|有空再做|priority\s*=\s*low`)
 )
 
@@ -152,6 +154,13 @@ func (Mock) answer(req Request) (Response, error) {
 			return call("move_task", map[string]any{"id": id, "position": pos}), nil
 		}
 		return say(movedFrom(id, pos, lastResult)), nil
+	case reviseDraftRe.MatchString(user):
+		return say("好，你说说哪里要改，我按你的意见重出一版。"), nil
+	case confirmDraftRe.MatchString(user):
+		if !has("confirm_draft") {
+			return call("confirm_draft", map[string]any{}), nil
+		}
+		return say(createdFrom(lastResult)), nil
 	case questionRe.MatchString(user):
 		if !has("list_tasks") {
 			return call("list_tasks", map[string]any{}), nil
@@ -160,6 +169,9 @@ func (Mock) answer(req Request) (Response, error) {
 	default:
 		if !has("list_tasks") {
 			return call("list_tasks", map[string]any{}), nil
+		}
+		if has("propose_tasks") {
+			return say("草案发给你了，看一眼，没问题就点「按这个建」。"), nil
 		}
 		if !has("create_tasks") {
 			title := user
@@ -182,6 +194,11 @@ func (Mock) answer(req Request) (Response, error) {
 			}
 			if p := priorityFor(user); p != "" {
 				task["priority"] = p
+			}
+			if design {
+				// A design first is a bigger change: show a draft and build once the person agrees.
+				return call("propose_tasks", map[string]any{"tasks": []map[string]any{task},
+					"summary": "这个有界面改动，我打算先让设计 bot 出原型，你确认后再开发。"}), nil
 			}
 			return call("create_tasks", map[string]any{"tasks": []map[string]any{task}}), nil
 		}

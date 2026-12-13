@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"cadora/internal/engine"
 	"cadora/internal/flow"
 	"cadora/internal/model"
 )
@@ -26,6 +27,9 @@ type waitSnapshot struct {
 	reasons map[string]string
 	ranks   map[string]int
 	targets map[string]*model.QuotaTarget
+	// failures: tasks held before any request because the API engine's settings are incomplete
+	// (engine.FailureConfig), so the task page shows the way to the settings.
+	failures map[string]string
 }
 
 // waitReasons follows NextRun. Dependency and quota waits have no dispatch rank.
@@ -42,6 +46,7 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 	snapshot := waitSnapshot{
 		order: map[string]string{}, blocked: map[string]string{},
 		reasons: map[string]string{}, ranks: map[string]int{}, targets: map[string]*model.QuotaTarget{},
+		failures: map[string]string{},
 	}
 	out, targets := snapshot.reasons, snapshot.targets
 	p, err := projectTx(tx, projectID)
@@ -186,6 +191,11 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 				keys = nil
 			} else if !q.pinned && agent {
 				out[q.task], keys = poolSummary(tx, projectID, q.kind, q.size)
+			} else if missing := apiEngineMissing(tx, q.engine); len(missing) > 0 {
+				// C4: held before dispatch, nothing is sent. It starts by itself once the settings are saved.
+				out[q.task] = "API 引擎还没配置完整（缺 " + strings.Join(missing, "、") + "）：到「设置 → 引擎 → API 引擎」补上后自动开工，在此之前不会发出请求"
+				snapshot.failures[q.task] = engine.FailureConfig
+				continue
 			} else if lbl := engineAccount(tx, q.engine, q.api); lbl != "" {
 				out[q.task] = "没有空间能跑这个引擎（" + lbl + "）"
 			} else {
@@ -291,6 +301,9 @@ func (w waitSnapshot) apply(t *model.Task) {
 	t.QueueRank = w.ranks[t.ID]
 	t.Waiting = w.reasons[t.ID]
 	t.QuotaTarget = w.targets[t.ID]
+	if f := w.failures[t.ID]; f != "" {
+		t.EngineFailure = f
+	}
 }
 
 func (s *Store) fillWaiting(projectID string, tasks []model.Task) {

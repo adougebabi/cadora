@@ -76,7 +76,7 @@ export default function InboxPage() {
   const activeBots = bots.data?.filter(bot => !bot.deleted && bot.currentTaskId)
 
   const handled = useHandled()
-  const [filter, setFilter] = useState<InboxKind | 'all'>('all')
+  const [selectedKind, setFilter] = useState<InboxKind | 'all'>('all')
   const [refreshing, setRefreshing] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(true)
   const items = inbox.data ?? []
@@ -85,6 +85,7 @@ export default function InboxPage() {
   // An id that came back (e.g. the same failure again) is pending again, not history.
   const history = handled.filter(h => !liveIds.has(h.item.id))
   const kinds = [...new Set([...items.map(i => i.kind), ...history.map(h => h.item.kind)])]
+  const filter = selectedKind !== 'all' && kinds.includes(selectedKind) ? selectedKind : 'all'
   const shown = (kind: InboxKind) => filter === 'all' || filter === kind
   const refresh = async () => {
     setRefreshing(true)
@@ -95,14 +96,14 @@ export default function InboxPage() {
   const content = (
     <div className="flex-1 space-y-6 px-2 py-2 max-lg:pb-[calc(6rem+env(safe-area-inset-bottom))] lg:px-6">
       <QueryView
-        query={inbox}
-        isEmpty={(list) => list.length === 0 && history.length === 0}
+        query={{ ...inbox, data: inbox.data && { items: inbox.data, history } }}
+        isEmpty={data => !data.items.length && !data.history.length}
         loading={<ListSkeleton rows={4} avatar={false} />}
         empty={<EmptyState icon={<CheckCheck className="size-5" />} title={t('inbox.allClear')} detail={t('inbox.allClearDetail')} />}
       >
-        {(list) => (
+        {({ items: list, history }) => (
           <>
-            {pending === 0 && history.length > 0 && filter === 'all' && (
+            {list.length === 0 && history.length > 0 && filter === 'all' && (
               <EmptyState icon={<CheckCheck className="size-5" />} title={t('inbox.allClear')} detail={t('inbox.allClearDetail')} />
             )}
             {[false, true].map(waiting => {
@@ -238,7 +239,8 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
   const space = spaceId ? spaces.data?.find(sp => sp.id === spaceId)?.name ?? spaceId : undefined
   const busy = act.isPending || decide.isPending || resolve.isPending || review.isPending
 
-  const label = (actionId: string) => item.actions.find(a => a.id === actionId)?.label
+  const options = item.actions ?? []
+  const label = (actionId: string) => options.find(a => a.id === actionId)?.label
   const run = (actionId: string) => {
     if (item.kind === 'knowledge') {
       if (actionId === 'view' && item.projectId) navigate({ to: '/p/$pid/knowledge', params: { pid: item.projectId } })
@@ -260,7 +262,11 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
       navigate({ to: '/p/$pid/settings', params: { pid: item.projectId } })
       return
     }
-    if (item.kind === 'merge' && actionId === 'merge') {
+    if (item.kind === 'failure' && actionId === 'retry' && item.taskId) {
+      act.mutate({ taskId: item.taskId, action: 'retry' }, {
+        onSuccess: () => { recordHandled(item, '已重试'); toast.success(t('toast.done')) },
+      })
+    } else if (item.kind === 'merge' && actionId === 'merge') {
       act.mutate({ taskId: item.taskId!, action: 'merge' }, { onSuccess: () => { recordHandled(item, '已合并'); toast.success(t('toast.merged', { task: item.taskId })) } })
     } else if (item.kind === 'prototype' && actionId === 'approve') {
       act.mutate({ taskId: item.taskId!, action: 'approve' }, { onSuccess: () => { recordHandled(item, '已批准'); toast.success(t('toast.approved', { task: item.taskId })) } })
@@ -284,7 +290,7 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
 
   // Heavy last: the primary action sits against the right edge (A-01), matching PM chat cards.
   // Proposals read as 忽略 / 写入仓库 so the in-place choice says where the text goes.
-  const actions = [...item.actions]
+  const actions = [...options]
     .map(a => item.kind === 'knowledge' ? { ...a, label: proposalLabels[a.id] ?? a.label } : a)
     .sort((x, y) => Number(!!x.primary) - Number(!!y.primary))
   const source = bot?.name ?? defaultSource[item.kind] ?? (space && `空间 ${space}`)
@@ -332,9 +338,9 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
               <ChevronRight className="size-4 shrink-0" aria-hidden />
             </Link>
           ))}
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-3">
             {actions.map((a) => (
-              <Button key={a.id} type="button" variant={a.primary && item.kind !== 'quota' ? 'default' : 'outline'} size="sm" className="relative min-h-0! h-8 max-w-full rounded-lg px-3 text-[13px] after:absolute after:inset-x-0 after:-inset-y-1.5" disabled={busy} onClick={() => run(a.id)}>
+              <Button key={a.id} type="button" variant={a.primary && item.kind !== 'quota' ? 'default' : 'outline'} size="sm" className="relative min-h-8! h-auto max-w-full rounded-lg px-3 py-1 whitespace-normal [overflow-wrap:anywhere] text-[13px] after:absolute after:inset-x-0 after:-inset-y-1.5" disabled={busy} onClick={() => run(a.id)}>
                 {a.label}
               </Button>
             ))}

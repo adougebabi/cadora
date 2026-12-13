@@ -1,4 +1,4 @@
-import { isRunningTask } from '@/lib/queue'
+import { runningTaskCount } from '@/lib/queue'
 import { useState, type ReactNode } from 'react'
 import { Link, Navigate } from '@tanstack/react-router'
 import { Boxes, UsersRound, ChevronDown, ChevronRight, Plus, Search } from 'lucide-react'
@@ -126,7 +126,7 @@ function Workbench() {
                   <Row kind="pm" pid={pid} title="PM" conversation={pm}
                     avatar={pmBot ? <MemberAvatar bot={pmBot} size={40} /> : <BotAvatar role="pm" seed={7} shape="squircle" size={40} />} />
                   <Row kind="group" pid={pid} title={`${name} · 项目组`} conversation={group}
-                    avatar={<UsersRound className="size-11 rounded-full bg-muted p-2.5 text-muted-foreground" />} />
+                    avatar={<UsersRound aria-hidden="true" className="size-11 rounded-full bg-muted p-2.5 text-muted-foreground" />} />
                 </ul>
               )}
             </section>
@@ -176,9 +176,14 @@ function Row({ kind, pid, title, conversation, avatar }: {
 
 function RunningCount({ pid }: { pid: string }) {
   const tasks = useTasks(pid)
-  const count = tasks.data?.filter(task => task.kind !== 'parent' && isRunningTask(task)).length
+  const count = tasks.data && runningTaskCount(tasks.data)
+  if (count === undefined) {
+    return <span className="ms-auto shrink-0 text-[13px] font-normal text-muted-foreground">
+      {tasks.isError ? '运行数获取失败' : '统计中…'}
+    </span>
+  }
   return <span className="ms-auto inline-flex shrink-0 items-center gap-1.5 text-[13px] font-normal text-muted-foreground tabular-nums">
     <span className={count ? 'size-2 rounded-full bg-info' : 'size-2 rounded-full bg-muted-foreground/50'} />
-    {count ?? '未知'} 运行中
+    {count} 运行中
   </span>
 }

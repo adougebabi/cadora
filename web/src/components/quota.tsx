@@ -1,13 +1,13 @@
 // Quota usage per bot and engine (T-76): what the engine reported, per subscription account (an engine's
 // login on a space) and per bot sharing it. Unknown stays "未知" with its reason, never 0.
-import { ResetButton } from '@/components/engine-limit'
+import { EngineLimit, ResetButton } from '@/components/engine-limit'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CircleHelp, RotateCw, Server, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Pill, QueryView, Section, Segmented, TimeAgo } from '@/components/common'
-import { useBotQuota, useProjectQuota } from '@/lib/queries'
+import { useSpaces, useBotQuota, useProjectQuota } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import type { AccountQuota, Bot, LimitEvent, QuotaWindowKey, QuotaWindowState, QuotaWindowView, TokenTotals } from '@/lib/types'
 
@@ -15,7 +15,7 @@ const compact = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFra
 const full = new Intl.NumberFormat('zh-CN')
 const at = (ms: number) => new Date(ms).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 
-function Tokens({ n }: { n: number }) {
+export function Tokens({ n }: { n: number }) {
   return <span title={`${full.format(n)} token`}>{compact.format(n)}</span>
 }
 
@@ -135,6 +135,14 @@ function SourcePill({ source }: { source?: 'engine' | 'local' }) {
 }
 
 /** One subscription account: what the engine said about its windows, and each bot's share (C3). */
+function ApiAccountLimit({ account }: { account: AccountQuota }) {
+  const spaces = useSpaces()
+  const engine = spaces.data?.find(s => s.id === account.spaceId)?.engines.find(e => e.name === account.engine)
+  if (!engine) return <p className="text-[13px]">{account.limitReason}</p>
+  if (engine.state !== 'limited' && !engine.resets?.length) return null
+  return <dl className="text-[13px]"><EngineLimit engine={engine} spaceId={account.spaceId} /></dl>
+}
+
 function AccountBlock({ a, me, projectId }: { a: AccountQuota; me?: string; projectId?: string }) {
   const { t } = useTranslation()
   const known = a.total.input + a.total.output
@@ -145,14 +153,14 @@ function AccountBlock({ a, me, projectId }: { a: AccountQuota; me?: string; proj
         <Server className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
         <div className="min-w-0 flex-1">
           <p className="text-[15px] font-medium [overflow-wrap:anywhere]">{t('quota.account', { space: a.spaceName, engine: a.engine })}</p>
-          <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{a.account ? t('quota.accountName', { name: a.account }) : t('quota.accountBySpace')}</p>
+          <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{a.engine === 'API 引擎' ? '模型接口 · 按空间单独记录' : a.account ? t('quota.accountName', { name: a.account }) : t('quota.accountBySpace')}</p>
         </div>
         {a.state === 'limited' && (
           <Pill tone="warning">{t('quota.limited')}</Pill>
         )}
       </div>
 
-      {a.state === 'limited' && (
+      {a.engine === 'API 引擎' ? <ApiAccountLimit account={a} /> : a.state === 'limited' && (
         <div role="status" className="space-y-1.5 rounded-md bg-muted px-3 py-2.5 text-[13px]">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium">{a.limitedUntil ? t('quota.pausedUntil', { at: at(a.limitedUntil) }) : t('quota.paused')}</span>
@@ -271,7 +279,7 @@ function LimitList({ limits }: { limits: LimitEvent[] }) {
 export function BotQuotaCard({ bot }: { bot: Bot }) {
   const { t } = useTranslation()
   const [win, setWin] = useState<QuotaWindowKey>('5h')
-  const q = useBotQuota(bot.id, win)
+  const q = useBotQuota(bot.id, win, bot.engine)
   const id = useId()
   return (
     <section aria-labelledby={id} aria-busy={q.isFetching || undefined} className="space-y-3 rounded-xl border bg-card p-3">

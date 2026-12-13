@@ -222,6 +222,9 @@ type RunResult struct {
 	// SiteArtifact: a code-mode design's static build (.tar.gz), clickable like an HTML prototype.
 	SiteArtifact string `json:"siteArtifact,omitempty"`
 	NoRetry      bool   `json:"noRetry,omitempty"`
+	// EngineFailure: why the model API stopped the run (engine.FailureAuth … FailureConfig), for the task's
+	// recovery panel; empty for every other result.
+	EngineFailure string `json:"engineFailure,omitempty"`
 }
 
 // ---------- invites and joining ----------
@@ -330,6 +333,10 @@ func syncEngines(tx *sql.Tx, spaceID string, det Detected, now int64) error {
 		if key == "script" && !have[key] {
 			continue
 		}
+		if key == engine.APIEngineKey {
+			// The API engine needs no CLI: the space declares it, and it is usable once its settings are complete.
+			state = apiEngineState(tx, det)
+		}
 		if _, err := tx.Exec(`INSERT INTO engine_accounts(space_id,engine,state,limited_until) VALUES(?,?,?,0)
 			ON CONFLICT(space_id,engine) DO UPDATE SET state=excluded.state,limited_until=0,limit_reason='',limit_reset=0,limit_source='',
 				utilization=CASE WHEN engine_accounts.state='limited' THEN 0 ELSE engine_accounts.utilization END
@@ -354,6 +361,8 @@ func engineLabel(key string) string {
 		return "Antigravity"
 	case "script":
 		return "脚本"
+	case engine.APIEngineKey:
+		return engine.APIEngineLabel
 	}
 	return key
 }
@@ -969,6 +978,13 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				Repo:   RepoSpec{URL: c.repo, Target: c.target, Branch: c.branch},
 				Engine: EngineSpec{Key: engineKey, Model: c.model, MaxMinutes: runMinutes(c.size)},
 				Merge:  MergeSpec{Mode: st.MergeMode}}
+			if engineKey == engine.APIEngineKey && (agentRun(c.kind) || c.kind == "resolve") {
+				// The API engine (T-216): its own settings, the key for the space only (see redactSpec). The
+				// run, its limits and its usage ledger rows are under the API engine's own name (T-217).
+				sp.Engine.API = apiEngineSpec(tx)
+				sp.Engine.MaxTurns = engine.DefaultAPIMaxTurns
+				engineName = engine.APIEngineLabel
+			}
 			if useAPI {
 				sp.Engine.API = apiSpec(tx, engineKey)
 				if sp.Engine.MaxTurns == 0 {
@@ -1722,6 +1738,11 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				g.Evaluate()
 				return f.gateBlocked(botID, g, r.Summary)
 			}
+			if outcome == "failed" && r.NoRetry && r.EngineFailure != "" {
+				// The model API stopped the run (unreachable, settings incomplete): the same run would hit the
+				// same wall, so the task stops where it is with the cause and the way out, no rework round.
+				return f.parkEngineFailure(botID, r.EngineFailure, summary)
+			}
 			if outcome == "failed" {
 				tx.Exec("UPDATE tasks SET state='ready', parked_reason=?, updated=? WHERE id=?", "上次开发没完成："+truncate(summary, 60), now, taskID)
 				if _, err := insertMessage(tx, now, group, "bot:"+botID, "result", map[string]any{"taskId": taskID, "phase": "result", "outcome": "fail", "headline": "开发没完成", "detail": summary}); err != nil {
@@ -1889,7 +1910,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				if err != nil || batchPosted {
 					return err
 				}
-				_, err = insertMessage(tx, now, "pm:"+t.ProjectID, "pm", "text", map[string]any{"taskId": taskID, "text": fmt.Sprintf("我把 %s「%s」合并完了。", taskID, t.Title)})
+				_, err = insertMessage(tx, now, "pm:"+t.ProjectID, "pm", "text", map[string]any{"taskId": taskID, "text": fmt.Sprintf("我把 %s「%s」合并完了。", taskID, t.Title), systemNoticeKey: true})
 				return err
 			case r.Conflict:
 				return f.handBackConflict(f.conflictReport(r.ConflictFiles), "合并冲突", r.ConflictFiles, true)
@@ -2060,6 +2081,35 @@ func (f *flowTx) backToDev(summary, from string) error {
 }
 
 // park stops the task in place with a reason and asks the person, recommending a retry.
+// parkEngineFailure stops a task whose model API run failed in a way a retry cannot fix by itself (network
+// down after a few tries, API engine settings incomplete). The task stays parked with the reason; the task
+// page offers the way out (Settings → engines, then retry). The bot says it in one line, the raw report folded.
+func (f *flowTx) parkEngineFailure(botID, failure, summary string) error {
+	why := map[string]string{
+		engine.FailureNetwork: "连不上模型 API",
+		engine.FailureConfig:  "API 引擎还没配置完整",
+		engine.FailureAuth:    "API Key 无效",
+		engine.FailureBalance: "API 余额不足",
+		engine.FailureRate:    "API 被限流",
+	}[failure]
+	if why == "" {
+		why = "模型 API 拒绝了这次运行"
+	}
+	way := "到「设置 → 引擎 → API 引擎」检查后在任务里点重试"
+	if failure == engine.FailureNetwork {
+		way = "检查网络和 Base URL 后在任务里点重试"
+	} else if failure == engine.FailureConfig {
+		way = "到「设置 → 引擎 → API 引擎」补上配置后在任务里点重试，这次没有发出请求"
+	}
+	parked := firstNonEmpty(strings.TrimSpace(summary), why+"："+way)
+	if _, err := f.tx.Exec("UPDATE tasks SET state='parked', parked_reason=?, updated=? WHERE id=?", parked, f.now, f.t.ID); err != nil {
+		return err
+	}
+	_, err := insertMessage(f.tx, f.now, "group:"+f.t.ProjectID, "bot:"+botID, "result", map[string]any{"taskId": f.t.ID, "phase": "result", "outcome": "fail",
+		"headline": fmt.Sprintf("%s %s，我先停在这里，%s", f.t.ID, why, way), "detail": summary})
+	return err
+}
+
 func (f *flowTx) park(reason, kind string) error {
 	var text, summary string
 	switch kind {

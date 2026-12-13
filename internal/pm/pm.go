@@ -18,8 +18,15 @@ import (
 	"cadora/internal/store"
 )
 
-// MaxSteps bounds one turn's tool loop: PM must answer within this many model calls.
-const MaxSteps = 6
+// MaxSteps bounds one turn's tool loop: PM must answer within this many model calls. The last call
+// gets no tools, so a long look-around still ends in an answer built from what PM found.
+const MaxSteps = 16
+
+// TurnTimeout bounds one turn end to end (reviewing prototypes and pages takes a few minutes).
+const TurnTimeout = 8 * time.Minute
+
+// MaxTurnTokens caps the tokens one turn may spend; past it PM answers with what it has.
+const MaxTurnTokens = 600_000
 
 // SummarizeAfter is how many PM-chat messages may pile up before the rolling summary is rewritten.
 const SummarizeAfter = 30
@@ -75,7 +82,7 @@ func (a *Agent) enqueue(j job) {
 
 func (a *Agent) worker(q chan job) {
 	for j := range q {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), TurnTimeout)
 		if err := a.turn(ctx, j); err != nil {
 			a.Log.Printf("pm: %s: %v", j.conversation, err)
 		}
@@ -142,18 +149,28 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	}
 	tools := toolset(a.Store, projectID, j.message.ID)
 	tools.conv = j.conversation
+	tools.vision = provider.AcceptsImages(a.Provider)
 	var reply, replyDetail string
 	var did []string
+	spent := 0
 	for i := 0; i < MaxSteps; i++ {
 		w.round()
-		res, err := a.Provider.Chat(ctx, provider.Request{Messages: msgs, Tools: tools.defs(), OnDelta: w.write})
+		req := provider.Request{Messages: msgs, Tools: tools.defs(), OnDelta: w.write}
+		if i == MaxSteps-1 || spent >= MaxTurnTokens {
+			// Out of steps or budget: answer now from what was found, saying what is still open.
+			req.Tools = nil
+			req.Messages = append(append([]provider.Message{}, msgs...), provider.Message{Role: "system",
+				Content: "这一轮能用的步数到了。不要再调用工具，根据已经查到的直接回答他；没查完的部分说清楚查到哪了、下一步是什么。"})
+		}
+		res, err := a.Provider.Chat(ctx, req)
 		if err != nil {
 			reply, replyDetail = failureText(err)
 			break
 		}
 		a.recordUsage(projectID, res)
+		spent += res.Usage.PromptTokens + res.Usage.CompletionTokens
 		m := res.Message
-		if len(m.ToolCalls) == 0 {
+		if len(m.ToolCalls) == 0 || req.Tools == nil {
 			reply = strings.TrimSpace(m.Content)
 			break
 		}
@@ -167,6 +184,9 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 				did = append(did, summary)
 			}
 			msgs = append(msgs, provider.Message{Role: "tool", ToolCallID: tc.ID, Name: tc.Function.Name, Content: out})
+		}
+		if look := tools.takeLooks(); look != nil {
+			msgs = append(msgs, *look)
 		}
 	}
 	if reply == "" {
@@ -265,11 +285,11 @@ func (w *replyWriter) finish(reply, detail string) error {
 
 func stepFor(tool string) int {
 	switch tool {
-	case "list_tasks", "get_task", "list_constraints", "project_status", "task_runs", "recall", "diagnose", "engine_quota", "task_log", "diagnose_dispatch":
+	case "list_tasks", "get_task", "list_constraints", "view_prototype", "view_images", "project_status", "task_runs", "recall", "diagnose", "engine_quota", "task_log", "diagnose_dispatch":
 		return 1
-	case "create_tasks", "move_task", "task_action", "reassign_task", "start_investigation", "heal_dispatch":
+	case "create_tasks", "confirm_draft", "move_task", "task_action", "reassign_task", "start_investigation", "heal_dispatch":
 		return 3
-	case "record_constraint", "ask_decision", "remember":
+	case "record_constraint", "ask_decision", "remember", "propose_tasks":
 		return 2
 	}
 	return 1

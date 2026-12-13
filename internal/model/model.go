@@ -119,13 +119,18 @@ type Task struct {
 	StepSkips      []StepSkip `json:"stepSkips,omitempty"`
 	CurrentRunKind string     `json:"-"`
 
-	QuotaTarget  *QuotaTarget `json:"quotaTarget,omitempty"`
-	ID           string       `json:"id"`
-	ProjectID    string       `json:"projectId"`
-	Kind         string       `json:"kind"`
-	Title        string       `json:"title"`
-	State        string       `json:"state"`
-	ParkedReason string       `json:"parkedReason,omitempty"`
+	QuotaTarget *QuotaTarget `json:"quotaTarget,omitempty"`
+	// EngineKey is "api" when the task's bot runs on the API engine (empty otherwise).
+	EngineKey string `json:"engineKey,omitempty"`
+	// EngineFailure is why the API engine stopped or holds the task: auth, balance, rate, network or
+	// configuration (settings incomplete, no request sent). Empty when it is not stopped by the API engine.
+	EngineFailure string `json:"engineFailure,omitempty"`
+	ID            string `json:"id"`
+	ProjectID     string `json:"projectId"`
+	Kind          string `json:"kind"`
+	Title         string `json:"title"`
+	State         string `json:"state"`
+	ParkedReason  string `json:"parkedReason,omitempty"`
 	// QueueReason explains dispatch order. QueueWait separates dependency and quota holds.
 	QueueReason string `json:"queueReason,omitempty"`
 	QueueWait   string `json:"queueWait,omitempty"`
@@ -209,6 +214,38 @@ type Run struct {
 	Summary   string   `json:"summary"`
 	Minutes   int      `json:"minutes"`
 	Cost      *float64 `json:"cost,omitempty"`
+	// Usage: the tokens the engine reported for this run; nil for runs that start no model.
+	Usage *RunUsage `json:"usage,omitempty"`
+}
+
+// RunUsage is what one run took. Input counts every input token, Cached and CacheWrite included.
+// Cost is the API-price equivalent: the engine's own figure (CostSource "engine") or the built-in price
+// table (CostSource "price"); "" when neither is known. Known false: the engine reported no tokens.
+type RunUsage struct {
+	Input      int64   `json:"input"`
+	Output     int64   `json:"output"`
+	Cached     int64   `json:"cached"`
+	CacheWrite int64   `json:"cacheWrite"`
+	Model      string  `json:"model,omitempty"`
+	Cost       float64 `json:"cost"`
+	CostSource string  `json:"costSource,omitempty"`
+	Known      bool    `json:"known"`
+}
+
+// TaskUsage sums a task's model runs (and its sub-tasks' for a parent). UnknownRuns ran a model but
+// reported no tokens; they are counted, never added as zero. Estimated: part of Cost comes from the
+// price table; Unpriced runs have tokens but no price.
+type TaskUsage struct {
+	Runs        int     `json:"runs"`
+	UnknownRuns int     `json:"unknownRuns"`
+	Input       int64   `json:"input"`
+	Output      int64   `json:"output"`
+	Cached      int64   `json:"cached"`
+	CacheWrite  int64   `json:"cacheWrite"`
+	Cost        float64 `json:"cost"`
+	Estimated   bool    `json:"estimated,omitempty"`
+	Unpriced    int     `json:"unpriced,omitempty"`
+	Subtasks    int     `json:"subtasks,omitempty"`
 }
 
 // Anomaly is one problem the PM patrol found (T-154). The fingerprint is the same every time the same
