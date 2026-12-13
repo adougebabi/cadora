@@ -38,10 +38,12 @@ func (s *Server) spaceAuth(fn spaceHandler) http.Handler {
 		}
 		id, err := s.Store.SpaceByToken(strings.TrimSpace(token))
 		if err != nil {
+			s.noteNext(r, nil, err)
 			writeErr(w, err)
 			return
 		}
 		out, err := fn(w, r, id)
+		s.noteNext(r, out, err)
 		if err == errWritten {
 			return
 		}
@@ -55,6 +57,24 @@ func (s *Server) spaceAuth(fn spaceHandler) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, out)
 	})
+}
+
+// noteNext records how a call to the dispatch endpoint ended, for PM's diagnosis: 5xx with the real
+// error (the response itself only says "internal error"), and whether it handed out a run.
+func (s *Server) noteNext(r *http.Request, out any, err error) {
+	if r.URL.Path != "/space/v1/next" {
+		return
+	}
+	status := http.StatusOK
+	if err != nil {
+		status = http.StatusInternalServerError
+		var se *store.Error
+		if errors.As(err, &se) {
+			status = se.Status
+		}
+	}
+	spec, _ := out.(*store.RunSpec)
+	s.Store.NoteNext(status, err, spec != nil)
 }
 
 // errWritten tells spaceAuth the handler already wrote the response (file downloads).

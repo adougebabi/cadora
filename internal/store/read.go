@@ -324,7 +324,23 @@ func (s *Store) Runs(taskID string) ([]model.Run, error) {
 		}
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	// The patrol's findings go with the run they were found on (T-154).
+	found, err := s.TaskAnomalies(taskID)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range found {
+		for i := range out {
+			if out[i].ID == a.RunID {
+				out[i].Anomalies = append(out[i].Anomalies, a)
+			}
+		}
+	}
+	return out, nil
 }
 
 // ---------- spaces ----------
