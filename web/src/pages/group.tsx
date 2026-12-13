@@ -1,5 +1,5 @@
 import { useIsDesktop } from '@/lib/use-desktop'
-import { GroupBar, useScrollCollapse } from '@/components/layout/group-bar'
+import { GroupBar } from '@/components/layout/group-bar'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -16,7 +16,7 @@ import { TaskQueue, TaskBoard, TaskBoardError, TaskBoardSkeleton } from '@/compo
 import { NewTaskButton } from '@/components/task/new-task'
 import { Composer, MessageList } from '@/components/chat'
 import { ChatDropZone } from '@/components/chat/images'
-import { useBots, useTeam, useMarkRead, useMessages, useProject, useTasks } from '@/lib/queries'
+import { useBots, useTeam, useKnowledge, useMarkRead, useMessages, useProject, useTasks } from '@/lib/queries'
 import { groupDispatches, messageTasks } from '@/components/chat/group-message'
 import KnowledgePanel from './knowledge'
 import { rememberGroupView, useUi, type GroupView } from '@/store/ui'
@@ -72,7 +72,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: 'chat' | 'board' | '
   }
   const view: GroupView = tab === 'queue' ? 'board' : tab
   useEffect(() => rememberGroupView(pid, view), [pid, view])
-  const { collapsed, handlers } = useScrollCollapse(`${pid}:${view}`)
+  const knowledge = useKnowledge(pid)
   const team = bots.data ?? []
   const desktop = useIsDesktop('(min-width: 769px)')
   const [toolbar, setToolbar] = useState<'search' | 'filter'>()
@@ -106,8 +106,8 @@ function GroupView({ pid, tab, label }: { pid: string; tab: 'chat' | 'board' | '
   </>
   return (
     <div className="flex h-full min-w-0 flex-col bg-sidebar lg:pt-3.5 lg:pe-3.5">
-      <section {...handlers} className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background lg:rounded-t-xl lg:border lg:border-b-0">
-        <GroupBar menu={menu} online={bots.data?.filter(b => b.status !== 'offline').length} name={name} view={view} onChange={setTab} boardCount={tasks.data ? items.length : undefined} collapsed={collapsed}
+      <section className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background lg:rounded-t-xl lg:border lg:border-b-0">
+        <GroupBar menu={menu} online={bots.data?.filter(b => b.status !== 'offline').length} name={name} view={view} onChange={setTab} boardCount={tasks.data ? items.length : undefined} knowledgeCount={knowledge.data?.docs.length}
           actions={<>
             {!desktop && tab === 'chat' && <>
               <Button variant="ghost" size="icon-touch" className="relative" aria-label="看板" onClick={() => setTab('board')}>
@@ -117,14 +117,22 @@ function GroupView({ pid, tab, label }: { pid: string; tab: 'chat' | 'board' | '
               <Button variant="ghost" size="icon-touch" aria-label="知识" onClick={() => setTab('knowledge')}><BookOpen /></Button>
             </>}
             {!desktop && tab === 'knowledge' && <div ref={setKnowledgeBar} className="flex gap-1" />}
-            {tab === 'chat' && <Button variant="ghost" size="icon-touch" aria-label="筛选" aria-expanded={filtering} aria-controls="group-chat-filter"
+            {!desktop && tab === 'chat' && <Button variant="ghost" size="icon-touch" aria-label="筛选" aria-expanded={filtering} aria-controls="group-chat-filter"
               className={cn(filtering && 'bg-[#4F46E5]/[0.08] text-[#4F46E5] dark:bg-primary/15 dark:text-primary')} onClick={() => toggleFilter(!filtering)}><SlidersHorizontal /></Button>}
             {!desktop && tab === 'board' && <>
               <Button variant="ghost" size="icon-touch" aria-label="筛选" aria-expanded={toolbar === 'filter'} onClick={() => setToolbar(toolbar === 'filter' ? undefined : 'filter')}><SlidersHorizontal /></Button>
               <Button variant="ghost" size="icon-touch" aria-label="搜索" aria-expanded={toolbar === 'search'} onClick={() => setToolbar(toolbar === 'search' ? undefined : 'search')}><Search /></Button>
               {createTask}
             </>}
-            {desktop && tab === 'board' && <Button variant="ghost" size="icon-touch" aria-label="搜索" onClick={() => document.getElementById('board-search')?.focus()}><Search /></Button>}
+            {desktop && <>
+              <Button variant="ghost" size="icon-touch" aria-label="搜索" onClick={async () => {
+                if (tab === 'chat') toggleFilter(true)
+                if (tab === 'knowledge') await navigate({to:'/p/$pid/knowledge', params:{pid}, search:{tab:'library'}})
+                if (tab === 'queue') await setTab('board')
+                requestAnimationFrame(() => document.querySelector<HTMLInputElement>(tab === 'chat' ? '[aria-label="搜索消息"]' : tab === 'knowledge' ? '[aria-label="搜索规则"]' : '#board-search')?.focus())
+              }}><Search /></Button>
+              <Button variant="ghost" size="icon-touch" aria-label="项目设置" onClick={() => navigate({ to: '/p/$pid/settings', params: { pid } })}><Settings /></Button>
+            </>}
             {desktop && <DropdownMenu>
               <DropdownMenuTrigger render={<Button variant="ghost" size="icon-touch" aria-label="更多" />}><Ellipsis /></DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-44 rounded-xl p-1.5 [&_[data-slot=dropdown-menu-item]]:min-h-11 [&_[data-slot=dropdown-menu-item]]:gap-2.5 [&_[data-slot=dropdown-menu-item]]:px-2.5">

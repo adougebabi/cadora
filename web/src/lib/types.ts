@@ -61,6 +61,7 @@ export interface ProjectSettings {
 }
 
 export interface Bot {
+  slotLimit?: number
   id: string
   projectId: string
   role: Role

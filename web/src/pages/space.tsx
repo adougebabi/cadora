@@ -1,16 +1,21 @@
+import { CurrentProject } from '@/lib/overview'
+import { DesktopProjectBar } from '@/components/layout/group-bar'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { useIsDesktop } from '@/lib/use-desktop'
+import { Input } from '@/components/ui/input'
 import { BotSlots } from '@/components/space/bot-slots'
 import { useSlotSnapshot } from '@/lib/slots'
 import { SpaceResources } from '@/components/space/resources'
 import { EngineLimit } from '@/components/engine-limit'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { toast } from 'sonner'
-import { Link } from '@tanstack/react-router'
-import { Check, Copy, Cpu, Loader2, MemoryStick, Plus, Trash2 } from 'lucide-react'
+import { Link, useNavigate } from '@tanstack/react-router'
+import { Search, Settings, Ellipsis, Check, Copy, Cpu, Loader2, MemoryStick, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CopyCommand, EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, TimeAgo, useTimeAgo } from '@/components/common'
-import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useAllBots } from '@/lib/queries'
+import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useAllBots, useKnowledge, useTasks } from '@/lib/queries'
 import { spaceStateTone } from '@/lib/status'
 import type { Space } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -19,11 +24,45 @@ function SpaceUsagePlaceholder() {
   return <p role="status" className="text-sm text-muted-foreground">正在读取空间占用…</p>
 }
 
+function SpaceHeader({pid, name, online, onSearch}: {
+  pid: string; name: string; online?: number; onSearch: () => void
+}) {
+  const navigate = useNavigate()
+  const tasks = useTasks(pid)
+  const knowledge = useKnowledge(pid)
+  return <DesktopProjectBar name={name} online={online}
+    boardCount={tasks.data?.filter(task => !task.parentId && task.state !== 'canceled').length}
+    knowledgeCount={knowledge.data?.docs.length}
+    onChange={view => view === 'knowledge'
+      ? navigate({to:'/p/$pid/knowledge', params:{pid}})
+      : navigate({to:'/p/$pid/group', params:{pid}, search:{tab:view === 'board' ? 'board' : undefined}})}
+    actions={<>
+      <Button variant="ghost" size="icon-touch" aria-label="搜索项目和智能体" onClick={onSearch}><Search /></Button>
+      <Button variant="ghost" size="icon-touch" aria-label="项目设置" render={<Link to="/p/$pid/settings" params={{pid}} />}><Settings /></Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<Button variant="ghost" size="icon-touch" aria-label="更多" />}><Ellipsis /></DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onClick={() => document.getElementById('join-space')?.focus()}>接入空间</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => navigate({to:'/p/$pid/group',params:{pid},search:{tab:'queue'}})}>任务队列</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>}
+  />
+}
+
 export default function SpacesPage() {
   const { t } = useTranslation()
   const spaces = useSlotSnapshot()
   const projects = useProjects()
   const bots = useAllBots()
+  const desktop = useIsDesktop('(min-width: 769px)')
+  const current = useContext(CurrentProject)
+  const project = projects.data?.find(item => item.id === current) ?? projects.data?.[0]
+  const [search, setSearch] = useState<string>()
+  const term = desktop ? search?.trim().toLowerCase() : ''
+  const visible = projects.data?.filter(item => !term || item.name.toLowerCase().includes(term)
+    || bots.data?.some(bot => bot.projectId === item.id && !bot.deleted && bot.name.toLowerCase().includes(term)))
+    .sort((a,b) => Number(b.id === project?.id) - Number(a.id === project?.id))
   const focusedSpace = useRef<{ id: string; index: number } | null>(null)
   useLayoutEffect(() => {
     const previous = focusedSpace.current
@@ -36,11 +75,16 @@ export default function SpacesPage() {
   }, [spaces.data])
   return (
     <div className="min-h-svh">
-      <PageHeader title={t('spaces.title')} subtitle={t('spaces.subtitle')} />
+      {desktop && project ? <SpaceHeader pid={project.id} name={project.name}
+        online={bots.data?.filter(b => !b.deleted && b.projectId === project.id && b.status !== 'offline').length}
+        onSearch={() => setSearch(search === undefined ? '' : undefined)} />
+        : <PageHeader title={t('spaces.title')} subtitle={t('spaces.subtitle')} />}
       <div className="mx-auto max-w-3xl space-y-6 px-3 py-4 lg:px-6">
         <div className="space-y-2">
-          {projects.data?.map(project => (
-            <BotSlots key={project.id} spaces={spaces.data} bots={bots.data} pid={project.id} title={project.name} />
+          {desktop && search !== undefined && <Input autoFocus type="search" value={search} placeholder="搜索项目或智能体" aria-label="搜索项目或智能体" onChange={e => setSearch(e.target.value)} />}
+          {visible?.length === 0 && term && <p className="text-sm text-muted-foreground">没有匹配的项目或智能体</p>}
+          {visible?.map(project => (
+            <BotSlots updatedAt={spaces.dataUpdatedAt} key={project.id} spaces={spaces.data} bots={bots.data} pid={project.id} title={project.name} />
           ))}
         </div>
         <QueryView

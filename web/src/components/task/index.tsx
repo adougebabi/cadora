@@ -1,6 +1,6 @@
 import { BotSlots } from '@/components/space/bot-slots'
 import { projectRuns, useSlotSnapshot } from '@/lib/slots'
-import { QuotaActions, ResetButton } from '@/components/engine-limit'
+import { ResetButton } from '@/components/engine-limit'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
@@ -84,8 +84,7 @@ import { Input } from '@/components/ui/input'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { TaskChip } from '@/components/chat/thinking'
 import { MentionChip } from '@/components/chat/references'
-import { TraceButton } from './trace'
-import { useMoveTask, useTaskAction } from '@/lib/queries'
+import { useMoveTask } from '@/lib/queries'
 import type { Bot, Criterion, Task } from '@/lib/types'
 
 const LANE_META: Record<BoardLaneKey, { icon: LucideIcon; iconClass: string; skeletonCount: number }> = {
@@ -446,7 +445,7 @@ function SubtaskFold({ parent, subtasks, bots = [] }: { parent: Task; subtasks: 
           <ul id={listId} data-subtask-list={parent.id} aria-label={t('subtask.listAria', { id: parent.id })} className="grid gap-2 pt-1.5 lg:gap-0.5 lg:pt-0.5">
             {subtasks.map(sub => {
               const blocked = isBlockedSubtask(sub)
-              const reason = blocked ? blockedReason(sub) || t(`taskState.${sub.state}`) : queueText(sub)
+              const reason = sub.queueWait === 'quota' ? '额度受限' : blocked ? blockedReason(sub) || t(`taskState.${sub.state}`) : queueText(sub)
               return (
                 <li key={sub.id} data-subtask-id={sub.id} className={cn('min-w-0', blocked && 'rounded-lg bg-warning/10')}>
                   <div className="flex min-w-0 items-center gap-1 ps-1.5">
@@ -464,8 +463,7 @@ function SubtaskFold({ parent, subtasks, bots = [] }: { parent: Task; subtasks: 
                     <TaskStateBadge state={sub.state} className="shrink-0" />
                   </Link>
                   </div>
-                  <ParentTaskLink task={sub} />
-                  {sub.quotaTarget && <ResetButton {...sub.quotaTarget} />}
+
                 </li>
               )
             })}
@@ -554,64 +552,66 @@ function BoardHeader({
   labelFilter?: ReactNode
 }) {
   const { t } = useTranslation()
-  // I-23: one toolbar row on wide boards — status segments, search, label filter, new task, then the folded-lane
-  // toggles at the top right. Narrow boards wrap the same controls instead of scrolling them away.
   return (
-    <div data-testid="board-toolbar" className="flex flex-wrap items-center gap-2 border-b bg-toolbar px-2 py-2.5 @sm:px-5 @min-[66rem]:flex-nowrap">
-      <div role="group" aria-label="筛选任务" data-testid="status-filters" className="filter-row @min-[66rem]:flex-none">
-        {filters.map(({ label, matches, icon: Icon, tone }, i) => (
-          <button key={label} type="button" className="filter-chip" aria-pressed={filter === i} disabled={!onFilter} onClick={() => onFilter?.(i)}>
-            {Icon && <Icon className={cn('size-3.5', tone)} aria-hidden />}{label}<span className="filter-count">({i === 2 ? runningCount ?? '未知' : tasks.filter(matches).length})</span>
-          </button>
-        ))}
-      </div>
-      <label className="relative flex min-w-0 flex-[1_1_9rem] items-center @min-[66rem]:min-w-40 @min-[66rem]:max-w-80">
-        <Search className="pointer-events-none absolute start-2.5 size-4 text-muted-foreground" aria-hidden />
-        <Input id="board-search" aria-label="筛选任务、负责人或标签" type="search" className="ps-8 text-sm [@media(pointer:coarse)]:h-11" placeholder="筛选任务、负责人或标签…" value={query} disabled={!onQuery} onChange={e => onQuery?.(e.target.value)} />
-      </label>
-      {labelFilter}
-      {headerAction}
-      <div
-        role="group"
-        aria-label={t('board.hiddenLanesAria')}
-        data-testid="lane-toggles"
-        className="hidden min-[769px]:flex w-full flex-wrap items-center gap-1.5 @sm:ms-auto @sm:w-auto @sm:justify-end @min-[66rem]:flex-nowrap"
-      >
-        {TOGGLEABLE_LANES.map((laneKey) => {
-          const open = laneVisibility[laneKey]
-          const count = laneCounts?.[laneKey] ?? 0
-          const problems = laneProblems?.[laneKey] ?? 0
-          const laneTitle = t(`board.${laneKey}`)
-          const hasReminder = hasHiddenLaneReminder(laneKey, open, problems)
-          const Mark = open ? ChevronUp : LANE_TOGGLE_MARK[laneKey]
-          return (
-            <button
-              key={laneKey}
-              type="button"
-              data-testid={`toggle-${laneKey}-lane`}
-              data-lane-toggle={laneKey}
-              data-has-tasks={count > 0 ? 'true' : 'false'}
-              data-lane-reminder={hasReminder ? 'true' : undefined}
-              aria-pressed={open}
-              aria-controls={open ? `lane-${laneKey}-section` : undefined}
-              aria-label={[
-                t(open ? 'board.laneToggleCollapseAria' : 'board.laneToggleExpandAria', { lane: laneTitle, count }),
-                hasReminder ? t('board.laneProblem', { count: problems }) : '',
-              ].filter(Boolean).join('，')}
-              title={hasReminder ? t('board.laneProblem', { count: problems }) : undefined}
-              disabled={!onToggleLane}
-              onClick={() => onToggleLane?.(laneKey)}
-              className="filter-chip relative tabular-nums"
-            >
-              <Mark className="size-3.5 shrink-0" aria-hidden />
-              <span>{laneTitle}</span>
-              <span className="filter-count">({count})</span>
-              {hasReminder && (
-                <span data-testid={`lane-reminder-${laneKey}`} className="absolute -end-0.5 -top-0.5 size-2.5 rounded-full bg-destructive ring-2 ring-toolbar" aria-hidden />
-              )}
+    <div data-testid="board-toolbar" className="grid gap-2 px-4 py-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <div role="group" aria-label="筛选任务" data-testid="status-filters" className="filter-row @min-[66rem]:flex-none">
+          {filters.map(({ label, matches, icon: Icon, tone }, i) => (
+            <button key={label} type="button" className="filter-chip" aria-pressed={filter === i} disabled={!onFilter} onClick={() => onFilter?.(i)}>
+              {Icon && <Icon className={cn('size-3.5', tone)} aria-hidden />}{label}<span className="filter-count">({i === 2 ? runningCount ?? '未知' : tasks.filter(matches).length})</span>
             </button>
-          )
-        })}
+          ))}
+        </div>
+        <label className="relative ms-auto flex min-w-36 max-w-64 flex-1 items-center">
+          <Search className="pointer-events-none absolute start-2.5 size-4 text-muted-foreground" aria-hidden />
+          <Input id="board-search" aria-label="筛选任务、负责人或标签" type="search" className="rounded-full bg-card ps-8 text-sm [@media(pointer:coarse)]:h-11" placeholder="筛选任务、负责人或标签…" value={query} disabled={!onQuery} onChange={e => onQuery?.(e.target.value)} />
+        </label>
+        {headerAction}
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {labelFilter}
+        <div
+          role="group"
+          aria-label={t('board.hiddenLanesAria')}
+          data-testid="lane-toggles"
+          className="hidden min-[769px]:flex w-full flex-wrap items-center gap-1.5 @sm:ms-auto @sm:w-auto @sm:justify-end @min-[66rem]:flex-nowrap"
+        >
+          {TOGGLEABLE_LANES.map((laneKey) => {
+            const open = laneVisibility[laneKey]
+            const count = laneCounts?.[laneKey] ?? 0
+            const problems = laneProblems?.[laneKey] ?? 0
+            const laneTitle = t(`board.${laneKey}`)
+            const hasReminder = hasHiddenLaneReminder(laneKey, open, problems)
+            const Mark = open ? ChevronUp : LANE_TOGGLE_MARK[laneKey]
+            return (
+              <button
+                key={laneKey}
+                type="button"
+                data-testid={`toggle-${laneKey}-lane`}
+                data-lane-toggle={laneKey}
+                data-has-tasks={count > 0 ? 'true' : 'false'}
+                data-lane-reminder={hasReminder ? 'true' : undefined}
+                aria-pressed={open}
+                aria-controls={open ? `lane-${laneKey}-section` : undefined}
+                aria-label={[
+                  t(open ? 'board.laneToggleCollapseAria' : 'board.laneToggleExpandAria', { lane: laneTitle, count }),
+                  hasReminder ? t('board.laneProblem', { count: problems }) : '',
+                ].filter(Boolean).join('，')}
+                title={hasReminder ? t('board.laneProblem', { count: problems }) : undefined}
+                disabled={!onToggleLane}
+                onClick={() => onToggleLane?.(laneKey)}
+                className="filter-chip relative tabular-nums"
+              >
+                <Mark className="size-3.5 shrink-0" aria-hidden />
+                <span>{laneTitle}</span>
+                <span className="filter-count">({count})</span>
+                {hasReminder && (
+                  <span data-testid={`lane-reminder-${laneKey}`} className="absolute -end-0.5 -top-0.5 size-2.5 rounded-full bg-destructive ring-2 ring-toolbar" aria-hidden />
+                )}
+              </button>
+            )
+          })}
+        </div>
       </div>
     </div>
   )
@@ -868,6 +868,8 @@ export function TaskBoard({
     })
   }, [projectId])
   const labels = useMemo(() => distinctLabels(tasks.flatMap((task) => task.labels ?? [])), [tasks])
+  const preferred = ['bug', '优化', '技术债']
+  const quickLabels = distinctLabels([...preferred.filter(item => labels.includes(item)), ...labels]).slice(0, 3)
   // The label filter narrows everything below it, so the status chips count only tasks with that label.
   const labeled = useMemo(
     () => label ? tasks.filter((task) => task.labels?.some((item) => labelKey(item) === labelKey(label))) : tasks,
@@ -1403,7 +1405,15 @@ export function TaskBoard({
         onToggleLane={toggleLane}
         laneProblems={laneProblems}
         labelFilter={onLabelChange && (labels.length > 0 || label) && (
-          <LabelFilterButton labels={labels} label={label} onChange={onLabelChange} />
+          <div role="group" aria-label="按标签筛选" className="flex min-w-0 flex-wrap items-center gap-1.5">
+            {[undefined, ...quickLabels].map(item => (
+              <button key={item ?? ''} className="filter-chip" aria-pressed={item === label} onClick={() => onLabelChange(item)}>
+                {item ?? '全部标签'}
+              </button>
+            ))}
+            {(labels.length > quickLabels.length || (label && !quickLabels.includes(label))) &&
+              <LabelFilterButton labels={labels} label={label && !quickLabels.includes(label) ? label : undefined} onChange={onLabelChange} />}
+          </div>
         )}
       /> : toolbar === 'search' ? (
         <div className="px-3 pt-2">
@@ -1418,7 +1428,7 @@ export function TaskBoard({
           <button className="filter-chip" onClick={() => {setFilter(0); setQuery(''); onLabelChange?.(undefined)}}>清除筛选</button>
         </div>
       )}
-      <div className="mx-3 mt-2 mb-1"><BotSlots spaces={spaces.data} bots={bots} pid={projectId} /></div>
+      <div className="mx-3 mt-2 mb-1"><BotSlots updatedAt={spaces.dataUpdatedAt} spaces={spaces.data} bots={bots} pid={projectId} /></div>
       {!desktop && <LaneSwitcher tabs={mobileTabs} active={activeTab} onSelect={setActiveTab} subtasks={subtasks} />}
       <p className="sr-only" id="board-keyboard-help">
         {t('board.keyboardHelp')}
@@ -1548,10 +1558,7 @@ export function TaskBoard({
               )}
               {waiting.length > 0 && <section aria-label="等待中" className="grid gap-2">
                 <h4 className="px-1 text-sm font-medium">等待中 ({waiting.length})</h4>
-                {!desktop ? <ol className="grid gap-2">{waiting.map(task => renderCard(task))}</ol> : waiting.map(task => <div key={task.id} data-task-id={task.id} className="min-w-0">
-                  <TaskRow task={task} bot={botOf(task.botId)} bots={bots} subtasks={subtasks.get(task.id)} />
-                  {task.quotaTarget && <ResetButton {...task.quotaTarget} />}
-                </div>)}
+                <ol className="grid gap-2">{waiting.map(task => renderCard(task))}</ol>
               </section>}
             </section>
           )
@@ -1610,18 +1617,12 @@ function BoardCard({
 }) {
   const { t } = useTranslation()
   const summary = parentSummary(task, subtasks)
-  const action = useTaskAction()
-  const blocked = summary ? summary.status === 'blocked' : task.state === 'parked' || !!task.parkedReason
-  const run = !summary && (laneKey === 'doing' || laneKey === 'verify') ? task.execution : undefined
   const taskLink = useRef<HTMLAnchorElement>(null)
-  const checked = task.criteria.filter(c => c.status)
-  const push = getTaskPushInfo(task)
   const pm = bots.find(b => b.role === 'pm' && !b.deleted)
-  const [reasonOpen, setReasonOpen] = useState(false)
-  // queueText already carries the parked reason for waiting tasks; don't repeat it in the expanded reason.
-  const queued = queueText(task) || task.queueReason || ''
-  const reason = [task.parkedReason && !queued.includes(task.parkedReason) ? task.parkedReason : '', queued].filter(Boolean).join(' · ')
-  const detailText = run ? run.trace.split('\n')[0] : bot ? '' : task.summary
+  const limited = task.queueWait === 'quota' || !!task.quotaTarget
+  const status = limited ? '等待额度恢复'
+    : task.engineFailure ? '引擎异常，查看任务详情'
+    : queueText(task) || t(`taskState.${task.state}`)
 
   return (
     <li
@@ -1638,23 +1639,13 @@ function BoardCard({
       className={cn(
         'task-card relative isolate grid min-w-0 cursor-pointer grid-cols-1 gap-2 rounded-2xl border bg-card px-4 pt-3.5 pb-3 transition-colors',
         compact && 'flex flex-col rounded-xl gap-1.5',
-        !compact && !blocked && run && 'border-info/80 bg-info/10',
         isMoving && 'board-moving',
       )}
     >
-      {subtasks && <BlockedSubtasks subtasks={subtasks} bots={bots} />}
       <div className={cn('relative flex min-h-5 items-center gap-1', sortable && 'pe-11')}>
         <CardTaskChip task={task} bot={bot} />
         {compact && <Link to="/p/$pid/task/$tid" ref={taskLink} params={{pid: task.projectId, tid: task.id}}
           className="min-h-0! min-w-0 flex-1 text-[15px] font-semibold [overflow-wrap:anywhere]">{task.title}</Link>}
-        {!compact && run && <>
-          {bot && <CardBotChip bot={bot} />}
-          <span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-medium text-info tabular-nums">
-            <Zap className="size-3.5 shrink-0" aria-hidden />运行中 ({run.attempt}/{run.total})
-          </span>
-        </>}
-        {!compact && !summary && task.state === 'verifying' && <TaskStateBadge state={task.state} />}
-        {task.kind !== 'dev' && <Pill tone="neutral">{taskKindLabel(task.kind)}</Pill>}
         {summary && <ParentStatus summary={summary} />}
         {sortable && (
           <button
@@ -1674,92 +1665,19 @@ function BoardCard({
         )}
       </div>
 
-      {compact ? <>
-        {/* Parent tasks are containers: no assignee or branch, their fold below carries the progress. */}
-        {task.kind !== 'parent' && (
-          <p data-assignment className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
-            <span className="min-w-0 truncate" title={push.branch ?? undefined}>
-              {pm?.name ?? 'PM'} → {bot?.name ?? '待分派'} · {push.branch || '分支未知'}
-            </span>
-            {push.status === 'unpushed' && (
-              <Pill data-push-status="unpushed" tone="warning" className="h-auto shrink-0 py-0.5">{t('task.push.unpushed')}</Pill>
-            )}
-          </p>
-        )}
-      </> : <>
-      <div className={cn('flex min-w-0 items-start gap-1.5', sortable && (task.labels?.length ? 'pe-7' : 'pe-10'))}>
-        <h4 className="min-w-0 flex-1 text-[15px] leading-[1.4] font-semibold text-balance [overflow-wrap:anywhere]">
-          <Link
-            to="/p/$pid/task/$tid"
-            ref={taskLink}
-            params={{ pid: task.projectId, tid: task.id }}
-            className="rounded-sm text-foreground outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-          >
-            {task.title}
-          </Link>
-        </h4>
-        <CardLabels labels={task.labels} />
-      </div>
-
-      {detailText && (
-        <p className="truncate text-[13px] text-muted-foreground" title={detailText}>{detailText}</p>
-      )}
-      {!run && bot && (
-        <p data-assignment className="flex min-w-0 items-center gap-1 text-[13px] text-muted-foreground">
-          {pm ? <CardBotChip bot={pm} /> : <span>PM</span>}
-          <span aria-label="派给">→</span>
-          <CardBotChip bot={bot} />
+      {!compact && <h4 className="text-[15px] font-semibold [overflow-wrap:anywhere]">
+        <Link to="/p/$pid/task/$tid" ref={taskLink} params={{pid:task.projectId,tid:task.id}} className="hover:underline">{task.title}</Link>
+      </h4>}
+      {!summary && <>
+        <p data-assignment className="flex min-w-0 flex-wrap items-center gap-1.5 text-[13px] text-muted-foreground">
+          {pm ? <CardBotChip bot={pm} /> : 'PM'} → {bot ? <CardBotChip bot={bot} /> : '待分派'}
         </p>
-      )}
-
-      {(push.branch || push.status === 'unpushed') && (
-        <div data-task-branch className="flex min-w-0 flex-wrap items-center gap-1.5">
-          {push.branch && <BranchLabel branch={push.branch} title={t('task.branch')} className="min-w-0 max-w-full" />}
-          {push.status === 'unpushed' && (
-            <Pill data-push-status="unpushed" tone="warning" className="h-auto py-0.5">
-              {t('task.push.unpushed')}
-            </Pill>
-          )}
-        </div>
-      )}
-
-      {task.parkedReason && !task.queueWait && (
-        <p className="flex items-start gap-1 text-xs text-warning [overflow-wrap:anywhere]">
-          <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          <span className="min-w-0 flex-1">{task.parkedReason}</span>
-        </p>
-      )}
-
-      {checked.length > 0 && <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        {checked.every(c => c.status === 'pass') ? <CircleCheck className="size-3.5 text-success" /> : <CircleAlert className="size-3.5 text-warning" />}{checked.filter(c => c.status === 'pass').length}/{task.criteria.length} 检查通过
-      </p>}
-      {run && <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        进行中<progress aria-label="运行进度" value={run.percent} max={100} className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full [&::-webkit-progress-bar]:bg-muted-foreground/30 [&::-webkit-progress-value]:bg-info" />{run.percent}%
-      </div>}
-      {(task.queueRank || task.queueWait || task.waiting) && (
-        <p className="flex items-start gap-1.5 text-[13px] text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
-          <Clock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          <span className="min-w-0 flex-1">{queueText(task)}</span>
-        </p>
-      )}
-
+        <p className="truncate text-[13px] text-muted-foreground" title={status}>{status}</p>
       </>}
-      <ParentTaskLink task={task} />
-      <QuotaActions task={task} />
       {subtasks && subtasks.length > 0 && <SubtaskFold parent={task} subtasks={subtasks} bots={bots} />}
-
-      <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-        {summary ? <ParentLevels summary={summary} /> : <TaskLevels task={task} />}
-        {compact && <CardLabels labels={task.labels} />}
-        {compact && reason && (
-          <button type="button" aria-expanded={reasonOpen} onClick={() => setReasonOpen(open => !open)}
-            className={cn('relative inline-flex min-h-0! items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-xs leading-4 after:absolute after:inset-x-0 after:-inset-y-2.5',
-              blocked ? 'border-warning/40 bg-warning/10 text-warning' : 'text-muted-foreground hover:bg-muted')}>
-            {blocked ? '阻塞原因' : '排队原因'}
-            <ChevronDown className={cn('size-3.5', reasonOpen && 'rotate-180')}/>
-          </button>
-        )}
-        {compact && hasProblem(task) && !blocked && !task.queueWait && <Pill tone="warning">失败或阻塞</Pill>}
+      <div className="flex flex-wrap items-center gap-1.5 empty:hidden">
+        {limited && <Pill tone="warning" icon={AlertTriangle}>额度受限</Pill>}
+        <CardLabels labels={task.labels} />
         {compact && pinned ? (
           <span className="inline-flex w-full items-center gap-1 text-xs font-medium text-primary">
             <Pin className="size-3.5" aria-hidden />置顶
@@ -1777,13 +1695,6 @@ function BoardCard({
         </button>
         )}
       </div>
-      {compact && reasonOpen && reason && <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">{reason}</p>}
-      {(!compact || reasonOpen || !reason) && !summary && blocked && task.runLimit && <Button variant="outline" className="max-[769px]:relative max-[769px]:after:absolute max-[769px]:after:inset-x-0 max-[769px]:after:-inset-y-1.5 max-[769px]:self-end max-[769px]:min-h-8! max-[769px]:text-xs border-warning/40 bg-warning/10 text-warning hover:bg-warning/20 dark:border-warning/40 dark:bg-warning/10 dark:hover:bg-warning/20 [@media(pointer:coarse)]:min-h-11" disabled={action.isPending} onClick={() => action.mutate({ taskId: task.id, action: 'retry' })}>
-        再给 2 次机会
-      </Button>}
-      {action.isError && <p role="alert" className="text-xs text-destructive">重新排队失败，请检查连接后重试</p>}
-      {!compact && run && <TraceButton taskId={task.id} output={run.trace} />}
-      {!compact && !summary && task.state === 'done' && <Pill tone="success" className="w-fit">已合并</Pill>}
     </li>
   )
 }

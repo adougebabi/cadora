@@ -1,17 +1,15 @@
 import { useCallback, useContext, useEffect, useMemo } from 'react'
-import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { api, isMock } from './backend'
 import { toast } from 'sonner'
 import { ApiError } from './http'
 import { OverviewContext, OVERVIEW_KEY, overviewKey, useOverviewSegment, type OverviewSnapshot } from './overview'
-import { applyMoveToTasks, projectActivity, mergeQueuePositions } from './queue'
+import { applyMoveToTasks, mergeQueuePositions } from './queue'
 import {
   clearSidebarCache,
   readCachedBots,
   readCachedConversations,
-  readCachedRunningCounts,
   writeSidebarCache,
-  writeSidebarRunningCounts,
   type SidebarCacheScope,
 } from './sidebar-cache'
 import { actionLines, assignmentLine, withActionEcho } from '@/store/action-echo'
@@ -98,56 +96,6 @@ export function useSaveTaskLabels(projectId: string, taskId: string) {
       void qc.invalidateQueries({ queryKey: ['taskLabelChoices', projectId] })
     },
   })
-}
-
-export function useProjectActivity(projectIds: string[]) {
-  const qc = useQueryClient()
-  const me = qc.getQueryData<Me>(['me'])
-  const user = me?.user ?? ''
-  const appVersion = me?.version ?? ''
-  const mode = isMock ? 'mock' : 'real'
-  const cached = useMemo(
-    () => (user ? readCachedRunningCounts({ user, appVersion, mode }) : undefined),
-    [user, appVersion, mode],
-  )
-  // Read the open board's exact snapshot, including its last good data on partial failure.
-  const overview = useContext(OverviewContext)
-  const current = overview?.projectId
-  const tasks = overview?.query.data?.data.tasks
-  const activity = useMemo(() => tasks && projectActivity(tasks), [tasks])
-  const others = projectIds.filter(id => id !== current)
-  const results = useQueries({
-    queries: others.map(id => ({ ...taskQuery(id), select: projectActivity })),
-  })
-  const liveEntries: [string, number][] = []
-  const projects = new Map<string, { running: number; queued?: number } | undefined>()
-  for (let i = 0; i < others.length; i++) {
-    const id = others[i]
-    const live = results[i].data
-    if (live !== undefined) {
-      liveEntries.push([id, live.running])
-      projects.set(id, live)
-    } else {
-      const count = cached?.[id]
-      projects.set(id, count !== undefined ? { running: count } : undefined)
-    }
-  }
-  if (current) {
-    if (activity !== undefined) {
-      liveEntries.push([current, activity.running])
-      projects.set(current, activity)
-    } else {
-      const count = cached?.[current]
-      projects.set(current, count !== undefined ? { running: count } : undefined)
-    }
-  }
-  const liveKey = JSON.stringify(liveEntries)
-  useEffect(() => {
-    const currentScope = getSidebarScope(qc)
-    if (!currentScope || liveKey === '[]') return
-    writeSidebarRunningCounts(currentScope, Object.fromEntries(JSON.parse(liveKey) as [string, number][]))
-  }, [qc, user, appVersion, mode, liveKey])
-  return projects
 }
 
 export const useTask = (id: string) => useQuery({ queryKey: ['task', id], queryFn: () => api.task(id) })
