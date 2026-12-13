@@ -623,7 +623,9 @@ func (s *Store) DecideWithReplyAs(id, optionID, user string) (*model.Decision, *
 			}
 		}
 		if d.Kind == "pm" {
-			m, err := insertMessage(tx, s.now(), "pm:"+d.ProjectID, "user", "text", map[string]any{"text": "我选「" + chosen.Label + "」"})
+			m, err := insertMessage(tx, s.now(), "pm:"+d.ProjectID, "user", "text", map[string]any{
+				"text": "我选「" + chosen.Label + "」", "decisionId": d.ID, "optionId": optionID,
+			})
 			if err != nil {
 				return err
 			}

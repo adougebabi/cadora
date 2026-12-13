@@ -116,6 +116,23 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	if to, _ := j.message.Body["to"].(string); to != "" && to != "pm" {
 		return a.noteToBot(projectID, j.conversation, to, text)
 	}
+	// Card clicks are explicit instructions. Never let a later message or the
+	// model's choice of draft redirect them to another open proposal.
+	if id, _ := j.message.Body["decisionId"].(string); id != "" && j.message.Body["optionId"] == draftOptBuild {
+		m, err := a.Store.OpenPMDraft(projectID, id)
+		if err != nil || m == nil {
+			return err
+		}
+		t := toolset(a.Store, projectID, j.message.ID)
+		t.conv = m.ConversationID
+		out, summary := t.buildDraft(m)
+		body := map[string]any{"text": "我" + summary + "。"}
+		if summary == "" {
+			body = map[string]any{"text": "我这次没有新建任务。", "detail": out}
+		}
+		_, err = a.Store.PostMessage(j.conversation, "pm", "text", body)
+		return err
+	}
 	pmBot := a.pmBot(projectID)
 	a.setPM(pmBot, "working", "理解你的需求")
 	defer a.setPM(pmBot, "idle", "")

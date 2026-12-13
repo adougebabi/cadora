@@ -90,7 +90,6 @@ func (t *tools) propose(args string) (string, string) {
 		}
 	}
 	conv := t.conversation()
-	t.supersedeDrafts(conv)
 	body := map[string]any{
 		"text":        strings.TrimSpace(in.Summary),
 		"detail":      draftDetail(in),
@@ -98,18 +97,9 @@ func (t *tools) propose(args string) (string, string) {
 		draftStateKey: "open",
 		"draftSource": t.sourceMsg, // the request the draft answers: built tasks report back to it
 	}
-	var m model.Message
-	var draft *model.Message
+	m := model.Message{ConversationID: conv, Body: body}
 	if conv == "pm:"+t.projectID {
 		t.addDraftFields(body, in)
-		m.Body = body
-		draft = &m
-	} else {
-		posted, err := t.st.PostMessage(conv, "pm", "text", body)
-		if err != nil {
-			return fail(err)
-		}
-		m = *posted
 	}
 	q := fmt.Sprintf("按这个草案建 %d 个任务吗？", len(in.Tasks))
 	if in.Title != "" {
@@ -118,7 +108,7 @@ func (t *tools) propose(args string) (string, string) {
 	d, err := t.st.AskPMDecision(t.projectID, "", q, "", []model.Option{
 		{ID: draftOptBuild, Label: "按这个建", Recommended: true},
 		{ID: draftOptEdit, Label: "我再改改"},
-	}, draft)
+	}, &m)
 	if err != nil {
 		return fail(err)
 	}
@@ -166,6 +156,11 @@ func (t *tools) confirm(args string) (string, string) {
 	if m == nil {
 		return fail(fmt.Errorf("没有等他确认的草案"))
 	}
+	return t.buildDraft(m)
+}
+
+func (t *tools) buildDraft(m *model.Message) (string, string) {
+	fail := func(err error) (string, string) { return jsonText(map[string]string{"error": err.Error()}), "" }
 	raw, _ := m.Body[draftKey].(string)
 	source := t.sourceMsg
 	if s, _ := m.Body["draftSource"].(string); s != "" {
@@ -215,19 +210,11 @@ func (t *tools) openDraft(conv, id string) *model.Message {
 }
 
 func (t *tools) finishDraft(m *model.Message, state string, ids, names []string) error {
-	if id, _ := m.Body["decisionId"].(string); id != "" && m.ConversationID == "pm:"+t.projectID {
+	if id, _ := m.Body["decisionId"].(string); id != "" {
 		return t.st.FinishPMDraft(t.projectID, id, state, ids, names)
 	}
 	m.Body[draftStateKey] = state
 	return t.st.UpdateMessage(m.ID, m.Body)
-}
-
-func (t *tools) supersedeDrafts(conv string) {
-	for m := t.openDraft(conv, ""); m != nil; m = t.openDraft(conv, "") {
-		if t.finishDraft(m, "superseded", nil, nil) != nil {
-			return
-		}
-	}
 }
 
 // draftDetail is the task list the person reads under the summary.

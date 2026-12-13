@@ -1,9 +1,11 @@
 package pm
 
 import (
+	"reflect"
 	"testing"
 
 	"cadora/internal/model"
+	"cadora/internal/provider"
 )
 
 func TestDirectDraftCards(t *testing.T) {
@@ -86,4 +88,89 @@ func TestDirectPMDecision(t *testing.T) {
 			t.Fatal(m)
 		}
 	}
+}
+
+func TestConfirmThreePendingDraftsByDecision(t *testing.T) {
+	st, _ := opsSetup(t)
+	a := New(st, provider.Mock{})
+	tl := toolset(st, "demo", "")
+	titles := []string{"导出账单", "修复头像上传", "增加夜间模式"}
+	var ids []string
+	for _, title := range titles {
+		res := call(t, tl, "propose_tasks", map[string]any{"summary": title, "tasks": []map[string]any{{"title": title, "criteria": []string{"能正常使用"}}}})
+		ids = append(ids, res["decision"].(string))
+	}
+	check := func(n int) {
+		t.Helper()
+		tasks, err := st.Tasks("demo")
+		if err != nil || len(tasks) != n {
+			t.Fatalf("after %d confirmations: %v %+v", n, err, tasks)
+		}
+		created := map[string]string{}
+		for _, task := range tasks {
+			created[task.Title] = task.ID
+		}
+		ms, err := st.Messages("pm:demo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, id := range ids {
+			b := ms[2*i].Body
+			if b["decisionId"] != id {
+				t.Fatal(b)
+			}
+			if i < n {
+				if taskID := created[titles[i]]; taskID == "" || b["draftState"] != "created" || !reflect.DeepEqual(b["taskIds"], []any{taskID}) {
+					t.Fatalf("%s: %+v tasks=%v", id, b, created)
+				}
+			} else if b["draftState"] != "open" || b["chosen"] != nil || len(b["options"].([]any)) != 2 {
+				t.Fatalf("changed pending %s: %+v", id, b)
+			}
+		}
+	}
+	check(0)
+	for i, id := range ids {
+		_, reply, err := st.DecideWithReplyAs(id, "build", "")
+		if err != nil || reply == nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		a.Handle(reply)
+		a.Wait()
+		check(i + 1)
+		if _, again, err := st.DecideWithReplyAs(id, "build", ""); err == nil || again != nil {
+			t.Fatalf("accepted duplicate %s", id)
+		}
+		a.Handle(reply)
+		a.Wait()
+		check(i + 1)
+	}
+}
+
+func TestGroupDraftConfirmedFromPMCard(t *testing.T) {
+	st, _ := opsSetup(t)
+	a := New(st, provider.Mock{})
+	tl := toolset(st, "demo", "")
+	tl.conv = "group:demo"
+	res := call(t, tl, "propose_tasks", map[string]any{"summary": "导出账单", "tasks": []map[string]any{{"title": "导出账单", "criteria": []string{"能正常使用"}}}})
+	id := res["decision"].(string)
+	_, reply, err := st.DecideWithReply(id, "build")
+	if err != nil || reply == nil {
+		t.Fatalf("%s: %v", id, err)
+	}
+	a.Handle(reply)
+	a.Wait()
+	tasks, err := st.Tasks("demo")
+	if err != nil || len(tasks) != 1 || tasks[0].Title != "导出账单" {
+		t.Fatalf("%v %+v", err, tasks)
+	}
+	ms, err := st.Messages(tl.conv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range ms {
+		if m.ID == res["draft"] && m.Body["draftState"] == "created" && reflect.DeepEqual(m.Body["taskIds"], []any{tasks[0].ID}) {
+			return
+		}
+	}
+	t.Fatalf("missing completed group draft %s", id)
 }
