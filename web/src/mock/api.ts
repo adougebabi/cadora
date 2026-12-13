@@ -757,6 +757,7 @@ export const api = {
     await wait(150)
     if (patch.fallbackEngine) engineFields(patch.fallbackEngine)
     setBot(id, patch.engineKey ? { ...patch, ...engineFields(patch.engineKey) } : patch)
+    return bot(id)
   },
 
   async reassignTask(taskId: string, botId: string) {

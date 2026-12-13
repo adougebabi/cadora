@@ -2342,8 +2342,8 @@ func (s *Store) RunResultOf(runID string) (*RunResult, error) {
 
 // AddBot adds a bot to a project's team. engineKey is the adapter a space runs (claude, codex, script, …).
 func (s *Store) AddBot(projectID, role, name, engineKey string) (*model.Bot, error) {
-	if !contains([]string{"design", "dev", "verify"}, role) {
-		return nil, fail(400, "INVALID", "role must be design, dev or verify")
+	if !contains([]string{"design", "dev", "verify", "pm"}, role) {
+		return nil, fail(400, "INVALID", "role must be design, dev, verify or pm")
 	}
 	name = strings.TrimSpace(name)
 	if name == "" || utf8.RuneCountInString(name) > 16 {
@@ -2363,6 +2363,9 @@ func (s *Store) AddBot(projectID, role, name, engineKey string) (*model.Bot, err
 	}
 	var id string
 	err := s.write([]string{TopicBots}, func(tx *sql.Tx) error {
+		if err := validateBotEngine(tx, engineKey); err != nil {
+			return err
+		}
 		var err error
 		for i := 1; ; i++ {
 			id = fmt.Sprintf("%s-%s-%d", projectID, role, i)

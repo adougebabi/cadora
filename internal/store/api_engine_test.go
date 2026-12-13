@@ -11,8 +11,7 @@ import (
 	"cadora/internal/store"
 )
 
-// apiEngineSetup is a project with a space that declares the API engine, and a dev bot on it.
-func apiEngineSetup(t *testing.T) (*store.Store, *clock, string, *model.Bot) {
+func apiEngineProject(t *testing.T) (*store.Store, *clock, string) {
 	t.Helper()
 	s := open(t)
 	c := &clock{t: time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)}
@@ -27,6 +26,15 @@ func apiEngineSetup(t *testing.T) (*store.Store, *clock, string, *model.Bot) {
 		t.Fatal(err)
 	}
 	s.AssignSpace("demo", sp)
+	return s, c, sp
+}
+
+func apiEngineSetup(t *testing.T) (*store.Store, *clock, string, *model.Bot) {
+	t.Helper()
+	s, c, sp := apiEngineProject(t)
+	if _, err := s.SaveEngineAPI("api", store.EngineAPIInput{Protocol: "anthropic", BaseURL: "https://api.anthropic.com", Key: "test-key", Model: "test-model"}); err != nil {
+		t.Fatal(err)
+	}
 	b, err := s.AddBot("demo", "dev", "API bot", engine.APIEngineKey)
 	if err != nil {
 		t.Fatal(err)
@@ -74,7 +82,7 @@ func accountState(t *testing.T, s *store.Store, spaceID, name string) model.Engi
 
 // C1: the engine list has four built-in engines, the API engine one of them on an equal footing.
 func TestAPIEngineListedAsFourthBuiltin(t *testing.T) {
-	s, _, _, _ := apiEngineSetup(t)
+	s, _, _ := apiEngineProject(t)
 	list, err := s.Engines()
 	if err != nil {
 		t.Fatal(err)
@@ -106,7 +114,7 @@ func TestAPIEngineListedAsFourthBuiltin(t *testing.T) {
 
 // C2 + C3: the four settings persist; reading them back gives the same values and a masked key, never the key.
 func TestAPIEngineSettingsPersistMasked(t *testing.T) {
-	s, _, sp, _ := apiEngineSetup(t)
+	s, _, sp := apiEngineProject(t)
 	const key = "sk-ant-secret-0123456789abcd"
 	in := store.EngineAPIInput{Protocol: "openai", BaseURL: "https://llm.example.com/v1/", Key: key, Model: "gpt-5"}
 	view, err := s.SaveEngineAPI("api", in)
@@ -250,5 +258,39 @@ func TestAPIEngineLimitsOnItsOwnAccount(t *testing.T) {
 	again, err := s.NextRun(sp)
 	if err != nil || again == nil || again.TaskID != task.ID || again.Engine.API.Key != "sk-two-0123456789abcdef" {
 		t.Fatalf("after new key %+v %v", again, err)
+	}
+}
+
+func TestBotAPIEngineSelection(t *testing.T) {
+	s, _, _ := apiEngineProject(t)
+	api, cli := "api", "codex"
+	roles := []string{"dev", "design", "verify", "pm"}
+	for _, role := range roles {
+		if _, err := s.AddBot("demo", role, role, api); err == nil || !strings.Contains(err.Error(), "设置 → 引擎") {
+			t.Fatalf("%s unconfigured add: %v", role, err)
+		}
+	}
+	for _, patch := range []store.BotPatch{{Engine: &api}, {Fallback: &api}} {
+		if _, err := s.UpdateBot("demo-dev-1", patch); err == nil || !strings.Contains(err.Error(), "设置 → 引擎") {
+			t.Fatalf("unconfigured edit: %v", err)
+		}
+	}
+	if _, err := s.SaveEngineAPI(api, store.EngineAPIInput{Protocol: "openai", BaseURL: "https://example.com/v1", Key: "test-key", Model: "test-model"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, role := range roles {
+		b, err := s.AddBot("demo", role, role, api)
+		if err != nil || b.EngineKey != api || b.Engine != engine.APIEngineLabel {
+			t.Fatalf("%s add: %+v %v", role, b, err)
+		}
+		for _, key := range []string{cli, api} {
+			if _, err := s.UpdateBot(b.ID, store.BotPatch{Engine: &key}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		saved, err := s.Bot(b.ID)
+		if err != nil || saved.EngineKey != api || saved.Engine != engine.APIEngineLabel {
+			t.Fatalf("%s edit: %+v %v", role, saved, err)
+		}
 	}
 }

@@ -714,6 +714,13 @@ export function useUpdateBot() {
       )
       return { prev }
     },
+    onSuccess: (saved, { patch }) => {
+      if (!saved || !patch.engineKey) return
+      // The server returns the display label and may clear a matching fallback.
+      qc.setQueriesData<Bot[]>({ queryKey: ['bots'] }, old =>
+        old?.map(bot => bot.id === saved.id ? saved : bot),
+      )
+    },
     onError: (_err, _v, ctx) => {
       if (!ctx) return
       for (const [key, data] of ctx.prev) qc.setQueryData(key, data)
