@@ -441,6 +441,11 @@ function BuiltinEnginesSection() {
   )
 }
 
+// The control plane measures these limits in UTF-8 bytes.
+function lengthError(value: string, limit: number) {
+  return new TextEncoder().encode(value).length > limit ? `不能超过 ${limit} 字节` : ''
+}
+
 function ApiConfig({ config }: { config: EngineApi }) {
   const [protocol, setProtocol] = useState(config.protocol)
   const [url, setUrl] = useState(config.baseUrl)
@@ -455,11 +460,11 @@ function ApiConfig({ config }: { config: EngineApi }) {
   const anthropic = protocol === 'anthropic'
   const fields = [
     { id: 'base', label: 'Base URL', value: url, change: setUrl, hint: anthropic ? 'https://api.anthropic.com' : 'https://api.openai.com/v1',
-      error: !url.trim() ? '请输入 Base URL' : !valid ? '请填写有效的 HTTP 或 HTTPS 地址' : '' },
+      error: !url.trim() ? '请输入 Base URL' : !valid ? '请填写有效的 HTTP 或 HTTPS 地址' : lengthError(baseUrl, 500) },
     { id: 'key', label: 'API Key', value: key, change: setKey, hint: '输入 API Key',
-      error: !masked && !key.trim() ? '请输入 API Key' : '' },
+      error: masked ? '' : !key.trim() ? '请输入 API Key' : lengthError(key.trim(), 500) },
     { id: 'model', label: '模型', value: model, change: setModel, hint: anthropic ? '例如 claude-sonnet-4-5' : '例如 gpt-5',
-      error: !model.trim() ? '请输入模型名称' : '' },
+      error: !model.trim() ? '请输入模型名称' : lengthError(model.trim(), 200) },
   ]
   return (
     <form noValidate className="rounded-2xl border bg-card p-4 sm:p-5" onSubmit={event => {
@@ -468,10 +473,11 @@ function ApiConfig({ config }: { config: EngineApi }) {
       setSubmitted(true)
       const first = fields.find(f => f.error)
       if (first) return document.getElementById('api-' + first.id)?.focus()
-      save.mutate({ protocol, baseUrl, model: model.trim(), key: key.trim() || undefined }, {
-        onSuccess: () => {
-          setUrl(baseUrl)
-          setModel(model.trim())
+      save.mutate({ protocol, baseUrl, model: model.trim(), key: masked ? undefined : key.trim() }, {
+        onSuccess: saved => {
+          setProtocol(saved.protocol)
+          setUrl(saved.baseUrl)
+          setModel(saved.model)
           setKey('')
           setReplace(false)
           setSubmitted(false)
