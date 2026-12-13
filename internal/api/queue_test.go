@@ -44,7 +44,7 @@ func loggedInQueueClient(t *testing.T, st *store.Store) *client {
 	st.OnChange = hub.Publish
 	handler := (&api.Server{Store: st, Events: hub, DataDir: t.TempDir()}).Handler(nil)
 	jar, _ := cookiejar.New(nil)
-	c := &client{t: t, base: "http://localhost", http: &http.Client{Jar: jar, Transport: handlerTransport{handler}}}
+	c := &client{t: t, store: st, base: "http://localhost", http: &http.Client{Jar: jar, Transport: handlerTransport{handler}}}
 	c.login()
 	return c
 }
