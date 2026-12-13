@@ -191,15 +191,20 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 			// Wake one idle worker promptly. A fully occupied node still gets
 			// the request on its normal heartbeat.
 			if v, ok := s.manualCleanup.Load(id); ok && v.(*cleanupRequest).notified.CompareAndSwap(false, true) {
+				s.Store.RecordNext(id, nil)
 				return map[string]bool{"reportNow": true}, nil
 			}
 			wait := s.wakeWait()
 			spec, err := s.Store.NextRun(id)
 			if err != nil || spec != nil {
+				s.Store.RecordNext(id, err)
 				return spec, err
 			}
 			select {
 			case <-ctx.Done():
+				if r.Context().Err() == nil {
+					s.Store.RecordNext(id, nil) // the long poll ended normally (204)
+				}
 				return nil, nil
 			case <-wait:
 			case <-tick.C:

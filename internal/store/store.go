@@ -145,7 +145,9 @@ type Store struct {
 	db  *sql.DB
 	mu  sync.Mutex
 	gen atomic.Uint64 // bumped after every committed write (see Generation)
-	Now func() time.Time
+	// nextHealth keeps each space's recent /space/v1/next outcomes (see RecordNext).
+	nextHealth nextBook
+	Now        func() time.Time
 	// OnChange is called after each committed write with the topics it touched (used for SSE).
 	OnChange func(topics ...string)
 	// DataDir holds run logs and artifacts next to the database ("" keeps them in a temp dir, for tests).
