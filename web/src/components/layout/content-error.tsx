@@ -4,7 +4,7 @@ import { useRouter, useRouterState, type ErrorComponentProps } from '@tanstack/r
 import { Check, ChevronRight, Copy, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ErrorState, PageHeader } from '@/components/common'
-import { isRequestFailure, reloadNow } from '@/lib/chunk-recovery'
+import { isChunkError, isRequestFailure, reloadNow } from '@/lib/chunk-recovery'
 
 const sections = [
   { to: '/inbox', key: 'inbox' },
@@ -57,7 +57,7 @@ export function ContentError({ error, componentStack, onReset }: { error: unknow
     <div className="flex min-h-full flex-col">
       <PageHeader title={title} back />
       <div className="flex flex-1 justify-center px-4 py-8 sm:items-center sm:py-12">
-        <UpdatedCard report={errorReport(error, componentStack)} />
+        <ErrorCard chunk={isChunkError(error)} onRetry={onReset} report={errorReport(error, componentStack)} />
       </div>
     </div>
   )
@@ -88,7 +88,7 @@ async function writeClipboard(text: string) {
   }
 }
 
-function UpdatedCard({ report }: { report: string }) {
+function ErrorCard({ report, chunk, onRetry }: { report: string; chunk: boolean; onRetry: () => void }) {
   const [reloading, setReloading] = useState(false)
   const [copy, setCopy] = useState<'idle' | 'done' | 'failed'>('idle')
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -108,9 +108,9 @@ function UpdatedCard({ report }: { report: string }) {
       className="w-full max-w-[30rem] self-start rounded-2xl border bg-card sm:self-auto"
     >
       <div className="flex flex-col gap-1.5 px-5 pt-5 pb-4">
-        <h2 id="content-error-title" className="text-[17px] leading-snug font-semibold text-balance">页面已更新，刷新一下就好</h2>
+        <h2 id="content-error-title" className="text-[17px] leading-snug font-semibold text-balance">{chunk ? '页面已更新，刷新一下就好' : '这页出错了'}</h2>
         <p className="text-[13px] leading-relaxed text-pretty text-muted-foreground">
-          我这边发了新版本，这一页还是旧代码，刷新后会载入新版本，没发出去的草稿会保留。导航还能用，也可以先去别的页面。
+          {chunk ? '页面资源加载失败，刷新后会重新加载，没发出去的草稿会保留。' : '可以重试，或先去别的页面。'}
         </p>
         <div className="mt-3 flex">
           <Button
@@ -119,12 +119,13 @@ function UpdatedCard({ report }: { report: string }) {
             aria-busy={reloading || undefined}
             disabled={reloading}
             onClick={() => {
+              if (!chunk) return onRetry()
               setReloading(true)
               reloadNow()
             }}
           >
             <RefreshCw className={reloading ? 'animate-spin motion-reduce:animate-none' : undefined} />
-            刷新
+            {chunk ? '刷新' : '重试'}
           </Button>
         </div>
       </div>
