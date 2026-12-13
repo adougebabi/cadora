@@ -55,12 +55,12 @@ import {
   computeMovePayload,
   isQueued,
   laneOf,
-  laneTasks,
+  laneCards,
   normalizePriority,
   normalizeSize,
   queueText,
   subtaskProgress,
-  parentComplete,
+  boardCards,
   parentSummary,
   type ParentSummary,
   subtasksByParent,
@@ -381,7 +381,7 @@ export function TaskRow({ task, bot, bots = [], subtasks, className }: { task: T
 export function SubtaskProgressLine({ subtasks, className }: { subtasks: readonly Task[]; className?: string }) {
   const { t } = useTranslation()
   const p = subtaskProgress(subtasks)
-  const allDone = parentComplete(p, subtasks.length)
+  const allDone = p.allDone
   const Icon = allDone ? CircleCheck : ListTree
   return (
     <span
@@ -476,9 +476,9 @@ function SubtaskFold({ parent, subtasks, bots = [] }: { parent: Task; subtasks: 
 }
 
 const filters = [
-  { label: '全部', matches: (task: Task) => task.state !== 'done', icon: null, tone: '' },
+  { label: '全部', matches: (task: Task) => laneOf(task) !== 'done', icon: null, tone: '' },
   { label: '需人工介入', matches: needsIntervention, icon: AlertTriangle, tone: 'text-warning' },
-  { label: '运行中', matches: isRunningTask, icon: Zap, tone: 'text-info' },
+  { label: '运行中', matches: (task: Task) => task.kind === 'parent' ? laneOf(task) === 'doing' : isRunningTask(task), icon: Zap, tone: 'text-info' },
 ]
 
 /** Toggle text per I-23: 「+ 设计中 (N)」 while folded, 「✓ 已完成 (N)」 for the done lane. */
@@ -865,21 +865,23 @@ export function TaskBoard({
     })
   }, [projectId])
   const labels = useMemo(() => distinctLabels(tasks.flatMap((task) => task.labels ?? [])), [tasks])
-  // The label filter narrows everything below it, so the status chips count only tasks with that label.
-  const labeled = useMemo(
-    () => label ? tasks.filter((task) => task.labels?.some((item) => labelKey(item) === labelKey(label))) : tasks,
-    [label, tasks],
-  )
-  const topLevel = useMemo(() => BOARD_LANES.flatMap(l => laneTasks(labeled, l.key)), [labeled])
-  const designAll = useMemo(() => laneTasks(labeled, 'design'), [labeled])
-  const mergeAll = useMemo(() => laneTasks(labeled, 'merge'), [labeled])
-  const doneAll = useMemo(() => laneTasks(labeled, 'done'), [labeled])
+  const subtasks = useMemo(() => subtasksByParent(tasks), [tasks])
+  // Match child labels on their parent without narrowing the group used for progress.
+  const labeled = useMemo(() => {
+    const cards = boardCards(tasks, subtasks)
+    if (!label) return cards
+    const matches = (task: Task) => task.labels?.some(item => labelKey(item) === labelKey(label))
+    return cards.filter(task => matches(task) || subtasks.get(task.id)?.some(matches))
+  }, [label, tasks, subtasks])
+  const topLevel = useMemo(() => BOARD_LANES.flatMap(l => laneCards(labeled, l.key)), [labeled])
+  const designAll = useMemo(() => laneCards(labeled, 'design'), [labeled])
+  const mergeAll = useMemo(() => laneCards(labeled, 'merge'), [labeled])
+  const doneAll = useMemo(() => laneCards(labeled, 'done'), [labeled])
   const laneCounts = useMemo<Record<ToggleableLaneKey, number>>(
     () => ({ design: designAll.length, merge: mergeAll.length, done: doneAll.length }),
     [designAll.length, mergeAll.length, doneAll.length],
   )
   // Failed or blocked cards per folded lane, counted before search and status filters so a fold never hides them.
-  const subtasks = useMemo(() => subtasksByParent(tasks), [tasks])
   const laneProblems = useMemo<Record<ToggleableLaneKey, number>>(() => {
     const problems = (list: Task[]) => list.filter(task => hasLaneProblem(task) || (subtasks.get(task.id) ?? []).some(isBlockedSubtask)).length
     return { design: problems(designAll), merge: problems(mergeAll), done: 0 }
@@ -900,7 +902,7 @@ export function TaskBoard({
     [doneAll, filter, matchesQuery],
   )
   const lanesMap = useMemo(
-    () => Object.fromEntries(BOARD_LANES.map((l) => [l.key, l.key === 'done' ? doneFiltered : laneTasks(filtered, l.key)])) as Record<BoardLaneKey, Task[]>,
+    () => Object.fromEntries(BOARD_LANES.map((l) => [l.key, l.key === 'done' ? doneFiltered : laneCards(filtered, l.key)])) as Record<BoardLaneKey, Task[]>,
     [doneFiltered, filtered],
   )
   const [activeTab, setActiveTab] = useState<MobileTab>('todo')
