@@ -63,6 +63,22 @@ test('真实详情组件渲染验收、检查、依赖、费用、提交和运�
   const empty = await renderTask(task)
   assert.doesNotMatch(empty, /最新提交|推送状态|推送时间|涉及组件|设计方案|未知/)
   t.mock.restoreAll()
+
+  t.mock.method(api, 'task', async () => ({ ...task, criteria: [
+    { id: 'C1', text: '未知' },
+    { id: '', text: '检查跳过', status: 'pass' },
+    { id: 'C3', text: '目标分支也失败', status: 'pass' },
+  ] }))
+  t.mock.method(api, 'verification', async () => ({ screenshots: [], checks: [
+    { id: 'unknown', status: 'pass' },
+    { id: 'lint', criteria: ['C2', '未知'], status: 'skip' },
+    { id: 'build', criteria: ['C3'], status: 'baseline_fail', summary: '构建失败' },
+  ] }))
+  const result = (await renderTask(task)).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+  assert.match(result, /验收标准 \(2\) C2 检查跳过 待验证 C3 目标分支也失败 未通过/)
+  assert.match(result, /检查项 lint C2 待验证 build C3 未通过 .*构建失败/)
+  assert.doesNotMatch(result, /未知|建议通过|验收通过|\(Checks\)/)
+  t.mock.restoreAll()
   const mixed = await renderTask({ id: 'T-48', projectId: 'cadora' })
   assert.match(mixed.replace(/<[^>]+>/g, ''), /label-filterC1通过project-switchC2未通过/)
 })

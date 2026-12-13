@@ -98,6 +98,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   const flags = task.flags?.filter(hasValue) ?? []
   const parent = task.parentId ? projectTasks.data?.find((x) => x.id === task.parentId) : undefined
   const verification = useVerification(task.id)
+  const checks = verification.data?.checks.filter(c => hasValue(c.id))
   const proto = usePrototypeInfo(task.kind === 'design' ? undefined : task.prototypeId)
   const codeDesign = isCodeDesign(proto.data)
   // Design vs implementation: pair the approved prototype's screenshots with the latest verification's, by name+width (falling back to width).
@@ -244,10 +245,10 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
           </div>
         </div>
         <aside className="min-w-0 space-y-5 p-4 @4xl:bg-muted/40 @4xl:p-5 @5xl:p-6">
-          {!!verification.data?.checks.length && (
+          {!!checks?.length && (
             <DetailCard title="检查项">
               <ul className="space-y-2">
-                {verification.data.checks.map(c => <CheckRow key={c.id} check={c} />)}
+                {checks.map(c => <CheckRow key={c.id} check={c} />)}
               </ul>
             </DetailCard>
           )}
@@ -521,16 +522,17 @@ function RunUsageText({ usage: u }: { usage: RunUsage }) {
 function CheckRow({ check: c }: { check: CheckResult }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
-  const failed = c.status === 'fail' || c.status === 'error'
+  const failed = c.status === 'fail' || c.status === 'error' || c.status === 'baseline_fail'
+  const criteria = c.criteria?.filter(hasValue).join(' ')
   return (
     <li className="rounded-lg py-0.5">
       <div className="flex items-baseline gap-2">
         <span className="min-w-0 flex-1 text-sm break-all">{c.id}</span>
-        {c.criteria && c.criteria.length > 0 && <span className="shrink-0 font-mono text-xs text-muted-foreground">{c.criteria.join(' ')}</span>}
+        {criteria && <span className="max-w-[40%] font-mono text-xs text-muted-foreground">{criteria}</span>}
         {c.status === 'pass' ? (
           <span className="inline-flex shrink-0 items-center gap-1 self-center text-[13px] text-success"><Check className="size-3.5" aria-hidden />{t('check.pass')}</span>
         ) : (
-          <span className={c.status === 'skip' ? 'text-muted-foreground' : 'text-destructive'}>{c.status === 'skip' ? '待验证' : '未通过'}</span>
+          <span className={failed ? 'shrink-0 text-destructive' : 'shrink-0 text-muted-foreground'}>{failed ? '未通过' : '待验证'}</span>
         )}
       </div>
       {c.status === 'baseline_fail' && <p className="mt-1 text-xs text-muted-foreground">{t('task.baselineHint')}</p>}
