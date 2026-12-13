@@ -129,6 +129,12 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 			out[q.task] = why
 			continue
 		}
+		// A started task whose bot is out of quota waits for that bot (T-158): no other bot of the pool.
+		var kept quotaHold
+		var isKept bool
+		if agent {
+			kept, isKept = keptForQuota(tx, projectID, q.task, q.bot, q.kind, q.api)
+		}
 		// Which spaces could take it: allowed for this kind, online, and (for agent runs) with the engine.
 		var allowed, online, withEngine []*spaceInfo
 
@@ -149,6 +155,9 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 				if _, ok := pickResolveBot(tx, sp.id, projectID); ok && spaceHasFeature(tx, sp.id, FeatureResolve) {
 					withEngine = append(withEngine, sp)
 				}
+				continue
+			}
+			if isKept {
 				continue
 			}
 			if agent && !q.pinned {
@@ -173,6 +182,8 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 			if q.kind == "resolve" {
 				out[q.task] = "能解决冲突的 bot 现在都用不了（没有可用引擎，或空间还没更新）"
 				continue
+			} else if isKept {
+				keys = nil
 			} else if !q.pinned && agent {
 				out[q.task], keys = poolSummary(tx, projectID, q.kind, q.size)
 			} else if lbl := engineAccount(tx, q.engine, q.api); lbl != "" {
@@ -204,6 +215,11 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 						out[q.task] = sp.name + " · " + label + " " + s.limitHint(reason, until, reset)
 					}
 				}
+			}
+			if isKept {
+				out[q.task] = s.keptWaiting(tx, q.bot, kept)
+				limit = s.limitNotice(q.task, kept.spaceID, kept.space, kept.account, kept.source, kept.until, kept.reset)
+				targets[q.task] = &model.QuotaTarget{SpaceID: kept.spaceID, Name: kept.account}
 			}
 			if targets[q.task] != nil {
 				snapshot.blocked[q.task] = "quota"
