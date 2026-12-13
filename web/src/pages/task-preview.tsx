@@ -30,9 +30,15 @@ export async function renderTask(task: Task) {
     history,
   })
   await router.load()
-  return renderToStaticMarkup(
-    <QueryClientProvider client={client}>
-      <main><RouterProvider router={router} /></main>
-    </QueryClientProvider>,
-  )
+  try {
+    return renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <main><RouterProvider router={router} /></main>
+      </QueryClientProvider>,
+    )
+  } finally {
+    // Queries with a finite gcTime (e.g. run logs) leave garbage-collection timers behind, which would keep the
+    // build process alive after the bundle is written; drop them once the page is rendered.
+    client.clear()
+  }
 }
