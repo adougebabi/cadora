@@ -950,9 +950,12 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
   const direct = m.conversationId?.startsWith('pm:')
   const draft = direct && m.draft
   const criteria = draft ? draft.tasks.flatMap(task => task.criteria) : []
-  const created = m.createdTasks ?? []
-  if (direct && (chosen || m.resolved)) {
-    const first = created[0]?.id ?? m.taskId
+  // Ordinary decisions also return taskIds for the existing task.
+  const created = m.createdTasks ?? (direct && (draft || m.draftId) ? m.taskIds?.map((id, i) => ({
+    id, assignee: m.botNames?.[i] || '未知',
+  })) : undefined) ?? []
+  if (direct && (chosen || m.chosenLabel || m.resolved)) {
+    const first = created[0]?.id ?? m.taskId ?? m.taskIds?.[0]
     return (
       <ChatCard className="bg-muted/35 px-3 sm:px-4 text-xs text-muted-foreground [overflow-wrap:anywhere]">
         <div className="flex flex-wrap items-center gap-2 py-3">
@@ -962,10 +965,10 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
             {created.length > 1 && <>～ <TaskRef id={created[created.length - 1].id} onClick={onTaskClick} /></>}
           </span>}
           <Pill tone="success" icon={Check} className="h-auto max-w-full py-1 whitespace-normal">
-            {chosen ? `已选择：${choice?.label || chosen}` : '已处理（未记录选项）'}
+            {chosen || m.chosenLabel ? `已选择：${m.chosenLabel || choice?.label || chosen}` : '已处理（未记录选项）'}
           </Pill>
           {created.length > 0 && <span className="ms-auto">草案已执行</span>}
-          {!chosen && <span>{m.question}</span>}
+          {!chosen && !m.chosenLabel && <span>{m.question}</span>}
         </div>
         {created.length > 0 && <div className="flex flex-wrap items-center justify-between gap-x-2 border-t border-border/60 py-1">
           <div className="flex min-w-0 items-start gap-2 py-2 leading-5">
@@ -1012,7 +1015,7 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
           <Pill tone="warning" icon={CircleHelp}>{t('chat.decisionPending')}</Pill>
           <ChatCardTitle className="min-w-0 font-semibold">{m.question}</ChatCardTitle>
         </div>
-        {m.context && <p className="text-sm leading-relaxed [overflow-wrap:anywhere]">{m.context}</p>}
+        {(m.situation || m.context) && <p className="text-sm leading-relaxed [overflow-wrap:anywhere]">{m.situation || m.context}</p>}
       </ChatCardText> : (
       <ChatCardText>
         <ChatCardMeta>
