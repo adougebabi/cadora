@@ -1,5 +1,6 @@
 import { useCallback, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Code2, Crown, PenTool, ShieldCheck, type LucideIcon } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
 import { overviewKey } from '@/lib/overview'
@@ -40,14 +41,23 @@ export function botStateText(bot: Bot, t: (key: string) => string) {
   return bot.activity && bot.activity !== status ? `${status} · ${bot.activity}` : status
 }
 
+/** Role icon in front of a bot's name (ui-design-language 一.3). */
+const roleIcon: Record<Bot['role'], LucideIcon> = { pm: Crown, design: PenTool, dev: Code2, verify: ShieldCheck }
+
+/** Light inline capsule shared by bot mentions and the "you" mention; same shape as TaskChip. */
+export const mentionCapsule =
+  'mx-0.5 inline-flex h-[1.4em] max-w-full translate-y-[-1px] items-center gap-1 rounded-md bg-muted px-1.5 align-middle text-[0.8125em] leading-none font-medium whitespace-nowrap text-foreground'
+
 /**
- * `@bot` in text (C-09 tooltip, U-39 target): highlighted, tap opens the bot's detail sheet, hover or focus shows
- * its name and current state. Long names wrap inside the bubble instead of widening it.
+ * `@bot` in text (C-09 tooltip, U-39 target): a light capsule with the role icon and the name, never the raw `@`
+ * (ui-design-language 一.3). Tap opens the bot's detail sheet, hover or focus shows its name and current state.
+ * Long names truncate inside the capsule; the full name stays in the label and tooltip.
  */
-export function MentionChip({ bot, own, onOpenChange }: { bot: Bot; own?: boolean; onOpenChange?: (open: boolean) => void }) {
+export function MentionChip({ bot, onOpenChange }: { bot: Bot; own?: boolean; onOpenChange?: (open: boolean) => void }) {
   const { t } = useTranslation()
   const openBot = useUi(s => s.openBot)
   const state = botStateText(bot, t)
+  const Icon = roleIcon[bot.role] ?? Code2
   return (
     <Tooltip onOpenChange={onOpenChange}>
       <TooltipTrigger
@@ -56,13 +66,14 @@ export function MentionChip({ bot, own, onOpenChange }: { bot: Bot; own?: boolea
             type="button"
             data-mention={bot.id}
             data-inline-ref
-            aria-label={`@${bot.name} · ${state}`}
+            aria-label={`${bot.name} · ${state}`}
             onClick={() => openBot(bot.id)}
-            className={cn(hit, 'rounded-sm font-medium [overflow-wrap:anywhere] outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50', own ? 'underline' : 'text-primary')}
+            className={cn(hit, mentionCapsule, 'outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent')}
           />
         }
       >
-        @{bot.name}
+        <Icon className="size-[1.05em] shrink-0 text-muted-foreground" aria-hidden />
+        <span className="truncate">{bot.name}</span>
       </TooltipTrigger>
       <TooltipContent>
         <span className="font-medium">{bot.name}</span> · {state}

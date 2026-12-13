@@ -78,7 +78,7 @@ async function checkWidth(width, height) {
     await page.goto(width >= 1024 ? origin + '/' : origin + '/#/p/cadora/group?tab=board')
     const button = name => page.getByRole('button', { name, exact: true })
     const checkToolbar = async () => {
-      const attach = await button('添加附件').boundingBox()
+      const attach = await button('添加图片').boundingBox()
       const send = await button('发送').boundingBox()
       expect(attach.y + attach.height / 2).toBeCloseTo(send.y + send.height / 2)
       expect(send.x + send.width).toBeLessThanOrEqual(width)
@@ -193,7 +193,7 @@ async function checkWidth(width, height) {
     })
     await expect(page.getByTestId('attach-tray').locator('li')).toHaveCount(1)
     const chooser = page.waitForEvent('filechooser')
-    await click(button('添加附件'))
+    await click(button('添加图片'))
     await (await chooser).setFiles({ name: 'picked.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
     await expect(page.getByTestId('attach-count')).toHaveText('2 / 4 张')
     await checkToolbar()

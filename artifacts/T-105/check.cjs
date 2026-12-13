@@ -30,7 +30,7 @@ async function check(width) {
 
     // C1: @bot is a highlighted button; tooltip shows name + current state
     const mention = msg.locator('[data-mention="cad-qa"]')
-    assert.equal(await mention.textContent(), '@QA Bot')
+    assert.equal((await mention.textContent()).trim(), 'QA Bot') // T-187: capsule without the raw @
     await mention.hover()
     await tip.waitFor()
     const mt = await tip.textContent()

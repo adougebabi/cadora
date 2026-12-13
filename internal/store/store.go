@@ -7,6 +7,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"log"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -140,12 +141,16 @@ var schemaV41 string
 //go:embed schema_v42.sql
 var schemaV42 string
 
+//go:embed schema_v43.sql
+var schemaV43 string
+
 // migrations[i] moves the schema from version i to i+1.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29, schemaV30, schemaV31, schemaV32, schemaV33, schemaV34, schemaV35, schemaV36, schemaV37, schemaV38, schemaV39, schemaV40, schemaV41, schemaV42}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29, schemaV30, schemaV31, schemaV32, schemaV33, schemaV34, schemaV35, schemaV36, schemaV37, schemaV38, schemaV39, schemaV40, schemaV41, schemaV42, schemaV43}
 
 // Store is the control plane's database. Writes are serialised; every successful write calls OnChange.
 type Store struct {
 	db           *sql.DB
+	path         string // database file; "" for in-memory databases
 	queueChanged chan struct{}
 	mu           sync.Mutex
 	gen          atomic.Uint64 // bumped after every committed write (see Generation)
@@ -194,6 +199,9 @@ func Open(path string) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 	s := &Store{db: db, queueChanged: make(chan struct{}, 1), Now: time.Now, OnChange: func(...string) {}}
+	if path != ":memory:" {
+		s.path = path
+	}
 	s.diag.c.since = s.now()
 	if err := s.migrate(); err != nil {
 		db.Close()
@@ -220,24 +228,15 @@ func (s *Store) migrate() error {
 		return fmt.Errorf("database schema version %d is newer than this binary supports (%d); upgrade the binary", v, len(migrations))
 	}
 	// Detect drift before pending migrations can fail on a missing dependency.
+	// Objects v43 restores are not drift yet.
 	if v > 0 && v < len(migrations) {
-		if err := checkSchema(s.db, v); err != nil {
+		if err := checkSchema(s.db, v, func(k schemaKey) bool { return repairedByV43(v, k) }); err != nil {
 			return err
 		}
-	}
-	// T-172 also shipped as v37. Its databases may still have the early
-	// v36 layout. Check only the schema here, without replaying message edits.
-	if v == 37 {
-		tx, err := s.db.Begin()
-		if err != nil {
-			return err
-		}
-		defer tx.Rollback()
-		if err := repairV37Schema(tx); err != nil {
-			return err
-		}
-		if err := tx.Commit(); err != nil {
-			return err
+		if s.path != "" {
+			if err := s.backupBeforeMigrate(v); err != nil {
+				return err
+			}
 		}
 	}
 	for ; v < len(migrations); v++ {
@@ -245,10 +244,10 @@ func (s *Store) migrate() error {
 		if err != nil {
 			return err
 		}
-		if v+1 == 37 {
-			if err := repairV37Schema(tx); err != nil {
+		if v+1 == 43 { // Same transaction as the SQL and the version bump.
+			if err := repairV36Leftovers(tx); err != nil {
 				tx.Rollback()
-				return fmt.Errorf("repair v37 schema: %w", err)
+				return fmt.Errorf("migrate schema to v43: %w", err)
 			}
 		}
 		migration := migrations[v]
@@ -305,7 +304,7 @@ func (s *Store) migrate() error {
 			return err
 		}
 	}
-	return checkSchema(s.db, v)
+	return checkSchema(s.db, v, nil)
 }
 
 func (s *Store) now() int64 { return s.Now().UnixMilli() }
@@ -346,6 +345,43 @@ func (s *Store) Generation() uint64 { return s.gen.Load() }
 // DBStats reports the connection pool: the database has one connection, so WaitCount and WaitDuration
 // say how long reads queued behind other reads and writes.
 func (s *Store) DBStats() sql.DBStats { return s.db.Stats() }
+
+// backupBeforeMigrate copies the database next to itself and checks the copy
+// before any migration touches it. Without a verified copy the upgrade stops.
+func (s *Store) backupBeforeMigrate(version int) error {
+	path := fmt.Sprintf("%s.v%d-%s.bak", s.path, version, time.Now().Format("20060102-150405"))
+	if err := s.Backup(path); err != nil {
+		return fmt.Errorf("backup before migrating from v%d to %s failed, database left unchanged: %w", version, path, err)
+	}
+	if err := verifyBackup(path, version); err != nil {
+		return fmt.Errorf("backup %s before migrating from v%d failed verification, database left unchanged: %w", path, version, err)
+	}
+	log.Printf("database backed up to %s before migrating from v%d to v%d", path, version, len(migrations))
+	return nil
+}
+
+func verifyBackup(path string, version int) error {
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	var result string
+	if err := db.QueryRow("PRAGMA integrity_check").Scan(&result); err != nil {
+		return err
+	}
+	if result != "ok" {
+		return fmt.Errorf("integrity_check: %s", result)
+	}
+	var v int
+	if err := db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
+		return err
+	}
+	if v != version {
+		return fmt.Errorf("copy is at v%d, want v%d", v, version)
+	}
+	return nil
+}
 
 // Backup writes a consistent copy of the database to path while the server runs.
 func (s *Store) Backup(path string) error {

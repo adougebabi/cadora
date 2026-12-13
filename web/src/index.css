@@ -659,3 +659,6 @@
 .tab-shell > main > .min-h-svh { min-height: 100%; }
 .tab-shell > main:has(> .workbench) { background: #FAFAFA; }
 .dark .tab-shell > main:has(> .workbench) { background: var(--background); }
+
+/* Own message bubble: Indigo #4F46E5 in both themes, never the light dark-mode primary (ui-design-language 一.2, 补充 8). */
+.chat-own { --primary: #4f46e5; --primary-foreground: #fff; }
