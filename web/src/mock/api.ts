@@ -8,7 +8,7 @@ import { cleanLabel, distinctLabels, labelKey, MAX_LABEL_LENGTH, MAX_TASK_LABELS
 import { actionLines, assignmentLine } from '@/store/action-echo'
 import { ApiError } from '@/lib/http'
 import { applyMoveToTasks, isOpenTask, normalizePriority, normalizeSize, sortByQueue } from '@/lib/queue'
-import type { Bot, ChatImage, Conversation, CustomEngine, DocsCheck, EngineApi, EngineApiInput, EngineChoice, InboxItem, Memory, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderInput, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TextMessage } from '@/lib/types'
+import type { Bot, ChatImage, Conversation, CustomEngine, DocsCheck, EngineApi, EngineApiInput, EngineChoice, InboxItem, Memory, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderInput, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TaskUsage, TextMessage } from '@/lib/types'
 
 // Project memory in the demo (design §7.7).
 const mockMemories: Memory[] = [
@@ -209,6 +209,22 @@ export const api = {
     return respond(t ? withGate(t) : null, null)
   },
   runs: (taskId: string) => respond(db.runs.filter((r) => r.taskId === taskId).sort((a, b) => b.startedAt - a.startedAt), []),
+  taskUsage: (taskId: string) => {
+    const ids = new Set([taskId, ...db.tasks.filter((t) => t.parentId === taskId).map((t) => t.id)])
+    const total: TaskUsage = { runs: 0, unknownRuns: 0, input: 0, output: 0, cached: 0, cacheWrite: 0, cost: 0, subtasks: ids.size - 1 }
+    for (const r of db.runs) {
+      if (!ids.has(r.taskId) || !r.usage) continue
+      total.runs++
+      if (!r.usage.known) { total.unknownRuns++; continue }
+      total.input += r.usage.input
+      total.output += r.usage.output
+      total.cached += r.usage.cached
+      total.cacheWrite += r.usage.cacheWrite
+      total.cost += r.usage.cost
+      if (r.usage.costSource === 'price') total.estimated = true
+    }
+    return respond(total, total)
+  },
   spaces: () => respond(db.spaces, []),
   inbox: () => respond(db.inbox, []),
   messages: (conversationId: string) => respond(db.messages.filter((m) => m.conversationId === conversationId).sort((a, b) => a.at - b.at), []),

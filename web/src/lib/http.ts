@@ -63,6 +63,7 @@ export const httpApi = {
   saveTaskLabels: (id: string, labels: string[]) => call<Task>('PATCH', `/tasks/${enc(id)}`, { labels }),
   task: (id: string) => call<Task | null>('GET', `/tasks/${enc(id)}`),
   runs: (taskId: string) => call<Run[]>('GET', `/tasks/${enc(taskId)}/runs`),
+  taskUsage: (taskId: string) => call<import('./types').TaskUsage>('GET', `/tasks/${enc(taskId)}/usage`),
   verification: (taskId: string) => call<Verification>('GET', `/tasks/${enc(taskId)}/verification`),
   artifactUrl: (id: string) => `/api/v1/artifacts/${enc(id)}`,
   spaces: () => call<Space[]>('GET', '/spaces'),

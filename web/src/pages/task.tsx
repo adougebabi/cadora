@@ -17,6 +17,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { EmptyState, Pill, QueryView, Section, StatusDot, TaskStateBadge, TimeAgo } from '@/components/common'
 import { ParentStatus, SubtaskProgressLine, TaskLevels, botLabel } from '@/components/task'
 import { Acceptance, DetailCard, TaskAside, type DetailTask } from '@/components/task/detail'
+import { Tokens } from '@/components/quota'
+import { formatCost } from '@/lib/utils'
 import { CodeDesignCard, isCodeDesign } from '@/components/design/card'
 import { TaskPrototype } from '@/components/task/prototype'
 import { TaskLabels } from '@/components/task/labels'
@@ -25,7 +27,7 @@ import { useBots, useProject, useCancelRun, usePrototypeInfo, useRunLog, useRuns
 import { parentSummary, queueLabel, queueReason, isBlockedSubtask, blockedReason, subtasksByParent } from '@/lib/queue'
 import { getTaskPushInfo } from '@/lib/push-status'
 import { api, isMock } from '@/lib/backend'
-import type { Bot as TaskBot, CheckResult, Run, StepSkip, Task } from '@/lib/types'
+import type { Bot as TaskBot, CheckResult, Run, RunUsage, StepSkip, Task } from '@/lib/types'
 import { checkTone, type Tone } from '@/lib/status'
 
 const runTone: Record<Run['state'], Tone> = { queued: 'neutral', running: 'info', succeeded: 'success', failed: 'destructive', lost: 'warning', suspended: 'warning', canceled: 'neutral' }
@@ -626,6 +628,7 @@ function RunRow({ run: r, spaceName }: { run: Run; spaceName?: string }) {
             {r.state === 'succeeded' ? <span className="text-xs text-muted-foreground">{t('run.succeeded')}</span> : <Pill tone={runTone[r.state]}>{r.state === 'running' ? '进行中' : t(`run.${r.state}`)}</Pill>}
             <span className="text-xs text-muted-foreground">
               {r.engine}{spaceName ? ` @ ${spaceName}` : ''}{r.minutes ? ` · ${t('task.minutes', { count: r.minutes })}` : ''}
+              {r.usage && <RunUsageText usage={r.usage} />}
             </span>
           </div>
           <p className="mt-2 rounded-md bg-muted/70 px-3 py-2 text-[13px] text-muted-foreground">{r.summary || '—'}</p>
@@ -647,6 +650,16 @@ function RunRow({ run: r, spaceName }: { run: Run; spaceName?: string }) {
         </div>
       )}
     </li>
+  )
+}
+
+/** A run's tokens and what they would cost at API prices, after its engine and duration. */
+function RunUsageText({ usage: u }: { usage: RunUsage }) {
+  if (!u.known) return <span data-run-usage> · 引擎没报用量</span>
+  return (
+    <span data-run-usage className="tabular-nums">
+      {' · '}<Tokens n={u.input + u.output} /> token{u.cost > 0 && ` · ${formatCost(u.cost)}`}
+    </span>
   )
 }
 

@@ -299,6 +299,12 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		}
 		return s.Store.Runs(r.PathValue("id"))
 	})
+	a("GET /api/v1/tasks/{id}/usage", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		if _, err := s.Store.Task(r.PathValue("id")); err != nil {
+			return nil, err
+		}
+		return s.Store.TaskUsage(r.PathValue("id"))
+	})
 	// PM patrol records (T-154): ?open=1 leaves out the ones that cleared up.
 	a("GET /api/v1/projects/{id}/anomalies", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		if _, err := s.Store.Project(r.PathValue("id")); err != nil {

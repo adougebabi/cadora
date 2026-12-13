@@ -209,6 +209,38 @@ type Run struct {
 	Summary   string   `json:"summary"`
 	Minutes   int      `json:"minutes"`
 	Cost      *float64 `json:"cost,omitempty"`
+	// Usage: the tokens the engine reported for this run; nil for runs that start no model.
+	Usage *RunUsage `json:"usage,omitempty"`
+}
+
+// RunUsage is what one run took. Input counts every input token, Cached and CacheWrite included.
+// Cost is the API-price equivalent: the engine's own figure (CostSource "engine") or the built-in price
+// table (CostSource "price"); "" when neither is known. Known false: the engine reported no tokens.
+type RunUsage struct {
+	Input      int64   `json:"input"`
+	Output     int64   `json:"output"`
+	Cached     int64   `json:"cached"`
+	CacheWrite int64   `json:"cacheWrite"`
+	Model      string  `json:"model,omitempty"`
+	Cost       float64 `json:"cost"`
+	CostSource string  `json:"costSource,omitempty"`
+	Known      bool    `json:"known"`
+}
+
+// TaskUsage sums a task's model runs (and its sub-tasks' for a parent). UnknownRuns ran a model but
+// reported no tokens; they are counted, never added as zero. Estimated: part of Cost comes from the
+// price table; Unpriced runs have tokens but no price.
+type TaskUsage struct {
+	Runs        int     `json:"runs"`
+	UnknownRuns int     `json:"unknownRuns"`
+	Input       int64   `json:"input"`
+	Output      int64   `json:"output"`
+	Cached      int64   `json:"cached"`
+	CacheWrite  int64   `json:"cacheWrite"`
+	Cost        float64 `json:"cost"`
+	Estimated   bool    `json:"estimated,omitempty"`
+	Unpriced    int     `json:"unpriced,omitempty"`
+	Subtasks    int     `json:"subtasks,omitempty"`
 }
 
 // Anomaly is one problem the PM patrol found (T-154). The fingerprint is the same every time the same

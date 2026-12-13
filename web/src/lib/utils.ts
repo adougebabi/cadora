@@ -11,3 +11,8 @@ export function formatBytes(n: number): string {
   }
   return `${i === 0 || v >= 10 ? Math.round(v) : v.toFixed(1)} ${units[i]}`
 }
+
+/** formatCost renders an API-price equivalent: ≈ $7.73; under a cent still shows as something, not $0.00. */
+export function formatCost(usd: number): string {
+  return usd > 0 && usd < 0.01 ? '< $0.01' : `≈ $${usd.toFixed(2)}`
+}
