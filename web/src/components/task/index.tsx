@@ -61,7 +61,7 @@ import {
   parentSummary,
   type ParentSummary,
   subtasksByParent,
-  type BoardLane,
+  sortByQueue,
   type BoardLaneKey,
 } from '@/lib/queue'
 import {
@@ -75,6 +75,8 @@ import {
   type BoardLaneVisibility,
   type ToggleableLaneKey,
 } from '@/lib/board-lanes'
+import { useIsDesktop } from '@/lib/use-desktop'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { TraceButton } from './trace'
 import { useMoveTask, useTaskAction } from '@/lib/queries'
@@ -89,8 +91,6 @@ const LANE_META: Record<BoardLaneKey, { icon: LucideIcon; iconClass: string; ske
 }
 
 const defaultLanes = visibleBoardLanes(DEFAULT_BOARD_LANE_VISIBILITY)
-// Below 36rem the lanes become one full-width column each, paged horizontally with scroll-snap;
-// the lane switcher above the board follows the scroll position. Wider boards keep the grid.
 const BOARD_ROW_BASE = 'flex flex-1 items-start gap-2.5 overflow-x-auto overscroll-x-contain snap-x snap-mandatory scroll-px-3 p-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden @min-[36rem]:grid @min-[36rem]:snap-none @min-[36rem]:items-stretch @min-[36rem]:grid-cols-2'
 const BOARD_ROW_BY_COUNT: Record<number, string> = {
   2: `${BOARD_ROW_BASE} @min-[36rem]:overflow-x-visible @min-[56rem]:grid-cols-2`,
@@ -98,7 +98,7 @@ const BOARD_ROW_BY_COUNT: Record<number, string> = {
   4: `${BOARD_ROW_BASE} @min-[36rem]:overflow-x-visible @min-[56rem]:grid-cols-4`,
   5: `${BOARD_ROW_BASE} @min-[56rem]:grid-cols-[repeat(5,minmax(12rem,1fr))]`,
 }
-const BOARD_ROW = BOARD_ROW_BY_COUNT[defaultLanes.length]
+const BOARD_ROW = cn(BOARD_ROW_BY_COUNT[defaultLanes.length], 'max-[769px]:[&>section:not(:first-child)]:hidden')
 const BOARD_LANE = 'flex w-full min-w-0 shrink-0 snap-start snap-always flex-col gap-1.5 rounded-lg border bg-muted/50 p-2 dark:bg-card/80 @min-[36rem]:w-auto'
 const BOARD_WRAP = '@container flex min-h-full w-full flex-col'
 
@@ -483,7 +483,7 @@ function BoardHeader({
       <div
         role="group"
         aria-label={t('board.hiddenLanesAria')}
-        className="flex w-full flex-wrap items-center gap-1.5 @sm:ms-auto @sm:w-auto @sm:justify-end @sm:gap-2"
+        className="hidden min-[769px]:flex w-full flex-wrap items-center gap-1.5 @sm:ms-auto @sm:w-auto @sm:justify-end @sm:gap-2"
       >
         {TOGGLEABLE_LANES.map((laneKey) => {
           const open = laneVisibility[laneKey]
@@ -531,77 +531,83 @@ function BoardHeader({
   )
 }
 
-// Phone-width lane switcher (C-11 tabs): one lane shows at a time, the bar names it and its count.
-// Tapping a tab scrolls the board row to that lane; swiping the row moves the selection here.
-function LaneSwitcher({
-  lanes,
-  counts,
-  active,
-  onSelect,
-}: {
-  lanes: readonly BoardLane[]
-  counts: Record<BoardLaneKey, number>
-  active: BoardLaneKey
-  onSelect: (lane: BoardLaneKey) => void
+const mainTabs = ['todo', 'doing', 'verify'] as const
+type MobileTab = BoardLaneKey | 'verify'
+const tabTitles = {
+  todo: '待办', doing: '进行中', verify: '验收中', design: '设计中', merge: '合并中', done: '已完成',
+}
+const emptyHints = {
+  todo: '新建的待办任务会显示在这里。', doing: '开发或调查开始后，任务会显示在这里。',
+  verify: '任务进入验收阶段后会显示在这里。', design: '设计中和等待批准的任务会显示在这里。',
+  merge: '等待合并和正在合并的任务会显示在这里。', done: '任务完成后会显示在这里。',
+}
+
+function hasProblem(task: Task) {
+  return !!task.parkedReason || !!task.queueWait || /失败|阻塞|blocked|failed/i.test(task.waiting ?? '') ||
+    task.criteria.some(c => c.status === 'fail' || c.status === 'error') ||
+    task.flags.some(flag => /失败|阻塞|blocked|failed/i.test(flag))
+}
+
+function LaneSwitcher({ tabs, active, onSelect, subtasks }: {
+  tabs: Record<MobileTab, Task[]>
+  active: MobileTab
+  onSelect: (lane: MobileTab) => void
+  subtasks: Map<string, Task[]>
 }) {
-  const { t } = useTranslation()
-  const listRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const tab = listRef.current?.querySelector<HTMLElement>(`[data-lane-tab="${active}"]`)
-    const list = listRef.current
-    if (!tab || !list) return
-    const left = tab.offsetLeft - list.offsetLeft
-    if (left < list.scrollLeft || left + tab.offsetWidth > list.scrollLeft + list.clientWidth) {
-      list.scrollTo({ left: Math.max(0, left - 8) })
-    }
-  }, [active])
-  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return
-    const i = lanes.findIndex((l) => l.key === active)
-    const n = lanes.length
-    const next = e.key === 'ArrowRight' ? (i + 1) % n : e.key === 'ArrowLeft' ? (i - 1 + n) % n : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : -1
-    if (next < 0) return
-    e.preventDefault()
-    onSelect(lanes[next].key)
-    listRef.current?.querySelector<HTMLElement>(`[data-lane-tab="${lanes[next].key}"]`)?.focus()
-  }
+  const moreActive = TOGGLEABLE_LANES.some(key => key === active)
+  const problemCount = (key: ToggleableLaneKey) => tabs[key].filter(task =>
+    hasProblem(task) || subtasks.get(task.id)?.some(child => isBlockedSubtask(child) || hasProblem(child))
+  ).length
+  const problems = TOGGLEABLE_LANES.reduce((sum, key) => sum + problemCount(key), 0)
+  const button = 'flex min-h-11 min-w-0 flex-wrap items-center justify-center gap-x-1 rounded-full px-1 text-[13px] font-medium tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring'
   return (
-    <div className="sticky top-0 z-10 border-b bg-toolbar px-2 py-1.5 @min-[36rem]:hidden">
-      <div
-        ref={listRef}
-        role="tablist"
-        aria-label={t('board.ariaLabel')}
-        data-testid="lane-switcher"
-        onKeyDown={onKeyDown}
-        className="flex gap-1 overflow-x-auto rounded-lg bg-muted p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      >
-        {lanes.map((lane) => {
-          const selected = lane.key === active
-          const meta = LANE_META[lane.key]
-          const Icon = meta.icon
-          return (
+    <div className="sticky top-0 z-10 border-b bg-toolbar px-2 py-1.5">
+      <div className="flex items-stretch rounded-full bg-muted p-1">
+        <div role="tablist" aria-label="任务队列" data-testid="lane-switcher" className="flex min-w-0 flex-[3]">
+          {mainTabs.map((key, index) => (
             <button
-              key={lane.key}
+              key={key}
               type="button"
               role="tab"
-              data-lane-tab={lane.key}
-              aria-selected={selected}
-              aria-controls={`lane-${lane.key}-section`}
-              tabIndex={selected ? 0 : -1}
-              onClick={() => onSelect(lane.key)}
-              className={cn(
-                'inline-flex h-11 min-w-0 flex-1 shrink-0 items-center justify-center gap-1 rounded-md px-2.5 text-[13px] whitespace-nowrap tabular-nums outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/50',
-                selected ? 'bg-background font-semibold text-foreground shadow-sm' : 'font-medium text-muted-foreground active:text-foreground',
-              )}
+              data-lane-tab={key}
+              aria-selected={active === key}
+              aria-controls="mobile-lane"
+              tabIndex={active === key || (moreActive && index === 0) ? 0 : -1}
+              className={cn(button, 'flex-1 aria-selected:bg-primary aria-selected:text-primary-foreground')}
+              onClick={() => onSelect(key)}
+              onKeyDown={event => {
+                const n = mainTabs.length
+                const next = { ArrowRight: (index + 1) % n, ArrowLeft: (index + n - 1) % n, Home: 0, End: n - 1 }[event.key]
+                if (next === undefined) return
+                event.preventDefault()
+                onSelect(mainTabs[next])
+                event.currentTarget.parentElement?.querySelectorAll('button')[next].focus()
+              }}
             >
-              <Icon className={cn('size-3.5 shrink-0', selected ? meta.iconClass : '')} aria-hidden />
-              <span>{t(`board.${lane.key}`)}</span>
-              <span data-testid={`lane-tab-count-${lane.key}`} className={cn('rounded-full px-1.5 text-xs', selected ? 'bg-muted text-foreground' : 'text-muted-foreground')}>
-                {counts[lane.key]}
-              </span>
+              <span>{tabTitles[key]}</span>
+              <span className="text-xs" data-testid={`lane-tab-count-${key}`}>{tabs[key].length}</span>
             </button>
-          )
-        })}
+          ))}
+        </div>
+        <DropdownMenu>
+          <DropdownMenuTrigger className={cn(button, 'flex-1', moreActive && 'bg-background')}>
+            更多
+            {problems > 0 && <span className="inline-flex items-center gap-1 text-xs text-destructive" aria-live="polite">
+              <span className="size-1.5 rounded-full bg-destructive" aria-hidden />{problems}<span className="sr-only"> 项失败或阻塞</span>
+            </span>}
+            <ChevronDown className="size-3.5" aria-hidden />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-40">
+            {TOGGLEABLE_LANES.map(key => (
+              <DropdownMenuItem key={key} className="min-h-11" onClick={() => onSelect(key)}>
+                {tabTitles[key]}
+                {problemCount(key) > 0 && <span className="size-1.5 rounded-full bg-destructive" aria-label="有失败或阻塞的任务" />}
+                <span className="ms-auto tabular-nums">{tabs[key].length}</span>
+                {active === key && <Check aria-hidden />}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </div>
   )
@@ -764,7 +770,8 @@ export function TaskBoard({
     [projectId]: loadBoardLaneVisibility(projectId),
   }))
   const laneVisibility = lanesByProject[projectId] ?? loadBoardLaneVisibility(projectId)
-  const showDone = laneVisibility.done
+  const desktop = useIsDesktop('(min-width: 769px)')
+  const showDone = !desktop || laneVisibility.done
   const toggleLane = useCallback((laneKey: ToggleableLaneKey) => {
     setLanesByProject((prev) => {
       const current = prev[projectId] ?? loadBoardLaneVisibility(projectId)
@@ -810,54 +817,37 @@ export function TaskBoard({
     })) as Record<BoardLaneKey, Task[]>,
     [doneFiltered, filtered, filter, showDone],
   )
-  const displayedLanes = useMemo(() => visibleBoardLanes(laneVisibility), [laneVisibility])
-  const boardRowClass = BOARD_ROW_BY_COUNT[displayedLanes.length] ?? BOARD_ROW_BY_COUNT[4]
-  const rowRef = useRef<HTMLDivElement>(null)
-  const [activeLaneState, setActiveLane] = useState<BoardLaneKey>('todo')
-  const activeLane = displayedLanes.some((l) => l.key === activeLaneState) ? activeLaneState : displayedLanes[0].key
-  const laneTabCounts = useMemo(
-    () => Object.fromEntries(BOARD_LANES.map((l) => [l.key, lanesMap[l.key].length])) as Record<BoardLaneKey, number>,
-    [lanesMap],
-  )
-  // Programmatic scrolls set this so the scroll handler does not flicker the tab through lanes in between.
-  const scrollTargetRef = useRef<BoardLaneKey | null>(null)
-  const selectLane = useCallback((laneKey: BoardLaneKey) => {
-    setActiveLane(laneKey)
-    const row = rowRef.current
-    const el = laneEls.current.get(laneKey)
-    if (!row || !el) return
-    const left = row.scrollLeft + el.getBoundingClientRect().left - row.getBoundingClientRect().left - parseFloat(getComputedStyle(row).paddingInlineStart || '0')
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    scrollTargetRef.current = laneKey
-    row.scrollTo({ left, behavior: reduce ? 'auto' : 'smooth' })
-  }, [])
-  const onRowScroll = useCallback(() => {
-    const row = rowRef.current
-    if (!row || row.scrollWidth <= row.clientWidth + 1) return
-    const rowLeft = row.getBoundingClientRect().left
-    let best: BoardLaneKey | null = null
-    let bestDist = Infinity
-    for (const lane of displayedLanes) {
-      const el = laneEls.current.get(lane.key)
-      if (!el) continue
-      const dist = Math.abs(el.getBoundingClientRect().left - rowLeft)
-      if (dist < bestDist) { bestDist = dist; best = lane.key }
+  const [activeTab, setActiveTab] = useState<MobileTab>('todo')
+  // Split the desktop running lane only for mobile. Keep the underlying queue keys for drag and pin.
+  const mobileTabs = useMemo(() => {
+    const tabs: Record<MobileTab, Task[]> = {
+      todo: lanesMap.todo, doing: [], verify: [], design: [...lanesMap.design],
+      merge: [...lanesMap.merge], done: lanesMap.done,
     }
-    if (!best) return
-    if (scrollTargetRef.current) {
-      if (best !== scrollTargetRef.current) return
-      scrollTargetRef.current = null
+    for (const task of lanesMap.doing) {
+      switch (task.state) {
+        case 'verifying': tabs.verify.push(task); break
+        case 'designing': tabs.design.push(task); break
+        case 'integrating': tabs.merge.push(task); break
+        default: tabs.doing.push(task)
+      }
     }
-    setActiveLane(best)
-  }, [displayedLanes])
+    tabs.design.sort(sortByQueue)
+    tabs.merge.sort(sortByQueue)
+    return tabs
+  }, [lanesMap])
+  const activeKey = activeTab === 'verify' ? 'doing' : activeTab
+  const displayedLanes = desktop ? visibleBoardLanes(laneVisibility) : BOARD_LANES.filter(l => l.key === activeKey)
+  const boardRowClass = desktop ? BOARD_ROW_BY_COUNT[displayedLanes.length] : 'min-w-0 flex-1 p-3'
   const subtasks = useMemo(() => subtasksByParent(tasks), [tasks])
   const activeCount = BOARD_LANES.reduce((n, l) => (l.key === 'done' ? n : n + lanesMap[l.key].length), 0)
   const tasksRef = useRef(tasks)
   const lanesRef = useRef(lanesMap)
   useEffect(() => {
     tasksRef.current = tasks
-    lanesRef.current = lanesMap
-  }, [tasks, lanesMap])
+    // Drag targets use the same positions as the cards shown on screen.
+    lanesRef.current = desktop ? lanesMap : mobileTabs
+  }, [tasks, lanesMap, desktop, mobileTabs])
 
   const botOf = (id?: string) => bots.find((b) => b.id === id)
 
@@ -1278,7 +1268,7 @@ export function TaskBoard({
 
   const handlePin = (laneKey: BoardLaneKey, task: Task, buttonEl: HTMLButtonElement) => {
     if (dragRef.current || !BOARD_LANES.find((l) => l.key === laneKey)?.sortable) return
-    const items = lanesMap[laneKey].filter(t => !t.queueWait && t.kind !== 'parent')
+    const items = lanesRef.current[laneKey].filter(t => !t.queueWait && t.kind !== 'parent')
     const alreadyFirstInLane = items[0]?.id === task.id
     if (!alreadyFirstInLane || task.queuePos !== 1) {
       moveTask(
@@ -1306,7 +1296,10 @@ export function TaskBoard({
         filter={filter}
         query={query}
         onQuery={setQuery}
-        onFilter={setFilter}
+        onFilter={index => {
+          setFilter(index)
+          if (!desktop && index === 3) setActiveTab('done')
+        }}
         headerAction={headerAction}
         laneCounts={laneCounts}
         laneVisibility={laneVisibility}
@@ -1330,23 +1323,25 @@ export function TaskBoard({
           </div>
         )}
       />
-      <LaneSwitcher lanes={displayedLanes} counts={laneTabCounts} active={activeLane} onSelect={selectLane} />
+      {!desktop && <LaneSwitcher tabs={mobileTabs} active={activeTab} onSelect={setActiveTab} subtasks={subtasks} />}
       <p className="sr-only" id="board-keyboard-help">
         {t('board.keyboardHelp')}
       </p>
 
       <div
-        ref={rowRef}
         data-testid="kanban-board"
         aria-label={t('board.ariaLabel')}
-        onScroll={onRowScroll}
         className={boardRowClass}
       >
         {displayedLanes.map((lane) => {
-          const cards = lanesMap[lane.key]
+          const cards = desktop ? lanesMap[lane.key] : mobileTabs[activeTab]
           const items = cards.filter(task => !task.queueWait)
           const waiting = cards.filter(task => task.queueWait)
           const laneTitle = t(`board.${lane.key}`)
+          const emptyTitle = desktop
+            ? lane.key === 'design' ? '暂无待批准的设计' : lane.key === 'merge' ? '暂无待合并任务' : lane.key === 'done' ? '暂无已完成任务' : t('board.emptyTitle', { lane: laneTitle })
+            : `暂无${tabTitles[activeTab]}任务`
+          const hasFilter = filter !== 0 || !!query.trim() || !!label
           const setLaneEl = (el: HTMLElement | null) => {
             if (el) laneEls.current.set(lane.key, el)
             else laneEls.current.delete(lane.key)
@@ -1358,13 +1353,16 @@ export function TaskBoard({
           return (
             <section
               key={lane.key}
-              id={`lane-${lane.key}-section`}
+              id={desktop ? `lane-${lane.key}-section` : 'mobile-lane'}
+              role={desktop ? undefined : 'tabpanel'}
+              aria-label={desktop ? undefined : tabTitles[activeTab]}
               ref={setLaneEl}
               data-lane={lane.key}
-              aria-labelledby={`lane-${lane.key}`}
-              className={BOARD_LANE}
+              aria-labelledby={desktop ? `lane-${lane.key}` : undefined}
+              className={desktop ? BOARD_LANE : 'flex min-w-0 flex-col gap-2'}
             >
-              <LaneHeader laneKey={lane.key} sortable={lane.sortable} count={cards.length} />
+              {desktop ? <LaneHeader laneKey={lane.key} sortable={lane.sortable} count={cards.length} /> :
+                TOGGLEABLE_LANES.some(key => key === activeTab) && <h3 className="text-sm font-semibold">{tabTitles[activeTab]} ({cards.length})</h3>}
 
               {cards.length === 0 ? (
                 <div className="grid content-start justify-items-start gap-2 px-2 py-3">
@@ -1372,9 +1370,11 @@ export function TaskBoard({
                     <Inbox className="size-5" />
                   </span>
                   <h4 className="text-[15px] leading-[1.3] font-semibold text-balance">
-                    {filter || query || label ? '没有匹配的任务' : lane.key === 'design' ? '暂无待批准的设计' : lane.key === 'merge' ? '暂无待合并任务' : lane.key === 'done' ? '暂无已完成任务' : t('board.emptyTitle', { lane: laneTitle })}
+                    {hasFilter ? '没有匹配的任务' : emptyTitle}
                   </h4>
-                  <p className="text-[13px] text-muted-foreground text-pretty">{filter || query || label ? '更改筛选条件后查看其他任务' : t(`board.empty.${lane.key}`)}</p>
+                  <p className="text-[13px] text-muted-foreground text-pretty">
+                    {hasFilter ? '更改筛选条件后查看其他任务' : desktop ? t(`board.empty.${lane.key}`) : emptyHints[activeTab]}
+                  </p>
                   {lane.key === 'todo' && activeCount === 0 && !query && !filter && !label && emptyAction && <div className="mt-1">{emptyAction}</div>}
                 </div>
               ) : (
@@ -1429,8 +1429,8 @@ export function TaskBoard({
                           bot={botOf(task.botId)}
                           bots={bots}
                           subtasks={subtasks.get(task.id)}
-                          laneKey={lane.key}
-                          sortable={task.kind !== 'parent' && lane.sortable && items.length > 1 && !filter && !query}
+                          laneKey={desktop ? lane.key : laneOf(task) ?? lane.key}
+                          sortable={lane.sortable && (desktop || laneOf(task) === lane.key) && task.kind !== 'parent' && items.length > 1 && !filter && !query}
                           isMoving={isMoving}
                           holding={holdingId === task.id}
                           onHandleKeyDown={(e) => handleKeyDown(e, lane.key, task)}
