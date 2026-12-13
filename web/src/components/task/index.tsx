@@ -1540,6 +1540,7 @@ function BoardCard({
           <Zap className="size-3.5 shrink-0" /><span className="truncate">{bot?.name}</span><span className="shrink-0">运行中 ({run.attempt}/{run.total})</span>
         </Pill>}
         {!run && <span className="font-mono text-xs shrink-0 text-muted-foreground tabular-nums">{task.id}</span>}
+        {!summary && task.state === 'verifying' && <TaskStateBadge state={task.state} />}
         {task.kind !== 'dev' && <Pill tone="neutral">{taskKindLabel(task.kind)}</Pill>}
         {summary && <ParentStatus summary={summary} />}
         {sortable && (
