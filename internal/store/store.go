@@ -125,8 +125,11 @@ var schemaV36 string
 //go:embed schema_v37.sql
 var schemaV37 string
 
+//go:embed schema_v38.sql
+var schemaV38 string
+
 // migrations[i] moves the schema from version i to i+1.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29, schemaV30, schemaV31, schemaV32, schemaV33, schemaV34, schemaV35, schemaV36, schemaV37}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29, schemaV30, schemaV31, schemaV32, schemaV33, schemaV34, schemaV35, schemaV36, schemaV37, schemaV38}
 
 // Store is the control plane's database. Writes are serialised; every successful write calls OnChange.
 type Store struct {
@@ -231,6 +234,15 @@ func (s *Store) write(topics []string, fn func(tx *sql.Tx) error) error {
 	defer tx.Rollback()
 	if err := fn(tx); err != nil {
 		return err
+	}
+	if contains(topics, TopicTasks) || contains(topics, TopicBots) {
+		posted, err := checkDependencyChanges(tx, s.now())
+		if err != nil {
+			return err
+		}
+		if posted && !contains(topics, TopicMessages) {
+			topics = append(topics, TopicMessages)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return err
