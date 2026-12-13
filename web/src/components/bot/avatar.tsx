@@ -5,14 +5,14 @@ import { animateFace, staticFace, updateFace, type AvatarMood, type Pose } from 
 
 export type { AvatarMood }
 const profiles = {
-  pm: '#8064B0', dev: '#4679B5', verify: '#378777', design: '#BC627B', inbox: '#687689',
+  pm: 'oklch(66% .185 296)', dev: 'oklch(66% .175 255)', verify: 'oklch(66% .126 168)', design: 'oklch(66% .19 359)', inbox: '#687689',
 }
 
-function blobPath() {
+function roundPath() {
   const n = 24
   const pts = Array.from({ length: n }, (_, i) => {
     const a = (i / n) * Math.PI * 2
-    const rad = 19 - .45 * Math.cos(4*a)
+    const rad = 19.5
     return [20 + Math.cos(a) * rad, 20 + Math.sin(a) * rad]
   })
   // closed Catmull-Rom through the points, converted to cubic Béziers
@@ -26,12 +26,12 @@ function blobPath() {
   return d + 'Z'
 }
 
-const body = blobPath()
+const body = roundPath()
 type Props = Partial<Pose> & { still?: boolean; size?: number; label?: string; className?: string }
 export function BotAvatar({ role, still, mood = 'idle', target, quiet, size = 40, label, className }:
   Props & { role: Role | 'inbox' }) {
   const [start] = useState(() => staticFace(mood))
-  const initial = still ? staticFace(mood) : start
+  const initial = still ? staticFace('idle') : start
   const face = useRef<SVGGElement>(null)
   const pose = useRef<Pose>({ mood, target, quiet })
   useLayoutEffect(() => {
@@ -41,17 +41,17 @@ export function BotAvatar({ role, still, mood = 'idle', target, quiet, size = 40
   useLayoutEffect(() => still ? undefined : animateFace(face.current!, pose), [still])
   return (
     <span role={label ? 'img' : undefined} aria-label={label} aria-hidden={!label}
-      className={cn('bot-avatar inline-block shrink-0 align-middle', className)}
+      className={cn('bot-avatar inline-flex shrink-0 align-middle leading-none', className)}
       data-mood={mood} style={{ width: size, height: size }}>
       <svg viewBox="0 0 40 40" width={size} height={size} className="block size-full">
-        <g transform={role === 'pm' ? 'translate(2.6 5.4) scale(.87)' : undefined}>
+        <g transform={role === 'pm' ? 'translate(3 5.6) scale(.85)' : undefined}>
           <path d={body} fill={profiles[role]} />
           <g key={still ? mood : "live"} className="avatar-face" ref={face} transform={initial.transform} fill="none" stroke="white" strokeLinecap="round">
             <path d={initial.left} strokeWidth={initial.stroke} />
             <path d={initial.right} strokeWidth={initial.stroke} />
           </g>
         </g>
-        {role === 'pm' && <path className="avatar-crown" d="M10 3L16 6L20 1L24 6L30 3L28 11H12Z" fill="#E7A632" stroke="#E7A632" strokeWidth="1.2" strokeLinejoin="round" />}
+        {role === 'pm' && <path className="avatar-crown" d="M9 4L16 7L20 2L24 7L31 4L29 10H11Z" fill="#FFB520" stroke="#FFB520" strokeWidth="1.2" strokeLinejoin="round" />}
       </svg>
     </span>
   )
@@ -88,7 +88,7 @@ export function TeamAvatar({ team, size = 30 }: { team: Bot[]; size?: number }) 
 }
 
 const roles = [['pm', 'PM'], ['dev', '开发'], ['verify', '验收'], ['design', '设计']] as const
-const states = [['idle', '空闲'], ['working', '工作中'], ['waiting', '待决策'], ['stuck', '受限'], ['happy', '完成']] as const
+const states = [['idle', '空闲'], ['working', '工作中'], ['waiting', '待决策'], ['stuck', '受限'], ['happy', '完成'], ['sleeping', '休眠']] as const
 
 export function AvatarKey() {
   const [target, aim] = useState<Pose['target']>()
@@ -112,11 +112,9 @@ export function AvatarKey() {
         </table>
         <div className="flex items-center gap-2 border-t pt-3">
           <span className="mr-auto text-muted-foreground">16 px</span>
-          {roles.map(([role, name]) => <BotAvatar key={role} role={role} label={name} size={16} still />)}
-          <span className="ml-2 text-muted-foreground">休眠</span>
-          <BotAvatar role="dev" mood="sleeping" size={24} still />
+          {roles.map(([role, name]) => <BotAvatar key={role} role={role} label={name} size={16} still={still} target={target} />)}
         </div>
-        <p className="leading-5 text-muted-foreground">眼睛变成 × 表示额度受限或出错。<span className="motion-safe:hidden">系统已开启减少动态效果。</span></p>
+        <p className="leading-5 text-muted-foreground">{still ? '所有表情均显示静态空闲眼。' : '眼睛变成 × 表示额度受限或出错。'}<span className="motion-safe:hidden">系统已开启减少动态效果，头像统一显示静态空闲眼。</span></p>
         <div className="flex items-center justify-between gap-2 motion-reduce:hidden">
           <button type="button" disabled={still} className="min-h-11 rounded-full bg-muted px-3 disabled:opacity-50"
             onClick={event => {

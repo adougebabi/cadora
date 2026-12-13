@@ -280,7 +280,7 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
                 </button>}
                 {expanded && <>
                   <Link className="rail-nav-row" to="/p/$pid/pm" params={{ pid }} {...navHint('PM', '2')}>
-                    {pm ? <MemberAvatar bot={pm} size={24} /> : <BotAvatar role="pm" size={24} />}
+                    {pm ? <MemberAvatar bot={pm} size={28} /> : <BotAvatar role="pm" size={28} />}
                     {!compact && <span className="truncate">{pm?.name || 'PM'}</span>}
                   </Link>
                   {compact && <>
@@ -299,7 +299,7 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
                   <Link className="rail-nav-row rail-team" to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }}
                     data-selected={(!compact && inTeam) || location.pathname === `/p/${pid}/settings`} {...navHint(name + ' · 项目组', '6')}>
                     <span className="relative flex shrink-0">
-                      {team.length ? <TeamAvatar team={team} size={24} /> : <Boxes className="size-6" />}
+                      {team.length ? <TeamAvatar team={team} size={28} /> : <Boxes className="size-6" />}
                       {compact && !!running && <span className="rail-running" aria-label="有任务运行中" />}
                     </span>
                     {!compact && <><span className="truncate">{name} · 项目组</span>

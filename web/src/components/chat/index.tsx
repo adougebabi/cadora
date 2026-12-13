@@ -56,7 +56,7 @@ export function AuthorAvatar({ author, bot, gaze, size = 32 }: { gaze?: Point; a
   if (author === 'inbox') return <InboxAvatar size={size} />
   if (!bot) return <span className="inline-block rounded-full bg-muted" style={{ width: size, height: size }} />
   return (
-    <button onClick={() => openBot(bot.id)} data-author-avatar aria-label={t('bot.open', { name: bot.name })} className="relative rounded-full outline-none after:absolute after:inset-[-6px] max-lg:after:inset-y-0 max-lg:after:inset-x-[-7px] focus-visible:ring-3 focus-visible:ring-ring/50">
+    <button onClick={() => openBot(bot.id)} data-author-avatar style={{ width: size, height: size }} aria-label={t('bot.open', { name: bot.name })} className="relative flex min-h-0! shrink-0 items-center justify-center rounded-full outline-none after:absolute after:inset-[-7px] focus-visible:ring-3 focus-visible:ring-ring/50">
       <MemberAvatar bot={bot} size={size} target={gaze} />
     </button>
   )
@@ -494,8 +494,8 @@ function MessageRow({
   const name = m.author === 'system' ? '系统' : m.author === 'inbox' ? t('role.inbox') : bot?.name ?? (m.author === 'pm' ? 'PM Bot' : m.author.replace(/^bot:/, ''))
   if (m.kind === 'progress') return <ThinkingSteps m={m} name={name} avatar={showHead && bot && <MemberAvatar bot={bot} size={24} mood={m.done ? 'happy' : 'thinking'} target={gaze} />} />
   return (
-    <div className="flex gap-2.5">
-      <div className={cn("w-8 shrink-0", showHead && "pt-6")}>{showHead && <AuthorAvatar gaze={gaze} author={m.author} bot={bot} size={group ? 30 : 32} />}</div>
+    <div className="flex min-w-0 gap-3">
+      <div className={cn("flex w-8 shrink-0 justify-center", showHead && "pt-7")}>{showHead && <AuthorAvatar gaze={gaze} author={m.author} bot={bot} size={group ? 30 : 32} />}</div>
       <div className={cn('min-w-0 flex-1', compact && 'max-w-[85%] [&>article]:border-0 [&>article]:bg-transparent [&>article]:rounded-none [&>article>div]:px-0', !compact && (group ? 'max-w-[52rem]' : 'max-w-[88%] lg:max-w-xl'))}>
         {showHead && (
           <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
