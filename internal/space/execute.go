@@ -132,6 +132,15 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 	if err := n.fetchFiles(ctx, &spec, rep); err != nil {
 		return failed("%v", err)
 	}
+	// Apply the approved design on top of dev before running its setup steps.
+	var conflicts []string
+	syncBranch := spec.Repo.StartBranch
+	if syncBranch != "" && !hasRef(ctx, work, "refs/remotes/origin/"+spec.Repo.Branch) {
+		conflicts, err = syncTarget(ctx, work, "origin/"+syncBranch, rep)
+		if err != nil {
+			return failed("合入设计分支 %s 失败：%v", syncBranch, err)
+		}
+	}
 	// The project's own preparation (prepare.yaml) runs before the engine, in the working directory.
 	if msg := n.runPrepare(ctx, spec, work, rep); msg != "" {
 		return failed("%s", msg)
@@ -139,13 +148,16 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 		return store.RunResult{}
 	}
 
-	conflicts, err := syncTarget(ctx, work, "origin/"+spec.Repo.Target, rep)
-	if err != nil {
-		return failed("合入最新的 %s 失败：%v", spec.Repo.Target, err)
+	if len(conflicts) == 0 {
+		syncBranch = spec.Repo.Target
+		conflicts, err = syncTarget(ctx, work, "origin/"+syncBranch, rep)
+		if err != nil {
+			return failed("合入最新的 %s 失败：%v", syncBranch, err)
+		}
 	}
 	if len(conflicts) > 0 {
 		// Both prompts: a resumed session gets only the resume prompt, a fresh one the brief.
-		cb := conflictBrief(spec.Repo.Target, conflicts)
+		cb := conflictBrief(syncBranch, conflicts)
 		spec.Brief += cb
 		if spec.Engine.ResumePrompt != "" {
 			spec.Engine.ResumePrompt += cb
@@ -343,10 +355,6 @@ func oneLine(s string) string {
 	return s
 }
 
-// prepare keeps a bare cache of the repository and adds a worktree for this run on the task branch.
-// A rework run continues from the task branch if it was pushed before; otherwise it starts from the target.
-//
-// needBranch (verify, integrate): the task branch must already exist on the origin.
 // cache keeps a bare clone of a repository per URL and fetches it.
 func (n *Node) cache(ctx context.Context, url string, rep *reporter) (string, error) {
 	cache := filepath.Join(n.reposRoot(), store.RepoCacheName(url))
@@ -364,8 +372,8 @@ func (n *Node) cache(ctx context.Context, url string, rep *reporter) (string, er
 			return "", err
 		}
 	}
-	if _, err := git(ctx, cache, "fetch", "-q", "--prune", "origin"); err != nil {
-		return "", err
+	if _, err := git(ctx, cache, "fetch", "-q", "--prune", "origin", "+refs/heads/*:refs/remotes/origin/*"); err != nil {
+		return "", fmt.Errorf("拉取 origin 失败：%w", err)
 	}
 	// Conflict resolutions made in any worktree of this cache are recorded and replayed (see autoResolve).
 	if strings.TrimSpace(gitOr(ctx, cache, "config", "--get", "rerere.enabled")) != "true" {
@@ -384,30 +392,56 @@ func (n *Node) prepare(ctx context.Context, spec store.RunSpec, rep *reporter, n
 	if err != nil {
 		return "", "", err
 	}
-	startRef := "origin/" + spec.Repo.Target
-	fromDesign := false
-	if (spec.Kind == "design" && !isCodeDesign(spec)) || spec.Kind == "knowledge" {
+	// Resolve only fully qualified refs. A bare clone also has local heads, which
+	// can survive a remote deletion or lag behind the latest fetch.
+	const remote = "refs/remotes/origin/"
+	startRef := remote + spec.Repo.Target
+	reusable := spec.Kind == "dev" || isCodeDesign(spec)
+	attached := reusable || spec.Kind == "knowledge"
+	local := "refs/heads/" + spec.Repo.Branch
+	var tip string
+	if attached {
+		tip = strings.TrimSpace(gitOr(ctx, cache, "rev-parse", "--verify", "-q", local))
+	}
+	if spec.Kind == "design" && !isCodeDesign(spec) {
 		needBranch = false
-	} else if spec.Repo.Branch != "" && func() bool {
-		_, err := git(ctx, cache, "rev-parse", "--verify", "-q", "origin/"+spec.Repo.Branch)
-		return err == nil
-	}() {
-		startRef = "origin/" + spec.Repo.Branch
+	} else if spec.Repo.Branch != "" && hasRef(ctx, cache, remote+spec.Repo.Branch) {
+		startRef = remote + spec.Repo.Branch
 	} else if needBranch {
 		return "", "", fmt.Errorf("任务分支 %s 不存在（开发还没推送过）: %w", spec.Repo.Branch, errNoBranch)
-	} else if spec.Kind == "dev" && spec.Repo.StartBranch != "" {
-		startRef = "origin/" + spec.Repo.StartBranch
-		fromDesign = true
-	}
-	base, err = git(ctx, cache, "rev-parse", startRef)
-	if err != nil {
-		if fromDesign {
-			return "", "", fmt.Errorf("设计分支 %s 不存在", spec.Repo.StartBranch)
+	} else if attached {
+		startRef = remote + "dev"
+		if tip != "" {
+			startRef = local // resume an unpublished task
 		}
-		return "", "", fmt.Errorf("目标分支 %s 不存在", spec.Repo.Target)
+	}
+	base, err = git(ctx, cache, "rev-parse", "--verify", startRef+"^{commit}")
+	if err != nil {
+		return "", "", fmt.Errorf("分支 %s 不可用：%w", strings.TrimPrefix(startRef, "refs/remotes/"), err)
 	}
 	base = strings.TrimSpace(base)
-	if spec.Kind == "dev" || isCodeDesign(spec) {
+	if attached {
+		// Create once, before either worktree path. Never force-create over a
+		// branch another run might have created since the fetch.
+		if tip == "" {
+			if _, err := git(ctx, cache, "branch", "--no-track", spec.Repo.Branch, base); err != nil {
+				return "", "", fmt.Errorf("创建任务分支 %s 失败：%w", spec.Repo.Branch, err)
+			}
+		} else if startRef == remote+spec.Repo.Branch && tip != base {
+			// Only fast-forward the cache. Never discard unpublished commits.
+			if _, err := git(ctx, cache, "merge-base", "--is-ancestor", base, tip); err == nil {
+				base = tip
+			} else if _, err := git(ctx, cache, "merge-base", "--is-ancestor", tip, base); err != nil {
+				return "", "", fmt.Errorf("本地任务分支 %s 无法快进到远端，已保留原分支：%w", spec.Repo.Branch, err)
+			} else {
+				n.releaseBranch(ctx, cache, spec.Repo.Branch)
+				if _, err := git(ctx, cache, "update-ref", local, base, tip); err != nil {
+					return "", "", fmt.Errorf("同步任务分支 %s 失败：%w", spec.Repo.Branch, err)
+				}
+			}
+		}
+	}
+	if reusable {
 		// A rework run on the same space continues in the previous run's directory, dependencies and all.
 		work = n.reuseWork(ctx, cache, spec, base, rep)
 	}
@@ -421,12 +455,13 @@ func (n *Node) prepare(ctx context.Context, spec store.RunSpec, rep *reporter, n
 		git(ctx, work, "config", "user.name", brand.Name+" bot")
 		git(ctx, work, "config", "user.email", brand.Binary+"-bot@localhost")
 	}
-	if fromDesign {
-		rep.log(fmt.Sprintf("工作区就绪：%s @ %s（基于设计分支 %s）", spec.Repo.Branch, base[:min(7, len(base))], spec.Repo.StartBranch))
-	} else {
-		rep.log(fmt.Sprintf("工作区就绪：%s @ %s", spec.Repo.Branch, base[:min(7, len(base))]))
-	}
+	rep.log(fmt.Sprintf("工作区就绪：%s @ %s", spec.Repo.Branch, base[:min(7, len(base))]))
 	return work, base, nil
+}
+
+func hasRef(ctx context.Context, cache, ref string) bool {
+	_, err := git(ctx, cache, "show-ref", "--verify", "--quiet", ref)
+	return err == nil
 }
 
 // addWorktree adds a new worktree for the run, <data>/space/work/<run ID>, at base.
@@ -445,12 +480,13 @@ func (n *Node) addWorktree(ctx context.Context, cache string, spec store.RunSpec
 	// The latest earlier run's worktree is kept for inspection until the control plane says it can go
 	// (see cleanWork); release the task branch from any kept worktree first.
 	n.releaseBranch(ctx, cache, spec.Repo.Branch)
-	_, err := git(ctx, cache, "worktree", "add", "-q", "-f", "-B", spec.Repo.Branch, work, base)
+	args := []string{"worktree", "add", "-q", work, spec.Repo.Branch}
+	_, err := git(ctx, cache, args...)
 	if holder := branchHolder(err); holder != "" && n.dropWorktree(ctx, cache, holder) {
 		// The kept worktree could not let go of the branch (say, a merge or rebase left half done):
 		// this run supersedes it, so it goes and the add is tried once more.
 		rep.log("移除占用任务分支的旧工作区 " + filepath.Base(holder))
-		_, err = git(ctx, cache, "worktree", "add", "-q", "-f", "-B", spec.Repo.Branch, work, base)
+		_, err = git(ctx, cache, args...)
 	}
 	if err != nil {
 		return "", err

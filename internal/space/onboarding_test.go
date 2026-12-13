@@ -35,7 +35,7 @@ func TestOnboarding(t *testing.T) {
 	os.WriteFile(filepath.Join(seedRepo, "src", "pages", "home.tsx"), []byte("export {}\n"), 0o644)
 	run(t, seedRepo, "git", "add", ".")
 	run(t, seedRepo, "git", "commit", "-q", "-m", "init")
-	run(t, seedRepo, "git", "push", "-q", origin, "main")
+	run(t, seedRepo, "git", "push", "-q", origin, "main", "main:dev")
 
 	// A made-up coding CLI: reads the brief from the file it is given and writes a file.
 	bin := filepath.Join(tmp, "bin")
