@@ -58,7 +58,7 @@ export const bots: Bot[] = [
   { id: 'cc-pm', projectId: 'cc', role: 'pm', name: '小澄 PM', engine: 'DeepSeek', model: 'deepseek-chat', status: 'idle', lastSeen: min(2), costToday: 0.82, enabled: true, avatar: { seed: 7, shape: 'squircle' } },
   { id: 'cc-design-1', projectId: 'cc', role: 'design', name: '阿绘', engine: 'Claude Code', engineKey: 'claude', spaceId: 'vps-a', status: 'waiting', currentTaskId: 'T-22', lastSeen: min(18), costToday: 0, enabled: true, avatar: { seed: 31, shape: 'blob' }, activity: '等你看原型' },
   { id: 'cc-dev-1', projectId: 'cc', role: 'dev', name: '码头', engine: 'Codex', engineKey: 'codex', spaceId: 'vps-a', status: 'stuck', currentTaskId: 'T-18', lastSeen: min(40), costToday: 0, enabled: true, avatar: { seed: 12, shape: 'round' }, activity: '额度用尽，14:00 续跑' },
-  { id: 'cc-dev-2', projectId: 'cc', role: 'dev', name: '小克', engine: 'Claude Code', engineKey: 'claude', spaceId: 'mac', status: 'working', currentTaskId: 'T-19', lastSeen: min(1), costToday: 0, enabled: true, avatar: { seed: 5, shape: 'round' }, activity: '正在给换装请求加超时' },
+  { id: 'cc-dev-2', projectId: 'cc', role: 'dev', name: '小克', engine: 'Claude Code', engineKey: 'claude', spaceId: 'mac', status: 'working', currentTaskId: 'T-19', lastSeen: min(1), costToday: 0.06, enabled: true, avatar: { seed: 5, shape: 'round' }, activity: '正在给换装请求加超时' },
   { id: 'cc-verify-1', projectId: 'cc', role: 'verify', name: '验验', engine: '脚本 + Playwright', spaceId: 'mac', status: 'working', currentTaskId: 'T-20', lastSeen: min(1), costToday: 0.12, enabled: true, avatar: { seed: 44, shape: 'squircle' }, activity: '跑到第 7/9 项检查' },
   { id: 'ael-pm', projectId: 'ael', role: 'pm', name: 'PM', engine: 'DeepSeek', model: 'deepseek-chat', status: 'idle', lastSeen: hr(5), costToday: 0.05, enabled: true, avatar: { seed: 3, shape: 'squircle' } },
   { id: 'ael-dev-1', projectId: 'ael', role: 'dev', name: '开发-1', engine: 'OpenCode', engineKey: 'opencode', model: 'glm-4.6', spaceId: 'vps-a', status: 'idle', lastSeen: hr(5), costToday: 0, enabled: true, avatar: { seed: 21, shape: 'blob' } },
@@ -87,7 +87,31 @@ const dispatchCriteria = [
   '队列测试通过并附上运行结果',
 ]
 
+const knowledgeTask: Task & { areas: string[]; brief: string } = {
+  id: 'T-193', projectId: 'cadora', parentId: 'T-189', kind: 'dev', state: 'done',
+  title: 'PC 知识页标签顺序与分组限高', botId: 'cad-dev', botPinned: false,
+  priority: 'medium', size: 'medium', labels: ['体验', '优化'],
+  branch: 'cadora/T-193', targetBranch: 'dev', pushed: true, commitSha: '20c5ba56', pushedAt: min(14),
+  designReason: '沿用已有的 PC 原型，统一知识页的标签顺序。每组先展示 3 条规则，其余内容在当前页展开。',
+  areas: ['web/src/pages/knowledge'],
+  brief: '按桌面原型调整知识页，在 1280 和 1440 宽度下核对标签顺序、分组高度和展开交互。',
+  criteria: [
+    '首次打开知识页时，标签顺序为待审提案、生效知识库、变更历史，与移动端一致。',
+    '知识列表按规范域分组，每组默认最多显示 3 条。',
+    '超过 3 条时显示「查看全部」和总数，点击后就地展开。',
+    '顶栏保持单行，不显示解释性副标题。',
+  ].map((text, index) => ({ id: `C${index + 1}`, text, status: 'pass' })),
+  deps: ['T-183'], reworkCount: 0, updatedAt: min(8), flags: [],
+}
+
 export const tasks: Task[] = [
+  knowledgeTask,
+  { id: 'T-189', projectId: 'cadora', kind: 'parent', state: 'done', title: 'PC 端 UI 改版',
+    criteria: [], deps: [], reworkCount: 0, updatedAt: min(8), flags: [] },
+  { id: 'T-183', projectId: 'cadora', kind: 'dev', state: 'done', title: '统一知识页的规则分组',
+    botId: 'cad-dev', branch: 'cadora/T-183', targetBranch: 'dev', labels: ['知识库'],
+    criteria: [{ id: 'C1', text: '同一规范域的规则归入同一组。', status: 'pass' }],
+    deps: [], reworkCount: 0, updatedAt: hr(2), flags: [] },
   {
     id: 'T-107', projectId: 'cadora', kind: 'dev', title: '合并前复核任务分支', state: 'awaiting_merge',
     branch: 'cadora/T-107', botId: 'cad-ops', parkedReason: '我发现任务分支与 dev 有冲突，等冲突解决后再合并。',
@@ -105,7 +129,7 @@ export const tasks: Task[] = [
   },
   {
     id: 'T-119', projectId: 'cadora', kind: 'dev', branch: 'cadora/T-119', labels: ['体验'], botId: 'cad-dev', title: '知识页页签与待审提案总览', state: 'ready',
-    queuePos: 5, queueRank: 2, queueReason: '中优先级 · 按创建顺序', waiting: '等待开发槽位空出', deps: [],
+    queuePos: 5, queueRank: 2, queueReason: '中优先级 · 按创建顺序', waiting: '等待开发槽位空出', deps: ['T-193'],
     criteria: [], reworkCount: 0, updatedAt: min(2), flags: [],
   },
   {
@@ -118,7 +142,11 @@ export const tasks: Task[] = [
     id: 'T-48', projectId: 'cadora', kind: 'dev', title: '任务卡片与详情显示标签并筛选', state: 'developing', botId: 'cad-dev',
     priority: 'medium', size: 'medium', queuePos: 2,
     execution: { attempt: 2, total: 3, percent: 75, trace: 'bash test_dir=$(find /tmp -name cadora)\n✓ 加载项目配置\n✓ 生成任务标签\n✓ 渲染任务详情\n正在验证筛选结果' },
-    criteria: [{ id: 'C1', text: '点击标签时只显示匹配的任务' }],
+    criteria: [
+      { id: 'C1', text: '点击标签时只显示匹配的任务。' },
+      { id: 'C2', text: '切换项目后清空上一个项目的筛选条件。' },
+      { id: 'C3', text: '移除最后一个标签后，恢复完整列表。' },
+    ],
     deps: [], reworkCount: 1, branch: 'cadora/T-48', commitSha: '9a2f4c1e7b3d', pushed: false, updatedAt: min(3), flags: [],
   },
   {
@@ -255,7 +283,7 @@ export const tasks: Task[] = [
     id: 'T-15', projectId: 'cc', kind: 'dev', title: '衣柜整套换装', state: 'done', botId: 'cc-dev-2',
     priority: 'low', size: 'small', queuePos: 0,
     criteria: [{ id: 'C1', text: '当换上一件单品时，应换成包含它的整套', status: 'pass' }],
-    deps: [], reworkCount: 0, updatedAt: hr(20), flags: [],
+    deps: [], reworkCount: 0, updatedAt: hr(2), flags: [], engineKey: 'api', branch: 'cadora/T-15', pushed: true, pushedAt: hr(2), commitSha: '8b3e0ad', targetBranch: 'dev',
   },
   {
     id: 'T-4', projectId: 'ael', kind: 'dev', title: 'context 输出加上规范来源', state: 'done', botId: 'ael-dev-1',
@@ -265,14 +293,58 @@ export const tasks: Task[] = [
   },
 ]
 
+export const apiStops = [
+  { id: 'T-104', title: '收藏列表支持按时间排序', spaceId: 'vps-a', failure: 'rate', raw: 'HTTP 429 · rate_limit_exceeded · Retry-After: 1800',
+    reason: 'API 引擎已限流。每分钟最多 60 次请求，剩余 0 次。服务商要求等待 30 分钟。' },
+  { id: 'T-105', title: '衣柜搜索支持同义词', spaceId: 'mac', failure: 'auth', raw: 'HTTP 401 · invalid_api_key',
+    reason: 'API 引擎鉴权失败。请在设置里替换无效的 API Key，再重试。' },
+  { id: 'T-106', title: '修复头像上传进度显示', spaceId: 'mac', failure: 'balance', raw: 'HTTP 402 · insufficient_balance · balance=0',
+    reason: 'API 引擎余额不足。服务商返回余额为 0，未提供恢复时间。充值后可解除限制并重试。' },
+  { id: 'T-107', title: '缩短图片加载等待时间', spaceId: 'mac', failure: 'network', raw: 'ETIMEDOUT · 30s',
+    reason: 'API 引擎连接超时，已停止请求。请检查网络和 Base URL 后重试。' },
+  { id: 'T-109', title: '优化相册空状态', spaceId: 'mac', failure: 'configuration', raw: '',
+    reason: 'API 引擎缺少 API Key 或模型，尚未发送请求。请先补全配置。' },
+] as const
+
+export const apiResetAt = now + 20 * 60_000
+for (const item of apiStops) {
+  const limited = item.failure === 'rate' || item.failure === 'balance'
+  tasks.push({
+    id: item.id, title: item.title, projectId: 'cc', kind: 'dev', state: 'parked', engineKey: 'api',
+    engineFailure: item.failure, parkedReason: item.reason, botId: 'cc-dev-2', botPinned: true,
+    quotaTarget: limited ? { spaceId: item.spaceId, name: 'API 引擎' } : undefined,
+    branch: 'cadora/' + item.id, targetBranch: 'dev', pushed: false, updatedAt: min(10),
+    criteria: [], deps: [], flags: [], reworkCount: 0,
+  })
+}
+
 export const runs: Run[] = [
-  { id: 'R-90', taskId: 'T-21', kind: 'dev', botId: 'cc-dev-1', spaceId: 'vps-a', engine: 'Codex', state: 'succeeded', startedAt: hr(3), endedAt: hr(2.6), summary: '改了 3 个文件：头像组件、签到页、占位逻辑', minutes: 24 },
+  ...apiStops.filter(item => item.raw).map((item): Run => ({
+    id: 'R-' + item.id.slice(2), taskId: item.id, kind: 'dev', botId: 'cc-dev-2', spaceId: item.spaceId,
+    engine: 'API 引擎', state: 'failed', startedAt: min(11), endedAt: min(10), summary: item.reason, minutes: 1,
+  })),
+  { id: 'R-100', taskId: 'T-15', kind: 'dev', botId: 'cc-dev-2', spaceId: 'mac', engine: 'API 引擎', state: 'succeeded',
+    startedAt: min(128), endedAt: min(120), summary: '模型 API 已完成换装逻辑，提交 8b3e0ad 已推送到 cadora/T-15。', minutes: 8,
+    usage: { input: 24600, output: 3200, cached: 14760, cacheWrite: 0, model: 'gpt-5', cost: 0.06, costSource: 'engine', known: true } },
+  ...apiStops.filter(item => item.raw).map((item): Run => ({
+    id: 'R-' + item.id.slice(2), taskId: item.id, kind: 'dev', botId: 'cc-dev-2', spaceId: item.spaceId,
+    engine: 'API 引擎', state: 'failed', startedAt: min(11), endedAt: min(10), summary: item.reason, minutes: 1,
+  })),
+  { id: 'R-100', taskId: 'T-15', kind: 'dev', botId: 'cc-dev-2', spaceId: 'mac', engine: 'API 引擎', state: 'succeeded',
+    startedAt: min(128), endedAt: min(120), summary: '模型 API 已完成换装逻辑，提交 8b3e0ad 已推送到 cadora/T-15。', minutes: 8,
+    usage: { input: 24600, output: 3200, cached: 14760, cacheWrite: 0, model: 'gpt-5', cost: 0.06, costSource: 'engine', known: true } },
+  { id: 'R-193-dev', taskId: 'T-193', kind: 'dev', botId: 'cad-dev', spaceId: 'vps-a', engine: 'Codex', state: 'succeeded', startedAt: min(30), endedAt: min(14), minutes: 16,
+    summary: '已调整标签顺序，补充分组展开的回归测试。', usage: { known: true, input: 906312, cached: 865280, output: 3588, cacheWrite: 0, cost: 0 } },
+  { id: 'R-193-qa', taskId: 'T-193', kind: 'verify', botId: 'cad-qa', spaceId: 'vps-a', engine: 'Playwright', state: 'succeeded', startedAt: min(13), endedAt: min(9), minutes: 4, summary: '4 项检查全部通过' },
+  { id: 'R-193-merge', taskId: 'T-193', kind: 'integrate', botId: 'cad-dev', spaceId: 'vps-a', engine: 'Git', state: 'succeeded', startedAt: min(9), endedAt: min(8), minutes: 1, summary: '已将 cadora/T-193 合并到 dev。知识页在 1280 和 1440 宽度下均通过验收。' },
+  { id: 'R-48-dev', taskId: 'T-48', kind: 'dev', botId: 'cad-dev', spaceId: 'vps-a', engine: 'Codex', state: 'running', startedAt: min(7), minutes: 7, summary: '已完成标签筛选，正在修复切换项目后筛选条件未清空的问题。' },
+  { id: 'R-90', taskId: 'T-21', kind: 'dev', botId: 'cc-dev-1', spaceId: 'vps-a', engine: 'Codex', state: 'succeeded', startedAt: hr(3), endedAt: hr(2.6), summary: '改了 3 个文件：头像组件、签到页、占位逻辑', minutes: 24, usage: { input: 1_240_000, output: 18_400, cached: 1_050_000, cacheWrite: 0, model: 'gpt-5.3-codex', cost: 0.77, costSource: 'price', known: true } },
   { id: 'R-91', taskId: 'T-21', kind: 'verify', botId: 'cc-verify-1', spaceId: 'mac', engine: '脚本 + Playwright', state: 'failed', startedAt: hr(2.5), endedAt: hr(2.4), summary: 'C3 失败：375px 下头像遮挡签到按钮', minutes: 6 },
-  { id: 'R-92', taskId: 'T-21', kind: 'dev', botId: 'cc-dev-1', spaceId: 'vps-a', engine: 'Codex', state: 'succeeded', startedAt: hr(1.5), endedAt: hr(1.2), summary: '按失败报告调整头像尺寸', minutes: 11 },
+  { id: 'R-92', taskId: 'T-21', kind: 'dev', botId: 'cc-dev-1', spaceId: 'vps-a', engine: 'Codex', state: 'succeeded', startedAt: hr(1.5), endedAt: hr(1.2), summary: '按失败报告调整头像尺寸', minutes: 11, usage: { input: 420_000, output: 6_100, cached: 380_000, cacheWrite: 0, model: 'gpt-5.3-codex', cost: 0.22, costSource: 'price', known: true } },
   { id: 'R-93', taskId: 'T-21', kind: 'verify', botId: 'cc-verify-1', spaceId: 'mac', engine: '脚本 + Playwright', state: 'succeeded', startedAt: min(20), endedAt: min(12), summary: '12 项通过，1 项基线失败', minutes: 8, cost: 0 },
   { id: 'R-95', taskId: 'T-19', kind: 'dev', botId: 'cc-dev-2', spaceId: 'mac', engine: 'Claude Code', state: 'running', startedAt: min(6), summary: '正在给换装请求加超时和缓存', minutes: 6 },
   { id: 'R-96', taskId: 'T-20', kind: 'verify', botId: 'cc-verify-1', spaceId: 'mac', engine: '脚本 + Playwright', state: 'running', startedAt: min(3), summary: '跑到第 7/9 项检查', minutes: 3 },
-  { id: 'R-88', taskId: 'T-18', kind: 'dev', botId: 'cc-dev-1', spaceId: 'vps-a', engine: 'Codex', state: 'suspended', startedAt: min(55), endedAt: min(40), summary: 'Codex 额度用尽，已保存进度', minutes: 15 },
+  { id: 'R-88', taskId: 'T-18', kind: 'dev', botId: 'cc-dev-1', spaceId: 'vps-a', engine: 'Codex', state: 'suspended', startedAt: min(55), endedAt: min(40), summary: 'Codex 额度用尽，已保存进度', minutes: 15, usage: { input: 0, output: 0, cached: 0, cacheWrite: 0, cost: 0, known: false } },
 ]
 
 export const spaces: Space[] = [
@@ -293,6 +365,7 @@ export const spaces: Space[] = [
       { name: 'Codex', state: 'limited', limitReason: '引擎报告窗口受限，账号未上报，5 小时窗口，剩余 0% / 上限 100%，详见 R-88 日志', limitReset: true, until: now + 2 * 3_600_000 },
       { name: 'Claude Code', state: 'ok' },
       { name: 'OpenCode', state: 'ok' },
+      { name: 'API 引擎', state: 'limited', limitReason: apiStops[0].reason, until: apiResetAt, limitReset: true },
     ],
     projects: ['cc', 'ael'],
     running: [{ runId: 'R-91', taskId: 'T-19', projectId: 'cc', title: '换装接口偶发超时', kind: 'dev', bot: '开发-2', startedAt: min(12), lastActivity: min(1), stalled: false }],
@@ -304,6 +377,7 @@ export const spaces: Space[] = [
     engines: [
       { name: 'Claude Code', state: 'ok' },
       { name: 'Gemini', state: 'missing' },
+      { name: 'API 引擎', state: 'limited', limitReason: apiStops[2].reason },
     ],
     projects: ['cc'],
     running: [
@@ -455,7 +529,7 @@ export const messages: Message[] = [
   { id: 'g9', conversationId: 'group:cc', author: 'system', at: min(40), kind: 'event', text: 'T-18 挂起：VPS-A 上 Codex 额度用尽，14:00 后自动续跑' },
   { id: 'g9a', conversationId: 'group:cc', author: 'bot:cc-design-1', at: min(30), kind: 'prototype', taskId: 'T-22', prototypeId: 'P-9', version: 1, note: '第一版：收藏入口放在消息右上角的星标，收藏夹按会话分组。', state: 'rejected', branch: 'cadora/T-22-design', commitSha: '4c1e9a07b2d3', site: true, screenshots: designShots(1) },
   { id: 'g10', conversationId: 'group:cc', author: 'bot:cc-design-1', at: min(18), kind: 'prototype', taskId: 'T-22', prototypeId: 'P-9', version: 2, note: '收藏入口改成长按菜单；收藏夹按时间倒序，空状态带返回入口，取消收藏 5 秒内可撤销。', state: 'draft', branch: 'cadora/T-22-design', commitSha: '9f3b2c41d8e6', site: true, screenshots: designShots(2) },
-  { id: 'g11', conversationId: 'group:cc', author: 'bot:cc-verify-1', at: min(12), kind: 'result', taskId: 'T-21', phase: 'result', outcome: 'pass', headline: 'T-21 通过：12 项通过 · 1 项基线失败', detail: '基线失败是登录页的老问题，和这次无关', evidence: [{ kind: 'screenshot', label: '截图对比' }, { kind: 'checks', label: '检查结果' }] },
+  { id: 'g11', conversationId: 'group:cc', author: 'bot:cc-verify-1', at: min(12), kind: 'result', taskId: 'T-21', phase: 'result', outcome: 'pass', headline: 'T-21 通过：12 项通过 · 1 项基线失败', detail: '基线失败是登录页的老问题，和这次无关', actions: [{ id: 'merge', label: '合并', primary: true }], evidence: [{ kind: 'screenshot', label: '截图对比' }, { kind: 'checks', label: '检查结果' }] },
   { id: 'g12', conversationId: 'group:cc', author: 'pm', at: min(11), kind: 'text', taskId: 'T-21', text: 'T-21 验收通过，已放进你的收件箱等合并。' },
   { id: 'g13', conversationId: 'group:cc', author: 'pm', at: min(7), kind: 'dispatch', to: 'cc-dev-2', taskId: 'T-19', title: '换装接口偶发超时', note: '连续换装 20 次 P95 要低于 1.5s；本地模型不可用时 3 秒内返回可读错误。', criteria: 2 },
   { id: 'g14', conversationId: 'group:cc', author: 'bot:cc-dev-2', at: min(6), kind: 'text', to: 'pm', taskId: 'T-19', text: '开工合约：改 outfit_service.go 和 comfy_client.go，用压测脚本验证 P95。' },

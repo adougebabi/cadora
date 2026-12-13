@@ -16,7 +16,7 @@ import {
 } from './sidebar-cache'
 import { actionLines, assignmentLine, withActionEcho } from '@/store/action-echo'
 import { EMPTY_OUTBOX, mergeMessages, retryOptimistic, sendOptimistic, useOutbox } from '@/store/outbox'
-import type { Bot, ChatImage, Conversation, CustomEngine, EngineApiInput, Me, Message, NewProject, Project, ProjectSettings, ProviderInput, QuotaWindowKey, Role, StepSkip, Task } from './types'
+import type { Bot, ChatImage, Conversation, CustomEngine, EngineApiInput, EngineChoice, Me, Message, NewProject, Project, ProjectSettings, ProviderInput, QuotaWindowKey, Role, StepSkip, Task } from './types'
 import { useLive } from './live'
 import { noteReason } from './request'
 
@@ -152,6 +152,7 @@ export function useProjectActivity(projectIds: string[]) {
 
 export const useTask = (id: string) => useQuery({ queryKey: ['task', id], queryFn: () => api.task(id) })
 export const useRuns = (taskId: string) => useQuery({ queryKey: ['runs', taskId], queryFn: () => api.runs(taskId) })
+export const useTaskUsage = (taskId: string) => useQuery({ queryKey: ['taskUsage', taskId], queryFn: () => api.taskUsage(taskId) })
 export const useVerification = (taskId: string) => useQuery({ queryKey: ['verification', taskId], queryFn: () => api.verification(taskId) })
 export function useSpaces() {
   const segment = useOverviewSegment('spaces')
@@ -164,8 +165,8 @@ export function useSpend(projectId: string) {
   return segment ?? standalone
 }
 /** Quota usage reads time out on the server (504) and never block anything else; keep the last answer while switching windows. */
-export const useBotQuota = (botId: string, window: QuotaWindowKey) =>
-  useQuery({ queryKey: ['quota', 'bot', botId, window], queryFn: ({ signal }) => api.botQuota(botId, window, signal), placeholderData: keepPreviousData, retry: 1 })
+export const useBotQuota = (botId: string, window: QuotaWindowKey, engine: string) =>
+  useQuery({ queryKey: ['quota', 'bot', botId, window, engine], queryFn: ({ signal }) => api.botQuota(botId, window, signal), placeholderData: keepPreviousData, retry: 1 })
 export const useProjectQuota = (projectId: string, window: QuotaWindowKey) =>
   useQuery({ queryKey: ['quota', 'project', projectId, window], queryFn: ({ signal }) => api.projectQuota(projectId, window, signal), placeholderData: keepPreviousData, retry: 1 })
 export const useKnowledge = (projectId: string) => useQuery({ queryKey: ['knowledge', projectId], queryFn: () => api.knowledge(projectId) })
@@ -282,7 +283,7 @@ export function useToggleSpace(projectId: string) {
 }
 export function useAddBot(projectId: string) {
   const done = useInvalidateAll()
-  return useMutation({ mutationFn: (v: { role: Exclude<Role, 'pm'>; name: string; engine: string }) => api.addBot(projectId, v), onSuccess: done })
+  return useMutation({ mutationFn: (v: { role: Role; name: string; engine: string }) => api.addBot(projectId, v), onSuccess: done })
 }
 export function useSaveEngine() {
   const done = useInvalidateAll()
@@ -294,11 +295,17 @@ export function useDeleteEngine() {
 }
 export function useSaveEngineApi() {
   const done = useInvalidateAll()
-  return useMutation({ mutationFn: (v: { key: string; input: EngineApiInput }) => api.saveEngineApi(v.key, v.input), onSuccess: done })
-}
-export function useSetTaskEngineMode() {
-  const done = useInvalidateAll()
-  return useMutation({ mutationFn: (v: { taskId: string; mode: 'api' | 'cli' }) => api.setTaskEngineMode(v.taskId, v.mode), onSuccess: done })
+  const qc = useQueryClient()
+  return useMutation({
+    gcTime: 0,
+    mutationFn: (input: EngineApiInput) => api.saveEngineApi('api', input),
+    onSuccess: ({ protocol, baseUrl, model, hasKey }) => {
+      // Apply the safe response immediately, even if the background refresh fails.
+      qc.setQueryData<EngineChoice[]>(['engines'], list => list?.map(engine =>
+        engine.key === 'api' ? { ...engine, api: { protocol, baseUrl, model, hasKey } } : engine))
+      void done()
+    },
+  })
 }
 export function useResetQuota() {
   const done = useInvalidateAll()
@@ -387,7 +394,7 @@ export function useMarkRead() {
 
 const topicKeys: Record<string, readonly (readonly string[])[]> = {
   messages: [['messages'], ['conversations']],
-  tasks: [['tasks'], ['task'], ['taskLabelChoices'], ['runs'], ['verification'], ['prototypeInfo'], [OVERVIEW_KEY]],
+  tasks: [['tasks'], ['task'], ['taskLabelChoices'], ['runs'], ['taskUsage'], ['verification'], ['prototypeInfo'], [OVERVIEW_KEY]],
   bots: [['bots']],
   projects: [['projects'], ['project'], ['spend'], ['knowledge'], ['checks'], ['docs'], [OVERVIEW_KEY]],
   inbox: [['inbox'], ['conversations'], [OVERVIEW_KEY]],
