@@ -30,8 +30,22 @@ func postPMProactive(tx *sql.Tx, now int64, projectID, text, detail, taskID stri
 	return mirrorPM(tx, now, projectID, chatLine{Text: text, Detail: detail, TaskID: taskID})
 }
 
+// systemNoticeKey marks a PM-chat message the flow wrote on its own (queue stuck/recovered, merged):
+// shown to the person like any PM line, but kept out of PM's conversation window and summary.
+const systemNoticeKey = "system"
+
+// notSystemNotice is the SQL condition for a message that is not a system notice.
+const notSystemNotice = "json_extract(body,'$.system') IS NULL"
+
+// IsSystemNotice reports whether m is a status line the flow posted in PM chat by itself.
+func IsSystemNotice(m model.Message) bool {
+	v, _ := m.Body[systemNoticeKey].(bool)
+	return v
+}
+
 func mirrorPM(tx *sql.Tx, now int64, projectID string, line chatLine) error {
 	body := line.body(tx, projectID)
+	body[systemNoticeKey] = true
 	_, err := insertMessage(tx, now, "pm:"+projectID, "pm", "text", body)
 	return err
 }
@@ -467,6 +481,11 @@ func (s *Store) inspectQueueProgress(projectID string, st *ProjectStatus) (stuck
 		if strings.HasPrefix(q.Waiting, "槽位已满") || strings.HasPrefix(q.Waiting, "槽位已用") {
 			continue
 		}
+		// Waiting for an upstream task that is still moving (running, in rework, awaiting the person's
+		// merge or approval) is ordinary queueing: the upstream task reports its own progress.
+		if strings.HasPrefix(q.Waiting, "依赖 ") && !s.dependencyBlocked(q.Waiting) {
+			continue
+		}
 		blocked = append(blocked, q)
 	}
 	if len(blocked) == 0 {
@@ -584,6 +603,24 @@ func (s *Store) inspectQueueProgress(projectID string, st *ProjectStatus) (stuck
 			summary: truncate(w, 40),
 		}, nil, nil
 	}
+}
+
+// dependencyBlocked reports whether a "依赖 …" wait needs someone to act: the upstream task stopped
+// (parked, paused, canceled) or cannot be found.
+func (s *Store) dependencyBlocked(waiting string) bool {
+	depID := depTaskIDRE.FindString(waiting)
+	if depID == "" {
+		return true
+	}
+	dt, err := s.Task(depID)
+	if err != nil {
+		return true
+	}
+	switch dt.State {
+	case "parked", "paused", "canceled":
+		return true
+	}
+	return false
 }
 
 func recoverySentence(healthyRunning, readyQueued []string) (text, leadTask string) {

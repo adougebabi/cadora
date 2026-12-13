@@ -1,4 +1,4 @@
-import { hasValue } from '@/lib/task-detail'
+import { criterionStatus, hasValue } from '@/lib/task-detail'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Bot as BotIcon, Check, Paperclip, ChevronRight } from 'lucide-react'
@@ -34,37 +34,28 @@ export function DetailCard({ title, action, children, muted }: {
   )
 }
 
-function criterionStatus(c: Criterion, checks: CheckResult[]) {
-  if (c.status === 'pass') return 'pass'
-  if (c.status === 'skip') return 'pending'
-  const results = checks.filter(check => check.criteria?.includes(c.id))
-  if ([c.status, ...results.map(r => r.status)].some(value => value === 'fail' || value === 'error' || value === 'baseline_fail')) return 'fail'
-  if (results.length && results.every(r => r.status === 'pass')) return 'pass'
-  return 'pending'
-}
-
-export function Acceptance({ criteria, checks = [] }: { criteria: Criterion[]; checks?: CheckResult[] }) {
-  const { t } = useTranslation()
+export function Acceptance({ criteria, checks }: { criteria: Criterion[]; checks?: CheckResult[] }) {
+  // Keep original positions for checks that refer to an implicit C-number.
+  criteria = criteria.map((c, i) => hasValue(c.id) ? c : { ...c, id: `C${i + 1}` })
+    .filter(c => hasValue(c.text))
+  if (!criteria.length) return null
   return (
     <DetailCard title={`验收标准 (${criteria.length})`}>
-      {criteria.length ? (
-        <ul className="space-y-3">
-          {criteria.map((c, i) => {
-            const id = c.id || `C${i + 1}`
-            const status = criterionStatus(c, checks)
-            return (
-              <li key={id} className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-1.5 leading-6">
-                <strong className="font-semibold tabular-nums">{id}</strong>
-                <div><InlineMarkdown text={c.text} />{' '}
-                  <span className={cn('ml-1 inline-flex items-center gap-1 align-middle text-[13px] whitespace-nowrap', status === 'pass' ? 'text-success' : status === 'fail' ? 'text-destructive' : 'text-muted-foreground')}>
-                    {status === 'pass' ? <><Check className="size-4" />验收通过</> : status === 'fail' ? '未通过' : '待验证'}
-                  </span>
-                </div>
-              </li>
-            )
-          })}
-        </ul>
-      ) : <p className="text-muted-foreground">{t('task.noCriteria')}</p>}
+      <ul className="space-y-3">
+        {criteria.map(c => {
+          const status = checks ? criterionStatus(c, checks) : 'pending'
+          return (
+            <li key={c.id} className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-1.5 leading-6">
+              <strong className="font-semibold tabular-nums">{c.id}</strong>
+              <div><InlineMarkdown text={c.text} />{' '}
+                <span className={cn('ml-1 inline-flex items-center gap-1 align-middle text-[13px] whitespace-nowrap', status === 'pass' ? 'text-success' : status === 'fail' ? 'text-destructive' : 'text-muted-foreground')}>
+                  {status === 'pass' ? <><Check className="size-4" />验收通过</> : status === 'fail' ? '未通过' : '待验证'}
+                </span>
+              </div>
+            </li>
+          )
+        })}
+      </ul>
     </DetailCard>
   )
 }
@@ -105,8 +96,15 @@ export function TaskAside({ task, bot, merged, repo, environment }: {
 }) {
   const { t } = useTranslation()
   const push = getTaskPushInfo(task)
-  const repoName = hasValue(repo) ? repo.replace(/\/$/, '').split('/').pop()?.replace(/\.git$/, '') : undefined
+  const repoBase = hasValue(repo) ? repo.trim().replace(/\/$/, '').split('/').pop()?.replace(/\.git$/, '') : undefined
+  const repoName = hasValue(repoBase) ? repoBase : undefined
   const target = hasValue(task.targetBranch) ? task.targetBranch : undefined
+  const agent = hasValue(bot?.name) ? bot : undefined
+  const metadata = agent ? [
+    hasValue(agent.role) ? t(`role.${agent.role}`) : null,
+    task.engineKey === 'api' ? 'API 引擎' : agent.engine,
+    task.botPinned == null ? null : task.botPinned ? '指定 bot' : '自动分配',
+  ].filter(hasValue).join(' · ') : ''
   const skills = bot?.skills?.filter(hasValue)
   const rows: [string, ReactNode][] = [
     [repoName && target ? '仓库 / 目标' : repoName ? '仓库' : '目标分支', [repoName, target].filter(Boolean).join(' → ')],
@@ -115,18 +113,18 @@ export function TaskAside({ task, bot, merged, repo, environment }: {
     [t('task.push.status'), push.status === 'unpushed'
       ? <Pill data-push-status="unpushed" tone="warning">{t('task.push.unpushed')}</Pill>
       : push.status === 'pushed' && <span data-push-status="pushed">{t('task.push.pushed')}</span>],
-    [t('task.push.commit'), hasValue(push.shortCommit) && <code data-task-commit title={push.commitSha ?? undefined} className="font-mono select-text">{push.shortCommit}</code>],
+    [t('task.push.commit'), push.shortCommit && /^[0-9a-f]+$/i.test(push.commitSha ?? '') && <code data-task-commit title={push.commitSha ?? undefined} className="font-mono select-text">{push.shortCommit}</code>],
     [t('task.push.pushedAt'), push.pushedAt !== null && <PushTime at={push.pushedAt} />],
   ]
   return (
     <>
-      <DetailCard title={bot ? '执行智能体 & 资源消耗' : '资源消耗'}>
-        {bot && (
+      <DetailCard title={agent ? '执行智能体 & 资源消耗' : '资源消耗'}>
+        {agent && (
           <div className="space-y-2">
             <div className="flex items-start gap-1.5 text-[13px]">
               <BotIcon className="mt-0.5 size-4 shrink-0 text-primary" />
-              <p><span className="font-medium">{botLabel(bot)}</span>
-                <span className="text-muted-foreground"> · {[t(`role.${bot.role}`), task.engineKey === 'api' ? 'API 引擎' : bot.engine, task.botPinned == null ? null : task.botPinned ? '指定 bot' : '自动分配'].filter(hasValue).join(' · ')}</span>
+              <p><span className="font-medium">{botLabel(agent)}</span>
+                {metadata && <span className="text-muted-foreground"> · {metadata}</span>}
               </p>
             </div>
             {!!skills?.length && <p className="text-muted-foreground">技能　{skills.join('、')}</p>}
@@ -167,18 +165,19 @@ function UsageCard({ taskId }: { taskId: string }) {
 
 function UsageFacts({ usage: u }: { usage: TaskUsage }) {
   if (u.runs === 0) return <p className="text-muted-foreground">还没有调用模型的运行</p>
-  const known = u.runs - u.unknownRuns > 0
+  const known = u.runs > u.unknownRuns
+  const priced = u.runs - u.unknownRuns > (u.unpriced ?? 0) && u.cost > 0
   return (
     <div data-task-usage className="space-y-3">
       <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-[13px] tabular-nums [&_dt]:text-xs [&_dt]:text-muted-foreground">
-        <div><dt>折合费用</dt><dd>{known && u.cost > 0 ? formatCost(u.cost) : '未计费'}</dd></div>
+        <div><dt>折合费用</dt><dd>{priced ? formatCost(u.cost) : '未计费'}</dd></div>
         {known && <>
           <div><dt>输入 Token</dt><dd><Tokens n={u.input} />{u.cached > 0 && <span className="inline-block text-xs text-muted-foreground">（缓存读 <Tokens n={u.cached} />）</span>}</dd></div>
           <div><dt>输出 Token</dt><dd><Tokens n={u.output} /> token</dd></div>
         </>}
         <div><dt>运行次数</dt><dd>{u.runs} 次{u.unknownRuns > 0 && ` · ${u.unknownRuns} 次未报用量`}{!!u.subtasks && ` · 含 ${u.subtasks} 个子任务`}</dd></div>
       </dl>
-      {u.cost > 0 && <p className="text-xs text-muted-foreground">{u.estimated ? '部分费用按价格表估算' : '费用按模型用量折算'}{u.unpriced ? `，另有 ${u.unpriced} 次未计费` : ''}</p>}
+      {priced && <p className="text-xs text-muted-foreground">{u.estimated ? '部分费用按价格表估算' : '费用按模型用量折算'}{u.unpriced ? `，另有 ${u.unpriced} 次未计费` : ''}</p>}
     </div>
   )
 }

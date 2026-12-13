@@ -42,6 +42,9 @@ func TestBlockedInbox(t *testing.T) {
 	if len(before) != 3 || before[0].Kind != "failure" || before[0].TaskID != "T-161" {
 		t.Fatal(before)
 	}
+	if actions := before[0].Actions; len(actions) != 2 || actions[0].ID != "view" || actions[1].ID != "retry" || !actions[1].Primary {
+		t.Fatal(actions)
+	}
 	for _, it := range before[1:] {
 		if it.Kind != "quota" || it.Waiting || it.QuotaTarget == nil {
 			t.Fatal(it)
@@ -83,6 +86,12 @@ func TestBlockedInbox(t *testing.T) {
 		if err := os.WriteFile(path, raw, 0600); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if _, err := s.TaskAction("T-161", "retry"); err != nil {
+		t.Fatal(err)
+	}
+	if items := mustInbox(t, s); len(items) != 2 {
+		t.Fatal(items)
 	}
 	if _, err := s.TaskAction("T-161", "cancel"); err != nil {
 		t.Fatal(err)

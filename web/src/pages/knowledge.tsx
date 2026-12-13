@@ -59,16 +59,16 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
     setSearch('')
     void navigate({search: {tab: next === 'overview' ? undefined : next}, hash:initial.group ?? ''})
   }
-  const sync = k && !query.isError && <div className={cn('flex items-center gap-1.5 whitespace-nowrap',meta)}>
+  const sync = k && <div className={cn('flex items-center gap-1.5 whitespace-nowrap',meta)}>
     {k.sha ? <>
       <span className="size-2 rounded-full bg-success"/>.cadora/ · <code>{k.sha.slice(0,7)}</code>
       {k.at > 0 ? <span>· <TimeAgo at={k.at}/>同步</span> : '未返回同步时间'}
     </> : '仓库尚未同步'}
-    <Button variant="ghost" size="icon-touch" className="sm:pointer-fine:size-8" aria-label="刷新知识" onClick={() => query.refetch()}><RefreshCw className={cn('size-3.5!', query.isFetching && 'animate-spin')}/></Button>
+    <Button variant="ghost" size="icon-touch" className="sm:pointer-fine:size-8" aria-label="刷新知识" disabled={query.isFetching} aria-busy={query.isFetching} onClick={() => query.refetch()}><RefreshCw className={cn('size-3.5!', query.isFetching && 'animate-spin')}/></Button>
   </div>
   return <Tabs ref={panel} value={tab} onValueChange={v => change(v as Tab)} className="@container h-full min-w-0 gap-0! [overflow-wrap:anywhere]">
     {toolbar && createPortal(<>
-      <Button size="icon-touch" variant="ghost" aria-label="刷新知识" onClick={() => query.refetch()}><RefreshCw className={cn(query.isFetching && 'animate-spin')}/></Button>
+      <Button size="icon-touch" variant="ghost" aria-label="刷新知识" disabled={query.isFetching} aria-busy={query.isFetching} onClick={() => query.refetch()}><RefreshCw className={cn(query.isFetching && 'animate-spin')}/></Button>
       <Button size="icon-touch" variant="ghost" aria-label="新增规则" onClick={() => setWriting('new')}><Plus/></Button>
     </>,toolbar)}
     <div className="shrink-0">
@@ -76,7 +76,7 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
         <TabsList aria-label="项目知识" className="h-auto! w-full rounded-full @min-[690px]:w-fit @min-[920px]:gap-2 @min-[920px]:bg-transparent @min-[920px]:p-0">
           {tabs.map(([key,label,Icon]) => <TabsTrigger key={key} value={key} className="h-11! rounded-full gap-1 px-1 data-active:text-primary text-[13px] tabular-nums select-none data-active:bg-card data-active:font-semibold sm:pointer-fine:h-8! @min-[500px]:px-2 @min-[1010px]:px-3 @min-[500px]:text-sm @min-[920px]:rounded-full @min-[920px]:border-border @min-[920px]:data-active:bg-primary @min-[920px]:data-active:text-primary-foreground">
             <Icon className={cn('hidden @min-[500px]:block @min-[920px]:hidden',key==='overview' && 'text-warning')}/>{label}
-            {counts[key] != null && !query.isError && (key === 'overview' ? <Pill tone="warning" className="h-5 rounded-full px-1.5">{counts[key]}</Pill> : <span>({counts[key]})</span>)}
+            {counts[key] != null && (key === 'overview' ? <Pill tone="warning" className="h-5 rounded-full px-1.5">{counts[key]}</Pill> : <span>({counts[key]})</span>)}
           </TabsTrigger>)}
         </TabsList>
         {wide && library && sync}
@@ -95,8 +95,11 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
         <Button variant={wide ? 'default' : 'outline'} className={cn('h-11 sm:pointer-fine:h-9', toolbar && 'hidden', !wide && 'bg-card')} onClick={() => setWriting('new')}><Plus/>新增规则</Button>
       </div>
     </div>
-    {query.isError ? <div className="min-h-0 space-y-7 overflow-y-auto px-3 py-4 @3xl:px-5">
-      <div role="alert" className="text-sm">读取项目知识失败，{query.error.message} <Button variant="outline" onClick={() => query.refetch()}>重试</Button></div>
+    {query.isError && <div role="alert" className="px-3 py-2 text-sm @3xl:px-5">
+      {k ? '更新失败，仍显示上次的内容' : '读取项目知识失败'}，{query.error.message}{' '}
+      <Button variant="outline" disabled={query.isFetching} onClick={() => query.refetch()}>重试</Button>
+    </div>}
+    {query.isError && !k ? <div className="min-h-0 space-y-7 overflow-y-auto px-3 py-4 @3xl:px-5">
       {tab === 'overview' && <Memories projectId={pid} />}
     </div>
     : !k || !docs || !pending || !history ? <ListSkeleton/> : <>
@@ -294,8 +297,11 @@ function Memories({ projectId }: { projectId: string }) {
         </span>
       }
     >
-      <p className="-mt-1 px-1 text-xs text-muted-foreground">{t('memory.hint')}</p>
-      {list.length === 0 ? (
+      {memories.isError && <div role="alert" className="text-sm">
+        读取项目记忆失败，{memories.error.message}{' '}
+        <Button variant="outline" disabled={memories.isFetching} onClick={() => memories.refetch()}>重试</Button>
+      </div>}
+      {memories.isPending ? <ListSkeleton rows={2} avatar={false}/> : memories.isError && !memories.data ? null : list.length === 0 ? (
         <div className="rounded-xl border border-dashed p-4 text-[13px] text-muted-foreground">{t('memory.empty')}</div>
       ) : (
         <ul className="space-y-1 rounded-xl border bg-card p-1">
