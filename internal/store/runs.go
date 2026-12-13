@@ -1667,7 +1667,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			}
 			if outcome == "failed" {
 				// The verification itself could not run (setup broke): that is not the code's fault.
-				return f.park("验收没能跑起来："+truncate(summary, 80), "verify_failed")
+				return f.park(summary, "verify_failed")
 			}
 			v := flow.Judge(t.Criteria, r.Checks, r.NoRecipe)
 			for _, c := range r.Checks {
@@ -1749,7 +1749,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 
 		case "knowledge":
 			if outcome != "succeeded" || r.Commits == 0 {
-				return f.park("知识没写进仓库："+truncate(summary, 80), "knowledge_failed")
+				return f.park(summary, "knowledge_failed")
 			}
 			// The person approved the content already: merge it without a verification round.
 			tx.Exec("UPDATE tasks SET state='integrating', summary=?, updated=? WHERE id=?", summary, now, taskID)
@@ -1804,7 +1804,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 					}
 					return f.say("pm", chatLine{Text: fmt.Sprintf("%s 这次没合并成功，我再试一次", taskID), Detail: summary})
 				}
-				return f.park("合并没有完成："+truncate(summary, 80), "merge_failed")
+				return f.park(summary, "merge_failed")
 			}
 		}
 		return nil
@@ -1891,7 +1891,8 @@ func (f *flowTx) rework(report, from string) error {
 		count, report, fmt.Sprintf("打回 %d 次，等你决定", count), f.now, f.t.ID); err != nil {
 		return err
 	}
-	return f.decision("rework_cap", fmt.Sprintf("%s %s 已经打回 %d 次，最近一次：%s。怎么处理？", f.t.ID, f.t.Title, count, truncate(firstLineOf(report), 60)), []model.Option{
+	text := fmt.Sprintf("%s 停下来了，我查了最近的失败报告和打回记录，已经到 %d 次上限，建议让原来的 bot 带着报告再试两次。", f.t.ID, count)
+	return f.escalate("rework_cap", text, report, f.t.ID+" 要继续尝试吗？", []model.Option{
 		{ID: "continue", Label: "再给 2 次机会", Detail: "让原来的 bot 带着失败报告继续处理", Recommended: true},
 		{ID: "cancel", Label: "取消任务", Detail: "先不做了，分支保留"},
 	})
@@ -1951,28 +1952,57 @@ func (f *flowTx) backToDev(summary, from string) error {
 
 // park stops the task in place with a reason and asks the person, recommending a retry.
 func (f *flowTx) park(reason, kind string) error {
-	if _, err := f.tx.Exec("UPDATE tasks SET state='parked', parked_reason=?, updated=? WHERE id=?", reason, f.now, f.t.ID); err != nil {
+	var text, summary string
+	switch kind {
+	case "verify_failed":
+		summary = "验收没能跑起来"
+		text = " 的验收没跑起来，我查了运行报告，发现验收还没执行就中断了，建议先检查验收环境再重试。"
+	case "merge_failed":
+		summary = "合并没有完成"
+		text = fmt.Sprintf(" 还没合进去，我查了合并记录，连续 %d 次都没成功，建议先核对目标分支再重试。", MaxAttempts)
+	case "knowledge_failed":
+		summary = "知识没写进仓库"
+		text = " 的知识更新没入库，我查了提交记录，没能确认写入成功，建议核对仓库后重试。"
+	default:
+		text = " 的设计停下来了，我查了运行报告，这次失败不能自动重试，建议先处理报错再重新派工。"
+	}
+	parked := reason
+	if summary != "" {
+		parked = summary + "：" + truncate(reason, 80)
+	}
+	if _, err := f.tx.Exec("UPDATE tasks SET state='parked', parked_reason=?, updated=? WHERE id=?", parked, f.now, f.t.ID); err != nil {
 		return err
 	}
-	if err := f.say(f.by, f.stopLine(reason)); err != nil {
-		return err
-	}
-	return f.decision(kind, fmt.Sprintf("%s %s：%s。怎么处理？", f.t.ID, f.t.Title, reason), []model.Option{
+	text = f.t.ID + text
+	return f.escalate(kind, text, reason, f.t.ID+" 要重试这一步吗？", []model.Option{
 		{ID: "retry", Label: "重试", Detail: "再跑一次这一步", Recommended: true},
 		{ID: "cancel", Label: "取消任务", Detail: "先不做了，分支保留"},
 	})
 }
 
+// Self-healing already posted the group explanation. Use the same task
+// fingerprint and recovery path as other PM escalations without posting twice.
 func (f *flowTx) decision(kind, question string, opts []model.Option) error {
-	id, err := nextFreeID(f.tx, "decision", "D-", "decisions")
-	if err != nil {
+	var lost bool
+	if err := f.tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM runs
+		WHERE task_id=? AND state='lost' AND attempt>=?
+		AND rowid=(SELECT MAX(rowid) FROM runs WHERE task_id=?))`, f.t.ID, MaxAttempts, f.t.ID).Scan(&lost); err != nil {
 		return err
 	}
-	if _, err := f.tx.Exec("INSERT INTO decisions(id,project_id,task_id,question,options,state,created,kind) VALUES(?,?,?,?,?,'open',?,?)", id, f.t.ProjectID, f.t.ID, question, encodeJSON(opts), f.now, kind); err != nil {
-		return err
+	if lost {
+		kind = "lost"
+		question = f.t.ID + " 要重新排队吗？"
 	}
-	_, err = insertMessage(f.tx, f.now, "pm:"+f.t.ProjectID, "pm", "decision", map[string]any{"decisionId": id, "taskId": f.t.ID, "question": question, "options": opts})
-	return err
+	for i := range opts {
+		if opts[i].ID == "retry" {
+			opts[i].Recommended = true
+			if lost {
+				opts[i].Detail = "建议确认空间在线后重试"
+			}
+		}
+	}
+	d := model.Decision{ProjectID: f.t.ProjectID, TaskID: f.t.ID, Kind: kind, Question: question, Options: opts, CreatedAt: f.now}
+	return insertDecision(f.tx, &d, "task:"+f.t.ID)
 }
 
 func firstLineOf(s string) string {
@@ -2086,7 +2116,7 @@ func (s *Store) Sweep() error {
 				if _, err := tx.Exec("UPDATE runs SET state='canceled', ended=?, summary='已取消' WHERE id=?", now, l.id); err != nil {
 					return err
 				}
-				if _, err := tx.Exec("UPDATE bots SET status='idle', activity='', current_task_id='' WHERE current_task_id=?", l.task); err != nil {
+				if _, err := tx.Exec("UPDATE bots SET status='idle', activity='', current_task_id='' WHERE id=(SELECT bot_id FROM runs WHERE id=?) AND current_task_id=?", l.id, l.task); err != nil {
 					return err
 				}
 				continue
@@ -2433,10 +2463,8 @@ func (s *Store) parkOverRuns(tx *sql.Tx, runID, taskID string, used int) error {
 	if _, err := tx.Exec("UPDATE tasks SET state='parked', parked_reason=?, updated=? WHERE id=?", reason, now, taskID); err != nil {
 		return err
 	}
-	if err := f.say("pm", chatLine{Text: fmt.Sprintf("%s %s，我先停下来等你决定要不要继续", taskID, reason)}); err != nil {
-		return err
-	}
-	return f.decision("task_budget", fmt.Sprintf("%s %s %s。还要继续吗？", taskID, t.Title, reason), []model.Option{
+	text := fmt.Sprintf("%s 停下来了，我核对了开发记录，已经用完单个任务的 %d 次运行额度，建议再给 3 次机会。", taskID, used)
+	return f.escalate("task_budget", text, reason, taskID+" 还要继续吗？", []model.Option{
 		{ID: "more", Label: "再给 3 次", Detail: "继续跑，最多再用 3 次", Recommended: true},
 		{ID: "cancel", Label: "取消任务", Detail: "先不做了，分支保留"},
 	})
