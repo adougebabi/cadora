@@ -299,6 +299,24 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		}
 		return s.Store.Runs(r.PathValue("id"))
 	})
+	// PM patrol records (T-154): ?open=1 leaves out the ones that cleared up.
+	a("GET /api/v1/projects/{id}/anomalies", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		if _, err := s.Store.Project(r.PathValue("id")); err != nil {
+			return nil, err
+		}
+		list, err := s.Store.Anomalies(r.PathValue("id"), r.URL.Query().Get("open") == "1")
+		if err != nil {
+			return nil, err
+		}
+		at, trigger, err := s.Store.LastPatrol()
+		return map[string]any{"anomalies": list, "lastPatrolAt": at, "lastTrigger": trigger}, err
+	})
+	a("GET /api/v1/tasks/{id}/anomalies", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		if _, err := s.Store.Task(r.PathValue("id")); err != nil {
+			return nil, err
+		}
+		return s.Store.TaskAnomalies(r.PathValue("id"))
+	})
 	a("POST /api/v1/tasks/{id}/actions/{action}", func(_ http.ResponseWriter, r *http.Request, ses *store.Session) (any, error) {
 		if r.PathValue("action") == "skip_design" || r.PathValue("action") == "skip" {
 			// Recorded with who did it (T-20): the signed-in user.
