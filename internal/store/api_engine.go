@@ -48,6 +48,14 @@ func apiEngineMissing(q dbq, key string) []string {
 	return engine.APIEngineMissing(apiEngineConfig(q))
 }
 
+// Check inside the bot write transaction in case settings changed since the picker opened.
+func validateBotEngine(tx *sql.Tx, key string) error {
+	if missing := apiEngineMissing(tx, key); len(missing) > 0 {
+		return fail(400, "INVALID", "API 引擎尚未配置完整（缺 %s），请前往「设置 → 引擎 → API 引擎」补全", strings.Join(missing, "、"))
+	}
+	return nil
+}
+
 // maskKey shows that a key is saved without revealing it: at most its last four characters, and only for
 // keys long enough that those say nothing useful.
 func maskKey(key string) string {

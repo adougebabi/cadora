@@ -153,13 +153,6 @@ func (s *Store) UpdateBot(id string, p BotPatch) (*model.Bot, error) {
 	}
 	var engineLabelNew any
 	if p.Engine != nil {
-		b, err := s.Bot(id)
-		if err != nil {
-			return nil, err
-		}
-		if b.Role == "pm" {
-			return nil, fail(400, "INVALID", "PM uses the model set in Settings, not an engine")
-		}
 		if !s.knownEngine(*p.Engine) {
 			return nil, fail(400, "INVALID", "unknown engine %s (not defined in Settings and no space reports it)", *p.Engine)
 		}
@@ -169,6 +162,13 @@ func (s *Store) UpdateBot(id string, p BotPatch) (*model.Bot, error) {
 		return nil, fail(400, "INVALID", "avatar shape must be round, squircle or blob")
 	}
 	err := s.write([]string{TopicBots, TopicMessages}, func(tx *sql.Tx) error {
+		for _, key := range []*string{p.Engine, p.Fallback} {
+			if key != nil {
+				if err := validateBotEngine(tx, *key); err != nil {
+					return err
+				}
+			}
+		}
 		res, err := tx.Exec(`UPDATE bots SET
 			name = COALESCE(?, name),
 			avatar = COALESCE(?, avatar),
