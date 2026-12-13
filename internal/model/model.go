@@ -410,7 +410,15 @@ func (m Message) MarshalJSON() ([]byte, error) {
 	return json.Marshal(out)
 }
 
+type PMAnswer struct {
+	ChosenLabel string   `json:"chosenLabel"`
+	ChosenAt    int64    `json:"chosenAt"`
+	TaskIDs     []string `json:"taskIds"`
+	BotNames    []string `json:"botNames"`
+}
+
 type Decision struct {
+	*PMAnswer
 	StepSkip *StepSkip `json:"stepSkip,omitempty"`
 
 	ID             string   `json:"id"`

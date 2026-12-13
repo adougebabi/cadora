@@ -233,6 +233,9 @@ func chatText(m model.Message) string {
 	case "decision":
 		s := "[请他决定] " + str("question")
 		chosen := str("chosen")
+		if label := str("chosenLabel"); label != "" {
+			chosen = label
+		}
 		var labels []string
 		opts, _ := m.Body["options"].([]any)
 		for _, o := range opts {

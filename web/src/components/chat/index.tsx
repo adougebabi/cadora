@@ -611,6 +611,12 @@ function BotBubble({ children }: { children: ReactNode }) {
 
 function MessageBody({ message, children, compact }: { message: TextMessage; children: ReactNode; compact?: boolean }) {
   if (compact && message.author === 'user') return <>{children}{message.detail && <p className="truncate text-xs opacity-80" title={message.detail}>{message.detail}</p>}</>
+  if (compact && message.author === 'pm' && message.detail) return (
+    <>
+      <BotBubble><ChatCardBody bubble detail={message.detail}>{children}</ChatCardBody></BotBubble>
+      <MetaLine at={message.at} />
+    </>
+  )
   if (compact && message.conversationId?.startsWith('group:')) return <><BotBubble>{children}</BotBubble><MetaLine text={message.detail} at={message.at} /></>
   if (compact) return (
     <>
@@ -686,6 +692,9 @@ function TextBubble({ m, task, lookup, onTaskClick, compact }: MessageLinks & { 
             />
           </MessageBody>
         </div>
+      )}
+      {m.replyNotice && (
+        <p role="status" className={cn('py-1 text-sm text-warning [overflow-wrap:anywhere]', !compact && 'px-3.5 pb-2')}>{m.replyNotice}</p>
       )}
     </ChatCard>
   )
@@ -1072,7 +1081,7 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
           className="flex min-h-11 w-full items-center gap-2 rounded-2xl px-4 text-start text-sm font-medium outline-none transition-colors hover:bg-accent focus-visible:inset-ring-3 focus-visible:inset-ring-ring/50 active:bg-accent"
         >
           <Check className="size-4 shrink-0 text-success" aria-hidden />
-          <span className="min-w-0 flex-1 truncate">{t('chat.chosen')}：{choice?.label || chosen}</span>
+          <span className="min-w-0 flex-1 truncate">{t('chat.chosen')}：{m.chosenLabel || choice?.label || chosen}</span>
           <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground', expanded && 'rotate-180')} aria-hidden />
         </button>
       )}

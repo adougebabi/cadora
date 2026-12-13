@@ -116,11 +116,28 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	if to, _ := j.message.Body["to"].(string); to != "" && to != "pm" {
 		return a.noteToBot(projectID, j.conversation, to, text)
 	}
+	// Card clicks are explicit instructions. Never let a later message or the
+	// model's choice of draft redirect them to another open proposal.
+	if id, _ := j.message.Body["decisionId"].(string); id != "" && j.message.Body["optionId"] == draftOptBuild {
+		m, err := a.Store.OpenPMDraft(projectID, id)
+		if err != nil || m == nil {
+			return err
+		}
+		t := toolset(a.Store, projectID, j.message.ID)
+		t.conv = m.ConversationID
+		out, summary := t.buildDraft(m)
+		body := map[string]any{"text": "我" + summary + "。"}
+		if summary == "" {
+			body = map[string]any{"text": "我这次没有新建任务。", "detail": out}
+		}
+		_, err = a.Store.PostMessage(j.conversation, "pm", "text", body)
+		return err
+	}
 	pmBot := a.pmBot(projectID)
 	a.setPM(pmBot, "working", "理解你的需求")
 	defer a.setPM(pmBot, "idle", "")
 
-	progress, err := a.Store.PostMessage(j.conversation, "pm", "progress", progressBody(0, false, ""))
+	progress, err := a.Store.PostMessage(j.conversation, "pm", "progress", progressBody(0, "", ""))
 	if err != nil {
 		return err
 	}
@@ -128,7 +145,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	advance := func(to int) {
 		if to > step {
 			step = to
-			a.Store.UpdateMessage(progress.ID, progressBody(step, false, ""))
+			a.Store.UpdateMessage(progress.ID, progressBody(step, "", ""))
 			a.setPM(pmBot, "working", steps[min(step, len(steps)-1)])
 		}
 	}
@@ -138,7 +155,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		// A turn that ends early (store error, timeout) still closes its steps and the half-written reply,
 		// so a reloaded chat never shows PM thinking or writing forever.
 		if !finished {
-			a.Store.UpdateMessage(progress.ID, progressBody(len(steps), true, "这次没处理完"))
+			a.Store.UpdateMessage(progress.ID, progressBody(len(steps), "", "这次没处理完"))
 			w.finish("这次没处理完，你可以再说一次。", "")
 		}
 	}()
@@ -165,11 +182,36 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		res, err := a.Provider.Chat(ctx, req)
 		if err != nil {
 			reply, replyDetail = failureText(err)
+			w.reason, w.status = "", "error"
+			w.notice = "我这次没能完成回复。"
+			if strings.TrimSpace(w.buf.String()) != "" {
+				reply = w.buf.String()
+				w.status = "read_error"
+				w.notice = "我读取回复时出错了，已保留收到的部分。"
+			}
 			break
 		}
 		a.recordUsage(projectID, res)
 		spent += res.Usage.PromptTokens + res.Usage.CompletionTokens
 		m := res.Message
+		w.reason = res.FinishReason
+		switch w.reason {
+		case "length":
+			w.status = "length"
+			w.notice = "我的回复达到了长度上限，未能写完。"
+		case "", "stop", "tool_calls", "function_call":
+			if res.Unconfirmed {
+				w.status = "unconfirmed"
+				w.notice = "我没收到结束信号，回复可能不完整。"
+			}
+		default:
+			w.status = "interrupted"
+			w.notice = "我的回复提前结束了，内容可能不完整。"
+		}
+		if w.notice != "" {
+			reply = m.Content
+			break
+		}
 		if len(m.ToolCalls) == 0 || req.Tools == nil {
 			reply = strings.TrimSpace(m.Content)
 			break
@@ -189,15 +231,17 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 			msgs = append(msgs, *look)
 		}
 	}
-	if reply == "" {
+	if reply == "" && w.notice == "" {
 		reply = "这次没能在限定步数内想清楚，我先停在这里。你可以换个说法再说一次。"
 	}
 	summary := "处理完了"
 	if len(did) > 0 {
 		summary = strings.Join(did, "；")
 	}
+	final := progressBody(len(steps), summary, w.notice)
+	w.annotate(final)
 	finished = true
-	a.Store.UpdateMessage(progress.ID, progressBody(len(steps), true, summary))
+	a.Store.UpdateMessage(progress.ID, final)
 	// The final text replaces whatever was streamed: what a reconnecting client loads is the whole answer.
 	if err := w.finish(reply, replyDetail); err != nil {
 		return err
@@ -226,6 +270,9 @@ type replyWriter struct {
 	msgID   string
 	buf     strings.Builder
 	flushed time.Time
+	reason  string
+	notice  string
+	status  string
 }
 
 // round starts a new model call: text from an earlier round is not part of this answer.
@@ -266,12 +313,22 @@ func (w *replyWriter) discard() {
 	w.buf.Reset()
 }
 
+func (w *replyWriter) annotate(body map[string]any) {
+	if w.reason != "" {
+		body["finishReason"] = w.reason
+	}
+	if w.notice != "" {
+		body["replyNotice"] = w.notice
+		body["replyStatus"] = w.status
+	}
+}
+
 // finish stores the final reply, in the streamed message when there is one, and closes it.
 func (w *replyWriter) finish(reply, detail string) error {
-	text, folded := store.FormatPMText(reply, detail)
-	body := map[string]any{"text": text}
-	if folded != "" {
-		body["detail"] = folded
+	body := map[string]any{"text": reply}
+	w.annotate(body)
+	if detail != "" {
+		body["detail"] = detail
 	}
 	if w.msgID == "" {
 		m, err := w.store.PostMessage(w.conv, "pm", "text", body)
@@ -295,11 +352,18 @@ func stepFor(tool string) int {
 	return 1
 }
 
-func progressBody(active int, done bool, summary string) map[string]any {
+func progressBody(active int, summary, notice string) map[string]any {
+	// done closes the live indicator, even if writing ended early.
+	done := active == len(steps)
+	if notice != "" {
+		summary = notice
+	}
 	st := make([]map[string]string, len(steps))
 	for i, l := range steps {
 		state := "todo"
 		switch {
+		case notice != "" && i == writeStep:
+			state = "interrupted"
 		case done || i < active:
 			state = "done"
 		case i == active:
