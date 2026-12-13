@@ -1,16 +1,18 @@
+import { Input } from '@/components/ui/input'
+import { apiReady } from '@/lib/types'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
-import { Link } from '@tanstack/react-router'
+import { Link, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { ChevronRight, Cpu, Info, KeyRound, Plus, Terminal } from 'lucide-react'
-import { PageHeader, Pill, Section, Segmented } from '@/components/common'
+import { ChevronLeft, ChevronRight, Cpu, CircleAlert, Cable, LockKeyhole, Info, KeyRound, Plus, Terminal } from 'lucide-react'
+import { PageHeader, QueryView, Pill, Section, Segmented } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { useDeleteEngine, useEngines, useProjects, useProvider, useSaveEngine, useSaveEngineApi, useSaveProvider, useTestProvider } from '@/lib/queries'
 import { useUi, type Theme } from '@/store/ui'
-import type { AssistInput, CustomEngine, EngineApiInput, EngineChoice, ProviderInput, ProviderSettings, ProviderTest } from '@/lib/types'
+import type { AssistInput, CustomEngine, EngineApi, EngineChoice, ProviderInput, ProviderSettings, ProviderTest } from '@/lib/types'
 
 export default function SettingsPage() {
   const { t } = useTranslation()
@@ -20,6 +22,19 @@ export default function SettingsPage() {
   const provider = useProvider()
   const [editing, setEditing] = useState(false)
 
+  const { section } = useSearch({ from: '/settings' })
+  if (section === 'engines') return (
+    <div className="mx-auto max-w-2xl space-y-6 px-4 pt-3 pb-28 sm:px-6">
+      <header className="flex items-center gap-2">
+        <Button variant="ghost" size="icon-touch" className="-ml-3" aria-label="返回设置" render={<Link to="/settings" />}>
+          <ChevronLeft />
+        </Button>
+        <h1 className="text-lg font-semibold">引擎</h1>
+      </header>
+      <BuiltinEnginesSection />
+      <EnginesSection />
+    </div>
+  )
   return (
     <div className="min-h-svh">
       <PageHeader title={t('settings.title')} />
@@ -65,8 +80,14 @@ export default function SettingsPage() {
           </div>
         </Section>
 
-        <BuiltinEnginesSection />
-        <EnginesSection />
+        <Section title="运行环境">
+          <Link to="/settings" search={{ section: 'engines' }} className="flex min-h-14 items-center gap-3 rounded-2xl border bg-card px-4 hover:bg-accent">
+            <Cpu className="size-5 text-muted-foreground" />
+            <span className="flex-1 text-[15px]">引擎</span>
+            <span className="text-[13px] text-muted-foreground">内置引擎与自定义引擎</span>
+            <ChevronRight className="size-4 text-muted-foreground" />
+          </Link>
+        </Section>
       </div>
       {provider.data && <ProviderSheet key={editing ? 'open' : 'closed'} open={editing} onOpenChange={setEditing} current={provider.data} />}
     </div>
@@ -396,113 +417,110 @@ function EngineSheet({ initial, onClose }: { initial: CustomEngine; onClose: () 
   )
 }
 
-/**
- * Built-in engines and how they are reached: the subscription CLI (default) or the model API with an API key,
- * for when the subscription runs out. The key is write-only: the page only learns whether one is saved.
- */
 function BuiltinEnginesSection() {
   const engines = useEngines()
-  const [editing, setEditing] = useState<EngineChoice | null>(null)
-  const list = (engines.data ?? []).filter((e) => e.builtin && e.api)
-  if (!list.length) return null
   return (
     <Section title="内置引擎">
-      <p className="px-1 text-xs text-muted-foreground">订阅 CLI 额度用完时，可以填 API key 让引擎直接调模型 API。没配 key 时一直走订阅 CLI。</p>
-      <ul className="rounded-xl border bg-card p-1 max-lg:space-y-2">
-        {list.map((e) => (
-          <li key={e.key}>
-            <button onClick={() => setEditing(e)} className="flex min-h-14 w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-accent">
-              <Cpu className="size-5 shrink-0 text-muted-foreground" aria-hidden />
-              <div className="min-w-0 flex-1">
-                <p className="text-[15px]">{e.label}</p>
-                <p className="truncate text-xs text-muted-foreground">{apiStatus(e)}</p>
-              </div>
-              <Pill tone={e.api!.mode === 'api' ? 'info' : 'neutral'} className="shrink-0">{e.api!.mode === 'api' ? '当前：API' : '当前：订阅 CLI'}</Pill>
-              <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-            </button>
-          </li>
-        ))}
-      </ul>
-      {editing && <EngineApiSheet key={editing.key} engine={editing} onClose={() => setEditing(null)} />}
+      <QueryView query={engines} empty="暂无内置引擎">
+        {list => (
+          <div className="space-y-3">
+            <ul className="space-y-1 rounded-2xl border bg-card p-2">
+              {list.filter(e => e.builtin && e.key !== 'api').map(e => (
+                <li key={e.key} className="flex min-h-11 items-center gap-3 px-2">
+                  <Terminal className="size-5 text-muted-foreground" aria-hidden />
+                  <span className="flex-1 text-[15px] font-medium">{e.label}</span>
+                  <span className="text-[13px] text-muted-foreground">订阅 CLI</span>
+                </li>
+              ))}
+            </ul>
+            {list.map(e => e.key === 'api' && e.api && <ApiConfig key={e.key} config={e.api} />)}
+          </div>
+        )}
+      </QueryView>
     </Section>
   )
 }
 
-function apiStatus(e: EngineChoice) {
-  const a = e.api!
-  const where = a.hasKey ? '已保存 API key' : a.envSpaces.length ? `${a.envSpaces.join('、')} 的环境变量里有 key` : '未配置 API key'
-  const limited = (e.apiSpaces ?? []).filter((s) => s.state === 'limited').map((s) => s.name)
-  return limited.length ? `${where} · API 在 ${limited.join('、')} 上受限` : where
-}
-
-function EngineApiSheet({ engine, onClose }: { engine: EngineChoice; onClose: () => void }) {
-  const a = engine.api!
-  const [mode, setMode] = useState<'cli' | 'api'>(a.mode)
+function ApiConfig({ config }: { config: EngineApi }) {
+  const [protocol, setProtocol] = useState(config.protocol)
+  const [url, setUrl] = useState(config.baseUrl)
+  const [model, setModel] = useState(config.model)
   const [key, setKey] = useState('')
-  const [clearKey, setClearKey] = useState(false)
-  const [baseUrl, setBaseUrl] = useState(a.baseUrl ?? '')
-  const [model, setModel] = useState(a.model ?? '')
+  const [replace, setReplace] = useState(false)
+  const [submitted, setSubmitted] = useState(false)
   const save = useSaveEngineApi()
-  const willHaveKey = (a.hasKey && !clearKey) || key.trim() !== '' || a.envSpaces.length > 0
-  const missing = mode === 'api' && !willHaveKey
-  const badUrl = baseUrl.trim() !== '' && !/^https?:\/\//.test(baseUrl.trim())
+  const baseUrl = url.trim().replace(/^(?![a-z]+:\/\/)(?=.)/i, 'https://')
+  const valid = URL.canParse(baseUrl) && /^https?:\/\//i.test(baseUrl) && !new URL(baseUrl).username && !new URL(baseUrl).password
+  const masked = config.hasKey && !replace
+  const anthropic = protocol === 'anthropic'
+  const fields = [
+    { id: 'base', label: 'Base URL', value: url, change: setUrl, hint: anthropic ? 'https://api.anthropic.com' : 'https://api.openai.com/v1',
+      error: !url.trim() ? '请输入 Base URL' : !valid ? '请填写有效的 HTTP 或 HTTPS 地址' : '' },
+    { id: 'key', label: 'API Key', value: key, change: setKey, hint: '输入 API Key',
+      error: !masked && !key.trim() ? '请输入 API Key' : '' },
+    { id: 'model', label: '模型', value: model, change: setModel, hint: anthropic ? '例如 claude-sonnet-4-5' : '例如 gpt-5',
+      error: !model.trim() ? '请输入模型名称' : '' },
+  ]
   return (
-    <Sheet open onOpenChange={(o) => !o && onClose()}>
-      <SheetContent side="bottom" className="mx-auto max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <form
-          className="space-y-5 px-4 pt-5"
-          onSubmit={(e) => {
-            e.preventDefault()
-            const input: EngineApiInput = { mode, key: key.trim() || undefined, clearKey: clearKey && !key.trim(), baseUrl: baseUrl.trim(), model: model.trim() }
-            save.mutate(
-              { key: engine.key, input },
-              {
-                onSuccess: (v) => {
-                  toast.success(v.mode === 'api' ? `${engine.label} 改走模型 API` : `已保存 ${engine.label}，走订阅 CLI`)
-                  onClose()
-                },
-                onError: (err) => toast.error(err.message),
-              },
-            )
-          }}
-        >
-          <div>
-            <SheetTitle className="text-[17px] font-semibold">{engine.label} 的接入方式</SheetTitle>
-            <SheetDescription className="text-[13px]">API 模式下每次运行直接调模型 API，按 token 计费，不启动订阅 CLI；改动照常提交并推到任务分支。</SheetDescription>
-          </div>
-          <div className="space-y-1.5">
-            <p id="api-mode-label" className="text-[13px] text-muted-foreground">运行方式</p>
-            <Segmented<'cli' | 'api'> label="运行方式" value={mode} onChange={setMode} options={[{ value: 'cli', label: '订阅 CLI' }, { value: 'api', label: '模型 API' }]} />
-            {missing && <p role="alert" className="text-xs text-destructive">API 模式需要 API key：在下面填写，或在空间上设置环境变量 {a.envKey}</p>}
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="api-key" className="text-[13px] text-muted-foreground">API key</label>
-            <input id="api-key" type="password" autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder={a.hasKey && !clearKey ? '已保存，留空不改' : '粘贴 API key'} value={key} onChange={(e) => setKey(e.target.value)} aria-describedby="api-key-hint" className={field} />
-            <p id="api-key-hint" className="text-xs text-muted-foreground">
-              只保存在控制端，界面、日志和群聊里都不显示。{a.envSpaces.length > 0 && `${a.envSpaces.join('、')} 已在环境变量 ${a.envKey} 里配置，没填时用它。`}
-            </p>
-            {a.hasKey && (
-              <label className="flex min-h-11 items-center gap-2 text-[13px]">
-                <input type="checkbox" checked={clearKey} onChange={(e) => setClearKey(e.target.checked)} className="size-4" />
-                删除已保存的 key
-              </label>
-            )}
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="api-base" className="text-[13px] text-muted-foreground">API 地址（可选）</label>
-            <input id="api-base" inputMode="url" autoCapitalize="off" spellCheck={false} placeholder={a.defaultBaseUrl} value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} aria-invalid={badUrl} aria-describedby="api-base-hint" className={field} />
-            <p id="api-base-hint" className={badUrl ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>{badUrl ? '要以 http:// 或 https:// 开头' : `留空用官方地址；接口格式：${a.protocol === 'anthropic' ? 'Anthropic Messages' : 'OpenAI chat completions'}`}</p>
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="api-model" className="text-[13px] text-muted-foreground">模型（可选）</label>
-            <input id="api-model" autoCapitalize="off" spellCheck={false} placeholder={a.defaultModel} value={model} onChange={(e) => setModel(e.target.value)} aria-describedby="api-model-hint" className={field} />
-            <p id="api-model-hint" className="text-xs text-muted-foreground">留空时用 bot 配的完整模型名，没有就用 {a.defaultModel}</p>
-          </div>
-          <Button type="submit" size="touch" className="w-full" disabled={missing || badUrl || save.isPending} aria-busy={save.isPending}>
-            {save.isPending ? '保存中…' : '保存'}
-          </Button>
-        </form>
-      </SheetContent>
-    </Sheet>
+    <form noValidate className="rounded-2xl border bg-card p-4 sm:p-5" onSubmit={event => {
+      event.preventDefault()
+      if (save.isPending) return
+      setSubmitted(true)
+      const first = fields.find(f => f.error)
+      if (first) return document.getElementById('api-' + first.id)?.focus()
+      save.mutate({ protocol, baseUrl, model: model.trim(), key: key.trim() || undefined }, {
+        onSuccess: () => {
+          setUrl(baseUrl)
+          setModel(model.trim())
+          setKey('')
+          setReplace(false)
+          setSubmitted(false)
+          toast.success('API 引擎配置已保存')
+          save.reset()
+        },
+      })
+    }}>
+      <div className="flex items-center gap-3">
+        <Cable className="size-5 text-primary" aria-hidden />
+        <h3 className="flex-1 text-[15px] font-semibold">API 引擎</h3>
+        <Pill tone={apiReady(config) ? 'info' : 'neutral'}>{apiReady(config) ? '已配置' : '未配置'}</Pill>
+      </div>
+      <p className="mt-2 text-[13px] text-muted-foreground">直接调用模型接口，用量和费用单独统计。</p>
+      <fieldset disabled={save.isPending} className="mt-5 grid min-w-0 gap-4">
+        <div className="grid gap-1.5 [&>div>button]:h-11 [&>div>button]:flex-1 [&_button[aria-checked=true]]:bg-primary [&_button[aria-checked=true]]:text-primary-foreground">
+          <span className="text-[13px] font-medium">接口格式</span>
+          <Segmented label="接口格式" value={protocol} onChange={setProtocol}
+            options={[{ value: 'anthropic', label: 'Anthropic' }, { value: 'openai', label: 'OpenAI 兼容' }]} />
+        </div>
+        {fields.map(f => {
+          const secret = f.id === 'key'
+          const id = 'api-' + f.id
+          const error = submitted && f.error
+          return (
+            <div key={id} className="grid min-w-0 gap-1.5">
+              <label htmlFor={id} className="text-[13px] font-medium">{f.label}</label>
+              <div className="relative">
+                <Input id={id} className={secret && config.hasKey ? 'h-11 pr-20' : 'h-11'}
+                  type={secret ? 'password' : f.id === 'base' ? 'url' : 'text'}
+                  autoComplete={secret ? 'new-password' : 'off'} autoCapitalize="off" spellCheck={false}
+                  readOnly={secret && masked} placeholder={f.hint}
+                  value={secret && masked ? '••••••••' : f.value} onChange={e => f.change(e.target.value)}
+                  aria-invalid={!!error} aria-describedby={error ? id + '-error' : undefined} />
+                {secret && config.hasKey && <Button type="button" variant="ghost" size="touch" className="absolute inset-y-0 right-0 text-primary"
+                  onClick={() => { setKey(''); setReplace(!replace); document.getElementById(id)?.focus() }}>
+                  {replace ? '取消' : '替换'}
+                </Button>}
+              </div>
+              {error && <p id={id + '-error'} role="alert" className="flex items-center gap-1 text-xs text-destructive"><CircleAlert className="size-4" />{error}</p>}
+              {secret && !error && <p className="flex items-center gap-1 text-xs text-muted-foreground"><LockKeyhole className="size-3.5" />保存后只显示掩码，可随时替换。</p>}
+            </div>
+          )
+        })}
+        {save.isError && <p role="alert" className="text-sm text-destructive">配置未保存，请重试。</p>}
+        <Button type="submit" size="touch" aria-busy={save.isPending} className="mt-1 sm:justify-self-end sm:px-6">
+          {save.isPending ? '保存中…' : save.isError ? '重试保存' : '保存配置'}
+        </Button>
+      </fieldset>
+    </form>
   )
 }

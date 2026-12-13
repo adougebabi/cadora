@@ -58,7 +58,7 @@ export const bots: Bot[] = [
   { id: 'cc-pm', projectId: 'cc', role: 'pm', name: '小澄 PM', engine: 'DeepSeek', model: 'deepseek-chat', status: 'idle', lastSeen: min(2), costToday: 0.82, enabled: true, avatar: { seed: 7, shape: 'squircle' } },
   { id: 'cc-design-1', projectId: 'cc', role: 'design', name: '阿绘', engine: 'Claude Code', engineKey: 'claude', spaceId: 'vps-a', status: 'waiting', currentTaskId: 'T-22', lastSeen: min(18), costToday: 0, enabled: true, avatar: { seed: 31, shape: 'blob' }, activity: '等你看原型' },
   { id: 'cc-dev-1', projectId: 'cc', role: 'dev', name: '码头', engine: 'Codex', engineKey: 'codex', spaceId: 'vps-a', status: 'stuck', currentTaskId: 'T-18', lastSeen: min(40), costToday: 0, enabled: true, avatar: { seed: 12, shape: 'round' }, activity: '额度用尽，14:00 续跑' },
-  { id: 'cc-dev-2', projectId: 'cc', role: 'dev', name: '小克', engine: 'Claude Code', engineKey: 'claude', spaceId: 'mac', status: 'working', currentTaskId: 'T-19', lastSeen: min(1), costToday: 0, enabled: true, avatar: { seed: 5, shape: 'round' }, activity: '正在给换装请求加超时' },
+  { id: 'cc-dev-2', projectId: 'cc', role: 'dev', name: '小克', engine: 'Claude Code', engineKey: 'claude', spaceId: 'mac', status: 'working', currentTaskId: 'T-19', lastSeen: min(1), costToday: 0.06, enabled: true, avatar: { seed: 5, shape: 'round' }, activity: '正在给换装请求加超时' },
   { id: 'cc-verify-1', projectId: 'cc', role: 'verify', name: '验验', engine: '脚本 + Playwright', spaceId: 'mac', status: 'working', currentTaskId: 'T-20', lastSeen: min(1), costToday: 0.12, enabled: true, avatar: { seed: 44, shape: 'squircle' }, activity: '跑到第 7/9 项检查' },
   { id: 'ael-pm', projectId: 'ael', role: 'pm', name: 'PM', engine: 'DeepSeek', model: 'deepseek-chat', status: 'idle', lastSeen: hr(5), costToday: 0.05, enabled: true, avatar: { seed: 3, shape: 'squircle' } },
   { id: 'ael-dev-1', projectId: 'ael', role: 'dev', name: '开发-1', engine: 'OpenCode', engineKey: 'opencode', model: 'glm-4.6', spaceId: 'vps-a', status: 'idle', lastSeen: hr(5), costToday: 0, enabled: true, avatar: { seed: 21, shape: 'blob' } },
@@ -283,7 +283,7 @@ export const tasks: Task[] = [
     id: 'T-15', projectId: 'cc', kind: 'dev', title: '衣柜整套换装', state: 'done', botId: 'cc-dev-2',
     priority: 'low', size: 'small', queuePos: 0,
     criteria: [{ id: 'C1', text: '当换上一件单品时，应换成包含它的整套', status: 'pass' }],
-    deps: [], reworkCount: 0, updatedAt: hr(20), flags: [],
+    deps: [], reworkCount: 0, updatedAt: hr(2), flags: [], engineKey: 'api', branch: 'cadora/T-15', pushed: true, pushedAt: hr(2), commitSha: '8b3e0ad', targetBranch: 'dev',
   },
   {
     id: 'T-4', projectId: 'ael', kind: 'dev', title: 'context 输出加上规范来源', state: 'done', botId: 'ael-dev-1',
@@ -293,7 +293,39 @@ export const tasks: Task[] = [
   },
 ]
 
+export const apiStops = [
+  { id: 'T-104', title: '收藏列表支持按时间排序', spaceId: 'vps-a', failure: 'rate', raw: 'HTTP 429 · rate_limit_exceeded · Retry-After: 1800',
+    reason: 'API 引擎已限流。每分钟最多 60 次请求，剩余 0 次。服务商要求等待 30 分钟。' },
+  { id: 'T-105', title: '衣柜搜索支持同义词', spaceId: 'mac', failure: 'auth', raw: 'HTTP 401 · invalid_api_key',
+    reason: 'API 引擎鉴权失败。请在设置里替换无效的 API Key，再重试。' },
+  { id: 'T-106', title: '修复头像上传进度显示', spaceId: 'mac', failure: 'balance', raw: 'HTTP 402 · insufficient_balance · balance=0',
+    reason: 'API 引擎余额不足。服务商返回余额为 0，未提供恢复时间。充值后可解除限制并重试。' },
+  { id: 'T-107', title: '缩短图片加载等待时间', spaceId: 'mac', failure: 'network', raw: 'ETIMEDOUT · 30s',
+    reason: 'API 引擎连接超时，已停止请求。请检查网络和 Base URL 后重试。' },
+  { id: 'T-109', title: '优化相册空状态', spaceId: 'mac', failure: 'configuration', raw: '',
+    reason: 'API 引擎缺少 API Key 或模型，尚未发送请求。请先补全配置。' },
+] as const
+
+export const apiResetAt = now + 20 * 60_000
+for (const item of apiStops) {
+  const limited = item.failure === 'rate' || item.failure === 'balance'
+  tasks.push({
+    id: item.id, title: item.title, projectId: 'cc', kind: 'dev', state: 'parked', engineKey: 'api',
+    engineFailure: item.failure, parkedReason: item.reason, botId: 'cc-dev-2', botPinned: true,
+    quotaTarget: limited ? { spaceId: item.spaceId, name: 'API 引擎' } : undefined,
+    branch: 'cadora/' + item.id, targetBranch: 'dev', pushed: false, updatedAt: min(10),
+    criteria: [], deps: [], flags: [], reworkCount: 0,
+  })
+}
+
 export const runs: Run[] = [
+  ...apiStops.filter(item => item.raw).map((item): Run => ({
+    id: 'R-' + item.id.slice(2), taskId: item.id, kind: 'dev', botId: 'cc-dev-2', spaceId: item.spaceId,
+    engine: 'API 引擎', state: 'failed', startedAt: min(11), endedAt: min(10), summary: item.reason, minutes: 1,
+  })),
+  { id: 'R-100', taskId: 'T-15', kind: 'dev', botId: 'cc-dev-2', spaceId: 'mac', engine: 'API 引擎', state: 'succeeded',
+    startedAt: min(128), endedAt: min(120), summary: '模型 API 已完成换装逻辑，提交 8b3e0ad 已推送到 cadora/T-15。', minutes: 8,
+    usage: { input: 24600, output: 3200, cached: 14760, cacheWrite: 0, model: 'gpt-5', cost: 0.06, costSource: 'engine', known: true } },
   { id: 'R-193-dev', taskId: 'T-193', kind: 'dev', botId: 'cad-dev', spaceId: 'vps-a', engine: 'Codex', state: 'succeeded', startedAt: min(30), endedAt: min(14), minutes: 16,
     summary: '已调整标签顺序，补充分组展开的回归测试。', usage: { known: true, input: 906312, cached: 865280, output: 3588, cacheWrite: 0, cost: 0 } },
   { id: 'R-193-qa', taskId: 'T-193', kind: 'verify', botId: 'cad-qa', spaceId: 'vps-a', engine: 'Playwright', state: 'succeeded', startedAt: min(13), endedAt: min(9), minutes: 4, summary: '4 项检查全部通过' },
@@ -326,6 +358,7 @@ export const spaces: Space[] = [
       { name: 'Codex', state: 'limited', limitReason: '引擎报告窗口受限，账号未上报，5 小时窗口，剩余 0% / 上限 100%，详见 R-88 日志', limitReset: true, until: now + 2 * 3_600_000 },
       { name: 'Claude Code', state: 'ok' },
       { name: 'OpenCode', state: 'ok' },
+      { name: 'API 引擎', state: 'limited', limitReason: apiStops[0].reason, until: apiResetAt, limitReset: true },
     ],
     projects: ['cc', 'ael'],
     running: [{ runId: 'R-91', taskId: 'T-19', projectId: 'cc', title: '换装接口偶发超时', kind: 'dev', bot: '开发-2', startedAt: min(12), lastActivity: min(1), stalled: false }],
@@ -337,6 +370,7 @@ export const spaces: Space[] = [
     engines: [
       { name: 'Claude Code', state: 'ok' },
       { name: 'Gemini', state: 'missing' },
+      { name: 'API 引擎', state: 'limited', limitReason: apiStops[2].reason },
     ],
     projects: ['cc'],
     running: [

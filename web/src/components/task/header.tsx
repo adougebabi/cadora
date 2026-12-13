@@ -157,6 +157,7 @@ export function TaskHeading({ task, parent, summary, botName, attempt }: {
       <div className="flex items-center gap-1 whitespace-nowrap @2xl:gap-2 [&_[data-pill]]:h-6 [&_[data-pill]]:px-1.5 @2xl:[&_[data-pill]]:px-2 [&_[data-tag]]:border [&_[data-tag][data-pill=neutral]]:bg-transparent [&>[aria-label]]:flex-nowrap">
         {summary ? <ParentStatus summary={summary} /> : <TaskStateBadge state={task.state} />}
         <TaskLevels task={task} />
+        {task.engineKey === 'api' && <span className="inline-flex h-6 items-center rounded-full border px-1.5 text-xs @2xl:px-2">API 引擎</span>}
         <span className="inline-flex h-6 min-w-0 items-center gap-1 rounded-full border px-1.5 text-xs @2xl:px-2">
           <Bot className="size-3.5 shrink-0 text-primary" /><span className="truncate" title={botName}>{hasValue(botName) ? botName : '未指派'}</span>
         </span>
