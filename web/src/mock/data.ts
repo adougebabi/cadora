@@ -261,13 +261,13 @@ export const tasks: Task[] = [
 ]
 
 export const runs: Run[] = [
-  { id: 'R-90', taskId: 'T-21', kind: 'dev', botId: 'cc-dev-1', spaceId: 'vps-a', engine: 'Codex', state: 'succeeded', startedAt: hr(3), endedAt: hr(2.6), summary: '改了 3 个文件：头像组件、签到页、占位逻辑', minutes: 24 },
+  { id: 'R-90', taskId: 'T-21', kind: 'dev', botId: 'cc-dev-1', spaceId: 'vps-a', engine: 'Codex', state: 'succeeded', startedAt: hr(3), endedAt: hr(2.6), summary: '改了 3 个文件：头像组件、签到页、占位逻辑', minutes: 24, usage: { input: 1_240_000, output: 18_400, cached: 1_050_000, cacheWrite: 0, model: 'gpt-5.3-codex', cost: 0.77, costSource: 'price', known: true } },
   { id: 'R-91', taskId: 'T-21', kind: 'verify', botId: 'cc-verify-1', spaceId: 'mac', engine: '脚本 + Playwright', state: 'failed', startedAt: hr(2.5), endedAt: hr(2.4), summary: 'C3 失败：375px 下头像遮挡签到按钮', minutes: 6 },
-  { id: 'R-92', taskId: 'T-21', kind: 'dev', botId: 'cc-dev-1', spaceId: 'vps-a', engine: 'Codex', state: 'succeeded', startedAt: hr(1.5), endedAt: hr(1.2), summary: '按失败报告调整头像尺寸', minutes: 11 },
+  { id: 'R-92', taskId: 'T-21', kind: 'dev', botId: 'cc-dev-1', spaceId: 'vps-a', engine: 'Codex', state: 'succeeded', startedAt: hr(1.5), endedAt: hr(1.2), summary: '按失败报告调整头像尺寸', minutes: 11, usage: { input: 420_000, output: 6_100, cached: 380_000, cacheWrite: 0, model: 'gpt-5.3-codex', cost: 0.22, costSource: 'price', known: true } },
   { id: 'R-93', taskId: 'T-21', kind: 'verify', botId: 'cc-verify-1', spaceId: 'mac', engine: '脚本 + Playwright', state: 'succeeded', startedAt: min(20), endedAt: min(12), summary: '12 项通过，1 项基线失败', minutes: 8, cost: 0 },
   { id: 'R-95', taskId: 'T-19', kind: 'dev', botId: 'cc-dev-2', spaceId: 'mac', engine: 'Claude Code', state: 'running', startedAt: min(6), summary: '正在给换装请求加超时和缓存', minutes: 6 },
   { id: 'R-96', taskId: 'T-20', kind: 'verify', botId: 'cc-verify-1', spaceId: 'mac', engine: '脚本 + Playwright', state: 'running', startedAt: min(3), summary: '跑到第 7/9 项检查', minutes: 3 },
-  { id: 'R-88', taskId: 'T-18', kind: 'dev', botId: 'cc-dev-1', spaceId: 'vps-a', engine: 'Codex', state: 'suspended', startedAt: min(55), endedAt: min(40), summary: 'Codex 额度用尽，已保存进度', minutes: 15 },
+  { id: 'R-88', taskId: 'T-18', kind: 'dev', botId: 'cc-dev-1', spaceId: 'vps-a', engine: 'Codex', state: 'suspended', startedAt: min(55), endedAt: min(40), summary: 'Codex 额度用尽，已保存进度', minutes: 15, usage: { input: 0, output: 0, cached: 0, cacheWrite: 0, cost: 0, known: false } },
 ]
 
 export const spaces: Space[] = [

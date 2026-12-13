@@ -4,10 +4,13 @@ import { Bot as BotIcon, Check, FileText } from 'lucide-react'
 import { InlineMarkdown } from '@/components/chat/markdown'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { Pill, useTimeAgo } from '@/components/common'
+import { Tokens } from '@/components/quota'
+import { Skeleton } from '@/components/ui/skeleton'
 import { formatPushTime, getTaskPushInfo } from '@/lib/push-status'
+import { useTaskUsage } from '@/lib/queries'
 import { checkTone } from '@/lib/status'
-import type { Bot, Criterion, Task } from '@/lib/types'
-import { cn } from '@/lib/utils'
+import type { Bot, Criterion, Task, TaskUsage } from '@/lib/types'
+import { cn, formatCost } from '@/lib/utils'
 import { botLabel } from './index'
 
 // The task endpoint also returns the dispatch brief and affected paths (model.Task).
@@ -155,6 +158,7 @@ export function TaskAside({ task, bot, config, repo, environment }: {
           ['Bot 配置', config],
         ]} />
       </DetailCard>
+      <UsageCard taskId={task.id} />
       <DetailCard title="代码上下文" english="Code Context">
         <Facts rows={[
           ['仓库', repo && <span title={repo}>{repo.replace(/\/$/, '').split('/').pop()?.replace(/\.git$/, '')}</span>],
@@ -178,5 +182,48 @@ export function TaskAside({ task, bot, config, repo, environment }: {
         {!task.brief && <p className="text-muted-foreground">暂无参考附件</p>}
       </DetailCard>
     </aside>
+  )
+}
+
+/** What the task's model runs took (its sub-tasks' too, for a parent): tokens, and what they would cost at
+ * API prices, so tasks can be compared. Subscription windows are shared by every task on the account and
+ * cannot be split per task. */
+function UsageCard({ taskId }: { taskId: string }) {
+  const usage = useTaskUsage(taskId)
+  return (
+    <DetailCard title="资源消耗" english="Usage">
+      {usage.isPending ? <Skeleton className="h-16 w-full rounded-lg" />
+        : usage.isError ? <p className="text-muted-foreground">用量没读出来，稍后再看</p>
+          : <UsageFacts usage={usage.data} />}
+    </DetailCard>
+  )
+}
+
+function UsageFacts({ usage: u }: { usage: TaskUsage }) {
+  if (u.runs === 0) return <p className="text-muted-foreground">还没有调用模型的运行</p>
+  const known = u.runs - u.unknownRuns > 0
+  const cost = (
+    <span className="tabular-nums">
+      {!known ? '未知' : u.cost > 0 ? formatCost(u.cost) : '没有价格'}
+      {u.estimated && <span className="text-muted-foreground"> · 部分按价格表估算</span>}
+      {(u.unpriced ?? 0) > 0 && <span className="text-muted-foreground"> · {u.unpriced} 次没有价格</span>}
+    </span>
+  )
+  const input = known && (
+    <span className="tabular-nums"><Tokens n={u.input} /> token<span className="text-muted-foreground"> · 缓存读 <Tokens n={u.cached} /></span></span>
+  )
+  const output = known && <span className="tabular-nums"><Tokens n={u.output} /> token</span>
+  const runs = (
+    <span className="tabular-nums">
+      {u.runs} 次
+      {u.unknownRuns > 0 && <span className="text-muted-foreground"> · {u.unknownRuns} 次引擎没报用量</span>}
+      {(u.subtasks ?? 0) > 0 && <span className="text-muted-foreground"> · 含 {u.subtasks} 个子任务</span>}
+    </span>
+  )
+  return (
+    <div data-task-usage className="space-y-2">
+      <Facts rows={[['折合', cost], ['输入', input || '未知'], ['输出', output || '未知'], ['运行', runs]]} />
+      <p className="text-xs text-muted-foreground">订阅额度按 token 计、各任务共用，这里按 API 价格折算，用来比较任务之间的消耗。</p>
+    </div>
   )
 }

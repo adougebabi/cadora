@@ -328,6 +328,15 @@ func (s *Store) Runs(taskID string) ([]model.Run, error) {
 		return nil, err
 	}
 	rows.Close()
+	usage, _, err := s.runUsages([]string{taskID})
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if u, ok := usage[out[i].ID]; ok {
+			out[i].Usage = &u
+		}
+	}
 	// The patrol's findings go with the run they were found on (T-154).
 	found, err := s.TaskAnomalies(taskID)
 	if err != nil {
