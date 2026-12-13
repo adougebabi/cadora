@@ -107,6 +107,7 @@ func TestQuestionConstraintNoteAndInbox(t *testing.T) {
 		t.Fatalf("the proposal should be in the inbox: %+v", items)
 	}
 	say(t, st, a, "pm:demo", "加一个导出按钮", "")
+	say(t, st, a, "pm:demo", "按这个建", "")
 	tasks, _ := st.Tasks("demo")
 	var devTask string
 	for _, x := range tasks {
@@ -189,6 +190,10 @@ func TestModelDownStillAnswers(t *testing.T) {
 func TestUIRequestGoesThroughDesign(t *testing.T) {
 	st, a := setup(t, provider.Mock{})
 	say(t, st, a, "pm:demo", "加一个收藏夹页面，能看到收藏的消息", "")
+	if tasks, _ := st.Tasks("demo"); len(tasks) != 0 {
+		t.Fatalf("a design-first request must wait for the draft to be agreed, got %+v", tasks)
+	}
+	say(t, st, a, "pm:demo", "按这个建", "")
 	tasks, _ := st.Tasks("demo")
 	if len(tasks) != 2 {
 		t.Fatalf("expected a design task and a dev task, got %+v", tasks)
@@ -443,6 +448,7 @@ func TestPMDesignModes(t *testing.T) {
 				}
 				if atomic.AddInt32(&calls, 1) == 1 {
 					args, _ := json.Marshal(map[string]any{
+						"direct_reason": "直接建，不用给我看草案", // this test is about design modes, not drafts
 						"tasks": []map[string]any{{
 							"title":    "新增设置面板",
 							"brief":    "给项目设置加一个面板",

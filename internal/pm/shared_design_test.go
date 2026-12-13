@@ -11,6 +11,7 @@ import (
 func TestCreateTasksShareOneDesign(t *testing.T) {
 	st, _ := opsSetup(t)
 	tl := toolset(st, "demo", "")
+	tl.confirmed = true // the create_tasks internals, as run for a draft he agreed to
 	res := call(t, tl, "create_tasks", map[string]any{"tasks": []map[string]any{
 		{"title": "左侧栏与多项目分组", "brief": "侧栏外壳", "criteria": []string{"当打开首页时，应看到项目分组", "当宽度为 375 时，应不溢出"}, "design": true, "design_title": "改版：整体框架"},
 		{"title": "任务看板多列视图", "brief": "看板四列", "criteria": []string{"当打开看板时，应看到四列", "当宽度为 375 时，应不溢出"}, "design": true},
