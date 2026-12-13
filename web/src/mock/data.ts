@@ -217,6 +217,7 @@ export const tasks: Task[] = [
     id: 'T-27', projectId: 'cc', kind: 'dev', title: '补充空收件箱提示', state: 'awaiting_merge', botId: 'cc-dev-2',
     priority: 'low', size: 'small', queuePos: 11,
     summary: '空列表和无筛选结果已验收',
+    parkedReason: '与 dev 有冲突，已交回开发处理',
     criteria: [{ id: 'C1', text: '当收件箱为空时，应显示引导说明' }],
     deps: [], reworkCount: 0, branch: 'cadora/T-27', commitSha: 'b7e3d901a6c2', pushed: false, updatedAt: min(30), flags: [],
   },

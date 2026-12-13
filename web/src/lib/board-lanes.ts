@@ -93,11 +93,14 @@ export function visibleBoardLanes(visibility: BoardLaneVisibility): readonly Boa
   return BOARD_LANES.filter((lane) => !isToggleableLane(lane.key) || visibility[lane.key])
 }
 
-/** Hidden pending lanes (`design`, `merge`) with tasks show a reminder highlight on their toggle. */
+/**
+ * A collapsed `design` or `merge` lane holding failed or blocked tasks puts a red dot on its toggle, so folding
+ * a column never hides a problem (T-191 C4). `problems` counts those tasks; the done lane never reminds.
+ */
 export function hasHiddenLaneReminder(
   laneKey: ToggleableLaneKey,
   open: boolean,
-  count: number,
+  problems: number,
 ): boolean {
-  return !open && count > 0 && laneKey !== 'done'
+  return !open && problems > 0 && laneKey !== 'done'
 }

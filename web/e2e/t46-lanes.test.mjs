@@ -30,7 +30,8 @@ test('C1: lanes and groups match the original board', () => {
     [
       ['todo', ['triage', 'ready', 'parked', 'paused']],
       ['design', ['awaiting_approval']],
-      ['doing', ['designing', 'contracting', 'developing', 'verifying', 'integrating', 'investigating']],
+      ['doing', ['designing', 'contracting', 'developing', 'integrating', 'investigating']],
+      ['verify', ['verifying']],
       ['merge', ['awaiting_merge']],
       ['done', ['done']],
     ],
@@ -82,7 +83,8 @@ test('C3: locked lanes follow the system order: queue for doing/merge, latest fi
     makeTask('T-6', 'done', 0, { updatedAt: 30 }),
     makeTask('T-7', 'done', 0, { updatedAt: 20 }),
   ]
-  assert.deepEqual(laneTasks(tasks, 'doing').map((t) => t.id), ['T-2', 'T-1', 'T-3'])
+  assert.deepEqual(laneTasks(tasks, 'doing').map((t) => t.id), ['T-2', 'T-3'])
+  assert.deepEqual(laneTasks(tasks, 'verify').map((t) => t.id), ['T-1'])
   assert.deepEqual(laneTasks(tasks, 'merge').map((t) => t.id), ['T-4'])
   assert.deepEqual(laneTasks(tasks, 'done').map((t) => t.id), ['T-6', 'T-7', 'T-5'])
 })
