@@ -105,12 +105,12 @@ export interface StepSkip {
 }
 
 export interface Task {
+  engineKey?: string
+  engineFailure?: 'auth' | 'network' | 'configuration' | 'rate' | 'balance'
   canSkip?: boolean
   skipReason?: string
   stepSkips?: StepSkip[]
   quotaTarget?: QuotaTarget
-  /** "api": this task runs through its engine's model API (switched over when the CLI ran out of quota). */
-  engineMode?: 'api'
   id: string
   projectId: string
   kind: TaskKind
@@ -208,6 +208,37 @@ export interface Run {
   summary: string
   minutes: number
   cost?: number
+  /** Tokens the engine reported; absent for runs that start no model (verify, integrate). */
+  usage?: RunUsage
+}
+
+/** One run's tokens. `input` counts every input token, cache reads and writes included. `cost` is the
+ * API-price equivalent: the engine's own figure (`costSource: 'engine'`) or the built-in price table
+ * (`'price'`); without either it is 0 and `costSource` is absent. `known: false`: no tokens reported. */
+export interface RunUsage {
+  input: number
+  output: number
+  cached: number
+  cacheWrite: number
+  model?: string
+  cost: number
+  costSource?: 'engine' | 'price'
+  known: boolean
+}
+
+/** A task's model runs added up (a parent task's include its sub-tasks). Runs that reported nothing are
+ * counted in `unknownRuns`, never as zero; `unpriced` runs have tokens but no price. */
+export interface TaskUsage {
+  runs: number
+  unknownRuns: number
+  input: number
+  output: number
+  cached: number
+  cacheWrite: number
+  cost: number
+  estimated?: boolean
+  unpriced?: number
+  subtasks?: number
 }
 
 export interface Space {
@@ -232,7 +263,7 @@ export interface Space {
   }
   workBytes: number // disk used by run worktrees
   repoBytes: number // disk used by repository caches
-  engines: { name: string; state: 'ok' | 'limited' | 'missing'; until?: number; limitReason?: string; localPause?: boolean; resetActive?: boolean; resets?: { id: number; user: string; at: number; canceledBy?: string; canceledAt?: number }[]; limitReset?: boolean; utilization?: number }[]
+  engines: { name: string; state: 'ok' | 'limited' | 'missing'; until?: number; limitReason?: string; localPause?: boolean; resetActive?: boolean; resets?: { id: number; user: string; at: number; expiresAt?: number; canceledBy?: string; canceledAt?: number }[]; limitReset?: boolean; utilization?: number }[]
   projects: string[]
   /** One entry per occupied slot. */
   running?: SlotRun[]
@@ -332,34 +363,22 @@ export interface EngineChoice {
   builtin: boolean
   custom?: CustomEngine
   spaces: { id: string; name: string; state: 'ok' | 'limited' | 'missing' }[]
-  /** API mode of a built-in engine (absent: the engine has none). */
   api?: EngineApi
-  /** Spaces that can run it through the API now. */
-  apiSpaces?: { id: string; name: string; state: 'ok' | 'limited' | 'missing' }[]
 }
 
-/** How a built-in engine reaches its model API. The key itself never comes back from the server. */
 export interface EngineApi {
-  mode: 'cli' | 'api'
-  hasKey: boolean
-  baseUrl?: string
-  model?: string
-  envSpaces: string[]
-  /** A key exists (in settings or in a space's environment): API mode can be turned on. */
-  ready: boolean
-  envKey: string
-  defaultBaseUrl: string
-  defaultModel: string
   protocol: 'anthropic' | 'openai'
+  baseUrl: string
+  model: string
+  hasKey: boolean
 }
 
-export interface EngineApiInput {
-  mode?: 'cli' | 'api'
-  /** Empty keeps the saved key. */
-  key?: string
-  clearKey?: boolean
-  baseUrl?: string
-  model?: string
+export type EngineApiInput = Omit<EngineApi, 'hasKey'> & { key?: string }
+
+export const unavailable = (e: EngineChoice) => e.key === 'api' && !apiReady(e.api)
+
+export function apiReady(config?: EngineApi) {
+  return !!(config?.hasKey && config.model.trim() && config.baseUrl.trim())
 }
 
 export type CheckKey = 'read' | 'target' | 'push' | 'gh'

@@ -138,7 +138,8 @@ type EngineChoice struct {
 	Builtin bool                `json:"builtin"`
 	Custom  *engine.CustomDef   `json:"custom,omitempty"`
 	Spaces  []EngineChoiceSpace `json:"spaces"`
-	// API: the engine's API mode (built-in engines that have one). Mode "api" sends its runs to the model API.
+	// API: the engine's API mode (built-in CLI engines that have one; mode "api" sends its runs to the model
+	// API), or for the API engine its own settings (protocol, baseUrl, model, hasKey, keyMasked, ready).
 	API *EngineAPIView `json:"api,omitempty"`
 	// APISpaces: spaces that can run it through the API now (state as for Spaces).
 	APISpaces []EngineChoiceSpace `json:"apiSpaces,omitempty"`
@@ -159,8 +160,13 @@ func (s *Store) Engines() ([]EngineChoice, error) {
 		index[c.Key] = len(out)
 		out = append(out, c)
 	}
-	for _, k := range engine.BuiltinKeys {
-		add(EngineChoice{Key: k, Label: engineLabel(k), Builtin: true, API: engineAPIView(s.db, k)})
+	// The four built-in engines, on an equal footing: Claude Code, Codex, Antigravity and the API engine.
+	for _, k := range engine.ListedBuiltins {
+		c := EngineChoice{Key: k, Label: engineLabel(k), Builtin: true, API: engineAPIView(s.db, k)}
+		if k == engine.APIEngineKey {
+			c.API = apiEngineView(s.db)
+		}
+		add(c)
 	}
 	for _, d := range s.CustomEngines() {
 		d := d

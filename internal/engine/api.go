@@ -31,10 +31,13 @@ import (
 // APIConfig is how one engine reaches the model API (Settings → engines). Mode "api" sends the engine's runs
 // through the API; anything else (the default) keeps the subscription CLI.
 type APIConfig struct {
-	Mode    string `json:"mode,omitempty"`
-	Key     string `json:"key,omitempty"`
-	BaseURL string `json:"baseUrl,omitempty"`
-	Model   string `json:"model,omitempty"`
+	Mode string `json:"mode,omitempty"`
+	// Protocol is the interface format of the API engine: "anthropic" (Messages API) or "openai"
+	// (OpenAI-compatible chat completions). The CLI engines' API mode takes it from their defaults.
+	Protocol string `json:"protocol,omitempty"`
+	Key      string `json:"key,omitempty"`
+	BaseURL  string `json:"baseUrl,omitempty"`
+	Model    string `json:"model,omitempty"`
 }
 
 // APIOn reports whether the engine is set to run through the API.
@@ -74,6 +77,28 @@ func APIEnvKeys() []string {
 	return out
 }
 
+// NormalizeProtocol maps the API engine's interface format to "anthropic" or "openai" ("" when unknown).
+func NormalizeProtocol(p string) string {
+	switch strings.ToLower(strings.TrimSpace(p)) {
+	case "", "anthropic":
+		return "anthropic"
+	case "openai", "openai-compatible", "openai_compatible":
+		return "openai"
+	}
+	return ""
+}
+
+// APIEngine is the API engine as the space registers it: it needs no CLI, so every space that knows it
+// declares it (Detect). Its settings come with each run (RunSpec.Engine.API); the space runs it as
+// API{Engine: APIEngineKey, Conf: …}.
+type APIEngine struct{}
+
+func (APIEngine) Info() Info      { return Info{Key: APIEngineKey, Label: APIEngineLabel} }
+func (APIEngine) Available() bool { return true }
+func (APIEngine) Run(ctx context.Context, inv Invocation, events chan<- Event) (Result, error) {
+	return API{Engine: APIEngineKey}.Run(ctx, inv, events)
+}
+
 // API runs one engine through its model API.
 type API struct {
 	Engine string // claude, codex, antigravity
@@ -81,6 +106,9 @@ type API struct {
 }
 
 func (a API) Info() Info {
+	if a.Engine == APIEngineKey {
+		return Info{Key: APIEngineKey, Label: APIEngineLabel}
+	}
 	return Info{Key: a.Engine, Label: a.Engine + " API"}
 }
 
@@ -90,6 +118,20 @@ func (a API) Available() bool { _, _, _, key := a.resolve(""); return key != "" 
 // resolve fills in what the settings leave out. The bot's model is used only when it is a full API model
 // name: CLI aliases such as "opus" or "sonnet" mean nothing to the API.
 func (a API) resolve(botModel string) (protocol, base, model, key string) {
+	if a.Engine == APIEngineKey {
+		// The API engine has no defaults and no environment key: everything comes from its settings.
+		protocol = NormalizeProtocol(a.Conf.Protocol)
+		base = strings.TrimRight(strings.TrimSpace(a.Conf.BaseURL), "/")
+		model = strings.TrimSpace(a.Conf.Model)
+		if model == "" && fullModelName(botModel) {
+			model = botModel
+		}
+		key = strings.TrimSpace(a.Conf.Key)
+		if base == "" || model == "" {
+			key = ""
+		}
+		return
+	}
 	d := apiDefaults[a.Engine]
 	protocol, base, model, key = d.Protocol, d.BaseURL, d.Model, strings.TrimSpace(a.Conf.Key)
 	if b := strings.TrimRight(strings.TrimSpace(a.Conf.BaseURL), "/"); b != "" {
@@ -476,6 +518,9 @@ func (a API) Run(ctx context.Context, inv Invocation, events chan<- Event) (Resu
 	if protocol == "" {
 		return Result{}, fmt.Errorf("%s 没有 API 模式", a.Engine)
 	}
+	if key == "" && a.Engine == APIEngineKey {
+		return Result{OK: false, Summary: "API 引擎还没配置完整：到「设置 → 引擎 → API 引擎」填写接口格式、Base URL、API Key 和模型"}, nil
+	}
 	if key == "" {
 		return Result{OK: false, Summary: fmt.Sprintf("%s 设为 API 模式，但没有 API key：到「设置 → 引擎」填写，或在空间上设置 %s", a.Engine, apiDefaults[a.Engine].EnvKey)}, nil
 	}
@@ -501,7 +546,11 @@ func (a API) Run(ctx context.Context, inv Invocation, events chan<- Event) (Resu
 	if u, err := url.Parse(base); err == nil && u.Host != "" {
 		host = u.Host
 	}
-	send(events, Event{Kind: "log", Text: fmt.Sprintf("API 模式：%s · %s（不启动 CLI）", host, model)})
+	if a.Engine == APIEngineKey {
+		send(events, Event{Kind: "log", Text: fmt.Sprintf("API 引擎：%s · %s · %s 接口（不启动 CLI）", host, model, protocol)})
+	} else {
+		send(events, Event{Kind: "log", Text: fmt.Sprintf("API 模式：%s · %s（不启动 CLI）", host, model)})
+	}
 
 	maxTurns := inv.Limits.MaxTurns
 	if maxTurns <= 0 {

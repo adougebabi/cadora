@@ -500,11 +500,14 @@ function MessageRow({
           </div>) : compact && m.kind === 'result' && !m.actions?.length ?
           <div className="text-[15px]">
             <BotBubble><Markdown text={m.headline} trail={!m.headline.includes(m.taskId) && <TaskChip id={m.taskId} task={task} onClick={onTaskClick}/>} /></BotBubble>
-            <div className="mt-1 flex min-w-0 items-center gap-1 whitespace-nowrap text-xs text-muted-foreground">
-              {m.outcome === 'pass' && <Check className="size-3.5 text-success"/>}
-              <span className="truncate">{m.commit ? <InlineMarkdown text={`git: ${m.commit.sha ?? '未知'} · ${m.commit.count} 个文件`} /> : m.detail}</span>
-              <TimeAgo className="shrink-0" at={m.at}/>
-            </div>
+            <MetaLine icon={m.outcome === 'pass' && <Check className="size-3.5 shrink-0 text-success"/>} at={m.at}
+              text={m.commit ? `git: ${m.commit.sha ?? '未知'} · ${m.commit.count} 个文件` : m.detail} />
+          </div> : compact && group && m.kind === 'result' ?
+          <GeneralResult m={m} task={task} onTaskClick={onTaskClick} flat />
+          : compact && group && m.kind === 'decision' && m.resolved && m.chosen ?
+          <div className="text-[15px]">
+            <BotBubble><Markdown text={m.question} trail={m.taskId && !m.question.includes(m.taskId) && <TaskChip id={m.taskId} task={task} onClick={onTaskClick}/>} /></BotBubble>
+            <MetaLine icon={<Check className="size-3.5 shrink-0 text-success"/>} text={`${t('chat.chosen')}：${m.options.find(o => o.id === m.chosen)?.label || m.chosen}`} at={m.at} />
           </div> : <>
         {m.kind === 'text' && <TextBubble compact={compact} m={m} task={task} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />}
         {m.kind === 'dispatch_batch' && <DispatchBatch items={m.items} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />}
@@ -584,12 +587,28 @@ function NoVisionActions({ m, onRetry }: { m: TextMessage; onRetry?: RetryFn }) 
   )
 }
 
+/**
+ * Mobile group chat (T-208): whatever a message carries beyond its one sentence stays on a single gray line under it;
+ * long text is cut off here and stays readable in full on the task page and in the tooltip.
+ */
+function MetaLine({ text, at, icon }: { text?: string; at: number; icon?: ReactNode }) {
+  const line = text?.replace(/\s*\n\s*/g, ' · ').trim()
+  return (
+    <div title={line && line.length > 36 ? text : undefined} className="mt-1 flex min-w-0 max-w-full items-center gap-1 whitespace-nowrap text-xs text-muted-foreground">
+      {icon}
+      {line && <><span className="min-w-0 truncate"><InlineMarkdown text={line} /></span>·</>}
+      <TimeAgo at={at} className="shrink-0" />
+    </div>
+  )
+}
+
 function BotBubble({ children }: { children: ReactNode }) {
   return <div className="w-fit max-w-full rounded-2xl rounded-es-md bg-muted px-3.5 py-2 text-[15px] [overflow-wrap:anywhere] [&_[data-inline-ref]]:bg-card">{children}</div>
 }
 
 function MessageBody({ message, children, compact }: { message: TextMessage; children: ReactNode; compact?: boolean }) {
   if (compact && message.author === 'user') return <>{children}{message.detail && <p className="truncate text-xs opacity-80" title={message.detail}>{message.detail}</p>}</>
+  if (compact && message.conversationId?.startsWith('group:')) return <><BotBubble>{children}</BotBubble><MetaLine text={message.detail} at={message.at} /></>
   if (compact) {
     const detail = message.detail
     const meta = <div className="mt-1 flex min-w-0 items-center gap-1 whitespace-nowrap text-xs text-muted-foreground">
@@ -617,6 +636,10 @@ function TextBubble({ m, task, lookup, onTaskClick, compact }: MessageLinks & { 
         focusComposer()
       }}><Wrench />调整 Prompt</Button>
       <Button variant="outline" render={<Link to="/p/$pid/settings" params={{ pid }} />}><Settings />环境配置</Button>
+    </div>
+    if (compact && m.conversationId.startsWith('group:')) return <div className="text-[15px]">
+      <BotBubble><Markdown text={m.text} trail={!m.text.includes(m.taskId) && <TaskChip id={m.taskId} task={task} onClick={onTaskClick}/>} /></BotBubble>
+      <MetaLine text={`第 ${m.retry.attempt} 次重试 · ${m.retry.failure}`} at={m.at} />
     </div>
     if (compact) return <div className="text-[15px]">
       <BotBubble><Markdown text={m.text} trail={!m.text.includes(m.taskId) && <TaskChip id={m.taskId} task={task} onClick={onTaskClick}/>} /></BotBubble>
@@ -779,7 +802,7 @@ function ResultCard({ m, task, onTaskClick }: { m: ResultCardMessage; task?: Tas
   return <GeneralResult m={m} onTaskClick={onTaskClick} />
 }
 
-function GeneralResult({ m, onTaskClick }: { m: ResultCardMessage; onTaskClick?: (id: string) => void }) {
+function GeneralResult({ m, task, onTaskClick, flat }: { m: ResultCardMessage; task?: Task; onTaskClick?: (id: string) => void; flat?: boolean }) {
   const { t } = useTranslation()
   const act = useTaskAction()
   const [done, setDone] = useState<string | null>(null)
@@ -798,6 +821,26 @@ function GeneralResult({ m, onTaskClick }: { m: ResultCardMessage; onTaskClick?:
   // Heavy last: the primary action sits against the right edge (A-01).
   const actions = [...(m.actions ?? [])].sort((x, y) => Number(!!x.primary) - Number(!!y.primary))
   const evidence = m.evidence ?? []
+  if (flat) {
+    const state = m.phase !== 'result' ? (m.phase === 'ack' ? t('chat.phaseAck') : t('chat.phaseProgress'))
+      : m.outcome === 'pass' ? t('chat.outcomePass') : m.outcome === 'fail' ? t('chat.outcomeFail') : ''
+    return (
+      <div className="text-[15px]" aria-busy={act.isPending || undefined}>
+        <BotBubble><Markdown text={m.headline} trail={!m.headline.includes(m.taskId) && <TaskChip id={m.taskId} task={task} onClick={onTaskClick}/>} /></BotBubble>
+        <MetaLine at={m.at} text={done ? t('chat.handled') : [state, m.detail].filter(Boolean).join(' · ')}
+          icon={(done || m.outcome === 'pass') ? <Check className="size-3.5 shrink-0 text-success"/> : m.outcome === 'fail' ? <AlertCircle className="size-3.5 shrink-0 text-destructive"/> : undefined} />
+        {actions.length > 0 && !done && (
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {actions.map((a) => (
+              <Button key={a.id} type="button" variant={a.primary ? 'default' : 'outline'} size="touch" disabled={act.isPending} onClick={() => run(a.id)}>
+                {a.label}
+              </Button>
+            ))}
+          </div>
+        )}
+      </div>
+    )
+  }
   return (
     <ChatCard busy={act.isPending}>
       <ChatCardText>

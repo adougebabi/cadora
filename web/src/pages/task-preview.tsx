@@ -15,6 +15,7 @@ export async function renderTask(task: Task) {
     client.fetchQuery({ queryKey: ['project', projectId], queryFn: () => api.project(projectId) }),
     client.fetchQuery({ queryKey: ['tasks', projectId], queryFn: () => api.tasks(projectId) }),
     client.fetchQuery({ queryKey: ['bots', projectId], queryFn: () => api.bots(projectId) }),
+    client.fetchQuery({ queryKey: ['taskUsage', id], queryFn: () => api.taskUsage(id) }),
     client.fetchQuery({ queryKey: ['runs', id], queryFn: () => api.runs(id) }),
     client.fetchQuery({ queryKey: ['spaces'], queryFn: api.spaces }),
     client.fetchQuery({ queryKey: ['verification', id], queryFn: () => api.verification(id) }),
