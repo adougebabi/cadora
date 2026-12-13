@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -407,6 +408,14 @@ func (s *Store) Hello(spaceID, version string, det Detected, running []string) (
 		if _, err := tx.Exec("UPDATE spaces SET state='online', last_seen=?, version=?, detected=?, cpu=?, memory=? WHERE id=?",
 			now, version, encodeJSON(det), describeCPU(det), describeMem(det), spaceID); err != nil {
 			return err
+		}
+		if running != nil {
+			// What the space says it runs right now; the patrol compares it with the slots on record (T-154).
+			// An older space that does not send the list leaves no report, so nothing is guessed.
+			if _, err := tx.Exec(`INSERT INTO space_reports(space_id,running,at) VALUES(?,?,?)
+				ON CONFLICT(space_id) DO UPDATE SET running=excluded.running, at=excluded.at`, spaceID, encodeJSON(running), now); err != nil {
+				return err
+			}
 		}
 		for _, id := range running {
 			var state, sp string
@@ -1361,6 +1370,15 @@ func (s *Store) RunEvents(spaceID, runID string, evs []RunEvent) (bool, error) {
 		var botID string
 		tx.QueryRow("SELECT bot_id FROM runs WHERE id=?", runID).Scan(&botID)
 		for _, e := range evs {
+			if e.Kind == "log" || e.Kind == "activity" {
+				// Real progress, unlike the heartbeat every batch carries: the patrol's "no progress" clock.
+				if _, err := tx.Exec(`INSERT INTO run_progress(run_id,at) VALUES(?,?) ON CONFLICT(run_id) DO UPDATE SET at=excluded.at`, runID, now); err != nil {
+					return err
+				}
+				break
+			}
+		}
+		for _, e := range evs {
 			switch e.Kind {
 			case "log":
 				lines = append(lines, e.Text)
@@ -1851,6 +1869,13 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 	if err == nil && after != nil {
 		after()
 	}
+	if err == nil {
+		// A run ending is the moment a failure, one retry too many or a queue left idle appears: check
+		// at once instead of waiting for the next pass (T-154). The check never decides the run's result.
+		if _, perr := s.SelfCheck(); perr != nil {
+			log.Printf("patrol self-check after %s: %v", runID, perr)
+		}
+	}
 	return err
 }
 
@@ -2057,8 +2082,9 @@ func shortSHA(sha string) string {
 // Sweep is the control plane's clock tick: spaces that went quiet go offline, silent runs are lost and
 // requeued (up to MaxAttempts), engine accounts whose reset time passed become usable, and runs suspended
 // on quota go back to the queue. Every state therefore has an automatic way out (design §3.3).
-func (s *Store) Sweep() error {
-	err := s.write([]string{TopicSpaces, TopicTasks, TopicMessages, TopicBots, TopicInbox}, func(tx *sql.Tx) error {
+func (s *Store) Sweep() (err error) {
+	defer func() { s.diag.noteSweep(s.now(), err) }()
+	err = s.write([]string{TopicSpaces, TopicTasks, TopicMessages, TopicBots, TopicInbox}, func(tx *sql.Tx) error {
 		now := s.now()
 		if _, err := tx.Exec("UPDATE spaces SET state='offline' WHERE state='online' AND last_seen < ?", now-SpaceOfflineAfter.Milliseconds()); err != nil {
 			return err
@@ -2176,7 +2202,12 @@ func (s *Store) Sweep() error {
 	if err != nil {
 		return err
 	}
-	return s.ReportQueueProgress()
+	if err := s.ReportQueueProgress(); err != nil {
+		return err
+	}
+	// The PM patrol: every PatrolEvery, and at once when a watched condition shows up (T-154).
+	_, err = s.PatrolTick()
+	return err
 }
 
 // RunSpecOf returns the spec a run was started with (for the run detail view).
