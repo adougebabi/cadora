@@ -265,6 +265,15 @@ func (s *Store) write(topics []string, fn func(tx *sql.Tx) error) error {
 	if err := fn(tx); err != nil {
 		return err
 	}
+	if contains(topics, TopicTasks) || contains(topics, TopicBots) {
+		posted, err := checkDependencyChanges(tx, s.now())
+		if err != nil {
+			return err
+		}
+		if posted && !contains(topics, TopicMessages) {
+			topics = append(topics, TopicMessages)
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}

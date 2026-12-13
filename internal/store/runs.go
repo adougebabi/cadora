@@ -1131,23 +1131,36 @@ func touched(areas, changed string) []string {
 	return append(a, c...)
 }
 
-// situation gathers what the scheduler needs to know about a project.
-func situation(tx *sql.Tx, projectID string, st model.ProjectSettings, now int64) (*flow.Situation, error) {
-	sit := &flow.Situation{DoneTasks: map[string]bool{}, RunningAreas: map[string][]string{}, HumanWipCap: st.HumanWipCap}
-	if err := tx.QueryRow("SELECT hotfix_until>? FROM projects WHERE id=?", now, projectID).Scan(&sit.Integrating); err != nil {
-		return nil, err
-	}
+func doneTasks(tx *sql.Tx) (map[string]bool, error) {
+	done := map[string]bool{}
 	rows, err := tx.Query("SELECT id FROM tasks WHERE state='done'")
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		var id string
-		rows.Scan(&id)
-		sit.DoneTasks[id] = true
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		done[id] = true
 	}
 	rows.Close()
-	rows, err = tx.Query("SELECT r.kind, t.id, t.state, t.areas, t.changed_files FROM runs r JOIN tasks t ON t.id=r.task_id WHERE r.state='running' AND r.cancel=0 AND t.project_id=?", projectID)
+	return done, rows.Err()
+}
+
+// situation gathers what the scheduler needs to know about a project.
+func situation(tx *sql.Tx, projectID string, st model.ProjectSettings, now int64) (*flow.Situation, error) {
+	sit := &flow.Situation{RunningAreas: map[string][]string{}, HumanWipCap: st.HumanWipCap}
+	if err := tx.QueryRow("SELECT hotfix_until>? FROM projects WHERE id=?", now, projectID).Scan(&sit.Integrating); err != nil {
+		return nil, err
+	}
+	var err error
+	sit.DoneTasks, err = doneTasks(tx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query("SELECT r.kind, t.id, t.state, t.areas, t.changed_files FROM runs r JOIN tasks t ON t.id=r.task_id WHERE r.state='running' AND r.cancel=0 AND t.project_id=?", projectID)
 	if err != nil {
 		return nil, err
 	}
