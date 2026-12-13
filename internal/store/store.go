@@ -149,10 +149,11 @@ var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, sche
 
 // Store is the control plane's database. Writes are serialised; every successful write calls OnChange.
 type Store struct {
-	db   *sql.DB
-	path string // database file; "" for in-memory databases
-	mu   sync.Mutex
-	gen  atomic.Uint64 // bumped after every committed write (see Generation)
+	db           *sql.DB
+	path         string // database file; "" for in-memory databases
+	queueChanged chan struct{}
+	mu           sync.Mutex
+	gen          atomic.Uint64 // bumped after every committed write (see Generation)
 	// nextHealth keeps each space's recent /space/v1/next outcomes (see RecordNext).
 	nextHealth nextBook
 	Now        func() time.Time
@@ -197,7 +198,7 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("database schema probe failed: cannot open database: %w", err)
 	}
 	db.SetMaxOpenConns(1)
-	s := &Store{db: db, Now: time.Now, OnChange: func(...string) {}}
+	s := &Store{db: db, queueChanged: make(chan struct{}, 1), Now: time.Now, OnChange: func(...string) {}}
 	if path != ":memory:" {
 		s.path = path
 	}
@@ -250,6 +251,24 @@ func (s *Store) migrate() error {
 			}
 		}
 		migration := migrations[v]
+		// A replay from an older user_version can encounter already installed
+		// v38/v39 objects. Skip only complete sets, never a partial install.
+		if v+1 == 38 || v+1 == 39 {
+			var installed bool
+			probe := `SELECT count(*)=8 AND EXISTS(SELECT 1 FROM pragma_table_info('decisions') WHERE name='report_key')
+				FROM sqlite_schema WHERE name IN ('active_pm_report','dependency_watch','dependency_project',
+					'dependency_queue','dependency_run','dependency_task','dependency_bot_added','dependency_bot')`
+			if v+1 == 39 {
+				probe = `SELECT count(*)=3 FROM sqlite_schema WHERE name IN ('step_skips','step_skips_task','step_skips_run')`
+			}
+			if err := tx.QueryRow(probe).Scan(&installed); err != nil {
+				tx.Rollback()
+				return err
+			}
+			if installed {
+				migration = ""
+			}
+		}
 		if v+1 == 40 {
 			// SQLite has no ADD COLUMN IF NOT EXISTS; skip v40 when tasks.engine_mode is already there.
 			var exists bool
