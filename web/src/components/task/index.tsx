@@ -453,12 +453,17 @@ function SubtaskFold({ parent, subtasks, bots = [] }: { parent: Task; subtasks: 
                   <Link
                     to="/p/$pid/task/$tid"
                     params={{ pid: sub.projectId, tid: sub.id }}
-                    title={sub.title}
                     className="board-btn flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-1.5 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
                   >
-                    <span className={cn('min-w-0 flex-1 truncate text-[13px]', sub.state === 'done' || sub.state === 'canceled' ? 'text-muted-foreground' : 'text-foreground')}>
-                      <span className="block truncate">{sub.title}</span>
-                      {reason && <span className={cn('block whitespace-normal text-xs tabular-nums [overflow-wrap:anywhere]', blocked ? 'font-medium text-warning' : 'text-muted-foreground')}>{reason}</span>}
+                    <span className="flex min-w-0 flex-1 items-center gap-1">
+                      <span className={cn('min-w-0 truncate text-[13px]', sub.state === 'done' || sub.state === 'canceled' ? 'text-muted-foreground' : 'text-foreground')}>
+                        {sub.title}
+                      </span>
+                      {reason && (
+                        <span className={cn('min-w-[min(40%,2.25em)] shrink-[999] truncate text-xs tabular-nums', blocked ? 'font-medium text-warning' : 'text-muted-foreground')}>
+                          {reason}
+                        </span>
+                      )}
                     </span>
                     <TaskStateBadge state={sub.state} className="shrink-0" />
                   </Link>
