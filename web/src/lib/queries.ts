@@ -16,7 +16,7 @@ import {
 } from './sidebar-cache'
 import { actionLines, assignmentLine, withActionEcho } from '@/store/action-echo'
 import { EMPTY_OUTBOX, mergeMessages, retryOptimistic, sendOptimistic, useOutbox } from '@/store/outbox'
-import type { Bot, ChatImage, Conversation, CustomEngine, EngineApiInput, EngineChoice, Me, Message, NewProject, Project, ProjectSettings, ProviderInput, QuotaWindowKey, Role, StepSkip, Task } from './types'
+import type { Bot, ChatImage, Conversation, CustomEngine, Me, Message, NewProject, Project, ProjectSettings, ProviderInput, QuotaWindowKey, Role, StepSkip, Task } from './types'
 import { useLive } from './live'
 import { noteReason } from './request'
 
@@ -293,20 +293,6 @@ export function useDeleteEngine() {
   const done = useInvalidateAll()
   return useMutation({ mutationFn: (key: string) => api.deleteEngine(key), onSuccess: done })
 }
-export function useSaveEngineApi() {
-  const done = useInvalidateAll()
-  const qc = useQueryClient()
-  return useMutation({
-    gcTime: 0,
-    mutationFn: (input: EngineApiInput) => api.saveEngineApi('api', input),
-    onSuccess: ({ protocol, baseUrl, model, hasKey }) => {
-      // Apply the safe response immediately, even if the background refresh fails.
-      qc.setQueryData<EngineChoice[]>(['engines'], list => list?.map(engine =>
-        engine.key === 'api' ? { ...engine, api: { protocol, baseUrl, model, hasKey } } : engine))
-      void done()
-    },
-  })
-}
 export function useResetQuota() {
   const done = useInvalidateAll()
   return useMutation({
@@ -369,7 +355,7 @@ export function useCreateInvite() {
 
 export function useCreateTask(projectId: string) {
   const done = useInvalidateAll()
-  return useMutation({ mutationFn: (v: { title: string; brief: string; bot: string }) => api.createTask(projectId, v), onSuccess: done })
+  return useMutation({ mutationFn: (v: { title: string; brief: string; bot: string; instanceId?: string }) => api.createTask(projectId, v), onSuccess: done })
 }
 
 export function useCancelRun() {
@@ -614,10 +600,10 @@ export function useTaskAction(projectId?: string) {
 export function useReassignTask(projectId: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ taskId, botId }: { taskId: string; botId: string }) =>
+    mutationFn: ({ taskId, botId, instanceId }: { taskId: string; botId: string; instanceId?: string }) =>
       withActionEcho(qc, {
         projectId, taskId, line: assignmentLine(botId), to: botId === 'auto' ? undefined : botId,
-      }, () => api.reassignTask(taskId, botId)),
+      }, () => api.reassignTask(taskId, botId, instanceId)),
     onSuccess: useInvalidateAll(),
   })
 }

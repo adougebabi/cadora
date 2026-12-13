@@ -92,6 +92,7 @@ export interface Criterion {
 }
 
 interface QuotaTarget {
+  instanceId?: string
   spaceId: string
   name: string
 }
@@ -105,6 +106,8 @@ export interface StepSkip {
 }
 
 export interface Task {
+  instanceId?: string
+  instanceName?: string
   engineKey?: string
   engineFailure?: 'auth' | 'network' | 'configuration' | 'rate' | 'balance'
   canSkip?: boolean
@@ -263,7 +266,7 @@ export interface Space {
   }
   workBytes: number // disk used by run worktrees
   repoBytes: number // disk used by repository caches
-  engines: { name: string; state: 'ok' | 'limited' | 'missing'; until?: number; limitReason?: string; localPause?: boolean; resetActive?: boolean; resets?: { id: number; user: string; at: number; expiresAt?: number; canceledBy?: string; canceledAt?: number }[]; limitReset?: boolean; utilization?: number }[]
+  engines: { instanceId?: string; name: string; state: 'ok' | 'limited' | 'missing'; until?: number; limitReason?: string; localPause?: boolean; resetActive?: boolean; resets?: { id: number; user: string; at: number; expiresAt?: number; canceledBy?: string; canceledAt?: number }[]; limitReset?: boolean; utilization?: number }[]
   projects: string[]
   /** One entry per occupied slot. */
   running?: SlotRun[]
@@ -363,7 +366,16 @@ export interface EngineChoice {
   builtin: boolean
   custom?: CustomEngine
   spaces: { id: string; name: string; state: 'ok' | 'limited' | 'missing' }[]
+  instance?: ApiInstance
   api?: EngineApi
+}
+
+export interface ApiInstance extends EngineApi {
+  id: string
+  name: string
+  concurrency: number
+  enabled: boolean
+  quotaSpace?: string
 }
 
 export interface EngineApi {
@@ -375,7 +387,11 @@ export interface EngineApi {
 
 export type EngineApiInput = Omit<EngineApi, 'hasKey'> & { key?: string }
 
-export const unavailable = (e: EngineChoice) => e.key === 'api' && !apiReady(e.api)
+export const unavailable = (e: EngineChoice) => e.instance ? !e.instance.enabled || e.spaces.some(s => s.state === 'limited') : e.key === 'api' && !apiReady(e.api)
+
+export function instanceStatus(e: EngineChoice) {
+  return !e.instance?.enabled ? '已停用' : unavailable(e) ? '额度受限' : '可用'
+}
 
 export function apiReady(config?: EngineApi) {
   return !!(config?.hasKey && config.model.trim() && config.baseUrl.trim())

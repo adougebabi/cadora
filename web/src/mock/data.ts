@@ -283,7 +283,7 @@ export const tasks: Task[] = [
     id: 'T-15', projectId: 'cc', kind: 'dev', title: '衣柜整套换装', state: 'done', botId: 'cc-dev-2',
     priority: 'low', size: 'small', queuePos: 0,
     criteria: [{ id: 'C1', text: '当换上一件单品时，应换成包含它的整套', status: 'pass' }],
-    deps: [], reworkCount: 0, updatedAt: hr(2), flags: [], engineKey: 'api', branch: 'cadora/T-15', pushed: true, pushedAt: hr(2), commitSha: '8b3e0ad', targetBranch: 'dev',
+    deps: [], reworkCount: 0, updatedAt: hr(2), flags: [], engineKey: 'api', instanceId: 'api-main', instanceName: 'OpenAI 主力', branch: 'cadora/T-15', pushed: true, pushedAt: hr(2), commitSha: '8b3e0ad', targetBranch: 'dev',
   },
   {
     id: 'T-4', projectId: 'ael', kind: 'dev', title: 'context 输出加上规范来源', state: 'done', botId: 'ael-dev-1',
@@ -306,13 +306,15 @@ export const apiStops = [
     reason: 'API 引擎缺少 API Key 或模型，尚未发送请求。请先补全配置。' },
 ] as const
 
+const apiRunName = (failure: string) => failure === 'rate' ? 'DeepSeek 编程' : failure === 'balance' ? '智谱开发' : 'OpenAI 主力'
 export const apiResetAt = now + 20 * 60_000
 for (const item of apiStops) {
   const limited = item.failure === 'rate' || item.failure === 'balance'
   tasks.push({
     id: item.id, title: item.title, projectId: 'cc', kind: 'dev', state: 'parked', engineKey: 'api',
-    engineFailure: item.failure, parkedReason: item.reason, botId: 'cc-dev-2', botPinned: true,
-    quotaTarget: limited ? { spaceId: item.spaceId, name: 'API 引擎' } : undefined,
+    instanceId: item.failure === 'rate' ? 'api-code' : item.failure === 'balance' ? 'api-glm' : 'api-main',
+    instanceName: apiRunName(item.failure), engineFailure: item.failure, parkedReason: item.reason, botId: 'cc-dev-2', botPinned: true,
+    quotaTarget: limited ? { instanceId: item.failure === 'rate' ? 'api-code' : 'api-glm', spaceId: item.spaceId, name: 'API 引擎' } : undefined,
     branch: 'cadora/' + item.id, targetBranch: 'dev', pushed: false, updatedAt: min(10),
     criteria: [], deps: [], flags: [], reworkCount: 0,
   })
@@ -321,16 +323,9 @@ for (const item of apiStops) {
 export const runs: Run[] = [
   ...apiStops.filter(item => item.raw).map((item): Run => ({
     id: 'R-' + item.id.slice(2), taskId: item.id, kind: 'dev', botId: 'cc-dev-2', spaceId: item.spaceId,
-    engine: 'API 引擎', state: 'failed', startedAt: min(11), endedAt: min(10), summary: item.reason, minutes: 1,
+    engine: apiRunName(item.failure), state: 'failed', startedAt: min(11), endedAt: min(10), summary: item.reason, minutes: 1,
   })),
-  { id: 'R-100', taskId: 'T-15', kind: 'dev', botId: 'cc-dev-2', spaceId: 'mac', engine: 'API 引擎', state: 'succeeded',
-    startedAt: min(128), endedAt: min(120), summary: '模型 API 已完成换装逻辑，提交 8b3e0ad 已推送到 cadora/T-15。', minutes: 8,
-    usage: { input: 24600, output: 3200, cached: 14760, cacheWrite: 0, model: 'gpt-5', cost: 0.06, costSource: 'engine', known: true } },
-  ...apiStops.filter(item => item.raw).map((item): Run => ({
-    id: 'R-' + item.id.slice(2), taskId: item.id, kind: 'dev', botId: 'cc-dev-2', spaceId: item.spaceId,
-    engine: 'API 引擎', state: 'failed', startedAt: min(11), endedAt: min(10), summary: item.reason, minutes: 1,
-  })),
-  { id: 'R-100', taskId: 'T-15', kind: 'dev', botId: 'cc-dev-2', spaceId: 'mac', engine: 'API 引擎', state: 'succeeded',
+  { id: 'R-100', taskId: 'T-15', kind: 'dev', botId: 'cc-dev-2', spaceId: 'mac', engine: 'OpenAI 主力', state: 'succeeded',
     startedAt: min(128), endedAt: min(120), summary: '模型 API 已完成换装逻辑，提交 8b3e0ad 已推送到 cadora/T-15。', minutes: 8,
     usage: { input: 24600, output: 3200, cached: 14760, cacheWrite: 0, model: 'gpt-5', cost: 0.06, costSource: 'engine', known: true } },
   { id: 'R-193-dev', taskId: 'T-193', kind: 'dev', botId: 'cad-dev', spaceId: 'vps-a', engine: 'Codex', state: 'succeeded', startedAt: min(30), endedAt: min(14), minutes: 16,
@@ -365,7 +360,7 @@ export const spaces: Space[] = [
       { name: 'Codex', state: 'limited', limitReason: '引擎报告窗口受限，账号未上报，5 小时窗口，剩余 0% / 上限 100%，详见 R-88 日志', limitReset: true, until: now + 2 * 3_600_000 },
       { name: 'Claude Code', state: 'ok' },
       { name: 'OpenCode', state: 'ok' },
-      { name: 'API 引擎', state: 'limited', limitReason: apiStops[0].reason, until: apiResetAt, limitReset: true },
+      { instanceId: 'api-code', name: 'API 引擎', state: 'limited', limitReason: apiStops[0].reason, until: apiResetAt, limitReset: true },
     ],
     projects: ['cc', 'ael'],
     running: [{ runId: 'R-91', taskId: 'T-19', projectId: 'cc', title: '换装接口偶发超时', kind: 'dev', bot: '开发-2', startedAt: min(12), lastActivity: min(1), stalled: false }],
@@ -377,7 +372,7 @@ export const spaces: Space[] = [
     engines: [
       { name: 'Claude Code', state: 'ok' },
       { name: 'Gemini', state: 'missing' },
-      { name: 'API 引擎', state: 'limited', limitReason: apiStops[2].reason },
+      { instanceId: 'api-glm', name: 'API 引擎', state: 'limited', limitReason: apiStops[2].reason },
     ],
     projects: ['cc'],
     running: [

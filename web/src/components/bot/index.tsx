@@ -12,6 +12,7 @@ import { MemberAvatar, type AvatarShape } from './avatar'
 import { botStatusTone } from '@/lib/status'
 import { useAllBots, useEngines, useSpaces, useTasks, useUpdateBot } from '@/lib/queries'
 import { unavailable } from '@/lib/types'
+import { instanceStatus } from '@/lib/types'
 import { EngineSelect } from './add-bot'
 import { cn } from '@/lib/utils'
 import { useUi } from '@/store/ui'
@@ -85,7 +86,7 @@ function EngineChoice({ bot }: { bot: Bot }) {
           >
             <option value="">{t('bot.none')}</option>
             {list.filter((e) => e.key !== bot.engineKey).map((e) => (
-              <option key={e.key} value={e.key} disabled={unavailable(e)}>{e.label}{unavailable(e) && "（未配置）"}</option>
+              <option key={e.key} value={e.key} disabled={unavailable(e)}>{e.label}{unavailable(e) && '（' + (e.instance ? instanceStatus(e) : '未配置') + '）'}</option>
             ))}
           </select>
         </div>

@@ -8,11 +8,11 @@ import type { Space, Task } from '@/lib/types'
 
 const restored = '已取消额度限制'
 
-export function ResetButton({ spaceId, name, cancelId }: { spaceId: string; name: string; cancelId?: number }) {
+export function ResetButton({ spaceId, name, cancelId, instanceId }: { instanceId?: string; spaceId: string; name: string; cancelId?: number }) {
   const action = useResetQuota()
   const submit = async () => {
     try {
-      await action.mutateAsync({ id: spaceId, engine: name, cancelId })
+      await action.mutateAsync({ id: spaceId, engine: instanceId ?? name, cancelId })
       toast.success(cancelId ? name === 'API 引擎' ? '已撤销解除' : '已记录取消，额度状态不变' : restored)
     } catch (err) {
       toast.error((err instanceof Error ? err.message : '未能提交记录') + '，请刷新后重试')
@@ -20,12 +20,12 @@ export function ResetButton({ spaceId, name, cancelId }: { spaceId: string; name
   }
   return (
     <Button type="button" variant={cancelId ? 'outline' : 'default'} size="touch" disabled={action.isPending} onClick={submit}>
-      {action.isPending ? '提交中…' : cancelId ? '取消这次解除' : name === 'API 引擎' ? '临时解除限制' : '解除额度限制'}
+      {action.isPending ? '提交中…' : cancelId ? '取消这次解除' : '解除额度限制'}
     </Button>
   )
 }
 
-export function EngineLimit({ engine, spaceId, spaceName }: { spaceId: string; spaceName?: string; engine: Space['engines'][number] }) {
+export function EngineLimit({ engine, spaceId, spaceName, instanceName, compact }: { compact?: boolean; instanceName?: string; spaceId: string; spaceName?: string; engine: Space['engines'][number] }) {
   const { name, limitReason, limitReset, until = 0 } = engine
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
@@ -46,7 +46,7 @@ export function EngineLimit({ engine, spaceId, spaceName }: { spaceId: string; s
         <span className="sr-only">{limited ? '引擎暂停' : '额度限制解除记录'}</span>
       </dt>
       <dd className="min-w-0 flex-1 space-y-2 tabular-nums [overflow-wrap:anywhere]">
-        <p className="font-medium">{spaceName && spaceName + ' · '}{name} · {limited ? '额度受限' : engine.resetActive ? restored : '额度限制记录'}</p>
+        {(!compact || !limited) && <p className="font-medium">{spaceName && spaceName + ' · '}{instanceName ?? name} · {limited ? '额度受限' : engine.resetActive ? restored : '额度限制记录'}</p>}
         {limited && <p>{limitReason || '暂停原因未记录'}</p>}
         {limited && time && <p>{name === 'API 引擎' ? `可在 ${time} 后手动重试` : limitReset ? `预计 ${time} 重置后重试` : `${time} 后重试`}</p>}
         {limited && !time && name !== 'API 引擎' && <p>等待重新检测</p>}
@@ -60,11 +60,11 @@ export function EngineLimit({ engine, spaceId, spaceName }: { spaceId: string; s
           ))}
         </div>}
         {limited && name === 'API 引擎' && <p className="text-xs text-muted-foreground">最多解除 15 分钟，仅跳过本地拦截。服务商仍可能拒绝请求。</p>}
-        {limited && !engine.localPause && <div className="flex justify-end"><ResetButton spaceId={spaceId} name={name} /></div>}
+        {limited && !engine.localPause && <div className="flex justify-end"><ResetButton spaceId={spaceId} name={name} instanceId={engine.instanceId} /></div>}
         {engine.resetActive && recent && !recent.canceledBy && (
           <div className="flex flex-wrap items-center justify-end gap-2">
             <span className="text-xs text-muted-foreground">{recent.expiresAt ? '撤销后立即恢复拦截' : '仅记录取消操作，额度状态不变'}</span>
-            <ResetButton spaceId={spaceId} name={name} cancelId={recent.id} />
+            <ResetButton spaceId={spaceId} name={name} instanceId={engine.instanceId} cancelId={recent.id} />
           </div>
         )}
       </dd>
