@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, ChevronRight, Loader2 } from 'lucide-react'
 import { taskStateMeta, toneDot } from '@/lib/status'
@@ -113,14 +113,14 @@ export function StreamCaret() {
  * A task id inside message text (ui-spec C-22): a small chip with a status dot; tap opens the task, hover or focus
  * shows its state and the bot working on it (C-09 Tooltip, text only).
  */
-export function TaskChip({ id, task, bot, onClick }: { id: string; task?: Task; bot?: Bot; onClick?: (id: string) => void }) {
+export function TaskChip({ id, task, bot, onClick, onOpenChange }: { id: string; task?: Task; bot?: Bot; onClick?: (id: string) => void; onOpenChange?: (open: boolean) => void }) {
   const { t } = useTranslation()
   const tone = task ? taskStateMeta[task.state]?.tone ?? 'neutral' : 'neutral'
   const state = task ? t(`taskState.${task.state}`) : t('chat.taskChipUnknown')
   const who = task ? (task.botId ? t('chat.taskChipBot', { bot: bot?.name ?? task.botId }) : t('chat.taskChipNoBot')) : ''
   const label = [id, state, who].filter(Boolean).join(' · ')
   return (
-    <Tooltip>
+    <Tooltip onOpenChange={onOpenChange}>
       <TooltipTrigger
         render={
           <button
@@ -142,23 +142,4 @@ export function TaskChip({ id, task, bot, onClick }: { id: string; task?: Task; 
       </TooltipContent>
     </Tooltip>
   )
-}
-
-const TASK_ID = /\b(T-\d+)\b/
-
-/** Splits plain text into strings and task chips; used through MarkdownReferences so code and links stay as-is. */
-export function taskReferences(
-  taskById: Map<string, Task>,
-  lookup: (id: string) => Bot | undefined,
-  onTaskClick?: (id: string) => void,
-): (text: string) => ReactNode {
-  return (text) => {
-    const parts = text.split(new RegExp(TASK_ID.source, 'g'))
-    if (parts.length === 1) return text
-    return parts.map((part, i) => {
-      if (i % 2 === 0) return part
-      const task = taskById.get(part)
-      return <TaskChip key={i} id={part} task={task} bot={task?.botId ? lookup(task.botId) : undefined} onClick={onTaskClick} />
-    })
-  }
 }
