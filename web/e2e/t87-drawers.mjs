@@ -26,7 +26,7 @@ try {
       }
       await open()
       if (name === 'trace') await expect(popup.locator('pre')).toContainText('准备工作区')
-      else await expect(popup).toContainText('跳过此步')
+      else await expect(popup).not.toContainText('跳过此步')
       const box = await popup.boundingBox()
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
       if (process.argv[2]) await page.screenshot({ path: join(process.argv[2], name + '-' + width + '.png') })

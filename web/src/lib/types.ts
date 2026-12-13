@@ -96,7 +96,18 @@ interface QuotaTarget {
   name: string
 }
 
+export interface StepSkip {
+  step: string
+  next: string
+  by: string
+  source: string
+  at: number
+}
+
 export interface Task {
+  canSkip?: boolean
+  skipReason?: string
+  stepSkips?: StepSkip[]
   quotaTarget?: QuotaTarget
   id: string
   projectId: string
