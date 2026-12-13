@@ -73,8 +73,8 @@ func maskKey(key string) string {
 // apiEngineView is the API engine's settings as the app shows them. The key itself never leaves the server.
 func apiEngineView(q dbq) *EngineAPIView {
 	c := apiEngineConfig(q)
-	v := &EngineAPIView{Mode: "api", Protocol: c.Protocol, BaseURL: c.BaseURL, Model: c.Model, HasKey: strings.TrimSpace(c.Key) != "",
-		KeyMasked: maskKey(c.Key), EnvSpaces: []string{}}
+	v := &EngineAPIView{Protocol: c.Protocol, BaseURL: c.BaseURL, Model: c.Model, HasKey: strings.TrimSpace(c.Key) != "",
+		KeyMasked: maskKey(c.Key)}
 	v.Ready = apiEngineReady(c)
 	return v
 }

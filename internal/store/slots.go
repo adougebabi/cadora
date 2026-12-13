@@ -69,7 +69,7 @@ func (s *Store) SlotShares(project string) (flow.SlotPlan, error) {
 	// Started work held for quota stays with its original bot (T-158).
 	for i, q := range queue {
 		if q.kind == "dev" && !q.pinned && q.bot != "" && len(blocked[q.task]) == 0 {
-			_, queue[i].pinned = keptForQuota(tx, project, q.task, q.bot, q.kind, q.api)
+			_, queue[i].pinned = keptForQuota(tx, project, q.task, q.bot, q.kind)
 		}
 	}
 	active := map[string]bool{}
@@ -119,7 +119,7 @@ func (s *Store) SlotShares(project string) (flow.SlotPlan, error) {
 	var demands []flow.SlotDemand
 	for _, b := range bots {
 		// Pool tasks are candidates for each compatible bot, not reservations.
-		checked := map[bool]bool{}
+		var checked, ok bool
 		var basis []string
 		for _, q := range queue {
 			if q.kind != "dev" || len(blocked[q.task]) > 0 {
@@ -129,14 +129,13 @@ func (s *Store) SlotShares(project string) (flow.SlotPlan, error) {
 				continue
 			}
 			b.Queued++
-			ok, seen := checked[q.api]
-			if !seen {
+			if !checked {
 				var why string
-				ok, why, err = slotAccount(tx, online, b.key, b.fallback, q.api)
+				ok, why, err = slotAccount(tx, online, b.key, b.fallback)
 				if err != nil {
 					return empty, err
 				}
-				checked[q.api] = ok
+				checked = true
 				basis = append(basis, why)
 			}
 			if ok && !over {
@@ -155,16 +154,16 @@ func (s *Store) SlotShares(project string) (flow.SlotPlan, error) {
 	return flow.PlanAvailableSlots(total, busy, offlineFree, demands), nil
 }
 
-// Use the same account labels and state as engineUsableFor, retaining
+// Use the same account labels and state as engineUsable, retaining
 // the evidence behind a limit instead of inferring it from bot status.
-func slotAccount(tx *sql.Tx, spaces []string, key, fallback string, api bool) (bool, string, error) {
+func slotAccount(tx *sql.Tx, spaces []string, key, fallback string) (bool, string, error) {
 	var reasons []string
 	for _, sp := range spaces {
 		for _, k := range []string{key, fallback} {
 			if k == "" {
 				continue
 			}
-			label := engineAccount(tx, k, api)
+			label := engineLabel(k)
 			var state, reason, source string
 			var until int64
 			var reset bool

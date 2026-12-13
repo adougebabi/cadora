@@ -48,8 +48,8 @@ func TestAPIEngineHeldUntilConfigured(t *testing.T) {
 	if err != nil || run == nil || run.TaskID != task.ID || run.Engine.Key != "api" {
 		t.Fatalf("after settings %+v %v", run, err)
 	}
-	if run.Engine.API == nil || run.Engine.API.APIOn() {
-		t.Fatalf("the API engine's spec must not carry the CLI engines' mode switch: %+v", run.Engine.API)
+	if run.Engine.API == nil {
+		t.Fatalf("missing API engine settings: %+v", run.Engine.API)
 	}
 }
 

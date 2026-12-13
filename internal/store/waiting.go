@@ -138,7 +138,7 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 		var kept quotaHold
 		var isKept bool
 		if agent {
-			kept, isKept = keptForQuota(tx, projectID, q.task, q.bot, q.kind, q.api)
+			kept, isKept = keptForQuota(tx, projectID, q.task, q.bot, q.kind)
 		}
 		// Which spaces could take it: allowed for this kind, online, and (for agent runs) with the engine.
 		var allowed, online, withEngine []*spaceInfo
@@ -166,12 +166,12 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 				continue
 			}
 			if agent && !q.pinned {
-				if _, ok := pickPoolBot(tx, sp.id, projectID, q.kind, q.size, q.bot, q.api); ok {
+				if _, ok := pickPoolBot(tx, sp.id, projectID, q.kind, q.size, q.bot); ok {
 					withEngine = append(withEngine, sp)
 				}
 				continue
 			}
-			if !agent || engineUsableFor(tx, sp.id, q.engine, q.api) || (q.fallback != "" && engineUsableFor(tx, sp.id, q.fallback, q.api)) {
+			if !agent || engineUsable(tx, sp.id, q.engine) || (q.fallback != "" && engineUsable(tx, sp.id, q.fallback)) {
 				withEngine = append(withEngine, sp)
 			}
 		}
@@ -196,7 +196,7 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 				out[q.task] = "API 引擎还没配置完整（缺 " + strings.Join(missing, "、") + "）：到「设置 → 引擎 → API 引擎」补上后自动开工，在此之前不会发出请求"
 				snapshot.failures[q.task] = engine.FailureConfig
 				continue
-			} else if lbl := engineAccount(tx, q.engine, q.api); lbl != "" {
+			} else if lbl := engineLabel(q.engine); lbl != "" {
 				out[q.task] = "没有空间能跑这个引擎（" + lbl + "）"
 			} else {
 				out[q.task] = "没有空间能跑这个引擎"
@@ -212,7 +212,7 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 					var until int64
 					var reason, source string
 					var reset bool
-					label := engineAccount(tx, key, q.api)
+					label := engineLabel(key)
 					err := tx.QueryRow("SELECT limited_until,limit_reason,limit_reset,limit_source FROM engine_accounts WHERE space_id=? AND engine=? AND state='limited'", sp.id, label).Scan(&until, &reason, &reset, &source)
 					if err == nil && (earliest == 0 || until < earliest) {
 						earliest = until
@@ -402,7 +402,7 @@ func (s *Store) slotRuns(spaceID string) ([]model.SlotRun, error) {
 
 type queuedRun struct {
 	task, kind, deps, areas, files, size, engine, fallback, bot string
-	pinned, manual, api                                         bool
+	pinned, manual                                              bool
 	priority, parent                                            string
 	step                                                        int
 }
@@ -410,7 +410,7 @@ type queuedRun struct {
 func queuedRuns(tx *sql.Tx, projectID string) ([]queuedRun, error) {
 	rows, err := tx.Query(`SELECT r.task_id, r.kind, t.deps, t.areas, t.changed_files, t.size, COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), r.bot_id, (t.bot_pinned OR r.repair),
 			t.priority, t.parent_id, t.queue_manual, CASE WHEN t.parent_id<>'' THEN
-			(SELECT COUNT(*) FROM tasks sibling WHERE sibling.parent_id=t.parent_id AND sibling.rowid<=t.rowid) ELSE 0 END, t.engine_mode='api'
+			(SELECT COUNT(*) FROM tasks sibling WHERE sibling.parent_id=t.parent_id AND sibling.rowid<=t.rowid) ELSE 0 END
 		FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id AND b.enabled AND NOT b.deleted
 		WHERE r.state='queued' AND r.cancel=0 AND (`+runnableTaskState+`) AND t.project_id=?
 			AND NOT EXISTS (SELECT 1 FROM runs r2 WHERE r2.task_id=r.task_id AND r2.state='running')
@@ -421,7 +421,7 @@ func queuedRuns(tx *sql.Tx, projectID string) ([]queuedRun, error) {
 	var queued []queuedRun
 	for rows.Next() {
 		var q queuedRun
-		if err := rows.Scan(&q.task, &q.kind, &q.deps, &q.areas, &q.files, &q.size, &q.engine, &q.fallback, &q.bot, &q.pinned, &q.priority, &q.parent, &q.manual, &q.step, &q.api); err != nil {
+		if err := rows.Scan(&q.task, &q.kind, &q.deps, &q.areas, &q.files, &q.size, &q.engine, &q.fallback, &q.bot, &q.pinned, &q.priority, &q.parent, &q.manual, &q.step); err != nil {
 			rows.Close()
 			return nil, err
 		}

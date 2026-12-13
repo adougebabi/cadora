@@ -108,9 +108,6 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 			rep.log(msg)
 			return store.RunResult{Outcome: "failed", NoRetry: true, EngineFailure: engine.FailureConfig, Summary: msg}
 		}
-		if spec.Engine.API != nil && spec.Engine.API.APIOn() {
-			return store.RunResult{Outcome: "failed", NoRetry: true, Summary: fmt.Sprintf("%s 设为 API 模式，但这台机器拿不到 API key：到「设置 → 引擎」填写", spec.Engine.Key)}
-		}
 		return failed("这台机器上没有可用的 %s", spec.Engine.Key)
 	}
 	// Keep usage even if a later step (commit, upload, etc.) fails.
@@ -189,7 +186,7 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 		} else if !quotaReset.IsZero() {
 			r.ResetAt = quotaReset.UnixMilli()
 		}
-		// The next run (the same engine later, or API mode now) starts from the task branch: keep what this
+		// The next run starts from the task branch: keep what this
 		// one got done so far there, instead of losing it to the next run's clean working directory.
 		if ctx.Err() == nil {
 			r.Pushed = keepUnfinished(ctx, work, base, spec, conflicts, rep)
@@ -606,14 +603,6 @@ func (n *Node) engineFor(spec store.RunSpec) (engine.Engine, bool) {
 		}
 		eng := engine.APIEngine{Conf: conf}
 		return eng, len(eng.Missing()) == 0
-	}
-	if spec.Engine.API != nil && spec.Engine.API.APIOn() {
-		// API mode: the model API instead of the subscription CLI; no CLI process is started.
-		if !engine.APICapable(spec.Engine.Key) {
-			return nil, false
-		}
-		eng := engine.API{Engine: spec.Engine.Key, Conf: *spec.Engine.API}
-		return eng, eng.Available()
 	}
 	eng, ok := engine.Get(spec.Engine.Key)
 	if spec.Engine.Custom != nil {

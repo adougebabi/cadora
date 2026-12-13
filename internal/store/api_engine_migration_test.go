@@ -78,3 +78,59 @@ func TestAPIEngineSchemaCheck(t *testing.T) {
 		t.Fatalf("check: %v", err)
 	}
 }
+
+func TestRetiredCLIMode(t *testing.T) {
+	s, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.CreateProject("demo", "Demo", "file:///tmp/demo.git", "main"); err != nil {
+		t.Fatal(err)
+	}
+	code, _ := s.CreateInvite()
+	sp, _, err := s.JoinSpace(code, "test", 1, nil, Detected{Engines: []string{"claude", "api"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.AssignSpace("demo", sp)
+	task, err := s.CreateTask("demo", NewTask{Title: "legacy", Bot: "demo-dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := s.db.Exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("UPDATE tasks SET engine_mode='api' WHERE id=?", task.ID)
+	exec(`INSERT INTO config(key,value) VALUES('engine_api','{"claude":{"mode":"api","key":"legacy"}}')`)
+	exec("INSERT INTO engine_accounts(space_id,engine,state) VALUES(?,'Claude Code API','ok')", sp)
+	exec("INSERT INTO api_engine(id,model) VALUES(1,'keep')")
+	run, err := s.NextRun(sp)
+	if err != nil || run == nil || run.TaskID != task.ID || run.Engine.Key != "claude" || run.Engine.API != nil {
+		t.Fatalf("run %+v: %v", run, err)
+	}
+	for i, m := range migrations {
+		if !strings.Contains(m, "DELETE FROM config WHERE key = 'engine_api'") {
+			continue
+		}
+		exec("PRAGMA user_version = " + strconv.Itoa(i))
+		if err := s.migrate(); err != nil {
+			t.Fatal(err)
+		}
+		exec(m)
+		var ok bool
+		err = s.db.QueryRow(`SELECT NOT EXISTS(SELECT 1 FROM config WHERE key='engine_api')
+ AND NOT EXISTS(SELECT 1 FROM engine_accounts WHERE engine='Claude Code API')
+ AND EXISTS(SELECT 1 FROM engine_accounts WHERE engine='Claude Code')
+ AND EXISTS(SELECT 1 FROM api_engine WHERE model='keep')
+ AND EXISTS(SELECT 1 FROM tasks WHERE id=? AND engine_mode='api')`, task.ID).Scan(&ok)
+		if err != nil || !ok {
+			t.Fatalf("migration: %v %v", ok, err)
+		}
+		return
+	}
+	t.Fatal("missing CLI mode migration")
+}

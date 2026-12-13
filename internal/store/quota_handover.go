@@ -29,7 +29,7 @@ type quotaHold struct {
 // botQuotaHold reports whether botID cannot run a step of kind on any online space allowed for the
 // project because its engine (and fallback) are out of quota there. A bot whose engine is merely
 // missing, paused for failing fast (quick_failure), or whose spaces are offline is not held by quota.
-func botQuotaHold(tx *sql.Tx, projectID, botID, kind string, apiTask bool) (quotaHold, bool) {
+func botQuotaHold(tx *sql.Tx, projectID, botID, kind string) (quotaHold, bool) {
 	var key, fallback string
 	if botID == "" || tx.QueryRow("SELECT engine_key, fallback_engine FROM bots WHERE id=?", botID).Scan(&key, &fallback) != nil {
 		return quotaHold{}, false
@@ -59,10 +59,10 @@ func botQuotaHold(tx *sql.Tx, projectID, botID, kind string, apiTask bool) (quot
 			if k == "" {
 				continue
 			}
-			if engineUsableFor(tx, x.id, k, apiTask) {
+			if engineUsable(tx, x.id, k) {
 				return quotaHold{}, false
 			}
-			label := engineAccount(tx, k, apiTask)
+			label := engineLabel(k)
 			var h quotaHold
 			err := tx.QueryRow(`SELECT limited_until, limit_reason, limit_reset, limit_source FROM engine_accounts
 				WHERE space_id=? AND engine=? AND state='limited' AND limit_source<>'quick_failure'`, x.id, label).
@@ -121,11 +121,11 @@ func emptyQuotaStop(r RunResult) bool {
 
 // keptForQuota: the task has started and its bot is out of quota, so it waits for that bot (rule: no
 // other bot of the pool takes it over). The hold says what it waits for.
-func keptForQuota(tx *sql.Tx, projectID, taskID, botID, kind string, apiTask bool) (quotaHold, bool) {
+func keptForQuota(tx *sql.Tx, projectID, taskID, botID, kind string) (quotaHold, bool) {
 	if botID == "" {
 		return quotaHold{}, false
 	}
-	hold, ok := botQuotaHold(tx, projectID, botID, kind, apiTask)
+	hold, ok := botQuotaHold(tx, projectID, botID, kind)
 	if !ok {
 		return quotaHold{}, false
 	}
@@ -138,7 +138,7 @@ func keptForQuota(tx *sql.Tx, projectID, taskID, botID, kind string, apiTask boo
 // pickStandIn picks the bot that takes over a task its bot cannot run for quota: same role, takes the
 // size, enabled, and its engine (or fallback) usable now on an online space allowed for the project.
 // Idle bots first, then the team order.
-func pickStandIn(tx *sql.Tx, projectID, kind, size, exclude string, apiTask bool) (poolBot, bool) {
+func pickStandIn(tx *sql.Tx, projectID, kind, size, exclude string) (poolBot, bool) {
 	p, err := projectTx(tx, projectID)
 	if err != nil {
 		return poolBot{}, false
@@ -189,7 +189,7 @@ func pickStandIn(tx *sql.Tx, projectID, kind, size, exclude string, apiTask bool
 				continue
 			}
 			for _, id := range allowed {
-				if engineUsableFor(tx, id, r.b.engineKey, apiTask) || engineUsableFor(tx, id, r.b.fallback, apiTask) {
+				if engineUsable(tx, id, r.b.engineKey) || engineUsable(tx, id, r.b.fallback) {
 					return r.b, true
 				}
 			}
@@ -238,7 +238,7 @@ func (s *Store) quotaHandOver(tx *sql.Tx, now int64, projectID, taskID, kind, ol
 // or parked on a quota stop), when another bot can take them. Started tasks and tasks no bot can take
 // keep waiting. Called from Sweep and when a run stops for quota.
 func (s *Store) quotaTriage(tx *sql.Tx, now int64) error {
-	rows, err := tx.Query(`SELECT r.id, r.task_id, r.kind, r.bot_id, t.project_id, t.size, t.engine_mode='api'
+	rows, err := tx.Query(`SELECT r.id, r.task_id, r.kind, r.bot_id, t.project_id, t.size
 		FROM runs r JOIN tasks t ON t.id=r.task_id
 		WHERE t.kind<>'parent' AND r.kind IN ('dev','design','investigate') AND r.bot_id<>''
 		AND NOT EXISTS (SELECT 1 FROM runs n WHERE n.task_id=r.task_id AND n.state='running')
@@ -251,12 +251,11 @@ func (s *Store) quotaTriage(tx *sql.Tx, now int64) error {
 	}
 	type waiting struct {
 		run, task, kind, bot, project, size string
-		api                                 bool
 	}
 	var list []waiting
 	for rows.Next() {
 		var w waiting
-		if err := rows.Scan(&w.run, &w.task, &w.kind, &w.bot, &w.project, &w.size, &w.api); err != nil {
+		if err := rows.Scan(&w.run, &w.task, &w.kind, &w.bot, &w.project, &w.size); err != nil {
 			rows.Close()
 			return err
 		}
@@ -267,14 +266,14 @@ func (s *Store) quotaTriage(tx *sql.Tx, now int64) error {
 		return err
 	}
 	for _, w := range list {
-		hold, held := botQuotaHold(tx, w.project, w.bot, w.kind, w.api)
+		hold, held := botQuotaHold(tx, w.project, w.bot, w.kind)
 		if !held {
 			continue
 		}
 		if started, _ := taskStarted(tx, w.task); started {
 			continue
 		}
-		to, ok := pickStandIn(tx, w.project, w.kind, w.size, w.bot, w.api)
+		to, ok := pickStandIn(tx, w.project, w.kind, w.size, w.bot)
 		if !ok {
 			continue
 		}
