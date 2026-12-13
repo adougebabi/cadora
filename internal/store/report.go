@@ -102,7 +102,39 @@ func (s *Store) PendingReports() ([]Report, error) {
 			return nil, err
 		}
 	}
-	return out, nil
+	protos, err := s.pendingPrototypeReports()
+	if err != nil {
+		return nil, err
+	}
+	return append(out, protos...), nil
+}
+
+// pendingPrototypeReports: a design task's new prototype waiting for the person (key prototype:<id>), so
+// PM looks at it first and tells them what it thinks. A design task is made by the flow in front of the
+// dev tasks, so it reports to the conversation the waiting dev task came from.
+func (s *Store) pendingPrototypeReports() ([]Report, error) {
+	rows, err := s.db.Query(`SELECT t.id, t.project_id, t.prototype_id, t.reported,
+		COALESCE(NULLIF(t.origin_conv,''), (SELECT d.origin_conv FROM tasks d WHERE d.origin_msg<>'' AND d.deps LIKE '%"'||t.id||'"%' ORDER BY d.id LIMIT 1), ''),
+		COALESCE(NULLIF(t.origin_msg,''), (SELECT d.origin_msg FROM tasks d WHERE d.origin_msg<>'' AND d.deps LIKE '%"'||t.id||'"%' ORDER BY d.id LIMIT 1), '')
+		FROM tasks t WHERE t.kind='design' AND t.state='awaiting_approval' AND t.prototype_id<>'' ORDER BY t.updated`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Report
+	for rows.Next() {
+		var r Report
+		var proto, reported string
+		if err := rows.Scan(&r.TaskID, &r.ProjectID, &proto, &reported, &r.Conversation, &r.MessageID); err != nil {
+			return nil, err
+		}
+		r.Key = "prototype:" + proto
+		if r.MessageID == "" || r.Key == reported {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 // MarkReported stores that the outcome key was reported (or deliberately not), so it is not reported again.
