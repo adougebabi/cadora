@@ -62,7 +62,9 @@ var expectedSchemas = sync.OnceValues(func() ([]schema, error) {
 	return versions, nil
 })
 
-func checkSchema(db *sql.DB, version int) error {
+// checkSchema reports tables and columns that version should have but db lacks.
+// skip (optional) excludes objects a pending migration restores.
+func checkSchema(db *sql.DB, version int, skip func(schemaKey) bool) error {
 	expected, err := expectedSchemas()
 	if err != nil {
 		return fmt.Errorf("cannot build expected database schema: %w", err)
@@ -73,7 +75,7 @@ func checkSchema(db *sql.DB, version int) error {
 	}
 	var missing []string
 	for key, introduced := range expected[version] {
-		if _, ok := actual[key]; ok {
+		if _, ok := actual[key]; ok || skip != nil && skip(key) {
 			continue
 		}
 		item := "table " + key.table
