@@ -330,6 +330,10 @@ func syncEngines(tx *sql.Tx, spaceID string, det Detected, now int64) error {
 		if key == "script" && !have[key] {
 			continue
 		}
+		if key == engine.APIEngineKey {
+			// The API engine needs no CLI: the space declares it, and it is usable once its settings are complete.
+			state = apiEngineState(tx, det)
+		}
 		if _, err := tx.Exec(`INSERT INTO engine_accounts(space_id,engine,state,limited_until) VALUES(?,?,?,0)
 			ON CONFLICT(space_id,engine) DO UPDATE SET state=excluded.state,limited_until=0,limit_reason='',limit_reset=0,limit_source='',
 				utilization=CASE WHEN engine_accounts.state='limited' THEN 0 ELSE engine_accounts.utilization END
@@ -354,6 +358,8 @@ func engineLabel(key string) string {
 		return "Antigravity"
 	case "script":
 		return "脚本"
+	case engine.APIEngineKey:
+		return engine.APIEngineLabel
 	}
 	return key
 }
@@ -969,6 +975,11 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				Repo:   RepoSpec{URL: c.repo, Target: c.target, Branch: c.branch},
 				Engine: EngineSpec{Key: engineKey, Model: c.model, MaxMinutes: runMinutes(c.size)},
 				Merge:  MergeSpec{Mode: st.MergeMode}}
+			if engineKey == engine.APIEngineKey && (agentRun(c.kind) || c.kind == "resolve") {
+				// The API engine (T-216): its own settings, the key for the space only (see redactSpec).
+				sp.Engine.API = apiEngineSpec(tx)
+				sp.Engine.MaxTurns = engine.DefaultAPIMaxTurns
+			}
 			if useAPI {
 				sp.Engine.API = apiSpec(tx, engineKey)
 				if sp.Engine.MaxTurns == 0 {

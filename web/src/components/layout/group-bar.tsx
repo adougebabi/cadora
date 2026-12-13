@@ -1,5 +1,6 @@
+import { useIsDesktop } from '@/lib/use-desktop'
 import { useRef, useState, type ReactNode, type SyntheticEvent } from 'react'
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { BookOpen, ChevronDown, ChevronLeft, ClipboardList, MessageSquare } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
@@ -69,8 +70,8 @@ function BackButton({ className }: { className?: string }) {
   )
 }
 
-function ViewSwitcher({ name, view, onChange, boardCount, compact }: {
-  name: string; view: GroupView; onChange: (view: GroupView) => void; boardCount?: number; compact?: boolean
+function ViewSwitcher({ name, view, onChange, boardCount, compact, title, online, menu }: {
+  name: string; view: GroupView; onChange: (view: GroupView) => void; boardCount?: number; compact?: boolean; menu?: ReactNode; title?: string; online?: number
 }) {
   const current = VIEWS.find(v => v.value === view)!
   return (
@@ -79,12 +80,15 @@ function ViewSwitcher({ name, view, onChange, boardCount, compact }: {
         aria-label={`${name} · ${current.label}，切换视图`}
         data-testid="group-view-switcher"
         className={cn('flex min-h-11 min-w-0 max-w-full items-center gap-1 rounded-full font-medium hover:bg-black/[0.04] focus-visible:outline-2 focus-visible:outline-ring data-popup-open:bg-black/[0.04] dark:hover:bg-white/10 dark:data-popup-open:bg-white/10',
-          compact ? 'pe-3 ps-0.5 text-[13px]' : 'px-3 text-[15px]')}
+          title ? 'flex-col items-start! justify-center rounded-lg! gap-0! text-[16px] font-semibold!' : compact ? 'pe-3 ps-0.5 text-[13px]' : 'px-3 text-[15px]')}
       >
+        <span className="flex max-w-full items-center gap-1">
         <span className="min-w-0 truncate">{name}</span>
         <span className="shrink-0 text-muted-foreground" aria-hidden>·</span>
-        <span className="shrink-0">{current.label}</span>
+        <span className="shrink-0">{title ?? current.label}{title && view === 'board' && boardCount != null && ' (' + boardCount + ')'}</span>
         <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        </span>
+        {online !== undefined && <span aria-label={online + ' 人在线'} className="flex items-center gap-1 text-xs font-normal text-muted-foreground"><span className={cn('size-2 rounded-full', online ? 'bg-success' : 'bg-muted-foreground')}/>{online}</span>}
       </DropdownMenuTrigger>
       <DropdownMenuContent align={compact ? 'start' : 'center'} className="w-48 rounded-xl p-1.5">
         <DropdownMenuRadioGroup value={view} onValueChange={(v: GroupView) => onChange(v)}>
@@ -97,14 +101,29 @@ function ViewSwitcher({ name, view, onChange, boardCount, compact }: {
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
+        {menu}
       </DropdownMenuContent>
     </DropdownMenu>
   )
 }
 
-export function GroupBar({ name, view, onChange, boardCount, collapsed, actions }: {
-  name: string; view: GroupView; onChange: (view: GroupView) => void; boardCount?: number; collapsed: boolean; actions?: ReactNode
+export function GroupBar({ name, view, onChange, boardCount, online, collapsed, actions, menu }: {
+  name: string; view: GroupView; onChange: (view: GroupView) => void; boardCount?: number; online?: number; collapsed: boolean; actions?: ReactNode; menu?: ReactNode
 }) {
+  const desktop = useIsDesktop('(min-width: 769px)')
+  const navigate = useNavigate()
+  const mobileTitle = view === 'chat' ? '群聊' : view === 'knowledge' ? '知识' : '看板'
+  if (!desktop) return (
+    <header data-testid="group-bar" className="flex h-16 shrink-0 items-center gap-1 border-b bg-background px-2 min-[769px]:hidden">
+      <button aria-label="返回" onClick={() => view === 'chat' ? navigate({to:'/'}) : onChange('chat')}
+        className="grid size-11 shrink-0 place-items-center rounded-full border bg-card/60 hover:bg-muted"><ChevronLeft className="size-5"/></button>
+      <div className="min-w-0 flex-1 ps-1">
+        <ViewSwitcher name={name.split(' · ')[0]} view={view} onChange={onChange} boardCount={boardCount}
+          menu={menu} title={mobileTitle} online={view === 'board' ? undefined : online} />
+      </div>
+      <div className="flex shrink-0 items-center gap-1 [&_button]:size-11 [&_button]:rounded-full [&_button]:border [&_button]:border-border [&_button]:bg-card/60 [&_svg]:size-[19px]">{actions}</div>
+    </header>
+  )
   return <>
     <div className={cn('shrink-0 overflow-hidden transition-[height,opacity] duration-200 ease-out motion-reduce:transition-none', collapsed ? 'h-0 opacity-0' : 'h-12 opacity-100')}
       inert={collapsed}>
@@ -116,7 +135,7 @@ export function GroupBar({ name, view, onChange, boardCount, collapsed, actions 
     </div>
     {collapsed && (
       <div data-testid="group-bar-capsule"
-        className="absolute start-2 top-2 z-30 flex h-11 max-w-[calc(100%-1rem)] items-center rounded-full border border-gray-200/70 bg-white/90 shadow-sm backdrop-blur-md animate-in fade-in-0 slide-in-from-top-2 duration-200 motion-reduce:animate-none dark:border-border dark:bg-card/90">
+        className="max-[769px]:hidden absolute start-2 top-2 z-30 flex h-11 max-w-[calc(100%-1rem)] items-center rounded-full border border-gray-200/70 bg-white/90 shadow-sm backdrop-blur-md animate-in fade-in-0 slide-in-from-top-2 duration-200 motion-reduce:animate-none dark:border-border dark:bg-card/90">
         <BackButton />
         <ViewSwitcher name={name} view={view} onChange={onChange} boardCount={boardCount} compact />
       </div>

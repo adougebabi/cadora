@@ -113,6 +113,9 @@ func TestOldDatabasesUpgradeAndClaimWork(t *testing.T) {
 			if tc.version < 40 {
 				exec("ALTER TABLE tasks DROP COLUMN engine_mode")
 			}
+			if tc.version < store.SchemaVersion() {
+				exec("DROP TABLE api_engine") // T-216: added by the latest migration
+			}
 			exec(tc.change)
 			exec(fmt.Sprintf("PRAGMA user_version=%d", tc.version))
 			leftovers := schemaOf(t, db, "task_waits", "projects")
@@ -124,7 +127,7 @@ func TestOldDatabasesUpgradeAndClaimWork(t *testing.T) {
 					t.Fatalf("open %d: %v", open+1, err)
 				}
 				var version int
-				if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 43 {
+				if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != store.SchemaVersion() {
 					t.Fatalf("version=%d err=%v", version, err)
 				}
 				got := schemaOf(t, db, "task_waits", "projects")

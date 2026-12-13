@@ -127,15 +127,17 @@ func syncAPIAccounts(tx *sql.Tx, spaceID string, envKeys []string, now int64) er
 type EngineAPIView struct {
 	Mode    string `json:"mode"` // cli or api
 	HasKey  bool   `json:"hasKey"`
-	BaseURL string `json:"baseUrl,omitempty"`
-	Model   string `json:"model,omitempty"`
+	BaseURL string `json:"baseUrl"`
+	Model   string `json:"model"`
+	// KeyMasked: the saved key masked (API engine only), so the person can tell which key is saved.
+	KeyMasked string `json:"keyMasked,omitempty"`
 	// EnvSpaces: spaces that hold the key in their environment (EnvKey).
 	EnvSpaces []string `json:"envSpaces"`
 	// Ready: API mode can be used (a key in Settings or on some space).
 	Ready          bool   `json:"ready"`
-	EnvKey         string `json:"envKey"`
-	DefaultBaseURL string `json:"defaultBaseUrl"`
-	DefaultModel   string `json:"defaultModel"`
+	EnvKey         string `json:"envKey,omitempty"`
+	DefaultBaseURL string `json:"defaultBaseUrl,omitempty"`
+	DefaultModel   string `json:"defaultModel,omitempty"`
 	Protocol       string `json:"protocol"`
 }
 
@@ -159,7 +161,9 @@ func engineAPIView(q dbq, key string) *EngineAPIView {
 
 // EngineAPIInput changes an engine's API mode. An empty Key keeps the saved one; ClearKey removes it.
 type EngineAPIInput struct {
-	Mode     string `json:"mode"`
+	Mode string `json:"mode"`
+	// Protocol: the API engine's interface format, anthropic or openai (OpenAI-compatible).
+	Protocol string `json:"protocol"`
 	Key      string `json:"key"`
 	ClearKey bool   `json:"clearKey"`
 	BaseURL  string `json:"baseUrl"`
@@ -177,6 +181,9 @@ func apiKeyMissing(key string) error {
 // SaveEngineAPI stores an engine's API settings. API mode needs a key; a new key resumes the runs that were
 // stopped for an invalid key or an empty balance.
 func (s *Store) SaveEngineAPI(key string, in EngineAPIInput) (*EngineAPIView, error) {
+	if key == engine.APIEngineKey {
+		return s.saveAPIEngine(in)
+	}
 	if !engine.APICapable(key) {
 		return nil, fail(400, "INVALID", "%s 没有 API 模式（支持：%s）", key, strings.Join(engine.APIKeys, "、"))
 	}
@@ -265,7 +272,7 @@ func apiSpec(q dbq, key string) *engine.APIConfig {
 	return &c
 }
 
-// redactSpec is the spec as kept with the run: no API key.
+// redactSpec is the spec as kept with the run: no API key (CLI API mode and the API engine alike).
 func redactSpec(sp RunSpec) RunSpec {
 	if sp.Engine.API != nil {
 		c := *sp.Engine.API

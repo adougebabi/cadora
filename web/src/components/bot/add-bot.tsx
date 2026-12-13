@@ -5,30 +5,61 @@ import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { Segmented } from '@/components/common'
 import { useAddBot, useTeam, useEngines, useSpaces } from '@/lib/queries'
-import { cn } from '@/lib/utils'
+import { Link } from '@tanstack/react-router'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { apiReady, unavailable } from '@/lib/types'
 import type { EngineChoice, Role } from '@/lib/types'
 
-type BotRole = Exclude<Role, 'pm'>
+export function EngineSelect({ list, value, change, close, disabled, current, spaces }: {
+  list: EngineChoice[]; value: string; change: (key: string) => void; close: () => void
+  disabled?: boolean; current?: string; spaces: string[]
+}) {
+  const selected = list.find(e => e.key === value)
+  return (
+    <div className="space-y-1">
+      <Select value={value || null} disabled={disabled || !list.length} onValueChange={key => key && change(key)}>
+        <SelectTrigger aria-label="引擎" className="w-full text-[15px] data-[size=default]:h-11">
+          <SelectValue placeholder={current || '选择引擎'}>{selected?.label || current}</SelectValue>
+        </SelectTrigger>
+        <SelectContent alignItemWithTrigger={false} side="top">
+          {list.map(e => (
+            <SelectItem key={e.key} value={e.key} disabled={unavailable(e)} className="min-h-11 text-[15px]">
+              {e.label}
+              <span className="ml-2 text-xs text-muted-foreground">
+                {e.key === 'api' ? unavailable(e) ? '未配置' : '已配置' : engineSpaces(e, spaces).length ? '空间可用' : '空间未检测到'}
+              </span>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {list.some(unavailable) && <div className="flex items-center justify-between gap-2 text-[13px] text-muted-foreground">
+        API 引擎尚未配置
+        <Link to="/settings" search={{ section: 'engines' }} onClick={close} className="inline-flex min-h-11 items-center font-medium text-primary">去设置</Link>
+      </div>}
+      {selected?.api && apiReady(selected.api) && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{selected.api.model}</p>}
+    </div>
+  )
+}
 
 /** The spaces of a project that report an engine as usable. */
 export function engineSpaces(e: EngineChoice | undefined, projectSpaces: string[]) {
   return (e?.spaces ?? []).filter((s) => s.state !== 'missing' && (projectSpaces.length === 0 || projectSpaces.includes(s.id)))
 }
 
-/** Add a design, dev or verify bot to a project, on any engine the app knows (built-in, custom or plugin). */
+/** Add a bot to a project, on any engine the app knows (built-in, custom or plugin). */
 export function AddBotSheet({ projectId, open, onOpenChange }: { projectId: string; open: boolean; onOpenChange: (v: boolean) => void }) {
   const { t } = useTranslation()
   const engines = useEngines()
   const spaces = useSpaces()
   const bots = useTeam(projectId)
   const add = useAddBot(projectId)
-  const [role, setRole] = useState<BotRole>('dev')
+  const [role, setRole] = useState<Role>('dev')
   const [name, setName] = useState('')
   const [engine, setEngine] = useState('')
   const projectSpaces = (spaces.data ?? []).filter((s) => s.projects.includes(projectId)).map((s) => s.id)
-  // Verification runs the project's recipe, so the script engine is the natural default there.
-  const list = (engines.data ?? []).filter((e) => role === 'verify' || e.key !== 'script')
-  const chosen = engine && list.some((e) => e.key === engine) ? engine : (list.find((e) => engineSpaces(e, projectSpaces).length > 0) ?? list[0])?.key ?? ''
+  const list = engines.data ?? []
+  const chosen = engine && list.some((e) => e.key === engine) ? engine : (list.find((e) => !unavailable(e) && engineSpaces(e, projectSpaces).length > 0) ?? list[0])?.key ?? ''
+  const allowed = list.some(e => e.key === chosen && !unavailable(e))
   const defaultName = `${t(`role.${role}`)}-${(bots.data ?? []).filter((b) => b.role === role).length + 1}`
 
   return (
@@ -38,6 +69,7 @@ export function AddBotSheet({ projectId, open, onOpenChange }: { projectId: stri
           className="space-y-5 px-4 pt-5"
           onSubmit={(e) => {
             e.preventDefault()
+            if (!allowed) return
             const n = name.trim() || defaultName
             add.mutate(
               { role, name: n, engine: chosen },
@@ -56,13 +88,13 @@ export function AddBotSheet({ projectId, open, onOpenChange }: { projectId: stri
             <SheetTitle className="text-[17px] font-semibold">{t('addBot.title')}</SheetTitle>
             <SheetDescription className="text-[13px]">{t('addBot.engineHint')}</SheetDescription>
           </div>
-          <div className="space-y-2">
+          <div className="grid gap-1.5 [&_button]:h-11 [&_button]:flex-1">
             <p className="text-[13px] text-muted-foreground">{t('addBot.role')}</p>
-            <Segmented<BotRole>
+            <Segmented<Role>
               label={t('addBot.role')}
               value={role}
               onChange={setRole}
-              options={(['dev', 'design', 'verify'] as const).map((r) => ({ value: r, label: t(`role.${r}`) }))}
+              options={(['dev', 'design', 'verify', 'pm'] as const).map((r) => ({ value: r, label: t(`role.${r}`) }))}
             />
           </div>
           <div className="space-y-1">
@@ -71,28 +103,9 @@ export function AddBotSheet({ projectId, open, onOpenChange }: { projectId: stri
           </div>
           <fieldset className="space-y-2">
             <legend className="text-[13px] text-muted-foreground">{t('addBot.engine')}</legend>
-            <div className="grid gap-2">
-              {list.map((e) => {
-                const where = engineSpaces(e, projectSpaces)
-                return (
-                  <button
-                    type="button"
-                    key={e.key}
-                    aria-pressed={chosen === e.key}
-                    onClick={() => setEngine(e.key)}
-                    className={cn('flex min-h-12 items-center gap-3 rounded-lg border px-3 py-2 text-left', chosen === e.key ? 'border-primary bg-primary/10' : 'hover:bg-accent', where.length === 0 && 'text-muted-foreground')}
-                  >
-                    <span className="flex-1 text-[15px]">{e.label}</span>
-                    <span className="truncate text-xs text-muted-foreground">
-                      {where.length ? t('onboard.engineOk', { spaces: where.map((s) => s.name).join('、') }) : t('engines.notFound')}
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
-            <p className="text-xs text-muted-foreground">{t('addBot.customHint')}</p>
+            <EngineSelect list={list} value={chosen} change={setEngine} spaces={projectSpaces} close={() => onOpenChange(false)} />
           </fieldset>
-          <Button type="submit" size="touch" className="w-full" disabled={!chosen || add.isPending}>
+          <Button type="submit" size="touch" className="w-full" disabled={!allowed || add.isPending}>
             {t('addBot.add')}
           </Button>
         </form>
