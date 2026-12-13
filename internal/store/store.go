@@ -125,8 +125,11 @@ var schemaV36 string
 //go:embed schema_v37.sql
 var schemaV37 string
 
+//go:embed schema_v38.sql
+var schemaV38 string
+
 // migrations[i] moves the schema from version i to i+1.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29, schemaV30, schemaV31, schemaV32, schemaV33, schemaV34, schemaV35, schemaV36, schemaV37}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29, schemaV30, schemaV31, schemaV32, schemaV33, schemaV34, schemaV35, schemaV36, schemaV37, schemaV38}
 
 // Store is the control plane's database. Writes are serialised; every successful write calls OnChange.
 type Store struct {
@@ -198,7 +201,20 @@ func (s *Store) migrate() error {
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(migrations[v]); err != nil {
+		migration := migrations[v]
+		if v+1 == 38 {
+			// The task branch briefly added pm_log in v37. Preserve any logs
+			// written there while upgrading databases from either v37.
+			var hasLog bool
+			if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('runs') WHERE name='pm_log')").Scan(&hasLog); err != nil {
+				tx.Rollback()
+				return err
+			}
+			if hasLog {
+				migration = ""
+			}
+		}
+		if _, err := tx.Exec(migration); err != nil {
 			tx.Rollback()
 			return fmt.Errorf("migrate schema to v%d: %w", v+1, err)
 		}
