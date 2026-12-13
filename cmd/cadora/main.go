@@ -4,6 +4,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -198,9 +199,10 @@ func serve(args []string) error {
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				if err := st.Sweep(); err != nil {
-					log.Printf("sweep: %v", err)
-				}
+			case <-st.QueueChanged():
+			}
+			if err := st.Sweep(); err != nil {
+				log.Printf("sweep: %v", err)
 			}
 		}
 	}()
@@ -418,6 +420,17 @@ func projectCmd(args []string) error {
 		}
 		fmt.Fprintf(os.Stderr, "project %s added (bots: PM, 开发-1 on Claude Code)\n", p.ID)
 		return nil
+	case "status":
+		if len(pos) != 1 {
+			return fmt.Errorf("usage: %s project status <project>", brand.Binary)
+		}
+		status, err := st.Status(pos[0])
+		if err != nil {
+			return err
+		}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(status)
 	case "backfill-t97":
 		if len(pos) != 1 {
 			return fmt.Errorf("usage: %s project backfill-t97 <project> [--data DIR]", brand.Binary)

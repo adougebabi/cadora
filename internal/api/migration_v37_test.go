@@ -50,6 +50,12 @@ func TestV37EarlyDatabaseNextAndHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	// The fixture was created by the current binary. Repair must bring it
+	// back to that version, including all migrations after v37.
+	var current int
+	if err := db.QueryRow("PRAGMA user_version").Scan(&current); err != nil || current < 37 {
+		t.Fatalf("initial version=%d err=%v", current, err)
+	}
 	if _, err := db.Exec(`DROP TABLE task_waits;
 		ALTER TABLE projects DROP COLUMN hotfix_main;
 		ALTER TABLE projects DROP COLUMN hotfix_space;
@@ -64,7 +70,7 @@ func TestV37EarlyDatabaseNextAndHistory(t *testing.T) {
 	}
 	defer s.Close()
 	var version int
-	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 37 {
+	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != current {
 		t.Fatalf("version=%d err=%v", version, err)
 	}
 	var count int
