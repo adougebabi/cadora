@@ -485,6 +485,12 @@ export interface ChatImage {
   height: number
 }
 
+interface ReplyStatus {
+  finishReason?: string
+  replyNotice?: string
+  replyStatus?: 'length' | 'unconfirmed' | 'read_error' | 'error' | 'interrupted'
+}
+
 interface PMChoice {
   chosen?: string
   chosenLabel?: string
@@ -494,7 +500,7 @@ interface PMChoice {
   resolved?: boolean
 }
 
-export interface TextMessage extends MessageBase, PMChoice {
+export interface TextMessage extends MessageBase, PMChoice, ReplyStatus {
   draftState?: 'open' | 'created' | 'superseded'
   summary?: string
   tasks?: { title: string; side: '前端' | '后端'; botName: string; criteria: string[] }[]
@@ -546,9 +552,9 @@ export interface DispatchItem {
 }
 
 /** A live, compact progress line (e.g. PM breaking a request into tasks). Expands to its steps. */
-export interface ProgressMessage extends MessageBase {
+export interface ProgressMessage extends MessageBase, ReplyStatus {
   kind: 'progress'
-  steps: { label: string; state: 'done' | 'active' | 'todo' }[]
+  steps: { label: string; state: 'done' | 'active' | 'todo' | 'interrupted' }[]
   done: boolean
   summary?: string
 }

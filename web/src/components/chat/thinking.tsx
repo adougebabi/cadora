@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Check, ChevronRight, Loader2 } from 'lucide-react'
+import { CircleAlert, Check, ChevronRight, Loader2 } from 'lucide-react'
 import { taskStateMeta, toneDot } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -36,9 +36,9 @@ export function ThinkingSteps({ m, name, avatar }: { m: ProgressMessage; name?: 
             {executing ? <span className="size-2 rounded-full bg-primary" /> : avatar ?? <span className="size-6 rounded-full bg-muted" />}
           </span>
         </span>
-        <span className="min-w-0 truncate">
+        <span className={cn('min-w-0', !m.replyNotice && 'truncate')}>
           <span className="font-medium text-foreground">{who}</span>
-          {m.done ? (
+          {m.replyNotice ? ` · ${m.replyNotice}` : m.done ? (
             <>
               {' '}{t('chat.stepsDone', { total })}
               {m.summary && <> · {m.summary}</>}
@@ -68,7 +68,7 @@ export function ThinkingSteps({ m, name, avatar }: { m: ProgressMessage; name?: 
             >
               {s.label}
             </span>
-            <span className="sr-only">{t(s.state === 'done' ? 'chat.stepDone' : s.state === 'active' ? 'chat.stepActive' : 'chat.stepTodo')}</span>
+            <span className="sr-only">{s.state === 'interrupted' ? m.replyNotice : t(s.state === 'done' ? 'chat.stepDone' : s.state === 'active' ? 'chat.stepActive' : 'chat.stepTodo')}</span>
           </li>
         ))}
       </ol>
@@ -77,6 +77,7 @@ export function ThinkingSteps({ m, name, avatar }: { m: ProgressMessage; name?: 
 }
 
 function StepIcon({ state }: { state: ProgressMessage['steps'][number]['state'] }) {
+  if (state === 'interrupted') return <CircleAlert className="size-5 shrink-0 text-warning" aria-hidden />
   if (state === 'done')
     return (
       <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-success text-success-foreground" aria-hidden>

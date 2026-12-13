@@ -1,0 +1,617 @@
+From 2183701cba83560a47171a45c3a18dfb84f6f45e Mon Sep 17 00:00:00 2001
+From: Cadora bot <cadora-bot@localhost>
+Date: Sun, 13 Dec 2026 15:56:27 +0000
+Subject: [PATCH] =?UTF-8?q?T-256=20=E4=BF=9D=E7=95=99=E6=9C=AA=E5=AE=8C?=
+ =?UTF-8?q?=E6=95=B4=E7=9A=84=20PM=20=E5=9B=9E=E5=A4=8D=E5=B9=B6=E5=90=8C?=
+ =?UTF-8?q?=E6=AD=A5=E8=BF=9B=E5=BA=A6=E3=80=81=E6=B0=94=E6=B3=A1=E4=B8=8E?=
+ =?UTF-8?q?=E5=88=86=E9=A1=B5=E7=8A=B6=E6=80=81?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ internal/api/pm_reply_test.go        | 130 +++++++++++++++++++++++++++
+ internal/pm/pm.go                    |  67 +++++++++++---
+ internal/provider/provider.go        |  40 +++++++--
+ internal/store/pm_format.go          |  12 +++
+ web/e2e/t256-reply.mjs               |  68 ++++++++++++++
+ web/src/components/chat/index.tsx    |   9 ++
+ web/src/components/chat/thinking.tsx |   9 +-
+ web/src/lib/types.ts                 |  12 ++-
+ 8 files changed, 321 insertions(+), 26 deletions(-)
+ create mode 100644 internal/api/pm_reply_test.go
+ create mode 100644 web/e2e/t256-reply.mjs
+
+diff --git a/internal/api/pm_reply_test.go b/internal/api/pm_reply_test.go
+new file mode 100644
+index 00000000..65cbd1ff
+--- /dev/null
++++ b/internal/api/pm_reply_test.go
+@@ -0,0 +1,130 @@
++package api_test
++
++import (
++	"encoding/json"
++	"fmt"
++	"io"
++	"net/http"
++	"os"
++	"strings"
++	"testing"
++	"testing/iotest"
++
++	"cadora/internal/pm"
++	"cadora/internal/provider"
++)
++
++type interruptedStream struct{ handlerTransport }
++
++func (s interruptedStream) RoundTrip(req *http.Request) (*http.Response, error) {
++	res, err := s.handlerTransport.RoundTrip(req)
++	if err != nil {
++		return nil, err
++	}
++	res.Body = io.NopCloser(io.MultiReader(res.Body, iotest.ErrReader(io.ErrUnexpectedEOF)))
++	return res, nil
++}
++
++func TestPMReplyIntegrity(t *testing.T) {
++	const partial = "我已经检查到第"
++	const head = "我整理了检查结果。"
++	detail := strings.Repeat("每一段都要原样保留。", 1200) + "\n\n第二段包含表情 🧑‍💻。\n最后一段核对完毕 ✅。"
++	pages := map[string][]any{}
++	for _, tc := range []struct{ name, text, end, status string }{
++		{"length", partial, "length", "length"},
++		{"json", partial, "length", "length"},
++		{"eof", partial, "", "unconfirmed"},
++		{"error", partial, "error", "read_error"},
++		{"malformed", partial, "error", "read_error"},
++		{"stop", head + "\n" + detail, "stop", ""},
++		{"tools", "我查过任务了。", "tool_calls", ""},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			c := queueClient(t)
++			first := true
++			model := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++				if tc.name == "json" {
++					if first {
++						first = false
++						w.WriteHeader(http.StatusBadRequest) // Force the non-streaming fallback.
++						return
++					}
++					w.Header().Set("Content-Type", "application/json")
++					fmt.Fprintf(w, `{"choices":[{"message":{"content":%q},"finish_reason":"length"}]}`, tc.text)
++					return
++				}
++				w.Header().Set("Content-Type", "text/event-stream")
++				if tc.name == "tools" && first {
++					first = false
++					fmt.Fprintln(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call1","function":{"name":"list_tasks","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`)
++					return
++				}
++				raw, _ := json.Marshal(tc.text)
++				fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":%s}}]}\n\n", raw)
++				switch tc.name {
++				case "eof", "error":
++					return
++				case "malformed":
++					fmt.Fprintln(w, "data: {")
++					return
++				case "tools":
++					fmt.Fprintln(w, "data: [DONE]")
++					return
++				}
++				fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":%q}]}\n\n", tc.end)
++				if tc.name == "length" {
++					fmt.Fprintln(w, "data: [DONE]")
++				}
++			})
++			client := &http.Client{Transport: handlerTransport{model}}
++			if tc.name == "error" {
++				client.Transport = interruptedStream{handlerTransport{model}}
++			}
++			a := pm.New(c.store, &provider.OpenAI{BaseURL: "http://model", HTTP: client, Model: "test"})
++			m, err := c.store.PostUserMessage("pm:demo", "请核对检查结果", "")
++			if err != nil {
++				t.Fatal(err)
++			}
++			a.Handle(m)
++			a.Wait()
++			ms, err := c.store.Messages("pm:demo")
++			if err != nil {
++				t.Fatal(err)
++			}
++			code, _, page := c.do("GET", "/api/v1/conversations/pm:demo/messages?limit=3", "")
++			if code != 200 || len(page) != 3 {
++				t.Fatalf("page %d size %d", code, len(page))
++			}
++			pages[tc.name] = page
++			progress := page[1].(map[string]any)
++			for _, b := range []map[string]any{ms[len(ms)-1].Body, page[2].(map[string]any)} {
++				got, _ := b["text"].(string)
++				if tc.name == "stop" {
++					got += "\n" + fmt.Sprint(b["detail"])
++				}
++				status, _ := b["replyStatus"].(string)
++				if got != tc.text || status != tc.status || b["streaming"] == true {
++					t.Fatalf("got %d bytes, status %q", len(got), status)
++				}
++				if progress["done"] != true || progress["replyStatus"] != b["replyStatus"] || progress["replyNotice"] != b["replyNotice"] {
++					t.Fatalf("progress %v", progress)
++				}
++				if status != "" && (progress["summary"] != b["replyNotice"] || b["replyNotice"] == nil) {
++					t.Fatalf("progress %v", progress)
++				}
++				if tc.end == "length" && b["finishReason"] != "length" {
++					t.Fatal("lost length")
++				}
++			}
++		})
++	}
++	if path := os.Getenv("T256_PAGES"); path != "" {
++		data, err := json.Marshal(pages)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if err := os.WriteFile(path, data, 0600); err != nil {
++			t.Fatal(err)
++		}
++	}
++}
+diff --git a/internal/pm/pm.go b/internal/pm/pm.go
+index 53d84b08..d2926333 100644
+--- a/internal/pm/pm.go
++++ b/internal/pm/pm.go
+@@ -120,7 +120,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
+ 	a.setPM(pmBot, "working", "理解你的需求")
+ 	defer a.setPM(pmBot, "idle", "")
+ 
+-	progress, err := a.Store.PostMessage(j.conversation, "pm", "progress", progressBody(0, false, ""))
++	progress, err := a.Store.PostMessage(j.conversation, "pm", "progress", progressBody(0, "", ""))
+ 	if err != nil {
+ 		return err
+ 	}
+@@ -128,7 +128,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
+ 	advance := func(to int) {
+ 		if to > step {
+ 			step = to
+-			a.Store.UpdateMessage(progress.ID, progressBody(step, false, ""))
++			a.Store.UpdateMessage(progress.ID, progressBody(step, "", ""))
+ 			a.setPM(pmBot, "working", steps[min(step, len(steps)-1)])
+ 		}
+ 	}
+@@ -138,7 +138,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
+ 		// A turn that ends early (store error, timeout) still closes its steps and the half-written reply,
+ 		// so a reloaded chat never shows PM thinking or writing forever.
+ 		if !finished {
+-			a.Store.UpdateMessage(progress.ID, progressBody(len(steps), true, "这次没处理完"))
++			a.Store.UpdateMessage(progress.ID, progressBody(len(steps), "", "这次没处理完"))
+ 			w.finish("这次没处理完，你可以再说一次。", "")
+ 		}
+ 	}()
+@@ -165,11 +165,36 @@ func (a *Agent) turn(ctx context.Context, j job) error {
+ 		res, err := a.Provider.Chat(ctx, req)
+ 		if err != nil {
+ 			reply, replyDetail = failureText(err)
++			w.reason, w.status = "", "error"
++			w.notice = "我这次没能完成回复。"
++			if strings.TrimSpace(w.buf.String()) != "" {
++				reply = w.buf.String()
++				w.status = "read_error"
++				w.notice = "我读取回复时出错了，已保留收到的部分。"
++			}
+ 			break
+ 		}
+ 		a.recordUsage(projectID, res)
+ 		spent += res.Usage.PromptTokens + res.Usage.CompletionTokens
+ 		m := res.Message
++		w.reason = res.FinishReason
++		switch w.reason {
++		case "length":
++			w.status = "length"
++			w.notice = "我的回复达到了长度上限，未能写完。"
++		case "", "stop", "tool_calls", "function_call":
++			if res.Unconfirmed {
++				w.status = "unconfirmed"
++				w.notice = "我没收到结束信号，回复可能不完整。"
++			}
++		default:
++			w.status = "interrupted"
++			w.notice = "我的回复提前结束了，内容可能不完整。"
++		}
++		if w.notice != "" {
++			reply = m.Content
++			break
++		}
+ 		if len(m.ToolCalls) == 0 || req.Tools == nil {
+ 			reply = strings.TrimSpace(m.Content)
+ 			break
+@@ -189,15 +214,17 @@ func (a *Agent) turn(ctx context.Context, j job) error {
+ 			msgs = append(msgs, *look)
+ 		}
+ 	}
+-	if reply == "" {
++	if reply == "" && w.notice == "" {
+ 		reply = "这次没能在限定步数内想清楚，我先停在这里。你可以换个说法再说一次。"
+ 	}
+ 	summary := "处理完了"
+ 	if len(did) > 0 {
+ 		summary = strings.Join(did, "；")
+ 	}
++	final := progressBody(len(steps), summary, w.notice)
++	w.annotate(final)
+ 	finished = true
+-	a.Store.UpdateMessage(progress.ID, progressBody(len(steps), true, summary))
++	a.Store.UpdateMessage(progress.ID, final)
+ 	// The final text replaces whatever was streamed: what a reconnecting client loads is the whole answer.
+ 	if err := w.finish(reply, replyDetail); err != nil {
+ 		return err
+@@ -226,6 +253,9 @@ type replyWriter struct {
+ 	msgID   string
+ 	buf     strings.Builder
+ 	flushed time.Time
++	reason  string
++	notice  string
++	status  string
+ }
+ 
+ // round starts a new model call: text from an earlier round is not part of this answer.
+@@ -266,12 +296,22 @@ func (w *replyWriter) discard() {
+ 	w.buf.Reset()
+ }
+ 
++func (w *replyWriter) annotate(body map[string]any) {
++	if w.reason != "" {
++		body["finishReason"] = w.reason
++	}
++	if w.notice != "" {
++		body["replyNotice"] = w.notice
++		body["replyStatus"] = w.status
++	}
++}
++
+ // finish stores the final reply, in the streamed message when there is one, and closes it.
+ func (w *replyWriter) finish(reply, detail string) error {
+-	text, folded := store.FormatPMText(reply, detail)
+-	body := map[string]any{"text": text}
+-	if folded != "" {
+-		body["detail"] = folded
++	body := map[string]any{"text": reply}
++	w.annotate(body)
++	if detail != "" {
++		body["detail"] = detail
+ 	}
+ 	if w.msgID == "" {
+ 		m, err := w.store.PostMessage(w.conv, "pm", "text", body)
+@@ -295,11 +335,18 @@ func stepFor(tool string) int {
+ 	return 1
+ }
+ 
+-func progressBody(active int, done bool, summary string) map[string]any {
++func progressBody(active int, summary, notice string) map[string]any {
++	// done closes the live indicator, even if writing ended early.
++	done := active == len(steps)
++	if notice != "" {
++		summary = notice
++	}
+ 	st := make([]map[string]string, len(steps))
+ 	for i, l := range steps {
+ 		state := "todo"
+ 		switch {
++		case notice != "" && i == writeStep:
++			state = "interrupted"
+ 		case done || i < active:
+ 			state = "done"
+ 		case i == active:
+diff --git a/internal/provider/provider.go b/internal/provider/provider.go
+index 95b79c06..8d3ef3a0 100644
+--- a/internal/provider/provider.go
++++ b/internal/provider/provider.go
+@@ -103,9 +103,11 @@ type Request struct {
+ }
+ 
+ type Response struct {
+-	Model   string
+-	Message Message
+-	Usage   Usage
++	FinishReason string
++	Unconfirmed  bool // SSE reached EOF without a finish reason or [DONE].
++	Model        string
++	Message      Message
++	Usage        Usage
+ }
+ 
+ type Usage struct {
+@@ -269,7 +271,10 @@ func (o *OpenAI) chatStream(ctx context.Context, req Request) (Response, error)
+ 	defer res.Body.Close()
+ 	if ct := res.Header.Get("Content-Type"); !strings.Contains(ct, "event-stream") {
+ 		// The server ignored "stream" and answered in one piece.
+-		out, _ := io.ReadAll(io.LimitReader(res.Body, 8<<20))
++		out, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
++		if err != nil {
++			return Response{}, err
++		}
+ 		r, err := o.parse(out)
+ 		if err == nil && r.Message.Content != "" {
+ 			req.OnDelta(r.Message.Content)
+@@ -282,6 +287,8 @@ func (o *OpenAI) chatStream(ctx context.Context, req Request) (Response, error)
+ 		calls   []ToolCall
+ 		usage   Usage
+ 		chunks  int
++		reason  string
++		done    bool
+ 	)
+ 	sc := bufio.NewScanner(res.Body)
+ 	sc.Buffer(make([]byte, 64<<10), 8<<20)
+@@ -293,12 +300,14 @@ func (o *OpenAI) chatStream(ctx context.Context, req Request) (Response, error)
+ 		}
+ 		data = strings.TrimSpace(data)
+ 		if data == "[DONE]" {
++			done = true
+ 			break
+ 		}
+ 		var chunk struct {
+ 			Model   string `json:"model"`
+ 			Choices []struct {
+-				Delta struct {
++				FinishReason string `json:"finish_reason"`
++				Delta        struct {
+ 					Content   string `json:"content"`
+ 					ToolCalls []struct {
+ 						Index    int    `json:"index"`
+@@ -326,6 +335,9 @@ func (o *OpenAI) chatStream(ctx context.Context, req Request) (Response, error)
+ 		if len(chunk.Choices) == 0 {
+ 			continue
+ 		}
++		if r := chunk.Choices[0].FinishReason; r != "" && reason != "length" {
++			reason = r
++		}
+ 		d := chunk.Choices[0].Delta
+ 		if d.Content != "" {
+ 			content.WriteString(d.Content)
+@@ -355,7 +367,13 @@ func (o *OpenAI) chatStream(ctx context.Context, req Request) (Response, error)
+ 	if model == "" {
+ 		model = o.Model
+ 	}
+-	return Response{Model: model, Message: Message{Role: "assistant", Content: content.String(), ToolCalls: calls}, Usage: usage}, nil
++	return Response{
++		FinishReason: reason,
++		Unconfirmed:  !done && reason == "",
++		Model:        model,
++		Message:      Message{Role: "assistant", Content: content.String(), ToolCalls: calls},
++		Usage:        usage,
++	}, nil
+ }
+ 
+ func (o *OpenAI) chat(ctx context.Context, req Request) (Response, error) {
+@@ -364,7 +382,10 @@ func (o *OpenAI) chat(ctx context.Context, req Request) (Response, error) {
+ 		return Response{}, err
+ 	}
+ 	defer res.Body.Close()
+-	out, _ := io.ReadAll(io.LimitReader(res.Body, 8<<20))
++	out, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
++	if err != nil {
++		return Response{}, err
++	}
+ 	return o.parse(out)
+ }
+ 
+@@ -373,7 +394,8 @@ func (o *OpenAI) parse(out []byte) (Response, error) {
+ 	var parsed struct {
+ 		Model   string `json:"model"`
+ 		Choices []struct {
+-			Message Message `json:"message"`
++			FinishReason string  `json:"finish_reason"`
++			Message      Message `json:"message"`
+ 		} `json:"choices"`
+ 		Usage Usage `json:"usage"`
+ 	}
+@@ -387,7 +409,7 @@ func (o *OpenAI) parse(out []byte) (Response, error) {
+ 	if model == "" {
+ 		model = o.Model
+ 	}
+-	return Response{Model: model, Message: parsed.Choices[0].Message, Usage: parsed.Usage}, nil
++	return Response{FinishReason: parsed.Choices[0].FinishReason, Model: model, Message: parsed.Choices[0].Message, Usage: parsed.Usage}, nil
+ }
+ 
+ // HTTPError is a non-200 answer from the model API. 429 means rate limited or out of quota.
+diff --git a/internal/store/pm_format.go b/internal/store/pm_format.go
+index a9aaa7ec..ec6490d7 100644
+--- a/internal/store/pm_format.go
++++ b/internal/store/pm_format.go
+@@ -69,7 +69,19 @@ func formatPMBody(author, kind string, body map[string]any) {
+ 		return
+ 	}
+ 	existingDetail, _ := body["detail"].(string)
++	// Never polish away a partial sentence.
++	if body["replyStatus"] != nil {
++		return
++	}
+ 	headline, detail := FormatPMText(text, existingDetail)
++	// For plain multi-paragraph answers, fold the original paragraphs without
++	// replacing the formatter's handling of explicit details or technical logs.
++	if body["finishReason"] == "stop" && detail == "" {
++		first, rest, multiline := strings.Cut(text, "\n")
++		if multiline && strings.HasPrefix(headline, first+"\n") {
++			headline, detail = first, rest
++		}
++	}
+ 	body["text"] = headline
+ 	if detail != "" {
+ 		body["detail"] = detail
+diff --git a/web/e2e/t256-reply.mjs b/web/e2e/t256-reply.mjs
+new file mode 100644
+index 00000000..a174d6e5
+--- /dev/null
++++ b/web/e2e/t256-reply.mjs
+@@ -0,0 +1,68 @@
++// T256_PAGES=/tmp/t256pages.json go test ./internal/api -run TestPMReplyIntegrity -count=1
++// After vite build, from web/: node e2e/t256-reply.mjs ../artifacts/T-256
++import { chromium, expect } from '@playwright/test'
++import { mkdir } from 'node:fs/promises'
++import { join } from 'node:path'
++import { readFileSync } from 'node:fs'
++
++const pages = JSON.parse(readFileSync(process.env.T256_PAGES || '/tmp/t256pages.json', 'utf8'))
++const out = process.argv[2]
++if (out) await mkdir(out, { recursive: true })
++for (const width of [375, 768, 1440]) {
++  const browser = await chromium.launch({ args: process.env.CADORA_SINGLE_PROCESS ? ['--single-process', '--no-zygote', '--disable-gpu', '--disable-frame-rate-limit', '--disable-gpu-vsync'] : [] })
++  try {
++    const page = await browser.newPage({ viewport: { width, height: 900 } })
++    await page.addInitScript(() => {
++      window.EventSource = class extends EventTarget {
++        constructor() {
++          super()
++          window.stream = this
++          queueMicrotask(() => this.dispatchEvent(new Event('open')))
++        }
++        close() {}
++      }
++    })
++    const project = { id: 'demo', name: 'Cadora' }
++    let messages
++    await page.route('http://demo.test/**', route => {
++      const path = decodeURIComponent(new URL(route.request().url()).pathname)
++      if (!path.startsWith('/api/')) return route.fulfill({ path: join('dist', path === '/' ? 'index.html' : path) })
++      const json = path.endsWith('/me') ? { user: 'demo', csrf: '' }
++        : path.endsWith('/projects') ? [project] : path.endsWith('/projects/demo') ? project
++        : path.endsWith('/overview') ? { segments: { tasks: { data: [] }, spaces: { data: [] }, inbox: { data: [] }, spend: { data: {} } } }
++        : path.endsWith('/conversations') ? [{ id: 'pm:demo', projectId: 'demo', kind: 'pm', title: 'Cadora' }]
++        : path.endsWith('/conversations/pm:demo/messages') ? messages : []
++      return route.fulfill({ json })
++    })
++
++    for (const key of ['length', 'eof', 'stop']) {
++      messages = pages[key]
++      await page.goto('about:blank')
++      await page.goto('http://demo.test/#/p/demo/pm')
++      const log = page.getByRole('log')
++      const reply = log.locator(`[data-message-id="${messages[2].id}"]`)
++      await expect(reply).toContainText(messages[2].text)
++      await page.reload()
++      await expect(reply).toContainText(messages[2].text)
++      if (key === 'stop') {
++        await reply.getByRole('button', { name: '展开详情' }).click()
++        const detail = reply.getByText('最后一段核对完毕', { exact: false }).last()
++        await expect(detail).toBeVisible()
++        expect(await detail.textContent()).toBe(messages[2].detail)
++        await detail.evaluate(el => el.scrollIntoView({ block: 'end' }))
++        await expect.poll(() => detail.evaluate(el => {
++          const range = document.createRange()
++          range.selectNodeContents(el)
++          const last = Array.from(range.getClientRects()).at(-1)
++          return !!last && el.contains(document.elementFromPoint(last.left + 1, last.top + last.height / 2))
++        })).toBe(true)
++      } else {
++        await expect(reply.getByRole('status')).toContainText(key === 'length' ? '长度上限' : '可能不完整')
++        await expect(log).not.toContainText('处理完了')
++      }
++      if (out) await page.screenshot({ path: join(out, key + '-' + width + '.png') })
++    }
++  } finally {
++    await browser.close()
++  }
++}
+diff --git a/web/src/components/chat/index.tsx b/web/src/components/chat/index.tsx
+index 698348dd..8a53f177 100644
+--- a/web/src/components/chat/index.tsx
++++ b/web/src/components/chat/index.tsx
+@@ -608,6 +608,12 @@ function BotBubble({ children }: { children: ReactNode }) {
+ 
+ function MessageBody({ message, children, compact }: { message: TextMessage; children: ReactNode; compact?: boolean }) {
+   if (compact && message.author === 'user') return <>{children}{message.detail && <p className="truncate text-xs opacity-80" title={message.detail}>{message.detail}</p>}</>
++  if (compact && message.author === 'pm' && message.detail) return (
++    <>
++      <BotBubble><ChatCardBody bubble detail={message.detail}>{children}</ChatCardBody></BotBubble>
++      <MetaLine at={message.at} />
++    </>
++  )
+   if (compact && message.conversationId?.startsWith('group:')) return <><BotBubble>{children}</BotBubble><MetaLine text={message.detail} at={message.at} /></>
+   if (compact) return (
+     <>
+@@ -684,6 +690,9 @@ function TextBubble({ m, task, lookup, onTaskClick, compact }: MessageLinks & {
+           </MessageBody>
+         </div>
+       )}
++      {m.replyNotice && (
++        <p role="status" className={cn('py-1 text-sm text-warning [overflow-wrap:anywhere]', !compact && 'px-3.5 pb-2')}>{m.replyNotice}</p>
++      )}
+     </ChatCard>
+   )
+ }
+diff --git a/web/src/components/chat/thinking.tsx b/web/src/components/chat/thinking.tsx
+index 168c1b71..829ae6ca 100644
+--- a/web/src/components/chat/thinking.tsx
++++ b/web/src/components/chat/thinking.tsx
+@@ -1,6 +1,6 @@
+ import { useId, useState, type ReactNode } from 'react'
+ import { useTranslation } from 'react-i18next'
+-import { Check, ChevronRight, Loader2 } from 'lucide-react'
++import { CircleAlert, Check, ChevronRight, Loader2 } from 'lucide-react'
+ import { taskStateMeta, toneDot } from '@/lib/status'
+ import { cn } from '@/lib/utils'
+ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+@@ -36,9 +36,9 @@ export function ThinkingSteps({ m, name, avatar }: { m: ProgressMessage; name?:
+             {executing ? <span className="size-2 rounded-full bg-primary" /> : avatar ?? <span className="size-6 rounded-full bg-muted" />}
+           </span>
+         </span>
+-        <span className="min-w-0 truncate">
++        <span className={cn('min-w-0', !m.replyNotice && 'truncate')}>
+           <span className="font-medium text-foreground">{who}</span>
+-          {m.done ? (
++          {m.replyNotice ? ` · ${m.replyNotice}` : m.done ? (
+             <>
+               {' '}{t('chat.stepsDone', { total })}
+               {m.summary && <> · {m.summary}</>}
+@@ -68,7 +68,7 @@ export function ThinkingSteps({ m, name, avatar }: { m: ProgressMessage; name?:
+             >
+               {s.label}
+             </span>
+-            <span className="sr-only">{t(s.state === 'done' ? 'chat.stepDone' : s.state === 'active' ? 'chat.stepActive' : 'chat.stepTodo')}</span>
++            <span className="sr-only">{s.state === 'interrupted' ? m.replyNotice : t(s.state === 'done' ? 'chat.stepDone' : s.state === 'active' ? 'chat.stepActive' : 'chat.stepTodo')}</span>
+           </li>
+         ))}
+       </ol>
+@@ -77,6 +77,7 @@ export function ThinkingSteps({ m, name, avatar }: { m: ProgressMessage; name?:
+ }
+ 
+ function StepIcon({ state }: { state: ProgressMessage['steps'][number]['state'] }) {
++  if (state === 'interrupted') return <CircleAlert className="size-5 shrink-0 text-warning" aria-hidden />
+   if (state === 'done')
+     return (
+       <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-success text-success-foreground" aria-hidden>
+diff --git a/web/src/lib/types.ts b/web/src/lib/types.ts
+index 9f89339f..34813656 100644
+--- a/web/src/lib/types.ts
++++ b/web/src/lib/types.ts
+@@ -485,7 +485,13 @@ export interface ChatImage {
+   height: number
+ }
+ 
+-export interface TextMessage extends MessageBase {
++interface ReplyStatus {
++  finishReason?: string
++  replyNotice?: string
++  replyStatus?: 'length' | 'unconfirmed' | 'read_error' | 'error' | 'interrupted'
++}
++
++export interface TextMessage extends MessageBase, ReplyStatus {
+   kind: 'text'
+   detail?: string
+   /** Markdown source; rendered as Markdown in the bubble, raw HTML stays text. */
+@@ -530,9 +536,9 @@ export interface DispatchItem {
+ }
+ 
+ /** A live, compact progress line (e.g. PM breaking a request into tasks). Expands to its steps. */
+-export interface ProgressMessage extends MessageBase {
++export interface ProgressMessage extends MessageBase, ReplyStatus {
+   kind: 'progress'
+-  steps: { label: string; state: 'done' | 'active' | 'todo' }[]
++  steps: { label: string; state: 'done' | 'active' | 'todo' | 'interrupted' }[]
+   done: boolean
+   summary?: string
+ }
+-- 
+2.43.0
+

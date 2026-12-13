@@ -608,6 +608,12 @@ function BotBubble({ children }: { children: ReactNode }) {
 
 function MessageBody({ message, children, compact }: { message: TextMessage; children: ReactNode; compact?: boolean }) {
   if (compact && message.author === 'user') return <>{children}{message.detail && <p className="truncate text-xs opacity-80" title={message.detail}>{message.detail}</p>}</>
+  if (compact && message.author === 'pm' && message.detail) return (
+    <>
+      <BotBubble><ChatCardBody bubble detail={message.detail}>{children}</ChatCardBody></BotBubble>
+      <MetaLine at={message.at} />
+    </>
+  )
   if (compact && message.conversationId?.startsWith('group:')) return <><BotBubble>{children}</BotBubble><MetaLine text={message.detail} at={message.at} /></>
   if (compact) return (
     <>
@@ -683,6 +689,9 @@ function TextBubble({ m, task, lookup, onTaskClick, compact }: MessageLinks & { 
             />
           </MessageBody>
         </div>
+      )}
+      {m.replyNotice && (
+        <p role="status" className={cn('py-1 text-sm text-warning [overflow-wrap:anywhere]', !compact && 'px-3.5 pb-2')}>{m.replyNotice}</p>
       )}
     </ChatCard>
   )
