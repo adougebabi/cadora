@@ -73,7 +73,7 @@ func setupCodeDesignRepo(t *testing.T, verifyYAML string) (tmp, origin string) {
 	}
 	run(t, seedRepo, "git", "add", ".")
 	run(t, seedRepo, "git", "commit", "-q", "-m", "init")
-	run(t, seedRepo, "git", "push", "-q", origin, "main")
+	run(t, seedRepo, "git", "push", "-q", origin, "main", "main:dev")
 	return tmp, origin
 }
 

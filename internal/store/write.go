@@ -301,7 +301,7 @@ func (s *Store) SaveSettings(projectID string, patch json.RawMessage) (*model.Pr
 //	merge  — awaiting_merge → queue the merge (the only way to land code: it must have passed verification)
 //	back   — send it back to the original bot with the person's note as the report
 //	retry  — run the current step again (parked or stalled tasks)
-//	skip   — skip verification and wait for merge, recorded as a debt
+//	skip   — advance past the current step, retaining a manual audit record
 //	cancel — stop all its runs and cancel the task
 //	approve — design prototypes (awaiting_approval)
 //	skip_design — go to development without waiting for the prototype (see SkipDesign)
@@ -313,6 +313,12 @@ func (s *Store) TaskAction(id, action string) (*model.Task, error) {
 // (PM on their behalf) or "" (the flow carrying out a decision the person already answered in chat).
 // The person's own actions show in the group as their own line; PM says what happens next.
 func (s *Store) TaskActionAs(id, action, by string) (*model.Task, error) {
+	if action == "skip" {
+		if by == "pm" {
+			return s.skipTask(id, skipPM, skipPM)
+		}
+		return s.SkipStep(id, "")
+	}
 	if action == "skip_design" {
 		return s.SkipDesign(id, "")
 	}
@@ -342,6 +348,11 @@ func (s *Store) TaskActionAs(id, action, by string) (*model.Task, error) {
 		}
 		if by == "user" {
 			if err := f.say("user", chatLine{Text: userActionText(t, action)}); err != nil {
+				return err
+			}
+		}
+		if t.State == "parked" {
+			if err := f.resolveTaskReport(action); err != nil {
 				return err
 			}
 		}
@@ -423,19 +434,6 @@ func (s *Store) TaskActionAs(id, action, by string) (*model.Task, error) {
 				return err
 			}
 			return f.say("pm", chatLine{Text: "好，" + id + " 我再安排一次，轮到时" + at(tx, t.BotID, "能接的 bot") + " 接着做", Mentions: []string{t.BotID}})
-		case "skip":
-			if err := need("verifying"); err != nil {
-				return err
-			}
-			if err := cancelActive(tx, now, id); err != nil {
-				return err
-			}
-			recordCalibration(tx, now, id, "skip_verify")
-			tx.Exec("UPDATE tasks SET state='awaiting_merge', updated=? WHERE id=?", now, id)
-			if err := f.debt("跳过了验收，合并前没有自动检查"); err != nil {
-				return err
-			}
-			return f.say("pm", chatLine{Text: "好，" + id + " 不验收了，我记了一笔待补的检查，等你合并"})
 		case "cancel":
 			if err := cancelActive(tx, now, id); err != nil {
 				return err
@@ -506,7 +504,7 @@ func requeueStep(tx *sql.Tx, now int64, t *model.Task) error {
 }
 
 func closeDecisions(tx *sql.Tx, taskID string) {
-	tx.Exec("UPDATE decisions SET state='answered', choice='superseded' WHERE task_id=? AND state='open'", taskID)
+	tx.Exec("UPDATE decisions SET state='answered', choice='superseded' WHERE task_id=? AND state='open' AND report_key=''", taskID)
 }
 
 func contains(list []string, v string) bool {
@@ -557,6 +555,10 @@ func (s *Store) Decide(id, optionID string) (*model.Decision, error) {
 // DecideWithReply commits the PM answer and card state together. Only the winning
 // request gets a message to hand to PM after commit. Flow decisions have no reply.
 func (s *Store) DecideWithReply(id, optionID string) (*model.Decision, *model.Message, error) {
+	return s.DecideWithReplyAs(id, optionID, "")
+}
+
+func (s *Store) DecideWithReplyAs(id, optionID, user string) (*model.Decision, *model.Message, error) {
 	var reply *model.Message
 	var d model.Decision
 	var opts string
@@ -568,6 +570,10 @@ func (s *Store) DecideWithReply(id, optionID string) (*model.Decision, *model.Me
 		return nil, nil, err
 	}
 	decodeJSON(opts, &d.Options)
+	skip := optionID == "skip" && d.Kind != "pm" && d.TaskID != ""
+	if skip && d.State != "open" {
+		return nil, nil, fail(409, "SKIP", "这张卡片已处理，请刷新任务详情查看进度")
+	}
 	if d.State != "open" {
 		return nil, nil, fail(409, "STATE", "decision %s is already answered", id)
 	}
@@ -578,9 +584,12 @@ func (s *Store) DecideWithReply(id, optionID string) (*model.Decision, *model.Me
 		}
 	}
 	if chosen == nil {
+		if skip {
+			return nil, nil, fail(409, "SKIP", "这张卡片不能跳过当前步骤，请刷新任务详情后再试")
+		}
 		return nil, nil, fail(400, "INVALID", "decision %s has no option %s", id, optionID)
 	}
-	err = s.write([]string{TopicMessages, TopicInbox, TopicTasks}, func(tx *sql.Tx) error {
+	err = s.write([]string{TopicMessages, TopicInbox, TopicTasks, TopicBots}, func(tx *sql.Tx) error {
 		res, err := tx.Exec("UPDATE decisions SET choice=?, state='answered' WHERE id=? AND state='open'", optionID, id)
 		if err != nil {
 			return err
@@ -588,6 +597,9 @@ func (s *Store) DecideWithReply(id, optionID string) (*model.Decision, *model.Me
 		if n, err := res.RowsAffected(); err != nil {
 			return err
 		} else if n == 0 {
+			if skip {
+				return fail(409, "SKIP", "这张卡片已处理，请刷新任务详情查看进度")
+			}
 			return fail(409, "STATE", "decision %s is already answered", id)
 		}
 		if d.Kind == "hotfix" && optionID == "retry" {
@@ -625,6 +637,10 @@ func (s *Store) DecideWithReply(id, optionID string) (*model.Decision, *model.Me
 				return err
 			}
 		}
+		if skip {
+			d.StepSkip, err = s.skipStep(tx, d.TaskID, user, skipCard)
+			return err
+		}
 		// The person's own answer, in their words; the question is folded under it.
 		text := "就「" + chosen.Label + "」吧"
 		if d.TaskID != "" {
@@ -636,6 +652,9 @@ func (s *Store) DecideWithReply(id, optionID string) (*model.Decision, *model.Me
 		return nil, nil, err
 	}
 	d.Choice, d.State = optionID, "answered"
+	if skip {
+		return &d, nil, nil
+	}
 	if err := s.applyDecision(d); err != nil {
 		return nil, nil, err
 	}
@@ -683,6 +702,10 @@ func (s *Store) applyDecision(d model.Decision) error {
 			}
 			p, err := projectTx(tx, t.ProjectID)
 			if err != nil {
+				return err
+			}
+			f := flowTx{tx: tx, t: t, now: now}
+			if err := f.resolveTaskReport("continue"); err != nil {
 				return err
 			}
 			// Two more tries before the cap is reached again.
@@ -738,8 +761,6 @@ func userActionText(t *model.Task, action string) string {
 		return t.ID + " 继续做吧"
 	case "retry":
 		return t.ID + " 任务重试吧"
-	case "skip":
-		return t.ID + " 跳过验收吧"
 	case "cancel":
 		return t.ID + " 不做了，取消吧"
 	case "approve":

@@ -369,7 +369,6 @@ func apiSourceText(source string) string {
 	return ""
 }
 
-
 // dbq is a *sql.DB or *sql.Tx.
 type dbq interface {
 	QueryRow(query string, args ...any) *sql.Row

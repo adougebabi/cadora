@@ -1,6 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo } from 'react'
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { api, isMock } from './backend'
+import { toast } from 'sonner'
 import { ApiError } from './http'
 import { OverviewContext, OVERVIEW_KEY, overviewKey, useOverviewSegment, type OverviewSnapshot } from './overview'
 import { applyMoveToTasks, projectActivity, mergeQueuePositions } from './queue'
@@ -15,7 +16,7 @@ import {
 } from './sidebar-cache'
 import { actionLines, assignmentLine, withActionEcho } from '@/store/action-echo'
 import { EMPTY_OUTBOX, mergeMessages, retryOptimistic, sendOptimistic, useOutbox } from '@/store/outbox'
-import type { Bot, ChatImage, CustomEngine, EngineApiInput, Me, Message, NewProject, Project, ProjectSettings, ProviderInput, QuotaWindowKey, Role, Task } from './types'
+import type { Bot, ChatImage, CustomEngine, EngineApiInput, Me, Message, NewProject, Project, ProjectSettings, ProviderInput, QuotaWindowKey, Role, StepSkip, Task } from './types'
 import { useLive } from './live'
 
 function getSidebarScope(qc: QueryClient): SidebarCacheScope | null {
@@ -473,6 +474,22 @@ export function useRetrySend() {
   )
 }
 
+function showSkip(record?: StepSkip) {
+  if (record) toast.success(`已跳过${record.step}，${record.next}`)
+  else toast.error('没有收到跳过记录，请刷新任务详情确认进度')
+}
+
+export function skipError(error: Error) {
+  if (error instanceof ApiError) {
+    if (error.code === 'SKIP') return error.message
+    if (error.status === 401) return '登录已过期，请重新登录后再试'
+    if (error.status === 403) return '无法确认操作权限，请刷新页面或重新登录再试'
+    if (error.status >= 500) return '服务暂时不可用，请稍后刷新任务详情再试'
+    return '任务或决策已变化，请刷新后查看当前步骤'
+  }
+  return '未收到操作结果，请检查网络并刷新任务详情后再试'
+}
+
 export function useTaskAction(projectId?: string) {
   const qc = useQueryClient()
   const project = useContext(OverviewContext)?.projectId
@@ -482,7 +499,13 @@ export function useTaskAction(projectId?: string) {
         projectId: projectId ?? qc.getQueryData<Task>(['task', taskId])?.projectId ?? project,
         taskId, line: actionLines[action],
       }, () => api.act(taskId, action)),
-    onSuccess: useInvalidateAll(),
+    onSuccess: (task, { action }) => {
+      if (action === 'skip') showSkip(task?.stepSkips?.at(-1))
+    },
+    onError: (error, { action }) => {
+      if (action === 'skip') toast.error(skipError(error))
+    },
+    onSettled: useInvalidateAll(),
   })
 }
 
@@ -502,8 +525,14 @@ export function useDecide(projectId?: string, taskId?: string) {
   return useMutation({
     mutationFn: ({ decisionId, optionId, label }: { decisionId: string; optionId: string; label?: string }) =>
       withActionEcho(qc, {
-        projectId, decisionId, taskId: taskId ?? '', line: taskId && label ? `就「${label}」吧` : undefined,
+        projectId, decisionId, taskId: taskId ?? '', line: taskId && label && optionId !== 'skip' ? `就「${label}」吧` : undefined,
       }, () => api.decide(decisionId, optionId)),
+    onSuccess: (result, { optionId }) => {
+      if (optionId === 'skip') showSkip(result?.stepSkip)
+    },
+    onError: (error, { optionId }) => {
+      if (optionId === 'skip') toast.error(skipError(error))
+    },
     onSettled: useInvalidateAll(),
   })
 }

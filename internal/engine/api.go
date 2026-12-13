@@ -453,7 +453,9 @@ var apiTools = []apiTool{
 func obj(props map[string]any, required ...string) map[string]any {
 	return map[string]any{"type": "object", "properties": props, "required": required}
 }
-func strParam(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
+func strParam(desc string) map[string]any {
+	return map[string]any{"type": "string", "description": desc}
+}
 
 const apiSystem = `You are a coding agent working in a git repository on the user's behalf. The working directory is the repository root.
 Use the tools to read code, make the changes the task asks for, run the project's checks, and commit your work with git (clear commit messages).

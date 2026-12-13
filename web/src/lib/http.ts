@@ -1,5 +1,5 @@
 // Client for the control plane API (/api/v1). Same surface as the mock in src/mock/api.ts.
-import type { Bot, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineApi, EngineApiInput, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderInput, ProviderSettings, ProviderTest, QueueEntry, Role, Run, Space, Spend, Task, TextMessage, Verification, KnowledgeView, Memory, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey } from './types'
+import type { Bot, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineApi, EngineApiInput, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderInput, ProviderSettings, ProviderTest, QueueEntry, Role, Run, Space, Spend, StepSkip, Task, TextMessage, Verification, KnowledgeView, Memory, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey } from './types'
 import { clearSidebarCache } from './sidebar-cache'
 
 export class ApiError extends Error {
@@ -94,8 +94,8 @@ export const httpApi = {
   },
   imageUrl: (id: string, download = false) => `/api/v1/images/${enc(id)}${download ? '?download=1' : ''}`,
   markRead: (conversationId: string) => call('POST', `/conversations/${enc(conversationId)}/read`),
-  act: (taskId: string, action: string) => call('POST', `/tasks/${enc(taskId)}/actions/${enc(action)}`),
-  decide: (decisionId: string, optionId: string) => call('POST', `/decisions/${enc(decisionId)}/choose`, { option: optionId }),
+  act: (taskId: string, action: string) => call<Task>('POST', `/tasks/${enc(taskId)}/actions/${enc(action)}`),
+  decide: (decisionId: string, optionId: string) => call<{ stepSkip?: StepSkip }>('POST', `/decisions/${enc(decisionId)}/choose`, { option: optionId }),
   resolveInbox: (id: string) => call('POST', `/inbox/${enc(id)}/dismiss`),
   saveSettings: (projectId: string, patch: Partial<ProjectSettings>) => call('PATCH', `/projects/${enc(projectId)}/settings`, patch),
   provider: () => call<ProviderSettings>('GET', '/provider'),

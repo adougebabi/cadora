@@ -115,7 +115,7 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
     } else if (item.kind === 'prototype' && actionId === 'approve') {
       act.mutate({ taskId: item.taskId!, action: 'approve' }, { onSuccess: () => toast.success(t('toast.approved', { task: item.taskId })) })
     } else if (item.kind === 'decision') {
-      decide.mutate({ decisionId: item.id.replace(/^decision:/, ''), optionId: actionId, label: item.actions.find(a => a.id === actionId)?.label }, { onSuccess: () => toast.success(t('toast.done')) })
+      decide.mutate({ decisionId: item.id.replace(/^decision:/, ''), optionId: actionId, label: item.actions.find(a => a.id === actionId)?.label }, { onSuccess: () => { if (actionId !== 'skip') toast.success(t('toast.done')) } })
     } else {
       resolve.mutate(item.id, { onSuccess: () => toast(item.kind === 'quota' ? '已移到等待中' : t('toast.done')) })
     }

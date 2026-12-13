@@ -134,3 +134,13 @@ test('drafts are consumed once, separated by account, conversation and field', a
   restoreReloadDrafts('Ben')
   assert.deepEqual(useUi.getState().drafts, {})
 })
+
+test('Vite evaluation errors stay retryable and wrapped chunk failures stay identifiable', async t => {
+  const { isChunkError, loadRoute, ChunkError, log } = await boot(t)
+  const runtime = new TypeError("Cannot read properties of undefined (reading 'startsWith')")
+  dispatch('vite:preloadError', { payload: runtime })
+  await assert.rejects(loadRoute(() => Promise.reject(runtime)), runtime)
+  assert.equal(isChunkError(runtime), false)
+  assert.equal(isChunkError(new ChunkError(new Error('missing'))), true)
+  assert.deepEqual(log, [])
+})

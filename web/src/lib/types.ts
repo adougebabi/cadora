@@ -96,7 +96,18 @@ interface QuotaTarget {
   name: string
 }
 
+export interface StepSkip {
+  step: string
+  next: string
+  by: string
+  source: string
+  at: number
+}
+
 export interface Task {
+  canSkip?: boolean
+  skipReason?: string
+  stepSkips?: StepSkip[]
   quotaTarget?: QuotaTarget
   /** "api": this task runs through its engine's model API (switched over when the CLI ran out of quota). */
   engineMode?: 'api'
@@ -549,6 +560,7 @@ export interface DecisionCardMessage extends MessageBase {
   question: string
   options: { id: string; label: string; detail: string; recommended?: boolean }[]
   chosen?: string
+  resolved?: boolean
 }
 
 export interface PrototypeScreenshot {

@@ -332,7 +332,7 @@ export const inbox: InboxItem[] = [
   {
     id: 'decision:D-7', kind: 'decision', projectId: 'cc', taskId: 'T-16', title: 'T-16 已打回 3 次',
     detail: 'PM 推荐：先做一次调研，确认 ComfyUI 的超时机制', at: hr(2),
-    actions: [{ id: 'cancel', label: '取消任务' }, { id: 'spike', label: '先调研', primary: true }],
+    actions: [{ id: 'cancel', label: '取消任务' }, { id: 'skip', label: '跳过这一步' }, { id: 'spike', label: '先调研', primary: true }],
   },
   {
     id: 'quota:vps-a:Codex', quotaTarget: { spaceId: 'vps-a', name: 'Codex' }, kind: 'quota', affectedTasks: tasks.filter(t => t.id === 'T-18'), title: 'VPS-A 上 Codex 额度用尽',
@@ -352,6 +352,13 @@ export const inbox: InboxItem[] = [
 ]
 
 export const messages: Message[] = [
+  { id: 'cad-p-stuck', conversationId: 'pm:cadora', author: 'pm', at: min(16), kind: 'text', taskId: 'T-50', text: '队列停住了，我查了空间分配和在线状态，没找到能接手的空间，建议先接通或分配一个空间。', detail: 'T-50 的执行空间已离线' },
+  {
+    id: 'cad-p-card', conversationId: 'pm:cadora', author: 'pm', at: min(16), kind: 'decision', decisionId: 'D-50', taskId: 'T-50',
+    question: 'T-50 接下来怎么安排？', resolved: true,
+    options: [{ id: 'first', detail: '', label: '我去接通或分配空间', recommended: true }, { id: 'second', detail: '', label: '先暂停这项任务' }],
+  },
+  { id: 'cad-p-recovered', conversationId: 'pm:cadora', author: 'pm', at: min(14), kind: 'text', taskId: 'T-50', text: '我确认队列恢复了，T-50 已经跑起来了。' },
   { id: 'cad-p1', conversationId: 'pm:cadora', author: 'pm', at: min(8), kind: 'text', text: 'T-50 写入规则 · 任务规则模板已合并' },
   { id: 'cad-batch', conversationId: 'group:cadora', author: 'pm', at: min(9), kind: 'dispatch_batch', items: [
     { taskId: 'T-49', title: '任务详情加跳过设计', to: 'cad-ops', reassignedTo: 'cad-dev', note: '', criteria: 3 },
@@ -386,6 +393,7 @@ export const messages: Message[] = [
     question: 'T-16 照片生成队列已经打回 3 次，每次都卡在 ComfyUI 超时上。怎么处理？',
     options: [
       { id: 'spike', label: '先做一次调研', detail: '限 30 分钟，搞清 ComfyUI 的超时和取消机制，再定方案', recommended: true },
+      { id: 'skip', label: '跳过这一步', detail: '跳过验收，等待你合并' },
       { id: 'continue', label: '继续让码头 修', detail: '再给 2 次机会' },
       { id: 'cancel', label: '取消任务', detail: '先不管这个问题' },
     ],

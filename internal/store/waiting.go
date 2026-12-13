@@ -19,6 +19,7 @@ const RunStalledAfter = 10 * time.Minute
 const RunOvertimeGrace = 10 * time.Minute
 
 type waitSnapshot struct {
+	graph   waitGraph
 	order   map[string]string
 	blocked map[string]string
 	notices []waitNotice
@@ -81,49 +82,23 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 		return snapshot
 	}
 
-	rows, err = tx.Query(`SELECT r.task_id, r.kind, t.deps, t.areas, t.changed_files, t.size, COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), r.bot_id, t.bot_pinned,
-			t.priority, t.parent_id, t.queue_manual, CASE WHEN t.parent_id<>'' THEN
-			(SELECT COUNT(*) FROM tasks sibling WHERE sibling.parent_id=t.parent_id AND sibling.rowid<=t.rowid) ELSE 0 END, t.engine_mode='api'
-		FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id
-		WHERE r.state='queued' AND r.cancel=0 AND (`+runnableTaskState+`) AND t.project_id=?
-			AND NOT EXISTS (SELECT 1 FROM runs r2 WHERE r2.task_id=r.task_id AND r2.state='running')
-		ORDER BY `+dispatchOrder, projectID)
+	queued, err := queuedRuns(tx, projectID)
 	if err != nil {
 		return snapshot
 	}
-	type queuedRun struct {
-		task, kind, deps, areas, files, size, engine, fallback, bot string
-		pinned, manual, api                                         bool
-		priority, parent                                            string
-		step                                                        int
-	}
-	var queued []queuedRun
-	for rows.Next() {
-		var q queuedRun
-		if err := rows.Scan(&q.task, &q.kind, &q.deps, &q.areas, &q.files, &q.size, &q.engine, &q.fallback, &q.bot, &q.pinned, &q.priority, &q.parent, &q.manual, &q.step, &q.api); err != nil {
-			rows.Close()
-			return snapshot
-		}
-		queued = append(queued, q)
-	}
-	rows.Close()
-
+	graph := dependencyGraph(queued, sit.DoneTasks)
+	snapshot.graph = graph
 	over, spend := overBudget(tx, projectID, s.day(s.now()), st)
 	for _, q := range queued {
 		if _, seen := out[q.task]; seen {
 			continue
 		}
 		fc := flow.Candidate{RunKind: q.kind, ProjectID: projectID, TaskID: q.task}
-		decodeJSON(q.deps, &fc.Deps)
-		for _, dep := range fc.Deps {
-			if !sit.DoneTasks[dep] {
-				snapshot.blocked[q.task] = "dependency"
-				snapshot.notices = append(snapshot.notices, waitNotice{"dep:" + dep, chatLine{TaskID: q.task, Text: fmt.Sprintf("%s 的依赖 %s 还没完成，我等它完成后再开始", q.task, dep)}})
-				out[q.task] = "依赖 " + dep + " 还没完成，完成后自动重试"
-				break
-			}
-		}
-		if snapshot.blocked[q.task] != "" {
+		if deps := graph[q.task]; len(deps) > 0 {
+			snapshot.blocked[q.task] = "dependency"
+			out[q.task] = graph.reason(q.task)
+			line := chatLine{TaskID: q.task, Text: fmt.Sprintf("%s 依赖 %s，我等前置任务都完成后再开始", q.task, deps[0]), Detail: out[q.task]}
+			snapshot.notices = append(snapshot.notices, waitNotice{"dep:" + deps[0], line})
 			continue
 		}
 		agent := agentRun(q.kind)
@@ -362,4 +337,36 @@ func (s *Store) slotRuns(spaceID string) ([]model.SlotRun, error) {
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+type queuedRun struct {
+	task, kind, deps, areas, files, size, engine, fallback, bot string
+	pinned, manual, api                                         bool
+	priority, parent                                            string
+	step                                                        int
+}
+
+func queuedRuns(tx *sql.Tx, projectID string) ([]queuedRun, error) {
+	rows, err := tx.Query(`SELECT r.task_id, r.kind, t.deps, t.areas, t.changed_files, t.size, COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), r.bot_id, t.bot_pinned,
+			t.priority, t.parent_id, t.queue_manual, CASE WHEN t.parent_id<>'' THEN
+			(SELECT COUNT(*) FROM tasks sibling WHERE sibling.parent_id=t.parent_id AND sibling.rowid<=t.rowid) ELSE 0 END, t.engine_mode='api'
+		FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id
+		WHERE r.state='queued' AND r.cancel=0 AND (`+runnableTaskState+`) AND t.project_id=?
+			AND NOT EXISTS (SELECT 1 FROM runs r2 WHERE r2.task_id=r.task_id AND r2.state='running')
+		ORDER BY `+dispatchOrder, projectID)
+	if err != nil {
+		return nil, err
+	}
+	var queued []queuedRun
+	for rows.Next() {
+		var q queuedRun
+		if err := rows.Scan(&q.task, &q.kind, &q.deps, &q.areas, &q.files, &q.size, &q.engine, &q.fallback, &q.bot, &q.pinned, &q.priority, &q.parent, &q.manual, &q.step, &q.api); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		queued = append(queued, q)
+	}
+	rows.Close()
+
+	return queued, rows.Err()
 }

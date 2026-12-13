@@ -370,7 +370,7 @@ export const api = {
     return structuredClone(msg)
   },
 
-  async act(taskId: string, action: string) {
+  async act(taskId: string, action: string, source = '详情菜单') {
     await wait(200)
     const t = taskById(taskId)
     if (!t) return
@@ -422,6 +422,16 @@ export const api = {
         }
       }
       setTask(t, 'ready')
+    } else if (action === 'skip') {
+      if (!withGate(t).canSkip) throw new Error('任务进度已变化，请刷新后再试')
+      setTask(t, 'awaiting_merge')
+      t.parkedReason = undefined
+      t.stepSkips = [...(t.stepSkips ?? []), { step: '验收', next: '等待你合并', at: Date.now(), source, by: '你' }]
+      db.inbox = db.inbox.filter(i => i.taskId !== taskId)
+      db.messages.forEach(m => {
+        if (m.kind === 'decision' && m.taskId === taskId) m.resolved = true
+      })
+      return withGate(t)
     } else if (action === 'skip_design') {
       const gate = withGate(t).skipDesign
       if (!gate?.allowed) throw new Error(gate?.reason ?? `${t.id} 没有可跳过的设计`)
@@ -444,6 +454,10 @@ export const api = {
 
   async decide(decisionId: string, optionId: string) {
     await wait(200)
+    if (optionId === 'skip' && decisionId === 'D-7') {
+      const task = await api.act('T-16', 'skip', '决策卡片')
+      return { stepSkip: task?.stepSkips?.at(-1) }
+    }
     db.messages.forEach((m) => {
       if (m.kind === 'decision' && m.decisionId === decisionId) m.chosen = optionId
     })
@@ -782,6 +796,8 @@ function skipDesignRule(dev: Task['state'], design: Task['state']): [boolean, st
 }
 
 function withGate(t: Task): Task {
+  const canSkip = t.state === 'verifying' || (t.id === 'T-16' && t.state === 'parked')
+  t = { ...t, canSkip, skipReason: canSkip ? '' : '当前步骤不能跳过，请查看任务进度' }
   const dev = t.kind === 'dev' ? t : db.tasks.find((x) => x.kind === 'dev' && x.deps.includes(t.id))
   const design = t.kind === 'design' ? t : t.kind === 'dev' ? db.tasks.find((x) => x.kind === 'design' && t.deps.includes(x.id)) : undefined
   if ((t.kind !== 'dev' && t.kind !== 'design') || !dev || !design) {

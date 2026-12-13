@@ -137,7 +137,10 @@ const taskReadCols = taskMetaCols + queuePosCol + taskTailCols
 
 const (
 	taskMetaCols = taskCols + ",target_branch,priority,size,labels,parent_id,bot_pinned,"
-	taskTailCols = ",design_reason,design_skip,engine_mode"
+	taskTailCols = `,design_reason,design_skip,
+ CASE WHEN state IN ('parked','verifying') THEN coalesce((SELECT kind FROM runs WHERE task_id=tasks.id ORDER BY rowid DESC LIMIT 1),'') ELSE '' END,
+ (SELECT json_group_array(json(record) ORDER BY rowid) FROM step_skips WHERE task_id=tasks.id),
+ engine_mode`
 	// taskListCols reads the raw queue_pos instead of queuePosCol: a whole project's list ranks its open
 	// tasks in Go (rankQueue) rather than counting the tasks ahead of each one in SQL, which grows with
 	// open tasks × project tasks.
@@ -170,8 +173,11 @@ func rankQueue(tasks []model.Task) {
 
 func scanTask(sc interface{ Scan(...any) error }) (model.Task, error) {
 	var t model.Task
-	var criteria, deps, flags, areas, checks, labels, skip string
-	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt, &t.Brief, &areas, &t.LastReport, &checks, &t.TargetBranch, &t.Priority, &t.Size, &labels, &t.ParentID, &t.BotPinned, &t.QueuePos, &t.DesignReason, &skip, &t.EngineMode)
+	var criteria, deps, flags, areas, checks, labels, skip, history string
+	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt, &t.Brief, &areas, &t.LastReport, &checks, &t.TargetBranch, &t.Priority, &t.Size, &labels, &t.ParentID, &t.BotPinned, &t.QueuePos, &t.DesignReason, &skip, &t.CurrentRunKind, &history, &t.EngineMode)
+	decodeJSON(history, &t.StepSkips)
+	t.SkipReason = planSkip(&t).reason
+	t.CanSkip = t.SkipReason == ""
 	t.Criteria, t.Deps, t.Flags, t.Areas, t.Checks, t.Labels = []model.Criterion{}, []string{}, []string{}, []string{}, []model.Check{}, []string{}
 	decodeJSON(labels, &t.Labels)
 	if t.Labels == nil {
@@ -297,7 +303,7 @@ func designGate(t *model.Task, related []model.Task) *model.SkipDesignGate {
 func isOpen(state string) bool { return state != "done" && state != "canceled" }
 
 func (s *Store) Runs(taskID string) ([]model.Run, error) {
-	rows, err := s.db.Query("SELECT id,task_id,kind,bot_id,space_id,engine,state,CASE WHEN started=0 THEN created ELSE started END AS st,ended,summary,minutes,cost FROM runs WHERE task_id=? ORDER BY st DESC, id DESC", taskID)
+	rows, err := s.db.Query("SELECT id,task_id,kind,bot_id,space_id,engine,state,CASE WHEN started=0 THEN created ELSE started END AS st,ended,summary,minutes,cost,coalesce((SELECT record FROM step_skips WHERE run_id=runs.id ORDER BY rowid DESC LIMIT 1),'') FROM runs WHERE task_id=? ORDER BY st DESC, id DESC", taskID)
 	if err != nil {
 		return nil, err
 	}
@@ -305,9 +311,13 @@ func (s *Store) Runs(taskID string) ([]model.Run, error) {
 	out := []model.Run{}
 	for rows.Next() {
 		var r model.Run
+		var skip string
 		var cost sql.NullFloat64
-		if err := rows.Scan(&r.ID, &r.TaskID, &r.Kind, &r.BotID, &r.SpaceID, &r.Engine, &r.State, &r.StartedAt, &r.EndedAt, &r.Summary, &r.Minutes, &cost); err != nil {
+		if err := rows.Scan(&r.ID, &r.TaskID, &r.Kind, &r.BotID, &r.SpaceID, &r.Engine, &r.State, &r.StartedAt, &r.EndedAt, &r.Summary, &r.Minutes, &cost, &skip); err != nil {
 			return nil, err
+		}
+		if skip != "" {
+			decodeJSON(skip, &r.StepSkip)
 		}
 		if cost.Valid {
 			r.Cost = &cost.Float64
@@ -703,7 +713,10 @@ func (s *Store) Inbox() ([]model.InboxItem, error) {
 			}
 		case "awaiting_merge":
 			detail := t.Summary
-			if detail == "" {
+			if n := len(t.StepSkips); n > 0 && t.StepSkips[n-1].At == t.UpdatedAt {
+				rec := t.StepSkips[n-1]
+				detail = "已跳过" + rec.Step + "，" + rec.Next
+			} else if detail == "" {
 				detail = "验收已通过，等你合并"
 			}
 			add(model.InboxItem{ID: "merge:" + t.ID, Kind: "merge", ProjectID: t.ProjectID, TaskID: t.ID, Title: t.ID + " " + t.Title, Detail: detail, At: t.UpdatedAt,
@@ -722,9 +735,14 @@ func (s *Store) Inbox() ([]model.InboxItem, error) {
 				it.Detail = "推荐：" + o.Label + "。" + o.Detail
 			}
 		}
-		// Phones fit two buttons: the recommended option, and the last option (usually "cancel").
+		// Keep the recommended and last options, plus the explicit step skip.
 		if n := len(d.Options); n > 0 {
 			lastOpt := d.Options[n-1]
+			for _, o := range d.Options {
+				if o.ID == "skip" && o.ID != lastOpt.ID {
+					it.Actions = append(it.Actions, model.Action{ID: o.ID, Label: o.Label})
+				}
+			}
 			for _, o := range d.Options {
 				if o.Recommended && o.ID != lastOpt.ID {
 					it.Actions = append(it.Actions, model.Action{ID: lastOpt.ID, Label: lastOpt.Label}, model.Action{ID: o.ID, Label: o.Label, Primary: true})
