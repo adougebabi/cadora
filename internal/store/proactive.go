@@ -207,7 +207,7 @@ func (s *Store) reportProjectQueueProgress(projectID string) error {
 			}
 		}
 		if stuck.key != "" {
-			if !strings.HasPrefix(stuck.key, "stalled:") && (snapshot.reasons[stuck.taskID] == "" || snapshot.reasons[stuck.taskID] == "马上开始") {
+			if !strings.HasPrefix(stuck.key, "stalled:") && !strings.HasPrefix(stuck.key, "dispatch:") && (snapshot.reasons[stuck.taskID] == "" || snapshot.reasons[stuck.taskID] == "马上开始") {
 				return nil
 			}
 			if err := stuck.explainStop(tx, projectID, st, snapshot); err != nil {
@@ -297,6 +297,9 @@ func (stuck *queueStuck) explainStop(tx *sql.Tx, projectID string, st *ProjectSt
 	command := brand.Binary + " project status " + projectID
 	next := "查看阻塞项并处理"
 	switch {
+	case strings.HasPrefix(stuck.key, "dispatch:"):
+		stuck.summary = "派工异常，空间领活持续失败，不是引擎限额"
+		next = "检查派工接口"
 	case strings.HasPrefix(stuck.key, "stalled:"):
 		stuck.summary = "队列卡在 " + stuck.taskID + "，超时后我会重新排队"
 		next = "核对运行状态"

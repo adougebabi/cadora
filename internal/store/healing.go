@@ -73,7 +73,11 @@ func (s *Store) diagnose(tx *sql.Tx, task string) (diagnosis, error) {
 }
 
 func recordPM(tx *sql.Tx, now int64, run, text, detail string) error {
-	_, err := tx.Exec("UPDATE runs SET pm_log=pm_log||? WHERE id=?", fmt.Sprintf("[%d] PM %s\n%s\n", now, text, detail), run)
+	// Keep the audit trail in the run's existing JSON so it commits atomically
+	// with the scheduler change, including on databases predating self-healing.
+	_, err := tx.Exec(`UPDATE runs SET result=json_set(result, '$.pmLog',
+		coalesce(json_extract(result,'$.pmLog'),'') || ?) WHERE id=?`,
+		fmt.Sprintf("[%d] PM %s\n%s\n", now, text, detail), run)
 	return err
 }
 

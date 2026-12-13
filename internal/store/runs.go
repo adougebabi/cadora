@@ -1445,7 +1445,7 @@ func (s *Store) appendLog(runID string, lines []string) error {
 // RunLog returns the last lines of a run's log.
 func (s *Store) RunLog(runID string, last int) ([]string, error) {
 	var record, pmLog string
-	err := s.db.QueryRow("SELECT limit_record, pm_log FROM runs WHERE id=?", runID).Scan(&record, &pmLog)
+	err := s.db.QueryRow("SELECT limit_record, coalesce(json_extract(nullif(result,''),'$.pmLog'),'') FROM runs WHERE id=?", runID).Scan(&record, &pmLog)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, notFound("run", runID)
 	}
@@ -1526,8 +1526,10 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		var started int64
 		var canceled int
 		var resetID int64
-		if err := tx.QueryRow("SELECT kind, task_id, bot_id, started, engine, cancel, quota_reset_id FROM runs WHERE id=?", runID).
-			Scan(&kind, &taskID, &botID, &started, &engine, &canceled, &resetID); err != nil {
+		var pmLog string
+		if err := tx.QueryRow(`SELECT kind, task_id, bot_id, started, engine, cancel, quota_reset_id,
+			coalesce(json_extract(nullif(result,''),'$.pmLog'),'') FROM runs WHERE id=?`, runID).
+			Scan(&kind, &taskID, &botID, &started, &engine, &canceled, &resetID, &pmLog); err != nil {
 			return err
 		}
 		t, err := taskTx(tx, taskID)
@@ -1546,17 +1548,22 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		if outcome == "" {
 			return fail(400, "INVALID", "outcome must be succeeded, failed or quota")
 		}
+		// Preserve PM records written before dispatch. Workers cannot set this field.
+		result := encodeJSON(struct {
+			RunResult
+			PMLog string `json:"pmLog,omitempty"`
+		}{r, pmLog})
 		summary := truncate(r.Summary, 300)
 		if canceled != 0 || runTaskStates[kind] != t.State || (t.Kind == "design" && kind != "design") {
 			// The person stopped the task while this run was going: record the run, but the flow stays put
 			// (a late result must not send a paused or canceled task back into work).
-			tx.Exec("UPDATE runs SET state='canceled', ended=?, minutes=?, summary=?, result=?, cost=? WHERE id=?", now, minutes, summary, encodeJSON(r), r.CostUSD, runID)
+			tx.Exec("UPDATE runs SET state='canceled', ended=?, minutes=?, summary=?, result=?, cost=? WHERE id=?", now, minutes, summary, result, r.CostUSD, runID)
 			if botID != "" {
 				tx.Exec("UPDATE bots SET status='idle', activity='', current_task_id='' WHERE id=? AND current_task_id=?", botID, taskID)
 			}
 			return nil
 		}
-		if _, err := tx.Exec("UPDATE runs SET state=?, ended=?, minutes=?, summary=?, result=?, cost=? WHERE id=?", outcome, now, minutes, summary, encodeJSON(r), r.CostUSD, runID); err != nil {
+		if _, err := tx.Exec("UPDATE runs SET state=?, ended=?, minutes=?, summary=?, result=?, cost=? WHERE id=?", outcome, now, minutes, summary, result, r.CostUSD, runID); err != nil {
 			return err
 		}
 		// Statistics never decide the run: a failed write is undone and logged, the result still counts.
