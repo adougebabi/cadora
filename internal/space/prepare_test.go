@@ -33,7 +33,7 @@ func TestPrepareTakesBranchFromStuckWorktree(t *testing.T) {
 	}
 	origin := filepath.Join(dir, "origin")
 	os.MkdirAll(origin, 0o755)
-	sh(origin, "git init -q -b main && echo a > f && git add f && git commit -qm a")
+	sh(origin, "git init -q -b main && echo a > f && git add f && git commit -qm a && git branch dev")
 
 	n := &Node{Dir: filepath.Join(dir, "data"), Log: log.New(io.Discard, "", 0), running: map[string]context.CancelFunc{}}
 	ctx := context.Background()
@@ -158,5 +158,68 @@ func TestIntegrateAlreadyIncludedTask(t *testing.T) {
 				t.Fatalf("task branch was unnecessarily pushed: got %s, want %s", raw, originalBranch)
 			}
 		})
+	}
+}
+
+func TestPrepareTaskBranch(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct{ name, change, wantRef, wantErr string }{
+		{"fresh dev", "git checkout -q dev && git commit --allow-empty -qm latest", "dev", ""},
+		{"deleted dev", "git branch -D dev", "", "origin/dev"},
+		{"fetch failed", "", "", "拉取 origin 失败"},
+		{"existing remote", "git branch cadora/T-1 main && git branch -D dev", "cadora/T-1", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newPrepareFixture(t)
+			cache, err := f.n.cache(ctx, f.origin, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.change == "" {
+				gitT(t, cache, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "missing"))
+			} else {
+				f.sh(f.origin, tc.change)
+			}
+			spec := store.RunSpec{RunID: "R-1", TaskID: "T-1", Kind: "dev", Repo: store.RepoSpec{URL: f.origin, Target: "main", Branch: "cadora/T-1", StartBranch: "main"}}
+			work, base, err := f.n.prepare(ctx, spec, newReporter(f.n, spec.RunID, nil), false)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) || work != "" || hasRef(ctx, cache, "refs/heads/"+spec.Repo.Branch) {
+					t.Fatalf("expected %q without a branch, got work=%q err=%v", tc.wantErr, work, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := gitT(t, f.origin, "rev-parse", tc.wantRef)
+			if head := gitT(t, work, "rev-parse", "HEAD"); head != want || base != want || gitT(t, work, "branch", "--show-current") != spec.Repo.Branch {
+				t.Fatalf("HEAD=%s base=%s want %s", head, base, want)
+			}
+		})
+	}
+}
+
+func TestPreparePreservesUnpublishedBranch(t *testing.T) {
+	f := newPrepareFixture(t)
+	ctx := context.Background()
+	spec := store.RunSpec{RunID: "R-1", TaskID: "T-1", Kind: "dev", Repo: store.RepoSpec{URL: f.origin, Target: "main", Branch: "cadora/T-1"}}
+	work, _, err := f.n.prepare(ctx, spec, newReporter(f.n, spec.RunID, nil), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gitT(t, work, "commit", "--allow-empty", "-qm", "unpublished")
+	want := gitT(t, work, "rev-parse", "HEAD")
+	f.commit(map[string]string{"new": "dev advanced"})
+	for _, run := range []string{"R-2", "R-3"} {
+		if run == "R-3" {
+			// The remote now exists, but lacks the local commit.
+			gitT(t, f.origin, "branch", spec.Repo.Branch, "main^")
+		}
+		spec.RunID = run
+		reused, base, err := f.n.prepare(ctx, spec, newReporter(f.n, run, nil), false)
+		if err != nil || reused != work || base != want || gitT(t, work, "rev-parse", "HEAD") != want {
+			t.Fatalf("%s: reused=%q base=%s want %s err=%v", run, reused, base, want, err)
+		}
+		f.n.unclaim(run)
 	}
 }

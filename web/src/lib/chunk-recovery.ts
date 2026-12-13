@@ -17,12 +17,13 @@ function isRequestError(error: unknown) {
   return error instanceof Error && 'status' in error && typeof error.status === 'number'
 }
 
-function isChunkError(error: unknown) {
+export function isChunkError(error: unknown) {
+  if (error instanceof ChunkError) return true
   if (isRequestError(error)) return false
   if (error && typeof error === 'object' && preloadErrors.has(error)) return true
   const message = error instanceof Error ? error.message : String(error)
   return (error instanceof Error && error.name === 'ChunkLoadError') ||
-    /^(ChunkLoadError\b|Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed)/i.test(message)
+    /^(ChunkLoadError\b|Loading chunk .+ failed|Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed)/i.test(message)
 }
 
 async function reloadWhenReady(manual: boolean) {
@@ -88,8 +89,12 @@ export function installChunkRecovery(snapshot: () => void) {
   saveDrafts = snapshot
   window.addEventListener('vite:preloadError', (event) => {
     const error = event.payload
+    // Vite also reports exceptions thrown while evaluating a downloaded module.
     if (isRequestError(error)) return
-    if (error && typeof error === 'object') preloadErrors.add(error)
+    if (error instanceof Error && /^(Unable to preload CSS|CSS preload failed)/i.test(error.message)) {
+      preloadErrors.add(error)
+    }
+    if (error != null && !isChunkError(error)) return
     if (navigator.onLine) void recoverChunk()
   })
   const handle = (error: unknown) => {

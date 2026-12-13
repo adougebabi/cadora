@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { Component, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
@@ -38,6 +38,7 @@ function useBotLookup(projectId?: string) {
   const list = bots.data ?? []
   const pm = list.find((b) => b.role === 'pm' && b.projectId === projectId)
   return (author: Author | string): Bot | undefined => {
+    if (typeof author !== 'string' || !author) return undefined
     if (author === 'pm') return pm
     if (author.startsWith('bot:')) return list.find((b) => b.id === author.slice(4))
     return list.find((b) => b.id === author)
@@ -202,9 +203,13 @@ export function MessageList({
   const end = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLOListElement>(null)
   const last = messages[messages.length - 1]
-  const lastKey = last
-    ? `${last.id}:${last.kind === 'progress' ? last.steps.findIndex((s) => s.state === 'active') + String(last.done) : last.kind === 'text' ? `${last.localStatus ?? ''}:${last.text.length}:${last.streaming ?? ''}` : ''}`
-    : ''
+  let lastKey = last?.id ?? ''
+  if (last?.kind === 'progress') {
+    const active = Array.isArray(last.steps) ? last.steps.findIndex(step => step?.state === 'active') : -1
+    lastKey += `:${active}:${last.done}`
+  } else if (last?.kind === 'text') {
+    lastKey += `:${last.localStatus ?? ''}:${last.text?.length ?? 0}:${last.streaming ?? ''}`
+  }
   let latestSendingId = ''
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]
@@ -227,8 +232,9 @@ export function MessageList({
     <ol ref={listRef} role="log" className="space-y-1 px-3 py-4 lg:px-6" aria-live="polite">
       {messages.map((m, i) => {
         const prev = messages[i - 1]
-        const group = m.conversationId.startsWith('group:')
-        const newDay = group && prev && new Date(prev.at).toDateString() !== new Date(m.at).toDateString()
+        const group = typeof m.conversationId === 'string' && m.conversationId.startsWith('group:')
+        const newDay = group && prev && Number.isFinite(m.at) && Number.isFinite(prev.at) &&
+          new Date(prev.at).toDateString() !== new Date(m.at).toDateString()
         const firstOfRun = !prev || newDay || prev.author !== m.author ||
           (!group && (m.kind === 'dispatch' || prev.kind === 'event' || m.at - prev.at > 10 * 60_000))
         return (
@@ -238,21 +244,18 @@ export function MessageList({
             data-send-status={m.kind === 'text' ? m.localStatus : undefined}
             className={firstOfRun && i > 0 ? 'pt-3' : undefined}
           >
-            {newDay && (
-              <div className="mb-4 flex items-center gap-3 text-xs text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
-                <time dateTime={new Date(m.at).toISOString()}>{new Date(m.at).toLocaleDateString('zh-CN', { dateStyle: 'long' })}</time>
-              </div>
-            )}
-            <MessageRow
-              message={m}
-              taskById={taskById}
-              bot={lookup(m.author)}
-              lookup={lookup}
-              showHead={firstOfRun}
-              onTaskClick={onTaskClick}
-              onRetry={retrySend}
-              newerDesign={m.kind === 'prototype' ? latestDesign.get(`${m.conversationId}|${m.taskId}`) : undefined}
-            />
+            <MessageBoundary message={m}>
+              {newDay && <DaySeparator at={m.at} />}
+              <MessageRow
+                message={m}
+                taskById={taskById}
+                lookup={lookup}
+                showHead={firstOfRun}
+                onTaskClick={onTaskClick}
+                onRetry={retrySend}
+                newerDesign={m.kind === 'prototype' ? latestDesign.get(`${m.conversationId}|${m.taskId}`) : undefined}
+              />
+            </MessageBoundary>
           </li>
         )
       })}
@@ -286,10 +289,43 @@ function SendingIndicator() {
   )
 }
 
+function DaySeparator({ at }: { at: number }) {
+  const date = new Date(at)
+  if (!Number.isFinite(date.getTime())) return null
+  return (
+    <div className="mb-4 flex items-center gap-3 text-xs text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
+      <time dateTime={date.toISOString()}>{date.toLocaleDateString('zh-CN', { dateStyle: 'long' })}</time>
+    </div>
+  )
+}
+
+function UnavailableMessage() {
+  return <p className="py-2 ps-10 text-[13px] text-muted-foreground">这条消息无法显示</p>
+}
+
+class MessageBoundary extends Component<{ message: Message; children: ReactNode }> {
+  state = { failed: false, message: this.props.message }
+
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  static getDerivedStateFromProps({ message }: { message: Message }, state: { message: Message }) {
+    return message === state.message ? null : { message, failed: false }
+  }
+
+  componentDidCatch(error: unknown) {
+    console.error('[chat-message]', this.props.message.id, error)
+  }
+
+  render() {
+    return this.state.failed ? <UnavailableMessage /> : this.props.children
+  }
+}
+
 function MessageRow({
   message,
   taskById,
-  bot,
   lookup,
   showHead,
   onTaskClick,
@@ -298,7 +334,6 @@ function MessageRow({
 }: {
   message: Message
   taskById: Map<string, Task>
-  bot?: Bot
   lookup: (a: string) => Bot | undefined
   showHead: boolean
   onTaskClick?: (id: string) => void
@@ -307,8 +342,13 @@ function MessageRow({
   newerDesign?: number
 }) {
   const { t } = useTranslation()
+  if (!message.kind || !message.author || !message.conversationId ||
+      ((message.kind === 'text' || message.kind === 'event') && typeof message.text !== 'string')) {
+    return <UnavailableMessage />
+  }
+  const bot = lookup(message.author)
   const task = 'taskId' in message && message.taskId ? taskById.get(message.taskId) : undefined
-  const group = message.conversationId.startsWith('group:')
+  const group = message.conversationId?.startsWith('group:')
   const m = group && message.kind === 'event' ? eventBubble(message) : message
   if (m.kind === 'event') {
     return (
@@ -328,7 +368,7 @@ function MessageRow({
       failed &&
       images.length > 0 &&
       (m.localErrorCode === 'IMAGES_UNSUPPORTED' || m.localErrorCode === 'ENDPOINT_IMAGES_UNSUPPORTED')
-    const prefix = group && m.taskId && m.text.startsWith(m.taskId + ' ') ? m.taskId + ' ' : ''
+    const prefix = group && m.taskId && m.text?.startsWith(m.taskId + ' ') ? m.taskId + ' ' : ''
     const reference = m.taskId && <TaskRef id={m.taskId} title={task && t(`taskState.${task.state}`)} onClick={onTaskClick} own={!failed} />
     const mention = target && <Mention bot={target} own={!failed} />
     const hasText = m.text.trim() !== '' || !!m.detail || !!target
@@ -483,7 +523,7 @@ function NoVisionActions({ m, onRetry }: { m: TextMessage; onRetry?: RetryFn }) 
 }
 
 function MessageBody({ message, children }: { message: TextMessage; children: ReactNode }) {
-  if (!message.conversationId.startsWith('group:') && !message.detail) return children
+  if (!message.conversationId?.startsWith('group:') && !message.detail) return children
   return <ChatCardBody bubble detail={message.detail}>{children}</ChatCardBody>
 }
 
@@ -551,9 +591,9 @@ function Assignment({ item, lookup }: Pick<MessageLinks, 'lookup'> & { item: Dis
   return (
     <div className="flex flex-wrap items-center gap-x-2 text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
       {item.reassignedTo ? <>
-        <span className="min-w-0 leading-11">我原先派给 {mention(item.to)}</span>
-        <span className="min-w-0 leading-11">现改派至 {mention(item.reassignedTo)}</span>
-      </> : <span className="min-w-0 leading-11">我已派给 {mention(item.to)}</span>}
+        {item.to && <span className="min-w-0 leading-11">我原先派给 {mention(item.to)}</span>}
+        <span className="min-w-0 leading-11">{item.to ? '现改派至' : '现指派给'} {mention(item.reassignedTo)}</span>
+      </> : <span className="min-w-0 leading-11">{item.to ? <>我已派给 {mention(item.to)}</> : '未指派'}</span>}
     </div>
   )
 }
@@ -640,7 +680,7 @@ function DispatchCard({ m, task, lookup, onTaskClick }: MessageLinks & { m: Disp
 }
 
 function ResultCard({ m, task, onTaskClick }: { m: ResultCardMessage; task?: Task; onTaskClick?: (id: string) => void }) {
-  if (m.conversationId.startsWith('group:') && m.phase === 'result' && !m.actions?.length) {
+  if (m.conversationId?.startsWith('group:') && m.phase === 'result' && !m.actions?.length) {
     const legacy = m.headline.match(/^已提交 (\d+) 个文件$/)
     if (m.outcome !== 'fail' && (m.commit || legacy)) {
       const sha = m.detail?.match(/ · ([a-f0-9]{7,40}) · \d+ 分钟$/)?.[1]
@@ -694,7 +734,7 @@ function GeneralResult({ m, onTaskClick }: { m: ResultCardMessage; onTaskClick?:
           )}
         </ChatCardMeta>
         <ChatCardTitle>{m.headline}</ChatCardTitle>
-        {m.detail && (m.conversationId.startsWith('group:') ? <ChatCardBody detail={m.detail} /> : <ChatCardBody>{m.detail}</ChatCardBody>)}
+        {m.detail && (m.conversationId?.startsWith('group:') ? <ChatCardBody detail={m.detail} /> : <ChatCardBody>{m.detail}</ChatCardBody>)}
         {done && (
           <p className="flex items-center gap-1 text-[13px] text-muted-foreground">
             <Check className="size-3.5 shrink-0" aria-hidden />
@@ -829,7 +869,7 @@ function PrototypeCard({ m, onTaskClick, supersededBy }: { m: PrototypeCardMessa
   const { t } = useTranslation()
   const act = useTaskAction()
   const navigate = useNavigate()
-  const delivery = m.conversationId.startsWith('group:') && m.state === 'approved'
+  const delivery = m.conversationId?.startsWith('group:') && m.state === 'approved'
   if (isCodeDesign(m) || delivery || supersededBy) {
     return (
       <DesignChatCard

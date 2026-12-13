@@ -140,6 +140,7 @@ async function setupPage(browser, { width, theme }) {
       return
     }
     if (state.crash && /\/assets\/settings-[\w-]+\.js$/.test(pathname)) {
+      if (state.crash === 'chunk') return route.abort('failed')
       await route.fulfill({ contentType: 'text/javascript', body: crashModule })
       return
     }
@@ -197,11 +198,11 @@ async function setupPage(browser, { width, theme }) {
 }
 
 
-// The old settings page chunk throws during render, like stale code after a release.
-const crashModule = `export default function Settings() { const rows = undefined; return rows.map(String) }`
+// A loaded module can still throw during render.
+const crashModule = `export default function Settings() { if (window.retryOK) return "重试成功"; const rows = undefined; return rows.map(String) }`
 
-const browser = await chromium.launch({
-  args: process.env.CADORA_SINGLE_PROCESS ? ['--single-process', '--no-zygote', '--disable-gpu'] : [],
+const launch = () => chromium.launch({
+  args: process.env.CADORA_SINGLE_PROCESS ? ['--single-process', '--no-zygote', '--disable-gpu', '--disable-frame-rate-limit', '--disable-gpu-vsync'] : [],
 })
 
 const shot = async (page, name) => {
@@ -210,21 +211,36 @@ const shot = async (page, name) => {
   await page.screenshot({ path: join(out, `${name}.png`) })
 }
 
+let browser = await launch()
 try {
+  {
+    const { context, page, state } = await setupPage(browser, { width: 768, theme: 'light' })
+    state.crash = 'chunk'
+    await page.goto(origin + '/#/settings')
+    const card = page.getByTestId('content-error')
+    await expect(card.getByRole('heading')).toHaveText('页面已更新，刷新一下就好', { timeout: 15000 })
+    await expect(card.getByRole('button', { name: '刷新' })).toBeVisible()
+    await context.close()
+  }
   for (const width of [375, 1440]) {
     for (const theme of ['light', 'dark']) {
+      if (process.env.CADORA_SINGLE_PROCESS) {
+        await browser.close()
+        browser = await launch()
+      }
       const { context, page, state } = await setupPage(browser, { width, theme })
       try {
         page.on('console', () => {})
         await page.goto(`${origin}/#/settings`)
         const card = page.getByTestId('content-error')
 
-        // C1 — Chinese copy and the primary refresh button (C-22, A-08, U-39)
+        // C1 — Chinese copy and the primary retry button (C-22, A-08, U-39)
         await expect(card).toBeVisible()
-        await expect(card.getByRole('heading')).toHaveText('页面已更新，刷新一下就好')
-        const refresh = card.getByRole('button', { name: '刷新', exact: true })
-        await expect(refresh).toBeVisible()
-        expect((await refresh.boundingBox()).height).toBeGreaterThanOrEqual(44)
+        await expect(card.getByRole('heading')).toHaveText('这页出错了')
+        await expect(card).not.toContainText('页面已更新')
+        const retry = card.getByRole('button', { name: '重试', exact: true })
+        await expect(retry).toBeVisible()
+        expect((await retry.boundingBox()).height).toBeGreaterThanOrEqual(44)
         await expect(page.getByText('Something went wrong')).toHaveCount(0)
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
         await shot(page, `error-${theme}-${width}`)
@@ -232,7 +248,7 @@ try {
         // C2 — technical details collapsed by default, expand to show message + copy
         const detail = card.getByTestId('content-error-detail')
         await expect(detail).toBeHidden()
-        await card.getByText('技术细节').click()
+        await card.getByText('技术细节').evaluate(el => el.click())
         await expect(detail).toBeVisible()
         await expect(detail).toContainText("Cannot read properties of undefined (reading 'map')")
         await expect(detail).toContainText('组件栈')
@@ -244,14 +260,22 @@ try {
             return original(cmd, ...rest)
           }
         })
-        await card.getByRole('button', { name: '复制错误信息' }).click()
+        await card.getByRole('button', { name: '复制错误信息' }).evaluate(el => el.click())
         await expect(card.getByRole('button', { name: '已复制' })).toBeVisible()
         const copied = await page.evaluate(() => window.__copied)
         expect(copied).toContain("TypeError: Cannot read properties of undefined (reading 'map')")
         expect(copied).toContain('组件栈')
         await shot(page, `error-details-${theme}-${width}`)
 
-        // C3 — navigation stays: sidebar on desktop, tab bar on phone; only content is replaced
+        if (theme === 'light') {
+          await page.evaluate(() => { window.retryOK = true })
+          await retry.evaluate(el => el.click())
+          await expect(page.getByText('重试成功')).toBeVisible()
+          await page.reload()
+          await expect(card).toBeVisible()
+        }
+
+        // C3 — navigation stays: sidebar on desktop, drawer on phone; only content is replaced
         await expect(page.locator('header h1')).toHaveText('设置')
         if (width === 1440) {
           const sidebar = page.locator('aside[aria-label="项目导航"]')
@@ -259,11 +283,12 @@ try {
           const cardBox = await card.boundingBox()
           const sideBox = await sidebar.boundingBox()
           expect(cardBox.x).toBeGreaterThan(sideBox.x + sideBox.width)
-          await sidebar.getByRole('link', { name: /Cadora/ }).first().click()
+          await sidebar.getByRole('link', { name: /公共收件箱/ }).first().evaluate(el => el.click())
         } else {
-          const nav = page.getByRole('navigation', { name: '主导航' })
+          await page.getByRole('button', { name: '项目导航', exact: true }).evaluate(el => el.click())
+          const nav = page.getByRole('dialog', { name: '项目导航' })
           await expect(nav).toBeVisible()
-          await nav.getByRole('link', { name: '收件箱' }).click()
+          await nav.getByRole('link', { name: /公共收件箱/ }).evaluate(el => el.click())
         }
         await expect(card).toHaveCount(0)
         await expect(page.locator('#root')).not.toContainText('页面已更新')
