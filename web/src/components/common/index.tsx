@@ -85,15 +85,15 @@ export function RoleAvatar({ role, label, size = 'md', className }: { role: Role
 
 // ---------- page chrome ----------
 
-export function PageHeader({ title, subtitle, back, actions }: { title: ReactNode; subtitle?: ReactNode; back?: boolean; actions?: ReactNode }) {
+export function PageHeader({ title, subtitle, back, actions }: { title: ReactNode; subtitle?: ReactNode; back?: boolean | "home"; actions?: ReactNode }) {
   const { t } = useTranslation()
   const router = useRouter()
   return (
     <header className="pt-safe sticky top-0 z-20 border-b bg-background/90 backdrop-blur supports-[backdrop-filter]:bg-background/75">
       <div className="flex min-h-14 items-center gap-2 px-2 max-lg:py-2 lg:h-14 lg:gap-1 lg:px-4">
-        <NavigationMenu />
+        {back !== "home" && <NavigationMenu />}
         {back && (
-          <Button variant="ghost" size="icon-touch" aria-label={t('nav.back')} className="lg:hidden" onClick={() => router.history.back()}>
+          <Button variant="ghost" size="icon-touch" aria-label={t('nav.back')} className="lg:hidden" onClick={() => back === 'home' ? router.navigate({to:'/'}) : router.history.back()}>
             <ChevronLeft />
           </Button>
         )}

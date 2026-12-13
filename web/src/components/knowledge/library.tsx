@@ -38,9 +38,9 @@ export function Library({wide,preview,k,search,selection,select,edit}: {
   const error = k.issues.find(i => i.path === selected?.path)
   const empty = <p className="p-4 text-sm text-muted-foreground">{search || type !== '全部' ? '没有匹配的规则，请调整关键词或筛选条件' : '该目录暂无规则'}</p>
   return <>
-    <div className="flex justify-center py-1 @min-[920px]:hidden [&_button]:h-11">
+    {!preview && <div className="flex justify-center py-1 @min-[920px]:hidden [&_button]:h-11">
       <Segmented label="知识库视图" value={pane} options={[...panes]} onChange={next => select({...selection,pane:next})}/>
-    </div>
+    </div>}
     <div className={cn('grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)]', !preview && '@min-[920px]:grid-cols-[minmax(184px,18%)_32%_1fr]')}>
       {!preview && <nav aria-label="规则目录" className={cn(column,'@min-[920px]:border-r',pane!=='tree' && 'hidden')}>
         <div className={heading}>
@@ -63,7 +63,7 @@ export function Library({wide,preview,k,search,selection,select,edit}: {
           <button className={cn(directory,'text-muted-foreground')} aria-pressed={group==='archive'} onClick={() => select({group:'archive',pane:'list'})}><Archive className="size-4"/>已归档历史 ({archived.length})</button>
         </div>
       </nav>}
-      <section key={group} aria-label="规则列表" className={cn(column,preview ? 'px-2 [scrollbar-gutter:stable]' : '@min-[920px]:border-r',pane!=='list' && 'hidden')}>
+      <section key={group} aria-label="规则列表" className={cn(column,preview ? 'px-1 min-[769px]:[scrollbar-gutter:stable]' : '@min-[920px]:border-r',pane!=='list' && 'hidden')}>
         {!preview && <div className={cn(heading,'px-3')}>
           <h2 aria-live="polite" className="mb-2 font-semibold tabular-nums">{groups.find(([key]) => key === group)?.[1]} 共 {list.length} 条规则{section && ' · '+section}</h2>
           <div className="flex flex-wrap gap-1">

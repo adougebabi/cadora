@@ -59,7 +59,7 @@ export function TaskPrototype({ task, currentId }: { task: Task; currentId: stri
   const [width, setWidth] = useState('375')
 
   return (
-    <DetailCard title="原型预览" english="Prototype" action={
+    <DetailCard title="原型预览" action={
       <a href={`#/proto/${id}?task=${task.id}`} target="_blank" rel="noopener noreferrer"
         className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-sm font-medium hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50">
         在新窗口打开 <ExternalLink className="size-4" aria-hidden />
