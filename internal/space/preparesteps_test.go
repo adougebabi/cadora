@@ -32,7 +32,7 @@ func newPrepareFixture(t *testing.T) *prepareFixture {
 	f := &prepareFixture{t: t, origin: filepath.Join(dir, "origin"),
 		n: &Node{Dir: filepath.Join(dir, "data"), Log: log.New(io.Discard, "", 0), running: map[string]context.CancelFunc{}}}
 	os.MkdirAll(f.origin, 0o755)
-	f.sh(f.origin, "git init -q -b main && printf 'node_modules\\nprep.log\\n' > .gitignore && echo a > f && git add . && git commit -qm a && git config receive.denyCurrentBranch ignore")
+	f.sh(f.origin, "git init -q -b main && printf 'node_modules\\nprep.log\\n' > .gitignore && echo a > f && git add . && git commit -qm a && git branch dev && git config receive.denyCurrentBranch ignore")
 	return f
 }
 
@@ -57,7 +57,7 @@ func (f *prepareFixture) commit(files map[string]string) {
 			f.t.Fatal(err)
 		}
 	}
-	f.sh(f.origin, "git add -A && git commit -qm change")
+	f.sh(f.origin, "git add -A && git commit -qm change && git branch -f dev main")
 }
 
 // run does a whole dev run of task T-1 with an engine that prints a line and changes a file (so the
@@ -90,13 +90,15 @@ func TestPrepareSteps(t *testing.T) {
 	if res.Outcome != "succeeded" || strings.Contains(out, "准备步骤") {
 		t.Fatalf("without prepare.yaml: %+v\n%s", res, out)
 	}
-	f.sh(f.origin, "git branch -D cadora/T-1") // R-1 pushed its change; start R-2 over from main
 
+	// Advance the task history without discarding the previous run's commits.
+	f.sh(f.origin, "git merge -q --ff-only cadora/T-1")
 	// C1: steps run in order in the working directory, before the engine, with the declared env.
 	f.commit(map[string]string{
 		".cadora/recipes/prepare.yaml": "setup:\n  - echo one-$GREETING >> prep.log\n  - echo two-$CI >> prep.log && pwd\nenv: { GREETING: hi }\n",
 		"package-lock.json":            "{}\n",
 	})
+	f.sh(f.origin, "git branch -f cadora/T-1 main")
 	res, out, work := f.run("R-2")
 	if res.Outcome != "succeeded" {
 		t.Fatalf("R-2: %+v\n%s", res, out)
@@ -118,6 +120,7 @@ func TestPrepareSteps(t *testing.T) {
 		t.Fatalf("steps ran again: %q", got)
 	}
 	// … and runs them again once a lock file changed (also in a subdirectory).
+	f.sh(f.origin, "git merge -q --ff-only cadora/T-1")
 	f.commit(map[string]string{"web/pnpm-lock.yaml": "lockfileVersion: 9\n"})
 	f.sh(f.origin, "git branch -f cadora/T-1 main")
 	res, out, _ = f.run("R-4")
@@ -130,6 +133,7 @@ func TestPrepareSteps(t *testing.T) {
 
 	// C2: a failing step fails the run with the command and why; the engine never starts and the next
 	// run tries again even though nothing changed.
+	f.sh(f.origin, "git merge -q --ff-only cadora/T-1")
 	f.commit(map[string]string{".cadora/recipes/prepare.yaml": "setup:\n  - echo ok\n  - echo 'npm ERR! missing lock' >&2; exit 3\n  - echo never\n"})
 	f.sh(f.origin, "git branch -f cadora/T-1 main")
 	for _, id := range []string{"R-5", "R-6"} {

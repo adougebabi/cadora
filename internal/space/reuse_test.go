@@ -44,7 +44,7 @@ func TestReworkReusesWorkDir(t *testing.T) {
 	}
 	origin := filepath.Join(dir, "origin")
 	os.MkdirAll(origin, 0o755)
-	sh(origin, "git init -q -b main && printf 'node_modules\\ndist\\n' > .gitignore && echo a > f && git add . && git commit -qm a && git config receive.denyCurrentBranch ignore")
+	sh(origin, "git init -q -b main && printf 'node_modules\\ndist\\n' > .gitignore && echo a > f && git add . && git commit -qm a && git branch dev && git config receive.denyCurrentBranch ignore")
 
 	newNode := func(name string) *Node {
 		return &Node{Dir: filepath.Join(dir, name), Log: log.New(io.Discard, "", 0), running: map[string]context.CancelFunc{}}
