@@ -163,6 +163,9 @@ type Task struct {
 	// BotPinned: the task keeps its bot (a person or PM chose it). Otherwise any suitable bot of the
 	// pool may take it when it runs (see store.pickPoolBot).
 	BotPinned bool `json:"botPinned"`
+	// EngineMode "api": this task runs through the engine's model API even when the engine itself is on its
+	// subscription CLI (switched over when the CLI ran out of quota). Empty: the engine's own mode.
+	EngineMode string `json:"engineMode,omitempty"`
 	// DesignReason is why the task does or does not get a design stage, as PM wrote it when creating it.
 	DesignReason string `json:"designReason,omitempty"`
 	// DesignSkip records who skipped the design stage and when (on the dev task and on the design task).

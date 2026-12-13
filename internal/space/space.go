@@ -65,6 +65,8 @@ func Detect() store.Detected {
 			d.Engines = append(d.Engines, e.Info().Key)
 		}
 	}
+	// Engines whose model API key this machine holds in its environment (only the names, never the key).
+	d.APIEngines = engine.APIEnvKeys()
 	return d
 }
 

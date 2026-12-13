@@ -13,6 +13,20 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  migrations:
+    name: Published migrations unchanged
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Self-test
+        run: sh scripts/check-migrations_test.sh
+      - name: Published migrations are append-only
+        run: sh scripts/check-migrations.sh "origin/${{ github.base_ref }}"
+
   go:
     name: Go (format, vet, tests)
     runs-on: ubuntu-24.04

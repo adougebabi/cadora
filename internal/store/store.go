@@ -131,8 +131,11 @@ var schemaV38 string
 //go:embed schema_v39.sql
 var schemaV39 string
 
+//go:embed schema_v40.sql
+var schemaV40 string
+
 // migrations[i] moves the schema from version i to i+1.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29, schemaV30, schemaV31, schemaV32, schemaV33, schemaV34, schemaV35, schemaV36, schemaV37, schemaV38, schemaV39}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29, schemaV30, schemaV31, schemaV32, schemaV33, schemaV34, schemaV35, schemaV36, schemaV37, schemaV38, schemaV39, schemaV40}
 
 // Store is the control plane's database. Writes are serialised; every successful write calls OnChange.
 type Store struct {
@@ -233,7 +236,19 @@ func (s *Store) migrate() error {
 				return fmt.Errorf("repair v37 schema: %w", err)
 			}
 		}
-		if _, err := tx.Exec(migrations[v]); err != nil {
+		migration := migrations[v]
+		if v+1 == 40 {
+			// SQLite has no ADD COLUMN IF NOT EXISTS; skip v40 when tasks.engine_mode is already there.
+			var exists bool
+			if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('tasks') WHERE name = 'engine_mode')`).Scan(&exists); err != nil {
+				tx.Rollback()
+				return err
+			}
+			if exists {
+				migration = ""
+			}
+		}
+		if _, err := tx.Exec(migration); err != nil {
 			tx.Rollback()
 			return fmt.Errorf("migrate schema to v%d: %w", v+1, err)
 		}

@@ -1,6 +1,6 @@
 import { NavigationMenu } from '@/components/layout/menu'
 import { InlineMarkdown } from '@/components/chat/markdown'
-import { ResetButton } from '@/components/engine-limit'
+import { QuotaActions } from '@/components/engine-limit'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from '@tanstack/react-router'
@@ -258,7 +258,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
             <span className="min-w-0 [overflow-wrap:anywhere]">{task.parkedReason}</span>
           </p>
         )}
-        {queued.quotaTarget && <ResetButton {...queued.quotaTarget} />}
+        <QuotaActions task={queued} />
         {reason && (
           <div role="status" className="flex items-start gap-2 rounded-lg border bg-muted px-3 py-2.5 text-[13px] leading-relaxed">
             <Clock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />

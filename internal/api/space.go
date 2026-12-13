@@ -339,6 +339,22 @@ func (s *Server) webSpaceRoutes(a func(string, handler)) {
 		in.Key = r.PathValue("key")
 		return s.Store.SaveCustomEngine(in)
 	})
+	a("PUT /api/v1/engines/{key}/api", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		var in store.EngineAPIInput
+		if err := decode(r, &in, 4<<10); err != nil {
+			return nil, err
+		}
+		return s.Store.SaveEngineAPI(r.PathValue("key"), in)
+	})
+	a("POST /api/v1/tasks/{id}/engine-mode", func(_ http.ResponseWriter, r *http.Request, session *store.Session) (any, error) {
+		var in struct {
+			Mode string `json:"mode"`
+		}
+		if err := decode(r, &in, 1<<10); err != nil {
+			return nil, err
+		}
+		return ok(s.Store.SetTaskEngineMode(r.PathValue("id"), in.Mode, session.User))
+	})
 	a("DELETE /api/v1/engines/{key}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return ok(s.Store.DeleteCustomEngine(r.PathValue("key")))
 	})

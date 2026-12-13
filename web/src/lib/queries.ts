@@ -16,7 +16,7 @@ import {
 } from './sidebar-cache'
 import { actionLines, assignmentLine, withActionEcho } from '@/store/action-echo'
 import { EMPTY_OUTBOX, mergeMessages, retryOptimistic, sendOptimistic, useOutbox } from '@/store/outbox'
-import type { Bot, ChatImage, CustomEngine, Me, Message, NewProject, Project, ProjectSettings, ProviderInput, QuotaWindowKey, Role, StepSkip, Task } from './types'
+import type { Bot, ChatImage, CustomEngine, EngineApiInput, Me, Message, NewProject, Project, ProjectSettings, ProviderInput, QuotaWindowKey, Role, StepSkip, Task } from './types'
 import { useLive } from './live'
 
 function getSidebarScope(qc: QueryClient): SidebarCacheScope | null {
@@ -283,6 +283,14 @@ export function useSaveEngine() {
 export function useDeleteEngine() {
   const done = useInvalidateAll()
   return useMutation({ mutationFn: (key: string) => api.deleteEngine(key), onSuccess: done })
+}
+export function useSaveEngineApi() {
+  const done = useInvalidateAll()
+  return useMutation({ mutationFn: (v: { key: string; input: EngineApiInput }) => api.saveEngineApi(v.key, v.input), onSuccess: done })
+}
+export function useSetTaskEngineMode() {
+  const done = useInvalidateAll()
+  return useMutation({ mutationFn: (v: { taskId: string; mode: 'api' | 'cli' }) => api.setTaskEngineMode(v.taskId, v.mode), onSuccess: done })
 }
 export function useResetQuota() {
   const done = useInvalidateAll()
