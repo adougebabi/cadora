@@ -1,4 +1,5 @@
 import { MarkdownReferences } from './markdown-references'
+import { MAY_REFERENCE } from '@/lib/repo-links'
 import { memo, useMemo, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { closeDangling, parseBlocks, parseInline, type Block, type Inline } from '@/lib/markdown'
@@ -167,7 +168,7 @@ function renderInline(xs: Inline[], references = true): ReactNode[] {
   return xs.map((x, i) => {
     switch (x.t) {
       case 'text':
-        return references && /@|T-\d/.test(x.v)
+        return references && MAY_REFERENCE.test(x.v)
           ? <MarkdownReferences.Consumer key={i}>{render => render ? render(x.v) : x.v}</MarkdownReferences.Consumer>
           : x.v
       case 'br':
