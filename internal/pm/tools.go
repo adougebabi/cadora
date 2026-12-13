@@ -98,7 +98,7 @@ func (t *tools) defs() []provider.Tool {
 			"reason":  map[string]any{"type": "string", "description": "一句话说明为什么要写这份"},
 			"task_id": map[string]any{"type": "string", "description": "这份知识是从哪个任务里得出的（如 T-12），没有就不填"},
 		}, "path", "content", "reason")),
-		fn("project_status", "看项目现在的整体情况：空间和槽位上在跑什么（多久没动静）、引擎额度、今天花费和预算、等他处理的事（及上限）、排队任务各自为什么没开始、最近 24 小时失败或失联的运行。回答进度、卡住、为什么没动之类的问题前先调用", nil),
+		fn("project_status", "看项目现在的整体情况：空间和槽位上在跑什么（多久没动静）、引擎额度、今天花费和预算、等他处理的事（及上限）、实际排队的运行数（queuedRuns）、排队任务各自为什么没开始、每个空间领活是否正常（dispatch：连续领活失败是派工异常，和引擎限额分开看）、最近 24 小时失败或失联的运行。回答进度、卡住、为什么没动之类的问题前先调用", nil),
 		fn("task_runs", "看一个任务的运行记录（每次是哪一步、结果、摘要），以及最近一次运行的日志末尾。排查某个任务为什么失败或卡住时用", obj(map[string]any{"id": map[string]any{"type": "string"}}, "id")),
 		fn("task_action", "对已有任务操作：retry 让它重跑当前这一步（重做、重派、再来一次都用这个，包括设计任务重出原型），pause 暂停（不占槽位、不算待处理），resume 继续，cancel 取消（只在他明确要取消时用）。note 写他补充的要求，会交给下一次运行的 bot", obj(map[string]any{
 			"id":     map[string]any{"type": "string"},
