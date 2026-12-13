@@ -27,11 +27,12 @@ for (const [w, h, scheme] of [[375, 812, 'light'], [375, 812, 'dark'], [1440, 90
   await page.getByRole('textbox').fill('签到页的头像在手机上不显示')
   await page.getByRole('button', { name: '发送' }).click()
 
-  // C1: a card with an open list of steps, not a single changing line.
+  // C1 (T-190, ui-design-language 一.4): a borderless one-line status, folded until the reader opens the steps.
   const steps = page.locator('[data-testid=thinking-steps]').last()
   await steps.waitFor({ state: 'attached', timeout: 5000 })
   const toggle = page.locator('[data-testid=thinking-toggle]').last()
-  if ((await toggle.getAttribute('aria-expanded')) !== 'true') fail(`${tag}: steps not expanded while PM works`)
+  if ((await toggle.getAttribute('aria-expanded')) !== 'false') fail(`${tag}: steps open before the reader asked`)
+  await toggle.click()
   const n = await steps.locator('li').count()
   if (n < 3) fail(`${tag}: only ${n} steps listed`)
   const toggleBox = await toggle.boundingBox()
@@ -91,7 +92,6 @@ for (const [w, h, scheme] of [[375, 812, 'light'], [375, 812, 'dark'], [1440, 90
   }
   if ((await page.locator('[data-streaming]').count()) !== 0) fail(`${tag}: reply still marked streaming`)
   await page.waitForTimeout(300)
-  if ((await toggle.getAttribute('aria-expanded')) !== 'false') fail(`${tag}: steps did not fold after PM finished`)
   if ((await page.locator('[data-testid=thinking-steps]').last().locator('li[data-state=done]').count()) !== n) fail(`${tag}: not every step ticked at the end`)
 
   // C4 / C5: chips in the reply.
@@ -126,9 +126,8 @@ for (const [w, h, scheme] of [[375, 812, 'light'], [375, 812, 'dark'], [1440, 90
   if (fit.chipOut) fail(`${tag}: ${fit.chipOut} chips stick out of their bubble`)
   if (fit.page > 0) fail(`${tag}: page overflows by ${fit.page}px`)
 
-  // Expand the finished steps again and shoot the settled reply.
+  // Shoot the settled reply with the steps the reader opened.
   await page.mouse.move(0, 0)
-  await toggle.click()
   await page.waitForTimeout(350)
   await page.locator('[data-testid=thinking-toggle]').last().scrollIntoViewIfNeeded()
   await page.screenshot({ path: `${out}/t98-${tag}-done.png` })

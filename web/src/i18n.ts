@@ -350,6 +350,8 @@ const zh = {
     thinking: '思考中',
     stepsLive: '正在处理 · 第 {{n}}/{{total}} 步',
     stepsDone: '已完成 {{total}} 步',
+    thinkingNow: '正在思考',
+    stepOf: '(第 {{n}}/{{total}} 步)',
     stepDone: '已完成',
     stepActive: '进行中',
     stepTodo: '未开始',
