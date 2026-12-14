@@ -5,7 +5,7 @@ import { NavigationMenu } from '@/components/layout/menu'
 import { ListSkeleton, EmptyState, ErrorState } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { BotAvatar, MemberAvatar, PmUnreadDot } from '@/components/bot/avatar'
+import { BotAvatar, MemberAvatar, PmUnreadDot, TeamAvatar } from '@/components/bot/avatar'
 import { useAllBots, useConversations, useProjects } from '@/lib/queries'
 import { MobileBotSlots } from '@/components/space/bot-slots'
 import { useSlotSnapshot } from '@/lib/slots'
@@ -132,7 +132,7 @@ function Workbench() {
                   <Row kind="pm" pid={pid} title="PM" conversation={pm}
                     avatar={pmBot ? <MemberAvatar bot={pmBot} size={40} /> : <BotAvatar role="pm" seed={7} shape="squircle" size={40} />} />
                   <Row kind="group" pid={pid} title={`${name} · 项目组`} conversation={group}
-                    avatar={<UsersRound aria-hidden="true" className="size-11 rounded-full bg-muted p-2.5 text-muted-foreground" />} />
+                    avatar={team?.length ? <TeamAvatar team={team} size={44} /> : <UsersRound aria-hidden="true" className="size-11 rounded-full bg-muted p-2.5 text-muted-foreground" />} />
                 </ul>
               )}
             </section>
