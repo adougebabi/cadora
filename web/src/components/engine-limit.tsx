@@ -38,6 +38,9 @@ export function EngineLimit({ engine, spaceId, spaceName }: { spaceId: string; s
     ? new Date(until).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
     : ''
   const limited = engine.state === 'limited'
+  const label = engine.localPause ? '本地暂停'
+    : engine.limitSource === 'auth' || engine.limitSource === 'api_auth' ? '鉴权失败'
+    : '额度受限'
   const recent = engine.resets?.[0]
   return (
     <div role="status" className="flex items-start gap-2 rounded-md bg-muted px-3 py-2.5">
@@ -46,7 +49,7 @@ export function EngineLimit({ engine, spaceId, spaceName }: { spaceId: string; s
         <span className="sr-only">{limited ? '引擎暂停' : '额度限制解除记录'}</span>
       </dt>
       <dd className="min-w-0 flex-1 space-y-2 tabular-nums [overflow-wrap:anywhere]">
-        <p className="font-medium">{spaceName && spaceName + ' · '}{name} · {limited ? '额度受限' : engine.resetActive ? restored : '额度限制记录'}</p>
+        <p className="font-medium">{spaceName && spaceName + ' · '}{name} · {limited ? label : engine.resetActive ? restored : '额度限制记录'}</p>
         {limited && <p>{limitReason || '暂停原因未记录'}</p>}
         {limited && time && <p>{name === 'API 引擎' ? `可在 ${time} 后手动重试` : limitReset ? `预计 ${time} 重置后重试` : `${time} 后重试`}</p>}
         {limited && !time && name !== 'API 引擎' && <p>等待重新检测</p>}

@@ -39,6 +39,8 @@ func (r limitRecord) reason() string {
 	}
 	source := "引擎报告额度用尽"
 	switch r.Source {
+	case "auth":
+		source = "引擎鉴权失败，请检查登录状态或密钥"
 	case "text":
 		source = "引擎报错匹配限额关键词"
 	case "custom":

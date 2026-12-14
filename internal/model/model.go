@@ -280,6 +280,7 @@ type QuotaReset struct {
 }
 
 type EngineState struct {
+	LimitSource string       `json:"limitSource,omitempty"`
 	LocalPause  bool         `json:"localPause,omitempty"`
 	ResetActive bool         `json:"resetActive,omitempty"`
 	Resets      []QuotaReset `json:"resets,omitempty"`

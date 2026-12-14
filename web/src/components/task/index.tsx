@@ -358,6 +358,9 @@ export function SubtaskProgressLine({ subtasks, className }: { subtasks: readonl
   const { t } = useTranslation()
   const p = subtaskProgress(subtasks)
   const allDone = p.allDone
+  if (allDone && !p.done) {
+    return <span className="flex items-center gap-1.5 text-[13px] text-muted-foreground"><ListTree className="size-4" aria-hidden />{p.total} 个子任务均已取消</span>
+  }
   const Icon = allDone ? CircleCheck : ListTree
   return (
     <span
@@ -421,7 +424,8 @@ function SubtaskFold({ parent, subtasks, bots = [] }: { parent: Task; subtasks: 
           <ul id={listId} data-subtask-list={parent.id} aria-label={t('subtask.listAria', { id: parent.id })} className="grid gap-2 px-1.5 pt-1.5 lg:gap-0.5 lg:pt-0.5">
             {subtasks.map(sub => {
               const blocked = isBlockedSubtask(sub)
-              const reason = blocked ? blockedReason(sub) || t(`taskState.${sub.state}`) : queueText(sub)
+              const canceled = sub.state === 'canceled'
+              const reason = canceled ? '' : blocked ? blockedReason(sub) || t(`taskState.${sub.state}`) : queueText(sub)
               return (
                 <li key={sub.id} data-subtask-id={sub.id} className={cn('min-w-0 rounded-md', blocked && 'bg-warning/10')}>
                   <div className="flex min-w-0 items-center gap-1 overflow-hidden rounded-md ps-1.5 transition-colors hover:bg-muted">
@@ -444,6 +448,9 @@ function SubtaskFold({ parent, subtasks, bots = [] }: { parent: Task; subtasks: 
                     <TaskStateBadge state={sub.state} className="shrink-0" />
                   </Link>
                   </div>
+                  {canceled && sub.parkedReason?.trim() && (
+                    <p className="px-2 pb-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">{blockedReason(sub)}</p>
+                  )}
                   {sub.quotaTarget && <ResetButton {...sub.quotaTarget} />}
                 </li>
               )
@@ -606,6 +613,7 @@ const emptyHints = {
 }
 
 function hasProblem(task: Task) {
+  if (task.state === 'canceled') return false
   return !!task.parkedReason || !!task.queueWait || /失败|阻塞|blocked|failed/i.test(task.waiting ?? '') ||
     task.criteria.some(c => c.status === 'fail' || c.status === 'error') ||
     task.flags.some(flag => /失败|阻塞|blocked|failed/i.test(flag))

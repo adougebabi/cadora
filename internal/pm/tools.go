@@ -151,7 +151,7 @@ func (t *tools) defs() []provider.Tool {
 		fn("task_action", "对已有任务操作：retry 让它重跑当前这一步（重做、重派、再来一次都用这个，包括设计任务重出原型），pause 暂停（不占槽位、不算待处理），resume 继续，cancel 取消（只在他明确要取消时用）。note 写他补充的要求，会交给下一次运行的 bot", obj(map[string]any{
 			"id":     map[string]any{"type": "string"},
 			"action": map[string]any{"type": "string", "enum": []string{"retry", "pause", "resume", "cancel"}},
-			"note":   map[string]any{"type": "string", "description": "给下一次运行的补充要求（retry、resume 时可用）"},
+			"note":   map[string]any{"type": "string", "description": "cancel 时填写用户说明的取消原因，retry、resume 时填写给下一次运行的补充要求"},
 		}, "id", "action")),
 		fn("reassign_task", "把任务改派给另一个 bot（他要换人、换模型来做时用），之后固定由这个 bot 做；bot 填 auto 则交回 bot 池，轮到它时由能接这个难度、引擎可用的 bot 来做。正在跑的那次会停下，交给新 bot 重跑", obj(map[string]any{
 			"id":  map[string]any{"type": "string"},
@@ -651,7 +651,7 @@ func (t *tools) run(name, args string) (string, string) {
 				return fail(err)
 			}
 		}
-		got, err := t.st.TaskActionAs(task.ID, in.Action, "pm")
+		got, err := t.st.TaskActionWithReason(task.ID, in.Action, "pm", in.Note)
 		if err != nil {
 			return fail(err)
 		}
