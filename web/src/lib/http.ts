@@ -130,7 +130,7 @@ export const httpApi = {
   testApiEngine: (id: number) => call<ApiInstanceTest>('POST', `/api-engines/${id}/test`),
 
   deleteSpace: (id: string) => call('DELETE', `/spaces/${enc(id)}`),
-  resetQuota: (id: string, engine: string, cancelId?: number) => call<void>('POST', `/spaces/${enc(id)}/quota-reset`, { engine, cancelId }),
+  resetQuota: (id: string, engine: string) => call<void>('POST', `/spaces/${enc(id)}/quota-reset`, { engine }),
   cleanupSpace: (id: string) => call<{ freedBytes: number | null }>('POST', `/spaces/${enc(id)}/cleanup`),
   setSlots: (id: string, slots: number) => call<Space>('PATCH', `/spaces/${enc(id)}`, { slots }),
   saveProvider: (v: ProviderInput) => call<ProviderSettings>('PUT', '/provider', v),

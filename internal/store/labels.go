@@ -25,6 +25,9 @@ func normLabels(in []string) ([]string, error) {
 		if l == "" {
 			continue
 		}
+		if strings.EqualFold(l, "PC") {
+			l = "PC"
+		}
 		for _, p := range model.PresetLabels {
 			if strings.EqualFold(l, p) {
 				l = p

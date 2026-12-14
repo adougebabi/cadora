@@ -1,0 +1,2 @@
+-- Data only. backfillPlatforms runs in this migration's transaction so
+-- existing tasks use the same area rules as newly created tasks.

@@ -289,54 +289,33 @@ func TestQuotaResetCard(t *testing.T) {
 	if err := s.ResetQuota(sp, name, "alice", 0); err != nil {
 		t.Fatal(err)
 	}
-	if history, err := s.Runs(first); err != nil || len(history) < 2 || history[1].Summary != "已手动取消额度限制" {
+	if history, err := s.Runs(first); err != nil || len(history) < 2 || history[1].Summary != "已手动解除限制，重新排队" {
 		t.Fatal(history, err)
 	}
 	if err := s.ResetQuota(sp, name, "alice", 0); err == nil {
 		t.Fatal("duplicate reset")
 	}
 	e := account()
-	if !e.ResetActive || e.State != "ok" || e.Until != 0 || len(e.Resets) != 1 || e.Resets[0].User != "alice" || e.Resets[0].At != at {
+	if e.State != "ok" || e.Until != 0 || len(e.Resets) != 1 || e.Resets[0].User != "alice" || e.Resets[0].At != at {
 		t.Fatal(e)
 	}
 	if task, _ := s.Task(first); task.State != "ready" || task.ParkedReason != "" {
 		t.Fatal(task)
 	}
 	run = next()
-	if _, err := s.RunEvents(sp, run.RunID, []store.RunEvent{{Kind: "usage", Utilization: 1}}); err != nil {
-		t.Fatal(err)
+	if run.TaskID != first {
+		t.Fatal(run)
 	}
-	if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "succeeded", NoRecipe: true}); err != nil {
-		t.Fatal(err)
+	if err := s.ResetQuota(sp, name, "bob", e.Resets[0].ID); err == nil {
+		t.Fatal("accepted cancellation")
 	}
-	if _, err := s.TaskAction(run.TaskID, "cancel"); err != nil {
-		t.Fatal(err)
-	}
-	c.add(time.Minute)
-	if err := s.ResetQuota(sp, name, "bob", e.Resets[0].ID); err != nil {
-		t.Fatal(err)
-	}
-	e = account()
-	if e.Resets[0].CanceledBy != "bob" || e.Resets[0].CanceledAt != c.t.UnixMilli() || e.Utilization != 0 || !e.ResetActive || e.State != "ok" {
-		t.Fatal(e)
-	}
-	c.add(48 * time.Hour)
-	if _, err := s.Hello(sp, "", store.Detected{Engines: []string{"claude", "script"}}, nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Sweep(); err != nil {
-		t.Fatal(err)
-	}
-	other := next()
-	if run.TaskID == other.TaskID || !(run.TaskID == first && other.TaskID == second || run.TaskID == second && other.TaskID == first) {
-		t.Fatal(run, other)
-	}
+	other := run
 	raw := "HTTP 429: daily quota exceeded " + strings.Repeat("z", 600)
 	if err := s.FinishRun(sp, other.RunID, store.RunResult{Outcome: "quota", Quota: &engine.QuotaReport{Source: "429", Raw: raw}}); err != nil {
 		t.Fatal(err)
 	}
 	e = account()
-	if e.ResetActive || e.State != "limited" || len(e.Resets) != 1 {
+	if e.State != "limited" || len(e.Resets) != 1 {
 		t.Fatal(e)
 	}
 	runs, err := s.Runs(other.TaskID)
@@ -362,8 +341,28 @@ func TestQuotaResetCard(t *testing.T) {
 	if err := s.ResetQuota(sp, name, "alice", 0); err != nil {
 		t.Fatal(err)
 	}
-	if r := next(); r.TaskID != other.TaskID || r.RunID == other.RunID {
-		t.Fatal(r)
+	retry := next()
+	if retry.TaskID != first || retry.RunID == other.RunID {
+		t.Fatal(retry)
+	}
+	if err := s.FinishRun(sp, retry.RunID, store.RunResult{Outcome: "succeeded", NoRecipe: true}); err != nil {
+		t.Fatal(err)
+	}
+	if e := account(); e.State != "ok" || len(e.Resets) != 2 || e.Resets[1].CanceledBy != "" {
+		t.Fatal(e)
+	}
+	if _, err := s.TaskAction(first, "cancel"); err != nil {
+		t.Fatal(err)
+	}
+	later := next()
+	if later.TaskID != second {
+		t.Fatal(later)
+	}
+	if err := s.FinishRun(sp, later.RunID, store.RunResult{Outcome: "quota", Summary: "later quota"}); err != nil {
+		t.Fatal(err)
+	}
+	if runs, err := s.Runs(second); err != nil || runs[0].State != "suspended" {
+		t.Fatal("reset leaked into later run", runs, err)
 	}
 }
 

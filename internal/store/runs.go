@@ -545,6 +545,7 @@ type NewTask struct {
 	Criteria []model.Criterion `json:"criteria"`
 	Module   string            `json:"module"`
 	Deps     []string          `json:"deps"`
+	Platform string            `json:"platform,omitempty"`
 	Areas    []string          `json:"areas"`
 	// Checks prove the acceptance criteria (each names the criteria it covers). Written by PM or the
 	// person, never by the dev bot.
@@ -599,6 +600,7 @@ func (s *Store) CreateTask(projectID string, in NewTask) (*model.Task, error) {
 }
 
 type preparedTask struct {
+	manualPlatformLabels bool
 	NewTask
 	readyChecks []flow.Check
 	id          string
@@ -647,6 +649,17 @@ func (s *Store) prepareTask(projectID string, in NewTask) (*preparedTask, error)
 	if in.Labels, err = normLabels(in.Labels); err != nil {
 		return nil, err
 	}
+	target, err := scopePlatform(in.Areas, in.Platform)
+	if err != nil {
+		return nil, err
+	}
+	manual := labelPlatform(in.Labels) != 0
+	if !manual {
+		in.Labels, err = normLabels(withPlatform(in.Labels, target))
+		if err != nil {
+			return nil, err
+		}
+	}
 	if in.Images, err = s.projectImages(projectID, in.Images); err != nil {
 		return nil, err
 	}
@@ -656,7 +669,7 @@ func (s *Store) prepareTask(projectID string, in NewTask) (*preparedTask, error)
 		return nil, err
 	}
 	in.Criteria, in.Checks = criteria, checks
-	return &preparedTask{NewTask: in, readyChecks: readyChecks}, nil
+	return &preparedTask{NewTask: in, manualPlatformLabels: manual, readyChecks: readyChecks}, nil
 }
 
 func (s *Store) insertTask(tx *sql.Tx, projectID string, task *preparedTask, designs map[string]string, cards *dispatchBatch) error {
@@ -747,6 +760,11 @@ func (s *Store) insertTask(tx *sql.Tx, projectID string, task *preparedTask, des
 	}
 	if err := enqueue(tx, id, in.Priority, in.Size); err != nil {
 		return err
+	}
+	if task.manualPlatformLabels {
+		if err := markManual(tx, id); err != nil {
+			return err
+		}
 	}
 	if err := setLabels(tx, id, in.Labels); err != nil {
 		return err
@@ -1183,7 +1201,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			}
 			spec = &sp
 			now := s.now()
-			if _, err := tx.Exec("UPDATE runs SET state='running', space_id=?, started=?, heartbeat=?, spec=?, engine=?, summary='开工',quota_reset_id=coalesce((SELECT reset_id FROM engine_accounts WHERE space_id=? AND engine=?),0) WHERE id=?", spaceID, now, now, encodeJSON(redactSpec(sp)), firstNonEmpty(engineName, "git"), spaceID, engineName, sp.RunID); err != nil {
+			if _, err := tx.Exec("UPDATE runs SET state='running', space_id=?, started=?, heartbeat=?, spec=?, engine=?, summary='开工' WHERE id=?", spaceID, now, now, encodeJSON(redactSpec(sp)), firstNonEmpty(engineName, "git"), sp.RunID); err != nil {
 				return err
 			}
 			taskState := runTaskStates[c.kind]
@@ -1540,7 +1558,7 @@ func (s *Store) RunEvents(spaceID, runID string, evs []RunEvent) (bool, error) {
 			case "usage":
 				tx.Exec("UPDATE runs SET cost=? WHERE id=?", e.CostUSD, runID)
 				if e.Utilization > 0 {
-					tx.Exec("UPDATE engine_accounts SET utilization=? WHERE reset_id=0 AND space_id=? AND engine=(SELECT engine FROM runs WHERE id=?)", e.Utilization, spaceID, runID)
+					tx.Exec("UPDATE engine_accounts SET utilization=? WHERE space_id=? AND engine=(SELECT engine FROM runs WHERE id=?)", e.Utilization, spaceID, runID)
 				}
 			}
 		}
