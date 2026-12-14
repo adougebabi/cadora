@@ -10,6 +10,7 @@ const zh = {
     designing: '设计中',
     awaiting_approval: '原型待确认',
     ready: '待开发',
+    awaiting_design: '等原型确认',
     contracting: '开工合约',
     developing: '开发中',
     verifying: '验收中',

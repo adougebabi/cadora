@@ -10,6 +10,7 @@ import { useDeleteBot, useRestoreBot, useTasks, useTeam, useUpdateBot } from '@/
 import type { Bot, Task } from '@/lib/types'
 import { useUi } from '@/store/ui'
 import { cn } from '@/lib/utils'
+import { displayState } from '@/lib/queue'
 
 const finished = (t: Task) => t.state === 'done' || t.state === 'canceled'
 
@@ -124,7 +125,7 @@ export function DeleteBotContent({
               <span className="min-w-0 flex-1 truncate text-[15px]">{task.title}</span>
               <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
                 <StatusDot tone="info" pulse />
-                {t(`taskState.${task.state}`)}
+                {t(`taskState.${displayState(task)}`)}
               </span>
               <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
             </button>

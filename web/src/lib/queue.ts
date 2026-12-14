@@ -21,6 +21,23 @@ export const BOARD_LANES: readonly BoardLane[] = [
   { key: 'canceled', states: ['canceled'], sortable: false },
 ] as const
 
+/**
+ * What a task's state looks like to the person. A dev task that is "ready" but still waits for its design task
+ * (the prototype is being made or waits for his confirmation) is not ready for development: it shows as
+ * awaiting_design, never as 待开发. The server's state is unchanged; skipDesign says which design it waits for.
+ */
+export type DisplayState = TaskState | 'awaiting_design'
+
+export function displayState(task: Pick<Task, 'id' | 'kind' | 'state' | 'skipDesign'>): DisplayState {
+  const gate = task.skipDesign
+  return task.kind === 'dev' && task.state === 'ready' && gate?.allowed && gate.devTask === task.id && !!gate.designTask ? 'awaiting_design' : task.state
+}
+
+/** The queue reason for a dev task waiting for its design: which design, and that he confirms it. */
+export function awaitingDesignText(task: Pick<Task, 'id' | 'kind' | 'state' | 'skipDesign'>): string {
+  return displayState(task) === 'awaiting_design' ? `等 ${task.skipDesign!.designTask} 的原型确认后再开发` : ''
+}
+
 export function queueLabel(task: Task) {
   return task.queueRank ? `队列第 ${task.queueRank} 位` : ''
 }
@@ -37,8 +54,13 @@ export function queueText(task: Task) {
 
 /** Concise one-sentence queue/wait reason for cards, board, and subtask rows (T-337). */
 export function cardQueueText(
-  task: Pick<Task, 'queueWait' | 'queueRank' | 'queueReason' | 'waiting' | 'parkedReason' | 'quotaTarget' | 'instanceName'>,
+  task: Pick<Task, 'queueWait' | 'queueRank' | 'queueReason' | 'waiting' | 'parkedReason' | 'quotaTarget' | 'instanceName'>
+    & Partial<Pick<Task, 'id' | 'kind' | 'state' | 'skipDesign'>>,
 ) {
+  if (task.id && task.kind && task.state) {
+    const design = awaitingDesignText(task as Pick<Task, 'id' | 'kind' | 'state' | 'skipDesign'>)
+    if (design) return design
+  }
   const opts = {
     queueWait: task.queueWait,
     quotaTarget: task.quotaTarget,

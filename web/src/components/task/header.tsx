@@ -18,6 +18,7 @@ import { TraceOverlay } from './trace'
 import { TaskLabels } from './labels'
 import { isRunningTask, type parentSummary } from '@/lib/queue'
 import { hasValue } from '@/lib/task-detail'
+import { displayState } from '@/lib/queue'
 
 export function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; latest?: Run }) {
   const { t } = useTranslation()
@@ -186,7 +187,7 @@ export function TaskHeading({ task, parent, summary, bot, botName, attempt }: {
       )}
       <h1 className="break-words text-xl leading-snug font-semibold @4xl:text-[22px]">{task.title}</h1>
       <div className="flex items-center gap-1 whitespace-nowrap @2xl:gap-2 [&_[data-pill]]:h-6 [&_[data-pill]]:px-1.5 @2xl:[&_[data-pill]]:px-2 [&_[data-tag]]:border [&_[data-tag][data-pill=neutral]]:bg-transparent [&>[aria-label]]:flex-nowrap">
-        {summary ? <ParentStatus summary={summary} /> : <TaskStateBadge state={task.state} />}
+        {summary ? <ParentStatus summary={summary} /> : <TaskStateBadge state={displayState(task)} />}
         <TaskLevels task={task} />
         <span className="inline-flex h-6 min-w-0 items-center gap-1 rounded-full border px-1.5 text-xs @2xl:px-2">
           {bot ? <MemberAvatar bot={bot} completed={task.state === 'done'} size={16} /> : <Bot className="size-3.5 shrink-0 text-primary" />}<span className="truncate" title={botName}>{hasValue(botName) ? botName : '未指派'}</span>
