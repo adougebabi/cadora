@@ -117,14 +117,21 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
               <Button variant="ghost" size="icon-touch" aria-label="知识" onClick={() => setTab('knowledge')}><BookOpen /></Button>
             </>}
             {!desktop && tab === 'knowledge' && <div ref={setKnowledgeBar} className="flex gap-1" />}
-            {tab === 'chat' && <Button variant="ghost" size="icon-touch" aria-label="筛选" aria-expanded={filtering} aria-controls="group-chat-filter"
+            {!desktop && tab === 'chat' && <Button variant="ghost" size="icon-touch" aria-label="筛选" aria-expanded={filtering} aria-controls="group-chat-filter"
               className={cn(filtering && 'bg-[#4F46E5]/[0.08] text-[#4F46E5] dark:bg-primary/15 dark:text-primary')} onClick={() => toggleFilter(!filtering)}><SlidersHorizontal /></Button>}
             {!desktop && tab === 'board' && <>
               <Button variant="ghost" size="icon-touch" aria-label="筛选" aria-expanded={toolbar === 'filter'} onClick={() => setToolbar(toolbar === 'filter' ? undefined : 'filter')}><SlidersHorizontal /></Button>
               <Button variant="ghost" size="icon-touch" aria-label="搜索" aria-expanded={toolbar === 'search'} onClick={() => setToolbar(toolbar === 'search' ? undefined : 'search')}><Search /></Button>
               {createTask}
             </>}
-            {desktop && tab === 'board' && <Button variant="ghost" size="icon-touch" aria-label="搜索" onClick={() => document.getElementById('board-search')?.focus()}><Search /></Button>}
+            {desktop && <>
+              <Button variant="ghost" size="icon-touch" aria-label="搜索" onClick={async () => {
+                if (tab === 'chat') toggleFilter(true)
+                if (tab === 'knowledge') await navigate({to:'/p/$pid/knowledge', params:{pid}, search:{tab:'library'}})
+                requestAnimationFrame(() => document.querySelector<HTMLInputElement>(tab === 'chat' ? '[aria-label="搜索消息"]' : tab === 'knowledge' ? '[aria-label="搜索规则"]' : '#board-search')?.focus())
+              }}><Search /></Button>
+              <Button variant="ghost" size="icon-touch" aria-label="项目设置" onClick={() => navigate({ to: '/p/$pid/settings', params: { pid } })}><Settings /></Button>
+            </>}
             {desktop && <DropdownMenu>
               <DropdownMenuTrigger render={<Button variant="ghost" size="icon-touch" aria-label="更多" />}><Ellipsis /></DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-44 rounded-xl p-1.5 [&_[data-slot=dropdown-menu-item]]:min-h-11 [&_[data-slot=dropdown-menu-item]]:gap-2.5 [&_[data-slot=dropdown-menu-item]]:px-2.5">
