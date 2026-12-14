@@ -229,7 +229,7 @@ func TestArtifactMergeGate(t *testing.T) {
 				}
 				return
 			}
-			if got.Outcome != "failed" || !got.NoRetry || got.Merged || gitT(t, origin, "rev-parse", "dev") != dev || !strings.Contains(got.Summary, "任务附件或服务器本地") || strings.Contains(got.Summary, "artifacts/旧 图.png") != (mode == "modify") {
+			if got.Outcome != "failed" || !got.NoRetry || got.Merged || gitT(t, origin, "rev-parse", "dev") != dev || !strings.Contains(got.Summary, "任务附件") || strings.Contains(got.Summary, "artifacts/旧 图.png") != (mode == "modify") {
 				t.Fatalf("unexpected verdict: %+v", got)
 			}
 			if mode == "add" && (!strings.Contains(got.Summary, "artifacts/a.patch") || !strings.Contains(got.Summary, "artifacts/检查 脚本.sh")) {

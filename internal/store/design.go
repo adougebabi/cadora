@@ -289,7 +289,7 @@ func renderCodeDesignBrief(taskID, title, brief, branch string, criteria []model
 - 手机优先（375px 宽也要好用），桌面宽度（1280px）下布局合理；用真实的中文文案，不要用占位文字。
 - 把需要截图的页面路径每行一个写到 {{prototype_dir}}/pages.txt（例如 / 或 /#/inbox，按项目路由方式写）。只写应用里真实存在、用户平时会打开的页面，第一行写这次改动最主要的页面；他会在这些页面上点着验收。
 - 如果这次定下了新的颜色、间距或组件用法，可以写到 {{prototype_dir}}/notes.md 的「设计规范更新」下面。
-- 做完后用两三句话说明做了什么（给不看代码的人看：不要写文件路径和技术细节），不要写确认类的话。
+` + OutputsRule + `- 做完后用两三句话说明做了什么（给不看代码的人看：不要写文件路径和技术细节），不要写确认类的话。
 `)
 	return b.String()
 }
