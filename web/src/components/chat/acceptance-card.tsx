@@ -99,6 +99,7 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick 
           {unproved ? <>验收没有发现问题 · {unverified} 条验收标准未验证，等你确认</> : passed ? <>自动验收通过{allPassed && <> · {items.length} 项检查全部通过</>}</> : <>验收未通过{failures > 0 && <> · {failures} 项未通过</>}{returned && <>，已退回至 {recipient}</>}</>}
         </div>
         {checks}
+        {m.evidence?.filter(e => e.kind === 'screenshotIssue').map(e => <p key={e.label} className="text-sm text-warning [overflow-wrap:anywhere]">{e.label}</p>)}
         {m.detail && <ChatCardBody detail={m.detail} />}
       </ChatCardText>
       <footer className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t bg-muted/40 px-3 py-2 text-xs sm:px-4">

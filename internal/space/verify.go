@@ -45,18 +45,15 @@ import (
 //	    run: npm test
 //	  - id: api
 //	    http: { url: /api/health, status: 200, json_has: [ok] }
-//	screenshots:
-//	  - { name: home, path: /, viewports: [375, 1280] }
 //	pre_merge: [unit, api]          # rerun before merging when the target branch moved
 //	forbidden_paths:                # task outputs that never go into the repository (default: [artifacts/];
 //	  - artifacts/                  # [] turns the guard off). Ignored for the agent, refused by the merge check.
 //	  - docs/screenshots/
 type Recipe struct {
-	Setup       []string         `yaml:"setup"`
-	Services    []Service        `yaml:"services"`
-	Checks      []model.Check    `yaml:"checks"`
-	Screenshots []ScreenshotSpec `yaml:"screenshots"`
-	PreMerge    []string         `yaml:"pre_merge"`
+	Setup    []string      `yaml:"setup"`
+	Services []Service     `yaml:"services"`
+	Checks   []model.Check `yaml:"checks"`
+	PreMerge []string      `yaml:"pre_merge"`
 	// ForbiddenPaths: nil (not set) means defaultForbiddenPaths, an empty list none. See outputs.go.
 	ForbiddenPaths []string `yaml:"forbidden_paths"`
 	raw            []byte
@@ -696,9 +693,14 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 	if err != nil {
 		return store.RunResult{Outcome: "failed", Summary: err.Error()}
 	}
+	visual := visualChange(gitOr(ctx, work, "-c", "core.quotepath=false", "diff", "--name-only", "origin/"+spec.Repo.Target+"...HEAD"))
 	if !ok && len(spec.Checks) == 0 && len(spec.Criteria) == 0 {
 		rep.log("这个项目还没有验收配方（" + flow.RecipePath + "），任务也没有自己的检查")
-		return store.RunResult{Outcome: "succeeded", Summary: "没有验收配方", NoRecipe: true, HeadSHA: base}
+		result := store.RunResult{Outcome: "succeeded", Summary: "没有验收配方", NoRecipe: true, HeadSHA: base}
+		if visual {
+			result.ScreenshotIssue = "未截到改动位置，缺少验收配方"
+		}
+		return result
 	}
 	if recipe == nil {
 		recipe = &Recipe{}
@@ -715,22 +717,20 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 			results = append(results, env.check(ctx, c, rep))
 		}
 	}
-	var shots []model.Screenshot
-	if broken == nil && len(recipe.Screenshots) > 0 {
-		shots = n.screenshots(ctx, env, spec.RunID, recipe.Screenshots, rep)
-	}
 	var ai aiJudgement
 	if broken == nil {
 		// The verify bot judges the criteria no check covers, while the services are still up.
-		ai = n.judgeCriteria(ctx, spec, work, env, true, rep)
+		ai = n.judgeCriteria(ctx, spec, work, env, visual, rep)
 		results = append(results, ai.checks...)
-		shots = append(shots, ai.shots...)
+	}
+	if visual && len(ai.shots) == 0 && ai.issue == "" {
+		ai.issue = "未截到改动位置"
 	}
 	env.stop()
 	if broken == nil {
 		n.markBaseline(ctx, spec, recipe, results, rep)
 	}
-	return store.RunResult{Outcome: "succeeded", Summary: fmt.Sprintf("跑了 %d 项检查", len(results)), Checks: results, NoRecipe: !ok, HeadSHA: base, Screenshots: shots,
+	return store.RunResult{Outcome: "succeeded", Summary: fmt.Sprintf("跑了 %d 项检查", len(results)), Checks: results, NoRecipe: !ok, HeadSHA: base, Screenshots: ai.shots, ScreenshotIssue: ai.issue,
 		CostUSD: ai.usage.Usage.CostUSD, TokenUsage: ai.usage.Usage.TokenUsage, Windows: ai.usage.Usage.Windows}
 }
 
