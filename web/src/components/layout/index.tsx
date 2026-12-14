@@ -261,8 +261,7 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
             const name = project.title.split(' · ')[0]
             const team = bots.filter(b => b.projectId === pid)
             const pm = team.find(b => b.role === 'pm')
-            const { running, queued, next } = activity.get(pid) ?? {}
-            const nextText = next ? `下一个：${next.id} ${next.title}` : undefined
+            const { running, queued } = activity.get(pid) ?? {}
             const count = [running && running + ' 运行中', queued && queued + ' 排队'].filter(Boolean).join(' · ')
             const expanded = compact || term || (expandedById[pid] ?? project === selected)
             const Chevron = expanded ? ChevronDown : ChevronRight
@@ -305,9 +304,6 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
                     {!compact && <><span className="truncate">{name} · 项目组</span>
                       {count && <span className="rail-count tabular-nums">{count}</span>}</>}
                   </Link>
-                  {!compact && <div className="rail-next min-w-0 truncate text-xs text-muted-foreground" title={nextText}>
-                    {nextText ?? (queued === undefined ? '排队情况未知' : '暂无排队')}
-                  </div>}
                 </>}
               </div>
             )
