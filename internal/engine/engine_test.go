@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bufio"
+	"cadora/internal/pricing"
 	"context"
 	"os"
 	"path/filepath"
@@ -221,5 +222,50 @@ func TestCodexDisconnectedIsNotQuota(t *testing.T) {
 	p.line(`{"type":"turn.failed","error":{"message":"ETIMEDOUT while fetching quota, request 14291"}}`)
 	if p.res.QuotaHit || !strings.Contains(p.res.Summary, "ETIMEDOUT") {
 		t.Fatalf("%+v", p.res)
+	}
+}
+
+func TestCodexRunModel(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(`#!/bin/sh
+printf '%s\n' "$EVENT"
+`), 0755); err != nil {
+		t.Fatal(err)
+	}
+	const plain = `{"type":"turn.completed","usage":{"input_tokens":1000000}}`
+	for _, tc := range []struct{ name, bot, config, event, want string }{
+		{"reported", "override", "", `{"type":"turn.completed","model":"gpt-5.3-codex","usage":{"input_tokens":1000000}}`, "gpt-5.3-codex"},
+		{"usage", "", "", `{"type":"turn.completed","usage":{"model":"gpt-5","input_tokens":1000000}}`, "gpt-5"},
+		{"override", "gpt-5", "model='other'", plain, "gpt-5"},
+		{"default", "", "model='gpt-5' # default\n[profiles.other]\nmodel='other'", plain, "gpt-5"},
+		{"profile", "", "profile='selected'\nmodel='other'\n[profiles.selected]\nmodel='gpt-5'", plain, "gpt-5"},
+		{"missing", " ", "", plain, "codex-unknown"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			if tc.config != "" {
+				if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(tc.config), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			events := make(chan Event, 10)
+			got, err := (Codex{}).Run(t.Context(), Invocation{Model: tc.bot, Env: map[string]string{"CODEX_HOME": home, "EVENT": tc.event}}, events)
+			close(events)
+			if err != nil || got.Usage.Model != tc.want || got.Usage.InputTokens != 1000000 {
+				t.Fatalf("%+v %v", got, err)
+			}
+			if tc.want == "codex-unknown" {
+				for e := range events {
+					if e.Kind == "log" && strings.Contains(e.Text, "无法读取 config.toml") && strings.Contains(e.Text, tc.want) {
+						return
+					}
+				}
+				t.Fatal("missing model diagnostic")
+			}
+			if cost, ok := pricing.Calculate(got.Usage.Model, got.Usage.InputTokens, 0, 0, 0); !ok || cost <= 0 {
+				t.Fatalf("unpriced: %v", got.Usage)
+			}
+		})
 	}
 }

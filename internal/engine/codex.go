@@ -4,8 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
+
+	"github.com/pelletier/go-toml/v2"
 )
 
 // Codex drives the JSONL stream from `codex exec` and `codex exec resume`.
@@ -44,13 +48,23 @@ func (Codex) Args(inv Invocation) []string {
 }
 
 func (c Codex) Run(ctx context.Context, inv Invocation, events chan<- Event) (Result, error) {
+	inv.Model = strings.TrimSpace(inv.Model)
 	cmd := exec.Command("codex", c.Args(inv)...)
 	cmd.Dir = inv.Dir
 	cmd.Env = baseEnv(inv.Env)
 	cmd.Stdin = strings.NewReader(inv.Prompt)
 	p := &codexParser{events: events}
+	p.res.Usage.Model = inv.Model
+	var reason string
+	if inv.Model == "" {
+		p.res.Usage.Model, reason = codexConfigModel(inv.Env)
+	}
 	tail := &tailBuffer{}
 	err := runProcess(ctx, cmd, p.line, tail)
+	if p.res.Usage.Model == "" {
+		p.res.Usage.Model = "codex-unknown"
+		send(events, Event{Kind: "log", Text: "Codex 输出未报告模型，bot 未指定模型，" + reason + "，账本记为 codex-unknown"})
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return p.res, ctx.Err()
@@ -68,6 +82,43 @@ func (c Codex) Run(ctx context.Context, inv Invocation, events chan<- Event) (Re
 	}
 	p.res.OK = !p.failed && !p.res.QuotaHit
 	return p.res, nil
+}
+
+func codexConfigModel(env map[string]string) (string, string) {
+	lookup := func(key string) string {
+		if v, ok := env[key]; ok {
+			return v
+		}
+		return os.Getenv(key)
+	}
+	dir := lookup("CODEX_HOME")
+	if dir == "" {
+		home := lookup("HOME")
+		if home == "" {
+			return "", "缺少 CODEX_HOME 和 HOME"
+		}
+		dir = filepath.Join(home, ".codex")
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "config.toml"))
+	if err != nil {
+		return "", "无法读取 config.toml：" + err.Error()
+	}
+	type profile struct {
+		Model string `toml:"model"`
+	}
+	var cfg struct {
+		Model    string             `toml:"model"`
+		Profile  string             `toml:"profile"`
+		Profiles map[string]profile `toml:"profiles"`
+	}
+	if toml.Unmarshal(data, &cfg) != nil {
+		return "", "config.toml 解析失败"
+	}
+	model := firstNonEmpty(strings.TrimSpace(cfg.Profiles[cfg.Profile].Model), strings.TrimSpace(cfg.Model))
+	if model == "" {
+		return "", "config.toml 未设置模型"
+	}
+	return model, ""
 }
 
 type codexParser struct {
@@ -100,6 +151,7 @@ func QuotaText(s string) bool {
 func (p *codexParser) line(raw string) {
 	var l struct {
 		Type     string `json:"type"`
+		Model    string `json:"model"`
 		ThreadID string `json:"thread_id"`
 		Item     struct {
 			Type    string `json:"type"`
@@ -110,9 +162,10 @@ func (p *codexParser) line(raw string) {
 			} `json:"changes"`
 		} `json:"item"`
 		Usage struct {
-			InputTokens  int64 `json:"input_tokens"`
-			CachedTokens int64 `json:"cached_input_tokens"`
-			OutputTokens int64 `json:"output_tokens"`
+			Model        string `json:"model"`
+			InputTokens  int64  `json:"input_tokens"`
+			CachedTokens int64  `json:"cached_input_tokens"`
+			OutputTokens int64  `json:"output_tokens"`
 		} `json:"usage"`
 		Message string `json:"message"`
 		Error   struct {
@@ -122,6 +175,9 @@ func (p *codexParser) line(raw string) {
 	if err := json.Unmarshal([]byte(raw), &l); err != nil {
 		send(p.events, Event{Kind: "log", Text: raw})
 		return
+	}
+	if model := firstNonEmpty(strings.TrimSpace(l.Usage.Model), strings.TrimSpace(l.Model)); model != "" {
+		p.res.Usage.Model = model
 	}
 	switch l.Type {
 	case "thread.started":
