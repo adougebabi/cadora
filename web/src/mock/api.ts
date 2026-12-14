@@ -105,7 +105,7 @@ let seq = 119
 const nextId = (p: string) => `${p}${++seq}`
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const mockSpend = (projectId: string) => ({
-  day: '', cost: projectId === 'cc' ? 1 : 0.05, runs: projectId === 'cc' ? 11 : 6, minutes: projectId === 'cc' ? 70 : 58, pmTokens: 42000,
+  day: '', cost: projectId === 'cc' ? 1 : 0.05, runs: projectId === 'cc' ? 11 : 6, minutes: projectId === 'cc' ? 70 : 58, pmTokens: 42000, pmInput: 38000, pmCached: 30400,
   budget: db.projects.find((p) => p.id === projectId)?.settings.dailyBudget ?? 0,
 })
 

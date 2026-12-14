@@ -184,11 +184,21 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 			SHA       string            `json:"sha"`
 			Files     map[string]string `json:"files"`
 			Unchanged bool              `json:"unchanged"`
+			// Recipe is the target branch's verification recipe ("" = none); older spaces leave it out.
+			Recipe *string `json:"recipe"`
 		}
 		if err := decode(r, &in, 2<<20); err != nil {
 			return nil, err
 		}
-		return map[string]bool{"ok": true}, s.Store.SaveKnowledge(id, r.PathValue("p"), in.SHA, in.Files, in.Unchanged)
+		if err := s.Store.SaveKnowledge(id, r.PathValue("p"), in.SHA, in.Files, in.Unchanged); err != nil {
+			return nil, err
+		}
+		if in.Recipe != nil {
+			if err := s.Store.SaveRecipe(id, r.PathValue("p"), *in.Recipe); err != nil {
+				return nil, err
+			}
+		}
+		return map[string]bool{"ok": true}, nil
 	}))
 	mux.Handle("POST /space/v1/next", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
 		ctx, cancel := context.WithTimeout(r.Context(), NextPoll)

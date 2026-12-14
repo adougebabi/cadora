@@ -832,6 +832,9 @@ export interface Spend {
   runs: number
   minutes: number
   pmTokens: number
+  /** PM's prompt tokens today, and the part the model provider served from its prompt cache. */
+  pmInput?: number
+  pmCached?: number
   budget: number
 }
 

@@ -70,7 +70,7 @@ func createTasksParams(extra map[string]any, required ...string) map[string]any 
 		"size":            map[string]any{"type": "string", "enum": []string{"small", "medium", "large"}, "description": "预计工作量；不填为 medium。large 会被拒绝：拆成几个 medium/small 的任务，确实拆不开时填 no_split_reason"},
 		"no_split_reason": map[string]any{"type": "string", "description": "size=large 又确实拆不开时，一句话说明为什么（比如「一次数据迁移，拆开会留下半迁移的库」）。能拆就不要填"},
 		"labels":          map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "标签，0 到多个。优先用预置的 " + strings.Join(model.PresetLabels, "、") + "，都不合适时可以自定义（每个 20 字以内，最多 10 个）"},
-		"checks": map[string]any{"type": "array", "description": "证明验收标准的检查。能写就写：命令（run）或 HTTP 请求（url + contains）", "items": obj(map[string]any{
+		"checks": map[string]any{"type": "array", "description": "证明验收标准的检查：每条能用机器判断的标准都配一个，写法按上下文里的「验收环境」。命令（run）或 HTTP 请求（url + contains）。没有检查的标准由验收 bot 判断，判断不了就算未验证", "items": obj(map[string]any{
 			"criterion": map[string]any{"type": "integer", "description": "对应第几条验收标准（从 1 开始）"},
 			"run":       map[string]any{"type": "string", "description": "在仓库根目录运行、成功退出即通过的命令"},
 			"url":       map[string]any{"type": "string", "description": "请求的路径（服务上的）或完整 URL"},

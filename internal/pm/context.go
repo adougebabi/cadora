@@ -12,8 +12,13 @@ import (
 	"cadora/internal/store"
 )
 
-// RecentMessages is how many chat messages PM sees verbatim (design §7.2).
+// RecentMessages is how many chat messages PM sees verbatim at least (design §7.2). The window's start
+// moves HistoryStep messages at a time, so PM sees between RecentMessages and RecentMessages+HistoryStep-1
+// messages and the history stays a stable, cacheable prefix in between (see store.ChatWindow).
 const RecentMessages = 16
+
+// HistoryStep is how far the history window's start jumps when it moves.
+const HistoryStep = 16
 
 // SystemNoticeLines is how many recent system status lines PM sees in its turn state.
 const SystemNoticeLines = 5
@@ -76,6 +81,7 @@ func (a *Agent) turnContext(projectID, conversation string, target *model.Messag
 
 	if k, err := a.Store.Knowledge(projectID); err == nil {
 		b.WriteString(knowledgeBrief(k))
+		b.WriteString(recipeBrief(k.Recipe))
 	}
 
 	bots, _ := a.Store.Bots(projectID)
@@ -181,7 +187,7 @@ func (a *Agent) turnContext(projectID, conversation string, target *model.Messag
 
 	// Cache-friendly order: fixed prompt, stable project brief, history, then this turn's state right before the newest user message.
 	msgs := []provider.Message{{Role: "system", Content: systemPrompt}, {Role: "system", Content: b.String()}}
-	recent, err := a.Store.RecentMessages(conversation, RecentMessages)
+	recent, err := a.Store.ChatWindow(conversation, RecentMessages, HistoryStep)
 	if err != nil {
 		return nil, err
 	}

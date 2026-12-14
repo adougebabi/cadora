@@ -1,0 +1,77 @@
+package pm
+
+import (
+	"fmt"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"cadora/internal/flow"
+	"cadora/internal/model"
+)
+
+// recipeBrief tells PM what verification provides, so the checks it writes in create_tasks can run there:
+// what is installed and started before the checks, where an HTTP check lands, and which project-wide
+// checks run anyway. raw is the target branch's recipe as the last knowledge sync saw it ("" = none).
+// It changes only when the recipe does, so it belongs to PM's stable prefix.
+func recipeBrief(raw string) string {
+	var b strings.Builder
+	b.WriteString("## 验收环境（写任务的 checks 时照这个来）\n")
+	var r struct {
+		Setup    []string `yaml:"setup"`
+		Services []struct {
+			Name   string `yaml:"name"`
+			Health string `yaml:"health"`
+		} `yaml:"services"`
+		Checks   []model.Check `yaml:"checks"`
+		PreMerge []string      `yaml:"pre_merge"`
+	}
+	if strings.TrimSpace(raw) == "" || yaml.Unmarshal([]byte(raw), &r) != nil {
+		if strings.TrimSpace(raw) != "" {
+			b.WriteString("验收配方（" + flow.RecipePath + "）格式不对，验收会直接失败；他问起时提醒他修。\n")
+		} else {
+			b.WriteString("项目还没有验收配方（" + flow.RecipePath + "）：验收前不装依赖、不启动服务，HTTP 检查没有服务可访问。只写不依赖服务、不需要先安装依赖的 run 命令。\n")
+		}
+		b.WriteString(checksAdvice)
+		return b.String()
+	}
+	if len(r.Setup) > 0 {
+		b.WriteString("验收前已执行（依赖已装好、可直接用）：" + strings.Join(r.Setup, "；") + "\n")
+	} else {
+		b.WriteString("验收前不执行准备步骤：run 命令要自己能跑起来。\n")
+	}
+	if len(r.Services) > 0 {
+		var names []string
+		for i, sv := range r.Services {
+			name := sv.Name
+			if name == "" {
+				name = fmt.Sprintf("service-%d", i+1)
+			}
+			names = append(names, name)
+		}
+		fmt.Fprintf(&b, "检查前会启动服务：%s。HTTP 检查的 url 写服务上的路径（如 /api/health），打到 %s；run 命令里可用环境变量 BASE_URL（如 http://127.0.0.1:端口）和 PORT 访问它。\n", strings.Join(names, "、"), names[0])
+	} else {
+		b.WriteString("配方里没有服务：HTTP 检查没有服务可访问，只写 run 命令。\n")
+	}
+	if len(r.Checks) > 0 {
+		b.WriteString("每个任务都会跑的通用检查（不用在任务里重复写）：")
+		var cs []string
+		for i, c := range r.Checks {
+			id := c.ID
+			if id == "" {
+				id = fmt.Sprintf("check-%d", i+1)
+			}
+			what := strings.TrimSpace(c.Run)
+			if c.HTTP != nil && c.HTTP.URL != "" {
+				what = "GET " + c.HTTP.URL
+			}
+			cs = append(cs, fmt.Sprintf("%s（%s）", id, truncate(what, 60)))
+		}
+		b.WriteString(strings.Join(cs, "、") + "\n")
+	}
+	b.WriteString(checksAdvice)
+	return b.String()
+}
+
+// checksAdvice is the part of the verification brief that does not depend on the recipe.
+const checksAdvice = "每条能用机器判断的验收标准都配一个 check：run 在仓库根目录执行、退出码 0 算通过（比如跑这次要加的测试 go test ./internal/xxx -run TestYyy，或 curl \"$BASE_URL/api/...\" | grep ...）；url + contains 请求服务并检查返回里有这些文字。看不出机器怎么判断的标准（界面观感、交互顺不顺）可以不配，验收 bot 会对照代码和页面逐条判断；没有检查、验收 bot 也判断不了的标准会标成「未验证」，不算通过。\n\n"

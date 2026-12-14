@@ -97,6 +97,9 @@ type ToolFunction struct {
 type Request struct {
 	Messages []Message
 	Tools    []Tool
+	// NoToolCalls asks for a plain answer while still sending Tools: the prompt prefix (tools included)
+	// stays the same as the earlier rounds', so the provider's prefix cache still applies.
+	NoToolCalls bool
 	// OnDelta, when set, asks for the answer as it is written: it receives each new piece of the reply text
 	// in order. A round that ends in tool calls may have sent some text first; the caller decides what to keep.
 	// The returned Response is the same complete message either way.
@@ -117,6 +120,20 @@ type Usage struct {
 	PromptTokensDetails struct {
 		CachedTokens int `json:"cached_tokens"`
 	} `json:"prompt_tokens_details"`
+	// DeepSeek reports cache reads as prompt_cache_hit_tokens (and the rest as prompt_cache_miss_tokens).
+	PromptCacheHitTokens  int `json:"prompt_cache_hit_tokens,omitempty"`
+	PromptCacheMissTokens int `json:"prompt_cache_miss_tokens,omitempty"`
+}
+
+// normalize folds provider-specific cache fields into PromptTokensDetails.CachedTokens, the one field the
+// rest of the code reads.
+func (u *Usage) normalize() {
+	if u.PromptTokensDetails.CachedTokens == 0 && u.PromptCacheHitTokens > 0 {
+		u.PromptTokensDetails.CachedTokens = u.PromptCacheHitTokens
+	}
+	if u.PromptTokens == 0 && u.PromptCacheHitTokens+u.PromptCacheMissTokens > 0 {
+		u.PromptTokens = u.PromptCacheHitTokens + u.PromptCacheMissTokens
+	}
 }
 
 // Provider is one chat model.
@@ -234,6 +251,9 @@ func (o *OpenAI) post(ctx context.Context, req Request, stream bool) (*http.Resp
 	if len(req.Tools) > 0 {
 		body["tools"] = req.Tools
 		body["tool_choice"] = "auto"
+		if req.NoToolCalls {
+			body["tool_choice"] = "none"
+		}
 	}
 	if stream {
 		body["stream"] = true
@@ -374,6 +394,7 @@ func (o *OpenAI) chatStream(ctx context.Context, req Request) (Response, error) 
 	if model == "" {
 		model = o.Model
 	}
+	usage.normalize()
 	var reasoning *string
 	if hasThinking {
 		value := thinking.String()
@@ -421,6 +442,7 @@ func (o *OpenAI) parse(out []byte) (Response, error) {
 	if model == "" {
 		model = o.Model
 	}
+	parsed.Usage.normalize()
 	return Response{FinishReason: parsed.Choices[0].FinishReason, Model: model, Message: parsed.Choices[0].Message, Usage: parsed.Usage}, nil
 }
 
