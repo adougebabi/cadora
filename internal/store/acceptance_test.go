@@ -136,8 +136,18 @@ func TestAcceptancePassedAutoMergeHasMergeSHA(t *testing.T) {
 	if a.State != "passed" || a.MergeSHA != "" || a.ReworkCount != 0 || len(a.Items) != 1 || !a.Items[0].Passed {
 		t.Fatalf("passed: %+v", a)
 	}
-	if line := lastGroupText(t, s, "验收通过"); !strings.Contains(line, "1 项全部通过") {
-		t.Fatalf("pass line: %q", line)
+	msg, card := lastResultCard(t, s)
+	if card == nil || !card.AutoMerge || card.MergeSHA != "" {
+		t.Fatalf("pending auto merge: %+v", card)
+	}
+	messages, err := s.Messages("group:demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range messages {
+		if text, _ := m.Body["text"].(string); strings.Contains(text, "直接合并") {
+			t.Fatalf("duplicate merge bubble: %q", text)
+		}
 	}
 	in, _ := s.NextRun(sp)
 	if in == nil || in.Kind != "integrate" {
@@ -151,7 +161,7 @@ func TestAcceptancePassedAutoMergeHasMergeSHA(t *testing.T) {
 	if a.MergeSHA != sha || a.TargetBranch != "main" {
 		t.Fatalf("merged: %+v", a)
 	}
-	if _, card := lastResultCard(t, s); card == nil || card.MergeSHA != sha {
+	if merged, card := lastResultCard(t, s); merged.ID != msg.ID || card == nil || !card.AutoMerge || card.MergeSHA != sha {
 		t.Fatalf("card copy: %+v", card)
 	}
 }

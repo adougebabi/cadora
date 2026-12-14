@@ -267,7 +267,8 @@ export function MessageList({
           </li>
         }
         // The thinking line carries no name head, so whatever follows it starts a new run (ui-design-language 一.4).
-        const firstOfRun = (m.kind === 'decision' && m.conversationId?.startsWith('pm:')) || !prev || sameUpdates(messages[i - 2], prev) || newDay || prev.author !== m.author || prev.kind === 'progress' ||
+        const acceptanceHead = group && m.kind === 'result' && !m.actions?.length && (m.acceptanceResult || m.acceptance)
+        const firstOfRun = !!acceptanceHead || (m.kind === 'decision' && m.conversationId?.startsWith('pm:')) || !prev || sameUpdates(messages[i - 2], prev) || newDay || prev.author !== m.author || prev.kind === 'progress' ||
           (!compact && !group && (m.kind === 'dispatch' || prev.kind === 'event' || m.at - prev.at > 10 * 60_000))
         return (
           <li
@@ -494,9 +495,9 @@ function MessageRow({
   return (
     <div className="flex gap-2.5">
       <div className="w-8 shrink-0">{showHead && <div className={acceptance ? 'relative flex w-fit' : 'contents'}>
-        <AuthorAvatar author={m.author} bot={headerBot} completed={task?.state === 'done' && task.botId === headerBot?.id} size={group ? 30 : 32} />
+        <AuthorAvatar author={m.author} bot={headerBot} completed={!acceptance && task?.state === 'done' && task.botId === headerBot?.id} size={group ? 30 : 32} />
         {(acceptance === 'passed' || acceptance === 'failed') && (
-          <span className={cn('pointer-events-none absolute -right-0.5 -bottom-0.5 grid size-3.5 place-items-center rounded-full text-[11px] leading-none font-bold ring-2 ring-background',
+          <span role="img" aria-label={acceptance === 'passed' ? '验收通过' : '验收未通过'} className={cn('pointer-events-none absolute -right-0.5 -bottom-0.5 grid size-3.5 place-items-center rounded-full text-[11px] leading-none font-bold ring-2 ring-background',
             acceptance === 'passed' ? 'bg-success text-success-foreground' : 'bg-warning text-warning-foreground')}>
             {acceptance === 'passed' ? <Check className="size-2.5" strokeWidth={3} /> : '!'}
           </span>

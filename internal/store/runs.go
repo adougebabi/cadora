@@ -1994,6 +1994,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				acc.SpaceName = spaceName
 			}
 			syncing := f.syncing()
+			acc.AutoMerge = v.Passed && p.Settings.AutoMerge && !f.repairing()
 			if !v.Passed && !syncing && !f.repairing() {
 				// It goes back to its dev bot (or to the person at the rework cap): say which round this is.
 				back, _ := flow.Rework(t.ReworkCount, p.Settings.ReworkCap)
@@ -2066,16 +2067,9 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				}
 				return f.say(f.by, chatLine{Text: taskID + " 解决冲突后我重新验收通过了，接着合并"})
 			}
-			if p.Settings.AutoMerge {
+			if acc.AutoMerge {
 				tx.Exec("UPDATE tasks SET state='integrating', updated=? WHERE id=?", now, taskID)
-				if err := queueRun(tx, now, taskID, "integrate", "", 1); err != nil {
-					return err
-				}
-				text := taskID + " 我验收通过了，按项目设置直接合并"
-				if n := tallyOf(&acc).String(); n != "" {
-					text = fmt.Sprintf("%s 我验收通过了（%s），按项目设置直接合并", taskID, n)
-				}
-				return f.say(f.by, chatLine{Text: text})
+				return queueRun(tx, now, taskID, "integrate", "", 1)
 			}
 			tx.Exec("UPDATE tasks SET state='awaiting_merge', updated=? WHERE id=?", now, taskID)
 			_, err = insertMessage(tx, now, "pm:"+t.ProjectID, "pm", "result", map[string]any{"taskId": taskID, "phase": "result", "outcome": "pass",

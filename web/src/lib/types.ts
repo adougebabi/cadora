@@ -693,6 +693,7 @@ export interface AcceptanceResult {
   botId?: string
   botName?: string
   escalated?: boolean
+  autoMerge?: boolean
   mergeSha?: string
   targetBranch?: string
 }
