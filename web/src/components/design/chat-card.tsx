@@ -295,7 +295,7 @@ export function DesignChatCard({
         </ChatCardInset>
       )}
 
-      <FeedbackSheet open={feedbackOpen} onOpenChange={setFeedbackOpen} taskId={taskId} hint={t('design.feedbackHint')} />
+      <FeedbackSheet version={version} open={feedbackOpen} onOpenChange={setFeedbackOpen} taskId={taskId} hint={t('design.feedbackHint')} />
       <ScreenshotLightbox shots={shots} index={previewIdx} onChangeIndex={setPreviewIdx} active={previewIdx !== null ? shots[previewIdx] : undefined} />
     </ChatCard>
   )
