@@ -314,6 +314,21 @@ func (s *Store) TaskAction(id, action string) (*model.Task, error) {
 // (PM on their behalf) or "" (the flow carrying out a decision the person already answered in chat).
 // The person's own actions show in the group as their own line; PM says what happens next.
 func (s *Store) TaskActionAs(id, action, by string) (*model.Task, error) {
+	return s.TaskActionWithReason(id, action, by, "")
+}
+
+func (s *Store) TaskActionWithReason(id, action, by, reason string) (*model.Task, error) {
+	reason = strings.TrimSpace(reason)
+	if action == "cancel" && reason == "" {
+		switch by {
+		case "user":
+			reason = "用户主动取消"
+		case "pm":
+			reason = "PM 代为取消"
+		default:
+			reason = "按决策结果取消"
+		}
+	}
 	if action == "skip" {
 		if by == "pm" {
 			return s.skipTask(id, skipPM, skipPM)
@@ -345,7 +360,7 @@ func (s *Store) TaskActionAs(id, action, by string) (*model.Task, error) {
 		f := &flowTx{s: s, tx: tx, now: now, t: t, p: p}
 		if t.Kind == "parent" {
 			// A container never develops, verifies or merges; its sub-tasks are left as they are.
-			return f.containerAction(action, by)
+			return f.containerAction(action, by, reason)
 		}
 		if by == "user" {
 			if err := f.say("user", chatLine{Text: userActionText(t, action)}); err != nil {
@@ -455,7 +470,9 @@ func (s *Store) TaskActionAs(id, action, by string) (*model.Task, error) {
 			}
 			closeDecisions(tx, id)
 			endRepair(tx, id)
-			tx.Exec("UPDATE tasks SET state='canceled', parked_reason='', updated=? WHERE id=?", now, id)
+			if _, err := tx.Exec("UPDATE tasks SET state='canceled', parked_reason=?, updated=? WHERE id=?", reason, now, id); err != nil {
+				return err
+			}
 			return f.say("pm", chatLine{Text: "好，" + id + " 我取消了"})
 		case "approve":
 			if err := need("awaiting_approval"); err != nil {
