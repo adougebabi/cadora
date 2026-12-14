@@ -13,7 +13,7 @@ import { Pill, TimeAgo } from '@/components/common'
 import { MemberAvatar, InboxAvatar } from '@/components/bot/avatar'
 import { isCodeDesign } from '@/components/design/card'
 import { CardLabels } from '@/components/task/labels'
-import { DesignChatCard } from '@/components/design/chat-card'
+import { DesignChatCard, DesignProgress } from '@/components/design/chat-card'
 import { TraceButton } from '@/components/task/trace'
 import { ScreenshotThumb } from '@/components/task/screens'
 import { skipError, useAllBots, useDecide, useProjects, useRetrySend, useSend, useTaskAction } from '@/lib/queries'
@@ -523,9 +523,13 @@ function MessageRow({
         {m.kind === 'text' && <TextBubble compact={compact} m={m} task={task} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />}
         {m.kind === 'dispatch_batch' && <DispatchBatch items={m.items} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />}
         {m.kind === 'dispatch' && <DispatchCard m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />}
-        {m.kind === 'result' && <ResultCard detailed={group || (compact && direct)} m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />}
+        {m.kind === 'result' && (group && m.phase === 'progress' && task?.state === 'designing' && bot?.role === 'design' ? (
+          <DesignProgress at={m.at}>
+            <TaskRef id={task.id} title={task.title} onClick={onTaskClick} /> {task.title} · {m.headline}
+          </DesignProgress>
+        ) : <ResultCard detailed={group || (compact && direct)} m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />)}
         {m.kind === 'decision' && <DecisionCard m={m} onTaskClick={onTaskClick} />}
-        {m.kind === 'prototype' && <PrototypeCard m={m} labels={task?.labels} onTaskClick={onTaskClick} supersededBy={newerDesign && newerDesign > m.version ? newerDesign : undefined} />}
+        {m.kind === 'prototype' && <PrototypeCard recipient={lookup(m.handoffBotId ?? task?.botId ?? '')} m={m} labels={task?.labels} onTaskClick={onTaskClick} supersededBy={newerDesign && newerDesign > m.version ? newerDesign : undefined} />}
         {m.kind === 'investigation' && <InvestigationCard m={m} onTaskClick={onTaskClick} />}
         </>}
       </div>
@@ -1114,12 +1118,12 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
   )
 }
 
-function PrototypeCard({ m, labels, onTaskClick, supersededBy }: { m: PrototypeCardMessage; labels?: string[]; onTaskClick?: (id: string) => void; supersededBy?: number }) {
+function PrototypeCard({ m, recipient, labels, onTaskClick, supersededBy }: { m: PrototypeCardMessage; recipient?: Bot; labels?: string[]; onTaskClick?: (id: string) => void; supersededBy?: number }) {
   const { t } = useTranslation()
   const act = useTaskAction()
   const navigate = useNavigate()
   const delivery = m.conversationId?.startsWith('group:') && m.state === 'approved'
-  if (isCodeDesign(m) || delivery || supersededBy) {
+  if (isCodeDesign(m) || m.conversationId?.startsWith('group:') || supersededBy) {
     return (
       <DesignChatCard
         labels={labels}
@@ -1134,6 +1138,9 @@ function PrototypeCard({ m, labels, onTaskClick, supersededBy }: { m: PrototypeC
         fallbackScreenshot={m.screenshot}
         headerStart={<TaskRef id={m.taskId} onClick={onTaskClick} />}
         delivery={delivery}
+        recipient={recipient?.role === 'dev' ? <Mention bot={recipient} /> : undefined}
+        review={m.review}
+        onReview={() => onTaskClick?.(m.taskId)}
         supersededBy={supersededBy}
         onOpenPreview={m.site || !isCodeDesign(m) ? () => navigate({ to: '/proto/$protoId', params: { protoId: m.prototypeId }, search: { task: m.taskId } }) : undefined}
       />

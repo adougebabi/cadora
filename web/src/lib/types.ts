@@ -743,6 +743,8 @@ export interface PrototypeScreenshot {
 
 export interface PrototypeCardMessage extends MessageBase {
   kind: 'prototype'
+  handoffBotId?: string
+  review?: string
   taskId: string
   prototypeId: string
   version: number

@@ -1,7 +1,7 @@
-import { useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { ChevronDown, ChevronRight, ChevronUp, ExternalLink, GitBranch, GitCommitHorizontal, Image as ImageIcon, Loader2, MousePointerClick, XCircle } from 'lucide-react'
+import { ChevronDown, ChevronRight, ChevronUp, Check, CornerDownRight, GitBranch, Hourglass, Image as ImageIcon, Loader2, MousePointerClick, XCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CardLabels } from '@/components/task/labels'
 import { Pill } from '@/components/common'
@@ -27,6 +27,9 @@ export interface DesignChatCardProps {
   headerStart?: ReactNode
   /** Approved design announced in the project group. */
   delivery?: boolean
+  review?: string
+  recipient?: ReactNode
+  onReview?: () => void
   /** Opens the clickable preview; falls back to the first screenshot. */
   onOpenPreview?: () => void
   /** Set when a newer version of the same design is in the chat: the card folds to one line. */
@@ -45,11 +48,26 @@ function pickPreview(shots: PrototypeScreenshot[]): number[] {
   return picks.sort((a, b) => (shots[a].viewport > 600 ? 1 : 0) - (shots[b].viewport > 600 ? 1 : 0))
 }
 
-/**
- * Design result card in chat (C-20, T-131): about 300px — status row with the decision buttons, a one-line summary,
- * the clickable preview, one phone and one desktop thumbnail, and「查看全部 N 张」for the rest. Older versions of
- * the same design fold to a single line.
- */
+export function DesignProgress({ at, children }: { at: number; children: ReactNode }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+  const seconds = Math.max(0, Math.floor((now - at) / 1000))
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-muted px-4 py-3 text-sm">
+      <span className="min-w-0 flex-1 basis-72 [overflow-wrap:anywhere]">
+        <span aria-hidden className="me-2 inline-block size-2 rounded-full bg-primary" />
+        我正在设计 {children}
+      </span>
+      <span className="ms-auto inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
+        <Hourglass className="size-3.5" aria-hidden />已运行 {seconds >= 60 && Math.floor(seconds / 60) + '分'}{seconds % 60}秒
+      </span>
+    </div>
+  )
+}
+
 export function DesignChatCard({
   taskId,
   labels,
@@ -63,6 +81,9 @@ export function DesignChatCard({
   fallbackScreenshot,
   headerStart,
   delivery = false,
+  review,
+  recipient,
+  onReview,
   onOpenPreview,
   supersededBy,
 }: DesignChatCardProps) {
@@ -72,6 +93,7 @@ export function DesignChatCard({
   const toggleRef = useRef<HTMLButtonElement>(null)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
   const [previewIdx, setPreviewIdx] = useState<number | null>(null)
+  const [showReview, setShowReview] = useState(false)
   const [showAll, setShowAll] = useState(false)
   const [unfolded, setUnfolded] = useState(false)
 
@@ -93,7 +115,7 @@ export function DesignChatCard({
         ? t('chat.rejected')
         : state === 'skipped'
           ? t('task.design.skipped')
-          : t('chat.decisionPending')
+          : '待确认'
   const versionLabel = t('chat.version', { v: version })
 
   const collapseAll = () => {
@@ -127,11 +149,14 @@ export function DesignChatCard({
     <ChatCard busy={act.isPending}>
       <ChatCardText className="gap-1.5 lg:gap-1">
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 basis-72">
             <ChatCardMeta>
-              {headerStart}
-              {delivery && <span className="font-medium text-foreground">{t('design.delivered')}</span>}
-              <Pill tone={pillTone} icon={state === 'rejected' ? XCircle : state === 'skipped' ? ImageIcon : undefined}>
+              <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground [&_button]:font-sans [&_button]:text-sm [&_button]:text-foreground">
+                <span className="size-2 shrink-0 rounded-full bg-primary" aria-hidden />
+                {headerStart}
+                {(delivery || state === 'draft') && t('design.delivered')}
+              </span>
+              <Pill tone={pillTone} icon={state === 'approved' ? Check : state === 'rejected' ? XCircle : state === 'skipped' ? ImageIcon : undefined}>
                 {pillLabel}
               </Pill>
               <span className="tabular-nums">{versionLabel}</span>
@@ -139,31 +164,15 @@ export function DesignChatCard({
               <CardLabels labels={labels} variant="chat" />
             </ChatCardMeta>
           </div>
-          {showActions && (
-            <div className="flex w-full gap-1.5 *:flex-1 @sm:w-auto @sm:*:flex-none">
-              <Button type="button" variant="outline" size="touch" disabled={act.isPending} onClick={() => setFeedbackOpen(true)}>
-                {t('proto.changes')}
-              </Button>
-              <Button
-                type="button"
-                size="touch"
-                disabled={act.isPending}
-                aria-busy={act.isPending || undefined}
-                onClick={() =>
-                  act.mutate(
-                    { taskId, action: 'approve' },
-                    {
-                      onSuccess: () => toast.success(t('toast.approvedDesign', { task: taskId })),
-                      onError: (err) => toast.error(err.message),
-                    },
-                  )
-                }
-              >
-                {act.isPending && <Loader2 className="animate-spin" data-icon="inline-start" aria-hidden />}
-                {t('design.approve')}
-              </Button>
-            </div>
-          )}
+          <div className="ms-auto flex min-w-0 max-w-full items-center gap-1 text-xs text-muted-foreground">
+            <GitBranch className="size-3.5 shrink-0" aria-hidden />
+            <MiddleTruncate value={branch || '分支未知'} /> ·
+            {commitUrl && commitShort ? (
+              <a href={commitUrl} target="_blank" rel="noopener noreferrer" title={commitSha} className="shrink-0 hover:text-primary hover:underline">{commitShort}</a>
+            ) : (
+              <button type="button" className="shrink-0 enabled:hover:underline" title={commitSha} disabled={!onReview} onClick={onReview}>{commitShort || '提交未知'}</button>
+            )}
+          </div>
           {supersededBy && (
             <Button type="button" variant="ghost" size="touch" aria-expanded onClick={() => setUnfolded(false)}>
               {t('chat.cardCollapse')}
@@ -172,19 +181,16 @@ export function DesignChatCard({
           )}
         </div>
         {note && (
-          <p
-            title={showAll ? undefined : note}
-            className={cn('min-w-0 text-[15px] leading-snug text-foreground', showAll ? 'text-pretty [overflow-wrap:anywhere]' : 'truncate')}
-          >
+          <p title={note} className="line-clamp-2 min-w-0 text-[15px] leading-snug text-foreground [overflow-wrap:anywhere]">
             {note}
           </p>
         )}
       </ChatCardText>
 
       {(preview || shots.length > 0) && (
-        <ChatCardInset className="lg:gap-1.5">
+        <ChatCardInset className="px-4 pb-3 lg:gap-2">
           {preview && (
-            <button type="button" onClick={preview} className={cn(cardRowClass, 'gap-3 text-[15px] font-medium text-foreground')}>
+            <button type="button" onClick={preview} className={cn(cardRowClass, 'border border-primary/10 bg-primary/5 hover:bg-primary/10 gap-3 text-[15px] font-medium text-foreground')}>
               <MousePointerClick className="size-4 shrink-0 text-primary" aria-hidden />
               <span className="min-w-0 flex-1">{t('design.openPreview')}</span>
               <ChevronRight className="size-4 shrink-0 text-muted-foreground rtl:-scale-x-100" aria-hidden />
@@ -220,10 +226,10 @@ export function DesignChatCard({
                   aria-expanded={false}
                   aria-controls={allId}
                   onClick={() => setShowAll(true)}
-                  className="flex min-h-11 min-w-0 flex-none items-center justify-center gap-1 rounded-lg bg-muted px-3 text-center text-[13px] font-medium text-foreground tabular-nums outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent"
+                  className="flex min-h-11 min-w-0 flex-none flex-col items-center justify-center gap-1 rounded-lg bg-muted px-2 @sm:px-5 text-center text-[13px] font-medium text-foreground tabular-nums outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent"
                 >
-                  {t('design.viewAll', { n: shots.length })}
-                  <ChevronDown className="size-3.5 shrink-0" aria-hidden />
+                  <span className="text-lg font-semibold">+{shots.length - picks.length}</span>
+                  <span className="inline-flex items-center gap-1">{t('design.viewAll', { n: shots.length })}<ChevronDown className="size-3.5" aria-hidden /></span>
                 </button>
               )}
             </div>
@@ -257,35 +263,6 @@ export function DesignChatCard({
                   )
                 })}
               </div>
-              {(branch || commitShort) && (
-                <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-muted px-3 py-1.5 text-xs text-muted-foreground">
-                  {branch && (
-                    <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 font-mono">
-                      <GitBranch className="size-3.5 shrink-0" aria-hidden />
-                      <MiddleTruncate value={branch} />
-                    </span>
-                  )}
-                  {commitShort &&
-                    (commitUrl ? (
-                      <a
-                        href={commitUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title={commitSha}
-                        className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-sm font-mono text-foreground underline decoration-muted-foreground/60 underline-offset-3 outline-none hover:text-primary hover:decoration-primary focus-visible:ring-3 focus-visible:ring-ring/50"
-                      >
-                        <GitCommitHorizontal className="size-3.5 shrink-0" aria-hidden />
-                        <span className="tabular-nums select-text">{t('design.commit', { sha: commitShort })}</span>
-                        <ExternalLink className="size-3 shrink-0" aria-hidden />
-                      </a>
-                    ) : (
-                      <span title={commitSha} className="inline-flex shrink-0 items-center gap-1 font-mono text-foreground">
-                        <GitCommitHorizontal className="size-3.5 shrink-0" aria-hidden />
-                        <span className="tabular-nums select-text">{t('design.commit', { sha: commitShort })}</span>
-                      </span>
-                    ))}
-                </div>
-              )}
               <button type="button" onClick={collapseAll} className={cn(cardRowClass, 'justify-center gap-1 font-medium')}>
                 {t('design.collapseShots')}
                 <ChevronUp className="size-3.5" aria-hidden />
@@ -293,6 +270,46 @@ export function DesignChatCard({
             </div>
           )}
         </ChatCardInset>
+      )}
+
+      {(showActions || delivery) && (
+        <footer className="flex flex-wrap items-center justify-end gap-x-3 border-t bg-muted/50 px-4 py-2 text-xs text-muted-foreground">
+          {showActions && (
+            <div className="flex w-full gap-2 *:flex-1 *:px-2 @sm:*:px-4 @sm:ms-auto @sm:w-auto @sm:*:flex-none">
+              <Button type="button" variant="outline" size="touch" disabled={act.isPending} onClick={() => setFeedbackOpen(true)}>
+                {t('proto.changes')}
+              </Button>
+              <Button
+                type="button"
+                size="touch"
+                disabled={act.isPending}
+                aria-busy={act.isPending || undefined}
+                onClick={() =>
+                  act.mutate(
+                    { taskId, action: 'approve' },
+                    {
+                      onSuccess: () => toast.success(t('toast.approvedDesign', { task: taskId })),
+                      onError: (err) => toast.error(err.message),
+                    },
+                  )
+                }
+              >
+                {act.isPending && <Loader2 className="animate-spin" data-icon="inline-start" aria-hidden />}
+                {t('design.approve')}
+              </Button>
+            </div>
+          )}
+          {delivery && (
+            <>
+              <div className="me-auto min-w-0 [overflow-wrap:anywhere]">
+                <span className="inline-flex items-center gap-1 align-middle text-success"><CornerDownRight className="size-4" aria-hidden />已通过</span>
+                {recipient && branch && <> · 任务已移交给 {recipient} 基于 {branch} 开始开发</>}
+              </div>
+              <Button variant="ghost" size="touch" aria-expanded={review ? showReview : undefined} onClick={review ? () => setShowReview(!showReview) : onReview}>查看评审记录</Button>
+              {review && showReview && <p className="w-full border-t py-3 text-sm text-foreground [overflow-wrap:anywhere]">{versionLabel} · {review}</p>}
+            </>
+          )}
+        </footer>
       )}
 
       <FeedbackSheet version={version} open={feedbackOpen} onOpenChange={setFeedbackOpen} taskId={taskId} hint={t('design.feedbackHint')} />
