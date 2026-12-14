@@ -570,10 +570,14 @@ export const api = {
       }, 2500)
     } else if (action === 'approve') {
       setTask(t, 'done')
-      db.messages.forEach((m) => {
-        if (m.kind === 'prototype' && m.taskId === taskId) m.state = 'approved'
-      })
       const dep = db.tasks.find((x) => x.deps.includes(taskId))
+      const recipient = dep ? 'cc-dev-2' : db.bots.find(b => b.projectId === t.projectId && b.role === 'dev' && b.enabled)?.id
+      db.messages.forEach((m) => {
+        if (m.kind !== 'prototype' || m.taskId !== taskId || m.state !== 'draft') return
+        m.state = 'approved'
+        m.handoffBotId = recipient
+        m.review = '你确认通过了这一版原型。'
+      })
       if (dep) {
         setTask(dep, 'contracting')
         dep.botId = 'cc-dev-2'
