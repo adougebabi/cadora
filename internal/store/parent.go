@@ -232,7 +232,7 @@ func (s *Store) BackfillT97(projectID string) error {
 // adoptAsContainer turns a top-level dev task that has sub-tasks but no work of its own into a container
 // (kind 'parent'). The PM can hang sub-tasks under an existing task; that task stayed an ordinary dev
 // task, so it was dispatched, its bot found nothing to change (the work is in the sub-tasks), and it
-// never finished on its own — only containers follow their sub-tasks (schema_v28 trigger). A task that
+// never finished on its own — only containers follow their sub-tasks (task_parent_progress trigger). A task that
 // already pushed work of its own is left alone. Reports whether it converted.
 func adoptAsContainer(tx *sql.Tx, now int64, id string) (bool, error) {
 	var kind, parent, state string
@@ -263,13 +263,9 @@ func adoptAsContainer(tx *sql.Tx, now int64, id string) (bool, error) {
 	return true, nil
 }
 
-// Match task_parent_progress: all merged or all canceled. Mixed outcomes stay open.
 func containerState(tx *sql.Tx, id string) string {
 	next := "triage"
-	tx.QueryRow(`SELECT CASE WHEN EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id=?)
-		AND (NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id=? AND c.state<>'done')
-             OR NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id=? AND c.state<>'canceled'))
-		THEN 'done' ELSE 'triage' END`, id, id, id).Scan(&next)
+	tx.QueryRow("SELECT next_state FROM task_container_state WHERE id=?", id).Scan(&next)
 	return next
 }
 

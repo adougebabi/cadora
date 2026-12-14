@@ -95,13 +95,12 @@ func TestSlotsFromTheApp(t *testing.T) {
 		t.Fatal(err)
 	}
 	deadline = time.Now().Add(5 * time.Second)
-	for running() < 2 {
+	// The extra worker can claim a second run as soon as the server raises
+	// the limit, before the next hello reports the new limit to the node.
+	for running() < 2 || node.Slots() != 2 {
 		if time.Now().After(deadline) {
 			t.Fatalf("after raising the slots to 2, still %d run(s) at once (node slots %d)", running(), node.Slots())
 		}
 		time.Sleep(50 * time.Millisecond)
-	}
-	if node.Slots() != 2 {
-		t.Fatalf("node slots = %d", node.Slots())
 	}
 }

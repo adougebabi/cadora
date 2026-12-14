@@ -482,6 +482,7 @@ func (s *Store) Spaces() ([]model.Space, error) {
 		}
 	}
 	s.spaceBots(out)
+	s.spaceMergeSlots(out)
 	return out, nil
 }
 
