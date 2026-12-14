@@ -147,6 +147,8 @@ function SharedHints({ delay, closeDelay }: { delay: number; closeDelay: number 
       const target = event.target
       if (!(target instanceof Element)) return
       if ("pointerType" in event && event.pointerType === "touch") return
+      // Touch browsers can send focus or compatibility mouse events after a tap.
+      if (target.closest("header") && !window.matchMedia("(hover: hover)").matches) return
       const focus = event.type === "focusin"
       if (focus && !target.matches(":focus-visible")) return
       if (target.closest("[role=tooltip]")?.id === id) {
