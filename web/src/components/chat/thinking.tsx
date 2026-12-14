@@ -3,70 +3,117 @@ import { useTranslation } from 'react-i18next'
 import { CircleAlert, Check, ChevronRight, Loader2 } from 'lucide-react'
 import { taskStateMeta, toneDot } from '@/lib/status'
 import { cn } from '@/lib/utils'
+import { BotAvatar } from '@/components/bot/avatar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { Bot, ProgressMessage, Task } from '@/lib/types'
 
 /**
- * A bot's processing steps as one borderless live line under the newest message (ui-design-language 一.4):
- * "<name> 正在思考 · <current step> (第 n/total 步) ▸". Folded by default, also while the bot works;
- * tapping the line opens the steps in place, lightly, without a card.
+ * A bot's thinking process as a single-line pill (T-365):
+ * - Running: left bot small avatar (subtle 2s working motion, <= 2px) + current active step text with 1.8s left-to-right text shimmer.
+ * - Done: collapsed to a single line "已完成 N 步" with avatar; clicking expands the full step list, clicking again collapses it.
  */
-export function ThinkingSteps({ m, name }: { m: ProgressMessage; name?: string }) {
+export function ThinkingSteps({ m, bot, name }: { m: ProgressMessage; bot?: Bot; name?: string }) {
   const { t } = useTranslation()
   const panelId = useId()
   const [open, setOpen] = useState(false)
   const total = m.steps.length
   const activeIndex = m.steps.findIndex((s) => s.state === 'active')
   const active = m.steps[activeIndex]
-  const doneCount = m.steps.filter((s) => s.state === 'done').length
-  const executing = !m.done && m.conversationId.startsWith('pm:')
-  const who = name ?? 'PM Bot'
+  const running = !m.done && !m.replyNotice
+  const who = bot?.name ?? name ?? 'PM Bot'
+  const currentLabel = active?.label || m.steps.find((s) => s.state === 'todo')?.label || t('chat.thinkingNow')
+  const doneLabel = t('chat.stepsDone', { total })
+  const canExpand = total > 0
+  const showChevron = canExpand && (!running || open)
+  const ariaLabel = m.replyNotice ? `${who}：${m.replyNotice}` : m.done ? `${who}：${doneLabel}` : `${who}：${currentLabel}`
+
   return (
-    <div data-testid="thinking-line" aria-busy={!m.done || undefined} className="min-w-0 ps-[42px]">
+    <div data-testid="thinking-line" data-state={running ? 'running' : m.replyNotice ? 'interrupted' : 'done'} aria-busy={running || undefined} className="min-w-0 max-w-full">
       <button
         type="button"
-        aria-expanded={open}
-        aria-controls={panelId}
-        onClick={() => setOpen(!open)}
+        aria-expanded={canExpand ? open : undefined}
+        aria-controls={canExpand ? panelId : undefined}
+        aria-label={ariaLabel}
+        onClick={() => canExpand && setOpen((v) => !v)}
         data-testid="thinking-toggle"
-        className="group flex min-h-11 max-w-full items-center gap-2 rounded-full pe-2 text-start text-xs text-muted-foreground/80 outline-none select-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+        className={cn(
+          'group relative inline-flex min-h-10 max-w-full items-center gap-2 rounded-full border border-border/55 bg-card ps-2.5 text-start text-sm leading-5 outline-none select-none',
+          'shadow-[0_1px_2px_rgb(0_0_0/0.04),0_2px_8px_-2px_rgb(0_0_0/0.06)]',
+          'dark:border-white/10 dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.06),0_2px_8px_-2px_rgb(0_0_0/0.3)]',
+          'transition-colors duration-150 hover:border-border/90 focus-visible:ring-3 focus-visible:ring-ring/50',
+          'active:scale-[0.985] motion-reduce:transition-none motion-reduce:active:scale-none',
+          'after:absolute after:-inset-y-[2px] after:inset-x-0',
+          showChevron ? 'pe-3' : 'pe-4',
+          m.done && !m.replyNotice ? 'text-muted-foreground hover:text-foreground' : 'text-foreground',
+        )}
       >
-        <span className={cn('min-w-0', !m.replyNotice && 'truncate')}>
-          {who}
-          {m.replyNotice ? ` · ${m.replyNotice}` : m.done ? (
-            <>
-              {' '}{t('chat.stepsDone', { total })}
-              {m.summary && <> · {m.summary}</>}
-            </>
-          ) : (
-            <>
-              {' '}{executing ? '正在执行' : t('chat.thinkingNow')}
-              {active?.label && <> · {active.label}</>}
-              {total > 0 && <span className="tabular-nums"> {t('chat.stepOf', { n: Math.max(activeIndex, doneCount) + 1, total })}</span>}
-            </>
-          )}
+        <span
+          data-slot="thinking-avatar"
+          data-working={running ? 'true' : undefined}
+          className="inline-flex size-6 shrink-0 items-center justify-center"
+        >
+          <span className={cn('inline-flex', running && 'thinking-avatar-working')}>
+            <BotAvatar bot={bot} role={bot?.role ?? 'pm'} mood={running ? 'thinking' : 'idle'} size={24} />
+          </span>
         </span>
-        <ChevronRight className={cn('size-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none', open && 'rotate-90')} aria-hidden />
+        {m.replyNotice ? (
+          <span data-testid="thinking-label" className="inline-flex min-w-0 items-center gap-1.5 text-warning">
+            <CircleAlert className="size-4 shrink-0" aria-hidden />
+            <span className="min-w-0 truncate">{m.replyNotice}</span>
+          </span>
+        ) : m.done ? (
+          <span data-testid="thinking-label" className="min-w-0 truncate tabular-nums">
+            {doneLabel}
+          </span>
+        ) : (
+          <span data-testid="thinking-label" title={currentLabel} className="shimmer-text min-w-0 truncate font-medium">
+            {currentLabel}
+          </span>
+        )}
+        {showChevron && (
+          <ChevronRight
+            className={cn(
+              'size-3.5 shrink-0 text-muted-foreground/75 transition-transform duration-200 motion-reduce:transition-none',
+              open && 'rotate-90',
+            )}
+            aria-hidden
+          />
+        )}
       </button>
       {/* Opens in one step, not animated: a growing list would outrun the chat's keep-at-bottom check. */}
-      <ol id={panelId} hidden={!open} aria-label={t('chat.steps')} data-testid="thinking-steps" className="flex flex-col gap-0.5 ps-8 pb-1">
-        {m.steps.map((s, i) => (
-          <li key={`${i}:${s.label}`} data-state={s.state} className="flex min-h-7 items-center gap-2.5 text-[13px]">
-            <StepIcon state={s.state} />
-            <span
-              className={cn(
-                'min-w-0 flex-1 leading-snug [overflow-wrap:anywhere]',
-                s.state === 'active' && 'font-medium text-foreground',
-                s.state === 'done' && 'text-foreground/80',
-                s.state === 'todo' && 'text-muted-foreground/70',
-              )}
-            >
-              {s.label}
-            </span>
-            <span className="sr-only">{s.state === 'interrupted' ? m.replyNotice : t(s.state === 'done' ? 'chat.stepDone' : s.state === 'active' ? 'chat.stepActive' : 'chat.stepTodo')}</span>
-          </li>
-        ))}
-      </ol>
+      {canExpand && (
+        <div
+          id={panelId}
+          hidden={!open}
+          className="mt-2 w-fit max-w-full rounded-2xl border border-border/55 bg-card px-3.5 py-2.5 shadow-[0_1px_2px_rgb(0_0_0/0.04)] dark:border-white/10"
+        >
+          <ol aria-label={t('chat.steps')} data-testid="thinking-steps" className="flex flex-col gap-1">
+            {m.steps.map((s, i) => (
+              <li key={`${i}:${s.label}`} data-state={s.state} className="flex min-h-7 items-center gap-2.5 text-[13px]">
+                <StepIcon state={s.state} />
+                <span
+                  className={cn(
+                    'min-w-0 flex-1 leading-snug [overflow-wrap:anywhere]',
+                    s.state === 'active' && 'font-medium text-foreground',
+                    s.state === 'done' && 'text-foreground/85',
+                    s.state === 'todo' && 'text-muted-foreground/75',
+                  )}
+                >
+                  {s.label}
+                </span>
+                <span className="sr-only">
+                  {s.state === 'interrupted' ? m.replyNotice : t(s.state === 'done' ? 'chat.stepDone' : s.state === 'active' ? 'chat.stepActive' : 'chat.stepTodo')}
+                </span>
+              </li>
+            ))}
+          </ol>
+          {m.done && m.summary && (
+            <p className="mt-2 border-t border-border/50 pt-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+              {m.summary}
+            </p>
+          )}
+        </div>
+      )}
     </div>
   )
 }

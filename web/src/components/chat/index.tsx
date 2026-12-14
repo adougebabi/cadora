@@ -491,7 +491,7 @@ function MessageRow({
     : group ? 'max-w-[52rem]' : 'max-w-[88%] lg:max-w-xl'
   const dispatch = group && (m.kind === 'dispatch' || m.kind === 'dispatch_batch') && m.author === 'pm'
   const name = m.author === 'system' ? '系统' : m.author === 'inbox' ? t('role.inbox') : bot?.name ?? (m.author === 'pm' ? 'PM Bot' : m.author.replace(/^bot:/, ''))
-  if (m.kind === 'progress') return <ThinkingSteps m={m} name={name} />
+  if (m.kind === 'progress') return <ThinkingSteps m={m} bot={headerBot} name={headerBot?.name ?? name} />
   return (
     <div className="flex gap-2.5">
       <div className="w-8 shrink-0">{showHead && <div className={acceptance ? 'relative flex w-fit' : 'contents'}>
