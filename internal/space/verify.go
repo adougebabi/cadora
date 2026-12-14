@@ -873,7 +873,7 @@ func (s *targetSync) run(ctx context.Context, fetch bool) *store.RunResult {
 		return &store.RunResult{Outcome: "failed", Summary: msg, BaseSHA: s.base}
 	}
 	if fetch {
-		if _, err := git(ctx, s.work, "fetch", "-q", "origin"); err != nil {
+		if err := fetchOrigin(ctx, s.work, "origin"); err != nil {
 			return stop("fetch 失败：%v", err)
 		}
 	}

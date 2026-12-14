@@ -115,7 +115,7 @@ func (s *Store) queuedByRunBot(project string) (map[string]int, error) {
 	out := map[string]int{}
 	now := s.now()
 	for _, q := range queue {
-		if q.retryAt > now {
+		if q.kind == "integrate" || q.retryAt > now {
 			continue
 		}
 		if bot := firstNonEmpty(q.bot, q.owner); bot != "" {
