@@ -26,6 +26,7 @@ import { api } from '@/lib/backend'
 import type { AcceptanceResult, Bot as TaskBot, CheckResult, Run, RunUsage, StepSkip, Task } from '@/lib/types'
 import { formatElapsed, progressText, readAcceptance } from '@/lib/acceptance'
 import { type Tone } from '@/lib/status'
+import { awaitingDesignText, displayState } from '@/lib/queue'
 
 const runTone: Record<Run['state'], Tone> = { queued: 'neutral', running: 'info', succeeded: 'success', failed: 'destructive', lost: 'warning', suspended: 'warning', transient: 'warning', canceled: 'neutral' }
 
@@ -96,7 +97,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   const attempt = task.execution?.attempt || history.length
   const projectTasks = useTasks(pid)
   const queued = projectTasks.data?.find(x => x.id === task.id) ?? task
-  const reason = queueReason(queued)
+  const reason = awaitingDesignText(task) || awaitingDesignText(queued) || queueReason(queued)
   const subtasks = projectTasks.data ? (subtasksByParent(projectTasks.data).get(task.id) ?? []) : []
   const summary = parentSummary(task, subtasks)
   const flags = task.flags?.filter(hasValue) ?? []
@@ -304,7 +305,7 @@ function RelatedTaskRow({ task, pid, bots }: { task: Task; pid: string; bots?: T
           )}
           {blocked && (
             <span className="block text-[13px] font-medium text-warning [overflow-wrap:anywhere]">
-              {blockedReason(task) || t(`taskState.${task.state}`)}
+              {blockedReason(task) || t(`taskState.${displayState(task)}`)}
             </span>
           )}
           {bots && (
@@ -320,7 +321,7 @@ function RelatedTaskRow({ task, pid, bots }: { task: Task; pid: string; bots?: T
             </span>
           )}
         </span>
-        <TaskStateBadge state={task.state} className="shrink-0" />
+        <TaskStateBadge state={displayState(task)} className="shrink-0" />
         <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover/related:translate-x-0.5 motion-reduce:transition-none" aria-hidden />
       </Link>
     </li>

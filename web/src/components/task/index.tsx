@@ -51,6 +51,7 @@ import { checkTone } from '@/lib/status'
 import {
   BOARD_LANES,
   blockedReason,
+  displayState,
   isBlockedSubtask,
   needsIntervention,
   hasLaneProblem,
@@ -283,7 +284,7 @@ function BlockedSubtasks({ subtasks, bots, className }: { subtasks: Task[]; bots
     <div data-blocked-subtasks className={cn('min-w-0 text-[13px] font-medium text-warning tabular-nums', className)}>
       {blocked.map((task, index) => {
         const bot = bots.find(b => b.id === task.botId)
-        const reason = blockedReason(task) || t(`taskState.${task.state}`)
+        const reason = blockedReason(task) || t(`taskState.${displayState(task)}`)
         return (
           <div key={task.id} className="rounded-lg">
             {index === 0 && (
@@ -361,7 +362,7 @@ export function TaskRow({
         </Link>
       </p>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
-        {summary ? <ParentStatus summary={summary} /> : <TaskStateBadge state={task.state} />}
+        {summary ? <ParentStatus summary={summary} /> : <TaskStateBadge state={displayState(task)} />}
         {summary && <ParentLevels summary={summary} />}
         {bot && (
           <span className="inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
@@ -524,7 +525,7 @@ function SubtaskFold({
               const blocked = isBlockedSubtask(sub)
               const canceled = sub.state === 'canceled'
               const matched = !!searchQuery && !!matchedSubtaskIds?.has(sub.id)
-              const reason = canceled ? '' : blocked ? blockedReason(sub) || t(`taskState.${sub.state}`) : cardQueueText(sub)
+              const reason = canceled ? '' : blocked ? blockedReason(sub) || t(`taskState.${displayState(sub)}`) : cardQueueText(sub)
               return (
                 <li
                   key={sub.id}
@@ -552,7 +553,7 @@ function SubtaskFold({
                         </span>
                       )}
                     </span>
-                    <TaskStateBadge state={sub.state} className="shrink-0" />
+                    <TaskStateBadge state={displayState(sub)} className="shrink-0" />
                   </Link>
                   </div>
                   {sub.queueWait === 'dependency_error' && <p className="px-2 pb-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">{shortWaitReason(sub.waiting ?? '', { queueWait: 'dependency_error' })}</p>}
@@ -1867,7 +1868,7 @@ function BoardCard({
           <CardTaskChip task={task} bot={bot} />
           {bot && <CardBotChip bot={bot} completed={task.state === 'done'} />}
           <CardLabels labels={task.labels} />
-          <TaskStateBadge state={task.state} className="ms-auto" />
+          <TaskStateBadge state={displayState(task)} className="ms-auto" />
         </div>
         <Link to="/p/$pid/task/$tid" ref={taskLink} params={{pid: task.projectId, tid: task.id}}
           className="text-[15px] font-semibold [overflow-wrap:anywhere] hover:underline">{task.title}</Link>

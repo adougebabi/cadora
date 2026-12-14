@@ -5,6 +5,7 @@ import { taskStateMeta, toneDot } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { Bot, ProgressMessage, Task } from '@/lib/types'
+import { displayState } from '@/lib/queue'
 
 /**
  * A bot's processing steps as one borderless live line under the newest message (ui-design-language 一.4):
@@ -106,8 +107,8 @@ export function StreamCaret() {
  */
 export function TaskChip({ id, task, bot, onClick, onOpenChange, plain }: { plain?: boolean; id: string; task?: Task; bot?: Bot; onClick?: (id: string) => void; onOpenChange?: (open: boolean) => void }) {
   const { t } = useTranslation()
-  const tone = task ? taskStateMeta[task.state]?.tone ?? 'neutral' : 'neutral'
-  const state = task ? t(`taskState.${task.state}`) : t('chat.taskChipUnknown')
+  const tone = task ? taskStateMeta[displayState(task)]?.tone ?? 'neutral' : 'neutral'
+  const state = task ? t(`taskState.${displayState(task)}`) : t('chat.taskChipUnknown')
   const who = task ? (task.botId ? t('chat.taskChipBot', { bot: bot?.name ?? task.botId }) : t('chat.taskChipNoBot')) : ''
   const label = [id, state, who].filter(Boolean).join(' · ')
   return (

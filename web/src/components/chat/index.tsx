@@ -37,6 +37,7 @@ import { EMPTY_PENDING, useAttachments } from '@/store/attachments'
 import { EMPTY_OUTBOX, useOutbox } from '@/store/outbox'
 import { useUi } from '@/store/ui'
 import type { Author, Bot, Task, DecisionCardMessage, DispatchItem, DispatchMessage, Message, PrototypeCardMessage, ResultCardMessage, TextMessage } from '@/lib/types'
+import { displayState } from '@/lib/queue'
 
 // ---------- authors ----------
 
@@ -762,7 +763,7 @@ function DispatchBatch({ items, taskById, lookup, onTaskClick }: MessageLinks & 
               const task = taskById.get(item.taskId)
               return (
                 <li key={item.taskId}>
-                  <button type="button" onClick={() => onTaskClick?.(item.taskId)} title={task && t(`taskState.${task.state}`)} className={cn(cardRowClass, 'focus-visible:ring-inset')}>
+                  <button type="button" onClick={() => onTaskClick?.(item.taskId)} title={task && t(`taskState.${displayState(task)}`)} className={cn(cardRowClass, 'focus-visible:ring-inset')}>
                     <span className="select-text font-mono">{item.taskId}</span>
                     <span className="min-w-0 flex-1 font-medium text-foreground [overflow-wrap:anywhere]">{item.title}</span>
                     <ChevronRight className="size-4 shrink-0" aria-hidden />
@@ -787,10 +788,10 @@ function DispatchCard({ m, task, lookup, onTaskClick }: MessageLinks & { m: Disp
     <ChatCard className="max-w-[47rem]">
       <ChatCardText>
         <div className="flex items-start justify-between gap-2">
-          <ChatCardTitle className="min-w-0 font-semibold"><TaskRef id={m.taskId} title={task && t(`taskState.${task.state}`)} onClick={onTaskClick} /> 派发任务: {m.title}</ChatCardTitle>
+          <ChatCardTitle className="min-w-0 font-semibold"><TaskRef id={m.taskId} title={task && t(`taskState.${displayState(task)}`)} onClick={onTaskClick} /> 派发任务: {m.title}</ChatCardTitle>
           {task && (
-            <Pill tone={taskStateMeta[task.state].tone} dot className="h-5 rounded-full">
-              {groupTaskLabel(task.state, t(`taskState.${task.state}`))}
+            <Pill tone={taskStateMeta[displayState(task)].tone} dot className="h-5 rounded-full">
+              {groupTaskLabel(displayState(task), t(`taskState.${displayState(task)}`))}
             </Pill>
           )}
         </div>
