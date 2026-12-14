@@ -32,6 +32,7 @@ func insertMessage(tx *sql.Tx, now int64, conv, author, kind string, body map[st
 	}
 	if kind == "dispatch" {
 		body["live"] = true
+		dispatchBatch{body}.estimate(tx, strings.TrimPrefix(conv, "group:"))
 	}
 	if author == "system" && strings.HasPrefix(conv, "group:") {
 		author = "pm" // nothing speaks in a group without a speaker: the project's PM says it
