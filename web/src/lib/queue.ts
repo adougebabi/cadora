@@ -82,7 +82,7 @@ export function boardCards(tasks: readonly Task[], children = subtasksByParent(t
     if (isDesignCard(task)) return { ...task, boardLane: 'design' }
     const group = children.get(task.id)
     if (task.kind !== 'parent' || task.state === 'canceled' || !group?.length) return task
-    return { ...task, boardLane: subtaskProgress(group).allDone ? 'done' : 'doing' }
+    return { ...task, boardLane: subtaskProgress(group).allDone && !waitingOnDeps(task) ? 'done' : 'doing' }
   })
 }
 
@@ -173,9 +173,9 @@ export interface SubtaskProgress {
 }
 
 export function subtaskProgress(subtasks: readonly Pick<Task, 'state'>[]): SubtaskProgress {
-  const total = subtasks.length
+  const total = subtasks.filter(t => t.state !== 'canceled').length
   const done = subtasks.filter(t => t.state === 'done').length
-  return { done, total, allDone: total > 0 && (done === total || subtasks.every(t => t.state === 'canceled')) }
+  return { done, total, allDone: subtasks.length > 0 && done === total }
 }
 
 export function needsIntervention(task: Pick<Task, 'state'>) {
@@ -218,8 +218,16 @@ export function summarizeSubtasks(subtasks: readonly (SubtaskStatus & Pick<Task,
 
 export type ParentSummary = ReturnType<typeof summarizeSubtasks>
 
+// Only the server can verify prerequisites outside the displayed group.
+function waitingOnDeps(task: Task) {
+  return task.kind === 'parent' && task.deps?.length && task.state !== 'done'
+}
+
 export function parentSummary(task: Task, subtasks: readonly Task[] = []) {
-  return task.kind === 'parent' || subtasks.length ? summarizeSubtasks(subtasks) : undefined
+  if (task.kind !== 'parent' && !subtasks.length) return undefined
+  const summary = summarizeSubtasks(subtasks)
+  if (summary.status === 'done' && waitingOnDeps(task)) return { ...summary, status: 'active' as const }
+  return summary
 }
 
 export function normalizePriority(priority?: TaskPriority): TaskPriority {
