@@ -1,6 +1,45 @@
+import { useSyncExternalStore } from 'react'
 import { cn } from '@/lib/utils'
 import type { Bot, Role } from '@/lib/types'
 import { skins, palette, presets, roleIndex, roleMap, useBotLook, type Look, type AvatarMood } from './avatar-presets'
+
+const reducedMotionQuery = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+  ? window.matchMedia('(prefers-reduced-motion: reduce)')
+  : null
+function subscribeReducedMotion(onChange: () => void) {
+  if (!reducedMotionQuery) return () => {}
+  reducedMotionQuery.addEventListener('change', onChange)
+  return () => reducedMotionQuery.removeEventListener('change', onChange)
+}
+function useReducedMotion() {
+  return useSyncExternalStore(subscribeReducedMotion, () => reducedMotionQuery?.matches ?? false, () => false)
+}
+
+// State motion values adapted from T-348 (portrait-art.tsx animateTransform) for 100x100 and 16x16 canvases.
+const motion: Partial<Record<AvatarMood, [values: string, dur: string]>> = {
+  idle: ['0 0;0 -1.5;0 0', '4s'],
+  working: ['0 0;0 3.1;0 0', '0.7s'],
+  thinking: ['0 0;-2.5 -1.5;2.5 -1.5;0 0', '2.2s'],
+  waiting: ['0 0;2.5 -1.9;0 0', '1.7s'],
+  stuck: ['0 0;-2.5 0;2.5 0;0 0;0 0', '1s'],
+  done: ['0 0;0 -5;0 0;0 -1.9;0 0', '1.4s'],
+}
+const miniMotion: Partial<Record<AvatarMood, [values: string, dur: string]>> = {
+  idle: ['0 0;0 -0.2;0 0', '4s'],
+  working: ['0 0;0 0.4;0 0', '0.7s'],
+  thinking: ['0 0;-0.3 -0.15;0.3 -0.15;0 0', '2.2s'],
+  waiting: ['0 0;0.3 -0.2;0 0', '1.7s'],
+  stuck: ['0 0;-0.35 0;0.35 0;0 0;0 0', '1s'],
+  done: ['0 0;0 -0.45;0 0;0 -0.2;0 0', '1.4s'],
+}
+const subtleMotion: Partial<Record<AvatarMood, [values: string, dur: string]>> = {
+  idle: ['0 0;0 -1;0 0', '4s'],
+  working: ['0 0;0 2;0 0', '0.7s'],
+  thinking: ['0 0;-1.6 -0.9;1.6 -0.9;0 0', '2.2s'],
+  waiting: ['0 0;1.6 -1.1;0 0', '1.7s'],
+  stuck: ['0 0;-1.8 0;1.8 0;0 0;0 0', '1s'],
+  done: ['0 0;0 -2.5;0 0;0 -1;0 0', '1.4s'],
+}
 
 const back = [
   'M12 84 Q8 69 12 44 C16 -4 82 -2 88 42 Q92 65 86 83 L83 76 L80 87 Q52 80 23 87 L20 80 L18 87Z',
@@ -68,28 +107,36 @@ function MiniAccessory({item}:{item:number}){
 export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,only}:{
   look:Look;base:number;mood?:AvatarMood;size:number;hidden?:number[];small?:boolean;only?:number
 }){
+  const reducedMotion=useReducedMotion()
   const {hair,color,item,face,skin,eye}=look
   const [,,fill,ink,shine]=palette[color]
   const show=(n:number)=>only===undefined?!hidden.includes(n):only===n
   const focus=mood==='working'||mood==='thinking'
   const mark=mood==='stuck'?'M-5 -5L5 5M5 -5L-5 5':mood==='offline'?'M-6 -2Q0 7 6 -2':mood==='done'?'M-6 3Q0 -8 6 3':''
+  const active=!reducedMotion&&only===undefined
+  const smallAnim=active?miniMotion[mood]:undefined
+  const anim=active?(size<=20?subtleMotion[mood]:motion[mood]):undefined
   if(small&&size<=20) return <svg aria-hidden width={size} height={size} viewBox="0 0 16 16" className="block shrink-0">
     {show(1)&&<circle cx="8" cy="8" r="8" fill={palette[base][1]}/>}
-    {show(2)&&<g fill={fill}>
-      <path d={miniBack[hair]}/>
-      {hair===2&&<><circle cx="3" cy="4" r="2.5"/><circle cx="13" cy="4" r="2.5"/></>}
-    </g>}
-    {show(3)&&<path d={miniFace[face]} fill={skins[skin][1]}/>}
-    {show(4)&&[5.5,10.5].map(x=><g key={x} transform={`translate(${x} 10.5)`} strokeLinecap="round">
-      {mark?<path d={mark} transform="scale(.24)" stroke="#14101b" fill="none" strokeWidth="5"/>:
-        <ellipse fill="#100d14" rx={eye===0?1.08:1.28} ry={focus?.85:mood==='waiting'&&x>8?.62:[1.6,1.3,1.05][eye]} transform={eye===2?`rotate(${x<8?18:-18})`:undefined}/>}
-    </g>)}
-    {show(5)&&<path d={miniFringe[hair]} fill={fill}/>}
-    {show(6)&&<MiniAccessory item={item}/>}
+    <g>
+      {smallAnim&&<animateTransform key={mood} attributeName="transform" type="translate" additive="sum" values={smallAnim[0]} dur={smallAnim[1]} repeatCount="indefinite"/>}
+      {show(2)&&<g fill={fill}>
+        <path d={miniBack[hair]}/>
+        {hair===2&&<><circle cx="3" cy="4" r="2.5"/><circle cx="13" cy="4" r="2.5"/></>}
+      </g>}
+      {show(3)&&<path d={miniFace[face]} fill={skins[skin][1]}/>}
+      {show(4)&&[5.5,10.5].map(x=><g key={x} transform={`translate(${x} 10.5)`} strokeLinecap="round">
+        {mark?<path d={mark} transform="scale(.24)" stroke="#14101b" fill="none" strokeWidth="5"/>:
+          <ellipse fill="#100d14" rx={eye===0?1.08:1.28} ry={focus?.85:mood==='waiting'&&x>8?.62:[1.6,1.3,1.05][eye]} transform={eye===2?`rotate(${x<8?18:-18})`:undefined}/>}
+      </g>)}
+      {show(5)&&<path d={miniFringe[hair]} fill={fill}/>}
+      {show(6)&&<MiniAccessory item={item}/>}
+    </g>
   </svg>
   return <svg aria-hidden width={size} height={size} viewBox="0 0 100 100" className="block shrink-0" strokeLinecap="round" strokeLinejoin="round">
     {show(1)&&<circle r="50" cx="50" cy="50" fill={palette[base][1]}/>}
     <g transform={only===4?'translate(0 -10)':face===2?undefined:'rotate(13 50 51)'} fill={fill} stroke={ink} strokeWidth="1">
+      {anim&&<animateTransform key={mood} attributeName="transform" type="translate" additive="sum" values={anim[0]} dur={anim[1]} repeatCount="indefinite"/>}
       {show(2)&&<g>
         {hair===2&&[18,82].map(x=><g key={x} transform={`translate(${x} 74)`}><circle r="12"/><path d="M-12 2Q-7 -10 7 -8M-8 9Q-8 -2 11 -4M0 12Q2 2 11 1" fill="none"/></g>)}
         <path d={back[hair]}/><path fill={ink} opacity=".42" d="M18 56Q48 23 82 53L74 76L25 77Z"/>
@@ -145,7 +192,11 @@ export function MemberAvatar({ bot, size, label, completed }: {
   completed?: boolean
 }) {
   // A finished assignment must never mask a new run, a restriction or offline status.
-  const mood = completed && bot.status === 'idle' && !bot.currentTaskId ? 'done' : bot.status
+  const mood = completed && bot.status === 'idle' && !bot.currentTaskId
+    ? 'done'
+    : bot.role === 'pm' && bot.status === 'working'
+      ? 'thinking'
+      : bot.status
   return <BotAvatar bot={bot} role={bot.role} mood={mood} size={size} label={label}/>
 }
 
