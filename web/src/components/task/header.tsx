@@ -1,4 +1,5 @@
 import { InstanceOptions } from '@/components/api-engines'
+import { MemberAvatar } from '@/components/bot/avatar'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from '@tanstack/react-router'
@@ -10,7 +11,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { DrawerClose } from '@/components/ui/drawer'
 import { TaskStateBadge, TimeAgo } from '@/components/common'
 import { useBots, useReassignTask, useRunLog, useTaskAction } from '@/lib/queries'
-import type { Run, Task } from '@/lib/types'
+import type { Bot as Agent, Run, Task } from '@/lib/types'
 import { ParentStatus, TaskLevels } from './index'
 import { TaskDrawer } from './drawer'
 import { TraceOverlay } from './trace'
@@ -164,10 +165,11 @@ function Assignee({ task, pid, onAssigned }: { task: Task; pid: string; onAssign
 }
 
 
-export function TaskHeading({ task, parent, summary, botName, attempt }: {
+export function TaskHeading({ task, parent, summary, bot, botName, attempt }: {
   task: Task
   parent?: Task
   summary: ReturnType<typeof parentSummary>
+  bot?: Agent
   botName?: string
   attempt: number
 }) {
@@ -187,10 +189,10 @@ export function TaskHeading({ task, parent, summary, botName, attempt }: {
         {summary ? <ParentStatus summary={summary} /> : <TaskStateBadge state={task.state} />}
         <TaskLevels task={task} />
         <span className="inline-flex h-6 min-w-0 items-center gap-1 rounded-full border px-1.5 text-xs @2xl:px-2">
-          <Bot className="size-3.5 shrink-0 text-primary" /><span className="truncate" title={botName}>{hasValue(botName) ? botName : '未指派'}</span>
+          {bot ? <MemberAvatar bot={bot} completed={task.state === 'done'} size={16} /> : <Bot className="size-3.5 shrink-0 text-primary" />}<span className="truncate" title={botName}>{hasValue(botName) ? botName : '未指派'}</span>
         </span>
       </div>
-      <TaskLabels taskId={task.id} projectId={task.projectId} labels={task.labels} />
+      <TaskLabels taskId={task.id} projectId={task.projectId} labels={task.labels ?? []} />
       <div className="flex items-center gap-1 whitespace-nowrap text-xs text-muted-foreground tabular-nums @2xl:text-[13px]">
         {!!task.updatedAt && <span><TimeAgo at={task.updatedAt} className="text-inherit" />更新</span>}
         {attempt > 0 && <span>{task.updatedAt ? '· ' : ''}第 {attempt} 次运行</span>}

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { ChevronDown, ChevronRight, ChevronUp, ExternalLink, GitBranch, GitCommitHorizontal, Image as ImageIcon, Loader2, MousePointerClick, XCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { CardLabels } from '@/components/task/labels'
 import { Pill } from '@/components/common'
 import { api } from '@/lib/backend'
 import { useTaskAction } from '@/lib/queries'
@@ -12,6 +13,7 @@ import { FeedbackSheet, MiddleTruncate, ScreenshotLightbox, shortSha } from '@/c
 import type { PrototypeScreenshot } from '@/lib/types'
 
 export interface DesignChatCardProps {
+  labels?: string[]
   taskId: string
   version: number
   state: 'draft' | 'approved' | 'rejected' | 'skipped'
@@ -50,6 +52,7 @@ function pickPreview(shots: PrototypeScreenshot[]): number[] {
  */
 export function DesignChatCard({
   taskId,
+  labels,
   version,
   state,
   note,
@@ -133,6 +136,7 @@ export function DesignChatCard({
               </Pill>
               <span className="tabular-nums">{versionLabel}</span>
               {supersededBy && <span className="tabular-nums">{t('design.superseded', { v: supersededBy })}</span>}
+              <CardLabels labels={labels} variant="chat" />
             </ChatCardMeta>
           </div>
           {showActions && (
