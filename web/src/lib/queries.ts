@@ -731,6 +731,7 @@ export function useUpdateBot() {
   return useMutation({
     mutationFn: (v: { id: string; patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine' | 'engineKey' | 'levels'>> }) => api.updateBot(v.id, v.patch),
     onMutate: async (v) => {
+      if (v.patch.avatar) return // Keep the draft private until the server accepts it.
       await qc.cancelQueries({ queryKey: ['bots'] })
       const prev = qc.getQueriesData<Bot[]>({ queryKey: ['bots'] })
       qc.setQueriesData<Bot[]>({ queryKey: ['bots'] }, (old) =>
@@ -739,7 +740,7 @@ export function useUpdateBot() {
       return { prev }
     },
     onSuccess: (saved, { patch }) => {
-      if (!saved || !patch.engineKey) return
+      if (!saved || (!patch.engineKey && !patch.avatar)) return
       // The server returns the display label and may clear a matching fallback.
       qc.setQueriesData<Bot[]>({ queryKey: ['bots'] }, old =>
         old?.map(bot => bot.id === saved.id ? saved : bot),

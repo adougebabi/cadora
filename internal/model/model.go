@@ -82,9 +82,20 @@ type Project struct {
 	Settings      ProjectSettings `json:"settings"`
 }
 
+type AvatarLook struct {
+	Hair  int `json:"hair"`
+	Color int `json:"color"`
+	Item  int `json:"item"`
+	Face  int `json:"face"`
+	Skin  int `json:"skin"`
+	Eye   int `json:"eye"`
+	Blush int `json:"blush"`
+}
+
 type Avatar struct {
-	Seed  int    `json:"seed"`
-	Shape string `json:"shape"`
+	Look  *AvatarLook `json:"look,omitempty"`
+	Seed  int         `json:"seed"`
+	Shape string      `json:"shape"`
 }
 
 type Bot struct {
