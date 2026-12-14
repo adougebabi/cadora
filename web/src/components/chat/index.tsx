@@ -1120,13 +1120,14 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
         )}
       >
         <div className="flex flex-wrap items-center gap-2 py-3">
-          {first && <TaskRefChip dot="bg-success" className="bg-card">
+          <TaskCardHead plain line="h-6" chip={first && <TaskRefChip dot="bg-success" className="bg-card">
             <TaskRef id={first} onClick={onTaskClick} />
             {created.length > 1 && <>～ <TaskRef id={created[created.length - 1].id} onClick={onTaskClick} /></>}
-          </TaskRefChip>}
-          <Pill tone="success" icon={Check} className="h-auto max-w-full py-1 whitespace-normal">
-            {chosen || m.chosenLabel ? `已选择：${m.chosenLabel || choice?.label || chosen}` : '已处理（未记录选项）'}
-          </Pill>
+          </TaskRefChip>}>
+            <Pill tone="success" icon={Check} className="h-auto max-w-full py-1 whitespace-normal">
+              {chosen || m.chosenLabel ? `已选择：${m.chosenLabel || choice?.label || chosen}` : '已处理（未记录选项）'}
+            </Pill>
+          </TaskCardHead>
           {created.length > 0 && <span className="ms-auto">草案已执行</span>}
           {!chosen && !m.chosenLabel && <span>{m.question}</span>}
         </div>
@@ -1171,9 +1172,10 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
           </div>
         </>}
         <div className={cn('flex flex-wrap items-center gap-2', draft && 'flex-col items-start')}>
-          {m.taskId && <TaskRefChip dot="bg-primary"><TaskRef id={m.taskId} onClick={onTaskClick} /></TaskRefChip>}
+          {/* Below lg the chip and question share a head row with the pill after it; on PC `lg:order-1` keeps chip → pill → question. */}
+          <TaskCardHead title="min-w-0 font-semibold lg:order-1"
+            chip={m.taskId && <TaskRefChip dot="bg-primary"><TaskRef id={m.taskId} onClick={onTaskClick} /></TaskRefChip>}>{m.question}</TaskCardHead>
           <Pill tone="warning" icon={CircleHelp}>{t('chat.decisionPending')}</Pill>
-          <ChatCardTitle className="min-w-0 font-semibold">{m.question}</ChatCardTitle>
         </div>
         {(m.situation || m.context) && <p className="text-sm leading-relaxed [overflow-wrap:anywhere]">{replaceUtcWithBeijing(m.situation || m.context || '')}</p>}
       </ChatCardText> : (

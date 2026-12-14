@@ -155,12 +155,18 @@ export function TaskRef({ id, title, own, onClick }: { id: string; title?: strin
  * the last line. From `lg` up both wrappers are `display: contents`, so the chip and the title are plain children of the
  * meta row again, exactly as before (PC unchanged).
  */
-export function TaskCardHead({ chip, children, className, row }: {
+export function TaskCardHead({ chip, children, className, row, line = 'h-lh text-[15px] leading-snug', title = 'font-semibold text-foreground', plain }: {
   chip: ReactNode
   children: ReactNode
   className?: string
   /** Inside a clickable list row (dispatch card): spans only, font and gap come from the row, title stays one line on PC. */
   row?: { gap: string; title: string }
+  /** Height of the title's first line, which the chip box matches so the chip stays centred on it. */
+  line?: string
+  /** Extra classes for the ChatCardTitle. */
+  title?: string
+  /** Title is already its own element (e.g. a wrapping pill); render it as is instead of in a ChatCardTitle. */
+  plain?: boolean
 }) {
   if (row) {
     return (
@@ -172,8 +178,10 @@ export function TaskCardHead({ chip, children, className, row }: {
   }
   return (
     <div data-slot="task-card-head" className={cn('flex min-w-0 items-start gap-2 lg:contents', className)}>
-      <span className="flex h-lh flex-none items-center text-[15px] leading-snug lg:contents">{chip}</span>
-      <ChatCardTitle className="font-semibold text-foreground max-lg:min-w-0">{children}</ChatCardTitle>
+      {chip && <span className={cn('flex flex-none items-center gap-2 lg:contents', line)}>{chip}</span>}
+      {plain
+        ? <div className="min-w-0 lg:contents">{children}</div>
+        : <ChatCardTitle className={cn('max-lg:min-w-0', title)}>{children}</ChatCardTitle>}
     </div>
   )
 }
