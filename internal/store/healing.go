@@ -187,6 +187,11 @@ func (s *Store) releaseSlot(tx *sql.Tx, now int64, task, run, reason string) err
 		if _, err := tx.Exec("UPDATE runs SET state='lost',ended=?,summary=?,cancel=1 WHERE id=?", now, reason, run); err != nil {
 			return err
 		}
+		if kind == "verify" {
+			if err := stopAcceptanceProgress(tx, now, task, run); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec(`UPDATE bots SET status='idle',activity='',current_task_id=''
   WHERE id=? AND current_task_id=? AND NOT EXISTS (SELECT 1 FROM runs WHERE bot_id=? AND state='running')`, bot, task, bot); err != nil {
 			return err

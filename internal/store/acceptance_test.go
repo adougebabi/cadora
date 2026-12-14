@@ -181,4 +181,145 @@ func TestAcceptanceMissingFallsBackToSummary(t *testing.T) {
 	if a.State != "failed" || a.Summary == "" || len(a.Items) != 0 {
 		t.Fatalf("setup failure: %+v", a)
 	}
+	// Setup failure must also replace the running progress row (no residual progress row).
+	msgs, _ := s.Messages("group:demo")
+	for _, m := range msgs {
+		if m.Kind == "result" && m.Body["phase"] == "progress" {
+			t.Fatalf("residual progress row after setup failure: %+v", m)
+		}
+	}
+}
+
+// T-330 C1/C2/C3: verification posts a single live progress row with space, check description, k/n and
+// elapsed time, updates it in place while running, and replaces it in place with the result card on finish.
+func TestAcceptanceProgressRowAndInPlaceReplacement(t *testing.T) {
+	s, c, sp, _ := spaceSetup(t)
+	s.AssignSpace("demo", sp)
+	task, _ := s.CreateTask("demo", store.NewTask{
+		Title: "Filter",
+		Bot:   "demo-dev-1",
+		Criteria: []model.Criterion{
+			{Text: "当点击标签时，应筛选任务"},
+			{Text: "当切换项目时，应清空筛选"},
+		},
+	})
+	ver := devToVerify(t, s, sp, task.ID)
+
+	// C1: live progress row exists with taskId, spaceName, summary, startedAt; no "我开始验收" event bubble.
+	msgs, err := s.Messages("group:demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range msgs {
+		if m.Kind == "event" && strings.Contains(msgText(m), "开始验收") {
+			t.Fatalf("unexpected verify start bubble: %+v", m)
+		}
+	}
+	progressMsg, progressAcc := lastResultCard(t, s)
+	if progressMsg.Body["phase"] != "progress" || progressMsg.Body["taskId"] != task.ID {
+		t.Fatalf("expected progress message, got %+v", progressMsg)
+	}
+	if progressAcc == nil || progressAcc.State != "running" || progressAcc.SpaceName != "My VPS" || progressAcc.StartedAt == 0 || progressAcc.Summary == "" {
+		t.Fatalf("initial progress acceptanceResult = %+v", progressAcc)
+	}
+
+	// C1 + C2: progress + activity events update current/total/summary and elapsedSec in place.
+	c.add(18 * time.Second)
+	if _, err := s.RunEvents(sp, ver.RunID, []store.RunEvent{
+		{Kind: "progress", Current: 2, Total: 4, Text: "运行 C1–C4 自动化测试及截图比对"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	updatedMsg, updatedAcc := lastResultCard(t, s)
+	if updatedMsg.ID != progressMsg.ID {
+		t.Fatalf("progress message id changed: %s -> %s", progressMsg.ID, updatedMsg.ID)
+	}
+	if updatedAcc.Current != 2 || updatedAcc.Total != 4 || updatedAcc.Summary != "运行 C1–C4 自动化测试及截图比对" || updatedAcc.ElapsedSec != 18 {
+		t.Fatalf("updated progress = %+v", updatedAcc)
+	}
+	if _, err := s.RunEvents(sp, ver.RunID, []store.RunEvent{
+		{Kind: "activity", Text: "截图 group-375.png"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, updatedAcc = lastResultCard(t, s)
+	if updatedAcc.Summary != "截图 group-375.png" || updatedAcc.Current != 2 || updatedAcc.Total != 4 {
+		t.Fatalf("activity update = %+v", updatedAcc)
+	}
+
+	// C3: finishing replaces that exact message in place with the result card; zero progress rows remain.
+	c.add(24 * time.Second)
+	checks := []flow.CheckResult{
+		{ID: "filter", Status: "pass", Criteria: []string{"C1"}},
+		{ID: "reset", Status: "pass", Criteria: []string{"C2"}},
+	}
+	if err := s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "succeeded", Checks: checks}); err != nil {
+		t.Fatal(err)
+	}
+	finalMsg, finalAcc := lastResultCard(t, s)
+	if finalMsg.ID != progressMsg.ID {
+		t.Fatalf("expected in-place replacement of %s, got new message %s", progressMsg.ID, finalMsg.ID)
+	}
+	if finalMsg.Body["phase"] != "result" || finalMsg.Body["outcome"] != "pass" {
+		t.Fatalf("final message body = %+v", finalMsg.Body)
+	}
+	if finalAcc == nil || finalAcc.State != "passed" || len(finalAcc.Items) != 2 || finalAcc.ElapsedSec != 42 {
+		t.Fatalf("final acceptanceResult = %+v", finalAcc)
+	}
+	msgs, _ = s.Messages("group:demo")
+	for _, m := range msgs {
+		if m.Kind == "result" && m.Body["phase"] == "progress" {
+			t.Fatalf("residual progress row after completion: %+v", m)
+		}
+	}
+}
+
+// T-330 C3: canceling or losing a running verification removes its progress row without residue.
+func TestAcceptanceProgressRowRemovedOnCancelAndLoss(t *testing.T) {
+	t.Run("cancel", func(t *testing.T) {
+		s, _, sp, _ := spaceSetup(t)
+		s.AssignSpace("demo", sp)
+		task, _ := s.CreateTask("demo", store.NewTask{Title: "CancelVerify", Bot: "demo-dev-1"})
+		ver := devToVerify(t, s, sp, task.ID)
+		if err := s.CancelRun(ver.RunID); err != nil {
+			t.Fatal(err)
+		}
+		msgs, _ := s.Messages("group:demo")
+		for _, m := range msgs {
+			if m.Kind == "result" && m.Body["phase"] == "progress" {
+				t.Fatalf("residual progress row after cancel: %+v", m)
+			}
+		}
+	})
+	t.Run("pause", func(t *testing.T) {
+		s, _, sp, _ := spaceSetup(t)
+		s.AssignSpace("demo", sp)
+		task, _ := s.CreateTask("demo", store.NewTask{Title: "PauseVerify", Bot: "demo-dev-1"})
+		_ = devToVerify(t, s, sp, task.ID)
+		if _, err := s.TaskAction(task.ID, "pause"); err != nil {
+			t.Fatal(err)
+		}
+		msgs, _ := s.Messages("group:demo")
+		for _, m := range msgs {
+			if m.Kind == "result" && m.Body["phase"] == "progress" {
+				t.Fatalf("residual progress row after pause: %+v", m)
+			}
+		}
+	})
+	t.Run("lost", func(t *testing.T) {
+		s, c, sp, _ := spaceSetup(t)
+		s.AssignSpace("demo", sp)
+		task, _ := s.CreateTask("demo", store.NewTask{Title: "LostVerify", Bot: "demo-dev-1"})
+		_ = devToVerify(t, s, sp, task.ID)
+		c.add(store.RunLostAfter + time.Second)
+		if err := s.Sweep(); err != nil {
+			t.Fatal(err)
+		}
+		msgs, _ := s.Messages("group:demo")
+		for _, m := range msgs {
+			if m.Kind == "result" && m.Body["phase"] == "progress" {
+				t.Fatalf("residual progress row after lost run sweep: %+v", m)
+			}
+		}
+	})
 }

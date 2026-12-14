@@ -679,6 +679,7 @@ export interface AcceptanceItem {
  * (older records and cards); `state` is '' when the task has none — show `summary` / the card headline then.
  */
 export interface AcceptanceResult {
+  spaceName?: string
   runId?: string
   state: '' | 'running' | 'passed' | 'failed' | 'stopped'
   summary?: string

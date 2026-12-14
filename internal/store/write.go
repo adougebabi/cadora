@@ -508,6 +508,9 @@ func cancelActive(tx *sql.Tx, now int64, taskID string) error {
 	if _, err := tx.Exec("UPDATE runs SET state='canceled', cancel=1, ended=?, summary='已取消' WHERE task_id=? AND state IN ('queued','running','suspended')", now, taskID); err != nil {
 		return err
 	}
+	if err := stopAcceptanceProgress(tx, now, taskID, ""); err != nil {
+		return err
+	}
 	_, err := tx.Exec("UPDATE bots SET status='idle', activity='', current_task_id='' WHERE current_task_id=?", taskID)
 	return err
 }

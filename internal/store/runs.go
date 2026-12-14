@@ -1235,16 +1235,14 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			if _, err := tx.Exec("UPDATE tasks SET state=?, parked_reason='', updated=? WHERE id=?", taskState, now, sp.TaskID); err != nil {
 				return err
 			}
-			if c.kind == "verify" {
-				if err := startAcceptance(tx, now, sp.TaskID, sp.RunID); err != nil {
-					return err
-				}
-			}
 			if c.botID != "" {
 				act := map[string]string{"dev": "准备工作区", "verify": "准备验收", "design": "看现有界面", "resolve": "解决合并冲突", "investigate": "开始调查"}[c.kind]
 				if _, err := tx.Exec("UPDATE bots SET status='working', current_task_id=?, activity=?, space_id=?, last_seen=? WHERE id=?", sp.TaskID, act, spaceID, now, c.botID); err != nil {
 					return err
 				}
+			}
+			if c.kind == "verify" {
+				return startAcceptance(tx, now, sp.ProjectID, sp.TaskID, sp.RunID, c.botID, spaceName, sp.Attempt)
 			}
 			// The bot that takes the step says so itself; steps without a bot (merge, knowledge) are PM's.
 			var text string
@@ -1258,8 +1256,6 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				if engineKey != primaryKey {
 					text += "，主引擎额度快用完或不可用，我改用备用引擎"
 				}
-			case "verify":
-				text = fmt.Sprintf("我开始验收 %s（在 %s 上）", sp.TaskID, spaceName)
 			case "design":
 				if sp.DesignMode == model.DesignModeCode {
 					text = fmt.Sprintf("我开始设计 %s 的界面（%s）", sp.TaskID, where)
@@ -1578,12 +1574,15 @@ func (s *Store) RunEvents(spaceID, runID string, evs []RunEvent) (bool, error) {
 				act := truncate(e.Text, 40)
 				tx.Exec("UPDATE bots SET activity=?, last_seen=? WHERE id=?", act, now, botID)
 				tx.Exec("UPDATE runs SET summary=? WHERE id=?", act, runID)
+				if err := acceptanceActivity(tx, runID, e.Text); err != nil {
+					return err
+				}
 			case "quota":
 				if err := s.quotaEvent(tx, now, spaceID, runID, botID, e); err != nil {
 					return err
 				}
 			case "progress":
-				if err := acceptanceProgress(tx, runID, e.Current, e.Total); err != nil {
+				if err := acceptanceProgress(tx, runID, e.Current, e.Total, e.Text); err != nil {
 					return err
 				}
 			case "usage":
@@ -1662,7 +1661,7 @@ func (s *Store) RunLog(runID string, last int) ([]string, error) {
 
 // CancelRun releases the slot and leaves the last step available for an explicit retry.
 func (s *Store) CancelRun(runID string) error {
-	return s.write([]string{TopicTasks, TopicBots, TopicSpaces}, func(tx *sql.Tx) error {
+	return s.write([]string{TopicTasks, TopicBots, TopicSpaces, TopicMessages}, func(tx *sql.Tx) error {
 		now := s.now()
 		var taskID, botID string
 		err := tx.QueryRow(`UPDATE runs SET state='canceled', cancel=1, ended=?, summary='已取消'
@@ -1671,6 +1670,9 @@ func (s *Store) CancelRun(runID string) error {
 			return fail(409, "STATE", "run %s is not queued or running", runID)
 		}
 		if err != nil {
+			return err
+		}
+		if err := stopAcceptanceProgress(tx, now, taskID, runID); err != nil {
 			return err
 		}
 		if hasActive(tx, taskID) {
@@ -1754,6 +1756,11 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			tx.Exec("UPDATE runs SET state='canceled', ended=?, minutes=?, summary=?, result=?, cost=? WHERE id=?", now, minutes, summary, result, r.CostUSD, runID)
 			if botID != "" {
 				tx.Exec("UPDATE bots SET status='idle', activity='', current_task_id='' WHERE id=? AND current_task_id=?", botID, taskID)
+			}
+			if kind == "verify" {
+				if err := stopAcceptanceProgress(tx, now, taskID, runID); err != nil {
+					return err
+				}
 			}
 			return nil
 		}
@@ -1964,7 +1971,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		case "verify":
 			// Older spaces report a missing task branch only in words.
 			if outcome == "failed" {
-				if err := endAcceptance(tx, now, taskID, runID, summary); err != nil {
+				if err := endAcceptance(tx, now, t.ProjectID, taskID, runID, botID, summary); err != nil {
 					return err
 				}
 			}
@@ -1975,8 +1982,17 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				// The verification itself could not run (setup broke): that is not the code's fault.
 				return f.park(summary, "verify_failed")
 			}
+			prevAcc := loadAcceptance(tx, taskID)
 			v := flow.Judge(t.Criteria, r.Checks, r.NoRecipe)
 			acc := buildAcceptance(t, runID, started, now, r.Checks, v)
+			var prevMsgID string
+			if prevAcc != nil && prevAcc.RunID == runID {
+				acc.SpaceName = prevAcc.SpaceName
+				prevMsgID = prevAcc.MessageID
+			}
+			if acc.SpaceName == "" {
+				acc.SpaceName = spaceName
+			}
 			syncing := f.syncing()
 			if !v.Passed && !syncing && !f.repairing() {
 				// It goes back to its dev bot (or to the person at the rework cap): say which round this is.
@@ -2021,7 +2037,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				}
 				body["acceptance"] = map[string]any{"runId": runID, "criteria": v.Criteria, "checks": checks}
 			}
-			card, err := insertMessage(tx, now, group, author, "result", body)
+			card, err := replaceAcceptanceCard(tx, now, group, author, prevMsgID, body)
 			if err != nil {
 				return err
 			}
@@ -2515,6 +2531,9 @@ func (s *Store) sweep() (err error) {
 				if _, err := tx.Exec("UPDATE bots SET status='idle', activity='', current_task_id='' WHERE id=(SELECT bot_id FROM runs WHERE id=?) AND current_task_id=?", l.id, l.task); err != nil {
 					return err
 				}
+				if err := stopAcceptanceProgress(tx, now, l.task, l.id); err != nil {
+					return err
+				}
 				continue
 			}
 			if err := s.releaseSlot(tx, now, l.task, l.id, l.reason); err != nil {
@@ -2560,7 +2579,31 @@ func (s *Store) releaseEndedRuns() error {
 		if err := s.reportStaleSlots(tx, now); err != nil {
 			return err
 		}
-		_, err := tx.Exec(`UPDATE runs SET state='canceled', cancel=1, ended=?, summary='已取消'
+		rows, err := tx.Query(`SELECT r.id, r.task_id FROM runs r JOIN tasks t ON t.id=r.task_id
+			WHERE r.kind='verify' AND r.state IN ('queued','running') AND NOT (` + runnableTaskState + `)`)
+		if err != nil {
+			return err
+		}
+		type staleVerify struct{ runID, taskID string }
+		var stale []staleVerify
+		for rows.Next() {
+			var sv staleVerify
+			if err := rows.Scan(&sv.runID, &sv.taskID); err != nil {
+				rows.Close()
+				return err
+			}
+			stale = append(stale, sv)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, sv := range stale {
+			if err := stopAcceptanceProgress(tx, now, sv.taskID, sv.runID); err != nil {
+				return err
+			}
+		}
+		_, err = tx.Exec(`UPDATE runs SET state='canceled', cancel=1, ended=?, summary='已取消'
 			WHERE id IN (SELECT r.id FROM runs r JOIN tasks t ON t.id=r.task_id
 				WHERE r.state IN ('queued','running') AND NOT (`+runnableTaskState+`))`, now)
 		return err
