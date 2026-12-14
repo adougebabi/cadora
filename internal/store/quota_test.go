@@ -446,3 +446,57 @@ func TestExplicitEngineFailure(t *testing.T) {
 		}
 	}
 }
+
+func TestQuotaChatCardRecovery(t *testing.T) {
+	for _, manual := range []bool{false, true} {
+		t.Run(fmt.Sprintf("manual=%t", manual), func(t *testing.T) {
+			s, c, sp, _ := spaceSetup(t)
+			s.AssignSpace("demo", sp)
+			task, err := s.CreateTask("demo", store.NewTask{Title: "quota card", Bot: "demo-dev-1"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			run, err := s.NextRun(sp)
+			if err != nil || run == nil {
+				t.Fatal(run, err)
+			}
+			if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "quota", Summary: "limit"}); err != nil {
+				t.Fatal(err)
+			}
+			card := func() (string, map[string]any) {
+				t.Helper()
+				messages, err := s.Messages("group:demo")
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, m := range messages {
+					q, _ := m.Body["quota"].(map[string]any)
+					if q["runId"] == run.RunID {
+						return m.ID, q
+					}
+				}
+				t.Fatal("missing quota card")
+				return "", nil
+			}
+			id, q := card()
+			if q["botId"] != "demo-dev-1" || q["waitMinutes"] != float64(60) || q["released"] != nil {
+				t.Fatal(q)
+			}
+			if manual {
+				err = s.ResetQuota(sp, "Claude Code", "alice", 0)
+			} else {
+				c.add(61 * time.Minute)
+				err = s.Sweep()
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			after, q := card()
+			release, _ := q["released"].(map[string]any)
+			tasks, _ := release["requeued"].([]any)
+			if after != id || release["manual"] != manual || len(tasks) != 1 || tasks[0] != task.ID {
+				t.Fatal(after, q)
+			}
+		})
+	}
+}

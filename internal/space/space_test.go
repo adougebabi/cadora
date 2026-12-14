@@ -155,14 +155,8 @@ if [ $n -ge 2 ]; then echo hi > greeting.txt; else echo bye > greeting.txt
 	}
 }
 
-// TestServicesHTTPAndScreenshots: the recipe starts a service on a free port, checks it over HTTP and takes
-// a screenshot that is uploaded and attached to the verification card.
+// A project-wide recipe page cannot prove a task-specific change.
 func TestServicesHTTPAndScreenshots(t *testing.T) {
-	pw, reason := runnablePlaywright()
-	if pw == "" {
-		t.Skip(reason)
-	}
-	t.Setenv("CADORA_PLAYWRIGHT", pw)
 	tmp := t.TempDir()
 	origin := filepath.Join(tmp, "origin.git")
 	seedRepo := filepath.Join(tmp, "seed")
@@ -238,13 +232,12 @@ screenshots:
 			}
 		}
 	}
-	if shotID == "" {
-		t.Fatal("the verification card has no screenshot")
+	if shotID != "" {
+		t.Fatal("generic screenshot on verification card")
 	}
-	path, ctype, err := st.Artifact(shotID)
-	data, _ := os.ReadFile(path)
-	if err != nil || ctype != "image/png" || len(data) < 1000 || string(data[1:4]) != "PNG" {
-		t.Fatalf("artifact %s: %v %s %d bytes", shotID, err, ctype, len(data))
+	v, err := st.LatestVerification(task.ID)
+	if err != nil || v == nil || v.ScreenshotIssue == "" || len(v.Screenshots) != 0 {
+		t.Fatalf("missing screenshot notice: %+v %v", v, err)
 	}
 }
 

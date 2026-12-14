@@ -256,24 +256,34 @@ func (s *Store) Tasks(projectID string) ([]model.Task, error) {
 }
 
 func (s *Store) Task(id string) (*model.Task, error) {
-	t, err := scanTask(s.db.QueryRow("SELECT "+taskReadCols+" FROM tasks WHERE id=?", id))
+	// A verification can finish while the detail is assembled. Read its result
+	// and the task's criteria and last report from the same snapshot.
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	t, err := scanTask(tx.QueryRow("SELECT "+taskReadCols+" FROM tasks WHERE id=?", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, notFound("task", id)
 	}
 	if err != nil {
 		return nil, err
 	}
-	related, err := s.designRelated(s.db, &t)
+	related, err := s.designRelated(tx, &t)
 	if err != nil {
 		return nil, err
 	}
 	t.SkipDesign = designGate(&t, related)
-	s.waitReasons(t.ProjectID).apply(&t)
-	s.refreshSuspension(&t)
-	t.AcceptanceResult = s.readAcceptance(s.db, t.ID)
+	s.waitReasonsTx(tx, t.ProjectID).apply(&t)
+	t.AcceptanceResult = s.readAcceptance(tx, t.ID)
 	if t.Kind == "plan" {
-		t.Plan = latestPlan(s.db, t.ID)
+		t.Plan = latestPlan(tx, t.ID)
 	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	s.refreshSuspension(&t)
 	return &t, nil
 }
 
@@ -591,6 +601,9 @@ func (s *Store) MessagesPage(conversationID string, limit int, before string) (m
 		msgs, more = msgs[:limit], true
 	}
 	slices.Reverse(msgs)
+	if project, ok := strings.CutPrefix(conversationID, "group:"); ok {
+		s.designChatCards(project, msgs)
+	}
 	return msgs, more, nil
 }
 

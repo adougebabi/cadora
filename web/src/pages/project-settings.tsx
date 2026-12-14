@@ -1,9 +1,11 @@
+import { useIsDesktop } from '@/lib/use-desktop'
+import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
 import { AvatarDialog } from '@/components/bot/avatar-builder'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Bot as BotIcon, ChevronRight, CircleX, ClipboardCheck, GitBranch, Info, Loader2, Minus, MoreHorizontal, Plus, Server, TriangleAlert } from 'lucide-react'
+import { MessageSquare, Bot as BotIcon, ChevronRight, CircleX, ClipboardCheck, GitBranch, Info, Loader2, Minus, MoreHorizontal, Plus, Server, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Switch } from '@/components/ui/switch'
@@ -22,10 +24,20 @@ import type { Bot, DesignMode, Project, ProjectSettings } from '@/lib/types'
 export default function ProjectSettingsPage() {
   const { t } = useTranslation()
   const { pid } = useParams({ from: '/p/$pid/settings' })
+  const desktop = useIsDesktop('(min-width: 769px)')
   const project = useProject(pid)
   return (
     <div className="min-h-svh pb-10">
-      <PageHeader back title={t('settings.project')} subtitle={project.data?.name} />
+      {desktop ? (
+        <DesktopPageHeader project={project.data?.name ?? pid} title={t('settings.project')}
+          subtitle={project.data?.repo || '仓库与智能体配置'}
+          actions={
+            <Button variant="ghost" size="icon-touch" aria-label="项目组" render={<Link to="/p/$pid/group" params={{ pid }} search={{}} />}>
+              <MessageSquare />
+            </Button>
+          }
+        />
+      ) : <PageHeader back title={t('settings.project')} subtitle={project.data?.name} />}
       <QueryView
         query={project}
         loading={

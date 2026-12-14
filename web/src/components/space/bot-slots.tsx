@@ -69,14 +69,16 @@ function useExpansion(storageKey: string) {
   return [expanded, change] as const
 }
 
-export function MobileBotSlots({ pid, title, spaces, bots }: Omit<BotSlotsProps, 'updatedAt'>) {
+export function MobileBotSlots({ pid, title, spaces, bots, allowPageScroll }: Omit<BotSlotsProps, 'updatedAt'> & {
+  allowPageScroll?: boolean
+}) {
   const { rows, running, queued } = projectSlots(spaces, bots, pid)
   const [open, setOpen] = useExpansion(`cadora:bot-slots:sheet:${pid}`)
   const limited = rows?.some(row => row.limited)
   const count = `运行中 ${running ?? '未知'} · 排队 ${queued ?? '未知'}`
 
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
+    <Sheet modal={allowPageScroll ? 'trap-focus' : true} open={open} onOpenChange={setOpen}>
       <SheetTrigger
         aria-label={`${title} Bot 槽位，${count}${limited ? '，额度受限' : ''}`}
         className="flex min-h-11 shrink-0 items-center rounded-lg active:opacity-70 focus-visible:ring-2 focus-visible:ring-ring"
@@ -86,7 +88,11 @@ export function MobileBotSlots({ pid, title, spaces, bots }: Omit<BotSlotsProps,
           {limited && <span aria-hidden className="size-1.5 rounded-full bg-warning" />}
         </span>
       </SheetTrigger>
-      <SheetContent side="bottom" className="max-h-[85dvh] gap-0 rounded-t-2xl pb-safe">
+      <SheetContent
+        side="bottom"
+        overlayClassName={allowPageScroll ? 'pointer-events-none' : undefined}
+        className="max-h-[85dvh] gap-0 rounded-t-2xl pb-safe"
+      >
         <SheetHeader className="pr-14">
           <SheetTitle className="truncate">{title} · Bot 槽位</SheetTitle>
           <p className="text-xs text-muted-foreground tabular-nums">{count}</p>
