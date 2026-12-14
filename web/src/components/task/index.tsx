@@ -1872,7 +1872,7 @@ function BoardCard({
             {task.title}
           </Link>
         </h4>
-        <CardLabels labels={task.labels} />
+        {task.labels?.length ? <div className="min-w-0 max-w-[60%]"><CardLabels labels={task.labels} /></div> : null}
       </div>
 
       {detailText && (

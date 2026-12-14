@@ -8,14 +8,25 @@ import { Label } from '@/components/ui/label'
 import { cleanLabel, distinctLabels, labelKey, MAX_LABEL_LENGTH, MAX_TASK_LABELS } from '@/lib/labels'
 import { useSaveTaskLabels, useTaskLabelChoices } from '@/lib/queries'
 
-export function CardLabels({ labels }: { labels?: string[] }) {
+function isPlatformLabel(label: string) {
+  return labelKey(label) === 'pc' || label === '手机'
+}
+
+export function CardLabels({ labels, variant = 'board' }: {
+  labels?: string[]
+  variant?: 'board' | 'detail' | 'chat'
+}) {
   const { t } = useTranslation()
   if (!labels?.length) return null
-  const remaining = labels.length - 2
+  const ordinary = labels.filter(label => !isPlatformLabel(label)).slice(0, 2)
+  const visible = labels.filter(label => variant === 'detail' || isPlatformLabel(label) ||
+    (variant === 'board' && ordinary.includes(label)))
+  if (!visible.length) return null
+  const remaining = variant === 'board' ? labels.length - visible.length : 0
   return (
-    <span role="group" aria-label={t('labels.title')} className="flex w-max min-w-0 max-w-[60%] flex-none items-center gap-1 self-start">
-      {labels.slice(0, 2).map((label) => (
-        <Pill key={label} tone="neutral" className="h-auto min-w-0 shrink rounded-full px-1.5 py-0.5">
+    <span role="group" aria-label={t('labels.title')} className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
+      {visible.map((label) => (
+        <Pill key={label} tone="neutral" className="h-auto min-w-0 max-w-full rounded-full px-1.5 py-0.5">
           <span className="truncate" title={label}>{label}</span>
         </Pill>
       ))}
@@ -98,9 +109,9 @@ export function TaskLabels({ taskId, projectId, labels = [] }: { taskId: string;
   return (
     <section aria-label={t('labels.title')} className="space-y-2">
       {!draft ? (
-        <div className="flex items-center gap-1 text-[13px]">
-          <span className="truncate" title={labels.join(' · ')}>标签：{labels.join(' · ') || '暂无'}</span>
-          <span className="text-muted-foreground">·</span>
+        <div className="flex min-w-0 flex-wrap items-center gap-1 text-[13px]">
+          <span>{t('labels.title')}</span>
+          <CardLabels labels={labels} variant="detail" />
           <Button ref={editRef} variant="ghost" size="touch" className="h-11 px-1.5 text-[13px] text-muted-foreground pointer-fine:h-7" onClick={beginEdit}>
             {t('labels.edit')}
           </Button>

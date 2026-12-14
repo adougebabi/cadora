@@ -12,6 +12,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { Pill, TimeAgo } from '@/components/common'
 import { MemberAvatar, InboxAvatar } from '@/components/bot/avatar'
 import { isCodeDesign } from '@/components/design/card'
+import { CardLabels } from '@/components/task/labels'
 import { DesignChatCard } from '@/components/design/chat-card'
 import { TraceButton } from '@/components/task/trace'
 import { ScreenshotThumb } from '@/components/task/screens'
@@ -508,7 +509,7 @@ function MessageRow({
         {m.kind === 'dispatch' && <DispatchCard m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />}
         {m.kind === 'result' && <ResultCard detailed={group || (compact && direct)} m={m} task={task} onTaskClick={onTaskClick} />}
         {m.kind === 'decision' && <DecisionCard m={m} onTaskClick={onTaskClick} />}
-        {m.kind === 'prototype' && <PrototypeCard m={m} onTaskClick={onTaskClick} supersededBy={newerDesign && newerDesign > m.version ? newerDesign : undefined} />}
+        {m.kind === 'prototype' && <PrototypeCard m={m} labels={task?.labels} onTaskClick={onTaskClick} supersededBy={newerDesign && newerDesign > m.version ? newerDesign : undefined} />}
         {m.kind === 'investigation' && <InvestigationCard m={m} onTaskClick={onTaskClick} />}
         </>}
       </div>
@@ -1082,7 +1083,7 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
   )
 }
 
-function PrototypeCard({ m, onTaskClick, supersededBy }: { m: PrototypeCardMessage; onTaskClick?: (id: string) => void; supersededBy?: number }) {
+function PrototypeCard({ m, labels, onTaskClick, supersededBy }: { m: PrototypeCardMessage; labels?: string[]; onTaskClick?: (id: string) => void; supersededBy?: number }) {
   const { t } = useTranslation()
   const act = useTaskAction()
   const navigate = useNavigate()
@@ -1090,6 +1091,7 @@ function PrototypeCard({ m, onTaskClick, supersededBy }: { m: PrototypeCardMessa
   if (isCodeDesign(m) || delivery || supersededBy) {
     return (
       <DesignChatCard
+        labels={labels}
         taskId={m.taskId}
         version={m.version}
         state={m.state}
@@ -1115,6 +1117,7 @@ function PrototypeCard({ m, onTaskClick, supersededBy }: { m: PrototypeCardMessa
           <Pill tone={m.state === 'approved' ? 'success' : m.state === 'draft' ? 'warning' : 'neutral'} icon={m.state === 'rejected' ? XCircle : m.state === 'skipped' ? ImageIcon : undefined} className="tabular-nums">
             {m.state === 'approved' ? t('chat.approved') : m.state === 'rejected' ? t('design.versionRejected', { v: m.version }) : m.state === 'skipped' ? t('task.design.skipped') : t('chat.version', { v: m.version })}
           </Pill>
+          <CardLabels labels={labels} variant="chat" />
         </ChatCardMeta>
         {m.note && <ChatCardBody className="text-[15px] text-foreground">{m.note}</ChatCardBody>}
       </ChatCardText>
