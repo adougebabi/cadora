@@ -123,7 +123,7 @@ export interface Task {
   /** One-based task rank in the project scheduler, independent of board position. */
   queueRank?: number
   queueReason?: string
-  queueWait?: 'dependency' | 'quota'
+  queueWait?: 'dependency' | 'dependency_error' | 'quota'
   /** Why a queued task has not started yet ("马上开始" when it starts at the next poll). */
   waiting?: string
   botId?: string
@@ -192,7 +192,7 @@ export interface QueueEntry {
   queuePos: number
   queueRank?: number
   queueReason?: string
-  queueWait?: 'dependency' | 'quota'
+  queueWait?: 'dependency' | 'dependency_error' | 'quota'
   waiting?: string
 }
 

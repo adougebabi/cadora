@@ -189,11 +189,12 @@ func (t *tools) run(name, args string) (string, string) {
 			Labels                                   []string `json:",omitempty"`
 			Queue                                    int      `json:",omitempty"` // place in the queue (1 runs first)
 			Waiting                                  string   `json:",omitempty"` // why it has not started yet
+			QueueWait                                string   `json:",omitempty"`
 		}
 		out := []row{}
 		for _, x := range tasks {
 			if x.State != "canceled" {
-				out = append(out, row{x.ID, x.Title, x.State, x.ParkedReason, x.Priority, x.Kind, x.ParentID, x.Labels, x.QueuePos, x.Waiting})
+				out = append(out, row{x.ID, x.Title, x.State, x.ParkedReason, x.Priority, x.Kind, x.ParentID, x.Labels, x.QueuePos, x.Waiting, x.QueueWait})
 			}
 		}
 		return jsonText(out), ""

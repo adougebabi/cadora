@@ -218,14 +218,19 @@ func criteriaFor(text string) []string {
 
 func statusFrom(listJSON string) string {
 	var tasks []struct {
-		ID, Title, State string
+		ID, Title, State, QueueWait, Waiting string
 	}
 	json.Unmarshal([]byte(listJSON), &tasks)
 	if len(tasks) == 0 {
 		return "现在没有进行中的任务。"
 	}
+	var issues []string
 	counts := map[string]int{}
 	for _, t := range tasks {
+		if t.QueueWait == "dependency_error" {
+			issues = append(issues, t.ID+" "+t.Waiting)
+			continue
+		}
 		counts[t.State]++
 	}
 	var parts []string
@@ -240,6 +245,10 @@ func statusFrom(listJSON string) string {
 	}
 	if n := counts["parked"]; n > 0 {
 		parts = append(parts, fmt.Sprintf("%d 个停在原地", n))
+	}
+	if len(issues) > 0 {
+		parts = append(parts, fmt.Sprintf("%d 个依赖异常", len(issues)))
+		return "我查到" + strings.Join(parts, "、") + "。请修正以下上游编号。\n" + strings.Join(issues, "\n")
 	}
 	if len(parts) == 0 {
 		return fmt.Sprintf("现在手头有 %d 个任务在推进，详细可以在看板里看。", len(tasks))

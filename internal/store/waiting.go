@@ -104,6 +104,11 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 		}
 		fc := flow.Candidate{RunKind: q.kind, ProjectID: projectID, TaskID: q.task}
 		if deps := graph[q.task]; len(deps) > 0 {
+			if reason := flow.DependencyError(deps, sit.DoneTasks); reason != "" {
+				snapshot.blocked[q.task] = "dependency_error"
+				out[q.task] = reason
+				continue
+			}
 			snapshot.blocked[q.task] = "dependency"
 			out[q.task] = graph.reason(q.task)
 			line := chatLine{TaskID: q.task, Text: fmt.Sprintf("%s 依赖 %s，我等前置任务都完成后再开始", q.task, deps[0]), Detail: out[q.task]}

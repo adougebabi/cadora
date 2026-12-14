@@ -61,7 +61,7 @@ func (s *Store) SlotShares(project string) (flow.SlotPlan, error) {
 	if err != nil {
 		return empty, err
 	}
-	done, err := doneTasks(tx)
+	done, err := taskCompletion(tx, project)
 	if err != nil {
 		return empty, err
 	}

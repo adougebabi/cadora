@@ -538,7 +538,7 @@ function SubtaskFold({
                       <span className={cn('min-w-0 truncate text-[13px]', sub.state === 'done' || sub.state === 'canceled' ? 'text-muted-foreground' : 'text-foreground')}>
                         {sub.title}
                       </span>
-                      {reason && (
+                      {sub.queueWait === 'dependency_error' ? <Pill tone="warning">依赖异常</Pill> : reason && (
                         <span className={cn('min-w-[min(40%,2.25em)] shrink-[999] truncate text-xs tabular-nums', blocked ? 'font-medium text-warning' : 'text-muted-foreground')}>
                           {reason}
                         </span>
@@ -547,6 +547,7 @@ function SubtaskFold({
                     <TaskStateBadge state={sub.state} className="shrink-0" />
                   </Link>
                   </div>
+                  {sub.queueWait === 'dependency_error' && <p className="px-2 pb-1 text-xs text-muted-foreground whitespace-pre-wrap [overflow-wrap:anywhere]">{sub.waiting}</p>}
                   {canceled && sub.parkedReason?.trim() && (
                     <p className="px-2 pb-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">{blockedReason(sub)}</p>
                   )}
@@ -1787,6 +1788,7 @@ function BoardCard({
   const checked = task.criteria.filter(c => c.status)
   const push = getTaskPushInfo(task)
   const pm = bots.find(b => b.role === 'pm' && !b.deleted)
+  const dependencyError = task.queueWait === 'dependency_error'
   const [reasonOpen, setReasonOpen] = useState(false)
   // queueText already carries the parked reason for waiting tasks; don't repeat it in the expanded reason.
   const queued = queueText(task) || task.queueReason || ''
@@ -1908,7 +1910,7 @@ function BoardCard({
       {run && <div className="flex items-center gap-2 text-xs text-muted-foreground">
         进行中<progress aria-label="运行进度" value={run.percent} max={100} className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full [&::-webkit-progress-bar]:bg-muted-foreground/30 [&::-webkit-progress-value]:bg-info" />{run.percent}%
       </div>}
-      {(task.queueRank || task.queueWait || task.waiting) && (
+      {!dependencyError && (task.queueRank || task.queueWait || task.waiting) && (
         <p className="flex items-start gap-1.5 text-[13px] text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
           <Clock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
           <span className="min-w-0 flex-1">{queueText(task)}</span>
@@ -1931,11 +1933,11 @@ function BoardCard({
       <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
         {summary ? <ParentLevels summary={summary} /> : <TaskLevels task={task} />}
         {compact && <CardLabels labels={task.labels} />}
-        {compact && reason && (
+        {(compact || dependencyError) && reason && (
           <button type="button" aria-expanded={reasonOpen} onClick={() => setReasonOpen(open => !open)}
             className={cn('relative inline-flex min-h-0! items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-xs leading-4 after:absolute after:inset-x-0 after:-inset-y-2.5',
-              blocked ? 'border-warning/40 bg-warning/10 text-warning' : 'text-muted-foreground hover:bg-muted')}>
-            {blocked ? '阻塞原因' : '排队原因'}
+              blocked || dependencyError ? 'border-warning/40 bg-warning/10 text-warning' : 'text-muted-foreground hover:bg-muted')}>
+            {dependencyError ? '依赖异常' : blocked ? '阻塞原因' : '排队原因'}
             <ChevronDown className={cn('size-3.5', reasonOpen && 'rotate-180')}/>
           </button>
         )}
@@ -1957,7 +1959,7 @@ function BoardCard({
         </button>
         )}
       </div>
-      {compact && reasonOpen && reason && <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">{reason}</p>}
+      {(compact || dependencyError) && reasonOpen && reason && <p className={cn('mt-2 text-[13px] leading-relaxed text-muted-foreground [overflow-wrap:anywhere]', dependencyError && 'whitespace-pre-wrap')}>{reason}</p>}
       {(!compact || reasonOpen || !reason) && !summary && blocked && task.runLimit && <Button variant="outline" className="max-[769px]:relative max-[769px]:after:absolute max-[769px]:after:inset-x-0 max-[769px]:after:-inset-y-1.5 max-[769px]:self-end max-[769px]:min-h-8! max-[769px]:text-xs border-warning/40 bg-warning/10 text-warning hover:bg-warning/20 dark:border-warning/40 dark:bg-warning/10 dark:hover:bg-warning/20 [@media(pointer:coarse)]:min-h-11" disabled={action.isPending} onClick={() => action.mutate({ taskId: task.id, action: 'retry' })}>
         再给 2 次机会
       </Button>}
