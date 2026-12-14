@@ -591,6 +591,9 @@ func (s *Store) MessagesPage(conversationID string, limit int, before string) (m
 		msgs, more = msgs[:limit], true
 	}
 	slices.Reverse(msgs)
+	if project, ok := strings.CutPrefix(conversationID, "group:"); ok {
+		s.designChatCards(project, msgs)
+	}
 	return msgs, more, nil
 }
 
