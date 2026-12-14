@@ -112,13 +112,13 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
           {!pending.length && <p className={meta}>没有待处理的提案</p>}
         </section>
         <section>
-          <h2 className="mb-3 font-semibold">生效知识库 {!!docs.length && `（.cadora/ 实时规则 · ${docs.length} 条已生效）`}<span className="ml-3 hidden text-xs font-normal text-muted-foreground sm:inline">—　按规范域分组</span></h2>
+          <h2 className="mb-3 font-semibold">生效知识库</h2>
           {k.issues.map(issue => <p key={issue.path} role="alert" className="mb-2 text-destructive">{issue.path} 读取失败，{issue.message}</p>)}
           <RuleGroups docs={docs} wide={wide}
             openGroup={group => change('library',{group,pane:'list'})}
             openRule={d => change('library',{group:category(d),id:d.id,pane:'detail'})}/>
         </section>
-        <HistoryList records={history.slice(0,5)} recent/>
+        <HistoryList records={history.slice(0,5)}/>
         <Memories projectId={pid} />
       </TabsContent>}
       {tab === 'history' && <TabsContent value="history" className="min-h-0 overflow-y-auto p-4"><HistoryList records={history}/></TabsContent>}
@@ -166,9 +166,9 @@ function ProposalCard({p,update}: {p: Proposal;update:boolean}) {
   </article>
 }
 
-function HistoryList({records,recent}: {records:Proposal[];recent?:boolean}) {
+function HistoryList({records}: {records:Proposal[]}) {
   return <section>
-    <h2 className="mb-3 font-semibold">{recent?'最近提交历史（Recent Commits）':'变更历史'}</h2>
+    <h2 className="mb-3 font-semibold">变更历史</h2>
     {!records.length ? <p className={meta}>还没有处理过的提案</p> : <ul className={cn(frame,'space-y-1')}>
       {records.map(p => {
         const ignored = p.state === 'rejected'
