@@ -164,7 +164,7 @@ func TestQuotaNoStandInWaits(t *testing.T) {
 	queued, _ := s.CreateTask("demo", store.NewTask{Title: "queued", Bot: "demo-dev-1"})
 	s.Sweep()
 	got, _ := s.Task(queued.ID)
-	if got.BotID != "demo-dev-1" || got.QueueWait != "quota" || !strings.Contains(got.Waiting, "预计") || !strings.Contains(got.Waiting, "15:00") {
+	if got.BotID != "demo-dev-1" || got.QueueWait != "quota" || !strings.Contains(got.Waiting, "预计") || !strings.Contains(got.Waiting, "23:00") {
 		t.Fatalf("with reset: bot=%s wait=%s %q", got.BotID, got.QueueWait, got.Waiting)
 	}
 	parked, _ := s.Task(trigger.ID)

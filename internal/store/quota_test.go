@@ -27,7 +27,7 @@ func TestQuotaEvidenceAndExpiry(t *testing.T) {
 	for _, pool := range []bool{false, true} {
 		queued, _ := s.CreateTask("demo", store.NewTask{Title: fmt.Sprint("queued", pool), Bot: "demo-dev-1", Pool: pool})
 		reason := waiting(t, s, queued.ID)
-		for _, part := range []string{"My VPS", "Claude Code", "引擎报告", "team-1", "5 小时窗口", "剩余 0% / 上限 100%", run.RunID, "12:15", "重置"} {
+		for _, part := range []string{"My VPS", "Claude Code", "引擎报告", "team-1", "5 小时窗口", "剩余 0% / 上限 100%", run.RunID, "20:15", "重置"} {
 			if !strings.Contains(reason, part) {
 				t.Fatalf("missing %q in %s", part, reason)
 			}
@@ -41,7 +41,7 @@ func TestQuotaEvidenceAndExpiry(t *testing.T) {
 		t.Fatalf("quota queue: %+v %v", queue, err)
 	}
 	for _, entry := range queue {
-		if entry.QueueWait != "quota" || entry.QueueRank != 0 || !strings.Contains(entry.Waiting, "12:15") {
+		if entry.QueueWait != "quota" || entry.QueueRank != 0 || !strings.Contains(entry.Waiting, "20:15") {
 			t.Fatalf("quota wait: %+v", entry)
 		}
 	}
@@ -84,7 +84,7 @@ func TestQuotaUnknownOrPastReset(t *testing.T) {
 		}
 		queued, _ := s.CreateTask("demo", store.NewTask{Title: "second", Bot: "demo-dev-1"})
 		reason := waiting(t, s, queued.ID)
-		for _, part := range []string{"窗口未上报", "剩余 未知", "上限 未知", "本地规则", "13:00", "重试"} {
+		for _, part := range []string{"窗口未上报", "剩余 未知", "上限 未知", "本地规则", "21:00", "重试"} {
 			if !strings.Contains(reason, part) {
 				t.Fatal(reason)
 			}
@@ -110,7 +110,7 @@ func TestQuickFailureNotQuota(t *testing.T) {
 		}
 	}
 	reason := waiting(t, s, task.ID)
-	if strings.Contains(reason, "额度") || !strings.Contains(reason, "本地暂停") || !strings.Contains(reason, "12:30") {
+	if strings.Contains(reason, "额度") || !strings.Contains(reason, "本地暂停") || !strings.Contains(reason, "20:30") {
 		t.Fatal(reason)
 	}
 	for _, it := range mustInbox(t, s) {
@@ -219,7 +219,7 @@ func TestCustomQuotaRetryAt0333(t *testing.T) {
 		t.Fatal(err)
 	}
 	reason := waiting(t, s, task.ID)
-	for _, part := range []string{"cage", "自定义限额标志", "账号未上报", "03:33 UTC 后重试", run.RunID} {
+	for _, part := range []string{"cage", "自定义限额标志", "账号未上报", "11:33 后重试", run.RunID} {
 		if !strings.Contains(reason, part) {
 			t.Fatal(reason)
 		}
@@ -396,7 +396,7 @@ func TestTransientBackoff(t *testing.T) {
 		}
 		delay := 30 * time.Second << i
 		log, err := s.RunLog(run.RunID, 10)
-		if err != nil || !strings.Contains(strings.Join(log, " "), c.t.Add(delay).Format("15:04:05")) {
+		if err != nil || !strings.Contains(strings.Join(log, " "), c.t.Add(delay).In(time.FixedZone("CST", 8*3600)).Format("15:04:05")) {
 			t.Fatal(log, err)
 		}
 		c.add(delay - time.Millisecond)

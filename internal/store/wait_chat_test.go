@@ -86,13 +86,13 @@ func TestWaitChatLimitResetAndDispatch(t *testing.T) {
 			why, when := "额度用尽", "恢复可用"
 			if source == "429" {
 				reset = c.t.Add(20 * time.Minute).UnixMilli()
-				why, when = "限流", "12:20"
+				why, when = "限流", "20:20"
 			}
 			if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "quota", ResetAt: reset, Quota: &engine.QuotaReport{Source: source, Raw: "raw evidence"}}); err != nil {
 				t.Fatal(err)
 			}
 			events := waitEvents(t, s, task.ID, why)
-			if len(events) != 1 || events[0].Author != "bot:demo-dev-1" || !strings.Contains(msgText(events[0]), when) || strings.Contains(msgText(events[0]), "13:00") || !strings.Contains(msgDetail(events[0]), "raw evidence") {
+			if len(events) != 1 || events[0].Author != "bot:demo-dev-1" || !strings.Contains(msgText(events[0]), when) || strings.Contains(msgText(events[0]), "21:00") || !strings.Contains(msgDetail(events[0]), "raw evidence") {
 				t.Fatal(events)
 			}
 			if err := s.ResetQuota(sp, "Claude Code", "alice", 0); err != nil {
@@ -134,7 +134,7 @@ func TestWaitChatQueuedQuotaDoesNotPromiseLocalRetry(t *testing.T) {
 		}
 	}
 	events := waitEvents(t, s, task.ID, "额度用尽")
-	if len(events) != 1 || !strings.Contains(msgText(events[0]), "恢复可用") || strings.Contains(msgText(events[0]), "13:00") || !strings.Contains(msgDetail(events[0]), "本地规则") {
+	if len(events) != 1 || !strings.Contains(msgText(events[0]), "恢复可用") || strings.Contains(msgText(events[0]), "21:00") || !strings.Contains(msgDetail(events[0]), "本地规则") {
 		t.Fatal(events)
 	}
 }

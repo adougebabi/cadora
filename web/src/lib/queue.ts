@@ -1,4 +1,5 @@
-import type { QueueEntry, Task, TaskPriority, TaskSize, TaskState } from './types'
+import type { QueueEntry, Task, TaskPriority, TaskSize, TaskState } from './types.ts'
+import { shortWaitReason } from './wait-reason.ts'
 
 export type BoardLaneKey = 'todo' | 'design' | 'doing' | 'verify' | 'merge' | 'done' | 'canceled'
 
@@ -32,6 +33,23 @@ export function queueText(task: Task) {
   if (task.queueWait) return ['等待中', task.waiting || task.parkedReason].filter(Boolean).join(' · ')
   const position = [queueLabel(task), task.queueReason].filter(Boolean).join(' · ')
   return [position, queueReason(task)].filter(Boolean).join('，')
+}
+
+/** Concise one-sentence queue/wait reason for cards, board, and subtask rows (T-337). */
+export function cardQueueText(
+  task: Pick<Task, 'queueWait' | 'queueRank' | 'queueReason' | 'waiting' | 'parkedReason' | 'quotaTarget' | 'instanceName'>,
+) {
+  const opts = {
+    queueWait: task.queueWait,
+    quotaTarget: task.quotaTarget,
+    instanceName: task.instanceName,
+  }
+  if (task.queueWait) {
+    return shortWaitReason(task.waiting || task.parkedReason || '', opts) || '等待中'
+  }
+  const position = [task.queueRank ? `队列第 ${task.queueRank} 位` : '', task.queueReason].filter(Boolean).join(' · ')
+  const wait = task.waiting ? shortWaitReason(task.waiting, opts) : task.queueRank ? '等待槽位空出' : ''
+  return [position, wait].filter(Boolean).join('，')
 }
 
 export function isOpenTask(task: Pick<Task, 'state'>): boolean {
@@ -164,7 +182,7 @@ export function needsIntervention(task: Pick<Task, 'state'>) {
   return ['parked', 'paused', 'awaiting_approval'].includes(task.state)
 }
 
-type SubtaskStatus = Pick<Task, 'state' | 'queueWait' | 'parkedReason' | 'waiting'>
+type SubtaskStatus = Pick<Task, 'state' | 'queueWait' | 'parkedReason' | 'waiting' | 'quotaTarget' | 'instanceName'>
 
 export function isBlockedSubtask(task: SubtaskStatus) {
   return isOpenTask(task) && (needsIntervention(task) || task.queueWait === 'quota' || !!task.parkedReason)
@@ -173,10 +191,14 @@ export function isBlockedSubtask(task: SubtaskStatus) {
 export function blockedReason(task: SubtaskStatus) {
   if (task.state === 'canceled') {
     const why = task.parkedReason?.trim()
-    return why ? '已取消：' + why : ''
+    return why ? '已取消：' + shortWaitReason(why) : ''
   }
   if (task.state === 'parked' && !task.parkedReason && !task.waiting) return '已停下，未记录原因'
-  return (task.waiting || task.parkedReason || '').split('\n', 1)[0]
+  return shortWaitReason(task.waiting || task.parkedReason || '', {
+    queueWait: task.queueWait,
+    quotaTarget: task.quotaTarget,
+    instanceName: task.instanceName,
+  })
 }
 
 export function summarizeSubtasks(subtasks: readonly (SubtaskStatus & Pick<Task, 'priority' | 'size'>)[]) {
