@@ -3,6 +3,8 @@ import { create } from 'zustand'
 export type Theme = 'system' | 'light' | 'dark'
 
 interface UiState {
+  reduceAvatarMotion: boolean
+  setReduceAvatarMotion: (value: boolean) => void
   theme: Theme
   groupTab: 'chat' | 'board'
   botSheet: string | null
@@ -26,6 +28,15 @@ function readTheme(): Theme {
 
 export const useUi = create<UiState>((set) => ({
   theme: readTheme(),
+  reduceAvatarMotion: (() => {
+    try { return localStorage.getItem('reduceAvatarMotion') === 'true' }
+    catch { return false }
+  })(),
+  setReduceAvatarMotion: (value) => {
+    try { localStorage.setItem('reduceAvatarMotion', String(value)) }
+    catch { /* Keep the setting for this visit. */ }
+    set({ reduceAvatarMotion: value })
+  },
   groupTab: 'chat',
   botSheet: null,
   memberSheet: null,
