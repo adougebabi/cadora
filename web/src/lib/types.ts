@@ -682,6 +682,9 @@ export interface EventMessage extends MessageBase {
 }
 
 export interface CommitSummary {
+  verifierId?: string
+  verifierLabel?: string
+  cleanup?: { directories: number; releasedMB?: number }
   branch?: string
   sha?: string
   base?: string
@@ -735,6 +738,8 @@ export interface AcceptanceResult {
 
 export interface ResultCardMessage extends MessageBase {
   kind: 'result'
+  development?: { state: 'running'; startedAt: number; runtime: string; attempt: number }
+    | { state: 'stopped'; reason: string; canSubmit?: boolean; resolved?: boolean }
   designVersion?: number
   designRuntime?: string
   commit?: CommitSummary

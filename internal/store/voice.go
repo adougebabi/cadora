@@ -30,6 +30,7 @@ type queryer interface {
 
 // chatLine is one first-person sentence in a project group.
 type chatLine struct {
+	DevRunID string
 	Quota    map[string]any
 	Text     string   // one sentence, said by the speaker
 	Detail   string   // long content, folded under the sentence
@@ -54,6 +55,9 @@ func (l chatLine) body(q queryer, project string) map[string]any {
 	}
 	if d := strings.TrimSpace(l.Detail); d != "" {
 		body["detail"] = d
+	}
+	if l.DevRunID != "" {
+		body["devRunId"] = l.DevRunID
 	}
 	if l.TaskID != "" {
 		body["taskId"] = l.TaskID
