@@ -55,7 +55,7 @@ export const mentionCapsule =
  * (ui-design-language 一.3). Tap opens the bot's detail sheet, hover or focus shows its name and current state.
  * Long names truncate inside the capsule; the full name stays in the label and tooltip.
  */
-export function MentionChip({ bot, bubble, pill, compact, completed, onOpenChange }: { bubble?: boolean; completed?: boolean; bot: Bot; compact?: boolean; own?: boolean; pill?: boolean; onOpenChange?: (open: boolean) => void }) {
+export function MentionChip({ bot, icon, bubble, pill, compact, completed, onOpenChange }: { icon?: ReactNode; bubble?: boolean; completed?: boolean; bot: Bot; compact?: boolean; own?: boolean; pill?: boolean; onOpenChange?: (open: boolean) => void }) {
   const { t } = useTranslation()
   const openBot = useUi(s => s.openBot)
   const state = botStateText(bot, t)
@@ -77,7 +77,7 @@ export function MentionChip({ bot, bubble, pill, compact, completed, onOpenChang
           />
         }
       >
-        {bubble ? <Icon className="size-3.5 shrink-0" aria-hidden /> : <MemberAvatar bot={bot} completed={completed} size={16} />}
+        {icon ?? (bubble ? <Icon className="size-3.5 shrink-0" aria-hidden /> : <MemberAvatar bot={bot} completed={completed} size={16} />)}
         <span className="truncate">{compact ? roles[roleIndex(bot)] : bot.name}</span>
       </TooltipTrigger>
       <TooltipContent>

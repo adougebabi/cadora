@@ -41,14 +41,16 @@ function SheetContent({
   children,
   side = "right",
   showCloseButton = true,
+  overlayClassName,
   ...props
 }: SheetPrimitive.Popup.Props & {
   side?: "top" | "right" | "bottom" | "left"
   showCloseButton?: boolean
+  overlayClassName?: string
 }) {
   return (
     <SheetPortal>
-      <SheetOverlay className={side === "left" ? "bg-black/35 supports-backdrop-filter:backdrop-blur-none" : undefined} />
+      <SheetOverlay className={cn(side === "left" && "bg-black/35 supports-backdrop-filter:backdrop-blur-none", overlayClassName)} />
       <SheetPrimitive.Popup
         data-slot="sheet-content"
         data-side={side}
