@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils'
 import type { Bot, Role } from '@/lib/types'
-import { skins, palette, presets, roleIndex, roleMap, lookKey, useLooks, type Look, type AvatarMood } from './avatar-presets'
+import { skins, palette, presets, roleIndex, roleMap, useBotLook, type Look, type AvatarMood } from './avatar-presets'
 
 const back = [
   'M12 84 Q8 69 12 44 C16 -4 82 -2 88 42 Q92 65 86 83 L83 76 L80 87 Q52 80 23 87 L20 80 L18 87Z',
@@ -97,7 +97,7 @@ export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,on
       {show(3)&&<g fill={skins[skin][1]} stroke={ink}>
         <path d="M23 56C9 53 15 72 25 69M77 56C91 53 85 72 75 69"/>
         <path d={facePaths[face]}/>
-        {[28,72].map(x=><ellipse key={x} cx={x} cy="69" rx="4.8" ry="2.6" fill="#ffc7bb" stroke="none"/>)}
+        {look.blush!==2&&[28,72].map(x=><ellipse key={x} cx={x} cy="69" rx="4.8" ry="2.6" fill={look.blush===1?"#f39998":"#ffc7bb"} stroke="none"/>)}
       </g>}
       {show(4)&&[35,65].map((x,i)=>
         <g key={x} transform={`translate(${x} 60) scale(${i?-1:1} 1) scale(${[1,1.2,1.25][eye]} ${[1,.92,.82][eye]})`}
@@ -124,9 +124,9 @@ export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,on
 
 export function BotAvatar({role,mood,size=40,className,label,bot}:{role:Role|'inbox';seed?:number;shape?:string;mood?:AvatarMood;size?:number;className?:string;label?:string;bot?:Bot}){
   const base=bot?roleIndex(bot):roleMap[role]
-  const look=useLooks(s=>bot?s[lookKey(bot)]:undefined)
+  const look=useBotLook(bot)
   return <span role={label?'img':undefined} aria-label={label} aria-hidden={!label} className={cn('inline-flex shrink-0',className)}>
-    <Portrait size={size} base={base} look={look??presets[base]} mood={mood}/>
+    <Portrait size={size} small={look && size === 24 ? false : undefined} base={base} look={look??presets[base]} mood={mood}/>
   </span>
 }
 

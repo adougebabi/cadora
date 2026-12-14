@@ -20,6 +20,7 @@ export type TaskState =
 
 export type TaskKind = 'parent' | 'design' | 'dev' | 'spike' | 'knowledge' | 'investigate'
 
+export type AvatarLook = { hair: number; color: number; item: number; face: number; skin: number; eye: number; blush?: number }
 export type BotStatus = 'idle' | 'working' | 'stuck' | 'waiting' | 'offline'
 
 export type SpaceState = 'online' | 'offline' | 'disabled'
@@ -76,7 +77,7 @@ export interface Bot {
   lastSeen: number
   costToday: number
   enabled: boolean
-  avatar: { seed: number; shape: 'round' | 'squircle' | 'blob' }
+  avatar: { seed: number; shape: 'round' | 'squircle' | 'blob'; look?: AvatarLook }
   fallbackEngine?: string
   /** Deleted bots stay on record so past tasks and messages still show them; team lists leave them out. */
   deleted?: boolean

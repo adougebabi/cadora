@@ -1,112 +1,137 @@
-import { useState } from 'react'
-import { Dices, Eye, EyeOff, Palette } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { Palette, Dices, Lightbulb, Scissors, Gem } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
-import { cn } from '@/lib/utils'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { Bot } from '@/lib/types'
+import { Pill } from '@/components/common'
+import { useUpdateBot } from '@/lib/queries'
 import { Portrait } from './avatar'
-import { faces, skins, eyes, hairNames, items, moods, palette, presets, roleIndex, roles, lookKey, useLooks } from './avatar-presets'
+import { eyes, hairNames, items, moods, palette, presets, roles, roleIndex, useBotLook, type Look } from './avatar-presets'
 
-const layers = ['背景圆底','后发','脸型与肤色','眼睛状态','前刘海','配饰']
-const tabs = ['素材库','分层结构','尺寸对照']
-const option = 'flex min-h-11 flex-col items-center justify-center gap-1 rounded-xl text-xs hover:bg-muted aria-pressed:bg-primary/5 aria-pressed:ring-1 aria-pressed:ring-primary focus-visible:outline-ring'
+const colors = palette.map(([name, , hex]) => `${name} (${hex.toUpperCase()})`)
+const blushes = ['蜜桃粉腮红', '玫瑰红腮红', '无腮红']
+const features = eyes.flatMap(eye => blushes.map(blush => eye + ' + ' + blush))
+const descriptions = ['需求统筹', '功能开发', '质量验收', '界面设计', '运行维护']
+const states = Object.keys(moods) as (keyof typeof moods)[]
 
-export function AvatarBuilder({bot}:{bot:Bot}){
-  const [open,setOpen]=useState(false)
-  return <Dialog open={open} onOpenChange={setOpen}>
-    <Button className="w-full" variant="outline" size="touch" onClick={()=>setOpen(true)}><Palette/>搭配头像</Button>
-    <DialogContent className="flex max-h-[94dvh] flex-col gap-3 overflow-hidden sm:max-w-[min(1080px,94vw)]">
-      <DialogTitle>搭配头像 · {bot.name}</DialogTitle>
-      {open&&<Editor bot={bot} close={()=>setOpen(false)}/>}
-    </DialogContent>
-  </Dialog>
+function Choice({ label, options, value, change, swatches, icon }: {
+  label: string
+  options: string[]
+  value: number
+  change: (index: number) => void
+  icon?: ReactNode
+  swatches?: string[]
+}) {
+  return (
+    <div className="grid gap-1.5">
+      <span className="text-xs font-medium">{label}</span>
+      <Select value={options[value]} onValueChange={name => {
+        if (name !== null) change(options.indexOf(name))
+      }}>
+        <SelectTrigger aria-label={label} className="w-full px-3 data-[size=default]:h-11 md:data-[size=default]:h-10">
+          {icon}
+          {swatches && <span className="size-3.5 rounded-full" style={{ background: swatches[value] }} />}
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {options.map((name, i) => (
+            <SelectItem key={name} value={name} className="min-h-11">
+              {swatches && <span className="size-3.5 rounded-full" style={{ background: swatches[i] }} />}
+              {name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  )
 }
 
-function Editor({bot,close}:{bot:Bot;close:()=>void}){
-  const base=roleIndex(bot)
-  const [look,setLook]=useState(useLooks.getState()[lookKey(bot)]??presets[base])
-  const [mood,setMood]=useState<keyof typeof moods | null>(null)
-  const [hidden,setHidden]=useState<number[]>([])
-  const [tab,setTab]=useState(0)
-  const props={look,base,mood:mood ?? bot.status}
-  function change(patch:Partial<typeof look>){
-    setLook({...look,...patch})
-    setHidden([])
-  }
+export function AvatarBuilder({ bot }: { bot: Bot }) {
+  const [open, setOpen] = useState(false)
   return <>
-    <div className="grid min-h-0 grid-cols-1 grid-rows-[auto_minmax(0,1fr)] gap-3 overflow-y-auto lg:grid-rows-1 p-1 lg:grid-cols-[1fr_1.3fr_1fr] lg:gap-6">
-      <section className="min-h-0 space-y-2 overflow-y-auto bg-popover lg:order-3 lg:space-y-4">
-        <h3 className="hidden font-semibold lg:block">智能体形象搭配</h3>
-        <div className="flex items-center justify-evenly gap-3 rounded-xl border p-2 lg:flex-col lg:p-4">
-          <div className="max-lg:[&_svg]:size-24"><Portrait {...props} hidden={hidden} size={164}/></div>
-          <div className="space-y-1 text-xs lg:text-center">
-            <p className="font-medium">{hairNames[look.hair]} · {palette[look.color][0]}</p>
-            <p>{items[look.item]} · {moods[props.mood]}</p>
-            <Button size="touch" variant="outline" onClick={()=>change({hair:Math.floor(Math.random()*4),color:Math.floor(Math.random()*5),item:Math.floor(Math.random()*7),face:Math.floor(Math.random()*faces.length),skin:Math.floor(Math.random()*skins.length),eye:Math.floor(Math.random()*eyes.length)})}><Dices/>随机摇一摇</Button>
-          </div>
-        </div>
-        <div className="grid grid-cols-3 border-b lg:hidden">{tabs.map((t,i)=><button key={t} aria-pressed={i===tab} className="h-11 text-muted-foreground aria-pressed:border-b-2 aria-pressed:border-primary aria-pressed:text-foreground" onClick={()=>setTab(i)}>{t}</button>)}</div>
-        <div className={cn('space-y-2',tab!==2&&'max-lg:hidden')}>
-          <h3 className="hidden font-semibold lg:block">原尺寸对照</h3>
-          <div className="grid grid-cols-[auto_repeat(5,1fr)] items-center justify-items-center gap-y-2 text-xs text-muted-foreground">
-            <span/>{[16,20,24,32,64].map(n=><span key={n}>{n}px</span>)}
-            <span>完整</span>{[16,20,24,32,64].map(n=><Portrait key={n} {...props} size={n} small={false}/>)}
-            <span>实际</span>{[16,20,24,32,64].map(n=><Portrait key={n} {...props} size={n}/>)}
-          </div>
-          <p className="text-xs leading-5 text-muted-foreground">20px 及以下放大脸和眼睛，保留发色色块和一件配饰剪影。24px 仅隐藏配饰，32px 起显示全部六层。</p>
-          <div className="grid grid-cols-5 text-xs text-muted-foreground" aria-label="16px 角色预设">{roles.map((name,i)=>
-            <div key={name} className="flex flex-col items-center gap-1"><Portrait base={i} look={presets[i]} size={16}/>{name}</div>
-          )}</div>
-        </div>
-      </section>
-      <section className={cn('min-h-0 space-y-3 overflow-y-auto p-1 pb-4',tab!==1&&'max-lg:hidden')}>
-        <div className="flex items-center justify-between">
-          <h3 className="font-semibold">SVG 六层叠放结构</h3>
-          {hidden.length>0&&<button className="text-xs text-primary hover:underline" onClick={()=>setHidden([])}>全部显示</button>}
-        </div>
-        <div className="divide-y">{[6,5,4,3,2,1].map(n=>{
-          const off=hidden.includes(n)
-          return <button key={n} aria-pressed={!off} onClick={()=>setHidden(off?hidden.filter(x=>x!==n):[...hidden,n])} className="flex h-[70px] w-full items-center gap-3 rounded-lg px-1 hover:bg-muted">
-            <span style={{transform:'scaleY(.68) rotate(-10deg)'}} className={cn(off&&'opacity-30')}><Portrait {...props} size={88} only={n}/></span>
-            <span className="text-xs text-muted-foreground">L{n}</span>{layers[n-1]}
-            {off?<EyeOff className="ml-auto size-4 text-muted-foreground"/>:<Eye className="ml-auto size-4"/>}
-          </button>
-        })}</div>
-      </section>
-      <section className={cn('min-h-0 space-y-3 overflow-y-auto p-1 pb-4',tab!==0&&'max-lg:hidden')}>
-        <h3 className="font-semibold">角色预设</h3>
-        <div className="grid grid-cols-5 gap-1">{roles.map((name,i)=><button key={name} className={cn(option,'py-1')} aria-pressed={(Object.keys(look) as (keyof typeof look)[]).every(k=>look[k]===presets[i][k])} onClick={()=>change(presets[i])}><Portrait base={i} look={presets[i]} size={48}/>{name}</button>)}</div>
-        <h3 className="font-semibold">发型与发色</h3>
-        <div className="grid grid-cols-4 gap-1">{hairNames.map((name,hair)=><button key={name} className={option} aria-pressed={look.hair===hair} onClick={()=>change({hair})}><Portrait {...props} look={{...look,hair,item:7}} size={46} hidden={[1,4]}/>{name}</button>)}</div>
-        <div className="grid grid-cols-5 gap-1">{palette.map(([name,,fill],color)=><button key={name} aria-label={name} title={name} className={option} aria-pressed={look.color===color} onClick={()=>change({color})}><span className="size-6 rounded-full" style={{background:fill}}/></button>)}</div>
-        <h3 className="font-semibold">脸型</h3>
-        <div className="grid grid-cols-3 gap-2">{faces.map((name,face)=>
-          <button key={name} className={option} aria-pressed={look.face===face} onClick={()=>change({face})}>
-            <Portrait {...props} look={{...look,face}} only={3} size={50}/>{name}
-          </button>
-        )}</div>
-        <h3 className="font-semibold">肤色</h3>
-        <div className="grid grid-cols-5 gap-1">{skins.map(([name,fill],skin)=>
-          <button key={name} className={option} aria-pressed={look.skin===skin} onClick={()=>change({skin})}>
-            <span className="size-6 rounded-full border" style={{background:fill}}/>{name}
-          </button>
-        )}</div>
-        <h3 className="font-semibold">眼型</h3>
-        <div className="grid grid-cols-3 gap-2">{eyes.map((name,eye)=>
-          <button key={name} className={option} aria-pressed={look.eye===eye} onClick={()=>change({eye})}>
-            <span className="flex h-7 shrink-0 items-center overflow-hidden"><Portrait {...props} look={{...look,eye}} mood="idle" size={80} only={4}/></span><span className="leading-5">{name}</span>
-          </button>
-        )}</div>
-        <h3 className="font-semibold">眼镜与配饰</h3>
-        <div className="grid grid-cols-4 gap-2">{items.map((name,item)=><button key={name} aria-pressed={look.item===item} className={option} onClick={()=>change({item})}><Portrait {...props} look={{...look,item}} size={44}/>{name}</button>)}</div>
-        <h3 className="font-semibold">眼睛状态 <span className="text-xs font-normal text-muted-foreground">随运行状态变化 · 点击预览</span></h3>
-        <div className="grid grid-cols-3 gap-2">{(Object.keys(moods) as (keyof typeof moods)[]).map(key=><button key={key} aria-pressed={key===props.mood} className={option} onClick={()=>{setMood(key);setHidden(hidden.filter(n=>n!==4))}}><span className="flex h-7 shrink-0 items-center overflow-hidden"><Portrait {...props} mood={key} size={68} only={4}/></span><span className="leading-5">{moods[key]}</span></button>)}</div>
-      </section>
-    </div>
-    <div className="flex items-center justify-between gap-2 border-t pt-3">
-      <Button variant="ghost" size="touch" onClick={()=>{change(presets[base]);setMood(null)}}>恢复默认</Button>
-      <span className="text-xs text-muted-foreground">保留角色底色</span>
-      <Button size="touch" onClick={()=>{useLooks.setState({[lookKey(bot)]:look});close()}}>应用搭配</Button>
-    </div>
+    <Button className="w-full" variant="outline" size="touch" onClick={() => setOpen(true)}>
+      <Palette />搭配头像
+    </Button>
+    {open && <AvatarDialog key={bot.id} bot={bot} close={() => setOpen(false)} />}
   </>
+}
+
+export function AvatarDialog({ bot, close }: { bot: Bot; close: () => void }) {
+  const base = roleIndex(bot)
+  const saved = useBotLook(bot)
+  const update = useUpdateBot()
+  const [look, setLook] = useState<Look>(saved ?? presets[base])
+  const [mood, setMood] = useState<keyof typeof moods>(bot.status)
+  const [size, setSize] = useState(36)
+  const labels = states.map(state => state === 'working' ? '工作' : moods[state])
+  function shuffle() {
+    const pick = (list: string[]) => Math.floor(Math.random() * list.length)
+    const hair = pick(hairNames)
+    const color = pick(colors)
+    let item = pick(items)
+    if (hair === look.hair && color === look.color && item === look.item) item = (item + 1) % items.length
+    setLook({ ...look, hair, color, item })
+  }
+  function save() {
+    update.mutate({ id: bot.id, patch: { avatar: { ...bot.avatar, look } } }, { onSuccess: close })
+  }
+  return (
+    <Dialog open onOpenChange={open => { if (!open && !update.isPending) close() }}>
+      <DialogContent className="flex max-h-[96dvh] max-w-[calc(100%-1rem)] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[calc(100%-2rem)] md:max-w-[840px] [&_[data-slot=dialog-close]]:size-11">
+        <div className="flex min-h-15 items-center gap-3 border-b px-4 pr-14 md:px-7">
+          <DialogTitle className="text-base md:text-lg">智能体形象搭配</DialogTitle>
+          <Pill tone="neutral" className="bg-primary/10 text-primary">自定义形象</Pill>
+        </div>
+        <fieldset disabled={update.isPending} className="grid min-h-0 min-w-0 gap-4 overflow-y-auto p-4 md:grid-cols-[38%_1fr] md:gap-6 md:p-7">
+          <div className="flex min-w-0 flex-col justify-center gap-2 md:gap-4 md:border-r md:pr-6">
+            <div className="flex items-center justify-center gap-2">
+              <strong className="truncate text-base font-semibold">{bot.name}</strong>
+              <Pill tone="neutral" className="shrink-0 bg-primary/10 text-primary">{roles[base]} · {descriptions[base]}</Pill>
+            </div>
+            <div className="grid h-36 min-w-0 place-items-center rounded-2xl md:aspect-square md:h-auto md:w-full md:grid-cols-[minmax(0,1fr)] [&_svg]:size-36 md:[&_svg]:size-full" style={{ background: palette[base][1] }}>
+              <Portrait base={base} look={look} mood={mood} size={256} />
+            </div>
+            <Button variant="outline" size="touch" onClick={shuffle}><Dices />随机摇一摇</Button>
+            <div role="group" aria-label="头像预览尺寸" className="flex rounded-xl border bg-muted/50 p-0.5">
+              {[36, 16].map(n => (
+                <Button key={n} variant="ghost" aria-pressed={size === n} onClick={() => setSize(n)}
+                  className="h-11 flex-1 gap-1 px-1 text-xs text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-xs">
+                  {size === n && <span className="[&_svg]:size-full!" style={{ width: n, height: n }}><Portrait base={base} look={look} mood={mood} size={n} /></span>}
+                  {n === 36 ? '36px 预览' : '16px 徽标预览'}
+                </Button>
+              ))}
+            </div>
+          </div>
+          <div className="grid min-w-0 content-center gap-3 md:gap-4">
+            <Choice label="发型" icon={<Scissors />} options={hairNames} value={look.hair} change={hair => setLook({ ...look, hair })} />
+            <Choice label="发色" options={colors} swatches={palette.map(p => p[2])} value={look.color} change={color => setLook({ ...look, color })} />
+            <Choice label="面部特征（眼睛 & 腮红）" options={features}
+              value={look.eye * blushes.length + (look.blush ?? 0)}
+              change={i => setLook({ ...look, eye: Math.floor(i / blushes.length), blush: i % blushes.length })} />
+            <Choice label="配饰" icon={<Gem />} options={items} value={look.item} change={item => setLook({ ...look, item })} />
+            <div className="grid gap-1">
+              <Choice label="状态动作预览（不改变任务实际状态）" icon={<span className="size-2.5 rounded-full bg-muted-foreground" />} options={labels} value={states.indexOf(mood)} change={i => setMood(states[i])} />
+              <div className="flex flex-wrap gap-x-1 md:gap-x-2">
+                {states.map((state, i) => (
+                  <Button key={state} variant="ghost" className="h-11 rounded-full p-0 hover:bg-transparent md:h-9"
+                    aria-pressed={mood === state} onClick={() => setMood(state)}>
+                    <span className={`rounded-full border px-2 py-1 text-xs md:px-3 ${mood === state ? 'border-primary/30 bg-primary/10 text-primary' : 'hover:bg-muted'}`}>{labels[i]}</span>
+                  </Button>
+                ))}
+              </div>
+            </div>
+            <p className="flex items-start gap-1.5 text-xs leading-5 text-muted-foreground">
+              <Lightbulb className="mt-0.5 size-4 shrink-0 text-warning" />保存后，群聊、看板和任务详情中的头像将同步更新
+            </p>
+          </div>
+        </fieldset>
+        {update.isError && <p role="alert" className="px-4 pb-2 text-sm text-destructive md:px-7">头像保存失败，请重试</p>}
+        <div className="flex justify-end gap-3 border-t px-4 py-3 md:px-7 md:py-4">
+          <Button variant="outline" size="touch" className="flex-1 md:flex-none" disabled={update.isPending} onClick={close}>取消</Button>
+          <Button size="touch" className="flex-1 md:flex-none" disabled={update.isPending} onClick={save}>{update.isPending ? '保存中…' : '保存并应用'}</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
 }
