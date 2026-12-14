@@ -687,7 +687,7 @@ function BoardHeader({
               data-lane-reminder={hasReminder ? 'true' : undefined}
               aria-pressed={open}
               aria-controls={open ? `lane-${laneKey}-section` : undefined}
-              aria-label={laneKey === 'canceled' ? '显示已取消' : [
+              aria-label={[
                 t(open ? 'board.laneToggleCollapseAria' : 'board.laneToggleExpandAria', { lane: laneTitle, count }),
                 hasReminder ? t('board.laneProblem', { count: problems }) : '',
               ].filter(Boolean).join('，')}
@@ -697,7 +697,7 @@ function BoardHeader({
               className="filter-chip relative tabular-nums"
             >
               <Mark className="size-3.5 shrink-0" aria-hidden />
-              <span>{laneKey === 'canceled' ? '显示已取消' : laneTitle}</span>
+              <span>{laneTitle}</span>
               <span className="filter-count" data-testid={`lane-toggle-count-${laneKey}`}>({count})</span>
               {hasReminder && (
                 <span data-testid={`lane-reminder-${laneKey}`} className="absolute -end-0.5 -top-0.5 size-2.5 rounded-full bg-destructive ring-2 ring-toolbar" aria-hidden />
@@ -781,7 +781,7 @@ function LaneSwitcher({ tabs, counts, active, onSelect, subtasks, showCanceled, 
             <ChevronDown className="size-3.5" aria-hidden />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-40">
-            {TOGGLEABLE_LANES.filter(key => key !== 'canceled' || showCanceled).map(key => (
+            {TOGGLEABLE_LANES.filter(key => key !== 'canceled').map(key => (
               <DropdownMenuItem key={key} data-lane-tab={key} className="min-h-11" onClick={() => onSelect(key)}>
                 {tabTitles[key]}
                 {problemCount(key) > 0 && <span className="size-1.5 rounded-full bg-destructive" aria-label="有失败或阻塞的任务" />}
@@ -789,8 +789,9 @@ function LaneSwitcher({ tabs, counts, active, onSelect, subtasks, showCanceled, 
                 {active === key && <Check aria-hidden />}
               </DropdownMenuItem>
             ))}
-            <DropdownMenuCheckboxItem className="min-h-11" checked={showCanceled} onCheckedChange={onToggleCanceled} closeOnClick data-testid="toggle-canceled-lane">
-              显示已取消
+            <DropdownMenuCheckboxItem className="min-h-11" checked={showCanceled} onCheckedChange={onToggleCanceled} closeOnClick data-lane-tab="canceled" data-testid="toggle-canceled-lane">
+              {tabTitles.canceled}
+              <span className="ms-auto tabular-nums" data-testid="lane-tab-count-canceled">{counts.lanes.canceled}</span>
             </DropdownMenuCheckboxItem>
           </DropdownMenuContent>
         </DropdownMenu>
