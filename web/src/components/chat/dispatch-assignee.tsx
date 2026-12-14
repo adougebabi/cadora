@@ -8,9 +8,9 @@ export function DispatchAssignee({ bot, fallback }: { bot?: Bot; fallback: strin
   const { t } = useTranslation()
   const Icon = bot ? { design: PenTool, verify: ShieldCheck, dev: CodeXml, pm: UserRound }[bot.role] : UserRound
   const content = (
-    <span className="inline-flex min-w-0 items-center gap-1 rounded-full border bg-muted px-2 py-0.5 text-xs font-medium">
+    <span className="inline-flex min-w-0 items-center gap-1 rounded-full border bg-muted px-1.5 @md:px-2 py-0.5 text-xs font-medium">
       <Icon className="size-3.5 shrink-0" aria-hidden />
-      <span className="min-w-0 [overflow-wrap:anywhere]">{bot ? '@' + bot.name : fallback || '未指派'}</span>
+      <span className="truncate">{bot ? bot.name : fallback || '未指派'}</span>
     </span>
   )
   if (!bot) return content

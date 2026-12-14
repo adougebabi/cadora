@@ -746,7 +746,6 @@ function Assignment({ item, lookup }: Pick<MessageLinks, 'lookup'> & { item: Dis
 
 function DispatchCard({ items, taskById, lookup, onTaskClick }: MessageLinks & { items: DispatchItem[]; taskById: Map<string, Task> }) {
   const [open, setOpen] = useState(true)
-  const [selected, setSelected] = useState('')
   const [details, setDetails] = useState(false)
   const panelId = useId()
   const { t } = useTranslation()
@@ -764,17 +763,6 @@ function DispatchCard({ items, taskById, lookup, onTaskClick }: MessageLinks & {
     : undefined
   return (
     <div className="w-full max-w-[52rem]">
-      {open && rows.length > 1 && (
-        <div role="group" aria-label="筛选本批派工" className="mb-2 flex flex-wrap gap-1.5">
-          <button className="filter-chip" aria-pressed={!selected} onClick={() => setSelected('')}>全部派工</button>
-          {rows.map(({ item, label, dot }) => (
-            <button key={item.taskId} className="filter-chip" aria-pressed={selected === item.taskId}
-              title={item.title + ' · ' + label} onClick={() => setSelected(item.taskId)}>
-              {dot}{item.taskId} {label}
-            </button>
-          ))}
-        </div>
-      )}
       <ChatCard className="bg-muted/40 p-3 @sm:p-4">
         <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(v => !v)}
           className="flex min-h-11 w-full items-center gap-2 rounded-lg text-start focus-visible:ring-2 focus-visible:ring-ring @sm:gap-3">
@@ -789,17 +777,17 @@ function DispatchCard({ items, taskById, lookup, onTaskClick }: MessageLinks & {
         </button>
         <div id={panelId} hidden={!open} className="mt-3 text-[13px] [overflow-wrap:anywhere]">
           <ul className="overflow-hidden rounded-lg border">
-            {rows.filter(({ item }) => !selected || selected === item.taskId).map(({ item, label, dot }) => {
+            {rows.map(({ item, label, dot }) => {
               const to = item.reassignedTo || item.to
               return (
-                <li key={item.taskId} className="relative flex flex-wrap items-center gap-x-2 bg-card px-2.5 even:bg-muted/30 hover:bg-accent">
+                <li key={item.taskId} className="relative flex items-center gap-1 bg-card px-1.5 border-b last:border-b-0 @md:gap-2 @md:px-2.5">
                   <button type="button" onClick={() => onTaskClick?.(item.taskId)} title={label}
-                    className="flex min-h-11 w-full min-w-0 items-center gap-2 py-2 text-start text-sm after:absolute after:inset-0 @md:flex-1">
+                    className="flex min-h-11 min-w-0 flex-1 items-center gap-1.5 py-2 text-start text-[13px] after:absolute after:inset-0 @md:gap-2 @md:text-sm">
                     {dot}<span className="shrink-0 tabular-nums text-muted-foreground">{item.taskId}</span>
                     <span className="sr-only">{label}</span>
-                    <span className="min-w-0 flex-1 font-medium @md:ms-2">{item.title}</span>
+                    <span className="min-w-0 flex-1 truncate font-medium @md:ms-2">{item.title}</span>
                   </button>
-                  <div className="relative ms-4 flex min-w-0 max-w-[75%] items-center @md:ms-0 @md:max-w-[35%]">
+                  <div className="relative flex max-w-[40%] shrink-0 items-center @md:max-w-[35%]">
                     <DispatchAssignee bot={lookup(to)} fallback={to} />
                   </div>
                   <ChevronRight className="pointer-events-none ms-auto size-4 shrink-0 text-muted-foreground" aria-hidden />
@@ -819,7 +807,7 @@ function DispatchCard({ items, taskById, lookup, onTaskClick }: MessageLinks & {
               {details ? '收起派工及依赖链' : '查看全部派工及依赖链'}
               <ChevronRight className={cn('size-3.5', details && 'rotate-90')} />
             </button>
-            <span className="text-muted-foreground">预计总耗时 {total ? '~' + total + 'm' : '未知'}</span>
+            {total && <span className="text-muted-foreground">预计总耗时 ~{total}m</span>}
           </div>
           {details && rows.map(({ item, task, label }) => {
             const checklist = item.checklist?.length ? item.checklist : task?.criteria.map(c => c.text)
