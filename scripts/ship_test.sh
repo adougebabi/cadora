@@ -17,12 +17,15 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 mkdir -p "$ROOT/bin"
 cat > "$ROOT/bin/gh" <<'EOF'
 #!/bin/sh
+# PRs are numbered from 1; pr.<n> holds "<base> <head>", open.<base> the open PR into that base.
 set -eu
 S=$FAKE_STATE
 echo "gh $*" >> "$S/calls"
+arg() { k=$1; shift; while [ $# -gt 0 ]; do [ "$1" = "$k" ] && { echo "$2"; return; }; shift; done; }
 case "$1 $2" in
-  "pr list") [ -f "$S/open" ] && cat "$S/open"; exit 0 ;;
-  "pr create") n=$(( $(cat "$S/next" 2>/dev/null || echo 1) )); echo $((n + 1)) > "$S/next"; echo "$n" > "$S/open"
+  "pr list") b=$(arg --base "$@"); [ -f "$S/open.$b" ] && cat "$S/open.$b"; exit 0 ;;
+  "pr create") n=$(( $(cat "$S/next" 2>/dev/null || echo 1) )); echo $((n + 1)) > "$S/next"
+               b=$(arg --base "$@"); h=$(arg --head "$@"); echo "$b $h" > "$S/pr.$n"; echo "$n" > "$S/open.$b"
                echo "https://example.test/o/r/pull/$n" ;;
   "pr edit") ;;
   "pr merge")
@@ -30,21 +33,46 @@ case "$1 $2" in
     while [ $# -gt 0 ]; do
       case "$1" in --merge|--squash|--rebase) method=$1 ;; --subject) subject=$2; shift ;; esac; shift
     done
-    [ "$method" = --merge ] || { echo "release PR merged with '$method'" >&2; exit 1; }
+    read -r base head < "$S/pr.$n"
+    [ "$method" = --merge ] || { echo "PR merged with '$method'" >&2; exit 1; }
     w=$(mktemp -d); git clone -q "$FAKE_REMOTE" "$w"; cd "$w"
-    git checkout -q main; git merge -q --no-ff -m "$subject" origin/dev; git push -q origin main
-    git rev-parse HEAD > "$S/merged.$n"; rm -f "$S/open"
-    if [ -n "${FAKE_DEV_MOVES:-}" ]; then  # another task lands on dev right after the release merge
-      git checkout -q -B dev origin/dev; echo late > late.txt; git add late.txt; git commit -qm "T-99: late task"; git push -q origin dev
+    if [ "$base" = dev ]; then
+      # Branch protection on dev: CI must pass, and the branch must contain dev's head (strict).
+      if [ -n "${FAKE_BACK_CI_FAILS:-}" ] && [ ! -f "$S/ci-failed" ]; then touch "$S/ci-failed"; rm -rf "$w"; exit 1; fi
+      if [ -n "${FAKE_BACK_BEHIND:-}" ] && [ ! -f "$S/moved" ]; then  # a task lands on dev before CI is done
+        touch "$S/moved"; git checkout -q -B dev origin/dev; echo mid > mid.txt; git add mid.txt; git commit -qm "T-98: mid task"; git push -q origin dev
+        rm -rf "$w"; exit 1
+      fi
+      git merge-base --is-ancestor origin/dev "origin/$head" || { rm -rf "$w"; exit 1; }
+      git checkout -q -B dev origin/dev; git merge -q --no-ff -m "$subject" "origin/$head"; git push -q origin dev
+      git rev-parse HEAD > "$S/merged.$n"
+    else
+      git checkout -q main; git merge -q --no-ff -m "$subject" origin/dev; git push -q origin main
+      git rev-parse HEAD > "$S/merged.$n"
+      if [ -n "${FAKE_DEV_MOVES:-}" ]; then  # another task lands on dev right after the release merge
+        git checkout -q -B dev origin/dev; echo late > late.txt; git add late.txt; git commit -qm "T-99: late task"; git push -q origin dev
+      fi
     fi
+    rm -f "$S/open.$base"
     rm -rf "$w" ;;
-  "pr view") cat "$S/merged.$3" ;;
+  "pr view")
+    n=$3; read -r base head < "$S/pr.$n"
+    case "$*" in
+      *mergeCommit*) cat "$S/merged.$n" ;;
+      *statusCheckRollup*) [ -f "$S/ci-failed" ] && [ ! -f "$S/ci-reported" ] && { touch "$S/ci-reported"; echo "Go (format, vet, tests)"; }; true ;;
+      *mergeStateStatus*)
+        if [ -f "$S/merged.$n" ]; then echo "MERGED CLEAN"
+        else w=$(mktemp -d); git clone -q "$FAKE_REMOTE" "$w"
+          if git -C "$w" merge-base --is-ancestor origin/dev "origin/$head"; then echo "OPEN BLOCKED"; else echo "OPEN BEHIND"; fi
+          rm -rf "$w"
+        fi ;;
+    esac ;;
   "release create") ;;
   *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
 EOF
 chmod +x "$ROOT/bin/gh"
-export SHIP_GH="$ROOT/bin/gh"
+export SHIP_GH="$ROOT/bin/gh" SHIP_POLL=0 SHIP_WAIT=5
 
 # Remote with main, and dev ahead of it by two squashed task commits.
 setup() {
@@ -73,6 +101,9 @@ check_release() {  # $1 version, $2 released dev head
     || fail "docs/releases.md on dev lacks the $1 record"
   grep -q -- "--squash" "$FAKE_STATE/calls" && fail "squash was used"
   grep -q "gh pr create --base main --head dev" "$FAKE_STATE/calls" || fail "no dev → main PR was opened"
+  grep -q "gh pr create --base dev --head release/$1-back" "$FAKE_STATE/calls" || fail "the back-merge did not go through a PR"
+  r ls-remote --heads origin "release/$1-back" | grep -q . && fail "release/$1-back was not deleted"
+  true
 }
 
 echo "== first release: merge commit, tag, record, main inside dev"
@@ -80,7 +111,7 @@ setup; dev=$(r rev-parse origin/dev)
 ship v0.1.0
 check_release v0.1.0 "$dev"
 # dev's first-parent line still reads one commit per task, then the back-merge and the record.
-[ "$(r log --first-parent --format=%s origin/dev | head -4 | tr '\n' '|')" = "release: record v0.1.0|Merge main v0.1.0 back into dev|T-2: two|T-1: one|" ] \
+[ "$(r log --first-parent --format=%s origin/dev | head -3 | tr '\n' '|')" = "release: merge main v0.1.0 back into dev (#2)|T-2: two|T-1: one|" ] \
   || fail "dev first-parent history: $(r log --first-parent --format=%s origin/dev | tr '\n' '|')"
 
 echo "== second release after more work; same version is refused"
@@ -97,6 +128,23 @@ setup; dev=$(r rev-parse origin/dev)
 FAKE_DEV_MOVES=1 ship v1.0.0
 check_release v1.0.0 "$dev"
 r show origin/dev:late.txt >/dev/null || fail "the late task commit was lost from dev"
+
+echo "== dev moves while the back-merge PR waits for CI: the branch is rebuilt, nothing lost"
+setup; dev=$(r rev-parse origin/dev)
+FAKE_BACK_BEHIND=1 ship v1.1.0
+check_release v1.1.0 "$dev"
+r show origin/dev:mid.txt >/dev/null || fail "the task that landed during the back-merge was lost"
+
+echo "== CI fails on the back-merge PR: stop with the tag pushed, a re-run finishes it"
+setup; dev=$(r rev-parse origin/dev)
+if FAKE_BACK_CI_FAILS=1 ship v1.2.0 2>"$ROOT/err"; then fail "a failed back-merge CI was not reported"; fi
+grep -q "CI failed on #2" "$ROOT/err" || fail "CI failure not reported: $(cat "$ROOT/err")"
+r ls-remote --tags origin | grep -q "v1.2.0" || fail "the tag should stay pushed"
+FAKE_BACK_CI_FAILS=1 ship v1.2.0 2>"$ROOT/err" || fail "re-run did not finish the back-merge: $(cat "$ROOT/err")"
+grep -q "continuing with the back-merge" "$ROOT/err" || fail "re-run did not resume"
+check_release v1.2.0 "$dev"
+[ "$(grep -c "gh pr create --base main" "$FAKE_STATE/calls")" -eq 1 ] || fail "the re-run opened another release PR"
+if ship v1.2.0 2>/dev/null; then fail "a fully released version was accepted again"; fi
 
 echo "== main has a hotfix not merged back: refuse before opening a PR"
 setup

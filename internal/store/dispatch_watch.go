@@ -375,7 +375,7 @@ func (s *Store) diagnoseTx(tx *sql.Tx, projectID string, now int64) (*DispatchDi
 			d.Command = cp.logs()
 		}
 		d.Evidence = append(d.Evidence, fmt.Sprintf("%s 从 %s 起连续 %d 次返回 %d（最近一次 %s，来自空间 %s）：%s",
-			NextEndpoint, time.UnixMilli(fail.First).Format("01-02 15:04:05"), fail.Count, fail.Status, ago(now, fail.Last), fail.Space, fail.Error))
+			NextEndpoint, atBeijing(fail.First, "01-02 15:04:05"), fail.Count, fail.Status, ago(now, fail.Last), fail.Space, fail.Error))
 		return d, nil
 	}
 
@@ -434,7 +434,7 @@ func (s *Store) diagnoseTx(tx *sql.Tx, projectID string, now int64) (*DispatchDi
 				d.OldestWait = q.created
 			}
 		}
-		d.Evidence = append(d.Evidence, fmt.Sprintf("等得最久的从 %s 排到现在没派出去，超过 %d 分钟", time.UnixMilli(d.OldestWait).Format("01-02 15:04"), int(DispatchStallAfter.Minutes())))
+		d.Evidence = append(d.Evidence, fmt.Sprintf("等得最久的从 %s 排到现在没派出去，超过 %d 分钟", atBeijing(d.OldestWait, "01-02 15:04"), int(DispatchStallAfter.Minutes())))
 		return d
 	}
 	// Slots held by runs the space is not running: PM can release them itself.
@@ -513,7 +513,7 @@ func ago(now, at int64) string {
 	case d < time.Hour:
 		return fmt.Sprintf("%d 分钟前", int(d.Minutes()))
 	}
-	return time.UnixMilli(at).Format("01-02 15:04")
+	return atBeijing(at, "01-02 15:04")
 }
 
 // ghostRuns: runs holding a slot of the space that its last report (fresh) does not list, and that started

@@ -14,6 +14,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenu
 import { EmptyState, ListSkeleton, PageHeader, Pill, QueryView, Section, TimeAgo } from '@/components/common'
 import { cardRowClass, ChatCard, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle } from '@/components/chat/card'
 import { useAllBots, useDecide, useInbox, useMessages, useProjects, useResolveInbox, useReviewProposal, useSpaces, useTaskAction } from '@/lib/queries'
+import { replaceUtcWithBeijing } from '@/lib/wait-reason'
 import type { Bot, InboxItem, InboxKind } from '@/lib/types'
 import type { Tone } from '@/lib/status'
 
@@ -323,7 +324,7 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
         <ChatCardTitle className="font-semibold">
           {item.taskId && item.projectId && <TaskChip id={item.taskId} onClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: {pid:item.projectId!,tid} })} />}
           {item.taskId && item.title.startsWith(item.taskId + ' ') ? item.title.slice(item.taskId.length + 1) : item.title}</ChatCardTitle>
-        {item.detail && <div className="text-sm text-muted-foreground"><Markdown text={item.detail} /></div>}
+        {item.detail && <div className="text-sm text-muted-foreground"><Markdown text={replaceUtcWithBeijing(item.detail)} /></div>}
       </ChatCardText>
       {(actions.length > 0 || item.affectedTasks?.length || item.quotaTarget) && (
         <ChatCardInset className="px-3 pb-3">

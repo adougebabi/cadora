@@ -30,7 +30,7 @@ func TestDiagnoseHealthy(t *testing.T) {
 	if d.Verdict != "healthy" || d.Cause != "" {
 		t.Fatalf("verdict: %+v", d)
 	}
-	if !strings.Contains(d.Scheduler.LastAdvance, "12-10 12:00:00") {
+	if !strings.Contains(d.Scheduler.LastAdvance, "12-10 20:00:00") {
 		t.Fatalf("last advance: %q", d.Scheduler.LastAdvance)
 	}
 	if d.Spaces == nil || d.Spaces.Online != 1 || d.Spaces.SlotsUsed != 1 || d.Spaces.Slots != 1 || d.Spaces.Runners != 1 {
@@ -65,7 +65,7 @@ func TestDiagnoseReadyButNothingStarts(t *testing.T) {
 		t.Fatalf("11 minutes: %+v", d)
 	}
 	is := d.Issues[0]
-	if !strings.Contains(is.Endpoint, "/space/v1/next") || !strings.Contains(is.Error, task.ID) || !strings.Contains(is.FirstSeen, "12-10 12:10") {
+	if !strings.Contains(is.Endpoint, "/space/v1/next") || !strings.Contains(is.Error, task.ID) || !strings.Contains(is.FirstSeen, "12-10 20:10") {
 		t.Fatalf("issue: %+v", is)
 	}
 	if !strings.Contains(d.Headline, "调度没拉起") {
@@ -95,10 +95,10 @@ func TestDiagnoseNextFailing(t *testing.T) {
 		t.Fatalf("verdict: %+v", d)
 	}
 	is := d.Issues[0]
-	if is.Endpoint != store.NextEndpoint || !strings.Contains(is.Error, "no such column") || !strings.Contains(is.FirstSeen, "12-10 12:00:00") || is.Count != 3 {
+	if is.Endpoint != store.NextEndpoint || !strings.Contains(is.Error, "no such column") || !strings.Contains(is.FirstSeen, "12-10 20:00:00") || is.Count != 3 {
 		t.Fatalf("issue: %+v", is)
 	}
-	for _, part := range []string{"/space/v1/next", "no such column", "12-10 12:00:00"} {
+	for _, part := range []string{"/space/v1/next", "no such column", "12-10 20:00:00"} {
 		if !strings.Contains(d.Headline, part) {
 			t.Fatalf("headline misses %q: %s", part, d.Headline)
 		}
@@ -155,7 +155,7 @@ func TestEngineQuotasBasis(t *testing.T) {
 	}
 	got := qs[0]
 	if !got.Limited || got.Released || got.Basis == nil || got.Basis.Run != run.RunID || got.Basis.Task != task.ID ||
-		!strings.Contains(got.Basis.Error, "usage limit") || !strings.Contains(got.Basis.RecordedAt, "12-10 12:00") || !strings.Contains(got.ReleasedHow, "未解除") {
+		!strings.Contains(got.Basis.Error, "usage limit") || !strings.Contains(got.Basis.RecordedAt, "12-10 20:00") || !strings.Contains(got.ReleasedHow, "未解除") {
 		t.Fatalf("limited: %+v %+v", got, got.Basis)
 	}
 	if err := s.ResetQuota(sp, got.Engine, "me", 0); err != nil {
