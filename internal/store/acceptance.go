@@ -149,13 +149,56 @@ func saveAcceptance(tx *sql.Tx, taskID string, a *model.AcceptanceResult) error 
 	return nil
 }
 
-// startAcceptance opens a running record when a verify run starts.
-func startAcceptance(tx *sql.Tx, now int64, taskID, runID string) error {
-	return saveAcceptance(tx, taskID, &model.AcceptanceResult{RunID: runID, State: "running", StartedAt: now})
+// startAcceptance opens a running record and posts the group's live verification progress row (T-330).
+func startAcceptance(tx *sql.Tx, now int64, projectID, taskID, runID, botID, spaceName string, attempt int) error {
+	author := botAuthor(botID)
+	var speaker string
+	err := tx.QueryRow(`SELECT m.author FROM task_waits w JOIN messages m ON m.id=w.message_id
+		WHERE w.task_id=? LIMIT 1`, taskID).Scan(&speaker)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if err == nil {
+		if _, err := tx.Exec("DELETE FROM task_waits WHERE task_id=?", taskID); err != nil {
+			return err
+		}
+		if speaker != author {
+			if err := say(tx, now, projectID, speaker, chatLine{TaskID: taskID, Text: taskID + " 已继续运行，我会跟进进度"}); err != nil {
+				return err
+			}
+		}
+	}
+	if err := stopAcceptanceProgress(tx, now, taskID, ""); err != nil {
+		return err
+	}
+	summary := "准备验收"
+	if attempt > 1 {
+		summary = fmt.Sprintf("准备验收（第 %d 次尝试）", attempt)
+	}
+	a := &model.AcceptanceResult{
+		RunID:     runID,
+		SpaceName: spaceName,
+		State:     "running",
+		Summary:   summary,
+		StartedAt: now,
+	}
+	card := *a
+	body := map[string]any{
+		"taskId":           taskID,
+		"phase":            "progress",
+		"headline":         fmt.Sprintf("正在验收 %s", taskID),
+		"acceptanceResult": card,
+	}
+	msg, err := insertMessage(tx, now, "group:"+projectID, author, "result", body)
+	if err != nil {
+		return err
+	}
+	a.MessageID = msg.ID
+	return saveAcceptance(tx, taskID, a)
 }
 
-// acceptanceProgress records which check a verify run is on.
-func acceptanceProgress(tx *sql.Tx, runID string, current, total int) error {
+// acceptanceProgress records which check a verify run is on, and its description when provided.
+func acceptanceProgress(tx *sql.Tx, runID string, current, total int, text string) error {
 	var taskID, kind string
 	if err := tx.QueryRow("SELECT task_id, kind FROM runs WHERE id=?", runID).Scan(&taskID, &kind); err != nil || kind != "verify" {
 		return nil
@@ -165,12 +208,81 @@ func acceptanceProgress(tx *sql.Tx, runID string, current, total int) error {
 		return nil
 	}
 	a.Current, a.Total = min(current, total), total
+	if s := strings.TrimSpace(text); s != "" {
+		a.Summary = truncate(s, 80)
+	}
+	return saveAcceptance(tx, taskID, a)
+}
+
+// acceptanceActivity updates the running verification progress row's current step description.
+func acceptanceActivity(tx *sql.Tx, runID, text string) error {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil
+	}
+	var taskID, kind string
+	if err := tx.QueryRow("SELECT task_id, kind FROM runs WHERE id=?", runID).Scan(&taskID, &kind); err != nil || kind != "verify" {
+		return nil
+	}
+	a := loadAcceptance(tx, taskID)
+	if a == nil || a.RunID != runID || a.State != "running" {
+		return nil
+	}
+	a.Summary = truncate(text, 80)
+	return saveAcceptance(tx, taskID, a)
+}
+
+// replaceAcceptanceCard replaces the in-progress verification message in place with the final result card,
+// or inserts a new card when there was no progress row (e.g. a run started before T-330).
+func replaceAcceptanceCard(tx *sql.Tx, now int64, group, author, msgID string, body map[string]any) (model.Message, error) {
+	if msgID != "" {
+		var conv string
+		var at int64
+		err := tx.QueryRow("SELECT conversation_id, at FROM messages WHERE id=? AND kind='result'", msgID).Scan(&conv, &at)
+		if err == nil && conv == group {
+			if author == "system" && strings.HasPrefix(conv, "group:") {
+				author = "pm"
+			}
+			formatPMBody(author, "result", body)
+			m := model.Message{ID: msgID, ConversationID: conv, Author: author, Kind: "result", At: at, Body: body}
+			voice(newSpeakers(tx), &m)
+			if _, err := tx.Exec("UPDATE messages SET author=?, body=? WHERE id=?", author, encodeJSON(m.Body), msgID); err != nil {
+				return model.Message{}, err
+			}
+			return m, nil
+		}
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return model.Message{}, err
+		}
+	}
+	return insertMessage(tx, now, group, author, "result", body)
+}
+
+// stopAcceptanceProgress removes an unfinished verification progress row from the group chat when the
+// run is canceled, lost, skipped or superseded without producing a verification result card.
+func stopAcceptanceProgress(tx *sql.Tx, now int64, taskID, runID string) error {
+	a := loadAcceptance(tx, taskID)
+	if a == nil || a.State != "running" || (runID != "" && a.RunID != runID) {
+		return nil
+	}
+	msgID := a.MessageID
+	a.State = "stopped"
+	a.EndedAt = now
+	a.MessageID = ""
+	if a.StartedAt > 0 && now >= a.StartedAt {
+		a.ElapsedSec = (now - a.StartedAt) / 1000
+	}
+	if msgID != "" {
+		if _, err := tx.Exec("DELETE FROM messages WHERE id=? AND kind='result' AND json_extract(body,'$.phase')='progress'", msgID); err != nil {
+			return err
+		}
+	}
 	return saveAcceptance(tx, taskID, a)
 }
 
 // endAcceptance closes a running record of runID with a failure that has no check items (setup broke,
-// no branch to verify).
-func endAcceptance(tx *sql.Tx, now int64, taskID, runID, summary string) error {
+// no branch to verify) and replaces any in-progress verification row with the failure card.
+func endAcceptance(tx *sql.Tx, now int64, projectID, taskID, runID, botID, summary string) error {
 	a := loadAcceptance(tx, taskID)
 	if a == nil || a.RunID != runID {
 		a = &model.AcceptanceResult{RunID: runID}
@@ -178,6 +290,20 @@ func endAcceptance(tx *sql.Tx, now int64, taskID, runID, summary string) error {
 	a.State, a.Summary, a.EndedAt = "failed", summary, now
 	if a.StartedAt > 0 && now >= a.StartedAt {
 		a.ElapsedSec = (now - a.StartedAt) / 1000
+	}
+	if a.MessageID != "" {
+		card := *a
+		card.MessageID = ""
+		body := map[string]any{
+			"taskId":           taskID,
+			"phase":            "result",
+			"outcome":          "fail",
+			"headline":         firstNonEmpty(summary, "验收未能执行"),
+			"acceptanceResult": card,
+		}
+		if _, err := replaceAcceptanceCard(tx, now, "group:"+projectID, botAuthor(botID), a.MessageID, body); err != nil {
+			return err
+		}
 	}
 	return saveAcceptance(tx, taskID, a)
 }

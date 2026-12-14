@@ -334,8 +334,28 @@ func checkMetric(id, tail string) string {
 	return ""
 }
 
+func checkProgressLabel(c model.Check) string {
+	if len(c.Criteria) > 0 {
+		prefix := strings.Join(c.Criteria, "、")
+		if c.ID != "" {
+			return fmt.Sprintf("检查 %s（%s）", prefix, c.ID)
+		}
+		return "检查 " + prefix
+	}
+	if c.ID != "" {
+		return "检查 " + c.ID
+	}
+	if c.HTTP != nil && c.HTTP.URL != "" {
+		return "请求 " + c.HTTP.URL
+	}
+	if strings.TrimSpace(c.Run) != "" {
+		return "运行 " + shortCmd(c.Run)
+	}
+	return "运行验收检查"
+}
+
 func (e *verifyEnv) check(ctx context.Context, c model.Check, rep *reporter) flow.CheckResult {
-	rep.activity("检查 " + c.ID)
+	rep.activity(checkProgressLabel(c))
 	res := flow.CheckResult{ID: c.ID, Status: "pass", Criteria: c.Criteria}
 	timeout := time.Duration(c.Timeout) * time.Second
 	if timeout <= 0 {
@@ -636,7 +656,7 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 	} else {
 		all := append(append([]model.Check{}, recipe.Checks...), spec.Checks...)
 		for i, c := range all {
-			rep.add(store.RunEvent{Kind: "progress", Current: i + 1, Total: len(all)})
+			rep.add(store.RunEvent{Kind: "progress", Current: i + 1, Total: len(all), Text: checkProgressLabel(c)})
 			results = append(results, env.check(ctx, c, rep))
 		}
 	}
