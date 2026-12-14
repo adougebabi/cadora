@@ -17,7 +17,7 @@ import { hasValue, runTimeline, taskDependencies } from '@/lib/task-detail'
 import { formatCost } from '@/lib/utils'
 import { CodeDesignCard, isCodeDesign } from '@/components/design/card'
 import { TaskPrototype } from '@/components/task/prototype'
-import { apiReady } from '@/lib/types'
+import { apiReady, engineDisplayName } from '@/lib/types'
 import { useEngines, useBots, useProject, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useTaskAction, useTasks, useVerification } from '@/lib/queries'
 import { parentSummary, queueLabel, queueReason, isBlockedSubtask, blockedReason, subtasksByParent } from '@/lib/queue'
 import { api } from '@/lib/backend'
@@ -488,6 +488,8 @@ function RunRow({ run: r, spaceName, latest }: { run: Run; spaceName?: string; l
   const live = r.state === 'running' || r.state === 'queued'
   const log = useRunLog(open && showLog ? r.id : null, live)
   const cancel = useCancelRun()
+  const engines = useEngines()
+  const engine = hasValue(r.engine) ? engineDisplayName(r.engine, engines.data) : ''
   return (
     <li className="relative after:pointer-events-none after:absolute after:top-7 after:-bottom-2 after:left-[9px] after:w-px after:bg-border last:after:hidden">
       <button onClick={() => setExpanded(!open)} aria-expanded={open} className="flex min-h-11 w-full items-start gap-2 rounded-md px-1 py-2 text-left hover:bg-accent focus-visible:ring-2 active:bg-accent pointer-fine:min-h-9">
@@ -496,7 +498,7 @@ function RunRow({ run: r, spaceName, latest }: { run: Run; spaceName?: string; l
           <strong className="text-sm font-semibold text-foreground">{r.kind === 'dev' ? '执行' : t(`runKind.${r.kind}`)}</strong>
           {!!r.startedAt && <TimeAgo at={r.startedAt} />}
           {r.state !== 'succeeded' && <Pill tone={runTone[r.state]}>{r.state === 'running' ? '进行中' : t(`run.${r.state}`)}</Pill>}
-          {hasValue(r.engine) && <span className="min-w-0 [overflow-wrap:anywhere]">{r.engine}{hasValue(spaceName) && ` @ ${spaceName}`}</span>}
+          {engine && <span className="min-w-0 [overflow-wrap:anywhere]">{engine}{hasValue(spaceName) && ` @ ${spaceName}`}</span>}
           {r.usage?.known && <RunUsageText usage={r.usage} />}
         </span>
         <ChevronDown className={open ? 'size-4 rotate-180 text-muted-foreground transition-transform' : 'size-4 text-muted-foreground transition-transform'} />

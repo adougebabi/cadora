@@ -13,7 +13,7 @@ export function ResetButton({ spaceId, name, localPause, instanceId }: { instanc
   const submit = async () => {
     try {
       await action.mutateAsync({ id: spaceId, engine: instanceId ?? name })
-      toast.success('已提交解除和重试请求')
+      toast.success(localPause ? '已解除本地暂停，任务会重新排队' : '已取消额度限制')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '未能解除限制')
     }

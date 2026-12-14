@@ -23,10 +23,12 @@ try {
     assert(await note.evaluate(el => el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= innerWidth))
     await page.screenshot({ path: `${out}/quota-${width}.png`, fullPage: true })
     await note.getByRole('button', { name: '解除额度限制' }).click()
+    await page.getByText('已取消额度限制').waitFor()
     await note.waitFor({ state: 'hidden' })
     await page.getByText(/引擎日志/).first().click()
     await page.getByText(/API 引擎 · demo 于.*解除额度限制/).waitFor()
-    assert.equal(await page.getByText(/取消这次解除|已取消额度限制/).count(), 0)
+    // One-time lift (T-304): nothing to revoke afterwards; only the toast says 已取消额度限制.
+    assert.equal(await page.getByText('取消这次解除').count(), 0)
     await page.clock.fastForward(6000)
     await page.screenshot({ path: `${out}/reset-${width}.png`, fullPage: true })
     await page.goto(base + '/?quota=retry#/spaces')
@@ -34,7 +36,7 @@ try {
     await note.getByText(/重试仍受限/).waitFor()
     await note.getByRole('button', { name: '解除额度限制' }).click()
     await note.waitFor({ state: 'hidden' })
-    await page.getByText(/引擎日志（2）/).click()
+    await page.getByText(/引擎日志/).first().click()
     assert.equal(await page.getByText(/API 引擎 · demo 于.*解除额度限制/).count(), 2)
     await page.close()
   }
