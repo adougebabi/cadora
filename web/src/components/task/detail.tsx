@@ -102,7 +102,7 @@ export function TaskAside({ task, bot, merged, repo, environment }: {
   const agent = hasValue(bot?.name) ? bot : undefined
   const metadata = agent ? [
     hasValue(agent.role) ? t(`role.${agent.role}`) : null,
-    task.engineKey === 'api' ? 'API 引擎' : agent.engine,
+    task.engineKey === 'api' ? task.instanceName ?? '未知实例' : agent.engine,
     task.botPinned == null ? null : task.botPinned ? '指定 bot' : '自动分配',
   ].filter(hasValue).join(' · ') : ''
   const skills = bot?.skills?.filter(hasValue)

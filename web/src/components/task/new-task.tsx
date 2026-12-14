@@ -1,4 +1,5 @@
 import { useDraft } from '@/store/ui'
+import { InstanceOptions } from '@/components/api-engines'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -18,6 +19,7 @@ export function NewTaskButton({ projectId, bots }: { projectId: string; bots: Bo
   const [title, setTitle] = useDraft(`new-task:${projectId}:title`)
   const [brief, setBrief] = useDraft(`new-task:${projectId}:brief`)
   const [bot, setBot] = useState<string>('')
+  const [instanceId, setInstance] = useState('')
   const create = useCreateTask(projectId)
   // '' (the default) hands the task to the bot pool.
   const chosen = bot
@@ -34,13 +36,14 @@ export function NewTaskButton({ projectId, bots }: { projectId: string; bots: Bo
             onSubmit={(e) => {
               e.preventDefault()
               create.mutate(
-                { title, brief, bot: chosen },
+                { title, brief, bot: chosen, instanceId },
                 {
                   onSuccess: () => {
                     toast.success(t('group.created'))
                     setOpen(false)
                     setTitle('')
                     setBrief('')
+                    setInstance('')
                   },
                   onError: (err) => toast.error(err.message),
                 },
@@ -90,6 +93,7 @@ export function NewTaskButton({ projectId, bots }: { projectId: string; bots: Bo
                   </div>
                   {chosen === '' && <p className="text-xs text-muted-foreground">{t('group.taskBotAuto')}：{t('group.taskBotAutoHint')}</p>}
                 </fieldset>
+                <InstanceOptions value={instanceId} select={id => setInstance(id === instanceId ? '' : id)} />
                 <Button type="submit" size="touch" className="w-full" disabled={!title.trim() || create.isPending}>
                   {t('group.create')}
                 </Button>

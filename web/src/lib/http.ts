@@ -1,5 +1,5 @@
 // Client for the control plane API (/api/v1). Same surface as the mock in src/mock/api.ts.
-import type { Bot, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineApi, EngineApiInput, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderInput, ProviderSettings, ProviderTest, QueueEntry, Role, Run, Space, Spend, StepSkip, Task, TextMessage, Verification, KnowledgeView, Memory, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey } from './types'
+import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, Bot, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineApi, EngineApiInput, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderInput, ProviderSettings, ProviderTest, QueueEntry, Role, Run, Space, Spend, StepSkip, Task, TextMessage, Verification, KnowledgeView, Memory, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey } from './types'
 import { clearSidebarCache } from './sidebar-cache'
 import { backoffDelay, dedupe, markInFlightStale } from './request'
 import { subscribeShared } from './events'
@@ -122,6 +122,12 @@ export const httpApi = {
   saveEngine: (v: CustomEngine) => call<CustomEngine>('PUT', `/engines/${enc(v.key)}`, v),
   deleteEngine: (key: string) => call('DELETE', `/engines/${enc(key)}`),
   saveEngineApi: (key: string, v: EngineApiInput) => call<EngineApi>('PUT', `/engines/${enc(key)}/api`, v),
+  apiEngines: () => call<ApiInstance[]>('GET', '/api-engines'),
+  createApiEngine: (v: ApiInstanceInput) => call<ApiInstance>('POST', '/api-engines', v),
+  updateApiEngine: (id: number, v: ApiInstanceInput) => call<ApiInstance>('PATCH', `/api-engines/${id}`, v),
+  setApiEngineEnabled: (id: number, enabled: boolean) => call<ApiInstance>('POST', `/api-engines/${id}/enabled`, { enabled }),
+  deleteApiEngine: (id: number) => call<void>('DELETE', `/api-engines/${id}`),
+  testApiEngine: (id: number) => call<ApiInstanceTest>('POST', `/api-engines/${id}/test`),
 
   deleteSpace: (id: string) => call('DELETE', `/spaces/${enc(id)}`),
   resetQuota: (id: string, engine: string) => call<void>('POST', `/spaces/${enc(id)}/quota-reset`, { engine }),

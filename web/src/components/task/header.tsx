@@ -1,3 +1,4 @@
+import { InstanceOptions } from '@/components/api-engines'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from '@tanstack/react-router'
@@ -105,7 +106,7 @@ export function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; la
         </DialogContent>
       </Dialog>
       <Dialog open={dialog === 'assign'} onOpenChange={open => !open && setDialog(null)}>
-        <DialogContent className="min-w-0">
+        <DialogContent className="max-h-[90dvh] min-w-0 overflow-y-auto">
           <DialogTitle>{task.id} · 重新指派</DialogTitle>
           <Assignee task={task} pid={pid} onAssigned={() => setDialog(null)} />
         </DialogContent>
@@ -128,7 +129,7 @@ function Assignee({ task, pid, onAssigned }: { task: Task; pid: string; onAssign
       <label htmlFor={`assignee-${task.id}`} className="text-[13px] text-muted-foreground">{t('task.assignee')}</label>
       <select
         id={`assignee-${task.id}`}
-        value={value}
+        value={task.instanceId ? 'instance' : value}
         disabled={reassign.isPending}
         onChange={(e) => {
           const botId = e.target.value
@@ -145,11 +146,19 @@ function Assignee({ task, pid, onAssigned }: { task: Task; pid: string; onAssign
         }}
         className="h-11 min-w-0 flex-1 rounded-lg border bg-card px-3 text-[15px] outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:max-w-xs"
       >
+        {task.instanceId && <option value="instance" disabled>{current?.name ?? t('task.assigneeAuto')} · {task.instanceName}</option>}
         <option value="auto">{task.botPinned === false && current ? t('task.assigneeAutoNow', { name: current.name }) : t('task.assigneeAuto')}</option>
         {team.map((b) => (
           <option key={b.id} value={b.id}>{b.name} · {b.engine}</option>
         ))}
       </select>
+      <InstanceOptions value={task.instanceId ?? ''} select={instanceId => {
+        if (reassign.isPending) return
+        reassign.mutate({ taskId: task.id, botId: value, instanceId }, {
+          onSuccess: () => { onAssigned(); toast.success('已更换 API 引擎') },
+          onError: err => toast.error(err.message),
+        })
+      }} />
     </div>
   )
 }
@@ -177,7 +186,6 @@ export function TaskHeading({ task, parent, summary, botName, attempt }: {
       <div className="flex items-center gap-1 whitespace-nowrap @2xl:gap-2 [&_[data-pill]]:h-6 [&_[data-pill]]:px-1.5 @2xl:[&_[data-pill]]:px-2 [&_[data-tag]]:border [&_[data-tag][data-pill=neutral]]:bg-transparent [&>[aria-label]]:flex-nowrap">
         {summary ? <ParentStatus summary={summary} /> : <TaskStateBadge state={task.state} />}
         <TaskLevels task={task} />
-        {task.engineKey === 'api' && <span className="hidden h-6 items-center rounded-full border min-[769px]:inline-flex px-1.5 text-xs @2xl:px-2">API 引擎</span>}
         <span className="inline-flex h-6 min-w-0 items-center gap-1 rounded-full border px-1.5 text-xs @2xl:px-2">
           <Bot className="size-3.5 shrink-0 text-primary" /><span className="truncate" title={botName}>{hasValue(botName) ? botName : '未指派'}</span>
         </span>
