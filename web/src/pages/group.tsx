@@ -1,5 +1,5 @@
 import { useIsDesktop } from '@/lib/use-desktop'
-import { GroupBar, useScrollCollapse } from '@/components/layout/group-bar'
+import { GroupBar } from '@/components/layout/group-bar'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -16,7 +16,7 @@ import { TaskQueue, TaskBoard, TaskBoardError, TaskBoardSkeleton } from '@/compo
 import { NewTaskButton } from '@/components/task/new-task'
 import { Composer, MessageList } from '@/components/chat'
 import { ChatDropZone } from '@/components/chat/images'
-import { useBots, useTeam, useMarkRead, useMessages, useProject, useTasks } from '@/lib/queries'
+import { useBots, useTeam, useKnowledge, useMarkRead, useMessages, useProject, useTasks } from '@/lib/queries'
 import { groupDispatches, messageTasks } from '@/components/chat/group-message'
 import KnowledgePanel from './knowledge'
 import { rememberGroupView, useUi, type GroupView } from '@/store/ui'
@@ -35,6 +35,7 @@ export function KnowledgePage() {
 function GroupView({ pid, tab, label }: { pid: string; tab: 'chat' | 'board' | 'queue' | 'knowledge'; label?: string }) {
   const { t } = useTranslation()
   const project = useProject(pid)
+  const knowledge = useKnowledge(pid)
   const bots = useTeam(pid)
   const onRecord = useBots(pid)
   const tasks = useTasks(pid)
@@ -72,7 +73,6 @@ function GroupView({ pid, tab, label }: { pid: string; tab: 'chat' | 'board' | '
   }
   const view: GroupView = tab === 'queue' ? 'board' : tab
   useEffect(() => rememberGroupView(pid, view), [pid, view])
-  const { collapsed, handlers } = useScrollCollapse(`${pid}:${view}`)
   const team = bots.data ?? []
   const desktop = useIsDesktop('(min-width: 769px)')
   const [toolbar, setToolbar] = useState<'search' | 'filter'>()
@@ -106,8 +106,8 @@ function GroupView({ pid, tab, label }: { pid: string; tab: 'chat' | 'board' | '
   </>
   return (
     <div className="flex h-full min-w-0 flex-col bg-sidebar lg:pt-3.5 lg:pe-3.5">
-      <section {...handlers} className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background lg:rounded-t-xl lg:border lg:border-b-0">
-        <GroupBar menu={menu} online={bots.data?.filter(b => b.status !== 'offline').length} name={name} view={view} onChange={setTab} boardCount={tasks.data ? items.length : undefined} collapsed={collapsed}
+      <section className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background lg:rounded-t-xl lg:border lg:border-b-0">
+        <GroupBar menu={menu} online={bots.data?.filter(b => b.status !== 'offline').length} name={name} view={view} onChange={setTab} boardCount={tasks.data ? items.length : undefined} knowledgeCount={knowledge.data?.docs.length}
           actions={<>
             {!desktop && tab === 'chat' && <>
               <Button variant="ghost" size="icon-touch" className="relative" aria-label="看板" onClick={() => setTab('board')}>

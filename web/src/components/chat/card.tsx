@@ -1,3 +1,4 @@
+import { Markdown } from './markdown'
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronDown } from 'lucide-react'
@@ -71,7 +72,7 @@ export function ChatCardBody({ children, className, lines = 3, detail, bubble = 
         )}
       >
         {children}
-        {open && detail && <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{detail}</p>}
+        {open && detail && <Markdown text={detail} />}
       </div>
       {(long || detail) && (
         <button

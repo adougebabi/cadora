@@ -1,0 +1,65 @@
+// Run against VITE_DATA=mock with node e2e/group-revision.mjs <base-url> <output-directory>
+import { chromium, expect } from '@playwright/test'
+import { mkdir } from 'node:fs/promises'
+const [base, out] = process.argv.slice(2)
+await mkdir(out, { recursive: true })
+const browser = await chromium.launch()
+try {
+  for (const width of [375, 390, 768, 769, 1280]) {
+    const page = await browser.newPage({ viewport: { width, height: 844 }, reducedMotion: 'reduce' })
+    const shot = name => page.screenshot({ path: `${out}/${width}-${name}.png`, animations: 'disabled' })
+    const row = id => page.locator(`[data-message-id="${id}"]`)
+    const visit = async path => {
+      await page.goto(`${base}/#/p/cadora/${path}`)
+      await page.reload()
+      if (path !== 'pm') {
+        const bar = page.getByTestId('group-bar')
+        await expect(bar).toBeVisible()
+        if (width < 769) await expect(bar.getByTestId('group-view-switcher')).toBeVisible()
+        else {
+          await expect(bar.locator('nav button')).toHaveCount(3)
+          await expect(bar.locator('[aria-pressed=true]')).toContainText(path === 'group' ? '项目群聊' : path === 'knowledge' ? '项目知识' : '任务看板')
+        }
+      }
+    }
+    for (const chat of ['group', 'pm']) {
+      await visit(chat)
+      await expect(page.getByRole('log').locator('.bot-avatar').first()).toBeVisible()
+      const ids = [`${chat}:cadora-design`, `${chat}:cadora-report`, `${chat}:cadora-commit`]
+      if (chat === 'group') ids.push('cad-batch', 'cad-assign', 'cad-pass')
+      for (const id of ids) {
+        const card = row(id).locator('article').first()
+        await expect(card).toHaveCSS('border-top-width', '1px')
+        await expect(card).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+        await row(id).evaluate(el => el.scrollIntoView({block: 'center'}))
+        expect(await card.evaluate(el => el.getBoundingClientRect().right)).toBeLessThanOrEqual(width)
+        await shot(id.replace(':', '-'))
+      }
+      const summary = page.locator('summary').filter({hasText: '条状态更新'}).last()
+      await summary.scrollIntoViewIfNeeded()
+      await shot(chat + '-folded')
+      await summary.click()
+      await expect(page.getByRole('log')).toContainText(chat === 'group' ? '1.07 GB' : '72 MB')
+      if (chat === 'group') {
+        const note = row('cad-kp')
+        await note.getByRole('button', {name: '展开详情'}).click()
+        await expect(note.locator('li strong').first()).toBeVisible()
+        await expect(note.locator('code')).toContainText('git worktree')
+        if (width >= 769) await expect(note.locator('[data-slot=message-bubble]')).toHaveCSS('border-top-width', '0px')
+        await shot('details')
+        await note.getByRole('link', {name:'查看知识提案 KP-12'}).click()
+        await expect(page.locator('#KP-12')).toBeInViewport()
+      } else {
+        await expect(page.getByTestId('thinking-line').locator('.bot-avatar')).toHaveCount(0)
+        await shot('pm-updates')
+      }
+    }
+    for (const view of ['group?tab=board', 'knowledge']) {
+      await visit(view)
+      await shot(view === 'knowledge' ? 'knowledge' : 'board')
+    }
+    await page.close()
+  }
+} finally {
+  await browser.close()
+}
