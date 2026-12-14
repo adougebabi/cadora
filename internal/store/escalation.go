@@ -26,6 +26,10 @@ func reportProblem(tx *sql.Tx, now int64, project, key string, line chatLine, ki
 }
 
 func insertDecision(tx *sql.Tx, d *model.Decision, key string) error {
+	return insertDecisionCard(tx, d, key, "", nil)
+}
+
+func insertDecisionCard(tx *sql.Tx, d *model.Decision, key, situation string, draft *model.Message) error {
 	id, err := nextFreeID(tx, "decision", "D-", "decisions")
 	if err != nil {
 		return err
@@ -39,7 +43,26 @@ func insertDecision(tx *sql.Tx, d *model.Decision, key string) error {
 	if _, err := tx.Exec("INSERT INTO decisions(id,project_id,task_id,question,options,state,created,kind,report_key) VALUES(?,?,?,?,?,'open',?,?,?)", id, d.ProjectID, d.TaskID, d.Question, encodeJSON(d.Options), d.CreatedAt, d.Kind, key); err != nil {
 		return err
 	}
-	_, err = insertMessage(tx, d.CreatedAt, "pm:"+d.ProjectID, "pm", "decision", map[string]any{"decisionId": id, "taskId": d.TaskID, "question": d.Question, "options": d.Options})
+	body := map[string]any{"decisionId": id, "taskId": d.TaskID, "question": d.Question, "options": d.Options}
+	if d.Kind == "pm" {
+		body["situation"] = situation
+	}
+	// The legacy confirmation message and the draft share one inbox action.
+	if draft != nil {
+		for _, k := range []string{"decisionId", "question", "options"} {
+			draft.Body[k] = body[k]
+		}
+		conv := draft.ConversationID
+		if conv == "" {
+			conv = "pm:" + d.ProjectID
+		}
+		*draft, err = insertMessage(tx, d.CreatedAt, conv, "pm", "text", draft.Body)
+		if err != nil {
+			return err
+		}
+		body["draftId"] = draft.ID
+	}
+	_, err = insertMessage(tx, d.CreatedAt, "pm:"+d.ProjectID, "pm", "decision", body)
 	return err
 }
 

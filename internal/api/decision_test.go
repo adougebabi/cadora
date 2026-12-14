@@ -46,7 +46,7 @@ func TestPMDecisionWakesPM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res := choose(d.ID, `{"option":"o2"}`); res.Code != 200 {
+	if res := choose(d.ID, `{"option":"o2"}`); res.Code != 200 || !strings.Contains(res.Body.String(), `"chosenLabel":"只查询"`) || !strings.Contains(res.Body.String(), `"options":[]`) {
 		t.Fatalf("choose = %d %v", res.Code, res.Body)
 	}
 	if res := choose(d.ID, `{"option":"o1"}`); res.Code != 409 {

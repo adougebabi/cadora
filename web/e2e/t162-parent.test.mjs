@@ -22,6 +22,8 @@ test('C4 当子任务有阻塞时，应优先提示，只有全部完成时才�
   assert.equal(status('paused', 'done'), 'blocked')
   assert.equal(status('done', 'done'), 'done')
   assert.equal(status('done', 'canceled'), 'active')
+  assert.equal(status('canceled', 'canceled'), 'done')
+  assert.equal(status('parked', 'canceled'), 'blocked')
   assert.equal(status('triage'), 'active')
   assert.equal(status(), 'active')
 })

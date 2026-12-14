@@ -8,7 +8,7 @@ import { Tokens } from '@/components/quota'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatPushTime, getTaskPushInfo } from '@/lib/push-status'
 import { useTaskUsage } from '@/lib/queries'
-import type { Bot, CheckResult, Criterion, Task, TaskUsage } from '@/lib/types'
+import type { Bot, Criterion, Task, TaskUsage } from '@/lib/types'
 import { cn, formatCost } from '@/lib/utils'
 import { botLabel } from './index'
 
@@ -34,7 +34,7 @@ export function DetailCard({ title, action, children, muted }: {
   )
 }
 
-export function Acceptance({ criteria, checks }: { criteria: Criterion[]; checks?: CheckResult[] }) {
+export function Acceptance({ criteria }: { criteria: Criterion[] }) {
   // Keep original positions for checks that refer to an implicit C-number.
   criteria = criteria.map((c, i) => hasValue(c.id) ? c : { ...c, id: `C${i + 1}` })
     .filter(c => hasValue(c.text))
@@ -43,7 +43,7 @@ export function Acceptance({ criteria, checks }: { criteria: Criterion[]; checks
     <DetailCard title={`验收标准 (${criteria.length})`}>
       <ul className="space-y-3">
         {criteria.map(c => {
-          const status = checks ? criterionStatus(c, checks) : 'pending'
+          const status = criterionStatus(c)
           return (
             <li key={c.id} className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-1.5 leading-6">
               <strong className="font-semibold tabular-nums">{c.id}</strong>
@@ -113,8 +113,8 @@ export function TaskAside({ task, bot, merged, repo, environment }: {
     [t('task.push.status'), push.status === 'unpushed'
       ? <Pill data-push-status="unpushed" tone="warning">{t('task.push.unpushed')}</Pill>
       : push.status === 'pushed' && <span data-push-status="pushed">{t('task.push.pushed')}</span>],
-    [t('task.push.commit'), push.shortCommit && /^[0-9a-f]+$/i.test(push.commitSha ?? '') && <code data-task-commit title={push.commitSha ?? undefined} className="font-mono select-text">{push.shortCommit}</code>],
-    [t('task.push.pushedAt'), push.pushedAt !== null && <PushTime at={push.pushedAt} />],
+    [t('task.push.commit'), push.shortCommit && /^[0-9a-f]+$/i.test(push.commitSha ?? '') && <code data-task-commit title={push.commitSha ?? undefined} className="font-mono select-text">{merged ? push.commitSha?.slice(0, 8) : push.shortCommit}</code>],
+    [t('task.push.pushedAt'), push.pushedAt !== null ? <PushTime at={push.pushedAt} /> : merged && push.status === 'pushed' && '未记录'],
   ]
   return (
     <>

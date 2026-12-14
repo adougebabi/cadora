@@ -5,14 +5,12 @@ import path from 'node:path'
 import { createServer } from 'vite'
 import { criterionStatus, runTimeline, taskDependencies } from '../src/lib/task-detail.ts'
 
-test('跳过和基线失败不算实际通过，未覆盖的建议保持待验证', () => {
-  const status = (...statuses) => criterionStatus({ id: 'C1', status: 'pass' },
-    statuses.map(status => ({ status, criteria: ['C1'] })))
-  assert.equal(status('pass', 'skip'), 'pending')
-  assert.equal(status('baseline_fail'), 'fail')
-  assert.equal(status('error', 'pass'), 'fail')
-  assert.equal(status('pass'), 'pass')
-  assert.equal(criterionStatus({ id: 'C2', status: 'suggested' }, []), 'pending')
+test('验收标准只显示明确的逐条结论', () => {
+  assert.equal(criterionStatus({ status: 'pass' }), 'pass')
+  assert.equal(criterionStatus({ status: 'fail' }), 'fail')
+  for (const status of [undefined, 'suggested', 'skip', 'unknown']) {
+    assert.equal(criterionStatus({ status }), 'pending')
+  }
 })
 
 test('父任务与自身不进入依赖关系，重复前置只显示一次', () => {
@@ -52,7 +50,8 @@ test('真实详情组件渲染验收、检查、依赖、费用、提交和运�
     assert.equal(html.split('href="#/p/cadora/task/' + id + '"').length, 2)
   }
   assert.match(text, /折合费用 未计费/)
-  assert.ok(text.includes('最新提交 ' + task.commitSha.slice(0, 7)))
+  assert.match(text, /推送状态 已推送 最新提交 39ef058d 推送时间 未记录/)
+  assert.match(html, /title="39ef058def3d6bf77ad38948cd3328e7b45b45dc"/)
   assert.match(text, /执行时间线 执行 .* 验收 .* 合并 .* 展开日志/)
   const timeline = html.split('执行时间线')[1].split('检查项')[0]
   assert.deepEqual(timeline.match(/aria-expanded="true"/g), ['aria-expanded="true"'])
@@ -68,16 +67,18 @@ test('真实详情组件渲染验收、检查、依赖、费用、提交和运�
     { id: 'C1', text: '未知' },
     { id: '', text: '检查跳过', status: 'pass' },
     { id: 'C3', text: '目标分支也失败', status: 'pass' },
+    { id: 'C4', text: '缺少结论' },
+    { id: 'C5', text: '验收失败', status: 'fail' },
   ] }))
   t.mock.method(api, 'verification', async () => ({ screenshots: [], checks: [
-    { id: 'unknown', status: 'pass' },
+    { id: 'unknown', status: 'pass', criteria: ['C4', 'C5'] },
     { id: 'lint', criteria: ['C2', '未知'], status: 'skip' },
     { id: 'build', criteria: ['C3'], status: 'baseline_fail', summary: '构建失败' },
   ] }))
   const result = (await renderTask(task)).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
-  assert.match(result, /验收标准 \(2\) C2 检查跳过 待验证 C3 目标分支也失败 未通过/)
+  assert.match(result, /验收标准 \(4\) C2 检查跳过 验收通过 C3 目标分支也失败 验收通过 C4 缺少结论 待验证 C5 验收失败 未通过/)
   assert.match(result, /检查项 lint C2 待验证 build C3 未通过 .*构建失败/)
-  assert.doesNotMatch(result, /未知|建议通过|验收通过|\(Checks\)/)
+  assert.doesNotMatch(result, /未知|建议通过|\(Checks\)/)
   t.mock.restoreAll()
   const mixed = await renderTask({ id: 'T-48', projectId: 'cadora' })
   assert.match(mixed.replace(/<[^>]+>/g, ''), /label-filterC1通过project-switchC2未通过/)

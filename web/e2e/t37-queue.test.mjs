@@ -120,6 +120,7 @@ test('C1/C2: todo and design lanes are sortable and computeDropSlotIndex resolve
       ['verify', false],
       ['merge', false],
       ['done', false],
+      ['canceled', false],
     ],
   )
   // Four 100px cards with 8px gap -> centers at 50, 158, 266, 374. Midpoints: 104, 212, 320.
@@ -164,6 +165,20 @@ test('T-127 C2/C4: sidebar follows board cards and excludes holds even with stal
     makeTask('T-4', 'ready', 4, { queueRank: 3, queueWait: 'quota' }),
     makeTask('T-5', 'ready', 5),
   ]
-  assert.deepEqual(projectActivity(tasks), { running: 1, queued: 1 })
-  assert.deepEqual(projectActivity(tasks.slice(2)), { running: 0, queued: 0 })
+  assert.deepEqual(projectActivity(tasks), { running: 1, queued: 1, next: { id: 'T-2', title: 'Task T-2' } })
+  assert.deepEqual(projectActivity(tasks.slice(2)), { running: 0, queued: 0, next: undefined })
+})
+
+test('T-246: sidebar follows refreshed ranks and skips stale terminal entries', () => {
+  const tasks = [
+    makeTask('T-1', 'ready', 1, { queueRank: 2 }),
+    makeTask('T-2', 'ready', 2, { queueRank: 1 }),
+  ]
+  assert.equal(projectActivity(tasks).next.id, 'T-2')
+  const moved = applyMoveToTasks(tasks, 'T-1', { top: true })
+  assert.equal(projectActivity(moved).next.id, 'T-1')
+  moved[0].state = 'done'
+  assert.equal(projectActivity(moved).next.id, 'T-2')
+  moved[1].state = 'canceled'
+  assert.equal(projectActivity(moved).next, undefined)
 })

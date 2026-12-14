@@ -153,13 +153,6 @@ func (s *Store) UpdateBot(id string, p BotPatch) (*model.Bot, error) {
 	}
 	var engineLabelNew any
 	if p.Engine != nil {
-		b, err := s.Bot(id)
-		if err != nil {
-			return nil, err
-		}
-		if b.Role == "pm" {
-			return nil, fail(400, "INVALID", "PM uses the model set in Settings, not an engine")
-		}
 		if !s.knownEngine(*p.Engine) {
 			return nil, fail(400, "INVALID", "unknown engine %s (not defined in Settings and no space reports it)", *p.Engine)
 		}
@@ -169,6 +162,13 @@ func (s *Store) UpdateBot(id string, p BotPatch) (*model.Bot, error) {
 		return nil, fail(400, "INVALID", "avatar shape must be round, squircle or blob")
 	}
 	err := s.write([]string{TopicBots, TopicMessages}, func(tx *sql.Tx) error {
+		for _, key := range []*string{p.Engine, p.Fallback} {
+			if key != nil {
+				if err := validateBotEngine(tx, *key); err != nil {
+					return err
+				}
+			}
+		}
 		res, err := tx.Exec(`UPDATE bots SET
 			name = COALESCE(?, name),
 			avatar = COALESCE(?, avatar),
@@ -270,6 +270,8 @@ func (s *Store) SaveSettings(projectID string, patch json.RawMessage) (*model.Pr
 		return nil, fail(400, "INVALID", "cleanup.retainFailedDays cannot be negative")
 	case next.DailyBudget < 0:
 		return nil, fail(400, "INVALID", "dailyBudget cannot be negative")
+	case next.DevTimeoutMinutes < 0 || next.DevTimeoutMinutes > model.MaxDevTimeoutMinutes:
+		return nil, fail(400, "INVALID", "devTimeoutMinutes must be 0 to %d", model.MaxDevTimeoutMinutes)
 	}
 	if next.DevSpaces == nil {
 		next.DevSpaces = []string{}
@@ -314,6 +316,21 @@ func (s *Store) TaskAction(id, action string) (*model.Task, error) {
 // (PM on their behalf) or "" (the flow carrying out a decision the person already answered in chat).
 // The person's own actions show in the group as their own line; PM says what happens next.
 func (s *Store) TaskActionAs(id, action, by string) (*model.Task, error) {
+	return s.TaskActionWithReason(id, action, by, "")
+}
+
+func (s *Store) TaskActionWithReason(id, action, by, reason string) (*model.Task, error) {
+	reason = strings.TrimSpace(reason)
+	if action == "cancel" && reason == "" {
+		switch by {
+		case "user":
+			reason = "用户主动取消"
+		case "pm":
+			reason = "PM 代为取消"
+		default:
+			reason = "按决策结果取消"
+		}
+	}
 	if action == "skip" {
 		if by == "pm" {
 			return s.skipTask(id, skipPM, skipPM)
@@ -345,7 +362,7 @@ func (s *Store) TaskActionAs(id, action, by string) (*model.Task, error) {
 		f := &flowTx{s: s, tx: tx, now: now, t: t, p: p}
 		if t.Kind == "parent" {
 			// A container never develops, verifies or merges; its sub-tasks are left as they are.
-			return f.containerAction(action, by)
+			return f.containerAction(action, by, reason)
 		}
 		if by == "user" {
 			if err := f.say("user", chatLine{Text: userActionText(t, action)}); err != nil {
@@ -455,7 +472,9 @@ func (s *Store) TaskActionAs(id, action, by string) (*model.Task, error) {
 			}
 			closeDecisions(tx, id)
 			endRepair(tx, id)
-			tx.Exec("UPDATE tasks SET state='canceled', parked_reason='', updated=? WHERE id=?", now, id)
+			if _, err := tx.Exec("UPDATE tasks SET state='canceled', parked_reason=?, updated=? WHERE id=?", reason, now, id); err != nil {
+				return err
+			}
 			return f.say("pm", chatLine{Text: "好，" + id + " 我取消了"})
 		case "approve":
 			if err := need("awaiting_approval"); err != nil {
@@ -623,33 +642,39 @@ func (s *Store) DecideWithReplyAs(id, optionID, user string) (*model.Decision, *
 			}
 		}
 		if d.Kind == "pm" {
-			m, err := insertMessage(tx, s.now(), "pm:"+d.ProjectID, "user", "text", map[string]any{"text": "我选「" + chosen.Label + "」"})
+			m, err := insertMessage(tx, s.now(), "pm:"+d.ProjectID, "user", "text", map[string]any{
+				"text": "我选「" + chosen.Label + "」", "decisionId": d.ID, "optionId": optionID,
+			})
 			if err != nil {
 				return err
 			}
 			reply = &m
-		}
-		rows, err := tx.Query("SELECT seq, body FROM messages WHERE kind='decision'")
-		if err != nil {
-			return err
-		}
-		var seqs []int64
-		var bodies []map[string]any
-		for rows.Next() {
-			var seq int64
-			var raw string
-			rows.Scan(&seq, &raw)
-			body := map[string]any{}
-			decodeJSON(raw, &body)
-			if body["decisionId"] == id {
-				body["chosen"] = optionID
-				seqs, bodies = append(seqs, seq), append(bodies, body)
-			}
-		}
-		rows.Close()
-		for i := range seqs {
-			if _, err := tx.Exec("UPDATE messages SET body=? WHERE seq=?", encodeJSON(bodies[i]), seqs[i]); err != nil {
+			if err := answerPMCard(tx, &d, *chosen, m.At); err != nil {
 				return err
+			}
+		} else {
+			rows, err := tx.Query("SELECT seq, body FROM messages WHERE kind='decision'")
+			if err != nil {
+				return err
+			}
+			var seqs []int64
+			var bodies []map[string]any
+			for rows.Next() {
+				var seq int64
+				var raw string
+				rows.Scan(&seq, &raw)
+				body := map[string]any{}
+				decodeJSON(raw, &body)
+				if body["decisionId"] == id {
+					body["chosen"] = optionID
+					seqs, bodies = append(seqs, seq), append(bodies, body)
+				}
+			}
+			rows.Close()
+			for i := range seqs {
+				if _, err := tx.Exec("UPDATE messages SET body=? WHERE seq=?", encodeJSON(bodies[i]), seqs[i]); err != nil {
+					return err
+				}
 			}
 		}
 		if skip {

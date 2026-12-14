@@ -1,6 +1,6 @@
 import type { QueueEntry, Task, TaskPriority, TaskSize, TaskState } from './types'
 
-export type BoardLaneKey = 'todo' | 'design' | 'doing' | 'verify' | 'merge' | 'done'
+export type BoardLaneKey = 'todo' | 'design' | 'doing' | 'verify' | 'merge' | 'done' | 'canceled'
 
 export interface BoardLane {
   key: BoardLaneKey
@@ -17,6 +17,7 @@ export const BOARD_LANES: readonly BoardLane[] = [
   { key: 'verify', states: ['verifying'], sortable: false },
   { key: 'merge', states: ['awaiting_merge'], sortable: false },
   { key: 'done', states: ['done'], sortable: false },
+  { key: 'canceled', states: ['canceled'], sortable: false },
 ] as const
 
 export function queueLabel(task: Task) {
@@ -45,24 +46,43 @@ export function sortByQueue(a: Pick<Task, 'id' | 'queuePos'>, b: Pick<Task, 'id'
 }
 
 /**
- * Sub-tasks whose parent is in the same list are folded under the parent's card and never get a card
- * of their own. A sub-task whose parent is missing (another page, deleted) still shows as a normal card.
+ * Sub-tasks are normally folded under their parent. A sub-task whose parent is missing (another page, deleted) still shows as a normal card.
  */
 export function isFoldedSubtask(task: Pick<Task, 'parentId'>, ids: ReadonlySet<string>): boolean {
   return !!task.parentId && ids.has(task.parentId)
 }
 
+// Keep the derived lane on a display copy. A container never acquires a worker state.
+type BoardCard = Task & { boardLane?: BoardLaneKey }
+
+export function boardCards(tasks: readonly Task[], children = subtasksByParent(tasks)): BoardCard[] {
+  const ids = new Set(tasks.map(t => t.id))
+  // Keep active design work visible without removing it from the parent's progress or expansion.
+  const isDesignCard = (task: Task) => task.kind === 'design' &&
+    (task.state === 'ready' || task.state === 'designing' || task.state === 'awaiting_approval')
+  return tasks.filter(t => t.state === 'canceled' || !isFoldedSubtask(t, ids) || isDesignCard(t)).map((task): BoardCard => {
+    if (isDesignCard(task)) return { ...task, boardLane: 'design' }
+    const group = children.get(task.id)
+    if (task.kind !== 'parent' || task.state === 'canceled' || !group?.length) return task
+    return { ...task, boardLane: subtaskProgress(group).allDone ? 'done' : 'doing' }
+  })
+}
+
 /** Tasks in one lane: open lanes follow the project queue; the done lane shows the latest finished first. */
 export function laneTasks(tasks: readonly Task[], key: BoardLaneKey): Task[] {
-  const ids = new Set(tasks.map((t) => t.id))
-  const cards = tasks.filter((t) => laneOf(t) === key && !isFoldedSubtask(t, ids))
-  return cards.sort(key === 'done' ? (a, b) => b.updatedAt - a.updatedAt : sortByQueue)
+  return laneCards(boardCards(tasks), key)
+}
+
+export function laneCards(topLevel: readonly BoardCard[], key: BoardLaneKey): BoardCard[] {
+  const cards = topLevel.filter(t => laneOf(t) === key)
+  return cards.sort(key === 'done' || key === 'canceled' ? (a, b) => b.updatedAt - a.updatedAt : sortByQueue)
 }
 
 const laneByState = new Map(BOARD_LANES.flatMap(lane => lane.states.map(state => [state, lane.key] as const)))
 const warnedStates = new Set<string>()
 
-export function laneOf(task: Pick<Task, 'state'>): BoardLaneKey | undefined {
+export function laneOf(task: Pick<BoardCard, 'state' | 'boardLane'>): BoardLaneKey | undefined {
+  if (task.boardLane) return task.boardLane
   const lane = laneByState.get(task.state)
   if (!lane && task.state !== 'canceled' && !warnedStates.has(task.state)) {
     warnedStates.add(task.state)
@@ -77,11 +97,17 @@ export function isRunningTask(task: Pick<Task, 'state'>): boolean {
   return lane === 'doing' || lane === 'verify'
 }
 
+// Count actual work, including folded subtasks but excluding their parent container.
+export function runningTaskCount(tasks: readonly Pick<Task, 'kind' | 'state'>[]) {
+  return tasks.filter(task => task.kind !== 'parent' && isRunningTask(task)).length
+}
+
 /**
  * A card that needs someone to look at it even inside a collapsed column (T-191 C4): parked or paused,
  * stopped by a quota, carrying a parked reason, or with a failing check.
  */
 export function hasLaneProblem(task: Pick<Task, 'state' | 'parkedReason' | 'queueWait' | 'criteria'>): boolean {
+  if (task.state === 'canceled') return false
   if (task.state === 'parked' || task.state === 'paused') return true
   if (task.parkedReason || task.queueWait === 'quota') return true
   return (task.criteria ?? []).some(c => c.status === 'fail' || c.status === 'error' || c.status === 'baseline_fail')
@@ -124,20 +150,14 @@ export function subtasksByParent(tasks: readonly Task[]): Map<string, Task[]> {
 
 export interface SubtaskProgress {
   done: number
-  /** Sub-tasks that count: canceled ones are left out, they will never be done. */
   total: number
   allDone: boolean
 }
 
 export function subtaskProgress(subtasks: readonly Pick<Task, 'state'>[]): SubtaskProgress {
-  const counted = subtasks.filter((t) => t.state !== 'canceled')
-  const done = counted.filter((t) => t.state === 'done').length
-  return { done, total: counted.length, allDone: counted.length > 0 && done === counted.length }
-}
-
-// Canceled children are excluded from the meter but still prevent parent completion.
-export function parentComplete(progress: SubtaskProgress, childCount: number) {
-  return progress.allDone && progress.total === childCount
+  const total = subtasks.length
+  const done = subtasks.filter(t => t.state === 'done').length
+  return { done, total, allDone: total > 0 && (done === total || subtasks.every(t => t.state === 'canceled')) }
 }
 
 export function needsIntervention(task: Pick<Task, 'state'>) {
@@ -151,6 +171,11 @@ export function isBlockedSubtask(task: SubtaskStatus) {
 }
 
 export function blockedReason(task: SubtaskStatus) {
+  if (task.state === 'canceled') {
+    const why = task.parkedReason?.trim()
+    return why ? '已取消：' + why : ''
+  }
+  if (task.state === 'parked' && !task.parkedReason && !task.waiting) return '已停下，未记录原因'
   return (task.waiting || task.parkedReason || '').split('\n', 1)[0]
 }
 
@@ -164,7 +189,7 @@ export function summarizeSubtasks(subtasks: readonly (SubtaskStatus & Pick<Task,
     if (isBlockedSubtask(child)) blocked = true
   }
   const highest = (['high', 'medium', 'low'] as const).find(level => priorities.has(level))
-  const complete = parentComplete(subtaskProgress(subtasks), subtasks.length)
+  const complete = subtaskProgress(subtasks).allDone
   const status = complete ? 'done' : blocked ? 'blocked' : 'active'
   return { counts, highest, status } as const
 }
@@ -260,7 +285,21 @@ export function isQueued(task: Task) {
   return (task.queueRank ?? 0) > 0 && !task.queueWait
 }
 
-export const projectActivity = (tasks: Task[]) => ({
-  running: laneTasks(tasks, 'doing').length + laneTasks(tasks, 'verify').length,
-  queued: tasks.filter(isQueued).length,
-})
+export function readyQueue(tasks: Task[]) {
+  return tasks.filter(isQueued).sort((a, b) => a.queueRank! - b.queueRank!)
+}
+
+export function projectActivity(tasks: Task[]) {
+  const ready = readyQueue(tasks)
+  const next = ready.find(isOpenTask)
+  return {
+    running: runningTaskCount(tasks),
+    queued: ready.length,
+    next: next && { id: next.id, title: next.title },
+  }
+}
+
+export function formatActivityCount(activity?: { running?: number; queued?: number }) {
+  const { running, queued } = activity ?? {}
+  return [running && running + ' 运行中', queued && queued + ' 排队'].filter(Boolean).join(' · ')
+}

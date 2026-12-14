@@ -44,7 +44,7 @@ func (a Antigravity) Run(ctx context.Context, inv Invocation, events chan<- Even
 	if ctx.Err() != nil {
 		return p.res, ctx.Err()
 	}
-	if quotaText(strings.ToLower(tail.String())) || p.res.QuotaHit {
+	if QuotaText(strings.ToLower(tail.String())) || p.res.QuotaHit {
 		if p.res.Quota == nil {
 			p.res.Quota = &QuotaReport{Source: "text", Raw: tail.String()}
 		}
@@ -159,7 +159,7 @@ func (p *agyParser) line(raw string) {
 		if r.Status != "SUCCESS" {
 			p.failed = true
 			msg := firstNonEmpty(errText(r.Error), r.Response, "status "+r.Status)
-			if quotaText(strings.ToLower(msg)) {
+			if QuotaText(strings.ToLower(msg)) {
 				p.res.QuotaHit = true
 				p.res.Quota = &QuotaReport{Source: "text", Raw: msg}
 				send(p.events, Event{Kind: "quota", Text: msg})

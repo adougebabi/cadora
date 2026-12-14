@@ -1,10 +1,11 @@
+// T-246: vite build && node e2e/t100-queue.mjs --sidebar-next ../artifacts/T-246
 // vite build && node e2e/t100-queue.mjs ../artifacts/T-100
 import { chromium, expect } from '@playwright/test'
 import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const [out] = process.argv.slice(2)
+const [out] = process.argv.slice(2).filter(arg => arg !== '--sidebar-next')
 if (out) await mkdir(out, { recursive: true })
 const dist = fileURLToPath(new URL('../dist/', import.meta.url))
 const seed = JSON.parse(await readFile(new URL('../../internal/seed/demo.json', import.meta.url)))
@@ -26,7 +27,7 @@ for (const width of [375, 768, 1280]) {
     const tasks = [
       task,
       { ...task, id: 'T-98', title: '修复任务筛选', queueRank: 2, waiting: '等 T-87 合并后再开工（它改了 web/，正在验收或合并），免得合并时冲突' },
-      { ...task, id: 'T-99', title: '整理运行记录', queueRank: 1 },
+      { ...task, id: 'T-99', title: '运行中数与空间占用按真实运行统计', queueRank: 1 },
     ]
     const api = {
       '/me': { user: 'demo', csrf: '' }, '/conversations': [group], '/bots': bots,
@@ -42,6 +43,41 @@ for (const width of [375, 768, 1280]) {
       if (!pathname.startsWith('/api/v1/')) return route.fulfill({ path: join(dist, pathname === '/' ? 'index.html' : pathname) })
       return route.fulfill({ json: api[pathname.slice('/api/v1'.length)] ?? [] })
     })
+    if (process.argv.includes('--sidebar-next')) {
+      const next = page.locator('.rail-next')
+      async function check(text) {
+        await page.reload()
+        await expect(page.locator('main').getByText('新建任务').first()).toBeVisible()
+        if (width <= 768) await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true })))
+        await expect(next).toHaveText(text)
+        await expect(next).toBeInViewport({ ratio: 1 })
+        await expect(next).toHaveCSS('white-space', 'nowrap')
+        await expect(next).toHaveCSS('text-overflow', 'ellipsis')
+        expect(await page.locator('.rail-sidebar').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+      }
+      await page.goto(origin + '/#/p/cc/group?tab=board')
+      await check('下一个：T-99 ' + tasks[2].title)
+      await expect(next).toHaveAttribute('title', '下一个：T-99 ' + tasks[2].title)
+      await page.waitForTimeout(450)
+      if (out) await page.screenshot({ path: join(out, 'sidebar-' + width + '.png') })
+      tasks[2].queueRank = 3
+      task.queueRank = 1
+      await check('下一个：T-100 ' + task.title)
+      tasks[0].state = 'done'
+      tasks[2].state = 'canceled'
+      tasks[1].queueWait = 'dependency'
+      tasks.push({ ...task, id: 'T-102', state: 'ready', queueWait: 'quota' })
+      await check('暂无排队')
+      tasks.splice(0)
+      await check('暂无排队')
+      if (width === 1280) {
+        await page.getByLabel('收起项目导航').evaluate(el => el.click())
+        await expect(page.locator('.rail-compact')).toHaveCSS('width', '56px')
+        await expect(next).toHaveCount(0)
+      }
+      expect(errors).toEqual([])
+      continue
+    }
     const row = page.locator('.rail-nav-row').filter({ hasText: 'T-100' })
     const detail = page.locator('[role=status]').filter({ hasText: '队列第' })
     async function capture(name) {
@@ -65,7 +101,8 @@ for (const width of [375, 768, 1280]) {
       await openNavigation()
       await expect(team.locator('.rail-count')).toHaveText('1 运行中 · ' + n + ' 排队')
       await expect(sidebar.locator('.rail-nav-row')).toHaveCount(2)
-      await expect(sidebar).not.toContainText(/T-\d|队列第|槽位|合并后|排队任务|同步项目配置|整理依赖/)
+      await expect(sidebar.locator('.rail-next')).toHaveText('下一个：T-99 ' + tasks[2].title)
+      await expect(sidebar).not.toContainText(/队列第|槽位|合并后|排队任务|同步项目配置|整理依赖/)
       await page.evaluate(() => document.fonts.ready)
       await expect(sidebar).toBeInViewport({ ratio: 0.999 })
       expect(await sidebar.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
@@ -116,6 +153,7 @@ for (const width of [375, 768, 1280]) {
     await expect(team).toBeVisible()
     await expect(page.getByTestId('lane-count-doing')).toHaveText('0')
     await expect(team.locator('.rail-count')).toHaveCount(0)
+    await expect(sidebar.locator('.rail-next')).toHaveText('暂无排队')
     expect(errors).toEqual([])
   } finally {
     await browser.close()

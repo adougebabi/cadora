@@ -76,7 +76,13 @@ func (a *Agent) enqueue(j job) {
 	case q <- j:
 	default:
 		a.pending.Done()
-		a.Log.Printf("pm: queue for %s is full; dropping a message", conv)
+		a.Log.Printf("pm: queue for %s is full", conv)
+		if j.message != nil {
+			w := replyWriter{store: a.Store, conv: conv, retryOf: j.message.ID, status: "error", notice: "我会在队列有空位时接受重试。"}
+			if err := w.finish("我的消息队列已满，原消息已保留。", ""); err != nil {
+				a.Log.Printf("pm: %s: %v", conv, err)
+			}
+		}
 	}
 }
 
@@ -116,11 +122,28 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	if to, _ := j.message.Body["to"].(string); to != "" && to != "pm" {
 		return a.noteToBot(projectID, j.conversation, to, text)
 	}
+	// Card clicks are explicit instructions. Never let a later message or the
+	// model's choice of draft redirect them to another open proposal.
+	if id, _ := j.message.Body["decisionId"].(string); id != "" && j.message.Body["optionId"] == draftOptBuild {
+		m, err := a.Store.OpenPMDraft(projectID, id)
+		if err != nil || m == nil {
+			return err
+		}
+		t := toolset(a.Store, projectID, j.message.ID)
+		t.conv = m.ConversationID
+		out, summary := t.buildDraft(m)
+		body := map[string]any{"text": "我" + summary + "。"}
+		if summary == "" {
+			body = map[string]any{"text": "我这次没有新建任务。", "detail": out}
+		}
+		_, err = a.Store.PostMessage(j.conversation, "pm", "text", body)
+		return err
+	}
 	pmBot := a.pmBot(projectID)
 	a.setPM(pmBot, "working", "理解你的需求")
 	defer a.setPM(pmBot, "idle", "")
 
-	progress, err := a.Store.PostMessage(j.conversation, "pm", "progress", progressBody(0, false, ""))
+	progress, err := a.Store.PostMessage(j.conversation, "pm", "progress", progressBody(0, "", ""))
 	if err != nil {
 		return err
 	}
@@ -128,7 +151,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	advance := func(to int) {
 		if to > step {
 			step = to
-			a.Store.UpdateMessage(progress.ID, progressBody(step, false, ""))
+			a.Store.UpdateMessage(progress.ID, progressBody(step, "", ""))
 			a.setPM(pmBot, "working", steps[min(step, len(steps)-1)])
 		}
 	}
@@ -138,12 +161,12 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		// A turn that ends early (store error, timeout) still closes its steps and the half-written reply,
 		// so a reloaded chat never shows PM thinking or writing forever.
 		if !finished {
-			a.Store.UpdateMessage(progress.ID, progressBody(len(steps), true, "这次没处理完"))
+			a.Store.UpdateMessage(progress.ID, progressBody(len(steps), "", "这次没处理完"))
 			w.finish("这次没处理完，你可以再说一次。", "")
 		}
 	}()
 
-	msgs, err := a.context(projectID, j.conversation)
+	msgs, err := a.turnContext(projectID, j.conversation, j.message)
 	if err != nil {
 		return err
 	}
@@ -165,18 +188,50 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		res, err := a.Provider.Chat(ctx, req)
 		if err != nil {
 			reply, replyDetail = failureText(err)
+			w.retryOf = j.message.ID
+			w.reason, w.status = "", "error"
+			w.notice = "我这次没能完成回复。"
+			if strings.TrimSpace(w.buf.String()) != "" {
+				reply = w.buf.String()
+				w.status = "read_error"
+				w.notice = "我读取回复时出错了，已保留收到的部分。"
+			}
 			break
 		}
 		a.recordUsage(projectID, res)
 		spent += res.Usage.PromptTokens + res.Usage.CompletionTokens
 		m := res.Message
+		m.Role = "assistant"
+		w.reason = res.FinishReason
+		w.reasoning = m.ReasoningContent
+		w.modelName = a.Provider.Name()
+		switch w.reason {
+		case "length":
+			w.status = "length"
+			w.notice = "我的回复达到了长度上限，未能写完。"
+		case "", "stop", "tool_calls", "function_call":
+			if res.Unconfirmed {
+				w.retryOf = j.message.ID
+				w.status = "unconfirmed"
+				w.notice = "我没收到结束信号，回复可能不完整。"
+			}
+		default:
+			w.retryOf = j.message.ID
+			w.status = "interrupted"
+			w.notice = "我的回复提前结束了，内容可能不完整。"
+		}
+		if w.notice != "" {
+			reply = m.Content
+			break
+		}
 		if len(m.ToolCalls) == 0 || req.Tools == nil {
 			reply = strings.TrimSpace(m.Content)
 			break
 		}
 		// Text written before deciding to call tools is not the answer: clear it, keep the bubble open.
 		w.discard()
-		msgs = append(msgs, provider.Message{Role: "assistant", Content: m.Content, ToolCalls: m.ToolCalls})
+		w.reasoning = nil
+		msgs = append(msgs, m)
 		for _, tc := range m.ToolCalls {
 			advance(stepFor(tc.Function.Name))
 			out, summary := tools.run(tc.Function.Name, tc.Function.Arguments)
@@ -189,15 +244,17 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 			msgs = append(msgs, *look)
 		}
 	}
-	if reply == "" {
+	if reply == "" && w.notice == "" {
 		reply = "这次没能在限定步数内想清楚，我先停在这里。你可以换个说法再说一次。"
 	}
 	summary := "处理完了"
 	if len(did) > 0 {
 		summary = strings.Join(did, "；")
 	}
+	final := progressBody(len(steps), summary, w.notice)
+	w.annotate(final)
 	finished = true
-	a.Store.UpdateMessage(progress.ID, progressBody(len(steps), true, summary))
+	a.Store.UpdateMessage(progress.ID, final)
 	// The final text replaces whatever was streamed: what a reconnecting client loads is the whole answer.
 	if err := w.finish(reply, replyDetail); err != nil {
 		return err
@@ -220,12 +277,17 @@ const replyFlushEvery = 120 * time.Millisecond
 // replyWriter streams PM's answer into one text message. Every write stores the whole text so far (never an
 // increment), so a client that misses updates or reconnects reloads the same text instead of appending twice.
 type replyWriter struct {
-	store   *store.Store
-	conv    string
-	onStart func()
-	msgID   string
-	buf     strings.Builder
-	flushed time.Time
+	retryOf, modelName string
+	reasoning          *string
+	store              *store.Store
+	conv               string
+	onStart            func()
+	msgID              string
+	buf                strings.Builder
+	flushed            time.Time
+	reason             string
+	notice             string
+	status             string
 }
 
 // round starts a new model call: text from an earlier round is not part of this answer.
@@ -266,12 +328,26 @@ func (w *replyWriter) discard() {
 	w.buf.Reset()
 }
 
+func (w *replyWriter) annotate(body map[string]any) {
+	if w.reason != "" {
+		body["finishReason"] = w.reason
+	}
+	if w.notice != "" {
+		body["replyNotice"] = w.notice
+		body["replyStatus"] = w.status
+	}
+}
+
 // finish stores the final reply, in the streamed message when there is one, and closes it.
 func (w *replyWriter) finish(reply, detail string) error {
-	text, folded := store.FormatPMText(reply, detail)
-	body := map[string]any{"text": text}
-	if folded != "" {
-		body["detail"] = folded
+	body := map[string]any{"text": reply}
+	w.annotate(body)
+	if w.retryOf != "" {
+		body["retryOf"] = w.retryOf
+	}
+	saveReasoning(body, w.modelName, w.reasoning)
+	if detail != "" {
+		body["detail"] = detail
 	}
 	if w.msgID == "" {
 		m, err := w.store.PostMessage(w.conv, "pm", "text", body)
@@ -283,11 +359,17 @@ func (w *replyWriter) finish(reply, detail string) error {
 	return w.store.UpdateMessage(w.msgID, body)
 }
 
+func saveReasoning(body map[string]any, name string, value *string) {
+	if value != nil {
+		body[model.PrivateReasoning] = map[string]string{"model": name, "content": *value}
+	}
+}
+
 func stepFor(tool string) int {
 	switch tool {
 	case "list_tasks", "get_task", "list_constraints", "view_prototype", "view_images", "project_status", "task_runs", "recall", "diagnose", "engine_quota", "task_log", "diagnose_dispatch":
 		return 1
-	case "create_tasks", "confirm_draft", "move_task", "task_action", "reassign_task", "start_investigation", "heal_dispatch":
+	case "create_tasks", "confirm_draft", "move_task", "task_action", "set_deps", "reassign_task", "start_investigation", "heal_dispatch":
 		return 3
 	case "record_constraint", "ask_decision", "remember", "propose_tasks":
 		return 2
@@ -295,11 +377,18 @@ func stepFor(tool string) int {
 	return 1
 }
 
-func progressBody(active int, done bool, summary string) map[string]any {
+func progressBody(active int, summary, notice string) map[string]any {
+	// done closes the live indicator, even if writing ended early.
+	done := active == len(steps)
+	if notice != "" {
+		summary = notice
+	}
 	st := make([]map[string]string, len(steps))
 	for i, l := range steps {
 		state := "todo"
 		switch {
+		case notice != "" && i == writeStep:
+			state = "interrupted"
 		case done || i < active:
 			state = "done"
 		case i == active:
@@ -317,13 +406,20 @@ func progressBody(active int, done bool, summary string) map[string]any {
 func failureText(err error) (text, detail string) {
 	detail = strings.TrimSpace(err.Error())
 	var he *provider.HTTPError
+	if errors.As(err, &he) && strings.Contains(he.Body, "reasoning_content") {
+		// A validation error may echo private fields from the submitted request.
+		detail = fmt.Sprintf("model API returned %d", he.Status)
+	}
 	if errors.As(err, &he) && he.Status == 429 {
 		return "我这边的模型现在被限流或额度用完了，过一会儿再试，也可以去设置里换个模型来源。", detail
 	}
 	if errors.As(err, &he) && (he.Status == 401 || he.Status == 403) {
 		return "我这边的模型鉴权没通过，你去设置里检查一下密钥和模型来源。", detail
 	}
-	return "我刚才没连上模型，稍后再试一次吧。", detail
+	if errors.As(err, &he) && he.Status == 400 {
+		return "我发给模型的请求被拒绝了，原消息已保留。", detail
+	}
+	return "我这次没能收到模型的回复，原消息已保留。", detail
 }
 
 func (a *Agent) pmBot(projectID string) *model.Bot {

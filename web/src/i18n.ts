@@ -73,6 +73,7 @@ const zh = {
     verify: '验收中',
     merge: '合并中',
     done: '已完成',
+    canceled: '已取消',
     doneToggle: '已完成 ({{count}})',
     doneToggleExpandAria: '展开已完成列，共 {{count}} 项任务',
     doneToggleCollapseAria: '收起已完成列，共 {{count}} 项任务',
@@ -90,6 +91,7 @@ const zh = {
       verify: '开发完成、正在验收的任务会显示在这里',
       merge: '通过验收、等待合并的变更会显示在这里',
       done: '合并完成的任务会显示在这里',
+      canceled: '任务取消后会显示在这里',
     },
     priority: {
       high: '高优先级',
@@ -462,7 +464,7 @@ const zh = {
     waitingQueue: '排队中',
   },
   runKind: { dev: '开发', verify: '验收', integrate: '合并', resolve: '解决冲突', sync: '同步最新代码', knowledge: '写入知识', design: '设计', spike: '调研' },
-  run: { queued: '排队中', running: '运行中', succeeded: '成功', failed: '失败', lost: '失联', suspended: '挂起', canceled: '已取消', log: '日志', noLog: '还没有日志', cancel: '取消运行', canceled_toast: '已请求取消' },
+  run: { queued: '排队中', running: '运行中', succeeded: '成功', failed: '失败', lost: '失联', suspended: '挂起', transient: '临时错误', canceled: '已取消', log: '日志', noLog: '还没有日志', cancel: '取消运行', canceled_toast: '已请求取消' },
   spaces: {
     title: '空间',
     subtitle: '接入的机器，开发和验收都在这里跑',

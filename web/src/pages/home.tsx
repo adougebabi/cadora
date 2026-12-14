@@ -1,16 +1,15 @@
-import { isRunningTask } from '@/lib/queue'
 import { useState, type ReactNode } from 'react'
 import { Link, Navigate } from '@tanstack/react-router'
-import { Boxes, UsersRound, ChevronDown, ChevronRight, Plus, Search } from 'lucide-react'
+import { Boxes, UsersRound, ChevronDown, ChevronRight, Plus, Search, Server } from 'lucide-react'
 import { NavigationMenu } from '@/components/layout/menu'
 import { ListSkeleton, EmptyState, ErrorState } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { BotAvatar, MemberAvatar } from '@/components/bot/avatar'
-import { useTasks, useAllBots, useConversations, useProjects } from '@/lib/queries'
+import { BotAvatar, MemberAvatar, PmUnreadDot } from '@/components/bot/avatar'
+import { useAllBots, useConversations, useProjectActivity, useProjects } from '@/lib/queries'
+import { formatActivityCount } from '@/lib/queue'
 import { useIsDesktop } from '@/lib/use-desktop'
 import type { Conversation } from '@/lib/types'
-import { lastGroupView } from '@/store/ui'
 
 export default function HomePage() {
   // Same breakpoint as the shell: phones and tablets get the workbench, desktop has the sidebar.
@@ -66,6 +65,7 @@ function Workbench() {
 
   const list = conversations.data ?? []
   const groups = list.filter(c => c.kind === 'group' && c.projectId)
+  const activity = useProjectActivity(groups.map(c => c.projectId!))
   const term = query.trim().toLowerCase()
   const projects = groups.map(group => {
     const pid = group.projectId!
@@ -92,6 +92,9 @@ function Workbench() {
               <Boxes aria-hidden className="size-6 text-primary" strokeWidth={1.75} />Cadora
             </div>
             <div className="flex items-center gap-2">
+              <Button variant="ghost" size="touch" className="rounded-full" render={<Link to="/spaces" />}>
+                <Server />空间
+              </Button>
               <Button type="button" variant="ghost" size="icon" aria-label="搜索" onClick={() => setSearching(true)} className={roundButton}>
                 <Search />
               </Button>
@@ -113,20 +116,21 @@ function Workbench() {
           const Chevron = open ? ChevronDown : ChevronRight
           const team = bots.filter(b => b.projectId === pid)
           const pmBot = team.find(b => b.role === 'pm')
+          const count = formatActivityCount(activity.get(pid))
           return (
             <section key={pid} aria-label={name}>
               <button type="button" aria-expanded={open} onClick={() => toggle(pid)}
                 className="-ms-1 flex min-h-11 w-full items-center gap-1.5 rounded-lg px-1 text-start text-base font-semibold">
-                <Chevron aria-hidden className="size-3.5" />
+                <Chevron aria-hidden className="size-3.5 shrink-0" />
                 <span className="truncate">{name}</span>
-                <RunningCount pid={pid} />
+                {count && <span className="rail-count tabular-nums">{count}</span>}
               </button>
               {open && (
                 <ul className="space-y-1">
                   <Row kind="pm" pid={pid} title="PM" conversation={pm}
                     avatar={pmBot ? <MemberAvatar bot={pmBot} size={40} /> : <BotAvatar role="pm" seed={7} shape="squircle" size={40} />} />
                   <Row kind="group" pid={pid} title={`${name} · 项目组`} conversation={group}
-                    avatar={<UsersRound className="size-11 rounded-full bg-muted p-2.5 text-muted-foreground" />} />
+                    avatar={<UsersRound aria-hidden="true" className="size-11 rounded-full bg-muted p-2.5 text-muted-foreground" />} />
                 </ul>
               )}
             </section>
@@ -158,7 +162,10 @@ function Row({ kind, pid, title, conversation, avatar }: {
                 className="shrink-0 text-xs text-muted-foreground tabular-nums">{formatUpdated(at)}</time>
             )}
           </span>
-          <span className="mt-0.5 block truncate text-[13px] text-muted-foreground">{preview || '还没有消息'}</span>
+          <span className="mt-0.5 flex items-center gap-2 text-[13px] text-muted-foreground">
+            <span className="truncate">{preview || '还没有消息'}</span>
+            {kind === 'pm' && (conversation?.unread ?? 0) > 0 && <PmUnreadDot />}
+          </span>
         </span>
   </>
   const className = 'flex min-h-[76px] items-center gap-3 rounded-xl px-1 py-2.5 hover:bg-black/[0.03] dark:hover:bg-white/5'
@@ -166,19 +173,7 @@ function Row({ kind, pid, title, conversation, avatar }: {
     <li>
       {kind === 'pm'
         ? <Link to="/p/$pid/pm" params={{ pid }} data-testid="workbench-row" className={className}>{body}</Link>
-        // ui-design-language 二.2: the project entry opens the group chat by default, or the view picked last time.
-        : lastGroupView(pid) === 'knowledge'
-          ? <Link to="/p/$pid/knowledge" params={{ pid }} data-testid="workbench-row" className={className}>{body}</Link>
-          : <Link to="/p/$pid/group" params={{ pid }} search={lastGroupView(pid) === 'board' ? { tab: 'board' } : {}} data-testid="workbench-row" className={className}>{body}</Link>}
+        : <Link to="/p/$pid/group" params={{ pid }} search={{}} data-testid="workbench-row" className={className}>{body}</Link>}
     </li>
   )
-}
-
-function RunningCount({ pid }: { pid: string }) {
-  const tasks = useTasks(pid)
-  const count = tasks.data?.filter(task => task.kind !== 'parent' && isRunningTask(task)).length
-  return <span className="ms-auto inline-flex shrink-0 items-center gap-1.5 text-[13px] font-normal text-muted-foreground tabular-nums">
-    <span className={count ? 'size-2 rounded-full bg-info' : 'size-2 rounded-full bg-muted-foreground/50'} />
-    {count ?? '未知'} 运行中
-  </span>
 }

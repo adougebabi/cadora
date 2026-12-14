@@ -280,3 +280,28 @@ func TestContainerSkipLeavesChildren(t *testing.T) {
 		t.Fatalf("a closed container stays closed: %s", got.State)
 	}
 }
+
+func TestAllCanceledChildrenCompleteContainer(t *testing.T) {
+	s, _ := mqSetup(t, 1)
+	kids, err := s.CreateTasks("demo", "头像", []store.NewTask{{Title: "A", Bot: "demo-dev-1"}, {Title: "B", Bot: "demo-dev-1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := kids[0].ParentID
+	if _, err := s.TaskActionWithReason(kids[0].ID, "cancel", "pm", " 改用分层头像 "); err != nil {
+		t.Fatal(err)
+	}
+	if got := state(t, s, kids[0].ID); got.ParkedReason != "改用分层头像" {
+		t.Fatal(got.ParkedReason)
+	}
+	if got := state(t, s, id); got.State != "triage" {
+		t.Fatal(got.State)
+	}
+	if _, err := s.TaskAction(kids[1].ID, "cancel"); err != nil {
+		t.Fatal(err)
+	}
+	if got := state(t, s, id); got.State != "done" {
+		t.Fatal(got.State)
+	}
+	noOpenDecision(t, s, id)
+}

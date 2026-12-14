@@ -674,15 +674,16 @@ func (n *Node) integrate(ctx context.Context, spec store.RunSpec, rep *reporter)
 	if head == "" || targetHead == "" {
 		return failed("无法读取任务分支或 %s 的最新提交", spec.Repo.Target)
 	}
-	if treeOf(ctx, work, "HEAD") == treeOf(ctx, work, target) {
+	if tree := treeOf(ctx, work, "HEAD"); tree != "" && tree == treeOf(ctx, work, target) {
 		summary := "目标分支 " + spec.Repo.Target + " 已包含此任务的全部改动"
 		rep.log(summary)
-		return store.RunResult{Outcome: "succeeded", Summary: summary, Merged: true, MergeSHA: targetHead, BaseSHA: base, HeadSHA: targetHead, AutoResolved: autoResolved}
+		return store.RunResult{Outcome: "succeeded", Summary: summary, Merged: true, AlreadyIncluded: true, BaseSHA: base, AutoResolved: autoResolved}
 	}
 	if r := s.push(ctx); r != nil {
 		r.AutoResolved = autoResolved
 		return *r
 	}
+	var pushedAt int64
 	subject := squashSubject(spec)
 	switch spec.Merge.Mode {
 	case "direct":
@@ -697,22 +698,45 @@ func (n *Node) integrate(ctx context.Context, spec store.RunSpec, rep *reporter)
 		if _, err := git(ctx, work, "push", "-q", "origin", head+":refs/heads/"+spec.Repo.Target); err != nil {
 			return failed("推送到 %s 失败（可能刚有别的提交，重试即可）：%v", spec.Repo.Target, err)
 		}
+		pushedAt = time.Now().UnixMilli()
 	default: // pr
 		if _, err := exec.LookPath("gh"); err != nil {
 			return failed("这台空间上没有 gh，无法走 PR；装好并登录 gh，或在项目设置里把合并方式改成「直接推送」")
 		}
 		rep.activity("创建 PR")
-		if out, err := ghRun(ctx, work, spec.Repo.URL, "pr", "create", "--base", spec.Repo.Target, "--head", spec.Repo.Branch, "--title", subject, "--body", "由 "+brand.Name+" 合并："+spec.TaskID); err != nil && !strings.Contains(out, "already exists") {
+		out, err := ghRun(ctx, work, spec.Repo.URL, "pr", "create", "--base", spec.Repo.Target, "--head", spec.Repo.Branch, "--title", subject, "--body", "由 "+brand.Name+" 合并："+spec.TaskID)
+		if err != nil && !strings.Contains(out, "already exists") {
 			return failed("创建 PR 失败：%s", strings.TrimSpace(out))
 		}
-		if r := landPR(ctx, work, spec, base, rep, func() *store.RunResult { return s.run(ctx, true) }); r != nil {
+		// gh prints the PR URL both on creation and when the PR already exists.
+		match := prURL.FindStringSubmatch(out)
+		if match == nil {
+			return failed("无法从 gh 输出确认 PR 编号：%s", strings.TrimSpace(out))
+		}
+		number := match[1]
+		if r := landPR(ctx, work, spec, number, base, rep, func() *store.RunResult { return s.run(ctx, true) }); r != nil {
 			r.AutoResolved = autoResolved
 			return *r
 		}
-		git(ctx, work, "fetch", "-q", "origin")
-		head = strings.TrimSpace(gitOr(ctx, work, "rev-parse", target))
+		head = mergedPRCommit(ctx, work, spec, number, strings.TrimSpace(gitOr(ctx, work, "rev-parse", "HEAD")))
 	}
-	return store.RunResult{Outcome: "succeeded", Summary: "已压缩合并到 " + spec.Repo.Target, Merged: true, MergeSHA: head, BaseSHA: base, HeadSHA: head, AutoResolved: autoResolved}
+	return store.RunResult{Outcome: "succeeded", Summary: "已压缩合并到 " + spec.Repo.Target, Merged: true, Pushed: head != "", PushedAt: pushedAt, MergeSHA: head, BaseSHA: base, HeadSHA: head, AutoResolved: autoResolved}
+}
+
+var prURL = regexp.MustCompile(`(?m)^\s*https?://[^\s]+/pull/([1-9][0-9]*)/?\s*$`)
+
+// The target may already have advanced. Only use the PR for the synced task head.
+func mergedPRCommit(ctx context.Context, work string, spec store.RunSpec, number, head string) string {
+	out, err := ghRun(ctx, work, spec.Repo.URL, "pr", "view", number, "--json", "state,baseRefName,headRefOid,mergeCommit")
+	var pr struct {
+		State, BaseRefName, HeadRefOID string
+		MergeCommit                    struct{ OID string }
+	}
+	if err != nil || json.Unmarshal([]byte(out), &pr) != nil || pr.State != "MERGED" ||
+		pr.BaseRefName != spec.Repo.Target || head == "" || pr.HeadRefOID != head {
+		return ""
+	}
+	return pr.MergeCommit.OID
 }
 
 // targetSync brings the task branch (the detached HEAD in work) up to the latest target before a merge.
@@ -727,6 +751,25 @@ type targetSync struct {
 	syncedTo string
 	// dirty: HEAD has a sync merge the task branch on origin does not have yet.
 	dirty bool
+}
+
+// Compare the synced trees, including when dev was already an ancestor.
+// With rename detection off, moving out is a deletion and moving in an addition.
+func (s *targetSync) checkArtifacts(ctx context.Context, targetHead string) *store.RunResult {
+	if s.spec.Repo.Target != "dev" {
+		return nil
+	}
+	raw, err := git(ctx, s.work, "diff", "--no-renames", "--diff-filter=d", "--name-only", "-z", targetHead, "HEAD", "--", "artifacts/")
+	if err != nil {
+		return &store.RunResult{Outcome: "failed", Summary: "读取 artifacts/ 改动失败：" + err.Error(), BaseSHA: s.base}
+	}
+	if raw == "" {
+		return nil
+	}
+	paths := strings.Split(strings.TrimSuffix(raw, "\x00"), "\x00")
+	reason := "artifacts/ 下新增或修改的任务产物会占用仓库空间，不能合入 dev。请从提交中移除以下改动，把截图等证据放在任务附件或服务器本地，不要提交。\n- " + strings.Join(paths, "\n- ")
+	s.rep.log(reason)
+	return &store.RunResult{Outcome: "failed", NoRetry: true, Summary: reason, BaseSHA: s.base}
 }
 
 // run merges the latest target into the branch unless it already contains it, then reruns the task's
@@ -753,6 +796,9 @@ func (s *targetSync) run(ctx context.Context, fetch bool) *store.RunResult {
 		return nil
 	}
 	if _, err := git(ctx, s.work, "merge-base", "--is-ancestor", target, "HEAD"); err == nil {
+		if blocked := s.checkArtifacts(ctx, targetHead); blocked != nil {
+			return blocked
+		}
 		s.syncedTo = targetHead
 		s.rep.log(fmt.Sprintf("任务分支已包含最新的 %s（%s），不用再同步", name, shortRev(targetHead)))
 		return nil
@@ -773,6 +819,9 @@ func (s *targetSync) run(ctx context.Context, fetch bool) *store.RunResult {
 		return &store.RunResult{Outcome: "failed", Summary: "同步最新的 " + name + " 时有冲突", Conflict: true, ConflictFiles: left, BaseSHA: s.base}
 	}
 	*s.autoResolved = append(*s.autoResolved, resolved...)
+	if blocked := s.checkArtifacts(ctx, targetHead); blocked != nil {
+		return blocked
+	}
 	s.syncedTo, s.dirty = targetHead, true
 	// Rerun the task's checks on the synced branch: the recipe's pre-merge checks (all of them when a
 	// conflict was settled by script) and the task's own acceptance checks.
@@ -886,7 +935,7 @@ var prPoll = 15 * time.Second
 // target in, rerun the checks, push) when the target moved on, and stops only for what a rerun cannot
 // fix: failed CI or checks (back to dev), a conflict (back to dev), or a rule only a person can satisfy.
 // nil means merged.
-func landPR(ctx context.Context, work string, spec store.RunSpec, base string, rep *reporter, resync func() *store.RunResult) *store.RunResult {
+func landPR(ctx context.Context, work string, spec store.RunSpec, number, base string, rep *reporter, resync func() *store.RunResult) *store.RunResult {
 	const (
 		maxSyncs = 5
 		maxStuck = 4 // polls with nothing pending and the merge still refused
@@ -898,7 +947,7 @@ func landPR(ctx context.Context, work string, spec store.RunSpec, base string, r
 	}
 	// One task, one commit on the target: always squash, with a one-line message (an empty body keeps
 	// GitHub from listing every commit of the branch).
-	args := []string{"pr", "merge", spec.Repo.Branch, "--squash", "--subject", squashSubject(spec), "--body", ""}
+	args := []string{"pr", "merge", number, "--squash", "--subject", squashSubject(spec), "--body", ""}
 	syncs, stuck := 0, 0
 	for ctx.Err() == nil {
 		rep.activity("压缩合并 PR")
@@ -907,7 +956,7 @@ func landPR(ctx context.Context, work string, spec store.RunSpec, base string, r
 			return nil
 		}
 		refused := lastLine(out)
-		st, verr := prStatus(ctx, work, spec.Repo.URL, spec.Repo.Branch)
+		st, verr := prStatus(ctx, work, spec.Repo.URL, number)
 		if verr != nil {
 			return failed("合并 PR 失败：%s", strings.TrimSpace(out))
 		}
@@ -966,8 +1015,8 @@ type prState struct {
 	pending int
 }
 
-func prStatus(ctx context.Context, work, repo, branch string) (*prState, error) {
-	out, err := ghRun(ctx, work, repo, "pr", "view", branch, "--json", "state,mergeStateStatus,statusCheckRollup")
+func prStatus(ctx context.Context, work, repo, number string) (*prState, error) {
+	out, err := ghRun(ctx, work, repo, "pr", "view", number, "--json", "state,mergeStateStatus,statusCheckRollup")
 	if err != nil {
 		return nil, fmt.Errorf("%s", strings.TrimSpace(out))
 	}

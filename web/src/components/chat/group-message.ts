@@ -44,3 +44,27 @@ export function groupDispatches(messages: Message[]) {
     return start ? [m, start] : [m]
   })
 }
+
+export function isUpdate(m?: Message) {
+  if (!m || !/^(group|pm):/.test(m.conversationId) || m.author === 'user') return false
+  if (m.kind === 'event') return !m.handoff
+  if (m.kind !== 'text') return false
+  if (m.author === 'system' || m.system === true) return true
+  // Patrol reports predating the system flag were sent as ordinary bot text.
+  return m.conversationId.startsWith('group:') && m.author.startsWith('bot:') &&
+    /^我清理了 \d+ 个(?:残留进程|工作目录|临时分支|依赖缓存).*，释放(?:了 \d+ 字节空间|的空间大小未知)。$/.test(m.text)
+}
+
+export function sameUpdates(a: Message | undefined, b: Message | undefined) {
+  return a && b && isUpdate(a) && isUpdate(b) && a.conversationId === b.conversationId &&
+    new Date(a.at).toDateString() === new Date(b.at).toDateString()
+}
+
+export function readableSpace(text: string) {
+  return text.replace(/释放了\s*(\d+)\s*字节/g, (_, raw) => {
+    const mb = Number(raw) / 1024 ** 2
+    const size = mb >= 1024 ? (mb / 1024).toFixed(2) + ' GB'
+      : mb > 0 && mb < 0.01 ? '不足 0.01 MB' : Number(mb.toFixed(2)) + ' MB'
+    return '释放了 ' + size
+  })
+}

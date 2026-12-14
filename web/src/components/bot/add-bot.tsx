@@ -36,7 +36,7 @@ export function EngineSelect({ list, value, change, close, disabled, current, sp
         API 引擎尚未配置
         <Link to="/settings" search={{ section: 'engines' }} onClick={close} className="inline-flex min-h-11 items-center font-medium text-primary">去设置</Link>
       </div>}
-      {selected?.api && apiReady(selected.api) && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{selected.api.model}</p>}
+      {selected?.key === 'api' && selected.api && apiReady(selected.api) && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{selected.api.model}</p>}
     </div>
   )
 }
@@ -58,7 +58,8 @@ export function AddBotSheet({ projectId, open, onOpenChange }: { projectId: stri
   const [engine, setEngine] = useState('')
   const projectSpaces = (spaces.data ?? []).filter((s) => s.projects.includes(projectId)).map((s) => s.id)
   const list = engines.data ?? []
-  const chosen = engine && list.some((e) => e.key === engine) ? engine : (list.find((e) => !unavailable(e) && engineSpaces(e, projectSpaces).length > 0) ?? list[0])?.key ?? ''
+  const available = list.filter(e => !unavailable(e))
+  const chosen = engine || (available.find(e => engineSpaces(e, projectSpaces).length > 0) ?? available[0])?.key || ''
   const allowed = list.some(e => e.key === chosen && !unavailable(e))
   const defaultName = `${t(`role.${role}`)}-${(bots.data ?? []).filter((b) => b.role === role).length + 1}`
 

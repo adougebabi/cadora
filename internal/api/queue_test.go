@@ -257,9 +257,14 @@ func TestDispatchParentHTTP(t *testing.T) {
 	if code != 200 || first["tasks"].([]any)[0].(map[string]any)["parentId"] != nil {
 		t.Fatalf("single: %d %v", code, first)
 	}
-	code, batch, _ := c.do("POST", path, `{"title":"交互优化批次","tasks":[{"title":"侧栏折叠"},{"title":"看板排序"}]}`)
+	code, batch, _ := c.do("POST", path, `{"title":"交互优化批次","tasks":[{"title":"侧栏折叠","module":"导航"},{"title":"看板排序","module":"看板","deps":["侧栏折叠"]}]}`)
 	if code != 200 {
 		t.Fatalf("batch: %d %v", code, batch)
+	}
+	code, childDetail, _ := c.do("GET", "/api/v1/tasks/T-4", "")
+	deps, _ := childDetail["deps"].([]any)
+	if code != 200 || childDetail["module"] != "看板" || len(deps) != 1 || deps[0] != "T-3" {
+		t.Fatal(code, childDetail)
 	}
 	for _, child := range batch["tasks"].([]any) {
 		if child.(map[string]any)["parentId"] != "T-2" {
@@ -285,5 +290,17 @@ func TestDispatchParentHTTP(t *testing.T) {
 		if code, _, _ := c.do("PATCH", "/api/v1/tasks/"+id, `{"parentId":"T-1"}`); code < 400 {
 			t.Fatalf("nested %s", id)
 		}
+	}
+}
+
+func TestSlotSharesHTTP(t *testing.T) {
+	c := queueClient(t)
+	code, p, _ := c.do("GET", "/api/v1/projects/demo/slot-shares", "")
+	if code != 200 || p["total"] != 0.0 || p["eligible"] != 0.0 || len(p["bots"].([]any)) == 0 {
+		t.Fatal(code, p)
+	}
+	code, _, _ = c.do("GET", "/api/v1/projects/missing/slot-shares", "")
+	if code != 404 {
+		t.Fatal(code)
 	}
 }

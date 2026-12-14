@@ -85,7 +85,7 @@ type EngineSpec struct {
 	SessionCost float64           `json:"sessionCost,omitempty"`
 	Key         string            `json:"key"`
 	Custom      *engine.CustomDef `json:"custom,omitempty"` // an engine defined in the app (any CLI)
-	// API: run through the engine's model API instead of its CLI (API mode). The key is filled in only in the
+	// API: settings for the standalone API engine. The key is filled in only in the
 	// spec handed to the space; the copy kept with the run has it removed (see redactSpec).
 	API        *engine.APIConfig `json:"api,omitempty"`
 	Model      string            `json:"model,omitempty"`
@@ -106,8 +106,6 @@ type Detected struct {
 	Docker    bool                  `json:"docker"`
 	Browser   bool                  `json:"browser"`
 	Engines   []string              `json:"engines"` // engine keys whose CLI is installed
-	// APIEngines: engine keys whose model API key the space holds in its environment (API mode, T-167).
-	APIEngines []string `json:"apiEngines,omitempty"`
 	// Disk used by run worktrees (<data>/space/work) and repository caches (<data>/space/repos), in bytes.
 	WorkBytes int64 `json:"workBytes,omitempty"`
 	RepoBytes int64 `json:"repoBytes,omitempty"`
@@ -127,7 +125,7 @@ type Detected struct {
 // (how it runs work, what it reports, new RunSpec fields it must act on): a space with a lower revision is
 // offered this server's binary and updates itself. Server-only changes leave it alone, so deploying the
 // server does not restart every space.
-const SpaceRevision = 5
+const SpaceRevision = 6
 
 // Space program features, reported in Detected.Features.
 const (
@@ -175,7 +173,7 @@ type RunResult struct {
 	engine.TokenUsage
 	SessionID    string  `json:"sessionId,omitempty"`
 	SessionCost  float64 `json:"sessionCostUSD,omitempty"` // the engine session's cumulative cost, when it reports one
-	Outcome      string  `json:"outcome"`                  // succeeded, failed, quota
+	Outcome      string  `json:"outcome"`                  // succeeded, failed, quota; transient is assigned by the scheduler
 	Summary      string  `json:"summary"`
 	Commits      int     `json:"commits"`
 	FilesChanged int     `json:"filesChanged"`
@@ -203,8 +201,11 @@ type RunResult struct {
 	NoRecipe      bool               `json:"noRecipe,omitempty"`
 	Conflict      bool               `json:"conflict,omitempty"`
 	ConflictFiles []string           `json:"conflictFiles,omitempty"`
-	Merged        bool               `json:"merged,omitempty"`
-	MergeSHA      string             `json:"mergeSha,omitempty"`
+	// AlreadyIncluded means the target already contained the changes and no commit was created.
+	AlreadyIncluded bool   `json:"alreadyIncluded,omitempty"`
+	Merged          bool   `json:"merged,omitempty"`
+	PushedAt        int64  `json:"pushedAt,omitempty"` // Target push acknowledgement, in Unix milliseconds.
+	MergeSHA        string `json:"mergeSha,omitempty"`
 	// AutoResolved: conflicted files the space settled by script (rerere, lockfiles, both-side insertions).
 	AutoResolved []string `json:"autoResolved,omitempty"`
 	// BranchFiles: the files the task branch changes against the target (dev and resolve runs), so the merge
@@ -222,6 +223,9 @@ type RunResult struct {
 	// SiteArtifact: a code-mode design's static build (.tar.gz), clickable like an HTML prototype.
 	SiteArtifact string `json:"siteArtifact,omitempty"`
 	NoRetry      bool   `json:"noRetry,omitempty"`
+	// TimedOut: the run hit its single-run time limit (T-241); dev runs free their slot and requeue with
+	// their saved progress instead of counting as a rework or failure.
+	TimedOut bool `json:"timedOut,omitempty"`
 	// EngineFailure: why the model API stopped the run (engine.FailureAuth … FailureConfig), for the task's
 	// recovery panel; empty for every other result.
 	EngineFailure string `json:"engineFailure,omitempty"`
@@ -338,14 +342,14 @@ func syncEngines(tx *sql.Tx, spaceID string, det Detected, now int64) error {
 			state = apiEngineState(tx, det)
 		}
 		if _, err := tx.Exec(`INSERT INTO engine_accounts(space_id,engine,state,limited_until) VALUES(?,?,?,0)
-			ON CONFLICT(space_id,engine) DO UPDATE SET state=excluded.state,limited_until=0,limit_reason='',limit_reset=0,limit_source='',
+			ON CONFLICT(space_id,engine) DO UPDATE SET state=excluded.state,limited_until=0,limit_reason='',limit_reset=0,limit_source='',limit_bot='',probe_at=0,probe_note='',probes=0,
 				utilization=CASE WHEN engine_accounts.state='limited' THEN 0 ELSE engine_accounts.utilization END
 			WHERE engine_accounts.state!='limited' OR engine_accounts.limited_until<=?`,
 			spaceID, engineLabel(key), state, now); err != nil {
 			return err
 		}
 	}
-	return syncAPIAccounts(tx, spaceID, det.APIEngines, now)
+	return nil
 }
 
 // Engine accounts are shown by label (as in the demo data); runs refer to engines by key.
@@ -403,6 +407,8 @@ type HelloReply struct {
 	Cleanup       []CleanupItem     `json:"cleanup"`
 	// Targets: projects whose target branch head it should report (see ReportTargetHeads).
 	Targets []TargetWatch `json:"targets,omitempty"`
+	// Probes: paused engine accounts to try now (spaces with FeatureProbe, see ReportProbe; T-303).
+	Probes []EngineProbe `json:"probes,omitempty"`
 }
 
 // Hello marks a space online, updates what it can do, and says what else it should do.
@@ -411,6 +417,7 @@ func (s *Store) Hello(spaceID, version string, det Detected, running []string) (
 	var wants []KnowledgeWant
 	var checks []CheckWant
 	var targets []TargetWatch
+	var probes []EngineProbe
 	var slots int
 	err := s.write([]string{TopicSpaces, TopicTasks, TopicMessages, TopicBots, TopicInbox}, func(tx *sql.Tx) error {
 		now := s.now()
@@ -442,13 +449,17 @@ func (s *Store) Hello(spaceID, version string, det Detected, running []string) (
 		wants = knowledgeWants(tx, spaceID, now)
 		checks = checkWants(tx, spaceID, now)
 		targets = targetWatches(tx, spaceID)
+		var err error
+		if probes, err = dueProbes(tx, spaceID, now); err != nil {
+			return err
+		}
 		tx.QueryRow("SELECT slots FROM spaces WHERE id=?", spaceID).Scan(&slots)
 		return nil
 	})
 	if kill == nil {
 		kill = []string{}
 	}
-	return HelloReply{Kill: kill, Knowledge: wants, Checks: checks, Engines: s.CustomEngines(), Slots: slots, Targets: targets}, err
+	return HelloReply{Kill: kill, Knowledge: wants, Checks: checks, Engines: s.CustomEngines(), Slots: slots, Targets: targets, Probes: probes}, err
 }
 
 func (s *Store) touchSpace(tx *sql.Tx, spaceID string) error {
@@ -524,6 +535,7 @@ type NewTask struct {
 	// engine when this one is out of quota, a bot for the task's size). Otherwise the task keeps Bot.
 	Pool     bool              `json:"pool"`
 	Criteria []model.Criterion `json:"criteria"`
+	Module   string            `json:"module"`
 	Deps     []string          `json:"deps"`
 	Areas    []string          `json:"areas"`
 	// Checks prove the acceptance criteria (each names the criteria it covers). Written by PM or the
@@ -697,8 +709,8 @@ func (s *Store) insertTask(tx *sql.Tx, projectID string, task *preparedTask, des
 			return err
 		}
 	}
-	if in.Parent != "" {
-		if _, err := tx.Exec("UPDATE tasks SET parent_id=? WHERE id=?", in.Parent, id); err != nil {
+	if in.Parent != "" || in.Module != "" {
+		if _, err := tx.Exec("UPDATE tasks SET parent_id=?,module=? WHERE id=?", in.Parent, strings.TrimSpace(in.Module), id); err != nil {
 			return err
 		}
 	}
@@ -834,25 +846,25 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			return nil
 		}
 		type cand struct {
-			runID, taskID, kind, botID, projectID, title, brief, branch, criteria, deps, areas, lastReport, checks, prototypeID string
-			botName, engine, engineKey, fallback, model, repo, target, settings                                                 string
-			size, changedFiles, engineMode                                                                                      string
-			attempt                                                                                                             int
-			repair                                                                                                              bool
+			runID, taskID, kind, botID, owner, projectID, title, brief, branch, criteria, deps, areas, lastReport, checks, prototypeID string
+			botName, engine, engineKey, fallback, model, repo, target, settings                                                        string
+			size, changedFiles                                                                                                         string
+			attempt                                                                                                                    int
+			repair, transient                                                                                                          bool
 		}
-		rows, err := tx.Query(`SELECT r.id, r.task_id, r.kind, r.bot_id, r.attempt, r.repair, t.project_id, t.title, t.brief, t.branch, t.criteria, t.deps, t.areas, t.last_report, t.checks, t.prototype_id, t.size, t.changed_files, t.engine_mode,
+		rows, err := tx.Query(`SELECT r.id, r.task_id, r.kind, r.bot_id, t.bot_id, r.attempt, r.repair, json_extract(nullif(r.result,''),'$.transientCount') IS NOT NULL, t.project_id, t.title, t.brief, t.branch, t.criteria, t.deps, t.areas, t.last_report, t.checks, t.prototype_id, t.size, t.changed_files,
 				COALESCE(b.name,''), COALESCE(b.engine,''), COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), COALESCE(b.model,''), p.repo, COALESCE(NULLIF(t.target_branch,''), p.target_branch), p.settings
 			FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id AND b.enabled AND NOT b.deleted JOIN projects p ON p.id=t.project_id
-			WHERE r.state='queued' AND r.cancel=0 AND (` + runnableTaskState + `)
+			WHERE r.state='queued' AND r.cancel=0 AND coalesce(json_extract(nullif(r.result,''),'$.retryAt'),0)<=? AND (`+runnableTaskState+`)
 			AND NOT EXISTS (SELECT 1 FROM runs active WHERE active.task_id=r.task_id AND active.state='running')
-			ORDER BY ` + dispatchOrder)
+			ORDER BY `+dispatchOrder, s.now())
 		if err != nil {
 			return err
 		}
 		var cands []cand
 		for rows.Next() {
 			var c cand
-			if err := rows.Scan(&c.runID, &c.taskID, &c.kind, &c.botID, &c.attempt, &c.repair, &c.projectID, &c.title, &c.brief, &c.branch, &c.criteria, &c.deps, &c.areas, &c.lastReport, &c.checks, &c.prototypeID, &c.size, &c.changedFiles, &c.engineMode,
+			if err := rows.Scan(&c.runID, &c.taskID, &c.kind, &c.botID, &c.owner, &c.attempt, &c.repair, &c.transient, &c.projectID, &c.title, &c.brief, &c.branch, &c.criteria, &c.deps, &c.areas, &c.lastReport, &c.checks, &c.prototypeID, &c.size, &c.changedFiles,
 				&c.botName, &c.engine, &c.engineKey, &c.fallback, &c.model, &c.repo, &c.target, &c.settings); err != nil {
 				rows.Close()
 				return err
@@ -861,6 +873,8 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 		}
 		rows.Close()
 		situations := map[string]*flow.Situation{}
+		plans := map[string]map[string]flow.BotShare{}
+		fixed := map[string]bool{}
 		for _, c := range cands {
 			if c.kind == "dev" || c.kind == "verify" || c.kind == "integrate" {
 				// Sub-tasks were hung under it after it was queued: it is a container now, not work to run.
@@ -931,14 +945,48 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				c.botID, c.botName, c.engine, c.engineKey, c.fallback, c.model = b.id, b.name, b.engine, b.engineKey, "", b.model
 				tx.Exec("UPDATE runs SET bot_id=?, engine=? WHERE id=?", b.id, b.engine, c.runID)
 			}
-			if agentRun(c.kind) && !taskPinned(tx, c.taskID) && !c.repair {
-				// A started task waits for its own bot's quota; another bot of the pool does not take it (T-158).
-				// One not started is handed over by quotaTriage, which says so in the group.
-				if _, held := botQuotaHold(tx, c.projectID, c.botID, c.kind, c.engineMode == "api"); held {
+			pool := agentRun(c.kind) && !taskPinned(tx, c.taskID) && !c.repair && !c.transient
+			var shares map[string]flow.BotShare
+			if c.kind == "dev" || c.kind == "verify" || c.kind == "integrate" {
+				shares = plans[c.projectID]
+				if shares == nil {
+					plan, err := s.slotSharesTx(tx, c.projectID, sit, fixed)
+					if err != nil {
+						return err
+					}
+					if plan.Free == 0 {
+						continue
+					}
+					shares = map[string]flow.BotShare{}
+					for _, b := range plan.Bots {
+						shares[b.BotID] = b
+					}
+					plans[c.projectID] = shares
+				}
+				// Verification and integration use the task's developer share even
+				// when the executor is a verifier or git has no bot of its own.
+				if c.kind == "dev" {
+					pool = pool && !fixed[c.taskID]
+					if !pool && shares[c.botID].Additional == 0 {
+						continue
+					}
+				} else if b, exists := shares[c.owner]; exists && b.Additional == 0 {
 					continue
 				}
+			}
+			if pool {
+				// The slot snapshot already binds started development to its bot.
+				// Fresh pool work can use another grant immediately.
+				if c.kind != "dev" {
+					if _, held := botQuotaHold(tx, c.projectID, c.botID, c.kind); held {
+						continue
+					}
+				}
 				// Pool task: the bot that can run it here now (see pickPoolBot).
-				b, ok := pickPoolBot(tx, spaceID, c.projectID, c.kind, c.size, c.botID, c.engineMode == "api")
+				if owner := sit.GroupOwner[c.taskID]; c.kind == "dev" && owner != "" && shares[owner].HasQuota {
+					shares = map[string]flow.BotShare{owner: shares[owner]}
+				}
+				b, ok := pickGrantedBot(tx, spaceID, c.projectID, c.kind, c.size, c.botID, shares)
 				if !ok {
 					continue
 				}
@@ -957,26 +1005,24 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			}
 			engineKey := c.engineKey
 			engineName := c.engine
-			apiTask := c.engineMode == "api"
 			if agentRun(c.kind) {
-				usable := engineUsableFor(tx, spaceID, engineKey, apiTask)
-				nearlyOut := usable && !runsAPI(tx, engineKey, apiTask) && engineUtilization(tx, spaceID, engineKey) >= NearlyOutOfQuota
+				usable := engineUsable(tx, spaceID, engineKey, c.botID)
+				nearlyOut := usable && engineUtilization(tx, spaceID, engineKey) >= NearlyOutOfQuota
 				if !usable || nearlyOut {
-					if c.fallback != "" && engineUsableFor(tx, spaceID, c.fallback, apiTask) {
+					if c.fallback != "" && engineUsable(tx, spaceID, c.fallback, c.botID) {
 						engineKey, engineName = c.fallback, engineLabel(c.fallback)
 					} else if !usable {
 						continue
 					}
 				}
 			}
-			// API mode (T-167): the run goes through the model API, under the engine's API account.
-			useAPI := (agentRun(c.kind) || c.kind == "resolve") && runsAPI(tx, engineKey, apiTask)
-			if useAPI {
-				engineName = apiLabel(engineKey)
+			maxMins := runMinutes(c.size)
+			if c.kind == "dev" {
+				maxMins = devTimeoutMinutes(st)
 			}
 			sp := RunSpec{RunID: c.runID, Kind: c.kind, TaskID: c.taskID, ProjectID: c.projectID, Attempt: c.attempt, Title: c.title,
 				Repo:   RepoSpec{URL: c.repo, Target: c.target, Branch: c.branch},
-				Engine: EngineSpec{Key: engineKey, Model: c.model, MaxMinutes: runMinutes(c.size)},
+				Engine: EngineSpec{Key: engineKey, Model: c.model, MaxMinutes: maxMins},
 				Merge:  MergeSpec{Mode: st.MergeMode}}
 			if engineKey == engine.APIEngineKey && (agentRun(c.kind) || c.kind == "resolve") {
 				// The API engine (T-216): its own settings, the key for the space only (see redactSpec). The
@@ -984,12 +1030,6 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				sp.Engine.API = apiEngineSpec(tx)
 				sp.Engine.MaxTurns = engine.DefaultAPIMaxTurns
 				engineName = engine.APIEngineLabel
-			}
-			if useAPI {
-				sp.Engine.API = apiSpec(tx, engineKey)
-				if sp.Engine.MaxTurns == 0 {
-					sp.Engine.MaxTurns = engine.DefaultAPIMaxTurns
-				}
 			}
 			// A rework continues the previous dev session when it runs on the same engine; whether it is the
 			// same space is the space's call (it resumes only in the session's own directory, see EngineSpec).
@@ -1001,7 +1041,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				}
 				// An API run has no CLI session to continue: it gets the full brief (and the task branch with
 				// the earlier progress).
-				if session.engine == engineKey && !useAPI {
+				if session.engine == engineKey && engineKey != engine.APIEngineKey {
 					sp.Engine.SessionID, sp.Engine.SessionRun, sp.Engine.ResumePrompt = session.id, session.run, c.lastReport
 					sp.Engine.SessionCost = session.cost
 				}
@@ -1117,8 +1157,6 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				}
 				if engineKey != c.engineKey {
 					text += "，主引擎额度快用完或不可用，我改用备用引擎"
-				} else if useAPI && apiTask {
-					text += "，这次直接调模型 API，不走订阅 CLI"
 				}
 			case "verify":
 				text = fmt.Sprintf("我开始验收 %s（在 %s 上）", sp.TaskID, spaceName)
@@ -1169,6 +1207,7 @@ func previousSession(tx *sql.Tx, taskID, botID, kind string) (devSession, error)
 	err := tx.QueryRow(`SELECT id, json_extract(result,'$.sessionId'), json_extract(spec,'$.engine.key'),
 			COALESCE(json_extract(result,'$.sessionCostUSD'), cost, 0)
 		FROM runs WHERE task_id=? AND bot_id=? AND kind=? AND state NOT IN ('queued','running','lost','canceled')
+			AND coalesce(json_extract(nullif(result,''),'$.timedOut'),0)=0
 		ORDER BY created DESC, rowid DESC LIMIT 1`, taskID, botID, kind).Scan(&session.run, &id, &key, &session.cost)
 	if errors.Is(err, sql.ErrNoRows) {
 		return devSession{}, nil
@@ -1180,19 +1219,16 @@ func previousSession(tx *sql.Tx, taskID, botID, kind string) (devSession, error)
 	return session, nil
 }
 
-// engineUsable: key can run on spaceID now, through the account it uses (its CLI, or its API in API mode).
-func engineUsable(tx *sql.Tx, spaceID, key string) bool {
-	return engineUsableFor(tx, spaceID, key, false)
-}
-
-// engineUsableFor is engineUsable for a task that may have been switched to API mode (apiTask).
-func engineUsableFor(tx *sql.Tx, spaceID, key string, apiTask bool) bool {
+// engineUsable: key can run on spaceID now for botID, through its own account. A pause scoped to another
+// bot does not stop it (T-303).
+func engineUsable(tx *sql.Tx, spaceID, key, botID string) bool {
 	if key == "" {
 		return false
 	}
-	var state string
-	err := tx.QueryRow("SELECT state FROM engine_accounts WHERE space_id=? AND engine=?", spaceID, engineAccount(tx, key, apiTask)).Scan(&state)
-	return err == nil && state == "ok"
+	var state, limitBot string
+	var used float64
+	err := tx.QueryRow("SELECT state, limit_bot, utilization FROM engine_accounts WHERE space_id=? AND engine=?", spaceID, engineLabel(key)).Scan(&state, &limitBot, &used)
+	return err == nil && (state == "ok" && used < 1 || (state == "limited" && limitBot != "" && limitBot != botID))
 }
 
 // touched: a task's declared areas plus the files its branch changed (JSON columns).
@@ -1203,19 +1239,20 @@ func touched(areas, changed string) []string {
 	return append(a, c...)
 }
 
-func doneTasks(tx *sql.Tx) (map[string]bool, error) {
+func taskCompletion(tx *sql.Tx, projectID string) (map[string]bool, error) {
 	done := map[string]bool{}
-	rows, err := tx.Query("SELECT id FROM tasks WHERE state='done'")
+	rows, err := tx.Query("SELECT id, state='done' FROM tasks WHERE project_id=?", projectID)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		var id string
-		if err := rows.Scan(&id); err != nil {
+		var finished bool
+		if err := rows.Scan(&id, &finished); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		done[id] = true
+		done[id] = finished
 	}
 	rows.Close()
 	return done, rows.Err()
@@ -1228,7 +1265,10 @@ func situation(tx *sql.Tx, projectID string, st model.ProjectSettings, now int64
 		return nil, err
 	}
 	var err error
-	sit.DoneTasks, err = doneTasks(tx)
+	if err := developmentGroups(tx, projectID, sit); err != nil {
+		return nil, err
+	}
+	sit.DoneTasks, err = taskCompletion(tx, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -1384,7 +1424,7 @@ func (s *Store) ownRun(tx *sql.Tx, spaceID, runID string) (state string, err err
 func (s *Store) RunEvents(spaceID, runID string, evs []RunEvent) (bool, error) {
 	cancel := false
 	var lines []string
-	err := s.write([]string{TopicBots, TopicTasks, TopicSpaces}, func(tx *sql.Tx) error {
+	err := s.write([]string{TopicBots, TopicTasks, TopicSpaces, TopicMessages, TopicInbox}, func(tx *sql.Tx) error {
 		state, err := s.ownRun(tx, spaceID, runID)
 		if err != nil {
 			return err
@@ -1422,6 +1462,10 @@ func (s *Store) RunEvents(spaceID, runID string, evs []RunEvent) (bool, error) {
 				act := truncate(e.Text, 40)
 				tx.Exec("UPDATE bots SET activity=?, last_seen=? WHERE id=?", act, now, botID)
 				tx.Exec("UPDATE runs SET summary=? WHERE id=?", act, runID)
+			case "quota":
+				if err := s.quotaEvent(tx, now, spaceID, runID, botID, e); err != nil {
+					return err
+				}
 			case "usage":
 				tx.Exec("UPDATE runs SET cost=? WHERE id=?", e.CostUSD, runID)
 				if e.Utilization > 0 {
@@ -1465,8 +1509,8 @@ func (s *Store) appendLog(runID string, lines []string) error {
 
 // RunLog returns the last lines of a run's log.
 func (s *Store) RunLog(runID string, last int) ([]string, error) {
-	var record, pmLog string
-	err := s.db.QueryRow("SELECT limit_record, coalesce(json_extract(nullif(result,''),'$.pmLog'),'') FROM runs WHERE id=?", runID).Scan(&record, &pmLog)
+	var record, pmLog, retry string
+	err := s.db.QueryRow("SELECT CASE WHEN state='transient' THEN summary ELSE '' END, limit_record, coalesce(json_extract(nullif(result,''),'$.pmLog'),'') FROM runs WHERE id=?", runID).Scan(&retry, &record, &pmLog)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, notFound("run", runID)
 	}
@@ -1480,6 +1524,9 @@ func (s *Store) RunLog(runID string, last int) ([]string, error) {
 	lines := []string{}
 	if len(raw) > 0 {
 		lines = strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+	}
+	if retry != "" {
+		lines = append(lines, retry)
 	}
 	if pmLog != "" {
 		lines = append(lines, strings.Split(strings.TrimSpace(pmLog), "\n")...)
@@ -1548,9 +1595,10 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		var canceled int
 		var resetID int64
 		var pmLog string
+		var transientCount int
 		if err := tx.QueryRow(`SELECT kind, task_id, bot_id, started, engine, cancel, quota_reset_id,
-			coalesce(json_extract(nullif(result,''),'$.pmLog'),'') FROM runs WHERE id=?`, runID).
-			Scan(&kind, &taskID, &botID, &started, &engine, &canceled, &resetID, &pmLog); err != nil {
+			coalesce(json_extract(nullif(result,''),'$.pmLog'),''),coalesce(json_extract(nullif(result,''),'$.transientCount'),0) FROM runs WHERE id=?`, runID).
+			Scan(&kind, &taskID, &botID, &started, &engine, &canceled, &resetID, &pmLog, &transientCount); err != nil {
 			return err
 		}
 		t, err := taskTx(tx, taskID)
@@ -1565,6 +1613,11 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		tx.QueryRow("SELECT name FROM spaces WHERE id=?", spaceID).Scan(&spaceName)
 		tx.QueryRow("SELECT name FROM bots WHERE id=?", botID).Scan(&botName)
 		minutes := int((now - started + 59_999) / 60_000)
+		devTimeout := kind == "dev" && (r.TimedOut || (r.Outcome == "failed" && legacyDevTimeout.MatchString(r.Summary)))
+		if devTimeout {
+			r.TimedOut = true
+		}
+		transient := !devTimeout && (agentRun(kind) || kind == "knowledge" || kind == "resolve") && classifyFailure(&r)
 		outcome := map[string]string{"succeeded": "succeeded", "failed": "failed", "quota": "suspended"}[r.Outcome]
 		if outcome == "" {
 			return fail(400, "INVALID", "outcome must be succeeded, failed or quota")
@@ -1617,11 +1670,13 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 
 		agent := agentRun(kind)
 		stepState := map[string]string{"dev": "ready", "design": "designing", "investigate": "ready"}[kind]
-		if agent && outcome != "suspended" {
-			// Engines that do not say they are out of quota (or are signed out, misconfigured) fail fast
-			// without changing anything: after a few in a row the engine is paused like an exhausted one.
+		if transient {
+			return f.retryTransient(runID, botID, summary, r.EngineFailure, transientCount)
+		}
+		if agent && outcome != "suspended" && !devTimeout {
+			// Only unexplained fast failures contribute to the local pause counter.
 			quick := outcome == "failed" && r.Commits == 0 && r.Gate == nil && now-started < QuickFailure.Milliseconds()
-			if why, err := s.noteEngineResult(tx, spaceID, engine, runID, quick, r.Summary); err != nil {
+			if why, err := s.noteEngineResult(tx, spaceID, engine, botID, runID, quick, r.Summary); err != nil {
 				return err
 			} else if why != "" {
 				// The engine is to blame, not the task: queue the step again (another bot of the pool, or the
@@ -1635,7 +1690,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		}
 
 		if outcome == "suspended" {
-			record := limitRecord{RunID: runID, SpaceID: spaceID, Engine: engine, CheckedAt: now, ResetAt: r.ResetAt, RetryAt: r.ResetAt}
+			record := limitRecord{RunID: runID, SpaceID: spaceID, BotID: botID, Engine: engine, CheckedAt: now, ResetAt: r.ResetAt, RetryAt: r.ResetAt}
 			if r.Quota != nil {
 				record.QuotaReport = *r.Quota
 			}
@@ -1684,8 +1739,8 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			if agent && !started && t.Kind != "parent" {
 				// Not started (T-158): another bot that takes its size and can run now takes it, pinned or not,
 				// without waiting for the quota. The run keeps why (quotaHandOver).
-				if hold, held := botQuotaHold(tx, t.ProjectID, botID, kind, t.EngineMode == "api"); held {
-					if to, ok := pickStandIn(tx, t.ProjectID, kind, t.Size, botID, t.EngineMode == "api"); ok {
+				if hold, held := botQuotaHold(tx, t.ProjectID, botID, kind); held {
+					if to, ok := pickStandIn(tx, t.ProjectID, kind, t.Size, botID); ok {
 						return s.quotaHandOver(tx, now, t.ProjectID, taskID, kind, runID, botID, hold, to)
 					}
 				}
@@ -1729,6 +1784,9 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			}
 			return f.rework("原型没做出来："+summary, "design")
 		case "dev":
+			if devTimeout {
+				return f.requeueDevTimeout(runID, botID, r, summary)
+			}
 			if r.Gate != nil && !r.Gate.Passed {
 				return f.gateBlocked(botID, *r.Gate, r.Summary)
 			}
@@ -1891,8 +1949,12 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				rememberHead(tx, t.ProjectID, r.MergeSHA) // the flow's own push, not one from outside
 				endRepair(tx, taskID)
 				tx.Exec("UPDATE tasks SET state='done', parked_reason='', updated=? WHERE id=?", now, taskID)
-				line := chatLine{Text: fmt.Sprintf("我把 %s 合并到 %s 了（%s）", taskID, firstNonEmpty(t.TargetBranch, p.TargetBranch), shortSHA(r.MergeSHA))}
-				if r.MergeSHA != "" {
+				target := firstNonEmpty(t.TargetBranch, p.TargetBranch)
+				line := chatLine{Text: fmt.Sprintf("我把 %s 合并到 %s 了", taskID, target)}
+				if r.AlreadyIncluded {
+					line.Text = fmt.Sprintf("我确认 %s 已包含 %s 的全部改动，无需再合并", target, taskID)
+				} else if r.MergeSHA != "" {
+					line.Text += "（" + shortSHA(r.MergeSHA) + "）"
 					ref := map[string]any{"kind": "commit", "id": shortSHA(r.MergeSHA), "sha": r.MergeSHA}
 					if url := CommitWebURL(p.Repo, r.MergeSHA); url != "" {
 						ref["url"] = url
@@ -1912,6 +1974,15 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				}
 				_, err = insertMessage(tx, now, "pm:"+t.ProjectID, "pm", "text", map[string]any{"taskId": taskID, "text": fmt.Sprintf("我把 %s「%s」合并完了。", taskID, t.Title), systemNoticeKey: true})
 				return err
+			case outcome == "failed" && r.NoRetry:
+				// PM uses the space's full verdict, including paths beyond the short run summary.
+				if _, err := tx.Exec("UPDATE tasks SET state='parked', parked_reason=?, updated=? WHERE id=?", r.Summary, now, taskID); err != nil {
+					return err
+				}
+				return f.escalate("merge_failed", "我暂停了 "+taskID+" 的合并，请按详情处理合并检查问题后再重试。", r.Summary, taskID+" 的合并问题处理好了吗？", []model.Option{
+					{ID: "retry", Label: "重新检查", Detail: "重新检查任务分支并尝试合并"},
+					{ID: "cancel", Label: "取消任务", Detail: "先不做了，分支保留"},
+				})
 			case r.Conflict:
 				return f.handBackConflict(f.conflictReport(r.ConflictFiles), "合并冲突", r.ConflictFiles, true)
 			case len(r.Checks) > 0 && outcome == "failed":
@@ -2222,7 +2293,7 @@ func (s *Store) sweep() (err error) {
 		if _, err := tx.Exec("UPDATE spaces SET state='offline' WHERE state='online' AND last_seen < ?", now-SpaceOfflineAfter.Milliseconds()); err != nil {
 			return err
 		}
-		if _, err := tx.Exec("UPDATE engine_accounts SET state='ok', limited_until=0, utilization=0, limit_reason='', limit_reset=0, limit_source='' WHERE state='limited' AND limited_until <= ?", now); err != nil {
+		if _, err := tx.Exec("UPDATE engine_accounts SET "+clearLimit+" WHERE state='limited' AND limited_until <= ?", now); err != nil {
 			return err
 		}
 		// Record any occupied slot before retiring incompatible legacy claims.
@@ -2248,7 +2319,7 @@ func (s *Store) sweep() (err error) {
 			return err
 		}
 		// Revalidate each anomaly against the current run before releasing anything.
-		rows, err := tx.Query("SELECT id,task_id,heartbeat,started,spec,cancel FROM runs WHERE state='running'")
+		rows, err := tx.Query("SELECT id,task_id,kind,heartbeat,started,spec,cancel FROM runs WHERE state='running'")
 		if err != nil {
 			return err
 		}
@@ -2259,9 +2330,10 @@ func (s *Store) sweep() (err error) {
 		var ls []lost
 		for rows.Next() {
 			var l lost
+			var kind string
 			var heartbeat, started int64
 			var raw string
-			if err := rows.Scan(&l.id, &l.task, &heartbeat, &started, &raw, &l.canceled); err != nil {
+			if err := rows.Scan(&l.id, &l.task, &kind, &heartbeat, &started, &raw, &l.canceled); err != nil {
 				rows.Close()
 				return err
 			}
@@ -2270,11 +2342,19 @@ func (s *Store) sweep() (err error) {
 			} else {
 				var sp RunSpec
 				decodeJSON(raw, &sp)
-				limit := time.Duration(max(sp.Engine.MaxMinutes, runMinutes("large")))*time.Minute + RunOvertimeGrace
+				mins := sp.Engine.MaxMinutes
+				if mins <= 0 {
+					if kind == "dev" {
+						mins = DefaultDevTimeoutMinutes
+					} else {
+						mins = runMinutes("large")
+					}
+				}
+				limit := time.Duration(mins)*time.Minute + RunOvertimeGrace
 				if started <= 0 || now-started <= limit.Milliseconds() {
 					continue
 				}
-				l.reason = fmt.Sprintf("运行 %s 已超过执行时限和宽限期 %s", l.id, limit)
+				l.reason = fmt.Sprintf("运行 %s 已超过执行时限 %d 分钟和宽限期 %s", l.id, mins, RunOvertimeGrace)
 			}
 			ls = append(ls, l)
 		}
@@ -2309,7 +2389,7 @@ func (s *Store) sweep() (err error) {
 		if err := s.quotaTriage(tx, now); err != nil {
 			return err
 		}
-		if err := resumeQuota(tx, now, "", ""); err != nil {
+		if _, err := resumeQuota(tx, now, "", "", ""); err != nil {
 			return err
 		}
 		return s.repairAssignments(tx, now)
@@ -2356,8 +2436,8 @@ func (s *Store) RunResultOf(runID string) (*RunResult, error) {
 
 // AddBot adds a bot to a project's team. engineKey is the adapter a space runs (claude, codex, script, …).
 func (s *Store) AddBot(projectID, role, name, engineKey string) (*model.Bot, error) {
-	if !contains([]string{"design", "dev", "verify"}, role) {
-		return nil, fail(400, "INVALID", "role must be design, dev or verify")
+	if !contains([]string{"design", "dev", "verify", "pm"}, role) {
+		return nil, fail(400, "INVALID", "role must be design, dev, verify or pm")
 	}
 	name = strings.TrimSpace(name)
 	if name == "" || utf8.RuneCountInString(name) > 16 {
@@ -2377,6 +2457,9 @@ func (s *Store) AddBot(projectID, role, name, engineKey string) (*model.Bot, err
 	}
 	var id string
 	err := s.write([]string{TopicBots}, func(tx *sql.Tx) error {
+		if err := validateBotEngine(tx, engineKey); err != nil {
+			return err
+		}
 		var err error
 		for i := 1; ; i++ {
 			id = fmt.Sprintf("%s-%s-%d", projectID, role, i)
@@ -2621,7 +2704,7 @@ const NearlyOutOfQuota = 0.95
 
 func engineUtilization(tx *sql.Tx, spaceID, key string) float64 {
 	var u float64
-	tx.QueryRow("SELECT utilization FROM engine_accounts WHERE space_id=? AND engine=?", spaceID, engineAccount(tx, key, false)).Scan(&u)
+	tx.QueryRow("SELECT utilization FROM engine_accounts WHERE space_id=? AND engine=?", spaceID, engineLabel(key)).Scan(&u)
 	return u
 }
 

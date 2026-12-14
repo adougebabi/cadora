@@ -65,8 +65,6 @@ func Detect() store.Detected {
 			d.Engines = append(d.Engines, e.Info().Key)
 		}
 	}
-	// Engines whose model API key this machine holds in its environment (only the names, never the key).
-	d.APIEngines = engine.APIEnvKeys()
 	return d
 }
 
@@ -145,6 +143,8 @@ type Node struct {
 	NoAutoUpdate bool
 	// Executable is the program file an update replaces (tests); empty means this program.
 	Executable string
+	// runTimeout overrides a run's execution deadline in tests; nil uses spec.Engine.MaxMinutes.
+	runTimeout func(store.RunSpec) time.Duration
 
 	mu       sync.Mutex
 	running  map[string]context.CancelFunc
@@ -347,6 +347,9 @@ func (n *Node) hello(ctx context.Context) error {
 	}
 	if len(out.Targets) > 0 {
 		go n.watchTargets(ctx, out.Targets)
+	}
+	if len(out.Probes) > 0 {
+		n.probeEngines(ctx, out.Probes)
 	}
 	if out.CleanupID != "" {
 		n.wg.Add(1) // Run waits for it, so nothing is still deleting once the node has stopped

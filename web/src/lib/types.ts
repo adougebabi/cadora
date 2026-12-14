@@ -56,6 +56,7 @@ export interface ProjectSettings {
   approvalTimeout: 'wait' | 'recommended' | 'cancel'
   dailyBudget: number
   taskMaxRuns?: number
+  devTimeoutMinutes?: number
   devSpaces: string[]
   verifySpaces: string[]
 }
@@ -93,6 +94,7 @@ export interface Criterion {
 }
 
 interface QuotaTarget {
+  localPause?: boolean
   spaceId: string
   name: string
 }
@@ -123,7 +125,7 @@ export interface Task {
   /** One-based task rank in the project scheduler, independent of board position. */
   queueRank?: number
   queueReason?: string
-  queueWait?: 'dependency' | 'quota'
+  queueWait?: 'dependency' | 'dependency_error' | 'quota'
   /** Why a queued task has not started yet ("马上开始" when it starts at the next poll). */
   waiting?: string
   botId?: string
@@ -192,7 +194,7 @@ export interface QueueEntry {
   queuePos: number
   queueRank?: number
   queueReason?: string
-  queueWait?: 'dependency' | 'quota'
+  queueWait?: 'dependency' | 'dependency_error' | 'quota'
   waiting?: string
 }
 
@@ -203,7 +205,7 @@ export interface Run {
   botId: string
   spaceId: string
   engine: string
-  state: 'queued' | 'running' | 'succeeded' | 'failed' | 'lost' | 'suspended' | 'canceled'
+  state: 'queued' | 'running' | 'succeeded' | 'failed' | 'lost' | 'suspended' | 'transient' | 'canceled'
   startedAt: number
   endedAt?: number
   summary: string
@@ -264,7 +266,7 @@ export interface Space {
   }
   workBytes: number // disk used by run worktrees
   repoBytes: number // disk used by repository caches
-  engines: { name: string; state: 'ok' | 'limited' | 'missing'; until?: number; limitReason?: string; localPause?: boolean; resetActive?: boolean; resets?: { id: number; user: string; at: number; expiresAt?: number; canceledBy?: string; canceledAt?: number }[]; limitReset?: boolean; utilization?: number }[]
+  engines: { name: string; state: 'ok' | 'limited' | 'missing'; until?: number; limitReason?: string; limitSource?: string; localPause?: boolean; resetActive?: boolean; affectedCount?: number; resets?: { id: number; localPause?: boolean; user: string; at: number; expiresAt?: number; canceledBy?: string; canceledAt?: number }[]; limitReset?: boolean; utilization?: number; /** Bot the pause applies to; empty: the whole account. */ limitBot?: string; limitBotName?: string; /** Next automatic probe (ms) and what the last one found. */ probeAt?: number; probeNote?: string }[]
   projects: string[]
   /** One entry per occupied slot. */
   running?: SlotRun[]
@@ -469,6 +471,7 @@ export interface Conversation {
 export type Author = 'user' | 'pm' | 'inbox' | 'system' | `bot:${string}`
 
 interface MessageBase {
+  system?: boolean
   id: string
   conversationId: string
   author: Author
@@ -488,7 +491,30 @@ export interface ChatImage {
   height: number
 }
 
-export interface TextMessage extends MessageBase {
+interface ReplyStatus {
+  finishReason?: string
+  replyNotice?: string
+  replyStatus?: 'length' | 'unconfirmed' | 'read_error' | 'error' | 'interrupted'
+}
+
+interface PMChoice {
+  chosen?: string
+  chosenLabel?: string
+  chosenAt?: number
+  taskIds?: string[]
+  botNames?: string[]
+  resolved?: boolean
+}
+
+export interface TextMessage extends MessageBase, PMChoice, ReplyStatus {
+  retryOf?: string
+  draftState?: 'open' | 'created' | 'superseded'
+  summary?: string
+  tasks?: { title: string; side: '前端' | '后端'; botName: string; criteria: string[] }[]
+  criteriaCount?: number
+  decisionId?: string
+  question?: string
+  options?: DecisionCardMessage['options']
   kind: 'text'
   detail?: string
   /** Markdown source; rendered as Markdown in the bubble, raw HTML stays text. */
@@ -533,9 +559,9 @@ export interface DispatchItem {
 }
 
 /** A live, compact progress line (e.g. PM breaking a request into tasks). Expands to its steps. */
-export interface ProgressMessage extends MessageBase {
+export interface ProgressMessage extends MessageBase, ReplyStatus {
   kind: 'progress'
-  steps: { label: string; state: 'done' | 'active' | 'todo' }[]
+  steps: { label: string; state: 'done' | 'active' | 'todo' | 'interrupted' }[]
   done: boolean
   summary?: string
 }
@@ -576,14 +602,20 @@ export interface ResultCardMessage extends MessageBase {
   actions?: { id: string; label: string; primary?: boolean }[]
 }
 
-export interface DecisionCardMessage extends MessageBase {
+export interface DecisionCardMessage extends MessageBase, PMChoice {
+  situation?: string
+  draftId?: string
   kind: 'decision'
   decisionId: string
   taskId?: string
   question: string
+  context?: string
+  draft?: {
+    summary: string
+    tasks: { title: string; assignee: string; criteria: string[] }[]
+  }
+  createdTasks?: { id: string; assignee: string }[]
   options: { id: string; label: string; detail: string; recommended?: boolean }[]
-  chosen?: string
-  resolved?: boolean
 }
 
 export interface PrototypeScreenshot {

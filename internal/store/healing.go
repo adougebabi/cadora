@@ -245,7 +245,7 @@ func (f *flowTx) availableBot(kind, previous string) (string, error) {
 		if kind == "design" && designRunsInCode(f.tx, f.t.PrototypeID, f.t.Branch, p.Settings) && !spaceHasFeature(f.tx, sp, FeatureDesignCode) {
 			continue
 		}
-		b, ok := pickPoolBot(f.tx, sp, p.ID, kind, f.t.Size, previous, f.t.EngineMode == "api")
+		b, ok := pickPoolBot(f.tx, sp, p.ID, kind, f.t.Size, previous)
 		if !ok {
 			continue
 		}
@@ -285,6 +285,7 @@ func (s *Store) repairAssignments(tx *sql.Tx, now int64) error {
 	rows, err := tx.Query(`SELECT r.id,t.id,r.bot_id,r.kind,r.state FROM runs r JOIN tasks t ON t.id=r.task_id
  LEFT JOIN bots b ON b.id=r.bot_id
  WHERE r.cancel=0 AND r.repair=0 AND t.bot_pinned=0 AND r.kind IN ('dev','design','investigate')
+ AND json_extract(nullif(r.result,''),'$.transientCount') IS NULL
  AND ((r.state='queued' AND (` + runnableTaskState + `))
  OR (r.state='suspended' AND t.state='parked' AND t.merge_repair_at=0 AND r.quota_reset_id=0
  AND NOT EXISTS (SELECT 1 FROM runs newer WHERE newer.task_id=t.id AND newer.rowid>r.rowid)))
@@ -293,7 +294,7 @@ func (s *Store) repairAssignments(tx *sql.Tx, now int64) error {
  AND (b.id IS NULL OR b.deleted OR NOT b.enabled OR
  (json_array_length(b.levels)>0 AND NOT EXISTS (SELECT 1 FROM json_each(b.levels) WHERE value=t.size))
  OR NOT EXISTS (SELECT 1 FROM space_assignments a JOIN spaces sp ON sp.id=a.space_id
- JOIN engine_accounts e ON e.space_id=sp.id WHERE a.project_id=t.project_id AND sp.state='online' AND e.engine=b.engine AND e.state='ok'))
+ JOIN engine_accounts e ON e.space_id=sp.id WHERE a.project_id=t.project_id AND sp.state='online' AND e.engine=b.engine AND ` + accountOpen("e", "b.id") + `))
  ORDER BY ` + dispatchOrder)
 	if err != nil {
 		return err
@@ -322,7 +323,7 @@ func (s *Store) repairAssignments(tx *sql.Tx, now int64) error {
 			if d.blocked {
 				return nil
 			}
-			if _, kept := keptForQuota(tx, f.t.ProjectID, c.task, c.bot, c.kind, f.t.EngineMode == "api"); kept {
+			if _, kept := keptForQuota(tx, f.t.ProjectID, c.task, c.bot, c.kind); kept {
 				// Started and its bot is out of quota: it waits for that bot (T-158).
 				return nil
 			}

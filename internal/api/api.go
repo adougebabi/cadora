@@ -268,6 +268,9 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		// The label picker: preset labels plus the custom ones this project's tasks already use.
 		return s.Store.Labels(r.PathValue("p"))
 	})
+	a("GET /api/v1/projects/{p}/slot-shares", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return s.Store.SlotShares(r.PathValue("p"))
+	})
 	a("GET /api/v1/projects/{p}/queue", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return s.Store.Queue(r.PathValue("p"))
 	})
@@ -351,7 +354,15 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 			}
 			return t, err
 		}
-		t, err := s.Store.TaskAction(r.PathValue("id"), r.PathValue("action"))
+		var input struct {
+			Reason string `json:"reason"`
+		}
+		if r.PathValue("action") == "cancel" {
+			if err := decode(r, &input, 64<<10); err != nil {
+				return nil, err
+			}
+		}
+		t, err := s.Store.TaskActionWithReason(r.PathValue("id"), r.PathValue("action"), "user", input.Reason)
 		if err == nil {
 			s.wakeSpaces()
 		}
@@ -428,6 +439,17 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 			s.OnUserMessage(m)
 		}
 		return m, err
+	})
+	a("POST /api/v1/conversations/{id}/messages/{reply}/retry", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		if s.OnUserMessage == nil {
+			return nil, &store.Error{Status: 503, Code: "PM_UNAVAILABLE", Message: "PM 暂时无法接收消息"}
+		}
+		m, err := s.Store.ClaimPMRetry(r.PathValue("id"), r.PathValue("reply"))
+		if err != nil {
+			return nil, err
+		}
+		s.OnUserMessage(m)
+		return map[string]string{"messageId": m.ID}, nil
 	})
 	a("POST /api/v1/conversations/{id}/images", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		// The raw image is the body; the file name rides in a header (URL-encoded) so no multipart parsing is needed.

@@ -87,8 +87,8 @@ func (s *Store) Import(d ImportData) error {
 			if pos == 0 {
 				pos = len(d.Tasks) + i + 1
 			}
-			if _, err := tx.Exec("INSERT INTO tasks("+taskCols+",priority,size,labels,queue_pos,parent_id,queue_manual) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-				t.ID, t.ProjectID, t.Kind, t.Title, t.State, t.ParkedReason, t.BotID, encodeJSON(orEmpty(t.Criteria)), encodeJSON(orEmpty(t.Deps)), t.ReworkCount, t.Branch, t.Milestone, t.PrototypeID, t.Summary, encodeJSON(orEmpty(t.Flags)), t.UpdatedAt, t.Brief, encodeJSON(orEmpty(t.Areas)), t.LastReport, encodeJSON(orEmpty(t.Checks)), prio, size, encodeJSON(labels), pos, t.ParentID, t.QueuePos > 0); err != nil {
+			if _, err := tx.Exec("INSERT INTO tasks("+taskCols+",priority,size,labels,queue_pos,parent_id,queue_manual,module) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+				t.ID, t.ProjectID, t.Kind, t.Title, t.State, t.ParkedReason, t.BotID, encodeJSON(orEmpty(t.Criteria)), encodeJSON(orEmpty(t.Deps)), t.ReworkCount, t.Branch, t.Milestone, t.PrototypeID, t.Summary, encodeJSON(orEmpty(t.Flags)), t.UpdatedAt, t.Brief, encodeJSON(orEmpty(t.Areas)), t.LastReport, encodeJSON(orEmpty(t.Checks)), prio, size, encodeJSON(labels), pos, t.ParentID, t.QueuePos > 0, t.Module); err != nil {
 				return err
 			}
 		}

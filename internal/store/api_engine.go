@@ -48,6 +48,14 @@ func apiEngineMissing(q dbq, key string) []string {
 	return engine.APIEngineMissing(apiEngineConfig(q))
 }
 
+// Check inside the bot write transaction in case settings changed since the picker opened.
+func validateBotEngine(tx *sql.Tx, key string) error {
+	if missing := apiEngineMissing(tx, key); len(missing) > 0 {
+		return fail(400, "INVALID", "API 引擎尚未配置完整（缺 %s），请前往「设置 → 引擎 → API 引擎」补全", strings.Join(missing, "、"))
+	}
+	return nil
+}
+
 // maskKey shows that a key is saved without revealing it: at most its last four characters, and only for
 // keys long enough that those say nothing useful.
 func maskKey(key string) string {
@@ -65,8 +73,8 @@ func maskKey(key string) string {
 // apiEngineView is the API engine's settings as the app shows them. The key itself never leaves the server.
 func apiEngineView(q dbq) *EngineAPIView {
 	c := apiEngineConfig(q)
-	v := &EngineAPIView{Mode: "api", Protocol: c.Protocol, BaseURL: c.BaseURL, Model: c.Model, HasKey: strings.TrimSpace(c.Key) != "",
-		KeyMasked: maskKey(c.Key), EnvSpaces: []string{}}
+	v := &EngineAPIView{Protocol: c.Protocol, BaseURL: c.BaseURL, Model: c.Model, HasKey: strings.TrimSpace(c.Key) != "",
+		KeyMasked: maskKey(c.Key)}
 	v.Ready = apiEngineReady(c)
 	return v
 }
@@ -156,14 +164,14 @@ func (s *Store) saveAPIEngine(in EngineAPIInput) (*EngineAPIView, error) {
 			return err
 		}
 		if (key != "" && key != old.Key) || in.BaseURL != old.BaseURL {
-			if _, err := tx.Exec(`UPDATE engine_accounts SET state='ok',limited_until=0,limit_reason='',limit_reset=0,limit_source='',fails=0
+			if _, err := tx.Exec(`UPDATE engine_accounts SET `+clearLimit+`,fails=0
 				WHERE engine=? AND state='limited' AND limit_source IN ('api_auth','api_balance')`, engine.APIEngineLabel); err != nil {
 				return err
 			}
 			if err := refreshAPIEngineAccounts(tx, now); err != nil { // settings may still be incomplete
 				return err
 			}
-			if err := resumeQuota(tx, now, "", ""); err != nil {
+			if _, err := resumeQuota(tx, now, "", "", ""); err != nil {
 				return err
 			}
 		}

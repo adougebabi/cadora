@@ -161,3 +161,15 @@ func TestSkipDesign(t *testing.T) {
 		}
 	}
 }
+
+func TestDependencyEligibility(t *testing.T) {
+	s := Situation{DoneTasks: map[string]bool{"T-1": false}}
+	c := Candidate{RunKind: "dev", Deps: []string{"T-1", "T-new-1"}}
+	if ok, why := Eligible(c, s); ok || why != "依赖异常：上游「T-new-1」不存在" {
+		t.Fatalf("mixed dependencies: %t %s", ok, why)
+	}
+	c.Deps = []string{"T-1"}
+	if ok, why := Eligible(c, s); ok || why != "依赖 T-1 还没完成" {
+		t.Fatalf("corrected dependency: %t %s", ok, why)
+	}
+}

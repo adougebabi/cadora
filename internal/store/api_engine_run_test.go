@@ -3,6 +3,7 @@ package store_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"cadora/internal/engine"
 	"cadora/internal/store"
@@ -48,23 +49,32 @@ func TestAPIEngineHeldUntilConfigured(t *testing.T) {
 	if err != nil || run == nil || run.TaskID != task.ID || run.Engine.Key != "api" {
 		t.Fatalf("after settings %+v %v", run, err)
 	}
-	if run.Engine.API == nil || run.Engine.API.APIOn() {
-		t.Fatalf("the API engine's spec must not carry the CLI engines' mode switch: %+v", run.Engine.API)
+	if run.Engine.API == nil {
+		t.Fatalf("missing API engine settings: %+v", run.Engine.API)
 	}
 }
 
 // T-217 C2: a model API that stays unreachable stops the task where it is, with the cause and the way out;
 // it does not go round the rework loop. An invalid key shows as an auth stop on the task.
 func TestAPIEngineFailureParksTask(t *testing.T) {
-	s, _, sp, b := apiEngineSetup(t)
+	s, c, sp, b := apiEngineSetup(t)
 	if _, err := s.SaveEngineAPI("api", store.EngineAPIInput{Protocol: "openai", BaseURL: "https://llm.example.com/v1", Key: "sk-one-0123456789abcdef", Model: "gpt-5"}); err != nil {
 		t.Fatal(err)
 	}
 	task, _ := s.CreateTask("demo", store.NewTask{Title: "net", Bot: b.ID})
 	run, _ := s.NextRun(sp)
 	summary := "连不上模型 API（llm.example.com），试了 4 次都没成功：dial tcp: i/o timeout。请检查网络和 Base URL 后重试"
-	if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "failed", Summary: summary, NoRetry: true, EngineFailure: engine.FailureNetwork}); err != nil {
-		t.Fatal(err)
+	for i := 0; i <= store.MaxAttempts; i++ {
+		if i > 0 {
+			c.add(30 * time.Second << (i - 1))
+			run, _ = s.NextRun(sp)
+			if run == nil {
+				t.Fatal("missing automatic network retry", i)
+			}
+		}
+		if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "failed", Summary: summary, NoRetry: true, EngineFailure: engine.FailureNetwork}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	got, _ := s.Task(task.ID)
 	if got.State != "parked" || got.EngineFailure != engine.FailureNetwork || got.EngineKey != "api" || !strings.Contains(got.ParkedReason, "Base URL") || got.ReworkCount != 0 {

@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -152,6 +153,13 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 			return nil, err
 		}
 		return s.Store.Hotfix(id, in)
+	}))
+	mux.Handle("POST /space/v1/probe", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
+		var in store.ProbeResult
+		if err := decode(r, &in, 64<<10); err != nil {
+			return nil, err
+		}
+		return map[string]bool{"ok": true}, s.Store.ReportProbe(id, in)
 	}))
 	mux.Handle("POST /space/v1/targets", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
 		var in map[string]string // project → the head of its target branch
@@ -365,20 +373,89 @@ func (s *Server) webSpaceRoutes(a func(string, handler)) {
 		return s.Store.SaveCustomEngine(in)
 	})
 	a("PUT /api/v1/engines/{key}/api", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		if r.PathValue("key") != engine.APIEngineKey {
+			return nil, &store.Error{Status: 410, Code: "GONE", Message: "该操作已下线，请使用独立的 API 引擎"}
+		}
 		var in store.EngineAPIInput
 		if err := decode(r, &in, 4<<10); err != nil {
 			return nil, err
 		}
 		return s.Store.SaveEngineAPI(r.PathValue("key"), in)
 	})
-	a("POST /api/v1/tasks/{id}/engine-mode", func(_ http.ResponseWriter, r *http.Request, session *store.Session) (any, error) {
+	// API engine instances (T-265): add, edit, switch on/off, delete, test. Keys go in, only masked keys come out.
+	instanceID := func(r *http.Request) (int64, error) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil || id <= 0 {
+			return 0, &store.Error{Status: 404, Code: "NOT_FOUND", Message: "找不到这个 API 引擎实例"}
+		}
+		return id, nil
+	}
+	a("GET /api/v1/api-engines", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return s.Store.APIInstances(r.URL.Query().Get("enabled") == "1")
+	})
+	// The selectable instances: switched-off ones are left out.
+	a("GET /api/v1/api-engines/choices", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) {
+		return s.Store.APIInstances(true)
+	})
+	a("POST /api/v1/api-engines", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		var in store.APIInstanceInput
+		if err := decode(r, &in, 4<<10); err != nil {
+			return nil, err
+		}
+		return s.Store.CreateAPIInstance(in)
+	})
+	a("GET /api/v1/api-engines/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		id, err := instanceID(r)
+		if err != nil {
+			return nil, err
+		}
+		return s.Store.APIInstance(id)
+	})
+	a("PATCH /api/v1/api-engines/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		id, err := instanceID(r)
+		if err != nil {
+			return nil, err
+		}
+		var in store.APIInstanceInput
+		if err := decode(r, &in, 4<<10); err != nil {
+			return nil, err
+		}
+		return s.Store.UpdateAPIInstance(id, in)
+	})
+	a("POST /api/v1/api-engines/{id}/enabled", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		id, err := instanceID(r)
+		if err != nil {
+			return nil, err
+		}
 		var in struct {
-			Mode string `json:"mode"`
+			Enabled *bool `json:"enabled"`
 		}
 		if err := decode(r, &in, 1<<10); err != nil {
 			return nil, err
 		}
-		return ok(s.Store.SetTaskEngineMode(r.PathValue("id"), in.Mode, session.User))
+		if in.Enabled == nil {
+			return nil, &store.Error{Status: 400, Code: "INVALID", Message: "请说明启用还是停用（enabled: true 或 false）"}
+		}
+		return s.Store.SetAPIInstanceEnabled(id, *in.Enabled)
+	})
+	a("DELETE /api/v1/api-engines/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		id, err := instanceID(r)
+		if err != nil {
+			return nil, err
+		}
+		return ok(s.Store.DeleteAPIInstance(id))
+	})
+	a("POST /api/v1/api-engines/{id}/test", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		id, err := instanceID(r)
+		if err != nil {
+			return nil, err
+		}
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Minute)
+		defer cancel()
+		return s.Store.TestAPIInstance(ctx, id)
+	})
+	a("POST /api/v1/tasks/{id}/engine-mode", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) {
+		return nil, &store.Error{Status: 410, Code: "GONE", Message: "该操作已下线，请在 bot 详情里选择引擎"}
 	})
 	a("DELETE /api/v1/engines/{key}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return ok(s.Store.DeleteCustomEngine(r.PathValue("key")))

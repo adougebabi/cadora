@@ -6,7 +6,7 @@ import type { Bot, Space } from '@/lib/types'
 const subscribe = (notify: () => void) => onlineManager.subscribe(notify)
 
 export function useSlotSnapshot() {
-  const online = useSyncExternalStore(subscribe, () => onlineManager.isOnline())
+  const online = useSyncExternalStore(subscribe, () => onlineManager.isOnline(), () => true)
   const query = useQuery({ queryKey: ['spaces'], queryFn: api.spaces, refetchInterval: 3000, retry: false })
   return { ...query, isError: !online || query.isError, data: online && !query.isError ? query.data : undefined }
 }

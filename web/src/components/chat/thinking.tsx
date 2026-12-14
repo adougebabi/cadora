@@ -1,6 +1,6 @@
-import { useId, useState, type ReactNode } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Check, ChevronRight, Loader2 } from 'lucide-react'
+import { CircleAlert, Check, ChevronRight, Loader2 } from 'lucide-react'
 import { taskStateMeta, toneDot } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -8,10 +8,10 @@ import type { Bot, ProgressMessage, Task } from '@/lib/types'
 
 /**
  * A bot's processing steps as one borderless live line under the newest message (ui-design-language 一.4):
- * pulsing avatar · "<name> 正在思考 · <current step> (第 n/total 步) ▸". Folded by default, also while the bot works;
+ * "<name> 正在思考 · <current step> (第 n/total 步) ▸". Folded by default, also while the bot works;
  * tapping the line opens the steps in place, lightly, without a card.
  */
-export function ThinkingSteps({ m, name, avatar }: { m: ProgressMessage; name?: string; avatar?: ReactNode }) {
+export function ThinkingSteps({ m, name }: { m: ProgressMessage; name?: string }) {
   const { t } = useTranslation()
   const panelId = useId()
   const [open, setOpen] = useState(false)
@@ -22,23 +22,18 @@ export function ThinkingSteps({ m, name, avatar }: { m: ProgressMessage; name?: 
   const executing = !m.done && m.conversationId.startsWith('pm:')
   const who = name ?? 'PM Bot'
   return (
-    <div data-testid="thinking-line" aria-busy={!m.done || undefined} className="min-w-0">
+    <div data-testid="thinking-line" aria-busy={!m.done || undefined} className="min-w-0 ps-[42px]">
       <button
         type="button"
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen(!open)}
         data-testid="thinking-toggle"
-        className="group flex min-h-11 max-w-full items-center gap-2 rounded-full pe-2 text-start text-[13px] text-muted-foreground outline-none select-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="group flex min-h-11 max-w-full items-center gap-2 rounded-full pe-2 text-start text-xs text-muted-foreground/80 outline-none select-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
       >
-        <span className="relative flex size-6 shrink-0 items-center justify-center" aria-hidden>
-          <span className={cn('relative flex rounded-full', !m.done && 'animate-pulse ring-2 ring-primary/25 motion-reduce:animate-none')}>
-            {executing ? <span className="size-2 rounded-full bg-primary" /> : avatar ?? <span className="size-6 rounded-full bg-muted" />}
-          </span>
-        </span>
-        <span className="min-w-0 truncate">
-          <span className="font-medium text-foreground">{who}</span>
-          {m.done ? (
+        <span className={cn('min-w-0', !m.replyNotice && 'truncate')}>
+          {who}
+          {m.replyNotice ? ` · ${m.replyNotice}` : m.done ? (
             <>
               {' '}{t('chat.stepsDone', { total })}
               {m.summary && <> · {m.summary}</>}
@@ -68,7 +63,7 @@ export function ThinkingSteps({ m, name, avatar }: { m: ProgressMessage; name?: 
             >
               {s.label}
             </span>
-            <span className="sr-only">{t(s.state === 'done' ? 'chat.stepDone' : s.state === 'active' ? 'chat.stepActive' : 'chat.stepTodo')}</span>
+            <span className="sr-only">{s.state === 'interrupted' ? m.replyNotice : t(s.state === 'done' ? 'chat.stepDone' : s.state === 'active' ? 'chat.stepActive' : 'chat.stepTodo')}</span>
           </li>
         ))}
       </ol>
@@ -77,6 +72,7 @@ export function ThinkingSteps({ m, name, avatar }: { m: ProgressMessage; name?: 
 }
 
 function StepIcon({ state }: { state: ProgressMessage['steps'][number]['state'] }) {
+  if (state === 'interrupted') return <CircleAlert className="size-5 shrink-0 text-warning" aria-hidden />
   if (state === 'done')
     return (
       <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-success text-success-foreground" aria-hidden>

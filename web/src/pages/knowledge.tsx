@@ -40,6 +40,17 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
   const [writing,setWriting] = useState<KnowledgeDoc | 'new'>()
   // Keep the selected directory in the URL so browser Back restores the grouped preview.
   const hash = useLocation({select: location => location.hash})
+  useLayoutEffect(() => {
+    if (!k || !/^KP-\d+$/.test(hash)) return
+    const proposal = k.proposals.find(p => p.id === hash)
+    if (proposal && proposal.state !== 'open' && tab !== 'history') {
+      void navigate({search:{tab:'history'}, hash, replace:true})
+      return
+    }
+    const target = document.getElementById(hash)
+    target?.scrollIntoView({block:'center'})
+    target?.focus({preventScroll:true})
+  }, [hash, k, tab, navigate])
   const group = hash === 'archive' ? 'archive' : groups.find(([key]) => key === hash)?.[0]
   const [current,setCurrent] = useState<Selection>({pane:'list'})
   const selection: Selection = current.group === group ? current : {group,pane:'list'}
@@ -112,13 +123,13 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
           {!pending.length && <p className={meta}>没有待处理的提案</p>}
         </section>
         <section>
-          <h2 className="mb-3 font-semibold">生效知识库 {!!docs.length && `（.cadora/ 实时规则 · ${docs.length} 条已生效）`}<span className="ml-3 hidden text-xs font-normal text-muted-foreground sm:inline">—　按规范域分组</span></h2>
+          <h2 className="mb-3 font-semibold">生效知识库</h2>
           {k.issues.map(issue => <p key={issue.path} role="alert" className="mb-2 text-destructive">{issue.path} 读取失败，{issue.message}</p>)}
           <RuleGroups docs={docs} wide={wide}
             openGroup={group => change('library',{group,pane:'list'})}
             openRule={d => change('library',{group:category(d),id:d.id,pane:'detail'})}/>
         </section>
-        <HistoryList records={history.slice(0,5)} recent/>
+        <HistoryList records={history.slice(0,5)}/>
         <Memories projectId={pid} />
       </TabsContent>}
       {tab === 'history' && <TabsContent value="history" className="min-h-0 overflow-y-auto p-4"><HistoryList records={history}/></TabsContent>}
@@ -143,7 +154,7 @@ function ProposalCard({p,update}: {p: Proposal;update:boolean}) {
           <Button className={compact} disabled={review.isPending} onClick={() => act('approve')}>写入仓库</Button>
         </div>
   )
-  return <article className={cn(frame,'min-w-0')}>
+  return <article id={p.id} tabIndex={-1} className={cn(frame,'min-w-0 focus:ring-2 focus:ring-ring')}>
     <div className="space-y-2 px-3 pt-3 pb-4 @3xl:px-4">
       <div className="flex min-h-11 flex-wrap items-center gap-2">
         <Pill tone="warning">{sourceName[p.source]} 提议的{p.kind}</Pill><TaskLink id={p.originTaskId}/>
@@ -166,13 +177,13 @@ function ProposalCard({p,update}: {p: Proposal;update:boolean}) {
   </article>
 }
 
-function HistoryList({records,recent}: {records:Proposal[];recent?:boolean}) {
+function HistoryList({records}: {records:Proposal[]}) {
   return <section>
-    <h2 className="mb-3 font-semibold">{recent?'最近提交历史（Recent Commits）':'变更历史'}</h2>
+    <h2 className="mb-3 font-semibold">变更历史</h2>
     {!records.length ? <p className={meta}>还没有处理过的提案</p> : <ul className={cn(frame,'space-y-1')}>
       {records.map(p => {
         const ignored = p.state === 'rejected'
-        return <li key={p.id} className="grid min-h-11 grid-cols-[1fr_auto] items-center gap-x-3 px-4 py-2 text-[13px] @3xl:grid-cols-[2fr_1.2fr_auto_1fr]">
+        return <li key={p.id} id={p.id} tabIndex={-1} className="grid focus:ring-2 focus:ring-ring min-h-11 grid-cols-[1fr_auto] items-center gap-x-3 px-4 py-2 text-[13px] @3xl:grid-cols-[2fr_1.2fr_auto_1fr]">
           <span className="flex items-center gap-2">{ignored ? <X className="size-4 shrink-0 text-destructive"/>:<Check className="size-4 shrink-0 text-success"/>}{ignored?'已忽略':'已批准'}：{p.title}</span>
           <span className={cn(meta,'row-start-2 @3xl:row-auto')}>{shortPath(p.path)}</span>
           <span className="flex min-h-11 items-center justify-end sm:pointer-fine:min-h-7"><TaskLink id={p.originTaskId || p.taskId}/></span>

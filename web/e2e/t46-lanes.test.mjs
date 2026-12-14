@@ -34,12 +34,13 @@ test('C1: lanes and groups match the original board', () => {
       ['verify', ['verifying']],
       ['merge', ['awaiting_merge']],
       ['done', ['done']],
+      ['canceled', ['canceled']],
     ],
   )
-  // Every state except canceled lands in exactly one lane.
+  // Every state lands in exactly one lane.
   for (const state of ALL_STATES) {
     const hits = BOARD_LANES.filter((l) => l.states.includes(state)).length
-    assert.equal(hits, state === 'canceled' ? 0 : 1, state)
+    assert.equal(hits, 1, state)
   }
   assert.equal(laneOf({ state: 'awaiting_approval' }), 'design')
 })
@@ -107,7 +108,22 @@ test('a filtered lane moves relative to visible cards using the full project que
 test('T-77 C5: unmapped states are excluded and warned once across repeated lane reads', (t) => {
   const warn = t.mock.method(console, 'warn', () => {})
   const tasks = [makeTask('T-1', 'future_step', 1), makeTask('T-2', 'canceled', 2)]
-  for (const lane of BOARD_LANES) assert.deepEqual(laneTasks(tasks, lane.key), [])
+  for (const lane of BOARD_LANES) assert.deepEqual(laneTasks(tasks, lane.key), lane.key === 'canceled' ? [tasks[1]] : [])
   assert.equal(warn.mock.callCount(), 1)
   assert.ok(warn.mock.calls[0].arguments.includes('future_step'))
+})
+
+test('active designs get one card each while their parent keeps its lane and children', () => {
+  const parent = makeTask('P', 'triage', 1, { kind: 'parent' })
+  const base = [parent, makeTask('child', 'developing', 2, { parentId: 'P' }),
+    ...['ready', 'developing', 'verifying', 'done'].map(state => makeTask(state, state, 3))]
+  const designs = ['awaiting_approval', 'awaiting_approval', 'designing', 'ready', 'ready']
+    .map((state, i) => makeTask('D' + i, state, i + 1, { kind: 'design', parentId: 'P' }))
+  const tasks = [...base, ...designs]
+  assert.deepEqual(laneTasks(base, 'design'), [])
+  assert.deepEqual(laneTasks(tasks, 'design').map(t => t.id), designs.map(t => t.id))
+  for (const key of ['todo', 'doing', 'verify', 'merge', 'done']) {
+    assert.deepEqual(laneTasks(tasks, key), laneTasks(base, key))
+  }
+  assert.deepEqual(laneTasks(designs, 'design').map(t => t.id), designs.map(t => t.id))
 })

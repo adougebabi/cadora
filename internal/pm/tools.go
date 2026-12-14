@@ -49,33 +49,40 @@ var strArr = map[string]any{"type": "array", "items": map[string]any{"type": "st
 
 // createTasksParams is the create_tasks schema (shared by propose_tasks) plus extra top-level fields.
 func createTasksParams(extra map[string]any, required ...string) map[string]any {
+	taskFields := map[string]any{
+		"title":           map[string]any{"type": "string", "description": "短标题，20 字以内"},
+		"brief":           map[string]any{"type": "string", "description": "给开发 bot 的说明：背景、要做什么、注意什么"},
+		"criteria":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "验收标准，每条用「当……时，应……」"},
+		"module":          map[string]any{"type": "string", "description": "子任务涉及的模块名，同一模块统一命名，不列文件"},
+		"areas":           map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "预计改动的目录或文件"},
+		"deps":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "要先完成的任务：已有任务写编号（如 T-12）；同一次调用里还没编号的任务，写排在它前面那个任务的完整标题。不要编 T-new-1 这类编号"},
+		"parent":          map[string]any{"type": "string", "description": "把这个任务挂到已有任务下做子任务时填父任务编号（如 T-5）；子任务不能再有子任务"},
+		"bot":             map[string]any{"type": "string", "description": "开发 bot 的 id；不填就派给第一个可用的开发 bot"},
+		"design":          map[string]any{"type": "boolean", "description": "有新页面、新交互或明显的界面改动时为 true：先让设计 bot 出原型，他确认后再开发。同一次调用里 design=true 的任务共用一个设计任务（一个设计 bot 一次设计完），不会每个任务各设计一次"},
+		"design_group":    map[string]any{"type": "string", "description": "很少用。同一次调用里确实是互不相关的几处界面、需要分开设计时，给每组起一个不同的名字；同名（或都不填）的共用一个设计任务"},
+		"design_title":    map[string]any{"type": "string", "description": "共用的设计任务的标题（不含「设计：」），比如「改版：整体框架」；不填就用这些任务的标题拼起来"},
+		"design_task":     map[string]any{"type": "string", "description": "已有一个还没完成的设计任务（如 T-57）覆盖这次改动时填它的编号：这个任务等它的原型确认后再开发，不另建设计任务，也不用再填 design"},
+		"images":          map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "他发的图片里和这个任务有关的编号（如 I-3，见消息里的「图片 N 张（编号 …）」）。设计稿、截图都要带上，设计 bot 和开发 bot 会拿到原图。不填时带上他最近几条消息里的所有图片；任务和图无关时传空数组 []"},
+		"design_reason":   map[string]any{"type": "string", "description": "一句话说明为什么要（或不要）先出设计，比如「新增设置页，交互要先确认」「只改接口，没有界面改动」。会显示在任务详情里，每个任务都写"},
+		"priority":        map[string]any{"type": "string", "enum": []string{"high", "medium", "low"}, "description": "优先级，同级按父任务分组并按创建顺序排队，手动位置优先，默认 medium"},
+		"size":            map[string]any{"type": "string", "enum": []string{"small", "medium", "large"}, "description": "预计工作量；不填为 medium。large 会被拒绝：拆成几个 medium/small 的任务，确实拆不开时填 no_split_reason"},
+		"no_split_reason": map[string]any{"type": "string", "description": "size=large 又确实拆不开时，一句话说明为什么（比如「一次数据迁移，拆开会留下半迁移的库」）。能拆就不要填"},
+		"labels":          map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "标签，0 到多个。优先用预置的 " + strings.Join(model.PresetLabels, "、") + "，都不合适时可以自定义（每个 20 字以内，最多 10 个）"},
+		"checks": map[string]any{"type": "array", "description": "证明验收标准的检查。能写就写：命令（run）或 HTTP 请求（url + contains）", "items": obj(map[string]any{
+			"criterion": map[string]any{"type": "integer", "description": "对应第几条验收标准（从 1 开始）"},
+			"run":       map[string]any{"type": "string", "description": "在仓库根目录运行、成功退出即通过的命令"},
+			"url":       map[string]any{"type": "string", "description": "请求的路径（服务上的）或完整 URL"},
+			"contains":  strArr,
+		}, "criterion")},
+	}
+	taskRequired := []string{"title", "criteria", "module", "deps"}
+	if _, draft := extra["summary"]; draft {
+		taskFields["side"] = map[string]any{"type": "string", "enum": []string{"前端", "后端"}, "description": "草案每项填写主要所属端"}
+		taskRequired = append(taskRequired, "side")
+	}
 	props := map[string]any{
 		"title": map[string]any{"type": "string", "description": "多个任务的父任务名，用短语概括共同需求，重复派活沿用原名"},
-		"tasks": map[string]any{"type": "array", "items": obj(map[string]any{
-			"title":           map[string]any{"type": "string", "description": "短标题，20 字以内"},
-			"brief":           map[string]any{"type": "string", "description": "给开发 bot 的说明：背景、要做什么、注意什么"},
-			"criteria":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "验收标准，每条用「当……时，应……」"},
-			"areas":           map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "预计改动的目录或文件"},
-			"deps":            strArr,
-			"parent":          map[string]any{"type": "string", "description": "把这个任务挂到已有任务下做子任务时填父任务编号（如 T-5）；子任务不能再有子任务"},
-			"bot":             map[string]any{"type": "string", "description": "开发 bot 的 id；不填就派给第一个可用的开发 bot"},
-			"design":          map[string]any{"type": "boolean", "description": "有新页面、新交互或明显的界面改动时为 true：先让设计 bot 出原型，他确认后再开发。同一次调用里 design=true 的任务共用一个设计任务（一个设计 bot 一次设计完），不会每个任务各设计一次"},
-			"design_group":    map[string]any{"type": "string", "description": "很少用。同一次调用里确实是互不相关的几处界面、需要分开设计时，给每组起一个不同的名字；同名（或都不填）的共用一个设计任务"},
-			"design_title":    map[string]any{"type": "string", "description": "共用的设计任务的标题（不含「设计：」），比如「改版：整体框架」；不填就用这些任务的标题拼起来"},
-			"design_task":     map[string]any{"type": "string", "description": "已有一个还没完成的设计任务（如 T-57）覆盖这次改动时填它的编号：这个任务等它的原型确认后再开发，不另建设计任务，也不用再填 design"},
-			"images":          map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "他发的图片里和这个任务有关的编号（如 I-3，见消息里的「图片 N 张（编号 …）」）。设计稿、截图都要带上，设计 bot 和开发 bot 会拿到原图。不填时带上他最近几条消息里的所有图片；任务和图无关时传空数组 []"},
-			"design_reason":   map[string]any{"type": "string", "description": "一句话说明为什么要（或不要）先出设计，比如「新增设置页，交互要先确认」「只改接口，没有界面改动」。会显示在任务详情里，每个任务都写"},
-			"priority":        map[string]any{"type": "string", "enum": []string{"high", "medium", "low"}, "description": "优先级，同级按父任务分组并按创建顺序排队，手动位置优先，默认 medium"},
-			"size":            map[string]any{"type": "string", "enum": []string{"small", "medium", "large"}, "description": "预计工作量；不填为 medium。large 会被拒绝：拆成几个 medium/small 的任务，确实拆不开时填 no_split_reason"},
-			"no_split_reason": map[string]any{"type": "string", "description": "size=large 又确实拆不开时，一句话说明为什么（比如「一次数据迁移，拆开会留下半迁移的库」）。能拆就不要填"},
-			"labels":          map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "标签，0 到多个。优先用预置的 " + strings.Join(model.PresetLabels, "、") + "，都不合适时可以自定义（每个 20 字以内，最多 10 个）"},
-			"checks": map[string]any{"type": "array", "description": "证明验收标准的检查。能写就写：命令（run）或 HTTP 请求（url + contains）", "items": obj(map[string]any{
-				"criterion": map[string]any{"type": "integer", "description": "对应第几条验收标准（从 1 开始）"},
-				"run":       map[string]any{"type": "string", "description": "在仓库根目录运行、成功退出即通过的命令"},
-				"url":       map[string]any{"type": "string", "description": "请求的路径（服务上的）或完整 URL"},
-				"contains":  strArr,
-			}, "criterion")},
-		}, "title", "criteria")},
+		"tasks": map[string]any{"type": "array", "items": obj(taskFields, taskRequired...)},
 	}
 	for k, v := range extra {
 		props[k] = v
@@ -145,19 +152,24 @@ func (t *tools) defs() []provider.Tool {
 		fn("task_action", "对已有任务操作：retry 让它重跑当前这一步（重做、重派、再来一次都用这个，包括设计任务重出原型），pause 暂停（不占槽位、不算待处理），resume 继续，cancel 取消（只在他明确要取消时用）。note 写他补充的要求，会交给下一次运行的 bot", obj(map[string]any{
 			"id":     map[string]any{"type": "string"},
 			"action": map[string]any{"type": "string", "enum": []string{"retry", "pause", "resume", "cancel"}},
-			"note":   map[string]any{"type": "string", "description": "给下一次运行的补充要求（retry、resume 时可用）"},
+			"note":   map[string]any{"type": "string", "description": "cancel 时填写用户说明的取消原因，retry、resume 时填写给下一次运行的补充要求"},
 		}, "id", "action")),
+		fn("set_deps", "改一个还没完成的任务的前置任务（整组替换）：依赖写错、前置任务取消了、他要调整先后时用。deps 只能填这个项目里已有的任务编号，传空数组表示不再等任何任务", obj(map[string]any{
+			"id":   map[string]any{"type": "string"},
+			"deps": strArr,
+		}, "id", "deps")),
 		fn("reassign_task", "把任务改派给另一个 bot（他要换人、换模型来做时用），之后固定由这个 bot 做；bot 填 auto 则交回 bot 池，轮到它时由能接这个难度、引擎可用的 bot 来做。正在跑的那次会停下，交给新 bot 重跑", obj(map[string]any{
 			"id":  map[string]any{"type": "string"},
 			"bot": map[string]any{"type": "string", "description": "bot 的 id 或名字；auto 表示交回 bot 池"},
 		}, "id", "bot")),
 		fn("ask_decision", "需要他拍板时提一个问题，给 2 到 4 个选项并标出推荐", obj(map[string]any{
-			"question": map[string]any{"type": "string"},
-			"task_id":  map[string]any{"type": "string"},
+			"question":  map[string]any{"type": "string"},
+			"situation": map[string]any{"type": "string", "description": "一句话说明当前情况和影响"},
+			"task_id":   map[string]any{"type": "string"},
 			"options": map[string]any{"type": "array", "items": obj(map[string]any{
 				"label": map[string]any{"type": "string"}, "detail": map[string]any{"type": "string"}, "recommended": map[string]any{"type": "boolean"},
 			}, "label")},
-		}, "question", "options")),
+		}, "question", "situation", "options")),
 	}
 }
 
@@ -182,11 +194,12 @@ func (t *tools) run(name, args string) (string, string) {
 			Labels                                   []string `json:",omitempty"`
 			Queue                                    int      `json:",omitempty"` // place in the queue (1 runs first)
 			Waiting                                  string   `json:",omitempty"` // why it has not started yet
+			QueueWait                                string   `json:",omitempty"`
 		}
 		out := []row{}
 		for _, x := range tasks {
 			if x.State != "canceled" {
-				out = append(out, row{x.ID, x.Title, x.State, x.ParkedReason, x.Priority, x.Kind, x.ParentID, x.Labels, x.QueuePos, x.Waiting})
+				out = append(out, row{x.ID, x.Title, x.State, x.ParkedReason, x.Priority, x.Kind, x.ParentID, x.Labels, x.QueuePos, x.Waiting, x.QueueWait})
 			}
 		}
 		return jsonText(out), ""
@@ -216,6 +229,7 @@ func (t *tools) run(name, args string) (string, string) {
 				Title         string
 				Brief         string
 				Criteria      []string
+				Module        string
 				Areas         []string
 				Deps          []string
 				Parent        string
@@ -324,7 +338,7 @@ func (t *tools) run(name, args string) (string, string) {
 				checks = append(checks, chk)
 			}
 			botNames = append(botNames, botName)
-			batch = append(batch, store.NewTask{DesignGroup: x.DesignGroup, Title: x.Title, Brief: x.Brief, Bot: bot, Pool: x.Bot == "", Criteria: crit, Areas: x.Areas, Deps: x.Deps, Parent: x.Parent, Checks: checks, Design: x.Design && designTask == "", DesignTask: designTask, DesignScope: scope, DesignReason: x.DesignReason, Images: pickImages(x.Images, recentImages), Priority: x.Priority, Size: x.Size, Labels: x.Labels, By: "pm"})
+			batch = append(batch, store.NewTask{DesignGroup: x.DesignGroup, Title: x.Title, Brief: x.Brief, Bot: bot, Pool: x.Bot == "", Criteria: crit, Module: x.Module, Areas: x.Areas, Deps: x.Deps, Parent: x.Parent, Checks: checks, Design: x.Design && designTask == "", DesignTask: designTask, DesignScope: scope, DesignReason: x.DesignReason, Images: pickImages(x.Images, recentImages), Priority: x.Priority, Size: x.Size, Labels: x.Labels, By: "pm"})
 		}
 		if len(batch) > 0 {
 			tasks, err := t.st.CreateTasks(t.projectID, in.Title, batch)
@@ -629,6 +643,24 @@ func (t *tools) run(name, args string) (string, string) {
 			return fail(err)
 		}
 		return jsonText(map[string]string{"id": got.ID, "bot": name, "state": got.State}), got.ID + " 改派给 " + name
+	case "set_deps":
+		var in struct {
+			ID   string
+			Deps []string
+		}
+		json.Unmarshal([]byte(args), &in)
+		task, err := t.st.Task(in.ID)
+		if err != nil || task.ProjectID != t.projectID {
+			return fail(fmt.Errorf("没有任务 %s", in.ID))
+		}
+		if err := t.st.SetDeps(task.ID, in.Deps); err != nil {
+			return fail(err)
+		}
+		got, _ := t.st.Task(task.ID)
+		if len(got.Deps) == 0 {
+			return jsonText(map[string]any{"id": got.ID, "deps": got.Deps}), got.ID + " 不再等前置任务"
+		}
+		return jsonText(map[string]any{"id": got.ID, "deps": got.Deps}), got.ID + " 改为等 " + strings.Join(got.Deps, "、")
 	case "task_action":
 		var in struct{ ID, Action, Note string }
 		json.Unmarshal([]byte(args), &in)
@@ -644,7 +676,7 @@ func (t *tools) run(name, args string) (string, string) {
 				return fail(err)
 			}
 		}
-		got, err := t.st.TaskActionAs(task.ID, in.Action, "pm")
+		got, err := t.st.TaskActionWithReason(task.ID, in.Action, "pm", in.Note)
 		if err != nil {
 			return fail(err)
 		}
@@ -660,12 +692,12 @@ func (t *tools) run(name, args string) (string, string) {
 		return t.confirm(args)
 	case "ask_decision":
 		var in struct {
-			Question string
-			TaskID   string `json:"task_id"`
-			Options  []model.Option
+			Question, Situation string
+			TaskID              string `json:"task_id"`
+			Options             []model.Option
 		}
 		json.Unmarshal([]byte(args), &in)
-		d, err := t.st.AskDecision(t.projectID, in.TaskID, in.Question, in.Options)
+		d, err := t.st.AskPMDecision(t.projectID, in.TaskID, in.Question, in.Situation, in.Options, nil)
 		if err != nil {
 			return fail(err)
 		}

@@ -1,6 +1,6 @@
 // Package pricing maps model names to per-million-token USD prices (input, output, cache read/write).
 //
-// Rates were checked against official pricing pages on 2026-12-12. They are static defaults used when an
+// Rates were checked against official pricing pages on 2026-12-14. They are static defaults used when an
 // engine or provider does not report a cost directly; users can still override PM prices in settings.
 package pricing
 
@@ -46,6 +46,12 @@ var builtin = map[string]Price{
 	"gemini-3.1-flash-lite": {Input: 0.25, Output: 1.50, CacheRead: 0.025, CacheWrite: 0.25},
 
 	// ---------- OpenAI / Codex ----------
+	"gpt-6.3-astra": {Input: 8.00, Output: 40.00, CacheRead: 0.40, CacheWrite: 10.00},
+	"gpt-6.2-astra": {Input: 8.00, Output: 40.00, CacheRead: 0.40, CacheWrite: 10.00},
+	"gpt-6.2-sol":   {Input: 2.00, Output: 10.00, CacheRead: 0.10, CacheWrite: 2.50},
+	"gpt-6.1-terra": {Input: 1.00, Output: 5.00, CacheRead: 0.05, CacheWrite: 1.25},
+	"gpt-6-astra":   {Input: 10.00, Output: 50.00, CacheRead: 1.00, CacheWrite: 12.50},
+	"gpt-6-luna":    {Input: 0.10, Output: 0.50, CacheRead: 0.01, CacheWrite: 0.125},
 	"gpt-5.3-codex": {Input: 1.75, Output: 14.00, CacheRead: 0.175, CacheWrite: 1.75},
 	"gpt-5-codex":   {Input: 1.75, Output: 14.00, CacheRead: 0.175, CacheWrite: 1.75},
 	"gpt-5.2":       {Input: 1.75, Output: 14.00, CacheRead: 0.175, CacheWrite: 1.75},
@@ -75,9 +81,30 @@ var sortedKeys = func() []string {
 	return keys
 }()
 
-var dateSuffix = regexp.MustCompile(`-\d{8}$`)
+var dateSuffix = regexp.MustCompile(`-(?:\d{4}-\d{2}-\d{2}|\d{8})$`)
 
-// Normalize lowercases a model name and removes provider prefixes (e.g. "anthropic/") and date suffixes.
+// distinctVariantTokens are suffix segments that denote a separately priced model tier rather than
+// a configuration or snapshot suffix of the base model.
+var distinctVariantTokens = map[string]bool{
+	"mini":  true,
+	"nano":  true,
+	"lite":  true,
+	"micro": true,
+}
+
+func hasDistinctVariantToken(suffix string) bool {
+	tokens := strings.FieldsFunc(suffix, func(r rune) bool {
+		return r == '-' || r == '_' || r == ':' || r == '@'
+	})
+	for _, tok := range tokens {
+		if distinctVariantTokens[tok] {
+			return true
+		}
+	}
+	return false
+}
+
+// Normalize lowercases a model name and removes provider prefixes (e.g. "anthropic/") and trailing date suffixes.
 func Normalize(model string) string {
 	m := strings.ToLower(strings.TrimSpace(model))
 	if i := strings.LastIndex(m, "/"); i >= 0 {
@@ -103,15 +130,22 @@ func Lookup(model string) (Price, bool) {
 	}
 	for _, k := range sortedKeys {
 		for _, cand := range []string{m, dashed} {
-			if strings.HasPrefix(cand, k) {
-				if len(cand) == len(k) {
-					return builtin[k], true
-				}
-				next := cand[len(k)]
-				if next == '-' || next == '_' || next == ':' || next == '@' {
-					return builtin[k], true
-				}
+			if !strings.HasPrefix(cand, k) {
+				continue
 			}
+			if len(cand) == len(k) {
+				return builtin[k], true
+			}
+			// Inspect the boundary in the original normalized name so a version dot
+			// (e.g. "gpt-5.4" vs "gpt-5") is never mistaken for a suffix separator.
+			next := m[len(k)]
+			if next != '-' && next != '_' && next != ':' && next != '@' {
+				continue
+			}
+			if hasDistinctVariantToken(cand[len(k)+1:]) {
+				continue
+			}
+			return builtin[k], true
 		}
 	}
 	return Price{}, false

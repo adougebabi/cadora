@@ -1,9 +1,10 @@
 import { useIsDesktop } from '@/lib/use-desktop'
 import { Component, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Bell, Settings, Wrench, AlertCircle, ArrowDown, ArrowUp, CodeXml, Plus, Send, Crown, Check, ChevronDown, ChevronRight, CircleHelp, FileCheck2, FileText, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
+import { Bell, Settings, Wrench, AlertCircle, ArrowDown, ArrowUp, CornerDownRight, CodeXml, Plus, Send, Crown, Check, ChevronDown, ChevronRight, CircleHelp, FileCheck2, FileText, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
 import { groupTaskLabel, taskStateMeta } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -18,7 +19,7 @@ import { skipError, useAllBots, useDecide, useProjects, useRetrySend, useSend, u
 import { api } from '@/lib/backend'
 import { AcceptanceCard, CommitCard } from './replies'
 import { DispatchAssignee } from './dispatch-assignee'
-import { eventBubble } from './group-message'
+import { eventBubble, isUpdate, readableSpace, sameUpdates } from './group-message'
 import { InlineMarkdown, Markdown } from './markdown'
 import { MarkdownReferences } from './markdown-references'
 import { StreamCaret, TaskChip, ThinkingSteps } from './thinking'
@@ -55,11 +56,8 @@ export function AuthorAvatar({ author, bot, size = 32 }: { author: Author; bot?:
   if (author === 'inbox') return <InboxAvatar size={size} />
   if (!bot) return <span className="inline-block rounded-full bg-muted" style={{ width: size, height: size }} />
   return (
-    <button onClick={() => openBot(bot.id)} aria-label={t('bot.open', { name: bot.name })} className="relative rounded-full outline-none after:absolute after:inset-[-6px] max-lg:after:inset-y-0 max-lg:after:inset-x-[-7px] focus-visible:ring-3 focus-visible:ring-ring/50">
-      <span className="hidden min-[769px]:block"><MemberAvatar bot={bot} size={size} /></span>
-      <span className={cn('grid place-items-center rounded-full text-[13px] font-medium min-[769px]:hidden',
-        bot.role === 'pm' ? 'bg-primary/10 text-primary' : bot.role === 'verify' ? 'bg-success/10 text-success' : 'bg-info/10 text-info')}
-        style={{width:size,height:size}}>{bot.role === 'pm' ? 'PM' : bot.role === 'verify' ? <Check className="size-4"/> : <CodeXml className="size-4"/>}</span>
+    <button data-slot="message-avatar" onClick={() => openBot(bot.id)} aria-label={t('bot.open', { name: bot.name })} className="relative rounded-full outline-none after:absolute after:inset-[-6px] max-lg:after:inset-y-0 max-lg:after:inset-x-[-7px] focus-visible:ring-3 focus-visible:ring-ring/50">
+      <MemberAvatar bot={bot} size={size} />
     </button>
   )
 }
@@ -182,28 +180,8 @@ function useFollowBottom(
   return { away: enabled && away, unseen, jump }
 }
 
-function isPrivateUpdate(m?: Message) {
-  return typeof m?.conversationId === 'string' && m.conversationId.startsWith('pm:') && (m.kind === 'event' || (m.kind === 'text' && m.author === 'system'))
-}
-
-function StatusUpdates({ updates }: { updates: string[] }) {
-  const lines = updates.map((text, i) => <p key={i} className="py-1 [overflow-wrap:anywhere]"><InlineMarkdown text={text} /></p>)
-  return (
-    <div className="text-center text-xs text-muted-foreground tabular-nums">
-      {updates.length === 1 ? lines : (
-        <details className="group">
-          <summary className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-full px-3 hover:bg-muted">
-            {updates.length} 条状态更新
-            <ChevronDown className="size-3.5 group-open:rotate-180" aria-hidden />
-          </summary>
-          {lines}
-        </details>
-      )}
-    </div>
-  )
-}
-
 export function MessageList({
+  directPm,
   messages,
   tasks,
   projectId,
@@ -211,6 +189,7 @@ export function MessageList({
   autoScroll = false,
   jumpOffset = 'bottom-24',
 }: {
+  directPm?: Bot
   messages: Message[]
   tasks?: Task[]
   projectId?: string
@@ -259,28 +238,42 @@ export function MessageList({
         const group = typeof m.conversationId === 'string' && m.conversationId.startsWith('group:')
         const newDay = group && prev && Number.isFinite(m.at) && Number.isFinite(prev.at) &&
           new Date(prev.at).toDateString() !== new Date(m.at).toDateString()
-        if (isPrivateUpdate(m)) {
-          if (isPrivateUpdate(prev)) return null
-          const updates: string[] = []
-          for (let j = i; isPrivateUpdate(messages[j]); j++) {
-            const update = messages[j]
-            if (update.kind === 'event' || update.kind === 'text') updates.push(update.text)
-          }
-          return <li key={m.id} data-message-id={m.id}><MessageBoundary message={m}><StatusUpdates updates={updates} /></MessageBoundary></li>
+        if (sameUpdates(prev, m)) return null
+        if (sameUpdates(m, messages[i + 1])) {
+          let end = i + 2
+          while (sameUpdates(m, messages[end])) end++
+          return <li key={m.id} data-message-id={m.id} className="pt-2">
+            {newDay && <DaySeparator at={m.at} />}
+            <details className="group/updates">
+              <summary className="ms-[42px] inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-full px-3 text-xs text-muted-foreground hover:bg-muted">
+                {end - i} 条状态更新
+                <ChevronDown className="size-3.5 group-open/updates:rotate-180" aria-hidden />
+              </summary>
+              <div className="space-y-2">
+                {messages.slice(i, end).map((update, j) => (
+                  <MessageBoundary key={update.id} message={update}>
+                    <MessageRow {...{directPm, compact, taskById, lookup, onTaskClick}} message={update}
+                      showHead={!j || update.author !== messages[i + j - 1].author} onRetry={retrySend} />
+                  </MessageBoundary>
+                ))}
+              </div>
+            </details>
+          </li>
         }
         // The thinking line carries no name head, so whatever follows it starts a new run (ui-design-language 一.4).
-        const firstOfRun = !prev || newDay || prev.author !== m.author || prev.kind === 'progress' ||
+        const firstOfRun = (m.kind === 'decision' && m.conversationId?.startsWith('pm:')) || !prev || sameUpdates(messages[i - 2], prev) || newDay || prev.author !== m.author || prev.kind === 'progress' ||
           (!compact && !group && (m.kind === 'dispatch' || prev.kind === 'event' || m.at - prev.at > 10 * 60_000))
         return (
           <li
             key={m.id}
             data-message-id={m.id}
             data-send-status={m.kind === 'text' ? m.localStatus : undefined}
-            className={firstOfRun && i > 0 && !isPrivateUpdate(prev) ? 'pt-3' : undefined}
+            className={firstOfRun && i > 0 && !isUpdate(prev) ? 'pt-3' : undefined}
           >
             <MessageBoundary message={m}>
               {newDay && <DaySeparator at={m.at} />}
               <MessageRow
+                directPm={directPm}
                 compact={compact}
                 message={m}
                 taskById={taskById}
@@ -314,7 +307,7 @@ function useMessageReferences({ projectId, ...rest }: Omit<ReferenceContext, 'bo
   const repo = useProjects().data?.find(p => p.id === projectId)?.repo
   const onOpenChange = useFreshReferences(projectId)
   const bots = projectId ? [...all.filter(b => b.projectId === projectId), ...all.filter(b => b.projectId !== projectId)] : all
-  return messageReferences({ ...rest, bots, repo, onOpenChange })
+  return messageReferences({ ...rest, projectId, bots, repo, onOpenChange })
 }
 
 /** Delayed spinner for slow sends so fast (<250ms) sends stay visually quiet (ui-spec C-06). */
@@ -368,6 +361,7 @@ class MessageBoundary extends Component<{ message: Message; children: ReactNode 
 }
 
 function MessageRow({
+  directPm,
   compact,
   message,
   taskById,
@@ -377,6 +371,7 @@ function MessageRow({
   onRetry,
   newerDesign,
 }: {
+  directPm?: Bot
   compact: boolean
   message: Message
   taskById: Map<string, Task>
@@ -392,10 +387,13 @@ function MessageRow({
       ((message.kind === 'text' || message.kind === 'event') && typeof message.text !== 'string')) {
     return <UnavailableMessage />
   }
-  const bot = lookup(message.author)
-  const task = 'taskId' in message && message.taskId ? taskById.get(message.taskId) : undefined
   const group = message.conversationId?.startsWith('group:')
-  const m = group && message.kind === 'event' ? eventBubble(message) : message
+  const source = message.kind === 'event' && (group || message.conversationId.startsWith('pm:')) ? eventBubble(message) : message
+  const m = source.kind === 'text' && source.author !== 'user'
+    ? { ...source, text: readableSpace(source.text), detail: source.detail && readableSpace(source.detail) }
+    : source
+  const bot = lookup(m.author)
+  const task = 'taskId' in m && m.taskId ? taskById.get(m.taskId) : undefined
   if (m.kind === 'event') {
     return (
       <div className="flex items-center justify-center gap-2 py-1 before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
@@ -475,35 +473,31 @@ function MessageRow({
       </div>
     )
   }
+  const direct = m.conversationId?.startsWith('pm:')
+  const headerBot = directPm && (m.author === 'pm' || m.author.replace(/^bot:/, '') === directPm.id) ? directPm : bot
+  const pmHead = direct && (m.author === 'pm' || headerBot?.role === 'pm')
+  const framed = direct && m.kind === 'decision'
+  const width = framed ? 'max-w-full'
+    : compact || (group && m.kind === 'text' && !m.retry) ? 'max-w-[85%]'
+    : group ? 'max-w-[52rem]' : 'max-w-[88%] lg:max-w-xl'
   const dispatch = group && (m.kind === 'dispatch' || m.kind === 'dispatch_batch') && m.author === 'pm'
   const name = m.author === 'system' ? '系统' : m.author === 'inbox' ? t('role.inbox') : bot?.name ?? (m.author === 'pm' ? 'PM Bot' : m.author.replace(/^bot:/, ''))
-  if (m.kind === 'progress') return <ThinkingSteps m={m} name={name} avatar={bot ? <MemberAvatar bot={bot} size={24} /> : undefined} />
+  if (m.kind === 'progress') return <ThinkingSteps m={m} name={name} />
   return (
     <div className="flex gap-2.5">
-      <div className="w-8 shrink-0">{showHead && <AuthorAvatar author={m.author} bot={bot} size={group ? 30 : 32} />}</div>
-      <div className={cn('min-w-0 flex-1', compact && 'max-w-[85%] [&>article]:border-0 [&>article]:bg-transparent [&>article]:rounded-none [&>article>div]:px-0', !compact && (group ? 'max-w-[52rem]' : 'max-w-[88%] lg:max-w-xl'))}>
+      <div className="w-8 shrink-0">{showHead && <AuthorAvatar author={m.author} bot={headerBot} size={group ? 30 : 32} />}</div>
+      <div className={cn('min-w-0 flex-1', width)}>
         {showHead && (
-          <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="text-sm font-semibold [overflow-wrap:anywhere]">{name}</span>
-            {!compact && (dispatch ? (
+          <div className={cn("mb-1 flex flex-wrap items-center gap-x-2 gap-y-1", framed && "mb-1.5 gap-x-1.5")}>
+            <span className="text-sm font-semibold [overflow-wrap:anywhere]">{headerBot?.name ?? name}</span>
+            {pmHead ? <span className="text-xs text-muted-foreground">· 需求统筹{(!compact || framed) && ' ·'}</span> : !compact && (dispatch ? (
               <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Crown className="size-3.5 text-warning" aria-hidden />需求统筹 ·</span>
-            ) : bot && <Pill className="h-5" tone={bot.role === 'verify' ? 'success' : bot.role === 'dev' ? 'info' : 'primary'}>{t(`role.${bot.role}`)}{group && '智能体'}</Pill>)}
-            {!compact && <TimeAgo at={m.at} />}
+            ) : !group && bot && <Pill className="h-5" tone={bot.role === 'verify' ? 'success' : bot.role === 'dev' ? 'info' : 'primary'}>{t(`role.${bot.role}`)}</Pill>)}
+            {(!compact || framed) && <TimeAgo at={m.at} />}
           </div>
         )}
-        {compact && m.kind === 'decision' && m.resolved && !m.chosen ?
+        {compact && !framed && m.kind === 'decision' && m.resolved && !m.chosen ?
           <p className="py-2 text-sm text-muted-foreground">已处理 · {m.question}（未记录选项）</p>
-          : compact && (m.kind === 'dispatch' || m.kind === 'dispatch_batch') ?
-          (m.kind === 'dispatch' ? [m] : m.items).map(item => <div key={item.taskId} className="mb-1 text-[15px]">
-            <BotBubble><Markdown text={`我把 ${item.taskId} 交给你${item.rework ? '返工' : ''}，${item.title}。`} lead={<Mention bot={lookup(item.reassignedTo ?? item.to)} />} /></BotBubble>
-            <button onClick={() => onTaskClick?.(item.taskId)} className="relative mt-1 flex min-h-0! max-w-full items-center gap-1 truncate text-xs text-muted-foreground after:absolute after:inset-x-0 after:-inset-y-3"><FileText className="size-3.5"/>派工说明 · 验收标准 {item.criteria} 条 · <TimeAgo at={m.at}/></button>
-          </div>) : compact && m.kind === 'result' && !m.actions?.length ?
-          <div className="text-[15px]">
-            <BotBubble><Markdown text={m.headline} trail={!m.headline.includes(m.taskId) && <TaskChip id={m.taskId} task={task} onClick={onTaskClick}/>} /></BotBubble>
-            <MetaLine icon={m.outcome === 'pass' && <Check className="size-3.5 shrink-0 text-success"/>} at={m.at}
-              text={m.commit ? `git: ${m.commit.sha ?? '未知'} · ${m.commit.count} 个文件` : m.detail} />
-          </div> : compact && group && m.kind === 'result' ?
-          <GeneralResult m={m} task={task} onTaskClick={onTaskClick} flat />
           : compact && group && m.kind === 'decision' && m.resolved && m.chosen ?
           <div className="text-[15px]">
             <BotBubble><Markdown text={m.question} trail={m.taskId && !m.question.includes(m.taskId) && <TaskChip id={m.taskId} task={task} onClick={onTaskClick}/>} /></BotBubble>
@@ -512,7 +506,7 @@ function MessageRow({
         {m.kind === 'text' && <TextBubble compact={compact} m={m} task={task} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />}
         {m.kind === 'dispatch_batch' && <DispatchBatch items={m.items} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />}
         {m.kind === 'dispatch' && <DispatchCard m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />}
-        {m.kind === 'result' && <ResultCard m={m} task={task} onTaskClick={onTaskClick} />}
+        {m.kind === 'result' && <ResultCard detailed={group || (compact && direct)} m={m} task={task} onTaskClick={onTaskClick} />}
         {m.kind === 'decision' && <DecisionCard m={m} onTaskClick={onTaskClick} />}
         {m.kind === 'prototype' && <PrototypeCard m={m} onTaskClick={onTaskClick} supersededBy={newerDesign && newerDesign > m.version ? newerDesign : undefined} />}
         {m.kind === 'investigation' && <InvestigationCard m={m} onTaskClick={onTaskClick} />}
@@ -608,16 +602,24 @@ function BotBubble({ children }: { children: ReactNode }) {
 
 function MessageBody({ message, children, compact }: { message: TextMessage; children: ReactNode; compact?: boolean }) {
   if (compact && message.author === 'user') return <>{children}{message.detail && <p className="truncate text-xs opacity-80" title={message.detail}>{message.detail}</p>}</>
+  if (compact && message.detail && (message.author === 'pm' || /(?:^|\n)[-*] |\*\*|`/.test(message.detail))) return (
+    <>
+      <BotBubble><ChatCardBody bubble detail={message.detail}>{children}</ChatCardBody></BotBubble>
+      <MetaLine at={message.at} />
+    </>
+  )
   if (compact && message.conversationId?.startsWith('group:')) return <><BotBubble>{children}</BotBubble><MetaLine text={message.detail} at={message.at} /></>
-  if (compact) {
-    const detail = message.detail
-    const meta = <div className="mt-1 flex min-w-0 items-center gap-1 whitespace-nowrap text-xs text-muted-foreground">
-      {detail && <><span className="truncate"><InlineMarkdown text={detail}/></span>·</>}
-      <TimeAgo at={message.at} className="shrink-0"/>
-    </div>
-    return <><BotBubble>{children}</BotBubble>{detail && (detail.length > 36 || detail.includes('\n')) ?
-      <details><summary className="flex cursor-pointer list-none items-center gap-1 [&>div]:flex-1">{meta}<ChevronDown className="size-3.5 shrink-0 text-muted-foreground"/></summary><p className="mt-2 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">{detail}</p></details> : meta}</>
-  }
+  if (compact) return (
+    <>
+      <BotBubble>{children}</BotBubble>
+      {message.detail && (
+        <div className="mt-1 whitespace-pre-wrap text-sm text-muted-foreground [overflow-wrap:anywhere]">
+          <InlineMarkdown text={message.detail} />
+        </div>
+      )}
+      <MetaLine at={message.at} />
+    </>
+  )
   if (!message.conversationId?.startsWith('group:') && !message.detail) return children
   return <ChatCardBody bubble detail={message.detail}>{children}</ChatCardBody>
 }
@@ -668,7 +670,7 @@ function TextBubble({ m, task, lookup, onTaskClick, compact }: MessageLinks & { 
   // The task id already shows as a chip when the text names it; only add the trailing link when it does not.
   const trailRef = m.taskId && !new RegExp(`\\b${m.taskId}\\b`).test(m.text) && <TaskChip id={m.taskId} task={task} bot={task?.botId ? lookup(task.botId) : undefined} onClick={onTaskClick} />
   return (
-    <ChatCard bubble className={compact ? 'w-full rounded-none border-0 bg-transparent text-[15px] overflow-visible' : 'rounded-ss-md text-sm'} busy={m.streaming}>
+    <ChatCard bubble className={compact ? 'w-full rounded-none border-0 bg-transparent text-[15px] overflow-visible' : m.conversationId.startsWith('group:') ? 'rounded-ss-md border-0 bg-muted text-sm' : 'rounded-ss-md text-sm'} busy={m.streaming}>
       {images.length > 0 && <BubbleImages images={images} tone="card" />}
       {hasText && (
         <div className={compact ? '' : cn('px-3.5', images.length > 0 ? 'pt-0.5 pb-2' : 'py-2')} data-streaming={m.streaming || undefined}>
@@ -682,7 +684,28 @@ function TextBubble({ m, task, lookup, onTaskClick, compact }: MessageLinks & { 
           </MessageBody>
         </div>
       )}
+      {m.replyNotice && (
+        <p role="status" className={cn('py-1 text-sm text-warning [overflow-wrap:anywhere]', !compact && 'px-3.5 pb-2')}>
+          {m.replyNotice}
+          {m.retryOf && <RetryReply key={m.id} message={m} />}
+        </p>
+      )}
     </ChatCard>
+  )
+}
+
+function RetryReply({ message }: { message: TextMessage }) {
+  const client = useQueryClient()
+  const retry = useMutation({
+    mutationFn: () => api.retryReply(message.conversationId, message.id),
+    onSettled: () => client.invalidateQueries({ queryKey: ['messages', message.conversationId] }),
+    onError: (error) => toast.error(error.message || '重试请求未能发出，请再试一次'),
+  })
+  const pending = retry.isPending || retry.isSuccess
+  return (
+    <Button variant="ghost" size="touch" disabled={pending} onClick={() => retry.mutate()}>
+      <RotateCw aria-hidden />{pending ? '重试中…' : '重试'}
+    </Button>
   )
 }
 
@@ -784,8 +807,8 @@ function DispatchCard({ m, task, lookup, onTaskClick }: MessageLinks & { m: Disp
   )
 }
 
-function ResultCard({ m, task, onTaskClick }: { m: ResultCardMessage; task?: Task; onTaskClick?: (id: string) => void }) {
-  if (m.conversationId?.startsWith('group:') && m.phase === 'result' && !m.actions?.length) {
+function ResultCard({ detailed, m, task, onTaskClick }: { detailed: boolean; m: ResultCardMessage; task?: Task; onTaskClick?: (id: string) => void }) {
+  if (detailed && m.phase === 'result' && !m.actions?.length) {
     const legacy = m.headline.match(/^已提交 (\d+) 个文件$/)
     if (m.outcome !== 'fail' && (m.commit || legacy)) {
       const sha = m.detail?.match(/ · ([a-f0-9]{7,40}) · \d+ 分钟$/)?.[1]
@@ -802,7 +825,7 @@ function ResultCard({ m, task, onTaskClick }: { m: ResultCardMessage; task?: Tas
   return <GeneralResult m={m} onTaskClick={onTaskClick} />
 }
 
-function GeneralResult({ m, task, onTaskClick, flat }: { m: ResultCardMessage; task?: Task; onTaskClick?: (id: string) => void; flat?: boolean }) {
+function GeneralResult({ m, onTaskClick }: { m: ResultCardMessage; onTaskClick?: (id: string) => void }) {
   const { t } = useTranslation()
   const act = useTaskAction()
   const [done, setDone] = useState<string | null>(null)
@@ -821,26 +844,6 @@ function GeneralResult({ m, task, onTaskClick, flat }: { m: ResultCardMessage; t
   // Heavy last: the primary action sits against the right edge (A-01).
   const actions = [...(m.actions ?? [])].sort((x, y) => Number(!!x.primary) - Number(!!y.primary))
   const evidence = m.evidence ?? []
-  if (flat) {
-    const state = m.phase !== 'result' ? (m.phase === 'ack' ? t('chat.phaseAck') : t('chat.phaseProgress'))
-      : m.outcome === 'pass' ? t('chat.outcomePass') : m.outcome === 'fail' ? t('chat.outcomeFail') : ''
-    return (
-      <div className="text-[15px]" aria-busy={act.isPending || undefined}>
-        <BotBubble><Markdown text={m.headline} trail={!m.headline.includes(m.taskId) && <TaskChip id={m.taskId} task={task} onClick={onTaskClick}/>} /></BotBubble>
-        <MetaLine at={m.at} text={done ? t('chat.handled') : [state, m.detail].filter(Boolean).join(' · ')}
-          icon={(done || m.outcome === 'pass') ? <Check className="size-3.5 shrink-0 text-success"/> : m.outcome === 'fail' ? <AlertCircle className="size-3.5 shrink-0 text-destructive"/> : undefined} />
-        {actions.length > 0 && !done && (
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {actions.map((a) => (
-              <Button key={a.id} type="button" variant={a.primary ? 'default' : 'outline'} size="touch" disabled={act.isPending} onClick={() => run(a.id)}>
-                {a.label}
-              </Button>
-            ))}
-          </div>
-        )}
-      </div>
-    )
-  }
   return (
     <ChatCard busy={act.isPending}>
       <ChatCardText>
@@ -925,9 +928,78 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
     if (!chosen && !decide.isPending) decide.mutate({ decisionId: m.decisionId, optionId, label: m.options.find(o => o.id === optionId)?.label })
   }
   const [expanded, setExpanded] = useState(false)
+  const [showCriteria, setShowCriteria] = useState(false)
   const choice = m.options.find(o => o.id === chosen)
+  const direct = m.conversationId?.startsWith('pm:')
+  const draft = direct && m.draft
+  const criteria = draft ? draft.tasks.flatMap(task => task.criteria) : []
+  // Ordinary decisions also return taskIds for the existing task.
+  const created = m.createdTasks ?? (direct && (draft || m.draftId) ? m.taskIds?.map((id, i) => ({
+    id, assignee: m.botNames?.[i] || '未知',
+  })) : undefined) ?? []
+  if (direct && (chosen || m.chosenLabel || m.resolved)) {
+    const first = created[0]?.id ?? m.taskId ?? m.taskIds?.[0]
+    return (
+      <ChatCard className="bg-muted/35 px-3 sm:px-4 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+        <div className="flex flex-wrap items-center gap-2 py-3">
+          {first && <span className="inline-flex items-center gap-1 rounded-md border bg-card px-1.5 py-0.5 font-medium">
+            <span className="size-2 rounded-full bg-success" />
+            <TaskRef id={first} onClick={onTaskClick} />
+            {created.length > 1 && <>～ <TaskRef id={created[created.length - 1].id} onClick={onTaskClick} /></>}
+          </span>}
+          <Pill tone="success" icon={Check} className="h-auto max-w-full py-1 whitespace-normal">
+            {chosen || m.chosenLabel ? `已选择：${m.chosenLabel || choice?.label || chosen}` : '已处理（未记录选项）'}
+          </Pill>
+          {created.length > 0 && <span className="ms-auto">草案已执行</span>}
+          {!chosen && !m.chosenLabel && <span>{m.question}</span>}
+        </div>
+        {created.length > 0 && <div className="flex flex-wrap items-center justify-between gap-x-2 border-t border-border/60 py-1">
+          <div className="flex min-w-0 items-start gap-2 py-2 leading-5">
+            <CornerDownRight className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <span>已自动创建 {created.map(t => t.id).join('、')} 并派发至{' '}
+              {[...new Set(created.map(t => t.assignee))].map((name, i) => (
+                <span key={name}>{i > 0 && ' 与 '}<CodeXml aria-hidden className="inline size-3.5 align-text-bottom" /> {name}</span>
+              ))}
+            </span>
+          </div>
+          <button type="button" className="ms-auto flex min-h-11 items-center font-medium hover:text-foreground" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
+            {expanded ? '收起已建任务' : '查看已建任务'} <ChevronRight className={cn('size-4', expanded && 'rotate-90')} />
+          </button>
+          {expanded && <div className="w-full divide-y">{created.map(task => (
+            <button key={task.id} className={cardRowClass} onClick={() => onTaskClick?.(task.id)}>{task.id} · {task.assignee}</button>
+          ))}</div>}
+        </div>}
+      </ChatCard>
+    )
+  }
   const details = (!chosen || expanded) && (
     <>
+      {direct ? <ChatCardText className="px-3 pt-3 sm:px-4 lg:gap-2">
+        {draft && <>
+          <p className="text-sm leading-relaxed [overflow-wrap:anywhere]">{draft.summary}</p>
+          <div className="my-1 rounded-lg border bg-muted/35 px-2 sm:px-3 text-sm [overflow-wrap:anywhere]">
+            <ol className="divide-y divide-border/60">
+              {draft.tasks.map((task, index) => (
+                <li key={index} className="flex items-center gap-1.5 py-2 last:pb-0">
+                  <span className="self-start text-muted-foreground">{index + 1}.</span>
+                  <span className="min-w-0 flex-1">{task.title}</span>
+                  <span className="flex max-w-[42%] items-center gap-1 rounded-full border bg-card px-1.5 py-0.5 text-xs font-medium text-muted-foreground"><CodeXml className="size-3.5 shrink-0" />{task.assignee}</span>
+                </li>
+              ))}
+            </ol>
+            {criteria.length > 0 && <button type="button" className="flex min-h-11 w-full items-center text-start text-[13px] hover:text-primary" aria-expanded={showCriteria} onClick={() => setShowCriteria(!showCriteria)}>
+              {showCriteria ? '收起' : '展开'}验收标准明细（{criteria.length} 条）<ChevronDown className={cn('size-4', showCriteria && 'rotate-180')} />
+            </button>}
+            {showCriteria && <ol className="list-decimal space-y-1 ps-5 pb-3 text-[13px] text-muted-foreground">{criteria.map((line, i) => <li key={i}>{line}</li>)}</ol>}
+          </div>
+        </>}
+        <div className={cn('flex flex-wrap items-center gap-2', draft && 'flex-col items-start')}>
+          {m.taskId && <span className="flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-medium"><span className="size-2 rounded-full bg-primary" /><TaskRef id={m.taskId} onClick={onTaskClick} /></span>}
+          <Pill tone="warning" icon={CircleHelp}>{t('chat.decisionPending')}</Pill>
+          <ChatCardTitle className="min-w-0 font-semibold">{m.question}</ChatCardTitle>
+        </div>
+        {(m.situation || m.context) && <p className="text-sm leading-relaxed [overflow-wrap:anywhere]">{m.situation || m.context}</p>}
+      </ChatCardText> : (
       <ChatCardText>
         <ChatCardMeta>
           {m.taskId && <TaskRef id={m.taskId} onClick={onTaskClick} />}
@@ -940,8 +1012,8 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
           )}
         </ChatCardMeta>
         <ChatCardTitle>{m.question}</ChatCardTitle>
-      </ChatCardText>
-      {(!m.resolved || chosen) && <ChatCardInset>
+      </ChatCardText>)}
+      {(!m.resolved || chosen) && <ChatCardInset className={direct ? 'gap-2 px-3 pb-3 sm:px-4 lg:gap-2' : undefined}>
         {m.options.map((o) => {
           const isChosen = chosen === o.id
           return (
@@ -955,15 +1027,16 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
               className={cn(
                 cardRowClass,
                 'flex-col items-start gap-0.5 py-2.5 enabled:active:opacity-75 disabled:cursor-default',
-                !chosen && o.recommended && 'bg-primary/5',
+                direct && 'justify-center bg-muted/65 py-2',
+                !chosen && o.recommended && (direct ? 'bg-primary/[0.08] inset-ring inset-ring-primary/20 hover:bg-primary/15' : 'bg-primary/5'),
                 chosen && 'hover:text-muted-foreground',
                 isChosen && 'bg-primary/10 hover:bg-primary/10',
                 chosen && !isChosen && 'bg-transparent hover:bg-transparent',
               )}
             >
               <span className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                <span className="min-w-0 text-[15px] font-medium text-foreground [overflow-wrap:anywhere]">{o.label}</span>
-                {o.recommended && <Pill tone="primary">{t('chat.recommended')}</Pill>}
+                <span className={cn('min-w-0 text-[15px] font-medium text-foreground [overflow-wrap:anywhere]', direct && 'text-sm font-semibold text-foreground/80', direct && o.recommended && 'text-primary')}>{o.label}</span>
+                {o.recommended && <Pill tone="primary" className={direct ? "h-5 bg-primary/10 px-1.5 text-primary" : undefined}>{t('chat.recommended')}</Pill>}
                 {decide.isPending && attempted === o.id && !chosen && <Loader2 className="size-4 animate-spin" aria-hidden />}
                 {isChosen && (
                   <Pill tone="success" icon={Check}>
@@ -971,7 +1044,7 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
                   </Pill>
                 )}
               </span>
-              {o.detail && <span className="leading-relaxed [overflow-wrap:anywhere]">{o.detail}</span>}
+              {o.detail && <span className={cn("leading-relaxed [overflow-wrap:anywhere]", direct && "max-w-full text-xs text-muted-foreground")}>{o.detail}</span>}
             </button>
           )
         })}
@@ -1000,7 +1073,7 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
           className="flex min-h-11 w-full items-center gap-2 rounded-2xl px-4 text-start text-sm font-medium outline-none transition-colors hover:bg-accent focus-visible:inset-ring-3 focus-visible:inset-ring-ring/50 active:bg-accent"
         >
           <Check className="size-4 shrink-0 text-success" aria-hidden />
-          <span className="min-w-0 flex-1 truncate">{t('chat.chosen')}：{choice?.label || chosen}</span>
+          <span className="min-w-0 flex-1 truncate">{t('chat.chosen')}：{m.chosenLabel || choice?.label || chosen}</span>
           <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground', expanded && 'rotate-180')} aria-hidden />
         </button>
       )}

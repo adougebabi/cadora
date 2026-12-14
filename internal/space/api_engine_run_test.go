@@ -93,3 +93,23 @@ func TestAPIEngineIncompleteSendsNothing(t *testing.T) {
 		t.Fatalf("%d requests sent with incomplete settings", n)
 	}
 }
+
+// A queued spec from an older control plane may still carry API mode settings.
+func TestCLIEngineIgnoresLegacyAPISettings(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	n := new(Node)
+	for key, command := range map[string]string{"claude": "claude", "codex": "codex", "antigravity": "agy"} {
+		if err := os.WriteFile(filepath.Join(bin, command), []byte("#!/bin/sh\nexit 0\n"), 0755); err != nil {
+			t.Fatal(err)
+		}
+		var spec store.RunSpec
+		if err := json.Unmarshal([]byte(`{"engine":{"key":"`+key+`","api":{"mode":"api","key":"legacy"}}}`), &spec); err != nil {
+			t.Fatal(err)
+		}
+		got, ok := n.engineFor(spec)
+		if !ok || got.Info().Key != key {
+			t.Fatalf("%s resolved to %T, available=%v", key, got, ok)
+		}
+	}
+}

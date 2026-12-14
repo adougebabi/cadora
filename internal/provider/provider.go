@@ -19,11 +19,12 @@ import (
 )
 
 type Message struct {
-	Role       string     `json:"role"` // system, user, assistant, tool
-	Content    string     `json:"content"`
-	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
-	ToolCallID string     `json:"tool_call_id,omitempty"`
-	Name       string     `json:"name,omitempty"`
+	ReasoningContent *string    `json:"reasoning_content,omitempty"`
+	Role             string     `json:"role"` // system, user, assistant, tool
+	Content          string     `json:"content"`
+	ToolCalls        []ToolCall `json:"tool_calls,omitempty"`
+	ToolCallID       string     `json:"tool_call_id,omitempty"`
+	Name             string     `json:"name,omitempty"`
 	// Images are data URLs sent with a user message to a model that can see images (AcceptsImages). They go
 	// out as OpenAI content parts; a message without images keeps the plain string content.
 	Images []string `json:"-"`
@@ -103,9 +104,11 @@ type Request struct {
 }
 
 type Response struct {
-	Model   string
-	Message Message
-	Usage   Usage
+	FinishReason string
+	Unconfirmed  bool // SSE reached EOF without a finish reason or [DONE].
+	Model        string
+	Message      Message
+	Usage        Usage
 }
 
 type Usage struct {
@@ -269,7 +272,10 @@ func (o *OpenAI) chatStream(ctx context.Context, req Request) (Response, error) 
 	defer res.Body.Close()
 	if ct := res.Header.Get("Content-Type"); !strings.Contains(ct, "event-stream") {
 		// The server ignored "stream" and answered in one piece.
-		out, _ := io.ReadAll(io.LimitReader(res.Body, 8<<20))
+		out, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
+		if err != nil {
+			return Response{}, err
+		}
 		r, err := o.parse(out)
 		if err == nil && r.Message.Content != "" {
 			req.OnDelta(r.Message.Content)
@@ -277,11 +283,14 @@ func (o *OpenAI) chatStream(ctx context.Context, req Request) (Response, error) 
 		return r, err
 	}
 	var (
-		model   string
-		content strings.Builder
-		calls   []ToolCall
-		usage   Usage
-		chunks  int
+		model             string
+		content, thinking strings.Builder
+		hasThinking       bool
+		calls             []ToolCall
+		usage             Usage
+		chunks            int
+		reason            string
+		done              bool
 	)
 	sc := bufio.NewScanner(res.Body)
 	sc.Buffer(make([]byte, 64<<10), 8<<20)
@@ -293,14 +302,17 @@ func (o *OpenAI) chatStream(ctx context.Context, req Request) (Response, error) 
 		}
 		data = strings.TrimSpace(data)
 		if data == "[DONE]" {
+			done = true
 			break
 		}
 		var chunk struct {
 			Model   string `json:"model"`
 			Choices []struct {
-				Delta struct {
-					Content   string `json:"content"`
-					ToolCalls []struct {
+				FinishReason string `json:"finish_reason"`
+				Delta        struct {
+					ReasoningContent *string `json:"reasoning_content"`
+					Content          string  `json:"content"`
+					ToolCalls        []struct {
 						Index    int    `json:"index"`
 						ID       string `json:"id"`
 						Type     string `json:"type"`
@@ -326,7 +338,14 @@ func (o *OpenAI) chatStream(ctx context.Context, req Request) (Response, error) 
 		if len(chunk.Choices) == 0 {
 			continue
 		}
+		if r := chunk.Choices[0].FinishReason; r != "" && reason != "length" {
+			reason = r
+		}
 		d := chunk.Choices[0].Delta
+		if d.ReasoningContent != nil {
+			hasThinking = true
+			thinking.WriteString(*d.ReasoningContent)
+		}
 		if d.Content != "" {
 			content.WriteString(d.Content)
 			req.OnDelta(d.Content)
@@ -355,7 +374,18 @@ func (o *OpenAI) chatStream(ctx context.Context, req Request) (Response, error) 
 	if model == "" {
 		model = o.Model
 	}
-	return Response{Model: model, Message: Message{Role: "assistant", Content: content.String(), ToolCalls: calls}, Usage: usage}, nil
+	var reasoning *string
+	if hasThinking {
+		value := thinking.String()
+		reasoning = &value
+	}
+	return Response{
+		FinishReason: reason,
+		Unconfirmed:  !done && reason == "",
+		Model:        model,
+		Message:      Message{Role: "assistant", Content: content.String(), ToolCalls: calls, ReasoningContent: reasoning},
+		Usage:        usage,
+	}, nil
 }
 
 func (o *OpenAI) chat(ctx context.Context, req Request) (Response, error) {
@@ -364,7 +394,10 @@ func (o *OpenAI) chat(ctx context.Context, req Request) (Response, error) {
 		return Response{}, err
 	}
 	defer res.Body.Close()
-	out, _ := io.ReadAll(io.LimitReader(res.Body, 8<<20))
+	out, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
+	if err != nil {
+		return Response{}, err
+	}
 	return o.parse(out)
 }
 
@@ -373,7 +406,8 @@ func (o *OpenAI) parse(out []byte) (Response, error) {
 	var parsed struct {
 		Model   string `json:"model"`
 		Choices []struct {
-			Message Message `json:"message"`
+			FinishReason string  `json:"finish_reason"`
+			Message      Message `json:"message"`
 		} `json:"choices"`
 		Usage Usage `json:"usage"`
 	}
@@ -387,7 +421,7 @@ func (o *OpenAI) parse(out []byte) (Response, error) {
 	if model == "" {
 		model = o.Model
 	}
-	return Response{Model: model, Message: parsed.Choices[0].Message, Usage: parsed.Usage}, nil
+	return Response{FinishReason: parsed.Choices[0].FinishReason, Model: model, Message: parsed.Choices[0].Message, Usage: parsed.Usage}, nil
 }
 
 // HTTPError is a non-200 answer from the model API. 429 means rate limited or out of quota.

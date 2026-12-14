@@ -8,6 +8,9 @@ const (
 	DesignModeCode      = "code"
 	DesignModePrototype = "prototype"
 	DesignModeOff       = "off"
+
+	DefaultDevTimeoutMinutes = 60
+	MaxDevTimeoutMinutes     = 480
 )
 
 type CleanupSettings struct {
@@ -15,17 +18,26 @@ type CleanupSettings struct {
 }
 
 type ProjectSettings struct {
-	Cleanup         CleanupSettings `json:"cleanup"`
-	DesignMode      string          `json:"designMode"`
-	MergeMode       string          `json:"mergeMode"`
-	AutoMerge       bool            `json:"autoMerge"`
-	ReworkCap       int             `json:"reworkCap"`
-	HumanWipCap     int             `json:"humanWipCap"`
-	ApprovalTimeout string          `json:"approvalTimeout"`
-	DailyBudget     float64         `json:"dailyBudget"` // USD per day for agent runs and PM; 0 = no limit
-	TaskMaxRuns     int             `json:"taskMaxRuns"` // dev/design runs a small or medium task may use before asking; 0 = default (8). Large tasks get 4 more (store.LargeTaskExtraRuns)
-	DevSpaces       []string        `json:"devSpaces"`
-	VerifySpaces    []string        `json:"verifySpaces"`
+	Cleanup           CleanupSettings `json:"cleanup"`
+	DesignMode        string          `json:"designMode"`
+	MergeMode         string          `json:"mergeMode"`
+	AutoMerge         bool            `json:"autoMerge"`
+	ReworkCap         int             `json:"reworkCap"`
+	HumanWipCap       int             `json:"humanWipCap"`
+	ApprovalTimeout   string          `json:"approvalTimeout"`
+	DailyBudget       float64         `json:"dailyBudget"`       // USD per day for agent runs and PM; 0 = no limit
+	TaskMaxRuns       int             `json:"taskMaxRuns"`       // dev/design runs a small or medium task may use before asking; 0 = default (8). Large tasks get 4 more (store.LargeTaskExtraRuns)
+	DevTimeoutMinutes int             `json:"devTimeoutMinutes"` // max minutes for a single dev run; 0 = default (60)
+	DevSpaces         []string        `json:"devSpaces"`
+	VerifySpaces      []string        `json:"verifySpaces"`
+}
+
+// EffectiveDevTimeoutMinutes returns the single-run timeout for a dev run, defaulting to 60 minutes.
+func (s ProjectSettings) EffectiveDevTimeoutMinutes() int {
+	if s.DevTimeoutMinutes > 0 {
+		return s.DevTimeoutMinutes
+	}
+	return DefaultDevTimeoutMinutes
 }
 
 // EffectiveDesignMode returns a valid designMode ("code", "prototype", or "off").
@@ -140,9 +152,13 @@ type Task struct {
 	Waiting     string      `json:"waiting,omitempty"`
 	BotID       string      `json:"botId,omitempty"`
 	Criteria    []Criterion `json:"criteria"`
+	Module      string      `json:"module"`
 	Deps        []string    `json:"deps"`
 	ReworkCount int         `json:"reworkCount"`
 	Branch      string      `json:"branch,omitempty"`
+	CommitSHA   string      `json:"commitSha,omitempty"`
+	Pushed      bool        `json:"pushed,omitempty"`
+	PushedAt    int64       `json:"pushedAt,omitempty"`
 	UpdatedAt   int64       `json:"updatedAt"`
 	Milestone   string      `json:"milestone,omitempty"`
 	PrototypeID string      `json:"prototypeId,omitempty"`
@@ -168,9 +184,6 @@ type Task struct {
 	// BotPinned: the task keeps its bot (a person or PM chose it). Otherwise any suitable bot of the
 	// pool may take it when it runs (see store.pickPoolBot).
 	BotPinned bool `json:"botPinned"`
-	// EngineMode "api": this task runs through the engine's model API even when the engine itself is on its
-	// subscription CLI (switched over when the CLI ran out of quota). Empty: the engine's own mode.
-	EngineMode string `json:"engineMode,omitempty"`
 	// DesignReason is why the task does or does not get a design stage, as PM wrote it when creating it.
 	DesignReason string `json:"designReason,omitempty"`
 	// DesignSkip records who skipped the design stage and when (on the dev task and on the design task).
@@ -269,6 +282,8 @@ type Anomaly struct {
 type QuotaTarget struct {
 	SpaceID string `json:"spaceId"`
 	Name    string `json:"name"`
+	// LocalPause: the engine is paused by the local quick-failure rule, not by a quota answer.
+	LocalPause bool `json:"localPause,omitempty"`
 }
 
 type QuotaReset struct {
@@ -277,18 +292,28 @@ type QuotaReset struct {
 	At         int64  `json:"at"`
 	CanceledBy string `json:"canceledBy,omitempty"`
 	CanceledAt int64  `json:"canceledAt,omitempty"`
+	LocalPause bool   `json:"localPause,omitempty"` // lifted a local pause rather than a quota limit
 }
 
 type EngineState struct {
-	LocalPause  bool         `json:"localPause,omitempty"`
-	ResetActive bool         `json:"resetActive,omitempty"`
-	Resets      []QuotaReset `json:"resets,omitempty"`
-	LimitReason string       `json:"limitReason,omitempty"`
-	LimitReset  bool         `json:"limitReset,omitempty"`
-	Name        string       `json:"name"`
-	State       string       `json:"state"`
-	Until       int64        `json:"until,omitempty"`
-	Utilization float64      `json:"utilization,omitempty"` // subscription window used, 0..1, when the CLI reports it
+	LimitSource string `json:"limitSource,omitempty"`
+	LocalPause  bool   `json:"localPause,omitempty"`
+	ResetActive bool   `json:"resetActive,omitempty"`
+	// AffectedCount is how many open tasks cannot be dispatched because of this engine's limit or pause.
+	AffectedCount int          `json:"affectedCount,omitempty"`
+	Resets        []QuotaReset `json:"resets,omitempty"`
+	LimitReason   string       `json:"limitReason,omitempty"`
+	LimitReset    bool         `json:"limitReset,omitempty"`
+	Name          string       `json:"name"`
+	State         string       `json:"state"`
+	Until         int64        `json:"until,omitempty"`
+	Utilization   float64      `json:"utilization,omitempty"` // subscription window used, 0..1, when the CLI reports it
+	// LimitBot is the bot a pause applies to ("" = every bot on the account); other bots keep running (T-303).
+	LimitBot     string `json:"limitBot,omitempty"`
+	LimitBotName string `json:"limitBotName,omitempty"`
+	// ProbeAt is when the paused account is probed next; ProbeNote what the last probe found.
+	ProbeAt   int64  `json:"probeAt,omitempty"`
+	ProbeNote string `json:"probeNote,omitempty"`
 }
 
 type SpaceResources struct {
@@ -386,6 +411,9 @@ type Conversation struct {
 	Pending   int    `json:"pending"`
 }
 
+// PrivateReasoning is stored in the message JSON only for model history.
+const PrivateReasoning = "_pmReasoning"
+
 // Message is one entry in a conversation. Common fields are columns; the kind-specific
 // fields (text, headline, options, …) live in Body and are merged into the JSON object.
 type Message struct {
@@ -400,6 +428,9 @@ type Message struct {
 func (m Message) MarshalJSON() ([]byte, error) {
 	out := make(map[string]any, len(m.Body)+5)
 	for k, v := range m.Body {
+		if k == PrivateReasoning {
+			continue
+		}
 		out[k] = v
 	}
 	out["id"] = m.ID
@@ -410,7 +441,15 @@ func (m Message) MarshalJSON() ([]byte, error) {
 	return json.Marshal(out)
 }
 
+type PMAnswer struct {
+	ChosenLabel string   `json:"chosenLabel"`
+	ChosenAt    int64    `json:"chosenAt"`
+	TaskIDs     []string `json:"taskIds"`
+	BotNames    []string `json:"botNames"`
+}
+
 type Decision struct {
+	*PMAnswer
 	StepSkip *StepSkip `json:"stepSkip,omitempty"`
 
 	ID             string   `json:"id"`

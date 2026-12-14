@@ -25,7 +25,7 @@ func TestAPIEngineIsBuiltin(t *testing.T) {
 	if !ok || e.Info().Label != APIEngineLabel || !e.Available() || !Builtin(APIEngineKey) {
 		t.Fatalf("registry %v %+v", ok, e)
 	}
-	if APICapable(APIEngineKey) || Resumable(APIEngineKey) {
+	if Resumable(APIEngineKey) {
 		t.Fatal("the API engine is not a CLI engine's API mode and has no CLI session")
 	}
 }
@@ -105,9 +105,6 @@ func TestAPIEngineRunsWithoutCLIOrModeSwitch(t *testing.T) {
 		}
 	}
 	conf := APIConfig{Protocol: "anthropic", BaseURL: srv.URL, Key: "sk-engine-1234567890", Model: "claude-opus-5-5"}
-	if conf.APIOn() {
-		t.Fatal("the API engine's settings must not need the CLI engines' mode switch")
-	}
 	dir := t.TempDir()
 	res, err := APIEngine{Conf: conf}.Run(context.Background(), Invocation{Dir: dir, Prompt: "写 hello.txt"}, make(chan Event, 100))
 	if err != nil || !res.OK || res.Failure != "" {

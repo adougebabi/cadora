@@ -118,7 +118,7 @@ func TestNextRunVerifyBeforeRework(t *testing.T) {
 	t.Logf("验收 + 打回重做 → 先 %s %s，再 %s %s", first.TaskID, first.Kind, second.TaskID, second.Kind)
 }
 
-// C3: one run's time limit follows the task size.
+// C3: non-dev runs follow size-based minutes; dev runs use the configurable dev timeout (default 60).
 func TestRunMinutesBySize(t *testing.T) {
 	s, sp := schedSetup(t, "small", "medium", "large")
 	got := map[string]int{}
@@ -130,10 +130,12 @@ func TestRunMinutesBySize(t *testing.T) {
 		got[spec.TaskID] = spec.Engine.MaxMinutes
 		s.testExec(t, "UPDATE runs SET state='done', ended=1 WHERE id=?", spec.RunID)
 	}
-	if got["T-1"] != 20 || got["T-2"] != 60 || got["T-3"] != 120 {
-		t.Fatalf("minutes small/medium/large = %v", got)
+	if got["T-1"] != DefaultDevTimeoutMinutes || got["T-2"] != DefaultDevTimeoutMinutes || got["T-3"] != DefaultDevTimeoutMinutes {
+		t.Fatalf("default dev minutes = %v, want all %d", got, DefaultDevTimeoutMinutes)
 	}
-	t.Logf("单次运行时限：小 %d 分钟，中 %d 分钟，大 %d 分钟", got["T-1"], got["T-2"], got["T-3"])
+	if runMinutes("small") != 20 || runMinutes("medium") != 60 || runMinutes("large") != 120 {
+		t.Fatalf("size minutes = %d/%d/%d", runMinutes("small"), runMinutes("medium"), runMinutes("large"))
+	}
 	if runMinutes("") != 60 || runMinutes("huge") != 60 {
 		t.Fatal("unknown size runs as medium")
 	}
@@ -270,5 +272,26 @@ func TestMergeLockIgnoresStaleAndResolveRuns(t *testing.T) {
 	spec, err := s.NextRun(sp)
 	if err != nil || spec == nil || spec.Kind != "integrate" || spec.TaskID != "T-3" {
 		t.Fatalf("want T-3 integrate to bypass stale integrate and resolve, got %v %+v", err, spec)
+	}
+}
+
+func TestTransientPreservesPauseCounter(t *testing.T) {
+	s, sp := schedSetup(t, "medium")
+	s.testExec(t, "UPDATE engine_accounts SET fails=1 WHERE space_id=? AND engine='Claude Code'", sp)
+	now := s.Now()
+	s.Now = func() time.Time { return now }
+	for i, msg := range []string{"connection reset by peer", "DNS lookup failed", "process not responding"} {
+		r, err := s.NextRun(sp)
+		if err != nil || r == nil {
+			t.Fatal(r, err)
+		}
+		if err := s.FinishRun(sp, r.RunID, RunResult{Outcome: "failed", Summary: msg}); err != nil {
+			t.Fatal(err)
+		}
+		var fails int
+		if err := s.db.QueryRow("SELECT fails FROM engine_accounts WHERE space_id=? AND engine='Claude Code'", sp).Scan(&fails); err != nil || fails != 1 {
+			t.Fatal(fails, err)
+		}
+		now = now.Add(30 * time.Second << i)
 	}
 }
