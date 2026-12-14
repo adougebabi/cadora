@@ -123,8 +123,8 @@
     --sidebar: oklch(0.961 0.008 255);
     --toolbar: oklch(0.989 0.004 252);
     --sidebar-accent: oklch(0.911 0.024 265);
-    --thinking-shimmer-base: oklch(0.32 0.02 257);
-    --thinking-shimmer-peak: oklch(0.76 0.012 255);
+    --thinking-shimmer-base: oklch(0.70 0.012 257);
+    --thinking-shimmer-peak: var(--foreground);
 }
 
 .dark {
@@ -313,9 +313,9 @@
   background-image: linear-gradient(
     90deg,
     var(--thinking-shimmer-base) 0%,
-    var(--thinking-shimmer-base) 32%,
+    var(--thinking-shimmer-base) 37%,
     var(--thinking-shimmer-peak) 50%,
-    var(--thinking-shimmer-base) 68%,
+    var(--thinking-shimmer-base) 63%,
     var(--thinking-shimmer-base) 100%
   );
   background-size: 240% 100%;
@@ -333,17 +333,13 @@
 @keyframes caret-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
 @keyframes text-shimmer { from { background-position: 100% 0; } to { background-position: 0% 0; } }
 @keyframes thinking-avatar-work {
-  0%, 100% { transform: translateY(0px) scale(1); }
-  50% { transform: translateY(-1.5px) scale(1.03); }
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .shimmer-text {
     animation: none;
-    background-image: none;
-    -webkit-background-clip: border-box;
-    background-clip: border-box;
-    -webkit-text-fill-color: currentColor;
-    color: var(--foreground);
+    background-position: 50% 0;
   }
   .thinking-avatar-working {
     animation: none;

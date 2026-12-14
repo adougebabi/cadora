@@ -515,6 +515,10 @@ export const api = {
     }
     const attached = (imageIds ?? []).map((id) => images.get(id)?.image).filter((x): x is ChatImage => !!x)
     const msg: TextMessage = { id: nextId('m'), conversationId, author: 'user', at: Date.now(), kind: 'text', text, to, ...(attached.length ? { images: attached } : {}) }
+    // Finish the seeded example before the next turn starts.
+    const example = db.messages.find(m => m.conversationId === conversationId &&
+      (m.id === 'cad-progress' || m.id === 'cad-g-progress'))
+    if (example?.kind === 'progress') example.done = true
     push(msg)
     if (conversationId === 'inbox') {
       void (async () => {

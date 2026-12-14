@@ -186,7 +186,7 @@ function useFollowBottom(
 
 export function MessageList({
   directPm,
-  messages,
+  messages: conversation,
   tasks,
   projectId,
   onTaskClick,
@@ -209,6 +209,7 @@ export function MessageList({
   const retrySend = useRetrySend()
   const end = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLOListElement>(null)
+  const messages = conversation.filter(m => m.kind !== 'progress' || (!m.done && !m.replyNotice))
   const last = messages[messages.length - 1]
   let lastKey = last?.id ?? ''
   if (last?.kind === 'progress') {
