@@ -17,8 +17,8 @@ import { TraceButton } from '@/components/task/trace'
 import { ScreenshotThumb } from '@/components/task/screens'
 import { skipError, useAllBots, useDecide, useProjects, useRetrySend, useSend, useTaskAction } from '@/lib/queries'
 import { api } from '@/lib/backend'
-import { AcceptanceCard, CommitCard } from './replies'
-import { StructuredAcceptanceCard } from './acceptance-card'
+import { CommitCard } from './replies'
+import { AcceptanceProgress, StructuredAcceptanceCard } from './acceptance-card'
 import { readAcceptance } from '@/lib/acceptance'
 import { DispatchAssignee } from './dispatch-assignee'
 import { eventBubble, isUpdate, readableSpace, sameUpdates } from './group-message'
@@ -479,7 +479,9 @@ function MessageRow({
   const headerBot = directPm && (m.author === 'pm' || m.author.replace(/^bot:/, '') === directPm.id) ? directPm : bot
   const pmHead = direct && (m.author === 'pm' || headerBot?.role === 'pm')
   const framed = direct && m.kind === 'decision'
-  const width = framed ? 'max-w-full'
+  const acceptance = group && m.kind === 'result' && !m.actions?.length
+    ? m.acceptanceResult?.state ?? (m.acceptance && m.outcome === 'pass' ? 'passed' : undefined) : undefined
+  const width = acceptance ? 'max-w-[68rem]' : framed ? 'max-w-full'
     : compact || (group && m.kind === 'text' && !m.retry) ? 'max-w-[85%]'
     : group ? 'max-w-[52rem]' : 'max-w-[88%] lg:max-w-xl'
   const dispatch = group && (m.kind === 'dispatch' || m.kind === 'dispatch_batch') && m.author === 'pm'
@@ -487,15 +489,23 @@ function MessageRow({
   if (m.kind === 'progress') return <ThinkingSteps m={m} name={name} />
   return (
     <div className="flex gap-2.5">
-      <div className="w-8 shrink-0">{showHead && <AuthorAvatar author={m.author} bot={headerBot} size={group ? 30 : 32} />}</div>
+      <div className="w-8 shrink-0">{showHead && <div className={acceptance ? 'relative flex w-fit' : 'contents'}>
+        <AuthorAvatar author={m.author} bot={headerBot} size={group ? 30 : 32} />
+        {(acceptance === 'passed' || acceptance === 'failed') && (
+          <span className={cn('pointer-events-none absolute -right-0.5 -bottom-0.5 grid size-3.5 place-items-center rounded-full text-[11px] leading-none font-bold ring-2 ring-background',
+            acceptance === 'passed' ? 'bg-success text-success-foreground' : 'bg-warning text-warning-foreground')}>
+            {acceptance === 'passed' ? <Check className="size-2.5" strokeWidth={3} /> : '!'}
+          </span>
+        )}
+      </div>}</div>
       <div className={cn('min-w-0 flex-1', width)}>
         {showHead && (
           <div className={cn("mb-1 flex flex-wrap items-center gap-x-2 gap-y-1", framed && "mb-1.5 gap-x-1.5")}>
             <span className="text-sm font-semibold [overflow-wrap:anywhere]">{headerBot?.name ?? name}</span>
-            {pmHead ? <span className="text-xs text-muted-foreground">· 需求统筹{(!compact || framed) && ' ·'}</span> : !compact && (dispatch ? (
+            {acceptance ? <span className="text-xs text-muted-foreground">验收智能体 ·</span> : pmHead ? <span className="text-xs text-muted-foreground">· 需求统筹{(!compact || framed) && ' ·'}</span> : !compact && (dispatch ? (
               <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Crown className="size-3.5 text-warning" aria-hidden />需求统筹 ·</span>
             ) : !group && bot && <Pill className="h-5" tone={bot.role === 'verify' ? 'success' : bot.role === 'dev' ? 'info' : 'primary'}>{t(`role.${bot.role}`)}</Pill>)}
-            {(!compact || framed) && <TimeAgo at={m.at} />}
+            {(!compact || framed || !!acceptance) && <TimeAgo at={m.at} />}
           </div>
         )}
         {compact && !framed && m.kind === 'decision' && m.resolved && !m.chosen ?
@@ -812,9 +822,10 @@ function DispatchCard({ m, task, lookup, onTaskClick }: MessageLinks & { m: Disp
 function ResultCard({ detailed, m, task, lookup, onTaskClick }: { detailed: boolean; m: ResultCardMessage; task?: Task; lookup?: (id: string) => Bot | undefined; onTaskClick?: (id: string) => void }) {
   // T-328: a verification card with a structured result lists its checks; anything missing or malformed
   // falls through to the cards below (the one-line headline), as before.
-  const structured = m.phase === 'result' && !m.actions?.length ? readAcceptance(m.acceptanceResult) : undefined
-  if (structured?.items?.length && (structured.state === 'passed' || structured.state === 'failed')) {
-    return <StructuredAcceptanceCard m={m} result={structured} lookup={lookup} onTaskClick={onTaskClick} />
+  const structured = !m.actions?.length ? readAcceptance(m.acceptanceResult) : undefined
+  if (structured?.state === 'running') return <AcceptanceProgress m={m} result={structured} task={task} onTaskClick={onTaskClick} />
+  if (m.phase === 'result' && structured?.items?.length && (structured.state === 'passed' || structured.state === 'failed')) {
+    return <StructuredAcceptanceCard m={m} task={task} result={structured} lookup={lookup} onTaskClick={onTaskClick} />
   }
   if (detailed && m.phase === 'result' && !m.actions?.length) {
     const legacy = m.headline.match(/^已提交 (\d+) 个文件$/)
@@ -827,7 +838,10 @@ function ResultCard({ detailed, m, task, lookup, onTaskClick }: { detailed: bool
     if (m.outcome === 'pass' && report?.criteria.length && report.criteria.every(c =>
       c.status === 'pass' && report.checks.some(check => check.status === 'pass' && check.criteria?.includes(c.id))
     )) {
-      return <AcceptanceCard m={m} report={report} onTaskClick={onTaskClick} />
+      return <StructuredAcceptanceCard m={m} task={task} onTaskClick={onTaskClick} result={{
+        state: 'passed', runId: report.runId,
+        items: report.criteria.map((c, i) => ({ no: i + 1, id: c.id, description: c.text, passed: true, reason: '' })),
+      }} />
     }
   }
   return <GeneralResult m={m} onTaskClick={onTaskClick} />

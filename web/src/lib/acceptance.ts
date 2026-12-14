@@ -35,6 +35,7 @@ export function readAcceptance(raw: unknown): AcceptanceResult | undefined {
   const items = Array.isArray(r.items) ? r.items.map(readItem).filter((x): x is AcceptanceItem => !!x) : undefined
   return {
     state: r.state as AcceptanceResult['state'],
+    spaceName: str(r.spaceName),
     runId: str(r.runId),
     summary: str(r.summary),
     items,

@@ -32,6 +32,31 @@ const db = {
   knowledge: structuredClone(seed.knowledge),
 }
 
+function startVerification(conversationId: string) {
+  const message = db.messages.find(m => m.conversationId === conversationId && m.id === 'cad-check')
+  if (message?.kind !== 'result' || message.acceptanceResult?.state !== 'running' || message.acceptanceResult.startedAt) return
+  const result = message.acceptanceResult
+  result.startedAt = Date.now() - 18_000
+  for (const step of [3, 4]) {
+    setTimeout(() => {
+      result.current = step
+      notify()
+    }, (step - 2) * 8000)
+  }
+  setTimeout(() => {
+    message.phase = 'result'
+    message.outcome = 'pass'
+    message.headline = '我已验收通过 T-48。'
+    message.acceptanceResult = {
+      runId: result.runId, state: 'passed', summary: '4 项检查全部通过', elapsedSec: 42,
+      mergeSha: 'bf7139d8ac614a862b01cdb83429e57214658aca', targetBranch: 'dev',
+      items: ['选择标签后只显示匹配的任务', '切换项目后已清空标签筛选', '取消筛选后恢复全部任务', '375px 下筛选栏未遮挡任务标题'].map(
+        (description, i) => ({ no: i + 1, id: 'C' + (i + 1), description, passed: true, status: 'pass', reason: '' })),
+    }
+    notify()
+  }, 24000)
+}
+
 function taskById(id: string) {
   return db.tasks.find(t => t.id === id) ?? db.detailTasks.find(t => t.id === id)
 }
@@ -331,7 +356,10 @@ export const api = {
   },
   spaces: () => respond(slotSnapshot(), []),
   inbox: () => respond(db.inbox, []),
-  messages: (conversationId: string) => respond(db.messages.filter((m) => m.conversationId === conversationId).sort((a, b) => a.at - b.at), []),
+  messages: (conversationId: string) => {
+    startVerification(conversationId)
+    return respond(db.messages.filter((m) => m.conversationId === conversationId).sort((a, b) => a.at - b.at), [])
+  },
   conversations: () => respond(buildConversations(), []),
   prototype: (_id: string) => respond({ html: seed.prototypeHtml } as { url?: string; html?: string }, {}),
   me: async () => ({ user: 'Alex', csrf: '' }),
@@ -432,6 +460,11 @@ export const api = {
     return t
   },
   runLog: async (id: string) => {
+    const verification = db.messages.find(m => m.kind === 'result' && m.acceptanceResult?.runId === id)
+    if (verification?.kind === 'result' && verification.acceptanceResult?.items) {
+      const result = verification.acceptanceResult
+      return { lines: [verification.taskId + ' · Playwright', ...result.items!.map(i => 'C' + i.no + ' ' + i.status + ' · ' + (i.reason || i.description)), result.summary || verification.headline] }
+    }
     const run = db.runs.find(r => r.id === id)
     if (run && (seed.apiStops.some(item => item.id === run.taskId) || taskById(run.taskId)?.instanceId)) {
       const stop = seed.apiStops.find(item => 'R-' + item.id.slice(2) === id)
@@ -1129,6 +1162,12 @@ function notify() {
 
 /** Placeholder screenshot for mock design cards: a phone or desktop sized SVG. */
 function mockShotUrl(id: string): string {
+  if (id === 'knowledge-expected' || id === 'knowledge-actual') {
+    const expected = id === 'knowledge-expected'
+    const labels = ['群聊消息规范', '设计方式与验收配方', '项目资源清理', ...(expected ? ['查看全部 5 条 ›'] : ['合并与发版', '任务队列排序'])]
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="180"><rect width="420" height="180" fill="white"/><text x="16" y="24" font-weight="bold">项目规则 · 5</text>${labels.map((label, i) => `<text x="16" y="${54+i*27}" font-size="14" fill="${expected && i === 3 ? '#165bc1' : '#334155'}">${label}</text>`).join('')}</svg>`
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+  }
   const m = /^mock-shot-(\d+)-(\d+)-(\d+)$/.exec(id)
   if (!m) return ''
   const wide = Number(m[3]) > 600
