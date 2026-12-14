@@ -111,9 +111,10 @@ export const tasks: Task[] = [
   ...['收藏夹批量导出', '收藏消息自动同步到相册', '收藏夹封面自定义'].map((title, index): Task => ({
     id: 'T-' + (291 + index), projectId: 'cc', kind: 'dev', title, state: 'canceled',
     parentId: index === 1 ? undefined : 'T-28', botId: 'cc-dev-1',
+    labels: index === 1 ? ['技术债', '手机'] : [],
     criteria: [], deps: [], reworkCount: 0, updatedAt: min(22 + index), flags: [],
   })),
-  { id: 'T-248', projectId: 'cadora', kind: 'design', title: '群聊消息收藏和收藏夹', state: 'awaiting_approval', botId: 'cad-design',
+  { labels: ['体验', 'PC', '手机'], id: 'T-248', projectId: 'cadora', kind: 'design', title: '群聊消息收藏和收藏夹', state: 'awaiting_approval', botId: 'cad-design',
     prototypeId: 'P-cad-favorites', criteria: [{ id: 'C1', text: '长按消息时显示收藏入口' }, { id: 'C2', text: '取消收藏后可撤销' }],
     deps: [], reworkCount: 0, updatedAt: min(2), flags: [] },
   { id: 'T-189', projectId: 'cadora', kind: 'parent', state: 'done', title: 'PC 端 UI 改版',
@@ -128,17 +129,17 @@ export const tasks: Task[] = [
     flags: ['合并阻塞'], labels: ['优化'], criteria: [], deps: [], reworkCount: 0, updatedAt: min(10),
   },
   {
-    id: 'T-92', projectId: 'cadora', kind: 'dev', branch: 'cadora/T-92', labels: ['优化'], botId: 'cad-dev', title: '定位并优化慢接口与全量计算', state: 'ready',
+    id: 'T-92', projectId: 'cadora', kind: 'dev', branch: 'cadora/T-92', labels: ['优化', '技术债', 'PC', '手机'], botId: 'cad-dev', title: '定位并优化慢接口与全量计算', state: 'ready',
     queuePos: 3, queueWait: 'dependency', waiting: '我在等 T-48 合并任务筛选的改动。这两个任务都要改任务列表查询，等合并后我会基于新的查询逻辑重新排队。', deps: ['T-48'],
     criteria: [], reworkCount: 0, updatedAt: min(4), flags: [],
   },
   {
-    id: 'T-108', projectId: 'cadora', kind: 'dev', branch: 'cadora/T-108', labels: ['新功能'], botId: 'cad-dev', title: '空间资源自动清理', state: 'ready',
+    id: 'T-108', projectId: 'cadora', kind: 'dev', branch: 'cadora/T-108', labels: ['新功能', 'PC'], botId: 'cad-dev', title: '空间资源自动清理', state: 'ready',
     queuePos: 1, pinned: true, queueRank: 1, priority: 'high', queueReason: '高优先级 · 手动置顶', waiting: '等待开发槽位空出', deps: [],
     criteria: [], reworkCount: 0, updatedAt: min(3), flags: [],
   },
   {
-    id: 'T-119', projectId: 'cadora', kind: 'dev', branch: 'cadora/T-119', labels: ['体验'], botId: 'cad-dev', title: '知识页页签与待审提案总览', state: 'ready',
+    id: 'T-119', projectId: 'cadora', kind: 'dev', branch: 'cadora/T-119', labels: ['体验', '手机'], botId: 'cad-dev', title: '知识页页签与待审提案总览', state: 'ready',
     queuePos: 5, queueRank: 2, queueReason: '中优先级 · 按创建顺序', waiting: '等待开发槽位空出', deps: ['T-193'],
     criteria: [], reworkCount: 0, updatedAt: min(2), flags: [],
   },
@@ -172,7 +173,7 @@ export const tasks: Task[] = [
   },
   {
     id: 'T-23', projectId: 'cc', kind: 'dev', title: '收藏功能：收藏 API 和存储', state: 'ready', parentId: 'T-28',
-    priority: 'high', size: 'medium', queuePos: 2, labels: ['技术债'],
+    priority: 'high', size: 'medium', queuePos: 2, labels: ['技术债', 'PC', '手机'],
     designReason: '有新页面（收藏夹）和新交互（长按收藏），先出原型确认交互再开发',
     summary: '实现消息收藏接口与本地持久化',
     queueWait: 'dependency',
@@ -439,11 +440,14 @@ export const inbox: InboxItem[] = [
   },
 ]
 
+function favoriteDesign(conversationId: string, at: number): Message {
+  return { id: conversationId + '-design', conversationId, author: 'bot:cad-design', at, kind: 'prototype', taskId: 'T-248',
+      prototypeId: 'P-cad-favorites', version: 2, state: 'draft', branch: 'cadora/T-248', commitSha: '9f3b2c41d8e6',
+      site: true, screenshots: designShots(2), note: '我把收藏入口放进了长按菜单，取消收藏后 5 秒内可以撤销。' }
+}
+
 function reviewMessages(conversationId: string): Message[] {
   return [
-    { id: conversationId + '-design', conversationId, author: 'bot:cad-design', at: min(1.71), kind: 'prototype', taskId: 'T-248',
-      prototypeId: 'P-cad-favorites', version: 2, state: 'draft', branch: 'cadora/T-248', commitSha: '9f3b2c41d8e6',
-      site: true, screenshots: designShots(2), note: '我把收藏入口放进了长按菜单，取消收藏后 5 秒内可以撤销。' },
     { id: conversationId + '-report', conversationId, author: 'bot:cad-dev', at: min(1.69), kind: 'investigation', taskId: 'T-48',
       title: '切换项目后仍保留标签筛选', report: { conclusion: '我发现两个项目共用了同一组筛选条件，切换项目时需要清空旧标签。', evidence_level: 'code',
         evidence: [{ file: 'web/src/pages/group.tsx', note: '我在项目切换时复现了旧标签残留。' }] } },
@@ -511,10 +515,12 @@ export const messages: Message[] = [
   { id: 'cad-update', conversationId: 'group:cadora', author: 'pm', at: min(0.4), kind: 'event', text: '我把 T-48 合并到了 dev。' },
   { id: 'cad-clean', conversationId: 'group:cadora', author: 'bot:cad-dev', at: min(0.3), kind: 'text', text: '我清理了 1 个工作目录、1 个临时分支，释放了 1148680054 字节空间。' },
   { id: 'cad-kp', conversationId: 'group:cadora', author: 'pm', at: min(0.2), kind: 'text', text: '我把空间清理规则整理成了 KP-12，请你审阅。', detail: '- **清理范围**：只处理已合并任务的工作目录。\n- **日志记录**：我会保留任务号、路径和 `git worktree` 的清理结果。' },
+  favoriteDesign('group:cadora', min(0.1)),
   { id: 'cad-p-clean', conversationId: 'pm:cadora', author: 'pm', system: true, at: min(6.5), kind: 'text', text: '我清理了 T-50 的构建缓存，释放了 75497472 字节空间。' },
   { id: 'cad-team', conversationId: 'group:cadora', author: 'bot:cad-design', at: min(0.2), kind: 'text', text: '我更新了大家的头像，请一起看看。\n\n@PM Bot@Codex Bot@QA Bot@设计@DevOps Bot' },
   { id: 'cad-p2', conversationId: 'pm:cadora', author: 'pm', at: min(6), kind: 'text', text: '我查了另外两项任务。\n\n1. T-49 已跑满 11 次，队列测试仍未通过。我会等你调整运行上限。\n2. T-48 正在验收，QA Bot 在检查切换项目后能否清空筛选条件。' },
   { id: 'cad-p3', conversationId: 'pm:cadora', author: 'user', at: min(2), kind: 'text', text: '先验收标签筛选，其他任务按顺序来。' },
+  favoriteDesign('pm:cadora', min(1.71)),
   ...reviewMessages('pm:cadora'),
   { id: 'cad-p4', conversationId: 'pm:cadora', author: 'pm', at: min(1), kind: 'text', text: '我会跟进 T-48，也请你看一下清理规则提案 KP-12。' },
   {
