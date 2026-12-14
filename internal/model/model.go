@@ -119,6 +119,16 @@ type Bot struct {
 	Deleted bool `json:"deleted,omitempty"`
 	// Levels are the task sizes (small/medium/large) this bot takes from the pool; empty: any.
 	Levels []string `json:"levels"`
+	// Tiers is the bot's model ladder: the model and thinking effort it runs with for small, medium and
+	// large work (keys are the task sizes). A missing tier or field means the bot's Model / the engine's
+	// default. Which tier a run uses: see store.RunTier.
+	Tiers map[string]ModelTier `json:"tiers"`
+}
+
+// ModelTier is the model and thinking effort for one tier of a bot's ladder.
+type ModelTier struct {
+	Model  string `json:"model,omitempty"`
+	Effort string `json:"effort,omitempty"`
 }
 
 type Criterion struct {
@@ -209,6 +219,8 @@ type Task struct {
 	// AcceptanceResult is the structured result of the task's latest verification (T-328); nil before the
 	// first one, and on single-task reads only. Readers fall back to Summary when it is missing.
 	AcceptanceResult *AcceptanceResult `json:"acceptanceResult,omitempty"`
+	// Plan is a plan task's latest technical plan (detail reads only).
+	Plan *PlanVersion `json:"plan,omitempty"`
 }
 
 // AcceptanceResult is one verification of a task, item by item (T-328). It is stored on the task, copied
@@ -419,6 +431,9 @@ type Space struct {
 	// each bot's queue as a map. A project whose plan cannot be read leaves its bots out (shown as unknown).
 	Bots        []SpaceBot     `json:"bots"`
 	QueuedByBot map[string]int `json:"queuedByBot"`
+	// MergeSlots: independent merge slot data on this space, separate from per-bot slots (T-356).
+	// Nil or nil fields mean unknown — never fall back to 0 when the data cannot be read.
+	MergeSlots *MergeSlots `json:"mergeSlots"`
 	// Version of the space's program; AutoUpdate whether it updates itself to the control plane's
 	// version (older programs cannot: they need one manual update). Updating is the version it will
 	// switch to once its runs finish; UpdateError why its last update failed.
@@ -431,7 +446,7 @@ type Space struct {
 
 // SlotRun is a run occupying one of a space's slots.
 type SlotRun struct {
-	// BotID is the bot the slot counts for: the run's bot, else (integrate runs) the task's owner.
+	// BotID is empty for independent merge slots.
 	BotID        string `json:"botId,omitempty"`
 	RunID        string `json:"runId"`
 	TaskID       string `json:"taskId"`
@@ -455,6 +470,17 @@ type SpaceBot struct {
 	// Engine is the limited account's name in this space's engines (for its details and reset).
 	Engine string `json:"engine,omitempty"`
 	Until  int64  `json:"until,omitempty"`
+}
+
+// MergeSlots is a space's independent merge slot data (T-356): its slot limit, current occupied count,
+// and queued merge count, separate from per-bot slots. Any field that cannot be read is nil (encoded as
+// JSON null, meaning unknown — never 0). QueuedByProject carries per-project queued merges for the
+// projects served by this space; a project whose merge queue cannot be read is omitted (unknown).
+type MergeSlots struct {
+	Limit           *int           `json:"limit"`
+	Used            *int           `json:"used"`
+	Queued          *int           `json:"queued"`
+	QueuedByProject map[string]int `json:"queuedByProject,omitempty"`
 }
 
 type Action struct {
@@ -625,4 +651,87 @@ type InvestigationProposal struct {
 type InvestigationQuestion struct {
 	Question string   `json:"question"`
 	Options  []Option `json:"options"`
+}
+
+// TechPlan is a technical plan written by the plan bot (plan.json) before backend work that is hard to
+// change later: the decisions, what changes, the risks, and the dev tasks it breaks into. The person
+// approves it, and approving creates the dev tasks, each with its criteria and checks.
+type TechPlan struct {
+	Summary      string            `json:"summary"`
+	Goal         string            `json:"goal,omitempty"`
+	NonGoals     []string          `json:"non_goals,omitempty"`
+	Approach     string            `json:"approach"`
+	Alternatives []PlanAlternative `json:"alternatives,omitempty"`
+	API          []PlanAPIChange   `json:"api,omitempty"`
+	Data         []PlanDataChange  `json:"data,omitempty"`
+	Areas        []string          `json:"areas,omitempty"`
+	Risks        []PlanRisk        `json:"risks,omitempty"`
+	Tasks        []PlanTask        `json:"tasks"`
+	Questions    []PlanQuestion    `json:"questions,omitempty"`
+}
+
+type PlanAlternative struct {
+	Title  string `json:"title"`
+	WhyNot string `json:"why_not"`
+}
+
+type PlanAPIChange struct {
+	Method string `json:"method,omitempty"`
+	Path   string `json:"path"`
+	Change string `json:"change"` // add, change, remove
+	Detail string `json:"detail,omitempty"`
+}
+
+type PlanDataChange struct {
+	Entity    string `json:"entity"`
+	Change    string `json:"change"`
+	Migration string `json:"migration,omitempty"`
+	Rollback  string `json:"rollback,omitempty"`
+}
+
+type PlanRisk struct {
+	Risk       string `json:"risk"`
+	Level      string `json:"level"` // high, medium, low
+	Mitigation string `json:"mitigation,omitempty"`
+}
+
+type PlanTask struct {
+	Title    string      `json:"title"`
+	Brief    string      `json:"brief"`
+	Size     string      `json:"size,omitempty"`
+	Deps     []string    `json:"deps,omitempty"` // titles of earlier tasks in this plan
+	Areas    []string    `json:"areas,omitempty"`
+	Criteria []string    `json:"criteria"`
+	Checks   []PlanCheck `json:"checks,omitempty"`
+}
+
+// PlanCheck proves one criterion (1-based) of its task: a command, or a request on the recipe's service.
+type PlanCheck struct {
+	Criterion int      `json:"criterion"`
+	Run       string   `json:"run,omitempty"`
+	URL       string   `json:"url,omitempty"`
+	Contains  []string `json:"contains,omitempty"`
+}
+
+type PlanQuestion struct {
+	Question string `json:"question"`
+	Options  []struct {
+		Label       string `json:"label"`
+		Detail      string `json:"detail,omitempty"`
+		Recommended bool   `json:"recommended,omitempty"`
+	} `json:"options,omitempty"`
+}
+
+// PlanVersion is one version of a task's plan as stored, with who wrote it and what he said about it.
+type PlanVersion struct {
+	Version  int      `json:"version"`
+	RunID    string   `json:"runId"`
+	Plan     TechPlan `json:"plan"`
+	Model    string   `json:"model,omitempty"`
+	Effort   string   `json:"effort,omitempty"`
+	CostUSD  float64  `json:"costUSD,omitempty"`
+	Feedback string   `json:"feedback,omitempty"` // his request for changes, when he sent it back
+	Created  int64    `json:"created"`
+	// Tasks are the dev tasks approving this version created.
+	Tasks []string `json:"tasks,omitempty"`
 }

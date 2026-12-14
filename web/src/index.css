@@ -541,8 +541,8 @@
   @layer base {
     :is(h4, p, dd, span, li) > a[href]:not([data-inline-ref]) { display: inline-flex; align-items: center; max-width: 100%; }
   }
-  /* Inline task chips (C-22) and message references (T-105) sit in running text and get their 44px hit area from a transparent ::after. */
-  :is(button, a[href], summary, [role=button], [role=menuitem], [role=option]):not([role=switch], [data-slot=radio-group-item], [data-remove], [data-task-chip], [data-inline-ref], [data-board-limit-trigger], .min-h-12, .min-h-14, .min-h-16) {
+  /* Inline task chips (C-22), task id refs (T-398) and message references (T-105) sit in running text and get their 44px hit area from a transparent ::after. */
+  :is(button, a[href], summary, [role=button], [role=menuitem], [role=option]):not([role=switch], [data-slot=radio-group-item], [data-remove], [data-task-chip], [data-task-ref], [data-inline-ref], [data-board-limit-trigger], .min-h-12, .min-h-14, .min-h-16) {
     min-height: 44px;
   }
   :is([data-icon-only], button:not([data-remove]):has(> svg:only-child)) { min-width: 44px; }
@@ -566,18 +566,21 @@
   }
 }
 
-/* T-182 — mobile floating tab capsule (ui-design-language 二.1). It floats over main; main reserves room so the last row clears it. */
-/* Settings scrolls inside main, including the space reserved for the floating tabs. */
+/* T-182 — mobile floating tab capsule (ui-design-language 二.1). Keep the scroll viewport above the fixed capsule. */
+/* Settings scrolls inside main. */
 html:has(main > .settings-page) {
   overflow: clip;
   scrollbar-gutter: auto;
 }
 main:has(> .settings-page) { overscroll-behavior-y: contain; }
 
-.tab-shell { --tab-bar-gap: 14px; --tab-bar-space: calc(3.625rem + var(--tab-bar-gap) + 1rem + env(safe-area-inset-bottom)); }
-.tab-shell > main { padding-bottom: var(--tab-bar-space); scroll-padding-bottom: var(--tab-bar-space); }
-/* Sticky footers (the inbox composer) sit above the capsule instead of under it. */
-.tab-shell > main .sticky.bottom-0 { bottom: calc(var(--tab-bar-space) - 0.5rem); }
+.tab-shell {
+  --tab-bar-gap: 14px;
+  /* 3rem items, two 0.25rem paddings and two 1px borders. */
+  --tab-bar-height: calc(3.5rem + 2px);
+  padding-bottom: calc(var(--tab-bar-height) + var(--tab-bar-gap) + env(safe-area-inset-bottom, 0px));
+}
+.tab-shell > main { padding-bottom: 1rem; scroll-padding-bottom: 1rem; }
 .tab-bar {
   position: fixed;
   z-index: 30;
@@ -639,8 +642,8 @@ main:has(> .settings-page) { overscroll-behavior-y: contain; }
   .tab-bar-item:not([aria-current=page]):hover { background: rgb(0 0 0 / 0.04); }
 }
 .tab-shell > main > .min-h-svh { min-height: 100%; }
-.tab-shell > main:has(> .workbench) { background: #FAFAFA; }
-.dark .tab-shell > main:has(> .workbench) { background: var(--background); }
+.tab-shell:has(> main > .workbench) { background: #FAFAFA; }
+.dark .tab-shell:has(> main > .workbench) { background: var(--background); }
 
 /* Own message bubble: Indigo #4F46E5 in both themes, never the light dark-mode primary (ui-design-language 一.2, 补充 8). */
 .chat-own { --primary: #4f46e5; --primary-foreground: #fff; }

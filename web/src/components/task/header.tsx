@@ -1,3 +1,5 @@
+import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
+import { useIsDesktop } from '@/lib/use-desktop'
 import { InstanceOptions } from '@/components/api-engines'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { useState } from 'react'
@@ -18,8 +20,9 @@ import { TraceOverlay } from './trace'
 import { TaskLabels } from './labels'
 import { isRunningTask, type parentSummary } from '@/lib/queue'
 import { hasValue } from '@/lib/task-detail'
+import { displayState } from '@/lib/queue'
 
-export function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; latest?: Run }) {
+export function TaskToolbar({ projectName, task, pid, latest }: { projectName: string; task: Task; pid: string; latest?: Run }) {
   const { t } = useTranslation()
   const act = useTaskAction()
   const [dialog, setDialog] = useState<'assign' | 'trace' | 'cancel' | null>(null)
@@ -47,53 +50,69 @@ export function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; la
       },
       onError: (e) => { if (name !== 'skip') toast.error(e.message) },
     })
+  const desktop = useIsDesktop('(min-width: 769px)')
+  const actions = (
+    <div role="group" aria-label="任务操作" className={desktop ? "flex flex-wrap items-center gap-1.5 [&>button]:h-8 [&>button]:px-[9px] [&>button]:text-xs" : "flex items-center gap-1.5 max-[769px]:fixed max-[769px]:inset-x-0 max-[769px]:bottom-0 max-[769px]:bg-card max-[769px]:px-3 max-[360px]:[&>button]:px-1 max-[769px]:pt-2 max-[769px]:pb-[calc(.75rem+env(safe-area-inset-bottom))] max-[769px]:border-t max-[769px]:border-border/50 max-[769px]:[&>button]:flex-1 [&>button]:h-11 [&>button]:px-2 [&>button]:text-[13px]"}>
+      {reopenable && <Button variant="outline" disabled={act.isPending} onClick={() => action('reopen')}>重新打开</Button>}
+      {assignable && <Button variant="outline" onClick={() => setDialog('assign')}>重新指派</Button>}
+      {(running || paused) && <Button className="max-[769px]:hidden" variant="outline" disabled={act.isPending} onClick={() => action(paused ? 'resume' : 'pause')}>
+        {paused ? '恢复运行' : '暂停运行'}
+      </Button>}
+      <TraceOverlay
+        title={`${task.id} · Trace 日志`}
+        trigger={<Button type="button" variant="outline">查看 Trace 日志</Button>}
+        open={dialog === 'trace'}
+        onOpenChange={open => setDialog(open ? 'trace' : null)}
+      >
+        <pre className="max-h-[60dvh] overflow-auto overscroll-contain rounded-lg bg-muted p-3 text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+          {trace || (log.isError ? '日志加载失败，请重新打开重试' : latest && log.isPending ? '正在加载日志…' : log.data?.lines?.join('\n') || t('run.noLog'))}
+        </pre>
+      </TraceOverlay>
+      {!done && task.state !== 'canceled' && <Button variant="outline" className="hidden min-[769px]:inline-flex" onClick={() => setDialog('cancel')}>取消任务</Button>}
+      {!done && (
+        <TaskDrawer trigger={<Button variant="outline" className="min-[769px]:hidden">更多</Button>} title="更多操作">
+          <div className="flex flex-col gap-2 overflow-y-auto overscroll-contain">
+            {items.map((a) => (
+              <DrawerClose
+                key={a}
+                disabled={act.isPending}
+                onClick={() => a === 'cancel' ? setDialog('cancel') : action(a)}
+                render={<Button type="button" size="touch" variant={a === 'cancel' ? 'destructive' : 'ghost'} className="justify-start focus-visible:ring-inset" />}
+              >
+                {a === 'pause' ? '暂停运行' : a === 'resume' ? '恢复运行' : t(`task.actions.${a}`)}
+              </DrawerClose>
+            ))}
+          </div>
+        </TaskDrawer>
+      )}
+    </div>
+  )
   return (
-    <header className="sticky top-0 z-20 flex min-h-12 items-center justify-between gap-2 bg-card px-4 min-[769px]:flex-wrap min-[769px]:px-6 min-[769px]:py-2">
-      <nav aria-label="任务导航" className="flex items-center gap-3 text-[15px] font-medium">
-        <Link to="/p/$pid/group" params={{ pid }} search={{}} className="hidden rounded-md text-muted-foreground hover:text-foreground focus-visible:ring-2 min-[769px]:block">{pid}</Link>
-        <span className="hidden text-muted-foreground min-[769px]:block">/</span>
-        <Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }} className="inline-flex min-h-11 items-center gap-2 rounded-md text-muted-foreground hover:text-foreground focus-visible:ring-2">
-          <ArrowLeft className="size-5 min-[769px]:hidden" />
-          <span className="whitespace-nowrap text-foreground min-[769px]:hidden">{task.id} · 任务详情</span>
-          <span className="hidden min-[769px]:block">任务看板</span>
-        </Link>
-        <span className="hidden text-muted-foreground min-[769px]:block">/</span>
-        <Link to="/p/$pid/task/$tid" params={{ pid, tid: task.id }} aria-current="page" className="hidden rounded-md font-semibold hover:underline focus-visible:ring-2 min-[769px]:block">{task.id}</Link>
-      </nav>
-      <div role="group" aria-label="任务操作" className="flex items-center gap-1.5 max-[769px]:fixed max-[769px]:inset-x-0 max-[769px]:bottom-0 max-[769px]:bg-card max-[769px]:px-3 max-[360px]:[&>button]:px-1 max-[769px]:pt-2 max-[769px]:pb-[calc(.75rem+env(safe-area-inset-bottom))] max-[769px]:border-t max-[769px]:border-border/50 max-[769px]:[&>button]:flex-1 [&>button]:h-11 [&>button]:px-2 [&>button]:text-[13px] min-[769px]:pointer-fine:[&>button]:h-8 @4xl:[&>button]:px-3 @4xl:[&>button]:text-sm">
-        {reopenable && <Button variant="outline" disabled={act.isPending} onClick={() => action('reopen')}>重新打开</Button>}
-        {assignable && <Button variant="outline" onClick={() => setDialog('assign')}>重新指派</Button>}
-        {(running || paused) && <Button className="max-[769px]:hidden" variant="outline" disabled={act.isPending} onClick={() => action(paused ? 'resume' : 'pause')}>
-          {paused ? '恢复运行' : '暂停运行'}
-        </Button>}
-        <TraceOverlay
-          title={`${task.id} · Trace 日志`}
-          trigger={<Button type="button" variant="outline">查看 Trace 日志</Button>}
-          open={dialog === 'trace'}
-          onOpenChange={open => setDialog(open ? 'trace' : null)}
-        >
-          <pre className="max-h-[60dvh] overflow-auto overscroll-contain rounded-lg bg-muted p-3 text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
-            {trace || (log.isError ? '日志加载失败，请重新打开重试' : latest && log.isPending ? '正在加载日志…' : log.data?.lines?.join('\n') || t('run.noLog'))}
-          </pre>
-        </TraceOverlay>
-        {!done && task.state !== 'canceled' && <Button variant="outline" className="hidden min-[769px]:inline-flex" onClick={() => setDialog('cancel')}>取消任务</Button>}
-        {!done && (
-          <TaskDrawer trigger={<Button variant="outline" className="min-[769px]:hidden">更多</Button>} title="更多操作">
-            <div className="flex flex-col gap-2 overflow-y-auto overscroll-contain">
-              {items.map((a) => (
-                <DrawerClose
-                  key={a}
-                  disabled={act.isPending}
-                  onClick={() => a === 'cancel' ? setDialog('cancel') : action(a)}
-                  render={<Button type="button" size="touch" variant={a === 'cancel' ? 'destructive' : 'ghost'} className="justify-start focus-visible:ring-inset" />}
-                >
-                  {a === 'pause' ? '暂停运行' : a === 'resume' ? '恢复运行' : t(`task.actions.${a}`)}
-                </DrawerClose>
-              ))}
-            </div>
-          </TaskDrawer>
-        )}
-      </div>
+    <>
+      {desktop ? (
+        <DesktopPageHeader
+          project={<Link to="/p/$pid/group" params={{ pid }} search={{}}>{projectName}</Link>}
+          title="任务详情"
+          subtitle={
+            <nav aria-label="任务导航" className="flex items-center gap-1.5">
+              <Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }} className="hover:underline">任务看板</Link>
+              <span>/</span>
+              <Link to="/p/$pid/task/$tid" params={{ pid, tid: task.id }} aria-current="page" className="hover:underline">{task.id}</Link>
+            </nav>
+          }
+          actions={actions}
+        />
+      ) : (
+        <header className="sticky top-0 z-20 flex min-h-12 items-center justify-between gap-2 bg-card px-4">
+          <nav aria-label="任务导航" className="flex items-center gap-3 text-[15px] font-medium">
+            <Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }} className="inline-flex min-h-11 items-center gap-2 rounded-md text-muted-foreground hover:text-foreground focus-visible:ring-2">
+              <ArrowLeft className="size-5" />
+              <span className="whitespace-nowrap text-foreground">{task.id} · 任务详情</span>
+            </Link>
+          </nav>
+          {actions}
+        </header>
+      )}
       <Dialog open={dialog === 'cancel'} onOpenChange={open => !open && setDialog(null)}>
         <DialogContent className="min-w-0">
           <DialogTitle>取消任务 {task.id}</DialogTitle>
@@ -112,7 +131,7 @@ export function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; la
           <Assignee task={task} pid={pid} onAssigned={() => setDialog(null)} />
         </DialogContent>
       </Dialog>
-    </header>
+    </>
   )
 }
 
@@ -186,7 +205,7 @@ export function TaskHeading({ task, parent, summary, bot, botName, attempt }: {
       )}
       <h1 className="break-words text-xl leading-snug font-semibold @4xl:text-[22px]">{task.title}</h1>
       <div className="flex items-center gap-1 whitespace-nowrap @2xl:gap-2 [&_[data-pill]]:h-6 [&_[data-pill]]:px-1.5 @2xl:[&_[data-pill]]:px-2 [&_[data-tag]]:border [&_[data-tag][data-pill=neutral]]:bg-transparent [&>[aria-label]]:flex-nowrap">
-        {summary ? <ParentStatus summary={summary} /> : <TaskStateBadge state={task.state} />}
+        {summary ? <ParentStatus summary={summary} /> : <TaskStateBadge state={displayState(task)} />}
         <TaskLevels task={task} />
         <span className="inline-flex h-6 min-w-0 items-center gap-1 rounded-full border px-1.5 text-xs @2xl:px-2">
           {bot ? <MemberAvatar bot={bot} completed={task.state === 'done'} size={16} /> : <Bot className="size-3.5 shrink-0 text-primary" />}<span className="truncate" title={botName}>{hasValue(botName) ? botName : '未指派'}</span>

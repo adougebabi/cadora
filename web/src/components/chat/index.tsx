@@ -1,10 +1,11 @@
+import { QuotaCard } from './quota-card'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { Component, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Bell, Settings, Wrench, AlertCircle, ArrowDown, ArrowUp, CornerDownRight, CodeXml, Plus, Send, Crown, Check, ChevronDown, ChevronRight, CircleHelp, FileCheck2, FileText, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
+import { Bell, Settings, Wrench, AlertCircle, ArrowDown, ArrowUp, CornerDownRight, CodeXml, Plus, Send, Crown, Check, ChevronDown, ChevronRight, CircleHelp, FileCheck2, UsersRound, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
 import { groupTaskLabel, taskStateMeta } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -13,12 +14,12 @@ import { Pill, TimeAgo } from '@/components/common'
 import { MemberAvatar, InboxAvatar } from '@/components/bot/avatar'
 import { isCodeDesign } from '@/components/design/card'
 import { CardLabels } from '@/components/task/labels'
-import { DesignChatCard } from '@/components/design/chat-card'
+import { DesignChatCard, DesignProgress } from '@/components/design/chat-card'
 import { TraceButton } from '@/components/task/trace'
 import { ScreenshotThumb } from '@/components/task/screens'
 import { skipError, useAllBots, useDecide, useProjects, useRetrySend, useSend, useTaskAction } from '@/lib/queries'
 import { api } from '@/lib/backend'
-import { CommitCard } from './replies'
+import { CommitCard, DevelopmentCard } from './replies'
 import { AcceptanceProgress, StructuredAcceptanceCard } from './acceptance-card'
 import { readAcceptance } from '@/lib/acceptance'
 import { DispatchAssignee } from './dispatch-assignee'
@@ -29,14 +30,15 @@ import { MarkdownReferences } from './markdown-references'
 import { StreamCaret, TaskChip, ThinkingSteps } from './thinking'
 import { MentionChip, mentionCapsule, messageReferences, useFreshReferences, type ReferenceContext } from './references'
 import { InvestigationCard } from './investigation'
-import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskRef, cardRowClass } from './card'
+import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskCardHead, TaskRef, TaskRefChip, cardRowClass } from './card'
 import { AttachNoticeBar, AttachTray, BubbleImages } from './images'
 import { addImageFiles, restoredImageCount, restoreImages } from '@/lib/attach'
 import { IMAGE_ACCEPT, MAX_IMAGES } from '@/lib/images'
 import { EMPTY_PENDING, useAttachments } from '@/store/attachments'
 import { EMPTY_OUTBOX, useOutbox } from '@/store/outbox'
 import { useUi } from '@/store/ui'
-import type { Author, Bot, Task, DecisionCardMessage, DispatchItem, DispatchMessage, Message, PrototypeCardMessage, ResultCardMessage, TextMessage } from '@/lib/types'
+import { displayState } from '@/lib/queue'
+import type { Author, Bot, Task, DecisionCardMessage, DispatchItem, Message, PrototypeCardMessage, ResultCardMessage, TextMessage } from '@/lib/types'
 
 // ---------- authors ----------
 
@@ -66,12 +68,12 @@ export function AuthorAvatar({ author, bot, completed, size = 32 }: { completed?
   )
 }
 
-export function Mention({ bot, you, own }: { bot?: Bot; you?: boolean; own?: boolean }) {
+export function Mention({ bot, you, own, bubble }: { bot?: Bot; you?: boolean; own?: boolean; bubble?: boolean }) {
   const { t } = useTranslation()
   const fresh = useFreshReferences()
   if (you) return <span className={mentionCapsule}>{t('chat.you')}</span>
   if (!bot) return null
-  return <MentionChip bot={bot} own={own} onOpenChange={fresh} />
+  return <MentionChip bubble={bubble} bot={bot} own={own} onOpenChange={fresh} />
 }
 
 // ---------- list ----------
@@ -181,7 +183,11 @@ function useFollowBottom(
     following.current = true
     setUnseen(0)
   }
-  return { away: enabled && away, unseen, jump }
+  const release = useCallback(() => {
+    mountedAt.current = 0
+    following.current = false
+  }, [])
+  return { away: enabled && away, unseen, jump, release }
 }
 
 export function MessageList({
@@ -190,6 +196,8 @@ export function MessageList({
   tasks,
   projectId,
   onTaskClick,
+  focusDecisionId,
+  onFocusDecisionHandled,
   autoScroll = false,
   jumpOffset = 'bottom-24',
 }: {
@@ -198,10 +206,13 @@ export function MessageList({
   tasks?: Task[]
   projectId?: string
   onTaskClick?: (taskId: string) => void
+  focusDecisionId?: string
+  onFocusDecisionHandled?: () => void
   autoScroll?: boolean
   jumpOffset?: string
 }) {
   const { t } = useTranslation()
+  const navigate = useNavigate()
   const compact = !useIsDesktop('(min-width: 769px)')
   const lookup = useBotLookup(projectId)
   const taskById = new Map(tasks?.map(task => [task.id, task]))
@@ -209,6 +220,9 @@ export function MessageList({
   const retrySend = useRetrySend()
   const end = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLOListElement>(null)
+  const [highlightedDecision, setHighlightedDecision] = useState<string | null>(null)
+  const highlightTimer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(highlightTimer.current), [])
   const last = messages[messages.length - 1]
   let lastKey = last?.id ?? ''
   if (last?.kind === 'progress') {
@@ -228,6 +242,31 @@ export function MessageList({
     }
   }
   const follow = useFollowBottom(end, listRef, lastKey, messages.length, autoScroll, latestSendingId)
+  const { release: releaseFollow } = follow
+  const isDirectPm = messages.some((m) => m.conversationId?.startsWith('pm:'))
+  const jumpToDecision = useCallback((decisionId: string) => {
+    const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+      ? CSS.escape(decisionId)
+      : decisionId.replace(/["\\]/g, '\\$&')
+    const target = listRef.current?.querySelector<HTMLElement>(`[data-decision-card="${escaped}"]`)
+    if (!target) {
+      if (projectId && !isDirectPm) {
+        void navigate({ to: '/p/$pid/pm', params: { pid: projectId }, hash: decisionId })
+      }
+      return false
+    }
+    releaseFollow()
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    target.scrollIntoView({ behavior: reduce ? 'instant' : 'smooth', block: 'center', inline: 'nearest' })
+    window.clearTimeout(highlightTimer.current)
+    setHighlightedDecision(decisionId)
+    highlightTimer.current = window.setTimeout(() => setHighlightedDecision(null), 1800)
+    return true
+  }, [isDirectPm, navigate, projectId, releaseFollow])
+  useEffect(() => {
+    if (!focusDecisionId) return
+    if (jumpToDecision(focusDecisionId)) onFocusDecisionHandled?.()
+  }, [focusDecisionId, jumpToDecision, messages.length, onFocusDecisionHandled])
   // Newest design version per task in this conversation: older design cards fold to one line (T-131).
   const latestDesign = new Map<string, number>()
   for (const m of messages) {
@@ -237,7 +276,7 @@ export function MessageList({
   }
 
   return (
-    <MarkdownReferences.Provider value={references}>
+    <MarkdownReferences.Provider value={references.standard}>
     <ol ref={listRef} role="log" className="space-y-1 px-4 py-5 lg:px-6" aria-live="polite">
       {messages.map((m, i) => {
         const prev = messages[i - 1]
@@ -256,19 +295,29 @@ export function MessageList({
                 <ChevronDown className="size-3.5 group-open/updates:rotate-180" aria-hidden />
               </summary>
               <div className="space-y-2">
-                {messages.slice(i, end).map((update, j) => (
-                  <MessageBoundary key={update.id} message={update}>
-                    <MessageRow {...{directPm, compact, taskById, lookup, onTaskClick}} message={update}
-                      showHead={!j || update.author !== messages[i + j - 1].author} onRetry={retrySend} />
-                  </MessageBoundary>
-                ))}
+                {messages.slice(i, end).map((update, j) => {
+                  const prevUpdate = j ? messages[i + j - 1] : undefined
+                  const sameUpdateAuthor = !!prevUpdate && (prevUpdate.author === update.author ||
+                    (group && !!lookup(update.author) && lookup(update.author) === lookup(prevUpdate.author)))
+                  return (
+                    <MarkdownReferences.Provider key={update.id} value={group ? references.bubble : references.standard}>
+                      <MessageBoundary message={update}>
+                        <MessageRow {...{directPm, compact, taskById, lookup, onTaskClick, highlightedDecision}} message={update}
+                          showHead={!sameUpdateAuthor} onRetry={retrySend} onDecisionClick={jumpToDecision} />
+                      </MessageBoundary>
+                    </MarkdownReferences.Provider>
+                  )
+                })}
               </div>
             </details>
           </li>
         }
         // The thinking line carries no name head, so whatever follows it starts a new run (ui-design-language 一.4).
         const acceptanceHead = group && m.kind === 'result' && !m.actions?.length && (m.acceptanceResult || m.acceptance)
-        const firstOfRun = !!acceptanceHead || (m.kind === 'decision' && m.conversationId?.startsWith('pm:')) || !prev || sameUpdates(messages[i - 2], prev) || newDay || prev.author !== m.author || prev.kind === 'progress' ||
+        const isGroupBubble = (msg?: Message) => msg?.kind === 'text' || msg?.kind === 'event'
+        const sameBot = group && isGroupBubble(m) && isGroupBubble(prev) && prev.author !== m.author &&
+          !!lookup(m.author) && lookup(m.author) === lookup(prev.author)
+        const firstOfRun = !!acceptanceHead || (m.kind === 'decision' && m.conversationId?.startsWith('pm:')) || !prev || sameUpdates(messages[i - 2], prev) || newDay || (prev.author !== m.author && !sameBot) || prev.kind === 'progress' ||
           (!compact && !group && (m.kind === 'dispatch' || prev.kind === 'event' || m.at - prev.at > 10 * 60_000))
         return (
           <li
@@ -277,20 +326,24 @@ export function MessageList({
             data-send-status={m.kind === 'text' ? m.localStatus : undefined}
             className={firstOfRun && i > 0 && !isUpdate(prev) ? 'pt-3' : undefined}
           >
-            <MessageBoundary message={m}>
-              {newDay && <DaySeparator at={m.at} />}
-              <MessageRow
-                directPm={directPm}
-                compact={compact}
-                message={m}
-                taskById={taskById}
-                lookup={lookup}
-                showHead={firstOfRun}
-                onTaskClick={onTaskClick}
-                onRetry={retrySend}
-                newerDesign={m.kind === 'prototype' ? latestDesign.get(`${m.conversationId}|${m.taskId}`) : undefined}
-              />
-            </MessageBoundary>
+            <MarkdownReferences.Provider value={group && (m.kind === 'event' || (m.kind === 'text' && !m.retry)) ? references.bubble : references.standard}>
+              <MessageBoundary message={m}>
+                {newDay && <DaySeparator at={m.at} />}
+                <MessageRow
+                  directPm={directPm}
+                  compact={compact}
+                  message={m}
+                  taskById={taskById}
+                  lookup={lookup}
+                  showHead={firstOfRun}
+                  onTaskClick={onTaskClick}
+                  onDecisionClick={jumpToDecision}
+                  highlightedDecision={highlightedDecision}
+                  onRetry={retrySend}
+                  newerDesign={m.kind === 'prototype' ? latestDesign.get(`${m.conversationId}|${m.taskId}`) : undefined}
+                />
+              </MessageBoundary>
+            </MarkdownReferences.Provider>
           </li>
         )
       })}
@@ -314,7 +367,8 @@ function useMessageReferences({ projectId, ...rest }: Omit<ReferenceContext, 'bo
   const repo = useProjects().data?.find(p => p.id === projectId)?.repo
   const onOpenChange = useFreshReferences(projectId)
   const bots = projectId ? [...all.filter(b => b.projectId === projectId), ...all.filter(b => b.projectId !== projectId)] : all
-  return messageReferences({ ...rest, projectId, bots, repo, onOpenChange })
+  const context = { ...rest, projectId, bots, repo, onOpenChange }
+  return { standard: messageReferences(context), bubble: messageReferences(context, true) }
 }
 
 /** Delayed spinner for slow sends so fast (<250ms) sends stay visually quiet (ui-spec C-06). */
@@ -375,6 +429,8 @@ function MessageRow({
   lookup,
   showHead,
   onTaskClick,
+  onDecisionClick,
+  highlightedDecision,
   onRetry,
   newerDesign,
 }: {
@@ -385,6 +441,8 @@ function MessageRow({
   lookup: (a: string) => Bot | undefined
   showHead: boolean
   onTaskClick?: (id: string) => void
+  onDecisionClick?: (id: string) => void
+  highlightedDecision?: string | null
   onRetry?: RetryFn
   /** Newest version of this design in the conversation (prototype cards only). */
   newerDesign?: number
@@ -419,8 +477,19 @@ function MessageRow({
       failed &&
       images.length > 0 &&
       (m.localErrorCode === 'IMAGES_UNSUPPORTED' || m.localErrorCode === 'ENDPOINT_IMAGES_UNSUPPORTED')
-    const prefix = group && m.taskId && m.text?.startsWith(m.taskId + ' ') ? m.taskId + ' ' : ''
-    const reference = m.taskId && <TaskChip id={m.taskId} task={task} bot={task?.botId ? lookup(task.botId) : undefined} onClick={onTaskClick} />
+    const draftDecisionId = !m.taskId
+      ? (m.decisionId && m.text.startsWith(`${m.decisionId} 选了「`)
+          ? m.decisionId
+          : m.text.match(/^(D-\d+) 选了「/)?.[1])
+      : undefined
+    const prefix = draftDecisionId
+      ? draftDecisionId + ' '
+      : group && m.taskId && m.text?.startsWith(m.taskId + ' ')
+        ? m.taskId + ' '
+        : ''
+    const reference = draftDecisionId
+      ? <DraftRef id={draftDecisionId} own={!failed} onClick={onDecisionClick} />
+      : m.taskId && <TaskChip id={m.taskId} task={task} bot={task?.botId ? lookup(task.botId) : undefined} onClick={onTaskClick} />
     const mention = target && <Mention bot={target} own={!failed} />
     const hasText = m.text.trim() !== '' || !!m.detail || !!target
     return (
@@ -444,7 +513,7 @@ function MessageRow({
                   <Markdown
                     text={prefix ? m.text.slice(prefix.length) : m.text}
                     tone={failed ? 'card' : 'primary'}
-                    lead={prefix ? <>{mention}{mention && ' '}{reference}</> : mention}
+                    lead={prefix ? (draftDecisionId ? <span className="-mr-1">{mention}{mention && ' '}{reference}{' '}</span> : <>{mention}{mention && ' '}{reference}</>) : mention}
                     trail={!prefix && reference}
                   />
                 </MessageBody>
@@ -482,11 +551,15 @@ function MessageRow({
   }
   const direct = m.conversationId?.startsWith('pm:')
   const headerBot = directPm && (m.author === 'pm' || m.author.replace(/^bot:/, '') === directPm.id) ? directPm : bot
+  const groupText = group && m.kind === 'text' && !m.retry
+  const role = m.author === 'pm' || headerBot?.role === 'pm' ? '需求统筹' : headerBot && t(`role.${headerBot.role}`) + '智能体'
   const pmHead = direct && (m.author === 'pm' || headerBot?.role === 'pm')
   const framed = direct && m.kind === 'decision'
   const acceptance = group && m.kind === 'result' && !m.actions?.length
     ? m.acceptanceResult?.state ?? (m.acceptance && m.outcome === 'pass' ? 'passed' : undefined) : undefined
-  const width = acceptance ? 'max-w-[68rem]' : framed ? 'max-w-full'
+  const development = group && m.kind === 'result' && (m.development || m.commit)
+  const quota = group && m.kind === 'text' ? m.quota : undefined
+  const width = quota ? 'max-w-[52rem]' : development || acceptance ? 'max-w-[68rem]' : framed ? 'max-w-full'
     : compact || (group && m.kind === 'text' && !m.retry) ? 'max-w-[85%]'
     : group ? 'max-w-[52rem]' : 'max-w-[88%] lg:max-w-xl'
   const dispatch = group && (m.kind === 'dispatch' || m.kind === 'dispatch_batch') && m.author === 'pm'
@@ -507,10 +580,10 @@ function MessageRow({
         {showHead && (
           <div className={cn("mb-1 flex flex-wrap items-center gap-x-2 gap-y-1", framed && "mb-1.5 gap-x-1.5")}>
             <span className="text-sm font-semibold [overflow-wrap:anywhere]">{headerBot?.name ?? name}</span>
-            {acceptance ? <span className="text-xs text-muted-foreground">验收智能体 ·</span> : pmHead ? <span className="text-xs text-muted-foreground">· 需求统筹{(!compact || framed) && ' ·'}</span> : !compact && (dispatch ? (
+            {development ? <Pill tone="neutral" className="h-5">开发智能体</Pill> : groupText ? role && <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{role}</span> : acceptance ? <span className="text-xs text-muted-foreground">验收智能体 ·</span> : pmHead ? <span className="text-xs text-muted-foreground">· 需求统筹{(!compact || framed) && ' ·'}</span> : !compact && (dispatch ? (
               <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Crown className="size-3.5 text-warning" aria-hidden />需求统筹 ·</span>
             ) : !group && bot && <Pill className="h-5" tone={bot.role === 'verify' ? 'success' : bot.role === 'dev' ? 'info' : 'primary'}>{t(`role.${bot.role}`)}</Pill>)}
-            {(!compact || framed || !!acceptance) && <TimeAgo at={m.at} />}
+            {!quota && (!compact || framed || !!acceptance || !!development || groupText) && <TimeAgo at={m.at} />}
           </div>
         )}
         {compact && !framed && m.kind === 'decision' && m.resolved && !m.chosen ?
@@ -520,12 +593,19 @@ function MessageRow({
             <BotBubble><Markdown text={m.question} trail={m.taskId && !m.question.includes(m.taskId) && <TaskChip id={m.taskId} task={task} onClick={onTaskClick}/>} /></BotBubble>
             <MetaLine icon={<Check className="size-3.5 shrink-0 text-success"/>} text={`${t('chat.chosen')}：${m.options.find(o => o.id === m.chosen)?.label || m.chosen}`} at={m.at} />
           </div> : <>
-        {m.kind === 'text' && <TextBubble compact={compact} m={m} task={task} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />}
-        {m.kind === 'dispatch_batch' && <DispatchBatch items={m.items} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />}
-        {m.kind === 'dispatch' && <DispatchCard m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />}
-        {m.kind === 'result' && <ResultCard detailed={group || (compact && direct)} m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />}
-        {m.kind === 'decision' && <DecisionCard m={m} onTaskClick={onTaskClick} />}
-        {m.kind === 'prototype' && <PrototypeCard m={m} labels={task?.labels} onTaskClick={onTaskClick} supersededBy={newerDesign && newerDesign > m.version ? newerDesign : undefined} />}
+        {quota ? <QuotaCard quota={quota} detail={m.kind === 'text' ? m.detail : undefined} at={m.at} bot={lookup(quota.botId)} tasks={taskById} onTaskClick={onTaskClick} />
+          : m.kind === 'text' && <TextBubble compact={compact} m={m} task={task} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} highlighted={!!(m.author === 'pm' && m.decisionId && m.draftState && highlightedDecision === m.decisionId)} />}
+        {(m.kind === 'dispatch_batch' || m.kind === 'dispatch') && (
+          <DispatchCard items={m.kind === 'dispatch' ? [m] : m.items} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />
+        )}
+        {m.kind === 'result' && (group && m.phase === 'progress' && task?.state === 'designing' && (m.designVersion != null || bot?.role === 'design') ? (
+          <DesignProgress at={m.at}>
+            <TaskRef id={task.id} title={task.title} onClick={onTaskClick} /> {task.title}
+            （{m.designRuntime || `${bot?.engine || '未知'} @ ${bot?.spaceId || '未知'}`} · {m.designVersion == null ? '版本未知' : `第 ${m.designVersion} 版`}）{m.headline && ` · ${m.headline}`}
+          </DesignProgress>
+        ) : <ResultCard detailed={group || (compact && direct)} m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />)}
+        {m.kind === 'decision' && <DecisionCard m={m} onTaskClick={onTaskClick} highlighted={highlightedDecision === m.decisionId} />}
+        {m.kind === 'prototype' && <PrototypeCard recipient={lookup(m.handoffBotId ?? task?.botId ?? '')} m={m} labels={task?.labels} onTaskClick={onTaskClick} supersededBy={newerDesign && newerDesign > m.version ? newerDesign : undefined} />}
         {m.kind === 'investigation' && <InvestigationCard m={m} onTaskClick={onTaskClick} />}
         </>}
       </div>
@@ -614,10 +694,19 @@ function MetaLine({ text, at, icon }: { text?: string; at: number; icon?: ReactN
 }
 
 function BotBubble({ children }: { children: ReactNode }) {
-  return <div className="w-fit max-w-full rounded-2xl rounded-es-md bg-muted px-3.5 py-2 text-[15px] [overflow-wrap:anywhere] [&_[data-inline-ref]]:bg-card">{children}</div>
+  return <div className="w-fit max-w-full rounded-2xl rounded-es-md bg-muted px-3.5 py-2 text-[15px] [overflow-wrap:anywhere] [&_[data-inline-ref]:not([data-bubble-ref])]:bg-card">{children}</div>
 }
 
 function MessageBody({ message, children, compact }: { message: TextMessage; children: ReactNode; compact?: boolean }) {
+  if (message.conversationId?.startsWith('group:')) {
+    const detail = message.detail?.trim()
+    const body = <>
+      {children}
+      {detail && <div className="mt-1 text-sm opacity-80"><Markdown text={detail} /></div>}
+    </>
+    if (compact && message.author !== 'user') return <BotBubble>{body}</BotBubble>
+    return body
+  }
   const detail = message.detail && (
     <div className={cn('min-w-0', (message.text.trim() || message.to || message.taskId) && 'mt-2')}>
       <Markdown text={message.detail} tone={message.author === 'user' && message.localStatus !== 'failed' ? 'primary' : 'card'} />
@@ -633,18 +722,36 @@ function MessageBody({ message, children, compact }: { message: TextMessage; chi
       <MetaLine at={message.at} />
     </>
   )
-  if (!message.conversationId?.startsWith('group:')) return <>{children}{detail}</>
-  return (
-    <div className="w-full text-[15px] leading-[1.6] text-pretty text-inherit [overflow-wrap:anywhere]">
-      {children}
-      {detail}
-    </div>
-  )
+  return <>{children}{detail}</>
 }
 
 type MessageLinks = { lookup: (id: string) => Bot | undefined; onTaskClick?: (id: string) => void }
 
-function TextBubble({ m, task, lookup, onTaskClick, compact }: MessageLinks & { compact: boolean; m: TextMessage; task?: Task; taskById: Map<string, Task> }) {
+const draftHighlightBase = 'scroll-my-20 transition-[box-shadow,border-color,background-color] duration-300 motion-reduce:transition-none'
+const draftHighlightActive = 'border-primary/70 bg-primary/[0.08] ring-2 ring-primary/60'
+
+function DraftRef({ id, own, onClick }: { id: string; own?: boolean; onClick?: (id: string) => void }) {
+  return (
+    <button
+      type="button"
+      data-draft-link={id}
+      data-inline-ref
+      title={`定位到草案 ${id}`}
+      onClick={() => onClick?.(id)}
+      className={cn(
+        'relative inline-flex shrink-0 cursor-pointer items-center rounded-md px-1.5 py-0.5 align-baseline font-mono text-[0.875em] leading-tight font-medium underline underline-offset-2 outline-none transition-colors',
+        'after:absolute after:top-1/2 after:left-1/2 after:h-11 after:w-full after:min-w-11 after:-translate-x-1/2 after:-translate-y-1/2',
+        own
+          ? 'bg-primary-foreground/15 text-primary-foreground decoration-primary-foreground/70 hover:bg-primary-foreground/25 hover:decoration-primary-foreground active:bg-primary-foreground/30 focus-visible:ring-2 focus-visible:ring-primary-foreground/80'
+          : 'bg-muted text-primary decoration-primary/60 hover:bg-accent hover:decoration-primary focus-visible:ring-2 focus-visible:ring-ring/50',
+      )}
+    >
+      {id}
+    </button>
+  )
+}
+
+function TextBubble({ m, task, lookup, onTaskClick, compact, highlighted }: MessageLinks & { compact: boolean; m: TextMessage; task?: Task; taskById: Map<string, Task>; highlighted?: boolean }) {
   const setDraft = useUi(s => s.setDraft)
   const pid = m.conversationId.split(':')[1]
   if (m.retry && m.taskId) {
@@ -687,8 +794,20 @@ function TextBubble({ m, task, lookup, onTaskClick, compact }: MessageLinks & { 
   const hasText = m.text.trim() !== '' || !!m.detail || !!m.to || !!m.taskId || !!m.streaming
   // The task id already shows as a chip when the text names it; only add the trailing link when it does not.
   const trailRef = m.taskId && !new RegExp(`\\b${m.taskId}\\b`).test(m.text) && <TaskChip id={m.taskId} task={task} bot={task?.botId ? lookup(task.botId) : undefined} onClick={onTaskClick} />
+  const draftCardId = m.author === 'pm' && m.decisionId && m.draftState ? m.decisionId : undefined
   return (
-    <ChatCard bubble className={compact ? 'w-full rounded-none border-0 bg-transparent text-[15px] overflow-visible' : m.conversationId.startsWith('group:') ? 'rounded-ss-md border-0 bg-muted text-sm' : 'rounded-ss-md text-sm'} busy={m.streaming}>
+    <ChatCard
+      bubble
+      data-decision-card={draftCardId}
+      data-draft-highlighted={highlighted || undefined}
+      className={cn(
+        compact ? 'w-full rounded-none border-0 bg-transparent text-[15px] overflow-visible' : m.conversationId.startsWith('group:') ? 'rounded-2xl border-0 bg-muted text-[15px]' : 'rounded-ss-md text-sm',
+        m.conversationId.startsWith('group:') && '[&_[data-task-chip]]:border [&_[data-task-chip]]:border-border [&_[data-task-chip]]:bg-accent [&_ul]:pl-2 [&_ul>li>span:first-child]:text-center [&_ul>li>span:first-child]:text-foreground',
+        draftCardId && draftHighlightBase,
+        highlighted && cn('rounded-2xl', draftHighlightActive),
+      )}
+      busy={m.streaming}
+    >
       {images.length > 0 && <BubbleImages images={images} tone="card" />}
       {hasText && (
         <div className={compact ? '' : cn('px-3.5', images.length > 0 ? 'pt-0.5 pb-2' : 'py-2')} data-streaming={m.streaming || undefined}>
@@ -696,7 +815,7 @@ function TextBubble({ m, task, lookup, onTaskClick, compact }: MessageLinks & { 
             <Markdown
               text={m.text}
               streaming={m.streaming}
-              lead={m.to && <Mention bot={m.to === 'user' ? undefined : lookup(m.to)} you={m.to === 'user'} />}
+              lead={m.to && <Mention bubble={m.conversationId.startsWith('group:')} bot={m.to === 'user' ? undefined : lookup(m.to)} you={m.to === 'user'} />}
               trail={(trailRef || m.streaming) && <>{trailRef}{m.streaming && <StreamCaret />}</>}
             />
           </MessageBody>
@@ -744,88 +863,99 @@ function Assignment({ item, lookup }: Pick<MessageLinks, 'lookup'> & { item: Dis
   )
 }
 
-function DispatchBatch({ items, taskById, lookup, onTaskClick }: MessageLinks & { items: DispatchItem[]; taskById: Map<string, Task> }) {
-  const [open, setOpen] = useState(false)
+function DispatchCard({ items, taskById, lookup, onTaskClick }: MessageLinks & { items: DispatchItem[]; taskById: Map<string, Task> }) {
+  const [open, setOpen] = useState(true)
+  const [details, setDetails] = useState(false)
   const panelId = useId()
   const { t } = useTranslation()
+  const status = (task?: Task) => {
+    const state = task && displayState(task)
+    return state ? groupTaskLabel(state, t(`taskState.${state}`)) : '状态未知'
+  }
+  const rows = items.map(item => {
+    const task = taskById.get(item.taskId)
+    const label = status(task)
+    const tone = task && taskStateMeta[displayState(task)]?.tone
+    const dot = <span aria-hidden className={cn('size-2 shrink-0 rounded-full',
+      tone === 'success' ? 'bg-success' : tone === 'warning' || task?.state === 'paused' ? 'bg-warning'
+        : tone === 'info' || task?.state === 'ready' ? 'bg-info' : 'bg-muted-foreground')} />
+    return { item, task, label, dot }
+  })
+  const total = items.every(item => item.estimatedMinutes != null && item.estimatedMinutes > 0)
+    ? items.reduce((sum, item) => sum + (item.estimatedMinutes ?? 0), 0)
+    : undefined
   return (
-    <ChatCard className="max-w-[47rem]">
-      <ChatCardInset className="pt-1.5">
+    <div className="w-full max-w-[52rem]">
+      <ChatCard className="bg-muted/40 p-3 @sm:p-4">
         <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(v => !v)}
-          className={cn(cardRowClass, 'select-none bg-transparent')}>
-          <span className="flex-1 text-[15px] font-semibold text-foreground">本批派工 · {items.length} 个任务</span>
-          {open ? '收起' : '展开'}
-          <ChevronRight className={cn('size-4 transition-transform duration-200 motion-reduce:transition-none', open && 'rotate-90')} aria-hidden />
+          className="flex min-h-11 w-full items-center gap-2 rounded-lg text-start focus-visible:ring-2 focus-visible:ring-ring @sm:gap-3">
+          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"><UsersRound className="size-5" /></span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[15px] font-semibold">本批派工 · {items.length} 个任务</span>
+            <span className="block text-xs leading-5 text-muted-foreground text-pretty">全部已入队，按依赖顺序自动调度</span>
+          </span>
+          <span className="flex shrink-0 items-center gap-1 text-[13px] text-muted-foreground">
+            {open ? '收起' : '展开'}<ChevronDown className={cn('size-4', open && 'rotate-180')} />
+          </span>
         </button>
-        <div id={panelId} aria-hidden={!open} inert={!open} className={cn('grid transition-[grid-template-rows] duration-240 motion-reduce:transition-none', open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')}>
-          <ul className="min-h-0 overflow-hidden">
-            {items.map(item => {
-              const task = taskById.get(item.taskId)
+        <div id={panelId} hidden={!open} className="mt-3 text-[13px] [overflow-wrap:anywhere]">
+          <ul className="overflow-hidden rounded-lg border">
+            {rows.map(({ item, label, dot }) => {
+              const to = item.reassignedTo || item.to
               return (
-                <li key={item.taskId}>
-                  <button type="button" onClick={() => onTaskClick?.(item.taskId)} title={task && t(`taskState.${task.state}`)} className={cn(cardRowClass, 'focus-visible:ring-inset')}>
-                    <span className="select-text font-mono">{item.taskId}</span>
-                    <span className="min-w-0 flex-1 font-medium text-foreground [overflow-wrap:anywhere]">{item.title}</span>
-                    <ChevronRight className="size-4 shrink-0" aria-hidden />
+                <li key={item.taskId} className="relative flex items-center gap-1 bg-card px-1.5 border-b last:border-b-0 @md:gap-2 @md:px-2.5">
+                  <button type="button" onClick={() => onTaskClick?.(item.taskId)} title={label}
+                    className="flex min-h-11 min-w-0 flex-1 items-center gap-1.5 py-2 text-start text-[13px] after:absolute after:inset-0 max-lg:leading-snug @md:gap-2 @md:text-sm">
+                    <TaskCardHead row={{ gap: 'gap-1.5 @md:gap-2', title: 'font-normal @md:ms-2' }}
+                      chip={<>{dot}<span className="shrink-0 tabular-nums text-muted-foreground">{item.taskId}</span><span className="sr-only">{label}</span></>}>{item.title}</TaskCardHead>
                   </button>
-                  <div className="px-3"><Assignment item={item} lookup={lookup} /></div>
+                  <div className="relative flex max-w-[40%] shrink-0 items-center @md:max-w-[35%]">
+                    <DispatchAssignee bot={lookup(to)} fallback={to} />
+                  </div>
+                  <ChevronRight className="pointer-events-none ms-auto size-4 shrink-0 text-muted-foreground" aria-hidden />
                 </li>
               )
             })}
           </ul>
-        </div>
-      </ChatCardInset>
-    </ChatCard>
-  )
-}
-
-function DispatchCard({ m, task, lookup, onTaskClick }: MessageLinks & { m: DispatchMessage; task?: Task }) {
-  const { t } = useTranslation()
-  const [open, setOpen] = useState(false)
-  const panelId = useId()
-  const checklist = m.checklist?.length ? m.checklist : task?.criteria.map(c => c.text)
-  return (
-    <ChatCard className="max-w-[47rem]">
-      <ChatCardText>
-        <div className="flex items-start justify-between gap-2">
-          <ChatCardTitle className="min-w-0 font-semibold"><TaskRef id={m.taskId} title={task && t(`taskState.${task.state}`)} onClick={onTaskClick} /> 派发任务: {m.title}</ChatCardTitle>
-          {task && (
-            <Pill tone={taskStateMeta[task.state].tone} dot className="h-5 rounded-full">
-              {groupTaskLabel(task.state, t(`taskState.${task.state}`))}
-            </Pill>
+          {items.length === 1 && (items[0].failure || items[0].note) && (
+            <div className="mt-2 leading-5">
+              {items[0].failure && <span className="text-destructive">{items[0].failure} · </span>}
+              {items[0].note}
+            </div>
           )}
-        </div>
-        {m.live ? <Assignment item={m} lookup={lookup} /> : <DispatchAssignee bot={lookup(m.to)} fallback={m.to} />}
-        <ChatCardBody className="text-foreground">
-          {m.failure && <span className="text-destructive">{m.failure} · </span>}
-          {m.note || (m.rework ? '请按反馈修改' : '请按派工说明完成任务')}
-        </ChatCardBody>
-      </ChatCardText>
-      {!!checklist?.length && (
-        <ChatCardInset>
-          <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(v => !v)} className={cn(cardRowClass, 'select-none')}>
-            <FileText className="size-4 shrink-0" aria-hidden />
-            <span className="min-w-0 flex-1 font-medium text-foreground">派工说明：验收标准 {checklist.length} 条 <span className="select-text">({m.taskId})</span></span>
-            <ChevronRight className={cn('size-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none', open && 'rotate-90')} aria-hidden />
-          </button>
-          <div id={panelId} hidden={!open}>
-            <ol className="list-decimal space-y-1 px-7 py-2 text-[13px] [overflow-wrap:anywhere]">
-              {checklist.map((text, i) => (
-                <li key={i}>
-                  <button type="button" onClick={() => onTaskClick?.(m.taskId)} className="w-full rounded-md px-1.5 py-1 text-start align-top hover:bg-sidebar-accent/60">
-                    {text}
-                  </button>
-                </li>
-              ))}
-            </ol>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 text-xs">
+            <button className="flex min-h-11 items-center gap-1 rounded-md font-medium hover:text-primary lg:min-h-7"
+              aria-expanded={details} onClick={() => setDetails(v => !v)}>
+              {details ? '收起派工及依赖链' : '查看全部派工及依赖链'}
+              <ChevronRight className={cn('size-3.5', details && 'rotate-90')} />
+            </button>
+            <span className="text-muted-foreground">预计总耗时 {total ? `~${total}m` : '未知'}</span>
           </div>
-        </ChatCardInset>
-      )}
-    </ChatCard>
+          {details && rows.map(({ item, task, label }) => {
+            const checklist = item.checklist?.length ? item.checklist : task?.criteria.map(c => c.text)
+            return (
+              <section key={item.taskId} className="mt-3 rounded-lg bg-card p-3 leading-5">
+                <TaskRef id={item.taskId} title={label} onClick={onTaskClick} /> {item.title} · {label}
+                <Assignment item={item} lookup={lookup} />
+                <div>前置任务 {task ? task.deps.length ? task.deps.map(id => (
+                  <TaskRef key={id} id={id} title={status(taskById.get(id))} onClick={onTaskClick} />
+                )) : '无' : '未知'}</div>
+                {items.length > 1 && item.note && <p>{item.note}</p>}
+                {!!checklist?.length && <details>
+                  <summary className="cursor-pointer leading-11">派工说明：验收标准 {checklist.length} 条</summary>
+                  <ol className="ms-5 list-decimal space-y-1">{checklist.map((text, i) => <li key={i}>{text}</li>)}</ol>
+                </details>}
+              </section>
+            )
+          })}
+        </div>
+      </ChatCard>
+    </div>
   )
 }
 
 function ResultCard({ detailed, m, task, lookup, onTaskClick }: { detailed: boolean; m: ResultCardMessage; task?: Task; lookup?: (id: string) => Bot | undefined; onTaskClick?: (id: string) => void }) {
+  if (m.development) return <DevelopmentCard m={m} data={m.development} onTaskClick={onTaskClick} />
   // T-328: a verification card with a structured result lists its checks; anything missing or malformed
   // falls through to the cards below (the one-line headline), as before.
   const structured = !m.actions?.length ? readAcceptance(m.acceptanceResult) : undefined
@@ -838,7 +968,7 @@ function ResultCard({ detailed, m, task, lookup, onTaskClick }: { detailed: bool
     if (m.outcome !== 'fail' && (m.commit || legacy)) {
       const sha = m.detail?.match(/ · ([a-f0-9]{7,40}) · \d+ 分钟$/)?.[1]
       const commit = m.commit ?? { count: Number(legacy?.[1]), branch: task?.branch, sha }
-      return <CommitCard m={m} commit={commit} onTaskClick={onTaskClick} />
+      return <CommitCard m={m} verifier={commit.verifierId ? lookup?.(commit.verifierId) : undefined} commit={commit} onTaskClick={onTaskClick} />
     }
     const report = m.acceptance
     if (m.outcome === 'pass' && report?.criteria.length && report.criteria.every(c =>
@@ -952,7 +1082,7 @@ function GeneralResult({ m, onTaskClick }: { m: ResultCardMessage; onTaskClick?:
   )
 }
 
-function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?: (id: string) => void }) {
+function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage; onTaskClick?: (id: string) => void; highlighted?: boolean }) {
   const { t } = useTranslation()
   const decide = useDecide(m.conversationId.split(':')[1], m.taskId)
   const attempted = decide.variables?.optionId
@@ -973,16 +1103,24 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
   if (direct && (chosen || m.chosenLabel || m.resolved)) {
     const first = created[0]?.id ?? m.taskId ?? m.taskIds?.[0]
     return (
-      <ChatCard className="bg-muted/35 px-3 sm:px-4 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+      <ChatCard
+        data-decision-card={m.decisionId}
+        data-draft-highlighted={highlighted || undefined}
+        className={cn(
+          'bg-muted/35 px-3 sm:px-4 text-xs text-muted-foreground [overflow-wrap:anywhere]',
+          draftHighlightBase,
+          highlighted && draftHighlightActive,
+        )}
+      >
         <div className="flex flex-wrap items-center gap-2 py-3">
-          {first && <span className="inline-flex items-center gap-1 rounded-md border bg-card px-1.5 py-0.5 font-medium">
-            <span className="size-2 rounded-full bg-success" />
+          <TaskCardHead plain line="h-6" chip={first && <TaskRefChip dot="bg-success" className="bg-card">
             <TaskRef id={first} onClick={onTaskClick} />
             {created.length > 1 && <>～ <TaskRef id={created[created.length - 1].id} onClick={onTaskClick} /></>}
-          </span>}
-          <Pill tone="success" icon={Check} className="h-auto max-w-full py-1 whitespace-normal">
-            {chosen || m.chosenLabel ? `已选择：${m.chosenLabel || choice?.label || chosen}` : '已处理（未记录选项）'}
-          </Pill>
+          </TaskRefChip>}>
+            <Pill tone="success" icon={Check} className="h-auto max-w-full py-1 whitespace-normal">
+              {chosen || m.chosenLabel ? `已选择：${m.chosenLabel || choice?.label || chosen}` : '已处理（未记录选项）'}
+            </Pill>
+          </TaskCardHead>
           {created.length > 0 && <span className="ms-auto">草案已执行</span>}
           {!chosen && !m.chosenLabel && <span>{m.question}</span>}
         </div>
@@ -1027,9 +1165,10 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
           </div>
         </>}
         <div className={cn('flex flex-wrap items-center gap-2', draft && 'flex-col items-start')}>
-          {m.taskId && <span className="flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-medium"><span className="size-2 rounded-full bg-primary" /><TaskRef id={m.taskId} onClick={onTaskClick} /></span>}
+          {/* Below lg the chip and question share a head row with the pill after it; on PC `lg:order-1` keeps chip → pill → question. */}
+          <TaskCardHead title="min-w-0 font-semibold lg:order-1"
+            chip={m.taskId && <TaskRefChip dot="bg-primary"><TaskRef id={m.taskId} onClick={onTaskClick} /></TaskRefChip>}>{m.question}</TaskCardHead>
           <Pill tone="warning" icon={CircleHelp}>{t('chat.decisionPending')}</Pill>
-          <ChatCardTitle className="min-w-0 font-semibold">{m.question}</ChatCardTitle>
         </div>
         {(m.situation || m.context) && <p className="text-sm leading-relaxed [overflow-wrap:anywhere]">{replaceUtcWithBeijing(m.situation || m.context || '')}</p>}
       </ChatCardText> : (
@@ -1097,7 +1236,12 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
     </>
   )
   return (
-    <ChatCard busy={decide.isPending}>
+    <ChatCard
+      busy={decide.isPending}
+      data-decision-card={m.decisionId}
+      data-draft-highlighted={highlighted || undefined}
+      className={cn(draftHighlightBase, highlighted && draftHighlightActive)}
+    >
       {chosen && (
         <button
           type="button"
@@ -1115,12 +1259,13 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
   )
 }
 
-function PrototypeCard({ m, labels, onTaskClick, supersededBy }: { m: PrototypeCardMessage; labels?: string[]; onTaskClick?: (id: string) => void; supersededBy?: number }) {
+function PrototypeCard({ m, recipient, labels, onTaskClick, supersededBy }: { m: PrototypeCardMessage; recipient?: Bot; labels?: string[]; onTaskClick?: (id: string) => void; supersededBy?: number }) {
   const { t } = useTranslation()
   const act = useTaskAction()
   const navigate = useNavigate()
+  const fresh = useFreshReferences()
   const delivery = m.conversationId?.startsWith('group:') && m.state === 'approved'
-  if (isCodeDesign(m) || delivery || supersededBy) {
+  if (isCodeDesign(m) || m.conversationId?.startsWith('group:') || supersededBy) {
     return (
       <DesignChatCard
         labels={labels}
@@ -1135,6 +1280,9 @@ function PrototypeCard({ m, labels, onTaskClick, supersededBy }: { m: PrototypeC
         fallbackScreenshot={m.screenshot}
         headerStart={<TaskRef id={m.taskId} onClick={onTaskClick} />}
         delivery={delivery}
+        recipient={recipient?.role === 'dev' ? <MentionChip bot={recipient} icon={<CodeXml aria-hidden className="size-4 shrink-0" />} onOpenChange={fresh} /> : undefined}
+        review={m.review}
+        onReview={() => onTaskClick?.(m.taskId)}
         supersededBy={supersededBy}
         onOpenPreview={m.site || !isCodeDesign(m) ? () => navigate({ to: '/proto/$protoId', params: { protoId: m.prototypeId }, search: { task: m.taskId } }) : undefined}
       />

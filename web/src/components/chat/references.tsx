@@ -1,3 +1,4 @@
+import { CircleCheck, CodeXml, Bot as BotIcon, Palette } from 'lucide-react'
 import { Link } from '@tanstack/react-router'
 import { useCallback, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -10,7 +11,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useUi } from '@/store/ui'
 import type { Bot, Task } from '@/lib/types'
 import { TaskChip } from './thinking'
-import { commitHref, pullHref } from '@/lib/repo-links'
+import { commitHref, MAY_REFERENCE, pullHref } from '@/lib/repo-links'
 
 // References inside message text (T-105, ui-spec C-22): @bot, task ids, commit short shas and PR numbers.
 // Plain text segments are split here; code spans and links never reach this (see markdown.tsx renderInline).
@@ -54,10 +55,11 @@ export const mentionCapsule =
  * (ui-design-language 一.3). Tap opens the bot's detail sheet, hover or focus shows its name and current state.
  * Long names truncate inside the capsule; the full name stays in the label and tooltip.
  */
-export function MentionChip({ bot, pill, compact, completed, onOpenChange }: { completed?: boolean; bot: Bot; compact?: boolean; own?: boolean; pill?: boolean; onOpenChange?: (open: boolean) => void }) {
+export function MentionChip({ bot, icon, bubble, pill, compact, completed, onOpenChange }: { icon?: ReactNode; bubble?: boolean; completed?: boolean; bot: Bot; compact?: boolean; own?: boolean; pill?: boolean; onOpenChange?: (open: boolean) => void }) {
   const { t } = useTranslation()
   const openBot = useUi(s => s.openBot)
   const state = botStateText(bot, t)
+  const Icon = bot.role === 'verify' ? CircleCheck : bot.role === 'dev' ? CodeXml : bot.role === 'design' ? Palette : BotIcon
   if (pill) return <BotPill completed={completed} bot={bot} state={state} onOpen={() => openBot(bot.id)} onOpenChange={onOpenChange} />
   return (
     <Tooltip onOpenChange={onOpenChange}>
@@ -68,13 +70,14 @@ export function MentionChip({ bot, pill, compact, completed, onOpenChange }: { c
             data-mention={bot.id}
             data-compact-mention={compact || undefined}
             data-inline-ref
+            data-bubble-ref={bubble || undefined}
             aria-label={`${bot.name} · ${state}`}
             onClick={() => openBot(bot.id)}
-            className={cn(hit, mentionCapsule, 'h-[22px] rounded-full border border-slate-400 bg-white pl-[3px] text-slate-900 outline-none transition-colors hover:border-slate-500 focus-visible:ring-3 focus-visible:ring-ring/50', compact && 'max-sm:mx-px max-sm:gap-0.5 max-sm:pr-[3px] max-sm:text-[11px]')}
+            className={cn(hit, mentionCapsule, 'h-[22px] rounded-full border border-slate-400 bg-white pl-[3px] text-slate-900 outline-none transition-colors hover:border-slate-500 focus-visible:ring-3 focus-visible:ring-ring/50', bubble && 'rounded-md border-border bg-card pl-1.5 text-foreground', bubble && bot.role === 'verify' && 'border-teal-500/30 bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-100', compact && 'max-sm:mx-px max-sm:gap-0.5 max-sm:pr-[3px] max-sm:text-[11px]')}
           />
         }
       >
-        <MemberAvatar bot={bot} completed={completed} size={16} />
+        {icon ?? (bubble ? <Icon className="size-3.5 shrink-0" aria-hidden /> : <MemberAvatar bot={bot} completed={completed} size={16} />)}
         <span className="truncate">{compact ? roles[roleIndex(bot)] : bot.name}</span>
       </TooltipTrigger>
       <TooltipContent>
@@ -151,15 +154,24 @@ export type ReferenceContext = {
 }
 
 /** Splits plain text into strings and reference elements; used through MarkdownReferences. */
-export function messageReferences({ projectId, taskById, lookup, bots, repo, onTaskClick, onOpenChange }: ReferenceContext): (text: string) => ReactNode {
+export function messageReferences({ projectId, taskById, lookup, bots, repo, onTaskClick, onOpenChange }: ReferenceContext, bubble = false): (text: string) => ReactNode {
   // Longest names first, so "@Dev Pro" wins over "@Dev". Unknown @names stay text: no guessing.
   const byName = new Map<string, Bot>()
   for (const b of bots) if (b.name && (!byName.has(b.name) || byName.get(b.name)?.deleted)) byName.set(b.name, b)
-  const names = [...byName.keys()].sort((a, b) => b.length - a.length).map(escape)
+  const names = [...byName.keys()].sort((a, b) => b.length - a.length)
   const parts = ['(?<proposal>\\bKP-\\d+\\b)', `(?<task>${TASK})`, `(?<pr>${PR})`, `(?<sha>${SHA})`]
-  if (names.length) parts.unshift(`(?<mention>@(?:${names.join('|')}))`)
+  if (names.length) parts.unshift(`(?<mention>@(?:${names.map(escape).join('|')}))`)
+  const localNames = names.filter(name => {
+    const bot = byName.get(name)
+    return bot && bot.projectId === projectId && !bot.deleted && /(?:bot|-\d+)$/i.test(bot.name)
+  })
+  if (bubble && localNames.length) parts.push(`(?<bare>(?<![\\w@])(?:${localNames.map(escape).join('|')})(?!\\w))`)
   const pattern = new RegExp(parts.join('|'), 'g')
+  const quick = bubble && localNames.length
+    ? new RegExp(`${MAY_REFERENCE.source}|${localNames.map(escape).join('|')}`)
+    : MAY_REFERENCE
   return (text) => {
+    if (!quick.test(text)) return text
     const out: ReactNode[] = []
     let at = 0
     const matches = Array.from(text.matchAll(pattern))
@@ -169,17 +181,32 @@ export function messageReferences({ projectId, taskById, lookup, bots, repo, onT
       const i = m.index
       if (i > at) out.push(text.slice(at, i))
       at = i + v.length
-      if (g.proposal && projectId) {
-        out.push(<Link key={i} to="/p/$pid/knowledge" params={{pid: projectId}} search={{}} hash={v}
-          aria-label={`查看知识提案 ${v}`}
-          className={cn(hit, 'inline-flex rounded-full bg-violet-100 px-2 font-mono text-xs leading-5 text-violet-800 hover:underline focus-visible:ring-2 focus-visible:ring-ring dark:bg-violet-400/20 dark:text-violet-200')}>{v}</Link>)
-      } else if (g.mention) {
-        const bot = byName.get(v.slice(1))
+      if (g.proposal) {
+        const cls = 'mx-0.5 inline-flex h-[1.4em] translate-y-[-1px] items-center rounded-full bg-violet-100 px-2 align-middle font-mono text-[0.8125em] leading-none font-medium whitespace-nowrap text-violet-800 dark:bg-violet-400/20 dark:text-violet-200'
+        out.push(projectId ? (
+          <Link
+            key={i}
+            to="/p/$pid/knowledge"
+            params={{ pid: projectId }}
+            search={{}}
+            hash={v}
+            data-inline-ref="kp"
+            data-bubble-ref
+            aria-label={`查看知识提案 ${v}`}
+            className={cn(hit, cls, 'hover:underline focus-visible:ring-2 focus-visible:ring-ring')}
+          >
+            {v}
+          </Link>
+        ) : (
+          <span key={i} data-inline-ref="kp" data-bubble-ref className={cls}>{v}</span>
+        ))
+      } else if (g.mention || g.bare) {
+        const bot = byName.get(g.bare ?? v.slice(1))
         // Shorten adjacent mentions only when the role is unambiguous.
         const adjacent = text[at] === '@' || (index > 0 && !!matches[index-1].groups?.mention &&
           matches[index-1].index + matches[index-1][0].length === i)
         const compact = adjacent && bot && !bots.some(b => b.projectId === bot.projectId && b.id !== bot.id && !b.deleted && roleIndex(b) === roleIndex(bot))
-        out.push(bot ? <MentionChip key={i} compact={compact} bot={bot} onOpenChange={onOpenChange} /> : v)
+        out.push(bot ? <MentionChip bubble={bubble} key={i} compact={compact} bot={bot} onOpenChange={onOpenChange} /> : v)
       } else if (g.task) {
         const task = taskById.get(v)
         out.push(<TaskChip key={i} id={v} task={task} bot={task?.botId ? lookup(task.botId) : undefined} onClick={onTaskClick} onOpenChange={onOpenChange} />)
@@ -187,7 +214,8 @@ export function messageReferences({ projectId, taskById, lookup, bots, repo, onT
         const n = v.replace(/\D/g, '')
         out.push(<RepoLink key={i} href={pullHref(repo, n)} label={`在仓库打开 PR #${n}`}>{v}</RepoLink>)
       } else if (g.sha) {
-        out.push(<RepoLink key={i} href={commitHref(repo, v)} label={`在仓库打开 commit ${v}`}>{v}</RepoLink>)
+        const link = <RepoLink key={i} href={commitHref(repo, v)} label={`在仓库打开 commit ${v}`}>{v}</RepoLink>
+        out.push(bubble ? <span key={i} title={v} data-commit-sha={v} className="rounded-md border bg-card px-1.5 py-0.5 font-mono text-foreground [overflow-wrap:anywhere] [box-decoration-break:clone] [&_a]:bg-transparent [&_a]:text-inherit [&_a]:no-underline">{link}</span> : link)
       }
     }
     if (!out.length) return text

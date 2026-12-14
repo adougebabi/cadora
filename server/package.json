@@ -2,9 +2,10 @@
   "private": true,
   "scripts": {
     "test": "cache=$(go env GOCACHE) && if [ -d \"$cache\" ] && [ ! -w \"$cache\" ]; then export GOCACHE=\"$npm_config_cache/go-build\"; fi && sh -c 'npm run \"test:${1:-all}\"' --",
-    "test:all": "npm run test:dependency-cycle && npm run test:dependency-valid && npm run test:deps-cleanup",
+    "test:all": "npm run test:dependency-cycle && npm run test:dependency-valid && npm run test:deps-cleanup && npm run test:parent-task-finish",
     "test:deps-cleanup": "go test -count=1 -v ../internal/store -run '^TestRepairTaskDeps$'",
     "test:dependency-cycle": "go test -count=1 -v ../internal/store ../internal/pm -run '^Test(DepsRejectSelfAndAncestors|SetDepsStore|SetDepsTool|CreateTasksFiltersBatchParent)$'",
+    "test:parent-task-finish": "mkdir -p \"$HOME/.cache/cadora-gotmp\" && GOTMPDIR=\"$HOME/.cache/cadora-gotmp\" go test -count=1 -v ../internal/store -run '^Test(CanceledParentMigration|ContainerDoneWhenAllMerged|ContainerCompletesWithCanceledChild|AllCanceledChildrenCompleteContainer|ContainerLeavesVerify|ContainerSkipLeavesChildren|DispatchParentLifecycle)$'",
     "test:dependency-valid": "go test -count=1 -v ../internal/store -run '^Test(DepsTitleStoredAsID|DepsAcrossBatchesAndReparent)$'"
   }
 }

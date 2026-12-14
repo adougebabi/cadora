@@ -327,5 +327,5 @@ func knowledgeBrief(k *store.Knowledge) string {
 }
 
 func roleName(r string) string {
-	return map[string]string{"design": "设计", "dev": "开发", "verify": "验收"}[r]
+	return map[string]string{"design": "设计", "dev": "开发", "verify": "验收", "plan": "方案"}[r]
 }

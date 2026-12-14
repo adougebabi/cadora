@@ -627,6 +627,22 @@ func TestCodeDesignConfirmFeedbackAndDevHandoff(t *testing.T) {
 	if err != nil || spec2 == nil || spec2.TaskID != designID {
 		t.Fatalf("v2 spec = %+v, err=%v", spec2, err)
 	}
+	page, _, err := s.MessagesPage("group:codeproj", 100, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	progress := 0
+	for _, m := range page {
+		if m.Kind == "result" && m.Body["phase"] == "progress" && m.Body["taskId"] == designID {
+			progress++
+			if m.Body["designVersion"] != 2 || !strings.Contains(fmt.Sprint(m.Body["designRuntime"]), "mac") || m.At <= 0 {
+				t.Fatalf("wrong design progress: %+v", m)
+			}
+		}
+	}
+	if progress != 1 {
+		t.Fatalf("got %d active design rows", progress)
+	}
 	saved, err := s.Prototype(p1.ID)
 	if err != nil || len(saved.FeedbackImages) != 4 || len(spec2.Files) != 4 {
 		t.Fatalf("saved=%+v, files=%+v err=%v", saved, spec2.Files, err)
@@ -687,6 +703,23 @@ func TestCodeDesignConfirmFeedbackAndDevHandoff(t *testing.T) {
 		}
 	}
 
+	page, _, err = s.MessagesPage("group:codeproj", 100, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundDelivery := false
+	for _, m := range page {
+		if m.Body["designVersion"] != nil {
+			t.Fatal("completed design still ticking")
+		}
+		if m.Kind == "prototype" && m.Body["prototypeId"] == p2.ID {
+			foundDelivery = m.Body["handoffBotId"] == devTask.BotID && m.Body["branch"] == designBranch &&
+				m.Body["commitSha"] == p2.CommitSHA && strings.Contains(fmt.Sprint(m.Body["review"]), "空状态加一个返回按钮")
+		}
+	}
+	if !foundDelivery {
+		t.Fatal("missing group design delivery")
+	}
 	devSpec, err := s.NextRun(sp)
 	if err != nil || devSpec == nil || devSpec.TaskID != devTask.ID || devSpec.Kind != "dev" {
 		t.Fatalf("dev spec = %+v, err=%v", devSpec, err)

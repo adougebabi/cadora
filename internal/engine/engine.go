@@ -29,6 +29,7 @@ type Invocation struct {
 	Dir            string            // working directory (the run's worktree)
 	Prompt         string            // the rendered brief
 	Model          string            // optional model override
+	Effort         string            // optional thinking effort (one of Info.Efforts); "" = the engine's default
 	Command        string            // script engine only: shell command to run
 	Env            map[string]string // extra environment (secrets granted to this run)
 	Limits         Limits
@@ -131,6 +132,19 @@ type Info struct {
 	Key    string `json:"key"`    // claude, codex, opencode, antigravity, script
 	Label  string `json:"label"`  // shown to people
 	Binary string `json:"binary"` // executable it needs ("" for script)
+	// Efforts are the thinking-effort levels the engine takes (Invocation.Effort), lowest first; empty: the
+	// engine has no such setting.
+	Efforts []string `json:"efforts,omitempty"`
+	// Models are suggested model names (any other name the CLI knows works too); empty: no suggestions.
+	Models []string `json:"models,omitempty"`
+}
+
+// EngineInfo describes a built-in engine by key (ok=false for plugins and engines defined in the app).
+func EngineInfo(key string) (Info, bool) {
+	if e, ok := Get(key); ok && Builtin(key) {
+		return e.Info(), true
+	}
+	return Info{}, false
 }
 
 // BuiltinKeys are the engines that ship with cadora, in display order. Plugins and engines defined in the

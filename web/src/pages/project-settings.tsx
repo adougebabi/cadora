@@ -1,9 +1,11 @@
+import { useIsDesktop } from '@/lib/use-desktop'
+import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
 import { AvatarDialog } from '@/components/bot/avatar-builder'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Bot as BotIcon, ChevronRight, CircleX, ClipboardCheck, GitBranch, Info, Loader2, Minus, MoreHorizontal, Plus, Server, TriangleAlert } from 'lucide-react'
+import { MessageSquare, Bot as BotIcon, ChevronRight, CircleX, ClipboardCheck, GitBranch, Info, Loader2, Minus, MoreHorizontal, Plus, Server, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Switch } from '@/components/ui/switch'
@@ -17,15 +19,26 @@ import { DeleteBotDialog, Note, useBotWork, useDeleteFlow } from '@/components/b
 import { useUi } from '@/store/ui'
 import { useBranches, useDocsCheck, useProject, useSaveSettings, useSetTargetBranch, useSpaces, useSpend, useTasks, useTeam, useUpdateBot } from '@/lib/queries'
 import { cn } from '@/lib/utils'
+import { isRunningTask } from '@/lib/queue'
 import type { Bot, DesignMode, Project, ProjectSettings } from '@/lib/types'
 
 export default function ProjectSettingsPage() {
   const { t } = useTranslation()
   const { pid } = useParams({ from: '/p/$pid/settings' })
+  const desktop = useIsDesktop('(min-width: 769px)')
   const project = useProject(pid)
   return (
     <div className="min-h-svh pb-10">
-      <PageHeader back title={t('settings.project')} subtitle={project.data?.name} />
+      {desktop ? (
+        <DesktopPageHeader project={project.data?.name ?? pid} title={t('settings.project')}
+          subtitle={project.data?.repo || '仓库与智能体配置'}
+          actions={
+            <Button variant="ghost" size="icon-touch" aria-label="项目组" render={<Link to="/p/$pid/group" params={{ pid }} search={{}} />}>
+              <MessageSquare />
+            </Button>
+          }
+        />
+      ) : <PageHeader back title={t('settings.project')} subtitle={project.data?.name} />}
       <QueryView
         query={project}
         loading={
@@ -293,14 +306,15 @@ function BotRow({ bot, spaceName }: { bot: Bot; spaceName: (id: string) => strin
   const openBot = useUi((s) => s.openBot)
   const update = useUpdateBot()
   const { active } = useBotWork(bot)
+  const running = active.filter((task) => isRunningTask(task))
   const flow = useDeleteFlow(bot, () => requestAnimationFrame(() => document.getElementById('add-bot')?.focus()))
-  const meta = active.length ? (
+  const meta = running.length ? (
     <>
       <StatusDot tone="info" pulse />
-      {bot.engine} · {t('botList.running', { task: active[0].id })}
+      {bot.engine} · {t('botList.running', { task: running[0].id })}
     </>
   ) : (
-    `${bot.engine}${bot.model ? ` · ${bot.model}` : ''}${bot.spaceId ? ` · ${spaceName(bot.spaceId)}` : ''}`
+    `${bot.engine}${!bot.enabled ? ` · ${t('botList.disabled')}` : ''}${bot.model ? ` · ${bot.model}` : ''}${bot.spaceId ? ` · ${spaceName(bot.spaceId)}` : ''}`
   )
   return (
     <li className="flex min-h-14 items-center gap-2 py-1.5 pr-1 pl-3">
@@ -310,7 +324,6 @@ function BotRow({ bot, spaceName }: { bot: Bot; spaceName: (id: string) => strin
           <span className="flex items-baseline gap-1.5 text-[15px]">
             {bot.name}
             <span className="text-xs text-muted-foreground">{t(`role.${bot.role}`)}</span>
-            {!bot.enabled && <span className="text-xs text-muted-foreground">· {t('botList.disabled')}</span>}
           </span>
           <span className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">{meta}</span>
         </span>

@@ -51,7 +51,7 @@ try {
       }
       if (chat === 'group' || width < 769) {
         const commit = row(chat + ':cadora-commit')
-        await commit.getByRole('button', { name: '展开文件列表', exact: false }).click()
+        await commit.getByRole('button', { name: '展开全部', exact: false }).click()
         await expect(commit).toContainText('已显示完整路径')
         await commit.getByRole('button', { name: '收起文件列表' }).click()
       }

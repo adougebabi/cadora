@@ -136,6 +136,12 @@ const instanceMode = typeof location === 'undefined' ? null : new URLSearchParam
 if (instanceMode === 'empty') instances.length = 0
 let failList = instanceMode === 'error'
 
+/** What a tier can pick per built-in engine (same as engine.Info on the server). */
+const engineTiers: Record<string, { efforts?: string[]; models?: string[] }> = {
+  claude: { efforts: ['low', 'medium', 'high', 'xhigh', 'max'], models: ['haiku', 'sonnet', 'opus'] },
+  codex: { efforts: ['minimal', 'low', 'medium', 'high'] },
+}
+
 function engineFields(key: string) {
   const instance = instances.find(i => i.key === key)
   if (!instance && key.startsWith('api:')) throw new Error('实例已删除，请重新选择')
@@ -169,14 +175,23 @@ function instanceById(id: number) {
   return item
 }
 
-function resumeTasks(id: string, engine: string) {
+function resumeTasks(id: string, engine: string, manual: boolean) {
   db.inbox = db.inbox.filter(i => i.id !== `quota:${id}:${engine}`)
+  const requeued = new Set<string>()
   for (const r of db.runs.filter(r => r.spaceId === id && r.engine === engine && r.state === 'suspended')) {
+    requeued.add(r.taskId)
     r.state = 'failed'
     const bot = db.bots.find(b => b.id === r.botId)
     if (bot?.status === 'stuck') Object.assign(bot, { status: 'idle', activity: '' })
     Object.assign(db.tasks.find(t => t.id === r.taskId)!, { state: 'ready', queueWait: undefined, parkedReason: '', quotaTarget: undefined })
     db.runs.unshift({ ...r, id: r.id + '-retry', state: 'queued', summary: '排队中', startedAt: 0, endedAt: undefined, minutes: 0 })
+  }
+  for (const message of db.messages) {
+    if (message.kind !== 'text') continue
+    const quota = message.quota
+    if (!quota || quota.released || quota.target.spaceId !== id || quota.target.name !== engine) continue
+    message.text = '额度限制已解除，已恢复派工。'
+    quota.released = { manual, at: Date.now(), requeued: quota.taskIds.filter(taskId => requeued.has(taskId)) }
   }
 }
 
@@ -186,7 +201,7 @@ if (typeof window !== 'undefined') window.setTimeout(() => {
   codex.state = 'ok'
   codex.localPause = false
   mockQuota.markReset('vps-a', codex.name)
-  resumeTasks('vps-a', codex.name)
+  resumeTasks('vps-a', codex.name, false)
   notify()
 }, Math.max(0, seed.codexPause.until - Date.now()))
 
@@ -564,10 +579,14 @@ export const api = {
       }, 2500)
     } else if (action === 'approve') {
       setTask(t, 'done')
-      db.messages.forEach((m) => {
-        if (m.kind === 'prototype' && m.taskId === taskId) m.state = 'approved'
-      })
       const dep = db.tasks.find((x) => x.deps.includes(taskId))
+      const recipient = dep ? 'cc-dev-2' : db.bots.find(b => b.projectId === t.projectId && b.role === 'dev' && b.enabled)?.id
+      db.messages.forEach((m) => {
+        if (m.kind !== 'prototype' || m.taskId !== taskId || m.state !== 'draft') return
+        m.state = 'approved'
+        m.handoffBotId = recipient
+        m.review = '你确认通过了这一版原型。'
+      })
       if (dep) {
         setTask(dep, 'contracting')
         dep.botId = 'cc-dev-2'
@@ -612,6 +631,9 @@ export const api = {
         }
       }
       setTask(t, 'ready')
+    } else if (action === 'submit_for_verification') {
+      setTask(t, 'verifying')
+      push({ id: nextId('g'), conversationId: group, author: 'user', at: Date.now(), kind: 'text', taskId, text: taskId + ' 跳过这次检查，直接交验吧。' })
     } else if (action === 'skip') {
       if (!withGate(t).canSkip) throw new Error('任务进度已变化，请刷新后再试')
       setTask(t, 'awaiting_merge')
@@ -648,9 +670,13 @@ export const api = {
       const task = await api.act('T-16', 'skip', undefined, '决策卡片')
       return { stepSkip: task?.stepSkips?.at(-1) }
     }
+    let chosenLabel: string | undefined
+    let draftConv: string | undefined
     db.messages.forEach((m) => {
       if (m.kind !== 'decision' || m.decisionId !== decisionId) return
       m.chosen = optionId
+      chosenLabel = m.options.find(o => o.id === optionId)?.label
+      if (m.draft) draftConv = m.conversationId
       if (m.draft && optionId === 'create' && !m.createdTasks) {
         const projectId = m.conversationId.split(':')[1]
         const parentId = 'T-254'
@@ -665,6 +691,9 @@ export const api = {
         })
       }
     })
+    if (draftConv && chosenLabel) {
+      push({ id: nextId('m'), conversationId: draftConv, author: 'user', at: Date.now(), kind: 'text', text: `${decisionId} 选了「${chosenLabel}」`, decisionId })
+    }
     if (decisionId === 'D-draft') return
     if (decisionId === 'D-limit') {
       const task = taskById('T-49')
@@ -697,6 +726,9 @@ export const api = {
     const item = db.inbox.find(i => i.id === id)
     if (item?.kind === 'quota') {
       item.waiting = true
+      for (const message of db.messages) {
+        if (message.kind === 'text' && message.quota?.reminderId === id) message.quota.waiting = true
+      }
       item.actions = []
     } else db.inbox = db.inbox.filter((i) => i.id !== id)
   },
@@ -711,7 +743,7 @@ export const api = {
   engines: () =>
     respond<EngineChoice[]>([
       ...Object.entries(labels).map(([key, label]) => ({
-        key, label, builtin: true,
+        key, label, builtin: true, ...engineTiers[key],
         spaces: db.spaces.flatMap(sp => sp.engines.filter(e => e.name === label).map(e => ({ id: sp.id, name: sp.name, state: e.state }))),
       })),
       ...instances.map(choice),
@@ -790,7 +822,7 @@ export const api = {
     }
     mockQuota.markReset(id, e.name)
     Object.assign(e, { state: 'ok', probeAt: 0, probeNote: '', until: 0, limitReason: '', utilization: 0, localPause: false })
-    resumeTasks(id, e.name)
+    resumeTasks(id, e.name, true)
   },
   async cleanupSpace(id: string) {
     await wait(500)
@@ -928,10 +960,10 @@ export const api = {
     return structuredClone(p)
   },
 
-  async updateBot(id: string, patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine' | 'engineKey' | 'levels'>>) {
+  async updateBot(id: string, patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine' | 'engineKey' | 'levels' | 'tiers'>>) {
     await wait(150)
     if (patch.fallbackEngine) engineFields(patch.fallbackEngine)
-    setBot(id, patch.engineKey ? { ...patch, ...engineFields(patch.engineKey) } : patch)
+    setBot(id, patch.engineKey ? { ...patch, tiers: patch.tiers ?? {}, ...engineFields(patch.engineKey) } : patch)
     return bot(id)
   },
 

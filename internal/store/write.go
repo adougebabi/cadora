@@ -32,6 +32,7 @@ func insertMessage(tx *sql.Tx, now int64, conv, author, kind string, body map[st
 	}
 	if kind == "dispatch" {
 		body["live"] = true
+		dispatchBatch{body}.estimate(tx, strings.TrimPrefix(conv, "group:"))
 	}
 	if author == "system" && strings.HasPrefix(conv, "group:") {
 		author = "pm" // nothing speaks in a group without a speaker: the project's PM says it
@@ -125,6 +126,9 @@ type BotPatch struct {
 	Fallback *string       `json:"fallbackEngine"` // engine key, or "" for none
 	Engine   *string       `json:"engineKey"`      // switch the bot to another engine (key)
 	Levels   *[]string     `json:"levels"`         // task sizes it takes from the pool; empty: any
+	// Tiers replaces the bot's model ladder (small/medium/large → model, effort). Switching the engine
+	// without sending tiers clears the ladder: another engine's model names mean nothing.
+	Tiers *map[string]model.ModelTier `json:"tiers"`
 }
 
 func (s *Store) UpdateBot(id string, p BotPatch) (*model.Bot, error) {
@@ -150,6 +154,25 @@ func (s *Store) UpdateBot(id string, p BotPatch) (*model.Bot, error) {
 	}
 	if p.Fallback != nil && *p.Fallback != "" && !s.knownEngine(*p.Fallback) {
 		return nil, fail(400, "INVALID", "unknown fallback engine %s", *p.Fallback)
+	}
+	var tiers any
+	if p.Tiers != nil {
+		clean := map[string]model.ModelTier{}
+		for size, t := range *p.Tiers {
+			if size != "small" && size != "medium" && size != "large" {
+				return nil, fail(400, "INVALID", "tiers are small, medium or large")
+			}
+			t.Model, t.Effort = strings.TrimSpace(t.Model), strings.TrimSpace(t.Effort)
+			if len(t.Model) > 80 || strings.ContainsAny(t.Model, " \t\n\"'`$;|&") {
+				return nil, fail(400, "INVALID", "model name %q is not valid", t.Model)
+			}
+			if t.Model != "" || t.Effort != "" {
+				clean[size] = t
+			}
+		}
+		tiers = encodeJSON(clean)
+	} else if p.Engine != nil {
+		tiers = "{}"
 	}
 	var engineLabelNew any
 	if p.Engine != nil {
@@ -183,13 +206,19 @@ func (s *Store) UpdateBot(id string, p BotPatch) (*model.Bot, error) {
 			fallback_engine = COALESCE(?, fallback_engine),
 			engine = COALESCE(?, engine),
 			engine_key = COALESCE(?, engine_key),
-			levels = COALESCE(?, levels) WHERE id=? AND deleted=0`,
-			nullable(p.Name), nullableJSON(p.Avatar), nullable(p.Enabled), nullable(p.Fallback), engineLabelNew, nullable(p.Engine), levels, id)
+			levels = COALESCE(?, levels),
+			tiers = COALESCE(?, tiers) WHERE id=? AND deleted=0`,
+			nullable(p.Name), nullableJSON(p.Avatar), nullable(p.Enabled), nullable(p.Fallback), engineLabelNew, nullable(p.Engine), levels, tiers, id)
 		if err != nil {
 			return err
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
 			return notFound("bot", id)
+		}
+		if p.Tiers != nil {
+			if err := validateTierEfforts(tx, id); err != nil {
+				return err
+			}
 		}
 		if p.Engine != nil {
 			// A fallback equal to the new engine means nothing.
@@ -327,6 +356,13 @@ func (s *Store) TaskActionAs(id, action, by string) (*model.Task, error) {
 }
 
 func (s *Store) TaskActionWithReason(id, action, by, reason string) (*model.Task, error) {
+	if action == "approve" {
+		// Approving a technical plan creates its dev tasks (in transactions of their own).
+		var kind string
+		if s.db.QueryRow("SELECT kind FROM tasks WHERE id=?", id).Scan(&kind) == nil && kind == "plan" {
+			return s.ApprovePlan(id)
+		}
+	}
 	reason = strings.TrimSpace(reason)
 	if action == "cancel" && reason == "" {
 		switch by {
@@ -651,9 +687,23 @@ func (s *Store) DecideWithReplyAs(id, optionID, user string) (*model.Decision, *
 				return err
 			}
 		}
+		var isDraft bool
 		if d.Kind == "pm" {
+			var draftCount int
+			if err := tx.QueryRow(`SELECT COUNT(1) FROM messages
+				WHERE conversation_id IN (?,?) AND author='pm'
+				AND json_extract(body,'$.decisionId')=?
+				AND (json_extract(body,'$.draftState') IS NOT NULL OR json_extract(body,'$.draftId') IS NOT NULL)`,
+				"pm:"+d.ProjectID, "group:"+d.ProjectID, d.ID).Scan(&draftCount); err != nil {
+				return err
+			}
+			isDraft = draftCount > 0
+			pmText := "我选「" + chosen.Label + "」"
+			if isDraft {
+				pmText = d.ID + " 选了「" + chosen.Label + "」"
+			}
 			m, err := insertMessage(tx, s.now(), "pm:"+d.ProjectID, "user", "text", map[string]any{
-				"text": "我选「" + chosen.Label + "」", "decisionId": d.ID, "optionId": optionID,
+				"text": pmText, "decisionId": d.ID, "optionId": optionID,
 			})
 			if err != nil {
 				return err
@@ -693,7 +743,9 @@ func (s *Store) DecideWithReplyAs(id, optionID, user string) (*model.Decision, *
 		}
 		// The person's own answer, in their words; the question is folded under it.
 		text := "就「" + chosen.Label + "」吧"
-		if d.TaskID != "" {
+		if isDraft {
+			text = d.ID + " 选了「" + chosen.Label + "」"
+		} else if d.TaskID != "" {
 			text = d.TaskID + " " + text
 		}
 		return say(tx, s.now(), d.ProjectID, "user", chatLine{Text: text, Detail: d.Question, TaskID: d.TaskID})

@@ -76,7 +76,7 @@ func (s *Store) slotSharesTx(tx *sql.Tx, project string, sit *flow.Situation, fi
 	var ready []queuedRun
 	// Started work held for quota stays with its original bot (T-158).
 	for _, q := range queue {
-		if q.retryAt > s.now() || (q.kind != "dev" && q.kind != "verify" && q.kind != "integrate") {
+		if q.retryAt > s.now() || (q.kind != "dev" && q.kind != "verify") {
 			continue
 		}
 		c := flow.Candidate{RunKind: q.kind, TaskID: q.task, ProjectID: project}
@@ -151,7 +151,7 @@ func (s *Store) slotSharesTx(tx *sql.Tx, project string, sit *flow.Situation, fi
  COUNT(CASE WHEN r.live THEN 1 END),COALESCE(MAX(r.started),0)
  FROM bots b LEFT JOIN (
  SELECT CASE WHEN r.kind='dev' THEN r.bot_id ELSE t.bot_id END owner,(`+liveRun+`) live,r.started
- FROM runs r JOIN tasks t ON t.id=r.task_id WHERE t.project_id=? AND r.kind IN ('dev','verify','integrate')
+ FROM runs r JOIN tasks t ON t.id=r.task_id WHERE t.project_id=? AND r.kind IN ('dev','verify')
  ) r ON r.owner=b.id
  WHERE b.project_id=? AND b.role='dev' AND b.enabled AND NOT b.deleted
  GROUP BY b.id ORDER BY b.position,b.id`, project, project)

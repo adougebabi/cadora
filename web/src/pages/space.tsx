@@ -1,6 +1,7 @@
+import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
 import { CurrentProject } from '@/lib/overview'
 import { useIsDesktop } from '@/lib/use-desktop'
-import { BotSlots } from '@/components/space/bot-slots'
+import { BotSlots, MobileBotSlots } from '@/components/space/bot-slots'
 import { useSlotSnapshot } from '@/lib/slots'
 import { SpaceResources } from '@/components/space/resources'
 import { EngineImpact, EngineLimit, EngineLog } from '@/components/engine-limit'
@@ -9,7 +10,7 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { toast } from 'sonner'
 import { Link } from '@tanstack/react-router'
-import { Check, Copy, Cpu, Loader2, MemoryStick, Plus, Trash2 } from 'lucide-react'
+import { Settings, Check, Copy, Cpu, Loader2, MemoryStick, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CopyCommand, EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, useTimeAgo } from '@/components/common'
 import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useAllBots } from '@/lib/queries'
@@ -42,12 +43,24 @@ export default function SpacesPage() {
   }, [spaces.data])
   return (
     <div className="min-h-svh bg-[#FAFAFA] dark:bg-background">
-      {!desktop && <PageHeader title={t('spaces.title')} back="previous" />}
+      {desktop ? (
+        <DesktopPageHeader title={t('spaces.title')} subtitle="智能体槽位与空间资源"
+          actions={
+            <Button variant="ghost" size="icon-touch" aria-label="用户设置" render={<Link to="/settings" />}>
+              <Settings />
+            </Button>
+          }
+        />
+      ) : <PageHeader title={t('spaces.title')} back="previous" />}
       <div className="mx-auto max-w-3xl space-y-6 px-3 py-4 sm:px-6 min-[769px]:py-8">
-        {desktop && <h1 className="text-2xl font-semibold tracking-tight">{t('spaces.title')}</h1>}
         <div className="space-y-2">
-          {visible?.map(project => (
+          {visible?.map(project => desktop ? (
             <BotSlots updatedAt={spaces.dataUpdatedAt} key={project.id} spaces={spaces.data} bots={bots.data} pid={project.id} title={project.name} />
+          ) : (
+            <div key={project.id} className="flex flex-wrap items-center justify-between gap-x-2">
+              <h2 className="min-w-0 truncate text-sm font-medium">{project.name}</h2>
+              <MobileBotSlots allowPageScroll spaces={spaces.data} bots={bots.data} pid={project.id} title={project.name} />
+            </div>
           ))}
         </div>
         <QueryView
@@ -111,7 +124,7 @@ function SpaceCard({ space }: { space: Space }) {
         <div className="text-right">
           <Pill tone={tone}>{t(`spaceState.${space.state}`)}</Pill>
           <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-            {space.state === 'online' ? t('spaces.slots', { used: space.running?.length ?? '未知', total: space.slots }) : space.lastSeen > 0 ? t('spaces.lastSeen', { time: ago(space.lastSeen) }) : '暂无在线记录'}
+            {space.state === 'online' ? t('spaces.slots', { used: space.slotsUsed ?? '未知', total: space.slots }) : space.lastSeen > 0 ? t('spaces.lastSeen', { time: ago(space.lastSeen) }) : '暂无在线记录'}
           </p>
         </div>
       </div>
@@ -164,12 +177,12 @@ function SpaceCard({ space }: { space: Space }) {
 function SlotList({ space }: { space: Space }) {
   const { t } = useTranslation()
   const ago = useTimeAgo()
-  // Count from the real runs; when the space did not report them, show no number rather than 0.
+  // Running includes merges, which have their own capacity.
   const known = space.running
   const running = known ?? []
-  const free = known ? Math.max(space.slots - known.length, 0) : 0
+  const free = known && space.slotsUsed != null ? Math.max(space.slots - space.slotsUsed, 0) : 0
   return (
-    <ul className="mx-3 mb-3 space-y-2 lg:space-y-1" aria-label={t('spaces.slots', { used: known?.length ?? '未知', total: space.slots })}>
+    <ul className="mx-3 mb-3 space-y-2 lg:space-y-1" aria-label={t('spaces.slots', { used: space.slotsUsed ?? '未知', total: space.slots })}>
       {running.map((r) => (
         <li key={r.runId}>
           <Link

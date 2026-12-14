@@ -1,6 +1,7 @@
+import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
+import { MergeShots } from '@/components/task/verification-shots'
 import { Markdown } from '@/components/chat/markdown'
 import { useIsDesktop } from '@/lib/use-desktop'
-import { MessageList } from '@/components/chat'
 import { ResetButton } from '@/components/engine-limit'
 import { TaskChip } from '@/components/chat/thinking'
 import { useTranslation } from 'react-i18next'
@@ -13,7 +14,7 @@ import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { EmptyState, ListSkeleton, PageHeader, Pill, QueryView, Section, TimeAgo } from '@/components/common'
 import { cardRowClass, ChatCard, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle } from '@/components/chat/card'
-import { useAllBots, useDecide, useInbox, useMessages, useProjects, useResolveInbox, useReviewProposal, useSpaces, useTaskAction } from '@/lib/queries'
+import { useAllBots, useDecide, useInbox, useProjects, useResolveInbox, useReviewProposal, useSpaces, useTaskAction } from '@/lib/queries'
 import { replaceUtcWithBeijing } from '@/lib/wait-reason'
 import type { Bot, InboxItem, InboxKind } from '@/lib/types'
 import type { Tone } from '@/lib/status'
@@ -71,7 +72,6 @@ const defaultSource: Partial<Record<InboxKind, string>> = { knowledge: 'PM', dec
 export default function InboxPage() {
   const { t } = useTranslation()
   const desktop = useIsDesktop('(min-width: 769px)')
-  const chat = useMessages('inbox', desktop)
   const inbox = useInbox()
   const bots = useAllBots()
   const activeBots = bots.data?.filter(bot => !bot.deleted && bot.currentTaskId)
@@ -95,7 +95,7 @@ export default function InboxPage() {
   const sourceBot = (item: InboxItem) => activeBots?.find(b => b.projectId === item.projectId && b.currentTaskId === item.taskId)
 
   const content = (
-    <div className="flex-1 space-y-6 px-2 py-2 max-lg:pb-[calc(6rem+env(safe-area-inset-bottom))] lg:px-6">
+    <div className={cn('flex-1 space-y-6 px-2 py-2 lg:px-6', desktop && 'max-lg:pb-[calc(6rem+env(safe-area-inset-bottom))]')}>
       <QueryView
         query={{ ...inbox, data: inbox.data && { items: inbox.data, history } }}
         isEmpty={data => !data.items.length && !data.history.length}
@@ -129,48 +129,43 @@ export default function InboxPage() {
           </>
         )}
       </QueryView>
-      {desktop && <Section title={t('role.inbox') + ' bot'}>
-        <QueryView query={chat} loading={<ListSkeleton rows={1} />} empty={null}>
-          {(messages) => <MessageList messages={messages} />}
-        </QueryView>
-      </Section>}
     </div>
+  )
+  const actions = (
+    <>
+      {pending > 0 && (
+        <Pill tone="warning" icon={Clock} className="me-1 tabular-nums">
+          {t('home.pending', { count: pending })}
+        </Pill>
+      )}
+      <Button variant="ghost" size="icon-touch" className="order-last" aria-label="刷新" disabled={refreshing} onClick={refresh}>
+        <RotateCw className={cn(refreshing && 'animate-spin motion-reduce:animate-none')} />
+      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button variant="ghost" size="icon-touch" aria-label={filter === 'all' ? '筛选' : `筛选：${t(`inbox.kind.${filter}`)}`} className="relative" />
+          }
+        >
+          <ListFilter />
+          {filter !== 'all' && <span aria-hidden className="absolute top-2.5 right-2.5 size-1.5 rounded-full bg-primary" />}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-40">
+          <DropdownMenuRadioGroup value={filter} onValueChange={(v) => setFilter(v as InboxKind | 'all')}>
+            <DropdownMenuRadioItem closeOnClick value="all">全部</DropdownMenuRadioItem>
+            {kinds.map(kind => (
+              <DropdownMenuRadioItem closeOnClick key={kind} value={kind}>{t(`inbox.kind.${kind}`)}</DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
   )
   return (
     <div className="flex min-h-svh flex-col max-[769px]:[&>header]:bg-background!">
-      <PageHeader back={desktop ? false : "home"}
-        title={t('inbox.title')}
-        actions={
-          <>
-            {pending > 0 && (
-              <Pill tone="warning" icon={Clock} className="me-1 tabular-nums">
-                {t('home.pending', { count: pending })}
-              </Pill>
-            )}
-            <Button variant="ghost" size="icon-touch" className="order-last" aria-label="刷新" disabled={refreshing} onClick={refresh}>
-              <RotateCw className={cn(refreshing && 'animate-spin motion-reduce:animate-none')} />
-            </Button>
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button variant="ghost" size="icon-touch" aria-label={filter === 'all' ? '筛选' : `筛选：${t(`inbox.kind.${filter}`)}`} className="relative" />
-                }
-              >
-                <ListFilter />
-                {filter !== 'all' && <span aria-hidden className="absolute top-2.5 right-2.5 size-1.5 rounded-full bg-primary" />}
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-40">
-                <DropdownMenuRadioGroup value={filter} onValueChange={(v) => setFilter(v as InboxKind | 'all')}>
-                  <DropdownMenuRadioItem closeOnClick value="all">全部</DropdownMenuRadioItem>
-                  {kinds.map(kind => (
-                    <DropdownMenuRadioItem closeOnClick key={kind} value={kind}>{t(`inbox.kind.${kind}`)}</DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </>
-        }
-      />
+      {desktop ? (
+        <DesktopPageHeader title={t('inbox.title')} subtitle={filter === 'all' ? '所有项目的待处理与已处理事项' : t(`inbox.kind.${filter}`)} actions={actions} />
+      ) : <PageHeader back="home" title={t('inbox.title')} actions={actions} />}
       {content}
     </div>
   )
@@ -324,6 +319,7 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
         <ChatCardTitle className="font-semibold">
           {item.taskId && item.projectId && <TaskChip id={item.taskId} onClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: {pid:item.projectId!,tid} })} />}
           {item.taskId && item.title.startsWith(item.taskId + ' ') ? item.title.slice(item.taskId.length + 1) : item.title}</ChatCardTitle>
+        {item.kind === 'merge' && item.taskId && <MergeShots taskId={item.taskId} />}
         {item.detail && <div className="text-sm text-muted-foreground"><Markdown text={replaceUtcWithBeijing(item.detail)} /></div>}
       </ChatCardText>
       {(actions.length > 0 || item.affectedTasks?.length || item.quotaTarget) && (

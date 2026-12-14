@@ -78,6 +78,11 @@ func (s *Store) ReportPatrol(space string, results map[string]CleanupTotals) err
 			if r.Entries() == 0 || r.Processes < 0 || r.Directories < 0 || r.Branches < 0 || r.Caches < 0 || r.Bytes < 0 {
 				continue
 			}
+			if r.Directories > 0 {
+				if err := recordCommitCleanup(tx, project, task, r); err != nil {
+					return err
+				}
+			}
 			g := groups[project]
 			if g == nil {
 				g = &group{bot: bot}
@@ -104,4 +109,28 @@ func (g *CleanupTotals) Add(r CleanupTotals) {
 	g.Caches += r.Caches
 	g.Bytes += r.Bytes
 	g.Unknown = g.Unknown || r.Unknown
+}
+
+// Patrol runs after completion. Attribute only this task's removals to its latest commit.
+func recordCommitCleanup(tx *sql.Tx, project, task string, r CleanupTotals) error {
+	var id string
+	var count int
+	var mb sql.NullFloat64
+	err := tx.QueryRow(`SELECT id,coalesce(json_extract(body,'$.commit.cleanup.directories'),0),
+ json_extract(body,'$.commit.cleanup.releasedMB') FROM messages
+ WHERE conversation_id=? AND kind='result' AND json_extract(body,'$.taskId')=?
+ AND json_type(body,'$.commit')='object' ORDER BY at DESC,seq DESC LIMIT 1`, "group:"+project, task).Scan(&id, &count, &mb)
+	if err == sql.ErrNoRows {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	cleanup := map[string]any{"directories": count + r.Directories}
+	// Cache bytes are included in mixed reports and cannot be attributed to work directories.
+	if !r.Unknown && r.Caches == 0 && (count == 0 || mb.Valid) {
+		cleanup["releasedMB"] = mb.Float64 + float64(r.Bytes)/(1<<20)
+	}
+	_, err = tx.Exec(`UPDATE messages SET body=json_set(body,'$.commit.cleanup',json(?)) WHERE id=?`, encodeJSON(cleanup), id)
+	return err
 }

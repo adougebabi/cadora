@@ -76,3 +76,37 @@ func TestUnverifiedCriteriaNeverAutoMerge(t *testing.T) {
 		t.Fatalf("headline = %q", h)
 	}
 }
+
+func TestVerificationScreenshotOwnership(t *testing.T) {
+	s, _, sp, _ := spaceSetup(t)
+	s.AssignSpace("demo", sp)
+	var previous string
+	for i := 0; i < 2; i++ {
+		task, err := s.CreateTask("demo", store.NewTask{Title: "Inbox", Bot: "demo-dev-1", Criteria: []model.Criterion{{Text: "收到待合并卡"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ver := devToVerify(t, s, sp, task.ID)
+		add := func(name string) string {
+			id, err := s.AddArtifact(sp, ver.RunID, name, []byte("image"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return id
+		}
+		id := add("visual-0-390-false.png")
+		shots := []model.Screenshot{{Name: "待合并卡", Viewport: 390, ArtifactID: id}, {Name: "home", Viewport: 375, ArtifactID: add("home-375.png")}}
+		if previous != "" {
+			shots = append(shots, model.Screenshot{Name: "其他任务", ArtifactID: previous})
+		}
+		err = s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "succeeded", Screenshots: shots, Checks: []flow.CheckResult{{ID: "card", Status: "pass", Criteria: []string{"C1"}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err := s.LatestVerification(task.ID)
+		if err != nil || v == nil || len(v.Screenshots) != 1 || v.Screenshots[0].ArtifactID != id || v.ScreenshotIssue == "" {
+			t.Fatalf("verification %+v %v", v, err)
+		}
+		previous = id
+	}
+}

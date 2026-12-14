@@ -84,7 +84,12 @@ func announceStart(tx *sql.Tx, now int64, project, author string, line chatLine)
 	if _, err := tx.Exec("DELETE FROM task_waits WHERE task_id=?", line.TaskID); err != nil {
 		return err
 	}
-	if speaker == author {
+	if speaker == author && line.DevRunID != "" {
+		// The start becomes a live card. Keep the wait resolution visible as its own event.
+		if err := say(tx, now, project, speaker, chatLine{TaskID: line.TaskID, Text: "我已继续处理 " + line.TaskID}); err != nil {
+			return err
+		}
+	} else if speaker == author {
 		line.Detail = line.Text
 		line.Text = "我已继续处理 " + line.TaskID
 	} else if err := say(tx, now, project, speaker, chatLine{TaskID: line.TaskID, Text: line.TaskID + " 已继续运行，我会跟进进度"}); err != nil {

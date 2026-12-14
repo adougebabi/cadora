@@ -21,7 +21,7 @@ export interface SearchScrollTarget {
   parentId?: string
 }
 
-export const MOBILE_TAB_ORDER: readonly BoardLaneKey[] = ['todo', 'doing', 'verify', 'design', 'merge', 'done'] as const
+export const MOBILE_TAB_ORDER: readonly BoardLaneKey[] = ['todo', 'doing', 'verify', 'merge', 'done'] as const
 
 /**
  * Strips surrounding whitespace and leading `#` / `＃` prefixes for tolerant task ID matching

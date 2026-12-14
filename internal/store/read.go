@@ -68,12 +68,17 @@ func (s *Store) Project(id string) (*model.Project, error) {
 const botCols = "id,project_id,role,name,engine,model,space_id,status,current_task_id,activity,last_seen,cost_today,enabled,avatar,engine_key,fallback_engine"
 
 // botReadCols are botCols plus the columns that are never written on insert.
-const botReadCols = botCols + ",deleted,levels"
+const botReadCols = botCols + ",deleted,levels,tiers"
 
 func scanBot(sc interface{ Scan(...any) error }) (model.Bot, error) {
 	var b model.Bot
-	var avatar, levels string
-	err := sc.Scan(&b.ID, &b.ProjectID, &b.Role, &b.Name, &b.Engine, &b.Model, &b.SpaceID, &b.Status, &b.CurrentTaskID, &b.Activity, &b.LastSeen, &b.CostToday, &b.Enabled, &avatar, &b.EngineKey, &b.FallbackEngine, &b.Deleted, &levels)
+	var avatar, levels, tiers string
+	err := sc.Scan(&b.ID, &b.ProjectID, &b.Role, &b.Name, &b.Engine, &b.Model, &b.SpaceID, &b.Status, &b.CurrentTaskID, &b.Activity, &b.LastSeen, &b.CostToday, &b.Enabled, &avatar, &b.EngineKey, &b.FallbackEngine, &b.Deleted, &levels, &tiers)
+	b.Tiers = map[string]model.ModelTier{}
+	decodeJSON(tiers, &b.Tiers)
+	if b.Tiers == nil {
+		b.Tiers = map[string]model.ModelTier{}
+	}
 	decodeJSON(avatar, &b.Avatar)
 	b.Levels = []string{}
 	decodeJSON(levels, &b.Levels)
@@ -251,21 +256,34 @@ func (s *Store) Tasks(projectID string) ([]model.Task, error) {
 }
 
 func (s *Store) Task(id string) (*model.Task, error) {
-	t, err := scanTask(s.db.QueryRow("SELECT "+taskReadCols+" FROM tasks WHERE id=?", id))
+	// A verification can finish while the detail is assembled. Read its result
+	// and the task's criteria and last report from the same snapshot.
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	t, err := scanTask(tx.QueryRow("SELECT "+taskReadCols+" FROM tasks WHERE id=?", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, notFound("task", id)
 	}
 	if err != nil {
 		return nil, err
 	}
-	related, err := s.designRelated(s.db, &t)
+	related, err := s.designRelated(tx, &t)
 	if err != nil {
 		return nil, err
 	}
 	t.SkipDesign = designGate(&t, related)
-	s.waitReasons(t.ProjectID).apply(&t)
+	s.waitReasonsTx(tx, t.ProjectID).apply(&t)
+	t.AcceptanceResult = s.readAcceptance(tx, t.ID)
+	if t.Kind == "plan" {
+		t.Plan = latestPlan(tx, t.ID)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
 	s.refreshSuspension(&t)
-	t.AcceptanceResult = s.readAcceptance(s.db, t.ID)
 	return &t, nil
 }
 
@@ -474,6 +492,7 @@ func (s *Store) Spaces() ([]model.Space, error) {
 		}
 	}
 	s.spaceBots(out)
+	s.spaceMergeSlots(out)
 	return out, nil
 }
 
@@ -582,6 +601,9 @@ func (s *Store) MessagesPage(conversationID string, limit int, before string) (m
 		msgs, more = msgs[:limit], true
 	}
 	slices.Reverse(msgs)
+	if project, ok := strings.CutPrefix(conversationID, "group:"); ok {
+		s.designChatCards(project, msgs)
+	}
 	return msgs, more, nil
 }
 
@@ -602,6 +624,9 @@ func (s *Store) scanMessages(rows *sql.Rows) ([]model.Message, error) {
 		return nil, err
 	}
 	rows.Close()
+	if err := s.liveDevelopment(out); err != nil {
+		return nil, err
+	}
 	sp := newSpeakers(s.db)
 	kept := out[:0]
 	for i := range out {
@@ -1025,4 +1050,59 @@ func (s *Store) Debts(state string) ([]model.Debt, error) {
 		out = append(out, d)
 	}
 	return out, rows.Err()
+}
+
+// Present the original start announcement as a timer only while that exact run is active.
+func (s *Store) liveDevelopment(messages []model.Message) error {
+	starts := map[string]*model.Message{}
+	stops := map[string]map[string]any{}
+	var ids []string
+	for i := range messages {
+		m := &messages[i]
+		if id, ok := m.Body["devRunId"].(string); ok {
+			starts[id] = m
+			ids = append(ids, id)
+		} else if d, ok := m.Body["development"].(map[string]any); ok && d["state"] == "stopped" {
+			if id, ok := d["runId"].(string); ok {
+				d["resolved"] = true
+				stops[id] = d
+				ids = append(ids, id)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	// Old stop cards must never offer actions for a later run or a different step.
+	rows, err := s.db.Query(`SELECT r.id,r.started,r.attempt,r.engine,coalesce(s.name,'未知'),r.summary,r.state
+ FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN spaces s ON s.id=r.space_id
+ WHERE r.id IN (SELECT value FROM json_each(?)) AND r.kind='dev' AND r.cancel=0
+ AND (r.state='running' OR (t.state IN ('developing','parked') AND t.parked_reason!=''
+ AND r.id=(SELECT id FROM runs WHERE task_id=t.id ORDER BY created DESC,rowid DESC LIMIT 1)))`, encodeJSON(ids))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, engine, space, summary, state string
+		var started int64
+		var attempt int
+		if err := rows.Scan(&id, &started, &attempt, &engine, &space, &summary, &state); err != nil {
+			return err
+		}
+		if state != "running" {
+			if d := stops[id]; d != nil {
+				d["resolved"] = false
+			}
+			continue
+		}
+		if m := starts[id]; m != nil {
+			m.Kind = "result"
+			m.Body["phase"] = "progress"
+			m.Body["outcome"] = "info"
+			m.Body["headline"] = summary
+			m.Body["development"] = map[string]any{"state": "running", "runtime": engine + " @ " + space, "attempt": attempt, "startedAt": started}
+		}
+	}
+	return rows.Err()
 }
