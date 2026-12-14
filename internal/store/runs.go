@@ -849,6 +849,18 @@ const runnableTaskState = `(t.kind<>'design' OR r.kind='design') AND CASE r.kind
 	WHEN 'sync' THEN t.state='verifying'
 	ELSE 0 END`
 
+// liveRun is a run that really holds a slot (T-232): the space is running it and its task is still
+// in that run's phase (developing, verifying, merging...). A run whose task already moved on (merged,
+// canceled, back in the queue) is ended in fact; Sweep retires it, but until then it must not count as
+// occupancy anywhere — the board, the space page, PM status and the "slots full" check all use this.
+// Uses the run (r) and task (t) aliases.
+const liveRun = `r.state='running' AND (` + runnableTaskState + `)`
+
+// liveRunsOnSpace counts the live runs on the space given by the SQL expression spaceExpr.
+func liveRunsOnSpace(spaceExpr string) string {
+	return `(SELECT COUNT(*) FROM runs r JOIN tasks t ON t.id=r.task_id WHERE r.space_id=` + spaceExpr + ` AND ` + liveRun + `)`
+}
+
 // NextRun hands the first suitable queued run to a space, or returns nil when there is nothing for it.
 // Order: task queue order, then oldest run first.
 // Suitable: the project lets this space do this kind of work, the scheduling rules allow it
@@ -876,7 +888,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 		} else if err != nil {
 			return err
 		}
-		tx.QueryRow("SELECT COUNT(*) FROM runs WHERE space_id=? AND state='running'", spaceID).Scan(&busy)
+		tx.QueryRow("SELECT "+liveRunsOnSpace("?"), spaceID).Scan(&busy)
 		if busy >= slots {
 			return nil
 		}
@@ -2422,21 +2434,17 @@ func (s *Store) Sweep() error {
 
 func (s *Store) sweep() (err error) {
 	defer func() { s.diag.noteSweep(s.now(), err) }()
+	// T-232: ended runs give their slots back in a transaction of their own, so a failure later in the
+	// tick cannot roll the release back and leave finished tasks listed as running.
+	// It does not stop the rest of the tick either.
+	released := s.releaseEndedRuns()
+	defer func() { err = errors.Join(released, err) }()
 	err = s.write([]string{TopicSpaces, TopicTasks, TopicMessages, TopicBots, TopicInbox}, func(tx *sql.Tx) error {
 		now := s.now()
 		if _, err := tx.Exec("UPDATE spaces SET state='offline' WHERE state='online' AND last_seen < ?", now-SpaceOfflineAfter.Milliseconds()); err != nil {
 			return err
 		}
 		if _, err := tx.Exec("UPDATE engine_accounts SET "+clearLimit+" WHERE state='limited' AND limited_until <= ?", now); err != nil {
-			return err
-		}
-		// Record any occupied slot before retiring incompatible legacy claims.
-		if err := s.reportStaleSlots(tx, now); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(`UPDATE runs SET state='canceled', cancel=1, ended=?, summary='已取消'
-			WHERE id IN (SELECT r.id FROM runs r JOIN tasks t ON t.id=r.task_id
-				WHERE r.state IN ('queued','running') AND NOT (`+runnableTaskState+`))`, now); err != nil {
 			return err
 		}
 		// Earlier versions could send a prototype into the dev, verify or merge phase. Keep the
@@ -2537,6 +2545,22 @@ func (s *Store) sweep() (err error) {
 	// The PM patrol: every PatrolEvery, and at once when a watched condition shows up (T-154).
 	_, err = s.PatrolTick()
 	return err
+}
+
+// releaseEndedRuns retires runs whose task already left that run's phase (merged, canceled, requeued):
+// the run is over in fact, so its slot is freed and it no longer shows as running anywhere.
+func (s *Store) releaseEndedRuns() error {
+	return s.write([]string{TopicSpaces, TopicTasks, TopicMessages, TopicBots}, func(tx *sql.Tx) error {
+		now := s.now()
+		// Record any occupied slot before retiring incompatible legacy claims.
+		if err := s.reportStaleSlots(tx, now); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`UPDATE runs SET state='canceled', cancel=1, ended=?, summary='已取消'
+			WHERE id IN (SELECT r.id FROM runs r JOIN tasks t ON t.id=r.task_id
+				WHERE r.state IN ('queued','running') AND NOT (`+runnableTaskState+`))`, now)
+		return err
+	})
 }
 
 // RunSpecOf returns the spec a run was started with (for the run detail view).

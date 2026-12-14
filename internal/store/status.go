@@ -10,7 +10,10 @@ import (
 // ProjectStatus is what PM looks at to answer "how is it going / why is nothing moving": where work
 // runs, what holds the queue, what waits on the person, and what went wrong lately.
 type ProjectStatus struct {
-	Spaces           []StatusSpace   `json:"spaces"`
+	Spaces []StatusSpace `json:"spaces"`
+	// RunningRuns counts this project's live runs (developing, verifying, merging) — the same number
+	// the board's 运行中 and the space page's occupancy show (T-232).
+	RunningRuns      int             `json:"runningRuns"`
 	Today            StatusSpend     `json:"today"`
 	WaitingOnPerson  StatusPile      `json:"waitingOnPerson"`
 	TaskCounts       map[string]int  `json:"taskCounts"` // by state, open tasks only
@@ -91,11 +94,20 @@ func (s *Store) Status(projectID string) (*ProjectStatus, error) {
 		return nil, err
 	}
 	for _, sp := range spaces {
-		if !contains(sp.Projects, projectID) {
+		// A space serves the project when it is assigned to it, named in its dev/verify spaces, or is
+		// running its work right now (T-232: PM saw no spaces while runs had just started).
+		mine := contains(sp.Projects, projectID) || contains(p.Settings.DevSpaces, sp.ID) || contains(p.Settings.VerifySpaces, sp.ID)
+		for _, r := range sp.Running {
+			mine = mine || r.ProjectID == projectID
+		}
+		if !mine {
 			continue
 		}
 		ss := StatusSpace{Name: sp.Name, State: sp.State, Slots: sp.Slots, Running: []StatusRunning{}, Engines: []string{}}
 		for _, r := range sp.Running {
+			if r.ProjectID == projectID {
+				out.RunningRuns++
+			}
 			ss.Running = append(ss.Running, StatusRunning{Task: r.TaskID, Title: r.Title, Kind: r.Kind,
 				Minutes: int((now - r.StartedAt) / 60_000), QuietMins: int((now - r.LastActivity) / 60_000), MaybeStuck: r.Stalled})
 		}

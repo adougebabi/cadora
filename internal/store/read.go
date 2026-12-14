@@ -416,7 +416,7 @@ func (s *Store) Spaces() ([]model.Space, error) {
 	}
 	for i := range out {
 		sp := &out[i]
-		if err := s.db.QueryRow("SELECT COUNT(*) FROM runs WHERE space_id=? AND state='running'", sp.ID).Scan(&sp.SlotsUsed); err != nil {
+		if err := s.db.QueryRow("SELECT "+liveRunsOnSpace("?"), sp.ID).Scan(&sp.SlotsUsed); err != nil {
 			return nil, err
 		}
 		er, err := s.db.Query(`SELECT e.engine,e.state,e.limited_until,e.utilization,e.limit_reason,e.limit_reset,e.limit_source,e.limit_source='quick_failure',

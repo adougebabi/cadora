@@ -32,8 +32,7 @@ func (s *Store) slotSharesTx(tx *sql.Tx, project string, sit *flow.Situation, fi
 		id, state   string
 		slots, busy int
 	}
-	rows, err := tx.Query(`SELECT s.id,s.state,s.slots,COUNT(r.id) FROM spaces s
- LEFT JOIN runs r ON r.space_id=s.id AND r.state='running' GROUP BY s.id ORDER BY s.id`)
+	rows, err := tx.Query(`SELECT s.id,s.state,s.slots,` + liveRunsOnSpace("s.id") + ` FROM spaces s ORDER BY s.id`)
 	if err != nil {
 		return empty, err
 	}
@@ -150,9 +149,9 @@ func (s *Store) slotSharesTx(tx *sql.Tx, project string, sit *flow.Situation, fi
 		levels        []string
 	}
 	rows, err = tx.Query(`SELECT b.id,b.engine_key,b.fallback_engine,b.levels,
- COUNT(CASE WHEN r.state='running' THEN 1 END),COALESCE(MAX(r.started),0)
+ COUNT(CASE WHEN r.live THEN 1 END),COALESCE(MAX(r.started),0)
  FROM bots b LEFT JOIN (
- SELECT CASE WHEN r.kind='dev' THEN r.bot_id ELSE t.bot_id END owner,r.state,r.started
+ SELECT CASE WHEN r.kind='dev' THEN r.bot_id ELSE t.bot_id END owner,(`+liveRun+`) live,r.started
  FROM runs r JOIN tasks t ON t.id=r.task_id WHERE t.project_id=? AND r.kind IN ('dev','verify','integrate')
  ) r ON r.owner=b.id
  WHERE b.project_id=? AND b.role='dev' AND b.enabled AND NOT b.deleted

@@ -12,6 +12,7 @@ func TestSlotSharesSnapshot(t *testing.T) {
 	s.testExec(t, "UPDATE spaces SET slots=5 WHERE id=?", sp)
 	s.testExec(t, "UPDATE runs SET state='running',started=123,space_id=? WHERE task_id='T-1'", sp)
 	s.testExec(t, "UPDATE runs SET state='running',kind='integrate',bot_id='',space_id=? WHERE task_id='T-2'", sp)
+	s.testExec(t, "UPDATE tasks SET state='integrating' WHERE id='T-2'")
 	read := func() flow.BotShare {
 		t.Helper()
 		p, err := s.SlotShares("demo")

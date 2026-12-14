@@ -66,9 +66,8 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 	var spaces []spaceInfo
 	// Count all occupants, but only name a sole holder from this project.
 	rows, err := tx.Query(`SELECT s.id, s.name, s.state, s.slots, COUNT(r.id),
-		CASE WHEN COUNT(r.id)=1 THEN COALESCE(MAX(t.id),'') ELSE '' END
-		FROM spaces s LEFT JOIN runs r ON r.space_id=s.id AND r.state='running'
-		LEFT JOIN tasks t ON t.id=r.task_id AND t.project_id=?
+		CASE WHEN COUNT(r.id)=1 THEN COALESCE(MAX(CASE WHEN t.project_id=? THEN t.id END),'') ELSE '' END
+		FROM spaces s LEFT JOIN (runs r JOIN tasks t ON t.id=r.task_id AND `+liveRun+`) ON r.space_id=s.id
 		GROUP BY s.id ORDER BY s.name, s.id`, projectID)
 	if err != nil {
 		return snapshot
@@ -410,7 +409,7 @@ func (s *Store) requeueOrphans(tx *sql.Tx, now int64) error {
 // slotRuns lists what is running on a space: one entry per occupied slot.
 func (s *Store) slotRuns(spaceID string) ([]model.SlotRun, error) {
 	rows, err := s.db.Query(`SELECT r.id, r.task_id, t.project_id, t.title, r.kind, r.started, r.heartbeat, COALESCE(b.name,''), COALESCE(NULLIF(r.bot_id,''),t.bot_id,'') FROM runs r
-		JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id AND b.enabled AND NOT b.deleted WHERE r.space_id=? AND r.state='running' ORDER BY r.started`, spaceID)
+		JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id AND b.enabled AND NOT b.deleted WHERE r.space_id=? AND `+liveRun+` ORDER BY r.started`, spaceID)
 	if err != nil {
 		return nil, err
 	}
