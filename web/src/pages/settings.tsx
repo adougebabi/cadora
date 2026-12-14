@@ -26,7 +26,7 @@ export default function SettingsPage() {
 
   const { section } = useSearch({ from: '/settings' })
   if (section === 'engines') return (
-    <div className="mx-auto max-w-2xl space-y-6 px-4 pt-3 pb-28 sm:px-6">
+    <div className="settings-page mx-auto max-w-2xl space-y-6 px-4 pt-3 pb-4 sm:px-6 min-[769px]:pb-28">
       <header className="flex items-center gap-2">
         <Button variant="ghost" size="icon-touch" className="-ml-3" aria-label="返回设置" render={<Link to="/settings" />}>
           <ChevronLeft />
@@ -38,7 +38,7 @@ export default function SettingsPage() {
     </div>
   )
   return (
-    <div className="min-h-svh bg-background">
+    <div className="settings-page min-h-full bg-background">
       <PageHeader title={t('settings.title')} back={desktop ? false : 'previous'}
         actions={!desktop && (
           <Button variant="ghost" size="touch" className="rounded-full" render={<Link to="/spaces" />}>
@@ -52,8 +52,8 @@ export default function SettingsPage() {
             {projects.data?.map((p) => (
               <li key={p.id}>
                 <Link to="/p/$pid/settings" params={{ pid: p.id }} className="flex min-h-14 items-center gap-3 rounded-lg px-3 hover:bg-accent active:bg-accent">
-                  <span className="flex-1 text-[15px]">{p.name}</span>
-                  <span className="truncate text-xs text-muted-foreground">{p.repo}</span>
+                  <span className="min-w-0 flex-1 text-[15px] wrap-anywhere">{p.name}</span>
+                  <span className="max-w-1/2 truncate text-xs text-muted-foreground">{p.repo}</span>
                   <ChevronRight className="size-4 text-muted-foreground" />
                 </Link>
               </li>
@@ -142,7 +142,7 @@ function ProviderSheet({ open, onOpenChange, current }: { open: boolean; onOpenC
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="bottom" className="mx-auto max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]">
+      <SheetContent side="bottom" className="mx-auto max-h-[88dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]">
         <form
           className="space-y-5 px-4 pt-5"
           onSubmit={(e) => {
@@ -334,7 +334,7 @@ function EngineSheet({ initial, onClose }: { initial: CustomEngine; onClose: () 
   const set = (patch: Partial<CustomEngine>) => setV((x) => ({ ...x, ...patch }))
   return (
     <Sheet open onOpenChange={(o) => !o && onClose()}>
-      <SheetContent side="bottom" className="mx-auto max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]">
+      <SheetContent side="bottom" className="mx-auto max-h-[88dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]">
         <form
           className="space-y-5 px-4 pt-5"
           onSubmit={(e) => {
