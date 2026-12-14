@@ -466,6 +466,17 @@ func oneLine(s string) string {
 	return s
 }
 
+// A push from a sibling worktree can advance a shared tracking ref while
+// fetch is transferring objects. Retry once with a fresh snapshot of the refs.
+func fetchOrigin(ctx context.Context, dir string, args ...string) error {
+	args = append([]string{"fetch", "-q"}, args...)
+	out, err := git(ctx, dir, args...)
+	if err != nil && ctx.Err() == nil && strings.Contains(out, "cannot lock ref 'refs/remotes/origin/") {
+		_, err = git(ctx, dir, args...)
+	}
+	return err
+}
+
 // cache keeps a bare clone of a repository per URL and fetches it.
 func (n *Node) cache(ctx context.Context, url string, rep *reporter) (string, error) {
 	cache := filepath.Join(n.reposRoot(), store.RepoCacheName(url))
@@ -483,7 +494,7 @@ func (n *Node) cache(ctx context.Context, url string, rep *reporter) (string, er
 			return "", err
 		}
 	}
-	if _, err := git(ctx, cache, "fetch", "-q", "--prune", "origin", "+refs/heads/*:refs/remotes/origin/*"); err != nil {
+	if err := fetchOrigin(ctx, cache, "--prune", "origin", "+refs/heads/*:refs/remotes/origin/*"); err != nil {
 		return "", fmt.Errorf("拉取 origin 失败：%w", err)
 	}
 	// Conflict resolutions made in any worktree of this cache are recorded and replayed (see autoResolve).
