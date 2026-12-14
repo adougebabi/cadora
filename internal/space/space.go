@@ -143,6 +143,8 @@ type Node struct {
 	NoAutoUpdate bool
 	// Executable is the program file an update replaces (tests); empty means this program.
 	Executable string
+	// runTimeout overrides a run's execution deadline in tests; nil uses spec.Engine.MaxMinutes.
+	runTimeout func(store.RunSpec) time.Duration
 
 	mu       sync.Mutex
 	running  map[string]context.CancelFunc

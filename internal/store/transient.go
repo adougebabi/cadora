@@ -8,19 +8,71 @@ import (
 	"cadora/internal/engine"
 )
 
-var transientError = regexp.MustCompile(`(?i)\b(EAI_AGAIN|ETIMEDOUT|ESOCKETTIMEDOUT|ECONNRESET|ECONNREFUSED|ECONNABORTED|` +
-	`ENOTFOUND|ENETUNREACH|EHOSTUNREACH|EPIPE|timeout|timed out|deadline exceeded|` +
-	`no such host|temporary failure in name resolution|dns (lookup |resolution )?(failed|failure|error)|` +
+var legacyDevTimeout = regexp.MustCompile(`^超过 \d+ 分钟没做完，已停止$`)
+
+var networkDNSError = regexp.MustCompile(`(?i)\b(EAI_AGAIN|EAI_NODATA|EAI_NONAME|EAI_FAIL|ETIMEDOUT|ESOCKETTIMEDOUT|` +
+	`ECONNRESET|ECONNREFUSED|ECONNABORTED|ENOTFOUND|ENETUNREACH|EHOSTUNREACH|EHOSTDOWN|ENETDOWN|EPIPE|` +
+	`getaddrinfo|no such host|name or service not known|server misbehaving|temporary failure in name resolution|` +
+	`dns (lookup |resolution )?(failed|failure|error|timeout)|` +
 	`network (disconnect|error|unreachable|disconnected|is unreachable|failure|connection (lost|was lost)|interrupted)|` +
-	`failed to (connect|resolve)|could not resolve host|socket hang up|` +
-	`connection (disconnected|reset|closed|lost|refused|aborted)|` +
+	`failed to (connect|resolve)|could not resolve host|unable to connect|can'?t reach the api server|cannot reach the api server|` +
+	`fetch failed|socket hang up|connection (disconnected|reset|closed|lost|refused|aborted|timed out)|` +
+	`stream disconnected|broken pipe|error sending request|unexpected EOF|i/o timeout|tls handshake timeout)\b|` +
+	`网络(连接)?(断开|中断|异常|错误|不可达|波动|抖动|故障|超时)|连接(断开|中断|重置|失败|超时)|DNS.*(失败|错误|超时|异常)|域名解析(失败|错误|超时)`)
+
+var transientError = regexp.MustCompile(`(?i)\b(EAI_AGAIN|EAI_NODATA|EAI_NONAME|EAI_FAIL|ETIMEDOUT|ESOCKETTIMEDOUT|` +
+	`ECONNRESET|ECONNREFUSED|ECONNABORTED|ENOTFOUND|ENETUNREACH|EHOSTUNREACH|EHOSTDOWN|ENETDOWN|EPIPE|` +
+	`getaddrinfo|timeout|timed out|deadline exceeded|` +
+	`no such host|name or service not known|server misbehaving|temporary failure in name resolution|` +
+	`dns (lookup |resolution )?(failed|failure|error|timeout)|` +
+	`network (disconnect|error|unreachable|disconnected|is unreachable|failure|connection (lost|was lost)|interrupted)|` +
+	`failed to (connect|resolve)|could not resolve host|unable to connect|can'?t reach the api server|cannot reach the api server|` +
+	`fetch failed|socket hang up|connection (disconnected|reset|closed|lost|refused|aborted|timed out)|` +
 	`stream disconnected|broken pipe|error sending request|unexpected EOF|` +
 	`unresponsive|not responding|process (is not responding|hung|stalled|not responsive)|no response from (process|engine)|overloaded)\b|` +
-	`网络(连接)?(断开|中断|异常|错误|不可达)|连接(断开|中断|重置)|DNS.*(失败|错误)|超时|无响应|未响应|失去响应`)
+	`网络(连接)?(断开|中断|异常|错误|不可达|波动|抖动|故障|超时)|连接(断开|中断|重置|失败|超时)|DNS.*(失败|错误|超时|异常)|域名解析(失败|错误|超时)|超时|无响应|未响应|失去响应`)
 var authError = regexp.MustCompile(`(?i)\b(401 unauthorized|http 401|unauthorized|auth failed|invalid authentication credentials|` +
 	`invalid (x-)?api[ _-]?key|invalid_api_key|` +
 	`authentication[_ ](failed|error)|not logged in|token expired|login required)\b|` +
 	`鉴权失败|认证失败|登录已过期|未登录`)
+
+// T-241: a single dev run exceeded its time limit. Keep the branch and saved progress, free the slot,
+// and requeue the dev step for the same bot without counting a rework or failure.
+func (f *flowTx) requeueDevTimeout(runID, botID string, r RunResult, summary string) error {
+	if len(r.BranchFiles) > 0 {
+		if _, err := f.tx.Exec("UPDATE tasks SET changed_files=? WHERE id=?", encodeJSON(r.BranchFiles), f.t.ID); err != nil {
+			return err
+		}
+	}
+	if botID != "" {
+		if _, err := f.tx.Exec(`UPDATE bots SET status='idle', activity='', current_task_id=''
+			WHERE id=? AND current_task_id=? AND NOT EXISTS (SELECT 1 FROM runs WHERE bot_id=? AND state='running')`, botID, f.t.ID, botID); err != nil {
+			return err
+		}
+	}
+	var attempt int
+	var repair bool
+	if err := f.tx.QueryRow("SELECT attempt, repair FROM runs WHERE id=?", runID).Scan(&attempt, &repair); err != nil {
+		return err
+	}
+	if attempt < 1 {
+		attempt = 1
+	}
+	if err := queueRun(f.tx, f.now, f.t.ID, "dev", botID, attempt); err != nil {
+		return err
+	}
+	if repair {
+		if _, err := f.tx.Exec("UPDATE runs SET repair=1 WHERE task_id=? AND state='queued'", f.t.ID); err != nil {
+			return err
+		}
+	}
+	if _, err := f.tx.Exec("UPDATE tasks SET state='ready', parked_reason='', updated=? WHERE id=?", f.now, f.t.ID); err != nil {
+		return err
+	}
+	limit := f.p.Settings.EffectiveDevTimeoutMinutes()
+	text := fmt.Sprintf("我开发 %s 超过了 %d 分钟，已停掉本次运行、保留已有进度并释放槽位，重新排队接着做", f.t.ID, limit)
+	return f.say(f.by, chatLine{Text: text, Detail: summary})
+}
 
 // Structured provider reports take precedence over incidental words in logs.
 func classifyFailure(r *RunResult) bool {
@@ -51,6 +103,12 @@ func classifyFailure(r *RunResult) bool {
 // Keep the scheduler's attempt and repair flag. Only the consecutive transport
 // interruptions advance, independently of rework and lost-run accounting.
 func (f *flowTx) retryTransient(id, bot, summary, failure string, count int) error {
+	if bot != "" {
+		if _, err := f.tx.Exec(`UPDATE bots SET status='idle', activity='', current_task_id=''
+			WHERE id=? AND current_task_id=? AND NOT EXISTS (SELECT 1 FROM runs WHERE bot_id=? AND state='running')`, bot, f.t.ID, bot); err != nil {
+			return err
+		}
+	}
 	if count >= MaxAttempts {
 		if failure == engine.FailureNetwork {
 			return f.parkEngineFailure(bot, failure, summary)
@@ -60,8 +118,14 @@ func (f *flowTx) retryTransient(id, bot, summary, failure string, count int) err
 		}
 		return f.say(f.by, chatLine{Text: fmt.Sprintf("我重试了 %d 次仍没能继续 %s，请检查运行记录后再重试", count, f.t.ID), Detail: summary})
 	}
-	at := f.now + (30 * time.Second << count).Milliseconds()
-	label := "临时错误，" + time.UnixMilli(at).In(f.s.Now().Location()).Format("01-02 15:04:05 MST") + " 后重试"
+	delay := 30 * time.Second << count
+	at := f.now + delay.Milliseconds()
+	when := time.UnixMilli(at).In(f.s.Now().Location()).Format("01-02 15:04:05 MST")
+	kind := "临时错误"
+	if failure == engine.FailureNetwork || networkDNSError.MatchString(summary) {
+		kind = "网络或 DNS 临时错误"
+	}
+	label := fmt.Sprintf("%s（不计失败、不换 bot），等待 %d 秒，将于 %s 后由原 bot 自动重试", kind, int(delay.Seconds()), when)
 	next, err := nextFreeID(f.tx, "run", "R-", "runs")
 	if err != nil {
 		return err
@@ -73,8 +137,8 @@ func (f *flowTx) retryTransient(id, bot, summary, failure string, count int) err
  SELECT ?,task_id,kind,bot_id,'',engine,'queued',0,?,attempt,repair,?,json_object('transientCount',?,'retryAt',?) FROM runs WHERE id=?`, next, f.now, label, count+1, at, id); err != nil {
 		return err
 	}
-	if _, err = f.tx.Exec("UPDATE tasks SET state=CASE WHEN state IN ('developing','investigating') THEN 'ready' ELSE state END,updated=? WHERE id=?", f.now, f.t.ID); err != nil {
+	if _, err = f.tx.Exec("UPDATE tasks SET state=CASE WHEN state IN ('developing','investigating') THEN 'ready' ELSE state END,parked_reason='',updated=? WHERE id=?", f.now, f.t.ID); err != nil {
 		return err
 	}
-	return f.say(f.by, chatLine{Text: fmt.Sprintf("我执行 %s 时遇到%s", f.t.ID, label), Detail: summary})
+	return f.say(f.by, chatLine{Text: fmt.Sprintf("我执行 %s 时遇到%s，不计入失败也不换人，%s 后自动重试", f.t.ID, kind, when), Detail: summary})
 }

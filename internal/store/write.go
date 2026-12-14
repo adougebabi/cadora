@@ -270,6 +270,8 @@ func (s *Store) SaveSettings(projectID string, patch json.RawMessage) (*model.Pr
 		return nil, fail(400, "INVALID", "cleanup.retainFailedDays cannot be negative")
 	case next.DailyBudget < 0:
 		return nil, fail(400, "INVALID", "dailyBudget cannot be negative")
+	case next.DevTimeoutMinutes < 0 || next.DevTimeoutMinutes > model.MaxDevTimeoutMinutes:
+		return nil, fail(400, "INVALID", "devTimeoutMinutes must be 0 to %d", model.MaxDevTimeoutMinutes)
 	}
 	if next.DevSpaces == nil {
 		next.DevSpaces = []string{}

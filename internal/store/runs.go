@@ -125,7 +125,7 @@ type Detected struct {
 // (how it runs work, what it reports, new RunSpec fields it must act on): a space with a lower revision is
 // offered this server's binary and updates itself. Server-only changes leave it alone, so deploying the
 // server does not restart every space.
-const SpaceRevision = 5
+const SpaceRevision = 6
 
 // Space program features, reported in Detected.Features.
 const (
@@ -223,6 +223,9 @@ type RunResult struct {
 	// SiteArtifact: a code-mode design's static build (.tar.gz), clickable like an HTML prototype.
 	SiteArtifact string `json:"siteArtifact,omitempty"`
 	NoRetry      bool   `json:"noRetry,omitempty"`
+	// TimedOut: the run hit its single-run time limit (T-241); dev runs free their slot and requeue with
+	// their saved progress instead of counting as a rework or failure.
+	TimedOut bool `json:"timedOut,omitempty"`
 	// EngineFailure: why the model API stopped the run (engine.FailureAuth … FailureConfig), for the task's
 	// recovery panel; empty for every other result.
 	EngineFailure string `json:"engineFailure,omitempty"`
@@ -1013,9 +1016,13 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 					}
 				}
 			}
+			maxMins := runMinutes(c.size)
+			if c.kind == "dev" {
+				maxMins = devTimeoutMinutes(st)
+			}
 			sp := RunSpec{RunID: c.runID, Kind: c.kind, TaskID: c.taskID, ProjectID: c.projectID, Attempt: c.attempt, Title: c.title,
 				Repo:   RepoSpec{URL: c.repo, Target: c.target, Branch: c.branch},
-				Engine: EngineSpec{Key: engineKey, Model: c.model, MaxMinutes: runMinutes(c.size)},
+				Engine: EngineSpec{Key: engineKey, Model: c.model, MaxMinutes: maxMins},
 				Merge:  MergeSpec{Mode: st.MergeMode}}
 			if engineKey == engine.APIEngineKey && (agentRun(c.kind) || c.kind == "resolve") {
 				// The API engine (T-216): its own settings, the key for the space only (see redactSpec). The
@@ -1200,6 +1207,7 @@ func previousSession(tx *sql.Tx, taskID, botID, kind string) (devSession, error)
 	err := tx.QueryRow(`SELECT id, json_extract(result,'$.sessionId'), json_extract(spec,'$.engine.key'),
 			COALESCE(json_extract(result,'$.sessionCostUSD'), cost, 0)
 		FROM runs WHERE task_id=? AND bot_id=? AND kind=? AND state NOT IN ('queued','running','lost','canceled')
+			AND coalesce(json_extract(nullif(result,''),'$.timedOut'),0)=0
 		ORDER BY created DESC, rowid DESC LIMIT 1`, taskID, botID, kind).Scan(&session.run, &id, &key, &session.cost)
 	if errors.Is(err, sql.ErrNoRows) {
 		return devSession{}, nil
@@ -1605,7 +1613,11 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		tx.QueryRow("SELECT name FROM spaces WHERE id=?", spaceID).Scan(&spaceName)
 		tx.QueryRow("SELECT name FROM bots WHERE id=?", botID).Scan(&botName)
 		minutes := int((now - started + 59_999) / 60_000)
-		transient := (agentRun(kind) || kind == "knowledge" || kind == "resolve") && classifyFailure(&r)
+		devTimeout := kind == "dev" && (r.TimedOut || (r.Outcome == "failed" && legacyDevTimeout.MatchString(r.Summary)))
+		if devTimeout {
+			r.TimedOut = true
+		}
+		transient := !devTimeout && (agentRun(kind) || kind == "knowledge" || kind == "resolve") && classifyFailure(&r)
 		outcome := map[string]string{"succeeded": "succeeded", "failed": "failed", "quota": "suspended"}[r.Outcome]
 		if outcome == "" {
 			return fail(400, "INVALID", "outcome must be succeeded, failed or quota")
@@ -1661,7 +1673,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		if transient {
 			return f.retryTransient(runID, botID, summary, r.EngineFailure, transientCount)
 		}
-		if agent && outcome != "suspended" {
+		if agent && outcome != "suspended" && !devTimeout {
 			// Only unexplained fast failures contribute to the local pause counter.
 			quick := outcome == "failed" && r.Commits == 0 && r.Gate == nil && now-started < QuickFailure.Milliseconds()
 			if why, err := s.noteEngineResult(tx, spaceID, engine, botID, runID, quick, r.Summary); err != nil {
@@ -1772,6 +1784,9 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			}
 			return f.rework("原型没做出来："+summary, "design")
 		case "dev":
+			if devTimeout {
+				return f.requeueDevTimeout(runID, botID, r, summary)
+			}
 			if r.Gate != nil && !r.Gate.Passed {
 				return f.gateBlocked(botID, *r.Gate, r.Summary)
 			}
@@ -2304,7 +2319,7 @@ func (s *Store) sweep() (err error) {
 			return err
 		}
 		// Revalidate each anomaly against the current run before releasing anything.
-		rows, err := tx.Query("SELECT id,task_id,heartbeat,started,spec,cancel FROM runs WHERE state='running'")
+		rows, err := tx.Query("SELECT id,task_id,kind,heartbeat,started,spec,cancel FROM runs WHERE state='running'")
 		if err != nil {
 			return err
 		}
@@ -2315,9 +2330,10 @@ func (s *Store) sweep() (err error) {
 		var ls []lost
 		for rows.Next() {
 			var l lost
+			var kind string
 			var heartbeat, started int64
 			var raw string
-			if err := rows.Scan(&l.id, &l.task, &heartbeat, &started, &raw, &l.canceled); err != nil {
+			if err := rows.Scan(&l.id, &l.task, &kind, &heartbeat, &started, &raw, &l.canceled); err != nil {
 				rows.Close()
 				return err
 			}
@@ -2326,11 +2342,19 @@ func (s *Store) sweep() (err error) {
 			} else {
 				var sp RunSpec
 				decodeJSON(raw, &sp)
-				limit := time.Duration(max(sp.Engine.MaxMinutes, runMinutes("large")))*time.Minute + RunOvertimeGrace
+				mins := sp.Engine.MaxMinutes
+				if mins <= 0 {
+					if kind == "dev" {
+						mins = DefaultDevTimeoutMinutes
+					} else {
+						mins = runMinutes("large")
+					}
+				}
+				limit := time.Duration(mins)*time.Minute + RunOvertimeGrace
 				if started <= 0 || now-started <= limit.Milliseconds() {
 					continue
 				}
-				l.reason = fmt.Sprintf("运行 %s 已超过执行时限和宽限期 %s", l.id, limit)
+				l.reason = fmt.Sprintf("运行 %s 已超过执行时限 %d 分钟和宽限期 %s", l.id, mins, RunOvertimeGrace)
 			}
 			ls = append(ls, l)
 		}

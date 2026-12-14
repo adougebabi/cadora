@@ -26,10 +26,25 @@ func isCodeDesign(spec store.RunSpec) bool {
 	return spec.Kind == "design" && spec.DesignMode == model.DesignModeCode
 }
 
+func (n *Node) runLimit(spec store.RunSpec) time.Duration {
+	if n.runTimeout != nil {
+		return n.runTimeout(spec)
+	}
+	mins := spec.Engine.MaxMinutes
+	if mins <= 0 {
+		if spec.Kind == "dev" {
+			mins = store.DefaultDevTimeoutMinutes
+		} else {
+			mins = 1
+		}
+	}
+	return time.Duration(mins) * time.Minute
+}
+
 // execute runs one dev run: prepare a worktree on the task branch, run the engine, commit and push.
 // Every failure ends in a result report; the control plane decides what happens next.
 func (n *Node) execute(parent context.Context, spec store.RunSpec) {
-	limit := time.Duration(max(spec.Engine.MaxMinutes, 1)) * time.Minute
+	limit := n.runLimit(spec)
 	ctx, cancel := context.WithTimeout(parent, limit)
 	defer cancel()
 	n.mu.Lock()
@@ -53,7 +68,11 @@ func (n *Node) execute(parent context.Context, spec store.RunSpec) {
 		return // shutting down: the control plane requeues the run when it goes silent
 	}
 	if ctx.Err() == context.DeadlineExceeded && result.Outcome == "" {
-		result = store.RunResult{TokenUsage: result.TokenUsage, Windows: result.Windows, Outcome: "failed", Summary: fmt.Sprintf("超过 %d 分钟没做完，已停止", spec.Engine.MaxMinutes)}
+		mins := spec.Engine.MaxMinutes
+		if mins <= 0 && spec.Kind == "dev" {
+			mins = store.DefaultDevTimeoutMinutes
+		}
+		result = store.RunResult{TokenUsage: result.TokenUsage, Windows: result.Windows, Outcome: "failed", TimedOut: true, Summary: fmt.Sprintf("超过 %d 分钟没做完，已停止", mins)}
 	}
 	if rep.canceled() {
 		result = store.RunResult{Outcome: "failed", Summary: "已取消"}
@@ -189,16 +208,40 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 		// The next run starts from the task branch: keep what this
 		// one got done so far there, instead of losing it to the next run's clean working directory.
 		if ctx.Err() == nil {
-			r.Pushed = keepUnfinished(ctx, work, base, spec, conflicts, rep)
+			r.Pushed = keepUnfinished(ctx, work, base, spec, conflicts, rep, "额度用尽")
 		}
 		return r
+	}
+	if ctx.Err() == context.DeadlineExceeded && !rep.canceled() {
+		// T-241: single dev run exceeded its time limit. Save and push any progress on the task branch
+		// with a fresh bounded context before reporting TimedOut so the control plane frees the slot
+		// and requeues the task with its progress intact.
+		mins := spec.Engine.MaxMinutes
+		if mins <= 0 {
+			mins = store.DefaultDevTimeoutMinutes
+		}
+		reason := fmt.Sprintf("单次开发超过 %d 分钟", mins)
+		rep.log(reason + "，停止引擎，保存进度后释放槽位")
+		saveCtx, saveCancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer saveCancel()
+		pushed := keepUnfinished(saveCtx, work, base, spec, conflicts, rep, reason)
+		out := devResult(saveCtx, work, base, spec, res, sessionID, sessionCost)
+		out.Pushed = pushed
+		out.Outcome = "failed"
+		out.TimedOut = true
+		out.Summary = fmt.Sprintf("单次开发超过 %d 分钟，已停止并保留已有进度，释放槽位重新排队", mins)
+		return out
 	}
 	if runErr != nil {
 		if ctx.Err() != nil {
 			return store.RunResult{}
 		}
-		out := failed("%v", runErr)
-		out.SessionID, out.SessionCost = sessionID, sessionCost
+		pushed := keepUnfinished(ctx, work, base, spec, conflicts, rep, "引擎中断")
+		out := devResult(ctx, work, base, spec, res, sessionID, sessionCost)
+		out.Pushed = pushed
+		out.Outcome = "failed"
+		out.Summary = runErr.Error()
+		rep.log("错误：" + runErr.Error())
 		return out
 	}
 	if ctx.Err() != nil {
@@ -316,21 +359,25 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 	return out
 }
 
-// keepUnfinished commits what a run stopped by quota left in the working directory and pushes it to the task
-// branch, so the run that continues the task (in this directory or another one, CLI or API) sees it. Nothing
-// is committed while merge conflicts are unresolved. One push, no force beyond the usual lease, no retry.
-func keepUnfinished(ctx context.Context, work, base string, spec store.RunSpec, conflicts []string, rep *reporter) bool {
+// keepUnfinished commits what an interrupted run (quota, timeout, engine error) left in the working
+// directory and pushes it to the task branch, so the run that continues the task (in this directory or
+// another one, CLI or API) sees it. Nothing is committed while merge conflicts are unresolved. One push,
+// no force beyond the usual lease, no retry.
+func keepUnfinished(ctx context.Context, work, base string, spec store.RunSpec, conflicts []string, rep *reporter, reason string) bool {
+	if reason == "" {
+		reason = "运行中断"
+	}
 	if left := unresolved(work, conflicts); len(left) > 0 {
-		rep.log("额度用尽时还有没解决的合并冲突，未提交的改动没有保存：" + strings.Join(left, "、"))
+		rep.log(reason + "时还有没解决的合并冲突，未提交的改动没有保存：" + strings.Join(left, "、"))
 		return false
 	}
 	if dirty, _ := git(ctx, work, "status", "--porcelain"); strings.TrimSpace(dirty) != "" || merging(ctx, work) {
 		if _, err := git(ctx, work, "add", "-A"); err != nil {
-			rep.log(fmt.Sprintf("额度用尽，保存未提交的改动失败：%v", err))
+			rep.log(fmt.Sprintf("%s，保存未提交的改动失败：%v", reason, err))
 			return false
 		}
-		if _, err := git(ctx, work, "commit", "-q", "-m", spec.TaskID+": 额度用尽前的进度（未完成）"); err != nil {
-			rep.log(fmt.Sprintf("额度用尽，保存未提交的改动失败：%v", err))
+		if _, err := git(ctx, work, "commit", "-q", "-m", spec.TaskID+": "+reason+"前的进度（未完成）"); err != nil {
+			rep.log(fmt.Sprintf("%s，保存未提交的改动失败：%v", reason, err))
 			return false
 		}
 	}
@@ -338,10 +385,10 @@ func keepUnfinished(ctx context.Context, work, base string, spec store.RunSpec, 
 		return false
 	}
 	if _, err := git(ctx, work, "push", "-q", "--force-with-lease", "origin", "HEAD:refs/heads/"+spec.Repo.Branch); err != nil {
-		rep.log(fmt.Sprintf("额度用尽，已提交的进度推送失败（留在工作目录 %s）：%v", filepath.Base(work), err))
+		rep.log(fmt.Sprintf("%s，已提交的进度推送失败（留在工作目录 %s）：%v", reason, filepath.Base(work), err))
 		return false
 	}
-	rep.log("额度用尽，已把目前的进度提交并推到 " + spec.Repo.Branch + "，接着跑的运行从这里继续")
+	rep.log(reason + "，已把目前的进度提交并推到 " + spec.Repo.Branch + "，接着跑的运行从这里继续")
 	return true
 }
 
