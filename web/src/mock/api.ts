@@ -175,14 +175,23 @@ function instanceById(id: number) {
   return item
 }
 
-function resumeTasks(id: string, engine: string) {
+function resumeTasks(id: string, engine: string, manual: boolean) {
   db.inbox = db.inbox.filter(i => i.id !== `quota:${id}:${engine}`)
+  const requeued = new Set<string>()
   for (const r of db.runs.filter(r => r.spaceId === id && r.engine === engine && r.state === 'suspended')) {
+    requeued.add(r.taskId)
     r.state = 'failed'
     const bot = db.bots.find(b => b.id === r.botId)
     if (bot?.status === 'stuck') Object.assign(bot, { status: 'idle', activity: '' })
     Object.assign(db.tasks.find(t => t.id === r.taskId)!, { state: 'ready', queueWait: undefined, parkedReason: '', quotaTarget: undefined })
     db.runs.unshift({ ...r, id: r.id + '-retry', state: 'queued', summary: '排队中', startedAt: 0, endedAt: undefined, minutes: 0 })
+  }
+  for (const message of db.messages) {
+    if (message.kind !== 'text') continue
+    const quota = message.quota
+    if (!quota || quota.released || quota.target.spaceId !== id || quota.target.name !== engine) continue
+    message.text = '额度限制已解除，已恢复派工。'
+    quota.released = { manual, at: Date.now(), requeued: quota.taskIds.filter(taskId => requeued.has(taskId)) }
   }
 }
 
@@ -192,7 +201,7 @@ if (typeof window !== 'undefined') window.setTimeout(() => {
   codex.state = 'ok'
   codex.localPause = false
   mockQuota.markReset('vps-a', codex.name)
-  resumeTasks('vps-a', codex.name)
+  resumeTasks('vps-a', codex.name, false)
   notify()
 }, Math.max(0, seed.codexPause.until - Date.now()))
 
@@ -707,6 +716,9 @@ export const api = {
     const item = db.inbox.find(i => i.id === id)
     if (item?.kind === 'quota') {
       item.waiting = true
+      for (const message of db.messages) {
+        if (message.kind === 'text' && message.quota?.reminderId === id) message.quota.waiting = true
+      }
       item.actions = []
     } else db.inbox = db.inbox.filter((i) => i.id !== id)
   },
@@ -800,7 +812,7 @@ export const api = {
     }
     mockQuota.markReset(id, e.name)
     Object.assign(e, { state: 'ok', probeAt: 0, probeNote: '', until: 0, limitReason: '', utilization: 0, localPause: false })
-    resumeTasks(id, e.name)
+    resumeTasks(id, e.name, true)
   },
   async cleanupSpace(id: string) {
     await wait(500)

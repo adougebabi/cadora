@@ -10,7 +10,7 @@ export function eventBubble(event: EventMessage): TextMessage {
   const { id, conversationId, author, at, detail, handoff, taskId, text } = event
   const summary = handoff ? [taskId, handoff].filter(Boolean).join(' ')
     : text.replace(/^(T-\d+) 开始验收[：:]\s*/, '$1 开发提交 → 自动化验收: ')
-  return { id, conversationId, author, at, detail, kind: 'text', text: summary, taskId: author === 'user' ? taskId : undefined }
+  return { id, conversationId, author, at, detail, quota: event.quota, kind: 'text', text: summary, taskId: author === 'user' ? taskId : undefined }
 }
 
 // Start events from the server contain only text. Keep the first start next to
@@ -47,7 +47,7 @@ export function groupDispatches(messages: Message[]) {
 
 export function isUpdate(m?: Message) {
   if (!m || !/^(group|pm):/.test(m.conversationId) || m.author === 'user') return false
-  if (m.kind === 'event') return !m.handoff
+  if (m.kind === 'event') return !m.handoff && !m.quota
   if (m.kind !== 'text') return false
   if (m.author === 'system' || m.system === true) return true
   // Patrol reports predating the system flag were sent as ordinary bot text.

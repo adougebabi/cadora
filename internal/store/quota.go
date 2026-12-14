@@ -39,19 +39,7 @@ func (r limitRecord) reason() string {
 		}
 		return text
 	}
-	source := "引擎报告额度用尽"
-	switch r.Source {
-	case "auth":
-		source = "引擎鉴权失败，请检查登录状态或密钥"
-	case "text":
-		source = "引擎报错匹配限额关键词"
-	case "custom":
-		source = "引擎报错匹配自定义限额标志"
-	case "429":
-		source = "引擎返回 429 限流"
-	case "rate_limit_event":
-		source = "引擎报告窗口受限"
-	}
+	source := r.shortReason()
 	if r.Account != "" {
 		source += "，账号 " + r.Account
 	} else {
@@ -78,6 +66,48 @@ func (r limitRecord) reason() string {
 		source += "，无有效重置时间，按本地规则等待 1 小时"
 	}
 	return source
+}
+
+func (r limitRecord) shortReason() string {
+	if text := apiSourceText(r.Source); text != "" {
+		return text
+	}
+	source := "引擎报告额度用尽"
+	switch r.Source {
+	case "auth":
+		source = "引擎鉴权失败，请检查登录状态或密钥"
+	case "text":
+		source = "引擎报错匹配限额关键词"
+	case "custom":
+		source = "引擎报错匹配自定义限额标志"
+	case "429":
+		source = "引擎返回 429 限流"
+	case "rate_limit_event":
+		source = "引擎报告窗口受限"
+	}
+	return source
+}
+
+// Keep the evidence on the original wait message even after the account is cleared.
+func (r limitRecord) chatCard(taskID string) map[string]any {
+	card := map[string]any{
+		"target":     model.QuotaTarget{SpaceID: r.SpaceID, Name: r.Engine},
+		"reminderId": "quota:" + r.SpaceID + ":" + r.Engine,
+		"botId":      r.BotID,
+		"taskIds":    []string{taskID},
+		"runId":      r.RunID,
+		"reason":     r.shortReason(),
+		"remaining":  r.Remaining,
+		"limit":      r.Limit,
+		"unit":       r.Unit,
+		"window":     r.Window,
+	}
+	if apiManualSource(r.Source) {
+		card["manualOnly"] = true
+	} else if r.ResetAt <= r.CheckedAt {
+		card["waitMinutes"] = (r.RetryAt - r.CheckedAt) / time.Minute.Milliseconds()
+	}
+	return card
 }
 
 func (r limitRecord) save(tx *sql.Tx) error {
@@ -165,7 +195,11 @@ type resumedRun struct{ task, bot, run string }
 // summary written on the retired run. Sweep checks all accounts. A run waits only for a pause that applies
 // to its own bot (T-303).
 func resumeQuota(tx *sql.Tx, now int64, spaceID, name, summary string) ([]resumedRun, error) {
-	rows, err := tx.Query(`SELECT r.id, r.task_id, r.bot_id, r.kind, r.engine, r.attempt FROM runs r JOIN tasks t ON t.id=r.task_id
+	return resumeQuotaRuns(tx, now, spaceID, name, summary, false)
+}
+
+func resumeQuotaRuns(tx *sql.Tx, now int64, spaceID, name, summary string, manual bool) ([]resumedRun, error) {
+	rows, err := tx.Query(`SELECT r.id, r.task_id, r.bot_id, r.kind, r.engine, r.attempt, r.space_id,t.project_id FROM runs r JOIN tasks t ON t.id=r.task_id
 			WHERE `+quotaWaitingRun+`
             AND (?='' OR (r.space_id=? AND r.engine=?)) AND t.state='parked' AND (t.kind<>'design' OR r.kind='design')
 			AND NOT EXISTS (SELECT 1 FROM runs newer WHERE newer.task_id=r.task_id AND newer.rowid>r.rowid)
@@ -173,18 +207,22 @@ func resumeQuota(tx *sql.Tx, now int64, spaceID, name, summary string) ([]resume
 	if err != nil {
 		return nil, err
 	}
+	type account struct{ project, space, engine string }
 	type sus struct {
-		id, task, bot, kind, engine string
-		attempt                     int
+		account
+		id, task, bot, kind string
+		attempt             int
 	}
 	var ss []sus
+	requeued := map[account][]string{}
 	for rows.Next() {
 		var x sus
-		if err := rows.Scan(&x.id, &x.task, &x.bot, &x.kind, &x.engine, &x.attempt); err != nil {
+		if err := rows.Scan(&x.id, &x.task, &x.bot, &x.kind, &x.engine, &x.attempt, &x.space, &x.project); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		ss = append(ss, x)
+		requeued[x.account] = append(requeued[x.account], x.task)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -208,6 +246,13 @@ func resumeQuota(tx *sql.Tx, now int64, spaceID, name, summary string) ([]resume
 			return nil, err
 		}
 		if _, err := tx.Exec("UPDATE bots SET status='idle', activity='' WHERE id=? AND status='stuck'", x.bot); err != nil {
+			return nil, err
+		}
+		// Only mark the exact suspended run that actually received a successor.
+		if _, err := tx.Exec(`UPDATE messages SET body=json_set(body,'$.quota.released',
+          json_object('at',?,'manual',json(?),'requeued',json(?)))
+          WHERE id IN (SELECT message_id FROM task_waits WHERE task_id=?)
+          AND json_extract(body,'$.quota.runId')=?`, now, encodeJSON(manual), encodeJSON(requeued[x.account]), x.task, x.id); err != nil {
 			return nil, err
 		}
 		resumed = append(resumed, resumedRun{task: x.task, bot: x.bot, run: id})
@@ -254,7 +299,7 @@ func (s *Store) ResetQuota(spaceID, name, user string, cancelID int64) error {
 			WHERE space_id=? AND engine=?`, spaceID, name); err != nil {
 			return err
 		}
-		resumed, err := resumeQuota(tx, now, spaceID, name, "已手动解除限制，重新排队")
+		resumed, err := resumeQuotaRuns(tx, now, spaceID, name, "已手动解除限制，重新排队", true)
 		if err != nil || len(resumed) == 0 {
 			return err
 		}
