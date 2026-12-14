@@ -113,8 +113,17 @@ const images = new Map<string, { url: string; image: ChatImage }>()
 const noAssist = { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: '' }
 let provider: ProviderSettings = { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: 'Mock（未配置模型）', assist: noAssist }
 
-function push(m: Message) {
+const pmUnread = new Map([['pm:cc', 2]])
+
+function appendMessage(m: Message) {
   db.messages.push(m)
+  if (m.conversationId.startsWith('pm:') && m.author !== 'user') {
+    pmUnread.set(m.conversationId, (pmUnread.get(m.conversationId) ?? 0) + 1)
+  }
+}
+
+function push(m: Message) {
+  appendMessage(m)
   notify()
 }
 
@@ -136,7 +145,7 @@ const botReply = [
 /** Writes a bot reply a few characters at a time, the way a model streams tokens. */
 async function streamReply(m: TextMessage, full: string) {
   const live: TextMessage = { ...m, text: '', streaming: true }
-  db.messages.push(live)
+  appendMessage(live)
   for (let i = 0; i < full.length; ) {
     i = Math.min(full.length, i + 3 + Math.floor(Math.random() * 6))
     live.text = full.slice(0, i)
@@ -340,7 +349,9 @@ export const api = {
   cancelRun: async (_id: string) => {},
   login: async (_u: string, _p: string) => ({ user: 'Alex', csrf: '' }),
   logout: async () => {},
-  markRead: async (_id: string) => {},
+  markRead: async (id: string) => {
+    if (id.startsWith('pm:')) pmUnread.set(id, 0)
+  },
   subscribe: (fn: (topics: string[]) => void, onLive?: (live: boolean) => void) => {
     onLive?.(true)
     return subscribe(() => fn([]))
@@ -969,10 +980,12 @@ function buildConversations(): Conversation[] {
   const inboxLast = lastOf('inbox')
   list.push({ id: 'inbox', kind: 'inbox', title: '收件箱', preview: inboxLast ? previewOf(inboxLast) : '', at: Math.max(inboxLast?.at ?? 0, ...db.inbox.map((i) => i.at)), unread: 0, pending: db.inbox.filter(i => !i.waiting).length })
   for (const p of db.projects) {
-    const pm = lastOf(`pm:${p.id}`)
+    const pmId = `pm:${p.id}`
+    const pm = lastOf(pmId)
+    const unread = pmUnread.get(pmId) ?? 0
     const g = lastOf(`group:${p.id}`)
     const pending = db.inbox.filter((i) => !i.waiting && i.projectId === p.id).length
-    list.push({ id: `pm:${p.id}`, kind: 'pm', projectId: p.id, title: p.name, preview: previewOf(pm), at: pm?.at ?? 0, unread: p.id === 'cc' ? 2 : 0, pending })
+    list.push({ id: pmId, kind: 'pm', projectId: p.id, title: p.name, preview: previewOf(pm), at: pm?.at ?? 0, unread, pending })
     list.push({ id: `group:${p.id}`, kind: 'group', projectId: p.id, title: p.name, preview: previewOf(g), at: g?.at ?? 0, unread: p.id === 'cc' ? 5 : 0, pending: 0 })
   }
   return list

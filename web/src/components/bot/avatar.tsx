@@ -141,6 +141,19 @@ export function MemberAvatar({ bot, size, label }: { bot: Bot; size: number; lab
   return <BotAvatar role={bot.role} {...bot.avatar} mood={mood} size={size} label={label} />
 }
 
+export function PmEntryAvatar({ bot, size, unread }: { bot?: Bot; size: number; unread: boolean }) {
+  return (
+    <span className="relative inline-flex shrink-0">
+      {bot ? <MemberAvatar bot={bot} size={size} /> : <BotAvatar role="pm" seed={7} shape="squircle" size={size} />}
+      {unread && (
+        <span className="absolute right-0 bottom-0 size-2 rounded-full bg-info ring-2 ring-background">
+          <span className="sr-only">有未读消息</span>
+        </span>
+      )}
+    </span>
+  )
+}
+
 export function InboxAvatar({ size }: { size: number }) {
   return <BotAvatar role="inbox" seed={9} shape="squircle" size={size} />
 }

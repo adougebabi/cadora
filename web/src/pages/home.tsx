@@ -6,7 +6,7 @@ import { NavigationMenu } from '@/components/layout/menu'
 import { ListSkeleton, EmptyState, ErrorState } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { BotAvatar, MemberAvatar } from '@/components/bot/avatar'
+import { PmEntryAvatar } from '@/components/bot/avatar'
 import { useTasks, useAllBots, useConversations, useProjects } from '@/lib/queries'
 import { useIsDesktop } from '@/lib/use-desktop'
 import type { Conversation } from '@/lib/types'
@@ -123,7 +123,7 @@ function Workbench() {
               {open && (
                 <ul className="space-y-1">
                   <Row kind="pm" pid={pid} title="PM" conversation={pm}
-                    avatar={pmBot ? <MemberAvatar bot={pmBot} size={40} /> : <BotAvatar role="pm" seed={7} shape="squircle" size={40} />} />
+                    avatar={<PmEntryAvatar bot={pmBot} size={40} unread={(pm?.unread ?? 0) > 0} />} />
                   <Row kind="group" pid={pid} title={`${name} · 项目组`} conversation={group}
                     avatar={<UsersRound aria-hidden="true" className="size-11 rounded-full bg-muted p-2.5 text-muted-foreground" />} />
                 </ul>
