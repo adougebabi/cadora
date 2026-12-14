@@ -6,7 +6,7 @@ import { NavigationMenu } from '@/components/layout/menu'
 import { ListSkeleton, EmptyState, ErrorState } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { PmEntryAvatar } from '@/components/bot/avatar'
+import { BotAvatar, MemberAvatar, PmUnreadDot } from '@/components/bot/avatar'
 import { useTasks, useAllBots, useConversations, useProjects } from '@/lib/queries'
 import { useIsDesktop } from '@/lib/use-desktop'
 import type { Conversation } from '@/lib/types'
@@ -123,7 +123,7 @@ function Workbench() {
               {open && (
                 <ul className="space-y-1">
                   <Row kind="pm" pid={pid} title="PM" conversation={pm}
-                    avatar={<PmEntryAvatar bot={pmBot} size={40} unread={(pm?.unread ?? 0) > 0} />} />
+                    avatar={pmBot ? <MemberAvatar bot={pmBot} size={40} /> : <BotAvatar role="pm" seed={7} shape="squircle" size={40} />} />
                   <Row kind="group" pid={pid} title={`${name} · 项目组`} conversation={group}
                     avatar={<UsersRound aria-hidden="true" className="size-11 rounded-full bg-muted p-2.5 text-muted-foreground" />} />
                 </ul>
@@ -157,7 +157,10 @@ function Row({ kind, pid, title, conversation, avatar }: {
                 className="shrink-0 text-xs text-muted-foreground tabular-nums">{formatUpdated(at)}</time>
             )}
           </span>
-          <span className="mt-0.5 block truncate text-[13px] text-muted-foreground">{preview || '还没有消息'}</span>
+          <span className="mt-0.5 flex items-center gap-2 text-[13px] text-muted-foreground">
+            <span className="truncate">{preview || '还没有消息'}</span>
+            {kind === 'pm' && (conversation?.unread ?? 0) > 0 && <PmUnreadDot />}
+          </span>
         </span>
   </>
   const className = 'flex min-h-[76px] items-center gap-3 rounded-xl px-1 py-2.5 hover:bg-black/[0.03] dark:hover:bg-white/5'
