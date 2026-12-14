@@ -306,7 +306,7 @@ func (s *Store) diagnoseTx(tx *sql.Tx, projectID string, now int64) (*DispatchDi
 
 	// The project's spaces.
 	rows, err = tx.Query(`SELECT s.id, s.name, s.state, s.slots, s.last_seen, COALESCE(s.detected,'{}'),
-			(SELECT COUNT(*) FROM runs r WHERE r.space_id=s.id AND r.state='running')
+			`+liveRunsOnSpace("s.id")+`
 		FROM spaces s JOIN space_assignments a ON a.space_id=s.id WHERE a.project_id=? ORDER BY s.name, s.id`, projectID)
 	if err != nil {
 		return nil, err
