@@ -521,12 +521,13 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 	})
 	a("POST /api/v1/tasks/{id}/feedback", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		var in struct {
-			Text string `json:"text"`
+			Images []string `json:"images"`
+			Text   string   `json:"text"`
 		}
 		if err := decode(r, &in, 16<<10); err != nil {
 			return nil, err
 		}
-		return s.Store.PrototypeFeedback(r.PathValue("id"), in.Text)
+		return s.Store.PrototypeFeedback(r.PathValue("id"), in.Text, in.Images...)
 	})
 	mux.Handle("GET /api/v1/artifacts/{id}", s.auth(func(w http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		path, ctype, err := s.Store.Artifact(r.PathValue("id"))
@@ -747,7 +748,7 @@ func (s *Server) prototype(w http.ResponseWriter, r *http.Request, _ *store.Sess
 	}
 	var html []byte
 	var err error
-	if p, perr := s.Store.Prototype(id); perr == nil {
+	if p, perr := s.Store.Prototype(id); perr == nil && (p.HTML != "" || p.Branch != "" || p.CommitSHA != "") {
 		if p.HTML == "" {
 			return nil, &store.Error{Status: 404, Code: "NOT_FOUND", Message: "prototype " + id + " has no html"}
 		}

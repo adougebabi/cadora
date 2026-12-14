@@ -56,6 +56,7 @@ type RunSpec struct {
 }
 
 type RunFile struct {
+	InputImage bool   `json:"inputImage,omitempty"` // also attach to the engine’s user turn
 	ArtifactID string `json:"artifactId"`
 	Path       string `json:"path"`
 }
@@ -1151,6 +1152,20 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 					sp.Brief = renderDesignBrief(c.taskID, c.title, c.brief, criteria, c.lastReport, prevHTML != "")
 					if prevHTML != "" {
 						sp.Files = append(sp.Files, RunFile{ArtifactID: prevHTML, Path: "previous.html"})
+					}
+				}
+				if c.prototypeID != "" {
+					images, err := feedbackImages(tx, c.prototypeID)
+					if err != nil {
+						return err
+					}
+					if len(images) > 0 {
+						sp.Brief += "\n## 本次修改意见附图\n请结合这些原图处理上一版的修改意见。\n"
+						for _, im := range images {
+							path := "feedback/" + im.ID + imageTypes[im.Mime]
+							sp.Files = append(sp.Files, RunFile{ArtifactID: im.ID, Path: path, InputImage: true})
+							sp.Brief += "- {{file:" + path + "}}\n"
+						}
 					}
 				}
 			}

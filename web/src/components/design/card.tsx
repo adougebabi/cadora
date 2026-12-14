@@ -1,3 +1,8 @@
+import { AttachNoticeBar, AttachTray, BubbleImages } from '@/components/chat/images'
+import { addImageFiles } from '@/lib/attach'
+import { IMAGE_ACCEPT, MAX_IMAGES, MAX_IMAGE_MB } from '@/lib/images'
+import { EMPTY_PENDING, useAttachments } from '@/store/attachments'
+import type { ChatImage } from '@/lib/types'
 import { useDraft } from '@/store/ui'
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -22,7 +27,7 @@ import { Label } from '@/components/ui/label'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { Pill } from '@/components/common'
 import { api } from '@/lib/backend'
-import { useFeedback, useTaskAction } from '@/lib/queries'
+import { useFeedback, useTask, useTaskAction } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, cardRowClass } from '@/components/chat/card'
 import type { PrototypeScreenshot } from '@/lib/types'
@@ -64,6 +69,7 @@ export interface CodeDesignCardProps {
   note: string
   notes?: string
   feedback?: string
+  feedbackImages?: ChatImage[]
   branch?: string
   commitSha?: string
   commitUrl?: string
@@ -89,6 +95,7 @@ export function CodeDesignCard({
   note,
   notes,
   feedback: earlierFeedback,
+  feedbackImages,
   branch,
   commitSha,
   commitUrl,
@@ -146,7 +153,10 @@ export function CodeDesignCard({
             <p className="max-w-[65ch] text-[15px] leading-[1.6] text-pretty text-foreground [overflow-wrap:anywhere]">{note}</p>
           ))}
         {earlierFeedback && variant === 'task' && (
-          <p className="text-[13px] text-muted-foreground">{t('proto.earlier', { text: earlierFeedback })}</p>
+          <div className="space-y-2">
+            <p className="break-words text-[13px] text-muted-foreground">{t('proto.earlier', { text: earlierFeedback })}</p>
+            {!!feedbackImages?.length && <BubbleImages images={feedbackImages} tone="card" />}
+          </div>
         )}
       </ChatCardText>
 
@@ -408,6 +418,20 @@ export function FeedbackSheet({
   const { t } = useTranslation()
   const feedback = useFeedback()
   const fieldId = useId()
+  const pickerId = useId()
+  const task = useTask(taskId, open)
+  const draft = `feedback:${taskId}:${task.data?.prototypeId ?? ''}`
+  const pending = useAttachments(s => s.byConv[draft] ?? EMPTY_PENDING)
+  const busy = feedback.isPending || pending.some(p => p.status !== 'done')
+  const addFiles = (files: FileList) => {
+    if (feedback.isPending) return
+    if (!task.data) {
+      setSubmitError(task.isError ? '任务信息加载失败，暂时无法添加图片' : '正在加载任务信息，请稍后再添加图片')
+      return
+    }
+    setSubmitError(null)
+    addImageFiles(draft, Array.from(files), 'group:' + task.data.projectId)
+  }
   const hintId = useId()
   const errorId = useId()
   const [text, setText] = useDraft(`feedback:${taskId}`)
@@ -421,13 +445,15 @@ export function FeedbackSheet({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     setTouched(true)
-    if (!trimmed) return
+    if (!trimmed || busy) return
     setSubmitError(null)
     feedback.mutate(
-      { taskId, text: trimmed },
+      { taskId, text: trimmed, images: pending.length ? pending.map(p => p.image!.id) : undefined },
       {
         onSuccess: () => {
           toast.success(t('proto.sent'))
+          useAttachments.getState().clear(draft)
+          useAttachments.getState().setNotice(draft, null)
           setText('')
           setTouched(false)
           setSubmitError(null)
@@ -456,7 +482,15 @@ export function FeedbackSheet({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor={fieldId}>{t('design.feedbackLabel')}</Label>
+            <AttachNoticeBar conversationId={draft} />
+            <AttachTray conversationId={draft} onFocusInput={() => document.getElementById(fieldId)?.focus()} />
             <textarea
+              onPaste={e => {
+                if (e.clipboardData.files.length) {
+                  e.preventDefault()
+                  addFiles(e.clipboardData.files)
+                }
+              }}
               id={fieldId}
               rows={4}
               autoFocus
@@ -474,6 +508,16 @@ export function FeedbackSheet({
                 errorMsg && 'border-destructive',
               )}
             />
+            <input hidden id={pickerId} type="file" multiple accept={IMAGE_ACCEPT} onChange={e => {
+              if (e.target.files) addFiles(e.target.files)
+              e.target.value = ''
+            }} />
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" variant="ghost" size="touch" disabled={!task.data || feedback.isPending} onClick={() => document.getElementById(pickerId)?.click()}>
+                <ImageIcon className="size-4" aria-hidden />添加图片
+              </Button>
+              <span className="text-xs text-muted-foreground">可粘贴，最多 {MAX_IMAGES} 张，每张 {MAX_IMAGE_MB} MB</span>
+            </div>
             {errorMsg && (
               <p id={errorId} role="alert" className="flex items-start gap-1.5 text-[13px] text-destructive">
                 <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
@@ -495,7 +539,7 @@ export function FeedbackSheet({
               type="submit"
               size="touch"
               className="order-1 sm:order-2"
-              disabled={feedback.isPending}
+              disabled={busy}
               aria-busy={feedback.isPending || undefined}
             >
               <span className="inline-grid place-items-center">

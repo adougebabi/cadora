@@ -37,6 +37,9 @@ func (Codex) Args(inv Invocation) []string {
 	if inv.SessionID != "" {
 		args = append(args, "resume", inv.SessionID)
 	}
+	for _, path := range inv.Images {
+		args = append(args, "--image", path)
+	}
 	return append(args, "-")
 }
 

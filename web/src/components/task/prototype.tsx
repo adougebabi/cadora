@@ -122,7 +122,7 @@ function Revision({ info, width, task, current }: { info: PrototypeInfo; width: 
           {{ approved: '已通过', rejected: '已退回', skipped: '已跳过', draft: '草稿' }[info.state]}
         </Pill>
       )}
-      <details open={!live} className="rounded-lg bg-muted/50">
+      <details open={!live || !!info.feedbackImages?.length} className="rounded-lg bg-muted/50">
         <summary className="min-h-11 cursor-pointer rounded-lg px-3 py-3 text-sm font-medium hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50">
           设计说明{shots.length > 0 && `与截图（${shots.length} 张）`}
         </summary>

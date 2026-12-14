@@ -150,7 +150,7 @@ export function useProjectActivity(projectIds: string[]) {
   return projects
 }
 
-export const useTask = (id: string) => useQuery({ queryKey: ['task', id], queryFn: () => api.task(id) })
+export const useTask = (id: string, enabled = true) => useQuery({ queryKey: ['task', id], queryFn: () => api.task(id), enabled })
 export const useRuns = (taskId: string) => useQuery({ queryKey: ['runs', taskId], queryFn: () => api.runs(taskId) })
 export const useTaskUsage = (taskId: string) => useQuery({ queryKey: ['taskUsage', taskId], queryFn: () => api.taskUsage(taskId) })
 export const useVerification = (taskId: string) => useQuery({ queryKey: ['verification', taskId], queryFn: () => api.verification(taskId) })
@@ -258,7 +258,7 @@ export const usePrototypeInfo = (id?: string) => useQuery({ queryKey: ['prototyp
 
 export function useFeedback() {
   const qc = useQueryClient()
-  return useMutation({ mutationFn: (v: { taskId: string; text: string }) => api.feedback(v.taskId, v.text), onSuccess: () => qc.invalidateQueries() })
+  return useMutation({ mutationFn: (v: { taskId: string; text: string; images?: string[] }) => api.feedback(v.taskId, v.text, v.images), onSuccess: () => qc.invalidateQueries() })
 }
 export const useEngines = () => useQuery({ queryKey: ['engines'], queryFn: api.engines })
 export const useProjectChecks = (projectId: string) =>

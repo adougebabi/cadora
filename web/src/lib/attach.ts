@@ -39,11 +39,11 @@ function uploadError(err: unknown): string {
   return '网络中断了。点缩略图上的「重试」再传一次，或者移除它'
 }
 
-async function upload(conversationId: string, key: string, file: File) {
+async function upload(conversationId: string, key: string, file: File, uploadConversation = conversationId) {
   const st = useAttachments.getState()
   st.update(conversationId, key, { status: 'uploading', error: undefined })
   try {
-    const image = await api.uploadImage(conversationId, file)
+    const image = await api.uploadImage(uploadConversation, file)
     useAttachments.getState().update(conversationId, key, { status: 'done', image })
   } catch (err) {
     const error = uploadError(err)
@@ -58,11 +58,17 @@ async function upload(conversationId: string, key: string, file: File) {
 }
 
 /** Adds files from any source. Non-images, over-size files and extras beyond the cap are refused with a reason. */
-export function addImageFiles(conversationId: string, files: File[]) {
+export function addImageFiles(conversationId: string, files: File[], uploadConversation?: string) {
   if (files.length === 0) return
   const st = useAttachments.getState()
   const waiting = st.byConv[conversationId] ?? EMPTY_PENDING
   const { accepted, rejected } = checkImageFiles(files.map(named), waiting.length)
+  if (uploadConversation && rejected.length) {
+    st.setNotice(conversationId, files.length + waiting.length > MAX_IMAGES
+      ? { title: `每条修改意见最多 ${MAX_IMAGES} 张图片` }
+      : { title: '这批文件没有添加', items: rejected })
+    return
+  }
   if (rejected.length) {
     st.setNotice(conversationId, {
       title: rejected.length === 1 && accepted.length === 0 ? '这个文件没有添加' : accepted.length ? `${rejected.length} 个文件没有添加，其余 ${accepted.length} 张已加入` : `${rejected.length} 个文件没有添加`,
@@ -71,9 +77,9 @@ export function addImageFiles(conversationId: string, files: File[]) {
   } else {
     st.setNotice(conversationId, null)
   }
-  const items: PendingImage[] = accepted.map((f) => ({ key: nextAttachKey(), name: fileLabel(f), size: f.size, previewUrl: URL.createObjectURL(f), status: 'uploading', file: f }))
+  const items: PendingImage[] = accepted.map((f) => ({ key: nextAttachKey(), name: fileLabel(f), size: f.size, previewUrl: URL.createObjectURL(f), status: 'uploading', file: f, uploadConversation }))
   if (items.length) st.add(conversationId, items)
-  items.forEach((it) => void upload(conversationId, it.key, it.file!))
+  items.forEach((it) => void upload(conversationId, it.key, it.file!, it.uploadConversation))
 }
 
 /** Total unique images the composer would hold if `images` were restored into it. */
@@ -106,7 +112,7 @@ export function restoreImages(conversationId: string, images: ChatImage[]): { re
 
 export function retryUpload(conversationId: string, key: string) {
   const p = useAttachments.getState().byConv[conversationId]?.find((x) => x.key === key)
-  if (p?.file) void upload(conversationId, key, p.file)
+  if (p?.file) void upload(conversationId, key, p.file, p.uploadConversation)
 }
 
 export function useAddImages(conversationId: string) {

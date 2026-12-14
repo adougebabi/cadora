@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -600,12 +601,41 @@ func TestCodeDesignConfirmFeedbackAndDevHandoff(t *testing.T) {
 	}
 
 	// Verify C2: feedback schedules v2 on the SAME branch with feedback in brief.
-	if _, err := s.PrototypeFeedback(designID, "空状态加一个返回按钮"); err != nil {
+	s.DataDir = t.TempDir()
+	raw, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for range 4 {
+		im, err := s.AddImage("group:codeproj", "反馈.png", raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append([]string{im.ID}, ids...)
+	}
+	if _, err := s.PrototypeFeedback(designID, "测试", append(ids, "extra")...); err == nil || !strings.Contains(err.Error(), "最多 4 张") {
+		t.Fatalf("over limit: %v", err)
+	}
+	if _, err := s.PrototypeFeedback(designID, "测试", ids[0], "missing"); err == nil {
+		t.Fatal("invalid image accepted")
+	}
+	if _, err := s.PrototypeFeedback(designID, "空状态加一个返回按钮", ids...); err != nil {
 		t.Fatal(err)
 	}
 	spec2, err := s.NextRun(sp)
 	if err != nil || spec2 == nil || spec2.TaskID != designID {
 		t.Fatalf("v2 spec = %+v, err=%v", spec2, err)
+	}
+	saved, err := s.Prototype(p1.ID)
+	if err != nil || len(saved.FeedbackImages) != 4 || len(spec2.Files) != 4 {
+		t.Fatalf("saved=%+v, files=%+v err=%v", saved, spec2.Files, err)
+	}
+	for i, id := range ids {
+		f := spec2.Files[i]
+		if saved.FeedbackImages[i].ID != id || !f.InputImage || f.ArtifactID != id || !strings.Contains(spec2.Brief, "{{file:"+f.Path+"}}") {
+			t.Fatalf("image %d: %+v, %+v", i, saved.FeedbackImages[i], f)
+		}
 	}
 	if spec2.DesignMode != model.DesignModeCode || spec2.Repo.Branch != designBranch {
 		t.Fatalf("v2 must stay on same branch %s in code mode: %+v", designBranch, spec2)
@@ -626,7 +656,7 @@ func TestCodeDesignConfirmFeedbackAndDevHandoff(t *testing.T) {
 	}
 	d2, _ := s.Task(designID)
 	p2, err := s.Prototype(d2.PrototypeID)
-	if err != nil || p2.Version != 2 || p2.Branch != designBranch || p2.CommitSHA != "2222222bbbbbbb" {
+	if err != nil || p2.Version != 2 || len(p2.FeedbackImages) != 0 || p2.Branch != designBranch || p2.CommitSHA != "2222222bbbbbbb" {
 		t.Fatalf("p2 = %+v, err=%v", p2, err)
 	}
 
