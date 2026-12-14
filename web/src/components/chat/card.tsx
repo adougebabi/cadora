@@ -8,10 +8,23 @@ import { cn } from '@/lib/utils'
  * Chat cards (ui-spec C-20): one hairline frame (`rounded-2xl` 18px, same as bubbles), a text area with no rounded
  * children, and a 6px inset area whose children are `rounded-lg` (18 − 6 − 1 ≈ 10px, U-05). No hover on the frame.
  */
-export function ChatCard({ children, className, busy, bubble }: { children: ReactNode; className?: string; busy?: boolean; bubble?: boolean }) {
+export function ChatCard({
+  children,
+  className,
+  busy,
+  bubble,
+  ...props
+}: {
+  children: ReactNode
+  className?: string
+  busy?: boolean
+  bubble?: boolean
+  'data-decision-card'?: string
+  'data-draft-highlighted'?: true
+}) {
   const Frame = bubble ? 'div' : 'article'
   return (
-    <Frame data-slot={bubble ? 'message-bubble' : undefined} aria-busy={busy || undefined} className={cn('min-w-0 overflow-hidden rounded-2xl border bg-card', bubble ? 'w-fit max-w-full' : '@container w-full', className)}>
+    <Frame {...props} data-slot={bubble ? 'message-bubble' : undefined} aria-busy={busy || undefined} className={cn('min-w-0 overflow-hidden rounded-2xl border bg-card', bubble ? 'w-fit max-w-full' : '@container w-full', className)}>
       {children}
     </Frame>
   )

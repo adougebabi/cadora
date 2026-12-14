@@ -1,9 +1,9 @@
 import { Button } from '@/components/ui/button'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
-import { useEffect } from 'react'
+import { useCallback, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate, useParams } from '@tanstack/react-router'
+import { Link, useLocation, useNavigate, useParams } from '@tanstack/react-router'
 import { ChevronLeft, Crown, Settings } from 'lucide-react'
 import { EmptyState, ListSkeleton, QueryView } from '@/components/common'
 import { Composer, MessageList } from '@/components/chat'
@@ -25,6 +25,11 @@ export default function PmPage() {
   // Keep PM's status and today's cost fresh while a reply is coming.
   const bots = useBots(pid, awaitingReply(messages.data) ? 3_000 : undefined)
   const navigate = useNavigate()
+  const hash = useLocation({ select: (location) => location.hash })
+  const focusDecisionId = /^D-[A-Za-z0-9_-]+$/.test(hash) ? hash : undefined
+  const clearFocusDecision = useCallback(() => {
+    void navigate({ to: '/p/$pid/pm', params: { pid }, hash: '', replace: true })
+  }, [navigate, pid])
   const markRead = useMarkRead()
   const lastId = [...(messages.data ?? [])].reverse().find((m) => !(m.kind === 'text' && m.localStatus))?.id
   useEffect(() => {
@@ -41,7 +46,7 @@ export default function PmPage() {
       <ChatDropZone conversationId={`pm:${pid}`} className="flex min-h-0 flex-1 flex-col">
         <div className={cn(COLUMN, 'flex-1 max-[769px]:overflow-y-auto')}>
           <QueryView query={messages} loading={<ListSkeleton rows={4} />} empty={<EmptyState title={t('chat.empty')} detail={t('chat.emptyDetail')} />}>
-            {(list) => <MessageList autoScroll directPm={pm} messages={pmCards(list)} tasks={tasks.data} projectId={pid} onTaskClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: { pid, tid } })} />}
+            {(list) => <MessageList autoScroll directPm={pm} messages={pmCards(list)} tasks={tasks.data} projectId={pid} focusDecisionId={focusDecisionId} onFocusDecisionHandled={clearFocusDecision} onTaskClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: { pid, tid } })} />}
           </QueryView>
         </div>
         <div className={cn(COLUMN, 'sticky bottom-0 z-10')}>
