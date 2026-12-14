@@ -271,6 +271,9 @@ func (s *Store) Task(id string) (*model.Task, error) {
 	s.waitReasons(t.ProjectID).apply(&t)
 	s.refreshSuspension(&t)
 	t.AcceptanceResult = s.readAcceptance(s.db, t.ID)
+	if t.Kind == "plan" {
+		t.Plan = latestPlan(s.db, t.ID)
+	}
 	return &t, nil
 }
 
