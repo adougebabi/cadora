@@ -466,6 +466,7 @@ export interface Conversation {
 export type Author = 'user' | 'pm' | 'inbox' | 'system' | `bot:${string}`
 
 interface MessageBase {
+  system?: boolean
   id: string
   conversationId: string
   author: Author

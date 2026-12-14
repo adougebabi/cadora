@@ -24,4 +24,4 @@ export function pullHref(repo: string | undefined, n: string) {
 }
 
 /** Quick test used before splitting a text node, so plain sentences skip the regex work. */
-export const MAY_REFERENCE = /@|T-\d|#\d|PR ?\d|[0-9a-f]{7}/
+export const MAY_REFERENCE = /@|KP-\d|T-\d|#\d|PR ?\d|[0-9a-f]{7}/

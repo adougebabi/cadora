@@ -68,6 +68,7 @@ bots.unshift(
   { ...bots[0], id: 'cad-pm', costToday: 0.03, projectId: 'cadora', name: 'PM Bot' },
   { ...bots[3], id: 'cad-dev', projectId: 'cadora', name: 'Codex Bot', engine: 'Codex', engineKey: 'codex', currentTaskId: 'T-48', activity: '实现任务标签筛选' },
   { ...bots[2], id: 'cad-ops', projectId: 'cadora', name: 'DevOps Bot', currentTaskId: 'T-49', activity: '等你增加运行次数' },
+  { ...bots[1], id: 'cad-design', projectId: 'cadora', name: '阿绘', currentTaskId: 'T-248' },
   { ...bots[4], id: 'cad-qa', projectId: 'cadora', name: 'QA Bot', currentTaskId: 'T-48', activity: '验证任务筛选' },
 )
 
@@ -106,6 +107,9 @@ const knowledgeTask: Task & { areas: string[]; brief: string } = {
 
 export const tasks: Task[] = [
   knowledgeTask,
+  { id: 'T-248', projectId: 'cadora', kind: 'design', title: '群聊消息收藏和收藏夹', state: 'awaiting_approval', botId: 'cad-design',
+    prototypeId: 'P-cad-favorites', criteria: [{ id: 'C1', text: '长按消息时显示收藏入口' }, { id: 'C2', text: '取消收藏后可撤销' }],
+    deps: [], reworkCount: 0, updatedAt: min(2), flags: [] },
   { id: 'T-189', projectId: 'cadora', kind: 'parent', state: 'done', title: 'PC 端 UI 改版',
     criteria: [], deps: [], reworkCount: 0, updatedAt: min(8), flags: [] },
   { id: 'T-183', projectId: 'cadora', kind: 'dev', state: 'done', title: '统一知识页的规则分组',
@@ -432,6 +436,21 @@ export const inbox: InboxItem[] = [
   },
 ]
 
+function reviewMessages(conversationId: string): Message[] {
+  return [
+    { id: conversationId + '-design', conversationId, author: 'bot:cad-design', at: min(1.71), kind: 'prototype', taskId: 'T-248',
+      prototypeId: 'P-cad-favorites', version: 2, state: 'draft', branch: 'cadora/T-248', commitSha: '9f3b2c41d8e6',
+      site: true, screenshots: designShots(2), note: '我把收藏入口放进了长按菜单，取消收藏后 5 秒内可以撤销。' },
+    { id: conversationId + '-report', conversationId, author: 'bot:cad-dev', at: min(1.69), kind: 'investigation', taskId: 'T-48',
+      title: '切换项目后仍保留标签筛选', report: { conclusion: '我发现两个项目共用了同一组筛选条件，切换项目时需要清空旧标签。', evidence_level: 'code',
+        evidence: [{ file: 'web/src/pages/group.tsx', note: '我在项目切换时复现了旧标签残留。' }] } },
+    { id: conversationId + '-commit', conversationId, author: 'bot:cad-dev', at: min(1.6), kind: 'result', phase: 'result', taskId: 'T-48',
+      headline: '我提交了标签筛选的修改。', commit: { count: 2, branch: 'cadora/T-48', sha: 'af04c12', files: [
+        { path: 'web/src/pages/group.tsx', added: 12, deleted: 4 }, { path: 'web/src/router.tsx', added: 6, deleted: 1 },
+      ] } },
+  ]
+}
+
 export const messages: Message[] = [
   { id: 'cad-offline', conversationId: 'pm:cadora', author: 'system', at: min(17), kind: 'event', text: 'T-50 的执行空间已离线' },
   { id: 'cad-p-stuck', conversationId: 'pm:cadora', author: 'pm', at: min(16), kind: 'text', taskId: 'T-50', text: '我没找到能接手 T-50 的在线空间。' },
@@ -441,8 +460,8 @@ export const messages: Message[] = [
     options: [{ id: 'first', detail: '', label: '我去接通或分配空间', recommended: true }, { id: 'second', detail: '', label: '先暂停这项任务' }],
   },
   { id: 'cad-p-recovered', conversationId: 'pm:cadora', author: 'pm', at: min(14), kind: 'text', taskId: 'T-50', text: '我已重新启动 T-50。' },
-  { id: 'cad-p1', conversationId: 'pm:cadora', author: 'system', at: min(8), kind: 'event', text: 'T-50 已合并到 dev' },
-  { id: 'cad-rule', conversationId: 'pm:cadora', author: 'system', at: min(7), kind: 'event', text: '任务规则模板已写入仓库' },
+  { id: 'cad-p1', conversationId: 'pm:cadora', author: 'pm', at: min(8), kind: 'event', text: '我把 T-50 合并到了 dev。' },
+  { id: 'cad-rule', conversationId: 'pm:cadora', author: 'pm', at: min(7), kind: 'event', text: '我把任务规则模板写入了仓库。' },
   { id: 'cad-batch', conversationId: 'group:cadora', author: 'pm', at: min(9), kind: 'dispatch_batch', items: [
     { taskId: 'T-49', title: '任务详情加跳过设计', to: 'cad-ops', reassignedTo: 'cad-dev', note: '', criteria: 3 },
     { taskId: 'T-50', title: '写入任务规则模板', to: 'cad-dev', note: '', criteria: 0 },
@@ -458,13 +477,23 @@ export const messages: Message[] = [
   { id: 'cad-g6', conversationId: 'group:cadora', author: 'bot:cad-qa', at: min(2), kind: 'text', taskId: 'T-49', text: '我验收 T-49 时发现队列测试没通过，@Codex Bot 请检查第 42 行的断言。' },
   { id: 'cad-merge', conversationId: 'group:cadora', author: 'bot:cad-dev', at: min(1.9), kind: 'text', text: '我已经把 T-50 合并到 dev。', detail: 'git: 7c4e1a9' },
   { id: 'cad-assign', conversationId: 'group:cadora', author: 'pm', at: min(1.7), kind: 'dispatch', to: 'cad-dev', taskId: 'T-119', title: '调整知识页的标签顺序', note: '两端的标签顺序要一致。', criteria: 3 },
+  ...reviewMessages('group:cadora'),
   { id: 'cad-review', conversationId: 'group:cadora', author: 'bot:cad-dev', to: 'cad-qa', at: min(1.5), kind: 'text', text: '我改好了 T-48 的标签筛选，请开始验收。', detail: '改了 7 个文件 · +142 −38 行' },
   { id: 'cad-user', conversationId: 'group:cadora', author: 'user', at: min(1.3), kind: 'text', text: '先验收 T-48 吧。' },
   { id: 'cad-wait', conversationId: 'group:cadora', author: 'user', at: min(1.2), kind: 'text', text: 'T-49 等我调整运行次数。' },
   { id: 'cad-check', conversationId: 'group:cadora', author: 'bot:cad-qa', at: min(0.5), kind: 'text', text: '收到，我正在验收 T-48。', detail: '正在检查切换项目后的筛选结果' },
+  { id: 'cad-pass', conversationId: 'group:cadora', author: 'bot:cad-qa', at: min(0.45), kind: 'result', taskId: 'T-48', phase: 'result',
+    outcome: 'pass', headline: '我验收通过了 T-48。', acceptance: { runId: 'R-48',
+      criteria: [{ id: 'C1', text: '切换项目时清空标签筛选', status: 'pass' }],
+      checks: [{ id: 'project-filter', criteria: ['C1'], status: 'pass', summary: '切换后只显示当前项目的任务' }] } },
+  { id: 'cad-update', conversationId: 'group:cadora', author: 'pm', at: min(0.4), kind: 'event', text: '我把 T-48 合并到了 dev。' },
+  { id: 'cad-clean', conversationId: 'group:cadora', author: 'bot:cad-dev', at: min(0.3), kind: 'event', text: '我清理了 T-48 的工作目录和临时分支，释放了 1148680054 字节空间。' },
+  { id: 'cad-kp', conversationId: 'group:cadora', author: 'pm', at: min(0.2), kind: 'text', text: '我把空间清理规则整理成了 KP-12，请你审阅。', detail: '- **清理范围**：只处理已合并任务的工作目录。\n- **日志记录**：我会保留任务号、路径和 `git worktree` 的清理结果。' },
+  { id: 'cad-p-clean', conversationId: 'pm:cadora', author: 'pm', system: true, at: min(6.5), kind: 'text', text: '我清理了 T-50 的构建缓存，释放了 75497472 字节空间。' },
   { id: 'cad-p2', conversationId: 'pm:cadora', author: 'pm', at: min(6), kind: 'text', text: '我查了另外两项任务。\n\n1. T-49 已跑满 11 次，队列测试仍未通过。我会等你调整运行上限。\n2. T-48 正在验收，QA Bot 在检查切换项目后能否清空筛选条件。' },
   { id: 'cad-p3', conversationId: 'pm:cadora', author: 'user', at: min(2), kind: 'text', text: '先验收标签筛选，其他任务按顺序来。' },
-  { id: 'cad-p4', conversationId: 'pm:cadora', author: 'pm', at: min(1), kind: 'text', text: '好，我先跟进 T-48。' },
+  ...reviewMessages('pm:cadora'),
+  { id: 'cad-p4', conversationId: 'pm:cadora', author: 'pm', at: min(1), kind: 'text', text: '我会跟进 T-48，也请你看一下清理规则提案 KP-12。' },
   {
     id: 'cad-progress', conversationId: 'pm:cadora', author: 'pm', at: min(0.5), kind: 'progress', done: false,
     steps: [
