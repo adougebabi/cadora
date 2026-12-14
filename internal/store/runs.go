@@ -532,6 +532,7 @@ type NewTask struct {
 	// engine when this one is out of quota, a bot for the task's size). Otherwise the task keeps Bot.
 	Pool     bool              `json:"pool"`
 	Criteria []model.Criterion `json:"criteria"`
+	Module   string            `json:"module"`
 	Deps     []string          `json:"deps"`
 	Areas    []string          `json:"areas"`
 	// Checks prove the acceptance criteria (each names the criteria it covers). Written by PM or the
@@ -705,8 +706,8 @@ func (s *Store) insertTask(tx *sql.Tx, projectID string, task *preparedTask, des
 			return err
 		}
 	}
-	if in.Parent != "" {
-		if _, err := tx.Exec("UPDATE tasks SET parent_id=? WHERE id=?", in.Parent, id); err != nil {
+	if in.Parent != "" || in.Module != "" {
+		if _, err := tx.Exec("UPDATE tasks SET parent_id=?,module=? WHERE id=?", in.Parent, strings.TrimSpace(in.Module), id); err != nil {
 			return err
 		}
 	}
@@ -979,6 +980,9 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 					}
 				}
 				// Pool task: the bot that can run it here now (see pickPoolBot).
+				if owner := sit.GroupOwner[c.taskID]; c.kind == "dev" && owner != "" && shares[owner].HasQuota {
+					shares = map[string]flow.BotShare{owner: shares[owner]}
+				}
 				b, ok := pickGrantedBot(tx, spaceID, c.projectID, c.kind, c.size, c.botID, shares)
 				if !ok {
 					continue
@@ -1253,6 +1257,9 @@ func situation(tx *sql.Tx, projectID string, st model.ProjectSettings, now int64
 		return nil, err
 	}
 	var err error
+	if err := developmentGroups(tx, projectID, sit); err != nil {
+		return nil, err
+	}
 	sit.DoneTasks, err = taskCompletion(tx, projectID)
 	if err != nil {
 		return nil, err
