@@ -1898,6 +1898,15 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				}
 				_, err = insertMessage(tx, now, "pm:"+t.ProjectID, "pm", "text", map[string]any{"taskId": taskID, "text": fmt.Sprintf("我把 %s「%s」合并完了。", taskID, t.Title), systemNoticeKey: true})
 				return err
+			case outcome == "failed" && r.NoRetry:
+				// PM uses the space's full verdict, including paths beyond the short run summary.
+				if _, err := tx.Exec("UPDATE tasks SET state='parked', parked_reason=?, updated=? WHERE id=?", r.Summary, now, taskID); err != nil {
+					return err
+				}
+				return f.escalate("merge_failed", "我暂停了 "+taskID+" 的合并，请按详情处理合并检查问题后再重试。", r.Summary, taskID+" 的合并问题处理好了吗？", []model.Option{
+					{ID: "retry", Label: "重新检查", Detail: "重新检查任务分支并尝试合并"},
+					{ID: "cancel", Label: "取消任务", Detail: "先不做了，分支保留"},
+				})
 			case r.Conflict:
 				return f.handBackConflict(f.conflictReport(r.ConflictFiles), "合并冲突", r.ConflictFiles, true)
 			case len(r.Checks) > 0 && outcome == "failed":

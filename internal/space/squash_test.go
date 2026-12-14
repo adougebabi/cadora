@@ -184,3 +184,57 @@ func TestSquashSubjectIsOneSentence(t *testing.T) {
 		}
 	}
 }
+
+func TestArtifactMergeGate(t *testing.T) {
+	for _, mode := range []string{"add", "modify", "delete", "unrelated"} {
+		t.Run(mode, func(t *testing.T) {
+			origin, node := behindRepo(t, "")
+			seed := filepath.Join(filepath.Dir(origin), "seed")
+			if err := os.Mkdir(filepath.Join(seed, "artifacts"), 0755); err != nil {
+				t.Fatal(err)
+			}
+			commitFile(t, seed, "artifacts/旧 图.png", "old", "base evidence")
+			gitT(t, seed, "push", "-q", origin, "HEAD:dev")
+			before := gitT(t, seed, "rev-parse", "HEAD")
+			if mode == "add" {
+				commitFile(t, seed, "later", "dev", "advance")
+				gitT(t, seed, "push", "-q", origin, "HEAD:dev")
+				gitT(t, seed, "checkout", "--detach", before)
+			}
+			switch mode {
+			case "add":
+				gitT(t, seed, "rm", "artifacts/旧 图.png")
+				if err := os.MkdirAll(filepath.Join(seed, "artifacts"), 0755); err != nil {
+					t.Fatal(err)
+				}
+				commitFile(t, seed, "artifacts/a.patch", "diff", "patch")
+				commitFile(t, seed, "artifacts/检查 脚本.sh", "test", "script")
+			case "modify":
+				commitFile(t, seed, "artifacts/旧 图.png", "new", "edit")
+			case "delete":
+				gitT(t, seed, "rm", "artifacts/旧 图.png")
+				gitT(t, seed, "commit", "-m", "cleanup")
+			case "unrelated":
+				commitFile(t, seed, "artifacts.txt", "ok", "other")
+			}
+			gitT(t, seed, "push", "-q", origin, "HEAD:refs/heads/task")
+			spec := integrateSpec(origin)
+			spec.Repo.Target = "dev"
+			spec.Repo.Branch = "task"
+			dev := gitT(t, origin, "rev-parse", "dev")
+			got := node.integrate(context.Background(), spec, newReporter(node, "R-1", nil))
+			if mode == "delete" || mode == "unrelated" {
+				if !got.Merged {
+					t.Fatalf("should merge: %+v", got)
+				}
+				return
+			}
+			if got.Outcome != "failed" || !got.NoRetry || got.Merged || gitT(t, origin, "rev-parse", "dev") != dev || !strings.Contains(got.Summary, "任务附件或服务器本地") || strings.Contains(got.Summary, "artifacts/旧 图.png") != (mode == "modify") {
+				t.Fatalf("unexpected verdict: %+v", got)
+			}
+			if mode == "add" && (!strings.Contains(got.Summary, "artifacts/a.patch") || !strings.Contains(got.Summary, "artifacts/检查 脚本.sh")) {
+				t.Fatal(got.Summary)
+			}
+		})
+	}
+}
