@@ -621,6 +621,7 @@ export interface DispatchBatchMessage extends MessageBase {
 }
 
 export interface DispatchItem {
+  estimatedMinutes?: number
   live?: boolean
   reassignedTo?: string
   to: string
