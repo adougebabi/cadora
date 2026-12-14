@@ -10,7 +10,7 @@ const task = (over) => ({ state: 'awaiting_approval', criteria: [], ...over })
 test('C3: default board shows 待办 / 进行中 / 验收中', () => {
   assert.deepEqual(visibleBoardLanes(DEFAULT_BOARD_LANE_VISIBILITY).map(l => l.key), ['todo', 'doing', 'verify'])
   assert.equal(laneOf({ state: 'verifying' }), 'verify')
-  assert.deepEqual(BOARD_LANES.map(l => l.key), ['todo', 'design', 'doing', 'verify', 'merge', 'done'])
+  assert.deepEqual(BOARD_LANES.map(l => l.key), ['todo', 'design', 'doing', 'verify', 'merge', 'done', 'canceled'])
 })
 
 test('运行中 covers both 进行中 and 验收中', () => {

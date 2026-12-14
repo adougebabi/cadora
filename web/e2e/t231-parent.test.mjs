@@ -14,7 +14,7 @@ test('C1–C3、C5 当子任务流转时，应只移动父卡片且不增加运�
   for (const state of ['ready', 'developing', 'verifying', 'awaiting_merge', 'integrating', 'parked', 'canceled', 'done']) {
     const tasks = [parent, done, { ...child, state }]
     const lanes = BOARD_LANES.flatMap(({ key }) => laneTasks(tasks, key).map(t => [key, t.id]))
-    assert.deepEqual(lanes, [[state === 'done' ? 'done' : 'doing', parent.id]])
+    assert.deepEqual(lanes, [[state === 'done' ? 'done' : 'doing', parent.id], ...(state === 'canceled' ? [['canceled', child.id]] : [])])
     assert.equal(projectActivity(tasks).running, runningTaskCount(tasks.slice(1)))
     assert.equal(parent.state, 'triage')
   }
@@ -45,7 +45,7 @@ test('C1、C3–C5 当仅一个子任务匹配标签时，应显示完整父卡�
   assert.equal(html.match(/data-task-id=/g)?.length, 1)
   assert.match(html, /data-subtask-progress="1\/5"/)
   assert.match(html, /同步检查失败/)
-  assert.match(html, /已取消：本期暂缓导出/)
+  assert.doesNotMatch(html, /本期暂缓导出|收藏导出/)
   assert.match(html, /data-subtask-id="T-208".*验收中/s)
   assert.match(html, /data-subtask-id="T-209".*合并中/s)
 })
