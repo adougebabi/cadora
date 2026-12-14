@@ -51,11 +51,6 @@ jobs:
         run: go vet ./...
       - name: Test
         run: go test ./... -count=1 -timeout 10m
-      - name: Cross-compile (what the image ships to spaces)
-        run: |
-          for t in linux/arm64 darwin/amd64 darwin/arm64; do
-            echo "== $t"; GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 go build -o /dev/null ./cmd/cadora
-          done
 
   web:
     name: Web (type-check, build, demo build)
@@ -81,8 +76,9 @@ jobs:
           VITE_DATA: mock
 
   # The Go and Web jobs already compile and test everything the image contains, so the full image build
-  # only runs when the PR touches how the image is put together. It stays a job that always reports,
-  # because branch protection requires it by name.
+  # only runs when the PR touches how the image is put together. Otherwise this job cross-compiles the
+  # binaries the image ships to spaces (it runs beside the Go job, so the gate is not longer for it). It
+  # always reports, because branch protection requires it by name.
   image:
     name: Docker image builds
     if: github.event_name == 'pull_request'
@@ -99,8 +95,19 @@ jobs:
           if printf '%s\n' "$files" | grep -Eq '^(Dockerfile|\.dockerignore|go\.mod|go\.sum|web/package\.json|web/pnpm-lock\.yaml|\.github/workflows/(ci|docker)\.yml)$'; then
             echo "build=true" >> "$GITHUB_OUTPUT"
           else
-            echo "No image build inputs changed; the Go and Web jobs cover the code. Skipping the image build."
+            echo "No image build inputs changed; cross-compiling instead of building the image."
           fi
+      - if: steps.changed.outputs.build != 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Cross-compile (what the image ships to spaces)
+        if: steps.changed.outputs.build != 'true'
+        run: |
+          mkdir -p internal/webui/dist
+          for t in linux/arm64 darwin/amd64 darwin/arm64; do
+            echo "== $t"; GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 go build -o /dev/null ./cmd/cadora
+          done
       - if: steps.changed.outputs.build == 'true'
         uses: docker/setup-buildx-action@v3
       - if: steps.changed.outputs.build == 'true'
