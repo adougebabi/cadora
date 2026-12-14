@@ -50,7 +50,8 @@ type RunSpec struct {
 	Checks []model.Check `json:"checks,omitempty"`
 	// Criteria (verify runs) are the acceptance criteria no check covers, for the AI verify bot to judge with
 	// the engine (read-only, Brief says how). Empty: the verify run only runs checks.
-	Criteria []model.Criterion `json:"criteria,omitempty"`
+	Criteria      []model.Criterion `json:"criteria,omitempty"`
+	VisualContext string            `json:"visualContext,omitempty"`
 	// Files are artifacts the space downloads into the run directory first (e.g. the approved prototype).
 	// The brief refers to them as {{file:<path>}}; the space replaces that with the local path.
 	Files []RunFile `json:"files,omitempty"`
@@ -223,6 +224,8 @@ type RunResult struct {
 	// queue can tell which tasks touch the same files.
 	BranchFiles []string           `json:"branchFiles,omitempty"`
 	Screenshots []model.Screenshot `json:"screenshots,omitempty"`
+
+	ScreenshotIssue string `json:"screenshotIssue,omitempty"`
 
 	// investigate runs: the report, with evidence uploaded as artifacts.
 	Investigation *model.Investigation `json:"investigation,omitempty"`
@@ -1770,6 +1773,9 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			Scan(&kind, &taskID, &botID, &started, &engine, &canceled, &resetID, &pmLog, &transientCount); err != nil {
 			return err
 		}
+		if kind == "verify" {
+			r.filterScreenshots(tx, runID)
+		}
 		t, err := taskTx(tx, taskID)
 		if err != nil {
 			return err
@@ -2095,6 +2101,9 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 					}
 					evidence = append(evidence, map[string]string{"kind": "screenshot", "label": label, "artifactId": sh.ArtifactID, "viewport": fmt.Sprint(sh.Viewport)})
 				}
+			}
+			if r.ScreenshotIssue != "" {
+				evidence = append(evidence, map[string]string{"kind": "screenshotIssue", "label": r.ScreenshotIssue})
 			}
 			evidence = append(evidence, map[string]string{"kind": "checks", "label": "检查结果"})
 			body := map[string]any{"taskId": taskID, "phase": "result", "outcome": outcomeTone, "headline": v.Summary, "evidence": evidence, "acceptanceResult": acc}
@@ -2943,13 +2952,29 @@ func (s *Store) CalibrationCount() int {
 
 // Verification is the latest verify run's outcome for a task, for the task page.
 type Verification struct {
-	RunID       string             `json:"runId"`
-	At          int64              `json:"at"`
-	Checks      []flow.CheckResult `json:"checks"`
-	Screenshots []model.Screenshot `json:"screenshots"`
+	ScreenshotIssue string             `json:"screenshotIssue,omitempty"`
+	RunID           string             `json:"runId"`
+	At              int64              `json:"at"`
+	Checks          []flow.CheckResult `json:"checks"`
+	Screenshots     []model.Screenshot `json:"screenshots"`
 	// AcceptanceResult is the task's latest structured result (T-328), which may be newer than this run
 	// (a verification still running); absent for tasks verified before T-328.
 	AcceptanceResult *model.AcceptanceResult `json:"acceptanceResult,omitempty"`
+}
+
+// Filter both incoming results and historical cards from older spaces.
+func (r *RunResult) filterScreenshots(db queryer, runID string) {
+	r.Screenshots = slices.DeleteFunc(r.Screenshots, func(sh model.Screenshot) bool {
+		var name string
+		err := db.QueryRow("SELECT name FROM artifacts WHERE run_id=? AND id=?", runID, sh.ArtifactID).Scan(&name)
+		if err == nil && (strings.HasPrefix(name, "visual-") || strings.HasPrefix(name, "verdict-")) {
+			return false
+		}
+		if r.ScreenshotIssue == "" {
+			r.ScreenshotIssue = "未截到改动位置"
+		}
+		return true
+	})
 }
 
 // LatestVerification returns the task's most recent finished verify run, or nil.
@@ -2965,7 +2990,8 @@ func (s *Store) LatestVerification(taskID string) (*Verification, error) {
 	}
 	var r RunResult
 	decodeJSON(result, &r)
-	v.Checks, v.Screenshots = r.Checks, r.Screenshots
+	r.filterScreenshots(s.db, v.RunID)
+	v.Checks, v.Screenshots, v.ScreenshotIssue = r.Checks, r.Screenshots, r.ScreenshotIssue
 	if v.Checks == nil {
 		v.Checks = []flow.CheckResult{}
 	}
