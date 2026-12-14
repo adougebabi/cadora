@@ -8,19 +8,19 @@ import type { Space, Task } from '@/lib/types'
 
 type Engine = Space['engines'][number]
 
-export function ResetButton({ spaceId, name, cancelId, localPause }: { spaceId: string; name: string; cancelId?: number; localPause?: boolean }) {
+export function ResetButton({ spaceId, name, localPause }: { spaceId: string; name: string; localPause?: boolean }) {
   const action = useResetQuota()
   const submit = async () => {
     try {
-      await action.mutateAsync({ id: spaceId, engine: name, cancelId })
-      toast.success(cancelId ? name === 'API 引擎' ? '已撤销解除' : '已记录取消，额度状态不变' : localPause ? '已解除本地暂停' : '已解除限制')
+      await action.mutateAsync({ id: spaceId, engine: name })
+      toast.success('已提交解除和重试请求')
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '未能提交记录')
+      toast.error(err instanceof Error ? err.message : '未能解除限制')
     }
   }
   return (
-    <Button type="button" variant={cancelId ? 'outline' : 'default'} size="touch" disabled={action.isPending} onClick={submit}>
-      {action.isPending ? '提交中…' : cancelId ? '取消这次解除' : localPause ? '解除本地暂停' : name === 'API 引擎' ? '临时解除限制' : '解除额度限制'}
+    <Button type="button" size="touch" disabled={action.isPending} onClick={submit}>
+      {action.isPending ? '提交中…' : localPause ? '解除本地暂停' : '解除额度限制'}
     </Button>
   )
 }
@@ -59,7 +59,6 @@ export function EngineLimit({ engine, spaceId, spaceName }: { spaceId: string; s
             {engine.probeNote && `；上次：${engine.probeNote}`}
           </p>
         )}
-        {name === 'API 引擎' && <p className="text-xs text-muted-foreground">最多解除 15 分钟，仅跳过本地拦截。服务商仍可能拒绝请求。</p>}
       </dd>
     </div>
   )
@@ -81,14 +80,9 @@ export function EngineLog({ space }: { space: Space }) {
           </summary>
           <ul className="divide-y text-xs tabular-nums [overflow-wrap:anywhere]">
             {entries.map(({ engine, record: r }) => (
-              <li key={engine.name + r.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <div className="space-y-1">
-                  <p>{engine.name} · {r.user} 于 {new Date(r.at).toLocaleString('zh-CN')} 解除{r.localPause ? '本地暂停' : '额度限制'}</p>
-                  {r.expiresAt && <p>有效期至 {new Date(r.expiresAt).toLocaleString('zh-CN')}</p>}
-                  {r.canceledBy && <p>{r.canceledBy} 于 {new Date(r.canceledAt!).toLocaleString('zh-CN')} 取消这次解除</p>}
-                </div>
-                {engine.resetActive && engine.resets?.[0] === r && !r.canceledBy &&
-                  <ResetButton spaceId={space.id} name={engine.name} cancelId={r.id} />}
+              <li key={engine.name + r.id} className="space-y-1 py-2">
+                <p>{engine.name} · {r.user} 于 {new Date(r.at).toLocaleString('zh-CN')} 解除{r.localPause ? '本地暂停' : '额度限制'}</p>
+                {r.canceledBy && <p>{r.canceledBy} 于 {new Date(r.canceledAt!).toLocaleString('zh-CN')} 撤销了该记录</p>}
               </li>
             ))}
           </ul>

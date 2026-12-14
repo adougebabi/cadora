@@ -1183,7 +1183,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			}
 			spec = &sp
 			now := s.now()
-			if _, err := tx.Exec("UPDATE runs SET state='running', space_id=?, started=?, heartbeat=?, spec=?, engine=?, summary='开工',quota_reset_id=coalesce((SELECT reset_id FROM engine_accounts WHERE space_id=? AND engine=?),0) WHERE id=?", spaceID, now, now, encodeJSON(redactSpec(sp)), firstNonEmpty(engineName, "git"), spaceID, engineName, sp.RunID); err != nil {
+			if _, err := tx.Exec("UPDATE runs SET state='running', space_id=?, started=?, heartbeat=?, spec=?, engine=?, summary='开工' WHERE id=?", spaceID, now, now, encodeJSON(redactSpec(sp)), firstNonEmpty(engineName, "git"), sp.RunID); err != nil {
 				return err
 			}
 			taskState := runTaskStates[c.kind]
@@ -1540,7 +1540,7 @@ func (s *Store) RunEvents(spaceID, runID string, evs []RunEvent) (bool, error) {
 			case "usage":
 				tx.Exec("UPDATE runs SET cost=? WHERE id=?", e.CostUSD, runID)
 				if e.Utilization > 0 {
-					tx.Exec("UPDATE engine_accounts SET utilization=? WHERE reset_id=0 AND space_id=? AND engine=(SELECT engine FROM runs WHERE id=?)", e.Utilization, spaceID, runID)
+					tx.Exec("UPDATE engine_accounts SET utilization=? WHERE space_id=? AND engine=(SELECT engine FROM runs WHERE id=?)", e.Utilization, spaceID, runID)
 				}
 			}
 		}

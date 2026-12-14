@@ -418,7 +418,7 @@ func (s *Store) Spaces() ([]model.Space, error) {
 		if err := s.db.QueryRow("SELECT COUNT(*) FROM runs WHERE space_id=? AND state='running'", sp.ID).Scan(&sp.SlotsUsed); err != nil {
 			return nil, err
 		}
-		er, err := s.db.Query(`SELECT e.engine,e.state,e.limited_until,e.utilization,e.limit_reason,e.limit_reset,e.limit_source,e.limit_source='quick_failure',e.reset_id<>0,
+		er, err := s.db.Query(`SELECT e.engine,e.state,e.limited_until,e.utilization,e.limit_reason,e.limit_reset,e.limit_source,e.limit_source='quick_failure',
 			e.limit_bot,coalesce(b.name,e.limit_bot),e.probe_at,e.probe_note
 			FROM engine_accounts e LEFT JOIN bots b ON b.id=e.limit_bot WHERE e.space_id=? ORDER BY e.rowid`, sp.ID)
 		if err != nil {
@@ -426,7 +426,7 @@ func (s *Store) Spaces() ([]model.Space, error) {
 		}
 		for er.Next() {
 			var e model.EngineState
-			if err := er.Scan(&e.Name, &e.State, &e.Until, &e.Utilization, &e.LimitReason, &e.LimitReset, &e.LimitSource, &e.LocalPause, &e.ResetActive,
+			if err := er.Scan(&e.Name, &e.State, &e.Until, &e.Utilization, &e.LimitReason, &e.LimitReset, &e.LimitSource, &e.LocalPause,
 				&e.LimitBot, &e.LimitBotName, &e.ProbeAt, &e.ProbeNote); err != nil {
 				er.Close()
 				return nil, err
