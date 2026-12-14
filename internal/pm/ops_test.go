@@ -253,3 +253,20 @@ func TestCreateTasksWithPlatform(t *testing.T) {
 		t.Fatalf("create: %v, list: %s", res, got)
 	}
 }
+
+func TestCreateTasksFiltersBatchParent(t *testing.T) {
+	st, _ := opsSetup(t)
+	tl := toolset(st, "demo", "")
+	res := call(t, tl, "create_tasks", map[string]any{"title": "订单改造", "tasks": []map[string]any{
+		{"title": "导入历史记录", "criteria": []string{"当导入时，应保存数据"}},
+		{"title": "展示订单列表", "criteria": []string{"当打开时，应显示订单"}, "deps": []string{"订单改造", "导入历史记录"}},
+	}})
+	created, ok := res["created"].([]any)
+	if !ok || len(created) != 2 {
+		t.Fatal(res)
+	}
+	task, err := st.Task(created[1].(map[string]any)["ID"].(string))
+	if err != nil || task.ParentID == "" || len(task.Deps) != 1 || task.Deps[0] != created[0].(map[string]any)["ID"] {
+		t.Fatalf("%v %v", task, err)
+	}
+}

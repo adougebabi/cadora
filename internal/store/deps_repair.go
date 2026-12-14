@@ -130,6 +130,14 @@ func (s *Store) RepairDanglingDeps(projectID string) ([]DepRepair, error) {
 			if len(reps) == 0 {
 				continue
 			}
+			ancestors, err := taskAncestors(tx, r.parent)
+			if err != nil {
+				return err
+			}
+			if err := ancestors.validate(r.id, out); err != nil {
+				// Leave unsafe repairs untouched without blocking patrol for other tasks.
+				continue
+			}
 			if _, err := tx.Exec("UPDATE tasks SET deps=?, updated=? WHERE id=?", encodeJSON(out), s.now(), r.id); err != nil {
 				return err
 			}
@@ -180,13 +188,22 @@ func (s *Store) SetDeps(taskID string, deps []string) error {
 			if d == "" || slices.Contains(out, d) {
 				continue
 			}
-			if d == taskID || !taskInProject(tx, t.ProjectID, d) {
+			out = append(out, d)
+		}
+		ancestors, err := taskAncestors(tx, t.ParentID)
+		if err != nil {
+			return err
+		}
+		if err := ancestors.validate(taskID, out); err != nil {
+			return err
+		}
+		for _, d := range out {
+			if !taskInProject(tx, t.ProjectID, d) {
 				return fail(400, "INVALID", "%s 不是这个项目里的另一个任务", d)
 			}
 			if dependsOn(tx, d, taskID, map[string]bool{}) {
 				return fail(400, "INVALID", "%s 已经（间接）依赖 %s，会形成循环", d, taskID)
 			}
-			out = append(out, d)
 		}
 		_, err = tx.Exec("UPDATE tasks SET deps=?, updated=? WHERE id=?", encodeJSON(out), s.now(), taskID)
 		return err

@@ -673,7 +673,7 @@ func (s *Store) prepareTask(projectID string, in NewTask) (*preparedTask, error)
 	return &preparedTask{NewTask: in, manualPlatformLabels: manual, readyChecks: readyChecks}, nil
 }
 
-func (s *Store) insertTask(tx *sql.Tx, projectID string, task *preparedTask, designs map[string]string, cards *dispatchBatch) error {
+func (s *Store) insertTask(tx *sql.Tx, projectID string, task *preparedTask, designs map[string]string, cards *dispatchBatch, deps *depIndex) error {
 	in := task.NewTask
 	criteria, checks := in.Criteria, in.Checks
 	var id string
@@ -704,9 +704,6 @@ func (s *Store) insertTask(tx *sql.Tx, projectID string, task *preparedTask, des
 			designPrototype = "" // set when the prototype is approved
 		}
 		designID = in.DesignTask
-		if !slices.Contains(in.Deps, designID) {
-			in.Deps = append(in.Deps, designID)
-		}
 	} else if in.Design {
 		p, err := projectTx(tx, projectID)
 		if err != nil {
@@ -718,10 +715,20 @@ func (s *Store) insertTask(tx *sql.Tx, projectID string, task *preparedTask, des
 		}
 		if designID != "" {
 			designs[group] = designID
-			in.Deps = append(in.Deps, designID)
 		}
 	}
 	if id, err = nextFreeID(tx, "task", "T-", "tasks"); err != nil {
+		return err
+	}
+	// Recognize the allocated ID so a self-reference gets the same error as an edit.
+	deps.ids[id] = true
+	if in.Deps, err = deps.resolveDeps(in.Deps); err != nil {
+		return err
+	}
+	if designID != "" && !slices.Contains(in.Deps, designID) {
+		in.Deps = append(in.Deps, designID)
+	}
+	if err := deps.ancestors.validate(id, in.Deps); err != nil {
 		return err
 	}
 	if _, err := tx.Exec("INSERT INTO tasks("+taskCols+") VALUES(?,?,'dev',?,'ready','',?,?,?,0,?,'','','','[]',?,?,?,'',?)",
