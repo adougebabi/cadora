@@ -639,12 +639,18 @@ func (n *Node) markBaseline(ctx context.Context, spec store.RunSpec, r *Recipe, 
 	}
 	rep.activity("在目标分支上复查失败的检查")
 	work := filepath.Join(n.Dir, "space", "work", spec.RunID+"-base")
+	lock := n.repoLock(bare)
+	lock.Lock()
 	os.RemoveAll(work)
-	if _, err := git(ctx, bare, "worktree", "add", "-q", "-f", "--detach", work, targetSHA); err != nil {
+	_, err := git(ctx, bare, "worktree", "add", "-q", "-f", "--detach", work, targetSHA)
+	lock.Unlock()
+	if err != nil {
 		rep.log("准备基线工作区失败：" + err.Error())
 		return
 	}
 	defer func() {
+		lock.Lock()
+		defer lock.Unlock()
 		git(context.WithoutCancel(ctx), bare, "worktree", "remove", "--force", work)
 	}()
 	env, broken := startEnv(ctx, work, r, rep)

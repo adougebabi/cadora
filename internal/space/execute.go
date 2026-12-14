@@ -579,6 +579,11 @@ func hasRef(ctx context.Context, cache, ref string) bool {
 
 // addWorktree adds a new worktree for the run, <data>/space/work/<run ID>, at base.
 func (n *Node) addWorktree(ctx context.Context, cache string, spec store.RunSpec, base string, needBranch bool, rep *reporter) (string, error) {
+	// A fetch scans linked HEADs. Keep it from seeing a worktree while Git
+	// is still initializing its HEAD, or pruning one during another add.
+	lock := n.repoLock(cache)
+	lock.Lock()
+	defer lock.Unlock()
 	work := filepath.Join(n.Dir, "space", "work", spec.RunID)
 	os.RemoveAll(work)
 	git(ctx, cache, "worktree", "prune")

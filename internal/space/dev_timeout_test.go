@@ -155,7 +155,8 @@ func TestDevTimeoutStopsSavesProgressAndResumes(t *testing.T) {
 		running: map[string]context.CancelFunc{},
 		runTimeout: func(spec store.RunSpec) time.Duration {
 			if spec.Engine.Key == hangKey {
-				return 300 * time.Millisecond
+				// The deadline includes clone, worktree setup and the first commit.
+				return 2 * time.Second
 			}
 			return 15 * time.Second
 		},
