@@ -51,7 +51,7 @@ function startVerification(conversationId: string) {
     message.headline = `我已验收通过 ${message.taskId}。`
     message.acceptanceResult = {
       runId: result.runId, state: 'passed', summary: '4 项检查全部通过', elapsedSec: 42,
-      mergeSha: 'bf7139d8ac614a862b01cdb83429e57214658aca', targetBranch: 'dev',
+      autoMerge: true, mergeSha: 'bf7139d8ac614a862b01cdb83429e57214658aca', targetBranch: 'dev',
       items: (task?.criteria ?? []).map(
         ({ id, text }, i) => ({ no: i + 1, id, description: text, passed: true, status: 'pass', reason: '' })),
     }

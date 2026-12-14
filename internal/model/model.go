@@ -236,6 +236,7 @@ type AcceptanceResult struct {
 	BotID       string `json:"botId,omitempty"`
 	BotName     string `json:"botName,omitempty"`
 	Escalated   bool   `json:"escalated,omitempty"`
+	AutoMerge   bool   `json:"autoMerge,omitempty"`
 	// Passed and merged: the commit the task became on the target branch.
 	MergeSHA     string `json:"mergeSha,omitempty"`
 	TargetBranch string `json:"targetBranch,omitempty"`

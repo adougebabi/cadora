@@ -511,7 +511,7 @@ export const messages: Message[] = [
   { id: 'cad-acc-pass', conversationId: 'group:cadora', author: 'bot:cad-qa', at: min(0.9), kind: 'result', taskId: 'T-193', phase: 'result',
     outcome: 'pass', headline: '我已验收通过 T-193。',
     acceptanceResult: { runId: 'R-193-qa', state: 'passed', summary: '4 项检查全部通过', elapsedSec: 42,
-      mergeSha: '39ef058def3d6bf77ad38948cd3328e7b45b45dc', targetBranch: 'dev', items: knowledgeChecks } },
+      autoMerge: true, mergeSha: '39ef058def3d6bf77ad38948cd3328e7b45b45dc', targetBranch: 'dev', items: knowledgeChecks } },
   { id: 'cad-review', conversationId: 'group:cadora', author: 'bot:cad-dev', to: 'cad-qa', at: min(0.5), kind: 'text', text: '我改好了 T-247 的标签筛选，请开始验收。' },
   { id: 'cad-check', conversationId: 'group:cadora', author: 'bot:cad-qa', at: min(0.3), kind: 'result', taskId: 'T-247', phase: 'progress',
     headline: '正在验收 T-247。', acceptanceResult: { state: 'running', runId: 'R-247', current: 2, total: 4, spaceName: 'oracle-vps', summary: '运行 C1–C4 自动化测试及截图比对' } },

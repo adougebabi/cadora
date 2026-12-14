@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, ChevronRight, CornerDownRight, Hourglass, X } from 'lucide-react'
+import { Check, ChevronRight, CornerDownRight, Hourglass, Minus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { useProjects } from '@/lib/queries'
@@ -59,20 +59,23 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick 
   const repo = useProjects().data?.find(p => p.id === project)?.repo
   const items = result.items ?? []
   const passed = result.state === 'passed'
+  const failures = failedItems(result).length
+  const allPassed = items.every(item => item.passed && item.status !== 'skip')
   const bot = result.botId ? lookup?.(result.botId) : undefined
-  const recipient = bot ? <MentionChip bot={bot} onOpenChange={fresh} /> : result.botName
+  const recipient = bot ? <MentionChip bot={bot} onOpenChange={fresh} /> : result.botName || result.botId
   const returned = !result.escalated && recipient
   const sha = result.mergeSha
   const screenshots = m.evidence?.filter(e => e.kind === 'screenshot' && e.artifactId)
   const checks = (
     <ol aria-label="检查项" className="space-y-1 text-sm leading-5 [overflow-wrap:anywhere]">
       {items.map(item => {
-        const Icon = item.passed ? Check : X
+        const skipped = item.status === 'skip'
+        const Icon = skipped ? Minus : item.passed ? Check : X
         const baseline = item.status === 'baseline_fail'
         return <li key={item.no} className="flex gap-1.5">
-          <Icon aria-hidden className={cn('mt-0.5 size-4 shrink-0', item.passed ? 'text-success' : baseline ? 'text-muted-foreground' : 'text-destructive')} />
+          <Icon aria-hidden className={cn('mt-0.5 size-4 shrink-0', baseline || skipped ? 'text-muted-foreground' : item.passed ? 'text-success' : 'text-destructive')} />
           <div>C{item.no}：{item.description.replace(/^C\d+\s*[:：]\s*/i, '')}
-            {item.passed ? ' — 通过' : baseline ? ' — 基线未通过' : <> — <span className="text-destructive">未通过</span></>}
+            {skipped ? ' — 已跳过' : item.passed ? ' — 通过' : baseline ? ' — 基线未通过' : <> — <span className="text-destructive">未通过</span></>}
             {!item.passed && item.reason && (item.reason.length > 60 ? <ChatCardBody detail={item.reason} /> : <span className="text-muted-foreground">（{item.reason}）</span>)}
           </div>
         </li>
@@ -87,16 +90,17 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick 
           ? 'text-success [&_button[data-task-chip]]:bg-success/10 [&_button[data-task-chip]]:text-success'
           : 'text-destructive [&_button[data-task-chip]]:bg-destructive/10 [&_button[data-task-chip]]:text-destructive')}>
           <TaskChip id={m.taskId} task={task} onClick={onTaskClick} onOpenChange={fresh} />{' '}
-          {passed ? <>自动验收通过 · {items.length} 项检查全部通过</> : <>验收未通过 · {failedItems(result).length} 项未通过{returned && <>，已退回至 {recipient}</>}</>}
+          {passed ? <>自动验收通过{allPassed && <> · {items.length} 项检查全部通过</>}</> : <>验收未通过{failures > 0 && <> · {failures} 项未通过</>}{returned && <>，已退回至 {recipient}</>}</>}
         </div>
         {checks}
         {m.detail && <ChatCardBody detail={m.detail} />}
       </ChatCardText>
       <footer className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t bg-muted/40 px-3 py-2 text-xs sm:px-4">
-        <div className="flex items-start gap-1.5 leading-5 text-muted-foreground">
+        <div className="flex min-w-0 items-start gap-1.5 leading-5 text-muted-foreground">
           <CornerDownRight className="mt-0.5 size-4 shrink-0" />
           <span className="min-w-0 [overflow-wrap:anywhere]">
-            {passed && sha ? <>已按项目设置自动合并至 {result.targetBranch || '目标分支'}（sha: <span title={`已合并至 ${result.targetBranch || '目标分支'} · ${sha}`}><RepoLink href={commitHref(repo, sha)} label={sha}>{sha.slice(0, 7)}</RepoLink></span>）</>
+            {passed && sha ? <>{result.autoMerge ? '已按项目设置自动合并至' : '已合并至'}{' '}{result.targetBranch || '目标分支'}（sha: <span title={`已合并至 ${result.targetBranch || '目标分支'} · ${sha}`}><RepoLink href={commitHref(repo, sha)} label={sha}>{sha.slice(0, 7)}</RepoLink></span>）</>
+              : passed && result.autoMerge ? '我已按项目设置提交自动合并'
               : !passed && returned ? <>已自动退回至 {recipient} 重新修复{!!result.reworkCount && <>（第 {result.reworkCount} 次打回）</>}</>
               : result.escalated ? '已到打回上限，等你决定' : m.headline}
           </span>
