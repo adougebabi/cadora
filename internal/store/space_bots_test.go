@@ -17,6 +17,12 @@ func TestSpacesCarryBotSlots(t *testing.T) {
 		}
 		used, limit, limited := map[string]int{}, map[string]int{}, map[string]bool{}
 		for _, r := range spaces[0].Running {
+			if r.Kind == "integrate" {
+				if r.BotID != "" || spaces[0].SlotsUsed != 1 {
+					t.Fatal(r, spaces[0].SlotsUsed)
+				}
+				continue
+			}
 			if r.BotID == "" {
 				t.Fatalf("run without bot: %+v", r)
 			}
@@ -35,8 +41,7 @@ func TestSpacesCarryBotSlots(t *testing.T) {
 		return used, limit, limited
 	}
 	used, limit, limited := read()
-	// The integrate run counts for the task's owner, like the scheduler.
-	if used["demo-dev-1"] != 2 || limit["demo-dev-1"] != 5 || limited["demo-dev-1"] {
+	if used["demo-dev-1"] != 1 || limit["demo-dev-1"] != 5 || limited["demo-dev-1"] {
 		t.Fatal(used, limit, limited)
 	}
 	if _, ok := limit["demo-verify-1"]; !ok {

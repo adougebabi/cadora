@@ -16,18 +16,18 @@ func TestSlotSharesSnapshot(t *testing.T) {
 	read := func() flow.BotShare {
 		t.Helper()
 		p, err := s.SlotShares("demo")
-		if err != nil || p.Total != 5 || p.Occupied != 2 || p.Free != 3 {
+		if err != nil || p.Total != 5 || p.Occupied != 1 || p.Free != 4 {
 			t.Fatal(p, err)
 		}
 		for _, b := range p.Bots {
-			if b.BotID == "demo-dev-1" && b.Running == 2 && b.LastStart == 123 {
+			if b.BotID == "demo-dev-1" && b.Running == 1 && b.LastStart == 123 {
 				return b
 			}
 		}
 		t.Fatal(p)
 		return flow.BotShare{}
 	}
-	if b := read(); b.Queued != 1 || b.Target != 5 || b.Additional != 3 {
+	if b := read(); b.Queued != 1 || b.Target != 5 || b.Additional != 4 {
 		t.Fatal(b)
 	}
 	s.testExec(t, "UPDATE engine_accounts SET state='limited',limit_reason='window exhausted',limited_until=1800000000000")
@@ -35,7 +35,7 @@ func TestSlotSharesSnapshot(t *testing.T) {
 		t.Fatal(b)
 	}
 	s.testExec(t, "UPDATE engine_accounts SET state='ok'")
-	if b := read(); b.Target != 5 || b.Additional != 3 {
+	if b := read(); b.Target != 5 || b.Additional != 4 {
 		t.Fatal(b)
 	}
 	s.testExec(t, `UPDATE tasks SET deps='["T-1"]' WHERE id='T-3'`)
@@ -112,23 +112,21 @@ func TestDispatchSlotRecovery(t *testing.T) {
 	}
 }
 
-func TestDispatchSharedStageSlots(t *testing.T) {
-	for _, stage := range []struct{ kind, state string }{{"verify", "verifying"}, {"integrate", "integrating"}} {
-		s, sp := slotTeam(t)
-		s.testExec(t, "UPDATE tasks SET state=?,priority='high' WHERE id='T-2'", stage.state)
-		s.testExec(t, "UPDATE runs SET kind=?,bot_id='' WHERE task_id='T-2'", stage.kind)
-		s.testExec(t, "UPDATE runs SET state='running',space_id=? WHERE task_id='T-1'", sp)
-		if run := claimSlot(t, s, sp); run.Kind != "dev" || run.Engine.Key == "claude" {
-			t.Fatal(run)
-		}
-		s.testExec(t, "UPDATE runs SET state='done' WHERE task_id='T-1'")
-		if run := claimSlot(t, s, sp); run.Kind != stage.kind {
-			t.Fatal(run)
-		}
-		p, err := s.SlotShares("demo")
-		if err != nil || p.Occupied != 2 || p.Bots[0].Running != 1 || p.Bots[0].Additional != 0 {
-			t.Fatal(p, err)
-		}
+func TestDispatchSharedVerifySlots(t *testing.T) {
+	s, sp := slotTeam(t)
+	s.testExec(t, "UPDATE tasks SET state=?,priority='high' WHERE id='T-2'", "verifying")
+	s.testExec(t, "UPDATE runs SET kind=?,bot_id='' WHERE task_id='T-2'", "verify")
+	s.testExec(t, "UPDATE runs SET state='running',space_id=? WHERE task_id='T-1'", sp)
+	if run := claimSlot(t, s, sp); run.Kind != "dev" || run.Engine.Key == "claude" {
+		t.Fatal(run)
+	}
+	s.testExec(t, "UPDATE runs SET state='done' WHERE task_id='T-1'")
+	if run := claimSlot(t, s, sp); run.Kind != "verify" {
+		t.Fatal(run)
+	}
+	p, err := s.SlotShares("demo")
+	if err != nil || p.Occupied != 2 || p.Bots[0].Running != 1 || p.Bots[0].Additional != 0 {
+		t.Fatal(p, err)
 	}
 }
 
@@ -140,6 +138,45 @@ func TestDispatchExhaustedPreferredBot(t *testing.T) {
 			if run := claimSlot(t, s, sp); run.Engine.Key == "claude" {
 				t.Fatal(run)
 			}
+		}
+	}
+}
+
+func TestIndependentMergeSlot(t *testing.T) {
+	s, sp := schedSetup(t, "medium", "medium", "medium", "medium")
+	if _, err := s.CreateProject("other", "Other", "file:///tmp/other.git", "main"); err != nil {
+		t.Fatal(err)
+	}
+	s.AssignSpace("other", sp)
+	// The first arrival belongs to a different project and is last on the board.
+	s.testExec(t, "UPDATE tasks SET project_id='other', bot_id='other-dev-1' WHERE id='T-4'")
+	s.testExec(t, "UPDATE tasks SET state='integrating' WHERE id<>'T-3'")
+	s.testExec(t, "UPDATE runs SET kind='integrate',bot_id='',created=CASE task_id WHEN 'T-4' THEN 1 ELSE 2 END WHERE task_id<>'T-3'")
+	first := claimSlot(t, s, sp)
+	if first.TaskID != "T-4" {
+		t.Fatal(first)
+	}
+	plan, err := s.SlotShares("demo")
+	if err != nil || plan.Free != 1 || plan.Bots[0].Queued != 1 {
+		t.Fatal(plan, err)
+	}
+	if dev := claimSlot(t, s, sp); dev.TaskID != "T-3" || dev.Kind != "dev" {
+		t.Fatal(dev)
+	}
+	if r, err := s.NextRun(sp); err != nil || r != nil {
+		t.Fatal(r, err)
+	}
+	if err := s.FinishRun(sp, first.RunID, RunResult{Outcome: "failed", NoRetry: true, Summary: "check failed"}); err != nil {
+		t.Fatal(err)
+	}
+	// The ordinary slot stays busy throughout both remaining merges.
+	for _, id := range []string{"T-1", "T-2"} {
+		m := claimSlot(t, s, sp)
+		if m.TaskID != id || m.Kind != "integrate" {
+			t.Fatal(m)
+		}
+		if err := s.FinishRun(sp, m.RunID, RunResult{Outcome: "succeeded", Merged: true}); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

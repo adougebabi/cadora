@@ -60,21 +60,21 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 	}
 
 	type spaceInfo struct {
-		id, name, state, holder string
-		free, slots, busy       int
+		id, name, state, holder    string
+		free, slots, busy, merging int
 	}
 	var spaces []spaceInfo
 	// Count all occupants, but only name a sole holder from this project.
-	rows, err := tx.Query(`SELECT s.id, s.name, s.state, s.slots, COUNT(r.id),
+	rows, err := tx.Query(`SELECT s.id, s.name, s.state, s.slots, COUNT(r.id), `+mergesOnSpace("s.id")+`,
 		CASE WHEN COUNT(r.id)=1 THEN COALESCE(MAX(CASE WHEN t.project_id=? THEN t.id END),'') ELSE '' END
-		FROM spaces s LEFT JOIN (runs r JOIN tasks t ON t.id=r.task_id AND `+liveRun+`) ON r.space_id=s.id
+		FROM spaces s LEFT JOIN (runs r JOIN tasks t ON t.id=r.task_id AND `+regularSlot+`) ON r.space_id=s.id
 		GROUP BY s.id ORDER BY s.name, s.id`, projectID)
 	if err != nil {
 		return snapshot
 	}
 	for rows.Next() {
 		var sp spaceInfo
-		if err := rows.Scan(&sp.id, &sp.name, &sp.state, &sp.slots, &sp.busy, &sp.holder); err != nil {
+		if err := rows.Scan(&sp.id, &sp.name, &sp.state, &sp.slots, &sp.busy, &sp.merging, &sp.holder); err != nil {
 			rows.Close()
 			return snapshot
 		}
@@ -123,6 +123,8 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 		snapshot.ranks[q.task] = len(snapshot.ranks) + 1
 		reason := map[string]string{"high": "高", "medium": "中", "low": "低"}[q.priority] + "优先级 · "
 		switch {
+		case q.kind == "integrate":
+			reason = "按进入合并队列的顺序"
 		case q.manual:
 			reason = "手动调整顺序"
 		case q.parent != "":
@@ -275,6 +277,19 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 			}
 			continue
 		}
+		if q.kind == "integrate" {
+			out[q.task] = fmt.Sprintf("在线可用空间的合并槽位已满（每台 %d 个），等合并结束", MergeSlotsPerSpace)
+			for _, sp := range withEngine {
+				if sp.merging < MergeSlotsPerSpace {
+					sp.merging++
+					sit.Integrating = true
+					sit.IntegratingTask = q.task
+					out[q.task] = "马上开始"
+					break
+				}
+			}
+			continue
+		}
 		var free *spaceInfo
 		for _, sp := range withEngine {
 			if sp.free > 0 {
@@ -308,10 +323,6 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 		}
 		free.free--
 		out[q.task] = "马上开始"
-		if q.kind == "integrate" {
-			sit.Integrating = true
-			sit.IntegratingTask = q.task
-		}
 	}
 
 	// Ready tasks with nothing queued or running would wait forever; Sweep queues a run for them.
@@ -408,7 +419,7 @@ func (s *Store) requeueOrphans(tx *sql.Tx, now int64) error {
 
 // slotRuns lists what is running on a space: one entry per occupied slot.
 func (s *Store) slotRuns(spaceID string) ([]model.SlotRun, error) {
-	rows, err := s.db.Query(`SELECT r.id, r.task_id, t.project_id, t.title, r.kind, r.started, r.heartbeat, COALESCE(b.name,''), COALESCE(NULLIF(r.bot_id,''),t.bot_id,'') FROM runs r
+	rows, err := s.db.Query(`SELECT r.id, r.task_id, t.project_id, t.title, r.kind, r.started, r.heartbeat, COALESCE(b.name,''), CASE WHEN r.kind='integrate' THEN '' ELSE COALESCE(NULLIF(r.bot_id,''),t.bot_id,'') END FROM runs r
 		JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id AND b.enabled AND NOT b.deleted WHERE r.space_id=? AND `+liveRun+` ORDER BY r.started`, spaceID)
 	if err != nil {
 		return nil, err
