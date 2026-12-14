@@ -18,6 +18,7 @@ import { hasValue, runTimeline, taskDependencies } from '@/lib/task-detail'
 import { formatCost } from '@/lib/utils'
 import { CodeDesignCard, isCodeDesign } from '@/components/design/card'
 import { TaskPrototype } from '@/components/task/prototype'
+import { PlanSection } from '@/components/plan/plan-section'
 import { apiReady, engineDisplayName } from '@/lib/types'
 import { useEngines, useBots, useProject, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useTaskAction, useTasks, useVerification } from '@/lib/queries'
 import { parentSummary, queueLabel, queueReason, isBlockedSubtask, blockedReason, subtasksByParent } from '@/lib/queue'
@@ -142,7 +143,8 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
                 <TaskPrototype key={task.prototypeId} task={task} currentId={task.prototypeId} />
               </div>
             )}
-            <DesignSection task={task} pid={pid} />
+            <PlanSection task={task} />
+            {task.kind !== 'plan' && <DesignSection task={task} pid={pid} />}
             <Acceptance criteria={task.criteria ?? []} />
             {subtasks.length > 0 && <SubtaskSection subtasks={subtasks} pid={pid} bots={bots.data} />}
             {pairs.length === 0 && verification.data && verification.data.screenshots.some((s) => s.artifactId) && (

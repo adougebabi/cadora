@@ -55,6 +55,7 @@ export const projects: Project[] = [
 projects.unshift({ ...projects[0], id: 'cadora', name: 'cadora · 研发项目', repo: 'github.com/you/cadora', targetBranch: 'dev' })
 
 export const bots: Bot[] = [
+  { id: 'cad-plan', projectId: 'cadora', role: 'plan', name: '方案师', engine: 'Claude Code', engineKey: 'claude', status: 'idle', lastSeen: min(4), costToday: 0.86, enabled: true, avatar: { seed: 12, shape: 'squircle' }, tiers: { large: { model: 'opus', effort: 'high' } } },
   { id: 'cc-pm', projectId: 'cc', role: 'pm', name: '小澄 PM', engine: 'DeepSeek', model: 'deepseek-chat', status: 'idle', lastSeen: min(2), costToday: 0.82, enabled: true, avatar: { seed: 7, shape: 'squircle' } },
   { id: 'cc-design-1', slotLimit: 1, projectId: 'cc', role: 'design', name: '阿绘', engine: 'Claude Code', engineKey: 'claude', spaceId: 'vps-a', status: 'waiting', currentTaskId: 'T-22', lastSeen: min(18), costToday: 0, enabled: true, avatar: { seed: 31, shape: 'blob' }, activity: '等你看原型' },
   { id: 'cc-dev-1', slotLimit: 2, projectId: 'cc', role: 'dev', name: '码头', engine: 'Codex', engineKey: 'codex', spaceId: 'vps-a', status: 'stuck', currentTaskId: 'T-18', lastSeen: min(40), costToday: 0, enabled: true, avatar: { seed: 12, shape: 'round' }, activity: '额度用尽，14:00 续跑' },
@@ -141,6 +142,33 @@ export const tasks: Task[] = [
     id: 'T-119', projectId: 'cadora', kind: 'dev', branch: 'cadora/T-119', labels: ['体验', '手机'], botId: 'cad-dev', title: '知识页页签与待审提案总览', state: 'ready',
     queuePos: 5, queueRank: 2, queueReason: '中优先级 · 按创建顺序', waiting: '等待开发槽位空出', deps: ['T-193'],
     criteria: [], reworkCount: 0, updatedAt: min(2), flags: [],
+  },
+  {
+    id: 'T-60', projectId: 'cadora', kind: 'plan', title: '方案：消息收藏后端', state: 'awaiting_approval', botId: 'cad-plan',
+    priority: 'medium', size: 'large', queuePos: 6, designReason: '要加表和两个接口，改了不好回头',
+    criteria: [{ id: 'C1', text: '当收藏一条消息时，应能在收藏夹里看到' }], deps: [], reworkCount: 0, updatedAt: min(4), flags: [],
+    plan: {
+      version: 2, runId: 'R-60-2', model: 'opus', effort: 'high', costUSD: 0.86, created: min(4),
+      plan: {
+        summary: '新增 favorites 表和两个接口，分三个任务做；最大的风险是旧消息的收藏迁移。',
+        goal: '消息可以收藏、取消收藏，收藏夹按时间倒序列出', non_goals: ['不做收藏分组', '不做跨项目收藏'],
+        approach: '新表 favorites(user, message_id, created)，(user, message_id) 唯一索引保证幂等。\n接口放在 internal/api/favorites.go，复用现有会话鉴权。',
+        alternatives: [{ title: '在 messages 表加 starred 字段', why_not: '多用户时无法区分是谁收藏的' }],
+        api: [
+          { method: 'POST', path: '/api/v1/favorites', change: 'add', detail: '收藏一条消息，重复收藏返回原记录' },
+          { method: 'GET', path: '/api/v1/favorites', change: 'add', detail: '按时间倒序，支持分页' },
+        ],
+        data: [{ entity: 'favorites', change: '新表', migration: 'schema_v58.sql 建表加索引', rollback: 'DROP TABLE favorites' }],
+        areas: ['internal/store/', 'internal/api/'],
+        risks: [{ risk: '消息被删除后收藏悬空', level: 'medium', mitigation: '外键 ON DELETE CASCADE' }],
+        tasks: [
+          { title: '收藏表和迁移', brief: '建表、索引、store 方法', size: 'small', criteria: ['当迁移跑完时，应有 favorites 表和唯一索引'], checks: [{ criterion: 1, run: 'go test ./internal/store -run TestFavorites' }] },
+          { title: '收藏接口', brief: 'POST 和 GET 两个接口', size: 'medium', deps: ['收藏表和迁移'], criteria: ['当 POST 收藏时，应返回 201', '当重复收藏时，应返回同一条记录'], checks: [{ criterion: 1, url: '/api/v1/favorites', contains: ['id'] }] },
+          { title: '删除消息时清理收藏', brief: '级联删除', size: 'small', deps: ['收藏表和迁移'], criteria: ['当消息被删除时，应同时删除它的收藏'] },
+        ],
+        questions: [{ question: '收藏夹要不要分页', options: [{ label: '要，每页 50 条', recommended: true }, { label: '先不分页' }] }],
+      },
+    },
   },
   {
     id: 'T-49', projectId: 'cadora', kind: 'dev', branch: 'cadora/T-49', labels: ['体验'], title: '任务详情加跳过设计', state: 'parked', botId: 'cad-dev',

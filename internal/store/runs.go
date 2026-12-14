@@ -133,7 +133,7 @@ type Detected struct {
 // (how it runs work, what it reports, new RunSpec fields it must act on): a space with a lower revision is
 // offered this server's binary and updates itself. Server-only changes leave it alone, so deploying the
 // server does not restart every space.
-const SpaceRevision = 7
+const SpaceRevision = 8
 
 // Space program features, reported in Detected.Features.
 const (
@@ -226,6 +226,8 @@ type RunResult struct {
 
 	// investigate runs: the report, with evidence uploaded as artifacts.
 	Investigation *model.Investigation `json:"investigation,omitempty"`
+	// Plan (plan runs) is the technical plan the plan bot wrote (plan.json).
+	Plan *model.TechPlan `json:"plan,omitempty"`
 
 	// design runs
 	Branch            string `json:"branch,omitempty"`
@@ -833,7 +835,7 @@ func queueRun(tx *sql.Tx, now int64, taskID, kind, botID string, attempt int) er
 // initialRunKind is also the step that takes over when a task is sent back for rework.
 func initialRunKind(taskKind string) string {
 	switch taskKind {
-	case "design", "knowledge", "investigate":
+	case "design", "knowledge", "investigate", "plan":
 		return taskKind
 	default:
 		return "dev"
@@ -847,14 +849,16 @@ var runTaskStates = map[string]string{
 	"resolve":     "integrating", // conflict resolution is part of the merge queue
 	"sync":        "verifying",   // bringing a verified task up to date ends in verifying it again
 	"investigate": "investigating",
+	"plan":        "designing", // writing a technical plan is the plan task's design step
 }
 
 // runnableTaskState uses the run (r) and task (t) aliases in scheduler queries.
-const runnableTaskState = `(t.kind<>'design' OR r.kind='design') AND CASE r.kind
+const runnableTaskState = `(t.kind<>'design' OR r.kind='design') AND (t.kind<>'plan' OR r.kind='plan') AND CASE r.kind
 	WHEN 'dev' THEN t.state IN ('ready','developing')
 	WHEN 'design' THEN t.state IN ('ready','designing')
 	WHEN 'knowledge' THEN t.state IN ('ready','developing')
 	WHEN 'investigate' THEN t.state IN ('ready','investigating')
+	WHEN 'plan' THEN t.state IN ('ready','designing')
 	WHEN 'verify' THEN t.state='verifying'
 	WHEN 'integrate' THEN t.state='integrating'
 	WHEN 'resolve' THEN t.state='integrating'
@@ -948,6 +952,9 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			}
 			var st model.ProjectSettings
 			decodeJSON(c.settings, &st)
+			if c.kind == "plan" && !spaceHasFeature(tx, spaceID, FeaturePlan) {
+				continue // an older space would run it as development
+			}
 			if c.kind == "investigate" {
 				// Only spaces that know investigations; the one he named (by memory) when there is one.
 				if !spaceHasFeature(tx, spaceID, FeatureInvestigate) || !investigateSpaceOK(tx, c.taskID, c.projectID, spaceID, st) {
@@ -1201,6 +1208,17 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			}
 			if c.kind == "verify" {
 				aiVerifySpec(&sp, c.title, c.brief, criteria, func(k string) (engine.CustomDef, bool) { return customEngineTx(tx, k) })
+			}
+			if c.kind == "plan" {
+				sp.Engine.ReadOnly = true
+				sp.Engine.MaxMinutes = max(sp.Engine.MaxMinutes, PlanMinutes)
+				var feedback string
+				tx.QueryRow("SELECT last_report FROM tasks WHERE id=?", c.taskID).Scan(&feedback)
+				var prev *model.TechPlan
+				if v := latestPlan(tx, c.taskID); v != nil {
+					prev = &v.Plan
+				}
+				sp.Brief = renderPlanBrief(c.taskID, c.title, c.brief, criteria, c.target, feedback, prev)
 			}
 			if c.kind == "investigate" {
 				sp.Engine.ReadOnly = true
@@ -1909,6 +1927,22 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		switch kind {
 		case "investigate":
 			return f.finishInvestigation(outcome, r, botID, summary, &after)
+		case "plan":
+			if outcome == "succeeded" && r.Plan != nil {
+				// The model and effort it ran with: the bot's large rung (RunTier), or the engine's default.
+				var raw string
+				tx.QueryRow("SELECT tiers FROM bots WHERE id=?", botID).Scan(&raw)
+				var tiers map[string]model.ModelTier
+				decodeJSON(raw, &tiers)
+				return f.recordPlan(runID, botID, r, firstNonEmpty(r.TokenUsage.Model, tiers["large"].Model), tiers["large"].Effort)
+			}
+			if _, err := insertMessage(tx, now, group, "bot:"+botID, "result", map[string]any{"taskId": taskID, "phase": "result", "outcome": "fail", "headline": "方案没写出来", "detail": summary}); err != nil {
+				return err
+			}
+			if r.NoRetry {
+				return f.park(summary, "plan_failed")
+			}
+			return f.rework("方案没写出来："+summary, "plan")
 		case "resolve":
 			return f.finishResolve(outcome, r, botName)
 		case "sync":
@@ -2272,7 +2306,7 @@ func (f *flowTx) rework(report, from string, tally ...string) error {
 				return err
 			}
 		}
-		label := map[string]string{"precheck": "验收前复核没过", "verify": "验收没通过", "merge": "合并前发现问题", "dev": "上次没做完", "design": "原型没做出来", "investigate": "调查没做完"}[from]
+		label := map[string]string{"precheck": "验收前复核没过", "verify": "验收没通过", "merge": "合并前发现问题", "dev": "上次没做完", "design": "原型没做出来", "investigate": "调查没做完", "plan": "方案没写出来"}[from]
 		_, err := insertMessage(f.tx, f.now, "group:"+f.t.ProjectID, "pm", "dispatch", map[string]any{"to": f.t.BotID, "taskId": f.t.ID, "title": f.t.Title,
 			"note": fmt.Sprintf("%s（第 %d 次打回）：%s", label, count, truncate(firstLineOf(report), 120)), "criteria": len(f.t.Criteria), "rework": true})
 		return err
@@ -2665,8 +2699,8 @@ func (s *Store) RunResultOf(runID string) (*RunResult, error) {
 
 // AddBot adds a bot to a project's team. engineKey is the adapter a space runs (claude, codex, script, …).
 func (s *Store) AddBot(projectID, role, name, engineKey string) (*model.Bot, error) {
-	if !contains([]string{"design", "dev", "verify", "pm"}, role) {
-		return nil, fail(400, "INVALID", "role must be design, dev, verify or pm")
+	if !contains([]string{"design", "dev", "verify", "pm", "plan"}, role) {
+		return nil, fail(400, "INVALID", "role must be design, dev, verify, plan or pm")
 	}
 	name = strings.TrimSpace(name)
 	if name == "" || utf8.RuneCountInString(name) > 16 {

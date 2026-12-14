@@ -289,7 +289,7 @@ func (s *Store) signalQueueChange() {
 func (s *Store) repairAssignments(tx *sql.Tx, now int64) error {
 	rows, err := tx.Query(`SELECT r.id,t.id,r.bot_id,r.kind,r.state FROM runs r JOIN tasks t ON t.id=r.task_id
  LEFT JOIN bots b ON b.id=r.bot_id
- WHERE r.cancel=0 AND r.repair=0 AND t.bot_pinned=0 AND r.kind IN ('dev','design','investigate')
+ WHERE r.cancel=0 AND r.repair=0 AND t.bot_pinned=0 AND r.kind IN ('dev','design','investigate','plan')
  AND json_extract(nullif(r.result,''),'$.transientCount') IS NULL
  AND ((r.state='queued' AND (` + runnableTaskState + `))
  OR (r.state='suspended' AND t.state='parked' AND t.merge_repair_at=0 AND r.quota_reset_id=0

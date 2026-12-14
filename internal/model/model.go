@@ -219,6 +219,8 @@ type Task struct {
 	// AcceptanceResult is the structured result of the task's latest verification (T-328); nil before the
 	// first one, and on single-task reads only. Readers fall back to Summary when it is missing.
 	AcceptanceResult *AcceptanceResult `json:"acceptanceResult,omitempty"`
+	// Plan is a plan task's latest technical plan (detail reads only).
+	Plan *PlanVersion `json:"plan,omitempty"`
 }
 
 // AcceptanceResult is one verification of a task, item by item (T-328). It is stored on the task, copied
@@ -635,4 +637,87 @@ type InvestigationProposal struct {
 type InvestigationQuestion struct {
 	Question string   `json:"question"`
 	Options  []Option `json:"options"`
+}
+
+// TechPlan is a technical plan written by the plan bot (plan.json) before backend work that is hard to
+// change later: the decisions, what changes, the risks, and the dev tasks it breaks into. The person
+// approves it, and approving creates the dev tasks, each with its criteria and checks.
+type TechPlan struct {
+	Summary      string            `json:"summary"`
+	Goal         string            `json:"goal,omitempty"`
+	NonGoals     []string          `json:"non_goals,omitempty"`
+	Approach     string            `json:"approach"`
+	Alternatives []PlanAlternative `json:"alternatives,omitempty"`
+	API          []PlanAPIChange   `json:"api,omitempty"`
+	Data         []PlanDataChange  `json:"data,omitempty"`
+	Areas        []string          `json:"areas,omitempty"`
+	Risks        []PlanRisk        `json:"risks,omitempty"`
+	Tasks        []PlanTask        `json:"tasks"`
+	Questions    []PlanQuestion    `json:"questions,omitempty"`
+}
+
+type PlanAlternative struct {
+	Title  string `json:"title"`
+	WhyNot string `json:"why_not"`
+}
+
+type PlanAPIChange struct {
+	Method string `json:"method,omitempty"`
+	Path   string `json:"path"`
+	Change string `json:"change"` // add, change, remove
+	Detail string `json:"detail,omitempty"`
+}
+
+type PlanDataChange struct {
+	Entity    string `json:"entity"`
+	Change    string `json:"change"`
+	Migration string `json:"migration,omitempty"`
+	Rollback  string `json:"rollback,omitempty"`
+}
+
+type PlanRisk struct {
+	Risk       string `json:"risk"`
+	Level      string `json:"level"` // high, medium, low
+	Mitigation string `json:"mitigation,omitempty"`
+}
+
+type PlanTask struct {
+	Title    string      `json:"title"`
+	Brief    string      `json:"brief"`
+	Size     string      `json:"size,omitempty"`
+	Deps     []string    `json:"deps,omitempty"` // titles of earlier tasks in this plan
+	Areas    []string    `json:"areas,omitempty"`
+	Criteria []string    `json:"criteria"`
+	Checks   []PlanCheck `json:"checks,omitempty"`
+}
+
+// PlanCheck proves one criterion (1-based) of its task: a command, or a request on the recipe's service.
+type PlanCheck struct {
+	Criterion int      `json:"criterion"`
+	Run       string   `json:"run,omitempty"`
+	URL       string   `json:"url,omitempty"`
+	Contains  []string `json:"contains,omitempty"`
+}
+
+type PlanQuestion struct {
+	Question string `json:"question"`
+	Options  []struct {
+		Label       string `json:"label"`
+		Detail      string `json:"detail,omitempty"`
+		Recommended bool   `json:"recommended,omitempty"`
+	} `json:"options,omitempty"`
+}
+
+// PlanVersion is one version of a task's plan as stored, with who wrote it and what he said about it.
+type PlanVersion struct {
+	Version  int      `json:"version"`
+	RunID    string   `json:"runId"`
+	Plan     TechPlan `json:"plan"`
+	Model    string   `json:"model,omitempty"`
+	Effort   string   `json:"effort,omitempty"`
+	CostUSD  float64  `json:"costUSD,omitempty"`
+	Feedback string   `json:"feedback,omitempty"` // his request for changes, when he sent it back
+	Created  int64    `json:"created"`
+	// Tasks are the dev tasks approving this version created.
+	Tasks []string `json:"tasks,omitempty"`
 }

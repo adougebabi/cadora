@@ -355,6 +355,13 @@ func (s *Store) TaskActionAs(id, action, by string) (*model.Task, error) {
 }
 
 func (s *Store) TaskActionWithReason(id, action, by, reason string) (*model.Task, error) {
+	if action == "approve" {
+		// Approving a technical plan creates its dev tasks (in transactions of their own).
+		var kind string
+		if s.db.QueryRow("SELECT kind FROM tasks WHERE id=?", id).Scan(&kind) == nil && kind == "plan" {
+			return s.ApprovePlan(id)
+		}
+	}
 	reason = strings.TrimSpace(reason)
 	if action == "cancel" && reason == "" {
 		switch by {

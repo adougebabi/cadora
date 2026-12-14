@@ -109,6 +109,8 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 		return n.syncBranch(ctx, spec, rep)
 	case "investigate":
 		return n.investigate(ctx, spec, rep)
+	case "plan":
+		return n.plan(ctx, spec, rep)
 	}
 	failed := func(format string, args ...any) store.RunResult {
 		msg := fmt.Sprintf(format, args...)
@@ -582,7 +584,7 @@ func (n *Node) addWorktree(ctx context.Context, cache string, spec store.RunSpec
 	work := filepath.Join(n.Dir, "space", "work", spec.RunID)
 	os.RemoveAll(work)
 	git(ctx, cache, "worktree", "prune")
-	if needBranch || (spec.Kind == "design" && !isCodeDesign(spec)) || spec.Kind == "investigate" {
+	if needBranch || (spec.Kind == "design" && !isCodeDesign(spec)) || spec.Kind == "investigate" || spec.Kind == "plan" {
 		// Verify, integrate, prototype design and investigations only read (and push): a detached HEAD never
 		// fights over the branch.
 		if _, err := git(ctx, cache, "worktree", "add", "-q", "-f", "--detach", work, base); err != nil {
