@@ -1,0 +1,36 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. …
+        2. …
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: "`cadora --version` on the server (and on the space, if it is involved), or the image tag."
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Install
+      options: [Docker, Binary / service, Built from source]
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Server or space logs around the problem. Remove secrets first.
+      render: text
