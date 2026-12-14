@@ -113,3 +113,39 @@ func TestCLIEngineIgnoresLegacyAPISettings(t *testing.T) {
 		}
 	}
 }
+
+func TestCodexRollout(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	const script = `#!/bin/sh
+stamp=$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)
+cat >"$CODEX_HOME/sessions/2026/12/14/rollout-date-thread.jsonl" <<END
+{"type":"session_meta","payload":{"id":"$META"}}
+{"timestamp":"2020-01-01T00:00:00Z","type":"turn_context","payload":{"turn_id":"old","model":"old"}}
+{"timestamp":"$stamp","type":"event_msg","payload":{"type":"task_started","turn_id":"current"}}
+{"timestamp":"$stamp","type":"turn_context","payload":{"turn_id":"$TURN","model":"gpt-6.3-astra"}}
+END
+echo '{"type":"thread.started","thread_id":"thread"}'
+echo '{"type":"turn.completed","usage":{"input_tokens":1000000}}'
+`
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ meta, turn, bot, want string }{
+		{"thread", "current", "", "gpt-6.3-astra"},
+		{"thread", "old", "gpt-5", "gpt-5"},
+		{"another", "current", "", "codex-unknown"},
+	} {
+		home := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(home, "sessions/2026/12/14"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		node := &Node{Dir: home}
+		spec := store.RunSpec{RunID: "R-1", Engine: store.EngineSpec{Model: tc.bot}}
+		env := map[string]string{"CODEX_HOME": home, "META": tc.meta, "TURN": tc.turn}
+		got, _, err := node.runEngine(t.Context(), engine.Codex{}, spec, home, "", env, newReporter(node, spec.RunID, nil))
+		if err != nil || got.Usage.Model != tc.want || got.Usage.InputTokens != 1000000 || got.Usage.CostEstimated != (tc.want != "codex-unknown") || (tc.want == "gpt-6.3-astra" && got.Usage.CostUSD != 8) {
+			t.Fatalf("%+v %v", got, err)
+		}
+	}
+}

@@ -65,6 +65,7 @@ type Event struct {
 
 // TokenUsage counts cache reads and writes as subsets of total input.
 type TokenUsage struct {
+	CostEstimated    bool  `json:"costEstimated,omitempty"` // CostUSD includes a local price-table estimate.
 	InputTokens      int64 `json:"inputTokens"`
 	OutputTokens     int64 `json:"outputTokens"`
 	CachedTokens     int64 `json:"cachedTokens,omitempty"`

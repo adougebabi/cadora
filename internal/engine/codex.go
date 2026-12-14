@@ -1,13 +1,16 @@
 package engine
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/pelletier/go-toml/v2"
 )
@@ -54,13 +57,18 @@ func (c Codex) Run(ctx context.Context, inv Invocation, events chan<- Event) (Re
 	cmd.Env = baseEnv(inv.Env)
 	cmd.Stdin = strings.NewReader(inv.Prompt)
 	p := &codexParser{events: events}
-	p.res.Usage.Model = inv.Model
-	var reason string
-	if inv.Model == "" {
-		p.res.Usage.Model, reason = codexConfigModel(inv.Env)
+	home := codexHome(inv.Env)
+	fallback, reason := inv.Model, ""
+	if fallback == "" {
+		fallback, reason = codexConfigModel(home)
 	}
+	p.res.Usage.Model = fallback
+	started := time.Now().Truncate(time.Millisecond)
 	tail := &tailBuffer{}
 	err := runProcess(ctx, cmd, p.line, tail)
+	if !p.reportedModel {
+		p.res.Usage.Model = firstNonEmpty(codexSessionModel(home, p.res.SessionID, started, time.Now()), fallback)
+	}
 	if p.res.Usage.Model == "" {
 		p.res.Usage.Model = "codex-unknown"
 		send(events, Event{Kind: "log", Text: "Codex 输出未报告模型，bot 未指定模型，" + reason + "，账本记为 codex-unknown"})
@@ -84,7 +92,7 @@ func (c Codex) Run(ctx context.Context, inv Invocation, events chan<- Event) (Re
 	return p.res, nil
 }
 
-func codexConfigModel(env map[string]string) (string, string) {
+func codexHome(env map[string]string) string {
 	lookup := func(key string) string {
 		if v, ok := env[key]; ok {
 			return v
@@ -95,9 +103,16 @@ func codexConfigModel(env map[string]string) (string, string) {
 	if dir == "" {
 		home := lookup("HOME")
 		if home == "" {
-			return "", "缺少 CODEX_HOME 和 HOME"
+			return ""
 		}
 		dir = filepath.Join(home, ".codex")
+	}
+	return dir
+}
+
+func codexConfigModel(dir string) (string, string) {
+	if dir == "" {
+		return "", "缺少 CODEX_HOME 和 HOME"
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "config.toml"))
 	if err != nil {
@@ -121,10 +136,77 @@ func codexConfigModel(env map[string]string) (string, string) {
 	return model, ""
 }
 
+// A resumed thread shares its rollout with earlier runs. Only accept a single
+// turn started by this invocation, never the last model seen on disk.
+func codexSessionModel(home, thread string, start, end time.Time) string {
+	if home == "" || thread == "" || strings.ContainsAny(thread, "/\\*?[]") {
+		return ""
+	}
+	root, err := os.OpenRoot(filepath.Join(home, "sessions"))
+	if err != nil {
+		return ""
+	}
+	defer root.Close()
+	paths, err := fs.Glob(root.FS(), "????/??/??/rollout-*-"+thread+".jsonl")
+	if err != nil || len(paths) != 1 {
+		return ""
+	}
+	f, err := root.Open(paths[0])
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(nil, 16<<20)
+	var turn, model string
+	var matched bool
+	for sc.Scan() {
+		var row struct {
+			Timestamp time.Time
+			Type      string
+			Payload   struct {
+				ID, Type, Model string
+				TurnID          string `json:"turn_id"`
+			}
+		}
+		if json.Unmarshal(sc.Bytes(), &row) != nil {
+			return ""
+		}
+		p := row.Payload
+		if row.Type == "session_meta" {
+			if p.ID != thread {
+				return ""
+			}
+			matched = true
+		}
+		if row.Timestamp.Before(start) || row.Timestamp.After(end) {
+			continue
+		}
+		switch {
+		case row.Type == "event_msg" && p.Type == "task_started":
+			if turn != "" || p.TurnID == "" {
+				return ""
+			}
+			turn = p.TurnID
+		case row.Type == "turn_context":
+			m := strings.TrimSpace(p.Model)
+			if turn == "" || p.TurnID != turn || m == "" || (model != "" && model != m) {
+				return ""
+			}
+			model = m
+		}
+	}
+	if !matched || sc.Err() != nil {
+		return ""
+	}
+	return model
+}
+
 type codexParser struct {
-	events chan<- Event
-	res    Result
-	failed bool
+	events        chan<- Event
+	res           Result
+	failed        bool
+	reportedModel bool
 }
 
 // quotaPhrases are how coding CLIs and model APIs say the account is out of quota or rate limited:
@@ -177,6 +259,7 @@ func (p *codexParser) line(raw string) {
 		return
 	}
 	if model := firstNonEmpty(strings.TrimSpace(l.Usage.Model), strings.TrimSpace(l.Model)); model != "" {
+		p.reportedModel = true
 		p.res.Usage.Model = model
 	}
 	switch l.Type {

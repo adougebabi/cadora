@@ -954,6 +954,7 @@ func (n *Node) runDev(ctx context.Context, eng engine.Engine, spec store.RunSpec
 	previous := res.Usage
 	res, quotaReset, err = n.runEngine(ctx, eng, fresh, work, spec.Brief, nil, rep)
 	res.Usage.CostUSD += previous.CostUSD
+	res.Usage.CostEstimated = res.Usage.CostEstimated || previous.CostEstimated
 	res.Usage.InputTokens += previous.InputTokens
 	res.Usage.OutputTokens += previous.OutputTokens
 	res.Usage.CachedTokens += previous.CachedTokens
@@ -1047,6 +1048,7 @@ func (n *Node) runEngine(ctx context.Context, eng engine.Engine, spec store.RunS
 	if res.Usage.CostUSD == 0 && (res.Usage.InputTokens > 0 || res.Usage.OutputTokens > 0) {
 		if cost, ok := pricing.Calculate(res.Usage.Model, res.Usage.InputTokens, res.Usage.OutputTokens, res.Usage.CachedTokens, res.Usage.CacheWriteTokens); ok {
 			res.Usage.CostUSD = cost
+			res.Usage.CostEstimated = true
 			rep.usage(cost, res.Usage.Utilization)
 		}
 	}
