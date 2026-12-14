@@ -19,6 +19,11 @@ func (s *Store) SlotShares(project string) (flow.SlotPlan, error) {
 		return empty, err
 	}
 	defer tx.Rollback()
+	return s.slotSharesTx(tx, project, nil, nil)
+}
+
+func (s *Store) slotSharesTx(tx *sql.Tx, project string, sit *flow.Situation, fixed map[string]bool) (flow.SlotPlan, error) {
+	var empty flow.SlotPlan
 	p, err := projectTx(tx, project)
 	if err != nil {
 		return empty, err
@@ -47,11 +52,14 @@ func (s *Store) SlotShares(project string) (flow.SlotPlan, error) {
 	var total, busy, offlineFree int
 	var online []string
 	for _, sp := range spaces {
-		if spaceAllowed(tx, project, sp.id, "dev", p.Settings) {
+		dev := spaceAllowed(tx, project, sp.id, "dev", p.Settings)
+		if dev || spaceAllowed(tx, project, sp.id, "verify", p.Settings) {
 			total += sp.slots
 			busy += sp.busy
 			if sp.state == "online" {
-				online = append(online, sp.id)
+				if dev {
+					online = append(online, sp.id)
+				}
 			} else {
 				offlineFree += max(0, sp.slots-sp.busy)
 			}
@@ -61,32 +69,80 @@ func (s *Store) SlotShares(project string) (flow.SlotPlan, error) {
 	if err != nil {
 		return empty, err
 	}
-	done, err := taskCompletion(tx, project)
-	if err != nil {
-		return empty, err
-	}
-	blocked := dependencyGraph(queue, done)
-	// Started work held for quota stays with its original bot (T-158).
-	for i, q := range queue {
-		if q.kind == "dev" && !q.pinned && q.bot != "" && len(blocked[q.task]) == 0 {
-			_, queue[i].pinned = keptForQuota(tx, project, q.task, q.bot, q.kind)
+	if sit == nil {
+		sit, err = situation(tx, project, p.Settings, s.now())
+		if err != nil {
+			return empty, err
 		}
 	}
-	active := map[string]bool{}
-	rows, err = tx.Query("SELECT id FROM tasks WHERE project_id=? AND kind='parent' AND state='triage'", project)
+	var ready []queuedRun
+	// Started work held for quota stays with its original bot (T-158).
+	for _, q := range queue {
+		if q.retryAt > s.now() || (q.kind != "dev" && q.kind != "verify" && q.kind != "integrate") {
+			continue
+		}
+		c := flow.Candidate{RunKind: q.kind, TaskID: q.task, ProjectID: project}
+		decodeJSON(q.deps, &c.Deps)
+		decodeJSON(q.areas, &c.Areas)
+		decodeJSON(q.files, &c.Files)
+		if ok, _ := flow.Eligible(c, *sit); !ok {
+			continue
+		}
+		if q.kind != "dev" {
+			q.bot, q.pinned = q.owner, true
+		}
+		if q.kind == "dev" && !q.pinned && q.bot != "" {
+			if started, _ := taskStarted(tx, q.task); started {
+				// Keep retries on their usable session, but still allow a handoff
+				// when an engine is missing or paused after repeated failures.
+				for _, sp := range online {
+					if engineUsable(tx, sp, q.engine, q.bot) || engineUsable(tx, sp, q.fallback, q.bot) {
+						q.pinned = true
+						break
+					}
+				}
+				if !q.pinned {
+					_, q.pinned = botQuotaHold(tx, project, q.bot, q.kind)
+				}
+			}
+		}
+		if fixed != nil && q.pinned {
+			fixed[q.task] = true
+		}
+		ready = append(ready, q)
+	}
+	// An open parent may still be untouched. Prefer the first ready group
+	// already in progress, falling back to queue order for a fresh batch.
+	rows, err = tx.Query(`SELECT p.id, EXISTS(
+ SELECT 1 FROM tasks child JOIN runs r ON r.task_id=child.id
+ WHERE child.parent_id=p.id AND (r.started>0 OR r.state='running'))
+ FROM tasks p WHERE p.project_id=? AND p.kind='parent' AND p.state='triage'`, project)
 	if err != nil {
 		return empty, err
 	}
+	started := map[string]bool{}
 	for rows.Next() {
 		var id string
-		if err := rows.Scan(&id); err != nil {
+		var hasRun bool
+		if err := rows.Scan(&id, &hasRun); err != nil {
 			rows.Close()
 			return empty, err
 		}
-		active[id] = true
+		started[id] = hasRun
 	}
 	if err := rows.Err(); err != nil {
 		return empty, err
+	}
+	active := ""
+	for _, q := range ready {
+		if progress, open := started[q.parent]; open {
+			if active == "" || progress {
+				active = q.parent
+			}
+			if progress {
+				break
+			}
+		}
 	}
 	type developer struct {
 		flow.SlotDemand
@@ -95,9 +151,12 @@ func (s *Store) SlotShares(project string) (flow.SlotPlan, error) {
 	}
 	rows, err = tx.Query(`SELECT b.id,b.engine_key,b.fallback_engine,b.levels,
  COUNT(CASE WHEN r.state='running' THEN 1 END),COALESCE(MAX(r.started),0)
- FROM bots b LEFT JOIN runs r ON r.bot_id=b.id AND r.kind='dev'
+ FROM bots b LEFT JOIN (
+ SELECT CASE WHEN r.kind='dev' THEN r.bot_id ELSE t.bot_id END owner,r.state,r.started
+ FROM runs r JOIN tasks t ON t.id=r.task_id WHERE t.project_id=? AND r.kind IN ('dev','verify','integrate')
+ ) r ON r.owner=b.id
  WHERE b.project_id=? AND b.role='dev' AND b.enabled AND NOT b.deleted
- GROUP BY b.id ORDER BY b.position,b.id`, project)
+ GROUP BY b.id ORDER BY b.position,b.id`, project, project)
 	if err != nil {
 		return empty, err
 	}
@@ -121,26 +180,23 @@ func (s *Store) SlotShares(project string) (flow.SlotPlan, error) {
 		// Pool tasks are candidates for each compatible bot, not reservations.
 		var checked, ok bool
 		var basis []string
-		for _, q := range queue {
-			if q.kind != "dev" || len(blocked[q.task]) > 0 {
-				continue
-			}
+		for _, q := range ready {
 			if q.pinned && q.bot != b.BotID || !q.pinned && !takesLevel(b.levels, q.size) {
 				continue
 			}
 			b.Queued++
 			if !checked {
 				var why string
-				ok, why, err = slotAccount(tx, online, b.key, b.fallback, b.BotID)
+				ok, b.Utilization, why, err = slotAccount(tx, online, b.key, b.fallback, b.BotID)
 				if err != nil {
 					return empty, err
 				}
 				checked = true
 				basis = append(basis, why)
 			}
-			if ok && !over {
+			if ok && (!over || q.kind != "dev") {
 				b.HasQuota = true
-				if active[q.parent] && b.ActiveParent == "" {
+				if active != "" && q.parent == active && q.bot == b.BotID {
 					b.ActiveParent = q.parent
 				}
 			}
@@ -156,7 +212,7 @@ func (s *Store) SlotShares(project string) (flow.SlotPlan, error) {
 
 // Use the same account labels and state as engineUsable, retaining
 // the evidence behind a limit instead of inferring it from bot status.
-func slotAccount(tx *sql.Tx, spaces []string, key, fallback, botID string) (bool, string, error) {
+func slotAccount(tx *sql.Tx, spaces []string, key, fallback, botID string) (bool, float64, string, error) {
 	var reasons []string
 	for _, sp := range spaces {
 		for _, k := range []string{key, fallback} {
@@ -166,22 +222,33 @@ func slotAccount(tx *sql.Tx, spaces []string, key, fallback, botID string) (bool
 			label := engineLabel(k)
 			var state, reason, source, limitBot string
 			var until int64
+			var used float64
 			var reset bool
-			err := tx.QueryRow(`SELECT state,limit_reason,limit_source,limited_until,limit_reset,limit_bot
- FROM engine_accounts WHERE space_id=? AND engine=?`, sp, label).Scan(&state, &reason, &source, &until, &reset, &limitBot)
+			err := tx.QueryRow(`SELECT state,limit_reason,limit_source,limited_until,limit_reset,limit_bot,utilization
+ FROM engine_accounts WHERE space_id=? AND engine=?`, sp, label).Scan(&state, &reason, &source, &until, &reset, &limitBot, &used)
 			name := sp + " / " + label
 			if errors.Is(err, sql.ErrNoRows) {
 				reasons = append(reasons, name+" 无账户")
 				continue
 			}
 			if err != nil {
-				return false, "", err
+				return false, 0, "", err
 			}
 			if state == "ok" {
-				return true, name + " 账户可用", nil
+				if used >= 1 {
+					reasons = append(reasons, name+" 窗口已用 100%")
+					continue
+				}
+				if k == key && used >= NearlyOutOfQuota && engineUsable(tx, sp, fallback, botID) {
+					continue
+				}
+				if used == 0 {
+					return true, used, name + " 账户可用", nil
+				}
+				return true, used, fmt.Sprintf("%s 账户可用，窗口已用 %.1f%%", name, used*100), nil
 			}
 			if state == "limited" && limitBot != "" && limitBot != botID {
-				return true, name + " 账户只对其他 bot 暂停，本 bot 可用", nil
+				return true, 0, name + " 账户只对其他 bot 暂停，本 bot 可用", nil
 			}
 			why := name + " " + state + " " + source + " " + reason
 			if until > 0 {
@@ -195,7 +262,7 @@ func slotAccount(tx *sql.Tx, spaces []string, key, fallback, botID string) (bool
 		}
 	}
 	if len(spaces) == 0 {
-		return false, "没有在线的开发空间", nil
+		return false, 0, "没有在线的开发空间", nil
 	}
-	return false, strings.Join(reasons, "；"), nil
+	return false, 0, strings.Join(reasons, "；"), nil
 }

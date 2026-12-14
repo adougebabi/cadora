@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Link, Navigate } from '@tanstack/react-router'
-import { Boxes, UsersRound, ChevronDown, ChevronRight, Plus, Search } from 'lucide-react'
+import { Boxes, UsersRound, ChevronDown, ChevronRight, Plus, Search, Server } from 'lucide-react'
 import { NavigationMenu } from '@/components/layout/menu'
 import { ListSkeleton, EmptyState, ErrorState } from '@/components/common'
 import { Button } from '@/components/ui/button'
@@ -92,6 +92,9 @@ function Workbench() {
               <Boxes aria-hidden className="size-6 text-primary" strokeWidth={1.75} />Cadora
             </div>
             <div className="flex items-center gap-2">
+              <Button variant="ghost" size="touch" className="rounded-full" render={<Link to="/spaces" />}>
+                <Server />空间
+              </Button>
               <Button type="button" variant="ghost" size="icon" aria-label="搜索" onClick={() => setSearching(true)} className={roundButton}>
                 <Search />
               </Button>

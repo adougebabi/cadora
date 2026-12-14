@@ -7,13 +7,14 @@ import (
 
 // SlotDemand describes one developer. Queued counts dependency-ready candidates.
 type SlotDemand struct {
-	BotID        string `json:"botId"`
-	Queued       int    `json:"queued"`
-	Running      int    `json:"running"`
-	HasQuota     bool   `json:"hasQuota"`
-	Basis        string `json:"basis"`
-	ActiveParent string `json:"activeParent,omitempty"`
-	LastStart    int64  `json:"lastStart"`
+	BotID        string  `json:"botId"`
+	Queued       int     `json:"queued"`
+	Running      int     `json:"running"`
+	HasQuota     bool    `json:"hasQuota"`
+	Basis        string  `json:"basis"`
+	ActiveParent string  `json:"activeParent,omitempty"`
+	Utilization  float64 `json:"utilization"`
+	LastStart    int64   `json:"lastStart"`
 }
 
 type BotShare struct {
@@ -51,7 +52,7 @@ func PlanAvailableSlots(total, occupied, offlineFree int, demands []SlotDemand) 
 		b.SlotDemand = d
 		switch {
 		case d.Queued == 0:
-			b.Reason = "没有可排队的开发任务"
+			b.Reason = "没有可排队的任务"
 		case !d.HasQuota:
 			b.Reason = "当前没有可用额度或引擎，恢复后重算"
 		case total == 0:
@@ -93,14 +94,20 @@ func PlanAvailableSlots(total, occupied, offlineFree int, demands []SlotDemand) 
 			}
 		}
 	}
-	sort.SliceStable(order, func(i, j int) bool { return order[i].ActiveParent != "" && order[j].ActiveParent == "" })
+	sort.SliceStable(order, func(i, j int) bool {
+		a, b := order[i], order[j]
+		if (a.ActiveParent != "") != (b.ActiveParent != "") {
+			return a.ActiveParent != ""
+		}
+		return a.Utilization < b.Utilization
+	})
 	for _, b := range order[:p.Flexible] {
 		b.Flexible = 1
 		b.Target++
 		if b.ActiveParent != "" {
 			b.Reason += "，优先推进父任务 " + b.ActiveParent + "，机动 1"
 		} else {
-			b.Reason += "，按轮转顺序分得机动 1"
+			b.Reason += "，按剩余额度和轮转顺序分得机动 1"
 		}
 		if free > 0 && b.Running < b.Target {
 			b.Additional++

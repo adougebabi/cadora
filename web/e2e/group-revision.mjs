@@ -15,10 +15,19 @@ try {
       if (path !== 'pm') {
         const bar = page.getByTestId('group-bar')
         await expect(bar).toBeVisible()
-        if (width < 769) await expect(bar.getByTestId('group-view-switcher')).toBeVisible()
-        else {
-          await expect(bar.locator('nav button')).toHaveCount(3)
-          await expect(bar.locator('[aria-pressed=true]')).toContainText(path === 'group' ? '项目群聊' : path === 'knowledge' ? '项目知识' : '任务看板')
+        const switcher = bar.getByTestId('group-view-switcher')
+        const back = bar.getByRole('button', { name: '返回', exact: true })
+        if (width < 769) {
+          await expect(switcher).toBeVisible()
+          await expect(back).toBeVisible()
+          await expect(bar.locator('nav')).toHaveCount(0)
+        } else {
+          await expect(switcher).toHaveCount(0)
+          await expect(back).toHaveCount(0)
+          await expect(bar.locator('h1')).toHaveText(/cadora.*\/ 项目组/)
+          await expect(bar).toContainText(/在线智能体 \d+/)
+          await expect(bar.locator('nav button')).toHaveText([/项目群聊/, /任务看板\s*\(\d+\)/, /项目知识\s*\(\d+\)/])
+          await expect(bar.locator('nav [aria-pressed=true]')).toContainText(path === 'group' ? '项目群聊' : path === 'knowledge' ? '项目知识' : '任务看板')
         }
       }
     }
@@ -61,7 +70,13 @@ try {
         await note.getByRole('button', {name: '展开详情'}).click()
         await expect(note.locator('li strong').first()).toBeVisible()
         await expect(note.locator('code')).toContainText('git worktree')
-        if (width >= 769) await expect(note.locator('[data-slot=message-bubble]')).toHaveCSS('border-top-width', '0px')
+        if (width >= 769) {
+          const bubble = note.locator('[data-slot=message-bubble]')
+          await expect(bubble).toHaveCSS('border-top-width', '0px')
+          await expect(bubble).toHaveClass(/\bbg-muted\b/)
+          await expect(bubble.locator('..')).toHaveCSS('max-width', '85%')
+          await expect(note).not.toContainText('智能体')
+        }
         await shot('details')
         await note.getByRole('link', {name:'查看知识提案 KP-12'}).click()
         await expect(page.locator('#KP-12')).toBeInViewport()
