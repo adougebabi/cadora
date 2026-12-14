@@ -1,6 +1,6 @@
 import { useSystemReducedMotion } from '@/components/bot/use-portrait-motion'
 import { Portrait } from '@/components/bot/avatar'
-import { presets } from '@/components/bot/avatar-presets'
+import { moods, presets, type AvatarMood } from '@/components/bot/avatar-presets'
 import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { ApiEngines } from '@/components/api-engines'
@@ -19,12 +19,15 @@ import { useUi, type Theme } from '@/store/ui'
 import type { AssistInput, CustomEngine, EngineChoice, ProviderInput, ProviderSettings, ProviderTest } from '@/lib/types'
 
 const avatarStates = [
-  ['idle', '空闲', '轻轻呼吸，偶尔眨眼'],
-  ['working', '工作中', '歪头思考，眼睛左右看'],
-  ['stuck', '受阻', '双眼变成叉号，轻轻一抖'],
-  ['done', '完成', '笑弯了眼，开心地跳一下'],
-  ['offline', '休眠', '闭上眼睛，安静休息'],
-] as const
+  ['idle', '空闲', '轻轻呼吸，眨眼时偶尔歪一下头', 0],
+  ['working', '工作中', '利落地歪头，视线扫向两侧', 1],
+  ['thinking', '思考', '先转动视线，再歪头停一会儿', 0],
+  ['waiting', '等待决策', '抬一边眉，偶尔眨眼', 3],
+  ['stuck', '受阻', '×× 眼、小圆嘴，愣一下再摇头', 2],
+  ['quota', '额度受限', '垂下眼，抿住嘴', 4],
+  ['done', '完成', '笑着起跳，落地后轻轻回弹', 3],
+  ['offline', '休眠', '闭眼慢慢呼吸，偶尔闪过几点微光', 4],
+] as const satisfies ReadonlyArray<readonly [AvatarMood, string, string, number]>
 
 function AvatarPreferences() {
   const [selected, select] = useState(1)
@@ -32,44 +35,40 @@ function AvatarPreferences() {
   const system = useSystemReducedMotion()
   const reduced = useUi(s => s.reduceAvatarMotion) || system
   const setReduced = useUi(s => s.setReduceAvatarMotion)
-  const [mood, label, description] = avatarStates[selected]
+  const [mood, , description] = avatarStates[selected]
   return (
     <Section title="头像动效">
-      <div className="rounded-xl border bg-card">
-        <div className="flex items-center justify-center gap-5 px-3 py-5 sm:gap-8 sm:py-6">
+      <div className="@container rounded-xl border bg-card">
+        <div className="flex min-h-40 items-center justify-center gap-4 px-3 py-4 sm:gap-7 sm:px-4">
           <Portrait base={0} look={presets[0]} size={112} mood={mood} replay={replay}/>
-          <div className="w-44 space-y-1">
-            <h3 className="text-lg font-semibold">{label}</h3>
-            <p className="text-[13px] text-muted-foreground">{reduced ? '仅显示当前状态的表情' : description}</p>
+          <div className="w-52 min-w-0">
+            <h3 className="text-lg font-semibold">{moods[mood]}</h3>
+            <p className="mt-1 min-h-10 text-[13px] leading-5 text-muted-foreground">
+              {reduced ? '仅显示当前状态的表情' : description}
+            </p>
+            <div role="group" aria-label="小头像预览" className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              {[16, 20].map(size => (
+                <div key={size} className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+                  <Portrait size={size} base={0} look={presets[0]} mood={mood}/>
+                  <span>{size} px</span>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
-        <div className="grid grid-cols-5 gap-1 px-2 pb-3 sm:px-4" role="group" aria-label="选择头像状态">
-          {avatarStates.map(([state, name], index) => (
-            <button key={state} type="button" aria-pressed={selected === index}
+        <div className="grid grid-cols-4 gap-1 px-2 pb-3 @min-[600px]:grid-cols-8 sm:px-4" role="group" aria-label="选择头像状态">
+          {avatarStates.map(([state, name, , base], index) => (
+            <Button key={state} type="button" variant="ghost" aria-pressed={selected === index}
               onClick={() => { select(index); setReplay(n => n + 1) }}
-              className="flex min-w-0 flex-col items-center gap-2 rounded-xl py-2 text-[13px] text-muted-foreground hover:bg-accent aria-pressed:bg-muted aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-border">
-              <span className="flex size-11 items-center justify-center sm:size-16 [&_svg]:size-full">
-                <Portrait base={index} look={presets[index]} mood={state} size={64}/>
+              className="h-auto min-w-0 flex-col gap-1.5 rounded-xl px-1 py-2 text-xs font-normal text-muted-foreground aria-pressed:bg-muted aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-border">
+              <span className="flex size-11 items-center justify-center @[480px]:size-14 [&_svg]:size-full!">
+                <Portrait base={base} look={presets[base]} mood={state} size={56}/>
               </span>
               {name}
-            </button>
+            </Button>
           ))}
         </div>
-        <div className="mx-3 border-y py-3 sm:mx-4">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <h3 className="text-sm font-medium">小头像</h3>
-            <span className="text-xs text-muted-foreground">{reduced ? '仅显示表情' : '只保留眨眼和表情切换'}</span>
-          </div>
-          {[16, 20].map(size => (
-            <div key={size} className="grid h-8 grid-cols-6 items-center justify-items-center">
-              <span className="justify-self-start text-xs text-muted-foreground tabular-nums">{size} px</span>
-              {avatarStates.map(([state], index) =>
-                <Portrait key={state} size={size} base={index} look={presets[index]} mood={state}/>
-              )}
-            </div>
-          ))}
-        </div>
-        <label className="flex min-h-14 items-center justify-between gap-3 px-3 py-3 sm:px-4">
+        <label className="flex min-h-14 items-center justify-between gap-3 border-t px-3 py-3 sm:px-4">
           <span className="text-[15px]">减少动态效果
             <span className="mt-0.5 block text-xs text-muted-foreground">
               {system ? '已跟随系统设置开启' : '开启后，所有头像保留表情，停止动作'}

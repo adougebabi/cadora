@@ -2,8 +2,17 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { AvatarLook, Bot, BotStatus } from '@/lib/types'
 
-export type AvatarMood = BotStatus | 'thinking' | 'done'
-export const moods = {idle:'空闲',working:'工作中',waiting:'待决策',stuck:'受限',done:'完成',offline:'休眠'}
+export type AvatarMood = BotStatus | 'thinking' | 'done' | 'quota'
+export const moods: Record<AvatarMood, string> = {
+  idle: '空闲',
+  working: '工作中',
+  thinking: '思考',
+  waiting: '等待决策',
+  stuck: '受阻 / 出错',
+  quota: '额度受限',
+  done: '完成',
+  offline: '休眠 / 离线',
+}
 export const hairNames = ['齐肩直发','碎短发','双丸子','微卷发']
 export const items = ['迷你皇冠','头戴耳机','盾牌发夹','贝雷帽','扳手发夹','半框眼镜','护目镜','无配饰']
 export const palette = [

@@ -55,7 +55,7 @@ export function QuotaCard({ quota, detail, at, bot, tasks, onTaskClick }: {
   const amount = (value?: number) => value == null ? '未知' : value + (quota.unit ?? '')
   const member = (
     <span className="inline-flex max-w-full items-center gap-1 align-middle">
-      {bot && <MemberAvatar bot={bot} size={18} />}
+      {bot && <MemberAvatar bot={bot} size={18} quotaLimited={!released} />}
       <span>{bot?.name ?? engine?.limitBotName ?? quota.botId}</span>
     </span>
   )

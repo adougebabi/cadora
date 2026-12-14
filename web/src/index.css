@@ -648,25 +648,32 @@ main:has(> .settings-page) { overscroll-behavior-y: contain; }
 /* Own message bubble: Indigo #4F46E5 in both themes, never the light dark-mode primary (ui-design-language 一.2, 补充 8). */
 .chat-own { --primary: #4f46e5; --primary-foreground: #fff; }
 
-.portrait-motion [opacity] {
-  transition: opacity 180ms ease;
-}
-.portrait-head {
-  transform-origin: 50% 78%;
+.portrait-motion .portrait-expression [opacity] {
+  transition: opacity 190ms ease-in-out;
 }
 .portrait-motion .portrait-head,
 .portrait-motion .portrait-hair {
-  transform-origin: 50% 78%;
-  rotate: var(--tilt, 0deg);
-  transition: rotate 920ms ease-in-out;
+  transform-origin: 50% 79%;
+  rotate: var(--portrait-tilt, 0deg);
+  transition: rotate 300ms cubic-bezier(.24,.72,.35,1);
 }
 .portrait-motion .portrait-hair {
-  transition-delay: 110ms;
+  transition-delay: 58ms;
 }
 .portrait-motion .portrait-accessory {
-  transition-delay: 165ms;
+  transition-delay: 98ms;
+}
+.portrait-motion .portrait-silhouette {
+  transform-origin: 50% 83%;
+}
+.portrait-motion .portrait-eye {
+  transition: scale 190ms ease-in-out;
 }
 .portrait-motion .portrait-gaze {
-  translate: var(--gaze, 0%) 0;
-  transition: translate 420ms ease-in-out, scale 180ms ease;
+  translate: var(--portrait-gaze, 0px) 0;
+  transition: translate 150ms ease-out;
+}
+
+.portrait-motion .portrait-gaze-mirrored {
+  translate: calc(-1 * var(--portrait-gaze, 0px)) 0;
 }
