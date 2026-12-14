@@ -332,9 +332,10 @@ for (const item of apiStops) {
 export const runs: Run[] = [
   ...apiStops.filter(item => item.raw).map((item): Run => ({
     id: 'R-' + item.id.slice(2), taskId: item.id, kind: 'dev', botId: 'cc-dev-2', spaceId: item.spaceId,
-    engine: apiRunName(item.failure), state: 'failed', startedAt: min(11), endedAt: min(10), summary: item.reason, minutes: 1,
+    // Like the server, a run records the instance's engine account; the page shows the instance name.
+    engine: item.failure === 'rate' ? 'API 引擎#2' : item.failure === 'balance' ? 'API 引擎#4' : 'API 引擎#1', state: 'failed', startedAt: min(11), endedAt: min(10), summary: item.reason, minutes: 1,
   })),
-  { id: 'R-100', taskId: 'T-15', kind: 'dev', botId: 'cc-dev-2', spaceId: 'mac', engine: 'OpenAI 主力', state: 'succeeded',
+  { id: 'R-100', taskId: 'T-15', kind: 'dev', botId: 'cc-dev-2', spaceId: 'mac', engine: 'API 引擎#1', state: 'succeeded',
     startedAt: min(128), endedAt: min(120), summary: '模型 API 已完成换装逻辑，提交 8b3e0ad 已推送到 cadora/T-15。', minutes: 8,
     usage: { input: 24600, output: 3200, cached: 14760, cacheWrite: 0, model: 'gpt-5', cost: 0.06, costSource: 'engine', known: true } },
   { id: 'R-193-dev', taskId: 'T-193', kind: 'dev', botId: 'cad-dev', spaceId: 'vps-a', engine: 'Codex', state: 'succeeded', startedAt: min(30), endedAt: min(14), minutes: 16,
