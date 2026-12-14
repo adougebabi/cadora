@@ -386,6 +386,9 @@ type Conversation struct {
 	Pending   int    `json:"pending"`
 }
 
+// PrivateReasoning is stored in the message JSON only for model history.
+const PrivateReasoning = "_pmReasoning"
+
 // Message is one entry in a conversation. Common fields are columns; the kind-specific
 // fields (text, headline, options, …) live in Body and are merged into the JSON object.
 type Message struct {
@@ -400,6 +403,9 @@ type Message struct {
 func (m Message) MarshalJSON() ([]byte, error) {
 	out := make(map[string]any, len(m.Body)+5)
 	for k, v := range m.Body {
+		if k == PrivateReasoning {
+			continue
+		}
 		out[k] = v
 	}
 	out["id"] = m.ID
