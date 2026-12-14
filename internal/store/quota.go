@@ -114,7 +114,7 @@ func (s *Store) limitHint(reason string, until int64, reset bool) string {
 		// An invalid API key or an empty balance: no retry time, a person has to act.
 		return reason + "；更新 API key 或充值后自动继续，也可以就地解除或改回订阅 CLI"
 	}
-	at := time.UnixMilli(until).In(s.Now().Location()).Format("01-02 15:04 MST")
+	at := atBeijing(until, "01-02 15:04")
 	if reset {
 		return reason + "，预计 " + at + " 重置后重试"
 	}

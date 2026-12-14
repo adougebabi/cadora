@@ -9,7 +9,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"time"
 
 	"cadora/internal/flow"
 	"cadora/internal/model"
@@ -958,7 +957,7 @@ func (s *Store) Inbox() ([]model.InboxItem, error) {
 
 // clock formats a moment as local HH:MM, the way people read reset times.
 func (s *Store) clock(ms int64) string {
-	return time.UnixMilli(ms).In(s.Now().Location()).Format("15:04")
+	return atBeijing(ms, "15:04")
 }
 
 func (s *Store) Decisions(state string) ([]model.Decision, error) {

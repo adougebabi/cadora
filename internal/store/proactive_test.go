@@ -128,7 +128,7 @@ func TestProactiveQueueStuckAndRecoveryQuota(t *testing.T) {
 	groupAfterStuck := pmMessages(t, s, "group:demo")
 	pmAfterStuck := pmMessages(t, s, "pm:demo")
 	stuckMsg := groupAfterStuck[len(groupAfterStuck)-1]
-	if !strings.Contains(msgText(stuckMsg), "卡住了") || !strings.Contains(msgText(stuckMsg), second.ID) || !strings.Contains(msgText(stuckMsg), "12:20") {
+	if !strings.Contains(msgText(stuckMsg), "卡住了") || !strings.Contains(msgText(stuckMsg), second.ID) || !strings.Contains(msgText(stuckMsg), "20:20") {
 		t.Fatalf("stuck message = %q", msgText(stuckMsg))
 	}
 	if strings.Contains(msgText(stuckMsg), "\n") || strings.Contains(msgText(stuckMsg), "HTTP 429") {
