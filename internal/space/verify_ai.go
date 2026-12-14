@@ -27,6 +27,7 @@ type aiVerdict struct {
 
 // aiJudgement is the AI part of a verify run: one check result per criterion, its evidence, its cost.
 type aiJudgement struct {
+	issue  string
 	checks []flow.CheckResult
 	shots  []model.Screenshot
 	usage  engine.Result
@@ -35,7 +36,7 @@ type aiJudgement struct {
 // judgeCriteria lets the verify bot's engine judge the criteria no check covers (spec.Criteria), read-only,
 // with the recipe's services still running. Anything that keeps it from answering — no engine here, quota,
 // no verdict — leaves those criteria unverified, never passed: the person is told and decides.
-func (n *Node) judgeCriteria(ctx context.Context, spec store.RunSpec, work string, env *verifyEnv, servicesUp bool, rep *reporter) aiJudgement {
+func (n *Node) judgeCriteria(ctx context.Context, spec store.RunSpec, work string, env *verifyEnv, visual bool, rep *reporter) aiJudgement {
 	var out aiJudgement
 	unverified := func(reason string) aiJudgement {
 		rep.log("验收 bot 没能判断验收标准：" + reason)
@@ -44,7 +45,7 @@ func (n *Node) judgeCriteria(ctx context.Context, spec store.RunSpec, work strin
 		}
 		return out
 	}
-	if len(spec.Criteria) == 0 || strings.TrimSpace(spec.Brief) == "" {
+	if (!visual && len(spec.Criteria) == 0) || strings.TrimSpace(spec.Brief) == "" {
 		return out
 	}
 	eng, ok := n.engineFor(spec)
@@ -62,13 +63,26 @@ func (n *Node) judgeCriteria(ctx context.Context, spec store.RunSpec, work strin
 		git(context.WithoutCancel(ctx), work, "clean", "-qfd")
 	}()
 	vars := map[string]string{investigationDirEnv: dir}
-	if servicesUp && env != nil && len(env.procs) > 0 {
+	if env != nil && len(env.procs) > 0 {
 		for k, v := range env.serviceVars() {
 			vars[k] = v
 		}
 	}
 	brief := strings.ReplaceAll(spec.Brief, store.OutPlaceholder, dir)
-	rep.activity(fmt.Sprintf("逐条判断 %d 条验收标准", len(spec.Criteria)))
+	if visual {
+		vars["VISUAL_HEAD"] = strings.TrimSpace(gitOr(ctx, work, "rev-parse", "HEAD"))
+		vars["VISUAL_BASE"] = strings.TrimSpace(gitOr(ctx, work, "rev-parse", "origin/"+spec.Repo.Target))
+		if err := os.WriteFile(filepath.Join(dir, "capture.cjs"), captureScript, 0600); err == nil {
+			brief += visualBrief(dir, spec.VisualContext)
+		} else {
+			out.issue = "未截到改动位置，截图脚本写入失败"
+		}
+	}
+	if len(spec.Criteria) > 0 {
+		rep.activity(fmt.Sprintf("逐条判断 %d 条验收标准", len(spec.Criteria)))
+	} else {
+		rep.activity("截取改动位置")
+	}
 	res, _, err := n.runEngine(ctx, eng, spec, work, brief, vars, rep)
 	out.usage = res
 	switch {
@@ -78,6 +92,12 @@ func (n *Node) judgeCriteria(ctx context.Context, spec store.RunSpec, work strin
 		return unverified("引擎额度用尽")
 	case err != nil:
 		return unverified(err.Error())
+	}
+	if visual && out.issue == "" {
+		out.shots, out.issue = n.visualEvidence(ctx, spec.RunID, dir, vars["VISUAL_HEAD"], vars["VISUAL_BASE"], vars, readTargets(dir))
+	}
+	if len(spec.Criteria) == 0 {
+		return out
 	}
 	verdict, err := readVerdict(dir)
 	if err != nil {
@@ -106,7 +126,9 @@ func (n *Node) judgeCriteria(ctx context.Context, spec store.RunSpec, work strin
 					r.Status, r.Summary = "unverified", "判断为通过但没有写依据"
 				}
 			}
-			out.shots = append(out.shots, n.uploadVerdictEvidence(ctx, spec.RunID, dir, c.ID, v.Evidence, rep)...)
+			if !visual {
+				out.shots = append(out.shots, n.uploadVerdictEvidence(ctx, spec.RunID, dir, c.ID, v.Evidence, rep)...)
+			}
 		}
 		rep.log(fmt.Sprintf("验收标准 %s：%s — %s", c.ID, r.Status, r.Summary))
 		out.checks = append(out.checks, r)
