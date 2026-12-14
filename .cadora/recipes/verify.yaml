@@ -1,4 +1,11 @@
 # Cadora 验收与代码设计预览配方（从目标分支读取）
+#
+# 两个服务各有自己的端口：
+#   preview —— mock 数据的前端（VITE_DATA=mock），给截图和代码模式设计的可点预览用；
+#   api     —— 真实后端（cadora server --seed demo，带演示数据），给接口检查和 AI 验收 bot 用。
+# 验收 bot 拿到 $BASE_URL_PREVIEW 和 $BASE_URL_API。真实后端的登录账号：verify / verify-password-123
+#   curl -c /tmp/c.txt -H 'content-type: application/json' -d '{"user":"verify","password":"verify-password-123"}' "$BASE_URL_API/api/v1/login"
+#   curl -b /tmp/c.txt "$BASE_URL_API/api/v1/projects"
 setup:
   - cd web && pnpm install --frozen-lockfile
 
@@ -9,21 +16,53 @@ services:
     timeout: 180
     # The mock build the preview serves: uploaded with a code-mode design so it can be clicked through.
     site: web/dist
+  - name: api
+    # Built outside the repository (and outside /tmp, which may be noexec), with a fresh demo database.
+    start: >-
+      D="$HOME/.cache/cadora-verify/{{port:api}}" && rm -rf "$D" && mkdir -p "$D" &&
+      go build -o "$D/cadora" ./cmd/cadora &&
+      printf 'verify-password-123\n' | "$D/cadora" user set-password verify --data "$D/data" &&
+      exec "$D/cadora" server --seed demo --data "$D/data" --addr 127.0.0.1:{{port:api}}
+    health: /healthz
+    timeout: 300
 
 checks:
   - id: go-vet
     run: go vet ./...
     timeout: 300
+  - id: go-test
+    # GOTMPDIR: test binaries must be executable, and /tmp is noexec on some spaces.
+    run: mkdir -p "$HOME/.cache/cadora-gotmp" && GOTMPDIR="$HOME/.cache/cadora-gotmp" go test ./...
+    timeout: 1200
   - id: web-typecheck
     run: cd web && pnpm exec tsc -b
+    timeout: 300
+  - id: web-lint
+    run: cd web && pnpm lint
     timeout: 300
   - id: ship-release
     run: sh scripts/ship_test.sh
     timeout: 120
   - id: preview-loads
     http: { url: /, status: 200, contains: ['<div id="root">'] }
+  - id: api-health
+    http: { url: "http://127.0.0.1:{{port:api}}/healthz", status: 200, contains: [ok] }
+  - id: api-login
+    # The real backend logs in and serves the demo project.
+    run: >-
+      J=$(mktemp) &&
+      curl -fsS -c "$J" -H 'content-type: application/json' -d '{"user":"verify","password":"verify-password-123"}' "$BASE_URL_API/api/v1/login" >/dev/null &&
+      curl -fsS -b "$J" "$BASE_URL_API/api/v1/projects" | grep -q '"id"'
+    timeout: 60
 
-pre_merge: [go-vet, web-typecheck]
+# Mock-data pages, 375 and 1280 wide: what the change looks like, next to the prototype.
+screenshots:
+  - { name: home, path: "/#/", viewports: [375, 1280] }
+  - { name: group, path: "/#/p/cadora/group", viewports: [375, 1280] }
+  - { name: pm, path: "/#/p/cadora/pm", viewports: [375] }
+  - { name: task, path: "/#/p/cadora/task/T-49", viewports: [375, 1280] }
+
+pre_merge: [go-vet, go-test, web-typecheck]
 
 # Task outputs that never go into this repository: ignored for the agent, refused by the merge check.
 forbidden_paths:

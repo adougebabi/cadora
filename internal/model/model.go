@@ -222,6 +222,9 @@ type AcceptanceResult struct {
 	State   string           `json:"state"`
 	Summary string           `json:"summary,omitempty"`
 	Items   []AcceptanceItem `json:"items,omitempty"`
+	// Unverified is how many acceptance criteria nothing proved. A passed result with Unverified > 0 is not
+	// a full pass: the task waits for the person and never merges on its own.
+	Unverified int `json:"unverified,omitempty"`
 	// Current and Total: while running, the check being run (1-based) out of how many; 0 when the space
 	// has not said (an older space, or still preparing).
 	Current   int   `json:"current,omitempty"`
@@ -250,7 +253,8 @@ type AcceptanceItem struct {
 	ID          string `json:"id"`
 	Description string `json:"description"`
 	Passed      bool   `json:"passed"`
-	// Status is the space's raw status: pass, fail, error, skip, baseline_fail.
+	// Status is the space's raw status: pass, fail, error, skip, baseline_fail; unverified for a criterion
+	// nothing proved (no check, and the AI verify bot could not say).
 	Status string `json:"status"`
 	// Reason says why it failed; empty when it passed.
 	Reason   string   `json:"reason"`

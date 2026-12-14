@@ -286,10 +286,13 @@ queued → assigned(space) → running → succeeded | failed | lost | suspended
 
 ```yaml
 build: ["pnpm install --frozen-lockfile", "pnpm build"]
-services:
-  - name: app
+services:                           # 每个服务一个端口：{{port}} 是第一个的，{{port:<名>}} 是任意一个的；
+  - name: app                       # 命令和验收 bot 拿到 $PORT_<名>、$BASE_URL_<名>
     start: "pnpm preview --port {{port}}"
     health: "http://127.0.0.1:{{port}}/healthz"
+  - name: api
+    start: "./server --addr 127.0.0.1:{{port:api}}"
+    health: /healthz
 checks:
   - id: unit
     kind: script
@@ -321,11 +324,10 @@ forbidden_paths: [artifacts/, docs/screenshots/]   # 任务产物，永远不进
 2. 跑确定性检查：脚本、HTTP 和 Playwright。这一步不花 token。
 3. **对比基线**：同一个基线 commit 加同一份配方，基线结果只跑一次，之后缓存。基线上就已经失败的检查，结果记为 `baseline_fail`，单独列出来，不算在这次改动头上。
 4. **对比设计稿**（如果有原型）：先用 Playwright 在原型和实现上取同样的关键元素和状态，做确定性比较。再把同一视口下的两张截图并排存为产物。
-5. **LLM 判定**：只在两种情况下才调用：
-   - 某条验收标准没有对应的检查
-   - 某项检查失败，需要解释原因
-   
-   LLM 只拿到失败摘要和相关截图。它的输出只用来**解释失败原因**。验收能不能通过，由确定性检查决定。没有对应检查的那条标准，LLM 的判定只能记成「建议通过」，同时记一条欠账。
+5. **验收 bot 判定没有检查的标准**：验收 bot 的引擎是 agent（Claude Code、Codex 等，不是「脚本」）时，没有对应检查的验收标准交给它逐条判断。空间在检查跑完、服务还开着时，以只读方式运行引擎（和调查一样：只能看、只能往输出目录写，改动会被丢弃），它拿到每个服务的地址（`$BASE_URL`、`$BASE_URL_<服务名>`），用 curl、Playwright 截图或读代码取证，写 `verdict.json`：每条 `pass`（附依据和证据）/ `fail`（附现象，打回给开发 bot）/ `unverified`（拿不到证据，不猜）。证据截图挂在结果卡片上。
+   - 没有被任何检查或验收 bot 证明的标准记为**未验证**（`unverified`），不再是「建议通过」：任务照样进入待合并，但卡片标黄写明「N 条验收标准没有被验证」，**即使开了自动合并也不会自动合并**，等你确认。
+   - 验收 bot 是「脚本」引擎时不做这一步，没有检查的标准都是未验证。
+   - 检查失败时，模型仍会写一两句人话解释原因挂在卡片上。
 6. 输出结构化结果：每条验收标准的状态，加上一句话结论，例如「12 项通过，1 项基线失败」。打回时，开发 bot 收到的是这份结果，不是对话记录。
 
 **校准**：你在里程碑验收时推翻的判定，会存成校准样本。每次更新验收 bot 的 prompt 之前，先拿这些样本回放一遍。

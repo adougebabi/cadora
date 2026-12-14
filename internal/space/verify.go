@@ -36,7 +36,9 @@ import (
 //	services:
 //	  - name: app
 //	    start: npm run preview -- --port {{port}}
-//	    health: /                   # path on the service, or a full URL
+//	    health: /                   # path on this service, or a full URL
+//	                                # each service has its own port: {{port}} is the first one's, {{port:<name>}}
+//	                                # any one's; commands also get $PORT_<NAME> and $BASE_URL_<NAME>
 //	    timeout: 60                 # seconds to become healthy
 //	checks:                         # general regression checks (task checks carry the acceptance criteria)
 //	  - id: unit
@@ -139,9 +141,13 @@ type serviceProc struct {
 
 type verifyEnv struct {
 	work    string
-	port    int
+	port    int // the first service's port: {{port}}, $PORT, $BASE_URL
 	baseURL string
-	procs   []*serviceProc
+	// ports: every service has a port of its own ({{port:<name>}}, $PORT_<NAME>, $BASE_URL_<NAME>), so a
+	// recipe can run, say, a mock-data preview and the real backend side by side.
+	ports map[string]int
+	names []string // service names in recipe order
+	procs []*serviceProc
 }
 
 func freePort() int {
@@ -154,7 +160,34 @@ func freePort() int {
 }
 
 func (e *verifyEnv) expand(s string) string {
+	for name, p := range e.ports {
+		s = strings.ReplaceAll(s, "{{port:"+name+"}}", strconv.Itoa(p))
+	}
 	return strings.ReplaceAll(s, "{{port}}", strconv.Itoa(e.port))
+}
+
+// envName turns a service name into an environment variable suffix: "api" → "API", "web-ui" → "WEB_UI".
+func envName(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToUpper(name) {
+		if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	return b.String()
+}
+
+// serviceVars are the addresses of the recipe's services, for commands and the AI verify bot.
+func (e *verifyEnv) serviceVars() map[string]string {
+	vars := map[string]string{"PORT": strconv.Itoa(e.port), "BASE_URL": e.baseURL}
+	for _, name := range e.names {
+		p := strconv.Itoa(e.ports[name])
+		vars["PORT_"+envName(name)] = p
+		vars["BASE_URL_"+envName(name)] = "http://127.0.0.1:" + p
+	}
+	return vars
 }
 
 func (e *verifyEnv) url(pathOrURL string) string {
@@ -169,13 +202,25 @@ func (e *verifyEnv) url(pathOrURL string) string {
 }
 
 func (e *verifyEnv) environ(ctx context.Context) []string {
-	return append(dependencyEnviron(ctx), "CI=1", "PORT="+strconv.Itoa(e.port), "BASE_URL="+e.baseURL)
+	env := append(dependencyEnviron(ctx), "CI=1")
+	for k, v := range e.serviceVars() {
+		env = append(env, k+"="+v)
+	}
+	return env
 }
 
 // start runs setup commands and starts services. A failure comes back as a check result.
 func startEnv(ctx context.Context, work string, r *Recipe, rep *reporter) (*verifyEnv, *flow.CheckResult) {
-	e := &verifyEnv{work: work, port: freePort()}
+	e := &verifyEnv{work: work, port: freePort(), ports: map[string]int{}}
 	e.baseURL = "http://127.0.0.1:" + strconv.Itoa(e.port)
+	for i, sv := range r.Services {
+		p := e.port
+		if i > 0 {
+			p = freePort()
+		}
+		e.ports[sv.Name] = p
+		e.names = append(e.names, sv.Name)
+	}
 	for i, cmd := range r.Setup {
 		rep.activity("准备：" + shortCmd(cmd))
 		ok, tail, err := e.shell(ctx, cmd, 15*time.Minute, rep)
@@ -209,7 +254,11 @@ func startEnv(ctx context.Context, work string, r *Recipe, rep *reporter) (*veri
 		if timeout <= 0 {
 			timeout = 60 * time.Second
 		}
-		if ok, exited := waitHealthy(ctx, e.url(health), timeout, proc.done); !ok {
+		healthURL := e.expand(health)
+		if !strings.HasPrefix(healthURL, "http://") && !strings.HasPrefix(healthURL, "https://") {
+			healthURL = "http://127.0.0.1:" + strconv.Itoa(e.ports[sv.Name]) + "/" + strings.TrimPrefix(healthURL, "/")
+		}
+		if ok, exited := waitHealthy(ctx, healthURL, timeout, proc.done); !ok {
 			out.flush()
 			summary := fmt.Sprintf("服务 %s 在 %v 内没有就绪", sv.Name, timeout)
 			if exited {
@@ -217,7 +266,7 @@ func startEnv(ctx context.Context, work string, r *Recipe, rep *reporter) (*veri
 			}
 			return e, &flow.CheckResult{ID: "service-" + sv.Name, Status: "error", Summary: summary, Output: out.String()}
 		}
-		rep.log(fmt.Sprintf("服务 %s 就绪：%s", sv.Name, e.baseURL))
+		rep.log(fmt.Sprintf("服务 %s 就绪：http://127.0.0.1:%d", sv.Name, e.ports[sv.Name]))
 	}
 	return e, nil
 }
@@ -641,7 +690,7 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 	if err != nil {
 		return store.RunResult{Outcome: "failed", Summary: err.Error()}
 	}
-	if !ok && len(spec.Checks) == 0 {
+	if !ok && len(spec.Checks) == 0 && len(spec.Criteria) == 0 {
 		rep.log("这个项目还没有验收配方（" + flow.RecipePath + "），任务也没有自己的检查")
 		return store.RunResult{Outcome: "succeeded", Summary: "没有验收配方", NoRecipe: true, HeadSHA: base}
 	}
@@ -664,11 +713,19 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 	if broken == nil && len(recipe.Screenshots) > 0 {
 		shots = n.screenshots(ctx, env, spec.RunID, recipe.Screenshots, rep)
 	}
+	var ai aiJudgement
+	if broken == nil {
+		// The verify bot judges the criteria no check covers, while the services are still up.
+		ai = n.judgeCriteria(ctx, spec, work, env, true, rep)
+		results = append(results, ai.checks...)
+		shots = append(shots, ai.shots...)
+	}
 	env.stop()
 	if broken == nil {
 		n.markBaseline(ctx, spec, recipe, results, rep)
 	}
-	return store.RunResult{Outcome: "succeeded", Summary: fmt.Sprintf("跑了 %d 项检查", len(results)), Checks: results, NoRecipe: !ok, HeadSHA: base, Screenshots: shots}
+	return store.RunResult{Outcome: "succeeded", Summary: fmt.Sprintf("跑了 %d 项检查", len(results)), Checks: results, NoRecipe: !ok, HeadSHA: base, Screenshots: shots,
+		CostUSD: ai.usage.Usage.CostUSD, TokenUsage: ai.usage.Usage.TokenUsage, Windows: ai.usage.Usage.Windows}
 }
 
 // integrate lands the task branch on the target as one squashed commit (rule merge-strategy): it first
