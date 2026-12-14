@@ -605,6 +605,22 @@ export interface TextMessage extends MessageBase, PMChoice, ReplyStatus {
   question?: string
   options?: DecisionCardMessage['options']
   kind: 'text'
+  quota?: {
+    reminderId: string
+    target: QuotaTarget
+    botId: string
+    taskIds: string[]
+    runId: string
+    reason: string
+    manualOnly?: boolean
+    limit?: number
+    unit?: string
+    window?: string
+    waitMinutes?: number
+    remaining?: number
+    waiting?: boolean
+    released?: { at: number; manual: boolean; requeued: string[] }
+  }
   detail?: string
   /** Markdown source; rendered as Markdown in the bubble, raw HTML stays text. */
   text: string
@@ -656,6 +672,7 @@ export interface ProgressMessage extends MessageBase, ReplyStatus {
 }
 
 export interface EventMessage extends MessageBase {
+  quota?: TextMessage['quota']
   kind: 'event'
   detail?: string
   handoff?: string
@@ -717,6 +734,8 @@ export interface AcceptanceResult {
 
 export interface ResultCardMessage extends MessageBase {
   kind: 'result'
+  designVersion?: number
+  designRuntime?: string
   commit?: CommitSummary
   acceptance?: AcceptanceSummary
   acceptanceResult?: AcceptanceResult
@@ -727,7 +746,7 @@ export interface ResultCardMessage extends MessageBase {
   outcome?: 'pass' | 'fail' | 'info'
   /** Criteria nothing proved (PM's "waiting for merge" card): shown as a warning, never as a plain pass. */
   unverified?: number
-  evidence?: { kind: 'screenshot' | 'link' | 'checks'; label: string; artifactId?: string; viewport?: string }[]
+  evidence?: { kind: 'screenshot' | 'screenshotIssue' | 'link' | 'checks'; label: string; artifactId?: string; viewport?: string }[]
   actions?: { id: string; label: string; primary?: boolean }[]
 }
 
@@ -757,6 +776,8 @@ export interface PrototypeScreenshot {
 
 export interface PrototypeCardMessage extends MessageBase {
   kind: 'prototype'
+  handoffBotId?: string
+  review?: string
   taskId: string
   prototypeId: string
   version: number
@@ -820,6 +841,7 @@ export interface CheckResult {
 }
 
 export interface Verification {
+  screenshotIssue?: string
   runId?: string
   at?: number
   checks: CheckResult[]

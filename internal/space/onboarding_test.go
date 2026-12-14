@@ -53,7 +53,8 @@ func TestOnboarding(t *testing.T) {
 	api.NextPoll = 300 * time.Millisecond
 	space.HelloEvery = 200 * time.Millisecond
 	defer func() { space.HelloEvery = 30 * time.Second }()
-	store.CheckRetry = 0
+	// Keep the normal retry interval so heartbeats cannot queue another PR check
+	// whose late result would clear the recheck requested by SaveSettings.
 	srv := httptest.NewServer((&api.Server{Store: st, Events: events.New(), DataDir: st.DataDir}).Handler(nil))
 	defer srv.Close()
 

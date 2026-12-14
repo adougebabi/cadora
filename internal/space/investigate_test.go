@@ -67,13 +67,28 @@ func TestInvestigationEndToEnd(t *testing.T) {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go (&space.Node{Dir: nodeDir, Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)}).Run(ctx)
+	stopped := make(chan struct{})
+	defer func() { cancel(); <-stopped }()
+	go func() {
+		defer close(stopped)
+		(&space.Node{Dir: nodeDir, Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)}).Run(ctx)
+	}()
 	deadline := time.Now().Add(40 * time.Second)
+	var card *model.Message
 	for {
 		got, _ := st.Task(task.ID)
 		if got.State == "done" {
-			break
+			ms, _ := st.Messages("pm:demo")
+			card = nil
+			for i := range ms {
+				if ms[i].Kind == "investigation" {
+					card = &ms[i]
+				}
+			}
+			// routeInvestigation writes card.Body["routed"] after FinishRun commits state='done'.
+			if card != nil && card.Body["routed"] != nil {
+				break
+			}
 		}
 		if got.State == "parked" || time.Now().After(deadline) {
 			runs, _ := st.Runs(task.ID)
@@ -83,17 +98,11 @@ func TestInvestigationEndToEnd(t *testing.T) {
 			}
 			t.Fatalf("investigation is %s (%s, %s)\n%s", got.State, got.ParkedReason, got.LastReport, strings.Join(lines, "\n"))
 		}
-		time.Sleep(150 * time.Millisecond)
+		time.Sleep(50 * time.Millisecond)
 	}
 	cancel()
+	<-stopped
 
-	ms, _ := st.Messages("pm:demo")
-	var card *model.Message
-	for i := range ms {
-		if ms[i].Kind == "investigation" {
-			card = &ms[i]
-		}
-	}
 	if card == nil {
 		t.Fatal("no investigation card")
 	}

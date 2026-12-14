@@ -55,7 +55,6 @@ export const projects: Project[] = [
 projects.unshift({ ...projects[0], id: 'cadora', name: 'cadora · 研发项目', repo: 'github.com/you/cadora', targetBranch: 'dev' })
 
 export const bots: Bot[] = [
-  { id: 'cad-plan', projectId: 'cadora', role: 'plan', name: '方案师', engine: 'Claude Code', engineKey: 'claude', status: 'idle', lastSeen: min(4), costToday: 0.86, enabled: true, avatar: { seed: 12, shape: 'squircle' }, tiers: { large: { model: 'opus', effort: 'high' } } },
   { id: 'cc-pm', projectId: 'cc', role: 'pm', name: '小澄 PM', engine: 'DeepSeek', model: 'deepseek-chat', status: 'idle', lastSeen: min(2), costToday: 0.82, enabled: true, avatar: { seed: 7, shape: 'squircle' } },
   { id: 'cc-design-1', slotLimit: 1, projectId: 'cc', role: 'design', name: '阿绘', engine: 'Claude Code', engineKey: 'claude', spaceId: 'vps-a', status: 'waiting', currentTaskId: 'T-22', lastSeen: min(18), costToday: 0, enabled: true, avatar: { seed: 31, shape: 'blob' }, activity: '等你看原型' },
   { id: 'cc-dev-1', slotLimit: 2, projectId: 'cc', role: 'dev', name: '码头', engine: 'Codex', engineKey: 'codex', spaceId: 'vps-a', status: 'stuck', currentTaskId: 'T-18', lastSeen: min(40), costToday: 0, enabled: true, avatar: { seed: 12, shape: 'round' }, activity: '额度用尽，14:00 续跑' },
@@ -63,6 +62,7 @@ export const bots: Bot[] = [
   { id: 'cc-verify-1', slotLimit: 1, projectId: 'cc', role: 'verify', name: '验验', engine: '脚本 + Playwright', spaceId: 'mac', status: 'working', currentTaskId: 'T-20', lastSeen: min(1), costToday: 0.12, enabled: true, avatar: { seed: 44, shape: 'squircle' }, activity: '跑到第 7/9 项检查' },
   { id: 'ael-pm', projectId: 'ael', role: 'pm', name: 'PM', engine: 'DeepSeek', model: 'deepseek-chat', status: 'idle', lastSeen: hr(5), costToday: 0.05, enabled: true, avatar: { seed: 3, shape: 'squircle' } },
   { id: 'ael-dev-1', slotLimit: 2, projectId: 'ael', role: 'dev', name: '开发-1', engine: 'OpenCode', engineKey: 'opencode', model: 'glm-4.6', spaceId: 'vps-a', status: 'idle', lastSeen: hr(5), costToday: 0, enabled: true, avatar: { seed: 21, shape: 'blob' } },
+  { id: 'cad-plan', projectId: 'cadora', role: 'plan', name: '方案师', engine: 'Claude Code', engineKey: 'claude', status: 'idle', lastSeen: min(4), costToday: 0.86, enabled: true, avatar: { seed: 12, shape: 'squircle' }, tiers: { large: { model: 'opus', effort: 'high' } } },
 ]
 
 bots.unshift(
@@ -497,6 +497,9 @@ const knowledgeChecks = [
   '顶部标题保持单行，没有重复副标题',
 ].map((description, i) => ({ no: i + 1, id: 'C' + (i + 1), description, passed: true, status: 'pass', reason: '' }))
 
+const quotaReminder = inbox.find(item => item.kind === 'quota')!
+const pausedRun = runs.find(run => run.state === 'suspended' && run.taskId === quotaReminder.affectedTasks?.[0]?.id)!
+
 export const messages: Message[] = [
   { id: 'cad-offline', conversationId: 'pm:cadora', author: 'system', at: min(17), kind: 'event', text: 'T-50 的执行空间已离线' },
   { id: 'cad-p-stuck', conversationId: 'pm:cadora', author: 'pm', at: min(16), kind: 'text', taskId: 'T-50', text: '我没找到能接手 T-50 的在线空间。' },
@@ -545,6 +548,10 @@ export const messages: Message[] = [
     headline: '正在验收 T-247。', acceptanceResult: { state: 'running', runId: 'R-247', current: 2, total: 4, spaceName: 'oracle-vps', summary: '运行 C1–C4 自动化测试及截图比对' } },
   { id: 'cad-p-clean', conversationId: 'pm:cadora', author: 'pm', system: true, at: min(6.5), kind: 'text', text: '我清理了 T-50 的构建缓存，释放了 75497472 字节空间。' },
   { id: 'cad-team', conversationId: 'group:cadora', author: 'bot:cad-design', at: min(0.2), kind: 'text', text: '我更新了大家的头像，请一起看看。\n\n@PM Bot@Codex Bot@QA Bot@设计@DevOps Bot' },
+  { id: 'cad-handoff', conversationId: 'group:cadora', author: 'bot:cad-dev', at: min(0.16), kind: 'text', text: 'T-48 我改好了，@QA Bot 帮我验收一下。' },
+  { id: 'cad-merged', conversationId: 'group:cadora', author: 'pm', at: min(0.12), kind: 'text', text: `我把 ${knowledgeTask.id} 合并到 ${knowledgeTask.targetBranch} 了（${knowledgeTask.commitSha?.slice(0, 7)}）。` },
+  { id: 'cad-summary', conversationId: 'group:cadora', author: 'pm', at: min(0.08), kind: 'text',
+    text: '我同步一下收尾进度：\n\n- 已合并：T-193 知识页标签顺序与分组限高\n- 已交验：T-48 Codex Bot 完成了任务标签筛选\n- 等你确认：KP-12《空间资源清理：归属、边界与日志》' },
   { id: 'cad-p2', conversationId: 'pm:cadora', author: 'pm', at: min(6), kind: 'text', text: '我查了另外两项任务。\n\n1. T-49 已跑满 11 次，队列测试仍未通过。我会等你调整运行上限。\n2. T-48 正在验收，QA Bot 在检查切换项目后能否清空筛选条件。' },
   { id: 'cad-p3', conversationId: 'pm:cadora', author: 'user', at: min(2), kind: 'text', text: '先验收标签筛选，其他任务按顺序来。' },
   favoriteDesign('pm:cadora', min(1.71)),
@@ -640,9 +647,7 @@ export const messages: Message[] = [
       '| 414px | 64px | 220px | 否 |',
     ].join('\n') },
   { id: 'g8', conversationId: 'group:cc', author: 'pm', at: min(55), kind: 'dispatch', to: 'cc-design-1', taskId: 'T-22', title: '收藏功能：消息收藏和收藏夹页面', note: '有新页面和新交互，先出可点的原型。参考设计规范里的列表和空状态。收藏入口放在消息长按菜单里，桌面端右键也要能打开同一个菜单；收藏夹页面按收藏时间倒序，每条显示原消息的发送人、所在会话和时间，点开跳回原消息并高亮两秒。空状态写清楚怎么收藏，并给一个回到聊天的按钮。取消收藏要能撤销，撤销入口保留 5 秒。原型先覆盖 375 和 1280 两个宽度。', criteria: 3 },
-  { id: 'g9', conversationId: 'group:cc', author: 'bot:cc-dev-1', at: min(40), kind: 'text', text: '我跑 T-18 时连续两次在 3 分钟内失败且没有提交，VPS-A 上的 Codex 触发了本地暂停，我会在 1 小时后重试。' },
   { id: 'g9a', conversationId: 'group:cc', author: 'bot:cc-design-1', at: min(30), kind: 'prototype', taskId: 'T-22', prototypeId: 'P-9', version: 1, note: '第一版：收藏入口放在消息右上角的星标，收藏夹按会话分组。', state: 'rejected', branch: 'cadora/T-22-design', commitSha: '4c1e9a07b2d3', site: true, screenshots: designShots(1) },
-  { id: 'g10', conversationId: 'group:cc', author: 'bot:cc-design-1', at: min(18), kind: 'prototype', taskId: 'T-22', prototypeId: 'P-9', version: 2, note: '收藏入口改成长按菜单；收藏夹按时间倒序，空状态带返回入口，取消收藏 5 秒内可撤销。', state: 'draft', branch: 'cadora/T-22-design', commitSha: '9f3b2c41d8e6', site: true, screenshots: designShots(2) },
   { id: 'g11', conversationId: 'group:cc', author: 'bot:cc-verify-1', at: min(12), kind: 'result', taskId: 'T-21', phase: 'result', outcome: 'pass', headline: 'T-21 通过：12 项通过 · 1 项基线失败', detail: '基线失败是登录页的老问题，和这次无关', actions: [{ id: 'merge', label: '合并', primary: true }], evidence: [{ kind: 'screenshot', label: '截图对比' }, { kind: 'checks', label: '检查结果' }] },
   { id: 'g12', conversationId: 'group:cc', author: 'pm', at: min(11), kind: 'text', taskId: 'T-21', text: 'T-21 验收通过，已放进你的收件箱等合并。' },
   { id: 'g13', conversationId: 'group:cc', author: 'pm', at: min(7), kind: 'dispatch', to: 'cc-dev-2', taskId: 'T-19', title: '换装接口偶发超时', note: '连续换装 20 次 P95 要低于 1.5s；本地模型不可用时 3 秒内返回可读错误。', criteria: 2 },
@@ -650,6 +655,22 @@ export const messages: Message[] = [
   { id: 'g15', conversationId: 'group:cc', author: 'system', at: min(6), kind: 'event', text: 'T-19 开工合约已批准' },
   { id: 'g16', conversationId: 'group:cc', author: 'pm', at: min(3), kind: 'text', to: 'cc-verify-1', taskId: 'T-20', text: 'T-20 交给你验收。C2 还没有脚本，先由你判定，记一条欠账。' },
   { id: 'g17', conversationId: 'group:cc', author: 'bot:cc-verify-1', at: min(2.5), kind: 'text', to: 'pm', taskId: 'T-20', text: '收到，开始跑。' },
+  { id: 'g-design-progress', conversationId: 'group:cc', author: 'bot:cc-design-1', at: min(2), kind: 'result', phase: 'progress',
+    taskId: 'T-34', designVersion: 1, headline: '正在对比手机和电脑上的两种分组方案。' },
+  { id: 'g10', conversationId: 'group:cc', author: 'bot:cc-design-1', at: min(1.5), kind: 'prototype', taskId: 'T-22', prototypeId: 'P-9', version: 2, note: '已完成手机和电脑端的收藏功能改版。长按消息即可收藏，收藏夹按时间倒序排列，取消收藏后 5 秒内可撤销。', state: 'draft', branch: 'cadora/T-22-design', commitSha: '9f3b2c41d8e6', site: true, screenshots: designShots(2) },
+  { id: 'g-design-approved', conversationId: 'group:cc', author: 'bot:cc-design-1', at: min(1), kind: 'prototype',
+    taskId: 'T-17', prototypeId: 'P-17', version: 1, state: 'approved', branch: 'cadora/T-17', commitSha: 'b56ea120a4',
+    handoffBotId: 'cc-dev-1', review: '已通过。收藏夹为空时可返回聊天，有收藏时可直接跳回原消息。',
+    note: '已完成收藏夹列表和空状态设计。手机端可单手返回聊天，电脑端可并排查看收藏内容和原消息。', screenshots: designShots(1).slice(2) },
+  {
+    id: 'g9', conversationId: 'group:cc', author: 'pm', at: now, kind: 'text',
+    taskId: pausedRun.taskId, text: '额度受限，已暂停受限 Bot 的派工，额度恢复后会重新排队。',
+    quota: {
+      reminderId: quotaReminder.id, target: quotaReminder.quotaTarget!, botId: pausedRun.botId!,
+      taskIds: quotaReminder.affectedTasks!.map(task => task.id), runId: pausedRun.id,
+      reason: '连续两次运行不足 3 分钟且无提交', waitMinutes: 60,
+    },
+  },
   // ael · PM
   { id: 'a1', conversationId: 'pm:ael', author: 'user', at: hr(6), kind: 'text', text: 'context 输出里加上每条规范的来源文件' },
   { id: 'a2', conversationId: 'pm:ael', author: 'pm', at: hr(5), kind: 'result', taskId: 'T-4', phase: 'result', outcome: 'pass', headline: 'T-4 已合并', detail: '4 项检查通过 · 直接推送到 main' },

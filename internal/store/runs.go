@@ -50,7 +50,8 @@ type RunSpec struct {
 	Checks []model.Check `json:"checks,omitempty"`
 	// Criteria (verify runs) are the acceptance criteria no check covers, for the AI verify bot to judge with
 	// the engine (read-only, Brief says how). Empty: the verify run only runs checks.
-	Criteria []model.Criterion `json:"criteria,omitempty"`
+	Criteria      []model.Criterion `json:"criteria,omitempty"`
+	VisualContext string            `json:"visualContext,omitempty"`
 	// Files are artifacts the space downloads into the run directory first (e.g. the approved prototype).
 	// The brief refers to them as {{file:<path>}}; the space replaces that with the local path.
 	Files []RunFile `json:"files,omitempty"`
@@ -223,6 +224,8 @@ type RunResult struct {
 	// queue can tell which tasks touch the same files.
 	BranchFiles []string           `json:"branchFiles,omitempty"`
 	Screenshots []model.Screenshot `json:"screenshots,omitempty"`
+
+	ScreenshotIssue string `json:"screenshotIssue,omitempty"`
 
 	// investigate runs: the report, with evidence uploaded as artifacts.
 	Investigation *model.Investigation `json:"investigation,omitempty"`
@@ -872,13 +875,22 @@ const runnableTaskState = `(t.kind<>'design' OR r.kind='design') AND (t.kind<>'p
 // Uses the run (r) and task (t) aliases.
 const liveRun = `r.state='running' AND (` + runnableTaskState + `)`
 
-// liveRunsOnSpace counts the live runs on the space given by the SQL expression spaceExpr.
+// MergeSlotsPerSpace is independent of the space's configured worker slots.
+// Workers can claim either kind. The dispatch transaction enforces both limits.
+const MergeSlotsPerSpace = 1
+
+const regularSlot = liveRun + " AND r.kind<>'integrate'"
+
+func mergesOnSpace(spaceExpr string) string {
+	return `(SELECT COUNT(*) FROM runs r JOIN tasks t ON t.id=r.task_id WHERE r.space_id=` + spaceExpr + ` AND ` + liveRun + ` AND r.kind='integrate')`
+}
+
 func liveRunsOnSpace(spaceExpr string) string {
-	return `(SELECT COUNT(*) FROM runs r JOIN tasks t ON t.id=r.task_id WHERE r.space_id=` + spaceExpr + ` AND ` + liveRun + `)`
+	return `(SELECT COUNT(*) FROM runs r JOIN tasks t ON t.id=r.task_id WHERE r.space_id=` + spaceExpr + ` AND ` + regularSlot + `)`
 }
 
 // NextRun hands the first suitable queued run to a space, or returns nil when there is nothing for it.
-// Order: task queue order, then oldest run first.
+// Claim a ready merge in FIFO order, then ordinary work in task queue order.
 // Suitable: the project lets this space do this kind of work, the scheduling rules allow it
 // (dependencies, overlapping changes, how much waits on the person, one merge at a time), and for
 // agent runs the bot's engine — or its fallback — is usable on this space with a free slot.
@@ -904,8 +916,11 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 		} else if err != nil {
 			return err
 		}
-		tx.QueryRow("SELECT "+liveRunsOnSpace("?"), spaceID).Scan(&busy)
-		if busy >= slots {
+		var merging int
+		if err := tx.QueryRow("SELECT "+liveRunsOnSpace("?")+","+mergesOnSpace("?"), spaceID, spaceID).Scan(&busy, &merging); err != nil {
+			return err
+		}
+		if busy >= slots && merging >= MergeSlotsPerSpace {
 			return nil
 		}
 		type cand struct {
@@ -919,8 +934,9 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				COALESCE(b.name,''), COALESCE(b.engine,''), COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), COALESCE(b.model,''), p.repo, COALESCE(NULLIF(t.target_branch,''), p.target_branch), p.settings
 			FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id AND b.enabled AND NOT b.deleted JOIN projects p ON p.id=t.project_id
 			WHERE r.state='queued' AND r.cancel=0 AND coalesce(json_extract(nullif(r.result,''),'$.retryAt'),0)<=? AND (`+runnableTaskState+`)
+			AND CASE WHEN r.kind='integrate' THEN ? ELSE ? END
 			AND NOT EXISTS (SELECT 1 FROM runs active WHERE active.task_id=r.task_id AND active.state='running')
-			ORDER BY `+dispatchOrder, s.now())
+			ORDER BY `+dispatchOrder, s.now(), merging < MergeSlotsPerSpace, busy < slots)
 		if err != nil {
 			return err
 		}
@@ -1013,7 +1029,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			}
 			pool := agentRun(c.kind) && !taskPinned(tx, c.taskID) && !c.repair && !c.transient
 			var shares map[string]flow.BotShare
-			if c.kind == "dev" || c.kind == "verify" || c.kind == "integrate" {
+			if c.kind == "dev" || c.kind == "verify" {
 				shares = plans[c.projectID]
 				if shares == nil {
 					plan, err := s.slotSharesTx(tx, c.projectID, sit, fixed)
@@ -1029,8 +1045,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 					}
 					plans[c.projectID] = shares
 				}
-				// Verification and integration use the task's developer share even
-				// when the executor is a verifier or git has no bot of its own.
+				// Verification still uses the task's developer share.
 				if c.kind == "dev" {
 					pool = pool && !fixed[c.taskID]
 					if !pool && shares[c.botID].Additional == 0 {
@@ -1758,6 +1773,9 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			Scan(&kind, &taskID, &botID, &started, &engine, &canceled, &resetID, &pmLog, &transientCount); err != nil {
 			return err
 		}
+		if kind == "verify" {
+			r.filterScreenshots(tx, runID)
+		}
 		t, err := taskTx(tx, taskID)
 		if err != nil {
 			return err
@@ -1885,6 +1903,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			}
 			reason := engine + " " + s.limitHint(record.reason(), record.RetryAt, r.ResetAt > now) + "，可用后自动续跑"
 			notice := s.limitNotice(taskID, spaceID, spaceName, engine, record.Source, record.RetryAt, r.ResetAt > now)
+			notice.line.Quota = record.chatCard(taskID)
 			notice.line.Detail = "判定依据：" + reason + "\n原始记录：" + firstNonEmpty(record.Raw, record.RawEvent, r.Summary)
 			if resetID != 0 {
 				detail := firstNonEmpty(record.Raw, record.RawEvent, r.Summary)
@@ -2083,6 +2102,9 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 					evidence = append(evidence, map[string]string{"kind": "screenshot", "label": label, "artifactId": sh.ArtifactID, "viewport": fmt.Sprint(sh.Viewport)})
 				}
 			}
+			if r.ScreenshotIssue != "" {
+				evidence = append(evidence, map[string]string{"kind": "screenshotIssue", "label": r.ScreenshotIssue})
+			}
 			evidence = append(evidence, map[string]string{"kind": "checks", "label": "检查结果"})
 			body := map[string]any{"taskId": taskID, "phase": "result", "outcome": outcomeTone, "headline": v.Summary, "evidence": evidence, "acceptanceResult": acc}
 			// Freeze this run's verdict. Later rework must not change historical cards.
@@ -2222,11 +2244,11 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		}
 		return nil
 	})
-	if err == nil {
-		s.signalQueueChange()
-	}
 	if err == nil && after != nil {
 		after()
+	}
+	if err == nil {
+		s.signalQueueChange()
 	}
 	if err == nil {
 		// A run ending is the moment a failure, one retry too many or a queue left idle appears: check
@@ -2930,13 +2952,29 @@ func (s *Store) CalibrationCount() int {
 
 // Verification is the latest verify run's outcome for a task, for the task page.
 type Verification struct {
-	RunID       string             `json:"runId"`
-	At          int64              `json:"at"`
-	Checks      []flow.CheckResult `json:"checks"`
-	Screenshots []model.Screenshot `json:"screenshots"`
+	ScreenshotIssue string             `json:"screenshotIssue,omitempty"`
+	RunID           string             `json:"runId"`
+	At              int64              `json:"at"`
+	Checks          []flow.CheckResult `json:"checks"`
+	Screenshots     []model.Screenshot `json:"screenshots"`
 	// AcceptanceResult is the task's latest structured result (T-328), which may be newer than this run
 	// (a verification still running); absent for tasks verified before T-328.
 	AcceptanceResult *model.AcceptanceResult `json:"acceptanceResult,omitempty"`
+}
+
+// Filter both incoming results and historical cards from older spaces.
+func (r *RunResult) filterScreenshots(db queryer, runID string) {
+	r.Screenshots = slices.DeleteFunc(r.Screenshots, func(sh model.Screenshot) bool {
+		var name string
+		err := db.QueryRow("SELECT name FROM artifacts WHERE run_id=? AND id=?", runID, sh.ArtifactID).Scan(&name)
+		if err == nil && (strings.HasPrefix(name, "visual-") || strings.HasPrefix(name, "verdict-")) {
+			return false
+		}
+		if r.ScreenshotIssue == "" {
+			r.ScreenshotIssue = "未截到改动位置"
+		}
+		return true
+	})
 }
 
 // LatestVerification returns the task's most recent finished verify run, or nil.
@@ -2952,7 +2990,8 @@ func (s *Store) LatestVerification(taskID string) (*Verification, error) {
 	}
 	var r RunResult
 	decodeJSON(result, &r)
-	v.Checks, v.Screenshots = r.Checks, r.Screenshots
+	r.filterScreenshots(s.db, v.RunID)
+	v.Checks, v.Screenshots, v.ScreenshotIssue = r.Checks, r.Screenshots, r.ScreenshotIssue
 	if v.Checks == nil {
 		v.Checks = []flow.CheckResult{}
 	}

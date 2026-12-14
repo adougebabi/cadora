@@ -44,7 +44,7 @@ func (s *Store) testExec(t *testing.T, q string, args ...any) {
 	}
 }
 
-// Manual order applies across run kinds, including merge, verification and rework.
+// Manual order applies to verification and rework after the independent merge slot is filled.
 func TestNextRunFollowsManualOrderAcrossKinds(t *testing.T) {
 	s, sp := schedSetup(t, "medium", "medium", "medium", "medium", "medium")
 	// Queue order T-1 … T-5: T-1 new dev, T-2 rework, T-3 verify, T-4 merge, T-5 new dev.
@@ -75,7 +75,7 @@ func TestNextRunFollowsManualOrderAcrossKinds(t *testing.T) {
 		// The run finishes, which frees the slot for the next pick.
 		s.testExec(t, "UPDATE runs SET state='done', ended=1 WHERE id=?", spec.RunID)
 	}
-	if want := "T-1:dev T-2:dev T-3:verify T-4:integrate T-5:dev"; strings.Join(got, " ") != want {
+	if want := "T-4:integrate T-1:dev T-2:dev T-3:verify T-5:dev"; strings.Join(got, " ") != want {
 		t.Fatalf("order = %v, want %s", got, want)
 	}
 }

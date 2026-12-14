@@ -62,16 +62,29 @@ export function ChatCardBody({ children, className, lines = 3, detail, bubble = 
   useLayoutEffect(() => {
     const el = ref.current
     if (!el || open) return
-    // Markdown wraps a single paragraph in a flex column. Measure the
-    // clamped paragraph itself, or the outer box for multi-block content.
-    const body = el.querySelector(':scope > div > p:only-child') ?? el
-    const check = () => setLong(body.scrollHeight - el.clientHeight > 1)
+    // Markdown wraps content in a flex column. Single-paragraph content uses
+    // line-clamp-3 so we measure its scrollHeight; multi-block content lays out
+    // at full height inside the clipped outer box, so its layout height avoids
+    // counting transparent 44px ::after touch targets on inline chips.
+    const single = el.querySelector<HTMLElement>(':scope > div > p:only-child')
+    const wrapper = el.firstElementChild as HTMLElement | null
+    const check = () => {
+      const lh = parseFloat(getComputedStyle(el).lineHeight) || 24
+      const reachesClamp = !bubble || el.clientHeight >= 3 * lh - 1
+      if (bubble && !single && wrapper) {
+        setLong(reachesClamp && wrapper.getBoundingClientRect().height - el.clientHeight > 2)
+        return
+      }
+      const body = single ?? el
+      const margin = bubble ? Math.max(12, lh * 0.6) : 1
+      setLong(reachesClamp && body.scrollHeight - el.clientHeight > margin)
+    }
     check()
     if (typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(check)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [open, children])
+  }, [open, children, bubble])
   return (
     <div className="flex min-w-0 flex-col items-start">
       <div
@@ -80,7 +93,7 @@ export function ChatCardBody({ children, className, lines = 3, detail, bubble = 
         className={cn(
           'w-full text-[13px] leading-relaxed text-pretty text-muted-foreground [overflow-wrap:anywhere]',
           bubble && 'text-[15px] leading-[1.6] text-inherit',
-          !open && (bubble ? 'max-h-[3lh] max-lg:has-[>div>p:only-child]:max-h-none overflow-hidden [&>div>p:only-child]:line-clamp-3' : lines === 3 ? 'line-clamp-3' : 'line-clamp-4'),
+          !open && (bubble ? 'max-h-[calc(3lh+0.5rem)] has-[>div>p:only-child]:max-h-[3lh] max-lg:has-[>div>p:only-child]:max-h-none overflow-hidden [&>div>p:only-child]:line-clamp-3' : lines === 3 ? 'line-clamp-3' : 'line-clamp-4'),
           className,
         )}
       >

@@ -1,3 +1,4 @@
+import { QuotaCard } from './quota-card'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { Component, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -13,7 +14,7 @@ import { Pill, TimeAgo } from '@/components/common'
 import { MemberAvatar, InboxAvatar } from '@/components/bot/avatar'
 import { isCodeDesign } from '@/components/design/card'
 import { CardLabels } from '@/components/task/labels'
-import { DesignChatCard } from '@/components/design/chat-card'
+import { DesignChatCard, DesignProgress } from '@/components/design/chat-card'
 import { TraceButton } from '@/components/task/trace'
 import { ScreenshotThumb } from '@/components/task/screens'
 import { skipError, useAllBots, useDecide, useProjects, useRetrySend, useSend, useTaskAction } from '@/lib/queries'
@@ -67,12 +68,12 @@ export function AuthorAvatar({ author, bot, completed, size = 32 }: { completed?
   )
 }
 
-export function Mention({ bot, you, own }: { bot?: Bot; you?: boolean; own?: boolean }) {
+export function Mention({ bot, you, own, bubble }: { bot?: Bot; you?: boolean; own?: boolean; bubble?: boolean }) {
   const { t } = useTranslation()
   const fresh = useFreshReferences()
   if (you) return <span className={mentionCapsule}>{t('chat.you')}</span>
   if (!bot) return null
-  return <MentionChip bot={bot} own={own} onOpenChange={fresh} />
+  return <MentionChip bubble={bubble} bot={bot} own={own} onOpenChange={fresh} />
 }
 
 // ---------- list ----------
@@ -275,7 +276,7 @@ export function MessageList({
   }
 
   return (
-    <MarkdownReferences.Provider value={references}>
+    <MarkdownReferences.Provider value={references.standard}>
     <ol ref={listRef} role="log" className="space-y-1 px-4 py-5 lg:px-6" aria-live="polite">
       {messages.map((m, i) => {
         const prev = messages[i - 1]
@@ -294,19 +295,29 @@ export function MessageList({
                 <ChevronDown className="size-3.5 group-open/updates:rotate-180" aria-hidden />
               </summary>
               <div className="space-y-2">
-                {messages.slice(i, end).map((update, j) => (
-                  <MessageBoundary key={update.id} message={update}>
-                    <MessageRow {...{directPm, compact, taskById, lookup, onTaskClick, highlightedDecision}} message={update}
-                      showHead={!j || update.author !== messages[i + j - 1].author} onRetry={retrySend} onDecisionClick={jumpToDecision} />
-                  </MessageBoundary>
-                ))}
+                {messages.slice(i, end).map((update, j) => {
+                  const prevUpdate = j ? messages[i + j - 1] : undefined
+                  const sameUpdateAuthor = !!prevUpdate && (prevUpdate.author === update.author ||
+                    (group && !!lookup(update.author) && lookup(update.author) === lookup(prevUpdate.author)))
+                  return (
+                    <MarkdownReferences.Provider key={update.id} value={group ? references.bubble : references.standard}>
+                      <MessageBoundary message={update}>
+                        <MessageRow {...{directPm, compact, taskById, lookup, onTaskClick, highlightedDecision}} message={update}
+                          showHead={!sameUpdateAuthor} onRetry={retrySend} onDecisionClick={jumpToDecision} />
+                      </MessageBoundary>
+                    </MarkdownReferences.Provider>
+                  )
+                })}
               </div>
             </details>
           </li>
         }
         // The thinking line carries no name head, so whatever follows it starts a new run (ui-design-language 一.4).
         const acceptanceHead = group && m.kind === 'result' && !m.actions?.length && (m.acceptanceResult || m.acceptance)
-        const firstOfRun = !!acceptanceHead || (m.kind === 'decision' && m.conversationId?.startsWith('pm:')) || !prev || sameUpdates(messages[i - 2], prev) || newDay || prev.author !== m.author || prev.kind === 'progress' ||
+        const isGroupBubble = (msg?: Message) => msg?.kind === 'text' || msg?.kind === 'event'
+        const sameBot = group && isGroupBubble(m) && isGroupBubble(prev) && prev.author !== m.author &&
+          !!lookup(m.author) && lookup(m.author) === lookup(prev.author)
+        const firstOfRun = !!acceptanceHead || (m.kind === 'decision' && m.conversationId?.startsWith('pm:')) || !prev || sameUpdates(messages[i - 2], prev) || newDay || (prev.author !== m.author && !sameBot) || prev.kind === 'progress' ||
           (!compact && !group && (m.kind === 'dispatch' || prev.kind === 'event' || m.at - prev.at > 10 * 60_000))
         return (
           <li
@@ -315,22 +326,24 @@ export function MessageList({
             data-send-status={m.kind === 'text' ? m.localStatus : undefined}
             className={firstOfRun && i > 0 && !isUpdate(prev) ? 'pt-3' : undefined}
           >
-            <MessageBoundary message={m}>
-              {newDay && <DaySeparator at={m.at} />}
-              <MessageRow
-                directPm={directPm}
-                compact={compact}
-                message={m}
-                taskById={taskById}
-                lookup={lookup}
-                showHead={firstOfRun}
-                onTaskClick={onTaskClick}
-                onDecisionClick={jumpToDecision}
-                highlightedDecision={highlightedDecision}
-                onRetry={retrySend}
-                newerDesign={m.kind === 'prototype' ? latestDesign.get(`${m.conversationId}|${m.taskId}`) : undefined}
-              />
-            </MessageBoundary>
+            <MarkdownReferences.Provider value={group && (m.kind === 'event' || (m.kind === 'text' && !m.retry)) ? references.bubble : references.standard}>
+              <MessageBoundary message={m}>
+                {newDay && <DaySeparator at={m.at} />}
+                <MessageRow
+                  directPm={directPm}
+                  compact={compact}
+                  message={m}
+                  taskById={taskById}
+                  lookup={lookup}
+                  showHead={firstOfRun}
+                  onTaskClick={onTaskClick}
+                  onDecisionClick={jumpToDecision}
+                  highlightedDecision={highlightedDecision}
+                  onRetry={retrySend}
+                  newerDesign={m.kind === 'prototype' ? latestDesign.get(`${m.conversationId}|${m.taskId}`) : undefined}
+                />
+              </MessageBoundary>
+            </MarkdownReferences.Provider>
           </li>
         )
       })}
@@ -354,7 +367,8 @@ function useMessageReferences({ projectId, ...rest }: Omit<ReferenceContext, 'bo
   const repo = useProjects().data?.find(p => p.id === projectId)?.repo
   const onOpenChange = useFreshReferences(projectId)
   const bots = projectId ? [...all.filter(b => b.projectId === projectId), ...all.filter(b => b.projectId !== projectId)] : all
-  return messageReferences({ ...rest, projectId, bots, repo, onOpenChange })
+  const context = { ...rest, projectId, bots, repo, onOpenChange }
+  return { standard: messageReferences(context), bubble: messageReferences(context, true) }
 }
 
 /** Delayed spinner for slow sends so fast (<250ms) sends stay visually quiet (ui-spec C-06). */
@@ -537,11 +551,14 @@ function MessageRow({
   }
   const direct = m.conversationId?.startsWith('pm:')
   const headerBot = directPm && (m.author === 'pm' || m.author.replace(/^bot:/, '') === directPm.id) ? directPm : bot
+  const groupText = group && m.kind === 'text' && !m.retry
+  const role = m.author === 'pm' || headerBot?.role === 'pm' ? '需求统筹' : headerBot && t(`role.${headerBot.role}`) + '智能体'
   const pmHead = direct && (m.author === 'pm' || headerBot?.role === 'pm')
   const framed = direct && m.kind === 'decision'
   const acceptance = group && m.kind === 'result' && !m.actions?.length
     ? m.acceptanceResult?.state ?? (m.acceptance && m.outcome === 'pass' ? 'passed' : undefined) : undefined
-  const width = acceptance ? 'max-w-[68rem]' : framed ? 'max-w-full'
+  const quota = group && m.kind === 'text' ? m.quota : undefined
+  const width = quota ? 'max-w-[52rem]' : acceptance ? 'max-w-[68rem]' : framed ? 'max-w-full'
     : compact || (group && m.kind === 'text' && !m.retry) ? 'max-w-[85%]'
     : group ? 'max-w-[52rem]' : 'max-w-[88%] lg:max-w-xl'
   const dispatch = group && (m.kind === 'dispatch' || m.kind === 'dispatch_batch') && m.author === 'pm'
@@ -562,10 +579,10 @@ function MessageRow({
         {showHead && (
           <div className={cn("mb-1 flex flex-wrap items-center gap-x-2 gap-y-1", framed && "mb-1.5 gap-x-1.5")}>
             <span className="text-sm font-semibold [overflow-wrap:anywhere]">{headerBot?.name ?? name}</span>
-            {acceptance ? <span className="text-xs text-muted-foreground">验收智能体 ·</span> : pmHead ? <span className="text-xs text-muted-foreground">· 需求统筹{(!compact || framed) && ' ·'}</span> : !compact && (dispatch ? (
+            {groupText ? role && <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{role}</span> : acceptance ? <span className="text-xs text-muted-foreground">验收智能体 ·</span> : pmHead ? <span className="text-xs text-muted-foreground">· 需求统筹{(!compact || framed) && ' ·'}</span> : !compact && (dispatch ? (
               <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Crown className="size-3.5 text-warning" aria-hidden />需求统筹 ·</span>
             ) : !group && bot && <Pill className="h-5" tone={bot.role === 'verify' ? 'success' : bot.role === 'dev' ? 'info' : 'primary'}>{t(`role.${bot.role}`)}</Pill>)}
-            {(!compact || framed || !!acceptance) && <TimeAgo at={m.at} />}
+            {!quota && (!compact || framed || !!acceptance || groupText) && <TimeAgo at={m.at} />}
           </div>
         )}
         {compact && !framed && m.kind === 'decision' && m.resolved && !m.chosen ?
@@ -575,12 +592,18 @@ function MessageRow({
             <BotBubble><Markdown text={m.question} trail={m.taskId && !m.question.includes(m.taskId) && <TaskChip id={m.taskId} task={task} onClick={onTaskClick}/>} /></BotBubble>
             <MetaLine icon={<Check className="size-3.5 shrink-0 text-success"/>} text={`${t('chat.chosen')}：${m.options.find(o => o.id === m.chosen)?.label || m.chosen}`} at={m.at} />
           </div> : <>
-        {m.kind === 'text' && <TextBubble compact={compact} m={m} task={task} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} highlighted={!!(m.author === 'pm' && m.decisionId && m.draftState && highlightedDecision === m.decisionId)} />}
+        {quota ? <QuotaCard quota={quota} detail={m.kind === 'text' ? m.detail : undefined} at={m.at} bot={lookup(quota.botId)} tasks={taskById} onTaskClick={onTaskClick} />
+          : m.kind === 'text' && <TextBubble compact={compact} m={m} task={task} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} highlighted={!!(m.author === 'pm' && m.decisionId && m.draftState && highlightedDecision === m.decisionId)} />}
         {m.kind === 'dispatch_batch' && <DispatchBatch items={m.items} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />}
         {m.kind === 'dispatch' && <DispatchCard m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />}
-        {m.kind === 'result' && <ResultCard detailed={group || (compact && direct)} m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />}
+        {m.kind === 'result' && (group && m.phase === 'progress' && task?.state === 'designing' && (m.designVersion != null || bot?.role === 'design') ? (
+          <DesignProgress at={m.at}>
+            <TaskRef id={task.id} title={task.title} onClick={onTaskClick} /> {task.title}
+            （{m.designRuntime || `${bot?.engine || '未知'} @ ${bot?.spaceId || '未知'}`} · {m.designVersion == null ? '版本未知' : `第 ${m.designVersion} 版`}）{m.headline && ` · ${m.headline}`}
+          </DesignProgress>
+        ) : <ResultCard detailed={group || (compact && direct)} m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />)}
         {m.kind === 'decision' && <DecisionCard m={m} onTaskClick={onTaskClick} highlighted={highlightedDecision === m.decisionId} />}
-        {m.kind === 'prototype' && <PrototypeCard m={m} labels={task?.labels} onTaskClick={onTaskClick} supersededBy={newerDesign && newerDesign > m.version ? newerDesign : undefined} />}
+        {m.kind === 'prototype' && <PrototypeCard recipient={lookup(m.handoffBotId ?? task?.botId ?? '')} m={m} labels={task?.labels} onTaskClick={onTaskClick} supersededBy={newerDesign && newerDesign > m.version ? newerDesign : undefined} />}
         {m.kind === 'investigation' && <InvestigationCard m={m} onTaskClick={onTaskClick} />}
         </>}
       </div>
@@ -669,18 +692,29 @@ function MetaLine({ text, at, icon }: { text?: string; at: number; icon?: ReactN
 }
 
 function BotBubble({ children }: { children: ReactNode }) {
-  return <div className="w-fit max-w-full rounded-2xl rounded-es-md bg-muted px-3.5 py-2 text-[15px] [overflow-wrap:anywhere] [&_[data-inline-ref]]:bg-card">{children}</div>
+  return <div className="w-fit max-w-full rounded-2xl rounded-es-md bg-muted px-3.5 py-2 text-[15px] [overflow-wrap:anywhere] [&_[data-inline-ref]:not([data-bubble-ref])]:bg-card">{children}</div>
 }
 
 function MessageBody({ message, children, compact }: { message: TextMessage; children: ReactNode; compact?: boolean }) {
+  if (message.conversationId?.startsWith('group:')) {
+    const detail = message.detail?.trim()
+    const verbose = isVerboseDetail(detail)
+    const list = /^\s*[-*+]\s+/m.test(message.text)
+    const content = <>
+      {children}
+      {detail && !verbose && <div className="mt-1 text-sm opacity-80"><Markdown text={detail} /></div>}
+    </>
+    const body = (list || detail) && !verbose ? content : <ChatCardBody bubble detail={verbose ? detail : undefined}>{content}</ChatCardBody>
+    if (compact && message.author !== 'user') return <BotBubble>{body}</BotBubble>
+    return body
+  }
   if (compact && message.author === 'user') return <>{children}{message.detail && <p className="truncate text-xs opacity-80" title={message.detail}>{message.detail}</p>}</>
-  if (compact && message.detail && (message.author === 'pm' || /(?:^|\n)[-*] |\*\*|`/.test(message.detail) || (message.conversationId?.startsWith('group:') && isVerboseDetail(message.detail)))) return (
+  if (compact && message.detail && (message.author === 'pm' || /(?:^|\n)[-*] |\*\*|`/.test(message.detail))) return (
     <>
       <BotBubble><ChatCardBody bubble detail={message.detail}>{children}</ChatCardBody></BotBubble>
       <MetaLine at={message.at} />
     </>
   )
-  if (compact && message.conversationId?.startsWith('group:')) return <><BotBubble>{children}</BotBubble><MetaLine text={message.detail} at={message.at} /></>
   if (compact) return (
     <>
       <BotBubble>{children}</BotBubble>
@@ -692,7 +726,7 @@ function MessageBody({ message, children, compact }: { message: TextMessage; chi
       <MetaLine at={message.at} />
     </>
   )
-  if (!message.conversationId?.startsWith('group:') && !message.detail) return children
+  if (!message.detail) return children
   return <ChatCardBody bubble detail={message.detail}>{children}</ChatCardBody>
 }
 
@@ -772,7 +806,8 @@ function TextBubble({ m, task, lookup, onTaskClick, compact, highlighted }: Mess
       data-decision-card={draftCardId}
       data-draft-highlighted={highlighted || undefined}
       className={cn(
-        compact ? 'w-full rounded-none border-0 bg-transparent text-[15px] overflow-visible' : m.conversationId.startsWith('group:') ? 'rounded-ss-md border-0 bg-muted text-sm' : 'rounded-ss-md text-sm',
+        compact ? 'w-full rounded-none border-0 bg-transparent text-[15px] overflow-visible' : m.conversationId.startsWith('group:') ? 'rounded-2xl border-0 bg-muted text-[15px]' : 'rounded-ss-md text-sm',
+        m.conversationId.startsWith('group:') && '[&_[data-task-chip]]:border [&_[data-task-chip]]:border-border [&_[data-task-chip]]:bg-accent [&_ul]:pl-2 [&_ul>li>span:first-child]:text-center [&_ul>li>span:first-child]:text-foreground',
         draftCardId && draftHighlightBase,
         highlighted && cn('rounded-2xl', draftHighlightActive),
       )}
@@ -785,7 +820,7 @@ function TextBubble({ m, task, lookup, onTaskClick, compact, highlighted }: Mess
             <Markdown
               text={m.text}
               streaming={m.streaming}
-              lead={m.to && <Mention bot={m.to === 'user' ? undefined : lookup(m.to)} you={m.to === 'user'} />}
+              lead={m.to && <Mention bubble={m.conversationId.startsWith('group:')} bot={m.to === 'user' ? undefined : lookup(m.to)} you={m.to === 'user'} />}
               trail={(trailRef || m.streaming) && <>{trailRef}{m.streaming && <StreamCaret />}</>}
             />
           </MessageBody>
@@ -1217,12 +1252,13 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
   )
 }
 
-function PrototypeCard({ m, labels, onTaskClick, supersededBy }: { m: PrototypeCardMessage; labels?: string[]; onTaskClick?: (id: string) => void; supersededBy?: number }) {
+function PrototypeCard({ m, recipient, labels, onTaskClick, supersededBy }: { m: PrototypeCardMessage; recipient?: Bot; labels?: string[]; onTaskClick?: (id: string) => void; supersededBy?: number }) {
   const { t } = useTranslation()
   const act = useTaskAction()
   const navigate = useNavigate()
+  const fresh = useFreshReferences()
   const delivery = m.conversationId?.startsWith('group:') && m.state === 'approved'
-  if (isCodeDesign(m) || delivery || supersededBy) {
+  if (isCodeDesign(m) || m.conversationId?.startsWith('group:') || supersededBy) {
     return (
       <DesignChatCard
         labels={labels}
@@ -1237,6 +1273,9 @@ function PrototypeCard({ m, labels, onTaskClick, supersededBy }: { m: PrototypeC
         fallbackScreenshot={m.screenshot}
         headerStart={<TaskRef id={m.taskId} onClick={onTaskClick} />}
         delivery={delivery}
+        recipient={recipient?.role === 'dev' ? <MentionChip bot={recipient} icon={<CodeXml aria-hidden className="size-4 shrink-0" />} onOpenChange={fresh} /> : undefined}
+        review={m.review}
+        onReview={() => onTaskClick?.(m.taskId)}
         supersededBy={supersededBy}
         onOpenPreview={m.site || !isCodeDesign(m) ? () => navigate({ to: '/proto/$protoId', params: { protoId: m.prototypeId }, search: { task: m.taskId } }) : undefined}
       />
