@@ -87,11 +87,19 @@ func TestInvestigationEndToEnd(t *testing.T) {
 	}
 	cancel()
 
-	ms, _ := st.Messages("pm:demo")
+	// The report's proposals are routed after the run is committed, so the card gains "routed" a moment
+	// after the task turns done.
 	var card *model.Message
-	for i := range ms {
-		if ms[i].Kind == "investigation" {
-			card = &ms[i]
+	for routeBy := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		card = nil
+		ms, _ := st.Messages("pm:demo")
+		for i := range ms {
+			if ms[i].Kind == "investigation" {
+				card = &ms[i]
+			}
+		}
+		if (card != nil && card.Body["routed"] != nil) || time.Now().After(routeBy) {
+			break
 		}
 	}
 	if card == nil {

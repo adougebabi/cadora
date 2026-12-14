@@ -483,8 +483,21 @@ func (n *Node) cache(ctx context.Context, url string, rep *reporter) (string, er
 			return "", err
 		}
 	}
-	if _, err := git(ctx, cache, "fetch", "-q", "--prune", "origin", "+refs/heads/*:refs/remotes/origin/*"); err != nil {
-		return "", fmt.Errorf("拉取 origin 失败：%w", err)
+	// A push from another task's worktree updates the same remote-tracking refs outside this lock; when git
+	// reports a held ref lock, wait a moment and fetch again instead of failing the task.
+	for attempt := 0; ; attempt++ {
+		_, err := git(ctx, cache, "fetch", "-q", "--prune", "origin", "+refs/heads/*:refs/remotes/origin/*")
+		if err == nil {
+			break
+		}
+		if attempt >= 4 || !strings.Contains(err.Error(), "cannot lock ref") {
+			return "", fmt.Errorf("拉取 origin 失败：%w", err)
+		}
+		select {
+		case <-ctx.Done():
+			return "", fmt.Errorf("拉取 origin 失败：%w", err)
+		case <-time.After(time.Duration(attempt+1) * 200 * time.Millisecond):
+		}
 	}
 	// Conflict resolutions made in any worktree of this cache are recorded and replayed (see autoResolve).
 	if strings.TrimSpace(gitOr(ctx, cache, "config", "--get", "rerere.enabled")) != "true" {
