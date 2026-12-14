@@ -53,6 +53,12 @@ export function EngineLimit({ engine, spaceId, spaceName }: { spaceId: string; s
             : '下次重试时间未知，等待重新检测'}</p>
           <div className="ml-auto"><ResetButton spaceId={spaceId} name={name} localPause={engine.localPause} /></div>
         </div>
+        {!!engine.probeAt && (
+          <p className="text-xs text-muted-foreground">
+            每分钟自动探测，可用后自动解除{engine.probeAt > now && `，下次 ${new Date(engine.probeAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`}
+            {engine.probeNote && `；上次：${engine.probeNote}`}
+          </p>
+        )}
         {name === 'API 引擎' && <p className="text-xs text-muted-foreground">最多解除 15 分钟，仅跳过本地拦截。服务商仍可能拒绝请求。</p>}
       </dd>
     </div>

@@ -164,8 +164,11 @@ var schemaV48 string
 //go:embed schema_v49.sql
 var schemaV49 string
 
+//go:embed schema_v50.sql
+var schemaV50 string
+
 // migrations[i] moves the schema from version i to i+1.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29, schemaV30, schemaV31, schemaV32, schemaV33, schemaV34, schemaV35, schemaV36, schemaV37, schemaV38, schemaV39, schemaV40, schemaV41, schemaV42, schemaV43, schemaV44, schemaV45, schemaV46, schemaV47, schemaV48, schemaV49}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29, schemaV30, schemaV31, schemaV32, schemaV33, schemaV34, schemaV35, schemaV36, schemaV37, schemaV38, schemaV39, schemaV40, schemaV41, schemaV42, schemaV43, schemaV44, schemaV45, schemaV46, schemaV47, schemaV48, schemaV49, schemaV50}
 
 // SchemaVersion is the schema version this binary migrates databases to (the number of migrations).
 func SchemaVersion() int { return len(migrations) }
@@ -314,6 +317,12 @@ func (s *Store) migrate() error {
 				migration = ""
 			}
 		}
+		if migration == schemaV50 { // matched by content: its number is taken at merge time
+			if migration, err = withoutExistingColumns(tx, migration); err != nil {
+				tx.Rollback()
+				return err
+			}
+		}
 		if _, err := tx.Exec(migration); err != nil {
 			tx.Rollback()
 			return fmt.Errorf("migrate schema to v%d: %w", v+1, err)
@@ -339,6 +348,32 @@ func (s *Store) migrate() error {
 		}
 	}
 	return checkSchema(s.db, v, nil)
+}
+
+// withoutExistingColumns drops each "ALTER TABLE t ADD COLUMN c ..." statement whose column t already has
+// (SQLite has no ADD COLUMN IF NOT EXISTS), keeping the rest of the migration as it is.
+func withoutExistingColumns(tx *sql.Tx, migration string) (string, error) {
+	var code []string // comment lines dropped first: a comment may hold a semicolon
+	for _, line := range strings.Split(migration, "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(line), "--") {
+			code = append(code, line)
+		}
+	}
+	var keep []string
+	for _, stmt := range strings.SplitAfter(strings.Join(code, "\n"), ";") {
+		f := strings.Fields(stmt)
+		if len(f) >= 6 && strings.EqualFold(f[0], "ALTER") && strings.EqualFold(f[3], "ADD") && strings.EqualFold(f[4], "COLUMN") {
+			var exists bool
+			if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info(?) WHERE name=?)", f[2], f[5]).Scan(&exists); err != nil {
+				return "", err
+			}
+			if exists {
+				continue
+			}
+		}
+		keep = append(keep, stmt)
+	}
+	return strings.Join(keep, ""), nil
 }
 
 var addColumnOnly = regexp.MustCompile(`(?is)^\s*ALTER\s+TABLE\s+(\w+)\s+ADD\s+COLUMN\s+(\w+)\b[^;]*;\s*$`)

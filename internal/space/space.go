@@ -346,6 +346,9 @@ func (n *Node) hello(ctx context.Context) error {
 	if len(out.Targets) > 0 {
 		go n.watchTargets(ctx, out.Targets)
 	}
+	if len(out.Probes) > 0 {
+		n.probeEngines(ctx, out.Probes)
+	}
 	if out.CleanupID != "" {
 		n.wg.Add(1) // Run waits for it, so nothing is still deleting once the node has stopped
 		go func() {

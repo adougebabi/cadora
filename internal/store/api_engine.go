@@ -164,14 +164,14 @@ func (s *Store) saveAPIEngine(in EngineAPIInput) (*EngineAPIView, error) {
 			return err
 		}
 		if (key != "" && key != old.Key) || in.BaseURL != old.BaseURL {
-			if _, err := tx.Exec(`UPDATE engine_accounts SET state='ok',limited_until=0,limit_reason='',limit_reset=0,limit_source='',fails=0
+			if _, err := tx.Exec(`UPDATE engine_accounts SET `+clearLimit+`,fails=0
 				WHERE engine=? AND state='limited' AND limit_source IN ('api_auth','api_balance')`, engine.APIEngineLabel); err != nil {
 				return err
 			}
 			if err := refreshAPIEngineAccounts(tx, now); err != nil { // settings may still be incomplete
 				return err
 			}
-			if err := resumeQuota(tx, now, "", ""); err != nil {
+			if _, err := resumeQuota(tx, now, "", "", ""); err != nil {
 				return err
 			}
 		}

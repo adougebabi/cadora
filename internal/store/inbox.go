@@ -27,7 +27,7 @@ func (s *Store) blockedInbox(decisions []model.Decision, dismissed map[string]bo
 		return &items[len(items)-1]
 	}
 
-	rows, err := s.db.Query(`SELECT e.space_id, s.name, e.engine, e.limited_until,e.limit_reason,e.limit_reset,e.limit_source
+	rows, err := s.db.Query(`SELECT e.space_id, s.name, e.engine, e.limited_until,e.limit_reason,e.limit_reset,e.limit_source,e.probe_at,e.probe_note
 		FROM engine_accounts e JOIN spaces s ON s.id=e.space_id
 		WHERE e.state='limited' AND e.limit_source!='quick_failure' ORDER BY s.id,e.engine`)
 	if err != nil {
@@ -35,10 +35,10 @@ func (s *Store) blockedInbox(decisions []model.Decision, dismissed map[string]bo
 	}
 	for rows.Next() {
 		var target model.QuotaTarget
-		var space, reason, source string
-		var until int64
+		var space, reason, source, note string
+		var until, probeAt int64
 		var reset bool
-		if err := rows.Scan(&target.SpaceID, &space, &target.Name, &until, &reason, &reset, &source); err != nil {
+		if err := rows.Scan(&target.SpaceID, &space, &target.Name, &until, &reason, &reset, &source, &probeAt, &note); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -46,7 +46,7 @@ func (s *Store) blockedInbox(decisions []model.Decision, dismissed map[string]bo
 		if source == "auth" || source == "api_auth" {
 			label = "鉴权失败"
 		}
-		quota(target, space+" · "+target.Name+" "+label, s.limitHint(reason, until, reset), s.now(), true)
+		quota(target, space+" · "+target.Name+" "+label, s.limitHint(reason, until, reset)+s.probeHint(probeAt, note), s.now(), true)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
