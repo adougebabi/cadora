@@ -2234,11 +2234,11 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		}
 		return nil
 	})
-	if err == nil {
-		s.signalQueueChange()
-	}
 	if err == nil && after != nil {
 		after()
+	}
+	if err == nil {
+		s.signalQueueChange()
 	}
 	if err == nil {
 		// A run ending is the moment a failure, one retry too many or a queue left idle appears: check
