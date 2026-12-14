@@ -6,7 +6,7 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url))
-const out = process.argv[2] ?? fileURLToPath(new URL('../../docs/screenshots/t-49/', import.meta.url))
+const out = process.argv[2] ?? fileURLToPath(new URL('../../artifacts/T-49/', import.meta.url))
 const url = 'http://localhost:4949/'
 const boardUrl = `${url}#/p/cc/group?tab=board`
 await mkdir(out, { recursive: true })

@@ -1,7 +1,7 @@
-import { blockedTasks } from '@/lib/engine-impact'
+import { collectLimitedEngineImpacts } from '@/lib/engine-impact'
 import { BotSlots } from '@/components/space/bot-slots'
 import { projectRuns, useSlotSnapshot } from '@/lib/slots'
-import { EngineImpact, QuotaActions, TaskResetButton } from '@/components/engine-limit'
+import { BoardEngineLimitNotice } from '@/components/engine-limit'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -62,7 +62,7 @@ import {
   laneCards,
   normalizePriority,
   normalizeSize,
-  queueText,
+  cardQueueText,
   subtaskProgress,
   boardCards,
   parentSummary,
@@ -100,6 +100,7 @@ import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMe
 import { TaskChip } from '@/components/chat/thinking'
 import { MentionChip } from '@/components/chat/references'
 import { TraceButton } from './trace'
+import { shortWaitReason } from '@/lib/wait-reason'
 import { useSpaces, useMoveTask, useTaskAction } from '@/lib/queries'
 import type { Bot, Criterion, Task } from '@/lib/types'
 
@@ -284,6 +285,7 @@ function BlockedSubtasks({ subtasks, bots, className }: { subtasks: Task[]; bots
     <div data-blocked-subtasks className={cn('min-w-0 text-[13px] font-medium text-warning tabular-nums', className)}>
       {blocked.map((task, index) => {
         const bot = bots.find(b => b.id === task.botId)
+        const reason = blockedReason(task) || t(`taskState.${task.state}`)
         return (
           <div key={task.id} className="rounded-lg">
             {index === 0 && (
@@ -300,7 +302,7 @@ function BlockedSubtasks({ subtasks, bots, className }: { subtasks: Task[]; bots
                 params={{ pid: task.projectId, tid: task.id }}
                 className="flex min-h-11 min-w-0 flex-1 items-center gap-1 rounded-lg px-1 outline-none hover:bg-warning/10 focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{blockedReason(task) || t(`taskState.${task.state}`)}</span>
+                <span className="line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere]" title={reason}>{reason}</span>
                 <ChevronRight className="size-4 shrink-0" aria-hidden />
               </Link>
             </div>
@@ -385,13 +387,13 @@ export function TaskRow({
       {task.parkedReason && !task.queueWait && (
         <p className="mt-2 flex items-start gap-1.5 text-[13px] text-warning">
           <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
-          {task.parkedReason}
+          <span className="line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere]">{blockedReason(task)}</span>
         </p>
       )}
       {(task.queueRank || task.queueWait || task.waiting) && (
         <p className="mt-2 flex items-start gap-1.5 text-[13px] text-muted-foreground tabular-nums">
           <Clock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{queueText(task)}</span>
+          <span className="line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere]">{cardQueueText(task)}</span>
         </p>
       )}
     </div>
@@ -524,7 +526,7 @@ function SubtaskFold({
               const blocked = isBlockedSubtask(sub)
               const canceled = sub.state === 'canceled'
               const matched = !!searchQuery && !!matchedSubtaskIds?.has(sub.id)
-              const reason = canceled ? '' : sub.queueWait === 'quota' ? '额度受限' : blocked ? blockedReason(sub) || t(`taskState.${sub.state}`) : queueText(sub)
+              const reason = canceled ? '' : blocked ? blockedReason(sub) || t(`taskState.${sub.state}`) : cardQueueText(sub)
               return (
                 <li
                   key={sub.id}
@@ -555,11 +557,10 @@ function SubtaskFold({
                     <TaskStateBadge state={sub.state} className="shrink-0" />
                   </Link>
                   </div>
-                  {sub.queueWait === 'dependency_error' && <p className="px-2 pb-1 text-xs text-muted-foreground whitespace-pre-wrap [overflow-wrap:anywhere]">{sub.waiting}</p>}
+                  {sub.queueWait === 'dependency_error' && <p className="px-2 pb-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">{shortWaitReason(sub.waiting ?? '', { queueWait: 'dependency_error' })}</p>}
                   {canceled && sub.parkedReason?.trim() && (
                     <p className="px-2 pb-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">{blockedReason(sub)}</p>
                   )}
-                  {sub.quotaTarget && <TaskResetButton target={sub.quotaTarget} />}
                 </li>
               )
             })}
@@ -641,6 +642,7 @@ function BoardHeader({
   laneVisibility = DEFAULT_BOARD_LANE_VISIBILITY,
   onToggleLane,
   labelFilter,
+  limitNotice,
 }: {
   headerAction?: ReactNode
   /** Real runs occupying slots (same source as the space page); undefined when unknown. */
@@ -654,12 +656,13 @@ function BoardHeader({
   laneVisibility?: BoardLaneVisibility
   onToggleLane?: (lane: ToggleableLaneKey) => void
   labelFilter?: ReactNode
+  limitNotice?: ReactNode
 }) {
   const { t } = useTranslation()
-  // I-23: one toolbar row on wide boards — status segments, search, label filter, new task, then the folded-lane
-  // toggles at the top right. Narrow boards wrap the same controls instead of scrolling them away.
+  // I-23 / T-340: status segments, search, label filter, new task, folded-lane toggles, and right-aligned limit hint.
+  // Narrow boards wrap controls naturally without horizontal overflow or layout shift when the limit hint disappears.
   return (
-    <div data-testid="board-toolbar" className="flex flex-wrap items-center gap-2 border-b bg-toolbar px-2 py-2.5 @sm:px-5 @min-[74rem]:flex-nowrap">
+    <div data-testid="board-toolbar" className="flex flex-wrap items-center gap-2 border-b bg-toolbar px-2 py-2.5 @sm:px-5">
       <div role="group" aria-label="筛选任务" data-testid="status-filters" className="filter-row @min-[66rem]:flex-none">
         {filters.map(({ key, label, icon: Icon, tone }, i) => (
           <button key={label} type="button" className="filter-chip" data-status-filter={key} aria-pressed={filter === i} disabled={!onFilter} onClick={() => onFilter?.(i)}>
@@ -677,7 +680,7 @@ function BoardHeader({
         role="group"
         aria-label={t('board.hiddenLanesAria')}
         data-testid="lane-toggles"
-        className="hidden min-[769px]:flex w-full flex-wrap items-center gap-1.5 @sm:ms-auto @sm:w-auto @sm:justify-end @min-[74rem]:flex-nowrap"
+        className="hidden min-[769px]:flex flex-wrap items-center gap-1.5"
       >
         {TOGGLEABLE_LANES.map((laneKey) => {
           const open = laneVisibility[laneKey]
@@ -715,6 +718,11 @@ function BoardHeader({
           )
         })}
       </div>
+      {limitNotice && (
+        <div className="ms-auto max-w-full min-w-0 shrink-0">
+          {limitNotice}
+        </div>
+      )}
     </div>
   )
 }
@@ -737,7 +745,7 @@ function hasProblem(task: Task) {
     task.flags.some(flag => /失败|阻塞|blocked|failed/i.test(flag))
 }
 
-function LaneSwitcher({ tabs, counts, active, onSelect, subtasks, showCanceled, onToggleCanceled }: {
+function LaneSwitcher({ tabs, counts, active, onSelect, subtasks, showCanceled, onToggleCanceled, limitNotice }: {
   showCanceled: boolean
   onToggleCanceled: () => void
   tabs: Record<MobileTab, Task[]>
@@ -745,6 +753,7 @@ function LaneSwitcher({ tabs, counts, active, onSelect, subtasks, showCanceled, 
   active: MobileTab
   onSelect: (lane: MobileTab) => void
   subtasks: Map<string, Task[]>
+  limitNotice?: ReactNode
 }) {
   const moreActive = TOGGLEABLE_LANES.some(key => key === active)
   const problemCount = (key: ToggleableLaneKey) => tabs[key].filter(task =>
@@ -805,6 +814,11 @@ function LaneSwitcher({ tabs, counts, active, onSelect, subtasks, showCanceled, 
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      {limitNotice && (
+        <div data-testid="mobile-limit-row" className="flex items-center justify-end pt-1">
+          {limitNotice}
+        </div>
+      )}
     </div>
   )
 }
@@ -947,6 +961,10 @@ export function TaskBoard({
 }) {
   const { t } = useTranslation()
   const spaces = useSpaces()
+  const limitedImpacts = useMemo(() => collectLimitedEngineImpacts(spaces.data, tasks), [spaces.data, tasks])
+  const limitNotice = limitedImpacts.length > 0
+    ? <BoardEngineLimitNotice impacts={limitedImpacts} bots={bots} />
+    : null
   // Polled every 3 s so the running count drops back within seconds after a run ends.
   const slots = useSlotSnapshot()
   const runs = useMemo(() => projectRuns(slots.data, projectId), [slots.data, projectId])
@@ -1582,6 +1600,7 @@ export function TaskBoard({
         labelFilter={onLabelChange && (labels.length > 0 || label) && (
           <LabelFilterButton labels={labels} label={label} onChange={onLabelChange} />
         )}
+        limitNotice={limitNotice}
       /> : toolbar === 'search' ? (
         <div className="px-3 pt-2">
           <Input autoFocus id="board-search" type="search" aria-label="搜索任务" placeholder="搜索任务、负责人或标签" value={query} onChange={e => setQuery(e.target.value)} className="h-11 rounded-full bg-card"/>
@@ -1603,7 +1622,7 @@ export function TaskBoard({
       {!desktop && <LaneSwitcher showCanceled={laneVisibility.canceled} onToggleCanceled={() => {
         toggleLane('canceled')
         handleSelectMobileTab(laneVisibility.canceled ? (activeKey === 'canceled' ? 'todo' : activeKey) : 'canceled')
-      }} tabs={lanesMap} counts={boardCounts} active={activeKey} onSelect={handleSelectMobileTab} subtasks={subtasks} />}
+      }} tabs={lanesMap} counts={boardCounts} active={activeKey} onSelect={handleSelectMobileTab} subtasks={subtasks} limitNotice={limitNotice} />}
       <p className="sr-only" id="board-keyboard-help">
         {t('board.keyboardHelp')}
       </p>
@@ -1665,9 +1684,6 @@ export function TaskBoard({
               {desktop ? <LaneHeader laneKey={lane.key} sortable={lane.sortable} count={boardCounts.lanes[lane.key]} /> :
                 TOGGLEABLE_LANES.some(key => key === activeKey) && <h3 data-testid={`mobile-lane-heading-${activeKey}`} className="text-sm font-semibold">{tabTitles[activeKey]} ({boardCounts.lanes[activeKey]})</h3>}
 
-              {lane.key === 'todo' && spaces.data?.flatMap(space => space.engines.map(engine => (
-                <EngineImpact key={space.id + engine.name} spaceName={space.name} engine={engine} count={blockedTasks(tasks, space.id, engine)} />
-              )))}
               {cards.length === 0 ? (
                 <div className="grid content-start justify-items-start gap-2 px-2 py-3">
                   <span className="grid size-8 place-items-center text-muted-foreground" aria-hidden>
@@ -1748,7 +1764,6 @@ export function TaskBoard({
                     searchMatched={searchState.active && searchState.directCardIds.has(task.id)}
                     matchedSubtaskIds={searchState.matchedSubtasksByParent.get(task.id)}
                   />
-                  {task.quotaTarget && <TaskResetButton target={task.quotaTarget} />}
                 </div>)}
               </section>}
             </section>
@@ -1824,9 +1839,10 @@ function BoardCard({
   const pm = bots.find(b => b.role === 'pm' && !b.deleted)
   const dependencyError = task.queueWait === 'dependency_error'
   const [reasonOpen, setReasonOpen] = useState(false)
-  // queueText already carries the parked reason for waiting tasks; don't repeat it in the expanded reason.
-  const queued = queueText(task) || task.queueReason || ''
-  const reason = [task.parkedReason && !queued.includes(task.parkedReason) ? task.parkedReason : '', queued].filter(Boolean).join(' · ')
+  // cardQueueText already carries the parked reason for waiting tasks; don't repeat it in the expanded reason.
+  const queued = cardQueueText(task) || task.queueReason || ''
+  const parked = task.parkedReason ? blockedReason(task) : ''
+  const reason = [parked && !queued.includes(parked) ? parked : '', queued].filter(Boolean).join(' · ')
   const detailText = run ? run.trace.split('\n')[0] : bot ? '' : task.summary
 
   return (
@@ -1948,7 +1964,7 @@ function BoardCard({
       {task.parkedReason && !task.queueWait && (
         <p className="flex items-start gap-1 text-xs text-warning [overflow-wrap:anywhere]">
           <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          <span className="min-w-0 flex-1">{task.parkedReason}</span>
+          <span className="line-clamp-2 min-w-0 flex-1">{blockedReason(task)}</span>
         </p>
       )}
 
@@ -1961,13 +1977,12 @@ function BoardCard({
       {!dependencyError && (task.queueRank || task.queueWait || task.waiting) && (
         <p className="flex items-start gap-1.5 text-[13px] text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
           <Clock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          <span className="min-w-0 flex-1">{queueText(task)}</span>
+          <span className="line-clamp-2 min-w-0 flex-1">{cardQueueText(task)}</span>
         </p>
       )}
 
       </>}
       <ParentTaskLink task={task} />
-      <QuotaActions task={task} />
       {subtasks?.length && !visibleChildren?.length ? <SubtaskProgressLine subtasks={subtasks} /> : visibleChildren && visibleChildren.length > 0 && (
         <SubtaskFold
           parent={task}

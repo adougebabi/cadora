@@ -7,3 +7,5 @@
 !/examples/plugins/*/go.mod
 /.pnpm-store/
 artifacts/
+docs/screenshots/
+docs/prototypes/

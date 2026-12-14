@@ -120,7 +120,7 @@ func (f *flowTx) retryTransient(id, bot, summary, failure string, count int) err
 	}
 	delay := 30 * time.Second << count
 	at := f.now + delay.Milliseconds()
-	when := time.UnixMilli(at).In(f.s.Now().Location()).Format("01-02 15:04:05 MST")
+	when := atBeijing(at, "01-02 15:04:05")
 	kind := "临时错误"
 	if failure == engine.FailureNetwork || networkDNSError.MatchString(summary) {
 		kind = "网络或 DNS 临时错误"

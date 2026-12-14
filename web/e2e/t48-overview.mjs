@@ -1,4 +1,4 @@
-// Build with the real API client, then run node e2e/t48-overview.mjs ../docs/screenshots/t-48.
+// Build with the real API client, then run node e2e/t48-overview.mjs ../artifacts/T-48.
 import { chromium, expect } from '@playwright/test'
 import { mkdir, readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'

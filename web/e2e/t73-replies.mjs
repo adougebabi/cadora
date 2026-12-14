@@ -39,8 +39,8 @@ try {
     await page.route('http://cadora.test/**', route => {
       const path = decodeURIComponent(new URL(route.request().url()).pathname)
       if (path.startsWith('/api/v1/artifacts/')) {
-        const size = path.endsWith('375') ? 375 : 1280
-        return route.fulfill({path:fileURLToPath(new URL(`../../docs/screenshots/t-60/${theme}-${size}-chat.png`,import.meta.url))})
+        // Any PNG stands in for a prototype screenshot here.
+        return route.fulfill({path:fileURLToPath(new URL('../public/icon-512.png',import.meta.url))})
       }
       if (path.startsWith('/api/')) return route.fulfill({json:data[path.slice(8)] ?? []})
       return route.fulfill({path:fileURLToPath(new URL('../dist'+(path==='/'?'/index.html':path),import.meta.url))})
