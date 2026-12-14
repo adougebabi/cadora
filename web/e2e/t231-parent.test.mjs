@@ -18,7 +18,10 @@ test('C1–C3、C5 当子任务流转时，应只移动父卡片且不增加运�
     assert.equal(projectActivity(tasks).running, runningTaskCount(tasks.slice(1)))
     assert.equal(parent.state, 'triage')
   }
-  assert.equal(blockedReason({ state: 'canceled' }), '已取消，未记录原因')
+  assert.equal(blockedReason({ state: 'canceled' }), '')
+  const canceled = [parent, { ...child, state: 'canceled', parkedReason: '改用分层头像' }]
+  assert.deepEqual(laneTasks(canceled, 'doing'), [])
+  assert.equal(laneTasks(canceled, 'done')[0].id, parent.id)
   assert.deepEqual(laneTasks([{ ...parent, state: 'canceled' }, child], 'doing'), [])
 })
 

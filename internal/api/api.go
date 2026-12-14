@@ -354,7 +354,15 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 			}
 			return t, err
 		}
-		t, err := s.Store.TaskAction(r.PathValue("id"), r.PathValue("action"))
+		var input struct {
+			Reason string `json:"reason"`
+		}
+		if r.PathValue("action") == "cancel" {
+			if err := decode(r, &input, 64<<10); err != nil {
+				return nil, err
+			}
+		}
+		t, err := s.Store.TaskActionWithReason(r.PathValue("id"), r.PathValue("action"), "user", input.Reason)
 		if err == nil {
 			s.wakeSpaces()
 		}

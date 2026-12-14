@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { ArrowLeft, Bot, CornerDownRight } from 'lucide-react'
+import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { DrawerClose } from '@/components/ui/drawer'
@@ -19,7 +20,8 @@ import { hasValue } from '@/lib/task-detail'
 export function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; latest?: Run }) {
   const { t } = useTranslation()
   const act = useTaskAction()
-  const [dialog, setDialog] = useState<'assign' | 'trace' | null>(null)
+  const [dialog, setDialog] = useState<'assign' | 'trace' | 'cancel' | null>(null)
+  const [reason, setReason] = useState('')
   const trace = task.execution?.trace
   const log = useRunLog(dialog === 'trace' && !trace && latest ? latest.id : null, latest?.state === 'running' || latest?.state === 'queued')
   const paused = task.state === 'paused'
@@ -34,10 +36,13 @@ export function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; la
   if (paused) items.push('resume')
   if (!paused) items.push('retry')
   if (task.canSkip) items.push('skip')
-  items.push('cancel')
+  if (task.state !== 'canceled') items.push('cancel')
   const action = (name: typeof items[number] | 'reopen') =>
-    act.mutate({ taskId: task.id, action: name }, {
-      onSuccess: () => { if (name !== 'skip') toast(t('toast.done')) },
+    act.mutate({ taskId: task.id, action: name, reason: name === 'cancel' ? reason.trim() : undefined }, {
+      onSuccess: () => {
+        if (name === 'cancel') setDialog(null)
+        if (name !== 'skip') toast(t('toast.done'))
+      },
       onError: (e) => { if (name !== 'skip') toast.error(e.message) },
     })
   return (
@@ -69,6 +74,7 @@ export function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; la
             {trace || (log.isError ? '日志加载失败，请重新打开重试' : latest && log.isPending ? '正在加载日志…' : log.data?.lines?.join('\n') || t('run.noLog'))}
           </pre>
         </TraceOverlay>
+        {!done && task.state !== 'canceled' && <Button variant="outline" className="hidden min-[769px]:inline-flex" onClick={() => setDialog('cancel')}>取消任务</Button>}
         {!done && (
           <TaskDrawer trigger={<Button variant="outline" className="min-[769px]:hidden">更多</Button>} title="更多操作">
             <div className="flex flex-col gap-2 overflow-y-auto overscroll-contain">
@@ -76,7 +82,7 @@ export function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; la
                 <DrawerClose
                   key={a}
                   disabled={act.isPending}
-                  onClick={() => action(a)}
+                  onClick={() => a === 'cancel' ? setDialog('cancel') : action(a)}
                   render={<Button type="button" size="touch" variant={a === 'cancel' ? 'destructive' : 'ghost'} className="justify-start focus-visible:ring-inset" />}
                 >
                   {a === 'pause' ? '暂停运行' : a === 'resume' ? '恢复运行' : t(`task.actions.${a}`)}
@@ -86,6 +92,18 @@ export function TaskToolbar({ task, pid, latest }: { task: Task; pid: string; la
           </TaskDrawer>
         )}
       </div>
+      <Dialog open={dialog === 'cancel'} onOpenChange={open => !open && setDialog(null)}>
+        <DialogContent className="min-w-0">
+          <DialogTitle>取消任务 {task.id}</DialogTitle>
+          <form className="grid gap-3" onSubmit={e => { e.preventDefault(); action('cancel') }}>
+            <label className="grid gap-2 text-sm">
+              取消原因（选填）
+              <Input value={reason} onChange={e => setReason(e.target.value)} placeholder="用户主动取消" />
+            </label>
+            <Button variant="destructive" disabled={act.isPending} type="submit">确认取消</Button>
+          </form>
+        </DialogContent>
+      </Dialog>
       <Dialog open={dialog === 'assign'} onOpenChange={open => !open && setDialog(null)}>
         <DialogContent className="min-w-0">
           <DialogTitle>{task.id} · 重新指派</DialogTitle>
