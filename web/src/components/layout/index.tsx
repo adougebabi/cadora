@@ -261,8 +261,7 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
             const name = project.title.split(' · ')[0]
             const team = bots.filter(b => b.projectId === pid)
             const pm = team.find(b => b.role === 'pm')
-            const { running, queued } = activity.get(pid) ?? {}
-            const count = [running && running + ' 运行中', queued && queued + ' 排队'].filter(Boolean).join(' · ')
+            const running = activity.get(pid)?.running
             const expanded = compact || term || (expandedById[pid] ?? project === selected)
             const Chevron = expanded ? ChevronDown : ChevronRight
             const group = location.pathname === '/p/' + pid + '/group'
@@ -301,8 +300,7 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
                       {team.length ? <TeamAvatar team={team} size={24} /> : <Boxes className="size-6" />}
                       {compact && !!running && <span className="rail-running" aria-label="有任务运行中" />}
                     </span>
-                    {!compact && <><span className="truncate">{name} · 项目组</span>
-                      {count && <span className="rail-count tabular-nums">{count}</span>}</>}
+                    {!compact && <span className="truncate">{name} · 项目组</span>}
                   </Link>
                 </>}
               </div>
