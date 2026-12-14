@@ -57,7 +57,7 @@ func createTasksParams(extra map[string]any, required ...string) map[string]any 
 		"module":          map[string]any{"type": "string", "description": "子任务涉及的模块名，同一模块统一命名，不列文件"},
 		"platform":        map[string]any{"type": "string", "enum": []string{"pc", "mobile", "both", "none", "auto"}, "description": "改动端：PC、手机、两端、无界面或按 areas 推断。端标签自动生成，无需写进 labels。"},
 		"areas":           map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "预计改动的目录或文件"},
-		"deps":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "要先完成的任务：已有任务写编号（如 T-12）；同一次调用里还没编号的任务，写排在它前面那个任务的完整标题。不要编 T-new-1 这类编号"},
+		"deps":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "要先完成的任务：已有任务写编号（如 T-12）；同一次调用里还没编号的任务，写排在它前面那个任务的完整标题。不能依赖自己、父任务或祖先任务，不要编 T-new-1 这类编号"},
 		"parent":          map[string]any{"type": "string", "description": "把这个任务挂到已有任务下做子任务时填父任务编号（如 T-5）；子任务不能再有子任务"},
 		"bot":             map[string]any{"type": "string", "description": "开发 bot 的 id；不填就派给第一个可用的开发 bot"},
 		"design":          map[string]any{"type": "boolean", "description": "有新页面、新交互或明显的界面改动时为 true：先让设计 bot 出原型，他确认后再开发。同一次调用里 design=true 的任务共用一个设计任务（一个设计 bot 一次设计完），不会每个任务各设计一次"},
@@ -345,7 +345,7 @@ func (t *tools) run(name, args string) (string, string) {
 			batch = append(batch, store.NewTask{DesignGroup: x.DesignGroup, Title: x.Title, Brief: x.Brief, Bot: bot, Pool: x.Bot == "", Criteria: crit, Module: x.Module, Areas: x.Areas, Platform: x.Platform, Deps: x.Deps, Parent: x.Parent, Checks: checks, Design: x.Design && designTask == "", DesignTask: designTask, DesignScope: scope, DesignReason: x.DesignReason, Images: pickImages(x.Images, recentImages), Priority: x.Priority, Size: x.Size, Labels: x.Labels, By: "pm"})
 		}
 		if len(batch) > 0 {
-			tasks, err := t.st.CreateTasks(t.projectID, in.Title, batch)
+			tasks, err := t.st.CreatePMTasks(t.projectID, in.Title, batch)
 			if err != nil {
 				errs = append(errs, err.Error())
 			}
@@ -362,8 +362,8 @@ func (t *tools) run(name, args string) (string, string) {
 			for i, task := range tasks {
 				x := batch[i]
 				c := created{ID: task.ID, Title: task.Title, Bot: botNames[i], Priority: task.Priority, Labels: task.Labels, Criteria: len(task.Criteria), Queue: task.QueuePos, Parent: task.ParentID, Design: x.DesignTask}
-				if x.Design && len(task.Deps) > len(x.Deps) {
-					c.Design = task.Deps[len(task.Deps)-1]
+				if x.Design && task.SkipDesign != nil {
+					c.Design = task.SkipDesign.DesignTask
 				}
 				out = append(out, c)
 			}
