@@ -1185,19 +1185,20 @@ func touched(areas, changed string) []string {
 	return append(a, c...)
 }
 
-func doneTasks(tx *sql.Tx) (map[string]bool, error) {
+func taskCompletion(tx *sql.Tx, projectID string) (map[string]bool, error) {
 	done := map[string]bool{}
-	rows, err := tx.Query("SELECT id FROM tasks WHERE state='done'")
+	rows, err := tx.Query("SELECT id, state='done' FROM tasks WHERE project_id=?", projectID)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		var id string
-		if err := rows.Scan(&id); err != nil {
+		var finished bool
+		if err := rows.Scan(&id, &finished); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		done[id] = true
+		done[id] = finished
 	}
 	rows.Close()
 	return done, rows.Err()
@@ -1210,7 +1211,7 @@ func situation(tx *sql.Tx, projectID string, st model.ProjectSettings, now int64
 		return nil, err
 	}
 	var err error
-	sit.DoneTasks, err = doneTasks(tx)
+	sit.DoneTasks, err = taskCompletion(tx, projectID)
 	if err != nil {
 		return nil, err
 	}

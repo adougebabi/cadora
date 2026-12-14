@@ -103,7 +103,7 @@ func TestDepsMigrationReleasesWaitingTask(t *testing.T) {
 	if err := store.ExecForTest(s, `UPDATE tasks SET deps='["按 bot 计算保底份额与机动槽"]' WHERE id=?`, task.ID); err != nil {
 		t.Fatal(err)
 	}
-	if got := waiting(t, s, task.ID); !strings.Contains(got, "完成后自动重试") {
+	if got := waiting(t, s, task.ID); !strings.Contains(got, "上游「按 bot 计算保底份额与机动槽」不存在") {
 		t.Fatalf("before migration: %q", got)
 	}
 	if err := store.ExecForTest(s, store.MigrationForTest(49)); err != nil {
@@ -120,5 +120,46 @@ func TestDepsMigrationReleasesWaitingTask(t *testing.T) {
 	spec, err := s.NextRun(sp)
 	if err != nil || spec == nil || spec.TaskID != task.ID {
 		t.Fatalf("next: %+v %v", spec, err)
+	}
+}
+
+func TestDependencyErrorClearsOnCorrection(t *testing.T) {
+	s, _, _, _ := spaceSetup(t)
+	up, err := s.CreateTask("demo", store.NewTask{Title: "上游", Bot: "demo-dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	down, err := s.CreateTask("demo", store.NewTask{Title: "下游", Bot: "demo-dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ deps, kind, reason string }{
+		{`[""]`, "dependency_error", "上游编号为空"},
+		{`["` + up.ID + `","T-new-1"," 原标题 "]`, "dependency_error", "上游「T-new-1」不存在，上游「 原标题 」不存在"},
+		{`["` + up.ID + `"]`, "dependency", "依赖 " + up.ID + "，完成后自动重试"},
+	} {
+		if err := store.ExecForTest(s, "UPDATE tasks SET deps=? WHERE id=?", tc.deps, down.ID); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.Task(down.ID)
+		if err != nil || got.QueueWait != tc.kind || !strings.Contains(got.Waiting, tc.reason) || got.QueueRank != 0 {
+			t.Fatalf("task %+v %v", got, err)
+		}
+		st, err := s.Status("demo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tc.kind == "dependency_error" {
+			if len(st.DependencyErrors) != 1 || st.DependencyErrors[0].Waiting != got.Waiting || strings.Contains(got.Waiting, "自动重试") {
+				t.Fatal(st.DependencyErrors)
+			}
+			for _, q := range st.Queued {
+				if q.Task == down.ID || q.Task == "" {
+					t.Fatal(st.Queued)
+				}
+			}
+		} else if len(st.DependencyErrors) != 0 {
+			t.Fatal(st.DependencyErrors)
+		}
 	}
 }
