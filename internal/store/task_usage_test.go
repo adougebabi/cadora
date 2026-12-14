@@ -85,3 +85,51 @@ func TestTaskUsage(t *testing.T) {
 		t.Fatalf("parent usage: %+v", whole)
 	}
 }
+
+// Historical runs have tokens but no recorded cost. The detail endpoint must
+// price them on every read without changing the underlying ledger.
+func TestTaskUsageCompletedAstra(t *testing.T) {
+	s, _, sp, _ := spaceSetup(t)
+	if err := s.AssignSpace("demo", sp); err != nil {
+		t.Fatal(err)
+	}
+	task, err := s.CreateTask("demo", store.NewTask{Title: "Historical usage", Bot: "demo-dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	finish := func(kind string, result store.RunResult) {
+		t.Helper()
+		run, err := s.NextRun(sp)
+		if err != nil || run == nil || run.TaskID != task.ID || run.Kind != kind {
+			t.Fatalf("want %s, got %+v, %v", kind, run, err)
+		}
+		if err := s.FinishRun(sp, run.RunID, result); err != nil {
+			t.Fatal(err)
+		}
+	}
+	usage := engine.TokenUsage{Model: "gpt-6.3-astra", Known: true, InputTokens: 100_000, OutputTokens: 1_000}
+	finish("dev", store.RunResult{Outcome: "failed", TokenUsage: usage}) // no cache count
+	usage.CachedTokens = 80_000
+	finish("dev", store.RunResult{Outcome: "succeeded", Commits: 1, TokenUsage: usage})
+	finish("verify", store.RunResult{Outcome: "succeeded", NoRecipe: true})
+	if _, err := s.TaskAction(task.ID, "merge"); err != nil {
+		t.Fatal(err)
+	}
+	finish("integrate", store.RunResult{Outcome: "succeeded", Merged: true})
+
+	for i := 0; i < 2; i++ {
+		got, err := s.TaskUsage(task.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// 100k + 20k uncached, 80k cached, 2k output at $8/$0.40/$40 per million.
+		if got.Runs != 2 || got.UnknownRuns != 0 || got.Unpriced != 0 || !got.Estimated ||
+			got.Cached != 80_000 || math.Abs(got.Cost-1.072) > 1e-9 {
+			t.Fatalf("read %d: %+v", i+1, got)
+		}
+	}
+	report, err := s.CompletedUsage("demo", 0)
+	if err != nil || len(report.Tasks) != 1 || report.Tasks[0].ID != task.ID || report.Tasks[0].Cost != 0 {
+		t.Fatalf("expected completed task with unchanged ledger: %+v, %v", report, err)
+	}
+}

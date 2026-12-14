@@ -183,3 +183,11 @@ PM 走 OpenAI 兼容接口，在应用里配置：设置 → 模型来源。
 - Codex、OpenCode、Antigravity 引擎按文档实现，还没有对真实 CLI 验证；第一次用时看一下运行日志。Antigravity 要先在空间那台机器上运行一次 `agy` 登录。
 - PR 合并方式依赖空间上的 `gh`，还没有在真实 GitHub 仓库上跑过；先用「直接推送」最稳。`gh` 连的是仓库地址里的主机（https 和 `git@host:owner/repo` 都认，通过 `GH_HOST` 传给 gh），自建的 GitHub Enterprise 先在空间上 `gh auth login --hostname <主机>`。
 - 欠账的「派给 bot 补上」目前只是关掉提醒。
+
+## 核对已完成任务的折合费用
+
+控制面使用新版价格表后，用已登录的会话请求 `GET /api/v1/tasks/{id}/usage`，将 `{id}` 换成任务 ID。每次请求都会通过 `Store.TaskUsage` 读取账本。运行已有正金额时沿用该值，否则按当前价格表折算已知用量。折算结果只随接口返回，无需迁移或回写，直接查账本的 `cost` 仍可能为零。
+
+例如，某任务只有一次有用量的运行，模型为 `gpt-6.3-astra`，原费用为零，总输入 100,000、缓存命中 80,000、输出 1,000，无缓存写入。按每百万 token 的美元单价，费用为 `(20,000 × 8 + 80,000 × 0.40 + 1,000 × 40) / 1,000,000 = 0.232`。接口应返回 `cost=0.232`、`estimated=true`，`unpriced` 为零时省略。历史运行缺少缓存命中记录时，按零命中计算，同样的输入和输出折合 0.84 美元。
+
+运行 `go test ./internal/store -run '^TestTaskUsageCompletedAstra$' -count=1` 可验证上述两次运行在同一已完成任务中合计 1.072 美元，连续读取两次金额一致。
