@@ -145,7 +145,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
         <Tabs key={pid} value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
           {tab === 'chat' && <TabsContent value="chat" className="min-h-0">
             <ChatDropZone conversationId={`group:${pid}`} className="flex h-full min-h-0 flex-col">
-              {(filtering || dispatched.length > 0) && <div id="group-chat-filter" className="flex min-w-0 shrink-0 items-center gap-2 overflow-x-auto border-b bg-background px-3 py-2 sm:px-5 [&_.filter-chip[aria-pressed=true]]:border-transparent! [&_.filter-chip[aria-pressed=true]]:bg-muted! [&_.filter-chip[aria-pressed=true]]:text-foreground!" role="group" aria-label="筛选群聊">
+              {(filtering || dispatched.length > 0) && <div id="group-chat-filter" className="flex min-w-0 shrink-0 items-center gap-2 no-scrollbar overflow-x-auto border-b bg-background px-3 py-2 sm:px-5 [&_.filter-chip[aria-pressed=true]]:border-transparent! [&_.filter-chip[aria-pressed=true]]:bg-muted! [&_.filter-chip[aria-pressed=true]]:text-foreground!" role="group" aria-label="筛选群聊">
                 <button className="filter-chip" aria-pressed={!current} onClick={() => setThread('')}>全部消息</button>
                 {(filtering ? threads : threads.filter((task, i) => i < 3 || task === current)).map(task => {
                   const blocked = task.state === 'parked' || task.state === 'paused'
