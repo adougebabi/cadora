@@ -155,7 +155,7 @@ type Node struct {
 	watched  time.Time              // when the target heads were last reported
 	custom   []engine.CustomDef     // engines defined in the app (from hello)
 	gone     chan struct{}          // closed when the control plane no longer knows this space
-	slots    int                    // how many runs at once (from the control plane)
+	slots    int                    // regular slots (from the control plane)
 	workers  map[int]bool           // worker indexes that are running
 	runCtx   context.Context
 	wg       sync.WaitGroup
@@ -384,7 +384,7 @@ var HelloEvery = 30 * time.Second
 // UpdateCheckEvery is how often an idle worker and the main loop look again while an update waits.
 var UpdateCheckEvery = 2 * time.Second
 
-// Run serves until ctx ends: one worker per slot, plus a periodic hello.
+// Run serves until ctx ends with workers for regular and merge slots and a periodic hello.
 func (n *Node) Run(ctx context.Context) error {
 	if n.HTTP == nil {
 		n.HTTP = &http.Client{Timeout: 60 * time.Second}
@@ -450,7 +450,7 @@ func (n *Node) Run(ctx context.Context) error {
 	}
 }
 
-// Slots is how many runs this space takes at once now.
+// Slots returns the configured number of regular slots.
 func (n *Node) Slots() int {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -480,7 +480,7 @@ func (n *Node) ensureWorkers() {
 	if n.workers == nil || n.runCtx == nil || n.runCtx.Err() != nil {
 		return
 	}
-	for i := 0; i < n.slots; i++ {
+	for i := 0; i < n.slots+store.MergeSlotsPerSpace; i++ {
 		if n.workers[i] {
 			continue
 		}
@@ -497,7 +497,7 @@ func (n *Node) ensureWorkers() {
 func (n *Node) keepWorking(i int) bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if i < n.slots {
+	if i < n.slots+store.MergeSlotsPerSpace {
 		return true
 	}
 	delete(n.workers, i)

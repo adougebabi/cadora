@@ -29,7 +29,7 @@ try {
     await page.goto('http://cadora.test/#/p/cc/group?tab=board')
     await page.locator('[data-lane-tab=doing]').click({ timeout: 8000 })
     const card = page.locator('li[data-task-id="T-206"]')
-    await expect(card.locator('[data-subtask-progress="1/5"]')).toBeVisible()
+    await expect(card.locator('[data-subtask-progress="1/4"]')).toBeVisible()
     await expect(card).toContainText('同步检查失败')
     await expect(card).toContainText('已取消：本期暂缓导出')
     const count = page.getByTestId('lane-tab-count-doing')

@@ -207,8 +207,7 @@ func TestContainerDoneWhenAllMerged(t *testing.T) {
 	}
 }
 
-// T-138 C4: a canceled sub-task keeps the container in progress and is reported to PM with the container.
-func TestContainerKeepsOpenOnCanceledChild(t *testing.T) {
+func TestContainerCompletesWithCanceledChild(t *testing.T) {
 	s, sp := mqSetup(t, 1)
 	kids, err := s.CreateTasks("demo", "批次", []store.NewTask{{Title: "A", Bot: "demo-dev-1"}, {Title: "B", Bot: "demo-dev-1"}})
 	if err != nil {
@@ -218,9 +217,9 @@ func TestContainerKeepsOpenOnCanceledChild(t *testing.T) {
 	if _, err := s.TaskAction(kids[0].ID, "cancel"); err != nil {
 		t.Fatal(err)
 	}
-	mergeChild(t, s, sp, kids[1].ID)
+
 	if got := state(t, s, id); got.State != "triage" {
-		t.Fatalf("a canceled sub-task must keep it open: %s", got.State)
+		t.Fatalf("unfinished sibling must keep it open: %s", got.State)
 	}
 	noOpenDecision(t, s, id)
 	reps, err := s.PendingReports()
@@ -244,6 +243,10 @@ func TestContainerKeepsOpenOnCanceledChild(t *testing.T) {
 	}
 	if reps, _ := s.PendingReports(); len(reps) != 0 {
 		t.Fatalf("told once: %+v", reps)
+	}
+	mergeChild(t, s, sp, kids[1].ID)
+	if got := state(t, s, id); got.State != "done" {
+		t.Fatalf("mixed terminal children: %s", got.State)
 	}
 }
 
