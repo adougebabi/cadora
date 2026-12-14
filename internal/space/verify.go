@@ -639,13 +639,19 @@ func (n *Node) markBaseline(ctx context.Context, spec store.RunSpec, r *Recipe, 
 	}
 	rep.activity("在目标分支上复查失败的检查")
 	work := filepath.Join(n.Dir, "space", "work", spec.RunID+"-base")
+	lock := n.repoLock(bare)
+	lock.Lock()
 	os.RemoveAll(work)
-	if _, err := git(ctx, bare, "worktree", "add", "-q", "-f", "--detach", work, targetSHA); err != nil {
-		rep.log("准备基线工作区失败：" + err.Error())
+	_, addErr := git(ctx, bare, "worktree", "add", "-q", "-f", "--detach", work, targetSHA)
+	lock.Unlock()
+	if addErr != nil {
+		rep.log("准备基线工作区失败：" + addErr.Error())
 		return
 	}
 	defer func() {
+		lock.Lock()
 		git(context.WithoutCancel(ctx), bare, "worktree", "remove", "--force", work)
+		lock.Unlock()
 	}()
 	env, broken := startEnv(ctx, work, r, rep)
 	defer env.stop()
@@ -748,7 +754,14 @@ func (n *Node) integrate(ctx context.Context, spec store.RunSpec, rep *reporter)
 	}
 	target := "origin/" + spec.Repo.Target
 	var autoResolved []string
-	s := &targetSync{work: work, spec: spec, base: base, rep: rep, autoResolved: &autoResolved}
+	s := &targetSync{
+		work:         work,
+		spec:         spec,
+		base:         base,
+		rep:          rep,
+		autoResolved: &autoResolved,
+		repoLock:     n.repoLock(filepath.Join(n.reposRoot(), store.RepoCacheName(spec.Repo.URL))),
+	}
 	if r := s.run(ctx, false); r != nil {
 		r.AutoResolved = autoResolved
 		return *r
@@ -830,6 +843,7 @@ type targetSync struct {
 	base         string
 	rep          *reporter
 	autoResolved *[]string
+	repoLock     *sync.Mutex
 	// syncedTo is the target commit the branch was last synced to and checked against: the same batch of
 	// target commits is synced once, however often the merge is retried or GitHub reports the branch behind.
 	syncedTo string
@@ -873,7 +887,14 @@ func (s *targetSync) run(ctx context.Context, fetch bool) *store.RunResult {
 		return &store.RunResult{Outcome: "failed", Summary: msg, BaseSHA: s.base}
 	}
 	if fetch {
-		if err := fetchOrigin(ctx, s.work, "origin"); err != nil {
+		if s.repoLock != nil {
+			s.repoLock.Lock()
+		}
+		err := fetchOrigin(ctx, s.work, "origin")
+		if s.repoLock != nil {
+			s.repoLock.Unlock()
+		}
+		if err != nil {
 			return stop("fetch 失败：%v", err)
 		}
 	}
