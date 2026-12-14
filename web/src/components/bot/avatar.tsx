@@ -1,150 +1,81 @@
-import { Crown } from 'lucide-react'
-import { useId, useMemo, type CSSProperties } from 'react'
 import { cn } from '@/lib/utils'
-import type { Bot, BotStatus, Role } from '@/lib/types'
+import type { Bot, Role } from '@/lib/types'
+import { palette, presets, roleIndex, roleMap, useLooks, type Look, type AvatarMood } from './avatar-presets'
 
-/**
- * Generated, animated bot avatar. The seed decides shape, hue offset and face; the status decides the motion:
- * online bots breathe, idle blinks, thinking looks around, working spins a ring, offline rests.
- * Avatar colours are generated art, so they are computed here instead of coming from theme tokens
- * (allowed exception in docs/frontend-spec.md).
- */
+const back = [
+  'M12 84 Q8 69 12 44 C16 -4 82 -2 88 42 Q92 65 86 83 L83 76 L80 87 Q52 80 23 87 L20 80 L18 87Z',
+  'M14 60 L6 64 Q11 58 9 49 L5 52 Q10 42 13 30 L6 32 Q17 28 22 19 Q27 11 43 12 Q33 11 29 6 Q35 8 46 7 Q62 5 68 16 Q77 16 85 24 L94 28 L87 29 Q90 43 96 47 L90 46 L95 57 L88 54 L90 67 L84 62 L81 75 L77 70 L72 83 L69 76 L27 81 L27 86 L20 75 L18 80Z',
+  'M16 67 C-3 7 75 -12 87 38 Q94 63 80 74 L72 81 L26 77Z',
+  'M15 38 C20 0 78 -2 85 37 C87 51 99 51 91 66 Q88 73 94 75 Q90 78 85 75 Q88 83 79 87 L81 83 Q75 91 66 88 L71 82 L29 80 Q29 89 19 87 L23 84 Q15 86 13 76 Q7 77 6 69 Q11 74 11 68 C0 53 14 52 15 38Z'
+]
+const fringe = [
+  'M20 84 Q11 69 14 43 C16 1 82 0 87 41 Q91 66 80 85 L81 77 L76 86 Q80 68 77 50 L73 50 L71 36 L70 50 L53 49 L54 42 L50 49 L42 49 L44 35 L39 49 L27 51 Q23 73 29 86 L23 80 L25 87Z',
+  'M18 62 Q6 37 25 20 Q35 10 54 12 Q58 5 54 2 Q64 6 59 14 Q83 14 88 37 L83 34 L87 54 L81 48 L79 62 Q75 48 69 40 L65 47 L65 32 Q61 49 46 54 Q50 45 46 32 Q39 46 27 50 L31 41 L21 50Z',
+  'M28 85 Q12 75 13 47 C15 2 78 -2 86 40 Q90 58 78 74 Q82 59 76 44 L72 50 L72 35 Q70 46 62 51 L54 49 L56 39 Q51 48 44 49 Q48 41 46 32 Q40 45 26 51 L32 42 Q18 57 28 85Z',
+  'M25 83 C31 72 12 70 18 53 Q9 64 16 70 Q5 61 14 48 C20 32 15 17 43 12 Q78 5 83 40 C85 53 95 55 84 69 Q79 76 85 78 Q78 80 76 73 Q70 80 76 86 Q65 83 74 68 Q82 58 74 47 L70 53 Q73 44 66 37 Q65 49 55 51 L57 46 Q51 53 44 52 Q50 45 46 36 Q42 45 32 49 L35 43 Q17 55 31 68 L25 66 Q32 78 25 83Z'
+]
 
-export type AvatarMood = BotStatus | 'thinking'
-export type AvatarShape = 'round' | 'squircle' | 'blob'
-
-const roleHue: Record<Role | 'inbox', number> = { pm: 290, design: 350, dev: 245, verify: 152, inbox: 62 }
-
-function rng(seed: number) {
-  let s = seed >>> 0 || 1
-  return () => {
-    s ^= s << 13
-    s ^= s >>> 17
-    s ^= s << 5
-    return ((s >>> 0) % 10_000) / 10_000
+function Accessory({item}:{item:number}){
+  switch (item) {
+    case 0: return <g transform="rotate(-31 28 24)" fill="#ffd271" stroke="#754021"><path d="M17 15L23 22L27 12L32 22L39 15L36 28Q28 31 19 28Z"/><path d="M20 26H36M25 24L27 19" stroke="#fff2ba" strokeWidth="2"/>{[[17,15],[27,12],[39,15]].map(([x,y])=><circle key={x} cx={x} cy={y} r="1.6"/>)}</g>
+    case 1: return <g stroke="#243451" fill="#adc6e4"><path d="M13 56C6 0 91 -8 88 54" fill="none" strokeWidth="5"/><path d="M13 56C6 0 91 -8 88 54" fill="none" stroke="#ccdbf3" strokeWidth="2.6"/>{[13,87].map(x=><g key={x}><rect x={x-6} y="50" width="13" height="21" rx="6" fill="#60759b"/><ellipse cx={x} cy="60" rx="5" ry="8"/><path d={`M${x-3} 60q0-5 3-5`} fill="none" stroke="white"/></g>)}<path d="M87 71Q86 83 75 84" fill="none" strokeWidth="2"/><rect x="69" y="82" width="8" height="4" rx="2" fill="#455776"/></g>
+    case 2: return <g transform="rotate(-22 27 34)"><path stroke="#a6d1b3" strokeWidth="2" d="M16 31L36 36"/><path fill="#79cd9c" d="M20 28L27 25L34 28Q34 39 27 42Q20 39 20 28Z"/><path stroke="white" strokeWidth="2" fill="none" d="M23 33L26 36L31 31"/></g>
+    case 3: return <g transform="rotate(-32 31 23)" fill="#f5dfbf" stroke="#774337"><path d="M28 14V8Q30 6 32 8V14"/><ellipse cx="31" cy="21" rx="25" ry="10"/><path d="M8 21Q25 30 54 19Q51 32 28 31Q11 30 8 21" fill="#d8b08e"/></g>
+    case 4: return <g stroke="#573423"><path fill="#dbe1e9" d="M16 34L28 38Q32 34 35 39L31 39L32 42L35 43Q31 47 27 41L15 37Z"/><path fill="#ffdc7b" d="M31 22L34 26L39 25L37 30L39 34L33 33L30 37L29 31L24 29L29 26Z"/></g>
+    case 5: return <g stroke="#302a43" fill="none"><path strokeWidth="2.5" d="M20 55Q33 52 47 55Q50 58 53 55Q66 52 80 55"/><path d="M22 55Q22 70 34 70Q47 70 47 55M53 55Q53 70 66 70Q78 70 78 55"/></g>
+    case 6: return <g stroke="#283552" strokeWidth="2"><path d="M14 30H86" strokeWidth="6"/><path fill="#b5d8ec" d="M22 24Q50 18 78 24Q80 45 58 39Q50 31 42 39Q20 45 22 24Z"/><path stroke="white" d="M30 34L37 25M35 35L40 28M60 33L65 25"/></g>
+    default: return null
   }
 }
 
-function blobPath(r: () => number) {
-  const n = 7
-  const pts = Array.from({ length: n }, (_, i) => {
-    const a = (i / n) * Math.PI * 2
-    const rad = 16 + r() * 3.5
-    return [20 + Math.cos(a) * rad, 20 + Math.sin(a) * rad]
-  })
-  // closed Catmull-Rom through the points, converted to cubic Béziers
-  let d = `M${pts[0][0].toFixed(2)},${pts[0][1].toFixed(2)}`
-  for (let i = 0; i < n; i++) {
-    const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n], p3 = pts[(i + 2) % n]
-    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6]
-    const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6]
-    d += ` C${c1[0].toFixed(2)},${c1[1].toFixed(2)} ${c2[0].toFixed(2)},${c2[1].toFixed(2)} ${p2[0].toFixed(2)},${p2[1].toFixed(2)}`
-  }
-  return d + 'Z'
+export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,only}:{
+  look:Look;base:number;mood?:AvatarMood;size:number;hidden?:number[];small?:boolean;only?:number
+}){
+  const {hair,color,item}=look
+  const [,,fill,ink,shine]=palette[color]
+  const show=(n:number)=>only===undefined?!hidden.includes(n):only===n
+  const focus=mood==='working'||mood==='thinking'
+  const mark=mood==='stuck'?'M-5 -5L5 5M5 -5L-5 5':mood==='offline'?'M-6 -2Q0 7 6 -2':mood==='done'?'M-6 3Q0 -8 6 3':''
+  return <svg aria-hidden width={size} height={size} viewBox="0 0 100 100" className="block shrink-0" strokeLinecap="round" strokeLinejoin="round">
+    {show(1)&&<circle r="50" cx="50" cy="50" fill={palette[base][1]}/>}
+    <g transform={small?'translate(-10 -21) scale(1.2)': 'rotate(13 50 51)'} fill={fill} stroke={ink} strokeWidth="1">
+      {!small&&show(2)&&<g>
+        {hair===2&&[18,82].map(x=><g key={x} transform={`translate(${x} 74)`}><circle r="12"/><path d="M-12 2Q-7 -10 7 -8M-8 9Q-8 -2 11 -4M0 12Q2 2 11 1" fill="none"/></g>)}
+        <path d={back[hair]}/><path fill={ink} opacity=".42" d="M18 56Q48 23 82 53L74 76L25 77Z"/>
+      </g>}
+      {show(3)&&<g fill="#ffecdf" stroke={small?'none':ink}>
+        {!small&&<path d="M23 56C9 53 15 72 25 69M77 56C91 53 85 72 75 69"/>}
+        <path d={small?'M20 60a30 30 0 1 0 60 0a30 30 0 1 0 -60 0':'M19 55C19 12 81 12 81 55C81 96 19 96 19 55Z'}/>
+        {!small&&[28,72].map(x=><ellipse key={x} cx={x} cy="69" rx="4.8" ry="2.6" fill="#ffc7bb" stroke="none"/>)}
+      </g>}
+      {show(4)&&[35,65].map((x,i)=><g key={x} transform={`translate(${x} 60) scale(${small?1.4:1})`} stroke={mood==='stuck'?'#c43837':ink} strokeWidth={small?4:2.5}>
+        {mark?<path d={mark} fill="none"/>:mood==='waiting'?<path d={i?'M-5 -9L5 -6M0 -1V3':'M-6 -4H6M0 -3V3'} strokeWidth="4"/>:<><rect x="-3" y={focus?-4:-6} width="6" height={focus?9:12} rx="3" stroke="none" fill={ink}/>{focus&&<path d={i?'M-5 -5L5 -8':'M-5 -8L5 -5'}/>}</>}
+      </g>)}
+      {!small&&show(5)&&<g>
+        <path d={fringe[hair]}/>
+        <path fill={shine} stroke="none" opacity=".8" d="M20 36Q22 28 30 25L28 30L33 27L28 34L25 33ZM56 28L60 23L60 28L63 26L62 33ZM69 30L70 26L75 32L74 35Z"/>
+        <path fill="none" opacity=".55" strokeWidth=".7" d="M31 39Q34 26 43 21M52 22Q57 24 58 33M76 36Q79 41 78 47"/>
+      </g>}
+      {!small&&show(6)&&<Accessory item={item}/>}
+    </g>
+  </svg>
 }
 
-export function BotAvatar({
-  role,
-  seed,
-  shape = 'round',
-  mood = 'idle',
-  size = 40,
-  className,
-  label,
-}: {
-  role: Role | 'inbox'
-  seed: number
-  shape?: AvatarShape
-  mood?: AvatarMood
-  size?: number
-  className?: string
-  label?: string
-}) {
-  const uid = useId().replace(/:/g, '')
-  const look = useMemo(() => {
-    const r = rng(seed * 9973 + 17)
-    const hue = roleHue[role] + (r() - 0.5) * 50
-    const hue2 = hue + 25 + r() * 40
-    const eyeGap = 5 + r() * 2.5
-    const eyeH = 3.6 + r() * 1.6
-    const eyeW = 2.6 + r() * 1.2
-    const eyeY = 17.5 + r() * 2.5
-    const mouth = r() > 0.45
-    const cheeks = r() > 0.55
-    const body =
-      shape === 'blob' ? blobPath(r) : shape === 'squircle' ? 'M20,3 C33,3 37,7 37,20 C37,33 33,37 20,37 C7,37 3,33 3,20 C3,7 7,3 20,3Z' : 'M20,3 a17,17 0 1,0 0.01,0Z'
-    return { hue, hue2, eyeGap, eyeH, eyeW, eyeY, mouth, cheeks, body }
-  }, [role, seed, shape])
-
-  const offline = mood === 'offline'
-  const stuck = mood === 'stuck'
-  const c1 = offline ? 'oklch(0.72 0 0)' : `oklch(0.74 0.15 ${look.hue})`
-  const c2 = offline ? 'oklch(0.58 0 0)' : `oklch(0.6 0.17 ${look.hue2})`
-  const face = 'oklch(0.22 0.03 280)'
-
-  return (
-    <span
-      role={label ? 'img' : undefined}
-      aria-label={label}
-      aria-hidden={label ? undefined : true}
-      className={cn('bot-avatar relative inline-block shrink-0', `mood-${mood}`, className)}
-      style={{ width: size, height: size, '--avatar-delay': `${-(seed % 17) * 0.31}s` } as CSSProperties}
-    >
-      <svg viewBox="0 0 40 40" width={size} height={size} className="block size-full">
-        <defs>
-          <radialGradient id={`g${uid}`} cx="35%" cy="30%" r="75%">
-            <stop offset="0" stopColor={c1} />
-            <stop offset="1" stopColor={c2} />
-          </radialGradient>
-        </defs>
-        {(mood === 'working' || stuck) && (
-          <circle cx="20" cy="20" r="19.3" fill="none" strokeWidth="1.6" strokeLinecap="round" className={cn('avatar-ring', stuck ? 'stroke-destructive' : 'stroke-info')} strokeDasharray={stuck ? undefined : '18 12'} />
-        )}
-        <g className="avatar-body">
-          <path d={look.body} fill={`url(#g${uid})`} />
-          <g className="avatar-face">
-            {offline ? (
-              <>
-                <path d={`M${20 - look.eyeGap - 1.6},${look.eyeY + 1} h3.2 M${20 + look.eyeGap - 1.6},${look.eyeY + 1} h3.2`} stroke={face} strokeWidth="1.4" strokeLinecap="round" />
-              </>
-            ) : (
-              <g className="avatar-eyes">
-                <rect x={20 - look.eyeGap - look.eyeW / 2} y={look.eyeY - look.eyeH / 2} width={look.eyeW} height={stuck ? 1.6 : look.eyeH} rx={look.eyeW / 2} fill={face} />
-                <rect x={20 + look.eyeGap - look.eyeW / 2} y={look.eyeY - look.eyeH / 2} width={look.eyeW} height={stuck ? 1.6 : look.eyeH} rx={look.eyeW / 2} fill={face} />
-              </g>
-            )}
-            {look.cheeks && !offline && (
-              <>
-                <circle cx={20 - look.eyeGap - 2.5} cy={look.eyeY + 5} r="1.8" fill="white" opacity="0.28" />
-                <circle cx={20 + look.eyeGap + 2.5} cy={look.eyeY + 5} r="1.8" fill="white" opacity="0.28" />
-              </>
-            )}
-            {look.mouth && !offline && (
-              <path
-                d={stuck ? `M17.5,${look.eyeY + 8} q2.5,-2 5,0` : `M17.5,${look.eyeY + 6.5} q2.5,2.2 5,0`}
-                fill="none"
-                stroke={face}
-                strokeWidth="1.3"
-                strokeLinecap="round"
-              />
-            )}
-          </g>
-        </g>
-      </svg>
-      {role === 'pm' && <Crown aria-hidden className="avatar-crown" />}
-    </span>
-  )
+export function BotAvatar({role,mood,size=40,className,label,bot}:{role:Role|'inbox';seed?:number;shape?:string;mood?:AvatarMood;size?:number;className?:string;label?:string;bot?:Bot}){
+  const base=bot?roleIndex(bot):roleMap[role]
+  const look=useLooks(s=>bot?s[bot.id]:undefined)
+  return <span role={label?'img':undefined} aria-label={label} aria-hidden={!label} className={cn('inline-flex shrink-0',className)}>
+    <Portrait size={size} base={base} look={look??presets[base]} mood={mood}/>
+  </span>
 }
 
-export function MemberAvatar({ bot, size, label }: { bot: Bot; size: number; label?: string }) {
-  const mood = bot.role === 'pm' && bot.status === 'working' ? 'thinking' : bot.status
-  return <BotAvatar role={bot.role} {...bot.avatar} mood={mood} size={size} label={label} />
+export function MemberAvatar({bot,size,label}:{bot:Bot;size:number;label?:string}){
+  return <BotAvatar bot={bot} role={bot.role} mood={bot.status} size={size} label={label}/>
 }
 
-export function InboxAvatar({ size }: { size: number }) {
-  return <BotAvatar role="inbox" seed={9} shape="squircle" size={size} />
+export function InboxAvatar({size}:{size:number}){
+  return <BotAvatar role="inbox" size={size}/>
 }
-
 export function TeamAvatar({ team, size = 30 }: { team: Bot[]; size?: number }) {
   const cell = team.length === 1 ? size : (size - 2) / 2
   return (

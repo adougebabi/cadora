@@ -1,3 +1,4 @@
+import { MemberAvatar } from '@/components/bot/avatar'
 import { QuotaActions, ResetButton } from '@/components/engine-limit'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -1650,7 +1651,9 @@ function BoardCard({
         {task.kind !== 'parent' && (
           <p data-assignment className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
             <span className="min-w-0 truncate" title={push.branch ?? undefined}>
-              {pm?.name ?? 'PM'} → {bot?.name ?? '待分派'} · {push.branch || '分支未知'}
+              {pm && <span className="me-1 inline-flex align-text-bottom"><MemberAvatar bot={pm} size={16} /></span>}
+              {pm?.name ?? 'PM'} → {bot && <span className="me-1 inline-flex align-text-bottom"><MemberAvatar bot={bot} size={16} /></span>}
+              {bot?.name ?? '待分派'} · {push.branch || '分支未知'}
             </span>
             {push.status === 'unpushed' && (
               <Pill data-push-status="unpushed" tone="warning" className="h-auto shrink-0 py-0.5">{t('task.push.unpushed')}</Pill>
