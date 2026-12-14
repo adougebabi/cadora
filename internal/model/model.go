@@ -295,6 +295,12 @@ type EngineState struct {
 	State         string       `json:"state"`
 	Until         int64        `json:"until,omitempty"`
 	Utilization   float64      `json:"utilization,omitempty"` // subscription window used, 0..1, when the CLI reports it
+	// LimitBot is the bot a pause applies to ("" = every bot on the account); other bots keep running (T-303).
+	LimitBot     string `json:"limitBot,omitempty"`
+	LimitBotName string `json:"limitBotName,omitempty"`
+	// ProbeAt is when the paused account is probed next; ProbeNote what the last probe found.
+	ProbeAt   int64  `json:"probeAt,omitempty"`
+	ProbeNote string `json:"probeNote,omitempty"`
 }
 
 type SpaceResources struct {

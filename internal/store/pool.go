@@ -84,8 +84,8 @@ func pickPoolBot(tx *sql.Tx, spaceID, projectID, kind, size, previous string) (p
 			if !takesLevel(r.levels, size) {
 				continue
 			}
-			primary := engineUsable(tx, spaceID, r.b.engineKey)
-			if (primary && engineUtilization(tx, spaceID, r.b.engineKey) < NearlyOutOfQuota) || engineUsable(tx, spaceID, r.b.fallback) {
+			primary := engineUsable(tx, spaceID, r.b.engineKey, r.b.id)
+			if (primary && engineUtilization(tx, spaceID, r.b.engineKey) < NearlyOutOfQuota) || engineUsable(tx, spaceID, r.b.fallback, r.b.id) {
 				return r.b, true
 			}
 			if primary && reserve.id == "" {
@@ -129,10 +129,10 @@ func pickResolveBot(tx *sql.Tx, spaceID, projectID string) (poolBot, bool) {
 	rows.Close()
 	sort.SliceStable(all, func(i, j int) bool { return all[i].span < all[j].span })
 	for _, r := range all {
-		if engineUsable(tx, spaceID, r.b.engineKey) {
+		if engineUsable(tx, spaceID, r.b.engineKey, r.b.id) {
 			return r.b, true
 		}
-		if engineUsable(tx, spaceID, r.b.fallback) {
+		if engineUsable(tx, spaceID, r.b.fallback, r.b.id) {
 			r.b.engineKey, r.b.engine = r.b.fallback, engineLabel(r.b.fallback)
 			return r.b, true
 		}
@@ -285,7 +285,7 @@ const (
 
 // noteEngineResult counts quick failures per engine and space. It returns a reason when the engine was
 // just paused ("" otherwise). A run that got anywhere resets the count.
-func (s *Store) noteEngineResult(tx *sql.Tx, spaceID, engine, runID string, quick bool, summary string) (string, error) {
+func (s *Store) noteEngineResult(tx *sql.Tx, spaceID, engine, botID, runID string, quick bool, summary string) (string, error) {
 	if !quick {
 		tx.Exec("UPDATE engine_accounts SET fails=0 WHERE space_id=? AND engine=?", spaceID, engine)
 		return "", nil
@@ -301,7 +301,7 @@ func (s *Store) noteEngineResult(tx *sql.Tx, spaceID, engine, runID string, quic
 	}
 	pause = min(pause, EnginePauseMax)
 	now := s.now()
-	record := limitRecord{RunID: runID, SpaceID: spaceID, Engine: engine, CheckedAt: now, RetryAt: now + pause.Milliseconds(), Failures: fails}
+	record := limitRecord{RunID: runID, SpaceID: spaceID, BotID: botID, Engine: engine, CheckedAt: now, RetryAt: now + pause.Milliseconds(), Failures: fails}
 	record.Source, record.Raw = "quick_failure", summary
 	if err := record.save(tx); err != nil {
 		return "", err

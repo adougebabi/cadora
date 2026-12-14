@@ -339,7 +339,7 @@ func syncEngines(tx *sql.Tx, spaceID string, det Detected, now int64) error {
 			state = apiEngineState(tx, det)
 		}
 		if _, err := tx.Exec(`INSERT INTO engine_accounts(space_id,engine,state,limited_until) VALUES(?,?,?,0)
-			ON CONFLICT(space_id,engine) DO UPDATE SET state=excluded.state,limited_until=0,limit_reason='',limit_reset=0,limit_source='',
+			ON CONFLICT(space_id,engine) DO UPDATE SET state=excluded.state,limited_until=0,limit_reason='',limit_reset=0,limit_source='',limit_bot='',probe_at=0,probe_note='',probes=0,
 				utilization=CASE WHEN engine_accounts.state='limited' THEN 0 ELSE engine_accounts.utilization END
 			WHERE engine_accounts.state!='limited' OR engine_accounts.limited_until<=?`,
 			spaceID, engineLabel(key), state, now); err != nil {
@@ -404,6 +404,8 @@ type HelloReply struct {
 	Cleanup       []CleanupItem     `json:"cleanup"`
 	// Targets: projects whose target branch head it should report (see ReportTargetHeads).
 	Targets []TargetWatch `json:"targets,omitempty"`
+	// Probes: paused engine accounts to try now (spaces with FeatureProbe, see ReportProbe; T-303).
+	Probes []EngineProbe `json:"probes,omitempty"`
 }
 
 // Hello marks a space online, updates what it can do, and says what else it should do.
@@ -412,6 +414,7 @@ func (s *Store) Hello(spaceID, version string, det Detected, running []string) (
 	var wants []KnowledgeWant
 	var checks []CheckWant
 	var targets []TargetWatch
+	var probes []EngineProbe
 	var slots int
 	err := s.write([]string{TopicSpaces, TopicTasks, TopicMessages, TopicBots, TopicInbox}, func(tx *sql.Tx) error {
 		now := s.now()
@@ -443,13 +446,17 @@ func (s *Store) Hello(spaceID, version string, det Detected, running []string) (
 		wants = knowledgeWants(tx, spaceID, now)
 		checks = checkWants(tx, spaceID, now)
 		targets = targetWatches(tx, spaceID)
+		var err error
+		if probes, err = dueProbes(tx, spaceID, now); err != nil {
+			return err
+		}
 		tx.QueryRow("SELECT slots FROM spaces WHERE id=?", spaceID).Scan(&slots)
 		return nil
 	})
 	if kill == nil {
 		kill = []string{}
 	}
-	return HelloReply{Kill: kill, Knowledge: wants, Checks: checks, Engines: s.CustomEngines(), Slots: slots, Targets: targets}, err
+	return HelloReply{Kill: kill, Knowledge: wants, Checks: checks, Engines: s.CustomEngines(), Slots: slots, Targets: targets, Probes: probes}, err
 }
 
 func (s *Store) touchSpace(tx *sql.Tx, spaceID string) error {
@@ -959,10 +966,10 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			engineKey := c.engineKey
 			engineName := c.engine
 			if agentRun(c.kind) {
-				usable := engineUsable(tx, spaceID, engineKey)
+				usable := engineUsable(tx, spaceID, engineKey, c.botID)
 				nearlyOut := usable && engineUtilization(tx, spaceID, engineKey) >= NearlyOutOfQuota
 				if !usable || nearlyOut {
-					if c.fallback != "" && engineUsable(tx, spaceID, c.fallback) {
+					if c.fallback != "" && engineUsable(tx, spaceID, c.fallback, c.botID) {
 						engineKey, engineName = c.fallback, engineLabel(c.fallback)
 					} else if !usable {
 						continue
@@ -1167,14 +1174,15 @@ func previousSession(tx *sql.Tx, taskID, botID, kind string) (devSession, error)
 	return session, nil
 }
 
-// engineUsable: key can run on spaceID now, through its own account.
-func engineUsable(tx *sql.Tx, spaceID, key string) bool {
+// engineUsable: key can run on spaceID now for botID, through its own account. A pause scoped to another
+// bot does not stop it (T-303).
+func engineUsable(tx *sql.Tx, spaceID, key, botID string) bool {
 	if key == "" {
 		return false
 	}
-	var state string
-	err := tx.QueryRow("SELECT state FROM engine_accounts WHERE space_id=? AND engine=?", spaceID, engineLabel(key)).Scan(&state)
-	return err == nil && state == "ok"
+	var state, limitBot string
+	err := tx.QueryRow("SELECT state, limit_bot FROM engine_accounts WHERE space_id=? AND engine=?", spaceID, engineLabel(key)).Scan(&state, &limitBot)
+	return err == nil && (state == "ok" || (state == "limited" && limitBot != "" && limitBot != botID))
 }
 
 // touched: a task's declared areas plus the files its branch changed (JSON columns).
@@ -1611,7 +1619,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		if agent && outcome != "suspended" {
 			// Only unexplained fast failures contribute to the local pause counter.
 			quick := outcome == "failed" && r.Commits == 0 && r.Gate == nil && now-started < QuickFailure.Milliseconds()
-			if why, err := s.noteEngineResult(tx, spaceID, engine, runID, quick, r.Summary); err != nil {
+			if why, err := s.noteEngineResult(tx, spaceID, engine, botID, runID, quick, r.Summary); err != nil {
 				return err
 			} else if why != "" {
 				// The engine is to blame, not the task: queue the step again (another bot of the pool, or the
@@ -1625,7 +1633,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		}
 
 		if outcome == "suspended" {
-			record := limitRecord{RunID: runID, SpaceID: spaceID, Engine: engine, CheckedAt: now, ResetAt: r.ResetAt, RetryAt: r.ResetAt}
+			record := limitRecord{RunID: runID, SpaceID: spaceID, BotID: botID, Engine: engine, CheckedAt: now, ResetAt: r.ResetAt, RetryAt: r.ResetAt}
 			if r.Quota != nil {
 				record.QuotaReport = *r.Quota
 			}
@@ -2225,7 +2233,7 @@ func (s *Store) sweep() (err error) {
 		if _, err := tx.Exec("UPDATE spaces SET state='offline' WHERE state='online' AND last_seen < ?", now-SpaceOfflineAfter.Milliseconds()); err != nil {
 			return err
 		}
-		if _, err := tx.Exec("UPDATE engine_accounts SET state='ok', limited_until=0, utilization=0, limit_reason='', limit_reset=0, limit_source='' WHERE state='limited' AND limited_until <= ?", now); err != nil {
+		if _, err := tx.Exec("UPDATE engine_accounts SET "+clearLimit+" WHERE state='limited' AND limited_until <= ?", now); err != nil {
 			return err
 		}
 		// Record any occupied slot before retiring incompatible legacy claims.
@@ -2312,7 +2320,7 @@ func (s *Store) sweep() (err error) {
 		if err := s.quotaTriage(tx, now); err != nil {
 			return err
 		}
-		if err := resumeQuota(tx, now, "", ""); err != nil {
+		if _, err := resumeQuota(tx, now, "", "", ""); err != nil {
 			return err
 		}
 		return s.repairAssignments(tx, now)
