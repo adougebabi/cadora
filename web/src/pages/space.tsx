@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { toast } from 'sonner'
 import { Link } from '@tanstack/react-router'
-import { Check, Copy, Cpu, Loader2, MemoryStick, Plus, Trash2 } from 'lucide-react'
+import { Check, Copy, Bot, Cpu, GitMerge, Loader2, MemoryStick, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CopyCommand, EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, useTimeAgo } from '@/components/common'
 import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useAllBots } from '@/lib/queries'
@@ -110,11 +110,14 @@ function SpaceCard({ space }: { space: Space }) {
         </div>
         <div className="text-right">
           <Pill tone={tone}>{t(`spaceState.${space.state}`)}</Pill>
-          <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-            {space.state === 'online' ? t('spaces.slots', { used: space.running?.length ?? '未知', total: space.slots }) : space.lastSeen > 0 ? t('spaces.lastSeen', { time: ago(space.lastSeen) }) : '暂无在线记录'}
-          </p>
+          {space.state !== 'online' && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              {space.lastSeen > 0 ? t('spaces.lastSeen', { time: ago(space.lastSeen) }) : '暂无在线记录'}
+            </p>
+          )}
         </div>
       </div>
+      <SpaceSlots space={space} />
       {space.state === 'online' && <SlotList space={space} />}
       <dl className="space-y-2.5 px-3 pt-1 pb-3 text-[13px]">
         <div className="flex gap-3">
@@ -157,6 +160,29 @@ function SpaceCard({ space }: { space: Space }) {
       <p className="px-3 pb-3 text-xs text-muted-foreground">{t('spaces.dataDir')}</p>
       <RemoveSpace space={space} />
     </article>
+  )
+}
+
+function SpaceSlots({ space }: { space: Space }) {
+  const online = space.state === 'online'
+  const merge = online ? space.mergeSlots : undefined
+  const running = online ? space.running?.length : undefined
+  return (
+    <dl className="mx-3 mb-3 grid grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-2 border-y py-3 text-[13px] tabular-nums">
+      <dt className="flex items-center gap-1.5 font-medium">
+        <Bot aria-hidden className="size-4 text-muted-foreground" />Bot 槽位
+      </dt>
+      <dd className="col-span-2 text-muted-foreground">
+        占用 <strong className="font-medium text-foreground">{running == null ? '未知' : `${running}/${space.slots}`}</strong>
+      </dd>
+      <dt className="flex items-center gap-1.5 font-medium">
+        <GitMerge aria-hidden className="size-4 text-muted-foreground" />合并槽位
+      </dt>
+      <dd className="text-muted-foreground">
+        占用 <strong className="font-medium text-foreground">{merge?.used == null || merge.limit == null ? '未知' : `${merge.used}/${merge.limit}`}</strong>
+      </dd>
+      <dd className="text-muted-foreground">排队合并 {merge?.queued ?? '未知'}</dd>
+    </dl>
   )
 }
 

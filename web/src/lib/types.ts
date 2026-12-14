@@ -251,7 +251,7 @@ export interface TaskUsage {
 }
 
 export interface Space {
-  mergeSlotsByProject?: Record<string, { limit: number; used: number; queued: number }>
+  mergeSlots?: { limit: number; used: number; queued: number }
   id: string
   name: string
   state: SpaceState

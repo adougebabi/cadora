@@ -365,7 +365,7 @@ export const codexPause = {
 
 export const spaces: Space[] = [
   {
-    id: 'vps-a', name: 'VPS-A', state: 'online', lastSeen: min(0), labels: ['linux', 'arm64'], slots: 3, slotsUsed: 1,
+    id: 'vps-a', name: 'VPS-A', state: 'online', lastSeen: min(0), labels: ['linux', 'arm64'], slots: 4, slotsUsed: 1,
     resources: {
       memoryBytes: 9_200_000_000, diskBytes: 2_282_000_000,
       largest: [
@@ -385,13 +385,11 @@ export const spaces: Space[] = [
       { instanceId: 'api:2', name: 'API 引擎', state: 'limited', limitReason: apiStops[0].reason, until: apiResetAt, limitReset: true },
     ],
     projects: ['cc', 'ael', 'cadora'],
-    mergeSlotsByProject: {
-      cadora: { limit: 1, used: 1, queued: 2 },
-      cc: { limit: 1, used: 0, queued: 0 },
-    },
+    mergeSlots: { limit: 2, used: 1, queued: 2 },
   },
   {
     id: 'mac', name: 'Mac', state: 'online', lastSeen: min(0), labels: ['macos', 'local-model', 'browser'], slots: 2, slotsUsed: 2,
+    mergeSlots: { limit: 1, used: 0, queued: 0 },
     resources: { memoryBytes: null, diskBytes: 736_000_000, largest: null },
     cpu: 'M2 Pro', memory: '32 GB', workBytes: 640_000_000, repoBytes: 96_000_000,
     engines: [

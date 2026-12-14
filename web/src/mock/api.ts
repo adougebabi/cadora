@@ -808,6 +808,7 @@ export const api = {
     await wait(200)
     const sp = db.spaces.find((x) => x.id === id)!
     sp.slots = slots
+    if (sp.mergeSlots) sp.mergeSlots.limit = Math.max(1, Math.floor(slots / 2))
     return structuredClone(sp)
   },
   async deleteSpace(id: string) {
