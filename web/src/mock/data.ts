@@ -498,7 +498,7 @@ export const messages: Message[] = [
       criteria: [{ id: 'C1', text: '切换项目时清空标签筛选', status: 'pass' }],
       checks: [{ id: 'project-filter', criteria: ['C1'], status: 'pass', summary: '切换后只显示当前项目的任务' }] } },
   { id: 'cad-update', conversationId: 'group:cadora', author: 'pm', at: min(0.4), kind: 'event', text: '我把 T-48 合并到了 dev。' },
-  { id: 'cad-clean', conversationId: 'group:cadora', author: 'bot:cad-dev', at: min(0.3), kind: 'event', text: '我清理了 T-48 的工作目录和临时分支，释放了 1148680054 字节空间。' },
+  { id: 'cad-clean', conversationId: 'group:cadora', author: 'bot:cad-dev', at: min(0.3), kind: 'text', text: '我清理了 1 个工作目录、1 个临时分支，释放了 1148680054 字节空间。' },
   { id: 'cad-kp', conversationId: 'group:cadora', author: 'pm', at: min(0.2), kind: 'text', text: '我把空间清理规则整理成了 KP-12，请你审阅。', detail: '- **清理范围**：只处理已合并任务的工作目录。\n- **日志记录**：我会保留任务号、路径和 `git worktree` 的清理结果。' },
   { id: 'cad-p-clean', conversationId: 'pm:cadora', author: 'pm', system: true, at: min(6.5), kind: 'text', text: '我清理了 T-50 的构建缓存，释放了 75497472 字节空间。' },
   { id: 'cad-p2', conversationId: 'pm:cadora', author: 'pm', at: min(6), kind: 'text', text: '我查了另外两项任务。\n\n1. T-49 已跑满 11 次，队列测试仍未通过。我会等你调整运行上限。\n2. T-48 正在验收，QA Bot 在检查切换项目后能否清空筛选条件。' },

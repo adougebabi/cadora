@@ -298,3 +298,8 @@ export function projectActivity(tasks: Task[]) {
     next: next && { id: next.id, title: next.title },
   }
 }
+
+export function formatActivityCount(activity?: { running?: number; queued?: number }) {
+  const { running, queued } = activity ?? {}
+  return [running && running + ' 运行中', queued && queued + ' 排队'].filter(Boolean).join(' · ')
+}

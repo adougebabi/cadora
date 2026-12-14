@@ -140,6 +140,7 @@ type Task struct {
 	Waiting     string      `json:"waiting,omitempty"`
 	BotID       string      `json:"botId,omitempty"`
 	Criteria    []Criterion `json:"criteria"`
+	Module      string      `json:"module"`
 	Deps        []string    `json:"deps"`
 	ReworkCount int         `json:"reworkCount"`
 	Branch      string      `json:"branch,omitempty"`

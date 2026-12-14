@@ -13,6 +13,7 @@ import { DegradedNotice } from './degraded-notice'
 import { ContentErrorBoundary } from './content-error'
 import { MobileTabBar, isTabPath } from './tab-bar'
 import { useMe, useAllBots, useConversations, useProjects, useProjectActivity } from '@/lib/queries'
+import { formatActivityCount } from '@/lib/queue'
 import { OverviewContext, useOverview, useOverviewSegment } from '@/lib/overview'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -262,7 +263,8 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
             const team = bots.filter(b => b.projectId === pid)
             const pm = team.find(b => b.role === 'pm')
             const unread = conversations.data?.some(c => c.kind === 'pm' && c.projectId === pid && c.unread > 0) ?? false
-            const running = activity.get(pid)?.running
+            const { running, queued } = activity.get(pid) ?? {}
+            const count = formatActivityCount({ running, queued })
             const expanded = compact || term || (expandedById[pid] ?? project === selected)
             const Chevron = expanded ? ChevronDown : ChevronRight
             const group = location.pathname === '/p/' + pid + '/group'
@@ -302,7 +304,8 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
                       {team.length ? <TeamAvatar team={team} size={24} /> : <Boxes className="size-6" />}
                       {compact && !!running && <span className="rail-running" aria-label="有任务运行中" />}
                     </span>
-                    {!compact && <span className="truncate">{name} · 项目组</span>}
+                    {!compact && <><span className="truncate">{name} · 项目组</span>
+                      {count && <span className="rail-count tabular-nums">{count}</span>}</>}
                   </Link>
                 </>}
               </div>
