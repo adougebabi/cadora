@@ -631,6 +631,9 @@ export const api = {
         }
       }
       setTask(t, 'ready')
+    } else if (action === 'submit_for_verification') {
+      setTask(t, 'verifying')
+      push({ id: nextId('g'), conversationId: group, author: 'user', at: Date.now(), kind: 'text', taskId, text: taskId + ' 跳过这次检查，直接交验吧。' })
     } else if (action === 'skip') {
       if (!withGate(t).canSkip) throw new Error('任务进度已变化，请刷新后再试')
       setTask(t, 'awaiting_merge')
