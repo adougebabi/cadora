@@ -717,6 +717,7 @@ export interface AcceptanceResult {
 
 export interface ResultCardMessage extends MessageBase {
   kind: 'result'
+  designVersion?: number
   commit?: CommitSummary
   acceptance?: AcceptanceSummary
   acceptanceResult?: AcceptanceResult
@@ -757,6 +758,8 @@ export interface PrototypeScreenshot {
 
 export interface PrototypeCardMessage extends MessageBase {
   kind: 'prototype'
+  handoffBotId?: string
+  review?: string
   taskId: string
   prototypeId: string
   version: number
