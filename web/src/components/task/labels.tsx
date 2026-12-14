@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { cleanLabel, distinctLabels, labelKey, MAX_LABEL_LENGTH, MAX_TASK_LABELS } from '@/lib/labels'
+import { cn } from '@/lib/utils'
 import { useSaveTaskLabels, useTaskLabelChoices } from '@/lib/queries'
 
 function isPlatformLabel(label: string) {
@@ -24,7 +25,10 @@ export function CardLabels({ labels, variant = 'board' }: {
   if (!visible.length) return null
   const remaining = variant === 'board' ? labels.length - visible.length : 0
   return (
-    <span role="group" aria-label={t('labels.title')} className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
+    <span role="group" aria-label={t('labels.title')} className={cn(
+      'flex min-w-0 max-w-full flex-wrap items-center gap-1',
+      variant === 'chat' && 'max-sm:basis-full',
+    )}>
       {visible.map((label) => (
         <Pill key={label} tone="neutral" className="h-auto min-w-0 max-w-full rounded-full px-1.5 py-0.5">
           <span className="truncate" title={label}>{label}</span>
