@@ -1,4 +1,5 @@
-import { QuotaActions, ResetButton } from '@/components/engine-limit'
+import { blockedTasks } from '@/lib/engine-impact'
+import { EngineImpact, QuotaActions, TaskResetButton } from '@/components/engine-limit'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
@@ -83,7 +84,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem,
 import { TaskChip } from '@/components/chat/thinking'
 import { MentionChip } from '@/components/chat/references'
 import { TraceButton } from './trace'
-import { useMoveTask, useTaskAction } from '@/lib/queries'
+import { useSpaces, useMoveTask, useTaskAction } from '@/lib/queries'
 import type { Bot, Criterion, Task } from '@/lib/types'
 
 const LANE_META: Record<BoardLaneKey, { icon: LucideIcon; iconClass: string; skeletonCount: number }> = {
@@ -451,7 +452,7 @@ function SubtaskFold({ parent, subtasks, bots = [] }: { parent: Task; subtasks: 
                   {canceled && sub.parkedReason?.trim() && (
                     <p className="px-2 pb-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">{blockedReason(sub)}</p>
                   )}
-                  {sub.quotaTarget && <ResetButton {...sub.quotaTarget} />}
+                  {sub.quotaTarget && <TaskResetButton target={sub.quotaTarget} />}
                 </li>
               )
             })}
@@ -821,6 +822,7 @@ export function TaskBoard({
   onLabelChange?: (label?: string) => void
 }) {
   const { t } = useTranslation()
+  const spaces = useSpaces()
   // mutate is stable; the mutation result object is not, and must not re-bind the drag listeners mid-drag.
   const { mutate: moveTask } = useMoveTask(projectId)
   const boardRef = useRef<HTMLDivElement>(null)
@@ -1457,6 +1459,9 @@ export function TaskBoard({
               {desktop ? <LaneHeader laneKey={lane.key} sortable={lane.sortable} count={cards.length} /> :
                 TOGGLEABLE_LANES.some(key => key === activeTab) && <h3 className="text-sm font-semibold">{tabTitles[activeTab]} ({cards.length})</h3>}
 
+              {lane.key === 'todo' && spaces.data?.flatMap(space => space.engines.map(engine => (
+                <EngineImpact key={space.id + engine.name} spaceName={space.name} engine={engine} count={blockedTasks(tasks, space.id, engine)} />
+              )))}
               {cards.length === 0 ? (
                 <div className="grid content-start justify-items-start gap-2 px-2 py-3">
                   <span className="grid size-8 place-items-center text-muted-foreground" aria-hidden>
@@ -1529,7 +1534,7 @@ export function TaskBoard({
                 <h4 className="px-1 text-sm font-medium">等待中 ({waiting.length})</h4>
                 {!desktop ? <ol className="grid gap-2">{waiting.map(task => renderCard(task))}</ol> : waiting.map(task => <div key={task.id} data-task-id={task.id} className="min-w-0">
                   <TaskRow task={task} bot={botOf(task.botId)} bots={bots} subtasks={subtasks.get(task.id)} />
-                  {task.quotaTarget && <ResetButton {...task.quotaTarget} />}
+                  {task.quotaTarget && <TaskResetButton target={task.quotaTarget} />}
                 </div>)}
               </section>}
             </section>

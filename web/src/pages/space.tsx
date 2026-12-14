@@ -1,11 +1,11 @@
 import { SpaceResources } from '@/components/space/resources'
-import { EngineLimit } from '@/components/engine-limit'
+import { EngineImpact, EngineLimit, EngineLog } from '@/components/engine-limit'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { toast } from 'sonner'
 import { Link } from '@tanstack/react-router'
-import { Check, Copy, Cpu, Loader2, MemoryStick, Plus, Trash2 } from 'lucide-react'
+import { Check, Copy, Cpu, Loader2, MemoryStick, Plus, Trash2, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CopyCommand, EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, TimeAgo, useTimeAgo } from '@/components/common'
 import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useSpaces } from '@/lib/queries'
@@ -106,6 +106,7 @@ function SpaceCard({ space }: { space: Space }) {
           <dd className="flex flex-wrap gap-1.5">
             {space.engines.map((e) => (
               <Pill key={e.name} tone={e.state === 'limited' ? 'warning' : 'neutral'}>
+                {e.state === 'limited' && <TriangleAlert className="size-3.5" aria-hidden />}
                 {e.name}
                 {e.state === 'ok' && !!e.utilization && <> · {t('spaces.window', { pct: Math.round(e.utilization * 100) })}</>}
                 {e.state === 'missing' && <> · {t('spaces.missing')}</>}
@@ -113,9 +114,10 @@ function SpaceCard({ space }: { space: Space }) {
             ))}
           </dd>
         </div>
-        {space.engines.filter((e) => e.state === 'limited' || e.resets?.length).map((e) => (
+        {space.engines.filter((e) => e.state === 'limited').map((e) => (
           <EngineLimit key={e.name} spaceId={space.id} engine={e} />
         ))}
+        <EngineLog space={space} />
         {space.labels.length > 0 && <div className="flex gap-3">
           <dt className="w-14 shrink-0 text-muted-foreground">{t('spaces.labels')}</dt>
           <dd className="flex flex-wrap gap-1.5">
@@ -175,6 +177,9 @@ function SlotList({ space }: { space: Space }) {
           {free === 1 ? t('spaces.slotFree') : t('spaces.slotsFree', { count: free })}
         </li>
       )}
+      {space.engines.filter(e => e.state === 'limited' && e.affectedCount).map(e => (
+        <li key={e.name} className="px-3 py-0.5"><EngineImpact engine={e} count={e.affectedCount} /></li>
+      ))}
     </ul>
   )
 }

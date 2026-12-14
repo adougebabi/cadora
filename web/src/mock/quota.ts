@@ -1,7 +1,7 @@
 // Demo quota usage (T-76). Two shared accounts: Claude Code on Mac (engine reports its windows) and Codex
 // on VPS-A (no windows, paused by a local judgement). Add ?quota=timeout or ?quota=empty to the page URL
 // to see the timeout and no-runs states.
-import { apiStops, apiResetAt } from './data'
+import { codexPause, apiStops, apiResetAt } from './data'
 import { ApiError } from '@/lib/http'
 import type { AccountQuota, BotQuota, BotShare, LimitEvent, ProjectQuota, QuotaWindowKey, QuotaWindowView, TokenTotals } from '@/lib/types'
 
@@ -90,8 +90,8 @@ function accounts(scale: number): AccountQuota[] {
     {
       spaceId: 'vps-a', spaceName: 'VPS-A', engine: 'Codex', state: restored.has('vps-a:Codex') ? 'unknown' : 'limited',
       reason: 'Codex 不返回订阅额度余量，只能看 token 消耗', windows: [],
-      limitedUntil: now + 1.2 * hour, limitSource: 'local',
-      limitReason: '引擎报错匹配限额关键词，账号未上报，窗口未上报，剩余 未知 / 上限 未知，详见 R-88 日志',
+      localPause: true, limitedUntil: codexPause.until, limitSource: 'local',
+      limitReason: codexPause.limitReason,
       total: total(codexBots), bots: codexBots,
     },
   ]
@@ -105,8 +105,8 @@ const limits = (): LimitEvent[] => [
   })),
   {
     runId: 'R-88', at: Date.now() - 40 * 60_000, engine: 'Codex', spaceName: 'VPS-A', source: 'local', kind: 'text',
-    detail: '引擎报错匹配限额关键词，账号未上报，窗口未上报，剩余 未知 / 上限 未知，详见 R-88 日志',
-    raw: "You've hit your usage limit. Upgrade to Pro (https://openai.com/chatgpt/pricing) or try again at 2:13 PM.",
+    detail: codexPause.limitReason,
+    raw: 'consecutive_failures=2, duration_seconds=120, commits=0, pause_seconds=3600', resetAt: codexPause.until,
   },
   {
     runId: 'R-61', at: Date.now() - 30 * hour, engine: 'Claude Code', spaceName: 'Mac mini', source: 'engine', kind: 'rate_limit_event',

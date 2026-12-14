@@ -1,3 +1,4 @@
+import { blockedTasks } from '@/lib/engine-impact'
 // In-memory stand-in for the control plane API. Swap these functions for fetch calls later;
 // the query hooks in lib/queries.ts stay the same.
 import * as seed from './data'
@@ -103,6 +104,36 @@ function engineFields(key: string) {
   return { engineKey: key, engine: labels[key] ?? key, model: key === 'api' ? config.model : undefined }
 }
 
+function resumeTasks(id: string, engine: string) {
+  db.inbox = db.inbox.filter(i => i.id !== `quota:${id}:${engine}`)
+  for (const r of db.runs.filter(r => r.spaceId === id && r.engine === engine && r.state === 'suspended')) {
+    r.state = 'failed'
+    const bot = db.bots.find(b => b.id === r.botId)
+    if (bot?.status === 'stuck') Object.assign(bot, { status: 'idle', activity: '' })
+    Object.assign(db.tasks.find(t => t.id === r.taskId)!, { state: 'ready', queueWait: undefined, parkedReason: '', quotaTarget: undefined })
+    db.runs.unshift({ ...r, id: r.id + '-retry', state: 'queued', summary: '排队中', startedAt: 0, endedAt: undefined, minutes: 0 })
+  }
+}
+
+if (typeof window !== 'undefined') window.setTimeout(() => {
+  const codex = db.spaces.find(s => s.id === 'vps-a')?.engines.find(e => e.name === 'Codex')
+  if (!codex?.localPause || codex.state !== 'limited') return
+  codex.state = 'ok'
+  codex.localPause = false
+  mockQuota.markReset('vps-a', codex.name)
+  resumeTasks('vps-a', codex.name)
+  notify()
+}, Math.max(0, seed.codexPause.until - Date.now()))
+
+function spacesWithImpact() {
+  return db.spaces.map(space => ({
+    ...space,
+    engines: space.engines.map(engine => ({
+      ...engine, affectedCount: blockedTasks(db.tasks, space.id, engine),
+    })),
+  }))
+}
+
 if (typeof window !== 'undefined') window.setTimeout(() => {
   const rate = db.spaces.find(s => s.id === 'vps-a')?.engines.find(e => e.name === 'API 引擎')
   if (rate) rate.state = 'ok'
@@ -162,7 +193,7 @@ export const api = {
   overview: (id: string) => respond({
     segments: {
       tasks: { data: db.tasks.filter((t) => t.projectId === id) },
-      spaces: { data: db.spaces },
+      spaces: { data: spacesWithImpact() },
       spend: { data: mockSpend(id) },
       inbox: { data: db.inbox },
     },
@@ -231,7 +262,7 @@ export const api = {
     }
     return respond(total, total)
   },
-  spaces: () => respond(db.spaces, []),
+  spaces: () => respond(spacesWithImpact(), []),
   inbox: () => respond(db.inbox, []),
   messages: (conversationId: string) => respond(db.messages.filter((m) => m.conversationId === conversationId).sort((a, b) => a.at - b.at), []),
   conversations: () => respond(buildConversations(), []),
@@ -459,7 +490,7 @@ export const api = {
         if (limit?.state === 'limited') throw new ApiError(409, 'LIMITED', limit.limitReason ?? '请先解除额度限制')
         db.runs.unshift({ id: nextId('R-'), taskId, kind: 'dev', botId: t.botId ?? '', spaceId: target?.spaceId ?? 'mac',
           engine: 'API 引擎', state: 'queued', startedAt: Date.now(), minutes: 0, summary: '已手动重试，等待 API 引擎执行' })
-        Object.assign(t, { engineFailure: undefined, parkedReason: undefined, quotaTarget: undefined })
+        Object.assign(t, { engineFailure: undefined, queueWait: undefined, parkedReason: undefined, quotaTarget: undefined })
       }
       if (t.runLimit && t.state === 'parked') {
         t.runLimit += 2
@@ -633,17 +664,11 @@ export const api = {
       Object.assign(e.resets![0], { canceledBy: 'demo', canceledAt: Date.now() })
       return
     }
+    if (e.state !== 'limited') return
     mockQuota.markReset(id, engine)
-    Object.assign(e, { state: 'ok', resetActive: true, until: 0, limitReason: '', utilization: 0, resets: [{ id: 1, user: 'demo', at: Date.now() }] })
-    db.inbox = db.inbox.filter(i => i.id !== `quota:${id}:${engine}`)
-    for (const r of db.runs.filter(r => r.spaceId === id && r.engine === engine && r.state === 'suspended')) {
-      r.state = 'failed'
-      r.summary = '已手动取消额度限制'
-      const bot = db.bots.find(b => b.id === r.botId)
-      if (bot?.status === 'stuck') Object.assign(bot, { status: 'idle', activity: '' })
-      Object.assign(db.tasks.find(t => t.id === r.taskId)!, { state: 'ready', parkedReason: '', quotaTarget: undefined })
-      db.runs.unshift({ ...r, id: r.id + '-retry', state: 'queued', summary: '排队中', startedAt: 0, endedAt: undefined, minutes: 0 })
-    }
+    const at = Date.now()
+    Object.assign(e, { state: 'ok', resetActive: false, until: 0, limitReason: '', utilization: 0, localPause: false, resets: [{ id: at, user: 'demo', at, localPause: e.localPause }, ...(e.resets ?? [])] })
+    resumeTasks(id, engine)
   },
   async cleanupSpace(id: string) {
     await wait(500)
