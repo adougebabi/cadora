@@ -93,7 +93,7 @@ export default function InboxPage() {
   const sourceBot = (item: InboxItem) => activeBots?.find(b => b.projectId === item.projectId && b.currentTaskId === item.taskId)
 
   const content = (
-    <div className="flex-1 space-y-6 px-2 py-2 max-lg:pb-[calc(6rem+env(safe-area-inset-bottom))] lg:px-6">
+    <div className={cn('flex-1 space-y-6 px-2 py-2 lg:px-6', desktop && 'max-lg:pb-[calc(6rem+env(safe-area-inset-bottom))]')}>
       <QueryView
         query={{ ...inbox, data: inbox.data && { items: inbox.data, history } }}
         isEmpty={data => !data.items.length && !data.history.length}
