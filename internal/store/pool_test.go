@@ -96,18 +96,17 @@ func TestPoolFollowsLevels(t *testing.T) {
 	}
 }
 
-// An engine that keeps failing at once (signed out, out of quota without saying so) is paused like an
-// exhausted one, and the task is queued again without counting a rework.
+// An engine that keeps exiting immediately without a diagnosis is paused locally, and the task is queued again without counting a rework.
 func TestEngineThatKeepsFailingIsPaused(t *testing.T) {
 	s, c, sp, _ := poolSetup(t)
 	task, _ := s.CreateTask("demo", store.NewTask{Title: "A", Bot: "demo-dev-1", Pool: true})
 	run, _ := s.NextRun(sp)
-	s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "failed", Summary: "error: not logged in"})
+	s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "failed", Summary: "error: unexpected exit"})
 	run, _ = s.NextRun(sp)
 	if run == nil || run.Engine.Key != "claude" {
 		t.Fatalf("one quick failure is not enough: %+v", run)
 	}
-	s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "failed", Summary: "error: not logged in"})
+	s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "failed", Summary: "error: unexpected exit"})
 	got, _ := s.Task(task.ID)
 	if got.ReworkCount != 1 || !strings.Contains(got.ParkedReason, "很快就失败") {
 		t.Fatalf("second quick failure: rework=%d reason=%q", got.ReworkCount, got.ParkedReason)

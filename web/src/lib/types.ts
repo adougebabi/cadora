@@ -202,7 +202,7 @@ export interface Run {
   botId: string
   spaceId: string
   engine: string
-  state: 'queued' | 'running' | 'succeeded' | 'failed' | 'lost' | 'suspended' | 'canceled'
+  state: 'queued' | 'running' | 'succeeded' | 'failed' | 'lost' | 'suspended' | 'transient' | 'canceled'
   startedAt: number
   endedAt?: number
   summary: string
@@ -263,7 +263,7 @@ export interface Space {
   }
   workBytes: number // disk used by run worktrees
   repoBytes: number // disk used by repository caches
-  engines: { name: string; state: 'ok' | 'limited' | 'missing'; until?: number; limitReason?: string; localPause?: boolean; resetActive?: boolean; resets?: { id: number; user: string; at: number; expiresAt?: number; canceledBy?: string; canceledAt?: number }[]; limitReset?: boolean; utilization?: number }[]
+  engines: { name: string; state: 'ok' | 'limited' | 'missing'; until?: number; limitReason?: string; limitSource?: string; localPause?: boolean; resetActive?: boolean; resets?: { id: number; user: string; at: number; expiresAt?: number; canceledBy?: string; canceledAt?: number }[]; limitReset?: boolean; utilization?: number }[]
   projects: string[]
   /** One entry per occupied slot. */
   running?: SlotRun[]
@@ -466,6 +466,7 @@ export interface Conversation {
 export type Author = 'user' | 'pm' | 'inbox' | 'system' | `bot:${string}`
 
 interface MessageBase {
+  system?: boolean
   id: string
   conversationId: string
   author: Author

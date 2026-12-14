@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router'
 import { useCallback, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Code2, Crown, PenTool, ShieldCheck, type LucideIcon } from 'lucide-react'
@@ -141,6 +142,7 @@ const PR = '\\bPR ?#?\\d+\\b|(?<![\\w&/#])#\\d+\\b'
 const TASK = '\\bT-\\d+\\b'
 
 export type ReferenceContext = {
+  projectId?: string
   taskById: Map<string, Task>
   lookup: (id: string) => Bot | undefined
   bots: Bot[]
@@ -150,12 +152,12 @@ export type ReferenceContext = {
 }
 
 /** Splits plain text into strings and reference elements; used through MarkdownReferences. */
-export function messageReferences({ taskById, lookup, bots, repo, onTaskClick, onOpenChange }: ReferenceContext): (text: string) => ReactNode {
+export function messageReferences({ projectId, taskById, lookup, bots, repo, onTaskClick, onOpenChange }: ReferenceContext): (text: string) => ReactNode {
   // Longest names first, so "@Dev Pro" wins over "@Dev". Unknown @names stay text: no guessing.
   const byName = new Map<string, Bot>()
   for (const b of bots) if (b.name && (!byName.has(b.name) || byName.get(b.name)?.deleted)) byName.set(b.name, b)
   const names = [...byName.keys()].sort((a, b) => b.length - a.length).map(escape)
-  const parts = [`(?<task>${TASK})`, `(?<pr>${PR})`, `(?<sha>${SHA})`]
+  const parts = ['(?<proposal>\\bKP-\\d+\\b)', `(?<task>${TASK})`, `(?<pr>${PR})`, `(?<sha>${SHA})`]
   if (names.length) parts.unshift(`(?<mention>@(?:${names.join('|')}))`)
   const pattern = new RegExp(parts.join('|'), 'g')
   return (text) => {
@@ -167,7 +169,11 @@ export function messageReferences({ taskById, lookup, bots, repo, onTaskClick, o
       const i = m.index
       if (i > at) out.push(text.slice(at, i))
       at = i + v.length
-      if (g.mention) {
+      if (g.proposal && projectId) {
+        out.push(<Link key={i} to="/p/$pid/knowledge" params={{pid: projectId}} search={{}} hash={v}
+          aria-label={`查看知识提案 ${v}`}
+          className={cn(hit, 'inline-flex rounded-full bg-violet-100 px-2 font-mono text-xs leading-5 text-violet-800 hover:underline focus-visible:ring-2 focus-visible:ring-ring dark:bg-violet-400/20 dark:text-violet-200')}>{v}</Link>)
+      } else if (g.mention) {
         const bot = byName.get(v.slice(1))
         out.push(bot ? <MentionChip key={i} bot={bot} onOpenChange={onOpenChange} /> : v)
       } else if (g.task) {
