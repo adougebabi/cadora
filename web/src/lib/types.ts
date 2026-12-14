@@ -56,11 +56,13 @@ export interface ProjectSettings {
   approvalTimeout: 'wait' | 'recommended' | 'cancel'
   dailyBudget: number
   taskMaxRuns?: number
+  devTimeoutMinutes?: number
   devSpaces: string[]
   verifySpaces: string[]
 }
 
 export interface Bot {
+  slotLimit?: number
   id: string
   projectId: string
   role: Role
@@ -106,6 +108,8 @@ export interface StepSkip {
 }
 
 export interface Task {
+  /** Latest verification, item by item (T-328); only on single-task reads, absent for older tasks. */
+  acceptanceResult?: AcceptanceResult
   engineKey?: string
   engineFailure?: 'auth' | 'network' | 'configuration' | 'rate' | 'balance'
   canSkip?: boolean
@@ -268,6 +272,7 @@ export interface Space {
   projects: string[]
   /** One entry per occupied slot. */
   running?: SlotRun[]
+  queuedByBot?: Record<string, number>
   /** Version of the space's program. */
   version?: string
   /** Its program can update itself (older ones need one manual update). */
@@ -282,6 +287,7 @@ export interface Space {
 
 /** A run occupying one of a space's slots. */
 export interface SlotRun {
+  botId?: string
   runId: string
   taskId: string
   projectId: string
@@ -365,6 +371,8 @@ export interface EngineChoice {
   custom?: CustomEngine
   spaces: { id: string; name: string; state: 'ok' | 'limited' | 'missing' }[]
   api?: EngineApi
+  // An API engine instance offered as an engine of its own (key "api:<id>"); the key itself never comes back.
+  instance?: { id: number; key: string; name: string; enabled: boolean; ready: boolean; model: string }
 }
 
 export interface EngineApi {
@@ -585,10 +593,44 @@ export interface AcceptanceSummary {
   checks: CheckResult[]
 }
 
+/** One check of a verification (T-328). `reason` is empty when the check passed. */
+export interface AcceptanceItem {
+  no: number
+  id: string
+  description: string
+  passed: boolean
+  status?: string
+  reason: string
+  criteria?: string[]
+}
+
+/**
+ * The structured result of a task's latest verification (T-328). Every field but `state` may be missing
+ * (older records and cards); `state` is '' when the task has none — show `summary` / the card headline then.
+ */
+export interface AcceptanceResult {
+  runId?: string
+  state: '' | 'running' | 'passed' | 'failed' | 'stopped'
+  summary?: string
+  items?: AcceptanceItem[]
+  current?: number
+  total?: number
+  startedAt?: number
+  endedAt?: number
+  elapsedSec?: number
+  reworkCount?: number
+  botId?: string
+  botName?: string
+  escalated?: boolean
+  mergeSha?: string
+  targetBranch?: string
+}
+
 export interface ResultCardMessage extends MessageBase {
   kind: 'result'
   commit?: CommitSummary
   acceptance?: AcceptanceSummary
+  acceptanceResult?: AcceptanceResult
   taskId: string
   phase: 'ack' | 'progress' | 'result'
   headline: string
@@ -691,6 +733,7 @@ export interface Verification {
   at?: number
   checks: CheckResult[]
   screenshots: { name: string; viewport: number; artifactId?: string }[]
+  acceptanceResult?: AcceptanceResult
 }
 
 export interface PrototypeInfo {

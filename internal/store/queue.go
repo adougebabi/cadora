@@ -254,16 +254,34 @@ type TaskPatch struct {
 	Labels   *[]string `json:"labels"`
 	// BotID reassigns the task to that bot (and keeps it there); "auto" hands it back to the bot pool.
 	BotID *string `json:"botId"`
+	// APIInstanceID pins the task to one API engine instance of its bot's API engine (T-266), with BotID
+	// or on its own; 0 lets it run on whichever instance can take it.
+	APIInstanceID *int64 `json:"apiInstanceId"`
 }
 
 func (s *Store) UpdateTask(taskID string, p TaskPatch) (*model.Task, error) {
-	if p.BotID != nil {
-		if *p.BotID == "auto" {
+	if p.BotID != nil || p.APIInstanceID != nil {
+		if p.BotID != nil && *p.BotID == "auto" {
 			if err := s.unpinTask(taskID, "user"); err != nil {
 				return nil, err
 			}
-		} else if _, err := s.reassignTask(taskID, *p.BotID, "user"); err != nil {
-			return nil, err
+			if p.APIInstanceID != nil {
+				return nil, fail(400, "INVALID", "交回 bot 池时不能同时指定 API 引擎实例")
+			}
+		} else {
+			botID := ""
+			if p.BotID != nil {
+				botID = *p.BotID
+			} else {
+				t, err := s.Task(taskID)
+				if err != nil {
+					return nil, err
+				}
+				botID = t.BotID
+			}
+			if _, err := s.reassignTask(taskID, botID, "user", p.APIInstanceID); err != nil {
+				return nil, err
+			}
 		}
 		if p.Priority == nil && p.Size == nil && p.Labels == nil && p.ParentID == nil {
 			return s.Task(taskID)

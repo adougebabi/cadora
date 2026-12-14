@@ -56,17 +56,17 @@ projects.unshift({ ...projects[0], id: 'cadora', name: 'cadora · 研发项目',
 
 export const bots: Bot[] = [
   { id: 'cc-pm', projectId: 'cc', role: 'pm', name: '小澄 PM', engine: 'DeepSeek', model: 'deepseek-chat', status: 'idle', lastSeen: min(2), costToday: 0.82, enabled: true, avatar: { seed: 7, shape: 'squircle' } },
-  { id: 'cc-design-1', projectId: 'cc', role: 'design', name: '阿绘', engine: 'Claude Code', engineKey: 'claude', spaceId: 'vps-a', status: 'waiting', currentTaskId: 'T-22', lastSeen: min(18), costToday: 0, enabled: true, avatar: { seed: 31, shape: 'blob' }, activity: '等你看原型' },
-  { id: 'cc-dev-1', projectId: 'cc', role: 'dev', name: '码头', engine: 'Codex', engineKey: 'codex', spaceId: 'vps-a', status: 'stuck', currentTaskId: 'T-18', lastSeen: min(40), costToday: 0, enabled: true, avatar: { seed: 12, shape: 'round' }, activity: '额度用尽，14:00 续跑' },
-  { id: 'cc-dev-2', projectId: 'cc', role: 'dev', name: '小克', engine: 'Claude Code', engineKey: 'claude', spaceId: 'mac', status: 'working', currentTaskId: 'T-19', lastSeen: min(1), costToday: 0.06, enabled: true, avatar: { seed: 5, shape: 'round' }, activity: '正在给换装请求加超时' },
-  { id: 'cc-verify-1', projectId: 'cc', role: 'verify', name: '验验', engine: '脚本 + Playwright', spaceId: 'mac', status: 'working', currentTaskId: 'T-20', lastSeen: min(1), costToday: 0.12, enabled: true, avatar: { seed: 44, shape: 'squircle' }, activity: '跑到第 7/9 项检查' },
+  { id: 'cc-design-1', slotLimit: 1, projectId: 'cc', role: 'design', name: '阿绘', engine: 'Claude Code', engineKey: 'claude', spaceId: 'vps-a', status: 'waiting', currentTaskId: 'T-22', lastSeen: min(18), costToday: 0, enabled: true, avatar: { seed: 31, shape: 'blob' }, activity: '等你看原型' },
+  { id: 'cc-dev-1', slotLimit: 2, projectId: 'cc', role: 'dev', name: '码头', engine: 'Codex', engineKey: 'codex', spaceId: 'vps-a', status: 'stuck', currentTaskId: 'T-18', lastSeen: min(40), costToday: 0, enabled: true, avatar: { seed: 12, shape: 'round' }, activity: '额度用尽，14:00 续跑' },
+  { id: 'cc-dev-2', slotLimit: 2, projectId: 'cc', role: 'dev', name: '小克', engine: 'Claude Code', engineKey: 'claude', spaceId: 'mac', status: 'working', currentTaskId: 'T-19', lastSeen: min(1), costToday: 0.06, enabled: true, avatar: { seed: 5, shape: 'round' }, activity: '正在给换装请求加超时' },
+  { id: 'cc-verify-1', slotLimit: 1, projectId: 'cc', role: 'verify', name: '验验', engine: '脚本 + Playwright', spaceId: 'mac', status: 'working', currentTaskId: 'T-20', lastSeen: min(1), costToday: 0.12, enabled: true, avatar: { seed: 44, shape: 'squircle' }, activity: '跑到第 7/9 项检查' },
   { id: 'ael-pm', projectId: 'ael', role: 'pm', name: 'PM', engine: 'DeepSeek', model: 'deepseek-chat', status: 'idle', lastSeen: hr(5), costToday: 0.05, enabled: true, avatar: { seed: 3, shape: 'squircle' } },
-  { id: 'ael-dev-1', projectId: 'ael', role: 'dev', name: '开发-1', engine: 'OpenCode', engineKey: 'opencode', model: 'glm-4.6', spaceId: 'vps-a', status: 'idle', lastSeen: hr(5), costToday: 0, enabled: true, avatar: { seed: 21, shape: 'blob' } },
+  { id: 'ael-dev-1', slotLimit: 2, projectId: 'ael', role: 'dev', name: '开发-1', engine: 'OpenCode', engineKey: 'opencode', model: 'glm-4.6', spaceId: 'vps-a', status: 'idle', lastSeen: hr(5), costToday: 0, enabled: true, avatar: { seed: 21, shape: 'blob' } },
 ]
 
 bots.unshift(
   { ...bots[0], id: 'cad-pm', costToday: 0.03, projectId: 'cadora', name: 'PM Bot' },
-  { ...bots[3], id: 'cad-dev', projectId: 'cadora', name: 'Codex Bot', engine: 'Codex', engineKey: 'codex', currentTaskId: 'T-48', activity: '实现任务标签筛选' },
+  { ...bots[3], id: 'cad-dev', spaceId: 'vps-a', projectId: 'cadora', name: 'Codex Bot', engine: 'Codex', engineKey: 'codex', currentTaskId: 'T-48', activity: '实现任务标签筛选' },
   { ...bots[2], id: 'cad-ops', projectId: 'cadora', name: 'DevOps Bot', currentTaskId: 'T-49', activity: '等你增加运行次数' },
   { ...bots[1], id: 'cad-design', projectId: 'cadora', name: '阿绘', currentTaskId: 'T-248' },
   { ...bots[4], id: 'cad-qa', projectId: 'cadora', name: 'QA Bot', currentTaskId: 'T-48', activity: '验证任务筛选' },
@@ -107,6 +107,11 @@ const knowledgeTask: Task & { areas: string[]; brief: string } = {
 
 export const tasks: Task[] = [
   knowledgeTask,
+  ...['收藏夹批量导出', '收藏消息自动同步到相册', '收藏夹封面自定义'].map((title, index): Task => ({
+    id: 'T-' + (291 + index), projectId: 'cc', kind: 'dev', title, state: 'canceled',
+    parentId: index === 1 ? undefined : 'T-28', botId: 'cc-dev-1',
+    criteria: [], deps: [], reworkCount: 0, updatedAt: min(22 + index), flags: [],
+  })),
   { id: 'T-248', projectId: 'cadora', kind: 'design', title: '群聊消息收藏和收藏夹', state: 'awaiting_approval', botId: 'cad-design',
     prototypeId: 'P-cad-favorites', criteria: [{ id: 'C1', text: '长按消息时显示收藏入口' }, { id: 'C2', text: '取消收藏后可撤销' }],
     deps: [], reworkCount: 0, updatedAt: min(2), flags: [] },
@@ -175,7 +180,7 @@ export const tasks: Task[] = [
     deps: ['T-22'], reworkCount: 0, updatedAt: min(18), flags: [],
   },
   {
-    id: 'T-26', projectId: 'cc', kind: 'dev', title: '导出聊天记录支持按日期筛选', state: 'ready',
+    id: 'T-26', botId: 'cc-dev-2', projectId: 'cc', kind: 'dev', title: '导出聊天记录支持按日期筛选', state: 'ready',
     priority: 'medium', size: 'small', queuePos: 3, queueRank: 1, queueReason: '中优先级 · 按创建顺序', labels: ['优化'],
     summary: '在导出面板增加起止日期选择器',
     criteria: [{ id: 'C1', text: '当选择起止日期导出时，应只导出该区间内的聊天记录' }],
@@ -377,8 +382,7 @@ export const spaces: Space[] = [
       { name: 'OpenCode', state: 'ok' },
       { name: 'API 引擎', state: 'limited', limitReason: apiStops[0].reason, until: apiResetAt, limitReset: true },
     ],
-    projects: ['cc', 'ael'],
-    running: [{ runId: 'R-91', taskId: 'T-19', projectId: 'cc', title: '换装接口偶发超时', kind: 'dev', bot: '开发-2', startedAt: min(12), lastActivity: min(1), stalled: false }],
+    projects: ['cc', 'ael', 'cadora'],
   },
   {
     id: 'mac', name: 'Mac', state: 'online', lastSeen: min(0), labels: ['macos', 'local-model', 'browser'], slots: 2, slotsUsed: 2,
@@ -389,11 +393,7 @@ export const spaces: Space[] = [
       { name: 'Gemini', state: 'missing' },
       { name: 'API 引擎', state: 'limited', limitReason: apiStops[2].reason },
     ],
-    projects: ['cc'],
-    running: [
-      { runId: 'R-92', taskId: 'T-20', projectId: 'cc', title: '意图跟进排进日程', kind: 'verify', startedAt: min(4), lastActivity: min(0), stalled: false },
-      { runId: 'R-90', taskId: 'T-17', projectId: 'cc', title: '收藏夹空状态', kind: 'dev', bot: '开发-1', startedAt: min(48), lastActivity: min(14), stalled: true },
-    ],
+    projects: ['cc', 'cadora'],
   },
   {
     id: 'vps-b', name: 'VPS-B', state: 'offline', lastSeen: hr(50), labels: ['linux', 'x64'], slots: 1, slotsUsed: 0,
@@ -481,6 +481,25 @@ export const messages: Message[] = [
   { id: 'cad-g5', conversationId: 'group:cadora', author: 'bot:cad-dev', at: min(5), kind: 'text', taskId: 'T-49', retry: { attempt: 2, total: 3, failure: '单元测试失败 (Exit status 1)', output: retryOutput }, text: 'internal/api/queue_test.go 与 dev 分支的最新代码冲突。正在更新跳过设计的断言，准备第 3 次修复。' },
   { id: 'cad-g-refs', conversationId: 'group:cadora', author: 'bot:cad-dev', at: min(3), kind: 'text', taskId: 'T-48', text: '@QA Bot T-48 我改完了，提交在 3f9c2ab，PR #212 已开好；T-49 的断言修复等 @DevOps Bot 加完运行次数再接着跑。' },
   { id: 'cad-g6', conversationId: 'group:cadora', author: 'bot:cad-qa', at: min(2), kind: 'text', taskId: 'T-49', text: '我验收 T-49 时发现队列测试没通过，@Codex Bot 请检查第 42 行的断言。' },
+  { id: 'cad-acc-fail', conversationId: 'group:cadora', author: 'bot:cad-qa', at: min(1.98), kind: 'result', taskId: 'T-49', phase: 'result',
+    outcome: 'fail', headline: '1 项检查未通过，3 项通过', evidence: [{ kind: 'checks', label: '检查结果' }],
+    acceptanceResult: { runId: 'R-49-3', state: 'failed', summary: '1 项检查未通过，3 项通过', elapsedSec: 214, current: 4, total: 4,
+      reworkCount: 2, botId: 'cad-dev', botName: 'Codex Bot',
+      items: [
+        { no: 1, id: 'unit', description: 'C1：当跳过设计时，队列应直接进入开发', passed: true, status: 'pass', reason: '' },
+        { no: 2, id: 'queue-test', description: 'C2：当运行次数到上限时，应停下并发决策卡', passed: false, status: 'fail', reason: 'queue_test.go:42 期望状态 parked，实际 ready' },
+        { no: 3, id: 'web-typecheck', description: '运行 pnpm -C web exec tsc -b', passed: true, status: 'pass', reason: '' },
+        { no: 4, id: 'lint', description: '检查 lint', passed: false, status: 'baseline_fail', reason: '目标分支上本来就不通过，与这次改动无关' },
+      ] } },
+  { id: 'cad-acc-pass', conversationId: 'group:cadora', author: 'bot:cad-qa', at: min(1.95), kind: 'result', taskId: 'T-50', phase: 'result',
+    outcome: 'pass', headline: '3 项检查全部通过',
+    acceptanceResult: { runId: 'R-50-1', state: 'passed', summary: '3 项检查全部通过', elapsedSec: 96, current: 3, total: 3,
+      mergeSha: '7c4e1a9d2b61f0e8a3c5d7b9e1f2a4c6d8e0b1a3', targetBranch: 'dev',
+      items: [
+        { no: 1, id: 'cleanup', description: 'C1：当任务合并后，应删除临时分支与工作目录', passed: true, status: 'pass', reason: '' },
+        { no: 2, id: 'cleanup-log', description: 'C2：当删除时，应写任务号、路径与原因', passed: true, status: 'pass', reason: '' },
+        { no: 3, id: 'unit', description: '检查 unit', passed: true, status: 'pass', reason: '' },
+      ] } },
   { id: 'cad-merge', conversationId: 'group:cadora', author: 'bot:cad-dev', at: min(1.9), kind: 'text', text: '我已经把 T-50 合并到 dev。', detail: 'git: 7c4e1a9' },
   { id: 'cad-assign', conversationId: 'group:cadora', author: 'pm', at: min(1.7), kind: 'dispatch', to: 'cad-dev', taskId: 'T-119', title: '调整知识页的标签顺序', note: '两端的标签顺序要一致。', criteria: 3 },
   ...reviewMessages('group:cadora'),
@@ -493,7 +512,7 @@ export const messages: Message[] = [
       criteria: [{ id: 'C1', text: '切换项目时清空标签筛选', status: 'pass' }],
       checks: [{ id: 'project-filter', criteria: ['C1'], status: 'pass', summary: '切换后只显示当前项目的任务' }] } },
   { id: 'cad-update', conversationId: 'group:cadora', author: 'pm', at: min(0.4), kind: 'event', text: '我把 T-48 合并到了 dev。' },
-  { id: 'cad-clean', conversationId: 'group:cadora', author: 'bot:cad-dev', at: min(0.3), kind: 'event', text: '我清理了 T-48 的工作目录和临时分支，释放了 1148680054 字节空间。' },
+  { id: 'cad-clean', conversationId: 'group:cadora', author: 'bot:cad-dev', at: min(0.3), kind: 'text', text: '我清理了 1 个工作目录、1 个临时分支，释放了 1148680054 字节空间。' },
   { id: 'cad-kp', conversationId: 'group:cadora', author: 'pm', at: min(0.2), kind: 'text', text: '我把空间清理规则整理成了 KP-12，请你审阅。', detail: '- **清理范围**：只处理已合并任务的工作目录。\n- **日志记录**：我会保留任务号、路径和 `git worktree` 的清理结果。' },
   { id: 'cad-p-clean', conversationId: 'pm:cadora', author: 'pm', system: true, at: min(6.5), kind: 'text', text: '我清理了 T-50 的构建缓存，释放了 75497472 字节空间。' },
   { id: 'cad-p2', conversationId: 'pm:cadora', author: 'pm', at: min(6), kind: 'text', text: '我查了另外两项任务。\n\n1. T-49 已跑满 11 次，队列测试仍未通过。我会等你调整运行上限。\n2. T-48 正在验收，QA Bot 在检查切换项目后能否清空筛选条件。' },

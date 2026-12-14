@@ -53,7 +53,7 @@ const sampleTasks = [
   task('T-109', 'done', { botId: 'dev-1', labels: ['bug'], updatedAt: 2000 }),
   task('T-189', 'done', { kind: 'parent', title: 'PC 端 UI 改版', updatedAt: 3000 }),
   task('T-193', 'done', { parentId: 'T-189', title: '知识页分组限高', botId: 'dev-1', labels: ['体验'], updatedAt: 3000 }),
-  // canceled standalone task: excluded from all lanes and counts
+  // canceled standalone task: only counted in the canceled lane
   task('T-110', 'canceled', { botId: 'dev-1', labels: ['bug'] }),
 ]
 
@@ -84,7 +84,7 @@ function evaluateBoard(tasks, { label, query = '', filter = 0 } = {}) {
 
 test('C1/C2: unfiltered board counts match lane headers exactly and keep PC & mobile unified', () => {
   const { lanes, counts } = evaluateBoard(sampleTasks)
-  const laneSum = BOARD_LANES.reduce((sum, lane) => sum + lanes[lane.key].length, 0)
+  const laneSum = BOARD_LANES.filter(l => l.key !== 'canceled').reduce((sum, lane) => sum + lanes[lane.key].length, 0)
 
   assert.deepEqual(counts.lanes, {
     todo: 2,
@@ -93,6 +93,7 @@ test('C1/C2: unfiltered board counts match lane headers exactly and keep PC & mo
     verify: 1,
     merge: 1,
     done: 2,
+    canceled: 1,
   })
   assert.equal(counts.all, laneSum)
   assert.equal(counts.all, 11)
@@ -108,7 +109,7 @@ test('C1/C2: unfiltered board counts match lane headers exactly and keep PC & mo
 test('C3: searching 306 or T-306 updates top counts and lane counts in lockstep', () => {
   for (const query of ['306', 'T-306']) {
     const { lanes, counts } = evaluateBoard(sampleTasks, { query })
-    const laneSum = BOARD_LANES.reduce((sum, lane) => sum + lanes[lane.key].length, 0)
+    const laneSum = BOARD_LANES.filter(l => l.key !== 'canceled').reduce((sum, lane) => sum + lanes[lane.key].length, 0)
     assert.equal(counts.all, 1)
     assert.equal(counts.all, laneSum)
     assert.equal(counts.running, counts.lanes.doing)
@@ -133,6 +134,7 @@ test('C3: searching 306 or T-306 updates top counts and lane counts in lockstep'
     verify: 0,
     merge: 0,
     done: 0,
+    canceled: 0,
   })
 })
 
@@ -146,6 +148,7 @@ test('C4: filtering by label or searching by assignee updates top counts and lan
     verify: 0,
     merge: 0,
     done: 1,
+    canceled: 0,
   })
   assert.equal(byLabel.counts.all, 4)
   assert.equal(byLabel.counts.running, byLabel.counts.lanes.doing)
@@ -160,6 +163,7 @@ test('C4: filtering by label or searching by assignee updates top counts and lan
     verify: 0,
     merge: 1,
     done: 0,
+    canceled: 0,
   })
   assert.equal(byAssignee.counts.all, 4)
   assert.equal(byAssignee.counts.running, byAssignee.counts.lanes.doing)
@@ -180,6 +184,7 @@ test('active design subtask promoted to design lane is included consistently in 
     verify: 0,
     merge: 0,
     done: 0,
+    canceled: 0,
   })
   assert.equal(counts.all, 2)
   assert.equal(counts.running, 1)

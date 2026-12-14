@@ -82,7 +82,6 @@ func TestPatrol(t *testing.T) {
 		branches = append(branches, task.Branch)
 		runGit(cache, "worktree", "add", "-qb", task.Branch, path, "main")
 		cleanupFile(t, filepath.Join(path, "dist", "bundle"), 1<<20)
-		size := dirSize(path)
 		children := startPatrolProcesses(t, n.Dir, task.ID)
 		keep := func() {
 			t.Helper()
@@ -137,7 +136,7 @@ func TestPatrol(t *testing.T) {
 		}
 		m := ms[before]
 		text := fmt.Sprint(m.Body["text"])
-		if m.Author != "bot:demo-dev-1" || m.Kind != "text" || !strings.HasPrefix(text, "我清理了") || !strings.Contains(text, fmt.Sprintf("1 个工作目录、1 个临时分支，释放了 %d 字节", size)) {
+		if m.Author != "bot:demo-dev-1" || m.Kind != "text" || !strings.HasPrefix(text, "我清理了") || !strings.Contains(text, "1 个工作目录、1 个临时分支，释放了 1 MB空间") || m.Body["system"] != true {
 			t.Fatalf("%+v", m)
 		}
 		must(n.patrol(ctx))
@@ -163,7 +162,7 @@ func TestPatrol(t *testing.T) {
 	before = len(messages())
 	must(n.patrol(ctx))
 	checkCleanupPath(t, entry, false)
-	if ms := messages(); len(ms) != before+1 || ms[before].Body["text"] != "我清理了 1 个依赖缓存，释放了 512 字节空间。" {
+	if ms := messages(); len(ms) != before+1 || ms[before].Body["text"] != "我清理了 1 个依赖缓存，释放了不足 0.01 MB空间。" {
 		t.Fatalf("cache report: %s", audit.String())
 	}
 

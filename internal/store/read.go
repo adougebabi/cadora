@@ -137,7 +137,7 @@ const taskCols = "id,project_id,kind,title,state,parked_reason,bot_id,criteria,d
 const taskReadCols = taskMetaCols + queuePosCol + taskTailCols
 
 const (
-	taskMetaCols = taskCols + ",target_branch,priority,size,labels,parent_id,bot_pinned,"
+	taskMetaCols = taskCols + ",target_branch,priority,size,labels,parent_id,module,bot_pinned,"
 	taskTailCols = `,design_reason,design_skip,
  CASE WHEN state IN ('parked','verifying') THEN coalesce((SELECT kind FROM runs WHERE task_id=tasks.id ORDER BY rowid DESC LIMIT 1),'') ELSE '' END,
  (SELECT json_group_array(json(record) ORDER BY rowid) FROM step_skips WHERE task_id=tasks.id),
@@ -200,7 +200,7 @@ func readMergedCommit(t *model.Task, result string) {
 func scanTask(sc interface{ Scan(...any) error }) (model.Task, error) {
 	var t model.Task
 	var criteria, deps, flags, areas, checks, labels, skip, history, merge string
-	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt, &t.Brief, &areas, &t.LastReport, &checks, &t.TargetBranch, &t.Priority, &t.Size, &labels, &t.ParentID, &t.BotPinned, &t.QueuePos, &t.DesignReason, &skip, &t.CurrentRunKind, &history, &merge)
+	err := sc.Scan(&t.ID, &t.ProjectID, &t.Kind, &t.Title, &t.State, &t.ParkedReason, &t.BotID, &criteria, &deps, &t.ReworkCount, &t.Branch, &t.Milestone, &t.PrototypeID, &t.Summary, &flags, &t.UpdatedAt, &t.Brief, &areas, &t.LastReport, &checks, &t.TargetBranch, &t.Priority, &t.Size, &labels, &t.ParentID, &t.Module, &t.BotPinned, &t.QueuePos, &t.DesignReason, &skip, &t.CurrentRunKind, &history, &merge)
 	if merge != "" {
 		readMergedCommit(&t, merge)
 	}
@@ -265,6 +265,7 @@ func (s *Store) Task(id string) (*model.Task, error) {
 	t.SkipDesign = designGate(&t, related)
 	s.waitReasons(t.ProjectID).apply(&t)
 	s.refreshSuspension(&t)
+	t.AcceptanceResult = s.readAcceptance(s.db, t.ID)
 	return &t, nil
 }
 

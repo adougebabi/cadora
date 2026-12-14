@@ -87,6 +87,9 @@ func (s *Store) probeHint(probeAt int64, note string) string {
 
 // accountEngineKey maps an engine account's label back to the engine key a space runs.
 func accountEngineKey(label string) string {
+	if id, ok := apiInstanceIDOfLabel(label); ok {
+		return APIInstanceKey(id) // T-266
+	}
 	for _, k := range engine.BuiltinKeys {
 		if engineLabel(k) == label {
 			return k
@@ -124,8 +127,8 @@ func dueProbes(tx *sql.Tx, spaceID string, now int64) ([]EngineProbe, error) {
 	}
 	rows, err := tx.Query(`SELECT e.engine, e.limit_bot, coalesce(b.engine_key,''), coalesce(b.fallback_engine,''), coalesce(b.model,'')
 		FROM engine_accounts e LEFT JOIN bots b ON b.id=e.limit_bot
-		WHERE e.space_id=? AND e.state='limited' AND e.probe_at>0 AND e.probe_at<=? AND e.engine<>?
-		ORDER BY e.probe_at, e.engine`, spaceID, now, engine.APIEngineLabel)
+		WHERE e.space_id=? AND e.state='limited' AND e.probe_at>0 AND e.probe_at<=? AND e.engine<>? AND e.engine NOT LIKE ?
+		ORDER BY e.probe_at, e.engine`, spaceID, now, engine.APIEngineLabel, apiInstanceLabelPrefix+"%")
 	if err != nil {
 		return nil, err
 	}

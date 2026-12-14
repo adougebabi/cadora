@@ -433,7 +433,7 @@ function BuiltinEnginesSection() {
         {list => (
           <div className="space-y-3">
             <ul className="space-y-1 rounded-2xl border bg-card p-2">
-              {list.filter(e => e.builtin && e.key !== 'api').map(e => (
+              {list.filter(e => e.builtin && e.key !== 'api' && !e.instance).map(e => (
                 <li key={e.key} className="flex min-h-11 items-center gap-3 px-2">
                   <Terminal className="size-5 text-muted-foreground" aria-hidden />
                   <span className="flex-1 text-[15px] font-medium">{e.label}</span>

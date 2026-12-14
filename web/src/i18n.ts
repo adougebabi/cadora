@@ -73,6 +73,7 @@ const zh = {
     verify: '验收中',
     merge: '合并中',
     done: '已完成',
+    canceled: '已取消',
     doneToggle: '已完成 ({{count}})',
     doneToggleExpandAria: '展开已完成列，共 {{count}} 项任务',
     doneToggleCollapseAria: '收起已完成列，共 {{count}} 项任务',
@@ -90,6 +91,7 @@ const zh = {
       verify: '开发完成、正在验收的任务会显示在这里',
       merge: '通过验收、等待合并的变更会显示在这里',
       done: '合并完成的任务会显示在这里',
+      canceled: '任务取消后会显示在这里',
     },
     priority: {
       high: '高优先级',

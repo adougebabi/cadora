@@ -1,5 +1,5 @@
 // VITE_DATA=mock vite build && node e2e/t191-board.mjs dist ../artifacts/T-191
-// T-191: PC board single toolbar row, label filter behind a button, three equal default lanes,
+// T-191: PC board with status and label rows, three equal default lanes,
 // folded design/merge/done toggles (red dot when hiding failed or blocked tasks), task id and bot as chips.
 import { chromium, expect } from '@playwright/test'
 import { resolve, join } from 'node:path'
@@ -10,14 +10,14 @@ if (out) await mkdir(out, { recursive: true })
 const origin = 'http://cadora.test'
 const browser = await chromium.launch()
 try {
-  for (const [width, height] of [[1440, 900], [768, 1024], [375, 812]]) {
+  for (const [width, height] of [[1280, 900], [390, 844], [768, 1024], [375, 812]]) {
     const page = await browser.newPage({ viewport: { width, height }, serviceWorkers: 'block', hasTouch: width < 1024 })
     page.setDefaultTimeout(30000)
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
     await page.route(origin + '/**', route => {
       const path = new URL(route.request().url()).pathname
-      return route.fulfill({ path: join(resolve(build), path === '/' ? 'index.html' : path) })
+      return route.fulfill({ path: join(resolve(build), path === '/' ? 'index.html' : path === '/api/space/usage' ? path + '.json' : path) })
     })
     await page.goto(origin + '/#/')
     await page.evaluate(() => localStorage.clear())
@@ -25,6 +25,41 @@ try {
     const board = page.getByTestId('kanban-board')
     await expect(board).toBeVisible()
     await expect(page.locator('main [data-slot=skeleton]')).toHaveCount(0)
+    // T-242: both views use the same per-project snapshot.
+    const panel = page.locator('section[aria-label="Bot 槽位"]').filter({hasText:'码头'})
+    for (const route of ['p/cc/group?tab=board', 'spaces']) {
+      await page.goto(origin + '/#/' + route)
+      await expect(panel).toContainText('运行中 2')
+      await expect(panel).toContainText('排队 1')
+      await expect(panel).toContainText('每 3 秒更新')
+      const dev = panel.getByRole('listitem').filter({hasText:'小克'})
+      await expect(dev).toContainText('1/2')
+      await expect(dev).toContainText('排队 1')
+      await expect(panel).toContainText('预计恢复')
+      expect(await panel.evaluate(el => [el, ...el.querySelectorAll('li')].every(node => node.scrollWidth <= node.clientWidth))).toBe(true)
+      if (out) await page.screenshot({path: join(out, (route === 'spaces' ? 'spaces' : 'board') + '-' + width + '.png')})
+      await panel.getByRole('button', {name:'码头 解除额度限制'}).click()
+      await expect(page.getByRole('dialog').getByRole('button', {name:'解除额度限制'})).toBeVisible()
+      await page.keyboard.press('Escape')
+      if (route === 'spaces') await expect(page.locator('section[aria-label="Bot 槽位"]').filter({hasText:'ael'})).toContainText('运行中 0')
+      await page.context().setOffline(true)
+      await expect(panel).toContainText('运行中 未知')
+      await page.context().setOffline(false)
+      await expect(panel).toContainText('运行中 2')
+    }
+    await page.goto(origin + '/#/p/cc/group?tab=board')
+    await expect(board).toBeVisible()
+    if (width <= 768) {
+      await expect(page.getByTestId('group-view-switcher')).toBeVisible()
+      await page.getByRole('button', {name:'筛选',exact:true}).click()
+      await page.getByTestId('label-filter-button').click()
+      await expect(page.getByRole('menuitemradio', {name:'全部标签'})).toBeVisible()
+      expect(errors).toEqual([])
+      await page.close()
+      continue
+    }
+    await expect(page.getByTestId('group-view-switcher')).toHaveCount(0)
+    await expect(page.locator('.rail-team[href*="/p/cc/"] .rail-count')).toHaveText('2 运行中 · 1 排队')
     const toolbar = page.getByTestId('board-toolbar')
 
     // C1: segments 全部 / 需人工介入 / 运行中, a search box, the new-task button; no 已合并 chip.
@@ -34,15 +69,12 @@ try {
     await expect(segments.nth(1)).toContainText('需人工介入')
     await expect(segments.nth(2)).toContainText('运行中')
     await expect(toolbar.getByRole('searchbox')).toBeVisible()
-    // C2: labels live behind one button; no chip row.
-    await expect(page.getByTestId('label-filters')).toHaveCount(0)
-    await expect(toolbar.getByTestId('label-filter-button')).toBeVisible()
-
+    const labels = toolbar.getByRole('group', {name:'按标签筛选'})
+    for (const name of ['全部标签','bug','优化','技术债']) {
+      await expect(labels.getByRole('button',{name,exact:true})).toBeVisible()
+    }
+    expect((await labels.boundingBox()).y).toBeGreaterThan((await segments.first().boundingBox()).y)
     if (width >= 1024) {
-      // C1: one row on PC — every control shares the toolbar's single line.
-      const tops = await toolbar.evaluate(el => [...el.children].map(c => Math.round(c.getBoundingClientRect().top + c.getBoundingClientRect().height / 2)))
-      expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(2)
-      expect((await toolbar.boundingBox()).height).toBeLessThanOrEqual(60)
       // C3: three equal default lanes.
       const lanes = board.locator(':scope > section[data-lane]')
       await expect(lanes).toHaveCount(3)
@@ -91,7 +123,7 @@ try {
     await expect(page).toHaveURL(/\/task\/T-27/)
 
     expect(errors).toEqual([])
-    console.log(`ok ${width}: one toolbar row, labels in menu, 3 default lanes, merge red dot, chips on ${n} cards`)
+    console.log(`ok ${width}: two toolbar rows, labels visible, 3 default lanes, merge red dot, chips on ${n} cards`)
     await page.close()
   }
 } finally {

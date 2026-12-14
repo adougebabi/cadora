@@ -18,6 +18,8 @@ import { ScreenshotThumb } from '@/components/task/screens'
 import { skipError, useAllBots, useDecide, useProjects, useRetrySend, useSend, useTaskAction } from '@/lib/queries'
 import { api } from '@/lib/backend'
 import { AcceptanceCard, CommitCard } from './replies'
+import { StructuredAcceptanceCard } from './acceptance-card'
+import { readAcceptance } from '@/lib/acceptance'
 import { DispatchAssignee } from './dispatch-assignee'
 import { eventBubble, isUpdate, readableSpace, sameUpdates } from './group-message'
 import { InlineMarkdown, Markdown } from './markdown'
@@ -506,7 +508,7 @@ function MessageRow({
         {m.kind === 'text' && <TextBubble compact={compact} m={m} task={task} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />}
         {m.kind === 'dispatch_batch' && <DispatchBatch items={m.items} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />}
         {m.kind === 'dispatch' && <DispatchCard m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />}
-        {m.kind === 'result' && <ResultCard detailed={group || (compact && direct)} m={m} task={task} onTaskClick={onTaskClick} />}
+        {m.kind === 'result' && <ResultCard detailed={group || (compact && direct)} m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />}
         {m.kind === 'decision' && <DecisionCard m={m} onTaskClick={onTaskClick} />}
         {m.kind === 'prototype' && <PrototypeCard m={m} onTaskClick={onTaskClick} supersededBy={newerDesign && newerDesign > m.version ? newerDesign : undefined} />}
         {m.kind === 'investigation' && <InvestigationCard m={m} onTaskClick={onTaskClick} />}
@@ -807,7 +809,13 @@ function DispatchCard({ m, task, lookup, onTaskClick }: MessageLinks & { m: Disp
   )
 }
 
-function ResultCard({ detailed, m, task, onTaskClick }: { detailed: boolean; m: ResultCardMessage; task?: Task; onTaskClick?: (id: string) => void }) {
+function ResultCard({ detailed, m, task, lookup, onTaskClick }: { detailed: boolean; m: ResultCardMessage; task?: Task; lookup?: (id: string) => Bot | undefined; onTaskClick?: (id: string) => void }) {
+  // T-328: a verification card with a structured result lists its checks; anything missing or malformed
+  // falls through to the cards below (the one-line headline), as before.
+  const structured = m.phase === 'result' && !m.actions?.length ? readAcceptance(m.acceptanceResult) : undefined
+  if (structured?.items?.length && (structured.state === 'passed' || structured.state === 'failed')) {
+    return <StructuredAcceptanceCard m={m} result={structured} lookup={lookup} onTaskClick={onTaskClick} />
+  }
   if (detailed && m.phase === 'result' && !m.actions?.length) {
     const legacy = m.headline.match(/^已提交 (\d+) 个文件$/)
     if (m.outcome !== 'fail' && (m.commit || legacy)) {

@@ -8,6 +8,9 @@ const (
 	DesignModeCode      = "code"
 	DesignModePrototype = "prototype"
 	DesignModeOff       = "off"
+
+	DefaultDevTimeoutMinutes = 60
+	MaxDevTimeoutMinutes     = 480
 )
 
 type CleanupSettings struct {
@@ -15,17 +18,26 @@ type CleanupSettings struct {
 }
 
 type ProjectSettings struct {
-	Cleanup         CleanupSettings `json:"cleanup"`
-	DesignMode      string          `json:"designMode"`
-	MergeMode       string          `json:"mergeMode"`
-	AutoMerge       bool            `json:"autoMerge"`
-	ReworkCap       int             `json:"reworkCap"`
-	HumanWipCap     int             `json:"humanWipCap"`
-	ApprovalTimeout string          `json:"approvalTimeout"`
-	DailyBudget     float64         `json:"dailyBudget"` // USD per day for agent runs and PM; 0 = no limit
-	TaskMaxRuns     int             `json:"taskMaxRuns"` // dev/design runs a small or medium task may use before asking; 0 = default (8). Large tasks get 4 more (store.LargeTaskExtraRuns)
-	DevSpaces       []string        `json:"devSpaces"`
-	VerifySpaces    []string        `json:"verifySpaces"`
+	Cleanup           CleanupSettings `json:"cleanup"`
+	DesignMode        string          `json:"designMode"`
+	MergeMode         string          `json:"mergeMode"`
+	AutoMerge         bool            `json:"autoMerge"`
+	ReworkCap         int             `json:"reworkCap"`
+	HumanWipCap       int             `json:"humanWipCap"`
+	ApprovalTimeout   string          `json:"approvalTimeout"`
+	DailyBudget       float64         `json:"dailyBudget"`       // USD per day for agent runs and PM; 0 = no limit
+	TaskMaxRuns       int             `json:"taskMaxRuns"`       // dev/design runs a small or medium task may use before asking; 0 = default (8). Large tasks get 4 more (store.LargeTaskExtraRuns)
+	DevTimeoutMinutes int             `json:"devTimeoutMinutes"` // max minutes for a single dev run; 0 = default (60)
+	DevSpaces         []string        `json:"devSpaces"`
+	VerifySpaces      []string        `json:"verifySpaces"`
+}
+
+// EffectiveDevTimeoutMinutes returns the single-run timeout for a dev run, defaulting to 60 minutes.
+func (s ProjectSettings) EffectiveDevTimeoutMinutes() int {
+	if s.DevTimeoutMinutes > 0 {
+		return s.DevTimeoutMinutes
+	}
+	return DefaultDevTimeoutMinutes
 }
 
 // EffectiveDesignMode returns a valid designMode ("code", "prototype", or "off").
@@ -125,6 +137,10 @@ type Task struct {
 	// EngineFailure is why the API engine stopped or holds the task: auth, balance, rate, network or
 	// configuration (settings incomplete, no request sent). Empty when it is not stopped by the API engine.
 	EngineFailure string `json:"engineFailure,omitempty"`
+	// APIInstanceID / APIInstance: the API engine instance the task is pinned to (T-266; 0 and "" when
+	// it runs on whichever instance can take it).
+	APIInstanceID int64  `json:"apiInstanceId,omitempty"`
+	APIInstance   string `json:"apiInstance,omitempty"`
 	ID            string `json:"id"`
 	ProjectID     string `json:"projectId"`
 	Kind          string `json:"kind"`
@@ -140,6 +156,7 @@ type Task struct {
 	Waiting     string      `json:"waiting,omitempty"`
 	BotID       string      `json:"botId,omitempty"`
 	Criteria    []Criterion `json:"criteria"`
+	Module      string      `json:"module"`
 	Deps        []string    `json:"deps"`
 	ReworkCount int         `json:"reworkCount"`
 	Branch      string      `json:"branch,omitempty"`
@@ -178,6 +195,53 @@ type Task struct {
 	// SkipDesign says whether "skip design" is possible now and why not; nil when the task has no design
 	// stage. Computed on read (store.Task), not stored.
 	SkipDesign *SkipDesignGate `json:"skipDesign,omitempty"`
+	// AcceptanceResult is the structured result of the task's latest verification (T-328); nil before the
+	// first one, and on single-task reads only. Readers fall back to Summary when it is missing.
+	AcceptanceResult *AcceptanceResult `json:"acceptanceResult,omitempty"`
+}
+
+// AcceptanceResult is one verification of a task, item by item (T-328). It is stored on the task, copied
+// into the verify bot's result card, and kept up to date while the run goes (progress) and after it
+// (rework, merge). Every field but State is optional: an older record or a card from before T-328 has
+// none of them, and the UI then shows Summary (the one-line verdict it always had).
+type AcceptanceResult struct {
+	RunID string `json:"runId,omitempty"`
+	// State is running, passed or failed; stopped when the run ended without a report (lost, canceled).
+	State   string           `json:"state"`
+	Summary string           `json:"summary,omitempty"`
+	Items   []AcceptanceItem `json:"items,omitempty"`
+	// Current and Total: while running, the check being run (1-based) out of how many; 0 when the space
+	// has not said (an older space, or still preparing).
+	Current   int   `json:"current,omitempty"`
+	Total     int   `json:"total,omitempty"`
+	StartedAt int64 `json:"startedAt,omitempty"`
+	EndedAt   int64 `json:"endedAt,omitempty"`
+	// ElapsedSec is how long the verification has run (running: until now, computed on read).
+	ElapsedSec int64 `json:"elapsedSec"`
+	// Failed verification: this is rework number ReworkCount, handed back to the executing dev bot BotID;
+	// Escalated when the rework cap was reached and the person decides instead.
+	ReworkCount int    `json:"reworkCount,omitempty"`
+	BotID       string `json:"botId,omitempty"`
+	BotName     string `json:"botName,omitempty"`
+	Escalated   bool   `json:"escalated,omitempty"`
+	// Passed and merged: the commit the task became on the target branch.
+	MergeSHA     string `json:"mergeSha,omitempty"`
+	TargetBranch string `json:"targetBranch,omitempty"`
+	// MessageID is the result card that carries a copy, updated together with the task.
+	MessageID string `json:"messageId,omitempty"`
+}
+
+// AcceptanceItem is one check of a verification.
+type AcceptanceItem struct {
+	No          int    `json:"no"`
+	ID          string `json:"id"`
+	Description string `json:"description"`
+	Passed      bool   `json:"passed"`
+	// Status is the space's raw status: pass, fail, error, skip, baseline_fail.
+	Status string `json:"status"`
+	// Reason says why it failed; empty when it passed.
+	Reason   string   `json:"reason"`
+	Criteria []string `json:"criteria,omitempty"`
 }
 
 type DesignSkip struct {

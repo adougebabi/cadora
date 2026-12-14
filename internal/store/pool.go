@@ -211,10 +211,18 @@ func poolSummary(tx *sql.Tx, projectID, kind, size string) (string, []string) {
 // ReassignTask gives a task to another bot of the right role and pins it there. A queued run moves to
 // the new bot; a running one is stopped and its step queued again for the new bot.
 func (s *Store) ReassignTask(taskID, botID string) (*model.Task, error) {
-	return s.reassignTask(taskID, botID, "pm")
+	return s.reassignTask(taskID, botID, "pm", nil)
 }
 
-func (s *Store) reassignTask(taskID, botID, author string) (*model.Task, error) {
+// ReassignTaskInstance is ReassignTask onto one API engine instance of the bot's API engine (T-266);
+// instance 0 lets the task run on whichever instance can take it.
+func (s *Store) ReassignTaskInstance(taskID, botID string, instance int64) (*model.Task, error) {
+	return s.reassignTask(taskID, botID, "pm", &instance)
+}
+
+// reassignTask hands the task to botID. instance (when not nil) also pins it to that API engine instance
+// (0 clears the pin); otherwise a pin the new bot cannot use (not on the API engine) is dropped.
+func (s *Store) reassignTask(taskID, botID, author string, instance *int64) (*model.Task, error) {
 	err := s.write([]string{TopicTasks, TopicMessages, TopicBots}, func(tx *sql.Tx) error {
 		now := s.now()
 		t, err := taskTx(tx, taskID)
@@ -241,6 +249,18 @@ func (s *Store) reassignTask(taskID, botID, author string) (*model.Task, error) 
 		}
 		var engine string
 		tx.QueryRow("SELECT engine FROM bots WHERE id=?", botID).Scan(&engine)
+		oldInstance := taskAPIInstance(tx, taskID)
+		newInstance := oldInstance
+		if instance != nil {
+			newInstance = *instance
+		} else if !botUsesAPI(tx, botID) {
+			newInstance = 0
+		}
+		if newInstance != oldInstance || (instance != nil && newInstance != 0) {
+			if err := setTaskAPIInstance(tx, taskID, botID, newInstance); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec("UPDATE tasks SET bot_id=?, bot_pinned=1, updated=? WHERE id=?", botID, now, taskID); err != nil {
 			return err
 		}
@@ -255,16 +275,23 @@ func (s *Store) reassignTask(taskID, botID, author string) (*model.Task, error) 
 			state := map[string]string{"dev": "ready", "design": "designing", "investigate": "ready"}[kind]
 			tx.Exec("UPDATE tasks SET state=? WHERE id=?", state, taskID)
 		}
-		if t.BotID == botID {
+		// T-266: on another instance of the same bot it is still a reassignment, said the same way.
+		var onInstance string
+		if newInstance > 0 && newInstance != oldInstance {
+			onInstance = "，用 " + apiInstanceDisplay(tx, APIInstanceKey(newInstance))
+		}
+		if t.BotID == botID && onInstance == "" {
 			return nil
 		}
-		if err := syncDispatch(tx, t.ProjectID, taskID, botID); err != nil {
-			return err
+		if t.BotID != botID {
+			if err := syncDispatch(tx, t.ProjectID, taskID, botID); err != nil {
+				return err
+			}
 		}
 		// The person (or PM) hands it over in their own words and @s the new bot.
-		text := taskID + " 我改派给你了，接着做吧"
+		text := taskID + " 我改派给你了" + onInstance + "，接着做吧"
 		if author == "user" {
-			text = taskID + " 改派给你来做吧"
+			text = taskID + " 改派给你来做吧" + onInstance
 		}
 		_, err = insertMessage(tx, now, "group:"+t.ProjectID, author, "text", map[string]any{"text": text, "taskId": taskID, "to": botID})
 		return err
