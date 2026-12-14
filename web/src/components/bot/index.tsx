@@ -33,7 +33,17 @@ export function BotSheet() {
   const bot = bots.data?.find((b) => b.id === id)
   return (
     <Sheet open={!!id} onOpenChange={(o) => !o && openBot(null)}>
-      <SheetContent side="bottom" className={sheetClass}>
+      <SheetContent
+        side="bottom"
+        className="mx-auto max-h-[88dvh] w-full max-w-lg overflow-hidden rounded-2xl"
+        render={({ children, ...props }) => (
+          <div {...props}>
+            <div className="relative overflow-y-auto overscroll-contain pb-[max(1rem,env(safe-area-inset-bottom))]">
+              {children}
+            </div>
+          </div>
+        )}
+      >
         {bot ? <BotDetail bot={bot} /> : <SheetTitle className="sr-only">{t('bot.title')}</SheetTitle>}
       </SheetContent>
     </Sheet>
