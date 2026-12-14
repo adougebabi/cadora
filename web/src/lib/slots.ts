@@ -17,14 +17,28 @@ export function projectRuns(spaces: Space[] | undefined, pid: string) {
   return sources.flatMap(s => s.running!.filter(r => r.projectId === pid))
 }
 
+/**
+ * Per-bot slot rows. Each value is unknown only for the bot it belongs to: a run without botId makes only
+ * the bot it names (by name) unknown, and a bot the spaces do not report on shows unknown limit and queue.
+ */
 export function projectSlots(spaces: Space[] | undefined, bots: Bot[] | undefined, pid: string) {
   const runs = projectRuns(spaces, pid)
   const team = bots?.filter(b => b.projectId === pid && !b.deleted && b.role !== 'pm' && (b.enabled || runs?.some(r => r.botId === b.id)))
+  const unattributed = new Set(runs?.filter(r => !r.botId).map(r => r.bot))
   const rows = team?.map(bot => {
-    const space = spaces?.find(s => s.id === bot.spaceId)
-    const engine = space?.engines.find(e => e.name === bot.engine)
-    const used = runs?.every(r => r.botId) ? runs.filter(r => r.botId === bot.id).length : undefined
-    return { bot, used, space, engine, queued: space?.queuedByBot?.[bot.id] }
+    const own = spaces?.find(s => s.id === bot.spaceId)
+    // The same project data is on every space it runs on: prefer the bot's own space, else any that reports it.
+    const entries = (spaces ?? []).flatMap(space => space.bots?.filter(e => e.id === bot.id).map(entry => ({ space, entry })) ?? [])
+    const home = entries.find(e => e.space === own)
+    const mine = home ?? entries[0]
+    const limit = home ? (home.entry.limited ? home : undefined) : entries.find(e => e.entry.limited)
+    const space = limit?.space ?? own ?? mine?.space
+    const engine = limit
+      ? limit.space.engines.find(e => e.name === limit.entry.engine)
+      : !entries.length ? own?.engines.find(e => e.name === bot.engine) : undefined
+    const used = runs && !unattributed.has(bot.name) ? runs.filter(r => r.botId === bot.id).length : undefined
+    const queued = mine?.entry.queued ?? own?.queuedByBot?.[bot.id]
+    return { bot, used, slotLimit: bot.slotLimit ?? mine?.entry.slotLimit, space, engine, queued, limited: limit != null || engine?.state === 'limited', until: engine?.until ?? limit?.entry.until }
   })
   const queue = rows?.length && rows.every(r => r.queued != null) ? rows.reduce((n,r) => n + r.queued!, 0) : undefined
   return { running: runs?.length, queued: queue, rows }

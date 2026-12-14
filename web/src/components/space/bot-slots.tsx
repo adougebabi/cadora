@@ -25,7 +25,7 @@ export function BotSlots({ spaces, bots, pid, title, updatedAt }: {
         <span className="text-muted-foreground">排队 {queued ?? '未知'}</span>
       </div>
       <ul className="mt-3 grid grid-cols-2 gap-x-3 gap-y-3 @2xl:grid-cols-4">
-        {rows?.map(({ bot, space, used, queued, engine }) => (
+        {rows?.map(({ bot, space, used, slotLimit, queued, engine, limited, until }) => (
           <li key={bot.id} className="min-w-0">
             <div className="flex min-h-7 flex-wrap items-center gap-x-1.5">
               <MemberAvatar bot={bot} size={24} />
@@ -33,24 +33,26 @@ export function BotSlots({ spaces, bots, pid, title, updatedAt }: {
               <span className="text-xs text-muted-foreground">{t(`role.${bot.role}`)}</span>
             </div>
             <div className="mt-1 flex flex-wrap gap-x-3 text-xs leading-5 text-muted-foreground">
-              <span>槽位 <strong className="font-medium text-foreground">{used ?? '未知'}/{bot.slotLimit ?? '未知'}</strong></span>
+              <span>槽位 <strong className="font-medium text-foreground">{used ?? '未知'}/{slotLimit ?? '未知'}</strong></span>
               <span>排队 {queued ?? '未知'}</span>
             </div>
-            {space && engine?.state === 'limited' && (
+            {limited && (
               <div className="mt-1 text-xs">
                 <div className="flex flex-wrap items-center gap-x-2 text-warning">
                   <span>额度受限</span>
-                  <Dialog>
-                    <DialogTrigger className="relative py-1 font-medium text-primary hover:underline after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2 focus-visible:ring-2 focus-visible:ring-ring" aria-label={bot.name + ' 解除额度限制'}>
-                      解除限制
-                    </DialogTrigger>
-                    <DialogContent>
-                      <DialogTitle>{bot.name} · 额度受限</DialogTitle>
-                      <dl className="text-sm"><EngineLimit engine={engine} spaceId={space.id} spaceName={space.name} /></dl>
-                    </DialogContent>
-                  </Dialog>
+                  {space && engine && (
+                    <Dialog>
+                      <DialogTrigger className="relative py-1 font-medium text-primary hover:underline after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2 focus-visible:ring-2 focus-visible:ring-ring" aria-label={bot.name + ' 解除额度限制'}>
+                        解除限制
+                      </DialogTrigger>
+                      <DialogContent>
+                        <DialogTitle>{bot.name} · 额度受限</DialogTitle>
+                        <dl className="text-sm"><EngineLimit engine={engine} spaceId={space.id} spaceName={space.name} /></dl>
+                      </DialogContent>
+                    </Dialog>
+                  )}
                 </div>
-                <p className="text-muted-foreground">{engine.until && engine.until > updatedAt ? new Date(engine.until).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) + ' 预计恢复' : '恢复时间未知'}</p>
+                <p className="text-muted-foreground">{until && until > updatedAt ? new Date(until).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) + ' 预计恢复' : '恢复时间未知'}</p>
               </div>
             )}
           </li>

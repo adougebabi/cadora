@@ -398,6 +398,10 @@ type Space struct {
 	Engines          []EngineState `json:"engines"`
 	Projects         []string      `json:"projects"`
 	Running          []SlotRun     `json:"running"` // one per occupied slot
+	// Bots: per-bot slot data for the teams of the projects on this space (T-333). QueuedByBot repeats
+	// each bot's queue as a map. A project whose plan cannot be read leaves its bots out (shown as unknown).
+	Bots        []SpaceBot     `json:"bots"`
+	QueuedByBot map[string]int `json:"queuedByBot"`
 	// Version of the space's program; AutoUpdate whether it updates itself to the control plane's
 	// version (older programs cannot: they need one manual update). Updating is the version it will
 	// switch to once its runs finish; UpdateError why its last update failed.
@@ -410,6 +414,8 @@ type Space struct {
 
 // SlotRun is a run occupying one of a space's slots.
 type SlotRun struct {
+	// BotID is the bot the slot counts for: the run's bot, else (integrate runs) the task's owner.
+	BotID        string `json:"botId,omitempty"`
 	RunID        string `json:"runId"`
 	TaskID       string `json:"taskId"`
 	ProjectID    string `json:"projectId"`
@@ -419,6 +425,19 @@ type SlotRun struct {
 	StartedAt    int64  `json:"startedAt"`
 	LastActivity int64  `json:"lastActivity"` // the last log line
 	Stalled      bool   `json:"stalled"`      // no log for a while, or the space stopped reporting on it
+}
+
+// SpaceBot is one bot's slot data on a space: its slot limit (developers: the scheduler's share; other
+// roles: the project's slot total), queued work, and whether its engine account here is limited for it.
+type SpaceBot struct {
+	ID        string `json:"id"`
+	ProjectID string `json:"projectId"`
+	SlotLimit int    `json:"slotLimit"`
+	Queued    int    `json:"queued"`
+	Limited   bool   `json:"limited"`
+	// Engine is the limited account's name in this space's engines (for its details and reset).
+	Engine string `json:"engine,omitempty"`
+	Until  int64  `json:"until,omitempty"`
 }
 
 type Action struct {
