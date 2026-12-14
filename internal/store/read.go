@@ -221,6 +221,7 @@ func scanTask(sc interface{ Scan(...any) error }) (model.Task, error) {
 	decodeJSON(criteria, &t.Criteria)
 	decodeJSON(deps, &t.Deps)
 	decodeJSON(flags, &t.Flags)
+	t.Flags = slices.DeleteFunc(t.Flags, func(f string) bool { return f == manualPlatform })
 	return t, err
 }
 

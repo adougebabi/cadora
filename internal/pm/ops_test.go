@@ -242,3 +242,14 @@ func TestSetDepsTool(t *testing.T) {
 		t.Fatal("a dependency on nothing accepted")
 	}
 }
+
+func TestCreateTasksWithPlatform(t *testing.T) {
+	st, _ := opsSetup(t)
+	tl := toolset(st, "demo", "")
+	res := call(t, tl, "create_tasks", map[string]any{"tasks": []map[string]any{
+		{"title": "手机登录页报错", "criteria": []string{"当登录时，应成功"}, "areas": []string{"web/src/pages"}, "platform": "mobile", "labels": []string{"bug"}},
+	}})
+	if got := fmtJSON(t, tl, "list_tasks"); !strings.Contains(got, `"Labels":["bug","手机"]`) {
+		t.Fatalf("create: %v, list: %s", res, got)
+	}
+}
