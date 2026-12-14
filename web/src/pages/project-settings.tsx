@@ -1,4 +1,5 @@
 import { AvatarDialog } from '@/components/bot/avatar-builder'
+import { TeamPortraits } from '@/components/bot/team-portraits'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
@@ -90,7 +91,9 @@ function SettingsBody({ project }: { project: Project }) {
 
   return (
     <div className="mx-auto max-w-2xl space-y-6 px-3 py-4 lg:px-6">
-      {selected && <AvatarDialog key={selected.id} bot={selected} close={() => navigate({ search: {}, replace: true })} />}
+      {avatar === 'team' && bots.data?.length ? (
+        <TeamPortraits team={bots.data} close={() => navigate({ search: {}, replace: true })} />
+      ) : selected && <AvatarDialog key={selected.id} bot={selected} close={() => navigate({ search: {}, replace: true })} />}
       <Link to="/p/$pid/setup" params={{ pid: project.id }} className="flex min-h-14 items-center gap-3 rounded-xl border bg-card px-3 hover:bg-accent">
         <ClipboardCheck className="size-5 text-muted-foreground" />
         <span className="flex-1 text-[15px]">{t('onboard.openSetup')}</span>
@@ -100,7 +103,10 @@ function SettingsBody({ project }: { project: Project }) {
       <AddBotSheet projectId={project.id} open={adding} onOpenChange={setAdding} />
       <Section
         title={bots.data?.length ? <>{t('settings.bots')} · <span className="tabular-nums">{bots.data.length}</span></> : t('settings.bots')}
-        action={bots.data?.length ? <Button variant="ghost" size="touch" id="add-bot" onClick={() => setAdding(true)}><Plus />{t('settings.addBot')}</Button> : undefined}
+        action={bots.data?.length ? <div className="flex">
+          <Button variant="ghost" size="touch" onClick={() => navigate({ search: { avatar: 'team' } })}>头像搭配</Button>
+          <Button variant="ghost" size="touch" id="add-bot" onClick={() => setAdding(true)}><Plus />{t('settings.addBot')}</Button>
+        </div> : undefined}
       >
         <QueryView
           query={bots}
