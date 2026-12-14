@@ -6,7 +6,8 @@ import { ListSkeleton, EmptyState, ErrorState } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { BotAvatar, MemberAvatar, PmUnreadDot } from '@/components/bot/avatar'
-import { useAllBots, useConversations, useProjects } from '@/lib/queries'
+import { useAllBots, useConversations, useProjectActivity, useProjects } from '@/lib/queries'
+import { formatActivityCount } from '@/lib/queue'
 import { useIsDesktop } from '@/lib/use-desktop'
 import type { Conversation } from '@/lib/types'
 
@@ -64,6 +65,7 @@ function Workbench() {
 
   const list = conversations.data ?? []
   const groups = list.filter(c => c.kind === 'group' && c.projectId)
+  const activity = useProjectActivity(groups.map(c => c.projectId!))
   const term = query.trim().toLowerCase()
   const projects = groups.map(group => {
     const pid = group.projectId!
@@ -114,12 +116,14 @@ function Workbench() {
           const Chevron = open ? ChevronDown : ChevronRight
           const team = bots.filter(b => b.projectId === pid)
           const pmBot = team.find(b => b.role === 'pm')
+          const count = formatActivityCount(activity.get(pid))
           return (
             <section key={pid} aria-label={name}>
               <button type="button" aria-expanded={open} onClick={() => toggle(pid)}
                 className="-ms-1 flex min-h-11 w-full items-center gap-1.5 rounded-lg px-1 text-start text-base font-semibold">
                 <Chevron aria-hidden className="size-3.5 shrink-0" />
                 <span className="truncate">{name}</span>
+                {count && <span className="rail-count tabular-nums">{count}</span>}
               </button>
               {open && (
                 <ul className="space-y-1">

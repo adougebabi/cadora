@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"cadora/internal/flow"
 	"cadora/internal/model"
 )
 
@@ -42,6 +43,10 @@ func takesLevel(levels []string, size string) bool {
 // pickPoolBot returns the bot that should run this task's next run on spaceID, ok=false when no bot of
 // the pool can run it there now.
 func pickPoolBot(tx *sql.Tx, spaceID, projectID, kind, size, previous string) (poolBot, bool) {
+	return pickGrantedBot(tx, spaceID, projectID, kind, size, previous, nil)
+}
+
+func pickGrantedBot(tx *sql.Tx, spaceID, projectID, kind, size, previous string, shares map[string]flow.BotShare) (poolBot, bool) {
 	rows, err := tx.Query(`SELECT id, name, engine, engine_key, fallback_engine, model, levels, status FROM bots
 		WHERE project_id=? AND role=? AND enabled=1 AND deleted=0 ORDER BY position, id`, projectID, runRole(kind))
 	if err != nil {
@@ -57,40 +62,41 @@ func pickPoolBot(tx *sql.Tx, spaceID, projectID, kind, size, previous string) (p
 		var r row
 		var levels, status string
 		rows.Scan(&r.b.id, &r.b.name, &r.b.engine, &r.b.engineKey, &r.b.fallback, &r.b.model, &levels, &status)
+		if shares != nil && shares[r.b.id].Additional == 0 {
+			continue
+		}
 		decodeJSON(levels, &r.levels)
 		r.busy = status == "working"
 		all = append(all, r)
 	}
 	rows.Close()
+	// Without a slot plan retain the existing previous/idle/busy preference.
+	sort.SliceStable(all, func(i, j int) bool {
+		a, b := all[i], all[j]
+		x, y := shares[a.b.id], shares[b.b.id]
+		if x.Running != y.Running {
+			return x.Running < y.Running
+		}
+		if (a.b.id == previous) != (b.b.id == previous) {
+			return a.b.id == previous
+		}
+		if shares == nil {
+			return !a.busy && b.busy
+		}
+		return x.Utilization < y.Utilization
+	})
 	// 95% is a preference, not a rejection. Keep a usable primary as a last resort.
 	var reserve poolBot
-	// Three passes: the previous bot, idle bots, busy bots.
-	for pass := 0; pass < 3; pass++ {
-		for _, r := range all {
-			switch pass {
-			case 0:
-				if r.b.id != previous {
-					continue
-				}
-			case 1:
-				if r.b.id == previous || r.busy {
-					continue
-				}
-			case 2:
-				if r.b.id == previous || !r.busy {
-					continue
-				}
-			}
-			if !takesLevel(r.levels, size) {
-				continue
-			}
-			primary := engineUsable(tx, spaceID, r.b.engineKey, r.b.id)
-			if (primary && engineUtilization(tx, spaceID, r.b.engineKey) < NearlyOutOfQuota) || engineUsable(tx, spaceID, r.b.fallback, r.b.id) {
-				return r.b, true
-			}
-			if primary && reserve.id == "" {
-				reserve = r.b
-			}
+	for _, r := range all {
+		if !takesLevel(r.levels, size) {
+			continue
+		}
+		primary := engineUsable(tx, spaceID, r.b.engineKey, r.b.id)
+		if (primary && engineUtilization(tx, spaceID, r.b.engineKey) < NearlyOutOfQuota) || engineUsable(tx, spaceID, r.b.fallback, r.b.id) {
+			return r.b, true
+		}
+		if primary && reserve.id == "" {
+			reserve = r.b
 		}
 	}
 	return reserve, reserve.id != ""

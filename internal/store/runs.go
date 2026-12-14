@@ -842,13 +842,13 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			return nil
 		}
 		type cand struct {
-			runID, taskID, kind, botID, projectID, title, brief, branch, criteria, deps, areas, lastReport, checks, prototypeID string
-			botName, engine, engineKey, fallback, model, repo, target, settings                                                 string
-			size, changedFiles                                                                                                  string
-			attempt                                                                                                             int
-			repair, transient                                                                                                   bool
+			runID, taskID, kind, botID, owner, projectID, title, brief, branch, criteria, deps, areas, lastReport, checks, prototypeID string
+			botName, engine, engineKey, fallback, model, repo, target, settings                                                        string
+			size, changedFiles                                                                                                         string
+			attempt                                                                                                                    int
+			repair, transient                                                                                                          bool
 		}
-		rows, err := tx.Query(`SELECT r.id, r.task_id, r.kind, r.bot_id, r.attempt, r.repair, json_extract(nullif(r.result,''),'$.transientCount') IS NOT NULL, t.project_id, t.title, t.brief, t.branch, t.criteria, t.deps, t.areas, t.last_report, t.checks, t.prototype_id, t.size, t.changed_files,
+		rows, err := tx.Query(`SELECT r.id, r.task_id, r.kind, r.bot_id, t.bot_id, r.attempt, r.repair, json_extract(nullif(r.result,''),'$.transientCount') IS NOT NULL, t.project_id, t.title, t.brief, t.branch, t.criteria, t.deps, t.areas, t.last_report, t.checks, t.prototype_id, t.size, t.changed_files,
 				COALESCE(b.name,''), COALESCE(b.engine,''), COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), COALESCE(b.model,''), p.repo, COALESCE(NULLIF(t.target_branch,''), p.target_branch), p.settings
 			FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id AND b.enabled AND NOT b.deleted JOIN projects p ON p.id=t.project_id
 			WHERE r.state='queued' AND r.cancel=0 AND coalesce(json_extract(nullif(r.result,''),'$.retryAt'),0)<=? AND (`+runnableTaskState+`)
@@ -860,7 +860,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 		var cands []cand
 		for rows.Next() {
 			var c cand
-			if err := rows.Scan(&c.runID, &c.taskID, &c.kind, &c.botID, &c.attempt, &c.repair, &c.transient, &c.projectID, &c.title, &c.brief, &c.branch, &c.criteria, &c.deps, &c.areas, &c.lastReport, &c.checks, &c.prototypeID, &c.size, &c.changedFiles,
+			if err := rows.Scan(&c.runID, &c.taskID, &c.kind, &c.botID, &c.owner, &c.attempt, &c.repair, &c.transient, &c.projectID, &c.title, &c.brief, &c.branch, &c.criteria, &c.deps, &c.areas, &c.lastReport, &c.checks, &c.prototypeID, &c.size, &c.changedFiles,
 				&c.botName, &c.engine, &c.engineKey, &c.fallback, &c.model, &c.repo, &c.target, &c.settings); err != nil {
 				rows.Close()
 				return err
@@ -869,6 +869,8 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 		}
 		rows.Close()
 		situations := map[string]*flow.Situation{}
+		plans := map[string]map[string]flow.BotShare{}
+		fixed := map[string]bool{}
 		for _, c := range cands {
 			if c.kind == "dev" || c.kind == "verify" || c.kind == "integrate" {
 				// Sub-tasks were hung under it after it was queued: it is a container now, not work to run.
@@ -939,14 +941,45 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				c.botID, c.botName, c.engine, c.engineKey, c.fallback, c.model = b.id, b.name, b.engine, b.engineKey, "", b.model
 				tx.Exec("UPDATE runs SET bot_id=?, engine=? WHERE id=?", b.id, b.engine, c.runID)
 			}
-			if agentRun(c.kind) && !taskPinned(tx, c.taskID) && !c.repair && !c.transient {
-				// A started task waits for its own bot's quota; another bot of the pool does not take it (T-158).
-				// One not started is handed over by quotaTriage, which says so in the group.
-				if _, held := botQuotaHold(tx, c.projectID, c.botID, c.kind); held {
+			pool := agentRun(c.kind) && !taskPinned(tx, c.taskID) && !c.repair && !c.transient
+			var shares map[string]flow.BotShare
+			if c.kind == "dev" || c.kind == "verify" || c.kind == "integrate" {
+				shares = plans[c.projectID]
+				if shares == nil {
+					plan, err := s.slotSharesTx(tx, c.projectID, sit, fixed)
+					if err != nil {
+						return err
+					}
+					if plan.Free == 0 {
+						continue
+					}
+					shares = map[string]flow.BotShare{}
+					for _, b := range plan.Bots {
+						shares[b.BotID] = b
+					}
+					plans[c.projectID] = shares
+				}
+				// Verification and integration use the task's developer share even
+				// when the executor is a verifier or git has no bot of its own.
+				if c.kind == "dev" {
+					pool = pool && !fixed[c.taskID]
+					if !pool && shares[c.botID].Additional == 0 {
+						continue
+					}
+				} else if b, exists := shares[c.owner]; exists && b.Additional == 0 {
 					continue
 				}
+			}
+			if pool {
+				// The slot snapshot already binds started development to its bot.
+				// Fresh pool work can use another grant immediately.
+				if c.kind != "dev" {
+					if _, held := botQuotaHold(tx, c.projectID, c.botID, c.kind); held {
+						continue
+					}
+				}
 				// Pool task: the bot that can run it here now (see pickPoolBot).
-				b, ok := pickPoolBot(tx, spaceID, c.projectID, c.kind, c.size, c.botID)
+				b, ok := pickGrantedBot(tx, spaceID, c.projectID, c.kind, c.size, c.botID, shares)
 				if !ok {
 					continue
 				}
@@ -1181,8 +1214,9 @@ func engineUsable(tx *sql.Tx, spaceID, key, botID string) bool {
 		return false
 	}
 	var state, limitBot string
-	err := tx.QueryRow("SELECT state, limit_bot FROM engine_accounts WHERE space_id=? AND engine=?", spaceID, engineLabel(key)).Scan(&state, &limitBot)
-	return err == nil && (state == "ok" || (state == "limited" && limitBot != "" && limitBot != botID))
+	var used float64
+	err := tx.QueryRow("SELECT state, limit_bot, utilization FROM engine_accounts WHERE space_id=? AND engine=?", spaceID, engineLabel(key)).Scan(&state, &limitBot, &used)
+	return err == nil && (state == "ok" && used < 1 || (state == "limited" && limitBot != "" && limitBot != botID))
 }
 
 // touched: a task's declared areas plus the files its branch changed (JSON columns).
