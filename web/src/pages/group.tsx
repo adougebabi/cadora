@@ -4,7 +4,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { BookOpen, ClipboardList, SlidersHorizontal, Bell, Ellipsis, Moon, Search, Settings, Sun, UsersRound } from 'lucide-react'
+import { BookOpen, ClipboardList, SlidersHorizontal, Ellipsis, Moon, Search, Settings, Sun, UsersRound } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EmptyState, ListSkeleton, QueryView } from '@/components/common'
 import { Tabs, TabsContent } from '@/components/ui/tabs'
@@ -98,10 +98,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
   const current = threads.find(task => task.id === thread)
   const menu = <>
     <DropdownMenuItem onClick={() => openMembers(pid)}><UsersRound />{t('group.members')}</DropdownMenuItem>
-    {desktop && <>
-      <DropdownMenuItem onClick={() => navigate({ to: '/inbox' })}><Bell />公共收件箱</DropdownMenuItem>
-      <DropdownMenuItem onClick={() => setTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark')}><Moon className="dark:hidden" /><Sun className="hidden dark:block" />切换主题</DropdownMenuItem>
-    </>}
+    {desktop && <DropdownMenuItem onClick={() => setTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark')}><Moon className="dark:hidden" /><Sun className="hidden dark:block" />切换主题</DropdownMenuItem>}
     <DropdownMenuItem onClick={() => navigate({ to: '/p/$pid/settings', params: { pid } })}><Settings />{t('group.settings')}</DropdownMenuItem>
   </>
   return (
