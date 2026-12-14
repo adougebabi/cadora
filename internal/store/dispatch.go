@@ -13,9 +13,37 @@ func (b dispatchBatch) post(tx *sql.Tx, now int64, project string) error {
 	kind, body := "dispatch_batch", map[string]any{"items": b}
 	if len(b) == 1 {
 		kind, body = "dispatch", b[0]
+	} else {
+		b.estimate(tx, project)
 	}
 	_, err := insertMessage(tx, now, "group:"+project, "pm", kind, body)
 	return err
+}
+
+// Snapshot the mean successful run time per completed task of the same
+// project and kind. Missing history must never prevent a dispatch.
+func (b dispatchBatch) estimate(tx *sql.Tx, project string) {
+	rows, err := tx.Query(`WITH history AS (
+		SELECT t.kind, SUM(r.minutes) AS minutes FROM tasks t
+		JOIN runs r ON r.task_id=t.id
+		WHERE t.project_id=? AND t.state='done' AND r.state='succeeded' AND r.minutes>0
+		GROUP BY t.id
+	), estimates AS (
+		SELECT kind, CAST(ROUND(AVG(minutes)) AS INTEGER) AS minutes FROM history GROUP BY kind
+	)
+	SELECT j.key, e.minutes FROM json_each(?) j
+	JOIN tasks t ON t.id=j.value ->> 'taskId'
+	JOIN estimates e ON e.kind=t.kind`, project, encodeJSON(b))
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var index, minutes int
+		if rows.Scan(&index, &minutes) == nil {
+			b[index]["estimatedMinutes"] = minutes
+		}
+	}
 }
 
 // Only new single cards opt in. Batches are new by definition. Keep the
