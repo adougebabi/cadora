@@ -486,20 +486,24 @@ func runAPI(ctx context.Context, t apiTarget, inv Invocation, events chan<- Even
 	h := apiHTTP{client: apiClient, key: key, protocol: protocol, maxRetries: 3, sleep: sleepCtx}
 	tools := make([]map[string]any, len(apiTools))
 	var conv apiConv
+	content, err := inv.userContent(protocol == "anthropic")
+	if err != nil {
+		return Result{}, err
+	}
 	if protocol == "anthropic" {
 		h.url = base + "/v1/messages"
 		for i, t := range apiTools {
 			tools[i] = map[string]any{"name": t.Name, "description": t.Description, "input_schema": t.Params}
 		}
 		conv = &anthropicConv{http: h, model: model, system: apiSystem, tools: tools,
-			messages: []map[string]any{{"role": "user", "content": inv.Prompt}}}
+			messages: []map[string]any{{"role": "user", "content": content}}}
 	} else {
 		h.url = base + "/chat/completions"
 		for i, t := range apiTools {
 			tools[i] = map[string]any{"type": "function", "function": map[string]any{"name": t.Name, "description": t.Description, "parameters": t.Params}}
 		}
 		conv = &openaiConv{http: h, model: model, tools: tools,
-			messages: []map[string]any{{"role": "system", "content": apiSystem}, {"role": "user", "content": inv.Prompt}}}
+			messages: []map[string]any{{"role": "system", "content": apiSystem}, {"role": "user", "content": content}}}
 	}
 	host := base
 	if u, err := url.Parse(base); err == nil && u.Host != "" {

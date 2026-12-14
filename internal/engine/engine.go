@@ -19,8 +19,9 @@ import (
 
 // Invocation is one turn of a new or existing agent session.
 type Invocation struct {
-	DependencyDir string // managed package cache writable by sandboxed engines
-	SessionID     string // resume this exact session when set
+	Images        []string // original feedback files downloaded for this design revision
+	DependencyDir string   // managed package cache writable by sandboxed engines
+	SessionID     string   // resume this exact session when set
 	// SessionCostUSD is what the resumed session had cost so far, as the engine reported it at the end of
 	// the previous run (Result.SessionCostUSD). Claude reports a resumed session's cost cumulatively; this
 	// is subtracted so Result.Usage.CostUSD is this run's own cost.
@@ -320,6 +321,11 @@ func (Script) Run(ctx context.Context, inv Invocation, events chan<- Event) (Res
 	cmd.Dir = inv.Dir
 	cmd.Env = append(baseEnv(inv.Env), "TASK_PROMPT="+inv.Prompt)
 	cmd.Stdin = strings.NewReader(inv.Prompt)
+	closeImages, openErr := inv.attachImageFiles(cmd)
+	if openErr != nil {
+		return Result{}, openErr
+	}
+	defer closeImages()
 	var last string
 	tail := &tailBuffer{}
 	err := runProcess(ctx, cmd, func(line string) {

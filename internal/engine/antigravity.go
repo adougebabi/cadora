@@ -32,6 +32,9 @@ func (Antigravity) Args(inv Invocation) []string {
 }
 
 func (a Antigravity) Run(ctx context.Context, inv Invocation, events chan<- Event) (Result, error) {
+	if len(inv.Images) > 0 {
+		return Result{}, fmt.Errorf("当前 Antigravity 适配器不支持原图输入，请换用支持图片的设计引擎")
+	}
 	cmd := exec.Command("agy", a.Args(inv)...)
 	cmd.Dir = inv.Dir
 	cmd.Env = baseEnv(inv.Env)

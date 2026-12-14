@@ -1008,7 +1008,14 @@ func (n *Node) runEngine(ctx context.Context, eng engine.Engine, spec store.RunS
 	}()
 	extra := dependencyEnv(ctx)
 	maps.Copy(extra, env)
+	var images []string
+	for _, file := range spec.Files {
+		if file.InputImage {
+			images = append(images, filepath.Join(n.runDir(spec.RunID), file.Path))
+		}
+	}
 	res, err := eng.Run(engineCtx, engine.Invocation{
+		Images:        images,
 		DependencyDir: dependencyDir(ctx),
 		Dir:           work, Prompt: brief, Model: spec.Engine.Model, Command: spec.Engine.Command, Env: extra,
 		SessionID: spec.Engine.SessionID, SessionCostUSD: spec.Engine.SessionCost,

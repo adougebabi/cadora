@@ -169,7 +169,7 @@ export const httpApi = {
   setMemory: (projectId: string, id: string, state: 'active' | 'deleted') => call<{ ok: boolean }>('PATCH', `/projects/${enc(projectId)}/memories/${enc(id)}`, { state }),
 
   prototypeInfo: (id: string) => call<PrototypeInfo>('GET', `/prototypes/${enc(id)}`),
-  feedback: (taskId: string, text: string) => call<Task>('POST', `/tasks/${enc(taskId)}/feedback`, { text }),
+  feedback: (taskId: string, text: string, images?: string[]) => call<Task>('POST', `/tasks/${enc(taskId)}/feedback`, { text, images }),
   createInvite: () => call<{ code: string; command: string; manual?: string }>('POST', '/spaces/invites'),
   /** Reassign to a bot (kept there), or 'auto' to hand it to the bot pool. */
   reassignTask: (taskId: string, botId: string, instanceId?: string) => call<WireTask>('PATCH', `/tasks/${enc(taskId)}`,

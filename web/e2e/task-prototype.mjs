@@ -17,6 +17,8 @@ for (const theme of ['light', 'dark']) {
         name, path: i ? '/#/empty' : '/#/list', viewport, artifactId: 'A-' + i + '-' + viewport,
       })))
       const draft = { id: task.prototypeId, taskId: task.id, version: 2, state: 'draft', branch: 'design/collection', siteUrl: '/preview/index.html', screenshots, note: task.summary }
+      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+      const image = { id: 'I-1', name: '示例.png', mime: 'image/png', size: png.length, width: 1, height: 1 }
       const old = { id: 'P-8', taskId: task.id, version: 1, state: 'rejected', htmlArtifact: 'A-old', screenshots: [], note: '初版' }
       const segments = { tasks: [task], spaces, inbox: [], spend: { day: 'today', total: 0 } }
       const data = {
@@ -37,11 +39,17 @@ for (const theme of ['light', 'dark']) {
           if (key === 'conversations/group:cc/messages' && !url.searchParams.has('before')) {
             return route.fulfill({ headers: { 'X-Next-Before': 'm1' }, json: [{ id: 'm1', kind: 'prototype', taskId: 'T-23', prototypeId: 'P-10', version: 1 }] })
           }
+          if (key === 'conversations/group:cc/images') return route.fulfill({ json: image })
+          if (key === 'images/I-1') return route.fulfill({ contentType: image.mime, body: png })
           if (key === 'tasks/T-22/actions/approve') {
             task.state = 'done'
             draft.state = 'approved'
           }
           if (key === 'tasks/T-22/feedback' && route.request().postDataJSON().text === '加大字号') {
+            const { images } = route.request().postDataJSON()
+            expect(images).toEqual([image.id])
+            draft.feedback = '加大字号'
+            draft.feedbackImages = [image]
             task.state = 'ready'
             draft.state = 'rejected'
           }
@@ -91,12 +99,32 @@ for (const theme of ['light', 'dark']) {
       } else {
         await panel.getByText('提修改意见').click()
         await page.locator('textarea:visible').fill('加大字号')
+        const picker = page.getByRole('dialog').locator('input[type=file]')
+        const file = { name: image.name, mimeType: image.mime, buffer: png }
+        await picker.setInputFiles(Array(5).fill(file))
+        await expect(page.getByTestId('attach-notice')).toContainText('最多 4 张')
+        await expect(page.getByTestId('attach-tray')).toHaveCount(0)
+        await picker.setInputFiles({ name: '备注.txt', mimeType: 'text/plain', buffer: Buffer.from('abc') })
+        await expect(page.getByTestId('attach-notice')).toContainText('不是图片')
+        await picker.setInputFiles({ ...file, buffer: Buffer.alloc(10 * 1024 * 1024 + 1) })
+        await expect(page.getByTestId('attach-notice')).toContainText('10 MB')
+        await picker.setInputFiles(file)
+        await expect(page.getByTestId('attach-tray').locator('[data-state=done]')).toHaveCount(1)
+        await page.screenshot({ path: resolve(output, 'feedback-' + width + '.png') })
         await page.getByRole('button', { name: '发给设计 bot' }).click()
       }
       await expect(panel.getByText('确认通过')).toHaveCount(0)
       await expect(page.getByText(theme === 'light' ? '已完成' : '待开发', { exact: true }).first()).toBeVisible()
       await expect(page).toHaveURL(/#\/p\/cc\/task\/T-22$/)
       expect(task.state).toBe(theme === 'light' ? 'done' : 'ready')
+      if (theme === 'dark') {
+        await page.reload()
+        const saved = panel.getByTestId('bubble-images')
+        await expect(saved).toBeVisible()
+        await expect(saved.locator('img')).toHaveAttribute('src', '/api/v1/images/I-1')
+        await saved.scrollIntoViewIfNeeded()
+        await page.screenshot({ path: resolve(output, 'feedback-saved-' + width + '.png') })
+      }
       console.log(theme, width, 'ok')
     } finally {
       await browser.close()
