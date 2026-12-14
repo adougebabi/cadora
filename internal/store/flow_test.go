@@ -505,3 +505,56 @@ func TestParentWithOwnWorkStaysDevTask(t *testing.T) {
 		t.Fatalf("a task with its own pushed work stays a dev task, got %s", got.Kind)
 	}
 }
+
+func TestDevelopmentCardLifecycle(t *testing.T) {
+	s, _, sp, _ := spaceSetup(t)
+	s.AssignSpace("demo", sp)
+	task, _ := s.CreateTask("demo", store.NewTask{Title: "Fix", Bot: "demo-dev-1"})
+	dev, err := s.NextRun(sp)
+	if err != nil || dev == nil {
+		t.Fatal(err)
+	}
+	read := func() (map[string]any, map[string]any) {
+		msgs, _, err := s.MessagesPage("group:demo", 50, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var progress, commit map[string]any
+		for _, m := range msgs {
+			if m.Body["taskId"] != task.ID {
+				continue
+			}
+			if v, ok := m.Body["development"].(map[string]any); ok {
+				progress = v
+			}
+			if v, ok := m.Body["commit"].(map[string]any); ok {
+				commit = v
+			}
+		}
+		return progress, commit
+	}
+	progress, _ := read()
+	if progress["state"] != "running" || progress["startedAt"] == nil || !strings.Contains(fmt.Sprint(progress["runtime"]), "My VPS") {
+		t.Fatalf("progress: %+v", progress)
+	}
+	if err := s.FinishRun(sp, dev.RunID, store.RunResult{Outcome: "succeeded", Commits: 1, FilesChanged: 1, HeadSHA: "abc1234", Files: []store.FileChange{{Path: "a.go", Added: 7, Deleted: 2}}}); err != nil {
+		t.Fatal(err)
+	}
+	progress, commit := read()
+	if progress != nil || commit["verifierId"] == nil || commit["cleanup"] != nil || !strings.Contains(fmt.Sprint(commit["files"]), "added:7") {
+		t.Fatalf("progress=%v commit=%v", progress, commit)
+	}
+	if _, err := s.TaskAction(task.ID, "cancel"); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []store.CleanupTotals{{Directories: 2, Bytes: 1 << 20}, {Directories: 1, Unknown: true}} {
+		if err := s.ReportPatrol(sp, map[string]store.CleanupTotals{task.ID: r}); err != nil {
+			t.Fatal(err)
+		}
+		_, commit = read()
+		cleanup, _ := commit["cleanup"].(map[string]any)
+		if !r.Unknown && (cleanup["directories"] != float64(2) || cleanup["releasedMB"] != float64(1)) || r.Unknown && (cleanup["directories"] != float64(3) || cleanup["releasedMB"] != nil) {
+			t.Fatalf("cleanup=%v", cleanup)
+		}
+	}
+}

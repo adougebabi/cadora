@@ -48,7 +48,7 @@ export function DevelopmentCard({ m, data, onTaskClick }: ReplyProps & { data: N
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-muted px-4 py-2.5 text-sm">
       <div className="min-w-0 [overflow-wrap:anywhere]">
         <span className="me-2 inline-block size-2 rounded-full bg-info ring-4 ring-info/15" />
-        正在开发 <TaskRef id={m.taskId} title={m.headline} onClick={onTaskClick} />
+        我正在开发 <TaskRef id={m.taskId} title={m.headline} onClick={onTaskClick} />
         （{data.runtime} · 第 {data.attempt} 次运行） · {m.headline}
       </div>
       <Elapsed start={data.startedAt} />
@@ -59,18 +59,19 @@ export function DevelopmentCard({ m, data, onTaskClick }: ReplyProps & { data: N
       <ChatCardText>
         <ReplyHeader m={m} title={`开发停住 · ${data.reason}`} onTaskClick={onTaskClick} />
         <p className="text-sm [overflow-wrap:anywhere]">{m.headline}</p>
+        {act.isError && <p role="alert" className="text-sm text-destructive [overflow-wrap:anywhere]">{act.error.message}</p>}
         {logs && <pre className="text-xs whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">{m.detail}</pre>}
       </ChatCardText>
       <div className={footer}>
         <span className="inline-flex items-center gap-2"><CornerDownRight className="size-4" />
-          {act.isSuccess ? act.variables.action === 'retry' ? '已重新排队' : '已交验' : confirm ? '检查未通过，仍要交验吗？' : '等待人工确认或重新排期'}
+          {act.isSuccess ? act.variables.action === 'retry' ? '已重新排队' : '已交验' : data.resolved ? '任务状态已更新' : confirm ? '检查未通过，仍要交验吗？' : '等待人工确认或重新排期'}
         </span>
         <div className="flex flex-wrap items-center gap-x-2 text-foreground">
           {m.detail && <Button variant="ghost" className={action} size="touch" aria-expanded={logs} onClick={() => setLogs(!logs)}>
             {logs ? '收起报错日志' : '查看报错日志'}<ChevronRight /></Button>}
-          {!act.isSuccess && (confirm ? <>
+          {!data.resolved && !act.isSuccess && (confirm ? <>
             <Button variant="ghost" size="touch" className={action} disabled={act.isPending} onClick={() => setConfirm(false)}>取消</Button>
-            <Button variant="destructive" size="touch" className={action} disabled={act.isPending} onClick={() => act.mutate({ taskId: m.taskId, action: 'submit_for_verification' })}>确认交验</Button>
+            <Button variant="destructive" size="touch" className={action} disabled={act.isPending} onClick={() => act.mutate({ taskId: m.taskId, action: 'skip' })}>确认交验</Button>
           </> : <>
             {data.canSubmit && <Button variant="ghost" size="touch" className={action} disabled={act.isPending} onClick={() => setConfirm(true)}>跳过检查强制交验<ChevronRight /></Button>}
             <Button variant="ghost" size="touch" className={action} disabled={act.isPending} onClick={() => act.mutate({ taskId: m.taskId, action: 'retry' })}>重试这一步<ChevronRight /></Button>
@@ -90,6 +91,8 @@ export function CommitCard({ m, commit, verifier, onTaskClick }: ReplyProps & { 
   const openBot = useUi(s => s.openBot)
   const listId = useId()
   const { branch, sha, base, count, url, cleanup, files = [] } = commit
+  const verifierId = verifier?.id ?? commit.verifierId
+  const verifierName = commit.verifierLabel || verifier?.name || '未知'
   const totals = files.reduce((sum, f) => ({ added: sum.added + f.added, deleted: sum.deleted + f.deleted }), { added: 0, deleted: 0 })
   const complete = files.length === count
   const visibleFiles = expanded ? files : files.slice(0, 2)
@@ -146,15 +149,15 @@ export function CommitCard({ m, commit, verifier, onTaskClick }: ReplyProps & { 
           )}
         </div>
       </div>
-      {(verifier || (cleanup && cleanup.directories > 0)) && <div className={footer}>
-        {verifier && <div className="flex flex-wrap items-center gap-1 py-1">
-          <CornerDownRight className="size-4" />已交由
-          <button type="button" className="inline-flex items-center gap-1 font-medium text-foreground hover:underline" onClick={() => openBot(verifier.id)}>
-            <ShieldCheck className="size-3.5" aria-hidden />{commit.verifierLabel ?? verifier.name}
+      {(verifierId || (cleanup && cleanup.directories > 0)) && <div className={footer}>
+        {verifierId && <div className="flex flex-wrap items-center gap-1 py-1">
+          <CornerDownRight className="size-4" />我已交给
+          <button type="button" title={verifier?.status} className="inline-flex min-w-0 items-center gap-1 font-medium text-foreground hover:underline" onClick={() => openBot(verifierId)}>
+            <ShieldCheck className="size-3.5" aria-hidden />@{verifierName}
           </button>
           自动验收
         </div>}
-        {cleanup && cleanup.directories > 0 && <span>已清理 {cleanup.directories} 个工作目录 · 释放 {cleanup.releasedMB == null ? '未知' : cleanup.releasedMB + ' MB'}</span>}
+        {cleanup && cleanup.directories > 0 && <span>已清理 {cleanup.directories} 个工作目录 · 释放 {cleanup.releasedMB == null ? '未知' : cleanup.releasedMB.toLocaleString('zh-CN', { maximumFractionDigits: 2 }) + ' MB'}</span>}
       </div>}
     </ChatCard>
   )

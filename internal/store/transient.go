@@ -102,7 +102,7 @@ func classifyFailure(r *RunResult) bool {
 
 // Keep the scheduler's attempt and repair flag. Only the consecutive transport
 // interruptions advance, independently of rework and lost-run accounting.
-func (f *flowTx) retryTransient(id, bot, summary, failure string, count int) error {
+func (f *flowTx) retryTransient(id, runKind, bot, summary, failure string, count int) error {
 	if bot != "" {
 		if _, err := f.tx.Exec(`UPDATE bots SET status='idle', activity='', current_task_id=''
 			WHERE id=? AND current_task_id=? AND NOT EXISTS (SELECT 1 FROM runs WHERE bot_id=? AND state='running')`, bot, f.t.ID, bot); err != nil {
@@ -111,9 +111,20 @@ func (f *flowTx) retryTransient(id, bot, summary, failure string, count int) err
 	}
 	if count >= MaxAttempts {
 		if failure == engine.FailureNetwork {
-			return f.parkEngineFailure(bot, failure, summary)
+			devRunID := ""
+			if runKind == "dev" {
+				devRunID = id
+			}
+			return f.parkEngineFailure(devRunID, bot, failure, summary)
 		}
 		if _, err := f.tx.Exec("UPDATE tasks SET state='parked',parked_reason=?,updated=? WHERE id=?", summary, f.now, f.t.ID); err != nil {
+			return err
+		}
+		if runKind == "dev" {
+			_, err := insertMessage(f.tx, f.now, "group:"+f.t.ProjectID, botAuthor(bot), "result", map[string]any{
+				"taskId": f.t.ID, "phase": "result", "outcome": "fail", "detail": summary,
+				"headline":    fmt.Sprintf("我重试了 %d 次仍没能继续，请检查运行记录后再重试。", count),
+				"development": map[string]any{"state": "stopped", "runId": id, "reason": "多次重试未成功", "canSubmit": true}})
 			return err
 		}
 		return f.say(f.by, chatLine{Text: fmt.Sprintf("我重试了 %d 次仍没能继续 %s，请检查运行记录后再重试", count, f.t.ID), Detail: summary})

@@ -721,7 +721,7 @@ export interface AcceptanceResult {
 export interface ResultCardMessage extends MessageBase {
   kind: 'result'
   development?: { state: 'running'; startedAt: number; runtime: string; attempt: number }
-    | { state: 'stopped'; reason: string; canSubmit?: boolean }
+    | { state: 'stopped'; reason: string; canSubmit?: boolean; resolved?: boolean }
   commit?: CommitSummary
   acceptance?: AcceptanceSummary
   acceptanceResult?: AcceptanceResult
