@@ -508,7 +508,7 @@ export const messages: Message[] = [
       mergeSha: '39ef058def3d6bf77ad38948cd3328e7b45b45dc', targetBranch: 'dev', items: knowledgeChecks } },
   { id: 'cad-review', conversationId: 'group:cadora', author: 'bot:cad-dev', to: 'cad-qa', at: min(0.5), kind: 'text', text: '我改好了 T-247 的标签筛选，请开始验收。' },
   { id: 'cad-check', conversationId: 'group:cadora', author: 'bot:cad-qa', at: min(0.3), kind: 'result', taskId: 'T-247', phase: 'progress',
-    headline: '我正在验收 T-247。', acceptanceResult: { state: 'running', runId: 'R-247', current: 2, total: 4, spaceName: 'oracle-vps', summary: '运行 C1–C4 自动化测试及截图比对' } },
+    headline: '正在验收 T-247。', acceptanceResult: { state: 'running', runId: 'R-247', current: 2, total: 4, spaceName: 'oracle-vps', summary: '运行 C1–C4 自动化测试及截图比对' } },
   { id: 'cad-p-clean', conversationId: 'pm:cadora', author: 'pm', system: true, at: min(6.5), kind: 'text', text: '我清理了 T-50 的构建缓存，释放了 75497472 字节空间。' },
   { id: 'cad-p2', conversationId: 'pm:cadora', author: 'pm', at: min(6), kind: 'text', text: '我查了另外两项任务。\n\n1. T-49 已跑满 11 次，队列测试仍未通过。我会等你调整运行上限。\n2. T-48 正在验收，QA Bot 在检查切换项目后能否清空筛选条件。' },
   { id: 'cad-p3', conversationId: 'pm:cadora', author: 'user', at: min(2), kind: 'text', text: '先验收标签筛选，其他任务按顺序来。' },

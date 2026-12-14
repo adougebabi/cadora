@@ -33,9 +33,9 @@ export function AcceptanceProgress({ m, result, task, onTaskClick }: Props) {
   const step = progressText(result)
   return (
     <div className="flex flex-col gap-1 rounded-lg sm:flex-row sm:items-start sm:gap-2 bg-muted px-3 py-2 text-sm leading-5">
-      <span className="mt-1.5 size-2 shrink-0 rounded-full bg-info ring-2 ring-info/15" />
+      <span className="hidden sm:block mt-1.5 size-2 shrink-0 rounded-full bg-info ring-2 ring-info/15" />
       <span className="min-w-0 sm:flex-1 [overflow-wrap:anywhere]">
-        我正在验收 <TaskChip plain id={m.taskId} task={task} onClick={onTaskClick} />
+        正在验收 <TaskChip plain id={m.taskId} task={task} onClick={onTaskClick} />
         {result.spaceName && <>（在 {result.spaceName} 上）</>} · {result.summary || m.headline}{step && <>（{step}）</>}…
       </span>
       <span className="flex shrink-0 items-center self-end gap-1 sm:self-start text-xs leading-5 text-muted-foreground tabular-nums"><Hourglass className="size-3.5" />已运行 {seconds}s</span>
