@@ -25,6 +25,9 @@ func (OpenCode) Args(inv Invocation) []string {
 	if inv.Model != "" {
 		args = append(args, "--model", inv.Model) // provider/model, e.g. deepseek/deepseek-chat
 	}
+	for _, path := range inv.Images {
+		args = append(args, "--file", path)
+	}
 	return append(args, inv.Prompt)
 }
 

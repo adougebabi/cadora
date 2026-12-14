@@ -140,6 +140,7 @@ if (typeof window !== 'undefined') window.setTimeout(() => {
   notify()
 }, Math.max(0, seed.apiResetAt - Date.now()))
 
+const revisions = new Map<string, { feedback: string; feedbackImages: ChatImage[]; state: 'rejected' }>()
 const images = new Map<string, { url: string; image: ChatImage }>()
 const noAssist = { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: '' }
 let provider: ProviderSettings = { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: 'Mock（未配置模型）', assist: noAssist }
@@ -352,13 +353,14 @@ export const api = {
   projectQuota: (projectId: string, window: QuotaWindowKey) => mockQuota.projectQuota(projectId, window),
   prototypeInfo: (id: string) =>
     respond<import('@/lib/types').PrototypeInfo | null>(
-      { id, taskId: id === 'P-cad-favorites' ? 'T-248' : 'T-22', version: 2, state: 'draft', htmlArtifact: 'A-demo-proto', note: '收藏入口改成长按菜单；收藏夹按时间倒序，空状态带返回入口。', notes: '列表沿用聊天气泡的卡片样式；空状态给出回到聊天的入口。', screenshots: [] },
+      { id, taskId: id === 'P-cad-favorites' ? 'T-248' : 'T-22', version: 2, state: 'draft', htmlArtifact: 'A-demo-proto', note: '收藏入口改成长按菜单；收藏夹按时间倒序，空状态带返回入口。', notes: '列表沿用聊天气泡的卡片样式；空状态给出回到聊天的入口。', screenshots: [], ...revisions.get(id) },
       null,
     ),
-  async feedback(taskId: string, text: string) {
+  async feedback(taskId: string, text: string, ids: string[] = []) {
     await wait(200)
     const task = taskById(taskId)
     if (!task) return
+    if (task.prototypeId) revisions.set(task.prototypeId, { feedback: text, feedbackImages: ids.map(id => images.get(id)!.image), state: 'rejected' })
     push({ id: nextId('g'), conversationId: 'group:' + task.projectId, author: 'pm', at: Date.now(), kind: 'dispatch', to: task.botId ?? 'cc-design-1', taskId, title: task.title, note: '他看了原型，要改：' + text, criteria: 3, rework: true })
   },
   verification: (taskId: string) =>

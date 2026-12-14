@@ -1,4 +1,3 @@
-import { useDraft } from '@/store/ui'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams, useRouter, useSearch } from '@tanstack/react-router'
@@ -6,10 +5,10 @@ import { toast } from 'sonner'
 import { ExternalLink } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
+import { BubbleImages } from '@/components/chat/images'
 import { EmptyState, PageHeader, Pill, QueryView, Segmented } from '@/components/common'
-import { CodeDesignCard, isCodeDesign } from '@/components/design/card'
-import { useFeedback, usePrototype, usePrototypeInfo, useTask, useTaskAction } from '@/lib/queries'
+import { CodeDesignCard, FeedbackSheet, isCodeDesign } from '@/components/design/card'
+import { usePrototype, usePrototypeInfo, useTask, useTaskAction } from '@/lib/queries'
 import { previewPages, previewSrc } from '@/lib/preview'
 import { cn } from '@/lib/utils'
 
@@ -21,14 +20,12 @@ export default function ProtoPage() {
   const info = usePrototypeInfo(protoId)
   const task = useTask(taskId ?? info.data?.taskId ?? '')
   const act = useTaskAction()
-  const feedback = useFeedback()
   const router = useRouter()
   const [width, setWidth] = useState<'375' | 'full'>('375')
   // A code-mode design is the real app: on a wide screen show it full width first (its desktop layout).
   const [codeWidth, setCodeWidth] = useState<'375' | 'full'>('full')
   const [page, setPage] = useState<string>()
   const [open, setOpen] = useState(false)
-  const [text, setText] = useDraft(`proto:${protoId}`)
   const tid = taskId ?? info.data?.taskId
   const waiting = task.data?.state === 'awaiting_approval' && task.data.prototypeId === protoId
   const p = info.data
@@ -102,7 +99,7 @@ export default function ProtoPage() {
             state={p.state}
             note={p.note}
             notes={p.notes}
-            feedback={p.feedback}
+            feedback={p.feedback} feedbackImages={p.feedbackImages}
             branch={p.branch}
             commitSha={p.commitSha}
             commitUrl={p.commitUrl}
@@ -133,11 +130,12 @@ export default function ProtoPage() {
           </div>
         }
       />
-      {p && (p.notes || p.note) && (
+      {p && (p.notes || p.note || p.feedback) && (
         <details className="border-b bg-background px-4 py-2 text-[13px]">
           <summary className="min-h-9 cursor-pointer py-2 text-muted-foreground">{t('proto.note')}</summary>
           <p className="pb-2 whitespace-pre-wrap">{p.notes || p.note}</p>
           {p.feedback && <p className="pb-2 text-muted-foreground">{t('proto.earlier', { text: p.feedback })}</p>}
+          {!!p.feedbackImages?.length && <BubbleImages images={p.feedbackImages} tone="card" />}
         </details>
       )}
       <div className="min-h-0 flex-1 bg-muted/50 lg:p-6">
@@ -179,39 +177,7 @@ export default function ProtoPage() {
           </Button>
         </div>
       )}
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent side="bottom" className="mx-auto w-full max-w-lg rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]">
-          <form
-            className="space-y-4 px-4 pt-5"
-            onSubmit={(e) => {
-              e.preventDefault()
-              if (!tid) return
-              feedback.mutate(
-                { taskId: tid, text },
-                {
-                  onSuccess: () => {
-                    toast.success(t('proto.sent'))
-                    setOpen(false)
-                    setText('')
-                    router.history.back()
-                  },
-                  onError: (err) => toast.error(err.message),
-                },
-              )
-            }}
-          >
-            <div>
-              <SheetTitle className="text-[17px] font-semibold">{t('proto.feedbackTitle')}</SheetTitle>
-              <SheetDescription className="text-[13px]">{t('proto.feedbackHint')}</SheetDescription>
-            </div>
-            <label htmlFor="proto-feedback" className="sr-only">{t('proto.feedbackTitle')}</label>
-            <textarea id="proto-feedback" rows={4} autoFocus value={text} onChange={(e) => setText(e.target.value)} className="w-full resize-none rounded-lg border bg-card px-3 py-2.5 outline-none [field-sizing:content] focus-visible:ring-3 focus-visible:ring-ring/50" />
-            <Button type="submit" size="touch" className="w-full" disabled={!text.trim() || feedback.isPending}>
-              {t('proto.send')}
-            </Button>
-          </form>
-        </SheetContent>
-      </Sheet>
+      {tid && <FeedbackSheet open={open} onOpenChange={setOpen} taskId={tid} onSuccess={() => router.history.back()} />}
     </div>
   )
 }

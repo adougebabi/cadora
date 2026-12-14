@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/cookiejar"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -63,10 +62,9 @@ func imageServer(t *testing.T, p provider.Provider) (*client, *store.Store) {
 	if err := st.SetPassword("me", "correct horse battery"); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer((&api.Server{Store: st, Events: events.New(), DataDir: dir, Provider: provider.NewSwitch(p)}).Handler(nil))
-	t.Cleanup(srv.Close)
+	handler := (&api.Server{Store: st, Events: events.New(), DataDir: dir, Provider: provider.NewSwitch(p)}).Handler(nil)
 	jar, _ := cookiejar.New(nil)
-	c := &client{t: t, base: srv.URL, http: &http.Client{Jar: jar}, store: st}
+	c := &client{t: t, base: "http://app.test", http: &http.Client{Jar: jar, Transport: handlerTransport{handler}}, store: st}
 	c.login()
 	return c, st
 }
@@ -172,5 +170,23 @@ func TestChatImagesRefusedWithoutVision(t *testing.T) {
 	// Text alone still goes through, and the image can still be used later.
 	if code, _, _ := c.do("POST", "/api/v1/conversations/group:cc/messages", `{"text":"保留我"}`); code != 200 {
 		t.Fatalf("text only = %d", code)
+	}
+}
+
+func TestFeedbackImages(t *testing.T) {
+	c, _ := imageServer(t, provider.Mock{})
+	const feedback = "/api/v1/tasks/T-22/feedback"
+	if status, res, _ := c.do("POST", feedback, `{"text":"调整间距","images":["1","2","3","4","5"]}`); status != 400 || !strings.Contains(res["error"].(map[string]any)["message"].(string), "最多 4 张") {
+		t.Fatalf("limit: %d %v", status, res)
+	}
+	_, img := c.upload("group:cc", "间距.png", pngBytes(t, 20, 10))
+	id := img["id"].(string)
+	if status, res, _ := c.do("POST", feedback, `{"text":"调整间距","images":["`+id+`"]}`); status != 200 {
+		t.Fatalf("feedback: %d %v", status, res)
+	}
+	status, res, _ := c.do("GET", "/api/v1/prototypes/P-9", "")
+	images, _ := res["feedbackImages"].([]any)
+	if status != 200 || res["feedback"] != "调整间距" || len(images) != 1 || images[0].(map[string]any)["id"] != id {
+		t.Fatalf("prototype: %d %v", status, res)
 	}
 }

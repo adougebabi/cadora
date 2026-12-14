@@ -19,19 +19,20 @@ import (
 // The person approves it or sends feedback (a new version); on approval the dev tasks that depend on it start.
 
 type Prototype struct {
-	ID          string             `json:"id"`
-	TaskID      string             `json:"taskId"`
-	Version     int                `json:"version"`
-	State       string             `json:"state"` // draft, approved, rejected
-	Note        string             `json:"note"`
-	Feedback    string             `json:"feedback,omitempty"`
-	HTML        string             `json:"htmlArtifact,omitempty"`
-	Branch      string             `json:"branch,omitempty"`
-	CommitSHA   string             `json:"commitSha,omitempty"`
-	CommitURL   string             `json:"commitUrl,omitempty"`
-	Notes       string             `json:"notes,omitempty"` // the design notes (markdown), when small enough
-	Screenshots []model.Screenshot `json:"screenshots"`
-	Created     int64              `json:"created"`
+	ID             string             `json:"id"`
+	TaskID         string             `json:"taskId"`
+	Version        int                `json:"version"`
+	State          string             `json:"state"` // draft, approved, rejected
+	Note           string             `json:"note"`
+	FeedbackImages []Image            `json:"feedbackImages,omitempty"`
+	Feedback       string             `json:"feedback,omitempty"`
+	HTML           string             `json:"htmlArtifact,omitempty"`
+	Branch         string             `json:"branch,omitempty"`
+	CommitSHA      string             `json:"commitSha,omitempty"`
+	CommitURL      string             `json:"commitUrl,omitempty"`
+	Notes          string             `json:"notes,omitempty"` // the design notes (markdown), when small enough
+	Screenshots    []model.Screenshot `json:"screenshots"`
+	Created        int64              `json:"created"`
 	// SiteURL is where a code-mode design's clickable preview is served (its entry page), when there is one.
 	SiteURL string `json:"siteUrl,omitempty"`
 }
@@ -68,6 +69,12 @@ func (s *Store) Prototype(id string) (*Prototype, error) {
 	}
 	if err != nil {
 		return nil, err
+	}
+	if p.Feedback != "" {
+		p.FeedbackImages, err = feedbackImages(s.db, id)
+		if err != nil {
+			return nil, err
+		}
 	}
 	p.Screenshots = []model.Screenshot{}
 	decodeJSON(shots, &p.Screenshots)
@@ -429,8 +436,31 @@ func (f *flowTx) approvePrototype() error {
 	return f.say("pm", chatLine{Text: text})
 }
 
+func feedbackImages(q interface {
+	Query(string, ...any) (*sql.Rows, error)
+}, id string) ([]Image, error) {
+	rows, err := q.Query(`SELECT i.id,i.name,i.mime,i.size,i.width,i.height FROM prototype_feedback_images f
+		JOIN images i ON i.id=f.image_id WHERE f.prototype_id=? ORDER BY f.position`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var images []Image
+	for rows.Next() {
+		var im Image
+		if err := rows.Scan(&im.ID, &im.Name, &im.Mime, &im.Size, &im.Width, &im.Height); err != nil {
+			return nil, err
+		}
+		images = append(images, im)
+	}
+	return images, rows.Err()
+}
+
 // PrototypeFeedback sends the person's changes back to the design bot for a new version.
-func (s *Store) PrototypeFeedback(taskID, feedback string) (*model.Task, error) {
+func (s *Store) PrototypeFeedback(taskID, feedback string, images ...string) (*model.Task, error) {
+	if len(images) > MaxMessageImages {
+		return nil, fail(400, "INVALID", "每条修改意见最多 %d 张图片", MaxMessageImages)
+	}
 	feedback = strings.TrimSpace(feedback)
 	if feedback == "" || utf8.RuneCountInString(feedback) > 2000 {
 		return nil, fail(400, "INVALID", "feedback must be 1 to 2000 characters")
@@ -446,11 +476,27 @@ func (s *Store) PrototypeFeedback(taskID, feedback string) (*model.Task, error) 
 		now := s.now()
 		html, protoBranch, protoCommit := prototypeRef(tx, t.PrototypeID)
 		isCode := html == "" && (protoBranch != "" || protoCommit != "")
-		tx.Exec("UPDATE prototypes SET state='rejected', feedback=? WHERE id=?", feedback, t.PrototypeID)
+		result, err := tx.Exec(`UPDATE tasks SET state='ready', last_report=?, updated=?
+			WHERE id=? AND state='awaiting_approval' AND prototype_id=?`, feedback, now, taskID, t.PrototypeID)
+		if err != nil {
+			return err
+		}
+		if n, _ := result.RowsAffected(); n != 1 {
+			return fail(409, "STATE", "这版设计已处理，请查看最新版本")
+		}
+		// File-only demo prototypes have no database row until an attachment needs one.
+		if len(images) > 0 && html == "" && !isCode {
+			if _, err := tx.Exec(`INSERT INTO prototypes(id,task_id,version,note,created) VALUES(?,?,1,?,?) ON CONFLICT(id) DO NOTHING`, t.PrototypeID, taskID, t.Summary, now); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec("UPDATE prototypes SET state='rejected', feedback=? WHERE id=?", feedback, t.PrototypeID); err != nil {
+			return err
+		}
 		if err := setPrototypeState(tx, taskID, t.PrototypeID, "rejected"); err != nil {
 			return err
 		}
-		tx.Exec("UPDATE tasks SET state='ready', last_report=?, updated=? WHERE id=?", feedback, now, taskID)
+
 		if err := queueRun(tx, now, taskID, "design", t.BotID, 1); err != nil {
 			return err
 		}
@@ -458,9 +504,20 @@ func (s *Store) PrototypeFeedback(taskID, feedback string) (*model.Task, error) 
 		if isCode {
 			note = "他看了设计，要改：" + truncate(feedback, 120)
 		}
-		_, err := insertMessage(tx, now, "group:"+t.ProjectID, "pm", "dispatch", map[string]any{"to": t.BotID, "taskId": taskID, "title": t.Title,
+		msg, err := insertMessage(tx, now, "group:"+t.ProjectID, "pm", "dispatch", map[string]any{"to": t.BotID, "taskId": taskID, "title": t.Title,
 			"note": note, "criteria": len(t.Criteria), "rework": true})
-		return err
+		if err != nil {
+			return err
+		}
+		if err := claimImages(tx, msg.ConversationID, msg.ID, images); err != nil {
+			return err
+		}
+		for pos, id := range images {
+			if _, err := tx.Exec("INSERT INTO prototype_feedback_images(prototype_id,position,image_id) VALUES(?,?,?)", t.PrototypeID, pos, id); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err

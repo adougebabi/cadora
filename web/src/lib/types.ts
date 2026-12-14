@@ -743,6 +743,7 @@ export interface PrototypeInfo {
   state: PrototypeCardMessage['state']
   note: string
   feedback?: string
+  feedbackImages?: ChatImage[]
   htmlArtifact?: string
   branch?: string
   commitSha?: string

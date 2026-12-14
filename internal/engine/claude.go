@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -23,6 +24,9 @@ func (Claude) Available() bool { return installed("claude") }
 
 func (Claude) Args(inv Invocation) []string {
 	args := []string{"-p", inv.Prompt, "--output-format", "stream-json", "--verbose"}
+	if len(inv.Images) > 0 {
+		args = []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"}
+	}
 	if inv.ReadOnly {
 		// dontAsk refuses every tool not on the allow-list, so the investigation can read and run the
 		// listed commands, and write only into its output directory.
@@ -52,6 +56,17 @@ func (Claude) Args(inv Invocation) []string {
 
 func (c Claude) Run(ctx context.Context, inv Invocation, events chan<- Event) (Result, error) {
 	cmd := exec.Command("claude", c.Args(inv)...)
+	if len(inv.Images) > 0 {
+		content, err := inv.userContent(true)
+		if err != nil {
+			return Result{}, err
+		}
+		input, err := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": content}})
+		if err != nil {
+			return Result{}, err
+		}
+		cmd.Stdin = bytes.NewReader(append(input, '\n'))
+	}
 	cmd.Dir = inv.Dir
 	cmd.Env = baseEnv(inv.Env)
 	p := &claudeParser{events: events, resuming: inv.SessionID != "", costBefore: inv.SessionCostUSD}

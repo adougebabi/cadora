@@ -191,7 +191,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
                   state={proto.data.state}
                   note={proto.data.note}
                   notes={proto.data.notes}
-                  feedback={proto.data.feedback}
+                  feedback={proto.data.feedback} feedbackImages={proto.data.feedbackImages}
                   branch={proto.data.branch}
                   commitSha={proto.data.commitSha}
                   commitUrl={proto.data.commitUrl}

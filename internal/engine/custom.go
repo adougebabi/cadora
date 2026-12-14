@@ -142,6 +142,11 @@ func (c Custom) Run(ctx context.Context, inv Invocation, events chan<- Event) (R
 	cmd.Dir = inv.Dir
 	cmd.Env = append(baseEnv(inv.Env), "TASK_PROMPT="+inv.Prompt, "TASK_PROMPT_FILE="+f.Name(), "TASK_MODEL="+inv.Model)
 	cmd.Stdin = strings.NewReader(inv.Prompt)
+	closeImages, openErr := inv.attachImageFiles(cmd)
+	if openErr != nil {
+		return Result{}, openErr
+	}
+	defer closeImages()
 	var last string
 	var all strings.Builder
 	tail := &tailBuffer{}

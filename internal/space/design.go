@@ -36,10 +36,16 @@ func (n *Node) fetchFiles(ctx context.Context, spec *store.RunSpec, rep *reporte
 		if err != nil {
 			return err
 		}
-		data, _ := io.ReadAll(io.LimitReader(res.Body, store.MaxArtifactBytes+1))
+		data, readErr := io.ReadAll(io.LimitReader(res.Body, store.MaxArtifactBytes+1))
 		res.Body.Close()
 		if res.StatusCode != 200 {
 			return fmt.Errorf("下载附件 %s 失败：%d", f.Path, res.StatusCode)
+		}
+		if readErr != nil {
+			return fmt.Errorf("下载附件 %s 失败：%w", f.Path, readErr)
+		}
+		if len(data) > store.MaxArtifactBytes {
+			return fmt.Errorf("附件 %s 超过大小上限", f.Path)
 		}
 		if err := os.WriteFile(dst, data, 0o600); err != nil {
 			return err

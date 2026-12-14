@@ -16,6 +16,7 @@ export interface PendingImage {
   error?: string
   /** Kept for retrying a failed upload. */
   file?: File
+  uploadConversation?: string
 }
 
 /** The inline notice above the textarea (design t-13: role="alert", never a toast). */
