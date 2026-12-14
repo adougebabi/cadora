@@ -1,7 +1,7 @@
 import { runningTaskCount } from '@/lib/queue'
 import { useState, type ReactNode } from 'react'
 import { Link, Navigate } from '@tanstack/react-router'
-import { Boxes, Server, UsersRound, ChevronDown, ChevronRight, Plus, Search } from 'lucide-react'
+import { Boxes, UsersRound, ChevronDown, ChevronRight, Plus, Search } from 'lucide-react'
 import { NavigationMenu } from '@/components/layout/menu'
 import { ListSkeleton, EmptyState, ErrorState } from '@/components/common'
 import { Button } from '@/components/ui/button'
@@ -103,13 +103,6 @@ function Workbench() {
         )}
       </header>
       <div className="mx-auto max-w-2xl space-y-5 px-4 pt-2 pb-4">
-        {!searching && (
-          <Link to="/spaces" className="flex min-h-12 items-center gap-3 rounded-2xl bg-card px-4 text-[15px] font-medium shadow-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
-            <Server aria-hidden className="size-5 text-muted-foreground" />
-            空间
-            <ChevronRight aria-hidden className="ms-auto size-4 text-muted-foreground" />
-          </Link>
-        )}
         {conversations.isPending && <ListSkeleton rows={4} />}
         {conversations.isError && conversations.data === undefined && <ErrorState onRetry={() => conversations.refetch()} />}
         {conversations.data && !groups.length &&
