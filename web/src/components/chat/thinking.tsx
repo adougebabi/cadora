@@ -104,7 +104,7 @@ export function StreamCaret() {
  * A task id inside message text (ui-spec C-22): a small chip with a status dot; tap opens the task, hover or focus
  * shows its state and the bot working on it (C-09 Tooltip, text only).
  */
-export function TaskChip({ id, task, bot, onClick, onOpenChange }: { id: string; task?: Task; bot?: Bot; onClick?: (id: string) => void; onOpenChange?: (open: boolean) => void }) {
+export function TaskChip({ id, task, bot, onClick, onOpenChange, plain }: { plain?: boolean; id: string; task?: Task; bot?: Bot; onClick?: (id: string) => void; onOpenChange?: (open: boolean) => void }) {
   const { t } = useTranslation()
   const tone = task ? taskStateMeta[task.state]?.tone ?? 'neutral' : 'neutral'
   const state = task ? t(`taskState.${task.state}`) : t('chat.taskChipUnknown')
@@ -119,11 +119,11 @@ export function TaskChip({ id, task, bot, onClick, onOpenChange }: { id: string;
             data-task-chip={id}
             aria-label={label}
             onClick={() => onClick?.(id)}
-            className="relative mx-0.5 inline-flex h-[1.4em] translate-y-[-1px] items-center gap-1 rounded-md bg-muted px-1.5 align-middle font-mono text-[0.8125em] leading-none whitespace-nowrap text-foreground outline-none transition-colors after:absolute after:top-1/2 after:left-1/2 after:h-11 after:min-w-11 after:w-full after:-translate-x-1/2 after:-translate-y-1/2 hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent"
+            className={plain ? "relative rounded-sm whitespace-nowrap hover:underline focus-visible:ring-2 focus-visible:ring-ring" : "relative mx-0.5 inline-flex h-[1.4em] translate-y-[-1px] items-center gap-1 rounded-md bg-muted px-1.5 align-middle font-mono text-[0.8125em] leading-none whitespace-nowrap text-foreground outline-none transition-colors after:absolute after:top-1/2 after:left-1/2 after:h-11 after:min-w-11 after:w-full after:-translate-x-1/2 after:-translate-y-1/2 hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent"}
           />
         }
       >
-        <span className={cn('size-1.5 shrink-0 rounded-full', task ? toneDot[tone] : 'border border-muted-foreground bg-transparent')} aria-hidden />
+        {!plain && <span className={cn('size-1.5 shrink-0 rounded-full', task ? toneDot[tone] : 'border border-muted-foreground bg-transparent')} aria-hidden />}
         {id}
       </TooltipTrigger>
       <TooltipContent>

@@ -46,12 +46,14 @@ function startVerification(conversationId: string) {
   setTimeout(() => {
     message.phase = 'result'
     message.outcome = 'pass'
-    message.headline = '我已验收通过 T-48。'
+    const task = taskById(message.taskId)
+    if (task) task.state = 'done'
+    message.headline = `我已验收通过 ${message.taskId}。`
     message.acceptanceResult = {
       runId: result.runId, state: 'passed', summary: '4 项检查全部通过', elapsedSec: 42,
       mergeSha: 'bf7139d8ac614a862b01cdb83429e57214658aca', targetBranch: 'dev',
-      items: ['选择标签后只显示匹配的任务', '切换项目后已清空标签筛选', '取消筛选后恢复全部任务', '375px 下筛选栏未遮挡任务标题'].map(
-        (description, i) => ({ no: i + 1, id: 'C' + (i + 1), description, passed: true, status: 'pass', reason: '' })),
+      items: (task?.criteria ?? []).map(
+        ({ id, text }, i) => ({ no: i + 1, id, description: text, passed: true, status: 'pass', reason: '' })),
     }
     notify()
   }, 24000)

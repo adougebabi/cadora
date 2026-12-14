@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, CornerDownRight, Hourglass, X } from 'lucide-react'
+import { Check, ChevronRight, CornerDownRight, Hourglass, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { useProjects } from '@/lib/queries'
@@ -32,13 +32,13 @@ export function AcceptanceProgress({ m, result, task, onTaskClick }: Props) {
   const seconds = Math.max(0, Math.floor((now - start) / 1000))
   const step = progressText(result)
   return (
-    <div className="flex items-start gap-2 rounded-lg bg-muted px-3 py-2 text-sm leading-5">
+    <div className="flex flex-col gap-1 rounded-lg sm:flex-row sm:items-start sm:gap-2 bg-muted px-3 py-2 text-sm leading-5">
       <span className="mt-1.5 size-2 shrink-0 rounded-full bg-info ring-2 ring-info/15" />
-      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-        我正在验收 <TaskChip id={m.taskId} task={task} onClick={onTaskClick} />
+      <span className="min-w-0 sm:flex-1 [overflow-wrap:anywhere]">
+        我正在验收 <TaskChip plain id={m.taskId} task={task} onClick={onTaskClick} />
         {result.spaceName && <>（在 {result.spaceName} 上）</>} · {result.summary || m.headline}{step && <>（{step}）</>}…
       </span>
-      <span className="flex shrink-0 items-center gap-1 text-xs leading-5 text-muted-foreground tabular-nums"><Hourglass className="size-3.5" />已运行 {seconds}s</span>
+      <span className="flex shrink-0 items-center self-end gap-1 sm:self-start text-xs leading-5 text-muted-foreground tabular-nums"><Hourglass className="size-3.5" />已运行 {seconds}s</span>
     </div>
   )
 }
@@ -63,7 +63,7 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick 
           <Icon aria-hidden className={cn('mt-0.5 size-4 shrink-0', item.passed ? 'text-success' : baseline ? 'text-muted-foreground' : 'text-destructive')} />
           <div>C{item.no}：{item.description.replace(/^C\d+\s*[:：]\s*/i, '')}
             {item.passed ? ' — 通过' : baseline ? ' — 基线未通过' : ' — 未通过'}
-            {!item.passed && item.reason && (item.reason.length > 60 ? <ChatCardBody detail={item.reason} /> : <span className={baseline ? 'text-muted-foreground' : 'text-destructive'}>（{item.reason}）</span>)}
+            {!item.passed && item.reason && (item.reason.length > 60 ? <ChatCardBody detail={item.reason} /> : <span className="text-muted-foreground">（{item.reason}）</span>)}
           </div>
         </li>
       })}
@@ -91,7 +91,7 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick 
               : result.escalated ? '已到打回上限，等你决定' : m.headline}
           </span>
         </div>
-        <div className="ms-auto flex flex-wrap justify-end gap-2">
+        <div className="ms-auto flex flex-wrap items-center justify-end gap-1 sm:gap-2">
           <Dialog>
             <DialogTrigger render={<Button variant="outline" size="touch" className={action} />}>{passed ? '查看完整验收报告' : '查看截图对比'}</DialogTrigger>
             <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-xl">
@@ -110,6 +110,12 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick 
               {result.runId ? <RunLog id={result.runId} /> : '暂无运行日志'}
             </DialogContent>
           </Dialog>
+          {onTaskClick && (
+            <Button variant="ghost" size="icon-touch" className="text-muted-foreground lg:size-8"
+              aria-label={`查看 ${m.taskId} 任务详情`} onClick={() => onTaskClick(m.taskId)}>
+              <ChevronRight className="size-4" />
+            </Button>
+          )}
         </div>
       </footer>
     </ChatCard>
