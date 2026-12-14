@@ -117,7 +117,7 @@ function Revision({ info, width, task, current }: { info: PrototypeInfo; width: 
       )}
       {site ? <Frame key={site} src={site} width={width} /> : live ? <HtmlPrototype id={info.id} path={path} width={width} /> :
         <p className="text-sm text-muted-foreground">此版本没有可交互的预览</p>}
-      {waiting ? <Review taskId={task.id} /> : (
+      {waiting ? <Review version={info.version} taskId={task.id} /> : (
         <Pill tone={info.state === 'approved' ? 'success' : 'neutral'}>
           {{ approved: '已通过', rejected: '已退回', skipped: '已跳过', draft: '草稿' }[info.state]}
         </Pill>
@@ -162,7 +162,7 @@ function Frame({ src, html, width }: { src?: string; html?: string; width: numbe
   )
 }
 
-function Review({ taskId }: { taskId: string }) {
+function Review({ taskId, version }: { taskId: string; version: number }) {
   const { t } = useTranslation()
   const action = useTaskAction()
   const [open, setOpen] = useState(false)
@@ -176,7 +176,7 @@ function Review({ taskId }: { taskId: string }) {
         })}>
         {action.isPending && <Loader2 className="animate-spin" aria-hidden />}{t('design.approve')}
       </Button>
-      <FeedbackSheet open={open} onOpenChange={setOpen} taskId={taskId} hint={t('design.feedbackHint')} />
+      <FeedbackSheet version={version} open={open} onOpenChange={setOpen} taskId={taskId} hint={t('design.feedbackHint')} />
     </div>
   )
 }

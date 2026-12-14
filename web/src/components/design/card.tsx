@@ -1,3 +1,9 @@
+import { create } from 'zustand'
+import { AttachNoticeBar, AttachTray, BubbleImages } from '@/components/chat/images'
+import { EMPTY_PENDING, useAttachments } from '@/store/attachments'
+import { addImageFiles } from '@/lib/attach'
+import { IMAGE_TYPES, MAX_IMAGES } from '@/lib/images'
+import type { ChatImage } from '@/lib/types'
 import { useDraft } from '@/store/ui'
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -10,6 +16,7 @@ import {
   GitBranch,
   GitCommitHorizontal,
   Image as ImageIcon,
+  ImagePlus,
   Loader2,
   Link2,
   MousePointerClick,
@@ -271,6 +278,7 @@ export function CodeDesignCard({
       )}
 
       <FeedbackSheet
+        version={version}
         open={feedbackOpen}
         onOpenChange={setFeedbackOpen}
         taskId={taskId}
@@ -392,13 +400,18 @@ export function ScreenshotLightbox({
   )
 }
 
+// Share submitted image feedback between the task and chat cards for this session.
+const useImageFeedback = create<Record<string, { text: string; images: ChatImage[] }>>(() => ({}))
+
 export function FeedbackSheet({
+  version,
   open,
   onOpenChange,
   taskId,
   hint,
   onSuccess,
 }: {
+  version: number
   open: boolean
   onOpenChange: (open: boolean) => void
   taskId: string
@@ -407,7 +420,29 @@ export function FeedbackSheet({
 }) {
   const { t } = useTranslation()
   const feedback = useFeedback()
+  const draftId = `feedback:${taskId}:${version}`
+  const pending = useAttachments(s => s.byConv[draftId] ?? EMPTY_PENDING)
+  const sent = useImageFeedback(s => s[draftId])
+  const [dragging, setDragging] = useState(false)
+  const busy = feedback.isPending || pending.some(item => !item.image)
   const fieldId = useId()
+  const pickerId = useId()
+  const focusInput = () => document.getElementById(fieldId)?.focus()
+  const limitMessage = `最多添加 ${MAX_IMAGES} 张图片，请先移除一张再添加`
+  const full = pending.length >= MAX_IMAGES
+  useEffect(() => {
+    const store = useAttachments.getState()
+    if (!full && store.notice[draftId]?.title === limitMessage) store.setNotice(draftId, null)
+  }, [draftId, full, limitMessage])
+  const checkLimit = () => {
+    if (full) useAttachments.getState().setNotice(draftId, { title: limitMessage })
+    return full
+  }
+  const add = (files: FileList) => {
+    if (feedback.isPending || !files.length || checkLimit()) return
+    addImageFiles(draftId, Array.from(files))
+    focusInput()
+  }
   const hintId = useId()
   const errorId = useId()
   const [text, setText] = useDraft(`feedback:${taskId}`)
@@ -421,12 +456,16 @@ export function FeedbackSheet({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     setTouched(true)
-    if (!trimmed) return
+    if (!trimmed || busy) return
     setSubmitError(null)
     feedback.mutate(
       { taskId, text: trimmed },
       {
         onSuccess: () => {
+          const images = pending.flatMap(item => item.image ?? [])
+          if (images.length) useImageFeedback.setState({ [draftId]: { text: trimmed, images } })
+          useAttachments.getState().clear(draftId)
+          useAttachments.getState().setNotice(draftId, null)
           toast.success(t('proto.sent'))
           setText('')
           setTouched(false)
@@ -442,78 +481,130 @@ export function FeedbackSheet({
   }
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent
-        side="bottom"
-        className="mx-auto max-h-[85dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]"
-      >
-        <form className="space-y-4 px-4 pt-5" onSubmit={handleSubmit} noValidate>
-          <div className="space-y-1">
-            <SheetTitle className="text-[17px] font-semibold">{t('proto.feedbackTitle')}</SheetTitle>
-            <SheetDescription id={hintId} className="text-[13px]">
-              {hint ?? t('proto.feedbackHint')}
-            </SheetDescription>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor={fieldId}>{t('design.feedbackLabel')}</Label>
-            <textarea
-              id={fieldId}
-              rows={4}
-              autoFocus
-              value={text}
-              placeholder={t('design.feedbackPlaceholder')}
-              aria-invalid={Boolean(errorMsg) || undefined}
-              aria-describedby={errorMsg ? `${hintId} ${errorId}` : hintId}
-              onBlur={() => setTouched(true)}
-              onChange={(e) => {
-                setText(e.target.value)
-                if (submitError) setSubmitError(null)
-              }}
-              className={cn(
-                'w-full resize-none rounded-lg border bg-card px-3 py-2.5 text-[15px] leading-[1.55] outline-none [field-sizing:content] placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50',
-                errorMsg && 'border-destructive',
+    <>
+      {sent && (
+        <section className="w-full min-w-0 space-y-2 px-4 py-3 text-sm" aria-label="修改意见">
+          <h4 className="font-medium">我的修改意见</h4>
+          <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{sent.text}</p>
+          <BubbleImages images={sent.images} tone="card" />
+        </section>
+      )}
+      <Sheet open={open} onOpenChange={onOpenChange}>
+        <SheetContent
+          side="bottom"
+          className="mx-auto max-h-[85dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]"
+        >
+          <form className="space-y-4 px-4 pt-5" onSubmit={handleSubmit} noValidate>
+            <div className="space-y-1">
+              <SheetTitle className="text-[17px] font-semibold">{t('proto.feedbackTitle')}</SheetTitle>
+              <SheetDescription id={hintId} className="text-[13px]">
+                {hint ?? t('proto.feedbackHint')}
+              </SheetDescription>
+            </div>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <Label htmlFor={fieldId}>{t('design.feedbackLabel')}</Label>
+                <input hidden id={pickerId} type="file" multiple accept={IMAGE_TYPES.join(',')}
+                  onChange={e => {
+                    if (e.target.files) add(e.target.files)
+                    e.target.value = ''
+                  }} />
+                <Button type="button" variant="ghost" size="touch" className="-me-3 text-[13px]" disabled={feedback.isPending}
+                  onClick={() => {
+                    if (!checkLimit()) document.getElementById(pickerId)?.click()
+                  }}>
+                  <ImagePlus aria-hidden />添加图片
+                  <span className="text-muted-foreground tabular-nums">{pending.length}/{MAX_IMAGES}</span>
+                </Button>
+              </div>
+              <AttachNoticeBar conversationId={draftId} onFocusInput={focusInput} />
+              <fieldset disabled={feedback.isPending}
+                className={cn('min-w-0 border bg-card focus-within:ring-3 focus-within:ring-ring/50',
+                  pending.length ? 'rounded-2xl p-2' : 'rounded-lg px-3 py-2.5',
+                  errorMsg && 'border-destructive', dragging && 'border-dashed border-primary bg-muted')}
+                onDragOver={e => {
+                  if (!e.dataTransfer.types.includes('Files')) return
+                  e.preventDefault()
+                  e.stopPropagation()
+                  setDragging(true)
+                }}
+                onDragEnter={e => e.stopPropagation()}
+                onDragLeave={e => {
+                  e.stopPropagation()
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false)
+                }}
+                onDrop={e => {
+                  setDragging(false)
+                  if (!e.dataTransfer.files.length) return
+                  e.preventDefault()
+                  e.stopPropagation()
+                  add(e.dataTransfer.files)
+                }}>
+                <AttachTray conversationId={draftId} onFocusInput={focusInput} />
+                <textarea
+                  id={fieldId}
+                  rows={4}
+                  autoFocus
+                  value={text}
+                  placeholder={t('design.feedbackPlaceholder')}
+                  aria-invalid={Boolean(errorMsg) || undefined}
+                  aria-describedby={errorMsg ? `${hintId} ${errorId}` : hintId}
+                  onBlur={e => {
+                    if (!e.relatedTarget?.closest('button, input') && !pending.length) setTouched(true)
+                  }}
+                  onPaste={e => {
+                    if (!e.clipboardData.files.length) return
+                    e.preventDefault()
+                    add(e.clipboardData.files)
+                  }}
+                  onChange={(e) => {
+                    setText(e.target.value)
+                    if (submitError) setSubmitError(null)
+                  }}
+                  className="block w-full resize-none bg-transparent text-[15px] leading-[1.55] outline-none [field-sizing:content] placeholder:text-muted-foreground"
+                />
+              </fieldset>
+              {errorMsg && (
+                <p id={errorId} role="alert" className="flex items-start gap-1.5 text-[13px] text-destructive">
+                  <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
+                  <span>{errorMsg}</span>
+                </p>
               )}
-            />
-            {errorMsg && (
-              <p id={errorId} role="alert" className="flex items-start gap-1.5 text-[13px] text-destructive">
-                <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
-                <span>{errorMsg}</span>
-              </p>
-            )}
-          </div>
-          <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
-            <Button
-              type="button"
-              variant="outline"
-              size="touch"
-              className="order-2 sm:order-1"
-              onClick={() => onOpenChange(false)}
-            >
-              {t('design.cancel')}
-            </Button>
-            <Button
-              type="submit"
-              size="touch"
-              className="order-1 sm:order-2"
-              disabled={feedback.isPending}
-              aria-busy={feedback.isPending || undefined}
-            >
-              <span className="inline-grid place-items-center">
-                <span className={cn('inline-flex items-center gap-1.5 [grid-area:1/1]', feedback.isPending && 'invisible opacity-0')}>
-                  {submitError ? t('design.retrySend') : t('proto.send')}
+            </div>
+            <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                size="touch"
+                className="order-2 sm:order-1"
+                onClick={() => onOpenChange(false)}
+              >
+                {t('design.cancel')}
+              </Button>
+              <Button
+                type="submit"
+                size="touch"
+                className="order-1 sm:order-2"
+                disabled={busy}
+                aria-busy={feedback.isPending || undefined}
+              >
+                <span className="inline-grid place-items-center">
+                  <span className={cn('inline-flex items-center gap-1.5 [grid-area:1/1]', feedback.isPending && 'invisible opacity-0')}>
+                    {submitError ? t('design.retrySend') : t('proto.send')}
+                  </span>
+                  <span
+                    aria-hidden={!feedback.isPending}
+                    className={cn('inline-flex items-center gap-1.5 [grid-area:1/1]', !feedback.isPending && 'invisible opacity-0')}
+                  >
+                    <Loader2 className="size-4 animate-spin" aria-hidden />
+                    {t('design.sending')}
+                  </span>
                 </span>
-                <span
-                  aria-hidden={!feedback.isPending}
-                  className={cn('inline-flex items-center gap-1.5 [grid-area:1/1]', !feedback.isPending && 'invisible opacity-0')}
-                >
-                  <Loader2 className="size-4 animate-spin" aria-hidden />
-                  {t('design.sending')}
-                </span>
-              </span>
-            </Button>
-          </div>
-        </form>
-      </SheetContent>
-    </Sheet>
+              </Button>
+            </div>
+          </form>
+        </SheetContent>
+      </Sheet>
+    </>
   )
 }
