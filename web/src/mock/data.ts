@@ -56,17 +56,17 @@ projects.unshift({ ...projects[0], id: 'cadora', name: 'cadora · 研发项目',
 
 export const bots: Bot[] = [
   { id: 'cc-pm', projectId: 'cc', role: 'pm', name: '小澄 PM', engine: 'DeepSeek', model: 'deepseek-chat', status: 'idle', lastSeen: min(2), costToday: 0.82, enabled: true, avatar: { seed: 7, shape: 'squircle' } },
-  { id: 'cc-design-1', projectId: 'cc', role: 'design', name: '阿绘', engine: 'Claude Code', engineKey: 'claude', spaceId: 'vps-a', status: 'waiting', currentTaskId: 'T-22', lastSeen: min(18), costToday: 0, enabled: true, avatar: { seed: 31, shape: 'blob' }, activity: '等你看原型' },
-  { id: 'cc-dev-1', projectId: 'cc', role: 'dev', name: '码头', engine: 'Codex', engineKey: 'codex', spaceId: 'vps-a', status: 'stuck', currentTaskId: 'T-18', lastSeen: min(40), costToday: 0, enabled: true, avatar: { seed: 12, shape: 'round' }, activity: '额度用尽，14:00 续跑' },
-  { id: 'cc-dev-2', projectId: 'cc', role: 'dev', name: '小克', engine: 'Claude Code', engineKey: 'claude', spaceId: 'mac', status: 'working', currentTaskId: 'T-19', lastSeen: min(1), costToday: 0.06, enabled: true, avatar: { seed: 5, shape: 'round' }, activity: '正在给换装请求加超时' },
-  { id: 'cc-verify-1', projectId: 'cc', role: 'verify', name: '验验', engine: '脚本 + Playwright', spaceId: 'mac', status: 'working', currentTaskId: 'T-20', lastSeen: min(1), costToday: 0.12, enabled: true, avatar: { seed: 44, shape: 'squircle' }, activity: '跑到第 7/9 项检查' },
+  { id: 'cc-design-1', slotLimit: 1, projectId: 'cc', role: 'design', name: '阿绘', engine: 'Claude Code', engineKey: 'claude', spaceId: 'vps-a', status: 'waiting', currentTaskId: 'T-22', lastSeen: min(18), costToday: 0, enabled: true, avatar: { seed: 31, shape: 'blob' }, activity: '等你看原型' },
+  { id: 'cc-dev-1', slotLimit: 2, projectId: 'cc', role: 'dev', name: '码头', engine: 'Codex', engineKey: 'codex', spaceId: 'vps-a', status: 'stuck', currentTaskId: 'T-18', lastSeen: min(40), costToday: 0, enabled: true, avatar: { seed: 12, shape: 'round' }, activity: '额度用尽，14:00 续跑' },
+  { id: 'cc-dev-2', slotLimit: 2, projectId: 'cc', role: 'dev', name: '小克', engine: 'Claude Code', engineKey: 'claude', spaceId: 'mac', status: 'working', currentTaskId: 'T-19', lastSeen: min(1), costToday: 0.06, enabled: true, avatar: { seed: 5, shape: 'round' }, activity: '正在给换装请求加超时' },
+  { id: 'cc-verify-1', slotLimit: 1, projectId: 'cc', role: 'verify', name: '验验', engine: '脚本 + Playwright', spaceId: 'mac', status: 'working', currentTaskId: 'T-20', lastSeen: min(1), costToday: 0.12, enabled: true, avatar: { seed: 44, shape: 'squircle' }, activity: '跑到第 7/9 项检查' },
   { id: 'ael-pm', projectId: 'ael', role: 'pm', name: 'PM', engine: 'DeepSeek', model: 'deepseek-chat', status: 'idle', lastSeen: hr(5), costToday: 0.05, enabled: true, avatar: { seed: 3, shape: 'squircle' } },
-  { id: 'ael-dev-1', projectId: 'ael', role: 'dev', name: '开发-1', engine: 'OpenCode', engineKey: 'opencode', model: 'glm-4.6', spaceId: 'vps-a', status: 'idle', lastSeen: hr(5), costToday: 0, enabled: true, avatar: { seed: 21, shape: 'blob' } },
+  { id: 'ael-dev-1', slotLimit: 2, projectId: 'ael', role: 'dev', name: '开发-1', engine: 'OpenCode', engineKey: 'opencode', model: 'glm-4.6', spaceId: 'vps-a', status: 'idle', lastSeen: hr(5), costToday: 0, enabled: true, avatar: { seed: 21, shape: 'blob' } },
 ]
 
 bots.unshift(
   { ...bots[0], id: 'cad-pm', costToday: 0.03, projectId: 'cadora', name: 'PM Bot' },
-  { ...bots[3], id: 'cad-dev', projectId: 'cadora', name: 'Codex Bot', engine: 'Codex', engineKey: 'codex', currentTaskId: 'T-48', activity: '实现任务标签筛选' },
+  { ...bots[3], id: 'cad-dev', spaceId: 'vps-a', projectId: 'cadora', name: 'Codex Bot', engine: 'Codex', engineKey: 'codex', currentTaskId: 'T-48', activity: '实现任务标签筛选' },
   { ...bots[2], id: 'cad-ops', projectId: 'cadora', name: 'DevOps Bot', currentTaskId: 'T-49', activity: '等你增加运行次数' },
   { ...bots[1], id: 'cad-design', projectId: 'cadora', name: '阿绘', currentTaskId: 'T-248' },
   { ...bots[4], id: 'cad-qa', projectId: 'cadora', name: 'QA Bot', currentTaskId: 'T-48', activity: '验证任务筛选' },
@@ -180,7 +180,7 @@ export const tasks: Task[] = [
     deps: ['T-22'], reworkCount: 0, updatedAt: min(18), flags: [],
   },
   {
-    id: 'T-26', projectId: 'cc', kind: 'dev', title: '导出聊天记录支持按日期筛选', state: 'ready',
+    id: 'T-26', botId: 'cc-dev-2', projectId: 'cc', kind: 'dev', title: '导出聊天记录支持按日期筛选', state: 'ready',
     priority: 'medium', size: 'small', queuePos: 3, queueRank: 1, queueReason: '中优先级 · 按创建顺序', labels: ['优化'],
     summary: '在导出面板增加起止日期选择器',
     criteria: [{ id: 'C1', text: '当选择起止日期导出时，应只导出该区间内的聊天记录' }],
@@ -382,8 +382,7 @@ export const spaces: Space[] = [
       { name: 'OpenCode', state: 'ok' },
       { name: 'API 引擎', state: 'limited', limitReason: apiStops[0].reason, until: apiResetAt, limitReset: true },
     ],
-    projects: ['cc', 'ael'],
-    running: [{ runId: 'R-91', taskId: 'T-19', projectId: 'cc', title: '换装接口偶发超时', kind: 'dev', bot: '开发-2', startedAt: min(12), lastActivity: min(1), stalled: false }],
+    projects: ['cc', 'ael', 'cadora'],
   },
   {
     id: 'mac', name: 'Mac', state: 'online', lastSeen: min(0), labels: ['macos', 'local-model', 'browser'], slots: 2, slotsUsed: 2,
@@ -394,11 +393,7 @@ export const spaces: Space[] = [
       { name: 'Gemini', state: 'missing' },
       { name: 'API 引擎', state: 'limited', limitReason: apiStops[2].reason },
     ],
-    projects: ['cc'],
-    running: [
-      { runId: 'R-92', taskId: 'T-20', projectId: 'cc', title: '意图跟进排进日程', kind: 'verify', startedAt: min(4), lastActivity: min(0), stalled: false },
-      { runId: 'R-90', taskId: 'T-17', projectId: 'cc', title: '收藏夹空状态', kind: 'dev', bot: '开发-1', startedAt: min(48), lastActivity: min(14), stalled: true },
-    ],
+    projects: ['cc', 'cadora'],
   },
   {
     id: 'vps-b', name: 'VPS-B', state: 'offline', lastSeen: hr(50), labels: ['linux', 'x64'], slots: 1, slotsUsed: 0,

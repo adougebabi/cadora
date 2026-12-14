@@ -1,3 +1,4 @@
+import { projectSlots, useSlotSnapshot } from '@/lib/slots'
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams, useRouterState } from '@tanstack/react-router'
@@ -12,9 +13,9 @@ import { BotSheet, MemberSheet } from '@/components/bot'
 import { DegradedNotice } from './degraded-notice'
 import { ContentErrorBoundary } from './content-error'
 import { MobileTabBar, isTabPath } from './tab-bar'
-import { useMe, useAllBots, useConversations, useProjects, useProjectActivity } from '@/lib/queries'
+import { useMe, useAllBots, useConversations, useProjects } from '@/lib/queries'
 import { formatActivityCount } from '@/lib/queue'
-import { OverviewContext, useOverview, useOverviewSegment } from '@/lib/overview'
+import { CurrentProject, OverviewContext, useOverview, useOverviewSegment } from '@/lib/overview'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Input } from '@/components/ui/input'
@@ -131,7 +132,7 @@ function ShellLayout({ children }: { children: ReactNode }) {
             {!collapsed && <Separator className="w-1 hover:bg-ring/40 focus-visible:bg-ring/60" />}
             <Panel id="content" className="min-w-0">
               <main className="h-full min-w-0 overflow-y-auto bg-background">
-                <ContentErrorBoundary resetKey={path}>{children}</ContentErrorBoundary>
+                <CurrentProject.Provider value={pid ?? recent}><ContentErrorBoundary resetKey={path}>{children}</ContentErrorBoundary></CurrentProject.Provider>
               </main>
             </Panel>
           </Group>
@@ -187,7 +188,8 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
   const board = new URLSearchParams(location.searchStr).get('tab') === 'board'
   const selected = groups.find(c => c.projectId === current) ?? groups[0]
   const visibleGroups = compact ? (selected ? [selected] : []) : groups
-  const activity = useProjectActivity(visibleGroups.map(c => c.projectId!))
+  const spaces = useSlotSnapshot()
+  const activity = new Map(visibleGroups.map(c => [c.projectId!, projectSlots(spaces.data, bots, c.projectId!)]))
   const coldError = conversations.isError && conversations.data === undefined
   const pending = useOverviewSegment('inbox')?.data?.length ?? conversations.data?.find(c => c.kind === 'inbox')?.pending ?? 0
   const badge = <span className="rail-pending tabular-nums" aria-label={`${pending} 项待处理`}>{pending > 99 ? '99+' : pending}</span>
