@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"cadora/internal/model"
 )
@@ -30,7 +29,7 @@ func (s *Store) limitNotice(task, spaceID, space, engine, source string, until i
 		when = "没有明确的恢复时间，我等额度恢复可用后再试"
 	}
 	if reset && until > s.now() {
-		when = "我等 " + time.UnixMilli(until).In(s.Now().Location()).Format("01-02 15:04 MST") + " 重置后再试"
+		when = "我等 " + atBeijing(until, "01-02 15:04") + " 重置后再试"
 	}
 	if w, manual, ok := apiLimitText(source); ok {
 		why = w

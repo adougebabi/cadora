@@ -23,6 +23,7 @@ import { StructuredAcceptanceCard } from './acceptance-card'
 import { readAcceptance } from '@/lib/acceptance'
 import { DispatchAssignee } from './dispatch-assignee'
 import { eventBubble, isUpdate, readableSpace, sameUpdates } from './group-message'
+import { formatChatStatusText, isVerboseDetail, replaceUtcWithBeijing } from '@/lib/wait-reason'
 import { InlineMarkdown, Markdown } from './markdown'
 import { MarkdownReferences } from './markdown-references'
 import { StreamCaret, TaskChip, ThinkingSteps } from './thinking'
@@ -393,7 +394,7 @@ function MessageRow({
   const group = message.conversationId?.startsWith('group:')
   const source = message.kind === 'event' && (group || message.conversationId.startsWith('pm:')) ? eventBubble(message) : message
   const m = source.kind === 'text' && source.author !== 'user'
-    ? { ...source, text: readableSpace(source.text), detail: source.detail && readableSpace(source.detail) }
+    ? { ...source, text: formatChatStatusText(readableSpace(source.text)), detail: source.detail && replaceUtcWithBeijing(readableSpace(source.detail)) }
     : source
   const bot = lookup(m.author)
   const task = 'taskId' in m && m.taskId ? taskById.get(m.taskId) : undefined
@@ -605,7 +606,7 @@ function BotBubble({ children }: { children: ReactNode }) {
 
 function MessageBody({ message, children, compact }: { message: TextMessage; children: ReactNode; compact?: boolean }) {
   if (compact && message.author === 'user') return <>{children}{message.detail && <p className="truncate text-xs opacity-80" title={message.detail}>{message.detail}</p>}</>
-  if (compact && message.detail && (message.author === 'pm' || /(?:^|\n)[-*] |\*\*|`/.test(message.detail))) return (
+  if (compact && message.detail && (message.author === 'pm' || /(?:^|\n)[-*] |\*\*|`/.test(message.detail) || (message.conversationId?.startsWith('group:') && isVerboseDetail(message.detail)))) return (
     <>
       <BotBubble><ChatCardBody bubble detail={message.detail}>{children}</ChatCardBody></BotBubble>
       <MetaLine at={message.at} />
@@ -870,8 +871,8 @@ function GeneralResult({ m, onTaskClick }: { m: ResultCardMessage; onTaskClick?:
             </Pill>
           )}
         </ChatCardMeta>
-        <ChatCardTitle>{m.headline}</ChatCardTitle>
-        {m.detail && (m.conversationId?.startsWith('group:') ? <ChatCardBody detail={m.detail} /> : <ChatCardBody>{m.detail}</ChatCardBody>)}
+        <ChatCardTitle>{formatChatStatusText(m.headline)}</ChatCardTitle>
+        {m.detail && (m.conversationId?.startsWith('group:') ? <ChatCardBody detail={replaceUtcWithBeijing(m.detail)} /> : <ChatCardBody>{replaceUtcWithBeijing(m.detail)}</ChatCardBody>)}
         {done && (
           <p className="flex items-center gap-1 text-[13px] text-muted-foreground">
             <Check className="size-3.5 shrink-0" aria-hidden />
@@ -1007,7 +1008,7 @@ function DecisionCard({ m, onTaskClick }: { m: DecisionCardMessage; onTaskClick?
           <Pill tone="warning" icon={CircleHelp}>{t('chat.decisionPending')}</Pill>
           <ChatCardTitle className="min-w-0 font-semibold">{m.question}</ChatCardTitle>
         </div>
-        {(m.situation || m.context) && <p className="text-sm leading-relaxed [overflow-wrap:anywhere]">{m.situation || m.context}</p>}
+        {(m.situation || m.context) && <p className="text-sm leading-relaxed [overflow-wrap:anywhere]">{replaceUtcWithBeijing(m.situation || m.context || '')}</p>}
       </ChatCardText> : (
       <ChatCardText>
         <ChatCardMeta>

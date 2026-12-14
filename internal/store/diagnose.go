@@ -188,7 +188,7 @@ func (s *Store) diagTime(ms int64) string {
 	if ms <= 0 {
 		return ""
 	}
-	at := time.UnixMilli(ms).In(s.Now().Location()).Format("01-02 15:04:05")
+	at := atBeijing(ms, "01-02 15:04:05")
 	return at + "（" + agoText(s.now()-ms) + "）"
 }
 

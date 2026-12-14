@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"cadora/internal/flow"
 )
@@ -302,7 +301,7 @@ func slotAccount(tx *sql.Tx, spaces []string, key, fallback, botID string) (bool
 				if reset {
 					kind = "额度重置时间"
 				}
-				why += " " + kind + time.UnixMilli(until).UTC().Format(time.RFC3339)
+				why += " " + kind + " " + atBeijing(until, "01-02 15:04")
 			}
 			reasons = append(reasons, why)
 		}

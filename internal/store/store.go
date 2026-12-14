@@ -416,6 +416,15 @@ func soleAddColumn(migration string) (table, column string, ok bool) {
 
 func (s *Store) now() int64 { return s.Now().UnixMilli() }
 
+// beijing is the zone every time people read in Cadora is shown in (T-337): reset and retry times are
+// written in 北京时间, never in the server's own zone (often UTC).
+var beijing = time.FixedZone("CST", 8*60*60)
+
+// atBeijing formats a moment for display in Beijing time, without a zone suffix.
+func atBeijing(ms int64, layout string) string {
+	return time.UnixMilli(ms).In(beijing).Format(layout)
+}
+
 // write runs fn in a transaction and announces the topics it touched once the transaction commits.
 func (s *Store) write(topics []string, fn func(tx *sql.Tx) error) error {
 	s.mu.Lock()

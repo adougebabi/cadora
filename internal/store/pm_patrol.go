@@ -495,7 +495,7 @@ func detectStalled(tx *sql.Tx, now int64) ([]anomaly, error) {
 			continue
 		}
 		out = append(out, anomaly{kind: AnomalyStalled, scope: "task:" + task, project: project, task: task, tasks: []string{task}, run: run,
-			detail: fmt.Sprintf("%s 在%s已经 %d 分钟没有进展，最后一次进展在 %s", task, stateName(state), (now-progress)/60_000, time.UnixMilli(progress).Format("01-02 15:04"))})
+			detail: fmt.Sprintf("%s 在%s已经 %d 分钟没有进展，最后一次进展在 %s", task, stateName(state), (now-progress)/60_000, atBeijing(progress, "01-02 15:04"))})
 	}
 	return out, rows.Err()
 }
