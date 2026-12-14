@@ -48,6 +48,7 @@ export function readAcceptance(raw: unknown): AcceptanceResult | undefined {
     botId: str(r.botId),
     botName: str(r.botName),
     escalated: r.escalated === true,
+    autoMerge: r.autoMerge === true,
     mergeSha: str(r.mergeSha),
     targetBranch: str(r.targetBranch),
   }

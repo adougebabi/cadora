@@ -133,3 +133,49 @@ func TestTaskUsageCompletedAstra(t *testing.T) {
 		t.Fatalf("expected completed task with unchanged ledger: %+v, %v", report, err)
 	}
 }
+
+func TestCodexLedgerDetail(t *testing.T) {
+	for _, tc := range []struct {
+		name, model string
+		cost        float64
+		estimated   bool
+		source      string
+	}{
+		{"unknown", "codex-unknown", 0, false, ""},
+		{"priced", "gpt-6.3-astra", 0, false, "price"},
+		{"worker estimate", "gpt-6.3-astra", 8, true, "price"},
+		{"direct", "gpt-6.3-astra", 7, false, "engine"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _, sp, _ := spaceSetup(t)
+			if err := s.AssignSpace("demo", sp); err != nil {
+				t.Fatal(err)
+			}
+			tasks, err := s.CreateTasks("demo", "", []store.NewTask{{Title: "Codex", Bot: "demo-dev-1"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			run, err := s.NextRun(sp)
+			if err != nil || run == nil {
+				t.Fatalf("run %v %v", run, err)
+			}
+			tokens := engine.TokenUsage{Model: tc.model, InputTokens: 1000000, Known: true, CostEstimated: tc.estimated}
+			if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "failed", TokenUsage: tokens, CostUSD: tc.cost}); err != nil {
+				t.Fatal(err)
+			}
+			runs, err := s.Runs(tasks[0].ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, r := range runs {
+				if r.ID == run.RunID {
+					if u := r.Usage; u == nil || u.Model != tc.model || u.CostSource != tc.source || (tc.source == "price" && u.Cost != 8) || (tc.source != "price" && u.Cost != tc.cost) {
+						t.Fatalf("usage %+v", u)
+					}
+					return
+				}
+			}
+			t.Fatal("missing run")
+		})
+	}
+}
