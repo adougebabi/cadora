@@ -177,12 +177,21 @@ function instanceById(id: number) {
 
 function resumeTasks(id: string, engine: string) {
   db.inbox = db.inbox.filter(i => i.id !== `quota:${id}:${engine}`)
+  const requeued = new Set<string>()
   for (const r of db.runs.filter(r => r.spaceId === id && r.engine === engine && r.state === 'suspended')) {
+    requeued.add(r.taskId)
     r.state = 'failed'
     const bot = db.bots.find(b => b.id === r.botId)
     if (bot?.status === 'stuck') Object.assign(bot, { status: 'idle', activity: '' })
     Object.assign(db.tasks.find(t => t.id === r.taskId)!, { state: 'ready', queueWait: undefined, parkedReason: '', quotaTarget: undefined })
     db.runs.unshift({ ...r, id: r.id + '-retry', state: 'queued', summary: '排队中', startedAt: 0, endedAt: undefined, minutes: 0 })
+  }
+  for (const message of db.messages) {
+    if (message.kind !== 'text') continue
+    const quota = message.quota
+    if (!quota || quota.released || quota.target.spaceId !== id || quota.target.name !== engine) continue
+    message.text = '额度限制已解除，我已恢复派工。'
+    quota.released = { at: Date.now(), requeued: quota.taskIds.filter(taskId => requeued.has(taskId)) }
   }
 }
 
@@ -703,6 +712,9 @@ export const api = {
     const item = db.inbox.find(i => i.id === id)
     if (item?.kind === 'quota') {
       item.waiting = true
+      for (const message of db.messages) {
+        if (message.kind === 'text' && message.quota?.reminderId === id) message.quota.waiting = true
+      }
       item.actions = []
     } else db.inbox = db.inbox.filter((i) => i.id !== id)
   },

@@ -605,6 +605,18 @@ export interface TextMessage extends MessageBase, PMChoice, ReplyStatus {
   question?: string
   options?: DecisionCardMessage['options']
   kind: 'text'
+  quota?: {
+    reminderId: string
+    target: QuotaTarget
+    botId: string
+    taskIds: string[]
+    runId: string
+    reason: string
+    waitMinutes?: number
+    remaining?: number
+    waiting?: boolean
+    released?: { at: number; requeued: string[] }
+  }
   detail?: string
   /** Markdown source; rendered as Markdown in the bubble, raw HTML stays text. */
   text: string
