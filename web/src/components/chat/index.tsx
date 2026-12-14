@@ -30,7 +30,7 @@ import { MarkdownReferences } from './markdown-references'
 import { StreamCaret, TaskChip, ThinkingSteps } from './thinking'
 import { MentionChip, mentionCapsule, messageReferences, useFreshReferences, type ReferenceContext } from './references'
 import { InvestigationCard } from './investigation'
-import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskRef, cardRowClass } from './card'
+import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskRef, TaskRefChip, cardRowClass } from './card'
 import { AttachNoticeBar, AttachTray, BubbleImages } from './images'
 import { addImageFiles, restoredImageCount, restoreImages } from '@/lib/attach'
 import { IMAGE_ACCEPT, MAX_IMAGES } from '@/lib/images'
@@ -1119,11 +1119,10 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
         )}
       >
         <div className="flex flex-wrap items-center gap-2 py-3">
-          {first && <span className="inline-flex items-center gap-1 rounded-md border bg-card px-1.5 py-0.5 font-medium">
-            <span className="size-2 rounded-full bg-success" />
+          {first && <TaskRefChip dot="bg-success" className="bg-card">
             <TaskRef id={first} onClick={onTaskClick} />
             {created.length > 1 && <>～ <TaskRef id={created[created.length - 1].id} onClick={onTaskClick} /></>}
-          </span>}
+          </TaskRefChip>}
           <Pill tone="success" icon={Check} className="h-auto max-w-full py-1 whitespace-normal">
             {chosen || m.chosenLabel ? `已选择：${m.chosenLabel || choice?.label || chosen}` : '已处理（未记录选项）'}
           </Pill>
@@ -1171,7 +1170,7 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
           </div>
         </>}
         <div className={cn('flex flex-wrap items-center gap-2', draft && 'flex-col items-start')}>
-          {m.taskId && <span className="flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-medium"><span className="size-2 rounded-full bg-primary" /><TaskRef id={m.taskId} onClick={onTaskClick} /></span>}
+          {m.taskId && <TaskRefChip dot="bg-primary"><TaskRef id={m.taskId} onClick={onTaskClick} /></TaskRefChip>}
           <Pill tone="warning" icon={CircleHelp}>{t('chat.decisionPending')}</Pill>
           <ChatCardTitle className="min-w-0 font-semibold">{m.question}</ChatCardTitle>
         </div>
