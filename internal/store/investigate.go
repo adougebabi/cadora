@@ -18,7 +18,9 @@ import (
 // in project memory for the person to confirm.
 
 // agentRun: run kinds an engine does on behalf of a bot of the pool (budget, run caps, fallback engines).
-func agentRun(kind string) bool { return kind == "dev" || kind == "design" || kind == "investigate" }
+func agentRun(kind string) bool {
+	return kind == "dev" || kind == "design" || kind == "investigate" || kind == "plan"
+}
 
 // NewInvestigation is what PM (or the person) asks to look into.
 type NewInvestigation struct {

@@ -68,12 +68,17 @@ func (s *Store) Project(id string) (*model.Project, error) {
 const botCols = "id,project_id,role,name,engine,model,space_id,status,current_task_id,activity,last_seen,cost_today,enabled,avatar,engine_key,fallback_engine"
 
 // botReadCols are botCols plus the columns that are never written on insert.
-const botReadCols = botCols + ",deleted,levels"
+const botReadCols = botCols + ",deleted,levels,tiers"
 
 func scanBot(sc interface{ Scan(...any) error }) (model.Bot, error) {
 	var b model.Bot
-	var avatar, levels string
-	err := sc.Scan(&b.ID, &b.ProjectID, &b.Role, &b.Name, &b.Engine, &b.Model, &b.SpaceID, &b.Status, &b.CurrentTaskID, &b.Activity, &b.LastSeen, &b.CostToday, &b.Enabled, &avatar, &b.EngineKey, &b.FallbackEngine, &b.Deleted, &levels)
+	var avatar, levels, tiers string
+	err := sc.Scan(&b.ID, &b.ProjectID, &b.Role, &b.Name, &b.Engine, &b.Model, &b.SpaceID, &b.Status, &b.CurrentTaskID, &b.Activity, &b.LastSeen, &b.CostToday, &b.Enabled, &avatar, &b.EngineKey, &b.FallbackEngine, &b.Deleted, &levels, &tiers)
+	b.Tiers = map[string]model.ModelTier{}
+	decodeJSON(tiers, &b.Tiers)
+	if b.Tiers == nil {
+		b.Tiers = map[string]model.ModelTier{}
+	}
 	decodeJSON(avatar, &b.Avatar)
 	b.Levels = []string{}
 	decodeJSON(levels, &b.Levels)
@@ -266,6 +271,9 @@ func (s *Store) Task(id string) (*model.Task, error) {
 	s.waitReasons(t.ProjectID).apply(&t)
 	s.refreshSuspension(&t)
 	t.AcceptanceResult = s.readAcceptance(s.db, t.ID)
+	if t.Kind == "plan" {
+		t.Plan = latestPlan(s.db, t.ID)
+	}
 	return &t, nil
 }
 

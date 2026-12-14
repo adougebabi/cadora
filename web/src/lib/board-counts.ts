@@ -4,7 +4,7 @@ import type { Task } from './types.ts'
 export type BoardStatusFilterKey = 'all' | 'intervention' | 'running'
 
 export interface BoardCounts {
-  /** Sum of all canonical board lanes (todo + design + doing + verify + merge + done). */
+  /** Sum of all canonical board lanes (todo + doing + verify + merge + done). */
   all: number
   /** Cards matching needsIntervention from the same filtered card set. */
   intervention: number
@@ -20,7 +20,6 @@ export const EMPTY_BOARD_COUNTS: BoardCounts = {
   running: 0,
   lanes: {
     todo: 0,
-    design: 0,
     doing: 0,
     verify: 0,
     merge: 0,

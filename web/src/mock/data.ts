@@ -62,6 +62,7 @@ export const bots: Bot[] = [
   { id: 'cc-verify-1', slotLimit: 1, projectId: 'cc', role: 'verify', name: '验验', engine: '脚本 + Playwright', spaceId: 'mac', status: 'working', currentTaskId: 'T-20', lastSeen: min(1), costToday: 0.12, enabled: true, avatar: { seed: 44, shape: 'squircle' }, activity: '跑到第 7/9 项检查' },
   { id: 'ael-pm', projectId: 'ael', role: 'pm', name: 'PM', engine: 'DeepSeek', model: 'deepseek-chat', status: 'idle', lastSeen: hr(5), costToday: 0.05, enabled: true, avatar: { seed: 3, shape: 'squircle' } },
   { id: 'ael-dev-1', slotLimit: 2, projectId: 'ael', role: 'dev', name: '开发-1', engine: 'OpenCode', engineKey: 'opencode', model: 'glm-4.6', spaceId: 'vps-a', status: 'idle', lastSeen: hr(5), costToday: 0, enabled: true, avatar: { seed: 21, shape: 'blob' } },
+  { id: 'cad-plan', projectId: 'cadora', role: 'plan', name: '方案师', engine: 'Claude Code', engineKey: 'claude', status: 'idle', lastSeen: min(4), costToday: 0.86, enabled: true, avatar: { seed: 12, shape: 'squircle' }, tiers: { large: { model: 'opus', effort: 'high' } } },
 ]
 
 bots.unshift(
@@ -141,6 +142,33 @@ export const tasks: Task[] = [
     id: 'T-119', projectId: 'cadora', kind: 'dev', branch: 'cadora/T-119', labels: ['体验', '手机'], botId: 'cad-dev', title: '知识页页签与待审提案总览', state: 'ready',
     queuePos: 5, queueRank: 2, queueReason: '中优先级 · 按创建顺序', waiting: '等待开发槽位空出', deps: ['T-193'],
     criteria: [], reworkCount: 0, updatedAt: min(2), flags: [],
+  },
+  {
+    id: 'T-60', projectId: 'cadora', kind: 'plan', title: '方案：消息收藏后端', state: 'awaiting_approval', botId: 'cad-plan',
+    priority: 'medium', size: 'large', queuePos: 6, designReason: '要加表和两个接口，改了不好回头',
+    criteria: [{ id: 'C1', text: '当收藏一条消息时，应能在收藏夹里看到' }], deps: [], reworkCount: 0, updatedAt: min(4), flags: [],
+    plan: {
+      version: 2, runId: 'R-60-2', model: 'opus', effort: 'high', costUSD: 0.86, created: min(4),
+      plan: {
+        summary: '新增 favorites 表和两个接口，分三个任务做；最大的风险是旧消息的收藏迁移。',
+        goal: '消息可以收藏、取消收藏，收藏夹按时间倒序列出', non_goals: ['不做收藏分组', '不做跨项目收藏'],
+        approach: '新表 favorites(user, message_id, created)，(user, message_id) 唯一索引保证幂等。\n接口放在 internal/api/favorites.go，复用现有会话鉴权。',
+        alternatives: [{ title: '在 messages 表加 starred 字段', why_not: '多用户时无法区分是谁收藏的' }],
+        api: [
+          { method: 'POST', path: '/api/v1/favorites', change: 'add', detail: '收藏一条消息，重复收藏返回原记录' },
+          { method: 'GET', path: '/api/v1/favorites', change: 'add', detail: '按时间倒序，支持分页' },
+        ],
+        data: [{ entity: 'favorites', change: '新表', migration: 'schema_v58.sql 建表加索引', rollback: 'DROP TABLE favorites' }],
+        areas: ['internal/store/', 'internal/api/'],
+        risks: [{ risk: '消息被删除后收藏悬空', level: 'medium', mitigation: '外键 ON DELETE CASCADE' }],
+        tasks: [
+          { title: '收藏表和迁移', brief: '建表、索引、store 方法', size: 'small', criteria: ['当迁移跑完时，应有 favorites 表和唯一索引'], checks: [{ criterion: 1, run: 'go test ./internal/store -run TestFavorites' }] },
+          { title: '收藏接口', brief: 'POST 和 GET 两个接口', size: 'medium', deps: ['收藏表和迁移'], criteria: ['当 POST 收藏时，应返回 201', '当重复收藏时，应返回同一条记录'], checks: [{ criterion: 1, url: '/api/v1/favorites', contains: ['id'] }] },
+          { title: '删除消息时清理收藏', brief: '级联删除', size: 'small', deps: ['收藏表和迁移'], criteria: ['当消息被删除时，应同时删除它的收藏'] },
+        ],
+        questions: [{ question: '收藏夹要不要分页', options: [{ label: '要，每页 50 条', recommended: true }, { label: '先不分页' }] }],
+      },
+    },
   },
   {
     id: 'T-49', projectId: 'cadora', kind: 'dev', branch: 'cadora/T-49', labels: ['体验'], title: '任务详情加跳过设计', state: 'parked', botId: 'cad-dev',
@@ -517,6 +545,10 @@ export const messages: Message[] = [
     headline: '正在验收 T-247。', acceptanceResult: { state: 'running', runId: 'R-247', current: 2, total: 4, spaceName: 'oracle-vps', summary: '运行 C1–C4 自动化测试及截图比对' } },
   { id: 'cad-p-clean', conversationId: 'pm:cadora', author: 'pm', system: true, at: min(6.5), kind: 'text', text: '我清理了 T-50 的构建缓存，释放了 75497472 字节空间。' },
   { id: 'cad-team', conversationId: 'group:cadora', author: 'bot:cad-design', at: min(0.2), kind: 'text', text: '我更新了大家的头像，请一起看看。\n\n@PM Bot@Codex Bot@QA Bot@设计@DevOps Bot' },
+  { id: 'cad-handoff', conversationId: 'group:cadora', author: 'bot:cad-dev', at: min(0.16), kind: 'text', text: 'T-48 我改好了，@QA Bot 帮我验收一下。' },
+  { id: 'cad-merged', conversationId: 'group:cadora', author: 'pm', at: min(0.12), kind: 'text', text: `我把 ${knowledgeTask.id} 合并到 ${knowledgeTask.targetBranch} 了（${knowledgeTask.commitSha?.slice(0, 7)}）。` },
+  { id: 'cad-summary', conversationId: 'group:cadora', author: 'pm', at: min(0.08), kind: 'text',
+    text: '我同步一下收尾进度：\n\n- 已合并：T-193 知识页标签顺序与分组限高\n- 已交验：T-48 Codex Bot 完成了任务标签筛选\n- 等你确认：KP-12《空间资源清理：归属、边界与日志》' },
   { id: 'cad-p2', conversationId: 'pm:cadora', author: 'pm', at: min(6), kind: 'text', text: '我查了另外两项任务。\n\n1. T-49 已跑满 11 次，队列测试仍未通过。我会等你调整运行上限。\n2. T-48 正在验收，QA Bot 在检查切换项目后能否清空筛选条件。' },
   { id: 'cad-p3', conversationId: 'pm:cadora', author: 'user', at: min(2), kind: 'text', text: '先验收标签筛选，其他任务按顺序来。' },
   favoriteDesign('pm:cadora', min(1.71)),

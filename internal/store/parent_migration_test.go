@@ -8,7 +8,7 @@ import (
 )
 
 func TestCanceledParentMigration(t *testing.T) {
-	for _, version := range []int{35, 46, 55} {
+	for _, version := range []int{35, 46, 55, 57} {
 		t.Run(fmt.Sprint(version), func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "parent.db")
 			db, err := sql.Open("sqlite", path)
@@ -45,7 +45,7 @@ func TestCanceledParentMigration(t *testing.T) {
 				if err != nil || p.State != "done" {
 					t.Fatalf("parent: %+v %v", p, err)
 				}
-				if _, err := s.db.Exec(schemaV56); err != nil {
+				if _, err := s.db.Exec(schemaV58); err != nil {
 					t.Fatal(err)
 				}
 			}

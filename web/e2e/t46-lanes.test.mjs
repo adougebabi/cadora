@@ -29,8 +29,7 @@ test('C1: lanes and groups match the original board', () => {
     BOARD_LANES.map((l) => [l.key, [...l.states]]),
     [
       ['todo', ['triage', 'ready', 'parked', 'paused']],
-      ['design', ['awaiting_approval']],
-      ['doing', ['designing', 'contracting', 'developing', 'integrating', 'investigating']],
+      ['doing', ['designing', 'awaiting_approval', 'contracting', 'developing', 'integrating', 'investigating']],
       ['verify', ['verifying']],
       ['merge', ['awaiting_merge']],
       ['done', ['done']],
@@ -42,36 +41,7 @@ test('C1: lanes and groups match the original board', () => {
     const hits = BOARD_LANES.filter((l) => l.states.includes(state)).length
     assert.equal(hits, 1, state)
   }
-  assert.equal(laneOf({ state: 'awaiting_approval' }), 'design')
-})
-
-test('C2: dragging inside the design lane only reorders the design lane', () => {
-  const tasks = [
-    makeTask('T-1', 'ready', 1),
-    makeTask('T-2', 'awaiting_approval', 2),
-    makeTask('T-3', 'developing', 3),
-    makeTask('T-4', 'awaiting_approval', 4),
-    makeTask('T-5', 'ready', 5),
-    makeTask('T-6', 'awaiting_approval', 6),
-  ]
-  assert.deepEqual(laneTasks(tasks, 'design').map((t) => t.id), ['T-2', 'T-4', 'T-6'])
-
-  const toFirst = computeMovePayload(tasks, 'design', 'T-6', 0)
-  assert.deepEqual(toFirst, { top: true })
-  const a = applyMoveToTasks(tasks, 'T-6', toFirst)
-  assert.deepEqual(laneTasks(a, 'design').map((t) => t.id), ['T-6', 'T-2', 'T-4'])
-
-  const toSecond = computeMovePayload(a, 'design', 'T-4', 1)
-  const b = applyMoveToTasks(a, 'T-4', toSecond)
-  assert.deepEqual(laneTasks(b, 'design').map((t) => t.id), ['T-6', 'T-4', 'T-2'])
-
-  const toEnd = computeMovePayload(b, 'design', 'T-6', 2)
-  const c = applyMoveToTasks(b, 'T-6', toEnd)
-  assert.deepEqual(laneTasks(c, 'design').map((t) => t.id), ['T-4', 'T-2', 'T-6'])
-
-  // Other lanes keep their order.
-  assert.deepEqual(laneTasks(c, 'todo').map((t) => t.id), ['T-1', 'T-5'])
-  assert.deepEqual(laneTasks(c, 'doing').map((t) => t.id), ['T-3'])
+  assert.equal(laneOf({ state: 'awaiting_approval' }), 'doing')
 })
 
 test('C3: locked lanes follow the system order: queue for doing/merge, latest finished first for done', () => {
@@ -113,17 +83,18 @@ test('T-77 C5: unmapped states are excluded and warned once across repeated lane
   assert.ok(warn.mock.calls[0].arguments.includes('future_step'))
 })
 
-test('active designs get one card each while their parent keeps its lane and children', () => {
+test('active designs get one card each in the lane of their state, while their parent keeps its lane and children', () => {
   const parent = makeTask('P', 'triage', 1, { kind: 'parent' })
   const base = [parent, makeTask('child', 'developing', 2, { parentId: 'P' }),
     ...['ready', 'developing', 'verifying', 'done'].map(state => makeTask(state, state, 3))]
   const designs = ['awaiting_approval', 'awaiting_approval', 'designing', 'ready', 'ready']
     .map((state, i) => makeTask('D' + i, state, i + 1, { kind: 'design', parentId: 'P' }))
   const tasks = [...base, ...designs]
-  assert.deepEqual(laneTasks(base, 'design'), [])
-  assert.deepEqual(laneTasks(tasks, 'design').map(t => t.id), designs.map(t => t.id))
-  for (const key of ['todo', 'doing', 'verify', 'merge', 'done']) {
+  const ids = (key) => laneTasks(tasks, key).map(t => t.id)
+  // Designing and waiting for his confirmation are work in progress; a design not started yet is to do.
+  for (const id of ['D0', 'D1', 'D2']) assert.ok(ids('doing').includes(id), id)
+  for (const id of ['D3', 'D4']) assert.ok(ids('todo').includes(id), id)
+  for (const key of ['verify', 'merge', 'done']) {
     assert.deepEqual(laneTasks(tasks, key), laneTasks(base, key))
   }
-  assert.deepEqual(laneTasks(designs, 'design').map(t => t.id), designs.map(t => t.id))
 })
