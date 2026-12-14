@@ -8,7 +8,8 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { roleColor, taskStateMeta, pillPalette, pillStyle, toneDot, type Tone } from '@/lib/status'
-import type { Role, TaskState } from '@/lib/types'
+import type { Role } from '@/lib/types'
+import type { DisplayState } from '@/lib/queue'
 
 // ---------- time ----------
 
@@ -53,7 +54,7 @@ export function Pill({ tone, children, className, dot, icon, ...props }: {
   )
 }
 
-export function TaskStateBadge({ state, className }: { state: TaskState; className?: string }) {
+export function TaskStateBadge({ state, className }: { state: DisplayState; className?: string }) {
   const { t } = useTranslation()
   const meta = taskStateMeta[state]
   return (

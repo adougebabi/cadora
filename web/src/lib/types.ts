@@ -1,6 +1,6 @@
 // Domain types for the demo. They follow docs/design.md §2 and double as the first draft of the API.
 
-export type Role = 'pm' | 'design' | 'dev' | 'verify'
+export type Role = 'pm' | 'design' | 'dev' | 'verify' | 'plan'
 
 export type TaskState =
   | 'triage'
@@ -18,7 +18,7 @@ export type TaskState =
   | 'paused'
   | 'canceled'
 
-export type TaskKind = 'parent' | 'design' | 'dev' | 'spike' | 'knowledge' | 'investigate'
+export type TaskKind = 'parent' | 'design' | 'dev' | 'spike' | 'knowledge' | 'investigate' | 'plan'
 
 export type AvatarLook = { hair: number; color: number; item: number; face: number; skin: number; eye: number; blush?: number }
 export type BotStatus = 'idle' | 'working' | 'stuck' | 'waiting' | 'offline'
@@ -86,6 +86,8 @@ export interface Bot {
   activity?: string
   /** Task sizes it takes from the bot pool; empty: any. */
   levels?: TaskSize[]
+  /** Model ladder: the model and thinking effort for small, medium and large work (missing = engine default). */
+  tiers?: Partial<Record<TaskSize, ModelTier>>
 }
 
 export interface Criterion {
@@ -170,6 +172,8 @@ export interface Task {
   designSkip?: DesignSkip
   /** Whether "skip design" is possible now (computed by the server); absent when the task has no design stage. */
   skipDesign?: SkipDesignGate
+  /** A plan task's latest technical plan (task detail only). */
+  plan?: PlanVersion
 }
 
 export interface DesignSkip {
@@ -384,10 +388,20 @@ export interface CustomEngine {
 }
 
 /** An engine a bot can use, with the spaces that report it. */
+/** One rung of a bot's model ladder. */
+export interface ModelTier {
+  model?: string
+  effort?: string
+}
+
 export interface EngineChoice {
   key: string
   label: string
   builtin: boolean
+  /** Thinking efforts a tier can pick (built-in engines only), lowest first; none: no effort setting. */
+  efforts?: string[]
+  /** Suggested model names for a tier (any other name works too). */
+  models?: string[]
   custom?: CustomEngine
   spaces: { id: string; name: string; state: 'ok' | 'limited' | 'missing' }[]
   api?: EngineApi
@@ -984,4 +998,33 @@ export interface BotQuota {
 export interface ProjectQuota {
   window: QuotaWindowView
   accounts: AccountQuota[]
+}
+
+/** A technical plan written by the plan bot (plan.json); field names follow the server. */
+export interface TechPlan {
+  summary: string
+  goal?: string
+  non_goals?: string[]
+  approach: string
+  alternatives?: { title: string; why_not: string }[]
+  api?: { method?: string; path: string; change: string; detail?: string }[]
+  data?: { entity: string; change: string; migration?: string; rollback?: string }[]
+  areas?: string[]
+  risks?: { risk: string; level: 'high' | 'medium' | 'low' | string; mitigation?: string }[]
+  tasks: { title: string; brief: string; size?: string; deps?: string[]; areas?: string[]; criteria: string[]; checks?: { criterion: number; run?: string; url?: string; contains?: string[] }[] }[]
+  questions?: { question: string; options?: { label: string; detail?: string; recommended?: boolean }[] }[]
+}
+
+/** One version of a plan task's plan. */
+export interface PlanVersion {
+  version: number
+  runId: string
+  plan: TechPlan
+  model?: string
+  effort?: string
+  costUSD?: number
+  feedback?: string
+  created: number
+  /** Dev tasks created when this version was approved. */
+  tasks?: string[]
 }

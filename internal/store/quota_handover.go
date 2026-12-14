@@ -242,7 +242,7 @@ func (s *Store) quotaHandOver(tx *sql.Tx, now int64, projectID, taskID, kind, ol
 func (s *Store) quotaTriage(tx *sql.Tx, now int64) error {
 	rows, err := tx.Query(`SELECT r.id, r.task_id, r.kind, r.bot_id, t.project_id, t.size
 		FROM runs r JOIN tasks t ON t.id=r.task_id
-		WHERE t.kind<>'parent' AND r.kind IN ('dev','design','investigate') AND r.bot_id<>''
+		WHERE t.kind<>'parent' AND r.kind IN ('dev','design','investigate','plan') AND r.bot_id<>''
 		AND NOT EXISTS (SELECT 1 FROM runs n WHERE n.task_id=r.task_id AND n.state='running')
 		AND ((r.state='queued' AND r.cancel=0 AND (` + runnableTaskState + `))
 			OR (r.state='suspended' AND t.state='parked' AND (t.kind<>'design' OR r.kind='design')

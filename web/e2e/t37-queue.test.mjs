@@ -110,12 +110,11 @@ test('C5: priority and size normalize missing values to medium and mergeQueuePos
   assert.deepEqual(laneTasks(merged, 'todo').map((t) => t.id), ['T-2', 'T-1'])
 })
 
-test('C1/C2: todo and design lanes are sortable and computeDropSlotIndex resolves exact 0-based drop positions', () => {
+test('C1/C2: only the todo lane is sortable and computeDropSlotIndex resolves exact 0-based drop positions', () => {
   assert.deepEqual(
     BOARD_LANES.map((l) => [l.key, l.sortable]),
     [
       ['todo', true],
-      ['design', true],
       ['doing', false],
       ['verify', false],
       ['merge', false],

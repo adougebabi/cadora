@@ -1,7 +1,7 @@
 import type { QueueEntry, Task, TaskPriority, TaskSize, TaskState } from './types.ts'
 import { shortWaitReason } from './wait-reason.ts'
 
-export type BoardLaneKey = 'todo' | 'design' | 'doing' | 'verify' | 'merge' | 'done' | 'canceled'
+export type BoardLaneKey = 'todo' | 'doing' | 'verify' | 'merge' | 'done' | 'canceled'
 
 export interface BoardLane {
   key: BoardLaneKey
@@ -10,16 +10,38 @@ export interface BoardLane {
   sortable: boolean
 }
 
-/** Kanban columns, in flow order: todo / design / doing / verify / merge / done (I-23 keeps 验收中 as its own column). */
+/**
+ * Kanban columns, in flow order: todo / doing / verify / merge / done (I-23 keeps 验收中 as its own column).
+ * There is no design column: a design task is work in progress like any other, so designing and a prototype
+ * waiting for his confirmation sit in 进行中 (the card's state says which).
+ */
 export const BOARD_LANES: readonly BoardLane[] = [
   { key: 'todo', states: ['triage', 'ready', 'parked', 'paused'], sortable: true },
-  { key: 'design', states: ['awaiting_approval'], sortable: true },
-  { key: 'doing', states: ['designing', 'contracting', 'developing', 'integrating', 'investigating'], sortable: false },
+  { key: 'doing', states: ['designing', 'awaiting_approval', 'contracting', 'developing', 'integrating', 'investigating'], sortable: false },
   { key: 'verify', states: ['verifying'], sortable: false },
   { key: 'merge', states: ['awaiting_merge'], sortable: false },
   { key: 'done', states: ['done'], sortable: false },
   { key: 'canceled', states: ['canceled'], sortable: false },
 ] as const
+
+/**
+ * What a task's state looks like to the person. A dev task that is "ready" but still waits for its design task
+ * (the prototype is being made or waits for his confirmation) is not ready for development: it shows as
+ * awaiting_design, never as 待开发. The server's state is unchanged; skipDesign says which design it waits for.
+ */
+export type DisplayState = TaskState | 'awaiting_design' | 'planning' | 'awaiting_plan'
+
+export function displayState(task: Pick<Task, 'id' | 'kind' | 'state' | 'skipDesign'>): DisplayState {
+  if (task.kind === 'plan' && task.state === 'designing') return 'planning'
+  if (task.kind === 'plan' && task.state === 'awaiting_approval') return 'awaiting_plan'
+  const gate = task.skipDesign
+  return task.kind === 'dev' && task.state === 'ready' && gate?.allowed && gate.devTask === task.id && !!gate.designTask ? 'awaiting_design' : task.state
+}
+
+/** The queue reason for a dev task waiting for its design: which design, and that he confirms it. */
+export function awaitingDesignText(task: Pick<Task, 'id' | 'kind' | 'state' | 'skipDesign'>): string {
+  return displayState(task) === 'awaiting_design' ? `等 ${task.skipDesign!.designTask} 的原型确认后再开发` : ''
+}
 
 export function queueLabel(task: Task) {
   return task.queueRank ? `队列第 ${task.queueRank} 位` : ''
@@ -37,8 +59,13 @@ export function queueText(task: Task) {
 
 /** Concise one-sentence queue/wait reason for cards, board, and subtask rows (T-337). */
 export function cardQueueText(
-  task: Pick<Task, 'queueWait' | 'queueRank' | 'queueReason' | 'waiting' | 'parkedReason' | 'quotaTarget' | 'instanceName'>,
+  task: Pick<Task, 'queueWait' | 'queueRank' | 'queueReason' | 'waiting' | 'parkedReason' | 'quotaTarget' | 'instanceName'>
+    & Partial<Pick<Task, 'id' | 'kind' | 'state' | 'skipDesign'>>,
 ) {
+  if (task.id && task.kind && task.state) {
+    const design = awaitingDesignText(task as Pick<Task, 'id' | 'kind' | 'state' | 'skipDesign'>)
+    if (design) return design
+  }
   const opts = {
     queueWait: task.queueWait,
     quotaTarget: task.quotaTarget,
@@ -79,7 +106,6 @@ export function boardCards(tasks: readonly Task[], children = subtasksByParent(t
   const isDesignCard = (task: Task) => task.kind === 'design' &&
     (task.state === 'ready' || task.state === 'designing' || task.state === 'awaiting_approval')
   return tasks.filter(t => t.state === 'canceled' || !isFoldedSubtask(t, ids) || isDesignCard(t)).map((task): BoardCard => {
-    if (isDesignCard(task)) return { ...task, boardLane: 'design' }
     const group = children.get(task.id)
     if (task.kind !== 'parent' || task.state === 'canceled' || !group?.length) return task
     return { ...task, boardLane: subtaskProgress(group).allDone ? 'done' : 'doing' }
@@ -109,8 +135,9 @@ export function laneOf(task: Pick<BoardCard, 'state' | 'boardLane'>): BoardLaneK
   return lane
 }
 
-/** A bot is working on it right now: the 进行中 and 验收中 columns. */
+/** A bot is working on it right now: the 进行中 and 验收中 columns, except a prototype waiting for him. */
 export function isRunningTask(task: Pick<Task, 'state'>): boolean {
+  if (task.state === 'awaiting_approval') return false
   const lane = laneByState.get(task.state)
   return lane === 'doing' || lane === 'verify'
 }

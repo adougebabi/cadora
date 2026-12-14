@@ -109,6 +109,8 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 		return n.syncBranch(ctx, spec, rep)
 	case "investigate":
 		return n.investigate(ctx, spec, rep)
+	case "plan":
+		return n.plan(ctx, spec, rep)
 	}
 	failed := func(format string, args ...any) store.RunResult {
 		msg := fmt.Sprintf(format, args...)
@@ -593,7 +595,7 @@ func (n *Node) addWorktree(ctx context.Context, cache string, spec store.RunSpec
 	work := filepath.Join(n.Dir, "space", "work", spec.RunID)
 	os.RemoveAll(work)
 	git(ctx, cache, "worktree", "prune")
-	if needBranch || (spec.Kind == "design" && !isCodeDesign(spec)) || spec.Kind == "investigate" {
+	if needBranch || (spec.Kind == "design" && !isCodeDesign(spec)) || spec.Kind == "investigate" || spec.Kind == "plan" {
 		// Verify, integrate, prototype design and investigations only read (and push): a detached HEAD never
 		// fights over the branch.
 		if _, err := git(ctx, cache, "worktree", "add", "-q", "-f", "--detach", work, base); err != nil {
@@ -1034,7 +1036,7 @@ func (n *Node) runEngine(ctx context.Context, eng engine.Engine, spec store.RunS
 	res, err := eng.Run(engineCtx, engine.Invocation{
 		Images:        images,
 		DependencyDir: dependencyDir(ctx),
-		Dir:           work, Prompt: brief, Model: spec.Engine.Model, Command: spec.Engine.Command, Env: extra,
+		Dir:           work, Prompt: brief, Model: spec.Engine.Model, Effort: spec.Engine.Effort, Command: spec.Engine.Command, Env: extra,
 		SessionID: spec.Engine.SessionID, SessionCostUSD: spec.Engine.SessionCost,
 		Limits:   engine.Limits{MaxMinutes: spec.Engine.MaxMinutes, MaxTurns: spec.Engine.MaxTurns},
 		ReadOnly: spec.Engine.ReadOnly, OutDir: env[investigationDirEnv],

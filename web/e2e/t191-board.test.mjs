@@ -10,13 +10,15 @@ const task = (over) => ({ state: 'awaiting_approval', criteria: [], ...over })
 test('C3: default board shows 待办 / 进行中 / 验收中', () => {
   assert.deepEqual(visibleBoardLanes(DEFAULT_BOARD_LANE_VISIBILITY).map(l => l.key), ['todo', 'doing', 'verify'])
   assert.equal(laneOf({ state: 'verifying' }), 'verify')
-  assert.deepEqual(BOARD_LANES.map(l => l.key), ['todo', 'design', 'doing', 'verify', 'merge', 'done', 'canceled'])
+  assert.deepEqual(BOARD_LANES.map(l => l.key), ['todo', 'doing', 'verify', 'merge', 'done', 'canceled'])
 })
 
 test('运行中 covers both 进行中 and 验收中', () => {
   assert.equal(isRunningTask({ state: 'developing' }), true)
   assert.equal(isRunningTask({ state: 'verifying' }), true)
   assert.equal(isRunningTask({ state: 'awaiting_merge' }), false)
+  // A prototype waiting for his confirmation sits in 进行中 but no bot is running.
+  assert.equal(isRunningTask({ state: 'awaiting_approval' }), false)
 })
 
 test('C4: failed or blocked tasks are problems; a plain waiting design is not', () => {
@@ -29,10 +31,8 @@ test('C4: failed or blocked tasks are problems; a plain waiting design is not', 
   assert.equal(hasLaneProblem(task({ state: 'parked' })), true)
 })
 
-test('C4: red dot only on folded design/merge lanes holding problems', () => {
-  assert.equal(hasHiddenLaneReminder('design', false, 1), true)
+test('C4: red dot only on folded merge lanes holding problems', () => {
   assert.equal(hasHiddenLaneReminder('merge', false, 2), true)
   assert.equal(hasHiddenLaneReminder('merge', false, 0), false)
-  assert.equal(hasHiddenLaneReminder('design', true, 1), false)
   assert.equal(hasHiddenLaneReminder('done', false, 3), false)
 })

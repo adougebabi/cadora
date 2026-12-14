@@ -18,7 +18,9 @@ import (
 // Codex drives the JSONL stream from `codex exec` and `codex exec resume`.
 type Codex struct{}
 
-func (Codex) Info() Info      { return Info{Key: "codex", Label: "Codex", Binary: "codex"} }
+func (Codex) Info() Info {
+	return Info{Key: "codex", Label: "Codex", Binary: "codex", Efforts: []string{"minimal", "low", "medium", "high"}}
+}
 func (Codex) Available() bool { return installed("codex") }
 
 func (Codex) Args(inv Invocation) []string {
@@ -40,6 +42,9 @@ func (Codex) Args(inv Invocation) []string {
 	}
 	if inv.Model != "" {
 		args = append(args, "--model", inv.Model)
+	}
+	if inv.Effort != "" {
+		args = append(args, "-c", `model_reasoning_effort="`+inv.Effort+`"`)
 	}
 	if inv.SessionID != "" {
 		args = append(args, "resume", inv.SessionID)

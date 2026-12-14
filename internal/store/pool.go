@@ -23,8 +23,9 @@ type poolBot struct {
 
 // runRole is the bot role that does a kind of run.
 func runRole(kind string) string {
-	if kind == "design" {
-		return "design"
+	switch kind {
+	case "design", "plan":
+		return kind
 	}
 	return "dev"
 }
@@ -264,9 +265,9 @@ func (s *Store) reassignTask(taskID, botID, author string, instance *int64) (*mo
 		if _, err := tx.Exec("UPDATE tasks SET bot_id=?, bot_pinned=1, updated=? WHERE id=?", botID, now, taskID); err != nil {
 			return err
 		}
-		tx.Exec("UPDATE runs SET bot_id=?, engine=? WHERE task_id=? AND state='queued' AND kind IN ('dev','design','investigate')", botID, engine, taskID)
+		tx.Exec("UPDATE runs SET bot_id=?, engine=? WHERE task_id=? AND state='queued' AND kind IN ('dev','design','investigate','plan')", botID, engine, taskID)
 		var runID, kind string
-		if tx.QueryRow("SELECT id, kind FROM runs WHERE task_id=? AND state='running' AND kind IN ('dev','design','investigate')", taskID).Scan(&runID, &kind) == nil {
+		if tx.QueryRow("SELECT id, kind FROM runs WHERE task_id=? AND state='running' AND kind IN ('dev','design','investigate','plan')", taskID).Scan(&runID, &kind) == nil {
 			tx.Exec("UPDATE runs SET state='canceled', ended=?, summary='改派给 '||?, cancel=1 WHERE id=?", now, name, runID)
 			tx.Exec("UPDATE bots SET status='idle', activity='', current_task_id='' WHERE current_task_id=?", taskID)
 			if err := queueRun(tx, now, taskID, kind, botID, 1); err != nil {

@@ -24,7 +24,7 @@ export const presets = roles.map((_,i)=>({hair:[0,1,2,3,1][i],color:i,item:i,fac
 export function roleIndex(bot:Bot){
   return /devops|运维/i.test(bot.name) || bot.id.endsWith('-ops') ? 4 : roleMap[bot.role]
 }
-export const roleMap = {pm:0,dev:1,verify:2,design:3,inbox:4}
+export const roleMap = {pm:0,dev:1,verify:2,design:3,inbox:4,plan:4}
 
 export const lookKey = (bot: Bot) => JSON.stringify([bot.projectId, bot.id])
 
