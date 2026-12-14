@@ -155,7 +155,7 @@ func TestCreateTasksDispatchParent(t *testing.T) {
 	st, _ := opsSetup(t)
 	tl := toolset(st, "demo", "")
 	for _, titles := range [][2]string{{"拖动排序", "输入框粘贴"}, {"首页快捷入口", "弹窗关闭按钮"}} {
-		res := call(t, tl, "create_tasks", map[string]any{"title": "交互优化批次", "tasks": []map[string]any{{"title": titles[0]}, {"title": titles[1]}}})
+		res := call(t, tl, "create_tasks", map[string]any{"title": "交互优化批次", "tasks": []map[string]any{{"title": titles[0], "no_design_reason": "他说不用出设计"}, {"title": titles[1], "no_design_reason": "他说不用出设计"}}})
 		if res["error"] != nil || len(res["created"].([]any)) != 2 {
 			t.Fatalf("dispatch: %v", res)
 		}

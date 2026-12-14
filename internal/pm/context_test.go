@@ -122,3 +122,37 @@ func TestContextOnlyStateBlockChangesWithTasks(t *testing.T) {
 		t.Fatalf("messages besides the state block changed")
 	}
 }
+
+// A long conversation: the history window's start moves in jumps of HistoryStep, so between jumps each
+// turn's request starts with the previous turn's request (minus its state block) byte for byte.
+func TestHistoryWindowOnlyGrowsBetweenJumps(t *testing.T) {
+	st, _ := opsSetup(t)
+	a := New(st, provider.Mock{})
+	say := func(i int) {
+		st.PostUserMessage("pm:demo", "第"+string(rune('A'+i%26))+"件事", "")
+		st.PostMessage("pm:demo", "pm", "text", map[string]any{"text": "好，记下了"})
+	}
+	for i := 0; i < 10; i++ { // 20 messages: past RecentMessages
+		say(i)
+	}
+	prev := buildContext(t, a)
+	stable, jumps := 0, 0
+	for i := 10; i < 40; i++ {
+		say(i)
+		cur := buildContext(t, a)
+		if n := len(cur) - 3; n < RecentMessages || n >= RecentMessages+HistoryStep {
+			t.Fatalf("history holds %d messages", n)
+		}
+		// prev up to its state block (the last two messages are the state block and the newest message) is
+		// the cacheable part.
+		if reflect.DeepEqual(cur[:len(prev)-2], prev[:len(prev)-2]) {
+			stable++
+		} else {
+			jumps++
+		}
+		prev = cur
+	}
+	if jumps == 0 || stable < 6*jumps {
+		t.Fatalf("stable turns = %d, jumps = %d", stable, jumps)
+	}
+}

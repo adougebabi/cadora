@@ -143,7 +143,7 @@ func TestAgentOverOpenAIProtocol(t *testing.T) {
 			}
 		}
 		if atomic.AddInt32(&calls, 1)%2 == 1 {
-			args, _ := json.Marshal(map[string]any{"tasks": []map[string]any{{"title": "收藏功能", "brief": "做收藏", "criteria": []string{"当长按消息时，应出现收藏"}, "areas": []string{"web/src/pages/chat.tsx"}}}})
+			args, _ := json.Marshal(map[string]any{"tasks": []map[string]any{{"title": "收藏功能", "brief": "做收藏", "criteria": []string{"当长按消息时，应出现收藏"}, "areas": []string{"web/src/pages/chat.tsx"}, "no_design_reason": "他说不用出设计"}}})
 			json.NewEncoder(w).Encode(map[string]any{"usage": map[string]int{"prompt_tokens": 10, "completion_tokens": 3}, "choices": []map[string]any{{"message": map[string]any{"role": "assistant", "tool_calls": []map[string]any{{"id": "c1", "type": "function", "function": map[string]any{"name": "create_tasks", "arguments": string(args)}}}}}}})
 			return
 		}
