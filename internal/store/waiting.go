@@ -419,7 +419,9 @@ func (s *Store) requeueOrphans(tx *sql.Tx, now int64) error {
 
 // slotRuns lists what is running on a space: one entry per occupied slot.
 func (s *Store) slotRuns(spaceID string) ([]model.SlotRun, error) {
-	rows, err := s.db.Query(`SELECT r.id, r.task_id, t.project_id, t.title, r.kind, r.started, r.heartbeat, COALESCE(b.name,''), CASE WHEN r.kind='integrate' THEN '' ELSE COALESCE(NULLIF(r.bot_id,''),t.bot_id,'') END FROM runs r
+	rows, err := s.db.Query(`SELECT r.id, r.task_id, t.project_id, t.title, r.kind, r.started, r.heartbeat,
+		CASE WHEN r.kind='integrate' THEN '' ELSE COALESCE(b.name,'') END,
+		CASE WHEN r.kind='integrate' THEN '' ELSE COALESCE(NULLIF(r.bot_id,''),t.bot_id,'') END FROM runs r
 		JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id AND b.enabled AND NOT b.deleted WHERE r.space_id=? AND `+liveRun+` ORDER BY r.started`, spaceID)
 	if err != nil {
 		return nil, err

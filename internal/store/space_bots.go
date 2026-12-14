@@ -1,6 +1,8 @@
 package store
 
 import (
+	"encoding/json"
+	"errors"
 	"log"
 
 	"cadora/internal/flow"
@@ -46,13 +48,7 @@ func (s *Store) spaceBots(spaces []model.Space) {
 	for i := range spaces {
 		sp := &spaces[i]
 		sp.Bots, sp.QueuedByBot = []model.SpaceBot{}, map[string]int{}
-		pids := append([]string{}, sp.Projects...)
-		for _, r := range sp.Running {
-			if !contains(pids, r.ProjectID) {
-				pids = append(pids, r.ProjectID)
-			}
-		}
-		for _, pid := range pids {
+		for _, pid := range spaceProjectIDs(sp) {
 			d := load(pid)
 			if !d.ok {
 				continue
@@ -123,4 +119,142 @@ func (s *Store) queuedByRunBot(project string) (map[string]int, error) {
 		}
 	}
 	return out, nil
+}
+
+type mergeSlotReader struct {
+	limit  func(*model.Space) (int, error)
+	used   func(spaceID string) (int, error)
+	queued func(projectID string) (int, error)
+}
+
+func spaceProjectIDs(sp *model.Space) []string {
+	pids := append([]string{}, sp.Projects...)
+	for _, r := range sp.Running {
+		if !contains(pids, r.ProjectID) {
+			pids = append(pids, r.ProjectID)
+		}
+	}
+	return pids
+}
+
+// spaceMergeSlots fills each space's independent merge slot data (T-356), separate from per-bot slots.
+// It never fails the spaces read: any value that cannot be read stays nil (unknown, never 0).
+func (s *Store) spaceMergeSlots(spaces []model.Space) {
+	s.fillMergeSlots(spaces, mergeSlotReader{
+		limit:  s.mergeSlotLimit,
+		used:   s.mergeSlotsUsed,
+		queued: s.queuedMerges,
+	})
+}
+
+func (s *Store) fillMergeSlots(spaces []model.Space, r mergeSlotReader) {
+	type queueResult struct {
+		count int
+		ok    bool
+	}
+	qCache := map[string]queueResult{}
+	readQueued := func(pid string) (int, bool) {
+		if res, seen := qCache[pid]; seen {
+			return res.count, res.ok
+		}
+		n, err := r.queued(pid)
+		if err != nil {
+			log.Printf("spaces: merge queue of %s unreadable, showing as unknown: %v", pid, err)
+			qCache[pid] = queueResult{}
+			return 0, false
+		}
+		qCache[pid] = queueResult{count: n, ok: true}
+		return n, true
+	}
+	for i := range spaces {
+		sp := &spaces[i]
+		ms := &model.MergeSlots{}
+		if r.limit != nil {
+			if limit, err := r.limit(sp); err != nil {
+				log.Printf("spaces: merge slot limit of %s unreadable, showing as unknown: %v", sp.ID, err)
+			} else if limit > 0 {
+				ms.Limit = &limit
+			}
+		}
+		if r.used != nil {
+			if used, err := r.used(sp.ID); err != nil {
+				log.Printf("spaces: merge slot usage of %s unreadable, showing as unknown: %v", sp.ID, err)
+			} else {
+				ms.Used = &used
+			}
+		}
+		if r.queued != nil {
+			total := 0
+			allOK := true
+			var byProject map[string]int
+			for _, pid := range spaceProjectIDs(sp) {
+				n, ok := readQueued(pid)
+				if !ok {
+					allOK = false
+					continue
+				}
+				if byProject == nil {
+					byProject = map[string]int{}
+				}
+				byProject[pid] = n
+				total += n
+			}
+			if allOK {
+				ms.Queued = &total
+			}
+			if len(byProject) > 0 {
+				ms.QueuedByProject = byProject
+			}
+		}
+		sp.MergeSlots = ms
+	}
+}
+
+func (s *Store) mergeSlotLimit(*model.Space) (int, error) {
+	if MergeSlotsPerSpace <= 0 {
+		return 0, errors.New("merge slot limit unavailable")
+	}
+	return MergeSlotsPerSpace, nil
+}
+
+func (s *Store) mergeSlotsUsed(spaceID string) (int, error) {
+	var used int
+	if err := s.db.QueryRow("SELECT "+mergesOnSpace("?"), spaceID).Scan(&used); err != nil {
+		return 0, err
+	}
+	return used, nil
+}
+
+// queuedMerges counts a project's queued integrate runs (not waiting for a retry).
+func (s *Store) queuedMerges(project string) (int, error) {
+	rows, err := s.db.Query(`SELECT r.result FROM runs r JOIN tasks t ON t.id=r.task_id
+		WHERE t.project_id=? AND r.state='queued' AND r.cancel=0 AND r.kind='integrate'
+			AND (`+runnableTaskState+`)
+			AND NOT EXISTS (SELECT 1 FROM runs r2 WHERE r2.task_id=r.task_id AND r2.state='running')`,
+		project)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	now := s.now()
+	queued := 0
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return 0, err
+		}
+		if raw != "" {
+			var res struct {
+				RetryAt int64 `json:"retryAt"`
+			}
+			if err := json.Unmarshal([]byte(raw), &res); err != nil {
+				return 0, err
+			}
+			if res.RetryAt > now {
+				continue
+			}
+		}
+		queued++
+	}
+	return queued, rows.Err()
 }
