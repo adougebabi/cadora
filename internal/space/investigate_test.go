@@ -70,12 +70,31 @@ func TestInvestigationEndToEnd(t *testing.T) {
 	defer cancel()
 	go (&space.Node{Dir: nodeDir, Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)}).Run(ctx)
 	deadline := time.Now().Add(40 * time.Second)
+	var card *model.Message
 	for {
-		got, _ := st.Task(task.ID)
-		if got.State == "done" {
-			break
+		got, err := st.Task(task.ID)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if got.State == "parked" || time.Now().After(deadline) {
+		if got.State == "done" {
+			// Routing updates the card after the transaction marking the task done.
+			ms, err := st.Messages("pm:demo")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i := range ms {
+				if ms[i].Kind == "investigation" && ms[i].Body["taskId"] == task.ID {
+					card = &ms[i]
+					break
+				}
+			}
+			if card != nil && card.Body["routed"] != nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("investigation %s finished without routing its report: %+v", task.ID, card)
+			}
+		} else if got.State == "parked" || time.Now().After(deadline) {
 			runs, _ := st.Runs(task.ID)
 			var lines []string
 			if len(runs) > 0 {
@@ -87,16 +106,6 @@ func TestInvestigationEndToEnd(t *testing.T) {
 	}
 	cancel()
 
-	ms, _ := st.Messages("pm:demo")
-	var card *model.Message
-	for i := range ms {
-		if ms[i].Kind == "investigation" {
-			card = &ms[i]
-		}
-	}
-	if card == nil {
-		t.Fatal("no investigation card")
-	}
 	raw, _ := json.Marshal(card.Body["report"])
 	var rep model.Investigation
 	json.Unmarshal(raw, &rep)
@@ -111,7 +120,8 @@ func TestInvestigationEndToEnd(t *testing.T) {
 		t.Fatalf("evidence artifact: %v %q", err, data)
 	}
 	routed, _ := card.Body["routed"].(map[string]any)
-	if routed == nil || len(routed["tasks"].([]any)) != 1 {
+	tasks, _ := routed["tasks"].([]any)
+	if len(tasks) != 1 {
 		t.Fatalf("routed = %+v", card.Body["routed"])
 	}
 	// Nothing was pushed: the target branch still has the original README.

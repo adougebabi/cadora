@@ -12,7 +12,7 @@ import (
 func TestDirectDraftCards(t *testing.T) {
 	st, _ := opsSetup(t)
 	tl := toolset(st, "demo", "")
-	bot := "开发-1"
+	devBot := "开发-1"
 	out, _ := tl.run("propose_tasks", `{"summary":"拆成两项","tasks":[{"title":"提供接口","side":"后端","criteria":["甲"," "]},{"title":"展示列表","side":"前端","criteria":["乙","丙"]}]}`)
 	ms, err := st.Messages("pm:demo")
 	if err != nil || len(ms) != 2 {
@@ -26,7 +26,7 @@ func TestDirectDraftCards(t *testing.T) {
 	}
 	for i, side := range []string{"后端", "前端"} {
 		task := tasks[i].(map[string]any)
-		if task["side"] != side || task["botName"] != bot || task["title"] != []string{"提供接口", "展示列表"}[i] {
+		if task["side"] != side || task["botName"] != []string{devBot, "设计-1"}[i] || task["title"] != []string{"提供接口", "展示列表"}[i] {
 			t.Fatal(task)
 		}
 	}
@@ -43,7 +43,7 @@ func TestDirectDraftCards(t *testing.T) {
 			t.Fatal(b)
 		}
 		for i, c := range created {
-			if b["taskIds"].([]any)[i] != c.(map[string]any)["ID"] || b["botNames"].([]any)[i] != bot {
+			if b["taskIds"].([]any)[i] != c.(map[string]any)["ID"] || b["botNames"].([]any)[i] != devBot {
 				t.Fatal(b)
 			}
 		}
