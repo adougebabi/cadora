@@ -603,11 +603,42 @@ func (s *Store) scanMessages(rows *sql.Rows) ([]model.Message, error) {
 	}
 	rows.Close()
 	sp := newSpeakers(s.db)
+	kept := out[:0]
 	for i := range out {
+		if !s.refreshAcceptanceMessage(&out[i]) {
+			continue
+		}
 		s.expandImages(&out[i])
 		voice(sp, &out[i])
+		kept = append(kept, out[i])
 	}
-	return out, nil
+	return kept, nil
+}
+
+// refreshAcceptanceMessage keeps a live verification progress row's elapsed time up to date and hides
+// any orphaned progress row whose run has already ended (lost, canceled, finished without cleanup).
+func (s *Store) refreshAcceptanceMessage(m *model.Message) bool {
+	if m.Kind != "result" || m.Body["phase"] != "progress" {
+		return true
+	}
+	acc, ok := m.Body["acceptanceResult"].(map[string]any)
+	if !ok || acc["state"] != "running" {
+		return true
+	}
+	if runID, _ := acc["runId"].(string); runID != "" {
+		var state string
+		if err := s.db.QueryRow("SELECT state FROM runs WHERE id=?", runID).Scan(&state); err == nil && state != "running" && state != "queued" {
+			return false
+		}
+	}
+	if started, ok := acc["startedAt"].(float64); ok && started > 0 {
+		elapsed := (s.now() - int64(started)) / 1000
+		if elapsed < 0 {
+			elapsed = 0
+		}
+		acc["elapsedSec"] = elapsed
+	}
+	return true
 }
 
 func (s *Store) lastMessage(conversationID string) (*model.Message, int64, error) {
