@@ -38,7 +38,9 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
   const project = useProject(pid)
   const knowledge = useKnowledge(pid)
   const bots = useTeam(pid)
-  const onRecord = useBots(pid)
+  const desktop = useIsDesktop('(min-width: 769px)')
+  // useBots shares the team cache and polls only while live updates are disconnected.
+  const onRecord = useBots(pid, desktop ? 30_000 : undefined)
   const tasks = useTasks(pid)
   const timeline = useMessages(`group:${pid}`, tab === 'chat')
   // The board's label filter rides along in the URL too, so it survives a refresh and switching tabs.
@@ -61,7 +63,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
     if (lastId) markRead.mutate(`group:${pid}`)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastId])
-  const name = project.data?.name ?? ''
+  const name = project.data?.name ?? (desktop ? (project.isPending ? '加载中…' : '未知项目') : '')
   const goTask = (tid: string) => navigate({ to: '/p/$pid/task/$tid', params: { pid, tid } })
   const setTheme = useUi(s => s.setTheme)
   const [thread, setThread] = useState('')
@@ -74,7 +76,6 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
   }
   useEffect(() => rememberGroupView(pid, tab), [pid, tab])
   const team = bots.data ?? []
-  const desktop = useIsDesktop('(min-width: 769px)')
   const [toolbar, setToolbar] = useState<'search' | 'filter'>()
   const [knowledgeBar, setKnowledgeBar] = useState<HTMLDivElement | null>(null)
   const createTask = bots.data && <NewTaskButton projectId={pid} bots={team} />
