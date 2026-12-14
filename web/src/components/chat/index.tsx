@@ -23,7 +23,7 @@ import { AcceptanceProgress, StructuredAcceptanceCard } from './acceptance-card'
 import { readAcceptance } from '@/lib/acceptance'
 import { DispatchAssignee } from './dispatch-assignee'
 import { eventBubble, isUpdate, readableSpace, sameUpdates } from './group-message'
-import { formatChatStatusText, isVerboseDetail, replaceUtcWithBeijing } from '@/lib/wait-reason'
+import { formatChatStatusText, replaceUtcWithBeijing } from '@/lib/wait-reason'
 import { InlineMarkdown, Markdown } from './markdown'
 import { MarkdownReferences } from './markdown-references'
 import { StreamCaret, TaskChip, ThinkingSteps } from './thinking'
@@ -618,27 +618,28 @@ function BotBubble({ children }: { children: ReactNode }) {
 }
 
 function MessageBody({ message, children, compact }: { message: TextMessage; children: ReactNode; compact?: boolean }) {
-  if (compact && message.author === 'user') return <>{children}{message.detail && <p className="truncate text-xs opacity-80" title={message.detail}>{message.detail}</p>}</>
-  if (compact && message.detail && (message.author === 'pm' || /(?:^|\n)[-*] |\*\*|`/.test(message.detail) || (message.conversationId?.startsWith('group:') && isVerboseDetail(message.detail)))) return (
-    <>
-      <BotBubble><ChatCardBody bubble detail={message.detail}>{children}</ChatCardBody></BotBubble>
-      <MetaLine at={message.at} />
-    </>
+  const detail = message.detail && (
+    <div className={cn('min-w-0', (message.text.trim() || message.to || message.taskId) && 'mt-2')}>
+      <Markdown text={message.detail} tone={message.author === 'user' && message.localStatus !== 'failed' ? 'primary' : 'card'} />
+    </div>
   )
-  if (compact && message.conversationId?.startsWith('group:')) return <><BotBubble>{children}</BotBubble><MetaLine text={message.detail} at={message.at} /></>
+  if (compact && message.author === 'user') return <>{children}{detail}</>
   if (compact) return (
     <>
-      <BotBubble>{children}</BotBubble>
-      {message.detail && (
-        <div className="mt-1 whitespace-pre-wrap text-sm text-muted-foreground [overflow-wrap:anywhere]">
-          <InlineMarkdown text={message.detail} />
-        </div>
-      )}
+      <BotBubble>
+        {children}
+        {detail}
+      </BotBubble>
       <MetaLine at={message.at} />
     </>
   )
-  if (!message.conversationId?.startsWith('group:') && !message.detail) return children
-  return <ChatCardBody bubble detail={message.detail}>{children}</ChatCardBody>
+  if (!message.conversationId?.startsWith('group:')) return <>{children}{detail}</>
+  return (
+    <div className="w-full text-[15px] leading-[1.6] text-pretty text-inherit [overflow-wrap:anywhere]">
+      {children}
+      {detail}
+    </div>
+  )
 }
 
 type MessageLinks = { lookup: (id: string) => Bot | undefined; onTaskClick?: (id: string) => void }

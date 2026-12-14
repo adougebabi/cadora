@@ -139,7 +139,7 @@ export function mergeMessages(serverMessages: Message[], outbox?: OutboxEntry[])
       taskId: entry.taskId,
       localStatus: entry.status,
       ...(entry.taskId && entry.error && /[\r\n]|.{49}/.test(entry.error)
-        ? { detail: entry.error, localError: '请展开详情查看原因' }
+        ? { detail: entry.error, localError: '原因见上方消息' }
         : { localError: entry.error }),
       localErrorCode: entry.errorCode,
     })

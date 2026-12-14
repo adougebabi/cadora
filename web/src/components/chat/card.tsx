@@ -34,12 +34,11 @@ export function ChatCardTitle({ children, className }: { children: ReactNode; cl
 /**
  * Card body that folds to a 3-line summary when long (C-20); explicit details always get a toggle.
  */
-export function ChatCardBody({ children, className, lines = 3, detail, bubble = false }: {
+export function ChatCardBody({ children, className, lines = 3, detail }: {
   children?: ReactNode
   className?: string
   lines?: 3 | 4
   detail?: string
-  bubble?: boolean
 }) {
   const { t } = useTranslation()
   const id = useId()
@@ -66,8 +65,7 @@ export function ChatCardBody({ children, className, lines = 3, detail, bubble = 
         ref={ref}
         className={cn(
           'w-full text-[13px] leading-relaxed text-pretty text-muted-foreground [overflow-wrap:anywhere]',
-          bubble && 'text-[15px] leading-[1.6] text-inherit',
-          !open && (bubble ? 'max-h-[3lh] max-lg:has-[>div>p:only-child]:max-h-none overflow-hidden [&>div>p:only-child]:line-clamp-3' : lines === 3 ? 'line-clamp-3' : 'line-clamp-4'),
+          !open && (lines === 3 ? 'line-clamp-3' : 'line-clamp-4'),
           className,
         )}
       >
@@ -82,7 +80,7 @@ export function ChatCardBody({ children, className, lines = 3, detail, bubble = 
           onClick={() => setOpen((v) => !v)}
           className="mt-2 lg:-my-1.5 inline-flex min-h-11 items-center gap-1 rounded-md text-[13px] font-medium outline-none select-none hover:underline active:opacity-80 focus-visible:ring-3 focus-visible:ring-ring/50"
         >
-          {open ? t('chat.cardCollapse') : t(bubble || detail ? 'chat.expandDetail' : 'chat.cardExpand')}
+          {open ? t('chat.cardCollapse') : t(detail ? 'chat.expandDetail' : 'chat.cardExpand')}
           <ChevronDown className={cn('size-3.5 transition-transform duration-150 motion-reduce:transition-none', open && 'rotate-180')} aria-hidden />
         </button>
       )}

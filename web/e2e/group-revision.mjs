@@ -72,7 +72,7 @@ try {
       await expect(updates).not.toContainText('字节')
       if (chat === 'group') {
         const note = row('cad-kp')
-        await note.getByRole('button', {name: '展开详情'}).click()
+        await expect(note.getByRole('button', { name: '展开详情' })).toHaveCount(0)
         await expect(note.locator('li strong').first()).toBeVisible()
         await expect(note.locator('code')).toContainText('git worktree')
         if (width >= 769) {
