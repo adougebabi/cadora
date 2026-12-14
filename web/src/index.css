@@ -123,6 +123,8 @@
     --sidebar: oklch(0.961 0.008 255);
     --toolbar: oklch(0.989 0.004 252);
     --sidebar-accent: oklch(0.911 0.024 265);
+    --thinking-shimmer-base: oklch(0.70 0.012 257);
+    --thinking-shimmer-peak: var(--foreground);
 }
 
 .dark {
@@ -158,6 +160,8 @@
     --warning-foreground: oklch(0.2 0.03 70);
     --info-foreground: oklch(0.17 0.02 245);
     --destructive-foreground: oklch(0.17 0.02 22);
+    --thinking-shimmer-base: oklch(0.68 0.015 255);
+    --thinking-shimmer-peak: oklch(0.98 0.004 255);
     --role-pm: oklch(0.68 0.12 290);
     --role-design: oklch(0.7 0.12 350);
     --role-dev: oklch(0.68 0.12 245);
@@ -304,19 +308,44 @@
   .board-fold { transition: none; }
 }
 
-/* ---------- PM thinking line (components/chat): text with a light sweeping across it ---------- */
+/* ---------- Bot thinking line (components/chat/thinking): left-to-right text shimmer + subtle avatar motion ---------- */
 .shimmer-text {
-  background: linear-gradient(90deg, var(--muted-foreground) 0%, var(--muted-foreground) 35%, var(--foreground) 50%, var(--muted-foreground) 65%, var(--muted-foreground) 100%);
-  background-size: 250% 100%;
+  background-image: linear-gradient(
+    90deg,
+    var(--thinking-shimmer-base) 0%,
+    var(--thinking-shimmer-base) 37%,
+    var(--thinking-shimmer-peak) 50%,
+    var(--thinking-shimmer-base) 63%,
+    var(--thinking-shimmer-base) 100%
+  );
+  background-size: 240% 100%;
+  background-repeat: no-repeat;
+  color: var(--thinking-shimmer-base);
   -webkit-background-clip: text;
   background-clip: text;
-  color: transparent;
-  animation: text-shimmer 2.2s linear infinite;
+  -webkit-text-fill-color: transparent;
+  animation: text-shimmer 1.8s linear infinite;
+}
+.thinking-avatar-working {
+  animation: thinking-avatar-work 2s ease-in-out infinite;
+  will-change: transform;
 }
 @keyframes caret-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
 @keyframes text-shimmer { from { background-position: 100% 0; } to { background-position: 0% 0; } }
+@keyframes thinking-avatar-work {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
+}
 @media (prefers-reduced-motion: reduce) {
-  .shimmer-text { animation: none; background: none; color: var(--muted-foreground); }
+  .shimmer-text {
+    animation: none;
+    background-position: 50% 0;
+  }
+  .thinking-avatar-working {
+    animation: none;
+    transform: none;
+    will-change: auto;
+  }
 }
 
 
