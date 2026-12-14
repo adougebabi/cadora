@@ -238,7 +238,7 @@ export function MessageList({
   }
 
   return (
-    <MarkdownReferences.Provider value={references}>
+    <MarkdownReferences.Provider value={references.standard}>
     <ol ref={listRef} role="log" className="space-y-1 px-4 py-5 lg:px-6" aria-live="polite">
       {messages.map((m, i) => {
         const prev = messages[i - 1]
@@ -269,7 +269,9 @@ export function MessageList({
         }
         // The thinking line carries no name head, so whatever follows it starts a new run (ui-design-language 一.4).
         const acceptanceHead = group && m.kind === 'result' && !m.actions?.length && (m.acceptanceResult || m.acceptance)
-        const firstOfRun = !!acceptanceHead || (m.kind === 'decision' && m.conversationId?.startsWith('pm:')) || !prev || sameUpdates(messages[i - 2], prev) || newDay || prev.author !== m.author || prev.kind === 'progress' ||
+        const sameBot = group && m.kind === 'text' && prev?.kind === 'text' && prev.author !== m.author &&
+          !!lookup(m.author) && lookup(m.author) === lookup(prev.author)
+        const firstOfRun = !!acceptanceHead || (m.kind === 'decision' && m.conversationId?.startsWith('pm:')) || !prev || sameUpdates(messages[i - 2], prev) || newDay || (prev.author !== m.author && !sameBot) || prev.kind === 'progress' ||
           (!compact && !group && (m.kind === 'dispatch' || prev.kind === 'event' || m.at - prev.at > 10 * 60_000))
         return (
           <li
@@ -278,20 +280,22 @@ export function MessageList({
             data-send-status={m.kind === 'text' ? m.localStatus : undefined}
             className={firstOfRun && i > 0 && !isUpdate(prev) ? 'pt-3' : undefined}
           >
-            <MessageBoundary message={m}>
-              {newDay && <DaySeparator at={m.at} />}
-              <MessageRow
-                directPm={directPm}
-                compact={compact}
-                message={m}
-                taskById={taskById}
-                lookup={lookup}
-                showHead={firstOfRun}
-                onTaskClick={onTaskClick}
-                onRetry={retrySend}
-                newerDesign={m.kind === 'prototype' ? latestDesign.get(`${m.conversationId}|${m.taskId}`) : undefined}
-              />
-            </MessageBoundary>
+            <MarkdownReferences.Provider value={group && (m.kind === 'event' || (m.kind === 'text' && !m.retry)) ? references.bubble : references.standard}>
+              <MessageBoundary message={m}>
+                {newDay && <DaySeparator at={m.at} />}
+                <MessageRow
+                  directPm={directPm}
+                  compact={compact}
+                  message={m}
+                  taskById={taskById}
+                  lookup={lookup}
+                  showHead={firstOfRun}
+                  onTaskClick={onTaskClick}
+                  onRetry={retrySend}
+                  newerDesign={m.kind === 'prototype' ? latestDesign.get(`${m.conversationId}|${m.taskId}`) : undefined}
+                />
+              </MessageBoundary>
+            </MarkdownReferences.Provider>
           </li>
         )
       })}
@@ -315,7 +319,8 @@ function useMessageReferences({ projectId, ...rest }: Omit<ReferenceContext, 'bo
   const repo = useProjects().data?.find(p => p.id === projectId)?.repo
   const onOpenChange = useFreshReferences(projectId)
   const bots = projectId ? [...all.filter(b => b.projectId === projectId), ...all.filter(b => b.projectId !== projectId)] : all
-  return messageReferences({ ...rest, projectId, bots, repo, onOpenChange })
+  const context = { ...rest, projectId, bots, repo, onOpenChange }
+  return { standard: messageReferences(context), bubble: messageReferences(context, true) }
 }
 
 /** Delayed spinner for slow sends so fast (<250ms) sends stay visually quiet (ui-spec C-06). */
@@ -483,6 +488,8 @@ function MessageRow({
   }
   const direct = m.conversationId?.startsWith('pm:')
   const headerBot = directPm && (m.author === 'pm' || m.author.replace(/^bot:/, '') === directPm.id) ? directPm : bot
+  const groupText = group && m.kind === 'text' && !m.retry
+  const role = m.author === 'pm' || headerBot?.role === 'pm' ? '需求统筹' : headerBot && t(`role.${headerBot.role}`) + '智能体'
   const pmHead = direct && (m.author === 'pm' || headerBot?.role === 'pm')
   const framed = direct && m.kind === 'decision'
   const acceptance = group && m.kind === 'result' && !m.actions?.length
@@ -508,7 +515,7 @@ function MessageRow({
         {showHead && (
           <div className={cn("mb-1 flex flex-wrap items-center gap-x-2 gap-y-1", framed && "mb-1.5 gap-x-1.5")}>
             <span className="text-sm font-semibold [overflow-wrap:anywhere]">{headerBot?.name ?? name}</span>
-            {acceptance ? <span className="text-xs text-muted-foreground">验收智能体 ·</span> : pmHead ? <span className="text-xs text-muted-foreground">· 需求统筹{(!compact || framed) && ' ·'}</span> : !compact && (dispatch ? (
+            {groupText ? role && <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{role}</span> : acceptance ? <span className="text-xs text-muted-foreground">验收智能体 ·</span> : pmHead ? <span className="text-xs text-muted-foreground">· 需求统筹{(!compact || framed) && ' ·'}</span> : !compact && (dispatch ? (
               <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Crown className="size-3.5 text-warning" aria-hidden />需求统筹 ·</span>
             ) : !group && bot && <Pill className="h-5" tone={bot.role === 'verify' ? 'success' : bot.role === 'dev' ? 'info' : 'primary'}>{t(`role.${bot.role}`)}</Pill>)}
             {(!compact || framed || !!acceptance) && <TimeAgo at={m.at} />}
@@ -619,14 +626,25 @@ function BotBubble({ children }: { children: ReactNode }) {
 }
 
 function MessageBody({ message, children, compact }: { message: TextMessage; children: ReactNode; compact?: boolean }) {
+  if (message.conversationId?.startsWith('group:')) {
+    const detail = message.detail?.trim()
+    const verbose = isVerboseDetail(detail)
+    const list = /^\s*[-*+]\s+/m.test(message.text)
+    const content = <>
+      {children}
+      {detail && !verbose && <div className="mt-1 text-sm opacity-80"><Markdown text={detail} /></div>}
+    </>
+    const body = (list || detail) && !verbose ? content : <ChatCardBody bubble detail={verbose ? detail : undefined}>{content}</ChatCardBody>
+    if (compact && message.author !== 'user') return <><BotBubble>{body}</BotBubble><MetaLine at={message.at} /></>
+    return body
+  }
   if (compact && message.author === 'user') return <>{children}{message.detail && <p className="truncate text-xs opacity-80" title={message.detail}>{message.detail}</p>}</>
-  if (compact && message.detail && (message.author === 'pm' || /(?:^|\n)[-*] |\*\*|`/.test(message.detail) || (message.conversationId?.startsWith('group:') && isVerboseDetail(message.detail)))) return (
+  if (compact && message.detail && (message.author === 'pm' || /(?:^|\n)[-*] |\*\*|`/.test(message.detail))) return (
     <>
       <BotBubble><ChatCardBody bubble detail={message.detail}>{children}</ChatCardBody></BotBubble>
       <MetaLine at={message.at} />
     </>
   )
-  if (compact && message.conversationId?.startsWith('group:')) return <><BotBubble>{children}</BotBubble><MetaLine text={message.detail} at={message.at} /></>
   if (compact) return (
     <>
       <BotBubble>{children}</BotBubble>
@@ -638,7 +656,7 @@ function MessageBody({ message, children, compact }: { message: TextMessage; chi
       <MetaLine at={message.at} />
     </>
   )
-  if (!message.conversationId?.startsWith('group:') && !message.detail) return children
+  if (!message.detail) return children
   return <ChatCardBody bubble detail={message.detail}>{children}</ChatCardBody>
 }
 
@@ -688,7 +706,10 @@ function TextBubble({ m, task, lookup, onTaskClick, compact }: MessageLinks & { 
   // The task id already shows as a chip when the text names it; only add the trailing link when it does not.
   const trailRef = m.taskId && !new RegExp(`\\b${m.taskId}\\b`).test(m.text) && <TaskChip id={m.taskId} task={task} bot={task?.botId ? lookup(task.botId) : undefined} onClick={onTaskClick} />
   return (
-    <ChatCard bubble className={compact ? 'w-full rounded-none border-0 bg-transparent text-[15px] overflow-visible' : m.conversationId.startsWith('group:') ? 'rounded-ss-md border-0 bg-muted text-sm' : 'rounded-ss-md text-sm'} busy={m.streaming}>
+    <ChatCard bubble className={cn(
+      compact ? 'w-full rounded-none border-0 bg-transparent text-[15px] overflow-visible' : m.conversationId.startsWith('group:') ? 'rounded-2xl border-0 bg-muted text-[15px]' : 'rounded-ss-md text-sm',
+      m.conversationId.startsWith('group:') && '[&_[data-task-chip]]:border [&_[data-task-chip]]:border-border [&_[data-task-chip]]:bg-accent [&_ul]:pl-2 [&_ul>li>span]:text-center [&_ul>li>span]:text-foreground',
+    )} busy={m.streaming}>
       {images.length > 0 && <BubbleImages images={images} tone="card" />}
       {hasText && (
         <div className={compact ? '' : cn('px-3.5', images.length > 0 ? 'pt-0.5 pb-2' : 'py-2')} data-streaming={m.streaming || undefined}>

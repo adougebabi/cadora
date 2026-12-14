@@ -52,13 +52,17 @@ export function ChatCardBody({ children, className, lines = 3, detail, bubble = 
     // Markdown wraps a single paragraph in a flex column. Measure the
     // clamped paragraph itself, or the outer box for multi-block content.
     const body = el.querySelector(':scope > div > p:only-child') ?? el
-    const check = () => setLong(body.scrollHeight - el.clientHeight > 1)
+    const check = () => {
+      // Inline chips can extend the scroll area even on a single line.
+      const reachesClamp = !bubble || el.clientHeight >= 3 * parseFloat(getComputedStyle(el).lineHeight) - 1
+      setLong(reachesClamp && body.scrollHeight - el.clientHeight > 1)
+    }
     check()
     if (typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(check)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [open, children])
+  }, [open, children, bubble])
   return (
     <div className="flex min-w-0 flex-col items-start">
       <div
