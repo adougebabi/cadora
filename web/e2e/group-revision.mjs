@@ -61,10 +61,15 @@ try {
         await page.keyboard.press('Escape')
       }
       const summary = page.locator('summary').filter({hasText: '条状态更新'}).last()
+      await expect(summary).toHaveText(chat === 'group' ? '2 条状态更新' : '3 条状态更新')
+      const updates = summary.locator('..')
+      await expect(updates).toHaveJSProperty('open', false)
       await summary.scrollIntoViewIfNeeded()
       await shot(chat + '-folded')
       await summary.click()
-      await expect(page.getByRole('log')).toContainText(chat === 'group' ? '1.07 GB' : '72 MB')
+      await expect(updates).toHaveJSProperty('open', true)
+      await expect(updates).toContainText(chat === 'group' ? '1.07 GB' : '72 MB')
+      await expect(updates).not.toContainText('字节')
       if (chat === 'group') {
         const note = row('cad-kp')
         await note.getByRole('button', {name: '展开详情'}).click()
@@ -81,6 +86,7 @@ try {
         await note.getByRole('link', {name:'查看知识提案 KP-12'}).click()
         await expect(page.locator('#KP-12')).toBeInViewport()
       } else {
+        await expect(row('cad-p4').getByRole('link', { name: '查看知识提案 KP-12' })).toBeVisible()
         await expect(page.getByTestId('thinking-line').locator('.bot-avatar')).toHaveCount(0)
         await shot('pm-updates')
       }
