@@ -729,7 +729,7 @@ export interface ResultCardMessage extends MessageBase {
   outcome?: 'pass' | 'fail' | 'info'
   /** Criteria nothing proved (PM's "waiting for merge" card): shown as a warning, never as a plain pass. */
   unverified?: number
-  evidence?: { kind: 'screenshot' | 'link' | 'checks'; label: string; artifactId?: string; viewport?: string }[]
+  evidence?: { kind: 'screenshot' | 'screenshotIssue' | 'link' | 'checks'; label: string; artifactId?: string; viewport?: string }[]
   actions?: { id: string; label: string; primary?: boolean }[]
 }
 
@@ -824,6 +824,7 @@ export interface CheckResult {
 }
 
 export interface Verification {
+  screenshotIssue?: string
   runId?: string
   at?: number
   checks: CheckResult[]

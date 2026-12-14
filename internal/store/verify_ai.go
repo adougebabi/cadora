@@ -84,22 +84,24 @@ func renderVerifyBrief(taskID, title, brief, target, branch string, criteria []m
 最后写 %[2]s/%[3]s（UTF-8，严格 JSON）：
 {
   "criteria": [
-    {"id": "C1", "status": "pass | fail | unverified", "reason": "一两句话：看到了什么，依据是什么", "evidence": ["evidence/c1-home.png"]}
+    {"id": "C1", "status": "pass | fail | unverified", "reason": "一两句话：看到了什么，依据是什么", "evidence": ["evidence/request.txt"]}
   ]
 }
-每条要你判断的标准都要有一项。evidence 是 %[2]s/ 下的相对路径，截图、请求记录都行，每个文件尽量小，总共最多 20 个。
+每条要你判断的标准都要有一项。evidence 是 %[2]s/ 下的相对路径，用于请求记录等。
 `, target, OutPlaceholder, VerdictFile, flow.RecipePath)
 	return b.String()
 }
 
-// aiVerifySpec fills in a verify run's AI part when its bot can judge criteria and some criteria have no
-// check. Otherwise the run is checks only, and criteria without a check end up unverified.
+// Keep the visual context even when every criterion is covered. The space checks the diff before invoking the engine.
 func aiVerifySpec(sp *RunSpec, title, brief string, criteria []model.Criterion, custom func(string) (engine.CustomDef, bool)) {
 	todo := uncheckedCriteria(criteria, sp.Checks)
-	if len(todo) == 0 || !aiVerifier(sp.Engine.Key) {
+	if !aiVerifier(sp.Engine.Key) {
 		return
 	}
 	sp.Criteria = todo
+	for _, c := range criteria {
+		sp.VisualContext += c.ID + " " + c.Text + "\n"
+	}
 	sp.Engine.ReadOnly = true
 	sp.Engine.MaxMinutes = max(sp.Engine.MaxMinutes, VerifyAIMinutes)
 	sp.Brief = renderVerifyBrief(sp.TaskID, title, brief, sp.Repo.Target, sp.Repo.Branch, todo)
