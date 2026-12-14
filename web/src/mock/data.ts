@@ -385,6 +385,10 @@ export const spaces: Space[] = [
       { instanceId: 'api:2', name: 'API 引擎', state: 'limited', limitReason: apiStops[0].reason, until: apiResetAt, limitReset: true },
     ],
     projects: ['cc', 'ael', 'cadora'],
+    mergeSlotsByProject: {
+      cadora: { limit: 1, used: 1, queued: 2 },
+      cc: { limit: 1, used: 0, queued: 0 },
+    },
   },
   {
     id: 'mac', name: 'Mac', state: 'online', lastSeen: min(0), labels: ['macos', 'local-model', 'browser'], slots: 2, slotsUsed: 2,

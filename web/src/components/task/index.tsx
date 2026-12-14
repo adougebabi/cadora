@@ -1618,7 +1618,9 @@ export function TaskBoard({
           <button type="button" className="filter-chip" onClick={() => {setFilter(0); setQuery(''); onLabelChange?.(undefined)}}>清除筛选</button>
         </div>
       )}
-      {desktop && <div className="mx-3 mt-2 mb-1"><BotSlots updatedAt={slots.dataUpdatedAt} spaces={slots.data} bots={bots} pid={projectId} /></div>}
+      <div className="mx-3 mt-2 mb-1">
+        <BotSlots boardLayout={desktop ? 'desktop' : 'mobile'} updatedAt={slots.dataUpdatedAt} spaces={slots.data} bots={bots} pid={projectId} />
+      </div>
       {!desktop && <LaneSwitcher showCanceled={laneVisibility.canceled} onToggleCanceled={() => {
         toggleLane('canceled')
         handleSelectMobileTab(laneVisibility.canceled ? (activeKey === 'canceled' ? 'todo' : activeKey) : 'canceled')

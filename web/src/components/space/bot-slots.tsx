@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, GitMerge } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { projectSlots } from '@/lib/slots'
 import { formatBeijingTime } from '@/lib/wait-reason'
@@ -13,15 +13,15 @@ export function BotSlots(props: BotSlotsProps) {
   return <SlotPanel key={props.pid} {...props} />
 }
 
-function SlotPanel({ spaces, bots, pid, title, updatedAt }: BotSlotsProps) {
+function SlotPanel({ spaces, bots, pid, title, updatedAt, boardLayout }: BotSlotsProps) {
   const { rows, running, queued } = projectSlots(spaces, bots, pid)
   const storageKey = `cadora:bot-slots:${pid}`
-  const [expanded, setExpanded] = useExpansion(storageKey)
+  const [expanded, setExpanded] = useExpansion(storageKey, boardLayout === 'desktop')
   const limited = rows?.some(row => row.limited)
   const toggle = () => setExpanded(!expanded)
 
   return (
-    <section aria-label="Bot 槽位" className="@container rounded-2xl bg-card text-[13px] tabular-nums">
+    <section aria-label={boardLayout ? '看板槽位' : 'Bot 槽位'} className="@container rounded-2xl bg-card text-[13px] tabular-nums">
       <h3>
         <button
           type="button"
@@ -44,16 +44,34 @@ function SlotPanel({ spaces, bots, pid, title, updatedAt }: BotSlotsProps) {
         </button>
       </h3>
       {expanded && <SlotRows rows={rows} updatedAt={updatedAt} />}
+      {boardLayout && <MergeSlot spaces={spaces} pid={pid} />}
     </section>
   )
 }
 
-function useExpansion(storageKey: string) {
+function MergeSlot({ spaces, pid }: Pick<BotSlotsProps, 'spaces' | 'pid'>) {
+  const slot = spaces?.find(space => space.mergeSlotsByProject?.[pid])?.mergeSlotsByProject?.[pid]
+  const usage = slot?.used == null || slot.limit == null ? '未知' : `${slot.used}/${slot.limit}`
+
+  return (
+    <div className="mx-3 flex min-h-11 flex-wrap items-center gap-x-3 border-t py-2 @sm:mx-4 @sm:gap-x-5">
+      <h3 className="mr-auto inline-flex items-center gap-1.5 text-sm font-medium">
+        <GitMerge aria-hidden className="size-4 text-muted-foreground" />
+        合并槽位
+      </h3>
+      <span className="text-muted-foreground">占用 <strong className="font-medium text-foreground">{usage}</strong></span>
+      <span className="text-muted-foreground">排队合并 {slot?.queued ?? '未知'}</span>
+    </div>
+  )
+}
+
+function useExpansion(storageKey: string, defaultExpanded = false) {
   const [expanded, setExpanded] = useState(() => {
     try {
-      return localStorage.getItem(storageKey) === 'true'
+      const saved = localStorage.getItem(storageKey)
+      return saved === null ? defaultExpanded : saved === 'true'
     } catch {
-      return false
+      return defaultExpanded
     }
   })
 
@@ -160,5 +178,6 @@ type BotSlotsProps = {
   bots?: Bot[]
   pid: string
   title?: string
+  boardLayout?: 'desktop' | 'mobile'
   updatedAt: number
 }
