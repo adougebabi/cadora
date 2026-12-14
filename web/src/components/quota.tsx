@@ -9,11 +9,12 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Pill, QueryView, Section, Segmented, TimeAgo } from '@/components/common'
 import { useSpaces, useBotQuota, useProjectQuota } from '@/lib/queries'
 import { cn } from '@/lib/utils'
+import { formatBeijingDateTime, replaceUtcWithBeijing } from '@/lib/wait-reason'
 import type { AccountQuota, Bot, LimitEvent, QuotaWindowKey, QuotaWindowState, QuotaWindowView, TokenTotals } from '@/lib/types'
 
 const compact = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 })
 const full = new Intl.NumberFormat('zh-CN')
-const at = (ms: number) => new Date(ms).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+const at = (ms: number) => formatBeijingDateTime(ms)
 
 export function Tokens({ n }: { n: number }) {
   return <span title={`${full.format(n)} token`}>{compact.format(n)}</span>
@@ -166,7 +167,7 @@ function AccountBlock({ a, me, projectId }: { a: AccountQuota; me?: string; proj
             <span className="font-medium">{a.limitedUntil ? t('quota.pausedUntil', { at: at(a.limitedUntil) }) : t('quota.paused')}</span>
             <SourcePill source={a.limitSource} />
           </div>
-          <p className="text-pretty [overflow-wrap:anywhere]">{a.limitReason || t('quota.noReason')}</p>
+          <p className="text-pretty [overflow-wrap:anywhere]">{replaceUtcWithBeijing(a.limitReason || t('quota.noReason'))}</p>
           <div className="flex justify-end"><ResetButton spaceId={a.spaceId} name={a.engine} localPause={a.localPause} /></div>
         </div>
       )}

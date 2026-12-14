@@ -21,6 +21,7 @@ import { TaskPrototype } from '@/components/task/prototype'
 import { apiReady, engineDisplayName } from '@/lib/types'
 import { useEngines, useBots, useProject, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useTaskAction, useTasks, useVerification } from '@/lib/queries'
 import { parentSummary, queueLabel, queueReason, isBlockedSubtask, blockedReason, subtasksByParent } from '@/lib/queue'
+import { formatBeijingDateTime, formatBeijingFullDateTime, isRawDiagnosticReason, replaceUtcWithBeijing, shortWaitReason } from '@/lib/wait-reason'
 import { api } from '@/lib/backend'
 import type { AcceptanceResult, Bot as TaskBot, CheckResult, Run, RunUsage, StepSkip, Task } from '@/lib/types'
 import { formatElapsed, progressText, readAcceptance } from '@/lib/acceptance'
@@ -65,7 +66,7 @@ function ApiRecovery({ task }: { task: Task }) {
       {(!task.quotaTarget || limit?.state === 'ok') && <p className="flex items-start gap-2 rounded-lg bg-muted p-3">
         <CircleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
         {task.quotaTarget ? '本地拦截已解除。请确认服务商额度已恢复，再手动重试。'
-          : task.engineFailure === 'configuration' && ready ? '配置已补全，可手动重试。' : task.parkedReason}
+          : task.engineFailure === 'configuration' && ready ? '配置已补全，可手动重试。' : replaceUtcWithBeijing(task.parkedReason ?? '')}
       </p>}
       {engines.isSuccess && !ready && task.engineFailure !== 'configuration' && <p className="text-muted-foreground">{instance ? '此实例已停用，请启用或重新指派。' : '找不到此实例，请重新指派。'}</p>}
       <div className="flex flex-wrap gap-2">
@@ -127,26 +128,13 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
             <TaskHeading task={task} parent={parent} summary={summary} bot={bot} botName={bot ? botLabel(bot) : executorId} attempt={attempt} />
             {task.instanceId && !task.quotaTarget && <p className="text-sm font-medium [overflow-wrap:anywhere]">API 引擎 · {task.instanceName}</p>}
             {task.state === 'canceled' ? task.parkedReason?.trim() && (
-              <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">取消原因：{task.parkedReason}</p>
+              <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">取消原因：{replaceUtcWithBeijing(task.parkedReason)}</p>
             ) : task.engineFailure ? <ApiRecovery task={task} /> : hasValue(task.parkedReason) && (
-              <p className="flex items-start gap-1.5 rounded-lg bg-warning/10 p-3 text-[13px] text-warning">
-                <CircleAlert className="mt-0.5 size-4 shrink-0" />
-                <span className="min-w-0 [overflow-wrap:anywhere]">{task.parkedReason}</span>
-              </p>
+              <ParkedReasonBox task={task} />
             )}
             {!task.engineFailure && <QuotaActions task={queued} />}
             {hasValue(reason) && (
-              <div role="status" className="flex items-start gap-2 rounded-lg border bg-muted px-3 py-2.5 text-[13px] leading-relaxed">
-                <Clock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
-                <div className="min-w-0 flex-1 space-y-0.5">
-                  <div className="font-medium text-foreground">
-                    {queueLabel(queued) || (reason === '马上开始' ? t('task.waitingQueue') : t('task.waitingReason'))}
-                  </div>
-                  <p className="text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
-                    <WaitingText text={reason} pid={pid} />
-                  </p>
-                </div>
-              </div>
+              <WaitingReasonBox task={queued} reason={reason} pid={pid} />
             )}
             {task.kind === 'design' && task.prototypeId && (
               <div className="min-w-0">
@@ -407,7 +395,7 @@ function DesignSection({ task, pid }: { task: DetailTask; pid: string }) {
                 {t('task.design.skippedBy', { who: skip.by === 'person' ? t('task.design.you') : skip.by })}
                 <span className="text-muted-foreground"> · </span>
                 <time dateTime={new Date(skip.at).toISOString()} className="text-[13px] text-muted-foreground tabular-nums">
-                  {new Date(skip.at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                  {formatBeijingDateTime(skip.at)}
                 </time>
               </dd>
             </>
@@ -470,13 +458,78 @@ function WaitingText({ text, pid }: { text: string; pid: string }) {
   )
 }
 
+function ParkedReasonBox({ task }: { task: Task }) {
+  const raw = task.parkedReason?.trim() ?? ''
+  const full = replaceUtcWithBeijing(raw)
+  const brief = shortWaitReason(raw, {
+    queueWait: task.queueWait,
+    quotaTarget: task.quotaTarget,
+    instanceName: task.instanceName,
+  })
+  const expandable = Boolean(brief && brief !== full)
+  return (
+    <div className="flex items-start gap-1.5 rounded-lg bg-warning/10 p-3 text-[13px] text-warning">
+      <CircleAlert className="mt-0.5 size-4 shrink-0" />
+      <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+        <p className={expandable ? 'font-medium' : undefined}>{expandable ? brief : full}</p>
+        {expandable && (
+          <details data-reason-detail className="group mt-1.5">
+            <summary className="inline-flex min-h-9 cursor-pointer list-none items-center gap-1 rounded-md text-xs font-medium text-warning/90 select-none hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-fine:min-h-7">
+              展开完整原因与探测日志
+              <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" aria-hidden />
+            </summary>
+            <p className="mt-1.5 whitespace-pre-wrap text-xs leading-relaxed text-foreground/85 tabular-nums select-text [overflow-wrap:anywhere]">
+              {full}
+            </p>
+          </details>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function WaitingReasonBox({ task, reason, pid }: { task: Task; reason: string; pid: string }) {
+  const { t } = useTranslation()
+  const full = replaceUtcWithBeijing(reason.trim())
+  const brief = shortWaitReason(reason, {
+    queueWait: task.queueWait,
+    quotaTarget: task.quotaTarget,
+    instanceName: task.instanceName,
+  })
+  const expandable = Boolean(brief && brief !== full && isRawDiagnosticReason(reason))
+  return (
+    <div role="status" className="flex items-start gap-2 rounded-lg border bg-muted px-3 py-2.5 text-[13px] leading-relaxed">
+      <Clock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <div className="font-medium text-foreground">
+          {queueLabel(task) || (reason === '马上开始' ? t('task.waitingQueue') : t('task.waitingReason'))}
+        </div>
+        <p className="text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
+          <WaitingText text={expandable ? brief : full} pid={pid} />
+        </p>
+        {expandable && (
+          <details data-reason-detail className="group pt-1">
+            <summary className="inline-flex min-h-9 cursor-pointer list-none items-center gap-1 rounded-md text-xs font-medium text-foreground/80 select-none hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-fine:min-h-7">
+              展开完整原因与探测日志
+              <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" aria-hidden />
+            </summary>
+            <p className="mt-1.5 whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground tabular-nums select-text [overflow-wrap:anywhere]">
+              <WaitingText text={full} pid={pid} />
+            </p>
+          </details>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function SkipRecord({ record }: { record: StepSkip }) {
   const date = new Date(record.at)
   return (
     <p className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2 text-[13px] [overflow-wrap:anywhere]">
       <span>已跳过{record.step}，{record.next}</span>
       <span className="text-muted-foreground">{record.by} · {record.source}</span>
-      <time className="tabular-nums text-muted-foreground" dateTime={date.toISOString()}>{date.toLocaleString('zh-CN')}</time>
+      <time className="tabular-nums text-muted-foreground" dateTime={date.toISOString()}>{formatBeijingFullDateTime(record.at)}</time>
     </p>
   )
 }

@@ -77,7 +77,7 @@ func (s *Store) probeHint(probeAt int64, note string) string {
 	}
 	text := "；每 " + fmt.Sprint(int(ProbeInterval.Minutes())) + " 分钟自动探测一次"
 	if probeAt > s.now() {
-		text += "，下次 " + time.UnixMilli(probeAt).In(s.Now().Location()).Format("15:04")
+		text += "，下次 " + atBeijing(probeAt, "15:04")
 	}
 	if note != "" {
 		text += "，" + note
@@ -183,7 +183,7 @@ func (s *Store) ReportProbe(spaceID string, r ProbeResult) error {
 			_, err := tx.Exec("UPDATE engine_accounts SET probe_at=? WHERE space_id=? AND engine=?", now, spaceID, r.Engine)
 			return err
 		}
-		at := time.UnixMilli(now).In(s.Now().Location()).Format("15:04")
+		at := atBeijing(now, "15:04")
 		if r.OK && !r.QuotaHit {
 			if _, err := tx.Exec("UPDATE engine_accounts SET "+clearLimit+",fails=0 WHERE space_id=? AND engine=?", spaceID, r.Engine); err != nil {
 				return err
@@ -249,7 +249,7 @@ func (s *Store) sayRecovered(tx *sql.Tx, now int64, spaceID, engineName, botID s
 		}
 		text := fmt.Sprintf("我的 %s 恢复可用了，%s 接着做", engineName, strings.Join(tasks, "、"))
 		detail := fmt.Sprintf("判定依据：%s 上的 %s 账号按每 %d 分钟一次的自动探测，在 %s 用一句话试跑成功，已解除暂停",
-			firstNonEmpty(space, spaceID), engineName, int(ProbeInterval.Minutes()), time.UnixMilli(now).In(s.Now().Location()).Format("01-02 15:04"))
+			firstNonEmpty(space, spaceID), engineName, int(ProbeInterval.Minutes()), atBeijing(now, "01-02 15:04"))
 		if err := say(tx, now, project, botAuthor(speaker), chatLine{Text: text, Detail: detail, TaskID: tasks[0]}); err != nil {
 			return err
 		}
