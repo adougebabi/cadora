@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"cadora/internal/engine"
+	"cadora/internal/model"
 	"cadora/internal/store"
 )
 
@@ -174,10 +175,7 @@ func TestSecondBotWidensPause(t *testing.T) {
 	}
 }
 
-func engineState(t *testing.T, s *store.Store, spaceID, name string) (out struct {
-	State, LimitBot, ProbeNote, LimitReason string
-	ProbeAt, Until                          int64
-}) {
+func engineState(t *testing.T, s *store.Store, spaceID, name string) model.EngineState {
 	t.Helper()
 	spaces, err := s.Spaces()
 	if err != nil {
@@ -189,13 +187,12 @@ func engineState(t *testing.T, s *store.Store, spaceID, name string) (out struct
 		}
 		for _, e := range sp.Engines {
 			if e.Name == name {
-				out.State, out.LimitBot, out.ProbeNote, out.LimitReason, out.ProbeAt, out.Until = e.State, e.LimitBot, e.ProbeNote, e.LimitReason, e.ProbeAt, e.Until
-				return out
+				return e
 			}
 		}
 	}
 	t.Fatalf("no %s on %s", name, spaceID)
-	return out
+	return model.EngineState{}
 }
 
 func messageCount(t *testing.T, s *store.Store) int {
@@ -214,4 +211,48 @@ func limitRows(t *testing.T, s *store.Store) int {
 		t.Fatal(err)
 	}
 	return len(q.Limits)
+}
+
+func TestManualRetryWithoutParkedRun(t *testing.T) {
+	s, c, sp, _ := spaceSetup(t)
+	s.AssignSpace("demo", sp)
+	det := store.Detected{Engines: []string{"claude", "script"}, Features: []string{store.FeatureProbe}}
+	if _, err := s.Hello(sp, "test", det, nil); err != nil {
+		t.Fatal(err)
+	}
+	task, err := s.CreateTask("demo", store.NewTask{Title: "idle account", Bot: "demo-dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.NextRun(sp)
+	if err != nil || run == nil {
+		t.Fatal(run, err)
+	}
+	if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "quota", Summary: "usage limit reached"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.TaskAction(task.ID, "cancel"); err != nil {
+		t.Fatal(err)
+	}
+	const name = "Claude Code"
+	for i, user := range []string{"alice", "bob"} {
+		if err := s.ResetQuota(sp, name, user, 0); err != nil {
+			t.Fatal(err)
+		}
+		reply, err := s.Hello(sp, "test", det, nil)
+		if err != nil || len(reply.Probes) != 1 || reply.Probes[0].Engine != name {
+			t.Fatal(reply.Probes, err)
+		}
+		if again, err := s.Hello(sp, "test", det, nil); err != nil || len(again.Probes) != 0 {
+			t.Fatal(again.Probes, err)
+		}
+		if err := s.ReportProbe(sp, store.ProbeResult{Engine: name, BotID: reply.Probes[0].BotID, QuotaHit: i == 0, OK: i == 1}); err != nil {
+			t.Fatal(err)
+		}
+		e := engineState(t, s, sp, name)
+		if e.State != []string{"limited", "ok"}[i] || len(e.Resets) != i+1 || e.Resets[0].User != user || e.Resets[0].At != c.t.UnixMilli() {
+			t.Fatal(e)
+		}
+		c.add(time.Second)
+	}
 }

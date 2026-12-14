@@ -94,9 +94,9 @@ func (r limitRecord) save(tx *sql.Tx) error {
 	// probe is due after ProbeInterval; a repeat on the same pause replaces its fields, not adds history.
 	scope := limitScope(tx, r.SpaceID, r.Engine, r.BotID)
 	reason := r.reason() + "；" + scopeText(tx, scope)
-	if _, err := tx.Exec(`UPDATE engine_accounts SET reset_id=CASE WHEN ? THEN 0 ELSE reset_id END,state='limited', limited_until=?, limit_reason=?, limit_reset=?, limit_source=?,
+	if _, err := tx.Exec(`UPDATE engine_accounts SET reset_id=0,state='limited', limited_until=?, limit_reason=?, limit_reset=?, limit_source=?,
 		limit_bot=?, probe_at=?, probe_note='', probes=0 WHERE space_id=? AND engine=?`,
-		r.Failures == 0, r.RetryAt, reason, r.ResetAt > r.CheckedAt, r.Source, scope, r.CheckedAt+ProbeInterval.Milliseconds(), r.SpaceID, r.Engine); err != nil {
+		r.RetryAt, reason, r.ResetAt > r.CheckedAt, r.Source, scope, r.CheckedAt+ProbeInterval.Milliseconds(), r.SpaceID, r.Engine); err != nil {
 		return err
 	}
 	bestEffort(tx, "额度记录 "+r.RunID, func() error { return r.noteLimit(tx) })
@@ -159,7 +159,7 @@ func (s *Store) refreshSuspension(t *model.Task) {
 }
 
 // resumedRun is a quota-waiting step queued again by resumeQuota.
-type resumedRun struct{ task, bot string }
+type resumedRun struct{ task, bot, run string }
 
 // An explicit reset (or a probe that found the engine usable) resumes just the affected account, with
 // summary written on the retired run. Sweep checks all accounts. A run waits only for a pause that applies
@@ -210,24 +210,17 @@ func resumeQuota(tx *sql.Tx, now int64, spaceID, name, summary string) ([]resume
 		if _, err := tx.Exec("UPDATE bots SET status='idle', activity='' WHERE id=? AND status='stuck'", x.bot); err != nil {
 			return nil, err
 		}
-		resumed = append(resumed, resumedRun{task: x.task, bot: x.bot})
+		resumed = append(resumed, resumedRun{task: x.task, bot: x.bot, run: id})
 	}
 	return resumed, nil
 }
 
-// ResetQuota lifts a quota limit or a local pause. Cancellation never changes scheduling.
+// ResetQuota lifts a quota limit or a local pause. The audit entry is immutable.
 func (s *Store) ResetQuota(spaceID, name, user string, cancelID int64) error {
 	return s.write([]string{TopicSpaces, TopicTasks, TopicBots, TopicInbox, TopicMessages}, func(tx *sql.Tx) error {
 		now := s.now()
 		if cancelID != 0 {
-			res, err := tx.Exec("UPDATE quota_resets SET canceled_by=?, canceled_at=? WHERE id=? AND space_id=? AND engine=? AND canceled_by=''", user, now, cancelID, spaceID, name)
-			if err != nil {
-				return err
-			}
-			if n, _ := res.RowsAffected(); n == 0 {
-				return fail(409, "STATE", "解除记录不存在或已取消")
-			}
-			return nil
+			return fail(409, "STATE", "一次性解除不能撤销")
 		}
 		// T-306: a local pause (repeated quick failures) can be lifted here too. Lifting only skips the
 		// block: a real failure afterwards is still recorded as one.
@@ -242,11 +235,31 @@ func (s *Store) ResetQuota(spaceID, name, user string, cancelID int64) error {
 		if err := tx.QueryRow("INSERT INTO quota_resets(space_id,engine,actor,at,local_pause) VALUES(?,?,?,?,?) RETURNING id", spaceID, name, user, now, localPause).Scan(&id); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`UPDATE engine_accounts SET `+clearLimit+`,reset_id=?,fails=0
-    WHERE space_id=? AND engine=? AND state='limited'`, id, spaceID, name); err != nil {
+		// Without a parked run, ask the node to test the same bot on its next
+		// heartbeat. Keep the evidence and scope until ReportProbe answers.
+		if !localPause && name != engine.APIEngineLabel && spaceHasFeature(tx, spaceID, FeatureProbe) {
+			res, err := tx.Exec(`UPDATE engine_accounts SET probe_at=?,probe_note='正在重试',reset_id=0
+				WHERE space_id=? AND engine=? AND NOT EXISTS (
+					SELECT 1 FROM runs r JOIN tasks t ON t.id=r.task_id
+					WHERE r.space_id=? AND r.engine=? AND t.state='parked' AND `+quotaWaitingRun+`
+					AND NOT EXISTS (SELECT 1 FROM runs n WHERE n.task_id=r.task_id AND n.rowid>r.rowid))`, now, spaceID, name, spaceID, name)
+			if err != nil {
+				return err
+			}
+			if n, err := res.RowsAffected(); err != nil || n > 0 {
+				return err
+			}
+		}
+		if _, err := tx.Exec(`UPDATE engine_accounts SET `+clearLimit+`,reset_id=0,fails=0
+			WHERE space_id=? AND engine=?`, spaceID, name); err != nil {
 			return err
 		}
-		_, err = resumeQuota(tx, now, spaceID, name, "已手动取消额度限制")
+		resumed, err := resumeQuota(tx, now, spaceID, name, "已手动解除限制，重新排队")
+		if err != nil || len(resumed) == 0 {
+			return err
+		}
+		// Only the retry owns the audit ID. Other runs use normal quota handling.
+		_, err = tx.Exec("UPDATE runs SET quota_reset_id=? WHERE id=?", id, resumed[0].run)
 		return err
 	})
 }

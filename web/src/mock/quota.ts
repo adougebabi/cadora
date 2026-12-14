@@ -44,10 +44,6 @@ function total(bots: BotShare[]): TokenTotals {
 
 const restored = new Set<string>()
 
-export function restoreLimit(spaceId: string, engine: string) {
-  restored.delete(spaceId + ':' + engine)
-}
-
 export function markReset(spaceId: string, engine: string) {
   restored.add(spaceId + ':' + engine)
 }

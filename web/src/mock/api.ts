@@ -644,41 +644,19 @@ export const api = {
     await wait(150)
     customEngines = customEngines.filter((c) => c.key !== key)
   },
-  async resetQuota(id: string, engine: string, cancelId?: number) {
+  async resetQuota(id: string, engine: string) {
     await wait(250)
     const e = db.spaces.find(s => s.id === id)!.engines.find(e => e.name === engine)!
-    if (engine === 'API 引擎') {
-      const recent = e.resets?.[0]
-      if (cancelId && recent?.id === cancelId) {
-        Object.assign(recent, { canceledBy: 'demo', canceledAt: Date.now() })
-        e.resetActive = false
-        e.state = e.until && e.until <= Date.now() ? 'ok' : 'limited'
-        mockQuota.restoreLimit(id, engine)
-      } else if (!cancelId && e.state === 'limited') {
-        const at = Date.now()
-        const expiresAt = Math.min(at + 15 * 60_000, e.until ?? Infinity)
-        e.resets = [{ id: at, user: 'demo', at, expiresAt }, ...(e.resets ?? [])]
-        e.resetActive = true
-        e.state = 'ok'
-        mockQuota.markReset(id, engine)
-        setTimeout(() => {
-          if (e.resets?.[0].id !== at || !e.resetActive) return
-          e.resetActive = false
-          e.state = e.until && e.until <= Date.now() ? 'ok' : 'limited'
-          mockQuota.restoreLimit(id, engine)
-          notify()
-        }, expiresAt - at)
-      }
-      return
-    }
-    if (cancelId) {
-      Object.assign(e.resets![0], { canceledBy: 'demo', canceledAt: Date.now() })
-      return
-    }
     if (e.state !== 'limited') return
-    mockQuota.markReset(id, engine)
     const at = Date.now()
-    Object.assign(e, { state: 'ok', resetActive: false, until: 0, limitReason: '', utilization: 0, localPause: false, resets: [{ id: at, user: 'demo', at, localPause: e.localPause }, ...(e.resets ?? [])] })
+    e.resets = [{ id: at, user: 'demo', at, localPause: e.localPause }, ...(e.resets ?? [])]
+    if (new URLSearchParams(location.search).get('quota') === 'retry' && e.resets.length === 1) {
+      e.probeAt = at + 60_000
+      e.probeNote = '重试仍受限'
+      return
+    }
+    mockQuota.markReset(id, engine)
+    Object.assign(e, { state: 'ok', probeAt: 0, probeNote: '', until: 0, limitReason: '', utilization: 0, localPause: false })
     resumeTasks(id, engine)
   },
   async cleanupSpace(id: string) {

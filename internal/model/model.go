@@ -285,7 +285,6 @@ type QuotaReset struct {
 type EngineState struct {
 	LimitSource string `json:"limitSource,omitempty"`
 	LocalPause  bool   `json:"localPause,omitempty"`
-	ResetActive bool   `json:"resetActive,omitempty"`
 	// AffectedCount is how many open tasks cannot be dispatched because of this engine's limit or pause.
 	AffectedCount int          `json:"affectedCount,omitempty"`
 	Resets        []QuotaReset `json:"resets,omitempty"`
