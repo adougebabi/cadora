@@ -474,6 +474,7 @@ func (s *Store) Spaces() ([]model.Space, error) {
 			return nil, err
 		}
 	}
+	s.spaceBots(out)
 	return out, nil
 }
 

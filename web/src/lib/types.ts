@@ -275,6 +275,8 @@ export interface Space {
   projects: string[]
   /** One entry per occupied slot. */
   running?: SlotRun[]
+  /** Per-bot slot data for the teams of the projects on this space; a bot left out shows as unknown. */
+  bots?: SpaceBot[]
   queuedByBot?: Record<string, number>
   /** Version of the space's program. */
   version?: string
@@ -286,6 +288,19 @@ export interface Space {
   updating?: string
   /** Why its last update failed. */
   updateError?: string
+}
+
+/** One bot's slot data on a space. */
+export interface SpaceBot {
+  id: string
+  projectId: string
+  slotLimit: number
+  queued: number
+  /** Its engine account on this space is limited for it. */
+  limited: boolean
+  /** The limited account's name in the space's engines. */
+  engine?: string
+  until?: number
 }
 
 /** A run occupying one of a space's slots. */
