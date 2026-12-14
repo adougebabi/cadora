@@ -211,3 +211,34 @@ func TestPMDecisionCard(t *testing.T) {
 		}
 	}
 }
+
+// PM fixes a wrong dependency itself with set_deps instead of sending him to run a command.
+func TestSetDepsTool(t *testing.T) {
+	st, _ := opsSetup(t)
+	tl := toolset(st, "demo", "")
+	tl.confirmed = true
+	made := call(t, tl, "create_tasks", map[string]any{"title": "两步", "tasks": []map[string]any{
+		{"title": "存储层", "criteria": []string{"当保存时，应写入"}},
+		{"title": "接口层", "criteria": []string{"当调用时，应返回"}, "deps": []string{"#1"}},
+	}})
+	raw, _ := json.Marshal(made)
+	tasks, _ := st.Tasks("demo")
+	var first, second string
+	for _, x := range tasks {
+		switch x.Title {
+		case "存储层":
+			first = x.ID
+		case "接口层":
+			second = x.ID
+			if len(x.Deps) != 1 || x.Deps[0] == "#1" {
+				t.Fatalf("batch position not resolved: %v (%s)", x.Deps, raw)
+			}
+		}
+	}
+	if got := call(t, tl, "set_deps", map[string]any{"id": second, "deps": []string{}}); got["error"] != nil {
+		t.Fatalf("clear: %v", got)
+	}
+	if bad := call(t, tl, "set_deps", map[string]any{"id": first, "deps": []string{"T-new-1"}}); bad["error"] == nil {
+		t.Fatal("a dependency on nothing accepted")
+	}
+}

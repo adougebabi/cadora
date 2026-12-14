@@ -47,11 +47,16 @@ func (s *Store) CreateTasks(projectID, title string, inputs []NewTask) ([]model.
 		}
 		var cards dispatchBatch
 		designs := map[string]string{}
+		siblings := make([]depSibling, 0, len(batch))
 		for _, task := range batch {
 			task.Parent = parent
 			if err := s.insertTask(tx, projectID, task, designs, &cards); err != nil {
 				return err
 			}
+			siblings = append(siblings, depSibling{id: task.id, title: task.Title})
+		}
+		if err := resolveBatchDeps(tx, projectID, siblings); err != nil {
+			return err
 		}
 		if parent != "" {
 			if _, err := adoptAsContainer(tx, s.now(), parent); err != nil {

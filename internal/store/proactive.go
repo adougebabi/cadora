@@ -176,6 +176,10 @@ func (s *Store) ReportQueueProgress() error {
 }
 
 func (s *Store) reportProjectQueueProgress(projectID string) error {
+	// A dependency that names no task can never be met: fix it before judging the queue.
+	if _, err := s.RepairDanglingDeps(projectID); err != nil {
+		return err
+	}
 	st, err := s.Status(projectID)
 	if err != nil {
 		return err
@@ -377,6 +381,10 @@ func (stuck *queueStuck) explainStop(tx *sql.Tx, projectID string, st *ProjectSt
 		stuck.detail = stuck.text + "\n" + stuck.detail
 	}
 	stuck.text = fmt.Sprintf("我这边派工停了，原因是%s，需要你运行 `%s` %s", strings.TrimSuffix(stuck.summary, "。"), command, next)
+	if strings.HasPrefix(stuck.key, "dep:") {
+		// An upstream task stopped: what to do with it is a product call (the card asks), not a command.
+		stuck.text = "我这边派工停了：" + strings.TrimSuffix(stuck.summary, "。") + "。"
+	}
 	if strings.HasPrefix(stuck.key, "space:") || stuck.key == "unassigned" {
 		stuck.text = fmt.Sprintf("派工停了，我查了空间状态，原因是%s，建议先接通空间，需要你运行 `%s` %s", stuck.summary, command, next)
 	}
