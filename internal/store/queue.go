@@ -248,6 +248,8 @@ func (s *Store) MoveTask(taskID string, to int) ([]QueueEntry, error) {
 
 // TaskPatch replaces the given fields. Priority and parent edits re-sort automatic positions.
 type TaskPatch struct {
+	Areas    *[]string `json:"areas"`
+	Platform *string   `json:"platform"`
 	ParentID *string   `json:"parentId"` // Empty detaches the task.
 	Priority *string   `json:"priority"`
 	Size     *string   `json:"size"`
@@ -283,7 +285,7 @@ func (s *Store) UpdateTask(taskID string, p TaskPatch) (*model.Task, error) {
 				return nil, err
 			}
 		}
-		if p.Priority == nil && p.Size == nil && p.Labels == nil && p.ParentID == nil {
+		if p.Priority == nil && p.Size == nil && p.Labels == nil && p.Areas == nil && p.Platform == nil && p.ParentID == nil {
 			return s.Task(taskID)
 		}
 	}
@@ -337,12 +339,8 @@ func (s *Store) UpdateTask(taskID string, p TaskPatch) (*model.Task, error) {
 				return err
 			}
 		}
-		if p.Labels != nil {
-			v, err := normLabels(*p.Labels)
-			if err != nil {
-				return err
-			}
-			if err := setLabels(tx, taskID, v); err != nil {
+		if p.Labels != nil || p.Areas != nil || p.Platform != nil {
+			if err := updateScope(tx, t, p); err != nil {
 				return err
 			}
 		}
