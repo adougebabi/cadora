@@ -29,9 +29,11 @@ export const BOARD_LANES: readonly BoardLane[] = [
  * (the prototype is being made or waits for his confirmation) is not ready for development: it shows as
  * awaiting_design, never as 待开发. The server's state is unchanged; skipDesign says which design it waits for.
  */
-export type DisplayState = TaskState | 'awaiting_design'
+export type DisplayState = TaskState | 'awaiting_design' | 'planning' | 'awaiting_plan'
 
 export function displayState(task: Pick<Task, 'id' | 'kind' | 'state' | 'skipDesign'>): DisplayState {
+  if (task.kind === 'plan' && task.state === 'designing') return 'planning'
+  if (task.kind === 'plan' && task.state === 'awaiting_approval') return 'awaiting_plan'
   const gate = task.skipDesign
   return task.kind === 'dev' && task.state === 'ready' && gate?.allowed && gate.devTask === task.id && !!gate.designTask ? 'awaiting_design' : task.state
 }

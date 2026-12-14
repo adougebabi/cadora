@@ -96,7 +96,7 @@ export function AddBotSheet({ projectId, open, onOpenChange }: { projectId: stri
               label={t('addBot.role')}
               value={role}
               onChange={setRole}
-              options={(['dev', 'design', 'verify', 'pm'] as const).map((r) => ({ value: r, label: t(`role.${r}`) }))}
+              options={(['dev', 'design', 'plan', 'verify', 'pm'] as const).map((r) => ({ value: r, label: t(`role.${r}`) }))}
             />
           </div>
           <div className="space-y-1">

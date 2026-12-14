@@ -4,13 +4,15 @@ import { initReactI18next } from 'react-i18next'
 const zh = {
   app: { name: 'Cadora' },
   nav: { chats: '消息', inbox: '收件箱', spaces: '空间', settings: '设置', back: '返回' },
-  role: { pm: 'PM', design: '设计', dev: '开发', verify: '验收', inbox: '收件箱' },
+  role: { pm: 'PM', design: '设计', dev: '开发', verify: '验收', plan: '方案', inbox: '收件箱' },
   taskState: {
     triage: '待分诊',
     designing: '设计中',
     awaiting_approval: '原型待确认',
     ready: '待开发',
     awaiting_design: '等原型确认',
+    planning: '方案编写中',
+    awaiting_plan: '方案待确认',
     contracting: '开工合约',
     developing: '开发中',
     verifying: '验收中',
@@ -42,7 +44,7 @@ const zh = {
     required: '请输入标签名称',
     saveFailed: '标签未能保存（{{reason}}），请重试',
   },
-  taskKind: { parent: '父任务', investigate: '调查', unknown: '任务', design: '设计', dev: '开发', spike: '调研', knowledge: '知识写回' },
+  taskKind: { parent: '父任务', investigate: '调查', unknown: '任务', design: '设计', dev: '开发', spike: '调研', knowledge: '知识写回', plan: '技术方案' },
   board: {
     title: '任务看板',
     total: '{{count}} 项任务',
@@ -464,7 +466,7 @@ const zh = {
     waitingReason: '排队原因',
     waitingQueue: '排队中',
   },
-  runKind: { dev: '开发', verify: '验收', integrate: '合并', resolve: '解决冲突', sync: '同步最新代码', knowledge: '写入知识', design: '设计', spike: '调研' },
+  runKind: { dev: '开发', verify: '验收', integrate: '合并', resolve: '解决冲突', sync: '同步最新代码', knowledge: '写入知识', design: '设计', spike: '调研', plan: '技术方案' },
   run: { queued: '排队中', running: '运行中', succeeded: '成功', failed: '失败', lost: '失联', suspended: '挂起', transient: '临时错误', canceled: '已取消', log: '日志', noLog: '还没有日志', cancel: '取消运行', canceled_toast: '已请求取消' },
   spaces: {
     title: '空间',

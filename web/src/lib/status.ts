@@ -50,6 +50,8 @@ export const toneDot: Record<Tone, string> = {
 
 export const taskStateMeta: Record<DisplayState, { tone: Tone; icon: LucideIcon }> = {
   awaiting_design: { tone: 'info', icon: PenTool },
+  planning: { tone: 'info', icon: FileSignature },
+  awaiting_plan: { tone: 'warning', icon: Eye },
   triage: { tone: 'neutral', icon: CircleDashed },
   designing: { tone: 'info', icon: PenTool },
   awaiting_approval: { tone: 'warning', icon: Eye },
@@ -69,7 +71,9 @@ export const taskStateMeta: Record<DisplayState, { tone: Tone; icon: LucideIcon 
 /** Group filters and dispatches use the same short labels. */
 export function groupTaskLabel(state: DisplayState, label: string) {
   if (state === 'parked' || state === 'paused') return '阻塞'
-  if (state !== 'awaiting_design' && isRunningTask({ state })) return '运行中'
+  // Display-only states stand for a real one: writing a plan is designing, the rest wait for him.
+  const real = state === 'planning' ? 'designing' : state === 'awaiting_design' || state === 'awaiting_plan' ? undefined : state
+  if (real && isRunningTask({ state: real })) return '运行中'
   if (state === 'done') return '已合并'
   return label
 }
@@ -103,5 +107,6 @@ export const roleColor: Record<Role | 'inbox', string> = {
   design: 'bg-role-design',
   dev: 'bg-role-dev',
   verify: 'bg-role-verify',
+  plan: 'bg-role-pm', // placeholder until the plan role has its own color
   inbox: 'bg-role-inbox',
 }
