@@ -1,5 +1,6 @@
 // Client for the control plane API (/api/v1). Same surface as the mock in src/mock/api.ts.
 import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, Bot, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineApi, EngineApiInput, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderInput, ProviderSettings, ProviderTest, QueueEntry, Role, Run, Space, Spend, StepSkip, Task, TextMessage, Verification, KnowledgeView, Memory, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey } from './types'
+import { apiInstanceKeyOf } from './types'
 import { clearSidebarCache } from './sidebar-cache'
 import { backoffDelay, dedupe, markInFlightStale } from './request'
 import { subscribeShared } from './events'
@@ -41,6 +42,21 @@ function call<T>(method: string, path: string, body?: unknown, signal?: AbortSig
 
 const enc = encodeURIComponent
 
+// API engine instances (T-266/T-269): the server names a task's instance by number (apiInstanceId / apiInstance)
+// and an instance's limits by its engine account ("API 引擎#3"); the pages key both by "api:<id>".
+type WireTask = Task & { apiInstanceId?: number; apiInstance?: string }
+function fromWireTask<T extends WireTask | null>(t: T): T {
+  if (!t) return t
+  const { apiInstanceId, apiInstance, ...rest } = t
+  const quotaTarget = rest.quotaTarget && { ...rest.quotaTarget, instanceId: rest.quotaTarget.instanceId ?? apiInstanceKeyOf(rest.quotaTarget.name) }
+  return { ...rest, quotaTarget, instanceId: apiInstanceId ? 'api:' + apiInstanceId : undefined, instanceName: apiInstanceId ? apiInstance || undefined : undefined } as T
+}
+const fromWireSpace = (space: Space): Space => ({
+  ...space, engines: space.engines.map(e => ({ ...e, instanceId: e.instanceId ?? apiInstanceKeyOf(e.name) })),
+})
+/** "api:3" → 3; undefined for anything else. */
+const instanceNumber = (key?: string) => key?.startsWith('api:') ? Number(key.slice(4)) || undefined : undefined
+
 export const httpApi = {
   async me(): Promise<Me> {
     const me = await call<Me>('GET', '/me')
@@ -63,18 +79,18 @@ export const httpApi = {
     call<import('./types').Overview>('GET', `/projects/${enc(id)}/overview`, undefined, signal),
   bots: (projectId: string) => call<Bot[]>('GET', `/projects/${enc(projectId)}/bots`),
   allBots: () => call<Bot[]>('GET', '/bots'),
-  tasks: (projectId: string) => call<Task[]>('GET', `/projects/${enc(projectId)}/tasks`),
+  tasks: (projectId: string) => call<WireTask[]>('GET', `/projects/${enc(projectId)}/tasks`).then(list => list.map(fromWireTask)),
   queue: (projectId: string) => call<QueueEntry[]>('GET', `/projects/${enc(projectId)}/queue`),
   moveTask: (taskId: string, input: { position?: number; top?: boolean }) =>
     call<QueueEntry[]>('POST', `/tasks/${enc(taskId)}/move`, input),
   taskLabelChoices: (projectId: string) => call<{ presets: string[]; custom: string[] }>('GET', `/projects/${enc(projectId)}/labels`),
   saveTaskLabels: (id: string, labels: string[]) => call<Task>('PATCH', `/tasks/${enc(id)}`, { labels }),
-  task: (id: string) => call<Task | null>('GET', `/tasks/${enc(id)}`),
+  task: (id: string) => call<WireTask | null>('GET', `/tasks/${enc(id)}`).then(fromWireTask),
   runs: (taskId: string) => call<Run[]>('GET', `/tasks/${enc(taskId)}/runs`),
   taskUsage: (taskId: string) => call<import('./types').TaskUsage>('GET', `/tasks/${enc(taskId)}/usage`),
   verification: (taskId: string) => call<Verification>('GET', `/tasks/${enc(taskId)}/verification`),
   artifactUrl: (id: string) => `/api/v1/artifacts/${enc(id)}`,
-  spaces: () => call<Space[]>('GET', '/spaces'),
+  spaces: () => call<Space[]>('GET', '/spaces').then(list => list.map(fromWireSpace)),
   inbox: () => call<InboxItem[]>('GET', '/inbox'),
   messages: (conversationId: string) => call<Message[]>('GET', `/conversations/${enc(conversationId)}/messages`),
   conversations: () => call<Conversation[]>('GET', '/conversations'),
@@ -130,7 +146,8 @@ export const httpApi = {
   testApiEngine: (id: number) => call<ApiInstanceTest>('POST', `/api-engines/${id}/test`),
 
   deleteSpace: (id: string) => call('DELETE', `/spaces/${enc(id)}`),
-  resetQuota: (id: string, engine: string) => call<void>('POST', `/spaces/${enc(id)}/quota-reset`, { engine }),
+  // An instance is lifted on its engine account ("api:3" → "API 引擎#3").
+  resetQuota: (id: string, engine: string) => call<void>('POST', `/spaces/${enc(id)}/quota-reset`, { engine: instanceNumber(engine) ? 'API 引擎#' + instanceNumber(engine) : engine }),
   cleanupSpace: (id: string) => call<{ freedBytes: number | null }>('POST', `/spaces/${enc(id)}/cleanup`),
   setSlots: (id: string, slots: number) => call<Space>('PATCH', `/spaces/${enc(id)}`, { slots }),
   saveProvider: (v: ProviderInput) => call<ProviderSettings>('PUT', '/provider', v),
@@ -155,8 +172,10 @@ export const httpApi = {
   feedback: (taskId: string, text: string, images?: string[]) => call<Task>('POST', `/tasks/${enc(taskId)}/feedback`, { text, images }),
   createInvite: () => call<{ code: string; command: string; manual?: string }>('POST', '/spaces/invites'),
   /** Reassign to a bot (kept there), or 'auto' to hand it to the bot pool. */
-  reassignTask: (taskId: string, botId: string) => call<Task>('PATCH', `/tasks/${enc(taskId)}`, { botId }),
-  createTask: (projectId: string, v: { title: string; brief: string; bot: string }) => call<Task>('POST', `/projects/${enc(projectId)}/tasks`, v),
+  reassignTask: (taskId: string, botId: string, instanceId?: string) => call<WireTask>('PATCH', `/tasks/${enc(taskId)}`,
+    { botId, ...(botId !== 'auto' && instanceNumber(instanceId) ? { apiInstanceId: instanceNumber(instanceId) } : {}) }).then(fromWireTask),
+  createTask: (projectId: string, { instanceId, ...v }: { title: string; brief: string; bot: string; instanceId?: string }) =>
+    call<WireTask>('POST', `/projects/${enc(projectId)}/tasks`, { ...v, ...(instanceNumber(instanceId) ? { apiInstanceId: instanceNumber(instanceId) } : {}) }).then(fromWireTask),
   runLog: (runId: string) => call<{ lines: string[] }>('GET', `/runs/${enc(runId)}/log`),
   cancelRun: (runId: string) => call('POST', `/runs/${enc(runId)}/cancel`),
 

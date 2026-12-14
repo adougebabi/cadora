@@ -412,6 +412,18 @@ export interface ApiInstanceTest {
 /** The engine account of an instance on a space ("API 引擎#3"), stable across renames. */
 export const apiInstanceLabel = (id: number) => 'API 引擎#' + id
 export const isApiEngineName = (name: string) => name === 'API 引擎' || name.startsWith('API 引擎#')
+/** The instance key ("api:3") behind an instance engine account ("API 引擎#3"); undefined for any other name. */
+export function apiInstanceKeyOf(name?: string) {
+  const id = /^API 引擎#(\d+)$/.exec(name ?? '')?.[1]
+  return id ? 'api:' + id : undefined
+}
+/** How a run or limit names its engine: an instance account by the instance's current name, other engines as they are. */
+export function engineDisplayName(name: string, engines?: Pick<EngineChoice, 'key' | 'instance'>[]) {
+  const key = apiInstanceKeyOf(name)
+  if (!key) return name
+  const instance = engines?.find(e => e.key === key)?.instance
+  return instance ? 'API 引擎 · ' + instance.name : engines ? `API 引擎 · 已删除的实例 #${key.slice(4)}` : name
+}
 
 export interface EngineApi {
   protocol: 'anthropic' | 'openai'
