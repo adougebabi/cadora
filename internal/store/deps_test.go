@@ -2,6 +2,8 @@ package store_test
 
 import (
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -161,5 +163,99 @@ func TestDependencyErrorClearsOnCorrection(t *testing.T) {
 		} else if len(st.DependencyErrors) != 0 {
 			t.Fatal(st.DependencyErrors)
 		}
+	}
+}
+
+func TestDepsRejectSelfAndAncestors(t *testing.T) {
+	s, _, _, _ := spaceSetup(t)
+	kids, err := s.CreateTasks("demo", "上层批次", []store.NewTask{
+		{Title: "准备数据", Bot: "demo-dev-1"},
+		{Title: "展示数据", Bot: "demo-dev-1", Deps: []string{"准备数据"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := kids[0], kids[1]
+	before := countTasks(t, s)
+	reject := func(err error, want string) {
+		t.Helper()
+		var e *store.Error
+		if !errors.As(err, &e) || e.Status != 400 || !strings.Contains(e.Message, want) || strings.Contains(e.Message, "\n") {
+			t.Fatalf("want %q, got %v", want, err)
+		}
+		if countTasks(t, s) != before {
+			t.Fatal("failed request created a task")
+		}
+	}
+	for _, ref := range []string{b.ParentID, "上层批次"} {
+		_, err = s.CreateTask("demo", store.NewTask{Title: "无效依赖", Bot: "demo-dev-1", Parent: b.ParentID, Deps: []string{a.ID, ref}})
+		reject(err, "父任务")
+	}
+	next := fmt.Sprintf("T-%d", mustTaskNumber(t, b.ID)+1)
+	_, err = s.CreateTask("demo", store.NewTask{Title: "自引用", Bot: "demo-dev-1", Deps: []string{next}})
+	reject(err, "自己")
+	reject(s.SetDeps(b.ID, []string{b.ID}), "自己")
+	reject(s.SetDeps(b.ID, []string{b.ParentID}), "父任务")
+	// Simulate an imported hierarchy where the existing batch has its own parent.
+	root, err := s.CreateTask("demo", store.NewTask{Title: "根任务", Bot: "demo-dev-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before++
+	if err := store.ExecForTest(s, "UPDATE tasks SET parent_id=? WHERE id=?", root.ID, b.ParentID); err != nil {
+		t.Fatal(err)
+	}
+	reject(s.SetDeps(b.ID, []string{root.ID}), "祖先")
+	_, err = s.CreateTasks("demo", "上层批次", []store.NewTask{{Title: "新增", Bot: "demo-dev-1", Deps: []string{root.ID}}})
+	reject(err, "祖先")
+	got, err := s.Task(b.ID)
+	if err != nil || !slices.Equal(got.Deps, []string{a.ID}) {
+		t.Fatalf("changed task: %v %v", got, err)
+	}
+	tasks, err := s.CreatePMTasks("demo", "上层批次", []store.NewTask{{Title: "新增", Bot: "demo-dev-1", Deps: []string{root.Title, b.ParentID, a.Title}}})
+	if err != nil || !slices.Equal(tasks[0].Deps, []string{a.ID}) {
+		t.Fatalf("PM: %v %v", tasks, err)
+	}
+	if err := s.SetDeps(tasks[0].ID, []string{b.ID, a.ID}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func mustTaskNumber(t *testing.T, id string) int {
+	t.Helper()
+	var n int
+	if _, err := fmt.Sscanf(id, "T-%d", &n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestDepsAcrossBatchesAndReparent(t *testing.T) {
+	s, _, _, _ := spaceSetup(t)
+	first, err := s.CreateTasks("demo", "基础批次", []store.NewTask{
+		{Title: "前序任务", Bot: "demo-dev-1"}, {Title: "其他任务", Bot: "demo-dev-1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.CreateTasks("demo", "发布批次", []store.NewTask{
+		{Title: "发布", Bot: "demo-dev-1", Deps: []string{first[0].Title}},
+		{Title: "验证", Bot: "demo-dev-1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := repairDepsOf(t, s, second[0].ID); got != first[0].ID {
+		t.Fatal(got)
+	}
+	if err := s.SetDeps(second[1].ID, []string{first[0].ID, second[0].ID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateTask(second[1].ID, store.TaskPatch{ParentID: &first[0].ID}); err == nil || !strings.Contains(err.Error(), "父任务") {
+		t.Fatal(err)
+	}
+	got, err := s.Task(second[1].ID)
+	if err != nil || got.ParentID != second[1].ParentID || !slices.Equal(got.Deps, []string{first[0].ID, second[0].ID}) {
+		t.Fatalf("%v %v", got, err)
 	}
 }

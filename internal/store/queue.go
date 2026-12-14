@@ -300,6 +300,9 @@ func (s *Store) UpdateTask(taskID string, p TaskPatch) (*model.Task, error) {
 				if err := validateParent(tx, t.ProjectID, parent); err != nil {
 					return err
 				}
+				if err := (ancestorIDs{parent: true}).validate(taskID, t.Deps); err != nil {
+					return err
+				}
 				var hasChildren bool
 				if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM tasks WHERE parent_id=?)", taskID).Scan(&hasChildren); err != nil {
 					return err

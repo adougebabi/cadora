@@ -13,8 +13,10 @@ import (
 
 // depIndex maps the project's tasks by ID and by exact title.
 type depIndex struct {
-	ids    map[string]bool
-	titles map[string][]string
+	ancestors       ancestorIDs
+	filterAncestors bool
+	ids             map[string]bool
+	titles          map[string][]string
 }
 
 func loadDepIndex(tx *sql.Tx, projectID string) (*depIndex, error) {
@@ -73,10 +75,39 @@ func (idx *depIndex) resolveDeps(deps []string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
+		if idx.filterAncestors && idx.ancestors[id] {
+			continue
+		}
 		if !seen[id] {
 			seen[id] = true
 			out = append(out, id)
 		}
 	}
 	return out, nil
+}
+
+// Follow the stored chain even for imported hierarchies deeper than the UI permits.
+type ancestorIDs map[string]bool
+
+func taskAncestors(tx *sql.Tx, parent string) (ancestorIDs, error) {
+	ids := ancestorIDs{}
+	for parent != "" && !ids[parent] {
+		ids[parent] = true
+		if err := tx.QueryRow("SELECT parent_id FROM tasks WHERE id=?", parent).Scan(&parent); err != nil {
+			return nil, err
+		}
+	}
+	return ids, nil
+}
+
+func (ids ancestorIDs) validate(taskID string, deps []string) error {
+	for _, id := range deps {
+		if id == taskID {
+			return fail(400, "INVALID_DEP", "任务 %s 不能依赖自己。", taskID)
+		}
+		if ids[id] {
+			return fail(400, "INVALID_DEP", "任务 %s 不能依赖自己的父任务或祖先任务 %s。", taskID, id)
+		}
+	}
+	return nil
 }
