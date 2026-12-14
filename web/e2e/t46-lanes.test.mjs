@@ -111,3 +111,18 @@ test('T-77 C5: unmapped states are excluded and warned once across repeated lane
   assert.equal(warn.mock.callCount(), 1)
   assert.ok(warn.mock.calls[0].arguments.includes('future_step'))
 })
+
+test('active designs get one card each while their parent keeps its lane and children', () => {
+  const parent = makeTask('P', 'triage', 1, { kind: 'parent' })
+  const base = [parent, makeTask('child', 'developing', 2, { parentId: 'P' }),
+    ...['ready', 'developing', 'verifying', 'done'].map(state => makeTask(state, state, 3))]
+  const designs = ['awaiting_approval', 'awaiting_approval', 'designing', 'ready', 'ready']
+    .map((state, i) => makeTask('D' + i, state, i + 1, { kind: 'design', parentId: 'P' }))
+  const tasks = [...base, ...designs]
+  assert.deepEqual(laneTasks(base, 'design'), [])
+  assert.deepEqual(laneTasks(tasks, 'design').map(t => t.id), designs.map(t => t.id))
+  for (const key of ['todo', 'doing', 'verify', 'merge', 'done']) {
+    assert.deepEqual(laneTasks(tasks, key), laneTasks(base, key))
+  }
+  assert.deepEqual(laneTasks(designs, 'design').map(t => t.id), designs.map(t => t.id))
+})

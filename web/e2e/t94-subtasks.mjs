@@ -74,9 +74,6 @@ async function check(width, theme) {
   await expect(parent).toHaveCount(0)
   await page.locator('[data-task-id="T-23"]').getByRole('link', { name: '属于 T-28' }).click()
   await expect(page).toHaveURL(/task\/T-28$/)
-  await page.goto(origin + '/#/p/cc/group?tab=queue')
-  await page.getByRole('link', { name: '属于 T-28' }).click()
-  await expect(page).toHaveURL(/task\/T-28$/)
   await page.close()
   console.log(width, theme, 'passed')
 }

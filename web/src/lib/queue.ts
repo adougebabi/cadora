@@ -45,8 +45,7 @@ export function sortByQueue(a: Pick<Task, 'id' | 'queuePos'>, b: Pick<Task, 'id'
 }
 
 /**
- * Sub-tasks whose parent is in the same list are folded under the parent's card and never get a card
- * of their own. A sub-task whose parent is missing (another page, deleted) still shows as a normal card.
+ * Sub-tasks are normally folded under their parent. A sub-task whose parent is missing (another page, deleted) still shows as a normal card.
  */
 export function isFoldedSubtask(task: Pick<Task, 'parentId'>, ids: ReadonlySet<string>): boolean {
   return !!task.parentId && ids.has(task.parentId)
@@ -57,7 +56,11 @@ type BoardCard = Task & { boardLane?: BoardLaneKey }
 
 export function boardCards(tasks: readonly Task[], children = subtasksByParent(tasks)): BoardCard[] {
   const ids = new Set(tasks.map(t => t.id))
-  return tasks.filter(t => !isFoldedSubtask(t, ids)).map((task): BoardCard => {
+  // Keep active design work visible without removing it from the parent's progress or expansion.
+  const isDesignCard = (task: Task) => task.kind === 'design' &&
+    (task.state === 'ready' || task.state === 'designing' || task.state === 'awaiting_approval')
+  return tasks.filter(t => !isFoldedSubtask(t, ids) || isDesignCard(t)).map((task): BoardCard => {
+    if (isDesignCard(task)) return { ...task, boardLane: 'design' }
     const group = children.get(task.id)
     if (task.kind !== 'parent' || task.state === 'canceled' || !group?.length) return task
     return { ...task, boardLane: subtaskProgress(group).allDone ? 'done' : 'doing' }
@@ -103,6 +106,7 @@ export function runningTaskCount(tasks: readonly Pick<Task, 'kind' | 'state'>[])
  * stopped by a quota, carrying a parked reason, or with a failing check.
  */
 export function hasLaneProblem(task: Pick<Task, 'state' | 'parkedReason' | 'queueWait' | 'criteria'>): boolean {
+  if (task.state === 'canceled') return false
   if (task.state === 'parked' || task.state === 'paused') return true
   if (task.parkedReason || task.queueWait === 'quota') return true
   return (task.criteria ?? []).some(c => c.status === 'fail' || c.status === 'error' || c.status === 'baseline_fail')
@@ -152,7 +156,7 @@ export interface SubtaskProgress {
 export function subtaskProgress(subtasks: readonly Pick<Task, 'state'>[]): SubtaskProgress {
   const total = subtasks.length
   const done = subtasks.filter(t => t.state === 'done').length
-  return { done, total, allDone: total > 0 && done === total }
+  return { done, total, allDone: total > 0 && (done === total || subtasks.every(t => t.state === 'canceled')) }
 }
 
 export function needsIntervention(task: Pick<Task, 'state'>) {
@@ -162,13 +166,13 @@ export function needsIntervention(task: Pick<Task, 'state'>) {
 type SubtaskStatus = Pick<Task, 'state' | 'queueWait' | 'parkedReason' | 'waiting'>
 
 export function isBlockedSubtask(task: SubtaskStatus) {
-  return task.state === 'canceled' || (isOpenTask(task) && (needsIntervention(task) || task.queueWait === 'quota' || !!task.parkedReason))
+  return isOpenTask(task) && (needsIntervention(task) || task.queueWait === 'quota' || !!task.parkedReason)
 }
 
 export function blockedReason(task: SubtaskStatus) {
   if (task.state === 'canceled') {
-    const why = task.parkedReason?.trim().split('\n', 1)[0]
-    return why ? '已取消：' + why : '已取消，未记录原因'
+    const why = task.parkedReason?.trim()
+    return why ? '已取消：' + why : ''
   }
   if (task.state === 'parked' && !task.parkedReason && !task.waiting) return '已停下，未记录原因'
   return (task.waiting || task.parkedReason || '').split('\n', 1)[0]

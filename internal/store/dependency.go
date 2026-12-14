@@ -158,7 +158,7 @@ func dependencyAlerts(tx *sql.Tx, project string) (map[string]chatLine, error) {
 	if !slices.ContainsFunc(queue, func(q queuedRun) bool { return q.deps != "[]" }) {
 		return alerts, nil
 	}
-	done, err := doneTasks(tx)
+	done, err := taskCompletion(tx, project)
 	if err != nil {
 		return nil, err
 	}

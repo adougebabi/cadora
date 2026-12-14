@@ -139,7 +139,7 @@ function ApiAccountLimit({ account }: { account: AccountQuota }) {
   const spaces = useSpaces()
   const engine = spaces.data?.find(s => s.id === account.spaceId)?.engines.find(e => e.name === account.engine)
   if (!engine) return <p className="text-[13px]">{account.limitReason}</p>
-  if (engine.state !== 'limited' && !engine.resets?.length) return null
+  if (engine.state !== 'limited') return null
   return <dl className="text-[13px]"><EngineLimit engine={engine} spaceId={account.spaceId} /></dl>
 }
 
@@ -167,7 +167,7 @@ function AccountBlock({ a, me, projectId }: { a: AccountQuota; me?: string; proj
             <SourcePill source={a.limitSource} />
           </div>
           <p className="text-pretty [overflow-wrap:anywhere]">{a.limitReason || t('quota.noReason')}</p>
-          {!a.localPause && <div className="flex justify-end"><ResetButton spaceId={a.spaceId} name={a.engine} /></div>}
+          <div className="flex justify-end"><ResetButton spaceId={a.spaceId} name={a.engine} localPause={a.localPause} /></div>
         </div>
       )}
 

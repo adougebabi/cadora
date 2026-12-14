@@ -103,6 +103,9 @@ func TestPMReplyIntegrity(t *testing.T) {
 					got += "\n" + fmt.Sprint(b["detail"])
 				}
 				status, _ := b["replyStatus"].(string)
+				if (status == "read_error" || status == "unconfirmed") && b["retryOf"] != m.ID {
+					t.Fatalf("missing retry for %s", status)
+				}
 				if got != tc.text || status != tc.status || b["streaming"] == true {
 					t.Fatalf("got %d bytes, status %q", len(got), status)
 				}

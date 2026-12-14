@@ -47,11 +47,20 @@ func (s *Store) CreateTasks(projectID, title string, inputs []NewTask) ([]model.
 		}
 		var cards dispatchBatch
 		designs := map[string]string{}
+		// Deps are stored as IDs only; a title resolves against the project and earlier siblings.
+		deps, err := loadDepIndex(tx, projectID)
+		if err != nil {
+			return err
+		}
 		for _, task := range batch {
 			task.Parent = parent
+			if task.Deps, err = deps.resolveDeps(task.Deps); err != nil {
+				return err
+			}
 			if err := s.insertTask(tx, projectID, task, designs, &cards); err != nil {
 				return err
 			}
+			deps.add(task.id, task.Title)
 		}
 		if parent != "" {
 			if _, err := adoptAsContainer(tx, s.now(), parent); err != nil {
@@ -238,14 +247,13 @@ func adoptAsContainer(tx *sql.Tx, now int64, id string) (bool, error) {
 	return true, nil
 }
 
-// containerState is the state a container follows from its sub-tasks, the same rule as the
-// task_parent_progress trigger (schema_v33): done once every sub-task is done (merged), otherwise in
-// progress ('triage'). A canceled or stopped sub-task keeps it open for the person to decide.
+// Match task_parent_progress: all merged or all canceled. Mixed outcomes stay open.
 func containerState(tx *sql.Tx, id string) string {
 	next := "triage"
 	tx.QueryRow(`SELECT CASE WHEN EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id=?)
-		AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id=? AND c.state<>'done')
-		THEN 'done' ELSE 'triage' END`, id, id).Scan(&next)
+		AND (NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id=? AND c.state<>'done')
+             OR NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id=? AND c.state<>'canceled'))
+		THEN 'done' ELSE 'triage' END`, id, id, id).Scan(&next)
 	return next
 }
 
@@ -297,7 +305,7 @@ func (s *Store) adoptContainers() error {
 //	cancel — close the container itself; it stays closed whatever its sub-tasks do later
 //	skip, retry, back, … (e.g. answering an old decision card) — put its cards away and let it follow
 //	its sub-tasks again
-func (f *flowTx) containerAction(action, by string) error {
+func (f *flowTx) containerAction(action, by, reason string) error {
 	t := f.t
 	if t.State == "done" || t.State == "canceled" {
 		if action == "cancel" || action == "skip" {
@@ -327,7 +335,7 @@ func (f *flowTx) containerAction(action, by string) error {
 		}
 	}
 	if action == "cancel" {
-		if _, err := f.tx.Exec("UPDATE tasks SET state='canceled', parked_reason='', updated=? WHERE id=?", f.now, t.ID); err != nil {
+		if _, err := f.tx.Exec("UPDATE tasks SET state='canceled', parked_reason=?, updated=? WHERE id=?", reason, f.now, t.ID); err != nil {
 			return err
 		}
 		return f.say("pm", chatLine{Text: "好，" + t.ID + " 这个需求容器我关了，子任务不动，各自照常进行"})

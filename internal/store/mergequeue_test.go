@@ -419,3 +419,19 @@ func TestNewWorkDoesNotWaitForThePerson(t *testing.T) {
 		t.Fatalf("D waits on a merge only the person can start: %q", got)
 	}
 }
+
+func TestArtifactMergeParksWithoutRetry(t *testing.T) {
+	s, sp := mqSetup(t, 1)
+	a := toMerge(t, s, sp, "A", "a.txt")
+	in := next(t, s, sp, "integrate", a.ID)
+	reason := "请移除任务产物\n" + strings.Repeat("artifacts/a.png\n", 30) + "artifacts/end.patch"
+	if err := s.FinishRun(sp, in.RunID, store.RunResult{Outcome: "failed", NoRetry: true, Summary: reason}); err != nil {
+		t.Fatal(err)
+	}
+	if got := state(t, s, a.ID); got.State != "parked" || got.ParkedReason != reason {
+		t.Fatalf("unexpected state: %+v", got)
+	}
+	if r, err := s.NextRun(sp); err != nil || r != nil {
+		t.Fatalf("unexpected retry: %+v %v", r, err)
+	}
+}

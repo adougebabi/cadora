@@ -198,7 +198,7 @@ type Repair struct {
 
 // Situation is what the scheduler knows about the project when it considers a candidate.
 type Situation struct {
-	DoneTasks    map[string]bool     // tasks finished (done)
+	DoneTasks    map[string]bool     // false value means unfinished, absent key means missing
 	RunningAreas map[string][]string // dev runs in progress: task → areas and the files it changed so far
 	// Landing: tasks done developing whose branch is on its way to the target without the person
 	// (verifying, merging): task → areas and changed files. A new dev run touching them waits for the
@@ -212,8 +212,27 @@ type Situation struct {
 	Repairs         map[string]Repair // tasks being repaired after a merge conflict (exempt from WIP cap; never hold the merge lock)
 }
 
+// DependencyError preserves malformed references, including blank entries.
+func DependencyError(deps []string, done map[string]bool) string {
+	var issues []string
+	for _, id := range deps {
+		if strings.TrimSpace(id) == "" {
+			issues = append(issues, fmt.Sprintf("上游编号为空（%q）", id))
+		} else if _, ok := done[id]; !ok {
+			issues = append(issues, "上游「"+id+"」不存在")
+		}
+	}
+	if len(issues) == 0 {
+		return ""
+	}
+	return "依赖异常：" + strings.Join(issues, "，")
+}
+
 // Eligible applies the scheduling rules (design §4) to one candidate. The reason explains a refusal.
 func Eligible(c Candidate, s Situation) (bool, string) {
+	if reason := DependencyError(c.Deps, s.DoneTasks); reason != "" {
+		return false, reason
+	}
 	for _, d := range c.Deps {
 		if !s.DoneTasks[d] {
 			return false, "依赖 " + d + " 还没完成"

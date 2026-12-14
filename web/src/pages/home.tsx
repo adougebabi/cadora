@@ -1,4 +1,3 @@
-import { runningTaskCount } from '@/lib/queue'
 import { useState, type ReactNode } from 'react'
 import { Link, Navigate } from '@tanstack/react-router'
 import { Boxes, UsersRound, ChevronDown, ChevronRight, Plus, Search } from 'lucide-react'
@@ -6,11 +5,10 @@ import { NavigationMenu } from '@/components/layout/menu'
 import { ListSkeleton, EmptyState, ErrorState } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { BotAvatar, MemberAvatar } from '@/components/bot/avatar'
-import { useTasks, useAllBots, useConversations, useProjects } from '@/lib/queries'
+import { BotAvatar, MemberAvatar, PmUnreadDot } from '@/components/bot/avatar'
+import { useAllBots, useConversations, useProjects } from '@/lib/queries'
 import { useIsDesktop } from '@/lib/use-desktop'
 import type { Conversation } from '@/lib/types'
-import { lastGroupView } from '@/store/ui'
 
 export default function HomePage() {
   // Same breakpoint as the shell: phones and tablets get the workbench, desktop has the sidebar.
@@ -117,9 +115,8 @@ function Workbench() {
             <section key={pid} aria-label={name}>
               <button type="button" aria-expanded={open} onClick={() => toggle(pid)}
                 className="-ms-1 flex min-h-11 w-full items-center gap-1.5 rounded-lg px-1 text-start text-base font-semibold">
-                <Chevron aria-hidden className="size-3.5" />
+                <Chevron aria-hidden className="size-3.5 shrink-0" />
                 <span className="truncate">{name}</span>
-                <RunningCount pid={pid} />
               </button>
               {open && (
                 <ul className="space-y-1">
@@ -158,7 +155,10 @@ function Row({ kind, pid, title, conversation, avatar }: {
                 className="shrink-0 text-xs text-muted-foreground tabular-nums">{formatUpdated(at)}</time>
             )}
           </span>
-          <span className="mt-0.5 block truncate text-[13px] text-muted-foreground">{preview || '还没有消息'}</span>
+          <span className="mt-0.5 flex items-center gap-2 text-[13px] text-muted-foreground">
+            <span className="truncate">{preview || '还没有消息'}</span>
+            {kind === 'pm' && (conversation?.unread ?? 0) > 0 && <PmUnreadDot />}
+          </span>
         </span>
   </>
   const className = 'flex min-h-[76px] items-center gap-3 rounded-xl px-1 py-2.5 hover:bg-black/[0.03] dark:hover:bg-white/5'
@@ -166,24 +166,7 @@ function Row({ kind, pid, title, conversation, avatar }: {
     <li>
       {kind === 'pm'
         ? <Link to="/p/$pid/pm" params={{ pid }} data-testid="workbench-row" className={className}>{body}</Link>
-        // ui-design-language 二.2: the project entry opens the group chat by default, or the view picked last time.
-        : lastGroupView(pid) === 'knowledge'
-          ? <Link to="/p/$pid/knowledge" params={{ pid }} data-testid="workbench-row" className={className}>{body}</Link>
-          : <Link to="/p/$pid/group" params={{ pid }} search={lastGroupView(pid) === 'board' ? { tab: 'board' } : {}} data-testid="workbench-row" className={className}>{body}</Link>}
+        : <Link to="/p/$pid/group" params={{ pid }} search={{}} data-testid="workbench-row" className={className}>{body}</Link>}
     </li>
   )
-}
-
-function RunningCount({ pid }: { pid: string }) {
-  const tasks = useTasks(pid)
-  const count = tasks.data && runningTaskCount(tasks.data)
-  if (count === undefined) {
-    return <span className="ms-auto shrink-0 text-[13px] font-normal text-muted-foreground">
-      {tasks.isError ? '运行数获取失败' : '统计中…'}
-    </span>
-  }
-  return <span className="ms-auto inline-flex shrink-0 items-center gap-1.5 text-[13px] font-normal text-muted-foreground tabular-nums">
-    <span className={count ? 'size-2 rounded-full bg-info' : 'size-2 rounded-full bg-muted-foreground/50'} />
-    {count} 运行中
-  </span>
 }
