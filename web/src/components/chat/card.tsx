@@ -130,16 +130,33 @@ export function ChatCardActions({ children }: { children: ReactNode }) {
   return <div className="flex flex-wrap justify-end gap-1.5 *:flex-1 @sm:*:flex-none">{children}</div>
 }
 
-/** Task id link; small text, 44×44 transparent hit area (U-39). */
+/**
+ * Task id link; small text, 44×44 transparent hit area (U-39). Its box is fixed to one line of its own text (h-lh, no grow /
+ * shrink) and `data-task-ref` opts it out of the global touch min-height, so a flex parent can never stretch it.
+ */
 export function TaskRef({ id, title, own, onClick }: { id: string; title?: string; own?: boolean; onClick?: (id: string) => void }) {
   return (
     <button
       type="button"
       title={title}
+      data-task-ref
       onClick={() => onClick?.(id)}
-      className={cn('relative inline-flex shrink-0 items-center rounded-sm font-mono text-xs underline-offset-2 outline-none after:absolute after:top-1/2 after:left-1/2 after:size-11 after:-translate-x-1/2 after:-translate-y-1/2 hover:underline focus-visible:ring-3 focus-visible:ring-ring/50', own ? 'underline' : 'text-muted-foreground hover:text-foreground')}
+      className={cn('relative inline-flex h-lh flex-none items-center rounded-sm font-mono text-xs underline-offset-2 outline-none after:absolute after:top-1/2 after:left-1/2 after:size-11 after:-translate-x-1/2 after:-translate-y-1/2 hover:underline focus-visible:ring-3 focus-visible:ring-ring/50', own ? 'underline' : 'text-muted-foreground hover:text-foreground')}
     >
       {id}
     </button>
+  )
+}
+
+/**
+ * Boxed task id chip at the start of a card header (T-xxx with a status dot). Sized by its content only:
+ * `h-fit w-fit flex-none` keeps it a one-line chip whatever the parent's align-items / direction.
+ */
+export function TaskRefChip({ dot, className, children }: { dot: string; className?: string; children: ReactNode }) {
+  return (
+    <span data-slot="task-ref-chip" className={cn('inline-flex h-fit w-fit flex-none items-center gap-1 rounded-md border px-1.5 py-0.5 font-medium', className)}>
+      <span className={cn('size-2 shrink-0 rounded-full', dot)} />
+      {children}
+    </span>
   )
 }

@@ -541,8 +541,8 @@
   @layer base {
     :is(h4, p, dd, span, li) > a[href]:not([data-inline-ref]) { display: inline-flex; align-items: center; max-width: 100%; }
   }
-  /* Inline task chips (C-22) and message references (T-105) sit in running text and get their 44px hit area from a transparent ::after. */
-  :is(button, a[href], summary, [role=button], [role=menuitem], [role=option]):not([role=switch], [data-slot=radio-group-item], [data-remove], [data-task-chip], [data-inline-ref], [data-board-limit-trigger], .min-h-12, .min-h-14, .min-h-16) {
+  /* Inline task chips (C-22), task id refs (T-398) and message references (T-105) sit in running text and get their 44px hit area from a transparent ::after. */
+  :is(button, a[href], summary, [role=button], [role=menuitem], [role=option]):not([role=switch], [data-slot=radio-group-item], [data-remove], [data-task-chip], [data-task-ref], [data-inline-ref], [data-board-limit-trigger], .min-h-12, .min-h-14, .min-h-16) {
     min-height: 44px;
   }
   :is([data-icon-only], button:not([data-remove]):has(> svg:only-child)) { min-width: 44px; }

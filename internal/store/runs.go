@@ -1326,7 +1326,11 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			if sp.Attempt > 1 {
 				text += fmt.Sprintf("，这是第 %d 次尝试", sp.Attempt)
 			}
-			return announceStart(tx, now, sp.ProjectID, botAuthor(c.botID), chatLine{Text: text, TaskID: sp.TaskID})
+			line := chatLine{Text: text, TaskID: sp.TaskID}
+			if c.kind == "dev" {
+				line.DevRunID = sp.RunID
+			}
+			return announceStart(tx, now, sp.ProjectID, botAuthor(c.botID), line)
 		}
 		return nil
 	})
@@ -1784,9 +1788,9 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		if err != nil {
 			return err
 		}
-		var spaceName, botName string
+		var spaceName, runBotName string
 		tx.QueryRow("SELECT name FROM spaces WHERE id=?", spaceID).Scan(&spaceName)
-		tx.QueryRow("SELECT name FROM bots WHERE id=?", botID).Scan(&botName)
+		tx.QueryRow("SELECT name FROM bots WHERE id=?", botID).Scan(&runBotName)
 		minutes := int((now - started + 59_999) / 60_000)
 		devTimeout := kind == "dev" && (r.TimedOut || (r.Outcome == "failed" && legacyDevTimeout.MatchString(r.Summary)))
 		if devTimeout {
@@ -1851,7 +1855,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		agent := agentRun(kind)
 		stepState := map[string]string{"dev": "ready", "design": "designing", "investigate": "ready"}[kind]
 		if transient {
-			return f.retryTransient(runID, botID, summary, r.EngineFailure, transientCount)
+			return f.retryTransient(runID, kind, botID, summary, r.EngineFailure, transientCount)
 		}
 		if agent && outcome != "suspended" && !devTimeout {
 			// Only unexplained fast failures contribute to the local pause counter.
@@ -1899,7 +1903,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				// The engine is out, not the task: the task's own bot takes the conflict. Not resumed by the
 				// sweep when the quota comes back: the dev run carries on.
 				tx.Exec("UPDATE runs SET state='canceled' WHERE id=?", runID)
-				return f.finishResolve(outcome, r, botName)
+				return f.finishResolve(outcome, r, runBotName)
 			}
 			reason := engine + " " + s.limitHint(record.reason(), record.RetryAt, r.ResetAt > now) + "，可用后自动续跑"
 			notice := s.limitNotice(taskID, spaceID, spaceName, engine, record.Source, record.RetryAt, r.ResetAt > now)
@@ -1936,7 +1940,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			if started {
 				// Started: the task stays with this bot, its session and work directory; it carries on here
 				// once the quota is back.
-				reason = engine + " " + s.limitHint(record.reason(), record.RetryAt, r.ResetAt > now) + "，已开工，额度恢复后由 " + firstNonEmpty(botName, "原 bot") + " 接着做"
+				reason = engine + " " + s.limitHint(record.reason(), record.RetryAt, r.ResetAt > now) + "，已开工，额度恢复后由 " + firstNonEmpty(runBotName, "原 bot") + " 接着做"
 			}
 			tx.Exec("UPDATE tasks SET state='parked', parked_reason=?, updated=? WHERE id=?", reason, now, taskID)
 			tx.Exec("UPDATE bots SET status='stuck', activity=? WHERE id=?", engine+" 受限，等待重试", botID)
@@ -1963,7 +1967,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			}
 			return f.rework("方案没写出来："+summary, "plan")
 		case "resolve":
-			return f.finishResolve(outcome, r, botName)
+			return f.finishResolve(outcome, r, runBotName)
 		case "sync":
 			return f.finishSync(outcome, r, summary)
 		case "design":
@@ -1985,22 +1989,27 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				return f.requeueDevTimeout(runID, botID, r, summary)
 			}
 			if r.Gate != nil && !r.Gate.Passed {
-				return f.gateBlocked(botID, *r.Gate, r.Summary)
+				return f.gateBlocked(runID, botID, *r.Gate, r.Summary)
 			}
 			if outcome == "succeeded" && r.Gate == nil && r.NoBranch {
 				// Spaces from before the completion check: same stop, built from what they reported.
 				g := DevGate{Branch: t.Branch, Target: firstNonEmpty(t.TargetBranch, p.TargetBranch), NewCommits: r.Commits}
 				g.Evaluate()
-				return f.gateBlocked(botID, g, r.Summary)
+				return f.gateBlocked(runID, botID, g, r.Summary)
 			}
 			if outcome == "failed" && r.NoRetry && r.EngineFailure != "" {
 				// The model API stopped the run (unreachable, settings incomplete): the same run would hit the
 				// same wall, so the task stops where it is with the cause and the way out, no rework round.
-				return f.parkEngineFailure(botID, r.EngineFailure, summary)
+				return f.parkEngineFailure(runID, botID, r.EngineFailure, summary)
 			}
 			if outcome == "failed" {
 				tx.Exec("UPDATE tasks SET state='ready', parked_reason=?, updated=? WHERE id=?", "上次开发没完成："+truncate(summary, 60), now, taskID)
-				if _, err := insertMessage(tx, now, group, "bot:"+botID, "result", map[string]any{"taskId": taskID, "phase": "result", "outcome": "fail", "headline": "开发没完成", "detail": summary}); err != nil {
+				failure := map[string]any{"taskId": taskID, "phase": "result", "outcome": "fail", "headline": "开发没完成", "detail": summary}
+				if back, _ := flow.Rework(t.ReworkCount, p.Settings.ReworkCap); !back && !f.repairing() {
+					failure["development"] = map[string]any{"state": "stopped", "runId": runID, "reason": "已达打回上限", "canSubmit": true}
+					failure["headline"] = "我没能完成开发，等你决定下一步。"
+				}
+				if _, err := insertMessage(tx, now, group, "bot:"+botID, "result", failure); err != nil {
 					return err
 				}
 				if f.repairing() {
@@ -2017,6 +2026,11 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				headline = "没有新的改动"
 			}
 			body := map[string]any{"taskId": taskID, "phase": "result", "outcome": "info", "headline": headline, "detail": summary}
+			tx.Exec("UPDATE tasks SET state='verifying', summary=?, parked_reason='', updated=? WHERE id=?", summary, now, taskID)
+			verifier, err := f.queueVerify()
+			if err != nil {
+				return err
+			}
 			if r.Commits > 0 {
 				url := CommitWebURL(p.Repo, r.HeadSHA)
 				if r.Commits > 1 && r.BaseSHA != "" && url != "" {
@@ -2026,14 +2040,14 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				if len(r.Files) > 0 {
 					commit["files"] = r.Files
 				}
+				if verifier != "" {
+					commit["verifierId"] = verifier
+					commit["verifierLabel"] = botName(tx, verifier)
+					body["mentions"] = mentionsOf(tx, []string{verifier})
+				}
 				body["commit"] = commit
 			}
 			if _, err := insertMessage(tx, now, group, "bot:"+botID, "result", body); err != nil {
-				return err
-			}
-			tx.Exec("UPDATE tasks SET state='verifying', summary=?, parked_reason='', updated=? WHERE id=?", summary, now, taskID)
-			verifier, err := f.queueVerify()
-			if err != nil {
 				return err
 			}
 			return f.say(f.by, chatLine{Text: fmt.Sprintf("%s 我做完了，%s 帮我验收一下", taskID, at(tx, verifier, "交给验收")), Mentions: []string{verifier}})
@@ -2349,7 +2363,7 @@ func (f *flowTx) rework(report, from string, tally ...string) error {
 // development: it does not go to verify or merge, and it does not become a decision either. The space
 // already tried one automatic commit-and-push; the dev bot now says in its own words what is wrong and
 // asks the person. Retry reruns dev with the check's result as the report.
-func (f *flowTx) gateBlocked(botID string, g DevGate, botSummary string) error {
+func (f *flowTx) gateBlocked(runID, botID string, g DevGate, botSummary string) error {
 	if g.NewCommits == 0 && g.Dirty == 0 {
 		if ok, err := adoptAsContainer(f.tx, f.now, f.t.ID); err != nil || ok {
 			if err != nil {
@@ -2375,8 +2389,14 @@ func (f *flowTx) gateBlocked(botID string, g DevGate, botSummary string) error {
 	if botSummary != "" {
 		detail += "\n\n" + truncate(botSummary, 600)
 	}
-	_, err := insertMessage(f.tx, f.now, "group:"+f.t.ProjectID, author, "text", map[string]any{
-		"to": "user", "taskId": f.t.ID, "detail": detail,
+	headline := "我没通过完成前检查，任务先留在进行中。"
+	if g.Remedied {
+		headline = "我自动补推了一次，完成前检查仍未通过，任务先留在进行中。"
+	}
+	_, err := insertMessage(f.tx, f.now, "group:"+f.t.ProjectID, author, "result", map[string]any{
+		"phase": "result", "outcome": "fail", "development": map[string]any{"state": "stopped", "runId": runID, "reason": g.Short()},
+		"headline": headline,
+		"to":       "user", "taskId": f.t.ID, "detail": detail,
 		"text": fmt.Sprintf("我报了完成，但%s，自动补推了一次也没过，任务先留在进行中，你看怎么处理。", g.Short()),
 	})
 	return err
@@ -2401,7 +2421,7 @@ func (f *flowTx) backToDev(summary, from string) error {
 // parkEngineFailure stops a task whose model API run failed in a way a retry cannot fix by itself (network
 // down after a few tries, API engine settings incomplete). The task stays parked with the reason; the task
 // page offers the way out (Settings → engines, then retry). The bot says it in one line, the raw report folded.
-func (f *flowTx) parkEngineFailure(botID, failure, summary string) error {
+func (f *flowTx) parkEngineFailure(runID, botID, failure, summary string) error {
 	why := map[string]string{
 		engine.FailureNetwork: "连不上模型 API",
 		engine.FailureConfig:  "API 引擎还没配置完整",
@@ -2422,8 +2442,12 @@ func (f *flowTx) parkEngineFailure(botID, failure, summary string) error {
 	if _, err := f.tx.Exec("UPDATE tasks SET state='parked', parked_reason=?, updated=? WHERE id=?", parked, f.now, f.t.ID); err != nil {
 		return err
 	}
-	_, err := insertMessage(f.tx, f.now, "group:"+f.t.ProjectID, "bot:"+botID, "result", map[string]any{"taskId": f.t.ID, "phase": "result", "outcome": "fail",
-		"headline": fmt.Sprintf("%s %s，我先停在这里，%s", f.t.ID, why, way), "detail": summary})
+	body := map[string]any{"taskId": f.t.ID, "phase": "result", "outcome": "fail",
+		"headline": fmt.Sprintf("%s %s，我先停在这里，%s", f.t.ID, why, way), "detail": summary}
+	if runID != "" {
+		body["development"] = map[string]any{"state": "stopped", "runId": runID, "reason": why, "canSubmit": true}
+	}
+	_, err := insertMessage(f.tx, f.now, "group:"+f.t.ProjectID, "bot:"+botID, "result", body)
 	return err
 }
 
