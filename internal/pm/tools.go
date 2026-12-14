@@ -54,7 +54,7 @@ func createTasksParams(extra map[string]any, required ...string) map[string]any 
 		"brief":           map[string]any{"type": "string", "description": "给开发 bot 的说明：背景、要做什么、注意什么"},
 		"criteria":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "验收标准，每条用「当……时，应……」"},
 		"areas":           map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "预计改动的目录或文件"},
-		"deps":            strArr,
+		"deps":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "要先完成的任务：已有任务写编号（如 T-12）；同一次调用里还没编号的任务，写排在它前面那个任务的完整标题。不要编 T-new-1 这类编号"},
 		"parent":          map[string]any{"type": "string", "description": "把这个任务挂到已有任务下做子任务时填父任务编号（如 T-5）；子任务不能再有子任务"},
 		"bot":             map[string]any{"type": "string", "description": "开发 bot 的 id；不填就派给第一个可用的开发 bot"},
 		"design":          map[string]any{"type": "boolean", "description": "有新页面、新交互或明显的界面改动时为 true：先让设计 bot 出原型，他确认后再开发。同一次调用里 design=true 的任务共用一个设计任务（一个设计 bot 一次设计完），不会每个任务各设计一次"},
@@ -153,6 +153,10 @@ func (t *tools) defs() []provider.Tool {
 			"action": map[string]any{"type": "string", "enum": []string{"retry", "pause", "resume", "cancel"}},
 			"note":   map[string]any{"type": "string", "description": "cancel 时填写用户说明的取消原因，retry、resume 时填写给下一次运行的补充要求"},
 		}, "id", "action")),
+		fn("set_deps", "改一个还没完成的任务的前置任务（整组替换）：依赖写错、前置任务取消了、他要调整先后时用。deps 只能填这个项目里已有的任务编号，传空数组表示不再等任何任务", obj(map[string]any{
+			"id":   map[string]any{"type": "string"},
+			"deps": strArr,
+		}, "id", "deps")),
 		fn("reassign_task", "把任务改派给另一个 bot（他要换人、换模型来做时用），之后固定由这个 bot 做；bot 填 auto 则交回 bot 池，轮到它时由能接这个难度、引擎可用的 bot 来做。正在跑的那次会停下，交给新 bot 重跑", obj(map[string]any{
 			"id":  map[string]any{"type": "string"},
 			"bot": map[string]any{"type": "string", "description": "bot 的 id 或名字；auto 表示交回 bot 池"},
@@ -637,6 +641,24 @@ func (t *tools) run(name, args string) (string, string) {
 			return fail(err)
 		}
 		return jsonText(map[string]string{"id": got.ID, "bot": name, "state": got.State}), got.ID + " 改派给 " + name
+	case "set_deps":
+		var in struct {
+			ID   string
+			Deps []string
+		}
+		json.Unmarshal([]byte(args), &in)
+		task, err := t.st.Task(in.ID)
+		if err != nil || task.ProjectID != t.projectID {
+			return fail(fmt.Errorf("没有任务 %s", in.ID))
+		}
+		if err := t.st.SetDeps(task.ID, in.Deps); err != nil {
+			return fail(err)
+		}
+		got, _ := t.st.Task(task.ID)
+		if len(got.Deps) == 0 {
+			return jsonText(map[string]any{"id": got.ID, "deps": got.Deps}), got.ID + " 不再等前置任务"
+		}
+		return jsonText(map[string]any{"id": got.ID, "deps": got.Deps}), got.ID + " 改为等 " + strings.Join(got.Deps, "、")
 	case "task_action":
 		var in struct{ ID, Action, Note string }
 		json.Unmarshal([]byte(args), &in)
