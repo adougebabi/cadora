@@ -52,6 +52,10 @@ const systemPrompt = `你是这个项目的 PM，是他的产品搭档，不是�
 19. 看线上或预览环境的真实页面（不是原型）时，用 start_investigation 让 bot 去现场看并截图。`
 
 func (a *Agent) context(projectID, conversation string) ([]provider.Message, error) {
+	return a.turnContext(projectID, conversation, nil)
+}
+
+func (a *Agent) turnContext(projectID, conversation string, target *model.Message) ([]provider.Message, error) {
 	p, err := a.Store.Project(projectID)
 	if err != nil {
 		return nil, err
@@ -180,6 +184,17 @@ func (a *Agent) context(projectID, conversation string) ([]provider.Message, err
 	if err != nil {
 		return nil, err
 	}
+	// A retry may refer to a message outside the window. Keep its images and
+	// place it exactly once at the end, even if newer messages have arrived.
+	if target != nil {
+		filtered := recent[:0]
+		for _, m := range recent {
+			if m.ID != target.ID {
+				filtered = append(filtered, m)
+			}
+		}
+		recent = append(filtered, *target)
+	}
 	lastUser, lastUserIDs := -1, []string(nil)
 	for _, m := range recent {
 		if text := chatText(m); text != "" {
@@ -188,7 +203,15 @@ func (a *Agent) context(projectID, conversation string) ([]provider.Message, err
 				role = "user"
 				lastUser, lastUserIDs = len(msgs), store.ImageIDs(m.Body)
 			}
-			msgs = append(msgs, provider.Message{Role: role, Content: text})
+			msg := provider.Message{Role: role, Content: text}
+			if m.Author == "pm" {
+				if saved, ok := m.Body[model.PrivateReasoning].(map[string]any); ok && saved["model"] == a.Provider.Name() {
+					if value, ok := saved["content"].(string); ok {
+						msg.ReasoningContent = &value
+					}
+				}
+			}
+			msgs = append(msgs, msg)
 		}
 	}
 	state := provider.Message{Role: "system", Content: v.String()}
@@ -224,6 +247,12 @@ func chatText(m model.Message) string {
 	str := func(k string) string { v, _ := m.Body[k].(string); return v }
 	switch m.Kind {
 	case "text":
+		if m.Author == "pm" {
+			switch m.Body["replyStatus"] {
+			case "error", "read_error", "unconfirmed", "interrupted":
+				return ""
+			}
+		}
 		if ids := store.ImageIDs(m.Body); len(ids) > 0 {
 			return strings.TrimSpace(str("text") + "\n" + store.ImagesNote(len(ids)) + "（编号 " + strings.Join(ids, "、") + "）")
 		}

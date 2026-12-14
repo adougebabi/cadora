@@ -76,7 +76,13 @@ func (a *Agent) enqueue(j job) {
 	case q <- j:
 	default:
 		a.pending.Done()
-		a.Log.Printf("pm: queue for %s is full; dropping a message", conv)
+		a.Log.Printf("pm: queue for %s is full", conv)
+		if j.message != nil {
+			w := replyWriter{store: a.Store, conv: conv, retryOf: j.message.ID, status: "error", notice: "我会在队列有空位时接受重试。"}
+			if err := w.finish("我的消息队列已满，原消息已保留。", ""); err != nil {
+				a.Log.Printf("pm: %s: %v", conv, err)
+			}
+		}
 	}
 }
 
@@ -160,7 +166,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		}
 	}()
 
-	msgs, err := a.context(projectID, j.conversation)
+	msgs, err := a.turnContext(projectID, j.conversation, j.message)
 	if err != nil {
 		return err
 	}
@@ -182,6 +188,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		res, err := a.Provider.Chat(ctx, req)
 		if err != nil {
 			reply, replyDetail = failureText(err)
+			w.retryOf = j.message.ID
 			w.reason, w.status = "", "error"
 			w.notice = "我这次没能完成回复。"
 			if strings.TrimSpace(w.buf.String()) != "" {
@@ -194,17 +201,22 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		a.recordUsage(projectID, res)
 		spent += res.Usage.PromptTokens + res.Usage.CompletionTokens
 		m := res.Message
+		m.Role = "assistant"
 		w.reason = res.FinishReason
+		w.reasoning = m.ReasoningContent
+		w.modelName = a.Provider.Name()
 		switch w.reason {
 		case "length":
 			w.status = "length"
 			w.notice = "我的回复达到了长度上限，未能写完。"
 		case "", "stop", "tool_calls", "function_call":
 			if res.Unconfirmed {
+				w.retryOf = j.message.ID
 				w.status = "unconfirmed"
 				w.notice = "我没收到结束信号，回复可能不完整。"
 			}
 		default:
+			w.retryOf = j.message.ID
 			w.status = "interrupted"
 			w.notice = "我的回复提前结束了，内容可能不完整。"
 		}
@@ -218,7 +230,8 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		}
 		// Text written before deciding to call tools is not the answer: clear it, keep the bubble open.
 		w.discard()
-		msgs = append(msgs, provider.Message{Role: "assistant", Content: m.Content, ToolCalls: m.ToolCalls})
+		w.reasoning = nil
+		msgs = append(msgs, m)
 		for _, tc := range m.ToolCalls {
 			advance(stepFor(tc.Function.Name))
 			out, summary := tools.run(tc.Function.Name, tc.Function.Arguments)
@@ -264,15 +277,17 @@ const replyFlushEvery = 120 * time.Millisecond
 // replyWriter streams PM's answer into one text message. Every write stores the whole text so far (never an
 // increment), so a client that misses updates or reconnects reloads the same text instead of appending twice.
 type replyWriter struct {
-	store   *store.Store
-	conv    string
-	onStart func()
-	msgID   string
-	buf     strings.Builder
-	flushed time.Time
-	reason  string
-	notice  string
-	status  string
+	retryOf, modelName string
+	reasoning          *string
+	store              *store.Store
+	conv               string
+	onStart            func()
+	msgID              string
+	buf                strings.Builder
+	flushed            time.Time
+	reason             string
+	notice             string
+	status             string
 }
 
 // round starts a new model call: text from an earlier round is not part of this answer.
@@ -327,6 +342,10 @@ func (w *replyWriter) annotate(body map[string]any) {
 func (w *replyWriter) finish(reply, detail string) error {
 	body := map[string]any{"text": reply}
 	w.annotate(body)
+	if w.retryOf != "" {
+		body["retryOf"] = w.retryOf
+	}
+	saveReasoning(body, w.modelName, w.reasoning)
 	if detail != "" {
 		body["detail"] = detail
 	}
@@ -338,6 +357,12 @@ func (w *replyWriter) finish(reply, detail string) error {
 		return err
 	}
 	return w.store.UpdateMessage(w.msgID, body)
+}
+
+func saveReasoning(body map[string]any, name string, value *string) {
+	if value != nil {
+		body[model.PrivateReasoning] = map[string]string{"model": name, "content": *value}
+	}
 }
 
 func stepFor(tool string) int {
@@ -381,13 +406,20 @@ func progressBody(active int, summary, notice string) map[string]any {
 func failureText(err error) (text, detail string) {
 	detail = strings.TrimSpace(err.Error())
 	var he *provider.HTTPError
+	if errors.As(err, &he) && strings.Contains(he.Body, "reasoning_content") {
+		// A validation error may echo private fields from the submitted request.
+		detail = fmt.Sprintf("model API returned %d", he.Status)
+	}
 	if errors.As(err, &he) && he.Status == 429 {
 		return "我这边的模型现在被限流或额度用完了，过一会儿再试，也可以去设置里换个模型来源。", detail
 	}
 	if errors.As(err, &he) && (he.Status == 401 || he.Status == 403) {
 		return "我这边的模型鉴权没通过，你去设置里检查一下密钥和模型来源。", detail
 	}
-	return "我刚才没连上模型，稍后再试一次吧。", detail
+	if errors.As(err, &he) && he.Status == 400 {
+		return "我发给模型的请求被拒绝了，原消息已保留。", detail
+	}
+	return "我这次没能收到模型的回复，原消息已保留。", detail
 }
 
 func (a *Agent) pmBot(projectID string) *model.Bot {

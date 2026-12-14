@@ -1,5 +1,6 @@
 import { useIsDesktop } from '@/lib/use-desktop'
 import { Component, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
@@ -700,9 +701,27 @@ function TextBubble({ m, task, lookup, onTaskClick, compact }: MessageLinks & { 
         </div>
       )}
       {m.replyNotice && (
-        <p role="status" className={cn('py-1 text-sm text-warning [overflow-wrap:anywhere]', !compact && 'px-3.5 pb-2')}>{m.replyNotice}</p>
+        <p role="status" className={cn('py-1 text-sm text-warning [overflow-wrap:anywhere]', !compact && 'px-3.5 pb-2')}>
+          {m.replyNotice}
+          {m.retryOf && <RetryReply key={m.id} message={m} />}
+        </p>
       )}
     </ChatCard>
+  )
+}
+
+function RetryReply({ message }: { message: TextMessage }) {
+  const client = useQueryClient()
+  const retry = useMutation({
+    mutationFn: () => api.retryReply(message.conversationId, message.id),
+    onSettled: () => client.invalidateQueries({ queryKey: ['messages', message.conversationId] }),
+    onError: (error) => toast.error(error.message || '重试请求未能发出，请再试一次'),
+  })
+  const pending = retry.isPending || retry.isSuccess
+  return (
+    <Button variant="ghost" size="touch" disabled={pending} onClick={() => retry.mutate()}>
+      <RotateCw aria-hidden />{pending ? '重试中…' : '重试'}
+    </Button>
   )
 }
 

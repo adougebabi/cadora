@@ -19,11 +19,12 @@ import (
 )
 
 type Message struct {
-	Role       string     `json:"role"` // system, user, assistant, tool
-	Content    string     `json:"content"`
-	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
-	ToolCallID string     `json:"tool_call_id,omitempty"`
-	Name       string     `json:"name,omitempty"`
+	ReasoningContent *string    `json:"reasoning_content,omitempty"`
+	Role             string     `json:"role"` // system, user, assistant, tool
+	Content          string     `json:"content"`
+	ToolCalls        []ToolCall `json:"tool_calls,omitempty"`
+	ToolCallID       string     `json:"tool_call_id,omitempty"`
+	Name             string     `json:"name,omitempty"`
 	// Images are data URLs sent with a user message to a model that can see images (AcceptsImages). They go
 	// out as OpenAI content parts; a message without images keeps the plain string content.
 	Images []string `json:"-"`
@@ -282,13 +283,14 @@ func (o *OpenAI) chatStream(ctx context.Context, req Request) (Response, error) 
 		return r, err
 	}
 	var (
-		model   string
-		content strings.Builder
-		calls   []ToolCall
-		usage   Usage
-		chunks  int
-		reason  string
-		done    bool
+		model             string
+		content, thinking strings.Builder
+		hasThinking       bool
+		calls             []ToolCall
+		usage             Usage
+		chunks            int
+		reason            string
+		done              bool
 	)
 	sc := bufio.NewScanner(res.Body)
 	sc.Buffer(make([]byte, 64<<10), 8<<20)
@@ -308,8 +310,9 @@ func (o *OpenAI) chatStream(ctx context.Context, req Request) (Response, error) 
 			Choices []struct {
 				FinishReason string `json:"finish_reason"`
 				Delta        struct {
-					Content   string `json:"content"`
-					ToolCalls []struct {
+					ReasoningContent *string `json:"reasoning_content"`
+					Content          string  `json:"content"`
+					ToolCalls        []struct {
 						Index    int    `json:"index"`
 						ID       string `json:"id"`
 						Type     string `json:"type"`
@@ -339,6 +342,10 @@ func (o *OpenAI) chatStream(ctx context.Context, req Request) (Response, error) 
 			reason = r
 		}
 		d := chunk.Choices[0].Delta
+		if d.ReasoningContent != nil {
+			hasThinking = true
+			thinking.WriteString(*d.ReasoningContent)
+		}
 		if d.Content != "" {
 			content.WriteString(d.Content)
 			req.OnDelta(d.Content)
@@ -367,11 +374,16 @@ func (o *OpenAI) chatStream(ctx context.Context, req Request) (Response, error) 
 	if model == "" {
 		model = o.Model
 	}
+	var reasoning *string
+	if hasThinking {
+		value := thinking.String()
+		reasoning = &value
+	}
 	return Response{
 		FinishReason: reason,
 		Unconfirmed:  !done && reason == "",
 		Model:        model,
-		Message:      Message{Role: "assistant", Content: content.String(), ToolCalls: calls},
+		Message:      Message{Role: "assistant", Content: content.String(), ToolCalls: calls, ReasoningContent: reasoning},
 		Usage:        usage,
 	}, nil
 }
