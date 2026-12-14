@@ -62,7 +62,7 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick 
         return <li key={item.no} className="flex gap-1.5">
           <Icon aria-hidden className={cn('mt-0.5 size-4 shrink-0', item.passed ? 'text-success' : baseline ? 'text-muted-foreground' : 'text-destructive')} />
           <div>C{item.no}：{item.description.replace(/^C\d+\s*[:：]\s*/i, '')}
-            {item.passed ? ' — 通过' : baseline ? ' — 基线未通过' : ' — 未通过'}
+            {item.passed ? ' — 通过' : baseline ? ' — 基线未通过' : <> — <span className="text-destructive">未通过</span></>}
             {!item.passed && item.reason && (item.reason.length > 60 ? <ChatCardBody detail={item.reason} /> : <span className="text-muted-foreground">（{item.reason}）</span>)}
           </div>
         </li>
@@ -86,8 +86,8 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick 
         <div className="flex items-start gap-1.5 leading-5 text-muted-foreground">
           <CornerDownRight className="mt-0.5 size-4 shrink-0" />
           <span className="min-w-0 [overflow-wrap:anywhere]">
-            {passed && sha ? <>我已按项目设置自动合并至 {result.targetBranch || '目标分支'}（sha: <span title={`已合并至 ${result.targetBranch || '目标分支'} · ${sha}`}><RepoLink href={commitHref(repo, sha)} label={sha}>{sha.slice(0, 7)}</RepoLink></span>）</>
-              : !passed && returned ? <>我已自动退回至 {recipient} 重新修复{!!result.reworkCount && <>（第 {result.reworkCount} 次打回）</>}</>
+            {passed && sha ? <>已按项目设置自动合并至 {result.targetBranch || '目标分支'}（sha: <span title={`已合并至 ${result.targetBranch || '目标分支'} · ${sha}`}><RepoLink href={commitHref(repo, sha)} label={sha}>{sha.slice(0, 7)}</RepoLink></span>）</>
+              : !passed && returned ? <>已自动退回至 {recipient} 重新修复{!!result.reworkCount && <>（第 {result.reworkCount} 次打回）</>}</>
               : result.escalated ? '已到打回上限，等你决定' : m.headline}
           </span>
         </div>
