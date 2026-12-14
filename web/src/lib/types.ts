@@ -92,6 +92,7 @@ export interface Criterion {
 }
 
 interface QuotaTarget {
+  localPause?: boolean
   spaceId: string
   name: string
 }
@@ -122,7 +123,7 @@ export interface Task {
   /** One-based task rank in the project scheduler, independent of board position. */
   queueRank?: number
   queueReason?: string
-  queueWait?: 'dependency' | 'quota'
+  queueWait?: 'dependency' | 'dependency_error' | 'quota'
   /** Why a queued task has not started yet ("马上开始" when it starts at the next poll). */
   waiting?: string
   botId?: string
@@ -191,7 +192,7 @@ export interface QueueEntry {
   queuePos: number
   queueRank?: number
   queueReason?: string
-  queueWait?: 'dependency' | 'quota'
+  queueWait?: 'dependency' | 'dependency_error' | 'quota'
   waiting?: string
 }
 
@@ -202,7 +203,7 @@ export interface Run {
   botId: string
   spaceId: string
   engine: string
-  state: 'queued' | 'running' | 'succeeded' | 'failed' | 'lost' | 'suspended' | 'canceled'
+  state: 'queued' | 'running' | 'succeeded' | 'failed' | 'lost' | 'suspended' | 'transient' | 'canceled'
   startedAt: number
   endedAt?: number
   summary: string
@@ -263,7 +264,7 @@ export interface Space {
   }
   workBytes: number // disk used by run worktrees
   repoBytes: number // disk used by repository caches
-  engines: { name: string; state: 'ok' | 'limited' | 'missing'; until?: number; limitReason?: string; localPause?: boolean; resetActive?: boolean; resets?: { id: number; user: string; at: number; expiresAt?: number; canceledBy?: string; canceledAt?: number }[]; limitReset?: boolean; utilization?: number }[]
+  engines: { name: string; state: 'ok' | 'limited' | 'missing'; until?: number; limitReason?: string; limitSource?: string; localPause?: boolean; resetActive?: boolean; affectedCount?: number; resets?: { id: number; localPause?: boolean; user: string; at: number; expiresAt?: number; canceledBy?: string; canceledAt?: number }[]; limitReset?: boolean; utilization?: number; /** Bot the pause applies to; empty: the whole account. */ limitBot?: string; limitBotName?: string; /** Next automatic probe (ms) and what the last one found. */ probeAt?: number; probeNote?: string }[]
   projects: string[]
   /** One entry per occupied slot. */
   running?: SlotRun[]
@@ -466,6 +467,7 @@ export interface Conversation {
 export type Author = 'user' | 'pm' | 'inbox' | 'system' | `bot:${string}`
 
 interface MessageBase {
+  system?: boolean
   id: string
   conversationId: string
   author: Author
@@ -501,6 +503,7 @@ interface PMChoice {
 }
 
 export interface TextMessage extends MessageBase, PMChoice, ReplyStatus {
+  retryOf?: string
   draftState?: 'open' | 'created' | 'superseded'
   summary?: string
   tasks?: { title: string; side: '前端' | '后端'; botName: string; criteria: string[] }[]

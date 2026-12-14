@@ -1,16 +1,11 @@
-import type { CheckResult, Criterion, Run, Task } from './types'
+import type { Criterion, Run, Task } from './types'
 
 export function hasValue(value?: string | null): value is string {
   return !!value?.trim() && !/^(未知|unknown|—|-)$/i.test(value.trim())
 }
 
-// The workflow can allow a merge for skipped or baseline-failing checks.
-// Report the actual evidence for each criterion separately from that decision.
-export function criterionStatus(c: Criterion, checks: CheckResult[]) {
-  const results = checks.filter(check => check.criteria?.includes(c.id))
-  const statuses = results.length ? results.map(r => r.status) : [c.status]
-  if (statuses.some(s => s === 'fail' || s === 'error' || s === 'baseline_fail')) return 'fail'
-  return statuses.every(s => s === 'pass') ? 'pass' : 'pending'
+export function criterionStatus({ status }: Criterion) {
+  return status === 'pass' || status === 'fail' ? status : 'pending'
 }
 
 export function taskDependencies(task: Task, projectTasks: Task[]) {

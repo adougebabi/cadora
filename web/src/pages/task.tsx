@@ -24,7 +24,7 @@ import { api } from '@/lib/backend'
 import type { Bot as TaskBot, CheckResult, Run, RunUsage, StepSkip, Task } from '@/lib/types'
 import { type Tone } from '@/lib/status'
 
-const runTone: Record<Run['state'], Tone> = { queued: 'neutral', running: 'info', succeeded: 'success', failed: 'destructive', lost: 'warning', suspended: 'warning', canceled: 'neutral' }
+const runTone: Record<Run['state'], Tone> = { queued: 'neutral', running: 'info', succeeded: 'success', failed: 'destructive', lost: 'warning', suspended: 'warning', transient: 'warning', canceled: 'neutral' }
 
 export default function TaskPage() {
   const { t } = useTranslation()
@@ -58,7 +58,7 @@ function ApiRecovery({ task }: { task: Task }) {
   const ready = apiReady(engines.data?.find(e => e.key === 'api')?.api)
   return (
     <div className="space-y-2 text-[13px]">
-      {space && limit && (limit.state === 'limited' || !!limit.resets?.length) && <dl><EngineLimit spaceId={space.id} spaceName={space.name} engine={limit} /></dl>}
+      {space && limit && limit.state === 'limited' && <dl><EngineLimit spaceId={space.id} spaceName={space.name} engine={limit} /></dl>}
       {limit?.state !== 'limited' && <p className="flex items-start gap-2 rounded-lg bg-muted p-3">
         <CircleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
         {task.quotaTarget ? '本地拦截已解除。请确认服务商额度已恢复，再手动重试。'
@@ -121,7 +121,9 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
         <div className="contents @4xl:block @4xl:min-w-0 @4xl:space-y-6 @4xl:p-6">
           <div className="min-w-0 space-y-5 @max-4xl:px-4 @max-4xl:pt-3">
             <TaskHeading task={task} parent={parent} summary={summary} botName={bot ? botLabel(bot) : executorId} attempt={attempt} />
-            {task.engineFailure ? <ApiRecovery task={task} /> : hasValue(task.parkedReason) && (
+            {task.state === 'canceled' ? task.parkedReason?.trim() && (
+              <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">取消原因：{task.parkedReason}</p>
+            ) : task.engineFailure ? <ApiRecovery task={task} /> : hasValue(task.parkedReason) && (
               <p className="flex items-start gap-1.5 rounded-lg bg-warning/10 p-3 text-[13px] text-warning">
                 <CircleAlert className="mt-0.5 size-4 shrink-0" />
                 <span className="min-w-0 [overflow-wrap:anywhere]">{task.parkedReason}</span>
@@ -147,7 +149,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
               </div>
             )}
             <DesignSection task={task} pid={pid} />
-            <Acceptance criteria={task.criteria ?? []} checks={verification.data?.checks} />
+            <Acceptance criteria={task.criteria ?? []} />
             {subtasks.length > 0 && <SubtaskSection subtasks={subtasks} pid={pid} bots={bots.data} />}
             {pairs.length === 0 && verification.data && verification.data.screenshots.some((s) => s.artifactId) && (
               <Section title={t('task.screenshots')}>
@@ -303,6 +305,9 @@ function RelatedTaskRow({ task, pid, bots }: { task: Task; pid: string; bots?: T
             <span className="font-mono text-xs text-muted-foreground tabular-nums">{task.id}</span>{' '}
             {task.title}
           </span>
+          {bots && task.state === 'canceled' && task.parkedReason?.trim() && (
+            <span className="block text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{blockedReason(task)}</span>
+          )}
           {blocked && (
             <span className="block text-[13px] font-medium text-warning [overflow-wrap:anywhere]">
               {blockedReason(task) || t(`taskState.${task.state}`)}

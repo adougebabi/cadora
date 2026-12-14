@@ -535,7 +535,7 @@ func (s *Store) SkipDesign(id, by string) (*model.Task, error) {
 			return err
 		}
 		closeDecisions(tx, design)
-		if _, err := tx.Exec("UPDATE tasks SET state='canceled', parked_reason='', design_skip=?, updated=? WHERE id=?", rec, now, design); err != nil {
+		if _, err := tx.Exec("UPDATE tasks SET state='canceled', parked_reason='跳过设计', design_skip=?, updated=? WHERE id=?", rec, now, design); err != nil {
 			return err
 		}
 		if designTask.PrototypeID != "" {

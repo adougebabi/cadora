@@ -61,7 +61,7 @@ function EngineChoice({ bot }: { bot: Bot }) {
         <p className="text-xs text-muted-foreground">{t('bot.engineHint')}</p>
       </div>
       {(spaces.data ?? []).filter(s => projectSpaces.includes(s.id)).map(s =>
-        s.engines.filter(e => bot.engineKey !== 'api' && e.name === bot.engine && (e.state === 'limited' || e.resets?.length) && list.some(item => item.label === e.name)).map(e => (
+        s.engines.filter(e => bot.engineKey !== 'api' && e.name === bot.engine && e.state === 'limited' && list.some(item => item.label === e.name)).map(e => (
           <dl key={s.id + e.name} className="text-[13px]">
             <EngineLimit spaceId={s.id} spaceName={s.name} engine={e} />
           </dl>

@@ -1,3 +1,4 @@
+import { blockedTasks } from '@/lib/engine-impact'
 // In-memory stand-in for the control plane API. Swap these functions for fetch calls later;
 // the query hooks in lib/queries.ts stay the same.
 import * as seed from './data'
@@ -103,6 +104,36 @@ function engineFields(key: string) {
   return { engineKey: key, engine: labels[key] ?? key, model: key === 'api' ? config.model : undefined }
 }
 
+function resumeTasks(id: string, engine: string) {
+  db.inbox = db.inbox.filter(i => i.id !== `quota:${id}:${engine}`)
+  for (const r of db.runs.filter(r => r.spaceId === id && r.engine === engine && r.state === 'suspended')) {
+    r.state = 'failed'
+    const bot = db.bots.find(b => b.id === r.botId)
+    if (bot?.status === 'stuck') Object.assign(bot, { status: 'idle', activity: '' })
+    Object.assign(db.tasks.find(t => t.id === r.taskId)!, { state: 'ready', queueWait: undefined, parkedReason: '', quotaTarget: undefined })
+    db.runs.unshift({ ...r, id: r.id + '-retry', state: 'queued', summary: '排队中', startedAt: 0, endedAt: undefined, minutes: 0 })
+  }
+}
+
+if (typeof window !== 'undefined') window.setTimeout(() => {
+  const codex = db.spaces.find(s => s.id === 'vps-a')?.engines.find(e => e.name === 'Codex')
+  if (!codex?.localPause || codex.state !== 'limited') return
+  codex.state = 'ok'
+  codex.localPause = false
+  mockQuota.markReset('vps-a', codex.name)
+  resumeTasks('vps-a', codex.name)
+  notify()
+}, Math.max(0, seed.codexPause.until - Date.now()))
+
+function spacesWithImpact() {
+  return db.spaces.map(space => ({
+    ...space,
+    engines: space.engines.map(engine => ({
+      ...engine, affectedCount: blockedTasks(db.tasks, space.id, engine),
+    })),
+  }))
+}
+
 if (typeof window !== 'undefined') window.setTimeout(() => {
   const rate = db.spaces.find(s => s.id === 'vps-a')?.engines.find(e => e.name === 'API 引擎')
   if (rate) rate.state = 'ok'
@@ -113,8 +144,17 @@ const images = new Map<string, { url: string; image: ChatImage }>()
 const noAssist = { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: '' }
 let provider: ProviderSettings = { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: 'Mock（未配置模型）', assist: noAssist }
 
-function push(m: Message) {
+const pmUnread = new Map([['pm:cc', 2]])
+
+function appendMessage(m: Message) {
   db.messages.push(m)
+  if (m.conversationId.startsWith('pm:') && m.author !== 'user') {
+    pmUnread.set(m.conversationId, (pmUnread.get(m.conversationId) ?? 0) + 1)
+  }
+}
+
+function push(m: Message) {
+  appendMessage(m)
   notify()
 }
 
@@ -136,7 +176,7 @@ const botReply = [
 /** Writes a bot reply a few characters at a time, the way a model streams tokens. */
 async function streamReply(m: TextMessage, full: string) {
   const live: TextMessage = { ...m, text: '', streaming: true }
-  db.messages.push(live)
+  appendMessage(live)
   for (let i = 0; i < full.length; ) {
     i = Math.min(full.length, i + 3 + Math.floor(Math.random() * 6))
     live.text = full.slice(0, i)
@@ -162,7 +202,7 @@ export const api = {
   overview: (id: string) => respond({
     segments: {
       tasks: { data: db.tasks.filter((t) => t.projectId === id) },
-      spaces: { data: db.spaces },
+      spaces: { data: spacesWithImpact() },
       spend: { data: mockSpend(id) },
       inbox: { data: db.inbox },
     },
@@ -231,7 +271,7 @@ export const api = {
     }
     return respond(total, total)
   },
-  spaces: () => respond(db.spaces, []),
+  spaces: () => respond(spacesWithImpact(), []),
   inbox: () => respond(db.inbox, []),
   messages: (conversationId: string) => respond(db.messages.filter((m) => m.conversationId === conversationId).sort((a, b) => a.at - b.at), []),
   conversations: () => respond(buildConversations(), []),
@@ -293,12 +333,14 @@ export const api = {
   projectQuota: (projectId: string, window: QuotaWindowKey) => mockQuota.projectQuota(projectId, window),
   prototypeInfo: (id: string) =>
     respond<import('@/lib/types').PrototypeInfo | null>(
-      { id, taskId: 'T-22', version: 2, state: 'draft', htmlArtifact: 'A-demo-proto', note: '收藏入口改成长按菜单；收藏夹按时间倒序，空状态带返回入口。', notes: '列表沿用聊天气泡的卡片样式；空状态给出回到聊天的入口。', screenshots: [] },
+      { id, taskId: id === 'P-cad-favorites' ? 'T-248' : 'T-22', version: 2, state: 'draft', htmlArtifact: 'A-demo-proto', note: '收藏入口改成长按菜单；收藏夹按时间倒序，空状态带返回入口。', notes: '列表沿用聊天气泡的卡片样式；空状态给出回到聊天的入口。', screenshots: [] },
       null,
     ),
   async feedback(taskId: string, text: string) {
     await wait(200)
-    push({ id: nextId('g'), conversationId: 'group:cc', author: 'pm', at: Date.now(), kind: 'dispatch', to: 'cc-design-1', taskId, title: '收藏功能', note: '他看了原型，要改：' + text, criteria: 3, rework: true })
+    const task = taskById(taskId)
+    if (!task) return
+    push({ id: nextId('g'), conversationId: 'group:' + task.projectId, author: 'pm', at: Date.now(), kind: 'dispatch', to: task.botId ?? 'cc-design-1', taskId, title: task.title, note: '他看了原型，要改：' + text, criteria: 3, rework: true })
   },
   verification: (taskId: string) =>
     respond<import('@/lib/types').Verification>(
@@ -340,7 +382,9 @@ export const api = {
   cancelRun: async (_id: string) => {},
   login: async (_u: string, _p: string) => ({ user: 'Alex', csrf: '' }),
   logout: async () => {},
-  markRead: async (_id: string) => {},
+  markRead: async (id: string) => {
+    if (id.startsWith('pm:')) pmUnread.set(id, 0)
+  },
   subscribe: (fn: (topics: string[]) => void, onLive?: (live: boolean) => void) => {
     onLive?.(true)
     return subscribe(() => fn([]))
@@ -406,7 +450,7 @@ export const api = {
     return structuredClone(msg)
   },
 
-  async act(taskId: string, action: string, source = '详情菜单') {
+  async act(taskId: string, action: string, reason?: string, source = '详情菜单') {
     await wait(200)
     const t = taskById(taskId)
     if (!t) return
@@ -414,7 +458,9 @@ export const api = {
     if (actionLines[action]) {
       push({ id: nextId('g'), conversationId: group, author: 'user', at: Date.now(), kind: 'event', taskId, text: taskId + ' ' + actionLines[action] })
     }
-    if (action === 'merge') {
+    if (action === 'cancel') {
+      setTask(t, 'canceled', reason)
+    } else if (action === 'merge') {
       setTask(t, 'integrating')
       setTimeout(() => {
         setTask(t, 'done')
@@ -455,7 +501,7 @@ export const api = {
         if (limit?.state === 'limited') throw new ApiError(409, 'LIMITED', limit.limitReason ?? '请先解除额度限制')
         db.runs.unshift({ id: nextId('R-'), taskId, kind: 'dev', botId: t.botId ?? '', spaceId: target?.spaceId ?? 'mac',
           engine: 'API 引擎', state: 'queued', startedAt: Date.now(), minutes: 0, summary: '已手动重试，等待 API 引擎执行' })
-        Object.assign(t, { engineFailure: undefined, parkedReason: undefined, quotaTarget: undefined })
+        Object.assign(t, { engineFailure: undefined, queueWait: undefined, parkedReason: undefined, quotaTarget: undefined })
       }
       if (t.runLimit && t.state === 'parked') {
         t.runLimit += 2
@@ -486,7 +532,7 @@ export const api = {
       const design = db.tasks.find((x) => x.id === gate.designTask)!
       const dev = db.tasks.find((x) => x.id === gate.devTask)!
       const rec = { by: 'me', at: Date.now(), designTask: design.id, devTask: dev.id }
-      setTask(design, 'canceled')
+      setTask(design, 'canceled', '跳过设计')
       design.designSkip = rec
       dev.deps = dev.deps.filter((d) => d !== design.id)
       dev.designSkip = rec
@@ -503,7 +549,7 @@ export const api = {
   async decide(decisionId: string, optionId: string) {
     await wait(200)
     if (optionId === 'skip' && decisionId === 'D-7') {
-      const task = await api.act('T-16', 'skip', '决策卡片')
+      const task = await api.act('T-16', 'skip', undefined, '决策卡片')
       return { stepSkip: task?.stepSkips?.at(-1) }
     }
     db.messages.forEach((m) => {
@@ -540,7 +586,7 @@ export const api = {
       db.tasks.push({ id: 'T-24', projectId: 'cc', kind: 'spike', title: '调研：ComfyUI 超时和取消机制', state: 'developing', botId: 'cc-dev-2', criteria: [{ id: 'C1', text: '应产出一份决策笔记：选项、取舍、推荐' }], deps: [], reworkCount: 0, updatedAt: Date.now(), flags: [] })
       push({ id: nextId('g'), conversationId: 'group:cc', author: 'pm', at: Date.now(), kind: 'dispatch', to: 'cc-dev-2', taskId: 'T-24', title: '调研：ComfyUI 超时和取消机制', note: '限 30 分钟，不写代码，产出一份决策笔记：有哪些做法、各自代价、你推荐哪个。', criteria: 1 })
     } else if (t && optionId === 'cancel') {
-      setTask(t, 'canceled')
+      setTask(t, 'canceled', '按决策结果取消')
       addEvent('cc', 'T-16 已取消')
     } else if (t) {
       t.reworkCount = 1
@@ -629,17 +675,11 @@ export const api = {
       Object.assign(e.resets![0], { canceledBy: 'demo', canceledAt: Date.now() })
       return
     }
+    if (e.state !== 'limited') return
     mockQuota.markReset(id, engine)
-    Object.assign(e, { state: 'ok', resetActive: true, until: 0, limitReason: '', utilization: 0, resets: [{ id: 1, user: 'demo', at: Date.now() }] })
-    db.inbox = db.inbox.filter(i => i.id !== `quota:${id}:${engine}`)
-    for (const r of db.runs.filter(r => r.spaceId === id && r.engine === engine && r.state === 'suspended')) {
-      r.state = 'failed'
-      r.summary = '已手动取消额度限制'
-      const bot = db.bots.find(b => b.id === r.botId)
-      if (bot?.status === 'stuck') Object.assign(bot, { status: 'idle', activity: '' })
-      Object.assign(db.tasks.find(t => t.id === r.taskId)!, { state: 'ready', parkedReason: '', quotaTarget: undefined })
-      db.runs.unshift({ ...r, id: r.id + '-retry', state: 'queued', summary: '排队中', startedAt: 0, endedAt: undefined, minutes: 0 })
-    }
+    const at = Date.now()
+    Object.assign(e, { state: 'ok', resetActive: false, until: 0, limitReason: '', utilization: 0, localPause: false, resets: [{ id: at, user: 'demo', at, localPause: e.localPause }, ...(e.resets ?? [])] })
+    resumeTasks(id, engine)
   },
   async cleanupSpace(id: string) {
     await wait(500)
@@ -898,9 +938,17 @@ function withGate(t: Task): Task {
   return { ...t, skipDesign: { designTask: design.id, devTask: dev.id, allowed, reason } }
 }
 
-function setTask(t: Task, state: Task['state']) {
+function setTask(t: Task, state: Task['state'], reason?: string) {
   t.state = state
   t.updatedAt = Date.now()
+  if (state === 'canceled') {
+    t.parkedReason = reason?.trim() || '用户主动取消'
+    const parent = t.parentId && taskById(t.parentId)
+    if (parent && parent.kind === 'parent' && parent.state !== 'canceled'
+      && db.tasks.filter(child => child.parentId === parent.id).every(child => child.state === 'canceled')) {
+      setTask(parent, 'done')
+    }
+  }
 }
 
 function projectQueue(projectId: string): QueueEntry[] {
@@ -969,10 +1017,12 @@ function buildConversations(): Conversation[] {
   const inboxLast = lastOf('inbox')
   list.push({ id: 'inbox', kind: 'inbox', title: '收件箱', preview: inboxLast ? previewOf(inboxLast) : '', at: Math.max(inboxLast?.at ?? 0, ...db.inbox.map((i) => i.at)), unread: 0, pending: db.inbox.filter(i => !i.waiting).length })
   for (const p of db.projects) {
-    const pm = lastOf(`pm:${p.id}`)
+    const pmId = `pm:${p.id}`
+    const pm = lastOf(pmId)
+    const unread = pmUnread.get(pmId) ?? 0
     const g = lastOf(`group:${p.id}`)
     const pending = db.inbox.filter((i) => !i.waiting && i.projectId === p.id).length
-    list.push({ id: `pm:${p.id}`, kind: 'pm', projectId: p.id, title: p.name, preview: previewOf(pm), at: pm?.at ?? 0, unread: p.id === 'cc' ? 2 : 0, pending })
+    list.push({ id: pmId, kind: 'pm', projectId: p.id, title: p.name, preview: previewOf(pm), at: pm?.at ?? 0, unread, pending })
     list.push({ id: `group:${p.id}`, kind: 'group', projectId: p.id, title: p.name, preview: previewOf(g), at: g?.at ?? 0, unread: p.id === 'cc' ? 5 : 0, pending: 0 })
   }
   return list

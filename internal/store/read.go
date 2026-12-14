@@ -408,32 +408,42 @@ func (s *Store) Spaces() ([]model.Space, error) {
 		out = append(out, sp)
 	}
 	rows.Close()
+	impact, err := s.engineImpact()
+	if err != nil {
+		return nil, err
+	}
 	for i := range out {
 		sp := &out[i]
 		if err := s.db.QueryRow("SELECT COUNT(*) FROM runs WHERE space_id=? AND state='running'", sp.ID).Scan(&sp.SlotsUsed); err != nil {
 			return nil, err
 		}
-		er, err := s.db.Query("SELECT engine,state,limited_until,utilization,limit_reason,limit_reset,limit_source='quick_failure',reset_id<>0 FROM engine_accounts WHERE space_id=? ORDER BY rowid", sp.ID)
+		er, err := s.db.Query(`SELECT e.engine,e.state,e.limited_until,e.utilization,e.limit_reason,e.limit_reset,e.limit_source,e.limit_source='quick_failure',e.reset_id<>0,
+			e.limit_bot,coalesce(b.name,e.limit_bot),e.probe_at,e.probe_note
+			FROM engine_accounts e LEFT JOIN bots b ON b.id=e.limit_bot WHERE e.space_id=? ORDER BY e.rowid`, sp.ID)
 		if err != nil {
 			return nil, err
 		}
 		for er.Next() {
 			var e model.EngineState
-			if err := er.Scan(&e.Name, &e.State, &e.Until, &e.Utilization, &e.LimitReason, &e.LimitReset, &e.LocalPause, &e.ResetActive); err != nil {
+			if err := er.Scan(&e.Name, &e.State, &e.Until, &e.Utilization, &e.LimitReason, &e.LimitReset, &e.LimitSource, &e.LocalPause, &e.ResetActive,
+				&e.LimitBot, &e.LimitBotName, &e.ProbeAt, &e.ProbeNote); err != nil {
 				er.Close()
 				return nil, err
+			}
+			if e.State == "limited" {
+				e.AffectedCount = len(impact[engineKey{sp.ID, e.Name}])
 			}
 			sp.Engines = append(sp.Engines, e)
 		}
 		er.Close()
-		history, err := s.db.Query("SELECT engine,id,actor,at,canceled_by,canceled_at FROM quota_resets WHERE space_id=? ORDER BY id DESC", sp.ID)
+		history, err := s.db.Query("SELECT engine,id,actor,at,canceled_by,canceled_at,local_pause FROM quota_resets WHERE space_id=? ORDER BY id DESC", sp.ID)
 		if err != nil {
 			return nil, err
 		}
 		for history.Next() {
 			var name string
 			var reset model.QuotaReset
-			if err := history.Scan(&name, &reset.ID, &reset.User, &reset.At, &reset.CanceledBy, &reset.CanceledAt); err != nil {
+			if err := history.Scan(&name, &reset.ID, &reset.User, &reset.At, &reset.CanceledBy, &reset.CanceledAt, &reset.LocalPause); err != nil {
 				history.Close()
 				return nil, err
 			}
@@ -460,6 +470,61 @@ func (s *Store) Spaces() ([]model.Space, error) {
 		pr.Close()
 		if sp.Running, err = s.slotRuns(sp.ID); err != nil {
 			return nil, err
+		}
+	}
+	return out, nil
+}
+
+type engineKey struct{ space, engine string }
+
+// engineImpact finds, per engine account, the open tasks that cannot be dispatched because the account is
+// limited or locally paused (T-306): queued tasks the scheduler holds for it, and parked tasks whose last
+// run was suspended on it. Same rules the task cards use (waitReasons and refreshSuspension).
+func (s *Store) engineImpact() (map[engineKey]map[string]bool, error) {
+	out := map[engineKey]map[string]bool{}
+	add := func(spaceID, name, task string) {
+		k := engineKey{spaceID, name}
+		if out[k] == nil {
+			out[k] = map[string]bool{}
+		}
+		out[k][task] = true
+	}
+	var limited bool
+	if err := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM engine_accounts WHERE state='limited')").Scan(&limited); err != nil || !limited {
+		return out, err
+	}
+	rows, err := s.db.Query(`SELECT r.task_id, r.space_id, r.engine FROM runs r JOIN tasks t ON t.id=r.task_id
+		JOIN engine_accounts e ON e.space_id=r.space_id AND e.engine=r.engine AND e.state='limited'
+		WHERE t.state='parked' AND ` + quotaWaitingRun + ` AND NOT EXISTS(SELECT 1 FROM runs n WHERE n.task_id=r.task_id AND n.rowid>r.rowid)`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var task, spaceID, name string
+		if err := rows.Scan(&task, &spaceID, &name); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		add(spaceID, name, task)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	projects, err := s.db.Query(`SELECT DISTINCT project_id FROM tasks WHERE state NOT IN ('done','canceled','parked') AND kind<>'parent'`)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for projects.Next() {
+		var id string
+		projects.Scan(&id)
+		ids = append(ids, id)
+	}
+	projects.Close()
+	for _, id := range ids {
+		for task, target := range s.waitReasons(id).targets {
+			add(target.SpaceID, target.Name, task)
 		}
 	}
 	return out, nil

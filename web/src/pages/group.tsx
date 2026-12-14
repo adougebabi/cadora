@@ -1,22 +1,23 @@
 import { useIsDesktop } from '@/lib/use-desktop'
-import { GroupBar, useScrollCollapse } from '@/components/layout/group-bar'
+import { GroupBar } from '@/components/layout/group-bar'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
-import { BookOpen, ClipboardList, SlidersHorizontal, Bell, Ellipsis, ListOrdered, Moon, Search, Settings, Sun, UsersRound } from 'lucide-react'
+import { BookOpen, ClipboardList, SlidersHorizontal, Bell, Ellipsis, Moon, Search, Settings, Sun, UsersRound } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EmptyState, ListSkeleton, QueryView } from '@/components/common'
 import { Tabs, TabsContent } from '@/components/ui/tabs'
 import { Input } from '@/components/ui/input'
 import { groupTaskLabel } from '@/lib/status'
 import { isRunningTask } from '@/lib/queue'
+import { boardCardCount } from '@/lib/board-counts'
 import { cn } from '@/lib/utils'
-import { TaskQueue, TaskBoard, TaskBoardError, TaskBoardSkeleton } from '@/components/task'
+import { TaskBoard, TaskBoardError, TaskBoardSkeleton } from '@/components/task'
 import { NewTaskButton } from '@/components/task/new-task'
 import { Composer, MessageList } from '@/components/chat'
 import { ChatDropZone } from '@/components/chat/images'
-import { useBots, useTeam, useMarkRead, useMessages, useProject, useTasks } from '@/lib/queries'
+import { useBots, useTeam, useKnowledge, useMarkRead, useMessages, useProject, useTasks } from '@/lib/queries'
 import { groupDispatches, messageTasks } from '@/components/chat/group-message'
 import KnowledgePanel from './knowledge'
 import { rememberGroupView, useUi, type GroupView } from '@/store/ui'
@@ -32,9 +33,10 @@ export function KnowledgePage() {
   return <GroupView pid={pid} tab="knowledge" />
 }
 
-function GroupView({ pid, tab, label }: { pid: string; tab: 'chat' | 'board' | 'queue' | 'knowledge'; label?: string }) {
+function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: string }) {
   const { t } = useTranslation()
   const project = useProject(pid)
+  const knowledge = useKnowledge(pid)
   const bots = useTeam(pid)
   const onRecord = useBots(pid)
   const tasks = useTasks(pid)
@@ -70,9 +72,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: 'chat' | 'board' | '
     setFiltering(open)
     if (!open) { setThread(''); setQuery('') }
   }
-  const view: GroupView = tab === 'queue' ? 'board' : tab
-  useEffect(() => rememberGroupView(pid, view), [pid, view])
-  const { collapsed, handlers } = useScrollCollapse(`${pid}:${view}`)
+  useEffect(() => rememberGroupView(pid, tab), [pid, tab])
   const team = bots.data ?? []
   const desktop = useIsDesktop('(min-width: 769px)')
   const [toolbar, setToolbar] = useState<'search' | 'filter'>()
@@ -91,12 +91,11 @@ function GroupView({ pid, tab, label }: { pid: string; tab: 'chat' | 'board' | '
     />
   )
   const items = tasks.data?.filter(task => !task.parentId && task.state !== 'canceled') ?? []
+  const boardTotal = useMemo(() => tasks.data ? boardCardCount(tasks.data) : undefined, [tasks.data])
   const referenced = new Set(timeline.data?.flatMap(messageTasks))
   const threads = items.filter(task => referenced.has(task.id)).slice(0, 4)
   const current = threads.find(task => task.id === thread)
   const menu = <>
-    {/* T-191: the board toolbar keeps one row, so the queue view moves here. */}
-    {view === 'board' && <DropdownMenuItem onClick={() => navigate({ to: '/p/$pid/group', params: { pid }, search: { tab: 'queue', label } })}><ListOrdered />任务队列</DropdownMenuItem>}
     <DropdownMenuItem onClick={() => openMembers(pid)}><UsersRound />{t('group.members')}</DropdownMenuItem>
     {desktop && <>
       <DropdownMenuItem onClick={() => navigate({ to: '/inbox' })}><Bell />公共收件箱</DropdownMenuItem>
@@ -106,13 +105,13 @@ function GroupView({ pid, tab, label }: { pid: string; tab: 'chat' | 'board' | '
   </>
   return (
     <div className="flex h-full min-w-0 flex-col bg-sidebar lg:pt-3.5 lg:pe-3.5">
-      <section {...handlers} className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background lg:rounded-t-xl lg:border lg:border-b-0">
-        <GroupBar menu={menu} online={bots.data?.filter(b => b.status !== 'offline').length} name={name} view={view} onChange={setTab} boardCount={tasks.data ? items.length : undefined} collapsed={collapsed}
+      <section className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background lg:rounded-t-xl lg:border lg:border-b-0">
+        <GroupBar menu={menu} online={bots.data?.filter(b => b.status !== 'offline').length} name={name} view={tab} onChange={setTab} boardCount={boardTotal} knowledgeCount={knowledge.data?.docs.length}
           actions={<>
             {!desktop && tab === 'chat' && <>
               <Button variant="ghost" size="icon-touch" className="relative" aria-label="看板" onClick={() => setTab('board')}>
                 <ClipboardList />
-                {tasks.data && <span className="absolute -top-0.5 -end-0.5 min-w-4 rounded-full bg-primary px-1 text-xs leading-4 text-primary-foreground">{items.length}</span>}
+                {boardTotal !== undefined && <span className="absolute -top-0.5 -end-0.5 min-w-4 rounded-full bg-primary px-1 text-xs leading-4 text-primary-foreground">{boardTotal}</span>}
               </Button>
               <Button variant="ghost" size="icon-touch" aria-label="知识" onClick={() => setTab('knowledge')}><BookOpen /></Button>
             </>}
@@ -133,8 +132,8 @@ function GroupView({ pid, tab, label }: { pid: string; tab: 'chat' | 'board' | '
             </DropdownMenu>}
           </>}
         />
-        <Tabs key={pid} value={view} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
-          {view === 'chat' && <TabsContent value="chat" className="min-h-0">
+        <Tabs key={pid} value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
+          {tab === 'chat' && <TabsContent value="chat" className="min-h-0">
             <ChatDropZone conversationId={`group:${pid}`} className="flex h-full min-h-0 flex-col">
               {filtering && <div id="group-chat-filter" className="flex shrink-0 flex-wrap items-center gap-2 bg-background px-3 pb-2 pt-1 lg:gap-1.5 sm:px-5" role="group" aria-label="筛选群聊">
                 <button className="filter-chip" aria-pressed={!current} onClick={() => setThread('')}>全部消息</button>
@@ -167,14 +166,14 @@ function GroupView({ pid, tab, label }: { pid: string; tab: 'chat' | 'board' | '
               />
             </ChatDropZone>
           </TabsContent>}
-          {view === 'board' && <TabsContent value="board" className="min-h-0 overflow-y-auto">
+          {tab === 'board' && <TabsContent value="board" className="min-h-0 overflow-y-auto">
             <QueryView
               query={tasks}
               loading={<TaskBoardSkeleton headerAction={createTask} />}
               error={retry => <TaskBoardError onRetry={retry} headerAction={createTask} />}
-              empty={tab === 'queue' ? <TaskQueue tasks={[]} pid={pid} label={label} /> : renderBoard([])}
+              empty={renderBoard([])}
             >
-              {tab === 'queue' ? list => <TaskQueue tasks={list} pid={pid} label={label} /> : renderBoard}
+              {renderBoard}
             </QueryView>
           </TabsContent>}
           <TabsContent value="knowledge" className="min-h-0">

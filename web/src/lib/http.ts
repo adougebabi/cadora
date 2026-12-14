@@ -81,6 +81,8 @@ export const httpApi = {
   /** Prototypes are served by the control plane into a sandboxed iframe. */
   prototype: async (id: string) => ({ url: `/api/v1/prototypes/${enc(id)}/view` }) as { url?: string; html?: string },
 
+  retryReply: (conversationId: string, replyId: string) =>
+    call<{ messageId: string }>('POST', `/conversations/${enc(conversationId)}/messages/${enc(replyId)}/retry`, {}),
   send: (conversationId: string, text: string, to?: string, images?: string[]) =>
     call<TextMessage>('POST', `/conversations/${enc(conversationId)}/messages`, { text, ...(to ? { to } : {}), ...(images?.length ? { images } : {}) }),
   /** Uploads one image as its own object; the message later refers to it by id. */
@@ -103,7 +105,7 @@ export const httpApi = {
   },
   imageUrl: (id: string, download = false) => `/api/v1/images/${enc(id)}${download ? '?download=1' : ''}`,
   markRead: (conversationId: string) => call('POST', `/conversations/${enc(conversationId)}/read`),
-  act: (taskId: string, action: string) => call<Task>('POST', `/tasks/${enc(taskId)}/actions/${enc(action)}`),
+  act: (taskId: string, action: string, reason?: string) => call<Task>('POST', `/tasks/${enc(taskId)}/actions/${enc(action)}`, reason ? { reason } : undefined),
   decide: (decisionId: string, optionId: string) => call<{ stepSkip?: StepSkip }>('POST', `/decisions/${enc(decisionId)}/choose`, { option: optionId }),
   resolveInbox: (id: string) => call('POST', `/inbox/${enc(id)}/dismiss`),
   saveSettings: (projectId: string, patch: Partial<ProjectSettings>) => call('PATCH', `/projects/${enc(projectId)}/settings`, patch),

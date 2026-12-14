@@ -114,9 +114,20 @@ func TestDependencyChainPool(t *testing.T) {
 // C3: the incoming tail is not a member, and a self-loop is a cycle.
 func TestDependencyChainCycle(t *testing.T) {
 	s, _, _, _ := spaceSetup(t)
-	tail := chainTask(t, s, false, "T-2")
-	a := chainTask(t, s, false, "T-3")
+	// Creating a task only accepts existing prerequisites, so close the cycle
+	// afterwards the way legacy rows (or a later edit) would have it.
+	tail := chainTask(t, s, false)
+	a := chainTask(t, s, false)
 	b := chainTask(t, s, false, a)
+	if err := store.ExecForTest(s, `UPDATE tasks SET deps=json_array(?) WHERE id=?`, a, tail); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ExecForTest(s, `UPDATE tasks SET deps=json_array(?) WHERE id=?`, b, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReportQueueProgress(); err != nil {
+		t.Fatal(err)
+	}
 	msg := chainMessages(t, s, "形成循环依赖", 1)
 	if strings.Contains(msg, tail) || !strings.Contains(msg, a+"、"+b) {
 		t.Fatal(msg)
@@ -128,7 +139,13 @@ func TestDependencyChainCycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	chainMessages(t, s, "形成循环依赖", 1)
-	chainTask(t, s, false, "T-4")
+	self := chainTask(t, s, false)
+	if err := store.ExecForTest(s, `UPDATE tasks SET deps=json_array(?) WHERE id=?`, self, self); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReportQueueProgress(); err != nil {
+		t.Fatal(err)
+	}
 	chainMessages(t, s, "形成循环依赖", 2)
 	if _, err := s.TaskAction(a, "pause"); err != nil {
 		t.Fatal(err)

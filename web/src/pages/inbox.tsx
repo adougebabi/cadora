@@ -1,6 +1,6 @@
+import { Markdown } from '@/components/chat/markdown'
 import { useIsDesktop } from '@/lib/use-desktop'
-import { Composer, MessageList } from '@/components/chat'
-import { ChatDropZone } from '@/components/chat/images'
+import { MessageList } from '@/components/chat'
 import { ResetButton } from '@/components/engine-limit'
 import { TaskChip } from '@/components/chat/thinking'
 import { useTranslation } from 'react-i18next'
@@ -170,10 +170,7 @@ export default function InboxPage() {
           </>
         }
       />
-      {desktop ? <ChatDropZone conversationId="inbox" className="flex flex-1 flex-col">
-        {content}
-        <Composer conversationId="inbox" placeholder={t('inbox.askPlaceholder')} />
-      </ChatDropZone> : content}
+      {content}
     </div>
   )
 }
@@ -326,7 +323,7 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
         <ChatCardTitle className="font-semibold">
           {item.taskId && item.projectId && <TaskChip id={item.taskId} onClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: {pid:item.projectId!,tid} })} />}
           {item.taskId && item.title.startsWith(item.taskId + ' ') ? item.title.slice(item.taskId.length + 1) : item.title}</ChatCardTitle>
-        {item.detail && <p className="text-sm text-muted-foreground whitespace-pre-line [overflow-wrap:anywhere]">{item.detail}</p>}
+        {item.detail && <div className="text-sm text-muted-foreground"><Markdown text={item.detail} /></div>}
       </ChatCardText>
       {(actions.length > 0 || item.affectedTasks?.length || item.quotaTarget) && (
         <ChatCardInset className="px-3 pb-3">
