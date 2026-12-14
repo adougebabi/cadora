@@ -654,9 +654,13 @@ export const api = {
       const task = await api.act('T-16', 'skip', undefined, '决策卡片')
       return { stepSkip: task?.stepSkips?.at(-1) }
     }
+    let chosenLabel: string | undefined
+    let draftConv: string | undefined
     db.messages.forEach((m) => {
       if (m.kind !== 'decision' || m.decisionId !== decisionId) return
       m.chosen = optionId
+      chosenLabel = m.options.find(o => o.id === optionId)?.label
+      if (m.draft) draftConv = m.conversationId
       if (m.draft && optionId === 'create' && !m.createdTasks) {
         const projectId = m.conversationId.split(':')[1]
         const parentId = 'T-254'
@@ -671,6 +675,9 @@ export const api = {
         })
       }
     })
+    if (draftConv && chosenLabel) {
+      push({ id: nextId('m'), conversationId: draftConv, author: 'user', at: Date.now(), kind: 'text', text: `${decisionId} 选了「${chosenLabel}」`, decisionId })
+    }
     if (decisionId === 'D-draft') return
     if (decisionId === 'D-limit') {
       const task = taskById('T-49')
