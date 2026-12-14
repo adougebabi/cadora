@@ -1,3 +1,4 @@
+import { useIsDesktop } from '@/lib/use-desktop'
 import { Input } from '@/components/ui/input'
 import { apiReady } from '@/lib/types'
 import { useState } from 'react'
@@ -5,7 +6,7 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { Link, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { ChevronLeft, ChevronRight, Cpu, CircleAlert, Cable, LockKeyhole, Info, KeyRound, Plus, Terminal } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Server, Cpu, CircleAlert, Cable, LockKeyhole, Info, KeyRound, Plus, Terminal } from 'lucide-react'
 import { PageHeader, QueryView, Pill, Section, Segmented } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
@@ -16,6 +17,7 @@ import type { AssistInput, CustomEngine, EngineApi, EngineChoice, ProviderInput,
 
 export default function SettingsPage() {
   const { t } = useTranslation()
+  const desktop = useIsDesktop('(min-width: 769px)')
   const theme = useUi((s) => s.theme)
   const setTheme = useUi((s) => s.setTheme)
   const projects = useProjects()
@@ -36,8 +38,14 @@ export default function SettingsPage() {
     </div>
   )
   return (
-    <div className="min-h-svh">
-      <PageHeader title={t('settings.title')} />
+    <div className="min-h-svh bg-background">
+      <PageHeader title={t('settings.title')} back={desktop ? false : 'previous'}
+        actions={!desktop && (
+          <Button variant="ghost" size="touch" className="rounded-full" render={<Link to="/spaces" />}>
+            <Server />{t('spaces.title')}
+          </Button>
+        )}
+      />
       <div className="mx-auto max-w-2xl space-y-6 px-3 py-4 lg:px-6">
         <Section title={t('settings.project')}>
           <ul className="rounded-xl border bg-card p-1 max-lg:space-y-2">

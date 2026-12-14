@@ -1,4 +1,4 @@
-import { createHashHistory, createRootRoute, createRoute, createRouter, lazyRouteComponent as lazy, Outlet } from '@tanstack/react-router'
+import { redirect, createHashHistory, createRootRoute, createRoute, createRouter, lazyRouteComponent as lazy, Outlet } from '@tanstack/react-router'
 import { AppShell } from '@/components/layout'
 import type { ComponentType } from 'react'
 import { toast } from 'sonner'
@@ -19,6 +19,11 @@ const rootRoute = createRootRoute({
 
 const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: '/', component: lazyRouteComponent(() => import('@/pages/home')) })
 const inboxRoute = createRoute({ getParentRoute: () => rootRoute, path: '/inbox', component: lazyRouteComponent(() => import('@/pages/inbox')) })
+const legacyInboxRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/p/cadora/inbox',
+  beforeLoad: () => { throw redirect({ to: '/inbox', replace: true }) },
+})
 const spacesRoute = createRoute({ getParentRoute: () => rootRoute, path: '/spaces', component: lazyRouteComponent(() => import('@/pages/space')) })
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings', validateSearch: (s): { section?: 'engines' } => s.section === 'engines' ? { section: 'engines' } : {}, component: lazyRouteComponent(() => import('@/pages/settings')) })
 const pmRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/pm', component: lazyRouteComponent(() => import('@/pages/pm')) })
@@ -37,7 +42,7 @@ const newProjectRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p
 const setupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/setup', component: lazyRouteComponent(() => import('@/pages/setup')) })
 const protoRoute = createRoute({ getParentRoute: () => rootRoute, path: '/proto/$protoId', validateSearch: (s: Record<string, unknown>): { task?: string } => (typeof s.task === 'string' ? { task: s.task } : {}), component: lazyRouteComponent(() => import('@/pages/proto')) })
 
-const routeTree = rootRoute.addChildren([homeRoute, inboxRoute, spacesRoute, settingsRoute, pmRoute, groupRoute, taskRoute, projectSettingsRoute, knowledgeRoute, newProjectRoute, setupRoute, protoRoute])
+const routeTree = rootRoute.addChildren([homeRoute, inboxRoute, legacyInboxRoute, spacesRoute, settingsRoute, pmRoute, groupRoute, taskRoute, projectSettingsRoute, knowledgeRoute, newProjectRoute, setupRoute, protoRoute])
 
 export const router = createRouter({
   routeTree,
