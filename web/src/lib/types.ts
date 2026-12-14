@@ -605,6 +605,22 @@ export interface TextMessage extends MessageBase, PMChoice, ReplyStatus {
   question?: string
   options?: DecisionCardMessage['options']
   kind: 'text'
+  quota?: {
+    reminderId: string
+    target: QuotaTarget
+    botId: string
+    taskIds: string[]
+    runId: string
+    reason: string
+    manualOnly?: boolean
+    limit?: number
+    unit?: string
+    window?: string
+    waitMinutes?: number
+    remaining?: number
+    waiting?: boolean
+    released?: { at: number; manual: boolean; requeued: string[] }
+  }
   detail?: string
   /** Markdown source; rendered as Markdown in the bubble, raw HTML stays text. */
   text: string
@@ -656,6 +672,7 @@ export interface ProgressMessage extends MessageBase, ReplyStatus {
 }
 
 export interface EventMessage extends MessageBase {
+  quota?: TextMessage['quota']
   kind: 'event'
   detail?: string
   handoff?: string

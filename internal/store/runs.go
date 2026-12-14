@@ -1897,6 +1897,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			}
 			reason := engine + " " + s.limitHint(record.reason(), record.RetryAt, r.ResetAt > now) + "，可用后自动续跑"
 			notice := s.limitNotice(taskID, spaceID, spaceName, engine, record.Source, record.RetryAt, r.ResetAt > now)
+			notice.line.Quota = record.chatCard(taskID)
 			notice.line.Detail = "判定依据：" + reason + "\n原始记录：" + firstNonEmpty(record.Raw, record.RawEvent, r.Summary)
 			if resetID != 0 {
 				detail := firstNonEmpty(record.Raw, record.RawEvent, r.Summary)
