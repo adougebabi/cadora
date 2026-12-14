@@ -65,7 +65,6 @@ export const bots: Bot[] = [
 ]
 
 bots.unshift(
-  { ...bots[1], id: 'cad-design', projectId: 'cadora', name: '设计', status: 'idle', currentTaskId: undefined, activity: undefined },
   { ...bots[0], id: 'cad-pm', costToday: 0.03, projectId: 'cadora', name: 'PM Bot' },
   { ...bots[3], id: 'cad-dev', spaceId: 'vps-a', projectId: 'cadora', name: 'Codex Bot', engine: 'Codex', engineKey: 'codex', currentTaskId: 'T-48', activity: '实现任务标签筛选' },
   { ...bots[2], id: 'cad-ops', projectId: 'cadora', name: 'DevOps Bot', currentTaskId: 'T-49', activity: '等你增加运行次数' },
