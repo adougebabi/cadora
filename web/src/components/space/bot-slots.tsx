@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { useProjects } from '@/lib/queries'
+import { ChevronDown, GitMerge } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { projectSlots } from '@/lib/slots'
 import { formatBeijingTime } from '@/lib/wait-reason'
@@ -44,7 +45,23 @@ function SlotPanel({ spaces, bots, pid, title, updatedAt, boardLayout }: BotSlot
         </button>
       </h3>
       {expanded && <SlotRows rows={rows} updatedAt={updatedAt} />}
+      {boardLayout && <MergeSlots pid={pid} spaces={spaces} />}
     </section>
+  )
+}
+
+function MergeSlots({ pid, spaces }: Pick<BotSlotsProps, 'pid' | 'spaces'>) {
+  const spaceId = useProjects().data?.find(project => project.id === pid)?.mergeSpaceId
+  const merge = spaces?.find(space => space.id === spaceId && space.state === 'online')?.mergeSlots
+  const usage = merge?.used == null || merge.limit == null ? '未知' : `${merge.used}/${merge.limit}`
+  return (
+    <div className="mx-3 flex min-h-11 flex-wrap items-center gap-x-3 border-t py-2 @sm:mx-4 @sm:gap-x-5">
+      <span className="inline-flex items-center gap-1.5 text-sm font-medium">
+        <GitMerge aria-hidden className="size-4 text-muted-foreground" />合并槽位
+      </span>
+      <span className="text-muted-foreground">占用 <span className="text-foreground">{usage}</span></span>
+      <span className="text-muted-foreground">排队合并 {merge?.queued ?? '未知'}</span>
+    </div>
   )
 }
 

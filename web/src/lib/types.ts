@@ -28,6 +28,7 @@ export type SpaceState = 'online' | 'offline' | 'disabled'
 export type CheckStatus = 'pass' | 'fail' | 'error' | 'baseline_fail' | 'skip'
 
 export interface Project {
+  mergeSpaceId?: string
   id: string
   name: string
   repo: string

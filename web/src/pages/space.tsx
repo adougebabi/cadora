@@ -41,7 +41,7 @@ export default function SpacesPage() {
     next?.focus({ preventScroll: true })
   }, [spaces.data])
   return (
-    <div className="min-h-svh bg-[#FAFAFA] dark:bg-background">
+    <div className="spaces-page min-h-full bg-[#FAFAFA] dark:bg-background">
       {!desktop && <PageHeader title={t('spaces.title')} back="previous" />}
       <div className="mx-auto max-w-3xl space-y-6 px-3 py-4 sm:px-6 min-[769px]:py-8">
         {desktop && <h1 className="text-2xl font-semibold tracking-tight">{t('spaces.title')}</h1>}

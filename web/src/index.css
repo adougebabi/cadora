@@ -567,12 +567,12 @@
 }
 
 /* T-182 — mobile floating tab capsule (ui-design-language 二.1). It floats over main; main reserves room so the last row clears it. */
-/* Settings scrolls inside main, including the space reserved for the floating tabs. */
-html:has(main > .settings-page) {
+/* Settings and spaces scroll inside main, including the space reserved for the floating tabs. */
+html:has(main > :is(.settings-page, .spaces-page)) {
   overflow: clip;
   scrollbar-gutter: auto;
 }
-main:has(> .settings-page) { overscroll-behavior-y: contain; }
+main:has(> :is(.settings-page, .spaces-page)) { overscroll-behavior-y: contain; }
 
 .tab-shell { --tab-bar-gap: 14px; --tab-bar-space: calc(3.625rem + var(--tab-bar-gap) + 1rem + env(safe-area-inset-bottom)); }
 .tab-shell > main { padding-bottom: var(--tab-bar-space); scroll-padding-bottom: var(--tab-bar-space); }
