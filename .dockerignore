@@ -14,3 +14,9 @@ examples/plugins/*/engine-*
 *.log
 Dockerfile
 .dockerignore
+# Task evidence, local worktrees and caches: never part of the image, and they bloat the build context.
+artifacts
+.worktrees
+.pnpm-store
+space
+web/e2e

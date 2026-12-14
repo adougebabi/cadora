@@ -12,7 +12,8 @@ FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-bookworm-slim AS web
 WORKDIR /src/web
 RUN npm install -g pnpm@12.28.0
 COPY web/package.json web/pnpm-lock.yaml ./
-RUN pnpm install --frozen-lockfile
+RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
+    pnpm install --frozen-lockfile
 COPY web/ ./
 RUN pnpm build
 
@@ -25,12 +26,16 @@ COPY . .
 COPY --from=web /src/web/dist/ ./internal/webui/dist/
 ARG VERSION=dev
 # Every platform's binary: the server's /install.sh hands them to machines joining as spaces (a Mac, a VPS).
-# This step does not depend on the target platform, so a multi-arch build runs it once.
-RUN set -eu; mkdir -p /out/releases /out/data; \
+# This step does not depend on the target platform, so a multi-arch build runs it once. The four builds run
+# in parallel, and the Go build cache lives in a cache mount rather than in the layer: kept in the layer it
+# was hundreds of MB that every CI run exported to the build cache again.
+RUN --mount=type=cache,id=gobuild,target=/root/.cache/go-build \
+    set -eu; mkdir -p /out/releases /out/data; pids=; \
     for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do \
       GOOS=${t%/*} GOARCH=${t#*/} go build -trimpath -ldflags "-s -w -X main.Version=${VERSION}" \
-        -o /out/releases/cadora-${t%/*}-${t#*/} ./cmd/cadora; \
-    done
+        -o /out/releases/cadora-${t%/*}-${t#*/} ./cmd/cadora & pids="$pids $!"; \
+    done; \
+    fail=0; for p in $pids; do wait "$p" || fail=1; done; [ "$fail" = 0 ]
 ARG TARGETOS TARGETARCH
 RUN cp /out/releases/cadora-${TARGETOS}-${TARGETARCH} /out/cadora
 
