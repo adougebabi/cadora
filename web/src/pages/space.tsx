@@ -111,7 +111,7 @@ function SpaceCard({ space }: { space: Space }) {
         <div className="text-right">
           <Pill tone={tone}>{t(`spaceState.${space.state}`)}</Pill>
           <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-            {space.state === 'online' ? t('spaces.slots', { used: space.running?.length ?? '未知', total: space.slots }) : space.lastSeen > 0 ? t('spaces.lastSeen', { time: ago(space.lastSeen) }) : '暂无在线记录'}
+            {space.state === 'online' ? t('spaces.slots', { used: space.slotsUsed ?? '未知', total: space.slots }) : space.lastSeen > 0 ? t('spaces.lastSeen', { time: ago(space.lastSeen) }) : '暂无在线记录'}
           </p>
         </div>
       </div>
@@ -164,12 +164,12 @@ function SpaceCard({ space }: { space: Space }) {
 function SlotList({ space }: { space: Space }) {
   const { t } = useTranslation()
   const ago = useTimeAgo()
-  // Count from the real runs; when the space did not report them, show no number rather than 0.
+  // Running includes merges, which have their own capacity.
   const known = space.running
   const running = known ?? []
-  const free = known ? Math.max(space.slots - known.length, 0) : 0
+  const free = known && space.slotsUsed != null ? Math.max(space.slots - space.slotsUsed, 0) : 0
   return (
-    <ul className="mx-3 mb-3 space-y-2 lg:space-y-1" aria-label={t('spaces.slots', { used: known?.length ?? '未知', total: space.slots })}>
+    <ul className="mx-3 mb-3 space-y-2 lg:space-y-1" aria-label={t('spaces.slots', { used: space.slotsUsed ?? '未知', total: space.slots })}>
       {running.map((r) => (
         <li key={r.runId}>
           <Link

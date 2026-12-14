@@ -238,8 +238,8 @@ func TestSerialMergeLockAndImmediateRelease(t *testing.T) {
 	}
 	// A hits a conflict: lock releases immediately for B (A goes to conflict repair and does not block B).
 	s.FinishRun(sp, inA.RunID, store.RunResult{Outcome: "failed", Conflict: true, ConflictFiles: []string{"a.ts"}})
-	repairA := next(t, s, sp, "dev", a.ID)
 	inB := next(t, s, sp, "integrate", b.ID)
+	repairA := next(t, s, sp, "dev", a.ID)
 	// C still cannot start while B holds the lock.
 	if r, _ := s.NextRun(sp); r != nil {
 		t.Fatalf("C started while B was merging: %+v", r)

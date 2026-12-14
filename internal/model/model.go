@@ -427,7 +427,7 @@ type Space struct {
 
 // SlotRun is a run occupying one of a space's slots.
 type SlotRun struct {
-	// BotID is the bot the slot counts for: the run's bot, else (integrate runs) the task's owner.
+	// BotID is empty for independent merge slots.
 	BotID        string `json:"botId,omitempty"`
 	RunID        string `json:"runId"`
 	TaskID       string `json:"taskId"`

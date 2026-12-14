@@ -856,13 +856,22 @@ const runnableTaskState = `(t.kind<>'design' OR r.kind='design') AND CASE r.kind
 // Uses the run (r) and task (t) aliases.
 const liveRun = `r.state='running' AND (` + runnableTaskState + `)`
 
-// liveRunsOnSpace counts the live runs on the space given by the SQL expression spaceExpr.
+// MergeSlotsPerSpace is independent of the space's configured worker slots.
+// Workers can claim either kind. The dispatch transaction enforces both limits.
+const MergeSlotsPerSpace = 1
+
+const regularSlot = liveRun + " AND r.kind<>'integrate'"
+
+func mergesOnSpace(spaceExpr string) string {
+	return `(SELECT COUNT(*) FROM runs r JOIN tasks t ON t.id=r.task_id WHERE r.space_id=` + spaceExpr + ` AND ` + liveRun + ` AND r.kind='integrate')`
+}
+
 func liveRunsOnSpace(spaceExpr string) string {
-	return `(SELECT COUNT(*) FROM runs r JOIN tasks t ON t.id=r.task_id WHERE r.space_id=` + spaceExpr + ` AND ` + liveRun + `)`
+	return `(SELECT COUNT(*) FROM runs r JOIN tasks t ON t.id=r.task_id WHERE r.space_id=` + spaceExpr + ` AND ` + regularSlot + `)`
 }
 
 // NextRun hands the first suitable queued run to a space, or returns nil when there is nothing for it.
-// Order: task queue order, then oldest run first.
+// Claim a ready merge in FIFO order, then ordinary work in task queue order.
 // Suitable: the project lets this space do this kind of work, the scheduling rules allow it
 // (dependencies, overlapping changes, how much waits on the person, one merge at a time), and for
 // agent runs the bot's engine — or its fallback — is usable on this space with a free slot.
@@ -888,8 +897,11 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 		} else if err != nil {
 			return err
 		}
-		tx.QueryRow("SELECT "+liveRunsOnSpace("?"), spaceID).Scan(&busy)
-		if busy >= slots {
+		var merging int
+		if err := tx.QueryRow("SELECT "+liveRunsOnSpace("?")+","+mergesOnSpace("?"), spaceID, spaceID).Scan(&busy, &merging); err != nil {
+			return err
+		}
+		if busy >= slots && merging >= MergeSlotsPerSpace {
 			return nil
 		}
 		type cand struct {
@@ -903,8 +915,9 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				COALESCE(b.name,''), COALESCE(b.engine,''), COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), COALESCE(b.model,''), p.repo, COALESCE(NULLIF(t.target_branch,''), p.target_branch), p.settings
 			FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id AND b.enabled AND NOT b.deleted JOIN projects p ON p.id=t.project_id
 			WHERE r.state='queued' AND r.cancel=0 AND coalesce(json_extract(nullif(r.result,''),'$.retryAt'),0)<=? AND (`+runnableTaskState+`)
+			AND CASE WHEN r.kind='integrate' THEN ? ELSE ? END
 			AND NOT EXISTS (SELECT 1 FROM runs active WHERE active.task_id=r.task_id AND active.state='running')
-			ORDER BY `+dispatchOrder, s.now())
+			ORDER BY `+dispatchOrder, s.now(), merging < MergeSlotsPerSpace, busy < slots)
 		if err != nil {
 			return err
 		}
@@ -994,7 +1007,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			}
 			pool := agentRun(c.kind) && !taskPinned(tx, c.taskID) && !c.repair && !c.transient
 			var shares map[string]flow.BotShare
-			if c.kind == "dev" || c.kind == "verify" || c.kind == "integrate" {
+			if c.kind == "dev" || c.kind == "verify" {
 				shares = plans[c.projectID]
 				if shares == nil {
 					plan, err := s.slotSharesTx(tx, c.projectID, sit, fixed)
@@ -1010,8 +1023,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 					}
 					plans[c.projectID] = shares
 				}
-				// Verification and integration use the task's developer share even
-				// when the executor is a verifier or git has no bot of its own.
+				// Verification still uses the task's developer share.
 				if c.kind == "dev" {
 					pool = pool && !fixed[c.taskID]
 					if !pool && shares[c.botID].Additional == 0 {
