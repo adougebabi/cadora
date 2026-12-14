@@ -219,7 +219,7 @@ func TestSetDepsTool(t *testing.T) {
 	tl.confirmed = true
 	made := call(t, tl, "create_tasks", map[string]any{"title": "两步", "tasks": []map[string]any{
 		{"title": "存储层", "criteria": []string{"当保存时，应写入"}},
-		{"title": "接口层", "criteria": []string{"当调用时，应返回"}, "deps": []string{"存储层"}},
+		{"title": "接口层", "module": "订单", "criteria": []string{"当调用时，应返回"}, "deps": []string{"存储层"}},
 	}})
 	raw, _ := json.Marshal(made)
 	tasks, _ := st.Tasks("demo")
@@ -232,7 +232,7 @@ func TestSetDepsTool(t *testing.T) {
 			second = x.ID
 		}
 	}
-	if got, _ := st.Task(second); got == nil || len(got.Deps) != 1 || got.Deps[0] != first {
+	if got, _ := st.Task(second); got == nil || got.Module != "订单" || len(got.Deps) != 1 || got.Deps[0] != first {
 		t.Fatalf("sibling title not resolved: %+v (%s)", got, raw)
 	}
 	if got := call(t, tl, "set_deps", map[string]any{"id": second, "deps": []string{}}); got["error"] != nil {

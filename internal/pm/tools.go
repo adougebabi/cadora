@@ -53,6 +53,7 @@ func createTasksParams(extra map[string]any, required ...string) map[string]any 
 		"title":           map[string]any{"type": "string", "description": "短标题，20 字以内"},
 		"brief":           map[string]any{"type": "string", "description": "给开发 bot 的说明：背景、要做什么、注意什么"},
 		"criteria":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "验收标准，每条用「当……时，应……」"},
+		"module":          map[string]any{"type": "string", "description": "子任务涉及的模块名，同一模块统一命名，不列文件"},
 		"areas":           map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "预计改动的目录或文件"},
 		"deps":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "要先完成的任务：已有任务写编号（如 T-12）；同一次调用里还没编号的任务，写排在它前面那个任务的完整标题。不要编 T-new-1 这类编号"},
 		"parent":          map[string]any{"type": "string", "description": "把这个任务挂到已有任务下做子任务时填父任务编号（如 T-5）；子任务不能再有子任务"},
@@ -74,7 +75,7 @@ func createTasksParams(extra map[string]any, required ...string) map[string]any 
 			"contains":  strArr,
 		}, "criterion")},
 	}
-	taskRequired := []string{"title", "criteria"}
+	taskRequired := []string{"title", "criteria", "module", "deps"}
 	if _, draft := extra["summary"]; draft {
 		taskFields["side"] = map[string]any{"type": "string", "enum": []string{"前端", "后端"}, "description": "草案每项填写主要所属端"}
 		taskRequired = append(taskRequired, "side")
@@ -228,6 +229,7 @@ func (t *tools) run(name, args string) (string, string) {
 				Title         string
 				Brief         string
 				Criteria      []string
+				Module        string
 				Areas         []string
 				Deps          []string
 				Parent        string
@@ -336,7 +338,7 @@ func (t *tools) run(name, args string) (string, string) {
 				checks = append(checks, chk)
 			}
 			botNames = append(botNames, botName)
-			batch = append(batch, store.NewTask{DesignGroup: x.DesignGroup, Title: x.Title, Brief: x.Brief, Bot: bot, Pool: x.Bot == "", Criteria: crit, Areas: x.Areas, Deps: x.Deps, Parent: x.Parent, Checks: checks, Design: x.Design && designTask == "", DesignTask: designTask, DesignScope: scope, DesignReason: x.DesignReason, Images: pickImages(x.Images, recentImages), Priority: x.Priority, Size: x.Size, Labels: x.Labels, By: "pm"})
+			batch = append(batch, store.NewTask{DesignGroup: x.DesignGroup, Title: x.Title, Brief: x.Brief, Bot: bot, Pool: x.Bot == "", Criteria: crit, Module: x.Module, Areas: x.Areas, Deps: x.Deps, Parent: x.Parent, Checks: checks, Design: x.Design && designTask == "", DesignTask: designTask, DesignScope: scope, DesignReason: x.DesignReason, Images: pickImages(x.Images, recentImages), Priority: x.Priority, Size: x.Size, Labels: x.Labels, By: "pm"})
 		}
 		if len(batch) > 0 {
 			tasks, err := t.st.CreateTasks(t.projectID, in.Title, batch)

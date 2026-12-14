@@ -30,6 +30,7 @@ type draftArgs struct {
 	Tasks   []struct {
 		Title         string
 		Side          string
+		Module        string
 		Areas, Labels []string
 		Criteria      []string
 		Deps          []string
@@ -223,6 +224,9 @@ func draftDetail(in draftArgs) string {
 	for i, x := range in.Tasks {
 		fmt.Fprintf(&b, "%d. %s", i+1, x.Title)
 		var tags []string
+		if x.Module != "" {
+			tags = append(tags, x.Module)
+		}
 		if x.Design {
 			tags = append(tags, "先出原型")
 		}

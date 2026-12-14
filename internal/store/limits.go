@@ -50,4 +50,7 @@ func taskMaxRunsFor(st model.ProjectSettings, size string) int {
 }
 
 // The same project order drives the board, live ranks and actual dispatch.
-const dispatchOrder = `t.queue_pos, r.created, r.id`
+const dispatchOrder = `COALESCE((
+ SELECT MIN(history.started) FROM tasks sibling JOIN runs history ON history.task_id=sibling.id
+ WHERE t.parent_id<>'' AND sibling.parent_id=t.parent_id AND (history.started>0 OR history.state='running')
+),9223372036854775807), t.queue_pos, r.created, r.id`

@@ -198,8 +198,9 @@ type Repair struct {
 
 // Situation is what the scheduler knows about the project when it considers a candidate.
 type Situation struct {
-	DoneTasks    map[string]bool     // false value means unfinished, absent key means missing
-	RunningAreas map[string][]string // dev runs in progress: task → areas and the files it changed so far
+	GroupOwner, GroupWait map[string]string
+	DoneTasks             map[string]bool     // false value means unfinished, absent key means missing
+	RunningAreas          map[string][]string // dev runs in progress: task → areas and the files it changed so far
 	// Landing: tasks done developing whose branch is on its way to the target without the person
 	// (verifying, merging): task → areas and changed files. A new dev run touching them waits for the
 	// merge, so it starts from a target that already has their change instead of conflicting with it later.
@@ -237,6 +238,9 @@ func Eligible(c Candidate, s Situation) (bool, string) {
 		if !s.DoneTasks[d] {
 			return false, "依赖 " + d + " 还没完成"
 		}
+	}
+	if id := s.GroupWait[c.TaskID]; c.RunKind == "dev" && id != "" {
+		return false, fmt.Sprintf("等 %s 本轮结束后再开始（同模块或关联子任务）", id)
 	}
 	_, repairing := s.Repairs[c.TaskID]
 	switch c.RunKind {
