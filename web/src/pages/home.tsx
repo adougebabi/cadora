@@ -5,7 +5,7 @@ import { NavigationMenu } from '@/components/layout/menu'
 import { ListSkeleton, EmptyState, ErrorState } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { BotAvatar, MemberAvatar } from '@/components/bot/avatar'
+import { BotAvatar, MemberAvatar, PmUnreadDot } from '@/components/bot/avatar'
 import { useAllBots, useConversations, useProjects } from '@/lib/queries'
 import { useIsDesktop } from '@/lib/use-desktop'
 import type { Conversation } from '@/lib/types'
@@ -155,7 +155,10 @@ function Row({ kind, pid, title, conversation, avatar }: {
                 className="shrink-0 text-xs text-muted-foreground tabular-nums">{formatUpdated(at)}</time>
             )}
           </span>
-          <span className="mt-0.5 block truncate text-[13px] text-muted-foreground">{preview || '还没有消息'}</span>
+          <span className="mt-0.5 flex items-center gap-2 text-[13px] text-muted-foreground">
+            <span className="truncate">{preview || '还没有消息'}</span>
+            {kind === 'pm' && (conversation?.unread ?? 0) > 0 && <PmUnreadDot />}
+          </span>
         </span>
   </>
   const className = 'flex min-h-[76px] items-center gap-3 rounded-xl px-1 py-2.5 hover:bg-black/[0.03] dark:hover:bg-white/5'
