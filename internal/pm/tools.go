@@ -302,7 +302,6 @@ func (t *tools) run(name, args string) (string, string) {
 			}
 		}
 		var batch []store.NewTask
-		var botNames []string
 		for i, x := range in.Tasks {
 			if d := skip[i]; d != nil {
 				dups = append(dups, existing{d.ID, d.Title, d.State})
@@ -319,10 +318,21 @@ func (t *tools) run(name, args string) (string, string) {
 					})
 				}
 			}
-			bot, botName := t.pickDev(x.Bot)
-			if bot == "" {
-				errs = append(errs, "没有可用的开发 bot")
-				break
+			bot := x.Bot
+			if bot == "auto" {
+				bot = ""
+			}
+			if bot != "" {
+				b, err := t.st.SelectBot(t.projectID, "dev", x.Size, bot)
+				if err != nil {
+					errs = append(errs, err.Error())
+					break
+				}
+				if b.ID == "" {
+					errs = append(errs, "指定的开发 bot 不可用："+bot)
+					break
+				}
+				bot = b.ID
 			}
 			crit := make([]model.Criterion, 0, len(x.Criteria))
 			for _, c := range x.Criteria {
@@ -341,8 +351,7 @@ func (t *tools) run(name, args string) (string, string) {
 				}
 				checks = append(checks, chk)
 			}
-			botNames = append(botNames, botName)
-			batch = append(batch, store.NewTask{DesignGroup: x.DesignGroup, Title: x.Title, Brief: x.Brief, Bot: bot, Pool: x.Bot == "", Criteria: crit, Module: x.Module, Areas: x.Areas, Platform: x.Platform, Deps: x.Deps, Parent: x.Parent, Checks: checks, Design: x.Design && designTask == "", DesignTask: designTask, DesignScope: scope, DesignReason: x.DesignReason, Images: pickImages(x.Images, recentImages), Priority: x.Priority, Size: x.Size, Labels: x.Labels, By: "pm"})
+			batch = append(batch, store.NewTask{DesignGroup: x.DesignGroup, Title: x.Title, Brief: x.Brief, Bot: bot, Pool: bot == "", Criteria: crit, Module: x.Module, Areas: x.Areas, Platform: x.Platform, Deps: x.Deps, Parent: x.Parent, Checks: checks, Design: x.Design && designTask == "", DesignTask: designTask, DesignScope: scope, DesignReason: x.DesignReason, Images: pickImages(x.Images, recentImages), Priority: x.Priority, Size: x.Size, Labels: x.Labels, By: "pm"})
 		}
 		if len(batch) > 0 {
 			tasks, err := t.st.CreateTasks(t.projectID, in.Title, batch)
@@ -361,7 +370,13 @@ func (t *tools) run(name, args string) (string, string) {
 			}
 			for i, task := range tasks {
 				x := batch[i]
-				c := created{ID: task.ID, Title: task.Title, Bot: botNames[i], Priority: task.Priority, Labels: task.Labels, Criteria: len(task.Criteria), Queue: task.QueuePos, Parent: task.ParentID, Design: x.DesignTask}
+				name := "待分派"
+				if task.BotID != "" {
+					if b, err := t.st.Bot(task.BotID); err == nil {
+						name = b.Name
+					}
+				}
+				c := created{ID: task.ID, Title: task.Title, Bot: name, Priority: task.Priority, Labels: task.Labels, Criteria: len(task.Criteria), Queue: task.QueuePos, Parent: task.ParentID, Design: x.DesignTask}
 				if x.Design && len(task.Deps) > len(x.Deps) {
 					c.Design = task.Deps[len(task.Deps)-1]
 				}
@@ -737,31 +752,6 @@ func (t *tools) run(name, args string) (string, string) {
 		return jsonText(map[string]string{"id": d.ID}), "提了一个决策"
 	}
 	return fail(fmt.Errorf("没有工具 %s", name))
-}
-
-// pickDev chooses the named dev bot, or the first enabled dev bot that can run on a space.
-func (t *tools) pickDev(want string) (string, string) {
-	bots, _ := t.st.Bots(t.projectID)
-	// Unnamed: prefer an idle bot, then a busy one; a stuck bot (out of quota, failing) comes last.
-	rank := map[string]int{"idle": 0, "working": 1, "waiting": 1, "offline": 2, "stuck": 3}
-	best, bestRank := -1, 99
-	for i, b := range bots {
-		if b.Role == "dev" && b.Enabled && b.EngineKey != "" && (want == "" || b.ID == want || b.Name == want) {
-			if want != "" {
-				return b.ID, b.Name
-			}
-			if r := rank[b.Status]; r < bestRank {
-				best, bestRank = i, r
-			}
-		}
-	}
-	if best >= 0 {
-		return bots[best].ID, bots[best].Name
-	}
-	if want != "" {
-		return t.pickDev("")
-	}
-	return "", ""
 }
 
 // similarOpenTask finds an open task whose title is the same as title, or nearly (one contains the

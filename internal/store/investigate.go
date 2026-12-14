@@ -286,18 +286,15 @@ type Routed struct {
 
 func (s *Store) routeInvestigation(projectID, taskID, cardID, conv, origin string, rep *model.Investigation) {
 	var out Routed
-	bot := s.firstDevBot(projectID)
 	var batch []NewTask
 	for _, p := range rep.Proposals {
 		if p.Confidence != "high" {
 			continue
 		}
-		batch = append(batch, proposalTask(p, taskID, bot))
+		batch = append(batch, proposalTask(p, taskID))
 	}
 	if len(batch) > 0 {
-		if bot == "" {
-			out.Errors = append(out.Errors, "没有可用的开发 bot，建议没能建成任务")
-		} else if tasks, err := s.CreateTasks(projectID, "", batch); err != nil {
+		if tasks, err := s.CreateTasks(projectID, "", batch); err != nil {
 			out.Errors = append(out.Errors, err.Error())
 		} else {
 			ids := []string{}
@@ -356,7 +353,7 @@ func (s *Store) routeInvestigation(projectID, taskID, cardID, conv, origin strin
 	})
 }
 
-func proposalTask(p model.InvestigationProposal, from, bot string) NewTask {
+func proposalTask(p model.InvestigationProposal, from string) NewTask {
 	crit := []model.Criterion{}
 	for _, c := range p.Criteria {
 		if c = strings.TrimSpace(c); c != "" {
@@ -365,7 +362,7 @@ func proposalTask(p model.InvestigationProposal, from, bot string) NewTask {
 	}
 	brief := strings.TrimSpace(p.Brief)
 	brief += fmt.Sprintf("\n\n（来自调查 %s，证据见那次调查的报告）", from)
-	return NewTask{Title: truncate(firstNonEmpty(p.Title, "调查提出的改动"), 60), Brief: brief, Criteria: crit, Areas: p.Areas, Bot: bot, Pool: true, By: "pm"}
+	return NewTask{Title: truncate(firstNonEmpty(p.Title, "调查提出的改动"), 60), Brief: brief, Criteria: crit, Areas: p.Areas, Pool: true, By: "pm"}
 }
 
 // proposalDecision asks the person about a proposal the investigation was not sure of.
@@ -404,11 +401,7 @@ func (s *Store) createFromProposal(d model.Decision) error {
 	if err := json.Unmarshal([]byte(raw), &p); err != nil {
 		return err
 	}
-	bot := s.firstDevBot(d.ProjectID)
-	if bot == "" {
-		return fail(409, "NO_BOT", "没有可用的开发 bot")
-	}
-	tasks, err := s.CreateTasks(d.ProjectID, "", []NewTask{proposalTask(p, d.TaskID, bot)})
+	tasks, err := s.CreateTasks(d.ProjectID, "", []NewTask{proposalTask(p, d.TaskID)})
 	if err != nil {
 		return err
 	}
@@ -419,12 +412,4 @@ func (s *Store) createFromProposal(d model.Decision) error {
 		ids = append(ids, t.ID)
 	}
 	return s.SetTaskOrigin(d.ProjectID, ids, conv, origin)
-}
-
-// firstDevBot is the first enabled dev bot with an engine: the pool's starting point for tasks the flow
-// creates (the pool hands them to whichever suitable bot is free).
-func (s *Store) firstDevBot(projectID string) string {
-	var id string
-	s.db.QueryRow("SELECT id FROM bots WHERE project_id=? AND role='dev' AND enabled=1 AND deleted=0 AND engine_key<>'' ORDER BY position, id LIMIT 1", projectID).Scan(&id)
-	return id
 }

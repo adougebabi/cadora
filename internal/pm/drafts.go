@@ -130,7 +130,15 @@ func (t *tools) addDraftFields(body map[string]any, in draftArgs) {
 				side = "前端"
 			}
 		}
-		_, name := t.pickDev(x.Bot)
+		kind, size, named := "dev", x.Size, x.Bot
+		if named == "auto" {
+			named = ""
+		}
+		if x.Design {
+			kind, size, named = "design", "medium", ""
+		}
+		b, _ := t.st.SelectBot(t.projectID, kind, size, named)
+		name := b.Name
 		if name == "" {
 			name = "待分派"
 		}

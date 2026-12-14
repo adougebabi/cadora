@@ -551,7 +551,7 @@ type NewTask struct {
 	// Checks prove the acceptance criteria (each names the criteria it covers). Written by PM or the
 	// person, never by the dev bot.
 	Checks []model.Check `json:"checks"`
-	// Design asks for a prototype first (when the project has the design stage on and a design bot):
+	// Design asks for a prototype first (when the project has the design stage on):
 	// a design task is created in front, and this task waits for its approval.
 	Design bool `json:"design"`
 	// DesignReason is why the task does or does not need a design first (PM writes it; shown in the task
@@ -621,15 +621,22 @@ func (s *Store) prepareTask(projectID string, in NewTask) (*preparedTask, error)
 	if _, err := s.Project(projectID); err != nil {
 		return nil, err
 	}
-	b, err := s.Bot(in.Bot)
-	if err != nil {
-		return nil, err
+	var err error
+	if in.Bot == "" || in.Bot == "auto" {
+		in.Bot = ""
+		in.Pool = true
 	}
-	if b.ProjectID != projectID || b.Role != "dev" || b.Deleted {
-		return nil, fail(400, "INVALID", "%s is not a dev bot of this project", in.Bot)
-	}
-	if b.EngineKey == "" {
-		return nil, fail(400, "INVALID", "bot %s has no engine that can run on a space", b.Name)
+	if !in.Pool {
+		b, err := s.Bot(in.Bot)
+		if err != nil {
+			return nil, err
+		}
+		if b.ProjectID != projectID || b.Role != "dev" || b.Deleted {
+			return nil, fail(400, "INVALID", "%s is not a dev bot of this project", in.Bot)
+		}
+		if b.EngineKey == "" {
+			return nil, fail(400, "INVALID", "bot %s has no engine that can run on a space", b.Name)
+		}
 	}
 	for i, c := range in.Criteria {
 		if c.ID == "" {
@@ -675,6 +682,13 @@ func (s *Store) prepareTask(projectID string, in NewTask) (*preparedTask, error)
 
 func (s *Store) insertTask(tx *sql.Tx, projectID string, task *preparedTask, designs map[string]string, cards *dispatchBatch) error {
 	in := task.NewTask
+	if in.Pool {
+		b, err := selectBot(tx, projectID, "dev", in.Size, "", in.Bot)
+		if err != nil {
+			return err
+		}
+		in.Bot = b.ID
+	}
 	criteria, checks := in.Criteria, in.Checks
 	var id string
 	group := strings.TrimSpace(in.DesignGroup)
@@ -811,6 +825,9 @@ func queueRun(tx *sql.Tx, now int64, taskID, kind, botID string, attempt int) er
 		return err
 	}
 	engine := "git"
+	if botID == "" && (agentRun(kind) || kind == "verify") {
+		engine = ""
+	}
 	if botID != "" {
 		tx.QueryRow("SELECT engine FROM bots WHERE id=?", botID).Scan(&engine)
 	}
@@ -991,6 +1008,21 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				}
 				c.botID, c.botName, c.engine, c.engineKey, c.fallback, c.model = b.id, b.name, b.engine, b.engineKey, "", b.model
 				tx.Exec("UPDATE runs SET bot_id=?, engine=? WHERE id=?", b.id, b.engine, c.runID)
+			}
+			if c.kind == "verify" {
+				b, err := selectBot(tx, c.projectID, c.kind, c.size, "", c.botID)
+				if err != nil {
+					return err
+				}
+				if b.ID == "" {
+					continue
+				}
+				if b.ID != c.botID {
+					c.botID, c.botName, c.engine, c.engineKey, c.fallback, c.model = b.ID, b.Name, b.Engine, b.EngineKey, b.FallbackEngine, b.Model
+					if _, err := tx.Exec("UPDATE runs SET bot_id=?,engine=? WHERE id=?", b.ID, b.Engine, c.runID); err != nil {
+						return err
+					}
+				}
 			}
 			pool := agentRun(c.kind) && !taskPinned(tx, c.taskID) && !c.repair && !c.transient
 			var shares map[string]flow.BotShare
@@ -2198,8 +2230,11 @@ func (f *flowTx) say(author string, l chatLine) error {
 
 // queueVerify queues the verification and returns the verify bot it goes to ("" when there is none).
 func (f *flowTx) queueVerify() (string, error) {
-	var verifier string
-	f.tx.QueryRow("SELECT id FROM bots WHERE project_id=? AND role='verify' AND enabled=1 AND deleted=0 ORDER BY position LIMIT 1", f.t.ProjectID).Scan(&verifier)
+	b, err := selectBot(f.tx, f.t.ProjectID, "verify", f.t.Size, "", "")
+	if err != nil {
+		return "", err
+	}
+	verifier := b.ID
 	return verifier, queueRun(f.tx, f.now, f.t.ID, "verify", verifier, 1)
 }
 

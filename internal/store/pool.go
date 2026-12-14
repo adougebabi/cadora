@@ -23,8 +23,8 @@ type poolBot struct {
 
 // runRole is the bot role that does a kind of run.
 func runRole(kind string) string {
-	if kind == "design" {
-		return "design"
+	if kind == "design" || kind == "verify" {
+		return kind
 	}
 	return "dev"
 }
@@ -40,6 +40,62 @@ func takesLevel(levels []string, size string) bool {
 	return contains(levels, size)
 }
 
+// SelectBot previews the queued assignee. A named bot is an explicit pin.
+// An empty result leaves automatic work queued until a matching bot exists.
+func (s *Store) SelectBot(project, kind, size, named string) (model.Bot, error) {
+	return selectBot(s.db, project, kind, size, named, "")
+}
+
+// botCandidates filters before ranking, both at creation and when a space claims work.
+func botCandidates(db querier, project, kind, size, named string) ([]model.Bot, error) {
+	rows, err := db.Query("SELECT "+botReadCols+" FROM bots WHERE project_id=? AND role=? AND enabled=1 AND deleted=0 AND engine_key<>'' ORDER BY position,id", project, runRole(kind))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var bots []model.Bot
+	for rows.Next() {
+		b, err := scanBot(rows)
+		if err != nil {
+			return nil, err
+		}
+		if named != "" {
+			if b.ID == named {
+				return []model.Bot{b}, nil
+			}
+			if b.Name != named {
+				continue
+			}
+		} else if !takesLevel(b.Levels, size) {
+			continue
+		}
+		bots = append(bots, b)
+	}
+	return bots, rows.Err()
+}
+
+func selectBot(db querier, project, kind, size, named, preferred string) (model.Bot, error) {
+	var best model.Bot
+	size, err := normSize(size)
+	if err != nil {
+		return best, err
+	}
+	bots, err := botCandidates(db, project, kind, size, named)
+	if err != nil {
+		return best, err
+	}
+	rank := map[string]int{"idle": 0, "working": 1, "waiting": 1, "offline": 2, "stuck": 3}
+	for _, b := range bots {
+		if b.ID == preferred {
+			return b, nil
+		}
+		if best.ID == "" || rank[b.Status] < rank[best.Status] {
+			best = b
+		}
+	}
+	return best, nil
+}
+
 // pickPoolBot returns the bot that should run this task's next run on spaceID, ok=false when no bot of
 // the pool can run it there now.
 func pickPoolBot(tx *sql.Tx, spaceID, projectID, kind, size, previous string) (poolBot, bool) {
@@ -47,29 +103,21 @@ func pickPoolBot(tx *sql.Tx, spaceID, projectID, kind, size, previous string) (p
 }
 
 func pickGrantedBot(tx *sql.Tx, spaceID, projectID, kind, size, previous string, shares map[string]flow.BotShare) (poolBot, bool) {
-	rows, err := tx.Query(`SELECT id, name, engine, engine_key, fallback_engine, model, levels, status FROM bots
-		WHERE project_id=? AND role=? AND enabled=1 AND deleted=0 ORDER BY position, id`, projectID, runRole(kind))
+	bots, err := botCandidates(tx, projectID, kind, size, "")
 	if err != nil {
 		return poolBot{}, false
 	}
 	type row struct {
-		b      poolBot
-		levels []string
-		busy   bool
+		b    poolBot
+		busy bool
 	}
 	var all []row
-	for rows.Next() {
-		var r row
-		var levels, status string
-		rows.Scan(&r.b.id, &r.b.name, &r.b.engine, &r.b.engineKey, &r.b.fallback, &r.b.model, &levels, &status)
-		if shares != nil && shares[r.b.id].Additional == 0 {
+	for _, b := range bots {
+		if shares != nil && shares[b.ID].Additional == 0 {
 			continue
 		}
-		decodeJSON(levels, &r.levels)
-		r.busy = status == "working"
-		all = append(all, r)
+		all = append(all, row{poolBot{b.ID, b.Name, b.Engine, b.EngineKey, b.FallbackEngine, b.Model}, b.Status == "working"})
 	}
-	rows.Close()
 	// Without a slot plan retain the existing previous/idle/busy preference.
 	sort.SliceStable(all, func(i, j int) bool {
 		a, b := all[i], all[j]
@@ -88,9 +136,6 @@ func pickGrantedBot(tx *sql.Tx, spaceID, projectID, kind, size, previous string,
 	// 95% is a preference, not a rejection. Keep a usable primary as a last resort.
 	var reserve poolBot
 	for _, r := range all {
-		if !takesLevel(r.levels, size) {
-			continue
-		}
 		primary := engineUsable(tx, spaceID, r.b.engineKey, r.b.id)
 		if (primary && engineUtilization(tx, spaceID, r.b.engineKey) < NearlyOutOfQuota) || engineUsable(tx, spaceID, r.b.fallback, r.b.id) {
 			return r.b, true
@@ -173,7 +218,7 @@ type poolCoverage struct {
 
 func inspectPool(tx *sql.Tx, projectID, kind, size string) (poolCoverage, error) {
 	var c poolCoverage
-	rows, err := tx.Query("SELECT name, levels,engine_key,fallback_engine FROM bots WHERE project_id=? AND role=? AND enabled=1 AND deleted=0 ORDER BY position,id", projectID, runRole(kind))
+	rows, err := tx.Query("SELECT name, levels,engine_key,fallback_engine FROM bots WHERE project_id=? AND role=? AND enabled=1 AND deleted=0 AND engine_key<>'' ORDER BY position,id", projectID, runRole(kind))
 	if err != nil {
 		return c, err
 	}
@@ -199,6 +244,9 @@ func poolSummary(tx *sql.Tx, projectID, kind, size string) (string, []string) {
 	c, err := inspectPool(tx, projectID, kind, size)
 	if err != nil {
 		return "", nil
+	}
+	if len(c.names) == 0 && len(c.manual) == 0 {
+		return "没有可接任务的" + map[string]string{"dev": "开发", "design": "设计", "verify": "验收"}[runRole(kind)] + " bot，请添加或启用对应职能的 bot", nil
 	}
 	if len(c.names) == 0 {
 		return "没有接这个难度的 bot（在 bot 详情里设置它接哪些难度）", nil

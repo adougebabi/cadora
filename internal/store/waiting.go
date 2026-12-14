@@ -142,6 +142,12 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 			out[q.task] = why
 			continue
 		}
+		if q.kind == "verify" || (agent && !q.pinned && q.bot == "") {
+			if reason, keys := poolSummary(tx, projectID, q.kind, q.size); reason != "" && len(keys) == 0 {
+				out[q.task] = reason
+				continue
+			}
+		}
 		// A started task whose bot is out of quota waits for that bot (T-158): no other bot of the pool.
 		var kept quotaHold
 		var isKept bool

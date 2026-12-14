@@ -511,27 +511,6 @@ func (s *Server) webSpaceRoutes(a func(string, handler)) {
 		if tasks == nil {
 			tasks = []store.NewTask{in.NewTask}
 		}
-		// The pool chooses at run time. Use one available bot as a placeholder.
-		var placeholder string
-		for i := range tasks {
-			if tasks[i].Bot != "" && tasks[i].Bot != "auto" {
-				continue
-			}
-			if placeholder == "" {
-				bots, err := s.Store.Bots(project)
-				if err != nil {
-					return nil, err
-				}
-				for _, b := range bots {
-					if b.Role == "dev" && b.Enabled && b.EngineKey != "" {
-						placeholder = b.ID
-						break
-					}
-				}
-			}
-			tasks[i].Pool = true
-			tasks[i].Bot = placeholder
-		}
 		if in.Tasks == nil {
 			return s.Store.CreateTask(project, tasks[0])
 		}

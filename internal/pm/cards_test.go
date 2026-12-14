@@ -6,12 +6,13 @@ import (
 
 	"cadora/internal/model"
 	"cadora/internal/provider"
+	"cadora/internal/store"
 )
 
 func TestDirectDraftCards(t *testing.T) {
 	st, _ := opsSetup(t)
 	tl := toolset(st, "demo", "")
-	_, bot := tl.pickDev("")
+	bot := "开发-1"
 	out, _ := tl.run("propose_tasks", `{"summary":"拆成两项","tasks":[{"title":"提供接口","side":"后端","criteria":["甲"," "]},{"title":"展示列表","side":"前端","criteria":["乙","丙"]}]}`)
 	ms, err := st.Messages("pm:demo")
 	if err != nil || len(ms) != 2 {
@@ -173,4 +174,27 @@ func TestGroupDraftConfirmedFromPMCard(t *testing.T) {
 		}
 	}
 	t.Fatalf("missing completed group draft %s", id)
+}
+
+func TestDraftAssigneeByRoleAndSize(t *testing.T) {
+	st, _ := opsSetup(t)
+	tl := toolset(st, "demo", "")
+	medium := []string{"medium"}
+	if _, err := st.UpdateBot("demo-dev-1", store.BotPatch{Levels: &medium}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddBot("demo", "dev", "低难度", "codex"); err != nil {
+		t.Fatal(err)
+	}
+	tl.run("propose_tasks", `{"summary":"按职能拆分","tasks":[{"title":"接口","size":"medium"},{"title":"文案","size":"small"},{"title":"原型","design":true}]}`)
+	ms, err := st.Messages("pm:demo")
+	if err != nil || len(ms) == 0 {
+		t.Fatal(err)
+	}
+	tasks := ms[0].Body["tasks"].([]any)
+	for i, want := range []string{"开发-1", "低难度", "设计-1"} {
+		if got := tasks[i].(map[string]any)["botName"]; got != want {
+			t.Fatalf("task %d: got %v, want %s", i, got, want)
+		}
+	}
 }

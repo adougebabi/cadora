@@ -150,3 +150,99 @@ func TestReassignTask(t *testing.T) {
 		t.Fatalf("back to the pool: %v %+v", err, got)
 	}
 }
+
+func TestPoolInitialAssignments(t *testing.T) {
+	s, _, sp, other := poolSetup(t)
+	large, small := []string{"large"}, []string{"small"}
+	for id, levels := range map[string][]string{"demo-dev-1": large, other: small} {
+		if _, err := s.UpdateBot(id, store.BotPatch{Levels: &levels}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mid, err := s.CreateTask("demo", store.NewTask{Title: "无人接单", Size: "medium"})
+	if err != nil || mid.BotID != "" || mid.State != "ready" {
+		t.Fatalf("%+v %v", mid, err)
+	}
+	if got := waiting(t, s, mid.ID); !strings.Contains(got, "没有接这个难度") {
+		t.Fatal(got)
+	}
+	if r, err := s.NextRun(sp); r != nil || err != nil {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if _, err := s.ReassignTask(mid.ID, other); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := s.NextRun(sp); err != nil || r == nil || r.TaskID != mid.ID || r.Engine.Key != "codex" {
+		t.Fatalf("%+v %v", r, err)
+	}
+	if _, err := s.SaveSettings("demo", []byte(`{"designMode":"prototype"}`)); err != nil {
+		t.Fatal(err)
+	}
+	tasks, err := s.CreateTasks("demo", "混合任务", []store.NewTask{{Title: "大", Size: "large"}, {Title: "小", Size: "small", Pool: true, Bot: "demo-dev-1"}, {Title: "界面", Design: true, Size: "small"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tasks[0].BotID != "demo-dev-1" || tasks[1].BotID != other || tasks[2].BotID != other || len(tasks[2].Deps) != 1 {
+		t.Fatalf("%+v", tasks)
+	}
+	design, err := s.Task(tasks[2].Deps[0])
+	if err != nil || design.BotID != "demo-design-1" {
+		t.Fatalf("%+v %v", design, err)
+	}
+}
+
+func TestPoolWaitForRoleAndResume(t *testing.T) {
+	for _, kind := range []string{"design", "verify"} {
+		t.Run(kind, func(t *testing.T) {
+			s, _, sp, _ := poolSetup(t)
+			if _, err := s.SaveSettings("demo", []byte(`{"designMode":"prototype"}`)); err != nil {
+				t.Fatal(err)
+			}
+			enabled := false
+			id := "demo-" + kind + "-1"
+			if _, err := s.UpdateBot(id, store.BotPatch{Enabled: &enabled}); err != nil {
+				t.Fatal(err)
+			}
+			dev, err := s.CreateTask("demo", store.NewTask{Title: "页面", Design: kind == "design", Size: "small"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			task := dev.ID
+			if kind == "design" {
+				if len(dev.Deps) != 1 {
+					t.Fatal(dev)
+				}
+				task = dev.Deps[0]
+			} else {
+				r, err := s.NextRun(sp)
+				if err != nil || r == nil {
+					t.Fatal(err)
+				}
+				if err := s.FinishRun(sp, r.RunID, store.RunResult{Outcome: "succeeded", Commits: 1, FilesChanged: 1, HeadSHA: "abcdef123456"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := waiting(t, s, task); !strings.Contains(got, "没有可接任务") {
+				t.Fatalf("wait = %q", got)
+			}
+			if r, err := s.NextRun(sp); r != nil || err != nil {
+				t.Fatalf("%+v %v", r, err)
+			}
+			enabled = true
+			large := []string{"large"}
+			if _, err := s.UpdateBot(id, store.BotPatch{Enabled: &enabled, Levels: &large}); err != nil {
+				t.Fatal(err)
+			}
+			if r, err := s.NextRun(sp); r != nil || err != nil {
+				t.Fatalf("%+v %v", r, err)
+			}
+			all := []string{}
+			if _, err := s.UpdateBot(id, store.BotPatch{Levels: &all}); err != nil {
+				t.Fatal(err)
+			}
+			if r, err := s.NextRun(sp); r == nil || err != nil || r.Kind != kind || r.TaskID != task {
+				t.Fatalf("%+v %v", r, err)
+			}
+		})
+	}
+}

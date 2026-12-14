@@ -151,23 +151,17 @@ func CommitWebURL(repo, sha string) string {
 	return scheme + "://" + host + "/" + repoPath + seg + sha
 }
 
-// designBot is the project's first enabled design bot that can run on a space.
-func designBot(tx *sql.Tx, projectID string) (id, name string) {
-	tx.QueryRow("SELECT id, name FROM bots WHERE project_id=? AND role='design' AND enabled=1 AND deleted=0 AND engine_key<>'' ORDER BY position LIMIT 1", projectID).Scan(&id, &name)
-	return
-}
-
-// createDesignTask adds the design task in front of a dev task. It returns "" when the project has designMode
-// set to off or no design bot (then the dev task simply starts on its own).
 func (s *Store) createDesignTask(tx *sql.Tx, now int64, projectID string, in NewTask, criteria []model.Criterion, settings model.ProjectSettings, cards *dispatchBatch) (string, error) {
 	mode := settings.EffectiveDesignMode()
 	if mode == model.DesignModeOff {
 		return "", nil
 	}
-	bot, _ := designBot(tx, projectID)
-	if bot == "" {
-		return "", nil
+	const size = "medium"
+	b, err := selectBot(tx, projectID, "design", size, "", "")
+	if err != nil {
+		return "", err
 	}
+	bot := b.ID
 	id, err := nextFreeID(tx, "task", "T-", "tasks")
 	if err != nil {
 		return "", err
@@ -202,7 +196,7 @@ func (s *Store) createDesignTask(tx *sql.Tx, now int64, projectID string, in New
 		return "", err
 	}
 	// The design task enters with the dev task's priority and labels; its size is the default.
-	if err := enqueue(tx, id, in.Priority, "medium"); err != nil {
+	if err := enqueue(tx, id, in.Priority, size); err != nil {
 		return "", err
 	}
 	if err := setLabels(tx, id, in.Labels); err != nil {
