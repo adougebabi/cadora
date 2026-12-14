@@ -1922,7 +1922,7 @@ function BoardCard({
           </p>
         )}
       </> : <>
-      <div className={cn('flex min-w-0 flex-wrap items-start gap-1.5', sortable && '[@media(pointer:coarse)]:pe-10')}>
+      <div className={cn('flex min-w-0 flex-wrap items-start gap-1.5', sortable && 'max-lg:pe-10 [@media(pointer:coarse)]:pe-10')}>
         <h4 className="min-w-0 flex-1 basis-44 text-[15px] leading-[1.4] font-semibold [overflow-wrap:anywhere]">
           <Link
             to="/p/$pid/task/$tid"
