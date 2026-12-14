@@ -1,3 +1,4 @@
+import { isOpenTask } from './queue.ts'
 import type { Criterion, Run, Task } from './types'
 
 export function hasValue(value?: string | null): value is string {
@@ -11,7 +12,7 @@ export function criterionStatus({ status }: Criterion) {
 export function taskDependencies(task: Task, projectTasks: Task[]) {
   const related = (id: string) => hasValue(id) && id !== task.id && id !== task.parentId
   const deps = [...new Set(task.deps?.filter(related))]
-  const dependents = projectTasks.filter(x => related(x.id) && x.deps?.includes(task.id))
+  const dependents = projectTasks.filter(x => isOpenTask(x) && related(x.id) && x.deps?.includes(task.id))
   return { deps, dependents }
 }
 
