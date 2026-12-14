@@ -200,12 +200,29 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 				keys = nil
 			} else if !q.pinned && agent {
 				out[q.task], keys = poolSummary(tx, projectID, q.kind, q.size)
+			} else if blocked := apiInstanceBlocked(tx, q.engine); blocked != "" {
+				// T-266: the instance it runs on is switched off, deleted or not set up: it waits in 等待中
+				// (no slot held, nothing sent) and starts by itself once the instance can take work again.
+				out[q.task] = blocked
+				snapshot.blocked[q.task] = "quota"
+				delete(snapshot.ranks, q.task)
+				delete(snapshot.order, q.task)
+				if strings.Contains(blocked, "配置完整") {
+					snapshot.failures[q.task] = engine.FailureConfig
+				}
+				continue
+			} else if apiNoInstance(tx, q.engine) {
+				out[q.task] = "API 引擎的实例都已停用：到「设置 → 引擎」启用一个，或改派给其他引擎；在此之前不占槽位、不会发出请求"
+				snapshot.blocked[q.task] = "quota"
+				delete(snapshot.ranks, q.task)
+				delete(snapshot.order, q.task)
+				continue
 			} else if missing := apiEngineMissing(tx, q.engine); len(missing) > 0 {
 				// C4: held before dispatch, nothing is sent. It starts by itself once the settings are saved.
 				out[q.task] = "API 引擎还没配置完整（缺 " + strings.Join(missing, "、") + "）：到「设置 → 引擎 → API 引擎」补上后自动开工，在此之前不会发出请求"
 				snapshot.failures[q.task] = engine.FailureConfig
 				continue
-			} else if lbl := engineLabel(q.engine); lbl != "" {
+			} else if lbl := apiInstanceDisplay(tx, q.engine); lbl != "" {
 				out[q.task] = "没有空间能跑这个引擎（" + lbl + "）"
 			} else {
 				out[q.task] = "没有空间能跑这个引擎"
@@ -214,7 +231,11 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 			var earliest int64
 			var limit waitNotice
 			for _, sp := range online {
+				var accountKeys []string
 				for _, key := range keys {
+					accountKeys = append(accountKeys, apiAccountKeys(tx, key)...) // T-266: every instance of the plain API engine
+				}
+				for _, key := range accountKeys {
 					if key == "" {
 						continue
 					}
@@ -420,12 +441,13 @@ type queuedRun struct {
 	pinned, manual                                              bool
 	priority, parent, owner                                     string
 	step                                                        int
+	apiInstance                                                 int64 // T-266: the instance the task is pinned to
 }
 
 func queuedRuns(tx *sql.Tx, projectID string) ([]queuedRun, error) {
 	rows, err := tx.Query(`SELECT coalesce(json_extract(nullif(r.result,''),'$.retryAt'),0),r.summary,r.task_id, r.kind, t.deps, t.areas, t.changed_files, t.size, COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), r.bot_id, (t.bot_pinned OR r.repair OR json_extract(nullif(r.result,''),'$.transientCount') IS NOT NULL),
 			t.priority, t.parent_id, t.bot_id, t.queue_manual, CASE WHEN t.parent_id<>'' THEN
-			(SELECT COUNT(*) FROM tasks sibling WHERE sibling.parent_id=t.parent_id AND sibling.rowid<=t.rowid) ELSE 0 END
+			(SELECT COUNT(*) FROM tasks sibling WHERE sibling.parent_id=t.parent_id AND sibling.rowid<=t.rowid) ELSE 0 END, t.api_instance_id
 		FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id AND b.enabled AND NOT b.deleted
 		WHERE r.state='queued' AND r.cancel=0 AND (`+runnableTaskState+`) AND t.project_id=?
 			AND NOT EXISTS (SELECT 1 FROM runs r2 WHERE r2.task_id=r.task_id AND r2.state='running')
@@ -436,9 +458,13 @@ func queuedRuns(tx *sql.Tx, projectID string) ([]queuedRun, error) {
 	var queued []queuedRun
 	for rows.Next() {
 		var q queuedRun
-		if err := rows.Scan(&q.retryAt, &q.retryLabel, &q.task, &q.kind, &q.deps, &q.areas, &q.files, &q.size, &q.engine, &q.fallback, &q.bot, &q.pinned, &q.priority, &q.parent, &q.owner, &q.manual, &q.step); err != nil {
+		if err := rows.Scan(&q.retryAt, &q.retryLabel, &q.task, &q.kind, &q.deps, &q.areas, &q.files, &q.size, &q.engine, &q.fallback, &q.bot, &q.pinned, &q.priority, &q.parent, &q.owner, &q.manual, &q.step, &q.apiInstance); err != nil {
 			rows.Close()
 			return nil, err
+		}
+		if agentRun(q.kind) {
+			// T-266: a task pinned to an API engine instance waits for that instance (see nextRun).
+			q.engine, q.fallback = pinAPIKey(q.engine, q.apiInstance), pinAPIKey(q.fallback, q.apiInstance)
 		}
 		queued = append(queued, q)
 	}

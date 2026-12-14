@@ -139,6 +139,8 @@ type EngineChoice struct {
 	Custom  *engine.CustomDef   `json:"custom,omitempty"`
 	Spaces  []EngineChoiceSpace `json:"spaces"`
 	API     *EngineAPIView      `json:"api,omitempty"`
+	// Instance: an API engine instance offered as an engine of its own ("api:<id>", T-266).
+	Instance *APIInstanceView `json:"instance,omitempty"`
 }
 
 type EngineChoiceSpace struct {
@@ -163,11 +165,20 @@ func (s *Store) Engines() ([]EngineChoice, error) {
 			c.API = apiEngineView(s.db)
 		}
 		add(c)
+		if k == engine.APIEngineKey {
+			// T-266: the API engine is also listed by instance, so a bot (or a task) can pick one. A
+			// switched-off instance is listed too, marked by Instance.Enabled, so a bot already on it shows it.
+			for _, r := range apiInstanceRows(s.db) {
+				v := r.view()
+				add(EngineChoice{Key: v.Key, Label: engine.APIEngineLabel + " · " + v.Name, Builtin: true, Instance: &v})
+			}
+		}
 	}
 	for _, d := range s.CustomEngines() {
 		d := d
 		add(EngineChoice{Key: d.Key, Label: d.Key, Custom: &d})
 	}
+	instances := apiInstanceRows(s.db) // read before the accounts: one connection, no nested query
 	rows, err := s.db.Query("SELECT e.engine, e.state, s.id, s.name FROM engine_accounts e JOIN spaces s ON s.id=e.space_id ORDER BY s.name")
 	if err != nil {
 		return nil, err
@@ -177,6 +188,10 @@ func (s *Store) Engines() ([]EngineChoice, error) {
 	for _, k := range engine.BuiltinKeys {
 		labelKey[engineLabel(k)] = k
 	}
+	for _, r := range instances {
+		labelKey[apiInstanceLabel(r.id)] = APIInstanceKey(r.id)
+	}
+
 	for rows.Next() {
 		var label, state, id, name string
 		if err := rows.Scan(&label, &state, &id, &name); err != nil {

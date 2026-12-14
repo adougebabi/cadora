@@ -310,7 +310,7 @@ export function useSaveEngineApi() {
 export function useResetQuota() {
   const done = useInvalidateAll()
   return useMutation({
-    mutationFn: (v: { id: string; engine: string; cancelId?: number }) => api.resetQuota(v.id, v.engine, v.cancelId),
+    mutationFn: (v: { id: string; engine: string }) => api.resetQuota(v.id, v.engine),
     onSuccess: done,
   })
 }

@@ -1,7 +1,10 @@
+import { CurrentProject } from '@/lib/overview'
 import { useIsDesktop } from '@/lib/use-desktop'
+import { BotSlots } from '@/components/space/bot-slots'
+import { useSlotSnapshot } from '@/lib/slots'
 import { SpaceResources } from '@/components/space/resources'
 import { EngineImpact, EngineLimit, EngineLog } from '@/components/engine-limit'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { toast } from 'sonner'
@@ -9,7 +12,7 @@ import { Link } from '@tanstack/react-router'
 import { Check, Copy, Cpu, Loader2, MemoryStick, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CopyCommand, EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, useTimeAgo } from '@/components/common'
-import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useSpaces } from '@/lib/queries'
+import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useAllBots } from '@/lib/queries'
 import { spaceStateTone } from '@/lib/status'
 import type { Space } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -21,7 +24,12 @@ function SpaceUsagePlaceholder() {
 export default function SpacesPage() {
   const { t } = useTranslation()
   const desktop = useIsDesktop('(min-width: 769px)')
-  const spaces = useSpaces()
+  // Polled every 3 s so slot counts fall back within seconds of a run ending (same source as the sidebar).
+  const spaces = useSlotSnapshot()
+  const projects = useProjects()
+  const bots = useAllBots()
+  const current = useContext(CurrentProject)
+  const visible = projects.data && [...projects.data].sort((a, b) => Number(b.id === current) - Number(a.id === current))
   const focusedSpace = useRef<{ id: string; index: number } | null>(null)
   useLayoutEffect(() => {
     const previous = focusedSpace.current
@@ -37,6 +45,11 @@ export default function SpacesPage() {
       {!desktop && <PageHeader title={t('spaces.title')} back="previous" />}
       <div className="mx-auto max-w-3xl space-y-6 px-3 py-4 sm:px-6 min-[769px]:py-8">
         {desktop && <h1 className="text-2xl font-semibold tracking-tight">{t('spaces.title')}</h1>}
+        <div className="space-y-2">
+          {visible?.map(project => (
+            <BotSlots updatedAt={spaces.dataUpdatedAt} key={project.id} spaces={spaces.data} bots={bots.data} pid={project.id} title={project.name} />
+          ))}
+        </div>
         <QueryView
           query={spaces}
           loading={<SpaceUsagePlaceholder />}
@@ -98,7 +111,7 @@ function SpaceCard({ space }: { space: Space }) {
         <div className="text-right">
           <Pill tone={tone}>{t(`spaceState.${space.state}`)}</Pill>
           <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-            {space.state === 'online' ? t('spaces.slots', { used: space.slotsUsed, total: space.slots }) : space.lastSeen > 0 ? t('spaces.lastSeen', { time: ago(space.lastSeen) }) : '暂无在线记录'}
+            {space.state === 'online' ? t('spaces.slots', { used: space.running?.length ?? '未知', total: space.slots }) : space.lastSeen > 0 ? t('spaces.lastSeen', { time: ago(space.lastSeen) }) : '暂无在线记录'}
           </p>
         </div>
       </div>
@@ -151,10 +164,12 @@ function SpaceCard({ space }: { space: Space }) {
 function SlotList({ space }: { space: Space }) {
   const { t } = useTranslation()
   const ago = useTimeAgo()
-  const running = space.running ?? []
-  const free = Math.max(space.slots - space.slotsUsed, 0)
+  // Count from the real runs; when the space did not report them, show no number rather than 0.
+  const known = space.running
+  const running = known ?? []
+  const free = known ? Math.max(space.slots - known.length, 0) : 0
   return (
-    <ul className="mx-3 mb-3 space-y-2 lg:space-y-1" aria-label={t('spaces.slots', { used: space.slotsUsed, total: space.slots })}>
+    <ul className="mx-3 mb-3 space-y-2 lg:space-y-1" aria-label={t('spaces.slots', { used: known?.length ?? '未知', total: space.slots })}>
       {running.map((r) => (
         <li key={r.runId}>
           <Link

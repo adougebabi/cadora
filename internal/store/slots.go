@@ -175,39 +175,80 @@ func (s *Store) slotSharesTx(tx *sql.Tx, project string, sit *flow.Situation, fi
 		return empty, err
 	}
 	over, spend := overBudget(tx, project, s.day(s.now()), p.Settings)
+	// Bind fresh siblings only while the previous developer can take this
+	// size and has quota. Started retries and explicit pins keep their rules.
+	available := map[string]bool{}
+	for i := range bots {
+		b := &bots[i]
+		available[b.BotID], b.Utilization, b.Basis, err = slotAccount(tx, online, b.key, b.fallback, b.BotID)
+		if err != nil {
+			return empty, err
+		}
+	}
+	for i := range ready {
+		q := &ready[i]
+		owner := sit.GroupOwner[q.task]
+		if q.kind != "dev" || q.pinned || owner == "" {
+			continue
+		}
+		for _, b := range bots {
+			if b.BotID == owner && available[owner] && takesLevel(b.levels, q.size) {
+				q.bot, q.pinned = owner, true
+				break
+			}
+		}
+		if !q.pinned {
+			delete(sit.GroupOwner, q.task)
+		}
+	}
 	var demands []flow.SlotDemand
+	canAdvance := map[string]bool{}
 	for _, b := range bots {
-		// Pool tasks are candidates for each compatible bot, not reservations.
-		var checked, ok bool
-		var basis []string
 		for _, q := range ready {
 			if q.pinned && q.bot != b.BotID || !q.pinned && !takesLevel(b.levels, q.size) {
 				continue
 			}
 			b.Queued++
-			if !checked {
-				var why string
-				ok, b.Utilization, why, err = slotAccount(tx, online, b.key, b.fallback, b.BotID)
-				if err != nil {
-					return empty, err
-				}
-				checked = true
-				basis = append(basis, why)
-			}
-			if ok && (!over || q.kind != "dev") {
+			if available[b.BotID] && (!over || q.kind != "dev") {
 				b.HasQuota = true
-				if active != "" && q.parent == active && q.bot == b.BotID {
-					b.ActiveParent = q.parent
+				if active != "" && q.parent == active {
+					canAdvance[b.BotID] = true
+					if q.bot == b.BotID {
+						b.ActiveParent = q.parent
+					}
 				}
 			}
 		}
 		if over {
-			basis = append(basis, fmt.Sprintf("项目每日预算已用 $%.2f / $%.2f，次日恢复", spend.Cost, p.Settings.DailyBudget))
+			b.Basis += fmt.Sprintf("；项目每日预算已用 $%.2f / $%.2f，次日恢复", spend.Cost, p.Settings.DailyBudget)
 		}
-		b.Basis = strings.Join(basis, "；")
 		demands = append(demands, b.SlotDemand)
 	}
-	return flow.PlanAvailableSlots(total, busy, offlineFree, demands), nil
+	plan := flow.PlanAvailableSlots(total, busy, offlineFree, demands)
+	// A rotation grant for the next parent must not displace the only
+	// developer who can continue the current one. Move only a free grant.
+	if started[active] && plan.Free > 0 && len(canAdvance) > 0 {
+		to, from := -1, -1
+		for i, b := range plan.Bots {
+			if canAdvance[b.BotID] {
+				if b.Additional > 0 {
+					return plan, nil
+				}
+				if to < 0 || b.Running < plan.Bots[to].Running {
+					to = i
+				}
+			} else if b.Additional > 0 {
+				from = i
+			}
+		}
+		if from >= 0 {
+			plan.Bots[from].Additional--
+			plan.Bots[from].Reason += "，本轮先推进 " + active
+			plan.Bots[to].Additional++
+			plan.Bots[to].Reason += "，优先继续 " + active
+		}
+	}
+	return plan, nil
 }
 
 // Use the same account labels and state as engineUsable, retaining
@@ -215,8 +256,14 @@ func (s *Store) slotSharesTx(tx *sql.Tx, project string, sit *flow.Situation, fi
 func slotAccount(tx *sql.Tx, spaces []string, key, fallback, botID string) (bool, float64, string, error) {
 	var reasons []string
 	for _, sp := range spaces {
-		for _, k := range []string{key, fallback} {
+		// T-266: the plain API engine stands for each of its instances (each has its own account).
+		primary := apiAccountKeys(tx, key)
+		for _, k := range append(primary, apiAccountKeys(tx, fallback)...) {
 			if k == "" {
+				continue
+			}
+			if id, ok := apiInstanceIDOf(k); ok && !apiInstanceRunnable(tx, id) {
+				reasons = append(reasons, sp+" / "+engineLabel(k)+" 实例已停用或未配置完整")
 				continue
 			}
 			label := engineLabel(k)
@@ -239,7 +286,7 @@ func slotAccount(tx *sql.Tx, spaces []string, key, fallback, botID string) (bool
 					reasons = append(reasons, name+" 窗口已用 100%")
 					continue
 				}
-				if k == key && used >= NearlyOutOfQuota && engineUsable(tx, sp, fallback, botID) {
+				if contains(primary, k) && used >= NearlyOutOfQuota && engineUsable(tx, sp, fallback, botID) {
 					continue
 				}
 				if used == 0 {

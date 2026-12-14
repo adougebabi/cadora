@@ -15,6 +15,7 @@ const REQUEST_TIMEOUT = 15_000
 /** Failed first loads before a page shows its error state; until then it keeps the skeleton and retries quickly. */
 const FIRST_LOAD_ATTEMPTS = 3
 
+export const CurrentProject = createContext<string | undefined>(undefined)
 export const OVERVIEW_KEY = 'overview'
 export const overviewKey = (projectId?: string) => [OVERVIEW_KEY, projectId] as const
 

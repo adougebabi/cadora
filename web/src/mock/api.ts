@@ -196,13 +196,32 @@ function setBot(id: string, patch: Partial<Bot>) {
   if (b) Object.assign(b, patch)
 }
 
+function slotSnapshot() {
+  return spacesWithImpact().map(space => {
+    if (space.state !== 'online') return space
+    const running = db.runs.flatMap(run => {
+      if (run.spaceId !== space.id || run.state !== 'running' || run.endedAt) return []
+      const task = db.tasks.find(t => t.id === run.taskId)
+      if (!task || task.kind === 'parent') return []
+      return [{ runId: run.id, taskId: task.id, projectId: task.projectId, title: task.title,
+        kind: run.kind, botId: run.botId, bot: db.bots.find(b => b.id === run.botId)?.name,
+        startedAt: run.startedAt, lastActivity: task.updatedAt, stalled: false }]
+    })
+    const queuedRuns = new Set(db.runs.filter(r => r.state === 'queued').map(r => r.taskId))
+    const queuedByBot = Object.fromEntries(db.bots.filter(b => b.spaceId === space.id).map(bot => [
+      bot.id, db.tasks.filter(t => t.botId === bot.id && t.kind !== 'parent' && t.state === 'ready' && (t.queueRank || queuedRuns.has(t.id)) && !t.queueWait).length,
+    ]))
+    return { ...space, running, slotsUsed: running.length, queuedByBot }
+  })
+}
+
 export const api = {
   projects: () => respond(db.projects, []),
   project: (id: string) => respond(db.projects.find((p) => p.id === id) ?? null, null),
   overview: (id: string) => respond({
     segments: {
       tasks: { data: db.tasks.filter((t) => t.projectId === id) },
-      spaces: { data: spacesWithImpact() },
+      spaces: { data: slotSnapshot() },
       spend: { data: mockSpend(id) },
       inbox: { data: db.inbox },
     },
@@ -271,7 +290,7 @@ export const api = {
     }
     return respond(total, total)
   },
-  spaces: () => respond(spacesWithImpact(), []),
+  spaces: () => respond(slotSnapshot(), []),
   inbox: () => respond(db.inbox, []),
   messages: (conversationId: string) => respond(db.messages.filter((m) => m.conversationId === conversationId).sort((a, b) => a.at - b.at), []),
   conversations: () => respond(buildConversations(), []),
@@ -344,7 +363,8 @@ export const api = {
   },
   verification: (taskId: string) =>
     respond<import('@/lib/types').Verification>(
-      taskId === 'T-193' ? { checks: ['go-vet', 'web-typecheck', 'ship-release', 'preview-loads'].map(id => ({ id, status: 'pass' as const })), screenshots: [] }
+      taskId === 'T-20' ? { checks: [], screenshots: [], acceptanceResult: { runId: 'R-20-1', state: 'running', current: 2, total: 4, startedAt: Date.now() - 95_000, elapsedSec: 95 } }
+        : taskId === 'T-193' ? { checks: ['go-vet', 'web-typecheck', 'ship-release', 'preview-loads'].map(id => ({ id, status: 'pass' as const })), screenshots: [] }
         : taskId === 'T-48' ? { checks: [
           { id: 'label-filter', status: 'pass', criteria: ['C1'] },
           { id: 'project-switch', status: 'fail', criteria: ['C2'], summary: '切换项目后仍显示上一个项目的标签。', output: '期望筛选条件为空，实际保留了「体验」。' },
@@ -644,41 +664,19 @@ export const api = {
     await wait(150)
     customEngines = customEngines.filter((c) => c.key !== key)
   },
-  async resetQuota(id: string, engine: string, cancelId?: number) {
+  async resetQuota(id: string, engine: string) {
     await wait(250)
     const e = db.spaces.find(s => s.id === id)!.engines.find(e => e.name === engine)!
-    if (engine === 'API 引擎') {
-      const recent = e.resets?.[0]
-      if (cancelId && recent?.id === cancelId) {
-        Object.assign(recent, { canceledBy: 'demo', canceledAt: Date.now() })
-        e.resetActive = false
-        e.state = e.until && e.until <= Date.now() ? 'ok' : 'limited'
-        mockQuota.restoreLimit(id, engine)
-      } else if (!cancelId && e.state === 'limited') {
-        const at = Date.now()
-        const expiresAt = Math.min(at + 15 * 60_000, e.until ?? Infinity)
-        e.resets = [{ id: at, user: 'demo', at, expiresAt }, ...(e.resets ?? [])]
-        e.resetActive = true
-        e.state = 'ok'
-        mockQuota.markReset(id, engine)
-        setTimeout(() => {
-          if (e.resets?.[0].id !== at || !e.resetActive) return
-          e.resetActive = false
-          e.state = e.until && e.until <= Date.now() ? 'ok' : 'limited'
-          mockQuota.restoreLimit(id, engine)
-          notify()
-        }, expiresAt - at)
-      }
-      return
-    }
-    if (cancelId) {
-      Object.assign(e.resets![0], { canceledBy: 'demo', canceledAt: Date.now() })
-      return
-    }
     if (e.state !== 'limited') return
-    mockQuota.markReset(id, engine)
     const at = Date.now()
-    Object.assign(e, { state: 'ok', resetActive: false, until: 0, limitReason: '', utilization: 0, localPause: false, resets: [{ id: at, user: 'demo', at, localPause: e.localPause }, ...(e.resets ?? [])] })
+    e.resets = [{ id: at, user: 'demo', at, localPause: e.localPause }, ...(e.resets ?? [])]
+    if (new URLSearchParams(location.search).get('quota') === 'retry' && e.resets.length === 1) {
+      e.probeAt = at + 60_000
+      e.probeNote = '重试仍受限'
+      return
+    }
+    mockQuota.markReset(id, engine)
+    Object.assign(e, { state: 'ok', probeAt: 0, probeNote: '', until: 0, limitReason: '', utilization: 0, localPause: false })
     resumeTasks(id, engine)
   },
   async cleanupSpace(id: string) {
@@ -941,6 +939,13 @@ function withGate(t: Task): Task {
 function setTask(t: Task, state: Task['state'], reason?: string) {
   t.state = state
   t.updatedAt = Date.now()
+  if (state === 'paused' || state === 'done' || state === 'canceled') {
+    for (const run of db.runs) {
+      if (run.taskId !== t.id || run.state !== 'running') continue
+      run.state = state === 'done' ? 'succeeded' : 'canceled'
+      run.endedAt = t.updatedAt
+    }
+  }
   if (state === 'canceled') {
     t.parkedReason = reason?.trim() || '用户主动取消'
     const parent = t.parentId && taskById(t.parentId)

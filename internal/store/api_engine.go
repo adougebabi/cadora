@@ -42,14 +42,55 @@ func apiEngineReady(c engine.APIConfig) bool {
 
 // apiEngineMissing lists the API engine settings still missing when key is the API engine (nil otherwise).
 func apiEngineMissing(q dbq, key string) []string {
+	if id, ok := apiInstanceIDOf(key); ok {
+		if r, err := apiInstanceByID(q, id); err == nil {
+			return engine.APIEngineMissing(r.config())
+		}
+		return nil
+	}
 	if key != engine.APIEngineKey {
 		return nil
+	}
+	if rows := apiInstanceRows(q); len(rows) > 0 {
+		// T-266: the plain API engine is set up when one switched-on instance is. Otherwise what the first
+		// switched-on one lacks (none switched on is reported as such, see apiNoInstance).
+		var first []string
+		for _, r := range rows {
+			if !r.enabled {
+				continue
+			}
+			m := engine.APIEngineMissing(r.config())
+			if len(m) == 0 {
+				return nil
+			}
+			if first == nil {
+				first = m
+			}
+		}
+		return first
 	}
 	return engine.APIEngineMissing(apiEngineConfig(q))
 }
 
+// apiNoInstance: there are API engine instances but every one is switched off.
+func apiNoInstance(q dbq, key string) bool {
+	if key != engine.APIEngineKey {
+		return false
+	}
+	rows := apiInstanceRows(q)
+	for _, r := range rows {
+		if r.enabled {
+			return false
+		}
+	}
+	return len(rows) > 0
+}
+
 // Check inside the bot write transaction in case settings changed since the picker opened.
 func validateBotEngine(tx *sql.Tx, key string) error {
+	if _, ok := apiInstanceIDOf(key); ok || strings.HasPrefix(key, APIInstanceKeyPrefix) {
+		return validateAPIInstanceKey(tx, key)
+	}
 	if missing := apiEngineMissing(tx, key); len(missing) > 0 {
 		return fail(400, "INVALID", "API 引擎尚未配置完整（缺 %s），请前往「设置 → 引擎 → API 引擎」补全", strings.Join(missing, "、"))
 	}
@@ -125,6 +166,9 @@ func refreshAPIEngineAccounts(tx *sql.Tx, now int64) error {
 			x.id, engine.APIEngineLabel, apiEngineState(tx, det), now); err != nil {
 			return err
 		}
+		if err := syncAPIInstanceAccounts(tx, x.id, det, now); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -160,12 +204,18 @@ func (s *Store) saveAPIEngine(in EngineAPIInput) (*EngineAPIView, error) {
 				model=excluded.model,updated=excluded.updated`, protocol, in.BaseURL, key, in.Model, now); err != nil {
 			return err
 		}
+		// T-266: dispatch reads the instances. Instance 1 is the single API engine carried over (T-264), so
+		// these settings stay the ones that run.
+		if _, err := tx.Exec(`UPDATE api_engine_instances SET protocol=?,base_url=?,api_key=?,model=?,updated=? WHERE id=1`,
+			protocol, in.BaseURL, key, in.Model, now); err != nil {
+			return err
+		}
 		if err := refreshAPIEngineAccounts(tx, now); err != nil {
 			return err
 		}
 		if (key != "" && key != old.Key) || in.BaseURL != old.BaseURL {
 			if _, err := tx.Exec(`UPDATE engine_accounts SET `+clearLimit+`,fails=0
-				WHERE engine=? AND state='limited' AND limit_source IN ('api_auth','api_balance')`, engine.APIEngineLabel); err != nil {
+				WHERE engine IN (?,?) AND state='limited' AND limit_source IN ('api_auth','api_balance')`, engine.APIEngineLabel, apiInstanceLabel(1)); err != nil {
 				return err
 			}
 			if err := refreshAPIEngineAccounts(tx, now); err != nil { // settings may still be incomplete
@@ -192,11 +242,19 @@ func (s *Store) fillAPIEngine(t *model.Task) {
 		s.db.QueryRow(`SELECT engine, COALESCE(json_extract(NULLIF(result,''),'$.engineFailure'),''), COALESCE(json_extract(NULLIF(result,''),'$.quota.source'),'')
 			FROM runs WHERE task_id=? AND state IN ('failed','suspended') ORDER BY rowid DESC LIMIT 1`, t.ID).Scan(&runEngine, &failure, &source)
 	}
-	if key != engine.APIEngineKey && runEngine != engine.APIEngineLabel {
+	inst := taskAPIInstance(s.db, t.ID)
+	if inst > 0 {
+		// T-266: the instance the task is pinned to, for the task page and the reassign picker.
+		t.APIInstanceID = inst
+		if r, err := apiInstanceByID(s.db, inst); err == nil {
+			t.APIInstance = r.name
+		}
+	}
+	if !isAPIKey(key) && !isAPILabel(runEngine) {
 		return
 	}
 	t.EngineKey = engine.APIEngineKey
-	if t.EngineFailure != "" || runEngine != engine.APIEngineLabel {
+	if t.EngineFailure != "" || !isAPILabel(runEngine) {
 		return
 	}
 	if failure == "" {

@@ -230,7 +230,7 @@ const openWorkTask = `t.kind<>'parent' AND t.state NOT IN ('done','canceled')`
 // (a retry may already be queued; the failure stays on record until a later run of it succeeds).
 func detectFailed(tx *sql.Tx, now int64) ([]anomaly, error) {
 	rows, err := tx.Query(`SELECT t.id, t.project_id, t.state, COALESCE(r.id,''), COALESCE(r.kind,''), COALESCE(r.state,''), COALESCE(r.summary,'')
-		FROM tasks t LEFT JOIN runs r ON r.id=(SELECT f.id FROM runs f WHERE f.task_id=t.id AND f.state IN ('succeeded','failed','lost') ORDER BY f.ended DESC, f.rowid DESC LIMIT 1)
+		FROM tasks t LEFT JOIN runs r ON r.id=(SELECT f.id FROM runs f WHERE f.task_id=t.id AND f.state IN ('succeeded','failed','lost') AND coalesce(json_extract(nullif(f.result,''),'$.timedOut'),0)=0 ORDER BY f.ended DESC, f.rowid DESC LIMIT 1)
 		WHERE t.kind<>'parent' AND t.state<>'canceled' AND t.state<>'done'
 		AND (t.state='failed' OR r.state IN ('failed','lost'))
 		ORDER BY t.id`)
@@ -261,7 +261,7 @@ func detectRetries(tx *sql.Tx, now int64) ([]anomaly, error) {
 	rows, err := tx.Query(`SELECT t.id, t.project_id, r.kind, COUNT(*) AS n,
 			(SELECT l.id FROM runs l WHERE l.task_id=t.id AND l.kind=r.kind ORDER BY l.rowid DESC LIMIT 1)
 		FROM tasks t JOIN runs r ON r.task_id=t.id
-		WHERE `+openWorkTask+` AND r.state<>'canceled'
+		WHERE `+openWorkTask+` AND r.state NOT IN ('canceled','transient')
 		GROUP BY t.id, r.kind HAVING n > ?
 		ORDER BY t.id, n DESC, r.kind`, RetryLimit+1)
 	if err != nil {
@@ -290,9 +290,9 @@ func detectRetries(tx *sql.Tx, now int64) ([]anomaly, error) {
 func detectIdleQueue(tx *sql.Tx, now int64) ([]anomaly, error) {
 	grace := now - PatrolGrace.Milliseconds()
 	rows, err := tx.Query(`SELECT t.project_id, r.id, t.id FROM runs r JOIN tasks t ON t.id=r.task_id
-		WHERE r.state='queued' AND r.cancel=0 AND (` + runnableTaskState + `)
+		WHERE r.state='queued' AND r.cancel=0 AND coalesce(json_extract(nullif(r.result,''),'$.retryAt'),0)<=? AND (`+runnableTaskState+`)
 		AND NOT EXISTS (SELECT 1 FROM runs a JOIN tasks at ON at.id=a.task_id WHERE at.project_id=t.project_id AND a.state='running')
-		ORDER BY t.project_id, ` + dispatchOrder)
+		ORDER BY t.project_id, `+dispatchOrder, now)
 	if err != nil {
 		return nil, err
 	}

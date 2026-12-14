@@ -26,7 +26,7 @@ func TestPlatformBackfill(t *testing.T) {
 		exec(`INSERT INTO tasks(id,project_id,kind,title,state,updated,areas,labels) VALUES(?,'demo','dev','test','ready',0,?,'["优化"]')`, area, area)
 	}
 	for range 2 {
-		exec("PRAGMA user_version = " + strconv.Itoa(slices.Index(migrations, schemaV51)))
+		exec("PRAGMA user_version = " + strconv.Itoa(slices.Index(migrations, schemaV54)))
 		if err := s.migrate(); err != nil {
 			t.Fatal(err)
 		}

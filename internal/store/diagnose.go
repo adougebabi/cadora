@@ -481,7 +481,7 @@ func (s *Store) EngineQuotas(projectID, engine string) ([]EngineQuota, error) {
 			switch {
 			case q.Limited:
 				q.Released, q.ReleasedHow = false, "未解除，"+s.limitHint(e.LimitReason, e.Until, e.LimitReset)
-			case e.ResetActive || (len(e.Resets) > 0 && e.Resets[0].At >= rec.CheckedAt):
+			case len(e.Resets) > 0 && e.Resets[0].At >= rec.CheckedAt:
 				r := e.Resets[0]
 				q.Released, q.ReleasedHow = true, fmt.Sprintf("已由 %s 在 %s 手动解除", r.User, s.diagTime(r.At))
 				if r.CanceledBy != "" {
