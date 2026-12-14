@@ -56,7 +56,7 @@ export function AuthorAvatar({ author, bot, size = 32 }: { author: Author; bot?:
   if (author === 'inbox') return <InboxAvatar size={size} />
   if (!bot) return <span className="inline-block rounded-full bg-muted" style={{ width: size, height: size }} />
   return (
-    <button onClick={() => openBot(bot.id)} aria-label={t('bot.open', { name: bot.name })} className="relative rounded-full outline-none after:absolute after:inset-[-6px] max-lg:after:inset-y-0 max-lg:after:inset-x-[-7px] focus-visible:ring-3 focus-visible:ring-ring/50">
+    <button data-slot="message-avatar" onClick={() => openBot(bot.id)} aria-label={t('bot.open', { name: bot.name })} className="relative rounded-full outline-none after:absolute after:inset-[-6px] max-lg:after:inset-y-0 max-lg:after:inset-x-[-7px] focus-visible:ring-3 focus-visible:ring-ring/50">
       <MemberAvatar bot={bot} size={size} />
     </button>
   )

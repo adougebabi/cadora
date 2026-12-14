@@ -867,10 +867,6 @@ export function TaskBoard({
   const designAll = useMemo(() => laneCards(labeled, 'design'), [labeled])
   const mergeAll = useMemo(() => laneCards(labeled, 'merge'), [labeled])
   const doneAll = useMemo(() => laneCards(labeled, 'done'), [labeled])
-  const laneCounts = useMemo<Record<ToggleableLaneKey, number>>(
-    () => ({ design: designAll.length, merge: mergeAll.length, done: doneAll.length }),
-    [designAll.length, mergeAll.length, doneAll.length],
-  )
   // Failed or blocked cards per folded lane, counted before search and status filters so a fold never hides them.
   const laneProblems = useMemo<Record<ToggleableLaneKey, number>>(() => {
     const problems = (list: Task[]) => list.filter(task => hasLaneProblem(task) || (subtasks.get(task.id) ?? []).some(isBlockedSubtask)).length
@@ -894,6 +890,10 @@ export function TaskBoard({
   const lanesMap = useMemo(
     () => Object.fromEntries(BOARD_LANES.map((l) => [l.key, l.key === 'done' ? doneFiltered : laneCards(filtered, l.key)])) as Record<BoardLaneKey, Task[]>,
     [doneFiltered, filtered],
+  )
+  const laneCounts = useMemo<Record<ToggleableLaneKey, number>>(
+    () => ({ design: lanesMap.design.length, merge: mergeAll.length, done: doneAll.length }),
+    [lanesMap.design.length, mergeAll.length, doneAll.length],
   )
   const [activeTab, setActiveTab] = useState<MobileTab>('todo')
   // 验收中 is its own lane (T-191); split anything left in the running lane by state for mobile. Keep the underlying queue keys for drag and pin.

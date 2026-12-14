@@ -18,7 +18,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Input } from '@/components/ui/input'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { BotAvatar, InboxAvatar, MemberAvatar, TeamAvatar } from '@/components/bot/avatar'
+import { BotAvatar, InboxAvatar, MemberAvatar, PmUnreadDot, TeamAvatar } from '@/components/bot/avatar'
 import './sidebar.css'
 import { useIsDesktop } from '@/lib/use-desktop'
 
@@ -261,8 +261,8 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
             const name = project.title.split(' · ')[0]
             const team = bots.filter(b => b.projectId === pid)
             const pm = team.find(b => b.role === 'pm')
-            const { running, queued } = activity.get(pid) ?? {}
-            const count = [running && running + ' 运行中', queued && queued + ' 排队'].filter(Boolean).join(' · ')
+            const unread = conversations.data?.some(c => c.kind === 'pm' && c.projectId === pid && c.unread > 0) ?? false
+            const running = activity.get(pid)?.running
             const expanded = compact || term || (expandedById[pid] ?? project === selected)
             const Chevron = expanded ? ChevronDown : ChevronRight
             const group = location.pathname === '/p/' + pid + '/group'
@@ -278,9 +278,10 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
                   <Chevron aria-hidden /><strong>{name}</strong>
                 </button>}
                 {expanded && <>
-                  <Link className="rail-nav-row" to="/p/$pid/pm" params={{ pid }} {...navHint('PM', '2')}>
+                  <Link className="rail-nav-row relative" to="/p/$pid/pm" params={{ pid }} {...navHint(unread ? 'PM，有未读消息' : 'PM', '2')}>
                     {pm ? <MemberAvatar bot={pm} size={24} /> : <BotAvatar role="pm" seed={7} shape="squircle" size={24} />}
                     {!compact && <span className="truncate">{pm?.name || 'PM'}</span>}
+                    {unread && (compact ? <span className="absolute end-0 flex"><PmUnreadDot /></span> : <PmUnreadDot />)}
                   </Link>
                   {compact && <>
                     <Link className="rail-nav-row" to="/p/$pid/group" params={{ pid }} search={{}} activeOptions={{ exact: true }}
@@ -301,8 +302,7 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
                       {team.length ? <TeamAvatar team={team} size={24} /> : <Boxes className="size-6" />}
                       {compact && !!running && <span className="rail-running" aria-label="有任务运行中" />}
                     </span>
-                    {!compact && <><span className="truncate">{name} · 项目组</span>
-                      {count && <span className="rail-count tabular-nums">{count}</span>}</>}
+                    {!compact && <span className="truncate">{name} · 项目组</span>}
                   </Link>
                 </>}
               </div>

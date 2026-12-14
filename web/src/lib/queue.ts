@@ -45,8 +45,7 @@ export function sortByQueue(a: Pick<Task, 'id' | 'queuePos'>, b: Pick<Task, 'id'
 }
 
 /**
- * Sub-tasks whose parent is in the same list are folded under the parent's card and never get a card
- * of their own. A sub-task whose parent is missing (another page, deleted) still shows as a normal card.
+ * Sub-tasks are normally folded under their parent. A sub-task whose parent is missing (another page, deleted) still shows as a normal card.
  */
 export function isFoldedSubtask(task: Pick<Task, 'parentId'>, ids: ReadonlySet<string>): boolean {
   return !!task.parentId && ids.has(task.parentId)
@@ -57,7 +56,11 @@ type BoardCard = Task & { boardLane?: BoardLaneKey }
 
 export function boardCards(tasks: readonly Task[], children = subtasksByParent(tasks)): BoardCard[] {
   const ids = new Set(tasks.map(t => t.id))
-  return tasks.filter(t => !isFoldedSubtask(t, ids)).map((task): BoardCard => {
+  // Keep active design work visible without removing it from the parent's progress or expansion.
+  const isDesignCard = (task: Task) => task.kind === 'design' &&
+    (task.state === 'ready' || task.state === 'designing' || task.state === 'awaiting_approval')
+  return tasks.filter(t => !isFoldedSubtask(t, ids) || isDesignCard(t)).map((task): BoardCard => {
+    if (isDesignCard(task)) return { ...task, boardLane: 'design' }
     const group = children.get(task.id)
     if (task.kind !== 'parent' || task.state === 'canceled' || !group?.length) return task
     return { ...task, boardLane: subtaskProgress(group).allDone ? 'done' : 'doing' }
