@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react'
 import { Check, ChevronRight, CircleHelp, CornerDownRight, Hourglass, Minus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { useProjects } from '@/lib/queries'
+import { useProjects, useTask } from '@/lib/queries'
 import { api } from '@/lib/backend'
 import { commitHref } from '@/lib/repo-links'
 import { failedItems, formatElapsed, progressText, unverifiedItems } from '@/lib/acceptance'
-import type { AcceptanceResult, Bot, ResultCardMessage, Task } from '@/lib/types'
+import type { AcceptanceItem, AcceptanceResult, Bot, ResultCardMessage, Task } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { ChatCard, ChatCardBody, ChatCardText } from './card'
 import { MentionChip, RepoLink, useFreshReferences } from './references'
@@ -53,6 +53,29 @@ export function AcceptanceProgress({ m, result, task, onTaskClick }: Props) {
   )
 }
 
+function descriptionFor(item: AcceptanceItem, criteria: Task['criteria']) {
+  const text = item.description.replace(/^C\d+\s*[:：]\s*/i, '').trim()
+  const generic = /^(?:检查\s*[:：]?\s*)?[\w./:-]+$/
+  if (!generic.test(text)) return text
+
+  const ids = item.criteria?.length ? item.criteria : [item.id || 'C' + item.no]
+  const descriptions = ids.map(id => criteria
+    .find(c => c.id === id && c.text?.trim() && !generic.test(c.text.trim()))?.text.trim())
+    .filter(Boolean)
+  if (descriptions.length) return descriptions.join('；')
+
+  const name = text.replace(/^检查\s*[:：]?\s*/, '')
+  switch (name) {
+    case 'go-test': return '后端各模块的行为符合测试预期'
+    case 'web-lint': return '前端代码符合项目规范'
+    case 'go-vet': return 'Go 静态分析未发现潜在错误'
+    case 'web-typecheck': return '前端代码的类型定义与调用方式一致'
+    case 'ship-release': return '发布流程能够正常完成'
+    case 'preview-loads': return '预览页面能够正常打开'
+    default: return '未提供验收标准说明'
+  }
+}
+
 export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick }: Props) {
   const project = m.conversationId.split(':')[1]
   const fresh = useFreshReferences(project)
@@ -67,7 +90,14 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick 
   const bot = result.botId ? lookup?.(result.botId) : undefined
   const recipient = bot ? <MentionChip bot={bot} onOpenChange={fresh} /> : result.botName || result.botId
   const returned = !result.escalated && recipient
-  const sha = result.mergeSha
+  const needsMerge = passed && !!result.runId && !result.mergeSha
+  const detail = useTask(m.taskId, needsMerge && !task?.acceptanceResult).data
+  const latest = task?.acceptanceResult ?? detail?.acceptanceResult
+  const matching = result.runId && latest?.runId === result.runId ? latest : undefined
+  const sha = result.mergeSha || matching?.mergeSha
+  const automatic = result.autoMerge || matching?.autoMerge
+  const branch = result.targetBranch || matching?.targetBranch || task?.targetBranch || detail?.targetBranch || '目标分支'
+  const criteria = [...(m.acceptance?.criteria ?? []), ...(task?.criteria ?? detail?.criteria ?? [])]
   const screenshots = m.evidence?.filter(e => e.kind === 'screenshot' && e.artifactId)
   const checks = (
     <ol aria-label="检查项" className="space-y-1 text-sm leading-5 [overflow-wrap:anywhere]">
@@ -78,7 +108,7 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick 
         const baseline = item.status === 'baseline_fail'
         return <li key={item.no} className="flex gap-1.5">
           <Icon aria-hidden className={cn('mt-0.5 size-4 shrink-0', baseline || skipped ? 'text-muted-foreground' : item.passed ? 'text-success' : unknown ? 'text-warning' : 'text-destructive')} />
-          <div>C{item.no}：{item.description.replace(/^C\d+\s*[:：]\s*/i, '')}
+          <div>C{item.no}：{descriptionFor(item, criteria)}
             {skipped ? ' — 已跳过' : item.passed ? ' — 通过' : baseline ? ' — 基线未通过' : unknown ? <> — <span className="text-warning">未验证</span></> : <> — <span className="text-destructive">未通过</span></>}
             {!item.passed && item.reason && (item.reason.length > 60 ? <ChatCardBody detail={item.reason} /> : <span className="text-muted-foreground">（{item.reason}）</span>)}
           </div>
@@ -86,14 +116,14 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick 
       })}
     </ol>
   )
-  const action = 'px-2.5 text-xs lg:h-8'
+  const action = 'px-1.5 text-xs @sm:px-2.5 lg:h-8'
   return (
     <ChatCard>
       <ChatCardText className="px-3 py-3 sm:px-4">
-        <div className={cn('text-sm leading-6 font-semibold [overflow-wrap:anywhere]', unproved
+        <div className={cn('text-sm leading-6 font-semibold [overflow-wrap:anywhere] [&_button[data-task-chip]]:mx-0 [&_button[data-task-chip]]:mr-1 [&_button[data-task-chip]]:h-5 [&_button[data-task-chip]]:rounded-full [&_button[data-task-chip]]:px-2 [&_button[data-task-chip]]:font-sans [&_button[data-task-chip]]:text-xs [&_button[data-task-chip]>span]:border-0 [&_button[data-task-chip]>span]:bg-current', unproved
           ? 'text-warning [&_button[data-task-chip]]:bg-warning/10 [&_button[data-task-chip]]:text-warning'
           : passed
-          ? 'text-success [&_button[data-task-chip]]:bg-success/10 [&_button[data-task-chip]]:text-success'
+          ? 'text-success [&_button[data-task-chip]]:bg-(--pill-success-bg) [&_button[data-task-chip]]:text-success'
           : 'text-destructive [&_button[data-task-chip]]:bg-destructive/10 [&_button[data-task-chip]]:text-destructive')}>
           <TaskChip id={m.taskId} task={task} onClick={onTaskClick} onOpenChange={fresh} />{' '}
           {unproved ? <>验收没有发现问题 · {unverified} 条验收标准未验证，等你确认</> : passed ? <>自动验收通过{allPassed && <> · {items.length} 项检查全部通过</>}</> : <>验收未通过{failures > 0 && <> · {failures} 项未通过</>}{returned && <>，已退回至 {recipient}</>}</>}
@@ -105,13 +135,13 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick 
         <div className="flex min-w-0 items-start gap-1.5 leading-5 text-muted-foreground">
           <CornerDownRight className="mt-0.5 size-4 shrink-0" />
           <span className="min-w-0 [overflow-wrap:anywhere]">
-            {passed && sha ? <>{result.autoMerge ? '已按项目设置自动合并至' : '已合并至'}{' '}{result.targetBranch || '目标分支'}（sha: <span title={`已合并至 ${result.targetBranch || '目标分支'} · ${sha}`}><RepoLink href={commitHref(repo, sha)} label={sha}>{sha.slice(0, 7)}</RepoLink></span>）</>
-              : passed && result.autoMerge ? '我已按项目设置提交自动合并'
+            {passed && sha ? <>{automatic ? '已按项目设置自动合并至' : '已合并至'}{' '}{branch}<span className="inline-block">（sha <span title={`已合并至 ${branch} · ${sha}`}><RepoLink href={commitHref(repo, sha)} label={sha}>{sha.slice(0, 7)}</RepoLink></span>）</span></>
+              : passed && automatic ? '我已按项目设置提交自动合并'
               : !passed && returned ? <>已自动退回至 {recipient} 重新修复{!!result.reworkCount && <>（第 {result.reworkCount} 次打回）</>}</>
               : result.escalated ? '已到打回上限，等你决定' : m.headline}
           </span>
         </div>
-        <div className="ms-auto flex flex-wrap items-center justify-end gap-1 sm:gap-2">
+        <div className="ms-auto flex max-w-full flex-wrap items-center justify-end gap-1 sm:gap-2">
           <Dialog>
             <DialogTrigger render={<Button variant="outline" size="touch" className={action} />}>{passed ? '查看完整验收报告' : '查看截图对比'}</DialogTrigger>
             <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-xl">
