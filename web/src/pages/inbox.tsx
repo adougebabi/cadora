@@ -1,6 +1,5 @@
 import { Markdown } from '@/components/chat/markdown'
 import { useIsDesktop } from '@/lib/use-desktop'
-import { MessageList } from '@/components/chat'
 import { ResetButton } from '@/components/engine-limit'
 import { TaskChip } from '@/components/chat/thinking'
 import { useTranslation } from 'react-i18next'
@@ -13,7 +12,7 @@ import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { EmptyState, ListSkeleton, PageHeader, Pill, QueryView, Section, TimeAgo } from '@/components/common'
 import { cardRowClass, ChatCard, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle } from '@/components/chat/card'
-import { useAllBots, useDecide, useInbox, useMessages, useProjects, useResolveInbox, useReviewProposal, useSpaces, useTaskAction } from '@/lib/queries'
+import { useAllBots, useDecide, useInbox, useProjects, useResolveInbox, useReviewProposal, useSpaces, useTaskAction } from '@/lib/queries'
 import { replaceUtcWithBeijing } from '@/lib/wait-reason'
 import type { Bot, InboxItem, InboxKind } from '@/lib/types'
 import type { Tone } from '@/lib/status'
@@ -71,7 +70,6 @@ const defaultSource: Partial<Record<InboxKind, string>> = { knowledge: 'PM', dec
 export default function InboxPage() {
   const { t } = useTranslation()
   const desktop = useIsDesktop('(min-width: 769px)')
-  const chat = useMessages('inbox', desktop)
   const inbox = useInbox()
   const bots = useAllBots()
   const activeBots = bots.data?.filter(bot => !bot.deleted && bot.currentTaskId)
@@ -129,11 +127,6 @@ export default function InboxPage() {
           </>
         )}
       </QueryView>
-      {desktop && <Section title={t('role.inbox') + ' bot'}>
-        <QueryView query={chat} loading={<ListSkeleton rows={1} />} empty={null}>
-          {(messages) => <MessageList messages={messages} />}
-        </QueryView>
-      </Section>}
     </div>
   )
   return (

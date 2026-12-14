@@ -55,7 +55,6 @@ export const projects: Project[] = [
 projects.unshift({ ...projects[0], id: 'cadora', name: 'cadora · 研发项目', repo: 'github.com/you/cadora', targetBranch: 'dev' })
 
 export const bots: Bot[] = [
-  { id: 'cad-plan', projectId: 'cadora', role: 'plan', name: '方案师', engine: 'Claude Code', engineKey: 'claude', status: 'idle', lastSeen: min(4), costToday: 0.86, enabled: true, avatar: { seed: 12, shape: 'squircle' }, tiers: { large: { model: 'opus', effort: 'high' } } },
   { id: 'cc-pm', projectId: 'cc', role: 'pm', name: '小澄 PM', engine: 'DeepSeek', model: 'deepseek-chat', status: 'idle', lastSeen: min(2), costToday: 0.82, enabled: true, avatar: { seed: 7, shape: 'squircle' } },
   { id: 'cc-design-1', slotLimit: 1, projectId: 'cc', role: 'design', name: '阿绘', engine: 'Claude Code', engineKey: 'claude', spaceId: 'vps-a', status: 'waiting', currentTaskId: 'T-22', lastSeen: min(18), costToday: 0, enabled: true, avatar: { seed: 31, shape: 'blob' }, activity: '等你看原型' },
   { id: 'cc-dev-1', slotLimit: 2, projectId: 'cc', role: 'dev', name: '码头', engine: 'Codex', engineKey: 'codex', spaceId: 'vps-a', status: 'stuck', currentTaskId: 'T-18', lastSeen: min(40), costToday: 0, enabled: true, avatar: { seed: 12, shape: 'round' }, activity: '额度用尽，14:00 续跑' },
@@ -63,6 +62,7 @@ export const bots: Bot[] = [
   { id: 'cc-verify-1', slotLimit: 1, projectId: 'cc', role: 'verify', name: '验验', engine: '脚本 + Playwright', spaceId: 'mac', status: 'working', currentTaskId: 'T-20', lastSeen: min(1), costToday: 0.12, enabled: true, avatar: { seed: 44, shape: 'squircle' }, activity: '跑到第 7/9 项检查' },
   { id: 'ael-pm', projectId: 'ael', role: 'pm', name: 'PM', engine: 'DeepSeek', model: 'deepseek-chat', status: 'idle', lastSeen: hr(5), costToday: 0.05, enabled: true, avatar: { seed: 3, shape: 'squircle' } },
   { id: 'ael-dev-1', slotLimit: 2, projectId: 'ael', role: 'dev', name: '开发-1', engine: 'OpenCode', engineKey: 'opencode', model: 'glm-4.6', spaceId: 'vps-a', status: 'idle', lastSeen: hr(5), costToday: 0, enabled: true, avatar: { seed: 21, shape: 'blob' } },
+  { id: 'cad-plan', projectId: 'cadora', role: 'plan', name: '方案师', engine: 'Claude Code', engineKey: 'claude', status: 'idle', lastSeen: min(4), costToday: 0.86, enabled: true, avatar: { seed: 12, shape: 'squircle' }, tiers: { large: { model: 'opus', effort: 'high' } } },
 ]
 
 bots.unshift(
@@ -562,6 +562,10 @@ export const messages: Message[] = [
     headline: "web-typecheck 报错：Property 'tags' does not exist on type 'TaskItem'（已自动补推 1 次仍未通过，任务暂留进行中）",
     detail: "web/src/pages/group.tsx · TS2339: Property 'tags' does not exist on type 'TaskItem'.\nweb-typecheck 退出码 2",
     development: { state: 'stopped', reason: '完成前类型检查未通过', canSubmit: true } },
+  { id: 'cad-handoff', conversationId: 'group:cadora', author: 'bot:cad-dev', at: min(0.16), kind: 'text', text: 'T-48 我改好了，@QA Bot 帮我验收一下。' },
+  { id: 'cad-merged', conversationId: 'group:cadora', author: 'pm', at: min(0.12), kind: 'text', text: `我把 ${knowledgeTask.id} 合并到 ${knowledgeTask.targetBranch} 了（${knowledgeTask.commitSha?.slice(0, 7)}）。` },
+  { id: 'cad-summary', conversationId: 'group:cadora', author: 'pm', at: min(0.08), kind: 'text',
+    text: '我同步一下收尾进度：\n\n- 已合并：T-193 知识页标签顺序与分组限高\n- 已交验：T-48 Codex Bot 完成了任务标签筛选\n- 等你确认：KP-12《空间资源清理：归属、边界与日志》' },
   { id: 'cad-p2', conversationId: 'pm:cadora', author: 'pm', at: min(6), kind: 'text', text: '我查了另外两项任务。\n\n1. T-49 已跑满 11 次，队列测试仍未通过。我会等你调整运行上限。\n2. T-48 正在验收，QA Bot 在检查切换项目后能否清空筛选条件。' },
   { id: 'cad-p3', conversationId: 'pm:cadora', author: 'user', at: min(2), kind: 'text', text: '先验收标签筛选，其他任务按顺序来。' },
   favoriteDesign('pm:cadora', min(1.71)),

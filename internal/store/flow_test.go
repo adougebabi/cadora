@@ -405,12 +405,33 @@ func TestDevGateFailureKeepsTaskInDevelopment(t *testing.T) {
 	for _, m := range msgs {
 		text, _ := m.Body["text"].(string)
 		if m.Author == "bot:demo-dev-1" && m.Body["to"] == "user" && m.Body["taskId"] == task.ID && strings.HasPrefix(text, "我") && strings.Contains(text, "推送被拒") {
+			card, _ := m.Body["development"].(map[string]any)
+			if card["state"] != "stopped" || card["resolved"] != false || card["canSubmit"] == true {
+				t.Fatalf("gate stop: %+v", card)
+			}
 			said = true
 		}
 	}
 	if !said {
 		t.Fatalf("the dev bot must say why in the group: %+v", msgs)
 	}
+	if _, err := s.TaskAction(task.ID, "retry"); err != nil {
+		t.Fatal(err)
+	}
+	msgs, err := s.Messages("group:demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range msgs {
+		card, _ := m.Body["development"].(map[string]any)
+		if card["runId"] == dev.RunID && card["state"] == "stopped" {
+			if card["resolved"] != true {
+				t.Fatalf("stale retry action: %+v", card)
+			}
+			return
+		}
+	}
+	t.Fatal("missing stopped card after retry")
 }
 
 // C6: verify's recheck finds no branch or no commit of its own: straight back to dev, no decision.

@@ -434,7 +434,7 @@ export function SubtaskProgressLine({ subtasks, className }: { subtasks: readonl
   const p = subtaskProgress(subtasks)
   const allDone = p.allDone
   if (allDone && !p.done) {
-    return <span className="flex items-center gap-1.5 text-[13px] text-muted-foreground"><ListTree className="size-4" aria-hidden />{p.total} 个子任务均已取消</span>
+    return <span className="flex items-center gap-1.5 text-[13px] text-muted-foreground"><ListTree className="size-4" aria-hidden />{subtasks.length} 个子任务均已取消</span>
   }
   const Icon = allDone ? CircleCheck : ListTree
   return (

@@ -83,3 +83,12 @@ test('真实详情组件渲染验收、检查、依赖、费用、提交和运�
   const mixed = await renderTask({ id: 'T-48', projectId: 'cadora' })
   assert.match(mixed.replace(/<[^>]+>/g, ''), /label-filterC1通过project-switchC2未通过/)
 })
+
+test('当子任务取消或完成时，被依赖计数应只包括仍在等待的任务', () => {
+  const parent = { id: 'T-308' }
+  const tasks = ['ready', 'canceled', 'done'].map((state, i) => ({
+    id: 'T-' + (309 + i), parentId: parent.id, state, deps: [parent.id],
+  }))
+  assert.deepEqual(taskDependencies(parent, tasks).dependents, [tasks[0]])
+  assert.deepEqual(taskDependencies(parent, tasks.slice(1)).dependents, [])
+})
