@@ -1,7 +1,7 @@
-import { blockedTasks } from '@/lib/engine-impact'
+import { collectLimitedEngineImpacts } from '@/lib/engine-impact'
 import { BotSlots } from '@/components/space/bot-slots'
 import { projectRuns, useSlotSnapshot } from '@/lib/slots'
-import { EngineImpact, QuotaActions, TaskResetButton } from '@/components/engine-limit'
+import { BoardEngineLimitNotice, QuotaActions, TaskResetButton } from '@/components/engine-limit'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -641,6 +641,7 @@ function BoardHeader({
   laneVisibility = DEFAULT_BOARD_LANE_VISIBILITY,
   onToggleLane,
   labelFilter,
+  limitNotice,
 }: {
   headerAction?: ReactNode
   /** Real runs occupying slots (same source as the space page); undefined when unknown. */
@@ -654,12 +655,13 @@ function BoardHeader({
   laneVisibility?: BoardLaneVisibility
   onToggleLane?: (lane: ToggleableLaneKey) => void
   labelFilter?: ReactNode
+  limitNotice?: ReactNode
 }) {
   const { t } = useTranslation()
-  // I-23: one toolbar row on wide boards — status segments, search, label filter, new task, then the folded-lane
-  // toggles at the top right. Narrow boards wrap the same controls instead of scrolling them away.
+  // I-23 / T-340: status segments, search, label filter, new task, folded-lane toggles, and right-aligned limit hint.
+  // Narrow boards wrap controls naturally without horizontal overflow or layout shift when the limit hint disappears.
   return (
-    <div data-testid="board-toolbar" className="flex flex-wrap items-center gap-2 border-b bg-toolbar px-2 py-2.5 @sm:px-5 @min-[74rem]:flex-nowrap">
+    <div data-testid="board-toolbar" className="flex flex-wrap items-center gap-2 border-b bg-toolbar px-2 py-2.5 @sm:px-5">
       <div role="group" aria-label="筛选任务" data-testid="status-filters" className="filter-row @min-[66rem]:flex-none">
         {filters.map(({ key, label, icon: Icon, tone }, i) => (
           <button key={label} type="button" className="filter-chip" data-status-filter={key} aria-pressed={filter === i} disabled={!onFilter} onClick={() => onFilter?.(i)}>
@@ -677,7 +679,7 @@ function BoardHeader({
         role="group"
         aria-label={t('board.hiddenLanesAria')}
         data-testid="lane-toggles"
-        className="hidden min-[769px]:flex w-full flex-wrap items-center gap-1.5 @sm:ms-auto @sm:w-auto @sm:justify-end @min-[74rem]:flex-nowrap"
+        className="hidden min-[769px]:flex flex-wrap items-center gap-1.5"
       >
         {TOGGLEABLE_LANES.map((laneKey) => {
           const open = laneVisibility[laneKey]
@@ -715,6 +717,11 @@ function BoardHeader({
           )
         })}
       </div>
+      {limitNotice && (
+        <div className="ms-auto max-w-full min-w-0 shrink-0">
+          {limitNotice}
+        </div>
+      )}
     </div>
   )
 }
@@ -737,7 +744,7 @@ function hasProblem(task: Task) {
     task.flags.some(flag => /失败|阻塞|blocked|failed/i.test(flag))
 }
 
-function LaneSwitcher({ tabs, counts, active, onSelect, subtasks, showCanceled, onToggleCanceled }: {
+function LaneSwitcher({ tabs, counts, active, onSelect, subtasks, showCanceled, onToggleCanceled, limitNotice }: {
   showCanceled: boolean
   onToggleCanceled: () => void
   tabs: Record<MobileTab, Task[]>
@@ -745,6 +752,7 @@ function LaneSwitcher({ tabs, counts, active, onSelect, subtasks, showCanceled, 
   active: MobileTab
   onSelect: (lane: MobileTab) => void
   subtasks: Map<string, Task[]>
+  limitNotice?: ReactNode
 }) {
   const moreActive = TOGGLEABLE_LANES.some(key => key === active)
   const problemCount = (key: ToggleableLaneKey) => tabs[key].filter(task =>
@@ -805,6 +813,11 @@ function LaneSwitcher({ tabs, counts, active, onSelect, subtasks, showCanceled, 
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      {limitNotice && (
+        <div data-testid="mobile-limit-row" className="flex items-center justify-end pt-1">
+          {limitNotice}
+        </div>
+      )}
     </div>
   )
 }
@@ -947,6 +960,10 @@ export function TaskBoard({
 }) {
   const { t } = useTranslation()
   const spaces = useSpaces()
+  const limitedImpacts = useMemo(() => collectLimitedEngineImpacts(spaces.data, tasks), [spaces.data, tasks])
+  const limitNotice = limitedImpacts.length > 0
+    ? <BoardEngineLimitNotice impacts={limitedImpacts} bots={bots} />
+    : null
   // Polled every 3 s so the running count drops back within seconds after a run ends.
   const slots = useSlotSnapshot()
   const runs = useMemo(() => projectRuns(slots.data, projectId), [slots.data, projectId])
@@ -1582,6 +1599,7 @@ export function TaskBoard({
         labelFilter={onLabelChange && (labels.length > 0 || label) && (
           <LabelFilterButton labels={labels} label={label} onChange={onLabelChange} />
         )}
+        limitNotice={limitNotice}
       /> : toolbar === 'search' ? (
         <div className="px-3 pt-2">
           <Input autoFocus id="board-search" type="search" aria-label="搜索任务" placeholder="搜索任务、负责人或标签" value={query} onChange={e => setQuery(e.target.value)} className="h-11 rounded-full bg-card"/>
@@ -1603,7 +1621,7 @@ export function TaskBoard({
       {!desktop && <LaneSwitcher showCanceled={laneVisibility.canceled} onToggleCanceled={() => {
         toggleLane('canceled')
         handleSelectMobileTab(laneVisibility.canceled ? (activeKey === 'canceled' ? 'todo' : activeKey) : 'canceled')
-      }} tabs={lanesMap} counts={boardCounts} active={activeKey} onSelect={handleSelectMobileTab} subtasks={subtasks} />}
+      }} tabs={lanesMap} counts={boardCounts} active={activeKey} onSelect={handleSelectMobileTab} subtasks={subtasks} limitNotice={limitNotice} />}
       <p className="sr-only" id="board-keyboard-help">
         {t('board.keyboardHelp')}
       </p>
@@ -1665,9 +1683,6 @@ export function TaskBoard({
               {desktop ? <LaneHeader laneKey={lane.key} sortable={lane.sortable} count={boardCounts.lanes[lane.key]} /> :
                 TOGGLEABLE_LANES.some(key => key === activeKey) && <h3 data-testid={`mobile-lane-heading-${activeKey}`} className="text-sm font-semibold">{tabTitles[activeKey]} ({boardCounts.lanes[activeKey]})</h3>}
 
-              {lane.key === 'todo' && spaces.data?.flatMap(space => space.engines.map(engine => (
-                <EngineImpact key={space.id + engine.name} spaceName={space.name} engine={engine} count={blockedTasks(tasks, space.id, engine)} />
-              )))}
               {cards.length === 0 ? (
                 <div className="grid content-start justify-items-start gap-2 px-2 py-3">
                   <span className="grid size-8 place-items-center text-muted-foreground" aria-hidden>
