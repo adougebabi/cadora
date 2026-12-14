@@ -10,13 +10,14 @@ import (
 // ProjectStatus is what PM looks at to answer "how is it going / why is nothing moving": where work
 // runs, what holds the queue, what waits on the person, and what went wrong lately.
 type ProjectStatus struct {
-	Spaces          []StatusSpace   `json:"spaces"`
-	Today           StatusSpend     `json:"today"`
-	WaitingOnPerson StatusPile      `json:"waitingOnPerson"`
-	TaskCounts      map[string]int  `json:"taskCounts"` // by state, open tasks only
-	Queued          []StatusWaiting `json:"queued"`     // queued tasks in queue order, with why each has not started
-	QueuedRuns      int             `json:"queuedRuns"` // runs actually queued, whether or not they have a waiting text
-	RecentProblems  []StatusProblem `json:"recentProblems"`
+	Spaces           []StatusSpace   `json:"spaces"`
+	Today            StatusSpend     `json:"today"`
+	WaitingOnPerson  StatusPile      `json:"waitingOnPerson"`
+	TaskCounts       map[string]int  `json:"taskCounts"` // by state, open tasks only
+	DependencyErrors []StatusWaiting `json:"dependencyErrors,omitempty"`
+	Queued           []StatusWaiting `json:"queued"`     // queued tasks in queue order, with why each has not started
+	QueuedRuns       int             `json:"queuedRuns"` // runs actually queued, whether or not they have a waiting text
+	RecentProblems   []StatusProblem `json:"recentProblems"`
 }
 
 type StatusSpace struct {
@@ -138,7 +139,12 @@ func (s *Store) Status(projectID string) (*ProjectStatus, error) {
 			out.WaitingOnPerson.Items = append(out.WaitingOnPerson.Items, t.ID+" "+t.Title+"（"+map[string]string{"awaiting_merge": "待合并", "awaiting_approval": "原型待确认"}[t.State]+"）")
 		}
 		if t.Waiting != "" {
-			byQueue[t.QueuePos] = StatusWaiting{Task: t.ID, Title: t.Title, State: t.State, Waiting: t.Waiting}
+			item := StatusWaiting{Task: t.ID, Title: t.Title, State: t.State, Waiting: t.Waiting}
+			if t.QueueWait == "dependency_error" {
+				out.DependencyErrors = append(out.DependencyErrors, item)
+				continue
+			}
+			byQueue[t.QueuePos] = item
 			positions = append(positions, t.QueuePos)
 		}
 	}

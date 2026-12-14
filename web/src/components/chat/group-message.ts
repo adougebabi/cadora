@@ -46,8 +46,13 @@ export function groupDispatches(messages: Message[]) {
 }
 
 export function isUpdate(m?: Message) {
-  return m && /^(group|pm):/.test(m.conversationId) && m.author !== 'user' &&
-    ((m.kind === 'event' && !m.handoff) || (m.kind === 'text' && (m.author === 'system' || m.system === true)))
+  if (!m || !/^(group|pm):/.test(m.conversationId) || m.author === 'user') return false
+  if (m.kind === 'event') return !m.handoff
+  if (m.kind !== 'text') return false
+  if (m.author === 'system' || m.system === true) return true
+  // Patrol reports predating the system flag were sent as ordinary bot text.
+  return m.conversationId.startsWith('group:') && m.author.startsWith('bot:') &&
+    /^我清理了 \d+ 个(?:残留进程|工作目录|临时分支|依赖缓存).*，释放(?:了 \d+ 字节空间|的空间大小未知)。$/.test(m.text)
 }
 
 export function sameUpdates(a: Message | undefined, b: Message | undefined) {

@@ -61,7 +61,7 @@ func (s *Store) SlotShares(project string) (flow.SlotPlan, error) {
 	if err != nil {
 		return empty, err
 	}
-	done, err := doneTasks(tx)
+	done, err := taskCompletion(tx, project)
 	if err != nil {
 		return empty, err
 	}
@@ -131,7 +131,7 @@ func (s *Store) SlotShares(project string) (flow.SlotPlan, error) {
 			b.Queued++
 			if !checked {
 				var why string
-				ok, why, err = slotAccount(tx, online, b.key, b.fallback)
+				ok, why, err = slotAccount(tx, online, b.key, b.fallback, b.BotID)
 				if err != nil {
 					return empty, err
 				}
@@ -156,7 +156,7 @@ func (s *Store) SlotShares(project string) (flow.SlotPlan, error) {
 
 // Use the same account labels and state as engineUsable, retaining
 // the evidence behind a limit instead of inferring it from bot status.
-func slotAccount(tx *sql.Tx, spaces []string, key, fallback string) (bool, string, error) {
+func slotAccount(tx *sql.Tx, spaces []string, key, fallback, botID string) (bool, string, error) {
 	var reasons []string
 	for _, sp := range spaces {
 		for _, k := range []string{key, fallback} {
@@ -164,11 +164,11 @@ func slotAccount(tx *sql.Tx, spaces []string, key, fallback string) (bool, strin
 				continue
 			}
 			label := engineLabel(k)
-			var state, reason, source string
+			var state, reason, source, limitBot string
 			var until int64
 			var reset bool
-			err := tx.QueryRow(`SELECT state,limit_reason,limit_source,limited_until,limit_reset
- FROM engine_accounts WHERE space_id=? AND engine=?`, sp, label).Scan(&state, &reason, &source, &until, &reset)
+			err := tx.QueryRow(`SELECT state,limit_reason,limit_source,limited_until,limit_reset,limit_bot
+ FROM engine_accounts WHERE space_id=? AND engine=?`, sp, label).Scan(&state, &reason, &source, &until, &reset, &limitBot)
 			name := sp + " / " + label
 			if errors.Is(err, sql.ErrNoRows) {
 				reasons = append(reasons, name+" 无账户")
@@ -179,6 +179,9 @@ func slotAccount(tx *sql.Tx, spaces []string, key, fallback string) (bool, strin
 			}
 			if state == "ok" {
 				return true, name + " 账户可用", nil
+			}
+			if state == "limited" && limitBot != "" && limitBot != botID {
+				return true, name + " 账户只对其他 bot 暂停，本 bot 可用", nil
 			}
 			why := name + " " + state + " " + source + " " + reason
 			if until > 0 {

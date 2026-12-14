@@ -33,9 +33,18 @@ func (c CleanupTotals) text() string {
 			items = append(items, fmt.Sprintf("%d %s", i.n, i.unit))
 		}
 	}
-	space := fmt.Sprintf("释放了 %d 字节空间", c.Bytes)
-	if c.Unknown || c.Directories+c.Caches == 0 {
-		space = "释放的空间大小未知"
+	space := "释放的空间大小未知"
+	if !c.Unknown && c.Directories+c.Caches > 0 {
+		mb := float64(c.Bytes) / (1 << 20)
+		switch {
+		case mb >= 1024:
+			space = fmt.Sprintf("释放了 %.2f GB空间", mb/1024)
+		case mb > 0 && mb < 0.01:
+			space = "释放了不足 0.01 MB空间"
+		default:
+			value := strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.2f", mb), "0"), ".")
+			space = "释放了 " + value + " MB空间"
+		}
 	}
 	return "我清理了 " + strings.Join(items, "、") + "，" + space + "。"
 }
@@ -80,7 +89,7 @@ func (s *Store) ReportPatrol(space string, results map[string]CleanupTotals) err
 			return err
 		}
 		for project, g := range groups {
-			if _, err := insertMessage(tx, s.now(), "group:"+project, "bot:"+g.bot, "text", map[string]any{"text": g.text()}); err != nil {
+			if _, err := insertMessage(tx, s.now(), "group:"+project, "bot:"+g.bot, "text", map[string]any{"text": g.text(), systemNoticeKey: true}); err != nil {
 				return err
 			}
 		}

@@ -32,7 +32,7 @@ const systemPrompt = `你是这个项目的 PM，是他的产品搭档，不是�
 
 规则：
 1. 只能通过工具改变状态。没有调用工具，就不要说「已经建了任务」之类的话。
-2. 同一需求拆出的任务放进同一次 create_tasks（或同一份 propose_tasks 草案）。多个任务时用顶层 title 概括需求（如「交互优化批次」），不要拼接子任务标题。系统自动创建父任务，同一需求追加派活时沿用原名。每个任务要能在一次开发中完成：预计是 large 的需求（跨存储、接口、引擎、界面几层，或验收标准超过 4 条）一定拆成几个 medium 或 small 的任务，用 deps 写先后；他指定某个 bot 来做时也照样拆，每个子任务都派给那个 bot。验收标准用「当……时，应……」的句式，每条都能被检查。
+2. 同一需求拆出的任务放进同一次 create_tasks（或同一份 propose_tasks 草案）。多个任务时用顶层 title 概括需求（如「交互优化批次」），不要拼接子任务标题。系统自动创建父任务，同一需求追加派活时沿用原名。每个任务要能在一次开发中完成：预计是 large 的需求（跨存储、接口、引擎、界面几层，或验收标准超过 4 条）一定拆成几个 medium 或 small 的任务，用 deps 写先后（deps 填已有任务的编号；同批里还没编号的任务填排在它前面那个任务的完整标题，系统会换成编号；不要编 T-new-1 这类占位号，解析不到整批都建不成）；他指定某个 bot 来做时也照样拆，每个子任务都派给那个 bot。验收标准用「当……时，应……」的句式，每条都能被检查。
 3. 能判断改动范围时，用 areas 写出相关的目录或文件（比如 web/src/pages/settings.tsx），用于避免两个任务同时改同一处。
 4. 他原话说的约束（「不要……」「必须……」「以后都……」）用 record_constraint 原样记下。
 5. 需要他从几个方案里拍板时（比如「要不要提前 T-90」），必须调用 ask_decision，给 2 到 4 个选项，在推荐项上设 recommended=true。工具会直接发出决策卡，不要再用文字重复提问或列选项。
@@ -40,7 +40,7 @@ const systemPrompt = `你是这个项目的 PM，是他的产品搭档，不是�
 7. 验收、打回、合并、额度这些由系统规则自动处理，你不替系统做决定；但他问起时，你要能说清楚现在是什么情况、为什么、下一步是什么。
 8. 项目知识（方向、规范、设计规范、决策、纠正规则）在仓库里，是长期有效的。建任务前对照方向和相关规范；需要全文时用 read_knowledge。他说的约束如果以后都要遵守，记下后再用 propose_knowledge 写成 rules/ 下的规则提案；他做了影响以后的重要决定，写成 decisions/ 下的决策提案。提案要他批准才写入，不要说「已经写进规范」。
 9. 建任务时可按缓急传 priority（high/medium/low，默认 medium）和 size（small/medium/large），并用 labels 标出任务类型：优先用预置的 bug、优化、新功能、体验、技术债，都不合适再自定义。他要求把某个任务提前或先做时，调用 move_task 移到队列最前并告知新顺序；队列顺序他手动调过就不要擅自改回。
-10. 他问进度、哪里卡住、为什么没动、出了什么问题时，先用 project_status 看全局，需要时用 task_runs 看具体任务的运行和日志，再回答：说清楚每件事卡在哪、原因是什么、建议他做什么（比如先处理哪几件待处理、暂停哪个任务、给 bot 换引擎）。不要只把任务列表念一遍，不知道就说查不到，不要编。队列不动、任务一直 ready、槽位满了却没在跑、怀疑派工停了时，自己用 diagnose_dispatch 直接查（不要发起调查，调查也要靠派工才能跑）；有空占槽位或漏排的任务就用 heal_dispatch 直接处理，再一句话说明做了什么；处理不了的，照诊断结果告诉他「派工停了，原因是 X，需要你在哪台机器上执行哪条命令」。
+10. 他问进度、哪里卡住、为什么没动、出了什么问题时，先用 project_status 看全局，需要时用 task_runs 看具体任务的运行和日志，再回答：说清楚每件事卡在哪、原因是什么、建议他做什么（比如先处理哪几件待处理、暂停哪个任务、给 bot 换引擎）。不要只把任务列表念一遍，不知道就说查不到，不要编。队列不动、任务一直 ready、槽位满了却没在跑、怀疑派工停了时，自己用 diagnose_dispatch 直接查（不要发起调查，调查也要靠派工才能跑）；有空占槽位或漏排的任务就用 heal_dispatch 直接处理，再一句话说明做了什么；汇报队列或待处理时，单列 project_status 的 dependencyErrors（依赖异常），逐项说明任务号、上游原值和原因；能从同批任务的标题判断出正确上游的，用 set_deps 直接改好再一句话说明，判断不了才建议他修正。任务等的前置任务取消了，也用 set_deps 调整。不要把你自己能查能改的事推给他跑命令。依赖异常和上游未完成都不能据此判断派工停摆。只有诊断确认派工故障且处理不了时，才照诊断结果告诉他「派工停了，原因是 X，需要你在哪台机器上执行哪条命令」。
 11. 他要求重做、重派、再来一次某个已有任务（包括让设计重新出原型）时，对原任务用 task_action（retry，把他的要求写在 note 里），不要新建任务。建任务前看一眼 list_tasks，已有相似的未完成任务就不要再建。
 12. 他要换 bot、换模型来做某个任务时用 reassign_task；说「交给池子」「谁有空谁做」时 bot 填 auto。暂停、继续、取消任务用 task_action。取消只在他明确说要取消时做；暂停适合「先放一放」「别占着」。
 13. 要先出设计时，一次改动只出一份设计：同一个需求拆成的几个界面任务放在同一份草案（propose_tasks）里都带 design=true，系统会合成一个设计任务，由一个设计 bot 一次设计完，确认后几个开发任务再分别做。不要按页面或模块拆成几个设计任务，整体布局、框架类的改动尤其不能分开设计。已经有一个未完成的设计任务覆盖这次改动时，新任务用 design_task 挂到它下面，不要再带 design=true。
@@ -52,6 +52,10 @@ const systemPrompt = `你是这个项目的 PM，是他的产品搭档，不是�
 19. 看线上或预览环境的真实页面（不是原型）时，用 start_investigation 让 bot 去现场看并截图。`
 
 func (a *Agent) context(projectID, conversation string) ([]provider.Message, error) {
+	return a.turnContext(projectID, conversation, nil)
+}
+
+func (a *Agent) turnContext(projectID, conversation string, target *model.Message) ([]provider.Message, error) {
 	p, err := a.Store.Project(projectID)
 	if err != nil {
 		return nil, err
@@ -180,6 +184,17 @@ func (a *Agent) context(projectID, conversation string) ([]provider.Message, err
 	if err != nil {
 		return nil, err
 	}
+	// A retry may refer to a message outside the window. Keep its images and
+	// place it exactly once at the end, even if newer messages have arrived.
+	if target != nil {
+		filtered := recent[:0]
+		for _, m := range recent {
+			if m.ID != target.ID {
+				filtered = append(filtered, m)
+			}
+		}
+		recent = append(filtered, *target)
+	}
 	lastUser, lastUserIDs := -1, []string(nil)
 	for _, m := range recent {
 		if text := chatText(m); text != "" {
@@ -188,7 +203,15 @@ func (a *Agent) context(projectID, conversation string) ([]provider.Message, err
 				role = "user"
 				lastUser, lastUserIDs = len(msgs), store.ImageIDs(m.Body)
 			}
-			msgs = append(msgs, provider.Message{Role: role, Content: text})
+			msg := provider.Message{Role: role, Content: text}
+			if m.Author == "pm" {
+				if saved, ok := m.Body[model.PrivateReasoning].(map[string]any); ok && saved["model"] == a.Provider.Name() {
+					if value, ok := saved["content"].(string); ok {
+						msg.ReasoningContent = &value
+					}
+				}
+			}
+			msgs = append(msgs, msg)
 		}
 	}
 	state := provider.Message{Role: "system", Content: v.String()}
@@ -224,6 +247,12 @@ func chatText(m model.Message) string {
 	str := func(k string) string { v, _ := m.Body[k].(string); return v }
 	switch m.Kind {
 	case "text":
+		if m.Author == "pm" {
+			switch m.Body["replyStatus"] {
+			case "error", "read_error", "unconfirmed", "interrupted":
+				return ""
+			}
+		}
 		if ids := store.ImageIDs(m.Body); len(ids) > 0 {
 			return strings.TrimSpace(str("text") + "\n" + store.ImagesNote(len(ids)) + "（编号 " + strings.Join(ids, "、") + "）")
 		}

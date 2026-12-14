@@ -59,13 +59,13 @@ func botQuotaHold(tx *sql.Tx, projectID, botID, kind string) (quotaHold, bool) {
 			if k == "" {
 				continue
 			}
-			if engineUsable(tx, x.id, k) {
+			if engineUsable(tx, x.id, k, botID) {
 				return quotaHold{}, false
 			}
 			label := engineLabel(k)
 			var h quotaHold
-			err := tx.QueryRow(`SELECT limited_until, limit_reason, limit_reset, limit_source FROM engine_accounts
-				WHERE space_id=? AND engine=? AND state='limited' AND limit_source<>'quick_failure'`, x.id, label).
+			err := tx.QueryRow(`SELECT limited_until, limit_reason, limit_reset, limit_source FROM engine_accounts e
+				WHERE space_id=? AND engine=? AND `+accountBlocks("e", "?")+` AND limit_source<>'quick_failure'`, x.id, label, botID).
 				Scan(&h.until, &h.reason, &h.reset, &h.source)
 			if err == nil && (hold.account == "" || h.until < hold.until) {
 				h.spaceID, h.space, h.account = x.id, x.name, label
@@ -189,7 +189,7 @@ func pickStandIn(tx *sql.Tx, projectID, kind, size, exclude string) (poolBot, bo
 				continue
 			}
 			for _, id := range allowed {
-				if engineUsable(tx, id, r.b.engineKey) || engineUsable(tx, id, r.b.fallback) {
+				if engineUsable(tx, id, r.b.engineKey, r.b.id) || engineUsable(tx, id, r.b.fallback, r.b.id) {
 					return r.b, true
 				}
 			}

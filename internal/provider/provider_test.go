@@ -180,3 +180,13 @@ func TestMockStreamsWholeReply(t *testing.T) {
 		t.Fatalf("streamed %q, reply %q, err %v", b.String(), res.Message.Content, err)
 	}
 }
+
+func TestStatusSeparatesDependencyErrors(t *testing.T) {
+	got := statusFrom(`[
+ {"ID":"T-1","State":"ready","QueueWait":"dependency"},
+ {"ID":"T-2","State":"ready","QueueWait":"dependency_error","Waiting":"依赖异常：上游「T-new-1」不存在"}
+ ]`)
+	if !strings.Contains(got, "1 个在开发或排队") || !strings.Contains(got, "T-2 依赖异常：上游「T-new-1」不存在") || strings.Contains(got, "派工停了") {
+		t.Fatal(got)
+	}
+}

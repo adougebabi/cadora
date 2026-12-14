@@ -293,7 +293,7 @@ func (s *Store) repairAssignments(tx *sql.Tx, now int64) error {
  AND (b.id IS NULL OR b.deleted OR NOT b.enabled OR
  (json_array_length(b.levels)>0 AND NOT EXISTS (SELECT 1 FROM json_each(b.levels) WHERE value=t.size))
  OR NOT EXISTS (SELECT 1 FROM space_assignments a JOIN spaces sp ON sp.id=a.space_id
- JOIN engine_accounts e ON e.space_id=sp.id WHERE a.project_id=t.project_id AND sp.state='online' AND e.engine=b.engine AND e.state='ok'))
+ JOIN engine_accounts e ON e.space_id=sp.id WHERE a.project_id=t.project_id AND sp.state='online' AND e.engine=b.engine AND ` + accountOpen("e", "b.id") + `))
  ORDER BY ` + dispatchOrder)
 	if err != nil {
 		return err

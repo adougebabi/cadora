@@ -753,6 +753,25 @@ type targetSync struct {
 	dirty bool
 }
 
+// Compare the synced trees, including when dev was already an ancestor.
+// With rename detection off, moving out is a deletion and moving in an addition.
+func (s *targetSync) checkArtifacts(ctx context.Context, targetHead string) *store.RunResult {
+	if s.spec.Repo.Target != "dev" {
+		return nil
+	}
+	raw, err := git(ctx, s.work, "diff", "--no-renames", "--diff-filter=d", "--name-only", "-z", targetHead, "HEAD", "--", "artifacts/")
+	if err != nil {
+		return &store.RunResult{Outcome: "failed", Summary: "读取 artifacts/ 改动失败：" + err.Error(), BaseSHA: s.base}
+	}
+	if raw == "" {
+		return nil
+	}
+	paths := strings.Split(strings.TrimSuffix(raw, "\x00"), "\x00")
+	reason := "artifacts/ 下新增或修改的任务产物会占用仓库空间，不能合入 dev。请从提交中移除以下改动，把截图等证据放在任务附件或服务器本地，不要提交。\n- " + strings.Join(paths, "\n- ")
+	s.rep.log(reason)
+	return &store.RunResult{Outcome: "failed", NoRetry: true, Summary: reason, BaseSHA: s.base}
+}
+
 // run merges the latest target into the branch unless it already contains it, then reruns the task's
 // checks. nil means the branch is up to date and its checks pass. fetch fetches origin first (a later
 // sync, while a pull request waits); the first one relies on the fetch prepare did, and pushes nothing.
@@ -777,6 +796,9 @@ func (s *targetSync) run(ctx context.Context, fetch bool) *store.RunResult {
 		return nil
 	}
 	if _, err := git(ctx, s.work, "merge-base", "--is-ancestor", target, "HEAD"); err == nil {
+		if blocked := s.checkArtifacts(ctx, targetHead); blocked != nil {
+			return blocked
+		}
 		s.syncedTo = targetHead
 		s.rep.log(fmt.Sprintf("任务分支已包含最新的 %s（%s），不用再同步", name, shortRev(targetHead)))
 		return nil
@@ -797,6 +819,9 @@ func (s *targetSync) run(ctx context.Context, fetch bool) *store.RunResult {
 		return &store.RunResult{Outcome: "failed", Summary: "同步最新的 " + name + " 时有冲突", Conflict: true, ConflictFiles: left, BaseSHA: s.base}
 	}
 	*s.autoResolved = append(*s.autoResolved, resolved...)
+	if blocked := s.checkArtifacts(ctx, targetHead); blocked != nil {
+		return blocked
+	}
 	s.syncedTo, s.dirty = targetHead, true
 	// Rerun the task's checks on the synced branch: the recipe's pre-merge checks (all of them when a
 	// conflict was settled by script) and the task's own acceptance checks.

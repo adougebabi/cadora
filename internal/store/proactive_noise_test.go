@@ -65,6 +65,9 @@ func TestProactiveStoppedDependencyIsReportedOnce(t *testing.T) {
 	for _, m := range pmMessages(t, s, "pm:demo")[before:] {
 		if strings.Contains(msgText(m), down.ID) && strings.Contains(msgText(m), up.ID) {
 			n++
+			if strings.Contains(msgText(m), "需要你运行") {
+				t.Fatalf("a stopped upstream is handed over as a command: %s", msgText(m))
+			}
 		}
 	}
 	if n != 1 {

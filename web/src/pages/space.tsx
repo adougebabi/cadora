@@ -1,5 +1,6 @@
+import { useIsDesktop } from '@/lib/use-desktop'
 import { SpaceResources } from '@/components/space/resources'
-import { EngineLimit } from '@/components/engine-limit'
+import { EngineImpact, EngineLimit, EngineLog } from '@/components/engine-limit'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
@@ -7,7 +8,7 @@ import { toast } from 'sonner'
 import { Link } from '@tanstack/react-router'
 import { Check, Copy, Cpu, Loader2, MemoryStick, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { CopyCommand, EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, TimeAgo, useTimeAgo } from '@/components/common'
+import { CopyCommand, EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, useTimeAgo } from '@/components/common'
 import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useSpaces } from '@/lib/queries'
 import { spaceStateTone } from '@/lib/status'
 import type { Space } from '@/lib/types'
@@ -19,6 +20,7 @@ function SpaceUsagePlaceholder() {
 
 export default function SpacesPage() {
   const { t } = useTranslation()
+  const desktop = useIsDesktop('(min-width: 769px)')
   const spaces = useSpaces()
   const focusedSpace = useRef<{ id: string; index: number } | null>(null)
   useLayoutEffect(() => {
@@ -31,9 +33,10 @@ export default function SpacesPage() {
     next?.focus({ preventScroll: true })
   }, [spaces.data])
   return (
-    <div className="min-h-svh">
-      <PageHeader title={t('spaces.title')} subtitle={t('spaces.subtitle')} />
-      <div className="mx-auto max-w-3xl space-y-6 px-3 py-4 lg:px-6">
+    <div className="min-h-svh bg-[#FAFAFA] dark:bg-background">
+      {!desktop && <PageHeader title={t('spaces.title')} back="previous" />}
+      <div className="mx-auto max-w-3xl space-y-6 px-3 py-4 sm:px-6 min-[769px]:py-8">
+        {desktop && <h1 className="text-2xl font-semibold tracking-tight">{t('spaces.title')}</h1>}
         <QueryView
           query={spaces}
           loading={<SpaceUsagePlaceholder />}
@@ -41,7 +44,7 @@ export default function SpacesPage() {
         >
           {(list) => (
             <>
-              <ul className="space-y-3">
+              <ul className="space-y-5">
                 {list.map((s, index) => (
                   <li key={s.id} onFocusCapture={() => { focusedSpace.current = { id: s.id, index } }}>
                     <SpaceCard space={s} />
@@ -82,20 +85,20 @@ function SpaceCard({ space }: { space: Space }) {
   const ago = useTimeAgo()
   const tone = spaceStateTone[space.state]
   return (
-    <article className="rounded-xl border bg-card">
+    <article className="rounded-2xl border border-border/60 bg-card px-1 py-1 sm:p-3">
       <div className="flex items-center gap-3 p-3">
         <StatusDot tone={tone} />
         <div className="min-w-0 flex-1">
-          <p className="text-[15px] font-medium">{space.name}</p>
-          <p className="flex items-center gap-3 text-xs text-muted-foreground">
-            <span className="inline-flex items-center gap-1"><Cpu className="size-3.5" />{space.cpu}</span>
+          <p className="text-base font-semibold break-words">{space.name}</p>
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            <span className="inline-flex items-center gap-1"><Cpu className="size-3.5" />{space.cpu || '未知'}</span>
             <span className="inline-flex items-center gap-1"><MemoryStick className="size-3.5" />{space.memory || '未知'}</span>
           </p>
         </div>
         <div className="text-right">
           <Pill tone={tone}>{t(`spaceState.${space.state}`)}</Pill>
           <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-            {space.state === 'online' ? t('spaces.slots', { used: space.slotsUsed, total: space.slots }) : t('spaces.lastSeen', { time: ago(space.lastSeen) })}
+            {space.state === 'online' ? t('spaces.slots', { used: space.slotsUsed, total: space.slots }) : space.lastSeen > 0 ? t('spaces.lastSeen', { time: ago(space.lastSeen) }) : '暂无在线记录'}
           </p>
         </div>
       </div>
@@ -104,22 +107,24 @@ function SpaceCard({ space }: { space: Space }) {
         <div className="flex gap-3">
           <dt className="w-14 shrink-0 text-muted-foreground">{t('spaces.engines')}</dt>
           <dd className="flex flex-wrap gap-1.5">
+            {!space.engines.length && <span className="text-muted-foreground">暂无引擎</span>}
             {space.engines.map((e) => (
               <Pill key={e.name} tone={e.state === 'limited' ? 'warning' : 'neutral'}>
                 {e.name}
-                {e.state === 'ok' && !!e.utilization && <> · {t('spaces.window', { pct: Math.round(e.utilization * 100) })}</>}
+                {e.state === 'ok' && e.utilization != null && <> · {t('spaces.window', { pct: Math.round(e.utilization * 100) })}</>}
                 {e.state === 'missing' && <> · {t('spaces.missing')}</>}
               </Pill>
             ))}
           </dd>
         </div>
-        {space.engines.filter((e) => e.state === 'limited' || e.resets?.length).map((e) => (
+        {space.engines.filter((e) => e.state === 'limited').map((e) => (
           <EngineLimit key={e.name} spaceId={space.id} engine={e} />
         ))}
+        <EngineLog space={space} />
         {space.labels.length > 0 && <div className="flex gap-3">
           <dt className="w-14 shrink-0 text-muted-foreground">{t('spaces.labels')}</dt>
           <dd className="flex flex-wrap gap-1.5">
-            {space.labels.map((l) => <span key={l} className="rounded-sm border px-1.5 py-0.5 font-mono text-xs">{l}</span>)}
+            {space.labels.map((l) => <span key={l} className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs">{l}</span>)}
           </dd>
         </div>}
         <div className="flex gap-3">
@@ -134,11 +139,6 @@ function SpaceCard({ space }: { space: Space }) {
           <dd>{space.projects.length ? space.projects.map((id) => projects.data?.find((p) => p.id === id)?.name ?? id).join('、') : '—'}</dd>
         </div>
       </dl>
-      {space.state === 'offline' && (
-        <p className="px-3 pb-3 text-xs text-muted-foreground">
-          <TimeAgo at={space.lastSeen} /> 最后在线
-        </p>
-      )}
       <SpaceResources space={space} />
       <SlotsEditor space={space} />
       <p className="px-3 pb-3 text-xs text-muted-foreground">{t('spaces.dataDir')}</p>
@@ -152,7 +152,7 @@ function SlotList({ space }: { space: Space }) {
   const { t } = useTranslation()
   const ago = useTimeAgo()
   const running = space.running ?? []
-  const free = Math.max(space.slots - running.length, 0)
+  const free = Math.max(space.slots - space.slotsUsed, 0)
   return (
     <ul className="mx-3 mb-3 space-y-2 lg:space-y-1" aria-label={t('spaces.slots', { used: space.slotsUsed, total: space.slots })}>
       {running.map((r) => (
@@ -160,7 +160,7 @@ function SlotList({ space }: { space: Space }) {
           <Link
             to="/p/$pid/task/$tid"
             params={{ pid: r.projectId, tid: r.taskId }}
-            className={cn('task-card flex min-h-11 items-center gap-2 rounded-lg border px-3 py-1.5 text-[13px]', r.stalled ? 'border-warning/50 bg-warning/5' : 'border-primary/30 bg-primary/5')}
+            className={cn('task-card flex min-h-11 items-center gap-2 rounded-xl px-3 py-1.5 text-[13px]', r.stalled ? 'bg-warning/10' : 'bg-primary/5 hover:bg-primary/10')}
           >
             <span className="font-mono text-xs font-medium">{r.taskId}</span>
             <span className="min-w-0 flex-1 truncate">{r.title}</span>
@@ -171,10 +171,13 @@ function SlotList({ space }: { space: Space }) {
         </li>
       ))}
       {free > 0 && (
-        <li className="flex min-h-11 items-center rounded-lg border border-dashed px-3 text-[13px] text-muted-foreground tabular-nums">
+        <li className="flex min-h-11 items-center rounded-xl bg-muted/50 px-3 text-[13px] text-muted-foreground tabular-nums">
           {free === 1 ? t('spaces.slotFree') : t('spaces.slotsFree', { count: free })}
         </li>
       )}
+      {space.engines.filter(e => e.state === 'limited' && e.affectedCount).map(e => (
+        <li key={e.name} className="px-3 py-0.5"><EngineImpact engine={e} count={e.affectedCount} /></li>
+      ))}
     </ul>
   )
 }
@@ -195,7 +198,7 @@ function SlotsEditor({ space }: { space: Space }) {
   const recommended = space.recommendedSlots ?? 1
   if (value === null) {
     return (
-      <div className="flex items-center gap-3 border-t px-3 py-2">
+      <div className="flex items-center gap-3 px-3 py-2">
         <span className="w-14 shrink-0 text-[13px] text-muted-foreground">{t('spaces.slotsLabel')}</span>
         <span className="flex-1 text-[15px] tabular-nums">{space.slots}</span>
         <Button variant="ghost" size="touch" onClick={() => setValue(String(space.slots))}>{t('spaces.slotsEdit')}</Button>
@@ -205,7 +208,7 @@ function SlotsEditor({ space }: { space: Space }) {
   const problem = slotsProblem(value, maxSlots, t)
   return (
     <form
-      className="space-y-2 border-t px-3 py-3"
+      className="space-y-2 px-3 py-3"
       onSubmit={(e) => {
         e.preventDefault()
         if (problem) return
@@ -258,7 +261,7 @@ function RemoveSpace({ space }: { space: Space }) {
   const remove = useDeleteSpace()
   const [step, setStep] = useState<'idle' | 'confirming' | 'cancelled'>('idle')
   return (
-    <div className="mx-3 mt-3 border-t py-4">
+    <div className="mx-3 mt-3 py-4">
       {step !== 'confirming' ? (
         <Button data-remove-space autoFocus={step === 'cancelled'} variant="destructive" size="touch" onClick={() => setStep('confirming')}>
           <Trash2 data-icon="inline-start" />
@@ -308,7 +311,8 @@ function JoinCommand() {
   const [copied, setCopied] = useState(false)
   const cmd = invite.data?.command
   return (
-    <div className="space-y-3 rounded-xl border bg-card p-4 text-left">
+    <div className="space-y-3 rounded-2xl border border-border/60 bg-card p-4 text-left">
+      {invite.isError && <p role="alert" className="text-sm text-destructive">{invite.error.message}</p>}
       {!cmd ? (
         <Button id="join-space" variant="outline" size="touch" disabled={invite.isPending} aria-busy={invite.isPending} onClick={() => invite.mutate()}>
           {invite.isPending ? <Loader2 className="animate-spin" /> : <Plus data-icon="inline-start" />}
@@ -327,7 +331,8 @@ function JoinCommand() {
                 try {
                   await navigator.clipboard.writeText(cmd)
                 } catch {
-                  /* clipboard may be blocked; the command stays visible to copy by hand */
+                  toast.error('复制失败，请手动选择并复制命令')
+                  return
                 }
                 setCopied(true)
                 setTimeout(() => setCopied(false), 1800)

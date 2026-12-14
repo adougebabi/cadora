@@ -176,6 +176,10 @@ func (s *Store) ReportQueueProgress() error {
 }
 
 func (s *Store) reportProjectQueueProgress(projectID string) error {
+	// A dependency that names no task can never be met: fix it before judging the queue.
+	if _, err := s.RepairDanglingDeps(projectID); err != nil {
+		return err
+	}
 	st, err := s.Status(projectID)
 	if err != nil {
 		return err
@@ -363,7 +367,7 @@ func (stuck *queueStuck) explainStop(tx *sql.Tx, projectID string, st *ProjectSt
 		next = "查看待处理项，处理完我就继续"
 	case strings.HasPrefix(stuck.key, "dep:"):
 		stuck.summary = strings.TrimSuffix(stuck.text, "。")
-		next = "检查上游任务"
+		return nil
 	case strings.HasPrefix(stuck.key, "limit:"):
 		next = "核对额度，按需在任务页解除限制"
 		if len(stuck.choices) > 0 {
@@ -373,7 +377,7 @@ func (stuck *queueStuck) explainStop(tx *sql.Tx, projectID string, st *ProjectSt
 	if !strings.Contains(stuck.summary, stuck.taskID) {
 		stuck.summary = stuck.taskID + " " + stuck.summary
 	}
-	if stuck.text != "" && !strings.HasPrefix(stuck.key, "dep:") {
+	if stuck.text != "" {
 		stuck.detail = stuck.text + "\n" + stuck.detail
 	}
 	stuck.text = fmt.Sprintf("我这边派工停了，原因是%s，需要你运行 `%s` %s", strings.TrimSuffix(stuck.summary, "。"), command, next)

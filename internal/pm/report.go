@@ -81,6 +81,7 @@ func (a *Agent) reportTurn(ctx context.Context, projectID string, r *store.Repor
 		}
 	}
 	var reply string
+	var reasoning *string
 	for i := 0; i < ReportSteps; i++ {
 		req := provider.Request{Messages: msgs, Tools: defs}
 		if i == ReportSteps-1 {
@@ -92,11 +93,13 @@ func (a *Agent) reportTurn(ctx context.Context, projectID string, r *store.Repor
 		}
 		a.recordUsage(projectID, res)
 		m := res.Message
+		m.Role = "assistant"
 		if len(m.ToolCalls) == 0 || req.Tools == nil {
 			reply = strings.TrimSpace(m.Content)
+			reasoning = m.ReasoningContent
 			break
 		}
-		msgs = append(msgs, provider.Message{Role: "assistant", Content: m.Content, ToolCalls: m.ToolCalls})
+		msgs = append(msgs, m)
 		for _, tc := range m.ToolCalls {
 			out := jsonText(map[string]string{"error": "回报时只能查看，不能改动"})
 			for _, n := range reportTools {
@@ -115,6 +118,7 @@ func (a *Agent) reportTurn(ctx context.Context, projectID string, r *store.Repor
 	}
 	text, detail := store.FormatPMText(reply, "")
 	body := map[string]any{"text": text, "taskId": r.TaskID}
+	saveReasoning(body, a.Provider.Name(), reasoning)
 	if detail != "" {
 		body["detail"] = detail
 	}

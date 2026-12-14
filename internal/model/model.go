@@ -269,6 +269,8 @@ type Anomaly struct {
 type QuotaTarget struct {
 	SpaceID string `json:"spaceId"`
 	Name    string `json:"name"`
+	// LocalPause: the engine is paused by the local quick-failure rule, not by a quota answer.
+	LocalPause bool `json:"localPause,omitempty"`
 }
 
 type QuotaReset struct {
@@ -277,18 +279,28 @@ type QuotaReset struct {
 	At         int64  `json:"at"`
 	CanceledBy string `json:"canceledBy,omitempty"`
 	CanceledAt int64  `json:"canceledAt,omitempty"`
+	LocalPause bool   `json:"localPause,omitempty"` // lifted a local pause rather than a quota limit
 }
 
 type EngineState struct {
-	LocalPause  bool         `json:"localPause,omitempty"`
-	ResetActive bool         `json:"resetActive,omitempty"`
-	Resets      []QuotaReset `json:"resets,omitempty"`
-	LimitReason string       `json:"limitReason,omitempty"`
-	LimitReset  bool         `json:"limitReset,omitempty"`
-	Name        string       `json:"name"`
-	State       string       `json:"state"`
-	Until       int64        `json:"until,omitempty"`
-	Utilization float64      `json:"utilization,omitempty"` // subscription window used, 0..1, when the CLI reports it
+	LimitSource string `json:"limitSource,omitempty"`
+	LocalPause  bool   `json:"localPause,omitempty"`
+	ResetActive bool   `json:"resetActive,omitempty"`
+	// AffectedCount is how many open tasks cannot be dispatched because of this engine's limit or pause.
+	AffectedCount int          `json:"affectedCount,omitempty"`
+	Resets        []QuotaReset `json:"resets,omitempty"`
+	LimitReason   string       `json:"limitReason,omitempty"`
+	LimitReset    bool         `json:"limitReset,omitempty"`
+	Name          string       `json:"name"`
+	State         string       `json:"state"`
+	Until         int64        `json:"until,omitempty"`
+	Utilization   float64      `json:"utilization,omitempty"` // subscription window used, 0..1, when the CLI reports it
+	// LimitBot is the bot a pause applies to ("" = every bot on the account); other bots keep running (T-303).
+	LimitBot     string `json:"limitBot,omitempty"`
+	LimitBotName string `json:"limitBotName,omitempty"`
+	// ProbeAt is when the paused account is probed next; ProbeNote what the last probe found.
+	ProbeAt   int64  `json:"probeAt,omitempty"`
+	ProbeNote string `json:"probeNote,omitempty"`
 }
 
 type SpaceResources struct {
@@ -386,6 +398,9 @@ type Conversation struct {
 	Pending   int    `json:"pending"`
 }
 
+// PrivateReasoning is stored in the message JSON only for model history.
+const PrivateReasoning = "_pmReasoning"
+
 // Message is one entry in a conversation. Common fields are columns; the kind-specific
 // fields (text, headline, options, …) live in Body and are merged into the JSON object.
 type Message struct {
@@ -400,6 +415,9 @@ type Message struct {
 func (m Message) MarshalJSON() ([]byte, error) {
 	out := make(map[string]any, len(m.Body)+5)
 	for k, v := range m.Body {
+		if k == PrivateReasoning {
+			continue
+		}
 		out[k] = v
 	}
 	out["id"] = m.ID
