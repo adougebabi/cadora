@@ -8,8 +8,7 @@ name: Docker image
 #
 # A push to dev is a pull request that already passed ci.yml: branch protection requires it, admins included,
 # and requires the branch to be up to date, so the squashed commit has exactly the tree that was tested. It
-# publishes straight away, and a newer push to dev cancels a build still running. Release tags run the full
-# CI once more before publishing.
+# publishes straight away. Release tags run the full CI once more before publishing.
 on:
   push:
     branches: [dev]
@@ -19,10 +18,13 @@ on:
 permissions:
   contents: read
 
+# A build in progress always finishes. While it runs, GitHub keeps only the newest waiting run for the same
+# ref and drops older waiting ones, so a burst of merges builds the current one and then the latest, never
+# every commit in between. (Cancelling the running build instead starved :dev: merges arrive every few
+# minutes, faster than a build, and four builds in a row were cancelled before any published.)
 concurrency:
   group: docker-${{ github.ref }}
-  # Only the newest :dev matters; a release build is never cancelled.
-  cancel-in-progress: ${{ github.ref == 'refs/heads/dev' }}
+  cancel-in-progress: false
 
 jobs:
   guard:
