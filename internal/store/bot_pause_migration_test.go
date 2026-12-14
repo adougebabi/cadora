@@ -10,7 +10,7 @@ import (
 func TestBotPauseMigrationIdempotent(t *testing.T) {
 	version := 0
 	for i, m := range migrations {
-		if m == schemaV48 {
+		if m == schemaV50 {
 			version = i + 1
 		}
 	}

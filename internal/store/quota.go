@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -136,13 +137,13 @@ func (s *Store) refreshSuspension(t *model.Task) {
 	}
 	var name, reason, spaceID, state, note string
 	var until, probeAt int64
-	var reset, canReset bool
-	err := s.db.QueryRow(`SELECT r.engine,r.space_id,r.state,coalesce(e.limit_source!='quick_failure',0),coalesce(e.limit_reason,''),coalesce(e.limited_until,0),coalesce(e.limit_reset,0),
+	var reset, limited, localPause bool
+	err := s.db.QueryRow(`SELECT r.engine,r.space_id,r.state,e.engine IS NOT NULL,coalesce(e.limit_source='quick_failure',0),coalesce(e.limit_reason,''),coalesce(e.limited_until,0),coalesce(e.limit_reset,0),
  coalesce(e.probe_at,0),coalesce(e.probe_note,'')
  FROM runs r LEFT JOIN engine_accounts e ON e.space_id=r.space_id AND e.engine=r.engine AND `+accountBlocks("e", "r.bot_id")+`
- WHERE r.task_id=? AND `+quotaWaitingRun+` AND NOT EXISTS(SELECT 1 FROM runs n WHERE n.task_id=r.task_id AND n.rowid>r.rowid)`, t.ID).Scan(&name, &spaceID, &state, &canReset, &reason, &until, &reset, &probeAt, &note)
-	if err == nil && canReset {
-		t.QuotaTarget = &model.QuotaTarget{SpaceID: spaceID, Name: name}
+ WHERE r.task_id=? AND `+quotaWaitingRun+` AND NOT EXISTS(SELECT 1 FROM runs n WHERE n.task_id=r.task_id AND n.rowid>r.rowid)`, t.ID).Scan(&name, &spaceID, &state, &limited, &localPause, &reason, &until, &reset, &probeAt, &note)
+	if err == nil && limited {
+		t.QuotaTarget = &model.QuotaTarget{SpaceID: spaceID, Name: name, LocalPause: localPause}
 	}
 	if err == nil {
 		t.QueueWait = "quota"
@@ -214,7 +215,7 @@ func resumeQuota(tx *sql.Tx, now int64, spaceID, name, summary string) ([]resume
 	return resumed, nil
 }
 
-// ResetQuota releases only a quota pause. Cancellation never changes scheduling.
+// ResetQuota lifts a quota limit or a local pause. Cancellation never changes scheduling.
 func (s *Store) ResetQuota(spaceID, name, user string, cancelID int64) error {
 	return s.write([]string{TopicSpaces, TopicTasks, TopicBots, TopicInbox, TopicMessages}, func(tx *sql.Tx) error {
 		now := s.now()
@@ -228,17 +229,22 @@ func (s *Store) ResetQuota(spaceID, name, user string, cancelID int64) error {
 			}
 			return nil
 		}
+		// T-306: a local pause (repeated quick failures) can be lifted here too. Lifting only skips the
+		// block: a real failure afterwards is still recorded as one.
+		var localPause bool
+		err := tx.QueryRow("SELECT limit_source='quick_failure' FROM engine_accounts WHERE space_id=? AND engine=? AND state='limited'", spaceID, name).Scan(&localPause)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fail(409, "STATE", "该引擎当前没有受限或暂停，无需解除")
+		} else if err != nil {
+			return err
+		}
 		var id int64
-		if err := tx.QueryRow("INSERT INTO quota_resets(space_id,engine,actor,at) VALUES(?,?,?,?) RETURNING id", spaceID, name, user, now).Scan(&id); err != nil {
+		if err := tx.QueryRow("INSERT INTO quota_resets(space_id,engine,actor,at,local_pause) VALUES(?,?,?,?,?) RETURNING id", spaceID, name, user, now, localPause).Scan(&id); err != nil {
 			return err
 		}
-		res, err := tx.Exec(`UPDATE engine_accounts SET `+clearLimit+`,reset_id=?,fails=0
-    WHERE space_id=? AND engine=? AND state='limited' AND limit_source!='quick_failure'`, id, spaceID, name)
-		if err != nil {
+		if _, err := tx.Exec(`UPDATE engine_accounts SET `+clearLimit+`,reset_id=?,fails=0
+    WHERE space_id=? AND engine=? AND state='limited'`, id, spaceID, name); err != nil {
 			return err
-		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			return fail(409, "STATE", "该引擎当前没有可解除的额度限制")
 		}
 		_, err = resumeQuota(tx, now, spaceID, name, "已手动取消额度限制")
 		return err

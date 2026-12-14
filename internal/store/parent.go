@@ -47,11 +47,20 @@ func (s *Store) CreateTasks(projectID, title string, inputs []NewTask) ([]model.
 		}
 		var cards dispatchBatch
 		designs := map[string]string{}
+		// Deps are stored as IDs only; a title resolves against the project and earlier siblings.
+		deps, err := loadDepIndex(tx, projectID)
+		if err != nil {
+			return err
+		}
 		for _, task := range batch {
 			task.Parent = parent
+			if task.Deps, err = deps.resolveDeps(task.Deps); err != nil {
+				return err
+			}
 			if err := s.insertTask(tx, projectID, task, designs, &cards); err != nil {
 				return err
 			}
+			deps.add(task.id, task.Title)
 		}
 		if parent != "" {
 			if _, err := adoptAsContainer(tx, s.now(), parent); err != nil {

@@ -1,7 +1,3 @@
--- T-303: a pause is scoped to the bot that hit it on that space's engine account (limit_bot, '' = every bot on
--- the account), and is probed at a fixed interval until the engine answers again (probe_at, probe_note, probes).
--- migrate() skips each ADD COLUMN whose column already exists, so a partly upgraded database is safe.
-ALTER TABLE engine_accounts ADD COLUMN limit_bot TEXT NOT NULL DEFAULT '';
-ALTER TABLE engine_accounts ADD COLUMN probe_at INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE engine_accounts ADD COLUMN probe_note TEXT NOT NULL DEFAULT '';
-ALTER TABLE engine_accounts ADD COLUMN probes INTEGER NOT NULL DEFAULT 0;
+-- T-306: a manual release can lift a local pause (repeated quick failures) as well as a quota limit.
+-- Record which one it lifted so the engine log can say so. Migrate skips this file when the column exists.
+ALTER TABLE quota_resets ADD COLUMN local_pause INTEGER NOT NULL DEFAULT 0;
