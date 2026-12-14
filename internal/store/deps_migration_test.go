@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// T-309 C3/C5/C6: v48 rewrites a dependency stored as the upstream's exact,
+// T-309 C3/C5/C6: v49 rewrites a dependency stored as the upstream's exact,
 // unique title to its ID; placeholders and ambiguous titles stay as they are
 // and do not stop the migration. Startup backs up and verifies first, and a
 // re-run changes nothing.
@@ -77,7 +77,7 @@ func TestDepsTitleMigration(t *testing.T) {
 						t.Fatalf("run %d: %s deps = %s, want %s (%v)", i, id, got, deps, err)
 					}
 				}
-				if _, err := s.db.Exec(schemaV48); err != nil {
+				if _, err := s.db.Exec(schemaV49); err != nil {
 					t.Fatal(err)
 				}
 			}

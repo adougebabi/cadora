@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"regexp"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -159,8 +161,11 @@ var schemaV47 string
 //go:embed schema_v48.sql
 var schemaV48 string
 
+//go:embed schema_v49.sql
+var schemaV49 string
+
 // migrations[i] moves the schema from version i to i+1.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29, schemaV30, schemaV31, schemaV32, schemaV33, schemaV34, schemaV35, schemaV36, schemaV37, schemaV38, schemaV39, schemaV40, schemaV41, schemaV42, schemaV43, schemaV44, schemaV45, schemaV46, schemaV47, schemaV48}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29, schemaV30, schemaV31, schemaV32, schemaV33, schemaV34, schemaV35, schemaV36, schemaV37, schemaV38, schemaV39, schemaV40, schemaV41, schemaV42, schemaV43, schemaV44, schemaV45, schemaV46, schemaV47, schemaV48, schemaV49}
 
 // SchemaVersion is the schema version this binary migrates databases to (the number of migrations).
 func SchemaVersion() int { return len(migrations) }
@@ -298,6 +303,17 @@ func (s *Store) migrate() error {
 				migration = ""
 			}
 		}
+		if table, column, ok := soleAddColumn(migration); ok {
+			// Same for later single-column migrations, found by content so the number can move at merge time.
+			var exists bool
+			if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info(?) WHERE name = ?)`, table, column).Scan(&exists); err != nil {
+				tx.Rollback()
+				return err
+			}
+			if exists {
+				migration = ""
+			}
+		}
 		if _, err := tx.Exec(migration); err != nil {
 			tx.Rollback()
 			return fmt.Errorf("migrate schema to v%d: %w", v+1, err)
@@ -323,6 +339,23 @@ func (s *Store) migrate() error {
 		}
 	}
 	return checkSchema(s.db, v, nil)
+}
+
+var addColumnOnly = regexp.MustCompile(`(?is)^\s*ALTER\s+TABLE\s+(\w+)\s+ADD\s+COLUMN\s+(\w+)\b[^;]*;\s*$`)
+
+// soleAddColumn reports the table and column of a migration that only adds one column (comments aside).
+func soleAddColumn(migration string) (table, column string, ok bool) {
+	var body []string
+	for _, line := range strings.Split(migration, "\n") {
+		if t := strings.TrimSpace(line); t != "" && !strings.HasPrefix(t, "--") {
+			body = append(body, line)
+		}
+	}
+	m := addColumnOnly.FindStringSubmatch(strings.Join(body, "\n"))
+	if m == nil {
+		return "", "", false
+	}
+	return m[1], m[2], true
 }
 
 func (s *Store) now() int64 { return s.Now().UnixMilli() }

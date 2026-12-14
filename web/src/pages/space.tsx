@@ -1,5 +1,5 @@
 import { SpaceResources } from '@/components/space/resources'
-import { EngineLimit } from '@/components/engine-limit'
+import { EngineImpact, EngineLimit, EngineLog } from '@/components/engine-limit'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
@@ -113,9 +113,10 @@ function SpaceCard({ space }: { space: Space }) {
             ))}
           </dd>
         </div>
-        {space.engines.filter((e) => e.state === 'limited' || e.resets?.length).map((e) => (
+        {space.engines.filter((e) => e.state === 'limited').map((e) => (
           <EngineLimit key={e.name} spaceId={space.id} engine={e} />
         ))}
+        <EngineLog space={space} />
         {space.labels.length > 0 && <div className="flex gap-3">
           <dt className="w-14 shrink-0 text-muted-foreground">{t('spaces.labels')}</dt>
           <dd className="flex flex-wrap gap-1.5">
@@ -175,6 +176,9 @@ function SlotList({ space }: { space: Space }) {
           {free === 1 ? t('spaces.slotFree') : t('spaces.slotsFree', { count: free })}
         </li>
       )}
+      {space.engines.filter(e => e.state === 'limited' && e.affectedCount).map(e => (
+        <li key={e.name} className="px-3 py-0.5"><EngineImpact engine={e} count={e.affectedCount} /></li>
+      ))}
     </ul>
   )
 }

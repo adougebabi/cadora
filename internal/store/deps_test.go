@@ -106,7 +106,7 @@ func TestDepsMigrationReleasesWaitingTask(t *testing.T) {
 	if got := waiting(t, s, task.ID); !strings.Contains(got, "完成后自动重试") {
 		t.Fatalf("before migration: %q", got)
 	}
-	if err := store.ExecForTest(s, store.MigrationForTest(48)); err != nil {
+	if err := store.ExecForTest(s, store.MigrationForTest(49)); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.Task(task.ID)

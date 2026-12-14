@@ -269,6 +269,8 @@ type Anomaly struct {
 type QuotaTarget struct {
 	SpaceID string `json:"spaceId"`
 	Name    string `json:"name"`
+	// LocalPause: the engine is paused by the local quick-failure rule, not by a quota answer.
+	LocalPause bool `json:"localPause,omitempty"`
 }
 
 type QuotaReset struct {
@@ -277,19 +279,22 @@ type QuotaReset struct {
 	At         int64  `json:"at"`
 	CanceledBy string `json:"canceledBy,omitempty"`
 	CanceledAt int64  `json:"canceledAt,omitempty"`
+	LocalPause bool   `json:"localPause,omitempty"` // lifted a local pause rather than a quota limit
 }
 
 type EngineState struct {
-	LimitSource string       `json:"limitSource,omitempty"`
-	LocalPause  bool         `json:"localPause,omitempty"`
-	ResetActive bool         `json:"resetActive,omitempty"`
-	Resets      []QuotaReset `json:"resets,omitempty"`
-	LimitReason string       `json:"limitReason,omitempty"`
-	LimitReset  bool         `json:"limitReset,omitempty"`
-	Name        string       `json:"name"`
-	State       string       `json:"state"`
-	Until       int64        `json:"until,omitempty"`
-	Utilization float64      `json:"utilization,omitempty"` // subscription window used, 0..1, when the CLI reports it
+	LimitSource string `json:"limitSource,omitempty"`
+	LocalPause  bool   `json:"localPause,omitempty"`
+	ResetActive bool   `json:"resetActive,omitempty"`
+	// AffectedCount is how many open tasks cannot be dispatched because of this engine's limit or pause.
+	AffectedCount int          `json:"affectedCount,omitempty"`
+	Resets        []QuotaReset `json:"resets,omitempty"`
+	LimitReason   string       `json:"limitReason,omitempty"`
+	LimitReset    bool         `json:"limitReset,omitempty"`
+	Name          string       `json:"name"`
+	State         string       `json:"state"`
+	Until         int64        `json:"until,omitempty"`
+	Utilization   float64      `json:"utilization,omitempty"` // subscription window used, 0..1, when the CLI reports it
 }
 
 type SpaceResources struct {
