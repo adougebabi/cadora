@@ -914,8 +914,7 @@ function DispatchCard({ items, taskById, lookup, onTaskClick }: MessageLinks & {
                   <button type="button" onClick={() => onTaskClick?.(item.taskId)} title={label}
                     className="flex min-h-11 min-w-0 flex-1 items-center gap-1.5 py-2 text-start text-[13px] after:absolute after:inset-0 max-lg:leading-snug @md:gap-2 @md:text-sm">
                     <TaskCardHead row={{ gap: 'gap-1.5 @md:gap-2', title: 'font-normal @md:ms-2' }}
-                      chip={<>{dot}<span className="shrink-0 tabular-nums text-muted-foreground">{item.taskId}</span></>}>{item.title}</TaskCardHead>
-                    <span className="sr-only">{label}</span>
+                      chip={<>{dot}<span className="shrink-0 tabular-nums text-muted-foreground">{item.taskId}</span><span className="sr-only">{label}</span></>}>{item.title}</TaskCardHead>
                   </button>
                   <div className="relative flex max-w-[40%] shrink-0 items-center @md:max-w-[35%]">
                     <DispatchAssignee bot={lookup(to)} fallback={to} />
