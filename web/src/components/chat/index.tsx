@@ -1,5 +1,6 @@
 import { useIsDesktop } from '@/lib/use-desktop'
 import { Component, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
@@ -505,7 +506,7 @@ function MessageRow({
         {m.kind === 'text' && <TextBubble compact={compact} m={m} task={task} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />}
         {m.kind === 'dispatch_batch' && <DispatchBatch items={m.items} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />}
         {m.kind === 'dispatch' && <DispatchCard m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />}
-        {m.kind === 'result' && <ResultCard m={m} task={task} onTaskClick={onTaskClick} />}
+        {m.kind === 'result' && <ResultCard detailed={group || (compact && direct)} m={m} task={task} onTaskClick={onTaskClick} />}
         {m.kind === 'decision' && <DecisionCard m={m} onTaskClick={onTaskClick} />}
         {m.kind === 'prototype' && <PrototypeCard m={m} onTaskClick={onTaskClick} supersededBy={newerDesign && newerDesign > m.version ? newerDesign : undefined} />}
         {m.kind === 'investigation' && <InvestigationCard m={m} onTaskClick={onTaskClick} />}
@@ -684,9 +685,27 @@ function TextBubble({ m, task, lookup, onTaskClick, compact }: MessageLinks & { 
         </div>
       )}
       {m.replyNotice && (
-        <p role="status" className={cn('py-1 text-sm text-warning [overflow-wrap:anywhere]', !compact && 'px-3.5 pb-2')}>{m.replyNotice}</p>
+        <p role="status" className={cn('py-1 text-sm text-warning [overflow-wrap:anywhere]', !compact && 'px-3.5 pb-2')}>
+          {m.replyNotice}
+          {m.retryOf && <RetryReply key={m.id} message={m} />}
+        </p>
       )}
     </ChatCard>
+  )
+}
+
+function RetryReply({ message }: { message: TextMessage }) {
+  const client = useQueryClient()
+  const retry = useMutation({
+    mutationFn: () => api.retryReply(message.conversationId, message.id),
+    onSettled: () => client.invalidateQueries({ queryKey: ['messages', message.conversationId] }),
+    onError: (error) => toast.error(error.message || '重试请求未能发出，请再试一次'),
+  })
+  const pending = retry.isPending || retry.isSuccess
+  return (
+    <Button variant="ghost" size="touch" disabled={pending} onClick={() => retry.mutate()}>
+      <RotateCw aria-hidden />{pending ? '重试中…' : '重试'}
+    </Button>
   )
 }
 
@@ -788,8 +807,8 @@ function DispatchCard({ m, task, lookup, onTaskClick }: MessageLinks & { m: Disp
   )
 }
 
-function ResultCard({ m, task, onTaskClick }: { m: ResultCardMessage; task?: Task; onTaskClick?: (id: string) => void }) {
-  if (m.conversationId?.startsWith('group:') && m.phase === 'result' && !m.actions?.length) {
+function ResultCard({ detailed, m, task, onTaskClick }: { detailed: boolean; m: ResultCardMessage; task?: Task; onTaskClick?: (id: string) => void }) {
+  if (detailed && m.phase === 'result' && !m.actions?.length) {
     const legacy = m.headline.match(/^已提交 (\d+) 个文件$/)
     if (m.outcome !== 'fail' && (m.commit || legacy)) {
       const sha = m.detail?.match(/ · ([a-f0-9]{7,40}) · \d+ 分钟$/)?.[1]

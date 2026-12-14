@@ -1,7 +1,6 @@
 import { Markdown } from '@/components/chat/markdown'
 import { useIsDesktop } from '@/lib/use-desktop'
-import { Composer, MessageList } from '@/components/chat'
-import { ChatDropZone } from '@/components/chat/images'
+import { MessageList } from '@/components/chat'
 import { ResetButton } from '@/components/engine-limit'
 import { TaskChip } from '@/components/chat/thinking'
 import { useTranslation } from 'react-i18next'
@@ -171,10 +170,7 @@ export default function InboxPage() {
           </>
         }
       />
-      {desktop ? <ChatDropZone conversationId="inbox" className="flex flex-1 flex-col">
-        {content}
-        <Composer conversationId="inbox" placeholder={t('inbox.askPlaceholder')} />
-      </ChatDropZone> : content}
+      {content}
     </div>
   )
 }

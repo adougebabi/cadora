@@ -35,6 +35,17 @@ try {
         expect(await card.evaluate(el => el.getBoundingClientRect().right)).toBeLessThanOrEqual(width)
         await shot(id.replace(':', '-'))
       }
+      if (chat === 'group' || width < 769) {
+        const commit = row(chat + ':cadora-commit')
+        await commit.getByRole('button', { name: '展开文件列表', exact: false }).click()
+        await expect(commit).toContainText('已显示完整路径')
+        await commit.getByRole('button', { name: '收起文件列表' }).click()
+      }
+      if (chat === 'group') {
+        await row('cad-pass').getByRole('button', { name: '查看完整验收报告' }).click()
+        await expect(page.getByRole('dialog')).toContainText('切换后只显示当前项目的任务')
+        await page.keyboard.press('Escape')
+      }
       const summary = page.locator('summary').filter({hasText: '条状态更新'}).last()
       await summary.scrollIntoViewIfNeeded()
       await shot(chat + '-folded')
