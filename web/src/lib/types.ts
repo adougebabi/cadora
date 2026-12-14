@@ -86,6 +86,8 @@ export interface Bot {
   activity?: string
   /** Task sizes it takes from the bot pool; empty: any. */
   levels?: TaskSize[]
+  /** Model ladder: the model and thinking effort for small, medium and large work (missing = engine default). */
+  tiers?: Partial<Record<TaskSize, ModelTier>>
 }
 
 export interface Criterion {
@@ -384,10 +386,20 @@ export interface CustomEngine {
 }
 
 /** An engine a bot can use, with the spaces that report it. */
+/** One rung of a bot's model ladder. */
+export interface ModelTier {
+  model?: string
+  effort?: string
+}
+
 export interface EngineChoice {
   key: string
   label: string
   builtin: boolean
+  /** Thinking efforts a tier can pick (built-in engines only), lowest first; none: no effort setting. */
+  efforts?: string[]
+  /** Suggested model names for a tier (any other name works too). */
+  models?: string[]
   custom?: CustomEngine
   spaces: { id: string; name: string; state: 'ok' | 'limited' | 'missing' }[]
   api?: EngineApi

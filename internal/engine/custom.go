@@ -16,8 +16,9 @@ import (
 type CustomDef struct {
 	Key string `json:"key"` // what bots refer to, also shown to people
 	// Command is run with `sh -c` in the run's working directory. Placeholders (each replaced by a
-	// shell-quoted value): {prompt} the brief, {prompt_file} a file holding the brief, {model} the model.
-	// The brief is also on stdin and in $TASK_PROMPT / $TASK_PROMPT_FILE.
+	// shell-quoted value): {prompt} the brief, {prompt_file} a file holding the brief, {model} the model,
+	// {effort} the thinking effort (the bot's tier for this run; may be empty).
+	// The brief is also on stdin and in $TASK_PROMPT / $TASK_PROMPT_FILE; $TASK_MODEL, $TASK_EFFORT.
 	Command string `json:"command"`
 	// Binary is the executable that must be installed (empty: the first word of Command).
 	Binary string `json:"binary,omitempty"`
@@ -105,7 +106,12 @@ func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''
 
 // Expand fills the placeholders of the command.
 func (c Custom) Expand(prompt, promptFile, model string) string {
-	return strings.NewReplacer("{prompt}", shellQuote(prompt), "{prompt_file}", shellQuote(promptFile), "{model}", shellQuote(model)).Replace(c.Def.Command)
+	return c.ExpandEffort(prompt, promptFile, model, "")
+}
+
+// ExpandEffort is Expand plus {effort}, the bot's thinking effort for this run ("" when not set).
+func (c Custom) ExpandEffort(prompt, promptFile, model, effort string) string {
+	return strings.NewReplacer("{prompt}", shellQuote(prompt), "{prompt_file}", shellQuote(promptFile), "{model}", shellQuote(model), "{effort}", shellQuote(effort)).Replace(c.Def.Command)
 }
 
 func (c Custom) quota(out string) bool {
@@ -138,9 +144,9 @@ func (c Custom) Run(ctx context.Context, inv Invocation, events chan<- Event) (R
 		return Result{}, err
 	}
 	f.Close()
-	cmd := exec.Command("sh", "-c", c.Expand(inv.Prompt, f.Name(), inv.Model))
+	cmd := exec.Command("sh", "-c", c.ExpandEffort(inv.Prompt, f.Name(), inv.Model, inv.Effort))
 	cmd.Dir = inv.Dir
-	cmd.Env = append(baseEnv(inv.Env), "TASK_PROMPT="+inv.Prompt, "TASK_PROMPT_FILE="+f.Name(), "TASK_MODEL="+inv.Model)
+	cmd.Env = append(baseEnv(inv.Env), "TASK_PROMPT="+inv.Prompt, "TASK_PROMPT_FILE="+f.Name(), "TASK_MODEL="+inv.Model, "TASK_EFFORT="+inv.Effort)
 	cmd.Stdin = strings.NewReader(inv.Prompt)
 	closeImages, openErr := inv.attachImageFiles(cmd)
 	if openErr != nil {

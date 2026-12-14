@@ -733,7 +733,7 @@ export function useMoveTask(projectId: string) {
 export function useUpdateBot() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (v: { id: string; patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine' | 'engineKey' | 'levels'>> }) => api.updateBot(v.id, v.patch),
+    mutationFn: (v: { id: string; patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine' | 'engineKey' | 'levels' | 'tiers'>> }) => api.updateBot(v.id, v.patch),
     onMutate: async (v) => {
       if (v.patch.avatar) return // Keep the draft private until the server accepts it.
       await qc.cancelQueries({ queryKey: ['bots'] })

@@ -141,6 +141,10 @@ type EngineChoice struct {
 	API     *EngineAPIView      `json:"api,omitempty"`
 	// Instance: an API engine instance offered as an engine of its own ("api:<id>", T-266).
 	Instance *APIInstanceView `json:"instance,omitempty"`
+	// Efforts and Models are what a bot's tier table offers for this engine (engine.Info); an engine
+	// defined in the app takes any effort ({effort}), so it lists none and the field is free text.
+	Efforts []string `json:"efforts,omitempty"`
+	Models  []string `json:"models,omitempty"`
 }
 
 type EngineChoiceSpace struct {
@@ -161,6 +165,9 @@ func (s *Store) Engines() ([]EngineChoice, error) {
 	// The four built-in engines, on an equal footing: Claude Code, Codex, Antigravity and the API engine.
 	for _, k := range engine.ListedBuiltins {
 		c := EngineChoice{Key: k, Label: engineLabel(k), Builtin: true}
+		if info, ok := engine.EngineInfo(k); ok {
+			c.Efforts, c.Models = info.Efforts, info.Models
+		}
 		if k == engine.APIEngineKey {
 			c.API = apiEngineView(s.db)
 		}

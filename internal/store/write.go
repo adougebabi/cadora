@@ -125,6 +125,9 @@ type BotPatch struct {
 	Fallback *string       `json:"fallbackEngine"` // engine key, or "" for none
 	Engine   *string       `json:"engineKey"`      // switch the bot to another engine (key)
 	Levels   *[]string     `json:"levels"`         // task sizes it takes from the pool; empty: any
+	// Tiers replaces the bot's model ladder (small/medium/large → model, effort). Switching the engine
+	// without sending tiers clears the ladder: another engine's model names mean nothing.
+	Tiers *map[string]model.ModelTier `json:"tiers"`
 }
 
 func (s *Store) UpdateBot(id string, p BotPatch) (*model.Bot, error) {
@@ -150,6 +153,25 @@ func (s *Store) UpdateBot(id string, p BotPatch) (*model.Bot, error) {
 	}
 	if p.Fallback != nil && *p.Fallback != "" && !s.knownEngine(*p.Fallback) {
 		return nil, fail(400, "INVALID", "unknown fallback engine %s", *p.Fallback)
+	}
+	var tiers any
+	if p.Tiers != nil {
+		clean := map[string]model.ModelTier{}
+		for size, t := range *p.Tiers {
+			if size != "small" && size != "medium" && size != "large" {
+				return nil, fail(400, "INVALID", "tiers are small, medium or large")
+			}
+			t.Model, t.Effort = strings.TrimSpace(t.Model), strings.TrimSpace(t.Effort)
+			if len(t.Model) > 80 || strings.ContainsAny(t.Model, " \t\n\"'`$;|&") {
+				return nil, fail(400, "INVALID", "model name %q is not valid", t.Model)
+			}
+			if t.Model != "" || t.Effort != "" {
+				clean[size] = t
+			}
+		}
+		tiers = encodeJSON(clean)
+	} else if p.Engine != nil {
+		tiers = "{}"
 	}
 	var engineLabelNew any
 	if p.Engine != nil {
@@ -183,13 +205,19 @@ func (s *Store) UpdateBot(id string, p BotPatch) (*model.Bot, error) {
 			fallback_engine = COALESCE(?, fallback_engine),
 			engine = COALESCE(?, engine),
 			engine_key = COALESCE(?, engine_key),
-			levels = COALESCE(?, levels) WHERE id=? AND deleted=0`,
-			nullable(p.Name), nullableJSON(p.Avatar), nullable(p.Enabled), nullable(p.Fallback), engineLabelNew, nullable(p.Engine), levels, id)
+			levels = COALESCE(?, levels),
+			tiers = COALESCE(?, tiers) WHERE id=? AND deleted=0`,
+			nullable(p.Name), nullableJSON(p.Avatar), nullable(p.Enabled), nullable(p.Fallback), engineLabelNew, nullable(p.Engine), levels, tiers, id)
 		if err != nil {
 			return err
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
 			return notFound("bot", id)
+		}
+		if p.Tiers != nil {
+			if err := validateTierEfforts(tx, id); err != nil {
+				return err
+			}
 		}
 		if p.Engine != nil {
 			// A fallback equal to the new engine means nothing.

@@ -119,6 +119,16 @@ type Bot struct {
 	Deleted bool `json:"deleted,omitempty"`
 	// Levels are the task sizes (small/medium/large) this bot takes from the pool; empty: any.
 	Levels []string `json:"levels"`
+	// Tiers is the bot's model ladder: the model and thinking effort it runs with for small, medium and
+	// large work (keys are the task sizes). A missing tier or field means the bot's Model / the engine's
+	// default. Which tier a run uses: see store.RunTier.
+	Tiers map[string]ModelTier `json:"tiers"`
+}
+
+// ModelTier is the model and thinking effort for one tier of a bot's ladder.
+type ModelTier struct {
+	Model  string `json:"model,omitempty"`
+	Effort string `json:"effort,omitempty"`
 }
 
 type Criterion struct {
