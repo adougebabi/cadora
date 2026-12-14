@@ -296,7 +296,7 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
                       <BookOpen />
                     </Link>
                   </>}
-                  <Link className="rail-nav-row rail-team" to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }}
+                  <Link className="rail-nav-row rail-team" to="/p/$pid/group" params={{ pid }} search={{}}
                     data-selected={(!compact && inTeam) || location.pathname === `/p/${pid}/settings`} {...navHint(name + ' · 项目组', '6')}>
                     <span className="relative flex shrink-0">
                       {team.length ? <TeamAvatar team={team} size={24} /> : <Boxes className="size-6" />}

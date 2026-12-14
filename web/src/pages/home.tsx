@@ -10,7 +10,6 @@ import { BotAvatar, MemberAvatar } from '@/components/bot/avatar'
 import { useTasks, useAllBots, useConversations, useProjects } from '@/lib/queries'
 import { useIsDesktop } from '@/lib/use-desktop'
 import type { Conversation } from '@/lib/types'
-import { lastGroupView } from '@/store/ui'
 
 export default function HomePage() {
   // Same breakpoint as the shell: phones and tablets get the workbench, desktop has the sidebar.
@@ -166,10 +165,7 @@ function Row({ kind, pid, title, conversation, avatar }: {
     <li>
       {kind === 'pm'
         ? <Link to="/p/$pid/pm" params={{ pid }} data-testid="workbench-row" className={className}>{body}</Link>
-        // ui-design-language 二.2: the project entry opens the group chat by default, or the view picked last time.
-        : lastGroupView(pid) === 'knowledge'
-          ? <Link to="/p/$pid/knowledge" params={{ pid }} data-testid="workbench-row" className={className}>{body}</Link>
-          : <Link to="/p/$pid/group" params={{ pid }} search={lastGroupView(pid) === 'board' ? { tab: 'board' } : {}} data-testid="workbench-row" className={className}>{body}</Link>}
+        : <Link to="/p/$pid/group" params={{ pid }} search={{}} data-testid="workbench-row" className={className}>{body}</Link>}
     </li>
   )
 }
