@@ -87,11 +87,13 @@ type EngineSpec struct {
 	Custom      *engine.CustomDef `json:"custom,omitempty"` // an engine defined in the app (any CLI)
 	// API: settings for the standalone API engine. The key is filled in only in the
 	// spec handed to the space; the copy kept with the run has it removed (see redactSpec).
-	API        *engine.APIConfig `json:"api,omitempty"`
-	Model      string            `json:"model,omitempty"`
-	Command    string            `json:"command,omitempty"` // script engine only
-	MaxMinutes int               `json:"maxMinutes"`
-	MaxTurns   int               `json:"maxTurns,omitempty"`
+	API *engine.APIConfig `json:"api,omitempty"`
+	// APIInstance: the API engine instance this run uses (T-266), kept with the run record.
+	APIInstance *APIInstanceRef `json:"apiInstance,omitempty"`
+	Model       string          `json:"model,omitempty"`
+	Command     string          `json:"command,omitempty"` // script engine only
+	MaxMinutes  int             `json:"maxMinutes"`
+	MaxTurns    int             `json:"maxTurns,omitempty"`
 	// ReadOnly: an investigation run (engine.Invocation.ReadOnly).
 	ReadOnly bool `json:"readOnly,omitempty"`
 }
@@ -352,7 +354,7 @@ func syncEngines(tx *sql.Tx, spaceID string, det Detected, now int64) error {
 			return err
 		}
 	}
-	return nil
+	return syncAPIInstanceAccounts(tx, spaceID, det, now)
 }
 
 // Engine accounts are shown by label (as in the demo data); runs refer to engines by key.
@@ -370,6 +372,9 @@ func engineLabel(key string) string {
 		return "脚本"
 	case engine.APIEngineKey:
 		return engine.APIEngineLabel
+	}
+	if id, ok := apiInstanceIDOf(key); ok {
+		return apiInstanceLabel(id) // T-266: each API engine instance has an account of its own
 	}
 	return key
 }
@@ -570,6 +575,9 @@ type NewTask struct {
 	// Parent makes this a sub-task of another open task of the same project. Sub-tasks cannot have
 	// sub-tasks of their own (one level), so the board can fold them under the parent's card.
 	Parent string `json:"parent"`
+	// APIInstance pins the task to one API engine instance (T-266): its runs use that instance and wait
+	// for it. Bot must run on the API engine. 0: whichever instance can take it.
+	APIInstance int64 `json:"apiInstanceId"`
 	// By is "pm" when PM created the task: it hands it out with an @mention in the group, and its
 	// acceptance criteria are marked as written by the system until the person edits them.
 	By string `json:"-"`
@@ -709,6 +717,11 @@ func (s *Store) insertTask(tx *sql.Tx, projectID string, task *preparedTask, des
 	task.id = id
 	if !in.Pool {
 		if _, err := tx.Exec("UPDATE tasks SET bot_pinned=1 WHERE id=?", id); err != nil {
+			return err
+		}
+	}
+	if in.APIInstance != 0 {
+		if err := setTaskAPIInstance(tx, id, in.Bot, in.APIInstance); err != nil {
 			return err
 		}
 	}
@@ -1008,15 +1021,34 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			}
 			engineKey := c.engineKey
 			engineName := c.engine
+			fallbackKey := c.fallback
+			if agentRun(c.kind) {
+				// T-266: a task pinned to an API engine instance runs on that instance, and waits for it.
+				if inst := taskAPIInstance(tx, c.taskID); inst > 0 {
+					engineKey, fallbackKey = pinAPIKey(engineKey, inst), pinAPIKey(fallbackKey, inst)
+				}
+			}
+			primaryKey := engineKey
 			if agentRun(c.kind) {
 				usable := engineUsable(tx, spaceID, engineKey, c.botID)
 				nearlyOut := usable && engineUtilization(tx, spaceID, engineKey) >= NearlyOutOfQuota
 				if !usable || nearlyOut {
-					if c.fallback != "" && engineUsable(tx, spaceID, c.fallback, c.botID) {
-						engineKey, engineName = c.fallback, engineLabel(c.fallback)
+					if fallbackKey != "" && engineUsable(tx, spaceID, fallbackKey, c.botID) {
+						engineKey, engineName = fallbackKey, engineLabel(fallbackKey)
 					} else if !usable {
 						continue
 					}
+				}
+			}
+			var apiInstance *APIInstanceRef
+			if isAPIKey(engineKey) && (agentRun(c.kind) || c.kind == "resolve") && hasAPIInstances(tx) {
+				// T-266: the API engine runs on one instance: the pinned one, or the first usable one.
+				k, ok := pickAPIInstance(tx, spaceID, engineKey, c.botID)
+				if !ok {
+					continue
+				}
+				if apiInstance = apiInstanceRef(tx, k); apiInstance == nil {
+					continue
 				}
 			}
 			maxMins := runMinutes(c.size)
@@ -1027,12 +1059,28 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				Repo:   RepoSpec{URL: c.repo, Target: c.target, Branch: c.branch},
 				Engine: EngineSpec{Key: engineKey, Model: c.model, MaxMinutes: maxMins},
 				Merge:  MergeSpec{Mode: st.MergeMode}}
-			if engineKey == engine.APIEngineKey && (agentRun(c.kind) || c.kind == "resolve") {
+			where := fmt.Sprintf("%s @ %s", engineName, spaceName)
+			if isAPIKey(engineKey) && (agentRun(c.kind) || c.kind == "resolve") {
 				// The API engine (T-216): its own settings, the key for the space only (see redactSpec). The
-				// run, its limits and its usage ledger rows are under the API engine's own name (T-217).
-				sp.Engine.API = apiEngineSpec(tx)
+				// run, its limits and its usage ledger rows are under the API engine's own name (T-217), or
+				// under the instance it runs on (T-266): the space gets the adapter key "api" either way.
+				sp.Engine.Key = engine.APIEngineKey
 				sp.Engine.MaxTurns = engine.DefaultAPIMaxTurns
-				engineName = engine.APIEngineLabel
+				if apiInstance != nil {
+					r, err := apiInstanceByID(tx, apiInstance.ID)
+					if err != nil {
+						return err
+					}
+					conf := r.config()
+					sp.Engine.API = &conf
+					sp.Engine.APIInstance = apiInstance
+					engineName = apiInstanceLabel(apiInstance.ID)
+					where = fmt.Sprintf("%s @ %s", apiInstanceDisplay(tx, apiInstance.Key), spaceName)
+				} else {
+					sp.Engine.API = apiEngineSpec(tx)
+					engineName = engine.APIEngineLabel
+					where = fmt.Sprintf("%s @ %s", engineName, spaceName)
+				}
 			}
 			// A rework continues the previous dev session when it runs on the same engine; whether it is the
 			// same space is the space's call (it resumes only in the session's own directory, see EngineSpec).
@@ -1044,7 +1092,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				}
 				// An API run has no CLI session to continue: it gets the full brief (and the task branch with
 				// the earlier progress).
-				if session.engine == engineKey && engineKey != engine.APIEngineKey {
+				if session.engine == sp.Engine.Key && !isAPIKey(engineKey) {
 					sp.Engine.SessionID, sp.Engine.SessionRun, sp.Engine.ResumePrompt = session.id, session.run, c.lastReport
 					sp.Engine.SessionCost = session.cost
 				}
@@ -1154,7 +1202,6 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				}
 			}
 			// The bot that takes the step says so itself; steps without a bot (merge, knowledge) are PM's.
-			where := fmt.Sprintf("%s @ %s", engineName, spaceName)
 			var text string
 			switch c.kind {
 			case "dev":
@@ -1163,7 +1210,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				} else {
 					text = fmt.Sprintf("我开始开发 %s（%s）", sp.TaskID, where)
 				}
-				if engineKey != c.engineKey {
+				if engineKey != primaryKey {
 					text += "，主引擎额度快用完或不可用，我改用备用引擎"
 				}
 			case "verify":
@@ -1232,6 +1279,18 @@ func previousSession(tx *sql.Tx, taskID, botID, kind string) (devSession, error)
 func engineUsable(tx *sql.Tx, spaceID, key, botID string) bool {
 	if key == "" {
 		return false
+	}
+	if key == engine.APIEngineKey && hasAPIInstances(tx) {
+		// T-266: the plain API engine is usable when one of its instances is.
+		for _, k := range apiAccountKeys(tx, key) {
+			if engineUsable(tx, spaceID, k, botID) {
+				return true
+			}
+		}
+		return false
+	}
+	if id, ok := apiInstanceIDOf(key); ok && !apiInstanceRunnable(tx, id) {
+		return false // deleted, switched off or not set up: takes no work, whatever its account says
 	}
 	var state, limitBot string
 	var used float64
@@ -2749,6 +2808,19 @@ func (s *Store) LatestVerification(taskID string) (*Verification, error) {
 const NearlyOutOfQuota = 0.95
 
 func engineUtilization(tx *sql.Tx, spaceID, key string) float64 {
+	if key == engine.APIEngineKey && hasAPIInstances(tx) {
+		// T-266: the plain API engine is as used as its least used usable instance.
+		low, any := 0.0, false
+		for _, k := range apiAccountKeys(tx, key) {
+			if !engineUsable(tx, spaceID, k, "") {
+				continue
+			}
+			if u := engineUtilization(tx, spaceID, k); !any || u < low {
+				low, any = u, true
+			}
+		}
+		return low
+	}
 	var u float64
 	tx.QueryRow("SELECT utilization FROM engine_accounts WHERE space_id=? AND engine=?", spaceID, engineLabel(key)).Scan(&u)
 	return u

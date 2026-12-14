@@ -56,7 +56,8 @@ func botQuotaHold(tx *sql.Tx, projectID, botID, kind string) (quotaHold, bool) {
 		if !spaceAllowed(tx, projectID, x.id, kind, p.Settings) {
 			continue
 		}
-		for _, k := range []string{key, fallback} {
+		// T-266: the plain API engine stands for each of its instances (each has its own account).
+		for _, k := range append(apiAccountKeys(tx, key), apiAccountKeys(tx, fallback)...) {
 			if k == "" {
 				continue
 			}

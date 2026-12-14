@@ -256,8 +256,14 @@ func (s *Store) slotSharesTx(tx *sql.Tx, project string, sit *flow.Situation, fi
 func slotAccount(tx *sql.Tx, spaces []string, key, fallback, botID string) (bool, float64, string, error) {
 	var reasons []string
 	for _, sp := range spaces {
-		for _, k := range []string{key, fallback} {
+		// T-266: the plain API engine stands for each of its instances (each has its own account).
+		primary := apiAccountKeys(tx, key)
+		for _, k := range append(primary, apiAccountKeys(tx, fallback)...) {
 			if k == "" {
+				continue
+			}
+			if id, ok := apiInstanceIDOf(k); ok && !apiInstanceRunnable(tx, id) {
+				reasons = append(reasons, sp+" / "+engineLabel(k)+" 实例已停用或未配置完整")
 				continue
 			}
 			label := engineLabel(k)
@@ -280,7 +286,7 @@ func slotAccount(tx *sql.Tx, spaces []string, key, fallback, botID string) (bool
 					reasons = append(reasons, name+" 窗口已用 100%")
 					continue
 				}
-				if k == key && used >= NearlyOutOfQuota && engineUsable(tx, sp, fallback, botID) {
+				if contains(primary, k) && used >= NearlyOutOfQuota && engineUsable(tx, sp, fallback, botID) {
 					continue
 				}
 				if used == 0 {
