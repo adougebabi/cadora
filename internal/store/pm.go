@@ -319,3 +319,31 @@ func (s *Store) OpenPMDraft(project, decisionID string) (*model.Message, error) 
 	}
 	return &ms[0], nil
 }
+
+// ClaimPMRetry consumes the button once, under the same write lock as message
+// updates. A failed retry will publish its own button on the new reply.
+func (s *Store) ClaimPMRetry(conv, replyID string) (*model.Message, error) {
+	var m model.Message
+	err := s.write([]string{TopicMessages}, func(tx *sql.Tx) error {
+		var body string
+		err := tx.QueryRow(`SELECT u.id,u.conversation_id,u.author,u.kind,u.at,u.body
+ FROM messages r JOIN messages u ON u.id=json_extract(r.body,'$.retryOf')
+ WHERE r.id=? AND r.conversation_id=? AND u.conversation_id=r.conversation_id
+ AND r.author='pm' AND r.kind='text' AND u.author='user' AND u.kind='text'
+ AND json_extract(r.body,'$.replyStatus') IN ('error','read_error','unconfirmed','interrupted')`, replyID, conv).
+			Scan(&m.ID, &m.ConversationID, &m.Author, &m.Kind, &m.At, &body)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fail(409, "RETRY_UNAVAILABLE", "这条回复已重试或无法重试")
+		}
+		if err != nil {
+			return err
+		}
+		decodeJSON(body, &m.Body)
+		_, err = tx.Exec("UPDATE messages SET body=json_remove(body,'$.retryOf') WHERE id=?", replyID)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &m, nil
+}

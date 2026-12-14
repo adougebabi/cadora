@@ -432,6 +432,17 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		}
 		return m, err
 	})
+	a("POST /api/v1/conversations/{id}/messages/{reply}/retry", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		if s.OnUserMessage == nil {
+			return nil, &store.Error{Status: 503, Code: "PM_UNAVAILABLE", Message: "PM 暂时无法接收消息"}
+		}
+		m, err := s.Store.ClaimPMRetry(r.PathValue("id"), r.PathValue("reply"))
+		if err != nil {
+			return nil, err
+		}
+		s.OnUserMessage(m)
+		return map[string]string{"messageId": m.ID}, nil
+	})
 	a("POST /api/v1/conversations/{id}/images", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		// The raw image is the body; the file name rides in a header (URL-encoded) so no multipart parsing is needed.
 		name, _ := url.QueryUnescape(r.Header.Get("X-File-Name"))
