@@ -306,7 +306,14 @@ checks:
 screenshots:
   - {name: checkin, url: "/checkin", viewports: [375], states: [empty, loaded, error]}
 pre_merge: [unit, api-health]        # 合并前重跑的子集
+forbidden_paths: [artifacts/, docs/screenshots/]   # 任务产物，永远不进仓库；不写默认 [artifacts/]，写 [] 关闭
 ```
+
+**任务产物不进仓库**（所有接入的项目都适用）：截图、日志、patch、临时检查脚本是关于这次运行的证据，不是项目的一部分。三道关：
+
+1. 空间给每次引擎运行一个仓库外的目录，放在环境变量 `CADORA_EVIDENCE_DIR` 里，派工说明要求过程产物放那里、不要提交。
+2. 准备工作区时，把配方里的 `forbidden_paths` 写进仓库的 `info/exclude`：执行器自动提交（`git add -A`）和 agent 的普通 `git add` 都不会收进这些路径下未跟踪的文件。
+3. 合并检查拒绝在这些路径下新增或修改文件的分支（只删除的放行，方便清理），不管目标分支是哪个；配方从目标分支读，agent 改不了。
 
 ### 6.2 验收运行的流程
 

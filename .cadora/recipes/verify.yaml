@@ -24,3 +24,9 @@ checks:
     http: { url: /, status: 200, contains: ['<div id="root">'] }
 
 pre_merge: [go-vet, web-typecheck]
+
+# Task outputs that never go into this repository: ignored for the agent, refused by the merge check.
+forbidden_paths:
+  - artifacts/
+  - docs/screenshots/
+  - docs/prototypes/

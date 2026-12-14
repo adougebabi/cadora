@@ -128,7 +128,7 @@ type Detected struct {
 // (how it runs work, what it reports, new RunSpec fields it must act on): a space with a lower revision is
 // offered this server's binary and updates itself. Server-only changes leave it alone, so deploying the
 // server does not restart every space.
-const SpaceRevision = 6
+const SpaceRevision = 7
 
 // Space program features, reported in Detected.Features.
 const (
@@ -1487,6 +1487,10 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
+// OutputsRule is the brief line that keeps task outputs out of the project's repository (space/outputs.go):
+// the space hands every engine run a directory outside it in CADORA_EVIDENCE_DIR.
+const OutputsRule = "- 截图、日志、patch、临时检查脚本这类过程产物不要放进仓库，也不要提交：放到环境变量 CADORA_EVIDENCE_DIR 指向的目录（在仓库外；没有这个变量就用系统临时目录）。说明里提到它们时写文件名就行。\n"
+
 // renderBrief is the dev bot's instructions (the Template slot's default; design §7.3, reduced for M2).
 // A rework run carries the structured failure report, never the verifier's conversation.
 func renderBrief(taskID, title, brief string, criteria []model.Criterion, branch, lastReport string) string {
@@ -1508,7 +1512,7 @@ func renderBrief(taskID, title, brief string, criteria []model.Criterion, branch
 	fmt.Fprintf(&b, `## 工作方式
 - 你在仓库的独立工作区里，当前分支是 %s。只在这个分支上工作，不要切换或修改其他分支，不要 push。
 - 改完后用清楚的提交信息 git commit（可以多次提交）。
-- 不要写确认类的话，做完后用两三句话说明改了什么、怎么验证的。
+`+OutputsRule+`- 不要写确认类的话，做完后用两三句话说明改了什么、怎么验证的。
 `, branch)
 	return b.String()
 }

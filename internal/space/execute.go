@@ -566,6 +566,8 @@ func (n *Node) prepare(ctx context.Context, spec store.RunSpec, rep *reporter, n
 		git(ctx, work, "config", "user.name", brand.Name+" bot")
 		git(ctx, work, "config", "user.email", brand.Binary+"-bot@localhost")
 	}
+	// Task outputs under the project's forbidden paths are never staged, by the agent or by the executor.
+	excludeOutputs(ctx, work, spec.Repo.Target, rep)
 	rep.log(fmt.Sprintf("工作区就绪：%s @ %s", spec.Repo.Branch, base[:min(7, len(base))]))
 	return work, base, nil
 }
@@ -1007,6 +1009,9 @@ func (n *Node) runEngine(ctx context.Context, eng engine.Engine, spec store.RunS
 		}
 	}()
 	extra := dependencyEnv(ctx)
+	if dir := n.evidenceDir(spec.RunID); dir != "" {
+		extra[EvidenceDirEnv] = dir // screenshots, logs, patches: outside the repository (outputs.go)
+	}
 	maps.Copy(extra, env)
 	var images []string
 	for _, file := range spec.Files {
