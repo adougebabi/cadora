@@ -162,6 +162,10 @@ func TestDevTimeoutStopsSavesProgressAndResumes(t *testing.T) {
 			return 15 * time.Second
 		},
 	}
+	// Warm the bare repo cache so git setup does not consume the short timeout under parallel test load.
+	if _, err := node.cache(context.Background(), remote, nil); err != nil {
+		t.Fatal(err)
+	}
 
 	spec1 := store.RunSpec{
 		RunID:     "R-timeout-1",
