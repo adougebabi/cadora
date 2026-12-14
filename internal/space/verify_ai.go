@@ -1,0 +1,168 @@
+package space
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+
+	"cadora/internal/engine"
+	"cadora/internal/flow"
+	"cadora/internal/model"
+	"cadora/internal/store"
+)
+
+// aiVerdict is what the AI verify bot writes (store.VerdictFile).
+type aiVerdict struct {
+	Criteria []struct {
+		ID       string   `json:"id"`
+		Status   string   `json:"status"`
+		Reason   string   `json:"reason"`
+		Evidence []string `json:"evidence"`
+	} `json:"criteria"`
+}
+
+// aiJudgement is the AI part of a verify run: one check result per criterion, its evidence, its cost.
+type aiJudgement struct {
+	checks []flow.CheckResult
+	shots  []model.Screenshot
+	usage  engine.Result
+}
+
+// judgeCriteria lets the verify bot's engine judge the criteria no check covers (spec.Criteria), read-only,
+// with the recipe's services still running. Anything that keeps it from answering — no engine here, quota,
+// no verdict — leaves those criteria unverified, never passed: the person is told and decides.
+func (n *Node) judgeCriteria(ctx context.Context, spec store.RunSpec, work string, env *verifyEnv, servicesUp bool, rep *reporter) aiJudgement {
+	var out aiJudgement
+	unverified := func(reason string) aiJudgement {
+		rep.log("验收 bot 没能判断验收标准：" + reason)
+		for _, c := range spec.Criteria {
+			out.checks = append(out.checks, flow.CheckResult{ID: "ai-" + c.ID, Status: "unverified", Criteria: []string{c.ID}, Summary: reason, AI: true})
+		}
+		return out
+	}
+	if len(spec.Criteria) == 0 || strings.TrimSpace(spec.Brief) == "" {
+		return out
+	}
+	eng, ok := n.engineFor(spec)
+	if !ok {
+		return unverified(fmt.Sprintf("这台空间上没有可用的 %s", spec.Engine.Key))
+	}
+	dir := filepath.Join(n.runDir(spec.RunID), "verdict")
+	os.RemoveAll(dir)
+	if err := os.MkdirAll(filepath.Join(dir, "evidence"), 0o700); err != nil {
+		return unverified(err.Error())
+	}
+	defer func() {
+		// The verify bot never changes the task branch.
+		git(context.WithoutCancel(ctx), work, "checkout", "-q", "--", ".")
+		git(context.WithoutCancel(ctx), work, "clean", "-qfd")
+	}()
+	vars := map[string]string{investigationDirEnv: dir}
+	if servicesUp && env != nil && len(env.procs) > 0 {
+		for k, v := range env.serviceVars() {
+			vars[k] = v
+		}
+	}
+	brief := strings.ReplaceAll(spec.Brief, store.OutPlaceholder, dir)
+	rep.activity(fmt.Sprintf("逐条判断 %d 条验收标准", len(spec.Criteria)))
+	res, _, err := n.runEngine(ctx, eng, spec, work, brief, vars, rep)
+	out.usage = res
+	switch {
+	case ctx.Err() != nil:
+		return unverified("验收超时或被取消")
+	case res.QuotaHit:
+		return unverified("引擎额度用尽")
+	case err != nil:
+		return unverified(err.Error())
+	}
+	verdict, err := readVerdict(dir)
+	if err != nil {
+		return unverified(err.Error())
+	}
+	byID := map[string]int{}
+	for i, v := range verdict.Criteria {
+		byID[strings.TrimSpace(v.ID)] = i
+	}
+	for _, c := range spec.Criteria {
+		r := flow.CheckResult{ID: "ai-" + c.ID, Status: "unverified", Criteria: []string{c.ID}, AI: true, Summary: "验收 bot 没有给出这条的结论"}
+		if i, ok := byID[c.ID]; ok {
+			v := verdict.Criteria[i]
+			r.Summary = truncateStr(strings.TrimSpace(v.Reason), 600)
+			switch strings.ToLower(strings.TrimSpace(v.Status)) {
+			case "pass":
+				r.Status = "pass"
+			case "fail":
+				r.Status = "fail"
+				r.Output = r.Summary
+			}
+			if r.Summary == "" {
+				r.Summary = "（没有写理由）"
+				if r.Status == "pass" {
+					// A pass needs a reason: without one it proves nothing.
+					r.Status, r.Summary = "unverified", "判断为通过但没有写依据"
+				}
+			}
+			out.shots = append(out.shots, n.uploadVerdictEvidence(ctx, spec.RunID, dir, c.ID, v.Evidence, rep)...)
+		}
+		rep.log(fmt.Sprintf("验收标准 %s：%s — %s", c.ID, r.Status, r.Summary))
+		out.checks = append(out.checks, r)
+	}
+	return out
+}
+
+func readVerdict(dir string) (*aiVerdict, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, store.VerdictFile))
+	if err != nil {
+		return nil, fmt.Errorf("验收 bot 没有写出 %s", store.VerdictFile)
+	}
+	if len(raw) > 256<<10 {
+		return nil, fmt.Errorf("%s 太大", store.VerdictFile)
+	}
+	var v aiVerdict
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return nil, fmt.Errorf("%s 不是合法的 JSON（%v）", store.VerdictFile, err)
+	}
+	return &v, nil
+}
+
+// uploadVerdictEvidence uploads a criterion's image evidence (inside the output directory only) as
+// screenshots of the verify run; other files stay on the space and are only named in the log.
+func (n *Node) uploadVerdictEvidence(ctx context.Context, runID, dir, criterion string, files []string, rep *reporter) []model.Screenshot {
+	var shots []model.Screenshot
+	for i, f := range files {
+		if i >= 5 {
+			break
+		}
+		rel := filepath.Clean(strings.TrimPrefix(f, dir+"/"))
+		if filepath.IsAbs(rel) || strings.HasPrefix(rel, "..") || !imageExt[strings.ToLower(filepath.Ext(rel))] {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, rel))
+		if err != nil || len(data) == 0 || len(data) > store.MaxArtifactBytes {
+			rep.log("证据文件读不到或太大，跳过：" + rel)
+			continue
+		}
+		var up struct {
+			ID string `json:"id"`
+		}
+		name := fmt.Sprintf("verdict-%s-%02d-%s", safeName(criterion), i+1, path.Base(filepath.ToSlash(rel)))
+		if _, err := n.upload(ctx, runID, name, data, &up); err != nil {
+			rep.log("上传证据失败：" + rel + "：" + err.Error())
+			continue
+		}
+		shots = append(shots, model.Screenshot{Name: criterion + " 证据", ArtifactID: up.ID})
+	}
+	return shots
+}
+
+func truncateStr(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
+}

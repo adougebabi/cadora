@@ -609,6 +609,7 @@ function CheckRow({ check: c }: { check: CheckResult }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const failed = c.status === 'fail' || c.status === 'error' || c.status === 'baseline_fail'
+  const unverified = c.status === 'unverified'
   const criteria = c.criteria?.filter(hasValue).join(' ')
   return (
     <li className="rounded-lg py-0.5">
@@ -618,11 +619,12 @@ function CheckRow({ check: c }: { check: CheckResult }) {
         {c.status === 'pass' ? (
           <span className="inline-flex shrink-0 items-center gap-1 self-center text-[13px] text-success"><Check className="size-3.5" aria-hidden />{t('check.pass')}</span>
         ) : (
-          <span className={failed ? 'shrink-0 text-destructive' : 'shrink-0 text-muted-foreground'}>{failed ? '未通过' : '待验证'}</span>
+          <span className={failed ? 'shrink-0 text-destructive' : unverified ? 'shrink-0 text-warning' : 'shrink-0 text-muted-foreground'}>{failed ? '未通过' : unverified ? t('check.unverified') : '待验证'}</span>
         )}
       </div>
       {c.status === 'baseline_fail' && <p className="mt-1 text-xs text-muted-foreground">{t('task.baselineHint')}</p>}
       {failed && hasValue(c.summary) && <p className="mt-1 text-[13px] text-destructive">{c.summary}</p>}
+      {unverified && hasValue(c.summary) && <p className="mt-1 text-[13px] text-muted-foreground">{c.summary}</p>}
       {failed && hasValue(c.output) && (
         <>
           <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className="mt-1 inline-flex min-h-9 items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
