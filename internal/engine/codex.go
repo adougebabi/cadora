@@ -52,7 +52,7 @@ func (c Codex) Run(ctx context.Context, inv Invocation, events chan<- Event) (Re
 		if ctx.Err() != nil {
 			return p.res, ctx.Err()
 		}
-		if quotaText(tail.String()) {
+		if !p.failed && QuotaText(tail.String()) {
 			if p.res.Quota == nil {
 				p.res.Quota = &QuotaReport{Source: "text", Raw: tail.String()}
 			}
@@ -61,7 +61,7 @@ func (c Codex) Run(ctx context.Context, inv Invocation, events chan<- Event) (Re
 		if p.res.QuotaHit {
 			return p.res, nil
 		}
-		return p.res, fmt.Errorf("codex: %v: %s", err, shorten(tail.String(), 300))
+		return p.res, fmt.Errorf("codex: %v: %s", err, firstNonEmpty(p.res.Summary, shorten(tail.String(), 300)))
 	}
 	p.res.OK = !p.failed && !p.res.QuotaHit
 	return p.res, nil
@@ -75,16 +75,16 @@ type codexParser struct {
 
 // quotaPhrases are how coding CLIs and model APIs say the account is out of quota or rate limited:
 // Codex ("You've hit your usage limit"), Gemini / Antigravity (RESOURCE_EXHAUSTED, "Quota exceeded"),
-// OpenAI-style APIs (insufficient_quota, 429 Too Many Requests), Claude ("limit reached").
+// OpenAI-style APIs (insufficient_quota, 429 Too Many Requests), Claude ("usage limit reached").
 var quotaPhrases = []string{
-	"usage limit", "rate limit", "rate_limit", "ratelimit", "quota", "resource exhausted", "resource_exhausted",
-	"too many requests", "429", "insufficient_quota", "limit reached", "hit your limit", "limit exceeded",
-	"credit balance", "out of credits", "exceeded your current", "try again later", "overloaded",
+	"usage limit", "rate limit", "rate_limit", "ratelimit", "quota exceeded", "quota exhausted", "quota reached", "quota has been exceeded", "quota has been exhausted", "out of quota", "额度用尽", "额度已用完", "额度耗尽", "额度已耗尽", "额度不足", "resource exhausted", "resource_exhausted",
+	"too many requests", "http 429", "429 too many requests", "insufficient_quota", "hit your limit", "usage_limit_reached", "quota depleted",
+	"credit balance is too low", "out of credits", "exceeded your current quota", "exceeded your quota",
 }
 
-// quotaText reports whether the text of a failed run says the account is out of quota (or rate limited
+// QuotaText reports whether the text of a failed run says the account is out of quota (or rate limited
 // for now): either way the engine should rest and the work go elsewhere.
-func quotaText(s string) bool {
+func QuotaText(s string) bool {
 	s = strings.ToLower(s)
 	for _, p := range quotaPhrases {
 		if strings.Contains(s, p) {
@@ -149,13 +149,13 @@ func (p *codexParser) line(raw string) {
 	case "turn.failed", "error":
 		msg := firstNonEmpty(l.Error.Message, l.Message)
 		p.failed = true
-		if quotaText(msg) {
+		if QuotaText(msg) {
 			p.res.QuotaHit = true
 			p.res.Quota = &QuotaReport{Source: "text", Raw: msg}
 			send(p.events, Event{Kind: "quota", Text: msg})
 		}
 		send(p.events, Event{Kind: "log", Text: "错误：" + msg})
-		if p.res.Summary == "" {
+		if msg != "" {
 			p.res.Summary = shorten(msg, 300)
 		}
 	}

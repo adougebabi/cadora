@@ -272,3 +272,24 @@ func TestMergeLockIgnoresStaleAndResolveRuns(t *testing.T) {
 		t.Fatalf("want T-3 integrate to bypass stale integrate and resolve, got %v %+v", err, spec)
 	}
 }
+
+func TestTransientPreservesPauseCounter(t *testing.T) {
+	s, sp := schedSetup(t, "medium")
+	s.testExec(t, "UPDATE engine_accounts SET fails=1 WHERE space_id=? AND engine='Claude Code'", sp)
+	now := s.Now()
+	s.Now = func() time.Time { return now }
+	for i, msg := range []string{"connection reset by peer", "DNS lookup failed", "process not responding"} {
+		r, err := s.NextRun(sp)
+		if err != nil || r == nil {
+			t.Fatal(r, err)
+		}
+		if err := s.FinishRun(sp, r.RunID, RunResult{Outcome: "failed", Summary: msg}); err != nil {
+			t.Fatal(err)
+		}
+		var fails int
+		if err := s.db.QueryRow("SELECT fails FROM engine_accounts WHERE space_id=? AND engine='Claude Code'", sp).Scan(&fails); err != nil || fails != 1 {
+			t.Fatal(fails, err)
+		}
+		now = now.Add(30 * time.Second << i)
+	}
+}

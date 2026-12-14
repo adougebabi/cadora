@@ -95,6 +95,10 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 	snapshot.graph = graph
 	over, spend := overBudget(tx, projectID, s.day(s.now()), st)
 	for _, q := range queued {
+		if q.retryAt > s.now() {
+			out[q.task] = q.retryLabel
+			continue
+		}
 		if _, seen := out[q.task]; seen {
 			continue
 		}
@@ -401,6 +405,8 @@ func (s *Store) slotRuns(spaceID string) ([]model.SlotRun, error) {
 }
 
 type queuedRun struct {
+	retryAt                                                     int64
+	retryLabel                                                  string
 	task, kind, deps, areas, files, size, engine, fallback, bot string
 	pinned, manual                                              bool
 	priority, parent                                            string
@@ -408,7 +414,7 @@ type queuedRun struct {
 }
 
 func queuedRuns(tx *sql.Tx, projectID string) ([]queuedRun, error) {
-	rows, err := tx.Query(`SELECT r.task_id, r.kind, t.deps, t.areas, t.changed_files, t.size, COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), r.bot_id, (t.bot_pinned OR r.repair),
+	rows, err := tx.Query(`SELECT coalesce(json_extract(nullif(r.result,''),'$.retryAt'),0),r.summary,r.task_id, r.kind, t.deps, t.areas, t.changed_files, t.size, COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), r.bot_id, (t.bot_pinned OR r.repair),
 			t.priority, t.parent_id, t.queue_manual, CASE WHEN t.parent_id<>'' THEN
 			(SELECT COUNT(*) FROM tasks sibling WHERE sibling.parent_id=t.parent_id AND sibling.rowid<=t.rowid) ELSE 0 END
 		FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id AND b.enabled AND NOT b.deleted
@@ -421,7 +427,7 @@ func queuedRuns(tx *sql.Tx, projectID string) ([]queuedRun, error) {
 	var queued []queuedRun
 	for rows.Next() {
 		var q queuedRun
-		if err := rows.Scan(&q.task, &q.kind, &q.deps, &q.areas, &q.files, &q.size, &q.engine, &q.fallback, &q.bot, &q.pinned, &q.priority, &q.parent, &q.manual, &q.step); err != nil {
+		if err := rows.Scan(&q.retryAt, &q.retryLabel, &q.task, &q.kind, &q.deps, &q.areas, &q.files, &q.size, &q.engine, &q.fallback, &q.bot, &q.pinned, &q.priority, &q.parent, &q.manual, &q.step); err != nil {
 			rows.Close()
 			return nil, err
 		}
