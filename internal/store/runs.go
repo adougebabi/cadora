@@ -78,6 +78,8 @@ type RepoSpec struct {
 }
 
 type EngineSpec struct {
+	// Effort is the thinking effort for this run, from the bot's tier table (model.Bot.Tiers); "" = default.
+	Effort string `json:"effort,omitempty"`
 	// SessionID asks the space to continue this earlier engine session (a dev rework on the same engine)
 	// with ResumePrompt — only the failure report — instead of the full Brief. SessionRun is the run that
 	// session belongs to: the space resumes only when this run takes over that run's working directory
@@ -1123,6 +1125,8 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 					where = fmt.Sprintf("%s @ %s", engineName, spaceName)
 				}
 			}
+			// The bot's model ladder: the rung for this kind of run and task size, on its primary engine only.
+			applyTier(tx, &sp, c.botID, c.size)
 			// A rework continues the previous dev session when it runs on the same engine; whether it is the
 			// same space is the space's call (it resumes only in the session's own directory, see EngineSpec).
 			// Another engine, or nothing to resume, starts a fresh session with the full brief.

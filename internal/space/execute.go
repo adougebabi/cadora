@@ -1023,7 +1023,7 @@ func (n *Node) runEngine(ctx context.Context, eng engine.Engine, spec store.RunS
 	res, err := eng.Run(engineCtx, engine.Invocation{
 		Images:        images,
 		DependencyDir: dependencyDir(ctx),
-		Dir:           work, Prompt: brief, Model: spec.Engine.Model, Command: spec.Engine.Command, Env: extra,
+		Dir:           work, Prompt: brief, Model: spec.Engine.Model, Effort: spec.Engine.Effort, Command: spec.Engine.Command, Env: extra,
 		SessionID: spec.Engine.SessionID, SessionCostUSD: spec.Engine.SessionCost,
 		Limits:   engine.Limits{MaxMinutes: spec.Engine.MaxMinutes, MaxTurns: spec.Engine.MaxTurns},
 		ReadOnly: spec.Engine.ReadOnly, OutDir: env[investigationDirEnv],

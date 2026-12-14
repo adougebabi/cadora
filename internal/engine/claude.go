@@ -19,7 +19,10 @@ import (
 // {"type":"result","is_error","result","total_cost_usd","usage","api_error_status"}.
 type Claude struct{}
 
-func (Claude) Info() Info      { return Info{Key: "claude", Label: "Claude Code", Binary: "claude"} }
+func (Claude) Info() Info {
+	return Info{Key: "claude", Label: "Claude Code", Binary: "claude",
+		Efforts: []string{"low", "medium", "high", "xhigh", "max"}, Models: []string{"haiku", "sonnet", "opus"}}
+}
 func (Claude) Available() bool { return installed("claude") }
 
 func (Claude) Args(inv Invocation) []string {
@@ -47,6 +50,9 @@ func (Claude) Args(inv Invocation) []string {
 	}
 	if inv.Model != "" {
 		args = append(args, "--model", inv.Model)
+	}
+	if inv.Effort != "" {
+		args = append(args, "--effort", inv.Effort)
 	}
 	if inv.Limits.MaxTurns > 0 {
 		args = append(args, "--max-turns", strconv.Itoa(inv.Limits.MaxTurns))

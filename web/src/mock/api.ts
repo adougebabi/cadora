@@ -136,6 +136,12 @@ const instanceMode = typeof location === 'undefined' ? null : new URLSearchParam
 if (instanceMode === 'empty') instances.length = 0
 let failList = instanceMode === 'error'
 
+/** What a tier can pick per built-in engine (same as engine.Info on the server). */
+const engineTiers: Record<string, { efforts?: string[]; models?: string[] }> = {
+  claude: { efforts: ['low', 'medium', 'high', 'xhigh', 'max'], models: ['haiku', 'sonnet', 'opus'] },
+  codex: { efforts: ['minimal', 'low', 'medium', 'high'] },
+}
+
 function engineFields(key: string) {
   const instance = instances.find(i => i.key === key)
   if (!instance && key.startsWith('api:')) throw new Error('实例已删除，请重新选择')
@@ -711,7 +717,7 @@ export const api = {
   engines: () =>
     respond<EngineChoice[]>([
       ...Object.entries(labels).map(([key, label]) => ({
-        key, label, builtin: true,
+        key, label, builtin: true, ...engineTiers[key],
         spaces: db.spaces.flatMap(sp => sp.engines.filter(e => e.name === label).map(e => ({ id: sp.id, name: sp.name, state: e.state }))),
       })),
       ...instances.map(choice),
@@ -928,10 +934,10 @@ export const api = {
     return structuredClone(p)
   },
 
-  async updateBot(id: string, patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine' | 'engineKey' | 'levels'>>) {
+  async updateBot(id: string, patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine' | 'engineKey' | 'levels' | 'tiers'>>) {
     await wait(150)
     if (patch.fallbackEngine) engineFields(patch.fallbackEngine)
-    setBot(id, patch.engineKey ? { ...patch, ...engineFields(patch.engineKey) } : patch)
+    setBot(id, patch.engineKey ? { ...patch, tiers: patch.tiers ?? {}, ...engineFields(patch.engineKey) } : patch)
     return bot(id)
   },
 
