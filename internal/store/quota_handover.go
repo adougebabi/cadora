@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // ---------- out of quota: hand over work not started yet (T-158) ----------
@@ -289,4 +290,41 @@ func (s *Store) keptWaiting(tx *sql.Tx, botID string, hold quotaHold) string {
 	name := firstNonEmpty(botName(tx, botID), botID)
 	text := "已开工，留给 " + name + "，等 " + hold.account + " 额度恢复后由 " + name + " 接着做："
 	return text + strings.TrimSpace(hold.space+" · "+hold.account+" "+s.limitHint(hold.reason, hold.until, hold.reset))
+}
+
+// ---------- out of quota while a run is going: free the slot at once (T-240) ----------
+//
+// The space stops the engine on its first quota event, commits and pushes what was done so far to the
+// task branch, and reports a quota stop; that report (FinishRun) is what frees the run's slot and marks the
+// task as waiting for quota. The event itself arrives a moment earlier and is acted on straight away, so
+// nothing more is dispatched to the bot in the meantime:
+//
+//   - the pause is recorded for the run's bot and engine (the final report replaces it with its own data);
+//   - the bot's other waiting tasks that have not started go to a stand-in now (T-158);
+//   - the bot shows that it is saving its progress before letting go of the slot.
+
+// quotaEvent handles a quota event of a running run. A repeat within the same run changes nothing.
+func (s *Store) quotaEvent(tx *sql.Tx, now int64, spaceID, runID, botID string, e RunEvent) error {
+	var engineName, limitRecordRaw string
+	if err := tx.QueryRow("SELECT engine, limit_record FROM runs WHERE id=?", runID).Scan(&engineName, &limitRecordRaw); err != nil {
+		return err
+	}
+	if limitRecordRaw != "" || engineName == "" {
+		return nil // already recorded for this run
+	}
+	retry := e.ResetAt
+	if retry <= now {
+		retry = now + time.Hour.Milliseconds()
+	}
+	record := limitRecord{RunID: runID, SpaceID: spaceID, BotID: botID, Engine: engineName, CheckedAt: now, ResetAt: e.ResetAt, RetryAt: retry}
+	record.Source = "engine"
+	record.Raw = truncate(e.Text, 2000)
+	if err := record.save(tx); err != nil {
+		return err
+	}
+	if botID != "" {
+		tx.Exec("UPDATE bots SET activity=? WHERE id=?", engineName+" 额度用完，保存进度后释放槽位", botID)
+	}
+	tx.Exec("UPDATE runs SET summary=? WHERE id=?", "额度用完，保存进度后释放槽位", runID)
+	return s.quotaTriage(tx, now)
 }

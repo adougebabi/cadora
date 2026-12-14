@@ -917,11 +917,18 @@ func (n *Node) runDev(ctx context.Context, eng engine.Engine, spec store.RunSpec
 	return res, quotaReset, err
 }
 
+// T-240: the first quota event stops the engine at once instead of letting it sit out the limit with the
+// run (and its slot) held. The run then ends as a quota stop: the caller keeps what was done on the task
+// branch (keepUnfinished) and reports it, so the control plane frees the slot right away and the task
+// waits for the quota without holding it. The event also goes to the control plane straight away.
 func (n *Node) runEngine(ctx context.Context, eng engine.Engine, spec store.RunSpec, work, brief string, env map[string]string, rep *reporter) (engine.Result, time.Time, error) {
 	events := make(chan engine.Event, 64)
 	var wg sync.WaitGroup
 	var quotaReset time.Time
 	var quotaText string
+	var quotaStop bool
+	engineCtx, stopEngine := context.WithCancel(ctx)
+	defer stopEngine()
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -939,12 +946,22 @@ func (n *Node) runEngine(ctx context.Context, eng engine.Engine, spec store.RunS
 			case "quota":
 				quotaReset = e.ResetAt
 				quotaText = e.Text
+				if !quotaStop {
+					quotaStop = true
+					ev := store.RunEvent{Kind: "quota", Text: e.Text}
+					if !e.ResetAt.IsZero() {
+						ev.ResetAt = e.ResetAt.UnixMilli()
+					}
+					rep.add(ev)
+					rep.log("额度用尽，停止引擎，保存进度后释放槽位")
+					stopEngine()
+				}
 			}
 		}
 	}()
 	extra := dependencyEnv(ctx)
 	maps.Copy(extra, env)
-	res, err := eng.Run(ctx, engine.Invocation{
+	res, err := eng.Run(engineCtx, engine.Invocation{
 		DependencyDir: dependencyDir(ctx),
 		Dir:           work, Prompt: brief, Model: spec.Engine.Model, Command: spec.Engine.Command, Env: extra,
 		SessionID: spec.Engine.SessionID, SessionCostUSD: spec.Engine.SessionCost,
@@ -953,6 +970,18 @@ func (n *Node) runEngine(ctx context.Context, eng engine.Engine, spec store.RunS
 	}, events)
 	close(events)
 	wg.Wait()
+	if quotaStop && ctx.Err() == nil {
+		// Stopped by us for quota, not by the run's own deadline or a cancel: a quota stop whatever the
+		// engine made of being stopped (some return an empty result on a canceled context).
+		err = nil
+		res.QuotaHit, res.OK = true, false
+		if res.ResetAt.IsZero() {
+			res.ResetAt = quotaReset
+		}
+		if res.Summary == "" {
+			res.Summary = firstLine(quotaText, "引擎报告额度用尽")
+		}
+	}
 	if res.Usage.Model == "" {
 		res.Usage.Model = spec.Engine.Model
 	}
