@@ -654,7 +654,7 @@ export const messages: Message[] = [
   { id: 'g17', conversationId: 'group:cc', author: 'bot:cc-verify-1', at: min(2.5), kind: 'text', to: 'pm', taskId: 'T-20', text: '收到，开始跑。' },
   {
     id: 'g9', conversationId: 'group:cc', author: 'pm', at: now, kind: 'text',
-    taskId: pausedRun.taskId, text: '额度受限，我已暂停受限 Bot 的派工，额度恢复后会重新排队。',
+    taskId: pausedRun.taskId, text: '额度受限，已暂停受限 Bot 的派工，额度恢复后会重新排队。',
     quota: {
       reminderId: quotaReminder.id, target: quotaReminder.quotaTarget!, botId: pausedRun.botId!,
       taskIds: quotaReminder.affectedTasks!.map(task => task.id), runId: pausedRun.id,

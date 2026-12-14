@@ -175,7 +175,7 @@ function instanceById(id: number) {
   return item
 }
 
-function resumeTasks(id: string, engine: string) {
+function resumeTasks(id: string, engine: string, manual: boolean) {
   db.inbox = db.inbox.filter(i => i.id !== `quota:${id}:${engine}`)
   const requeued = new Set<string>()
   for (const r of db.runs.filter(r => r.spaceId === id && r.engine === engine && r.state === 'suspended')) {
@@ -190,8 +190,8 @@ function resumeTasks(id: string, engine: string) {
     if (message.kind !== 'text') continue
     const quota = message.quota
     if (!quota || quota.released || quota.target.spaceId !== id || quota.target.name !== engine) continue
-    message.text = '额度限制已解除，我已恢复派工。'
-    quota.released = { at: Date.now(), requeued: quota.taskIds.filter(taskId => requeued.has(taskId)) }
+    message.text = '额度限制已解除，已恢复派工。'
+    quota.released = { manual, at: Date.now(), requeued: quota.taskIds.filter(taskId => requeued.has(taskId)) }
   }
 }
 
@@ -201,7 +201,7 @@ if (typeof window !== 'undefined') window.setTimeout(() => {
   codex.state = 'ok'
   codex.localPause = false
   mockQuota.markReset('vps-a', codex.name)
-  resumeTasks('vps-a', codex.name)
+  resumeTasks('vps-a', codex.name, false)
   notify()
 }, Math.max(0, seed.codexPause.until - Date.now()))
 
@@ -808,7 +808,7 @@ export const api = {
     }
     mockQuota.markReset(id, e.name)
     Object.assign(e, { state: 'ok', probeAt: 0, probeNote: '', until: 0, limitReason: '', utilization: 0, localPause: false })
-    resumeTasks(id, e.name)
+    resumeTasks(id, e.name, true)
   },
   async cleanupSpace(id: string) {
     await wait(500)

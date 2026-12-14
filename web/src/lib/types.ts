@@ -615,7 +615,7 @@ export interface TextMessage extends MessageBase, PMChoice, ReplyStatus {
     waitMinutes?: number
     remaining?: number
     waiting?: boolean
-    released?: { at: number; requeued: string[] }
+    released?: { at: number; manual: boolean; requeued: string[] }
   }
   detail?: string
   /** Markdown source; rendered as Markdown in the bubble, raw HTML stays text. */

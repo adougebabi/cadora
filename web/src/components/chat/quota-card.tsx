@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { ChevronRight, CircleCheck, Zap } from 'lucide-react'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { Pill, TimeAgo } from '@/components/common'
@@ -56,19 +56,25 @@ export function QuotaCard({ quota, at, bot, tasks, onTaskClick }: {
 
   if (released) return (
     <ChatCard className="border-success/25 bg-success/5 p-3 text-[13px] [overflow-wrap:anywhere]">
-      <div className="flex flex-wrap items-center gap-2">
-        <div role="status" className="flex min-w-0 flex-auto flex-wrap items-center gap-x-3 gap-y-1">
-          <div className="flex flex-wrap items-center gap-1.5 font-semibold">
-            <CircleCheck className="size-4 text-success" aria-hidden />
-            <span>{title} 额度限制已解除</span>
-            <TimeAgo at={released.at} className="font-normal text-muted-foreground" />
-          </div>
-          <div className="leading-6">
-            {released.requeued.length > 0 && <>我已将 {released.requeued.map(chip)} 重新入队，</>}
-            {member} 恢复派工
-          </div>
+      <div role="status" className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1">
+        <div className="flex items-start gap-1.5 font-semibold leading-5">
+          <CircleCheck className="mt-0.5 size-4 shrink-0 fill-success text-background" aria-hidden />
+          <span>
+            {title} 额度限制已解除{' '}
+            <span className="whitespace-nowrap font-normal text-muted-foreground">· <TimeAgo at={released.at} /></span>
+          </span>
         </div>
-        <Button {...toggle} variant="outline" size="sm" className={actionClass + ' ml-auto'}>查看调度日志</Button>
+        <Button {...toggle} variant="outline" size="sm" className={actionClass}>查看调度日志</Button>
+        <div className="col-span-full flex items-start gap-1.5 leading-6 sm:pl-[22px]">
+          <span aria-hidden className="text-muted-foreground">↳</span>
+          <span className="min-w-0 [&_button[data-task-chip]]:rounded-full [&_button[data-task-chip]]:bg-warning/10">
+            {released.manual ? '已手动解除额度限制' : '额度已自动恢复'}，
+            {released.requeued.length > 0 && <>挂起任务 {released.requeued.map((id, index) => (
+              <Fragment key={id}>{index > 0 && '、'}{chip(id)}</Fragment>
+            ))} 已重新入队，</>}
+            {member} 恢复派工
+          </span>
+        </div>
       </div>
       {log}
     </ChatCard>
@@ -83,7 +89,7 @@ export function QuotaCard({ quota, at, bot, tasks, onTaskClick }: {
         <TimeAgo at={at} />
         <span className="ml-auto tabular-nums">{until ? `${formatBeijingDateTime(until)} 预计重试` : '预计重试时间未知'}</span>
       </div>
-      <p className="mt-3 text-[15px] leading-6 font-semibold">我仅暂停 {member}，同引擎其他 Bot 照常派工</p>
+      <p className="mt-3 text-[15px] leading-6 font-semibold">仅暂停 {member}，同引擎其他 Bot 照常派工</p>
       <div className="mt-1 text-[13px] leading-5 text-muted-foreground">
         {until ? `预计 ${formatBeijingTime(until)} 后重试` : '等待额度恢复'}
         {!!engine?.probeAt && '（每分钟自动探测）'} · 原因：{quota.reason} · 详见{' '}
