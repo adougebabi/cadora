@@ -10,3 +10,6 @@ func ExecForTest(s *Store, q string, args ...any) error { _, err := s.db.Exec(q,
 func QueryRowForTest(s *Store, q string, args ...any) interface{ Scan(...any) error } {
 	return s.db.QueryRow(q, args...)
 }
+
+// MigrationForTest is the SQL that moves the schema to version, for tests outside the package.
+func MigrationForTest(version int) string { return migrations[version-1] }
