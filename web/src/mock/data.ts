@@ -65,6 +65,7 @@ export const bots: Bot[] = [
 ]
 
 bots.unshift(
+  { ...bots[1], id: 'cad-design', projectId: 'cadora', name: '设计', status: 'idle', currentTaskId: undefined, activity: undefined },
   { ...bots[0], id: 'cad-pm', costToday: 0.03, projectId: 'cadora', name: 'PM Bot' },
   { ...bots[3], id: 'cad-dev', projectId: 'cadora', name: 'Codex Bot', engine: 'Codex', engineKey: 'codex', currentTaskId: 'T-48', activity: '实现任务标签筛选' },
   { ...bots[2], id: 'cad-ops', projectId: 'cadora', name: 'DevOps Bot', currentTaskId: 'T-49', activity: '等你增加运行次数' },
@@ -462,6 +463,7 @@ export const messages: Message[] = [
   { id: 'cad-user', conversationId: 'group:cadora', author: 'user', at: min(1.3), kind: 'text', text: '先验收 T-48 吧。' },
   { id: 'cad-wait', conversationId: 'group:cadora', author: 'user', at: min(1.2), kind: 'text', text: 'T-49 等我调整运行次数。' },
   { id: 'cad-check', conversationId: 'group:cadora', author: 'bot:cad-qa', at: min(0.5), kind: 'text', text: '收到，我正在验收 T-48。', detail: '正在检查切换项目后的筛选结果' },
+  { id: 'cad-team', conversationId: 'group:cadora', author: 'bot:cad-design', at: min(0.2), kind: 'text', text: '我更新了大家的头像，请一起看看。\n\n@PM Bot@Codex Bot@QA Bot@设计@DevOps Bot' },
   { id: 'cad-p2', conversationId: 'pm:cadora', author: 'pm', at: min(6), kind: 'text', text: '我查了另外两项任务。\n\n1. T-49 已跑满 11 次，队列测试仍未通过。我会等你调整运行上限。\n2. T-48 正在验收，QA Bot 在检查切换项目后能否清空筛选条件。' },
   { id: 'cad-p3', conversationId: 'pm:cadora', author: 'user', at: min(2), kind: 'text', text: '先验收标签筛选，其他任务按顺序来。' },
   { id: 'cad-p4', conversationId: 'pm:cadora', author: 'pm', at: min(1), kind: 'text', text: '好，我先跟进 T-48。' },

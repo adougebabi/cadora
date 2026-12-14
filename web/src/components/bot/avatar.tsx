@@ -31,16 +31,39 @@ function Accessory({item}:{item:number}){
 const facePaths = [
   'M18 55C18 12 82 12 82 55C82 96 18 96 18 55Z',
   'M21 53C21 11 79 11 79 53C79 99 21 99 21 53Z',
-  'M19 53C19 12 81 12 81 53Q81 74 50 88Q19 74 19 53Z'
+  'M19 53C19 12 81 12 81 53C81 71 60 84 50 84S19 71 19 53Z'
 ]
 
-// One continuous hair silhouette on a 16-unit grid, with the role color showing through.
-const silhouettes = [
-  'M2 14V7C2 -1 14 -1 14 7V14H12V8H9V6L8 8H4V14Z',
-  'M2 11L1 7L3 4L2 3L7 2L8 0L10 2L15 5L14 6L15 10L12 8L11 6L8 8V6L4 8Z',
-  'M3 10C-1 0 17 -2 13 10A2.5 2.5 0 1 1 12 11V8L9 6L7 8H4V11A2.5 2.5 0 1 1 3 10Z',
-  'M5 14Q-1 14 2 8C2 -1 14 -1 14 8Q17 14 11 14Q13 10 11 7L8 8L9 6L5 8Q3 10 5 14'
+// Flat shapes on a 16-unit grid keep the face readable at inline sizes.
+const miniHair = ['#64319b','#215ac5','#087650','#c32b70','#a34a16']
+const miniBack = [
+  'M1 13V8C1 -1 15 -1 15 8V13Z',
+  'M2 11L.5 6L3 4L2 2H7L9 .5L14 4L15.5 9L13 12Z',
+  'M2 10C0 -2 16 -2 14 10Z',
+  'M2 7C2 -1 14 -1 14 7Q18 13 11 14H5Q-2 13 2 7Z',
 ]
+const miniFace = [
+  'M2 9C2 2 14 2 14 9C14 16.5 2 16.5 2 9Z',
+  'M2.5 9C2.5 2 13.5 2 13.5 9C13.5 17 2.5 17 2.5 9Z',
+  'M2 9C2 2 14 2 14 9C14 12 10 15 8 15S2 12 2 9Z',
+]
+const miniFringe = [
+  'M2 8V5L8 2L14 5V8H10L9 6L8 8Z',
+  'M2 9V5L8 2L14 5V8L11 6L7 8V6Z',
+  'M2 8V5L8 2L14 5V8L9 6L8 8Z',
+  'M2 9V5L8 2L14 5V8Q12 8 11 6Q8 9 6 7Z',
+]
+function MiniAccessory({item}:{item:number}){
+  return [
+    <path fill="#ffcd39" stroke="#873d09" strokeWidth=".6" d="M2 1L4.5 3L6 .4L7.5 3L10 1L9 5.5H3Z"/>,
+    <g fill="#223259" stroke="#aacfff" strokeWidth="1"><path d="M1.5 9C1.5 -1 14.5 -1 14.5 9" fill="none"/><rect x=".6" y="7" width="2.7" height="5" rx="1"/><rect x="12.7" y="7" width="2.7" height="5" rx="1"/></g>,
+    <path fill="#00bc78" stroke="white" strokeWidth=".9" d="M2 3L5 2L8 3Q8 6 5 7.5Q2 6 2 3Z"/>,
+    <ellipse cx="6" cy="3.5" rx="5.5" ry="2.5" transform="rotate(-20 6 3.5)" fill="#ffe1ad" stroke="#863956" strokeWidth=".6"/>,
+    <path fill="#edf3ff" stroke="#533f37" strokeWidth=".5" d="M2 6L5 3Q5 0 8 1L7 2.5L8 3.5L9.5 2Q10 5 6.5 5L4 7.5Z"/>,
+    <path fill="none" stroke="#242036" strokeWidth=".9" d="M2 11V8.5H7V10H9V8.5H14V11"/>,
+    <path fill="#8bdfff" stroke="white" strokeWidth=".7" d="M2 3H14V6H10L8 5L6 6H2Z"/>,
+  ][item] ?? null
+}
 const solidBases = ['#c1a7ff','#8acbff','#80e4af','#ffa7d1','#ffcc61']
 
 export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,only}:{
@@ -51,17 +74,23 @@ export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,on
   const show=(n:number)=>only===undefined?!hidden.includes(n):only===n
   const focus=mood==='working'||mood==='thinking'
   const mark=mood==='stuck'?'M-5 -5L5 5M5 -5L-5 5':mood==='offline'?'M-6 -2Q0 7 6 -2':mood==='done'?'M-6 3Q0 -8 6 3':''
-  if(small&&size<=16) return <svg aria-hidden width={size} height={size} viewBox="0 0 16 16" className="block shrink-0">
-    <circle cx="8" cy="8" r="8" fill={solidBases[base]}/>
-    <path d={silhouettes[hair]} fill={fill}/>
-    {[6,10].map(x=><g key={x} transform={`translate(${x} 10)`} strokeLinecap="round" stroke="#211927">
-      {mark?<path d={mark} transform="scale(.2)" fill="none" strokeWidth="5"/>:
-        <path d={mood==='waiting'&&x===10?'M-1 -1H1':focus?'M-1 0H1':'M0 -.7V.7'} strokeWidth="1.5"/>}
+  if(small&&size<=20) return <svg aria-hidden width={size} height={size} viewBox="0 0 16 16" className="block shrink-0">
+    {show(1)&&<circle cx="8" cy="8" r="8" fill={solidBases[base]}/>}
+    {show(2)&&<g fill={miniHair[color]}>
+      <path d={miniBack[hair]}/>
+      {hair===2&&<><circle cx="3" cy="4" r="2.5"/><circle cx="13" cy="4" r="2.5"/></>}
+    </g>}
+    {show(3)&&<path d={miniFace[face]} fill={skins[skin][1]}/>}
+    {show(4)&&[5.5,10.5].map(x=><g key={x} transform={`translate(${x} 10.5)`} strokeLinecap="round">
+      {mark?<path d={mark} transform="scale(.24)" stroke="#14101b" fill="none" strokeWidth="5"/>:
+        <ellipse fill="#100d14" rx={eye===0?1.08:1.28} ry={focus?.85:mood==='waiting'&&x>8?.62:[1.6,1.3,1.05][eye]} transform={eye===2?`rotate(${x<8?18:-18})`:undefined}/>}
     </g>)}
+    {show(5)&&<path d={miniFringe[hair]} fill={miniHair[color]}/>}
+    {show(6)&&<MiniAccessory item={item}/>}
   </svg>
   return <svg aria-hidden width={size} height={size} viewBox="0 0 100 100" className="block shrink-0" strokeLinecap="round" strokeLinejoin="round">
     {show(1)&&<circle r="50" cx="50" cy="50" fill={palette[base][1]}/>}
-    <g transform={only===4?'translate(0 -10)':'rotate(13 50 51)'} fill={fill} stroke={ink} strokeWidth="1">
+    <g transform={only===4?'translate(0 -10)':face===2?undefined:'rotate(13 50 51)'} fill={fill} stroke={ink} strokeWidth="1">
       {show(2)&&<g>
         {hair===2&&[18,82].map(x=><g key={x} transform={`translate(${x} 74)`}><circle r="12"/><path d="M-12 2Q-7 -10 7 -8M-8 9Q-8 -2 11 -4M0 12Q2 2 11 1" fill="none"/></g>)}
         <path d={back[hair]}/><path fill={ink} opacity=".42" d="M18 56Q48 23 82 53L74 76L25 77Z"/>
