@@ -5,12 +5,20 @@ import "cadora/internal/model"
 // Per-task limits that depend on the task's size (small / medium / large, default medium; see
 // model.Task.Size). The scheduler reads them when it hands a run to a space.
 
-// RunMinutesBySize is how long one run of a task may take before the space stops it, in minutes.
+// DefaultDevTimeoutMinutes is the default time limit for a single dev run, in minutes (T-241).
+const DefaultDevTimeoutMinutes = model.DefaultDevTimeoutMinutes
+
+// RunMinutesBySize is how long one non-dev run of a task may take before the space stops it, in minutes.
 // Small chores should be quick; large tasks need the room to read, build and test more.
 var RunMinutesBySize = map[string]int{
 	"small":  20,
 	"medium": 60,
 	"large":  120,
+}
+
+// devTimeoutMinutes returns the single-run time limit for a dev run (project setting, default 60 minutes).
+func devTimeoutMinutes(st model.ProjectSettings) int {
+	return st.EffectiveDevTimeoutMinutes()
 }
 
 // TaskMaxRunsBySize is how many dev/design runs one task may use before it stops and asks the person,

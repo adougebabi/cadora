@@ -56,6 +56,7 @@ export interface ProjectSettings {
   approvalTimeout: 'wait' | 'recommended' | 'cancel'
   dailyBudget: number
   taskMaxRuns?: number
+  devTimeoutMinutes?: number
   devSpaces: string[]
   verifySpaces: string[]
 }
