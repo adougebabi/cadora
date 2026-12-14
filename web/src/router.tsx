@@ -27,7 +27,7 @@ const groupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid
   label: typeof s.label === 'string' && s.label.trim() ? s.label : undefined,
 }), component: lazyRouteComponent(() => import('@/pages/group')) })
 const taskRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/task/$tid', component: lazyRouteComponent(() => import('@/pages/task')) })
-const projectSettingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/settings', component: lazyRouteComponent(() => import('@/pages/project-settings')) })
+const projectSettingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/settings', validateSearch: (s): { avatar?: string } => typeof s.avatar === 'string' ? { avatar: s.avatar } : {}, component: lazyRouteComponent(() => import('@/pages/project-settings')) })
 const knowledgeRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/knowledge',
   validateSearch: (s: Record<string, unknown>): { tab?: 'library' | 'history' } => ({
     tab: s.tab === 'library' || s.tab === 'history' ? s.tab : undefined,

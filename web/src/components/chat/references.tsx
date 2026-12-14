@@ -1,6 +1,6 @@
 import { useCallback, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Code2, Crown, PenTool, ShieldCheck, type LucideIcon } from 'lucide-react'
+import { MemberAvatar } from '@/components/bot/avatar'
 import { useQueryClient } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
 import { overviewKey } from '@/lib/overview'
@@ -41,8 +41,6 @@ export function botStateText(bot: Bot, t: (key: string) => string) {
   return bot.activity && bot.activity !== status ? `${status} · ${bot.activity}` : status
 }
 
-/** Role icon in front of a bot's name (ui-design-language 一.3). */
-const roleIcon: Record<Bot['role'], LucideIcon> = { pm: Crown, design: PenTool, dev: Code2, verify: ShieldCheck }
 
 /** Light inline capsule shared by bot mentions and the "you" mention; same shape as TaskChip. */
 export const mentionCapsule =
@@ -58,7 +56,6 @@ export function MentionChip({ bot, pill, onOpenChange }: { bot: Bot; own?: boole
   const openBot = useUi(s => s.openBot)
   const state = botStateText(bot, t)
   if (pill) return <BotPill bot={bot} state={state} onOpen={() => openBot(bot.id)} onOpenChange={onOpenChange} />
-  const Icon = roleIcon[bot.role] ?? Code2
   return (
     <Tooltip onOpenChange={onOpenChange}>
       <TooltipTrigger
@@ -73,7 +70,7 @@ export function MentionChip({ bot, pill, onOpenChange }: { bot: Bot; own?: boole
           />
         }
       >
-        <Icon className="size-[1.05em] shrink-0 text-muted-foreground" aria-hidden />
+        <MemberAvatar bot={bot} size={16} />
         <span className="truncate">{bot.name}</span>
       </TooltipTrigger>
       <TooltipContent>
@@ -105,6 +102,7 @@ function BotPill({ bot, state, onOpen, onOpenChange }: { bot: Bot; state: string
           />
         }
       >
+        <MemberAvatar bot={bot} size={16} />
         <span className={cn('size-1.5 shrink-0 rounded-full', dot)} aria-hidden />
         <span className="min-w-0 truncate">{name}</span>
       </TooltipTrigger>

@@ -1,7 +1,8 @@
+import { MemberAvatar } from '../bot/avatar'
 import { criterionStatus, hasValue } from '@/lib/task-detail'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Bot as BotIcon, Check, Paperclip, ChevronRight } from 'lucide-react'
+import { Check, Paperclip, ChevronRight } from 'lucide-react'
 import { InlineMarkdown } from '@/components/chat/markdown'
 import { Pill, useTimeAgo } from '@/components/common'
 import { Tokens } from '@/components/quota'
@@ -122,7 +123,7 @@ export function TaskAside({ task, bot, merged, repo, environment }: {
         {agent && (
           <div className="space-y-2">
             <div className="flex items-start gap-1.5 text-[13px]">
-              <BotIcon className="mt-0.5 size-4 shrink-0 text-primary" />
+              <MemberAvatar bot={agent} size={24} />
               <p><span className="font-medium">{botLabel(agent)}</span>
                 {metadata && <span className="text-muted-foreground"> · {metadata}</span>}
               </p>

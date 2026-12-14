@@ -1,3 +1,4 @@
+import { MemberAvatar } from '@/components/bot/avatar'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from '@tanstack/react-router'
@@ -8,7 +9,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { DrawerClose } from '@/components/ui/drawer'
 import { TaskStateBadge, TimeAgo } from '@/components/common'
 import { useBots, useReassignTask, useRunLog, useTaskAction } from '@/lib/queries'
-import type { Run, Task } from '@/lib/types'
+import type { Bot as Agent, Run, Task } from '@/lib/types'
 import { ParentStatus, TaskLevels } from './index'
 import { TaskDrawer } from './drawer'
 import { TraceOverlay } from './trace'
@@ -137,10 +138,11 @@ function Assignee({ task, pid, onAssigned }: { task: Task; pid: string; onAssign
 }
 
 
-export function TaskHeading({ task, parent, summary, botName, attempt }: {
+export function TaskHeading({ task, parent, summary, bot, botName, attempt }: {
   task: Task
   parent?: Task
   summary: ReturnType<typeof parentSummary>
+  bot?: Agent
   botName?: string
   attempt: number
 }) {
@@ -161,7 +163,7 @@ export function TaskHeading({ task, parent, summary, botName, attempt }: {
         <TaskLevels task={task} />
         {task.engineKey === 'api' && <span className="hidden h-6 items-center rounded-full border min-[769px]:inline-flex px-1.5 text-xs @2xl:px-2">API 引擎</span>}
         <span className="inline-flex h-6 min-w-0 items-center gap-1 rounded-full border px-1.5 text-xs @2xl:px-2">
-          <Bot className="size-3.5 shrink-0 text-primary" /><span className="truncate" title={botName}>{hasValue(botName) ? botName : '未指派'}</span>
+          {bot ? <MemberAvatar bot={bot} size={16} /> : <Bot className="size-3.5 shrink-0 text-primary" />}<span className="truncate" title={botName}>{hasValue(botName) ? botName : '未指派'}</span>
         </span>
       </div>
       <TaskLabels taskId={task.id} projectId={task.projectId} labels={task.labels} />
