@@ -53,7 +53,6 @@ import {
   isRunningTask,
   computeDropSlotIndex,
   computeMovePayload,
-  readyQueue,
   laneOf,
   laneCards,
   normalizePriority,
@@ -218,29 +217,6 @@ function ParentLevels({ summary }: { summary: ParentSummary }) {
         </>
       ) : t('parentSummary.empty')}
     </span>
-  )
-}
-
-export function TaskQueue({ tasks, pid, label }: { tasks: Task[]; pid: string; label?: string }) {
-  const ready = readyQueue(tasks)
-  const waiting = tasks.filter(task => task.queueWait)
-  return (
-    <div className="mx-auto grid max-w-2xl gap-5 px-3 py-4 sm:px-5">
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold">任务队列</h2>
-        <Button variant="outline" size="touch" render={<Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board', label }} />}>返回看板</Button>
-      </div>
-      {[{ title: '排队中', list: ready }, { title: '等待中', list: waiting }].map(({ title, list }) => (
-        <section key={title} aria-label={title} className="grid gap-2">
-          <h3 className="text-sm font-medium">{title} <span className="text-muted-foreground tabular-nums">({list.length})</span></h3>
-          {!list.length && <p className="text-sm text-muted-foreground">暂无任务</p>}
-          {list.map(task => <div key={task.id} className="min-w-0">
-            <TaskRow task={task} />
-            {task.quotaTarget && <ResetButton {...task.quotaTarget} />}
-          </div>)}
-        </section>
-      ))}
-    </div>
   )
 }
 
@@ -1411,7 +1387,6 @@ export function TaskBoard({
           {filters.map(({label}, index) => <button key={label} className="filter-chip" aria-pressed={filter === index}
             onClick={() => {setFilter(index); if (index === 2) setActiveTab('doing')}}>{label}</button>)}
           {onLabelChange && <LabelFilterButton labels={labels} label={label} onChange={onLabelChange}/>}
-          <Link className="filter-chip" to="/p/$pid/group" params={{pid:projectId}} search={{tab:'queue',label}}>任务队列</Link>
           <button className="filter-chip" onClick={() => {setFilter(0); setQuery(''); onLabelChange?.(undefined)}}>清除筛选</button>
         </div>
       )}

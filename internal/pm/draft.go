@@ -91,12 +91,13 @@ func (a *Agent) DraftDoc(ctx context.Context, projectID string) (*store.Proposal
 		}
 		a.recordUsage(projectID, res)
 		m := res.Message
+		m.Role = "assistant"
 		if len(m.ToolCalls) == 0 {
-			msgs = append(msgs, provider.Message{Role: "assistant", Content: m.Content},
+			msgs = append(msgs, m,
 				provider.Message{Role: "user", Content: "请调用 propose_knowledge 提交草稿，path 用 direction.md。"})
 			continue
 		}
-		msgs = append(msgs, provider.Message{Role: "assistant", Content: m.Content, ToolCalls: m.ToolCalls})
+		msgs = append(msgs, m)
 		var made *store.Proposal
 		for _, tc := range m.ToolCalls {
 			out := a.draftCall(tools, tc, &made)

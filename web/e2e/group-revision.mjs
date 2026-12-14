@@ -24,7 +24,12 @@ try {
     }
     for (const chat of ['group', 'pm']) {
       await visit(chat)
-      await expect(page.getByRole('log').locator('.bot-avatar').first()).toBeVisible()
+      const avatars = page.getByRole('log').locator('[data-slot="message-avatar"]:visible')
+      await expect(row(chat + ':cadora-report').locator('[data-slot="message-avatar"] .bot-avatar')).toBeVisible()
+      for (const avatar of await avatars.all()) {
+        await expect(avatar.locator('.bot-avatar')).toBeVisible()
+        await expect(avatar).toHaveText('')
+      }
       const ids = [`${chat}:cadora-design`, `${chat}:cadora-report`, `${chat}:cadora-commit`]
       if (chat === 'group') ids.push('cad-batch', 'cad-assign', 'cad-pass')
       for (const id of ids) {
@@ -34,6 +39,17 @@ try {
         await row(id).evaluate(el => el.scrollIntoView({block: 'center'}))
         expect(await card.evaluate(el => el.getBoundingClientRect().right)).toBeLessThanOrEqual(width)
         await shot(id.replace(':', '-'))
+      }
+      if (chat === 'group' || width < 769) {
+        const commit = row(chat + ':cadora-commit')
+        await commit.getByRole('button', { name: '展开文件列表', exact: false }).click()
+        await expect(commit).toContainText('已显示完整路径')
+        await commit.getByRole('button', { name: '收起文件列表' }).click()
+      }
+      if (chat === 'group') {
+        await row('cad-pass').getByRole('button', { name: '查看完整验收报告' }).click()
+        await expect(page.getByRole('dialog')).toContainText('切换后只显示当前项目的任务')
+        await page.keyboard.press('Escape')
       }
       const summary = page.locator('summary').filter({hasText: '条状态更新'}).last()
       await summary.scrollIntoViewIfNeeded()
