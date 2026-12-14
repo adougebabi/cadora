@@ -9,8 +9,9 @@ import { cleanLabel, distinctLabels, labelKey, MAX_LABEL_LENGTH, MAX_TASK_LABELS
 import { actionLines, assignmentLine } from '@/store/action-echo'
 import { ApiError } from '@/lib/http'
 import { applyMoveToTasks, isOpenTask, normalizePriority, normalizeSize, sortByQueue } from '@/lib/queue'
-import { apiReady } from '@/lib/types'
-import type { Bot, ChatImage, Conversation, CustomEngine, DocsCheck, EngineApi, EngineApiInput, EngineChoice, InboxItem, Memory, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderInput, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TaskUsage, TextMessage } from '@/lib/types'
+import type { ApiInstance, ApiInstanceInput, ApiInstanceTest } from '@/lib/types'
+import { unavailable } from '@/lib/types'
+import type { Bot, ChatImage, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Memory, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderInput, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TaskUsage, TextMessage } from '@/lib/types'
 
 // Project memory in the demo (design §7.7).
 const mockMemories: Memory[] = [
@@ -88,20 +89,57 @@ async function respond<T>(value: T, _empty?: T): Promise<T> {
 }
 
 let customEngines: CustomEngine[] = []
-const labels: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', api: 'API 引擎' }
-const configKey = 'cadora.mock.apiEngine'
-let config: EngineApi = { protocol: 'anthropic', baseUrl: '', model: '', hasKey: false }
-try {
-  const saved = JSON.parse(localStorage.getItem(configKey) ?? 'null')
-  if (saved && typeof saved.model === 'string' && typeof saved.baseUrl === 'string' &&
-    (saved.protocol === 'anthropic' || saved.protocol === 'openai')) {
-    config = { protocol: saved.protocol, model: saved.model, baseUrl: saved.baseUrl, hasKey: saved.hasKey === true }
-  }
-} catch { /* Storage can be disabled. */ }
+const labels: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' }
+const instance = (id: number, v: Omit<ApiInstance, 'id' | 'key' | 'ready' | 'hasKey' | 'keyMasked'>): ApiInstance =>
+  ({ ...v, id, key: 'api:' + id, hasKey: true, keyMasked: '••••' + (4200 + id), ready: true, updated: Date.now() })
+const instances: ApiInstance[] = [
+  instance(1, { name: 'OpenAI 主力', baseUrl: 'https://api.openai.com/v1', model: 'gpt-5', protocol: 'openai', concurrency: 4, enabled: true }),
+  instance(2, { name: 'DeepSeek 编程', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat', protocol: 'openai', concurrency: 2, enabled: true }),
+  instance(3, { name: 'Claude 备用', baseUrl: 'https://api.anthropic.com', model: 'claude-sonnet-4-5', protocol: 'anthropic', concurrency: 1, enabled: false }),
+  instance(4, { name: '智谱开发', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4.6', protocol: 'openai', concurrency: 2, enabled: true }),
+]
+
+function choice(instance: ApiInstance): EngineChoice {
+  const spaces = db.spaces.flatMap(s => s.engines.filter(e => e.instanceId === instance.key).map(e => ({ id: s.id, name: s.name, state: e.state })))
+  return { key: instance.key, label: 'API 引擎 · ' + instance.name, builtin: true, instance, spaces }
+}
+
+// Try the list states by hand: append ?instances=empty, error or loading to the settings route.
+const instanceMode = typeof location === 'undefined' ? null : new URLSearchParams(location.hash.split('?')[1] ?? location.search).get('instances')
+if (instanceMode === 'empty') instances.length = 0
+let failList = instanceMode === 'error'
 
 function engineFields(key: string) {
-  if (key === 'api' && !apiReady(config)) throw new ApiError(409, 'NOT_READY', '请先在设置中配置 API 引擎')
-  return { engineKey: key, engine: labels[key] ?? key, model: key === 'api' ? config.model : undefined }
+  const instance = instances.find(i => i.key === key)
+  if (!instance && key.startsWith('api:')) throw new Error('实例已删除，请重新选择')
+  if (instance && unavailable(choice(instance))) throw new Error(instance.name + (instance.enabled ? '额度受限' : '已停用'))
+  return { engineKey: key, engine: instance?.name ?? labels[key] ?? key, model: instance?.model }
+}
+
+/** Validate and merge v into item, as the server does (store/api_instances.go). */
+function applyInstance(item: ApiInstance, v: Partial<ApiInstanceInput>) {
+  const name = (v.name ?? item.name).trim()
+  if (!name) throw new ApiError(400, 'INVALID', '请填写实例名称')
+  if ([...name].length > 40) throw new ApiError(400, 'INVALID', '实例名称最多 40 个字')
+  const baseUrl = (v.baseUrl ?? item.baseUrl).trim().replace(/\/+$/, '')
+  if (baseUrl && !/^https?:\/\//.test(baseUrl)) throw new ApiError(400, 'BAD_URL', 'Base URL 要以 http:// 或 https:// 开头')
+  const concurrency = v.concurrency ?? item.concurrency
+  if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 64) throw new ApiError(400, 'INVALID', '并发数要在 1 到 64 之间')
+  if (instances.some(i => i.id !== item.id && i.name.trim().toLowerCase() === name.toLowerCase())) throw new ApiError(409, 'NAME_TAKEN', `已有名为「${name}」的 API 引擎实例，请换一个名称`)
+  const key = v.key?.trim()
+  const hasKey = item.hasKey || !!key
+  const model = (v.model ?? item.model).trim()
+  Object.assign(item, { name, baseUrl, model, concurrency, protocol: v.protocol ?? item.protocol, enabled: v.enabled ?? item.enabled,
+    hasKey, keyMasked: key ? '••••' + key.slice(-4) : item.keyMasked, ready: hasKey && !!model && !!baseUrl, updated: Date.now() })
+  for (const t of db.tasks) if (t.instanceId === item.key) t.instanceName = name
+  for (const b of db.bots) if (b.engineKey === item.key) Object.assign(b, { engine: name, model })
+  return structuredClone(item)
+}
+
+function instanceById(id: number) {
+  const item = instances.find(i => i.id === id)
+  if (!item) throw new ApiError(404, 'NOT_FOUND', `找不到这个 API 引擎实例（${id}），可能已被删除`)
+  return item
 }
 
 function resumeTasks(id: string, engine: string) {
@@ -376,25 +414,26 @@ export const api = {
     ),
   artifactUrl: (id: string) => mockShotUrl(id),
   createInvite: async () => ({ code: 'inv_demo', command: 'curl -fsSL https://你的控制面地址/install.sh | sh -s -- space --invite inv_demo --name <这台机器的名字>', manual: 'cadora space join https://你的控制面地址 --invite inv_demo --name <这台机器的名字>' }),
-  async createTask(projectId: string, v: { title: string; brief: string; bot: string }) {
+  async createTask(projectId: string, v: { title: string; brief: string; bot: string; instanceId?: string }) {
     await wait(200)
     // No bot: the pool picks one; the first dev bot stands in until then.
     const pool = !v.bot
     if (pool) v = { ...v, bot: db.bots.find((b) => b.projectId === projectId && b.role === 'dev' && b.enabled)?.id ?? '' }
-    if (bot(v.bot)?.engineKey === 'api') engineFields('api')
+    const instanceId = v.instanceId || instances.find(i => i.key === bot(v.bot)?.engineKey)?.key
+    const instanceName = instanceId ? engineFields(instanceId).engine : undefined
     const id = nextId('T-')
     const nextPos = db.tasks.filter((x) => x.projectId === projectId && isOpenTask(x)).length + 1
-    const t: Task = { id, projectId, kind: 'dev', title: v.title, state: 'ready', priority: 'medium', size: 'medium', queuePos: nextPos, queueRank: db.tasks.filter(x => x.projectId === projectId && x.queueRank).length + 1, queueReason: '中优先级 · 按创建顺序', botId: v.bot, botPinned: !pool, criteria: [], deps: [], reworkCount: 0, updatedAt: Date.now(), flags: [] }
+    const t: Task = { id, projectId, instanceId, instanceName, engineKey: instanceId ? 'api' : undefined, kind: 'dev', title: v.title, state: 'ready', priority: 'medium', size: 'medium', queuePos: nextPos, queueRank: db.tasks.filter(x => x.projectId === projectId && x.queueRank).length + 1, queueReason: '中优先级 · 按创建顺序', botId: v.bot, botPinned: !pool, criteria: [], deps: [], reworkCount: 0, updatedAt: Date.now(), flags: [] }
     db.tasks.push(t)
-    db.runs.push({ id: nextId('R-'), taskId: id, kind: 'dev', botId: v.bot, spaceId: '', engine: bot(v.bot)?.engine ?? '', state: 'queued', startedAt: Date.now(), summary: '排队中', minutes: 0 })
-    push({ id: nextId('g'), conversationId: `group:${projectId}`, author: 'system', at: Date.now(), kind: 'event', text: `新任务 ${id}：${v.title}，排队等 ${bot(v.bot)?.name} 开工` })
+    db.runs.push({ id: nextId('R-'), taskId: id, kind: 'dev', botId: v.bot, spaceId: '', engine: instanceName ?? bot(v.bot)?.engine ?? '', state: 'queued', startedAt: Date.now(), summary: '排队中', minutes: 0 })
+    push({ id: nextId('g'), conversationId: `group:${projectId}`, author: 'user', at: Date.now(), kind: 'text', taskId: id, to: v.bot, text: `${id} ${v.title}，请${instanceName ? '用' + instanceName : ''}帮我处理一下。` })
     return t
   },
   runLog: async (id: string) => {
     const run = db.runs.find(r => r.id === id)
-    if (run?.engine === 'API 引擎') {
+    if (run && (seed.apiStops.some(item => item.id === run.taskId) || taskById(run.taskId)?.instanceId)) {
       const stop = seed.apiStops.find(item => 'R-' + item.id.slice(2) === id)
-      return { lines: ['API 引擎 · 直接调用模型接口', ...(stop ? [stop.raw] : []), run.summary] }
+      return { lines: [run.engine + ' · 直接调用模型接口', ...(stop ? [stop.raw] : []), ...(stop?.failure === 'rate' ? ['剩余 0/60 次，恢复时间 ' + new Date(seed.apiResetAt).toLocaleString('zh-CN')] : []), run.summary] }
     }
     if (id.startsWith('R-193-') || id === 'R-48-dev') return { lines: db.runs.filter(r => r.id === id).map(r => `${r.taskId} · ${r.engine}\n${r.summary}`) }
     return { lines: ['· 准备工作区', '克隆仓库 git@github.com:you/companion-chat.git', '工作区就绪：cadora/T-21 @ 3f2a9c1', '· 开工', '→ 读 Avatar.tsx', '→ 改 Avatar.tsx', '→ 运行 pnpm test avatar', '12 passed', '头像在窄屏下缩到 56px，按钮下移 8px。', '· 提交改动', '· 推送分支'] }
@@ -515,12 +554,12 @@ export const api = {
       setTask(t, 'ready')
     } else if (action === 'retry') {
       if ((t.engineKey ?? bot(t.botId ?? '')?.engineKey) === 'api') {
-        if (!apiReady(config)) throw new ApiError(409, 'NOT_READY', '请先在设置中补全 API Key 和模型，尚未发送请求')
+        if (t.instanceId) engineFields(t.instanceId)
         const target = t.quotaTarget
-        const limit = db.spaces.find(s => s.id === target?.spaceId)?.engines.find(e => e.name === target?.name)
+        const limit = db.spaces.find(s => s.id === target?.spaceId)?.engines.find(e => target?.instanceId ? e.instanceId === target.instanceId : e.name === target?.name)
         if (limit?.state === 'limited') throw new ApiError(409, 'LIMITED', limit.limitReason ?? '请先解除额度限制')
         db.runs.unshift({ id: nextId('R-'), taskId, kind: 'dev', botId: t.botId ?? '', spaceId: target?.spaceId ?? 'mac',
-          engine: 'API 引擎', state: 'queued', startedAt: Date.now(), minutes: 0, summary: '已手动重试，等待 API 引擎执行' })
+          engine: t.instanceName ?? '未知实例', state: 'queued', startedAt: Date.now(), minutes: 0, summary: '已手动重试，等待 API 引擎执行' })
         Object.assign(t, { engineFailure: undefined, queueWait: undefined, parkedReason: undefined, quotaTarget: undefined })
       }
       if (t.runLimit && t.state === 'parked') {
@@ -636,21 +675,11 @@ export const api = {
     respond<EngineChoice[]>([
       ...Object.entries(labels).map(([key, label]) => ({
         key, label, builtin: true,
-        ...(key === 'api' ? { api: config } : {}),
         spaces: db.spaces.flatMap(sp => sp.engines.filter(e => e.name === label).map(e => ({ id: sp.id, name: sp.name, state: e.state }))),
       })),
+      ...instances.map(choice),
       ...customEngines.map((c) => ({ key: c.key, label: c.key, builtin: false, custom: c, spaces: [] })),
     ]),
-  async saveEngineApi(key: string, v: EngineApiInput) {
-    await wait(200)
-    if (key !== 'api') throw new ApiError(410, 'GONE', '该操作已下线')
-    const next = { protocol: v.protocol, baseUrl: v.baseUrl, model: v.model, hasKey: config.hasKey || !!v.key?.trim() }
-    if (!apiReady(next)) throw new ApiError(400, 'INVALID', '请补全 API 引擎配置')
-    try { localStorage.setItem(configKey, JSON.stringify(next)) } catch { /* Keep session state. */ }
-    config = next
-    for (const b of db.bots) if (b.engineKey === 'api') b.model = config.model
-    return { ...config }
-  },
   async setTaskEngineMode() {
     throw new ApiError(410, 'GONE', '该操作已下线，请在 bot 详情里选择引擎')
   },
@@ -660,32 +689,79 @@ export const api = {
     customEngines = [...customEngines.filter((c) => c.key !== v.key), v]
     return v
   },
+  async apiEngines() {
+    await wait(instanceMode === 'loading' ? 4000 : 250)
+    if (failList) {
+      failList = false
+      throw new ApiError(503, 'UNAVAILABLE', '控制面暂时不可用（HTTP 503）')
+    }
+    return structuredClone(instances)
+  },
+  async createApiEngine(v: ApiInstanceInput) {
+    await wait(300)
+    const item: ApiInstance = { id: Math.max(0, ...instances.map(i => i.id)) + 1, key: '', name: '', protocol: 'anthropic', baseUrl: '', model: '',
+      hasKey: false, concurrency: 1, enabled: true, ready: false }
+    item.key = 'api:' + item.id
+    const saved = applyInstance(item, v)
+    instances.push(item)
+    return saved
+  },
+  async updateApiEngine(id: number, v: ApiInstanceInput) {
+    await wait(300)
+    const item = instanceById(id)
+    return applyInstance(item, v)
+  },
+  async setApiEngineEnabled(id: number, enabled: boolean) {
+    await wait(200)
+    return applyInstance(instanceById(id), { enabled })
+  },
+  async deleteApiEngine(id: number) {
+    await wait(300)
+    const item = instanceById(id)
+    const tasks = db.tasks.filter(t => t.instanceId === item.key && t.state !== 'done' && t.state !== 'canceled').map(t => t.id)
+    const bots = db.bots.filter(b => b.engineKey === item.key || b.fallbackEngine === item.key).map(b => b.engineKey === item.key ? b.name : b.name + '（备用引擎）')
+    if (tasks.length || bots.length) {
+      const who = [tasks.length && '任务 ' + tasks.slice(0, 5).join('、'), bots.length && 'bot ' + bots.slice(0, 5).join('、')].filter(Boolean)
+      const todo = [tasks.length && '等这些任务结束或取消', bots.length && '给这些 bot 换一个引擎'].filter(Boolean)
+      throw new ApiError(409, 'IN_USE', `「${item.name}」仍被引用，不能删除：${who.join('；')}。请先${todo.join('，并')}`)
+    }
+    instances.splice(instances.indexOf(item), 1)
+  },
+  async testApiEngine(id: number): Promise<ApiInstanceTest> {
+    await wait(950)
+    const item = instanceById(id)
+    if (!item.ready) return { ok: false, summary: 'API Key、Base URL 或模型未填写，尚未发送请求', latencyMs: 0 }
+    if (item.id === 3 || item.baseUrl.endsWith('.invalid')) return { ok: false, summary: '连接超时：30 秒内没有收到接口响应，请检查 Base URL 和网络', latencyMs: 30000 }
+    if (item.id === 4) return { ok: false, summary: 'HTTP 402：账户余额不足', latencyMs: 412 }
+    return { ok: true, summary: '连通正常，接口接受了 API Key 和模型', latencyMs: 320 + item.id * 37 }
+  },
   async deleteEngine(key: string) {
     await wait(150)
     customEngines = customEngines.filter((c) => c.key !== key)
   },
   async resetQuota(id: string, engine: string, cancelId?: number) {
     await wait(250)
-    const e = db.spaces.find(s => s.id === id)!.engines.find(e => e.name === engine)!
-    if (engine === 'API 引擎') {
+    const e = db.spaces.find(s => s.id === id)?.engines.find(e => e.instanceId === engine || e.name === engine)
+    if (!e) throw new Error('找不到对应的引擎')
+    if (e.instanceId) {
       const recent = e.resets?.[0]
       if (cancelId && recent?.id === cancelId) {
         Object.assign(recent, { canceledBy: 'demo', canceledAt: Date.now() })
         e.resetActive = false
         e.state = e.until && e.until <= Date.now() ? 'ok' : 'limited'
-        mockQuota.restoreLimit(id, engine)
+        mockQuota.restoreLimit(id, e.name)
       } else if (!cancelId && e.state === 'limited') {
         const at = Date.now()
         const expiresAt = Math.min(at + 15 * 60_000, e.until ?? Infinity)
         e.resets = [{ id: at, user: 'demo', at, expiresAt }, ...(e.resets ?? [])]
         e.resetActive = true
         e.state = 'ok'
-        mockQuota.markReset(id, engine)
+        mockQuota.markReset(id, e.name)
         setTimeout(() => {
           if (e.resets?.[0].id !== at || !e.resetActive) return
           e.resetActive = false
           e.state = e.until && e.until <= Date.now() ? 'ok' : 'limited'
-          mockQuota.restoreLimit(id, engine)
+          mockQuota.restoreLimit(id, e.name)
           notify()
         }, expiresAt - at)
       }
@@ -696,10 +772,10 @@ export const api = {
       return
     }
     if (e.state !== 'limited') return
-    mockQuota.markReset(id, engine)
+    mockQuota.markReset(id, e.name)
     const at = Date.now()
     Object.assign(e, { state: 'ok', resetActive: false, until: 0, limitReason: '', utilization: 0, localPause: false, resets: [{ id: at, user: 'demo', at, localPause: e.localPause }, ...(e.resets ?? [])] })
-    resumeTasks(id, engine)
+    resumeTasks(id, e.name)
   },
   async cleanupSpace(id: string) {
     await wait(500)
@@ -844,14 +920,20 @@ export const api = {
     return bot(id)
   },
 
-  async reassignTask(taskId: string, botId: string) {
+  async reassignTask(taskId: string, botId: string, instanceId?: string) {
     await wait(150)
     const t = taskById(taskId)
     if (!t) throw new ApiError(404, 'NOT_FOUND', `task ${taskId} not found`)
+    instanceId ||= instances.find(i => i.key === bot(botId)?.engineKey)?.key
+    if (instanceId || t.instanceId) {
+      const instanceName = instanceId ? engineFields(instanceId).engine : undefined
+      Object.assign(t, { instanceId, instanceName, engineKey: instanceId ? 'api' : undefined })
+      if (t.engineFailure) Object.assign(t, { engineFailure: undefined, parkedReason: undefined, quotaTarget: undefined, state: 'ready' })
+    }
     if (botId === 'auto') t.botPinned = false
     else Object.assign(t, { botId, botPinned: true })
-    const line = { id: nextId('g'), conversationId: 'group:' + t.projectId, author: 'user' as const, at: Date.now(), taskId, text: taskId + ' ' + assignmentLine(botId) }
-    push(botId === 'auto' ? { ...line, kind: 'event' } : { ...line, kind: 'text', to: botId })
+    const line = { id: nextId('g'), conversationId: 'group:' + t.projectId, author: 'user' as const, at: Date.now(), taskId, text: taskId + ' ' + assignmentLine(botId) + (instanceId ? '，请用' + t.instanceName + ' 执行。' : '') }
+    push(botId === 'auto' ? { ...line, kind: 'text' } : { ...line, kind: 'text', to: botId })
     return structuredClone(t)
   },
 

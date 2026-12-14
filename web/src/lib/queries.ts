@@ -16,7 +16,7 @@ import {
 } from './sidebar-cache'
 import { actionLines, assignmentLine, withActionEcho } from '@/store/action-echo'
 import { EMPTY_OUTBOX, mergeMessages, retryOptimistic, sendOptimistic, useOutbox } from '@/store/outbox'
-import type { Bot, ChatImage, Conversation, CustomEngine, EngineApiInput, EngineChoice, Me, Message, NewProject, Project, ProjectSettings, ProviderInput, QuotaWindowKey, Role, StepSkip, Task } from './types'
+import type { ApiInstance, ApiInstanceInput, Bot, ChatImage, Conversation, CustomEngine, Me, Message, NewProject, Project, ProjectSettings, ProviderInput, QuotaWindowKey, Role, StepSkip, Task } from './types'
 import { useLive } from './live'
 import { noteReason } from './request'
 
@@ -293,19 +293,43 @@ export function useDeleteEngine() {
   const done = useInvalidateAll()
   return useMutation({ mutationFn: (key: string) => api.deleteEngine(key), onSuccess: done })
 }
-export function useSaveEngineApi() {
-  const done = useInvalidateAll()
+// API engine instances (T-268): the list in Settings → engines and its add / edit / on-off / delete / test.
+export const useApiEngines = () => useQuery({ queryKey: ['api-engines'], queryFn: api.apiEngines, retry: false })
+function usePutApiEngine() {
   const qc = useQueryClient()
+  const done = useInvalidateAll()
+  return (saved: ApiInstance) => {
+    // Show the saved row at once, even if the background refresh fails.
+    qc.setQueryData<ApiInstance[]>(['api-engines'], list => list && (list.some(i => i.id === saved.id)
+      ? list.map(i => i.id === saved.id ? saved : i) : [...list, saved]))
+    void done()
+  }
+}
+export function useSaveApiEngine() {
+  const put = usePutApiEngine()
   return useMutation({
     gcTime: 0,
-    mutationFn: (input: EngineApiInput) => api.saveEngineApi('api', input),
-    onSuccess: ({ protocol, baseUrl, model, hasKey }) => {
-      // Apply the safe response immediately, even if the background refresh fails.
-      qc.setQueryData<EngineChoice[]>(['engines'], list => list?.map(engine =>
-        engine.key === 'api' ? { ...engine, api: { protocol, baseUrl, model, hasKey } } : engine))
+    mutationFn: ({ id, input }: { id?: number; input: ApiInstanceInput }) => id ? api.updateApiEngine(id, input) : api.createApiEngine(input),
+    onSuccess: put,
+  })
+}
+export function useSetApiEngineEnabled() {
+  const put = usePutApiEngine()
+  return useMutation({ mutationFn: ({ id, enabled }: { id: number; enabled: boolean }) => api.setApiEngineEnabled(id, enabled), onSuccess: put })
+}
+export function useDeleteApiEngine() {
+  const qc = useQueryClient()
+  const done = useInvalidateAll()
+  return useMutation({
+    mutationFn: (id: number) => api.deleteApiEngine(id),
+    onSuccess: (_, id) => {
+      qc.setQueryData<ApiInstance[]>(['api-engines'], list => list?.filter(i => i.id !== id))
       void done()
     },
   })
+}
+export function useTestApiEngine() {
+  return useMutation({ gcTime: 0, mutationFn: (id: number) => api.testApiEngine(id) })
 }
 export function useResetQuota() {
   const done = useInvalidateAll()
@@ -369,7 +393,7 @@ export function useCreateInvite() {
 
 export function useCreateTask(projectId: string) {
   const done = useInvalidateAll()
-  return useMutation({ mutationFn: (v: { title: string; brief: string; bot: string }) => api.createTask(projectId, v), onSuccess: done })
+  return useMutation({ mutationFn: (v: { title: string; brief: string; bot: string; instanceId?: string }) => api.createTask(projectId, v), onSuccess: done })
 }
 
 export function useCancelRun() {
@@ -614,10 +638,10 @@ export function useTaskAction(projectId?: string) {
 export function useReassignTask(projectId: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ taskId, botId }: { taskId: string; botId: string }) =>
+    mutationFn: ({ taskId, botId, instanceId }: { taskId: string; botId: string; instanceId?: string }) =>
       withActionEcho(qc, {
         projectId, taskId, line: assignmentLine(botId), to: botId === 'auto' ? undefined : botId,
-      }, () => api.reassignTask(taskId, botId)),
+      }, () => api.reassignTask(taskId, botId, instanceId)),
     onSuccess: useInvalidateAll(),
   })
 }

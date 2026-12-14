@@ -364,7 +364,7 @@ export function TaskRow({
         {summary && <ParentLevels summary={summary} />}
         {bot && (
           <span className="inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-            <CardBotChip bot={bot} /> {task.engineKey === 'api' ? 'API 引擎' : bot.engine}
+            <CardBotChip bot={bot} /> {task.engineKey === 'api' ? task.instanceName ?? '未知实例' : bot.engine}
           </span>
         )}
         {push.branch && <BranchLabel branch={push.branch} title={t('task.branch')} />}

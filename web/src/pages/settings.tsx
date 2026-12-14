@@ -1,19 +1,18 @@
 import { useIsDesktop } from '@/lib/use-desktop'
-import { Input } from '@/components/ui/input'
-import { apiReady } from '@/lib/types'
+import { ApiEngines } from '@/components/api-engines'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { Link, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { ChevronLeft, ChevronRight, Server, Cpu, CircleAlert, Cable, LockKeyhole, Info, KeyRound, Plus, Terminal } from 'lucide-react'
-import { PageHeader, QueryView, Pill, Section, Segmented } from '@/components/common'
+import { ChevronLeft, ChevronRight, Server, Cpu, Info, KeyRound, Plus, Terminal } from 'lucide-react'
+import { PageHeader, QueryView, Section, Segmented } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
-import { useDeleteEngine, useEngines, useProjects, useProvider, useSaveEngine, useSaveEngineApi, useSaveProvider, useTestProvider } from '@/lib/queries'
+import { useDeleteEngine, useEngines, useProjects, useProvider, useSaveEngine, useSaveProvider, useTestProvider } from '@/lib/queries'
 import { useUi, type Theme } from '@/store/ui'
-import type { AssistInput, CustomEngine, EngineApi, EngineChoice, ProviderInput, ProviderSettings, ProviderTest } from '@/lib/types'
+import type { AssistInput, CustomEngine, EngineChoice, ProviderInput, ProviderSettings, ProviderTest } from '@/lib/types'
 
 export default function SettingsPage() {
   const { t } = useTranslation()
@@ -34,6 +33,7 @@ export default function SettingsPage() {
         <h1 className="text-lg font-semibold">引擎</h1>
       </header>
       <BuiltinEnginesSection />
+      <ApiEngines />
       <EnginesSection />
     </div>
   )
@@ -433,7 +433,7 @@ function BuiltinEnginesSection() {
         {list => (
           <div className="space-y-3">
             <ul className="space-y-1 rounded-2xl border bg-card p-2">
-              {list.filter(e => e.builtin && e.key !== 'api' && !e.instance).map(e => (
+              {list.filter(e => e.builtin && !e.instance && e.key !== 'api').map(e => (
                 <li key={e.key} className="flex min-h-11 items-center gap-3 px-2">
                   <Terminal className="size-5 text-muted-foreground" aria-hidden />
                   <span className="flex-1 text-[15px] font-medium">{e.label}</span>
@@ -441,100 +441,9 @@ function BuiltinEnginesSection() {
                 </li>
               ))}
             </ul>
-            {list.map(e => e.key === 'api' && e.api && <ApiConfig key={e.key} config={e.api} />)}
           </div>
         )}
       </QueryView>
     </Section>
-  )
-}
-
-// The control plane measures these limits in UTF-8 bytes.
-function lengthError(value: string, limit: number) {
-  return new TextEncoder().encode(value).length > limit ? `不能超过 ${limit} 字节` : ''
-}
-
-function ApiConfig({ config }: { config: EngineApi }) {
-  const [protocol, setProtocol] = useState(config.protocol)
-  const [url, setUrl] = useState(config.baseUrl)
-  const [model, setModel] = useState(config.model)
-  const [key, setKey] = useState('')
-  const [replace, setReplace] = useState(false)
-  const [submitted, setSubmitted] = useState(false)
-  const save = useSaveEngineApi()
-  const baseUrl = url.trim().replace(/^(?![a-z]+:\/\/)(?=.)/i, 'https://')
-  const valid = URL.canParse(baseUrl) && /^https?:\/\//i.test(baseUrl) && !new URL(baseUrl).username && !new URL(baseUrl).password
-  const masked = config.hasKey && !replace
-  const anthropic = protocol === 'anthropic'
-  const fields = [
-    { id: 'base', label: 'Base URL', value: url, change: setUrl, hint: anthropic ? 'https://api.anthropic.com' : 'https://api.openai.com/v1',
-      error: !url.trim() ? '请输入 Base URL' : !valid ? '请填写有效的 HTTP 或 HTTPS 地址' : lengthError(baseUrl, 500) },
-    { id: 'key', label: 'API Key', value: key, change: setKey, hint: '输入 API Key',
-      error: masked ? '' : !key.trim() ? '请输入 API Key' : lengthError(key.trim(), 500) },
-    { id: 'model', label: '模型', value: model, change: setModel, hint: anthropic ? '例如 claude-sonnet-4-5' : '例如 gpt-5',
-      error: !model.trim() ? '请输入模型名称' : lengthError(model.trim(), 200) },
-  ]
-  return (
-    <form noValidate className="rounded-2xl border bg-card p-4 sm:p-5" onSubmit={event => {
-      event.preventDefault()
-      if (save.isPending) return
-      setSubmitted(true)
-      const first = fields.find(f => f.error)
-      if (first) return document.getElementById('api-' + first.id)?.focus()
-      save.mutate({ protocol, baseUrl, model: model.trim(), key: masked ? undefined : key.trim() }, {
-        onSuccess: saved => {
-          setProtocol(saved.protocol)
-          setUrl(saved.baseUrl)
-          setModel(saved.model)
-          setKey('')
-          setReplace(false)
-          setSubmitted(false)
-          toast.success('API 引擎配置已保存')
-          save.reset()
-        },
-      })
-    }}>
-      <div className="flex items-center gap-3">
-        <Cable className="size-5 text-primary" aria-hidden />
-        <h3 className="flex-1 text-[15px] font-semibold">API 引擎</h3>
-        <Pill tone={apiReady(config) ? 'info' : 'neutral'}>{apiReady(config) ? '已配置' : '未配置'}</Pill>
-      </div>
-      <p className="mt-2 text-[13px] text-muted-foreground">直接调用模型接口，用量和费用单独统计。</p>
-      <fieldset disabled={save.isPending} className="mt-5 grid min-w-0 gap-4">
-        <div className="grid gap-1.5 [&>div>button]:h-11 [&>div>button]:flex-1 [&_button[aria-checked=true]]:bg-primary [&_button[aria-checked=true]]:text-primary-foreground">
-          <span className="text-[13px] font-medium">接口格式</span>
-          <Segmented label="接口格式" value={protocol} onChange={setProtocol}
-            options={[{ value: 'anthropic', label: 'Anthropic' }, { value: 'openai', label: 'OpenAI 兼容' }]} />
-        </div>
-        {fields.map(f => {
-          const secret = f.id === 'key'
-          const id = 'api-' + f.id
-          const error = submitted && f.error
-          return (
-            <div key={id} className="grid min-w-0 gap-1.5">
-              <label htmlFor={id} className="text-[13px] font-medium">{f.label}</label>
-              <div className="relative">
-                <Input id={id} className={secret && config.hasKey ? 'h-11 pr-20' : 'h-11'}
-                  type={secret ? 'password' : f.id === 'base' ? 'url' : 'text'}
-                  autoComplete={secret ? 'new-password' : 'off'} autoCapitalize="off" spellCheck={false}
-                  readOnly={secret && masked} placeholder={f.hint}
-                  value={secret && masked ? '••••••••' : f.value} onChange={e => f.change(e.target.value)}
-                  aria-invalid={!!error} aria-describedby={error ? id + '-error' : undefined} />
-                {secret && config.hasKey && <Button type="button" variant="ghost" size="touch" className="absolute inset-y-0 right-0 text-primary"
-                  onClick={() => { setKey(''); setReplace(!replace); document.getElementById(id)?.focus() }}>
-                  {replace ? '取消' : '替换'}
-                </Button>}
-              </div>
-              {error && <p id={id + '-error'} role="alert" className="flex items-center gap-1 text-xs text-destructive"><CircleAlert className="size-4" />{error}</p>}
-              {secret && !error && <p className="flex items-center gap-1 text-xs text-muted-foreground"><LockKeyhole className="size-3.5" />保存后只显示掩码，可随时替换。</p>}
-            </div>
-          )
-        })}
-        {save.isError && <p role="alert" className="text-sm text-destructive">配置未保存，请重试。</p>}
-        <Button type="submit" size="touch" aria-busy={save.isPending} className="mt-1 sm:justify-self-end sm:px-6">
-          {save.isPending ? '保存中…' : save.isError ? '重试保存' : '保存配置'}
-        </Button>
-      </fieldset>
-    </form>
   )
 }

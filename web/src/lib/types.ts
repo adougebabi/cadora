@@ -94,6 +94,7 @@ export interface Criterion {
 }
 
 interface QuotaTarget {
+  instanceId?: string
   localPause?: boolean
   spaceId: string
   name: string
@@ -110,6 +111,8 @@ export interface StepSkip {
 export interface Task {
   /** Latest verification, item by item (T-328); only on single-task reads, absent for older tasks. */
   acceptanceResult?: AcceptanceResult
+  instanceId?: string
+  instanceName?: string
   engineKey?: string
   engineFailure?: 'auth' | 'network' | 'configuration' | 'rate' | 'balance'
   canSkip?: boolean
@@ -268,7 +271,7 @@ export interface Space {
   }
   workBytes: number // disk used by run worktrees
   repoBytes: number // disk used by repository caches
-  engines: { name: string; state: 'ok' | 'limited' | 'missing'; until?: number; limitReason?: string; limitSource?: string; localPause?: boolean; resetActive?: boolean; affectedCount?: number; resets?: { id: number; localPause?: boolean; user: string; at: number; expiresAt?: number; canceledBy?: string; canceledAt?: number }[]; limitReset?: boolean; utilization?: number; /** Bot the pause applies to; empty: the whole account. */ limitBot?: string; limitBotName?: string; /** Next automatic probe (ms) and what the last one found. */ probeAt?: number; probeNote?: string }[]
+  engines: { instanceId?: string; name: string; state: 'ok' | 'limited' | 'missing'; until?: number; limitReason?: string; limitSource?: string; localPause?: boolean; resetActive?: boolean; affectedCount?: number; resets?: { id: number; localPause?: boolean; user: string; at: number; expiresAt?: number; canceledBy?: string; canceledAt?: number }[]; limitReset?: boolean; utilization?: number; /** Bot the pause applies to; empty: the whole account. */ limitBot?: string; limitBotName?: string; /** Next automatic probe (ms) and what the last one found. */ probeAt?: number; probeNote?: string }[]
   projects: string[]
   /** One entry per occupied slot. */
   running?: SlotRun[]
@@ -372,8 +375,43 @@ export interface EngineChoice {
   spaces: { id: string; name: string; state: 'ok' | 'limited' | 'missing' }[]
   api?: EngineApi
   // An API engine instance offered as an engine of its own (key "api:<id>"); the key itself never comes back.
-  instance?: { id: number; key: string; name: string; enabled: boolean; ready: boolean; model: string }
+  instance?: ApiInstance
 }
+
+/** One API engine instance as GET /api-engines returns it (T-265). The secret key never comes back. */
+export interface ApiInstance extends EngineApi {
+  id: number
+  /** Engine key, "api:<id>". */
+  key: string
+  name: string
+  keyMasked?: string
+  concurrency: number
+  enabled: boolean
+  /** Every setting filled in. */
+  ready: boolean
+  updated?: number
+}
+
+/** Add or edit an instance; an empty key keeps the saved one. */
+export interface ApiInstanceInput {
+  name: string
+  protocol: EngineApi['protocol']
+  baseUrl: string
+  model: string
+  key?: string
+  concurrency: number
+  enabled?: boolean
+}
+
+export interface ApiInstanceTest {
+  ok: boolean
+  summary: string
+  latencyMs: number
+}
+
+/** The engine account of an instance on a space ("API 引擎#3"), stable across renames. */
+export const apiInstanceLabel = (id: number) => 'API 引擎#' + id
+export const isApiEngineName = (name: string) => name === 'API 引擎' || name.startsWith('API 引擎#')
 
 export interface EngineApi {
   protocol: 'anthropic' | 'openai'
@@ -384,7 +422,11 @@ export interface EngineApi {
 
 export type EngineApiInput = Omit<EngineApi, 'hasKey'> & { key?: string }
 
-export const unavailable = (e: EngineChoice) => e.key === 'api' && !apiReady(e.api)
+export const unavailable = (e: EngineChoice) => e.instance ? instanceStatus(e) !== '可用' : e.key === 'api' && !apiReady(e.api)
+
+export function instanceStatus(e: Pick<EngineChoice, 'instance' | 'spaces'>) {
+  return !e.instance?.enabled ? '已停用' : !e.instance.ready ? '未配置' : e.spaces.some(s => s.state === 'limited') ? '额度受限' : '可用'
+}
 
 export function apiReady(config?: EngineApi) {
   return !!(config?.hasKey && config.model.trim() && config.baseUrl.trim())
