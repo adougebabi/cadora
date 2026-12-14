@@ -53,22 +53,28 @@ export function AcceptanceProgress({ m, result, task, onTaskClick }: Props) {
   )
 }
 
-function descriptionFor(item: AcceptanceItem, criteria: Task['criteria']) {
-  const text = item.description.replace(/^C\d+\s*[:：]\s*/i, '').trim()
-  const generic = /^(?:检查\s*[:：]?\s*)?[\w./:-]+$/
-  if (!generic.test(text)) return text
+function businessText(value = '') {
+  const text = value.trim().replace(/^(?:验收 bot 判断\s*)?C\d+\s*[:：]\s*/i, '')
+  return /^(?:(?:检查\s*[:：]?\s*)?[\w./:-]+|运行\s+.+|请求\s+https?:\/\/.+|C\d+(?:；C\d+)*)$/i.test(text) ? '' : text
+}
 
-  const ids = item.criteria?.length ? item.criteria : [item.id || 'C' + item.no]
+function descriptionFor(item: AcceptanceItem, criteria: Task['criteria'], report?: ResultCardMessage['acceptance']) {
+  const text = businessText(item.description)
+  if (text) return text
+
+  // Older messages only recorded the mapping on the report's checks.
+  const linked = item.criteria?.length ? item.criteria : report?.checks.find(c => c.id === item.id)?.criteria
+  const ids = linked?.length ? linked : [item.id || 'C' + item.no]
   const descriptions = ids.map(id => criteria
-    .find(c => c.id === id && c.text?.trim() && !generic.test(c.text.trim()))?.text.trim())
+    .filter(c => c.id === id).map(c => businessText(c.text)).find(Boolean))
     .filter(Boolean)
   if (descriptions.length) return descriptions.join('；')
 
-  const name = text.replace(/^检查\s*[:：]?\s*/, '')
+  const name = item.description.match(/^(?:C\d+\s*[:：]\s*)?(?:检查\s*[:：]?\s*)?([\w-]+)$/i)?.[1] || item.id
   switch (name) {
     case 'go-test': return '后端各模块的行为符合测试预期'
     case 'web-lint': return '前端代码符合项目规范'
-    case 'go-vet': return 'Go 静态分析未发现潜在错误'
+    case 'go-vet': return 'Go 代码符合静态分析规则'
     case 'web-typecheck': return '前端代码的类型定义与调用方式一致'
     case 'ship-release': return '发布流程能够正常完成'
     case 'preview-loads': return '预览页面能够正常打开'
@@ -90,14 +96,23 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick 
   const bot = result.botId ? lookup?.(result.botId) : undefined
   const recipient = bot ? <MentionChip bot={bot} onOpenChange={fresh} /> : result.botName || result.botId
   const returned = !result.escalated && recipient
-  const needsMerge = passed && !!result.runId && !result.mergeSha
-  const detail = useTask(m.taskId, needsMerge && !task?.acceptanceResult).data
-  const latest = task?.acceptanceResult ?? detail?.acceptanceResult
-  const matching = result.runId && latest?.runId === result.runId ? latest : undefined
-  const sha = result.mergeSha || matching?.mergeSha
-  const automatic = result.autoMerge || matching?.autoMerge
-  const branch = result.targetBranch || matching?.targetBranch || task?.targetBranch || detail?.targetBranch || '目标分支'
-  const criteria = [...(m.acceptance?.criteria ?? []), ...(task?.criteria ?? detail?.criteria ?? [])]
+  const runId = result.runId || m.acceptance?.runId
+  const report = m.acceptance?.runId === runId ? m.acceptance : undefined
+  const snapshot = task?.acceptanceResult
+  const listed = runId && snapshot?.runId === runId ? snapshot : undefined
+  const needsMerge = passed && !!runId && (
+    !(result.mergeSha || listed?.mergeSha) ||
+    !(result.targetBranch || listed?.targetBranch || task?.targetBranch) ||
+    (m.acceptanceResult?.autoMerge == null && listed?.autoMerge == null)
+  )
+  const needsCriteria = !task?.criteria?.length && items.some(item => !businessText(item.description))
+  const detail = useTask(m.taskId, needsMerge || needsCriteria).data
+  const latest = detail?.acceptanceResult
+  const matching = runId && latest?.runId === runId ? latest : undefined
+  const sha = result.mergeSha || matching?.mergeSha || listed?.mergeSha
+  const automatic = m.acceptanceResult?.autoMerge ?? matching?.autoMerge ?? listed?.autoMerge ?? result.autoMerge
+  const branch = result.targetBranch || matching?.targetBranch || listed?.targetBranch || task?.targetBranch || detail?.targetBranch || '目标分支'
+  const criteria = [...(report?.criteria ?? []), ...(detail?.criteria ?? []), ...(task?.criteria ?? [])]
   const screenshots = m.evidence?.filter(e => e.kind === 'screenshot' && e.artifactId)
   const checks = (
     <ol aria-label="检查项" className="space-y-1 text-sm leading-5 [overflow-wrap:anywhere]">
@@ -108,7 +123,7 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick 
         const baseline = item.status === 'baseline_fail'
         return <li key={item.no} className="flex gap-1.5">
           <Icon aria-hidden className={cn('mt-0.5 size-4 shrink-0', baseline || skipped ? 'text-muted-foreground' : item.passed ? 'text-success' : unknown ? 'text-warning' : 'text-destructive')} />
-          <div>C{item.no}：{descriptionFor(item, criteria)}
+          <div>C{item.no}：{descriptionFor(item, criteria, report)}
             {skipped ? ' — 已跳过' : item.passed ? ' — 通过' : baseline ? ' — 基线未通过' : unknown ? <> — <span className="text-warning">未验证</span></> : <> — <span className="text-destructive">未通过</span></>}
             {!item.passed && item.reason && (item.reason.length > 60 ? <ChatCardBody detail={item.reason} /> : <span className="text-muted-foreground">（{item.reason}）</span>)}
           </div>
@@ -123,9 +138,9 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick 
         <div className={cn('text-sm leading-6 font-semibold [overflow-wrap:anywhere] [&_button[data-task-chip]]:mx-0 [&_button[data-task-chip]]:mr-1 [&_button[data-task-chip]]:h-5 [&_button[data-task-chip]]:rounded-full [&_button[data-task-chip]]:px-2 [&_button[data-task-chip]]:font-sans [&_button[data-task-chip]]:text-xs [&_button[data-task-chip]>span]:border-0 [&_button[data-task-chip]>span]:bg-current', unproved
           ? 'text-warning [&_button[data-task-chip]]:bg-warning/10 [&_button[data-task-chip]]:text-warning'
           : passed
-          ? 'text-success [&_button[data-task-chip]]:bg-(--pill-success-bg) [&_button[data-task-chip]]:text-success'
+          ? 'text-success [&_button[data-task-chip]]:bg-(--pill-success-bg) [&_button[data-task-chip]]:text-(--pill-success-fg)'
           : 'text-destructive [&_button[data-task-chip]]:bg-destructive/10 [&_button[data-task-chip]]:text-destructive')}>
-          <TaskChip id={m.taskId} task={task} onClick={onTaskClick} onOpenChange={fresh} />{' '}
+          <TaskChip id={m.taskId} task={detail ?? task} onClick={onTaskClick} onOpenChange={fresh} />{' '}
           {unproved ? <>验收没有发现问题 · {unverified} 条验收标准未验证，等你确认</> : passed ? <>自动验收通过{allPassed && <> · {items.length} 项检查全部通过</>}</> : <>验收未通过{failures > 0 && <> · {failures} 项未通过</>}{returned && <>，已退回至 {recipient}</>}</>}
         </div>
         {checks}
@@ -136,7 +151,7 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick 
           <CornerDownRight className="mt-0.5 size-4 shrink-0" />
           <span className="min-w-0 [overflow-wrap:anywhere]">
             {passed && sha ? <>{automatic ? '已按项目设置自动合并至' : '已合并至'}{' '}{branch}<span className="inline-block">（sha <span title={`已合并至 ${branch} · ${sha}`}><RepoLink href={commitHref(repo, sha)} label={sha}>{sha.slice(0, 7)}</RepoLink></span>）</span></>
-              : passed && automatic ? '我已按项目设置提交自动合并'
+              : passed && !unproved && automatic ? '我已按项目设置提交自动合并'
               : !passed && returned ? <>已自动退回至 {recipient} 重新修复{!!result.reworkCount && <>（第 {result.reworkCount} 次打回）</>}</>
               : result.escalated ? '已到打回上限，等你决定' : m.headline}
           </span>
