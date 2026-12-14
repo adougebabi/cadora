@@ -17,8 +17,8 @@ import {
   Search,
   type LucideIcon,
 } from 'lucide-react'
-import { isRunningTask } from './queue'
-import type { BotStatus, CheckStatus, Role, SpaceState, TaskState } from './types'
+import { isRunningTask, type DisplayState } from './queue'
+import type { BotStatus, CheckStatus, Role, SpaceState } from './types'
 
 export type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'destructive' | 'primary'
 
@@ -48,7 +48,8 @@ export const toneDot: Record<Tone, string> = {
   primary: 'bg-primary',
 }
 
-export const taskStateMeta: Record<TaskState, { tone: Tone; icon: LucideIcon }> = {
+export const taskStateMeta: Record<DisplayState, { tone: Tone; icon: LucideIcon }> = {
+  awaiting_design: { tone: 'info', icon: PenTool },
   triage: { tone: 'neutral', icon: CircleDashed },
   designing: { tone: 'info', icon: PenTool },
   awaiting_approval: { tone: 'warning', icon: Eye },
@@ -66,9 +67,9 @@ export const taskStateMeta: Record<TaskState, { tone: Tone; icon: LucideIcon }> 
 }
 
 /** Group filters and dispatches use the same short labels. */
-export function groupTaskLabel(state: TaskState, label: string) {
+export function groupTaskLabel(state: DisplayState, label: string) {
   if (state === 'parked' || state === 'paused') return '阻塞'
-  if (isRunningTask({ state })) return '运行中'
+  if (state !== 'awaiting_design' && isRunningTask({ state })) return '运行中'
   if (state === 'done') return '已合并'
   return label
 }

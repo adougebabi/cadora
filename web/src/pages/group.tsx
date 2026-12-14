@@ -21,6 +21,7 @@ import { useBots, useTeam, useKnowledge, useMarkRead, useMessages, useProject, u
 import { groupDispatches, messageTasks } from '@/components/chat/group-message'
 import KnowledgePanel from './knowledge'
 import { rememberGroupView, useUi, type GroupView } from '@/store/ui'
+import { displayState } from '@/lib/queue'
 
 export default function GroupPage() {
   const { pid } = useParams({ from: '/p/$pid/group' })
@@ -147,7 +148,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
                   const running = isRunningTask(task)
                   return <button key={task.id} className="filter-chip" aria-pressed={current === task} onClick={() => setThread(task.id)}>
                     <span className={cn('size-2 rounded-full', blocked ? 'bg-warning' : running ? 'bg-info' : task.state === 'done' ? 'bg-success' : 'bg-muted-foreground')} />
-                    {task.id} {groupTaskLabel(task.state, t(`taskState.${task.state}`))}
+                    {task.id} {groupTaskLabel(displayState(task), t(`taskState.${displayState(task)}`))}
                   </button>
                 })}
                 <Input type="search" aria-label="搜索消息" placeholder="搜索消息" value={query} onChange={e => setQuery(e.target.value)} className="w-full sm:w-48" />

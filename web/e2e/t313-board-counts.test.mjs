@@ -36,7 +36,7 @@ const sampleTasks = [
   // todo (2): 1 ready, 1 parked (needsIntervention)
   task('T-101', 'ready', { botId: 'dev-1', labels: ['优化'], queuePos: 1 }),
   task('T-102', 'parked', { botId: 'dev-2', labels: ['bug'], queuePos: 2 }),
-  // design (2): 1 awaiting_approval (needsIntervention), 1 designing (should NOT be counted in 运行中/进行中)
+  // design tasks (2) sit in 进行中: 1 awaiting_approval (needsIntervention), 1 designing
   task('T-103', 'awaiting_approval', { kind: 'design', botId: 'des-1', labels: ['体验'], queuePos: 3 }),
   task('T-104', 'designing', { kind: 'design', botId: 'des-1', labels: ['体验'], queuePos: 4 }),
   // doing (3): 1 developing, 1 integrating, 1 active parent with folded subtasks including T-306
@@ -88,8 +88,7 @@ test('C1/C2: unfiltered board counts match lane headers exactly and keep PC & mo
 
   assert.deepEqual(counts.lanes, {
     todo: 2,
-    design: 2,
-    doing: 3,
+    doing: 5,
     verify: 1,
     merge: 1,
     done: 2,
@@ -99,11 +98,11 @@ test('C1/C2: unfiltered board counts match lane headers exactly and keep PC & mo
   assert.equal(counts.all, 11)
   assert.equal(boardCardCount(sampleTasks), counts.all)
   assert.equal(counts.running, counts.lanes.doing)
-  assert.equal(counts.running, 3)
+  assert.equal(counts.running, 5)
   assert.equal(counts.intervention, 2)
   assert.equal(statusFilterCount(counts, 'all'), 11)
   assert.equal(statusFilterCount(counts, 'intervention'), 2)
-  assert.equal(statusFilterCount(counts, 'running'), 3)
+  assert.equal(statusFilterCount(counts, 'running'), 5)
 })
 
 test('C3: searching 306 or T-306 updates top counts and lane counts in lockstep', () => {
@@ -115,7 +114,6 @@ test('C3: searching 306 or T-306 updates top counts and lane counts in lockstep'
     assert.equal(counts.running, counts.lanes.doing)
     assert.equal(counts.lanes.doing, 1)
     assert.equal(counts.lanes.todo, 0)
-    assert.equal(counts.lanes.design, 0)
     assert.equal(counts.lanes.verify, 0)
     assert.equal(counts.lanes.merge, 0)
     assert.equal(counts.lanes.done, 0)
@@ -129,7 +127,6 @@ test('C3: searching 306 or T-306 updates top counts and lane counts in lockstep'
   assert.equal(empty.counts.running, 0)
   assert.deepEqual(empty.counts.lanes, {
     todo: 0,
-    design: 0,
     doing: 0,
     verify: 0,
     merge: 0,
@@ -139,12 +136,11 @@ test('C3: searching 306 or T-306 updates top counts and lane counts in lockstep'
 })
 
 test('C4: filtering by label or searching by assignee updates top counts and lane counts in lockstep', () => {
-  // Label filter: 体验 matches T-103 (design), T-104 (design), T-305 (via child T-306, doing), T-189 (via child T-193, done)
+  // Label filter: 体验 matches T-103 (design, doing), T-104 (design, doing), T-305 (via child T-306, doing), T-189 (via child T-193, done)
   const byLabel = evaluateBoard(sampleTasks, { label: '体验' })
   assert.deepEqual(byLabel.counts.lanes, {
     todo: 0,
-    design: 2,
-    doing: 1,
+    doing: 3,
     verify: 0,
     merge: 0,
     done: 1,
@@ -158,7 +154,6 @@ test('C4: filtering by label or searching by assignee updates top counts and lan
   const byAssignee = evaluateBoard(sampleTasks, { query: 'Claude Bot' })
   assert.deepEqual(byAssignee.counts.lanes, {
     todo: 1,
-    design: 0,
     doing: 2,
     verify: 0,
     merge: 1,
@@ -170,7 +165,7 @@ test('C4: filtering by label or searching by assignee updates top counts and lan
   assert.equal(byAssignee.counts.intervention, 1)
 })
 
-test('active design subtask promoted to design lane is included consistently in lane and total counts', () => {
+test('an active design subtask gets its own 进行中 card, counted consistently in lane and total counts', () => {
   const tasksWithDesignChild = [
     task('P-1', 'ready', { kind: 'parent' }),
     task('C-1', 'developing', { parentId: 'P-1' }),
@@ -179,15 +174,14 @@ test('active design subtask promoted to design lane is included consistently in 
   const { counts } = evaluateBoard(tasksWithDesignChild)
   assert.deepEqual(counts.lanes, {
     todo: 0,
-    design: 1,
-    doing: 1,
+    doing: 2,
     verify: 0,
     merge: 0,
     done: 0,
     canceled: 0,
   })
   assert.equal(counts.all, 2)
-  assert.equal(counts.running, 1)
+  assert.equal(counts.running, 2)
   assert.equal(counts.intervention, 1)
   assert.equal(boardCardCount(tasksWithDesignChild), 2)
 })
