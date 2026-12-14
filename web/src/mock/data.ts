@@ -107,6 +107,11 @@ const knowledgeTask: Task & { areas: string[]; brief: string } = {
 
 export const tasks: Task[] = [
   knowledgeTask,
+  ...['收藏夹批量导出', '收藏消息自动同步到相册', '收藏夹封面自定义'].map((title, index): Task => ({
+    id: 'T-' + (291 + index), projectId: 'cc', kind: 'dev', title, state: 'canceled',
+    parentId: index === 1 ? undefined : 'T-28', botId: 'cc-dev-1',
+    criteria: [], deps: [], reworkCount: 0, updatedAt: min(22 + index), flags: [],
+  })),
   { id: 'T-248', projectId: 'cadora', kind: 'design', title: '群聊消息收藏和收藏夹', state: 'awaiting_approval', botId: 'cad-design',
     prototypeId: 'P-cad-favorites', criteria: [{ id: 'C1', text: '长按消息时显示收藏入口' }, { id: 'C2', text: '取消收藏后可撤销' }],
     deps: [], reworkCount: 0, updatedAt: min(2), flags: [] },

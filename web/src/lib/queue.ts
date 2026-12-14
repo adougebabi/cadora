@@ -1,6 +1,6 @@
 import type { QueueEntry, Task, TaskPriority, TaskSize, TaskState } from './types'
 
-export type BoardLaneKey = 'todo' | 'design' | 'doing' | 'verify' | 'merge' | 'done'
+export type BoardLaneKey = 'todo' | 'design' | 'doing' | 'verify' | 'merge' | 'done' | 'canceled'
 
 export interface BoardLane {
   key: BoardLaneKey
@@ -17,6 +17,7 @@ export const BOARD_LANES: readonly BoardLane[] = [
   { key: 'verify', states: ['verifying'], sortable: false },
   { key: 'merge', states: ['awaiting_merge'], sortable: false },
   { key: 'done', states: ['done'], sortable: false },
+  { key: 'canceled', states: ['canceled'], sortable: false },
 ] as const
 
 export function queueLabel(task: Task) {
@@ -59,7 +60,7 @@ export function boardCards(tasks: readonly Task[], children = subtasksByParent(t
   // Keep active design work visible without removing it from the parent's progress or expansion.
   const isDesignCard = (task: Task) => task.kind === 'design' &&
     (task.state === 'ready' || task.state === 'designing' || task.state === 'awaiting_approval')
-  return tasks.filter(t => !isFoldedSubtask(t, ids) || isDesignCard(t)).map((task): BoardCard => {
+  return tasks.filter(t => t.state === 'canceled' || !isFoldedSubtask(t, ids) || isDesignCard(t)).map((task): BoardCard => {
     if (isDesignCard(task)) return { ...task, boardLane: 'design' }
     const group = children.get(task.id)
     if (task.kind !== 'parent' || task.state === 'canceled' || !group?.length) return task
@@ -74,7 +75,7 @@ export function laneTasks(tasks: readonly Task[], key: BoardLaneKey): Task[] {
 
 export function laneCards(topLevel: readonly BoardCard[], key: BoardLaneKey): BoardCard[] {
   const cards = topLevel.filter(t => laneOf(t) === key)
-  return cards.sort(key === 'done' ? (a, b) => b.updatedAt - a.updatedAt : sortByQueue)
+  return cards.sort(key === 'done' || key === 'canceled' ? (a, b) => b.updatedAt - a.updatedAt : sortByQueue)
 }
 
 const laneByState = new Map(BOARD_LANES.flatMap(lane => lane.states.map(state => [state, lane.key] as const)))

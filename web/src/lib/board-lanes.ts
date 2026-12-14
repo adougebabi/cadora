@@ -1,14 +1,15 @@
 import { BOARD_LANES, type BoardLane, type BoardLaneKey } from './queue.ts'
 
-export type ToggleableLaneKey = 'design' | 'merge' | 'done'
+export type ToggleableLaneKey = 'design' | 'merge' | 'done' | 'canceled'
 
-export const TOGGLEABLE_LANES: readonly ToggleableLaneKey[] = ['design', 'merge', 'done'] as const
+export const TOGGLEABLE_LANES: readonly ToggleableLaneKey[] = ['design', 'merge', 'done', 'canceled'] as const
 
 export type BoardLaneVisibility = Record<ToggleableLaneKey, boolean>
 
 export const DEFAULT_BOARD_LANE_VISIBILITY: BoardLaneVisibility = {
   design: false,
   merge: false,
+  canceled: false,
   done: false,
 }
 
@@ -33,6 +34,7 @@ function sanitizeVisibility(raw: unknown): BoardLaneVisibility {
   return {
     design: raw.design === true,
     merge: raw.merge === true,
+    canceled: raw.canceled === true,
     done: raw.done === true,
   }
 }
@@ -86,7 +88,7 @@ export function toggleBoardLane(
 }
 
 export function isToggleableLane(laneKey: BoardLaneKey): laneKey is ToggleableLaneKey {
-  return laneKey === 'design' || laneKey === 'merge' || laneKey === 'done'
+  return laneKey === 'design' || laneKey === 'merge' || laneKey === 'done' || laneKey === 'canceled'
 }
 
 export function visibleBoardLanes(visibility: BoardLaneVisibility): readonly BoardLane[] {

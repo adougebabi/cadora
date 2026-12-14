@@ -24,6 +24,7 @@ export const EMPTY_BOARD_COUNTS: BoardCounts = {
     doing: 0,
     verify: 0,
     merge: 0,
+    canceled: 0,
     done: 0,
   },
 }
@@ -50,7 +51,7 @@ export function computeBoardCounts(
     BOARD_LANES.map((lane) => [lane.key, lanes[lane.key].length]),
   ) as Record<BoardLaneKey, number>
 
-  const statusCards = BOARD_LANES.flatMap((lane) => statusLanes[lane.key])
+  const statusCards = BOARD_LANES.flatMap((lane) => lane.key === 'canceled' ? [] : statusLanes[lane.key])
   return {
     all: statusCards.length,
     intervention: statusCards.filter(needsIntervention).length,

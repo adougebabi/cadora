@@ -120,6 +120,7 @@ test('C1/C2: todo and design lanes are sortable and computeDropSlotIndex resolve
       ['verify', false],
       ['merge', false],
       ['done', false],
+      ['canceled', false],
     ],
   )
   // Four 100px cards with 8px gap -> centers at 50, 158, 266, 374. Midpoints: 104, 212, 320.
