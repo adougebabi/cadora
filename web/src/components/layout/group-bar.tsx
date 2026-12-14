@@ -5,6 +5,8 @@ import { BookOpen, ChevronDown, ChevronLeft, ClipboardList, MessageSquare } from
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
 import type { GroupView } from '@/store/ui'
+import type { Bot } from '@/lib/types'
+import { TeamAvatar } from '@/components/bot/avatar'
 
 const VIEWS: { value: GroupView; label: string; icon: typeof MessageSquare }[] = [
   { value: 'chat', label: '群聊', icon: MessageSquare },
@@ -49,8 +51,10 @@ function ViewSwitcher({ name, view, onChange, boardCount, title, online, menu }:
   )
 }
 
-export function GroupBar({ name, view, onChange, boardCount, online, knowledgeCount, actions, menu }: {
+export function GroupBar({ name, view, onChange, boardCount, online, knowledgeCount, actions, menu, team }: {
   name: string; view: GroupView; onChange: (view: GroupView) => void; boardCount?: number; online?: number; knowledgeCount?: number; actions?: ReactNode; menu?: ReactNode
+  /** Group members, shown as the group icon in the phone header. */
+  team?: Bot[]
 }) {
   const desktop = useIsDesktop('(min-width: 769px)')
   const navigate = useNavigate()
@@ -59,6 +63,7 @@ export function GroupBar({ name, view, onChange, boardCount, online, knowledgeCo
     <header data-testid="group-bar" className="flex h-16 shrink-0 items-center gap-1 border-b bg-background px-2 min-[769px]:hidden">
       <button aria-label="返回" onClick={() => view === 'chat' ? navigate({to:'/'}) : onChange('chat')}
         className="grid size-11 shrink-0 place-items-center rounded-full border bg-card/60 hover:bg-muted"><ChevronLeft className="size-5"/></button>
+      {!!team?.length && <span className="ms-1 flex shrink-0"><TeamAvatar team={team} size={36} /></span>}
       <div className="min-w-0 flex-1 ps-1">
         <ViewSwitcher name={name.split(' · ')[0]} view={view} onChange={onChange} boardCount={boardCount}
           menu={menu} title={mobileTitle} online={view === 'board' ? undefined : online} />
