@@ -633,3 +633,70 @@ func (s *Store) SkipDesign(id, by string) (*model.Task, error) {
 	}
 	return s.Task(id)
 }
+
+// designChatCards decorates only the group page. The stored start event stays
+// intact so a finished or retried run returns to its original chat sentence.
+func (s *Store) designChatCards(project string, msgs []model.Message) {
+	// announceStart writes the bot event with the run's start timestamp.
+	type startKey struct {
+		task, author string
+		at           int64
+	}
+	starts := make(map[startKey]*model.Message)
+	for i := range msgs {
+		m := &msgs[i]
+		task, _ := m.Body["taskId"].(string)
+		if task == "" {
+			continue
+		}
+		if m.Kind == "event" && strings.HasPrefix(m.Author, "bot:") {
+			starts[startKey{task, m.Author, m.At}] = m
+		}
+		if m.Kind != "prototype" || m.Body["state"] != "approved" {
+			continue
+		}
+		var bot, feedback string
+		err := s.db.QueryRow(`SELECT
+			COALESCE((SELECT bot_id FROM tasks WHERE project_id=? AND kind='dev'
+				AND prototype_id=p.id AND state!='canceled' AND bot_id!='' ORDER BY id LIMIT 1),''),
+			COALESCE((SELECT feedback FROM prototypes WHERE task_id=p.task_id AND version=p.version-1 AND state='rejected'),'')
+			FROM prototypes p WHERE p.id=? AND p.task_id=?`, project, m.Body["prototypeId"], task).Scan(&bot, &feedback)
+		if err != nil {
+			continue
+		}
+		if bot != "" {
+			m.Body["handoffBotId"] = bot
+		}
+		m.Body["review"] = "已通过"
+		if feedback != "" {
+			m.Body["review"] = "已通过。上一版修改意见：" + feedback
+		}
+	}
+	if len(starts) == 0 {
+		return
+	}
+	rows, err := s.db.Query(`SELECT r.task_id,r.bot_id,r.started,r.engine,COALESCE(sp.name,r.space_id), COALESCE(b.activity,''),
+		(SELECT COUNT(*)+1 FROM prototypes p WHERE p.task_id=t.id)
+		FROM tasks t JOIN runs r ON r.task_id=t.id LEFT JOIN spaces sp ON sp.id=r.space_id
+		LEFT JOIN bots b ON b.id=r.bot_id AND b.current_task_id=r.task_id
+		WHERE t.project_id=? AND t.state='designing' AND r.kind='design' AND r.state='running'`, project)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var task, bot, engine, space, activity string
+		var at int64
+		var version int
+		if rows.Scan(&task, &bot, &at, &engine, &space, &activity, &version) != nil {
+			continue
+		}
+		if m := starts[startKey{task, botAuthor(bot), at}]; m != nil {
+			m.Kind = "result"
+			m.Body["phase"] = "progress"
+			m.Body["designVersion"] = version
+			m.Body["designRuntime"] = engine + " @ " + space
+			m.Body["headline"] = activity
+		}
+	}
+}
