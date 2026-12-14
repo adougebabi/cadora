@@ -4,7 +4,7 @@
 
 ## Docker（推荐）
 
-镜像：`<docker-hub-username>/cadora`，linux/amd64 和 linux/arm64。
+镜像：`adoumibaba/cadora`，linux/amd64 和 linux/arm64。
 
 | 标签 | 含义 |
 |---|---|

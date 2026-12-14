@@ -4,7 +4,7 @@
 
 ## Docker (recommended)
 
-Image: `<docker-hub-username>/cadora`, linux/amd64 and linux/arm64.
+Image: `adoumibaba/cadora`, linux/amd64 and linux/arm64.
 
 | Tag | Channel |
 |---|---|
