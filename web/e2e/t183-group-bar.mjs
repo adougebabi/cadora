@@ -43,16 +43,18 @@ try {
     await expect(page.getByText(/智能体在线|多 Agent 协同群/)).toHaveCount(0)
     await expect(page.locator('main h1')).toHaveCount(0)
 
-    // C4 filter bar folded by default, opened by the filter icon.
+    // C4 dispatch filters stay visible while the search field toggles.
     const filterBar = page.getByRole('group', { name: '筛选群聊' })
-    await expect(filterBar).toHaveCount(0)
+    await expect(filterBar).toBeVisible()
+    await expect(page.getByLabel('搜索消息')).toHaveCount(0)
     if (out) await page.screenshot({ path: `${out}/group-chat-${width}.png` })
     await bar.getByRole('button', { name: '筛选' }).click()
     await expect(filterBar).toBeVisible()
     await expect(filterBar.getByRole('button', { name: '全部消息' })).toHaveAttribute('aria-pressed', 'true')
     if (out) await page.screenshot({ path: `${out}/group-filter-${width}.png` })
     await bar.getByRole('button', { name: '筛选' }).click()
-    await expect(filterBar).toHaveCount(0)
+    await expect(filterBar).toBeVisible()
+    await expect(page.getByLabel('搜索消息')).toHaveCount(0)
 
     // C5 user scrolling down the long chat folds the bar into a top-left capsule; scrolling back restores it.
     const scroller = page.locator('#group-chat-scroll')

@@ -32,6 +32,7 @@ func insertMessage(tx *sql.Tx, now int64, conv, author, kind string, body map[st
 	}
 	if kind == "dispatch" {
 		body["live"] = true
+		dispatchBatch{body}.estimate(tx, strings.TrimPrefix(conv, "group:"))
 	}
 	if author == "system" && strings.HasPrefix(conv, "group:") {
 		author = "pm" // nothing speaks in a group without a speaker: the project's PM says it
@@ -686,9 +687,23 @@ func (s *Store) DecideWithReplyAs(id, optionID, user string) (*model.Decision, *
 				return err
 			}
 		}
+		var isDraft bool
 		if d.Kind == "pm" {
+			var draftCount int
+			if err := tx.QueryRow(`SELECT COUNT(1) FROM messages
+				WHERE conversation_id IN (?,?) AND author='pm'
+				AND json_extract(body,'$.decisionId')=?
+				AND (json_extract(body,'$.draftState') IS NOT NULL OR json_extract(body,'$.draftId') IS NOT NULL)`,
+				"pm:"+d.ProjectID, "group:"+d.ProjectID, d.ID).Scan(&draftCount); err != nil {
+				return err
+			}
+			isDraft = draftCount > 0
+			pmText := "我选「" + chosen.Label + "」"
+			if isDraft {
+				pmText = d.ID + " 选了「" + chosen.Label + "」"
+			}
 			m, err := insertMessage(tx, s.now(), "pm:"+d.ProjectID, "user", "text", map[string]any{
-				"text": "我选「" + chosen.Label + "」", "decisionId": d.ID, "optionId": optionID,
+				"text": pmText, "decisionId": d.ID, "optionId": optionID,
 			})
 			if err != nil {
 				return err
@@ -728,7 +743,9 @@ func (s *Store) DecideWithReplyAs(id, optionID, user string) (*model.Decision, *
 		}
 		// The person's own answer, in their words; the question is folded under it.
 		text := "就「" + chosen.Label + "」吧"
-		if d.TaskID != "" {
+		if isDraft {
+			text = d.ID + " 选了「" + chosen.Label + "」"
+		} else if d.TaskID != "" {
 			text = d.TaskID + " " + text
 		}
 		return say(tx, s.now(), d.ProjectID, "user", chatLine{Text: text, Detail: d.Question, TaskID: d.TaskID})

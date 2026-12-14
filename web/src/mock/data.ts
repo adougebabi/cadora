@@ -497,6 +497,8 @@ const knowledgeChecks = [
   '顶部标题保持单行，没有重复副标题',
 ].map((description, i) => ({ no: i + 1, id: 'C' + (i + 1), description, passed: true, status: 'pass', reason: '' }))
 
+const dispatchMinutes: Record<string, number> = { 'T-92': 12, 'T-108': 8, 'T-119': 6 }
+
 const quotaReminder = inbox.find(item => item.kind === 'quota')!
 const pausedRun = runs.find(run => run.state === 'suspended' && run.taskId === quotaReminder.affectedTasks?.[0]?.id)!
 
@@ -523,7 +525,7 @@ export const messages: Message[] = [
   { id: 'cad-g4', conversationId: 'group:cadora', author: 'bot:cad-dev', at: min(6), kind: 'event', taskId: 'T-49', text: '我在准备 T-49 的开发环境。' },
   { id: 'cad-g5', conversationId: 'group:cadora', author: 'bot:cad-dev', at: min(5), kind: 'text', taskId: 'T-49', retry: { attempt: 2, total: 3, failure: '单元测试失败 (Exit status 1)', output: retryOutput }, text: 'internal/api/queue_test.go 与 dev 分支的最新代码冲突。正在更新跳过设计的断言，准备第 3 次修复。' },
   { id: 'cad-g-refs', conversationId: 'group:cadora', author: 'bot:cad-dev', at: min(3), kind: 'text', taskId: 'T-48', text: '@QA Bot T-48 我改完了，提交在 3f9c2ab，PR #212 已开好；T-49 的断言修复等 @DevOps Bot 加完运行次数再接着跑。' },
-  { id: 'cad-assign', conversationId: 'group:cadora', author: 'pm', at: min(1.7), kind: 'dispatch', to: 'cad-dev', taskId: 'T-119', title: '调整知识页的标签顺序', note: '两端的标签顺序要一致。', criteria: 3 },
+  { id: 'cad-assign', estimatedMinutes: 7, conversationId: 'group:cadora', author: 'pm', at: min(1.7), kind: 'dispatch', to: 'cad-dev', taskId: 'T-119', title: '调整知识页的标签顺序', note: '两端的标签顺序要一致。', criteria: 3 },
   ...reviewMessages('group:cadora'),
   { id: 'cad-clean', conversationId: 'group:cadora', author: 'bot:cad-dev', at: min(1.6), kind: 'text', text: '我清理了 1 个工作目录、1 个临时分支，释放了 1148680054 字节空间。' },
   { id: 'cad-kp', conversationId: 'group:cadora', author: 'pm', at: min(1.55), kind: 'text', text: '我把空间清理规则整理成了 KP-12，请你审阅。', detail: '- **清理范围**：只处理已合并任务的工作目录。\n- **日志记录**：我会保留任务号、路径和 `git worktree` 的清理结果。' },
@@ -548,6 +550,11 @@ export const messages: Message[] = [
     headline: '正在验收 T-247。', acceptanceResult: { state: 'running', runId: 'R-247', current: 2, total: 4, spaceName: 'oracle-vps', summary: '运行 C1–C4 自动化测试及截图比对' } },
   { id: 'cad-p-clean', conversationId: 'pm:cadora', author: 'pm', system: true, at: min(6.5), kind: 'text', text: '我清理了 T-50 的构建缓存，释放了 75497472 字节空间。' },
   { id: 'cad-team', conversationId: 'group:cadora', author: 'bot:cad-design', at: min(0.2), kind: 'text', text: '我更新了大家的头像，请一起看看。\n\n@PM Bot@Codex Bot@QA Bot@设计@DevOps Bot' },
+  { id: 'cad-queue', conversationId: 'group:cadora', author: 'pm', at: min(0.1), kind: 'dispatch_batch',
+    items: tasks.filter(task => task.projectId === 'cadora' && task.state === 'ready').map(task => ({
+      taskId: task.id, title: task.title, to: task.botId ?? '', note: '', criteria: task.criteria.length,
+      estimatedMinutes: dispatchMinutes[task.id],
+    })) },
   { id: 'cad-handoff', conversationId: 'group:cadora', author: 'bot:cad-dev', at: min(0.16), kind: 'text', text: 'T-48 我改好了，@QA Bot 帮我验收一下。' },
   { id: 'cad-merged', conversationId: 'group:cadora', author: 'pm', at: min(0.12), kind: 'text', text: `我把 ${knowledgeTask.id} 合并到 ${knowledgeTask.targetBranch} 了（${knowledgeTask.commitSha?.slice(0, 7)}）。` },
   { id: 'cad-summary', conversationId: 'group:cadora', author: 'pm', at: min(0.08), kind: 'text',
