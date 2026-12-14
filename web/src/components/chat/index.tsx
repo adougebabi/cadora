@@ -524,9 +524,10 @@ function MessageRow({
         {m.kind === 'text' && <TextBubble compact={compact} m={m} task={task} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />}
         {m.kind === 'dispatch_batch' && <DispatchBatch items={m.items} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />}
         {m.kind === 'dispatch' && <DispatchCard m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />}
-        {m.kind === 'result' && (group && m.phase === 'progress' && task?.state === 'designing' && bot?.role === 'design' ? (
+        {m.kind === 'result' && (group && m.phase === 'progress' && task?.state === 'designing' && (m.designVersion != null || bot?.role === 'design') ? (
           <DesignProgress at={m.at}>
-            <TaskRef id={task.id} title={task.title} onClick={onTaskClick} /> {task.title}（{bot.engine || '未知'} @ {bot.spaceId || '未知'} · {m.designVersion == null ? '版本未知' : `第 ${m.designVersion} 版`}）· {m.headline}
+            <TaskRef id={task.id} title={task.title} onClick={onTaskClick} /> {task.title}
+            （{m.designRuntime || `${bot?.engine || '未知'} @ ${bot?.spaceId || '未知'}`} · {m.designVersion == null ? '版本未知' : `第 ${m.designVersion} 版`}）{m.headline && ` · ${m.headline}`}
           </DesignProgress>
         ) : <ResultCard detailed={group || (compact && direct)} m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />)}
         {m.kind === 'decision' && <DecisionCard m={m} onTaskClick={onTaskClick} />}
