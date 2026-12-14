@@ -70,7 +70,7 @@ try {
     await shots.first().click()
     await expect(page.getByRole('dialog')).toBeVisible()
     await page.keyboard.press('Escape')
-    await page.getByText(/展开文件列表/).click()
+    await page.getByText(/展开全部/).click()
     await expect(cards.nth(1)).toContainText('e2e/t69-inbox.mjs')
     await page.getByText(/收起文件列表/).click()
     await expect(page.getByText('查看 Diff 差异')).toHaveAttribute('href',messages[2].commit.url)
