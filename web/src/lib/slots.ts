@@ -22,7 +22,7 @@ export function projectSlots(spaces: Space[] | undefined, bots: Bot[] | undefine
   const team = bots?.filter(b => b.projectId === pid && !b.deleted && b.role !== 'pm' && (b.enabled || runs?.some(r => r.botId === b.id)))
   const rows = team?.map(bot => {
     const space = spaces?.find(s => s.id === bot.spaceId)
-    const engine = space?.engines.find(e => e.name === bot.engine)
+    const engine = space?.engines.find(e => e.name === bot.engine && (!e.limitBot || e.limitBot === bot.id))
     const used = runs?.every(r => r.botId) ? runs.filter(r => r.botId === bot.id).length : undefined
     return { bot, used, space, engine, queued: space?.queuedByBot?.[bot.id] }
   })

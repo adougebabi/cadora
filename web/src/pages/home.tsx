@@ -6,8 +6,9 @@ import { ListSkeleton, EmptyState, ErrorState } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { BotAvatar, MemberAvatar, PmUnreadDot } from '@/components/bot/avatar'
-import { useAllBots, useConversations, useProjectActivity, useProjects } from '@/lib/queries'
-import { formatActivityCount } from '@/lib/queue'
+import { useAllBots, useConversations, useProjects } from '@/lib/queries'
+import { MobileBotSlots } from '@/components/space/bot-slots'
+import { useSlotSnapshot } from '@/lib/slots'
 import { useIsDesktop } from '@/lib/use-desktop'
 import type { Conversation } from '@/lib/types'
 
@@ -48,7 +49,7 @@ function formatUpdated(at: number, now = new Date()) {
 
 function Workbench() {
   const conversations = useConversations()
-  const bots = useAllBots().data?.filter(b => !b.deleted) ?? []
+  const bots = useAllBots().data?.filter(b => !b.deleted)
   const [searching, setSearching] = useState(false)
   const [query, setQuery] = useState('')
   const [collapsed, setCollapsed] = useState(readCollapsed)
@@ -65,7 +66,7 @@ function Workbench() {
 
   const list = conversations.data ?? []
   const groups = list.filter(c => c.kind === 'group' && c.projectId)
-  const activity = useProjectActivity(groups.map(c => c.projectId!))
+  const slots = useSlotSnapshot()
   const term = query.trim().toLowerCase()
   const projects = groups.map(group => {
     const pid = group.projectId!
@@ -114,17 +115,18 @@ function Workbench() {
         {projects.map(({ pid, name, group, pm }) => {
           const open = !!term || !collapsed.includes(pid)
           const Chevron = open ? ChevronDown : ChevronRight
-          const team = bots.filter(b => b.projectId === pid)
-          const pmBot = team.find(b => b.role === 'pm')
-          const count = formatActivityCount(activity.get(pid))
+          const team = bots?.filter(b => b.projectId === pid)
+          const pmBot = team?.find(b => b.role === 'pm')
           return (
             <section key={pid} aria-label={name}>
-              <button type="button" aria-expanded={open} onClick={() => toggle(pid)}
-                className="-ms-1 flex min-h-11 w-full items-center gap-1.5 rounded-lg px-1 text-start text-base font-semibold">
-                <Chevron aria-hidden className="size-3.5 shrink-0" />
-                <span className="truncate">{name}</span>
-                {count && <span className="rail-count tabular-nums">{count}</span>}
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button type="button" aria-expanded={open} onClick={() => toggle(pid)}
+                  className="-ms-1 flex min-h-11 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1 text-start text-base font-semibold">
+                  <Chevron aria-hidden className="size-3.5 shrink-0" />
+                  <span className="truncate">{name}</span>
+                </button>
+                <MobileBotSlots pid={pid} title={name} spaces={slots.data} bots={team} />
+              </div>
               {open && (
                 <ul className="space-y-1">
                   <Row kind="pm" pid={pid} title="PM" conversation={pm}
