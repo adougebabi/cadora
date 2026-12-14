@@ -149,6 +149,21 @@ export function TaskRef({ id, title, own, onClick }: { id: string; title?: strin
 }
 
 /**
+ * Card head "T-xxx + title" (T-399). The chip sits in a box exactly one title line tall (`h-lh` in the title's own font),
+ * so it stays centred on the first line however the title wraps, and the title wraps beside it at its normal line height
+ * instead of dropping under it. The pair never grows past its content, so a wrapping parent row keeps the one-line layout
+ * whenever it fits. `text-pretty` keeps a lone character off the last line.
+ */
+export function TaskCardHead({ chip, children, className }: { chip: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <div data-slot="task-card-head" className={cn('flex min-w-0 items-start gap-2', className)}>
+      <span className="flex h-lh flex-none items-center text-[15px] leading-snug">{chip}</span>
+      <ChatCardTitle className="min-w-0 text-pretty font-semibold text-foreground">{children}</ChatCardTitle>
+    </div>
+  )
+}
+
+/**
  * Boxed task id chip at the start of a card header (T-xxx with a status dot). Sized by its content only:
  * `h-fit w-fit flex-none` keeps it a one-line chip whatever the parent's align-items / direction.
  */

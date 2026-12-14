@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/
 import { useUi } from '@/store/ui'
 import { useTaskAction, useRunLog } from '@/lib/queries'
 import type { Bot, CommitSummary, ResultCardMessage } from '@/lib/types'
-import { ChatCard, ChatCardBody, ChatCardMeta, ChatCardText, ChatCardTitle, TaskRef } from './card'
+import { ChatCard, ChatCardBody, ChatCardMeta, ChatCardText, TaskCardHead, TaskRef } from './card'
 
 type ReplyProps = { m: ResultCardMessage; onTaskClick?: (id: string) => void }
 const action = 'gap-1 px-1 text-[13px] lg:h-9'
@@ -16,10 +16,11 @@ function ReplyHeader({ m, onTaskClick, title, children }: ReplyProps & { title: 
   const stopped = m.development?.state === 'stopped'
   return (
     <ChatCardMeta>
-      <Pill tone={stopped ? 'destructive' : 'success'} dot className="rounded-full [&_button]:text-inherit">
-        <TaskRef id={m.taskId} title={title} onClick={onTaskClick} />
-      </Pill>
-      <ChatCardTitle className="font-semibold text-foreground">{title}</ChatCardTitle>
+      <TaskCardHead chip={
+        <Pill tone={stopped ? 'destructive' : 'success'} dot className="rounded-full [&_button]:text-inherit">
+          <TaskRef id={m.taskId} title={title} onClick={onTaskClick} />
+        </Pill>
+      }>{title}</TaskCardHead>
       <Pill tone={stopped ? 'destructive' : 'success'} icon={stopped ? TriangleAlert : CircleCheck} className="rounded-full">
         {stopped ? '需处理' : '成功提交'}
       </Pill>
