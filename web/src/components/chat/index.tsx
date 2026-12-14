@@ -30,7 +30,7 @@ import { MarkdownReferences } from './markdown-references'
 import { StreamCaret, TaskChip, ThinkingSteps } from './thinking'
 import { MentionChip, mentionCapsule, messageReferences, useFreshReferences, type ReferenceContext } from './references'
 import { InvestigationCard } from './investigation'
-import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskRef, TaskRefChip, cardRowClass } from './card'
+import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskCardHead, TaskRef, TaskRefChip, cardRowClass } from './card'
 import { AttachNoticeBar, AttachTray, BubbleImages } from './images'
 import { addImageFiles, restoredImageCount, restoreImages } from '@/lib/attach'
 import { IMAGE_ACCEPT, MAX_IMAGES } from '@/lib/images'
@@ -912,10 +912,10 @@ function DispatchCard({ items, taskById, lookup, onTaskClick }: MessageLinks & {
               return (
                 <li key={item.taskId} className="relative flex items-center gap-1 bg-card px-1.5 border-b last:border-b-0 @md:gap-2 @md:px-2.5">
                   <button type="button" onClick={() => onTaskClick?.(item.taskId)} title={label}
-                    className="flex min-h-11 min-w-0 flex-1 items-center gap-1.5 py-2 text-start text-[13px] after:absolute after:inset-0 @md:gap-2 @md:text-sm">
-                    {dot}<span className="shrink-0 tabular-nums text-muted-foreground">{item.taskId}</span>
+                    className="flex min-h-11 min-w-0 flex-1 items-center gap-1.5 py-2 text-start text-[13px] after:absolute after:inset-0 max-lg:leading-snug @md:gap-2 @md:text-sm">
+                    <TaskCardHead row={{ gap: 'gap-1.5 @md:gap-2', title: 'font-normal @md:ms-2' }}
+                      chip={<>{dot}<span className="shrink-0 tabular-nums text-muted-foreground">{item.taskId}</span></>}>{item.title}</TaskCardHead>
                     <span className="sr-only">{label}</span>
-                    <span className="min-w-0 flex-1 truncate font-normal @md:ms-2">{item.title}</span>
                   </button>
                   <div className="relative flex max-w-[40%] shrink-0 items-center @md:max-w-[35%]">
                     <DispatchAssignee bot={lookup(to)} fallback={to} />
