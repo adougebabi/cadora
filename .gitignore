@@ -6,3 +6,5 @@
 !/examples/plugins/*/*.go
 !/examples/plugins/*/go.mod
 /.pnpm-store/
+docs/screenshots/
+docs/prototypes/

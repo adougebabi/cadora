@@ -1,6 +1,8 @@
 name: CI
 
-# Pull requests (to dev or main) run it here; pushes to dev and release tags run it through docker.yml before publishing.
+# The gate is the pull request: dev and main require these checks, admins included, so nothing merges
+# before they pass. Pushes to dev then publish :dev without running this again; release tags run it once
+# more through docker.yml before publishing the stable image.
 on:
   pull_request:
   workflow_call:
@@ -73,6 +75,10 @@ jobs:
         env:
           VITE_DATA: mock
 
+  # The Go and Web jobs already compile and test everything the image contains, so the full image build
+  # only runs when the PR touches how the image is put together. Otherwise this job cross-compiles the
+  # binaries the image ships to spaces (it runs beside the Go job, so the gate is not longer for it). It
+  # always reports, because branch protection requires it by name.
   image:
     name: Docker image builds
     if: github.event_name == 'pull_request'
@@ -80,8 +86,32 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
+        with:
+          fetch-depth: 0
+      - name: Does this PR change the image build?
+        id: changed
+        run: |
+          files=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
+          if printf '%s\n' "$files" | grep -Eq '^(Dockerfile|\.dockerignore|go\.mod|go\.sum|web/package\.json|web/pnpm-lock\.yaml|\.github/workflows/(ci|docker)\.yml)$'; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No image build inputs changed; cross-compiling instead of building the image."
+          fi
+      - if: steps.changed.outputs.build != 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Cross-compile (what the image ships to spaces)
+        if: steps.changed.outputs.build != 'true'
+        run: |
+          mkdir -p internal/webui/dist
+          for t in linux/arm64 darwin/amd64 darwin/arm64; do
+            echo "== $t"; GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 go build -o /dev/null ./cmd/cadora
+          done
+      - if: steps.changed.outputs.build == 'true'
+        uses: docker/setup-buildx-action@v3
+      - if: steps.changed.outputs.build == 'true'
+        uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/amd64

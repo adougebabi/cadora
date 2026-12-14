@@ -206,7 +206,7 @@
   input, textarea, select { font-size: 16px; }
   @media (prefers-reduced-motion: reduce) {
     /* Remove movement, keep feedback: spinners, progress and status pulses still run (ui-spec M-06). */
-    [data-slot='sheet-content'], [data-slot='dropdown-menu-content'] { translate: none !important; scale: none !important; }
+    [data-slot='sheet-content'], [data-slot='dropdown-menu-content'], [data-slot='popover-content'] { translate: none !important; scale: none !important; }
     /* Dialogs are centred with translate, so only drop the zoom here. */
     [data-slot='dialog-content'] { scale: none !important; --tw-enter-scale: 1; --tw-exit-scale: 1; }
   }
@@ -542,7 +542,7 @@
     :is(h4, p, dd, span, li) > a[href]:not([data-inline-ref]) { display: inline-flex; align-items: center; max-width: 100%; }
   }
   /* Inline task chips (C-22) and message references (T-105) sit in running text and get their 44px hit area from a transparent ::after. */
-  :is(button, a[href], summary, [role=button], [role=menuitem], [role=option]):not([role=switch], [data-slot=radio-group-item], [data-remove], [data-task-chip], [data-inline-ref], .min-h-12, .min-h-14, .min-h-16) {
+  :is(button, a[href], summary, [role=button], [role=menuitem], [role=option]):not([role=switch], [data-slot=radio-group-item], [data-remove], [data-task-chip], [data-inline-ref], [data-board-limit-trigger], .min-h-12, .min-h-14, .min-h-16) {
     min-height: 44px;
   }
   :is([data-icon-only], button:not([data-remove]):has(> svg:only-child)) { min-width: 44px; }

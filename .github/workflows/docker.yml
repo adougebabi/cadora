@@ -1,9 +1,15 @@
 name: Docker image
 
-# Publishes the control plane image to Docker Hub after the full CI passes on the same commit.
-#   push to dev       → :dev, :dev-<short sha>   development image (the newest merged work; not for production)
-#   tag v1.2.3 on main → :1.2.3, :1.2, :latest    release image
-# Work goes feature branch → PR to dev; a release is a PR from dev to main, then a vX.Y.Z tag on main.
+# Publishes the control plane image to Docker Hub. Two channels:
+#   push to dev        → :dev, :dev-<short sha>   development channel (the newest merged work; not for production)
+#   tag v1.2.3 on main → :1.2.3, :1.2, :latest    stable channel
+# Work goes feature branch → PR to dev; a release is a PR from dev to main, then a vX.Y.Z tag on main
+# (scripts/ship.sh does both). See CONTRIBUTING.md.
+#
+# A push to dev is a pull request that already passed ci.yml: branch protection requires it, admins included,
+# and requires the branch to be up to date, so the squashed commit has exactly the tree that was tested. It
+# publishes straight away, and a newer push to dev cancels a build still running. Release tags run the full
+# CI once more before publishing.
 on:
   push:
     branches: [dev]
@@ -15,7 +21,8 @@ permissions:
 
 concurrency:
   group: docker-${{ github.ref }}
-  cancel-in-progress: false
+  # Only the newest :dev matters; a release build is never cancelled.
+  cancel-in-progress: ${{ github.ref == 'refs/heads/dev' }}
 
 jobs:
   guard:
@@ -40,10 +47,15 @@ jobs:
 
   ci:
     needs: guard
+    if: github.ref_type == 'tag'
     uses: ./.github/workflows/ci.yml
 
   publish:
-    needs: ci
+    needs: [guard, ci]
+    # dev: CI was the pull request's gate, so ci is skipped here. Tags: ci must pass.
+    if: >-
+      !cancelled() && needs.guard.result == 'success' &&
+      (needs.ci.result == 'success' || (needs.ci.result == 'skipped' && github.ref == 'refs/heads/dev'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -81,7 +93,8 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: VERSION=${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.sha) }}
-          provenance: mode=max
-          sbom: true
+          # Attestations for the stable channel; :dev builds skip them to publish sooner.
+          provenance: ${{ github.ref_type == 'tag' && 'mode=max' || 'false' }}
+          sbom: ${{ github.ref_type == 'tag' }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

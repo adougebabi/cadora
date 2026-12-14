@@ -1,46 +1,73 @@
-# 部署
+# Deploy
 
-## Docker（推荐）
+[中文](README.zh-CN.md)
 
-镜像：`<docker-hub-username>/cadora`，linux/amd64 和 linux/arm64。
+## Docker (recommended)
 
-| 标签 | 含义 |
+Image: `adoumibaba/cadora`, linux/amd64 and linux/arm64.
+
+| Tag | Channel |
 |---|---|
-| `0.1.0`、`0.1` | 正式版本，生产用这个 |
-| `latest` | 最新的正式版本 |
-| `dev`、`dev-<提交>` | 开发镜像：dev 分支上最新合并的代码，试用，不保证稳定 |
+| `0.1.0`, `0.1` | Stable release. Use a pinned version in production. |
+| `latest` | The newest stable release |
+| `dev`, `dev-<commit>` | Development: the newest work merged into the `dev` branch. For trying things; not guaranteed stable. |
 
 ```sh
 mkdir cadora && cd cadora
 curl -fsSLO https://raw.githubusercontent.com/adougebabi/cadora/main/deploy/compose.yaml
 curl -fsSL https://raw.githubusercontent.com/adougebabi/cadora/main/deploy/.env.example -o .env
-vi .env                                   # CADORA_IMAGE、CADORA_PUBLIC_URL
+vi .env                                   # CADORA_IMAGE, CADORA_PUBLIC_URL
 docker compose up -d
-printf '%s\n' '一个够长的密码' | docker compose exec -T cadora cadora user set-password me
+printf '%s\n' 'a long password' | docker compose exec -T cadora cadora user set-password me
 ```
 
-- 默认发布在宿主机所有网卡的 8740 端口，反向代理不管在宿主机、另一个容器还是另一台机器上都能连到；在反向代理里加一个站点指过去（要支持长连接），HTTPS 由反向代理负责。
-  - 反向代理也在 Docker 里时，最好让两个容器进同一个网络，代理直接指 `cadora:8740`，这时可以把 `CADORA_BIND` 改成 `127.0.0.1`，不对外暴露明文端口。
-  - 注意：Docker 发布的端口会绕过 ufw。不想让 8740 被公网直接访问，就用上面的 `CADORA_BIND=127.0.0.1` 或者云厂商的安全组挡住。
-- 模型（PM 用的 OpenAI 兼容接口）在应用里配置：设置 → 模型来源，填地址、Key、模型，先「测试连接」再保存，立即生效，不用重启。以前写在 `.env` 里的 `CADORA_PROVIDER_*` 会在第一次启动时自动导入，之后可以删掉。
-- 数据在 `cadora-data` 卷里（一个 SQLite 文件和原型文件）。备份：`docker compose exec cadora cadora backup /data/backup.db`，再从卷里拷出来。升级数据库结构前，启动时会先在同目录写一份 `control.db.v<旧版本>-<时间>.bak` 并校验（完整性和版本号），校验不通过就不升级；确认升级正常后可以手动删掉。
-- 升级：改 `.env` 里的版本号，`docker compose pull && docker compose up -d`。
-- 镜像里带着 Linux 和 macOS 的 cadora，空间页的「接入」命令（`curl …/install.sh | sh -s -- space …`）直接能用，Mac 不用另外下载。
-- 第一次用：先在「空间」页接入一台机器，再在消息页右上角「新建项目」，跟着「接入检查」把仓库权限和 gh 配好；bot 在项目设置里加。空间可以在空间页删除。
-- 空间（干活的机器）不放进容器：它要用机器上的 git、Claude Code 和浏览器，按接入命令装在机器上。
-- 空间会跟着服务端自动更新：服务端里空间相关的代码有变化（`store.SpaceRevision` 加了 1）时，空间等手头任务跑完，从服务端下载同版本的程序、校验后替换自己并原地重启。只改服务端的发布不会让空间重启。不想自动更新：服务端设 `CADORA_SPACE_AUTO_UPDATE=off`，或者在单台空间上用 `cadora space run --no-auto-update`（或在空间的 `config.json` 里写 `"noAutoUpdate": true`）。这个功能之前装的空间要手动更新一次，空间页会给出命令。
-- 慢请求排查：超过 3 秒的接口请求会在服务端日志里记一行 `slow request:`（路径、状态码、耗时、是否命中缓存、当时并发数、排队等数据库的时间，看板首屏还带各部分耗时）；超过 15 秒还没返回的，在跑着的时候就记一行 `request stalled:`。`docker compose logs cadora | grep -E "slow request|request stalled"` 能查到。登录后打开 `/api/v1/debug/requests` 能看到各接口的次数、平均和最长耗时、缓存命中数和最近 100 条慢请求。阈值用 `CADORA_SLOW_REQUEST`、`CADORA_STALL_REQUEST` 改（如 `2s`）。
-- 看板首屏（overview）、bot 列表和会话列表有读缓存：有任何写入就失效，否则最多复用 `CADORA_READ_CACHE_TTL`（默认 `10s`，设 `0` 关闭）。
+- **Port and HTTPS.** The container publishes port 8740 on every host interface, so a reverse proxy can reach it
+  whether it runs on the host, in another container or on another machine. Add a site in your proxy that points
+  there (it must allow long-lived connections); the proxy does HTTPS.
+  - If the proxy also runs in Docker, put both containers on one network, point the proxy at `cadora:8740`, and set
+    `CADORA_BIND=127.0.0.1` so the plain-HTTP port is not exposed.
+  - Ports published by Docker bypass ufw. To keep 8740 off the internet, use `CADORA_BIND=127.0.0.1` as above or
+    your cloud provider's security group.
+- **Model.** PM's model (any OpenAI-compatible API) is set in the app: Settings → 模型来源. Enter the URL, key and
+  model, test the connection, save; it applies at once without a restart. `CADORA_PROVIDER_*` variables from an
+  older `.env` are imported on first start and can be removed afterwards.
+- **Data** lives in the `cadora-data` volume (one SQLite file and prototype files). Backup:
+  `docker compose exec cadora cadora backup /data/backup.db`, then copy it out of the volume. Before a schema upgrade,
+  startup writes and checks `control.db.v<old version>-<time>.bak` next to the database and does not upgrade if the
+  check fails; delete it by hand once the upgrade looks good.
+- **Upgrade:** change the version in `.env`, then `docker compose pull && docker compose up -d`.
+- **Spaces.** The image carries the Linux and macOS binaries, so the join command on the Spaces page
+  (`curl …/install.sh | sh -s -- space …`) works as is, including on a Mac. Spaces themselves do not run in a
+  container: they use the machine's git, coding CLIs and browser, so install them with the join command.
+- **First run:** join a machine on the Spaces page, then create a project (消息 → 新建项目) and follow the access
+  checks to set up repository access and `gh`. Bots are added in the project's settings. Spaces can be removed on the
+  Spaces page.
+- **Space auto-update.** Spaces follow the server: when the space-facing code changes (`store.SpaceRevision` goes up),
+  a space finishes its current work, downloads the matching binary from the server, verifies it, replaces itself and
+  restarts. Server-only releases do not restart spaces. To opt out: `CADORA_SPACE_AUTO_UPDATE=off` on the server, or
+  `cadora space run --no-auto-update` (or `"noAutoUpdate": true` in the space's `config.json`) on one space. Spaces
+  installed before this feature need one manual update; the Spaces page shows the command.
+- **Slow requests.** API requests slower than 3 s log a `slow request:` line, and requests still running after 15 s
+  log `request stalled:`. `docker compose logs cadora | grep -E "slow request|request stalled"` finds them;
+  `/api/v1/debug/requests` (signed in) shows per-endpoint stats. Thresholds: `CADORA_SLOW_REQUEST`,
+  `CADORA_STALL_REQUEST`. More in [docs/operations.md](../docs/operations.md).
+- **Read cache.** The board's first screen, the bot list and the conversation list are cached until any write, at
+  most `CADORA_READ_CACHE_TTL` (default `10s`, `0` turns it off).
 
-## 不用 Docker
+## Without Docker
 
-见仓库根目录 README 的 Install：`scripts/release.sh` 构建二进制，`cadora service install server` 注册为系统服务。
+```sh
+sh scripts/release.sh                                   # dist/release/cadora-{linux,darwin}-{amd64,arm64}
+# on the server (VPS):
+printf 'a long password\n' | cadora user set-password me
+cadora service install server --public-url https://cadora.example.com   # systemd (Linux) or launchd (macOS), starts at boot
+mkdir -p ~/.cadora/releases && cp dist/release/cadora-darwin-arm64 ~/.cadora/releases/   # binaries other machines download
+```
 
-## 发布流程（维护者）
+The server listens on port 8740 on every interface (`--addr` or `CADORA_ADDR` changes it, e.g. `127.0.0.1:8740` to
+keep it to the machine); put HTTPS in front with your reverse proxy. Data lives in `~/.cadora` (or `--data DIR`, or
+`CADORA_DATA`).
 
-分支：`dev` 是开发分支，`main` 是发布分支，两个都只接受 PR（在 GitHub 上开分支保护，要求 CI 通过）。
+## Releasing (maintainers)
 
-1. 日常改动：从 `dev` 拉功能分支，PR 合回 `dev`。CI（格式、vet、全部测试、前端构建、镜像构建）通过才能合并；合并后自动发布开发镜像 `dev`、`dev-<提交>`。
-2. 发正式版本：从 `dev` 向 `main` 提 PR，合并后在 main 上打 `vX.Y.Z` 标签并推送。工作流会先在这个提交上再跑一遍 CI，确认标签在 main 上，然后构建多架构镜像推到 Docker Hub（`X.Y.Z`、`X.Y`、`latest`），附带 SBOM 和构建来源证明。
-3. 需要的仓库 Secrets：`DOCKER_HUB_USERNAME`、`DOCKER_HUB_ACCESS_TOKEN`（Docker Hub 的 Access Token，权限 Read & Write）。
-4. 改了空间端的行为（`internal/space`、`internal/engine`，或空间必须理解的新 `RunSpec` 字段）时，把 `internal/store/runs.go` 里的 `SpaceRevision` 加 1，空间才会自动更新到这个版本。
+Branches, channels, the release script and hotfixes: [CONTRIBUTING.md](../CONTRIBUTING.md#releasing-maintainers).
