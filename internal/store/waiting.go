@@ -409,7 +409,7 @@ func (s *Store) requeueOrphans(tx *sql.Tx, now int64) error {
 
 // slotRuns lists what is running on a space: one entry per occupied slot.
 func (s *Store) slotRuns(spaceID string) ([]model.SlotRun, error) {
-	rows, err := s.db.Query(`SELECT r.id, r.task_id, t.project_id, t.title, r.kind, r.started, r.heartbeat, COALESCE(b.name,'') FROM runs r
+	rows, err := s.db.Query(`SELECT r.id, r.task_id, t.project_id, t.title, r.kind, r.started, r.heartbeat, COALESCE(b.name,''), COALESCE(NULLIF(r.bot_id,''),t.bot_id,'') FROM runs r
 		JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id AND b.enabled AND NOT b.deleted WHERE r.space_id=? AND r.state='running' ORDER BY r.started`, spaceID)
 	if err != nil {
 		return nil, err
@@ -420,7 +420,7 @@ func (s *Store) slotRuns(spaceID string) ([]model.SlotRun, error) {
 	for rows.Next() {
 		var r model.SlotRun
 		var heartbeat int64
-		if err := rows.Scan(&r.RunID, &r.TaskID, &r.ProjectID, &r.Title, &r.Kind, &r.StartedAt, &heartbeat, &r.Bot); err != nil {
+		if err := rows.Scan(&r.RunID, &r.TaskID, &r.ProjectID, &r.Title, &r.Kind, &r.StartedAt, &heartbeat, &r.Bot, &r.BotID); err != nil {
 			return nil, err
 		}
 		// Last activity: the last log line (the log file's time), else the start.
