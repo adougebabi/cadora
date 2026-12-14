@@ -139,6 +139,7 @@ const zh = {
     baseline_fail: '基线失败',
     skip: '跳过',
     suggested: '建议通过',
+    unverified: '未验证',
   },
   home: {
     title: '消息',
@@ -333,6 +334,7 @@ const zh = {
     handled: '已处理',
     outcomePass: '通过',
     outcomeFail: '未通过',
+    outcomeUnverified: '{{count}} 条未验证',
     chosen: '已选择',
     resolved: '已解决',
     viewPrototype: '查看原型',

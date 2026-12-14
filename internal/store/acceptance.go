@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"cadora/internal/flow"
@@ -33,9 +34,35 @@ func buildAcceptance(t *model.Task, runID string, started, now int64, checks []f
 		}
 		a.Items = append(a.Items, item)
 	}
+	// Criteria nothing proved (no check, and the AI verify bot could not say): listed after the checks so the
+	// person sees exactly what was not looked at.
+	for _, id := range v.Unverified {
+		desc := id
+		for _, cr := range t.Criteria {
+			if cr.ID == id && strings.TrimSpace(cr.Text) != "" {
+				desc = id + "：" + strings.TrimSpace(cr.Text)
+				break
+			}
+		}
+		if covered(checks, id) {
+			continue // the AI verify bot's own row already says why
+		}
+		a.Items = append(a.Items, model.AcceptanceItem{No: len(a.Items) + 1, ID: id, Description: desc, Status: "unverified", Criteria: []string{id},
+			Reason: "没有对应的检查，验收 bot 也没有确认"})
+	}
+	a.Unverified = len(v.Unverified)
 	a.Total = len(a.Items)
 	a.Current = a.Total
 	return a
+}
+
+func covered(checks []flow.CheckResult, criterion string) bool {
+	for _, c := range checks {
+		if slices.Contains(c.Criteria, criterion) {
+			return true
+		}
+	}
+	return false
 }
 
 // describeCheck says what a check verifies: the acceptance criteria it covers, else what it runs.
@@ -52,6 +79,9 @@ func describeCheck(t *model.Task, c flow.CheckResult) string {
 		parts = append(parts, text)
 	}
 	if len(parts) > 0 {
+		if c.AI {
+			return "验收 bot 判断 " + strings.Join(parts, "；")
+		}
 		return strings.Join(parts, "；")
 	}
 	for _, ck := range t.Checks {
@@ -113,7 +143,7 @@ func tallyOf(a *model.AcceptanceResult) acceptanceTally {
 	}
 	for _, it := range a.Items {
 		t.total++
-		if !it.Passed && it.Status != "baseline_fail" {
+		if !it.Passed && it.Status != "baseline_fail" && it.Status != "unverified" {
 			t.failed++
 		}
 	}

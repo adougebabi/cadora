@@ -96,7 +96,7 @@ func TestVerifyPassWithoutRecipeLeavesDebts(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := s.Task(task.ID)
-	if got.State != "awaiting_merge" || got.Criteria[0].Status != "suggested" {
+	if got.State != "awaiting_merge" || got.Criteria[0].Status != "unverified" {
 		t.Fatalf("task = %+v", got)
 	}
 	debts, _ := s.Debts("open")
@@ -105,7 +105,7 @@ func TestVerifyPassWithoutRecipeLeavesDebts(t *testing.T) {
 	}
 	msgs, _ := s.Messages("pm:demo")
 	last := msgs[len(msgs)-1]
-	if last.Kind != "result" || !strings.Contains(last.Body["headline"].(string), "等你合并") {
+	if last.Kind != "result" || !strings.Contains(last.Body["headline"].(string), "没有被验证，请你确认后再合并") {
 		t.Fatalf("PM should report to the person: %+v", last)
 	}
 	// Merge goes through an integrate run; a conflict goes back to the task's bot (see mergequeue_test.go).
