@@ -33,7 +33,6 @@ import {
   ListOrdered,
   ListTree,
   Lock,
-  PenTool,
   Pin,
   PlayCircle,
   Repeat,
@@ -106,7 +105,6 @@ import type { Bot, Criterion, Task } from '@/lib/types'
 
 const LANE_META: Record<BoardLaneKey, { icon: LucideIcon; iconClass: string; skeletonCount: number }> = {
   todo: { icon: ListOrdered, iconClass: 'text-warning', skeletonCount: 3 },
-  design: { icon: PenTool, iconClass: 'text-info', skeletonCount: 1 },
   doing: { icon: PlayCircle, iconClass: 'text-info', skeletonCount: 2 },
   verify: { icon: ClipboardCheck, iconClass: 'text-info', skeletonCount: 1 },
   merge: { icon: GitMerge, iconClass: 'text-muted-foreground', skeletonCount: 2 },
@@ -584,7 +582,7 @@ const filters: readonly {
 ]
 
 /** Toggle text per I-23: 「+ 设计中 (N)」 while folded, 「✓ 已完成 (N)」 for the done lane. */
-const LANE_TOGGLE_MARK: Record<ToggleableLaneKey, LucideIcon> = { design: Plus, merge: Plus, done: Check, canceled: Plus }
+const LANE_TOGGLE_MARK: Record<ToggleableLaneKey, LucideIcon> = { merge: Plus, done: Check, canceled: Plus }
 
 /**
  * The label filter folded behind one button next to the search box (T-191 C2): 「全部标签 / bug / 优化 / …」
@@ -730,11 +728,11 @@ function BoardHeader({
 const mainTabs = ['todo', 'doing', 'verify'] as const
 type MobileTab = BoardLaneKey
 const tabTitles = {
-  todo: '待办', doing: '进行中', verify: '验收中', design: '设计中', merge: '合并中', done: '已完成', canceled: '已取消',
+  todo: '待办', doing: '进行中', verify: '验收中', merge: '合并中', done: '已完成', canceled: '已取消',
 }
 const emptyHints = {
   todo: '新建的待办任务会显示在这里。', doing: '开发或调查开始后，任务会显示在这里。',
-  verify: '任务进入验收阶段后会显示在这里。', design: '设计中和等待批准的任务会显示在这里。',
+  verify: '任务进入验收阶段后会显示在这里。',
   merge: '等待合并和正在合并的任务会显示在这里。', done: '任务完成后会显示在这里。', canceled: '任务取消后会显示在这里。',
 }
 
@@ -1010,13 +1008,12 @@ export function TaskBoard({
     return cards.filter(task => matches(task) || subtasks.get(task.id)?.some(matches))
   }, [label, tasks, subtasks, allChildren])
   const topLevel = useMemo(() => BOARD_LANES.flatMap(l => laneCards(labeled, l.key)), [labeled])
-  const designAll = useMemo(() => laneCards(labeled, 'design'), [labeled])
   const mergeAll = useMemo(() => laneCards(labeled, 'merge'), [labeled])
   // Failed or blocked cards per folded lane, counted before search and status filters so a fold never hides them.
   const laneProblems = useMemo<Record<ToggleableLaneKey, number>>(() => {
     const problems = (list: Task[]) => list.filter(task => hasLaneProblem(task) || (subtasks.get(task.id) ?? []).some(isBlockedSubtask)).length
-    return { design: problems(designAll), merge: problems(mergeAll), done: 0, canceled: 0 }
-  }, [designAll, mergeAll, subtasks])
+    return { merge: problems(mergeAll), done: 0, canceled: 0 }
+  }, [mergeAll, subtasks])
   const trimmedQuery = query.trim()
   const searchState = useMemo(
     () =>
@@ -1063,11 +1060,10 @@ export function TaskBoard({
     if (!searchState.active) return laneVisibility
     return {
       canceled: laneVisibility.canceled,
-      design: laneVisibility.design || lanesMap.design.length > 0,
       merge: laneVisibility.merge || lanesMap.merge.length > 0,
       done: laneVisibility.done || lanesMap.done.length > 0,
     }
-  }, [searchState.active, laneVisibility, lanesMap.design.length, lanesMap.merge.length, lanesMap.done.length])
+  }, [searchState.active, laneVisibility, lanesMap.merge.length, lanesMap.done.length])
   const selectedKey: MobileTab = useMemo(() => {
     if (desktop || !searchState.active) return activeTab
     if (manualTabDuringSearch?.query === trimmedQuery) return manualTabDuringSearch.tab
@@ -1659,7 +1655,7 @@ export function TaskBoard({
           )
           const laneTitle = t(`board.${lane.key}`)
           const emptyTitle = desktop
-            ? lane.key === 'design' ? '暂无待批准的设计' : lane.key === 'merge' ? '暂无待合并任务' : lane.key === 'done' ? '暂无已完成任务' : t('board.emptyTitle', { lane: laneTitle })
+            ? lane.key === 'merge' ? '暂无待合并任务' : lane.key === 'done' ? '暂无已完成任务' : t('board.emptyTitle', { lane: laneTitle })
             : `暂无${tabTitles[activeKey]}任务`
           const hasFilter = filter !== 0 || !!query.trim() || !!label
           const setLaneEl = (el: HTMLElement | null) => {

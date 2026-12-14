@@ -1,13 +1,12 @@
 import { BOARD_LANES, type BoardLane, type BoardLaneKey } from './queue.ts'
 
-export type ToggleableLaneKey = 'design' | 'merge' | 'done' | 'canceled'
+export type ToggleableLaneKey = 'merge' | 'done' | 'canceled'
 
-export const TOGGLEABLE_LANES: readonly ToggleableLaneKey[] = ['design', 'merge', 'done', 'canceled'] as const
+export const TOGGLEABLE_LANES: readonly ToggleableLaneKey[] = ['merge', 'done', 'canceled'] as const
 
 export type BoardLaneVisibility = Record<ToggleableLaneKey, boolean>
 
 export const DEFAULT_BOARD_LANE_VISIBILITY: BoardLaneVisibility = {
-  design: false,
   merge: false,
   canceled: false,
   done: false,
@@ -31,8 +30,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function sanitizeVisibility(raw: unknown): BoardLaneVisibility {
   if (!isRecord(raw)) return { ...DEFAULT_BOARD_LANE_VISIBILITY }
+  // A saved "design" entry from before the design column was removed is ignored.
   return {
-    design: raw.design === true,
     merge: raw.merge === true,
     canceled: raw.canceled === true,
     done: raw.done === true,
@@ -88,7 +87,7 @@ export function toggleBoardLane(
 }
 
 export function isToggleableLane(laneKey: BoardLaneKey): laneKey is ToggleableLaneKey {
-  return laneKey === 'design' || laneKey === 'merge' || laneKey === 'done' || laneKey === 'canceled'
+  return laneKey === 'merge' || laneKey === 'done' || laneKey === 'canceled'
 }
 
 export function visibleBoardLanes(visibility: BoardLaneVisibility): readonly BoardLane[] {
@@ -96,7 +95,7 @@ export function visibleBoardLanes(visibility: BoardLaneVisibility): readonly Boa
 }
 
 /**
- * A collapsed `design` or `merge` lane holding failed or blocked tasks puts a red dot on its toggle, so folding
+ * A collapsed `merge` lane holding failed or blocked tasks puts a red dot on its toggle, so folding
  * a column never hides a problem (T-191 C4). `problems` counts those tasks; the done lane never reminds.
  */
 export function hasHiddenLaneReminder(
