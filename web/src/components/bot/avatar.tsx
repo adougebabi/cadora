@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils'
 import type { Bot, Role } from '@/lib/types'
-import { palette, presets, roleIndex, roleMap, useLooks, type Look, type AvatarMood } from './avatar-presets'
+import { skins, palette, presets, roleIndex, roleMap, useLooks, type Look, type AvatarMood } from './avatar-presets'
 
 const back = [
   'M12 84 Q8 69 12 44 C16 -4 82 -2 88 42 Q92 65 86 83 L83 76 L80 87 Q52 80 23 87 L20 80 L18 87Z',
@@ -28,30 +28,63 @@ function Accessory({item}:{item:number}){
   }
 }
 
+const facePaths = [
+  'M18 55C18 12 82 12 82 55C82 96 18 96 18 55Z',
+  'M21 53C21 11 79 11 79 53C79 99 21 99 21 53Z',
+  'M19 53C19 12 81 12 81 53Q81 74 50 88Q19 74 19 53Z'
+]
+
+// One continuous hair silhouette on a 16-unit grid, with the role color showing through.
+const silhouettes = [
+  'M2 14V7C2 -1 14 -1 14 7V14H12V8H9V6L8 8H4V14Z',
+  'M2 11L1 7L3 4L2 3L7 2L8 0L10 2L15 5L14 6L15 10L12 8L11 6L8 8V6L4 8Z',
+  'M3 10C-1 0 17 -2 13 10A2.5 2.5 0 1 1 12 11V8L9 6L7 8H4V11A2.5 2.5 0 1 1 3 10Z',
+  'M5 14Q-1 14 2 8C2 -1 14 -1 14 8Q17 14 11 14Q13 10 11 7L8 8L9 6L5 8Q3 10 5 14'
+]
+const solidBases = ['#c1a7ff','#8acbff','#80e4af','#ffa7d1','#ffcc61']
+
 export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,only}:{
   look:Look;base:number;mood?:AvatarMood;size:number;hidden?:number[];small?:boolean;only?:number
 }){
-  const {hair,color,item}=look
+  const {hair,color,item,face,skin,eye}=look
   const [,,fill,ink,shine]=palette[color]
   const show=(n:number)=>only===undefined?!hidden.includes(n):only===n
   const focus=mood==='working'||mood==='thinking'
   const mark=mood==='stuck'?'M-5 -5L5 5M5 -5L-5 5':mood==='offline'?'M-6 -2Q0 7 6 -2':mood==='done'?'M-6 3Q0 -8 6 3':''
+  if(small&&size<=16) return <svg aria-hidden width={size} height={size} viewBox="0 0 16 16" className="block shrink-0">
+    <circle cx="8" cy="8" r="8" fill={solidBases[base]}/>
+    <path d={silhouettes[hair]} fill={fill}/>
+    {[6,10].map(x=><g key={x} transform={`translate(${x} 10)`} strokeLinecap="round" stroke="#211927">
+      {mark?<path d={mark} transform="scale(.2)" fill="none" strokeWidth="5"/>:
+        <path d={mood==='waiting'&&x===10?'M-1 -1H1':focus?'M-1 0H1':'M0 -.7V.7'} strokeWidth="1.5"/>}
+    </g>)}
+  </svg>
   return <svg aria-hidden width={size} height={size} viewBox="0 0 100 100" className="block shrink-0" strokeLinecap="round" strokeLinejoin="round">
     {show(1)&&<circle r="50" cx="50" cy="50" fill={palette[base][1]}/>}
-    <g transform={small?'translate(-10 -21) scale(1.2)': 'rotate(13 50 51)'} fill={fill} stroke={ink} strokeWidth="1">
-      {!small&&show(2)&&<g>
+    <g transform={only===4?'translate(0 -10)':'rotate(13 50 51)'} fill={fill} stroke={ink} strokeWidth="1">
+      {show(2)&&<g>
         {hair===2&&[18,82].map(x=><g key={x} transform={`translate(${x} 74)`}><circle r="12"/><path d="M-12 2Q-7 -10 7 -8M-8 9Q-8 -2 11 -4M0 12Q2 2 11 1" fill="none"/></g>)}
         <path d={back[hair]}/><path fill={ink} opacity=".42" d="M18 56Q48 23 82 53L74 76L25 77Z"/>
       </g>}
-      {show(3)&&<g fill="#ffecdf" stroke={small?'none':ink}>
-        {!small&&<path d="M23 56C9 53 15 72 25 69M77 56C91 53 85 72 75 69"/>}
-        <path d={small?'M20 60a30 30 0 1 0 60 0a30 30 0 1 0 -60 0':'M19 55C19 12 81 12 81 55C81 96 19 96 19 55Z'}/>
-        {!small&&[28,72].map(x=><ellipse key={x} cx={x} cy="69" rx="4.8" ry="2.6" fill="#ffc7bb" stroke="none"/>)}
+      {show(3)&&<g fill={skins[skin][1]} stroke={ink}>
+        <path d="M23 56C9 53 15 72 25 69M77 56C91 53 85 72 75 69"/>
+        <path d={facePaths[face]}/>
+        {[28,72].map(x=><ellipse key={x} cx={x} cy="69" rx="4.8" ry="2.6" fill="#ffc7bb" stroke="none"/>)}
       </g>}
-      {show(4)&&[35,65].map((x,i)=><g key={x} transform={`translate(${x} 60) scale(${small?1.4:1})`} stroke={mood==='stuck'?'#c43837':ink} strokeWidth={small?4:2.5}>
-        {mark?<path d={mark} fill="none"/>:mood==='waiting'?<path d={i?'M-5 -9L5 -6M0 -1V3':'M-6 -4H6M0 -3V3'} strokeWidth="4"/>:<><rect x="-3" y={focus?-4:-6} width="6" height={focus?9:12} rx="3" stroke="none" fill={ink}/>{focus&&<path d={i?'M-5 -5L5 -8':'M-5 -8L5 -5'}/>}</>}
-      </g>)}
-      {!small&&show(5)&&<g>
+      {show(4)&&[35,65].map((x,i)=>
+        <g key={x} transform={`translate(${x} 60) scale(${i?-1:1} 1) scale(${[1,1.2,1.25][eye]} ${[1,.92,.82][eye]})`}
+          stroke={mood==='stuck'?'#c43837':ink} strokeWidth={small?3.5:2.5} fill="none">
+          {mark?<path d={mark}/>:<>
+            <g transform={`scale(1 ${focus?.72:mood==='waiting'?.56:1})`} fill={ink} stroke="none">
+              {eye===0?<rect x="-3" y="-6" width="6" height="12" rx="3"/>:
+                eye===1?<ellipse rx="4.4" ry="5.6"/>:
+                <path d="M-6 -6Q-2 -3 4 -3C6 8 -4 8 -4 -2Z"/>}
+            </g>
+            {focus&&<path d="M-5 -8L5 -5"/>}
+            {mood==='waiting'&&<path d={i?'M-5 -6L5 -9':'M-5 -6H5'}/>}
+          </>}
+        </g>)}
+      {show(5)&&<g>
         <path d={fringe[hair]}/>
         <path fill={shine} stroke="none" opacity=".8" d="M20 36Q22 28 30 25L28 30L33 27L28 34L25 33ZM56 28L60 23L60 28L63 26L62 33ZM69 30L70 26L75 32L74 35Z"/>
         <path fill="none" opacity=".55" strokeWidth=".7" d="M31 39Q34 26 43 21M52 22Q57 24 58 33M76 36Q79 41 78 47"/>
