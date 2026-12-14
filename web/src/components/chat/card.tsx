@@ -1,7 +1,5 @@
 import { Markdown } from './markdown'
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { useTranslation } from 'react-i18next'
-import { ChevronDown } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
 /**
@@ -45,58 +43,19 @@ export function ChatCardTitle({ children, className }: { children: ReactNode; cl
 }
 
 /**
- * Card body that folds to a 3-line summary when long (C-20); explicit details always get a toggle.
+ * Card body (C-20). Shown in full: no line clamp and no 展开 / 展开详情 / 收起 toggle (T-364); `detail` follows the text.
  */
-export function ChatCardBody({ children, className, lines = 3, detail }: {
+export function ChatCardBody({ children, className, detail }: {
   children?: ReactNode
   className?: string
-  lines?: 3 | 4
   detail?: string
 }) {
-  const { t } = useTranslation()
-  const id = useId()
-  const ref = useRef<HTMLDivElement>(null)
-  const [open, setOpen] = useState(false)
-  const [long, setLong] = useState(false)
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el || open) return
-    // Markdown wraps a single paragraph in a flex column. Measure the
-    // clamped paragraph itself, or the outer box for multi-block content.
-    const body = el.querySelector(':scope > div > p:only-child') ?? el
-    const check = () => setLong(body.scrollHeight - el.clientHeight > 1)
-    check()
-    if (typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(check)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [open, children])
   return (
     <div className="flex min-w-0 flex-col items-start">
-      <div
-        id={id}
-        ref={ref}
-        className={cn(
-          'w-full text-[13px] leading-relaxed text-pretty text-muted-foreground [overflow-wrap:anywhere]',
-          !open && (lines === 3 ? 'line-clamp-3' : 'line-clamp-4'),
-          className,
-        )}
-      >
+      <div className={cn('w-full text-[13px] leading-relaxed text-pretty text-muted-foreground [overflow-wrap:anywhere]', className)}>
         {children}
-        {open && detail && <Markdown text={detail} />}
+        {detail && <Markdown text={detail} />}
       </div>
-      {(long || detail) && (
-        <button
-          type="button"
-          aria-controls={id}
-          aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
-          className="mt-2 lg:-my-1.5 inline-flex min-h-11 items-center gap-1 rounded-md text-[13px] font-medium outline-none select-none hover:underline active:opacity-80 focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          {open ? t('chat.cardCollapse') : t(detail ? 'chat.expandDetail' : 'chat.cardExpand')}
-          <ChevronDown className={cn('size-3.5 transition-transform duration-150 motion-reduce:transition-none', open && 'rotate-180')} aria-hidden />
-        </button>
-      )}
     </div>
   )
 }
