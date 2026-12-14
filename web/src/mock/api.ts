@@ -363,7 +363,8 @@ export const api = {
   },
   verification: (taskId: string) =>
     respond<import('@/lib/types').Verification>(
-      taskId === 'T-193' ? { checks: ['go-vet', 'web-typecheck', 'ship-release', 'preview-loads'].map(id => ({ id, status: 'pass' as const })), screenshots: [] }
+      taskId === 'T-20' ? { checks: [], screenshots: [], acceptanceResult: { runId: 'R-20-1', state: 'running', current: 2, total: 4, startedAt: Date.now() - 95_000, elapsedSec: 95 } }
+        : taskId === 'T-193' ? { checks: ['go-vet', 'web-typecheck', 'ship-release', 'preview-loads'].map(id => ({ id, status: 'pass' as const })), screenshots: [] }
         : taskId === 'T-48' ? { checks: [
           { id: 'label-filter', status: 'pass', criteria: ['C1'] },
           { id: 'project-switch', status: 'fail', criteria: ['C2'], summary: '切换项目后仍显示上一个项目的标签。', output: '期望筛选条件为空，实际保留了「体验」。' },

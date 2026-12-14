@@ -21,7 +21,8 @@ import { apiReady } from '@/lib/types'
 import { useEngines, useBots, useProject, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useTaskAction, useTasks, useVerification } from '@/lib/queries'
 import { parentSummary, queueLabel, queueReason, isBlockedSubtask, blockedReason, subtasksByParent } from '@/lib/queue'
 import { api } from '@/lib/backend'
-import type { Bot as TaskBot, CheckResult, Run, RunUsage, StepSkip, Task } from '@/lib/types'
+import type { AcceptanceResult, Bot as TaskBot, CheckResult, Run, RunUsage, StepSkip, Task } from '@/lib/types'
+import { formatElapsed, progressText, readAcceptance } from '@/lib/acceptance'
 import { type Tone } from '@/lib/status'
 
 const runTone: Record<Run['state'], Tone> = { queued: 'neutral', running: 'info', succeeded: 'success', failed: 'destructive', lost: 'warning', suspended: 'warning', transient: 'warning', canceled: 'neutral' }
@@ -99,6 +100,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   const parent = task.parentId ? projectTasks.data?.find((x) => x.id === task.parentId) : undefined
   const verification = useVerification(task.id)
   const checks = verification.data?.checks.filter(c => hasValue(c.id))
+  const acceptance = readAcceptance(task.acceptanceResult ?? verification.data?.acceptanceResult)
   const proto = usePrototypeInfo(task.kind === 'design' ? undefined : task.prototypeId)
   const codeDesign = isCodeDesign(proto.data)
   // Design vs implementation: pair the approved prototype's screenshots with the latest verification's, by name+width (falling back to width).
@@ -247,6 +249,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
           </div>
         </div>
         <aside className="min-w-0 space-y-5 p-4 @4xl:bg-muted/40 @4xl:p-5 @5xl:p-6">
+          {acceptance?.state === 'running' && <AcceptanceProgress result={acceptance} />}
           {!!checks?.length && (
             <DetailCard title="检查项">
               <ul className="space-y-2">
@@ -520,6 +523,27 @@ function RunUsageText({ usage: u }: { usage: RunUsage }) {
     <span data-run-usage className="tabular-nums">
       <Tokens n={u.input + u.output} /> token{u.cost > 0 && ` · ${formatCost(u.cost)}`}
     </span>
+  )
+}
+
+/** A verification in progress (T-328 C4): which check it is on and how long it has run; unknown stays 未知. */
+function AcceptanceProgress({ result }: { result: AcceptanceResult }) {
+  const step = progressText(result)
+  const pct = result.total ? Math.round((Math.max(0, (result.current ?? 1) - 1) / result.total) * 100) : undefined
+  return (
+    <DetailCard title="验收进度">
+      <div role="status" className="space-y-2 text-[13px] tabular-nums">
+        <p className="flex items-baseline justify-between gap-2">
+          <span className="text-foreground">{step ? `正在跑${step}` : '正在准备验收环境'}</span>
+          <span className="text-muted-foreground">已运行 {formatElapsed(result.elapsedSec) ?? '未知'}</span>
+        </p>
+        {pct !== undefined && (
+          <div className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
+            <div className="h-full rounded-full bg-primary transition-[width] motion-reduce:transition-none" style={{ width: `${pct}%` }} />
+          </div>
+        )}
+      </div>
+    </DetailCard>
   )
 }
 
