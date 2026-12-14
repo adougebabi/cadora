@@ -8,7 +8,7 @@ import { toast } from 'sonner'
 import { Link } from '@tanstack/react-router'
 import { Check, Copy, Cpu, Loader2, MemoryStick, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { CopyCommand, EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, TimeAgo, useTimeAgo } from '@/components/common'
+import { CopyCommand, EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, useTimeAgo } from '@/components/common'
 import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useSpaces } from '@/lib/queries'
 import { spaceStateTone } from '@/lib/status'
 import type { Space } from '@/lib/types'
@@ -91,14 +91,14 @@ function SpaceCard({ space }: { space: Space }) {
         <div className="min-w-0 flex-1">
           <p className="text-base font-semibold break-words">{space.name}</p>
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            <span className="inline-flex items-center gap-1"><Cpu className="size-3.5" />{space.cpu}</span>
+            <span className="inline-flex items-center gap-1"><Cpu className="size-3.5" />{space.cpu || '未知'}</span>
             <span className="inline-flex items-center gap-1"><MemoryStick className="size-3.5" />{space.memory || '未知'}</span>
           </p>
         </div>
         <div className="text-right">
           <Pill tone={tone}>{t(`spaceState.${space.state}`)}</Pill>
           <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-            {space.state === 'online' ? t('spaces.slots', { used: space.slotsUsed, total: space.slots }) : t('spaces.lastSeen', { time: ago(space.lastSeen) })}
+            {space.state === 'online' ? t('spaces.slots', { used: space.slotsUsed, total: space.slots }) : space.lastSeen > 0 ? t('spaces.lastSeen', { time: ago(space.lastSeen) }) : '暂无在线记录'}
           </p>
         </div>
       </div>
@@ -107,10 +107,11 @@ function SpaceCard({ space }: { space: Space }) {
         <div className="flex gap-3">
           <dt className="w-14 shrink-0 text-muted-foreground">{t('spaces.engines')}</dt>
           <dd className="flex flex-wrap gap-1.5">
+            {!space.engines.length && <span className="text-muted-foreground">暂无引擎</span>}
             {space.engines.map((e) => (
               <Pill key={e.name} tone={e.state === 'limited' ? 'warning' : 'neutral'}>
                 {e.name}
-                {e.state === 'ok' && !!e.utilization && <> · {t('spaces.window', { pct: Math.round(e.utilization * 100) })}</>}
+                {e.state === 'ok' && e.utilization != null && <> · {t('spaces.window', { pct: Math.round(e.utilization * 100) })}</>}
                 {e.state === 'missing' && <> · {t('spaces.missing')}</>}
               </Pill>
             ))}
@@ -138,11 +139,6 @@ function SpaceCard({ space }: { space: Space }) {
           <dd>{space.projects.length ? space.projects.map((id) => projects.data?.find((p) => p.id === id)?.name ?? id).join('、') : '—'}</dd>
         </div>
       </dl>
-      {space.state === 'offline' && (
-        <p className="px-3 pb-3 text-xs text-muted-foreground">
-          <TimeAgo at={space.lastSeen} /> 最后在线
-        </p>
-      )}
       <SpaceResources space={space} />
       <SlotsEditor space={space} />
       <p className="px-3 pb-3 text-xs text-muted-foreground">{t('spaces.dataDir')}</p>
@@ -156,7 +152,7 @@ function SlotList({ space }: { space: Space }) {
   const { t } = useTranslation()
   const ago = useTimeAgo()
   const running = space.running ?? []
-  const free = Math.max(space.slots - running.length, 0)
+  const free = Math.max(space.slots - space.slotsUsed, 0)
   return (
     <ul className="mx-3 mb-3 space-y-2 lg:space-y-1" aria-label={t('spaces.slots', { used: space.slotsUsed, total: space.slots })}>
       {running.map((r) => (
@@ -316,6 +312,7 @@ function JoinCommand() {
   const cmd = invite.data?.command
   return (
     <div className="space-y-3 rounded-2xl border border-border/60 bg-card p-4 text-left">
+      {invite.isError && <p role="alert" className="text-sm text-destructive">{invite.error.message}</p>}
       {!cmd ? (
         <Button id="join-space" variant="outline" size="touch" disabled={invite.isPending} aria-busy={invite.isPending} onClick={() => invite.mutate()}>
           {invite.isPending ? <Loader2 className="animate-spin" /> : <Plus data-icon="inline-start" />}
@@ -334,7 +331,8 @@ function JoinCommand() {
                 try {
                   await navigator.clipboard.writeText(cmd)
                 } catch {
-                  /* clipboard may be blocked; the command stays visible to copy by hand */
+                  toast.error('复制失败，请手动选择并复制命令')
+                  return
                 }
                 setCopied(true)
                 setTimeout(() => setCopied(false), 1800)
