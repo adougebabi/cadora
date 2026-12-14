@@ -176,6 +176,10 @@ func (s *Store) ReportQueueProgress() error {
 }
 
 func (s *Store) reportProjectQueueProgress(projectID string) error {
+	// A dependency that names no task can never be met: fix it before judging the queue.
+	if _, err := s.RepairDanglingDeps(projectID); err != nil {
+		return err
+	}
 	st, err := s.Status(projectID)
 	if err != nil {
 		return err

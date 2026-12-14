@@ -11,7 +11,7 @@ const tabs = [
 ] as const
 
 export function isTabPath(path: string) {
-  return tabs.some(tab => tab.to === path)
+  return path === '/spaces' || tabs.some(tab => tab.to === path)
 }
 
 export function usePendingInbox() {
