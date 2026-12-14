@@ -683,7 +683,7 @@ function TextBubble({ m, task, lookup, onTaskClick, compact }: MessageLinks & { 
   // The task id already shows as a chip when the text names it; only add the trailing link when it does not.
   const trailRef = m.taskId && !new RegExp(`\\b${m.taskId}\\b`).test(m.text) && <TaskChip id={m.taskId} task={task} bot={task?.botId ? lookup(task.botId) : undefined} onClick={onTaskClick} />
   return (
-    <ChatCard bubble className={compact ? 'w-full rounded-none border-0 bg-transparent text-[15px] overflow-visible' : 'rounded-ss-md text-sm'} busy={m.streaming}>
+    <ChatCard bubble className={compact ? 'w-full rounded-none border-0 bg-transparent text-[15px] overflow-visible' : 'rounded-ss-md text-sm has-[[data-compact-mention]]:border-transparent has-[[data-compact-mention]]:bg-muted'} busy={m.streaming}>
       {images.length > 0 && <BubbleImages images={images} tone="card" />}
       {hasText && (
         <div className={compact ? '' : cn('px-3.5', images.length > 0 ? 'pt-0.5 pb-2' : 'py-2')} data-streaming={m.streaming || undefined}>

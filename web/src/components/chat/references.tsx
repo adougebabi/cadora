@@ -65,16 +65,16 @@ export function MentionChip({ bot, pill, compact, onOpenChange }: { bot: Bot; co
           <button
             type="button"
             data-mention={bot.id}
+            data-compact-mention={compact || undefined}
             data-inline-ref
             aria-label={`${bot.name} · ${state}`}
             onClick={() => openBot(bot.id)}
-            className={cn(hit, mentionCapsule, 'h-[22px] rounded-full border border-slate-200/80 bg-white pl-[3px] text-slate-900 outline-none transition-colors hover:border-slate-400 focus-visible:ring-3 focus-visible:ring-ring/50', compact && 'max-sm:mx-px max-sm:gap-0.5 max-sm:pr-[3px] max-sm:text-[11px]')}
+            className={cn(hit, mentionCapsule, 'h-[22px] rounded-full border border-slate-400 bg-white pl-[3px] text-slate-900 outline-none transition-colors hover:border-slate-500 focus-visible:ring-3 focus-visible:ring-ring/50', compact && 'max-sm:mx-px max-sm:gap-0.5 max-sm:pr-[3px] max-sm:text-[11px]')}
           />
         }
       >
         <MemberAvatar bot={bot} size={16} />
-        <span className={cn('truncate', compact && 'max-sm:hidden')}>{bot.name}</span>
-        {compact && <span className="sm:hidden">{roles[roleIndex(bot)]}</span>}
+        <span className="truncate">{compact ? roles[roleIndex(bot)] : bot.name}</span>
       </TooltipTrigger>
       <TooltipContent>
         <span className="font-medium">{bot.name}</span> · {state}
@@ -169,7 +169,7 @@ export function messageReferences({ taskById, lookup, bots, repo, onTaskClick, o
       at = i + v.length
       if (g.mention) {
         const bot = byName.get(v.slice(1))
-        // On narrow screens, shorten adjacent mentions only when the role is unambiguous.
+        // Shorten adjacent mentions only when the role is unambiguous.
         const adjacent = text[at] === '@' || (index > 0 && !!matches[index-1].groups?.mention &&
           matches[index-1].index + matches[index-1][0].length === i)
         const compact = adjacent && bot && !bots.some(b => b.projectId === bot.projectId && b.id !== bot.id && !b.deleted && roleIndex(b) === roleIndex(bot))
