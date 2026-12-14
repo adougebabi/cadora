@@ -1,3 +1,4 @@
+import { blockedTasks } from '@/lib/engine-impact'
 // In-memory stand-in for the control plane API. Swap these functions for fetch calls later;
 // the query hooks in lib/queries.ts stay the same.
 import * as seed from './data'
@@ -103,6 +104,36 @@ function engineFields(key: string) {
   return { engineKey: key, engine: labels[key] ?? key, model: key === 'api' ? config.model : undefined }
 }
 
+function resumeTasks(id: string, engine: string) {
+  db.inbox = db.inbox.filter(i => i.id !== `quota:${id}:${engine}`)
+  for (const r of db.runs.filter(r => r.spaceId === id && r.engine === engine && r.state === 'suspended')) {
+    r.state = 'failed'
+    const bot = db.bots.find(b => b.id === r.botId)
+    if (bot?.status === 'stuck') Object.assign(bot, { status: 'idle', activity: '' })
+    Object.assign(db.tasks.find(t => t.id === r.taskId)!, { state: 'ready', queueWait: undefined, parkedReason: '', quotaTarget: undefined })
+    db.runs.unshift({ ...r, id: r.id + '-retry', state: 'queued', summary: '排队中', startedAt: 0, endedAt: undefined, minutes: 0 })
+  }
+}
+
+if (typeof window !== 'undefined') window.setTimeout(() => {
+  const codex = db.spaces.find(s => s.id === 'vps-a')?.engines.find(e => e.name === 'Codex')
+  if (!codex?.localPause || codex.state !== 'limited') return
+  codex.state = 'ok'
+  codex.localPause = false
+  mockQuota.markReset('vps-a', codex.name)
+  resumeTasks('vps-a', codex.name)
+  notify()
+}, Math.max(0, seed.codexPause.until - Date.now()))
+
+function spacesWithImpact() {
+  return db.spaces.map(space => ({
+    ...space,
+    engines: space.engines.map(engine => ({
+      ...engine, affectedCount: blockedTasks(db.tasks, space.id, engine),
+    })),
+  }))
+}
+
 if (typeof window !== 'undefined') window.setTimeout(() => {
   const rate = db.spaces.find(s => s.id === 'vps-a')?.engines.find(e => e.name === 'API 引擎')
   if (rate) rate.state = 'ok'
@@ -113,8 +144,17 @@ const images = new Map<string, { url: string; image: ChatImage }>()
 const noAssist = { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: '' }
 let provider: ProviderSettings = { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: 'Mock（未配置模型）', assist: noAssist }
 
-function push(m: Message) {
+const pmUnread = new Map([['pm:cc', 2]])
+
+function appendMessage(m: Message) {
   db.messages.push(m)
+  if (m.conversationId.startsWith('pm:') && m.author !== 'user') {
+    pmUnread.set(m.conversationId, (pmUnread.get(m.conversationId) ?? 0) + 1)
+  }
+}
+
+function push(m: Message) {
+  appendMessage(m)
   notify()
 }
 
@@ -136,7 +176,7 @@ const botReply = [
 /** Writes a bot reply a few characters at a time, the way a model streams tokens. */
 async function streamReply(m: TextMessage, full: string) {
   const live: TextMessage = { ...m, text: '', streaming: true }
-  db.messages.push(live)
+  appendMessage(live)
   for (let i = 0; i < full.length; ) {
     i = Math.min(full.length, i + 3 + Math.floor(Math.random() * 6))
     live.text = full.slice(0, i)
@@ -162,7 +202,7 @@ export const api = {
   overview: (id: string) => respond({
     segments: {
       tasks: { data: db.tasks.filter((t) => t.projectId === id) },
-      spaces: { data: db.spaces },
+      spaces: { data: spacesWithImpact() },
       spend: { data: mockSpend(id) },
       inbox: { data: db.inbox },
     },
@@ -231,7 +271,7 @@ export const api = {
     }
     return respond(total, total)
   },
-  spaces: () => respond(db.spaces, []),
+  spaces: () => respond(spacesWithImpact(), []),
   inbox: () => respond(db.inbox, []),
   messages: (conversationId: string) => respond(db.messages.filter((m) => m.conversationId === conversationId).sort((a, b) => a.at - b.at), []),
   conversations: () => respond(buildConversations(), []),
@@ -342,7 +382,9 @@ export const api = {
   cancelRun: async (_id: string) => {},
   login: async (_u: string, _p: string) => ({ user: 'Alex', csrf: '' }),
   logout: async () => {},
-  markRead: async (_id: string) => {},
+  markRead: async (id: string) => {
+    if (id.startsWith('pm:')) pmUnread.set(id, 0)
+  },
   subscribe: (fn: (topics: string[]) => void, onLive?: (live: boolean) => void) => {
     onLive?.(true)
     return subscribe(() => fn([]))
@@ -459,7 +501,7 @@ export const api = {
         if (limit?.state === 'limited') throw new ApiError(409, 'LIMITED', limit.limitReason ?? '请先解除额度限制')
         db.runs.unshift({ id: nextId('R-'), taskId, kind: 'dev', botId: t.botId ?? '', spaceId: target?.spaceId ?? 'mac',
           engine: 'API 引擎', state: 'queued', startedAt: Date.now(), minutes: 0, summary: '已手动重试，等待 API 引擎执行' })
-        Object.assign(t, { engineFailure: undefined, parkedReason: undefined, quotaTarget: undefined })
+        Object.assign(t, { engineFailure: undefined, queueWait: undefined, parkedReason: undefined, quotaTarget: undefined })
       }
       if (t.runLimit && t.state === 'parked') {
         t.runLimit += 2
@@ -633,17 +675,11 @@ export const api = {
       Object.assign(e.resets![0], { canceledBy: 'demo', canceledAt: Date.now() })
       return
     }
+    if (e.state !== 'limited') return
     mockQuota.markReset(id, engine)
-    Object.assign(e, { state: 'ok', resetActive: true, until: 0, limitReason: '', utilization: 0, resets: [{ id: 1, user: 'demo', at: Date.now() }] })
-    db.inbox = db.inbox.filter(i => i.id !== `quota:${id}:${engine}`)
-    for (const r of db.runs.filter(r => r.spaceId === id && r.engine === engine && r.state === 'suspended')) {
-      r.state = 'failed'
-      r.summary = '已手动取消额度限制'
-      const bot = db.bots.find(b => b.id === r.botId)
-      if (bot?.status === 'stuck') Object.assign(bot, { status: 'idle', activity: '' })
-      Object.assign(db.tasks.find(t => t.id === r.taskId)!, { state: 'ready', parkedReason: '', quotaTarget: undefined })
-      db.runs.unshift({ ...r, id: r.id + '-retry', state: 'queued', summary: '排队中', startedAt: 0, endedAt: undefined, minutes: 0 })
-    }
+    const at = Date.now()
+    Object.assign(e, { state: 'ok', resetActive: false, until: 0, limitReason: '', utilization: 0, localPause: false, resets: [{ id: at, user: 'demo', at, localPause: e.localPause }, ...(e.resets ?? [])] })
+    resumeTasks(id, engine)
   },
   async cleanupSpace(id: string) {
     await wait(500)
@@ -981,10 +1017,12 @@ function buildConversations(): Conversation[] {
   const inboxLast = lastOf('inbox')
   list.push({ id: 'inbox', kind: 'inbox', title: '收件箱', preview: inboxLast ? previewOf(inboxLast) : '', at: Math.max(inboxLast?.at ?? 0, ...db.inbox.map((i) => i.at)), unread: 0, pending: db.inbox.filter(i => !i.waiting).length })
   for (const p of db.projects) {
-    const pm = lastOf(`pm:${p.id}`)
+    const pmId = `pm:${p.id}`
+    const pm = lastOf(pmId)
+    const unread = pmUnread.get(pmId) ?? 0
     const g = lastOf(`group:${p.id}`)
     const pending = db.inbox.filter((i) => !i.waiting && i.projectId === p.id).length
-    list.push({ id: `pm:${p.id}`, kind: 'pm', projectId: p.id, title: p.name, preview: previewOf(pm), at: pm?.at ?? 0, unread: p.id === 'cc' ? 2 : 0, pending })
+    list.push({ id: pmId, kind: 'pm', projectId: p.id, title: p.name, preview: previewOf(pm), at: pm?.at ?? 0, unread, pending })
     list.push({ id: `group:${p.id}`, kind: 'group', projectId: p.id, title: p.name, preview: previewOf(g), at: g?.at ?? 0, unread: p.id === 'cc' ? 5 : 0, pending: 0 })
   }
   return list
