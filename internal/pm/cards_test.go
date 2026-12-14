@@ -174,3 +174,46 @@ func TestGroupDraftConfirmedFromPMCard(t *testing.T) {
 	}
 	t.Fatalf("missing completed group draft %s", id)
 }
+
+func TestDraftDecisionReplyCarriesOwnID(t *testing.T) {
+	st, _ := opsSetup(t)
+	tl := toolset(st, "demo", "")
+	var ids []string
+	for _, title := range []string{"导出账单", "修复头像上传", "增加夜间模式"} {
+		res := call(t, tl, "propose_tasks", map[string]any{"summary": title, "tasks": []map[string]any{{"title": title, "criteria": []string{"能正常使用"}}}})
+		ids = append(ids, res["decision"].(string))
+	}
+	// Click the first draft with "build" and the second draft with "edit" while the third (newest) stays open.
+	_, replyBuild, err := st.DecideWithReplyAs(ids[0], "build", "")
+	if err != nil || replyBuild == nil {
+		t.Fatalf("decide build %s: %v", ids[0], err)
+	}
+	wantBuild := ids[0] + " 选了「按这个建」"
+	if replyBuild.Body["text"] != wantBuild || replyBuild.Body["decisionId"] != ids[0] {
+		t.Fatalf("pm build reply = %+v, want %q", replyBuild.Body, wantBuild)
+	}
+	_, replyEdit, err := st.DecideWithReplyAs(ids[1], "edit", "")
+	if err != nil || replyEdit == nil {
+		t.Fatalf("decide edit %s: %v", ids[1], err)
+	}
+	wantEdit := ids[1] + " 选了「我再改改」"
+	if replyEdit.Body["text"] != wantEdit || replyEdit.Body["decisionId"] != ids[1] {
+		t.Fatalf("pm edit reply = %+v, want %q", replyEdit.Body, wantEdit)
+	}
+	// Group chat echoes also carry each clicked draft's own ID, not the latest draft (ids[2]).
+	groupMsgs, err := st.Messages("group:demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotGroup []string
+	for _, m := range groupMsgs {
+		if m.Author == "user" {
+			if txt, _ := m.Body["text"].(string); txt != "" {
+				gotGroup = append(gotGroup, txt)
+			}
+		}
+	}
+	if !reflect.DeepEqual(gotGroup, []string{wantBuild, wantEdit}) {
+		t.Fatalf("group user replies = %v, want [%q %q]", gotGroup, wantBuild, wantEdit)
+	}
+}

@@ -60,7 +60,7 @@ func announceBatchMerged(tx *sql.Tx, now int64, t *model.Task, prevParentKind, p
 			return false, err
 		}
 		if parentState == "done" {
-			rows, err := tx.Query("SELECT id, title FROM tasks WHERE parent_id=? ORDER BY id", t.ParentID)
+			rows, err := tx.Query("SELECT id, title FROM tasks WHERE parent_id=? AND state='done' ORDER BY id", t.ParentID)
 			if err != nil {
 				return false, err
 			}

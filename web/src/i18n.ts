@@ -3,7 +3,7 @@ import { initReactI18next } from 'react-i18next'
 
 const zh = {
   app: { name: 'Cadora' },
-  nav: { chats: '消息', inbox: '收件箱', spaces: '空间', settings: '设置', back: '返回' },
+  nav: { chats: '消息', inbox: '公共收件箱', spaces: '空间', settings: '设置', back: '返回' },
   role: { pm: 'PM', design: '设计', dev: '开发', verify: '验收', plan: '方案', inbox: '收件箱' },
   taskState: {
     triage: '待分诊',
@@ -271,7 +271,7 @@ const zh = {
     notFound: '还没有空间检测到',
   },
   inbox: {
-    title: '收件箱',
+    title: '公共收件箱',
     subtitle: '所有项目等你处理的事',
     allClear: '都处理完了',
     allClearDetail: '新的原型、合并和决策会出现在这里',

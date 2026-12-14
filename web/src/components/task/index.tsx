@@ -434,7 +434,7 @@ export function SubtaskProgressLine({ subtasks, className }: { subtasks: readonl
   const p = subtaskProgress(subtasks)
   const allDone = p.allDone
   if (allDone && !p.done) {
-    return <span className="flex items-center gap-1.5 text-[13px] text-muted-foreground"><ListTree className="size-4" aria-hidden />{p.total} 个子任务均已取消</span>
+    return <span className="flex items-center gap-1.5 text-[13px] text-muted-foreground"><ListTree className="size-4" aria-hidden />{subtasks.length} 个子任务均已取消</span>
   }
   const Icon = allDone ? CircleCheck : ListTree
   return (
@@ -1047,7 +1047,7 @@ export function TaskBoard({
     () => computeBoardCounts(lanesMap, baseLanes),
     [lanesMap, baseLanes],
   )
-  const [activeTab, setActiveTab] = useState<MobileTab>(() => laneVisibility.canceled ? 'canceled' : 'todo')
+  const [activeTab, setActiveTab] = useState<MobileTab>(() => lanesMap.doing.length > 0 ? 'doing' : 'todo')
   const [manualTabDuringSearch, setManualTabDuringSearch] = useState<{ query: string; tab: MobileTab } | null>(null)
   const handleSelectMobileTab = useCallback((next: MobileTab) => {
     if (trimmedQuery) {
@@ -1616,9 +1616,10 @@ export function TaskBoard({
         </div>
       )}
       {desktop && <div className="mx-3 mt-2 mb-1"><BotSlots updatedAt={slots.dataUpdatedAt} spaces={slots.data} bots={bots} pid={projectId} /></div>}
-      {!desktop && <LaneSwitcher showCanceled={laneVisibility.canceled} onToggleCanceled={() => {
-        toggleLane('canceled')
-        handleSelectMobileTab(laneVisibility.canceled ? (activeKey === 'canceled' ? 'todo' : activeKey) : 'canceled')
+      {!desktop && <LaneSwitcher showCanceled={activeKey === 'canceled'} onToggleCanceled={() => {
+        const open = activeKey !== 'canceled'
+        if (open !== laneVisibility.canceled) toggleLane('canceled')
+        handleSelectMobileTab(open ? 'canceled' : 'todo')
       }} tabs={lanesMap} counts={boardCounts} active={activeKey} onSelect={handleSelectMobileTab} subtasks={subtasks} limitNotice={limitNotice} />}
       <p className="sr-only" id="board-keyboard-help">
         {t('board.keyboardHelp')}

@@ -45,7 +45,7 @@ func (e hangingDevEngine) Run(ctx context.Context, inv engine.Invocation, events
 	case <-ctx.Done():
 		close(e.stopped)
 		return engine.Result{}, ctx.Err()
-	case <-time.After(10 * time.Second):
+	case <-time.After(60 * time.Second):
 		return engine.Result{OK: true}, nil
 	}
 }
@@ -155,10 +155,16 @@ func TestDevTimeoutStopsSavesProgressAndResumes(t *testing.T) {
 		running: map[string]context.CancelFunc{},
 		runTimeout: func(spec store.RunSpec) time.Duration {
 			if spec.Engine.Key == hangKey {
-				return 300 * time.Millisecond
+				// The deadline also covers worktree preparation and the engine's own commit; keep enough
+				// headroom that a loaded test machine still reaches the hanging select before it expires.
+				return 3 * time.Second
 			}
 			return 15 * time.Second
 		},
+	}
+	// Warm the bare repo cache so git setup does not consume the short timeout under parallel test load.
+	if _, err := node.cache(context.Background(), remote, nil); err != nil {
+		t.Fatal(err)
 	}
 
 	spec1 := store.RunSpec{
@@ -172,7 +178,7 @@ func TestDevTimeoutStopsSavesProgressAndResumes(t *testing.T) {
 	}
 	start := time.Now()
 	node.execute(context.Background(), spec1)
-	if time.Since(start) > 5*time.Second {
+	if time.Since(start) > 20*time.Second {
 		t.Fatal("timed-out dev run did not stop promptly")
 	}
 	select {

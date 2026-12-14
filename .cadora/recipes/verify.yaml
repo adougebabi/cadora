@@ -55,13 +55,6 @@ checks:
       curl -fsS -b "$J" "$BASE_URL_API/api/v1/projects" | grep -q '"id"'
     timeout: 60
 
-# Mock-data pages, 375 and 1280 wide: what the change looks like, next to the prototype.
-screenshots:
-  - { name: home, path: "/#/", viewports: [375, 1280] }
-  - { name: group, path: "/#/p/cadora/group", viewports: [375, 1280] }
-  - { name: pm, path: "/#/p/cadora/pm", viewports: [375] }
-  - { name: task, path: "/#/p/cadora/task/T-49", viewports: [375, 1280] }
-
 pre_merge: [go-vet, go-test, web-typecheck]
 
 # Task outputs that never go into this repository: ignored for the agent, refused by the merge check.

@@ -186,6 +186,13 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
   const user = useMe().data?.user ?? ''
   const location = useRouterState({ select: s => s.location })
   const board = new URLSearchParams(location.searchStr).get('tab') === 'board'
+  const routeKey = `${location.pathname}?board=${board ? '1' : '0'}`
+  const [lastRouteKey, setLastRouteKey] = useState(routeKey)
+  if (routeKey !== lastRouteKey) {
+    setLastRouteKey(routeKey)
+    if (query) setQuery('')
+    if (onlyActive) setOnlyActive(false)
+  }
   const selected = groups.find(c => c.projectId === current) ?? groups[0]
   const visibleGroups = compact ? (selected ? [selected] : []) : groups
   const spaces = useSlotSnapshot()
@@ -217,7 +224,14 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
   const toggle = <Button size="icon-touch" variant="ghost" {...hint(close, 'BracketLeft')} onClick={onToggle}>{mobile ? <X /> : <PanelLeft />}</Button>
   return (
     <aside className={cn('rail-sidebar', compact && 'rail-compact')} aria-label="项目导航"
-      onClick={event => { if ((event.target as Element).closest('a')) onNavigate() }}>
+      onClick={event => {
+        if (!(event.target as Element).closest('a')) return
+        if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+          setQuery('')
+          setOnlyActive(false)
+        }
+        onNavigate()
+      }}>
       <div className="rail-side-top">
         {compact ? <>
           {toggle}
@@ -258,7 +272,7 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
             ? <Button variant="ghost" size="icon-touch" aria-label="重新加载项目" onClick={() => conversations.refetch()}><RotateCw /></Button>
             : <p className="px-2 py-4 text-[13px] text-muted-foreground">{t('state.sidebarUnavailable')}</p>)}
           {!conversations.isPending && !coldError && !projects.length && !compact &&
-            <EmptyState title="没有匹配的项目" detail={onlyActive ? "关闭运行中筛选查看全部项目" : "换个关键词或新建项目"} />}
+            <EmptyState title="没有匹配的项目" detail="换个关键词或调整筛选条件" />}
           {projects.map(project => {
             const pid = project.projectId!
             const name = project.title.split(' · ')[0]

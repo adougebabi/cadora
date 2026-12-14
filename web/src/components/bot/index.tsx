@@ -21,7 +21,8 @@ import type { Bot, EngineChoice as EngineOption, ModelTier, TaskSize } from '@/l
 import { BotQuotaCard } from '@/components/quota'
 import { DeleteBotContent, useBotWork, useDeleteFlow } from './delete-bot'
 
-const sheetClass = 'mx-auto max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]'
+const sheetClass =
+  'mx-auto max-h-[88dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))] md:w-[calc(100%-2rem)] md:max-h-[min(88dvh,calc(100dvh-4rem))] md:rounded-2xl md:data-[side=bottom]:inset-0 md:data-[side=bottom]:m-auto md:data-[side=bottom]:h-fit md:data-[side=bottom]:border md:data-[side=bottom]:data-starting-style:translate-y-2 md:data-[side=bottom]:data-ending-style:translate-y-2'
 
 /** Bot detail: big live avatar, rename, new avatar, status, current work. Opened from any avatar. */
 export function BotSheet() {
@@ -32,7 +33,17 @@ export function BotSheet() {
   const bot = bots.data?.find((b) => b.id === id)
   return (
     <Sheet open={!!id} onOpenChange={(o) => !o && openBot(null)}>
-      <SheetContent side="bottom" className={sheetClass}>
+      <SheetContent
+        side="bottom"
+        className="mx-auto max-h-[88dvh] w-full max-w-lg overflow-hidden rounded-2xl"
+        render={({ children, ...props }) => (
+          <div {...props}>
+            <div className="relative overflow-y-auto overscroll-contain pb-[max(1rem,env(safe-area-inset-bottom))]">
+              {children}
+            </div>
+          </div>
+        )}
+      >
         {bot ? <BotDetail bot={bot} /> : <SheetTitle className="sr-only">{t('bot.title')}</SheetTitle>}
       </SheetContent>
     </Sheet>

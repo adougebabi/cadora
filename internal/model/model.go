@@ -431,6 +431,9 @@ type Space struct {
 	// each bot's queue as a map. A project whose plan cannot be read leaves its bots out (shown as unknown).
 	Bots        []SpaceBot     `json:"bots"`
 	QueuedByBot map[string]int `json:"queuedByBot"`
+	// MergeSlots: independent merge slot data on this space, separate from per-bot slots (T-356).
+	// Nil or nil fields mean unknown — never fall back to 0 when the data cannot be read.
+	MergeSlots *MergeSlots `json:"mergeSlots"`
 	// Version of the space's program; AutoUpdate whether it updates itself to the control plane's
 	// version (older programs cannot: they need one manual update). Updating is the version it will
 	// switch to once its runs finish; UpdateError why its last update failed.
@@ -443,7 +446,7 @@ type Space struct {
 
 // SlotRun is a run occupying one of a space's slots.
 type SlotRun struct {
-	// BotID is the bot the slot counts for: the run's bot, else (integrate runs) the task's owner.
+	// BotID is empty for independent merge slots.
 	BotID        string `json:"botId,omitempty"`
 	RunID        string `json:"runId"`
 	TaskID       string `json:"taskId"`
@@ -467,6 +470,17 @@ type SpaceBot struct {
 	// Engine is the limited account's name in this space's engines (for its details and reset).
 	Engine string `json:"engine,omitempty"`
 	Until  int64  `json:"until,omitempty"`
+}
+
+// MergeSlots is a space's independent merge slot data (T-356): its slot limit, current occupied count,
+// and queued merge count, separate from per-bot slots. Any field that cannot be read is nil (encoded as
+// JSON null, meaning unknown — never 0). QueuedByProject carries per-project queued merges for the
+// projects served by this space; a project whose merge queue cannot be read is omitted (unknown).
+type MergeSlots struct {
+	Limit           *int           `json:"limit"`
+	Used            *int           `json:"used"`
+	Queued          *int           `json:"queued"`
+	QueuedByProject map[string]int `json:"queuedByProject,omitempty"`
 }
 
 type Action struct {
