@@ -1,3 +1,4 @@
+import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
 import { MergeShots } from '@/components/task/verification-shots'
 import { Markdown } from '@/components/chat/markdown'
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -130,41 +131,41 @@ export default function InboxPage() {
       </QueryView>
     </div>
   )
+  const actions = (
+    <>
+      {pending > 0 && (
+        <Pill tone="warning" icon={Clock} className="me-1 tabular-nums">
+          {t('home.pending', { count: pending })}
+        </Pill>
+      )}
+      <Button variant="ghost" size="icon-touch" className="order-last" aria-label="刷新" disabled={refreshing} onClick={refresh}>
+        <RotateCw className={cn(refreshing && 'animate-spin motion-reduce:animate-none')} />
+      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button variant="ghost" size="icon-touch" aria-label={filter === 'all' ? '筛选' : `筛选：${t(`inbox.kind.${filter}`)}`} className="relative" />
+          }
+        >
+          <ListFilter />
+          {filter !== 'all' && <span aria-hidden className="absolute top-2.5 right-2.5 size-1.5 rounded-full bg-primary" />}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-40">
+          <DropdownMenuRadioGroup value={filter} onValueChange={(v) => setFilter(v as InboxKind | 'all')}>
+            <DropdownMenuRadioItem closeOnClick value="all">全部</DropdownMenuRadioItem>
+            {kinds.map(kind => (
+              <DropdownMenuRadioItem closeOnClick key={kind} value={kind}>{t(`inbox.kind.${kind}`)}</DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
+  )
   return (
     <div className="flex min-h-svh flex-col max-[769px]:[&>header]:bg-background!">
-      <PageHeader back={desktop ? false : "home"}
-        title={t('inbox.title')}
-        actions={
-          <>
-            {pending > 0 && (
-              <Pill tone="warning" icon={Clock} className="me-1 tabular-nums">
-                {t('home.pending', { count: pending })}
-              </Pill>
-            )}
-            <Button variant="ghost" size="icon-touch" className="order-last" aria-label="刷新" disabled={refreshing} onClick={refresh}>
-              <RotateCw className={cn(refreshing && 'animate-spin motion-reduce:animate-none')} />
-            </Button>
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button variant="ghost" size="icon-touch" aria-label={filter === 'all' ? '筛选' : `筛选：${t(`inbox.kind.${filter}`)}`} className="relative" />
-                }
-              >
-                <ListFilter />
-                {filter !== 'all' && <span aria-hidden className="absolute top-2.5 right-2.5 size-1.5 rounded-full bg-primary" />}
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-40">
-                <DropdownMenuRadioGroup value={filter} onValueChange={(v) => setFilter(v as InboxKind | 'all')}>
-                  <DropdownMenuRadioItem closeOnClick value="all">全部</DropdownMenuRadioItem>
-                  {kinds.map(kind => (
-                    <DropdownMenuRadioItem closeOnClick key={kind} value={kind}>{t(`inbox.kind.${kind}`)}</DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </>
-        }
-      />
+      {desktop ? (
+        <DesktopPageHeader title={t('inbox.title')} subtitle={filter === 'all' ? '所有项目的待处理与已处理事项' : t(`inbox.kind.${filter}`)} actions={actions} />
+      ) : <PageHeader back="home" title={t('inbox.title')} actions={actions} />}
       {content}
     </div>
   )

@@ -121,7 +121,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
 
   return (
     <>
-      <TaskToolbar task={task} pid={pid} latest={latest} />
+      <TaskToolbar projectName={project.data?.name ?? pid} task={task} pid={pid} latest={latest} />
       <div className="grid content-start @4xl:content-stretch @4xl:min-h-[calc(100dvh-60px)] @4xl:grid-cols-[minmax(0,1fr)_max(360px,35%)]">
         <div className="contents @4xl:block @4xl:min-w-0 @4xl:space-y-6 @4xl:p-6">
           <div className="min-w-0 space-y-5 @max-4xl:px-4 @max-4xl:pt-3">
