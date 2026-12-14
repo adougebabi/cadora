@@ -1922,8 +1922,8 @@ function BoardCard({
           </p>
         )}
       </> : <>
-      <div className={cn('flex min-w-0 items-start gap-1.5', sortable && (task.labels?.length ? 'pe-7' : 'pe-10'))}>
-        <h4 className="min-w-0 flex-1 text-[15px] leading-[1.4] font-semibold text-balance [overflow-wrap:anywhere]">
+      <div className={cn('flex min-w-0 flex-wrap items-start gap-1.5', sortable && '[@media(pointer:coarse)]:pe-10')}>
+        <h4 className="min-w-0 flex-1 basis-44 text-[15px] leading-[1.4] font-semibold [overflow-wrap:anywhere]">
           <Link
             to="/p/$pid/task/$tid"
             ref={taskLink}
@@ -1933,7 +1933,7 @@ function BoardCard({
             {task.title}
           </Link>
         </h4>
-        {task.labels?.length ? <div className="min-w-0 max-w-[60%]"><CardLabels labels={task.labels} /></div> : null}
+        {task.labels?.length ? <div className="min-w-0 max-w-full"><CardLabels labels={task.labels} /></div> : null}
       </div>
 
       {detailText && (
