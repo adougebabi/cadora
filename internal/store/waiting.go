@@ -175,7 +175,7 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 				}
 				continue
 			}
-			if !agent || engineUsable(tx, sp.id, q.engine) || (q.fallback != "" && engineUsable(tx, sp.id, q.fallback)) {
+			if !agent || engineUsable(tx, sp.id, q.engine, q.bot) || (q.fallback != "" && engineUsable(tx, sp.id, q.fallback, q.bot)) {
 				withEngine = append(withEngine, sp)
 			}
 		}
@@ -213,11 +213,14 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 					if key == "" {
 						continue
 					}
-					var until int64
-					var reason, source string
+					var until, probeAt int64
+					var reason, source, note, limitBot string
 					var reset bool
 					label := engineLabel(key)
-					err := tx.QueryRow("SELECT limited_until,limit_reason,limit_reset,limit_source FROM engine_accounts WHERE space_id=? AND engine=? AND state='limited'", sp.id, label).Scan(&until, &reason, &reset, &source)
+					err := tx.QueryRow("SELECT limited_until,limit_reason,limit_reset,limit_source,probe_at,probe_note,limit_bot FROM engine_accounts WHERE space_id=? AND engine=? AND state='limited'", sp.id, label).Scan(&until, &reason, &reset, &source, &probeAt, &note, &limitBot)
+					if err == nil && q.pinned && limitBot != "" && limitBot != q.bot {
+						continue // paused for another bot only (T-303): not what holds this one
+					}
 					if err == nil && (earliest == 0 || until < earliest) {
 						earliest = until
 						delete(targets, q.task)
@@ -226,7 +229,7 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 							limit = s.limitNotice(q.task, sp.id, sp.name, label, source, until, reset)
 							targets[q.task] = &model.QuotaTarget{SpaceID: sp.id, Name: label}
 						}
-						out[q.task] = sp.name + " · " + label + " " + s.limitHint(reason, until, reset)
+						out[q.task] = sp.name + " · " + label + " " + s.limitHint(reason, until, reset) + s.probeHint(probeAt, note)
 					}
 				}
 			}

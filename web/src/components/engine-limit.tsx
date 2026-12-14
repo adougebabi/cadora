@@ -53,6 +53,12 @@ export function EngineLimit({ engine, spaceId, spaceName }: { spaceId: string; s
         {limited && <p>{limitReason || '暂停原因未记录'}</p>}
         {limited && time && <p>{name === 'API 引擎' ? `可在 ${time} 后手动重试` : limitReset ? `预计 ${time} 重置后重试` : `${time} 后重试`}</p>}
         {limited && !time && name !== 'API 引擎' && <p>等待重新检测</p>}
+        {limited && !!engine.probeAt && (
+          <p className="text-xs text-muted-foreground">
+            每分钟自动探测，可用后自动解除{engine.probeAt > now && `，下次 ${new Date(engine.probeAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`}
+            {engine.probeNote && `；上次：${engine.probeNote}`}
+          </p>
+        )}
         {!!recent && <div className="max-h-32 space-y-1 overflow-y-auto">
           {engine.resets?.map(r => (
             <p key={r.id} className="text-xs text-muted-foreground">

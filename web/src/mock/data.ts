@@ -366,7 +366,7 @@ export const spaces: Space[] = [
     },
     cpu: '4 核', memory: '24 GB', workBytes: 1_870_000_000, repoBytes: 412_000_000,
     engines: [
-      { name: 'Codex', state: 'limited', limitReason: '引擎报告窗口受限，账号未上报，5 小时窗口，剩余 0% / 上限 100%，详见 R-88 日志', limitReset: true, until: now + 2 * 3_600_000 },
+      { name: 'Codex', state: 'limited', limitReason: '引擎报告窗口受限，账号未上报，5 小时窗口，剩余 0% / 上限 100%，详见 R-88 日志；只暂停 开发-1，同引擎其他 bot 照常派工', limitReset: true, until: now + 2 * 3_600_000, limitBot: 'demo-dev-1', limitBotName: '开发-1', probeAt: now + 40_000, probeNote: '14:02 探测仍受限（usage limit reached）' },
       { name: 'Claude Code', state: 'ok' },
       { name: 'OpenCode', state: 'ok' },
       { name: 'API 引擎', state: 'limited', limitReason: apiStops[0].reason, until: apiResetAt, limitReset: true },
