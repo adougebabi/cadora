@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Bell, Settings, Wrench, AlertCircle, ArrowDown, ArrowUp, CornerDownRight, CodeXml, Plus, Send, Crown, Check, ChevronDown, ChevronRight, CircleHelp, FileCheck2, FileText, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
+import { Bell, Settings, Wrench, AlertCircle, ArrowDown, ArrowUp, CornerDownRight, CodeXml, Plus, Send, Crown, Check, ChevronDown, ChevronRight, CircleHelp, FileCheck2, UsersRound, ImageIcon, ImagePlus, Link2, Loader2, RotateCw, XCircle } from 'lucide-react'
 import { groupTaskLabel, taskStateMeta } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -37,8 +37,8 @@ import { IMAGE_ACCEPT, MAX_IMAGES } from '@/lib/images'
 import { EMPTY_PENDING, useAttachments } from '@/store/attachments'
 import { EMPTY_OUTBOX, useOutbox } from '@/store/outbox'
 import { useUi } from '@/store/ui'
-import type { Author, Bot, Task, DecisionCardMessage, DispatchItem, DispatchMessage, Message, PrototypeCardMessage, ResultCardMessage, TextMessage } from '@/lib/types'
 import { displayState } from '@/lib/queue'
+import type { Author, Bot, Task, DecisionCardMessage, DispatchItem, Message, PrototypeCardMessage, ResultCardMessage, TextMessage } from '@/lib/types'
 
 // ---------- authors ----------
 
@@ -594,8 +594,9 @@ function MessageRow({
           </div> : <>
         {quota ? <QuotaCard quota={quota} detail={m.kind === 'text' ? m.detail : undefined} at={m.at} bot={lookup(quota.botId)} tasks={taskById} onTaskClick={onTaskClick} />
           : m.kind === 'text' && <TextBubble compact={compact} m={m} task={task} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} highlighted={!!(m.author === 'pm' && m.decisionId && m.draftState && highlightedDecision === m.decisionId)} />}
-        {m.kind === 'dispatch_batch' && <DispatchBatch items={m.items} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />}
-        {m.kind === 'dispatch' && <DispatchCard m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />}
+        {(m.kind === 'dispatch_batch' || m.kind === 'dispatch') && (
+          <DispatchCard items={m.kind === 'dispatch' ? [m] : m.items} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />
+        )}
         {m.kind === 'result' && (group && m.phase === 'progress' && task?.state === 'designing' && (m.designVersion != null || bot?.role === 'design') ? (
           <DesignProgress at={m.at}>
             <TaskRef id={task.id} title={task.title} onClick={onTaskClick} /> {task.title}
@@ -868,84 +869,95 @@ function Assignment({ item, lookup }: Pick<MessageLinks, 'lookup'> & { item: Dis
   )
 }
 
-function DispatchBatch({ items, taskById, lookup, onTaskClick }: MessageLinks & { items: DispatchItem[]; taskById: Map<string, Task> }) {
-  const [open, setOpen] = useState(false)
+function DispatchCard({ items, taskById, lookup, onTaskClick }: MessageLinks & { items: DispatchItem[]; taskById: Map<string, Task> }) {
+  const [open, setOpen] = useState(true)
+  const [details, setDetails] = useState(false)
   const panelId = useId()
   const { t } = useTranslation()
+  const status = (task?: Task) => {
+    const state = task && displayState(task)
+    return state ? groupTaskLabel(state, t(`taskState.${state}`)) : '状态未知'
+  }
+  const rows = items.map(item => {
+    const task = taskById.get(item.taskId)
+    const label = status(task)
+    const tone = task && taskStateMeta[displayState(task)]?.tone
+    const dot = <span aria-hidden className={cn('size-2 shrink-0 rounded-full',
+      tone === 'success' ? 'bg-success' : tone === 'warning' || task?.state === 'paused' ? 'bg-warning'
+        : tone === 'info' || task?.state === 'ready' ? 'bg-info' : 'bg-muted-foreground')} />
+    return { item, task, label, dot }
+  })
+  const total = items.every(item => item.estimatedMinutes != null && item.estimatedMinutes > 0)
+    ? items.reduce((sum, item) => sum + (item.estimatedMinutes ?? 0), 0)
+    : undefined
   return (
-    <ChatCard className="max-w-[47rem]">
-      <ChatCardInset className="pt-1.5">
+    <div className="w-full max-w-[52rem]">
+      <ChatCard className="bg-muted/40 p-3 @sm:p-4">
         <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(v => !v)}
-          className={cn(cardRowClass, 'select-none bg-transparent')}>
-          <span className="flex-1 text-[15px] font-semibold text-foreground">本批派工 · {items.length} 个任务</span>
-          {open ? '收起' : '展开'}
-          <ChevronRight className={cn('size-4 transition-transform duration-200 motion-reduce:transition-none', open && 'rotate-90')} aria-hidden />
+          className="flex min-h-11 w-full items-center gap-2 rounded-lg text-start focus-visible:ring-2 focus-visible:ring-ring @sm:gap-3">
+          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"><UsersRound className="size-5" /></span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[15px] font-semibold">本批派工 · {items.length} 个任务</span>
+            <span className="block text-xs leading-5 text-muted-foreground text-pretty">全部已入队，按依赖顺序自动调度</span>
+          </span>
+          <span className="flex shrink-0 items-center gap-1 text-[13px] text-muted-foreground">
+            {open ? '收起' : '展开'}<ChevronDown className={cn('size-4', open && 'rotate-180')} />
+          </span>
         </button>
-        <div id={panelId} aria-hidden={!open} inert={!open} className={cn('grid transition-[grid-template-rows] duration-240 motion-reduce:transition-none', open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')}>
-          <ul className="min-h-0 overflow-hidden">
-            {items.map(item => {
-              const task = taskById.get(item.taskId)
+        <div id={panelId} hidden={!open} className="mt-3 text-[13px] [overflow-wrap:anywhere]">
+          <ul className="overflow-hidden rounded-lg border">
+            {rows.map(({ item, label, dot }) => {
+              const to = item.reassignedTo || item.to
               return (
-                <li key={item.taskId}>
-                  <button type="button" onClick={() => onTaskClick?.(item.taskId)} title={task && t(`taskState.${displayState(task)}`)} className={cn(cardRowClass, 'focus-visible:ring-inset')}>
-                    <span className="select-text font-mono">{item.taskId}</span>
-                    <span className="min-w-0 flex-1 font-medium text-foreground [overflow-wrap:anywhere]">{item.title}</span>
-                    <ChevronRight className="size-4 shrink-0" aria-hidden />
+                <li key={item.taskId} className="relative flex items-center gap-1 bg-card px-1.5 border-b last:border-b-0 @md:gap-2 @md:px-2.5">
+                  <button type="button" onClick={() => onTaskClick?.(item.taskId)} title={label}
+                    className="flex min-h-11 min-w-0 flex-1 items-center gap-1.5 py-2 text-start text-[13px] after:absolute after:inset-0 @md:gap-2 @md:text-sm">
+                    {dot}<span className="shrink-0 tabular-nums text-muted-foreground">{item.taskId}</span>
+                    <span className="sr-only">{label}</span>
+                    <span className="min-w-0 flex-1 truncate font-normal @md:ms-2">{item.title}</span>
                   </button>
-                  <div className="px-3"><Assignment item={item} lookup={lookup} /></div>
+                  <div className="relative flex max-w-[40%] shrink-0 items-center @md:max-w-[35%]">
+                    <DispatchAssignee bot={lookup(to)} fallback={to} />
+                  </div>
+                  <ChevronRight className="pointer-events-none ms-auto size-4 shrink-0 text-muted-foreground" aria-hidden />
                 </li>
               )
             })}
           </ul>
-        </div>
-      </ChatCardInset>
-    </ChatCard>
-  )
-}
-
-function DispatchCard({ m, task, lookup, onTaskClick }: MessageLinks & { m: DispatchMessage; task?: Task }) {
-  const { t } = useTranslation()
-  const [open, setOpen] = useState(false)
-  const panelId = useId()
-  const checklist = m.checklist?.length ? m.checklist : task?.criteria.map(c => c.text)
-  return (
-    <ChatCard className="max-w-[47rem]">
-      <ChatCardText>
-        <div className="flex items-start justify-between gap-2">
-          <ChatCardTitle className="min-w-0 font-semibold"><TaskRef id={m.taskId} title={task && t(`taskState.${displayState(task)}`)} onClick={onTaskClick} /> 派发任务: {m.title}</ChatCardTitle>
-          {task && (
-            <Pill tone={taskStateMeta[displayState(task)].tone} dot className="h-5 rounded-full">
-              {groupTaskLabel(displayState(task), t(`taskState.${displayState(task)}`))}
-            </Pill>
+          {items.length === 1 && (items[0].failure || items[0].note) && (
+            <div className="mt-2 leading-5">
+              {items[0].failure && <span className="text-destructive">{items[0].failure} · </span>}
+              {items[0].note}
+            </div>
           )}
-        </div>
-        {m.live ? <Assignment item={m} lookup={lookup} /> : <DispatchAssignee bot={lookup(m.to)} fallback={m.to} />}
-        <ChatCardBody className="text-foreground">
-          {m.failure && <span className="text-destructive">{m.failure} · </span>}
-          {m.note || (m.rework ? '请按反馈修改' : '请按派工说明完成任务')}
-        </ChatCardBody>
-      </ChatCardText>
-      {!!checklist?.length && (
-        <ChatCardInset>
-          <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(v => !v)} className={cn(cardRowClass, 'select-none')}>
-            <FileText className="size-4 shrink-0" aria-hidden />
-            <span className="min-w-0 flex-1 font-medium text-foreground">派工说明：验收标准 {checklist.length} 条 <span className="select-text">({m.taskId})</span></span>
-            <ChevronRight className={cn('size-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none', open && 'rotate-90')} aria-hidden />
-          </button>
-          <div id={panelId} hidden={!open}>
-            <ol className="list-decimal space-y-1 px-7 py-2 text-[13px] [overflow-wrap:anywhere]">
-              {checklist.map((text, i) => (
-                <li key={i}>
-                  <button type="button" onClick={() => onTaskClick?.(m.taskId)} className="w-full rounded-md px-1.5 py-1 text-start align-top hover:bg-sidebar-accent/60">
-                    {text}
-                  </button>
-                </li>
-              ))}
-            </ol>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 text-xs">
+            <button className="flex min-h-11 items-center gap-1 rounded-md font-medium hover:text-primary lg:min-h-7"
+              aria-expanded={details} onClick={() => setDetails(v => !v)}>
+              {details ? '收起派工及依赖链' : '查看全部派工及依赖链'}
+              <ChevronRight className={cn('size-3.5', details && 'rotate-90')} />
+            </button>
+            <span className="text-muted-foreground">预计总耗时 {total ? `~${total}m` : '未知'}</span>
           </div>
-        </ChatCardInset>
-      )}
-    </ChatCard>
+          {details && rows.map(({ item, task, label }) => {
+            const checklist = item.checklist?.length ? item.checklist : task?.criteria.map(c => c.text)
+            return (
+              <section key={item.taskId} className="mt-3 rounded-lg bg-card p-3 leading-5">
+                <TaskRef id={item.taskId} title={label} onClick={onTaskClick} /> {item.title} · {label}
+                <Assignment item={item} lookup={lookup} />
+                <div>前置任务 {task ? task.deps.length ? task.deps.map(id => (
+                  <TaskRef key={id} id={id} title={status(taskById.get(id))} onClick={onTaskClick} />
+                )) : '无' : '未知'}</div>
+                {items.length > 1 && item.note && <p>{item.note}</p>}
+                {!!checklist?.length && <details>
+                  <summary className="cursor-pointer leading-11">派工说明：验收标准 {checklist.length} 条</summary>
+                  <ol className="ms-5 list-decimal space-y-1">{checklist.map((text, i) => <li key={i}>{text}</li>)}</ol>
+                </details>}
+              </section>
+            )
+          })}
+        </div>
+      </ChatCard>
+    </div>
   )
 }
 

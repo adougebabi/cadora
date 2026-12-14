@@ -66,3 +66,32 @@ func TestDispatchBatchAndReassignment(t *testing.T) {
 		t.Fatalf("single/legacy: %+v", ms)
 	}
 }
+
+func TestDispatchEstimates(t *testing.T) {
+	s, _ := schedSetup(t)
+	past, err := s.CreateTask("demo", NewTask{By: "pm", Bot: "demo-dev-1", Title: "past"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.testExec(t, "UPDATE tasks SET state='done' WHERE id=?", past.ID)
+	s.testExec(t, `INSERT INTO runs(id,task_id,kind,bot_id,space_id,engine,state,started,minutes)
+		VALUES('success',?,'dev','','','','succeeded',1,9),('failure',?,'dev','','','','failed',1,20)`, past.ID, past.ID)
+	if _, err := s.CreateTasks("demo", "batch", []NewTask{{By: "pm", Bot: "demo-dev-1", Title: "first"}, {By: "pm", Bot: "demo-dev-1", Title: "second"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateTask("demo", NewTask{By: "pm", Bot: "demo-dev-1", Title: "single"}); err != nil {
+		t.Fatal(err)
+	}
+	ms, err := s.Messages("group:demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ms[0].Body["estimatedMinutes"] != nil || ms[2].Body["estimatedMinutes"] != float64(9) {
+		t.Fatalf("single estimates: %+v", ms)
+	}
+	for _, item := range ms[1].Body["items"].([]any) {
+		if item.(map[string]any)["estimatedMinutes"] != float64(9) {
+			t.Fatalf("batch estimate: %+v", item)
+		}
+	}
+}
