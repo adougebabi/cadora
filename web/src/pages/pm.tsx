@@ -1,10 +1,11 @@
 import { Button } from '@/components/ui/button'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
+import { MobileChatBar, MobileChatTitle } from '@/components/layout/mobile-chat-bar'
 import { useCallback, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate, useParams } from '@tanstack/react-router'
-import { ChevronLeft, Crown, Settings } from 'lucide-react'
+import { Crown, Settings } from 'lucide-react'
 import { EmptyState, ListSkeleton, QueryView } from '@/components/common'
 import { Composer, MessageList } from '@/components/chat'
 import { ChatDropZone } from '@/components/chat/images'
@@ -86,24 +87,13 @@ function PmBar({ name, pm, loading }: { name: string; pm?: Bot; loading: boolean
     />
   )
   return (
-    <header data-testid="pm-bar" className="pt-safe sticky top-0 z-20 bg-background/90 backdrop-blur supports-[backdrop-filter]:bg-background/75">
-      <div className="flex h-16 border-b items-center gap-1 px-1 sm:px-3">
-
-        <Link
-          to="/"
-          aria-label={t('nav.back')}
-          className="grid size-11 shrink-0 place-items-center rounded-full text-foreground hover:bg-black/[0.04] focus-visible:outline-2 focus-visible:outline-ring lg:hidden dark:hover:bg-white/10"
-        >
-          <ChevronLeft className="size-5" />
-        </Link>
-        <Crown className="me-1 size-5 shrink-0 fill-current text-primary" aria-hidden />
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <h1 className="text-[15px] font-semibold">PM 直连</h1>
-          {status}
-        </div>
-        <Link to="/p/$pid/settings" params={{ pid }} aria-label="项目设置" className="grid size-11 shrink-0 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-ring lg:hidden"><Settings className="size-5"/></Link>
-      </div>
-    </header>
+    <MobileChatBar testId="pm-bar" back={{ label: t('nav.back'), to: '/' }}
+      className="pt-safe sticky top-0 z-20 bg-background/90 backdrop-blur supports-[backdrop-filter]:bg-background/75"
+      rowClassName="pe-1 sm:pe-3"
+      leading={<Crown className="size-5 fill-current text-primary" aria-hidden />}
+      title={<MobileChatTitle as="h1" title="PM 直连" subtitle={status} />}
+      actions={<Link to="/p/$pid/settings" params={{ pid }} aria-label="项目设置" className="grid size-11 shrink-0 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-ring lg:hidden"><Settings className="size-5"/></Link>}
+    />
   )
 }
 
