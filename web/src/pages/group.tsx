@@ -1,7 +1,7 @@
 import { useIsDesktop } from '@/lib/use-desktop'
 import { GroupBar } from '@/components/layout/group-bar'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { BookOpen, ClipboardList, SlidersHorizontal, Bell, Ellipsis, Moon, Search, Settings, Sun, UsersRound } from 'lucide-react'
@@ -11,6 +11,7 @@ import { Tabs, TabsContent } from '@/components/ui/tabs'
 import { Input } from '@/components/ui/input'
 import { groupTaskLabel } from '@/lib/status'
 import { isRunningTask } from '@/lib/queue'
+import { boardCardCount } from '@/lib/board-counts'
 import { cn } from '@/lib/utils'
 import { TaskBoard, TaskBoardError, TaskBoardSkeleton } from '@/components/task'
 import { NewTaskButton } from '@/components/task/new-task'
@@ -90,6 +91,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
     />
   )
   const items = tasks.data?.filter(task => !task.parentId && task.state !== 'canceled') ?? []
+  const boardTotal = useMemo(() => tasks.data ? boardCardCount(tasks.data) : undefined, [tasks.data])
   const referenced = new Set(timeline.data?.flatMap(messageTasks))
   const threads = items.filter(task => referenced.has(task.id)).slice(0, 4)
   const current = threads.find(task => task.id === thread)
@@ -104,12 +106,12 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
   return (
     <div className="flex h-full min-w-0 flex-col bg-sidebar lg:pt-3.5 lg:pe-3.5">
       <section className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background lg:rounded-t-xl lg:border lg:border-b-0">
-        <GroupBar menu={menu} online={bots.data?.filter(b => b.status !== 'offline').length} name={name} view={tab} onChange={setTab} boardCount={tasks.data ? items.length : undefined} knowledgeCount={knowledge.data?.docs.length}
+        <GroupBar menu={menu} online={bots.data?.filter(b => b.status !== 'offline').length} name={name} view={tab} onChange={setTab} boardCount={boardTotal} knowledgeCount={knowledge.data?.docs.length}
           actions={<>
             {!desktop && tab === 'chat' && <>
               <Button variant="ghost" size="icon-touch" className="relative" aria-label="看板" onClick={() => setTab('board')}>
                 <ClipboardList />
-                {tasks.data && <span className="absolute -top-0.5 -end-0.5 min-w-4 rounded-full bg-primary px-1 text-xs leading-4 text-primary-foreground">{items.length}</span>}
+                {boardTotal !== undefined && <span className="absolute -top-0.5 -end-0.5 min-w-4 rounded-full bg-primary px-1 text-xs leading-4 text-primary-foreground">{boardTotal}</span>}
               </Button>
               <Button variant="ghost" size="icon-touch" aria-label="知识" onClick={() => setTab('knowledge')}><BookOpen /></Button>
             </>}
