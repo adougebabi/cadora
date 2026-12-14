@@ -139,6 +139,7 @@ const zh = {
     baseline_fail: '基线失败',
     skip: '跳过',
     suggested: '建议通过',
+    unverified: '未验证',
   },
   home: {
     title: '消息',
@@ -333,6 +334,7 @@ const zh = {
     handled: '已处理',
     outcomePass: '通过',
     outcomeFail: '未通过',
+    outcomeUnverified: '{{count}} 条未验证',
     chosen: '已选择',
     resolved: '已解决',
     viewPrototype: '查看原型',
@@ -548,6 +550,7 @@ const zh = {
     budgetHint: '开发和设计运行、PM 调用模型的折算花费；用完后新的开发先暂停，验收和合并照常',
     budgetSection: '预算',
     spentToday: '今天已用 ${{cost}}，{{runs}} 次运行，{{minutes}} 分钟',
+    pmCacheToday: 'PM 今天输入 {{input}} token，缓存命中 {{rate}}%',
     noLimit: '不限',
     taskMaxRuns: '单个任务最多运行',
     taskMaxRunsHint: '开发、设计运行次数，大任务另多 4 次；到了会停下问你',

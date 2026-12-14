@@ -21,7 +21,7 @@ func TestReadyAutoFillsCriteria(t *testing.T) {
 func TestJudge(t *testing.T) {
 	crit := []model.Criterion{{ID: "C1"}, {ID: "C2"}, {ID: "C3"}}
 	v := Judge(crit, []CheckResult{{ID: "unit", Status: "pass", Criteria: []string{"C1"}}, {ID: "lint", Status: "pass"}}, false)
-	if !v.Passed || v.Criteria[0].Status != "pass" || v.Criteria[1].Status != "suggested" || len(v.Debts) != 2 || v.Summary != "2 项检查全部通过" {
+	if !v.Passed || v.Verified() || v.Criteria[0].Status != "pass" || v.Criteria[1].Status != "unverified" || len(v.Debts) != 2 || v.Summary != "2 项检查通过，但 2 条验收标准未验证" {
 		t.Fatalf("pass verdict = %+v", v)
 	}
 	v = Judge(crit, []CheckResult{{ID: "unit", Status: "fail", Summary: "1 failed", Output: "expected 6 got 5", Criteria: []string{"C1", "C2"}}, {ID: "e2e", Status: "pass", Criteria: []string{"C2"}}}, false)
@@ -29,8 +29,24 @@ func TestJudge(t *testing.T) {
 		t.Fatalf("fail verdict = %+v", v)
 	}
 	v = Judge(crit[:1], nil, true)
-	if !v.Passed || len(v.Debts) != 2 {
-		t.Fatalf("no recipe must pass with debts: %+v", v)
+	if !v.Passed || v.Verified() || len(v.Debts) != 2 || !strings.Contains(v.Summary, "没有做任何有效检查") {
+		t.Fatalf("no recipe must pass with debts, never as verified: %+v", v)
+	}
+	// The AI verify bot: pass proves a criterion, unverified does not, fail fails.
+	v = Judge(crit, []CheckResult{{ID: "lint", Status: "pass"}, {ID: "ai-C1", Status: "pass", Criteria: []string{"C1"}, AI: true},
+		{ID: "ai-C2", Status: "unverified", Criteria: []string{"C2"}, AI: true}, {ID: "unit", Status: "pass", Criteria: []string{"C3"}}}, false)
+	if !v.Passed || v.Verified() || v.Criteria[0].Status != "pass" || v.Criteria[1].Status != "unverified" || v.Criteria[2].Status != "pass" {
+		t.Fatalf("ai verdict = %+v", v)
+	}
+	v = Judge(crit, []CheckResult{{ID: "ai-C1", Status: "pass", Criteria: []string{"C1"}, AI: true}, {ID: "ai-C2", Status: "pass", Criteria: []string{"C2"}, AI: true},
+		{ID: "ai-C3", Status: "fail", Summary: "按钮点了没反应", Criteria: []string{"C3"}, AI: true}}, false)
+	if v.Passed || v.Criteria[2].Status != "fail" || !strings.Contains(v.Report, "按钮点了没反应") {
+		t.Fatalf("ai fail = %+v", v)
+	}
+	// A criterion covered by both a passing check and an unverified AI look is proved.
+	v = Judge(crit[:1], []CheckResult{{ID: "unit", Status: "pass", Criteria: []string{"C1"}}, {ID: "ai-C1", Status: "unverified", Criteria: []string{"C1"}, AI: true}}, false)
+	if v.Criteria[0].Status != "pass" || !v.Verified() {
+		t.Fatalf("a passing check proves the criterion: %+v", v)
 	}
 }
 

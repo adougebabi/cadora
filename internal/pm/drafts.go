@@ -80,6 +80,21 @@ func (t *tools) propose(args string) (string, string) {
 	var raw map[string]any
 	json.Unmarshal([]byte(args), &raw)
 	delete(raw, "summary")
+	// Interface changes go through the design stage by default: turn design on in the draft (he sees it
+	// and can still say no), instead of letting a UI task start development without a prototype.
+	var designed []string
+	if idx := t.missingDesign(args); len(idx) > 0 {
+		tasks, _ := raw["tasks"].([]any)
+		for _, i := range idx {
+			if i < len(tasks) {
+				if m, ok := tasks[i].(map[string]any); ok {
+					m["design"] = true
+					in.Tasks[i].Design = true
+					designed = append(designed, in.Tasks[i].Title)
+				}
+			}
+		}
+	}
 	if tasks, ok := raw["tasks"].([]any); ok {
 		recent := t.recentImages()
 		for _, x := range tasks {
@@ -113,8 +128,13 @@ func (t *tools) propose(args string) (string, string) {
 	if err != nil {
 		return fail(err)
 	}
-	return jsonText(map[string]any{"draft": m.ID, "decision": d.ID,
-		"note": "草案和确认卡已经发给他了。回复里不要再罗列任务，一句话说明在等他确认即可"}), "出了任务草案"
+	res := map[string]any{"draft": m.ID, "decision": d.ID,
+		"note": "草案和确认卡已经发给他了。回复里不要再罗列任务，一句话说明在等他确认即可"}
+	if len(designed) > 0 {
+		res["designAdded"] = designed
+		res["note"] = "草案和确认卡已经发给他了。「" + strings.Join(designed, "」「") + "」改的是界面，已按设计环节带上 design=true（先出原型）；回复里一句话说明在等他确认，并提一句这几项会先出设计"
+	}
+	return jsonText(res), "出了任务草案"
 }
 
 func (t *tools) addDraftFields(body map[string]any, in draftArgs) {

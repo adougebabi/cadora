@@ -155,7 +155,7 @@ func TestCreateTasksDispatchParent(t *testing.T) {
 	st, _ := opsSetup(t)
 	tl := toolset(st, "demo", "")
 	for _, titles := range [][2]string{{"拖动排序", "输入框粘贴"}, {"首页快捷入口", "弹窗关闭按钮"}} {
-		res := call(t, tl, "create_tasks", map[string]any{"title": "交互优化批次", "tasks": []map[string]any{{"title": titles[0]}, {"title": titles[1]}}})
+		res := call(t, tl, "create_tasks", map[string]any{"title": "交互优化批次", "tasks": []map[string]any{{"title": titles[0], "no_design_reason": "他说不用出设计"}, {"title": titles[1], "no_design_reason": "他说不用出设计"}}})
 		if res["error"] != nil || len(res["created"].([]any)) != 2 {
 			t.Fatalf("dispatch: %v", res)
 		}
@@ -251,5 +251,22 @@ func TestCreateTasksWithPlatform(t *testing.T) {
 	}})
 	if got := fmtJSON(t, tl, "list_tasks"); !strings.Contains(got, `"Labels":["bug","手机"]`) {
 		t.Fatalf("create: %v, list: %s", res, got)
+	}
+}
+
+func TestCreateTasksFiltersBatchParent(t *testing.T) {
+	st, _ := opsSetup(t)
+	tl := toolset(st, "demo", "")
+	res := call(t, tl, "create_tasks", map[string]any{"title": "订单改造", "tasks": []map[string]any{
+		{"title": "导入历史记录", "criteria": []string{"当导入时，应保存数据"}},
+		{"title": "展示订单列表", "criteria": []string{"当打开时，应显示订单"}, "deps": []string{"订单改造", "导入历史记录"}},
+	}})
+	created, ok := res["created"].([]any)
+	if !ok || len(created) != 2 {
+		t.Fatal(res)
+	}
+	task, err := st.Task(created[1].(map[string]any)["ID"].(string))
+	if err != nil || task.ParentID == "" || len(task.Deps) != 1 || task.Deps[0] != created[0].(map[string]any)["ID"] {
+		t.Fatalf("%v %v", task, err)
 	}
 }

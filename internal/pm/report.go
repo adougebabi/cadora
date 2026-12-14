@@ -69,23 +69,18 @@ func (a *Agent) reportTurn(ctx context.Context, projectID string, r *store.Repor
 	if err != nil {
 		return err
 	}
-	msgs = append(msgs, provider.Message{Role: "user", Content: note})
+	msgs = append(msgs, provider.Message{Role: "user", Content: note + "\n\n（回报时只能查看，可用的工具：" + strings.Join(reportTools, "、") + "；不要建任务或改动任何东西。）"})
 	tools := toolset(a.Store, projectID, "")
 	tools.vision = provider.AcceptsImages(a.Provider)
-	var defs []provider.Tool
-	for _, d := range tools.defs() {
-		for _, n := range reportTools {
-			if d.Function.Name == n {
-				defs = append(defs, d)
-			}
-		}
-	}
+	// All of PM's tools go in the request, as in a normal turn, so the prompt prefix (tools included) is the
+	// same and the provider's cache applies; only the looking tools actually run (see reportTools below).
+	defs := tools.defs()
 	var reply string
 	var reasoning *string
 	for i := 0; i < ReportSteps; i++ {
 		req := provider.Request{Messages: msgs, Tools: defs}
 		if i == ReportSteps-1 {
-			req.Tools = nil // last call: answer from what was found
+			req.NoToolCalls = true // last call: answer from what was found
 		}
 		res, err := a.Provider.Chat(ctx, req)
 		if err != nil {
@@ -94,7 +89,7 @@ func (a *Agent) reportTurn(ctx context.Context, projectID string, r *store.Repor
 		a.recordUsage(projectID, res)
 		m := res.Message
 		m.Role = "assistant"
-		if len(m.ToolCalls) == 0 || req.Tools == nil {
+		if len(m.ToolCalls) == 0 || req.NoToolCalls {
 			reply = strings.TrimSpace(m.Content)
 			reasoning = m.ReasoningContent
 			break

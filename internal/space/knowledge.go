@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"cadora/internal/flow"
 	"cadora/internal/knowledge"
 	"cadora/internal/store"
 )
@@ -32,12 +33,13 @@ func (n *Node) syncKnowledge(parent context.Context, w store.KnowledgeWant) {
 	}()
 	ctx, cancel := context.WithTimeout(parent, 2*time.Minute)
 	defer cancel()
-	sha, files, err := n.readKnowledge(ctx, w.Repo, w.Target)
+	sha, files, recipe, err := n.readKnowledge(ctx, w.Repo, w.Target)
 	if err != nil {
 		n.Log.Printf("knowledge %s: %v", w.ProjectID, err)
 		return
 	}
-	body := map[string]any{"sha": sha}
+	// The verification recipe goes along every time, changed or not: PM reads it to write checks that can run.
+	body := map[string]any{"sha": sha, "recipe": recipe}
 	if sha == w.Have {
 		body["unchanged"] = true
 	} else {
@@ -48,19 +50,21 @@ func (n *Node) syncKnowledge(parent context.Context, w store.KnowledgeWant) {
 	}
 }
 
-func (n *Node) readKnowledge(ctx context.Context, repo, target string) (string, map[string]string, error) {
+// readKnowledge reads the knowledge files and the verification recipe ("" when there is none) at the tip of
+// the target branch.
+func (n *Node) readKnowledge(ctx context.Context, repo, target string) (sha string, files map[string]string, recipe string, err error) {
 	cache, err := n.cache(ctx, repo, nil)
 	if err != nil {
-		return "", nil, err
+		return "", nil, "", err
 	}
 	ref := "origin/" + target
-	sha, err := git(ctx, cache, "rev-parse", ref)
+	sha, err = git(ctx, cache, "rev-parse", ref)
 	if err != nil {
-		return "", nil, fmt.Errorf("目标分支 %s 不存在", target)
+		return "", nil, "", fmt.Errorf("目标分支 %s 不存在", target)
 	}
 	sha = strings.TrimSpace(sha)
 	list, _ := git(ctx, cache, "ls-tree", "-r", "--name-only", ref, "--", knowledge.Dir)
-	files := map[string]string{}
+	files = map[string]string{}
 	for _, p := range strings.Split(list, "\n") {
 		p = strings.TrimSpace(p)
 		if p == "" || !knowledge.IsKnowledgePath(p) || len(files) >= 300 {
@@ -71,7 +75,10 @@ func (n *Node) readKnowledge(ctx context.Context, repo, target string) (string, 
 			files[p] = body
 		}
 	}
-	return sha, files, nil
+	if body, err := git(ctx, cache, "show", ref+":"+flow.RecipePath); err == nil && len(body) <= 64<<10 {
+		recipe = body
+	}
+	return sha, files, recipe, nil
 }
 
 // writeKnowledge commits the approved knowledge files on the task branch (started from the latest origin/dev).

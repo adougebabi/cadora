@@ -48,6 +48,9 @@ type RunSpec struct {
 	Merge      MergeSpec  `json:"merge"`
 	// Checks are the task's own checks (verify runs); the project recipe is read from the target branch.
 	Checks []model.Check `json:"checks,omitempty"`
+	// Criteria (verify runs) are the acceptance criteria no check covers, for the AI verify bot to judge with
+	// the engine (read-only, Brief says how). Empty: the verify run only runs checks.
+	Criteria []model.Criterion `json:"criteria,omitempty"`
 	// Files are artifacts the space downloads into the run directory first (e.g. the approved prototype).
 	// The brief refers to them as {{file:<path>}}; the space replaces that with the local path.
 	Files []RunFile `json:"files,omitempty"`
@@ -680,7 +683,7 @@ func (s *Store) prepareTask(projectID string, in NewTask) (*preparedTask, error)
 	return &preparedTask{NewTask: in, manualPlatformLabels: manual, readyChecks: readyChecks}, nil
 }
 
-func (s *Store) insertTask(tx *sql.Tx, projectID string, task *preparedTask, designs map[string]string, cards *dispatchBatch) error {
+func (s *Store) insertTask(tx *sql.Tx, projectID string, task *preparedTask, designs map[string]string, cards *dispatchBatch, deps *depIndex) error {
 	in := task.NewTask
 	if in.Pool {
 		b, err := selectBot(tx, projectID, "dev", in.Size, "", in.Bot)
@@ -718,9 +721,6 @@ func (s *Store) insertTask(tx *sql.Tx, projectID string, task *preparedTask, des
 			designPrototype = "" // set when the prototype is approved
 		}
 		designID = in.DesignTask
-		if !slices.Contains(in.Deps, designID) {
-			in.Deps = append(in.Deps, designID)
-		}
 	} else if in.Design {
 		p, err := projectTx(tx, projectID)
 		if err != nil {
@@ -732,10 +732,20 @@ func (s *Store) insertTask(tx *sql.Tx, projectID string, task *preparedTask, des
 		}
 		if designID != "" {
 			designs[group] = designID
-			in.Deps = append(in.Deps, designID)
 		}
 	}
 	if id, err = nextFreeID(tx, "task", "T-", "tasks"); err != nil {
+		return err
+	}
+	// Recognize the allocated ID so a self-reference gets the same error as an edit.
+	deps.ids[id] = true
+	if in.Deps, err = deps.resolveDeps(in.Deps); err != nil {
+		return err
+	}
+	if designID != "" && !slices.Contains(in.Deps, designID) {
+		in.Deps = append(in.Deps, designID)
+	}
+	if err := deps.ancestors.validate(id, in.Deps); err != nil {
 		return err
 	}
 	if _, err := tx.Exec("INSERT INTO tasks("+taskCols+") VALUES(?,?,'dev',?,'ready','',?,?,?,0,?,'','','','[]',?,?,?,'',?)",
@@ -1216,6 +1226,9 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			if c.kind == "verify" || c.kind == "integrate" {
 				// Integrate reruns the task's own checks after syncing the latest target in (rule merge-strategy).
 				decodeJSON(c.checks, &sp.Checks)
+			}
+			if c.kind == "verify" {
+				aiVerifySpec(&sp, c.title, c.brief, criteria, func(k string) (engine.CustomDef, bool) { return customEngineTx(tx, k) })
 			}
 			if c.kind == "investigate" {
 				sp.Engine.ReadOnly = true
@@ -2026,7 +2039,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				acc.SpaceName = spaceName
 			}
 			syncing := f.syncing()
-			acc.AutoMerge = v.Passed && p.Settings.AutoMerge && !f.repairing()
+			acc.AutoMerge = v.Verified() && p.Settings.AutoMerge && !f.repairing() // unverified criteria wait for the person
 			if !v.Passed && !syncing && !f.repairing() {
 				// It goes back to its dev bot (or to the person at the rework cap): say which round this is.
 				back, _ := flow.Rework(t.ReworkCount, p.Settings.ReworkCap)
@@ -2057,13 +2070,17 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			evidence := []map[string]string{}
 			for _, sh := range r.Screenshots {
 				if sh.ArtifactID != "" {
-					evidence = append(evidence, map[string]string{"kind": "screenshot", "label": fmt.Sprintf("%s · %dpx", sh.Name, sh.Viewport), "artifactId": sh.ArtifactID, "viewport": fmt.Sprint(sh.Viewport)})
+					label := fmt.Sprintf("%s · %dpx", sh.Name, sh.Viewport)
+					if sh.Viewport == 0 {
+						label = sh.Name // the AI verify bot's evidence
+					}
+					evidence = append(evidence, map[string]string{"kind": "screenshot", "label": label, "artifactId": sh.ArtifactID, "viewport": fmt.Sprint(sh.Viewport)})
 				}
 			}
 			evidence = append(evidence, map[string]string{"kind": "checks", "label": "检查结果"})
 			body := map[string]any{"taskId": taskID, "phase": "result", "outcome": outcomeTone, "headline": v.Summary, "evidence": evidence, "acceptanceResult": acc}
 			// Freeze this run's verdict. Later rework must not change historical cards.
-			if v.Passed && !r.NoRecipe && len(r.Checks) > 0 && len(v.Criteria) > 0 {
+			if v.Verified() && !r.NoRecipe && len(r.Checks) > 0 && len(v.Criteria) > 0 {
 				checks := slices.Clone(r.Checks)
 				for i := range checks {
 					checks[i].Output = ""
@@ -2104,8 +2121,17 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				return queueRun(tx, now, taskID, "integrate", "", 1)
 			}
 			tx.Exec("UPDATE tasks SET state='awaiting_merge', updated=? WHERE id=?", now, taskID)
+			headline := fmt.Sprintf("%s %s 已验收通过，等你合并", taskID, t.Title)
+			if !v.Verified() {
+				// Nothing failed, but not every criterion was proved: say so, never a plain "passed".
+				headline = fmt.Sprintf("%s %s 有 %d 条验收标准没有被验证，请你确认后再合并", taskID, t.Title, len(v.Unverified))
+				if p.Settings.AutoMerge {
+					headline += "（因此没有自动合并）"
+				}
+			}
 			_, err = insertMessage(tx, now, "pm:"+t.ProjectID, "pm", "result", map[string]any{"taskId": taskID, "phase": "result", "outcome": "pass",
-				"headline": fmt.Sprintf("%s %s 已验收通过，等你合并", taskID, t.Title), "detail": v.Summary,
+				"unverified": len(v.Unverified),
+				"headline":   headline, "detail": v.Summary,
 				"evidence": evidence,
 				"actions":  []map[string]any{{"id": "back", "label": "打回"}, {"id": "merge", "label": "合并", "primary": true}}})
 			return err

@@ -1,0 +1,111 @@
+package store
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"cadora/internal/engine"
+	"cadora/internal/flow"
+	"cadora/internal/model"
+)
+
+// AI verification: a verify bot whose engine is an agent (Claude Code, Codex, …) — not the "script"
+// engine — also judges the acceptance criteria that no command or request covers. The space runs the
+// engine read-only on the task branch, with the recipe's services up, after the checks. The engine writes
+// verdict.json; each criterion comes back pass, fail (back to dev with the reason) or unverified.
+
+// VerifyAIMinutes is the least time a verify run gets when the verify bot judges criteria with an engine:
+// setup, services, checks, and the engine looking at the change and the running app.
+const VerifyAIMinutes = 45
+
+// aiVerifier reports whether a verify bot's engine can judge criteria (an agent CLI engine).
+// The script engine only runs commands; the API engine's settings are per instance and not passed to
+// verify runs.
+func aiVerifier(engineKey string) bool {
+	return engineKey != "" && engineKey != "script" && !isAPIKey(engineKey)
+}
+
+// uncheckedCriteria are the criteria none of the task's checks covers.
+func uncheckedCriteria(criteria []model.Criterion, checks []model.Check) []model.Criterion {
+	var out []model.Criterion
+	for _, c := range criteria {
+		covered := false
+		for _, ck := range checks {
+			if slices.Contains(ck.Criteria, c.ID) {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// VerdictFile is the file the AI verify bot writes into its output directory.
+const VerdictFile = "verdict.json"
+
+// renderVerifyBrief is the AI verify bot's instructions: the task, the criteria to judge, and the verdict
+// it must write. {{out}} is the run's output directory (OutPlaceholder); $BASE_URL is the recipe's first
+// service when the recipe starts one.
+func renderVerifyBrief(taskID, title, brief, target, branch string, criteria []model.Criterion) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# 验收任务 %s：%s\n\n", taskID, title)
+	b.WriteString("你是验收 bot。开发 bot 已经在分支 " + branch + " 上完成了这个任务，脚本检查也跑过了。")
+	b.WriteString("你的工作是逐条判断下面这些**没有脚本检查覆盖**的验收标准是否真的做到了，并留下证据。你不写代码，不修 bug。\n\n")
+	if s := strings.TrimSpace(brief); s != "" {
+		if r := []rune(s); len(r) > 3000 {
+			s = string(r[:3000]) + "…"
+		}
+		b.WriteString("## 任务说明（给开发 bot 的原文）\n" + s + "\n\n")
+	}
+	b.WriteString("## 要你判断的验收标准\n")
+	for _, c := range criteria {
+		fmt.Fprintf(&b, "- %s：%s\n", c.ID, c.Text)
+	}
+	fmt.Fprintf(&b, `
+## 怎么验
+- 当前目录是任务分支的代码。先看改动：git diff origin/%[1]s...HEAD（加 --stat 看范围）。
+- 验收配方里的服务已经跑起来了：BASE_URL 是第一个服务的地址，每个服务还有自己的 BASE_URL_<服务名大写>（比如 BASE_URL_API）。先 env | grep BASE_URL 看有哪些。环境变量为空就是没有服务，只能读代码。服务怎么起的、登录用的测试账号，写在目标分支的验收配方里：git show origin/%[1]s:%[4]s
+- 能从外部验证的就从外部验证：
+  - 接口：curl "$BASE_URL_API/..."（或对应服务的地址），把请求和关键返回存成证据；
+  - 界面：在 %[2]s/ 下写 Playwright 脚本（node 运行，或 npx playwright screenshot），打开页面、点到相关状态、截图到 %[2]s/evidence/。
+- 只读代码就能确认的（比如纯重构、文案、配置），可以靠读代码判断，但在 reason 里写清楚依据（文件和行）。
+- 不要改仓库里的文件，不要提交，不要停止或重启服务。临时文件只写在 %[2]s/ 下。
+
+## 判断标准
+- pass：你看到了直接证据，证明这条标准做到了。
+- fail：你看到了证据，证明没做到或做错了。reason 写清楚现象和复现步骤，开发 bot 会照着修。
+- unverified：拿不到足够证据下结论（服务没起来、要登录、要真实数据等）。不要猜，宁可 unverified。
+
+## 交付
+最后写 %[2]s/%[3]s（UTF-8，严格 JSON）：
+{
+  "criteria": [
+    {"id": "C1", "status": "pass | fail | unverified", "reason": "一两句话：看到了什么，依据是什么", "evidence": ["evidence/c1-home.png"]}
+  ]
+}
+每条要你判断的标准都要有一项。evidence 是 %[2]s/ 下的相对路径，截图、请求记录都行，每个文件尽量小，总共最多 20 个。
+`, target, OutPlaceholder, VerdictFile, flow.RecipePath)
+	return b.String()
+}
+
+// aiVerifySpec fills in a verify run's AI part when its bot can judge criteria and some criteria have no
+// check. Otherwise the run is checks only, and criteria without a check end up unverified.
+func aiVerifySpec(sp *RunSpec, title, brief string, criteria []model.Criterion, custom func(string) (engine.CustomDef, bool)) {
+	todo := uncheckedCriteria(criteria, sp.Checks)
+	if len(todo) == 0 || !aiVerifier(sp.Engine.Key) {
+		return
+	}
+	sp.Criteria = todo
+	sp.Engine.ReadOnly = true
+	sp.Engine.MaxMinutes = max(sp.Engine.MaxMinutes, VerifyAIMinutes)
+	sp.Brief = renderVerifyBrief(sp.TaskID, title, brief, sp.Repo.Target, sp.Repo.Branch, todo)
+	if !engine.Builtin(sp.Engine.Key) {
+		if d, ok := custom(sp.Engine.Key); ok {
+			sp.Engine.Custom = &d
+		}
+	}
+}

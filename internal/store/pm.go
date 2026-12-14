@@ -114,6 +114,24 @@ func (s *Store) RecentMessages(conversationID string, n int) ([]model.Message, e
 	return all, nil
 }
 
+// ChatWindow returns the conversation's tail for PM, oldest first, without system notices, holding at least
+// least messages (when there are that many) and fewer than least+step. Its first message only moves forward
+// step messages at a time — not one per new message as a sliding window would — so between those jumps the
+// history PM is sent only grows at the end and the model provider's prefix cache keeps matching it.
+func (s *Store) ChatWindow(conversationID string, least, step int) ([]model.Message, error) {
+	all, err := s.RecentMessages(conversationID, int(^uint(0)>>1))
+	if err != nil {
+		return nil, err
+	}
+	if step < 1 {
+		step = 1
+	}
+	if len(all) > least {
+		all = all[(len(all)-least)/step*step:]
+	}
+	return all, nil
+}
+
 // ---------- constraints: the person's own words, never summarised ----------
 
 type Constraint struct {

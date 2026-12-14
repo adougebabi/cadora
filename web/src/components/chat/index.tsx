@@ -877,7 +877,12 @@ function GeneralResult({ m, onTaskClick }: { m: ResultCardMessage; onTaskClick?:
         <ChatCardMeta>
           <TaskRef id={m.taskId} onClick={onTaskClick} />
           {m.phase !== 'result' && <Pill tone="neutral">{m.phase === 'ack' ? t('chat.phaseAck') : t('chat.phaseProgress')}</Pill>}
-          {m.outcome === 'pass' && (
+          {m.outcome === 'pass' && (m.unverified ?? 0) > 0 && (
+            <Pill tone="warning">
+              {t('chat.outcomeUnverified', { count: m.unverified })}
+            </Pill>
+          )}
+          {m.outcome === 'pass' && !((m.unverified ?? 0) > 0) && (
             <Pill tone="success">
               {t('chat.outcomePass')}
             </Pill>
