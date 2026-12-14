@@ -25,7 +25,8 @@ export type BotStatus = 'idle' | 'working' | 'stuck' | 'waiting' | 'offline'
 
 export type SpaceState = 'online' | 'offline' | 'disabled'
 
-export type CheckStatus = 'pass' | 'fail' | 'error' | 'baseline_fail' | 'skip'
+/** unverified: nothing proved it — no check covered the criterion and the AI verify bot could not tell. */
+export type CheckStatus = 'pass' | 'fail' | 'error' | 'baseline_fail' | 'skip' | 'unverified'
 
 export interface Project {
   id: string
@@ -684,6 +685,8 @@ export interface AcceptanceResult {
   state: '' | 'running' | 'passed' | 'failed' | 'stopped'
   summary?: string
   items?: AcceptanceItem[]
+  /** How many acceptance criteria nothing proved: a passed result with some is not a full pass. */
+  unverified?: number
   current?: number
   total?: number
   startedAt?: number
@@ -708,6 +711,8 @@ export interface ResultCardMessage extends MessageBase {
   headline: string
   detail?: string
   outcome?: 'pass' | 'fail' | 'info'
+  /** Criteria nothing proved (PM's "waiting for merge" card): shown as a warning, never as a plain pass. */
+  unverified?: number
   evidence?: { kind: 'screenshot' | 'link' | 'checks'; label: string; artifactId?: string; viewport?: string }[]
   actions?: { id: string; label: string; primary?: boolean }[]
 }
@@ -794,7 +799,7 @@ export type Message =
 
 export interface CheckResult {
   id: string
-  status: 'pass' | 'fail' | 'error' | 'skip' | 'baseline_fail'
+  status: 'pass' | 'fail' | 'error' | 'skip' | 'baseline_fail' | 'unverified'
   summary?: string
   criteria?: string[]
   output?: string
@@ -832,6 +837,9 @@ export interface Spend {
   runs: number
   minutes: number
   pmTokens: number
+  /** PM's prompt tokens today, and the part the model provider served from its prompt cache. */
+  pmInput?: number
+  pmCached?: number
   budget: number
 }
 

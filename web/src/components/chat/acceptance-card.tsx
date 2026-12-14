@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Check, ChevronRight, CornerDownRight, Hourglass, Minus, X } from 'lucide-react'
+import { Check, ChevronRight, CircleHelp, CornerDownRight, Hourglass, Minus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { useProjects } from '@/lib/queries'
 import { api } from '@/lib/backend'
 import { commitHref } from '@/lib/repo-links'
-import { failedItems, formatElapsed, progressText } from '@/lib/acceptance'
+import { failedItems, formatElapsed, progressText, unverifiedItems } from '@/lib/acceptance'
 import type { AcceptanceResult, Bot, ResultCardMessage, Task } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { ChatCard, ChatCardBody, ChatCardText } from './card'
@@ -61,6 +61,9 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick 
   const passed = result.state === 'passed'
   const failures = failedItems(result).length
   const allPassed = items.every(item => item.passed && item.status !== 'skip')
+  // Nothing failed but some criteria were never proved: a warning, never "passed".
+  const unverified = result.unverified || unverifiedItems(result).length
+  const unproved = passed && unverified > 0
   const bot = result.botId ? lookup?.(result.botId) : undefined
   const recipient = bot ? <MentionChip bot={bot} onOpenChange={fresh} /> : result.botName || result.botId
   const returned = !result.escalated && recipient
@@ -70,12 +73,13 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick 
     <ol aria-label="检查项" className="space-y-1 text-sm leading-5 [overflow-wrap:anywhere]">
       {items.map(item => {
         const skipped = item.status === 'skip'
-        const Icon = skipped ? Minus : item.passed ? Check : X
+        const unknown = item.status === 'unverified'
+        const Icon = skipped ? Minus : item.passed ? Check : unknown ? CircleHelp : X
         const baseline = item.status === 'baseline_fail'
         return <li key={item.no} className="flex gap-1.5">
-          <Icon aria-hidden className={cn('mt-0.5 size-4 shrink-0', baseline || skipped ? 'text-muted-foreground' : item.passed ? 'text-success' : 'text-destructive')} />
+          <Icon aria-hidden className={cn('mt-0.5 size-4 shrink-0', baseline || skipped ? 'text-muted-foreground' : item.passed ? 'text-success' : unknown ? 'text-warning' : 'text-destructive')} />
           <div>C{item.no}：{item.description.replace(/^C\d+\s*[:：]\s*/i, '')}
-            {skipped ? ' — 已跳过' : item.passed ? ' — 通过' : baseline ? ' — 基线未通过' : <> — <span className="text-destructive">未通过</span></>}
+            {skipped ? ' — 已跳过' : item.passed ? ' — 通过' : baseline ? ' — 基线未通过' : unknown ? <> — <span className="text-warning">未验证</span></> : <> — <span className="text-destructive">未通过</span></>}
             {!item.passed && item.reason && (item.reason.length > 60 ? <ChatCardBody detail={item.reason} /> : <span className="text-muted-foreground">（{item.reason}）</span>)}
           </div>
         </li>
@@ -86,11 +90,13 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick 
   return (
     <ChatCard>
       <ChatCardText className="px-3 py-3 sm:px-4">
-        <div className={cn('text-sm leading-6 font-semibold [overflow-wrap:anywhere]', passed
+        <div className={cn('text-sm leading-6 font-semibold [overflow-wrap:anywhere]', unproved
+          ? 'text-warning [&_button[data-task-chip]]:bg-warning/10 [&_button[data-task-chip]]:text-warning'
+          : passed
           ? 'text-success [&_button[data-task-chip]]:bg-success/10 [&_button[data-task-chip]]:text-success'
           : 'text-destructive [&_button[data-task-chip]]:bg-destructive/10 [&_button[data-task-chip]]:text-destructive')}>
           <TaskChip id={m.taskId} task={task} onClick={onTaskClick} onOpenChange={fresh} />{' '}
-          {passed ? <>自动验收通过{allPassed && <> · {items.length} 项检查全部通过</>}</> : <>验收未通过{failures > 0 && <> · {failures} 项未通过</>}{returned && <>，已退回至 {recipient}</>}</>}
+          {unproved ? <>验收没有发现问题 · {unverified} 条验收标准未验证，等你确认</> : passed ? <>自动验收通过{allPassed && <> · {items.length} 项检查全部通过</>}</> : <>验收未通过{failures > 0 && <> · {failures} 项未通过</>}{returned && <>，已退回至 {recipient}</>}</>}
         </div>
         {checks}
         {m.detail && <ChatCardBody detail={m.detail} />}

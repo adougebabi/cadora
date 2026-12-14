@@ -39,6 +39,7 @@ export function readAcceptance(raw: unknown): AcceptanceResult | undefined {
     runId: str(r.runId),
     summary: str(r.summary),
     items,
+    unverified: num(r.unverified),
     current: num(r.current),
     total: num(r.total),
     startedAt: num(r.startedAt),
@@ -72,5 +73,10 @@ export function progressText(a: AcceptanceResult): string | undefined {
 
 /** Checks that count against the change (a check already failing on the target branch does not). */
 export function failedItems(a: AcceptanceResult): AcceptanceItem[] {
-  return (a.items ?? []).filter(i => !i.passed && i.status !== 'baseline_fail')
+  return (a.items ?? []).filter(i => !i.passed && i.status !== 'baseline_fail' && i.status !== 'unverified')
+}
+
+/** Criteria nothing proved: neither passed nor failed, the person has to look. */
+export function unverifiedItems(a: AcceptanceResult): AcceptanceItem[] {
+  return (a.items ?? []).filter(i => i.status === 'unverified')
 }

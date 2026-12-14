@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"cadora/internal/brand"
+	"cadora/internal/flow"
 	"cadora/internal/knowledge"
 	"cadora/internal/model"
 )
@@ -114,11 +115,48 @@ func (s *Store) SaveKnowledge(spaceID, projectID, sha string, files map[string]s
 	})
 }
 
+// SaveRecipe keeps the verification recipe (flow.RecipePath) a space read on the target branch next to the
+// knowledge snapshot, so PM knows what verification provides when it writes checks. "" means there is none.
+// It is sent with every knowledge sync, after SaveKnowledge, so it follows the target branch.
+func (s *Store) SaveRecipe(spaceID, projectID, raw string) error {
+	if len(raw) > 64<<10 {
+		raw = ""
+	}
+	return s.write(nil, func(tx *sql.Tx) error {
+		var st model.ProjectSettings
+		var settings, files string
+		if err := tx.QueryRow("SELECT p.settings, COALESCE(k.files,'') FROM projects p LEFT JOIN knowledge_snapshots k ON k.project_id=p.id WHERE p.id=?", projectID).Scan(&settings, &files); err != nil {
+			return notFound("project", projectID)
+		}
+		decodeJSON(settings, &st)
+		if !spaceAllowed(tx, projectID, spaceID, "dev", st) && !spaceAllowed(tx, projectID, spaceID, "verify", st) {
+			return fail(403, "FORBIDDEN", "this space does not work on project %s", projectID)
+		}
+		if files == "" {
+			return nil // no snapshot yet: the next sync brings both
+		}
+		m := map[string]string{}
+		decodeJSON(files, &m)
+		if m[flow.RecipePath] == raw {
+			return nil
+		}
+		if raw == "" {
+			delete(m, flow.RecipePath)
+		} else {
+			m[flow.RecipePath] = raw
+		}
+		_, err := tx.Exec("UPDATE knowledge_snapshots SET files=? WHERE project_id=?", encodeJSON(m), projectID)
+		return err
+	})
+}
+
 // Knowledge is a project's parsed knowledge at the last snapshot (an empty base when none arrived yet).
 type Knowledge struct {
 	SHA  string          `json:"sha"`
 	At   int64           `json:"at"`
 	Base *knowledge.Base `json:"-"`
+	// Recipe is the target branch's verification recipe as the last sync saw it ("" when there is none).
+	Recipe string `json:"-"`
 }
 
 func (s *Store) Knowledge(projectID string) (*Knowledge, error) {
@@ -134,6 +172,7 @@ func (s *Store) Knowledge(projectID string) (*Knowledge, error) {
 	}
 	files := map[string]string{}
 	decodeJSON(raw, &files)
+	k.Recipe = files[flow.RecipePath]
 	fsys := fstest.MapFS{}
 	for p, c := range files {
 		fsys[p] = &fstest.MapFile{Data: []byte(c), Mode: 0o644}

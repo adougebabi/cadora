@@ -81,35 +81,47 @@ func SkipDesign(devState, designState string) (bool, string) {
 
 // CheckResult is one verification step reported by a space.
 type CheckResult struct {
-	ID       string   `json:"id"`
-	Status   string   `json:"status"` // pass, fail, error, skip, baseline_fail (fails on the target branch too)
+	ID string `json:"id"`
+	// Status: pass, fail, error, skip, baseline_fail (fails on the target branch too), or unverified (the AI
+	// verify bot looked at a criterion and could not say either way).
+	Status   string   `json:"status"`
 	Summary  string   `json:"summary,omitempty"`
 	Criteria []string `json:"criteria,omitempty"`
 	Output   string   `json:"output,omitempty"` // last lines, for the failure report
+	// AI marks a criterion judged by the verify bot's engine rather than by a command or request.
+	AI bool `json:"ai,omitempty"`
 }
 
 // Verdict is what verification means for the task.
 type Verdict struct {
 	Passed   bool
 	Criteria []model.Criterion // with statuses filled in
-	Debts    []string          // flags: things let through that a person should look at
-	Report   string            // failure report handed to the dev bot on rework
-	Summary  string            // one line for people, e.g. "3 项检查通过"
+	// Unverified are the criteria nothing proved: no check covered them and the AI verify bot did not
+	// either. Passed can still be true (nothing failed), but such a verdict is never a silent pass: the
+	// task waits for the person instead of merging on its own.
+	Unverified []string
+	Debts      []string // flags: things let through that a person should look at
+	Report     string   // failure report handed to the dev bot on rework
+	Summary    string   // one line for people, e.g. "3 项检查通过"
 }
 
-// Judge turns check results into a verdict. Verification passes when no check failed.
-// Criteria without a check are "suggested" and leave a debt (design §6.2 step 5). No recipe at all
-// is a Flag, not a Stop: the task moves on and the person is asked to add one.
+// Verified reports whether every acceptance criterion was proved by a check or the AI verify bot.
+func (v Verdict) Verified() bool { return v.Passed && len(v.Unverified) == 0 }
+
+// Judge turns check results into a verdict. Verification passes when no check failed. A criterion counts
+// as proved only when a check (a command, a request, or the AI verify bot) covering it passed; the others
+// are "unverified" and leave a debt (design §6.2 step 5). No recipe at all is a Flag, not a Stop: the task
+// moves on, but nothing about it counts as verified.
 func Judge(criteria []model.Criterion, results []CheckResult, noRecipe bool) Verdict {
 	v := Verdict{Passed: true}
-	covered := map[string]string{} // criterion → worst status
+	covered := map[string]string{} // criterion → strongest status: fail > pass > unverified
 	pass, fail, baseline := 0, 0, 0
 	var report []string
 	for _, r := range results {
 		switch r.Status {
 		case "pass":
 			pass++
-		case "skip":
+		case "skip", "unverified":
 		case "baseline_fail":
 			// Already broken on the target branch: not this change's fault, but worth knowing.
 			baseline++
@@ -123,9 +135,17 @@ func Judge(criteria []model.Criterion, results []CheckResult, noRecipe bool) Ver
 			}
 			report = append(report, line)
 		}
+		status := "pass"
+		switch r.Status {
+		case "pass", "baseline_fail":
+		case "skip", "unverified":
+			status = "unverified"
+		default:
+			status = "fail"
+		}
 		for _, c := range r.Criteria {
-			if covered[c] != "fail" {
-				covered[c] = map[bool]string{true: "pass", false: "fail"}[r.Status == "pass" || r.Status == "skip" || r.Status == "baseline_fail"]
+			if rank[status] > rank[covered[c]] {
+				covered[c] = status
 			}
 		}
 	}
@@ -136,19 +156,24 @@ func Judge(criteria []model.Criterion, results []CheckResult, noRecipe bool) Ver
 		case "fail":
 			c.Status = "fail"
 		default:
-			c.Status = "suggested"
-			v.Debts = append(v.Debts, fmt.Sprintf("%s 没有对应的验收检查", c.ID))
+			c.Status = "unverified"
+			v.Unverified = append(v.Unverified, c.ID)
+			v.Debts = append(v.Debts, fmt.Sprintf("%s 没有被验证（没有对应的检查，验收 bot 也没能确认）", c.ID))
 		}
 		v.Criteria = append(v.Criteria, c)
 	}
 	if noRecipe {
-		v.Debts = append(v.Debts, "项目还没有验收配方（"+RecipePath+"），这次没有自动检查")
+		v.Debts = append(v.Debts, "项目还没有验收配方（"+RecipePath+"），这次没有回归检查")
 	}
 	switch {
-	case noRecipe:
-		v.Summary = "没有验收配方，未做自动检查"
 	case fail > 0:
 		v.Summary = fmt.Sprintf("%d 项检查未通过，%d 项通过", fail, pass)
+	case pass == 0 && len(v.Unverified) > 0:
+		v.Summary = fmt.Sprintf("没有做任何有效检查，%d 条验收标准都未验证", len(v.Unverified))
+	case len(v.Unverified) > 0:
+		v.Summary = fmt.Sprintf("%d 项检查通过，但 %d 条验收标准未验证", pass, len(v.Unverified))
+	case noRecipe:
+		v.Summary = fmt.Sprintf("%d 项检查通过（没有验收配方，未做回归检查）", pass)
 	case baseline > 0:
 		v.Summary = fmt.Sprintf("%d 项检查通过，%d 项基线失败（与这次改动无关）", pass, baseline)
 	default:
@@ -159,6 +184,10 @@ func Judge(criteria []model.Criterion, results []CheckResult, noRecipe bool) Ver
 	}
 	return v
 }
+
+// rank orders what a criterion's checks say: a failure beats everything; a pass beats "could not tell"
+// (unverified is the absence of evidence, not evidence against).
+var rank = map[string]int{"": 0, "unverified": 1, "pass": 2, "fail": 3}
 
 // RecipePath is where a project's verification recipe lives in its repository.
 var RecipePath = brand.RepoDir + "/recipes/verify.yaml"

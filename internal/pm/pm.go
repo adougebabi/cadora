@@ -180,8 +180,9 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		w.round()
 		req := provider.Request{Messages: msgs, Tools: tools.defs(), OnDelta: w.write}
 		if i == MaxSteps-1 || spent >= MaxTurnTokens {
-			// Out of steps or budget: answer now from what was found, saying what is still open.
-			req.Tools = nil
+			// Out of steps or budget: answer now from what was found, saying what is still open. The tools stay
+			// in the request (only calling them is off) so the prompt prefix, and its cache, stay the same.
+			req.NoToolCalls = true
 			req.Messages = append(append([]provider.Message{}, msgs...), provider.Message{Role: "system",
 				Content: "这一轮能用的步数到了。不要再调用工具，根据已经查到的直接回答他；没查完的部分说清楚查到哪了、下一步是什么。"})
 		}
@@ -224,7 +225,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 			reply = m.Content
 			break
 		}
-		if len(m.ToolCalls) == 0 || req.Tools == nil {
+		if len(m.ToolCalls) == 0 || req.NoToolCalls {
 			reply = strings.TrimSpace(m.Content)
 			break
 		}

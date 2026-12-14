@@ -64,8 +64,12 @@ type Spend struct {
 	Minutes  int     `json:"minutes"`
 	PMTokens int64   `json:"pmTokens"`
 	// AssistTokens are the helper model's tokens (summaries, failure explanations), kept apart from PM's.
-	AssistTokens int64   `json:"assistTokens"`
-	Budget       float64 `json:"budget"`
+	AssistTokens int64 `json:"assistTokens"`
+	// PMInput and PMCached are PM's prompt tokens and the part of them the model provider read from its
+	// prompt cache (PMCached/PMInput is PM's cache hit rate).
+	PMInput  int64   `json:"pmInput"`
+	PMCached int64   `json:"pmCached"`
+	Budget   float64 `json:"budget"`
 }
 
 func spendTx(tx *sql.Tx, projectID, day string) Spend {
@@ -73,8 +77,10 @@ func spendTx(tx *sql.Tx, projectID, day string) Spend {
 	var secs int64
 	tx.QueryRow(`SELECT COALESCE(SUM(cost),0), COALESCE(SUM(CASE WHEN kind='run' THEN 1 ELSE 0 END),0), COALESCE(SUM(seconds),0),
 		COALESCE(SUM(CASE WHEN kind='pm' THEN tokens_in+tokens_out ELSE 0 END),0),
-		COALESCE(SUM(CASE WHEN kind='assist' THEN tokens_in+tokens_out ELSE 0 END),0) FROM usage_ledger WHERE project_id=? AND day=?`, projectID, day).
-		Scan(&sp.Cost, &sp.Runs, &secs, &sp.PMTokens, &sp.AssistTokens)
+		COALESCE(SUM(CASE WHEN kind='assist' THEN tokens_in+tokens_out ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN kind='pm' THEN tokens_in ELSE 0 END),0),
+		COALESCE(SUM(CASE WHEN kind='pm' THEN tokens_cached ELSE 0 END),0) FROM usage_ledger WHERE project_id=? AND day=?`, projectID, day).
+		Scan(&sp.Cost, &sp.Runs, &secs, &sp.PMTokens, &sp.AssistTokens, &sp.PMInput, &sp.PMCached)
 	sp.Minutes = int((secs + 59) / 60)
 	return sp
 }

@@ -15,7 +15,7 @@ type lookForever struct{ calls atomic.Int32 }
 func (*lookForever) Name() string { return "look-forever" }
 func (p *lookForever) Chat(_ context.Context, req provider.Request) (provider.Response, error) {
 	p.calls.Add(1)
-	if len(req.Tools) == 0 {
+	if len(req.Tools) == 0 || req.NoToolCalls {
 		return provider.Response{Message: provider.Message{Role: "assistant", Content: "查到一半：队列正常，原型还没看完。"}}, nil
 	}
 	return provider.Response{Message: provider.Message{Role: "assistant", ToolCalls: []provider.ToolCall{{

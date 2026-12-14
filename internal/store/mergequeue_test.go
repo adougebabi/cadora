@@ -398,7 +398,8 @@ func TestNewWorkWaitsForOverlappingMerge(t *testing.T) {
 	}
 	ver := next(t, s, sp, "verify", a.ID)
 	next(t, s, sp, "dev", c.ID) // unrelated work goes on
-	s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "succeeded", NoRecipe: true})
+	// Auto-merge needs every criterion proved.
+	s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "succeeded", Checks: []flow.CheckResult{{ID: "c1", Status: "pass", Criteria: []string{"C1"}}}})
 	in := next(t, s, sp, "integrate", a.ID)
 	if r, _ := s.NextRun(sp); r != nil {
 		t.Fatalf("B started while A was merging: %+v", r)

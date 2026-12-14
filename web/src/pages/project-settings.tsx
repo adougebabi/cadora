@@ -273,6 +273,11 @@ function BudgetSection({ project, onSave }: { project: Project; onSave: (patch: 
               {t('settings.spentToday', { cost: spend.data.cost.toFixed(2), runs: spend.data.runs, minutes: spend.data.minutes })}
             </p>
           )}
+          {spend.data?.pmInput ? (
+            <p className="text-[13px] text-muted-foreground">
+              {t('settings.pmCacheToday', { input: spend.data.pmInput.toLocaleString(), rate: ((100 * (spend.data.pmCached ?? 0)) / spend.data.pmInput).toFixed(1) })}
+            </p>
+          ) : null}
         </div>
         <Row label={t('settings.taskMaxRuns')} hint={t('settings.taskMaxRunsHint')}>
           <Stepper label={t('settings.taskMaxRuns')} value={s.taskMaxRuns || 8} max={20} onChange={(v) => onSave({ taskMaxRuns: v })} />

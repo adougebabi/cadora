@@ -648,8 +648,14 @@ func TestTwoSpacesSerialMerge(t *testing.T) {
 	}
 	b1, _ := st.AddBot("demo", "dev", "甲", "script")
 	b2, _ := st.AddBot("demo", "dev", "乙", "script")
-	t1, _ := st.CreateTask("demo", store.NewTask{Title: "加 a", Brief: "sleep 1; echo a > a.txt; echo 好了", Bot: b1.ID, Areas: []string{"a.txt"}})
-	t2, _ := st.CreateTask("demo", store.NewTask{Title: "加 b", Brief: "sleep 1; echo b > b.txt; echo 好了", Bot: b2.ID, Areas: []string{"b.txt"}})
+	// Auto-merge needs every criterion proved by a check.
+	proved := func(file string) ([]model.Criterion, []model.Check) {
+		return []model.Criterion{{Text: "当打开 " + file + " 时，应能看到内容"}}, []model.Check{{ID: "c1", Run: "test -s " + file, Criteria: []string{"C1"}}}
+	}
+	c1, k1 := proved("a.txt")
+	c2, k2 := proved("b.txt")
+	t1, _ := st.CreateTask("demo", store.NewTask{Title: "加 a", Brief: "sleep 1; echo a > a.txt; echo 好了", Bot: b1.ID, Areas: []string{"a.txt"}, Criteria: c1, Checks: k1})
+	t2, _ := st.CreateTask("demo", store.NewTask{Title: "加 b", Brief: "sleep 1; echo b > b.txt; echo 好了", Bot: b2.ID, Areas: []string{"b.txt"}, Criteria: c2, Checks: k2})
 
 	deadline := time.Now().Add(60 * time.Second)
 	for {
@@ -732,7 +738,9 @@ func TestParallelTasksOnOneFileAllLand(t *testing.T) {
 	var ids []string
 	for _, name := range []string{"a", "b", "c"} {
 		b, _ := st.AddBot("demo", "dev", "bot-"+name, "script")
-		task, _ := st.CreateTask("demo", store.NewTask{Title: "加 " + name, Brief: "sleep 1; echo " + name + " >> list.txt; echo 好了", Bot: b.ID})
+		// Auto-merge needs every criterion proved by a check.
+		task, _ := st.CreateTask("demo", store.NewTask{Title: "加 " + name, Brief: "sleep 1; echo " + name + " >> list.txt; echo 好了", Bot: b.ID,
+			Criteria: []model.Criterion{{Text: "当打开 list.txt 时，应能看到 " + name}}, Checks: []model.Check{{ID: "c1", Run: "grep -qx " + name + " list.txt", Criteria: []string{"C1"}}}})
 		ids = append(ids, task.ID)
 	}
 

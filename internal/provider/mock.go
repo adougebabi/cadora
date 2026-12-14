@@ -195,6 +195,11 @@ func (Mock) answer(req Request) (Response, error) {
 			if p := priorityFor(user); p != "" {
 				task["priority"] = p
 			}
+			if bugRe.MatchString(user) {
+				task["labels"] = []string{"bug"}
+			} else if !design {
+				task["no_design_reason"] = why // judged to have no interface change (PM's design gate)
+			}
 			if design {
 				// A design first is a bigger change: show a draft and build once the person agrees.
 				return call("propose_tasks", map[string]any{"tasks": []map[string]any{task},

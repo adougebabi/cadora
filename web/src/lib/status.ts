@@ -94,6 +94,7 @@ export const checkTone: Record<CheckStatus | 'suggested', Tone> = {
   baseline_fail: 'warning',
   skip: 'neutral',
   suggested: 'info',
+  unverified: 'warning',
 }
 
 export const roleColor: Record<Role | 'inbox', string> = {

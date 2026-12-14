@@ -51,26 +51,27 @@ var strArr = map[string]any{"type": "array", "items": map[string]any{"type": "st
 // createTasksParams is the create_tasks schema (shared by propose_tasks) plus extra top-level fields.
 func createTasksParams(extra map[string]any, required ...string) map[string]any {
 	taskFields := map[string]any{
-		"title":           map[string]any{"type": "string", "description": "短标题，20 字以内"},
-		"brief":           map[string]any{"type": "string", "description": "给开发 bot 的说明：背景、要做什么、注意什么"},
-		"criteria":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "验收标准，每条用「当……时，应……」"},
-		"module":          map[string]any{"type": "string", "description": "子任务涉及的模块名，同一模块统一命名，不列文件"},
-		"platform":        map[string]any{"type": "string", "enum": []string{"pc", "mobile", "both", "none", "auto"}, "description": "改动端：PC、手机、两端、无界面或按 areas 推断。端标签自动生成，无需写进 labels。"},
-		"areas":           map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "预计改动的目录或文件"},
-		"deps":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "要先完成的任务：已有任务写编号（如 T-12）；同一次调用里还没编号的任务，写排在它前面那个任务的完整标题。不能依赖自己、父任务或祖先任务，不要编 T-new-1 这类编号"},
-		"parent":          map[string]any{"type": "string", "description": "把这个任务挂到已有任务下做子任务时填父任务编号（如 T-5）；子任务不能再有子任务"},
-		"bot":             map[string]any{"type": "string", "description": "开发 bot 的 id；不填就派给第一个可用的开发 bot"},
-		"design":          map[string]any{"type": "boolean", "description": "有新页面、新交互或明显的界面改动时为 true：先让设计 bot 出原型，他确认后再开发。同一次调用里 design=true 的任务共用一个设计任务（一个设计 bot 一次设计完），不会每个任务各设计一次"},
-		"design_group":    map[string]any{"type": "string", "description": "很少用。同一次调用里确实是互不相关的几处界面、需要分开设计时，给每组起一个不同的名字；同名（或都不填）的共用一个设计任务"},
-		"design_title":    map[string]any{"type": "string", "description": "共用的设计任务的标题（不含「设计：」），比如「改版：整体框架」；不填就用这些任务的标题拼起来"},
-		"design_task":     map[string]any{"type": "string", "description": "已有一个还没完成的设计任务（如 T-57）覆盖这次改动时填它的编号：这个任务等它的原型确认后再开发，不另建设计任务，也不用再填 design"},
-		"images":          map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "他发的图片里和这个任务有关的编号（如 I-3，见消息里的「图片 N 张（编号 …）」）。设计稿、截图都要带上，设计 bot 和开发 bot 会拿到原图。不填时带上他最近几条消息里的所有图片；任务和图无关时传空数组 []"},
-		"design_reason":   map[string]any{"type": "string", "description": "一句话说明为什么要（或不要）先出设计，比如「新增设置页，交互要先确认」「只改接口，没有界面改动」。会显示在任务详情里，每个任务都写"},
-		"priority":        map[string]any{"type": "string", "enum": []string{"high", "medium", "low"}, "description": "优先级，同级按父任务分组并按创建顺序排队，手动位置优先，默认 medium"},
-		"size":            map[string]any{"type": "string", "enum": []string{"small", "medium", "large"}, "description": "预计工作量；不填为 medium。large 会被拒绝：拆成几个 medium/small 的任务，确实拆不开时填 no_split_reason"},
-		"no_split_reason": map[string]any{"type": "string", "description": "size=large 又确实拆不开时，一句话说明为什么（比如「一次数据迁移，拆开会留下半迁移的库」）。能拆就不要填"},
-		"labels":          map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "标签，0 到多个。优先用预置的 " + strings.Join(model.PresetLabels, "、") + "，都不合适时可以自定义（每个 20 字以内，最多 10 个）"},
-		"checks": map[string]any{"type": "array", "description": "证明验收标准的检查。能写就写：命令（run）或 HTTP 请求（url + contains）", "items": obj(map[string]any{
+		"title":            map[string]any{"type": "string", "description": "短标题，20 字以内"},
+		"brief":            map[string]any{"type": "string", "description": "给开发 bot 的说明：背景、要做什么、注意什么"},
+		"criteria":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "验收标准，每条用「当……时，应……」"},
+		"module":           map[string]any{"type": "string", "description": "子任务涉及的模块名，同一模块统一命名，不列文件"},
+		"platform":         map[string]any{"type": "string", "enum": []string{"pc", "mobile", "both", "none", "auto"}, "description": "改动端：PC、手机、两端、无界面或按 areas 推断。端标签自动生成，无需写进 labels。"},
+		"areas":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "预计改动的目录或文件"},
+		"deps":             map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "要先完成的任务：已有任务写编号（如 T-12）；同一次调用里还没编号的任务，写排在它前面那个任务的完整标题。不能依赖自己、父任务或祖先任务，不要编 T-new-1 这类编号"},
+		"parent":           map[string]any{"type": "string", "description": "把这个任务挂到已有任务下做子任务时填父任务编号（如 T-5）；子任务不能再有子任务"},
+		"bot":              map[string]any{"type": "string", "description": "开发 bot 的 id；不填就派给第一个可用的开发 bot"},
+		"design":           map[string]any{"type": "boolean", "description": "有新页面、新交互或明显的界面改动时为 true：先让设计 bot 出原型，他确认后再开发。同一次调用里 design=true 的任务共用一个设计任务（一个设计 bot 一次设计完），不会每个任务各设计一次"},
+		"design_group":     map[string]any{"type": "string", "description": "很少用。同一次调用里确实是互不相关的几处界面、需要分开设计时，给每组起一个不同的名字；同名（或都不填）的共用一个设计任务"},
+		"design_title":     map[string]any{"type": "string", "description": "共用的设计任务的标题（不含「设计：」），比如「改版：整体框架」；不填就用这些任务的标题拼起来"},
+		"design_task":      map[string]any{"type": "string", "description": "已有一个还没完成的设计任务（如 T-57）覆盖这次改动时填它的编号：这个任务等它的原型确认后再开发，不另建设计任务，也不用再填 design"},
+		"images":           map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "他发的图片里和这个任务有关的编号（如 I-3，见消息里的「图片 N 张（编号 …）」）。设计稿、截图都要带上，设计 bot 和开发 bot 会拿到原图。不填时带上他最近几条消息里的所有图片；任务和图无关时传空数组 []"},
+		"no_design_reason": map[string]any{"type": "string", "description": "设计环节开着、任务又改界面（新页面、交互、样式、布局）时默认要 design=true。只有他明确说不用出设计，或只是改文案这类不影响界面的小改动时，填这里说明原因（有他的原话就写原话）；修 bug 不用填"},
+		"design_reason":    map[string]any{"type": "string", "description": "一句话说明为什么要（或不要）先出设计，比如「新增设置页，交互要先确认」「只改接口，没有界面改动」。会显示在任务详情里，每个任务都写"},
+		"priority":         map[string]any{"type": "string", "enum": []string{"high", "medium", "low"}, "description": "优先级，同级按父任务分组并按创建顺序排队，手动位置优先，默认 medium"},
+		"size":             map[string]any{"type": "string", "enum": []string{"small", "medium", "large"}, "description": "预计工作量；不填为 medium。large 会被拒绝：拆成几个 medium/small 的任务，确实拆不开时填 no_split_reason"},
+		"no_split_reason":  map[string]any{"type": "string", "description": "size=large 又确实拆不开时，一句话说明为什么（比如「一次数据迁移，拆开会留下半迁移的库」）。能拆就不要填"},
+		"labels":           map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "标签，0 到多个。优先用预置的 " + strings.Join(model.PresetLabels, "、") + "，都不合适时可以自定义（每个 20 字以内，最多 10 个）"},
+		"checks": map[string]any{"type": "array", "description": "证明验收标准的检查：每条能用机器判断的标准都配一个，写法按上下文里的「验收环境」。命令（run）或 HTTP 请求（url + contains）。没有检查的标准由验收 bot 判断，判断不了就算未验证", "items": obj(map[string]any{
 			"criterion": map[string]any{"type": "integer", "description": "对应第几条验收标准（从 1 开始）"},
 			"run":       map[string]any{"type": "string", "description": "在仓库根目录运行、成功退出即通过的命令"},
 			"url":       map[string]any{"type": "string", "description": "请求的路径（服务上的）或完整 URL"},
@@ -260,6 +261,9 @@ func (t *tools) run(name, args string) (string, string) {
 		}
 		if err := json.Unmarshal([]byte(args), &in); err != nil || len(in.Tasks) == 0 {
 			return fail(fmt.Errorf("参数不对：需要 tasks 数组"))
+		}
+		if idx := t.missingDesign(args); len(idx) > 0 && !t.confirmed {
+			return fail(missingDesignError(args, idx))
 		}
 		if why := needsDraft(args); why != "" && !t.confirmed && strings.TrimSpace(in.DirectReason) == "" {
 			return fail(fmt.Errorf("%s，要先用 propose_tasks 出草案给他确认，他同意后再 confirm_draft；他明确说了不用确认直接建时，把他的原话填进 direct_reason", why))
