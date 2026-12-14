@@ -155,10 +155,14 @@ func TestDevTimeoutStopsSavesProgressAndResumes(t *testing.T) {
 		running: map[string]context.CancelFunc{},
 		runTimeout: func(spec store.RunSpec) time.Duration {
 			if spec.Engine.Key == hangKey {
-				return 300 * time.Millisecond
+				return 1500 * time.Millisecond
 			}
 			return 15 * time.Second
 		},
+	}
+	// Warm the bare repo cache so git setup does not consume the short timeout under parallel test load.
+	if _, err := node.cache(context.Background(), remote, nil); err != nil {
+		t.Fatal(err)
 	}
 
 	spec1 := store.RunSpec{
