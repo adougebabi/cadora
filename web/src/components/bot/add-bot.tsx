@@ -1,3 +1,4 @@
+import { instanceStatus } from '@/lib/types'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -26,17 +27,17 @@ export function EngineSelect({ list, value, change, close, disabled, current, sp
             <SelectItem key={e.key} value={e.key} disabled={unavailable(e)} className="min-h-11 text-[15px]">
               {e.label}
               <span className="ml-2 text-xs text-muted-foreground">
-                {e.key === 'api' ? unavailable(e) ? '未配置' : '已配置' : engineSpaces(e, spaces).length ? '空间可用' : '空间未检测到'}
+                {e.instance ? instanceStatus(e) : e.key === 'api' ? unavailable(e) ? '未配置' : '已配置' : engineSpaces(e, spaces).length ? '空间可用' : '空间未检测到'}
               </span>
             </SelectItem>
           ))}
         </SelectContent>
       </Select>
-      {list.some(unavailable) && <div className="flex items-center justify-between gap-2 text-[13px] text-muted-foreground">
+      {list.some(e => e.key === 'api' && unavailable(e)) && <div className="flex items-center justify-between gap-2 text-[13px] text-muted-foreground">
         API 引擎尚未配置
         <Link to="/settings" search={{ section: 'engines' }} onClick={close} className="inline-flex min-h-11 items-center font-medium text-primary">去设置</Link>
       </div>}
-      {selected?.key === 'api' && selected.api && apiReady(selected.api) && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{selected.api.model}</p>}
+      {selected?.api && apiReady(selected.api) && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{selected.api.model}</p>}
     </div>
   )
 }

@@ -4,15 +4,15 @@ import { Link } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
 import { useResetQuota, useSpaces } from '@/lib/queries'
 import { ChevronDown, History, Settings, TriangleAlert } from 'lucide-react'
-import type { Space, Task } from '@/lib/types'
+import { isApiEngineName, type Space, type Task } from '@/lib/types'
 
 type Engine = Space['engines'][number]
 
-export function ResetButton({ spaceId, name, localPause }: { spaceId: string; name: string; localPause?: boolean }) {
+export function ResetButton({ spaceId, name, localPause, instanceId }: { instanceId?: string; spaceId: string; name: string; localPause?: boolean }) {
   const action = useResetQuota()
   const submit = async () => {
     try {
-      await action.mutateAsync({ id: spaceId, engine: name })
+      await action.mutateAsync({ id: spaceId, engine: instanceId ?? name })
       toast.success('已提交解除和重试请求')
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '未能解除限制')
@@ -25,7 +25,7 @@ export function ResetButton({ spaceId, name, localPause }: { spaceId: string; na
   )
 }
 
-export function EngineLimit({ engine, spaceId, spaceName }: { spaceId: string; spaceName?: string; engine: Engine }) {
+export function EngineLimit({ engine, spaceId, spaceName, instanceName, compact }: { compact?: boolean; instanceName?: string; spaceId: string; spaceName?: string; engine: Engine }) {
   const { name, limitReason, limitReset, until = 0 } = engine
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
@@ -46,12 +46,12 @@ export function EngineLimit({ engine, spaceId, spaceName }: { spaceId: string; s
     <div role="status" className="flex items-start gap-2 rounded-md bg-muted px-3 py-2.5">
       <dt className="shrink-0"><TriangleAlert className="mt-0.5 size-4 text-warning" aria-hidden /><span className="sr-only">引擎状态</span></dt>
       <dd className="min-w-0 flex-1 space-y-2 tabular-nums [overflow-wrap:anywhere]">
-        <p className="font-medium">{spaceName && spaceName + ' · '}{name} · {label}</p>
+        {!compact && <p className="font-medium">{spaceName && spaceName + ' · '}{instanceName ?? name} · {label}</p>}
         <p>{limitReason || '暂停原因未记录'}</p>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p>{time ? name === 'API 引擎' ? `可在 ${time} 后手动重试` : limitReset ? `预计 ${time} 重置后重试` : `${time} 后重试`
+          <p>{time ? isApiEngineName(name) ? `可在 ${time} 后手动重试` : limitReset ? `预计 ${time} 重置后重试` : `${time} 后重试`
             : '下次重试时间未知，等待重新检测'}</p>
-          <div className="ml-auto"><ResetButton spaceId={spaceId} name={name} localPause={engine.localPause} /></div>
+          <div className="ml-auto"><ResetButton spaceId={spaceId} name={name} instanceId={engine.instanceId} localPause={engine.localPause} /></div>
         </div>
         {!!engine.probeAt && (
           <p className="text-xs text-muted-foreground">
@@ -110,7 +110,7 @@ export function QuotaActions({ task }: { task: Pick<Task, 'quotaTarget'> }) {
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2">
       <TaskResetButton target={target} />
-      {target.name === 'API 引擎' && <Button variant="ghost" size="touch" render={<Link to="/settings" search={{ section: 'engines' }} />}>
+      {isApiEngineName(target.name) && <Button variant="ghost" size="touch" render={<Link to="/settings" search={{ section: 'engines' }} />}>
         <Settings aria-hidden />去设置
       </Button>}
     </div>

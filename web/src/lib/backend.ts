@@ -3,4 +3,4 @@ import { httpApi } from './http'
 import { api as mockApi } from '@/mock/api'
 
 export const isMock = import.meta.env.VITE_DATA === 'mock'
-export const api: typeof httpApi = isMock ? (mockApi as unknown as typeof httpApi) : httpApi
+export const api: Omit<typeof httpApi, 'reassignTask'> & Pick<typeof mockApi, 'reassignTask'> = isMock ? (mockApi as unknown as typeof httpApi) : httpApi

@@ -55,17 +55,18 @@ function ApiRecovery({ task }: { task: Task }) {
   const spaces = useSpaces()
   const retry = useTaskAction()
   const space = spaces.data?.find(s => s.id === task.quotaTarget?.spaceId)
-  const limit = space?.engines.find(e => e.name === task.quotaTarget?.name)
-  const ready = apiReady(engines.data?.find(e => e.key === 'api')?.api)
+  const limit = space?.engines.find(e => task.instanceId ? e.instanceId === task.instanceId : e.name === task.quotaTarget?.name)
+  const instance = engines.data?.find(e => e.key === task.instanceId)?.instance
+  const ready = instance?.enabled && apiReady(instance)
   return (
     <div className="space-y-2 text-[13px]">
-      {space && limit && limit.state === 'limited' && <dl><EngineLimit spaceId={space.id} spaceName={space.name} engine={limit} /></dl>}
-      {limit?.state !== 'limited' && <p className="flex items-start gap-2 rounded-lg bg-muted p-3">
+      {space && limit && limit.state === 'limited' && <dl><EngineLimit spaceId={space.id} instanceName={instance?.name ?? task.instanceName} spaceName={space.name} engine={limit} /></dl>}
+      {(!task.quotaTarget || limit?.state === 'ok') && <p className="flex items-start gap-2 rounded-lg bg-muted p-3">
         <CircleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
         {task.quotaTarget ? '本地拦截已解除。请确认服务商额度已恢复，再手动重试。'
           : task.engineFailure === 'configuration' && ready ? '配置已补全，可手动重试。' : task.parkedReason}
       </p>}
-      {engines.isSuccess && !ready && task.engineFailure !== 'configuration' && <p className="text-muted-foreground">当前配置不完整，请先补全 API Key 和模型。</p>}
+      {engines.isSuccess && !ready && task.engineFailure !== 'configuration' && <p className="text-muted-foreground">{instance ? '此实例已停用，请启用或重新指派。' : '找不到此实例，请重新指派。'}</p>}
       <div className="flex flex-wrap gap-2">
         <Button size="touch" variant="outline" render={<Link to="/settings" search={{ section: 'engines' }} />}>去设置</Button>
         {ready && (!task.quotaTarget || limit?.state === 'ok') && <Button size="touch" disabled={retry.isPending}
@@ -123,6 +124,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
         <div className="contents @4xl:block @4xl:min-w-0 @4xl:space-y-6 @4xl:p-6">
           <div className="min-w-0 space-y-5 @max-4xl:px-4 @max-4xl:pt-3">
             <TaskHeading task={task} parent={parent} summary={summary} botName={bot ? botLabel(bot) : executorId} attempt={attempt} />
+            {task.instanceId && !task.quotaTarget && <p className="text-sm font-medium [overflow-wrap:anywhere]">API 引擎 · {task.instanceName}</p>}
             {task.state === 'canceled' ? task.parkedReason?.trim() && (
               <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">取消原因：{task.parkedReason}</p>
             ) : task.engineFailure ? <ApiRecovery task={task} /> : hasValue(task.parkedReason) && (
@@ -494,7 +496,7 @@ function RunRow({ run: r, spaceName, latest }: { run: Run; spaceName?: string; l
           <strong className="text-sm font-semibold text-foreground">{r.kind === 'dev' ? '执行' : t(`runKind.${r.kind}`)}</strong>
           {!!r.startedAt && <TimeAgo at={r.startedAt} />}
           {r.state !== 'succeeded' && <Pill tone={runTone[r.state]}>{r.state === 'running' ? '进行中' : t(`run.${r.state}`)}</Pill>}
-          {hasValue(r.engine) && <span>{r.engine}{hasValue(spaceName) && ` @ ${spaceName}`}</span>}
+          {hasValue(r.engine) && <span className="min-w-0 [overflow-wrap:anywhere]">{r.engine}{hasValue(spaceName) && ` @ ${spaceName}`}</span>}
           {r.usage?.known && <RunUsageText usage={r.usage} />}
         </span>
         <ChevronDown className={open ? 'size-4 rotate-180 text-muted-foreground transition-transform' : 'size-4 text-muted-foreground transition-transform'} />
