@@ -1,4 +1,3 @@
-import { runningTaskCount } from '@/lib/queue'
 import { useState, type ReactNode } from 'react'
 import { Link, Navigate } from '@tanstack/react-router'
 import { Boxes, UsersRound, ChevronDown, ChevronRight, Plus, Search } from 'lucide-react'
@@ -7,7 +6,7 @@ import { ListSkeleton, EmptyState, ErrorState } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { BotAvatar, MemberAvatar, PmUnreadDot } from '@/components/bot/avatar'
-import { useTasks, useAllBots, useConversations, useProjects } from '@/lib/queries'
+import { useAllBots, useConversations, useProjects } from '@/lib/queries'
 import { useIsDesktop } from '@/lib/use-desktop'
 import type { Conversation } from '@/lib/types'
 
@@ -116,9 +115,8 @@ function Workbench() {
             <section key={pid} aria-label={name}>
               <button type="button" aria-expanded={open} onClick={() => toggle(pid)}
                 className="-ms-1 flex min-h-11 w-full items-center gap-1.5 rounded-lg px-1 text-start text-base font-semibold">
-                <Chevron aria-hidden className="size-3.5" />
+                <Chevron aria-hidden className="size-3.5 shrink-0" />
                 <span className="truncate">{name}</span>
-                <RunningCount pid={pid} />
               </button>
               {open && (
                 <ul className="space-y-1">
@@ -171,18 +169,4 @@ function Row({ kind, pid, title, conversation, avatar }: {
         : <Link to="/p/$pid/group" params={{ pid }} search={{}} data-testid="workbench-row" className={className}>{body}</Link>}
     </li>
   )
-}
-
-function RunningCount({ pid }: { pid: string }) {
-  const tasks = useTasks(pid)
-  const count = tasks.data && runningTaskCount(tasks.data)
-  if (count === undefined) {
-    return <span className="ms-auto shrink-0 text-[13px] font-normal text-muted-foreground">
-      {tasks.isError ? '运行数获取失败' : '统计中…'}
-    </span>
-  }
-  return <span className="ms-auto inline-flex shrink-0 items-center gap-1.5 text-[13px] font-normal text-muted-foreground tabular-nums">
-    <span className={count ? 'size-2 rounded-full bg-info' : 'size-2 rounded-full bg-muted-foreground/50'} />
-    {count} 运行中
-  </span>
 }

@@ -53,7 +53,6 @@ import {
   isRunningTask,
   computeDropSlotIndex,
   computeMovePayload,
-  readyQueue,
   laneOf,
   laneCards,
   normalizePriority,
@@ -221,29 +220,6 @@ function ParentLevels({ summary }: { summary: ParentSummary }) {
   )
 }
 
-export function TaskQueue({ tasks, pid, label }: { tasks: Task[]; pid: string; label?: string }) {
-  const ready = readyQueue(tasks)
-  const waiting = tasks.filter(task => task.queueWait)
-  return (
-    <div className="mx-auto grid max-w-2xl gap-5 px-3 py-4 sm:px-5">
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold">任务队列</h2>
-        <Button variant="outline" size="touch" render={<Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board', label }} />}>返回看板</Button>
-      </div>
-      {[{ title: '排队中', list: ready }, { title: '等待中', list: waiting }].map(({ title, list }) => (
-        <section key={title} aria-label={title} className="grid gap-2">
-          <h3 className="text-sm font-medium">{title} <span className="text-muted-foreground tabular-nums">({list.length})</span></h3>
-          {!list.length && <p className="text-sm text-muted-foreground">暂无任务</p>}
-          {list.map(task => <div key={task.id} className="min-w-0">
-            <TaskRow task={task} />
-            {task.quotaTarget && <ResetButton {...task.quotaTarget} />}
-          </div>)}
-        </section>
-      ))}
-    </div>
-  )
-}
-
 /** A task number on a card as the T-105 TaskChip (T-191 C6): tap opens the task, hover shows its latest state. */
 function CardTaskChip({ task, bot }: { task: Task; bot?: Bot }) {
   const navigate = useNavigate()
@@ -382,6 +358,9 @@ export function SubtaskProgressLine({ subtasks, className }: { subtasks: readonl
   const { t } = useTranslation()
   const p = subtaskProgress(subtasks)
   const allDone = p.allDone
+  if (allDone && !p.done) {
+    return <span className="flex items-center gap-1.5 text-[13px] text-muted-foreground"><ListTree className="size-4" aria-hidden />{p.total} 个子任务均已取消</span>
+  }
   const Icon = allDone ? CircleCheck : ListTree
   return (
     <span
@@ -445,7 +424,8 @@ function SubtaskFold({ parent, subtasks, bots = [] }: { parent: Task; subtasks: 
           <ul id={listId} data-subtask-list={parent.id} aria-label={t('subtask.listAria', { id: parent.id })} className="grid gap-2 px-1.5 pt-1.5 lg:gap-0.5 lg:pt-0.5">
             {subtasks.map(sub => {
               const blocked = isBlockedSubtask(sub)
-              const reason = blocked ? blockedReason(sub) || t(`taskState.${sub.state}`) : queueText(sub)
+              const canceled = sub.state === 'canceled'
+              const reason = canceled ? '' : blocked ? blockedReason(sub) || t(`taskState.${sub.state}`) : queueText(sub)
               return (
                 <li key={sub.id} data-subtask-id={sub.id} className={cn('min-w-0 rounded-md', blocked && 'bg-warning/10')}>
                   <div className="flex min-w-0 items-center gap-1 overflow-hidden rounded-md ps-1.5 transition-colors hover:bg-muted">
@@ -468,6 +448,9 @@ function SubtaskFold({ parent, subtasks, bots = [] }: { parent: Task; subtasks: 
                     <TaskStateBadge state={sub.state} className="shrink-0" />
                   </Link>
                   </div>
+                  {canceled && sub.parkedReason?.trim() && (
+                    <p className="px-2 pb-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">{blockedReason(sub)}</p>
+                  )}
                   {sub.quotaTarget && <ResetButton {...sub.quotaTarget} />}
                 </li>
               )
@@ -630,6 +613,7 @@ const emptyHints = {
 }
 
 function hasProblem(task: Task) {
+  if (task.state === 'canceled') return false
   return !!task.parkedReason || !!task.queueWait || /失败|阻塞|blocked|failed/i.test(task.waiting ?? '') ||
     task.criteria.some(c => c.status === 'fail' || c.status === 'error') ||
     task.flags.some(flag => /失败|阻塞|blocked|failed/i.test(flag))
@@ -881,10 +865,6 @@ export function TaskBoard({
   const designAll = useMemo(() => laneCards(labeled, 'design'), [labeled])
   const mergeAll = useMemo(() => laneCards(labeled, 'merge'), [labeled])
   const doneAll = useMemo(() => laneCards(labeled, 'done'), [labeled])
-  const laneCounts = useMemo<Record<ToggleableLaneKey, number>>(
-    () => ({ design: designAll.length, merge: mergeAll.length, done: doneAll.length }),
-    [designAll.length, mergeAll.length, doneAll.length],
-  )
   // Failed or blocked cards per folded lane, counted before search and status filters so a fold never hides them.
   const laneProblems = useMemo<Record<ToggleableLaneKey, number>>(() => {
     const problems = (list: Task[]) => list.filter(task => hasLaneProblem(task) || (subtasks.get(task.id) ?? []).some(isBlockedSubtask)).length
@@ -908,6 +888,10 @@ export function TaskBoard({
   const lanesMap = useMemo(
     () => Object.fromEntries(BOARD_LANES.map((l) => [l.key, l.key === 'done' ? doneFiltered : laneCards(filtered, l.key)])) as Record<BoardLaneKey, Task[]>,
     [doneFiltered, filtered],
+  )
+  const laneCounts = useMemo<Record<ToggleableLaneKey, number>>(
+    () => ({ design: lanesMap.design.length, merge: mergeAll.length, done: doneAll.length }),
+    [lanesMap.design.length, mergeAll.length, doneAll.length],
   )
   const [activeTab, setActiveTab] = useState<MobileTab>('todo')
   // 验收中 is its own lane (T-191); split anything left in the running lane by state for mobile. Keep the underlying queue keys for drag and pin.
@@ -1411,7 +1395,6 @@ export function TaskBoard({
           {filters.map(({label}, index) => <button key={label} className="filter-chip" aria-pressed={filter === index}
             onClick={() => {setFilter(index); if (index === 2) setActiveTab('doing')}}>{label}</button>)}
           {onLabelChange && <LabelFilterButton labels={labels} label={label} onChange={onLabelChange}/>}
-          <Link className="filter-chip" to="/p/$pid/group" params={{pid:projectId}} search={{tab:'queue',label}}>任务队列</Link>
           <button className="filter-chip" onClick={() => {setFilter(0); setQuery(''); onLabelChange?.(undefined)}}>清除筛选</button>
         </div>
       )}

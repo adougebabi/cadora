@@ -302,12 +302,14 @@ export const api = {
   projectQuota: (projectId: string, window: QuotaWindowKey) => mockQuota.projectQuota(projectId, window),
   prototypeInfo: (id: string) =>
     respond<import('@/lib/types').PrototypeInfo | null>(
-      { id, taskId: 'T-22', version: 2, state: 'draft', htmlArtifact: 'A-demo-proto', note: '收藏入口改成长按菜单；收藏夹按时间倒序，空状态带返回入口。', notes: '列表沿用聊天气泡的卡片样式；空状态给出回到聊天的入口。', screenshots: [] },
+      { id, taskId: id === 'P-cad-favorites' ? 'T-248' : 'T-22', version: 2, state: 'draft', htmlArtifact: 'A-demo-proto', note: '收藏入口改成长按菜单；收藏夹按时间倒序，空状态带返回入口。', notes: '列表沿用聊天气泡的卡片样式；空状态给出回到聊天的入口。', screenshots: [] },
       null,
     ),
   async feedback(taskId: string, text: string) {
     await wait(200)
-    push({ id: nextId('g'), conversationId: 'group:cc', author: 'pm', at: Date.now(), kind: 'dispatch', to: 'cc-design-1', taskId, title: '收藏功能', note: '他看了原型，要改：' + text, criteria: 3, rework: true })
+    const task = taskById(taskId)
+    if (!task) return
+    push({ id: nextId('g'), conversationId: 'group:' + task.projectId, author: 'pm', at: Date.now(), kind: 'dispatch', to: task.botId ?? 'cc-design-1', taskId, title: task.title, note: '他看了原型，要改：' + text, criteria: 3, rework: true })
   },
   verification: (taskId: string) =>
     respond<import('@/lib/types').Verification>(
@@ -417,7 +419,7 @@ export const api = {
     return structuredClone(msg)
   },
 
-  async act(taskId: string, action: string, source = '详情菜单') {
+  async act(taskId: string, action: string, reason?: string, source = '详情菜单') {
     await wait(200)
     const t = taskById(taskId)
     if (!t) return
@@ -425,7 +427,9 @@ export const api = {
     if (actionLines[action]) {
       push({ id: nextId('g'), conversationId: group, author: 'user', at: Date.now(), kind: 'event', taskId, text: taskId + ' ' + actionLines[action] })
     }
-    if (action === 'merge') {
+    if (action === 'cancel') {
+      setTask(t, 'canceled', reason)
+    } else if (action === 'merge') {
       setTask(t, 'integrating')
       setTimeout(() => {
         setTask(t, 'done')
@@ -497,7 +501,7 @@ export const api = {
       const design = db.tasks.find((x) => x.id === gate.designTask)!
       const dev = db.tasks.find((x) => x.id === gate.devTask)!
       const rec = { by: 'me', at: Date.now(), designTask: design.id, devTask: dev.id }
-      setTask(design, 'canceled')
+      setTask(design, 'canceled', '跳过设计')
       design.designSkip = rec
       dev.deps = dev.deps.filter((d) => d !== design.id)
       dev.designSkip = rec
@@ -514,7 +518,7 @@ export const api = {
   async decide(decisionId: string, optionId: string) {
     await wait(200)
     if (optionId === 'skip' && decisionId === 'D-7') {
-      const task = await api.act('T-16', 'skip', '决策卡片')
+      const task = await api.act('T-16', 'skip', undefined, '决策卡片')
       return { stepSkip: task?.stepSkips?.at(-1) }
     }
     db.messages.forEach((m) => {
@@ -551,7 +555,7 @@ export const api = {
       db.tasks.push({ id: 'T-24', projectId: 'cc', kind: 'spike', title: '调研：ComfyUI 超时和取消机制', state: 'developing', botId: 'cc-dev-2', criteria: [{ id: 'C1', text: '应产出一份决策笔记：选项、取舍、推荐' }], deps: [], reworkCount: 0, updatedAt: Date.now(), flags: [] })
       push({ id: nextId('g'), conversationId: 'group:cc', author: 'pm', at: Date.now(), kind: 'dispatch', to: 'cc-dev-2', taskId: 'T-24', title: '调研：ComfyUI 超时和取消机制', note: '限 30 分钟，不写代码，产出一份决策笔记：有哪些做法、各自代价、你推荐哪个。', criteria: 1 })
     } else if (t && optionId === 'cancel') {
-      setTask(t, 'canceled')
+      setTask(t, 'canceled', '按决策结果取消')
       addEvent('cc', 'T-16 已取消')
     } else if (t) {
       t.reworkCount = 1
@@ -909,9 +913,17 @@ function withGate(t: Task): Task {
   return { ...t, skipDesign: { designTask: design.id, devTask: dev.id, allowed, reason } }
 }
 
-function setTask(t: Task, state: Task['state']) {
+function setTask(t: Task, state: Task['state'], reason?: string) {
   t.state = state
   t.updatedAt = Date.now()
+  if (state === 'canceled') {
+    t.parkedReason = reason?.trim() || '用户主动取消'
+    const parent = t.parentId && taskById(t.parentId)
+    if (parent && parent.kind === 'parent' && parent.state !== 'canceled'
+      && db.tasks.filter(child => child.parentId === parent.id).every(child => child.state === 'canceled')) {
+      setTask(parent, 'done')
+    }
+  }
 }
 
 function projectQueue(projectId: string): QueueEntry[] {

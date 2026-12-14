@@ -105,7 +105,7 @@ func TestQuickFailureNotQuota(t *testing.T) {
 	task, _ := s.CreateTask("demo", store.NewTask{Title: "fail", Bot: "demo-dev-1"})
 	for i := 0; i < 2; i++ {
 		run, _ := s.NextRun(sp)
-		if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "failed", Summary: "not logged in"}); err != nil {
+		if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "failed", Summary: "unexpected exit"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -332,5 +332,86 @@ func TestQuotaResetCard(t *testing.T) {
 	}
 	if r := next(); r.TaskID != other.TaskID || r.RunID == other.RunID {
 		t.Fatal(r)
+	}
+}
+
+func TestTransientBackoff(t *testing.T) {
+	s, c, sp, _ := spaceSetup(t)
+	s.AssignSpace("demo", sp)
+	task, _ := s.CreateTask("demo", store.NewTask{Title: "network", Bot: "demo-dev-1"})
+	for i, msg := range []string{"网络断开", "getaddrinfo EAI_AGAIN", "ETIMEDOUT", "进程无响应"} {
+		run, err := s.NextRun(sp)
+		if err != nil || run == nil || run.Attempt != 1 || run.TaskID != task.ID {
+			t.Fatalf("retry %d %+v %v", i, run, err)
+		}
+		if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "failed", Summary: msg}); err != nil {
+			t.Fatal(err)
+		}
+		got, _ := s.Task(task.ID)
+		if got.ReworkCount != 0 || got.BotID != task.BotID {
+			t.Fatalf("changed task %+v", got)
+		}
+		spaces, _ := s.Spaces()
+		for _, e := range spaces[0].Engines {
+			if e.State == "limited" || e.LocalPause {
+				t.Fatal(e)
+			}
+		}
+		if i == 3 {
+			if got.State != "parked" || got.ParkedReason != msg {
+				t.Fatal(got.State, got.ParkedReason)
+			}
+			break
+		}
+		delay := 30 * time.Second << i
+		log, err := s.RunLog(run.RunID, 10)
+		if err != nil || !strings.Contains(strings.Join(log, " "), c.t.Add(delay).Format("15:04:05")) {
+			t.Fatal(log, err)
+		}
+		c.add(delay - time.Millisecond)
+		if early, err := s.NextRun(sp); early != nil || err != nil {
+			t.Fatal(early, err)
+		}
+		c.add(time.Millisecond)
+	}
+}
+
+func TestNetworkRecovery(t *testing.T) {
+	s, c, sp, _ := spaceSetup(t)
+	s.AssignSpace("demo", sp)
+	task, _ := s.CreateTask("demo", store.NewTask{Title: "reconnect", Bot: "demo-dev-1"})
+	run, _ := s.NextRun(sp)
+	if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "failed", Summary: "stream disconnected before completion"}); err != nil {
+		t.Fatal(err)
+	}
+	c.add(30 * time.Second)
+	next, err := s.NextRun(sp)
+	if err != nil || next == nil || next.TaskID != task.ID || next.Attempt != run.Attempt {
+		t.Fatal(next, err)
+	}
+	if err := s.FinishRun(sp, next.RunID, store.RunResult{Outcome: "succeeded", Commits: 1, Pushed: true}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Task(task.ID)
+	if got.ReworkCount != 0 || got.State != "verifying" {
+		t.Fatal(got.State, got.ReworkCount)
+	}
+}
+
+func TestExplicitEngineFailure(t *testing.T) {
+	for msg, source := range map[string]string{"not logged in": "auth", "You've hit your usage limit": "text"} {
+		s, _, sp, _ := spaceSetup(t)
+		s.AssignSpace("demo", sp)
+		s.CreateTask("demo", store.NewTask{Title: "limit", Bot: "demo-dev-1"})
+		run, _ := s.NextRun(sp)
+		if err := s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "failed", Summary: msg}); err != nil {
+			t.Fatal(err)
+		}
+		spaces, _ := s.Spaces()
+		for _, e := range spaces[0].Engines {
+			if e.Name == "Claude Code" && (e.State != "limited" || e.LocalPause || e.LimitSource != source) {
+				t.Fatal(e)
+			}
+		}
 	}
 }

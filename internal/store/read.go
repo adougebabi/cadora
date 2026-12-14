@@ -413,13 +413,13 @@ func (s *Store) Spaces() ([]model.Space, error) {
 		if err := s.db.QueryRow("SELECT COUNT(*) FROM runs WHERE space_id=? AND state='running'", sp.ID).Scan(&sp.SlotsUsed); err != nil {
 			return nil, err
 		}
-		er, err := s.db.Query("SELECT engine,state,limited_until,utilization,limit_reason,limit_reset,limit_source='quick_failure',reset_id<>0 FROM engine_accounts WHERE space_id=? ORDER BY rowid", sp.ID)
+		er, err := s.db.Query("SELECT engine,state,limited_until,utilization,limit_reason,limit_reset,limit_source,limit_source='quick_failure',reset_id<>0 FROM engine_accounts WHERE space_id=? ORDER BY rowid", sp.ID)
 		if err != nil {
 			return nil, err
 		}
 		for er.Next() {
 			var e model.EngineState
-			if err := er.Scan(&e.Name, &e.State, &e.Until, &e.Utilization, &e.LimitReason, &e.LimitReset, &e.LocalPause, &e.ResetActive); err != nil {
+			if err := er.Scan(&e.Name, &e.State, &e.Until, &e.Utilization, &e.LimitReason, &e.LimitReset, &e.LimitSource, &e.LocalPause, &e.ResetActive); err != nil {
 				er.Close()
 				return nil, err
 			}

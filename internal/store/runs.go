@@ -173,7 +173,7 @@ type RunResult struct {
 	engine.TokenUsage
 	SessionID    string  `json:"sessionId,omitempty"`
 	SessionCost  float64 `json:"sessionCostUSD,omitempty"` // the engine session's cumulative cost, when it reports one
-	Outcome      string  `json:"outcome"`                  // succeeded, failed, quota
+	Outcome      string  `json:"outcome"`                  // succeeded, failed, quota; transient is assigned by the scheduler
 	Summary      string  `json:"summary"`
 	Commits      int     `json:"commits"`
 	FilesChanged int     `json:"filesChanged"`
@@ -839,21 +839,21 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			botName, engine, engineKey, fallback, model, repo, target, settings                                                 string
 			size, changedFiles                                                                                                  string
 			attempt                                                                                                             int
-			repair                                                                                                              bool
+			repair, transient                                                                                                   bool
 		}
-		rows, err := tx.Query(`SELECT r.id, r.task_id, r.kind, r.bot_id, r.attempt, r.repair, t.project_id, t.title, t.brief, t.branch, t.criteria, t.deps, t.areas, t.last_report, t.checks, t.prototype_id, t.size, t.changed_files,
+		rows, err := tx.Query(`SELECT r.id, r.task_id, r.kind, r.bot_id, r.attempt, r.repair, json_extract(nullif(r.result,''),'$.transientCount') IS NOT NULL, t.project_id, t.title, t.brief, t.branch, t.criteria, t.deps, t.areas, t.last_report, t.checks, t.prototype_id, t.size, t.changed_files,
 				COALESCE(b.name,''), COALESCE(b.engine,''), COALESCE(b.engine_key,''), COALESCE(b.fallback_engine,''), COALESCE(b.model,''), p.repo, COALESCE(NULLIF(t.target_branch,''), p.target_branch), p.settings
 			FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN bots b ON b.id=r.bot_id AND b.enabled AND NOT b.deleted JOIN projects p ON p.id=t.project_id
-			WHERE r.state='queued' AND r.cancel=0 AND (` + runnableTaskState + `)
+			WHERE r.state='queued' AND r.cancel=0 AND coalesce(json_extract(nullif(r.result,''),'$.retryAt'),0)<=? AND (`+runnableTaskState+`)
 			AND NOT EXISTS (SELECT 1 FROM runs active WHERE active.task_id=r.task_id AND active.state='running')
-			ORDER BY ` + dispatchOrder)
+			ORDER BY `+dispatchOrder, s.now())
 		if err != nil {
 			return err
 		}
 		var cands []cand
 		for rows.Next() {
 			var c cand
-			if err := rows.Scan(&c.runID, &c.taskID, &c.kind, &c.botID, &c.attempt, &c.repair, &c.projectID, &c.title, &c.brief, &c.branch, &c.criteria, &c.deps, &c.areas, &c.lastReport, &c.checks, &c.prototypeID, &c.size, &c.changedFiles,
+			if err := rows.Scan(&c.runID, &c.taskID, &c.kind, &c.botID, &c.attempt, &c.repair, &c.transient, &c.projectID, &c.title, &c.brief, &c.branch, &c.criteria, &c.deps, &c.areas, &c.lastReport, &c.checks, &c.prototypeID, &c.size, &c.changedFiles,
 				&c.botName, &c.engine, &c.engineKey, &c.fallback, &c.model, &c.repo, &c.target, &c.settings); err != nil {
 				rows.Close()
 				return err
@@ -932,7 +932,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				c.botID, c.botName, c.engine, c.engineKey, c.fallback, c.model = b.id, b.name, b.engine, b.engineKey, "", b.model
 				tx.Exec("UPDATE runs SET bot_id=?, engine=? WHERE id=?", b.id, b.engine, c.runID)
 			}
-			if agentRun(c.kind) && !taskPinned(tx, c.taskID) && !c.repair {
+			if agentRun(c.kind) && !taskPinned(tx, c.taskID) && !c.repair && !c.transient {
 				// A started task waits for its own bot's quota; another bot of the pool does not take it (T-158).
 				// One not started is handed over by quotaTriage, which says so in the group.
 				if _, held := botQuotaHold(tx, c.projectID, c.botID, c.kind); held {
@@ -1447,8 +1447,8 @@ func (s *Store) appendLog(runID string, lines []string) error {
 
 // RunLog returns the last lines of a run's log.
 func (s *Store) RunLog(runID string, last int) ([]string, error) {
-	var record, pmLog string
-	err := s.db.QueryRow("SELECT limit_record, coalesce(json_extract(nullif(result,''),'$.pmLog'),'') FROM runs WHERE id=?", runID).Scan(&record, &pmLog)
+	var record, pmLog, retry string
+	err := s.db.QueryRow("SELECT CASE WHEN state='transient' THEN summary ELSE '' END, limit_record, coalesce(json_extract(nullif(result,''),'$.pmLog'),'') FROM runs WHERE id=?", runID).Scan(&retry, &record, &pmLog)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, notFound("run", runID)
 	}
@@ -1462,6 +1462,9 @@ func (s *Store) RunLog(runID string, last int) ([]string, error) {
 	lines := []string{}
 	if len(raw) > 0 {
 		lines = strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+	}
+	if retry != "" {
+		lines = append(lines, retry)
 	}
 	if pmLog != "" {
 		lines = append(lines, strings.Split(strings.TrimSpace(pmLog), "\n")...)
@@ -1530,9 +1533,10 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		var canceled int
 		var resetID int64
 		var pmLog string
+		var transientCount int
 		if err := tx.QueryRow(`SELECT kind, task_id, bot_id, started, engine, cancel, quota_reset_id,
-			coalesce(json_extract(nullif(result,''),'$.pmLog'),'') FROM runs WHERE id=?`, runID).
-			Scan(&kind, &taskID, &botID, &started, &engine, &canceled, &resetID, &pmLog); err != nil {
+			coalesce(json_extract(nullif(result,''),'$.pmLog'),''),coalesce(json_extract(nullif(result,''),'$.transientCount'),0) FROM runs WHERE id=?`, runID).
+			Scan(&kind, &taskID, &botID, &started, &engine, &canceled, &resetID, &pmLog, &transientCount); err != nil {
 			return err
 		}
 		t, err := taskTx(tx, taskID)
@@ -1547,6 +1551,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		tx.QueryRow("SELECT name FROM spaces WHERE id=?", spaceID).Scan(&spaceName)
 		tx.QueryRow("SELECT name FROM bots WHERE id=?", botID).Scan(&botName)
 		minutes := int((now - started + 59_999) / 60_000)
+		transient := (agentRun(kind) || kind == "knowledge" || kind == "resolve") && classifyFailure(&r)
 		outcome := map[string]string{"succeeded": "succeeded", "failed": "failed", "quota": "suspended"}[r.Outcome]
 		if outcome == "" {
 			return fail(400, "INVALID", "outcome must be succeeded, failed or quota")
@@ -1599,9 +1604,11 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 
 		agent := agentRun(kind)
 		stepState := map[string]string{"dev": "ready", "design": "designing", "investigate": "ready"}[kind]
+		if transient {
+			return f.retryTransient(runID, botID, summary, r.EngineFailure, transientCount)
+		}
 		if agent && outcome != "suspended" {
-			// Engines that do not say they are out of quota (or are signed out, misconfigured) fail fast
-			// without changing anything: after a few in a row the engine is paused like an exhausted one.
+			// Only unexplained fast failures contribute to the local pause counter.
 			quick := outcome == "failed" && r.Commits == 0 && r.Gate == nil && now-started < QuickFailure.Milliseconds()
 			if why, err := s.noteEngineResult(tx, spaceID, engine, runID, quick, r.Summary); err != nil {
 				return err
@@ -1898,6 +1905,15 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				}
 				_, err = insertMessage(tx, now, "pm:"+t.ProjectID, "pm", "text", map[string]any{"taskId": taskID, "text": fmt.Sprintf("我把 %s「%s」合并完了。", taskID, t.Title), systemNoticeKey: true})
 				return err
+			case outcome == "failed" && r.NoRetry:
+				// PM uses the space's full verdict, including paths beyond the short run summary.
+				if _, err := tx.Exec("UPDATE tasks SET state='parked', parked_reason=?, updated=? WHERE id=?", r.Summary, now, taskID); err != nil {
+					return err
+				}
+				return f.escalate("merge_failed", "我暂停了 "+taskID+" 的合并，请按详情处理合并检查问题后再重试。", r.Summary, taskID+" 的合并问题处理好了吗？", []model.Option{
+					{ID: "retry", Label: "重新检查", Detail: "重新检查任务分支并尝试合并"},
+					{ID: "cancel", Label: "取消任务", Detail: "先不做了，分支保留"},
+				})
 			case r.Conflict:
 				return f.handBackConflict(f.conflictReport(r.ConflictFiles), "合并冲突", r.ConflictFiles, true)
 			case len(r.Checks) > 0 && outcome == "failed":

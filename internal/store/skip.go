@@ -103,7 +103,7 @@ func (s *Store) skipStep(tx *sql.Tx, id, user, source string) (*model.StepSkip, 
 		return nil, err
 	}
 	if t.Kind == "parent" {
-		return rec, f.containerAction("skip", author)
+		return rec, f.containerAction("skip", author, "")
 	}
 	if err := cancelActive(tx, now, id); err != nil {
 		return nil, err
