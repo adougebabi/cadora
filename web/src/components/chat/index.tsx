@@ -525,7 +525,7 @@ function MessageRow({
         {m.kind === 'dispatch' && <DispatchCard m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />}
         {m.kind === 'result' && (group && m.phase === 'progress' && task?.state === 'designing' && bot?.role === 'design' ? (
           <DesignProgress at={m.at}>
-            <TaskRef id={task.id} title={task.title} onClick={onTaskClick} /> {task.title} · {m.headline}
+            <TaskRef id={task.id} title={task.title} onClick={onTaskClick} /> {task.title}（{bot.engine || '未知'} @ {bot.spaceId || '未知'} · {m.designVersion == null ? '版本未知' : `第 ${m.designVersion} 版`}）· {m.headline}
           </DesignProgress>
         ) : <ResultCard detailed={group || (compact && direct)} m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />)}
         {m.kind === 'decision' && <DecisionCard m={m} onTaskClick={onTaskClick} />}
@@ -1122,6 +1122,7 @@ function PrototypeCard({ m, recipient, labels, onTaskClick, supersededBy }: { m:
   const { t } = useTranslation()
   const act = useTaskAction()
   const navigate = useNavigate()
+  const fresh = useFreshReferences()
   const delivery = m.conversationId?.startsWith('group:') && m.state === 'approved'
   if (isCodeDesign(m) || m.conversationId?.startsWith('group:') || supersededBy) {
     return (
@@ -1138,7 +1139,7 @@ function PrototypeCard({ m, recipient, labels, onTaskClick, supersededBy }: { m:
         fallbackScreenshot={m.screenshot}
         headerStart={<TaskRef id={m.taskId} onClick={onTaskClick} />}
         delivery={delivery}
-        recipient={recipient?.role === 'dev' ? <Mention bot={recipient} /> : undefined}
+        recipient={recipient?.role === 'dev' ? <MentionChip bot={recipient} icon={<CodeXml aria-hidden className="size-4 shrink-0" />} onOpenChange={fresh} /> : undefined}
         review={m.review}
         onReview={() => onTaskClick?.(m.taskId)}
         supersededBy={supersededBy}

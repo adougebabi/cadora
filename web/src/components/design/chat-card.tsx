@@ -59,7 +59,7 @@ export function DesignProgress({ at, children }: { at: number; children: ReactNo
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-muted px-4 py-3 text-sm">
       <span className="min-w-0 flex-1 basis-72 [overflow-wrap:anywhere]">
         <span aria-hidden className="me-2 inline-block size-2 rounded-full bg-primary" />
-        我正在设计 {children}
+        正在设计 <span aria-hidden className="mx-1 inline-block size-2 rounded-full bg-primary" /> {children}
       </span>
       <span className="ms-auto inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
         <Hourglass className="size-3.5" aria-hidden />已运行 {seconds >= 60 && Math.floor(seconds / 60) + '分'}{seconds % 60}秒
@@ -273,7 +273,7 @@ export function DesignChatCard({
       )}
 
       {(showActions || delivery) && (
-        <footer className="flex flex-wrap items-center justify-end gap-x-3 border-t bg-muted/50 px-4 py-2 text-xs text-muted-foreground">
+        <footer className="flex flex-wrap items-center justify-end gap-x-3 border-t bg-card px-4 py-2 text-xs text-muted-foreground">
           {showActions && (
             <div className="flex w-full gap-2 *:flex-1 *:px-2 @sm:*:px-4 @sm:ms-auto @sm:w-auto @sm:*:flex-none">
               <Button type="button" variant="outline" size="touch" disabled={act.isPending} onClick={() => setFeedbackOpen(true)}>

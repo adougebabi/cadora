@@ -703,6 +703,7 @@ export interface AcceptanceResult {
 
 export interface ResultCardMessage extends MessageBase {
   kind: 'result'
+  designVersion?: number
   commit?: CommitSummary
   acceptance?: AcceptanceSummary
   acceptanceResult?: AcceptanceResult
