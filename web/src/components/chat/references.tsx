@@ -11,7 +11,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useUi } from '@/store/ui'
 import type { Bot, Task } from '@/lib/types'
 import { TaskChip } from './thinking'
-import { commitHref, pullHref } from '@/lib/repo-links'
+import { commitHref, MAY_REFERENCE, pullHref } from '@/lib/repo-links'
 
 // References inside message text (T-105, ui-spec C-22): @bot, task ids, commit short shas and PR numbers.
 // Plain text segments are split here; code spans and links never reach this (see markdown.tsx renderInline).
@@ -70,6 +70,7 @@ export function MentionChip({ bot, bubble, pill, compact, completed, onOpenChang
             data-mention={bot.id}
             data-compact-mention={compact || undefined}
             data-inline-ref
+            data-bubble-ref={bubble || undefined}
             aria-label={`${bot.name} · ${state}`}
             onClick={() => openBot(bot.id)}
             className={cn(hit, mentionCapsule, 'h-[22px] rounded-full border border-slate-400 bg-white pl-[3px] text-slate-900 outline-none transition-colors hover:border-slate-500 focus-visible:ring-3 focus-visible:ring-ring/50', bubble && 'rounded-md border-border bg-card pl-1.5 text-foreground', bubble && bot.role === 'verify' && 'border-teal-500/30 bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-100', compact && 'max-sm:mx-px max-sm:gap-0.5 max-sm:pr-[3px] max-sm:text-[11px]')}
@@ -162,11 +163,15 @@ export function messageReferences({ projectId, taskById, lookup, bots, repo, onT
   if (names.length) parts.unshift(`(?<mention>@(?:${names.map(escape).join('|')}))`)
   const localNames = names.filter(name => {
     const bot = byName.get(name)
-    return bot && bot.projectId === projectId && !bot.deleted && /bot$/i.test(bot.name)
+    return bot && bot.projectId === projectId && !bot.deleted && /(?:bot|-\d+)$/i.test(bot.name)
   })
   if (bubble && localNames.length) parts.push(`(?<bare>(?<![\\w@])(?:${localNames.map(escape).join('|')})(?!\\w))`)
   const pattern = new RegExp(parts.join('|'), 'g')
+  const quick = bubble && localNames.length
+    ? new RegExp(`${MAY_REFERENCE.source}|${localNames.map(escape).join('|')}`)
+    : MAY_REFERENCE
   return (text) => {
+    if (!quick.test(text)) return text
     const out: ReactNode[] = []
     let at = 0
     const matches = Array.from(text.matchAll(pattern))
@@ -176,10 +181,25 @@ export function messageReferences({ projectId, taskById, lookup, bots, repo, onT
       const i = m.index
       if (i > at) out.push(text.slice(at, i))
       at = i + v.length
-      if (g.proposal && projectId) {
-        out.push(<Link key={i} to="/p/$pid/knowledge" params={{pid: projectId}} search={{}} hash={v}
-          aria-label={`查看知识提案 ${v}`}
-          className={cn(hit, 'inline-flex rounded-full bg-violet-100 px-2 font-mono text-xs leading-5 text-violet-800 hover:underline focus-visible:ring-2 focus-visible:ring-ring dark:bg-violet-400/20 dark:text-violet-200')}>{v}</Link>)
+      if (g.proposal) {
+        const cls = 'mx-0.5 inline-flex h-[1.4em] translate-y-[-1px] items-center rounded-full bg-violet-100 px-2 align-middle font-mono text-[0.8125em] leading-none font-medium whitespace-nowrap text-violet-800 dark:bg-violet-400/20 dark:text-violet-200'
+        out.push(projectId ? (
+          <Link
+            key={i}
+            to="/p/$pid/knowledge"
+            params={{ pid: projectId }}
+            search={{}}
+            hash={v}
+            data-inline-ref="kp"
+            data-bubble-ref
+            aria-label={`查看知识提案 ${v}`}
+            className={cn(hit, cls, 'hover:underline focus-visible:ring-2 focus-visible:ring-ring')}
+          >
+            {v}
+          </Link>
+        ) : (
+          <span key={i} data-inline-ref="kp" data-bubble-ref className={cls}>{v}</span>
+        ))
       } else if (g.mention || g.bare) {
         const bot = byName.get(g.bare ?? v.slice(1))
         // Shorten adjacent mentions only when the role is unambiguous.
@@ -195,7 +215,7 @@ export function messageReferences({ projectId, taskById, lookup, bots, repo, onT
         out.push(<RepoLink key={i} href={pullHref(repo, n)} label={`在仓库打开 PR #${n}`}>{v}</RepoLink>)
       } else if (g.sha) {
         const link = <RepoLink key={i} href={commitHref(repo, v)} label={`在仓库打开 commit ${v}`}>{v}</RepoLink>
-        out.push(bubble ? <span key={i} title={v} className="rounded-md border bg-card px-1.5 py-0.5 font-mono text-foreground [overflow-wrap:anywhere] [box-decoration-break:clone] [&_a]:text-inherit [&_a]:no-underline">{link}</span> : link)
+        out.push(bubble ? <span key={i} title={v} data-commit-sha={v} className="rounded-md border bg-card px-1.5 py-0.5 font-mono text-foreground [overflow-wrap:anywhere] [box-decoration-break:clone] [&_a]:bg-transparent [&_a]:text-inherit [&_a]:no-underline">{link}</span> : link)
       }
     }
     if (!out.length) return text
