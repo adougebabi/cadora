@@ -2,11 +2,11 @@
 
 ## artifacts/ 不进仓库
 
-验收截图、.patch 文件、检查脚本这类任务产物一律不提交进仓库。需要留证据的，作为任务附件上传，或者只留在服务器本地目录。
+验收截图、设计原型、.patch 文件、检查脚本这类任务产物一律不提交进仓库，不管放在 `artifacts/`、`docs/screenshots/`、`docs/prototypes/` 还是别的目录。需要留证据的，作为任务附件上传，或者只留在服务器本地目录。e2e 脚本的截图输出目录用 `artifacts/<任务号>/`。
 
 ## .gitignore
 
-仓库根目录的 .gitignore 必须包含一行 `artifacts/`。
+仓库根目录的 .gitignore 必须包含 `artifacts/`、`docs/screenshots/`、`docs/prototypes/`。
 
 ## 合并检查拦产物
 
