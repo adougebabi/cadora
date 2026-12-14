@@ -1,4 +1,6 @@
 import { blockedTasks } from '@/lib/engine-impact'
+import { BotSlots } from '@/components/space/bot-slots'
+import { projectRuns, useSlotSnapshot } from '@/lib/slots'
 import { EngineImpact, QuotaActions, TaskResetButton } from '@/components/engine-limit'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -521,7 +523,7 @@ function SubtaskFold({
               const blocked = isBlockedSubtask(sub)
               const canceled = sub.state === 'canceled'
               const matched = !!searchQuery && !!matchedSubtaskIds?.has(sub.id)
-              const reason = canceled ? '' : blocked ? blockedReason(sub) || t(`taskState.${sub.state}`) : queueText(sub)
+              const reason = canceled ? '' : sub.queueWait === 'quota' ? '额度受限' : blocked ? blockedReason(sub) || t(`taskState.${sub.state}`) : queueText(sub)
               return (
                 <li
                   key={sub.id}
@@ -623,8 +625,12 @@ function LabelFilterButton({ labels, label, onChange }: { labels: string[]; labe
   )
 }
 
+/** The 运行中 chip counts real runs, so it matches the space page; unknown stays 「未知」, never 0. */
+const runningLabel = (count?: number) => count ?? '未知'
+
 function BoardHeader({
   headerAction,
+  runningCount,
   counts = EMPTY_BOARD_COUNTS,
   filter = 0,
   onFilter,
@@ -636,6 +642,8 @@ function BoardHeader({
   labelFilter,
 }: {
   headerAction?: ReactNode
+  /** Real runs occupying slots (same source as the space page); undefined when unknown. */
+  runningCount?: number
   counts?: BoardCounts
   filter?: number
   onFilter?: (value: number) => void
@@ -654,7 +662,7 @@ function BoardHeader({
       <div role="group" aria-label="筛选任务" data-testid="status-filters" className="filter-row @min-[66rem]:flex-none">
         {filters.map(({ key, label, icon: Icon, tone }, i) => (
           <button key={label} type="button" className="filter-chip" data-status-filter={key} aria-pressed={filter === i} disabled={!onFilter} onClick={() => onFilter?.(i)}>
-            {Icon && <Icon className={cn('size-3.5', tone)} aria-hidden />}{label}<span className="filter-count" data-testid={`status-filter-count-${key}`}>({statusFilterCount(counts, key)})</span>
+            {Icon && <Icon className={cn('size-3.5', tone)} aria-hidden />}{label}<span className="filter-count" data-testid={`status-filter-count-${key}`}>({key === 'running' ? runningLabel(runningCount) : statusFilterCount(counts, key)})</span>
           </button>
         ))}
       </div>
@@ -938,6 +946,9 @@ export function TaskBoard({
 }) {
   const { t } = useTranslation()
   const spaces = useSpaces()
+  // Polled every 3 s so the running count drops back within seconds after a run ends.
+  const slots = useSlotSnapshot()
+  const runs = useMemo(() => projectRuns(slots.data, projectId), [slots.data, projectId])
   // mutate is stable; the mutation result object is not, and must not re-bind the drag listeners mid-drag.
   const { mutate: moveTask } = useMoveTask(projectId)
   const boardRef = useRef<HTMLDivElement>(null)
@@ -1010,8 +1021,10 @@ export function TaskBoard({
   )
   const baseLanes = useMemo(() => groupTasksByLane(searched), [searched])
   const lanesMap = useMemo(
-    () => (filter === 0 ? baseLanes : groupTasksByLane(searched.filter(filters[filter].matches))),
-    [baseLanes, filter, searched],
+    () => (filter === 0 ? baseLanes : groupTasksByLane(searched.filter(filters[filter].key === 'running'
+      ? (task: Task) => !!runs?.some(run => run.taskId === task.id || subtasks.get(task.id)?.some(child => child.id === run.taskId))
+      : filters[filter].matches))),
+    [baseLanes, filter, searched, runs, subtasks],
   )
   const boardCounts = useMemo(
     () => computeBoardCounts(lanesMap, baseLanes),
@@ -1552,6 +1565,7 @@ export function TaskBoard({
   return (
     <div className={BOARD_WRAP} ref={boardRef}>
       {desktop ? <BoardHeader
+        runningCount={runs?.length}
         counts={boardCounts}
         filter={filter}
         query={query}
@@ -1577,13 +1591,14 @@ export function TaskBoard({
             <button key={label} type="button" className="filter-chip" data-status-filter={key} aria-pressed={filter === index}
               onClick={() => { setFilter(index); if (index === 2) setActiveTab('doing') }}>
               {label}
-              <span className="filter-count" data-testid={`status-filter-count-${key}`}>({statusFilterCount(boardCounts, key)})</span>
+              <span className="filter-count" data-testid={`status-filter-count-${key}`}>({key === 'running' ? runningLabel(runs?.length) : statusFilterCount(boardCounts, key)})</span>
             </button>
           ))}
           {onLabelChange && <LabelFilterButton labels={labels} label={label} onChange={onLabelChange}/>}
           <button type="button" className="filter-chip" onClick={() => {setFilter(0); setQuery(''); onLabelChange?.(undefined)}}>清除筛选</button>
         </div>
       )}
+      <div className="mx-3 mt-2 mb-1"><BotSlots updatedAt={slots.dataUpdatedAt} spaces={slots.data} bots={bots} pid={projectId} /></div>
       {!desktop && <LaneSwitcher showCanceled={laneVisibility.canceled} onToggleCanceled={() => {
         toggleLane('canceled')
         handleSelectMobileTab(laneVisibility.canceled ? (activeKey === 'canceled' ? 'todo' : activeKey) : 'canceled')
@@ -1962,6 +1977,7 @@ function BoardCard({
 
       <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
         {summary ? <ParentLevels summary={summary} /> : <TaskLevels task={task} />}
+        {!summary && (task.queueWait === 'quota' || task.quotaTarget) && <Pill tone="warning" icon={AlertTriangle}>额度受限</Pill>}
         {compact && <CardLabels labels={task.labels} />}
         {(compact || dependencyError) && reason && (
           <button type="button" aria-expanded={reasonOpen} onClick={() => setReasonOpen(open => !open)}

@@ -265,6 +265,7 @@ func (s *Store) Task(id string) (*model.Task, error) {
 	t.SkipDesign = designGate(&t, related)
 	s.waitReasons(t.ProjectID).apply(&t)
 	s.refreshSuspension(&t)
+	t.AcceptanceResult = s.readAcceptance(s.db, t.ID)
 	return &t, nil
 }
 

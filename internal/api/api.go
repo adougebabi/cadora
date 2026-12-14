@@ -296,6 +296,11 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		}
 		return map[string]any{"checks": []any{}, "screenshots": []any{}}, nil
 	})
+	// The structured result of the task's latest verification (T-328): items, progress, rework, merge.
+	// A task without one gets {state:"", summary} — show the summary as before.
+	a("GET /api/v1/tasks/{id}/acceptance", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return s.Store.AcceptanceResult(r.PathValue("id"))
+	})
 	a("GET /api/v1/tasks/{id}/runs", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		if _, err := s.Store.Task(r.PathValue("id")); err != nil {
 			return nil, err
