@@ -46,13 +46,18 @@ import (
 //	screenshots:
 //	  - { name: home, path: /, viewports: [375, 1280] }
 //	pre_merge: [unit, api]          # rerun before merging when the target branch moved
+//	forbidden_paths:                # task outputs that never go into the repository (default: [artifacts/];
+//	  - artifacts/                  # [] turns the guard off). Ignored for the agent, refused by the merge check.
+//	  - docs/screenshots/
 type Recipe struct {
 	Setup       []string         `yaml:"setup"`
 	Services    []Service        `yaml:"services"`
 	Checks      []model.Check    `yaml:"checks"`
 	Screenshots []ScreenshotSpec `yaml:"screenshots"`
 	PreMerge    []string         `yaml:"pre_merge"`
-	raw         []byte
+	// ForbiddenPaths: nil (not set) means defaultForbiddenPaths, an empty list none. See outputs.go.
+	ForbiddenPaths []string `yaml:"forbidden_paths"`
+	raw            []byte
 }
 
 type Service struct {
@@ -755,21 +760,28 @@ type targetSync struct {
 	dirty bool
 }
 
-// Compare the synced trees, including when dev was already an ancestor.
-// With rename detection off, moving out is a deletion and moving in an addition.
-func (s *targetSync) checkArtifacts(ctx context.Context, targetHead string) *store.RunResult {
-	if s.spec.Repo.Target != "dev" {
+// checkForbidden refuses a branch that adds or changes files under the project's forbidden paths (task
+// outputs: screenshots, patches, check scripts), for every project and target. It compares the synced
+// trees, including when the target was already an ancestor; with rename detection off, moving a file out
+// is a deletion (allowed, so a cleanup can land) and moving one in an addition.
+func (s *targetSync) checkForbidden(ctx context.Context, targetHead string) *store.RunResult {
+	forbidden := forbiddenPaths(ctx, s.work, s.spec.Repo.Target)
+	if len(forbidden) == 0 {
 		return nil
 	}
-	raw, err := git(ctx, s.work, "diff", "--no-renames", "--diff-filter=d", "--name-only", "-z", targetHead, "HEAD", "--", "artifacts/")
+	args := append([]string{"diff", "--no-renames", "--diff-filter=d", "--name-only", "-z", targetHead, "HEAD", "--"}, forbidden...)
+	raw, err := git(ctx, s.work, args...)
 	if err != nil {
-		return &store.RunResult{Outcome: "failed", Summary: "读取 artifacts/ 改动失败：" + err.Error(), BaseSHA: s.base}
+		return &store.RunResult{Outcome: "failed", Summary: "读取 " + strings.Join(forbidden, "、") + " 的改动失败：" + err.Error(), BaseSHA: s.base}
 	}
 	if raw == "" {
 		return nil
 	}
 	paths := strings.Split(strings.TrimSuffix(raw, "\x00"), "\x00")
-	reason := "artifacts/ 下新增或修改的任务产物会占用仓库空间，不能合入 dev。请从提交中移除以下改动，把截图等证据放在任务附件或服务器本地，不要提交。\n- " + strings.Join(paths, "\n- ")
+	reason := fmt.Sprintf("%s 下新增或修改的任务产物（截图、日志、patch、检查脚本等）不能合入 %s：进了仓库就会一直留在历史里。"+
+		"请从提交中移除以下改动，证据放在任务附件或仓库外的 $%s 目录，不要提交。"+
+		"如果这是项目自己需要的目录，在目标分支的 %s 里用 forbidden_paths 调整。\n- %s",
+		strings.Join(forbidden, "、"), s.spec.Repo.Target, EvidenceDirEnv, flow.RecipePath, strings.Join(paths, "\n- "))
 	s.rep.log(reason)
 	return &store.RunResult{Outcome: "failed", NoRetry: true, Summary: reason, BaseSHA: s.base}
 }
@@ -798,7 +810,7 @@ func (s *targetSync) run(ctx context.Context, fetch bool) *store.RunResult {
 		return nil
 	}
 	if _, err := git(ctx, s.work, "merge-base", "--is-ancestor", target, "HEAD"); err == nil {
-		if blocked := s.checkArtifacts(ctx, targetHead); blocked != nil {
+		if blocked := s.checkForbidden(ctx, targetHead); blocked != nil {
 			return blocked
 		}
 		s.syncedTo = targetHead
@@ -821,7 +833,7 @@ func (s *targetSync) run(ctx context.Context, fetch bool) *store.RunResult {
 		return &store.RunResult{Outcome: "failed", Summary: "同步最新的 " + name + " 时有冲突", Conflict: true, ConflictFiles: left, BaseSHA: s.base}
 	}
 	*s.autoResolved = append(*s.autoResolved, resolved...)
-	if blocked := s.checkArtifacts(ctx, targetHead); blocked != nil {
+	if blocked := s.checkForbidden(ctx, targetHead); blocked != nil {
 		return blocked
 	}
 	s.syncedTo, s.dirty = targetHead, true
