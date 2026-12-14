@@ -1,7 +1,8 @@
+import { create } from 'zustand'
 import { AttachNoticeBar, AttachTray, BubbleImages } from '@/components/chat/images'
-import { addImageFiles } from '@/lib/attach'
-import { IMAGE_ACCEPT, MAX_IMAGES, MAX_IMAGE_MB } from '@/lib/images'
 import { EMPTY_PENDING, useAttachments } from '@/store/attachments'
+import { addImageFiles } from '@/lib/attach'
+import { IMAGE_ACCEPT, MAX_IMAGES } from '@/lib/images'
 import type { ChatImage } from '@/lib/types'
 import { useDraft } from '@/store/ui'
 import { useEffect, useId, useState, type ReactNode } from 'react'
@@ -15,6 +16,7 @@ import {
   GitBranch,
   GitCommitHorizontal,
   Image as ImageIcon,
+  ImagePlus,
   Loader2,
   Link2,
   MousePointerClick,
@@ -281,6 +283,7 @@ export function CodeDesignCard({
       )}
 
       <FeedbackSheet
+        version={version}
         open={feedbackOpen}
         onOpenChange={setFeedbackOpen}
         taskId={taskId}
@@ -402,13 +405,18 @@ export function ScreenshotLightbox({
   )
 }
 
+// Share submitted image feedback between the task and chat cards for this session.
+const useImageFeedback = create<Record<string, { text: string; images: ChatImage[] }>>(() => ({}))
+
 export function FeedbackSheet({
+  version,
   open,
   onOpenChange,
   taskId,
   hint,
   onSuccess,
 }: {
+  version: number
   open: boolean
   onOpenChange: (open: boolean) => void
   taskId: string
@@ -417,20 +425,36 @@ export function FeedbackSheet({
 }) {
   const { t } = useTranslation()
   const feedback = useFeedback()
+  const draftId = `feedback:${taskId}:${version}`
+  const pending = useAttachments(s => s.byConv[draftId] ?? EMPTY_PENDING)
+  const sent = useImageFeedback(s => s[draftId])
+  const [dragging, setDragging] = useState(false)
+  const busy = feedback.isPending || pending.some(item => item.status !== 'done')
   const fieldId = useId()
   const pickerId = useId()
   const task = useTask(taskId, open)
-  const draft = `feedback:${taskId}:${task.data?.prototypeId ?? ''}`
-  const pending = useAttachments(s => s.byConv[draft] ?? EMPTY_PENDING)
-  const busy = feedback.isPending || pending.some(p => p.status !== 'done')
-  const addFiles = (files: FileList) => {
-    if (feedback.isPending) return
+  const focusInput = () => document.getElementById(fieldId)?.focus()
+  const limitMessage = `最多添加 ${MAX_IMAGES} 张图片，请先移除一张再添加`
+  const full = pending.length >= MAX_IMAGES
+  useEffect(() => {
+    const store = useAttachments.getState()
+    if (!full && store.notice[draftId]?.title === limitMessage) store.setNotice(draftId, null)
+  }, [draftId, full, limitMessage])
+  const checkLimit = () => {
+    if (full) useAttachments.getState().setNotice(draftId, { title: limitMessage })
+    return full
+  }
+  const add = (files: FileList) => {
+    if (feedback.isPending || !files.length || checkLimit()) return
+    // Feedback images are stored under the project's group conversation (T-321), so the task must be loaded first.
     if (!task.data) {
-      setSubmitError(task.isError ? '任务信息加载失败，暂时无法添加图片' : '正在加载任务信息，请稍后再添加图片')
+      useAttachments.getState().setNotice(draftId, {
+        title: task.isError ? '任务信息加载失败，暂时无法添加图片' : '正在加载任务信息，请稍后再添加图片',
+      })
       return
     }
-    setSubmitError(null)
-    addImageFiles(draft, Array.from(files), 'group:' + task.data.projectId)
+    addImageFiles(draftId, Array.from(files), 'group:' + task.data.projectId)
+    focusInput()
   }
   const hintId = useId()
   const errorId = useId()
@@ -451,9 +475,11 @@ export function FeedbackSheet({
       { taskId, text: trimmed, images: pending.length ? pending.map(p => p.image!.id) : undefined },
       {
         onSuccess: () => {
+          const images = pending.flatMap(item => item.image ?? [])
+          if (images.length) useImageFeedback.setState({ [draftId]: { text: trimmed, images } })
+          useAttachments.getState().clear(draftId)
+          useAttachments.getState().setNotice(draftId, null)
           toast.success(t('proto.sent'))
-          useAttachments.getState().clear(draft)
-          useAttachments.getState().setNotice(draft, null)
           setText('')
           setTouched(false)
           setSubmitError(null)
@@ -468,96 +494,130 @@ export function FeedbackSheet({
   }
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent
-        side="bottom"
-        className="mx-auto max-h-[85dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]"
-      >
-        <form className="space-y-4 px-4 pt-5" onSubmit={handleSubmit} noValidate>
-          <div className="space-y-1">
-            <SheetTitle className="text-[17px] font-semibold">{t('proto.feedbackTitle')}</SheetTitle>
-            <SheetDescription id={hintId} className="text-[13px]">
-              {hint ?? t('proto.feedbackHint')}
-            </SheetDescription>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor={fieldId}>{t('design.feedbackLabel')}</Label>
-            <AttachNoticeBar conversationId={draft} />
-            <AttachTray conversationId={draft} onFocusInput={() => document.getElementById(fieldId)?.focus()} />
-            <textarea
-              onPaste={e => {
-                if (e.clipboardData.files.length) {
-                  e.preventDefault()
-                  addFiles(e.clipboardData.files)
-                }
-              }}
-              id={fieldId}
-              rows={4}
-              autoFocus
-              value={text}
-              placeholder={t('design.feedbackPlaceholder')}
-              aria-invalid={Boolean(errorMsg) || undefined}
-              aria-describedby={errorMsg ? `${hintId} ${errorId}` : hintId}
-              onBlur={() => setTouched(true)}
-              onChange={(e) => {
-                setText(e.target.value)
-                if (submitError) setSubmitError(null)
-              }}
-              className={cn(
-                'w-full resize-none rounded-lg border bg-card px-3 py-2.5 text-[15px] leading-[1.55] outline-none [field-sizing:content] placeholder:text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50',
-                errorMsg && 'border-destructive',
-              )}
-            />
-            <input hidden id={pickerId} type="file" multiple accept={IMAGE_ACCEPT} onChange={e => {
-              if (e.target.files) addFiles(e.target.files)
-              e.target.value = ''
-            }} />
-            <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" variant="ghost" size="touch" disabled={!task.data || feedback.isPending} onClick={() => document.getElementById(pickerId)?.click()}>
-                <ImageIcon className="size-4" aria-hidden />添加图片
-              </Button>
-              <span className="text-xs text-muted-foreground">可粘贴，最多 {MAX_IMAGES} 张，每张 {MAX_IMAGE_MB} MB</span>
+    <>
+      {sent && (
+        <section className="w-full min-w-0 space-y-2 px-4 py-3 text-sm" aria-label="修改意见">
+          <h4 className="font-medium">我的修改意见</h4>
+          <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{sent.text}</p>
+          <BubbleImages images={sent.images} tone="card" />
+        </section>
+      )}
+      <Sheet open={open} onOpenChange={onOpenChange}>
+        <SheetContent
+          side="bottom"
+          className="mx-auto max-h-[85dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]"
+        >
+          <form className="space-y-4 px-4 pt-5" onSubmit={handleSubmit} noValidate>
+            <div className="space-y-1">
+              <SheetTitle className="text-[17px] font-semibold">{t('proto.feedbackTitle')}</SheetTitle>
+              <SheetDescription id={hintId} className="text-[13px]">
+                {hint ?? t('proto.feedbackHint')}
+              </SheetDescription>
             </div>
-            {errorMsg && (
-              <p id={errorId} role="alert" className="flex items-start gap-1.5 text-[13px] text-destructive">
-                <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
-                <span>{errorMsg}</span>
-              </p>
-            )}
-          </div>
-          <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
-            <Button
-              type="button"
-              variant="outline"
-              size="touch"
-              className="order-2 sm:order-1"
-              onClick={() => onOpenChange(false)}
-            >
-              {t('design.cancel')}
-            </Button>
-            <Button
-              type="submit"
-              size="touch"
-              className="order-1 sm:order-2"
-              disabled={busy}
-              aria-busy={feedback.isPending || undefined}
-            >
-              <span className="inline-grid place-items-center">
-                <span className={cn('inline-flex items-center gap-1.5 [grid-area:1/1]', feedback.isPending && 'invisible opacity-0')}>
-                  {submitError ? t('design.retrySend') : t('proto.send')}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <Label htmlFor={fieldId}>{t('design.feedbackLabel')}</Label>
+                <input hidden id={pickerId} type="file" multiple accept={IMAGE_ACCEPT}
+                  onChange={e => {
+                    if (e.target.files) add(e.target.files)
+                    e.target.value = ''
+                  }} />
+                <Button type="button" variant="ghost" size="touch" className="-me-3 text-[13px]" disabled={feedback.isPending}
+                  onClick={() => {
+                    if (!checkLimit()) document.getElementById(pickerId)?.click()
+                  }}>
+                  <ImagePlus aria-hidden />添加图片
+                  <span className="text-muted-foreground tabular-nums">{pending.length}/{MAX_IMAGES}</span>
+                </Button>
+              </div>
+              <AttachNoticeBar conversationId={draftId} onFocusInput={focusInput} />
+              <fieldset disabled={feedback.isPending}
+                className={cn('min-w-0 border bg-card focus-within:ring-3 focus-within:ring-ring/50',
+                  pending.length ? 'rounded-2xl p-2' : 'rounded-lg px-3 py-2.5',
+                  errorMsg && 'border-destructive', dragging && 'border-dashed border-primary bg-muted')}
+                onDragOver={e => {
+                  if (!e.dataTransfer.types.includes('Files')) return
+                  e.preventDefault()
+                  e.stopPropagation()
+                  setDragging(true)
+                }}
+                onDragEnter={e => e.stopPropagation()}
+                onDragLeave={e => {
+                  e.stopPropagation()
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false)
+                }}
+                onDrop={e => {
+                  setDragging(false)
+                  if (!e.dataTransfer.files.length) return
+                  e.preventDefault()
+                  e.stopPropagation()
+                  add(e.dataTransfer.files)
+                }}>
+                <AttachTray conversationId={draftId} onFocusInput={focusInput} />
+                <textarea
+                  id={fieldId}
+                  rows={4}
+                  autoFocus
+                  value={text}
+                  placeholder={t('design.feedbackPlaceholder')}
+                  aria-invalid={Boolean(errorMsg) || undefined}
+                  aria-describedby={errorMsg ? `${hintId} ${errorId}` : hintId}
+                  onBlur={e => {
+                    if (!e.relatedTarget?.closest('button, input') && !pending.length) setTouched(true)
+                  }}
+                  onPaste={e => {
+                    if (!e.clipboardData.files.length) return
+                    e.preventDefault()
+                    add(e.clipboardData.files)
+                  }}
+                  onChange={(e) => {
+                    setText(e.target.value)
+                    if (submitError) setSubmitError(null)
+                  }}
+                  className="block w-full resize-none bg-transparent text-[15px] leading-[1.55] outline-none [field-sizing:content] placeholder:text-muted-foreground"
+                />
+              </fieldset>
+              {errorMsg && (
+                <p id={errorId} role="alert" className="flex items-start gap-1.5 text-[13px] text-destructive">
+                  <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
+                  <span>{errorMsg}</span>
+                </p>
+              )}
+            </div>
+            <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                size="touch"
+                className="order-2 sm:order-1"
+                onClick={() => onOpenChange(false)}
+              >
+                {t('design.cancel')}
+              </Button>
+              <Button
+                type="submit"
+                size="touch"
+                className="order-1 sm:order-2"
+                disabled={busy}
+                aria-busy={feedback.isPending || undefined}
+              >
+                <span className="inline-grid place-items-center">
+                  <span className={cn('inline-flex items-center gap-1.5 [grid-area:1/1]', feedback.isPending && 'invisible opacity-0')}>
+                    {submitError ? t('design.retrySend') : t('proto.send')}
+                  </span>
+                  <span
+                    aria-hidden={!feedback.isPending}
+                    className={cn('inline-flex items-center gap-1.5 [grid-area:1/1]', !feedback.isPending && 'invisible opacity-0')}
+                  >
+                    <Loader2 className="size-4 animate-spin" aria-hidden />
+                    {t('design.sending')}
+                  </span>
                 </span>
-                <span
-                  aria-hidden={!feedback.isPending}
-                  className={cn('inline-flex items-center gap-1.5 [grid-area:1/1]', !feedback.isPending && 'invisible opacity-0')}
-                >
-                  <Loader2 className="size-4 animate-spin" aria-hidden />
-                  {t('design.sending')}
-                </span>
-              </span>
-            </Button>
-          </div>
-        </form>
-      </SheetContent>
-    </Sheet>
+              </Button>
+            </div>
+          </form>
+        </SheetContent>
+      </Sheet>
+    </>
   )
 }

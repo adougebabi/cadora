@@ -177,7 +177,7 @@ export default function ProtoPage() {
           </Button>
         </div>
       )}
-      {tid && <FeedbackSheet open={open} onOpenChange={setOpen} taskId={tid} onSuccess={() => router.history.back()} />}
+      {tid && <FeedbackSheet version={p?.version ?? 0} open={open} onOpenChange={setOpen} taskId={tid} onSuccess={() => router.history.back()} />}
     </div>
   )
 }
