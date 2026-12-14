@@ -24,7 +24,12 @@ try {
     }
     for (const chat of ['group', 'pm']) {
       await visit(chat)
-      await expect(page.getByRole('log').locator('.bot-avatar').first()).toBeVisible()
+      const avatars = page.getByRole('log').locator('[data-slot="message-avatar"]:visible')
+      await expect(row(chat + ':cadora-report').locator('[data-slot="message-avatar"] .bot-avatar')).toBeVisible()
+      for (const avatar of await avatars.all()) {
+        await expect(avatar.locator('.bot-avatar')).toBeVisible()
+        await expect(avatar).toHaveText('')
+      }
       const ids = [`${chat}:cadora-design`, `${chat}:cadora-report`, `${chat}:cadora-commit`]
       if (chat === 'group') ids.push('cad-batch', 'cad-assign', 'cad-pass')
       for (const id of ids) {
