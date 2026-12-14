@@ -224,8 +224,9 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 						limit = waitNotice{}
 						if source != "quick_failure" {
 							limit = s.limitNotice(q.task, sp.id, sp.name, label, source, until, reset)
-							targets[q.task] = &model.QuotaTarget{SpaceID: sp.id, Name: label}
 						}
+						// T-306: a local pause can be lifted from the task too.
+						targets[q.task] = &model.QuotaTarget{SpaceID: sp.id, Name: label, LocalPause: source == "quick_failure"}
 						out[q.task] = sp.name + " · " + label + " " + s.limitHint(reason, until, reset)
 					}
 				}

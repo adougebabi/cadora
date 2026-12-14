@@ -182,7 +182,7 @@ export const tasks: Task[] = [
     deps: [], reworkCount: 0, updatedAt: min(25), flags: [],
   },
   {
-    id: 'T-18', projectId: 'cc', kind: 'dev', title: '设置页保存后不刷新', queueWait: 'quota', quotaTarget: { spaceId: 'vps-a', name: 'Codex' }, state: 'parked', parkedReason: 'Codex 额度用尽，14:00 后自动续跑', botId: 'cc-dev-1',
+    id: 'T-18', projectId: 'cc', kind: 'dev', title: '设置页保存后不刷新', queueWait: 'quota', quotaTarget: { spaceId: 'vps-a', name: 'Codex', localPause: true }, state: 'parked', parkedReason: 'Codex 本地暂停，连续 2 次在 3 分钟内失败且无提交', botId: 'cc-dev-1',
     priority: 'medium', size: 'small', queuePos: 4, labels: ['bug', '体验'],
     criteria: [{ id: 'C1', text: '当用户保存设置后，页面应立即显示新值' }],
     deps: [], reworkCount: 0, branch: 'cadora/T-18', pushed: false, updatedAt: min(40), flags: [],
@@ -316,7 +316,7 @@ for (const item of apiStops) {
   tasks.push({
     id: item.id, title: item.title, projectId: 'cc', kind: 'dev', state: 'parked', engineKey: 'api',
     engineFailure: item.failure, parkedReason: item.reason, botId: 'cc-dev-2', botPinned: true,
-    quotaTarget: limited ? { spaceId: item.spaceId, name: 'API 引擎' } : undefined,
+    queueWait: limited ? 'quota' : undefined, quotaTarget: limited ? { spaceId: item.spaceId, name: 'API 引擎' } : undefined,
     branch: 'cadora/' + item.id, targetBranch: 'dev', pushed: false, updatedAt: min(10),
     criteria: [], deps: [], flags: [], reworkCount: 0,
   })
@@ -348,8 +348,13 @@ export const runs: Run[] = [
   { id: 'R-93', taskId: 'T-21', kind: 'verify', botId: 'cc-verify-1', spaceId: 'mac', engine: '脚本 + Playwright', state: 'succeeded', startedAt: min(20), endedAt: min(12), summary: '12 项通过，1 项基线失败', minutes: 8, cost: 0 },
   { id: 'R-95', taskId: 'T-19', kind: 'dev', botId: 'cc-dev-2', spaceId: 'mac', engine: 'Claude Code', state: 'running', startedAt: min(6), summary: '正在给换装请求加超时和缓存', minutes: 6 },
   { id: 'R-96', taskId: 'T-20', kind: 'verify', botId: 'cc-verify-1', spaceId: 'mac', engine: '脚本 + Playwright', state: 'running', startedAt: min(3), summary: '跑到第 7/9 项检查', minutes: 3 },
-  { id: 'R-88', taskId: 'T-18', kind: 'dev', botId: 'cc-dev-1', spaceId: 'vps-a', engine: 'Codex', state: 'suspended', startedAt: min(55), endedAt: min(40), summary: 'Codex 额度用尽，已保存进度', minutes: 15, usage: { input: 0, output: 0, cached: 0, cacheWrite: 0, cost: 0, known: false } },
+  { id: 'R-88', taskId: 'T-18', kind: 'dev', botId: 'cc-dev-1', spaceId: 'vps-a', engine: 'Codex', state: 'suspended', startedAt: min(42), endedAt: min(40), summary: '连续 2 次运行不足 3 分钟且无提交，Codex 本地暂停 1 小时', minutes: 2, usage: { input: 0, output: 0, cached: 0, cacheWrite: 0, cost: 0, known: false } },
 ]
+
+export const codexPause = {
+  localPause: true, until: now + 20 * 60_000,
+  limitReason: '连续 2 次运行在 3 分钟内失败，均无提交。按本地规则暂停 1 小时，详见 R-88 日志。',
+}
 
 export const spaces: Space[] = [
   {
@@ -366,7 +371,8 @@ export const spaces: Space[] = [
     },
     cpu: '4 核', memory: '24 GB', workBytes: 1_870_000_000, repoBytes: 412_000_000,
     engines: [
-      { name: 'Codex', state: 'limited', limitReason: '引擎报告窗口受限，账号未上报，5 小时窗口，剩余 0% / 上限 100%，详见 R-88 日志', limitReset: true, until: now + 2 * 3_600_000 },
+      { name: 'Codex', state: 'limited', ...codexPause },
+      { name: 'cage', state: 'ok', resets: [{ id: 1, user: 'me', at: hr(5) }] },
       { name: 'Claude Code', state: 'ok' },
       { name: 'OpenCode', state: 'ok' },
       { name: 'API 引擎', state: 'limited', limitReason: apiStops[0].reason, until: apiResetAt, limitReset: true },
@@ -420,8 +426,8 @@ export const inbox: InboxItem[] = [
     actions: [{ id: 'cancel', label: '取消任务' }, { id: 'skip', label: '跳过这一步' }, { id: 'spike', label: '先调研', primary: true }],
   },
   {
-    id: 'quota:vps-a:Codex', quotaTarget: { spaceId: 'vps-a', name: 'Codex' }, kind: 'quota', affectedTasks: tasks.filter(t => t.id === 'T-18'), title: 'VPS-A 上 Codex 额度用尽',
-    detail: '14:00 后自动续跑，可在任务详情改派', at: min(40),
+    id: 'quota:vps-a:Codex', quotaTarget: { spaceId: 'vps-a', name: 'Codex', localPause: true }, kind: 'quota', affectedTasks: tasks.filter(t => t.id === 'T-18'), title: 'VPS-A 上 Codex 本地暂停',
+    detail: '连续 2 次快速失败，暂停 1 小时，可在任务详情改派', at: min(40),
     actions: [{ id: 'ok', label: '等它恢复', primary: true }],
   },
   {
@@ -584,7 +590,7 @@ export const messages: Message[] = [
       '| 414px | 64px | 220px | 否 |',
     ].join('\n') },
   { id: 'g8', conversationId: 'group:cc', author: 'pm', at: min(55), kind: 'dispatch', to: 'cc-design-1', taskId: 'T-22', title: '收藏功能：消息收藏和收藏夹页面', note: '有新页面和新交互，先出可点的原型。参考设计规范里的列表和空状态。收藏入口放在消息长按菜单里，桌面端右键也要能打开同一个菜单；收藏夹页面按收藏时间倒序，每条显示原消息的发送人、所在会话和时间，点开跳回原消息并高亮两秒。空状态写清楚怎么收藏，并给一个回到聊天的按钮。取消收藏要能撤销，撤销入口保留 5 秒。原型先覆盖 375 和 1280 两个宽度。', criteria: 3 },
-  { id: 'g9', conversationId: 'group:cc', author: 'system', at: min(40), kind: 'event', text: 'T-18 挂起：VPS-A 上 Codex 额度用尽，14:00 后自动续跑' },
+  { id: 'g9', conversationId: 'group:cc', author: 'bot:cc-dev-1', at: min(40), kind: 'text', text: '我跑 T-18 时连续两次在 3 分钟内失败且没有提交，VPS-A 上的 Codex 触发了本地暂停，我会在 1 小时后重试。' },
   { id: 'g9a', conversationId: 'group:cc', author: 'bot:cc-design-1', at: min(30), kind: 'prototype', taskId: 'T-22', prototypeId: 'P-9', version: 1, note: '第一版：收藏入口放在消息右上角的星标，收藏夹按会话分组。', state: 'rejected', branch: 'cadora/T-22-design', commitSha: '4c1e9a07b2d3', site: true, screenshots: designShots(1) },
   { id: 'g10', conversationId: 'group:cc', author: 'bot:cc-design-1', at: min(18), kind: 'prototype', taskId: 'T-22', prototypeId: 'P-9', version: 2, note: '收藏入口改成长按菜单；收藏夹按时间倒序，空状态带返回入口，取消收藏 5 秒内可撤销。', state: 'draft', branch: 'cadora/T-22-design', commitSha: '9f3b2c41d8e6', site: true, screenshots: designShots(2) },
   { id: 'g11', conversationId: 'group:cc', author: 'bot:cc-verify-1', at: min(12), kind: 'result', taskId: 'T-21', phase: 'result', outcome: 'pass', headline: 'T-21 通过：12 项通过 · 1 项基线失败', detail: '基线失败是登录页的老问题，和这次无关', actions: [{ id: 'merge', label: '合并', primary: true }], evidence: [{ kind: 'screenshot', label: '截图对比' }, { kind: 'checks', label: '检查结果' }] },
