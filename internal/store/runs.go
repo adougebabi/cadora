@@ -1416,7 +1416,7 @@ func (s *Store) ownRun(tx *sql.Tx, spaceID, runID string) (state string, err err
 func (s *Store) RunEvents(spaceID, runID string, evs []RunEvent) (bool, error) {
 	cancel := false
 	var lines []string
-	err := s.write([]string{TopicBots, TopicTasks, TopicSpaces}, func(tx *sql.Tx) error {
+	err := s.write([]string{TopicBots, TopicTasks, TopicSpaces, TopicMessages, TopicInbox}, func(tx *sql.Tx) error {
 		state, err := s.ownRun(tx, spaceID, runID)
 		if err != nil {
 			return err
@@ -1454,6 +1454,10 @@ func (s *Store) RunEvents(spaceID, runID string, evs []RunEvent) (bool, error) {
 				act := truncate(e.Text, 40)
 				tx.Exec("UPDATE bots SET activity=?, last_seen=? WHERE id=?", act, now, botID)
 				tx.Exec("UPDATE runs SET summary=? WHERE id=?", act, runID)
+			case "quota":
+				if err := s.quotaEvent(tx, now, spaceID, runID, botID, e); err != nil {
+					return err
+				}
 			case "usage":
 				tx.Exec("UPDATE runs SET cost=? WHERE id=?", e.CostUSD, runID)
 				if e.Utilization > 0 {
