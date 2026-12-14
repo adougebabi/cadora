@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { toast } from 'sonner'
 import { Link } from '@tanstack/react-router'
-import { Check, Copy, Cpu, Loader2, MemoryStick, Plus, Trash2, TriangleAlert } from 'lucide-react'
+import { Check, Copy, Cpu, Loader2, MemoryStick, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CopyCommand, EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, TimeAgo, useTimeAgo } from '@/components/common'
 import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useSpaces } from '@/lib/queries'
@@ -106,7 +106,6 @@ function SpaceCard({ space }: { space: Space }) {
           <dd className="flex flex-wrap gap-1.5">
             {space.engines.map((e) => (
               <Pill key={e.name} tone={e.state === 'limited' ? 'warning' : 'neutral'}>
-                {e.state === 'limited' && <TriangleAlert className="size-3.5" aria-hidden />}
                 {e.name}
                 {e.state === 'ok' && !!e.utilization && <> · {t('spaces.window', { pct: Math.round(e.utilization * 100) })}</>}
                 {e.state === 'missing' && <> · {t('spaces.missing')}</>}

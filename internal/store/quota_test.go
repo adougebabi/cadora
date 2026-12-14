@@ -110,9 +110,6 @@ func TestQuickFailureNotQuota(t *testing.T) {
 		}
 	}
 	reason := waiting(t, s, task.ID)
-	if err := s.ResetQuota(sp, "Claude Code", "alice", 0); err == nil {
-		t.Fatal("reset a quick failure pause")
-	}
 	if strings.Contains(reason, "额度") || !strings.Contains(reason, "本地暂停") || !strings.Contains(reason, "12:30") {
 		t.Fatal(reason)
 	}
@@ -120,6 +117,41 @@ func TestQuickFailureNotQuota(t *testing.T) {
 		if it.Kind == "quota" {
 			t.Fatal(it)
 		}
+	}
+	// T-306 C2/C4: the task names the paused engine, the space counts it, and the pause can be lifted.
+	if got, _ := s.Task(task.ID); got.QuotaTarget == nil || !got.QuotaTarget.LocalPause || got.QuotaTarget.Name != "Claude Code" {
+		t.Fatal(got.QuotaTarget)
+	}
+	engine := func() model.EngineState {
+		spaces, err := s.Spaces()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range spaces[0].Engines {
+			if e.Name == "Claude Code" {
+				return e
+			}
+		}
+		t.Fatal("no engine")
+		return model.EngineState{}
+	}
+	if e := engine(); e.State != "limited" || !e.LocalPause || e.AffectedCount != 1 {
+		t.Fatal(e)
+	}
+	if err := s.ResetQuota(sp, "Claude Code", "alice", 0); err != nil {
+		t.Fatal(err)
+	}
+	if e := engine(); e.State != "ok" || e.LocalPause || e.AffectedCount != 0 || len(e.Resets) != 1 || !e.Resets[0].LocalPause || e.Resets[0].User != "alice" {
+		t.Fatal(e)
+	}
+	if got, _ := s.Task(task.ID); got.QuotaTarget != nil || strings.Contains(got.Waiting, "本地暂停") {
+		t.Fatal(got)
+	}
+	if err := s.ResetQuota(sp, "Claude Code", "alice", 0); err == nil {
+		t.Fatal("reset an engine that is not limited")
+	}
+	if run, err := s.NextRun(sp); err != nil || run == nil || run.TaskID != task.ID {
+		t.Fatal(run, err)
 	}
 }
 
