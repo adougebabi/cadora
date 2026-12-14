@@ -51,7 +51,7 @@ function useBotLookup(projectId?: string) {
 }
 
 /** Avatar for any author; bots open their detail sheet when tapped. */
-export function AuthorAvatar({ author, bot, size = 32 }: { author: Author; bot?: Bot; size?: number }) {
+export function AuthorAvatar({ author, bot, completed, size = 32 }: { completed?: boolean; author: Author; bot?: Bot; size?: number }) {
   const { t } = useTranslation()
   const openBot = useUi((s) => s.openBot)
   if (author === 'system') return <span className="grid place-items-center rounded-full bg-muted text-muted-foreground" style={{ width: size, height: size }}><Bell className="size-4" aria-hidden /></span>
@@ -59,7 +59,7 @@ export function AuthorAvatar({ author, bot, size = 32 }: { author: Author; bot?:
   if (!bot) return <span className="inline-block rounded-full bg-muted" style={{ width: size, height: size }} />
   return (
     <button data-slot="message-avatar" onClick={() => openBot(bot.id)} aria-label={t('bot.open', { name: bot.name })} className="relative rounded-full outline-none after:absolute after:inset-[-6px] max-lg:after:inset-y-0 max-lg:after:inset-x-[-7px] focus-visible:ring-3 focus-visible:ring-ring/50">
-      <MemberAvatar bot={bot} size={size} />
+      <MemberAvatar bot={bot} completed={completed} size={size} />
     </button>
   )
 }
@@ -487,7 +487,7 @@ function MessageRow({
   if (m.kind === 'progress') return <ThinkingSteps m={m} name={name} />
   return (
     <div className="flex gap-2.5">
-      <div className="w-8 shrink-0">{showHead && <AuthorAvatar author={m.author} bot={headerBot} size={group ? 30 : 32} />}</div>
+      <div className="w-8 shrink-0">{showHead && <AuthorAvatar author={m.author} bot={headerBot} completed={task?.state === 'done' && task.botId === headerBot?.id} size={group ? 30 : 32} />}</div>
       <div className={cn('min-w-0 flex-1', width)}>
         {showHead && (
           <div className={cn("mb-1 flex flex-wrap items-center gap-x-2 gap-y-1", framed && "mb-1.5 gap-x-1.5")}>

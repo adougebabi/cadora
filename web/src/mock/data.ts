@@ -65,6 +65,7 @@ export const bots: Bot[] = [
 ]
 
 bots.unshift(
+  { ...bots[1], id: 'cad-design', projectId: 'cadora', name: '设计', status: 'idle', currentTaskId: undefined, activity: undefined },
   { ...bots[0], id: 'cad-pm', costToday: 0.03, projectId: 'cadora', name: 'PM Bot' },
   { ...bots[3], id: 'cad-dev', spaceId: 'vps-a', projectId: 'cadora', name: 'Codex Bot', engine: 'Codex', engineKey: 'codex', currentTaskId: 'T-48', activity: '实现任务标签筛选' },
   { ...bots[2], id: 'cad-ops', projectId: 'cadora', name: 'DevOps Bot', currentTaskId: 'T-49', activity: '等你增加运行次数' },
@@ -511,6 +512,7 @@ export const messages: Message[] = [
   { id: 'cad-clean', conversationId: 'group:cadora', author: 'bot:cad-dev', at: min(0.3), kind: 'text', text: '我清理了 1 个工作目录、1 个临时分支，释放了 1148680054 字节空间。' },
   { id: 'cad-kp', conversationId: 'group:cadora', author: 'pm', at: min(0.2), kind: 'text', text: '我把空间清理规则整理成了 KP-12，请你审阅。', detail: '- **清理范围**：只处理已合并任务的工作目录。\n- **日志记录**：我会保留任务号、路径和 `git worktree` 的清理结果。' },
   { id: 'cad-p-clean', conversationId: 'pm:cadora', author: 'pm', system: true, at: min(6.5), kind: 'text', text: '我清理了 T-50 的构建缓存，释放了 75497472 字节空间。' },
+  { id: 'cad-team', conversationId: 'group:cadora', author: 'bot:cad-design', at: min(0.2), kind: 'text', text: '我更新了大家的头像，请一起看看。\n\n@PM Bot@Codex Bot@QA Bot@设计@DevOps Bot' },
   { id: 'cad-p2', conversationId: 'pm:cadora', author: 'pm', at: min(6), kind: 'text', text: '我查了另外两项任务。\n\n1. T-49 已跑满 11 次，队列测试仍未通过。我会等你调整运行上限。\n2. T-48 正在验收，QA Bot 在检查切换项目后能否清空筛选条件。' },
   { id: 'cad-p3', conversationId: 'pm:cadora', author: 'user', at: min(2), kind: 'text', text: '先验收标签筛选，其他任务按顺序来。' },
   ...reviewMessages('pm:cadora'),

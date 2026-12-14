@@ -319,33 +319,7 @@
   .shimmer-text { animation: none; background: none; color: var(--muted-foreground); }
 }
 
-/* ---------- bot avatars (components/bot/avatar.tsx) ---------- */
-.bot-avatar .avatar-eyes,
-.bot-avatar .avatar-body,
-.bot-avatar .avatar-face { transform-box: fill-box; transform-origin: center; }
-.bot-avatar .avatar-ring { transform-box: view-box; transform-origin: 20px 20px; }
-.bot-avatar .avatar-crown {
-  position: absolute;
-  width: 42%;
-  height: 42%;
-  inset-block-start: -16%;
-  inset-inline-end: -9%;
-  color: var(--warning);
-  fill: currentColor;
-  pointer-events: none;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .bot-avatar:not(.mood-offline) .avatar-body { animation: avatar-breathe 4.8s ease-in-out var(--avatar-delay) infinite; }
-  .bot-avatar.mood-waiting .avatar-body { animation-duration: 3.2s; }
-  .bot-avatar.mood-idle .avatar-eyes,
-  .bot-avatar.mood-thinking .avatar-eyes { animation: avatar-blink 5s var(--avatar-delay) infinite; }
-  .bot-avatar.mood-thinking .avatar-face { animation: avatar-look 2.8s ease-in-out infinite; }
-  .bot-avatar.mood-working .avatar-ring { animation: avatar-spin 3s linear infinite; }
-}
-@keyframes avatar-blink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(0.12); } }
-@keyframes avatar-look { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-1.6px); } 70% { transform: translateX(1.6px); } }
-@keyframes avatar-spin { to { transform: rotate(360deg); } }
-@keyframes avatar-breathe { 0%, 100% { transform: scale(1); } 50% { transform: translateY(-1px) scale(1.015); } }
+
 
 /* Project navigation on desktop and phone */
 .rail-sidebar {
