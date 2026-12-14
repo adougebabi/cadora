@@ -147,7 +147,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
               </div>
             )}
             <DesignSection task={task} pid={pid} />
-            <Acceptance criteria={task.criteria ?? []} checks={verification.data?.checks} />
+            <Acceptance criteria={task.criteria ?? []} />
             {subtasks.length > 0 && <SubtaskSection subtasks={subtasks} pid={pid} bots={bots.data} />}
             {pairs.length === 0 && verification.data && verification.data.screenshots.some((s) => s.artifactId) && (
               <Section title={t('task.screenshots')}>
