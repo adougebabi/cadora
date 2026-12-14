@@ -42,7 +42,7 @@ func (o OpenCode) Run(ctx context.Context, inv Invocation, events chan<- Event) 
 		if ctx.Err() != nil {
 			return p.res, ctx.Err()
 		}
-		if quotaText(tail.String()) {
+		if QuotaText(tail.String()) {
 			if p.res.Quota == nil {
 				p.res.Quota = &QuotaReport{Source: "text", Raw: tail.String()}
 			}
@@ -126,7 +126,7 @@ func (p *opencodeParser) line(raw string) {
 	case "error":
 		msg := firstNonEmpty(l.Error.Data.Message, l.Error.Message, l.Error.Name)
 		p.failed = true
-		if quotaText(msg) {
+		if QuotaText(msg) {
 			p.res.QuotaHit = true
 			p.res.Quota = &QuotaReport{Source: "text", Raw: msg}
 			send(p.events, Event{Kind: "quota", Text: msg})

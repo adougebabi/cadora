@@ -115,7 +115,7 @@ func (c Custom) quota(out string) bool {
 		if len(out) > 2000 {
 			out = out[len(out)-2000:]
 		}
-		return quotaText(out)
+		return QuotaText(out)
 	}
 	low := strings.ToLower(out)
 	for _, alt := range strings.Split(strings.ToLower(c.Def.QuotaText), "|") {

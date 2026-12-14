@@ -19,6 +19,9 @@ type waitNotice struct {
 // remains visible in the evidence, never as a promise of recovery.
 func (s *Store) limitNotice(task, spaceID, space, engine, source string, until int64, reset bool) waitNotice {
 	why := "额度用尽"
+	if source == "auth" {
+		why = "鉴权失败，请检查登录状态或密钥"
+	}
 	if source == "429" || source == "rate_limit_event" {
 		why = "触发了限流"
 	}

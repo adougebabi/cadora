@@ -214,3 +214,12 @@ func TestClaudeReadOnlyArgs(t *testing.T) {
 		t.Fatalf("dev runs keep bypassPermissions: %s", dev)
 	}
 }
+
+func TestCodexDisconnectedIsNotQuota(t *testing.T) {
+	p := codexParser{}
+	p.line(`{"type":"error","message":"Reconnecting 1/5, try again later"}`)
+	p.line(`{"type":"turn.failed","error":{"message":"ETIMEDOUT while fetching quota, request 14291"}}`)
+	if p.res.QuotaHit || !strings.Contains(p.res.Summary, "ETIMEDOUT") {
+		t.Fatalf("%+v", p.res)
+	}
+}
