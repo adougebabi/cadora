@@ -22,7 +22,7 @@ import (
 //
 // The key is written to the table and handed to the probe in memory only. Every view carries a masked form
 // (maskKey: at most the last four characters), errors and logs never include it (T-167: keys stay out of
-// the logs). Dispatch still reads the api_engine singleton; picking an instance for a run comes later.
+// the logs). Dispatch and limits per instance: see api_dispatch.go (T-266).
 
 // APIInstanceKeyPrefix makes an instance's engine key ("api:3"): what a bot names as its engine, or fallback.
 const APIInstanceKeyPrefix = engine.APIEngineKey + ":"
@@ -216,8 +216,11 @@ func (s *Store) CreateAPIInstance(in APIInstanceInput) (*APIInstanceView, error)
 		if err != nil {
 			return err
 		}
-		r.id, err = res.LastInsertId()
-		return err
+		if r.id, err = res.LastInsertId(); err != nil {
+			return err
+		}
+		// T-266: the new instance gets an engine account on every space, so it can be dispatched to.
+		return refreshAPIEngineAccounts(tx, r.updated)
 	})
 	if err != nil {
 		return nil, err
@@ -231,12 +234,12 @@ func (s *Store) CreateAPIInstance(in APIInstanceInput) (*APIInstanceView, error)
 func (s *Store) UpdateAPIInstance(id int64, in APIInstanceInput) (*APIInstanceView, error) {
 	var v APIInstanceView
 	var keyChanged bool
-	err := s.write([]string{TopicSpaces, TopicBots}, func(tx *sql.Tx) error {
+	err := s.write([]string{TopicSpaces, TopicBots, TopicTasks, TopicInbox, TopicMessages}, func(tx *sql.Tx) error {
 		r, err := apiInstanceByID(tx, id)
 		if err != nil {
 			return err
 		}
-		old := r.key
+		old, oldBase := r.key, r.base
 		if err := in.apply(&r); err != nil {
 			return err
 		}
@@ -250,7 +253,14 @@ func (s *Store) UpdateAPIInstance(id int64, in APIInstanceInput) (*APIInstanceVi
 		}
 		keyChanged = old != r.key
 		v = r.view()
-		return nil
+		if id == 1 {
+			// Instance 1 is the single API engine carried over (T-264): keep the old settings page in step.
+			if _, err := tx.Exec(`UPDATE api_engine SET protocol=?,base_url=?,api_key=?,model=?,updated=? WHERE id=1`,
+				r.protocol, r.base, r.key, r.m, r.updated); err != nil {
+				return err
+			}
+		}
+		return s.afterAPIInstanceChange(tx, r, (keyChanged && r.key != "") || oldBase != r.base)
 	})
 	if err != nil {
 		return nil, err
@@ -343,7 +353,11 @@ func (s *Store) DeleteAPIInstance(id int64) error {
 			}
 			return fail(409, "IN_USE", "「%s」仍被引用，不能删除：%s。请先%s", r.name, strings.Join(who, "；"), strings.Join(todo, "，并"))
 		}
-		_, err = tx.Exec(`DELETE FROM api_engine_instances WHERE id=?`, id)
+		if _, err := tx.Exec(`DELETE FROM api_engine_instances WHERE id=?`, id); err != nil {
+			return err
+		}
+		// T-266: its engine accounts go with it (nothing refers to it any more, see apiInstanceRefs).
+		_, err = tx.Exec(`DELETE FROM engine_accounts WHERE engine=?`, apiInstanceLabel(id))
 		return err
 	})
 	if err == nil {
@@ -386,4 +400,28 @@ func scrubKey(text, key string) string {
 		text = strings.ReplaceAll(text, key, "***")
 	}
 	return text
+}
+
+// afterAPIInstanceChange brings the instance's engine accounts in step after an edit (T-266). Switched off
+// or not set up, its accounts read missing at once: nothing more is dispatched to it, and the tasks queued
+// on it wait without holding a slot (queued runs hold none; dispatch skips it, see engineUsable). A new key
+// or base URL is the way out of "invalid key" and "no balance": those limits of this instance (only) are
+// lifted and its waiting tasks continue.
+func (s *Store) afterAPIInstanceChange(tx *sql.Tx, r apiInstanceRow, credentialsChanged bool) error {
+	now := s.now()
+	if credentialsChanged {
+		if _, err := tx.Exec(`UPDATE engine_accounts SET `+clearLimit+`,fails=0
+			WHERE engine=? AND state='limited' AND limit_source IN ('api_auth','api_balance')`, apiInstanceLabel(r.id)); err != nil {
+			return err
+		}
+	}
+	if err := refreshAPIEngineAccounts(tx, now); err != nil {
+		return err
+	}
+	if credentialsChanged && r.runnable() {
+		if _, err := resumeQuota(tx, now, "", "", ""); err != nil {
+			return err
+		}
+	}
+	return nil
 }

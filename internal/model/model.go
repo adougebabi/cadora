@@ -137,6 +137,10 @@ type Task struct {
 	// EngineFailure is why the API engine stopped or holds the task: auth, balance, rate, network or
 	// configuration (settings incomplete, no request sent). Empty when it is not stopped by the API engine.
 	EngineFailure string `json:"engineFailure,omitempty"`
+	// APIInstanceID / APIInstance: the API engine instance the task is pinned to (T-266; 0 and "" when
+	// it runs on whichever instance can take it).
+	APIInstanceID int64  `json:"apiInstanceId,omitempty"`
+	APIInstance   string `json:"apiInstance,omitempty"`
 	ID            string `json:"id"`
 	ProjectID     string `json:"projectId"`
 	Kind          string `json:"kind"`

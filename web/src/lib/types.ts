@@ -366,6 +366,8 @@ export interface EngineChoice {
   custom?: CustomEngine
   spaces: { id: string; name: string; state: 'ok' | 'limited' | 'missing' }[]
   api?: EngineApi
+  // An API engine instance offered as an engine of its own (key "api:<id>"); the key itself never comes back.
+  instance?: { id: number; key: string; name: string; enabled: boolean; ready: boolean; model: string }
 }
 
 export interface EngineApi {

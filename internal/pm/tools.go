@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -159,8 +160,9 @@ func (t *tools) defs() []provider.Tool {
 			"deps": strArr,
 		}, "id", "deps")),
 		fn("reassign_task", "把任务改派给另一个 bot（他要换人、换模型来做时用），之后固定由这个 bot 做；bot 填 auto 则交回 bot 池，轮到它时由能接这个难度、引擎可用的 bot 来做。正在跑的那次会停下，交给新 bot 重跑", obj(map[string]any{
-			"id":  map[string]any{"type": "string"},
-			"bot": map[string]any{"type": "string", "description": "bot 的 id 或名字；auto 表示交回 bot 池"},
+			"id":           map[string]any{"type": "string"},
+			"bot":          map[string]any{"type": "string", "description": "bot 的 id 或名字；auto 表示交回 bot 池"},
+			"api_instance": map[string]any{"type": "string", "description": "可选：bot 用 API 引擎时，指定用哪个 API 引擎实例（实例编号或名称）；填 any 表示哪个实例能用就用哪个。不用 API 引擎的 bot 不要填"},
 		}, "id", "bot")),
 		fn("ask_decision", "需要他拍板时提一个问题，给 2 到 4 个选项并标出推荐", obj(map[string]any{
 			"question":  map[string]any{"type": "string"},
@@ -616,7 +618,10 @@ func (t *tools) run(name, args string) (string, string) {
 		}
 		return jsonText(res), ""
 	case "reassign_task":
-		var in struct{ ID, Bot string }
+		var in struct {
+			ID, Bot     string
+			APIInstance string `json:"api_instance"`
+		}
 		json.Unmarshal([]byte(args), &in)
 		task, err := t.st.Task(in.ID)
 		if err != nil || task.ProjectID != t.projectID {
@@ -638,11 +643,37 @@ func (t *tools) run(name, args string) (string, string) {
 		if botID == "" {
 			return fail(fmt.Errorf("没有叫 %s 的 bot", in.Bot))
 		}
-		got, err := t.st.ReassignTask(task.ID, botID)
+		var got *model.Task
+		if inst := strings.TrimSpace(in.APIInstance); inst != "" {
+			// T-266: onto one API engine instance ("any": whichever can take it).
+			var id int64
+			if inst != "any" {
+				list, lerr := t.st.APIInstances(false)
+				if lerr != nil {
+					return fail(lerr)
+				}
+				for _, x := range list {
+					if strconv.FormatInt(x.ID, 10) == inst || x.Key == inst || x.Name == inst {
+						id = x.ID
+					}
+				}
+				if id == 0 {
+					return fail(fmt.Errorf("没有叫 %s 的 API 引擎实例", inst))
+				}
+			}
+			got, err = t.st.ReassignTaskInstance(task.ID, botID, id)
+		} else {
+			got, err = t.st.ReassignTask(task.ID, botID)
+		}
 		if err != nil {
 			return fail(err)
 		}
-		return jsonText(map[string]string{"id": got.ID, "bot": name, "state": got.State}), got.ID + " 改派给 " + name
+		res := map[string]string{"id": got.ID, "bot": name, "state": got.State}
+		if got.APIInstance != "" {
+			res["apiInstance"] = got.APIInstance
+			return jsonText(res), got.ID + " 改派给 " + name + "（API 引擎实例 " + got.APIInstance + "）"
+		}
+		return jsonText(res), got.ID + " 改派给 " + name
 	case "set_deps":
 		var in struct {
 			ID   string
