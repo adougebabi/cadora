@@ -1,108 +1,133 @@
-import { useId, useState } from 'react'
-import { CircleCheck, CircleX, GitCommitHorizontal, RotateCcw, Timer } from 'lucide-react'
-import { Pill } from '@/components/common'
+import { useEffect, useState } from 'react'
+import { Check, ChevronRight, CornerDownRight, Hourglass, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { useProjects } from '@/lib/queries'
+import { api } from '@/lib/backend'
 import { commitHref } from '@/lib/repo-links'
-import { failedItems, formatElapsed } from '@/lib/acceptance'
-import type { AcceptanceItem, AcceptanceResult, Bot, ResultCardMessage } from '@/lib/types'
+import { failedItems, formatElapsed, progressText } from '@/lib/acceptance'
+import type { AcceptanceResult, Bot, ResultCardMessage, Task } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskRef } from './card'
+import { ChatCard, ChatCardBody, ChatCardText } from './card'
 import { MentionChip, RepoLink, useFreshReferences } from './references'
+import { RunLog } from './replies'
+import { TaskChip } from './thinking'
 
-// T-328: a verification result card drawn from the structured result (body.acceptanceResult): one row per
-// check with its number, what it checks, passed or not and why not; the rework round and the bot it went
-// back to; the merge commit once it landed. Cards without a usable result never get here (ResultCard keeps
-// the one-line headline for them).
+type Props = {
+  m: ResultCardMessage
+  result: AcceptanceResult
+  task?: Task
+  lookup?: (id: string) => Bot | undefined
+  onTaskClick?: (id: string) => void
+}
 
-/** Rows shown before "show all": failed checks always show, passed ones fold beyond this. */
-const FOLD_AT = 6
+function resolveProgressStart(result: AcceptanceResult, fallbackAt: number, refNow: number) {
+  if (result.startedAt && result.startedAt > 0) {
+    if (result.elapsedSec != null && Math.abs((refNow - result.startedAt) / 1000 - result.elapsedSec) > 5) {
+      return refNow - result.elapsedSec * 1000
+    }
+    return result.startedAt
+  }
+  return result.elapsedSec != null ? refNow - result.elapsedSec * 1000 : fallbackAt
+}
 
-function ItemRow({ item }: { item: AcceptanceItem }) {
-  const baseline = !item.passed && item.status === 'baseline_fail'
-  const Icon = item.passed ? CircleCheck : CircleX
+export function AcceptanceProgress({ m, result, task, onTaskClick }: Props) {
+  const [start] = useState(() => resolveProgressStart(result, m.at, Date.now()))
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+  const seconds = Math.max(0, Math.floor((now - start) / 1000))
+  const step = progressText(result)
+  const description = result.summary || (m.headline && !m.headline.startsWith('正在验收') ? m.headline : '') || (step ? '运行验收检查' : '准备验收')
   return (
-    <li className="flex items-start gap-2 py-1.5">
-      <Icon aria-hidden className={cn('mt-0.5 size-4 shrink-0', item.passed ? 'text-success' : baseline ? 'text-muted-foreground' : 'text-destructive')} />
-      <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-        <p className="text-[13px] leading-5">
-          <span className="me-1 text-muted-foreground tabular-nums">{item.no}.</span>
-          {item.description}
-          <span className="sr-only">{item.passed ? '，通过' : '，未通过'}</span>
-        </p>
-        {!item.passed && item.reason && <p className={cn('text-xs leading-5', baseline ? 'text-muted-foreground' : 'text-destructive')}>{item.reason}</p>}
-      </div>
-    </li>
+    <div data-slot="acceptance-progress" className="flex flex-col gap-1 rounded-lg sm:flex-row sm:items-start sm:gap-2 bg-muted px-3 py-2 text-sm leading-5">
+      <span className="hidden sm:block mt-1.5 size-2 shrink-0 rounded-full bg-info ring-2 ring-info/15" />
+      <span className="min-w-0 sm:flex-1 [overflow-wrap:anywhere]">
+        正在验收 <TaskChip plain id={m.taskId} task={task} onClick={onTaskClick} />
+        {result.spaceName && <>（在 {result.spaceName} 上）</>} · {description}{step && <>（{step}）</>}…
+      </span>
+      <span className="flex shrink-0 items-center self-end gap-1 sm:self-start text-xs leading-5 text-muted-foreground tabular-nums"><Hourglass className="size-3.5" />已运行 {seconds}s</span>
+    </div>
   )
 }
 
-export function StructuredAcceptanceCard({ m, result, lookup, onTaskClick }: {
-  m: ResultCardMessage
-  result: AcceptanceResult
-  lookup?: (id: string) => Bot | undefined
-  onTaskClick?: (id: string) => void
-}) {
-  const listId = useId()
-  const [all, setAll] = useState(false)
-  const fresh = useFreshReferences(m.conversationId?.split(':')[1])
-  const repo = useProjects().data?.find(p => p.id === m.conversationId?.split(':')[1])?.repo
+export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick }: Props) {
+  const project = m.conversationId.split(':')[1]
+  const fresh = useFreshReferences(project)
+  const repo = useProjects().data?.find(p => p.id === project)?.repo
   const items = result.items ?? []
-  const failed = failedItems(result)
-  const passed = result.state === 'passed' || (result.state !== 'failed' && m.outcome === 'pass')
-  // Failed checks first in view when folding, but numbers stay as the space ran them.
-  const shown = all || items.length <= FOLD_AT ? items : items.filter((it, i) => !it.passed || i < FOLD_AT - failed.length)
-  const hidden = items.length - shown.length
+  const passed = result.state === 'passed'
   const bot = result.botId ? lookup?.(result.botId) : undefined
-  const elapsed = formatElapsed(result.elapsedSec)
-  const status = passed
-    ? `全部通过 (${items.length - failed.length}/${items.length})`
-    : `${failed.length}/${items.length} 项未通过`
+  const recipient = bot ? <MentionChip bot={bot} onOpenChange={fresh} /> : result.botName
+  const returned = !result.escalated && recipient
+  const sha = result.mergeSha
+  const screenshots = m.evidence?.filter(e => e.kind === 'screenshot' && e.artifactId)
+  const checks = (
+    <ol aria-label="检查项" className="space-y-1 text-sm leading-5 [overflow-wrap:anywhere]">
+      {items.map(item => {
+        const Icon = item.passed ? Check : X
+        const baseline = item.status === 'baseline_fail'
+        return <li key={item.no} className="flex gap-1.5">
+          <Icon aria-hidden className={cn('mt-0.5 size-4 shrink-0', item.passed ? 'text-success' : baseline ? 'text-muted-foreground' : 'text-destructive')} />
+          <div>C{item.no}：{item.description.replace(/^C\d+\s*[:：]\s*/i, '')}
+            {item.passed ? ' — 通过' : baseline ? ' — 基线未通过' : <> — <span className="text-destructive">未通过</span></>}
+            {!item.passed && item.reason && (item.reason.length > 60 ? <ChatCardBody detail={item.reason} /> : <span className="text-muted-foreground">（{item.reason}）</span>)}
+          </div>
+        </li>
+      })}
+    </ol>
+  )
+  const action = 'px-2.5 text-xs lg:h-8'
   return (
     <ChatCard>
-      <ChatCardText>
-        <ChatCardMeta>
-          <TaskRef id={m.taskId} onClick={onTaskClick} />
-          <Pill tone={passed ? 'success' : 'destructive'} className="rounded-full tabular-nums">{status}</Pill>
-        </ChatCardMeta>
-        <ChatCardTitle>{m.headline || result.summary}</ChatCardTitle>
-        {m.detail && (m.conversationId?.startsWith('group:') ? <ChatCardBody detail={m.detail} /> : <ChatCardBody>{m.detail}</ChatCardBody>)}
+      <ChatCardText className="px-3 py-3 sm:px-4">
+        <div className={cn('text-sm leading-6 font-semibold [overflow-wrap:anywhere]', passed
+          ? 'text-success [&_button[data-task-chip]]:bg-success/10 [&_button[data-task-chip]]:text-success'
+          : 'text-destructive [&_button[data-task-chip]]:bg-destructive/10 [&_button[data-task-chip]]:text-destructive')}>
+          <TaskChip id={m.taskId} task={task} onClick={onTaskClick} onOpenChange={fresh} />{' '}
+          {passed ? <>自动验收通过 · {items.length} 项检查全部通过</> : <>验收未通过 · {failedItems(result).length} 项未通过{returned && <>，已退回至 {recipient}</>}</>}
+        </div>
+        {checks}
+        {m.detail && <ChatCardBody detail={m.detail} />}
       </ChatCardText>
-      <ChatCardInset>
-        <ol id={listId} aria-label="检查项" className="divide-y divide-border/60 rounded-lg bg-muted/50 px-3">
-          {shown.map(item => <ItemRow key={`${item.no}-${item.id}`} item={item} />)}
-        </ol>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
-          {!passed && !!result.reworkCount && (
-            <span className="inline-flex flex-wrap items-center gap-1">
-              <RotateCcw className="size-3.5 shrink-0" aria-hidden />
-              <span>第 {result.reworkCount} 次打回</span>
-              {result.escalated
-                ? <span>· 已到上限，等你决定</span>
-                : (bot || result.botName) && <><span>· 退回给</span>{bot ? <MentionChip bot={bot} onOpenChange={fresh} /> : <span className="font-medium text-foreground">{result.botName}</span>}</>}
-            </span>
-          )}
-          {result.mergeSha && (
-            <span className="inline-flex items-center gap-1" title={result.mergeSha}>
-              <GitCommitHorizontal className="size-3.5 shrink-0" aria-hidden />
-              已合并到 {result.targetBranch || '目标分支'}
-              <RepoLink href={commitHref(repo, result.mergeSha)} label={`commit ${result.mergeSha.slice(0, 7)}`}>{result.mergeSha.slice(0, 7)}</RepoLink>
-            </span>
-          )}
-          {elapsed && (
-            <span className="inline-flex items-center gap-1">
-              <Timer className="size-3.5 shrink-0" aria-hidden />
-              用时 {elapsed}
-            </span>
+      <footer className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t bg-muted/40 px-3 py-2 text-xs sm:px-4">
+        <div className="flex items-start gap-1.5 leading-5 text-muted-foreground">
+          <CornerDownRight className="mt-0.5 size-4 shrink-0" />
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            {passed && sha ? <>已按项目设置自动合并至 {result.targetBranch || '目标分支'}（sha: <span title={`已合并至 ${result.targetBranch || '目标分支'} · ${sha}`}><RepoLink href={commitHref(repo, sha)} label={sha}>{sha.slice(0, 7)}</RepoLink></span>）</>
+              : !passed && returned ? <>已自动退回至 {recipient} 重新修复{!!result.reworkCount && <>（第 {result.reworkCount} 次打回）</>}</>
+              : result.escalated ? '已到打回上限，等你决定' : m.headline}
+          </span>
+        </div>
+        <div className="ms-auto flex flex-wrap items-center justify-end gap-1 sm:gap-2">
+          <Dialog>
+            <DialogTrigger render={<Button variant="outline" size="touch" className={action} />}>{passed ? '查看完整验收报告' : '查看截图对比'}</DialogTrigger>
+            <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-xl">
+              <DialogTitle>{m.taskId} · {passed ? '验收报告' : '截图对比'}</DialogTitle>
+              <p>{result.summary} {formatElapsed(result.elapsedSec)}</p>
+              {checks}
+              {m.acceptance?.checks.map(c => <p key={c.id}>{c.id} · {c.status} {c.summary}</p>)}
+              {!passed && !screenshots?.length && <p>本次验收未提供截图</p>}
+              {screenshots?.map(e => <figure key={e.artifactId}><figcaption>{e.label}</figcaption><img src={api.artifactUrl(e.artifactId!)} alt={e.label} className="mt-1 w-full rounded-lg border" /></figure>)}
+            </DialogContent>
+          </Dialog>
+          <Dialog>
+            <DialogTrigger render={<Button variant="outline" size="touch" className={action} />}>{passed ? '运行日志 Trace' : '查看运行日志'}</DialogTrigger>
+            <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-xl">
+              <DialogTitle>{result.runId} · 运行日志 Trace</DialogTitle>
+              {result.runId ? <RunLog id={result.runId} /> : '暂无运行日志'}
+            </DialogContent>
+          </Dialog>
+          {onTaskClick && (
+            <Button variant="ghost" size="icon-touch" className="text-muted-foreground lg:size-8"
+              aria-label={`查看 ${m.taskId} 任务详情`} onClick={() => onTaskClick(m.taskId)}>
+              <ChevronRight className="size-4" />
+            </Button>
           )}
         </div>
-        {hidden > 0 || (all && items.length > FOLD_AT) ? (
-          <ChatCardActions>
-            <Button variant="outline" size="touch" className="px-2.5 text-[13px]" aria-controls={listId} aria-expanded={all} onClick={() => setAll(!all)}>
-              {all ? '收起通过项' : `展开全部 ${items.length} 项`}
-            </Button>
-          </ChatCardActions>
-        ) : null}
-      </ChatCardInset>
+      </footer>
     </ChatCard>
   )
 }

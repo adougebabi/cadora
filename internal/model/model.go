@@ -216,7 +216,8 @@ type Task struct {
 // (rework, merge). Every field but State is optional: an older record or a card from before T-328 has
 // none of them, and the UI then shows Summary (the one-line verdict it always had).
 type AcceptanceResult struct {
-	RunID string `json:"runId,omitempty"`
+	RunID     string `json:"runId,omitempty"`
+	SpaceName string `json:"spaceName,omitempty"`
 	// State is running, passed or failed; stopped when the run ended without a report (lost, canceled).
 	State   string           `json:"state"`
 	Summary string           `json:"summary,omitempty"`

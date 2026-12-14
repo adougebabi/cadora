@@ -227,6 +227,10 @@ export function awaitingReply(list: Message[] | undefined, now = Date.now()): bo
   return false
 }
 
+function hasRunningAcceptance(list: Message[] | undefined): boolean {
+  return !!list?.some((m) => m.kind === 'result' && m.acceptanceResult?.state === 'running')
+}
+
 export function useMessages(conversationId: string, enabled = true) {
   const live = useLive((s) => s.live)
   const query = useQuery({
@@ -234,8 +238,8 @@ export function useMessages(conversationId: string, enabled = true) {
     queryFn: () => api.messages(conversationId),
     enabled,
     // Normally server-sent events refresh the chat. Poll when they are not arriving, and slowly while a reply
-    // is on its way, so PM's thinking and answer show up without reloading even if a notification is lost.
-    refetchInterval: (q) => (!live ? CHAT_POLL_MS : awaitingReply(q.state.data) ? CHAT_REPLY_SAFETY_MS : false),
+    // or verification progress row is live, so updates show up without reloading even if a notification is lost.
+    refetchInterval: (q) => (!live ? CHAT_POLL_MS : awaitingReply(q.state.data) || hasRunningAcceptance(q.state.data) ? CHAT_REPLY_SAFETY_MS : false),
     refetchIntervalInBackground: false,
   })
   const outbox = useOutbox((s) => s.byConv[conversationId] ?? EMPTY_OUTBOX)

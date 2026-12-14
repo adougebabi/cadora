@@ -1,11 +1,10 @@
 import { useId, useState, type ReactNode } from 'react'
-import { FileText, GitBranch, GitCommitHorizontal, ScrollText, Search, SquareCheck } from 'lucide-react'
+import { FileText, GitBranch, GitCommitHorizontal, Search } from 'lucide-react'
 import { Pill } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { useRunLog } from '@/lib/queries'
-import { api } from '@/lib/backend'
-import type { AcceptanceSummary, CommitSummary, ResultCardMessage } from '@/lib/types'
+import type { CommitSummary, ResultCardMessage } from '@/lib/types'
 import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskRef } from './card'
 
 type ReplyProps = { m: ResultCardMessage; onTaskClick?: (id: string) => void }
@@ -85,65 +84,9 @@ export function CommitCard({ m, commit, onTaskClick }: ReplyProps & { commit: Co
   )
 }
 
-function RunLog({ id }: { id: string }) {
+export function RunLog({ id }: { id: string }) {
   const log = useRunLog(id)
   if (log.isPending) return <p role="status">正在加载日志…</p>
   if (log.isError) return <Button variant="outline" size="touch" onClick={() => log.refetch()}>日志加载失败，重试</Button>
   return <pre className="text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{log.data.lines.join('\n') || '暂无运行日志'}</pre>
-}
-
-export function AcceptanceCard({ m, report, onTaskClick }: ReplyProps & { report: AcceptanceSummary }) {
-  const { criteria, checks, runId } = report
-  const n = criteria.length
-  const unit = checks.find(c => /(^|[-_])unit($|[-_])/i.test(c.id))
-  const coverage = checks.find(c => /coverage/i.test(c.id))
-  const build = checks.find(c => /(^|[-_])build($|[-_])/i.test(c.id))
-  const checklist = (
-    <ul className="space-y-1 text-[13px] leading-relaxed">
-      {criteria.map(c => (
-        <li key={c.id}>
-          <button type="button" onClick={() => onTaskClick?.(m.taskId)} className="flex w-full gap-1.5 rounded-md px-1.5 py-1 text-start hover:bg-sidebar-accent/60">
-            <SquareCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />
-            <span className="[overflow-wrap:anywhere]">{c.id}: {c.text} — 通过</span>
-          </button>
-        </li>
-      ))}
-    </ul>
-  )
-  return (
-    <ChatCard>
-      <ChatCardText>
-        <ReplyHeader m={m} onTaskClick={onTaskClick} title="自动验收通过（Acceptance Passed）" status={`全部通过 (${n}/${n})`} />
-        <p className="text-[13px] font-semibold">{n} 项验收标准全部通过</p>
-        {checklist}
-        {m.detail && <ChatCardBody detail={m.detail} />}
-      </ChatCardText>
-      <ChatCardInset>
-        <div className="flex flex-wrap gap-x-5 gap-y-1.5 rounded-lg bg-muted px-3 py-2.5 text-xs text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
-          <span>单元测试 <strong className="text-foreground">{unit?.status === 'pass' ? `${unit.summary ?? ''} 通过` : unit?.status ?? '未提供'}</strong></span>
-          <span>测试覆盖率 <strong className="text-foreground">{coverage?.summary ?? '未提供'}</strong></span>
-          <span>构建状态 <strong className="text-foreground">{build?.status === 'pass' ? 'Success' : build?.status ?? '未提供'}</strong></span>
-        </div>
-        <ChatCardActions>
-          <Dialog>
-            <DialogTrigger render={<Button variant="outline" size="touch" className={action} />}><FileText aria-hidden />查看完整验收报告</DialogTrigger>
-            <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-xl">
-              <DialogTitle>{m.taskId} · 验收报告</DialogTitle>
-              {checklist}
-              <p>{m.headline}</p>
-              {checks.map(c => <p key={c.id} className="[overflow-wrap:anywhere]">{c.id} · {c.status} {c.criteria?.join('、')} {c.summary}</p>)}
-              {m.evidence?.map(e => e.artifactId && <a key={e.artifactId} className="min-h-11 underline" href={api.artifactUrl(e.artifactId)} target="_blank" rel="noopener noreferrer">{e.label}</a>)}
-            </DialogContent>
-          </Dialog>
-          <Dialog>
-            <DialogTrigger render={<Button variant="outline" size="touch" className={action} />}><ScrollText aria-hidden />运行日志 Trace</DialogTrigger>
-            <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-xl">
-              <DialogTitle>{runId} · 运行日志 Trace</DialogTitle>
-              <RunLog id={runId} />
-            </DialogContent>
-          </Dialog>
-        </ChatCardActions>
-      </ChatCardInset>
-    </ChatCard>
-  )
 }
