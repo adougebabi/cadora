@@ -2,6 +2,7 @@ import { blockedTasks } from '@/lib/engine-impact'
 import { BotSlots } from '@/components/space/bot-slots'
 import { projectRuns, useSlotSnapshot } from '@/lib/slots'
 import { EngineImpact, QuotaActions, TaskResetButton } from '@/components/engine-limit'
+import { MemberAvatar } from '@/components/bot/avatar'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
@@ -269,9 +270,9 @@ function CardTaskChip({ task, bot }: { task: Task; bot?: Bot }) {
 }
 
 /** A bot on a card as a chip (T-105 MentionChip, pill form); an unknown id stays a muted id, never a raw @name. */
-function CardBotChip({ bot, id }: { bot?: Bot; id?: string }) {
+function CardBotChip({ bot, id, completed }: { completed?: boolean; bot?: Bot; id?: string }) {
   const { t } = useTranslation()
-  if (bot) return <MentionChip bot={bot} pill />
+  if (bot) return <MentionChip bot={bot} completed={completed} pill />
   return <span className="text-xs text-muted-foreground">{id || t('subtask.unassigned')}</span>
 }
 
@@ -364,7 +365,7 @@ export function TaskRow({
         {summary && <ParentLevels summary={summary} />}
         {bot && (
           <span className="inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-            <CardBotChip bot={bot} /> {task.engineKey === 'api' ? task.instanceName ?? '未知实例' : bot.engine}
+            <CardBotChip bot={bot} completed={task.state === 'done'} /> {task.engineKey === 'api' ? task.instanceName ?? '未知实例' : bot.engine}
           </span>
         )}
         {push.branch && <BranchLabel branch={push.branch} title={t('task.branch')} />}
@@ -1852,7 +1853,7 @@ function BoardCard({
       {laneKey === 'canceled' ? <>
         <div className="flex flex-wrap items-center gap-1.5">
           <CardTaskChip task={task} bot={bot} />
-          {bot && <CardBotChip bot={bot} />}
+          {bot && <CardBotChip bot={bot} completed={task.state === 'done'} />}
           <TaskStateBadge state={task.state} className="ms-auto" />
         </div>
         <Link to="/p/$pid/task/$tid" ref={taskLink} params={{pid: task.projectId, tid: task.id}}
@@ -1866,7 +1867,7 @@ function BoardCard({
         {compact && <Link to="/p/$pid/task/$tid" ref={taskLink} params={{pid: task.projectId, tid: task.id}}
           className="min-h-0! min-w-0 flex-1 text-[15px] font-semibold [overflow-wrap:anywhere]">{task.title}</Link>}
         {!compact && run && <>
-          {bot && <CardBotChip bot={bot} />}
+          {bot && <CardBotChip bot={bot} completed={task.state === 'done'} />}
           <span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-medium text-info tabular-nums">
             <Zap className="size-3.5 shrink-0" aria-hidden />运行中 ({run.attempt}/{run.total})
           </span>
@@ -1897,7 +1898,9 @@ function BoardCard({
         {task.kind !== 'parent' && (
           <p data-assignment className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
             <span className="min-w-0 truncate" title={push.branch ?? undefined}>
-              {pm?.name ?? 'PM'} → {bot?.name ?? '待分派'} · {push.branch || '分支未知'}
+              {pm && <span className="me-1 inline-flex align-text-bottom"><MemberAvatar bot={pm} size={16} /></span>}
+              {pm?.name ?? 'PM'} → {bot && <span className="me-1 inline-flex align-text-bottom"><MemberAvatar bot={bot} completed={task.state === 'done'} size={16} /></span>}
+              {bot?.name ?? '待分派'} · {push.branch || '分支未知'}
             </span>
             {push.status === 'unpushed' && (
               <Pill data-push-status="unpushed" tone="warning" className="h-auto shrink-0 py-0.5">{t('task.push.unpushed')}</Pill>
@@ -1926,7 +1929,7 @@ function BoardCard({
         <p data-assignment className="flex min-w-0 items-center gap-1 text-[13px] text-muted-foreground">
           {pm ? <CardBotChip bot={pm} /> : <span>PM</span>}
           <span aria-label="派给">→</span>
-          <CardBotChip bot={bot} />
+          <CardBotChip bot={bot} completed={task.state === 'done'} />
         </p>
       )}
 

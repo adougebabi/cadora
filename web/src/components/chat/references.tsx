@@ -1,7 +1,8 @@
 import { Link } from '@tanstack/react-router'
 import { useCallback, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Code2, Crown, PenTool, ShieldCheck, type LucideIcon } from 'lucide-react'
+import { roleIndex, roles } from '../bot/avatar-presets'
+import { MemberAvatar } from '../bot/avatar'
 import { useQueryClient } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
 import { overviewKey } from '@/lib/overview'
@@ -43,23 +44,21 @@ export function botStateText(bot: Bot, t: (key: string) => string) {
 }
 
 /** Role icon in front of a bot's name (ui-design-language 一.3). */
-const roleIcon: Record<Bot['role'], LucideIcon> = { pm: Crown, design: PenTool, dev: Code2, verify: ShieldCheck }
 
 /** Light inline capsule shared by bot mentions and the "you" mention; same shape as TaskChip. */
 export const mentionCapsule =
   'mx-0.5 inline-flex h-[1.4em] max-w-full translate-y-[-1px] items-center gap-1 rounded-md bg-muted px-1.5 align-middle text-[0.8125em] leading-none font-medium whitespace-nowrap text-foreground'
 
 /**
- * `@bot` in text (C-09 tooltip, U-39 target): a light capsule with the role icon and the name, never the raw `@`
+ * `@bot` in text (C-09 tooltip, U-39 target): a light capsule with the avatar and the name, never the raw `@`
  * (ui-design-language 一.3). Tap opens the bot's detail sheet, hover or focus shows its name and current state.
  * Long names truncate inside the capsule; the full name stays in the label and tooltip.
  */
-export function MentionChip({ bot, pill, onOpenChange }: { bot: Bot; own?: boolean; pill?: boolean; onOpenChange?: (open: boolean) => void }) {
+export function MentionChip({ bot, pill, compact, completed, onOpenChange }: { completed?: boolean; bot: Bot; compact?: boolean; own?: boolean; pill?: boolean; onOpenChange?: (open: boolean) => void }) {
   const { t } = useTranslation()
   const openBot = useUi(s => s.openBot)
   const state = botStateText(bot, t)
-  if (pill) return <BotPill bot={bot} state={state} onOpen={() => openBot(bot.id)} onOpenChange={onOpenChange} />
-  const Icon = roleIcon[bot.role] ?? Code2
+  if (pill) return <BotPill completed={completed} bot={bot} state={state} onOpen={() => openBot(bot.id)} onOpenChange={onOpenChange} />
   return (
     <Tooltip onOpenChange={onOpenChange}>
       <TooltipTrigger
@@ -67,15 +66,16 @@ export function MentionChip({ bot, pill, onOpenChange }: { bot: Bot; own?: boole
           <button
             type="button"
             data-mention={bot.id}
+            data-compact-mention={compact || undefined}
             data-inline-ref
             aria-label={`${bot.name} · ${state}`}
             onClick={() => openBot(bot.id)}
-            className={cn(hit, mentionCapsule, 'outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent')}
+            className={cn(hit, mentionCapsule, 'h-[22px] rounded-full border border-slate-400 bg-white pl-[3px] text-slate-900 outline-none transition-colors hover:border-slate-500 focus-visible:ring-3 focus-visible:ring-ring/50', compact && 'max-sm:mx-px max-sm:gap-0.5 max-sm:pr-[3px] max-sm:text-[11px]')}
           />
         }
       >
-        <Icon className="size-[1.05em] shrink-0 text-muted-foreground" aria-hidden />
-        <span className="truncate">{bot.name}</span>
+        <MemberAvatar bot={bot} completed={completed} size={16} />
+        <span className="truncate">{compact ? roles[roleIndex(bot)] : bot.name}</span>
       </TooltipTrigger>
       <TooltipContent>
         <span className="font-medium">{bot.name}</span> · {state}
@@ -86,10 +86,9 @@ export function MentionChip({ bot, pill, onOpenChange }: { bot: Bot; own?: boole
 
 /**
  * The same bot reference as a chip, for cards (T-191 C6): no raw `@`, the shape and tooltip of TaskChip,
- * a status dot from the bot's state; tap opens the bot's detail sheet.
+ * an avatar reflecting the current state; tap opens the bot's detail sheet.
  */
-function BotPill({ bot, state, onOpen, onOpenChange }: { bot: Bot; state: string; onOpen: () => void; onOpenChange?: (open: boolean) => void }) {
-  const dot = bot.status === 'working' ? 'bg-info' : bot.status === 'stuck' ? 'bg-destructive' : bot.status === 'waiting' ? 'bg-warning' : 'bg-muted-foreground'
+function BotPill({ bot, state, completed, onOpen, onOpenChange }: { completed?: boolean; bot: Bot; state: string; onOpen: () => void; onOpenChange?: (open: boolean) => void }) {
   const name = bot.deleted ? `${bot.name}（已删除）` : bot.name
   return (
     <Tooltip onOpenChange={onOpenChange}>
@@ -106,7 +105,7 @@ function BotPill({ bot, state, onOpen, onOpenChange }: { bot: Bot; state: string
           />
         }
       >
-        <span className={cn('size-1.5 shrink-0 rounded-full', dot)} aria-hidden />
+        <MemberAvatar bot={bot} completed={completed} size={16} />
         <span className="min-w-0 truncate">{name}</span>
       </TooltipTrigger>
       <TooltipContent>
@@ -163,7 +162,8 @@ export function messageReferences({ projectId, taskById, lookup, bots, repo, onT
   return (text) => {
     const out: ReactNode[] = []
     let at = 0
-    for (const m of text.matchAll(pattern)) {
+    const matches = Array.from(text.matchAll(pattern))
+    for (const [index, m] of matches.entries()) {
       const g = m.groups ?? {}
       const v = m[0]
       const i = m.index
@@ -175,7 +175,11 @@ export function messageReferences({ projectId, taskById, lookup, bots, repo, onT
           className={cn(hit, 'inline-flex rounded-full bg-violet-100 px-2 font-mono text-xs leading-5 text-violet-800 hover:underline focus-visible:ring-2 focus-visible:ring-ring dark:bg-violet-400/20 dark:text-violet-200')}>{v}</Link>)
       } else if (g.mention) {
         const bot = byName.get(v.slice(1))
-        out.push(bot ? <MentionChip key={i} bot={bot} onOpenChange={onOpenChange} /> : v)
+        // Shorten adjacent mentions only when the role is unambiguous.
+        const adjacent = text[at] === '@' || (index > 0 && !!matches[index-1].groups?.mention &&
+          matches[index-1].index + matches[index-1][0].length === i)
+        const compact = adjacent && bot && !bots.some(b => b.projectId === bot.projectId && b.id !== bot.id && !b.deleted && roleIndex(b) === roleIndex(bot))
+        out.push(bot ? <MentionChip key={i} compact={compact} bot={bot} onOpenChange={onOpenChange} /> : v)
       } else if (g.task) {
         const task = taskById.get(v)
         out.push(<TaskChip key={i} id={v} task={task} bot={task?.botId ? lookup(task.botId) : undefined} onClick={onTaskClick} onOpenChange={onOpenChange} />)
