@@ -1854,6 +1854,7 @@ function BoardCard({
         <div className="flex flex-wrap items-center gap-1.5">
           <CardTaskChip task={task} bot={bot} />
           {bot && <CardBotChip bot={bot} completed={task.state === 'done'} />}
+          <CardLabels labels={task.labels} />
           <TaskStateBadge state={task.state} className="ms-auto" />
         </div>
         <Link to="/p/$pid/task/$tid" ref={taskLink} params={{pid: task.projectId, tid: task.id}}
@@ -1919,7 +1920,7 @@ function BoardCard({
             {task.title}
           </Link>
         </h4>
-        <CardLabels labels={task.labels} />
+        {task.labels?.length ? <div className="min-w-0 max-w-[60%]"><CardLabels labels={task.labels} /></div> : null}
       </div>
 
       {detailText && (

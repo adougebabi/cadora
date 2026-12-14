@@ -192,7 +192,7 @@ export function TaskHeading({ task, parent, summary, bot, botName, attempt }: {
           {bot ? <MemberAvatar bot={bot} completed={task.state === 'done'} size={16} /> : <Bot className="size-3.5 shrink-0 text-primary" />}<span className="truncate" title={botName}>{hasValue(botName) ? botName : '未指派'}</span>
         </span>
       </div>
-      <TaskLabels taskId={task.id} projectId={task.projectId} labels={task.labels} />
+      <TaskLabels taskId={task.id} projectId={task.projectId} labels={task.labels ?? []} />
       <div className="flex items-center gap-1 whitespace-nowrap text-xs text-muted-foreground tabular-nums @2xl:text-[13px]">
         {!!task.updatedAt && <span><TimeAgo at={task.updatedAt} className="text-inherit" />更新</span>}
         {attempt > 0 && <span>{task.updatedAt ? '· ' : ''}第 {attempt} 次运行</span>}
