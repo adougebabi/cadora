@@ -592,6 +592,12 @@ func hasRef(ctx context.Context, cache, ref string) bool {
 
 // addWorktree adds a new worktree for the run, <data>/space/work/<run ID>, at base.
 func (n *Node) addWorktree(ctx context.Context, cache string, spec store.RunSpec, base string, needBranch bool, rep *reporter) (string, error) {
+	// Serialise worktree add/prune with cache fetches and cleanup on the same bare repo:
+	// git fetch reads worktrees/*/HEAD and fails with "bad object worktrees/<id>/HEAD"
+	// if another goroutine is mid-way through creating or pruning a worktree.
+	lock := n.repoLock(cache)
+	lock.Lock()
+	defer lock.Unlock()
 	work := filepath.Join(n.Dir, "space", "work", spec.RunID)
 	os.RemoveAll(work)
 	git(ctx, cache, "worktree", "prune")

@@ -1,3 +1,4 @@
+import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { ApiEngines } from '@/components/api-engines'
 import { useState } from 'react'
@@ -39,13 +40,21 @@ export default function SettingsPage() {
   )
   return (
     <div className="settings-page min-h-full bg-background">
-      <PageHeader title={t('settings.title')} back={desktop ? false : 'previous'}
-        actions={!desktop && (
+      {desktop ? (
+        <DesktopPageHeader title="用户设置" subtitle="项目、外观与引擎偏好"
+          actions={
+            <Button variant="ghost" size="icon-touch" aria-label="空间" render={<Link to="/spaces" />}>
+              <Server />
+            </Button>
+          }
+        />
+      ) : <PageHeader title={t('settings.title')} back="previous"
+        actions={(
           <Button variant="ghost" size="touch" className="rounded-full" render={<Link to="/spaces" />}>
             <Server />{t('spaces.title')}
           </Button>
         )}
-      />
+      />}
       <div className="mx-auto max-w-2xl space-y-6 px-3 py-4 lg:px-6">
         <Section title={t('settings.project')}>
           <ul className="rounded-xl border bg-card p-1 max-lg:space-y-2">

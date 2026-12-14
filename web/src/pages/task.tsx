@@ -1,3 +1,4 @@
+import { VerificationShots } from '@/components/task/verification-shots'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { TaskHeading, TaskToolbar } from '@/components/task/header'
 import { InlineMarkdown } from '@/components/chat/markdown'
@@ -108,22 +109,19 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   const acceptance = readAcceptance(task.acceptanceResult ?? verification.data?.acceptanceResult)
   const proto = usePrototypeInfo(task.kind === 'design' ? undefined : task.prototypeId)
   const codeDesign = isCodeDesign(proto.data)
-  // Design vs implementation: pair the approved prototype's screenshots with the latest verification's, by name+width (falling back to width).
+  // Design vs implementation: pair the approved prototype's screenshots with the latest verification's, by name+width.
   const pairs = (proto.data?.screenshots ?? [])
     .filter((p) => p.artifactId)
     .map((p) => ({
       viewport: p.viewport,
       proto: p.artifactId!,
-      impl: (
-        verification.data?.screenshots.find((v) => v.viewport === p.viewport && v.name === p.name && v.artifactId) ??
-        verification.data?.screenshots.find((v) => v.viewport === p.viewport && v.artifactId)
-      )?.artifactId,
+      impl: verification.data?.screenshots.find((v) => v.viewport === p.viewport && v.name === p.name && v.artifactId)?.artifactId,
     }))
     .filter((x) => x.impl)
 
   return (
     <>
-      <TaskToolbar task={task} pid={pid} latest={latest} />
+      <TaskToolbar projectName={project.data?.name ?? pid} task={task} pid={pid} latest={latest} />
       <div className="grid content-start @4xl:content-stretch @4xl:min-h-[calc(100dvh-60px)] @4xl:grid-cols-[minmax(0,1fr)_max(360px,35%)]">
         <div className="contents @4xl:block @4xl:min-w-0 @4xl:space-y-6 @4xl:p-6">
           <div className="min-w-0 space-y-5 @max-4xl:px-4 @max-4xl:pt-3">
@@ -147,16 +145,9 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
             {task.kind !== 'plan' && <DesignSection task={task} pid={pid} />}
             <Acceptance criteria={task.criteria ?? []} />
             {subtasks.length > 0 && <SubtaskSection subtasks={subtasks} pid={pid} bots={bots.data} />}
-            {pairs.length === 0 && verification.data && verification.data.screenshots.some((s) => s.artifactId) && (
+            {verification.data && (verification.data.screenshotIssue || verification.data.screenshots.some(s => s.artifactId && !pairs.some(p => p.impl === s.artifactId))) && (
               <Section title={t('task.screenshots')}>
-                <div className="grid grid-cols-2 items-start gap-3 sm:grid-cols-3">
-                  {verification.data.screenshots.filter((s) => s.artifactId).map((s) => (
-                    <a key={s.artifactId} href={api.artifactUrl(s.artifactId!)} target="_blank" rel="noreferrer" className="space-y-1.5">
-                      <img src={api.artifactUrl(s.artifactId!)} alt={`${s.name} · ${s.viewport}px`} loading="lazy" className={s.viewport > 600 ? 'aspect-video w-full rounded-lg border bg-muted object-cover object-left-top' : 'aspect-[9/16] w-full rounded-lg border bg-muted object-cover object-top'} />
-                      <span className="block text-center text-xs text-primary underline underline-offset-2">{s.name} · {s.viewport}px</span>
-                    </a>
-                  ))}
-                </div>
+                <VerificationShots data={verification.data} />
               </Section>
             )}
 

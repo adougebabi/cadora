@@ -1,6 +1,9 @@
-import { useEffect } from 'react'
+import { Button } from '@/components/ui/button'
+import { useIsDesktop } from '@/lib/use-desktop'
+import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
+import { useCallback, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate, useParams } from '@tanstack/react-router'
+import { Link, useLocation, useNavigate, useParams } from '@tanstack/react-router'
 import { ChevronLeft, Crown, Settings } from 'lucide-react'
 import { EmptyState, ListSkeleton, QueryView } from '@/components/common'
 import { Composer, MessageList } from '@/components/chat'
@@ -22,6 +25,11 @@ export default function PmPage() {
   // Keep PM's status and today's cost fresh while a reply is coming.
   const bots = useBots(pid, awaitingReply(messages.data) ? 3_000 : undefined)
   const navigate = useNavigate()
+  const hash = useLocation({ select: (location) => location.hash })
+  const focusDecisionId = /^D-[A-Za-z0-9_-]+$/.test(hash) ? hash : undefined
+  const clearFocusDecision = useCallback(() => {
+    void navigate({ to: '/p/$pid/pm', params: { pid }, hash: '', replace: true })
+  }, [navigate, pid])
   const markRead = useMarkRead()
   const lastId = [...(messages.data ?? [])].reverse().find((m) => !(m.kind === 'text' && m.localStatus))?.id
   useEffect(() => {
@@ -38,7 +46,7 @@ export default function PmPage() {
       <ChatDropZone conversationId={`pm:${pid}`} className="flex min-h-0 flex-1 flex-col">
         <div className={cn(COLUMN, 'flex-1 max-[769px]:overflow-y-auto')}>
           <QueryView query={messages} loading={<ListSkeleton rows={4} />} empty={<EmptyState title={t('chat.empty')} detail={t('chat.emptyDetail')} />}>
-            {(list) => <MessageList autoScroll directPm={pm} messages={pmCards(list)} tasks={tasks.data} projectId={pid} onTaskClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: { pid, tid } })} />}
+            {(list) => <MessageList autoScroll directPm={pm} messages={pmCards(list)} tasks={tasks.data} projectId={pid} focusDecisionId={focusDecisionId} onFocusDecisionHandled={clearFocusDecision} onTaskClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: { pid, tid } })} />}
           </QueryView>
         </div>
         <div className={cn(COLUMN, 'sticky bottom-0 z-10')}>
@@ -53,6 +61,30 @@ function PmBar({ name, pm, loading }: { name: string; pm?: Bot; loading: boolean
   const { t } = useTranslation()
   const { pid } = useParams({ from: '/p/$pid/pm' })
   const online = pm?.enabled !== false && !!pm?.status && pm.status !== 'offline'
+  const desktop = useIsDesktop('(min-width: 769px)')
+  const status = pm ? (
+    <p data-testid="pm-bar-status" className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground tabular-nums">
+      <span>PM 智能体 ·</span>
+      <span>{Number.isFinite(pm.costToday) ? t('group.costToday', { cost: pm.costToday.toFixed(2) }) : '今日花费未知'}</span>
+      <span aria-hidden>·</span>
+      <span className={cn(online && 'text-success')}>
+        {online ? t('spaceState.online') : pm.status ? t('spaceState.offline') : '状态未知'}
+      </span>
+    </p>
+  ) : (
+    <p data-testid="pm-bar-status" className="text-xs text-muted-foreground">
+      PM 智能体 · {loading ? '加载中…' : '今日花费未知 · 状态未知'}
+    </p>
+  )
+  if (desktop) return (
+    <DesktopPageHeader testId="pm-bar" project={name || pid} title="PM 直连" subtitle={status}
+      actions={
+        <Button variant="ghost" size="icon-touch" aria-label="项目设置" render={<Link to="/p/$pid/settings" params={{ pid }} />}>
+          <Settings />
+        </Button>
+      }
+    />
+  )
   return (
     <header data-testid="pm-bar" className="pt-safe sticky top-0 z-20 bg-background/90 backdrop-blur supports-[backdrop-filter]:bg-background/75">
       <div className="flex h-16 border-b items-center gap-1 px-1 sm:px-3">
@@ -64,25 +96,10 @@ function PmBar({ name, pm, loading }: { name: string; pm?: Bot; loading: boolean
         >
           <ChevronLeft className="size-5" />
         </Link>
-        <span className="hidden max-w-[30%] truncate font-medium text-muted-foreground lg:block">{name}</span>
-        <span className="mx-2 hidden text-muted-foreground/60 lg:block" aria-hidden>/</span>
         <Crown className="me-1 size-5 shrink-0 fill-current text-primary" aria-hidden />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <h1 className="text-[15px] font-semibold">PM 直连</h1>
-          {pm ? (
-            <p data-testid="pm-bar-status" className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground tabular-nums">
-              <span>PM 智能体 ·</span>
-              <span>{Number.isFinite(pm.costToday) ? t('group.costToday', { cost: pm.costToday.toFixed(2) }) : '今日花费未知'}</span>
-              <span aria-hidden>·</span>
-              <span className={cn(online && 'text-success')}>
-                {online ? t('spaceState.online') : pm.status ? t('spaceState.offline') : '状态未知'}
-              </span>
-            </p>
-          ) : (
-            <p data-testid="pm-bar-status" className="text-xs text-muted-foreground">
-              PM 智能体 · {loading ? '加载中…' : '今日花费未知 · 状态未知'}
-            </p>
-          )}
+          {status}
         </div>
         <Link to="/p/$pid/settings" params={{ pid }} aria-label="项目设置" className="grid size-11 shrink-0 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-ring lg:hidden"><Settings className="size-5"/></Link>
       </div>

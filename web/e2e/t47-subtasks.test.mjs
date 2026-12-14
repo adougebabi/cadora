@@ -28,9 +28,9 @@ test('C3: sub-tasks are grouped under their parent in queue order, finished last
   assert.deepEqual(m.get('T-1').map((t) => t.id), ['T-2', 'T-3', 'T-4'])
 })
 
-test('C1/C4: progress counts done over total, canceled stays incomplete', () => {
+test('C1/C4: progress counts done over total, canceled is excluded', () => {
   assert.deepEqual(subtaskProgress(subtasksByParent(tasks).get('T-1')), { done: 1, total: 3, allDone: false })
-  assert.deepEqual(subtaskProgress([{ state: 'done' }, { state: 'done' }, { state: 'canceled' }]), { done: 2, total: 3, allDone: false })
+  assert.deepEqual(subtaskProgress([{ state: 'done' }, { state: 'done' }, { state: 'canceled' }]), { done: 2, total: 2, allDone: true })
   assert.equal(subtaskProgress([]).allDone, false)
 })
 
