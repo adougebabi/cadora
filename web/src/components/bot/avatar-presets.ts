@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { Bot, BotStatus } from '@/lib/types'
+import type { AvatarLook, Bot, BotStatus } from '@/lib/types'
 
 export type AvatarMood = BotStatus | 'thinking' | 'done'
 export const moods = {idle:'空闲',working:'工作中',waiting:'待决策',stuck:'受限',done:'完成',offline:'休眠'}
@@ -19,7 +19,7 @@ export const eyes = ['圆眼','杏眼','凤眼']
 export const skins = [
   ['瓷白','#fff4ee'],['蜜桃','#ffecdf'],['暖杏','#f6c69d'],['小麦','#d99a70'],['棕褐','#b87959']
 ]
-export type Look = {hair:number;color:number;item:number;face:number;skin:number;eye:number}
+export type Look = AvatarLook
 export const presets = roles.map((_,i)=>({hair:[0,1,2,3,1][i],color:i,item:i,face:[0,2,1,0,1][i],skin:[1,1,0,1,2][i],eye:[0,2,0,1,2][i]}))
 export function roleIndex(bot:Bot){
   return /devops|运维/i.test(bot.name) || bot.id.endsWith('-ops') ? 4 : roleMap[bot.role]
@@ -31,13 +31,21 @@ export const lookKey = (bot: Bot) => JSON.stringify([bot.projectId, bot.id])
 const choices = { hair: hairNames, color: palette, item: items, face: faces, skin: skins, eye: eyes }
 function validLook(value: unknown): value is Look {
   if (!value || typeof value !== 'object') return false
-  return (Object.keys(choices) as (keyof Look)[]).every(key => {
+  const { blush } = value as Look
+  if (blush !== undefined && ![0, 1, 2].includes(blush)) return false
+  return (Object.keys(choices) as (keyof typeof choices)[]).every(key => {
     const index = (value as Look)[key]
     return Number.isInteger(index) && index >= 0 && index < choices[key].length
   })
 }
 
-export const useLooks = create<Record<string, Look>>()(
+// Older installations saved looks only in this browser.
+export function useBotLook(bot?: Bot) {
+  const local = useLooks(state => bot ? state[lookKey(bot)] : undefined)
+  return validLook(bot?.avatar?.look) ? bot.avatar.look : local
+}
+
+const useLooks = create<Record<string, Look>>()(
   persist(() => ({}), {
     name: 'cadora.avatar.looks.v1',
     merge(saved, current) {

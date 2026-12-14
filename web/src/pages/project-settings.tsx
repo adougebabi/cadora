@@ -1,6 +1,7 @@
+import { AvatarDialog } from '@/components/bot/avatar-builder'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useParams } from '@tanstack/react-router'
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { Bot as BotIcon, ChevronRight, CircleX, ClipboardCheck, GitBranch, Info, Loader2, Minus, MoreHorizontal, Plus, Server, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -71,6 +72,9 @@ function Stepper({ value, onChange, min = 1, max = 10, label }: { value: number;
 function SettingsBody({ project }: { project: Project }) {
   const { t } = useTranslation()
   const bots = useTeam(project.id)
+  const { avatar } = useSearch({ from: '/p/$pid/settings' })
+  const navigate = useNavigate({ from: '/p/$pid/settings' })
+  const selected = bots.data?.find(b => b.id === avatar)
   const spaces = useSpaces()
   const save = useSaveSettings(project.id)
   const [adding, setAdding] = useState(false)
@@ -86,6 +90,7 @@ function SettingsBody({ project }: { project: Project }) {
 
   return (
     <div className="mx-auto max-w-2xl space-y-6 px-3 py-4 lg:px-6">
+      {selected && <AvatarDialog key={selected.id} bot={selected} close={() => navigate({ search: {}, replace: true })} />}
       <Link to="/p/$pid/setup" params={{ pid: project.id }} className="flex min-h-14 items-center gap-3 rounded-xl border bg-card px-3 hover:bg-accent">
         <ClipboardCheck className="size-5 text-muted-foreground" />
         <span className="flex-1 text-[15px]">{t('onboard.openSetup')}</span>
