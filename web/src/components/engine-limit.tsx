@@ -16,6 +16,7 @@ import {
 import { cn } from '@/lib/utils'
 import { ChevronDown, Clock, History, Settings, TriangleAlert, X } from 'lucide-react'
 import { isApiEngineName, type Bot, type Space, type Task } from '@/lib/types'
+import { formatBeijingDateTime, formatBeijingFullDateTime, formatBeijingTime, replaceUtcWithBeijing } from '@/lib/wait-reason'
 
 type Engine = Space['engines'][number]
 
@@ -45,9 +46,7 @@ export function EngineLimit({ engine, spaceId, spaceName, instanceName, compact 
     return () => window.clearTimeout(timeout)
   }, [until, now])
 
-  const time = until > now
-    ? new Date(until).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-    : ''
+  const time = until > now ? formatBeijingDateTime(until) : ''
   const limited = engine.state === 'limited'
   const label = engine.localPause ? '本地暂停'
     : engine.limitSource === 'auth' || engine.limitSource === 'api_auth' ? '鉴权失败'
@@ -58,7 +57,7 @@ export function EngineLimit({ engine, spaceId, spaceName, instanceName, compact 
       <dt className="shrink-0"><TriangleAlert className="mt-0.5 size-4 text-warning" aria-hidden /><span className="sr-only">引擎状态</span></dt>
       <dd className="min-w-0 flex-1 space-y-2 tabular-nums [overflow-wrap:anywhere]">
         {!compact && <p className="font-medium">{spaceName && spaceName + ' · '}{instanceName ?? name} · {label}</p>}
-        <p>{limitReason || '暂停原因未记录'}</p>
+        <p>{replaceUtcWithBeijing(limitReason || '暂停原因未记录')}</p>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p>{time ? isApiEngineName(name) ? `可在 ${time} 后手动重试` : limitReset ? `预计 ${time} 重置后重试` : `${time} 后重试`
             : '下次重试时间未知，等待重新检测'}</p>
@@ -66,8 +65,8 @@ export function EngineLimit({ engine, spaceId, spaceName, instanceName, compact 
         </div>
         {!!engine.probeAt && (
           <p className="text-xs text-muted-foreground">
-            每分钟自动探测，可用后自动解除{engine.probeAt > now && `，下次 ${new Date(engine.probeAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`}
-            {engine.probeNote && `；上次：${engine.probeNote}`}
+            每分钟自动探测，可用后自动解除{engine.probeAt > now && `，下次 ${formatBeijingTime(engine.probeAt)}`}
+            {engine.probeNote && `；上次：${replaceUtcWithBeijing(engine.probeNote)}`}
           </p>
         )}
       </dd>
@@ -92,8 +91,8 @@ export function EngineLog({ space }: { space: Space }) {
           <ul className="divide-y text-xs tabular-nums [overflow-wrap:anywhere]">
             {entries.map(({ engine, record: r }) => (
               <li key={engine.name + r.id} className="space-y-1 py-2">
-                <p>{engine.name} · {r.user} 于 {new Date(r.at).toLocaleString('zh-CN')} 解除{r.localPause ? '本地暂停' : '额度限制'}</p>
-                {r.canceledBy && <p>{r.canceledBy} 于 {new Date(r.canceledAt!).toLocaleString('zh-CN')} 撤销了该记录</p>}
+                <p>{engine.name} · {r.user} 于 {formatBeijingFullDateTime(r.at)} 解除{r.localPause ? '本地暂停' : '额度限制'}</p>
+                {r.canceledBy && <p>{r.canceledBy} 于 {formatBeijingFullDateTime(r.canceledAt!)} 撤销了该记录</p>}
               </li>
             ))}
           </ul>

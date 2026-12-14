@@ -1,7 +1,7 @@
 import { collectLimitedEngineImpacts } from '@/lib/engine-impact'
 import { BotSlots } from '@/components/space/bot-slots'
 import { projectRuns, useSlotSnapshot } from '@/lib/slots'
-import { BoardEngineLimitNotice, QuotaActions, TaskResetButton } from '@/components/engine-limit'
+import { BoardEngineLimitNotice } from '@/components/engine-limit'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -62,7 +62,7 @@ import {
   laneCards,
   normalizePriority,
   normalizeSize,
-  queueText,
+  cardQueueText,
   subtaskProgress,
   boardCards,
   parentSummary,
@@ -100,6 +100,7 @@ import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMe
 import { TaskChip } from '@/components/chat/thinking'
 import { MentionChip } from '@/components/chat/references'
 import { TraceButton } from './trace'
+import { shortWaitReason } from '@/lib/wait-reason'
 import { useSpaces, useMoveTask, useTaskAction } from '@/lib/queries'
 import type { Bot, Criterion, Task } from '@/lib/types'
 
@@ -284,6 +285,7 @@ function BlockedSubtasks({ subtasks, bots, className }: { subtasks: Task[]; bots
     <div data-blocked-subtasks className={cn('min-w-0 text-[13px] font-medium text-warning tabular-nums', className)}>
       {blocked.map((task, index) => {
         const bot = bots.find(b => b.id === task.botId)
+        const reason = blockedReason(task) || t(`taskState.${task.state}`)
         return (
           <div key={task.id} className="rounded-lg">
             {index === 0 && (
@@ -300,7 +302,7 @@ function BlockedSubtasks({ subtasks, bots, className }: { subtasks: Task[]; bots
                 params={{ pid: task.projectId, tid: task.id }}
                 className="flex min-h-11 min-w-0 flex-1 items-center gap-1 rounded-lg px-1 outline-none hover:bg-warning/10 focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{blockedReason(task) || t(`taskState.${task.state}`)}</span>
+                <span className="line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere]" title={reason}>{reason}</span>
                 <ChevronRight className="size-4 shrink-0" aria-hidden />
               </Link>
             </div>
@@ -385,13 +387,13 @@ export function TaskRow({
       {task.parkedReason && !task.queueWait && (
         <p className="mt-2 flex items-start gap-1.5 text-[13px] text-warning">
           <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
-          {task.parkedReason}
+          <span className="line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere]">{blockedReason(task)}</span>
         </p>
       )}
       {(task.queueRank || task.queueWait || task.waiting) && (
         <p className="mt-2 flex items-start gap-1.5 text-[13px] text-muted-foreground tabular-nums">
           <Clock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{queueText(task)}</span>
+          <span className="line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere]">{cardQueueText(task)}</span>
         </p>
       )}
     </div>
@@ -524,7 +526,7 @@ function SubtaskFold({
               const blocked = isBlockedSubtask(sub)
               const canceled = sub.state === 'canceled'
               const matched = !!searchQuery && !!matchedSubtaskIds?.has(sub.id)
-              const reason = canceled ? '' : sub.queueWait === 'quota' ? '额度受限' : blocked ? blockedReason(sub) || t(`taskState.${sub.state}`) : queueText(sub)
+              const reason = canceled ? '' : blocked ? blockedReason(sub) || t(`taskState.${sub.state}`) : cardQueueText(sub)
               return (
                 <li
                   key={sub.id}
@@ -555,11 +557,10 @@ function SubtaskFold({
                     <TaskStateBadge state={sub.state} className="shrink-0" />
                   </Link>
                   </div>
-                  {sub.queueWait === 'dependency_error' && <p className="px-2 pb-1 text-xs text-muted-foreground whitespace-pre-wrap [overflow-wrap:anywhere]">{sub.waiting}</p>}
+                  {sub.queueWait === 'dependency_error' && <p className="px-2 pb-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">{shortWaitReason(sub.waiting ?? '', { queueWait: 'dependency_error' })}</p>}
                   {canceled && sub.parkedReason?.trim() && (
                     <p className="px-2 pb-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">{blockedReason(sub)}</p>
                   )}
-                  {sub.quotaTarget && <TaskResetButton target={sub.quotaTarget} />}
                 </li>
               )
             })}
@@ -1763,7 +1764,6 @@ export function TaskBoard({
                     searchMatched={searchState.active && searchState.directCardIds.has(task.id)}
                     matchedSubtaskIds={searchState.matchedSubtasksByParent.get(task.id)}
                   />
-                  {task.quotaTarget && <TaskResetButton target={task.quotaTarget} />}
                 </div>)}
               </section>}
             </section>
@@ -1839,9 +1839,10 @@ function BoardCard({
   const pm = bots.find(b => b.role === 'pm' && !b.deleted)
   const dependencyError = task.queueWait === 'dependency_error'
   const [reasonOpen, setReasonOpen] = useState(false)
-  // queueText already carries the parked reason for waiting tasks; don't repeat it in the expanded reason.
-  const queued = queueText(task) || task.queueReason || ''
-  const reason = [task.parkedReason && !queued.includes(task.parkedReason) ? task.parkedReason : '', queued].filter(Boolean).join(' · ')
+  // cardQueueText already carries the parked reason for waiting tasks; don't repeat it in the expanded reason.
+  const queued = cardQueueText(task) || task.queueReason || ''
+  const parked = task.parkedReason ? blockedReason(task) : ''
+  const reason = [parked && !queued.includes(parked) ? parked : '', queued].filter(Boolean).join(' · ')
   const detailText = run ? run.trace.split('\n')[0] : bot ? '' : task.summary
 
   return (
@@ -1963,7 +1964,7 @@ function BoardCard({
       {task.parkedReason && !task.queueWait && (
         <p className="flex items-start gap-1 text-xs text-warning [overflow-wrap:anywhere]">
           <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          <span className="min-w-0 flex-1">{task.parkedReason}</span>
+          <span className="line-clamp-2 min-w-0 flex-1">{blockedReason(task)}</span>
         </p>
       )}
 
@@ -1976,13 +1977,12 @@ function BoardCard({
       {!dependencyError && (task.queueRank || task.queueWait || task.waiting) && (
         <p className="flex items-start gap-1.5 text-[13px] text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
           <Clock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          <span className="min-w-0 flex-1">{queueText(task)}</span>
+          <span className="line-clamp-2 min-w-0 flex-1">{cardQueueText(task)}</span>
         </p>
       )}
 
       </>}
       <ParentTaskLink task={task} />
-      <QuotaActions task={task} />
       {subtasks?.length && !visibleChildren?.length ? <SubtaskProgressLine subtasks={subtasks} /> : visibleChildren && visibleChildren.length > 0 && (
         <SubtaskFold
           parent={task}

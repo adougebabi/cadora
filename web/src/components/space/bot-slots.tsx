@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { projectSlots } from '@/lib/slots'
+import { formatBeijingTime } from '@/lib/wait-reason'
 import type { Bot, Space } from '@/lib/types'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { EngineLimit } from '@/components/engine-limit'
@@ -145,7 +146,7 @@ function SlotRows({ rows, updatedAt = 0, mobile }: {
                   </DialogContent>
                 </Dialog>
               </div>
-              <p className="text-muted-foreground">{until && until > updatedAt ? new Date(until).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) + ' 预计恢复' : '恢复时间未知'}</p>
+              <p className="text-muted-foreground">{until && until > updatedAt ? formatBeijingTime(until) + ' 预计恢复' : '恢复时间未知'}</p>
             </div>
           ))}
         </li>
