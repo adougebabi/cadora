@@ -629,7 +629,9 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 	if broken != nil {
 		results = append(results, *broken)
 	} else {
-		for _, c := range append(append([]model.Check{}, recipe.Checks...), spec.Checks...) {
+		all := append(append([]model.Check{}, recipe.Checks...), spec.Checks...)
+		for i, c := range all {
+			rep.add(store.RunEvent{Kind: "progress", Current: i + 1, Total: len(all)})
 			results = append(results, env.check(ctx, c, rep))
 		}
 	}

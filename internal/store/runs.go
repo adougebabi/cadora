@@ -150,13 +150,16 @@ type SpaceUpdate struct {
 
 // RunEvent is one item a space sends while a run is going.
 type RunEvent struct {
-	Kind    string  `json:"kind"` // log, activity, usage, quota
+	Kind    string  `json:"kind"` // log, activity, usage, quota, progress
 	Text    string  `json:"text,omitempty"`
 	At      int64   `json:"at,omitempty"`
 	ResetAt int64   `json:"resetAt,omitempty"` // ms
 	CostUSD float64 `json:"costUSD,omitempty"`
 	// Utilization of the engine's subscription window (0..1), when the CLI reports it.
 	Utilization float64 `json:"utilization,omitempty"`
+	// progress (verify runs): about to run check Current (1-based) of Total.
+	Current int `json:"current,omitempty"`
+	Total   int `json:"total,omitempty"`
 }
 
 // FileChange is the per-path numstat for a development run.
@@ -1139,6 +1142,11 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			if _, err := tx.Exec("UPDATE tasks SET state=?, parked_reason='', updated=? WHERE id=?", taskState, now, sp.TaskID); err != nil {
 				return err
 			}
+			if c.kind == "verify" {
+				if err := startAcceptance(tx, now, sp.TaskID, sp.RunID); err != nil {
+					return err
+				}
+			}
 			if c.botID != "" {
 				act := map[string]string{"dev": "准备工作区", "verify": "准备验收", "design": "看现有界面", "resolve": "解决合并冲突", "investigate": "开始调查"}[c.kind]
 				if _, err := tx.Exec("UPDATE bots SET status='working', current_task_id=?, activity=?, space_id=?, last_seen=? WHERE id=?", sp.TaskID, act, spaceID, now, c.botID); err != nil {
@@ -1464,6 +1472,10 @@ func (s *Store) RunEvents(spaceID, runID string, evs []RunEvent) (bool, error) {
 				tx.Exec("UPDATE runs SET summary=? WHERE id=?", act, runID)
 			case "quota":
 				if err := s.quotaEvent(tx, now, spaceID, runID, botID, e); err != nil {
+					return err
+				}
+			case "progress":
+				if err := acceptanceProgress(tx, runID, e.Current, e.Total); err != nil {
 					return err
 				}
 			case "usage":
@@ -1843,6 +1855,11 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 
 		case "verify":
 			// Older spaces report a missing task branch only in words.
+			if outcome == "failed" {
+				if err := endAcceptance(tx, now, taskID, runID, summary); err != nil {
+					return err
+				}
+			}
 			if outcome == "failed" && (r.NoBranch || r.NoCommits || strings.Contains(summary, "开发还没推送过")) {
 				return f.backToDev(summary, "precheck")
 			}
@@ -1851,6 +1868,14 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				return f.park(summary, "verify_failed")
 			}
 			v := flow.Judge(t.Criteria, r.Checks, r.NoRecipe)
+			acc := buildAcceptance(t, runID, started, now, r.Checks, v)
+			syncing := f.syncing()
+			if !v.Passed && !syncing && !f.repairing() {
+				// It goes back to its dev bot (or to the person at the rework cap): say which round this is.
+				back, _ := flow.Rework(t.ReworkCount, p.Settings.ReworkCap)
+				acc.ReworkCount, acc.BotID, acc.Escalated = t.ReworkCount+1, t.BotID, !back
+				tx.QueryRow("SELECT name FROM bots WHERE id=?", t.BotID).Scan(&acc.BotName)
+			}
 			for _, c := range r.Checks {
 				crit := ""
 				if len(c.Criteria) > 0 {
@@ -1879,7 +1904,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				}
 			}
 			evidence = append(evidence, map[string]string{"kind": "checks", "label": "检查结果"})
-			body := map[string]any{"taskId": taskID, "phase": "result", "outcome": outcomeTone, "headline": v.Summary, "evidence": evidence}
+			body := map[string]any{"taskId": taskID, "phase": "result", "outcome": outcomeTone, "headline": v.Summary, "evidence": evidence, "acceptanceResult": acc}
 			// Freeze this run's verdict. Later rework must not change historical cards.
 			if v.Passed && !r.NoRecipe && len(r.Checks) > 0 && len(v.Criteria) > 0 {
 				checks := slices.Clone(r.Checks)
@@ -1892,7 +1917,10 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			if err != nil {
 				return err
 			}
-			syncing := f.syncing()
+			acc.MessageID = card.ID
+			if err := saveAcceptance(tx, taskID, &acc); err != nil {
+				return err
+			}
 			if syncing {
 				f.endSync()
 			}
@@ -1904,7 +1932,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				if f.repairing() {
 					return f.repairFailed(v.Report)
 				}
-				return f.rework(v.Report, "verify")
+				return f.rework(v.Report, "verify", tallyOf(&acc).String())
 			}
 			if f.repairing() {
 				// Repaired after a merge conflict: the person let it merge already.
@@ -1919,7 +1947,11 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				if err := queueRun(tx, now, taskID, "integrate", "", 1); err != nil {
 					return err
 				}
-				return f.say(f.by, chatLine{Text: taskID + " 我验收通过了，按项目设置直接合并"})
+				text := taskID + " 我验收通过了，按项目设置直接合并"
+				if n := tallyOf(&acc).String(); n != "" {
+					text = fmt.Sprintf("%s 我验收通过了（%s），按项目设置直接合并", taskID, n)
+				}
+				return f.say(f.by, chatLine{Text: text})
 			}
 			tx.Exec("UPDATE tasks SET state='awaiting_merge', updated=? WHERE id=?", now, taskID)
 			_, err = insertMessage(tx, now, "pm:"+t.ProjectID, "pm", "result", map[string]any{"taskId": taskID, "phase": "result", "outcome": "pass",
@@ -1950,6 +1982,11 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				endRepair(tx, taskID)
 				tx.Exec("UPDATE tasks SET state='done', parked_reason='', updated=? WHERE id=?", now, taskID)
 				target := firstNonEmpty(t.TargetBranch, p.TargetBranch)
+				if !r.AlreadyIncluded {
+					if err := acceptanceMerged(tx, taskID, r.MergeSHA, target); err != nil {
+						return err
+					}
+				}
 				line := chatLine{Text: fmt.Sprintf("我把 %s 合并到 %s 了", taskID, target)}
 				if r.AlreadyIncluded {
 					line.Text = fmt.Sprintf("我确认 %s 已包含 %s 的全部改动，无需再合并", target, taskID)
@@ -2065,7 +2102,8 @@ func (f *flowTx) debt(text string) error {
 
 // rework sends the task back to its dev bot with a report, or — at the rework cap — turns it into a
 // decision for the person with a recommended next step.
-func (f *flowTx) rework(report, from string) error {
+// tally (verify only) is the short count of failed checks for the hand-back line, e.g. "2/5 项未通过".
+func (f *flowTx) rework(report, from string, tally ...string) error {
 	back, decide := flow.Rework(f.t.ReworkCount, f.p.Settings.ReworkCap)
 	count := f.t.ReworkCount + 1
 	if back {
@@ -2077,7 +2115,11 @@ func (f *flowTx) rework(report, from string) error {
 		}
 		if from == "verify" {
 			// The verify bot hands it back to the dev bot itself; the report is folded under its line.
-			if err := f.say(f.by, chatLine{Text: fmt.Sprintf("%s 验收没通过，%s 退回给你改一下", f.t.ID, at(f.tx, f.t.BotID, "退回开发")),
+			why := ""
+			if len(tally) > 0 && tally[0] != "" {
+				why = "（" + tally[0] + "）"
+			}
+			if err := f.say(f.by, chatLine{Text: fmt.Sprintf("%s 验收没通过%s，第 %d 次打回，%s 退回给你改一下", f.t.ID, why, count, at(f.tx, f.t.BotID, "退回开发")),
 				Detail: report, Mentions: []string{f.t.BotID}}); err != nil {
 				return err
 			}
@@ -2671,6 +2713,9 @@ type Verification struct {
 	At          int64              `json:"at"`
 	Checks      []flow.CheckResult `json:"checks"`
 	Screenshots []model.Screenshot `json:"screenshots"`
+	// AcceptanceResult is the task's latest structured result (T-328), which may be newer than this run
+	// (a verification still running); absent for tasks verified before T-328.
+	AcceptanceResult *model.AcceptanceResult `json:"acceptanceResult,omitempty"`
 }
 
 // LatestVerification returns the task's most recent finished verify run, or nil.
@@ -2696,6 +2741,7 @@ func (s *Store) LatestVerification(taskID string) (*Verification, error) {
 	for i := range v.Checks {
 		v.Checks[i].Output = truncate(v.Checks[i].Output, 1500)
 	}
+	v.AcceptanceResult = s.readAcceptance(s.db, taskID)
 	return &v, nil
 }
 
