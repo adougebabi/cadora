@@ -50,7 +50,8 @@ func (s *Store) runUsages(taskIDs []string) (map[string]model.RunUsage, map[stri
 	}
 	rows, err := s.db.Query(`SELECT r.id, r.kind, COALESCE(MAX(u.model),''),
 		COALESCE(SUM(u.tokens_in),0), COALESCE(SUM(u.tokens_out),0), COALESCE(SUM(u.tokens_cached),0),
-		COALESCE(SUM(u.tokens_cache_write),0), COALESCE(SUM(u.cost),0)
+		COALESCE(SUM(u.tokens_cache_write),0), COALESCE(SUM(u.cost),0),
+		CASE WHEN json_valid(r.result) THEN COALESCE(json_extract(r.result,'$.costEstimated'),0) ELSE 0 END
 		FROM runs r LEFT JOIN usage_ledger u ON u.run_id=r.id AND u.kind='run'
 		WHERE r.task_id IN (?`+strings.Repeat(",?", len(taskIDs)-1)+`) AND r.state<>'queued'
 		GROUP BY r.id, r.kind
@@ -62,11 +63,15 @@ func (s *Store) runUsages(taskIDs []string) (map[string]model.RunUsage, map[stri
 	for rows.Next() {
 		var id, kind, m string
 		var in, o, c, w int64
+		var estimated bool
 		var cost float64
-		if err := rows.Scan(&id, &kind, &m, &in, &o, &c, &w, &cost); err != nil {
+		if err := rows.Scan(&id, &kind, &m, &in, &o, &c, &w, &cost, &estimated); err != nil {
 			return nil, nil, err
 		}
 		if u, ok := runUsage(kind, m, in, o, c, w, cost); ok {
+			if estimated && cost > 0 {
+				u.CostSource = "price"
+			}
 			out[id], kinds[id] = u, kind
 		}
 	}
