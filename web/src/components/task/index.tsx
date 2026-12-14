@@ -64,9 +64,16 @@ import {
   parentSummary,
   type ParentSummary,
   subtasksByParent,
-  sortByQueue,
   type BoardLaneKey,
 } from '@/lib/queue'
+import {
+  EMPTY_BOARD_COUNTS,
+  computeBoardCounts,
+  groupTasksByLane,
+  statusFilterCount,
+  type BoardCounts,
+  type BoardStatusFilterKey,
+} from '@/lib/board-counts'
 import {
   DEFAULT_BOARD_LANE_VISIBILITY,
   TOGGLEABLE_LANES,
@@ -554,10 +561,16 @@ function SubtaskFold({
   )
 }
 
-const filters = [
-  { label: '全部', matches: (task: Task) => laneOf(task) !== 'done', icon: null, tone: '' },
-  { label: '需人工介入', matches: needsIntervention, icon: AlertTriangle, tone: 'text-warning' },
-  { label: '运行中', matches: (task: Task) => task.kind === 'parent' ? laneOf(task) === 'doing' : isRunningTask(task), icon: Zap, tone: 'text-info' },
+const filters: readonly {
+  key: BoardStatusFilterKey
+  label: string
+  matches: (task: Task) => boolean
+  icon: LucideIcon | null
+  tone: string
+}[] = [
+  { key: 'all', label: '全部', matches: () => true, icon: null, tone: '' },
+  { key: 'intervention', label: '需人工介入', matches: needsIntervention, icon: AlertTriangle, tone: 'text-warning' },
+  { key: 'running', label: '运行中', matches: (task: Task) => task.kind === 'parent' ? laneOf(task) === 'doing' : isRunningTask(task), icon: Zap, tone: 'text-info' },
 ]
 
 /** Toggle text per I-23: 「+ 设计中 (N)」 while folded, 「✓ 已完成 (N)」 for the done lane. */
@@ -606,24 +619,22 @@ function LabelFilterButton({ labels, label, onChange }: { labels: string[]; labe
 
 function BoardHeader({
   headerAction,
-  tasks = [],
+  counts = EMPTY_BOARD_COUNTS,
   filter = 0,
   onFilter,
   query = '',
   onQuery,
-  laneCounts,
   laneProblems,
   laneVisibility = DEFAULT_BOARD_LANE_VISIBILITY,
   onToggleLane,
   labelFilter,
 }: {
   headerAction?: ReactNode
-  tasks?: Task[]
+  counts?: BoardCounts
   filter?: number
   onFilter?: (value: number) => void
   query?: string
   onQuery?: (value: string) => void
-  laneCounts?: Record<ToggleableLaneKey, number>
   laneProblems?: Record<ToggleableLaneKey, number>
   laneVisibility?: BoardLaneVisibility
   onToggleLane?: (lane: ToggleableLaneKey) => void
@@ -635,9 +646,9 @@ function BoardHeader({
   return (
     <div data-testid="board-toolbar" className="flex flex-wrap items-center gap-2 border-b bg-toolbar px-2 py-2.5 @sm:px-5 @min-[66rem]:flex-nowrap">
       <div role="group" aria-label="筛选任务" data-testid="status-filters" className="filter-row @min-[66rem]:flex-none">
-        {filters.map(({ label, matches, icon: Icon, tone }, i) => (
-          <button key={label} type="button" className="filter-chip" aria-pressed={filter === i} disabled={!onFilter} onClick={() => onFilter?.(i)}>
-            {Icon && <Icon className={cn('size-3.5', tone)} aria-hidden />}{label}<span className="filter-count">({tasks.filter(matches).length})</span>
+        {filters.map(({ key, label, icon: Icon, tone }, i) => (
+          <button key={label} type="button" className="filter-chip" data-status-filter={key} aria-pressed={filter === i} disabled={!onFilter} onClick={() => onFilter?.(i)}>
+            {Icon && <Icon className={cn('size-3.5', tone)} aria-hidden />}{label}<span className="filter-count" data-testid={`status-filter-count-${key}`}>({statusFilterCount(counts, key)})</span>
           </button>
         ))}
       </div>
@@ -655,7 +666,7 @@ function BoardHeader({
       >
         {TOGGLEABLE_LANES.map((laneKey) => {
           const open = laneVisibility[laneKey]
-          const count = laneCounts?.[laneKey] ?? 0
+          const count = counts.lanes[laneKey]
           const problems = laneProblems?.[laneKey] ?? 0
           const laneTitle = t(`board.${laneKey}`)
           const hasReminder = hasHiddenLaneReminder(laneKey, open, problems)
@@ -681,7 +692,7 @@ function BoardHeader({
             >
               <Mark className="size-3.5 shrink-0" aria-hidden />
               <span>{laneTitle}</span>
-              <span className="filter-count">({count})</span>
+              <span className="filter-count" data-testid={`lane-toggle-count-${laneKey}`}>({count})</span>
               {hasReminder && (
                 <span data-testid={`lane-reminder-${laneKey}`} className="absolute -end-0.5 -top-0.5 size-2.5 rounded-full bg-destructive ring-2 ring-toolbar" aria-hidden />
               )}
@@ -694,7 +705,7 @@ function BoardHeader({
 }
 
 const mainTabs = ['todo', 'doing', 'verify'] as const
-type MobileTab = BoardLaneKey | 'verify'
+type MobileTab = BoardLaneKey
 const tabTitles = {
   todo: '待办', doing: '进行中', verify: '验收中', design: '设计中', merge: '合并中', done: '已完成',
 }
@@ -711,8 +722,9 @@ function hasProblem(task: Task) {
     task.flags.some(flag => /失败|阻塞|blocked|failed/i.test(flag))
 }
 
-function LaneSwitcher({ tabs, active, onSelect, subtasks }: {
+function LaneSwitcher({ tabs, counts, active, onSelect, subtasks }: {
   tabs: Record<MobileTab, Task[]>
+  counts: BoardCounts
   active: MobileTab
   onSelect: (lane: MobileTab) => void
   subtasks: Map<string, Task[]>
@@ -748,12 +760,12 @@ function LaneSwitcher({ tabs, active, onSelect, subtasks }: {
               }}
             >
               <span>{tabTitles[key]}</span>
-              <span className="text-xs" data-testid={`lane-tab-count-${key}`}>{tabs[key].length}</span>
+              <span className="text-xs" data-testid={`lane-tab-count-${key}`}>{counts.lanes[key]}</span>
             </button>
           ))}
         </div>
         <DropdownMenu>
-          <DropdownMenuTrigger className={cn(button, 'flex-1', moreActive && 'bg-background')}>
+          <DropdownMenuTrigger data-testid="mobile-more-lanes" className={cn(button, 'flex-1', moreActive && 'bg-background')}>
             更多
             {problems > 0 && <span className="inline-flex items-center gap-1 text-xs text-destructive" aria-live="polite">
               <span className="size-1.5 rounded-full bg-destructive" aria-hidden />{problems}<span className="sr-only"> 项失败或阻塞</span>
@@ -762,10 +774,10 @@ function LaneSwitcher({ tabs, active, onSelect, subtasks }: {
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-40">
             {TOGGLEABLE_LANES.map(key => (
-              <DropdownMenuItem key={key} className="min-h-11" onClick={() => onSelect(key)}>
+              <DropdownMenuItem key={key} data-lane-tab={key} className="min-h-11" onClick={() => onSelect(key)}>
                 {tabTitles[key]}
                 {problemCount(key) > 0 && <span className="size-1.5 rounded-full bg-destructive" aria-label="有失败或阻塞的任务" />}
-                <span className="ms-auto tabular-nums">{tabs[key].length}</span>
+                <span className="ms-auto tabular-nums" data-testid={`lane-tab-count-${key}`}>{counts.lanes[key]}</span>
                 {active === key && <Check aria-hidden />}
               </DropdownMenuItem>
             ))}
@@ -957,7 +969,6 @@ export function TaskBoard({
   const topLevel = useMemo(() => BOARD_LANES.flatMap(l => laneCards(labeled, l.key)), [labeled])
   const designAll = useMemo(() => laneCards(labeled, 'design'), [labeled])
   const mergeAll = useMemo(() => laneCards(labeled, 'merge'), [labeled])
-  const doneAll = useMemo(() => laneCards(labeled, 'done'), [labeled])
   // Failed or blocked cards per folded lane, counted before search and status filters so a fold never hides them.
   const laneProblems = useMemo<Record<ToggleableLaneKey, number>>(() => {
     const problems = (list: Task[]) => list.filter(task => hasLaneProblem(task) || (subtasks.get(task.id) ?? []).some(isBlockedSubtask)).length
@@ -980,21 +991,18 @@ export function TaskBoard({
       searchState.matchedSubtasksByParent.has(task.id),
     [searchState],
   )
-  const filtered = useMemo(
-    () => topLevel.filter(task => filters[filter].matches(task) && matchesQuery(task)),
-    [topLevel, filter, matchesQuery],
+  const searched = useMemo(
+    () => topLevel.filter(matchesQuery),
+    [topLevel, matchesQuery],
   )
-  const doneFiltered = useMemo(
-    () => doneAll.filter(task => (filter === 0 || filters[filter].matches(task)) && matchesQuery(task)),
-    [doneAll, filter, matchesQuery],
-  )
+  const baseLanes = useMemo(() => groupTasksByLane(searched), [searched])
   const lanesMap = useMemo(
-    () => Object.fromEntries(BOARD_LANES.map((l) => [l.key, l.key === 'done' ? doneFiltered : laneCards(filtered, l.key)])) as Record<BoardLaneKey, Task[]>,
-    [doneFiltered, filtered],
+    () => (filter === 0 ? baseLanes : groupTasksByLane(searched.filter(filters[filter].matches))),
+    [baseLanes, filter, searched],
   )
-  const laneCounts = useMemo<Record<ToggleableLaneKey, number>>(
-    () => ({ design: lanesMap.design.length, merge: mergeAll.length, done: doneAll.length }),
-    [lanesMap.design.length, mergeAll.length, doneAll.length],
+  const boardCounts = useMemo(
+    () => computeBoardCounts(lanesMap, baseLanes),
+    [lanesMap, baseLanes],
   )
   const [activeTab, setActiveTab] = useState<MobileTab>('todo')
   const [manualTabDuringSearch, setManualTabDuringSearch] = useState<{ query: string; tab: MobileTab } | null>(null)
@@ -1006,24 +1014,6 @@ export function TaskBoard({
     setManualTabDuringSearch(null)
     setActiveTab(next)
   }, [trimmedQuery])
-  // 验收中 is its own lane (T-191); split anything left in the running lane by state for mobile. Keep the underlying queue keys for drag and pin.
-  const mobileTabs = useMemo(() => {
-    const tabs: Record<MobileTab, Task[]> = {
-      todo: lanesMap.todo, doing: [], verify: [...lanesMap.verify], design: [...lanesMap.design],
-      merge: [...lanesMap.merge], done: lanesMap.done,
-    }
-    for (const task of lanesMap.doing) {
-      switch (task.state) {
-        case 'verifying': tabs.verify.push(task); break
-        case 'designing': tabs.design.push(task); break
-        case 'integrating': tabs.merge.push(task); break
-        default: tabs.doing.push(task)
-      }
-    }
-    tabs.design.sort(sortByQueue)
-    tabs.merge.sort(sortByQueue)
-    return tabs
-  }, [lanesMap])
   const effectiveLaneVisibility = useMemo<BoardLaneVisibility>(() => {
     if (!searchState.active) return laneVisibility
     return {
@@ -1035,12 +1025,12 @@ export function TaskBoard({
   const activeKey: MobileTab = useMemo(() => {
     if (desktop || !searchState.active) return activeTab
     if (manualTabDuringSearch?.query === trimmedQuery) return manualTabDuringSearch.tab
-    return findBestMobileTab(mobileTabs, activeTab, subtasks, searchState, query) ?? activeTab
-  }, [desktop, searchState, activeTab, manualTabDuringSearch, trimmedQuery, mobileTabs, subtasks, query])
+    return findBestMobileTab(lanesMap, activeTab, subtasks, searchState, query) ?? activeTab
+  }, [desktop, searchState, activeTab, manualTabDuringSearch, trimmedQuery, lanesMap, subtasks, query])
   const displayedLanes = desktop ? visibleBoardLanes(effectiveLaneVisibility) : BOARD_LANES.filter(l => l.key === activeKey)
   const visibleCards = useMemo(
-    () => (desktop ? displayedLanes.flatMap(l => lanesMap[l.key]) : mobileTabs[activeKey]),
-    [desktop, displayedLanes, lanesMap, mobileTabs, activeKey],
+    () => (desktop ? displayedLanes.flatMap(l => lanesMap[l.key]) : lanesMap[activeKey]),
+    [desktop, displayedLanes, lanesMap, activeKey],
   )
   const scrollTarget = useMemo(
     () => findSearchScrollTarget(visibleCards, subtasks, searchState, query),
@@ -1098,8 +1088,8 @@ export function TaskBoard({
   useEffect(() => {
     tasksRef.current = tasks
     // Drag targets use the same positions as the cards shown on screen.
-    lanesRef.current = desktop ? lanesMap : mobileTabs
-  }, [tasks, lanesMap, desktop, mobileTabs])
+    lanesRef.current = lanesMap
+  }, [tasks, lanesMap])
 
   const botOf = (id?: string) => bots.find((b) => b.id === id)
 
@@ -1547,7 +1537,7 @@ export function TaskBoard({
   return (
     <div className={BOARD_WRAP} ref={boardRef}>
       {desktop ? <BoardHeader
-        tasks={topLevel}
+        counts={boardCounts}
         filter={filter}
         query={query}
         onQuery={setQuery}
@@ -1556,7 +1546,6 @@ export function TaskBoard({
           if (!desktop && index === 3) setActiveTab('done')
         }}
         headerAction={headerAction}
-        laneCounts={laneCounts}
         laneVisibility={laneVisibility}
         onToggleLane={toggleLane}
         laneProblems={laneProblems}
@@ -1568,14 +1557,19 @@ export function TaskBoard({
           <Input autoFocus id="board-search" type="search" aria-label="搜索任务" placeholder="搜索任务、负责人或标签" value={query} onChange={e => setQuery(e.target.value)} className="h-11 rounded-full bg-card"/>
         </div>
       ) : toolbar === 'filter' && (
-        <div className="flex flex-wrap items-center gap-2 px-3 pt-2">
-          {filters.map(({label}, index) => <button key={label} className="filter-chip" aria-pressed={filter === index}
-            onClick={() => {setFilter(index); if (index === 2) setActiveTab('doing')}}>{label}</button>)}
+        <div data-testid="mobile-filter-toolbar" className="flex flex-wrap items-center gap-2 px-3 pt-2">
+          {filters.map(({ key, label }, index) => (
+            <button key={label} type="button" className="filter-chip" data-status-filter={key} aria-pressed={filter === index}
+              onClick={() => { setFilter(index); if (index === 2) setActiveTab('doing') }}>
+              {label}
+              <span className="filter-count" data-testid={`status-filter-count-${key}`}>({statusFilterCount(boardCounts, key)})</span>
+            </button>
+          ))}
           {onLabelChange && <LabelFilterButton labels={labels} label={label} onChange={onLabelChange}/>}
-          <button className="filter-chip" onClick={() => {setFilter(0); setQuery(''); onLabelChange?.(undefined)}}>清除筛选</button>
+          <button type="button" className="filter-chip" onClick={() => {setFilter(0); setQuery(''); onLabelChange?.(undefined)}}>清除筛选</button>
         </div>
       )}
-      {!desktop && <LaneSwitcher tabs={mobileTabs} active={activeKey} onSelect={handleSelectMobileTab} subtasks={subtasks} />}
+      {!desktop && <LaneSwitcher tabs={lanesMap} counts={boardCounts} active={activeKey} onSelect={handleSelectMobileTab} subtasks={subtasks} />}
       <p className="sr-only" id="board-keyboard-help">
         {t('board.keyboardHelp')}
       </p>
@@ -1586,7 +1580,7 @@ export function TaskBoard({
         className={boardRowClass}
       >
         {displayedLanes.map((lane) => {
-          const cards = desktop ? lanesMap[lane.key] : mobileTabs[activeKey]
+          const cards = lanesMap[lane.key]
           const items = cards.filter(task => !task.queueWait)
           const waiting = cards.filter(task => task.queueWait)
           const renderCard = (task: Task, isMoving = false) => (
@@ -1634,8 +1628,8 @@ export function TaskBoard({
               aria-labelledby={desktop ? `lane-${lane.key}` : undefined}
               className={desktop ? BOARD_LANE : 'flex min-w-0 flex-col gap-2'}
             >
-              {desktop ? <LaneHeader laneKey={lane.key} sortable={lane.sortable} count={cards.length} /> :
-                TOGGLEABLE_LANES.some(key => key === activeKey) && <h3 className="text-sm font-semibold">{tabTitles[activeKey]} ({cards.length})</h3>}
+              {desktop ? <LaneHeader laneKey={lane.key} sortable={lane.sortable} count={boardCounts.lanes[lane.key]} /> :
+                TOGGLEABLE_LANES.some(key => key === activeKey) && <h3 data-testid={`mobile-lane-heading-${activeKey}`} className="text-sm font-semibold">{tabTitles[activeKey]} ({boardCounts.lanes[activeKey]})</h3>}
 
               {lane.key === 'todo' && spaces.data?.flatMap(space => space.engines.map(engine => (
                 <EngineImpact key={space.id + engine.name} spaceName={space.name} engine={engine} count={blockedTasks(tasks, space.id, engine)} />
