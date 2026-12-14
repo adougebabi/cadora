@@ -373,7 +373,7 @@ export const spaces: Space[] = [
     },
     cpu: '4 核', memory: '24 GB', workBytes: 1_870_000_000, repoBytes: 412_000_000,
     engines: [
-      { name: 'Codex', state: 'limited', ...codexPause, limitReason: codexPause.limitReason + '只暂停 开发-1，同引擎其他 bot 照常派工', limitBot: 'demo-dev-1', limitBotName: '开发-1', probeAt: now + 40_000, probeNote: '14:02 探测仍失败' },
+      { name: 'Codex', state: 'limited', ...codexPause, limitReason: codexPause.limitReason + '只暂停 码头，同引擎其他 bot 照常派工', limitBot: 'cc-dev-1', limitBotName: '码头', probeAt: now + 40_000, probeNote: '14:02 探测仍失败' },
       { name: 'cage', state: 'ok', resets: [{ id: 1, user: 'me', at: hr(5) }] },
       { name: 'Claude Code', state: 'ok' },
       { name: 'OpenCode', state: 'ok' },
