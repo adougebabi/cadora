@@ -50,6 +50,14 @@ func recipeBrief(raw string) string {
 			names = append(names, name)
 		}
 		fmt.Fprintf(&b, "检查前会启动服务：%s。HTTP 检查的 url 写服务上的路径（如 /api/health），打到 %s；run 命令里可用环境变量 BASE_URL（如 http://127.0.0.1:端口）和 PORT 访问它。\n", strings.Join(names, "、"), names[0])
+		if len(names) > 1 {
+			// Each service has its own port (the space's verify recipe): name the others explicitly.
+			var others []string
+			for _, n := range names[1:] {
+				others = append(others, fmt.Sprintf("%s：url 写 http://127.0.0.1:{{port:%s}}/路径，run 里用 $BASE_URL_%s", n, n, envName(n)))
+			}
+			b.WriteString("其他服务各有自己的端口——" + strings.Join(others, "；") + "。\n")
+		}
 	} else {
 		b.WriteString("配方里没有服务：HTTP 检查没有服务可访问，只写 run 命令。\n")
 	}
@@ -75,3 +83,16 @@ func recipeBrief(raw string) string {
 
 // checksAdvice is the part of the verification brief that does not depend on the recipe.
 const checksAdvice = "每条能用机器判断的验收标准都配一个 check：run 在仓库根目录执行、退出码 0 算通过（比如跑这次要加的测试 go test ./internal/xxx -run TestYyy，或 curl \"$BASE_URL/api/...\" | grep ...）；url + contains 请求服务并检查返回里有这些文字。看不出机器怎么判断的标准（界面观感、交互顺不顺）可以不配，验收 bot 会对照代码和页面逐条判断；没有检查、验收 bot 也判断不了的标准会标成「未验证」，不算通过。\n\n"
+
+// envName is how the space names a service in environment variables: "api" → "API", "web-ui" → "WEB_UI".
+func envName(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToUpper(name) {
+		if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	return b.String()
+}

@@ -50,3 +50,11 @@ func TestRecipeReachesPMContext(t *testing.T) {
 		t.Fatal("recipe kept after it was removed")
 	}
 }
+
+// A recipe with several services: PM is told each one's own address.
+func TestRecipeBriefNamesEveryServicePort(t *testing.T) {
+	got := recipeBrief("services:\n  - name: preview\n    start: x\n  - name: api\n    start: y\n")
+	if !strings.Contains(got, "{{port:api}}") || !strings.Contains(got, "$BASE_URL_API") {
+		t.Fatalf("brief:\n%s", got)
+	}
+}
