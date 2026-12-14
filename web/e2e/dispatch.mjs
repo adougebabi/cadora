@@ -47,8 +47,9 @@ for (const width of [375, 768, 1280]) for (const theme of ['light', 'dark']) {
     const filters = page.getByRole('group', { name: '筛选群聊' })
     await expect(queue.locator('.filter-chip')).toHaveCount(0)
     await expect(queue.locator('article li')).toHaveCount(3)
-    expect(await queue.locator('article li').evaluateAll(rows => rows.every(row =>
-      row.scrollWidth <= row.clientWidth && row.clientHeight <= 46))).toBe(true)
+    // PC keeps one truncated line per task; below lg the title wraps beside the id (T-399), never overflowing.
+    expect(await queue.locator('article li').evaluateAll((rows, pc) => rows.every(row =>
+      row.scrollWidth <= row.clientWidth && (!pc || row.clientHeight <= 46)), width >= 1024)).toBe(true)
     await page.waitForTimeout(450)
     await capture('queue')
     await click(filters.getByRole('button', { name: /^T-92/ }))

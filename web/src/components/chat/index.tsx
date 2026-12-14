@@ -30,7 +30,7 @@ import { MarkdownReferences } from './markdown-references'
 import { StreamCaret, TaskChip, ThinkingSteps } from './thinking'
 import { MentionChip, mentionCapsule, messageReferences, useFreshReferences, type ReferenceContext } from './references'
 import { InvestigationCard } from './investigation'
-import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskRef, TaskRefChip, cardRowClass } from './card'
+import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskCardHead, TaskRef, TaskRefChip, cardRowClass } from './card'
 import { AttachNoticeBar, AttachTray, BubbleImages } from './images'
 import { addImageFiles, restoredImageCount, restoreImages } from '@/lib/attach'
 import { IMAGE_ACCEPT, MAX_IMAGES } from '@/lib/images'
@@ -564,7 +564,7 @@ function MessageRow({
     : group ? 'max-w-[52rem]' : 'max-w-[88%] lg:max-w-xl'
   const dispatch = group && (m.kind === 'dispatch' || m.kind === 'dispatch_batch') && m.author === 'pm'
   const name = m.author === 'system' ? '系统' : m.author === 'inbox' ? t('role.inbox') : bot?.name ?? (m.author === 'pm' ? 'PM Bot' : m.author.replace(/^bot:/, ''))
-  if (m.kind === 'progress') return <ThinkingSteps m={m} name={name} />
+  if (m.kind === 'progress') return <ThinkingSteps m={m} bot={headerBot} name={headerBot?.name ?? name} />
   return (
     <div className="flex gap-2.5">
       <div className="w-8 shrink-0">{showHead && <div className={acceptance ? 'relative flex w-fit' : 'contents'}>
@@ -912,10 +912,9 @@ function DispatchCard({ items, taskById, lookup, onTaskClick }: MessageLinks & {
               return (
                 <li key={item.taskId} className="relative flex items-center gap-1 bg-card px-1.5 border-b last:border-b-0 @md:gap-2 @md:px-2.5">
                   <button type="button" onClick={() => onTaskClick?.(item.taskId)} title={label}
-                    className="flex min-h-11 min-w-0 flex-1 items-center gap-1.5 py-2 text-start text-[13px] after:absolute after:inset-0 @md:gap-2 @md:text-sm">
-                    {dot}<span className="shrink-0 tabular-nums text-muted-foreground">{item.taskId}</span>
-                    <span className="sr-only">{label}</span>
-                    <span className="min-w-0 flex-1 truncate font-normal @md:ms-2">{item.title}</span>
+                    className="flex min-h-11 min-w-0 flex-1 items-center gap-1.5 py-2 text-start text-[13px] after:absolute after:inset-0 max-lg:leading-snug @md:gap-2 @md:text-sm">
+                    <TaskCardHead row={{ gap: 'gap-1.5 @md:gap-2', title: 'font-normal @md:ms-2' }}
+                      chip={<>{dot}<span className="shrink-0 tabular-nums text-muted-foreground">{item.taskId}</span><span className="sr-only">{label}</span></>}>{item.title}</TaskCardHead>
                   </button>
                   <div className="relative flex max-w-[40%] shrink-0 items-center @md:max-w-[35%]">
                     <DispatchAssignee bot={lookup(to)} fallback={to} />
@@ -1121,13 +1120,14 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
         )}
       >
         <div className="flex flex-wrap items-center gap-2 py-3">
-          {first && <TaskRefChip dot="bg-success" className="bg-card">
+          <TaskCardHead plain line="h-6" chip={first && <TaskRefChip dot="bg-success" className="bg-card">
             <TaskRef id={first} onClick={onTaskClick} />
             {created.length > 1 && <>～ <TaskRef id={created[created.length - 1].id} onClick={onTaskClick} /></>}
-          </TaskRefChip>}
-          <Pill tone="success" icon={Check} className="h-auto max-w-full py-1 whitespace-normal">
-            {chosen || m.chosenLabel ? `已选择：${m.chosenLabel || choice?.label || chosen}` : '已处理（未记录选项）'}
-          </Pill>
+          </TaskRefChip>}>
+            <Pill tone="success" icon={Check} className="h-auto max-w-full py-1 whitespace-normal">
+              {chosen || m.chosenLabel ? `已选择：${m.chosenLabel || choice?.label || chosen}` : '已处理（未记录选项）'}
+            </Pill>
+          </TaskCardHead>
           {created.length > 0 && <span className="ms-auto">草案已执行</span>}
           {!chosen && !m.chosenLabel && <span>{m.question}</span>}
         </div>
@@ -1172,9 +1172,10 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
           </div>
         </>}
         <div className={cn('flex flex-wrap items-center gap-2', draft && 'flex-col items-start')}>
-          {m.taskId && <TaskRefChip dot="bg-primary"><TaskRef id={m.taskId} onClick={onTaskClick} /></TaskRefChip>}
+          {/* Below lg the chip and question share a head row with the pill after it; on PC `lg:order-1` keeps chip → pill → question. */}
+          <TaskCardHead title="min-w-0 font-semibold lg:order-1"
+            chip={m.taskId && <TaskRefChip dot="bg-primary"><TaskRef id={m.taskId} onClick={onTaskClick} /></TaskRefChip>}>{m.question}</TaskCardHead>
           <Pill tone="warning" icon={CircleHelp}>{t('chat.decisionPending')}</Pill>
-          <ChatCardTitle className="min-w-0 font-semibold">{m.question}</ChatCardTitle>
         </div>
         {(m.situation || m.context) && <p className="text-sm leading-relaxed [overflow-wrap:anywhere]">{replaceUtcWithBeijing(m.situation || m.context || '')}</p>}
       </ChatCardText> : (

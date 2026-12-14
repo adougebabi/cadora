@@ -41,7 +41,7 @@ export function ChatCardMeta({ children }: { children: ReactNode }) {
 }
 
 export function ChatCardTitle({ children, className }: { children: ReactNode; className?: string }) {
-  return <p className={cn('text-[15px] leading-snug font-medium [overflow-wrap:anywhere]', className)}>{children}</p>
+  return <p className={cn('text-[15px] leading-snug font-medium [overflow-wrap:anywhere] max-lg:text-pretty', className)}>{children}</p>
 }
 
 /**
@@ -145,6 +145,44 @@ export function TaskRef({ id, title, own, onClick }: { id: string; title?: strin
     >
       {id}
     </button>
+  )
+}
+
+/**
+ * Card head "T-xxx + title" (T-399), phone and tablet only (< lg). The chip sits in a box exactly one title line tall
+ * (`h-lh` in the title's own font), so it stays centred on the first line however the title wraps, and the title wraps
+ * beside it at the normal card-title line height instead of dropping under it; `text-pretty` keeps a lone character off
+ * the last line. From `lg` up both wrappers are `display: contents`, so the chip and the title are plain children of the
+ * meta row again, exactly as before (PC unchanged).
+ */
+export function TaskCardHead({ chip, children, className, row, line = 'h-lh text-[15px] leading-snug', title = 'font-semibold text-foreground', plain }: {
+  chip: ReactNode
+  children: ReactNode
+  className?: string
+  /** Inside a clickable list row (dispatch card): spans only, font and gap come from the row, title stays one line on PC. */
+  row?: { gap: string; title: string }
+  /** Height of the title's first line, which the chip box matches so the chip stays centred on it. */
+  line?: string
+  /** Extra classes for the ChatCardTitle. */
+  title?: string
+  /** Title is already its own element (e.g. a wrapping pill); render it as is instead of in a ChatCardTitle. */
+  plain?: boolean
+}) {
+  if (row) {
+    return (
+      <span data-slot="task-card-head" className={cn('flex min-w-0 flex-1 items-start lg:contents', row.gap, className)}>
+        <span className={cn('flex h-lh flex-none items-center lg:contents', row.gap)}>{chip}</span>
+        <span className={cn('min-w-0 flex-1 max-lg:text-pretty lg:truncate', row.title)}>{children}</span>
+      </span>
+    )
+  }
+  return (
+    <div data-slot="task-card-head" className={cn('flex min-w-0 items-start gap-2 lg:contents', className)}>
+      {chip && <span className={cn('flex flex-none items-center gap-2 lg:contents', line)}>{chip}</span>}
+      {plain
+        ? <div className="min-w-0 lg:contents">{children}</div>
+        : <ChatCardTitle className={cn('max-lg:min-w-0', title)}>{children}</ChatCardTitle>}
+    </div>
   )
 }
 

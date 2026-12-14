@@ -110,7 +110,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
   return (
     <div className="flex h-full min-w-0 flex-col bg-sidebar lg:pt-3.5 lg:pe-3.5">
       <section className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background lg:rounded-t-xl lg:border lg:border-b-0">
-        <GroupBar menu={menu} online={bots.data?.filter(b => b.status !== 'offline').length} name={name} view={tab} onChange={setTab} boardCount={boardTotal} knowledgeCount={knowledge.data?.docs.length}
+        <GroupBar menu={menu} team={team} online={bots.data?.filter(b => b.status !== 'offline').length} name={name} view={tab} onChange={setTab} boardCount={boardTotal} knowledgeCount={knowledge.data?.docs.length}
           actions={<>
             {!desktop && tab === 'chat' && <>
               <Button variant="ghost" size="icon-touch" className="relative" aria-label="看板" onClick={() => setTab('board')}>

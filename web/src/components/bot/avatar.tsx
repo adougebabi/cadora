@@ -203,10 +203,12 @@ export function MemberAvatar({ bot, size, label, completed }: {
 export function InboxAvatar({size}:{size:number}){
   return <BotAvatar role="inbox" size={size}/>
 }
+/** Group icon: up to four member avatars in a 2×2 grid; larger teams show the first four. Fixed square, never stretched by its parent. */
 export function TeamAvatar({ team, size = 30 }: { team: Bot[]; size?: number }) {
   const cell = team.length === 1 ? size : (size - 2) / 2
   return (
-    <span className="inline-grid shrink-0 grid-cols-2 content-center gap-[2px]" style={{ width: size, height: size }}>
+    <span className={cn('inline-grid flex-none self-center place-items-center content-center gap-[2px] overflow-hidden', team.length === 1 ? 'grid-cols-1' : 'grid-cols-2')}
+      style={{ width: size, height: size, minWidth: size, minHeight: size }}>
       {team.slice(0, 4).map(bot => <MemberAvatar key={bot.id} bot={bot} size={cell} />)}
     </span>
   )
