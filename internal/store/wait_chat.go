@@ -62,6 +62,7 @@ func (n waitNotice) post(tx *sql.Tx, now int64, project, author string) error {
 	}
 	n.line.Text = strings.TrimSuffix(n.line.Text, "。") + fmt.Sprintf("（已检查 %d 次）", checks+1)
 	m := model.Message{ID: id, ConversationID: "group:" + project, Author: author, Kind: "event", Body: n.line.body(tx, project)}
+	addStatusUpdate(m.ConversationID, author, m.Kind, m.Body)
 	formatPMBody(author, m.Kind, m.Body)
 	voice(newSpeakers(tx), &m)
 	if _, err = tx.Exec("UPDATE messages SET body=? WHERE id=?", encodeJSON(m.Body), id); err != nil {

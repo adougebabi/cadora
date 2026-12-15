@@ -596,7 +596,12 @@ interface PMChoice {
   resolved?: boolean
 }
 
-export interface TextMessage extends MessageBase, PMChoice, ReplyStatus {
+interface StatusUpdateFields {
+  level?: 'milestone' | 'abnormal' | 'process'
+  statusSummary?: string
+}
+
+export interface TextMessage extends MessageBase, PMChoice, ReplyStatus, StatusUpdateFields {
   retryOf?: string
   draftState?: 'open' | 'created' | 'superseded'
   summary?: string
@@ -673,7 +678,7 @@ export interface ProgressMessage extends MessageBase, ReplyStatus {
   summary?: string
 }
 
-export interface EventMessage extends MessageBase {
+export interface EventMessage extends MessageBase, StatusUpdateFields {
   quota?: TextMessage['quota']
   kind: 'event'
   detail?: string
