@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"cadora/internal/model"
@@ -149,6 +150,9 @@ func (t *tools) defs() []provider.Tool {
 			"reason":  map[string]any{"type": "string", "description": "一句话说明为什么要写这份"},
 			"task_id": map[string]any{"type": "string", "description": "这份知识是从哪个任务里得出的（如 T-12），没有就不填"},
 		}, "path", "content", "reason")),
+		fn("retro", "复盘：他说「复盘一下」「最近老出什么问题」「总结下这周」时用。只读、立即返回，不调用模型、不进队列。返回这段时间按类型归好的问题清单（每条带任务编号、证据、他打回时的原话、花费），以及总数和一次就过的任务。拿到后你来写复盘，按四部分：1. 做错了什么、原因是什么（按花费从高到低，每条说清属于流程、任务安排、需求理解、能力边界还是 PM 把关，带任务编号）；2. 做得好的；3. 可以怎么改（以后都要遵守的做法用 propose_knowledge 提成 rules/ 下的规则，流程或任务安排的建议直接说）；4. 同一目标反复失败时，直接判断是不是超出了 bot 的能力，给出替代做法。数字只用清单里的，不要自己估算", obj(map[string]any{
+			"days": map[string]any{"type": "integer", "description": "看最近几天，默认 7，最多 90"},
+		})),
 		fn("project_status", "看项目现在的整体情况：空间和槽位上在跑什么（多久没动静）、引擎额度、今天花费和预算、等他处理的事（及上限）、实际排队的运行数（queuedRuns）、排队任务各自为什么没开始、每个空间领活是否正常（dispatch：连续领活失败是派工异常，和引擎限额分开看）、最近 24 小时失败或失联的运行。回答进度、卡住、为什么没动之类的问题前先调用", nil),
 		fn("task_runs", "看一个任务的运行记录（每次是哪一步、结果、摘要），以及最近一次运行的日志末尾。排查某个任务为什么失败或卡住时用", obj(map[string]any{"id": map[string]any{"type": "string"}}, "id")),
 		fn("diagnose", "只读诊断派工是否正常（不派 bot、不改现场）：调度循环最后推进时间、派工接口 /next 最近应答与连续报错（出错接口、错误摘要、首次出现时间）、ready 任务多久没被拉起、在线空间数与心跳、已占槽位与每个槽位上的运行。verdict 是 healthy/unhealthy/unknown，unhealthy 时 cause 区分「调度没拉起」(not_dispatching) 和「拉起了但 /next 报错」(next_error)；unknown 表示有数据取不到，不能当正常。队列不动、任务一直 ready、槽位说满了但没在跑时先调用这个，不要派 bot 去查", nil),
@@ -552,6 +556,21 @@ func (t *tools) run(name, args string) (string, string) {
 			return fail(err)
 		}
 		return jsonText(map[string]string{"id": p.ID, "path": p.Path, "state": "等他批准"}), fmt.Sprintf("提议新%s：%s", p.Kind, truncate(p.Title, 24))
+	case "retro":
+		var a struct {
+			Days int `json:"days"`
+		}
+		json.Unmarshal([]byte(args), &a)
+		if a.Days <= 0 {
+			a.Days = 7
+		}
+		a.Days = min(a.Days, 90)
+		until := t.st.Now()
+		d, err := t.st.Retro(t.projectID, until.Add(-time.Duration(a.Days)*24*time.Hour).UnixMilli(), until.UnixMilli()+1)
+		if err != nil {
+			return unavailable("复盘清单", err)
+		}
+		return jsonText(d), ""
 	case "project_status":
 		st, err := t.st.Status(t.projectID)
 		if err != nil {
