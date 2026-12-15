@@ -2,14 +2,7 @@ import { useUi } from '@/store/ui'
 import { usePortraitMotion, useSystemReducedMotion } from './use-portrait-motion'
 import { cn } from '@/lib/utils'
 import type { Bot, Role } from '@/lib/types'
-import { skins, palette, presets, roleIndex, memberAvatarMood, roleMap, useBotLook, type Look, type AvatarMood } from './avatar-presets'
-
-const eyeShape: Partial<Record<AvatarMood, string>> = {
-  stuck: 'cross',
-  quota: 'tired',
-  done: 'smile',
-  offline: 'closed',
-}
+import { skins, palette, presets, roleIndex, memberAvatarMood, roleMap, useBotLook, eyeShape, type Look, type AvatarMood } from './avatar-presets'
 
 const blinkStyles = `
   .portrait.portrait-motion[data-blinking] .portrait-blink-eye {
@@ -35,10 +28,7 @@ function Expression({ mini, eye, ink }: { mini: boolean; eye: number; ink: strin
                 x={-width / 2} y={-height / 2} width={width} height={height}
                 rx={width / 2} fill={color} stroke="none"/>
             </g>
-            <g data-eye="cross">
-              <path stroke={color} strokeOpacity={mini ? .75 : .65} strokeWidth={mini ? 5.4 : 5.2} d="M-5 -5L5 5M5 -5L-5 5"/>
-              <path stroke="#f8f5ff" strokeWidth={mini ? 3 : 3.4} d="M-5 -5L5 5M5 -5L-5 5"/>
-            </g>
+            <path data-eye="cross" strokeWidth={mini ? 4.4 : 2.6} d="M-4.5 -4.5L4.5 4.5M4.5 -4.5L-4.5 4.5"/>
             <path data-eye="smile" d="M-6 2Q0 -9 6 2"/>
             <g data-eye="tired">
               {!mini && <path strokeWidth="1.6" d={i ? 'M-5 -6Q0 -6 4 -8' : 'M-4 -8Q0 -6 5 -6'}/>}
@@ -53,8 +43,9 @@ function Expression({ mini, eye, ink }: { mini: boolean; eye: number; ink: strin
       <g transform={mini ? 'translate(8 13) scale(.19)' : 'translate(50 73)'} strokeWidth={mini ? 2.8 : 1.8}>
         <path data-mouth="focus" d="M-3 0H3"/>
         <path data-mouth="rest" d="M-4 0Q0 3.5 4 0"/>
-        <path data-mouth="tired" d="M-4 2Q0 -3 4 2"/>
-        <circle data-mouth="cross" r="3.4" fill={mini ? ink : '#f39998'}/>
+        <path data-mouth="hmm" d={mini ? 'M-2 0H3' : 'M-1 .4H2.6'}/>
+        <path data-mouth="tired" fill={mini ? ink : '#f39998'} d="M-3.6 1.6Q0 -2.6 3.6 1.6Q2.8 4.2 0 4.2Q-2.8 4.2 -3.6 1.6Z"/>
+        <path data-mouth="cross" d={mini ? 'M-4 .5Q-2 -1.5 0 .5T4 .5' : 'M-5 .6Q-3.75 -1.4 -2.5 .6T0 .6T2.5 .6T5 .6'}/>
         <path data-mouth="smile" fill={mini ? ink : '#f39998'} d="M-5 -3Q0 -2 5 -3C5 7 -5 7 -5 -3Z"/>
       </g>
     </g>
@@ -124,8 +115,8 @@ function MiniAccessory({item}:{item:number}){
   }
 }
 
-export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,only,loopCelebration=false}:{
-  look:Look;base:number;mood?:AvatarMood;size:number;hidden?:number[];small?:boolean;only?:number;loopCelebration?:boolean
+export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,only}:{
+  look:Look;base:number;mood?:AvatarMood;size:number;hidden?:number[];small?:boolean;only?:number
 }){
   const systemReduced = useSystemReducedMotion()
   const reducedMotion = useUi(s => s.reduceAvatarMotion) || systemReduced
@@ -134,7 +125,7 @@ export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,on
   const show=(n:number)=>only===undefined?!hidden.includes(n):only===n
   const active = !reducedMotion && only === undefined
   const mini = size <= 20
-  const ref = usePortraitMotion(mood, mini, active, show(4), size, loopCelebration)
+  const ref = usePortraitMotion(mood, mini, active, show(4), size)
   const className = cn('portrait block shrink-0 overflow-hidden', active && 'portrait-motion')
   const expression = show(4) && <Expression {...{ mini, eye, ink }}/>
   const portrait = mini ? <svg aria-hidden width={size} height={size} viewBox="0 0 16 16" ref={ref} className={className} data-mood={mood} data-eye-shape={eyeShape[mood] ?? 'open'} data-mini="true">
@@ -150,7 +141,7 @@ export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,on
       {show(6)&&<MiniAccessory item={item}/>}
     </g>
   </svg> : <svg aria-hidden width={size} height={size} viewBox="0 0 100 100" ref={ref} className={className} data-mood={mood} data-eye-shape={eyeShape[mood] ?? 'open'} strokeLinecap="round" strokeLinejoin="round">
-    <g className="portrait-tone">
+    <g>
       {show(1)&&<circle r="50" cx="50" cy="50" fill={palette[base][1]}/>}
       <g className="portrait-head" style={{ transformOrigin: 'center' }}>
         <g transform={only === 4 ? 'translate(0 -10)' : 'translate(4 5) scale(.92)'} fill={fill} stroke={ink} strokeWidth="1">
@@ -176,18 +167,19 @@ export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,on
       </g>
     </g>
     {active && show(1) && <>
-      <g className="portrait-sparkles portrait-done-sparkles" fill="#ffe18c" stroke="#b97934" strokeWidth="1.25" opacity="0">
-        <path d="M84 6Q85.5 13.5 93 15Q85.5 16.5 84 24Q82.5 16.5 75 15Q82.5 13.5 84 6Z"/>
-        <path d="M15 12Q16.4 18.6 23 20Q16.4 21.4 15 28Q13.6 21.4 7 20Q13.6 18.6 15 12Z"/>
-        <path d="M93 26Q94 30 98 31Q94 32 93 36Q92 32 88 31Q92 30 93 26Z"/>
+      <g className="portrait-sparkles portrait-done-sparkles" fill="#ffe18c" stroke="#b97934" strokeWidth="1.25">
+        <path opacity="0" d="M84 6Q85.5 13.5 93 15Q85.5 16.5 84 24Q82.5 16.5 75 15Q82.5 13.5 84 6Z"/>
+        <path opacity="0" d="M15 12Q16.4 18.6 23 20Q16.4 21.4 15 28Q13.6 21.4 7 20Q13.6 18.6 15 12Z"/>
+        <path opacity="0" d="M93 40Q94 44 98 45Q94 46 93 50Q92 46 88 45Q92 44 93 40Z"/>
+        <path opacity="0" d="M8 64Q9 68 13 69Q9 70 8 74Q7 70 3 69Q7 68 8 64Z"/>
       </g>
-      <g className="portrait-sparkles portrait-sleep-sparkles" fill="#fff" stroke="#9985bb" strokeWidth="1.25" opacity="0">
-        <path d="M85 8Q86.2 13.8 92 15Q86.2 16.2 85 22Q83.8 16.2 78 15Q83.8 13.8 85 8Z"/>
-        <path d="M93 21Q93.8 24.2 97 25Q93.8 25.8 93 29Q92.2 25.8 89 25Q92.2 24.2 93 21Z"/>
+      <g className="portrait-sparkles portrait-sleep-sparkles" fill="#fff" stroke="#9985bb" strokeWidth="1.25">
+        <path opacity="0" d="M85 8Q86.2 13.8 92 15Q86.2 16.2 85 22Q83.8 16.2 78 15Q83.8 13.8 85 8Z"/>
+        <path opacity="0" d="M93 21Q93.8 24.2 97 25Q93.8 25.8 93 29Q92.2 25.8 89 25Q92.2 24.2 93 21Z"/>
       </g>
-      <g className="portrait-dizzy" fill="none" stroke={ink} strokeWidth="1.5" opacity="0">
-        <path d="M47 10C49 5 56 5 54 10C53 12 49 11 49 9 M60 9C64 5 70 8 66 12"/>
-        <path d="M75 12Q79 12 82 16 M15 30Q12 27 14 23"/>
+      {/* Swirls drawn at the origin; the motion hook moves them round the head. */}
+      <g className="portrait-dizzy" fill="none" stroke={ink} strokeWidth="1.8">
+        {[0, 1, 2].map(i => <path key={i} opacity="0" d="M-5 1.5A5 4 0 1 1 4.5 -.5A3 2.6 0 1 1 -1 -1.5"/>)}
       </g>
     </>}
   </svg>

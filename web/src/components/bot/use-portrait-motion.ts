@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
-import type { AvatarMood } from './avatar-presets'
+import { eyeShape, type AvatarMood } from './avatar-presets'
 
 const reducedMotionQuery = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
   ? window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -13,73 +13,112 @@ export function useSystemReducedMotion() {
   return useSyncExternalStore(subscribeReducedMotion, () => reducedMotionQuery?.matches ?? false, () => false)
 }
 
-
-const transition = { duration: 260, easing: 'ease-in-out' }
+const transition = { duration: 280, easing: 'ease-in-out' }
 const ease = 'ease-in-out'
 const bounce = 'cubic-bezier(0.34, 1.56, 0.64, 1)'
-type TimedValue = [offset: number, value: number]
-type Pose = {
-  duration: number
-  turn?: TimedValue[]
-  gaze?: TimedValue[]
-  squint?: TimedValue[]
-  breathe?: number
-  accent?: Keyframe[]
+// Eye shapes swap while the eyes are squashed shut, like a quick blink (index.css delays the swap by the same 80ms).
+const eyeSwap = { duration: 230, easing: ease }
+const eyeSwapFrames: Keyframe[] = [{ scale: '1 1' }, { scale: '1 .1', offset: 80 / 230 }, { scale: '1 .1', offset: 110 / 230 }, { scale: '1 1' }]
+
+// All lengths are in the portrait's 100-unit grid; the layers rotate around (50, 56) by default (index.css).
+const pivotDefault = 56
+/** Rotation about a point lower on the head, expressed around the default origin so moods can blend into each other. */
+function turnAt(angle: number, pivot = pivotDefault, lift = 0) {
+  const d = pivot - pivotDefault, r = angle * Math.PI / 180
+  return `translate(${(d * Math.sin(r)).toFixed(2)}px, ${(d * (1 - Math.cos(r)) + lift).toFixed(2)}px) rotate(${angle}deg)`
 }
+type Timed = [offset: number, value: number]
+type Gaze = [offset: number, x: number, y: number]
+type Track = { selector: string; frames: Keyframe[]; duration?: number; stagger?: number }
+type Pose = { duration: number; tracks: Track[] }
 
-type Track = {
-  selector: string
-  frames?: Keyframe[]
-  property: string
-  timing?: { duration: number; easing: string }
-}
+const frames = <T extends unknown[]>(points: T[], make: (...point: T) => Keyframe): Keyframe[] =>
+  points.map(point => ({ easing: ease, ...make(...point) }))
+const turn = (points: Timed[], pivot?: number, lift?: number): Track => ({
+  selector: '.portrait-layer', frames: frames(points, (offset, angle) => ({ offset, transform: turnAt(angle, pivot, lift) })),
+})
+const gaze = (points: Gaze[]): Track => ({
+  selector: '.eyes', frames: frames(points, (offset, x, y) => ({ offset, transform: `translate(${x}px, ${y}px)` })),
+})
+const head = (points: Timed[]): Track => ({
+  selector: '.portrait-head', frames: frames(points, (offset, y) => ({ offset, transform: `translateY(${y}px)` })),
+})
+const lids = (selector: string, points: Timed[]): Track => ({
+  selector, frames: frames(points, (offset, y) => ({ offset, scale: `1 ${y}` })),
+})
+const twinkle: Keyframe[] = [
+  { opacity: 0, scale: .3, rotate: '0deg', easing: 'ease-out' },
+  { opacity: 1, scale: 1, rotate: '20deg', offset: .22, easing: ease },
+  { opacity: 0, scale: .4, rotate: '45deg', offset: .5 },
+  { opacity: 0, scale: .3, rotate: '45deg' },
+]
+// Swirls circle an ellipse over the head: bigger and stronger in front, faint behind.
+const orbit: Keyframe[] = Array.from({ length: 13 }, (_, i) => {
+  const a = i / 12 * Math.PI * 2, front = Math.sin(a)
+  return { offset: i / 12, transform: `translate(${(50 + Math.cos(a) * 27).toFixed(2)}px, ${(16 + front * 6).toFixed(2)}px) scale(${(.85 + front * .2).toFixed(2)})`, opacity: .55 + front * .4 }
+})
 
-const sparkle = (offset: number, opacity: number, scale: number): Keyframe => ({ offset, opacity, scale })
-
-// Offsets are fractions of each state's loop.
 const poses: Record<AvatarMood, Pose> = {
-  idle: { duration: 4650, breathe: .013 },
-  working: {
-    duration: 4200,
-    turn: [[0, 0], [.24, -6], [.38, -6], [.69, 6], [.82, 6], [1, 0]],
-    gaze: [[0, 0], [.16, -3.2], [.32, -3.2], [.6, 3.4], [.76, 3.4], [.93, 0], [1, 0]],
-    squint: [[0, 1], [.55, 1], [.66, .72], [.77, 1], [1, 1]],
-  },
-  thinking: {
-    duration: 5000,
-    turn: [[0, 0], [.25, 7], [.42, 7], [.72, -6], [.86, -6], [1, 0]],
-    gaze: [[0, 0], [.16, 3], [.4, 3], [.63, -2.8], [.84, -2.8], [1, 0]],
-  },
-  waiting: {
-    duration: 3100,
-    turn: [[0, 7], [.28, 9], [.55, 8], [.76, 10], [1, 7]],
-  },
-  stuck: {
-    duration: 3000,
-    turn: [[0, 0], [.12, -3], [.21, 2.5], [.32, 0], [1, 0]],
-    accent: [sparkle(0, 0, .75), sparkle(.14, .75, 1), sparkle(.24, .5, .86), sparkle(.36, 0, .75), sparkle(1, 0, .75)],
-  },
-  quota: {
-    duration: 4200,
-    turn: [[0, 5], [.2, 5], [.42, 9], [.66, 8], [.85, 6], [1, 5]],
-  },
-  done: {
-    duration: 2600,
-    accent: [sparkle(0, 0, .78), sparkle(220 / 2600, 1, 1),
-      sparkle(380 / 2600, .9, 1.05), sparkle(600 / 2600, 0, .94), sparkle(1, 0, .78)],
-  },
-  offline: {
-    duration: 6200,
-    breathe: .018,
-    accent: [sparkle(0, 0, .8), sparkle(.06, 1, 1), sparkle(.13, .9, 1),
-      sparkle(.2, 0, .9), sparkle(1, 0, .8)],
-  },
+  // Slow breath and a barely-there sway; blinks come from the timer below.
+  idle: { duration: 4800, tracks: [
+    head([[0, 0], [.5, -1.3], [1, 0]]),
+    turn([[0, -1.2], [.5, 1.2], [1, -1.2]], 88),
+  ] },
+  // Swaying with the beat, eyes leading towards each side and narrowing for a moment at the left end.
+  working: { duration: 3000, tracks: [
+    turn([[0, -6], [.12, -6], [.5, 6], [.62, 6], [1, -6]], 80, 1),
+    gaze([[0, -2.5, 0], [.12, -2.5, 0], [.46, 2.5, 0], [.62, 2.5, 0], [.96, -2.5, 0], [1, -2.5, 0]]),
+    lids('.portrait-open-eyes', [[0, .3], [.1, .85], [.86, .85], [1, .3]]),
+  ] },
+  // Looking up while the head swings slowly from its chin, pausing at each side.
+  thinking: { duration: 3600, tracks: [
+    turn([[0, -6], [.14, -6], [.5, 6], [.64, 6], [1, -6]], 92, -.6),
+    gaze([[0, -2.2, -4.2], [.2, -2.2, -4.2], [.5, 2.2, -4.2], [.7, 2.2, -4.2], [1, -2.2, -4.2]]),
+  ] },
+  // Curious tilt to the right that keeps springing gently between 6° and 9°.
+  waiting: { duration: 3200, tracks: [
+    turn([[0, 6], [.3, 9], [.5, 7.5], [.72, 9], [1, 6]], 80),
+    gaze([[0, .8, -.8], [1, .8, -.8]]),
+  ] },
+  // Dizzy: slow side-to-side wobble with swirls circling the head.
+  stuck: { duration: 3000, tracks: [
+    turn([[0, -2.5], [.5, 2.5], [1, -2.5]], 88),
+    { selector: '.portrait-dizzy > *', frames: orbit, duration: 2400, stagger: 1 / 3 },
+  ] },
+  // Sunk a little, drooping slowly and nodding off once per loop.
+  quota: { duration: 4500, tracks: [
+    head([[0, 1.5], [.5, 2.5], [1, 1.5]]),
+    turn([[0, 5], [.45, 8], [.7, 7], [1, 5]], 88),
+    lids('[data-eye="tired"]', [[0, 1], [.5, 1], [.6, .15], [.68, .15], [.8, 1], [1, 1]]),
+  ] },
+  // Happy hop every 2.6s, then a quiet smiling rock until the next one; stars keep twinkling.
+  done: { duration: 2600, tracks: [
+    { selector: '.portrait-head', frames: [
+      { transform: 'translateY(0px)', easing: 'ease-out' },
+      { transform: 'translateY(-3.5px)', offset: 220 / 2600, easing: bounce },
+      { transform: 'translateY(0px)', offset: 600 / 2600 },
+      { transform: 'translateY(0px)' },
+    ] },
+    turn([[0, 0], [.25, 0], [.55, -2], [.85, 2], [1, 0]], 88),
+    { selector: '.portrait-done-sparkles > *', frames: twinkle, duration: 1800, stagger: 1 / 4 },
+  ] },
+  offline: { duration: 6200, tracks: [
+    { selector: '.portrait-head', frames: [{ transform: 'scaleY(1)', easing: ease }, { transform: 'scaleY(1.018)', easing: ease }, { transform: 'scaleY(1)' }] },
+    { selector: '.portrait-sleep-sparkles > *', frames: twinkle, duration: 5000, stagger: .3 },
+  ] },
 }
 
-export function usePortraitMotion(mood: AvatarMood, mini: boolean, active: boolean, hasExpression: boolean, size: number, loopCelebration: boolean) {
+const keysOf = (list: Keyframe[]) => list.flatMap(frame => Object.keys(frame)).filter(key => !['offset', 'easing', 'composite'].includes(key))
+// Every element any mood moves, with the properties it moves: a mood that leaves one alone still eases it back to rest.
+const animated = new Map<string, string[]>()
+for (const pose of Object.values(poses)) for (const track of pose.tracks) {
+  animated.set(track.selector, [...new Set([...animated.get(track.selector) ?? [], ...keysOf(track.frames)])])
+}
+
+export function usePortraitMotion(mood: AvatarMood, mini: boolean, active: boolean, hasExpression: boolean, size: number) {
   const root = useRef<SVGSVGElement>(null)
   const phase = useRef<number | null>(null)
-  const previous = useRef<SVGSVGElement | null>(null)
+  const previous = useRef<{ svg: SVGSVGElement; shape: string } | null>(null)
   const poseAnimations = useRef<Animation[]>([])
 
   useLayoutEffect(() => () => {
@@ -89,8 +128,10 @@ export function usePortraitMotion(mood: AvatarMood, mini: boolean, active: boole
 
   useLayoutEffect(() => {
     const svg = root.current
-    const blend = svg === previous.current
-    previous.current = active && !mini ? svg : null
+    const shape = eyeShape[mood] ?? 'open'
+    const before = previous.current
+    const blend = !!svg && before?.svg === svg
+    previous.current = svg && active && !mini ? { svg, shape } : null
     const oldAnimations = poseAnimations.current
     const animations: Animation[] = []
     poseAnimations.current = animations
@@ -100,67 +141,47 @@ export function usePortraitMotion(mood: AvatarMood, mini: boolean, active: boole
     }
 
     phase.current ??= Math.random()
-    const { duration, turn, gaze, squint, breathe, accent } = poses[mood]
-    const once = mood === 'done' && !loopCelebration
-    const jump = Math.min(3, size * .03) * 100 / size
-    const head = mood === 'done'
-      ? [
-          { transform: 'translateY(0px)', easing: bounce },
-          { transform: `translateY(-${jump}px)`, offset: 220 / duration, easing: bounce },
-          { transform: 'translateY(0px)', offset: 600 / duration },
-          { transform: 'translateY(0px)' },
-        ]
-      : breathe ? [{ transform: 'scaleY(1)' }, { transform: `scaleY(${1 + breathe})` }, { transform: 'scaleY(1)' }] : undefined
-
-    const tracks: Track[] = [
-      { selector: '.portrait-head', frames: head, property: 'transform' },
-      { selector: '.portrait-layer', frames: turn?.map(([offset, angle]) => ({ offset, transform: `rotate(${angle}deg)`, easing: ease })), property: 'transform' },
-      { selector: '.eyes', frames: gaze?.map(([offset, x]) => ({ offset, transform: `translate(${x}px, ${mood === 'thinking' ? -1.6 : 0}px)`, easing: ease })), property: 'transform' },
-      { selector: '.portrait-open-eyes', frames: squint?.map(([offset, scale]) => ({ offset, scale: `1 ${scale}`, easing: ease })), property: 'scale' },
-      { selector: '.portrait-dizzy', frames: mood === 'stuck' ? accent : undefined, property: 'opacity' },
-      { selector: '.portrait-done-sparkles', frames: mood === 'done' ? accent : undefined, property: 'opacity' },
-      { selector: '.portrait-sleep-sparkles', frames: mood === 'offline' ? accent : undefined, property: 'opacity', timing: { duration: 5000, easing: 'linear' } },
-    ]
-    const targets = tracks.flatMap(track => Array.from(svg.querySelectorAll(track.selector), element => {
-      const follow = element.classList.contains('portrait-accessory') ? 160
-        : element.classList.contains('portrait-hair') ? 110 : 0
-      const properties = track.property === 'opacity' ? ['opacity', 'scale'] : [track.property]
-      const read = () => Object.fromEntries(properties.map(property => [property, getComputedStyle(element).getPropertyValue(property)]))
-      return { ...track, element, follow, read, from: blend ? read() : undefined }
-    }))
+    const { duration, tracks } = poses[mood]
+    const targets = [...animated].flatMap(([selector, properties]) => {
+      const track = tracks.find(track => track.selector === selector)
+      return Array.from(svg.querySelectorAll<SVGElement>(selector), (element, index) => {
+        // Hair and accessories trail the face a little, so the head reads as soft rather than one rigid sticker.
+        const follow = element.classList.contains('portrait-accessory') ? 160
+          : element.classList.contains('portrait-hair') ? 110 : 0
+        const read = () => Object.fromEntries(properties.map(property => [property, getComputedStyle(element).getPropertyValue(property)]))
+        return { track, element, follow, index, read, from: blend ? read() : undefined }
+      })
+    })
     oldAnimations.forEach(animation => animation.cancel())
 
-    for (const { element, frames, follow, read, from, timing } of targets) {
-      const loopDuration = timing?.duration ?? duration
-      const motion = frames && element.animate(frames, {
-        duration: loopDuration,
-        easing: timing?.easing ?? (breathe ? ease : 'linear'),
-        iterations: once ? 1 : Infinity,
-        delay: once ? (blend ? transition.duration : 0) + phase.current * 160
-          : -((phase.current * loopDuration - follow + loopDuration) % loopDuration),
-      })
+    for (const { track, element, follow, index, read, from } of targets) {
+      const loop = track?.duration ?? duration
+      const start = phase.current * loop + index * (track?.stagger ?? 0) * loop - follow
+      const motion = track && element.animate(track.frames, { duration: loop, iterations: Infinity, delay: -(((start % loop) + loop) % loop) })
       if (motion) animations.push(motion)
       if (!from) continue
-
-      // Sample the new motion at the end of the transition.
-      if (motion) motion.currentTime = transition.duration
+      // Ease from wherever the previous mood left this element into the new loop (or back to rest).
+      const now = Number(motion?.currentTime ?? 0)
+      if (motion) motion.currentTime = now + transition.duration
       const to = read()
-      if (motion) motion.currentTime = 0
-      if (Object.keys(from).some(property => from[property] !== to[property])) {
-        animations.push(element.animate([from, to], transition))
-      }
+      if (motion) motion.currentTime = now
+      if (Object.keys(from).some(property => from[property] !== to[property])) animations.push(element.animate([from, to], transition))
     }
-  }, [mood, mini, active, hasExpression, size, loopCelebration])
+
+    if (blend && before && before.shape !== shape && hasExpression) {
+      svg.querySelectorAll('.eyes').forEach(eyes => animations.push(eyes.animate(eyeSwapFrames, eyeSwap)))
+    }
+  }, [mood, mini, active, hasExpression, size])
 
   const blinks = ['idle', 'working', 'thinking', 'waiting'].includes(mood)
   useLayoutEffect(() => {
     const svg = root.current
     if (!svg || !active || !hasExpression || !blinks) return
-    const interval = () => 3000 + Math.random() * 2000
+    const interval = () => 3800 + Math.random() * 1800
     let openTimer: number
     const blink = () => {
       svg.setAttribute('data-blinking', '')
-      openTimer = window.setTimeout(() => svg.removeAttribute('data-blinking'), 120)
+      openTimer = window.setTimeout(() => svg.removeAttribute('data-blinking'), 100)
       nextBlink = window.setTimeout(blink, interval())
     }
     let nextBlink = window.setTimeout(blink, interval())
