@@ -1,6 +1,7 @@
 import { Markdown } from './markdown'
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
+import { ChevronRight } from 'lucide-react'
 
 /**
  * Chat cards (ui-spec C-20): one hairline frame (`rounded-2xl` 18px, same as bubbles), a text area with no rounded
@@ -140,5 +141,27 @@ export function TaskRefChip({ dot, className, children }: { dot: string; classNa
       <span className={cn('size-2 shrink-0 rounded-full', dot)} />
       {children}
     </span>
+  )
+}
+
+/** Report cards can link to the source task or to a follow-up with its title. */
+export function ReportTaskRef({ id, title, label, onClick }: {
+  id: string
+  title?: string
+  label?: string
+  onClick: (id: string) => void
+}) {
+  return (
+    <button
+      type="button"
+      data-task-ref
+      title={title}
+      onClick={() => onClick(id)}
+      className="relative inline-flex min-h-6 max-w-full items-center gap-1.5 rounded-full border bg-card px-2 py-0.5 text-start text-xs font-medium text-foreground after:absolute after:inset-x-0 after:top-1/2 after:min-h-11 after:min-w-11 after:-translate-y-1/2 hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+    >
+      <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden />
+      <span className="shrink-0 tabular-nums">{id}</span>
+      {label && <><span className="min-w-0 [overflow-wrap:anywhere]">{label}</span><ChevronRight className="size-3 shrink-0" aria-hidden /></>}
+    </button>
   )
 }

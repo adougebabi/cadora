@@ -24,7 +24,8 @@ import { AcceptanceProgress, StructuredAcceptanceCard } from './acceptance-card'
 import { isMergeConfirmation, MergeConfirmationCard } from './merge-confirmation-card'
 import { readAcceptance } from '@/lib/acceptance'
 import { DispatchAssignee } from './dispatch-assignee'
-import { eventBubble, isUpdate, readableSpace, sameUpdates } from './group-message'
+import { eventBubble, groupStatusUpdate, isUpdate, readableSpace, sameGroupStatusUpdates, sameUpdates } from './group-message'
+import { GroupStatusUpdates } from './status-updates'
 import { formatChatStatusText, replaceUtcWithBeijing } from '@/lib/wait-reason'
 import { InlineMarkdown, Markdown } from './markdown'
 import { MarkdownReferences } from './markdown-references'
@@ -32,6 +33,7 @@ import { StreamCaret, TaskChip, ThinkingLine } from './thinking'
 import { currentThinkingStep, isThinking } from '@/lib/chat-progress'
 import { MentionChip, mentionCapsule, messageReferences, useFreshReferences, type ReferenceContext } from './references'
 import { InvestigationCard } from './investigation'
+import { PlanCard } from './plan-card'
 import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskCardHead, TaskRef, TaskRefChip, cardRowClass } from './card'
 import { AttachNoticeBar, AttachTray, BubbleImages } from './images'
 import { addImageFiles, restoredImageCount, restoreImages } from '@/lib/attach'
@@ -285,8 +287,29 @@ export function MessageList({
         const group = typeof m.conversationId === 'string' && m.conversationId.startsWith('group:')
         const newDay = group && prev && Number.isFinite(m.at) && Number.isFinite(prev.at) &&
           new Date(prev.at).toDateString() !== new Date(m.at).toDateString()
-        if (sameUpdates(prev, m)) return null
-        if (sameUpdates(m, messages[i + 1])) {
+        const previousUpdate = groupStatusUpdate(prev)
+        const update = groupStatusUpdate(m)
+        if (update) {
+          if (sameGroupStatusUpdates(previousUpdate, update)) return null
+          const updates = [update]
+          let j = i + 1
+          let next = groupStatusUpdate(messages[j])
+          while (next && sameGroupStatusUpdates(update, next)) {
+            updates.push(next)
+            next = groupStatusUpdate(messages[++j])
+          }
+          return (
+            <li key={m.id} className="pt-2">
+              {newDay && <DaySeparator at={m.at} />}
+              <MarkdownReferences.Provider value={references.status}>
+                <GroupStatusUpdates updates={updates} lookup={lookup} releaseFollow={releaseFollow}
+                  avatar={(author, bot, size) => <AuthorAvatar author={author} bot={bot} size={size} />} />
+              </MarkdownReferences.Provider>
+            </li>
+          )
+        }
+        if (!group && sameUpdates(prev, m)) return null
+        if (!group && sameUpdates(m, messages[i + 1])) {
           let end = i + 2
           while (sameUpdates(m, messages[end])) end++
           return <li key={m.id} data-message-id={m.id} className="pt-2">
@@ -328,7 +351,7 @@ export function MessageList({
         const isGroupBubble = (msg?: Message) => msg?.kind === 'text' || msg?.kind === 'event'
         const sameBot = group && isGroupBubble(m) && isGroupBubble(prev) && prev.author !== m.author &&
           !!lookup(m.author) && lookup(m.author) === lookup(prev.author)
-        const firstOfRun = !!acceptanceHead || (m.kind === 'decision' && m.conversationId?.startsWith('pm:')) || !prev || sameUpdates(messages[i - 2], prev) || newDay || (prev.author !== m.author && !sameBot) || prev.kind === 'progress' ||
+        const firstOfRun = !!acceptanceHead || (m.kind === 'decision' && m.conversationId?.startsWith('pm:')) || !prev || (group ? !!previousUpdate : sameUpdates(messages[i - 2], prev)) || newDay || (prev.author !== m.author && !sameBot) || prev.kind === 'progress' ||
           (!compact && !group && (m.kind === 'dispatch' || prev.kind === 'event' || m.at - prev.at > 10 * 60_000))
         return (
           <li
@@ -379,7 +402,7 @@ function useMessageReferences({ projectId, ...rest }: Omit<ReferenceContext, 'bo
   const onOpenChange = useFreshReferences(projectId)
   const bots = projectId ? [...all.filter(b => b.projectId === projectId), ...all.filter(b => b.projectId !== projectId)] : all
   const context = { ...rest, projectId, bots, repo, onOpenChange }
-  return { standard: messageReferences(context), bubble: messageReferences(context, true) }
+  return { standard: messageReferences(context), bubble: messageReferences(context, true), status: messageReferences(context, true, true) }
 }
 
 /** Delayed spinner for slow sends so fast (<250ms) sends stay visually quiet (ui-spec C-06). */
@@ -570,6 +593,10 @@ function MessageRow({
   const acceptance = group && m.kind === 'result' && !mergeConfirmation && !m.actions?.length
     ? m.acceptanceResult?.state ?? (m.acceptance && m.outcome === 'pass' ? 'passed' : undefined) : undefined
   const development = group && m.kind === 'result' && (m.development || m.commit)
+  const planVersion = group && m.kind === 'result' && m.phase === 'result' && m.outcome === 'info' && task?.kind === 'plan'
+    ? Number(m.headline.match(/^方案 v(\d+)\b/)?.[1])
+    : undefined
+  const reportRole = group && (m.kind === 'investigation' ? '开发智能体' : planVersion ? '架构设计' : undefined)
   const quota = group && m.kind === 'text' ? m.quota : undefined
   const width = quota || mergeConfirmation ? 'max-w-[52rem]' : development || acceptance ? 'max-w-[68rem]' : framed ? 'max-w-full'
     : compact || (group && m.kind === 'text' && !m.retry) ? 'max-w-[85%]'
@@ -595,7 +622,8 @@ function MessageRow({
             {development ? <Pill tone="neutral" className="h-5">开发智能体</Pill> : groupText ? role && <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{role}</span> : acceptance ? <span className="text-xs text-muted-foreground">验收智能体 ·</span> : mergeConfirmation || pmHead ? <span className="text-xs text-muted-foreground">· 需求统筹{(!compact || framed || mergeConfirmation) && ' ·'}</span> : !compact && (dispatch ? (
               <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Crown className="size-3.5 text-warning" aria-hidden />需求统筹 ·</span>
             ) : !group && bot && <Pill className="h-5" tone={bot.role === 'verify' ? 'success' : bot.role === 'dev' ? 'info' : 'primary'}>{t(`role.${bot.role}`)}</Pill>)}
-            {!quota && (!compact || framed || !!acceptance || !!development || groupText || mergeConfirmation) && <TimeAgo at={m.at} />}
+            {reportRole && <span className="text-xs text-muted-foreground">· {reportRole} ·</span>}
+            {!quota && (!compact || framed || !!acceptance || !!development || groupText || mergeConfirmation || reportRole) && <TimeAgo at={m.at} />}
           </div>
         )}
         {compact && !framed && m.kind === 'decision' && m.resolved && !m.chosen ?
@@ -610,7 +638,9 @@ function MessageRow({
         {(m.kind === 'dispatch_batch' || m.kind === 'dispatch') && (
           <DispatchCard items={m.kind === 'dispatch' ? [m] : m.items} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />
         )}
-        {m.kind === 'result' && (group && m.phase === 'progress' && task?.state === 'designing' && (m.designVersion != null || bot?.role === 'design') ? (
+        {m.kind === 'result' && (planVersion && task ? (
+          <PlanCard m={m} task={task} version={planVersion} onTaskClick={onTaskClick} />
+        ) : group && m.phase === 'progress' && task?.state === 'designing' && (m.designVersion != null || bot?.role === 'design') ? (
           <DesignProgress at={m.at}>
             <TaskRef id={task.id} title={task.title} onClick={onTaskClick} /> {task.title}
             （{m.designRuntime || `${bot?.engine || '未知'} @ ${bot?.spaceId || '未知'}`} · {m.designVersion == null ? '版本未知' : `第 ${m.designVersion} 版`}）{m.headline && ` · ${m.headline}`}
@@ -618,7 +648,7 @@ function MessageRow({
         ) : <ResultCard detailed={group || (compact && direct)} m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />)}
         {m.kind === 'decision' && <DecisionCard m={m} onTaskClick={onTaskClick} highlighted={highlightedDecision === m.decisionId} />}
         {m.kind === 'prototype' && <PrototypeCard recipient={lookup(m.handoffBotId ?? task?.botId ?? '')} m={m} labels={task?.labels} onTaskClick={onTaskClick} supersededBy={newerDesign && newerDesign > m.version ? newerDesign : undefined} />}
-        {m.kind === 'investigation' && <InvestigationCard m={m} onTaskClick={onTaskClick} />}
+        {m.kind === 'investigation' && <InvestigationCard m={m} taskById={taskById} onTaskClick={onTaskClick} />}
         </>}
       </div>
     </div>
@@ -993,10 +1023,10 @@ function ResultCard({ detailed, m, task, lookup, onTaskClick }: { detailed: bool
       }} />
     }
   }
-  return <GeneralResult m={m} onTaskClick={onTaskClick} />
+  return <GeneralResult m={m} planTitle={task?.kind === 'plan' && m.conversationId.startsWith('group:') ? task.title : undefined} onTaskClick={onTaskClick} />
 }
 
-function GeneralResult({ m, onTaskClick }: { m: ResultCardMessage; onTaskClick?: (id: string) => void }) {
+function GeneralResult({ m, planTitle, onTaskClick }: { m: ResultCardMessage; planTitle?: string; onTaskClick?: (id: string) => void }) {
   const { t } = useTranslation()
   const act = useTaskAction()
   const [done, setDone] = useState<string | null>(null)
@@ -1015,11 +1045,12 @@ function GeneralResult({ m, onTaskClick }: { m: ResultCardMessage; onTaskClick?:
   // Heavy last: the primary action sits against the right edge (A-01).
   const actions = [...(m.actions ?? [])].sort((x, y) => Number(!!x.primary) - Number(!!y.primary))
   const evidence = m.evidence ?? []
+  const headline = formatChatStatusText(m.headline)
   return (
     <ChatCard busy={act.isPending}>
       <ChatCardText>
         <ChatCardMeta>
-          <TaskRef id={m.taskId} onClick={onTaskClick} />
+          <TaskRef id={m.taskId} title={planTitle} onClick={onTaskClick} />
           {m.phase !== 'result' && <Pill tone="neutral">{m.phase === 'ack' ? t('chat.phaseAck') : t('chat.phaseProgress')}</Pill>}
           {m.outcome === 'pass' && (m.unverified ?? 0) > 0 && (
             <Pill tone="warning">
@@ -1037,7 +1068,8 @@ function GeneralResult({ m, onTaskClick }: { m: ResultCardMessage; onTaskClick?:
             </Pill>
           )}
         </ChatCardMeta>
-        <ChatCardTitle>{formatChatStatusText(m.headline)}</ChatCardTitle>
+        <ChatCardTitle>{planTitle || headline}</ChatCardTitle>
+        {planTitle && <ChatCardBody>{headline}</ChatCardBody>}
         {m.detail && (m.conversationId?.startsWith('group:') ? <ChatCardBody detail={replaceUtcWithBeijing(m.detail)} /> : <ChatCardBody>{replaceUtcWithBeijing(m.detail)}</ChatCardBody>)}
         {done && (
           <p className="flex items-center gap-1 text-[13px] text-muted-foreground">
