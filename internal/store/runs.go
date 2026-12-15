@@ -1323,6 +1323,16 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 					text = fmt.Sprintf("我开始给 %s 出原型（%s）", sp.TaskID, where)
 				}
 			case "integrate":
+				f := flowTx{tx: tx, t: &model.Task{ID: sp.TaskID, ProjectID: sp.ProjectID}}
+				cardID, _, err := f.unverifiedMergeCard(true)
+				if err != nil {
+					return err
+				}
+				if cardID != "" {
+					// The merge card already shows the confirmation while integration runs.
+					_, err := tx.Exec("DELETE FROM task_waits WHERE task_id=?", sp.TaskID)
+					return err
+				}
 				text = fmt.Sprintf("我开始把 %s 合并到 %s（在 %s 上）", sp.TaskID, c.target, spaceName)
 			case "resolve":
 				text = fmt.Sprintf("我开始解决 %s 的合并冲突（%s）", sp.TaskID, where)
@@ -2181,11 +2191,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			tx.Exec("UPDATE tasks SET state='awaiting_merge', updated=? WHERE id=?", now, taskID)
 			headline := fmt.Sprintf("%s %s 已验收通过，等你合并", taskID, t.Title)
 			if !v.Verified() {
-				// Nothing failed, but not every criterion was proved: say so, never a plain "passed".
-				headline = fmt.Sprintf("%s %s 有 %d 条验收标准没有被验证，请你确认后再合并", taskID, t.Title, len(v.Unverified))
-				if p.Settings.AutoMerge {
-					headline += "（因此没有自动合并）"
-				}
+				headline = t.Title + " 存在未覆盖的验收项，已暂缓自动合并"
 			}
 			mergeBody := map[string]any{"taskId": taskID, "phase": "result", "outcome": "pass",
 				"unverified": len(v.Unverified),
@@ -2195,6 +2201,8 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			mergeConversation := "pm:" + t.ProjectID
 			if !v.Verified() {
 				mergeBody[unverifiedMergeKey] = buildUnverifiedMerge(t, &acc, v.Criteria)
+				mergeBody["taskTitle"] = t.Title
+				mergeBody["acceptanceResult"] = acc
 				mergeConversation = group
 			}
 			_, err = insertMessage(tx, now, mergeConversation, "pm", "result", mergeBody)
