@@ -34,6 +34,7 @@ func insertMessage(tx *sql.Tx, now int64, conv, author, kind string, body map[st
 		body["live"] = true
 		dispatchBatch{body}.estimate(tx, strings.TrimPrefix(conv, "group:"))
 	}
+	addStatusUpdate(conv, author, kind, body)
 	if author == "system" && strings.HasPrefix(conv, "group:") {
 		author = "pm" // nothing speaks in a group without a speaker: the project's PM says it
 	}
@@ -358,6 +359,15 @@ func (s *Store) TaskActionAs(id, action, by string) (*model.Task, error) {
 }
 
 func (s *Store) TaskActionWithReason(id, action, by, reason string) (*model.Task, error) {
+	return s.taskAction(id, action, by, reason, by)
+}
+
+// TaskActionByUser keeps the chat author role while recording the account on the merge card.
+func (s *Store) TaskActionByUser(id, action, reason, user string) (*model.Task, error) {
+	return s.taskAction(id, action, "user", reason, firstNonEmpty(user, "user"))
+}
+
+func (s *Store) taskAction(id, action, by, reason, actor string) (*model.Task, error) {
 	if action == "approve" {
 		// Approving a technical plan creates its dev tasks (in transactions of their own).
 		var kind string
@@ -409,7 +419,7 @@ func (s *Store) TaskActionWithReason(id, action, by, reason string) (*model.Task
 			// A container never develops, verifies or merges; its sub-tasks are left as they are.
 			return f.containerAction(action, by, reason)
 		}
-		cardUpdated, err := f.decideUnverifiedMerge(action, by)
+		cardUpdated, err := f.decideUnverifiedMerge(action, actor)
 		if err != nil {
 			return err
 		}

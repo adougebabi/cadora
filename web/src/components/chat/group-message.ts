@@ -1,4 +1,7 @@
 import type { EventMessage, Message, TextMessage } from '@/lib/types'
+import { isUpdate } from '@/lib/status-update'
+
+export { isUpdate }
 
 export function messageTasks(m: Message) {
   if (m.kind === 'dispatch_batch') return Array.isArray(m.items) ? m.items.map(item => item?.taskId) : []
@@ -43,16 +46,6 @@ export function groupDispatches(messages: Message[]) {
     const start = starts.get(m.id)
     return start ? [m, start] : [m]
   })
-}
-
-export function isUpdate(m?: Message) {
-  if (!m || !/^(group|pm):/.test(m.conversationId) || m.author === 'user') return false
-  if (m.kind === 'event') return !m.handoff && !m.quota
-  if (m.kind !== 'text') return false
-  if (m.author === 'system' || m.system === true) return true
-  // Patrol reports predating the system flag were sent as ordinary bot text.
-  return m.conversationId.startsWith('group:') && m.author.startsWith('bot:') &&
-    /^我清理了 \d+ 个(?:残留进程|工作目录|临时分支|依赖缓存).*，释放(?:了 \d+ 字节空间|的空间大小未知)。$/.test(m.text)
 }
 
 export function sameUpdates(a: Message | undefined, b: Message | undefined) {

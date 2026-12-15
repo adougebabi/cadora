@@ -72,7 +72,7 @@ func TestUnverifiedCriteriaNeverAutoMerge(t *testing.T) {
 	}
 	msgs, _ := s.Messages("group:demo")
 	last := msgs[len(msgs)-1]
-	if h, _ := last.Body["headline"].(string); !strings.Contains(h, "1 条验收标准没有被验证") || !strings.Contains(h, "没有自动合并") {
+	if h, _ := last.Body["headline"].(string); h != task.Title+" 存在未覆盖的验收项，已暂缓自动合并" {
 		t.Fatalf("headline = %q", h)
 	}
 }

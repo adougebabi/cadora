@@ -367,7 +367,11 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 				return nil, err
 			}
 		}
-		t, err := s.Store.TaskActionWithReason(r.PathValue("id"), r.PathValue("action"), "user", input.Reason)
+		user := ""
+		if ses != nil {
+			user = ses.User
+		}
+		t, err := s.Store.TaskActionByUser(r.PathValue("id"), r.PathValue("action"), input.Reason, user)
 		if err == nil {
 			s.wakeSpaces()
 		}

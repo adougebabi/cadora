@@ -1,77 +1,24 @@
-import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ChevronRight } from 'lucide-react'
 import { taskStateMeta, toneDot } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import { BotAvatar } from '@/components/bot/avatar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import type { Bot, ProgressMessage, Task } from '@/lib/types'
+import type { Bot, Task } from '@/lib/types'
 import { displayState } from '@/lib/queue'
 
-type Step = ProgressMessage['steps'][number]
-
-/**
- * A bot's thinking as one line on the chat background (design t-365): 28px avatar + the current step.
- * While running the text shimmers and the avatar uses the thinking expression.
- * Once finished it folds to "已完成 N 步"; tapping toggles the full step list.
- */
-export function ThinkingSteps({ m, bot, name }: { m: ProgressMessage; bot?: Bot; name?: string }) {
+/** The current step on the chat background, shared by PM and project chats (design T-365). */
+export function ThinkingLine({ step, bot, name }: { step?: string; bot?: Bot; name: string }) {
   const { t } = useTranslation()
-  const panelId = useId()
-  const [open, setOpen] = useState(false)
-  const steps: Step[] = Array.isArray(m.steps) ? m.steps.filter(s => s && typeof s.label === 'string') : []
-  const who = bot?.name ?? name ?? 'PM Bot'
-  const running = !m.done && !m.replyNotice
-  const avatar = (
-    <span data-slot="thinking-avatar" aria-hidden className="inline-flex size-7 shrink-0">
-      <BotAvatar bot={bot} role={bot?.role ?? 'pm'} mood={running ? 'thinking' : undefined} size={28} />
-    </span>
-  )
-
-  if (running) {
-    const active = steps.find(s => s.state === 'active') ?? [...steps].reverse().find(s => s.state === 'done')
-    const label = active?.label || t('chat.thinkingNow')
-    return (
-      <div role="status" data-testid="thinking-line" data-state="running" aria-busy className="flex h-11 min-w-0 items-center gap-2 text-base leading-6">
-        <span className="sr-only">{who}：</span>
-        {avatar}
-        <span data-testid="thinking-label" title={label} className="shimmer-text min-w-0 truncate font-medium">
-          {label}
-        </span>
-      </div>
-    )
-  }
-
-  const doneCount = steps.filter(s => s.state === 'done').length
-  const label = m.replyNotice ?? t('chat.stepsDone', { total: doneCount })
+  const label = step ?? t('chat.thinkingNow')
   return (
-    <div data-testid="thinking-line" data-state={m.replyNotice ? 'interrupted' : 'done'} className="min-w-0">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={panelId}
-        disabled={steps.length === 0}
-        onClick={() => setOpen(!open)}
-        data-testid="thinking-toggle"
-        className="group flex h-11 max-w-full items-center gap-2 rounded-full pe-2 text-start text-base leading-6 text-muted-foreground outline-none select-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none"
-      >
-        <span className="sr-only">{who}：</span>
-        {avatar}
-        <span data-testid="thinking-label" title={label} className="min-w-0 truncate">{label}</span>
-        {steps.length > 0 && (
-          <ChevronRight className={cn('size-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none', open && 'rotate-90')} aria-hidden />
-        )}
-      </button>
-      {/* Opens in one step, not animated: a growing list would outrun the chat's keep-at-bottom check. */}
-      <ol id={panelId} hidden={!open} aria-label={t('chat.steps')} data-testid="thinking-steps" className="flex flex-col gap-0.5 ps-9 pb-1">
-        {steps.map((s, i) => (
-          <li key={`${i}:${s.label}`} data-state={s.state} className="flex min-h-7 items-center gap-2 text-sm text-muted-foreground">
-            <span aria-hidden className={cn('size-1.5 shrink-0 rounded-full', s.state === 'done' ? 'bg-success' : s.state === 'interrupted' ? 'bg-warning' : 'border border-muted-foreground/50')} />
-            <span className={cn('min-w-0 flex-1 leading-snug [overflow-wrap:anywhere]', s.state === 'done' && 'text-foreground/80')}>{s.label}</span>
-            <span className="sr-only">{s.state === 'interrupted' ? m.replyNotice : t(s.state === 'done' ? 'chat.stepDone' : s.state === 'active' ? 'chat.stepActive' : 'chat.stepTodo')}</span>
-          </li>
-        ))}
-      </ol>
+    <div role="status" data-testid="thinking-line" data-state="running" className="flex h-11 min-w-0 items-center gap-2 text-base leading-6">
+      <span className="sr-only">{name}：</span>
+      <span data-slot="thinking-avatar" aria-hidden className="inline-flex size-7 shrink-0">
+        <BotAvatar bot={bot} role={bot?.role ?? 'pm'} mood="thinking" size={28} />
+      </span>
+      <span data-testid="thinking-label" title={label} className="shimmer-text min-w-0 truncate font-medium">
+        {label}
+      </span>
     </div>
   )
 }

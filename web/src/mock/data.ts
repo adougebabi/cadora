@@ -1,6 +1,6 @@
 import { projectKnowledge } from './knowledge.ts'
 // Demo scenario: companion-chat is busy, ael is quiet. Every state the UI must show appears at least once.
-import type { Bot, InboxItem, Message, Project, Run, Space, Task, KnowledgeView } from '../lib/types.ts'
+import type { AcceptanceResult, Bot, InboxItem, Message, Project, Run, Space, Task, KnowledgeView } from '../lib/types.ts'
 
 const now = Date.now()
 const min = (n: number) => now - n * 60_000
@@ -106,7 +106,34 @@ const knowledgeTask: Task & { areas: string[]; brief: string } = {
   deps: ['T-183'], reworkCount: 0, updatedAt: min(8), flags: [],
 }
 
+const modelPickerTask = {
+  id: 'T-417', projectId: 'cadora', kind: 'dev', state: 'awaiting_merge',
+  title: 'Bot 分档模型改用下拉选择', botId: 'cad-dev',
+  branch: 'cadora/T-417', targetBranch: 'dev', pushed: true, commitSha: 'bd068115faab46bb9d6e0e872fb3f640d9911cf7',
+  criteria: [
+    { id: 'C1', status: 'pass', text: '设置页展示低、中、高三档模型下拉菜单。' },
+    { id: 'C2', status: 'pass', text: '切换引擎后，每档选项只显示当前引擎可用的模型。' },
+    { id: 'C3', status: 'pass', text: '保存后重新打开设置页，三档模型选择均保留。' },
+    { id: 'C4', status: 'pass', text: '使用键盘可打开菜单、移动选项并确认选择。' },
+    { id: 'C5', status: 'unverified', text: '切换分档模型后，历史任务保存的自定义参数仍能正确回填，缺失的参数使用该模型的默认值。' },
+    { id: 'C6', status: 'unverified', text: '移动端窄屏下，下拉菜单及较长的模型名称不越过视口右侧边界。' },
+    { id: 'C7', status: 'unverified', text: '接口返回未知分档值时，设置页显示降级提示，并保留已经保存的模型。' },
+  ],
+  deps: [], reworkCount: 0, updatedAt: now, flags: [],
+} satisfies Task
+
+const modelPickerReport = {
+  state: 'passed', runId: 'R-417-verify', endedAt: now, targetBranch: modelPickerTask.targetBranch,
+  total: modelPickerTask.criteria.length,
+  unverified: modelPickerTask.criteria.filter(c => c.status === 'unverified').length,
+  items: modelPickerTask.criteria.map((c, i) => ({
+    no: i + 1, id: c.id, description: c.text, status: c.status,
+    criteria: [c.id], passed: c.status === 'pass', reason: c.status === 'unverified' ? '本次验收没有覆盖该项' : '',
+  })),
+} satisfies AcceptanceResult
+
 export const tasks: Task[] = [
+  modelPickerTask,
   knowledgeTask,
   ...['收藏夹批量导出', '收藏消息自动同步到相册', '收藏夹封面自定义'].map((title, index): Task => ({
     id: 'T-' + (291 + index), projectId: 'cc', kind: 'dev', title, state: 'canceled',
@@ -594,6 +621,24 @@ export const messages: Message[] = [
       { label: '验证 390px 手机端单行截断', state: 'todo' },
       { label: '标注流光周期与头像动效幅度', state: 'todo' },
     ],
+  },
+  {
+    id: 'cad-merge-confirmation', conversationId: 'group:cadora', author: 'pm', at: now,
+    kind: 'result', taskId: modelPickerTask.id, phase: 'result', outcome: 'pass',
+    unverified: modelPickerReport.unverified, acceptanceResult: modelPickerReport,
+    taskTitle: modelPickerTask.title,
+    unverifiedMerge: {
+      runId: modelPickerReport.runId,
+      totalChecks: modelPickerReport.total,
+      passedChecks: modelPickerReport.items.filter(item => item.status === 'pass').length,
+      unverifiedCriteria: modelPickerTask.criteria.filter(c => c.status === 'unverified').map(c => ({ id: c.id, description: c.text })),
+      branch: modelPickerTask.branch,
+      state: 'pending',
+    },
+    headline: `${modelPickerTask.title} 存在未覆盖的验收项，已暂缓自动合并`,
+    detail: '检查通过，部分验收标准未验证',
+    evidence: [{ kind: 'checks', label: '检查结果' }],
+    actions: [{ id: 'back', label: '打回' }, { id: 'merge', label: '合并', primary: true }],
   },
   { id: 'cad-p2', conversationId: 'pm:cadora', author: 'pm', at: min(6), kind: 'text', text: '我查了另外两项任务。\n\n1. T-49 已跑满 11 次，队列测试仍未通过。我会等你调整运行上限。\n2. T-48 正在验收，QA Bot 在检查切换项目后能否清空筛选条件。' },
   { id: 'cad-p3', conversationId: 'pm:cadora', author: 'user', at: min(2), kind: 'text', text: '先验收标签筛选，其他任务按顺序来。' },
