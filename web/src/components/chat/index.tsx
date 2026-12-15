@@ -21,6 +21,7 @@ import { skipError, useAllBots, useDecide, useProjects, useRetrySend, useSend, u
 import { api } from '@/lib/backend'
 import { CommitCard, DevelopmentCard } from './replies'
 import { AcceptanceProgress, StructuredAcceptanceCard } from './acceptance-card'
+import { isMergeConfirmation, MergeConfirmationCard } from './merge-confirmation-card'
 import { readAcceptance } from '@/lib/acceptance'
 import { DispatchAssignee } from './dispatch-assignee'
 import { eventBubble, isUpdate, readableSpace, sameUpdates } from './group-message'
@@ -558,8 +559,9 @@ function MessageRow({
   const acceptance = group && m.kind === 'result' && !m.actions?.length
     ? m.acceptanceResult?.state ?? (m.acceptance && m.outcome === 'pass' ? 'passed' : undefined) : undefined
   const development = group && m.kind === 'result' && (m.development || m.commit)
+  const mergeConfirmation = m.kind === 'result' && isMergeConfirmation(m)
   const quota = group && m.kind === 'text' ? m.quota : undefined
-  const width = quota ? 'max-w-[52rem]' : development || acceptance ? 'max-w-[68rem]' : framed ? 'max-w-full'
+  const width = quota || mergeConfirmation ? 'max-w-[52rem]' : development || acceptance ? 'max-w-[68rem]' : framed ? 'max-w-full'
     : compact || (group && m.kind === 'text' && !m.retry) ? 'max-w-[85%]'
     : group ? 'max-w-[52rem]' : 'max-w-[88%] lg:max-w-xl'
   const dispatch = group && (m.kind === 'dispatch' || m.kind === 'dispatch_batch') && m.author === 'pm'
@@ -580,10 +582,10 @@ function MessageRow({
         {showHead && (
           <div className={cn("mb-1 flex flex-wrap items-center gap-x-2 gap-y-1", framed && "mb-1.5 gap-x-1.5")}>
             <span className="text-sm font-semibold [overflow-wrap:anywhere]">{headerBot?.name ?? name}</span>
-            {development ? <Pill tone="neutral" className="h-5">开发智能体</Pill> : groupText ? role && <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{role}</span> : acceptance ? <span className="text-xs text-muted-foreground">验收智能体 ·</span> : pmHead ? <span className="text-xs text-muted-foreground">· 需求统筹{(!compact || framed) && ' ·'}</span> : !compact && (dispatch ? (
+            {development ? <Pill tone="neutral" className="h-5">开发智能体</Pill> : groupText ? role && <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{role}</span> : acceptance ? <span className="text-xs text-muted-foreground">验收智能体 ·</span> : mergeConfirmation || pmHead ? <span className="text-xs text-muted-foreground">· 需求统筹{(!compact || framed || mergeConfirmation) && ' ·'}</span> : !compact && (dispatch ? (
               <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Crown className="size-3.5 text-warning" aria-hidden />需求统筹 ·</span>
             ) : !group && bot && <Pill className="h-5" tone={bot.role === 'verify' ? 'success' : bot.role === 'dev' ? 'info' : 'primary'}>{t(`role.${bot.role}`)}</Pill>)}
-            {!quota && (!compact || framed || !!acceptance || !!development || groupText) && <TimeAgo at={m.at} />}
+            {!quota && (!compact || framed || !!acceptance || !!development || groupText || mergeConfirmation) && <TimeAgo at={m.at} />}
           </div>
         )}
         {compact && !framed && m.kind === 'decision' && m.resolved && !m.chosen ?
@@ -956,6 +958,7 @@ function DispatchCard({ items, taskById, lookup, onTaskClick }: MessageLinks & {
 
 function ResultCard({ detailed, m, task, lookup, onTaskClick }: { detailed: boolean; m: ResultCardMessage; task?: Task; lookup?: (id: string) => Bot | undefined; onTaskClick?: (id: string) => void }) {
   if (m.development) return <DevelopmentCard m={m} data={m.development} onTaskClick={onTaskClick} />
+  if (isMergeConfirmation(m)) return <MergeConfirmationCard m={m} task={task} onTaskClick={onTaskClick} />
   // T-328: a verification card with a structured result lists its checks; anything missing or malformed
   // falls through to the cards below (the one-line headline), as before.
   const structured = !m.actions?.length ? readAcceptance(m.acceptanceResult) : undefined
