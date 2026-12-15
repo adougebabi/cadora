@@ -676,3 +676,67 @@ main:has(> .settings-page) { overscroll-behavior-y: contain; }
 
 /* Own message bubble: Indigo #4F46E5 in both themes, never the light dark-mode primary (ui-design-language 一.2, 补充 8). */
 .chat-own { --primary: #4f46e5; --primary-foreground: #fff; }
+
+.portrait-head,
+.portrait-layer {
+  transform-origin: 50% 56%;
+}
+.portrait-dizzy {
+  transform-origin: 50% 50%;
+}
+.portrait-sparkles {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.portrait-blink {
+  transform-origin: 50% 60%;
+}
+.portrait[data-mini] .portrait-blink {
+  transform-origin: 50% 65.625%;
+}
+.portrait-open-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.portrait[data-mood="waiting"] .portrait-right-eye {
+  scale: 1.05;
+}
+
+.portrait [data-eye],
+.portrait [data-mouth] {
+  opacity: 0;
+}
+.portrait[data-eye-shape="open"] [data-eye="open"],
+.portrait[data-eye-shape="cross"] [data-eye="cross"],
+.portrait[data-eye-shape="smile"] [data-eye="smile"],
+.portrait[data-eye-shape="tired"] [data-eye="tired"],
+.portrait[data-eye-shape="closed"] [data-eye="closed"],
+.portrait:is([data-mood="working"], [data-mood="thinking"], [data-mood="waiting"]) [data-mouth="focus"],
+.portrait:is([data-mood="idle"], [data-mood="offline"]) [data-mouth="rest"],
+.portrait[data-mood="quota"] [data-mouth="tired"],
+.portrait[data-mood="stuck"] [data-mouth="cross"],
+.portrait[data-mood="done"] [data-mouth="smile"] {
+  opacity: 1;
+}
+
+.portrait-tone {
+  filter: saturate(1) brightness(1);
+}
+.portrait[data-mood="quota"] .portrait-tone {
+  filter: saturate(1) brightness(.94);
+}
+.portrait-motion [data-eye],
+.portrait-motion [data-mouth] {
+  transition: opacity 280ms ease-in-out;
+}
+.portrait-motion .portrait-open-eyes {
+  transition: scale 280ms ease-in-out;
+}
+.portrait-motion .portrait-tone {
+  transition: filter 280ms ease-in-out;
+}
+
+.portrait:not(.portrait-motion) :is([data-eye], [data-mouth], .portrait-open-eyes, .portrait-tone) {
+  transition: none;
+}

@@ -1,44 +1,57 @@
-import { useSyncExternalStore } from 'react'
+import { useUi } from '@/store/ui'
+import { usePortraitMotion, useSystemReducedMotion } from './use-portrait-motion'
 import { cn } from '@/lib/utils'
 import type { Bot, Role } from '@/lib/types'
 import { skins, palette, presets, roleIndex, roleMap, useBotLook, type Look, type AvatarMood } from './avatar-presets'
 
-const reducedMotionQuery = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-  ? window.matchMedia('(prefers-reduced-motion: reduce)')
-  : null
-function subscribeReducedMotion(onChange: () => void) {
-  if (!reducedMotionQuery) return () => {}
-  reducedMotionQuery.addEventListener('change', onChange)
-  return () => reducedMotionQuery.removeEventListener('change', onChange)
-}
-function useReducedMotion() {
-  return useSyncExternalStore(subscribeReducedMotion, () => reducedMotionQuery?.matches ?? false, () => false)
+const eyeShape: Partial<Record<AvatarMood, string>> = {
+  stuck: 'cross',
+  quota: 'tired',
+  done: 'smile',
+  offline: 'closed',
 }
 
-// State motion values adapted from T-348 (portrait-art.tsx animateTransform) for 100x100 and 16x16 canvases.
-const motion: Partial<Record<AvatarMood, [values: string, dur: string]>> = {
-  idle: ['0 0;0 -1.5;0 0', '4s'],
-  working: ['0 0;0 3.1;0 0', '0.7s'],
-  thinking: ['0 0;-2.5 -1.5;2.5 -1.5;0 0', '2.2s'],
-  waiting: ['0 0;2.5 -1.9;0 0', '1.7s'],
-  stuck: ['0 0;-2.5 0;2.5 0;0 0;0 0', '1s'],
-  done: ['0 0;0 -5;0 0;0 -1.9;0 0', '1.4s'],
-}
-const miniMotion: Partial<Record<AvatarMood, [values: string, dur: string]>> = {
-  idle: ['0 0;0 -0.2;0 0', '4s'],
-  working: ['0 0;0 0.4;0 0', '0.7s'],
-  thinking: ['0 0;-0.3 -0.15;0.3 -0.15;0 0', '2.2s'],
-  waiting: ['0 0;0.3 -0.2;0 0', '1.7s'],
-  stuck: ['0 0;-0.35 0;0.35 0;0 0;0 0', '1s'],
-  done: ['0 0;0 -0.45;0 0;0 -0.2;0 0', '1.4s'],
-}
-const subtleMotion: Partial<Record<AvatarMood, [values: string, dur: string]>> = {
-  idle: ['0 0;0 -1;0 0', '4s'],
-  working: ['0 0;0 2;0 0', '0.7s'],
-  thinking: ['0 0;-1.6 -0.9;1.6 -0.9;0 0', '2.2s'],
-  waiting: ['0 0;1.6 -1.1;0 0', '1.7s'],
-  stuck: ['0 0;-1.8 0;1.8 0;0 0;0 0', '1s'],
-  done: ['0 0;0 -2.5;0 0;0 -1;0 0', '1.4s'],
+function Expression({ mini, eye, ink }: { mini: boolean; eye: number; ink: string }) {
+  const color = mini ? '#14101b' : ink
+  const width = [6, 8, 7][eye]
+  const height = [12, 12, 10][eye]
+  return (
+    <g className="portrait-expression" stroke={color} fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <g className="eyes">
+        <g className="portrait-blink">
+          {(mini ? [5.5, 10.5] : [35, 65]).map((x, i) => (
+            <g key={x} transform={mini ? `translate(${x} 10.5) scale(.24)` : `translate(${x} 60)`}
+              strokeWidth={mini ? 4 : 2.8}>
+              <g data-eye="open">
+                <rect className={i ? 'portrait-open-eyes portrait-right-eye' : 'portrait-open-eyes'}
+                  x={-width / 2} y={-height / 2} width={width} height={height}
+                  rx={width / 2} fill={color} stroke="none"/>
+              </g>
+              <g data-eye="cross">
+                <path stroke={color} strokeOpacity={mini ? .75 : .65} strokeWidth={mini ? 5.4 : 5.2} d="M-5 -5L5 5M5 -5L-5 5"/>
+                <path stroke="#f8f5ff" strokeWidth={mini ? 3 : 3.4} d="M-5 -5L5 5M5 -5L-5 5"/>
+              </g>
+              <path data-eye="smile" fill={color} stroke="none" d="M-7 3Q0 -13 7 3Q0 -5 -7 3Z"/>
+              <g data-eye="tired">
+                {!mini && <path strokeWidth="1.6" d={i ? 'M-5 -6Q0 -6 4 -8' : 'M-4 -8Q0 -6 5 -6'}/>}
+                <path d="M-5 -1Q0 0 5 -1Q4 5 0 5Q-4 5 -5 -1Z" fill="#fff7f4" strokeWidth="1.1"/>
+                <path d="M-3 -.5H3V1Q3 4 0 4Q-3 4 -3 1Z" fill={color} stroke="none"/>
+                <path d="M-5 -1Q0 0 5 -1" strokeWidth={mini ? 3 : 2}/>
+              </g>
+              <path data-eye="closed" d="M-6 -1Q0 5 6 -1"/>
+            </g>
+          ))}
+        </g>
+      </g>
+      <g transform={mini ? 'translate(8 13) scale(.19)' : 'translate(50 73)'} strokeWidth={mini ? 2.8 : 1.8}>
+        <path data-mouth="focus" d="M-3 0H3"/>
+        <path data-mouth="rest" d="M-4 0Q0 3.5 4 0"/>
+        <path data-mouth="tired" d="M-4 2Q0 -3 4 2"/>
+        <ellipse data-mouth="cross" rx="3" ry="3.6" fill={mini ? ink : '#f39998'}/>
+        <path data-mouth="smile" fill={mini ? ink : '#f39998'} d="M-5 -3Q0 -2 5 -3C5 7 -5 7 -5 -3Z"/>
+      </g>
+    </g>
+  )
 }
 
 const back = [
@@ -107,65 +120,70 @@ function MiniAccessory({item}:{item:number}){
 export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,only}:{
   look:Look;base:number;mood?:AvatarMood;size:number;hidden?:number[];small?:boolean;only?:number
 }){
-  const reducedMotion=useReducedMotion()
+  const systemReduced = useSystemReducedMotion()
+  const reducedMotion = useUi(s => s.reduceAvatarMotion) || systemReduced
   const {hair,color,item,face,skin,eye}=look
   const [,,fill,ink,shine]=palette[color]
   const show=(n:number)=>only===undefined?!hidden.includes(n):only===n
-  const focus=mood==='working'||mood==='thinking'
-  const mark=mood==='stuck'?'M-5 -5L5 5M5 -5L-5 5':mood==='offline'?'M-6 -2Q0 7 6 -2':mood==='done'?'M-6 3Q0 -8 6 3':''
-  const active=!reducedMotion&&only===undefined
-  const smallAnim=active?miniMotion[mood]:undefined
-  const anim=active?(size<=20?subtleMotion[mood]:motion[mood]):undefined
-  if(small&&size<=20) return <svg aria-hidden width={size} height={size} viewBox="0 0 16 16" className="block shrink-0">
+  const active = !reducedMotion && only === undefined
+  const mini = size <= 20
+  const ref = usePortraitMotion(mood, mini, active, show(4), size)
+  const className = cn('portrait block shrink-0 overflow-hidden', active && 'portrait-motion')
+  const expression = show(4) && <Expression {...{ mini, eye, ink }}/>
+  if(mini) return <svg aria-hidden width={size} height={size} viewBox="0 0 16 16" ref={ref} className={className} data-mood={mood} data-eye-shape={eyeShape[mood] ?? 'open'} data-mini="true">
     {show(1)&&<circle cx="8" cy="8" r="8" fill={palette[base][1]}/>}
     <g>
-      {smallAnim&&<animateTransform key={mood} attributeName="transform" type="translate" additive="sum" values={smallAnim[0]} dur={smallAnim[1]} repeatCount="indefinite"/>}
       {show(2)&&<g fill={fill}>
         <path d={miniBack[hair]}/>
         {hair===2&&<><circle cx="3" cy="4" r="2.5"/><circle cx="13" cy="4" r="2.5"/></>}
       </g>}
       {show(3)&&<path d={miniFace[face]} fill={skins[skin][1]}/>}
-      {show(4)&&[5.5,10.5].map(x=><g key={x} transform={`translate(${x} 10.5)`} strokeLinecap="round">
-        {mark?<path d={mark} transform="scale(.24)" stroke="#14101b" fill="none" strokeWidth="5"/>:
-          <ellipse fill="#100d14" rx={eye===0?1.08:1.28} ry={focus?.85:mood==='waiting'&&x>8?.62:[1.6,1.3,1.05][eye]} transform={eye===2?`rotate(${x<8?18:-18})`:undefined}/>}
-      </g>)}
+      {expression}
       {show(5)&&<path d={miniFringe[hair]} fill={fill}/>}
       {show(6)&&<MiniAccessory item={item}/>}
     </g>
   </svg>
-  return <svg aria-hidden width={size} height={size} viewBox="0 0 100 100" className="block shrink-0" strokeLinecap="round" strokeLinejoin="round">
-    {show(1)&&<circle r="50" cx="50" cy="50" fill={palette[base][1]}/>}
-    <g transform={only===4?'translate(0 -10)':face===2?undefined:'rotate(13 50 51)'} fill={fill} stroke={ink} strokeWidth="1">
-      {anim&&<animateTransform key={mood} attributeName="transform" type="translate" additive="sum" values={anim[0]} dur={anim[1]} repeatCount="indefinite"/>}
-      {show(2)&&<g>
-        {hair===2&&[18,82].map(x=><g key={x} transform={`translate(${x} 74)`}><circle r="12"/><path d="M-12 2Q-7 -10 7 -8M-8 9Q-8 -2 11 -4M0 12Q2 2 11 1" fill="none"/></g>)}
-        <path d={back[hair]}/><path fill={ink} opacity=".42" d="M18 56Q48 23 82 53L74 76L25 77Z"/>
-      </g>}
-      {show(3)&&<g fill={skins[skin][1]} stroke={ink}>
-        <path d="M23 56C9 53 15 72 25 69M77 56C91 53 85 72 75 69"/>
-        <path d={facePaths[face]}/>
-        {look.blush!==2&&[28,72].map(x=><ellipse key={x} cx={x} cy="69" rx="4.8" ry="2.6" fill={look.blush===1?"#f39998":"#ffc7bb"} stroke="none"/>)}
-      </g>}
-      {show(4)&&[35,65].map((x,i)=>
-        <g key={x} transform={`translate(${x} 60) scale(${i?-1:1} 1) scale(${[1,1.2,1.25][eye]} ${[1,.92,.82][eye]})`}
-          stroke={mood==='stuck'?'#c43837':ink} strokeWidth={small?3.5:2.5} fill="none">
-          {mark?<path d={mark}/>:<>
-            <g transform={`scale(1 ${focus?.72:mood==='waiting'?.56:1})`} fill={ink} stroke="none">
-              {eye===0?<rect x="-3" y="-6" width="6" height="12" rx="3"/>:
-                eye===1?<ellipse rx="4.4" ry="5.6"/>:
-                <path d="M-6 -6Q-2 -3 4 -3C6 8 -4 8 -4 -2Z"/>}
-            </g>
-            {focus&&<path d="M-5 -8L5 -5"/>}
-            {mood==='waiting'&&<path d={i?'M-5 -6L5 -9':'M-5 -6H5'}/>}
-          </>}
-        </g>)}
-      {show(5)&&<g>
-        <path d={fringe[hair]}/>
-        <path fill={shine} stroke="none" opacity=".8" d="M20 36Q22 28 30 25L28 30L33 27L28 34L25 33ZM56 28L60 23L60 28L63 26L62 33ZM69 30L70 26L75 32L74 35Z"/>
-        <path fill="none" opacity=".55" strokeWidth=".7" d="M31 39Q34 26 43 21M52 22Q57 24 58 33M76 36Q79 41 78 47"/>
-      </g>}
-      {!small&&show(6)&&<Accessory item={item}/>}
+  return <svg aria-hidden width={size} height={size} viewBox="0 0 100 100" ref={ref} className={className} data-mood={mood} data-eye-shape={eyeShape[mood] ?? 'open'} strokeLinecap="round" strokeLinejoin="round">
+    <g className="portrait-tone">
+      {show(1)&&<circle r="50" cx="50" cy="50" fill={palette[base][1]}/>}
+      <g className="portrait-head">
+        <g transform={only === 4 ? 'translate(0 -10)' : 'translate(4 5) scale(.92)'} fill={fill} stroke={ink} strokeWidth="1">
+          {show(2)&&<g className="portrait-layer portrait-hair">
+            {hair===2&&[18,82].map(x=><g key={x} transform={`translate(${x} 74)`}><circle r="12"/><path d="M-12 2Q-7 -10 7 -8M-8 9Q-8 -2 11 -4M0 12Q2 2 11 1" fill="none"/></g>)}
+            <path d={back[hair]}/><path fill={ink} opacity=".42" d="M18 56Q48 23 82 53L74 76L25 77Z"/>
+          </g>}
+          <g className="portrait-layer">
+            {show(3)&&<g fill={skins[skin][1]} stroke={ink}>
+              <path d="M23 56C9 53 15 72 25 69M77 56C91 53 85 72 75 69"/>
+              <path d={facePaths[face]}/>
+              {look.blush!==2&&[28,72].map(x=><ellipse key={x} cx={x} cy="69" rx="4.8" ry="2.6" fill={look.blush===1?"#f39998":"#ffc7bb"} stroke="none"/>)}
+            </g>}
+            {expression}
+          </g>
+          {show(5)&&<g className="portrait-layer portrait-hair">
+            <path d={fringe[hair]}/>
+            <path fill={shine} stroke="none" opacity=".8" d="M20 36Q22 28 30 25L28 30L33 27L28 34L25 33ZM56 28L60 23L60 28L63 26L62 33ZM69 30L70 26L75 32L74 35Z"/>
+            <path fill="none" opacity=".55" strokeWidth=".7" d="M31 39Q34 26 43 21M52 22Q57 24 58 33M76 36Q79 41 78 47"/>
+          </g>}
+          {!small&&show(6)&&<g className="portrait-layer portrait-accessory"><Accessory item={item}/></g>}
+        </g>
+      </g>
     </g>
+    {active && show(1) && <>
+      <g className="portrait-sparkles portrait-done-sparkles" fill="#ffe18c" stroke="#b97934" strokeWidth="1.25" opacity="0">
+        <path d="M84 6Q85.5 13.5 93 15Q85.5 16.5 84 24Q82.5 16.5 75 15Q82.5 13.5 84 6Z"/>
+        <path d="M15 12Q16.4 18.6 23 20Q16.4 21.4 15 28Q13.6 21.4 7 20Q13.6 18.6 15 12Z"/>
+        <path d="M93 26Q94 30 98 31Q94 32 93 36Q92 32 88 31Q92 30 93 26Z"/>
+      </g>
+      <g className="portrait-sparkles portrait-sleep-sparkles" fill="#fff" stroke="#9985bb" strokeWidth="1.25" opacity="0">
+        <path d="M85 8Q86.2 13.8 92 15Q86.2 16.2 85 22Q83.8 16.2 78 15Q83.8 13.8 85 8Z"/>
+        <path d="M93 21Q93.8 24.2 97 25Q93.8 25.8 93 29Q92.2 25.8 89 25Q92.2 24.2 93 21Z"/>
+      </g>
+      <g className="portrait-dizzy" fill="none" stroke={ink} strokeWidth="1.5" opacity="0">
+        <path d="M47 10C49 5 56 5 54 10C53 12 49 11 49 9 M60 9C64 5 70 8 66 12"/>
+        <path d="M75 12Q79 12 82 16 M15 30Q12 27 14 23"/>
+      </g>
+    </>}
   </svg>
 }
 
@@ -185,18 +203,21 @@ export function PmUnreadDot() {
   )
 }
 
-export function MemberAvatar({ bot, size, label, completed }: {
+export function MemberAvatar({ bot, size, label, completed, quotaLimited }: {
   bot: Bot
   size: number
   label?: string
   completed?: boolean
+  quotaLimited?: boolean
 }) {
   // A finished assignment must never mask a new run, a restriction or offline status.
   const mood = completed && bot.status === 'idle' && !bot.currentTaskId
     ? 'done'
     : bot.role === 'pm' && bot.status === 'working'
       ? 'thinking'
-      : bot.status
+      : bot.status === 'stuck' && quotaLimited
+        ? 'quota'
+        : bot.status
   return <BotAvatar bot={bot} role={bot.role} mood={mood} size={size} label={label}/>
 }
 
