@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useRouter } from '@tanstack/react-router'
 import { AlertTriangle, Check, ChevronLeft, Copy, Inbox, RotateCw, type LucideIcon } from 'lucide-react'
+import { MobileBackButton } from '@/components/layout/mobile-chat-bar'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -86,7 +87,7 @@ export function RoleAvatar({ role, label, size = 'md', className }: { role: Role
 
 // ---------- page chrome ----------
 
-export function PageHeader({ title, subtitle, back, actions }: { title: ReactNode; subtitle?: ReactNode; back?: boolean | "home" | "previous"; actions?: ReactNode }) {
+export function PageHeader({ title, subtitle, back, actions, sharedBack = false }: { title: ReactNode; subtitle?: ReactNode; back?: boolean | "home" | "previous"; actions?: ReactNode; sharedBack?: boolean }) {
   const { t } = useTranslation()
   const router = useRouter()
   const previous = back === 'previous'
@@ -100,11 +101,9 @@ export function PageHeader({ title, subtitle, back, actions }: { title: ReactNod
     <header className={cn('pt-safe sticky top-0 z-20 backdrop-blur', previous ? 'bg-inherit' : 'border-b bg-background/90 supports-[backdrop-filter]:bg-background/75')}>
       <div className={cn('flex items-center gap-2 px-2', previous ? 'h-12' : 'min-h-14 max-lg:py-2 lg:h-14 lg:gap-1 lg:px-4')}>
         {back !== "home" && !previous && <NavigationMenu />}
-        {back && (
-          <Button variant="ghost" size="icon-touch" aria-label={t('nav.back')} className="lg:hidden" onClick={goBack}>
+        {back && (sharedBack ? <MobileBackButton label={t('nav.back')} onClick={goBack} className="lg:hidden" /> : <Button variant="ghost" size="icon-touch" aria-label={t('nav.back')} className="lg:hidden" onClick={goBack}>
             <ChevronLeft />
-          </Button>
-        )}
+          </Button>)}
         <div className={cn('min-w-0 flex-1', !back && 'pl-2 lg:pl-0')}>
           <h1 className="truncate text-[17px] leading-tight font-semibold">{title}</h1>
           {subtitle && <div className="truncate text-xs text-muted-foreground">{subtitle}</div>}

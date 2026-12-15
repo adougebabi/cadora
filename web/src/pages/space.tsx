@@ -51,7 +51,7 @@ export default function SpacesPage() {
             </Button>
           }
         />
-      ) : <PageHeader title={t('spaces.title')} back="previous" />}
+      ) : <PageHeader title={t('spaces.title')} back="previous" sharedBack />}
       <div className="mx-auto max-w-3xl space-y-6 px-3 py-4 sm:px-6 min-[769px]:py-8">
         <div className="space-y-2">
           {visible?.map(project => desktop ? (

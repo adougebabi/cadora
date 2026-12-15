@@ -13,6 +13,14 @@ import { cn } from '@/lib/utils'
  */
 const BACK = 'grid size-11 shrink-0 grow-0 place-items-center self-center rounded-full border bg-card/60 text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring'
 
+/** The shared round back control used by PM, group chat, and mobile page headers. */
+export function MobileBackButton({ label, onClick, to, className }: { label: string; className?: string } & ({ to: '/'; onClick?: never } | { onClick: () => void; to?: never })) {
+  const icon = <ChevronLeft className="size-5" />
+  return to
+    ? <Link to={to} aria-label={label} className={cn(BACK, className)}>{icon}</Link>
+    : <button type="button" aria-label={label} onClick={onClick} className={cn(BACK, className)}>{icon}</button>
+}
+
 export function MobileChatBar({ testId, back, leading, title, actions, className }: {
   testId: string
   /** `to` renders a link, `onClick` a button; both share one look. */
@@ -24,13 +32,10 @@ export function MobileChatBar({ testId, back, leading, title, actions, className
   actions?: ReactNode
   className?: string
 }) {
-  const icon = <ChevronLeft className="size-5" />
   return (
     <header data-testid={testId} className={cn('shrink-0 bg-background', className)}>
       <div className="flex min-h-16 items-center gap-1 border-b px-2 py-1">
-        {back.to
-          ? <Link to={back.to} aria-label={back.label} className={BACK}>{icon}</Link>
-          : <button type="button" aria-label={back.label} onClick={back.onClick} className={BACK}>{icon}</button>}
+        <MobileBackButton label={back.label} {...(back.to ? { to: back.to } : { onClick: back.onClick })} />
         {leading && <span className="ms-1 grid size-9 shrink-0 grow-0 place-items-center self-center">{leading}</span>}
         <div className="flex min-w-0 flex-1 items-center self-center ps-1">{title}</div>
         {/* Own wrapper: a global rule widens the gap of rows holding two sibling links/buttons, which would shift the title. */}
