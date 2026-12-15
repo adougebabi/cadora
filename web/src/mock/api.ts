@@ -1,6 +1,5 @@
 import { blockedTasks } from '@/lib/engine-impact'
-// In-memory stand-in for the control plane API. Swap these functions for fetch calls later;
-// the query hooks in lib/queries.ts stay the same.
+// Local data source for demo pages, including mutations and change notifications.
 import * as seed from './data'
 import { demoCredentials, isDemoEntry } from './config'
 import { addQuotedReplies } from './quoted-replies'
@@ -16,11 +15,15 @@ import { unavailable } from '@/lib/types'
 import type { Bot, ChatImage, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Memory, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderInput, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TaskUsage, TextMessage } from '@/lib/types'
 
 // Project memory in the demo (design §7.7).
-const mockMemories: Memory[] = [
-  { id: 'K-2', kind: 'fact', text: '演示预览地址为 preview.cadora.example，使用虚构工作区。', tags: ['部署'], state: 'active', source: 'pm', created: Date.now() - 86_400_000 },
-  { id: 'K-3', kind: 'fact', text: '批次恢复日志按工作区编号分组，可从任务时间线展开。', tags: ['调查'], state: 'suggested', source: 'investigate', created: Date.now() - 3_600_000 },
-  { id: 'K-1', kind: 'constraint', text: '展签草稿在同一页确认。', tags: [], state: 'active', source: 'pm', created: Date.now() - 5 * 86_400_000 },
-]
+const mockMemories: Partial<Record<string, Memory[]>> = {
+  cadora: [
+    { id: 'K-2', kind: 'fact', text: '演示预览地址为 preview.cadora.example，使用虚构工作区。', tags: ['部署'], state: 'active', source: 'pm', created: Date.now() - 86_400_000 },
+    { id: 'K-3', kind: 'fact', text: '批次恢复日志按工作区编号分组，可从任务时间线展开。', tags: ['调查'], state: 'suggested', source: 'investigate', created: Date.now() - 3_600_000 },
+  ],
+  'mist-tide': [
+    { id: 'K-1', kind: 'constraint', text: '展签草稿在同一页确认。', tags: [], state: 'active', source: 'pm', created: Date.now() - 5 * 86_400_000 },
+  ],
+}
 
 const db = {
   projects: structuredClone(seed.projects),
@@ -428,19 +431,26 @@ export const api = {
     startPreviewInvestigation(conversationId)
     return respond(db.messages.filter((m) => m.conversationId === conversationId).sort((a, b) => a.at - b.at), [])
   },
+  async messagePage(conversationId: string, _before: string, signal: AbortSignal) {
+    signal.throwIfAborted()
+    const messages = await api.messages(conversationId)
+    signal.throwIfAborted()
+    return { messages, nextBefore: '' }
+  },
   conversations: () => respond(buildConversations(), []),
-  prototype: (_id: string) => respond({ html: seed.prototypeHtml } as { url?: string; html?: string }, {}),
+  prototype: (id: string) => respond<{ url?: string; html?: string }>(
+    db.messages.some(m => m.kind === 'prototype' && m.prototypeId === id) ? { html: seed.prototypeHtml } : {},
+  ),
   me: async () => !isDemoEntry || hasDemoSession() ? session : null,
-  knowledge: (projectId: string) =>
-    respond(db.knowledge[projectId] ?? { sha: '', at: 0, docs: [], issues: [], proposals: [] }, { sha: '', at: 0, docs: [], issues: [], proposals: [] }),
-  memories: (_projectId: string) => respond(mockMemories, []),
-  async setMemory(_projectId: string, id: string, state: 'active' | 'deleted') {
+  knowledge: (projectId: string) => respond(db.knowledge[projectId] ?? null),
+  memories: (projectId: string) => respond(mockMemories[projectId] ?? []),
+  async setMemory(projectId: string, id: string, state: 'active' | 'deleted') {
     await wait(150)
-    const i = mockMemories.findIndex((m) => m.id === id)
-    if (i >= 0) {
-      if (state === 'deleted') mockMemories.splice(i, 1)
-      else mockMemories[i] = { ...mockMemories[i], state: 'active' }
-    }
+    const memories = mockMemories[projectId]
+    const memory = memories?.find(m => m.id === id)
+    if (!memories || !memory) throw new ApiError(404, 'NOT_FOUND', '找不到这条记忆')
+    if (state === 'deleted') memories.splice(memories.indexOf(memory), 1)
+    else memory.state = 'active'
     return { ok: true }
   },
   async reviewProposal(id: string, verdict: 'approve' | 'reject') {
@@ -499,9 +509,10 @@ export const api = {
   async feedback(taskId: string, text: string, ids: string[] = []) {
     await wait(200)
     const task = taskById(taskId)
-    if (!task) return
-    if (task.prototypeId) revisions.set(task.prototypeId, { feedback: text, feedbackImages: ids.map(id => images.get(id)!.image), state: 'rejected' })
+    if (!task) throw new ApiError(404, 'NOT_FOUND', `找不到任务 ${taskId}`)
+    if (task.prototypeId) revisions.set(task.prototypeId, { feedback: text, feedbackImages: ids.flatMap(id => images.get(id)?.image ?? []), state: 'rejected' })
     push({ id: nextId('g'), conversationId: 'group:' + task.projectId, author: 'pm', at: Date.now(), kind: 'dispatch', to: task.botId ?? 'mist-tide-design-1', taskId, title: task.title, note: '原型修订范围：' + text, criteria: 3, rework: true })
+    return structuredClone(task)
   },
   verification: (taskId: string) =>
     respond<import('@/lib/types').Verification>(
@@ -636,10 +647,24 @@ export const api = {
     return structuredClone(msg)
   },
 
+  async retryReply(conversationId: string, replyId: string) {
+    const reply = db.messages.find(m => m.id === replyId && m.conversationId === conversationId)
+    const original = reply?.kind === 'text' && reply.author === 'pm' && db.messages.find(
+      m => m.id === reply.retryOf && m.conversationId === conversationId && m.author === 'user',
+    )
+    if (reply?.kind !== 'text' || !original || original.kind !== 'text') {
+      throw new ApiError(409, 'RETRY_UNAVAILABLE', '这条回复已重试或无法重试')
+    }
+    delete reply.retryOf
+    notify()
+    void simulateRequest(conversationId.split(':')[1], conversationId, original.text)
+    return { messageId: original.id }
+  },
+
   async act(taskId: string, action: string, reason?: string, source = '详情菜单') {
     await wait(200)
     const t = taskById(taskId)
-    if (!t) return
+    if (!t) throw new ApiError(404, 'NOT_FOUND', `找不到任务 ${taskId}`)
     const group = `group:${t.projectId}`
     if (action === 'merge' || action === 'back') {
       const card = db.messages.findLast(m => m.kind === 'result' && m.conversationId === group && m.taskId === taskId &&
@@ -766,6 +791,7 @@ export const api = {
       addEvent(t.projectId, `我让 ${dev.id} 直接排队开发，取消原型任务 ${design.id}。`)
     }
     db.inbox = db.inbox.filter((i) => !(i.taskId === taskId && ['merge', 'prototype'].includes(i.kind)))
+    return structuredClone(t)
   },
 
   async decide(decisionId: string, optionId: string) {
@@ -798,7 +824,7 @@ export const api = {
     if (draftConv && chosenLabel) {
       push({ id: nextId('m'), conversationId: draftConv, author: 'user', at: Date.now(), kind: 'text', text: `${decisionId} 选了「${chosenLabel}」`, decisionId })
     }
-    if (decisionId === 'D-draft') return
+    if (decisionId === 'D-draft') return {}
     if (decisionId === 'D-limit' || decisionId === 'D-49-group') {
       const task = taskById('T-91049')
       if (task && optionId === 'retry') {
@@ -806,9 +832,9 @@ export const api = {
         setTask(task, 'ready')
         db.inbox = db.inbox.filter(item => item.taskId !== task.id)
       }
-      return
+      return {}
     }
-    if (decisionId !== 'D-7') return
+    if (decisionId !== 'D-7') return {}
     const t = taskById('T-91016')
     if (t && optionId === 'spike') {
       setTask(t, 'ready')
@@ -825,6 +851,7 @@ export const api = {
       addEvent('mist-tide', '我给 T-91016 增加两次重试机会，继续核对队列释放。')
     }
     db.inbox = db.inbox.filter((i) => i.taskId !== 'T-91016')
+    return {}
   },
 
   async resolveInbox(id: string) {
@@ -1044,9 +1071,11 @@ export const api = {
   },
   async restoreBot(id: string) {
     await wait(200)
-    setBot(id, { deleted: false })
+    const member = bot(id)
+    if (!member) throw new ApiError(404, 'NOT_FOUND', '找不到这个智能体')
+    member.deleted = false
     notify()
-    return bot(id)
+    return structuredClone(member)
   },
   async branches(projectId: string) {
     await wait(500)
@@ -1068,9 +1097,11 @@ export const api = {
 
   async updateBot(id: string, patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine' | 'engineKey' | 'levels' | 'tiers'>>) {
     await wait(150)
+    const member = bot(id)
+    if (!member) throw new ApiError(404, 'NOT_FOUND', '找不到这个智能体')
     if (patch.fallbackEngine) engineFields(patch.fallbackEngine)
-    setBot(id, patch.engineKey ? { ...patch, tiers: patch.tiers ?? {}, ...engineFields(patch.engineKey) } : patch)
-    return bot(id)
+    Object.assign(member, patch.engineKey ? { ...patch, tiers: patch.tiers ?? {}, ...engineFields(patch.engineKey) } : patch)
+    return structuredClone(member)
   },
 
   async reassignTask(taskId: string, botId: string, instanceId?: string) {

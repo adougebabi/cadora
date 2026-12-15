@@ -25,7 +25,7 @@ import { apiReady, engineDisplayName } from '@/lib/types'
 import { useEngines, useBots, useProject, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useTaskAction, useTasks, useVerification } from '@/lib/queries'
 import { parentSummary, queueLabel, queueReason, isBlockedSubtask, blockedReason, subtasksByParent } from '@/lib/queue'
 import { formatBeijingDateTime, formatBeijingFullDateTime, isRawDiagnosticReason, replaceUtcWithBeijing, shortWaitReason } from '@/lib/wait-reason'
-import { api } from '@/lib/backend'
+import { api, isMock } from '@/lib/backend'
 import type { AcceptanceResult, Bot as TaskBot, CheckResult, Run, RunUsage, StepSkip, Task } from '@/lib/types'
 import { formatElapsed, progressText, readAcceptance } from '@/lib/acceptance'
 import { type Tone } from '@/lib/status'
@@ -48,7 +48,12 @@ export default function TaskPage() {
             <Skeleton className="h-40 w-full rounded-xl" />
           </div>
         }
-        empty={<EmptyState title={t('task.notFound')} />}
+        isEmpty={data => isMock && data?.projectId !== pid}
+        empty={isMock
+          ? <EmptyState title="此任务没有演示数据" detail="可返回项目看板查看其他任务" action={
+              <Button variant="outline" size="touch" render={<Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }} />}>返回看板</Button>
+            } />
+          : <EmptyState title={t('task.notFound')} />}
       >
         {(data) => <TaskBody key={tid} task={data!} pid={pid} />}
       </QueryView>
@@ -193,6 +198,10 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
                 <ExternalLink />
                 {t('chat.viewPrototype')}
               </Button>
+            )}
+
+            {isMock && task.kind !== 'design' && task.prototypeId && proto.data === null && (
+              <p className="text-muted-foreground">此任务没有演示原型</p>
             )}
 
             {flags.length > 0 && (
