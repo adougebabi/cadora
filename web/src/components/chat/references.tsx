@@ -1,4 +1,3 @@
-import { CircleCheck, CodeXml, Bot as BotIcon, Palette } from 'lucide-react'
 import { Link } from '@tanstack/react-router'
 import { useCallback, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -46,7 +45,22 @@ export function botStateText(bot: Bot, t: (key: string) => string) {
 
 /** Role icon in front of a bot's name (ui-design-language 一.3). */
 
-/** Light inline capsule shared by bot mentions and the "you" mention; same shape as TaskChip. */
+/**
+ * White bot capsule (inline pill spec, 16–18px avatars): 22px high, white with a 1px slate-200/80 border, 3px start
+ * padding so the 16px round avatar sits concentric with the pill end (U-05). Used in text, in bubbles and on cards,
+ * so a bot looks the same wherever it is referenced.
+ */
+const botCapsule = 'inline-flex h-[22px] min-w-0 max-w-full items-center gap-1 rounded-full border border-slate-200/80 bg-white ps-[3px] pe-2 align-middle leading-none font-medium whitespace-nowrap outline-none transition-colors hover:border-slate-300 focus-visible:ring-3 focus-visible:ring-ring/50 dark:border-border dark:bg-card dark:hover:border-ring/60'
+/** Name colour by role, in roleIndex order (PM, 开发, 验收, 设计, 运维): 700 on white, 300 on dark cards (≥ 4.5:1). */
+const roleText = [
+  'text-violet-700 dark:text-violet-300',
+  'text-blue-700 dark:text-blue-300',
+  'text-emerald-700 dark:text-emerald-300',
+  'text-pink-700 dark:text-pink-300',
+  'text-amber-800 dark:text-amber-300',
+]
+
+/** Light inline capsule for the "you" mention; same shape as TaskChip. */
 export const mentionCapsule =
   'mx-0.5 inline-flex h-[1.4em] max-w-full translate-y-[-1px] items-center gap-1 rounded-md bg-muted px-1.5 align-middle text-[0.8125em] leading-none font-medium whitespace-nowrap text-foreground'
 
@@ -55,11 +69,10 @@ export const mentionCapsule =
  * (ui-design-language 一.3). Tap opens the bot's detail sheet, hover or focus shows its name and current state.
  * Long names truncate inside the capsule; the full name stays in the label and tooltip.
  */
-export function MentionChip({ bot, icon, bubble, pill, compact, completed, onOpenChange }: { icon?: ReactNode; bubble?: boolean; completed?: boolean; bot: Bot; compact?: boolean; own?: boolean; pill?: boolean; onOpenChange?: (open: boolean) => void }) {
+export function MentionChip({ bot, bubble, pill, compact, completed, onOpenChange }: { bubble?: boolean; completed?: boolean; bot: Bot; compact?: boolean; own?: boolean; pill?: boolean; onOpenChange?: (open: boolean) => void }) {
   const { t } = useTranslation()
   const openBot = useUi(s => s.openBot)
   const state = botStateText(bot, t)
-  const Icon = bot.role === 'verify' ? CircleCheck : bot.role === 'dev' ? CodeXml : bot.role === 'design' ? Palette : BotIcon
   if (pill) return <BotPill completed={completed} bot={bot} state={state} onOpen={() => openBot(bot.id)} onOpenChange={onOpenChange} />
   return (
     <Tooltip onOpenChange={onOpenChange}>
@@ -73,11 +86,11 @@ export function MentionChip({ bot, icon, bubble, pill, compact, completed, onOpe
             data-bubble-ref={bubble || undefined}
             aria-label={`${bot.name} · ${state}`}
             onClick={() => openBot(bot.id)}
-            className={cn(hit, mentionCapsule, 'h-[22px] rounded-full border border-slate-400 bg-white pl-[3px] text-slate-900 outline-none transition-colors hover:border-slate-500 focus-visible:ring-3 focus-visible:ring-ring/50', bubble && 'rounded-md border-border bg-card pl-1.5 text-foreground', bubble && bot.role === 'verify' && 'border-teal-500/30 bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-100', compact && 'max-sm:mx-px max-sm:gap-0.5 max-sm:pr-[3px] max-sm:text-[11px]')}
+            className={cn(hit, botCapsule, roleText[roleIndex(bot)], 'mx-0.5 translate-y-[-1px] text-[0.8125em]', compact && 'max-sm:mx-px max-sm:gap-0.5 max-sm:pe-1.5 max-sm:text-[11px]')}
           />
         }
       >
-        {icon ?? (bubble ? <Icon className="size-3.5 shrink-0" aria-hidden /> : <MemberAvatar bot={bot} completed={completed} size={16} />)}
+        <MemberAvatar bot={bot} completed={completed} size={16} />
         <span className="truncate">{compact ? roles[roleIndex(bot)] : bot.name}</span>
       </TooltipTrigger>
       <TooltipContent>
@@ -104,7 +117,7 @@ function BotPill({ bot, state, completed, onOpen, onOpenChange }: { completed?: 
             data-inline-ref
             aria-label={`${name} · ${state}`}
             onClick={onOpen}
-            className={cn(hit, 'inline-flex h-[1.4rem] min-w-0 max-w-full items-center gap-1 rounded-md bg-muted px-1.5 align-middle text-xs leading-none whitespace-nowrap text-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent')}
+            className={cn(hit, botCapsule, roleText[roleIndex(bot)], 'text-xs', bot.deleted && 'text-muted-foreground')}
           />
         }
       >

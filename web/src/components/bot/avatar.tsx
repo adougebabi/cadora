@@ -21,8 +21,8 @@ function Expression({ mini, eye, ink }: { mini: boolean; eye: number; ink: strin
     <g className="portrait-expression" stroke={color} fill="none" strokeLinecap="round" strokeLinejoin="round">
       <g className="eyes">
         {(mini ? [5.5, 10.5] : [35, 65]).map((x, i) => (
-          <g key={x} transform={mini ? `translate(${x} 10.5) scale(.24)` : `translate(${x} 60)`}
-            strokeWidth={mini ? 4 : 2.8}>
+          <g key={x} transform={mini ? `translate(${x} 10.9) scale(.3)` : `translate(${x} 60)`}
+            strokeWidth={mini ? 3.4 : 2.8}>
             <g data-eye="open">
               <rect className={cn('portrait-open-eyes portrait-blink-eye', i === 1 && 'portrait-right-eye')}
                 x={-width / 2} y={-height / 2} width={width} height={height}
@@ -40,7 +40,7 @@ function Expression({ mini, eye, ink }: { mini: boolean; eye: number; ink: strin
           </g>
         ))}
       </g>
-      <g transform={mini ? 'translate(8 13) scale(.19)' : 'translate(50 73)'} strokeWidth={mini ? 2.8 : 1.8}>
+      <g transform={mini ? 'translate(8 13.9) scale(.2)' : 'translate(50 73)'} strokeWidth={mini ? 2.8 : 1.8}>
         <path data-mouth="focus" d="M-3 0H3"/>
         <path data-mouth="rest" d="M-4 0Q0 3.5 4 0"/>
         <path data-mouth="hmm" d={mini ? 'M-2 0H3' : 'M-1 .4H2.6'}/>
@@ -121,7 +121,7 @@ export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,on
   const systemReduced = useSystemReducedMotion()
   const reducedMotion = useUi(s => s.reduceAvatarMotion) || systemReduced
   const {hair,color,item,face,skin,eye}=look
-  const [,,fill,ink,shine]=palette[color]
+  const [,,fill,ink,shine,miniHair]=palette[color]
   const show=(n:number)=>only===undefined?!hidden.includes(n):only===n
   const active = !reducedMotion && only === undefined
   const mini = size <= 20
@@ -131,13 +131,13 @@ export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,on
   const portrait = mini ? <svg aria-hidden width={size} height={size} viewBox="0 0 16 16" ref={ref} className={className} data-mood={mood} data-eye-shape={eyeShape[mood] ?? 'open'} data-mini="true">
     {show(1)&&<circle cx="8" cy="8" r="8" fill={palette[base][1]}/>}
     <g>
-      {show(2)&&<g fill={fill}>
+      {show(2)&&<g fill={miniHair}>
         <path d={miniBack[hair]}/>
         {hair===2&&<><circle cx="3" cy="4" r="2.5"/><circle cx="13" cy="4" r="2.5"/></>}
       </g>}
       {show(3)&&<path d={miniFace[face]} fill={skins[skin][1]}/>}
       {expression}
-      {show(5)&&<path d={miniFringe[hair]} fill={fill}/>}
+      {show(5)&&<path d={miniFringe[hair]} fill={miniHair}/>}
       {show(6)&&<MiniAccessory item={item}/>}
     </g>
   </svg> : <svg aria-hidden width={size} height={size} viewBox="0 0 100 100" ref={ref} className={className} data-mood={mood} data-eye-shape={eyeShape[mood] ?? 'open'} strokeLinecap="round" strokeLinejoin="round">

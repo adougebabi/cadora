@@ -33,12 +33,13 @@ export function memberAvatarMood(bot: Bot, completed?: boolean, quotaLimited?: b
 
 export const hairNames = ['齐肩直发','碎短发','双丸子','微卷发']
 export const items = ['迷你皇冠','头戴耳机','盾牌发夹','贝雷帽','扳手发夹','半框眼镜','护目镜','无配饰']
+// Columns: name, background circle, hair, outline, hair shine, hair at ≤20px (more saturated so it reads as a colour block).
 export const palette = [
-  ['PM 紫','#eae6fc','#493750','#281f35','#846889'],
-  ['开发蓝','#def0ff','#37466c','#1c243f','#7589bc'],
-  ['验收绿','#dbf9e7','#30584d','#162f29','#79a58a'],
-  ['设计粉','#fce2ef','#933f63','#541d3b','#df819e'],
-  ['运维琥珀','#fff0c5','#815138','#42271f','#ce956c'],
+  ['PM 紫','#eae6fc','#493750','#281f35','#846889','#4b2a6b'],
+  ['开发蓝','#def0ff','#37466c','#1c243f','#7589bc','#2f55b0'],
+  ['验收绿','#dbf9e7','#30584d','#162f29','#79a58a','#1d7a55'],
+  ['设计粉','#fce2ef','#933f63','#541d3b','#df819e','#c23a6f'],
+  ['运维琥珀','#fff0c5','#815138','#42271f','#ce956c','#a0582a'],
 ]
 export const roles = ['PM','开发','验收','设计','运维']
 export const faces = ['圆脸','鹅蛋脸','尖下巴']

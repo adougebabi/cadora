@@ -1280,7 +1280,7 @@ function PrototypeCard({ m, recipient, labels, onTaskClick, supersededBy }: { m:
         fallbackScreenshot={m.screenshot}
         headerStart={<TaskRef id={m.taskId} onClick={onTaskClick} />}
         delivery={delivery}
-        recipient={recipient?.role === 'dev' ? <MentionChip bot={recipient} icon={<CodeXml aria-hidden className="size-4 shrink-0" />} onOpenChange={fresh} /> : undefined}
+        recipient={recipient?.role === 'dev' ? <MentionChip bot={recipient} onOpenChange={fresh} /> : undefined}
         review={m.review}
         onReview={() => onTaskClick?.(m.taskId)}
         supersededBy={supersededBy}
