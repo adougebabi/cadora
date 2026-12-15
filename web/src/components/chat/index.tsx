@@ -27,7 +27,7 @@ import { eventBubble, isUpdate, readableSpace, sameUpdates } from './group-messa
 import { formatChatStatusText, replaceUtcWithBeijing } from '@/lib/wait-reason'
 import { InlineMarkdown, Markdown } from './markdown'
 import { MarkdownReferences } from './markdown-references'
-import { StreamCaret, TaskChip, ThinkingSteps } from './thinking'
+import { StreamCaret, TaskChip, ThinkingLine } from './thinking'
 import { MentionChip, mentionCapsule, messageReferences, useFreshReferences, type ReferenceContext } from './references'
 import { InvestigationCard } from './investigation'
 import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskCardHead, TaskRef, TaskRefChip, cardRowClass } from './card'
@@ -192,7 +192,7 @@ function useFollowBottom(
 
 export function MessageList({
   directPm,
-  messages,
+  messages: conversationMessages,
   tasks,
   projectId,
   onTaskClick,
@@ -218,6 +218,7 @@ export function MessageList({
   const taskById = new Map(tasks?.map(task => [task.id, task]))
   const references = useMessageReferences({ taskById, lookup, projectId, onTaskClick })
   const retrySend = useRetrySend()
+  const messages = conversationMessages.filter(m => m.kind !== 'progress' || (!m.done && !m.replyNotice))
   const end = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLOListElement>(null)
   const [highlightedDecision, setHighlightedDecision] = useState<string | null>(null)
@@ -564,7 +565,7 @@ function MessageRow({
     : group ? 'max-w-[52rem]' : 'max-w-[88%] lg:max-w-xl'
   const dispatch = group && (m.kind === 'dispatch' || m.kind === 'dispatch_batch') && m.author === 'pm'
   const name = m.author === 'system' ? '系统' : m.author === 'inbox' ? t('role.inbox') : bot?.name ?? (m.author === 'pm' ? 'PM Bot' : m.author.replace(/^bot:/, ''))
-  if (m.kind === 'progress') return <ThinkingSteps m={m} bot={headerBot} name={headerBot?.name ?? name} />
+  if (m.kind === 'progress') return <ThinkingLine steps={m.steps} bot={headerBot} name={headerBot?.name ?? name} />
   return (
     <div className="flex gap-2.5">
       <div className="w-8 shrink-0">{showHead && <div className={acceptance ? 'relative flex w-fit' : 'contents'}>
