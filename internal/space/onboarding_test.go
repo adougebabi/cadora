@@ -42,6 +42,9 @@ func TestOnboarding(t *testing.T) {
 	os.MkdirAll(bin, 0o755)
 	os.WriteFile(filepath.Join(bin, "fakecli"), []byte("#!/bin/sh\n[ \"$1\" = --brief ] || exit 3\nhead -n 1 \"$2\" > from-cli.md\necho \"model=$4\"\necho done\n"), 0o755)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// The environment check takes a real screenshot: a stand-in Playwright writes the file it is given.
+	os.WriteFile(filepath.Join(bin, "fakepw"), []byte("#!/bin/sh\nfor a; do last=$a; done\nprintf png > \"$last\"\n"), 0o755)
+	t.Setenv("CADORA_PLAYWRIGHT", filepath.Join(bin, "fakepw"))
 
 	store.PasswordRounds = 1000
 	st, err := store.Open(":memory:")
@@ -106,6 +109,16 @@ func TestOnboarding(t *testing.T) {
 	}
 	if _, ok := got["gh"]; !ok {
 		t.Fatalf("gh was not checked for a pull-request project: %+v", checks[0].Items)
+	}
+	// A Node project with npm: node, the browser (a real screenshot) and the host are checked too.
+	if !got["browser"] || !got["node"] {
+		t.Fatalf("environment checks = %+v", checks[0].Items)
+	}
+	if _, ok := got["host"]; !ok {
+		t.Fatalf("host not checked: %+v", checks[0].Items)
+	}
+	if _, ok := got["pm"]; ok {
+		t.Fatalf("npm comes with node, no package-manager item: %+v", checks[0].Items)
 	}
 	// The check also looked at the repository: no project description, npm.
 	docs, err := st.DocsCheck("demo")

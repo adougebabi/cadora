@@ -226,6 +226,8 @@ type RunResult struct {
 	Screenshots []model.Screenshot `json:"screenshots,omitempty"`
 
 	ScreenshotIssue string `json:"screenshotIssue,omitempty"`
+	// DomIssues: what the DOM check (double scrollbars, horizontal overflow) found on a design run's pages.
+	DomIssues []string `json:"domIssues,omitempty"`
 
 	// investigate runs: the report, with evidence uploaded as artifacts.
 	Investigation *model.Investigation `json:"investigation,omitempty"`
@@ -1858,6 +1860,9 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		if transient {
 			return f.retryTransient(runID, kind, botID, summary, r.EngineFailure, transientCount)
 		}
+		if detail := envFailureOf(kind, r.Outcome, r); detail != "" && !devTimeout && outcome != "suspended" && transientCount < EnvRetries {
+			return f.retryEnv(runID, kind, botID, spaceID, detail, transientCount)
+		}
 		if agent && outcome != "suspended" && !devTimeout {
 			// Only unexplained fast failures contribute to the local pause counter.
 			quick := outcome == "failed" && r.Commits == 0 && r.Gate == nil && now-started < QuickFailure.Milliseconds()
@@ -1973,6 +1978,9 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			return f.finishSync(outcome, r, summary)
 		case "design":
 			if outcome == "succeeded" && (r.PrototypeArtifact != "" || (r.Branch != "" && r.HeadSHA != "")) {
+				if r.PrototypeArtifact != "" && len(r.DomIssues) > 0 && f.domReturns() < MaxDomReturns {
+					return f.returnPrototypeForDom(runID, botID, r)
+				}
 				return f.recordPrototype(runID, botID, r)
 			}
 			if r.NoRetry {
@@ -2657,6 +2665,9 @@ func (s *Store) sweep() (err error) {
 		}
 		// Bots out of quota: tasks they have not started go to another bot (T-158).
 		if err := s.quotaTriage(tx, now); err != nil {
+			return err
+		}
+		if err := s.orchestrationCheck(tx, now); err != nil {
 			return err
 		}
 		if _, err := resumeQuota(tx, now, "", "", ""); err != nil {
