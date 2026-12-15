@@ -72,15 +72,23 @@ func (s *Store) DueRetros() ([]RetroJob, error) {
 	now := s.Now()
 	var jobs []RetroJob
 	for _, p := range projects {
-		if j, err := s.dueWeekly(p.ID, now); err != nil {
-			return jobs, err
-		} else if j != nil {
-			jobs = append(jobs, *j)
+		// Hotspots stop work that keeps failing, so they run at once; the weekly retrospective and the metric
+		// patrol wait for the hours the person set (ProjectSettings.RetroWindows, e.g. off-peak pricing).
+		scheduled := p.Settings.RetroAllowed(now)
+		if scheduled {
+			if j, err := s.dueWeekly(p.ID, now); err != nil {
+				return jobs, err
+			} else if j != nil {
+				jobs = append(jobs, *j)
+			}
 		}
 		if j, err := s.dueHotspot(p.ID, now); err != nil {
 			return jobs, err
 		} else if j != nil {
 			jobs = append(jobs, *j)
+		}
+		if !scheduled {
+			continue
 		}
 		if j, err := s.dueSignal(p.ID, now); err != nil {
 			return jobs, err

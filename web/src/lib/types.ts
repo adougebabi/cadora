@@ -49,6 +49,11 @@ export interface Branches {
 
 export type DesignMode = 'code' | 'prototype' | 'off'
 
+export interface TimeRange {
+  start: string
+  end: string
+}
+
 export interface ProjectSettings {
   designMode: DesignMode
   mergeMode: 'pr' | 'direct'
@@ -60,6 +65,9 @@ export interface ProjectSettings {
   taskMaxRuns?: number
   devTimeoutMinutes?: number
   botWipCap?: number
+  /** Hours (北京时间, "HH:MM") in which PM runs scheduled reviews; empty = any time. */
+  retroWindows?: TimeRange[] | null
+  retroWeekends?: boolean
   devSpaces: string[]
   verifySpaces: string[]
 }
