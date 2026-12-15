@@ -829,7 +829,7 @@ func (t *tools) pickExecutor(want, role, size string) (string, string) {
 	rank := map[string]int{"idle": 0, "working": 1, "waiting": 1, "offline": 2, "stuck": 3}
 	best, bestRank := -1, 99
 	for i, b := range bots {
-		takesSize := len(b.Levels) == 0 || slices.Contains(b.Levels, size)
+		takesSize := role == "design" || len(b.Levels) == 0 || slices.Contains(b.Levels, size)
 		if b.Role == role && b.Enabled && b.EngineKey != "" && takesSize && (want == "" || b.ID == want || b.Name == want) {
 			if want != "" {
 				return b.ID, b.Name

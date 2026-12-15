@@ -24,7 +24,17 @@ func TestDirectDraftCards(t *testing.T) {
 	}
 	for i, side := range []string{"后端", "前端"} {
 		task := tasks[i].(map[string]any)
-		if task["side"] != side || task["botName"] != "自动分派" || task["title"] != []string{"提供接口", "展示列表"}[i] {
+		want := "自动分派"
+		if i == 1 {
+			bots, _ := st.Bots("demo")
+			for _, bot := range bots {
+				if bot.Role == "design" && bot.Enabled && bot.EngineKey != "" {
+					want = bot.Name
+					break
+				}
+			}
+		}
+		if task["side"] != side || task["botName"] != want || task["title"] != []string{"提供接口", "展示列表"}[i] {
 			t.Fatal(task)
 		}
 	}

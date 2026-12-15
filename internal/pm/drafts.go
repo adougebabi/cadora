@@ -150,11 +150,15 @@ func (t *tools) addDraftFields(body map[string]any, in draftArgs) {
 				side = "前端"
 			}
 		}
-		// This row represents the dev task, including when it has a separate design gate.
-		// Ask the same selector used by creation so explicit assignments and size matching agree.
-		_, selected := t.pickExecutor(x.Bot, "dev", draftSize(x.Size))
+		// A design draft represents the design work that is created in front of its dev task.
+		// After confirmation the card switches to the created dev task's actual assignee.
+		role := "dev"
+		if x.Design {
+			role = "design"
+		}
+		_, selected := t.pickExecutor(x.Bot, role, draftSize(x.Size))
 		name := "自动分派"
-		if strings.TrimSpace(x.Bot) != "" {
+		if x.Design || strings.TrimSpace(x.Bot) != "" {
 			name = selected
 			if name == "" {
 				name = "待分派"
