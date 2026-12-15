@@ -34,9 +34,9 @@ try {
     for (const chat of ['group', 'pm']) {
       await visit(chat)
       const avatars = page.getByRole('log').locator('[data-slot="message-avatar"]:visible')
-      await expect(row(chat + ':cadora-report').locator('[data-slot="message-avatar"] .bot-avatar')).toBeVisible()
+      await expect(row(chat + ':cadora-report').locator('[data-slot="message-avatar"] svg').first()).toBeVisible()
       for (const avatar of await avatars.all()) {
-        await expect(avatar.locator('.bot-avatar')).toBeVisible()
+        await expect(avatar.locator('svg').first()).toBeVisible()
         await expect(avatar).toHaveText('')
       }
       const ids = [`${chat}:cadora-design`, `${chat}:cadora-report`, `${chat}:cadora-commit`]
@@ -72,7 +72,7 @@ try {
       await expect(updates).not.toContainText('字节')
       if (chat === 'group') {
         const note = row('cad-kp')
-        await note.getByRole('button', {name: '展开详情'}).click()
+        await expect(note.getByRole('button', { name: '展开详情' })).toHaveCount(0)
         await expect(note.locator('li strong').first()).toBeVisible()
         await expect(note.locator('code')).toContainText('git worktree')
         if (width >= 769) {
@@ -87,7 +87,7 @@ try {
         await expect(page.locator('#KP-12')).toBeInViewport()
       } else {
         await expect(row('cad-p4').getByRole('link', { name: '查看知识提案 KP-12' })).toBeVisible()
-        await expect(page.getByTestId('thinking-line').locator('.bot-avatar')).toHaveCount(0)
+        await expect(page.getByTestId('thinking-line').locator('[data-slot="message-avatar"]')).toHaveCount(0)
         await shot('pm-updates')
       }
     }
