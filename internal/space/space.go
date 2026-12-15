@@ -342,6 +342,9 @@ func (n *Node) hello(ctx context.Context) error {
 	for _, w := range out.Knowledge {
 		go n.syncKnowledge(ctx, w)
 	}
+	for _, w := range out.SiteAudits {
+		go n.siteAudit(ctx, w)
+	}
 	for _, w := range out.Checks {
 		go n.checkProject(ctx, w)
 	}
