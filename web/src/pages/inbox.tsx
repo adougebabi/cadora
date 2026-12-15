@@ -17,9 +17,9 @@ import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { EmptyState, ListSkeleton, Pill, QueryView, Section, TimeAgo } from '@/components/common'
 import { cardRowClass, ChatCard, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle } from '@/components/chat/card'
-import { useAllBots, useDecide, useInbox, useProjects, useResolveInbox, useReviewProposal, useSpaces, useTaskAction } from '@/lib/queries'
+import { useAllBots, useDecide, useInbox, useMessages, useProjects, useResolveInbox, useReviewProposal, useSpaces, useTaskAction } from '@/lib/queries'
 import { replaceUtcWithBeijing } from '@/lib/wait-reason'
-import type { Bot, InboxItem, InboxKind } from '@/lib/types'
+import type { Bot, InboxItem, InboxKind, Message } from '@/lib/types'
 import type { Tone } from '@/lib/status'
 
 const kindMeta: Record<InboxKind, { tone: Tone; icon: typeof Eye }> = {
@@ -71,6 +71,97 @@ const proposalLabels: Record<string, string> = { reject: '忽略', approve: '写
 
 /** Who raised the item when no running bot is attached to it. */
 const defaultSource: Partial<Record<InboxKind, string>> = { knowledge: 'PM', decision: 'PM' }
+
+const DRAFT_QUESTION_RE = /^(?:「([^」]+)」)?按这个草案建\s*(\d+)\s*个任务吗[？?]?$/
+
+interface DraftTaskItem {
+  title: string
+  side?: string
+  assignee?: string
+  criteria?: string[]
+}
+
+interface DraftInfo {
+  decisionId: string
+  title: string
+  summary?: string
+  tasks: DraftTaskItem[]
+  detail?: string
+}
+
+function parseDraftQuestion(title: string): { titleFromQuestion?: string; count: number } | null {
+  const m = DRAFT_QUESTION_RE.exec(title.trim())
+  if (!m) return null
+  return { titleFromQuestion: m[1]?.trim() || undefined, count: Number(m[2]) }
+}
+
+function parseRawDraft(raw?: string): { title?: string; tasks?: { title?: string; side?: string; bot?: string; criteria?: string[] }[] } | null {
+  if (!raw) return null
+  try {
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+function resolveDraftInfo(
+  decisionId: string,
+  titleFromQuestion: string | undefined,
+  messages: Message[] | undefined,
+): DraftInfo {
+  const list = messages ?? []
+  const textDraft = list.find(
+    (m): m is Extract<Message, { kind: 'text' }> =>
+      m.kind === 'text' && m.decisionId === decisionId && !!(m.tasks?.length || m.draftState || m.detail || m.draft),
+  )
+  const decisionDraft = !textDraft
+    ? list.find(
+        (m): m is Extract<Message, { kind: 'decision' }> =>
+          m.kind === 'decision' && m.decisionId === decisionId && !!m.draft,
+      )
+    : undefined
+
+  let summary: string | undefined
+  let detail: string | undefined
+  let tasks: DraftTaskItem[] = []
+  let rawTitle: string | undefined
+
+  if (textDraft) {
+    const raw = parseRawDraft(textDraft.draft)
+    rawTitle = raw?.title?.trim() || undefined
+    summary = (textDraft.summary || textDraft.text || '').trim() || undefined
+    detail = textDraft.detail?.trim() || undefined
+    if (textDraft.tasks?.length) {
+      tasks = textDraft.tasks.map((task) => ({
+        title: task.title,
+        side: task.side,
+        assignee: task.botName,
+        criteria: task.criteria,
+      }))
+    } else if (raw?.tasks?.length) {
+      tasks = raw.tasks
+        .filter((task): task is { title: string; side?: string; bot?: string; criteria?: string[] } => !!task?.title)
+        .map((task) => ({ title: task.title, side: task.side, assignee: task.bot, criteria: task.criteria }))
+    }
+  } else if (decisionDraft?.draft) {
+    summary = decisionDraft.draft.summary?.trim() || undefined
+    tasks = (decisionDraft.draft.tasks ?? []).map((task) => ({
+      title: task.title,
+      assignee: task.assignee,
+      criteria: task.criteria,
+    }))
+  }
+
+  const firstTaskTitle = tasks[0]?.title.replace(/^(前端|后端)\s*[:：]\s*/, '').trim()
+  const title = rawTitle || titleFromQuestion || firstTaskTitle || (summary ? summary.slice(0, 40) : '')
+  return { decisionId, title, summary, tasks, detail }
+}
+
+function formatDraftTitle(info: DraftInfo, count: number): string {
+  const label = info.title ? `${info.decisionId} · ${info.title}` : info.decisionId
+  return `${label} · 建 ${count} 个任务吗？`
+}
 
 export default function InboxPage() {
   const { t } = useTranslation()
@@ -245,6 +336,16 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
   const spaceId = item.quotaTarget?.spaceId ?? (item.kind === 'space' ? item.id.replace(/^space:/, '') : undefined)
   const space = spaceId ? spaces.data?.find(sp => sp.id === spaceId)?.name ?? spaceId : undefined
   const busy = act.isPending || decide.isPending || resolve.isPending || review.isPending
+  const decisionId = item.kind === 'decision' ? item.id.replace(/^decision:/, '') : undefined
+  const draftMeta = item.kind === 'decision' ? parseDraftQuestion(item.title) : null
+  const isDraftDecision = !!(draftMeta && decisionId)
+  const pmMessages = useMessages(item.projectId ? `pm:${item.projectId}` : '', isDraftDecision && !!item.projectId)
+  const [draftOpen, setDraftOpen] = useState(false)
+  const draftInfo = isDraftDecision
+    ? resolveDraftInfo(decisionId, draftMeta.titleFromQuestion, pmMessages.data)
+    : undefined
+  const displayTitle = draftInfo && draftMeta ? formatDraftTitle(draftInfo, draftMeta.count) : item.title
+  const displayItem = displayTitle !== item.title ? { ...item, title: displayTitle } : item
 
   const options = item.actions ?? []
   const label = (actionId: string) => options.find(a => a.id === actionId)?.label
@@ -254,7 +355,7 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
       else if (item.proposalId && (actionId === 'approve' || actionId === 'reject'))
         review.mutate({ id: item.proposalId, verdict: actionId }, {
           onSuccess: () => {
-            recordHandled(item, actionId === 'approve' ? '已写入' : '已忽略')
+            recordHandled(displayItem, actionId === 'approve' ? '已写入' : '已忽略')
             toast.success(actionId === 'approve' ? '已批准，团队会提交到仓库' : '这条不写了')
           },
         })
@@ -271,16 +372,16 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
     }
     if (item.kind === 'failure' && actionId === 'retry' && item.taskId) {
       act.mutate({ taskId: item.taskId, action: 'retry' }, {
-        onSuccess: () => { recordHandled(item, '已重试'); toast.success(t('toast.done')) },
+        onSuccess: () => { recordHandled(displayItem, '已重试'); toast.success(t('toast.done')) },
       })
     } else if (item.kind === 'merge' && actionId === 'merge') {
-      act.mutate({ taskId: item.taskId!, action: 'merge' }, { onSuccess: () => { recordHandled(item, '已合并'); toast.success(t('toast.merged', { task: item.taskId })) } })
+      act.mutate({ taskId: item.taskId!, action: 'merge' }, { onSuccess: () => { recordHandled(displayItem, '已合并'); toast.success(t('toast.merged', { task: item.taskId })) } })
     } else if (item.kind === 'prototype' && actionId === 'approve') {
-      act.mutate({ taskId: item.taskId!, action: 'approve' }, { onSuccess: () => { recordHandled(item, '已批准'); toast.success(t('toast.approved', { task: item.taskId })) } })
+      act.mutate({ taskId: item.taskId!, action: 'approve' }, { onSuccess: () => { recordHandled(displayItem, '已批准'); toast.success(t('toast.approved', { task: item.taskId })) } })
     } else if (item.kind === 'decision') {
       decide.mutate({ decisionId: item.id.replace(/^decision:/, ''), optionId: actionId, label: label(actionId) }, {
         onSuccess: () => {
-          recordHandled(item, `已选择：${label(actionId) ?? actionId}`)
+          recordHandled(displayItem, `已选择：${label(actionId) ?? actionId}`)
           if (actionId !== 'skip') toast.success(t('toast.done'))
         },
       })
@@ -288,7 +389,7 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
       resolve.mutate(item.id, {
         onSuccess: () => {
           // Quota reminders move to 等待中 instead of going away.
-          if (item.kind !== 'quota') recordHandled(item, '已忽略')
+          if (item.kind !== 'quota') recordHandled(displayItem, '已忽略')
           toast(item.kind === 'quota' ? '已移到等待中' : t('toast.done'))
         },
       })
@@ -332,9 +433,56 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
         </ChatCardMeta>
         <ChatCardTitle className="font-semibold">
           {item.taskId && item.projectId && <TaskChip id={item.taskId} onClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: {pid:item.projectId!,tid} })} />}
-          {item.taskId && item.title.startsWith(item.taskId + ' ') ? item.title.slice(item.taskId.length + 1) : item.title}</ChatCardTitle>
+          {item.taskId && displayTitle.startsWith(item.taskId + ' ') ? displayTitle.slice(item.taskId.length + 1) : displayTitle}
+        </ChatCardTitle>
         {item.kind === 'merge' && item.taskId && <MergeShots taskId={item.taskId} />}
         {item.detail && <div className="text-sm text-muted-foreground"><Markdown text={replaceUtcWithBeijing(item.detail)} /></div>}
+        {draftInfo && draftMeta && (
+          <div className="space-y-1.5 text-sm">
+            <button
+              type="button"
+              aria-expanded={draftOpen}
+              onClick={() => setDraftOpen((v) => !v)}
+              className="flex min-h-8 items-center gap-1 rounded-md text-[13px] font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              <span>{draftOpen ? '收起草案内容' : `查看草案内容（${draftInfo.tasks.length || draftMeta.count} 个任务）`}</span>
+              <ChevronDown aria-hidden className={cn('size-4 transition-transform motion-reduce:transition-none', draftOpen && 'rotate-180')} />
+            </button>
+            {draftOpen && (
+              <div className="space-y-2 rounded-lg border bg-muted/35 px-3 py-2 text-muted-foreground [overflow-wrap:anywhere]">
+                {draftInfo.summary && <p className="text-foreground">{draftInfo.summary}</p>}
+                {draftInfo.tasks.length > 0 ? (
+                  <ol className="space-y-1">
+                    {draftInfo.tasks.map((task, idx) => (
+                      <li key={idx} className="flex items-start gap-1.5">
+                        <span className="shrink-0 tabular-nums">{idx + 1}.</span>
+                        <span className="min-w-0 flex-1 text-foreground">
+                          {task.side && !task.title.startsWith(task.side) ? `${task.side}：${task.title}` : task.title}
+                        </span>
+                        {task.assignee && <span className="shrink-0 text-xs">{task.assignee}</span>}
+                      </li>
+                    ))}
+                  </ol>
+                ) : draftInfo.detail ? (
+                  <Markdown text={replaceUtcWithBeijing(draftInfo.detail)} />
+                ) : (
+                  <p className="text-xs">暂无草案明细，可在 PM 私聊查看原草案。</p>
+                )}
+                {item.projectId && (
+                  <Link
+                    to="/p/$pid/pm"
+                    params={{ pid: item.projectId }}
+                    hash={draftInfo.decisionId}
+                    className="inline-flex min-h-8 items-center gap-1 text-xs font-medium text-foreground underline-offset-2 hover:underline"
+                  >
+                    在 PM 私聊查看原草案
+                    <ChevronRight aria-hidden className="size-3.5" />
+                  </Link>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </ChatCardText>
       {(actions.length > 0 || item.affectedTasks?.length || item.quotaTarget) && (
         <ChatCardInset className="px-3 pb-3">
