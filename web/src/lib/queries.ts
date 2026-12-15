@@ -597,7 +597,7 @@ function sendTransport(qc: QueryClient) {
 export function useSend() {
   const qc = useQueryClient()
   return useCallback(
-    (params: { conversationId: string; text: string; to?: string; images?: ChatImage[] }) => {
+    (params: { conversationId: string; text: string; to?: string; images?: ChatImage[]; replyToMessageId?: string }) => {
       sendOptimistic(qc, params, sendTransport(qc))
     },
     [qc],
