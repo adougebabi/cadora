@@ -219,6 +219,10 @@ func (s *Store) releaseSlot(tx *sql.Tx, now int64, task, run, reason string) err
 // A pool run can be reassigned even when every development slot is full.
 // Keep explicit assignments and conflict repairs on their own bot.
 func (f *flowTx) availableBot(kind, previous string) (string, error) {
+	return f.findAvailableBot(kind, previous, false)
+}
+
+func (f *flowTx) findAvailableBot(kind, previous string, keepPrevious bool) (string, error) {
 	p, err := projectTx(f.tx, f.t.ProjectID)
 	if err != nil {
 		return "", err
@@ -250,7 +254,7 @@ func (f *flowTx) availableBot(kind, previous string) (string, error) {
 		if kind == "design" && designRunsInCode(f.tx, f.t.PrototypeID, f.t.Branch, p.Settings) && !spaceHasFeature(f.tx, sp, FeatureDesignCode) {
 			continue
 		}
-		b, ok := pickPoolBot(f.tx, sp, p.ID, kind, f.t.Size, previous)
+		b, ok := pickRankedBot(f.tx, sp, p.ID, kind, f.t.Size, previous, nil, keepPrevious)
 		if !ok {
 			continue
 		}
@@ -284,8 +288,8 @@ func (s *Store) signalQueueChange() {
 	}
 }
 
-// Only investigate pool assignments with a missing, disabled or unusable
-// recipient. Leave the queue position, budgets and actual claim to NextRun.
+// Repair queued pool assignments whose recipient can no longer take the work.
+// Leave the queue position, budgets and actual claim to NextRun.
 func (s *Store) repairAssignments(tx *sql.Tx, now int64) error {
 	rows, err := tx.Query(`SELECT r.id,t.id,r.bot_id,r.kind,r.state FROM runs r JOIN tasks t ON t.id=r.task_id
  LEFT JOIN bots b ON b.id=r.bot_id
@@ -293,13 +297,13 @@ func (s *Store) repairAssignments(tx *sql.Tx, now int64) error {
  AND json_extract(nullif(r.result,''),'$.transientCount') IS NULL
  AND ((r.state='queued' AND (` + runnableTaskState + `))
  OR (r.state='suspended' AND t.state='parked' AND t.merge_repair_at=0 AND r.quota_reset_id=0
- AND NOT EXISTS (SELECT 1 FROM runs newer WHERE newer.task_id=t.id AND newer.rowid>r.rowid)))
- AND t.kind<>'parent'
- AND NOT EXISTS (SELECT 1 FROM runs live WHERE live.task_id=t.id AND live.state='running')
+ AND NOT EXISTS (SELECT 1 FROM runs newer WHERE newer.task_id=t.id AND newer.rowid>r.rowid)
  AND (b.id IS NULL OR b.deleted OR NOT b.enabled OR
  (json_array_length(b.levels)>0 AND NOT EXISTS (SELECT 1 FROM json_each(b.levels) WHERE value=t.size))
  OR NOT EXISTS (SELECT 1 FROM space_assignments a JOIN spaces sp ON sp.id=a.space_id
- JOIN engine_accounts e ON e.space_id=sp.id WHERE a.project_id=t.project_id AND sp.state='online' AND e.engine=b.engine AND ` + accountOpen("e", "b.id") + `))
+ JOIN engine_accounts e ON e.space_id=sp.id WHERE a.project_id=t.project_id AND sp.state='online' AND e.engine=b.engine AND ` + accountOpen("e", "b.id") + `))))
+ AND t.kind<>'parent'
+ AND NOT EXISTS (SELECT 1 FROM runs live WHERE live.task_id=t.id AND live.state='running')
  ORDER BY ` + dispatchOrder)
 	if err != nil {
 		return err
@@ -324,17 +328,27 @@ func (s *Store) repairAssignments(tx *sql.Tx, now int64) error {
 			}
 			continue
 		}
-		if err := s.heal(tx, now, c.task, "原派工没有可用的主引擎或接手人", func(f *flowTx, d diagnosis) error {
+		t, err := taskTx(tx, c.task)
+		if err != nil {
+			return err
+		}
+		f := &flowTx{tx: tx, t: t}
+		// A queued run can count against its own bot's WIP cap. Keep any
+		// eligible recipient before considering the ranking for a replacement.
+		bot, err := f.findAvailableBot(c.kind, firstNonEmpty(c.bot, t.BotID), true)
+		if err != nil {
+			return err
+		}
+		if bot == "" || bot == c.bot {
+			continue
+		}
+		if err := s.heal(tx, now, c.task, "原派工没有可用的引擎或接手人", func(f *flowTx, d diagnosis) error {
 			if d.blocked {
 				return nil
 			}
 			if _, kept := keptForQuota(tx, f.t.ProjectID, c.task, c.bot, c.kind); kept {
 				// Started and its bot is out of quota: it waits for that bot (T-158).
 				return nil
-			}
-			bot, err := f.availableBot(c.kind, firstNonEmpty(c.bot, f.t.BotID))
-			if err != nil || bot == "" || bot == c.bot {
-				return err
 			}
 			if err := f.assignQueued(c.run, bot); err != nil {
 				return err
