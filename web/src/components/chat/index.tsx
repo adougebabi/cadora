@@ -402,7 +402,8 @@ function useMessageReferences({ projectId, ...rest }: Omit<ReferenceContext, 'bo
   const onOpenChange = useFreshReferences(projectId)
   const bots = projectId ? [...all.filter(b => b.projectId === projectId), ...all.filter(b => b.projectId !== projectId)] : all
   const context = { ...rest, projectId, bots, repo, onOpenChange }
-  return { standard: messageReferences(context), bubble: messageReferences(context, true), status: messageReferences(context, true, true) }
+  const bubble = messageReferences(context, true)
+  return { standard: messageReferences(context), bubble, status: bubble }
 }
 
 /** Delayed spinner for slow sends so fast (<250ms) sends stay visually quiet (ui-spec C-06). */
