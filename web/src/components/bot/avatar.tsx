@@ -11,6 +11,15 @@ const eyeShape: Partial<Record<AvatarMood, string>> = {
   offline: 'closed',
 }
 
+const blinkStyles = `
+  .portrait.portrait-motion[data-blinking] .portrait-blink-eye {
+    transform: scale(1.4, .16);
+  }
+  .portrait.portrait-motion[data-mini][data-blinking] .portrait-blink-eye {
+    transform: scale(1.4, .28);
+  }
+`
+
 function Expression({ mini, eye, ink }: { mini: boolean; eye: number; ink: string }) {
   const color = mini ? '#14101b' : ink
   const width = [6, 8, 7][eye]
@@ -22,16 +31,15 @@ function Expression({ mini, eye, ink }: { mini: boolean; eye: number; ink: strin
           <g key={x} transform={mini ? `translate(${x} 10.5) scale(.24)` : `translate(${x} 60)`}
             strokeWidth={mini ? 4 : 2.8}>
             <g data-eye="open">
-              <rect className={i ? 'portrait-open-eyes portrait-right-eye' : 'portrait-open-eyes'}
+              <rect className={cn('portrait-open-eyes portrait-blink-eye', i === 1 && 'portrait-right-eye')}
                 x={-width / 2} y={-height / 2} width={width} height={height}
                 rx={width / 2} fill={color} stroke="none"/>
-              <path className="portrait-blink-lid" d="M-6 0H6" opacity="0"/>
             </g>
             <g data-eye="cross">
               <path stroke={color} strokeOpacity={mini ? .75 : .65} strokeWidth={mini ? 5.4 : 5.2} d="M-5 -5L5 5M5 -5L-5 5"/>
               <path stroke="#f8f5ff" strokeWidth={mini ? 3 : 3.4} d="M-5 -5L5 5M5 -5L-5 5"/>
             </g>
-            <path data-eye="smile" fill={color} stroke="none" d="M-7 3Q0 -13 7 3Q0 -5 -7 3Z"/>
+            <path data-eye="smile" d="M-6 2Q0 -9 6 2"/>
             <g data-eye="tired">
               {!mini && <path strokeWidth="1.6" d={i ? 'M-5 -6Q0 -6 4 -8' : 'M-4 -8Q0 -6 5 -6'}/>}
               <path d="M-5 -1Q0 0 5 -1Q4 5 0 5Q-4 5 -5 -1Z" fill="#fff7f4" strokeWidth="1.1"/>
@@ -46,7 +54,7 @@ function Expression({ mini, eye, ink }: { mini: boolean; eye: number; ink: strin
         <path data-mouth="focus" d="M-3 0H3"/>
         <path data-mouth="rest" d="M-4 0Q0 3.5 4 0"/>
         <path data-mouth="tired" d="M-4 2Q0 -3 4 2"/>
-        <ellipse data-mouth="cross" rx="3" ry="3.6" fill={mini ? ink : '#f39998'}/>
+        <circle data-mouth="cross" r="3.4" fill={mini ? ink : '#f39998'}/>
         <path data-mouth="smile" fill={mini ? ink : '#f39998'} d="M-5 -3Q0 -2 5 -3C5 7 -5 7 -5 -3Z"/>
       </g>
     </g>
@@ -129,7 +137,7 @@ export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,on
   const ref = usePortraitMotion(mood, mini, active, show(4), size, loopCelebration)
   const className = cn('portrait block shrink-0 overflow-hidden', active && 'portrait-motion')
   const expression = show(4) && <Expression {...{ mini, eye, ink }}/>
-  if(mini) return <svg aria-hidden width={size} height={size} viewBox="0 0 16 16" ref={ref} className={className} data-mood={mood} data-eye-shape={eyeShape[mood] ?? 'open'} data-mini="true">
+  const portrait = mini ? <svg aria-hidden width={size} height={size} viewBox="0 0 16 16" ref={ref} className={className} data-mood={mood} data-eye-shape={eyeShape[mood] ?? 'open'} data-mini="true">
     {show(1)&&<circle cx="8" cy="8" r="8" fill={palette[base][1]}/>}
     <g>
       {show(2)&&<g fill={fill}>
@@ -141,11 +149,10 @@ export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,on
       {show(5)&&<path d={miniFringe[hair]} fill={fill}/>}
       {show(6)&&<MiniAccessory item={item}/>}
     </g>
-  </svg>
-  return <svg aria-hidden width={size} height={size} viewBox="0 0 100 100" ref={ref} className={className} data-mood={mood} data-eye-shape={eyeShape[mood] ?? 'open'} strokeLinecap="round" strokeLinejoin="round">
+  </svg> : <svg aria-hidden width={size} height={size} viewBox="0 0 100 100" ref={ref} className={className} data-mood={mood} data-eye-shape={eyeShape[mood] ?? 'open'} strokeLinecap="round" strokeLinejoin="round">
     <g className="portrait-tone">
       {show(1)&&<circle r="50" cx="50" cy="50" fill={palette[base][1]}/>}
-      <g className="portrait-head">
+      <g className="portrait-head" style={{ transformOrigin: 'center' }}>
         <g transform={only === 4 ? 'translate(0 -10)' : 'translate(4 5) scale(.92)'} fill={fill} stroke={ink} strokeWidth="1">
           {show(2)&&<g className="portrait-layer portrait-hair">
             {hair===2&&[18,82].map(x=><g key={x} transform={`translate(${x} 74)`}><circle r="12"/><path d="M-12 2Q-7 -10 7 -8M-8 9Q-8 -2 11 -4M0 12Q2 2 11 1" fill="none"/></g>)}
@@ -184,6 +191,10 @@ export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,on
       </g>
     </>}
   </svg>
+  return <>
+    {active && <style href="cadora-portrait-blink" precedence="default">{blinkStyles}</style>}
+    {portrait}
+  </>
 }
 
 export function BotAvatar({role,mood,size=40,className,label,bot}:{role:Role|'inbox';seed?:number;shape?:string;mood?:AvatarMood;size?:number;className?:string;label?:string;bot?:Bot}){
