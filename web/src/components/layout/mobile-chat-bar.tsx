@@ -47,15 +47,11 @@ export function MobileChatBar({ testId, back, leading, title, actions, className
   )
 }
 
-/**
- * Title + one-line grey subtitle. The title row wraps when horizontal space is
- * tight so a project name is not crushed to one or two letters beside a suffix;
- * when space allows, everything stays on one line.
- */
+/** Single-line title and subtitle keep the shared header height as space changes. */
 export function MobileChatTitle({ title, subtitle, as: Title = 'div' }: { title: ReactNode; subtitle?: ReactNode; as?: 'div' | 'h1' }) {
   return (
     <div className="flex min-w-0 max-w-full flex-col items-start justify-center self-center text-start">
-      <Title className="flex min-w-0 max-w-full flex-wrap items-center gap-x-1 gap-y-0 text-[16px] font-semibold leading-5">{title}</Title>
+      <Title className="flex min-w-0 max-w-full items-center gap-1 overflow-hidden whitespace-nowrap text-[16px] font-semibold leading-5">{title}</Title>
       {subtitle && <div className="flex h-4 max-w-full items-center gap-1 overflow-hidden whitespace-nowrap text-xs font-normal leading-4 text-muted-foreground">{subtitle}</div>}
     </div>
   )

@@ -29,12 +29,10 @@ function ViewSwitcher({ name, view, onChange, boardCount, title, online, menu }:
       >
         <MobileChatTitle
           title={<>
-            <span className="max-w-full shrink-0 truncate">{name}</span>
-            <span className="inline-flex min-w-0 max-w-full shrink-0 items-center gap-1">
-              <span className="shrink-0 text-muted-foreground" aria-hidden>·</span>
-              <span className="min-w-0 truncate">{title}{view === 'board' && boardCount != null && ' (' + boardCount + ')'}</span>
-              <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+            <span className="min-w-0 truncate">
+              {name}<span className="mx-1 text-muted-foreground" aria-hidden>·</span>{title}{view === 'board' && boardCount != null && ' (' + boardCount + ')'}
             </span>
+            <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           </>}
           subtitle={online !== undefined && <span aria-label={online + ' 人在线'} className="flex items-center gap-1"><span className={cn('size-2 rounded-full', online ? 'bg-success' : 'bg-muted-foreground')}/>{online}</span>}
         />
