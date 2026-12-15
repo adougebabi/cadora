@@ -119,24 +119,45 @@ func (s *Store) RecentMessages(conversationID string, n int) ([]model.Message, e
 // step messages at a time — not one per new message as a sliding window would — so between those jumps the
 // history PM is sent only grows at the end and the model provider's prefix cache keeps matching it.
 func (s *Store) ChatWindow(conversationID string, least, step int) ([]model.Message, error) {
+	msgs, _, err := s.ChatWindowAt(conversationID, least, step)
+	return msgs, err
+}
+
+// ChatWindowAt is ChatWindow plus when the window's start last moved: the time of the message whose arrival
+// moved it there (the first message's time while it has never moved; 0 for an empty conversation). PM shows
+// the summary, facts and constraints as they stood then, so they change only together with the history and
+// the prompt prefix stays cacheable in between.
+func (s *Store) ChatWindowAt(conversationID string, least, step int) ([]model.Message, int64, error) {
 	all, err := s.RecentMessages(conversationID, int(^uint(0)>>1))
-	if err != nil {
-		return nil, err
+	if err != nil || len(all) == 0 {
+		return all, 0, err
 	}
 	if step < 1 {
 		step = 1
 	}
-	if len(all) > least {
-		all = all[(len(all)-least)/step*step:]
+	if len(all) <= least {
+		return all, all[0].At, nil
 	}
-	return all, nil
+	start := (len(all) - least) / step * step
+	return all[start:], all[start+least-1].At, nil
+}
+
+// SummaryAt is the rolling summary as it stood at the given time ("" when none was written by then).
+func (s *Store) SummaryAt(projectID string, at int64) (string, error) {
+	var out string
+	err := s.db.QueryRow("SELECT summary FROM pm_summaries WHERE project_id=? AND at<=? ORDER BY version DESC LIMIT 1", projectID, at).Scan(&out)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return out, err
 }
 
 // ---------- constraints: the person's own words, never summarised ----------
 
 type Constraint struct {
-	ID   string `json:"id"`
-	Text string `json:"text"`
+	ID      string `json:"id"`
+	Text    string `json:"text"`
+	Created int64  `json:"-"`
 }
 
 func (s *Store) AddConstraint(projectID, text, sourceMsg string) (*Constraint, error) {
@@ -164,7 +185,7 @@ func (s *Store) AddConstraint(projectID, text, sourceMsg string) (*Constraint, e
 }
 
 func (s *Store) Constraints(projectID string) ([]Constraint, error) {
-	rows, err := s.db.Query("SELECT id, text FROM constraints WHERE project_id=? AND state='active' AND kind='constraint' ORDER BY created", projectID)
+	rows, err := s.db.Query("SELECT id, text, created FROM constraints WHERE project_id=? AND state='active' AND kind='constraint' ORDER BY created", projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -172,7 +193,7 @@ func (s *Store) Constraints(projectID string) ([]Constraint, error) {
 	out := []Constraint{}
 	for rows.Next() {
 		var c Constraint
-		if err := rows.Scan(&c.ID, &c.Text); err != nil {
+		if err := rows.Scan(&c.ID, &c.Text, &c.Created); err != nil {
 			return nil, err
 		}
 		out = append(out, c)

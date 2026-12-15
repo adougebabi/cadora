@@ -20,6 +20,7 @@ import { useUi } from '@/store/ui'
 import type { Bot, TaskSize } from '@/lib/types'
 import { BotQuotaCard } from '@/components/quota'
 import { TierTable } from './tier-table'
+import { ReviewHours } from './review-hours'
 import { DeleteBotContent, useBotWork, useDeleteFlow } from './delete-bot'
 
 const sheetClass =
@@ -183,6 +184,7 @@ function BotDetail({ bot }: { bot: Bot }) {
 
       <EngineChoice bot={bot} />
       {(bot.role !== 'pm' || bot.engineKey === 'api') && <BotQuotaCard key={bot.engine} bot={bot} />}
+      {bot.role === 'pm' && !bot.deleted && <ReviewHours projectId={bot.projectId} />}
 
       <dl className="rounded-xl border bg-card p-1 text-[15px]">
         <div className="flex min-h-12 items-center gap-3 px-3">

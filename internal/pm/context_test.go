@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"cadora/internal/provider"
 	"cadora/internal/store"
@@ -89,9 +90,15 @@ func TestContextKeepsStablePrefixAndPutsStateLast(t *testing.T) {
 	if turn2[m-1].Content != "顺便把文案也改一下" || turn2[m-2].Role != "system" {
 		t.Fatalf("tail = %+v", turn2[m-2:])
 	}
-	for _, want := range []string{task.ID, "## 你最近做过的事", "## 之前对话的摘要\n他在修设置页"} {
+	for _, want := range []string{task.ID, "## 你最近做过的事"} {
 		if !strings.Contains(turn2[m-2].Content, want) {
 			t.Fatalf("state block misses %q: %s", want, turn2[m-2].Content)
+		}
+	}
+	// A summary written mid-window waits for the window to move (TestNewerMemoryWaitsForTheWindow).
+	for _, msg := range turn2 {
+		if strings.Contains(msg.Content, "他在修设置页") {
+			t.Fatalf("summary shown before the window moved: %+v", msg)
 		}
 	}
 	for _, msg := range turn2[:m-2] {
@@ -155,4 +162,70 @@ func TestHistoryWindowOnlyGrowsBetweenJumps(t *testing.T) {
 	if jumps == 0 || stable < 6*jumps {
 		t.Fatalf("stable turns = %d, jumps = %d", stable, jumps)
 	}
+}
+
+// Facts, constraints and the summary recorded after the window's start last moved are shown in the state
+// block (facts and constraints) or not yet (summary); when the window moves they join the stable prefix,
+// which then stays the same again until the next move.
+func TestNewerMemoryWaitsForTheWindow(t *testing.T) {
+	st, _ := opsSetup(t)
+	a := New(st, provider.Mock{})
+	clock := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	st.Now = func() time.Time { clock = clock.Add(time.Second); return clock }
+	say := func(i int) {
+		st.PostUserMessage("pm:demo", "第"+string(rune('A'+i%26))+"件事", "")
+		st.PostMessage("pm:demo", "pm", "text", map[string]any{"text": "好，记下了"})
+	}
+	for i := 0; i < 12; i++ { // 24 messages: the window has moved once
+		say(i)
+	}
+	before := buildContext(t, a)
+	if _, err := st.Remember("demo", "线上部署在 2 号机", nil, "", "pm", false); err != nil {
+		t.Fatal(err)
+	}
+	st.AddConstraint("demo", "不要动登录页", "")
+	st.SaveSummary("demo", "他在整理设置页", 0)
+	say(12)
+	cur := buildContext(t, a)
+	h := historyStart(cur)
+	if !reflect.DeepEqual(before[:historyStart(before)], cur[:h]) {
+		t.Fatalf("prefix changed mid-window:\n%+v\n%+v", before[:historyStart(before)], cur[:h])
+	}
+	state := stateBlock(cur)
+	for _, want := range []string{"## 他刚说过的约束（原话）\n- 不要动登录页", "## 刚记下的项目记忆\n- 线上部署在 2 号机"} {
+		if !strings.Contains(state, want) {
+			t.Fatalf("state block misses %q: %s", want, state)
+		}
+	}
+	if strings.Contains(state, "他在整理设置页") {
+		t.Fatalf("summary shown mid-window: %s", state)
+	}
+
+	for i := 13; i < 20; i++ { // past the next move (32 + 16 messages)
+		say(i)
+	}
+	cur = buildContext(t, a)
+	h = historyStart(cur)
+	prefix := ""
+	for _, m := range cur[:h] {
+		prefix += m.Content
+	}
+	for _, want := range []string{"线上部署在 2 号机", "不要动登录页", "## 之前对话的摘要\n他在整理设置页"} {
+		if !strings.Contains(prefix, want) {
+			t.Fatalf("prefix misses %q after the window moved", want)
+		}
+	}
+	if state := stateBlock(cur); strings.Contains(state, "刚记下") || strings.Contains(state, "刚说过") {
+		t.Fatalf("state block still lists them: %s", state)
+	}
+}
+
+// stateBlock is this turn's state: the last system message.
+func stateBlock(msgs []provider.Message) string {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == "system" {
+			return msgs[i].Content
+		}
+	}
+	return ""
 }
