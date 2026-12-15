@@ -43,7 +43,7 @@ export function ChatCardTitle({ children, className }: { children: ReactNode; cl
 }
 
 /**
- * Card body (C-20). Shown in full: no line clamp and no 展开 / 展开详情 / 收起 toggle (T-364); `detail` follows the text.
+ * Card body (C-20). Shown in full with no line clamp and no fold toggle (T-364); `detail` follows the text.
  */
 export function ChatCardBody({ children, className, detail }: {
   children?: ReactNode
