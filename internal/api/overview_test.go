@@ -9,11 +9,11 @@ import (
 func TestOverviewMatchesOwnEndpoints(t *testing.T) {
 	c := setup(t)
 	c.login()
-	code, body, _ := c.do("GET", "/api/v1/projects/cc/overview", "")
+	code, body, _ := c.do("GET", "/api/v1/projects/"+demoProjectID+"/overview", "")
 	if code != 200 {
 		t.Fatalf("overview = %d %v", code, body)
 	}
-	if body["cached"] != false || body["project"] != "cc" {
+	if body["cached"] != false || body["project"] != demoProjectID {
 		t.Fatalf("overview head = %v", body)
 	}
 	if _, ok := body["ms"].(float64); !ok {
@@ -22,8 +22,8 @@ func TestOverviewMatchesOwnEndpoints(t *testing.T) {
 	segs := body["segments"].(map[string]any)
 	own := map[string]string{
 		"spaces": "/api/v1/spaces",
-		"tasks":  "/api/v1/projects/cc/tasks",
-		"spend":  "/api/v1/projects/cc/spend",
+		"tasks":  "/api/v1/projects/" + demoProjectID + "/tasks",
+		"spend":  "/api/v1/projects/" + demoProjectID + "/spend",
 		"inbox":  "/api/v1/inbox",
 	}
 	if len(segs) != len(own) {
@@ -59,7 +59,7 @@ func TestOverviewMatchesOwnEndpoints(t *testing.T) {
 			t.Fatalf("%s differs from %s:\n got %s\nwant %s", name, path, g, w)
 		}
 	}
-	if code, body, _ := c.do("GET", "/api/v1/projects/cc/overview", ""); code != 200 || body["cached"] != true {
+	if code, body, _ := c.do("GET", "/api/v1/projects/"+demoProjectID+"/overview", ""); code != 200 || body["cached"] != true {
 		t.Fatalf("second overview = %d cached=%v", code, body["cached"])
 	}
 }
@@ -85,7 +85,7 @@ func TestOverviewUnknownProjectMarksSegments(t *testing.T) {
 
 func TestOverviewNeedsLogin(t *testing.T) {
 	c := setup(t)
-	if code, _, _ := c.do("GET", "/api/v1/projects/cc/overview", ""); code != 401 {
+	if code, _, _ := c.do("GET", "/api/v1/projects/"+demoProjectID+"/overview", ""); code != 401 {
 		t.Fatalf("unauthenticated = %d", code)
 	}
 }

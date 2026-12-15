@@ -31,7 +31,7 @@ func TestQuotaResetSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := (&api.Server{Store: st, Events: events.New(), DataDir: dir}).Handler(nil)
-	req := httptest.NewRequest("POST", "/api/v1/spaces/vps-a/quota-reset", strings.NewReader(`{"engine":"Codex"}`))
+	req := httptest.NewRequest("POST", "/api/v1/spaces/demo-node-amber/quota-reset", strings.NewReader(`{"engine":"Codex"}`))
 	req.AddCookie(&http.Cookie{Name: brand.SessionCookie, Value: session.Secret})
 	req.Header.Set("X-CSRF-Token", session.CSRF)
 	rec := httptest.NewRecorder()
@@ -45,7 +45,7 @@ func TestQuotaResetSession(t *testing.T) {
 	}
 	for _, sp := range spaces {
 		for _, e := range sp.Engines {
-			if sp.ID == "vps-a" && e.Name == "Codex" && len(e.Resets) == 1 && e.Resets[0].User == "me" && e.State == "ok" {
+			if sp.ID == "demo-node-amber" && e.Name == "Codex" && len(e.Resets) == 1 && e.Resets[0].User == "me" && e.State == "ok" {
 				return
 			}
 		}

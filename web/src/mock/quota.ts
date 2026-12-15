@@ -1,5 +1,5 @@
-// Demo quota usage (T-76). Two shared accounts: Claude Code on Mac (engine reports its windows) and Codex
-// on VPS-A (no windows, paused by a local judgement). Add ?quota=timeout or ?quota=empty to the page URL
+// Demo quota usage. Two shared accounts: Claude Code on 白砂演示节点 (engine reports its windows) and Codex
+// on 琥珀演示节点 (no windows, paused by a local judgement). Add ?quota=timeout or ?quota=empty to the page URL
 // to see the timeout and no-runs states.
 import { codexPause, apiStops, apiResetAt } from './data'
 import { ApiError } from '@/lib/http'
@@ -53,30 +53,30 @@ function accounts(scale: number): AccountQuota[] {
   const now = Date.now()
   const claudeBots = scale
     ? [
-        share('cc-dev-2', '小克', 'cc', 4, 0, 812_000, 64_300, scale),
-        share('cc-design-1', '阿绘', 'cc', 1, 1, 236_500, 21_800, scale, 'Claude Code 没跑完就结束了，没有返回 token 用量'),
+        share('mist-tide-dev-2', '砾印 Bot', 'mist-tide', 4, 0, 812_000, 64_300, scale),
+        share('mist-tide-design-1', '珊枝 Bot', 'mist-tide', 1, 1, 236_500, 21_800, scale, 'Claude Code 没跑完就结束了，没有返回 token 用量'),
       ]
     : []
   const codexBots = scale
     ? [
-        share('cc-dev-1', '码头', 'cc', 2, 1, 418_000, 37_900, scale, 'Codex 因额度不足提前结束，没有返回 token 用量'),
-        share('cad-dev', 'Codex Bot', 'cadora', 1, 0, 151_200, 12_400, scale),
+        share('mist-tide-dev-1', '页帆 Bot', 'mist-tide', 2, 1, 418_000, 37_900, scale, 'Codex 因额度不足提前结束，没有返回 token 用量'),
+        share('cad-dev', '折纸 Bot', 'cadora', 1, 0, 151_200, 12_400, scale),
       ]
     : []
-  const apiBots = scale ? [share('cc-dev-2', '小克', 'cc', 1, 0, 24600, 3200, 1)] : []
+  const apiBots = scale ? [share('mist-tide-dev-2', '砾印 Bot', 'mist-tide', 1, 0, 24600, 3200, 1)] : []
   return [
     ...[apiStops[0], apiStops[2]].map((item): AccountQuota => {
-      const bots = item.spaceId === 'mac' ? apiBots : []
+      const bots = item.spaceId === 'demo-node-ivory' ? apiBots : []
       const limited = !restored.has(item.spaceId + ':API 引擎') && (item.failure === 'balance' || now < apiResetAt)
       return {
-        spaceId: item.spaceId, spaceName: item.spaceId === 'mac' ? 'Mac' : 'VPS-A', engine: 'API 引擎',
+        spaceId: item.spaceId, spaceName: item.spaceId === 'demo-node-ivory' ? '白砂演示节点' : '琥珀演示节点', engine: 'API 引擎',
         state: limited ? 'limited' : 'unknown', windows: [], limitSource: 'engine',
         limitedUntil: limited && item.failure === 'rate' ? apiResetAt : undefined,
         limitReason: limited ? item.reason : undefined, reason: '服务商未返回可用额度', total: total(bots), bots,
       }
     }),
     {
-      spaceId: 'mac', spaceName: 'Mac mini', engine: 'Claude Code', state: 'ok',
+      spaceId: 'demo-node-ivory', spaceName: '白砂演示节点', engine: 'Claude Code', state: 'ok',
       windows: [
         { name: 'five_hour', utilization: 0.42, status: 'allowed', resetAt: now + 2.3 * hour },
         { name: 'seven_day', utilization: 0.18, status: 'allowed', resetAt: now + 86 * hour },
@@ -84,7 +84,7 @@ function accounts(scale: number): AccountQuota[] {
       checkedAt: now - 4 * 60_000, total: total(claudeBots), bots: claudeBots,
     },
     {
-      spaceId: 'vps-a', spaceName: 'VPS-A', engine: 'Codex', state: restored.has('vps-a:Codex') ? 'unknown' : 'limited',
+      spaceId: 'demo-node-amber', spaceName: '琥珀演示节点', engine: 'Codex', state: restored.has('demo-node-amber:Codex') ? 'unknown' : 'limited',
       reason: 'Codex 不返回订阅额度余量，只能看 token 消耗', windows: [],
       localPause: true, limitedUntil: codexPause.until, limitSource: 'local',
       limitReason: codexPause.limitReason,
@@ -96,17 +96,17 @@ function accounts(scale: number): AccountQuota[] {
 const limits = (): LimitEvent[] => [
   ...[apiStops[0], apiStops[2]].map((item): LimitEvent => ({
     runId: 'R-' + item.id.slice(2), at: apiResetAt - 30 * 60_000, engine: 'API 引擎',
-    spaceName: item.spaceId === 'mac' ? 'Mac' : 'VPS-A', source: 'engine', kind: item.failure,
+    spaceName: item.spaceId === 'demo-node-ivory' ? '白砂演示节点' : '琥珀演示节点', source: 'engine', kind: item.failure,
     detail: item.reason, raw: item.raw, resetAt: item.failure === 'rate' ? apiResetAt : undefined,
   })),
   {
-    runId: 'R-88', at: Date.now() - 40 * 60_000, engine: 'Codex', spaceName: 'VPS-A', source: 'local', kind: 'text',
+    runId: 'R-91088', at: Date.now() - 40 * 60_000, engine: 'Codex', spaceName: '琥珀演示节点', source: 'local', kind: 'text',
     detail: codexPause.limitReason,
-    raw: 'consecutive_failures=2, duration_seconds=120, commits=0, pause_seconds=3600', resetAt: codexPause.until,
+    raw: 'consecutive_failures=2, duration_seconds=120, commits=0, pause_seconds=2700', resetAt: codexPause.until,
   },
   {
-    runId: 'R-61', at: Date.now() - 30 * hour, engine: 'Claude Code', spaceName: 'Mac mini', source: 'engine', kind: 'rate_limit_event',
-    detail: '引擎报告窗口受限，账号未上报，5 小时窗口，剩余 0% / 上限 100%，详见 R-61 日志', resetAt: Date.now() - 27 * hour,
+    runId: 'R-91061', at: Date.now() - 30 * hour, engine: 'Claude Code', spaceName: '白砂演示节点', source: 'engine', kind: 'rate_limit_event',
+    detail: '引擎报告窗口受限，账号未上报，5 小时窗口，剩余 0% / 上限 100%，详见 R-91061 的演示用量事件', resetAt: Date.now() - 27 * hour,
     raw: '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"five_hour","resetsAt":1797000000,"unifiedWindows":{"five_hour":{"utilization":1,"status":"rejected"}}}}',
   },
 ]
@@ -128,7 +128,7 @@ export function botQuota(bot: { id: string; engine: string }, key: QuotaWindowKe
   const mine = accounts(windows[w.key].scale).filter((a) => a.engine === bot.engine && (bot.engine === 'API 引擎' || a.bots.some((b) => b.botId === bot.id) || mode() === 'empty'))
   const fallback: AccountQuota[] = mine.length
     ? mine
-    : [{ spaceId: 'vps-a', spaceName: 'VPS-A', engine: bot.engine, state: 'unknown', reason: `${bot.engine} 不返回订阅额度余量，只能看 token 消耗`, windows: [], total: total([]), bots: [] }]
+    : [{ spaceId: 'demo-node-amber', spaceName: '琥珀演示节点', engine: bot.engine, state: 'unknown', reason: `${bot.engine} 不返回订阅额度余量，只能看 token 消耗`, windows: [], total: total([]), bots: [] }]
   const usage = total(mine.flatMap((a) => a.bots.filter((b) => b.botId === bot.id)))
   return delay({ botId: bot.id, engine: bot.engine, window: w, usage, accounts: fallback, limits: limits().filter((l) => l.at >= w.start && l.engine === bot.engine && mine.some((a) => a.spaceName === l.spaceName)) })
 }

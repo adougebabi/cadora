@@ -12,8 +12,8 @@ for (const theme of ['light', 'dark']) {
     try {
       const context = await browser.newContext({ viewport: { width, height: 944 }, hasTouch: true, colorScheme: theme, serviceWorkers: 'block' })
       await context.addInitScript(t => { if (window === window.top) localStorage.setItem('theme', t) }, theme)
-      const task = { ...tasks.find(t => t.id === 'T-22') }
-      const screenshots = ['收藏夹列表', '空状态'].flatMap((name, i) => [375, 1280].map(viewport => ({
+      const task = { ...tasks.find(t => t.id === 'T-91022') }
+      const screenshots = ['摘录册列表', '空状态'].flatMap((name, i) => [375, 1280].map(viewport => ({
         name, path: i ? '/#/empty' : '/#/list', viewport, artifactId: 'A-' + i + '-' + viewport,
       })))
       const draft = { id: task.prototypeId, taskId: task.id, version: 2, state: 'draft', branch: 'design/collection', siteUrl: '/preview/index.html', screenshots, note: task.summary }
@@ -22,11 +22,11 @@ for (const theme of ['light', 'dark']) {
       const old = { id: 'P-8', taskId: task.id, version: 1, state: 'rejected', htmlArtifact: 'A-old', screenshots: [], note: '初版' }
       const segments = { tasks: [task], spaces, inbox: [], spend: { day: 'today', total: 0 } }
       const data = {
-        me: { user: 'demo', csrf: 'demo' }, projects, 'projects/cc': projects[0], 'projects/cc/bots': bots,
-        'projects/cc/overview': { segments: Object.fromEntries(Object.entries(segments).map(([k, data]) => [k, { data }])) },
-        'projects/cc/tasks': [task], 'projects/cc/labels': { presets: [], custom: [] }, 'tasks/T-22': task,
-        'tasks/T-22/verification': { screenshots: [], checks: [] }, 'prototypes/P-9': draft, 'prototypes/P-8': old,
-        'conversations/group:cc/messages': [{ kind: 'prototype', prototypeId: old.id, ...old }],
+        me: { user: 'demo', csrf: 'demo' }, projects, 'projects/mist-tide': projects.find(p => p.id === task.projectId), 'projects/mist-tide/bots': bots,
+        'projects/mist-tide/overview': { segments: Object.fromEntries(Object.entries(segments).map(([k, data]) => [k, { data }])) },
+        'projects/mist-tide/tasks': [task], 'projects/mist-tide/labels': { presets: [], custom: [] }, 'tasks/T-91022': task,
+        'tasks/T-91022/verification': { screenshots: [], checks: [] }, 'prototypes/P-9': draft, 'prototypes/P-8': old,
+        'conversations/group:mist-tide/messages': [{ kind: 'prototype', prototypeId: old.id, ...old }],
       }
       await context.route('**/*', route => {
         const url = new URL(route.request().url())
@@ -36,16 +36,16 @@ for (const theme of ['light', 'dark']) {
         }
         if (path.startsWith('/api/v1/')) {
           const key = path.slice(8)
-          if (key === 'conversations/group:cc/messages' && !url.searchParams.has('before')) {
-            return route.fulfill({ headers: { 'X-Next-Before': 'm1' }, json: [{ id: 'm1', kind: 'prototype', taskId: 'T-23', prototypeId: 'P-10', version: 1 }] })
+          if (key === 'conversations/group:mist-tide/messages' && !url.searchParams.has('before')) {
+            return route.fulfill({ headers: { 'X-Next-Before': 'm1' }, json: [{ id: 'm1', kind: 'prototype', taskId: 'T-91023', prototypeId: 'P-10', version: 1 }] })
           }
-          if (key === 'conversations/group:cc/images') return route.fulfill({ json: image })
+          if (key === 'conversations/group:mist-tide/images') return route.fulfill({ json: image })
           if (key === 'images/I-1') return route.fulfill({ contentType: image.mime, body: png })
-          if (key === 'tasks/T-22/actions/approve') {
+          if (key === 'tasks/T-91022/actions/approve') {
             task.state = 'done'
             draft.state = 'approved'
           }
-          if (key === 'tasks/T-22/feedback' && route.request().postDataJSON().text === '加大字号') {
+          if (key === 'tasks/T-91022/feedback' && route.request().postDataJSON().text === '加大字号') {
             const { images } = route.request().postDataJSON()
             expect(images).toEqual([image.id])
             draft.feedback = '加大字号'
@@ -59,7 +59,7 @@ for (const theme of ['light', 'dark']) {
       })
       const page = await context.newPage()
       page.on('pageerror', error => console.error(error.message))
-      await page.goto('http://app.test/#/p/cc/task/T-22')
+      await page.goto('http://app.test/#/p/mist-tide/task/T-91022')
       const panel = page.locator('section').filter({ has: page.getByRole('heading', { name: /原型预览/ }) })
       const frame = panel.locator('iframe')
       await expect(frame.contentFrame().locator('#list')).toBeVisible()
@@ -84,12 +84,12 @@ for (const theme of ['light', 'dark']) {
       await expect(frame).toHaveAttribute('src', '/api/v1/prototypes/P-8/view')
       await expect(panel.getByText('确认通过')).toHaveCount(0)
       await expect(frame.contentFrame().locator('#list')).toBeVisible()
-      await expect(panel.getByText('在新窗口打开')).toHaveAttribute('href', '#/proto/P-8?task=T-22')
+      await expect(panel.getByText('在新窗口打开')).toHaveAttribute('href', '#/proto/P-8?task=T-91022')
       await panel.getByText('第 2 版').click()
       const popup = page.waitForEvent('popup')
       await panel.getByText('在新窗口打开').click()
       const opened = await popup
-      await expect(opened).toHaveURL('http://app.test/#/proto/P-9?task=T-22')
+      await expect(opened).toHaveURL('http://app.test/#/proto/P-9?task=T-91022')
       await opened.close()
       await panel.locator('summary').first().click()
       await expect(page.locator('img[src*="/artifacts/"]')).toHaveCount(4)
@@ -115,7 +115,7 @@ for (const theme of ['light', 'dark']) {
       }
       await expect(panel.getByText('确认通过')).toHaveCount(0)
       await expect(page.getByText(theme === 'light' ? '已完成' : '待开发', { exact: true }).first()).toBeVisible()
-      await expect(page).toHaveURL(/#\/p\/cc\/task\/T-22$/)
+      await expect(page).toHaveURL(/#\/p\/mist-tide\/task\/T-91022$/)
       expect(task.state).toBe(theme === 'light' ? 'done' : 'ready')
       if (theme === 'dark') {
         await page.reload()
