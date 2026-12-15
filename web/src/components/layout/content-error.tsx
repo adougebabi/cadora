@@ -4,6 +4,8 @@ import { useRouter, useRouterState, type ErrorComponentProps } from '@tanstack/r
 import { Check, ChevronRight, Copy, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ErrorState, PageHeader } from '@/components/common'
+import { useIsDesktop } from '@/lib/use-desktop'
+import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { isChunkError, isRequestFailure, reloadNow } from '@/lib/chunk-recovery'
 
 const sections = [
@@ -47,7 +49,7 @@ export function ContentError({ error, componentStack, onReset }: { error: unknow
   if (requestFailure) {
     return (
       <>
-        <PageHeader title={title} back />
+        <ErrorHeader title={title} />
         <ErrorState onRetry={onReset} title={t('state.errorTitle')} detail={t('state.errorDetail')} />
       </>
     )
@@ -55,7 +57,7 @@ export function ContentError({ error, componentStack, onReset }: { error: unknow
 
   return (
     <div className="flex min-h-full flex-col">
-      <PageHeader title={title} back />
+      <ErrorHeader title={title} />
       <div className="flex flex-1 justify-center px-4 py-8 sm:items-center sm:py-12">
         <ErrorCard chunk={isChunkError(error)} onRetry={onReset} report={errorReport(error, componentStack)} />
       </div>
@@ -209,4 +211,10 @@ export class ContentErrorBoundary extends Component<{ resetKey: string; children
     }
     return this.props.children
   }
+}
+
+// Phones share the one mobile top bar; desktop keeps the original header untouched.
+function ErrorHeader({ title }: { title: string }) {
+  const desktop = useIsDesktop('(min-width: 769px)')
+  return desktop ? <PageHeader title={title} back /> : <MobilePageHeader testId="content-error-bar" title={`cadora · ${title}`} />
 }

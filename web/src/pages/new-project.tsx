@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button'
 import { PageHeader, Section, Segmented } from '@/components/common'
 import { useCreateProject, useSpaces } from '@/lib/queries'
 import { cn } from '@/lib/utils'
+import { useIsDesktop } from '@/lib/use-desktop'
+import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 
 const field = 'h-11 w-full rounded-lg border bg-card px-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50'
 
@@ -26,6 +28,7 @@ function slug(s: string) {
 
 export default function NewProjectPage() {
   const { t } = useTranslation()
+  const desktop = useIsDesktop('(min-width: 769px)')
   const navigate = useNavigate()
   const spaces = useSpaces()
   const create = useCreateProject()
@@ -44,7 +47,7 @@ export default function NewProjectPage() {
 
   return (
     <div className="min-h-svh pb-10">
-      <PageHeader back title={t('onboard.newTitle')} />
+      {desktop ? <PageHeader back title={t('onboard.newTitle')} /> : <MobilePageHeader testId="new-project-bar" title={`cadora · ${t('onboard.newTitle')}`} subtitle="仓库、目标分支与空间" />}
       <form
         className="mx-auto max-w-2xl space-y-6 px-3 py-4 lg:px-6"
         onSubmit={(e) => {
