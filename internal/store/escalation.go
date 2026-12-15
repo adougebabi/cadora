@@ -18,7 +18,7 @@ func reportProblem(tx *sql.Tx, now int64, project, key string, line chatLine, ki
 	if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	if err := postPMProactive(tx, now, project, line.Text, line.Detail, line.TaskID); err != nil {
+	if err := postPMAlert(tx, now, project, line); err != nil {
 		return err
 	}
 	d := model.Decision{ProjectID: project, TaskID: line.TaskID, Kind: kind, Question: question, Options: options, CreatedAt: now}

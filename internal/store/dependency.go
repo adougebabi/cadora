@@ -243,7 +243,7 @@ func checkDependencyChanges(tx *sql.Tx, now int64) (bool, error) {
 			if _, ok := old[key]; ok {
 				continue
 			}
-			if err := postPMProactive(tx, now, project, line.Text, line.Detail, line.TaskID); err != nil {
+			if err := postPMAlert(tx, now, project, line); err != nil {
 				return false, err
 			}
 			posted = true

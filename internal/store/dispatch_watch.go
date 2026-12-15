@@ -755,7 +755,7 @@ func (s *Store) watchProject(projectID string) error {
 		if len(d.Tasks) > 0 {
 			lead = d.Tasks[0]
 		}
-		return postPMProactive(tx, now, projectID, text, detail, lead)
+		return postPMAlert(tx, now, projectID, chatLine{Text: text, Detail: detail, TaskID: lead})
 	})
 }
 
