@@ -3,7 +3,7 @@ import type { Message, TextMessage } from '@/lib/types'
 export function addQuotedReplies(messages: Message[]): Message[] {
   function reply(id: string, conversationId: string, text: string, replyToMessageId: string, offset: number) {
     const at = Math.max(...messages.filter((message) => message.conversationId === conversationId).map((message) => message.at))
-    const message: TextMessage & { replyToMessageId: string } = {
+    const message: TextMessage = {
       id, conversationId, author: 'user', kind: 'text', at: at + offset, text, replyToMessageId,
     }
     return message

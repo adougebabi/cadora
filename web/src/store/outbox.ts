@@ -119,8 +119,9 @@ export function mergeMessages(serverMessages: Message[], outbox?: OutboxEntry[])
           m.author === 'user' &&
           m.text === entry.text &&
           (!entry.taskId || (m.taskId === entry.taskId && (entry.baseServerIds.size > 0 || m.at >= entry.at))) &&
-          (m.kind !== 'text' || ((m.to ?? '') === (entry.to ?? '') && sameImages(m.images, entry.images))) &&
-          (!('replyToMessageId' in m) ? !entry.replyToMessageId : m.replyToMessageId === entry.replyToMessageId) &&
+          (m.kind === 'text'
+            ? (m.to ?? '') === (entry.to ?? '') && sameImages(m.images, entry.images) && m.replyToMessageId === entry.replyToMessageId
+            : !entry.replyToMessageId) &&
           !entry.baseServerIds.has(m.id) &&
           !claimedServerIds.has(m.id),
       )

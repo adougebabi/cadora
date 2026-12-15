@@ -27,6 +27,13 @@ export const useQuoteDrafts = create<QuoteDrafts>((set) => ({
   }),
 }))
 
+export function canQuote(message: Message) {
+  return Boolean(message.id && message.author && message.conversationId) &&
+    message.kind !== 'progress' &&
+    (message.kind !== 'text' || (typeof message.text === 'string' && !message.localStatus && !message.streaming)) &&
+    (message.kind !== 'event' || typeof message.text === 'string')
+}
+
 export function quotePreview(message: Message, lookup: (author: string) => Bot | undefined, user?: string): QuotePreview {
   const author = lookup(message.author)?.name ?? (
     message.author === 'user' ? user || '用户'
@@ -37,7 +44,7 @@ export function quotePreview(message: Message, lookup: (author: string) => Bot |
   let text = ''
   switch (message.kind) {
     case 'text':
-      text = message.text || (message.images?.length ? `图片 · ${message.images.length} 张` : '')
+      text = message.statusSummary || message.text || message.detail || (message.images?.length ? `图片 · ${message.images.length} 张` : '')
       break
     case 'event': text = message.text; break
     case 'dispatch': text = message.title; break
@@ -48,12 +55,6 @@ export function quotePreview(message: Message, lookup: (author: string) => Bot |
     case 'investigation': text = message.title; break
   }
   return { id: message.id, author, summary: toPlainText(text || '') || '消息' }
-}
-
-export function quotedMessageId(message: Message) {
-  return 'replyToMessageId' in message && typeof message.replyToMessageId === 'string'
-    ? message.replyToMessageId
-    : undefined
 }
 
 function QuoteText({ quote }: { quote: QuotePreview }) {
@@ -129,7 +130,7 @@ export function QuoteSource({ messageId, own, highlighted, onQuote, children }: 
   messageId: string
   own: boolean
   highlighted: boolean
-  onQuote?: () => void
+  onQuote: () => void
   children: ReactNode
 }) {
   const [open, setOpen] = useState(false)
@@ -149,20 +150,17 @@ export function QuoteSource({ messageId, own, highlighted, onQuote, children }: 
     const escape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setOpen(false)
     }
-    const scroll = () => setOpen(false)
     document.addEventListener('pointerdown', dismiss, true)
     document.addEventListener('keydown', escape)
-    document.addEventListener('scroll', scroll, true)
     return () => {
       document.removeEventListener('pointerdown', dismiss, true)
       document.removeEventListener('keydown', escape)
-      document.removeEventListener('scroll', scroll, true)
     }
   }, [open])
 
   function startPress(event: PointerEvent<HTMLDivElement>) {
     held.current = false
-    if (!onQuote || event.pointerType === 'mouse' || !event.isPrimary ||
+    if (event.pointerType === 'mouse' || !event.isPrimary ||
         (event.target instanceof Element && event.target.closest('[data-quote-control]'))) return
     cancelPress()
     gesture.current = {
@@ -194,19 +192,18 @@ export function QuoteSource({ messageId, own, highlighted, onQuote, children }: 
         }
       }}>
       {children}
-      {onQuote && (
-        <Button type="button" variant="outline" data-quote-control
-          className={cn('absolute top-0 z-[1] bg-popover text-xs [@media(pointer:coarse)]:h-11',
-            own ? 'start-0' : 'end-0',
-            !open && 'pointer-events-none opacity-0 focus-visible:pointer-events-auto focus-visible:opacity-100 [@media(hover:hover)]:group-hover/quote:pointer-events-auto [@media(hover:hover)]:group-hover/quote:opacity-100')}
-          onClick={() => {
-            setOpen(false)
-            onQuote()
-          }}>
-          <Reply className="size-4" data-icon="inline-start" aria-hidden />
-          引用
-        </Button>
-      )}
+      <Button type="button" variant="outline" data-quote-control
+        className={cn('bg-popover text-xs [@media(pointer:coarse)]:h-11',
+          open
+            ? 'ms-auto mt-1 flex h-11 w-fit'
+            : cn('absolute top-0 z-[1] pointer-events-none opacity-0 focus-visible:pointer-events-auto focus-visible:opacity-100 [@media(hover:hover)]:group-hover/quote:pointer-events-auto [@media(hover:hover)]:group-hover/quote:opacity-100', own ? 'start-0' : 'end-0'))}
+        onClick={() => {
+          setOpen(false)
+          onQuote()
+        }}>
+        <Reply className="size-4" data-icon="inline-start" aria-hidden />
+        引用
+      </Button>
     </div>
   )
 }

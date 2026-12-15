@@ -17,7 +17,7 @@ import { CardLabels } from '@/components/task/labels'
 import { DesignChatCard, DesignProgress } from '@/components/design/chat-card'
 import { TraceButton } from '@/components/task/trace'
 import { ScreenshotThumb } from '@/components/task/screens'
-import { skipError, useAllBots, useDecide, useProjects, useRetrySend, useSend, useTaskAction } from '@/lib/queries'
+import { skipError, useAllBots, useDecide, useMe, useProjects, useRetrySend, useSend, useTaskAction } from '@/lib/queries'
 import { api } from '@/lib/backend'
 import { CommitCard, DevelopmentCard } from './replies'
 import { AcceptanceProgress, StructuredAcceptanceCard } from './acceptance-card'
@@ -33,6 +33,7 @@ import { MentionChip, mentionCapsule, messageReferences, useFreshReferences, typ
 import { InvestigationCard } from './investigation'
 import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskCardHead, TaskRef, TaskRefChip, cardRowClass } from './card'
 import { AttachNoticeBar, AttachTray, BubbleImages } from './images'
+import { canQuote, ComposerQuote, QuoteSource, SentQuote, quotePreview, useQuoteDrafts, useQuoteNavigation } from './quote'
 import { addImageFiles, restoredImageCount, restoreImages } from '@/lib/attach'
 import { IMAGE_ACCEPT, MAX_IMAGES } from '@/lib/images'
 import { EMPTY_PENDING, useAttachments } from '@/store/attachments'
@@ -244,6 +245,32 @@ export function MessageList({
   }
   const follow = useFollowBottom(end, listRef, lastKey, messages.length, autoScroll, latestSendingId)
   const { release: releaseFollow } = follow
+  const { highlightedQuote, locateQuote } = useQuoteNavigation(listRef, releaseFollow)
+  const selectQuote = useQuoteDrafts((s) => s.select)
+  const user = useMe().data?.user
+  const quoteSources = new Map(messages.filter(canQuote).map((m) => [m.id, m]))
+
+  function renderQuotedRow(message: Message, row: ReactNode) {
+    if (!canQuote(message)) return row
+    return (
+      <QuoteSource messageId={message.id} own={message.author === 'user'} highlighted={highlightedQuote === message.id}
+        onQuote={() => {
+          selectQuote(message.conversationId, quotePreview(message, lookup, user))
+          document.getElementById(`composer-input-${message.conversationId}`)?.focus({ preventScroll: true })
+        }}>
+        {row}
+      </QuoteSource>
+    )
+  }
+
+  function renderSentQuote(message: Message) {
+    const replyTo = message.kind === 'text' ? message.replyToMessageId : undefined
+    if (!replyTo) return
+    const source = quoteSources.get(replyTo)
+    const quote = source?.conversationId === message.conversationId ? quotePreview(source, lookup, user) : undefined
+    return <SentQuote quote={quote} onLocate={() => locateQuote(replyTo)} />
+  }
+
   const isDirectPm = messages.some((m) => m.conversationId?.startsWith('pm:'))
   const jumpToDecision = useCallback((decisionId: string) => {
     const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
@@ -303,8 +330,8 @@ export function MessageList({
                   return (
                     <MarkdownReferences.Provider key={update.id} value={group ? references.bubble : references.standard}>
                       <MessageBoundary message={update}>
-                        <MessageRow {...{directPm, compact, taskById, lookup, onTaskClick, highlightedDecision}} message={update}
-                          showHead={!sameUpdateAuthor} onRetry={retrySend} onDecisionClick={jumpToDecision} />
+                        {renderQuotedRow(update, <MessageRow {...{directPm, compact, taskById, lookup, onTaskClick, highlightedDecision}} message={update}
+                          showHead={!sameUpdateAuthor} onRetry={retrySend} onDecisionClick={jumpToDecision} quote={renderSentQuote(update)} />)}
                       </MessageBoundary>
                     </MarkdownReferences.Provider>
                   )
@@ -339,7 +366,7 @@ export function MessageList({
             <MarkdownReferences.Provider value={group && (m.kind === 'event' || (m.kind === 'text' && !m.retry)) ? references.bubble : references.standard}>
               <MessageBoundary message={m}>
                 {newDay && <DaySeparator at={m.at} />}
-                <MessageRow
+                {renderQuotedRow(m, <MessageRow
                   directPm={directPm}
                   compact={compact}
                   message={message}
@@ -350,8 +377,9 @@ export function MessageList({
                   onDecisionClick={jumpToDecision}
                   highlightedDecision={highlightedDecision}
                   onRetry={retrySend}
+                  quote={renderSentQuote(m)}
                   newerDesign={m.kind === 'prototype' ? latestDesign.get(`${m.conversationId}|${m.taskId}`) : undefined}
-                />
+                />)}
               </MessageBoundary>
             </MarkdownReferences.Provider>
           </li>
@@ -442,6 +470,7 @@ function MessageRow({
   onDecisionClick,
   highlightedDecision,
   onRetry,
+  quote,
   newerDesign,
 }: {
   directPm?: Bot
@@ -454,6 +483,7 @@ function MessageRow({
   onDecisionClick?: (id: string) => void
   highlightedDecision?: string | null
   onRetry?: RetryFn
+  quote?: ReactNode
   /** Newest version of this design in the conversation (prototype cards only). */
   newerDesign?: number
 }) {
@@ -504,6 +534,7 @@ function MessageRow({
     const hasText = m.text.trim() !== '' || !!m.detail || !!target
     return (
       <div className="flex flex-col items-end gap-1.5">
+        {quote && <div className="flex max-w-[86%] justify-end sm:max-w-[80%] lg:max-w-xl">{quote}</div>}
         <div className="flex max-w-[86%] items-end gap-2 sm:max-w-[80%] lg:max-w-xl">
           {sending && <SendingIndicator />}
           <ChatCard
@@ -597,6 +628,7 @@ function MessageRow({
             {!quota && (!compact || framed || !!acceptance || !!development || groupText || mergeConfirmation) && <TimeAgo at={m.at} />}
           </div>
         )}
+        {quote}
         {compact && !framed && m.kind === 'decision' && m.resolved && !m.chosen ?
           <p className="py-2 text-sm text-muted-foreground">已处理 · {m.question}（未记录选项）</p>
           : compact && group && m.kind === 'decision' && m.resolved && m.chosen ?
@@ -1372,6 +1404,8 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
   const { t } = useTranslation()
   const draft = useUi((s) => s.drafts[conversationId] ?? '')
   const setDraft = useUi((s) => s.setDraft)
+  const quote = useQuoteDrafts((s) => s.byConversation[conversationId])
+  const selectQuote = useQuoteDrafts((s) => s.select)
   const send = useSend()
   const pending = useAttachments((s) => s.byConv[conversationId] ?? EMPTY_PENDING)
   const hasNotice = useAttachments((s) => !!s.notice[conversationId])
@@ -1392,10 +1426,12 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
     const images = (st.byConv[conversationId] ?? EMPTY_PENDING).flatMap((p) => (p.status === 'done' && p.image ? [p.image] : []))
     const text = (useUi.getState().drafts[conversationId] ?? '').trim()
     if (!text && images.length === 0) return
+    const replyToMessageId = useQuoteDrafts.getState().byConversation[conversationId]?.id
     setDraft(conversationId, '')
+    selectQuote(conversationId)
     st.clear(conversationId)
     st.setNotice(conversationId, null)
-    send({ conversationId, text, images })
+    send({ conversationId, text, images, replyToMessageId })
     onSent?.()
   }
   const blockedByFailed = () =>
@@ -1435,11 +1471,16 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
         }}
       >
         <div data-testid="composer-frame" className="max-[769px]:rounded-[24px] max-[769px]:p-0 rounded-2xl border bg-card p-2 transition-shadow focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
+          {quote && <ComposerQuote quote={quote} onRemove={() => {
+            selectQuote(conversationId)
+            focusInput()
+          }} />}
           <AttachTray conversationId={conversationId} onFocusInput={focusInput} />
           <AttachNoticeBar conversationId={conversationId} onFocusInput={focusInput} />
           <div className="max-[769px]:flex max-[769px]:items-center">
           <textarea
             ref={taRef}
+            id={`composer-input-${conversationId}`}
             rows={1}
             value={draft}
             onChange={(e) => setDraft(conversationId, e.target.value)}
@@ -1473,7 +1514,7 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
             placeholder={placeholder}
             aria-label={placeholder}
             aria-invalid={hasNotice || undefined}
-            aria-describedby={hasNotice ? `composer-hint-${conversationId} attach-notice-${conversationId}` : `composer-hint-${conversationId}`}
+            aria-describedby={[`composer-hint-${conversationId}`, hasNotice && `attach-notice-${conversationId}`, quote && 'composer-quote'].filter(Boolean).join(' ')}
             className="max-[769px]:min-w-0 max-[769px]:flex-1 max-[769px]:mb-0! max-[769px]:h-11 max-[769px]:overflow-hidden max-[769px]:whitespace-pre max-[769px]:p-0 max-[769px]:leading-[44px]! block max-h-40 min-h-10 max-lg:min-h-11 max-lg:mb-2 w-full resize-none border-0 bg-transparent px-2 py-1.5 leading-normal outline-none [field-sizing:content] placeholder:text-muted-foreground"
           />
           <div className="flex items-center gap-1 max-[769px]:contents">
