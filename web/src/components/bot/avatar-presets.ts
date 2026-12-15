@@ -42,12 +42,12 @@ export const palette = [
 ]
 export const roles = ['PM','开发','验收','设计','运维']
 export const faces = ['圆脸','鹅蛋脸','尖下巴']
-export const eyes = ['圆眼','杏眼','凤眼']
+export const eyes = ['圆眼','杏眼','凤眼','星点眼']
 export const skins = [
   ['瓷白','#fff4ee'],['蜜桃','#ffecdf'],['暖杏','#f6c69d'],['小麦','#d99a70'],['棕褐','#b87959']
 ]
 export type Look = AvatarLook
-export const presets = roles.map((_,i)=>({hair:[0,1,2,3,1][i],color:i,item:i,face:[0,2,1,0,1][i],skin:[1,1,0,1,2][i],eye:[0,2,0,1,2][i]}))
+export const presets = roles.map((_,i)=>({hair:[0,1,2,3,1][i],color:i,item:i,face:[0,2,1,0,1][i],skin:[1,1,0,1,2][i],eye:[0,2,0,3,2][i]}))
 export function roleIndex(bot:Bot){
   return /devops|运维/i.test(bot.name) || bot.id.endsWith('-ops') ? 4 : roleMap[bot.role]
 }

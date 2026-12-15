@@ -15,8 +15,10 @@ const blinkStyles = `
 
 function Expression({ mini, eye, ink }: { mini: boolean; eye: number; ink: string }) {
   const color = mini ? '#14101b' : ink
-  const width = [6, 8, 7][eye]
-  const height = [12, 12, 10][eye]
+  const width = [6, 8, 7, 8][eye]
+  const height = [12, 12, 10, 12.5][eye]
+  // Star-point eyes: two white highlights, dropped below 24px where they would only blur the eye.
+  const sparkle = eye === 3 && !mini
   return (
     <g className="portrait-expression" stroke={color} fill="none" strokeLinecap="round" strokeLinejoin="round">
       <g className="eyes">
@@ -24,9 +26,13 @@ function Expression({ mini, eye, ink }: { mini: boolean; eye: number; ink: strin
           <g key={x} transform={mini ? `translate(${x} 10.5) scale(.24)` : `translate(${x} 60)`}
             strokeWidth={mini ? 4 : 2.8}>
             <g data-eye="open">
-              <rect className={cn('portrait-open-eyes portrait-blink-eye', i === 1 && 'portrait-right-eye')}
-                x={-width / 2} y={-height / 2} width={width} height={height}
-                rx={width / 2} fill={color} stroke="none"/>
+              <g className={cn('portrait-open-eyes portrait-blink-eye', i === 1 && 'portrait-right-eye')}>
+                <rect x={-width / 2} y={-height / 2} width={width} height={height} rx={width / 2} fill={color} stroke="none"/>
+                {sparkle && <g fill="#fff" stroke="none">
+                  <circle cx="-1.3" cy="-3" r="1.7"/>
+                  <circle cx="1.6" cy="2.9" r=".85"/>
+                </g>}
+              </g>
             </g>
             <path data-eye="cross" strokeWidth={mini ? 4.4 : 2.6} d="M-4.5 -4.5L4.5 4.5M4.5 -4.5L-4.5 4.5"/>
             <path data-eye="smile" d="M-6 2Q0 -9 6 2"/>
@@ -115,15 +121,16 @@ function MiniAccessory({item}:{item:number}){
   }
 }
 
-export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,only}:{
-  look:Look;base:number;mood?:AvatarMood;size:number;hidden?:number[];small?:boolean;only?:number
+/** `still` draws the current expression without motion, for option thumbnails that sit many to a screen. */
+export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,only,still=false}:{
+  look:Look;base:number;mood?:AvatarMood;size:number;hidden?:number[];small?:boolean;only?:number;still?:boolean
 }){
   const systemReduced = useSystemReducedMotion()
   const reducedMotion = useUi(s => s.reduceAvatarMotion) || systemReduced
   const {hair,color,item,face,skin,eye}=look
   const [,,fill,ink,shine]=palette[color]
   const show=(n:number)=>only===undefined?!hidden.includes(n):only===n
-  const active = !reducedMotion && only === undefined
+  const active = !reducedMotion && only === undefined && !still
   const mini = size <= 20
   const ref = usePortraitMotion(mood, mini, active, show(4), size)
   const className = cn('portrait block shrink-0 overflow-hidden', active && 'portrait-motion')
