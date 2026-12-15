@@ -34,6 +34,7 @@ const (
 	RetroPMMiss          = "pm_verdict_miss" // PM said pass (or recommended an option), the person chose otherwise
 	RetroCheckRepeat     = "check_repeat"    // the same check failed on several tasks
 	RetroCrossPlatform   = "cross_platform"  // a one-device task changed shared code, the other device needed a fix
+	RetroEnvFailure      = "env_failure"     // send-backs caused by the environment (network, engine process, worktree), not the work
 )
 
 // RetroDigest is one period's trouble, sorted by cost within each kind.
@@ -50,8 +51,9 @@ type RetroDigest struct {
 type RetroTotals struct {
 	Tasks       int     `json:"tasks"`       // tasks with work in the period
 	Done        int     `json:"done"`        // of those, done now
-	Reworks     int     `json:"reworks"`     // send-backs in the period (all causes)
+	Reworks     int     `json:"reworks"`     // send-backs in the period (all causes; hand-backs that "不算打回" excluded)
 	ByPerson    int     `json:"byPerson"`    // of those, the person sent it back (merge card or prototype)
+	EnvBacks    int     `json:"envBacks"`    // of those, caused by the environment rather than the work
 	Conflicts   int     `json:"conflicts"`   // merge-queue conflict repairs (tasks' running totals)
 	Cost        float64 `json:"cost"`        // USD of runs in the period (API-price estimate)
 	ReworkCost  float64 `json:"reworkCost"`  // of that, runs after a task's first send-back in the period
@@ -77,7 +79,34 @@ type retroTask struct {
 	cost, reworkCost           float64
 	first, firstBack, lastEnd  int64
 	backs, personBacks         int
-	notes                      []string
+	envBacks                   int
+	notes, envNotes            []string
+}
+
+// workBacks are the send-backs about the work itself, not the environment it ran in.
+func (t *retroTask) workBacks() int { return t.backs - t.envBacks }
+
+// Send-back causes, read from the note the flow writes on each rework dispatch line.
+const (
+	backSkip   = "skip"   // not a send-back: a conflict handed back "不算打回", or the person granting more tries
+	backPerson = "person" // the person sent it back (merge card, or a prototype)
+	backEnv    = "env"    // the environment failed: network, engine process, git worktree, missing tools
+	backWork   = "work"   // checks or the dev step failed on the work itself
+)
+
+// envWords in a send-back note mark a failure of the environment, not of the work.
+var envWords = regexp.MustCompile(`EAI_AGAIN|ECONNRESET|ETIMEDOUT|Can't reach the API|(?:codex|claude|gemini|opencode|git(?: [a-z-]+)?): exit status|: not found|not a git repository|准备工作区失败|"stop_reason"`)
+
+func backCause(note string) string {
+	switch {
+	case strings.Contains(note, "不算打回"), strings.HasPrefix(note, "你决定再给"):
+		return backSkip
+	case strings.HasPrefix(note, "被你打回"), strings.HasPrefix(note, "他看了设计"):
+		return backPerson
+	case envWords.MatchString(note):
+		return backEnv
+	}
+	return backWork
 }
 
 // fixWords in a title mark a task that repairs or restores what an earlier one did.
@@ -119,6 +148,7 @@ func (s *Store) Retro(projectID string, since, until int64) (*RetroDigest, error
 		}
 		d.Totals.Reworks += t.backs
 		d.Totals.ByPerson += t.personBacks
+		d.Totals.EnvBacks += t.envBacks
 		d.Totals.Conflicts += t.conflictCount
 	}
 
@@ -141,6 +171,7 @@ func (s *Store) Retro(projectID string, since, until int64) (*RetroDigest, error
 	}
 	d.Issues = append(d.Issues, checks...)
 	d.Issues = append(d.Issues, retroCrossPlatform(tasks, order)...)
+	d.Issues = append(d.Issues, retroEnvFailures(tasks, order)...)
 	if d.Anomalies, err = retroAnomalies(tx, projectID, since, until); err != nil {
 		return nil, err
 	}
@@ -205,9 +236,20 @@ func retroBacks(tx *sql.Tx, projectID string, since, until int64, tasks map[stri
 		if t == nil {
 			continue
 		}
+		cause := backCause(note)
+		if cause == backSkip {
+			continue
+		}
 		t.backs++
-		if strings.HasPrefix(note, "被你打回") {
+		switch cause {
+		case backPerson:
 			t.personBacks++
+		case backEnv:
+			t.envBacks++
+			if len(t.envNotes) < 3 {
+				t.envNotes = append(t.envNotes, retroTrim(note, 120))
+			}
+			continue // the work was not judged: no rework cost starts here, and the note is told apart
 		}
 		if t.firstBack == 0 {
 			t.firstBack = at
@@ -290,7 +332,7 @@ func retroConflicts(tasks map[string]*retroTask, order []string) []RetroIssue {
 		t := tasks[id]
 		if t.conflictCount >= RetroConflictRepeat {
 			out = append(out, RetroIssue{Kind: RetroConflictProcess, Subject: id, Tasks: []string{id}, Cost: t.cost,
-				Detail: t.title + "：合并冲突 " + itoa(t.conflictCount) + " 次，冲突文件 " + strings.Join(capList(t.conflicts, 5), "、")})
+				Detail: t.title + "：合并冲突 " + itoa(t.conflictCount) + " 次" + conflictFiles(t.conflicts)})
 		}
 		for _, f := range t.conflicts {
 			byFile[f] = append(byFile[f], id)
@@ -304,37 +346,61 @@ func retroConflicts(tasks map[string]*retroTask, order []string) []RetroIssue {
 	return capKind(out)
 }
 
-// retroHotspots: a file changed by RetroHotspotTasks+ tasks of the period, at least one of which is a fix
-// or was sent back, is one target reopened again and again. Files with the same set of tasks are merged.
+// troubled: the task fixes or restores earlier work, or the person sent it back (a merge card or a prototype).
+func (t *retroTask) troubled(feedback map[string][]string) bool {
+	return fixWords.MatchString(t.title) || t.personBacks > 0 || len(feedback[t.id]) > 0
+}
+
+// retroHotspots: one target reopened again and again. A file is hot when at least two tasks of the period
+// on it were troubled and they are at least half of the tasks that changed it, so a shared file every
+// feature touches (types, mock data, the store) is not hot because some of those features had trouble.
+// Files are grouped by their troubled tasks; the issue lists every task that changed them.
 func retroHotspots(tasks map[string]*retroTask, order []string, feedback map[string][]string) []RetroIssue {
-	byFile := map[string][]string{}
+	all := map[string][]string{}
+	hot := map[string][]string{}
 	for _, id := range order {
-		for _, f := range tasks[id].changed {
-			byFile[f] = append(byFile[f], id)
+		t := tasks[id]
+		for _, f := range t.changed {
+			all[f] = append(all[f], id)
+			if t.troubled(feedback) {
+				hot[f] = append(hot[f], id)
+			}
+		}
+	}
+	for f, ts := range hot {
+		if len(all[f]) < RetroHotspotTasks || len(ts)*2 < len(all[f]) {
+			delete(hot, f)
 		}
 	}
 	var out []RetroIssue
-	for _, g := range groupFiles(byFile, RetroHotspotTasks) {
-		var fixes, backs int
+	for _, g := range groupFiles(hot, 2) {
+		var ids []string
+		for _, id := range order {
+			for _, f := range g.files {
+				if slices.Contains(tasks[id].changed, f) {
+					ids = append(ids, id)
+					break
+				}
+			}
+		}
+		var fixes, backs, person int
 		var fb []string
-		for _, id := range g.tasks {
+		titles := make([]string, 0, len(ids))
+		for _, id := range ids {
 			t := tasks[id]
 			if fixWords.MatchString(t.title) {
 				fixes++
 			}
-			backs += t.backs
+			if t.personBacks > 0 || len(feedback[id]) > 0 {
+				person++
+			}
+			backs += t.workBacks()
 			fb = append(fb, feedback[id]...)
+			titles = append(titles, id+" "+t.title)
 		}
-		if fixes == 0 && backs == 0 {
-			continue // busy shared files are not a problem by themselves
-		}
-		titles := make([]string, 0, len(g.tasks))
-		for _, id := range g.tasks {
-			titles = append(titles, id+" "+tasks[id].title)
-		}
-		out = append(out, RetroIssue{Kind: RetroHotspot, Subject: strings.Join(capList(g.files, 3), "、"), Files: g.files, Tasks: g.tasks,
-			Reworks: backs, Cost: sumCost(tasks, g.tasks), Feedback: capList(fb, 6),
-			Detail: itoa(len(g.tasks)) + " 个任务改了同一处，其中 " + itoa(fixes) + " 个是修复或补回，共打回 " + itoa(backs) + " 次：" + strings.Join(capList(titles, 8), "；")})
+		out = append(out, RetroIssue{Kind: RetroHotspot, Subject: strings.Join(capList(g.files, 3), "、"), Files: g.files, Tasks: ids,
+			Reworks: backs, Cost: sumCost(tasks, ids), Feedback: capList(fb, 6),
+			Detail: itoa(len(ids)) + " 个任务改了同一处，其中 " + itoa(fixes) + " 个是修复或补回、" + itoa(person) + " 个被你打回过，共打回 " + itoa(backs) + " 次：" + strings.Join(capList(titles, 8), "；")})
 	}
 	return capKind(out)
 }
@@ -344,12 +410,17 @@ func retroReworkHeavy(tasks map[string]*retroTask, order []string, feedback map[
 	var out []RetroIssue
 	for _, id := range order {
 		t := tasks[id]
-		if t.backs < RetroReworkHot {
+		n := t.workBacks()
+		if n < RetroReworkHot {
 			continue
 		}
-		out = append(out, RetroIssue{Kind: RetroReworkHeavy, Subject: id, Tasks: []string{id}, Reworks: t.backs, Cost: t.cost,
+		env := ""
+		if t.envBacks > 0 {
+			env = "，另有 " + itoa(t.envBacks) + " 次是环境故障，不算在内"
+		}
+		out = append(out, RetroIssue{Kind: RetroReworkHeavy, Subject: id, Tasks: []string{id}, Reworks: n, Cost: t.cost,
 			Feedback: capList(feedback[id], 6),
-			Detail:   t.title + "：打回 " + itoa(t.backs) + " 次（你打回 " + itoa(t.personBacks) + " 次）；" + strings.Join(t.notes, "；")})
+			Detail:   t.title + "：打回 " + itoa(n) + " 次（你打回 " + itoa(t.personBacks) + " 次" + env + "）；" + strings.Join(t.notes, "；")})
 	}
 	return capKind(out)
 }
@@ -370,7 +441,7 @@ func retroPassedRejected(tx *sql.Tx, projectID string, since, until int64, tasks
 		if failed > 0 {
 			continue
 		}
-		n := t.personBacks + len(feedback[id])
+		n := max(t.personBacks, len(feedback[id])) // a prototype send-back is both a feedback row and a dispatch line
 		out = append(out, RetroIssue{Kind: RetroPassedRejected, Subject: id, Tasks: []string{id}, Reworks: n, Cost: t.cost,
 			Feedback: capList(feedback[id], 6),
 			Detail:   t.title + "：机器检查没有拦下，你打回 " + itoa(n) + " 次（需求理解偏差，或视觉、动效类要求自动检查看不到）"})
@@ -431,17 +502,27 @@ func retroPMMisses(tx *sql.Tx, projectID string, since, until int64) ([]RetroIss
 	return capKind(out), drows.Err()
 }
 
-// pmVerdict reads PM's first line of a prototype review: "pass", "back" or "" when it says neither.
+// PM's verdict words on a prototype. A "back" phrase wins over 通过 in the same clause: 「建议先别点通过」
+// 「补一版再通过」 say not yet.
+var (
+	pmBackWords = regexp.MustCompile(`打回|退回|不建议|先别|别点|不要通过|先不要|不能通过|还不能|再通过|补一版|改一版|再出一版|小改|重做`)
+	pmPassWords = regexp.MustCompile(`(?:^|[^已])通过|可以合并`)
+)
+
+// pmVerdict reads PM's first sentence of a prototype review: "pass", "back" or "" when it says neither.
+// The first clause with a verdict decides, so 「建议小改一版：……已通过的卡……」 is back.
 func pmVerdict(text string) string {
 	first := firstLineOf(text)
-	if i := strings.IndexAny(first, "。；！"); i > 0 {
+	if i := strings.IndexAny(first, "。！"); i > 0 {
 		first = first[:i]
 	}
-	switch {
-	case strings.Contains(first, "打回"), strings.Contains(first, "不建议通过"), strings.Contains(first, "先别通过"):
-		return "back"
-	case strings.Contains(first, "通过"), strings.Contains(first, "可以合并"):
-		return "pass"
+	for _, c := range strings.FieldsFunc(first, func(r rune) bool { return strings.ContainsRune("，,：:；;", r) }) {
+		switch {
+		case pmBackWords.MatchString(c):
+			return "back"
+		case pmPassWords.MatchString(c):
+			return "pass"
+		}
 	}
 	return ""
 }
@@ -651,6 +732,29 @@ func capList(xs []string, n int) []string {
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
+
+// conflictFiles names the conflicting files for a detail line; nothing when none were recorded.
+func conflictFiles(files []string) string {
+	if len(files) == 0 {
+		return ""
+	}
+	return "，冲突文件 " + strings.Join(capList(files, 5), "、")
+}
+
+// retroEnvFailures: tasks sent back twice or more because the environment failed (network, engine process,
+// worktree, missing tools). Retrying does not help these; the space or the engine needs fixing.
+func retroEnvFailures(tasks map[string]*retroTask, order []string) []RetroIssue {
+	var out []RetroIssue
+	for _, id := range order {
+		t := tasks[id]
+		if t.envBacks < 2 {
+			continue
+		}
+		out = append(out, RetroIssue{Kind: RetroEnvFailure, Subject: id, Tasks: []string{id}, Reworks: t.envBacks, Cost: t.cost,
+			Detail: t.title + "：环境故障打回 " + itoa(t.envBacks) + " 次，不是任务本身的问题；" + strings.Join(t.envNotes, "；")})
+	}
+	return capKind(out)
+}
 
 func retroTrim(s string, n int) string {
 	s = strings.TrimSpace(s)

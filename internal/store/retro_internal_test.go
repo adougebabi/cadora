@@ -244,3 +244,94 @@ func TestPMVerdict(t *testing.T) {
 		}
 	}
 }
+
+// A file every feature touches is not hot because some of those features had trouble; a file whose tasks
+// were mostly troubled is, even when it shares its tasks with busy files.
+func TestRetroHotspotIgnoresBusySharedFiles(t *testing.T) {
+	f := newRetroFix(t)
+	shared := "internal/store/runs.go"
+	av := "web/src/components/bot/avatar.tsx"
+	for i := 0; i < 5; i++ {
+		f.task(fmt.Sprintf("新功能 %d", i), nil, []string{shared}, i)
+	}
+	a := f.task("程序化动态头像", nil, []string{av, shared}, 6)
+	b := f.task("分层 SVG 头像", nil, []string{av, shared}, 8)
+	c := f.task("头像状态动效", nil, []string{av}, 10)
+	f.back(a, "他看了设计，要改：表情呆", 7)
+	f.back(b, "被你打回（第 1 次），请重新检查", 9)
+
+	got := issuesOf(f.digest(), RetroHotspot)
+	if len(got) != 1 || !slices.Equal(got[0].Files, []string{av}) || !slices.Equal(got[0].Tasks, []string{a, b, c}) {
+		t.Fatalf("only avatar.tsx is hot: %+v", got)
+	}
+}
+
+func TestBackCause(t *testing.T) {
+	for note, want := range map[string]string{
+		"被你打回（第 1 次），请重新检查":                                                       backPerson,
+		"他看了设计，要改：眨眼太快":                                                           backPerson,
+		"你决定再给 2 次机会，带着上次的失败报告继续修":                                                backSkip,
+		"@claude bot，我把 T-353 的合并冲突交回给你处理（第 1/3 次，不算打回）":                          backSkip,
+		"上次没做完（第 1 次打回）：开发没有完成：API Error: Can't reach the API server (EAI_AGAIN)": backEnv,
+		"上次没做完（第 1 次打回）：开发没有完成：codex: exit status 1:":                             backEnv,
+		"验收没通过（第 1 次打回）：c1 未通过：sh: 1: go: not found":                              backEnv,
+		"上次没做完（第 2 次打回）：开发没有完成：准备工作区失败：git worktree: exit status 255":             backEnv,
+		"验收没通过（第 1 次打回）：c1 未通过：退出码非 0":                                            backWork,
+		"上次没做完（第 2 次打回）：开发没有完成：合并冲突没有解决完，仍有冲突标记":                                  backWork,
+	} {
+		if got := backCause(note); got != want {
+			t.Errorf("backCause(%q) = %q, want %q", note, got, want)
+		}
+	}
+}
+
+// Environment failures and hand-backs do not make a task look like heavy rework; repeated environment
+// failures are their own finding.
+func TestRetroEnvFailuresAreNotRework(t *testing.T) {
+	f := newRetroFix(t)
+	id := f.task("标签筛选", nil, nil, 0)
+	for i := 0; i < 3; i++ {
+		f.back(id, "上次没做完（第 1 次打回）：开发没有完成：codex: exit status 1:", 1+i)
+	}
+	f.back(id, "你决定再给 2 次机会，带着上次的失败报告继续修", 5)
+	f.back(id, "我把 T-1 的合并冲突交回给你处理（第 1/3 次，不算打回）", 6)
+	f.back(id, "验收没通过（第 1 次打回）：c1 未通过：退出码非 0", 7)
+
+	d := f.digest()
+	if d.Totals.Reworks != 4 || d.Totals.EnvBacks != 3 || d.Totals.ByPerson != 0 {
+		t.Fatalf("totals = %+v", d.Totals)
+	}
+	if h := issuesOf(d, RetroReworkHeavy); len(h) != 0 {
+		t.Fatalf("not heavy rework: %+v", h)
+	}
+	if e := issuesOf(d, RetroEnvFailure); len(e) != 1 || e[0].Subject != id || e[0].Reworks != 3 {
+		t.Fatalf("env failure = %+v", e)
+	}
+}
+
+// PM's real review openings: negated or conditional 通过 is not a pass.
+func TestPMVerdictNegations(t *testing.T) {
+	for text, want := range map[string]string{
+		"建议先别点通过，让设计补三处再给你看。": "back",
+		"这版先不要通过。":            "back",
+		"方向对上了，建议先补两组截图再通过，设计本身不用大改：这版 375 群聊里已经能看到":        "back",
+		"建议补一版再通过：截图尺寸、表格和提交卡结构都与参考图一致":                     "back",
+		"建议小改一版：待确认和已通过两张卡的结构都对上了":                          "back",
+		"看了 375 和 1280 两版截图，对着效果图比了一遍：三态排版都到位了，建议通过；有几处小偏差": "pass",
+		"我看完了，建议通过：进度行的文案已经和参考图对上了":                         "pass",
+		"建议通过这一版：八种状态都齐了":                                   "pass",
+	} {
+		if got := pmVerdict(text); got != want {
+			t.Errorf("pmVerdict(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
+
+func TestRetroConflictWithoutFiles(t *testing.T) {
+	f := newRetroFix(t)
+	a := f.task("A", nil, nil, 0)
+	f.exec(`UPDATE tasks SET conflict_count=2 WHERE id=?`, a)
+	if p := issuesOf(f.digest(), RetroConflictProcess); len(p) != 1 || strings.Contains(p[0].Detail, "冲突文件") {
+		t.Fatalf("process = %+v", p)
+	}
+}
