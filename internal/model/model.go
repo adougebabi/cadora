@@ -39,8 +39,8 @@ type ProjectSettings struct {
 	// stop work that keeps failing, and waiting would cost more than they do.
 	RetroWindows  []TimeRange `json:"retroWindows"`
 	RetroWeekends bool        `json:"retroWeekends"`
-	DevSpaces         []string        `json:"devSpaces"`
-	VerifySpaces      []string        `json:"verifySpaces"`
+	DevSpaces     []string    `json:"devSpaces"`
+	VerifySpaces  []string    `json:"verifySpaces"`
 }
 
 // TimeRange is a daily span of 北京时间 as "HH:MM". End before Start runs past midnight; End equal to
