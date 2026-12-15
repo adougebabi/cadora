@@ -102,21 +102,67 @@ func (a *Agent) turnContext(projectID, conversation string, target *model.Messag
 	}
 	b.WriteString("建任务时不指定 bot，就进 bot 池：轮到它时由能接这个难度（size）、引擎可用的 bot 来做；只有他点名要某个 bot 时才填 bot。\n")
 
-	if fs, _ := a.Store.Facts(projectID, 15); len(fs) > 0 {
-		b.WriteString("\n## 项目记忆（最近的事实，更多用 recall 查）\n")
-		for _, f := range fs {
-			fmt.Fprintf(&b, "- %s\n", f.Text)
+	// The history window, and when its start last moved: facts, constraints and the summary are shown as they
+	// stood then, so this part of the prompt changes only when the history does. Newer ones go in this turn's
+	// state below, so PM still sees what was just recorded.
+	recent, movedAt, err := a.Store.ChatWindowAt(conversation, RecentMessages, HistoryStep)
+	if err != nil {
+		return nil, err
+	}
+	var newFacts, newConstraints []string
+	if fs, _ := a.Store.Facts(projectID, 1000); len(fs) > 0 {
+		var old []string
+		for _, f := range fs { // newest first
+			if f.Created > movedAt {
+				newFacts = append(newFacts, f.Text)
+			} else if len(old) < 15 {
+				old = append(old, f.Text)
+			}
+		}
+		if len(old) > 0 {
+			b.WriteString("\n## 项目记忆（最近的事实，更多用 recall 查）\n")
+			for _, f := range old {
+				fmt.Fprintf(&b, "- %s\n", f)
+			}
 		}
 	}
 	if cs, _ := a.Store.Constraints(projectID); len(cs) > 0 {
-		b.WriteString("\n## 他说过的约束（原话）\n")
+		var old []string
 		for _, c := range cs {
-			fmt.Fprintf(&b, "- %s\n", c.Text)
+			if c.Created > movedAt {
+				newConstraints = append(newConstraints, c.Text)
+			} else {
+				old = append(old, c.Text)
+			}
 		}
+		if len(old) > 0 {
+			b.WriteString("\n## 他说过的约束（原话）\n")
+			for _, c := range old {
+				fmt.Fprintf(&b, "- %s\n", c)
+			}
+		}
+	}
+	var summary string
+	if movedAt > 0 {
+		summary, _ = a.Store.SummaryAt(projectID, movedAt)
 	}
 
 	// Everything below changes turn to turn; it goes after the history so the prefix above stays cacheable.
 	var v strings.Builder
+	if len(newConstraints) > 0 {
+		v.WriteString("## 他刚说过的约束（原话）\n")
+		for _, c := range newConstraints {
+			fmt.Fprintf(&v, "- %s\n", c)
+		}
+		v.WriteString("\n")
+	}
+	if len(newFacts) > 0 {
+		v.WriteString("## 刚记下的项目记忆\n")
+		for i := len(newFacts) - 1; i >= 0; i-- { // oldest first
+			fmt.Fprintf(&v, "- %s\n", newFacts[i])
+		}
+		v.WriteString("\n")
+	}
 	tasks, _ := a.Store.Tasks(projectID)
 	var openTasks []model.Task
 	for _, t := range tasks {
@@ -181,15 +227,13 @@ func (a *Agent) turnContext(projectID, conversation string, target *model.Messag
 			fmt.Fprintf(&v, "- %s\n", l)
 		}
 	}
-	if st.Summary != "" {
-		v.WriteString("\n## 之前对话的摘要\n" + st.Summary + "\n")
-	}
 
-	// Cache-friendly order: fixed prompt, stable project brief, history, then this turn's state right before the newest user message.
+	// Cache-friendly order: fixed prompt, stable project brief, the summary of what came before the history
+	// (it changes only when the window moves), history, then this turn's state right before the newest
+	// user message.
 	msgs := []provider.Message{{Role: "system", Content: systemPrompt}, {Role: "system", Content: b.String()}}
-	recent, err := a.Store.ChatWindow(conversation, RecentMessages, HistoryStep)
-	if err != nil {
-		return nil, err
+	if summary != "" {
+		msgs = append(msgs, provider.Message{Role: "system", Content: "## 之前对话的摘要\n" + summary})
 	}
 	// A retry may refer to a message outside the window. Keep its images and
 	// place it exactly once at the end, even if newer messages have arrived.
