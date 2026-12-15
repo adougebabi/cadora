@@ -675,6 +675,7 @@ func (s *Store) prepareTask(projectID string, in NewTask) (*preparedTask, error)
 		return nil, err
 	}
 	readyChecks, criteria := flow.Ready(model.Task{Title: in.Title, Criteria: in.Criteria})
+	criteria = otherEndGuard(in.Labels, in.Areas, criteria)
 	checks, err := validChecks(in.Checks, criteria)
 	if err != nil {
 		return nil, err
