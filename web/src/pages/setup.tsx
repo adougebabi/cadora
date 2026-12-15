@@ -28,6 +28,10 @@ function fixCommands(key: CheckKey, repo: string) {
       return isSsh(repo) ? `cat ~/.ssh/id_ed25519.pub || ssh-keygen -t ed25519\nssh -T git@${host}` : `gh auth login --hostname ${host}\ngh auth setup-git`
     case 'gh':
       return `gh auth login --hostname ${host}`
+    case 'pm':
+      return 'mkdir -p ~/.local/bin && corepack enable --install-directory ~/.local/bin pnpm yarn'
+    case 'browser':
+      return 'sudo npx -y playwright@1.58.0 install-deps chromium\nnpx -y playwright@1.58.0 install chromium'
     default:
       return ''
   }
@@ -165,6 +169,7 @@ function SpaceChecks({ check, repo }: { check: ProjectCheck; repo: string }) {
               <div className="flex items-center gap-2 text-[13px]">
                 {check.pending || !item ? <CircleDashed className="size-4 text-muted-foreground" /> : item.ok ? <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" /> : <XCircle className="size-4 text-destructive" />}
                 <span>{t(`onboard.check.${key}`)}</span>
+                {!check.pending && item?.ok && item.detail && <span className="text-xs text-muted-foreground">{item.detail}</span>}
               </div>
               {failed && (
                 <div className="ml-6 space-y-2">
