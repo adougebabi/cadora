@@ -323,6 +323,17 @@ func (s *Store) SaveSettings(projectID string, patch json.RawMessage) (*model.Pr
 	case next.DevTimeoutMinutes < 0 || next.DevTimeoutMinutes > model.MaxDevTimeoutMinutes:
 		return nil, fail(400, "INVALID", "devTimeoutMinutes must be 0 to %d", model.MaxDevTimeoutMinutes)
 	}
+	if len(next.RetroWindows) > 4 {
+		return nil, fail(400, "INVALID", "retroWindows takes at most 4 ranges")
+	}
+	for _, r := range next.RetroWindows {
+		if _, ok := model.ClockMinutes(r.Start); !ok {
+			return nil, fail(400, "INVALID", "retroWindows start %q must be HH:MM", r.Start)
+		}
+		if _, ok := model.ClockMinutes(r.End); !ok {
+			return nil, fail(400, "INVALID", "retroWindows end %q must be HH:MM", r.End)
+		}
+	}
 	if next.DevSpaces == nil {
 		next.DevSpaces = []string{}
 	}

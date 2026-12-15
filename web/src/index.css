@@ -393,6 +393,8 @@
 .rail-project-title { display: flex; gap: 0.625rem; align-items: center; min-height: 2.75rem; padding: 0.25rem var(--side-row); }
 .rail-project-title svg { width: 0.875rem; height: 0.875rem; color: var(--muted-foreground); }
 .rail-nav-row { display: flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; padding: 0.375rem var(--side-row); font-weight: 500; }
+.rail-sidebar:not(.rail-compact) .rail-pm { padding-inline-start: calc(var(--side-row) + 1.5rem); }
+.rail-sidebar:not(.rail-compact) .rail-team { margin-block-start: 0.5rem; }
 .rail-user { display: flex; align-items: center; gap: 0.125rem; padding: 0.625rem var(--side-gutter); min-height: 3.625rem; border-block-start: 1px solid var(--border); }
 
 .rail-sidebar { font-size: 0.875rem; background: var(--sidebar); }
@@ -564,8 +566,8 @@
   @layer base {
     :is(h4, p, dd, span, li) > a[href]:not([data-inline-ref]) { display: inline-flex; align-items: center; max-width: 100%; }
   }
-  /* Inline task chips (C-22), task id refs (T-398) and message references (T-105) sit in running text and get their 44px hit area from a transparent ::after. */
-  :is(button, a[href], summary, [role=button], [role=menuitem], [role=option]):not([role=switch], [data-slot=radio-group-item], [data-remove], [data-task-chip], [data-task-ref], [data-inline-ref], [data-board-limit-trigger], .min-h-12, .min-h-14, .min-h-16) {
+  /* Inline task chips (C-22), task id refs (T-398), message references (T-105) and quote blocks (≤42px, T-467) sit in running text and get their 44px hit area from a transparent ::after. */
+  :is(button, a[href], summary, [role=button], [role=menuitem], [role=option]):not([role=switch], [data-slot=radio-group-item], [data-remove], [data-task-chip], [data-task-ref], [data-inline-ref], [data-quote-block], [data-board-limit-trigger], .min-h-12, .min-h-14, .min-h-16) {
     min-height: 44px;
   }
   :is([data-icon-only], button:not([data-remove]):has(> svg:only-child)) { min-width: 44px; }
@@ -742,4 +744,17 @@ main:has(> .settings-page) { overscroll-behavior-y: contain; }
 
 .portrait:not(.portrait-motion) :is([data-eye], [data-mouth], .portrait-open-eyes, .portrait-head) {
   transition: none;
+}
+
+/* Quote back-jump (I-209 ⑤): ~1.2s in-place flash on the source message, two soft pulses then fade. */
+@keyframes quote-flash {
+  0% { background-color: transparent; box-shadow: 0 0 0 0 transparent; }
+  15% { background-color: color-mix(in oklch, var(--primary) 16%, transparent); box-shadow: 0 0 0 2px color-mix(in oklch, var(--primary) 45%, transparent); }
+  40% { background-color: color-mix(in oklch, var(--primary) 6%, transparent); box-shadow: 0 0 0 2px color-mix(in oklch, var(--primary) 20%, transparent); }
+  60% { background-color: color-mix(in oklch, var(--primary) 16%, transparent); box-shadow: 0 0 0 2px color-mix(in oklch, var(--primary) 45%, transparent); }
+  100% { background-color: transparent; box-shadow: 0 0 0 0 transparent; }
+}
+.quote-flash { animation: quote-flash 1.2s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .quote-flash { animation: none; background-color: color-mix(in oklch, var(--primary) 10%, transparent); }
 }

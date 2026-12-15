@@ -132,3 +132,25 @@ func TestRetroHold(t *testing.T) {
 		t.Fatalf("expired: %+v", got)
 	}
 }
+
+// With review hours set, the weekly retrospective and the metric patrol wait for them; hotspots do not.
+func TestDueRetrosWaitForReviewHours(t *testing.T) {
+	f := newRetroFix(t) // Thursday 2026-12-10 12:00 UTC = 20:00 北京时间
+	f.task("上周的任务", nil, nil, -96)
+	if _, err := f.s.SaveSettings("demo", []byte(`{"retroWindows":[{"start":"00:30","end":"08:30"}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	if w := dueOf(t, f.s, RetroWeekly); len(w) != 0 {
+		t.Fatalf("weekly ran outside the review hours: %+v", w)
+	}
+	f.now = f.now.Add(5 * time.Hour) // 01:00 北京时间
+	f.s.Now = func() time.Time { return f.now }
+	if w := dueOf(t, f.s, RetroWeekly); len(w) != 1 || w[0].Key != "2026-12-07" {
+		t.Fatalf("weekly inside the review hours = %+v", w)
+	}
+	for _, bad := range []string{`{"retroWindows":[{"start":"24:00","end":"08:30"}]}`, `{"retroWindows":[{"start":"1:00","end":"08:30"}]}`} {
+		if _, err := f.s.SaveSettings("demo", []byte(bad)); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+}

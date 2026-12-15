@@ -2,7 +2,11 @@
 // JSON field names match web/src/lib/types.ts.
 package model
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strconv"
+	"time"
+)
 
 const (
 	DesignModeCode      = "code"
@@ -29,8 +33,71 @@ type ProjectSettings struct {
 	TaskMaxRuns       int             `json:"taskMaxRuns"`       // dev/design runs a small or medium task may use before asking; 0 = default (8). Large tasks get 4 more (store.LargeTaskExtraRuns)
 	DevTimeoutMinutes int             `json:"devTimeoutMinutes"` // max minutes for a single dev run; 0 = default (60)
 	BotWipCap         int             `json:"botWipCap"`         // started tasks one bot may hold before new work prefers other bots; 0 = no cap
-	DevSpaces         []string        `json:"devSpaces"`
-	VerifySpaces      []string        `json:"verifySpaces"`
+	// RetroWindows are the hours (北京时间) in which PM runs its scheduled reviews — the weekly retrospective
+	// and the metric patrol — so they can go to the model provider's off-peak hours. Empty: any time.
+	// RetroWeekends also allows all of Saturday and Sunday. Hotspot retrospectives are not held back: they
+	// stop work that keeps failing, and waiting would cost more than they do.
+	RetroWindows  []TimeRange `json:"retroWindows"`
+	RetroWeekends bool        `json:"retroWeekends"`
+	DevSpaces     []string    `json:"devSpaces"`
+	VerifySpaces  []string    `json:"verifySpaces"`
+}
+
+// TimeRange is a daily span of 北京时间 as "HH:MM". End before Start runs past midnight; End equal to
+// Start is the whole day.
+type TimeRange struct {
+	Start string `json:"start"`
+	End   string `json:"end"`
+}
+
+// Beijing is the zone people's times are written in (see store.beijing).
+var Beijing = time.FixedZone("CST", 8*60*60)
+
+// ClockMinutes parses "HH:MM" (00:00–23:59) into minutes after midnight.
+func ClockMinutes(v string) (int, bool) {
+	if len(v) != 5 || v[2] != ':' {
+		return 0, false
+	}
+	h, err1 := strconv.Atoi(v[:2])
+	m, err2 := strconv.Atoi(v[3:])
+	if err1 != nil || err2 != nil || h < 0 || h > 23 || m < 0 || m > 59 {
+		return 0, false
+	}
+	return h*60 + m, true
+}
+
+// Contains reports whether the clock time m (minutes after midnight) falls in the range.
+func (r TimeRange) Contains(m int) bool {
+	start, ok1 := ClockMinutes(r.Start)
+	end, ok2 := ClockMinutes(r.End)
+	switch {
+	case !ok1 || !ok2:
+		return false
+	case start == end:
+		return true
+	case start < end:
+		return m >= start && m < end
+	default:
+		return m >= start || m < end
+	}
+}
+
+// RetroAllowed reports whether PM may run a scheduled review at t (see RetroWindows).
+func (s ProjectSettings) RetroAllowed(t time.Time) bool {
+	if len(s.RetroWindows) == 0 {
+		return true
+	}
+	t = t.In(Beijing)
+	if s.RetroWeekends && (t.Weekday() == time.Saturday || t.Weekday() == time.Sunday) {
+		return true
+	}
+	m := t.Hour()*60 + t.Minute()
+	for _, r := range s.RetroWindows {
+		if r.Contains(m) {
+			return true
+		}
+	}
+	return false
 }
 
 // EffectiveDevTimeoutMinutes returns the single-run timeout for a dev run, defaulting to 60 minutes.

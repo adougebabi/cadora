@@ -271,6 +271,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
               <Composer conversationId={`group:${pid}`} placeholder={t('group.placeholder')}
                 onSent={() => { toggleFilter(false); setMobileFilterOpen(false) }}
               />
+              {bots.data && <NewTaskButton projectId={pid} bots={team} headless />}
             </ChatDropZone>
           </TabsContent>}
           {tab === 'board' && <TabsContent value="board" className="min-h-0 overflow-y-auto">
