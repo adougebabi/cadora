@@ -19,6 +19,9 @@ import { EMPTY_OUTBOX, mergeMessages, retryOptimistic, sendOptimistic, useOutbox
 import type { ApiInstance, ApiInstanceInput, Bot, ChatImage, Conversation, CustomEngine, Me, Message, NewProject, Project, ProjectSettings, ProviderInput, QuotaWindowKey, Role, StepSkip, Task } from './types'
 import { useLive } from './live'
 import { noteReason } from './request'
+import { withStatusUpdateDefaults } from './status-update'
+
+const withMessageDefaults = (messages: Message[]) => messages.map(withStatusUpdateDefaults)
 
 function getSidebarScope(qc: QueryClient): SidebarCacheScope | null {
   const me = qc.getQueryData<Me>(['me'])
@@ -236,6 +239,7 @@ export function useMessages(conversationId: string, enabled = true) {
   const query = useQuery({
     queryKey: ['messages', conversationId],
     queryFn: () => api.messages(conversationId),
+    select: withMessageDefaults,
     enabled,
     // Normally server-sent events refresh the chat. Poll when they are not arriving, and slowly while a reply
     // or verification progress row is live, so updates show up without reloading even if a notification is lost.

@@ -1098,6 +1098,8 @@ func (s *Store) liveDevelopment(messages []model.Message) error {
 		}
 		if m := starts[id]; m != nil {
 			m.Kind = "result"
+			delete(m.Body, "level")
+			delete(m.Body, "statusSummary")
 			m.Body["phase"] = "progress"
 			m.Body["outcome"] = "info"
 			m.Body["headline"] = summary
