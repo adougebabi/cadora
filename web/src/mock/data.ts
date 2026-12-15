@@ -595,6 +595,33 @@ export const messages: Message[] = [
       { label: '标注流光周期与头像动效幅度', state: 'todo' },
     ],
   },
+  {
+    id: 'cad-update-anomaly', conversationId: 'group:cadora', author: 'pm', kind: 'event', at: min(0.04),
+    statusLevel: 'anomaly', taskId: 'T-48', text: '检测到流程外推送 dev（22c7275），已自动触发 T-48 重跑检查',
+  },
+  {
+    id: 'cad-update-merged', conversationId: 'group:cadora', author: 'pm', kind: 'event', at: min(0.03),
+    statusLevel: 'milestone', taskId: 'T-193', text: 'T-193 已成功合并到 dev（39ef058）',
+  },
+  {
+    id: 'cad-update-retry', conversationId: 'group:cadora', author: 'pm', kind: 'event', at: min(0.025),
+    statusLevel: 'process', statusSummary: '自动合并重试', taskId: 'T-50',
+    text: '首次推送被拒（远端 cadora/T-50 有新提交），已自动拉取并发起第 2 次合并',
+    detail: 'git push: exit status 1\nTo github.com/you/cadora\n ! [rejected] HEAD -> cadora/T-50 (fetch first)\nerror: failed to push some refs to github.com/you/cadora',
+  },
+  {
+    id: 'cad-update-cleanup', conversationId: 'group:cadora', author: 'bot:cad-ops', kind: 'text', system: true, at: min(0.02),
+    statusLevel: 'process', statusSummary: '清理工作目录 2.05 GB',
+    text: '已清理 8 个工作目录、1 个临时分支，释放 2.05 GB 空间',
+  },
+  {
+    id: 'cad-update-legacy', conversationId: 'group:cadora', author: 'pm', kind: 'event', at: min(0.015),
+    taskId: 'T-50', text: '规则已写入：.cadora/rules/inbox-reminder-additive.md',
+  },
+  {
+    id: 'cad-update-knowledge', conversationId: 'group:cadora', author: 'pm', kind: 'event', at: min(0.01),
+    statusLevel: 'milestone', taskId: 'T-50', text: 'T-50 知识已写入仓库并成功合并到 dev（a638b4a）',
+  },
   { id: 'cad-p2', conversationId: 'pm:cadora', author: 'pm', at: min(6), kind: 'text', text: '我查了另外两项任务。\n\n1. T-49 已跑满 11 次，队列测试仍未通过。我会等你调整运行上限。\n2. T-48 正在验收，QA Bot 在检查切换项目后能否清空筛选条件。' },
   { id: 'cad-p3', conversationId: 'pm:cadora', author: 'user', at: min(2), kind: 'text', text: '先验收标签筛选，其他任务按顺序来。' },
   favoriteDesign('pm:cadora', min(1.71)),

@@ -23,7 +23,8 @@ import { CommitCard, DevelopmentCard } from './replies'
 import { AcceptanceProgress, StructuredAcceptanceCard } from './acceptance-card'
 import { readAcceptance } from '@/lib/acceptance'
 import { DispatchAssignee } from './dispatch-assignee'
-import { eventBubble, isUpdate, readableSpace, sameUpdates } from './group-message'
+import { eventBubble, groupStatusUpdate, isUpdate, readableSpace, sameGroupStatusUpdates, sameUpdates } from './group-message'
+import { GroupStatusUpdates } from './status-updates'
 import { formatChatStatusText, replaceUtcWithBeijing } from '@/lib/wait-reason'
 import { InlineMarkdown, Markdown } from './markdown'
 import { MarkdownReferences } from './markdown-references'
@@ -283,8 +284,29 @@ export function MessageList({
         const group = typeof m.conversationId === 'string' && m.conversationId.startsWith('group:')
         const newDay = group && prev && Number.isFinite(m.at) && Number.isFinite(prev.at) &&
           new Date(prev.at).toDateString() !== new Date(m.at).toDateString()
-        if (sameUpdates(prev, m)) return null
-        if (sameUpdates(m, messages[i + 1])) {
+        const previousUpdate = groupStatusUpdate(prev)
+        const update = groupStatusUpdate(m)
+        if (update) {
+          if (sameGroupStatusUpdates(previousUpdate, update)) return null
+          const updates = [update]
+          let j = i + 1
+          let next = groupStatusUpdate(messages[j])
+          while (next && sameGroupStatusUpdates(update, next)) {
+            updates.push(next)
+            next = groupStatusUpdate(messages[++j])
+          }
+          return (
+            <li key={m.id} className="pt-2">
+              {newDay && <DaySeparator at={m.at} />}
+              <MarkdownReferences.Provider value={references.status}>
+                <GroupStatusUpdates updates={updates} lookup={lookup} releaseFollow={releaseFollow}
+                  avatar={(author, bot, size) => <AuthorAvatar author={author} bot={bot} size={size} />} />
+              </MarkdownReferences.Provider>
+            </li>
+          )
+        }
+        if (!group && sameUpdates(prev, m)) return null
+        if (!group && sameUpdates(m, messages[i + 1])) {
           let end = i + 2
           while (sameUpdates(m, messages[end])) end++
           return <li key={m.id} data-message-id={m.id} className="pt-2">
@@ -317,7 +339,7 @@ export function MessageList({
         const isGroupBubble = (msg?: Message) => msg?.kind === 'text' || msg?.kind === 'event'
         const sameBot = group && isGroupBubble(m) && isGroupBubble(prev) && prev.author !== m.author &&
           !!lookup(m.author) && lookup(m.author) === lookup(prev.author)
-        const firstOfRun = !!acceptanceHead || (m.kind === 'decision' && m.conversationId?.startsWith('pm:')) || !prev || sameUpdates(messages[i - 2], prev) || newDay || (prev.author !== m.author && !sameBot) || prev.kind === 'progress' ||
+        const firstOfRun = !!acceptanceHead || (m.kind === 'decision' && m.conversationId?.startsWith('pm:')) || !prev || (group ? !!previousUpdate : sameUpdates(messages[i - 2], prev)) || newDay || (prev.author !== m.author && !sameBot) || prev.kind === 'progress' ||
           (!compact && !group && (m.kind === 'dispatch' || prev.kind === 'event' || m.at - prev.at > 10 * 60_000))
         return (
           <li
@@ -368,7 +390,7 @@ function useMessageReferences({ projectId, ...rest }: Omit<ReferenceContext, 'bo
   const onOpenChange = useFreshReferences(projectId)
   const bots = projectId ? [...all.filter(b => b.projectId === projectId), ...all.filter(b => b.projectId !== projectId)] : all
   const context = { ...rest, projectId, bots, repo, onOpenChange }
-  return { standard: messageReferences(context), bubble: messageReferences(context, true) }
+  return { standard: messageReferences(context), bubble: messageReferences(context, true), status: messageReferences(context, true, true) }
 }
 
 /** Delayed spinner for slow sends so fast (<250ms) sends stay visually quiet (ui-spec C-06). */

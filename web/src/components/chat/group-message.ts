@@ -60,6 +60,22 @@ export function sameUpdates(a: Message | undefined, b: Message | undefined) {
     new Date(a.at).toDateString() === new Date(b.at).toDateString()
 }
 
+export type GroupStatusUpdate = EventMessage | TextMessage
+
+export function groupStatusUpdate(m?: Message): GroupStatusUpdate | undefined {
+  if (!m?.conversationId?.startsWith('group:') || m.author === 'user') return
+  if (m.kind !== 'event' && m.kind !== 'text') return
+  if (typeof m.text !== 'string' || m.quota) return
+  if (m.kind === 'event' && m.handoff) return
+  if (m.kind === 'text' && (m.retry || m.draftState || m.streaming || m.replyNotice || m.images?.length)) return
+  if (m.statusLevel != null || m.statusSummary != null || isUpdate(m)) return m
+}
+
+export function sameGroupStatusUpdates(a?: GroupStatusUpdate, b?: GroupStatusUpdate) {
+  return !!a && !!b && a.conversationId === b.conversationId &&
+    new Date(a.at).toDateString() === new Date(b.at).toDateString()
+}
+
 export function readableSpace(text: string) {
   return text.replace(/释放了\s*(\d+)\s*字节/g, (_, raw) => {
     const mb = Number(raw) / 1024 ** 2
