@@ -43,12 +43,15 @@ type Agent struct {
 	queues   map[string]chan job // one worker per conversation, so turns never overlap
 	drafting map[string]bool     // projects whose description PM is drafting
 	pending  sync.WaitGroup
+
+	retroChecked time.Time // when Watch last looked for due retrospectives
 }
 
 type job struct {
 	conversation string
 	message      *model.Message
 	report       *store.Report // set for a report-back turn (§7.6) instead of message
+	retro        *store.RetroJob
 }
 
 func New(st *store.Store, p provider.Provider) *Agent {
@@ -117,6 +120,9 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	}
 	if j.report != nil {
 		return a.reportTurn(ctx, projectID, j.report)
+	}
+	if j.retro != nil {
+		return a.retroTurn(ctx, j.retro)
 	}
 	text, _ := j.message.Body["text"].(string)
 	if to, _ := j.message.Body["to"].(string); to != "" && to != "pm" {
