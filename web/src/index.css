@@ -668,10 +668,11 @@ main:has(> .settings-page) { overscroll-behavior-y: contain; }
 .portrait-layer {
   transform-origin: 50% 56%;
 }
-.portrait-dizzy {
-  transform-origin: 50% 50%;
+.portrait-sparkles > * {
+  transform-box: fill-box;
+  transform-origin: center;
 }
-.portrait-sparkles {
+.portrait :is(.eyes, [data-eye="tired"]) {
   transform-box: fill-box;
   transform-origin: center;
 }
@@ -693,7 +694,8 @@ main:has(> .settings-page) { overscroll-behavior-y: contain; }
 .portrait[data-eye-shape="smile"] [data-eye="smile"],
 .portrait[data-eye-shape="tired"] [data-eye="tired"],
 .portrait[data-eye-shape="closed"] [data-eye="closed"],
-.portrait:is([data-mood="working"], [data-mood="thinking"], [data-mood="waiting"]) [data-mouth="focus"],
+.portrait:is([data-mood="working"], [data-mood="waiting"]) [data-mouth="focus"],
+.portrait[data-mood="thinking"] [data-mouth="hmm"],
 .portrait:is([data-mood="idle"], [data-mood="offline"]) [data-mouth="rest"],
 .portrait[data-mood="quota"] [data-mouth="tired"],
 .portrait[data-mood="stuck"] [data-mouth="cross"],
@@ -701,15 +703,19 @@ main:has(> .settings-page) { overscroll-behavior-y: contain; }
   opacity: 1;
 }
 
-.portrait-tone {
+.portrait-head {
   filter: saturate(1) brightness(1);
 }
-.portrait[data-mood="quota"] .portrait-tone {
-  filter: saturate(1) brightness(.94);
+.portrait[data-mood="stuck"] .portrait-head {
+  filter: saturate(.85) brightness(1);
 }
+.portrait[data-mood="quota"] .portrait-head {
+  filter: saturate(.85) brightness(.96);
+}
+/* Swap the face at the bottom of the 80ms squash the motion hook plays on the eyes. */
 .portrait-motion [data-eye],
 .portrait-motion [data-mouth] {
-  transition: opacity 280ms ease-in-out;
+  transition: opacity 0ms linear 80ms;
 }
 .portrait-motion .portrait-open-eyes {
   transition: scale 280ms ease-in-out, transform 85ms ease-out;
@@ -723,10 +729,10 @@ main:has(> .settings-page) { overscroll-behavior-y: contain; }
 .portrait-motion[data-blinking] .portrait-blink-lid {
   opacity: 1;
 }
-.portrait-motion .portrait-tone {
+.portrait-motion .portrait-head {
   transition: filter 280ms ease-in-out;
 }
 
-.portrait:not(.portrait-motion) :is([data-eye], [data-mouth], .portrait-open-eyes, .portrait-tone) {
+.portrait:not(.portrait-motion) :is([data-eye], [data-mouth], .portrait-open-eyes, .portrait-head) {
   transition: none;
 }
