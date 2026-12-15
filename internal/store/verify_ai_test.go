@@ -70,7 +70,7 @@ func TestUnverifiedCriteriaNeverAutoMerge(t *testing.T) {
 	if a := got.AcceptanceResult; a == nil || a.State != "passed" || a.Unverified != 1 {
 		t.Fatalf("acceptance = %+v", got.AcceptanceResult)
 	}
-	msgs, _ := s.Messages("pm:demo")
+	msgs, _ := s.Messages("group:demo")
 	last := msgs[len(msgs)-1]
 	if h, _ := last.Body["headline"].(string); !strings.Contains(h, "1 条验收标准没有被验证") || !strings.Contains(h, "没有自动合并") {
 		t.Fatalf("headline = %q", h)

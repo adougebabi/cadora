@@ -409,7 +409,11 @@ func (s *Store) TaskActionWithReason(id, action, by, reason string) (*model.Task
 			// A container never develops, verifies or merges; its sub-tasks are left as they are.
 			return f.containerAction(action, by, reason)
 		}
-		if by == "user" {
+		cardUpdated, err := f.decideUnverifiedMerge(action, by)
+		if err != nil {
+			return err
+		}
+		if by == "user" && !cardUpdated {
 			if err := f.say("user", chatLine{Text: userActionText(t, action)}); err != nil {
 				return err
 			}
@@ -428,6 +432,9 @@ func (s *Store) TaskActionWithReason(id, action, by, reason string) (*model.Task
 			if err := queueRun(tx, now, id, "integrate", "", 1); err != nil {
 				return err
 			}
+			if cardUpdated {
+				return nil
+			}
 			return f.say("pm", chatLine{Text: "好，我把 " + id + " 排进合并队列"})
 		case "back":
 			if err := need("verifying", "awaiting_merge", "parked"); err != nil {
@@ -443,6 +450,9 @@ func (s *Store) TaskActionWithReason(id, action, by, reason string) (*model.Task
 			tx.Exec("UPDATE tasks SET state='ready', rework_count=?, last_report=?, parked_reason='', updated=? WHERE id=?", count, report, now, id)
 			if err := queueRun(tx, now, id, initialRunKind(t.Kind), t.BotID, 1); err != nil {
 				return err
+			}
+			if cardUpdated {
+				return nil
 			}
 			_, err := insertMessage(tx, now, "group:"+t.ProjectID, "pm", "dispatch", map[string]any{"to": t.BotID, "taskId": id, "title": t.Title, "note": fmt.Sprintf("被你打回（第 %d 次），请重新检查", count), "criteria": len(t.Criteria), "rework": true})
 			return err

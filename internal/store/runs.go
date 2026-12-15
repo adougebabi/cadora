@@ -2187,11 +2187,17 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 					headline += "（因此没有自动合并）"
 				}
 			}
-			_, err = insertMessage(tx, now, "pm:"+t.ProjectID, "pm", "result", map[string]any{"taskId": taskID, "phase": "result", "outcome": "pass",
+			mergeBody := map[string]any{"taskId": taskID, "phase": "result", "outcome": "pass",
 				"unverified": len(v.Unverified),
 				"headline":   headline, "detail": v.Summary,
 				"evidence": evidence,
-				"actions":  []map[string]any{{"id": "back", "label": "打回"}, {"id": "merge", "label": "合并", "primary": true}}})
+				"actions":  []map[string]any{{"id": "back", "label": "打回"}, {"id": "merge", "label": "合并", "primary": true}}}
+			mergeConversation := "pm:" + t.ProjectID
+			if !v.Verified() {
+				mergeBody[unverifiedMergeKey] = buildUnverifiedMerge(t, &acc, v.Criteria)
+				mergeConversation = group
+			}
+			_, err = insertMessage(tx, now, mergeConversation, "pm", "result", mergeBody)
 			return err
 
 		case "knowledge":
@@ -2213,9 +2219,13 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				}
 				markKnowledgeStale(tx, t.ProjectID)
 				rememberHead(tx, t.ProjectID, r.MergeSHA) // the flow's own push, not one from outside
+				target := firstNonEmpty(t.TargetBranch, p.TargetBranch)
+				cardUpdated, err := f.finishUnverifiedMerge(r.MergeSHA, target, r.AlreadyIncluded)
+				if err != nil {
+					return err
+				}
 				endRepair(tx, taskID)
 				tx.Exec("UPDATE tasks SET state='done', parked_reason='', updated=? WHERE id=?", now, taskID)
-				target := firstNonEmpty(t.TargetBranch, p.TargetBranch)
 				if !r.AlreadyIncluded {
 					if err := acceptanceMerged(tx, taskID, r.MergeSHA, target); err != nil {
 						return err
@@ -2236,8 +2246,10 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 					line.Text += "，顺手解决了冲突"
 					line.Detail = "自动解决的冲突文件：" + strings.Join(r.AutoResolved, "、")
 				}
-				if err := f.say("pm", line); err != nil {
-					return err
+				if !cardUpdated {
+					if err := f.say("pm", line); err != nil {
+						return err
+					}
 				}
 				batchPosted, err := announceBatchMerged(tx, now, t, prevParentKind, prevParentState)
 				if err != nil || batchPosted {
