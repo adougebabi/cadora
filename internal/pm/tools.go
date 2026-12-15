@@ -100,6 +100,7 @@ func (t *tools) defs() []provider.Tool {
 		fn("get_task", "看一个任务的详情：验收标准、状态、最近的失败原因，以及它的运行用了多少 token（usage：input 含缓存读写，cost 是按 API 价格折算的美元，只用来比较任务之间的消耗）", obj(map[string]any{"id": map[string]any{"type": "string"}}, "id")),
 		fn("create_tasks", "直接建任务并派给开发 bot。超过 2 个任务或要先出设计的，先用 propose_tasks 出草案，他同意后用 confirm_draft 建，不要直接调这个", createTasksParams(map[string]any{
 			"direct_reason": map[string]any{"type": "string", "description": "超过 2 个任务或要先出设计、但他明确说了不用确认直接建时，填他的原话"},
+			"hotspot_ok":    map[string]any{"type": "string", "description": "目标在复盘后等他确认、工具拒绝了，而他在对话里已经明确说继续时，填他的原话"},
 		})),
 		fn("propose_tasks", "出任务草案给他确认：先用两三句话说打算怎么做（summary），任务列表会折叠在下面，并附一张「按这个建 / 我再改改」的卡片。他同意前不会建任何任务。参数和 create_tasks 一样，多一个 summary", createTasksParams(map[string]any{
 			"summary": map[string]any{"type": "string", "description": "给他看的说明：打算怎么做、为什么这么拆、哪些先出原型。口语，两三句话，不要罗列任务编号"},
@@ -164,9 +165,10 @@ func (t *tools) defs() []provider.Tool {
 			"lines": map[string]any{"type": "integer", "description": "要最后几行，默认 60，最多 300"},
 		}, "id")),
 		fn("task_action", "对已有任务操作：retry 让它重跑当前这一步（重做、重派、再来一次都用这个，包括设计任务重出原型），pause 暂停（不占槽位、不算待处理），resume 继续，cancel 取消（只在他明确要取消时用）。note 写他补充的要求，会交给下一次运行的 bot", obj(map[string]any{
-			"id":     map[string]any{"type": "string"},
-			"action": map[string]any{"type": "string", "enum": []string{"retry", "pause", "resume", "cancel"}},
-			"note":   map[string]any{"type": "string", "description": "cancel 时填写用户说明的取消原因，retry、resume 时填写给下一次运行的补充要求"},
+			"id":         map[string]any{"type": "string"},
+			"action":     map[string]any{"type": "string", "enum": []string{"retry", "pause", "resume", "cancel"}},
+			"note":       map[string]any{"type": "string", "description": "cancel 时填写用户说明的取消原因，retry、resume 时填写给下一次运行的补充要求"},
+			"hotspot_ok": map[string]any{"type": "string", "description": "这个任务在复盘后等他确认、工具拒绝了，而他在对话里已经明确说继续时，填他的原话"},
 		}, "id", "action")),
 		fn("set_deps", "改一个还没完成的任务的前置任务（整组替换）：依赖写错、前置任务取消了、他要调整先后时用。deps 只能填这个项目里已有的任务编号，传空数组表示不再等任何任务", obj(map[string]any{
 			"id":   map[string]any{"type": "string"},
@@ -240,6 +242,7 @@ func (t *tools) run(name, args string) (string, string) {
 		var in struct {
 			Title        string
 			DirectReason string `json:"direct_reason"`
+			HotspotOK    string `json:"hotspot_ok"`
 			Tasks        []struct {
 				Title         string
 				Brief         string
@@ -281,6 +284,13 @@ func (t *tools) run(name, args string) (string, string) {
 		}
 		if len(in.Tasks) > 8 {
 			return fail(fmt.Errorf("一次最多建 8 个任务"))
+		}
+		if !t.confirmed && strings.TrimSpace(in.HotspotOK) == "" {
+			for _, nt := range in.Tasks {
+				if err := t.retroHold(nt.Areas, ""); err != nil {
+					return fail(err)
+				}
+			}
 		}
 		if err := needsSplit(len(in.Tasks), func(i int) (string, string, string) {
 			return in.Tasks[i].Title, in.Tasks[i].Size, in.Tasks[i].NoSplitReason
@@ -741,11 +751,19 @@ func (t *tools) run(name, args string) (string, string) {
 		}
 		return jsonText(map[string]any{"id": got.ID, "deps": got.Deps}), got.ID + " 改为等 " + strings.Join(got.Deps, "、")
 	case "task_action":
-		var in struct{ ID, Action, Note string }
+		var in struct {
+			ID, Action, Note string
+			HotspotOK        string `json:"hotspot_ok"`
+		}
 		json.Unmarshal([]byte(args), &in)
 		task, err := t.st.Task(in.ID)
 		if err != nil || task.ProjectID != t.projectID {
 			return fail(fmt.Errorf("没有任务 %s", in.ID))
+		}
+		if (in.Action == "retry" || in.Action == "resume") && strings.TrimSpace(in.HotspotOK) == "" {
+			if err := t.retroHold(nil, task.ID); err != nil {
+				return fail(err)
+			}
 		}
 		if !map[string]bool{"retry": true, "pause": true, "resume": true, "cancel": true}[in.Action] {
 			return fail(fmt.Errorf("action 只能是 retry、pause、resume、cancel"))
@@ -783,6 +801,21 @@ func (t *tools) run(name, args string) (string, string) {
 		return jsonText(map[string]string{"id": d.ID}), "提了一个决策"
 	}
 	return fail(fmt.Errorf("没有工具 %s", name))
+}
+
+// retroHold refuses work on a target that a hotspot retrospective is holding until the person answers.
+func (t *tools) retroHold(areas []string, taskID string) error {
+	h, err := t.st.RetroHoldFor(t.projectID, areas, taskID)
+	if err != nil || h == nil {
+		return err
+	}
+	if h.Stopped {
+		return fmt.Errorf("「%s」复盘后他选了先别派了（%s），不要再给这个目标建任务或重跑；他之后在对话里明确说继续时，把原话填进 hotspot_ok", h.Subject, strings.Join(h.Tasks, "、"))
+	}
+	if h.DecisionID == "" {
+		return fmt.Errorf("「%s」反复出问题，正在复盘，复盘后要等他确认才能继续（相关任务 %s）。先别建任务或重跑", h.Subject, strings.Join(h.Tasks, "、"))
+	}
+	return fmt.Errorf("「%s」反复出问题，已经复盘，正在等他在卡片 %s 上确认是否按新做法继续（相关任务 %s）。先别建任务或重跑；他在对话里明确说继续时，把原话填进 hotspot_ok", h.Subject, h.DecisionID, strings.Join(h.Tasks, "、"))
 }
 
 // pickDev chooses the named dev bot, or the first enabled dev bot that can run on a space.
