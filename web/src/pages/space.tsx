@@ -1,3 +1,4 @@
+import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
 import { CurrentProject } from '@/lib/overview'
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -12,7 +13,7 @@ import { toast } from 'sonner'
 import { Link } from '@tanstack/react-router'
 import { Settings, Check, Copy, Cpu, Loader2, MemoryStick, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { CopyCommand, EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, useTimeAgo } from '@/components/common'
+import { CopyCommand, EmptyState, Pill, QueryView, Section, StatusDot, useTimeAgo } from '@/components/common'
 import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useAllBots } from '@/lib/queries'
 import { spaceStateTone } from '@/lib/status'
 import type { Space } from '@/lib/types'
@@ -51,7 +52,14 @@ export default function SpacesPage() {
             </Button>
           }
         />
-      ) : <PageHeader title={t('spaces.title')} back="previous" sharedBack />}
+      ) : <MobilePageHeader title={`cadora · ${t('spaces.title')}`}
+        subtitle={spaces.data && `${spaces.data.length} 个空间`}
+        actions={
+          <Button variant="ghost" size="icon-touch" aria-label="用户设置" render={<Link to="/settings" />}>
+            <Settings />
+          </Button>
+        }
+      />}
       <div className="mx-auto max-w-3xl space-y-6 px-3 py-4 sm:px-6 min-[769px]:py-8">
         <div className="space-y-2">
           {visible?.map(project => desktop ? (

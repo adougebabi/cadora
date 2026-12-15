@@ -1,12 +1,11 @@
 import { buttonVariants } from '@/components/ui/button'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { DesktopConversationHeader } from '@/components/layout/desktop-conversation-header'
-import { MobileChatBar, MobileChatTitle } from '@/components/layout/mobile-chat-bar'
-import { mobileChatActionsClassName } from '@/components/layout/conversation-header-styles'
+import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { useCallback, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate, useParams } from '@tanstack/react-router'
-import { Crown, Settings } from 'lucide-react'
+import { Settings } from 'lucide-react'
 import { EmptyState, ListSkeleton, QueryView } from '@/components/common'
 import { Composer, MessageList } from '@/components/chat'
 import { ChatDropZone } from '@/components/chat/images'
@@ -43,15 +42,15 @@ export default function PmPage() {
 
   return (
     // The user bubble and primary actions here use the brand Indigo #4F46E5 (ui-design-language 一.2), light theme only.
-    <div className="flex min-h-svh flex-col max-[769px]:h-full max-[769px]:min-h-0 [--primary:#4F46E5] [--primary-foreground:#FFFFFF] dark:[--primary:oklch(0.8_0.12_277)] dark:[--primary-foreground:oklch(0.17_0.02_277)]">
+    <div className="flex min-h-svh flex-col max-[769px]:h-full max-[769px]:min-h-0 max-[769px]:overflow-hidden [--primary:#4F46E5] [--primary-foreground:#FFFFFF] dark:[--primary:oklch(0.8_0.12_277)] dark:[--primary-foreground:oklch(0.17_0.02_277)]">
       <PmBar name={name} pm={pm} loading={bots.isPending} />
       <ChatDropZone conversationId={`pm:${pid}`} className="flex min-h-0 flex-1 flex-col">
-        <div className={cn(COLUMN, 'flex-1 max-[769px]:overflow-y-auto')}>
+        <div className={cn(COLUMN, 'flex-1 max-[769px]:min-h-0 max-[769px]:overflow-y-auto')}>
           <QueryView query={messages} loading={<ListSkeleton rows={4} />} empty={<EmptyState title={t('chat.empty')} detail={t('chat.emptyDetail')} />}>
             {(list) => <MessageList autoScroll directPm={pm} messages={pmCards(list)} tasks={tasks.data} projectId={pid} focusDecisionId={focusDecisionId} onFocusDecisionHandled={clearFocusDecision} onTaskClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: { pid, tid } })} />}
           </QueryView>
         </div>
-        <div className={cn(COLUMN, 'sticky bottom-0 z-10')}>
+        <div className={cn(COLUMN, 'sticky bottom-0 z-10 max-[769px]:shrink-0')}>
           <Composer conversationId={`pm:${pid}`} placeholder={`问 ${name || '项目'} · PM…`} />
         </div>
       </ChatDropZone>
@@ -64,13 +63,15 @@ function PmBar({ name, pm, loading }: { name: string; pm?: Bot; loading: boolean
   const { pid } = useParams({ from: '/p/$pid/pm' })
   const online = pm?.enabled !== false && !!pm?.status && pm.status !== 'offline'
   const desktop = useIsDesktop('(min-width: 769px)')
+  const cost = pm && Number.isFinite(pm.costToday) ? t('group.costToday', { cost: pm.costToday.toFixed(2) }) : '今日花费未知'
+  const presence = online ? t('spaceState.online') : pm?.status ? t('spaceState.offline') : '状态未知'
   const status = pm ? (
     <p data-testid="pm-bar-status" className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground tabular-nums">
       <span>PM 智能体 ·</span>
-      <span>{Number.isFinite(pm.costToday) ? t('group.costToday', { cost: pm.costToday.toFixed(2) }) : '今日花费未知'}</span>
+      <span>{cost}</span>
       <span aria-hidden>·</span>
       <span className={cn(online && 'text-success')}>
-        {online ? t('spaceState.online') : pm.status ? t('spaceState.offline') : '状态未知'}
+        {presence}
       </span>
     </p>
   ) : (
@@ -86,11 +87,9 @@ function PmBar({ name, pm, loading }: { name: string; pm?: Bot; loading: boolean
   )
   if (desktop) return <DesktopConversationHeader testId="pm-bar" project={name || pid} title="PM 直连" subtitle={status} actions={actions} />
   return (
-    <MobileChatBar testId="pm-bar" back={{ label: t('nav.back'), to: '/' }}
-      className="pt-safe sticky top-0 z-20"
-      leading={<Crown className="size-5 fill-current text-primary" aria-hidden />}
-      title={<MobileChatTitle as="h1" title="PM 直连" subtitle={status} />}
-      actions={<div className={mobileChatActionsClassName}>{actions}</div>}
+    <MobilePageHeader testId="pm-bar" back="home" title={`${name || pid} · PM 直连`}
+      subtitle={loading ? '正在读取 PM 状态…' : `PM 智能体 · ${cost} · ${presence}`}
+      actions={actions}
     />
   )
 }
