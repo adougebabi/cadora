@@ -270,6 +270,7 @@ func TestBackCause(t *testing.T) {
 	for note, want := range map[string]string{
 		"被你打回（第 1 次），请重新检查":                                                       backPerson,
 		"他看了设计，要改：眨眼太快":                                                           backPerson,
+		"他看了原型，要改：颜色太灰":                                                           backPerson,
 		"你决定再给 2 次机会，带着上次的失败报告继续修":                                                backSkip,
 		"@claude bot，我把 T-353 的合并冲突交回给你处理（第 1/3 次，不算打回）":                          backSkip,
 		"上次没做完（第 1 次打回）：开发没有完成：API Error: Can't reach the API server (EAI_AGAIN)": backEnv,

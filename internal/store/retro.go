@@ -101,7 +101,7 @@ func backCause(note string) string {
 	switch {
 	case strings.Contains(note, "不算打回"), strings.HasPrefix(note, "你决定再给"):
 		return backSkip
-	case strings.HasPrefix(note, "被你打回"), strings.HasPrefix(note, "他看了设计"):
+	case strings.HasPrefix(note, "被你打回"), strings.HasPrefix(note, "他看了设计"), strings.HasPrefix(note, "他看了原型"):
 		return backPerson
 	case envWords.MatchString(note):
 		return backEnv
