@@ -555,7 +555,7 @@ func (s *Store) engineImpact() (map[engineKey]map[string]bool, error) {
 
 // Messages returns a whole conversation, oldest first. The API reads pages (MessagesPage) instead.
 func (s *Store) Messages(conversationID string) ([]model.Message, error) {
-	rows, err := s.db.Query("SELECT id,conversation_id,author,kind,at,body FROM messages WHERE conversation_id=? ORDER BY at, seq", conversationID)
+	rows, err := s.db.Query("SELECT "+messageColumns+" FROM messages WHERE conversation_id=? ORDER BY at, seq", conversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -575,7 +575,7 @@ func (s *Store) MessagesPage(conversationID string, limit int, before string) (m
 		limit = DefaultMessagePage
 	}
 	limit = min(limit, MaxMessagePage)
-	q := "SELECT id,conversation_id,author,kind,at,body FROM messages WHERE conversation_id=?"
+	q := "SELECT " + messageColumns + " FROM messages WHERE conversation_id=?"
 	args := []any{conversationID}
 	if before != "" {
 		var at, seq int64
@@ -612,12 +612,15 @@ func (s *Store) scanMessages(rows *sql.Rows) ([]model.Message, error) {
 	out := []model.Message{}
 	for rows.Next() {
 		var m model.Message
-		var body string
-		if err := rows.Scan(&m.ID, &m.ConversationID, &m.Author, &m.Kind, &m.At, &body); err != nil {
+		var body, replyTo string
+		if err := rows.Scan(&m.ID, &m.ConversationID, &m.Author, &m.Kind, &m.At, &body, &replyTo); err != nil {
 			return nil, err
 		}
 		m.Body = map[string]any{}
 		decodeJSON(body, &m.Body)
+		if replyTo != "" {
+			m.Body["replyToMessageId"] = replyTo
+		}
 		out = append(out, m)
 	}
 	if err := rows.Err(); err != nil {

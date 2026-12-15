@@ -2,6 +2,7 @@ import { blockedTasks } from '@/lib/engine-impact'
 // In-memory stand-in for the control plane API. Swap these functions for fetch calls later;
 // the query hooks in lib/queries.ts stay the same.
 import * as seed from './data'
+import { addQuotedReplies } from './quoted-replies'
 import { detailTasks } from './task-detail'
 import * as mockQuota from './quota'
 import { toPlainText } from '@/lib/markdown'
@@ -28,7 +29,7 @@ const db = {
   runs: structuredClone(seed.runs),
   spaces: structuredClone(seed.spaces),
   inbox: structuredClone(seed.inbox),
-  messages: structuredClone(seed.messages),
+  messages: addQuotedReplies(structuredClone(seed.messages)),
   knowledge: structuredClone(seed.knowledge),
 }
 
@@ -573,14 +574,14 @@ export const api = {
   },
   imageUrl: (id: string, _download = false) => images.get(id)?.url ?? '',
 
-  async send(conversationId: string, text: string, to?: string, imageIds?: string[]): Promise<TextMessage> {
+  async send(conversationId: string, text: string, to?: string, imageIds?: string[], replyToMessageId?: string): Promise<TextMessage> {
     await wait(120)
     // Same rule as the server: a configured model without image support refuses the message before storing it.
     if (imageIds?.length && provider.model && !provider.vision) {
       throw new ApiError(422, 'IMAGES_UNSUPPORTED', `当前模型 ${provider.active} 不支持图片，消息没有发出，文字已保留`)
     }
     const attached = (imageIds ?? []).map((id) => images.get(id)?.image).filter((x): x is ChatImage => !!x)
-    const msg: TextMessage = { id: nextId('m'), conversationId, author: 'user', at: Date.now(), kind: 'text', text, to, ...(attached.length ? { images: attached } : {}) }
+    const msg: TextMessage = { id: nextId('m'), conversationId, author: 'user', at: Date.now(), kind: 'text', text, to, ...(attached.length ? { images: attached } : {}), ...(replyToMessageId ? { replyToMessageId } : {}) }
     // Finish the seeded example before the next turn starts.
     const scenario = avatarInvestigations.get(conversationId)
     const example = scenario && investigationProgress(scenario.messageId)

@@ -99,8 +99,10 @@ export const httpApi = {
 
   retryReply: (conversationId: string, replyId: string) =>
     call<{ messageId: string }>('POST', `/conversations/${enc(conversationId)}/messages/${enc(replyId)}/retry`, {}),
-  send: (conversationId: string, text: string, to?: string, images?: string[]) =>
-    call<TextMessage>('POST', `/conversations/${enc(conversationId)}/messages`, { text, ...(to ? { to } : {}), ...(images?.length ? { images } : {}) }),
+  send: (conversationId: string, text: string, to?: string, images?: string[], replyToMessageId?: string) =>
+    call<TextMessage>('POST', `/conversations/${enc(conversationId)}/messages`, {
+      text, ...(to ? { to } : {}), ...(images?.length ? { images } : {}), ...(replyToMessageId ? { replyToMessageId } : {}),
+    }),
   /** Uploads one image as its own object; the message later refers to it by id. */
   async uploadImage(conversationId: string, file: File): Promise<ChatImage> {
     const res = await fetch(`/api/v1/conversations/${enc(conversationId)}/images`, {

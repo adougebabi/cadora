@@ -604,6 +604,7 @@ interface PMChoice {
 export interface TextMessage extends MessageBase, PMChoice, ReplyStatus, StatusUpdateFields {
   retryOf?: string
   draft?: string
+  replyToMessageId?: string
   draftState?: 'open' | 'created' | 'superseded'
   summary?: string
   tasks?: { title: string; side: '前端' | '后端'; botName: string; criteria: string[] }[]
