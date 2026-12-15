@@ -82,12 +82,13 @@ export function DesktopProjectBar({name, view, onChange, boardCount, online, kno
 }) {
   return (
     <DesktopConversationHeader testId="group-bar" project={name} title={view ? '项目组' : '空间'}
+      inProjectPane divider={view === 'chat'}
       subtitle={<>
         <span className={cn('size-1.5 rounded-full', online ? 'bg-info' : 'bg-muted-foreground')}/>
         在线智能体 {online ?? '未知'}
       </>}
       navigation={
-        <nav className="flex flex-wrap gap-1.5" aria-label="项目导航">
+        <nav className={cn('flex gap-1.5', view === 'chat' ? 'no-scrollbar min-w-0 overflow-x-auto' : 'flex-wrap')} aria-label="项目导航">
           {VIEWS.map(({value,label,icon: Icon}) => (
             <button key={value} className="filter-chip" aria-pressed={view === value} onClick={() => onChange(value)}>
               <Icon className="size-3.5" />

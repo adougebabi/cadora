@@ -1,4 +1,5 @@
 import { useIsDesktop } from '@/lib/use-desktop'
+import { PROJECT_PANE_INSET } from '@/components/layout/desktop-conversation-header'
 import { GroupBar } from '@/components/layout/group-bar'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useEffect, useMemo, useState } from 'react'
@@ -108,7 +109,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
     <DropdownMenuItem onClick={() => navigate({ to: '/p/$pid/settings', params: { pid } })}><Settings />{t('group.settings')}</DropdownMenuItem>
   </>
   return (
-    <div className="flex h-full min-w-0 flex-col bg-sidebar lg:pt-3.5 lg:pe-3.5">
+    <div className={cn('flex h-full min-w-0 flex-col bg-sidebar', PROJECT_PANE_INSET)}>
       <section className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background lg:rounded-t-xl lg:border lg:border-b-0">
         <GroupBar menu={menu} team={team} online={bots.data?.filter(b => b.status !== 'offline').length} name={name} view={tab} onChange={setTab} boardCount={boardTotal} knowledgeCount={knowledge.data?.docs.length}
           actions={<>
