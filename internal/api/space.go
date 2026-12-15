@@ -179,6 +179,13 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 		}
 		return map[string]bool{"ok": true}, s.Store.SaveCheck(id, r.PathValue("p"), in.Items, in.Branches, in.Facts)
 	}))
+	mux.Handle("POST /space/v1/projects/{p}/site-audit", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
+		var in store.SiteAuditReport
+		if err := decode(r, &in, 1<<20); err != nil {
+			return nil, err
+		}
+		return map[string]bool{"ok": true}, s.Store.SaveSiteAudit(id, r.PathValue("p"), in)
+	}))
 	mux.Handle("POST /space/v1/projects/{p}/knowledge", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
 		var in struct {
 			SHA       string            `json:"sha"`

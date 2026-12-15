@@ -143,6 +143,7 @@ const (
 	FeatureResolve     = "resolve"     // runs the merge queue's conflict resolution (resolve runs) and settles mechanical conflicts by script
 	FeatureSync        = "sync"        // reports target branch heads and runs syncs after a push from outside the flow (sync runs)
 	FeatureInvestigate = "investigate" // runs investigations read-only and returns report.json (design §7.8)
+	FeatureSiteAudit   = "site-audit"  // runs the daily site audit (HelloReply.SiteAudits, SaveSiteAudit)
 )
 
 // HasFeature reports whether the space said its program supports f.
@@ -430,6 +431,8 @@ type HelloReply struct {
 	Targets []TargetWatch `json:"targets,omitempty"`
 	// Probes: paused engine accounts to try now (spaces with FeatureProbe, see ReportProbe; T-303).
 	Probes []EngineProbe `json:"probes,omitempty"`
+	// SiteAudits: projects whose daily site audit it should run now (spaces with FeatureSiteAudit).
+	SiteAudits []SiteAuditWant `json:"siteAudits,omitempty"`
 }
 
 // Hello marks a space online, updates what it can do, and says what else it should do.
@@ -439,6 +442,7 @@ func (s *Store) Hello(spaceID, version string, det Detected, running []string) (
 	var checks []CheckWant
 	var targets []TargetWatch
 	var probes []EngineProbe
+	var audits []SiteAuditWant
 	var slots int
 	err := s.write([]string{TopicSpaces, TopicTasks, TopicMessages, TopicBots, TopicInbox}, func(tx *sql.Tx) error {
 		now := s.now()
@@ -469,6 +473,9 @@ func (s *Store) Hello(spaceID, version string, det Detected, running []string) (
 		}
 		wants = knowledgeWants(tx, spaceID, now)
 		checks = checkWants(tx, spaceID, now)
+		if det.HasFeature(FeatureSiteAudit) {
+			audits = siteAuditWants(tx, spaceID, now)
+		}
 		targets = targetWatches(tx, spaceID)
 		var err error
 		if probes, err = dueProbes(tx, spaceID, now); err != nil {
@@ -480,7 +487,7 @@ func (s *Store) Hello(spaceID, version string, det Detected, running []string) (
 	if kill == nil {
 		kill = []string{}
 	}
-	return HelloReply{Kill: kill, Knowledge: wants, Checks: checks, Engines: s.CustomEngines(), Slots: slots, Targets: targets, Probes: probes}, err
+	return HelloReply{Kill: kill, Knowledge: wants, Checks: checks, Engines: s.CustomEngines(), Slots: slots, Targets: targets, Probes: probes, SiteAudits: audits}, err
 }
 
 func (s *Store) touchSpace(tx *sql.Tx, spaceID string) error {

@@ -22,10 +22,12 @@ var auditPagesScript []byte
 
 // pageAudit is the DOM check of one page at one width (Audit nil: the page could not be checked).
 type pageAudit struct {
-	Name  string    `json:"name"`
-	URL   string    `json:"url,omitempty"`
-	Width int       `json:"width"`
-	Audit *domAudit `json:"audit"`
+	Name   string                       `json:"name"`
+	URL    string                       `json:"url,omitempty"`
+	Width  int                          `json:"width"`
+	Parts  map[string]string            `json:"parts,omitempty"` // site audit: part name → CSS selector
+	Audit  *domAudit                    `json:"audit"`
+	Styles map[string]map[string]string `json:"styles,omitempty"` // site audit: part name → computed style (nil: not found)
 }
 
 // auditPages runs the DOM check (domaudit.cjs) on pages with the verifier's Playwright. It needs the

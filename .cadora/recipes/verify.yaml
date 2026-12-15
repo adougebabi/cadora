@@ -57,6 +57,21 @@ checks:
 
 pre_merge: [go-vet, go-test, web-typecheck]
 
+# 每日巡检（docs/cadora-direction.md B4-2）：空间每天在目标分支的 mock 预览上打开这些页面，375/768/1280 三个宽度，
+# 查双滚动条、横向溢出，并把各页面的 parts 和参考页（群聊）的实际样式比较。查到新问题由 PM 在私聊里列出、问要不要建任务。
+audit:
+  service: preview
+  reference: 群聊
+  parts:
+    页头: header
+  pages:
+    - { name: 群聊, path: /p/cc/group }
+    - { name: PM 私聊, path: /p/cc/pm }
+    - { name: 收件箱, path: /inbox }
+    - { name: 项目设置, path: /p/cc/settings }
+    - { name: 空间, path: /spaces }
+    - { name: 知识, path: /p/cc/knowledge }
+
 # Task outputs that never go into this repository: ignored for the agent, refused by the merge check.
 forbidden_paths:
   - artifacts/
