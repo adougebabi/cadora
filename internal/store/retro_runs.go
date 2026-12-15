@@ -40,6 +40,9 @@ type RetroJob struct {
 	Issue     *RetroIssue  // hotspot: the finding it is about
 	Previous  *RetroDigest // weekly: the week before, to compare with
 	Rules     []RetroRule  // weekly: rules approved in the last RetroRuleHistory
+	Signal    *RetroSignal // signal: the number that got worse
+	// Proposals (weekly): signals raised in the last RetroProposalAge, what the person chose, the number now.
+	Proposals []RetroProposal
 }
 
 // RetroRule is a rule the person approved, to check whether the trouble it was for came back.
@@ -79,6 +82,11 @@ func (s *Store) DueRetros() ([]RetroJob, error) {
 		} else if j != nil {
 			jobs = append(jobs, *j)
 		}
+		if j, err := s.dueSignal(p.ID, now); err != nil {
+			return jobs, err
+		} else if j != nil {
+			jobs = append(jobs, *j)
+		}
 	}
 	return jobs, nil
 }
@@ -108,7 +116,11 @@ func (s *Store) dueWeekly(projectID string, now time.Time) (*RetroJob, error) {
 	if err != nil || !ok {
 		return nil, err
 	}
-	return &RetroJob{ID: id, ProjectID: projectID, Kind: RetroWeekly, Key: key, Digest: d, Previous: prev, Rules: rules}, nil
+	proposals, err := s.retroProposals(projectID, start)
+	if err != nil {
+		return nil, err
+	}
+	return &RetroJob{ID: id, ProjectID: projectID, Kind: RetroWeekly, Key: key, Digest: d, Previous: prev, Rules: rules, Proposals: proposals}, nil
 }
 
 // retroHotKey fingerprints a hotspot finding. It grows a step when the trouble does (more tasks on the
