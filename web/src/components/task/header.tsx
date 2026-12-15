@@ -1,12 +1,13 @@
+import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { InstanceOptions } from '@/components/api-engines'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { ArrowLeft, Bot, CornerDownRight } from 'lucide-react'
+import { Bot, CornerDownRight } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
@@ -24,6 +25,7 @@ import { displayState } from '@/lib/queue'
 
 export function TaskToolbar({ projectName, task, pid, latest }: { projectName: string; task: Task; pid: string; latest?: Run }) {
   const { t } = useTranslation()
+  const navigate = useNavigate()
   const act = useTaskAction()
   const [dialog, setDialog] = useState<'assign' | 'trace' | 'cancel' | null>(null)
   const [reason, setReason] = useState('')
@@ -103,15 +105,13 @@ export function TaskToolbar({ projectName, task, pid, latest }: { projectName: s
           actions={actions}
         />
       ) : (
-        <header className="sticky top-0 z-20 flex min-h-12 items-center justify-between gap-2 bg-card px-4">
-          <nav aria-label="任务导航" className="flex items-center gap-3 text-[15px] font-medium">
-            <Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }} className="inline-flex min-h-11 items-center gap-2 rounded-md text-muted-foreground hover:text-foreground focus-visible:ring-2">
-              <ArrowLeft className="size-5" />
-              <span className="whitespace-nowrap text-foreground">{task.id} · 任务详情</span>
-            </Link>
-          </nav>
+        <>
+          <MobilePageHeader title={`${projectName.split(' · ')[0]} · 任务详情`}
+            subtitle={`${task.id} · ${task.title}`}
+            back={{ label: '返回任务看板', onClick: () => navigate({ to: '/p/$pid/group', params: { pid }, search: { tab: 'board' } }) }}
+          />
           {actions}
-        </header>
+        </>
       )}
       <Dialog open={dialog === 'cancel'} onOpenChange={open => !open && setDialog(null)}>
         <DialogContent className="min-w-0">
