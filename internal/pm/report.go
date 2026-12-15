@@ -3,6 +3,7 @@ package pm
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,6 +35,10 @@ func (a *Agent) Watch(ctx context.Context, every time.Duration) {
 				a.Log.Printf("pm: queue progress: %v", err)
 			}
 			a.ReportPending()
+			if time.Since(a.retroChecked) >= RetroCheckEvery {
+				a.retroChecked = time.Now()
+				a.RetroPending()
+			}
 		}
 	}
 }
@@ -65,48 +70,9 @@ func (a *Agent) reportTurn(ctx context.Context, projectID string, r *store.Repor
 	a.setPM(pmBot, "working", "回报 "+r.TaskID)
 	defer a.setPM(pmBot, "idle", "")
 
-	msgs, err := a.context(projectID, r.Conversation)
+	reply, reasoning, err := a.lookTurn(ctx, projectID, r.Conversation, note+"\n\n（回报时只能查看，可用的工具："+strings.Join(reportTools, "、")+"；不要建任务或改动任何东西。）", reportTools)
 	if err != nil {
-		return err
-	}
-	msgs = append(msgs, provider.Message{Role: "user", Content: note + "\n\n（回报时只能查看，可用的工具：" + strings.Join(reportTools, "、") + "；不要建任务或改动任何东西。）"})
-	tools := toolset(a.Store, projectID, "")
-	tools.vision = provider.AcceptsImages(a.Provider)
-	// All of PM's tools go in the request, as in a normal turn, so the prompt prefix (tools included) is the
-	// same and the provider's cache applies; only the looking tools actually run (see reportTools below).
-	defs := tools.defs()
-	var reply string
-	var reasoning *string
-	for i := 0; i < ReportSteps; i++ {
-		req := provider.Request{Messages: msgs, Tools: defs}
-		if i == ReportSteps-1 {
-			req.NoToolCalls = true // last call: answer from what was found
-		}
-		res, err := a.Provider.Chat(ctx, req)
-		if err != nil {
-			return fmt.Errorf("report %s: %w", r.TaskID, err)
-		}
-		a.recordUsage(projectID, res)
-		m := res.Message
-		m.Role = "assistant"
-		if len(m.ToolCalls) == 0 || req.NoToolCalls {
-			reply = strings.TrimSpace(m.Content)
-			reasoning = m.ReasoningContent
-			break
-		}
-		msgs = append(msgs, m)
-		for _, tc := range m.ToolCalls {
-			out := jsonText(map[string]string{"error": "回报时只能查看，不能改动"})
-			for _, n := range reportTools {
-				if tc.Function.Name == n {
-					out, _ = tools.run(tc.Function.Name, tc.Function.Arguments)
-				}
-			}
-			msgs = append(msgs, provider.Message{Role: "tool", ToolCallID: tc.ID, Name: tc.Function.Name, Content: out})
-		}
-		if look := tools.takeLooks(); look != nil {
-			msgs = append(msgs, *look)
-		}
+		return fmt.Errorf("report %s: %w", r.TaskID, err)
 	}
 	if reply == "" || strings.HasPrefix(strings.ToUpper(reply), "SKIP") {
 		return nil
@@ -119,6 +85,47 @@ func (a *Agent) reportTurn(ctx context.Context, projectID string, r *store.Repor
 	}
 	_, err = a.Store.PostMessage(r.Conversation, "pm", "text", body)
 	return err
+}
+
+// lookTurn is a PM turn on a system note in which only the allowed tools run (all of PM's tools go in the
+// request, as in a normal turn, so the prompt prefix stays the same and the provider's cache applies).
+func (a *Agent) lookTurn(ctx context.Context, projectID, conv, note string, allowed []string) (string, *string, error) {
+	msgs, err := a.context(projectID, conv)
+	if err != nil {
+		return "", nil, err
+	}
+	msgs = append(msgs, provider.Message{Role: "user", Content: note})
+	tools := toolset(a.Store, projectID, "")
+	tools.vision = provider.AcceptsImages(a.Provider)
+	defs := tools.defs()
+	for i := 0; i < ReportSteps; i++ {
+		req := provider.Request{Messages: msgs, Tools: defs}
+		if i == ReportSteps-1 {
+			req.NoToolCalls = true // last call: answer from what was found
+		}
+		res, err := a.Provider.Chat(ctx, req)
+		if err != nil {
+			return "", nil, err
+		}
+		a.recordUsage(projectID, res)
+		m := res.Message
+		m.Role = "assistant"
+		if len(m.ToolCalls) == 0 || req.NoToolCalls {
+			return strings.TrimSpace(m.Content), m.ReasoningContent, nil
+		}
+		msgs = append(msgs, m)
+		for _, tc := range m.ToolCalls {
+			out := jsonText(map[string]string{"error": "这一轮只能用这些工具：" + strings.Join(allowed, "、")})
+			if slices.Contains(allowed, tc.Function.Name) {
+				out, _ = tools.run(tc.Function.Name, tc.Function.Arguments)
+			}
+			msgs = append(msgs, provider.Message{Role: "tool", ToolCallID: tc.ID, Name: tc.Function.Name, Content: out})
+		}
+		if look := tools.takeLooks(); look != nil {
+			msgs = append(msgs, *look)
+		}
+	}
+	return "", nil, nil
 }
 
 // reportNote tells PM what happened. Its first line is a plain statement of the outcome.

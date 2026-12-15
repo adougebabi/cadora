@@ -61,7 +61,8 @@ type RetroTotals struct {
 // RetroIssue is one finding. Tasks are the evidence; Detail says what the code saw.
 type RetroIssue struct {
 	Kind     string   `json:"kind"`
-	Subject  string   `json:"subject"` // a file, a check id, a task id
+	Subject  string   `json:"subject"`         // a file, a check id, a task id
+	Files    []string `json:"files,omitempty"` // a hotspot's files in full (Subject names the first few)
 	Tasks    []string `json:"tasks"`
 	Detail   string   `json:"detail"`
 	Feedback []string `json:"feedback,omitempty"` // the person's own words when sending it back
@@ -331,7 +332,7 @@ func retroHotspots(tasks map[string]*retroTask, order []string, feedback map[str
 		for _, id := range g.tasks {
 			titles = append(titles, id+" "+tasks[id].title)
 		}
-		out = append(out, RetroIssue{Kind: RetroHotspot, Subject: strings.Join(capList(g.files, 3), "、"), Tasks: g.tasks,
+		out = append(out, RetroIssue{Kind: RetroHotspot, Subject: strings.Join(capList(g.files, 3), "、"), Files: g.files, Tasks: g.tasks,
 			Reworks: backs, Cost: sumCost(tasks, g.tasks), Feedback: capList(fb, 6),
 			Detail: itoa(len(g.tasks)) + " 个任务改了同一处，其中 " + itoa(fixes) + " 个是修复或补回，共打回 " + itoa(backs) + " 次：" + strings.Join(capList(titles, 8), "；")})
 	}
