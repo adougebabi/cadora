@@ -27,6 +27,13 @@ type Pose = {
   accent?: Keyframe[]
 }
 
+type Track = {
+  selector: string
+  frames?: Keyframe[]
+  property: string
+  timing?: { duration: number; easing: string }
+}
+
 const sparkle = (offset: number, opacity: number, scale: number): Keyframe => ({ offset, opacity, scale })
 
 // Match ref7's poses and holds. Offsets are fractions of each state's loop.
@@ -59,14 +66,14 @@ const poses: Record<AvatarMood, Pose> = {
   },
   done: {
     duration: 2600,
-    accent: [sparkle(0, 0, .65), sparkle(.055, 0, .65), sparkle(.125, 1, 1),
-      sparkle(.18, .65, 1.08), sparkle(600 / 2600, 0, .9), sparkle(1, 0, .65)],
+    accent: [sparkle(0, 0, .78), sparkle(220 / 2600, 1, 1),
+      sparkle(380 / 2600, .9, 1.05), sparkle(600 / 2600, 0, .94), sparkle(1, 0, .78)],
   },
   offline: {
     duration: 6200,
     breathe: .018,
-    accent: [sparkle(0, 0, .65), sparkle(.57, 0, .65), sparkle(.67, .9, 1),
-      sparkle(.79, 0, .85), sparkle(1, 0, .65)],
+    accent: [sparkle(0, 0, .8), sparkle(.06, 1, 1), sparkle(.13, .9, 1),
+      sparkle(.2, 0, .9), sparkle(1, 0, .8)],
   },
 }
 
@@ -105,14 +112,15 @@ export function usePortraitMotion(mood: AvatarMood, mini: boolean, active: boole
         ]
       : breathe ? [{ transform: 'scale(1)' }, { transform: `scale(${1 + breathe})` }, { transform: 'scale(1)' }] : undefined
 
-    const tracks = [
+    const tracks: Track[] = [
       { selector: '.portrait-head', frames: head, property: 'transform' },
       { selector: '.portrait-layer', frames: turn?.map(([offset, angle]) => ({ offset, transform: `rotate(${angle}deg)`, easing: ease })), property: 'transform' },
       { selector: '.eyes', frames: gaze?.map(([offset, x]) => ({ offset, transform: `translate(${x}px, ${mood === 'thinking' ? -1.6 : 0}px)`, easing: ease })), property: 'transform' },
       { selector: '.portrait-open-eyes', frames: squint?.map(([offset, scale]) => ({ offset, scale: `1 ${scale}`, easing: ease })), property: 'scale' },
       { selector: '.portrait-dizzy', frames: mood === 'stuck' ? accent : undefined, property: 'opacity' },
-      { selector: '.portrait-sparkles', frames: mood !== 'stuck' ? accent : undefined, property: 'opacity' },
-    ] as const
+      { selector: '.portrait-done-sparkles', frames: mood === 'done' ? accent : undefined, property: 'opacity' },
+      { selector: '.portrait-sleep-sparkles', frames: mood === 'offline' ? accent : undefined, property: 'opacity', timing: { duration: 5000, easing: 'linear' } },
+    ]
     const targets = tracks.flatMap(track => Array.from(svg.querySelectorAll(track.selector), element => {
       const follow = element.classList.contains('portrait-accessory') ? 115
         : element.classList.contains('portrait-hair') ? 80 : 0
@@ -122,12 +130,13 @@ export function usePortraitMotion(mood: AvatarMood, mini: boolean, active: boole
     }))
     oldAnimations.forEach(animation => animation.cancel())
 
-    for (const { element, frames, follow, read, from } of targets) {
+    for (const { element, frames, follow, read, from, timing } of targets) {
+      const loopDuration = timing?.duration ?? duration
       const loop = frames && element.animate(frames, {
-        duration,
-        easing: breathe ? ease : 'linear',
+        duration: loopDuration,
+        easing: timing?.easing ?? (breathe ? ease : 'linear'),
         iterations: Infinity,
-        delay: -((phase.current * duration - follow + duration) % duration),
+        delay: -((phase.current * loopDuration - follow + loopDuration) % loopDuration),
       })
       if (loop) animations.push(loop)
       if (!from) continue

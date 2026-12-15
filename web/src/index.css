@@ -652,15 +652,12 @@ main:has(> .settings-page) { overscroll-behavior-y: contain; }
 .portrait-layer {
   transform-origin: 50% 56%;
 }
-.portrait-sparkles,
 .portrait-dizzy {
   transform-origin: 50% 50%;
 }
 .portrait-sparkles {
-  fill: #fff;
-}
-.portrait[data-mood="done"] .portrait-sparkles {
-  fill: #ffe18c;
+  transform-box: fill-box;
+  transform-origin: center;
 }
 
 .portrait-blink {

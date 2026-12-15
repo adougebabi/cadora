@@ -170,11 +170,14 @@ export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,on
       </g>
     </g>
     {active && show(1) && <>
-      <g className="portrait-sparkles" stroke="none" opacity="0">
-        <path d="M82 17q.9 4.1 5 5-4.1.9-5 5-.9-4.1-5-5 4.1-.9 5-5Z"/>
-        <path d="M91 30q.5 2.5 3 3-2.5.5-3 3-.5-2.5-3-3 2.5-.5 3-3Z"/>
-        <path d="M17 22q.6 2.9 3.5 3.5-2.9.6-3.5 3.5-.6-2.9-3.5-3.5 2.9-.6 3.5-3.5Z"/>
-        <circle cx="13" cy="37" r="1.6"/>
+      <g className="portrait-sparkles portrait-done-sparkles" fill="#ffe18c" stroke="#b97934" strokeWidth="1.25" opacity="0">
+        <path d="M84 6Q85.5 13.5 93 15Q85.5 16.5 84 24Q82.5 16.5 75 15Q82.5 13.5 84 6Z"/>
+        <path d="M15 12Q16.4 18.6 23 20Q16.4 21.4 15 28Q13.6 21.4 7 20Q13.6 18.6 15 12Z"/>
+        <path d="M93 26Q94 30 98 31Q94 32 93 36Q92 32 88 31Q92 30 93 26Z"/>
+      </g>
+      <g className="portrait-sparkles portrait-sleep-sparkles" fill="#fff" stroke="#9985bb" strokeWidth="1.25" opacity="0">
+        <path d="M85 8Q86.2 13.8 92 15Q86.2 16.2 85 22Q83.8 16.2 78 15Q83.8 13.8 85 8Z"/>
+        <path d="M93 21Q93.8 24.2 97 25Q93.8 25.8 93 29Q92.2 25.8 89 25Q92.2 24.2 93 21Z"/>
       </g>
       <g className="portrait-dizzy" fill="none" stroke={ink} strokeWidth="1.5" opacity="0">
         <path d="M47 10C49 5 56 5 54 10C53 12 49 11 49 9 M60 9C64 5 70 8 66 12"/>
