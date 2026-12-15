@@ -21,6 +21,6 @@ export function withStatusUpdateDefaults(message: Message): Message {
   return {
     ...message,
     level: validLevel ? level : 'process',
-    statusSummary: validSummary ? statusSummary : '状态更新',
+    statusSummary: validSummary ? statusSummary : undefined,
   }
 }

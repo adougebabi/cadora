@@ -4,7 +4,7 @@ import { Pill, TimeAgo } from '@/components/common'
 import type { Author, Bot } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { formatBeijingTime, formatChatStatusText } from '@/lib/wait-reason'
-import { readableSpace, type GroupStatusUpdate } from './group-message'
+import { readableBytes, readableSpace, type GroupStatusUpdate } from './group-message'
 import { InlineMarkdown } from './markdown'
 import { standaloneTask } from './references'
 
@@ -15,14 +15,27 @@ const taskPill = '[&_[data-task-chip]]:rounded-full [&_[data-task-chip]]:border 
 
 function statusContent(update: GroupStatusUpdate) {
   const [firstLine, ...rest] = update.text.trim().split(/\r?\n/)
-  const raw = [rest.join('\n').trim(), typeof update.detail === 'string' && update.detail.trim()].filter(Boolean).join('\n\n')
-  const neutral = firstLine.replace(/^((?:T-\d+\s+)?)我/, '$1').replace(/^清理了/, '已清理').replace(/这次没合并成功，我再试一次/, '本次合并未成功，将自动重试')
-  const text = formatChatStatusText(readableSpace(neutral))
+  const gitOutput = firstLine.search(/\bgit(?:\s+[\w-]+)*:\s*exit status \d+\b/i)
+  const description = gitOutput < 0 ? firstLine : firstLine.slice(0, gitOutput).replace(/[：:\s]+$/, '')
+  const inlineOutput = [gitOutput >= 0 ? firstLine.slice(gitOutput) : '', rest.join('\n').trim()].filter(Boolean).join('\n')
+  const raw = [inlineOutput, typeof update.detail === 'string' && update.detail.trim()].filter(Boolean).join('\n\n')
+  const suppliedSummary = typeof update.statusSummary === 'string' ? update.statusSummary.trim() : ''
+  const summary = neutralStatus(suppliedSummary === '状态更新' ? '' : suppliedSummary).replace(/^(清理.*? )(\d+)\s*字节$/, (_, label, bytes) =>
+    label + readableBytes(bytes))
+  const text = formatChatStatusText(readableSpace(neutralStatus(description))) || summary || '状态更新'
   const taskId = update.taskId || taskPattern.exec(text)?.[0]
   const [firstSentence] = text.split(/[。！？：]|:\s/, 1)
-  const label = typeof update.statusSummary === 'string' ? update.statusSummary.trim() : ''
-  const summary = (label !== '状态更新' && label) || firstSentence || '状态更新'
-  return { text, taskId, summary, raw }
+  return { text, taskId, summary: summary || firstSentence || text, raw }
+}
+
+function neutralStatus(text: string) {
+  return text
+    .replace(/这次没合并成功[，,]\s*我再试一次/g, '本次合并未成功，将自动重试')
+    .replace(/个任务我都合并完了/g, '个任务均已合并')
+    .replace(/^((?:T-\d+\s*[：:]?\s*)?)我把 (T-\d+) 合并到 (\S+?) 了/, '$1$2 已成功合并到 $3')
+    .replace(/^((?:T-\d+\s*[：:]?\s*)?)我?清理了/, '$1已清理')
+    .replace(/^((?:T-\d+\s*[：:]?\s*)?)我/, '$1')
+    .replace(/([，。！？；]\s*)我/g, '$1')
 }
 
 function StatusOutput({ raw, releaseFollow }: { raw: string; releaseFollow: () => void }) {
@@ -100,7 +113,8 @@ function ProcessTimeline({ updates, lookup, avatar, releaseFollow }: StatusUpdat
         {rows.map(({ update, text, taskId, raw }) => {
           const bot = lookup(update.author)
           const at = new Date(update.at)
-          const sentence = taskId && text.startsWith(`${taskId} `) ? text.slice(taskId.length).trimStart() : text
+          const sentence = text.match(/^[^。！？]+[。！？]?/)?.[0] ?? text
+          const needsTask = taskId && !sentence.match(taskPatterns)?.includes(taskId)
           return (
             <li key={update.id} data-message-id={update.id} className="relative grid grid-cols-[20px_8px_auto_minmax(0,1fr)] items-start gap-x-2">
               <div title={authorName(update.author, bot)}>
@@ -113,9 +127,9 @@ function ProcessTimeline({ updates, lookup, avatar, releaseFollow }: StatusUpdat
                 {Number.isFinite(at.getTime()) ? formatBeijingTime(update.at) : '时间未知'}
               </time>
               <div className={cn('col-start-4 row-start-1 min-w-0 text-sm leading-[1.4rem] [overflow-wrap:anywhere]', taskPill)}>
-                {taskId && <><InlineMarkdown text={taskId} />{' '}</>}
+                {needsTask && <><InlineMarkdown text={taskId} />{' '}</>}
                 <InlineMarkdown text={sentence} />
-                <StatusOutput raw={raw} releaseFollow={releaseFollow} />
+                <StatusOutput raw={[text.slice(sentence.length).trim(), raw].filter(Boolean).join('\n')} releaseFollow={releaseFollow} />
               </div>
             </li>
           )

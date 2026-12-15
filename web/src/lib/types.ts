@@ -587,6 +587,11 @@ interface ReplyStatus {
   replyStatus?: 'length' | 'unconfirmed' | 'read_error' | 'error' | 'interrupted'
 }
 
+interface StatusUpdateFields {
+  level?: 'milestone' | 'abnormal' | 'process'
+  statusSummary?: string
+}
+
 interface PMChoice {
   chosen?: string
   chosenLabel?: string
@@ -594,11 +599,6 @@ interface PMChoice {
   taskIds?: string[]
   botNames?: string[]
   resolved?: boolean
-}
-
-interface StatusUpdateFields {
-  level?: 'milestone' | 'abnormal' | 'process'
-  statusSummary?: string
 }
 
 export interface TextMessage extends MessageBase, PMChoice, ReplyStatus, StatusUpdateFields {

@@ -674,11 +674,11 @@ export const messages: Message[] = [
     ] },
   {
     id: 'cad-update-anomaly', conversationId: 'group:cadora', author: 'pm', kind: 'event', at: min(0.04),
-    level: 'abnormal', taskId: 'T-48', text: '检测到流程外推送 dev（22c7275），已自动触发 T-48 重跑检查',
+    level: 'abnormal', statusSummary: '外部推送触发重跑', taskId: 'T-48', text: '检测到流程外推送 dev（22c7275），已自动触发 T-48 重跑检查',
   },
   {
     id: 'cad-update-merged', conversationId: 'group:cadora', author: 'pm', kind: 'event', at: min(0.03),
-    level: 'milestone', taskId: 'T-193', text: 'T-193 已成功合并到 dev（39ef058）',
+    level: 'milestone', statusSummary: '合并成功', taskId: 'T-193', text: '我把 T-193 合并到 dev 了（39ef058）',
   },
   {
     id: 'cad-update-retry', conversationId: 'group:cadora', author: 'pm', kind: 'event', at: min(0.025),
@@ -688,8 +688,8 @@ export const messages: Message[] = [
   },
   {
     id: 'cad-update-cleanup', conversationId: 'group:cadora', author: 'bot:cad-ops', kind: 'text', system: true, at: min(0.02),
-    level: 'process', statusSummary: '清理工作目录 2.05 GB',
-    text: '已清理 8 个工作目录、1 个临时分支，释放 2.05 GB 空间',
+    level: 'process', statusSummary: '清理工作目录 2201170739字节',
+    text: '我清理了 8 个工作目录、1 个临时分支，释放了 2201170739 字节空间。',
   },
   {
     id: 'cad-update-legacy', conversationId: 'group:cadora', author: 'pm', kind: 'event', at: min(0.015),
@@ -697,7 +697,7 @@ export const messages: Message[] = [
   },
   {
     id: 'cad-update-knowledge', conversationId: 'group:cadora', author: 'pm', kind: 'event', at: min(0.01),
-    level: 'milestone', taskId: 'T-50', text: 'T-50 知识已写入仓库并成功合并到 dev（a638b4a）',
+    level: 'milestone', statusSummary: '知识写入成功', taskId: 'T-50', text: 'T-50 知识已写入仓库并成功合并到 dev（a638b4a）',
   },
   { id: 'cad-plan-ready', conversationId: 'group:cadora', author: 'bot:cad-plan', at: min(0.003), kind: 'result',
     taskId: 'T-60', phase: 'result', outcome: 'info', headline: '方案 v2 已完成，待确认', detail: favoritesPlanSummary },
