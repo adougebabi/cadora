@@ -2,7 +2,7 @@ import { useUi } from '@/store/ui'
 import { usePortraitMotion, useSystemReducedMotion } from './use-portrait-motion'
 import { cn } from '@/lib/utils'
 import type { Bot, Role } from '@/lib/types'
-import { skins, palette, presets, roleIndex, roleMap, useBotLook, type Look, type AvatarMood } from './avatar-presets'
+import { skins, palette, presets, roleIndex, memberAvatarMood, roleMap, useBotLook, type Look, type AvatarMood } from './avatar-presets'
 
 const eyeShape: Partial<Record<AvatarMood, string>> = {
   stuck: 'cross',
@@ -18,30 +18,29 @@ function Expression({ mini, eye, ink }: { mini: boolean; eye: number; ink: strin
   return (
     <g className="portrait-expression" stroke={color} fill="none" strokeLinecap="round" strokeLinejoin="round">
       <g className="eyes">
-        <g className="portrait-blink">
-          {(mini ? [5.5, 10.5] : [35, 65]).map((x, i) => (
-            <g key={x} transform={mini ? `translate(${x} 10.5) scale(.24)` : `translate(${x} 60)`}
-              strokeWidth={mini ? 4 : 2.8}>
-              <g data-eye="open">
-                <rect className={i ? 'portrait-open-eyes portrait-right-eye' : 'portrait-open-eyes'}
-                  x={-width / 2} y={-height / 2} width={width} height={height}
-                  rx={width / 2} fill={color} stroke="none"/>
-              </g>
-              <g data-eye="cross">
-                <path stroke={color} strokeOpacity={mini ? .75 : .65} strokeWidth={mini ? 5.4 : 5.2} d="M-5 -5L5 5M5 -5L-5 5"/>
-                <path stroke="#f8f5ff" strokeWidth={mini ? 3 : 3.4} d="M-5 -5L5 5M5 -5L-5 5"/>
-              </g>
-              <path data-eye="smile" fill={color} stroke="none" d="M-7 3Q0 -13 7 3Q0 -5 -7 3Z"/>
-              <g data-eye="tired">
-                {!mini && <path strokeWidth="1.6" d={i ? 'M-5 -6Q0 -6 4 -8' : 'M-4 -8Q0 -6 5 -6'}/>}
-                <path d="M-5 -1Q0 0 5 -1Q4 5 0 5Q-4 5 -5 -1Z" fill="#fff7f4" strokeWidth="1.1"/>
-                <path d="M-3 -.5H3V1Q3 4 0 4Q-3 4 -3 1Z" fill={color} stroke="none"/>
-                <path d="M-5 -1Q0 0 5 -1" strokeWidth={mini ? 3 : 2}/>
-              </g>
-              <path data-eye="closed" d="M-6 -1Q0 5 6 -1"/>
+        {(mini ? [5.5, 10.5] : [35, 65]).map((x, i) => (
+          <g key={x} transform={mini ? `translate(${x} 10.5) scale(.24)` : `translate(${x} 60)`}
+            strokeWidth={mini ? 4 : 2.8}>
+            <g data-eye="open">
+              <rect className={i ? 'portrait-open-eyes portrait-right-eye' : 'portrait-open-eyes'}
+                x={-width / 2} y={-height / 2} width={width} height={height}
+                rx={width / 2} fill={color} stroke="none"/>
+              <path className="portrait-blink-lid" d="M-6 0H6" opacity="0"/>
             </g>
-          ))}
-        </g>
+            <g data-eye="cross">
+              <path stroke={color} strokeOpacity={mini ? .75 : .65} strokeWidth={mini ? 5.4 : 5.2} d="M-5 -5L5 5M5 -5L-5 5"/>
+              <path stroke="#f8f5ff" strokeWidth={mini ? 3 : 3.4} d="M-5 -5L5 5M5 -5L-5 5"/>
+            </g>
+            <path data-eye="smile" fill={color} stroke="none" d="M-7 3Q0 -13 7 3Q0 -5 -7 3Z"/>
+            <g data-eye="tired">
+              {!mini && <path strokeWidth="1.6" d={i ? 'M-5 -6Q0 -6 4 -8' : 'M-4 -8Q0 -6 5 -6'}/>}
+              <path d="M-5 -1Q0 0 5 -1Q4 5 0 5Q-4 5 -5 -1Z" fill="#fff7f4" strokeWidth="1.1"/>
+              <path d="M-3 -.5H3V1Q3 4 0 4Q-3 4 -3 1Z" fill={color} stroke="none"/>
+              <path d="M-5 -1Q0 0 5 -1" strokeWidth={mini ? 3 : 2}/>
+            </g>
+            <path data-eye="closed" d="M-6 -1Q0 5 6 -1"/>
+          </g>
+        ))}
       </g>
       <g transform={mini ? 'translate(8 13) scale(.19)' : 'translate(50 73)'} strokeWidth={mini ? 2.8 : 1.8}>
         <path data-mouth="focus" d="M-3 0H3"/>
@@ -117,8 +116,8 @@ function MiniAccessory({item}:{item:number}){
   }
 }
 
-export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,only}:{
-  look:Look;base:number;mood?:AvatarMood;size:number;hidden?:number[];small?:boolean;only?:number
+export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,only,loopCelebration=false}:{
+  look:Look;base:number;mood?:AvatarMood;size:number;hidden?:number[];small?:boolean;only?:number;loopCelebration?:boolean
 }){
   const systemReduced = useSystemReducedMotion()
   const reducedMotion = useUi(s => s.reduceAvatarMotion) || systemReduced
@@ -127,7 +126,7 @@ export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,on
   const show=(n:number)=>only===undefined?!hidden.includes(n):only===n
   const active = !reducedMotion && only === undefined
   const mini = size <= 20
-  const ref = usePortraitMotion(mood, mini, active, show(4), size)
+  const ref = usePortraitMotion(mood, mini, active, show(4), size, loopCelebration)
   const className = cn('portrait block shrink-0 overflow-hidden', active && 'portrait-motion')
   const expression = show(4) && <Expression {...{ mini, eye, ink }}/>
   if(mini) return <svg aria-hidden width={size} height={size} viewBox="0 0 16 16" ref={ref} className={className} data-mood={mood} data-eye-shape={eyeShape[mood] ?? 'open'} data-mini="true">
@@ -210,15 +209,7 @@ export function MemberAvatar({ bot, size, label, completed, quotaLimited }: {
   completed?: boolean
   quotaLimited?: boolean
 }) {
-  // A finished assignment must never mask a new run, a restriction or offline status.
-  const mood = completed && bot.status === 'idle' && !bot.currentTaskId
-    ? 'done'
-    : bot.role === 'pm' && bot.status === 'working'
-      ? 'thinking'
-      : bot.status === 'stuck' && quotaLimited
-        ? 'quota'
-        : bot.status
-  return <BotAvatar bot={bot} role={bot.role} mood={mood} size={size} label={label}/>
+  return <BotAvatar bot={bot} role={bot.role} mood={memberAvatarMood(bot, completed, quotaLimited)} size={size} label={label}/>
 }
 
 export function InboxAvatar({size}:{size:number}){
