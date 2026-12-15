@@ -19,6 +19,12 @@ import (
 	"cadora/internal/store"
 )
 
+// IDs from the demo seed loaded by setup.
+const (
+	demoProjectID   = "mist-tide"
+	demoDeveloperID = "mist-tide-dev-2"
+)
+
 type client struct {
 	t     *testing.T
 	base  string
