@@ -160,14 +160,11 @@ try {
   console.log('spaces change on PM page', unrelated)
   expect(unrelated.filter(p => p === '/spaces')).toEqual([])
 
-  // C6: opening PM's steps fetches nothing.
+  // Completed thinking leaves no chat row or expand control.
   const t2 = Date.now()
-  await page.getByTestId('thinking-toggle').click()
-  await expect(page.getByTestId('thinking-steps')).toBeVisible()
-  await page.getByTestId('thinking-toggle').click()
-  await page.getByTestId('thinking-toggle').click()
+  await expect(page.getByTestId('thinking-line')).toHaveCount(0)
   await page.waitForTimeout(1000)
-  expect(since(t2).map(r => r.path), 'toggling PM steps').toEqual([])
+  expect(since(t2).map(r => r.path), 'settled PM chat').toEqual([])
 
   // C3: idle for 35s, nothing is requested again.
   if (!quick) {

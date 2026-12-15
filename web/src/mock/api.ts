@@ -32,6 +32,43 @@ const db = {
   knowledge: structuredClone(seed.knowledge),
 }
 
+const avatarInvestigations = new Map([
+  ['pm:cadora', {
+    messageId: 'cad-progress',
+    reply: '我定位到原因了：思考时的小头像用了静态样式。我会恢复轻微动效，并保留系统的减少动态效果设置。',
+  }],
+  ['group:cadora', {
+    messageId: 'cad-g-progress',
+    reply: '我复现了头像动画消失的问题，确认思考状态的小头像用了静态样式。',
+  }],
+])
+
+function investigationProgress(messageId: string) {
+  return db.messages.find((m): m is ProgressMessage => m.id === messageId && m.kind === 'progress')
+}
+
+const startedInvestigations = new Set<string>()
+
+function startAvatarInvestigation(conversationId: string) {
+  const scenario = avatarInvestigations.get(conversationId)
+  if (!scenario || startedInvestigations.has(conversationId)) return
+  const progress = investigationProgress(scenario.messageId)
+  if (!progress || progress.done) return
+  startedInvestigations.add(conversationId)
+  setTimeout(() => {
+    if (progress.done) return
+    progress.done = true
+    push({
+      id: `${progress.id}-reply`,
+      conversationId,
+      author: progress.author,
+      at: Date.now(),
+      kind: 'text',
+      text: scenario.reply,
+    })
+  }, 8000)
+}
+
 function startVerification(conversationId: string) {
   const message = db.messages.find(m => m.conversationId === conversationId && m.id === 'cad-check')
   if (message?.kind !== 'result' || message.acceptanceResult?.state !== 'running' || message.acceptanceResult.startedAt) return
@@ -375,6 +412,7 @@ export const api = {
   inbox: () => respond(db.inbox, []),
   messages: (conversationId: string) => {
     startVerification(conversationId)
+    startAvatarInvestigation(conversationId)
     return respond(db.messages.filter((m) => m.conversationId === conversationId).sort((a, b) => a.at - b.at), [])
   },
   conversations: () => respond(buildConversations(), []),
@@ -531,9 +569,9 @@ export const api = {
     const attached = (imageIds ?? []).map((id) => images.get(id)?.image).filter((x): x is ChatImage => !!x)
     const msg: TextMessage = { id: nextId('m'), conversationId, author: 'user', at: Date.now(), kind: 'text', text, to, ...(attached.length ? { images: attached } : {}) }
     // Finish the seeded example before the next turn starts.
-    const example = db.messages.find(m => m.conversationId === conversationId &&
-      (m.id === 'cad-progress' || m.id === 'cad-g-progress'))
-    if (example?.kind === 'progress') example.done = true
+    const scenario = avatarInvestigations.get(conversationId)
+    const example = scenario && investigationProgress(scenario.messageId)
+    if (example) example.done = true
     push(msg)
     if (conversationId === 'inbox') {
       void (async () => {

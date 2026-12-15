@@ -123,7 +123,7 @@
     --sidebar: oklch(0.961 0.008 255);
     --toolbar: oklch(0.989 0.004 252);
     --sidebar-accent: oklch(0.911 0.024 265);
-    --thinking-shimmer-base: oklch(0.70 0.012 257);
+    --thinking-shimmer-base: oklch(0.55 0.012 257);
     --thinking-shimmer-peak: var(--foreground);
 }
 
@@ -332,6 +332,13 @@
   .shimmer-text {
     animation: none;
     background-position: 50% 0;
+  }
+}
+@media (forced-colors: active) {
+  .shimmer-text {
+    animation: none;
+    background-image: none;
+    -webkit-text-fill-color: currentColor;
   }
 }
 

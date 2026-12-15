@@ -46,20 +46,19 @@ try {
     await page.getByRole('textbox').fill('签到页的头像在手机上不显示')
     await page.getByRole('button', { name: '发送' }).click()
 
-    // C4: a borderless one-line status under the newest message, folded until clicked.
+    // C4: a borderless one-line status under the newest message.
     const line = page.getByTestId('thinking-line').last()
     await line.waitFor()
-    const toggle = line.getByTestId('thinking-toggle')
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    await expect(toggle).toContainText('正在思考')
+    await expect(line.getByTestId('thinking-label')).toHaveText('理解你的需求')
+    await expect(line.getByRole('button')).toHaveCount(0)
     const style = await line.evaluate(el => {
-      // Boxes, not icons: anything bordered at least 28px tall that is visible (the folded step list is inert).
+      // Check borders on the row and avatar-sized boxes.
       const all = [el, ...el.querySelectorAll('*')].filter(n => !n.closest('[inert]') && n.getBoundingClientRect().height >= 28)
       const bordered = all.filter(n => parseFloat(getComputedStyle(n).borderTopWidth) > 0 && getComputedStyle(n).borderTopStyle !== 'none')
       return { borders: bordered.length, which: bordered.map(n => n.className).join(' | '), h: el.getBoundingClientRect().height }
     })
     if (style.borders) throw new Error(`${width}: thinking line has ${style.borders} bordered boxes: ${style.which}`)
-    if (style.h > 48) throw new Error(`${width}: thinking line is ${style.h}px tall when folded`)
+    if (style.h > 48) throw new Error(`${width}: thinking line is ${style.h}px tall`)
     const lastLi = await page.locator('[role=log] > li').last().getByTestId('thinking-line').count()
     if (!lastLi) throw new Error(`${width}: thinking line is not under the newest message`)
 
@@ -70,13 +69,7 @@ try {
     await expect(bubble).not.toContainText(/\(me\)|我：/)
     if (out) await page.screenshot({ path: `${out}/pm-thinking-${width}.png` })
 
-    await toggle.click()
-    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    await expect(line.getByTestId('thinking-steps').locator('li').first()).toBeVisible()
-    await page.waitForTimeout(600)
-    if (out) await page.screenshot({ path: `${out}/pm-steps-open-${width}.png` })
-    await page.locator('[data-streaming]').last().waitFor({ state: 'detached', timeout: 30000 }).catch(() => {})
-    await page.waitForTimeout(500)
+    await expect(line).toHaveCount(0, { timeout: 30000 })
     if (out) await page.screenshot({ path: `${out}/pm-done-${width}.png` })
     if (errors.length) throw new Error(errors.join('\n'))
     await page.close()
