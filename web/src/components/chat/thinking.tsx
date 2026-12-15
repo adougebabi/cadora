@@ -3,16 +3,13 @@ import { taskStateMeta, toneDot } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import { BotAvatar } from '@/components/bot/avatar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import type { Bot, ProgressMessage, Task } from '@/lib/types'
+import type { Bot, Task } from '@/lib/types'
 import { displayState } from '@/lib/queue'
 
 /** The current step on the chat background, shared by PM and project chats (design T-365). */
-export function ThinkingLine({ steps, bot, name }: { steps: ProgressMessage['steps']; bot?: Bot; name: string }) {
+export function ThinkingLine({ step, bot, name }: { step?: string; bot?: Bot; name: string }) {
   const { t } = useTranslation()
-  const active = Array.isArray(steps)
-    ? steps.find(step => step?.state === 'active' && typeof step.label === 'string' && step.label.trim())
-    : undefined
-  const label = active?.label ?? t('chat.thinkingNow')
+  const label = step ?? t('chat.thinkingNow')
   return (
     <div role="status" data-testid="thinking-line" data-state="running" className="flex h-11 min-w-0 items-center gap-2 text-base leading-6">
       <span className="sr-only">{name}：</span>
