@@ -1924,7 +1924,7 @@ function BoardCard({
         )}
       </> : <>
       <div className={cn('flex min-w-0 items-start gap-1.5', sortable && (task.labels?.length ? 'pe-7' : 'pe-10'))}>
-        <h4 className="min-w-0 flex-1 text-[15px] leading-[1.4] font-semibold text-balance [overflow-wrap:anywhere]">
+        <h4 className="min-w-0 flex-1 text-[15px] leading-[1.4] font-semibold text-balance [word-break:keep-all] [overflow-wrap:normal]">
           <Link
             to="/p/$pid/task/$tid"
             ref={taskLink}
