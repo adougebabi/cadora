@@ -325,8 +325,6 @@ const zh = {
     retrySend: '重试',
     you: '你',
     recommended: '推荐',
-    cardExpand: '展开',
-    expandDetail: '展开详情',
     cardCollapse: '收起',
     decisionPending: '待决策',
     decisionFailed: '「{{option}}」提交失败，请重试。',

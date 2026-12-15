@@ -1,7 +1,5 @@
 import { Markdown } from './markdown'
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { useTranslation } from 'react-i18next'
-import { ChevronDown } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
 /**
@@ -45,73 +43,19 @@ export function ChatCardTitle({ children, className }: { children: ReactNode; cl
 }
 
 /**
- * Card body that folds to a 3-line summary when long (C-20); explicit details always get a toggle.
+ * Card body (C-20). Shown in full with no line clamp and no fold toggle (T-364); `detail` follows the text.
  */
-export function ChatCardBody({ children, className, lines = 3, detail, bubble = false }: {
+export function ChatCardBody({ children, className, detail }: {
   children?: ReactNode
   className?: string
-  lines?: 3 | 4
   detail?: string
-  bubble?: boolean
 }) {
-  const { t } = useTranslation()
-  const id = useId()
-  const ref = useRef<HTMLDivElement>(null)
-  const [open, setOpen] = useState(false)
-  const [long, setLong] = useState(false)
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el || open) return
-    // Markdown wraps content in a flex column. Single-paragraph content uses
-    // line-clamp-3 so we measure its scrollHeight; multi-block content lays out
-    // at full height inside the clipped outer box, so its layout height avoids
-    // counting transparent 44px ::after touch targets on inline chips.
-    const single = el.querySelector<HTMLElement>(':scope > div > p:only-child')
-    const wrapper = el.firstElementChild as HTMLElement | null
-    const check = () => {
-      const lh = parseFloat(getComputedStyle(el).lineHeight) || 24
-      const reachesClamp = !bubble || el.clientHeight >= 3 * lh - 1
-      if (bubble && !single && wrapper) {
-        setLong(reachesClamp && wrapper.getBoundingClientRect().height - el.clientHeight > 2)
-        return
-      }
-      const body = single ?? el
-      const margin = bubble ? Math.max(12, lh * 0.6) : 1
-      setLong(reachesClamp && body.scrollHeight - el.clientHeight > margin)
-    }
-    check()
-    if (typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(check)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [open, children, bubble])
   return (
     <div className="flex min-w-0 flex-col items-start">
-      <div
-        id={id}
-        ref={ref}
-        className={cn(
-          'w-full text-[13px] leading-relaxed text-pretty text-muted-foreground [overflow-wrap:anywhere]',
-          bubble && 'text-[15px] leading-[1.6] text-inherit',
-          !open && (bubble ? 'max-h-[calc(3lh+0.5rem)] has-[>div>p:only-child]:max-h-[3lh] max-lg:has-[>div>p:only-child]:max-h-none overflow-hidden [&>div>p:only-child]:line-clamp-3' : lines === 3 ? 'line-clamp-3' : 'line-clamp-4'),
-          className,
-        )}
-      >
+      <div className={cn('w-full text-[13px] leading-relaxed text-pretty text-muted-foreground [overflow-wrap:anywhere]', className)}>
         {children}
-        {open && detail && <Markdown text={detail} />}
+        {detail && <Markdown text={detail} />}
       </div>
-      {(long || detail) && (
-        <button
-          type="button"
-          aria-controls={id}
-          aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
-          className="mt-2 lg:-my-1.5 inline-flex min-h-11 items-center gap-1 rounded-md text-[13px] font-medium outline-none select-none hover:underline active:opacity-80 focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          {open ? t('chat.cardCollapse') : t(bubble || detail ? 'chat.expandDetail' : 'chat.cardExpand')}
-          <ChevronDown className={cn('size-3.5 transition-transform duration-150 motion-reduce:transition-none', open && 'rotate-180')} aria-hidden />
-        </button>
-      )}
     </div>
   )
 }

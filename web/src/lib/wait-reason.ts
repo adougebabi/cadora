@@ -103,12 +103,6 @@ export function isRawDiagnosticReason(text: string): boolean {
   return RAW_DIAGNOSTIC_RE.test(text) || ENGLISH_ERROR_RE.test(text)
 }
 
-/** True when a message detail should fold behind "展开详情" instead of spilling into mobile MetaLine. */
-export function isVerboseDetail(detail?: string): boolean {
-  if (!detail) return false
-  return detail.includes('\n') || detail.length > 60 || isRawDiagnosticReason(detail)
-}
-
 /** Extracts a recovery / retry clock time in Beijing HH:MM, ignoring probe timestamps. */
 export function extractRecoveryTime(text: string): string {
   if (!text) return ''

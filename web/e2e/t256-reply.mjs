@@ -45,7 +45,7 @@ for (const width of [375, 768, 1440]) {
       await page.reload()
       await expect(reply).toContainText(messages[2].text)
       if (key === 'stop') {
-        await reply.getByRole('button', { name: '展开详情' }).click()
+        await expect(reply.getByRole('button', { name: '展开详情' })).toHaveCount(0)
         const detail = reply.getByText('最后一段核对完毕', { exact: false }).last()
         await expect(detail).toBeVisible()
         expect(await detail.textContent()).toBe(messages[2].detail)

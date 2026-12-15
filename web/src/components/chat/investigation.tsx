@@ -25,7 +25,7 @@ export function InvestigationCard({ m, onTaskClick }: { m: InvestigationMessage;
           <span>{t(`investigation.level.${r.evidence_level}`, { defaultValue: r.evidence_level })}</span>
         </ChatCardMeta>
         <ChatCardTitle>{t('investigation.title')}</ChatCardTitle>
-        <ChatCardBody lines={4}>
+        <ChatCardBody>
           <Markdown text={r.conclusion} />
         </ChatCardBody>
       </ChatCardText>

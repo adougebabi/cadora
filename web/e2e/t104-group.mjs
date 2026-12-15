@@ -29,11 +29,11 @@ try {
     await page.evaluate(() => document.fonts.ready)
     // C1–C4 / C-20, U-01
     await expect(row('a4')).toContainText('开发-1')
-    await expect(row('a4').locator('.bot-avatar')).toHaveCount(1)
+    await expect(row('a4').locator('[data-slot="message-avatar"]')).toHaveCount(1)
     await expect(row('a5')).not.toContainText('开发-1')
-    await expect(row('a5').locator('.bot-avatar')).toHaveCount(0)
-    await expect(row('a6').locator('.bot-avatar')).toHaveCount(0)
-    await expect(row('a7').locator('.bot-avatar')).toHaveCount(1)
+    await expect(row('a5').locator('[data-slot="message-avatar"]')).toHaveCount(0)
+    await expect(row('a6').locator('[data-slot="message-avatar"]')).toHaveCount(0)
+    await expect(row('a7').locator('[data-slot="message-avatar"]')).toHaveCount(1)
     const first = await bounds(row('a4').locator('[data-slot=message-bubble]'))
     expect(first.x).toBeLessThan(width / 3)
     expect((await bounds(row('a5').locator('[data-slot=message-bubble]'))).x).toBe(first.x)
@@ -43,21 +43,15 @@ try {
     const rect = await bounds(date)
     const container = await bounds(row('a4'))
     expect(Math.abs(rect.x + rect.width / 2 - container.x - container.width / 2)).toBeLessThan(2)
-    // C5–C6 / U-16, U-39, U-71
-    await expect(row('a5').getByText('展开详情')).toHaveCount(0)
-    await expect(row('a7')).not.toContainText('rules.md')
-    await expect(row('a8').getByText('展开详情')).toBeVisible()
+    // C5–C6 / T-364: chat bubbles stay expanded by default with no 展开详情/收起 toggle
+    for (const id of ['a5', 'a7', 'a8']) {
+      await expect(row(id).getByText('展开详情')).toHaveCount(0)
+      await expect(row(id).getByText('收起')).toHaveCount(0)
+    }
+    await expect(row('a7')).toContainText('rules.md')
+    await expect(row('a8')).toContainText('没有来源的旧记录保留原文。')
     await checkWidth()
     if (out) await page.screenshot({ path: join(out, `chat-${width}.png`) })
-    for (const id of ['a7', 'a8']) {
-      const height = (await bounds(row(id))).height
-      await row(id).getByText('展开详情').click()
-      if (id === 'a7') await expect(row(id)).toContainText('rules.md')
-      expect((await bounds(row(id))).height).toBeGreaterThan(height)
-      await checkWidth()
-      await row(id).getByText('收起').click()
-      expect((await bounds(row(id))).height).toBe(height)
-    }
     console.log(width, 'C1–C6 passed')
   }
 } finally {
