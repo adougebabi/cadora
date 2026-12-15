@@ -120,7 +120,7 @@ export function useQuoteNavigation(list: RefObject<HTMLOListElement | null>, rel
     })
     setHighlightedQuote(messageId)
     window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => setHighlightedQuote(undefined), 1800)
+    timer.current = window.setTimeout(() => setHighlightedQuote(undefined), 1200)
   }
 
   return { highlightedQuote, locateQuote }
@@ -135,7 +135,7 @@ export function QuoteSource({ messageId, own, highlighted, onQuote, children }: 
 }) {
   const [open, setOpen] = useState(false)
   const wrapper = useRef<HTMLDivElement>(null)
-  const gesture = useRef<{ pointerId: number; x: number; y: number; timer: number } | null>(null)
+  const gesture = useRef<{ pointerId: number; x: number; y: number; timer: number; canSwipe: boolean } | null>(null)
   const held = useRef(false)
   const cancelPress = () => {
     if (gesture.current) window.clearTimeout(gesture.current.timer)
@@ -159,12 +159,14 @@ export function QuoteSource({ messageId, own, highlighted, onQuote, children }: 
   }, [open])
 
   function startPress(event: PointerEvent<HTMLDivElement>) {
+    if (!event.isPrimary) return
     held.current = false
-    if (event.pointerType === 'mouse' || !event.isPrimary ||
+    if (event.pointerType === 'mouse' ||
         (event.target instanceof Element && event.target.closest('[data-quote-control]'))) return
     cancelPress()
     gesture.current = {
       pointerId: event.pointerId, x: event.clientX, y: event.clientY,
+      canSwipe: event.pointerType === 'touch',
       timer: window.setTimeout(() => {
         held.current = true
         setOpen(true)
@@ -172,15 +174,36 @@ export function QuoteSource({ messageId, own, highlighted, onQuote, children }: 
     }
   }
 
+  function movePress(event: PointerEvent<HTMLDivElement>) {
+    const press = gesture.current
+    if (!press || press.pointerId !== event.pointerId) return
+    const dx = event.clientX - press.x
+    const dy = Math.abs(event.clientY - press.y)
+    if (Math.hypot(dx, dy) > 10) window.clearTimeout(press.timer)
+    if (dx < -10 || (dy > 12 && dy > dx)) press.canSwipe = false
+  }
+
+  function endPress(event: PointerEvent<HTMLDivElement>) {
+    const press = gesture.current
+    if (!press || press.pointerId !== event.pointerId) return
+    cancelPress()
+    const dx = event.clientX - press.x
+    const dy = Math.abs(event.clientY - press.y)
+    if (!press.canSwipe || held.current || dx < 48 || dx < dy * 1.5) return
+    held.current = true
+    setOpen(false)
+    onQuote()
+  }
+
   return (
     <div ref={wrapper} data-quote-source={messageId} data-quote-highlighted={highlighted || undefined}
-      className={cn('group/quote relative rounded-xl motion-safe:transition-colors', highlighted && 'bg-primary/10 ring-2 ring-primary/40')}
+      className={cn('group/quote relative rounded-xl [touch-action:pan-y_pinch-zoom] motion-safe:transition-colors', highlighted && 'bg-primary/10 ring-2 ring-primary/40')}
       onPointerDown={startPress}
-      onPointerMove={(event) => {
-        const press = gesture.current
-        if (press?.pointerId === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) cancelPress()
+      onPointerMove={movePress}
+      onPointerUp={endPress}
+      onPointerCancel={(event) => {
+        if (gesture.current?.pointerId === event.pointerId) cancelPress()
       }}
-      onPointerUp={cancelPress} onPointerCancel={cancelPress} onPointerLeave={cancelPress}
       onContextMenu={(event) => {
         if (gesture.current || held.current) event.preventDefault()
       }}
