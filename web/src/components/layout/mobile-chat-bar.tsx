@@ -9,7 +9,8 @@ import { cn } from '@/lib/utils'
  * The left side — round bordered back button, optional 36px leading icon and a
  * two-line title block — is fixed here so both pages line up at every width:
  * the back button never shrinks or grows, and the title block is centred on its
- * own instead of being stretched by the row.
+ * own instead of being stretched by the row. Right-hand actions are passed in
+ * untouched by each page.
  */
 const BACK = 'grid size-11 shrink-0 grow-0 place-items-center self-center rounded-full border bg-card/60 text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring'
 
@@ -21,7 +22,7 @@ export function MobileBackButton({ label, onClick, to, className }: { label: str
     : <button type="button" aria-label={label} onClick={onClick} className={cn(BACK, className)}>{icon}</button>
 }
 
-export function MobileChatBar({ testId, back, leading, title, actions, className }: {
+export function MobileChatBar({ testId, back, leading, title, actions, className, rowClassName }: {
   testId: string
   /** `to` renders a link, `onClick` a button; both share one look. */
   back: { label: string } & ({ to: '/'; onClick?: never } | { onClick: () => void; to?: never })
@@ -31,19 +32,16 @@ export function MobileChatBar({ testId, back, leading, title, actions, className
   title: ReactNode
   actions?: ReactNode
   className?: string
+  rowClassName?: string
 }) {
   return (
     <header data-testid={testId} className={cn('shrink-0 bg-background', className)}>
-      <div className="flex min-h-16 items-center gap-1 border-b px-2 py-1">
+      <div className={cn('flex min-h-16 items-center gap-1 border-b px-2 py-1', rowClassName)}>
         <MobileBackButton label={back.label} {...(back.to ? { to: back.to } : { onClick: back.onClick })} />
         {leading && <span className="ms-1 grid size-9 shrink-0 grow-0 place-items-center self-center">{leading}</span>}
         <div className="flex min-w-0 flex-1 items-center self-center ps-1">{title}</div>
         {/* Own wrapper: a global rule widens the gap of rows holding two sibling links/buttons, which would shift the title. */}
-        {actions && (
-          <div className="flex shrink-0 items-center">
-            <div className="flex shrink-0 items-center gap-1 [&_:is(button,a:where([data-slot=button]))]:size-11 [&_:is(button,a:where([data-slot=button]))]:rounded-full [&_:is(button,a:where([data-slot=button]))]:border [&_:is(button,a:where([data-slot=button]))]:border-border [&_:is(button,a:where([data-slot=button]))]:bg-card/60 [&_svg]:size-[19px]">{actions}</div>
-          </div>
-        )}
+        {actions && <div className="flex shrink-0 items-center">{actions}</div>}
       </div>
     </header>
   )

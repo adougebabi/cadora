@@ -8,7 +8,7 @@ import type { GroupView } from '@/store/ui'
 import type { Bot } from '@/lib/types'
 import { TeamAvatar } from '@/components/bot/avatar'
 import { MobileChatBar, MobileChatTitle } from '@/components/layout/mobile-chat-bar'
-import { DesktopConversationHeader } from '@/components/layout/desktop-conversation-header'
+import { desktopConversationHeaderStyles, mobileChatActionsClassName } from '@/components/layout/conversation-header-styles'
 
 const VIEWS: { value: GroupView; label: string; icon: typeof MessageSquare }[] = [
   { value: 'chat', label: '群聊', icon: MessageSquare },
@@ -70,7 +70,7 @@ export function GroupBar({ name, view, onChange, boardCount, online, knowledgeCo
       leading={team?.length ? <TeamAvatar team={team} size={36} /> : undefined}
       title={<ViewSwitcher name={name.split(' · ')[0]} view={view} onChange={onChange} boardCount={boardCount}
         menu={menu} title={mobileTitle} online={view === 'board' ? undefined : online} />}
-      actions={actions}
+      actions={<div className={mobileChatActionsClassName}>{actions}</div>}
     />
   )
   return <DesktopProjectBar {...{name, view, onChange, boardCount, online, knowledgeCount, actions}} />
@@ -80,25 +80,26 @@ export function DesktopProjectBar({name, view, onChange, boardCount, online, kno
   name: string; view?: GroupView; onChange: (view: GroupView) => void
   boardCount?: number; online?: number; knowledgeCount?: number; actions: ReactNode
 }) {
+  const styles = desktopConversationHeaderStyles
   return (
-    <DesktopConversationHeader testId="group-bar" project={name} title={view ? '项目组' : '空间'}
-      inProjectPane divider={view === 'chat'}
-      subtitle={<>
-        <span className={cn('size-1.5 rounded-full', online ? 'bg-info' : 'bg-muted-foreground')}/>
-        在线智能体 {online ?? '未知'}
-      </>}
-      navigation={
-        <nav className={cn('flex gap-1.5', view === 'chat' ? 'no-scrollbar min-w-0 overflow-x-auto' : 'flex-wrap')} aria-label="项目导航">
-          {VIEWS.map(({value,label,icon: Icon}) => (
-            <button key={value} className="filter-chip" aria-pressed={view === value} onClick={() => onChange(value)}>
-              <Icon className="size-3.5" />
-              {value === 'chat' ? '项目群聊' : label}
-              {value !== 'chat' && <span>({(value === 'board' ? boardCount : knowledgeCount) ?? '未知'})</span>}
-            </button>
-          ))}
-        </nav>
-      }
-      actions={actions}
-    />
+    <header data-testid="group-bar" className={styles.row}>
+      <div className={styles.titleBlock}>
+        <h1 className={styles.title}>{name} <span className={styles.titleSuffix}>/ {view ? '项目组' : '空间'}</span></h1>
+        <div className={styles.subtitle}>
+          <span className={cn('size-1.5 rounded-full', online ? 'bg-info' : 'bg-muted-foreground')}/>
+          在线智能体 {online ?? '未知'}
+        </div>
+      </div>
+      <nav className="flex flex-wrap gap-1.5" aria-label="项目导航">
+        {VIEWS.map(({value,label,icon: Icon}) => (
+          <button key={value} className="filter-chip" aria-pressed={view === value} onClick={() => onChange(value)}>
+            <Icon className="size-3.5" />
+            {value === 'chat' ? '项目群聊' : label}
+            {value !== 'chat' && <span>({(value === 'board' ? boardCount : knowledgeCount) ?? '未知'})</span>}
+          </button>
+        ))}
+      </nav>
+      <div className={styles.actions}>{actions}</div>
+    </header>
   )
 }

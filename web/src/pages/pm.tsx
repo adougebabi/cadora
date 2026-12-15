@@ -2,6 +2,7 @@ import { buttonVariants } from '@/components/ui/button'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { DesktopConversationHeader } from '@/components/layout/desktop-conversation-header'
 import { MobileChatBar, MobileChatTitle } from '@/components/layout/mobile-chat-bar'
+import { mobileChatActionsClassName } from '@/components/layout/conversation-header-styles'
 import { useCallback, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate, useParams } from '@tanstack/react-router'
@@ -89,7 +90,7 @@ function PmBar({ name, pm, loading }: { name: string; pm?: Bot; loading: boolean
       className="pt-safe sticky top-0 z-20"
       leading={<Crown className="size-5 fill-current text-primary" aria-hidden />}
       title={<MobileChatTitle as="h1" title="PM 直连" subtitle={status} />}
-      actions={actions}
+      actions={<div className={mobileChatActionsClassName}>{actions}</div>}
     />
   )
 }

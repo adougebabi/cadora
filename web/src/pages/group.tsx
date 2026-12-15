@@ -1,5 +1,5 @@
 import { useIsDesktop } from '@/lib/use-desktop'
-import { PROJECT_PANE_INSET } from '@/components/layout/desktop-conversation-header'
+import { PROJECT_PANE_INSET } from '@/components/layout/conversation-header-styles'
 import { GroupBar } from '@/components/layout/group-bar'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useEffect, useMemo, useState } from 'react'

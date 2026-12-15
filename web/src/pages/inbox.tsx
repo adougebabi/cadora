@@ -1,6 +1,7 @@
 import { InboxAvatar } from '@/components/bot/avatar'
 import { DesktopConversationHeader } from '@/components/layout/desktop-conversation-header'
 import { MobileChatBar, MobileChatTitle } from '@/components/layout/mobile-chat-bar'
+import { mobileChatActionsClassName } from '@/components/layout/conversation-header-styles'
 import { MergeShots } from '@/components/task/verification-shots'
 import { Markdown } from '@/components/chat/markdown'
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -176,7 +177,7 @@ export default function InboxPage() {
         <MobileChatBar testId="inbox-bar" back={{ label: t('nav.back'), to: '/' }}
           className="pt-safe sticky top-0 z-20" leading={<InboxAvatar size={36} />}
           title={<MobileChatTitle as="h1" title={title} subtitle={<span className="truncate">{mobileSubtitle}</span>} />}
-          actions={actions}
+          actions={<div className={mobileChatActionsClassName}>{actions}</div>}
         />
       )}
       {content}
