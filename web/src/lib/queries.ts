@@ -20,6 +20,7 @@ import type { ApiInstance, ApiInstanceInput, Bot, ChatImage, Conversation, Custo
 import { useLive } from './live'
 import { noteReason } from './request'
 import { withStatusUpdateDefaults } from './status-update'
+import { isThinking } from './chat-progress'
 
 const withMessageDefaults = (messages: Message[]) => messages.map(withStatusUpdateDefaults)
 
@@ -215,16 +216,18 @@ export function useConversations() {
 const CHAT_POLL_MS = 3_000
 /** While PM is answering and notifications do arrive, each step comes as a notification; this is only a safety net. */
 const CHAT_REPLY_SAFETY_MS = 15_000
-/** PM gives up on a turn after 3 minutes; past this an unfinished progress line is not worth polling for. */
-const PM_TURN_MS = 4 * 60_000
+/** Time to keep the safety poll before there is a server-side progress message. */
+const PM_REPLY_START_MS = 4 * 60_000
+/** Allow for finalization after the server's eight-minute PM turn timeout. */
+const PM_PROGRESS_MAX_AGE_MS = 9 * 60_000
 
 /** True while the newest messages say a bot reply is still coming: the person just wrote, or PM's progress line is open. */
 export function awaitingReply(list: Message[] | undefined, now = Date.now()): boolean {
   if (!list?.length) return false
+  if (list.some(isThinking)) return true
   for (let i = list.length - 1; i >= 0; i--) {
     const m = list[i]
-    if (now - m.at > PM_TURN_MS) return false
-    if (m.kind === 'progress') return !m.done
+    if (now - m.at > PM_REPLY_START_MS || m.kind === 'progress') return false
     if (m.kind === 'text') return m.author === 'user'
   }
   return false
@@ -238,7 +241,11 @@ export function useMessages(conversationId: string, enabled = true) {
   const live = useLive((s) => s.live)
   const query = useQuery({
     queryKey: ['messages', conversationId],
-    queryFn: () => api.messages(conversationId),
+    queryFn: async () => {
+      const messages = await api.messages(conversationId)
+      const now = Date.now()
+      return messages.filter(m => !isThinking(m) || now - m.at <= PM_PROGRESS_MAX_AGE_MS)
+    },
     select: withMessageDefaults,
     enabled,
     // Normally server-sent events refresh the chat. Poll when they are not arriving, and slowly while a reply

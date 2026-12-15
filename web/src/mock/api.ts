@@ -9,7 +9,7 @@ import { cleanLabel, distinctLabels, labelKey, MAX_LABEL_LENGTH, MAX_TASK_LABELS
 import { actionLines, assignmentLine } from '@/store/action-echo'
 import { ApiError } from '@/lib/http'
 import { applyMoveToTasks, isOpenTask, normalizePriority, normalizeSize, sortByQueue } from '@/lib/queue'
-import type { ApiInstance, ApiInstanceInput, ApiInstanceTest } from '@/lib/types'
+import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, PrototypeInfo } from '@/lib/types'
 import { unavailable } from '@/lib/types'
 import type { Bot, ChatImage, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Memory, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderInput, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TaskUsage, TextMessage } from '@/lib/types'
 
@@ -30,6 +30,43 @@ const db = {
   inbox: structuredClone(seed.inbox),
   messages: structuredClone(seed.messages),
   knowledge: structuredClone(seed.knowledge),
+}
+
+const avatarInvestigations = new Map([
+  ['pm:cadora', {
+    messageId: 'cad-progress',
+    reply: '我定位到原因了：思考时的小头像用了静态样式。我会恢复轻微动效，并保留系统的减少动态效果设置。',
+  }],
+  ['group:cadora', {
+    messageId: 'cad-g-progress',
+    reply: '我复现了头像动画消失的问题，确认思考状态的小头像用了静态样式。',
+  }],
+])
+
+function investigationProgress(messageId: string) {
+  return db.messages.find((m): m is ProgressMessage => m.id === messageId && m.kind === 'progress')
+}
+
+const startedInvestigations = new Set<string>()
+
+function startAvatarInvestigation(conversationId: string) {
+  const scenario = avatarInvestigations.get(conversationId)
+  if (!scenario || startedInvestigations.has(conversationId)) return
+  const progress = investigationProgress(scenario.messageId)
+  if (!progress || progress.done) return
+  startedInvestigations.add(conversationId)
+  setTimeout(() => {
+    if (progress.done) return
+    progress.done = true
+    push({
+      id: `${progress.id}-reply`,
+      conversationId,
+      author: progress.author,
+      at: Date.now(),
+      kind: 'text',
+      text: scenario.reply,
+    })
+  }, 8000)
 }
 
 const session = { user: 'Alex', csrf: '' }
@@ -377,6 +414,7 @@ export const api = {
   inbox: () => respond(db.inbox, []),
   messages: (conversationId: string) => {
     startVerification(conversationId)
+    startAvatarInvestigation(conversationId)
     return respond(db.messages.filter((m) => m.conversationId === conversationId).sort((a, b) => a.at - b.at), [])
   },
   conversations: () => respond(buildConversations(), []),
@@ -436,11 +474,22 @@ export const api = {
     return mockQuota.botQuota(bot, window)
   },
   projectQuota: (projectId: string, window: QuotaWindowKey) => mockQuota.projectQuota(projectId, window),
-  prototypeInfo: (id: string) =>
-    respond<import('@/lib/types').PrototypeInfo | null>(
+  prototypeInfo: (id: string) => {
+    const delivery = seed.messages.find(m =>
+      m.conversationId === 'group:cadora' && m.kind === 'prototype' && m.prototypeId === id && m.state === 'approved',
+    )
+    if (delivery?.kind === 'prototype') {
+      const { taskId, version, state, note, branch, commitSha, screenshots, review } = delivery
+      return respond<PrototypeInfo | null>(
+        { id, taskId, version, state, note, branch, commitSha, notes: review, screenshots: screenshots ?? [], htmlArtifact: 'A-demo-proto', ...revisions.get(id) },
+        null,
+      )
+    }
+    return respond<PrototypeInfo | null>(
       { id, taskId: id === 'P-cad-favorites' ? 'T-248' : 'T-22', version: 2, state: 'draft', htmlArtifact: 'A-demo-proto', note: '收藏入口改成长按菜单；收藏夹按时间倒序，空状态带返回入口。', notes: '列表沿用聊天气泡的卡片样式；空状态给出回到聊天的入口。', screenshots: [], ...revisions.get(id) },
       null,
-    ),
+    )
+  },
   async feedback(taskId: string, text: string, ids: string[] = []) {
     await wait(200)
     const task = taskById(taskId)
@@ -533,9 +582,9 @@ export const api = {
     const attached = (imageIds ?? []).map((id) => images.get(id)?.image).filter((x): x is ChatImage => !!x)
     const msg: TextMessage = { id: nextId('m'), conversationId, author: 'user', at: Date.now(), kind: 'text', text, to, ...(attached.length ? { images: attached } : {}) }
     // Finish the seeded example before the next turn starts.
-    const example = db.messages.find(m => m.conversationId === conversationId &&
-      (m.id === 'cad-progress' || m.id === 'cad-g-progress'))
-    if (example?.kind === 'progress') example.done = true
+    const scenario = avatarInvestigations.get(conversationId)
+    const example = scenario && investigationProgress(scenario.messageId)
+    if (example) example.done = true
     push(msg)
     if (conversationId === 'inbox') {
       void (async () => {

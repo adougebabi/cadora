@@ -603,6 +603,7 @@ interface PMChoice {
 
 export interface TextMessage extends MessageBase, PMChoice, ReplyStatus, StatusUpdateFields {
   retryOf?: string
+  draft?: string
   draftState?: 'open' | 'created' | 'superseded'
   summary?: string
   tasks?: { title: string; side: '前端' | '后端'; botName: string; criteria: string[] }[]
@@ -670,7 +671,7 @@ export interface DispatchItem {
   rework?: boolean
 }
 
-/** A live, compact progress line (e.g. PM breaking a request into tasks). Expands to its steps. */
+/** A live progress message. Chat shows its current step while it is running. */
 export interface ProgressMessage extends MessageBase, ReplyStatus {
   kind: 'progress'
   steps: { label: string; state: 'done' | 'active' | 'todo' | 'interrupted' }[]

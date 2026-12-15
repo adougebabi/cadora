@@ -17,10 +17,10 @@ function statusContent(update: GroupStatusUpdate) {
   const [firstLine, ...rest] = update.text.trim().split(/\r?\n/)
   const gitOutput = firstLine.search(/\bgit(?:\s+[\w-]+)*:\s*exit status \d+\b/i)
   const description = gitOutput < 0 ? firstLine : firstLine.slice(0, gitOutput).replace(/[：:\s]+$/, '')
-  const raw = [gitOutput >= 0 ? firstLine.slice(gitOutput) : '', rest.join('\n').trim(),
-    typeof update.detail === 'string' ? update.detail.trim() : ''].filter(Boolean).join('\n')
+  const inlineOutput = [gitOutput >= 0 ? firstLine.slice(gitOutput) : '', rest.join('\n').trim()].filter(Boolean).join('\n')
+  const raw = [inlineOutput, typeof update.detail === 'string' && update.detail.trim()].filter(Boolean).join('\n\n')
   const suppliedSummary = typeof update.statusSummary === 'string' ? update.statusSummary.trim() : ''
-  const summary = neutralStatus(suppliedSummary).replace(/^(清理.*? )(\d+)\s*字节$/, (_, label, bytes) =>
+  const summary = neutralStatus(suppliedSummary === '状态更新' ? '' : suppliedSummary).replace(/^(清理.*? )(\d+)\s*字节$/, (_, label, bytes) =>
     label + readableBytes(bytes))
   const text = formatChatStatusText(readableSpace(neutralStatus(description))) || summary || '状态更新'
   const taskId = update.taskId || taskPattern.exec(text)?.[0]

@@ -154,14 +154,14 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		return err
 	}
 	step := 0
-	advance := func(to int) {
-		if to > step {
+	setStep := func(to int) {
+		if to != step {
 			step = to
 			a.Store.UpdateMessage(progress.ID, progressBody(step, "", ""))
 			a.setPM(pmBot, "working", steps[min(step, len(steps)-1)])
 		}
 	}
-	w := &replyWriter{store: a.Store, conv: j.conversation, onStart: func() { advance(writeStep) }}
+	w := &replyWriter{store: a.Store, conv: j.conversation, onStart: func() { setStep(writeStep) }}
 	finished := false
 	defer func() {
 		// A turn that ends early (store error, timeout) still closes its steps and the half-written reply,
@@ -240,7 +240,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		w.reasoning = nil
 		msgs = append(msgs, m)
 		for _, tc := range m.ToolCalls {
-			advance(stepFor(tc.Function.Name))
+			setStep(stepFor(tc.Function.Name))
 			out, summary := tools.run(tc.Function.Name, tc.Function.Arguments)
 			if summary != "" {
 				did = append(did, summary)
@@ -291,6 +291,7 @@ type replyWriter struct {
 	onStart            func()
 	msgID              string
 	buf                strings.Builder
+	startedRound       bool
 	flushed            time.Time
 	reason             string
 	notice             string
@@ -298,16 +299,22 @@ type replyWriter struct {
 }
 
 // round starts a new model call: text from an earlier round is not part of this answer.
-func (w *replyWriter) round() { w.buf.Reset() }
+func (w *replyWriter) round() {
+	w.buf.Reset()
+	w.startedRound = false
+}
 
 func (w *replyWriter) write(piece string) {
 	w.buf.WriteString(piece)
 	text := w.buf.String()
-	if w.msgID == "" {
+	if !w.startedRound {
 		if strings.TrimSpace(text) == "" {
 			return
 		}
 		w.onStart()
+		w.startedRound = true
+	}
+	if w.msgID == "" {
 		m, err := w.store.PostMessage(w.conv, "pm", "text", map[string]any{"text": strings.TrimLeft(text, " \n"), "streaming": true})
 		if err != nil {
 			return
