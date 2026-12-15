@@ -670,7 +670,7 @@ export interface DispatchItem {
   rework?: boolean
 }
 
-/** A live, compact progress line (e.g. PM breaking a request into tasks). Expands to its steps. */
+/** A live progress message. Chat shows its current step while it is running. */
 export interface ProgressMessage extends MessageBase, ReplyStatus {
   kind: 'progress'
   steps: { label: string; state: 'done' | 'active' | 'todo' | 'interrupted' }[]
