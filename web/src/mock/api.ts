@@ -574,21 +574,28 @@ export const api = {
     const group = `group:${t.projectId}`
     if (action === 'merge' || action === 'back') {
       const card = db.messages.findLast(m => m.kind === 'result' && m.conversationId === group && m.taskId === taskId &&
-        (m.unverified ?? 0) > 0 && m.actions?.some(a => a.id === action))
-      if (card?.kind === 'result') {
-        if (card.mergeDecision || t.state !== 'awaiting_merge') throw new Error('待确认合并状态已变化')
+        !!m.unverifiedMerge)
+      if (card?.kind === 'result' && card.unverifiedMerge) {
+        const confirmation = card.unverifiedMerge
+        if (confirmation.state !== 'pending' || t.state !== 'awaiting_merge') throw new Error('待确认合并状态已变化')
         const by = session.user
         const at = Date.now()
         if (action === 'merge') {
           const targetBranch = t.targetBranch ?? db.projects.find(p => p.id === t.projectId)?.targetBranch
           if (!targetBranch) throw new Error('目标分支未知')
-          card.mergeDecision = { state: 'merged', by, at, targetBranch, mergeSha: '2a4c97f61d948ceab73b2bdcce267b5ac31da219' }
-          setTask(t, 'done')
+          Object.assign(confirmation, { state: 'confirmed', confirmedBy: by, confirmedAt: at })
+          setTask(t, 'integrating')
+          setTimeout(() => {
+            Object.assign(confirmation, { state: 'merged', targetBranch, mergeSha: '2a4c97f61d948ceab73b2bdcce267b5ac31da219' })
+            setTask(t, 'done')
+            notify()
+          }, 1200)
         } else {
-          card.mergeDecision = { state: 'returned', by, at }
+          Object.assign(confirmation, { state: 'returned', returnedBy: by, returnedAt: at })
           t.reworkCount += 1
           setTask(t, 'developing')
         }
+        card.actions = []
         db.inbox = db.inbox.filter(i => i.taskId !== taskId || i.kind !== 'merge')
         notify()
         return structuredClone(t)

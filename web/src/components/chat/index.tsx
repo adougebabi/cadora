@@ -314,7 +314,16 @@ export function MessageList({
           </li>
         }
         // The thinking line carries no name head, so whatever follows it starts a new run (ui-design-language 一.4).
-        const acceptanceHead = group && m.kind === 'result' && !m.actions?.length && (m.acceptanceResult || m.acceptance)
+        const mergeConfirmation = m.kind === 'result' && isMergeConfirmation(m)
+        const acceptanceHead = group && m.kind === 'result' && !mergeConfirmation && !m.actions?.length && (m.acceptanceResult || m.acceptance)
+        // Earlier merge cards stored the report on the verification message for the same run.
+        const runId = mergeConfirmation && !m.acceptanceResult ? m.unverifiedMerge?.runId : undefined
+        const taskId = mergeConfirmation ? m.taskId : undefined
+        const verification = runId && messages.find(candidate => candidate.kind === 'result' &&
+          candidate.taskId === taskId && candidate.acceptanceResult?.runId === runId)
+        const message = m.kind === 'result' && verification && verification.kind === 'result'
+          ? { ...m, acceptanceResult: verification.acceptanceResult }
+          : m
         const isGroupBubble = (msg?: Message) => msg?.kind === 'text' || msg?.kind === 'event'
         const sameBot = group && isGroupBubble(m) && isGroupBubble(prev) && prev.author !== m.author &&
           !!lookup(m.author) && lookup(m.author) === lookup(prev.author)
@@ -333,7 +342,7 @@ export function MessageList({
                 <MessageRow
                   directPm={directPm}
                   compact={compact}
-                  message={m}
+                  message={message}
                   taskById={taskById}
                   lookup={lookup}
                   showHead={firstOfRun}
@@ -556,10 +565,10 @@ function MessageRow({
   const role = m.author === 'pm' || headerBot?.role === 'pm' ? '需求统筹' : headerBot && t(`role.${headerBot.role}`) + '智能体'
   const pmHead = direct && (m.author === 'pm' || headerBot?.role === 'pm')
   const framed = direct && m.kind === 'decision'
-  const acceptance = group && m.kind === 'result' && !m.actions?.length
+  const mergeConfirmation = m.kind === 'result' && isMergeConfirmation(m)
+  const acceptance = group && m.kind === 'result' && !mergeConfirmation && !m.actions?.length
     ? m.acceptanceResult?.state ?? (m.acceptance && m.outcome === 'pass' ? 'passed' : undefined) : undefined
   const development = group && m.kind === 'result' && (m.development || m.commit)
-  const mergeConfirmation = m.kind === 'result' && isMergeConfirmation(m)
   const quota = group && m.kind === 'text' ? m.quota : undefined
   const width = quota || mergeConfirmation ? 'max-w-[52rem]' : development || acceptance ? 'max-w-[68rem]' : framed ? 'max-w-full'
     : compact || (group && m.kind === 'text' && !m.retry) ? 'max-w-[85%]'

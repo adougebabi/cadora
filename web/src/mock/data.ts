@@ -106,7 +106,7 @@ const knowledgeTask: Task & { areas: string[]; brief: string } = {
   deps: ['T-183'], reworkCount: 0, updatedAt: min(8), flags: [],
 }
 
-const modelPickerTask: Task = {
+const modelPickerTask = {
   id: 'T-417', projectId: 'cadora', kind: 'dev', state: 'awaiting_merge',
   title: 'Bot 分档模型改用下拉选择', botId: 'cad-dev',
   branch: 'cadora/T-417', targetBranch: 'dev', pushed: true, commitSha: 'bd068115faab46bb9d6e0e872fb3f640d9911cf7',
@@ -120,9 +120,9 @@ const modelPickerTask: Task = {
     { id: 'C7', status: 'unverified', text: '接口返回未知分档值时，设置页显示降级提示，并保留已经保存的模型。' },
   ],
   deps: [], reworkCount: 0, updatedAt: now, flags: [],
-}
+} satisfies Task
 
-const modelPickerReport: AcceptanceResult = {
+const modelPickerReport = {
   state: 'passed', runId: 'R-417-verify', endedAt: now, targetBranch: modelPickerTask.targetBranch,
   total: modelPickerTask.criteria.length,
   unverified: modelPickerTask.criteria.filter(c => c.status === 'unverified').length,
@@ -130,7 +130,7 @@ const modelPickerReport: AcceptanceResult = {
     no: i + 1, id: c.id, description: c.text, status: c.status,
     criteria: [c.id], passed: c.status === 'pass', reason: c.status === 'unverified' ? '本次验收没有覆盖该项' : '',
   })),
-}
+} satisfies AcceptanceResult
 
 export const tasks: Task[] = [
   modelPickerTask,
@@ -626,6 +626,15 @@ export const messages: Message[] = [
     id: 'cad-merge-confirmation', conversationId: 'group:cadora', author: 'pm', at: now,
     kind: 'result', taskId: modelPickerTask.id, phase: 'result', outcome: 'pass',
     unverified: modelPickerReport.unverified, acceptanceResult: modelPickerReport,
+    taskTitle: modelPickerTask.title,
+    unverifiedMerge: {
+      runId: modelPickerReport.runId,
+      totalChecks: modelPickerReport.total,
+      passedChecks: modelPickerReport.items.filter(item => item.status === 'pass').length,
+      unverifiedCriteria: modelPickerTask.criteria.filter(c => c.status === 'unverified').map(c => ({ id: c.id, description: c.text })),
+      branch: modelPickerTask.branch,
+      state: 'pending',
+    },
     headline: `${modelPickerTask.title} 存在未覆盖的验收项，已暂缓自动合并`,
     detail: '检查通过，部分验收标准未验证',
     evidence: [{ kind: 'checks', label: '检查结果' }],
