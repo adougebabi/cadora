@@ -90,7 +90,7 @@ export function QuotaCard({ quota, detail, at, bot, tasks, onTaskClick }: {
   )
 
   return (
-    <ChatCard busy={busy} className="max-w-[38rem] p-3 text-sm [overflow-wrap:anywhere] sm:px-4">
+    <ChatCard busy={busy} className="p-3 text-sm [overflow-wrap:anywhere] sm:px-4">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
         <span className="size-2 rounded-full bg-warning" aria-hidden />
         <Pill tone="warning" icon={Zap} className="h-5 px-1.5 text-[11px]">额度受限</Pill>
