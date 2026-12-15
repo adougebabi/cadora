@@ -317,7 +317,7 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
                   <Chevron aria-hidden /><strong>{name}</strong>
                 </button>}
                 {expanded && <>
-                  <Link className="rail-nav-row relative" to="/p/$pid/pm" params={{ pid }} {...navHint(unread ? 'PM，有未读消息' : 'PM', '2')}>
+                  <Link className="rail-nav-row rail-pm relative" to="/p/$pid/pm" params={{ pid }} {...navHint(unread ? 'PM，有未读消息' : 'PM', '2')}>
                     {pm ? <MemberAvatar bot={pm} size={24} /> : <BotAvatar role="pm" seed={7} shape="squircle" size={24} />}
                     {!compact && <span className="truncate">{pm?.name || 'PM'}</span>}
                     {unread && (compact ? <span className="absolute end-0 flex"><PmUnreadDot /></span> : <PmUnreadDot />)}

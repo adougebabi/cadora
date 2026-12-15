@@ -200,7 +200,7 @@ export function BotAvatar({role,mood,size=40,className,label,bot}:{role:Role|'in
   const base=bot?roleIndex(bot):roleMap[role]
   const look=useBotLook(bot)
   return <span role={label?'img':undefined} aria-label={label} aria-hidden={!label} className={cn('inline-flex shrink-0',className)}>
-    <Portrait size={size} small={look && size === 24 ? false : undefined} base={base} look={look??presets[base]} mood={mood}/>
+    <Portrait size={size} small={size === 24 ? false : undefined} base={base} look={look??presets[base]} mood={mood}/>
   </span>
 }
 
