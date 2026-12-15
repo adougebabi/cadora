@@ -150,9 +150,20 @@ func (t *tools) addDraftFields(body map[string]any, in draftArgs) {
 				side = "前端"
 			}
 		}
-		_, name := t.pickDev(x.Bot)
-		if name == "" {
-			name = "待分派"
+		name := "自动分派"
+		if x.Design {
+			bots, _ := t.st.Bots(t.projectID)
+			for _, bot := range bots {
+				if bot.Role == "design" && bot.Enabled && bot.EngineKey != "" {
+					name = bot.Name
+					break
+				}
+			}
+		} else if strings.TrimSpace(x.Bot) != "" {
+			_, name = t.pickDev(x.Bot)
+			if name == "" {
+				name = "待分派"
+			}
 		}
 		criteria := []string{}
 		for _, c := range x.Criteria {
@@ -203,7 +214,13 @@ func (t *tools) buildDraft(m *model.Message) (string, string) {
 	ids, names := []string{}, []string{}
 	for _, c := range result.Created {
 		ids = append(ids, c.ID)
-		names = append(names, c.Bot)
+		name := c.Bot
+		if task, err := t.st.Task(c.ID); err == nil {
+			if bot, err := t.st.Bot(task.BotID); err == nil && bot.Name != "" {
+				name = bot.Name
+			}
+		}
+		names = append(names, name)
 	}
 	if err := t.finishDraft(m, "created", ids, names); err != nil {
 		return fail(err)

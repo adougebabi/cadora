@@ -11,7 +11,6 @@ import (
 func TestDirectDraftCards(t *testing.T) {
 	st, _ := opsSetup(t)
 	tl := toolset(st, "demo", "")
-	_, bot := tl.pickDev("")
 	out, _ := tl.run("propose_tasks", `{"summary":"拆成两项","tasks":[{"title":"提供接口","side":"后端","criteria":["甲"," "]},{"title":"展示列表","side":"前端","criteria":["乙","丙"]}]}`)
 	ms, err := st.Messages("pm:demo")
 	if err != nil || len(ms) != 2 {
@@ -25,10 +24,21 @@ func TestDirectDraftCards(t *testing.T) {
 	}
 	for i, side := range []string{"后端", "前端"} {
 		task := tasks[i].(map[string]any)
-		if task["side"] != side || task["botName"] != bot || task["title"] != []string{"提供接口", "展示列表"}[i] {
+		want := "自动分派"
+		if i == 1 {
+			bots, _ := st.Bots("demo")
+			for _, b := range bots {
+				if b.Role == "design" && b.Enabled && b.EngineKey != "" {
+					want = b.Name
+					break
+				}
+			}
+		}
+		if task["side"] != side || task["botName"] != want || task["title"] != []string{"提供接口", "展示列表"}[i] {
 			t.Fatal(task)
 		}
 	}
+	_, bot := tl.pickDev("")
 	d, err := st.Decide(id, "build")
 	if err != nil || d.ChosenLabel != "按这个建" || len(d.Options) != 0 {
 		t.Fatalf("%+v %v", d, err)
