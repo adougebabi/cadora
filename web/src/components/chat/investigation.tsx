@@ -1,13 +1,16 @@
 import { useTranslation } from 'react-i18next'
-import { FileText, ListChecks, MessageSquareWarning, Search } from 'lucide-react'
+import { FileText, MessageSquareWarning, Search } from 'lucide-react'
 import { Pill } from '@/components/common'
 import { api } from '@/lib/backend'
-import type { InvestigationMessage } from '@/lib/types'
-import { ChatCard, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskRef, cardRowClass } from './card'
+import type { InvestigationMessage, Task } from '@/lib/types'
+import { ChatCard, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, ReportTaskRef, cardRowClass } from './card'
 import { Markdown } from './markdown'
 
-/** An investigation's report (design §7.8): the bot's own conclusion, its evidence, and where its proposals went. */
-export function InvestigationCard({ m, onTaskClick }: { m: InvestigationMessage; onTaskClick?: (id: string) => void }) {
+export function InvestigationCard({ m, taskById, onTaskClick }: {
+  m: InvestigationMessage
+  taskById: Map<string, Task>
+  onTaskClick?: (id: string) => void
+}) {
   const { t } = useTranslation()
   const r = m.report
   const images = (r.evidence ?? []).filter((e) => e.artifact && e.image)
@@ -17,19 +20,16 @@ export function InvestigationCard({ m, onTaskClick }: { m: InvestigationMessage;
     <ChatCard>
       <ChatCardText>
         <ChatCardMeta>
-          <TaskRef id={m.taskId} title={m.title} onClick={onTaskClick} />
-          <Pill tone="info">
-            <Search className="size-3.5" aria-hidden />
-            {t('investigation.label')}
-          </Pill>
-          <span>{t(`investigation.level.${r.evidence_level}`, { defaultValue: r.evidence_level })}</span>
+          {onTaskClick ? <ReportTaskRef id={m.taskId} title={m.title} onClick={onTaskClick} /> : <span>{m.taskId}</span>}
+          <Pill tone="neutral" icon={Search}>{t('investigation.title')}</Pill>
+          <span className="basis-full @lg:ms-auto @lg:basis-auto">{t(`investigation.level.${r.evidence_level}`, { defaultValue: r.evidence_level })}</span>
         </ChatCardMeta>
-        <ChatCardTitle>{m.title || t('investigation.title')}</ChatCardTitle>
-        <ChatCardBody>
+        <ChatCardTitle className="font-semibold">{m.title || t('investigation.title')}</ChatCardTitle>
+        <ChatCardBody className="text-foreground">
           <Markdown text={r.conclusion} />
         </ChatCardBody>
       </ChatCardText>
-      <ChatCardInset>
+      {(images.length > 0 || files.length > 0 || !!r.need_evidence?.length) && <ChatCardInset>
         {images.length > 0 && (
           <div className="flex min-w-0 items-start gap-1.5 overflow-x-auto no-scrollbar">
             {images.map((e) => (
@@ -51,12 +51,12 @@ export function InvestigationCard({ m, onTaskClick }: { m: InvestigationMessage;
           e.artifact ? (
             <a key={e.file} href={api.artifactUrl(e.artifact)} target="_blank" rel="noreferrer" className={cardRowClass}>
               <FileText className="size-4 shrink-0" aria-hidden />
-              <span className="min-w-0 flex-1 truncate">{e.note || e.file}</span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">{e.note || e.file}</span>
             </a>
           ) : (
-            <div key={e.file} className={cardRowClass}>
-              <FileText className="size-4 shrink-0" aria-hidden />
-              <span className="min-w-0 flex-1 truncate">{e.note || e.file}</span>
+            <div key={e.file} className="flex min-w-0 items-start gap-2 rounded-lg bg-muted/50 px-3 py-2.5 text-[13px]">
+              <FileText className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+              <span className="min-w-0 [overflow-wrap:anywhere]">{e.note || e.file}</span>
             </div>
           ),
         )}
@@ -74,22 +74,24 @@ export function InvestigationCard({ m, onTaskClick }: { m: InvestigationMessage;
             <p className="text-xs text-muted-foreground">{t('investigation.needEvidenceHint')}</p>
           </div>
         )}
-        {routed && (routed.tasks.length > 0 || routed.decisions.length > 0 || routed.memories.length > 0) && (
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-muted px-3 py-2 text-[13px] text-muted-foreground">
-            <ListChecks className="size-4 shrink-0" aria-hidden />
-            {routed.tasks.length > 0 && (
-              <span className="flex flex-wrap items-center gap-1">
-                {t('investigation.tasks')}
-                {routed.tasks.map((id) => (
-                  <TaskRef key={id} id={id} onClick={onTaskClick} />
-                ))}
-              </span>
-            )}
-            {routed.decisions.length > 0 && <span>{t('investigation.decisions', { count: routed.decisions.length })}</span>}
-            {routed.memories.length > 0 && <span>{t('investigation.memories', { count: routed.memories.length })}</span>}
-          </div>
-        )}
-      </ChatCardInset>
+      </ChatCardInset>}
+      {routed && (routed.tasks.length > 0 || routed.decisions.length > 0 || routed.memories.length > 0) && (
+        <footer className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-2 px-4 pt-1 pb-3 text-[13px] text-muted-foreground">
+          {routed.tasks.length > 0 && (
+            <>
+              <span>{t('investigation.tasks')}</span>
+              {routed.tasks.map((id) => {
+                const title = taskById.get(id)?.title
+                return onTaskClick
+                  ? <ReportTaskRef key={id} id={id} title={title} label={title} onClick={onTaskClick} />
+                  : <span key={id}>{id} {title}</span>
+              })}
+            </>
+          )}
+          {routed.decisions.length > 0 && <span>{t('investigation.decisions', { count: routed.decisions.length })}</span>}
+          {routed.memories.length > 0 && <span>{t('investigation.memories', { count: routed.memories.length })}</span>}
+        </footer>
+      )}
     </ChatCard>
   )
 }

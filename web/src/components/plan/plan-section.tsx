@@ -1,13 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useLocation } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Pill, Section } from '@/components/common'
 import { useFeedback, useTaskAction } from '@/lib/queries'
 import type { Task } from '@/lib/types'
-
-// A plan task's technical plan (placeholder layout until the visual design lands): the decision, what
-// changes, the risks, the dev tasks it breaks into, and approve / send back with what to change.
 
 function Block({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -24,7 +22,14 @@ export function PlanSection({ task }: { task: Task }) {
   const act = useTaskAction()
   const feedback = useFeedback()
   const [note, setNote] = useState('')
+  const hash = useLocation({ select: location => location.hash })
   const v = task.plan
+  useEffect(() => {
+    if (task.kind !== 'plan' || !v || !['technical-plan', 'plan-feedback', 'plan-approve'].includes(hash)) return
+    const target = document.getElementById(hash)
+    target?.scrollIntoView({ block: 'center' })
+    if (hash === 'plan-feedback') target?.focus({ preventScroll: true })
+  }, [hash, task.kind, v])
   if (task.kind !== 'plan') return null
   const why = task.designReason && <p className="text-[13px] text-muted-foreground">为什么先出方案：{task.designReason}</p>
   if (!v) {
@@ -37,7 +42,7 @@ export function PlanSection({ task }: { task: Task }) {
   const approve = () => act.mutate({ taskId: task.id, action: 'approve' }, { onSuccess: () => toast.success('已按方案建开发任务'), onError: e => toast.error(e.message) })
   return (
     <Section title="技术方案">
-      <div className="space-y-4 rounded-2xl border bg-card p-4 text-sm leading-relaxed [overflow-wrap:anywhere]">
+      <div id="technical-plan" className="space-y-4 rounded-2xl border bg-card p-4 text-sm leading-relaxed [overflow-wrap:anywhere]">
         <div className="space-y-1">
           {why}
           <p className="text-xs text-muted-foreground">{meta}</p>
@@ -102,10 +107,10 @@ export function PlanSection({ task }: { task: Task }) {
         {!!v.tasks?.length && <p className="text-[13px] text-muted-foreground">已按这一版建了 {v.tasks.join('、')}</p>}
         {waiting && (
           <div className="space-y-2 border-t pt-3">
-            <Textarea value={note} onChange={e => setNote(e.target.value)} placeholder="要改的地方（写了再点「按意见重写」）" rows={2} />
+            <Textarea id="plan-feedback" value={note} onChange={e => setNote(e.target.value)} placeholder="要改的地方（写了再点「按意见重写」）" rows={2} />
             <div className="flex flex-wrap justify-end gap-2">
               <Button variant="outline" disabled={!note.trim() || feedback.isPending} onClick={revise}>按意见重写</Button>
-              <Button disabled={act.isPending} onClick={approve}>按方案建任务</Button>
+              <Button id="plan-approve" disabled={act.isPending} onClick={approve}>按方案建任务</Button>
             </div>
           </div>
         )}

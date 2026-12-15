@@ -134,10 +134,10 @@ const modelPickerReport: AcceptanceResult = {
 
 const investigation = {
   id: 'T-246', title: '切换项目后仍保留标签筛选',
-  conclusion: '两个项目共用了同一组筛选条件，切换项目时需要清空旧标签。',
+  conclusion: '两个项目共用了同一组筛选条件，切换项目时需自动清空旧标签。',
 }
 
-const favoritesPlanSummary = '新增收藏表和两个接口，拆分为 3 个开发任务。旧消息的收藏迁移需单独验证。'
+const favoritesPlanSummary = '新增收藏表及 2 个读写接口'
 
 export const tasks: Task[] = [
   modelPickerTask,
@@ -183,7 +183,7 @@ export const tasks: Task[] = [
     criteria: [], reworkCount: 0, updatedAt: min(2), flags: [],
   },
   {
-    id: 'T-60', projectId: 'cadora', kind: 'plan', title: '方案：消息收藏后端', state: 'awaiting_approval', botId: 'cad-plan',
+    id: 'T-60', projectId: 'cadora', kind: 'plan', title: '消息收藏后端技术方案', state: 'awaiting_approval', botId: 'cad-plan',
     priority: 'medium', size: 'large', queuePos: 6, designReason: '要加表和两个接口，改了不好回头',
     criteria: [{ id: 'C1', text: '当收藏一条消息时，应能在收藏夹里看到' }], deps: [], reworkCount: 0, updatedAt: min(4), flags: [],
     plan: {
@@ -199,7 +199,10 @@ export const tasks: Task[] = [
         ],
         data: [{ entity: 'favorites', change: '新表', migration: 'schema_v58.sql 建表加索引', rollback: 'DROP TABLE favorites' }],
         areas: ['internal/store/', 'internal/api/'],
-        risks: [{ risk: '消息被删除后收藏悬空', level: 'medium', mitigation: '外键 ON DELETE CASCADE' }],
+        risks: [
+          { risk: '旧消息的收藏数据迁移需单独验证', level: 'medium' },
+          { risk: '消息被删除后收藏悬空', level: 'medium', mitigation: '外键 ON DELETE CASCADE' },
+        ],
         tasks: [
           { title: '收藏表和迁移', brief: '建表、索引、store 方法', size: 'small', criteria: ['当迁移跑完时，应有 favorites 表和唯一索引'], checks: [{ criterion: 1, run: 'go test ./internal/store -run TestFavorites' }] },
           { title: '收藏接口', brief: 'POST 和 GET 两个接口', size: 'medium', deps: ['收藏表和迁移'], criteria: ['当 POST 收藏时，应返回 201', '当重复收藏时，应返回同一条记录'], checks: [{ criterion: 1, url: '/api/v1/favorites', contains: ['id'] }] },
@@ -227,7 +230,7 @@ export const tasks: Task[] = [
     deps: [], reworkCount: 1, branch: 'cadora/T-48', commitSha: '9a2f4c1e7b3d', pushed: false, updatedAt: min(3), flags: [],
   },
   {
-    id: 'T-247', projectId: 'cadora', kind: 'dev', title: '修复切换项目后标签筛选残留', state: 'verifying', botId: 'cad-dev',
+    id: 'T-247', projectId: 'cadora', kind: 'dev', title: '切换项目清空旧标签筛选', state: 'verifying', botId: 'cad-dev',
     criteria: ['选择标签后只显示匹配的任务', '切换项目后已清空标签筛选', '取消筛选后恢复全部任务', '375px 下筛选栏未遮挡任务标题'].map((text, i) => ({ id: 'C' + (i + 1), text })),
     priority: 'medium', size: 'small', deps: [], reworkCount: 0, branch: 'cadora/T-247', updatedAt: min(0.5), flags: [],
   },
@@ -522,7 +525,7 @@ function reviewMessages(conversationId: string): Message[] {
     { id: conversationId + '-report', conversationId, author: 'bot:cad-dev', at: min(conversationId.startsWith('group:') ? 0.006 : 1.69),
       kind: 'investigation', taskId: investigation.id, title: investigation.title,
       report: { conclusion: investigation.conclusion, evidence_level: 'code',
-        evidence: [{ file: 'web/src/pages/group.tsx', note: '切换项目时可复现旧标签残留。' }] },
+        evidence: [{ file: 'web/src/pages/group.tsx', note: '现象复现：切换项目时可稳定复现旧标签残留' }] },
       routed: { tasks: ['T-247'], decisions: [], memories: [] } },
     { id: conversationId + '-commit', conversationId, author: 'bot:cad-dev', at: min(1.6), kind: 'result', phase: 'result', taskId: 'T-48',
       headline: '已提交标签筛选的修改。', commit: { count: 2, branch: 'cadora/T-48', sha: 'af04c12',
@@ -688,7 +691,7 @@ export const messages: Message[] = [
     level: 'milestone', taskId: 'T-50', text: 'T-50 知识已写入仓库并成功合并到 dev（a638b4a）',
   },
   { id: 'cad-plan-ready', conversationId: 'group:cadora', author: 'bot:cad-plan', at: min(0.003), kind: 'result',
-    taskId: 'T-60', phase: 'result', outcome: 'info', headline: '方案 v2 · 待确认', detail: favoritesPlanSummary },
+    taskId: 'T-60', phase: 'result', outcome: 'info', headline: '方案 v2 已完成，待确认', detail: favoritesPlanSummary },
   { id: 'cad-p2', conversationId: 'pm:cadora', author: 'pm', at: min(6), kind: 'text', text: '我查了另外两项任务。\n\n1. T-49 已跑满 11 次，队列测试仍未通过。我会等你调整运行上限。\n2. T-48 正在验收，QA Bot 在检查切换项目后能否清空筛选条件。' },
   { id: 'cad-p3', conversationId: 'pm:cadora', author: 'user', at: min(2), kind: 'text', text: '先验收标签筛选，其他任务按顺序来。' },
   favoriteDesign('pm:cadora', min(1.71)),
