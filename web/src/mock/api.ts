@@ -17,9 +17,9 @@ import type { Bot, ChatImage, Conversation, CustomEngine, DocsCheck, EngineChoic
 
 // Project memory in the demo (design §7.7).
 const mockMemories: Memory[] = [
-  { id: 'K-2', kind: 'fact', text: '线上部署在 tx-vps，docker compose 在 /srv/app', tags: ['部署'], state: 'active', source: 'pm', created: Date.now() - 86_400_000 },
-  { id: 'K-3', kind: 'fact', text: '后端日志用 docker logs app-api 看', tags: ['调查'], state: 'suggested', source: 'investigate', created: Date.now() - 3_600_000 },
-  { id: 'K-1', kind: 'constraint', text: '不要用系统弹窗', tags: [], state: 'active', source: 'pm', created: Date.now() - 5 * 86_400_000 },
+  { id: 'K-2', kind: 'fact', text: '演示预览地址为 preview.cadora.example，使用虚构工作区。', tags: ['部署'], state: 'active', source: 'pm', created: Date.now() - 86_400_000 },
+  { id: 'K-3', kind: 'fact', text: '批次恢复日志按工作区编号分组，可从任务时间线展开。', tags: ['调查'], state: 'suggested', source: 'investigate', created: Date.now() - 3_600_000 },
+  { id: 'K-1', kind: 'constraint', text: '展签草稿在同一页确认。', tags: [], state: 'active', source: 'pm', created: Date.now() - 5 * 86_400_000 },
 ]
 
 const db = {
@@ -34,14 +34,14 @@ const db = {
   knowledge: structuredClone(seed.knowledge),
 }
 
-const avatarInvestigations = new Map([
+const previewInvestigations = new Map([
   ['pm:cadora', {
     messageId: 'cad-progress',
-    reply: '我定位到原因了：思考时的小头像用了静态样式。我会恢复轻微动效，并保留系统的减少动态效果设置。',
+    reply: '我找到网格跳动的原因了，侧栏收起后仍占了一列，接下来会按可用宽度重算。',
   }],
   ['group:cadora', {
     messageId: 'cad-g-progress',
-    reply: '我复现了头像动画消失的问题，确认思考状态的小头像用了静态样式。',
+    reply: '我在 375px 预览里复现了网格跳动，侧栏收起时旧宽度还留在布局里。',
   }],
 ])
 
@@ -51,8 +51,8 @@ function investigationProgress(messageId: string) {
 
 const startedInvestigations = new Set<string>()
 
-function startAvatarInvestigation(conversationId: string) {
-  const scenario = avatarInvestigations.get(conversationId)
+function startPreviewInvestigation(conversationId: string) {
+  const scenario = previewInvestigations.get(conversationId)
   if (!scenario || startedInvestigations.has(conversationId)) return
   const progress = investigationProgress(scenario.messageId)
   if (!progress || progress.done) return
@@ -71,7 +71,7 @@ function startAvatarInvestigation(conversationId: string) {
   }, 8000)
 }
 
-const session = { user: isDemoEntry ? demoCredentials.user : 'Alex', csrf: '' }
+const session = { user: isDemoEntry ? demoCredentials.user : '纸鲸演示员', csrf: '' }
 const demoSessionKey = 'cadora.demo.session'
 let demoSignedIn = false
 
@@ -100,10 +100,10 @@ function startVerification(conversationId: string) {
     message.outcome = 'pass'
     const task = taskById(message.taskId)
     if (task) task.state = 'done'
-    message.headline = `我已验收通过 ${message.taskId}。`
+    message.headline = `${message.taskId} 的批次切换检查已通过。`
     message.acceptanceResult = {
       runId: result.runId, state: 'passed', summary: '4 项检查全部通过', elapsedSec: 42,
-      autoMerge: true, mergeSha: 'bf7139d8ac614a862b01cdb83429e57214658aca', targetBranch: 'dev',
+      autoMerge: true, mergeSha: '11c50797b0ea0d3560cb0cdeb8a4d79ab0b92aff', targetBranch: 'dev',
       items: (task?.criteria ?? []).map(
         ({ id, text }, i) => ({ no: i + 1, id, description: text, passed: true, status: 'pass', reason: '' })),
     }
@@ -153,11 +153,11 @@ for (const task of [...db.tasks, ...db.detailTasks]) {
   if (Array.isArray(labels) && labels.every((label) => typeof label === 'string')) task.labels = labels
 }
 
-let seq = 119
+let seq = 92000
 const nextId = (p: string) => `${p}${++seq}`
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const mockSpend = (projectId: string) => ({
-  day: '', cost: projectId === 'cc' ? 1 : 0.05, runs: projectId === 'cc' ? 11 : 6, minutes: projectId === 'cc' ? 70 : 58, pmTokens: 42000, pmInput: 38000, pmCached: 30400,
+  day: '', cost: projectId === 'mist-tide' ? 2.64 : projectId === 'cadora' ? 1.37 : 0.19, runs: projectId === 'mist-tide' ? 11 : 6, minutes: projectId === 'mist-tide' ? 70 : 58, pmTokens: 42000, pmInput: 38000, pmCached: 30400,
   budget: db.projects.find((p) => p.id === projectId)?.settings.dailyBudget ?? 0,
 })
 
@@ -172,10 +172,10 @@ const labels: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', 
 const instance = (id: number, v: Omit<ApiInstance, 'id' | 'key' | 'ready' | 'hasKey' | 'keyMasked'>): ApiInstance =>
   ({ ...v, id, key: 'api:' + id, hasKey: true, keyMasked: '••••' + (4200 + id), ready: true, updated: Date.now() })
 const instances: ApiInstance[] = [
-  instance(1, { name: 'OpenAI 主力', baseUrl: 'https://api.openai.com/v1', model: 'gpt-5', protocol: 'openai', concurrency: 4, enabled: true }),
-  instance(2, { name: 'DeepSeek 编程', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat', protocol: 'openai', concurrency: 2, enabled: true }),
-  instance(3, { name: 'Claude 备用', baseUrl: 'https://api.anthropic.com', model: 'claude-sonnet-4-5', protocol: 'anthropic', concurrency: 1, enabled: false }),
-  instance(4, { name: '智谱开发', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4.6', protocol: 'openai', concurrency: 2, enabled: true }),
+  instance(1, { name: '萤石推理', baseUrl: 'https://inference.glowstone.example/v1', model: 'gpt-5', protocol: 'openai', concurrency: 4, enabled: true }),
+  instance(2, { name: '云砾编程', baseUrl: 'https://inference.cloud-grit.example/v1', model: 'deepseek-chat', protocol: 'openai', concurrency: 2, enabled: true }),
+  instance(3, { name: '雪桥备用', baseUrl: 'https://inference.snow-bridge.example', model: 'claude-sonnet-4-5', protocol: 'anthropic', concurrency: 1, enabled: false }),
+  instance(4, { name: '潮纹开发', baseUrl: 'https://inference.tide-mark.example/v4', model: 'glm-4.6', protocol: 'openai', concurrency: 2, enabled: true }),
 ]
 
 function choice(instance: ApiInstance): EngineChoice {
@@ -248,12 +248,12 @@ function resumeTasks(id: string, engine: string, manual: boolean) {
 }
 
 if (typeof window !== 'undefined') window.setTimeout(() => {
-  const codex = db.spaces.find(s => s.id === 'vps-a')?.engines.find(e => e.name === 'Codex')
+  const codex = db.spaces.find(s => s.id === 'demo-node-amber')?.engines.find(e => e.name === 'Codex')
   if (!codex?.localPause || codex.state !== 'limited') return
   codex.state = 'ok'
   codex.localPause = false
-  mockQuota.markReset('vps-a', codex.name)
-  resumeTasks('vps-a', codex.name, false)
+  mockQuota.markReset('demo-node-amber', codex.name)
+  resumeTasks('demo-node-amber', codex.name, false)
   notify()
 }, Math.max(0, seed.codexPause.until - Date.now()))
 
@@ -267,7 +267,7 @@ function spacesWithImpact() {
 }
 
 if (typeof window !== 'undefined') window.setTimeout(() => {
-  const rate = db.spaces.find(s => s.id === 'vps-a')?.engines.find(e => e.name === 'API 引擎')
+  const rate = db.spaces.find(s => s.id === 'demo-node-amber')?.engines.find(e => e.name === 'API 引擎')
   if (rate) rate.state = 'ok'
   notify()
 }, Math.max(0, seed.apiResetAt - Date.now()))
@@ -277,7 +277,7 @@ const images = new Map<string, { url: string; image: ChatImage }>()
 const noAssist = { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: '' }
 let provider: ProviderSettings = { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: 'Mock（未配置模型）', assist: noAssist }
 
-const pmUnread = new Map([['pm:cc', 2]])
+const pmUnread = new Map([['pm:mist-tide', 2]])
 
 function appendMessage(m: Message) {
   db.messages.push(m)
@@ -292,18 +292,16 @@ function push(m: Message) {
 }
 
 const botReply = [
-  '收到，按你说的调整，改完一起交验收。计划：',
+  '我会先用演示工作区复现，再把影响范围写到任务里。',
   '',
-  '1. 先在本地复现，确认是 **头像 URL 过期** 还是缓存问题',
-  '2. 补一条回归用例，覆盖 375px 宽度',
-  '',
-  '复现命令：',
+  '1. 用两组虚构批次对比切换前后的列表',
+  '2. 核对窄屏预览的展开与折叠状态',
   '',
   '```bash',
-  'pnpm --filter web exec playwright test e2e/avatar.spec.ts --project=mobile --reporter=line --retries=0',
+  'node demo-ui/tests/batch-reset.mjs --case=workspace-swap',
   '```',
   '',
-  '跑完把截图贴在任务里，详细步骤见 [排查记录](https://example.com/notes/avatar)。',
+  '跑完后我会把回归结果放进验收记录。',
 ].join('\n')
 
 /** Writes a bot reply a few characters at a time, the way a model streams tokens. */
@@ -427,7 +425,7 @@ export const api = {
   inbox: () => respond(db.inbox, []),
   messages: (conversationId: string) => {
     startVerification(conversationId)
-    startAvatarInvestigation(conversationId)
+    startPreviewInvestigation(conversationId)
     return respond(db.messages.filter((m) => m.conversationId === conversationId).sort((a, b) => a.at - b.at), [])
   },
   conversations: () => respond(buildConversations(), []),
@@ -464,7 +462,7 @@ export const api = {
         k.docs = k.docs.filter((d) => d.path !== p.path)
         k.docs.unshift({ ...previous, updated: k.at, author: p.reviewer, commit: k.sha, taskId: p.taskId ?? previous?.taskId,
           category: p.category ?? previous?.category, section: p.section ?? previous?.section, id: previous?.id ?? name.replace(/^rules\//, 'rule/').replace(/^specs\//, 'spec/').replace(/^decisions\//, 'decision/'), group: previous?.group ?? (p.category === 'ops' ? 'spec' : group), title, path: p.path, status: 'current', paths: previous?.paths ?? [], summary: toPlainText(body).slice(0, 40), body })
-        addEvent(p.projectId, `你批准了知识提案 ${p.id}，已提交到仓库`)
+        addEvent(p.projectId, `我确认将 ${p.id} 写入项目手册。`)
       }
       db.inbox = db.inbox.filter((i) => i.proposalId !== id)
       notify()
@@ -476,7 +474,7 @@ export const api = {
     await wait(200)
     const k = (db.knowledge[projectId] ??= { sha: '', at: Date.now(), docs: [], issues: [], proposals: [] })
     const full = '.cadora/' + path.replace(/^\.cadora\//, '').replace(/(\.md)?$/, '.md')
-    const p = { id: nextId('KP-'), projectId, path: full, title: content.match(/^#\s+(.+)$/m)?.[1] ?? full, kind: '规则', content, reason: '你在知识页里修改', source: 'person' as const, state: 'open' as const, created: Date.now() }
+    const p = { id: nextId('KP-'), projectId, path: full, title: content.match(/^#\s+(.+)$/m)?.[1] ?? full, kind: '规则', content, reason: '你在指引页里修改', source: 'person' as const, state: 'open' as const, created: Date.now() }
     k.proposals.unshift(p)
     return api.reviewProposal(p.id, 'approve')
   },
@@ -488,38 +486,33 @@ export const api = {
   },
   projectQuota: (projectId: string, window: QuotaWindowKey) => mockQuota.projectQuota(projectId, window),
   prototypeInfo: (id: string) => {
-    const delivery = seed.messages.find(m =>
-      m.conversationId === 'group:cadora' && m.kind === 'prototype' && m.prototypeId === id && m.state === 'approved',
-    )
-    if (delivery?.kind === 'prototype') {
-      const { taskId, version, state, note, branch, commitSha, screenshots, review } = delivery
-      return respond<PrototypeInfo | null>(
-        { id, taskId, version, state, note, branch, commitSha, notes: review, screenshots: screenshots ?? [], htmlArtifact: 'A-demo-proto', ...revisions.get(id) },
-        null,
-      )
-    }
-    return respond<PrototypeInfo | null>(
-      { id, taskId: id === 'P-cad-favorites' ? 'T-248' : 'T-22', version: 2, state: 'draft', htmlArtifact: 'A-demo-proto', note: '收藏入口改成长按菜单；收藏夹按时间倒序，空状态带返回入口。', notes: '列表沿用聊天气泡的卡片样式；空状态给出回到聊天的入口。', screenshots: [], ...revisions.get(id) },
-      null,
-    )
+    const delivery = db.messages
+      .filter(m => m.kind === 'prototype' && m.prototypeId === id)
+      .sort((a, b) => b.at - a.at)[0]
+    if (delivery?.kind !== 'prototype') return respond<PrototypeInfo | null>(null)
+    const { taskId, version, state, note, branch, commitSha, screenshots, review } = delivery
+    return respond<PrototypeInfo | null>({
+      id, taskId, version, state, note, branch, commitSha, notes: review,
+      screenshots: screenshots ?? [], htmlArtifact: 'A-demo-proto', ...revisions.get(id),
+    })
   },
   async feedback(taskId: string, text: string, ids: string[] = []) {
     await wait(200)
     const task = taskById(taskId)
     if (!task) return
     if (task.prototypeId) revisions.set(task.prototypeId, { feedback: text, feedbackImages: ids.map(id => images.get(id)!.image), state: 'rejected' })
-    push({ id: nextId('g'), conversationId: 'group:' + task.projectId, author: 'pm', at: Date.now(), kind: 'dispatch', to: task.botId ?? 'cc-design-1', taskId, title: task.title, note: '他看了原型，要改：' + text, criteria: 3, rework: true })
+    push({ id: nextId('g'), conversationId: 'group:' + task.projectId, author: 'pm', at: Date.now(), kind: 'dispatch', to: task.botId ?? 'mist-tide-design-1', taskId, title: task.title, note: '原型修订范围：' + text, criteria: 3, rework: true })
   },
   verification: (taskId: string) =>
     respond<import('@/lib/types').Verification>(
-      taskId === 'T-20' ? { checks: [], screenshots: [], acceptanceResult: { runId: 'R-20-1', state: 'running', current: 2, total: 4, startedAt: Date.now() - 95_000, elapsedSec: 95 } }
-        : taskId === 'T-193' ? { checks: ['go-vet', 'web-typecheck', 'ship-release', 'preview-loads'].map(id => ({ id, status: 'pass' as const })), screenshots: [] }
-        : taskId === 'T-48' ? { checks: [
+      taskId === 'T-91020' ? { checks: [], screenshots: [], acceptanceResult: { runId: 'R-91020-1', state: 'running', current: 2, total: 4, startedAt: Date.now() - 95_000, elapsedSec: 95 } }
+        : taskId === 'T-91193' ? { checks: ['go-vet', 'web-typecheck', 'ship-release', 'preview-loads'].map(id => ({ id, status: 'pass' as const })), screenshots: [] }
+        : taskId === 'T-91048' ? { checks: [
           { id: 'label-filter', status: 'pass', criteria: ['C1'] },
-          { id: 'project-switch', status: 'fail', criteria: ['C2'], summary: '切换项目后仍显示上一个项目的标签。', output: '期望筛选条件为空，实际保留了「体验」。' },
+          { id: 'project-switch', status: 'fail', criteria: ['C2'], summary: '切换工作区后仍显示旧交付批次。', output: '预期批次为「全部」，实际仍为「午后」。' },
         ], screenshots: [] }
-        : taskId === 'T-21'
-        ? { checks: [{ id: 'unit', status: 'pass' }, { id: 'avatar-375', status: 'pass', criteria: ['C3'] }, { id: 'lint', status: 'baseline_fail', summary: 'login.tsx: 2 problems' }], screenshots: [] }
+        : taskId === 'T-91021'
+        ? { checks: [{ id: 'unit', status: 'pass' }, { id: 'label-375', status: 'pass', criteria: ['C3'] }, { id: 'lint', status: 'baseline_fail', summary: 'preview-shell.tsx: 1 pre-existing warning' }], screenshots: [] }
         : { checks: [], screenshots: [] },
       { checks: [], screenshots: [] },
     ),
@@ -551,8 +544,9 @@ export const api = {
       const stop = seed.apiStops.find(item => 'R-' + item.id.slice(2) === id)
       return { lines: [run.engine + ' · 直接调用模型接口', ...(stop ? [stop.raw] : []), ...(stop?.failure === 'rate' ? ['剩余 0/60 次，恢复时间 ' + new Date(seed.apiResetAt).toLocaleString('zh-CN')] : []), run.summary] }
     }
-    if (id.startsWith('R-193-') || id === 'R-48-dev') return { lines: db.runs.filter(r => r.id === id).map(r => `${r.taskId} · ${r.engine}\n${r.summary}`) }
-    return { lines: ['· 准备工作区', '克隆仓库 git@github.com:you/companion-chat.git', '工作区就绪：cadora/T-21 @ 3f2a9c1', '· 开工', '→ 读 Avatar.tsx', '→ 改 Avatar.tsx', '→ 运行 pnpm test avatar', '12 passed', '头像在窄屏下缩到 56px，按钮下移 8px。', '· 提交改动', '· 推送分支'] }
+    const investigation = seed.investigationLogs.get(id)
+    if (investigation) return { lines: investigation }
+    return { lines: run ? [`${run.taskId} · ${run.engine}`, run.summary] : [] }
   },
   cancelRun: async (_id: string) => {},
   async login(user: string, password: string) {
@@ -608,14 +602,14 @@ export const api = {
     const attached = (imageIds ?? []).map((id) => images.get(id)?.image).filter((x): x is ChatImage => !!x)
     const msg: TextMessage = { id: nextId('m'), conversationId, author: 'user', at: Date.now(), kind: 'text', text, to, ...(attached.length ? { images: attached } : {}), ...(replyToMessageId ? { replyToMessageId } : {}) }
     // Finish the seeded example before the next turn starts.
-    const scenario = avatarInvestigations.get(conversationId)
+    const scenario = previewInvestigations.get(conversationId)
     const example = scenario && investigationProgress(scenario.messageId)
     if (example) example.done = true
     push(msg)
     if (conversationId === 'inbox') {
       void (async () => {
         await wait(1100)
-        push({ id: nextId('m'), conversationId, author: 'inbox', at: Date.now(), kind: 'text', text: '已转给 companion-chat 的 PM。它那边今天还有 3 项等你处理。' })
+        push({ id: nextId('m'), conversationId, author: 'inbox', at: Date.now(), kind: 'text', text: '已转交雾灯 PM，展签的合并决定仍可在收件箱处理。' })
       })()
       return structuredClone(msg)
     }
@@ -661,7 +655,7 @@ export const api = {
           Object.assign(confirmation, { state: 'confirmed', confirmedBy: by, confirmedAt: at })
           setTask(t, 'integrating')
           setTimeout(() => {
-            Object.assign(confirmation, { state: 'merged', targetBranch, mergeSha: '2a4c97f61d948ceab73b2bdcce267b5ac31da219' })
+            Object.assign(confirmation, { state: 'merged', targetBranch, mergeSha: '97f9c2c1167a88d356fadf4d2d2f3f8a86dc02bd' })
             setTask(t, 'done')
             notify()
           }, 1200)
@@ -685,32 +679,32 @@ export const api = {
       setTask(t, 'integrating')
       setTimeout(() => {
         setTask(t, 'done')
-        push({ id: nextId('g'), conversationId: group, author: 'pm', at: Date.now(), kind: 'text', taskId, text: `${t.id} 已合并（PR #${40 + (seq % 10)}），这件事完成了。` })
+        push({ id: nextId('g'), conversationId: group, author: 'pm', at: Date.now(), kind: 'text', taskId, text: `我把 ${t.id} 的改动合并了（PR #${9300 + seq % 100}）。` })
       }, 2500)
     } else if (action === 'approve') {
       setTask(t, 'done')
-      const dep = db.tasks.find((x) => x.deps.includes(taskId))
-      const recipient = dep ? 'cc-dev-2' : db.bots.find(b => b.projectId === t.projectId && b.role === 'dev' && b.enabled)?.id
+      const dep = db.tasks.find((x) => x.projectId === t.projectId && x.deps.includes(taskId))
+      const recipient = dep?.botId ?? (dep?.projectId === 'mist-tide' ? 'mist-tide-dev-2' : db.bots.find(b => b.projectId === t.projectId && b.role === 'dev' && b.enabled)?.id)
       db.messages.forEach((m) => {
         if (m.kind !== 'prototype' || m.taskId !== taskId || m.state !== 'draft') return
         m.state = 'approved'
         m.handoffBotId = recipient
-        m.review = '你确认通过了这一版原型。'
+        m.review = '当前原型版本已确认通过。'
       })
-      if (dep) {
+      if (dep && recipient) {
         setTask(dep, 'contracting')
-        dep.botId = 'cc-dev-2'
+        dep.botId = recipient
         setTimeout(() => {
-          push({ id: nextId('g'), conversationId: group, author: 'pm', at: Date.now(), kind: 'dispatch', to: 'cc-dev-2', taskId: dep.id, title: dep.title, note: '原型已通过，按原型实现收藏 API 和存储。先交开工合约。', criteria: dep.criteria.length })
+          push({ id: nextId('g'), conversationId: group, author: 'pm', at: Date.now(), kind: 'dispatch', to: recipient, taskId: dep.id, title: dep.title, note: '原型已确认。摘录接口与记录索引可进入开发，先提交开工合约。', criteria: dep.criteria.length })
         }, 1200)
         setTimeout(() => {
-          push({ id: nextId('g'), conversationId: group, author: 'bot:cc-dev-2', at: Date.now(), kind: 'text', to: 'pm', taskId: dep.id, text: '收到。T-19 收尾后马上开始，预计改 3 个文件。' })
+          push({ id: nextId('g'), conversationId: group, author: `bot:${recipient}`, at: Date.now(), kind: 'text', to: 'pm', taskId: dep.id, text: '我会在 T-91019 的展签预览检查完成后接手这项工作。' })
         }, 3200)
       }
     } else if (action === 'back') {
       t.reworkCount += 1
       setTask(t, 'developing')
-      addEvent(t.projectId, `${t.id} 被你打回（第 ${t.reworkCount} 次）`)
+      addEvent(t.projectId, `我把 ${t.id} 退回修改（第 ${t.reworkCount} 次）。`)
     } else if (action === 'pause') {
       setTask(t, 'paused')
     } else if (action === 'resume') {
@@ -724,7 +718,7 @@ export const api = {
         const target = t.quotaTarget
         const limit = db.spaces.find(s => s.id === target?.spaceId)?.engines.find(e => target?.instanceId ? e.instanceId === target.instanceId : e.name === target?.name)
         if (limit?.state === 'limited') throw new ApiError(409, 'LIMITED', limit.limitReason ?? '请先解除额度限制')
-        db.runs.unshift({ id: nextId('R-'), taskId, kind: 'dev', botId: t.botId ?? '', spaceId: target?.spaceId ?? 'mac',
+        db.runs.unshift({ id: nextId('R-'), taskId, kind: 'dev', botId: t.botId ?? '', spaceId: target?.spaceId ?? 'demo-node-ivory',
           engine: t.instanceName ?? '未知实例', state: 'queued', startedAt: Date.now(), minutes: 0, summary: '已手动重试，等待 API 引擎执行' })
         Object.assign(t, { engineFailure: undefined, queueWait: undefined, parkedReason: undefined, quotaTarget: undefined })
       }
@@ -769,7 +763,7 @@ export const api = {
         if (m.kind === 'prototype' && m.taskId === design.id) m.state = 'skipped'
       })
       db.inbox = db.inbox.filter((i) => i.taskId !== design.id)
-      addEvent(t.projectId, `me 跳过了 ${dev.id} 的设计（${design.id} 已取消），${dev.id} 不等原型，直接排队开发`)
+      addEvent(t.projectId, `我让 ${dev.id} 直接排队开发，取消原型任务 ${design.id}。`)
     }
     db.inbox = db.inbox.filter((i) => !(i.taskId === taskId && ['merge', 'prototype'].includes(i.kind)))
   },
@@ -777,7 +771,7 @@ export const api = {
   async decide(decisionId: string, optionId: string) {
     await wait(200)
     if (optionId === 'skip' && decisionId === 'D-7') {
-      const task = await api.act('T-16', 'skip', undefined, '决策卡片')
+      const task = await api.act('T-91016', 'skip', undefined, '决策卡片')
       return { stepSkip: task?.stepSkips?.at(-1) }
     }
     let chosenLabel: string | undefined
@@ -789,11 +783,11 @@ export const api = {
       if (m.draft) draftConv = m.conversationId
       if (m.draft && optionId === 'create' && !m.createdTasks) {
         const projectId = m.conversationId.split(':')[1]
-        const parentId = 'T-254'
+        const parentId = nextId('T-')
         const base = { projectId, criteria: [], deps: [], reworkCount: 0, updatedAt: Date.now(), flags: [] }
-        db.tasks.push({ ...base, id: parentId, kind: 'parent', title: '开发进度与提交结果展示', state: 'ready' })
-        m.createdTasks = m.draft.tasks.map(({ title, assignee, criteria }, index) => {
-          const id = `T-${255 + index}`
+        db.tasks.push({ ...base, id: parentId, kind: 'parent', title: '交付批次与草稿送审', state: 'ready' })
+        m.createdTasks = m.draft.tasks.map(({ title, assignee, criteria }) => {
+          const id = nextId('T-')
           const botId = db.bots.find(bot => bot.projectId === projectId && bot.name === assignee)?.id
           db.tasks.push({ ...base, id, parentId, kind: 'dev', title, state: 'ready', botId,
             criteria: criteria.map((text, i) => ({ id: `C${i + 1}`, text })) })
@@ -805,8 +799,8 @@ export const api = {
       push({ id: nextId('m'), conversationId: draftConv, author: 'user', at: Date.now(), kind: 'text', text: `${decisionId} 选了「${chosenLabel}」`, decisionId })
     }
     if (decisionId === 'D-draft') return
-    if (decisionId === 'D-limit') {
-      const task = taskById('T-49')
+    if (decisionId === 'D-limit' || decisionId === 'D-49-group') {
+      const task = taskById('T-91049')
       if (task && optionId === 'retry') {
         task.parkedReason = undefined
         setTask(task, 'ready')
@@ -814,21 +808,23 @@ export const api = {
       }
       return
     }
-    const t = db.tasks.find((x) => x.id === 'T-16')
+    if (decisionId !== 'D-7') return
+    const t = taskById('T-91016')
     if (t && optionId === 'spike') {
       setTask(t, 'ready')
       t.parkedReason = undefined
-      db.tasks.push({ id: 'T-24', projectId: 'cc', kind: 'spike', title: '调研：ComfyUI 超时和取消机制', state: 'developing', botId: 'cc-dev-2', criteria: [{ id: 'C1', text: '应产出一份决策笔记：选项、取舍、推荐' }], deps: [], reworkCount: 0, updatedAt: Date.now(), flags: [] })
-      push({ id: nextId('g'), conversationId: 'group:cc', author: 'pm', at: Date.now(), kind: 'dispatch', to: 'cc-dev-2', taskId: 'T-24', title: '调研：ComfyUI 超时和取消机制', note: '限 30 分钟，不写代码，产出一份决策笔记：有哪些做法、各自代价、你推荐哪个。', criteria: 1 })
+      const taskId = nextId('T-')
+      db.tasks.push({ id: taskId, projectId: 'mist-tide', kind: 'spike', title: '核对渲染器的超时释放策略', state: 'developing', botId: 'mist-tide-dev-2', criteria: [{ id: 'C1', text: '应产出一份决策笔记：选项、取舍、推荐' }], deps: [], reworkCount: 0, updatedAt: Date.now(), flags: [] })
+      push({ id: nextId('g'), conversationId: 'group:mist-tide', author: 'pm', at: Date.now(), kind: 'dispatch', to: 'mist-tide-dev-2', taskId, title: '核对渲染器的超时释放策略', note: '限 30 分钟，不写代码，产出一份决策笔记：有哪些做法、各自代价、你推荐哪个。', criteria: 1 })
     } else if (t && optionId === 'cancel') {
       setTask(t, 'canceled', '按决策结果取消')
-      addEvent('cc', 'T-16 已取消')
+      addEvent('mist-tide', '我确认取消 T-91016 的缩略图队列改动。')
     } else if (t) {
       t.reworkCount = 1
       setTask(t, 'developing')
-      addEvent('cc', 'T-16 继续开发，再给 2 次机会')
+      addEvent('mist-tide', '我给 T-91016 增加两次重试机会，继续核对队列释放。')
     }
-    db.inbox = db.inbox.filter((i) => i.taskId !== 'T-16')
+    db.inbox = db.inbox.filter((i) => i.taskId !== 'T-91016')
   },
 
   async resolveInbox(id: string) {
@@ -939,7 +935,7 @@ export const api = {
     const space = db.spaces.find(s => s.id === id)!
     const usage = space.resources!
     if (!usage.largest) return { freedBytes: null }
-    const index = usage.largest.findIndex(item => item.path === 'work/R-86')
+    const index = usage.largest.findIndex(item => item.path === 'work/R-91086')
     if (index < 0) return { freedBytes: 0 }
     const freedBytes = usage.largest.splice(index, 1)[0].bytes!
     space.workBytes -= freedBytes
@@ -975,7 +971,7 @@ export const api = {
     const proposal = k?.proposals.find((p) => p.path === '.cadora/direction.md' && p.source === 'pm')
     return respond<DocsCheck>({
       state: direction ? 'ok' : 'missing', target: db.projects.find((p) => p.id === projectId)?.targetBranch ?? 'main', at: Date.now(),
-      claudeMd: false, direction, verifyRecipe: projectId === 'cc', previewService: projectId === 'cc', recipePath: '.cadora/recipes/verify.yaml',
+      claudeMd: false, direction, verifyRecipe: projectId === 'mist-tide', previewService: projectId === 'mist-tide', recipePath: '.cadora/recipes/verify.yaml',
       node: true, packageManager: 'npm', lockfile: 'package-lock.json',
       reads: ['package.json', 'package-lock.json', 'src/', 'README.md'], proposal: direction ? undefined : proposal && structuredClone(proposal),
     })
@@ -1186,7 +1182,7 @@ function skipDesignRule(dev: Task['state'], design: Task['state']): [boolean, st
 }
 
 function withGate(t: Task): Task {
-  const canSkip = t.state === 'verifying' || (t.id === 'T-16' && t.state === 'parked')
+  const canSkip = t.state === 'verifying' || (t.id === 'T-91016' && t.state === 'parked')
   t = { ...t, canSkip, skipReason: canSkip ? '' : '当前步骤不能跳过，请查看任务进度' }
   const dev = t.kind === 'dev' ? t : db.tasks.find((x) => x.kind === 'dev' && x.deps.includes(t.id))
   const design = t.kind === 'design' ? t : t.kind === 'dev' ? db.tasks.find((x) => x.kind === 'design' && t.deps.includes(x.id)) : undefined
@@ -1237,7 +1233,7 @@ function projectQueue(projectId: string): QueueEntry[] {
 }
 
 function addEvent(projectId: string, text: string) {
-  push({ id: nextId('g'), conversationId: `group:${projectId}`, author: 'system', at: Date.now(), kind: 'event', text })
+  push({ id: nextId('g'), conversationId: `group:${projectId}`, author: 'user', at: Date.now(), kind: 'event', text })
 }
 
 function lastOf(id: string): Message | undefined {
@@ -1289,7 +1285,7 @@ function buildConversations(): Conversation[] {
     const g = lastOf(`group:${p.id}`)
     const pending = db.inbox.filter((i) => !i.waiting && i.projectId === p.id).length
     list.push({ id: pmId, kind: 'pm', projectId: p.id, title: p.name, preview: previewOf(pm), at: pm?.at ?? 0, unread, pending })
-    list.push({ id: `group:${p.id}`, kind: 'group', projectId: p.id, title: p.name, preview: previewOf(g), at: g?.at ?? 0, unread: p.id === 'cc' ? 5 : 0, pending: 0 })
+    list.push({ id: `group:${p.id}`, kind: 'group', projectId: p.id, title: p.name, preview: previewOf(g), at: g?.at ?? 0, unread: p.id === 'mist-tide' ? 5 : 0, pending: 0 })
   }
   return list
 }
@@ -1308,8 +1304,8 @@ function notify() {
 function mockShotUrl(id: string): string {
   if (id === 'knowledge-expected' || id === 'knowledge-actual') {
     const expected = id === 'knowledge-expected'
-    const labels = ['群聊消息规范', '设计方式与验收配方', '项目资源清理', ...(expected ? ['查看全部 5 条 ›'] : ['合并与发版', '任务队列排序'])]
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="180"><rect width="420" height="180" fill="white"/><text x="16" y="24" font-weight="bold">项目规则 · 5</text>${labels.map((label, i) => `<text x="16" y="${54+i*27}" font-size="14" fill="${expected && i === 3 ? '#165bc1' : '#334155'}">${label}</text>`).join('')}</svg>`
+    const labels = ['交付记录模板', '送审检查输出', '预览归档索引', ...(expected ? ['展开本组 5 条 ›'] : ['展区预览布局', '交接线索来源'])]
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="420" height="180"><rect width="420" height="180" fill="white"/><text x="16" y="24" font-weight="bold">交付指引 · 5</text>${labels.map((label, i) => `<text x="16" y="${54+i*27}" font-size="14" fill="${expected && i === 3 ? '#165bc1' : '#334155'}">${label}</text>`).join('')}</svg>`
     return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
   }
   const m = /^mock-shot-(\d+)-(\d+)-(\d+)$/.exec(id)

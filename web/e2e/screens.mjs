@@ -4,7 +4,7 @@ import fs from 'node:fs'
 
 const [base, out] = process.argv.slice(2)
 fs.mkdirSync(out, { recursive: true })
-const pages = ['/', '/inbox', '/p/cc/pm', '/p/cc/group', '/p/cc/task/T-21', '/proto/P-9', '/spaces', '/p/cc/settings', '/settings']
+const pages = ['/', '/inbox', '/p/mist-tide/pm', '/p/mist-tide/group', '/p/mist-tide/task/T-91021', '/proto/P-9', '/spaces', '/p/mist-tide/settings', '/settings']
 const browser = await chromium.launch()
 const problems = []
 for (const [w, h] of [[375, 812], [1280, 820]]) {

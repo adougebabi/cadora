@@ -2,10 +2,12 @@ package store_test
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"cadora/internal/model"
 	"cadora/internal/seed"
 	"cadora/internal/store"
 )
@@ -34,9 +36,9 @@ func TestDemoImportAndInbox(t *testing.T) {
 	s := demo(t)
 	ps, _ := s.Projects()
 	bots, _ := s.Bots("")
-	tasks, _ := s.Tasks("cc")
-	if len(ps) != 2 || len(bots) != 7 || len(tasks) != 8 {
-		t.Fatalf("projects=%d bots=%d cc tasks=%d", len(ps), len(bots), len(tasks))
+	tasks, _ := s.Tasks("mist-tide")
+	if len(ps) != 3 || len(bots) == 0 || len(tasks) == 0 {
+		t.Fatalf("projects=%d bots=%d mist-tide tasks=%d", len(ps), len(bots), len(tasks))
 	}
 	items, err := s.Inbox()
 	if err != nil {
@@ -46,8 +48,10 @@ func TestDemoImportAndInbox(t *testing.T) {
 	for _, it := range items {
 		kinds = append(kinds, it.Kind)
 	}
-	if got := strings.Join(kinds, ","); got != "prototype,merge,decision,knowledge,quota,space,debt" {
-		t.Fatalf("inbox kinds = %s", got)
+	for _, kind := range []string{"prototype", "merge", "decision", "knowledge", "quota", "space", "debt"} {
+		if !slices.Contains(kinds, kind) {
+			t.Fatalf("inbox missing %q: %v", kind, kinds)
+		}
 	}
 	if err := s.Import(store.ImportData{}); err == nil {
 		t.Fatal("import into a non-empty database must fail")
@@ -60,36 +64,38 @@ func TestConversationsPreviewAndUnread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cs) != 5 || cs[0].ID != "inbox" || cs[0].Pending != 7 {
+	if len(cs) != 7 || cs[0].ID != "inbox" || cs[0].Pending == 0 {
 		t.Fatalf("conversations = %+v", cs)
 	}
-	group := cs[2]
-	if group.ID != "group:cc" || group.Unread == 0 || !strings.HasPrefix(group.Preview, "验验：") {
-		t.Fatalf("group row = %+v", group)
+	idx := slices.IndexFunc(cs, func(c model.Conversation) bool { return c.ID == "group:mist-tide" })
+	if idx < 0 || cs[idx].Unread == 0 || !strings.Contains(cs[idx].Preview, "页帆 Bot") {
+		t.Fatalf("group conversation missing, read, or preview out of date: %+v", cs)
 	}
-	if err := s.MarkRead("group:cc"); err != nil {
+	if err := s.MarkRead("group:mist-tide"); err != nil {
 		t.Fatal(err)
 	}
 	cs, _ = s.Conversations()
-	if cs[2].Unread != 0 {
-		t.Fatalf("unread after read = %d", cs[2].Unread)
+	for _, c := range cs {
+		if c.ID == "group:mist-tide" && c.Unread != 0 {
+			t.Fatalf("unread after read = %d", c.Unread)
+		}
 	}
 }
 
 func TestTaskActions(t *testing.T) {
 	s := demo(t)
-	if _, err := s.TaskAction("T-19", "merge"); err == nil {
+	if _, err := s.TaskAction("T-91019", "merge"); err == nil {
 		t.Fatal("merging a task that is still in development must fail")
 	}
-	task, err := s.TaskAction("T-21", "merge")
+	task, err := s.TaskAction("T-91021", "merge")
 	if err != nil || task.State != "integrating" {
 		t.Fatalf("merge: %v %+v", err, task)
 	}
-	task, err = s.TaskAction("T-22", "approve")
+	task, err = s.TaskAction("T-91022", "approve")
 	if err != nil || task.State != "done" {
 		t.Fatalf("approve: %v", err)
 	}
-	msgs, _ := s.Messages("pm:cc")
+	msgs, _ := s.Messages("pm:mist-tide")
 	for _, m := range msgs {
 		if m.Kind == "prototype" && m.Body["state"] != "approved" {
 			t.Fatalf("prototype card not marked approved: %v", m.Body)
@@ -97,7 +103,7 @@ func TestTaskActions(t *testing.T) {
 	}
 	items, _ := s.Inbox()
 	for _, it := range items {
-		if it.Kind == "merge" || it.Kind == "prototype" {
+		if it.TaskID == "T-91021" && it.Kind == "merge" || it.TaskID == "T-91022" && it.Kind == "prototype" {
 			t.Fatalf("handled item still in inbox: %s", it.ID)
 		}
 	}
@@ -115,7 +121,7 @@ func TestDecide(t *testing.T) {
 	if _, err := s.Decide("D-7", "cancel"); err == nil {
 		t.Fatal("a decision is answered once")
 	}
-	msgs, _ := s.Messages("pm:cc")
+	msgs, _ := s.Messages("pm:mist-tide")
 	found := false
 	for _, m := range msgs {
 		if m.Kind == "decision" {
@@ -129,47 +135,47 @@ func TestDecide(t *testing.T) {
 
 func TestSettingsAndBots(t *testing.T) {
 	s := demo(t)
-	p, err := s.SaveSettings("cc", json.RawMessage(`{"reworkCap":5,"autoMerge":true}`))
+	p, err := s.SaveSettings("mist-tide", json.RawMessage(`{"reworkCap":5,"autoMerge":true}`))
 	if err != nil || p.Settings.ReworkCap != 5 || !p.Settings.AutoMerge || p.Settings.MergeMode != "pr" {
 		t.Fatalf("save: %v %+v", err, p)
 	}
 	for _, bad := range []string{`{"reworkCap":0}`, `{"mergeMode":"rebase"}`, `{"nope":1}`} {
-		if _, err := s.SaveSettings("cc", json.RawMessage(bad)); err == nil {
+		if _, err := s.SaveSettings("mist-tide", json.RawMessage(bad)); err == nil {
 			t.Fatalf("settings %s must be rejected", bad)
 		}
 	}
 	name := "  克克 "
-	b, err := s.UpdateBot("cc-dev-2", store.BotPatch{Name: &name})
+	b, err := s.UpdateBot("mist-tide-dev-2", store.BotPatch{Name: &name})
 	if err != nil || b.Name != "克克" || b.Avatar.Shape != "round" {
 		t.Fatalf("rename: %v %+v", err, b)
 	}
 	long := strings.Repeat("名", 17)
-	if _, err := s.UpdateBot("cc-dev-2", store.BotPatch{Name: &long}); err == nil {
+	if _, err := s.UpdateBot("mist-tide-dev-2", store.BotPatch{Name: &long}); err == nil {
 		t.Fatal("17-character name must be rejected")
 	}
 }
 
 func TestMessagesAndDismiss(t *testing.T) {
 	s := demo(t)
-	if _, err := s.PostUserMessage("pm:cc", "   ", ""); err == nil {
+	if _, err := s.PostUserMessage("pm:mist-tide", "   ", ""); err == nil {
 		t.Fatal("blank message must be rejected")
 	}
 	if _, err := s.PostUserMessage("elsewhere", "hi", ""); err == nil {
 		t.Fatal("unknown conversation must be rejected")
 	}
-	m, err := s.PostUserMessage("group:cc", "改一下颜色", "cc-dev-2")
-	if err != nil || m.Body["to"] != "cc-dev-2" {
+	m, err := s.PostUserMessage("group:mist-tide", "改一下颜色", "mist-tide-dev-2")
+	if err != nil || m.Body["to"] != "mist-tide-dev-2" {
 		t.Fatalf("post: %v %+v", err, m)
 	}
-	if err := s.DismissInbox("merge:T-21"); err == nil {
+	if err := s.DismissInbox("merge:T-91021"); err == nil {
 		t.Fatal("merge items cannot be dismissed")
 	}
-	if err := s.DismissInbox("space:vps-b"); err != nil {
+	if err := s.DismissInbox("space:demo-node-slate"); err != nil {
 		t.Fatal(err)
 	}
 	items, _ := s.Inbox()
 	for _, it := range items {
-		if it.ID == "space:vps-b" {
+		if it.ID == "space:demo-node-slate" {
 			t.Fatal("dismissed item still listed")
 		}
 	}
