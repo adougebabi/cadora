@@ -61,6 +61,11 @@ func (s *Store) PostUserMessage(conversationID, text, to string) (*model.Message
 // PostUserMessageWithImages is PostUserMessage with images added beforehand (AddImage). The message stores
 // only the image ids; text may be empty when there is at least one image.
 func (s *Store) PostUserMessageWithImages(conversationID, text, to string, images []string) (*model.Message, error) {
+	return s.PostUserReply(conversationID, text, to, images, "")
+}
+
+// PostUserReply is PostUserMessageWithImages quoting another message of the same conversation (replyTo, "" for none).
+func (s *Store) PostUserReply(conversationID, text, to string, images []string, replyTo string) (*model.Message, error) {
 	text = strings.TrimSpace(text)
 	if !validConversation(conversationID) {
 		return nil, fail(404, "NOT_FOUND", "conversation %s not found", conversationID)
@@ -85,8 +90,14 @@ func (s *Store) PostUserMessageWithImages(conversationID, text, to string, image
 	}
 	var m model.Message
 	err := s.write([]string{TopicMessages}, func(tx *sql.Tx) error {
+		if err := checkReplyTo(tx, conversationID, replyTo); err != nil {
+			return err
+		}
 		var err error
 		m, err = insertMessage(tx, s.now(), conversationID, "user", "text", body)
+		if err == nil {
+			err = setReplyTo(tx, &m, replyTo)
+		}
 		if err != nil || len(images) == 0 {
 			return err
 		}
