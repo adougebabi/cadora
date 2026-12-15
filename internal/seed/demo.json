@@ -1,9 +1,31 @@
 {
  "projects": [
   {
-   "id": "cc",
-   "name": "companion-chat",
-   "repo": "github.com/you/companion-chat",
+   "id": "cadora",
+   "name": "cadora",
+   "repo": "repo.cadora.example/demo/cadora",
+   "targetBranch": "dev",
+   "settings": {
+    "designMode": "prototype",
+    "mergeMode": "pr",
+    "autoMerge": false,
+    "reworkCap": 3,
+    "humanWipCap": 4,
+    "approvalTimeout": "wait",
+    "dailyBudget": 33.13,
+    "devSpaces": [
+     "demo-node-amber",
+     "demo-node-ivory"
+    ],
+    "verifySpaces": [
+     "demo-node-ivory"
+    ]
+   }
+  },
+  {
+   "id": "mist-tide",
+   "name": "雾汐标本馆",
+   "repo": "repo.mist-tide.example/demo/exhibits",
    "targetBranch": "master",
    "settings": {
     "designMode": "prototype",
@@ -12,20 +34,20 @@
     "reworkCap": 3,
     "humanWipCap": 4,
     "approvalTimeout": "wait",
-    "dailyBudget": 20,
+    "dailyBudget": 33.13,
     "devSpaces": [
-     "vps-a",
-     "mac"
+     "demo-node-amber",
+     "demo-node-ivory"
     ],
     "verifySpaces": [
-     "mac"
+     "demo-node-ivory"
     ]
    }
   },
   {
-   "id": "ael",
-   "name": "ael",
-   "repo": "github.com/you/ael",
+   "id": "sand-bell",
+   "name": "砂铃巡星台",
+   "repo": "repo.sand-bell.example/demo/observatory",
    "targetBranch": "main",
    "settings": {
     "designMode": "off",
@@ -34,9 +56,9 @@
     "reworkCap": 3,
     "humanWipCap": 3,
     "approvalTimeout": "wait",
-    "dailyBudget": 10,
+    "dailyBudget": 16.63,
     "devSpaces": [
-     "vps-a"
+     "demo-node-amber"
     ],
     "verifySpaces": []
    }
@@ -44,23 +66,68 @@
  ],
  "spaces": [
   {
-   "id": "vps-a",
-   "name": "VPS-A",
+   "id": "demo-node-amber",
+   "name": "琥珀演示节点",
    "state": "online",
-   "lastSeen": 30,
+   "lastSeen": -1,
    "labels": [
     "linux",
     "arm64"
    ],
    "slots": 3,
    "slotsUsed": 1,
+   "resources": {
+    "memoryBytes": 9200000000,
+    "diskBytes": 2282000000,
+    "largest": [
+     {
+      "path": "work/R-91088",
+      "bytes": 790000000
+     },
+     {
+      "path": "work/R-91091",
+      "bytes": 620000000
+     },
+     {
+      "path": "work/R-91086",
+      "bytes": 460000000
+     },
+     {
+      "path": "repos/mist-tide-sample.git",
+      "bytes": 310000000
+     },
+     {
+      "path": "repos/sand-bell-sample.git",
+      "bytes": 102000000
+     }
+    ]
+   },
    "cpu": "4 核",
    "memory": "24 GB",
+   "workBytes": 1870000000,
+   "repoBytes": 412000000,
    "engines": [
     {
      "name": "Codex",
      "state": "limited",
-     "until": 7200030
+     "localPause": true,
+     "until": 1200000,
+     "limitReason": "连续 2 次运行均在 4 分钟内退出且无提交，本地暂停 45 分钟，详见 R-91088 日志。只暂停 页帆 Bot，同引擎其他 bot 照常派工",
+     "limitBot": "mist-tide-dev-1",
+     "limitBotName": "页帆 Bot",
+     "probeAt": 1797336804683,
+     "probeNote": "最近一次演示探测未通过"
+    },
+    {
+     "name": "cage",
+     "state": "ok",
+     "resets": [
+      {
+       "id": 1,
+       "user": "纸鲸演示员",
+       "at": -18000000
+      }
+     ]
     },
     {
      "name": "Claude Code",
@@ -69,18 +136,27 @@
     {
      "name": "OpenCode",
      "state": "ok"
+    },
+    {
+     "instanceId": "api:2",
+     "name": "API 引擎",
+     "state": "limited",
+     "limitReason": "API 引擎已限流。每分钟最多 60 次请求，剩余 0 次。服务商要求等待 30 分钟。",
+     "until": 1200000,
+     "limitReset": true
     }
    ],
    "projects": [
-    "cc",
-    "ael"
+    "mist-tide",
+    "sand-bell",
+    "cadora"
    ]
   },
   {
-   "id": "mac",
-   "name": "Mac",
+   "id": "demo-node-ivory",
+   "name": "白砂演示节点",
    "state": "online",
-   "lastSeen": 30,
+   "lastSeen": -1,
    "labels": [
     "macos",
     "local-model",
@@ -88,8 +164,15 @@
    ],
    "slots": 2,
    "slotsUsed": 2,
+   "resources": {
+    "memoryBytes": null,
+    "diskBytes": 736000000,
+    "largest": null
+   },
    "cpu": "M2 Pro",
    "memory": "32 GB",
+   "workBytes": 640000000,
+   "repoBytes": 96000000,
    "engines": [
     {
      "name": "Claude Code",
@@ -98,17 +181,24 @@
     {
      "name": "Gemini",
      "state": "missing"
+    },
+    {
+     "instanceId": "api:4",
+     "name": "API 引擎",
+     "state": "limited",
+     "limitReason": "API 引擎余额不足。服务商返回余额为 0，未提供恢复时间。充值后可解除限制并重试。"
     }
    ],
    "projects": [
-    "cc"
+    "mist-tide",
+    "cadora"
    ]
   },
   {
-   "id": "vps-b",
-   "name": "VPS-B",
+   "id": "demo-node-slate",
+   "name": "灰岩演示节点",
    "state": "offline",
-   "lastSeen": -179999970,
+   "lastSeen": -180000000,
    "labels": [
     "linux",
     "x64"
@@ -117,6 +207,8 @@
    "slotsUsed": 0,
    "cpu": "1 核",
    "memory": "1 GB",
+   "workBytes": 0,
+   "repoBytes": 25000000,
    "engines": [
     {
      "name": "Codex",
@@ -128,15 +220,15 @@
  ],
  "bots": [
   {
-   "id": "cc-pm",
-   "projectId": "cc",
+   "id": "cad-pm",
+   "projectId": "cadora",
    "role": "pm",
-   "name": "小澄 PM",
+   "name": "薄荷 PM",
    "engine": "DeepSeek",
    "model": "deepseek-chat",
    "status": "idle",
-   "lastSeen": -119970,
-   "costToday": 0.82,
+   "lastSeen": -120000,
+   "costToday": 0.18,
    "enabled": true,
    "avatar": {
     "seed": 7,
@@ -144,16 +236,57 @@
    }
   },
   {
-   "id": "cc-design-1",
-   "projectId": "cc",
+   "id": "cad-dev",
+   "slotLimit": 2,
+   "projectId": "cadora",
+   "role": "dev",
+   "name": "折纸 Bot",
+   "engine": "Codex",
+   "engineKey": "codex",
+   "spaceId": "demo-node-amber",
+   "status": "working",
+   "currentTaskId": "T-91048",
+   "lastSeen": -60000,
+   "costToday": 0.23,
+   "enabled": true,
+   "avatar": {
+    "seed": 5,
+    "shape": "round"
+   },
+   "activity": "接入交付批次筛选"
+  },
+  {
+   "id": "cad-ops",
+   "slotLimit": 2,
+   "projectId": "cadora",
+   "role": "dev",
+   "name": "浮标 Bot",
+   "engine": "Codex",
+   "engineKey": "codex",
+   "spaceId": "demo-node-amber",
+   "status": "stuck",
+   "currentTaskId": "T-91049",
+   "lastSeen": -2400000,
+   "costToday": 0,
+   "enabled": true,
+   "avatar": {
+    "seed": 12,
+    "shape": "round"
+   },
+   "activity": "等你增加送审重试额度"
+  },
+  {
+   "id": "cad-design",
+   "slotLimit": 1,
+   "projectId": "cadora",
    "role": "design",
-   "name": "阿绘",
+   "name": "云尺 Bot",
    "engine": "Claude Code",
    "engineKey": "claude",
-   "spaceId": "vps-a",
+   "spaceId": "demo-node-amber",
    "status": "waiting",
-   "currentTaskId": "T-22",
-   "lastSeen": -1079970,
+   "currentTaskId": "T-91248",
+   "lastSeen": -1080000,
    "costToday": 0,
    "enabled": true,
    "avatar": {
@@ -163,54 +296,112 @@
    "activity": "等你看原型"
   },
   {
-   "id": "cc-dev-1",
-   "projectId": "cc",
+   "id": "cad-qa",
+   "slotLimit": 1,
+   "projectId": "cadora",
+   "role": "verify",
+   "name": "刻度 Bot",
+   "engine": "脚本 + Playwright",
+   "spaceId": "demo-node-ivory",
+   "status": "working",
+   "currentTaskId": "T-91048",
+   "lastSeen": -60000,
+   "costToday": 0.33,
+   "enabled": true,
+   "avatar": {
+    "seed": 44,
+    "shape": "squircle"
+   },
+   "activity": "检查批次切换"
+  },
+  {
+   "id": "mist-tide-pm",
+   "projectId": "mist-tide",
+   "role": "pm",
+   "name": "雾灯 PM",
+   "engine": "DeepSeek",
+   "model": "deepseek-chat",
+   "status": "idle",
+   "lastSeen": -120000,
+   "costToday": 1.48,
+   "enabled": true,
+   "avatar": {
+    "seed": 7,
+    "shape": "squircle"
+   }
+  },
+  {
+   "id": "mist-tide-design-1",
+   "slotLimit": 1,
+   "projectId": "mist-tide",
+   "role": "design",
+   "name": "珊枝 Bot",
+   "engine": "Claude Code",
+   "engineKey": "claude",
+   "spaceId": "demo-node-amber",
+   "status": "waiting",
+   "currentTaskId": "T-91022",
+   "lastSeen": -1080000,
+   "costToday": 0,
+   "enabled": true,
+   "avatar": {
+    "seed": 31,
+    "shape": "blob"
+   },
+   "activity": "等你看原型"
+  },
+  {
+   "id": "mist-tide-dev-1",
+   "slotLimit": 2,
+   "projectId": "mist-tide",
    "role": "dev",
-   "name": "码头",
+   "name": "页帆 Bot",
    "engine": "Codex",
    "engineKey": "codex",
-   "spaceId": "vps-a",
+   "spaceId": "demo-node-amber",
    "status": "stuck",
-   "currentTaskId": "T-18",
-   "lastSeen": -2399970,
+   "currentTaskId": "T-91018",
+   "lastSeen": -2400000,
    "costToday": 0,
    "enabled": true,
    "avatar": {
     "seed": 12,
     "shape": "round"
    },
-   "activity": "额度用尽，14:00 续跑"
+   "activity": "额度暂停到期后重新排队"
   },
   {
-   "id": "cc-dev-2",
-   "projectId": "cc",
+   "id": "mist-tide-dev-2",
+   "slotLimit": 2,
+   "projectId": "mist-tide",
    "role": "dev",
-   "name": "小克",
+   "name": "砾印 Bot",
    "engine": "Claude Code",
    "engineKey": "claude",
-   "spaceId": "mac",
+   "spaceId": "demo-node-ivory",
    "status": "working",
-   "currentTaskId": "T-19",
-   "lastSeen": -59970,
-   "costToday": 0,
+   "currentTaskId": "T-91019",
+   "lastSeen": -60000,
+   "costToday": 0.23,
    "enabled": true,
    "avatar": {
     "seed": 5,
     "shape": "round"
    },
-   "activity": "正在给换装请求加超时"
+   "activity": "正在为展签预览请求加超时"
   },
   {
-   "id": "cc-verify-1",
-   "projectId": "cc",
+   "id": "mist-tide-verify-1",
+   "slotLimit": 1,
+   "projectId": "mist-tide",
    "role": "verify",
-   "name": "验验",
+   "name": "贝尺 Bot",
    "engine": "脚本 + Playwright",
-   "spaceId": "mac",
+   "spaceId": "demo-node-ivory",
    "status": "working",
-   "currentTaskId": "T-20",
-   "lastSeen": -59970,
-   "costToday": 0.12,
+   "currentTaskId": "T-91020",
+   "lastSeen": -60000,
+   "costToday": 0.33,
    "enabled": true,
    "avatar": {
     "seed": 44,
@@ -219,15 +410,15 @@
    "activity": "跑到第 7/9 项检查"
   },
   {
-   "id": "ael-pm",
-   "projectId": "ael",
+   "id": "sand-bell-pm",
+   "projectId": "sand-bell",
    "role": "pm",
-   "name": "PM",
+   "name": "星砂 PM",
    "engine": "DeepSeek",
    "model": "deepseek-chat",
    "status": "idle",
-   "lastSeen": -17999970,
-   "costToday": 0.05,
+   "lastSeen": -18000000,
+   "costToday": 0.21,
    "enabled": true,
    "avatar": {
     "seed": 3,
@@ -235,164 +426,772 @@
    }
   },
   {
-   "id": "ael-dev-1",
-   "projectId": "ael",
+   "id": "sand-bell-dev-1",
+   "slotLimit": 2,
+   "projectId": "sand-bell",
    "role": "dev",
-   "name": "开发-1",
+   "name": "砂盘 Bot",
    "engine": "OpenCode",
    "engineKey": "opencode",
    "model": "glm-4.6",
-   "spaceId": "vps-a",
+   "spaceId": "demo-node-amber",
    "status": "idle",
-   "lastSeen": -17999970,
+   "lastSeen": -18000000,
    "costToday": 0,
    "enabled": true,
    "avatar": {
     "seed": 21,
     "shape": "blob"
    }
+  },
+  {
+   "id": "cad-plan",
+   "projectId": "cadora",
+   "role": "plan",
+   "name": "织笺 Bot",
+   "engine": "Claude Code",
+   "engineKey": "claude",
+   "status": "idle",
+   "lastSeen": -240000,
+   "costToday": 1.55,
+   "enabled": true,
+   "avatar": {
+    "seed": 12,
+    "shape": "squircle"
+   },
+   "tiers": {
+    "large": {
+     "model": "opus",
+     "effort": "high"
+    }
+   }
   }
  ],
  "tasks": [
   {
-   "id": "T-21",
-   "projectId": "cc",
+   "id": "T-91417",
+   "projectId": "cadora",
    "kind": "dev",
-   "title": "签到页头像不显示",
    "state": "awaiting_merge",
-   "botId": "cc-dev-1",
+   "title": "为预览导出提供尺寸预设",
+   "botId": "cad-dev",
+   "branch": "cadora/T-91417",
+   "targetBranch": "dev",
+   "pushed": true,
+   "commitSha": "38b6638870592d1a1c153b5e4b5ab056976d532e",
    "criteria": [
     {
      "id": "C1",
-     "text": "当用户已上传头像时，签到页应显示该头像",
+     "status": "pass",
+     "text": "偏好页展示小幅、标准、宽幅三个尺寸选项。"
+    },
+    {
+     "id": "C2",
+     "status": "pass",
+     "text": "切换输出格式后仅展示支持的尺寸。"
+    },
+    {
+     "id": "C3",
+     "status": "pass",
+     "text": "保存后重新打开偏好页，尺寸选择保持原值。"
+    },
+    {
+     "id": "C4",
+     "status": "pass",
+     "text": "使用键盘可打开菜单、移动选项并确认选择。"
+    },
+    {
+     "id": "C5",
+     "status": "unverified",
+     "text": "读取历史草稿时按导出格式补齐缺失的宽高。"
+    },
+    {
+     "id": "C6",
+     "status": "unverified",
+     "text": "移动端窄屏下，尺寸选择菜单不越过视口右侧边界。"
+    },
+    {
+     "id": "C7",
+     "status": "unverified",
+     "text": "接口返回未知尺寸值时，偏好页显示降级提示，并保留已保存的尺寸。"
+    }
+   ],
+   "deps": [],
+   "reworkCount": 0,
+   "updatedAt": -1,
+   "flags": []
+  },
+  {
+   "id": "T-91193",
+   "projectId": "cadora",
+   "parentId": "T-91189",
+   "kind": "dev",
+   "state": "done",
+   "title": "指引页按主题收纳条目",
+   "botId": "cad-dev",
+   "botPinned": false,
+   "priority": "medium",
+   "size": "medium",
+   "labels": [
+    "体验",
+    "优化"
+   ],
+   "branch": "cadora/T-91193",
+   "targetBranch": "dev",
+   "pushed": true,
+   "commitSha": "4e25825790e4c52e0e0a0b392901cf79342f3567",
+   "designReason": "沿用已有的 PC 原型，统一指引页的导航顺序。每组先展示 3 条规则，其余内容在当前页展开。",
+   "areas": [
+    "demo-ui/guide/"
+   ],
+   "brief": "按桌面原型调整指引页，在 1280 和 1440 宽度下核对导航顺序、分组高度和展开交互。",
+   "criteria": [
+    {
+     "id": "C1",
+     "text": "首次打开指引页时，导航顺序为暂存草案、已发布手册、修订记录，与移动端一致。",
      "status": "pass"
     },
     {
      "id": "C2",
-     "text": "当头像加载失败时，签到页应显示首字母占位",
+     "text": "知识列表按手册主题分组，每组默认最多显示 3 条。",
      "status": "pass"
     },
     {
      "id": "C3",
-     "text": "当屏幕宽度为 375px 时，头像不应遮挡签到按钮",
+     "text": "超过 3 条时显示「展开本组」和总数，点击后就地展开。",
      "status": "pass"
+    },
+    {
+     "id": "C4",
+     "text": "顶栏保持单行，不显示解释性副标题。",
+     "status": "pass"
+    }
+   ],
+   "deps": [
+    "T-91183"
+   ],
+   "reworkCount": 0,
+   "updatedAt": -480000,
+   "flags": []
+  },
+  {
+   "id": "T-91291",
+   "projectId": "mist-tide",
+   "kind": "dev",
+   "title": "批量导出观察摘录",
+   "state": "canceled",
+   "parentId": "T-91028",
+   "botId": "mist-tide-dev-1",
+   "labels": [],
+   "criteria": [],
+   "deps": [],
+   "reworkCount": 0,
+   "updatedAt": -1320000,
+   "flags": []
+  },
+  {
+   "id": "T-91292",
+   "projectId": "mist-tide",
+   "kind": "dev",
+   "title": "同步观察摘录到离线展册",
+   "state": "canceled",
+   "botId": "mist-tide-dev-1",
+   "labels": [
+    "技术债",
+    "手机"
+   ],
+   "criteria": [],
+   "deps": [],
+   "reworkCount": 0,
+   "updatedAt": -1380000,
+   "flags": []
+  },
+  {
+   "id": "T-91293",
+   "projectId": "mist-tide",
+   "kind": "dev",
+   "title": "为摘录册自选封面",
+   "state": "canceled",
+   "parentId": "T-91028",
+   "botId": "mist-tide-dev-1",
+   "labels": [],
+   "criteria": [],
+   "deps": [],
+   "reworkCount": 0,
+   "updatedAt": -1440000,
+   "flags": []
+  },
+  {
+   "labels": [
+    "体验",
+    "PC",
+    "手机"
+   ],
+   "id": "T-91248",
+   "projectId": "cadora",
+   "kind": "design",
+   "title": "在会话中标记交接线索",
+   "state": "awaiting_approval",
+   "botId": "cad-design",
+   "prototypeId": "P-cad-handoff-notes",
+   "criteria": [
+    {
+     "id": "C1",
+     "text": "长按记录时显示摘录操作"
+    },
+    {
+     "id": "C2",
+     "text": "撤下摘录后可撤销"
+    }
+   ],
+   "deps": [],
+   "reworkCount": 0,
+   "updatedAt": -120000,
+   "flags": []
+  },
+  {
+   "id": "T-91245",
+   "projectId": "cadora",
+   "kind": "design",
+   "title": "交接线索面板与空状态",
+   "state": "done",
+   "botId": "cad-design",
+   "prototypeId": "P-cad-handoff-notes-empty",
+   "criteria": [
+    {
+     "id": "C1",
+     "text": "摘录册为空时可返回记录",
+     "status": "pass"
+    }
+   ],
+   "deps": [],
+   "reworkCount": 0,
+   "updatedAt": -180000,
+   "flags": []
+  },
+  {
+   "id": "T-91246",
+   "projectId": "cadora",
+   "kind": "investigate",
+   "title": "排查工作区切换时的批次残留",
+   "summary": "两个项目共用了同一组批次选择，切换项目时需自动清空旧批次。",
+   "state": "done",
+   "botId": "cad-dev",
+   "criteria": [],
+   "deps": [],
+   "reworkCount": 0,
+   "updatedAt": -360,
+   "flags": []
+  },
+  {
+   "id": "T-91189",
+   "projectId": "cadora",
+   "kind": "parent",
+   "state": "done",
+   "title": "工作指引浏览体验",
+   "criteria": [],
+   "deps": [],
+   "reworkCount": 0,
+   "updatedAt": -480000,
+   "flags": []
+  },
+  {
+   "id": "T-91183",
+   "projectId": "cadora",
+   "kind": "dev",
+   "state": "done",
+   "title": "为工作指引添加主题索引",
+   "botId": "cad-dev",
+   "branch": "cadora/T-91183",
+   "targetBranch": "dev",
+   "labels": [
+    "知识库"
+   ],
+   "criteria": [
+    {
+     "id": "C1",
+     "text": "同一手册主题的规则归入同一组。",
+     "status": "pass"
+    }
+   ],
+   "deps": [],
+   "reworkCount": 0,
+   "updatedAt": -7200000,
+   "flags": []
+  },
+  {
+   "id": "T-91107",
+   "projectId": "cadora",
+   "kind": "dev",
+   "title": "合并前复核导出清单",
+   "state": "awaiting_merge",
+   "branch": "cadora/T-91107",
+   "botId": "cad-ops",
+   "parkedReason": "导出清单与目标分支存在冲突，解决后可重新发起合并。",
+   "flags": [
+    "合并阻塞"
+   ],
+   "labels": [
+    "优化"
+   ],
+   "criteria": [],
+   "deps": [],
+   "reworkCount": 0,
+   "updatedAt": -600000
+  },
+  {
+   "id": "T-91092",
+   "projectId": "cadora",
+   "kind": "dev",
+   "branch": "cadora/T-91092",
+   "labels": [
+    "优化",
+    "技术债",
+    "PC",
+    "手机"
+   ],
+   "botId": "cad-dev",
+   "title": "为归档查询增加游标",
+   "state": "ready",
+   "queuePos": 3,
+   "queueWait": "dependency",
+   "waiting": "依赖 T-91048 的批次索引，索引合并后自动重新排队。",
+   "deps": [
+    "T-91048"
+   ],
+   "criteria": [],
+   "reworkCount": 0,
+   "updatedAt": -240000,
+   "flags": []
+  },
+  {
+   "id": "T-91108",
+   "projectId": "cadora",
+   "kind": "dev",
+   "branch": "cadora/T-91108",
+   "labels": [
+    "新功能",
+    "PC"
+   ],
+   "botId": "cad-dev",
+   "title": "定期归档过期预览",
+   "state": "ready",
+   "queuePos": 1,
+   "pinned": true,
+   "queueRank": 1,
+   "priority": "high",
+   "queueReason": "高优先级 · 手动置顶",
+   "waiting": "开发槽位释放后自动派工",
+   "deps": [],
+   "criteria": [],
+   "reworkCount": 0,
+   "updatedAt": -180000,
+   "flags": []
+  },
+  {
+   "id": "T-91119",
+   "projectId": "cadora",
+   "kind": "dev",
+   "branch": "cadora/T-91119",
+   "labels": [
+    "体验",
+    "手机"
+   ],
+   "botId": "cad-dev",
+   "title": "指引草案增加来源徽标",
+   "state": "ready",
+   "queuePos": 5,
+   "queueRank": 2,
+   "queueReason": "中优先级 · 按创建顺序",
+   "waiting": "开发槽位释放后自动派工",
+   "deps": [
+    "T-91193"
+   ],
+   "criteria": [],
+   "reworkCount": 0,
+   "updatedAt": -120000,
+   "flags": []
+  },
+  {
+   "id": "T-91060",
+   "projectId": "cadora",
+   "kind": "plan",
+   "title": "交接线索的存储设计",
+   "state": "awaiting_approval",
+   "botId": "cad-plan",
+   "priority": "medium",
+   "size": "large",
+   "queuePos": 6,
+   "designReason": "要加表和两个接口，改了不好回头",
+   "criteria": [
+    {
+     "id": "C1",
+     "text": "当摘录一条记录时，应能在摘录册里看到"
+    }
+   ],
+   "deps": [],
+   "reworkCount": 0,
+   "updatedAt": -240000,
+   "flags": [],
+   "plan": {
+    "version": 2,
+    "runId": "R-91060-2",
+    "model": "opus",
+    "effort": "high",
+    "costUSD": 1.55,
+    "created": 1797336524683,
+    "plan": {
+     "summary": "新增摘录索引及 2 个读写接口",
+     "goal": "消息可以摘录、撤下摘录，摘录册按时间倒序列出",
+     "non_goals": [
+      "不做摘录分组",
+      "不做跨项目摘录"
+     ],
+     "approach": "新表 cue_clips(user, message_id, created)，(user, message_id) 唯一索引保证幂等。\n接口放在 demo/notes/cue_clips.go，复用现有会话鉴权。",
+     "alternatives": [
+      {
+       "title": "在 messages 表加 starred 字段",
+       "why_not": "多用户时无法区分是谁已摘录的"
+      }
+     ],
+     "api": [
+      {
+       "method": "POST",
+       "path": "/api/v1/cue_clips",
+       "change": "add",
+       "detail": "摘录一条记录，重复摘录返回原记录"
+      },
+      {
+       "method": "GET",
+       "path": "/api/v1/cue_clips",
+       "change": "add",
+       "detail": "按时间倒序，支持分页"
+      }
+     ],
+     "data": [
+      {
+       "entity": "cue_clips",
+       "change": "新表",
+       "migration": "demo_cue_index.sql 建表加索引",
+       "rollback": "DROP TABLE cue_clips"
+      }
+     ],
+     "areas": [
+      "demo/notes/",
+      "demo/index/"
+     ],
+     "risks": [
+      {
+       "risk": "旧消息的摘录数据迁移需单独验证",
+       "level": "medium"
+      },
+      {
+       "risk": "消息被删除后摘录失去来源",
+       "level": "medium",
+       "mitigation": "外键 ON DELETE CASCADE"
+      }
+     ],
+     "tasks": [
+      {
+       "title": "摘录索引和迁移",
+       "brief": "建表、索引、store 方法",
+       "size": "small",
+       "criteria": [
+        "当迁移跑完时，应有 cue_clips 表和唯一索引"
+       ],
+       "checks": [
+        {
+         "criterion": 1,
+         "run": "go test ./demo/index -run TestCueClips"
+        }
+       ]
+      },
+      {
+       "title": "摘录接口",
+       "brief": "POST 和 GET 两个接口",
+       "size": "medium",
+       "deps": [
+        "摘录索引和迁移"
+       ],
+       "criteria": [
+        "当 POST 摘录时，应返回 201",
+        "当重复摘录时，应返回同一条记录"
+       ],
+       "checks": [
+        {
+         "criterion": 1,
+         "url": "/api/v1/cue_clips",
+         "contains": [
+          "id"
+         ]
+        }
+       ]
+      },
+      {
+       "title": "删除消息时清理摘录",
+       "brief": "级联删除",
+       "size": "small",
+       "deps": [
+        "摘录索引和迁移"
+       ],
+       "criteria": [
+        "当消息被删除时，应同时删除它的摘录"
+       ]
+      }
+     ],
+     "questions": [
+      {
+       "question": "摘录册要不要分页",
+       "options": [
+        {
+         "label": "要，每页 50 条",
+         "recommended": true
+        },
+        {
+         "label": "先不分页"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "T-91049",
+   "projectId": "cadora",
+   "kind": "dev",
+   "branch": "cadora/T-91049",
+   "labels": [
+    "体验"
+   ],
+   "title": "给草稿增加直接送审选项",
+   "state": "parked",
+   "botId": "cad-dev",
+   "priority": "medium",
+   "size": "medium",
+   "queuePos": 4,
+   "runLimit": 11,
+   "parkedReason": "已达 11 次重试上限 · 需介入",
+   "criteria": [
+    {
+     "id": "C1",
+     "text": "关闭预览后，草稿直接进入审核队列",
+     "status": "pass"
+    },
+    {
+     "id": "C2",
+     "text": "开启预览后，草稿等待确认再送审",
+     "status": "pass"
+    },
+    {
+     "id": "C3",
+     "text": "既有草稿保留原审核状态",
+     "status": "pass"
+    },
+    {
+     "id": "C4",
+     "text": "审核路由检查通过并附输出",
+     "status": "pass"
+    }
+   ],
+   "deps": [],
+   "reworkCount": 2,
+   "updatedAt": -60000,
+   "flags": []
+  },
+  {
+   "id": "T-91048",
+   "projectId": "cadora",
+   "kind": "dev",
+   "title": "看板按交付批次筛选",
+   "state": "developing",
+   "botId": "cad-dev",
+   "priority": "medium",
+   "size": "medium",
+   "queuePos": 2,
+   "execution": {
+    "attempt": 2,
+    "total": 3,
+    "percent": 75,
+    "trace": "bash test_dir=$(find fixtures -name sample-board)\n✓ 加载项目配置\n✓ 生成交付批次\n✓ 渲染任务详情\n正在验证筛选结果"
+   },
+   "criteria": [
+    {
+     "id": "C1",
+     "text": "选择批次时只显示同一批次的任务。"
+    },
+    {
+     "id": "C2",
+     "text": "切换项目后清空上一个项目的批次选择。"
+    },
+    {
+     "id": "C3",
+     "text": "清除最后一个批次后，恢复完整列表。"
     }
    ],
    "deps": [],
    "reworkCount": 1,
-   "branch": "cadora/T-21",
-   "updatedAt": -719970,
-   "milestone": "12 月第二周",
-   "summary": "12 项检查通过，1 项基线失败（与本次改动无关）",
+   "branch": "cadora/T-91048",
+   "commitSha": "a41372a0b1f7",
+   "pushed": false,
+   "updatedAt": -180000,
    "flags": []
   },
   {
-   "id": "T-22",
-   "projectId": "cc",
-   "kind": "design",
-   "title": "收藏功能：消息收藏和收藏夹页面",
-   "state": "awaiting_approval",
-   "botId": "cc-design-1",
+   "id": "T-91247",
+   "projectId": "cadora",
+   "kind": "dev",
+   "title": "切换工作区时重置批次过滤",
+   "state": "verifying",
+   "botId": "cad-dev",
    "criteria": [
     {
      "id": "C1",
-     "text": "当用户长按一条消息时，应出现「收藏」操作"
+     "text": "选定批次后只显示同一批次的任务"
     },
     {
      "id": "C2",
-     "text": "当用户打开收藏夹时，应按时间倒序列出收藏的消息"
+     "text": "切换项目后已清空批次过滤"
     },
     {
      "id": "C3",
-     "text": "当收藏夹为空时，应显示说明和返回聊天的入口",
-     "autoGenerated": true
+     "text": "取消筛选后恢复全部任务"
+    },
+    {
+     "id": "C4",
+     "text": "375px 下筛选栏未遮挡任务标题"
+    }
+   ],
+   "priority": "medium",
+   "size": "small",
+   "deps": [],
+   "reworkCount": 0,
+   "branch": "cadora/T-91247",
+   "updatedAt": -30000,
+   "flags": []
+  },
+  {
+   "id": "T-91050",
+   "projectId": "cadora",
+   "kind": "dev",
+   "title": "发布交付记录模板",
+   "state": "done",
+   "criteria": [],
+   "deps": [],
+   "reworkCount": 0,
+   "branch": "cadora/T-91050",
+   "commitSha": "aa63645fa07b",
+   "pushed": true,
+   "pushedAt": 1797336284683,
+   "updatedAt": -480000,
+   "flags": []
+  },
+  {
+   "id": "T-91028",
+   "projectId": "mist-tide",
+   "kind": "parent",
+   "title": "上线标本摘录工具",
+   "state": "developing",
+   "priority": "high",
+   "size": "large",
+   "queuePos": 1,
+   "labels": [
+    "新功能",
+    "体验",
+    "摘录"
+   ],
+   "summary": "拆成接口、摘录册页面和长按入口三个子任务",
+   "criteria": [
+    {
+     "id": "C1",
+     "text": "当子任务全部完成时，应能从观察记录添加摘录并在摘录册查看"
     }
    ],
    "deps": [],
    "reworkCount": 0,
-   "updatedAt": -1079970,
-   "prototypeId": "P-9",
-   "milestone": "12 月第二周",
+   "updatedAt": -900000,
    "flags": []
   },
   {
-   "id": "T-23",
-   "projectId": "cc",
+   "id": "T-91023",
+   "projectId": "mist-tide",
    "kind": "dev",
-   "title": "收藏功能：收藏 API 和存储",
+   "title": "标本摘录读写接口",
    "state": "ready",
+   "parentId": "T-91028",
+   "priority": "high",
+   "size": "medium",
+   "queuePos": 2,
+   "labels": [
+    "技术债",
+    "PC",
+    "手机"
+   ],
+   "designReason": "有新页面（摘录册）和新交互（长按摘录），先出原型确认交互再开发",
+   "summary": "实现消息摘录接口与本地持久化",
+   "queueWait": "dependency",
+   "waiting": "依赖 T-91022 还没完成，完成后自动重试",
    "criteria": [
     {
      "id": "C1",
-     "text": "当收藏一条消息时，系统应持久化并在 200ms 内返回"
+     "text": "当摘录一条记录时，系统应持久化并在 200ms 内返回"
     }
    ],
    "deps": [
-    "T-22"
+    "T-91022"
    ],
    "reworkCount": 0,
-   "updatedAt": -1079970,
+   "updatedAt": -1080000,
    "flags": []
   },
   {
-   "id": "T-19",
-   "projectId": "cc",
+   "id": "T-91026",
+   "botId": "mist-tide-dev-2",
+   "projectId": "mist-tide",
    "kind": "dev",
-   "title": "换装接口偶发超时",
-   "state": "developing",
-   "botId": "cc-dev-2",
+   "title": "限定观测记录的导出范围",
+   "state": "ready",
+   "priority": "medium",
+   "size": "small",
+   "queuePos": 3,
+   "queueRank": 1,
+   "queueReason": "中优先级 · 按创建顺序",
+   "labels": [
+    "优化"
+   ],
+   "summary": "在导出面板增加起止日期选择器",
    "criteria": [
     {
      "id": "C1",
-     "text": "当连续请求换装 20 次时，P95 延迟应低于 1.5s"
-    },
-    {
-     "id": "C2",
-     "text": "当本地模型不可用时，应在 3s 内返回可读错误",
-     "autoGenerated": true
+     "text": "当选择起止日期导出时，应只导出该区间内的观测记录"
     }
    ],
    "deps": [],
    "reworkCount": 0,
-   "branch": "cadora/T-19",
-   "updatedAt": -359970,
+   "updatedAt": -1500000,
    "flags": []
   },
   {
-   "id": "T-20",
-   "projectId": "cc",
+   "id": "T-91018",
+   "projectId": "mist-tide",
    "kind": "dev",
-   "title": "意图跟进排进日程",
-   "state": "verifying",
-   "botId": "cc-dev-2",
-   "criteria": [
-    {
-     "id": "C1",
-     "text": "当意图有目标时，Core 应把它排成一条日程并收尾",
-     "status": "pass"
-    },
-    {
-     "id": "C2",
-     "text": "当意图没有目标时，应只能过期结束",
-     "status": "suggested"
-    }
-   ],
-   "deps": [],
-   "reworkCount": 0,
-   "branch": "cadora/T-20",
-   "updatedAt": -179970,
-   "flags": [
-    "C2 没有对应脚本，先由 LLM 判定"
-   ]
-  },
-  {
-   "id": "T-18",
-   "projectId": "cc",
-   "kind": "dev",
-   "title": "设置页保存后不刷新",
+   "title": "保存观测偏好后更新预览",
+   "queueWait": "quota",
+   "quotaTarget": {
+    "spaceId": "demo-node-amber",
+    "name": "Codex",
+    "localPause": true
+   },
    "state": "parked",
-   "parkedReason": "Codex 额度用尽，14:00 后自动续跑",
-   "botId": "cc-dev-1",
+   "parkedReason": "Codex 本地暂停，连续 2 次在 4 分钟内退出且无提交",
+   "botId": "mist-tide-dev-1",
+   "priority": "medium",
+   "size": "small",
+   "queuePos": 4,
+   "labels": [
+    "bug",
+    "体验"
+   ],
    "criteria": [
     {
      "id": "C1",
@@ -401,240 +1200,2428 @@
    ],
    "deps": [],
    "reworkCount": 0,
-   "branch": "cadora/T-18",
-   "updatedAt": -2399970,
+   "branch": "cadora/T-91018",
+   "pushed": false,
+   "updatedAt": -2400000,
    "flags": []
   },
   {
-   "id": "T-16",
-   "projectId": "cc",
+   "id": "T-91016",
+   "projectId": "mist-tide",
    "kind": "dev",
-   "title": "照片生成队列卡死",
+   "title": "标本缩略图队列无法释放",
    "state": "parked",
    "parkedReason": "打回 3 次，等你决定",
-   "botId": "cc-dev-1",
+   "botId": "mist-tide-dev-1",
+   "priority": "low",
+   "size": "large",
+   "queuePos": 5,
    "criteria": [
     {
      "id": "C1",
-     "text": "当 ComfyUI 无响应时，队列应在 60s 内放弃并通知角色"
+     "text": "当 演示渲染器 无响应时，队列应在 60s 内放弃并显示占位提示"
     }
    ],
    "deps": [],
    "reworkCount": 3,
-   "branch": "cadora/T-16",
-   "updatedAt": -7199970,
+   "branch": "cadora/T-91016",
+   "commitSha": "8acc4a41c43e",
+   "pushed": true,
+   "pushedAt": 1797329564683,
+   "updatedAt": -7200000,
    "flags": []
   },
   {
-   "id": "T-15",
-   "projectId": "cc",
+   "id": "T-91019",
+   "projectId": "mist-tide",
    "kind": "dev",
-   "title": "衣柜整套换装",
-   "state": "done",
-   "botId": "cc-dev-2",
+   "title": "展签预览请求偶发超时",
+   "state": "developing",
+   "botId": "mist-tide-dev-2",
+   "priority": "high",
+   "size": "large",
+   "queuePos": 6,
+   "summary": "为展签预览请求补充超时控制和可读错误",
    "criteria": [
     {
      "id": "C1",
-     "text": "当换上一件单品时，应换成包含它的整套",
+     "text": "当连续预览展签 20 次时，P95 延迟应低于 1.5s"
+    },
+    {
+     "id": "C2",
+     "text": "当预览服务不可用时，应在 3s 内返回可读错误",
+     "autoGenerated": true
+    }
+   ],
+   "deps": [],
+   "reworkCount": 0,
+   "branch": "cadora/T-91019",
+   "commitSha": "91c1c65ce2c8",
+   "pushed": false,
+   "updatedAt": -360000,
+   "flags": []
+  },
+  {
+   "id": "T-91017",
+   "projectId": "mist-tide",
+   "kind": "dev",
+   "title": "摘录册空状态与回跳",
+   "state": "developing",
+   "botId": "mist-tide-dev-1",
+   "parentId": "T-91028",
+   "priority": "medium",
+   "size": "medium",
+   "queuePos": 7,
+   "criteria": [
+    {
+     "id": "C1",
+     "text": "当摘录册为空时，应显示说明和返回记录的入口"
+    }
+   ],
+   "deps": [],
+   "reworkCount": 0,
+   "branch": "cadora/T-91017",
+   "pushed": false,
+   "updatedAt": -840000,
+   "flags": []
+  },
+  {
+   "id": "T-91020",
+   "projectId": "mist-tide",
+   "kind": "dev",
+   "title": "为借展申请生成提醒",
+   "state": "verifying",
+   "botId": "mist-tide-dev-2",
+   "priority": "medium",
+   "size": "medium",
+   "queuePos": 8,
+   "summary": "将归还日期写入提醒并检查过期规则",
+   "criteria": [
+    {
+     "id": "C1",
+     "text": "带归还日期的借展申请应生成一条提醒",
+     "status": "pass"
+    },
+    {
+     "id": "C2",
+     "text": "缺少归还日期的草稿应在到期后自动归档",
+     "status": "suggested"
+    }
+   ],
+   "deps": [],
+   "reworkCount": 0,
+   "branch": "cadora/T-91020",
+   "pushed": true,
+   "updatedAt": -180000,
+   "flags": [
+    "C2 没有对应脚本，先由 LLM 判定"
+   ],
+   "execution": {
+    "attempt": 1,
+    "total": 3,
+    "percent": 40,
+    "trace": "验收 C2：无归还日期的草稿仅在到期后归档\n✓ C1 已通过\n正在判定 C2"
+   }
+  },
+  {
+   "id": "T-91022",
+   "projectId": "mist-tide",
+   "kind": "design",
+   "title": "标本摘录入口与浏览页设计",
+   "state": "awaiting_approval",
+   "botId": "mist-tide-design-1",
+   "priority": "medium",
+   "size": "medium",
+   "queuePos": 9,
+   "designReason": "有新页面（摘录册）和新交互（长按摘录），先出原型确认交互再开发",
+   "summary": "长按摘录操作和摘录册空状态原型待确认",
+   "criteria": [
+    {
+     "id": "C1",
+     "text": "当用户长按一条记录时，应出现「摘录」操作"
+    },
+    {
+     "id": "C2",
+     "text": "当用户打开摘录册时，应按时间倒序列出已摘录的记录"
+    },
+    {
+     "id": "C3",
+     "text": "当摘录册为空时，应显示说明和返回记录的入口",
+     "autoGenerated": true
+    }
+   ],
+   "deps": [],
+   "reworkCount": 0,
+   "updatedAt": -1080000,
+   "prototypeId": "P-9",
+   "milestone": "12 月第二周",
+   "flags": []
+  },
+  {
+   "id": "T-91034",
+   "projectId": "mist-tide",
+   "kind": "design",
+   "title": "重排观测偏好设置",
+   "state": "designing",
+   "botId": "mist-tide-design-1",
+   "priority": "low",
+   "size": "medium",
+   "queuePos": 10,
+   "summary": "正在画目录和搜索框两个方案",
+   "criteria": [
+    {
+     "id": "C1",
+     "text": "当偏好项超过 8 个时，应按分组展示并可搜索"
+    }
+   ],
+   "deps": [],
+   "reworkCount": 0,
+   "updatedAt": -1500000,
+   "flags": []
+  },
+  {
+   "id": "T-91021",
+   "projectId": "mist-tide",
+   "kind": "dev",
+   "title": "展签插图缺失时补占位",
+   "state": "awaiting_merge",
+   "botId": "mist-tide-dev-1",
+   "priority": "high",
+   "size": "small",
+   "queuePos": 10,
+   "criteria": [
+    {
+     "id": "C1",
+     "text": "当用户已选择插图时，展签页应显示该插图",
+     "status": "pass"
+    },
+    {
+     "id": "C2",
+     "text": "当插图加载失败时，展签页应显示中性图形占位",
+     "status": "pass"
+    },
+    {
+     "id": "C3",
+     "text": "当屏幕宽度为 375px 时，插图不应遮挡登记按钮",
+     "status": "pass"
+    }
+   ],
+   "deps": [],
+   "reworkCount": 1,
+   "branch": "cadora/T-91021",
+   "commitSha": "e2e2bca727c3",
+   "pushed": true,
+   "pushedAt": 1797336044683,
+   "updatedAt": -720000,
+   "milestone": "12 月第二周",
+   "summary": "8 项检查通过，1 项基线失败（与本次改动无关）",
+   "flags": []
+  },
+  {
+   "id": "T-91027",
+   "projectId": "mist-tide",
+   "kind": "dev",
+   "title": "展区没有公告时显示引导",
+   "state": "awaiting_merge",
+   "botId": "mist-tide-dev-2",
+   "priority": "low",
+   "size": "small",
+   "queuePos": 11,
+   "summary": "空列表和无筛选结果已验收",
+   "parkedReason": "与 dev 有冲突，已交回开发处理",
+   "criteria": [
+    {
+     "id": "C1",
+     "text": "当展区没有公告时，应显示引导说明"
+    }
+   ],
+   "deps": [],
+   "reworkCount": 0,
+   "branch": "cadora/T-91027",
+   "commitSha": "5f8f1687a258",
+   "pushed": false,
+   "updatedAt": -1800000,
+   "flags": []
+  },
+  {
+   "id": "T-91031",
+   "projectId": "mist-tide",
+   "kind": "dev",
+   "title": "发布巡展登记改动",
+   "state": "awaiting_merge",
+   "botId": "mist-tide-dev-2",
+   "priority": "medium",
+   "size": "medium",
+   "queuePos": 12,
+   "summary": "两个子任务都已完成，等合并",
+   "criteria": [
+    {
+     "id": "C1",
+     "text": "当用户连续提交登记时，应只记录一次巡展",
      "status": "pass"
     }
    ],
    "deps": [],
    "reworkCount": 0,
-   "updatedAt": -71999970,
+   "branch": "cadora/T-91031",
+   "commitSha": "b43e9b712567",
+   "pushed": true,
+   "pushedAt": 1797336224683,
+   "updatedAt": -540000,
    "flags": []
   },
   {
-   "id": "T-4",
-   "projectId": "ael",
+   "id": "T-91032",
+   "projectId": "mist-tide",
    "kind": "dev",
-   "title": "context 输出加上规范来源",
+   "title": "防止重复登记巡展",
    "state": "done",
-   "botId": "ael-dev-1",
+   "botId": "mist-tide-dev-2",
+   "parentId": "T-91031",
+   "priority": "medium",
+   "size": "small",
+   "queuePos": 0,
    "criteria": [
     {
      "id": "C1",
-     "text": "当输出一条规范时，应标注它的文件路径",
+     "text": "当两次登记间隔不足一秒时，应只提交一次请求",
      "status": "pass"
     }
    ],
    "deps": [],
    "reworkCount": 0,
-   "updatedAt": -17999970,
+   "updatedAt": -3000000,
    "flags": []
+  },
+  {
+   "id": "T-91033",
+   "projectId": "mist-tide",
+   "kind": "dev",
+   "title": "补充巡展登记反馈",
+   "state": "done",
+   "botId": "mist-tide-dev-1",
+   "parentId": "T-91031",
+   "priority": "low",
+   "size": "small",
+   "queuePos": 0,
+   "criteria": [
+    {
+     "id": "C1",
+     "text": "当登记成功时，应显示本次巡展编号",
+     "status": "pass"
+    }
+   ],
+   "deps": [],
+   "reworkCount": 0,
+   "updatedAt": -3600000,
+   "flags": []
+  },
+  {
+   "id": "T-91025",
+   "projectId": "mist-tide",
+   "kind": "dev",
+   "title": "为观察记录加入摘录操作",
+   "state": "done",
+   "botId": "mist-tide-dev-2",
+   "parentId": "T-91028",
+   "priority": "medium",
+   "size": "small",
+   "queuePos": 0,
+   "criteria": [
+    {
+     "id": "C1",
+     "text": "当用户长按一条记录时，应出现「摘录」操作",
+     "status": "pass"
+    }
+   ],
+   "deps": [],
+   "reworkCount": 0,
+   "updatedAt": -10800000,
+   "flags": []
+  },
+  {
+   "id": "T-91015",
+   "projectId": "mist-tide",
+   "kind": "dev",
+   "title": "按展区批量套用展签",
+   "state": "done",
+   "botId": "mist-tide-dev-2",
+   "priority": "low",
+   "size": "small",
+   "queuePos": 0,
+   "criteria": [
+    {
+     "id": "C1",
+     "text": "当选择一个展区时，应统一套用该区的展签格式",
+     "status": "pass"
+    }
+   ],
+   "deps": [],
+   "reworkCount": 0,
+   "updatedAt": -7200000,
+   "flags": [],
+   "engineKey": "api",
+   "instanceId": "api:1",
+   "instanceName": "萤石推理",
+   "branch": "cadora/T-91015",
+   "pushed": true,
+   "pushedAt": 1797329564683,
+   "commitSha": "f49dc36",
+   "targetBranch": "dev"
+  },
+  {
+   "id": "T-91304",
+   "projectId": "sand-bell",
+   "kind": "dev",
+   "title": "按星表别名归并观测目标",
+   "state": "ready",
+   "botId": "sand-bell-dev-1",
+   "priority": "medium",
+   "size": "small",
+   "queuePos": 1,
+   "queueRank": 1,
+   "queueReason": "中优先级 · 按创建顺序",
+   "labels": [
+    "巡星报告"
+   ],
+   "criteria": [
+    {
+     "id": "C1",
+     "text": "当候选目标来自同一份星表时，应按别名归入同一组。"
+    }
+   ],
+   "deps": [
+    "T-91004"
+   ],
+   "reworkCount": 0,
+   "updatedAt": -14400000,
+   "flags": []
+  },
+  {
+   "id": "T-91004",
+   "projectId": "sand-bell",
+   "kind": "dev",
+   "title": "在巡星报告中标注星表来源",
+   "state": "done",
+   "botId": "sand-bell-dev-1",
+   "priority": "medium",
+   "size": "small",
+   "queuePos": 0,
+   "criteria": [
+    {
+     "id": "C1",
+     "text": "当列出一个候选目标时，应标注它的文件路径",
+     "status": "pass"
+    }
+   ],
+   "deps": [],
+   "reworkCount": 0,
+   "updatedAt": -18000000,
+   "flags": []
+  },
+  {
+   "id": "T-91104",
+   "title": "为摘录索引提供日期排序",
+   "projectId": "mist-tide",
+   "kind": "dev",
+   "state": "parked",
+   "engineKey": "api",
+   "instanceId": "api:2",
+   "instanceName": "云砾编程",
+   "engineFailure": "rate",
+   "parkedReason": "API 引擎已限流。每分钟最多 60 次请求，剩余 0 次。服务商要求等待 30 分钟。",
+   "botId": "mist-tide-dev-2",
+   "botPinned": true,
+   "queueWait": "quota",
+   "quotaTarget": {
+    "instanceId": "api:2",
+    "spaceId": "demo-node-amber",
+    "name": "API 引擎"
+   },
+   "branch": "cadora/T-91104",
+   "targetBranch": "dev",
+   "pushed": false,
+   "updatedAt": -600000,
+   "criteria": [],
+   "deps": [],
+   "flags": [],
+   "reworkCount": 0
+  },
+  {
+   "id": "T-91105",
+   "title": "标本别名纳入检索",
+   "projectId": "mist-tide",
+   "kind": "dev",
+   "state": "parked",
+   "engineKey": "api",
+   "instanceId": "api:1",
+   "instanceName": "萤石推理",
+   "engineFailure": "auth",
+   "parkedReason": "API 引擎鉴权失败。请在设置里替换无效的 API Key，再重试。",
+   "botId": "mist-tide-dev-2",
+   "botPinned": true,
+   "branch": "cadora/T-91105",
+   "targetBranch": "dev",
+   "pushed": false,
+   "updatedAt": -600000,
+   "criteria": [],
+   "deps": [],
+   "flags": [],
+   "reworkCount": 0
+  },
+  {
+   "id": "T-91106",
+   "title": "更新缩略图生成进度",
+   "projectId": "mist-tide",
+   "kind": "dev",
+   "state": "parked",
+   "engineKey": "api",
+   "instanceId": "api:4",
+   "instanceName": "潮纹开发",
+   "engineFailure": "balance",
+   "parkedReason": "API 引擎余额不足。服务商返回余额为 0，未提供恢复时间。充值后可解除限制并重试。",
+   "botId": "mist-tide-dev-2",
+   "botPinned": true,
+   "queueWait": "quota",
+   "quotaTarget": {
+    "instanceId": "api:4",
+    "spaceId": "demo-node-ivory",
+    "name": "API 引擎"
+   },
+   "branch": "cadora/T-91106",
+   "targetBranch": "dev",
+   "pushed": false,
+   "updatedAt": -600000,
+   "criteria": [],
+   "deps": [],
+   "flags": [],
+   "reworkCount": 0
+  },
+  {
+   "id": "T-91127",
+   "title": "为展区地图启用分块预览",
+   "projectId": "mist-tide",
+   "kind": "dev",
+   "state": "parked",
+   "engineKey": "api",
+   "instanceId": "api:1",
+   "instanceName": "萤石推理",
+   "engineFailure": "network",
+   "parkedReason": "API 引擎连接超时，已停止请求。请检查网络和 Base URL 后重试。",
+   "botId": "mist-tide-dev-2",
+   "botPinned": true,
+   "branch": "cadora/T-91127",
+   "targetBranch": "dev",
+   "pushed": false,
+   "updatedAt": -600000,
+   "criteria": [],
+   "deps": [],
+   "flags": [],
+   "reworkCount": 0
+  },
+  {
+   "id": "T-91109",
+   "title": "空展册补充导入入口",
+   "projectId": "mist-tide",
+   "kind": "dev",
+   "state": "parked",
+   "engineKey": "api",
+   "instanceId": "api:1",
+   "instanceName": "萤石推理",
+   "engineFailure": "configuration",
+   "parkedReason": "API 引擎缺少 API Key 或模型，尚未发送请求。请先补全配置。",
+   "botId": "mist-tide-dev-2",
+   "botPinned": true,
+   "branch": "cadora/T-91109",
+   "targetBranch": "dev",
+   "pushed": false,
+   "updatedAt": -600000,
+   "criteria": [],
+   "deps": [],
+   "flags": [],
+   "reworkCount": 0
   }
  ],
  "runs": [
   {
-   "id": "R-90",
-   "taskId": "T-21",
-   "kind": "dev",
-   "botId": "cc-dev-1",
-   "spaceId": "vps-a",
+   "id": "R-91246-1",
+   "taskId": "T-91246",
+   "kind": "spike",
+   "botId": "cad-dev",
+   "spaceId": "demo-node-amber",
    "engine": "Codex",
-   "state": "succeeded",
-   "startedAt": -10799970,
-   "endedAt": -9359970,
-   "summary": "改了 3 个文件：头像组件、签到页、占位逻辑",
-   "minutes": 24
+   "state": "failed",
+   "startedAt": -960000,
+   "endedAt": -840000,
+   "minutes": 2,
+   "summary": "C1 FAIL · expected batch=all, received batch=afternoon",
+   "usage": {
+    "known": true,
+    "input": 64000,
+    "output": 3200,
+    "cached": 0,
+    "cacheWrite": 0,
+    "cost": 0.24,
+    "costSource": "price"
+   }
   },
   {
-   "id": "R-91",
-   "taskId": "T-21",
+   "id": "R-91246-2",
+   "taskId": "T-91246",
+   "kind": "spike",
+   "botId": "cad-dev",
+   "spaceId": "demo-node-amber",
+   "engine": "Codex",
+   "state": "failed",
+   "startedAt": -720000,
+   "endedAt": -600000,
+   "minutes": 2,
+   "summary": "C2 FAIL · expected workspace=sample-b, received workspace=sample-a",
+   "usage": {
+    "known": true,
+    "input": 73000,
+    "output": 3450,
+    "cached": 0,
+    "cacheWrite": 0,
+    "cost": 0.31,
+    "costSource": "price"
+   }
+  },
+  {
+   "id": "R-91246-3",
+   "taskId": "T-91246",
+   "kind": "spike",
+   "botId": "cad-dev",
+   "spaceId": "demo-node-amber",
+   "engine": "Codex",
+   "state": "failed",
+   "startedAt": -480000,
+   "endedAt": -360000,
+   "minutes": 2,
+   "summary": "C3 FAIL · restored sample-a batch into sample-b",
+   "usage": {
+    "known": true,
+    "input": 82000,
+    "output": 3700,
+    "cached": 0,
+    "cacheWrite": 0,
+    "cost": 0.36,
+    "costSource": "price"
+   }
+  },
+  {
+   "id": "R-91246-4",
+   "taskId": "T-91246",
+   "kind": "spike",
+   "botId": "cad-dev",
+   "spaceId": "demo-node-amber",
+   "engine": "Codex",
+   "state": "succeeded",
+   "startedAt": -240000,
+   "endedAt": -120000,
+   "minutes": 2,
+   "summary": "PASS · reproduced a shared cache key across both sample workspaces",
+   "usage": {
+    "known": true,
+    "input": 91000,
+    "output": 3950,
+    "cached": 0,
+    "cacheWrite": 0,
+    "cost": 0.43,
+    "costSource": "price"
+   }
+  },
+  {
+   "id": "R-91104",
+   "taskId": "T-91104",
+   "kind": "dev",
+   "botId": "mist-tide-dev-2",
+   "spaceId": "demo-node-amber",
+   "engine": "API 引擎#2",
+   "state": "failed",
+   "startedAt": -660000,
+   "endedAt": -600000,
+   "summary": "API 引擎已限流。每分钟最多 60 次请求，剩余 0 次。服务商要求等待 30 分钟。",
+   "minutes": 1
+  },
+  {
+   "id": "R-91105",
+   "taskId": "T-91105",
+   "kind": "dev",
+   "botId": "mist-tide-dev-2",
+   "spaceId": "demo-node-ivory",
+   "engine": "API 引擎#1",
+   "state": "failed",
+   "startedAt": -660000,
+   "endedAt": -600000,
+   "summary": "API 引擎鉴权失败。请在设置里替换无效的 API Key，再重试。",
+   "minutes": 1
+  },
+  {
+   "id": "R-91106",
+   "taskId": "T-91106",
+   "kind": "dev",
+   "botId": "mist-tide-dev-2",
+   "spaceId": "demo-node-ivory",
+   "engine": "API 引擎#4",
+   "state": "failed",
+   "startedAt": -660000,
+   "endedAt": -600000,
+   "summary": "API 引擎余额不足。服务商返回余额为 0，未提供恢复时间。充值后可解除限制并重试。",
+   "minutes": 1
+  },
+  {
+   "id": "R-91127",
+   "taskId": "T-91127",
+   "kind": "dev",
+   "botId": "mist-tide-dev-2",
+   "spaceId": "demo-node-ivory",
+   "engine": "API 引擎#1",
+   "state": "failed",
+   "startedAt": -660000,
+   "endedAt": -600000,
+   "summary": "API 引擎连接超时，已停止请求。请检查网络和 Base URL 后重试。",
+   "minutes": 1
+  },
+  {
+   "id": "R-91100",
+   "taskId": "T-91015",
+   "kind": "dev",
+   "botId": "mist-tide-dev-2",
+   "spaceId": "demo-node-ivory",
+   "engine": "API 引擎#1",
+   "state": "succeeded",
+   "startedAt": -7680000,
+   "endedAt": -7200000,
+   "summary": "模型 API 已完成展签套用逻辑，提交 f49dc36 已推送到 cadora/T-91015。",
+   "minutes": 8,
+   "usage": {
+    "input": 24600,
+    "output": 3200,
+    "cached": 14760,
+    "cacheWrite": 0,
+    "model": "gpt-5",
+    "cost": 0.23,
+    "costSource": "engine",
+    "known": true
+   }
+  },
+  {
+   "id": "R-91193-dev",
+   "taskId": "T-91193",
+   "kind": "dev",
+   "botId": "cad-dev",
+   "spaceId": "demo-node-amber",
+   "engine": "Codex",
+   "state": "succeeded",
+   "startedAt": -1800000,
+   "endedAt": -840000,
+   "minutes": 16,
+   "summary": "已调整导航顺序，补充主题展开的回归测试。",
+   "usage": {
+    "known": true,
+    "input": 906312,
+    "cached": 865280,
+    "output": 3588,
+    "cacheWrite": 0,
+    "cost": 0
+   }
+  },
+  {
+   "id": "R-91193-qa",
+   "taskId": "T-91193",
    "kind": "verify",
-   "botId": "cc-verify-1",
-   "spaceId": "mac",
+   "botId": "cad-qa",
+   "spaceId": "demo-node-amber",
+   "engine": "Playwright",
+   "state": "succeeded",
+   "startedAt": -780000,
+   "endedAt": -540000,
+   "minutes": 4,
+   "summary": "4 项检查全部通过"
+  },
+  {
+   "id": "R-91193-merge",
+   "taskId": "T-91193",
+   "kind": "integrate",
+   "botId": "cad-dev",
+   "spaceId": "demo-node-amber",
+   "engine": "Git",
+   "state": "succeeded",
+   "startedAt": -540000,
+   "endedAt": -480000,
+   "minutes": 1,
+   "summary": "已将 cadora/T-91193 合并到 dev。指引页在 1280 和 1440 宽度下均通过验收。"
+  },
+  {
+   "id": "R-91048-dev",
+   "taskId": "T-91048",
+   "kind": "dev",
+   "botId": "cad-dev",
+   "spaceId": "demo-node-amber",
+   "engine": "Codex",
+   "state": "running",
+   "startedAt": -420000,
+   "minutes": 7,
+   "summary": "已完成批次过滤，正在修复切换项目后批次选择未清空的问题。"
+  },
+  {
+   "id": "R-91090",
+   "taskId": "T-91021",
+   "kind": "dev",
+   "botId": "mist-tide-dev-1",
+   "spaceId": "demo-node-amber",
+   "engine": "Codex",
+   "state": "succeeded",
+   "startedAt": -10800000,
+   "endedAt": -9360000,
+   "summary": "改了 3 个文件：插图组件、展签页、占位逻辑",
+   "minutes": 24,
+   "usage": {
+    "input": 1240000,
+    "output": 18400,
+    "cached": 1050000,
+    "cacheWrite": 0,
+    "model": "gpt-5.3-codex",
+    "cost": 1.4,
+    "costSource": "price",
+    "known": true
+   }
+  },
+  {
+   "id": "R-91091",
+   "taskId": "T-91021",
+   "kind": "verify",
+   "botId": "mist-tide-verify-1",
+   "spaceId": "demo-node-ivory",
    "engine": "脚本 + Playwright",
    "state": "failed",
-   "startedAt": -8999970,
-   "endedAt": -8639970,
-   "summary": "C3 失败：375px 下头像遮挡签到按钮",
+   "startedAt": -9000000,
+   "endedAt": -8640000,
+   "summary": "C3 失败：375px 下插图遮挡登记按钮",
    "minutes": 6
   },
   {
-   "id": "R-92",
-   "taskId": "T-21",
+   "id": "R-91092",
+   "taskId": "T-91021",
    "kind": "dev",
-   "botId": "cc-dev-1",
-   "spaceId": "vps-a",
+   "botId": "mist-tide-dev-1",
+   "spaceId": "demo-node-amber",
    "engine": "Codex",
    "state": "succeeded",
-   "startedAt": -5399970,
-   "endedAt": -4319970,
-   "summary": "按失败报告调整头像尺寸",
-   "minutes": 11
+   "startedAt": -5400000,
+   "endedAt": -4320000,
+   "summary": "按失败报告调整插图尺寸",
+   "minutes": 11,
+   "usage": {
+    "input": 420000,
+    "output": 6100,
+    "cached": 380000,
+    "cacheWrite": 0,
+    "model": "gpt-5.3-codex",
+    "cost": 0.49,
+    "costSource": "price",
+    "known": true
+   }
   },
   {
-   "id": "R-93",
-   "taskId": "T-21",
+   "id": "R-91093",
+   "taskId": "T-91021",
    "kind": "verify",
-   "botId": "cc-verify-1",
-   "spaceId": "mac",
+   "botId": "mist-tide-verify-1",
+   "spaceId": "demo-node-ivory",
    "engine": "脚本 + Playwright",
    "state": "succeeded",
-   "startedAt": -1199970,
-   "endedAt": -719970,
-   "summary": "12 项通过，1 项基线失败",
+   "startedAt": -1200000,
+   "endedAt": -720000,
+   "summary": "8 项通过，1 项基线失败",
    "minutes": 8,
    "cost": 0
   },
   {
-   "id": "R-95",
-   "taskId": "T-19",
+   "id": "R-91095",
+   "taskId": "T-91019",
    "kind": "dev",
-   "botId": "cc-dev-2",
-   "spaceId": "mac",
+   "botId": "mist-tide-dev-2",
+   "spaceId": "demo-node-ivory",
    "engine": "Claude Code",
    "state": "running",
-   "startedAt": -359970,
-   "summary": "正在给换装请求加超时和缓存",
+   "startedAt": -360000,
+   "summary": "正在为展签预览请求加超时和缓存",
    "minutes": 6
   },
   {
-   "id": "R-96",
-   "taskId": "T-20",
+   "id": "R-91096",
+   "taskId": "T-91020",
    "kind": "verify",
-   "botId": "cc-verify-1",
-   "spaceId": "mac",
+   "botId": "mist-tide-verify-1",
+   "spaceId": "demo-node-ivory",
    "engine": "脚本 + Playwright",
    "state": "running",
-   "startedAt": -179970,
+   "startedAt": -180000,
    "summary": "跑到第 7/9 项检查",
    "minutes": 3
   },
   {
-   "id": "R-88",
-   "taskId": "T-18",
+   "id": "R-91088",
+   "taskId": "T-91018",
    "kind": "dev",
-   "botId": "cc-dev-1",
-   "spaceId": "vps-a",
+   "botId": "mist-tide-dev-1",
+   "spaceId": "demo-node-amber",
    "engine": "Codex",
    "state": "suspended",
-   "startedAt": -3299970,
-   "endedAt": -2399970,
-   "summary": "Codex 额度用尽，已保存进度",
-   "minutes": 15
+   "startedAt": -2520000,
+   "endedAt": -2400000,
+   "summary": "连续 2 次运行均在 4 分钟内退出且无提交，暂停 45 分钟",
+   "minutes": 2,
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cached": 0,
+    "cacheWrite": 0,
+    "cost": 0,
+    "known": false
+   }
   }
  ],
  "messages": [
   {
-   "id": "m1",
-   "conversationId": "pm:cc",
+   "id": "cad-offline",
+   "conversationId": "pm:cadora",
+   "author": "system",
+   "kind": "event",
+   "at": -1020000,
+   "body": {
+    "text": "T-91050 的执行空间已离线"
+   }
+  },
+  {
+   "id": "cad-p-stuck",
+   "conversationId": "pm:cadora",
+   "author": "pm",
+   "kind": "text",
+   "at": -960000,
+   "body": {
+    "taskId": "T-91050",
+    "text": "负责发布交付模板的节点掉线了，我会等备用节点上线再继续 T-91050。"
+   }
+  },
+  {
+   "id": "cad-p-card",
+   "conversationId": "pm:cadora",
+   "author": "pm",
+   "kind": "decision",
+   "at": -960000,
+   "body": {
+    "decisionId": "D-50",
+    "taskId": "T-91050",
+    "question": "T-91050 接下来怎么安排？",
+    "resolved": true,
+    "chosen": "first",
+    "options": [
+     {
+      "id": "first",
+      "detail": "",
+      "label": "连接备用节点",
+      "recommended": true
+     },
+     {
+      "id": "second",
+      "detail": "",
+      "label": "暂停当前任务"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cad-p-recovered",
+   "conversationId": "pm:cadora",
+   "author": "pm",
+   "kind": "text",
+   "at": -840000,
+   "body": {
+    "taskId": "T-91050",
+    "text": "备用节点接通了，我让 T-91050 从导出步骤接着跑。"
+   }
+  },
+  {
+   "id": "cad-p1",
+   "conversationId": "pm:cadora",
+   "author": "pm",
+   "kind": "event",
+   "at": -480000,
+   "body": {
+    "text": "我把 T-91050 合并到了 dev。"
+   }
+  },
+  {
+   "id": "cad-rule",
+   "conversationId": "pm:cadora",
+   "author": "pm",
+   "kind": "event",
+   "at": -420000,
+   "body": {
+    "text": "交付模板已经入库，我给它附上了一份填好的样例。"
+   }
+  },
+  {
+   "id": "cad-batch",
+   "conversationId": "group:cadora",
+   "author": "pm",
+   "kind": "dispatch_batch",
+   "at": -540000,
+   "body": {
+    "items": [
+     {
+      "taskId": "T-91049",
+      "title": "给草稿增加直接送审选项",
+      "to": "cad-ops",
+      "reassignedTo": "cad-dev",
+      "note": "",
+      "criteria": 3
+     },
+     {
+      "taskId": "T-91050",
+      "title": "发布交付记录模板",
+      "to": "cad-dev",
+      "note": "",
+      "criteria": 0
+     }
+    ]
+   }
+  },
+  {
+   "id": "cad-g1",
+   "conversationId": "group:cadora",
+   "author": "pm",
+   "kind": "text",
+   "at": -480000,
+   "body": {
+    "taskId": "T-91050",
+    "text": "我已把 T-91050 的交付模板排入发布分支。"
+   }
+  },
+  {
+   "id": "cad-dispatch",
+   "conversationId": "group:cadora",
+   "author": "pm",
+   "kind": "dispatch",
+   "at": -480000,
+   "body": {
+    "to": "cad-dev",
+    "taskId": "T-91048",
+    "title": "看板按交付批次筛选",
+    "note": "看板及详情都展示交付批次，筛选时仅保留选中批次。请覆盖手机和桌面布局，并验证切换项目后批次选择不会串到其他项目。",
+    "criteria": 1
+   }
+  },
+  {
+   "id": "cad-start",
+   "conversationId": "group:cadora",
+   "author": "bot:cad-dev",
+   "kind": "event",
+   "at": -420000,
+   "body": {
+    "text": "我在琥珀演示节点启动了 T-91048，先补批次索引。"
+   }
+  },
+  {
+   "id": "cad-g2",
+   "conversationId": "group:cadora",
+   "author": "bot:cad-dev",
+   "kind": "text",
+   "at": -420000,
+   "body": {
+    "taskId": "T-91048",
+    "text": "我已接上交付批次，正在比对切换工作区前后的列表。"
+   }
+  },
+  {
+   "id": "cad-g3",
+   "conversationId": "group:cadora",
+   "author": "pm",
+   "kind": "dispatch",
+   "at": -360000,
+   "body": {
+    "live": true,
+    "reassignedTo": "cad-dev",
+    "to": "cad-ops",
+    "taskId": "T-91049",
+    "title": "给草稿增加直接送审选项",
+    "rework": true,
+    "failure": "未通过（测试异常）",
+    "note": "任务第 2 次打回，已附上上次的失败报告。开发进程返回 exit status 1，请检查冲突文件并修复 demo/approval/route_test.go 中的测试用例。",
+    "criteria": 4,
+    "checklist": [
+     "关闭预览后，草稿直接进入审核队列",
+     "开启预览后，草稿等待确认再送审",
+     "既有草稿保留原审核状态",
+     "审核路由检查通过并附输出"
+    ]
+   }
+  },
+  {
+   "id": "cad-g4",
+   "conversationId": "group:cadora",
+   "author": "bot:cad-dev",
+   "kind": "event",
+   "at": -360000,
+   "body": {
+    "taskId": "T-91049",
+    "text": "我先在 T-91049 复现草稿绕过预览时的审核状态。"
+   }
+  },
+  {
+   "id": "cad-g5",
+   "conversationId": "group:cadora",
+   "author": "bot:cad-dev",
+   "kind": "text",
+   "at": -300000,
+   "body": {
+    "taskId": "T-91049",
+    "retry": {
+     "attempt": 2,
+     "total": 3,
+     "failure": "单元测试失败 (Exit status 1)",
+     "output": "$ go test ./demo/approval/route_test.go -v\n=== RUN   TestDraftDirectReview\n     route_test.go:42: expected queue status 'skipped', got 'pending'\n--- FAIL: TestDraftDirectReview (0.45s)\nFAIL\nexit status 1"
+    },
+    "text": "我会更新送审断言，等重试额度补足后再运行 T-91049。"
+   }
+  },
+  {
+   "id": "cad-g-refs",
+   "conversationId": "group:cadora",
+   "author": "bot:cad-dev",
+   "kind": "text",
+   "at": -180000,
+   "body": {
+    "taskId": "T-91048",
+    "text": "@刻度 Bot T-91048 我改完了，提交在 7a0fbda，PR #9128 已开好；T-91049 的断言修复等 @浮标 Bot 加完送审重试额度再接着跑。"
+   }
+  },
+  {
+   "id": "cad-design-approved",
+   "conversationId": "group:cadora",
+   "author": "bot:cad-design",
+   "kind": "prototype",
+   "at": -168000,
+   "body": {
+    "taskId": "T-91245",
+    "prototypeId": "P-cad-handoff-notes-empty",
+    "version": 1,
+    "state": "approved",
+    "branch": "cadora/T-91245",
+    "commitSha": "bf92658060",
+    "handoffBotId": "cad-dev",
+    "review": "已通过。摘录册为空时可返回记录，存在摘录时可直接跳回原记录。",
+    "note": "已完成摘录册列表和空状态设计。",
+    "screenshots": [
+     {
+      "name": "摘录册列表",
+      "viewport": 375,
+      "artifactId": "mock-shot-1-1-375"
+     },
+     {
+      "name": "摘录册列表",
+      "viewport": 1280,
+      "artifactId": "mock-shot-1-1-1280"
+     },
+     {
+      "name": "摘录册空状态",
+      "viewport": 375,
+      "artifactId": "mock-shot-1-2-375"
+     },
+     {
+      "name": "摘录册空状态",
+      "viewport": 1280,
+      "artifactId": "mock-shot-1-2-1280"
+     }
+    ],
+    "site": true
+   }
+  },
+  {
+   "id": "cad-quota-released",
+   "conversationId": "group:cadora",
+   "author": "pm",
+   "kind": "text",
+   "at": -144000,
+   "body": {
+    "taskId": "T-91048",
+    "text": "我已恢复 @折纸 Bot 的派工，T-91048 可以继续排队。",
+    "quota": {
+     "reminderId": "quota:cadora:cad-dev",
+     "target": {
+      "spaceId": "demo-node-amber",
+      "name": "Codex",
+      "localPause": true
+     },
+     "botId": "cad-dev",
+     "taskIds": [
+      "T-91048"
+     ],
+     "runId": "R-91048-dev",
+     "reason": "本地暂停已到期",
+     "released": {
+      "at": -144000,
+      "manual": false,
+      "requeued": [
+       "T-91048"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "id": "cad-assign",
+   "conversationId": "group:cadora",
+   "author": "pm",
+   "kind": "dispatch",
+   "at": -102000,
+   "body": {
+    "estimatedMinutes": 7,
+    "to": "cad-dev",
+    "taskId": "T-91119",
+    "title": "指引草案增加来源徽标",
+    "note": "徽标展示草案来源，手机和桌面使用相同的名称。",
+    "criteria": 3
+   }
+  },
+  {
+   "id": "group:cadora-report",
+   "conversationId": "group:cadora",
+   "author": "bot:cad-dev",
+   "kind": "investigation",
+   "at": -360,
+   "body": {
+    "taskId": "T-91246",
+    "title": "排查工作区切换时的批次残留",
+    "report": {
+     "conclusion": "两个项目共用了同一组批次选择，切换项目时需自动清空旧批次。",
+     "evidence_level": "code",
+     "evidence": [
+      {
+       "file": "demo-ui/board/batch-filter.tsx",
+       "note": "现象复现：切换项目时可稳定复现旧批次残留"
+      }
+     ]
+    },
+    "routed": {
+     "tasks": [
+      "T-91247"
+     ],
+     "decisions": [],
+     "memories": []
+    }
+   }
+  },
+  {
+   "id": "group:cadora-commit",
+   "conversationId": "group:cadora",
+   "author": "bot:cad-dev",
+   "kind": "result",
+   "at": -96000,
+   "body": {
+    "phase": "result",
+    "taskId": "T-91048",
+    "headline": "已提交批次过滤的修改。",
+    "commit": {
+     "count": 2,
+     "branch": "cadora/T-91048",
+     "sha": "dbe41bc",
+     "verifierId": "cad-qa",
+     "verifierLabel": "验收-1",
+     "cleanup": {
+      "directories": 1,
+      "releasedMB": 1095.5
+     },
+     "files": [
+      {
+       "path": "demo-ui/board/batch-filter.tsx",
+       "added": 12,
+       "deleted": 4
+      },
+      {
+       "path": "demo-ui/navigation/workspaces.tsx",
+       "added": 6,
+       "deleted": 1
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "cad-kp",
+   "conversationId": "group:cadora",
+   "author": "pm",
+   "kind": "text",
+   "at": -93000,
+   "body": {
+    "text": "我把预览归档的保留规则写成了 KP-12，请确认索引要留多久。",
+    "detail": "归档索引记录批次、摘要和到期时间，方便由任务回查。"
+   }
+  },
+  {
+   "id": "group:cadora-design",
+   "conversationId": "group:cadora",
+   "author": "bot:cad-design",
+   "kind": "prototype",
+   "at": -91200,
+   "body": {
+    "taskId": "T-91248",
+    "prototypeId": "P-cad-handoff-notes",
+    "version": 2,
+    "state": "draft",
+    "branch": "cadora/T-91248",
+    "commitSha": "e300c0bfcb7d",
+    "site": true,
+    "screenshots": [
+     {
+      "name": "记录操作菜单",
+      "viewport": 375,
+      "artifactId": "mock-shot-2-0-375"
+     },
+     {
+      "name": "记录操作菜单",
+      "viewport": 1280,
+      "artifactId": "mock-shot-2-0-1280"
+     },
+     {
+      "name": "摘录册列表",
+      "viewport": 375,
+      "artifactId": "mock-shot-2-1-375"
+     },
+     {
+      "name": "摘录册列表",
+      "viewport": 1280,
+      "artifactId": "mock-shot-2-1-1280"
+     },
+     {
+      "name": "摘录册空状态",
+      "viewport": 375,
+      "artifactId": "mock-shot-2-2-375"
+     },
+     {
+      "name": "摘录册空状态",
+      "viewport": 1280,
+      "artifactId": "mock-shot-2-2-1280"
+     },
+     {
+      "name": "撤下摘录撤销",
+      "viewport": 375,
+      "artifactId": "mock-shot-2-3-375"
+     },
+     {
+      "name": "撤下摘录撤销",
+      "viewport": 1280,
+      "artifactId": "mock-shot-2-3-1280"
+     },
+     {
+      "name": "跳回原记录",
+      "viewport": 375,
+      "artifactId": "mock-shot-2-4-375"
+     },
+     {
+      "name": "跳回原记录",
+      "viewport": 1280,
+      "artifactId": "mock-shot-2-4-1280"
+     }
+    ],
+    "note": "摘录操作位于长按菜单，撤下摘录后 5 秒内可以撤销。"
+   }
+  },
+  {
+   "id": "cad-user",
+   "conversationId": "group:cadora",
    "author": "user",
    "kind": "text",
-   "at": -11519970,
+   "at": -90000,
    "body": {
-    "text": "签到页头像不显示了"
+    "text": "我想先看 T-91048 的验收结果。"
+   }
+  },
+  {
+   "id": "cad-wait",
+   "conversationId": "group:cadora",
+   "author": "user",
+   "kind": "text",
+   "at": -87000,
+   "body": {
+    "text": "我来调整 T-91049 的重试额度，先保留当前分支。"
+   }
+  },
+  {
+   "id": "cad-acc-fail",
+   "conversationId": "group:cadora",
+   "author": "bot:cad-qa",
+   "kind": "result",
+   "at": -84000,
+   "body": {
+    "taskId": "T-91193",
+    "phase": "result",
+    "outcome": "fail",
+    "headline": "指引页默认展示条数超出上限。",
+    "evidence": [
+     {
+      "kind": "screenshot",
+      "label": "预期 · 默认显示 3 条",
+      "artifactId": "knowledge-expected"
+     },
+     {
+      "kind": "screenshot",
+      "label": "实际 · 直接显示 5 条",
+      "artifactId": "knowledge-actual"
+     }
+    ],
+    "acceptanceResult": {
+     "runId": "R-91193-first",
+     "state": "failed",
+     "summary": "1 项检查未通过，3 项通过",
+     "elapsedSec": 54,
+     "reworkCount": 1,
+     "botId": "cad-dev",
+     "botName": "折纸 Bot",
+     "items": [
+      {
+       "no": 1,
+       "id": "C1",
+       "description": "首次打开 PC 指引页，导航顺序与移动端一致",
+       "passed": true,
+       "status": "pass",
+       "reason": ""
+      },
+      {
+       "no": 2,
+       "id": "C2",
+       "description": "每组默认最多显示 3 条，超出时显示“展开本组”",
+       "passed": false,
+       "status": "fail",
+       "reason": "C2 FAIL · 预期默认 3 条，实际 5 条。检查命令：node demo-ui/tests/guide-groups.mjs，退出码 1。"
+      },
+      {
+       "no": 3,
+       "id": "C3",
+       "description": "点击“展开本组”后展开组内所有条目",
+       "passed": true,
+       "status": "pass",
+       "reason": ""
+      },
+      {
+       "no": 4,
+       "id": "C4",
+       "description": "顶部标题保持单行，没有重复副标题",
+       "passed": true,
+       "status": "pass",
+       "reason": ""
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "cad-fix",
+   "conversationId": "group:cadora",
+   "author": "bot:cad-dev",
+   "kind": "text",
+   "at": -72000,
+   "body": {
+    "to": "cad-qa",
+    "text": "我补了 T-91193 的展开入口，请重新核对三个主题。"
+   }
+  },
+  {
+   "id": "cad-acc-pass",
+   "conversationId": "group:cadora",
+   "author": "bot:cad-qa",
+   "kind": "result",
+   "at": -54000,
+   "body": {
+    "taskId": "T-91193",
+    "phase": "result",
+    "outcome": "pass",
+    "headline": "T-91193 已通过验收。",
+    "acceptanceResult": {
+     "runId": "R-91193-qa",
+     "state": "passed",
+     "summary": "4 项检查全部通过",
+     "elapsedSec": 42,
+     "autoMerge": true,
+     "mergeSha": "4e25825790e4c52e0e0a0b392901cf79342f3567",
+     "targetBranch": "dev",
+     "items": [
+      {
+       "no": 1,
+       "id": "C1",
+       "description": "首次打开 PC 指引页，导航顺序与移动端一致",
+       "passed": true,
+       "status": "pass",
+       "reason": ""
+      },
+      {
+       "no": 2,
+       "id": "C2",
+       "description": "每组默认最多显示 3 条，超出时显示“展开本组”",
+       "passed": true,
+       "status": "pass",
+       "reason": ""
+      },
+      {
+       "no": 3,
+       "id": "C3",
+       "description": "点击“展开本组”后展开组内所有条目",
+       "passed": true,
+       "status": "pass",
+       "reason": ""
+      },
+      {
+       "no": 4,
+       "id": "C4",
+       "description": "顶部标题保持单行，没有重复副标题",
+       "passed": true,
+       "status": "pass",
+       "reason": ""
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "cad-review",
+   "conversationId": "group:cadora",
+   "author": "bot:cad-dev",
+   "kind": "text",
+   "at": -30000,
+   "body": {
+    "to": "cad-qa",
+    "text": "我为 T-91247 补了切换工作区的回归用例，请查一下默认批次。"
+   }
+  },
+  {
+   "id": "cad-check",
+   "conversationId": "group:cadora",
+   "author": "bot:cad-qa",
+   "kind": "result",
+   "at": -18000,
+   "body": {
+    "taskId": "T-91247",
+    "phase": "progress",
+    "headline": "正在验收 T-91247。",
+    "acceptanceResult": {
+     "state": "running",
+     "runId": "R-91247",
+     "current": 2,
+     "total": 4,
+     "spaceName": "琥珀演示节点",
+     "summary": "运行 C1–C4 自动化测试及截图比对"
+    }
+   }
+  },
+  {
+   "id": "cad-p-clean",
+   "conversationId": "pm:cadora",
+   "author": "pm",
+   "kind": "text",
+   "at": -390000,
+   "body": {
+    "system": true,
+    "text": "我清理了 T-91050 的构建缓存，释放了 75497472 字节空间。"
+   }
+  },
+  {
+   "id": "cad-team",
+   "conversationId": "group:cadora",
+   "author": "bot:cad-design",
+   "kind": "text",
+   "at": -12000,
+   "body": {
+    "text": "我在预览里放了五个示例头像，请大家核对名称。\n\n@薄荷 PM @折纸 Bot @刻度 Bot @云尺 Bot @浮标 Bot"
+   }
+  },
+  {
+   "id": "cad-running",
+   "conversationId": "group:cadora",
+   "author": "bot:cad-dev",
+   "kind": "result",
+   "at": -9000,
+   "body": {
+    "taskId": "T-91048",
+    "phase": "progress",
+    "headline": "正在给任务详情加批次过滤。",
+    "development": {
+     "state": "running",
+     "startedAt": -420000,
+     "runtime": "Codex @ 琥珀演示节点",
+     "attempt": 2
+    }
+   }
+  },
+  {
+   "id": "cad-submitted",
+   "conversationId": "group:cadora",
+   "author": "bot:cad-dev",
+   "kind": "result",
+   "at": -6000,
+   "body": {
+    "taskId": "T-91247",
+    "phase": "result",
+    "headline": "已提交切换项目时清空批次过滤的修改。",
+    "commit": {
+     "count": 4,
+     "branch": "cadora/T-91247",
+     "sha": "e2600aa",
+     "verifierId": "cad-qa",
+     "verifierLabel": "验收-1",
+     "cleanup": {
+      "directories": 1,
+      "releasedMB": 1095.5
+     },
+     "files": [
+      {
+       "path": "demo-ui/board/batch-filter.tsx",
+       "added": 12,
+       "deleted": 4
+      },
+      {
+       "path": "demo-ui/navigation/workspaces.tsx",
+       "added": 6,
+       "deleted": 1
+      },
+      {
+       "path": "demo-ui/state/batches.ts",
+       "added": 3,
+       "deleted": 7
+      },
+      {
+       "path": "demo-ui/tests/batch-reset.spec.ts",
+       "added": 36,
+       "deleted": 0
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "cad-stopped",
+   "conversationId": "group:cadora",
+   "author": "bot:cad-dev",
+   "kind": "result",
+   "at": -3000,
+   "body": {
+    "taskId": "T-91049",
+    "phase": "result",
+    "outcome": "fail",
+    "headline": "web-typecheck 报错：Property 'tags' does not exist on type 'TaskItem'（已自动补推 1 次仍未通过，任务暂留进行中）",
+    "detail": "demo-ui/board/batch-filter.tsx · TS2339: Property 'tags' does not exist on type 'TaskItem'.\nweb-typecheck 退出码 2",
+    "development": {
+     "state": "stopped",
+     "reason": "完成前类型检查未通过",
+     "canSubmit": true
+    }
+   }
+  },
+  {
+   "id": "cad-queue",
+   "conversationId": "group:cadora",
+   "author": "pm",
+   "kind": "dispatch_batch",
+   "at": -6000,
+   "body": {
+    "items": [
+     {
+      "taskId": "T-91092",
+      "title": "为归档查询增加游标",
+      "to": "cad-dev",
+      "note": "",
+      "criteria": 0,
+      "estimatedMinutes": 12
+     },
+     {
+      "taskId": "T-91108",
+      "title": "定期归档过期预览",
+      "to": "cad-dev",
+      "note": "",
+      "criteria": 0,
+      "estimatedMinutes": 8
+     },
+     {
+      "taskId": "T-91119",
+      "title": "指引草案增加来源徽标",
+      "to": "cad-dev",
+      "note": "",
+      "criteria": 0,
+      "estimatedMinutes": 6
+     }
+    ]
+   }
+  },
+  {
+   "id": "cad-handoff",
+   "conversationId": "group:cadora",
+   "author": "bot:cad-dev",
+   "kind": "text",
+   "at": -9600,
+   "body": {
+    "text": "T-91048 我改好了，@刻度 Bot 帮我验收一下。"
+   }
+  },
+  {
+   "id": "cad-merged",
+   "conversationId": "group:cadora",
+   "author": "pm",
+   "kind": "text",
+   "at": -7200,
+   "body": {
+    "text": "我把 T-91193 合并到 dev 了（4e25825）。"
+   }
+  },
+  {
+   "id": "cad-summary",
+   "conversationId": "group:cadora",
+   "author": "pm",
+   "kind": "text",
+   "at": -4800,
+   "body": {
+    "text": "我已合并 T-91193，并把 T-91048 转给 @刻度 Bot 验收。"
+   }
+  },
+  {
+   "id": "cad-g-progress-done",
+   "conversationId": "group:cadora",
+   "author": "bot:cad-dev",
+   "kind": "progress",
+   "at": -9000,
+   "body": {
+    "done": true,
+    "steps": [
+     {
+      "label": "定位群聊筛选状态",
+      "state": "done"
+     },
+     {
+      "label": "核对项目切换清理逻辑",
+      "state": "done"
+     },
+     {
+      "label": "补充 390px 与 1280px 截图",
+      "state": "done"
+     },
+     {
+      "label": "整理提交说明",
+      "state": "done"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cad-g-reply",
+   "conversationId": "group:cadora",
+   "author": "bot:cad-dev",
+   "kind": "text",
+   "at": -7200,
+   "body": {
+    "text": "我已核对完项目切换后的筛选清理逻辑，@云尺 Bot 预览网格尺寸漂移的问题我也在同步排查。"
+   }
+  },
+  {
+   "id": "cad-g-progress",
+   "conversationId": "group:cadora",
+   "author": "bot:cad-design",
+   "kind": "progress",
+   "at": -3000,
+   "body": {
+    "done": false,
+    "steps": [
+     {
+      "label": "复现窄屏预览网格",
+      "state": "done"
+     },
+     {
+      "label": "调查预览网格尺寸漂移",
+      "state": "active"
+     },
+     {
+      "label": "验证 390px 手机端单行截断",
+      "state": "todo"
+     },
+     {
+      "label": "标注网格断点和间距",
+      "state": "todo"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cad-merge-confirmation",
+   "conversationId": "group:cadora",
+   "author": "pm",
+   "kind": "result",
+   "at": -2700,
+   "body": {
+    "taskId": "T-91417",
+    "phase": "result",
+    "outcome": "pass",
+    "unverified": 3,
+    "acceptanceResult": {
+     "state": "passed",
+     "runId": "R-91417-verify",
+     "endedAt": -1,
+     "targetBranch": "dev",
+     "total": 7,
+     "unverified": 3,
+     "items": [
+      {
+       "no": 1,
+       "id": "C1",
+       "description": "偏好页展示小幅、标准、宽幅三个尺寸选项。",
+       "status": "pass",
+       "criteria": [
+        "C1"
+       ],
+       "passed": true,
+       "reason": ""
+      },
+      {
+       "no": 2,
+       "id": "C2",
+       "description": "切换输出格式后仅展示支持的尺寸。",
+       "status": "pass",
+       "criteria": [
+        "C2"
+       ],
+       "passed": true,
+       "reason": ""
+      },
+      {
+       "no": 3,
+       "id": "C3",
+       "description": "保存后重新打开偏好页，尺寸选择保持原值。",
+       "status": "pass",
+       "criteria": [
+        "C3"
+       ],
+       "passed": true,
+       "reason": ""
+      },
+      {
+       "no": 4,
+       "id": "C4",
+       "description": "使用键盘可打开菜单、移动选项并确认选择。",
+       "status": "pass",
+       "criteria": [
+        "C4"
+       ],
+       "passed": true,
+       "reason": ""
+      },
+      {
+       "no": 5,
+       "id": "C5",
+       "description": "读取历史草稿时按导出格式补齐缺失的宽高。",
+       "status": "unverified",
+       "criteria": [
+        "C5"
+       ],
+       "passed": false,
+       "reason": "本次验收没有覆盖该项"
+      },
+      {
+       "no": 6,
+       "id": "C6",
+       "description": "移动端窄屏下，尺寸选择菜单不越过视口右侧边界。",
+       "status": "unverified",
+       "criteria": [
+        "C6"
+       ],
+       "passed": false,
+       "reason": "本次验收没有覆盖该项"
+      },
+      {
+       "no": 7,
+       "id": "C7",
+       "description": "接口返回未知尺寸值时，偏好页显示降级提示，并保留已保存的尺寸。",
+       "status": "unverified",
+       "criteria": [
+        "C7"
+       ],
+       "passed": false,
+       "reason": "本次验收没有覆盖该项"
+      }
+     ]
+    },
+    "taskTitle": "为预览导出提供尺寸预设",
+    "unverifiedMerge": {
+     "runId": "R-91417-verify",
+     "totalChecks": 7,
+     "passedChecks": 4,
+     "unverifiedCriteria": [
+      {
+       "id": "C5",
+       "description": "读取历史草稿时按导出格式补齐缺失的宽高。"
+      },
+      {
+       "id": "C6",
+       "description": "移动端窄屏下，尺寸选择菜单不越过视口右侧边界。"
+      },
+      {
+       "id": "C7",
+       "description": "接口返回未知尺寸值时，偏好页显示降级提示，并保留已保存的尺寸。"
+      }
+     ],
+     "branch": "cadora/T-91417",
+     "state": "pending"
+    },
+    "headline": "为预览导出提供尺寸预设 存在未覆盖的验收项，已暂缓自动合并",
+    "detail": "检查通过，部分验收标准未验证",
+    "evidence": [
+     {
+      "kind": "checks",
+      "label": "检查结果"
+     }
+    ],
+    "actions": [
+     {
+      "id": "back",
+      "label": "打回"
+     },
+     {
+      "id": "merge",
+      "label": "合并",
+      "primary": true
+     }
+    ]
+   }
+  },
+  {
+   "id": "cad-group-decision",
+   "conversationId": "group:cadora",
+   "author": "pm",
+   "kind": "decision",
+   "at": -3600,
+   "body": {
+    "decisionId": "D-49-group",
+    "taskId": "T-91049",
+    "question": "T-91049 已达重试上限，接下来怎么处理？",
+    "context": "送审路由检查仍未通过，当前分支和运行记录已保留。",
+    "options": [
+     {
+      "id": "pause",
+      "label": "暂停排查",
+      "detail": "先核对送审路由检查的失败原因",
+      "recommended": true
+     },
+     {
+      "id": "retry",
+      "label": "增加一次运行机会",
+      "detail": "由原开发 Bot 继续修复"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cad-update-anomaly",
+   "conversationId": "group:cadora",
+   "author": "pm",
+   "kind": "event",
+   "at": -2400,
+   "body": {
+    "level": "abnormal",
+    "statusSummary": "外部推送触发重跑",
+    "taskId": "T-91048",
+    "text": "我发现 dev 收到一笔额外推送（7d35703），已经安排 T-91048 重跑检查。"
+   }
+  },
+  {
+   "id": "cad-update-merged",
+   "conversationId": "group:cadora",
+   "author": "pm",
+   "kind": "event",
+   "at": -1800,
+   "body": {
+    "level": "milestone",
+    "statusSummary": "合并成功",
+    "taskId": "T-91193",
+    "text": "我把 T-91193 合并到 dev 了（4e25825）"
+   }
+  },
+  {
+   "id": "cad-update-retry",
+   "conversationId": "group:cadora",
+   "author": "pm",
+   "kind": "event",
+   "at": -1500,
+   "body": {
+    "level": "process",
+    "statusSummary": "自动合并重试",
+    "taskId": "T-91050",
+    "text": "我拉取了新的交付模板分支，正在重新发起合并。",
+    "detail": "git push: exit status 1\nTo repo.cadora.example/demo/cadora\n ! [rejected] HEAD -> cadora/T-91050 (fetch first)\nerror: failed to push some refs to repo.cadora.example/demo/cadora"
+   }
+  },
+  {
+   "id": "cad-update-cleanup",
+   "conversationId": "group:cadora",
+   "author": "bot:cad-ops",
+   "kind": "text",
+   "at": -1200,
+   "body": {
+    "system": true,
+    "level": "process",
+    "statusSummary": "清理工作目录 2201170739字节",
+    "text": "我清理了 8 个工作目录、1 个临时分支，释放了 2201170739 字节空间。"
+   }
+  },
+  {
+   "id": "cad-update-legacy",
+   "conversationId": "group:cadora",
+   "author": "pm",
+   "kind": "event",
+   "at": -900,
+   "body": {
+    "taskId": "T-91050",
+    "text": "我已把交付模板写进 .cadora/rules/sample-delivery-record.md。"
+   }
+  },
+  {
+   "id": "cad-update-knowledge",
+   "conversationId": "group:cadora",
+   "author": "pm",
+   "kind": "event",
+   "at": -600,
+   "body": {
+    "level": "milestone",
+    "statusSummary": "知识写入成功",
+    "taskId": "T-91050",
+    "text": "我把 T-91050 的交付模板合并到了 dev（11c29e2）"
+   }
+  },
+  {
+   "id": "cad-plan-ready",
+   "conversationId": "group:cadora",
+   "author": "bot:cad-plan",
+   "kind": "result",
+   "at": -180,
+   "body": {
+    "taskId": "T-91060",
+    "phase": "result",
+    "outcome": "info",
+    "headline": "方案 v2 已完成，待确认",
+    "detail": "新增摘录索引及 2 个读写接口"
+   }
+  },
+  {
+   "id": "cad-p2",
+   "conversationId": "pm:cadora",
+   "author": "pm",
+   "kind": "text",
+   "at": -360000,
+   "body": {
+    "text": "我查了另外两项任务。\n\n1. T-91049 已跑满 11 次，送审路由检查仍未通过。我会等你调整重试上限。\n2. T-91048 正在验收，刻度 Bot 在检查切换项目后能否清空批次选择。"
+   }
+  },
+  {
+   "id": "cad-p3",
+   "conversationId": "pm:cadora",
+   "author": "user",
+   "kind": "text",
+   "at": -120000,
+   "body": {
+    "text": "请验收先看工作区切换，送审选项等失败输出齐了再定。"
+   }
+  },
+  {
+   "id": "pm:cadora-design",
+   "conversationId": "pm:cadora",
+   "author": "bot:cad-design",
+   "kind": "prototype",
+   "at": -102600,
+   "body": {
+    "taskId": "T-91248",
+    "prototypeId": "P-cad-handoff-notes",
+    "version": 2,
+    "state": "draft",
+    "branch": "cadora/T-91248",
+    "commitSha": "e300c0bfcb7d",
+    "site": true,
+    "screenshots": [
+     {
+      "name": "记录操作菜单",
+      "viewport": 375,
+      "artifactId": "mock-shot-2-0-375"
+     },
+     {
+      "name": "记录操作菜单",
+      "viewport": 1280,
+      "artifactId": "mock-shot-2-0-1280"
+     },
+     {
+      "name": "摘录册列表",
+      "viewport": 375,
+      "artifactId": "mock-shot-2-1-375"
+     },
+     {
+      "name": "摘录册列表",
+      "viewport": 1280,
+      "artifactId": "mock-shot-2-1-1280"
+     },
+     {
+      "name": "摘录册空状态",
+      "viewport": 375,
+      "artifactId": "mock-shot-2-2-375"
+     },
+     {
+      "name": "摘录册空状态",
+      "viewport": 1280,
+      "artifactId": "mock-shot-2-2-1280"
+     },
+     {
+      "name": "撤下摘录撤销",
+      "viewport": 375,
+      "artifactId": "mock-shot-2-3-375"
+     },
+     {
+      "name": "撤下摘录撤销",
+      "viewport": 1280,
+      "artifactId": "mock-shot-2-3-1280"
+     },
+     {
+      "name": "跳回原记录",
+      "viewport": 375,
+      "artifactId": "mock-shot-2-4-375"
+     },
+     {
+      "name": "跳回原记录",
+      "viewport": 1280,
+      "artifactId": "mock-shot-2-4-1280"
+     }
+    ],
+    "note": "摘录操作位于长按菜单，撤下摘录后 5 秒内可以撤销。"
+   }
+  },
+  {
+   "id": "pm:cadora-report",
+   "conversationId": "pm:cadora",
+   "author": "bot:cad-dev",
+   "kind": "investigation",
+   "at": -101400,
+   "body": {
+    "taskId": "T-91246",
+    "title": "排查工作区切换时的批次残留",
+    "report": {
+     "conclusion": "两个项目共用了同一组批次选择，切换项目时需自动清空旧批次。",
+     "evidence_level": "code",
+     "evidence": [
+      {
+       "file": "demo-ui/board/batch-filter.tsx",
+       "note": "现象复现：切换项目时可稳定复现旧批次残留"
+      }
+     ]
+    },
+    "routed": {
+     "tasks": [
+      "T-91247"
+     ],
+     "decisions": [],
+     "memories": []
+    }
+   }
+  },
+  {
+   "id": "pm:cadora-commit",
+   "conversationId": "pm:cadora",
+   "author": "bot:cad-dev",
+   "kind": "result",
+   "at": -96000,
+   "body": {
+    "phase": "result",
+    "taskId": "T-91048",
+    "headline": "已提交批次过滤的修改。",
+    "commit": {
+     "count": 2,
+     "branch": "cadora/T-91048",
+     "sha": "dbe41bc",
+     "files": [
+      {
+       "path": "demo-ui/board/batch-filter.tsx",
+       "added": 12,
+       "deleted": 4
+      },
+      {
+       "path": "demo-ui/navigation/workspaces.tsx",
+       "added": 6,
+       "deleted": 1
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "cad-p4",
+   "conversationId": "pm:cadora",
+   "author": "pm",
+   "kind": "text",
+   "at": -60000,
+   "body": {
+    "text": "我会盯着 T-91048 的验收结果，归档索引的草案在 KP-12 里。"
+   }
+  },
+  {
+   "id": "cad-progress-done",
+   "conversationId": "pm:cadora",
+   "author": "pm",
+   "kind": "progress",
+   "at": -9600,
+   "body": {
+    "done": true,
+    "steps": [
+     {
+      "label": "理解你的需求",
+      "state": "done"
+     },
+     {
+      "label": "查看任务和约束",
+      "state": "done"
+     },
+     {
+      "label": "拆解任务、写验收标准",
+      "state": "done"
+     },
+     {
+      "label": "派工",
+      "state": "done"
+     },
+     {
+      "label": "写回复",
+      "state": "done"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cad-p5",
+   "conversationId": "pm:cadora",
+   "author": "pm",
+   "kind": "text",
+   "at": -7200,
+   "body": {
+    "text": "我已把批次索引和直接送审拆成两项，等改动就绪会在群里叫验收。"
+   }
+  },
+  {
+   "id": "cad-p6",
+   "conversationId": "pm:cadora",
+   "author": "user",
+   "kind": "text",
+   "at": -4800,
+   "body": {
+    "text": "窄屏预览从三列变两列时会跳一下，帮我看看是哪条规则在抢宽度。"
+   }
+  },
+  {
+   "id": "cad-progress",
+   "conversationId": "pm:cadora",
+   "author": "pm",
+   "kind": "progress",
+   "at": -2400,
+   "body": {
+    "done": false,
+    "steps": [
+     {
+      "label": "核对网格与视口宽度",
+      "state": "done"
+     },
+     {
+      "label": "调查预览网格尺寸漂移",
+      "state": "active"
+     },
+     {
+      "label": "核对窄屏重排分支",
+      "state": "todo"
+     },
+     {
+      "label": "整理修复方案",
+      "state": "todo"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cad-built",
+   "conversationId": "pm:cadora",
+   "author": "pm",
+   "kind": "decision",
+   "at": -12000,
+   "body": {
+    "decisionId": "D-built",
+    "question": "按这个草案建 2 个任务吗？",
+    "resolved": true,
+    "chosen": "create",
+    "options": [
+     {
+      "id": "create",
+      "label": "按这个建",
+      "detail": ""
+     }
+    ],
+    "createdTasks": [
+     {
+      "id": "T-91048",
+      "assignee": "折纸 Bot"
+     },
+     {
+      "id": "T-91049",
+      "assignee": "折纸 Bot"
+     }
+    ]
+   }
+  },
+  {
+   "id": "cad-limit",
+   "conversationId": "pm:cadora",
+   "author": "pm",
+   "kind": "decision",
+   "at": -18000,
+   "body": {
+    "decisionId": "D-limit",
+    "taskId": "T-91049",
+    "question": "任务已达重试上限，怎么处理？",
+    "context": "已使用全部 11 次运行机会，送审路由检查仍失败。可增加一次运行机会或暂停排查。",
+    "options": [
+     {
+      "id": "pause",
+      "label": "暂停任务，先排查",
+      "detail": "保留当前分支和运行记录",
+      "recommended": true
+     },
+     {
+      "id": "retry",
+      "label": "增加一次运行机会",
+      "detail": ""
+     }
+    ]
+   }
+  },
+  {
+   "id": "cad-draft",
+   "conversationId": "pm:cadora",
+   "author": "pm",
+   "kind": "decision",
+   "at": -24000,
+   "body": {
+    "decisionId": "D-draft",
+    "question": "按这个草案建 2 个任务吗？",
+    "draft": {
+     "summary": "按工作区拆出两项改动：补充交付批次索引，以及支持草稿直接送审。",
+     "tasks": [
+      {
+       "title": "为待交付任务建立批次索引",
+       "assignee": "折纸 Bot",
+       "criteria": [
+        "旧任务没有批次时归入未分组。",
+        "按批次查询时保持原有排序。",
+        "清空选择时恢复全部任务。"
+       ]
+      },
+      {
+       "title": "在草稿详情提供直接送审操作",
+       "assignee": "浮标 Bot",
+       "criteria": [
+        "有预览的草稿保留确认步骤。",
+        "送审成功后显示审核队列位置。",
+        "送审失败时显示可展开的错误输出。"
+       ]
+      }
+     ]
+    },
+    "options": [
+     {
+      "id": "create",
+      "label": "按这个建",
+      "detail": "",
+      "recommended": true
+     },
+     {
+      "id": "revise",
+      "label": "调整草案",
+      "detail": ""
+     }
+    ]
+   }
+  },
+  {
+   "id": "m1",
+   "conversationId": "pm:mist-tide",
+   "author": "user",
+   "kind": "text",
+   "at": -11520000,
+   "body": {
+    "text": "展签没有插图时会留出一块空白"
    }
   },
   {
    "id": "m2",
-   "conversationId": "pm:cc",
+   "conversationId": "pm:mist-tide",
    "author": "pm",
    "kind": "text",
-   "at": -11159970,
+   "at": -11160000,
    "body": {
-    "text": "收到。我建了 T-21，验收标准写了 3 条（含 375px 宽度不遮挡按钮），派给码头。"
+    "text": "我把 T-91021 给了页帆 Bot，验收时会用缺插图的展签核对 375px 布局。"
    }
   },
   {
    "id": "m3",
-   "conversationId": "pm:cc",
+   "conversationId": "pm:mist-tide",
    "author": "user",
    "kind": "text",
-   "at": -3599970,
+   "at": -3600000,
    "body": {
-    "text": "再加个收藏功能吧，聊天里的消息能收藏，有个收藏夹页面"
+    "text": "我想把观察记录里有用的片段放进摘录册，回看时能找到原记录。"
    }
   },
   {
    "id": "m4",
-   "conversationId": "pm:cc",
+   "conversationId": "pm:mist-tide",
    "author": "pm",
    "kind": "text",
-   "at": -3419970,
+   "at": -3420000,
    "body": {
-    "text": "这个有新页面和新交互，我先让阿绘 出原型，你确认后再拆开发。收藏 API（T-23）会等原型通过后开工。"
+    "text": "我让珊枝 Bot 先做摘录操作和回跳的预览，确认后再开始 T-91023 的存储工作。"
    }
   },
   {
    "id": "m5",
-   "conversationId": "pm:cc",
-   "author": "bot:cc-design-1",
+   "conversationId": "pm:mist-tide",
+   "author": "bot:mist-tide-design-1",
    "kind": "prototype",
-   "at": -1079970,
+   "at": -1080000,
    "body": {
-    "taskId": "T-22",
+    "taskId": "T-91022",
     "prototypeId": "P-9",
     "version": 2,
-    "note": "按你的意见：收藏入口改成长按菜单；收藏夹按时间倒序，空状态带返回入口。",
+    "note": "第二版将摘录入口移至记录菜单，空列表提供返回入口。",
     "state": "draft"
    }
   },
   {
    "id": "m6",
-   "conversationId": "pm:cc",
+   "conversationId": "pm:mist-tide",
    "author": "pm",
    "kind": "result",
-   "at": -719970,
+   "at": -720000,
    "body": {
-    "taskId": "T-21",
+    "taskId": "T-91021",
     "phase": "result",
     "outcome": "pass",
-    "headline": "T-21 签到页头像已修好，等你合并",
-    "detail": "12 项检查通过，1 项基线失败（登录页的老问题，与本次无关）",
+    "headline": "T-91021 展签插图已支持占位，等你合并",
+    "detail": "窄屏插图占位缩为 52px，登记操作独立成行。8 项检查通过，预览外框保留 1 项已有的基线警告。",
     "evidence": [
      {
       "kind": "screenshot",
-      "label": "375px 截图"
+      "label": "展签示意 · 375px",
+      "artifactId": "mock-shot-3-0-375"
      },
      {
       "kind": "checks",
       "label": "检查结果"
-     },
-     {
-      "kind": "link",
-      "label": "预览"
      }
     ],
     "actions": [
@@ -652,24 +3639,29 @@
   },
   {
    "id": "m7",
-   "conversationId": "pm:cc",
+   "conversationId": "pm:mist-tide",
    "author": "pm",
    "kind": "decision",
-   "at": -599970,
+   "at": -600000,
    "body": {
     "decisionId": "D-7",
-    "taskId": "T-16",
-    "question": "T-16 照片生成队列已经打回 3 次，每次都卡在 ComfyUI 超时上。怎么处理？",
+    "taskId": "T-91016",
+    "question": "T-91016 缩略图队列连续三次卡在渲染器超时，接下来如何处理？",
     "options": [
      {
       "id": "spike",
       "label": "先做一次调研",
-      "detail": "限 30 分钟，搞清 ComfyUI 的超时和取消机制，再定方案",
+      "detail": "限时半小时，核对渲染器能否主动释放超时请求",
       "recommended": true
      },
      {
+      "id": "skip",
+      "label": "跳过这一步",
+      "detail": "跳过验收，等待你合并"
+     },
+     {
       "id": "continue",
-      "label": "继续让码头 修",
+      "label": "交回页帆 Bot",
       "detail": "再给 2 次机会"
      },
      {
@@ -682,152 +3674,207 @@
   },
   {
    "id": "g1",
-   "conversationId": "group:cc",
+   "conversationId": "group:mist-tide",
    "author": "pm",
    "kind": "dispatch",
-   "at": -11159970,
+   "at": -11160000,
    "body": {
-    "to": "cc-dev-1",
-    "taskId": "T-21",
-    "title": "签到页头像不显示",
-    "note": "你说签到页头像不显示了。先复现，再修；375px 下头像不能挡住签到按钮。",
+    "to": "mist-tide-dev-1",
+    "taskId": "T-91021",
+    "title": "展签插图缺失时补占位",
+    "note": "为缺少插图的展签补占位。375px 宽度下登记按钮应保持可点击。",
     "criteria": 3
    }
   },
   {
    "id": "g2",
-   "conversationId": "group:cc",
-   "author": "bot:cc-dev-1",
+   "conversationId": "group:mist-tide",
+   "author": "bot:mist-tide-dev-1",
    "kind": "text",
-   "at": -10979970,
+   "at": -10980000,
    "body": {
     "to": "pm",
-    "taskId": "T-21",
-    "text": "收到，先在 VPS-A 上复现。"
+    "taskId": "T-91021",
+    "text": "我先用空白展签复现插图缺失。"
    }
   },
   {
    "id": "g3",
-   "conversationId": "group:cc",
-   "author": "bot:cc-dev-1",
+   "conversationId": "group:mist-tide",
+   "author": "bot:mist-tide-dev-1",
    "kind": "result",
-   "at": -9359970,
+   "at": -9360000,
    "body": {
-    "taskId": "T-21",
+    "taskId": "T-91021",
     "phase": "result",
     "outcome": "info",
     "headline": "已提交 3 个文件",
-    "detail": "头像组件、签到页、首字母占位逻辑 · 24 分钟"
+    "detail": "插图组件、展签页、中性图形占位逻辑 · 24 分钟"
    }
   },
   {
    "id": "g4",
-   "conversationId": "group:cc",
+   "conversationId": "group:mist-tide",
    "author": "pm",
    "kind": "text",
-   "at": -9287970,
+   "at": -9288000,
    "body": {
-    "to": "cc-verify-1",
-    "taskId": "T-21",
-    "text": "T-21 交给你验收，按验收标准 C1–C3 来。"
+    "to": "mist-tide-verify-1",
+    "taskId": "T-91021",
+    "text": "我把 T-91021 交给你验收，请重点看窄屏登记按钮。"
    }
   },
   {
    "id": "g5",
-   "conversationId": "group:cc",
-   "author": "bot:cc-verify-1",
+   "conversationId": "group:mist-tide",
+   "author": "bot:mist-tide-verify-1",
    "kind": "result",
-   "at": -8639970,
+   "at": -8640000,
    "body": {
-    "taskId": "T-21",
+    "taskId": "T-91021",
     "phase": "result",
     "outcome": "fail",
-    "headline": "C3 不通过：375px 下头像遮挡签到按钮",
+    "headline": "C3 不通过：375px 下插图遮挡登记按钮",
+    "detail": "命令：pnpm test exhibit-label --viewport=375\n退出码：1\nC3 FAIL · 插图底部与登记按钮重叠 12px",
     "evidence": [
      {
       "kind": "screenshot",
-      "label": "375px 截图"
+      "label": "重叠示意 · 375px",
+      "artifactId": "mock-shot-3-1-375"
      }
     ]
    }
   },
   {
    "id": "g6",
-   "conversationId": "group:cc",
+   "conversationId": "group:mist-tide",
    "author": "pm",
    "kind": "dispatch",
-   "at": -8603970,
+   "at": -8604000,
    "body": {
-    "to": "cc-dev-1",
-    "taskId": "T-21",
-    "title": "签到页头像不显示",
-    "note": "C3 没过：375px 下头像挡住了签到按钮。失败报告和截图已附上，改完再交验收。",
+    "to": "mist-tide-dev-1",
+    "taskId": "T-91021",
+    "title": "展签插图缺失时补占位",
+    "note": "C3 没过：375px 下插图挡住了登记按钮。失败报告和截图已附上，改完再交验收。",
     "criteria": 3,
     "rework": true
    }
   },
   {
    "id": "g7",
-   "conversationId": "group:cc",
-   "author": "bot:cc-dev-1",
+   "conversationId": "group:mist-tide",
+   "author": "bot:mist-tide-dev-1",
    "kind": "text",
-   "at": -4319970,
+   "at": -4320000,
    "body": {
     "to": "pm",
-    "taskId": "T-21",
-    "text": "改好了：头像在窄屏下缩到 56px，按钮下移 8px。"
+    "taskId": "T-91021",
+    "text": "我调整了展签插图的占位尺寸，请 @贝尺 Bot 复验登记按钮。",
+    "detail": "$ pnpm test exhibit-label --viewport=375\nPASS · 插图占位宽度 52px，登记按钮可点击\n$ pnpm test exhibit-label --viewport=768\nPASS · 插图与登记按钮保持分行"
    }
   },
   {
    "id": "g8",
-   "conversationId": "group:cc",
+   "conversationId": "group:mist-tide",
    "author": "pm",
    "kind": "dispatch",
-   "at": -3299970,
+   "at": -3300000,
    "body": {
-    "to": "cc-design-1",
-    "taskId": "T-22",
-    "title": "收藏功能：消息收藏和收藏夹页面",
-    "note": "有新页面和新交互，先出可点的原型。参考设计规范里的列表和空状态。",
+    "to": "mist-tide-design-1",
+    "taskId": "T-91022",
+    "title": "标本摘录入口与浏览页设计",
+    "note": "有新页面和新交互，先出可点的原型。参考设计规范里的列表和空状态。摘录操作放在消息长按菜单里，桌面端右键也要能打开同一个菜单；摘录册页面按摘录时间倒序，每条显示原记录的发送人、所在会话和时间，点开跳回原记录并高亮两秒。空状态写清楚如何摘录，并给一个返回记录的按钮。撤下摘录要能撤销，撤销入口保留 5 秒。原型先覆盖 375 和 1280 两个宽度。",
     "criteria": 3
    }
   },
   {
-   "id": "g9",
-   "conversationId": "group:cc",
-   "author": "system",
-   "kind": "event",
-   "at": -2399970,
-   "body": {
-    "text": "T-18 挂起：VPS-A 上 Codex 额度用尽，14:00 后自动续跑"
-   }
-  },
-  {
-   "id": "g10",
-   "conversationId": "group:cc",
-   "author": "bot:cc-design-1",
+   "id": "g9a",
+   "conversationId": "group:mist-tide",
+   "author": "bot:mist-tide-design-1",
    "kind": "prototype",
-   "at": -1079970,
+   "at": -1800000,
    "body": {
-    "taskId": "T-22",
+    "taskId": "T-91022",
     "prototypeId": "P-9",
-    "version": 2,
-    "note": "收藏入口改成长按菜单；收藏夹按时间倒序，空状态带返回入口。",
-    "state": "draft"
+    "version": 1,
+    "note": "第一版：摘录操作放在消息右上角的星标，摘录册按会话分组。",
+    "state": "rejected",
+    "branch": "cadora/T-91022-design",
+    "commitSha": "b54177d5c366",
+    "site": true,
+    "screenshots": [
+     {
+      "name": "记录操作菜单",
+      "viewport": 375,
+      "artifactId": "mock-shot-1-0-375"
+     },
+     {
+      "name": "记录操作菜单",
+      "viewport": 1280,
+      "artifactId": "mock-shot-1-0-1280"
+     },
+     {
+      "name": "摘录册列表",
+      "viewport": 375,
+      "artifactId": "mock-shot-1-1-375"
+     },
+     {
+      "name": "摘录册列表",
+      "viewport": 1280,
+      "artifactId": "mock-shot-1-1-1280"
+     },
+     {
+      "name": "摘录册空状态",
+      "viewport": 375,
+      "artifactId": "mock-shot-1-2-375"
+     },
+     {
+      "name": "摘录册空状态",
+      "viewport": 1280,
+      "artifactId": "mock-shot-1-2-1280"
+     },
+     {
+      "name": "撤下摘录撤销",
+      "viewport": 375,
+      "artifactId": "mock-shot-1-3-375"
+     },
+     {
+      "name": "撤下摘录撤销",
+      "viewport": 1280,
+      "artifactId": "mock-shot-1-3-1280"
+     },
+     {
+      "name": "跳回原记录",
+      "viewport": 375,
+      "artifactId": "mock-shot-1-4-375"
+     },
+     {
+      "name": "跳回原记录",
+      "viewport": 1280,
+      "artifactId": "mock-shot-1-4-1280"
+     }
+    ]
    }
   },
   {
    "id": "g11",
-   "conversationId": "group:cc",
-   "author": "bot:cc-verify-1",
+   "conversationId": "group:mist-tide",
+   "author": "bot:mist-tide-verify-1",
    "kind": "result",
-   "at": -719970,
+   "at": -720000,
    "body": {
-    "taskId": "T-21",
+    "taskId": "T-91021",
     "phase": "result",
     "outcome": "pass",
-    "headline": "T-21 通过：12 项通过 · 1 项基线失败",
-    "detail": "基线失败是登录页的老问题，和这次无关",
+    "headline": "T-91021 通过：8 项通过 · 1 项基线失败",
+    "detail": "已有的预览边框警告仍可复现，展签插图与登记按钮的检查均通过。",
+    "actions": [
+     {
+      "id": "merge",
+      "label": "合并",
+      "primary": true
+     }
+    ],
     "evidence": [
      {
       "kind": "screenshot",
@@ -842,107 +3889,333 @@
   },
   {
    "id": "g12",
-   "conversationId": "group:cc",
+   "conversationId": "group:mist-tide",
    "author": "pm",
    "kind": "text",
-   "at": -659970,
+   "at": -660000,
    "body": {
-    "taskId": "T-21",
-    "text": "T-21 验收通过，已放进你的收件箱等合并。"
+    "taskId": "T-91021",
+    "text": "我把 T-91021 的验收证据放进收件箱了，等确认合并。"
    }
   },
   {
    "id": "g13",
-   "conversationId": "group:cc",
+   "conversationId": "group:mist-tide",
    "author": "pm",
    "kind": "dispatch",
-   "at": -419970,
+   "at": -420000,
    "body": {
-    "to": "cc-dev-2",
-    "taskId": "T-19",
-    "title": "换装接口偶发超时",
-    "note": "连续换装 20 次 P95 要低于 1.5s；本地模型不可用时 3 秒内返回可读错误。",
+    "to": "mist-tide-dev-2",
+    "taskId": "T-91019",
+    "title": "展签预览请求偶发超时",
+    "note": "连续预览展签 20 次 P95 要低于 1.5s；预览服务不可用时 3 秒内返回可读错误。",
     "criteria": 2
    }
   },
   {
    "id": "g14",
-   "conversationId": "group:cc",
-   "author": "bot:cc-dev-2",
+   "conversationId": "group:mist-tide",
+   "author": "bot:mist-tide-dev-2",
    "kind": "text",
-   "at": -359970,
+   "at": -360000,
    "body": {
     "to": "pm",
-    "taskId": "T-19",
-    "text": "开工合约：改 outfit_service.go 和 comfy_client.go，用压测脚本验证 P95。"
+    "taskId": "T-91019",
+    "text": "我准备让预览客户端先终止超时请求，再用样例展签检查耗时。"
    }
   },
   {
    "id": "g15",
-   "conversationId": "group:cc",
-   "author": "system",
+   "conversationId": "group:mist-tide",
+   "author": "pm",
    "kind": "event",
-   "at": -359970,
+   "at": -354000,
    "body": {
-    "text": "T-19 开工合约已批准"
+    "text": "我已批准 T-91019 的开工合约，请 @砾印 Bot 先验证渲染超时。"
    }
   },
   {
    "id": "g16",
-   "conversationId": "group:cc",
+   "conversationId": "group:mist-tide",
    "author": "pm",
    "kind": "text",
-   "at": -179970,
+   "at": -180000,
    "body": {
-    "to": "cc-verify-1",
-    "taskId": "T-20",
-    "text": "T-20 交给你验收。C2 还没有脚本，先由你判定，记一条欠账。"
+    "to": "mist-tide-verify-1",
+    "taskId": "T-91020",
+    "text": "我把 T-91020 交给你验收，C2 请先手工检查草稿归档行为。"
    }
   },
   {
    "id": "g17",
-   "conversationId": "group:cc",
-   "author": "bot:cc-verify-1",
+   "conversationId": "group:mist-tide",
+   "author": "bot:mist-tide-verify-1",
    "kind": "text",
-   "at": -149970,
+   "at": -150000,
    "body": {
     "to": "pm",
-    "taskId": "T-20",
-    "text": "收到，开始跑。"
+    "taskId": "T-91020",
+    "text": "我先用一条有归还日期的借展申请跑验收。"
+   }
+  },
+  {
+   "id": "g-design-progress",
+   "conversationId": "group:mist-tide",
+   "author": "bot:mist-tide-design-1",
+   "kind": "result",
+   "at": -120000,
+   "body": {
+    "phase": "progress",
+    "taskId": "T-91034",
+    "designVersion": 1,
+    "headline": "正在对比手机和电脑上的两种分组方案。"
+   }
+  },
+  {
+   "id": "g10",
+   "conversationId": "group:mist-tide",
+   "author": "bot:mist-tide-design-1",
+   "kind": "prototype",
+   "at": -90000,
+   "body": {
+    "taskId": "T-91022",
+    "prototypeId": "P-9",
+    "version": 2,
+    "note": "已完成手机和电脑端的标本摘录改版。长按记录即可摘录，摘录册按时间倒序排列，撤下摘录后 5 秒内可撤销。",
+    "state": "draft",
+    "branch": "cadora/T-91022-design",
+    "commitSha": "e300c0bfcb7d",
+    "site": true,
+    "screenshots": [
+     {
+      "name": "记录操作菜单",
+      "viewport": 375,
+      "artifactId": "mock-shot-2-0-375"
+     },
+     {
+      "name": "记录操作菜单",
+      "viewport": 1280,
+      "artifactId": "mock-shot-2-0-1280"
+     },
+     {
+      "name": "摘录册列表",
+      "viewport": 375,
+      "artifactId": "mock-shot-2-1-375"
+     },
+     {
+      "name": "摘录册列表",
+      "viewport": 1280,
+      "artifactId": "mock-shot-2-1-1280"
+     },
+     {
+      "name": "摘录册空状态",
+      "viewport": 375,
+      "artifactId": "mock-shot-2-2-375"
+     },
+     {
+      "name": "摘录册空状态",
+      "viewport": 1280,
+      "artifactId": "mock-shot-2-2-1280"
+     },
+     {
+      "name": "撤下摘录撤销",
+      "viewport": 375,
+      "artifactId": "mock-shot-2-3-375"
+     },
+     {
+      "name": "撤下摘录撤销",
+      "viewport": 1280,
+      "artifactId": "mock-shot-2-3-1280"
+     },
+     {
+      "name": "跳回原记录",
+      "viewport": 375,
+      "artifactId": "mock-shot-2-4-375"
+     },
+     {
+      "name": "跳回原记录",
+      "viewport": 1280,
+      "artifactId": "mock-shot-2-4-1280"
+     }
+    ]
+   }
+  },
+  {
+   "id": "g-design-approved",
+   "conversationId": "group:mist-tide",
+   "author": "bot:mist-tide-design-1",
+   "kind": "prototype",
+   "at": -60000,
+   "body": {
+    "taskId": "T-91017",
+    "prototypeId": "P-17",
+    "version": 1,
+    "state": "approved",
+    "branch": "cadora/T-91017",
+    "commitSha": "bf92658060",
+    "handoffBotId": "mist-tide-dev-1",
+    "review": "已通过。摘录册为空时可返回记录，存在摘录时可直接跳回原记录。",
+    "note": "已完成摘录册列表和空状态设计。手机端可单手返回记录，电脑端可并排查看摘录内容和原记录。",
+    "screenshots": [
+     {
+      "name": "摘录册列表",
+      "viewport": 375,
+      "artifactId": "mock-shot-1-1-375"
+     },
+     {
+      "name": "摘录册列表",
+      "viewport": 1280,
+      "artifactId": "mock-shot-1-1-1280"
+     },
+     {
+      "name": "摘录册空状态",
+      "viewport": 375,
+      "artifactId": "mock-shot-1-2-375"
+     },
+     {
+      "name": "摘录册空状态",
+      "viewport": 1280,
+      "artifactId": "mock-shot-1-2-1280"
+     },
+     {
+      "name": "撤下摘录撤销",
+      "viewport": 375,
+      "artifactId": "mock-shot-1-3-375"
+     },
+     {
+      "name": "撤下摘录撤销",
+      "viewport": 1280,
+      "artifactId": "mock-shot-1-3-1280"
+     },
+     {
+      "name": "跳回原记录",
+      "viewport": 375,
+      "artifactId": "mock-shot-1-4-375"
+     },
+     {
+      "name": "跳回原记录",
+      "viewport": 1280,
+      "artifactId": "mock-shot-1-4-1280"
+     }
+    ]
+   }
+  },
+  {
+   "id": "g9",
+   "conversationId": "group:mist-tide",
+   "author": "pm",
+   "kind": "text",
+   "at": -1,
+   "body": {
+    "taskId": "T-91018",
+    "text": "我暂缓给 @页帆 Bot 派工，本地暂停到期后会自动重新排队。",
+    "quota": {
+     "reminderId": "quota:demo-node-amber:Codex",
+     "target": {
+      "spaceId": "demo-node-amber",
+      "name": "Codex",
+      "localPause": true
+     },
+     "botId": "mist-tide-dev-1",
+     "taskIds": [
+      "T-91018"
+     ],
+     "runId": "R-91088",
+     "reason": "两次运行均在 4 分钟内退出且无提交",
+     "waitMinutes": 45
+    }
    }
   },
   {
    "id": "a1",
-   "conversationId": "pm:ael",
+   "conversationId": "pm:sand-bell",
    "author": "user",
    "kind": "text",
-   "at": -21599970,
+   "at": -21600000,
    "body": {
-    "text": "context 输出里加上每条规范的来源文件"
+    "text": "昨晚的巡星报告里有两个同名目标，能标出它们各自来自哪份星表吗？"
    }
   },
   {
    "id": "a2",
-   "conversationId": "pm:ael",
+   "conversationId": "pm:sand-bell",
    "author": "pm",
    "kind": "result",
-   "at": -17999970,
+   "at": -18000000,
    "body": {
-    "taskId": "T-4",
+    "taskId": "T-91004",
     "phase": "result",
     "outcome": "pass",
-    "headline": "T-4 已合并",
-    "detail": "4 项检查通过 · 直接推送到 main"
+    "headline": "报告已显示候选目标的星表来源",
+    "detail": "两份样例星表的重复名称均可区分，来源字段已随报告写入。"
    }
   },
   {
    "id": "a3",
-   "conversationId": "group:ael",
-   "author": "system",
-   "kind": "event",
-   "at": -17999970,
+   "conversationId": "group:sand-bell",
+   "author": "pm",
+   "kind": "dispatch",
+   "at": -20880000,
    "body": {
-    "text": "T-4 已合并到 main"
+    "to": "sand-bell-dev-1",
+    "taskId": "T-91004",
+    "title": "在巡星报告中标注星表来源",
+    "note": "每个候选目标记录星表别名和条目编号，缺失时显示占位。",
+    "criteria": 1
+   }
+  },
+  {
+   "id": "a4",
+   "conversationId": "group:sand-bell",
+   "author": "bot:sand-bell-dev-1",
+   "kind": "text",
+   "at": -20520000,
+   "body": {
+    "text": "我用晨弧和暮弧两份样例星表复现了同名目标。"
+   }
+  },
+  {
+   "id": "a5",
+   "conversationId": "group:sand-bell",
+   "author": "bot:sand-bell-dev-1",
+   "kind": "text",
+   "at": -19800000,
+   "body": {
+    "to": "sand-bell-pm",
+    "text": "我已给 T-91004 补上星表别名和编号，请复核缺少来源的那条报告。"
+   }
+  },
+  {
+   "id": "a6",
+   "conversationId": "group:sand-bell",
+   "author": "user",
+   "kind": "text",
+   "at": -19440000,
+   "body": {
+    "text": "我还想核对一下手机上较长的星表名。"
+   }
+  },
+  {
+   "id": "a7",
+   "conversationId": "group:sand-bell",
+   "author": "bot:sand-bell-dev-1",
+   "kind": "text",
+   "at": -19080000,
+   "body": {
+    "text": "我验证了长名称会折行，条目编号也能完整复制。",
+    "detail": "样例路径：observations/catalogues/evening-arc/outer-ring.demo.json"
+   }
+  },
+  {
+   "id": "a8",
+   "conversationId": "group:sand-bell",
+   "author": "pm",
+   "kind": "event",
+   "at": -18000000,
+   "body": {
+    "taskId": "T-91004",
+    "level": "milestone",
+    "text": "我把 T-91004 合并到 main 了，复核样例已收进巡星手册。"
    }
   },
   {
@@ -950,28 +4223,134 @@
    "conversationId": "inbox",
    "author": "inbox",
    "kind": "text",
-   "at": -3599970,
+   "at": -3600000,
    "body": {
-    "text": "今天 companion-chat 完成 1 项、等你处理 3 项；ael 很安静。Codex 额度 14:00 恢复。"
+    "text": "雾汐标本馆有一版摘录原型和一条展签改动待确认，砂铃巡星台的报告已归档。"
    }
   }
  ],
  "decisions": [
   {
+   "id": "D-50",
+   "projectId": "cadora",
+   "taskId": "T-91050",
+   "question": "T-91050 接下来怎么安排？",
+   "options": [
+    {
+     "id": "first",
+     "detail": "",
+     "label": "连接备用节点",
+     "recommended": true
+    },
+    {
+     "id": "second",
+     "detail": "",
+     "label": "暂停当前任务"
+    }
+   ],
+   "createdAt": -960000,
+   "state": "answered",
+   "choice": "first"
+  },
+  {
+   "id": "D-49-group",
+   "projectId": "cadora",
+   "taskId": "T-91049",
+   "question": "T-91049 已达重试上限，接下来怎么处理？",
+   "options": [
+    {
+     "id": "pause",
+     "label": "暂停排查",
+     "detail": "先核对送审路由检查的失败原因",
+     "recommended": true
+    },
+    {
+     "id": "retry",
+     "label": "增加一次运行机会",
+     "detail": "由原开发 Bot 继续修复"
+    }
+   ],
+   "createdAt": -3600,
+   "state": "open"
+  },
+  {
+   "id": "D-built",
+   "projectId": "cadora",
+   "taskId": "",
+   "question": "按这个草案建 2 个任务吗？",
+   "options": [
+    {
+     "id": "create",
+     "label": "按这个建",
+     "detail": ""
+    }
+   ],
+   "createdAt": -12000,
+   "state": "answered",
+   "choice": "create"
+  },
+  {
+   "id": "D-limit",
+   "projectId": "cadora",
+   "taskId": "T-91049",
+   "question": "任务已达重试上限，怎么处理？",
+   "options": [
+    {
+     "id": "pause",
+     "label": "暂停任务，先排查",
+     "detail": "保留当前分支和运行记录",
+     "recommended": true
+    },
+    {
+     "id": "retry",
+     "label": "增加一次运行机会",
+     "detail": ""
+    }
+   ],
+   "createdAt": -18000,
+   "state": "open"
+  },
+  {
+   "id": "D-draft",
+   "projectId": "cadora",
+   "taskId": "",
+   "question": "按这个草案建 2 个任务吗？",
+   "options": [
+    {
+     "id": "create",
+     "label": "按这个建",
+     "detail": "",
+     "recommended": true
+    },
+    {
+     "id": "revise",
+     "label": "调整草案",
+     "detail": ""
+    }
+   ],
+   "createdAt": -24000,
+   "state": "open"
+  },
+  {
    "id": "D-7",
-   "projectId": "cc",
-   "taskId": "T-16",
-   "question": "T-16 照片生成队列已经打回 3 次，每次都卡在 ComfyUI 超时上。怎么处理？",
+   "projectId": "mist-tide",
+   "taskId": "T-91016",
+   "question": "T-91016 缩略图队列连续三次卡在渲染器超时，接下来如何处理？",
    "options": [
     {
      "id": "spike",
      "label": "先做一次调研",
-     "detail": "限 30 分钟，搞清 ComfyUI 的超时和取消机制，再定方案",
+     "detail": "限时半小时，核对渲染器能否主动释放超时请求",
      "recommended": true
     },
     {
+     "id": "skip",
+     "label": "跳过这一步",
+     "detail": "跳过验收，等待你合并"
+    },
+    {
      "id": "continue",
-     "label": "继续让码头 修",
+     "label": "交回页帆 Bot",
      "detail": "再给 2 次机会"
     },
     {
@@ -980,63 +4359,271 @@
      "detail": "先不管这个问题"
     }
    ],
-   "createdAt": -599970,
+   "createdAt": -600000,
    "state": "open"
   }
  ],
  "debts": [
   {
    "id": "DB-1",
-   "projectId": "cc",
-   "taskId": "T-20",
-   "text": "T-20 的 C2 没有验收脚本",
+   "projectId": "mist-tide",
+   "taskId": "T-91020",
+   "text": "T-91020 的草稿归档条件待补自动检查",
    "createdAt": -3600000
   },
   {
    "id": "DB-2",
-   "projectId": "cc",
-   "taskId": "T-15",
-   "text": "T-15 的设计规范没写回",
+   "projectId": "mist-tide",
+   "taskId": "T-91015",
+   "text": "T-91015 的展签套用规范待写入",
    "createdAt": -3600000
   }
  ],
  "knowledge": {
-  "cc": {
-   ".cadora/direction.md": "# 方向\n\n## 目标\n做一个温和、不打扰的陪伴聊天应用：打开就能聊，记得用户说过的事。\n\n## 近期重点\n- 收藏和回看聊天里的重要片段\n- 手机上单手好用\n\n## 不做\n- 社交、广场、排行榜\n",
-   ".cadora/specs/api.md": "---\npaths: [server/]\n---\n# 接口规范\n\n- 接口统一返回 JSON；错误返回 `{ \"error\": { \"code\", \"message\" } }`\n- 时间一律用毫秒时间戳\n- 列表接口带 `cursor` 分页，不用页码\n",
-   ".cadora/specs/commit.md": "# 提交规范\n\n- 提交信息用中文，第一行不超过 50 字\n- 一个提交只做一件事；格式化和功能改动分开提交\n",
-   ".cadora/design/base.md": "# 基础设计规范\n\n- 主色靛蓝 `#4f46e5`，强调只用主色\n- 卡片圆角 12px，不用分割线，用间距分组\n- 触控区域至少 44×44px\n- 空、加载中、出错三种状态都要设计\n",
-   ".cadora/design/t-22.md": "# 设计规范更新（收藏功能）\n\n- 长按消息出现操作菜单（收藏、复制、删除）\n- 收藏用星标图标，已收藏为实心\n",
-   ".cadora/decisions/2026-12-02-no-login-wall.md": "# 先不做强制登录\n\n第一版不做登录墙，打开即可聊天；数据先存在本机，等有了同步需求再做账号。\n",
-   ".cadora/rules/keep-copy-short.md": "# 按钮文案不超过四个字\n\nT-12 打回过一次：设置页的按钮文案太长，在 375px 宽下换行了。以后按钮文案不超过四个字。\n"
+  "cadora": {
+   ".cadora/rules/sample-board-groups.md": "# 待交付列的批次分组\n\n## 排列顺序\n- 优先展示最早交付的批次。\n- 没有批次的卡片放进「未分组」。\n\n## 空组\n折叠空组时保留组标题，可通过键盘重新展开。\n",
+   ".cadora/rules/sample-review-lanes.md": "# 交付草稿的送审路径\n\n开启预览的草稿需要确认后送审。直接送审的草稿同时保存送审前的版本，便于比较结果。\n",
+   ".cadora/rules/sample-handoff-notes.md": "# 交接线索保留来源\n\n## 来源\n条目链接指向原记录。来源已归档时显示原会话名称，并保留可复制的摘录文本。\n",
+   ".cadora/rules/sample-preview-grid.md": "# 窄屏预览网格断点\n\n视口变窄时由三列收为两列。卡片标题在两列模式下可折行，操作区保持对齐。\n",
+   ".cadora/rules/sample-delivery-record.md": "# 交付记录模板\n\n每份记录至少包含批次编号、对应任务和验证结论。与后续批次共享的材料可通过归档索引回查。\n",
+   ".cadora/rules/sample-retention.md": "# 过期预览进入归档索引\n\n## 索引字段\n包含批次、生成时间和到期日。\n\n## 回查\n在任务详情打开对应条目，定位到最近一次可用的预览。\n",
+   ".cadora/rules/sample-batch-filter.md": "# 交付批次切换规范\n\n切换工作区后显示目标工作区的默认批次。筛选没有结果时在列表内提供清除入口。\n",
+   ".cadora/rules/sample-check-output.md": "# 送审检查保留退出信息\n\n记录触发场景、检查编号和结论。可从审核队列的失败条目打开相应的日志。\n",
+   ".cadora/rules/sample-preview-grid-v1.md": "# 旧版单列预览说明\n\n归档版本仅适用于初版预览器。后续版本按可用宽度重新排列卡片。\n",
+   ".cadora/rules/sample-export-window.md": "# 预览导出时段\n\n\n"
+  },
+  "mist-tide": {
+   ".cadora/direction.md": "# 雾汐标本馆方向\n\n## 近期目标\n- 展签可在窄屏独立预览\n- 从观察记录摘录关键片段\n- 借展归还日期可生成提醒\n",
+   ".cadora/specs/observation.md": "---\npaths: [demo/observations/]\n---\n# 观察记录编号\n\n样例记录采用 `north-window/morning` 格式，摘录保留原记录键以便回跳。\n",
+   ".cadora/specs/preview.md": "# 展签预览缓存\n\n切换展区时取消旧请求。未完成的渲染以中性插图占位。\n",
+   ".cadora/design/exhibits.md": "# 窄屏展签排布\n\n插图加载失败时保留固定高度。登记操作独立占据一行。\n",
+   ".cadora/design/t-91022.md": "# 摘录册浏览规范\n\n摘录操作放在记录菜单。摘录卡显示展区和日期，点击跳回原记录。\n",
+   ".cadora/decisions/preview-size.md": "# 展签先提供两种预览尺寸\n\n两种尺寸共用同一份展签正文。没有适配横版的插图沿用中性占位。\n",
+   ".cadora/rules/inline-drafts.md": "# 标本草案应在同页确认\n\n取消后返回原草案行，保留尚未保存的展签字段。\n"
+  },
+  "sand-bell": {
+   ".cadora/direction.md": "# 巡星台观测方向\n\n每日巡查整理候选目标，报告随附星表别名、条目编号和观测批次。\n",
+   ".cadora/specs/catalogue.md": "---\npaths: [observations/]\n---\n# 巡星报告标注星表来源\n\n## 展示\n来源显示为「星表别名 / 条目编号」。缺少来源的旧记录显示「来源待补」。\n"
   }
  },
  "proposals": [
   {
-   "id": "KP-3",
-   "projectId": "cc",
-   "path": ".cadora/rules/no-alert.md",
-   "title": "不要用系统弹窗",
-   "kind": "规则",
+   "id": "KP-12",
+   "projectId": "cadora",
+   "title": "预览归档保留索引",
+   "taskId": "T-91102",
+   "originTaskId": "T-91102",
    "source": "pm",
    "state": "open",
-   "created": -2399970,
-   "reason": "你说以后都不要用系统弹窗，写成规则后每次派工都会带上",
-   "content": "# 不要用系统弹窗\n\n他在对话里说：「以后都不要用 alert 和 confirm 弹窗」。提示一律用页面内的提示条，确认用底部弹出的面板。\n",
-   "taskId": ""
+   "category": "ops",
+   "section": "归档策略",
+   "path": ".cadora/rules/sample-preview-index.md",
+   "kind": "规则",
+   "created": -1320001,
+   "reason": "预览到期后仍可通过交付批次定位历史记录。",
+   "content": "## 保留字段\n- 记录交付批次、预览摘要和到期时间。\n- 索引保留 14 个演示日，可在到期前续期。"
+  },
+  {
+   "id": "KP-11",
+   "projectId": "cadora",
+   "title": "归档来源显示会话名称",
+   "taskId": "T-91078",
+   "originTaskId": "T-91078",
+   "source": "pm",
+   "state": "open",
+   "path": ".cadora/rules/sample-handoff-notes.md",
+   "kind": "规则",
+   "created": -1980001,
+   "reason": "线索回查时先显示可读的会话名称。",
+   "content": "## 来源\n条目链接指向原记录。来源已归档时显示原会话名称，并保留可复制的摘录文本。"
+  },
+  {
+   "id": "KP-8",
+   "projectId": "cadora",
+   "title": "待交付列的批次分组",
+   "path": ".cadora/rules/sample-board-groups.md",
+   "taskId": "T-91041",
+   "originTaskId": "T-91041",
+   "content": "## 排列顺序\n- 优先展示最早交付的批次。\n- 没有批次的卡片放进「未分组」。\n\n## 空组\n折叠空组时保留组标题，可通过键盘重新展开。",
+   "reason": "按交付批次聚合卡片，组标题显示剩余任务数。",
+   "kind": "规则",
+   "source": "pm",
+   "state": "approved",
+   "created": -176400001,
+   "reviewed": 1797163964682,
+   "reviewer": "纸鲸演示员"
+  },
+  {
+   "id": "KP-7",
+   "projectId": "cadora",
+   "title": "交付草稿的送审路径",
+   "path": ".cadora/rules/sample-review-lanes.md",
+   "taskId": "T-91049",
+   "originTaskId": "T-91049",
+   "content": "开启预览的草稿需要确认后送审。直接送审的草稿同时保存送审前的版本，便于比较结果。",
+   "reason": "草稿根据预览确认情况进入对应审核入口。",
+   "kind": "规则",
+   "source": "pm",
+   "state": "approved",
+   "created": -262800001,
+   "reviewed": 1797077564682,
+   "reviewer": "纸鲸演示员"
+  },
+  {
+   "id": "KP-6",
+   "projectId": "cadora",
+   "title": "交接线索保留来源",
+   "path": ".cadora/rules/sample-handoff-notes.md",
+   "taskId": "T-91078",
+   "originTaskId": "T-91078",
+   "content": "## 来源\n条目链接指向原记录。来源已归档时显示原会话名称，并保留可复制的摘录文本。",
+   "reason": "每条线索附上来源会话和产生时间。",
+   "kind": "规则",
+   "source": "pm",
+   "state": "approved",
+   "created": -349200001,
+   "reviewed": 1796991164682,
+   "reviewer": "纸鲸演示员"
+  },
+  {
+   "id": "KP-5",
+   "projectId": "cadora",
+   "title": "窄屏预览网格断点",
+   "path": ".cadora/rules/sample-preview-grid.md",
+   "taskId": "T-91045",
+   "originTaskId": "T-91045",
+   "content": "视口变窄时由三列收为两列。卡片标题在两列模式下可折行，操作区保持对齐。",
+   "reason": "边栏宽度变化时同步重算预览网格。",
+   "kind": "规则",
+   "source": "pm",
+   "state": "approved",
+   "created": -349200001,
+   "reviewed": 1796991164682,
+   "reviewer": "纸鲸演示员"
+  },
+  {
+   "id": "KP-4",
+   "projectId": "cadora",
+   "title": "交付记录模板",
+   "path": ".cadora/rules/sample-delivery-record.md",
+   "taskId": "T-91050",
+   "originTaskId": "T-91050",
+   "content": "每份记录至少包含批次编号、对应任务和验证结论。与后续批次共享的材料可通过归档索引回查。",
+   "reason": "交付记录汇总批次、验证结果和归档位置。",
+   "kind": "规则",
+   "source": "pm",
+   "state": "approved",
+   "created": -522000001,
+   "reviewed": 1796818364682,
+   "reviewer": "纸鲸演示员"
+  },
+  {
+   "id": "KP-3",
+   "projectId": "cadora",
+   "title": "过期预览进入归档索引",
+   "path": ".cadora/rules/sample-retention.md",
+   "taskId": "T-91108",
+   "originTaskId": "T-91108",
+   "content": "## 索引字段\n包含批次、生成时间和到期日。\n\n## 回查\n在任务详情打开对应条目，定位到最近一次可用的预览。",
+   "reason": "归档索引保留摘要与有效期。",
+   "kind": "规则",
+   "source": "pm",
+   "state": "approved",
+   "created": -608400001,
+   "reviewed": 1796731964682,
+   "reviewer": "纸鲸演示员"
   },
   {
    "id": "KP-2",
-   "projectId": "cc",
-   "path": ".cadora/design/t-22.md",
-   "title": "设计规范更新（收藏功能）",
+   "projectId": "cadora",
+   "title": "交付批次切换规范",
+   "path": ".cadora/rules/sample-batch-filter.md",
+   "taskId": "T-91048",
+   "originTaskId": "T-91048",
+   "content": "切换工作区后显示目标工作区的默认批次。筛选没有结果时在列表内提供清除入口。",
+   "reason": "各工作区独立维护批次选择。",
+   "kind": "规则",
+   "source": "pm",
+   "state": "approved",
+   "created": -694800001,
+   "reviewed": 1796645564682,
+   "reviewer": "纸鲸演示员"
+  },
+  {
+   "id": "KP-1",
+   "projectId": "cadora",
+   "title": "送审检查保留退出信息",
+   "path": ".cadora/rules/sample-check-output.md",
+   "taskId": "T-91049",
+   "originTaskId": "T-91049",
+   "content": "记录触发场景、检查编号和结论。可从审核队列的失败条目打开相应的日志。",
+   "reason": "失败记录可展开查看命令、退出码与末尾输出。",
+   "kind": "规则",
+   "source": "pm",
+   "state": "approved",
+   "created": -781200001,
+   "reviewed": 1796559164682,
+   "reviewer": "纸鲸演示员"
+  },
+  {
+   "id": "KP-10",
+   "projectId": "cadora",
+   "title": "归档索引纳入草稿预览",
+   "taskId": "T-91108",
+   "originTaskId": "T-91108",
+   "source": "pm",
+   "state": "rejected",
+   "path": ".cadora/rules/sample-draft-index.md",
+   "kind": "规则",
+   "created": -345600001,
+   "reviewed": 1797034364682,
+   "reviewer": "纸鲸演示员",
+   "reason": "草稿变动过于频繁，纳入后难以定位正式交付记录。",
+   "content": "草稿预览与已确认预览共用索引。"
+  },
+  {
+   "id": "KP-21",
+   "projectId": "mist-tide",
+   "path": ".cadora/rules/inline-drafts.md",
+   "title": "标本草案应在同页确认",
+   "kind": "规则",
+   "source": "pm",
+   "state": "open",
+   "originTaskId": "T-91018",
+   "created": -2400000,
+   "reason": "草案确认保留当前展区与滚动位置",
+   "content": "# 标本草案应在同页确认\n\n保存前展示展区、批次和变更字段。确认或取消后回到原草案行。",
+   "taskId": ""
+  },
+  {
+   "id": "KP-20",
+   "projectId": "mist-tide",
+   "path": ".cadora/design/t-91022.md",
+   "title": "摘录册浏览规范",
    "kind": "设计规范",
    "source": "design",
    "state": "approved",
-   "taskId": "T-24",
-   "created": -10799970,
-   "reason": "设计 bot 在 T-22 定下的新规范",
-   "content": "# 设计规范更新（收藏功能）\n\n- 长按消息出现操作菜单\n"
+   "taskId": "T-91022",
+   "originTaskId": "T-91022",
+   "reviewer": "纸鲸演示员",
+   "reviewed": 1797326564683,
+   "created": -10800000,
+   "reason": "在 T-91022 核对了摘录入口与空状态",
+   "content": "# 摘录册浏览规范\n\n摘录按观察时间倒序，空列表提供返回记录的入口。"
+  },
+  {
+   "id": "KP-31",
+   "projectId": "sand-bell",
+   "path": ".cadora/rules/catalogue-alias.md",
+   "title": "星表别名采用固定短名",
+   "kind": "规则",
+   "state": "open",
+   "source": "pm",
+   "created": -14400000,
+   "originTaskId": "T-91004",
+   "reason": "避免巡星报告的来源字段跨三行",
+   "content": "# 星表别名\n\n晨弧与暮弧星表各使用固定短名，原始名称留在星表详情。",
+   "taskId": ""
   }
  ]
 }
