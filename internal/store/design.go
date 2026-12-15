@@ -330,6 +330,9 @@ func (f *flowTx) recordPrototype(runID, botID string, r RunResult) error {
 		fallback = "设计做好了"
 	}
 	note := truncate(firstNonEmpty(r.Summary, fallback), 90)
+	if len(r.DomIssues) > 0 {
+		note = truncate(note, 60) + "（自动检查：" + truncate(strings.Join(r.DomIssues, "；"), 80) + "）"
+	}
 	if _, err := f.tx.Exec("INSERT INTO prototypes(id,task_id,version,run_id,html_artifact,notes_artifact,note,screenshots,state,branch,commit_sha,created) VALUES(?,?,?,?,?,?,?,?,'draft',?,?,?)",
 		id, f.t.ID, version, runID, r.PrototypeArtifact, r.NotesArtifact, note, encodeJSON(orEmpty(r.Screenshots)), branch, commitSHA, f.now); err != nil {
 		return err
@@ -699,4 +702,44 @@ func (s *Store) designChatCards(project string, msgs []model.Message) {
 			m.Body["headline"] = activity
 		}
 	}
+}
+
+// MaxDomReturns is how many versions of a prototype the DOM check sends back by itself before the person
+// sees it anyway (with the findings in the note).
+const MaxDomReturns = 1
+
+// domReturnNote starts the dispatch note of a prototype the DOM check sent back (not the person's send-back).
+const domReturnNote = "自动检查发现原型有问题，退回重做（不算你打回）："
+
+func (f *flowTx) domReturns() int {
+	var n int
+	f.tx.QueryRow("SELECT COUNT(*) FROM prototypes WHERE task_id=? AND state='rejected' AND feedback LIKE ?", f.t.ID, domReturnNote+"%").Scan(&n)
+	return n
+}
+
+// returnPrototypeForDom keeps a prototype the DOM check found double scrollbars or a horizontal overflow in,
+// as a rejected version, and sends it straight back to the design bot: the person never sees it.
+func (f *flowTx) returnPrototypeForDom(runID, botID string, r RunResult) error {
+	var version int
+	f.tx.QueryRow("SELECT COUNT(*) FROM prototypes WHERE task_id=?", f.t.ID).Scan(&version)
+	id, err := nextFreeID(f.tx, "prototype", "P-", "prototypes")
+	if err != nil {
+		return err
+	}
+	feedback := domReturnNote + strings.Join(r.DomIssues, "；") +
+		"。请改成一个页面只有一个纵向滚动条（页面的滚动交给最外层，区块不要各自 overflow-y-auto），内容不要比屏幕宽，自己在 375 和 1280 宽度下检查后再交。"
+	if _, err := f.tx.Exec(`INSERT INTO prototypes(id,task_id,version,run_id,html_artifact,notes_artifact,note,screenshots,state,feedback,created)
+		VALUES(?,?,?,?,?,?,?,?,'rejected',?,?)`, id, f.t.ID, version+1, runID, r.PrototypeArtifact, r.NotesArtifact,
+		truncate(firstNonEmpty(r.Summary, "原型做好了"), 90), encodeJSON(orEmpty(r.Screenshots)), truncate(feedback, 2000), f.now); err != nil {
+		return err
+	}
+	if _, err := f.tx.Exec("UPDATE tasks SET state='ready', last_report=?, updated=? WHERE id=?", feedback, f.now, f.t.ID); err != nil {
+		return err
+	}
+	if err := queueRun(f.tx, f.now, f.t.ID, "design", botID, 1); err != nil {
+		return err
+	}
+	_, err = insertMessage(f.tx, f.now, "group:"+f.t.ProjectID, "pm", "dispatch", map[string]any{"to": botID, "taskId": f.t.ID, "title": f.t.Title,
+		"note": truncate(feedback, 160), "criteria": len(f.t.Criteria), "rework": true})
+	return err
 }

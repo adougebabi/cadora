@@ -226,6 +226,8 @@ type RunResult struct {
 	Screenshots []model.Screenshot `json:"screenshots,omitempty"`
 
 	ScreenshotIssue string `json:"screenshotIssue,omitempty"`
+	// DomIssues: what the DOM check (double scrollbars, horizontal overflow) found on a design run's pages.
+	DomIssues []string `json:"domIssues,omitempty"`
 
 	// investigate runs: the report, with evidence uploaded as artifacts.
 	Investigation *model.Investigation `json:"investigation,omitempty"`
@@ -1973,6 +1975,9 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			return f.finishSync(outcome, r, summary)
 		case "design":
 			if outcome == "succeeded" && (r.PrototypeArtifact != "" || (r.Branch != "" && r.HeadSHA != "")) {
+				if r.PrototypeArtifact != "" && len(r.DomIssues) > 0 && f.domReturns() < MaxDomReturns {
+					return f.returnPrototypeForDom(runID, botID, r)
+				}
 				return f.recordPrototype(runID, botID, r)
 			}
 			if r.NoRetry {

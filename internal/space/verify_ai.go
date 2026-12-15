@@ -72,6 +72,7 @@ func (n *Node) judgeCriteria(ctx context.Context, spec store.RunSpec, work strin
 	if visual {
 		vars["VISUAL_HEAD"] = strings.TrimSpace(gitOr(ctx, work, "rev-parse", "HEAD"))
 		vars["VISUAL_BASE"] = strings.TrimSpace(gitOr(ctx, work, "rev-parse", "origin/"+spec.Repo.Target))
+		os.WriteFile(filepath.Join(dir, "domaudit.cjs"), domAuditScript, 0600)
 		if err := os.WriteFile(filepath.Join(dir, "capture.cjs"), captureScript, 0600); err == nil {
 			brief += visualBrief(dir, spec.VisualContext)
 		} else {
