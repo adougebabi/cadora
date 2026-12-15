@@ -344,6 +344,14 @@ func (s *Store) SaveCheck(spaceID, projectID string, items []CheckItem, branches
 		if err := s.touchSpace(tx, spaceID); err != nil {
 			return err
 		}
+		var raw string
+		var before []CheckItem
+		if tx.QueryRow("SELECT result FROM project_checks WHERE project_id=? AND space_id=?", projectID, spaceID).Scan(&raw) == nil {
+			decodeJSON(raw, &before)
+		}
+		if err := envCheckNotice(tx, s.now(), projectID, spaceID, before, items); err != nil {
+			return err
+		}
 		var list any // NULL keeps the stored list
 		if branches != nil {
 			list = encodeJSON(branches)
