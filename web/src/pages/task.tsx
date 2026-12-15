@@ -1,7 +1,7 @@
 import { VerificationShots } from '@/components/task/verification-shots'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { TaskHeading, TaskToolbar } from '@/components/task/header'
-import { InlineMarkdown } from '@/components/chat/markdown'
+import { InlineMarkdown, Markdown } from '@/components/chat/markdown'
 import { EngineLimit, QuotaActions } from '@/components/engine-limit'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -16,6 +16,7 @@ import { SubtaskProgressLine, TaskLevels, botLabel } from '@/components/task'
 import { Acceptance, DetailCard, TaskAside, type DetailTask } from '@/components/task/detail'
 import { Tokens } from '@/components/quota'
 import { hasValue, runTimeline, taskDependencies } from '@/lib/task-detail'
+import { parseFailedInvestigationRun } from '@/lib/investigate-run'
 import { formatCost } from '@/lib/utils'
 import { CodeDesignCard, isCodeDesign } from '@/components/design/card'
 import { TaskPrototype } from '@/components/task/prototype'
@@ -24,7 +25,7 @@ import { apiReady, engineDisplayName } from '@/lib/types'
 import { useEngines, useBots, useProject, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useTaskAction, useTasks, useVerification } from '@/lib/queries'
 import { parentSummary, queueLabel, queueReason, isBlockedSubtask, blockedReason, subtasksByParent } from '@/lib/queue'
 import { formatBeijingDateTime, formatBeijingFullDateTime, isRawDiagnosticReason, replaceUtcWithBeijing, shortWaitReason } from '@/lib/wait-reason'
-import { api } from '@/lib/backend'
+import { api, isMock } from '@/lib/backend'
 import type { AcceptanceResult, Bot as TaskBot, CheckResult, Run, RunUsage, StepSkip, Task } from '@/lib/types'
 import { formatElapsed, progressText, readAcceptance } from '@/lib/acceptance'
 import { type Tone } from '@/lib/status'
@@ -47,7 +48,12 @@ export default function TaskPage() {
             <Skeleton className="h-40 w-full rounded-xl" />
           </div>
         }
-        empty={<EmptyState title={t('task.notFound')} />}
+        isEmpty={data => isMock && data?.projectId !== pid}
+        empty={isMock
+          ? <EmptyState title="此任务没有演示数据" detail="可返回项目看板查看其他任务" action={
+              <Button variant="outline" size="touch" render={<Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }} />}>返回看板</Button>
+            } />
+          : <EmptyState title={t('task.notFound')} />}
       >
         {(data) => <TaskBody key={tid} task={data!} pid={pid} />}
       </QueryView>
@@ -192,6 +198,10 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
                 <ExternalLink />
                 {t('chat.viewPrototype')}
               </Button>
+            )}
+
+            {isMock && task.kind !== 'design' && task.prototypeId && proto.data === null && (
+              <p className="text-muted-foreground">此任务没有演示原型</p>
             )}
 
             {flags.length > 0 && (
@@ -538,6 +548,14 @@ function RunRow({ run: r, spaceName, latest }: { run: Run; spaceName?: string; l
   const cancel = useCancelRun()
   const engines = useEngines()
   const engine = hasValue(r.engine) ? engineDisplayName(r.engine, engines.data) : ''
+  const failedInv = parseFailedInvestigationRun(r, log.data?.lines)
+  const logText = log.isPending
+    ? '…'
+    : log.isError
+      ? '日志加载失败，请收起后重试'
+      : failedInv
+        ? failedInv.logLines.join('\n') || `错误：${failedInv.reason}`
+        : log.data?.lines?.join('\n') || t('run.noLog')
   return (
     <li className="relative after:pointer-events-none after:absolute after:top-7 after:-bottom-2 after:left-[9px] after:w-px after:bg-border last:after:hidden">
       <button onClick={() => setExpanded(!open)} aria-expanded={open} className="flex min-h-11 w-full items-start gap-2 rounded-md px-1 py-2 text-left hover:bg-accent focus-visible:ring-2 active:bg-accent pointer-fine:min-h-9">
@@ -552,11 +570,25 @@ function RunRow({ run: r, spaceName, latest }: { run: Run; spaceName?: string; l
         <ChevronDown className={open ? 'size-4 rotate-180 text-muted-foreground transition-transform' : 'size-4 text-muted-foreground transition-transform'} />
       </button>
       {open && (
-        <div className="space-y-1 pb-1 pl-5">
-          {hasValue(r.summary) && <p className="leading-relaxed">{r.summary}</p>}
+        <div className="min-w-0 space-y-2 pb-2 pl-5">
+          {failedInv ? (
+            <>
+              <div data-investigation-conclusion className="min-w-0 space-y-1.5 rounded-lg border bg-card px-3 py-2.5">
+                <p className="text-xs font-medium text-muted-foreground">调查结论</p>
+                <div className="min-w-0 text-sm text-foreground">
+                  <Markdown text={failedInv.conclusion} />
+                </div>
+              </div>
+              <p data-investigation-error className="text-xs leading-relaxed text-destructive [overflow-wrap:anywhere]">
+                错误原因：{failedInv.reason}
+              </p>
+            </>
+          ) : (
+            hasValue(r.summary) && <p className="leading-relaxed [overflow-wrap:anywhere]">{r.summary}</p>
+          )}
           <button className="min-h-11 rounded-md text-xs text-muted-foreground hover:text-foreground focus-visible:ring-2 pointer-fine:min-h-7" aria-expanded={showLog} onClick={() => setShowLog(!showLog)}>{showLog ? '收起日志' : '展开日志'}</button>
-          {showLog && <pre aria-label={t('run.log')} className="max-h-72 overflow-auto overscroll-contain rounded-md bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap select-text [overflow-wrap:anywhere]">
-            {log.isPending ? '…' : log.isError ? '日志加载失败，请收起后重试' : log.data?.lines?.join('\n') || t('run.noLog')}
+          {showLog && <pre aria-label={t('run.log')} className="max-h-72 min-w-0 overflow-auto overscroll-contain rounded-md bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap select-text [overflow-wrap:anywhere]">
+            {logText}
           </pre>}
           {live && (
             <Button variant="outline" size="touch" disabled={cancel.isPending} onClick={() => cancel.mutate(r.id, { onSuccess: () => toast(t('run.canceled_toast')) })}>

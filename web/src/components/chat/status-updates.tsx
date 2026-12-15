@@ -3,7 +3,7 @@ import { Check, ChevronDown } from 'lucide-react'
 import { Pill, TimeAgo } from '@/components/common'
 import type { Author, Bot } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { formatBeijingTime, formatChatStatusText } from '@/lib/wait-reason'
+import { formatBeijingFullDateTime, formatBeijingTime, formatChatStatusText } from '@/lib/wait-reason'
 import { readableBytes, readableSpace, type GroupStatusUpdate } from './group-message'
 import { InlineMarkdown } from './markdown'
 import { standaloneTask } from './references'
@@ -26,7 +26,7 @@ function statusContent(update: GroupStatusUpdate) {
   const text = formatChatStatusText(readableSpace(neutralStatus(description))) || summary || '状态更新'
   const taskId = update.taskId || taskPattern.exec(text)?.[0]
   const [firstSentence] = text.split(/[。！？：]|:\s/, 1)
-  return { text, taskId, summary: summary || firstSentence || text, raw }
+  return { text, description, taskId, summary: summary || firstSentence || text, raw }
 }
 
 function neutralStatus(text: string) {
@@ -98,41 +98,106 @@ function VisibleStatus({ update, showHead, lookup, avatar, releaseFollow }: Stat
   )
 }
 
-function ProcessTimeline({ updates, lookup, avatar, releaseFollow }: StatusUpdateProps & { updates: GroupStatusUpdate[] }) {
-  const rows = updates.map(update => ({ update, ...statusContent(update) }))
+type ProcessEntry = ReturnType<typeof statusContent> & { update: GroupStatusUpdate }
+
+function automaticReassignment({ update, description }: ProcessEntry) {
+  // Match the queued-run recovery message in store/healing.go, including earlier messages
+  // that lack task metadata. Manual reassignments and other handoffs use different wording.
+  if (update.author !== 'pm') return
+  const match = /^我已把 (T-\d+) 改派给 (@.+|可用的 bot)$/.exec(description)
+  if (!match || (update.taskId && update.taskId !== match[1])) return
+  return { taskId: match[1], destination: match[2] }
+}
+
+function ProcessRow({ entry, lookup, avatar, children, details, original, messageId }: Pick<StatusUpdateProps, 'lookup' | 'avatar'> & {
+  entry: ProcessEntry
+  children: ReactNode
+  details?: ReactNode
+  original?: boolean
+  messageId?: string
+}) {
+  const { update } = entry
+  const bot = lookup(update.author)
+  const at = new Date(update.at)
+  const validTime = Number.isFinite(at.getTime())
+  return (
+    <li data-message-id={messageId} className="relative grid grid-cols-[20px_8px_auto_minmax(0,1fr)] items-start gap-x-2">
+      <div title={authorName(update.author, bot)}>
+        {avatar(update.author, bot, 20)}
+        {!bot && <span className="sr-only">{authorName(update.author)}</span>}
+      </div>
+      <span aria-hidden className="mt-2 size-1.5 justify-self-center rounded-full bg-muted-foreground/60" />
+      <span aria-hidden className="absolute start-[31px] top-4 -bottom-2 w-px bg-border [li:last-child>&]:hidden" />
+      <time dateTime={validTime ? at.toISOString() : undefined} className="col-start-3 row-start-1 text-xs leading-[1.4rem] whitespace-nowrap text-muted-foreground tabular-nums">
+        {validTime ? (original ? formatBeijingFullDateTime(update.at).slice(-8) : formatBeijingTime(update.at)) : '时间未知'}
+      </time>
+      <div className={cn('col-start-4 row-start-1 min-w-0 text-sm leading-[1.4rem] [overflow-wrap:anywhere]', taskPill)}>
+        {children}
+      </div>
+      {details}
+    </li>
+  )
+}
+
+function ProcessRecord({ entry, original, releaseFollow, ...props }: StatusUpdateProps & { entry: ProcessEntry; original?: boolean }) {
+  const { update, taskId, raw } = entry
+  const text = original ? entry.description : entry.text
+  const sentence = original ? text : (text.match(/^[^。！？]+[。！？]?/)?.[0] ?? text)
+  const needsTask = taskId && !sentence.match(taskPatterns)?.includes(taskId)
+  return (
+    <ProcessRow entry={entry} original={original} messageId={update.id} {...props}>
+      {needsTask && <><InlineMarkdown text={taskId} />{' '}</>}
+      <InlineMarkdown text={sentence} />
+      <StatusOutput raw={[text.slice(sentence.length).trim(), raw].filter(Boolean).join('\n')} releaseFollow={releaseFollow} />
+    </ProcessRow>
+  )
+}
+
+function ProcessTimeline({ updates, ...props }: StatusUpdateProps & { updates: GroupStatusUpdate[] }) {
+  const groups: { entries: ProcessEntry[]; reassignment: ReturnType<typeof automaticReassignment> }[] = []
+  for (const update of updates) {
+    const entry = { update, ...statusContent(update) }
+    const reassignment = automaticReassignment(entry)
+    const previous = groups.at(-1)
+    if (previous && reassignment && previous.reassignment?.taskId === reassignment.taskId) {
+      previous.entries.push(entry)
+      previous.reassignment = reassignment
+    } else {
+      groups.push({ entries: [entry], reassignment })
+    }
+  }
+  const latest = groups[groups.length - 1]
+  const brief = latest.reassignment ? `${latest.reassignment.taskId} 自动改派` : latest.entries[0].summary
   return (
     <details className={cn('group/process ms-[42px] min-w-0', chatCardMaxWidth)} data-status-process>
-      <summary onClick={releaseFollow} className={cn(disclosure, 'flex min-h-8 items-center gap-2 rounded-full border bg-muted px-3 py-1.5 text-start text-sm leading-snug hover:bg-accent [@media(pointer:coarse)]:min-h-11')}>
-        <span className="min-w-0 [overflow-wrap:anywhere]">
-          <span className="font-medium tabular-nums group-open/process:hidden">已折叠 {rows.length} 条过程：</span>
-          <span className="hidden font-medium tabular-nums group-open/process:inline">收起 {rows.length} 条过程：</span>
-          {' '}{rows.map(row => row.summary).join(' · ')}
+      <summary onClick={props.releaseFollow} className={cn(disclosure, 'flex min-h-8 items-center gap-2 rounded-full border bg-muted px-3 py-1.5 text-start text-sm leading-snug hover:bg-accent [@media(pointer:coarse)]:min-h-11')}>
+        <span className="flex min-w-0 items-baseline gap-2 group-open/process:hidden">
+          <span className="shrink-0 font-medium tabular-nums">已折叠 {updates.length} 条过程</span>
+          <span className="min-w-0 truncate text-muted-foreground">{brief}</span>
         </span>
+        <span className="hidden font-medium group-open/process:inline">收起过程</span>
         <ChevronDown className="size-4 shrink-0 text-muted-foreground motion-safe:transition-transform group-open/process:rotate-180" aria-hidden />
       </summary>
       <ol aria-label="过程时间轴" className="relative mt-2 space-y-2 rounded-xl border bg-card p-2.5 sm:p-3">
-        {rows.map(({ update, text, taskId, raw }) => {
-          const bot = lookup(update.author)
-          const at = new Date(update.at)
-          const sentence = text.match(/^[^。！？]+[。！？]?/)?.[0] ?? text
-          const needsTask = taskId && !sentence.match(taskPatterns)?.includes(taskId)
+        {groups.map(({ entries, reassignment }) => {
+          const [first] = entries
+          const last = entries[entries.length - 1]
+          if (!reassignment || entries.length === 1) return <ProcessRecord key={first.update.id} entry={first} {...props} />
           return (
-            <li key={update.id} data-message-id={update.id} className="relative grid grid-cols-[20px_8px_auto_minmax(0,1fr)] items-start gap-x-2">
-              <div title={authorName(update.author, bot)}>
-                {avatar(update.author, bot, 20)}
-                {!bot && <span className="sr-only">{authorName(update.author)}</span>}
-              </div>
-              <span aria-hidden className="mt-2 size-1.5 justify-self-center rounded-full bg-muted-foreground/60" />
-              <span aria-hidden className="absolute start-[31px] top-4 -bottom-2 w-px bg-border [li:last-child>&]:hidden" />
-              <time dateTime={Number.isFinite(at.getTime()) ? at.toISOString() : undefined} className="col-start-3 row-start-1 text-xs leading-[1.4rem] whitespace-nowrap text-muted-foreground tabular-nums">
-                {Number.isFinite(at.getTime()) ? formatBeijingTime(update.at) : '时间未知'}
-              </time>
-              <div className={cn('col-start-4 row-start-1 min-w-0 text-sm leading-[1.4rem] [overflow-wrap:anywhere]', taskPill)}>
-                {needsTask && <><InlineMarkdown text={taskId} />{' '}</>}
-                <InlineMarkdown text={sentence} />
-                <StatusOutput raw={[text.slice(sentence.length).trim(), raw].filter(Boolean).join('\n')} releaseFollow={releaseFollow} />
-              </div>
-            </li>
+            <ProcessRow key={first.update.id} entry={last} lookup={props.lookup} avatar={props.avatar} details={
+              <details className="group/reassignment z-0 col-span-full min-w-0">
+                <summary onClick={props.releaseFollow} className={cn(disclosure, 'ms-11 flex min-h-8 w-fit max-w-full items-center gap-1 rounded-md pe-2 text-xs text-muted-foreground hover:text-foreground [@media(pointer:coarse)]:min-h-11')}>
+                  <ChevronDown className="size-3.5 shrink-0 -rotate-90 motion-safe:transition-transform group-open/reassignment:rotate-0 rtl:rotate-90" aria-hidden />
+                  <span className="group-open/reassignment:hidden">查看改派明细</span>
+                  <span className="hidden group-open/reassignment:inline">收起改派明细</span>
+                </summary>
+                <ol aria-label="原始改派记录" className="relative space-y-2 border-t bg-card pt-2">
+                  {entries.map(entry => <ProcessRecord key={entry.update.id} entry={entry} original {...props} />)}
+                </ol>
+              </details>
+            }>
+              <InlineMarkdown text={`${reassignment.taskId} 自动改派 ${entries.length} 次，最近去向 ${reassignment.destination}`} />
+            </ProcessRow>
           )
         })}
       </ol>

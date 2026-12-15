@@ -42,7 +42,7 @@ func TestPMDecisionWakesPM(t *testing.T) {
 		return res
 	}
 
-	d, err := st.AskDecision("cc", "", "两个槽为什么只跑一个？", []model.Option{{Label: "建任务"}, {Label: "只查询"}, {Label: "先不动"}})
+	d, err := st.AskDecision("mist-tide", "", "两个槽为什么只跑一个？", []model.Option{{Label: "建任务"}, {Label: "只查询"}, {Label: "先不动"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestPMDecisionWakesPM(t *testing.T) {
 	if res := choose(d.ID, `{"option":"o1"}`); res.Code != 409 {
 		t.Fatalf("repeat = %d %v", res.Code, res.Body)
 	}
-	if len(woke) != 1 || woke[0].ConversationID != "pm:cc" || woke[0].Body["text"] != "我选「只查询」" {
+	if len(woke) != 1 || woke[0].ConversationID != "pm:mist-tide" || woke[0].Body["text"] != "我选「只查询」" {
 		t.Fatalf("PM was not handed the answer: %+v", woke)
 	}
 

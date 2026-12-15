@@ -39,19 +39,19 @@ test('真实详情组件渲染验收、检查、依赖、费用、提交和运�
   t.after(() => server.close())
   const { renderTask } = await server.ssrLoadModule('/src/pages/task-preview.tsx')
   const { api } = await server.ssrLoadModule('/src/mock/api.ts')
-  const task = await api.task('T-193')
+  const task = await api.task('T-91193')
   const html = await renderTask(task)
   const text = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
   assert.equal(text.match(/验收通过/g)?.length, task.criteria.length)
   assert.doesNotMatch(html, /checkbox|建议通过|没有价格/)
   assert.match(text, /检查项 go-vet 通过/)
-  assert.match(text, /前置任务： T-183 被依赖： 1 个任务在等它/)
-  for (const id of ['T-183', 'T-119', 'T-189']) {
+  assert.match(text, /前置任务： T-91183 被依赖： 1 个任务在等它/)
+  for (const id of ['T-91183', 'T-91119', 'T-91189']) {
     assert.equal(html.split('href="#/p/cadora/task/' + id + '"').length, 2)
   }
   assert.match(text, /折合费用 未计费/)
-  assert.match(text, /推送状态 已推送 最新提交 39ef058d 推送时间 未记录/)
-  assert.match(html, /title="39ef058def3d6bf77ad38948cd3328e7b45b45dc"/)
+  assert.match(text, new RegExp(`推送状态 已推送 最新提交 ${task.commitSha.slice(0, 8)} 推送时间 未记录`))
+  assert.match(html, new RegExp(`title="${task.commitSha}"`))
   assert.match(text, /执行时间线 执行 .* 验收 .* 合并 .* 展开日志/)
   const timeline = html.split('执行时间线')[1].split('检查项')[0]
   assert.deepEqual(timeline.match(/aria-expanded="true"/g), ['aria-expanded="true"'])
@@ -80,7 +80,7 @@ test('真实详情组件渲染验收、检查、依赖、费用、提交和运�
   assert.match(result, /检查项 lint C2 待验证 build C3 未通过 .*构建失败/)
   assert.doesNotMatch(result, /未知|建议通过|\(Checks\)/)
   t.mock.restoreAll()
-  const mixed = await renderTask({ id: 'T-48', projectId: 'cadora' })
+  const mixed = await renderTask({ id: 'T-91048', projectId: 'cadora' })
   assert.match(mixed.replace(/<[^>]+>/g, ''), /label-filterC1通过project-switchC2未通过/)
 })
 

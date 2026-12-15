@@ -11,6 +11,7 @@ import { MobileBotSlots } from '@/components/space/bot-slots'
 import { useSlotSnapshot } from '@/lib/slots'
 import { useIsDesktop } from '@/lib/use-desktop'
 import type { Conversation } from '@/lib/types'
+import { demoStorageKey } from '@/mock/config'
 
 export default function HomePage() {
   // Same breakpoint as the shell: phones and tablets get the workbench, desktop has the sidebar.
@@ -27,7 +28,7 @@ function DesktopHome() {
   return <Navigate to="/p/$pid/group" params={{ pid: project.id }} search={{ tab: 'board' }} replace />
 }
 
-const collapsedKey = 'cadora.home.collapsed'
+const collapsedKey = demoStorageKey('cadora.home.collapsed')
 
 function readCollapsed(): string[] {
   try {

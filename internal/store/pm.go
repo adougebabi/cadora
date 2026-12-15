@@ -324,7 +324,7 @@ func (s *Store) FinishPMDraft(project, id, state string, ids, names []string) er
 
 // OpenPMDraft resolves a card click only within its project, including drafts posted in group chat.
 func (s *Store) OpenPMDraft(project, decisionID string) (*model.Message, error) {
-	rows, err := s.db.Query(`SELECT id,conversation_id,author,kind,at,body FROM messages
+	rows, err := s.db.Query(`SELECT `+messageColumns+` FROM messages
  WHERE conversation_id IN (?,?) AND author='pm' AND kind='text'
  AND json_extract(body,'$.decisionId')=? AND json_extract(body,'$.draftState')='open'`,
 		"pm:"+project, "group:"+project, decisionID)

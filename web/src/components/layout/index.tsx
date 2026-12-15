@@ -8,7 +8,7 @@ import { NavigationProvider } from './menu'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { EmptyState, ListSkeleton } from '@/components/common'
+import { EmptyState, ListSkeleton, QueryView } from '@/components/common'
 import { BotSheet, MemberSheet } from '@/components/bot'
 import { DegradedNotice } from './degraded-notice'
 import { ContentErrorBoundary } from './content-error'
@@ -23,26 +23,39 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { BotAvatar, InboxAvatar, MemberAvatar, PmUnreadDot, TeamAvatar } from '@/components/bot/avatar'
 import './sidebar.css'
 import { useIsDesktop } from '@/lib/use-desktop'
+import { demoStorageKey, isDemoEntry } from '@/mock/config'
+import { isMock } from '@/lib/backend'
 
 export function AppShell({ children }: { children: ReactNode }) {
   const path = useRouterState({ select: (s) => s.location.pathname })
   const routeProject = useParams({ strict: false, select: (params) => params.pid })
   // Inbox and spaces are global segments. Any existing project can supply them.
   const needsGlobalSegments = path === '/inbox' || path === '/spaces'
-  const projects = useProjects(needsGlobalSegments)
+  const demoProject = isMock && routeProject
+  const projects = useProjects(needsGlobalSegments || !!demoProject)
   const projectId = routeProject ?? (needsGlobalSegments ? projects.data?.[0]?.id : undefined)
   const query = useOverview(projectId)
   return (
     <OverviewContext.Provider value={{ projectId, waitingForProject: needsGlobalSegments && projects.isPending, query }}>
-      <ShellLayout>{children}</ShellLayout>
+      <ShellLayout>
+        {demoProject ? (
+          <QueryView key={demoProject} query={projects} isEmpty={list => !list.some(p => p.id === demoProject)}
+            empty={<EmptyState title="此项目没有演示数据" detail="请选择其他项目" action={
+              <Button variant="outline" size="touch" render={<Link to="/" />}>返回项目列表</Button>
+            } />}>
+            {() => children}
+          </QueryView>
+        ) : children}
+      </ShellLayout>
     </OverviewContext.Provider>
   )
 }
 
-const preference = 'cadora.sidebar.collapsed'
-const lastProject = 'cadora.sidebar.project'
+const preference = demoStorageKey('cadora.sidebar.collapsed')
+const lastProject = demoStorageKey('cadora.sidebar.project')
 
 function ShellLayout({ children }: { children: ReactNode }) {
+  const { t } = useTranslation()
   const desktop = useIsDesktop('(min-width: 769px)')
   const drawerTitle = useRef<HTMLHeadingElement>(null)
   const pressed = useRef<HTMLElement | null>(null)
@@ -120,10 +133,17 @@ function ShellLayout({ children }: { children: ReactNode }) {
   const nav = <ConversationList current={pid ?? recent} compact={desktop && collapsed} mobile={!desktop}
     onSearch={search} onToggle={() => desktop ? resize(!collapsed) : setDrawer(false)}
     onNavigate={() => setDrawer(false)} />
+  const demoNotice = isDemoEntry && (
+    <div className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 border-b bg-muted px-4 text-xs font-medium text-muted-foreground">
+      {t('login.demo')}
+      {import.meta.env.VITE_DATA !== 'mock' && <a href="./" className="inline-flex min-h-11 items-center rounded-sm text-foreground underline underline-offset-4 focus-visible:ring-3 focus-visible:ring-ring/50 sm:pointer-fine:min-h-7">退出演示</a>}
+    </div>
+  )
 
   return <>
     {desktop ? (
       <div className="flex h-dvh flex-col overflow-hidden bg-sidebar">
+        {demoNotice}
         <DegradedNotice />
         <div className="flex min-h-0 flex-1">
           {collapsed && nav}
@@ -147,6 +167,7 @@ function ShellLayout({ children }: { children: ReactNode }) {
           onPointerCancelCapture={clearPress}
           onPointerLeave={clearPress}
         >
+          {demoNotice}
           <DegradedNotice />
           <main className="min-h-0 flex-1 overflow-y-auto">
             <ContentErrorBoundary resetKey={path}>{children}</ContentErrorBoundary>

@@ -1,10 +1,126 @@
 package store
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestHealingQueuedAssignmentWithOverlap(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		takeover bool
+	}{
+		{name: "keep current bot on fallback"},
+		{name: "take over when fallback is on a disallowed space", takeover: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, space := schedSetup(t)
+			const claude = "demo-dev-1"
+			codex, err := s.AddBot("demo", "dev", "Codex", "codex")
+			if err != nil {
+				t.Fatal(err)
+			}
+			blocker, err := s.CreateTask("demo", NewTask{
+				Title: "Overlapping edit", Bot: claude, Areas: []string{"web/src/components/chat/mobile-chat-bar.tsx"},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.testExec(t, "UPDATE spaces SET slots=2 WHERE id=?", space)
+			active, err := s.NextRun(space)
+			if err != nil || active == nil || active.TaskID != blocker.ID {
+				t.Fatalf("start overlapping edit: %v %v", active, err)
+			}
+			task, err := s.CreateTask("demo", NewTask{
+				Title: "Queued rework", Bot: codex.ID, Pool: true, Areas: []string{"web/src/components/chat"},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			runs, err := s.Runs(task.ID)
+			if err != nil || len(runs) != 1 {
+				t.Fatalf("read queue: %v %v", runs, err)
+			}
+			queued := runs[0].ID
+			// Recreate the investigation's started task and isolate the WIP count from the blocker.
+			s.testExec(t, `INSERT INTO runs(id,task_id,kind,bot_id,space_id,engine,state,started,ended,result)
+				VALUES('R-90001',?,'dev',?,?,'Codex','succeeded',1,2,'{}')`, task.ID, codex.ID, space)
+			s.testExec(t, "UPDATE tasks SET bot_id='' WHERE id=?", blocker.ID)
+			settings, err := json.Marshal(map[string]any{"botWipCap": 1, "devSpaces": []string{space}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.SaveSettings("demo", settings); err != nil {
+				t.Fatal(err)
+			}
+			s.testExec(t, "UPDATE bots SET fallback_engine='script' WHERE id IN (?,?)", claude, codex.ID)
+			if _, err := s.Hello(space, "v", Detected{Engines: []string{"script"}}, nil); err != nil {
+				t.Fatal(err)
+			}
+			wantBot, wantMessages := codex.ID, 0
+			if tc.takeover {
+				wantBot, wantMessages = claude, 1
+				s.testExec(t, "UPDATE bots SET fallback_engine='gemini' WHERE id=?", codex.ID)
+				code, err := s.CreateInvite()
+				if err != nil {
+					t.Fatal(err)
+				}
+				other, _, err := s.JoinSpace(code, "Outside dev spaces", 1, nil, Detected{Engines: []string{"codex", "gemini"}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := s.AssignSpace("demo", other); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			before, err := s.Task(task.ID)
+			if err != nil || before.QueueRank == 0 || !strings.Contains(before.Waiting, "改动范围重叠") {
+				t.Fatalf("expected overlap in queue: %+v %v", before, err)
+			}
+			if got, err := s.NextRun(space); err != nil || got != nil {
+				t.Fatalf("claimed overlapping work: %+v %v", got, err)
+			}
+			for i := range 4 {
+				if err := s.Sweep(); err != nil {
+					t.Fatal(err)
+				}
+				got, err := s.Task(task.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got.BotID != wantBot || got.QueuePos != before.QueuePos || got.QueueRank != before.QueueRank || got.Waiting != before.Waiting {
+					t.Fatalf("sweep %d: bot=%s position=%d rank=%d waiting=%q, want bot=%s position=%d rank=%d waiting=%q",
+						i+1, got.BotID, got.QueuePos, got.QueueRank, got.Waiting, wantBot, before.QueuePos, before.QueueRank, before.Waiting)
+				}
+				var bot, state string
+				var started int64
+				if err := s.db.QueryRow("SELECT bot_id,state,started FROM runs WHERE id=?", queued).Scan(&bot, &state, &started); err != nil || bot != wantBot || state != "queued" || started != 0 {
+					t.Fatalf("sweep %d: run=%s bot=%s state=%s started=%d err=%v", i+1, queued, bot, state, started, err)
+				}
+			}
+			var messages int
+			if err := s.db.QueryRow(`SELECT count(*) FROM messages
+				WHERE json_extract(body,'$.taskId')=? AND json_extract(body,'$.text') LIKE '%改派给%'`, task.ID).Scan(&messages); err != nil || messages != wantMessages {
+				t.Fatalf("reassignment messages=%d, want %d: %v", messages, wantMessages, err)
+			}
+
+			if _, err := s.TaskAction(blocker.ID, "cancel"); err != nil {
+				t.Fatal(err)
+			}
+			got, err := s.NextRun(space)
+			if err != nil || got == nil || got.RunID != queued || got.Engine.Key != "script" {
+				t.Fatalf("claim original run after overlap clears: %+v %v", got, err)
+			}
+			runs, err = s.Runs(task.ID)
+			if err != nil || len(runs) != 2 || runs[0].ID != queued || runs[0].BotID != wantBot || runs[0].State != "running" {
+				t.Fatalf("expected one claimed run and its predecessor: %v %v", runs, err)
+			}
+		})
+	}
+}
 
 func TestHealingReconcilesOnlyMissingClaims(t *testing.T) {
 	s, sp := schedSetup(t, "medium")

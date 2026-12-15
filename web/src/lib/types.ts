@@ -213,7 +213,7 @@ export interface QueueEntry {
 export interface Run {
   id: string
   taskId: string
-  kind: 'design' | 'dev' | 'verify' | 'integrate' | 'resolve' | 'knowledge' | 'spike'
+  kind: 'design' | 'dev' | 'verify' | 'integrate' | 'resolve' | 'knowledge' | 'spike' | 'investigate'
   botId: string
   spaceId: string
   engine: string
@@ -604,6 +604,7 @@ interface PMChoice {
 export interface TextMessage extends MessageBase, PMChoice, ReplyStatus, StatusUpdateFields {
   retryOf?: string
   draft?: string
+  replyToMessageId?: string
   draftState?: 'open' | 'created' | 'superseded'
   summary?: string
   tasks?: { title: string; side: '前端' | '后端'; botName: string; criteria: string[] }[]

@@ -435,6 +435,8 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 			Text   string   `json:"text"`
 			To     string   `json:"to"`
 			Images []string `json:"images"`
+			// ReplyTo is the id of the message this one quotes (T-444).
+			ReplyTo string `json:"replyToMessageId"`
 		}
 		if err := decode(r, &in, 64<<10); err != nil {
 			return nil, err
@@ -443,7 +445,7 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 			// Refused before anything is stored: the app keeps the text and the images and offers to send the text alone.
 			return nil, &store.Error{Status: 422, Code: "IMAGES_UNSUPPORTED", Message: fmt.Sprintf("当前模型 %s 不支持图片（或还没开启看图片），消息没有发出，文字已保留。模型支持图片的话，到「设置 → 模型」打开「模型能看图片」", s.providerName())}
 		}
-		m, err := s.Store.PostUserMessageWithImages(r.PathValue("id"), in.Text, in.To, in.Images)
+		m, err := s.Store.PostUserReply(r.PathValue("id"), in.Text, in.To, in.Images, strings.TrimSpace(in.ReplyTo))
 		if err == nil && s.OnUserMessage != nil {
 			s.OnUserMessage(m)
 		}

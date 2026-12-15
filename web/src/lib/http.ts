@@ -93,14 +93,23 @@ export const httpApi = {
   spaces: () => call<Space[]>('GET', '/spaces').then(list => list.map(fromWireSpace)),
   inbox: () => call<InboxItem[]>('GET', '/inbox'),
   messages: (conversationId: string) => call<Message[]>('GET', `/conversations/${enc(conversationId)}/messages`),
+  /** Prototype history uses the cursor returned in the response headers. */
+  async messagePage(conversationId: string, before: string, signal: AbortSignal) {
+    const query = before ? '?before=' + enc(before) : ''
+    const response = await fetch(`/api/v1/conversations/${enc(conversationId)}/messages${query}`, { signal })
+    if (!response.ok) throw new Error('无法加载历史版本')
+    return { messages: await response.json() as Message[], nextBefore: response.headers.get('X-Next-Before') ?? '' }
+  },
   conversations: () => call<Conversation[]>('GET', '/conversations'),
   /** Prototypes are served by the control plane into a sandboxed iframe. */
   prototype: async (id: string) => ({ url: `/api/v1/prototypes/${enc(id)}/view` }) as { url?: string; html?: string },
 
   retryReply: (conversationId: string, replyId: string) =>
     call<{ messageId: string }>('POST', `/conversations/${enc(conversationId)}/messages/${enc(replyId)}/retry`, {}),
-  send: (conversationId: string, text: string, to?: string, images?: string[]) =>
-    call<TextMessage>('POST', `/conversations/${enc(conversationId)}/messages`, { text, ...(to ? { to } : {}), ...(images?.length ? { images } : {}) }),
+  send: (conversationId: string, text: string, to?: string, images?: string[], replyToMessageId?: string) =>
+    call<TextMessage>('POST', `/conversations/${enc(conversationId)}/messages`, {
+      text, ...(to ? { to } : {}), ...(images?.length ? { images } : {}), ...(replyToMessageId ? { replyToMessageId } : {}),
+    }),
   /** Uploads one image as its own object; the message later refers to it by id. */
   async uploadImage(conversationId: string, file: File): Promise<ChatImage> {
     const res = await fetch(`/api/v1/conversations/${enc(conversationId)}/images`, {

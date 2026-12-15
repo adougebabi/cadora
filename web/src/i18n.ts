@@ -461,7 +461,7 @@ const zh = {
     waitingReason: '排队原因',
     waitingQueue: '排队中',
   },
-  runKind: { dev: '开发', verify: '验收', integrate: '合并', resolve: '解决冲突', sync: '同步最新代码', knowledge: '写入知识', design: '设计', spike: '调研', plan: '技术方案' },
+  runKind: { dev: '开发', verify: '验收', integrate: '合并', resolve: '解决冲突', sync: '同步最新代码', knowledge: '写入知识', design: '设计', spike: '调研', plan: '技术方案', investigate: '调查' },
   run: { queued: '排队中', running: '运行中', succeeded: '成功', failed: '失败', lost: '失联', suspended: '挂起', transient: '临时错误', canceled: '已取消', log: '日志', noLog: '还没有日志', cancel: '取消运行', canceled_toast: '已请求取消' },
   spaces: {
     title: '空间',
@@ -704,6 +704,8 @@ const zh = {
   login: {
     title: '登录 Cadora',
     hint: '用服务器上设置的账号登录',
+    demo: '演示环境',
+    demoCredentials: '用户名 {{user}} · 密码 {{password}}',
     user: '用户名',
     password: '密码',
     submit: '登录',
