@@ -13,6 +13,7 @@ func TestUnverifiedMergeCardData(t *testing.T) {
 	const (
 		group = "group:demo"
 		sha   = "8f3a1c2e44d1234"
+		actor = "reviewer"
 	)
 	for _, action := range []string{"merge", "back"} {
 		t.Run(action, func(t *testing.T) {
@@ -58,6 +59,13 @@ func TestUnverifiedMergeCardData(t *testing.T) {
 				return card, data, len(msgs)
 			}
 			card, data, count := readCard()
+			report, ok := card.Body["acceptanceResult"].(map[string]any)
+			if !ok || report["runId"] != ver.RunID || card.Body["taskTitle"] != task.Title {
+				t.Fatalf("missing verification snapshot or task title: %+v", card.Body)
+			}
+			if items, ok := report["items"].([]any); !ok || len(items) != 3 {
+				t.Fatalf("incomplete verification report: %+v", report)
+			}
 			if data["state"] != "pending" || data["totalChecks"] != float64(3) ||
 				data["passedChecks"] != float64(1) || data["branch"] != ver.Repo.Branch || ver.Repo.Branch == "" {
 				t.Fatalf("pending card = %+v, verify branch = %q", data, ver.Repo.Branch)
@@ -83,12 +91,12 @@ func TestUnverifiedMergeCardData(t *testing.T) {
 			}
 			clock.add(time.Minute)
 			actedAt := float64(clock.now().UnixMilli())
-			if _, err := s.TaskAction(task.ID, action); err != nil {
+			if _, err := s.TaskActionByUser(task.ID, action, "", actor); err != nil {
 				t.Fatal(err)
 			}
 			data = checkInPlace()
 			if action == "back" {
-				if data["state"] != "returned" || data["returnedBy"] != "user" || data["returnedAt"] != actedAt {
+				if data["state"] != "returned" || data["returnedBy"] != actor || data["returnedAt"] != actedAt {
 					t.Fatalf("returned card = %+v", data)
 				}
 				return
@@ -100,15 +108,14 @@ func TestUnverifiedMergeCardData(t *testing.T) {
 			if err != nil || in == nil || in.Kind != "integrate" {
 				t.Fatalf("integrate run = %+v, %v", in, err)
 			}
-			// The run's existing start notice precedes the card update.
-			_, _, count = readCard()
+			checkInPlace()
 			clock.add(time.Minute)
 			if err := s.FinishRun(sp, in.RunID, store.RunResult{Outcome: "succeeded", Merged: true, MergeSHA: sha}); err != nil {
 				t.Fatal(err)
 			}
 			data = checkInPlace()
 			if data["state"] != "merged" || data["mergeSha"] != sha || data["targetBranch"] != in.Repo.Target ||
-				data["confirmedBy"] != "user" || data["confirmedAt"] != actedAt {
+				data["confirmedBy"] != actor || data["confirmedAt"] != actedAt {
 				t.Fatalf("merged card = %+v", data)
 			}
 		})

@@ -69,6 +69,8 @@ function startAvatarInvestigation(conversationId: string) {
   }, 8000)
 }
 
+const session = { user: 'Alex', csrf: '' }
+
 function startVerification(conversationId: string) {
   const message = db.messages.find(m => m.conversationId === conversationId && m.id === 'cad-check')
   if (message?.kind !== 'result' || message.acceptanceResult?.state !== 'running' || message.acceptanceResult.startedAt) return
@@ -417,7 +419,7 @@ export const api = {
   },
   conversations: () => respond(buildConversations(), []),
   prototype: (_id: string) => respond({ html: seed.prototypeHtml } as { url?: string; html?: string }, {}),
-  me: async () => ({ user: 'Alex', csrf: '' }),
+  me: async () => session,
   knowledge: (projectId: string) =>
     respond(db.knowledge[projectId] ?? { sha: '', at: 0, docs: [], issues: [], proposals: [] }, { sha: '', at: 0, docs: [], issues: [], proposals: [] }),
   memories: (_projectId: string) => respond(mockMemories, []),
@@ -608,6 +610,35 @@ export const api = {
     const t = taskById(taskId)
     if (!t) return
     const group = `group:${t.projectId}`
+    if (action === 'merge' || action === 'back') {
+      const card = db.messages.findLast(m => m.kind === 'result' && m.conversationId === group && m.taskId === taskId &&
+        !!m.unverifiedMerge)
+      if (card?.kind === 'result' && card.unverifiedMerge) {
+        const confirmation = card.unverifiedMerge
+        if (confirmation.state !== 'pending' || t.state !== 'awaiting_merge') throw new Error('待确认合并状态已变化')
+        const by = session.user
+        const at = Date.now()
+        if (action === 'merge') {
+          const targetBranch = t.targetBranch ?? db.projects.find(p => p.id === t.projectId)?.targetBranch
+          if (!targetBranch) throw new Error('目标分支未知')
+          Object.assign(confirmation, { state: 'confirmed', confirmedBy: by, confirmedAt: at })
+          setTask(t, 'integrating')
+          setTimeout(() => {
+            Object.assign(confirmation, { state: 'merged', targetBranch, mergeSha: '2a4c97f61d948ceab73b2bdcce267b5ac31da219' })
+            setTask(t, 'done')
+            notify()
+          }, 1200)
+        } else {
+          Object.assign(confirmation, { state: 'returned', returnedBy: by, returnedAt: at })
+          t.reworkCount += 1
+          setTask(t, 'developing')
+        }
+        card.actions = []
+        db.inbox = db.inbox.filter(i => i.taskId !== taskId || i.kind !== 'merge')
+        notify()
+        return structuredClone(t)
+      }
+    }
     if (actionLines[action]) {
       push({ id: nextId('g'), conversationId: group, author: 'user', at: Date.now(), kind: 'event', taskId, text: taskId + ' ' + actionLines[action] })
     }

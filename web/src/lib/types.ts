@@ -742,6 +742,21 @@ export interface AcceptanceResult {
   targetBranch?: string
 }
 
+export interface UnverifiedMerge {
+  runId: string
+  totalChecks: number
+  passedChecks: number
+  unverifiedCriteria: { id: string; description: string }[]
+  branch: string
+  state: 'pending' | 'confirmed' | 'merged' | 'returned'
+  confirmedBy?: string
+  confirmedAt?: number
+  mergeSha?: string
+  targetBranch?: string
+  returnedBy?: string
+  returnedAt?: number
+}
+
 export interface ResultCardMessage extends MessageBase {
   kind: 'result'
   development?: { state: 'running'; startedAt: number; runtime: string; attempt: number }
@@ -758,6 +773,8 @@ export interface ResultCardMessage extends MessageBase {
   outcome?: 'pass' | 'fail' | 'info'
   /** Criteria nothing proved (PM's "waiting for merge" card): shown as a warning, never as a plain pass. */
   unverified?: number
+  unverifiedMerge?: UnverifiedMerge
+  taskTitle?: string
   evidence?: { kind: 'screenshot' | 'screenshotIssue' | 'link' | 'checks'; label: string; artifactId?: string; viewport?: string }[]
   actions?: { id: string; label: string; primary?: boolean }[]
 }

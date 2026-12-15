@@ -2,6 +2,7 @@ import { useIsDesktop } from '@/lib/use-desktop'
 import { PROJECT_PANE_INSET } from '@/components/layout/conversation-header-styles'
 import { GroupBar } from '@/components/layout/group-bar'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
@@ -48,6 +49,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
   // The board's label filter rides along in the URL too, so it survives a refresh and switching tabs.
   const setTab = (value: unknown) => {
     setToolbar(undefined)
+    setMobileFilterOpen(false)
     if (value === 'knowledge') return navigate({ to: '/p/$pid/knowledge', params: { pid }, search: desktop ? {} : {tab:'library'} })
     return navigate({
       to: '/p/$pid/group', params: { pid },
@@ -70,7 +72,9 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
   const setTheme = useUi(s => s.setTheme)
   const [thread, setThread] = useState('')
   const [filtering, setFiltering] = useState(false)
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false)
   const [query, setQuery] = useState('')
+  if (desktop && mobileFilterOpen) setMobileFilterOpen(false)
   const toggleFilter = (open: boolean) => {
     setFiltering(open)
     if (!open) { setThread(''); setQuery('') }
@@ -96,13 +100,29 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
   const boardTotal = useMemo(() => tasks.data ? boardCardCount(tasks.data) : undefined, [tasks.data])
   const recent = [...(timeline.data ?? [])].reverse()
   const dispatched = recent.filter(m => m.kind === 'dispatch_batch' || m.kind === 'dispatch')
+  const allReferenced = new Set(recent.flatMap(messageTasks))
   const referenced = new Set(dispatched.flatMap(messageTasks))
-  if (filtering) recent.flatMap(messageTasks).forEach(id => referenced.add(id))
+  if (filtering || (!desktop && mobileFilterOpen)) allReferenced.forEach(id => referenced.add(id))
+  if (thread && allReferenced.has(thread)) referenced.add(thread)
   const threads = Array.from(referenced).flatMap(id => {
     const task = items.get(id)
     return task && task.state !== 'canceled' ? [task] : []
   })
   const current = threads.find(task => task.id === thread)
+  const mobileFilterActive = Boolean(current || query.trim())
+  const renderFilterChips = (list: typeof threads, onPick?: () => void) => (
+    <>
+      <button type="button" className="filter-chip" aria-pressed={!current} onClick={() => { setThread(''); if (!desktop) setQuery(''); onPick?.() }}>全部消息</button>
+      {list.map(task => {
+        const blocked = task.state === 'parked' || task.state === 'paused'
+        const running = isRunningTask(task)
+        return <button key={task.id} type="button" className="filter-chip" aria-pressed={current === task} onClick={() => { setThread(task.id); onPick?.() }}>
+          <span className={cn('size-2 rounded-full', blocked ? 'bg-warning' : running || task.state === 'ready' ? 'bg-info' : task.state === 'done' ? 'bg-success' : 'bg-muted-foreground')} />
+          {task.id} {groupTaskLabel(displayState(task), t(`taskState.${displayState(task)}`))}
+        </button>
+      })}
+    </>
+  )
   const menu = <>
     <DropdownMenuItem onClick={() => openMembers(pid)}><UsersRound />{t('group.members')}</DropdownMenuItem>
     {desktop && <DropdownMenuItem onClick={() => setTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark')}><Moon className="dark:hidden" /><Sun className="hidden dark:block" />切换主题</DropdownMenuItem>}
@@ -121,8 +141,61 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
               <Button variant="ghost" size="icon-touch" aria-label="知识" onClick={() => setTab('knowledge')}><BookOpen /></Button>
             </>}
             {!desktop && tab === 'knowledge' && <div ref={setKnowledgeBar} className="flex gap-1" />}
-            {!desktop && tab === 'chat' && <Button variant="ghost" size="icon-touch" aria-label="筛选" aria-expanded={filtering} aria-controls="group-chat-search"
-              className={cn(filtering && 'bg-[#4F46E5]/[0.08] text-[#4F46E5] dark:bg-primary/15 dark:text-primary')} onClick={() => toggleFilter(!filtering)}><SlidersHorizontal /></Button>}
+            {!desktop && tab === 'chat' && (
+              <Popover open={mobileFilterOpen} onOpenChange={setMobileFilterOpen}>
+                <PopoverTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon-touch"
+                      aria-label="筛选"
+                      aria-controls="group-chat-filter"
+                      className={cn(
+                        'relative',
+                        (mobileFilterOpen || mobileFilterActive) && 'border-[#4F46E5]/30! bg-[#4F46E5]/[0.08]! text-[#4F46E5]! dark:border-primary/30! dark:bg-primary/15! dark:text-primary!',
+                      )}
+                    />
+                  }
+                >
+                  <SlidersHorizontal />
+                  {mobileFilterActive && !mobileFilterOpen && (
+                    <span className="absolute top-1.5 end-1.5 size-2 rounded-full bg-[#4F46E5] dark:bg-primary" aria-hidden />
+                  )}
+                </PopoverTrigger>
+                <PopoverContent
+                  align="end"
+                  side="bottom"
+                  sideOffset={8}
+                  collisionPadding={12}
+                  aria-label="筛选群聊"
+                  className="w-[min(24rem,calc(100vw-1.5rem))]"
+                >
+                  <div className="flex flex-col gap-3">
+                    <div
+                      id="group-chat-filter"
+                      className="flex flex-wrap items-center gap-2 [&_.filter-chip[aria-pressed=true]]:border-transparent! [&_.filter-chip[aria-pressed=true]]:bg-muted! [&_.filter-chip[aria-pressed=true]]:text-foreground!"
+                      role="group"
+                      aria-label="筛选群聊"
+                    >
+                      {renderFilterChips(threads, () => setMobileFilterOpen(false))}
+                    </div>
+                    <div id="group-chat-search">
+                      <Input
+                        type="search"
+                        aria-label="搜索消息"
+                        placeholder="搜索消息"
+                        value={query}
+                        onChange={e => setQuery(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter' && !e.nativeEvent.isComposing) setMobileFilterOpen(false)
+                        }}
+                        className="h-11 w-full"
+                      />
+                    </div>
+                  </div>
+                </PopoverContent>
+              </Popover>
+            )}
             {!desktop && tab === 'board' && <>
               <Button variant="ghost" size="icon-touch" aria-label="筛选" aria-expanded={toolbar === 'filter'} onClick={() => setToolbar(toolbar === 'filter' ? undefined : 'filter')}><SlidersHorizontal /></Button>
               <Button variant="ghost" size="icon-touch" aria-label="搜索" aria-expanded={toolbar === 'search'} onClick={() => setToolbar(toolbar === 'search' ? undefined : 'search')}><Search /></Button>
@@ -147,24 +220,16 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
         <Tabs key={pid} value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
           {tab === 'chat' && <TabsContent value="chat" className="min-h-0">
             <ChatDropZone conversationId={`group:${pid}`} className="flex h-full min-h-0 flex-col">
-              {(filtering || dispatched.length > 0) && <div id="group-chat-filter" className="flex min-w-0 shrink-0 items-center gap-2 no-scrollbar overflow-x-auto border-b bg-background px-3 py-2 sm:px-5 [&_.filter-chip[aria-pressed=true]]:border-transparent! [&_.filter-chip[aria-pressed=true]]:bg-muted! [&_.filter-chip[aria-pressed=true]]:text-foreground!" role="group" aria-label="筛选群聊">
-                <button className="filter-chip" aria-pressed={!current} onClick={() => setThread('')}>全部消息</button>
-                {(filtering ? threads : threads.filter((task, i) => i < 3 || task === current)).map(task => {
-                  const blocked = task.state === 'parked' || task.state === 'paused'
-                  const running = isRunningTask(task)
-                  return <button key={task.id} className="filter-chip" aria-pressed={current === task} onClick={() => setThread(task.id)}>
-                    <span className={cn('size-2 rounded-full', blocked ? 'bg-warning' : running || task.state === 'ready' ? 'bg-info' : task.state === 'done' ? 'bg-success' : 'bg-muted-foreground')} />
-                    {task.id} {groupTaskLabel(displayState(task), t(`taskState.${displayState(task)}`))}
-                  </button>
-                })}
+              {desktop && (filtering || dispatched.length > 0) && <div id="group-chat-filter" className="flex min-w-0 shrink-0 items-center gap-2 no-scrollbar overflow-x-auto border-b bg-background px-3 py-2 sm:px-5 [&_.filter-chip[aria-pressed=true]]:border-transparent! [&_.filter-chip[aria-pressed=true]]:bg-muted! [&_.filter-chip[aria-pressed=true]]:text-foreground!" role="group" aria-label="筛选群聊">
+                {renderFilterChips(filtering ? threads : threads.filter((task, i) => i < 3 || task === current))}
               </div>}
-              {filtering && <div id="group-chat-search" className="shrink-0 px-3 py-2 sm:px-5">
+              {desktop && filtering && <div id="group-chat-search" className="shrink-0 px-3 py-2 sm:px-5">
                 <Input type="search" aria-label="搜索消息" placeholder="搜索消息" value={query} onChange={e => setQuery(e.target.value)} className="w-full" />
               </div>}
               <div id="group-chat-scroll" className="min-h-0 flex-1 overflow-y-auto">
                 <QueryView query={timeline} loading={<ListSkeleton rows={5} />} empty={<EmptyState title={t('chat.empty')} detail={t('group.emptyChat')} />}>
                   {list => {
-                    const term = filtering && query.trim().toLowerCase()
+                    const term = (desktop ? filtering : Boolean(query.trim())) && query.trim().toLowerCase()
                     const matches = groupDispatches(list).filter(m => {
                       if (current && !messageTasks(m).includes(current.id)) return false
                       if (!term) return true
@@ -176,7 +241,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
                 </QueryView>
               </div>
               <Composer conversationId={`group:${pid}`} placeholder={t('group.placeholder')}
-                onSent={() => toggleFilter(false)}
+                onSent={() => { toggleFilter(false); setMobileFilterOpen(false) }}
               />
             </ChatDropZone>
           </TabsContent>}

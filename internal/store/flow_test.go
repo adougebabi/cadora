@@ -105,7 +105,7 @@ func TestVerifyPassWithoutRecipeLeavesDebts(t *testing.T) {
 	}
 	msgs, _ := s.Messages("group:demo")
 	last := msgs[len(msgs)-1]
-	if last.Kind != "result" || !strings.Contains(last.Body["headline"].(string), "没有被验证，请你确认后再合并") {
+	if last.Kind != "result" || last.Body["headline"] != task.Title+" 存在未覆盖的验收项，已暂缓自动合并" {
 		t.Fatalf("PM should report to the person: %+v", last)
 	}
 	// Merge goes through an integrate run; a conflict goes back to the task's bot (see mergequeue_test.go).
