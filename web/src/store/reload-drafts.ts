@@ -1,9 +1,10 @@
 import { restoreImages } from '@/lib/attach'
 import type { ChatImage } from '@/lib/types'
+import { demoStorageKey } from '@/mock/config'
 import { useAttachments } from './attachments'
 import { useUi } from './ui'
 
-const key = 'cadora:reload-drafts'
+const key = demoStorageKey('cadora:reload-drafts')
 
 export function saveReloadDrafts(user?: string) {
   if (!user) return
