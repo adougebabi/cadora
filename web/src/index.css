@@ -648,32 +648,62 @@ main:has(> .settings-page) { overscroll-behavior-y: contain; }
 /* Own message bubble: Indigo #4F46E5 in both themes, never the light dark-mode primary (ui-design-language 一.2, 补充 8). */
 .chat-own { --primary: #4f46e5; --primary-foreground: #fff; }
 
-.portrait-motion .portrait-expression [opacity] {
-  transition: opacity 190ms ease-in-out;
-}
-.portrait-motion .portrait-head,
-.portrait-motion .portrait-hair {
-  transform-origin: 50% 79%;
-  rotate: var(--portrait-tilt, 0deg);
-  transition: rotate 300ms cubic-bezier(.24,.72,.35,1);
-}
-.portrait-motion .portrait-hair {
-  transition-delay: 58ms;
-}
-.portrait-motion .portrait-accessory {
-  transition-delay: 98ms;
-}
-.portrait-motion .portrait-silhouette {
-  transform-origin: 50% 83%;
-}
-.portrait-motion .portrait-eye {
-  transition: scale 190ms ease-in-out;
-}
-.portrait-motion .portrait-gaze {
-  translate: var(--portrait-gaze, 0px) 0;
-  transition: translate 150ms ease-out;
+.portrait-layer {
+  transform-origin: 50% 80%;
 }
 
-.portrait-motion .portrait-gaze-mirrored {
-  translate: calc(-1 * var(--portrait-gaze, 0px)) 0;
+.portrait-blink {
+  transform-origin: 50% 60%;
+}
+.portrait[data-mini] .portrait-blink {
+  transform-origin: 50% 65.625%;
+}
+.portrait-capsule {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.portrait[data-mood="working"] .portrait-capsule {
+  scale: 1 .85;
+}
+.portrait[data-mood="waiting"] .portrait-right-eye {
+  scale: 1.05;
+}
+
+.portrait [data-eye],
+.portrait [data-mouth] {
+  opacity: 0;
+}
+.portrait[data-eye-shape="open"] [data-eye="open"],
+.portrait[data-eye-shape="cross"] [data-eye="cross"],
+.portrait[data-eye-shape="smile"] [data-eye="smile"],
+.portrait[data-eye-shape="tired"] [data-eye="tired"],
+.portrait[data-eye-shape="closed"] [data-eye="closed"],
+.portrait:is([data-mood="working"], [data-mood="thinking"], [data-mood="waiting"]) [data-mouth="focus"],
+.portrait:is([data-mood="idle"], [data-mood="offline"]) [data-mouth="rest"],
+.portrait[data-mood="quota"] [data-mouth="tired"],
+.portrait[data-mood="stuck"] [data-mouth="cross"],
+.portrait[data-mood="done"] [data-mouth="smile"] {
+  opacity: 1;
+}
+
+.portrait-tone {
+  filter: saturate(1) brightness(1);
+}
+.portrait[data-mood="stuck"] .portrait-tone {
+  filter: saturate(.85) brightness(1);
+}
+.portrait[data-mood="quota"] .portrait-tone {
+  filter: saturate(1) brightness(.8);
+}
+.portrait-motion [data-mouth] {
+  transition: opacity 280ms ease-in-out;
+}
+.portrait-motion .portrait-capsule {
+  transition: scale 280ms ease-in-out;
+}
+.portrait-motion .portrait-tone {
+  transition: filter 280ms ease-in-out;
+}
+.portrait:not(.portrait-motion) :is([data-mouth], .portrait-capsule, .portrait-tone) {
+  transition: none;
 }

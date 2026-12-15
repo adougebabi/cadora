@@ -19,19 +19,18 @@ import { useUi, type Theme } from '@/store/ui'
 import type { AssistInput, CustomEngine, EngineChoice, ProviderInput, ProviderSettings, ProviderTest } from '@/lib/types'
 
 const avatarStates = [
-  ['idle', '空闲', '轻轻呼吸，眨眼时偶尔歪一下头', 0],
-  ['working', '工作中', '利落地歪头，视线扫向两侧', 1],
-  ['thinking', '思考', '先转动视线，再歪头停一会儿', 0],
-  ['waiting', '等待决策', '抬一边眉，偶尔眨眼', 3],
-  ['stuck', '受阻', '×× 眼、小圆嘴，愣一下再摇头', 2],
-  ['quota', '额度受限', '垂下眼，抿住嘴', 4],
-  ['done', '完成', '笑着起跳，落地后轻轻回弹', 3],
+  ['idle', '空闲', '轻轻呼吸，偶尔眨眼', 0],
+  ['working', '工作中', '微微前倾，双眼一起扫向两侧', 1],
+  ['thinking', '思考', '视线略抬，头部缓缓左右轻晃', 0],
+  ['waiting', '等待决策', '向右歪头，右眼略睁大', 3],
+  ['stuck', '受阻', '×× 眼、小圆嘴，缓慢轻晃', 2],
+  ['quota', '额度受限', '半垂着眼，头像微沉、变暗', 4],
+  ['done', '完成', '弯眼张嘴笑，轻跳后停一会儿', 3],
   ['offline', '休眠', '闭眼慢慢呼吸，偶尔闪过几点微光', 4],
 ] as const satisfies ReadonlyArray<readonly [AvatarMood, string, string, number]>
 
 function AvatarPreferences() {
   const [selected, select] = useState(1)
-  const [replay, setReplay] = useState(0)
   const system = useSystemReducedMotion()
   const reduced = useUi(s => s.reduceAvatarMotion) || system
   const setReduced = useUi(s => s.setReduceAvatarMotion)
@@ -40,7 +39,7 @@ function AvatarPreferences() {
     <Section title="头像动效">
       <div className="@container rounded-xl border bg-card">
         <div className="flex min-h-40 items-center justify-center gap-4 px-3 py-4 sm:gap-7 sm:px-4">
-          <Portrait base={0} look={presets[0]} size={112} mood={mood} replay={replay}/>
+          <Portrait base={0} look={presets[0]} size={112} mood={mood}/>
           <div className="w-52 min-w-0">
             <h3 className="text-lg font-semibold">{moods[mood]}</h3>
             <p className="mt-1 min-h-10 text-[13px] leading-5 text-muted-foreground">
@@ -59,12 +58,15 @@ function AvatarPreferences() {
         <div className="grid grid-cols-4 gap-1 px-2 pb-3 @min-[600px]:grid-cols-8 sm:px-4" role="group" aria-label="选择头像状态">
           {avatarStates.map(([state, name, , base], index) => (
             <Button key={state} type="button" variant="ghost" aria-pressed={selected === index}
-              onClick={() => { select(index); setReplay(n => n + 1) }}
+              onClick={() => select(index)}
               className="h-auto min-w-0 flex-col gap-1.5 rounded-xl px-1 py-2 text-xs font-normal text-muted-foreground aria-pressed:bg-muted aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-border">
               <span className="flex size-11 items-center justify-center @[480px]:size-14 [&_svg]:size-full!">
                 <Portrait base={base} look={presets[base]} mood={state} size={56}/>
               </span>
               {name}
+              <span aria-hidden className="flex items-center gap-1">
+                {[16, 20].map(size => <Portrait key={size} base={base} look={presets[base]} mood={state} size={size}/>)}
+              </span>
             </Button>
           ))}
         </div>

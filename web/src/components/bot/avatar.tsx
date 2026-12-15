@@ -4,52 +4,37 @@ import { cn } from '@/lib/utils'
 import type { Bot, Role } from '@/lib/types'
 import { skins, palette, presets, roleIndex, roleMap, useBotLook, type Look, type AvatarMood } from './avatar-presets'
 
-function Expression({ mood, mini, eye, ink, small }: {
-  mood: AvatarMood; mini: boolean; eye: number; ink: string; small: boolean
-}) {
-  const focus = mood === 'working' || mood === 'thinking'
-  const waiting = mood === 'waiting'
-  const quota = mood === 'quota'
-  const open = focus || mood === 'idle' || waiting || quota
-  const stuck = mood === 'stuck'
-  const done = mood === 'done'
+function Expression({ mini, eye, ink }: { mini: boolean; eye: number; ink: string }) {
   const color = mini ? '#14101b' : ink
-  return <g className="portrait-expression" stroke={color} fill="none" strokeLinecap="round" strokeLinejoin="round">
-    {(mini ? [5.5, 10.5] : [35, 65]).map((x, i) => (
-      <g key={x} transform={mini ? `translate(${x} 10.5) scale(.24)` :
-        `translate(${x} 60) scale(${(i ? -1 : 1) * [1,1.2,1.25][eye]} ${[1,.92,.82][eye]})`}
-        strokeWidth={mini ? 5 : small ? 3.5 : 2.8}>
-        <g opacity={open ? 1 : 0}>
-          <g className={i && !mini ? 'portrait-gaze portrait-gaze-mirrored' : 'portrait-gaze'}>
-            <g className="portrait-eye" style={{ scale: quota ? '1 .42' : waiting ? (i ? '1 .68' : '1 .95') : focus ? '1 .82' : '1' }}>
-              <g className="portrait-pupil" fill={color} stroke="none">
-                {mini ? <ellipse rx={eye === 0 ? 4.5 : 5.3} ry={[6.7,5.4,4.4][eye]} transform={eye===2?`rotate(${i?-18:18})`:undefined}/> :
-                  eye === 0 ? <rect x="-3" y="-6" width="6" height="12" rx="3"/> :
-                  eye === 1 ? <ellipse rx="4.4" ry="5.6"/> :
-                  <path d="M-6 -6Q-2 -3 4 -3C6 8 -4 8 -4 -2Z"/>}
-              </g>
+  const width = [6, 8, 7][eye]
+  const height = [12, 12, 10][eye]
+  return (
+    <g className="portrait-expression" stroke={color} fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <g className="eyes">
+        <g className="portrait-blink">
+          {(mini ? [5.5, 10.5] : [35, 65]).map((x, i) => (
+            <g key={x} transform={mini ? `translate(${x} 10.5) scale(.24)` : `translate(${x} 60)`}
+              strokeWidth={mini ? 4 : 2.8}>
+              <rect className={i ? 'portrait-capsule portrait-right-eye' : 'portrait-capsule'}
+                data-eye="open" x={-width / 2} y={-height / 2} width={width} height={height}
+                rx={width / 2} fill={color} stroke="none"/>
+              <path data-eye="cross" stroke={mini ? color : '#c43837'} d="M-5 -5L5 5M5 -5L-5 5"/>
+              <path data-eye="smile" fill={color} stroke="none" d="M-7 3Q0 -13 7 3Q0 -5 -7 3Z"/>
+              <path data-eye="tired" d="M-5 2Q0 5 5 2"/>
+              <path data-eye="closed" d="M-6 -1Q0 5 6 -1"/>
             </g>
-            <path className="portrait-blink-lid" opacity="0" d="M-4.5 0H4.5" strokeWidth={mini ? 3.3 : 1.8}/>
-          </g>
-          {!mini && <>
-            <path opacity={mood === 'working' ? 1 : 0} d="M-5 -8L5 -5"/>
-            <path opacity={mood === 'thinking' || waiting ? 1 : 0} d={i ? 'M-5 -6L5 -9' : 'M-5 -7H5'}/>
-            <path opacity={quota ? 1 : 0} d="M-5 -6L4 -8"/>
-          </>}
+          ))}
         </g>
-        <path opacity={stuck ? 1 : 0} stroke={mini ? color : '#c43837'} d="M-5 -5L5 5M5 -5L-5 5"/>
-        <path opacity={done ? 1 : 0} d="M-6 3Q0 -10 6 3"/>
-        <path opacity={mood === 'offline' ? 1 : 0} d="M-6 -2Q0 7 6 -2"/>
       </g>
-    ))}
-    <g transform={mini ? 'translate(8 13) scale(.19)' : 'translate(50 73)'} strokeWidth={mini ? 2.8 : 1.8}>
-      <path opacity={focus || waiting ? 1 : 0} d="M-3 0H3"/>
-      <path opacity={mood === 'idle' || mood === 'offline' ? 1 : 0} d="M-4 0Q0 3.5 4 0"/>
-      <path opacity={quota ? 1 : 0} d="M-4 1Q0 -1 4 1"/>
-      <ellipse opacity={stuck ? 1 : 0} rx="3" ry="3.6" fill={mini ? ink : '#f39998'}/>
-      <path opacity={done ? 1 : 0} fill={mini ? ink : '#f39998'} d="M-5 -3Q0 -2 5 -3C5 7 -5 7 -5 -3Z"/>
+      <g transform={mini ? 'translate(8 13) scale(.19)' : 'translate(50 73)'} strokeWidth={mini ? 2.8 : 1.8}>
+        <path data-mouth="focus" d="M-3 0H3"/>
+        <path data-mouth="rest" d="M-4 0Q0 3.5 4 0"/>
+        <path data-mouth="tired" d="M-4 1Q0 -1 4 1"/>
+        <ellipse data-mouth="cross" rx="3" ry="3.6" fill={mini ? ink : '#f39998'}/>
+        <path data-mouth="smile" fill={mini ? ink : '#f39998'} d="M-5 -3Q0 -2 5 -3C5 7 -5 7 -5 -3Z"/>
+      </g>
     </g>
-  </g>
+  )
 }
 
 const back = [
@@ -115,8 +100,8 @@ function MiniAccessory({item}:{item:number}){
   }
 }
 
-export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,only,replay=0}:{
-  look:Look;base:number;mood?:AvatarMood;size:number;hidden?:number[];small?:boolean;only?:number;replay?:number
+export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,only}:{
+  look:Look;base:number;mood?:AvatarMood;size:number;hidden?:number[];small?:boolean;only?:number
 }){
   const systemReduced = useSystemReducedMotion()
   const reducedMotion = useUi(s => s.reduceAvatarMotion) || systemReduced
@@ -125,10 +110,10 @@ export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,on
   const show=(n:number)=>only===undefined?!hidden.includes(n):only===n
   const active = !reducedMotion && only === undefined
   const mini = size <= 20
-  const ref = usePortraitMotion(mood, mini, active, replay)
-  const className = cn('block shrink-0', active && 'portrait-motion')
-  const expression = show(4) && <Expression {...{ mood, mini, eye, ink, small }}/>
-  if(mini) return <svg aria-hidden width={size} height={size} viewBox="0 0 16 16" ref={ref} className={className}>
+  const ref = usePortraitMotion(mood, mini, active, show(4))
+  const className = cn('portrait block shrink-0 overflow-visible', active && 'portrait-motion')
+  const expression = show(4) && <Expression {...{ mini, eye, ink }}/>
+  if(mini) return <svg aria-hidden width={size} height={size} viewBox="0 0 16 16" ref={ref} className={className} data-mood={mood} data-mini="true">
     {show(1)&&<circle cx="8" cy="8" r="8" fill={palette[base][1]}/>}
     <g>
       {show(2)&&<g fill={fill}>
@@ -141,15 +126,15 @@ export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,on
       {show(6)&&<MiniAccessory item={item}/>}
     </g>
   </svg>
-  return <svg aria-hidden width={size} height={size} viewBox="0 0 100 100" ref={ref} className={cn(className, active && 'overflow-visible')} strokeLinecap="round" strokeLinejoin="round">
-    {show(1)&&<circle r="50" cx="50" cy="50" fill={palette[base][1]}/>}
-    <g className="portrait-silhouette">
-      <g transform={only===4?'translate(0 -10)':face===2?undefined:'rotate(13 50 51)'} fill={fill} stroke={ink} strokeWidth="1">
-        {show(2)&&<g className="portrait-hair">
+  return <svg aria-hidden width={size} height={size} viewBox="0 0 100 100" ref={ref} className={className} data-mood={mood} strokeLinecap="round" strokeLinejoin="round">
+    <g className="portrait-tone">
+      {show(1)&&<circle r="50" cx="50" cy="50" fill={palette[base][1]}/>}
+      <g transform={only === 4 ? 'translate(0 -10)' : 'translate(4 5) scale(.92)'} fill={fill} stroke={ink} strokeWidth="1">
+        {show(2)&&<g className="portrait-layer portrait-hair">
           {hair===2&&[18,82].map(x=><g key={x} transform={`translate(${x} 74)`}><circle r="12"/><path d="M-12 2Q-7 -10 7 -8M-8 9Q-8 -2 11 -4M0 12Q2 2 11 1" fill="none"/></g>)}
           <path d={back[hair]}/><path fill={ink} opacity=".42" d="M18 56Q48 23 82 53L74 76L25 77Z"/>
         </g>}
-        <g className="portrait-head">
+        <g className="portrait-layer">
           {show(3)&&<g fill={skins[skin][1]} stroke={ink}>
             <path d="M23 56C9 53 15 72 25 69M77 56C91 53 85 72 75 69"/>
             <path d={facePaths[face]}/>
@@ -157,18 +142,18 @@ export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,on
           </g>}
           {expression}
         </g>
-        {show(5)&&<g className="portrait-hair">
+        {show(5)&&<g className="portrait-layer portrait-hair">
           <path d={fringe[hair]}/>
           <path fill={shine} stroke="none" opacity=".8" d="M20 36Q22 28 30 25L28 30L33 27L28 34L25 33ZM56 28L60 23L60 28L63 26L62 33ZM69 30L70 26L75 32L74 35Z"/>
           <path fill="none" opacity=".55" strokeWidth=".7" d="M31 39Q34 26 43 21M52 22Q57 24 58 33M76 36Q79 41 78 47"/>
         </g>}
-        {!small&&show(6)&&<g className="portrait-hair portrait-accessory"><Accessory item={item}/></g>}
+        {!small&&show(6)&&<g className="portrait-layer portrait-accessory"><Accessory item={item}/></g>}
       </g>
     </g>
-    {active && mood === 'offline' && show(1) && <g fill="white" stroke="none">
-      <path className="portrait-sparkle" d="M82 17q.7 3.3 4 4-3.3.7-4 4-.7-3.3-4-4 3.3-.7 4-4Z"/>
-      <path className="portrait-sparkle" d="M91 30q.5 2.5 3 3-2.5.5-3 3-.5-2.5-3-3 2.5-.5 3-3Z"/>
-      <circle className="portrait-sparkle" cx="14" cy="34" r="1.4"/>
+    {active && show(1) && <g className="portrait-sparkles" fill="white" stroke="none" opacity="0">
+      <path d="M82 17q.7 3.3 4 4-3.3.7-4 4-.7-3.3-4-4 3.3-.7 4-4Z"/>
+      <path d="M91 30q.5 2.5 3 3-2.5.5-3 3-.5-2.5-3-3 2.5-.5 3-3Z"/>
+      <circle cx="14" cy="34" r="1.4"/>
     </g>}
   </svg>
 }
