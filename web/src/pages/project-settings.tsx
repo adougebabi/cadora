@@ -1,5 +1,6 @@
 import { useIsDesktop } from '@/lib/use-desktop'
 import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
+import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { AvatarDialog } from '@/components/bot/avatar-builder'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -11,7 +12,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Switch } from '@/components/ui/switch'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { EmptyState, ErrorState, PageHeader, Pill, QueryView, Section, Segmented, StatusDot } from '@/components/common'
+import { EmptyState, ErrorState, Pill, QueryView, Section, Segmented, StatusDot } from '@/components/common'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { ProjectQuotaSection } from '@/components/quota'
 import { AddBotSheet } from '@/components/bot/add-bot'
@@ -28,7 +29,8 @@ export default function ProjectSettingsPage() {
   const desktop = useIsDesktop('(min-width: 769px)')
   const project = useProject(pid)
   return (
-    <div className="min-h-svh pb-10">
+    // Phones: keep hidden form inputs inside the one scroll area so the page itself does not scroll too.
+    <div className="min-h-svh pb-10 max-[768px]:relative">
       {desktop ? (
         <DesktopPageHeader project={project.data?.name ?? pid} title={t('settings.project')}
           subtitle={project.data?.repo || '仓库与智能体配置'}
@@ -38,7 +40,14 @@ export default function ProjectSettingsPage() {
             </Button>
           }
         />
-      ) : <PageHeader back title={t('settings.project')} subtitle={project.data?.name} />}
+      ) : <MobilePageHeader testId="project-settings-bar" title={`${project.data?.name ?? pid} · ${t('settings.project')}`}
+        subtitle={project.data ? (project.data.repo || project.data.name) : project.isError ? '读取项目失败' : '正在读取项目…'}
+        actions={
+          <Button variant="ghost" size="icon-touch" aria-label="项目组" render={<Link to="/p/$pid/group" params={{ pid }} search={{}} />}>
+            <MessageSquare />
+          </Button>
+        }
+      />}
       <QueryView
         query={project}
         loading={

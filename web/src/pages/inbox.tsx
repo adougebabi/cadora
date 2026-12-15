@@ -1,7 +1,5 @@
-import { InboxAvatar } from '@/components/bot/avatar'
 import { DesktopConversationHeader } from '@/components/layout/desktop-conversation-header'
-import { MobileChatBar, MobileChatTitle } from '@/components/layout/mobile-chat-bar'
-import { mobileChatActionsClassName } from '@/components/layout/conversation-header-styles'
+import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { MergeShots } from '@/components/task/verification-shots'
 import { Markdown } from '@/components/chat/markdown'
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -258,18 +256,16 @@ export default function InboxPage() {
   )
   const title = t('inbox.title')
   const subtitle = filter === 'all' ? '所有项目的待处理与已处理事项' : t(`inbox.kind.${filter}`)
-  const mobileSubtitle = pending > 0
+  const mobileSubtitle = inbox.data
     ? [filter !== 'all' && subtitle, t('home.pending', { count: pending })].filter(Boolean).join(' · ')
-    : subtitle
+    : inbox.isError ? '读取待处理事项失败' : '正在读取待处理事项…'
   return (
     <div className="flex min-h-svh flex-col">
       {desktop ? (
         <DesktopConversationHeader testId="inbox-bar" title={title} subtitle={subtitle} actions={actions} />
       ) : (
-        <MobileChatBar testId="inbox-bar" back={{ label: t('nav.back'), to: '/' }}
-          className="pt-safe sticky top-0 z-20" leading={<InboxAvatar size={36} />}
-          title={<MobileChatTitle as="h1" title={title} subtitle={<span className="truncate">{mobileSubtitle}</span>} />}
-          actions={<div className={mobileChatActionsClassName}>{actions}</div>}
+        <MobilePageHeader testId="inbox-bar" back="home" title={`cadora · ${title}`}
+          subtitle={mobileSubtitle} actions={actions}
         />
       )}
       {content}

@@ -26,7 +26,7 @@ export function openNewTask(projectId: string, title: string, brief: string) {
 
 /** Hand a task to a dev bot directly (M1). Later PM creates tasks from the conversation. */
 /** `headless` renders only the sheet; the group page mounts one so 转任务 works from the chat tab too. */
-export function NewTaskButton({ projectId, bots, headless }: { projectId: string; bots: Bot[]; headless?: boolean }) {
+export function NewTaskButton({ projectId, bots, iconOnly = false, headless }: { projectId: string; bots: Bot[]; iconOnly?: boolean; headless?: boolean }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const devs = bots.filter((b) => b.role === 'dev' && b.engineKey)
@@ -49,9 +49,10 @@ export function NewTaskButton({ projectId, bots, headless }: { projectId: string
   }, [headless, projectId])
   return (
     <>
-      {!headless && <Button variant="outline" size="touch" aria-label={t('group.newTask')} className="max-[769px]:p-0 h-8 text-sm font-semibold [@media(pointer:coarse)]:h-11" onClick={() => setOpen(true)}>
+      {!headless && <Button variant={iconOnly ? 'ghost' : 'outline'} size={iconOnly ? 'icon-touch' : 'touch'} aria-label={t('group.newTask')}
+        className={iconOnly ? undefined : 'max-[769px]:p-0 h-8 text-sm font-semibold [@media(pointer:coarse)]:h-11'} onClick={() => setOpen(true)}>
         <Plus />
-        <span className="max-[769px]:sr-only">{t('group.newTask')}</span>
+        {!iconOnly && <span className="max-[769px]:sr-only">{t('group.newTask')}</span>}
       </Button>}
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent side="bottom" className="mx-auto max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]">

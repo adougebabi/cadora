@@ -1,3 +1,4 @@
+import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { useSystemReducedMotion } from '@/components/bot/use-portrait-motion'
 import { Portrait } from '@/components/bot/avatar'
 import { memberAvatarMood, moods, presets, roleIndex, useBotLook, type AvatarMood } from '@/components/bot/avatar-presets'
@@ -10,7 +11,7 @@ import type { TFunction } from 'i18next'
 import { Link, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { ChevronLeft, ChevronRight, Server, Cpu, Info, KeyRound, Plus, Terminal } from 'lucide-react'
-import { PageHeader, QueryView, Section, Segmented } from '@/components/common'
+import { QueryView, Section, Segmented } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
@@ -123,10 +124,11 @@ export default function SettingsPage() {
             </Button>
           }
         />
-      ) : <PageHeader title={t('settings.title')} back="previous"
+      ) : <MobilePageHeader title={`cadora · ${t('settings.title')}`}
+        subtitle={projects.data ? `${projects.data.length} 个项目` : projects.isError ? '读取项目失败' : '正在读取项目…'}
         actions={(
-          <Button variant="ghost" size="touch" className="rounded-full" render={<Link to="/spaces" />}>
-            <Server />{t('spaces.title')}
+          <Button variant="ghost" size="icon-touch" aria-label={t('spaces.title')} render={<Link to="/spaces" />}>
+            <Server />
           </Button>
         )}
       />}

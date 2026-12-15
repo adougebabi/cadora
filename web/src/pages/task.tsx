@@ -1,6 +1,7 @@
 import { VerificationShots } from '@/components/task/verification-shots'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { TaskHeading, TaskToolbar } from '@/components/task/header'
+import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { InlineMarkdown, Markdown } from '@/components/chat/markdown'
 import { EngineLimit, QuotaActions } from '@/components/engine-limit'
 import { useState } from 'react'
@@ -22,6 +23,7 @@ import { CodeDesignCard, isCodeDesign } from '@/components/design/card'
 import { TaskPrototype } from '@/components/task/prototype'
 import { PlanSection } from '@/components/plan/plan-section'
 import { apiReady, engineDisplayName } from '@/lib/types'
+import { useIsDesktop } from '@/lib/use-desktop'
 import { useEngines, useBots, useProject, useCancelRun, usePrototypeInfo, useRunLog, useRuns, useSpaces, useTask, useTaskAction, useTasks, useVerification } from '@/lib/queries'
 import { parentSummary, queueLabel, queueReason, isBlockedSubtask, blockedReason, subtasksByParent } from '@/lib/queue'
 import { formatBeijingDateTime, formatBeijingFullDateTime, isRawDiagnosticReason, replaceUtcWithBeijing, shortWaitReason } from '@/lib/wait-reason'
@@ -37,8 +39,14 @@ export default function TaskPage() {
   const { t } = useTranslation()
   const { pid, tid } = useParams({ from: '/p/$pid/task/$tid' })
   const task = useTask(tid)
+  const desktop = useIsDesktop('(min-width: 769px)')
   return (
     <div className="@container min-h-svh bg-card max-[769px]:pb-[calc(5rem+env(safe-area-inset-bottom))] text-sm [overflow-wrap:anywhere]">
+      {!desktop && !task.data && (
+        <MobilePageHeader title={`${pid} · 任务详情`}
+          subtitle={task.isError ? `${tid} · 读取任务失败` : task.isPending ? `${tid} · 正在读取任务…` : `${tid} · ${t('task.notFound')}`}
+        />
+      )}
       <QueryView
         query={task}
         loading={
