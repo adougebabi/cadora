@@ -184,7 +184,7 @@ func (s *Store) UpdateBot(id string, p BotPatch) (*model.Bot, error) {
 	if p.Avatar != nil && p.Avatar.Look != nil {
 		l := p.Avatar.Look
 		if l.Hair < 0 || l.Hair >= 4 || l.Color < 0 || l.Color >= 5 || l.Item < 0 || l.Item >= 8 ||
-			l.Face < 0 || l.Face >= 3 || l.Skin < 0 || l.Skin >= 5 || l.Eye < 0 || l.Eye >= 3 || l.Blush < 0 || l.Blush >= 3 {
+			l.Face < 0 || l.Face >= 3 || l.Skin < 0 || l.Skin >= 5 || l.Eye < 0 || l.Eye >= 4 || l.Blush < 0 || l.Blush >= 3 {
 			return nil, fail(400, "INVALID", "invalid avatar look")
 		}
 	}
