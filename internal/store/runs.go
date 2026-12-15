@@ -1860,6 +1860,9 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 		if transient {
 			return f.retryTransient(runID, kind, botID, summary, r.EngineFailure, transientCount)
 		}
+		if detail := envFailureOf(kind, r.Outcome, r); detail != "" && !devTimeout && outcome != "suspended" && transientCount < EnvRetries {
+			return f.retryEnv(runID, kind, botID, spaceID, detail, transientCount)
+		}
 		if agent && outcome != "suspended" && !devTimeout {
 			// Only unexplained fast failures contribute to the local pause counter.
 			quick := outcome == "failed" && r.Commits == 0 && r.Gate == nil && now-started < QuickFailure.Milliseconds()
@@ -2662,6 +2665,9 @@ func (s *Store) sweep() (err error) {
 		}
 		// Bots out of quota: tasks they have not started go to another bot (T-158).
 		if err := s.quotaTriage(tx, now); err != nil {
+			return err
+		}
+		if err := s.orchestrationCheck(tx, now); err != nil {
 			return err
 		}
 		if _, err := resumeQuota(tx, now, "", "", ""); err != nil {

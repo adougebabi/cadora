@@ -40,6 +40,10 @@ func (n *Node) checkProject(parent context.Context, w store.CheckWant) {
 	if w.GH {
 		items = append(items, onboard.CheckGH(ctx, w.Repo))
 	}
+	// The machine itself: tools, browser, temp dir and disk (only once the repository could be read).
+	if facts != nil && facts.Error == "" && !facts.Empty {
+		items = append(items, n.envItems(ctx, facts)...)
+	}
 	body := map[string]any{"items": items, "facts": facts}
 	if branches != nil {
 		body["branches"] = branches
