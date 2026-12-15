@@ -648,8 +648,19 @@ main:has(> .settings-page) { overscroll-behavior-y: contain; }
 /* Own message bubble: Indigo #4F46E5 in both themes, never the light dark-mode primary (ui-design-language 一.2, 补充 8). */
 .chat-own { --primary: #4f46e5; --primary-foreground: #fff; }
 
+.portrait-head,
 .portrait-layer {
-  transform-origin: 50% 80%;
+  transform-origin: 50% 56%;
+}
+.portrait-sparkles,
+.portrait-dizzy {
+  transform-origin: 50% 50%;
+}
+.portrait-sparkles {
+  fill: #fff;
+}
+.portrait[data-mood="done"] .portrait-sparkles {
+  fill: #ffe18c;
 }
 
 .portrait-blink {
@@ -658,12 +669,9 @@ main:has(> .settings-page) { overscroll-behavior-y: contain; }
 .portrait[data-mini] .portrait-blink {
   transform-origin: 50% 65.625%;
 }
-.portrait-capsule {
+.portrait-open-eyes {
   transform-box: fill-box;
   transform-origin: center;
-}
-.portrait[data-mood="working"] .portrait-capsule {
-  scale: 1 .85;
 }
 .portrait[data-mood="waiting"] .portrait-right-eye {
   scale: 1.05;
@@ -689,21 +697,20 @@ main:has(> .settings-page) { overscroll-behavior-y: contain; }
 .portrait-tone {
   filter: saturate(1) brightness(1);
 }
-.portrait[data-mood="stuck"] .portrait-tone {
-  filter: saturate(.85) brightness(1);
-}
 .portrait[data-mood="quota"] .portrait-tone {
-  filter: saturate(1) brightness(.8);
+  filter: saturate(1) brightness(.94);
 }
+.portrait-motion [data-eye],
 .portrait-motion [data-mouth] {
   transition: opacity 280ms ease-in-out;
 }
-.portrait-motion .portrait-capsule {
+.portrait-motion .portrait-open-eyes {
   transition: scale 280ms ease-in-out;
 }
 .portrait-motion .portrait-tone {
   transition: filter 280ms ease-in-out;
 }
-.portrait:not(.portrait-motion) :is([data-mouth], .portrait-capsule, .portrait-tone) {
+
+.portrait:not(.portrait-motion) :is([data-eye], [data-mouth], .portrait-open-eyes, .portrait-tone) {
   transition: none;
 }

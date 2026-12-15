@@ -14,141 +14,153 @@ export function useSystemReducedMotion() {
 }
 
 
-const transition = { duration: 280, easing: 'ease-in-out' }
-const eyeShapes = {
-  idle: 'open',
-  working: 'open',
-  thinking: 'open',
-  waiting: 'open',
-  stuck: 'cross',
-  quota: 'tired',
-  done: 'smile',
-  offline: 'closed',
-} as const satisfies Record<AvatarMood, string>
-
-const turn = (angle: number): Keyframe => ({ transform: `rotate(${angle}deg)`, easing: 'ease-in-out' })
-const lift = (y: number): Keyframe => ({ transform: `translateY(${y}px)`, easing: 'ease-in-out' })
-const sweep = (x: number): Keyframe => ({ transform: `translateX(${x}px)`, easing: 'ease-in-out' })
+const transition = { duration: 260, easing: 'ease-in-out' }
+const ease = 'ease-in-out'
 const bounce = 'cubic-bezier(0.34, 1.56, 0.64, 1)'
-const poses: Record<AvatarMood, { duration: number; head: Keyframe[]; eyes?: Keyframe[] }> = {
-  idle: { duration: 4750, head: [lift(0), { ...lift(-1), offset: 2000 / 4750 }, { ...lift(0), offset: 4000 / 4750 }, lift(0)] },
-  working: { duration: 3000, head: [turn(2), turn(2)], eyes: [sweep(-2.5), sweep(2.5), sweep(-2.5)] },
-  thinking: { duration: 3600, head: [turn(-3), turn(3), turn(-3)], eyes: [lift(-1.5), lift(-1.5)] },
-  waiting: {
-    duration: 3200,
-    head: [turn(7.5), { ...turn(6), offset: .23 }, { ...turn(9), offset: .51 }, { ...turn(7.5), offset: .74 }, turn(7.5)],
-  },
-  stuck: { duration: 3000, head: [turn(-2.5), turn(2.5), turn(-2.5)] },
-  quota: { duration: 4500, head: [lift(1.5), lift(2.4), lift(1.5)] },
-  done: {
-    duration: 2600,
-    head: [
-      { ...lift(0), easing: bounce },
-      { ...lift(-3), offset: 270 / 2600, easing: bounce },
-      { ...lift(0), offset: 600 / 2600 },
-      lift(0),
-    ],
-  },
-  offline: { duration: 5000, head: [lift(0), lift(-.75), lift(0)] },
+type TimedValue = [offset: number, value: number]
+type Pose = {
+  duration: number
+  turn?: TimedValue[]
+  gaze?: TimedValue[]
+  squint?: TimedValue[]
+  breathe?: number
+  accent?: Keyframe[]
 }
 
-export function usePortraitMotion(mood: AvatarMood, mini: boolean, active: boolean, hasExpression: boolean) {
+const sparkle = (offset: number, opacity: number, scale: number): Keyframe => ({ offset, opacity, scale })
+
+// Match ref7's poses and holds. Offsets are fractions of each state's loop.
+const poses: Record<AvatarMood, Pose> = {
+  idle: { duration: 4650, breathe: .013 },
+  working: {
+    duration: 3000,
+    turn: [[0, 7], [.13, 6], [.33, -9], [.47, 1], [.6, 9], [.69, 7], [.77, -5], [.9, 6], [1, 7]],
+    gaze: [[0, 0], [.18, 0], [.33, -2.5], [.47, 0], [.6, 3.6], [.73, 3.6], [.85, 0], [1, 0]],
+    squint: [[0, 1], [.56, 1], [.61, .54], [.66, .22], [.73, .58], [.8, 1], [1, 1]],
+  },
+  thinking: {
+    duration: 3000,
+    turn: [[0, 8], [.29, 9], [.46, 8], [.57, -5], [.66, -8], [.87, -7], [1, 8]],
+    gaze: [[0, 1], [.18, 2.8], [.48, 2.8], [.63, -2.4], [.88, -2.4], [1, 1]],
+  },
+  waiting: {
+    duration: 3100,
+    turn: [[0, 7], [.28, 9], [.55, 8], [.76, 10], [1, 7]],
+  },
+  stuck: {
+    duration: 3000,
+    turn: [[0, 0], [.1, 0], [.24, -9], [.33, -6], [.43, 0], [.48, 0], [.6, 8], [.68, 6], [.81, -8], [.94, 1], [1, 0]],
+    accent: [sparkle(0, 0, .75), sparkle(.1, 0, .75), sparkle(.22, 1, 1), sparkle(.42, .52, .86),
+      sparkle(.58, .97, 1.06), sparkle(.72, .55, .9), sparkle(.86, .94, 1), sparkle(1, 0, .75)],
+  },
+  quota: {
+    duration: 4200,
+    turn: [[0, 5], [.2, 5], [.42, 9], [.66, 8], [.85, 6], [1, 5]],
+  },
+  done: {
+    duration: 2600,
+    accent: [sparkle(0, 0, .65), sparkle(.055, 0, .65), sparkle(.125, 1, 1),
+      sparkle(.18, .65, 1.08), sparkle(600 / 2600, 0, .9), sparkle(1, 0, .65)],
+  },
+  offline: {
+    duration: 6200,
+    breathe: .018,
+    accent: [sparkle(0, 0, .65), sparkle(.57, 0, .65), sparkle(.67, .9, 1),
+      sparkle(.79, 0, .85), sparkle(1, 0, .65)],
+  },
+}
+
+export function usePortraitMotion(mood: AvatarMood, mini: boolean, active: boolean, hasExpression: boolean, size: number) {
   const root = useRef<SVGSVGElement>(null)
   const phase = useRef<number | null>(null)
   const previous = useRef<SVGSVGElement | null>(null)
-  const stopPose = useRef<() => void>(() => {})
-  const stopEyes = useRef<() => void>(() => {})
+  const poseAnimations = useRef<Animation[]>([])
 
   useLayoutEffect(() => () => {
-    stopPose.current()
-    stopEyes.current()
+    poseAnimations.current.forEach(animation => animation.cancel())
     previous.current = null
   }, [])
 
   useLayoutEffect(() => {
     const svg = root.current
     const blend = svg === previous.current
-    previous.current = active ? svg : null
+    previous.current = active && !mini ? svg : null
+    const oldAnimations = poseAnimations.current
+    const animations: Animation[] = []
+    poseAnimations.current = animations
     if (!svg || !active || mini) {
-      stopPose.current()
+      oldAnimations.forEach(animation => animation.cancel())
       return
     }
 
     phase.current ??= Math.random()
-    const { duration, head, eyes } = poses[mood]
-    const targets = Array.from(svg.querySelectorAll<SVGGElement>('.portrait-layer, .eyes, .portrait-sparkles')).map(element => {
-      const sparkle = element.classList.contains('portrait-sparkles')
-      const property = sparkle ? 'opacity' : 'transform'
-      return { element, property, from: blend ? getComputedStyle(element).getPropertyValue(property) : undefined }
-    })
-    stopPose.current()
+    const { duration, turn, gaze, squint, breathe, accent } = poses[mood]
+    const jump = Math.min(3, size * .03) * 100 / size
+    const head = mood === 'done'
+      ? [
+          { transform: 'translateY(0px)', easing: bounce },
+          { transform: `translateY(-${jump}px)`, offset: 220 / duration, easing: bounce },
+          { transform: 'translateY(0px)', offset: 600 / duration },
+          { transform: 'translateY(0px)' },
+        ]
+      : breathe ? [{ transform: 'scale(1)' }, { transform: `scale(${1 + breathe})` }, { transform: 'scale(1)' }] : undefined
 
-    const animations: Animation[] = []
-    // Use the same loop phase for all layers, with a small delay for hair and accessories.
-    for (const { element, property, from } of targets) {
-      const gaze = element.classList.contains('eyes')
-      const follow = element.classList.contains('portrait-accessory') ? 95
-        : element.classList.contains('portrait-hair') ? 55 : 0
-      const frames = property === 'opacity'
-        ? mood === 'offline' ? [{ opacity: 0 }, { opacity: 0, offset: .53 }, { opacity: .85, offset: .68 }, { opacity: 0, offset: .85 }, { opacity: 0 }] : undefined
-        : gaze ? eyes : head
+    const tracks = [
+      { selector: '.portrait-head', frames: head, property: 'transform' },
+      { selector: '.portrait-layer', frames: turn?.map(([offset, angle]) => ({ offset, transform: `rotate(${angle}deg)`, easing: ease })), property: 'transform' },
+      { selector: '.eyes', frames: gaze?.map(([offset, x]) => ({ offset, transform: `translate(${x}px, ${mood === 'thinking' ? -1.6 : 0}px)`, easing: ease })), property: 'transform' },
+      { selector: '.portrait-open-eyes', frames: squint?.map(([offset, scale]) => ({ offset, scale: `1 ${scale}`, easing: ease })), property: 'scale' },
+      { selector: '.portrait-dizzy', frames: mood === 'stuck' ? accent : undefined, property: 'opacity' },
+      { selector: '.portrait-sparkles', frames: mood !== 'stuck' ? accent : undefined, property: 'opacity' },
+    ] as const
+    const targets = tracks.flatMap(track => Array.from(svg.querySelectorAll(track.selector), element => {
+      const follow = element.classList.contains('portrait-accessory') ? 115
+        : element.classList.contains('portrait-hair') ? 80 : 0
+      const properties = track.property === 'opacity' ? ['opacity', 'scale'] : [track.property]
+      const read = () => Object.fromEntries(properties.map(property => [property, getComputedStyle(element).getPropertyValue(property)]))
+      return { ...track, element, follow, read, from: blend ? read() : undefined }
+    }))
+    oldAnimations.forEach(animation => animation.cancel())
+
+    for (const { element, frames, follow, read, from } of targets) {
       const loop = frames && element.animate(frames, {
         duration,
+        easing: breathe ? ease : 'linear',
         iterations: Infinity,
         delay: -((phase.current * duration - follow + duration) % duration),
       })
       if (loop) animations.push(loop)
-      if (from === undefined) continue
+      if (!from) continue
 
-      // Blend from the exact displayed pose, including when a second switch interrupts the first.
+      // Sample where the running loop will be when the transition finishes.
       if (loop) loop.currentTime = transition.duration
-      const to = getComputedStyle(element).getPropertyValue(property)
+      const to = read()
       if (loop) loop.currentTime = 0
-      if (from !== to) animations.push(element.animate([{ [property]: from }, { [property]: to }], transition))
+      if (Object.keys(from).some(property => from[property] !== to[property])) {
+        animations.push(element.animate([from, to], transition))
+      }
     }
-    stopPose.current = () => animations.forEach(animation => animation.cancel())
-  }, [mood, mini, active, hasExpression])
+  }, [mood, mini, active, hasExpression, size])
 
   useLayoutEffect(() => {
-    const svg = root.current
-    if (!svg) return
-    const eye = hasExpression ? svg.querySelector('.portrait-blink') : null
-    const from = eye ? getComputedStyle(eye).scale : 'none'
-    stopEyes.current()
-    const next = eyeShapes[mood]
-    const current = svg.dataset.eyeShape
+    if (!active || !hasExpression || !['idle', 'working', 'thinking', 'waiting'].includes(mood)) return
+    const eye = root.current?.querySelector('.portrait-blink')
+    if (!eye) return
     let animation: Animation | undefined
-    let blinkTimer: number | undefined
-    let swapTimer: number | undefined
-
-    if (!active || !eye || !current) {
-      svg.dataset.eyeShape = next
-    } else if (current !== next) {
-      // Swap paths at the bottom of the blink, then open onto the new shape.
+    let timer: number
+    const blink = () => {
+      animation?.cancel()
       animation = eye.animate([
-        { scale: from, easing: transition.easing },
-        { scale: '1 .1', offset: 80 / transition.duration, easing: transition.easing },
+        { scale: '1', easing: 'ease-in' },
+        { scale: '1 .11', offset: .4 },
+        { scale: '1 .11', offset: .56, easing: 'ease-out' },
         { scale: '1' },
-      ], transition.duration)
-      swapTimer = window.setTimeout(() => { svg.dataset.eyeShape = next }, 80)
-    } else if (from !== 'none' && from !== '1') {
-      animation = eye.animate([{ scale: from }, { scale: '1' }], transition)
+      ], 175)
+      timer = window.setTimeout(blink, 3000 + Math.random() * 2000)
     }
-
-    if (active && eye && next === 'open') {
-      const blink = () => {
-        animation = eye.animate([
-          { scale: '1', easing: 'ease-in-out' },
-          { scale: '1 .1', easing: 'ease-in-out' },
-          { scale: '1' },
-        ], 180)
-        blinkTimer = window.setTimeout(blink, 4500 + Math.random() * 500)
-      }
-      blinkTimer = window.setTimeout(blink, 600 + Math.random() * 4400)
-    }
-    stopEyes.current = () => {
-      window.clearTimeout(swapTimer)
-      window.clearTimeout(blinkTimer)
+    timer = window.setTimeout(blink, 500 + Math.random() * 4500)
+    return () => {
+      window.clearTimeout(timer)
       animation?.cancel()
     }
   }, [mood, mini, active, hasExpression])

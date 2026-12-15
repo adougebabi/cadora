@@ -18,23 +18,25 @@ import { useDeleteEngine, useEngines, useProjects, useProvider, useSaveEngine, u
 import { useUi, type Theme } from '@/store/ui'
 import type { AssistInput, CustomEngine, EngineChoice, ProviderInput, ProviderSettings, ProviderTest } from '@/lib/types'
 
+const avatarStateLabels: Partial<Record<AvatarMood, string>> = { stuck: '受阻', offline: '休眠' }
+
 const avatarStates = [
-  ['idle', '空闲', '轻轻呼吸，偶尔眨眼', 0],
-  ['working', '工作中', '微微前倾，双眼一起扫向两侧', 1],
-  ['thinking', '思考', '视线略抬，头部缓缓左右轻晃', 0],
-  ['waiting', '等待决策', '向右歪头，右眼略睁大', 3],
-  ['stuck', '受阻', '×× 眼、小圆嘴，缓慢轻晃', 2],
-  ['quota', '额度受限', '半垂着眼，头像微沉、变暗', 4],
-  ['done', '完成', '弯眼张嘴笑，轻跳后停一会儿', 3],
-  ['offline', '休眠', '闭眼慢慢呼吸，偶尔闪过几点微光', 4],
-] as const satisfies ReadonlyArray<readonly [AvatarMood, string, string, number]>
+  ['idle', '轻轻呼吸，每隔几秒眨一次眼'],
+  ['working', '有节奏地左右摆头，偶尔眯眼扫向一侧'],
+  ['thinking', '缓缓歪向两侧，视线略微上抬'],
+  ['waiting', '轻轻歪向右侧，右眼略睁大'],
+  ['stuck', '浅色叉眼、小圆嘴，摇头时带晕眩线'],
+  ['quota', '皱眉、半睁着眼，嘴角向下'],
+  ['done', '弯眼张嘴笑，轻跳闪光后停一会儿'],
+  ['offline', '闭眼慢慢呼吸，偶尔闪过几点微光'],
+] as const satisfies ReadonlyArray<readonly [AvatarMood, string]>
 
 function AvatarPreferences() {
   const [selected, select] = useState(1)
   const system = useSystemReducedMotion()
   const reduced = useUi(s => s.reduceAvatarMotion) || system
   const setReduced = useUi(s => s.setReduceAvatarMotion)
-  const [mood, , description] = avatarStates[selected]
+  const [mood, description] = avatarStates[selected]
   return (
     <Section title="头像动效">
       <div className="@container rounded-xl border bg-card">
@@ -56,16 +58,16 @@ function AvatarPreferences() {
           </div>
         </div>
         <div className="grid grid-cols-4 gap-1 px-2 pb-3 @min-[600px]:grid-cols-8 sm:px-4" role="group" aria-label="选择头像状态">
-          {avatarStates.map(([state, name, , base], index) => (
+          {avatarStates.map(([state], index) => (
             <Button key={state} type="button" variant="ghost" aria-pressed={selected === index}
               onClick={() => select(index)}
               className="h-auto min-w-0 flex-col gap-1.5 rounded-xl px-1 py-2 text-xs font-normal text-muted-foreground aria-pressed:bg-muted aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-border">
               <span className="flex size-11 items-center justify-center @[480px]:size-14 [&_svg]:size-full!">
-                <Portrait base={base} look={presets[base]} mood={state} size={56}/>
+                <Portrait base={0} look={presets[0]} mood={state} size={56}/>
               </span>
-              {name}
+              {avatarStateLabels[state] ?? moods[state]}
               <span aria-hidden className="flex items-center gap-1">
-                {[16, 20].map(size => <Portrait key={size} base={base} look={presets[base]} mood={state} size={size}/>)}
+                {[16, 20].map(size => <Portrait key={size} base={0} look={presets[0]} mood={state} size={size}/>)}
               </span>
             </Button>
           ))}
