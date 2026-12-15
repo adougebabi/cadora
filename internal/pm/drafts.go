@@ -150,17 +150,12 @@ func (t *tools) addDraftFields(body map[string]any, in draftArgs) {
 				side = "前端"
 			}
 		}
+		// This row represents the dev task, including when it has a separate design gate.
+		// Ask the same selector used by creation so explicit assignments and size matching agree.
+		_, selected := t.pickExecutor(x.Bot, "dev", draftSize(x.Size))
 		name := "自动分派"
-		if x.Design {
-			bots, _ := t.st.Bots(t.projectID)
-			for _, bot := range bots {
-				if bot.Role == "design" && bot.Enabled && bot.EngineKey != "" {
-					name = bot.Name
-					break
-				}
-			}
-		} else if strings.TrimSpace(x.Bot) != "" {
-			_, name = t.pickDev(x.Bot)
+		if strings.TrimSpace(x.Bot) != "" {
+			name = selected
 			if name == "" {
 				name = "待分派"
 			}
@@ -175,6 +170,13 @@ func (t *tools) addDraftFields(body map[string]any, in draftArgs) {
 		tasks = append(tasks, map[string]any{"title": x.Title, "side": side, "botName": name, "criteria": criteria})
 	}
 	body["summary"], body["tasks"], body["criteriaCount"] = body["text"], tasks, count
+}
+
+func draftSize(size string) string {
+	if size == "" {
+		return "medium"
+	}
+	return size
 }
 
 // confirm builds the open draft (or the named one) through create_tasks.
