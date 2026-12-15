@@ -2,7 +2,7 @@ import { useIsDesktop } from '@/lib/use-desktop'
 import { PROJECT_PANE_INSET } from '@/components/layout/conversation-header-styles'
 import { DesktopProjectBar, PROJECT_VIEWS } from '@/components/layout/group-bar'
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Popover, PopoverContent } from '@/components/ui/popover'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -134,7 +134,8 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
   const onlineCount = onlineBots?.length
   const onlineLabel = onlineCount === undefined ? '在线状态未知' : `${onlineCount} 个智能体在线`
   const onlineNames = onlineBots?.map(bot => bot.name.replace(/ Bot$/i, '')).join(', ')
-  const title = tab === 'chat' ? '项目组' : tab === 'knowledge' ? '项目知识' : `看板${boardTotal === undefined ? '' : ` (${boardTotal})`}`
+  const pageName = tab === 'chat' ? '项目组' : tab === 'knowledge' ? '项目知识' : `看板${boardTotal === undefined ? '' : ` (${boardTotal})`}`
+  const title = `${name.split(' · ')[0] || pid} · ${pageName}`
   const subtitle = tab === 'knowledge' ? '.cadora/ 实时规则库'
     : tab === 'chat' && onlineNames ? `${onlineLabel} · ${onlineNames}` : onlineLabel
   const hasPendingKnowledge = knowledge.data?.proposals.some(proposal => proposal.state === 'open')
@@ -160,7 +161,24 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
           />
         ) : (
           <MobilePageHeader testId="group-bar"
-            title={`${name.split(' · ')[0] || pid} · ${title}`} subtitle={subtitle}
+            title={title} subtitle={subtitle}
+            titleMenu={{
+              label: `${title}，切换视图`,
+              testId: 'group-view-switcher',
+              items: (
+                <DropdownMenuRadioGroup value={tab} onValueChange={setTab}>
+                  {PROJECT_VIEWS.map(({ value, label, icon: Icon }) => (
+                    <DropdownMenuRadioItem key={value} value={value} closeOnClick
+                      className="min-h-11 gap-2.5 rounded-lg ps-2.5 data-checked:bg-accent data-checked:font-medium"
+                    >
+                      <Icon className="text-muted-foreground" />
+                      {label}
+                      {value === 'board' && boardTotal !== undefined && <span className="text-xs text-muted-foreground tabular-nums">{boardTotal}</span>}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              ),
+            }}
             back={tab === 'chat' ? 'home' : { label: '返回群聊', onClick: () => setTab('chat') }}
             actions={<>
               {tab === 'chat' && <>
@@ -179,7 +197,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
               </>}
               {tab === 'knowledge' && <div ref={setKnowledgeBar} className="contents" />}
               <DropdownMenu>
-                <DropdownMenuTrigger render={<Button ref={moreButton} variant="ghost" size="icon-touch" aria-label="更多" data-testid="group-view-switcher" className="relative" />}>
+                <DropdownMenuTrigger render={<Button ref={moreButton} variant="ghost" size="icon-touch" aria-label="更多" className="relative" />}>
                   <Ellipsis />
                   {tab === 'chat' && mobileFilterActive && <span className="pointer-events-none absolute top-1.5 end-1.5 size-2 rounded-full bg-primary" aria-hidden />}
                 </DropdownMenuTrigger>
@@ -189,10 +207,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
                       <SlidersHorizontal />{tab === 'chat' ? '筛选群聊' : '筛选任务'}
                     </DropdownMenuItem>
                   )}
-                  {PROJECT_VIEWS.filter(view => view.value !== tab).map(({ value, label, icon: Icon }) => (
-                    <DropdownMenuItem key={value} onClick={() => setTab(value)}><Icon />{label}</DropdownMenuItem>
-                  ))}
-                  <DropdownMenuSeparator />
+                  {tab !== 'knowledge' && <DropdownMenuSeparator />}
                   {menu}
                 </DropdownMenuContent>
               </DropdownMenu>
