@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
-import { ListSkeleton, Pill, Section, Segmented, TimeAgo } from '@/components/common'
+import { EmptyState, ListSkeleton, Pill, Section, Segmented, TimeAgo } from '@/components/common'
 import { RuleText, TaskLink } from '@/components/knowledge/shared'
 import { archived, category, compact, frame, groups, isRule, meta, shortPath } from '@/components/knowledge/rules'
 import { RuleGroups } from '@/components/knowledge/rule-groups'
@@ -17,6 +17,7 @@ import { useKnowledge, useMemories, useReviewProposal, useSetMemory, useWriteKno
 import type { KnowledgeDoc, KnowledgeGroup, Memory, Proposal } from '@/lib/types'
 import { useDraft } from '@/store/ui'
 import { cn } from '@/lib/utils'
+import { isMock } from '@/lib/backend'
 
 const tabs = [['overview','待审提案',Download],['library','生效知识库',Layers],['history','变更历史',History]] as const
 type Tab = typeof tabs[number][0]
@@ -113,6 +114,7 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
     {query.isError && !k ? <div className="min-h-0 space-y-7 overflow-y-auto px-3 py-4 @3xl:px-5">
       {tab === 'overview' && <Memories projectId={pid} />}
     </div>
+    : isMock && k === null ? <EmptyState title="此项目没有演示知识" detail="可在项目导航中查看其他项目的知识" />
     : !k || !docs || !pending || !history ? <ListSkeleton/> : <>
       {tab === 'overview' && <TabsContent value="overview" className="min-h-0 space-y-7 overflow-y-auto px-3 py-4 @3xl:px-5">
         <section>

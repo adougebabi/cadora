@@ -93,6 +93,13 @@ export const httpApi = {
   spaces: () => call<Space[]>('GET', '/spaces').then(list => list.map(fromWireSpace)),
   inbox: () => call<InboxItem[]>('GET', '/inbox'),
   messages: (conversationId: string) => call<Message[]>('GET', `/conversations/${enc(conversationId)}/messages`),
+  /** Prototype history uses the cursor returned in the response headers. */
+  async messagePage(conversationId: string, before: string, signal: AbortSignal) {
+    const query = before ? '?before=' + enc(before) : ''
+    const response = await fetch(`/api/v1/conversations/${enc(conversationId)}/messages${query}`, { signal })
+    if (!response.ok) throw new Error('无法加载历史版本')
+    return { messages: await response.json() as Message[], nextBefore: response.headers.get('X-Next-Before') ?? '' }
+  },
   conversations: () => call<Conversation[]>('GET', '/conversations'),
   /** Prototypes are served by the control plane into a sandboxed iframe. */
   prototype: async (id: string) => ({ url: `/api/v1/prototypes/${enc(id)}/view` }) as { url?: string; html?: string },
