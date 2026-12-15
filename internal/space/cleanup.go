@@ -55,7 +55,7 @@ func (n *Node) reportBatch(names []string, offset *int) []string {
 func (n *Node) busy(name string) bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	_, ok := n.running[strings.TrimSuffix(name, "-base")]
+	_, ok := n.running[strings.TrimSuffix(strings.TrimSuffix(name, "-base"), "-investigation")]
 	_, taken := n.inUse[name]
 	return ok || taken
 }
