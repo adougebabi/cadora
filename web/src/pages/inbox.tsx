@@ -1,4 +1,6 @@
-import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
+import { InboxAvatar } from '@/components/bot/avatar'
+import { DesktopConversationHeader } from '@/components/layout/desktop-conversation-header'
+import { MobileChatBar, MobileChatTitle } from '@/components/layout/mobile-chat-bar'
 import { MergeShots } from '@/components/task/verification-shots'
 import { Markdown } from '@/components/chat/markdown'
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -12,7 +14,7 @@ import { cn } from 'cn'
 import { Bot as BotIcon, Crown, BookOpen, Check, CheckCheck, ChevronDown, ChevronRight, ListFilter, RotateCw, TriangleAlert, Clock, Eye, GitPullRequest, HelpCircle, NotebookPen, Server, Wallet, Zap } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { EmptyState, ListSkeleton, PageHeader, Pill, QueryView, Section, TimeAgo } from '@/components/common'
+import { EmptyState, ListSkeleton, Pill, QueryView, Section, TimeAgo } from '@/components/common'
 import { cardRowClass, ChatCard, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle } from '@/components/chat/card'
 import { useAllBots, useDecide, useInbox, useProjects, useResolveInbox, useReviewProposal, useSpaces, useTaskAction } from '@/lib/queries'
 import { replaceUtcWithBeijing } from '@/lib/wait-reason'
@@ -133,7 +135,7 @@ export default function InboxPage() {
   )
   const actions = (
     <>
-      {pending > 0 && (
+      {desktop && pending > 0 && (
         <Pill tone="warning" icon={Clock} className="me-1 tabular-nums">
           {t('home.pending', { count: pending })}
         </Pill>
@@ -161,11 +163,22 @@ export default function InboxPage() {
       </DropdownMenu>
     </>
   )
+  const title = t('inbox.title')
+  const subtitle = filter === 'all' ? '所有项目的待处理与已处理事项' : t(`inbox.kind.${filter}`)
+  const mobileSubtitle = pending > 0
+    ? [filter !== 'all' && subtitle, t('home.pending', { count: pending })].filter(Boolean).join(' · ')
+    : subtitle
   return (
-    <div className="flex min-h-svh flex-col max-[769px]:[&>header]:bg-background!">
+    <div className="flex min-h-svh flex-col">
       {desktop ? (
-        <DesktopPageHeader title={t('inbox.title')} subtitle={filter === 'all' ? '所有项目的待处理与已处理事项' : t(`inbox.kind.${filter}`)} actions={actions} />
-      ) : <PageHeader back="home" title={t('inbox.title')} actions={actions} />}
+        <DesktopConversationHeader testId="inbox-bar" title={title} subtitle={subtitle} actions={actions} />
+      ) : (
+        <MobileChatBar testId="inbox-bar" back={{ label: t('nav.back'), to: '/' }}
+          className="pt-safe sticky top-0 z-20" leading={<InboxAvatar size={36} />}
+          title={<MobileChatTitle as="h1" title={title} subtitle={<span className="truncate">{mobileSubtitle}</span>} />}
+          actions={actions}
+        />
+      )}
       {content}
     </div>
   )
