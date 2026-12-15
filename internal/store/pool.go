@@ -71,9 +71,20 @@ func pickGrantedBot(tx *sql.Tx, spaceID, projectID, kind, size, previous string,
 		all = append(all, r)
 	}
 	rows.Close()
+	// BotWipCap: bots holding fewer started tasks than the cap come first, so work does not pile up on one
+	// bot that may run out of quota. It is a preference: with every bot at the cap the old order applies.
+	under := map[string]bool{}
+	if cap := projectWipCap(tx, projectID); cap > 0 {
+		for _, r := range all {
+			under[r.b.id] = underWipCap(tx, cap, r.b.id)
+		}
+	}
 	// Without a slot plan retain the existing previous/idle/busy preference.
 	sort.SliceStable(all, func(i, j int) bool {
 		a, b := all[i], all[j]
+		if under[a.b.id] != under[b.b.id] {
+			return under[a.b.id]
+		}
 		x, y := shares[a.b.id], shares[b.b.id]
 		if x.Running != y.Running {
 			return x.Running < y.Running
