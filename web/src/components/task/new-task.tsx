@@ -1,6 +1,6 @@
-import { useDraft } from '@/store/ui'
+import { useDraft, useUi } from '@/store/ui'
 import { InstanceOptions } from '@/components/api-engines'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Plus } from 'lucide-react'
@@ -11,8 +11,22 @@ import { useCreateTask } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import type { Bot } from '@/lib/types'
 
+const NEW_TASK_EVENT = 'cadora:new-task'
+
+/**
+ * 转任务 from a chat message: fill the new-task draft and open the sheet when this project's button is mounted.
+ * Returns false when no sheet is on screen; the draft is kept for the next time the sheet opens.
+ */
+export function openNewTask(projectId: string, title: string, brief: string) {
+  useUi.getState().setDraft(`new-task:${projectId}:title`, title)
+  useUi.getState().setDraft(`new-task:${projectId}:brief`, brief)
+  const event = new CustomEvent(NEW_TASK_EVENT, { detail: projectId, cancelable: true })
+  return !window.dispatchEvent(event)
+}
+
 /** Hand a task to a dev bot directly (M1). Later PM creates tasks from the conversation. */
-export function NewTaskButton({ projectId, bots }: { projectId: string; bots: Bot[] }) {
+/** `headless` renders only the sheet; the group page mounts one so 转任务 works from the chat tab too. */
+export function NewTaskButton({ projectId, bots, headless }: { projectId: string; bots: Bot[]; headless?: boolean }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const devs = bots.filter((b) => b.role === 'dev' && b.engineKey)
@@ -23,12 +37,22 @@ export function NewTaskButton({ projectId, bots }: { projectId: string; bots: Bo
   const create = useCreateTask(projectId)
   // '' (the default) hands the task to the bot pool.
   const chosen = bot
+  useEffect(() => {
+    if (!headless) return
+    const open = (event: Event) => {
+      if ((event as CustomEvent<string>).detail !== projectId) return
+      event.preventDefault()
+      setOpen(true)
+    }
+    window.addEventListener(NEW_TASK_EVENT, open)
+    return () => window.removeEventListener(NEW_TASK_EVENT, open)
+  }, [headless, projectId])
   return (
     <>
-      <Button variant="outline" size="touch" aria-label={t('group.newTask')} className="max-[769px]:p-0 h-8 text-sm font-semibold [@media(pointer:coarse)]:h-11" onClick={() => setOpen(true)}>
+      {!headless && <Button variant="outline" size="touch" aria-label={t('group.newTask')} className="max-[769px]:p-0 h-8 text-sm font-semibold [@media(pointer:coarse)]:h-11" onClick={() => setOpen(true)}>
         <Plus />
         <span className="max-[769px]:sr-only">{t('group.newTask')}</span>
-      </Button>
+      </Button>}
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent side="bottom" className="mx-auto max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]">
           <form
