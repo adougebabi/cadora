@@ -29,7 +29,7 @@ export function MobileChatBar({ testId, back, leading, title, actions, className
   const icon = <ChevronLeft className="size-5" />
   return (
     <header data-testid={testId} className={cn('shrink-0 bg-background', className)}>
-      <div className={cn('flex h-16 items-center gap-1 border-b px-2', rowClassName)}>
+      <div className={cn('flex min-h-16 items-center gap-1 border-b px-2 py-1', rowClassName)}>
         {back.to
           ? <Link to={back.to} aria-label={back.label} className={BACK}>{icon}</Link>
           : <button type="button" aria-label={back.label} onClick={back.onClick} className={BACK}>{icon}</button>}
@@ -42,11 +42,15 @@ export function MobileChatBar({ testId, back, leading, title, actions, className
   )
 }
 
-/** Title + one-line grey subtitle. Font size and line height are fixed so the block is 36px tall wherever it sits. */
+/**
+ * Title + one-line grey subtitle. The title row wraps when horizontal space is
+ * tight so a project name is not crushed to one or two letters beside a suffix;
+ * when space allows, everything stays on one line.
+ */
 export function MobileChatTitle({ title, subtitle, as: Title = 'div' }: { title: ReactNode; subtitle?: ReactNode; as?: 'div' | 'h1' }) {
   return (
     <div className="flex min-w-0 max-w-full flex-col items-start justify-center self-center text-start">
-      <Title className="flex max-w-full items-center gap-1 text-[16px] font-semibold leading-5">{title}</Title>
+      <Title className="flex min-w-0 max-w-full flex-wrap items-center gap-x-1 gap-y-0 text-[16px] font-semibold leading-5">{title}</Title>
       {subtitle && <div className="flex h-4 max-w-full items-center gap-1 overflow-hidden whitespace-nowrap text-xs font-normal leading-4 text-muted-foreground">{subtitle}</div>}
     </div>
   )
