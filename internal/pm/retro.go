@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"cadora/internal/model"
 	"cadora/internal/store"
 )
 
@@ -28,7 +29,7 @@ func (a *Agent) RetroPending() {
 	}
 	for _, j := range jobs {
 		j := j
-		if j.Kind == store.RetroWeekly && len(j.Digest.Issues) == 0 && len(j.Rules) == 0 {
+		if j.Kind == store.RetroWeekly && len(j.Digest.Issues) == 0 && len(j.Rules) == 0 && len(j.Proposals) == 0 {
 			if err := a.Store.RetroQuiet(&j); err != nil {
 				a.Log.Printf("pm: quiet week for %s: %v", j.ProjectID, err)
 			}
@@ -52,6 +53,17 @@ func (a *Agent) retroTurn(ctx context.Context, j *store.RetroJob) error {
 			body["detail"] = detail
 		}
 		_, err = a.Store.PostMessage(conv, "pm", "text", body)
+	}
+	if j.Kind == store.RetroSignalRun && err == nil && reply != "" {
+		// The person's answer goes back to PM as a chat message; PM then carries the change out.
+		d, derr := a.Store.AskPMDecision(j.ProjectID, "", "要按我上面说的改吗？", j.Signal.String(), []model.Option{
+			{ID: "apply", Label: "按你说的做", Detail: "我接着去建任务、提规则或调整安排", Recommended: true},
+			{ID: "skip", Label: "先不做", Detail: "这件事这周不再提"},
+		}, nil)
+		if derr == nil {
+			derr = a.Store.SetRetroDecision(j.ID, d.ID)
+		}
+		err = derr
 	}
 	if j.Kind == store.RetroHotspotRun {
 		// The hold needs a way out even when the write-up failed: the card names the target on its own.
@@ -93,6 +105,17 @@ env_failure 是网络、引擎进程、工作区这类环境故障，不是任�
 写完后系统会发一张「按新做法继续 / 先别派了」的卡片给他，你不用自己发。需要时可以用 get_task、task_runs、view_prototype 看细节。以后都该遵守的做法可以用 propose_knowledge 提规则。
 `)
 		fmt.Fprintf(&b, "\nissue：%s\n", jsonText(j.Issue))
+	case store.RetroSignalRun:
+		fmt.Fprintf(&b, "系统巡检发现一项指标明显变差了：%s。\n\n", j.Signal.String())
+		b.WriteString("这是系统通知，不是他新发的消息。signal 是这项指标（含义见 detail），digest 是最近 7 天的问题清单，previous 是再前 7 天的。\n")
+		b.WriteString(`
+怎么写（发在私聊里，口语、先说结论，三到五句，不要罗列字段名）：
+1. 变差了多少，最可能的原因，带任务编号；需要时用 get_task、task_runs、retro 查证据，别猜。
+2. 只提一个最值得做的具体改法：以后都要遵守的做法，写成规则用 propose_knowledge 提；要改代码、加检查的，说清楚要建什么任务；是安排问题的，说清楚怎么调整。
+3. 写完后系统会发「按你说的做 / 先不做」的卡片给他，他同意后你会收到他的回复，再去执行（建任务等）。现在不要建任务。
+数字只用 signal 和清单里的，不要自己估。
+`)
+		fmt.Fprintf(&b, "\nsignal：%s\n", jsonText(j.Signal))
 	}
 	fmt.Fprintf(&b, "\ndigest：%s\n", jsonText(j.Digest))
 	if j.Previous != nil {
@@ -100,6 +123,10 @@ env_failure 是网络、引擎进程、工作区这类环境故障，不是任�
 	}
 	if len(j.Rules) > 0 {
 		fmt.Fprintf(&b, "\nrules：%s\n", jsonText(j.Rules))
+	}
+	if len(j.Proposals) > 0 {
+		b.WriteString("\n另外看一下最近几周系统巡检提过的优化项（proposals：signal 是当时的指标，choice 是他的选择，apply 是同意了，valueNow 是这周的数值）：同意了的，数值有没有好转；没好转就说，并建议换个做法。单独成一段，没有变化就一句话带过。\n")
+		fmt.Fprintf(&b, "proposals：%s\n", jsonText(j.Proposals))
 	}
 	b.WriteString("\n（这一轮只能查看和提规则，不要建任务或改动任何东西。）")
 	return b.String()
