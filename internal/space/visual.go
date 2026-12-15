@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"cadora/internal/flow"
 	"cadora/internal/model"
 	"cadora/internal/store"
 )
@@ -41,6 +42,76 @@ type visualImage struct {
 	Width               int
 	Before              bool
 	File, Revision, URL string
+	Audit               *domAudit
+}
+
+// domAudit is capture.cjs's DOM check of one screenshot.
+type domAudit struct {
+	OverflowX int      `json:"overflowX"`
+	Nested    []string `json:"nested"`
+}
+
+// domOverflowSlack: a page this many pixels wider than the viewport is still fine (rounding, borders).
+const domOverflowSlack = 4
+
+// domCheck is the "ui-dom" check (no model): double scrollbars or a page wider than the viewport that the
+// change brought in, found by comparing each screenshot's DOM check with the same place before the change.
+// What was already there before is a baseline failure (recorded, not this change's fault); a place shot
+// only after the change cannot tell and is skipped. nil when no screenshot carried a DOM check.
+func domCheck(targets []visualTarget) *flow.CheckResult {
+	var added, existing, unknown []string
+	seen := false
+	for _, t := range targets {
+		for _, after := range t.Images {
+			if after.Before || after.Audit == nil {
+				continue
+			}
+			seen = true
+			var before *domAudit
+			for _, im := range t.Images {
+				if im.Before && im.Width == after.Width && im.Audit != nil {
+					before = im.Audit
+				}
+			}
+			where := fmt.Sprintf("%s %dpx", t.Page, after.Width)
+			var found []string
+			if len(after.Audit.Nested) > 0 {
+				found = append(found, "双滚动条（"+strings.Join(after.Audit.Nested, "；")+"）")
+			}
+			if after.Audit.OverflowX > domOverflowSlack {
+				found = append(found, fmt.Sprintf("页面横向溢出 %dpx", after.Audit.OverflowX))
+			}
+			if len(found) == 0 {
+				continue
+			}
+			switch {
+			case before == nil:
+				unknown = append(unknown, where+" "+strings.Join(found, "、"))
+			case len(after.Audit.Nested) > len(before.Nested) || (after.Audit.OverflowX > domOverflowSlack && before.OverflowX <= domOverflowSlack):
+				added = append(added, where+" "+strings.Join(found, "、"))
+			default:
+				existing = append(existing, where+" "+strings.Join(found, "、"))
+			}
+		}
+	}
+	if !seen {
+		return nil
+	}
+	r := &flow.CheckResult{ID: "ui-dom", Status: "pass", Summary: "改动后没有新出现双滚动条或页面横向溢出"}
+	switch {
+	case len(added) > 0:
+		r.Status = "fail"
+		r.Summary = "改动后新出现：" + strings.Join(added, "；")
+		r.Output = r.Summary + "\n修法：页面的纵向滚动交给布局的 <main>，页面和区块不要再各自 overflow-y-auto；横向内容收在自己的容器里。确实需要局部滚动的容器加 data-scroll-ok。"
+	case len(existing) > 0:
+		r.Status = "baseline_fail"
+		r.Summary = "改动前就有：" + strings.Join(existing, "；")
+	case len(unknown) > 0:
+		r.Status = "skip"
+		r.Summary = "只有改动后的截图，分不清是不是这次带来的：" + strings.Join(unknown, "；")
+	}
+	r.Summary = truncateStr(r.Summary, 600)
+	return r
 }
 
 //go:embed capture.cjs

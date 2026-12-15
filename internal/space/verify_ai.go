@@ -94,7 +94,11 @@ func (n *Node) judgeCriteria(ctx context.Context, spec store.RunSpec, work strin
 		return unverified(err.Error())
 	}
 	if visual && out.issue == "" {
-		out.shots, out.issue = n.visualEvidence(ctx, spec.RunID, dir, vars["VISUAL_HEAD"], vars["VISUAL_BASE"], vars, readTargets(dir))
+		targets := readTargets(dir)
+		out.shots, out.issue = n.visualEvidence(ctx, spec.RunID, dir, vars["VISUAL_HEAD"], vars["VISUAL_BASE"], vars, targets)
+		if c := domCheck(targets); c != nil {
+			out.checks = append(out.checks, *c)
+		}
 	}
 	if len(spec.Criteria) == 0 {
 		return out
