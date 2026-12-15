@@ -150,9 +150,19 @@ func (t *tools) addDraftFields(body map[string]any, in draftArgs) {
 				side = "前端"
 			}
 		}
-		_, name := t.pickDev(x.Bot)
-		if name == "" {
-			name = "待分派"
+		// A design draft represents the design work that is created in front of its dev task.
+		// After confirmation the card switches to the created dev task's actual assignee.
+		role := "dev"
+		if x.Design {
+			role = "design"
+		}
+		_, selected := t.pickExecutor(x.Bot, role, draftSize(x.Size))
+		name := "自动分派"
+		if x.Design || strings.TrimSpace(x.Bot) != "" {
+			name = selected
+			if name == "" {
+				name = "待分派"
+			}
 		}
 		criteria := []string{}
 		for _, c := range x.Criteria {
@@ -164,6 +174,13 @@ func (t *tools) addDraftFields(body map[string]any, in draftArgs) {
 		tasks = append(tasks, map[string]any{"title": x.Title, "side": side, "botName": name, "criteria": criteria})
 	}
 	body["summary"], body["tasks"], body["criteriaCount"] = body["text"], tasks, count
+}
+
+func draftSize(size string) string {
+	if size == "" {
+		return "medium"
+	}
+	return size
 }
 
 // confirm builds the open draft (or the named one) through create_tasks.
@@ -203,7 +220,13 @@ func (t *tools) buildDraft(m *model.Message) (string, string) {
 	ids, names := []string{}, []string{}
 	for _, c := range result.Created {
 		ids = append(ids, c.ID)
-		names = append(names, c.Bot)
+		name := c.Bot
+		if task, err := t.st.Task(c.ID); err == nil {
+			if bot, err := t.st.Bot(task.BotID); err == nil && bot.Name != "" {
+				name = bot.Name
+			}
+		}
+		names = append(names, name)
 	}
 	if err := t.finishDraft(m, "created", ids, names); err != nil {
 		return fail(err)

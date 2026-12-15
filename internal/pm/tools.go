@@ -344,7 +344,7 @@ func (t *tools) run(name, args string) (string, string) {
 					})
 				}
 			}
-			bot, botName := t.pickDev(x.Bot)
+			bot, botName := t.pickExecutor(x.Bot, "dev", x.Size)
 			if bot == "" {
 				errs = append(errs, "没有可用的开发 bot")
 				break
@@ -818,14 +818,19 @@ func (t *tools) retroHold(areas []string, taskID string) error {
 	return fmt.Errorf("「%s」反复出问题，已经复盘，正在等他在卡片 %s 上确认是否按新做法继续（相关任务 %s）。先别建任务或重跑；他在对话里明确说继续时，把原话填进 hotspot_ok", h.Subject, h.DecisionID, strings.Join(h.Tasks, "、"))
 }
 
-// pickDev chooses the named dev bot, or the first enabled dev bot that can run on a space.
-func (t *tools) pickDev(want string) (string, string) {
+// pickExecutor chooses a named bot or the best enabled bot for a role and task size.
+// Drafts and task creation share this choice; an unpinned task may still be reassigned by the pool.
+func (t *tools) pickExecutor(want, role, size string) (string, string) {
+	if size == "" {
+		size = "medium"
+	}
 	bots, _ := t.st.Bots(t.projectID)
 	// Unnamed: prefer an idle bot, then a busy one; a stuck bot (out of quota, failing) comes last.
 	rank := map[string]int{"idle": 0, "working": 1, "waiting": 1, "offline": 2, "stuck": 3}
 	best, bestRank := -1, 99
 	for i, b := range bots {
-		if b.Role == "dev" && b.Enabled && b.EngineKey != "" && (want == "" || b.ID == want || b.Name == want) {
+		takesSize := role == "design" || len(b.Levels) == 0 || slices.Contains(b.Levels, size)
+		if b.Role == role && b.Enabled && b.EngineKey != "" && takesSize && (want == "" || b.ID == want || b.Name == want) {
 			if want != "" {
 				return b.ID, b.Name
 			}
@@ -838,9 +843,13 @@ func (t *tools) pickDev(want string) (string, string) {
 		return bots[best].ID, bots[best].Name
 	}
 	if want != "" {
-		return t.pickDev("")
+		return t.pickExecutor("", role, size)
 	}
 	return "", ""
+}
+
+func (t *tools) pickDev(want string) (string, string) {
+	return t.pickExecutor(want, "dev", "medium")
 }
 
 // similarOpenTask finds an open task whose title is the same as title, or nearly (one contains the
