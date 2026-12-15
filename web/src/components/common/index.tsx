@@ -101,11 +101,9 @@ export function PageHeader({ title, subtitle, back, actions, sharedBack = false 
     <header className={cn('pt-safe sticky top-0 z-20 backdrop-blur', previous ? 'bg-inherit' : 'border-b bg-background/90 supports-[backdrop-filter]:bg-background/75')}>
       <div className={cn('flex items-center gap-2 px-2', previous ? 'h-12' : 'min-h-14 max-lg:py-2 lg:h-14 lg:gap-1 lg:px-4')}>
         {back !== "home" && !previous && <NavigationMenu />}
-        {back && (
-          {sharedBack ? <MobileBackButton label={t('nav.back')} onClick={goBack} className="lg:hidden" /> : <Button variant="ghost" size="icon-touch" aria-label={t('nav.back')} className="lg:hidden" onClick={goBack}>
+        {back && (sharedBack ? <MobileBackButton label={t('nav.back')} onClick={goBack} className="lg:hidden" /> : <Button variant="ghost" size="icon-touch" aria-label={t('nav.back')} className="lg:hidden" onClick={goBack}>
             <ChevronLeft />
-          </Button>}
-        )}
+          </Button>)}
         <div className={cn('min-w-0 flex-1', !back && 'pl-2 lg:pl-0')}>
           <h1 className="truncate text-[17px] leading-tight font-semibold">{title}</h1>
           {subtitle && <div className="truncate text-xs text-muted-foreground">{subtitle}</div>}

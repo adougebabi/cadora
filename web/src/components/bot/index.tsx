@@ -35,10 +35,10 @@ export function BotSheet() {
     <Sheet open={!!id} onOpenChange={(o) => !o && openBot(null)}>
       <SheetContent
         side="bottom"
-        className="mx-auto max-h-[88dvh] w-full max-w-lg overflow-hidden rounded-2xl"
+        className="inset-0 m-auto h-fit max-h-[min(88dvh,calc(100dvh-2rem))] w-[calc(100%-2rem)] max-w-lg overflow-hidden rounded-2xl border"
         render={({ children, ...props }) => (
           <div {...props}>
-            <div className="relative overflow-y-auto overscroll-contain pb-[max(1rem,env(safe-area-inset-bottom))]">
+            <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[max(1rem,env(safe-area-inset-bottom))]">
               {children}
             </div>
           </div>
