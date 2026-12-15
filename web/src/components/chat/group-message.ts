@@ -53,11 +53,29 @@ export function sameUpdates(a: Message | undefined, b: Message | undefined) {
     new Date(a.at).toDateString() === new Date(b.at).toDateString()
 }
 
+export type GroupStatusUpdate = EventMessage | TextMessage
+
+export function groupStatusUpdate(m?: Message): GroupStatusUpdate | undefined {
+  if (!m?.conversationId?.startsWith('group:') || m.author === 'user') return
+  if (m.kind !== 'event' && m.kind !== 'text') return
+  if (typeof m.text !== 'string' || m.quota) return
+  if (m.kind === 'event' && m.handoff) return
+  if (m.kind === 'text' && (m.retry || m.decisionId || m.draftState || m.streaming || m.replyNotice || m.images?.length)) return
+  if (m.level === 'milestone' || m.level === 'abnormal' || m.level === 'process' ||
+      (typeof m.statusSummary === 'string' && m.statusSummary.trim()) || isUpdate(m)) return m
+}
+
+export function sameGroupStatusUpdates(a?: GroupStatusUpdate, b?: GroupStatusUpdate) {
+  return !!a && !!b && a.conversationId === b.conversationId &&
+    new Date(a.at).toDateString() === new Date(b.at).toDateString()
+}
+
+export function readableBytes(bytes: string) {
+  const mb = Number(bytes) / 1024 ** 2
+  return mb >= 1024 ? (mb / 1024).toFixed(2) + ' GB'
+    : mb > 0 && mb < 0.01 ? '不足 0.01 MB' : Number(mb.toFixed(2)) + ' MB'
+}
+
 export function readableSpace(text: string) {
-  return text.replace(/释放了\s*(\d+)\s*字节/g, (_, raw) => {
-    const mb = Number(raw) / 1024 ** 2
-    const size = mb >= 1024 ? (mb / 1024).toFixed(2) + ' GB'
-      : mb > 0 && mb < 0.01 ? '不足 0.01 MB' : Number(mb.toFixed(2)) + ' MB'
-    return '释放了 ' + size
-  })
+  return text.replace(/释放了\s*(\d+)\s*字节/g, (_, bytes) => '释放了 ' + readableBytes(bytes))
 }
