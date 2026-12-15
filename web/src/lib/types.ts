@@ -476,7 +476,7 @@ export function apiReady(config?: EngineApi) {
   return !!(config?.hasKey && config.model.trim() && config.baseUrl.trim())
 }
 
-export type CheckKey = 'read' | 'target' | 'push' | 'gh'
+export type CheckKey = 'read' | 'target' | 'push' | 'gh' | 'go' | 'node' | 'pm' | 'browser' | 'host'
 
 /** What one space found when it checked that it can work on a project. */
 export interface ProjectCheck {
