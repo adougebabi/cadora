@@ -48,6 +48,10 @@ func pickPoolBot(tx *sql.Tx, spaceID, projectID, kind, size, previous string) (p
 }
 
 func pickGrantedBot(tx *sql.Tx, spaceID, projectID, kind, size, previous string, shares map[string]flow.BotShare) (poolBot, bool) {
+	return pickRankedBot(tx, spaceID, projectID, kind, size, previous, shares, false)
+}
+
+func pickRankedBot(tx *sql.Tx, spaceID, projectID, kind, size, previous string, shares map[string]flow.BotShare, keepPrevious bool) (poolBot, bool) {
 	rows, err := tx.Query(`SELECT id, name, engine, engine_key, fallback_engine, model, levels, status FROM bots
 		WHERE project_id=? AND role=? AND enabled=1 AND deleted=0 ORDER BY position, id`, projectID, runRole(kind))
 	if err != nil {
@@ -82,6 +86,9 @@ func pickGrantedBot(tx *sql.Tx, spaceID, projectID, kind, size, previous string,
 	// Without a slot plan retain the existing previous/idle/busy preference.
 	sort.SliceStable(all, func(i, j int) bool {
 		a, b := all[i], all[j]
+		if keepPrevious && (a.b.id == previous) != (b.b.id == previous) {
+			return a.b.id == previous
+		}
 		if under[a.b.id] != under[b.b.id] {
 			return under[a.b.id]
 		}
@@ -104,7 +111,9 @@ func pickGrantedBot(tx *sql.Tx, spaceID, projectID, kind, size, previous string,
 			continue
 		}
 		primary := engineUsable(tx, spaceID, r.b.engineKey, r.b.id)
-		if (primary && engineUtilization(tx, spaceID, r.b.engineKey) < NearlyOutOfQuota) || engineUsable(tx, spaceID, r.b.fallback, r.b.id) {
+		keep := keepPrevious && r.b.id == previous
+		if (primary && (keep || engineUtilization(tx, spaceID, r.b.engineKey) < NearlyOutOfQuota)) ||
+			engineUsable(tx, spaceID, r.b.fallback, r.b.id) {
 			return r.b, true
 		}
 		if primary && reserve.id == "" {
