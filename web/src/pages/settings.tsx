@@ -21,13 +21,13 @@ import type { AssistInput, CustomEngine, EngineChoice, ProviderInput, ProviderSe
 const avatarStateLabels: Partial<Record<AvatarMood, string>> = { stuck: '受阻', offline: '休眠' }
 
 const avatarStates = [
-  ['idle', '轻轻呼吸，每隔 3–5 秒眨一次眼'],
-  ['working', '有节奏地左右摆头，偶尔眯眼扫向一侧'],
-  ['thinking', '缓缓歪向两侧，视线略微上抬'],
+  ['idle', '轻轻呼吸、微微晃，每隔 4–5 秒眨一次眼'],
+  ['working', '跟着节奏左右摆头，摆到一侧时眯一下眼'],
+  ['thinking', '抬眼往上看，头从下巴处慢慢左右摆'],
   ['waiting', '轻轻歪向右侧，右眼略睁大'],
-  ['stuck', '浅色叉眼、小圆嘴，摇头时带晕眩线'],
-  ['quota', '皱眉、半睁着眼，嘴角向下'],
-  ['done', '弯眼张嘴笑，轻跳时闪过金色星光'],
+  ['stuck', '叉叉眼、波浪嘴，头顶绕着晕眩圈'],
+  ['quota', '半睁着眼往下沉，时不时打个盹'],
+  ['done', '弯眼张嘴笑，隔一会儿轻跳，星光一直闪'],
   ['offline', '闭眼慢慢呼吸，偶尔闪过几点微光'],
 ] as const satisfies ReadonlyArray<readonly [AvatarMood, string]>
 
@@ -68,7 +68,7 @@ function AvatarPreferences() {
               onClick={() => select(state)}
               className="h-auto min-w-0 flex-col gap-1.5 rounded-xl px-1 py-2 text-xs font-normal text-muted-foreground aria-pressed:bg-muted aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-border">
               <span className="flex size-11 items-center justify-center @[480px]:size-14 [&_svg]:size-full!">
-                <Portrait base={base} look={look} mood={state} size={56} loopCelebration/>
+                <Portrait base={base} look={look} mood={state} size={56}/>
               </span>
               {avatarStateLabels[state] ?? moods[state]}
               <span aria-hidden className="flex items-center gap-1">

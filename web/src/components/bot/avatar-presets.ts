@@ -13,6 +13,13 @@ export const moods: Record<AvatarMood, string> = {
   done: '完成',
   offline: '休眠 / 离线',
 }
+/** Which eye drawing each mood uses; the rest keep the open bean eyes. */
+export const eyeShape: Partial<Record<AvatarMood, string>> = {
+  stuck: 'cross',
+  quota: 'tired',
+  done: 'smile',
+  offline: 'closed',
+}
 export function memberAvatarMood(bot: Bot, completed?: boolean, quotaLimited?: boolean): AvatarMood {
   // A finished assignment must never mask a new run, a restriction or offline status.
   return completed && bot.status === 'idle' && !bot.currentTaskId

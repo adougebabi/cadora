@@ -47,6 +47,8 @@ func main() {
 		err = user(os.Args[2:])
 	case "usage":
 		err = usageCmd(os.Args[2:], os.Stdout)
+	case "retro":
+		err = retroCmd(os.Args[2:], os.Stdout)
 	case "backup":
 		err = backup(os.Args[2:])
 	case "space":
@@ -87,6 +89,7 @@ Usage: %s <command> [flags]
   user          set-password <name>: create a login or change its password (reads the password from stdin)
   backup        <file>: write a consistent copy of the database
   usage         --project <id> [--days N]  show usage per completed task
+  retro         --project <id> [--days N]  list the period's recurring problems (what PM's retrospective is built from)
   project       add <id> --repo URL [--target main] [--name NAME] | assign <project> <space> | backfill-t97 <project>
   space         join <server-url> --invite CODE --name NAME [--slots N] [--labels a,b] | run
   plugin        add <dir|git-url> [--yes] | list | remove <name>   (on the machine that runs it)

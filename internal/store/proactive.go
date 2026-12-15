@@ -2,11 +2,13 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"cadora/internal/brand"
 	"cadora/internal/model"
@@ -21,13 +23,114 @@ import (
 
 var depTaskIDRE = regexp.MustCompile(`\bT-\d+\b`)
 
-// postPMProactive posts a single proactive first-person PM progress update to both the project group
-// chat and PM chat. insertMessage automatically runs formatPMBody to enforce C3/C4.
+// postPMProactive posts a short first-person PM update to the project group chat and PM chat. It is
+// informational: when PM's previous update in that chat came less than ProactiveMergeWindow ago and
+// nothing was said since, it is folded into that one instead of adding another bubble.
+// insertMessage automatically runs formatPMBody to enforce C3/C4.
 func postPMProactive(tx *sql.Tx, now int64, projectID, text, detail, taskID string) error {
-	if err := say(tx, now, projectID, "pm", chatLine{Text: text, Detail: detail, TaskID: taskID}); err != nil {
+	return postProactive(tx, now, projectID, chatLine{Text: text, Detail: detail, TaskID: taskID}, true)
+}
+
+// postPMAlert is a proactive update that needs the person (the queue stopped, a decision to make): it
+// always gets its own message, so it is never hidden inside an earlier one.
+func postPMAlert(tx *sql.Tx, now int64, projectID string, line chatLine) error {
+	return postProactive(tx, now, projectID, line, false)
+}
+
+func postProactive(tx *sql.Tx, now int64, projectID string, line chatLine, merge bool) error {
+	body := line.body(tx, projectID)
+	markProactive(body, merge)
+	merged, err := mergeProactive(tx, now, "group:"+projectID, "event", body, merge)
+	if err != nil {
 		return err
 	}
-	return mirrorPM(tx, now, projectID, chatLine{Text: text, Detail: detail, TaskID: taskID})
+	if !merged {
+		if _, err := insertMessage(tx, now, "group:"+projectID, "pm", "event", body); err != nil {
+			return err
+		}
+	}
+	return mirrorPMLine(tx, now, projectID, line, merge)
+}
+
+// ProactiveMergeWindow is how close two of PM's proactive updates must be to share one message.
+const ProactiveMergeWindow = 10 * time.Minute
+
+// proactiveMergeMax caps how many updates one message absorbs, so a busy stretch still shows progress.
+const proactiveMergeMax = 5
+
+// proactiveKey marks a message PM's flow posted on its own (not a reply); only those absorb later ones.
+const proactiveKey = "proactive"
+
+// alertKey marks a proactive message that needs the person; nothing is folded into it.
+const alertKey = "alert"
+
+func markProactive(body map[string]any, informational bool) {
+	body[proactiveKey] = true
+	if !informational {
+		body[alertKey] = true
+	}
+}
+
+// mergeProactive folds an informational update into the conversation's last message when that is PM's
+// own proactive update of the same kind, recent, and not a card. The newest sentence becomes the
+// headline; the earlier ones move under it, newest first. It reports whether it merged.
+func mergeProactive(tx *sql.Tx, now int64, conv, kind string, body map[string]any, merge bool) (bool, error) {
+	if !merge {
+		return false, nil
+	}
+	var id, author, lastKind, raw string
+	var at int64
+	err := tx.QueryRow("SELECT id,author,kind,at,body FROM messages WHERE conversation_id=? ORDER BY at DESC, seq DESC LIMIT 1", conv).Scan(&id, &author, &lastKind, &at, &raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var old map[string]any
+	if author != "pm" || lastKind != kind || now-at > ProactiveMergeWindow.Milliseconds() || json.Unmarshal([]byte(raw), &old) != nil {
+		return false, nil
+	}
+	// Only informational updates absorb later ones: an alert (and its recovery line) each stay visible.
+	if p, _ := old[proactiveKey].(bool); !p || old[alertKey] != nil || old["decisionId"] != nil || old["quota"] != nil {
+		return false, nil
+	}
+	var earlier []string
+	if e, ok := old["earlier"].([]any); ok {
+		for _, x := range e {
+			if s, ok := x.(string); ok {
+				earlier = append(earlier, s)
+			}
+		}
+	}
+	if len(earlier)+1 >= proactiveMergeMax {
+		return false, nil
+	}
+	prev, _ := old["text"].(string)
+	if d, _ := old["detail"].(string); d != "" && len(earlier) == 0 {
+		prev += "\n" + d // the first message's own detail (e.g. the merged tasks) stays readable
+	}
+	earlier = append([]string{prev}, earlier...)
+	merged := map[string]any{}
+	for k, v := range body {
+		merged[k] = v
+	}
+	for _, k := range []string{systemNoticeKey} {
+		if v, ok := old[k]; ok {
+			merged[k] = v
+		}
+	}
+	merged["earlier"] = earlier
+	detail, _ := body["detail"].(string)
+	parts := []string{}
+	if detail != "" {
+		parts = append(parts, detail)
+	}
+	parts = append(parts, "刚才还说过：\n"+strings.Join(earlier, "\n\n"))
+	merged["detail"] = strings.Join(parts, "\n\n")
+	formatPMBody("pm", kind, merged)
+	_, err = tx.Exec("UPDATE messages SET body=?, at=? WHERE id=?", encodeJSON(merged), now, id)
+	return err == nil, err
 }
 
 // systemNoticeKey marks a PM-chat message the flow wrote on its own (queue stuck/recovered, merged):
@@ -43,9 +146,18 @@ func IsSystemNotice(m model.Message) bool {
 	return v
 }
 
+// mirrorPM posts a proactive line in PM chat only, as its own message.
 func mirrorPM(tx *sql.Tx, now int64, projectID string, line chatLine) error {
+	return mirrorPMLine(tx, now, projectID, line, false)
+}
+
+func mirrorPMLine(tx *sql.Tx, now int64, projectID string, line chatLine, merge bool) error {
 	body := line.body(tx, projectID)
 	body[systemNoticeKey] = true
+	markProactive(body, merge)
+	if merged, err := mergeProactive(tx, now, "pm:"+projectID, "text", body, merge); err != nil || merged {
+		return err
+	}
 	_, err := insertMessage(tx, now, "pm:"+projectID, "pm", "text", body)
 	return err
 }
@@ -297,7 +409,7 @@ func (s *Store) reportProjectQueueProgress(projectID string) error {
 			if len(stuck.choices) > 0 {
 				return reportProblem(tx, now, projectID, "queue:"+stuck.key, line, "pm", stuck.taskID+" 接下来怎么安排？", stuck.choices)
 			}
-			return postPMProactive(tx, now, projectID, stuck.text, stuck.detail, stuck.taskID)
+			return postPMAlert(tx, now, projectID, chatLine{Text: stuck.text, Detail: stuck.detail, TaskID: stuck.taskID})
 		}
 		// Recovered from a previously reported stuck state.
 		if _, err := tx.Exec(`INSERT INTO pm_state(project_id, queue_stuck_key, queue_stuck_summary, updated) VALUES(?,?,?,?)
