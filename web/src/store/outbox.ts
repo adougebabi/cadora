@@ -8,6 +8,7 @@ export interface OutboxEntry {
   conversationId: string
   text: string
   to?: string
+  replyToMessageId?: string
   /** Already-uploaded image objects the message refers to. */
   images?: ChatImage[]
   at: number
@@ -119,6 +120,7 @@ export function mergeMessages(serverMessages: Message[], outbox?: OutboxEntry[])
           m.text === entry.text &&
           (!entry.taskId || (m.taskId === entry.taskId && (entry.baseServerIds.size > 0 || m.at >= entry.at))) &&
           (m.kind !== 'text' || ((m.to ?? '') === (entry.to ?? '') && sameImages(m.images, entry.images))) &&
+          (!('replyToMessageId' in m) ? !entry.replyToMessageId : m.replyToMessageId === entry.replyToMessageId) &&
           !entry.baseServerIds.has(m.id) &&
           !claimedServerIds.has(m.id),
       )
@@ -135,6 +137,7 @@ export function mergeMessages(serverMessages: Message[], outbox?: OutboxEntry[])
       at: entry.at,
       text: entry.text,
       to: entry.to,
+      ...(entry.replyToMessageId && { replyToMessageId: entry.replyToMessageId }),
       ...(entry.images?.length ? { images: entry.images } : {}),
       taskId: entry.taskId,
       localStatus: entry.status,
@@ -155,7 +158,7 @@ function sameImages(a?: ChatImage[], b?: ChatImage[]): boolean {
 }
 
 export interface SendTransport {
-  send: (conversationId: string, text: string, to?: string, images?: string[]) => Promise<TextMessage>
+  send: (conversationId: string, text: string, to?: string, images?: string[], replyToMessageId?: string) => Promise<TextMessage>
   formatError?: (err: unknown) => string | undefined
   errorCode?: (err: unknown) => string | undefined
   onError?: (err: unknown) => void
@@ -163,15 +166,15 @@ export interface SendTransport {
 
 async function deliver(
   qc: QueryClient,
-  conversationId: string,
-  localId: string,
-  text: string,
-  to: string | undefined,
-  images: ChatImage[] | undefined,
+  entry: OutboxEntry,
   transport: SendTransport,
 ) {
+  const { conversationId, id: localId, text, to, images, replyToMessageId } = entry
   try {
-    const saved = images?.length ? await transport.send(conversationId, text, to, images.map((i) => i.id)) : await transport.send(conversationId, text, to)
+    const imageIds = images?.map((i) => i.id)
+    const saved = replyToMessageId
+      ? await transport.send(conversationId, text, to, imageIds, replyToMessageId)
+      : imageIds?.length ? await transport.send(conversationId, text, to, imageIds) : await transport.send(conversationId, text, to)
     await qc.cancelQueries({ queryKey: ['messages', conversationId] })
     if (saved?.id) {
       let updated = false
@@ -198,10 +201,10 @@ async function deliver(
 /** Inserts an optimistic message immediately and delivers it in the background without blocking the composer. */
 export function sendOptimistic(
   qc: QueryClient,
-  params: { conversationId: string; text: string; to?: string; images?: ChatImage[] },
+  params: { conversationId: string; text: string; to?: string; images?: ChatImage[]; replyToMessageId?: string },
   transport: SendTransport,
 ): { localId: string; done: Promise<void> } {
-  const { conversationId, text, to } = params
+  const { conversationId } = params
   const images = params.images?.length ? params.images : undefined
   const existing = qc.getQueryData<Message[]>(['messages', conversationId]) ?? []
   const baseServerIds = new Set(existing.map((m) => m.id))
@@ -209,17 +212,16 @@ export function sendOptimistic(
   const pending = useOutbox.getState().byConv[conversationId] ?? EMPTY_OUTBOX
   const lastPendingAt = pending[pending.length - 1]?.at ?? 0
   const localId = nextLocalId()
-  useOutbox.getState().add({
+  const entry: OutboxEntry = {
+    ...params,
     id: localId,
-    conversationId,
-    text,
-    to,
     images,
     at: Math.max(Date.now(), lastServerAt, lastPendingAt),
     status: 'sending',
     baseServerIds,
-  })
-  const done = deliver(qc, conversationId, localId, text, to, images, transport)
+  }
+  useOutbox.getState().add(entry)
+  const done = deliver(qc, entry, transport)
   return { localId, done }
 }
 
@@ -244,5 +246,5 @@ export function retryOptimistic(
   const existing = qc.getQueryData<Message[]>(['messages', conversationId]) ?? []
   const baseServerIds = new Set(existing.map((m) => m.id))
   useOutbox.getState().markSending(conversationId, localId, baseServerIds)
-  return deliver(qc, conversationId, localId, entry.text, entry.to, entry.images, transport)
+  return deliver(qc, entry, transport)
 }
