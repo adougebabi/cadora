@@ -180,6 +180,9 @@ function SettingsBody({ project }: { project: Project }) {
           <Row label={t('settings.humanWip')} hint={t('settings.humanWipHint')}>
             <Stepper label={t('settings.humanWip')} value={s.humanWipCap} onChange={(v) => set({ humanWipCap: v })} />
           </Row>
+          <Row label={t('settings.botWip')} hint={t('settings.botWipHint')}>
+            <Stepper label={t('settings.botWip')} min={0} value={s.botWipCap ?? 0} onChange={(v) => set({ botWipCap: v })} />
+          </Row>
           <div className="space-y-2 p-3">
             <p className="text-[15px]">{t('settings.approvalTimeout')}</p>
             <Segmented
