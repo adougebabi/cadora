@@ -7,6 +7,7 @@ import { formatBeijingTime, formatChatStatusText } from '@/lib/wait-reason'
 import { readableBytes, readableSpace, type GroupStatusUpdate } from './group-message'
 import { InlineMarkdown } from './markdown'
 import { standaloneTask } from './references'
+import { chatCardMaxWidth } from './card'
 
 const taskPattern = new RegExp(standaloneTask)
 const taskPatterns = new RegExp(standaloneTask, 'g')
@@ -72,14 +73,14 @@ function VisibleStatus({ update, showHead, lookup, avatar, releaseFollow }: Stat
   return (
     <div data-message-id={update.id} data-status-level={update.level} className="flex min-w-0 items-start gap-2.5">
       <div className="w-8 shrink-0">{showHead && avatar(update.author, bot, 30)}</div>
-      <div className="min-w-0 max-w-[52rem]">
+      <div className={cn('min-w-0 flex-1', chatCardMaxWidth)}>
         {showHead && (
           <div className="mb-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
             <span className="text-sm font-semibold [overflow-wrap:anywhere]">{authorName(update.author, bot)}</span>
             {(update.author === 'pm' || bot?.role === 'pm') && <Pill tone="neutral" className="h-5">需求统筹</Pill>}
           </div>
         )}
-        <div className={cn('w-fit max-w-full rounded-xl border px-3 py-2', anomaly ? 'border-warning/25 bg-warning/8' : 'border-success/25 bg-success/8')}>
+        <div className={cn('rounded-xl border px-3 py-2', anomaly ? 'border-warning/25 bg-warning/8' : 'border-success/25 bg-success/8')}>
           <div className="flex items-start gap-2">
             {anomaly
               ? <span className="mt-[0.55rem] size-2 shrink-0 rounded-full bg-warning" aria-hidden />
@@ -100,8 +101,8 @@ function VisibleStatus({ update, showHead, lookup, avatar, releaseFollow }: Stat
 function ProcessTimeline({ updates, lookup, avatar, releaseFollow }: StatusUpdateProps & { updates: GroupStatusUpdate[] }) {
   const rows = updates.map(update => ({ update, ...statusContent(update) }))
   return (
-    <details className="group/process min-w-0 max-w-[52rem]" data-status-process>
-      <summary onClick={releaseFollow} className={cn(disclosure, 'ms-[42px] flex min-h-8 w-fit max-w-[calc(100%-42px)] items-center gap-2 rounded-full border bg-muted px-3 py-1.5 text-start text-sm leading-snug hover:bg-accent [@media(pointer:coarse)]:min-h-11')}>
+    <details className={cn('group/process ms-[42px] min-w-0', chatCardMaxWidth)} data-status-process>
+      <summary onClick={releaseFollow} className={cn(disclosure, 'flex min-h-8 items-center gap-2 rounded-full border bg-muted px-3 py-1.5 text-start text-sm leading-snug hover:bg-accent [@media(pointer:coarse)]:min-h-11')}>
         <span className="min-w-0 [overflow-wrap:anywhere]">
           <span className="font-medium tabular-nums group-open/process:hidden">已折叠 {rows.length} 条过程：</span>
           <span className="hidden font-medium tabular-nums group-open/process:inline">收起 {rows.length} 条过程：</span>

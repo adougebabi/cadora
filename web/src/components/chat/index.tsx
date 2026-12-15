@@ -34,7 +34,7 @@ import { currentThinkingStep, isThinking } from '@/lib/chat-progress'
 import { MentionChip, mentionCapsule, messageReferences, useFreshReferences, type ReferenceContext } from './references'
 import { InvestigationCard } from './investigation'
 import { PlanCard } from './plan-card'
-import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskCardHead, TaskRef, TaskRefChip, cardRowClass } from './card'
+import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskCardHead, TaskRef, TaskRefChip, cardRowClass, chatCardMaxWidth } from './card'
 import { AttachNoticeBar, AttachTray, BubbleImages } from './images'
 import { addImageFiles, restoredImageCount, restoreImages } from '@/lib/attach'
 import { IMAGE_ACCEPT, MAX_IMAGES } from '@/lib/images'
@@ -315,7 +315,7 @@ export function MessageList({
           return <li key={m.id} data-message-id={m.id} className="pt-2">
             {newDay && <DaySeparator at={m.at} />}
             <details className="group/updates">
-              <summary className="ms-[42px] inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-full px-3 text-xs text-muted-foreground hover:bg-muted">
+              <summary className={cn('ms-[42px] flex min-h-11 cursor-pointer items-center gap-1 rounded-full px-3 text-xs text-muted-foreground hover:bg-muted', chatCardMaxWidth)}>
                 {end - i} 条状态更新
                 <ChevronDown className="size-3.5 group-open/updates:rotate-180" aria-hidden />
               </summary>
@@ -599,8 +599,10 @@ function MessageRow({
     : undefined
   const reportRole = group && (m.kind === 'investigation' ? '开发智能体' : planVersion ? '架构设计' : undefined)
   const quota = group && m.kind === 'text' ? m.quota : undefined
-  const width = quota || mergeConfirmation ? 'max-w-[52rem]' : development || acceptance ? 'max-w-[68rem]' : framed ? 'max-w-full'
-    : compact || (group && m.kind === 'text' && !m.retry) ? 'max-w-[85%]'
+  const hasCard = m.kind === 'text'
+    ? !!quota || !!(!compact && m.retry && m.taskId)
+    : !(compact && !framed && m.kind === 'decision' && m.resolved && (group || !m.chosen))
+  const width = hasCard ? chatCardMaxWidth : compact || groupText ? 'max-w-[85%]'
     : group ? 'max-w-[52rem]' : 'max-w-[88%] lg:max-w-xl'
   const dispatch = group && (m.kind === 'dispatch' || m.kind === 'dispatch_batch') && m.author === 'pm'
   const name = m.author === 'system' ? '系统' : m.author === 'inbox' ? t('role.inbox') : bot?.name ?? (m.author === 'pm' ? 'PM Bot' : m.author.replace(/^bot:/, ''))
@@ -820,7 +822,7 @@ function TextBubble({ m, task, lookup, onTaskClick, compact, highlighted }: Mess
       </details>
     </div>
     return (
-      <ChatCard className="max-w-[46rem]">
+      <ChatCard>
         <ChatCardText>
           <div className="flex flex-wrap items-center justify-between gap-1.5">
             <ChatCardTitle>正在处理 {m.taskId} 第 {m.retry.attempt} 次重试修复 (Retry #{m.retry.attempt}/{m.retry.total})</ChatCardTitle>
@@ -844,7 +846,7 @@ function TextBubble({ m, task, lookup, onTaskClick, compact, highlighted }: Mess
       data-decision-card={draftCardId}
       data-draft-highlighted={highlighted || undefined}
       className={cn(
-        compact ? 'w-full rounded-none border-0 bg-transparent text-[15px] overflow-visible' : m.conversationId.startsWith('group:') ? 'rounded-2xl border-0 bg-muted text-[15px]' : 'rounded-ss-md text-sm',
+        compact ? 'rounded-none border-0 bg-transparent text-[15px] overflow-visible' : m.conversationId.startsWith('group:') ? 'rounded-2xl border-0 bg-muted text-[15px]' : 'rounded-ss-md text-sm',
         m.conversationId.startsWith('group:') && '[&_[data-task-chip]]:border [&_[data-task-chip]]:border-border [&_[data-task-chip]]:bg-accent [&_ul]:pl-2 [&_ul>li>span:first-child]:text-center [&_ul>li>span:first-child]:text-foreground',
         draftCardId && draftHighlightBase,
         highlighted && cn('rounded-2xl', draftHighlightActive),
@@ -928,7 +930,7 @@ function DispatchCard({ items, taskById, lookup, onTaskClick }: MessageLinks & {
     ? items.reduce((sum, item) => sum + (item.estimatedMinutes ?? 0), 0)
     : undefined
   return (
-    <div className="w-full max-w-[52rem]">
+    <div>
       <ChatCard className="bg-muted/40 p-3 @sm:p-4">
         <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(v => !v)}
           className="flex min-h-11 w-full items-center gap-2 rounded-lg text-start focus-visible:ring-2 focus-visible:ring-ring @sm:gap-3">
