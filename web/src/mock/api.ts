@@ -9,7 +9,7 @@ import { cleanLabel, distinctLabels, labelKey, MAX_LABEL_LENGTH, MAX_TASK_LABELS
 import { actionLines, assignmentLine } from '@/store/action-echo'
 import { ApiError } from '@/lib/http'
 import { applyMoveToTasks, isOpenTask, normalizePriority, normalizeSize, sortByQueue } from '@/lib/queue'
-import type { ApiInstance, ApiInstanceInput, ApiInstanceTest } from '@/lib/types'
+import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, PrototypeInfo } from '@/lib/types'
 import { unavailable } from '@/lib/types'
 import type { Bot, ChatImage, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Memory, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderInput, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TaskUsage, TextMessage } from '@/lib/types'
 
@@ -474,11 +474,22 @@ export const api = {
     return mockQuota.botQuota(bot, window)
   },
   projectQuota: (projectId: string, window: QuotaWindowKey) => mockQuota.projectQuota(projectId, window),
-  prototypeInfo: (id: string) =>
-    respond<import('@/lib/types').PrototypeInfo | null>(
+  prototypeInfo: (id: string) => {
+    const delivery = seed.messages.find(m =>
+      m.conversationId === 'group:cadora' && m.kind === 'prototype' && m.prototypeId === id && m.state === 'approved',
+    )
+    if (delivery?.kind === 'prototype') {
+      const { taskId, version, state, note, branch, commitSha, screenshots, review } = delivery
+      return respond<PrototypeInfo | null>(
+        { id, taskId, version, state, note, branch, commitSha, notes: review, screenshots: screenshots ?? [], htmlArtifact: 'A-demo-proto', ...revisions.get(id) },
+        null,
+      )
+    }
+    return respond<PrototypeInfo | null>(
       { id, taskId: id === 'P-cad-favorites' ? 'T-248' : 'T-22', version: 2, state: 'draft', htmlArtifact: 'A-demo-proto', note: '收藏入口改成长按菜单；收藏夹按时间倒序，空状态带返回入口。', notes: '列表沿用聊天气泡的卡片样式；空状态给出回到聊天的入口。', screenshots: [], ...revisions.get(id) },
       null,
-    ),
+    )
+  },
   async feedback(taskId: string, text: string, ids: string[] = []) {
     await wait(200)
     const task = taskById(taskId)
