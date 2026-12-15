@@ -4,7 +4,7 @@ import { ChevronLeft } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 /**
- * Phone header shared by 群聊 and PM 直连 (T-405).
+ * Phone header shared by 群聊, PM 直连 and 公共收件箱.
  *
  * The left side — round bordered back button, optional 36px leading icon and a
  * two-line title block — is fixed here so both pages line up at every width:

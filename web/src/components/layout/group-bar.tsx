@@ -8,6 +8,7 @@ import type { GroupView } from '@/store/ui'
 import type { Bot } from '@/lib/types'
 import { TeamAvatar } from '@/components/bot/avatar'
 import { MobileChatBar, MobileChatTitle } from '@/components/layout/mobile-chat-bar'
+import { desktopConversationHeaderStyles, mobileChatActionsClassName } from '@/components/layout/conversation-header-styles'
 
 const VIEWS: { value: GroupView; label: string; icon: typeof MessageSquare }[] = [
   { value: 'chat', label: '群聊', icon: MessageSquare },
@@ -69,7 +70,7 @@ export function GroupBar({ name, view, onChange, boardCount, online, knowledgeCo
       leading={team?.length ? <TeamAvatar team={team} size={36} /> : undefined}
       title={<ViewSwitcher name={name.split(' · ')[0]} view={view} onChange={onChange} boardCount={boardCount}
         menu={menu} title={mobileTitle} online={view === 'board' ? undefined : online} />}
-      actions={<div className="flex shrink-0 items-center gap-1 [&_button]:size-11 [&_button]:rounded-full [&_button]:border [&_button]:border-border [&_button]:bg-card/60 [&_svg]:size-[19px]">{actions}</div>}
+      actions={<div className={mobileChatActionsClassName}>{actions}</div>}
     />
   )
   return <DesktopProjectBar {...{name, view, onChange, boardCount, online, knowledgeCount, actions}} />
@@ -79,11 +80,12 @@ export function DesktopProjectBar({name, view, onChange, boardCount, online, kno
   name: string; view?: GroupView; onChange: (view: GroupView) => void
   boardCount?: number; online?: number; knowledgeCount?: number; actions: ReactNode
 }) {
+  const styles = desktopConversationHeaderStyles
   return (
-    <header data-testid="group-bar" className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 bg-background px-4">
-      <div className="min-w-0 flex-1 basis-40">
-        <h1 className="truncate text-[15px] font-semibold">{name} <span className="font-normal text-muted-foreground">/ {view ? '项目组' : '空间'}</span></h1>
-        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+    <header data-testid="group-bar" className={styles.row}>
+      <div className={styles.titleBlock}>
+        <h1 className={styles.title}>{name} <span className={styles.titleSuffix}>/ {view ? '项目组' : '空间'}</span></h1>
+        <div className={styles.subtitle}>
           <span className={cn('size-1.5 rounded-full', online ? 'bg-info' : 'bg-muted-foreground')}/>
           在线智能体 {online ?? '未知'}
         </div>
@@ -97,7 +99,7 @@ export function DesktopProjectBar({name, view, onChange, boardCount, online, kno
           </button>
         ))}
       </nav>
-      <div className="flex items-center text-muted-foreground [&_[data-slot=button]]:rounded-full [&_svg]:size-[18px]">{actions}</div>
+      <div className={styles.actions}>{actions}</div>
     </header>
   )
 }

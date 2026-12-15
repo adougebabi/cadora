@@ -1,7 +1,8 @@
-import { Button } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button'
 import { useIsDesktop } from '@/lib/use-desktop'
-import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
+import { DesktopConversationHeader } from '@/components/layout/desktop-conversation-header'
 import { MobileChatBar, MobileChatTitle } from '@/components/layout/mobile-chat-bar'
+import { mobileChatActionsClassName } from '@/components/layout/conversation-header-styles'
 import { useCallback, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate, useParams } from '@tanstack/react-router'
@@ -77,22 +78,19 @@ function PmBar({ name, pm, loading }: { name: string; pm?: Bot; loading: boolean
       PM 智能体 · {loading ? '加载中…' : '今日花费未知 · 状态未知'}
     </p>
   )
-  if (desktop) return (
-    <DesktopPageHeader testId="pm-bar" project={name || pid} title="PM 直连" subtitle={status}
-      actions={
-        <Button variant="ghost" size="icon-touch" aria-label="项目设置" render={<Link to="/p/$pid/settings" params={{ pid }} />}>
-          <Settings />
-        </Button>
-      }
-    />
+  const actions = (
+    <Link to="/p/$pid/settings" params={{ pid }} aria-label="项目设置" data-slot="button"
+      className={buttonVariants({ variant: 'ghost', size: 'icon-touch' })}>
+      <Settings />
+    </Link>
   )
+  if (desktop) return <DesktopConversationHeader testId="pm-bar" project={name || pid} title="PM 直连" subtitle={status} actions={actions} />
   return (
     <MobileChatBar testId="pm-bar" back={{ label: t('nav.back'), to: '/' }}
-      className="pt-safe sticky top-0 z-20 bg-background/90 backdrop-blur supports-[backdrop-filter]:bg-background/75"
-      rowClassName="pe-1 sm:pe-3"
+      className="pt-safe sticky top-0 z-20"
       leading={<Crown className="size-5 fill-current text-primary" aria-hidden />}
       title={<MobileChatTitle as="h1" title="PM 直连" subtitle={status} />}
-      actions={<Link to="/p/$pid/settings" params={{ pid }} aria-label="项目设置" className="grid size-11 shrink-0 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-ring lg:hidden"><Settings className="size-5"/></Link>}
+      actions={<div className={mobileChatActionsClassName}>{actions}</div>}
     />
   )
 }
