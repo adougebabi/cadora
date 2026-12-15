@@ -36,7 +36,8 @@ import { InvestigationCard } from './investigation'
 import { PlanCard } from './plan-card'
 import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskCardHead, TaskRef, TaskRefChip, cardRowClass, chatCardMaxWidth } from './card'
 import { AttachNoticeBar, AttachTray, BubbleImages } from './images'
-import { canQuote, ComposerQuote, QuoteSource, SentQuote, quotePreview, useQuoteDrafts, useQuoteNavigation } from './quote'
+import { canQuote, ComposerQuote, excerptKey, firstCoreSentence, messagePlainText, QuoteSource, SentQuote, quotePreview, useQuoteDrafts, useQuoteNavigation } from './quote'
+import { openNewTask } from '@/components/task/new-task'
 import { addImageFiles, restoredImageCount, restoreImages } from '@/lib/attach'
 import { IMAGE_ACCEPT, MAX_IMAGES } from '@/lib/images'
 import { EMPTY_PENDING, useAttachments } from '@/store/attachments'
@@ -250,16 +251,30 @@ export function MessageList({
   const { release: releaseFollow } = follow
   const { highlightedQuote, locateQuote } = useQuoteNavigation(listRef, releaseFollow)
   const selectQuote = useQuoteDrafts((s) => s.select)
+  const sentExcerpts = useQuoteDrafts((s) => s.sentExcerpts)
   const user = useMe().data?.user
   const quoteSources = new Map(messages.filter(canQuote).map((m) => [m.id, m]))
+
+  function quoteMessage(message: Message, excerpt?: string) {
+    selectQuote(message.conversationId, quotePreview(message, lookup, user, excerpt))
+    document.getElementById(`composer-input-${message.conversationId}`)?.focus({ preventScroll: true })
+  }
 
   function renderQuotedRow(message: Message, row: ReactNode) {
     if (!canQuote(message)) return row
     return (
       <QuoteSource messageId={message.id} own={message.author === 'user'} highlighted={highlightedQuote === message.id}
-        onQuote={() => {
-          selectQuote(message.conversationId, quotePreview(message, lookup, user))
-          document.getElementById(`composer-input-${message.conversationId}`)?.focus({ preventScroll: true })
+        onQuote={() => quoteMessage(message)}
+        onQuoteExcerpt={(text) => quoteMessage(message, text)}
+        onCopy={() => {
+          const text = messagePlainText(message)
+          navigator.clipboard?.writeText(text).then(() => toast.success('已复制'), () => toast.error('浏览器未允许读写剪贴板，请选中文字后手动复制'))
+        }}
+        onToTask={() => {
+          const text = messagePlainText(message)
+          const pid = projectId ?? message.conversationId.split(':')[1]
+          const handled = pid && openNewTask(pid, firstCoreSentence(text).slice(0, 120), text)
+          if (!handled) toast.success('已存成新建任务草稿，在项目群点「新建任务」继续')
         }}>
         {row}
       </QuoteSource>
@@ -270,8 +285,9 @@ export function MessageList({
     const replyTo = message.kind === 'text' ? message.replyToMessageId : undefined
     if (!replyTo) return
     const source = quoteSources.get(replyTo)
-    const quote = source?.conversationId === message.conversationId ? quotePreview(source, lookup, user) : undefined
-    return <SentQuote quote={quote} onLocate={() => locateQuote(replyTo)} />
+    const excerpt = message.kind === 'text' ? sentExcerpts[excerptKey(message.conversationId, replyTo, message.text)] : undefined
+    const quote = source?.conversationId === message.conversationId ? quotePreview(source, lookup, user, excerpt) : undefined
+    return <SentQuote quote={quote} own={message.author === 'user'} onLocate={() => locateQuote(replyTo)} />
   }
 
   const isDirectPm = messages.some((m) => m.conversationId?.startsWith('pm:'))
@@ -1462,7 +1478,9 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
     const images = (st.byConv[conversationId] ?? EMPTY_PENDING).flatMap((p) => (p.status === 'done' && p.image ? [p.image] : []))
     const text = (useUi.getState().drafts[conversationId] ?? '').trim()
     if (!text && images.length === 0) return
-    const replyToMessageId = useQuoteDrafts.getState().byConversation[conversationId]?.id
+    const quoted = useQuoteDrafts.getState().byConversation[conversationId]
+    const replyToMessageId = quoted?.id
+    if (quoted?.excerpt) useQuoteDrafts.getState().rememberExcerpt(excerptKey(conversationId, quoted.id, text), quoted.summary)
     setDraft(conversationId, '')
     selectQuote(conversationId)
     st.clear(conversationId)
@@ -1527,6 +1545,11 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
               composingRef.current = false
             }}
             onKeyDown={(e) => {
+              if (e.key === 'Escape' && useQuoteDrafts.getState().byConversation[conversationId] && !isImeComposing(e, composingRef.current)) {
+                e.preventDefault()
+                selectQuote(conversationId)
+                return
+              }
               if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
                 if (isImeComposing(e, composingRef.current)) return
                 e.preventDefault()
