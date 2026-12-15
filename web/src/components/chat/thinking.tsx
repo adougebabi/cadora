@@ -12,7 +12,7 @@ type Step = ProgressMessage['steps'][number]
 
 /**
  * A bot's thinking as one line on the chat background (design t-365): 28px avatar + the current step.
- * While running the text carries a left-to-right shimmer (1.8s) and the avatar bobs 2px every 2s.
+ * While running the text shimmers and the avatar uses the thinking expression.
  * Once finished it folds to "已完成 N 步"; tapping toggles the full step list.
  */
 export function ThinkingSteps({ m, bot, name }: { m: ProgressMessage; bot?: Bot; name?: string }) {
@@ -23,7 +23,7 @@ export function ThinkingSteps({ m, bot, name }: { m: ProgressMessage; bot?: Bot;
   const who = bot?.name ?? name ?? 'PM Bot'
   const running = !m.done && !m.replyNotice
   const avatar = (
-    <span data-slot="thinking-avatar" aria-hidden className={cn('inline-flex size-7 shrink-0', running && 'thinking-avatar-working')}>
+    <span data-slot="thinking-avatar" aria-hidden className="inline-flex size-7 shrink-0">
       <BotAvatar bot={bot} role={bot?.role ?? 'pm'} mood={running ? 'thinking' : undefined} size={28} />
     </span>
   )
