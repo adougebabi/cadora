@@ -1,6 +1,9 @@
-// Picks the data source: the real control plane, or the in-memory demo (VITE_DATA=mock, used for the published demo page).
+// Select the data source before the first session check.
 import { httpApi } from './http'
 import { api as mockApi } from '@/mock/api'
+import { isDemoEntry } from '@/mock/config'
+import type { Me } from './types'
 
-export const isMock = import.meta.env.VITE_DATA === 'mock'
-export const api: typeof httpApi = isMock ? (mockApi as unknown as typeof httpApi) : httpApi
+export const isMock = isDemoEntry || import.meta.env.VITE_DATA === 'mock'
+type Backend = Omit<typeof httpApi, 'me'> & { me: () => Promise<Me | null> }
+export const api: Backend = isMock ? (mockApi as unknown as Backend) : httpApi

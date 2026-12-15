@@ -1,4 +1,5 @@
 import { BOARD_LANES, type BoardLane, type BoardLaneKey } from './queue.ts'
+import { demoStorageKey } from '../mock/config.ts'
 
 export type ToggleableLaneKey = 'merge' | 'done' | 'canceled'
 
@@ -12,7 +13,7 @@ export const DEFAULT_BOARD_LANE_VISIBILITY: BoardLaneVisibility = {
   done: false,
 }
 
-export const BOARD_LANES_STORAGE_KEY = 'cadora.board.lanes.v1'
+export const BOARD_LANES_STORAGE_KEY = demoStorageKey('cadora.board.lanes.v1')
 
 export type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 

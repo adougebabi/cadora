@@ -704,6 +704,8 @@ const zh = {
   login: {
     title: '登录 Cadora',
     hint: '用服务器上设置的账号登录',
+    demo: '演示环境',
+    demoCredentials: '用户名 {{user}} · 密码 {{password}}',
     user: '用户名',
     password: '密码',
     submit: '登录',
