@@ -8,10 +8,10 @@ import { CodeDesignCard, FeedbackSheet, isCodeDesign } from '@/components/design
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { api, isMock } from '@/lib/backend'
+import { api } from '@/lib/backend'
 import { previewPages, previewSrc } from '@/lib/preview'
 import { usePrototype, usePrototypeInfo, useTaskAction } from '@/lib/queries'
-import type { Message, PrototypeCardMessage, PrototypeInfo, Task } from '@/lib/types'
+import type { PrototypeCardMessage, PrototypeInfo, Task } from '@/lib/types'
 import { DetailCard } from './detail'
 
 // Each design delivery records its P-id in the project conversation. Only read
@@ -21,16 +21,8 @@ async function earlierVersions(task: Task, latest: number, signal: AbortSignal) 
   const versions = new Map<number, PrototypeCardMessage>()
   let before = ''
   do {
-    let messages: Message[]
-    if (isMock) {
-      messages = await api.messages(conversation)
-    } else {
-      const query = before ? '?before=' + encodeURIComponent(before) : ''
-      const response = await fetch(`/api/v1/conversations/${encodeURIComponent(conversation)}/messages${query}`, { signal })
-      if (!response.ok) throw new Error('无法加载历史版本')
-      messages = await response.json()
-      before = response.headers.get('X-Next-Before') ?? ''
-    }
+    const { messages, nextBefore } = await api.messagePage(conversation, before, signal)
+    before = nextBefore
     for (const m of messages) {
       if (m.kind === 'prototype' && m.taskId === task.id && m.prototypeId && m.version < latest) {
         versions.set(m.version, m)
@@ -81,6 +73,7 @@ export function TaskPrototype({ task, currentId }: { task: Task; currentId: stri
       {history.isError && <Button variant="outline" size="touch" onClick={() => history.refetch()}>重新加载历史版本</Button>}
       <QueryView query={previous ? old : current} loading={loading} empty={<EmptyState title={t('proto.missing')} />}>
         {info => {
+          if (!info) return null
           // Archived messages can share a preview ID. Never present a newer build as the old one.
           const record = previous && previous.version !== info.version
             ? { ...previous, id, screenshots: previous.screenshots ?? [] }
