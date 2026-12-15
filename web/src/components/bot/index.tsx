@@ -17,8 +17,9 @@ import { instanceStatus } from '@/lib/types'
 import { EngineSelect } from './add-bot'
 import { cn } from '@/lib/utils'
 import { useUi } from '@/store/ui'
-import type { Bot, EngineChoice as EngineOption, ModelTier, TaskSize } from '@/lib/types'
+import type { Bot, TaskSize } from '@/lib/types'
 import { BotQuotaCard } from '@/components/quota'
+import { TierTable } from './tier-table'
 import { DeleteBotContent, useBotWork, useDeleteFlow } from './delete-bot'
 
 const sheetClass =
@@ -124,58 +125,7 @@ function EngineChoice({ bot }: { bot: Bot }) {
           </div>
         </div>
       )}
-      {bot.role !== 'pm' && <TierTable bot={bot} engine={list.find(e => e.key === bot.engineKey)} />}
-    </div>
-  )
-}
-
-const TIER_SIZES = ['small', 'medium', 'large'] as const
-
-/**
- * The bot's model ladder: a model and thinking effort for small, medium and large work. Checking work (AI
- * verification, conflicts) takes the small rung, a technical plan the large one, building follows the
- * task's size. Placeholder layout until the visual design lands.
- */
-function TierTable({ bot, engine }: { bot: Bot; engine?: EngineOption }) {
-  const { t } = useTranslation()
-  const update = useUpdateBot()
-  const [draft, setDraft] = useState<Partial<Record<TaskSize, ModelTier>>>(bot.tiers ?? {})
-  useEffect(() => setDraft(bot.tiers ?? {}), [bot.tiers])
-  const key = bot.engineKey ?? ''
-  if (!key || key === 'script' || key === 'api' || key.startsWith('api:')) return null
-  const efforts = engine?.efforts ?? []
-  const freeEffort = !engine?.builtin // engines defined in the app take any effort ({effort})
-  const listId = `tier-models-${bot.id}`
-  const set = (size: TaskSize, field: keyof ModelTier, value: string) => setDraft(d => ({ ...d, [size]: { ...d[size], [field]: value } }))
-  const dirty = JSON.stringify(draft) !== JSON.stringify(bot.tiers ?? {})
-  const save = () => update.mutate({ id: bot.id, patch: { tiers: draft } }, { onSuccess: () => toast.success(t('settings.saved')), onError: e => toast.error(e.message) })
-  const field = 'h-11 min-w-0 rounded-lg border bg-card px-3 text-[15px] outline-none focus-visible:ring-3 focus-visible:ring-ring/50'
-  return (
-    <div role="group" aria-labelledby={`tiers-${bot.id}`} className="space-y-2 pt-3">
-      <p id={`tiers-${bot.id}`} className="text-[15px]">{t('bot.tiers')}</p>
-      <p className="text-xs text-muted-foreground">{t('bot.tiersHint')}</p>
-      {!!engine?.models?.length && <datalist id={listId}>{engine.models.map(m => <option key={m} value={m} />)}</datalist>}
-      {TIER_SIZES.map(size => (
-        <div key={size} className="grid grid-cols-[3.5rem_1fr_7rem] items-center gap-2">
-          <span className="text-[13px] text-muted-foreground">{t(`board.difficulty.${size}`)}</span>
-          <input aria-label={t('bot.tierModel', { size: t(`board.difficulty.${size}`) })} className={field} list={listId}
-            placeholder={t('bot.tierDefault')} value={draft[size]?.model ?? ''} onChange={e => set(size, 'model', e.target.value)} />
-          {efforts.length > 0 ? (
-            <select aria-label={t('bot.tierEffort', { size: t(`board.difficulty.${size}`) })} className={field}
-              value={draft[size]?.effort ?? ''} onChange={e => set(size, 'effort', e.target.value)}>
-              <option value="">{t('bot.tierDefault')}</option>
-              {efforts.map(x => <option key={x} value={x}>{x}</option>)}
-            </select>
-          ) : freeEffort ? (
-            <input aria-label={t('bot.tierEffort', { size: t(`board.difficulty.${size}`) })} className={field}
-              placeholder={t('bot.tierDefault')} value={draft[size]?.effort ?? ''} onChange={e => set(size, 'effort', e.target.value)} />
-          ) : <span className="text-xs text-muted-foreground">{t('bot.tierNoEffort')}</span>}
-        </div>
-      ))}
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">{t('bot.tierUse')}</p>
-        <Button size="sm" variant="outline" disabled={!dirty || update.isPending} onClick={save}>{t('bot.tierSave')}</Button>
-      </div>
+      {bot.role !== 'pm' && <TierTable key={bot.id + ':' + bot.engineKey} bot={bot} engine={list.find(e => e.key === bot.engineKey)} />}
     </div>
   )
 }

@@ -135,13 +135,36 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick 
   return (
     <ChatCard>
       <ChatCardText className="px-3 py-3 sm:px-4">
-        <div className={cn('text-sm leading-6 font-semibold [overflow-wrap:anywhere] [&_button[data-task-chip]]:mx-0 [&_button[data-task-chip]]:mr-1 [&_button[data-task-chip]]:h-5 [&_button[data-task-chip]]:rounded-full [&_button[data-task-chip]]:px-2 [&_button[data-task-chip]]:font-sans [&_button[data-task-chip]]:text-xs [&_button[data-task-chip]>span]:border-0 [&_button[data-task-chip]>span]:bg-current', unproved
+        <div data-slot="acceptance-card-title" className={cn('text-sm leading-6 font-semibold text-balance [overflow-wrap:anywhere] [&_button[data-task-chip]]:mx-0 [&_button[data-task-chip]]:mr-1 [&_button[data-task-chip]]:h-5 [&_button[data-task-chip]]:rounded-full [&_button[data-task-chip]]:px-2 [&_button[data-task-chip]]:font-sans [&_button[data-task-chip]]:text-xs [&_button[data-task-chip]>span]:border-0 [&_button[data-task-chip]>span]:bg-current', unproved
           ? 'text-warning [&_button[data-task-chip]]:bg-warning/10 [&_button[data-task-chip]]:text-warning'
           : passed
           ? 'text-success [&_button[data-task-chip]]:bg-(--pill-success-bg) [&_button[data-task-chip]]:text-(--pill-success-fg)'
           : 'text-destructive [&_button[data-task-chip]]:bg-destructive/10 [&_button[data-task-chip]]:text-destructive')}>
           <TaskChip id={m.taskId} task={detail ?? task} onClick={onTaskClick} onOpenChange={fresh} />{' '}
-          {unproved ? <>验收没有发现问题 · {unverified} 条验收标准未验证，等你确认</> : passed ? <>自动验收通过{allPassed && <> · {items.length} 项检查全部通过</>}</> : <>验收未通过{failures > 0 && <> · {failures} 项未通过</>}{returned && <>，已退回至 {recipient}</>}</>}
+          {unproved ? (
+            <>
+              <span className="inline-block">验收没有发现问题 ·</span>{' '}
+              <span className="inline-block">{unverified} 条验收标准未验证，等你确认</span>
+            </>
+          ) : passed ? (
+            <>
+              <span className="inline-block">自动验收通过{allPassed && ' ·'}</span>
+              {allPassed && <>{' '}<span className="inline-block">{items.length} 项检查全部通过</span></>}
+            </>
+          ) : (
+            <>
+              <span className="inline-block">验收未通过{failures > 0 ? ' ·' : returned ? '，' : ''}</span>
+              {(failures > 0 || returned) && (
+                <>
+                  {failures > 0 && ' '}
+                  <span className="inline-block">
+                    {failures > 0 && <>{failures} 项未通过</>}
+                    {returned && <>{failures > 0 && '，'}已退回至 {recipient}</>}
+                  </span>
+                </>
+              )}
+            </>
+          )}
         </div>
         {checks}
         {m.evidence?.filter(e => e.kind === 'screenshotIssue').map(e => <p key={e.label} className="text-sm text-warning [overflow-wrap:anywhere]">{e.label}</p>)}

@@ -1,3 +1,6 @@
+import { useSystemReducedMotion } from '@/components/bot/use-portrait-motion'
+import { Portrait } from '@/components/bot/avatar'
+import { memberAvatarMood, moods, presets, roleIndex, useBotLook, type AvatarMood } from '@/components/bot/avatar-presets'
 import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { ApiEngines } from '@/components/api-engines'
@@ -11,9 +14,81 @@ import { PageHeader, QueryView, Section, Segmented } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
-import { useDeleteEngine, useEngines, useProjects, useProvider, useSaveEngine, useSaveProvider, useTestProvider } from '@/lib/queries'
+import { useAllBots, useDeleteEngine, useEngines, useProjects, useProvider, useSaveEngine, useSaveProvider, useTestProvider } from '@/lib/queries'
 import { useUi, type Theme } from '@/store/ui'
 import type { AssistInput, CustomEngine, EngineChoice, ProviderInput, ProviderSettings, ProviderTest } from '@/lib/types'
+
+const avatarStateLabels: Partial<Record<AvatarMood, string>> = { stuck: '受阻', offline: '休眠' }
+
+const avatarStates = [
+  ['idle', '轻轻呼吸，每隔 3–5 秒眨一次眼'],
+  ['working', '有节奏地左右摆头，偶尔眯眼扫向一侧'],
+  ['thinking', '缓缓歪向两侧，视线略微上抬'],
+  ['waiting', '轻轻歪向右侧，右眼略睁大'],
+  ['stuck', '浅色叉眼、小圆嘴，摇头时带晕眩线'],
+  ['quota', '皱眉、半睁着眼，嘴角向下'],
+  ['done', '弯眼张嘴笑，轻跳时闪过金色星光'],
+  ['offline', '闭眼慢慢呼吸，偶尔闪过几点微光'],
+] as const satisfies ReadonlyArray<readonly [AvatarMood, string]>
+
+function AvatarPreferences() {
+  const [selected, select] = useState<AvatarMood>()
+  const { data: bots } = useAllBots()
+  const bot = bots?.find(bot => bot.role === 'pm' && !bot.deleted && bot.enabled)
+  const base = bot ? roleIndex(bot) : 0
+  const look = useBotLook(bot) ?? presets[base]
+  const system = useSystemReducedMotion()
+  const reduced = useUi(s => s.reduceAvatarMotion) || system
+  const setReduced = useUi(s => s.setReduceAvatarMotion)
+  const mood = selected ?? (bot ? memberAvatarMood(bot) : 'working')
+  const description = avatarStates.find(([state]) => state === mood)?.[1]
+  return (
+    <Section title="头像动效">
+      <div className="@container rounded-xl border bg-card">
+        <div className="flex min-h-40 items-center justify-center gap-4 px-3 py-4 sm:gap-7 sm:px-4">
+          <Portrait base={base} look={look} size={112} mood={mood}/>
+          <div className="w-52 min-w-0">
+            <h3 className="text-lg font-semibold">{moods[mood]}</h3>
+            <p className="mt-1 min-h-10 text-[13px] leading-5 text-muted-foreground">
+              {reduced ? '仅显示当前状态的表情' : description}
+            </p>
+            <div role="group" aria-label="小头像预览" className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              {[16, 20].map(size => (
+                <div key={size} className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+                  <Portrait size={size} base={base} look={look} mood={mood}/>
+                  <span>{size} px</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="grid grid-cols-4 gap-1 px-2 pb-3 @min-[600px]:grid-cols-8 sm:px-4" role="group" aria-label="选择头像状态">
+          {avatarStates.map(([state]) => (
+            <Button key={state} type="button" variant="ghost" aria-pressed={mood === state}
+              onClick={() => select(state)}
+              className="h-auto min-w-0 flex-col gap-1.5 rounded-xl px-1 py-2 text-xs font-normal text-muted-foreground aria-pressed:bg-muted aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-border">
+              <span className="flex size-11 items-center justify-center @[480px]:size-14 [&_svg]:size-full!">
+                <Portrait base={base} look={look} mood={state} size={56} loopCelebration/>
+              </span>
+              {avatarStateLabels[state] ?? moods[state]}
+              <span aria-hidden className="flex items-center gap-1">
+                {[16, 20].map(size => <Portrait key={size} base={base} look={look} mood={state} size={size}/>)}
+              </span>
+            </Button>
+          ))}
+        </div>
+        <label className="flex min-h-14 items-center justify-between gap-3 border-t px-3 py-3 sm:px-4">
+          <span className="text-[15px]">减少动态效果
+            <span className="mt-0.5 block text-xs text-muted-foreground">
+              {system ? '已跟随系统设置开启' : '开启后，所有头像保留表情，停止动作'}
+            </span>
+          </span>
+          <Switch checked={reduced} disabled={system} onCheckedChange={setReduced} aria-label="减少动态效果"/>
+        </label>
+      </div>
+    </Section>
+  )
+}
 
 export default function SettingsPage() {
   const { t } = useTranslation()
@@ -56,6 +131,7 @@ export default function SettingsPage() {
         )}
       />}
       <div className="mx-auto max-w-2xl space-y-6 px-3 py-4 lg:px-6">
+        <AvatarPreferences />
         <Section title={t('settings.project')}>
           <ul className="rounded-xl border bg-card p-1 max-lg:space-y-2">
             {projects.data?.map((p) => (
