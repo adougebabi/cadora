@@ -103,7 +103,7 @@ func TestVerifyPassWithoutRecipeLeavesDebts(t *testing.T) {
 	if len(debts) != 2 {
 		t.Fatalf("debts = %+v", debts)
 	}
-	msgs, _ := s.Messages("pm:demo")
+	msgs, _ := s.Messages("group:demo")
 	last := msgs[len(msgs)-1]
 	if last.Kind != "result" || !strings.Contains(last.Body["headline"].(string), "没有被验证，请你确认后再合并") {
 		t.Fatalf("PM should report to the person: %+v", last)
