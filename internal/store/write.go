@@ -772,6 +772,9 @@ func (s *Store) applyDecision(d model.Decision) error {
 	if kind == decisionOrch || kind == decisionStandIn {
 		return s.applyOrchestration(d, kind)
 	}
+	if kind == decisionSiteAudit {
+		return s.applySiteAudit(d)
+	}
 	if kind == "" || kind == "pm" || d.TaskID == "" {
 		return nil // demo decisions and PM's own questions only record the choice; PM reads it from the chat
 	}

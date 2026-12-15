@@ -56,7 +56,18 @@ type Recipe struct {
 	PreMerge []string      `yaml:"pre_merge"`
 	// ForbiddenPaths: nil (not set) means defaultForbiddenPaths, an empty list none. See outputs.go.
 	ForbiddenPaths []string `yaml:"forbidden_paths"`
-	raw            []byte
+	// Audit configures the daily site audit (siteaudit.go); nil: no site audit for this project.
+	Audit *AuditConfig `yaml:"audit"`
+	raw   []byte
+}
+
+// AuditConfig: which pages the daily site audit opens, on which service, and which parts of a page are
+// compared with the reference page (page name → selector), e.g. the page header.
+type AuditConfig struct {
+	Service   string            `yaml:"service"`
+	Pages     []ScreenshotSpec  `yaml:"pages"`
+	Reference string            `yaml:"reference"`
+	Parts     map[string]string `yaml:"parts"`
 }
 
 type Service struct {
