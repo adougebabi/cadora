@@ -87,16 +87,16 @@ func TestAuthAndCSRF(t *testing.T) {
 		t.Fatalf("bad password = %d", code)
 	}
 	c.login()
-	if code, _, list := c.do("GET", "/api/v1/projects", ""); code != 200 || len(list) != 2 {
+	if code, _, list := c.do("GET", "/api/v1/projects", ""); code != 200 || len(list) != 3 {
 		t.Fatalf("projects = %d %v", code, list)
 	}
 	csrf := c.csrf
 	c.csrf = ""
-	if code, _, _ := c.do("POST", "/api/v1/conversations/pm:cc/messages", `{"text":"hi"}`); code != 403 {
+	if code, _, _ := c.do("POST", "/api/v1/conversations/pm:mist-tide/messages", `{"text":"hi"}`); code != 403 {
 		t.Fatalf("missing CSRF = %d", code)
 	}
 	c.csrf = csrf
-	if code, body, _ := c.do("POST", "/api/v1/conversations/pm:cc/messages", `{"text":"hi","extra":1}`); code != 400 {
+	if code, body, _ := c.do("POST", "/api/v1/conversations/pm:mist-tide/messages", `{"text":"hi","extra":1}`); code != 400 {
 		t.Fatalf("unknown field = %d %v", code, body)
 	}
 	if code, _, _ := c.do("GET", "/api/v1/nothing", ""); code != 404 {
@@ -108,24 +108,24 @@ func TestReadAndWriteFlow(t *testing.T) {
 	c := setup(t)
 	c.login()
 	code, _, convs := c.do("GET", "/api/v1/conversations", "")
-	if code != 200 || len(convs) != 5 {
+	if code != 200 || len(convs) != 7 {
 		t.Fatalf("conversations = %d %d", code, len(convs))
 	}
-	_, _, msgs := c.do("GET", "/api/v1/conversations/group:cc/messages", "")
+	_, _, msgs := c.do("GET", "/api/v1/conversations/group:mist-tide/messages", "")
 	first := msgs[0].(map[string]any)
-	if first["kind"] != "dispatch" || first["to"] != "cc-dev-1" || first["conversationId"] != "group:cc" {
+	if first["kind"] != "dispatch" || first["to"] != "mist-tide-dev-1" || first["conversationId"] != "group:mist-tide" {
 		t.Fatalf("first group message = %v", first)
 	}
-	if code, body, _ := c.do("POST", "/api/v1/tasks/T-21/actions/merge", ""); code != 200 || body["state"] != "integrating" {
+	if code, body, _ := c.do("POST", "/api/v1/tasks/T-91021/actions/merge", ""); code != 200 || body["state"] != "integrating" {
 		t.Fatalf("merge = %d %v", code, body)
 	}
-	if code, _, _ := c.do("POST", "/api/v1/tasks/T-21/actions/merge", ""); code != 409 {
+	if code, _, _ := c.do("POST", "/api/v1/tasks/T-91021/actions/merge", ""); code != 409 {
 		t.Fatalf("second merge = %d", code)
 	}
-	if code, body, _ := c.do("PATCH", "/api/v1/bots/cc-pm", `{"name":"橙子"}`); code != 200 || body["name"] != "橙子" {
+	if code, body, _ := c.do("PATCH", "/api/v1/bots/mist-tide-pm", `{"name":"橙子"}`); code != 200 || body["name"] != "橙子" {
 		t.Fatalf("rename = %d %v", code, body)
 	}
-	if code, body, _ := c.do("PATCH", "/api/v1/projects/cc/settings", `{"mergeMode":"direct"}`); code != 200 {
+	if code, body, _ := c.do("PATCH", "/api/v1/projects/mist-tide/settings", `{"mergeMode":"direct"}`); code != 200 {
 		t.Fatalf("settings = %d %v", code, body)
 	}
 	if code, _, _ := c.do("POST", "/api/v1/decisions/D-7/choose", `{"option":"spike"}`); code != 200 {
@@ -133,7 +133,7 @@ func TestReadAndWriteFlow(t *testing.T) {
 	}
 	_, _, inbox := c.do("GET", "/api/v1/inbox", "")
 	for _, it := range inbox {
-		if id := it.(map[string]any)["id"]; id == "merge:T-21" || id == "decision:D-7" {
+		if id := it.(map[string]any)["id"]; id == "merge:T-91021" || id == "decision:D-7" {
 			t.Fatalf("handled item still in inbox: %v", id)
 		}
 	}
@@ -155,7 +155,7 @@ func TestEventsStream(t *testing.T) {
 	}
 	rd := bufio.NewReader(res.Body)
 	rd.ReadString('\n') // retry line
-	go c.do("POST", "/api/v1/conversations/pm:cc/messages", `{"text":"ping"}`)
+	go c.do("POST", "/api/v1/conversations/pm:mist-tide/messages", `{"text":"ping"}`)
 	for {
 		line, err := rd.ReadString('\n')
 		if err != nil {
@@ -194,33 +194,33 @@ func TestProjectDesignModeSettingsAndDocsAPI(t *testing.T) {
 	c := setup(t)
 	c.login()
 
-	// Seeded projects have prototype (cc) and off (ael).
-	code, cc, _ := c.do("GET", "/api/v1/projects/cc", "")
-	if code != 200 || cc["settings"].(map[string]any)["designMode"] != "prototype" {
-		t.Fatalf("cc initial settings = %d %v", code, cc)
+	// Seeded projects have prototype (mist-tide) and off (sand-bell).
+	code, mist, _ := c.do("GET", "/api/v1/projects/mist-tide", "")
+	if code != 200 || mist["settings"].(map[string]any)["designMode"] != "prototype" {
+		t.Fatalf("mist-tide initial settings = %d %v", code, mist)
 	}
-	code, ael, _ := c.do("GET", "/api/v1/projects/ael", "")
-	if code != 200 || ael["settings"].(map[string]any)["designMode"] != "off" {
-		t.Fatalf("ael initial settings = %d %v", code, ael)
+	code, sand, _ := c.do("GET", "/api/v1/projects/sand-bell", "")
+	if code != 200 || sand["settings"].(map[string]any)["designMode"] != "off" {
+		t.Fatalf("sand-bell initial settings = %d %v", code, sand)
 	}
 
 	// Switch across all three modes and verify GET returns the saved mode (C2).
 	for _, mode := range []string{"code", "off", "prototype"} {
-		code, saved, _ := c.do("PATCH", "/api/v1/projects/cc/settings", `{"designMode":"`+mode+`"}`)
+		code, saved, _ := c.do("PATCH", "/api/v1/projects/mist-tide/settings", `{"designMode":"`+mode+`"}`)
 		if code != 200 || saved["settings"].(map[string]any)["designMode"] != mode {
 			t.Fatalf("PATCH designMode=%s: %d %v", mode, code, saved)
 		}
-		code, fetched, _ := c.do("GET", "/api/v1/projects/cc", "")
+		code, fetched, _ := c.do("GET", "/api/v1/projects/mist-tide", "")
 		if code != 200 || fetched["settings"].(map[string]any)["designMode"] != mode {
 			t.Fatalf("GET after designMode=%s: %d %v", mode, code, fetched)
 		}
 	}
-	if code, _, _ := c.do("PATCH", "/api/v1/projects/cc/settings", `{"designMode":"invalid"}`); code != 400 {
+	if code, _, _ := c.do("PATCH", "/api/v1/projects/mist-tide/settings", `{"designMode":"invalid"}`); code != 400 {
 		t.Fatalf("invalid designMode status = %d, want 400", code)
 	}
 
 	// Docs endpoint includes recipePath and previewService (C4).
-	code, docs, _ := c.do("GET", "/api/v1/projects/cc/docs", "")
+	code, docs, _ := c.do("GET", "/api/v1/projects/mist-tide/docs", "")
 	if code != 200 || docs["recipePath"] != ".cadora/recipes/verify.yaml" || docs["previewService"] != false {
 		t.Fatalf("docs = %d %v", code, docs)
 	}

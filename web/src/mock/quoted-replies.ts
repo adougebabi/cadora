@@ -11,9 +11,9 @@ export function addQuotedReplies(messages: Message[]): Message[] {
 
   return [
     ...messages,
-    reply('cad-quote-group', 'group:cadora', '筛选清理已核对，头像动画等排查结果再安排验收。', 'cad-g-reply', 1),
-    reply('cad-quote-group-unavailable', 'group:cadora', '这条旧记录已归档，后续进展在群里同步。', 'cad-archived-group', 2),
-    reply('cad-quote-pm', 'pm:cadora', '按草案里的分工推进，两个任务验收后再一起回看。', 'cad-p5', 1),
-    reply('cad-quote-pm-unavailable', 'pm:cadora', '旧记录已归档，清理规则以 KP-12 为准。', 'cad-archived-pm', 2),
+    reply('cad-quote-group', 'group:cadora', '我先确认批次切换，网格等排查结束再验。', 'cad-g-reply', 1),
+    reply('cad-quote-group-unavailable', 'group:cadora', '我会在新记录下继续跟踪预览问题。', 'cad-archived-group', 2),
+    reply('cad-quote-pm', 'pm:cadora', '先验收批次索引，直接送审晚一点复核。', 'cad-p5', 1),
+    reply('cad-quote-pm-unavailable', 'pm:cadora', '预览索引的保留期限按 KP-12 讨论。', 'cad-archived-pm', 2),
   ]
 }
