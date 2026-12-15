@@ -111,12 +111,14 @@ func (n *Node) design(ctx context.Context, spec store.RunSpec, rep *reporter, ru
 	// Screenshots: serve the prototype directory on a local port.
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	var shots []model.Screenshot
+	var domIssues []string
 	if err == nil {
 		srv := &http.Server{Handler: http.FileServer(http.Dir(protoDir))}
 		go srv.Serve(l)
 		port := l.Addr().(*net.TCPAddr).Port
 		env := &verifyEnv{work: protoDir, port: port, baseURL: "http://127.0.0.1:" + strconv.Itoa(port)}
 		shots = n.screenshots(ctx, env, spec.RunID, []ScreenshotSpec{{Name: "prototype", Path: "/index.html", Viewports: []int{375, 1280}}}, rep)
+		domIssues = n.designDomCheck(ctx, env, []ScreenshotSpec{{Name: "原型", Path: "/index.html", Viewports: []int{375, 1280}}}, rep)
 		srv.Close()
 	}
 	rep.activity("上传原型")
@@ -126,7 +128,7 @@ func (n *Node) design(ctx context.Context, spec store.RunSpec, rep *reporter, ru
 	if _, err := n.upload(ctx, spec.RunID, "prototype.html", html, &up); err != nil {
 		return failed("上传原型失败：%v", err)
 	}
-	res := store.RunResult{Outcome: "succeeded", Summary: summary, CostUSD: costUSD, PrototypeArtifact: up.ID, Screenshots: shots}
+	res := store.RunResult{Outcome: "succeeded", Summary: summary, CostUSD: costUSD, PrototypeArtifact: up.ID, Screenshots: shots, DomIssues: domIssues}
 	if notes, err := os.ReadFile(filepath.Join(protoDir, "notes.md")); err == nil && len(notes) > 0 {
 		var nu struct {
 			ID string `json:"id"`
@@ -270,6 +272,7 @@ func (n *Node) designCode(ctx context.Context, spec store.RunSpec, rep *reporter
 		return out
 	}
 	out.Screenshots = n.screenshots(ctx, env, spec.RunID, shotSpecs, rep)
+	out.DomIssues = n.designDomCheck(ctx, env, shotSpecs, rep)
 	env.stop()
 	if site := strings.TrimSpace(sv.Site); site != "" {
 		rep.activity("上传可点的预览")
@@ -361,4 +364,30 @@ func pageScreenshotName(rawPath string, used map[string]int) string {
 		return fmt.Sprintf("%s-%d", base, used[base])
 	}
 	return base
+}
+
+// designDomCheck runs the DOM check (double scrollbars, horizontal overflow) on the pages a design run
+// screenshots. It never fails the run: when it cannot run, the design goes on without it.
+func (n *Node) designDomCheck(ctx context.Context, env *verifyEnv, specs []ScreenshotSpec, rep *reporter) []string {
+	var pages []pageAudit
+	for _, sp := range specs {
+		vps := sp.Viewports
+		if len(vps) == 0 {
+			vps = []int{375}
+		}
+		for _, w := range vps {
+			pages = append(pages, pageAudit{Name: firstNonEmptyStr(sp.Name, sp.Path), URL: env.url(firstNonEmptyStr(sp.Path, "/")), Width: w})
+		}
+	}
+	rep.activity("检查双滚动条和横向溢出")
+	audits, err := n.auditPages(ctx, env.environ(ctx), pages)
+	if err != nil {
+		rep.log(err.Error())
+		return nil
+	}
+	issues := domFindings(audits)
+	for _, i := range issues {
+		rep.log("DOM 检查：" + i)
+	}
+	return issues
 }
