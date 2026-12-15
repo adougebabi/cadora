@@ -2232,6 +2232,10 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 					}
 				}
 				line := chatLine{Text: fmt.Sprintf("我把 %s 合并到 %s 了", taskID, target)}
+				line.Status = statusUpdate{statusMilestone, "合并成功"}
+				if t.Kind == "knowledge" {
+					line.Status.summary = "知识写入成功"
+				}
 				if r.AlreadyIncluded {
 					line.Text = fmt.Sprintf("我确认 %s 已包含 %s 的全部改动，无需再合并", target, taskID)
 				} else if r.MergeSHA != "" {
@@ -2255,7 +2259,12 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				if err != nil || batchPosted {
 					return err
 				}
-				_, err = insertMessage(tx, now, "pm:"+t.ProjectID, "pm", "text", map[string]any{"taskId": taskID, "text": fmt.Sprintf("我把 %s「%s」合并完了。", taskID, t.Title), systemNoticeKey: true})
+				body := map[string]any{"taskId": taskID, "text": fmt.Sprintf("我把 %s「%s」合并完了。", taskID, t.Title), systemNoticeKey: true}
+				if cardUpdated && !r.AlreadyIncluded {
+					line.Status.summary = "确认并合并"
+				}
+				line.Status.addTo(body)
+				_, err = insertMessage(tx, now, "pm:"+t.ProjectID, "pm", "text", body)
 				return err
 			case outcome == "failed" && r.NoRetry:
 				// PM uses the space's full verdict, including paths beyond the short run summary.

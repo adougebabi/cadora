@@ -128,6 +128,7 @@ func mergeProactive(tx *sql.Tx, now int64, conv, kind string, body map[string]an
 	}
 	parts = append(parts, "刚才还说过：\n"+strings.Join(earlier, "\n\n"))
 	merged["detail"] = strings.Join(parts, "\n\n")
+	addStatusUpdate(conv, "pm", kind, merged)
 	formatPMBody("pm", kind, merged)
 	_, err = tx.Exec("UPDATE messages SET body=?, at=? WHERE id=?", encodeJSON(merged), now, id)
 	return err == nil, err

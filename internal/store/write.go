@@ -34,6 +34,7 @@ func insertMessage(tx *sql.Tx, now int64, conv, author, kind string, body map[st
 		body["live"] = true
 		dispatchBatch{body}.estimate(tx, strings.TrimPrefix(conv, "group:"))
 	}
+	addStatusUpdate(conv, author, kind, body)
 	if author == "system" && strings.HasPrefix(conv, "group:") {
 		author = "pm" // nothing speaks in a group without a speaker: the project's PM says it
 	}
