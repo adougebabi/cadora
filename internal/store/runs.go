@@ -2658,6 +2658,9 @@ func (s *Store) sweep() (err error) {
 		if err := s.quotaTriage(tx, now); err != nil {
 			return err
 		}
+		if err := s.orchestrationCheck(tx, now); err != nil {
+			return err
+		}
 		if _, err := resumeQuota(tx, now, "", "", ""); err != nil {
 			return err
 		}

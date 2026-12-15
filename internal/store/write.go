@@ -306,6 +306,8 @@ func (s *Store) SaveSettings(projectID string, patch json.RawMessage) (*model.Pr
 		return nil, fail(400, "INVALID", "cleanup.retainFailedDays cannot be negative")
 	case next.DailyBudget < 0:
 		return nil, fail(400, "INVALID", "dailyBudget cannot be negative")
+	case next.BotWipCap < 0 || next.BotWipCap > 10:
+		return nil, fail(400, "INVALID", "botWipCap must be 0 to 10")
 	case next.DevTimeoutMinutes < 0 || next.DevTimeoutMinutes > model.MaxDevTimeoutMinutes:
 		return nil, fail(400, "INVALID", "devTimeoutMinutes must be 0 to %d", model.MaxDevTimeoutMinutes)
 	}
@@ -767,6 +769,9 @@ func (s *Store) DecideWithReplyAs(id, optionID, user string) (*model.Decision, *
 func (s *Store) applyDecision(d model.Decision) error {
 	var kind string
 	s.db.QueryRow("SELECT kind FROM decisions WHERE id=?", d.ID).Scan(&kind)
+	if kind == decisionOrch || kind == decisionStandIn {
+		return s.applyOrchestration(d, kind)
+	}
 	if kind == "" || kind == "pm" || d.TaskID == "" {
 		return nil // demo decisions and PM's own questions only record the choice; PM reads it from the chat
 	}

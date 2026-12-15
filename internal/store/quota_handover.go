@@ -141,6 +141,12 @@ func keptForQuota(tx *sql.Tx, projectID, taskID, botID, kind string) (quotaHold,
 // size, enabled, and its engine (or fallback) usable now on an online space allowed for the project.
 // Idle bots first, then the team order.
 func pickStandIn(tx *sql.Tx, projectID, kind, size, exclude string) (poolBot, bool) {
+	return pickStandInWith(tx, projectID, kind, exclude, func(lv []string) bool { return takesLevel(lv, size) })
+}
+
+// pickStandInWith is pickStandIn with the levels it accepts given by accept; only names it to those bots.
+// Bots under the project's started-task cap (BotWipCap) come first.
+func pickStandInWith(tx *sql.Tx, projectID, kind, exclude string, accept func([]string) bool, only ...string) (poolBot, bool) {
 	p, err := projectTx(tx, projectID)
 	if err != nil {
 		return poolBot{}, false
@@ -178,21 +184,24 @@ func pickStandIn(tx *sql.Tx, projectID, kind, size, exclude string) (poolBot, bo
 		var lv []string
 		rows.Scan(&r.b.id, &r.b.name, &r.b.engine, &r.b.engineKey, &r.b.fallback, &r.b.model, &levels, &status)
 		decodeJSON(levels, &lv)
-		if !takesLevel(lv, size) {
+		if !accept(lv) || (len(only) > 0 && !contains(only, r.b.id)) {
 			continue
 		}
 		r.busy = status == "working"
 		list = append(list, r)
 	}
 	rows.Close()
-	for _, busy := range []bool{false, true} {
-		for _, r := range list {
-			if r.busy != busy {
-				continue
-			}
-			for _, id := range allowed {
-				if engineUsable(tx, id, r.b.engineKey, r.b.id) || engineUsable(tx, id, r.b.fallback, r.b.id) {
-					return r.b, true
+	cap := p.Settings.BotWipCap
+	for _, under := range []bool{true, false} {
+		for _, busy := range []bool{false, true} {
+			for _, r := range list {
+				if r.busy != busy || underWipCap(tx, cap, r.b.id) != under {
+					continue
+				}
+				for _, id := range allowed {
+					if engineUsable(tx, id, r.b.engineKey, r.b.id) || engineUsable(tx, id, r.b.fallback, r.b.id) {
+						return r.b, true
+					}
 				}
 			}
 		}
@@ -277,6 +286,10 @@ func (s *Store) quotaTriage(tx *sql.Tx, now int64) error {
 		}
 		to, ok := pickStandIn(tx, w.project, w.kind, w.size, w.bot)
 		if !ok {
+			// Only a bigger bot could take it now: the person decides, it costs more.
+			if err := s.askStandIn(tx, now, w.project, w.task, w.kind, w.size, w.bot, hold); err != nil {
+				return err
+			}
 			continue
 		}
 		if err := s.quotaHandOver(tx, now, w.project, w.task, w.kind, w.run, w.bot, hold, to); err != nil {
