@@ -155,6 +155,7 @@ const SHA = '(?<![\\w/.-])(?=[0-9a-f]*\\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}(?![\\
 // PR: "PR #12", "PR 12", "PR#12" or a bare "#12" that is not part of a word, an entity or a path.
 const PR = '\\bPR ?#?\\d+\\b|(?<![\\w&/#])#\\d+\\b'
 const TASK = '\\bT-\\d+\\b'
+export const standaloneTask = '(?<![\\w./-])T-\\d+(?![\\w./-])'
 
 export type ReferenceContext = {
   projectId?: string
@@ -167,12 +168,12 @@ export type ReferenceContext = {
 }
 
 /** Splits plain text into strings and reference elements; used through MarkdownReferences. */
-export function messageReferences({ projectId, taskById, lookup, bots, repo, onTaskClick, onOpenChange }: ReferenceContext, bubble = false): (text: string) => ReactNode {
+export function messageReferences({ projectId, taskById, lookup, bots, repo, onTaskClick, onOpenChange }: ReferenceContext, bubble = false, protectPaths = false): (text: string) => ReactNode {
   // Longest names first, so "@Dev Pro" wins over "@Dev". Unknown @names stay text: no guessing.
   const byName = new Map<string, Bot>()
   for (const b of bots) if (b.name && (!byName.has(b.name) || byName.get(b.name)?.deleted)) byName.set(b.name, b)
   const names = [...byName.keys()].sort((a, b) => b.length - a.length)
-  const parts = ['(?<proposal>\\bKP-\\d+\\b)', `(?<task>${TASK})`, `(?<pr>${PR})`, `(?<sha>${SHA})`]
+  const parts = ['(?<proposal>\\bKP-\\d+\\b)', `(?<task>${protectPaths ? standaloneTask : TASK})`, `(?<pr>${PR})`, `(?<sha>${SHA})`]
   if (names.length) parts.unshift(`(?<mention>@(?:${names.map(escape).join('|')}))`)
   const localNames = names.filter(name => {
     const bot = byName.get(name)
