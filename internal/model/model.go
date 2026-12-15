@@ -28,6 +28,7 @@ type ProjectSettings struct {
 	DailyBudget       float64         `json:"dailyBudget"`       // USD per day for agent runs and PM; 0 = no limit
 	TaskMaxRuns       int             `json:"taskMaxRuns"`       // dev/design runs a small or medium task may use before asking; 0 = default (8). Large tasks get 4 more (store.LargeTaskExtraRuns)
 	DevTimeoutMinutes int             `json:"devTimeoutMinutes"` // max minutes for a single dev run; 0 = default (60)
+	BotWipCap         int             `json:"botWipCap"`         // started tasks one bot may hold before new work prefers other bots; 0 = no cap
 	DevSpaces         []string        `json:"devSpaces"`
 	VerifySpaces      []string        `json:"verifySpaces"`
 }

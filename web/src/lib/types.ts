@@ -59,6 +59,7 @@ export interface ProjectSettings {
   dailyBudget: number
   taskMaxRuns?: number
   devTimeoutMinutes?: number
+  botWipCap?: number
   devSpaces: string[]
   verifySpaces: string[]
 }

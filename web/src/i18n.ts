@@ -546,6 +546,8 @@ const zh = {
     reworkCapHint: '超过后转成决策交给你',
     humanWip: '等你处理的上限',
     humanWipHint: '超过后暂停产出新的待审项',
+    botWip: '每个 bot 同时开工上限',
+    botWipHint: '一个 bot 名下已开工的任务到了上限，新任务优先给别的 bot，免得它额度用完时一起停住；0 表示不限',
     approvalTimeout: '等你太久时',
     timeoutWait: '一直等',
     timeoutRecommended: '按推荐执行',

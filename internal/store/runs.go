@@ -675,6 +675,7 @@ func (s *Store) prepareTask(projectID string, in NewTask) (*preparedTask, error)
 		return nil, err
 	}
 	readyChecks, criteria := flow.Ready(model.Task{Title: in.Title, Criteria: in.Criteria})
+	criteria = otherEndGuard(in.Labels, in.Areas, criteria)
 	checks, err := validChecks(in.Checks, criteria)
 	if err != nil {
 		return nil, err
@@ -2656,6 +2657,9 @@ func (s *Store) sweep() (err error) {
 		}
 		// Bots out of quota: tasks they have not started go to another bot (T-158).
 		if err := s.quotaTriage(tx, now); err != nil {
+			return err
+		}
+		if err := s.orchestrationCheck(tx, now); err != nil {
 			return err
 		}
 		if _, err := resumeQuota(tx, now, "", "", ""); err != nil {
