@@ -758,6 +758,10 @@ export interface ResultCardMessage extends MessageBase {
   outcome?: 'pass' | 'fail' | 'info'
   /** Criteria nothing proved (PM's "waiting for merge" card): shown as a warning, never as a plain pass. */
   unverified?: number
+  /** Resolution on the original merge-confirmation message. The SHA is the resulting merge commit. */
+  mergeDecision?: { by: string; at: number } & (
+    { state: 'merged'; targetBranch: string; mergeSha: string } | { state: 'returned' }
+  )
   evidence?: { kind: 'screenshot' | 'screenshotIssue' | 'link' | 'checks'; label: string; artifactId?: string; viewport?: string }[]
   actions?: { id: string; label: string; primary?: boolean }[]
 }
