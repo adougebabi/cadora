@@ -41,9 +41,8 @@ func (n *Node) investigate(ctx context.Context, spec store.RunSpec, rep *reporte
 		git(context.WithoutCancel(ctx), work, "checkout", "-q", "--", ".")
 		git(context.WithoutCancel(ctx), work, "clean", "-qfd")
 	}()
-	out := filepath.Join(n.runDir(spec.RunID), "investigation")
-	os.RemoveAll(out)
-	if err := os.MkdirAll(filepath.Join(out, "evidence"), 0o700); err != nil {
+	out, err := n.investigationDir(work)
+	if err != nil {
 		return failed("%v", err)
 	}
 	if err := n.fetchFiles(ctx, &spec, rep); err != nil {
@@ -73,12 +72,20 @@ func (n *Node) investigate(ctx context.Context, spec store.RunSpec, rep *reporte
 		result.Outcome, result.Summary = "failed", err.Error()
 		return result
 	}
-	inv, err := readReport(out)
+	inv, dir, err := readReport(out, n.investigationFallbacks(spec.RunID, work)...)
 	if err != nil {
+		// The reason stays one short line; what the bot said goes to the run log only.
 		result.Outcome = "failed"
-		result.Summary = err.Error() + "：" + firstNonEmptyStr(res.Summary, "调查 bot 没有交回报告")
+		result.Summary = err.Error()
 		rep.log("错误：" + result.Summary)
+		if said := strings.TrimSpace(res.Summary); said != "" {
+			rep.log("调查 bot 最后的输出：" + said)
+		}
 		return result
+	}
+	if dir != out {
+		rep.log("约定路径 " + filepath.Join(out, "report.json") + " 没有报告，改用 " + filepath.Join(dir, "report.json"))
+		out = dir
 	}
 	rep.activity("上传证据")
 	n.uploadEvidence(ctx, spec.RunID, out, inv, rep)
@@ -111,11 +118,64 @@ func (n *Node) runInvestigation(ctx context.Context, eng engine.Engine, spec sto
 	return res, quotaReset, err
 }
 
-// readReport loads and checks report.json.
-func readReport(out string) (*model.Investigation, error) {
-	raw, err := os.ReadFile(filepath.Join(out, "report.json"))
+// investigationDir prepares the directory the bot writes report.json and evidence into: <work root>/<run>-
+// investigation, next to the run's working directory. The work root is what the engine is given to write
+// to (on a sandboxed space only work/ and repos/ are shared with it; runs/ may belong to root there), so
+// the directory sits where the bot can write. It is emptied and checked writable before the run; if it
+// cannot be prepared the run fails with the directory and the permission error, instead of the bot
+// writing its report somewhere nobody reads.
+func (n *Node) investigationDir(work string) (string, error) {
+	out := work + "-investigation"
+	if err := prepareOutDir(out); err != nil {
+		return "", fmt.Errorf("报告目录 %s 不可写（%v）", out, err)
+	}
+	return out, nil
+}
+
+// prepareOutDir empties dir, creates dir/evidence, and checks this user can write into it.
+func prepareOutDir(dir string) error {
+	if err := os.RemoveAll(dir); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "evidence"), 0o700); err != nil {
+		return err
+	}
+	// MkdirAll succeeds on an existing directory someone else owns; make sure it is really ours to write.
+	os.Chmod(dir, 0o700)
+	probe := filepath.Join(dir, ".write-check")
+	if err := os.WriteFile(probe, nil, 0o600); err != nil {
+		return err
+	}
+	return os.Remove(probe)
+}
+
+// investigationFallbacks are the other places a bot may have put report.json: the run directory's
+// investigation folder (where earlier versions asked for it), the run's working directory, and an
+// investigation folder inside it.
+func (n *Node) investigationFallbacks(runID, work string) []string {
+	return []string{filepath.Join(n.runDir(runID), "investigation"), work, filepath.Join(work, "investigation")}
+}
+
+// readReport loads and checks report.json from out, or else from the first fallback directory that has
+// one; it returns the directory the report came from (evidence paths are relative to it).
+func readReport(out string, fallbacks ...string) (*model.Investigation, string, error) {
+	for _, dir := range append([]string{out}, fallbacks...) {
+		if dir == "" {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, "report.json")); err == nil {
+			inv, err := readReportAt(dir)
+			return inv, dir, err
+		}
+	}
+	return nil, out, fmt.Errorf("没有写出 report.json")
+}
+
+// readReportAt loads and checks dir/report.json.
+func readReportAt(dir string) (*model.Investigation, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, "report.json"))
 	if err != nil {
-		return nil, fmt.Errorf("没有写出 report.json")
+		return nil, fmt.Errorf("report.json 读不到（%v）", err)
 	}
 	if len(raw) > 256<<10 {
 		return nil, fmt.Errorf("report.json 太大")

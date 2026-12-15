@@ -23,6 +23,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { BotAvatar, InboxAvatar, MemberAvatar, PmUnreadDot, TeamAvatar } from '@/components/bot/avatar'
 import './sidebar.css'
 import { useIsDesktop } from '@/lib/use-desktop'
+import { demoStorageKey, isDemoEntry } from '@/mock/config'
 
 export function AppShell({ children }: { children: ReactNode }) {
   const path = useRouterState({ select: (s) => s.location.pathname })
@@ -39,10 +40,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   )
 }
 
-const preference = 'cadora.sidebar.collapsed'
-const lastProject = 'cadora.sidebar.project'
+const preference = demoStorageKey('cadora.sidebar.collapsed')
+const lastProject = demoStorageKey('cadora.sidebar.project')
 
 function ShellLayout({ children }: { children: ReactNode }) {
+  const { t } = useTranslation()
   const desktop = useIsDesktop('(min-width: 769px)')
   const drawerTitle = useRef<HTMLHeadingElement>(null)
   const pressed = useRef<HTMLElement | null>(null)
@@ -120,10 +122,16 @@ function ShellLayout({ children }: { children: ReactNode }) {
   const nav = <ConversationList current={pid ?? recent} compact={desktop && collapsed} mobile={!desktop}
     onSearch={search} onToggle={() => desktop ? resize(!collapsed) : setDrawer(false)}
     onNavigate={() => setDrawer(false)} />
+  const demoNotice = isDemoEntry && (
+    <div className="shrink-0 border-b bg-muted px-4 py-1 text-center text-xs font-medium text-muted-foreground">
+      {t('login.demo')}
+    </div>
+  )
 
   return <>
     {desktop ? (
       <div className="flex h-dvh flex-col overflow-hidden bg-sidebar">
+        {demoNotice}
         <DegradedNotice />
         <div className="flex min-h-0 flex-1">
           {collapsed && nav}
@@ -147,6 +155,7 @@ function ShellLayout({ children }: { children: ReactNode }) {
           onPointerCancelCapture={clearPress}
           onPointerLeave={clearPress}
         >
+          {demoNotice}
           <DegradedNotice />
           <main className="min-h-0 flex-1 overflow-y-auto">
             <ContentErrorBoundary resetKey={path}>{children}</ContentErrorBoundary>

@@ -1,6 +1,7 @@
+import { demoStorageKey } from '../mock/config.ts'
 import type { Bot, Conversation } from './types'
 
-export const SIDEBAR_CACHE_KEY = 'cadora.sidebar.cache'
+export const SIDEBAR_CACHE_KEY = demoStorageKey('cadora.sidebar.cache')
 export const SIDEBAR_CACHE_VERSION = 1
 
 export type SidebarCacheMode = 'real' | 'mock'

@@ -1,6 +1,9 @@
 import { create } from 'zustand'
+import { demoStorageKey } from '@/mock/config'
 
 export type Theme = 'system' | 'light' | 'dark'
+const themeKey = demoStorageKey('theme')
+const motionKey = demoStorageKey('reduceAvatarMotion')
 
 interface UiState {
   reduceAvatarMotion: boolean
@@ -19,7 +22,7 @@ interface UiState {
 
 function readTheme(): Theme {
   try {
-    const v = localStorage.getItem('theme')
+    const v = localStorage.getItem(themeKey)
     return v === 'light' || v === 'dark' ? v : 'system'
   } catch {
     return 'system'
@@ -29,11 +32,11 @@ function readTheme(): Theme {
 export const useUi = create<UiState>((set) => ({
   theme: readTheme(),
   reduceAvatarMotion: (() => {
-    try { return localStorage.getItem('reduceAvatarMotion') === 'true' }
+    try { return localStorage.getItem(motionKey) === 'true' }
     catch { return false }
   })(),
   setReduceAvatarMotion: (value) => {
-    try { localStorage.setItem('reduceAvatarMotion', String(value)) }
+    try { localStorage.setItem(motionKey, String(value)) }
     catch { /* Keep the setting for this visit. */ }
     set({ reduceAvatarMotion: value })
   },
@@ -43,7 +46,7 @@ export const useUi = create<UiState>((set) => ({
   drafts: {},
   setTheme: (theme) => {
     try {
-      localStorage.setItem('theme', theme)
+      localStorage.setItem(themeKey, theme)
     } catch {
       /* storage can be unavailable; the theme still applies for this visit */
     }
@@ -88,7 +91,7 @@ export type GroupView = 'chat' | 'board' | 'knowledge'
 
 export function lastGroupView(projectId: string): GroupView {
   try {
-    const v = localStorage.getItem('group-view:' + projectId)
+    const v = localStorage.getItem(demoStorageKey('group-view:' + projectId))
     return v === 'board' || v === 'knowledge' ? v : 'chat'
   } catch {
     return 'chat'
@@ -97,7 +100,7 @@ export function lastGroupView(projectId: string): GroupView {
 
 export function rememberGroupView(projectId: string, view: GroupView) {
   try {
-    localStorage.setItem('group-view:' + projectId, view)
+    localStorage.setItem(demoStorageKey('group-view:' + projectId), view)
   } catch {
     /* storage can be unavailable; the view just isn't remembered */
   }

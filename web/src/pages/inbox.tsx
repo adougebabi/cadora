@@ -19,6 +19,7 @@ import { useAllBots, useDecide, useInbox, useMessages, useProjects, useResolveIn
 import { replaceUtcWithBeijing } from '@/lib/wait-reason'
 import type { Bot, InboxItem, InboxKind, Message } from '@/lib/types'
 import type { Tone } from '@/lib/status'
+import { demoStorageKey } from '@/mock/config'
 
 const kindMeta: Record<InboxKind, { tone: Tone; icon: typeof Eye }> = {
   failure: { tone: 'warning', icon: TriangleAlert },
@@ -32,7 +33,7 @@ const kindMeta: Record<InboxKind, { tone: Tone; icon: typeof Eye }> = {
   debt: { tone: 'neutral', icon: NotebookPen },
 }
 
-const HANDLED_KEY = 'cadora.inbox.handled'
+const HANDLED_KEY = demoStorageKey('cadora.inbox.handled')
 const HANDLED_LIMIT = 30
 
 /** An item the user acted on here. The server drops it from the inbox, so the page keeps it as history. */

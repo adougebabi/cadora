@@ -217,7 +217,8 @@ func (f *flowTx) finishInvestigation(outcome string, r RunResult, botID, summary
 	t := f.t
 	rep := r.Investigation
 	if outcome != "succeeded" || rep == nil || strings.TrimSpace(rep.Conclusion) == "" {
-		why := firstNonEmpty(summary, "没有交回 report.json")
+		// One short reason on the card and in the retry brief; never the bot's whole write-up.
+		why := shortReason(summary, "没有交回 report.json")
 		if _, err := insertMessage(f.tx, f.now, "group:"+t.ProjectID, "bot:"+botID, "result", map[string]any{"taskId": t.ID, "phase": "result", "outcome": "fail", "headline": "调查没做完", "detail": why}); err != nil {
 			return err
 		}
@@ -250,6 +251,16 @@ func (f *flowTx) finishInvestigation(outcome string, r RunResult, botID, summary
 	s, projectID, taskID, cardID := f.s, t.ProjectID, t.ID, card.ID
 	*after = func() { s.routeInvestigation(projectID, taskID, cardID, conv, origin, rep) }
 	return nil
+}
+
+// shortReason is the first non-empty line of s, cut to a sentence's length, or fallback.
+func shortReason(s, fallback string) string {
+	for _, line := range strings.Split(s, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			return truncate(line, 120)
+		}
+	}
+	return fallback
 }
 
 // clean trims a report to what the flow takes.

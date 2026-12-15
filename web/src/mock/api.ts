@@ -2,6 +2,7 @@ import { blockedTasks } from '@/lib/engine-impact'
 // In-memory stand-in for the control plane API. Swap these functions for fetch calls later;
 // the query hooks in lib/queries.ts stay the same.
 import * as seed from './data'
+import { demoCredentials, isDemoEntry } from './config'
 import { addQuotedReplies } from './quoted-replies'
 import { detailTasks } from './task-detail'
 import * as mockQuota from './quota'
@@ -70,7 +71,18 @@ function startAvatarInvestigation(conversationId: string) {
   }, 8000)
 }
 
-const session = { user: 'Alex', csrf: '' }
+const session = { user: isDemoEntry ? demoCredentials.user : 'Alex', csrf: '' }
+const demoSessionKey = 'cadora.demo.session'
+let demoSignedIn = false
+
+function hasDemoSession() {
+  if (demoSignedIn) return true
+  try {
+    return sessionStorage.getItem(demoSessionKey) === session.user
+  } catch {
+    return false
+  }
+}
 
 function startVerification(conversationId: string) {
   const message = db.messages.find(m => m.conversationId === conversationId && m.id === 'cad-check')
@@ -420,7 +432,7 @@ export const api = {
   },
   conversations: () => respond(buildConversations(), []),
   prototype: (_id: string) => respond({ html: seed.prototypeHtml } as { url?: string; html?: string }, {}),
-  me: async () => session,
+  me: async () => !isDemoEntry || hasDemoSession() ? session : null,
   knowledge: (projectId: string) =>
     respond(db.knowledge[projectId] ?? { sha: '', at: 0, docs: [], issues: [], proposals: [] }, { sha: '', at: 0, docs: [], issues: [], proposals: [] }),
   memories: (_projectId: string) => respond(mockMemories, []),
@@ -543,8 +555,21 @@ export const api = {
     return { lines: ['· 准备工作区', '克隆仓库 git@github.com:you/companion-chat.git', '工作区就绪：cadora/T-21 @ 3f2a9c1', '· 开工', '→ 读 Avatar.tsx', '→ 改 Avatar.tsx', '→ 运行 pnpm test avatar', '12 passed', '头像在窄屏下缩到 56px，按钮下移 8px。', '· 提交改动', '· 推送分支'] }
   },
   cancelRun: async (_id: string) => {},
-  login: async (_u: string, _p: string) => ({ user: 'Alex', csrf: '' }),
-  logout: async () => {},
+  async login(user: string, password: string) {
+    if (isDemoEntry) {
+      if (user !== demoCredentials.user || password !== demoCredentials.password) {
+        throw new ApiError(401, 'UNAUTHORIZED', '用户名或密码不对')
+      }
+      demoSignedIn = true
+      try { sessionStorage.setItem(demoSessionKey, session.user) } catch { /* storage unavailable */ }
+    }
+    return session
+  },
+  async logout() {
+    if (!isDemoEntry) return
+    demoSignedIn = false
+    try { sessionStorage.removeItem(demoSessionKey) } catch { /* storage unavailable */ }
+  },
   markRead: async (id: string) => {
     if (id.startsWith('pm:')) pmUnread.set(id, 0)
   },

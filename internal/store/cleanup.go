@@ -67,7 +67,8 @@ func (s *Store) pendingCleanup(space string, in PatrolInventory, plan *PatrolPla
 	}
 	owners := map[string]string{}
 	for _, name := range in.Work {
-		owners[name] = strings.TrimSuffix(name, "-base")
+		// <run>-base is verify's baseline, <run>-investigation an investigation's fallback output directory.
+		owners[name] = strings.TrimSuffix(strings.TrimSuffix(name, "-base"), "-investigation")
 	}
 	branches := map[string]bool{}
 	for _, task := range in.Branches {
