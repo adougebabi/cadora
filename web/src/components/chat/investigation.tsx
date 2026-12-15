@@ -17,14 +17,14 @@ export function InvestigationCard({ m, onTaskClick }: { m: InvestigationMessage;
     <ChatCard>
       <ChatCardText>
         <ChatCardMeta>
-          <TaskRef id={m.taskId} onClick={onTaskClick} />
+          <TaskRef id={m.taskId} title={m.title} onClick={onTaskClick} />
           <Pill tone="info">
             <Search className="size-3.5" aria-hidden />
             {t('investigation.label')}
           </Pill>
           <span>{t(`investigation.level.${r.evidence_level}`, { defaultValue: r.evidence_level })}</span>
         </ChatCardMeta>
-        <ChatCardTitle>{t('investigation.title')}</ChatCardTitle>
+        <ChatCardTitle>{m.title || t('investigation.title')}</ChatCardTitle>
         <ChatCardBody>
           <Markdown text={r.conclusion} />
         </ChatCardBody>

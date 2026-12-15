@@ -32,6 +32,8 @@ const db = {
   knowledge: structuredClone(seed.knowledge),
 }
 
+const session = { user: 'Alex', csrf: '' }
+
 function startVerification(conversationId: string) {
   const message = db.messages.find(m => m.conversationId === conversationId && m.id === 'cad-check')
   if (message?.kind !== 'result' || message.acceptanceResult?.state !== 'running' || message.acceptanceResult.startedAt) return
@@ -379,7 +381,7 @@ export const api = {
   },
   conversations: () => respond(buildConversations(), []),
   prototype: (_id: string) => respond({ html: seed.prototypeHtml } as { url?: string; html?: string }, {}),
-  me: async () => ({ user: 'Alex', csrf: '' }),
+  me: async () => session,
   knowledge: (projectId: string) =>
     respond(db.knowledge[projectId] ?? { sha: '', at: 0, docs: [], issues: [], proposals: [] }, { sha: '', at: 0, docs: [], issues: [], proposals: [] }),
   memories: (_projectId: string) => respond(mockMemories, []),
@@ -570,6 +572,28 @@ export const api = {
     const t = taskById(taskId)
     if (!t) return
     const group = `group:${t.projectId}`
+    if (action === 'merge' || action === 'back') {
+      const card = db.messages.findLast(m => m.kind === 'result' && m.conversationId === group && m.taskId === taskId &&
+        (m.unverified ?? 0) > 0 && m.actions?.some(a => a.id === action))
+      if (card?.kind === 'result') {
+        if (card.mergeDecision || t.state !== 'awaiting_merge') throw new Error('待确认合并状态已变化')
+        const by = session.user
+        const at = Date.now()
+        if (action === 'merge') {
+          const targetBranch = t.targetBranch ?? db.projects.find(p => p.id === t.projectId)?.targetBranch
+          if (!targetBranch) throw new Error('目标分支未知')
+          card.mergeDecision = { state: 'merged', by, at, targetBranch, mergeSha: '2a4c97f61d948ceab73b2bdcce267b5ac31da219' }
+          setTask(t, 'done')
+        } else {
+          card.mergeDecision = { state: 'returned', by, at }
+          t.reworkCount += 1
+          setTask(t, 'developing')
+        }
+        db.inbox = db.inbox.filter(i => i.taskId !== taskId || i.kind !== 'merge')
+        notify()
+        return structuredClone(t)
+      }
+    }
     if (actionLines[action]) {
       push({ id: nextId('g'), conversationId: group, author: 'user', at: Date.now(), kind: 'event', taskId, text: taskId + ' ' + actionLines[action] })
     }
