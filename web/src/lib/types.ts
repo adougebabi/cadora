@@ -213,7 +213,7 @@ export interface QueueEntry {
 export interface Run {
   id: string
   taskId: string
-  kind: 'design' | 'dev' | 'verify' | 'integrate' | 'resolve' | 'knowledge' | 'spike'
+  kind: 'design' | 'dev' | 'verify' | 'integrate' | 'resolve' | 'knowledge' | 'spike' | 'investigate'
   botId: string
   spaceId: string
   engine: string
