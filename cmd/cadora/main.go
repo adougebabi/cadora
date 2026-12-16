@@ -21,10 +21,10 @@ import (
 
 	"cadora/internal/api"
 	"cadora/internal/brand"
+	"cadora/internal/chatmodel"
 	"cadora/internal/events"
 	"cadora/internal/plugin"
 	"cadora/internal/pm"
-	"cadora/internal/provider"
 	"cadora/internal/seed"
 	"cadora/internal/space"
 	"cadora/internal/store"
@@ -154,23 +154,23 @@ func serve(args []string) error {
 
 	hub := events.New()
 	st.OnChange = hub.Publish
-	prov, err := loadProvider(st)
-	if err != nil {
+	if err := importProviderEnv(st); err != nil {
 		return err
 	}
-	assist, err := api.LoadAssist(st)
-	if err != nil {
-		return err
+	// PM's model is an API engine instance on its bot card; the old「设置 → 模型」becomes one (once).
+	if err := st.MigrateChatModels(); err != nil {
+		return fmt.Errorf("move the model settings into API engines: %w", err)
 	}
-	agent := pm.New(st, prov)
-	agent.Assist = assist
+	models := &chatmodel.Resolver{Store: st}
+	agent := pm.New(st, nil)
+	agent.Models = models.PM
+	agent.AssistModel = models.Assist
 	st.ExplainFailure = agent.ExplainFailure
-	log.Printf("PM model: %s", prov.Name())
-	if p := assist.Current(); p != nil {
-		log.Printf("helper model (summaries, failure explanations): %s", p.Name())
+	if _, name := models.AssistName(); name != "" {
+		log.Printf("helper model (summaries, failure explanations): %s", name)
 	}
 	srv := &api.Server{Store: st, Events: hub, DataDir: *dir, Version: Version, PublicURL: strings.TrimRight(*publicURL, "/"),
-		OnUserMessage: agent.Handle, Provider: prov, Assist: assist, DraftDoc: agent.DraftDoc}
+		OnUserMessage: agent.Handle, Models: models, DraftDoc: agent.DraftDoc}
 	// Read cache lifetime and request timing thresholds (T-92), e.g. CADORA_READ_CACHE_TTL=30s (0 turns
 	// the cache off), CADORA_SLOW_REQUEST=3s, CADORA_STALL_REQUEST=15s.
 	if srv.CacheTTL, err = envDuration(brand.EnvPrefix + "READ_CACHE_TTL"); err != nil {
@@ -226,10 +226,12 @@ func serve(args []string) error {
 
 // loadProvider builds PM's model from the settings saved in the app. Settings from the old
 // <PREFIX>PROVIDER_URL/_KEY/_MODEL/_PRICE variables are copied in once, when the app has none yet.
-func loadProvider(st *store.Store) (*provider.Switch, error) {
-	cfg, saved, err := st.ProviderConfig()
+// importProviderEnv copies PROVIDER_* from the environment into the old model settings on a first start, so
+// MigrateChatModels turns them into an API engine instance like settings saved in the app.
+func importProviderEnv(st *store.Store) error {
+	_, saved, err := st.ProviderConfig()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if !saved {
 		env := store.ProviderConfig{
@@ -242,13 +244,13 @@ func loadProvider(st *store.Store) (*provider.Switch, error) {
 			fmt.Sscan(strings.TrimSpace(out), &env.PriceOut)
 		}
 		if env.Complete() {
-			if cfg, err = st.SaveProviderConfig(env); err != nil {
-				return nil, fmt.Errorf("import model settings from the environment: %w", err)
+			if _, err := st.SaveProviderConfig(env); err != nil {
+				return fmt.Errorf("import model settings from the environment: %w", err)
 			}
-			log.Printf("copied the model settings from %sPROVIDER_* into the app; change them in Settings from now on (the variables can go)", brand.EnvPrefix)
+			log.Printf("copied the model settings from %sPROVIDER_* into the app as an API engine; change it in Settings → engines from now on (the variables can go)", brand.EnvPrefix)
 		}
 	}
-	return provider.NewSwitch(provider.WithVision(provider.New(cfg.URL, cfg.Key, cfg.Model, cfg.PriceIn, cfg.PriceOut), cfg.Vision)), nil
+	return nil
 }
 
 // envDuration reads a duration such as 30s or 1500ms from the environment (0 when unset or "0").

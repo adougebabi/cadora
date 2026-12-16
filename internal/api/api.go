@@ -40,11 +40,9 @@ type Server struct {
 	PublicURL string
 	// OnUserMessage is told about each message the person posts (PM picks it up). Optional.
 	OnUserMessage func(*model.Message)
-	// Provider is the model behind PM; the app's settings change it while the server runs (nil: the mock, fixed).
-	Provider *provider.Switch
-	// Assist is the helper model for summaries and failure explanations; it holds nil while none is set
-	// (PM's model is used then). Nil: not wired (tests).
-	Assist *provider.Switch
+	// Models picks each project's PM model and the helper model (API engine instances, chatmodel.Resolver).
+	// Nil: the mock.
+	Models Models
 	// DraftDoc asks PM to draft the project description as a knowledge proposal. Optional.
 	DraftDoc func(ctx context.Context, projectID string) (*store.Proposal, error)
 
@@ -109,7 +107,7 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 
 	a("POST /api/v1/logout", s.logout)
 	a("GET /api/v1/me", func(_ http.ResponseWriter, _ *http.Request, ses *store.Session) (any, error) {
-		return map[string]any{"user": ses.User, "csrf": ses.CSRF, "version": s.Version, "product": brand.Name, "provider": s.providerName()}, nil
+		return map[string]any{"user": ses.User, "csrf": ses.CSRF, "version": s.Version, "product": brand.Name}, nil
 	})
 	s.providerRoutes(a)
 	a("GET /api/v1/projects", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) { return s.Store.Projects() })
@@ -441,9 +439,9 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		if err := decode(r, &in, 64<<10); err != nil {
 			return nil, err
 		}
-		if len(in.Images) > 0 && !s.acceptsImages() {
+		if len(in.Images) > 0 && !s.acceptsImages(r.PathValue("id")) {
 			// Refused before anything is stored: the app keeps the text and the images and offers to send the text alone.
-			return nil, &store.Error{Status: 422, Code: "IMAGES_UNSUPPORTED", Message: fmt.Sprintf("当前模型 %s 不支持图片（或还没开启看图片），消息没有发出，文字已保留。模型支持图片的话，到「设置 → 模型」打开「模型能看图片」", s.providerName())}
+			return nil, &store.Error{Status: 422, Code: "IMAGES_UNSUPPORTED", Message: fmt.Sprintf("PM 当前用的模型 %s 不支持图片（或还没开启看图片），消息没有发出，文字已保留。模型支持图片的话，到「设置 → 引擎」给这个 API 引擎打开「能看图片」", s.pmModel(r.PathValue("id")).Name())}
 		}
 		m, err := s.Store.PostUserReply(r.PathValue("id"), in.Text, in.To, in.Images, strings.TrimSpace(in.ReplyTo))
 		if err == nil && s.OnUserMessage != nil {
@@ -594,12 +592,24 @@ func intParam(r *http.Request, name string) (int, error) {
 	return n, nil
 }
 
-// acceptsImages reports whether the model reading the chat can take images.
-func (s *Server) acceptsImages() bool {
-	if s.Provider == nil {
-		return provider.AcceptsImages(provider.Mock{})
+// Models is where the server finds the chat models (chatmodel.Resolver).
+type Models interface {
+	PM(projectID string) provider.Provider
+	AssistName() (key, name string)
+}
+
+// pmModel is the model reading a conversation ("pm:<project>", "group:<project>", …).
+func (s *Server) pmModel(conversation string) provider.Provider {
+	_, projectID, _ := strings.Cut(conversation, ":")
+	if s.Models == nil || projectID == "" {
+		return provider.Mock{}
 	}
-	return provider.AcceptsImages(s.Provider)
+	return s.Models.PM(projectID)
+}
+
+// acceptsImages reports whether the model reading the chat can take images.
+func (s *Server) acceptsImages(conversation string) bool {
+	return provider.AcceptsImages(s.pmModel(conversation))
 }
 
 func ok(err error) (any, error) {

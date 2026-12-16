@@ -62,7 +62,7 @@ outside containers on purpose: they use the machine's git, coding CLIs and brows
 
 ### 3. Create a project
 
-Set PM's model under **Settings → 模型来源** (until then PM runs on a rule-based mock). Then **消息 → 新建项目**:
+Add a model under **Settings → 引擎 → API 引擎** (Anthropic or OpenAI-compatible) and pick it on the project's PM bot card; a new project's PM starts on an instance that is ready (with no instance at all PM runs on a rule-based mock). Then **消息 → 新建项目**:
 the setup checks that each space can read and push the repository and, when changes merge through pull requests,
 that `gh` is logged in — it shows what failed and the command to fix it. Add bots in the project's settings.
 

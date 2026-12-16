@@ -56,12 +56,12 @@ export const projects: Project[] = [
 projects.unshift({ ...projects[0], id: 'cadora', name: 'cadora', repo: 'repo.cadora.example/demo/cadora', targetBranch: 'dev' })
 
 export const bots: Bot[] = [
-  { id: 'mist-tide-pm', projectId: 'mist-tide', role: 'pm', name: '雾灯 PM', engine: 'DeepSeek', model: 'deepseek-chat', status: 'idle', lastSeen: min(2), costToday: 1.48, enabled: true, avatar: { seed: 7, shape: 'squircle' } },
+  { id: 'mist-tide-pm', projectId: 'mist-tide', role: 'pm', name: '雾灯 PM', engine: '云砾编程', engineKey: 'api:2', model: 'deepseek-chat', status: 'idle', lastSeen: min(2), costToday: 1.48, enabled: true, avatar: { seed: 7, shape: 'squircle' } },
   { id: 'mist-tide-design-1', slotLimit: 1, projectId: 'mist-tide', role: 'design', name: '珊枝 Bot', engine: 'Claude Code', engineKey: 'claude', spaceId: 'demo-node-amber', status: 'waiting', currentTaskId: 'T-91022', lastSeen: min(18), costToday: 0, enabled: true, avatar: { seed: 31, shape: 'blob' }, activity: '等你看原型' },
   { id: 'mist-tide-dev-1', slotLimit: 2, projectId: 'mist-tide', role: 'dev', name: '页帆 Bot', engine: 'Codex', engineKey: 'codex', spaceId: 'demo-node-amber', status: 'stuck', currentTaskId: 'T-91018', lastSeen: min(40), costToday: 0, enabled: true, avatar: { seed: 12, shape: 'round' }, activity: '额度暂停到期后重新排队' },
   { id: 'mist-tide-dev-2', slotLimit: 2, projectId: 'mist-tide', role: 'dev', name: '砾印 Bot', engine: 'Claude Code', engineKey: 'claude', spaceId: 'demo-node-ivory', status: 'working', currentTaskId: 'T-91019', lastSeen: min(1), costToday: 0.23, enabled: true, avatar: { seed: 5, shape: 'round' }, activity: '正在为展签预览请求加超时' },
   { id: 'mist-tide-verify-1', slotLimit: 1, projectId: 'mist-tide', role: 'verify', name: '贝尺 Bot', engine: '脚本 + Playwright', spaceId: 'demo-node-ivory', status: 'working', currentTaskId: 'T-91020', lastSeen: min(1), costToday: 0.33, enabled: true, avatar: { seed: 44, shape: 'squircle' }, activity: '跑到第 7/9 项检查' },
-  { id: 'sand-bell-pm', projectId: 'sand-bell', role: 'pm', name: '星砂 PM', engine: 'DeepSeek', model: 'deepseek-chat', status: 'idle', lastSeen: hr(5), costToday: 0.21, enabled: true, avatar: { seed: 3, shape: 'squircle' } },
+  { id: 'sand-bell-pm', projectId: 'sand-bell', role: 'pm', name: '星砂 PM', engine: '', engineKey: '', status: 'idle', lastSeen: hr(5), costToday: 0.21, enabled: true, avatar: { seed: 3, shape: 'squircle' } },
   { id: 'sand-bell-dev-1', slotLimit: 2, projectId: 'sand-bell', role: 'dev', name: '砂盘 Bot', engine: 'OpenCode', engineKey: 'opencode', model: 'glm-4.6', spaceId: 'demo-node-amber', status: 'idle', lastSeen: hr(5), costToday: 0, enabled: true, avatar: { seed: 21, shape: 'blob' } },
   { id: 'cad-plan', projectId: 'cadora', role: 'plan', name: '织笺 Bot', engine: 'Claude Code', engineKey: 'claude', status: 'idle', lastSeen: min(4), costToday: 1.55, enabled: true, avatar: { seed: 12, shape: 'squircle' }, tiers: { large: { model: 'opus', effort: 'high' } } },
 ]

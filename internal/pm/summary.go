@@ -13,22 +13,20 @@ import (
 // own fallback (recent-requests list, first failing check) takes over. Usage is booked as kind 'assist' for the
 // helper and 'pm' for PM's model, so the two stay apart in usage_ledger.
 func (a *Agent) assistChat(ctx context.Context, projectID string, req provider.Request) (provider.Response, error) {
-	if a.Assist != nil {
-		if p := a.Assist.Current(); p != nil {
-			res, err := p.Chat(ctx, req)
-			if err == nil && projectID != "" {
-				model := res.Model
-				if model == "" {
-					model = p.Name()
-				}
-				a.Store.RecordAssistUsage(projectID, model, int64(res.Usage.PromptTokens), int64(res.Usage.CompletionTokens), int64(res.Usage.PromptTokensDetails.CachedTokens), provider.CostForModel(p, model, res.Usage))
+	if p := a.assist(); p != nil {
+		res, err := p.Chat(ctx, req)
+		if err == nil && projectID != "" {
+			if res.Model == "" {
+				res.Model = p.Name()
 			}
-			return res, err
+			a.Store.RecordAssistUsage(projectID, res.Model, int64(res.Usage.PromptTokens), int64(res.Usage.CompletionTokens), int64(res.Usage.PromptTokensDetails.CachedTokens), provider.CostOf(p, res))
 		}
+		return res, err
 	}
-	res, err := a.Provider.Chat(ctx, req)
+	llm := a.model(projectID)
+	res, err := llm.Chat(ctx, req)
 	if err == nil && projectID != "" {
-		a.recordUsage(projectID, res)
+		a.recordUsage(projectID, llm, res)
 	}
 	return res, err
 }

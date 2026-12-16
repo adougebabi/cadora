@@ -84,12 +84,13 @@ func (a *Agent) DraftDoc(ctx context.Context, projectID string) (*store.Proposal
 		{Role: "system", Content: draftPrompt},
 		{Role: "user", Content: draftRequest(p.Name, p.Repo, p.TargetBranch, facts)},
 	}
+	llm := a.model(projectID)
 	for i := 0; i < 3; i++ {
-		res, err := a.Provider.Chat(ctx, provider.Request{Messages: msgs, Tools: defs})
+		res, err := llm.Chat(ctx, provider.Request{Messages: msgs, Tools: defs})
 		if err != nil {
 			return nil, &store.Error{Status: 502, Code: "MODEL", Message: "PM 没起草出来：" + draftFailure(err) + "。仓库和收件箱都没有改动，重试一次即可。"}
 		}
-		a.recordUsage(projectID, res)
+		a.recordUsage(projectID, llm, res)
 		m := res.Message
 		m.Role = "assistant"
 		if len(m.ToolCalls) == 0 {
@@ -142,11 +143,14 @@ func (a *Agent) draftCall(tools *tools, tc provider.ToolCall, made **store.Propo
 
 func draftFailure(err error) string {
 	var he *provider.HTTPError
+	var se *provider.SetupError
 	switch {
+	case errors.As(err, &se):
+		return strings.TrimRight(se.Message, "。")
 	case errors.As(err, &he) && he.Status == 429:
 		return "模型被限流或额度用完了"
 	case errors.As(err, &he) && (he.Status == 401 || he.Status == 403):
-		return "模型拒绝了请求，检查设置里的模型来源"
+		return "模型拒绝了请求，检查 PM 用的 API 引擎的 Key"
 	case errors.Is(err, context.DeadlineExceeded):
 		return "模型请求超时"
 	}

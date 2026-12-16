@@ -73,6 +73,8 @@ function InstanceRow({ item, edit }: { item: ApiInstance; edit: (item: ApiInstan
       <div className="flex flex-wrap gap-x-5 gap-y-1">
         <span><span className="text-muted-foreground">模型　</span>{item.model || '未填写'}</span>
         <span><span className="text-muted-foreground">并发上限　</span>{item.concurrency}</span>
+        {item.vision && <span>能看图片</span>}
+        {(item.priceIn > 0 || item.priceOut > 0) && <span className="tabular-nums"><span className="text-muted-foreground">单价　</span>${item.priceIn} / ${item.priceOut}</span>}
         {!item.hasKey && <span className="text-(color:--pill-warning-fg)">密钥未填写</span>}
       </div>
       {limit && <dl><EngineLimit engine={limit.engine} spaceId={limit.space.id} spaceName={found!.length > 1 ? limit.space.name : undefined} instanceName={item.name} compact /></dl>}
@@ -114,9 +116,13 @@ function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }
           if (!get('name') || !get('model') || (!item?.hasKey && !get('secret'))) return setError('请填写名称、密钥和模型。')
           const concurrency = Number(get('concurrency'))
           if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 64) return setError('并发上限要在 1 到 64 之间。')
+          // Blank price: 0, which bills by the built-in price table for the model name.
+          const priceIn = Number(get('priceIn') || 0)
+          const priceOut = Number(get('priceOut') || 0)
+          if (!(priceIn >= 0) || !(priceOut >= 0)) return setError('单价不能小于 0。')
           setError('')
           save.mutate({ id: item?.id, input: { name: get('name'), baseUrl, model: get('model'), key: get('secret') || undefined,
-            protocol: get('protocol') as ApiInstance['protocol'], concurrency } }, {
+            protocol: get('protocol') as ApiInstance['protocol'], concurrency, vision: data.get('vision') === 'on', priceIn, priceOut } }, {
             onSuccess: v => { close(); toast.success(`${v.name} 已保存`) },
             onError: e => setError(message(e)),
           })
@@ -130,6 +136,21 @@ function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }
             placeholder={item?.hasKey ? `已保存${item.keyMasked ? ' ' + item.keyMasked : ''}，留空则保留原密钥` : undefined} /></label>
           <label>模型<Input required name="model" defaultValue={item?.model} /></label>
           <label>并发上限<Input required name="concurrency" type="number" min={1} max={64} step={1} defaultValue={item?.concurrency ?? 1} /></label>
+          <div className="flex min-h-11 items-start gap-2.5">
+            <input id="api-vision" name="vision" type="checkbox" defaultChecked={item?.vision} aria-describedby="api-vision-hint" className="mt-0.5! h-5! w-5 shrink-0 accent-primary" />
+            <div>
+              <label htmlFor="api-vision" className="text-[15px]">能看图片</label>
+              <p id="api-vision-hint" className="text-xs text-muted-foreground">勾选后，聊天里发的图片会一起交给这个模型。模型不支持图片时不要勾。</p>
+            </div>
+          </div>
+          <fieldset className="min-w-0 space-y-1">
+            <legend className="text-[13px]">单价（美元 / 百万 token，只用于记账）</legend>
+            <div className="grid grid-cols-2 gap-2 [&_input]:mt-1.5">
+              <label className="text-muted-foreground">输入<Input name="priceIn" type="number" inputMode="decimal" min={0} step="any" placeholder="按内置价目表" defaultValue={item?.priceIn || ''} /></label>
+              <label className="text-muted-foreground">输出<Input name="priceOut" type="number" inputMode="decimal" min={0} step="any" placeholder="按内置价目表" defaultValue={item?.priceOut || ''} /></label>
+            </div>
+            <p className="text-xs text-muted-foreground">留空时按模型名用内置价目表。</p>
+          </fieldset>
           {error && <p role="alert" className="text-destructive [overflow-wrap:anywhere]">{error}</p>}
           <div className="flex justify-end gap-2">
             <Button type="button" size="touch" variant="ghost" disabled={save.isPending} onClick={close}>取消</Button>

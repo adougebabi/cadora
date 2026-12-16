@@ -264,7 +264,7 @@ func TestAPIEngineLimitsOnItsOwnAccount(t *testing.T) {
 func TestBotAPIEngineSelection(t *testing.T) {
 	s, _, _ := apiEngineProject(t)
 	api, cli := "api", "codex"
-	roles := []string{"dev", "design", "verify", "pm"}
+	roles := []string{"dev", "design", "verify"} // PM takes only API engine instances (TestPMUsesAPIEngineInstances)
 	for _, role := range roles {
 		if _, err := s.AddBot("demo", role, role, api); err == nil || !strings.Contains(err.Error(), "设置 → 引擎") {
 			t.Fatalf("%s unconfigured add: %v", role, err)

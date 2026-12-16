@@ -55,21 +55,36 @@ type ImageCapable interface {
 
 // AcceptsImages reports whether messages with images may be sent to p.
 func AcceptsImages(p Provider) bool {
-	if sw, ok := p.(*Switch); ok {
-		p = sw.Current()
-	}
+	p = unwrap(p)
 	if c, ok := p.(ImageCapable); ok {
 		return c.AcceptsImages()
 	}
 	return false
 }
 
-// WithVision marks an OpenAI-compatible model as able to read images (the person says so in settings).
+// WithVision marks a model as able to read images (the person says so in settings).
 func WithVision(p Provider, on bool) Provider {
-	if o, ok := p.(*OpenAI); ok {
+	switch o := p.(type) {
+	case *OpenAI:
+		o.Vision = on
+	case *Anthropic:
 		o.Vision = on
 	}
 	return p
+}
+
+// unwrap returns the model a Switch or Fallback is using first.
+func unwrap(p Provider) Provider {
+	for {
+		switch w := p.(type) {
+		case *Switch:
+			p = w.Current()
+		case *Fallback:
+			p = w.Primary
+		default:
+			return p
+		}
+	}
 }
 
 type ToolCall struct {
@@ -112,6 +127,7 @@ type Response struct {
 	Model        string
 	Message      Message
 	Usage        Usage
+	by           Provider // set by Fallback when its backup answered (for pricing)
 }
 
 type Usage struct {
@@ -199,19 +215,25 @@ func Cost(p Provider, u Usage) float64 {
 	return CostForModel(p, "", u)
 }
 
+// priced is a provider that knows its model and, optionally, its price.
+type priced interface {
+	pricedModel() (model string, priceIn, priceOut float64)
+}
+
+func (o *OpenAI) pricedModel() (string, float64, float64) { return o.Model, o.PriceIn, o.PriceOut }
+
 // CostForModel prices a call's usage. Explicit PriceIn/PriceOut on the provider take precedence;
 // otherwise the built-in model price table is consulted (including cache-read discounts).
 // CachedTokens is treated as a subset of PromptTokens so cached tokens are never double-charged.
 func CostForModel(p Provider, model string, u Usage) float64 {
-	if sw, ok := p.(*Switch); ok {
-		p = sw.Current()
-	}
-	o, ok := p.(*OpenAI)
+	p = unwrap(p)
+	pp, ok := p.(priced)
 	if !ok {
 		return 0
 	}
+	own, priceIn, priceOut := pp.pricedModel()
 	if model == "" {
-		model = o.Model
+		model = own
 	}
 	totalIn := int64(u.PromptTokens)
 	out := int64(u.CompletionTokens)
@@ -219,13 +241,13 @@ func CostForModel(p Provider, model string, u Usage) float64 {
 	if cached > totalIn {
 		cached = totalIn
 	}
-	if o.PriceIn > 0 || o.PriceOut > 0 {
-		cacheReadRate := o.PriceIn
+	if priceIn > 0 || priceOut > 0 {
+		cacheReadRate := priceIn
 		if tp, found := pricing.Lookup(model); found && tp.CacheRead > 0 {
 			cacheReadRate = tp.CacheRead
 		}
 		uncached := totalIn - cached
-		return (float64(uncached)*o.PriceIn + float64(cached)*cacheReadRate + float64(out)*o.PriceOut) / 1e6
+		return (float64(uncached)*priceIn + float64(cached)*cacheReadRate + float64(out)*priceOut) / 1e6
 	}
 	cost, _ := pricing.Calculate(model, totalIn, out, cached, 0)
 	return cost

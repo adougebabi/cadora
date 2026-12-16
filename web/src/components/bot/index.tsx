@@ -2,9 +2,9 @@ import { AvatarBuilder } from './avatar-builder'
 import { EngineLimit } from '@/components/engine-limit'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { ChevronRight, Pencil, Server, Trash2 } from 'lucide-react'
+import { ChevronRight, Info, Pencil, Plus, Server, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
@@ -59,9 +59,12 @@ function EngineChoice({ bot }: { bot: Bot }) {
   const spaces = useSpaces()
   const update = useUpdateBot()
   const projectSpaces = (spaces.data ?? []).filter((s) => s.projects.includes(bot.projectId)).map((s) => s.id)
-  const list = engines.data ?? []
+  const pm = bot.role === 'pm'
+  // PM talks through an API engine instance only; it cannot run a coding CLI.
+  const list = (engines.data ?? []).filter(e => !pm || e.instance)
   const openBot = useUi(s => s.openBot)
   const openMembers = useUi(s => s.openMembers)
+  const close = () => { openBot(null); openMembers(null) }
   const levels = bot.levels ?? []
   const toggleLevel = (l: TaskSize) => {
     const next = levels.includes(l) ? levels.filter((x) => x !== l) : [...levels, l]
@@ -73,8 +76,14 @@ function EngineChoice({ bot }: { bot: Bot }) {
     <div className="space-y-3 rounded-2xl border bg-card p-4">
       <div>
         <p className="text-[15px]">{t('bot.engine')}</p>
-        <p className="text-xs text-muted-foreground">{t('bot.engineHint')}</p>
+        <p className="text-xs text-muted-foreground">{t(pm ? 'bot.pmEngineHint' : 'bot.engineHint')}</p>
       </div>
+      {pm && !bot.engineKey && (
+        <p role="status" className="flex items-start gap-1.5 rounded-lg bg-muted px-3 py-2 text-[13px]">
+          <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+          {t('bot.pmNoModel')}
+        </p>
+      )}
       {(spaces.data ?? []).filter(s => projectSpaces.includes(s.id)).map(s =>
         s.engines.filter(e => bot.engineKey !== 'api' && e.name === bot.engine && e.state === 'limited' && list.some(item => item.label === e.name)).map(e => (
           <dl key={s.id + e.name} className="text-[13px]">
@@ -82,12 +91,20 @@ function EngineChoice({ bot }: { bot: Bot }) {
           </dl>
         )))}
       <EngineSelect list={list} value={bot.engineKey ?? ''} current={bot.engine} spaces={projectSpaces}
-        disabled={update.isPending} close={() => { openBot(null); openMembers(null) }}
+        disabled={update.isPending} close={close}
         change={key => {
           const e = list.find(item => item.key === key)
           if (e && !unavailable(e)) set({ engineKey: key, ...(key === bot.fallbackEngine ? { fallbackEngine: '' } : {}) }, t('bot.engineSwitched', { engine: e.label }))
         }} />
-      {(bot.role === 'dev' || bot.role === 'design') && (
+      {pm && (
+        <div className="flex min-h-11 items-center justify-between gap-2 text-[13px] text-muted-foreground">
+          {!list.some(e => !unavailable(e)) ? t('bot.noApiEngine') : <span />}
+          <Link to="/settings" search={{ section: 'engines' }} onClick={close} className="inline-flex min-h-11 items-center gap-1 font-medium text-primary">
+            <Plus className="size-4" aria-hidden />{t('bot.addApiEngine')}
+          </Link>
+        </div>
+      )}
+      {(bot.role === 'dev' || bot.role === 'design' || pm) && (
         <div className="space-y-1 pt-3">
           <label htmlFor={`fallback-${bot.id}`} className="text-[15px]">{t('bot.fallback')}</label>
           <p className="text-xs text-muted-foreground">{t('bot.fallbackHint')}</p>
@@ -126,13 +143,20 @@ function EngineChoice({ bot }: { bot: Bot }) {
           </div>
         </div>
       )}
-      {bot.role !== 'pm' && <TierTable key={bot.id + ':' + bot.engineKey} bot={bot} engine={list.find(e => e.key === bot.engineKey)} />}
+      {!pm && <TierTable key={bot.id + ':' + bot.engineKey} bot={bot} engine={list.find(e => e.key === bot.engineKey)} />}
     </div>
   )
 }
 
+/** What a bot's engine is called: an API engine instance by its name, not its engine account ("API 引擎#3"). */
+function useEngineName() {
+  const engines = useEngines()
+  return (b: Bot) => (b.engineKey?.startsWith('api:') && engines.data?.find(e => e.key === b.engineKey)?.instance?.name) || b.engine
+}
+
 function BotDetail({ bot }: { bot: Bot }) {
   const { t } = useTranslation()
+  const engineName = useEngineName()
   const update = useUpdateBot()
   const spaces = useSpaces()
   const tasks = useTasks(bot.projectId)
@@ -174,7 +198,7 @@ function BotDetail({ bot }: { bot: Bot }) {
               </Button>
             </SheetTitle>
             <SheetDescription className="text-[13px]">
-              {t(`role.${bot.role}`)} · {bot.engine}{bot.model ? ` · ${bot.model}` : ''}
+              {t(`role.${bot.role}`)} · {engineName(bot) || t('bot.noModel')}{bot.model ? ` · ${bot.model}` : ''}
             </SheetDescription>
           </div>
         )}
@@ -273,6 +297,7 @@ function DeleteBotBlock({ bot }: { bot: Bot }) {
 /** Group members: everyone in the project team, their state, tap for details. */
 export function MemberSheet() {
   const { t } = useTranslation()
+  const engineName = useEngineName()
   const pid = useUi((s) => s.memberSheet)
   const openMembers = useUi((s) => s.openMembers)
   const openBot = useUi((s) => s.openBot)
@@ -296,7 +321,7 @@ export function MemberSheet() {
                     <Pill tone="neutral">{t(`role.${b.role}`)}</Pill>
                   </div>
                   <p className="truncate text-[13px] text-muted-foreground">
-                    {b.activity ?? t(`botStatus.${b.status}`)} · {b.engine}
+                    {b.activity ?? t(`botStatus.${b.status}`)} · {engineName(b) || t('bot.noModel')}
                   </p>
                 </div>
                 <StatusDot tone={botStatusTone[b.status]} pulse={b.status === 'working'} />
