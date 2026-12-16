@@ -244,7 +244,7 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
   const close = mobile ? '关闭项目导航' : compact ? '展开项目导航' : '收起项目导航'
   const toggle = <Button size="icon-touch" variant="ghost" {...hint(close, 'BracketLeft')} onClick={onToggle}>{mobile ? <X /> : <PanelLeft />}</Button>
   return (
-    <aside className={cn('rail-sidebar', compact && 'rail-compact')} aria-label="项目导航"
+    <aside className={cn('rail-sidebar', compact && 'rail-compact', mobile && 'rail-mobile')} aria-label="项目导航"
       onClick={event => {
         if (!(event.target as Element).closest('a')) return
         if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
