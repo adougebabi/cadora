@@ -162,7 +162,7 @@ ps -o rss= -p $(systemctl --user show -p MainPID --value cadora-server) | awk '{
 
 规则：
 
-- `{prompt}` 换成任务说明，`{prompt_file}` 换成存着任务说明的文件路径，`{model}` 换成 bot 的模型，都会自动加引号；任务说明也从标准输入传入，并放在 `$TASK_PROMPT`、`$TASK_PROMPT_FILE` 里；
+- `{prompt}` 换成任务说明，`{prompt_file}` 换成存着任务说明的文件路径，`{model}` 换成 bot 的模型，`{effort}` 换成 bot 在这档难度上的思考强度（没设置时为空），都会自动加引号；任务说明也从标准输入传入，并放在 `$TASK_PROMPT`、`$TASK_PROMPT_FILE` 里，模型和思考强度也在 `$TASK_MODEL`、`$TASK_EFFORT` 里；
 - 空间在任务的工作目录里执行它，退出码 0 算完成，改动由空间提交；
 - 「额度用完的标志」填了的话，失败输出里出现这些文字时按额度用尽处理（挂起，恢复后续跑）。
 
