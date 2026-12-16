@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+@import "./styles/tokens.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -200,7 +201,6 @@
     -webkit-tap-highlight-color: transparent;
     }
   html { background-color: var(--background); color-scheme: light; scrollbar-gutter: stable; }
-  html.dark { color-scheme: dark; }
   :where(button, a[href], summary, select, input:is([type=button], [type=submit], [type=reset], [type=checkbox], [type=radio]),
     [role=button], [role=tab], [role=option], [role^=menuitem], [role=switch], [role=radio], [onclick], [data-clickable]) {
     cursor: pointer;
@@ -817,60 +817,8 @@ main:has(> .settings-page) { overscroll-behavior-y: contain; }
   .quote-flash::after { animation: none; }
 }
 
-/* T-485 review scope. Global token declarations move to styles/tokens.css after design approval. */
 :where(.space-management, .task-label-tag, .sidebar-project-empty) {
-  --ui-radius-card: 18px;
-  --ui-radius-control: 8px;
-  --ui-radius-pill: 999px;
-  --ui-space-card: 20px;
-  --ui-card-w-compact: 360px;
-  --ui-card-w-standard: 560px;
-  --ui-card-w-wide: 960px;
-  --ui-control-h-compact: 32px;
-  --ui-control-h: 40px;
-  --ui-control-h-touch: 44px;
-  --ui-text-1: 20px;
-  --ui-text-2: 14px;
-  --ui-text-3: 12px;
-  --ui-space-4: 4px;
-  --ui-space-8: 8px;
-  --ui-space-12: 12px;
-  --ui-space-16: 16px;
-  --ui-space-20: 20px;
-  --ui-space-24: 24px;
-  --ui-surface-1: #fafafa;
-  --ui-surface-2: #ffffff;
-  --ui-surface-3: #f3f4f6;
-  --ui-ink-1: #19202c;
-  --ui-ink-2: #455064;
-  --ui-ink-3: #596376;
-  --ui-border-card: #e5e7eb99;
-  --ui-border-control: #737780;
-  --ui-primary: #4f46e5;
-  --ui-on-primary: #ffffff;
-  --ui-border-primary: #4f46e5;
-  --ui-focus: #4f46e5;
-  --ui-danger: #a8202a;
-  --ui-running: #06b6d4;
-  --ui-running-icon-bg: #164751;
-  --ui-empty-icon: 40px;
-  --ui-focus-width: 2px;
-
   --space-control-height: var(--ui-control-h);
-}
-
-html.dark :where(.space-management, .task-label-tag, .sidebar-project-empty) {
-  --ui-surface-1: oklch(0.17 0.01 253);
-  --ui-surface-2: oklch(0.22 0.01 253);
-  --ui-surface-3: oklch(0.27 0.01 253);
-  --ui-ink-1: #f1f4fa;
-  --ui-ink-2: #ced5e1;
-  --ui-ink-3: #a5b0c1;
-  --ui-border-card: #ffffff1f;
-  --ui-border-control: #858b97;
-  --ui-border-primary: #a5b4fc;
-  --ui-focus: #a5b4fc;
-  --ui-danger: #fca5a5;
 }
 
 .space-management {
