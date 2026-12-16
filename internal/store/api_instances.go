@@ -49,19 +49,27 @@ type APIInstanceView struct {
 	Enabled     bool   `json:"enabled"`
 	Ready       bool   `json:"ready"` // every setting filled in
 	Updated     int64  `json:"updated"`
+	// Vision: the model reads images (PM's chat refuses images otherwise). PriceIn/PriceOut are USD per million
+	// tokens for PM's chat; 0 uses the built-in price table by model name.
+	Vision   bool    `json:"vision"`
+	PriceIn  float64 `json:"priceIn"`
+	PriceOut float64 `json:"priceOut"`
 }
 
 // APIInstanceInput adds or edits an instance. On edit, a nil field keeps the saved value; an empty Key keeps
 // the saved key and ClearKey removes it.
 type APIInstanceInput struct {
-	Name        *string `json:"name"`
-	Protocol    *string `json:"protocol"`
-	BaseURL     *string `json:"baseUrl"`
-	Model       *string `json:"model"`
-	Key         string  `json:"key"`
-	ClearKey    bool    `json:"clearKey"`
-	Concurrency *int    `json:"concurrency"`
-	Enabled     *bool   `json:"enabled"`
+	Name        *string  `json:"name"`
+	Protocol    *string  `json:"protocol"`
+	BaseURL     *string  `json:"baseUrl"`
+	Model       *string  `json:"model"`
+	Key         string   `json:"key"`
+	ClearKey    bool     `json:"clearKey"`
+	Concurrency *int     `json:"concurrency"`
+	Enabled     *bool    `json:"enabled"`
+	Vision      *bool    `json:"vision"`
+	PriceIn     *float64 `json:"priceIn"`
+	PriceOut    *float64 `json:"priceOut"`
 }
 
 // APIInstanceTest is the outcome of a connectivity test: OK, or the cause in one line (never the key).
@@ -75,7 +83,8 @@ type apiInstanceRow struct {
 	id                           int64
 	name, protocol, base, key, m string
 	concurrency                  int
-	enabled                      bool
+	enabled, vision              bool
+	priceIn, priceOut            float64
 	updated                      int64
 }
 
@@ -86,14 +95,14 @@ func (r apiInstanceRow) config() engine.APIConfig {
 func (r apiInstanceRow) view() APIInstanceView {
 	return APIInstanceView{ID: r.id, Key: APIInstanceKey(r.id), Name: r.name, Protocol: r.protocol, BaseURL: r.base, Model: r.m,
 		HasKey: strings.TrimSpace(r.key) != "", KeyMasked: maskKey(r.key), Concurrency: r.concurrency, Enabled: r.enabled,
-		Ready: len(engine.APIEngineMissing(r.config())) == 0, Updated: r.updated}
+		Ready: len(engine.APIEngineMissing(r.config())) == 0, Updated: r.updated, Vision: r.vision, PriceIn: r.priceIn, PriceOut: r.priceOut}
 }
 
-const apiInstanceCols = `id, name, protocol, base_url, api_key, model, max_concurrency, enabled, updated`
+const apiInstanceCols = `id, name, protocol, base_url, api_key, model, max_concurrency, enabled, updated, vision, price_in, price_out`
 
 func scanAPIInstance(sc interface{ Scan(...any) error }) (apiInstanceRow, error) {
 	var r apiInstanceRow
-	err := sc.Scan(&r.id, &r.name, &r.protocol, &r.base, &r.key, &r.m, &r.concurrency, &r.enabled, &r.updated)
+	err := sc.Scan(&r.id, &r.name, &r.protocol, &r.base, &r.key, &r.m, &r.concurrency, &r.enabled, &r.updated, &r.vision, &r.priceIn, &r.priceOut)
 	if p := engine.NormalizeProtocol(r.protocol); p != "" {
 		r.protocol = p
 	}
@@ -184,6 +193,18 @@ func (in APIInstanceInput) apply(r *apiInstanceRow) error {
 	if in.Enabled != nil {
 		r.enabled = *in.Enabled
 	}
+	if in.Vision != nil {
+		r.vision = *in.Vision
+	}
+	if in.PriceIn != nil {
+		r.priceIn = *in.PriceIn
+	}
+	if in.PriceOut != nil {
+		r.priceOut = *in.PriceOut
+	}
+	if r.priceIn < 0 || r.priceOut < 0 || r.priceIn > 10000 || r.priceOut > 10000 {
+		return fail(400, "BAD_PRICE", "单价要在 0 到 10000 美元/百万 tokens 之间")
+	}
 	return nil
 }
 
@@ -211,12 +232,7 @@ func (s *Store) CreateAPIInstance(in APIInstanceInput) (*APIInstanceView, error)
 			return err
 		}
 		r.updated = s.now()
-		res, err := tx.Exec(`INSERT INTO api_engine_instances(name,protocol,base_url,api_key,model,max_concurrency,enabled,updated)
-			VALUES(?,?,?,?,?,?,?,?)`, r.name, r.protocol, r.base, r.key, r.m, r.concurrency, r.enabled, r.updated)
-		if err != nil {
-			return err
-		}
-		if r.id, err = res.LastInsertId(); err != nil {
+		if err := insertAPIInstance(tx, &r); err != nil {
 			return err
 		}
 		// T-266: the new instance gets an engine account on every space, so it can be dispatched to.
@@ -228,6 +244,17 @@ func (s *Store) CreateAPIInstance(in APIInstanceInput) (*APIInstanceView, error)
 	log.Printf("api engine instance %d added: %q %s %s key=%s", r.id, r.name, r.protocol, r.base, logKey(r.key))
 	v := r.view()
 	return &v, nil
+}
+
+// insertAPIInstance stores a new row and sets its id.
+func insertAPIInstance(tx *sql.Tx, r *apiInstanceRow) error {
+	res, err := tx.Exec(`INSERT INTO api_engine_instances(name,protocol,base_url,api_key,model,max_concurrency,enabled,updated,vision,price_in,price_out)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?)`, r.name, r.protocol, r.base, r.key, r.m, r.concurrency, r.enabled, r.updated, r.vision, r.priceIn, r.priceOut)
+	if err != nil {
+		return err
+	}
+	r.id, err = res.LastInsertId()
+	return err
 }
 
 // UpdateAPIInstance edits an instance; fields left out keep their saved values.
@@ -247,8 +274,9 @@ func (s *Store) UpdateAPIInstance(id int64, in APIInstanceInput) (*APIInstanceVi
 			return err
 		}
 		r.updated = s.now()
-		if _, err := tx.Exec(`UPDATE api_engine_instances SET name=?,protocol=?,base_url=?,api_key=?,model=?,max_concurrency=?,enabled=?,updated=?
-			WHERE id=?`, r.name, r.protocol, r.base, r.key, r.m, r.concurrency, r.enabled, r.updated, id); err != nil {
+		if _, err := tx.Exec(`UPDATE api_engine_instances SET name=?,protocol=?,base_url=?,api_key=?,model=?,max_concurrency=?,enabled=?,updated=?,
+			vision=?,price_in=?,price_out=? WHERE id=?`, r.name, r.protocol, r.base, r.key, r.m, r.concurrency, r.enabled, r.updated,
+			r.vision, r.priceIn, r.priceOut, id); err != nil {
 			return err
 		}
 		keyChanged = old != r.key

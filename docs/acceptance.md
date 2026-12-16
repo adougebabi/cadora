@@ -162,7 +162,7 @@ ps -o rss= -p $(systemctl --user show -p MainPID --value cadora-server) | awk '{
 
 规则：
 
-- `{prompt}` 换成任务说明，`{prompt_file}` 换成存着任务说明的文件路径，`{model}` 换成 bot 的模型，都会自动加引号；任务说明也从标准输入传入，并放在 `$TASK_PROMPT`、`$TASK_PROMPT_FILE` 里；
+- `{prompt}` 换成任务说明，`{prompt_file}` 换成存着任务说明的文件路径，`{model}` 换成 bot 的模型，`{effort}` 换成 bot 在这档难度上的思考强度（没设置时为空），都会自动加引号；任务说明也从标准输入传入，并放在 `$TASK_PROMPT`、`$TASK_PROMPT_FILE` 里，模型和思考强度也在 `$TASK_MODEL`、`$TASK_EFFORT` 里；
 - 空间在任务的工作目录里执行它，退出码 0 算完成，改动由空间提交；
 - 「额度用完的标志」填了的话，失败输出里出现这些文字时按额度用尽处理（挂起，恢复后续跑）。
 
@@ -170,13 +170,20 @@ ps -o rss= -p $(systemctl --user show -p MainPID --value cadora-server) | awk '{
 
 ## 接入模型（有 key 之后）
 
-PM 走 OpenAI 兼容接口，在应用里配置：设置 → 模型来源。
+PM 用的模型是一个 API 引擎实例，和其他 bot 的 API 引擎是同一种东西，只是 PM 只能选 API 引擎（不能用命令行引擎）。
 
-- API 地址：到 `/v1` 为止，例如 `https://api.deepseek.com/v1`
-- API Key、模型（例如 `deepseek-chat`）
-- 价格：每百万 token 的输入、输出价格（美元），用于记账，可不填
+1. 设置 → 引擎 → API 引擎 → 添加：
+   - 接口格式：Anthropic（Messages API）或 OpenAI 兼容（chat completions），两种 PM 都能用；
+   - Base URL：OpenAI 兼容到 `/v1` 为止，例如 `https://api.deepseek.com/v1`；Anthropic 不带 `/v1`，例如 `https://api.anthropic.com`；
+   - API Key、模型（例如 `deepseek-chat`）；
+   - 「能看图片」：模型支持看图才打开，否则发给 PM 的图片会被拦下、文字保留；
+   - 单价（美元/百万 token）：可不填，不填按内置价目表按模型名算。
+2. 点「测试」看到连通正常。
+3. 在项目 PM 的 bot 卡片里选这个实例，可以再选一个备用 API 引擎（主模型限流、额度用完、鉴权失败或连不上时自动改用）。改了立即生效，不用重启；新建项目的 PM 会自动用一个可用的实例。
 
-先点「测试连接」，看到「连接正常」再保存。保存后立即生效，不用重启；PM 对话的标题栏会从「Mock（未配置模型）」变成模型名。Key 只存在服务器上，页面上不会再显示。
+辅助模型（滚动摘要、验收失败的人话解释）在「设置 → 模型」里选一个 API 引擎实例；不选时由各项目 PM 的模型来做。
+
+从旧版本升级：旧的「设置 → 模型来源」（以及 `.env` 里的 `CADORA_PROVIDER_*`）会在第一次启动时变成一个 API 引擎实例（例如「DeepSeek」），所有 PM 改用它；旧的辅助模型同样变成一个实例。Key 只存在服务器上，页面上不会再显示。
 
 ## 已知限制
 

@@ -32,12 +32,16 @@ const MaxTurnTokens = 600_000
 const SummarizeAfter = 30
 
 type Agent struct {
-	Store    *store.Store
+	Store *store.Store
+	// Models picks the chat model for a project: the API engine instance its PM bot uses (chatmodel.Resolver).
+	// Nil uses Provider for every project (tests).
+	Models   func(projectID string) provider.Provider
 	Provider provider.Provider
-	// Assist is the helper model for summaries and failure explanations; nil, or a Switch holding nil, means
-	// "use Provider" (设置 → 模型来源 → 辅助模型 not set).
-	Assist *provider.Switch
-	Log    *log.Logger
+	// AssistModel is the helper model for summaries and failure explanations; nil, or returning nil, means
+	// "use the project's PM model". Assist is the same for tests (a Switch holding nil: none).
+	AssistModel func() provider.Provider
+	Assist      *provider.Switch
+	Log         *log.Logger
 
 	mu       sync.Mutex
 	queues   map[string]chan job // one worker per conversation, so turns never overlap
@@ -103,11 +107,30 @@ func (a *Agent) worker(q chan job) {
 // Wait blocks until every queued turn has finished (tests).
 func (a *Agent) Wait() { a.pending.Wait() }
 
-func (a *Agent) recordUsage(projectID string, res provider.Response) {
+// model is the chat model behind the project's PM.
+func (a *Agent) model(projectID string) provider.Provider {
+	if a.Models != nil {
+		return a.Models(projectID)
+	}
+	return a.Provider
+}
+
+// assist is the helper model, nil when the PM model does that work.
+func (a *Agent) assist() provider.Provider {
+	if a.AssistModel != nil {
+		return a.AssistModel()
+	}
+	if a.Assist != nil {
+		return a.Assist.Current()
+	}
+	return nil
+}
+
+func (a *Agent) recordUsage(projectID string, p provider.Provider, res provider.Response) {
 	u := res.Usage
 	cached := u.PromptTokensDetails.CachedTokens
 	if u.PromptTokens > 0 || u.CompletionTokens > 0 || cached > 0 {
-		if err := a.Store.RecordPMUsage(projectID, int64(u.PromptTokens), int64(u.CompletionTokens), int64(cached), provider.CostForModel(a.Provider, res.Model, u)); err != nil {
+		if err := a.Store.RecordPMUsage(projectID, int64(u.PromptTokens), int64(u.CompletionTokens), int64(cached), provider.CostOf(p, res)); err != nil {
 			a.Log.Printf("pm: record usage for %s: %v", projectID, err)
 		}
 	}
@@ -176,9 +199,10 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	if err != nil {
 		return err
 	}
+	llm := a.model(projectID)
 	tools := toolset(a.Store, projectID, j.message.ID)
 	tools.conv = j.conversation
-	tools.vision = provider.AcceptsImages(a.Provider)
+	tools.vision = provider.AcceptsImages(llm)
 	var reply, replyDetail string
 	var did []string
 	spent := 0
@@ -192,7 +216,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 			req.Messages = append(append([]provider.Message{}, msgs...), provider.Message{Role: "system",
 				Content: "这一轮能用的步数到了。不要再调用工具，根据已经查到的直接回答他；没查完的部分说清楚查到哪了、下一步是什么。"})
 		}
-		res, err := a.Provider.Chat(ctx, req)
+		res, err := llm.Chat(ctx, req)
 		if err != nil {
 			reply, replyDetail = failureText(err)
 			w.retryOf = j.message.ID
@@ -205,13 +229,13 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 			}
 			break
 		}
-		a.recordUsage(projectID, res)
+		a.recordUsage(projectID, llm, res)
 		spent += res.Usage.PromptTokens + res.Usage.CompletionTokens
 		m := res.Message
 		m.Role = "assistant"
 		w.reason = res.FinishReason
 		w.reasoning = m.ReasoningContent
-		w.modelName = a.Provider.Name()
+		w.modelName = llm.Name()
 		switch w.reason {
 		case "length":
 			w.status = "length"
@@ -418,6 +442,10 @@ func progressBody(active int, summary, notice string) map[string]any {
 }
 
 func failureText(err error) (text, detail string) {
+	var se *provider.SetupError
+	if errors.As(err, &se) {
+		return se.Message, ""
+	}
 	detail = strings.TrimSpace(err.Error())
 	var he *provider.HTTPError
 	if errors.As(err, &he) && strings.Contains(he.Body, "reasoning_content") {
@@ -425,10 +453,10 @@ func failureText(err error) (text, detail string) {
 		detail = fmt.Sprintf("model API returned %d", he.Status)
 	}
 	if errors.As(err, &he) && he.Status == 429 {
-		return "我这边的模型现在被限流或额度用完了，过一会儿再试，也可以去设置里换个模型来源。", detail
+		return "我这边的模型现在被限流或额度用完了，过一会儿再试，也可以在 PM 的 bot 卡片里换个 API 引擎或设个备用引擎。", detail
 	}
 	if errors.As(err, &he) && (he.Status == 401 || he.Status == 403) {
-		return "我这边的模型鉴权没通过，你去设置里检查一下密钥和模型来源。", detail
+		return "我这边的模型鉴权没通过，你到「设置 → 引擎」检查一下 PM 用的 API 引擎的 Key 和模型。", detail
 	}
 	if errors.As(err, &he) && he.Status == 400 {
 		return "我发给模型的请求被拒绝了，原消息已保留。", detail

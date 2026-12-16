@@ -79,7 +79,7 @@ func (a *Agent) reportTurn(ctx context.Context, projectID string, r *store.Repor
 	}
 	text, detail := store.FormatPMText(reply, "")
 	body := map[string]any{"text": text, "taskId": r.TaskID}
-	saveReasoning(body, a.Provider.Name(), reasoning)
+	saveReasoning(body, a.model(projectID).Name(), reasoning)
 	if detail != "" {
 		body["detail"] = detail
 	}
@@ -95,19 +95,20 @@ func (a *Agent) lookTurn(ctx context.Context, projectID, conv, note string, allo
 		return "", nil, err
 	}
 	msgs = append(msgs, provider.Message{Role: "user", Content: note})
+	llm := a.model(projectID)
 	tools := toolset(a.Store, projectID, "")
-	tools.vision = provider.AcceptsImages(a.Provider)
+	tools.vision = provider.AcceptsImages(llm)
 	defs := tools.defs()
 	for i := 0; i < ReportSteps; i++ {
 		req := provider.Request{Messages: msgs, Tools: defs}
 		if i == ReportSteps-1 {
 			req.NoToolCalls = true // last call: answer from what was found
 		}
-		res, err := a.Provider.Chat(ctx, req)
+		res, err := llm.Chat(ctx, req)
 		if err != nil {
 			return "", nil, err
 		}
-		a.recordUsage(projectID, res)
+		a.recordUsage(projectID, llm, res)
 		m := res.Message
 		m.Role = "assistant"
 		if len(m.ToolCalls) == 0 || req.NoToolCalls {

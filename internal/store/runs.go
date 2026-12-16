@@ -524,8 +524,9 @@ func (s *Store) CreateProject(id, name, repo, target string) (*model.Project, er
 			}
 			return err
 		}
+		pmKey := defaultPMEngine(tx)
 		for i, b := range []model.Bot{
-			{ID: id + "-pm", Role: "pm", Name: "PM", Engine: "DeepSeek", Avatar: model.Avatar{Seed: 7, Shape: "squircle"}},
+			{ID: id + "-pm", Role: "pm", Name: "PM", Engine: engineLabelOrEmpty(pmKey), EngineKey: pmKey, Avatar: model.Avatar{Seed: 7, Shape: "squircle"}},
 			{ID: id + "-dev-1", Role: "dev", Name: "开发-1", Engine: "Claude Code", EngineKey: "claude", Avatar: model.Avatar{Seed: 5, Shape: "round"}},
 			{ID: id + "-verify-1", Role: "verify", Name: "验收-1", Engine: "脚本", EngineKey: "script", Avatar: model.Avatar{Seed: 44, Shape: "squircle"}},
 			{ID: id + "-design-1", Role: "design", Name: "设计-1", Engine: "Claude Code", EngineKey: "claude", Avatar: model.Avatar{Seed: 31, Shape: "blob"}},
@@ -2795,6 +2796,9 @@ func (s *Store) RunResultOf(runID string) (*RunResult, error) {
 func (s *Store) AddBot(projectID, role, name, engineKey string) (*model.Bot, error) {
 	if !contains([]string{"design", "dev", "verify", "pm", "plan"}, role) {
 		return nil, fail(400, "INVALID", "role must be design, dev, verify, plan or pm")
+	}
+	if err := pmEngineAllowed(role, &engineKey, nil); err != nil {
+		return nil, err
 	}
 	name = strings.TrimSpace(name)
 	if name == "" || utf8.RuneCountInString(name) > 16 {

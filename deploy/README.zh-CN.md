@@ -24,7 +24,7 @@ printf '%s\n' '一个够长的密码' | docker compose exec -T cadora cadora use
 - 默认发布在宿主机所有网卡的 8740 端口，反向代理不管在宿主机、另一个容器还是另一台机器上都能连到；在反向代理里加一个站点指过去（要支持长连接），HTTPS 由反向代理负责。
   - 反向代理也在 Docker 里时，最好让两个容器进同一个网络，代理直接指 `cadora:8740`，这时可以把 `CADORA_BIND` 改成 `127.0.0.1`，不对外暴露明文端口。
   - 注意：Docker 发布的端口会绕过 ufw。不想让 8740 被公网直接访问，就用上面的 `CADORA_BIND=127.0.0.1` 或者云厂商的安全组挡住。
-- 模型（PM 用的 OpenAI 兼容接口）在应用里配置：设置 → 模型来源，填地址、Key、模型，先「测试连接」再保存，立即生效，不用重启。以前写在 `.env` 里的 `CADORA_PROVIDER_*` 会在第一次启动时自动导入，之后可以删掉。
+- 模型：PM 用的是 API 引擎实例（Anthropic 或 OpenAI 兼容接口），在应用的「设置 → 引擎 → API 引擎」里添加，再到每个项目 PM 的 bot 卡片里选，改了立即生效，不用重启。以前写在 `.env` 里的 `CADORA_PROVIDER_*` 和旧的「设置 → 模型来源」会在第一次启动时自动变成一个 API 引擎实例，所有 PM 都改用它；之后环境变量可以删掉。
 - 数据在 `cadora-data` 卷里（一个 SQLite 文件和原型文件）。备份：`docker compose exec cadora cadora backup /data/backup.db`，再从卷里拷出来。升级数据库结构前，启动时会先在同目录写一份 `control.db.v<旧版本>-<时间>.bak` 并校验（完整性和版本号），校验不通过就不升级；确认升级正常后可以手动删掉。
 - 升级：改 `.env` 里的版本号，`docker compose pull && docker compose up -d`。
 - 镜像里带着 Linux 和 macOS 的 cadora，空间页的「接入」命令（`curl …/install.sh | sh -s -- space …`）直接能用，Mac 不用另外下载。
