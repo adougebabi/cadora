@@ -117,7 +117,7 @@ func (n *Node) design(ctx context.Context, spec store.RunSpec, rep *reporter, ru
 		go srv.Serve(l)
 		port := l.Addr().(*net.TCPAddr).Port
 		env := &verifyEnv{work: protoDir, port: port, baseURL: "http://127.0.0.1:" + strconv.Itoa(port)}
-		shots = n.screenshots(ctx, env, spec.RunID, []ScreenshotSpec{{Name: "prototype", Path: "/index.html", Viewports: []int{375, 1280}}}, rep)
+		shots, _ = n.screenshots(ctx, env, spec.RunID, []ScreenshotSpec{{Name: "prototype", Path: "/index.html", Viewports: []int{375, 1280}}}, rep)
 		domIssues = n.designDomCheck(ctx, env, []ScreenshotSpec{{Name: "原型", Path: "/index.html", Viewports: []int{375, 1280}}}, rep)
 		srv.Close()
 	}
@@ -254,7 +254,7 @@ func (n *Node) designCode(ctx context.Context, spec store.RunSpec, rep *reporter
 		rep.log("pages.txt 未写或为空，默认截取首页 /")
 		pages = []string{"/"}
 	}
-	shotSpecs := buildDesignScreenshots(pages)
+	shotSpecs := buildDesignScreenshots(pages, recipe.ScreenshotReady)
 
 	previewRecipe := &Recipe{
 		Setup:    recipe.Setup,
@@ -271,7 +271,13 @@ func (n *Node) designCode(ctx context.Context, spec store.RunSpec, rep *reporter
 		rep.log("错误：" + out.Summary)
 		return out
 	}
-	out.Screenshots = n.screenshots(ctx, env, spec.RunID, shotSpecs, rep)
+	var shotFailures []string
+	out.Screenshots, shotFailures = n.screenshots(ctx, env, spec.RunID, shotSpecs, rep)
+	if len(shotFailures) > 0 {
+		out.Outcome = "failed"
+		out.Summary = strings.Join(shotFailures, "\n")
+		return out
+	}
 	out.DomIssues = n.designDomCheck(ctx, env, shotSpecs, rep)
 	env.stop()
 	if site := strings.TrimSpace(sv.Site); site != "" {
@@ -319,14 +325,15 @@ func readDesignPages(path string) ([]string, bool) {
 	return pages, len(pages) > 0
 }
 
-func buildDesignScreenshots(pages []string) []ScreenshotSpec {
+func buildDesignScreenshots(pages []string, ready map[string]string) []ScreenshotSpec {
 	used := map[string]int{}
 	specs := make([]ScreenshotSpec, 0, len(pages))
 	for _, p := range pages {
 		specs = append(specs, ScreenshotSpec{
-			Name:      pageScreenshotName(p, used),
-			Path:      p,
-			Viewports: []int{375, 1280},
+			Name:          pageScreenshotName(p, used),
+			Path:          p,
+			Viewports:     []int{375, 1280},
+			ReadySelector: strings.TrimSpace(ready[p]),
 		})
 	}
 	return specs

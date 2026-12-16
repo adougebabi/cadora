@@ -63,6 +63,11 @@ checks:
 
 pre_merge: [go-vet, go-test, web-typecheck]
 
+# 代码设计截图按 pages.txt 路径匹配。两个宽度均等到选择器可见，最多等待 5000ms。
+screenshot_ready:
+  "/#/p/cadora/pm": "[data-message-id]"
+  "/#/p/cadora/group": "[data-message-id]"
+
 # 每日巡检（docs/cadora-direction.md B4-2）：空间每天在目标分支的 mock 预览上打开这些页面，375/768/1280 三个宽度，
 # 查双滚动条、横向溢出，并把各页面的 parts 和参考页（群聊）的实际样式比较。查到新问题由 PM 在私聊里列出、问要不要建任务。
 audit:

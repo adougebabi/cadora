@@ -54,6 +54,8 @@ type Recipe struct {
 	Services []Service     `yaml:"services"`
 	Checks   []model.Check `yaml:"checks"`
 	PreMerge []string      `yaml:"pre_merge"`
+	// ScreenshotReady maps a design preview path to the selector that must be visible before capture.
+	ScreenshotReady map[string]string `yaml:"screenshot_ready"`
 	// ForbiddenPaths: nil (not set) means defaultForbiddenPaths, an empty list none. See outputs.go.
 	ForbiddenPaths []string `yaml:"forbidden_paths"`
 	// Audit configures the daily site audit (siteaudit.go); nil: no site audit for this project.
@@ -81,9 +83,10 @@ type Service struct {
 }
 
 type ScreenshotSpec struct {
-	Name      string `yaml:"name"`
-	Path      string `yaml:"path"`
-	Viewports []int  `yaml:"viewports"`
+	Name          string `yaml:"name"`
+	Path          string `yaml:"path"`
+	Viewports     []int  `yaml:"viewports"`
+	ReadySelector string `yaml:"-"`
 }
 
 // loadRecipe reads the recipe from the target branch, never from the task branch: the dev agent must not be
@@ -494,9 +497,17 @@ func playwright() []string {
 	return []string{"npx", "-y", "playwright@1.58.0"}
 }
 
-func (n *Node) screenshots(ctx context.Context, e *verifyEnv, runID string, specs []ScreenshotSpec, rep *reporter) []model.Screenshot {
+const screenshotReadyTimeoutMS = 5000
+
+func (n *Node) screenshots(ctx context.Context, e *verifyEnv, runID string, specs []ScreenshotSpec, rep *reporter) ([]model.Screenshot, []string) {
 	var out []model.Screenshot
-	dir, _ := os.MkdirTemp(filepath.Join(n.Dir, "space"), "shots-")
+	var failures []string
+	dir, err := os.MkdirTemp(filepath.Join(n.Dir, "space"), "shots-")
+	if err != nil {
+		msg := fmt.Sprintf("创建截图目录失败：%v", err)
+		rep.log(msg)
+		return nil, []string{msg}
+	}
 	defer os.RemoveAll(dir)
 	for _, sp := range specs {
 		vps := sp.Viewports
@@ -512,7 +523,14 @@ func (n *Node) screenshots(ctx context.Context, e *verifyEnv, runID string, spec
 			}
 			file := filepath.Join(dir, name)
 			pw := playwright()
-			args := append(pw[1:], "screenshot", "--viewport-size="+strconv.Itoa(w)+","+strconv.Itoa(h), "--wait-for-timeout=500", "--full-page", e.url(firstNonEmptyStr(sp.Path, "/")), file)
+			path := firstNonEmptyStr(sp.Path, "/")
+			args := append(pw[1:], "screenshot", fmt.Sprintf("--viewport-size=%d,%d", w, h))
+			if sp.ReadySelector != "" {
+				args = append(args, "--wait-for-selector", sp.ReadySelector, "--timeout", strconv.Itoa(screenshotReadyTimeoutMS))
+			} else {
+				args = append(args, "--wait-for-timeout=500")
+			}
+			args = append(args, "--full-page", e.url(path), file)
 			cctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 			cmd := exec.Command(pw[0], args...)
 			cmd.Dir = e.work
@@ -532,10 +550,19 @@ func (n *Node) screenshots(ctx context.Context, e *verifyEnv, runID string, spec
 					err = cctx.Err()
 				}
 			}
-			outb := output.Bytes()
 			cancel()
 			if err != nil {
-				rep.log(fmt.Sprintf("截图 %s 失败：%v %s", name, err, lastLine(string(outb))))
+				detail := output.String()
+				msg := fmt.Sprintf("截图 %s（%s）失败", name, path)
+				if sp.ReadySelector != "" {
+					if strings.Contains(detail, "page.waitForSelector: Timeout") {
+						msg = fmt.Sprintf("截图未就绪：%s（%dpx）在 %dms 内未出现可见元素 %q", path, w, screenshotReadyTimeoutMS, sp.ReadySelector)
+					} else {
+						msg += fmt.Sprintf("（就绪条件：可见元素 %q）", sp.ReadySelector)
+					}
+					failures = append(failures, msg)
+				}
+				rep.log(fmt.Sprintf("%s：%v\n%s", msg, err, strings.TrimSpace(detail)))
 				continue
 			}
 			data, err := os.ReadFile(file)
@@ -552,7 +579,7 @@ func (n *Node) screenshots(ctx context.Context, e *verifyEnv, runID string, spec
 			out = append(out, model.Screenshot{Name: firstNonEmptyStr(sp.Name, "page"), Viewport: w, Path: sp.Path, ArtifactID: res.ID})
 		}
 	}
-	return out
+	return out, failures
 }
 
 func safeName(s string) string {
