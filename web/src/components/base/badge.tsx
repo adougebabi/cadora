@@ -95,6 +95,7 @@ function Tag({ children, onRemove, removeLabel, className, ...props }: TagProps)
         onClick={onRemove}
         className={cn(
           "inline-flex size-[var(--ui-control-h-compact)] items-center justify-center rounded-[var(--ui-radius-pill)] text-[var(--ui-ink-3)] hover:text-[var(--ui-ink-1)]",
+          hitArea,
           focusRing
         )}
       >
