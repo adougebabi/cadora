@@ -22,20 +22,21 @@ export function MobilePageHeader({ title, subtitle, titleMenu, actions, back = '
 
   return (
     <header data-mobile-page-header data-testid={testId} className="pt-safe sticky top-0 z-20 shrink-0 bg-background">
-      <div className="flex min-h-[2.875rem] min-w-0 items-center gap-1 px-2 py-px">
+      <div className="flex h-[2.875rem] min-w-0 items-center gap-1 px-2 py-px">
         <Button type="button" variant="ghost" size="icon-touch" aria-label={typeof back === 'object' ? back.label : t('nav.back')} onClick={goBack}>
           <ArrowLeft />
         </Button>
-        <div className="relative min-w-0 flex-1">
-          <h1 className="flex min-w-0 items-center gap-1 text-base leading-tight font-semibold" title={title}>
-            <span className="truncate">{title}</span>
+        {/* 标题行与左右 44px 按钮同一中线：列高 44px，标题 18px 行从 13px 起，中线正好 22px；副标题在下方 13px 行里 */}
+        <div className="relative flex h-11 min-w-0 flex-1 flex-col overflow-hidden pt-[0.8125rem]" data-mobile-header-titles>
+          <h1 className="flex h-[1.125rem] min-w-0 max-w-full items-center gap-1 overflow-hidden text-base leading-[1.125rem] font-semibold" title={title} data-mobile-header-title>
+            <span className="min-w-0 truncate">{title}</span>
             {titleMenu && <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />}
           </h1>
-          {subtitle && <p className="truncate text-xs leading-[1.25] text-muted-foreground" title={subtitle}>{subtitle}</p>}
+          {subtitle && <p className="min-w-0 max-w-full overflow-hidden text-xs leading-[0.8125rem] text-ellipsis whitespace-nowrap text-muted-foreground" title={subtitle}>{subtitle}</p>}
           {titleMenu && (
             <DropdownMenu>
               <DropdownMenuTrigger
-                render={<Button variant="ghost" size="touch" className="absolute inset-x-0 top-1/2 min-w-11 -translate-y-1/2 hover:bg-foreground/5 aria-expanded:bg-foreground/5" />}
+                render={<Button variant="ghost" size="touch" className="absolute inset-0 h-auto min-w-11 hover:bg-foreground/5 aria-expanded:bg-foreground/5" />}
                 aria-label={titleMenu.label}
                 data-testid={titleMenu.testId}
                 title={title}

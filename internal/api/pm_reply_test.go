@@ -106,7 +106,15 @@ func TestPMReplyIntegrity(t *testing.T) {
 				if (status == "read_error" || status == "unconfirmed") && b["retryOf"] != m.ID {
 					t.Fatalf("missing retry for %s", status)
 				}
-				if got != tc.text || status != tc.status || b["streaming"] == true {
+				want := tc.text
+				if tc.end == "length" {
+					// The model keeps hitting its limit: PM asks it to go on MaxContinues times, then gives up.
+					want = strings.Repeat(tc.text, 1+pm.MaxContinues)
+					if b["retryOf"] != m.ID {
+						t.Fatal("missing retry for length")
+					}
+				}
+				if got != want || status != tc.status || b["streaming"] == true {
 					t.Fatalf("got %d bytes, status %q", len(got), status)
 				}
 				if progress["done"] != true || progress["replyStatus"] != b["replyStatus"] || progress["replyNotice"] != b["replyNotice"] {

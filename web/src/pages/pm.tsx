@@ -42,10 +42,10 @@ export default function PmPage() {
 
   return (
     // The user bubble and primary actions here use the brand Indigo #4F46E5 (ui-design-language 一.2), light theme only.
-    <div className="flex min-h-full flex-col [--primary:#4F46E5] [--primary-foreground:#FFFFFF] dark:[--primary:oklch(0.8_0.12_277)] dark:[--primary-foreground:oklch(0.17_0.02_277)]">
+    <div className="flex min-h-full flex-col max-[769px]:h-full max-[769px]:min-h-0 max-[769px]:overflow-hidden [--primary:#4F46E5] [--primary-foreground:#FFFFFF] dark:[--primary:oklch(0.8_0.12_277)] dark:[--primary-foreground:oklch(0.17_0.02_277)]">
       <PmBar name={name} pm={pm} loading={bots.isPending} error={bots.isError} />
       <ChatDropZone conversationId={`pm:${pid}`} className="flex min-h-0 flex-1 flex-col">
-        <div className={cn(COLUMN, 'flex-1')}>
+        <div className={cn(COLUMN, 'flex-1 max-[769px]:min-h-0 max-[769px]:overflow-y-auto')}>
           <QueryView query={messages} loading={<ListSkeleton rows={4} />} empty={<EmptyState title={t('chat.empty')} detail={t('chat.emptyDetail')} />}>
             {(list) => <MessageList autoScroll directPm={pm} messages={pmCards(list)} tasks={tasks.data} projectId={pid} focusDecisionId={focusDecisionId} onFocusDecisionHandled={clearFocusDecision} onTaskClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: { pid, tid } })} />}
           </QueryView>

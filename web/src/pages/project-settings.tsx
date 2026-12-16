@@ -30,7 +30,7 @@ export default function ProjectSettingsPage() {
   const project = useProject(pid)
   return (
     // Phones: keep hidden form inputs inside the one scroll area so the page itself does not scroll too.
-    <div className="min-h-svh pb-10 max-[768px]:relative">
+    <div className="min-h-svh pb-10 max-[769px]:relative">
       {desktop ? (
         <DesktopPageHeader project={project.data?.name ?? pid} title={t('settings.project')}
           subtitle={project.data?.repo || '仓库与智能体配置'}

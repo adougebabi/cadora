@@ -10,12 +10,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 )
-
-// anthropicMaxTokens bounds one answer. PM's replies are short; 8192 is accepted by every Claude model since
-// 3.5 and by the Anthropic-compatible endpoints of other vendors.
-const anthropicMaxTokens = 8192
 
 // Anthropic is a chat model behind the Anthropic Messages API (an API engine instance with protocol
 // "anthropic"). It takes the same Request as the OpenAI-compatible client and gives the same Response, so PM
@@ -57,7 +52,7 @@ func (a *Anthropic) Chat(ctx context.Context, req Request) (Response, error) {
 func (a *Anthropic) post(ctx context.Context, req Request, stream bool) (*http.Response, error) {
 	system, messages := anthropicMessages(req.Messages)
 	body := map[string]any{
-		"model": a.Model, "max_tokens": anthropicMaxTokens, "messages": messages,
+		"model": a.Model, "messages": messages,
 		// Automatic prompt caching (as the API engine does): the prefix up to the last block is cached, so the
 		// next round of the same turn reads the long project context from cache.
 		"cache_control": map[string]string{"type": "ephemeral"},
@@ -82,31 +77,15 @@ func (a *Anthropic) post(ctx context.Context, req Request, stream bool) (*http.R
 	if stream {
 		body["stream"] = true
 	}
-	raw, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	hr, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(a.BaseURL, "/")+"/v1/messages", bytes.NewReader(raw))
-	if err != nil {
-		return nil, err
-	}
-	hr.Header.Set("x-api-key", a.Key)
-	hr.Header.Set("anthropic-version", "2023-06-01")
-	hr.Header.Set("Content-Type", "application/json")
-	client := a.HTTP
-	if client == nil {
-		client = &http.Client{Timeout: 120 * time.Second}
-	}
-	res, err := client.Do(hr)
-	if err != nil {
-		return nil, err
-	}
-	if res.StatusCode != 200 {
-		defer res.Body.Close()
-		out, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-		return nil, &HTTPError{Status: res.StatusCode, Body: strings.TrimSpace(string(out))}
-	}
-	return res, nil
+	url := strings.TrimRight(a.BaseURL, "/") + "/v1/messages"
+	header := http.Header{}
+	header.Set("x-api-key", a.Key)
+	header.Set("anthropic-version", "2023-06-01")
+	header.Set("Content-Type", "application/json")
+	return postCapped(url, a.Model, "max_tokens", func(c outputCap) (*http.Response, error) {
+		body[c.Field] = c.N
+		return sendJSON(ctx, a.HTTP, url, header, body, stream)
+	})
 }
 
 // anthropicMessages turns the OpenAI-shaped history PM keeps into the Messages API's: leading system messages
