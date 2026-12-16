@@ -87,6 +87,10 @@ function Changes({ added, deleted, grouped }: { added: number; deleted: number; 
   return <span className="shrink-0 font-medium tabular-nums"><span className="text-success">+{grouped ? added.toLocaleString('en-US') : added}</span> <span className="text-destructive">-{grouped ? deleted.toLocaleString('en-US') : deleted}</span></span>
 }
 
+export function commitCardTitle(count: number) {
+  return `代码已提交（${count} 个文件已变更）`
+}
+
 export function CommitCard({ m, commit, verifier, onTaskClick }: ReplyProps & { verifier?: Bot; commit: CommitSummary }) {
   const [expanded, setExpanded] = useState(false)
   const openBot = useUi(s => s.openBot)
@@ -101,7 +105,7 @@ export function CommitCard({ m, commit, verifier, onTaskClick }: ReplyProps & { 
   return (
     <ChatCard>
       <ChatCardText>
-        <ReplyHeader m={m} onTaskClick={onTaskClick} title={`代码已提交（${count} 个文件已变更）`}>
+        <ReplyHeader m={m} onTaskClick={onTaskClick} title={commitCardTitle(count)}>
           <span className="ms-auto flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-mono select-text">
             {branch && <span title={branch} className="flex min-w-0 items-center gap-1"><GitBranch className="size-3.5 shrink-0" aria-hidden /><span className="truncate">git: {branch}</span></span>}
             {sha && <button onClick={() => onTaskClick?.(m.taskId)} title={sha} className="flex items-center gap-1"><GitCommitHorizontal className="size-3.5" aria-hidden />{sha.slice(0, 7)}</button>}
