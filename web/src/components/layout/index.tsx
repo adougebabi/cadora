@@ -341,7 +341,7 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
                       {team.length ? <TeamAvatar team={team} size={24} /> : <Boxes className="size-6" />}
                       {compact && !!running && <span className="rail-running" aria-label="有任务运行中" />}
                     </span>
-                    {!compact && <><span className="truncate">{name} · 项目组</span>
+                    {!compact && <><span className="whitespace-nowrap">{name} · 项目组</span>
                       {count && <span className="rail-count tabular-nums">{count}</span>}</>}
                   </Link>
                 </>}
