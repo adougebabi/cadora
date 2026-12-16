@@ -4,9 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 	"time"
+
+	"cadora/internal/modelhttp"
 )
 
 // apiProbeTimeout bounds one connectivity test so the settings page gets an answer quickly.
@@ -24,7 +25,7 @@ func ProbeAPI(ctx context.Context, c APIConfig) error {
 	key, model := strings.TrimSpace(c.Key), strings.TrimSpace(c.Model)
 	ctx, cancel := context.WithTimeout(ctx, apiProbeTimeout)
 	defer cancel()
-	h := apiHTTP{client: &http.Client{Timeout: apiProbeTimeout}, key: key, protocol: protocol, sleep: sleepCtx}
+	h := apiHTTP{client: modelhttp.Client(apiProbeTimeout), key: key, protocol: protocol, sleep: sleepCtx}
 	h.url = base + "/chat/completions"
 	if protocol == "anthropic" {
 		h.url = base + "/v1/messages"

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"cadora/internal/modelhttp"
 )
 
 // An answer is never cut short on purpose: each request asks for as many output tokens as the model can write.
@@ -145,8 +147,12 @@ const (
 	oneShotTimeout = 10 * time.Minute
 )
 
-var streamClient = &http.Client{}
-var oneShotClient = &http.Client{Timeout: oneShotTimeout}
+var streamClient = modelhttp.Client(0)
+var oneShotClient = modelhttp.Client(oneShotTimeout)
+
+// drainLimit is how much of a stream's unread tail Close reads so the connection can go back to the pool
+// (readers stop at message_stop or [DONE]; an HTTP/1.1 body closed before its end loses its connection).
+const drainLimit = 4 << 10
 
 // watch gives a streamed request an idle watchdog: the returned context is cancelled once nothing has been read
 // for idle; call the returned wrap on the response body so each read pushes the deadline back.
@@ -176,6 +182,9 @@ func (b *idleBody) Read(p []byte) (int, error) {
 }
 
 func (b *idleBody) Close() error {
+	// Draining must not hang on a server that keeps the stream open: give it a second, then the watchdog cuts.
+	b.timer.Reset(time.Second)
+	_, _ = io.Copy(io.Discard, io.LimitReader(b.ReadCloser, drainLimit))
 	err := b.ReadCloser.Close()
 	b.stop()
 	return err
