@@ -1,7 +1,7 @@
 import * as React from "react"
 import { Inbox, SearchX } from "lucide-react"
 import { cn } from "cn"
-import { Button } from "./button"
+import { Button } from "../base/button"
 
 /**
  * 三种规格：page（整页线框）、block（区块，40px 图标容器）、sidebar（侧栏迷你单行）。
