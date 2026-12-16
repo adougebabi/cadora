@@ -19,15 +19,15 @@ export function SpaceResources({ space }: { space: Space }) {
   const items = online ? usage?.largest : null
   const close = () => setStep('done')
   return (
-    <section aria-label="资源占用" className="space-inset grid gap-(--ui-space-8) p-(--ui-space-12)">
+    <section aria-label="资源占用" className="mx-3 space-y-2 border-t py-3 text-[13px]">
       <dl className="grid grid-cols-2 gap-3 tabular-nums">
         <div>
           <dt className="text-muted-foreground">内存占用</dt>
-          <dd className="font-medium">{bytes(online ? usage?.memoryBytes : null)}</dd>
+          <dd className="text-[15px] font-medium">{bytes(online ? usage?.memoryBytes : null)}</dd>
         </div>
         <div>
           <dt className="text-muted-foreground">磁盘占用</dt>
-          <dd className="font-medium">{bytes(online ? usage?.diskBytes : null)}</dd>
+          <dd className="text-[15px] font-medium">{bytes(online ? usage?.diskBytes : null)}</dd>
         </div>
       </dl>
       {online && usage?.diskBytes != null && (
@@ -53,22 +53,22 @@ export function SpaceResources({ space }: { space: Space }) {
       {cleanup.isSuccess && <p role="status" className="tabular-nums">清理完成，本次释放 {bytes(cleanup.data.freedBytes)}</p>}
       {online && !usage && <p className="text-muted-foreground">更新空间节点后可手动清理</p>}
       {online && usage && (step !== 'confirm' ? (
-        <Button autoFocus={step === 'done'} className="space-control space-secondary justify-self-start" variant="outline" onClick={() => { cleanup.reset(); setStep('confirm') }}>清理资源</Button>
+        <Button autoFocus={step === 'done'} size="touch" variant="outline" onClick={() => { cleanup.reset(); setStep('confirm') }}>立即清理</Button>
       ) : (
         <div role="group" aria-labelledby={`cleanup-${space.id}`} aria-describedby={`cleanup-info-${space.id}`}
-          className="grid gap-(--ui-space-8)"
+          className="space-y-2 rounded-xl border border-[color-mix(in_oklab,var(--destructive)_35%,var(--border))] bg-card p-4"
           onKeyDown={e => { if (e.key === 'Escape' && !cleanup.isPending) close() }}>
-          <p id={`cleanup-${space.id}`} className="font-medium [overflow-wrap:anywhere]">清理空间「{space.name}」？</p>
+          <p id={`cleanup-${space.id}`} className="text-[15px] font-medium [overflow-wrap:anywhere]">清理空间「{space.name}」？</p>
           <p id={`cleanup-info-${space.id}`} className="leading-relaxed text-muted-foreground">
             只清理已结束且符合保留规则的任务资源。运行中和待验收的任务会保留。删除后无法恢复。
           </p>
           {cleanup.isError && <p role="alert" className="text-destructive">{cleanup.error.message}，请检查空间连接后重试</p>}
-          <div className="flex justify-between gap-(--ui-space-8)">
-            <Button variant="destructive" className="space-control space-danger space-save" disabled={cleanup.isPending} aria-busy={cleanup.isPending}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button autoFocus size="touch" variant="ghost" disabled={cleanup.isPending} onClick={close}>取消</Button>
+            <Button size="touch" variant="destructive" className="min-w-28" disabled={cleanup.isPending} aria-busy={cleanup.isPending}
               onClick={() => cleanup.mutate(space.id, { onSuccess: close })}>
               {cleanup.isPending ? <><Loader2 data-icon="inline-start" className="animate-spin" />清理中</> : '确认清理'}
             </Button>
-            <Button autoFocus className="space-control space-ghost" variant="ghost" disabled={cleanup.isPending} onClick={close}>取消</Button>
           </div>
         </div>
       ))}
