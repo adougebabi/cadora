@@ -6,6 +6,11 @@
 # 验收 bot 拿到 $BASE_URL_PREVIEW 和 $BASE_URL_API。真实后端的登录账号：verify / verify-password-123
 #   curl -c /tmp/c.txt -H 'content-type: application/json' -d '{"user":"verify","password":"verify-password-123"}' "$BASE_URL_API/api/v1/login"
 #   curl -b /tmp/c.txt "$BASE_URL_API/api/v1/projects"
+#
+# Cadora mock 使用 /#/ 路由，示例项目 ID 是 cadora。桌面会话验收可打开：
+#   ${BASE_URL_PREVIEW}/#/p/cadora/pm
+#   ${BASE_URL_PREVIEW}/#/p/cadora/group
+# 两页均应等入口 JS 返回 200，且对应项目的 .rail-pm 和 .rail-team 可见，再检查目标界面。
 setup:
   - cd web && pnpm install --frozen-lockfile
 
@@ -44,6 +49,7 @@ checks:
     run: sh scripts/ship_test.sh
     timeout: 120
   - id: preview-loads
+    # 仅检查预览 HTML 外壳。界面验收还需要浏览器加载资源并渲染目标 DOM。
     http: { url: /, status: 200, contains: ['<div id="root">'] }
   - id: api-health
     http: { url: "http://127.0.0.1:{{port:api}}/healthz", status: 200, contains: [ok] }
@@ -70,12 +76,12 @@ audit:
   parts:
     页头: header
   pages:
-    - { name: 群聊, path: /p/cc/group }
-    - { name: PM 私聊, path: /p/cc/pm }
-    - { name: 收件箱, path: /inbox }
-    - { name: 项目设置, path: /p/cc/settings }
-    - { name: 空间, path: /spaces }
-    - { name: 知识, path: /p/cc/knowledge }
+    - { name: 群聊, path: "/#/p/cadora/group" }
+    - { name: PM 私聊, path: "/#/p/cadora/pm" }
+    - { name: 收件箱, path: "/#/inbox" }
+    - { name: 项目设置, path: "/#/p/cadora/settings" }
+    - { name: 空间, path: "/#/spaces" }
+    - { name: 知识, path: "/#/p/cadora/knowledge" }
 
 # Task outputs that never go into this repository: ignored for the agent, refused by the merge check.
 forbidden_paths:
