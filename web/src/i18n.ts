@@ -259,7 +259,7 @@ const zh = {
     key: '引擎名',
     keyHint: '小写字母、数字和横线，bot 用这个名字选它',
     command: '命令',
-    commandHint: '{prompt} 换成任务说明，{prompt_file} 换成存着任务说明的文件路径，{model} 换成 bot 的模型；都会自动加引号，不要再套引号。任务说明也会从标准输入传入，并放在环境变量 $TASK_PROMPT、$TASK_PROMPT_FILE 里。',
+    commandHint: '{prompt} 换成任务说明，{prompt_file} 换成存着任务说明的文件路径，{model} 换成 bot 的模型，{effort} 换成 bot 的思考强度（没设置时为空）；都会自动加引号，不要再套引号。任务说明也会从标准输入传入，并放在环境变量 $TASK_PROMPT、$TASK_PROMPT_FILE 里；模型和思考强度也在 $TASK_MODEL、$TASK_EFFORT 里。',
     binary: '需要的程序',
     binaryHint: '空间上装了这个程序才会提供这个引擎；留空取命令的第一个词',
     quota: '额度用完的标志（可选）',
