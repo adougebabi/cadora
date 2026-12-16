@@ -256,7 +256,7 @@ func (a *Agent) turnContext(projectID, conversation string, target *model.Messag
 			}
 			msg := provider.Message{Role: role, Content: text}
 			if m.Author == "pm" {
-				if saved, ok := m.Body[model.PrivateReasoning].(map[string]any); ok && saved["model"] == a.Provider.Name() {
+				if saved, ok := m.Body[model.PrivateReasoning].(map[string]any); ok && saved["model"] == a.model(projectID).Name() {
 					if value, ok := saved["content"].(string); ok {
 						msg.ReasoningContent = &value
 					}
@@ -274,7 +274,7 @@ func (a *Agent) turnContext(projectID, conversation string, target *model.Messag
 		msgs = append(msgs, state)
 	}
 	// The person's latest message carries its images when the model can see them; older ones stay a text note.
-	if lastUser >= 0 && len(lastUserIDs) > 0 && provider.AcceptsImages(a.Provider) {
+	if lastUser >= 0 && len(lastUserIDs) > 0 && provider.AcceptsImages(a.model(projectID)) {
 		msgs[lastUser].Images = a.imageURLs(lastUserIDs)
 	}
 	return msgs, nil

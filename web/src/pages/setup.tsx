@@ -6,9 +6,10 @@ import { Button } from '@/components/ui/button'
 import { CopyCommand, EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, useTimeAgo } from '@/components/common'
 import { AddBotSheet, engineSpaces } from '@/components/bot/add-bot'
 import { DocsSection } from '@/components/setup/docs-card'
-import { useTeam, useEngines, useProject, useProjectChecks, useProvider, useRecheck, useSpaces, useToggleSpace } from '@/lib/queries'
+import { useTeam, useEngines, useProject, useProjectChecks, useRecheck, useSpaces, useToggleSpace } from '@/lib/queries'
 import { spaceStateTone } from '@/lib/status'
 import { cn } from '@/lib/utils'
+import { useUi } from '@/store/ui'
 import type { CheckKey, Project, ProjectCheck } from '@/lib/types'
 
 /** The host of a git URL (github.com when it cannot tell). */
@@ -67,7 +68,6 @@ function SetupBody({ project }: { project: Project }) {
   const checks = useProjectChecks(project.id)
   const bots = useTeam(project.id)
   const engines = useEngines()
-  const provider = useProvider()
   const [adding, setAdding] = useState(false)
   const list = checks.data ?? []
   const spaceIds = list.map((c) => c.spaceId)
@@ -75,7 +75,12 @@ function SetupBody({ project }: { project: Project }) {
   const workers = (bots.data ?? []).filter((b) => b.role !== 'pm' && b.enabled)
   const engineOk = (key?: string) => engineSpaces(engines.data?.find((e) => e.key === key), spaceIds).length > 0
   const botsOk = workers.some((b) => b.role === 'dev') && workers.every((b) => engineOk(b.engineKey))
-  const ready = checksOk && botsOk
+  // PM talks through the API engine instance on its bot card; it is set when that instance is on and filled in.
+  const pm = (bots.data ?? []).find((b) => b.role === 'pm' && !b.deleted)
+  const pmModel = pm?.engineKey ? engines.data?.find((e) => e.key === pm.engineKey)?.instance : undefined
+  const modelOk = !!(pmModel?.enabled && pmModel.ready)
+  const openBot = useUi((s) => s.openBot)
+  const ready = checksOk && botsOk && modelOk
 
   return (
     <div className="mx-auto max-w-2xl space-y-6 px-3 py-4 lg:px-6">
@@ -120,9 +125,11 @@ function SetupBody({ project }: { project: Project }) {
 
       <Section title={t('onboard.modelTitle')}>
         <div className="flex min-h-14 items-center gap-3 rounded-xl border bg-card px-3 py-2">
-          {provider.data?.hasKey ? <CheckCircle2 className="size-5 shrink-0 text-emerald-600 dark:text-emerald-400" /> : <CircleDashed className="size-5 shrink-0 text-muted-foreground" />}
-          <p className="min-w-0 flex-1 text-[13px]">{provider.data?.hasKey ? t('onboard.modelSet', { name: provider.data.active }) : t('onboard.modelMock')}</p>
-          <Link to="/settings" className="inline-flex h-11 shrink-0 items-center rounded-lg border px-3 text-[13px] hover:bg-accent">{t('onboard.configure')}</Link>
+          {modelOk ? <CheckCircle2 className="size-5 shrink-0 text-emerald-600 dark:text-emerald-400" /> : <CircleDashed className="size-5 shrink-0 text-muted-foreground" />}
+          <p className="min-w-0 flex-1 text-[13px] [overflow-wrap:anywhere]">
+            {modelOk ? t('onboard.modelSet', { name: pmModel!.name }) : pmModel ? t('onboard.modelNotReady', { name: pmModel.name }) : t('onboard.modelNone')}
+          </p>
+          {pm && <Button variant="outline" size="touch" className="shrink-0 text-[13px]" onClick={() => openBot(pm.id)}>{t('onboard.configure')}</Button>}
         </div>
       </Section>
 

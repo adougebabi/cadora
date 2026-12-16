@@ -1,5 +1,5 @@
 // Client for the control plane API (/api/v1). Same surface as the mock in src/mock/api.ts.
-import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, Bot, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineApi, EngineApiInput, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderInput, ProviderSettings, ProviderTest, QueueEntry, Role, Run, Space, Spend, StepSkip, Task, TextMessage, Verification, KnowledgeView, Memory, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey } from './types'
+import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, Bot, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineApi, EngineApiInput, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderSettings, QueueEntry, Role, Run, Space, Spend, StepSkip, Task, TextMessage, Verification, KnowledgeView, Memory, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey } from './types'
 import { apiInstanceKeyOf } from './types'
 import { clearSidebarCache } from './sidebar-cache'
 import { backoffDelay, dedupe, markInFlightStale } from './request'
@@ -159,8 +159,7 @@ export const httpApi = {
   resetQuota: (id: string, engine: string) => call<void>('POST', `/spaces/${enc(id)}/quota-reset`, { engine: instanceNumber(engine) ? 'API 引擎#' + instanceNumber(engine) : engine }),
   cleanupSpace: (id: string) => call<{ freedBytes: number | null }>('POST', `/spaces/${enc(id)}/cleanup`),
   setSlots: (id: string, slots: number) => call<Space>('PATCH', `/spaces/${enc(id)}`, { slots }),
-  saveProvider: (v: ProviderInput) => call<ProviderSettings>('PUT', '/provider', v),
-  testProvider: (v: ProviderInput, target?: 'assist') => call<ProviderTest>('POST', target ? `/provider/test?target=${target}` : '/provider/test', v),
+  saveAssist: (engine: string) => call<ProviderSettings>('PUT', '/provider/assist', { engine }),
   deleteBot: (id: string) => call('DELETE', `/bots/${enc(id)}`),
   restoreBot: (id: string) => call<Bot>('POST', `/bots/${enc(id)}/restore`),
   branches: (projectId: string) => call<Branches>('GET', `/projects/${enc(projectId)}/branches`),
