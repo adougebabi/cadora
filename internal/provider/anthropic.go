@@ -30,8 +30,8 @@ type Anthropic struct {
 	Vision            bool
 }
 
-func (a *Anthropic) Name() string                             { return a.Model }
-func (a *Anthropic) AcceptsImages() bool                      { return a.Vision }
+func (a *Anthropic) Name() string                            { return a.Model }
+func (a *Anthropic) AcceptsImages() bool                     { return a.Vision }
 func (a *Anthropic) pricedModel() (string, float64, float64) { return a.Model, a.PriceIn, a.PriceOut }
 
 func (a *Anthropic) Chat(ctx context.Context, req Request) (Response, error) {

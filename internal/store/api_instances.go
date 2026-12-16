@@ -59,12 +59,12 @@ type APIInstanceView struct {
 // APIInstanceInput adds or edits an instance. On edit, a nil field keeps the saved value; an empty Key keeps
 // the saved key and ClearKey removes it.
 type APIInstanceInput struct {
-	Name        *string `json:"name"`
-	Protocol    *string `json:"protocol"`
-	BaseURL     *string `json:"baseUrl"`
-	Model       *string `json:"model"`
-	Key         string  `json:"key"`
-	ClearKey    bool    `json:"clearKey"`
+	Name        *string  `json:"name"`
+	Protocol    *string  `json:"protocol"`
+	BaseURL     *string  `json:"baseUrl"`
+	Model       *string  `json:"model"`
+	Key         string   `json:"key"`
+	ClearKey    bool     `json:"clearKey"`
 	Concurrency *int     `json:"concurrency"`
 	Enabled     *bool    `json:"enabled"`
 	Vision      *bool    `json:"vision"`

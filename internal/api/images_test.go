@@ -194,5 +194,5 @@ func TestFeedbackImages(t *testing.T) {
 // fixedModels gives every project the same PM model.
 type fixedModels struct{ p provider.Provider }
 
-func (f fixedModels) PM(string) provider.Provider     { return f.p }
+func (f fixedModels) PM(string) provider.Provider    { return f.p }
 func (f fixedModels) AssistName() (key, name string) { return "", "" }

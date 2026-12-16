@@ -41,7 +41,7 @@ type Agent struct {
 	// "use the project's PM model". Assist is the same for tests (a Switch holding nil: none).
 	AssistModel func() provider.Provider
 	Assist      *provider.Switch
-	Log    *log.Logger
+	Log         *log.Logger
 
 	mu       sync.Mutex
 	queues   map[string]chan job // one worker per conversation, so turns never overlap
