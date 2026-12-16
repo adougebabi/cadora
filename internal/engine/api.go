@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"cadora/internal/modelhttp"
 )
 
 // APIConfig holds the standalone API engine settings supplied with a run.
@@ -449,7 +451,7 @@ var apiRetryPause = 5 * time.Second
 const DefaultAPIMaxTurns = 150
 
 // apiClient sends the model API requests (tests point the base URL at a fake server).
-var apiClient = &http.Client{Timeout: 10 * time.Minute}
+var apiClient = modelhttp.Client(10 * time.Minute)
 
 // apiTarget is one resolved model API endpoint: everything a run needs to send requests.
 type apiTarget struct {

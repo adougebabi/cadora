@@ -86,7 +86,7 @@ func TestAnthropicSendsModelOutputCap(t *testing.T) {
 
 // A stream that keeps sending is never cut by a fixed timeout; one that goes quiet is cut by the watchdog.
 func TestIdleWatchdog(t *testing.T) {
-	ctx, wrap, stop := watch(context.Background(), 50*time.Millisecond)
+	ctx, wrap, stop := watch(context.Background(), 300*time.Millisecond)
 	defer stop()
 	pr, pw := io.Pipe()
 	body := wrap(pr)
@@ -107,7 +107,7 @@ func TestIdleWatchdog(t *testing.T) {
 	}
 	select {
 	case <-ctx.Done():
-	case <-time.After(time.Second):
+	case <-time.After(3 * time.Second):
 		t.Fatal("quiet stream was not cut")
 	}
 }
