@@ -4,7 +4,6 @@ package provider
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -281,27 +280,16 @@ func (o *OpenAI) post(ctx context.Context, req Request, stream bool) (*http.Resp
 		body["stream"] = true
 		body["stream_options"] = map[string]any{"include_usage": true}
 	}
-	raw, _ := json.Marshal(body)
-	hr, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(o.BaseURL, "/")+"/chat/completions", bytes.NewReader(raw))
-	if err != nil {
-		return nil, err
-	}
-	hr.Header.Set("Authorization", "Bearer "+o.Key)
-	hr.Header.Set("Content-Type", "application/json")
-	client := o.HTTP
-	if client == nil {
-		client = &http.Client{Timeout: 120 * time.Second}
-	}
-	res, err := client.Do(hr)
-	if err != nil {
-		return nil, err
-	}
-	if res.StatusCode != 200 {
-		defer res.Body.Close()
-		out, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-		return nil, &HTTPError{Status: res.StatusCode, Body: strings.TrimSpace(string(out))}
-	}
-	return res, nil
+	url := strings.TrimRight(o.BaseURL, "/") + "/chat/completions"
+	header := http.Header{}
+	header.Set("Authorization", "Bearer "+o.Key)
+	header.Set("Content-Type", "application/json")
+	return postCapped(url, o.Model, "max_tokens", func(c outputCap) (*http.Response, error) {
+		delete(body, "max_tokens")
+		delete(body, "max_completion_tokens")
+		body[c.Field] = c.N
+		return sendJSON(ctx, o.HTTP, url, header, body, stream)
+	})
 }
 
 // chatStream reads a server-sent-events answer, passing reply text on as it arrives and assembling the same

@@ -22,8 +22,12 @@ import (
 // gets no tools, so a long look-around still ends in an answer built from what PM found.
 const MaxSteps = 16
 
-// TurnTimeout bounds one turn end to end (reviewing prototypes and pages takes a few minutes).
-const TurnTimeout = 8 * time.Minute
+// TurnTimeout bounds one turn end to end (reviewing prototypes and pages takes a few minutes, and a long answer
+// streams for several more; a model that stops sending is cut sooner by the provider's idle watchdog).
+const TurnTimeout = 15 * time.Minute
+
+// MaxContinues is how many times one turn asks the model to go on after an answer hit its output limit.
+const MaxContinues = 2
 
 // MaxTurnTokens caps the tokens one turn may spend; past it PM answers with what it has.
 const MaxTurnTokens = 600_000
@@ -205,7 +209,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	tools.vision = provider.AcceptsImages(llm)
 	var reply, replyDetail string
 	var did []string
-	spent := 0
+	spent, continues := 0, 0
 	for i := 0; i < MaxSteps; i++ {
 		w.round()
 		req := provider.Request{Messages: msgs, Tools: tools.defs(), OnDelta: w.write}
@@ -238,6 +242,22 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		w.modelName = llm.Name()
 		switch w.reason {
 		case "length":
+			if i < MaxSteps-1 && continues < MaxContinues {
+				continues++
+				if len(m.ToolCalls) > 0 {
+					// A tool call cut off mid-arguments cannot be trusted: run none of this round's calls.
+					w.discard()
+					msgs = append(msgs, provider.Message{Role: "system",
+						Content: "你上一次的输出超过了长度上限，工具调用被截断了，一个都没有执行。把要做的事拆成几次较小的工具调用重新来。"})
+				} else {
+					// Keep what was written and let the model carry on from where it stopped.
+					w.keep(m.Content)
+					msgs = append(msgs, provider.Message{Role: "assistant", Content: m.Content, ReasoningContent: m.ReasoningContent},
+						provider.Message{Role: "system", Content: "你上一条回复写到一半到了长度上限。从断开的地方直接接着写，不要重复已经写过的内容，也不要加开场白。"})
+				}
+				continue
+			}
+			w.retryOf = j.message.ID
 			w.status = "length"
 			w.notice = "我的回复达到了长度上限，未能写完。"
 		case "", "stop", "tool_calls", "function_call":
@@ -252,11 +272,11 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 			w.notice = "我的回复提前结束了，内容可能不完整。"
 		}
 		if w.notice != "" {
-			reply = m.Content
+			reply = w.kept + m.Content
 			break
 		}
 		if len(m.ToolCalls) == 0 || req.NoToolCalls {
-			reply = strings.TrimSpace(m.Content)
+			reply = strings.TrimSpace(w.kept + m.Content)
 			break
 		}
 		// Text written before deciding to call tools is not the answer: clear it, keep the bubble open.
@@ -315,6 +335,7 @@ type replyWriter struct {
 	onStart            func()
 	msgID              string
 	buf                strings.Builder
+	kept               string // text an earlier round wrote that this answer continues (after an output limit)
 	startedRound       bool
 	flushed            time.Time
 	reason             string
@@ -325,7 +346,14 @@ type replyWriter struct {
 // round starts a new model call: text from an earlier round is not part of this answer.
 func (w *replyWriter) round() {
 	w.buf.Reset()
-	w.startedRound = false
+	w.buf.WriteString(w.kept)
+	w.startedRound = strings.TrimSpace(w.kept) != ""
+}
+
+// keep makes this round's text part of the answer: the next round continues it. It takes the message text,
+// not what streamed, since a server that answered in one piece may not have streamed anything.
+func (w *replyWriter) keep(text string) {
+	w.kept += text
 }
 
 func (w *replyWriter) write(piece string) {
@@ -359,6 +387,7 @@ func (w *replyWriter) flush() {
 
 // discard clears text streamed in a round that turned into tool calls.
 func (w *replyWriter) discard() {
+	w.kept = ""
 	if w.msgID != "" && strings.TrimSpace(w.buf.String()) != "" {
 		w.buf.Reset()
 		w.flush()
