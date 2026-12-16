@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from 'react'
-import { Copy, ListPlus, Reply, TextQuote, X } from 'lucide-react'
+import { Copy, ListPlus, Quote, Reply, UserRound, X } from 'lucide-react'
 import { create } from 'zustand'
+import { BotAvatar } from '@/components/bot/avatar'
+import { Pill } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { toPlainText } from '@/lib/markdown'
-import type { Bot, Message } from '@/lib/types'
+import type { Bot, Message, Task } from '@/lib/types'
 import { cn } from '@/lib/utils'
+import { commitCardTitle } from './replies'
 
 /**
  * What a quote block shows (I-209). Only the directly quoted message is kept: its own quote block is never
@@ -14,6 +17,7 @@ export interface QuotePreview {
   id: string
   author: string
   own: boolean
+  bot?: Bot
   /** Structured bot card: show speaker · task chip + card title only. */
   card: boolean
   taskId?: string
@@ -52,17 +56,16 @@ export function canQuote(message: Message) {
     (message.kind !== 'event' || typeof message.text === 'string')
 }
 
-/** Drop markdown quote lines so a quoted message's own quote never leaks into the new block (no nesting). */
-function withoutQuoteLines(text: string) {
-  return text.split('\n').filter((line) => !/^\s*>/.test(line)).join('\n')
-}
-
-/** First non-empty line, cut at the first sentence end when that sentence is long enough to stand alone. */
+/** Work line by line before flattening Markdown, so later paragraphs never enter the quote. */
 export function firstCoreSentence(text: string) {
-  const plain = toPlainText(withoutQuoteLines(text))
-  const line = plain.split('\n').map((l) => l.trim()).find(Boolean) ?? ''
-  const end = line.search(/[。！？!?；;]/)
-  return end >= 8 ? line.slice(0, end + 1) : line
+  const lines = text.split(/\r?\n/)
+    .filter((line) => !/^\s*>|^\s*`{3}/.test(line))
+    .map(toPlainText).filter(Boolean)
+  const line = lines[0] ?? ''
+  const end = line.search(/[。！？!?；;]|\.(?=\s|$)/)
+  const sentence = end >= 0 ? line.slice(0, end + 1) : line
+  return (sentence.length < line.length || lines.length > 1) && !/[.…]$/.test(sentence)
+    ? sentence + '…' : sentence
 }
 
 /** Plain text of the whole message, for 复制 and 转任务. */
@@ -89,34 +92,39 @@ export function authorName(author: string, lookup: (author: string) => Bot | und
   )
 }
 
-export function quotePreview(message: Message, lookup: (author: string) => Bot | undefined, user?: string, excerpt?: string): QuotePreview {
+export function quotePreview(message: Message, lookup: (author: string) => Bot | undefined, user?: string, excerpt?: string, task?: Task): QuotePreview {
   const own = message.author === 'user'
   const taskId = 'taskId' in message && message.taskId ? message.taskId
-    : message.kind === 'dispatch_batch' ? message.items?.[0]?.taskId : undefined
+    : message.kind === 'dispatch_batch' ? message.items?.[0]?.taskId
+      : message.kind === 'text' ? message.quota?.taskIds[0] : undefined
   let card = true
   let text = ''
   switch (message.kind) {
     case 'text':
-      card = !!message.quota
-      text = message.statusSummary || message.text || message.detail || (message.images?.length ? `图片 · ${message.images.length} 张` : '')
+      card = !!message.quota || !!message.retry
+      text = message.quota ? '额度受限' : message.retry ? task?.title || '正在重试修复'
+        : message.text || message.statusSummary || message.detail || (message.images?.length ? `图片 · ${message.images.length} 张` : '')
       break
     case 'event': card = false; text = message.text; break
     case 'dispatch': text = message.title; break
     case 'dispatch_batch': text = message.items?.length > 1 ? `${message.items[0].title} 等 ${message.items.length} 项` : message.items?.[0]?.title ?? ''; break
-    case 'result': text = message.headline; break
+    case 'result':
+      text = task?.kind === 'plan' ? task.title : message.commit ? commitCardTitle(message.commit.count) : message.headline
+      break
     case 'decision': text = message.question; break
-    case 'prototype': text = message.note || `设计稿 v${message.version}`; break
+    case 'prototype': text = task?.title || `设计稿 v${message.version}`; break
     case 'investigation': text = message.title; break
   }
   const clipped = excerpt?.replace(/\s+/g, ' ').trim()
   return {
     id: message.id,
     author: authorName(message.author, lookup, user),
+    bot: lookup(message.author),
     own,
     card: card && !clipped,
-    taskId: card && !clipped ? taskId : undefined,
+    taskId,
     at: Number.isFinite(message.at) ? message.at : undefined,
-    summary: clipped || firstCoreSentence(text || '') || '消息',
+    summary: clipped || (card ? toPlainText(text) : firstCoreSentence(text)) || '消息',
     ...(clipped && { excerpt: true }),
   }
 }
@@ -141,309 +149,274 @@ function useNow() {
   return now
 }
 
-function QuoteChip({ id }: { id: string }) {
-  return <span className="inline-flex h-4 shrink-0 items-center rounded bg-background/80 px-1 font-mono text-[11px] leading-none text-foreground">{id}</span>
-}
-
-/** Speaker line: 发言人 · T-60 / 发言人 · 14:20 / 你（我） · 刚刚 */
-function QuoteHead({ quote, now }: { quote: QuotePreview; now: number }) {
-  const meta = quoteMeta(quote, now)
+function QuoteHead({ quote, now, composer }: { quote: QuotePreview; now: number; composer?: boolean }) {
+  const taskId = (composer || quote.card || quote.excerpt) && quote.taskId
+  const meta = !taskId || quote.own ? quoteMeta(quote, now) : undefined
   return (
-    <span className="flex h-[18px] min-w-0 items-center gap-1 text-xs leading-[18px]">
+    <span className="flex min-w-0 items-center gap-1.5 text-xs leading-4">
+      <span className="grid size-4 shrink-0 place-items-center overflow-hidden rounded-full bg-background/75 text-muted-foreground" aria-hidden>
+        {quote.bot ? <BotAvatar bot={quote.bot} role={quote.bot.role} size={16} /> : <UserRound className="size-3" />}
+      </span>
       <span className="min-w-0 truncate font-semibold text-foreground">{quote.own ? '你（我）' : quote.author}</span>
-      {(quote.taskId || meta) && <span className="shrink-0 text-muted-foreground" aria-hidden>·</span>}
-      {quote.taskId ? <QuoteChip id={quote.taskId} /> : meta && <span className="shrink-0 text-muted-foreground tabular-nums">{meta}</span>}
+      {meta && <span className="shrink-0 text-muted-foreground tabular-nums">· {meta}</span>}
+      {taskId && <Pill tone="neutral" className="h-4 bg-background/80 px-1.5 font-mono text-[11px] leading-none text-foreground">
+        <span className="size-1.5 rounded-full bg-primary" aria-hidden />{taskId}
+      </Pill>}
     </span>
   )
 }
 
-function QuoteBody({ quote, className }: { quote: QuotePreview; className?: string }) {
-  const text = quote.excerpt ? `「${quote.summary}」` : quote.summary
-  return (
-    <span className={cn('block min-w-0 text-xs leading-[18px] text-muted-foreground [overflow-wrap:anywhere]',
-      quote.card ? 'truncate' : 'line-clamp-2', className)}>{text}</span>
-  )
-}
-
-export function quoteLabel(quote: QuotePreview) {
+function quoteLabel(quote: QuotePreview) {
   return [quote.own ? '你（我）' : quote.author, quote.taskId, quote.summary].filter(Boolean).join('，')
 }
 
 export function ComposerQuote({ quote, onRemove }: { quote: QuotePreview; onRemove: () => void }) {
   const now = useNow()
   return (
-    <div data-testid="composer-quote" className="mx-1.5 mb-1.5 mt-1.5 flex min-w-0 items-center gap-2 rounded-xl bg-muted py-1.5 ps-2.5 min-[769px]:mx-0 min-[769px]:mt-0">
-      <Reply className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-      <div id="composer-quote" className="min-w-0 flex-1" aria-live="polite">
+    <div data-testid="composer-quote" className="mb-2 flex min-w-0 items-center gap-2 rounded-xl border bg-muted/50 px-2.5 py-0.5">
+      <Quote className="size-3.5 shrink-0 text-primary" aria-hidden />
+      <div id="composer-quote" className="min-w-0 flex-1 py-1" aria-live="polite">
         <span className="sr-only">正在引用</span>
-        <QuoteHead quote={quote} now={now} />
-        <span className="block min-w-0 truncate text-xs leading-[18px] text-muted-foreground">「{quote.summary}」</span>
+        <QuoteHead quote={quote} now={now} composer />
+        <span className="mt-0.5 block min-w-0 truncate text-xs leading-4 text-muted-foreground" title={quote.summary}>
+          {quote.excerpt ? `「${quote.summary}」` : quote.summary}
+        </span>
       </div>
-      <Button type="button" variant="ghost" size="icon" className="me-0.5 text-muted-foreground [@media(pointer:coarse)]:size-11" aria-label="取消引用" title="取消引用（Esc）" onClick={onRemove}>
+      <Button type="button" variant="ghost" size="icon" className="shrink-0 text-muted-foreground [@media(pointer:coarse)]:size-11" aria-label="取消引用" title="取消引用（Esc）" onClick={onRemove}>
         <X aria-hidden />
       </Button>
     </div>
   )
 }
 
-/** Quote block above a sent bubble. One level only; tap to jump back to the source. */
-export function SentQuote({ quote, own, onLocate }: { quote?: QuotePreview; own?: boolean; onLocate: () => void }) {
+export function SentQuote({ quote, onLocate }: { quote?: QuotePreview; onLocate: () => void }) {
   const now = useNow()
-  const className = 'mb-1 flex w-fit min-w-0 max-w-full gap-1.5 rounded-xl bg-muted px-2.5 py-[3px] text-start text-muted-foreground'
+  const frame = 'flex w-full min-w-0 items-start gap-2 rounded-lg bg-background/70 px-2.5 py-1 text-start text-muted-foreground'
   if (!quote) {
-    return (
-      <div className={cn(className, 'min-h-8 items-center text-xs')}>
-        <Reply className="size-3.5 shrink-0" aria-hidden />
-        <span>原消息不可用</span>
-      </div>
-    )
+    return <div className={cn(frame, 'items-center text-xs')}>
+      <Quote className="size-3.5 shrink-0" aria-hidden />原消息不可用
+    </div>
   }
   return (
     <button type="button" data-quote-block={quote.card ? 'card' : quote.excerpt ? 'excerpt' : 'text'} data-quote-depth="1"
-      className={cn(className, own ? 'mb-0 ms-auto' : '', 'items-start outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50',
-        quote.card && 'max-h-[42px]',
-        // Touch keeps a 44px hit area without growing the block past 42px.
-        'relative after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:min-h-full after:-translate-y-1/2')}
-      aria-label={`定位原消息，${quoteLabel(quote)}`} title={`${quote.own ? '你（我）' : quote.author}：${quote.summary}`} onClick={onLocate}>
-      <Reply className="mt-[2px] size-3.5 shrink-0" aria-hidden />
-      <span className="block min-w-0 overflow-hidden">
+      className={cn(frame, 'relative outline-none transition-colors hover:bg-background focus-visible:ring-3 focus-visible:ring-ring/50',
+        'after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:min-h-full after:-translate-y-1/2')}
+      aria-label={`定位原消息，${quoteLabel(quote)}`} title={quoteLabel(quote)} onClick={onLocate}>
+      <Quote className={cn('mt-px size-3.5 shrink-0', quote.own ? 'text-muted-foreground' : quote.card || quote.excerpt ? 'text-primary' : 'text-info')} aria-hidden />
+      <span className="block min-w-0 flex-1">
         <QuoteHead quote={quote} now={now} />
-        <QuoteBody quote={quote} />
+        <span className={cn('mt-0.5 min-w-0 text-xs leading-4 [overflow-wrap:anywhere]',
+          quote.card ? 'block truncate text-foreground' : 'line-clamp-2')}>
+          {quote.excerpt ? `「${quote.summary}」` : quote.summary}
+        </span>
       </span>
     </button>
   )
 }
 
-/** Wait for the smooth scroll to settle, then flash; already-visible targets flash right away. */
-function afterScroll(done: () => void) {
-  let finished = false
-  const finish = () => {
-    if (finished) return
-    finished = true
-    window.removeEventListener('scrollend', finish, true)
-    window.clearTimeout(fallback)
-    done()
-  }
-  window.addEventListener('scrollend', finish, true)
-  const fallback = window.setTimeout(finish, 700)
-}
-
-export function useQuoteNavigation(list: RefObject<HTMLOListElement | null>, releaseFollow: () => void) {
-  const [highlightedQuote, setHighlightedQuote] = useState<string>()
-  const timer = useRef<number>(undefined)
-  useEffect(() => () => window.clearTimeout(timer.current), [])
+export function useQuoteNavigation(list: RefObject<HTMLOListElement | null>, releaseFollow: () => void, scrollParent: (element: HTMLElement | null) => HTMLElement) {
+  const [highlightedQuote, setHighlightedQuote] = useState<{ id: string }>()
+  const cancelJump = useRef<() => void>(undefined)
+  useEffect(() => () => cancelJump.current?.(), [])
 
   function locateQuote(messageId: string) {
     const target = list.current?.querySelector<HTMLElement>(`[data-quote-source="${CSS.escape(messageId)}"]`)
     if (!target) return
+    cancelJump.current?.()
+    setHighlightedQuote(undefined)
     releaseFollow()
     for (let ancestor = target.parentElement; ancestor && ancestor !== list.current; ancestor = ancestor.parentElement) {
       if (ancestor instanceof HTMLDetailsElement) ancestor.open = true
     }
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const scroller = scrollParent(list.current)
+    const scrollEventTarget = scroller === document.scrollingElement ? document : scroller
     const rect = target.getBoundingClientRect()
-    const visible = rect.top >= 0 && rect.bottom <= window.innerHeight
-    setHighlightedQuote(undefined)
-    window.clearTimeout(timer.current)
-    target.scrollIntoView({ behavior: reduce ? 'instant' : 'smooth', block: 'center', inline: 'nearest' })
-    const flash = () => {
-      setHighlightedQuote(messageId)
-      timer.current = window.setTimeout(() => setHighlightedQuote(undefined), 1200)
+    const top = Math.max(0, Math.min(scroller.scrollHeight - scroller.clientHeight,
+      scroller.scrollTop + rect.top - scroller.getBoundingClientRect().top + (rect.height - scroller.clientHeight) / 2))
+    const instant = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    let fallback: number | undefined
+    let timer: number | undefined
+    let frame: number | undefined
+    function flash() {
+      scrollEventTarget.removeEventListener('scrollend', flash)
+      window.clearTimeout(fallback)
+      setHighlightedQuote({ id: messageId })
+      timer = window.setTimeout(() => setHighlightedQuote(undefined), 1200)
     }
-    if (reduce || visible) requestAnimationFrame(flash)
-    else afterScroll(flash)
+    cancelJump.current = () => {
+      scrollEventTarget.removeEventListener('scrollend', flash)
+      window.clearTimeout(fallback)
+      window.clearTimeout(timer)
+      if (frame !== undefined) window.cancelAnimationFrame(frame)
+    }
+    if (instant || Math.abs(top - scroller.scrollTop) < 1) {
+      scroller.scrollTo({ top, behavior: 'instant' })
+      frame = window.requestAnimationFrame(flash)
+    } else {
+      scrollEventTarget.addEventListener('scrollend', flash, { once: true })
+      fallback = window.setTimeout(flash, 700)
+      scroller.scrollTo({ top, behavior: 'smooth' })
+    }
   }
 
-  return { highlightedQuote, locateQuote }
+  return { highlightedQuote: highlightedQuote?.id, locateQuote }
 }
 
 const SWIPE_TRIGGER = 48
-const SWIPE_MAX = 72
+const DESKTOP_QUOTE = '(min-width: 768px) and (hover: hover) and (pointer: fine)'
 
-export function QuoteSource({ messageId, own, highlighted, onQuote, onQuoteExcerpt, onCopy, onToTask, children }: {
+export function QuoteSource({ messageId, fit, highlighted, onQuote, onQuoteExcerpt, onCopy, onToTask, children }: {
   messageId: string
-  own: boolean
+  fit?: boolean
   highlighted: boolean
-  onQuote: () => void
+  onQuote: (touch?: boolean) => void
   onQuoteExcerpt: (text: string) => void
   onCopy: () => void
   onToTask: () => void
   children: ReactNode
 }) {
-  const [open, setOpen] = useState(false)
   const [drag, setDrag] = useState(0)
-  const [selection, setSelection] = useState<{ text: string; x: number; y: number }>()
+  const [selection, setSelection] = useState<{ text: string; x: number; y: number; below: boolean }>()
   const wrapper = useRef<HTMLDivElement>(null)
-  const gesture = useRef<{ pointerId: number; x: number; y: number; timer: number; canSwipe: boolean } | null>(null)
-  const held = useRef(false)
-  const cancelPress = () => {
-    if (gesture.current) window.clearTimeout(gesture.current.timer)
-    gesture.current = null
-    setDrag(0)
-  }
-  useEffect(() => () => window.clearTimeout(gesture.current?.timer), [])
-  useEffect(() => {
-    if (!open) return
-    const dismiss = (event: globalThis.PointerEvent) => {
-      if (event.target instanceof Node && !wrapper.current?.contains(event.target)) setOpen(false)
-    }
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false)
-    }
-    document.addEventListener('pointerdown', dismiss, true)
-    document.addEventListener('keydown', escape)
-    return () => {
-      document.removeEventListener('pointerdown', dismiss, true)
-      document.removeEventListener('keydown', escape)
-    }
-  }, [open])
-  // The 引用选中片段 entry follows the selection and goes away once it collapses or leaves this message.
+  const content = useRef<HTMLDivElement>(null)
+  const gesture = useRef<{ pointerId: number; x: number; y: number; horizontal: boolean } | null>(null)
+  const suppressClickUntil = useRef(0)
+
   useEffect(() => {
     if (!selection) return
+    const cancel = () => setSelection(undefined)
     const check = () => {
       const current = window.getSelection()
-      if (!current || current.isCollapsed || !wrapper.current?.contains(current.anchorNode)) setSelection(undefined)
+      if (!current || current.isCollapsed || current.toString().trim() !== selection.text) cancel()
+    }
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') cancel()
     }
     document.addEventListener('selectionchange', check)
-    return () => document.removeEventListener('selectionchange', check)
+    document.addEventListener('keydown', escape)
+    window.addEventListener('resize', cancel)
+    return () => {
+      document.removeEventListener('selectionchange', check)
+      document.removeEventListener('keydown', escape)
+      window.removeEventListener('resize', cancel)
+    }
   }, [selection])
 
   function readSelection() {
+    if (!window.matchMedia(DESKTOP_QUOTE).matches) return
     const current = window.getSelection()
     const box = wrapper.current
-    if (!current || current.isCollapsed || !box || current.rangeCount === 0) return setSelection(undefined)
+    const bounds = box?.closest('.quote-log')?.getBoundingClientRect()
+    if (!current || current.isCollapsed || !box || !bounds || !current.rangeCount) return setSelection(undefined)
     const range = current.getRangeAt(0)
-    if (!box.contains(range.commonAncestorContainer)) return setSelection(undefined)
-    const text = current.toString().replace(/\s+/g, ' ').trim()
+    if (!content.current?.contains(range.commonAncestorContainer) ||
+        Array.from(content.current.querySelectorAll('[data-quote-block]')).some((quote) => range.intersectsNode(quote))) {
+      return setSelection(undefined)
+    }
+    const text = current.toString().trim()
     if (!text) return setSelection(undefined)
     const rect = range.getBoundingClientRect()
     const outer = box.getBoundingClientRect()
-    const x = Math.min(Math.max(rect.left + rect.width / 2 - outer.left, 64), Math.max(outer.width - 64, 64))
-    setSelection({ text, x, y: rect.bottom - outer.top + 6 })
+    const x = Math.min(Math.max(rect.left + rect.width / 2, bounds.left + 82), bounds.right - 82)
+    const viewportTop = box.closest('.quote-log')?.parentElement?.getBoundingClientRect().top ?? 0
+    const below = rect.top < viewportTop + 40
+    setSelection({ text, x: x - outer.left, y: (below ? rect.bottom + 6 : rect.top - 6) - outer.top, below })
   }
 
-  function startPress(event: PointerEvent<HTMLDivElement>) {
-    if (!event.isPrimary) return
-    held.current = false
-    if (event.pointerType === 'mouse' ||
-        (event.target instanceof Element && event.target.closest('[data-quote-control]'))) return
-    cancelPress()
-    gesture.current = {
-      pointerId: event.pointerId, x: event.clientX, y: event.clientY,
-      canSwipe: event.pointerType === 'touch',
-      timer: window.setTimeout(() => {
-        held.current = true
-        setDrag(0)
-        setOpen(true)
-      }, 420),
+  function resetSwipe() {
+    gesture.current = null
+    setDrag(0)
+  }
+
+  function startSwipe(event: PointerEvent<HTMLDivElement>) {
+    if (!event.isPrimary || event.pointerType !== 'touch' || window.matchMedia(DESKTOP_QUOTE).matches) return
+    suppressClickUntil.current = 0
+    gesture.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, horizontal: false }
+  }
+
+  function moveSwipe(event: PointerEvent<HTMLDivElement>) {
+    const start = gesture.current
+    if (!start || start.pointerId !== event.pointerId) return
+    const dx = event.clientX - start.x
+    const dy = Math.abs(event.clientY - start.y)
+    if (!start.horizontal) {
+      if (dx < -8 || (dy > 8 && dx < dy * 1.5)) return resetSwipe()
+      if (dx < 8) return
+      start.horizontal = true
+      event.currentTarget.setPointerCapture(event.pointerId)
     }
+    setDrag(Math.min(64, Math.max(0, dx * 0.6)))
   }
 
-  function movePress(event: PointerEvent<HTMLDivElement>) {
-    const press = gesture.current
-    if (!press || press.pointerId !== event.pointerId) return
-    const dx = event.clientX - press.x
-    const dy = Math.abs(event.clientY - press.y)
-    if (Math.hypot(dx, dy) > 10) window.clearTimeout(press.timer)
-    if (dx < -10 || (dy > 12 && dy > dx)) press.canSwipe = false
-    // The bubble follows the finger with resistance and reveals the reply icon behind it.
-    setDrag(press.canSwipe && !held.current && dx > 0 ? Math.min(SWIPE_MAX, dx * 0.6) : 0)
+  function endSwipe(event: PointerEvent<HTMLDivElement>) {
+    const start = gesture.current
+    if (!start || start.pointerId !== event.pointerId) return
+    resetSwipe()
+    const dx = event.clientX - start.x
+    const dy = Math.abs(event.clientY - start.y)
+    if (start.horizontal) suppressClickUntil.current = performance.now() + 400
+    if (dx >= SWIPE_TRIGGER && dx >= dy * 1.5) onQuote(true)
   }
 
-  function endPress(event: PointerEvent<HTMLDivElement>) {
-    const press = gesture.current
-    if (!press || press.pointerId !== event.pointerId) return
-    cancelPress()
-    const dx = event.clientX - press.x
-    const dy = Math.abs(event.clientY - press.y)
-    if (!press.canSwipe || held.current || dx < SWIPE_TRIGGER || dx < dy * 1.5) return
-    held.current = true
-    setOpen(false)
-    navigator.vibrate?.(8)
-    onQuote()
-  }
-
-  const toolbarButton = 'h-7 gap-1 px-2 text-xs [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:px-3'
-  const actions = (close: () => void) => (
-    <>
-      <Button type="button" variant="ghost" className={toolbarButton} onClick={() => { close(); onQuote() }}>
-        <Reply className="size-3.5" aria-hidden />引用
-      </Button>
-      <Button type="button" variant="ghost" className={toolbarButton} onClick={() => { close(); onCopy() }}>
-        <Copy className="size-3.5" aria-hidden />复制
-      </Button>
-      <Button type="button" variant="ghost" className={toolbarButton} onClick={() => { close(); onToTask() }}>
-        <ListPlus className="size-3.5" aria-hidden />转任务
-      </Button>
-    </>
-  )
+  const toolbarButton = 'h-8 min-w-8 gap-1 px-0 text-xs'
   const swipeReady = drag >= SWIPE_TRIGGER * 0.6
 
   return (
-    <div ref={wrapper} data-quote-source={messageId} data-quote-highlighted={highlighted || undefined}
-      className={cn('group/quote relative rounded-xl [touch-action:pan-y_pinch-zoom]', highlighted && 'quote-flash', drag > 0 && '[overflow-x:clip]')}
-      onPointerDown={startPress}
-      onPointerMove={movePress}
-      onPointerUp={endPress}
-      onPointerCancel={(event) => {
-        if (gesture.current?.pointerId === event.pointerId) cancelPress()
-      }}
-      onMouseUp={(event) => {
-        if (event.target instanceof Element && event.target.closest('[data-quote-control]')) return
-        window.setTimeout(readSelection, 0)
-      }}
-      onContextMenu={(event) => {
-        if (gesture.current || held.current) event.preventDefault()
-      }}
-      onClickCapture={(event) => {
-        if (held.current && !(event.target instanceof Element && event.target.closest('[data-quote-control]'))) {
-          event.preventDefault()
-          event.stopPropagation()
-          held.current = false
-        }
-      }}>
+    <div ref={wrapper} data-quote-source={messageId} data-quote-highlighted={highlighted || undefined} data-quote-selection={!!selection || undefined}
+      className={cn("quote-source relative min-w-0 max-w-full rounded-2xl", fit && "w-fit")}>
       {drag > 0 && (
         <span aria-hidden data-swipe-hint
-          className={cn('pointer-events-none absolute start-0 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-full transition-colors',
+          className={cn('pointer-events-none absolute top-1/2 left-0 grid size-7 -translate-y-1/2 place-items-center rounded-full transition-colors',
             swipeReady ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground')}
-          style={{ opacity: Math.min(1, drag / (SWIPE_TRIGGER * 0.6)), transform: `translate(${Math.max(0, drag - 40)}px, -50%) scale(${swipeReady ? 1 : 0.85})` }}>
+          style={{ opacity: Math.min(1, drag / (SWIPE_TRIGGER * 0.6)) }}>
           <Reply className="size-4" />
         </span>
       )}
-      <div className={cn('rounded-xl motion-safe:transition-transform', drag > 0 ? 'duration-0' : 'duration-200')}
-        style={drag > 0 ? { transform: `translateX(${drag}px)` } : undefined}>
+      <div ref={content} data-quote-content className={cn('relative rounded-2xl [touch-action:pan-y_pinch-zoom] motion-safe:transition-transform',
+          drag > 0 ? 'duration-0' : 'duration-200', highlighted && 'quote-flash')}
+        style={drag > 0 ? { transform: `translateX(${drag}px)` } : undefined}
+        onPointerDown={startSwipe} onPointerMove={moveSwipe} onPointerUp={endSwipe}
+        onPointerCancel={(event) => {
+          if (gesture.current?.pointerId === event.pointerId) resetSwipe()
+        }}
+        onLostPointerCapture={(event) => {
+          if (event.target === event.currentTarget && gesture.current?.pointerId === event.pointerId) resetSwipe()
+        }}
+        onMouseUp={() => window.requestAnimationFrame(readSelection)}
+        onClickCapture={(event) => {
+          if (suppressClickUntil.current > performance.now()) {
+            event.preventDefault()
+            event.stopPropagation()
+            suppressClickUntil.current = 0
+          }
+        }}>
         {children}
       </div>
-      {open ? (
-        <div data-quote-control role="toolbar" aria-label="消息操作"
-          className={cn('mt-1 flex w-fit items-center gap-0.5 rounded-xl border bg-popover p-0.5 shadow-sm', own ? 'ms-auto' : 'ms-[42px]')}>
-          {actions(() => setOpen(false))}
-        </div>
-      ) : (
-        <div data-quote-control role="toolbar" aria-label="消息操作"
-          className={cn('absolute -top-3 z-[2] flex items-center gap-0.5 rounded-lg border bg-popover p-0.5 shadow-sm',
-            'pointer-events-none opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100',
-            '[@media(hover:hover)]:group-hover/quote:pointer-events-auto [@media(hover:hover)]:group-hover/quote:opacity-100',
-            selection && '!pointer-events-none !opacity-0',
-            own ? 'start-0' : 'end-0')}>
-          {actions(() => undefined)}
-        </div>
-      )}
+      <div data-quote-toolbar role="group" aria-label="消息操作" className="quote-toolbar absolute top-1/2 left-full z-[2] -translate-y-1/2 items-center rounded-xl border bg-popover p-0.5 text-popover-foreground shadow-sm">
+        <Button type="button" variant="ghost" className={toolbarButton} aria-label="引用" title="引用" onClick={() => onQuote()}>
+          <Reply className="size-3.5" aria-hidden /><span>引用</span>
+        </Button>
+        <Button type="button" variant="ghost" className={toolbarButton} aria-label="复制" title="复制" onClick={onCopy}>
+          <Copy className="size-3.5" aria-hidden /><span>复制</span>
+        </Button>
+        <Button type="button" variant="ghost" className={toolbarButton} aria-label="转任务" title="转任务" onClick={onToTask}>
+          <ListPlus className="size-3.5" aria-hidden /><span>转任务</span>
+        </Button>
+      </div>
       {selection && (
-        <div data-quote-control className="absolute z-[3] -translate-x-1/2" style={{ left: selection.x, top: selection.y }}>
-          <Button type="button" variant="outline" className="h-8 gap-1 rounded-lg bg-popover px-2.5 text-xs shadow-sm"
+        <div className={cn('quote-selection absolute z-[3] -translate-x-1/2', !selection.below && '-translate-y-full')}
+          style={{ left: selection.x, top: selection.y }}>
+          <Button type="button" className="h-8 gap-1.5 rounded-lg bg-foreground px-2.5 text-xs text-background shadow-sm hover:bg-foreground/90"
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => {
-              const text = selection.text
-              setSelection(undefined)
               window.getSelection()?.removeAllRanges()
-              onQuoteExcerpt(text)
+              setSelection(undefined)
+              onQuoteExcerpt(selection.text)
             }}>
-            <TextQuote className="size-3.5" aria-hidden />引用选中片段
+            <Quote className="size-3.5" aria-hidden />引用选中片段
           </Button>
         </div>
       )}
     </div>
   )
 }
-

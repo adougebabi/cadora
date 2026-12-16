@@ -746,15 +746,73 @@ main:has(> .settings-page) { overscroll-behavior-y: contain; }
   transition: none;
 }
 
-/* Quote back-jump (I-209 ⑤): ~1.2s in-place flash on the source message, two soft pulses then fade. */
-@keyframes quote-flash {
-  0% { background-color: transparent; box-shadow: 0 0 0 0 transparent; }
-  15% { background-color: color-mix(in oklch, var(--primary) 16%, transparent); box-shadow: 0 0 0 2px color-mix(in oklch, var(--primary) 45%, transparent); }
-  40% { background-color: color-mix(in oklch, var(--primary) 6%, transparent); box-shadow: 0 0 0 2px color-mix(in oklch, var(--primary) 20%, transparent); }
-  60% { background-color: color-mix(in oklch, var(--primary) 16%, transparent); box-shadow: 0 0 0 2px color-mix(in oklch, var(--primary) 45%, transparent); }
-  100% { background-color: transparent; box-shadow: 0 0 0 0 transparent; }
+.quote-log {
+  container: quote-log / inline-size;
+  overflow-x: clip;
 }
-.quote-flash { animation: quote-flash 1.2s ease-out both; }
+
+.quote-reply-bubble {
+  border-color: color-mix(in oklch, var(--primary) 20%, var(--border));
+  background-color: color-mix(in oklch, var(--primary) 9%, var(--card));
+}
+
+.quote-toolbar,
+.quote-selection { display: none; }
+
+@media (min-width: 768px) and (hover: hover) and (pointer: fine) {
+  .quote-bot-lane,
+  .quote-own-lane { margin-inline-end: 110px; }
+
+  .quote-toolbar {
+    display: flex;
+    margin-left: 8px;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .quote-toolbar::before {
+    position: absolute;
+    inset: 0 100% 0 -9px;
+    content: "";
+  }
+
+  .quote-toolbar button > span { display: none; }
+  .quote-selection { display: block; }
+
+  .quote-source:not([data-quote-selection]):has(> [data-quote-content]:hover, > .quote-toolbar:hover, > .quote-toolbar :focus-visible) > .quote-toolbar {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  @container quote-log (width >= 600px) {
+    .quote-bot-lane,
+    .quote-own-lane { margin-inline-end: 182px; }
+    .quote-toolbar button { padding-inline: 8px; }
+    .quote-toolbar button > span { display: inline; }
+  }
+}
+
+/* A soft tint over the original bubble, including opaque cards. */
+.quote-flash::after {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  content: "";
+  background: color-mix(in oklch, var(--primary) 10%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in oklch, var(--primary) 44%, transparent);
+  animation: quote-flash 1.2s ease-out both;
+}
+
+@keyframes quote-flash {
+  0% { opacity: 0; }
+  15% { opacity: 1; }
+  40% { opacity: 0.4; }
+  60% { opacity: 0.8; }
+  100% { opacity: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .quote-flash { animation: none; background-color: color-mix(in oklch, var(--primary) 10%, transparent); }
+  .quote-flash::after { animation: none; }
 }

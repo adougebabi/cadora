@@ -249,22 +249,27 @@ export function MessageList({
   }
   const follow = useFollowBottom(end, listRef, lastKey, messages.length, autoScroll, latestSendingId)
   const { release: releaseFollow } = follow
-  const { highlightedQuote, locateQuote } = useQuoteNavigation(listRef, releaseFollow)
+  const { highlightedQuote, locateQuote } = useQuoteNavigation(listRef, releaseFollow, scrollParent)
   const selectQuote = useQuoteDrafts((s) => s.select)
   const sentExcerpts = useQuoteDrafts((s) => s.sentExcerpts)
   const user = useMe().data?.user
   const quoteSources = new Map(messages.filter(canQuote).map((m) => [m.id, m]))
 
-  function quoteMessage(message: Message, excerpt?: string) {
-    selectQuote(message.conversationId, quotePreview(message, lookup, user, excerpt))
-    document.getElementById(`composer-input-${message.conversationId}`)?.focus({ preventScroll: true })
+  function buildQuote(message: Message, excerpt?: string) {
+    const task = 'taskId' in message && message.taskId ? taskById.get(message.taskId) : undefined
+    return quotePreview(message, lookup, user, excerpt, task)
   }
 
-  function renderQuotedRow(message: Message, row: ReactNode) {
-    if (!canQuote(message)) return row
-    return (
-      <QuoteSource messageId={message.id} own={message.author === 'user'} highlighted={highlightedQuote === message.id}
-        onQuote={() => quoteMessage(message)}
+  function quoteMessage(message: Message, excerpt?: string, touch?: boolean) {
+    selectQuote(message.conversationId, buildQuote(message, excerpt))
+    if (!touch) document.getElementById(`composer-input-${message.conversationId}`)?.focus({ preventScroll: true })
+  }
+
+  function quoteSurface(message: Message) {
+    if (!canQuote(message)) return
+    return (bubble: ReactNode, fit?: boolean) => (
+      <QuoteSource fit={fit} messageId={message.id} highlighted={highlightedQuote === message.id}
+        onQuote={(touch) => quoteMessage(message, undefined, touch)}
         onQuoteExcerpt={(text) => quoteMessage(message, text)}
         onCopy={() => {
           const text = messagePlainText(message)
@@ -276,7 +281,7 @@ export function MessageList({
           const handled = pid && openNewTask(pid, firstCoreSentence(text).slice(0, 120), text)
           if (!handled) toast.success('已存成新建任务草稿，在项目群点「新建任务」继续')
         }}>
-        {row}
+        {bubble}
       </QuoteSource>
     )
   }
@@ -286,8 +291,8 @@ export function MessageList({
     if (!replyTo) return
     const source = quoteSources.get(replyTo)
     const excerpt = message.kind === 'text' ? sentExcerpts[excerptKey(message.conversationId, replyTo, message.text)] : undefined
-    const quote = source?.conversationId === message.conversationId ? quotePreview(source, lookup, user, excerpt) : undefined
-    return <SentQuote quote={quote} own={message.author === 'user'} onLocate={() => locateQuote(replyTo)} />
+    const quote = source?.conversationId === message.conversationId ? buildQuote(source, excerpt) : undefined
+    return <SentQuote quote={quote} onLocate={() => locateQuote(replyTo)} />
   }
 
   const isDirectPm = messages.some((m) => m.conversationId?.startsWith('pm:'))
@@ -324,7 +329,7 @@ export function MessageList({
 
   return (
     <MarkdownReferences.Provider value={references.standard}>
-    <ol ref={listRef} role="log" className="space-y-1 px-4 py-5 lg:px-6" aria-live="polite">
+    <ol ref={listRef} role="log" className="quote-log space-y-1 px-4 py-5 lg:px-6" aria-live="polite">
       {messages.map((m, i) => {
         const prev = messages[i - 1]
         const group = typeof m.conversationId === 'string' && m.conversationId.startsWith('group:')
@@ -370,8 +375,8 @@ export function MessageList({
                   return (
                     <MarkdownReferences.Provider key={update.id} value={group ? references.bubble : references.standard}>
                       <MessageBoundary message={update}>
-                        {renderQuotedRow(update, <MessageRow {...{directPm, compact, taskById, lookup, onTaskClick, highlightedDecision}} message={update}
-                          showHead={!sameUpdateAuthor} onRetry={retrySend} onDecisionClick={jumpToDecision} quote={renderSentQuote(update)} />)}
+                        <MessageRow quoteSurface={quoteSurface(update)} {...{directPm, compact, taskById, lookup, onTaskClick, highlightedDecision}} message={update}
+                          showHead={!sameUpdateAuthor} onRetry={retrySend} onDecisionClick={jumpToDecision} quote={renderSentQuote(update)} />
                       </MessageBoundary>
                     </MarkdownReferences.Provider>
                   )
@@ -406,7 +411,8 @@ export function MessageList({
             <MarkdownReferences.Provider value={group && (m.kind === 'event' || (m.kind === 'text' && !m.retry)) ? references.bubble : references.standard}>
               <MessageBoundary message={m}>
                 {newDay && <DaySeparator at={m.at} />}
-                {renderQuotedRow(m, <MessageRow
+                <MessageRow
+                  quoteSurface={quoteSurface(m)}
                   directPm={directPm}
                   compact={compact}
                   message={message}
@@ -419,7 +425,7 @@ export function MessageList({
                   onRetry={retrySend}
                   quote={renderSentQuote(m)}
                   newerDesign={m.kind === 'prototype' ? latestDesign.get(`${m.conversationId}|${m.taskId}`) : undefined}
-                />)}
+                />
               </MessageBoundary>
             </MarkdownReferences.Provider>
           </li>
@@ -512,6 +518,7 @@ function MessageRow({
   highlightedDecision,
   onRetry,
   quote,
+  quoteSurface,
   newerDesign,
 }: {
   directPm?: Bot
@@ -525,10 +532,12 @@ function MessageRow({
   highlightedDecision?: string | null
   onRetry?: RetryFn
   quote?: ReactNode
+  quoteSurface?: (bubble: ReactNode, fit?: boolean) => ReactNode
   /** Newest version of this design in the conversation (prototype cards only). */
   newerDesign?: number
 }) {
   const { t } = useTranslation()
+  const renderSurface = (bubble: ReactNode, fit?: boolean) => quoteSurface ? quoteSurface(bubble, fit) : bubble
   if (!message.kind || !message.author || !message.conversationId ||
       ((message.kind === 'text' || message.kind === 'event') && typeof message.text !== 'string')) {
     return <UnavailableMessage />
@@ -542,11 +551,11 @@ function MessageRow({
   const task = 'taskId' in m && m.taskId ? taskById.get(m.taskId) : undefined
   if (m.kind === 'event') {
     return (
-      <div className="flex items-center justify-center gap-2 py-1 before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
+      <div className={cn(quoteSurface && 'quote-bot-lane')}>{renderSurface(<div className="flex items-center justify-center gap-2 py-1 before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
         <p className="max-w-[85%] rounded-full border px-2.5 py-1 text-center text-xs text-muted-foreground [overflow-wrap:anywhere]">
           <InlineMarkdown text={m.text} />
         </p>
-      </div>
+      </div>)}</div>
     )
   }
   if (m.author === 'user' && m.kind === 'text') {
@@ -569,39 +578,39 @@ function MessageRow({
         ? m.taskId + ' '
         : ''
     const reference = draftDecisionId
-      ? <DraftRef id={draftDecisionId} own={!failed} onClick={onDecisionClick} />
+      ? <DraftRef id={draftDecisionId} own={!failed && !quote} onClick={onDecisionClick} />
       : m.taskId && <TaskChip id={m.taskId} task={task} bot={task?.botId ? lookup(task.botId) : undefined} onClick={onTaskClick} />
-    const mention = target && <Mention bot={target} own={!failed} />
+    const mention = target && <Mention bot={target} own={!failed && !quote} />
     const hasText = m.text.trim() !== '' || !!m.detail || !!target
     return (
-      <div className="flex flex-col items-end gap-1.5">
-        {quote && <div className="flex max-w-[86%] justify-end sm:max-w-[80%] lg:max-w-xl">{quote}</div>}
-        <div className="flex max-w-[86%] items-end gap-2 sm:max-w-[80%] lg:max-w-xl">
+      <div className="quote-own-lane flex flex-col items-end gap-1.5">
+        <div className="flex min-w-0 max-w-[86%] items-end gap-2 sm:max-w-[80%] lg:max-w-xl">
           {sending && <SendingIndicator />}
-          <ChatCard
+          {renderSurface(<ChatCard
             bubble
             busy={sending}
             className={cn(
               'rounded-ee-md text-[15px]',
               failed
                 ? 'border border-[color-mix(in_oklch,var(--destructive)_35%,var(--border))] bg-card text-foreground'
-                : 'chat-own border-0 bg-primary text-primary-foreground',
+                : quote ? 'chat-own quote-reply-bubble text-foreground' : 'chat-own border-0 bg-primary text-primary-foreground',
             )}
           >
-            {images.length > 0 && <BubbleImages images={images} tone={failed ? 'card' : 'primary'} />}
+            {quote && <div className="min-w-0 px-1.5 pt-1.5">{quote}</div>}
+            {images.length > 0 && <BubbleImages images={images} tone={failed || quote ? 'card' : 'primary'} />}
             {hasText && (
               <div className={cn('px-3.5', images.length > 0 ? 'pt-0.5 pb-2' : 'py-2')}>
                 <MessageBody message={m} compact={compact}>
                   <Markdown
                     text={prefix ? m.text.slice(prefix.length) : m.text}
-                    tone={failed ? 'card' : 'primary'}
+                    tone={failed || quote ? 'card' : 'primary'}
                     lead={prefix ? (draftDecisionId ? <span className="-mr-1">{mention}{mention && ' '}{reference}{' '}</span> : <>{mention}{mention && ' '}{reference}</>) : mention}
                     trail={!prefix && reference}
                   />
                 </MessageBody>
               </div>
             )}
-          </ChatCard>
+          </ChatCard>)}
         </div>
         {noVision && <NoVisionActions m={m} onRetry={onRetry} />}
         {failed && m.taskId && (
@@ -665,7 +674,7 @@ function MessageRow({
           </span>
         )}
       </div>}</div>
-      <div className={cn('min-w-0 flex-1', width)}>
+      <div className={cn('min-w-0 flex-1', quoteSurface && 'quote-bot-lane', width)}>
         {showHead && (
           <div className={cn("mb-1 flex flex-wrap items-center gap-x-2 gap-y-1", framed && "mb-1.5 gap-x-1.5")}>
             <span className="text-sm font-semibold [overflow-wrap:anywhere]">{headerBot?.name ?? name}</span>
@@ -677,6 +686,7 @@ function MessageRow({
           </div>
         )}
         {quote}
+        {renderSurface(<>
         {compact && !framed && m.kind === 'decision' && m.resolved && !m.chosen ?
           <p className="py-2 text-sm text-muted-foreground">已处理 · {m.question}（未记录选项）</p>
           : compact && group && m.kind === 'decision' && m.resolved && m.chosen ?
@@ -701,6 +711,7 @@ function MessageRow({
         {m.kind === 'prototype' && <PrototypeCard recipient={lookup(m.handoffBotId ?? task?.botId ?? '')} m={m} labels={task?.labels} onTaskClick={onTaskClick} supersededBy={newerDesign && newerDesign > m.version ? newerDesign : undefined} />}
         {m.kind === 'investigation' && <InvestigationCard m={m} taskById={taskById} onTaskClick={onTaskClick} />}
         </>}
+        </>, !hasCard)}
       </div>
     </div>
   )
@@ -1524,11 +1535,11 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
           submit()
         }}
       >
+        {quote && <ComposerQuote quote={quote} onRemove={() => {
+          selectQuote(conversationId)
+          focusInput()
+        }} />}
         <div data-testid="composer-frame" className="max-[769px]:rounded-[24px] max-[769px]:p-0 rounded-2xl border bg-card p-2 transition-shadow focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
-          {quote && <ComposerQuote quote={quote} onRemove={() => {
-            selectQuote(conversationId)
-            focusInput()
-          }} />}
           <AttachTray conversationId={conversationId} onFocusInput={focusInput} />
           <AttachNoticeBar conversationId={conversationId} onFocusInput={focusInput} />
           <div className="max-[769px]:flex max-[769px]:items-center">
