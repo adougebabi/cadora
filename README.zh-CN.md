@@ -50,7 +50,7 @@ curl -fsSL https://cadora.example.com/install.sh | sh -s -- space --invite CODE 
 
 ### 3. 新建项目
 
-先在「设置 → 模型来源」里配置 PM 用的模型（没配之前 PM 用规则版的 mock）。然后「消息 → 新建项目」：接入检查会确认每个空间能读写仓库；通过 PR 合并时，还会检查 `gh` 是否已登录，失败时会给出修复命令。bot 在项目设置里添加。
+先在「设置 → 引擎 → API 引擎」里加一个模型（Anthropic 或 OpenAI 兼容接口），再在项目 PM 的 bot 卡片里选它；新项目的 PM 会自动用一个可用的实例（一个实例都没有时 PM 用规则版的 mock）。然后「消息 → 新建项目」：接入检查会确认每个空间能读写仓库；通过 PR 合并时，还会检查 `gh` 是否已登录，失败时会给出修复命令。bot 在项目设置里添加。
 
 引擎：内置 Claude Code、Codex、OpenCode 和 Antigravity（`agy`，在每个空间上先用 `agy` 登录一次）。其他编程 CLI 也能当引擎：「设置 → 自定义引擎」填一条 shell 命令（可用 `{prompt}` / `{prompt_file}` 占位），装了这个程序的空间都会提供它。
 

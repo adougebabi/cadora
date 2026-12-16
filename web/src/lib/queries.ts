@@ -16,7 +16,7 @@ import {
 } from './sidebar-cache'
 import { actionLines, assignmentLine, withActionEcho } from '@/store/action-echo'
 import { EMPTY_OUTBOX, mergeMessages, retryOptimistic, sendOptimistic, useOutbox } from '@/store/outbox'
-import type { ApiInstance, ApiInstanceInput, Bot, ChatImage, Conversation, CustomEngine, Me, Message, NewProject, Project, ProjectSettings, ProviderInput, QuotaWindowKey, Role, StepSkip, Task } from './types'
+import type { ApiInstance, ApiInstanceInput, Bot, ChatImage, Conversation, CustomEngine, Me, Message, NewProject, Project, ProjectSettings, QuotaWindowKey, Role, StepSkip, Task } from './types'
 import { useLive } from './live'
 import { noteReason } from './request'
 import { withStatusUpdateDefaults } from './status-update'
@@ -371,15 +371,13 @@ export function useDeleteSpace() {
   return useMutation({ mutationFn: (id: string) => api.deleteSpace(id), onSuccess: done })
 }
 export const useProvider = () => useQuery({ queryKey: ['provider'], queryFn: api.provider })
-export function useSaveProvider() {
+/** The helper model: an API engine instance key, or '' for each project's PM model. */
+export function useSaveAssist() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (v: ProviderInput) => api.saveProvider(v),
-    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: ['provider'] }), qc.invalidateQueries({ queryKey: ['me'] })]),
+    mutationFn: (engine: string) => api.saveAssist(engine),
+    onSuccess: v => qc.setQueryData(['provider'], v),
   })
-}
-export function useTestProvider() {
-  return useMutation({ mutationFn: ({ target, ...v }: ProviderInput & { target?: 'assist' }) => api.testProvider(v, target) })
 }
 export const useMe = () => useQuery({ queryKey: ['me'], queryFn: api.me, retry: false, staleTime: Infinity })
 

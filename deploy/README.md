@@ -28,9 +28,10 @@ printf '%s\n' 'a long password' | docker compose exec -T cadora cadora user set-
     `CADORA_BIND=127.0.0.1` so the plain-HTTP port is not exposed.
   - Ports published by Docker bypass ufw. To keep 8740 off the internet, use `CADORA_BIND=127.0.0.1` as above or
     your cloud provider's security group.
-- **Model.** PM's model (any OpenAI-compatible API) is set in the app: Settings → 模型来源. Enter the URL, key and
-  model, test the connection, save; it applies at once without a restart. `CADORA_PROVIDER_*` variables from an
-  older `.env` are imported on first start and can be removed afterwards.
+- **Model.** PM's model is an API engine instance (Anthropic or OpenAI-compatible), added in the app under
+  Settings → 引擎 → API 引擎 and picked on each project's PM bot card; changes apply at once without a restart.
+  `CADORA_PROVIDER_*` variables from an older `.env`, and the old「设置 → 模型来源」settings, become an API engine
+  instance on first start and every PM uses it; the variables can be removed afterwards.
 - **Data** lives in the `cadora-data` volume (one SQLite file and prototype files). Backup:
   `docker compose exec cadora cadora backup /data/backup.db`, then copy it out of the volume. Before a schema upgrade,
   startup writes and checks `control.db.v<old version>-<time>.bak` next to the database and does not upgrade if the

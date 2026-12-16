@@ -62,7 +62,7 @@ func imageServer(t *testing.T, p provider.Provider) (*client, *store.Store) {
 	if err := st.SetPassword("me", "correct horse battery"); err != nil {
 		t.Fatal(err)
 	}
-	handler := (&api.Server{Store: st, Events: events.New(), DataDir: dir, Provider: provider.NewSwitch(p)}).Handler(nil)
+	handler := (&api.Server{Store: st, Events: events.New(), DataDir: dir, Models: fixedModels{p}}).Handler(nil)
 	jar, _ := cookiejar.New(nil)
 	c := &client{t: t, base: "http://app.test", http: &http.Client{Jar: jar, Transport: handlerTransport{handler}}, store: st}
 	c.login()
@@ -190,3 +190,9 @@ func TestFeedbackImages(t *testing.T) {
 		t.Fatalf("prototype: %d %v", status, res)
 	}
 }
+
+// fixedModels gives every project the same PM model.
+type fixedModels struct{ p provider.Provider }
+
+func (f fixedModels) PM(string) provider.Provider    { return f.p }
+func (f fixedModels) AssistName() (key, name string) { return "", "" }

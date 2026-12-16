@@ -211,6 +211,13 @@ func (s *Store) UpdateBot(id string, p BotPatch) (*model.Bot, error) {
 				}
 			}
 		}
+		if p.Engine != nil || p.Fallback != nil {
+			var role string
+			tx.QueryRow("SELECT role FROM bots WHERE id=?", id).Scan(&role)
+			if err := pmEngineAllowed(role, p.Engine, p.Fallback); err != nil {
+				return err
+			}
+		}
 		res, err := tx.Exec(`UPDATE bots SET
 			name = COALESCE(?, name),
 			avatar = COALESCE(?, avatar),

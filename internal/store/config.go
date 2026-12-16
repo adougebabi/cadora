@@ -58,6 +58,9 @@ func (s *Store) SaveProviderConfig(cfg ProviderConfig) (ProviderConfig, error) {
 // not need PM's judgment — the rolling chat summary and the plain-words explanation of a failed verification.
 // Only the model name is required: an empty address borrows PM's address and key. No model means "use PM's".
 type AssistConfig struct {
+	// Engine is the API engine instance ("api:3") doing the helper's work; "" lets each project's PM model do it.
+	// The fields below are the old settings, kept only so MigrateChatModels can carry them over.
+	Engine   string  `json:"engine,omitempty"`
 	URL      string  `json:"url"`
 	Key      string  `json:"key"`
 	Model    string  `json:"model"`

@@ -77,8 +77,8 @@ func TestSwitchEngineAndRetryQueued(t *testing.T) {
 		t.Fatalf("queued run did not follow the bot: %+v %v", spec, err)
 	}
 	pmEngine := "claude"
-	if pm, err := s.UpdateBot("demo-pm", store.BotPatch{Engine: &pmEngine}); err != nil || pm.EngineKey != pmEngine {
-		t.Fatalf("PM engine: %+v %v", pm, err)
+	if _, err := s.UpdateBot("demo-pm", store.BotPatch{Engine: &pmEngine}); err == nil {
+		t.Fatal("PM put on a CLI engine")
 	}
 	bad := "nope"
 	if _, err := s.UpdateBot("demo-dev-1", store.BotPatch{Engine: &bad}); err == nil {

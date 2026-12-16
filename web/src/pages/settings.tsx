@@ -10,14 +10,14 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { Link, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { ChevronLeft, ChevronRight, Server, Cpu, Info, KeyRound, Plus, Terminal } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Server, Cpu, Plus, Terminal } from 'lucide-react'
 import { QueryView, Section, Segmented } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
-import { useAllBots, useDeleteEngine, useEngines, useProjects, useProvider, useSaveEngine, useSaveProvider, useTestProvider } from '@/lib/queries'
+import { useAllBots, useApiEngines, useDeleteEngine, useEngines, useProjects, useProvider, useSaveAssist, useSaveEngine } from '@/lib/queries'
 import { useUi, type Theme } from '@/store/ui'
-import type { AssistInput, CustomEngine, EngineChoice, ProviderInput, ProviderSettings, ProviderTest } from '@/lib/types'
+import type { CustomEngine, EngineChoice } from '@/lib/types'
 
 const avatarStateLabels: Partial<Record<AvatarMood, string>> = { stuck: '受阻', offline: '休眠' }
 
@@ -97,8 +97,6 @@ export default function SettingsPage() {
   const theme = useUi((s) => s.theme)
   const setTheme = useUi((s) => s.setTheme)
   const projects = useProjects()
-  const provider = useProvider()
-  const [editing, setEditing] = useState(false)
 
   const { section } = useSearch({ from: '/settings' })
   if (section === 'engines') return (
@@ -163,17 +161,10 @@ export default function SettingsPage() {
                 ]}
               />
             </div>
-            <button onClick={() => setEditing(true)} disabled={!provider.data} className="flex min-h-14 w-full items-center gap-3 rounded-lg px-3 text-left hover:bg-accent active:bg-accent">
-              <KeyRound className="size-5 text-muted-foreground" />
-              <span className="flex-1 text-[15px]">{t('settings.providers')}</span>
-              <span className="truncate text-[13px] text-muted-foreground">
-                {provider.data?.active ?? '…'}
-                {provider.data?.assist?.active ? ` · ${t('settings.assistNow', { name: provider.data.assist.active })}` : ''}
-              </span>
-              <ChevronRight className="size-4 text-muted-foreground" />
-            </button>
           </div>
         </Section>
+
+        <ModelSection />
 
         <Section title="运行环境">
           <Link to="/settings" search={{ section: 'engines' }} className="flex min-h-14 items-center gap-3 rounded-2xl border bg-card px-4 hover:bg-accent">
@@ -184,182 +175,52 @@ export default function SettingsPage() {
           </Link>
         </Section>
       </div>
-      {provider.data && <ProviderSheet key={editing ? 'open' : 'closed'} open={editing} onOpenChange={setEditing} current={provider.data} />}
     </div>
   )
 }
 
 const field = 'h-11 w-full rounded-lg border bg-card px-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50'
 
-/** The PM model: an OpenAI-compatible API, tested before saving. The saved key is never sent back. */
-function ProviderSheet({ open, onOpenChange, current }: { open: boolean; onOpenChange: (v: boolean) => void; current: ProviderSettings }) {
+/** PM's model is picked on each project's PM bot; here only the helper model, one of the API engine instances. */
+function ModelSection() {
   const { t } = useTranslation()
-  const [url, setUrl] = useState(current.url)
-  const [key, setKey] = useState('')
-  const [model, setModel] = useState(current.model)
-  const [priceIn, setPriceIn] = useState(current.priceIn ? String(current.priceIn) : '')
-  const [priceOut, setPriceOut] = useState(current.priceOut ? String(current.priceOut) : '')
-  const [vision, setVision] = useState(!!current.vision)
-  const [result, setResult] = useState<ProviderTest | null>(null)
-  // The helper model (辅助模型): summaries and failure explanations. Empty address borrows PM's address and key.
-  const ca = current.assist ?? { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: '' }
-  const [aUrl, setAUrl] = useState(ca.url)
-  const [aKey, setAKey] = useState('')
-  const [aModel, setAModel] = useState(ca.model)
-  const [aPriceIn, setAPriceIn] = useState(ca.priceIn ? String(ca.priceIn) : '')
-  const [aPriceOut, setAPriceOut] = useState(ca.priceOut ? String(ca.priceOut) : '')
-  const [aResult, setAResult] = useState<ProviderTest | null>(null)
-  const save = useSaveProvider()
-  const test = useTestProvider()
-  const assistInput = (): AssistInput => ({ url: aUrl, key: aKey || undefined, model: aModel, priceIn: Number(aPriceIn) || 0, priceOut: Number(aPriceOut) || 0 })
-  const input = (): ProviderInput => ({ url, key: key || undefined, model, priceIn: Number(priceIn) || 0, priceOut: Number(priceOut) || 0, vision, assist: assistInput() })
-  const complete = !!url.trim() && !!model.trim() && (!!key || current.hasKey)
-  const trim = (u: string) => u.trim().replace(/\/+$/, '')
-  // Its own address needs its own key, unless it is PM's address or the key for it is already saved.
-  const aNeedsKey = !!aModel.trim() && !!trim(aUrl) && !aKey && trim(aUrl) !== trim(url) && !(ca.hasKey && trim(aUrl) === ca.url)
-  const aTestable = !!aModel.trim() && (trim(aUrl) ? !aNeedsKey : complete)
-  const submit = (v: ProviderInput) =>
-    save.mutate(v, {
-      onSuccess: (p) => {
-        toast.success(p.assist?.active ? t('settings.providerSavedBoth', { name: p.active, assist: p.assist.active }) : t('settings.providerSaved', { name: p.active }))
-        onOpenChange(false)
-      },
-      onError: (err) => toast.error(err.message),
-    })
-
+  const provider = useProvider()
+  const instances = useApiEngines()
+  const save = useSaveAssist()
+  const current = provider.data?.assist.engine ?? ''
+  const options = (instances.data ?? []).filter((i) => i.enabled || i.key === current)
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="bottom" className="mx-auto max-h-[88dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <form
-          className="space-y-5 px-4 pt-5"
-          onSubmit={(e) => {
-            e.preventDefault()
-            submit(input())
-          }}
-        >
-          <div>
-            <SheetTitle className="text-[17px] font-semibold">{t('settings.providers')}</SheetTitle>
-            <SheetDescription className="text-[13px]">{t('settings.providerHint')}</SheetDescription>
-            <p className="mt-1 text-[13px] text-muted-foreground">{t('settings.providerNow')}：{current.active}</p>
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="pv-url" className="text-[13px] text-muted-foreground">{t('settings.providerUrl')}</label>
-            <input id="pv-url" type="url" inputMode="url" autoComplete="off" placeholder="https://api.deepseek.com/v1" value={url} onChange={(e) => setUrl(e.target.value)} aria-describedby="pv-url-hint" className={field} />
-            <p id="pv-url-hint" className="text-xs text-muted-foreground">{t('settings.providerUrlHint')}</p>
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="pv-key" className="text-[13px] text-muted-foreground">{t('settings.providerKey')}</label>
-            <input id="pv-key" type="password" autoComplete="new-password" placeholder={current.hasKey ? t('settings.providerKeySaved') : 'sk-…'} value={key} onChange={(e) => setKey(e.target.value)} className={field} />
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="pv-model" className="text-[13px] text-muted-foreground">{t('settings.providerModel')}</label>
-            <input id="pv-model" autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder="deepseek-chat" value={model} onChange={(e) => setModel(e.target.value)} className={field} />
-          </div>
-          <fieldset className="space-y-1">
-            <legend className="text-[13px] text-muted-foreground">{t('settings.providerPrice')}</legend>
-            <div className="flex gap-2">
-              <input type="number" inputMode="decimal" min={0} step="any" aria-label={t('settings.providerPriceIn')} placeholder={t('settings.providerPriceIn')} value={priceIn} onChange={(e) => setPriceIn(e.target.value)} className={field} />
-              <input type="number" inputMode="decimal" min={0} step="any" aria-label={t('settings.providerPriceOut')} placeholder={t('settings.providerPriceOut')} value={priceOut} onChange={(e) => setPriceOut(e.target.value)} className={field} />
-            </div>
-          </fieldset>
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <label htmlFor="pv-vision" className="text-[15px]">{t('settings.providerVision')}</label>
-              <p id="pv-vision-hint" className="text-xs text-muted-foreground">{t('settings.providerVisionHint')}</p>
-            </div>
-            <Switch id="pv-vision" aria-label={t('settings.providerVision')} checked={vision} onCheckedChange={setVision} aria-describedby="pv-vision-hint" className="mt-1" />
-          </div>
-          {result && <TestResult result={result} />}
-          <fieldset className="space-y-4 pt-3" aria-describedby="as-hint">
-            <legend className="text-[15px] font-semibold">{t('settings.assist')}</legend>
-            <p id="as-hint" className="-mt-3 text-xs text-muted-foreground">{t('settings.assistHint')}</p>
-            <div className="space-y-1">
-              <label htmlFor="as-model" className="text-[13px] text-muted-foreground">{t('settings.providerModel')}</label>
-              <input id="as-model" autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder="deepseek-chat" value={aModel} onChange={(e) => setAModel(e.target.value)} aria-describedby="as-model-hint" className={field} />
-              <p id="as-model-hint" className="text-xs text-muted-foreground">{t('settings.assistModelHint')}</p>
-            </div>
-            <div className="space-y-1">
-              <label htmlFor="as-url" className="text-[13px] text-muted-foreground">{t('settings.providerUrl')}</label>
-              <input id="as-url" type="url" inputMode="url" autoComplete="off" placeholder={url.trim() || 'https://api.deepseek.com/v1'} value={aUrl} onChange={(e) => setAUrl(e.target.value)} aria-describedby="as-url-hint" className={field} />
-              <p id="as-url-hint" className="text-xs text-muted-foreground">{t('settings.assistUrlHint')}</p>
-            </div>
-            {!!aUrl.trim() && (
-              <div className="space-y-1">
-                <label htmlFor="as-key" className="text-[13px] text-muted-foreground">{t('settings.providerKey')}</label>
-                <input
-                  id="as-key"
-                  type="password"
-                  autoComplete="new-password"
-                  placeholder={ca.hasKey && trim(aUrl) === ca.url ? t('settings.providerKeySaved') : 'sk-…'}
-                  value={aKey}
-                  onChange={(e) => setAKey(e.target.value)}
-                  aria-invalid={aNeedsKey}
-                  aria-describedby={aNeedsKey ? 'as-key-hint' : undefined}
-                  className={field}
-                />
-                {aNeedsKey && (
-                  <p id="as-key-hint" className="flex items-center gap-1 text-xs text-muted-foreground">
-                    <Info className="size-3.5 shrink-0" aria-hidden />
-                    {t('settings.assistKeyNeeded')}
-                  </p>
-                )}
-              </div>
-            )}
-            <fieldset className="space-y-1">
-              <legend className="text-[13px] text-muted-foreground">{t('settings.providerPrice')}</legend>
-              <div className="flex gap-2">
-                <input type="number" inputMode="decimal" min={0} step="any" aria-label={`${t('settings.assist')} ${t('settings.providerPriceIn')}`} placeholder={t('settings.providerPriceIn')} value={aPriceIn} onChange={(e) => setAPriceIn(e.target.value)} className={field} />
-                <input type="number" inputMode="decimal" min={0} step="any" aria-label={`${t('settings.assist')} ${t('settings.providerPriceOut')}`} placeholder={t('settings.providerPriceOut')} value={aPriceOut} onChange={(e) => setAPriceOut(e.target.value)} className={field} />
-              </div>
-            </fieldset>
-            {aResult && <TestResult result={aResult} />}
-            <Button
-              type="button"
-              variant="outline"
-              size="touch"
-              disabled={!aTestable || test.isPending}
-              onClick={() => {
-                setAResult(null)
-                test.mutate({ ...input(), target: 'assist' }, { onSuccess: setAResult, onError: (err) => setAResult({ ok: false, error: err.message }) })
-              }}
-            >
-              {t('settings.assistTest')}
-            </Button>
-          </fieldset>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="touch"
-              disabled={!complete || test.isPending}
-              onClick={() => {
-                setResult(null)
-                test.mutate(input(), { onSuccess: setResult, onError: (err) => setResult({ ok: false, error: err.message }) })
-              }}
-            >
-              {t('settings.providerTest')}
-            </Button>
-            <Button type="submit" size="touch" className="flex-1" disabled={save.isPending || aNeedsKey || (!complete && !!(url.trim() || model.trim()))}>
-              {t('settings.providerSave')}
-            </Button>
-          </div>
-          {(current.url || current.hasKey) && (
-            <Button type="button" variant="ghost" size="touch" className="w-full text-muted-foreground" disabled={save.isPending} onClick={() => submit({ url: '', model: '', priceIn: 0, priceOut: 0, assist: assistInput() })}>
-              {t('settings.providerClear')}
-            </Button>
-          )}
-        </form>
-      </SheetContent>
-    </Sheet>
-  )
-}
-
-function TestResult({ result }: { result: ProviderTest }) {
-  const { t } = useTranslation()
-  return (
-    <p role="status" className={result.ok ? 'text-[13px] text-emerald-600 dark:text-emerald-400' : 'text-[13px] break-words text-destructive'}>
-      {result.ok ? t('settings.providerTestOk', { ms: result.ms, reply: result.reply || '—' }) : t('settings.providerTestFail', { error: result.error })}
-    </p>
+    <Section title={t('settings.model')}>
+      <div className="space-y-4 rounded-xl border bg-card p-4">
+        <p className="text-[13px] text-muted-foreground">
+          {t('settings.modelHint')}
+          <Link to="/settings" search={{ section: 'engines' }} className="ml-1 font-medium text-primary">{t('settings.manageApiEngines')}</Link>
+        </p>
+        <div className="space-y-1">
+          <label htmlFor="assist-engine" className="text-[15px]">{t('settings.assist')}</label>
+          <p id="assist-hint" className="text-xs text-muted-foreground">{t('settings.assistHint')}</p>
+          <select
+            id="assist-engine"
+            aria-describedby="assist-hint"
+            value={current}
+            disabled={!provider.data || save.isPending}
+            onChange={(ev) => save.mutate(ev.target.value, {
+              onSuccess: (v) => toast.success(v.assist.active ? t('settings.assistSaved', { name: v.assist.active }) : t('settings.assistSavedPm')),
+              onError: (err) => toast.error(err.message),
+            })}
+            className="mt-1 h-11 w-full rounded-lg border bg-card px-3 text-[15px] outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            <option value="">{t('settings.assistPm')}</option>
+            {options.map((i) => (
+              <option key={i.key} value={i.key} disabled={!i.enabled}>
+                {i.name}{i.model ? ` · ${i.model}` : ''}{!i.enabled ? `（${t('settings.assistOff')}）` : ''}
+              </option>
+            ))}
+            {current && !options.some((i) => i.key === current) && <option value={current}>{provider.data?.assist.active || current}</option>}
+          </select>
+        </div>
+      </div>
+    </Section>
   )
 }
 

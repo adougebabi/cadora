@@ -12,7 +12,7 @@ import { ApiError } from '@/lib/http'
 import { applyMoveToTasks, isOpenTask, normalizePriority, normalizeSize, sortByQueue } from '@/lib/queue'
 import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, PrototypeInfo } from '@/lib/types'
 import { unavailable } from '@/lib/types'
-import type { Bot, ChatImage, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Memory, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderInput, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TaskUsage, TextMessage } from '@/lib/types'
+import type { Bot, ChatImage, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Memory, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TaskUsage, TextMessage } from '@/lib/types'
 
 // Project memory in the demo (design §7.7).
 const mockMemories: Partial<Record<string, Memory[]>> = {
@@ -172,11 +172,11 @@ async function respond<T>(value: T, _empty?: T): Promise<T> {
 
 let customEngines: CustomEngine[] = []
 const labels: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' }
-const instance = (id: number, v: Omit<ApiInstance, 'id' | 'key' | 'ready' | 'hasKey' | 'keyMasked'>): ApiInstance =>
-  ({ ...v, id, key: 'api:' + id, hasKey: true, keyMasked: '••••' + (4200 + id), ready: true, updated: Date.now() })
+const instance = (id: number, v: Omit<ApiInstance, 'id' | 'key' | 'ready' | 'hasKey' | 'keyMasked' | 'vision' | 'priceIn' | 'priceOut'> & Partial<Pick<ApiInstance, 'vision' | 'priceIn' | 'priceOut'>>): ApiInstance =>
+  ({ vision: false, priceIn: 0, priceOut: 0, ...v, id, key: 'api:' + id, hasKey: true, keyMasked: '••••' + (4200 + id), ready: true, updated: Date.now() })
 const instances: ApiInstance[] = [
-  instance(1, { name: '萤石推理', baseUrl: 'https://inference.glowstone.example/v1', model: 'gpt-5', protocol: 'openai', concurrency: 4, enabled: true }),
-  instance(2, { name: '云砾编程', baseUrl: 'https://inference.cloud-grit.example/v1', model: 'deepseek-chat', protocol: 'openai', concurrency: 2, enabled: true }),
+  instance(1, { name: '萤石推理', baseUrl: 'https://inference.glowstone.example/v1', model: 'gpt-5', protocol: 'openai', concurrency: 4, enabled: true, vision: true }),
+  instance(2, { name: '云砾编程', baseUrl: 'https://inference.cloud-grit.example/v1', model: 'deepseek-chat', protocol: 'openai', concurrency: 2, enabled: true, priceIn: 0.27, priceOut: 1.1 }),
   instance(3, { name: '雪桥备用', baseUrl: 'https://inference.snow-bridge.example', model: 'claude-sonnet-4-5', protocol: 'anthropic', concurrency: 1, enabled: false }),
   instance(4, { name: '潮纹开发', baseUrl: 'https://inference.tide-mark.example/v4', model: 'glm-4.6', protocol: 'openai', concurrency: 2, enabled: true }),
 ]
@@ -217,7 +217,11 @@ function applyInstance(item: ApiInstance, v: Partial<ApiInstanceInput>) {
   const key = v.key?.trim()
   const hasKey = item.hasKey || !!key
   const model = (v.model ?? item.model).trim()
+  const priceIn = v.priceIn ?? item.priceIn
+  const priceOut = v.priceOut ?? item.priceOut
+  if (!(priceIn >= 0) || !(priceOut >= 0)) throw new ApiError(400, 'INVALID', '单价不能小于 0')
   Object.assign(item, { name, baseUrl, model, concurrency, protocol: v.protocol ?? item.protocol, enabled: v.enabled ?? item.enabled,
+    vision: v.vision ?? item.vision, priceIn, priceOut,
     hasKey, keyMasked: key ? '••••' + key.slice(-4) : item.keyMasked, ready: hasKey && !!model && !!baseUrl, updated: Date.now() })
   for (const t of db.tasks) if (t.instanceId === item.key) t.instanceName = name
   for (const b of db.bots) if (b.engineKey === item.key) Object.assign(b, { engine: name, model })
@@ -277,8 +281,18 @@ if (typeof window !== 'undefined') window.setTimeout(() => {
 
 const revisions = new Map<string, { feedback: string; feedbackImages: ChatImage[]; state: 'rejected' }>()
 const images = new Map<string, { url: string; image: ChatImage }>()
-const noAssist = { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: '' }
-let provider: ProviderSettings = { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: 'Mock（未配置模型）', assist: noAssist }
+// The helper model: an API engine instance key, or '' for each project's PM model.
+let assistEngine = ''
+const providerView = (): ProviderSettings => {
+  const item = instances.find(i => i.key === assistEngine)
+  return { assist: { engine: item ? assistEngine : '', active: item?.name ?? '' } }
+}
+/** The API engine instance behind a project's PM, from a pm: or group: conversation id. */
+const pmInstance = (conversationId: string) => {
+  const pid = conversationId.slice(conversationId.indexOf(':') + 1)
+  const key = db.bots.find(b => b.projectId === pid && b.role === 'pm' && !b.deleted)?.engineKey
+  return instances.find(i => i.key === key)
+}
 
 const pmUnread = new Map([['pm:mist-tide', 2]])
 
@@ -607,8 +621,9 @@ export const api = {
   async send(conversationId: string, text: string, to?: string, imageIds?: string[], replyToMessageId?: string): Promise<TextMessage> {
     await wait(120)
     // Same rule as the server: a configured model without image support refuses the message before storing it.
-    if (imageIds?.length && provider.model && !provider.vision) {
-      throw new ApiError(422, 'IMAGES_UNSUPPORTED', `当前模型 ${provider.active} 不支持图片，消息没有发出，文字已保留`)
+    const pmModel = pmInstance(conversationId)
+    if (imageIds?.length && pmModel && !pmModel.vision) {
+      throw new ApiError(422, 'IMAGES_UNSUPPORTED', `PM 的模型「${pmModel.name}」没有开启图片，消息没有发出，文字已保留。模型支持图片的话，到「设置 → 引擎」给这个 API 引擎打开「能看图片」`)
     }
     const attached = (imageIds ?? []).map((id) => images.get(id)?.image).filter((x): x is ChatImage => !!x)
     const msg: TextMessage = { id: nextId('m'), conversationId, author: 'user', at: Date.now(), kind: 'text', text, to, ...(attached.length ? { images: attached } : {}), ...(replyToMessageId ? { replyToMessageId } : {}) }
@@ -872,7 +887,7 @@ export const api = {
     if (p) p.settings = { ...p.settings, ...patch }
   },
 
-  provider: () => respond(provider),
+  provider: () => respond(providerView()),
   engines: () =>
     respond<EngineChoice[]>([
       ...Object.entries(labels).map(([key, label]) => ({
@@ -902,7 +917,7 @@ export const api = {
   async createApiEngine(v: ApiInstanceInput) {
     await wait(300)
     const item: ApiInstance = { id: Math.max(0, ...instances.map(i => i.id)) + 1, key: '', name: '', protocol: 'anthropic', baseUrl: '', model: '',
-      hasKey: false, concurrency: 1, enabled: true, ready: false }
+      hasKey: false, concurrency: 1, enabled: true, ready: false, vision: false, priceIn: 0, priceOut: 0 }
     item.key = 'api:' + item.id
     const saved = applyInstance(item, v)
     instances.push(item)
@@ -1037,26 +1052,13 @@ export const api = {
     notify()
     return b
   },
-  async saveProvider(v: ProviderInput) {
+  async saveAssist(engine: string) {
     await wait(200)
-    const clear = !v.url.trim() && !v.model.trim()
-    let assist = provider.assist
-    if (v.assist) {
-      const a = v.assist
-      const url = a.url.trim().replace(/\/+$/, '')
-      assist = !a.model.trim() ? noAssist : { url, model: a.model.trim(), priceIn: a.priceIn, priceOut: a.priceOut, hasKey: !!url && (!!a.key || (assist.hasKey && url === assist.url)), active: '' }
-    }
-    provider = clear
-      ? { url: '', model: '', priceIn: 0, priceOut: 0, hasKey: false, active: 'Mock（未配置模型）', assist }
-      : { url: v.url.trim(), model: v.model.trim(), priceIn: v.priceIn, priceOut: v.priceOut, vision: !!v.vision, hasKey: provider.hasKey || !!v.key, active: v.model.trim(), assist }
-    // Like the server: the helper runs only when it has an address and key, its own or PM's.
-    const runs = !!assist.model && (assist.url ? assist.hasKey : !clear)
-    provider.assist = { ...assist, active: runs ? assist.model : '' }
-    return structuredClone(provider)
-  },
-  async testProvider(_v: ProviderInput) {
-    await wait(400)
-    return { ok: true, reply: 'ok', ms: 400 }
+    const item = instances.find(i => i.key === engine)
+    if (engine && !item) throw new ApiError(400, 'INVALID', '辅助模型只能选 API 引擎')
+    if (item && !item.enabled) throw new ApiError(400, 'INVALID', `「${item.name}」已停用，请换一个 API 引擎`)
+    assistEngine = engine
+    return providerView()
   },
 
   async deleteBot(id: string) {
@@ -1099,6 +1101,11 @@ export const api = {
     await wait(150)
     const member = bot(id)
     if (!member) throw new ApiError(404, 'NOT_FOUND', '找不到这个智能体')
+    // Same rule as the server: PM talks through an API engine instance only.
+    if (member.role === 'pm') {
+      if (patch.engineKey !== undefined && !patch.engineKey.startsWith('api:')) throw new ApiError(400, 'INVALID', 'PM 只能用 API 引擎')
+      if (patch.fallbackEngine && !patch.fallbackEngine.startsWith('api:')) throw new ApiError(400, 'INVALID', 'PM 的备用引擎只能是 API 引擎')
+    }
     if (patch.fallbackEngine) engineFields(patch.fallbackEngine)
     Object.assign(member, patch.engineKey ? { ...patch, tiers: patch.tiers ?? {}, ...engineFields(patch.engineKey) } : patch)
     return structuredClone(member)

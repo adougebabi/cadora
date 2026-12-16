@@ -214,8 +214,15 @@ for (const [w, h, scheme] of [[1280, 860, 'light'], [375, 812, 'dark']]) {
   // C4: a configured model that cannot read images. Text and images stay; "仅发文字" sends the text.
   if (w === 1280) {
     const csrf = await page.evaluate(async () => (await (await fetch('/api/v1/me')).json()).csrf)
-    const setModel = (body) => page.evaluate(async ({ body, csrf }) => (await fetch('/api/v1/provider', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: JSON.stringify(body) })).status, { body, csrf })
-    check((await setModel({ url: 'http://127.0.0.1:9/v1', key: 'sk-test', model: 'text-only-model', priceIn: 0, priceOut: 0, vision: false })) === 200, 'switched PM to a model without image support')
+    const call = (method, path, body) => page.evaluate(async ({ method, path, body, csrf }) => {
+      const res = await fetch(path, { method, headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: body && JSON.stringify(body) })
+      return { status: res.status, body: await res.json().catch(() => null) }
+    }, { method, path, body, csrf })
+    // PM's model is an API engine instance on its bot card: point the PM at one that cannot read images.
+    const pmBot = (await call('GET', '/api/v1/bots')).body.find((b) => b.projectId === 'cc' && b.role === 'pm' && !b.deleted)
+    const inst = await call('POST', '/api/v1/api-engines', { name: 'e2e 无图模型', protocol: 'openai', baseUrl: 'http://127.0.0.1:9/v1', key: 'sk-test', model: 'text-only-model', vision: false })
+    const setPM = async (engineKey, fallbackEngine) => (await call('PATCH', `/api/v1/bots/${pmBot.id}`, { engineKey, fallbackEngine })).status
+    check(inst.status === 200 && (await setPM(inst.body.key, '')) === 200, 'switched PM to a model without image support')
     await realPaste(page, await makeImage(page, 'image.png', 900, 1600))
     await page.locator('[data-testid=attach-tray] [data-state=done]').waitFor({ timeout: 8000 })
     await box.fill('头像压到了连续签到那行字上')
@@ -243,7 +250,9 @@ for (const [w, h, scheme] of [[1280, 860, 'light'], [375, 812, 'dark']]) {
     await failed2.getByRole('button', { name: '退回编辑' }).click()
     await page.waitForTimeout(200)
     check((await box.inputValue()) === '再试一次带图' && (await tray.locator('li').count()) === 1 && (await page.locator('[role=log] li[data-send-status=failed]').count()) === 0, 'C4: "退回编辑" put text and image back into the composer')
-    check((await setModel({ url: '', model: '', priceIn: 0, priceOut: 0 })) === 200, 'switched PM back to the mock')
+    if (pmBot.engineKey) check((await setPM(pmBot.engineKey, pmBot.fallbackEngine ?? '')) === 200, 'switched PM back to its own model')
+    else await call('PATCH', `/api/v1/bots/${pmBot.id}`, { fallbackEngine: '' })
+    check((await call('DELETE', `/api/v1/api-engines/${inst.body.id}`)).status < 300 || !pmBot.engineKey, 'removed the e2e instance')
   }
 
   // Phone: send one more pasted screenshot so the single-image bubble layout is captured too.

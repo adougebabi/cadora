@@ -48,7 +48,7 @@ func (a *Agent) retroTurn(ctx context.Context, j *store.RetroJob) error {
 	if err == nil && reply != "" {
 		text, detail := store.FormatPMText(reply, "")
 		body := map[string]any{"text": text}
-		saveReasoning(body, a.Provider.Name(), reasoning)
+		saveReasoning(body, a.model(j.ProjectID).Name(), reasoning)
 		if detail != "" {
 			body["detail"] = detail
 		}
