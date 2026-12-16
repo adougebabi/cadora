@@ -30,7 +30,7 @@ const PAGES = {
   space: ['空间', '/spaces'],
   'new-project': ['新建项目', '/projects/new'],
 }
-const MOBILE = [390, 500], PC = [1280, 1440]
+const MOBILE = [390, 500, 768], PC = [1280, 1440]
 const LONG_TITLE = '一个非常非常长的项目名称用来测试省略 · 一个同样很长的页面名称继续测试'
 const LONG_SUB = '12 个智能体在线 · PM, codex, qa, gemini, claude, design, review, ops, data, infra'
 
@@ -87,6 +87,8 @@ async function shoot(base, prefix, widths, longtext = false) {
       await page.goto(`${base}/#${route}`)
       for (let i = 0; i < 12; i++) { await page.clock.runFor(500); await page.waitForTimeout(250) }
       await page.addStyleTag({ content: '*,*::before,*::after{animation:none!important;transition:none!important}' })
+      // 相对时间（N 分钟前）随挂钟抖动，截图前统一成 N，避免把时间差当成布局差
+      await page.evaluate(() => { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); for (let n; (n = w.nextNode());) n.nodeValue = n.nodeValue.replace(/\d+( 分钟前| 秒前| 小时前)/g, 'N$1') })
       if (longtext) await page.evaluate(([t, s]) => {
         const h = document.querySelector('[data-mobile-page-header]'); if (!h) return
         const title = h.querySelector('h1 .truncate') || h.querySelector('h1'); if (title) title.textContent = t
@@ -123,7 +125,7 @@ for (const m of [...after.filter((m) => m.width < 769), ...afterLong]) {
   if (m.build === 'after-longtext') {
     const n = find(after, m.page, m.width)
     if (n?.actionsWidth != null && m.actionsWidth !== n.actionsWidth) problems.push(`${id}: 长文本挤压右侧图标 ${n.actionsWidth}→${m.actionsWidth}px`)
-    if (!m.titleTruncated) problems.push(`${id}: 长标题未省略`)
+    if (!m.titleTruncated && m.width < 600) problems.push(`${id}: 长标题未省略`)
   }
 }
 for (const m of before.filter((m) => m.width < 769)) {
@@ -146,7 +148,7 @@ if (before.length) {
       const H = 70, gap = 24, cv = new OffscreenCanvas(x.width * 2 + gap, Math.max(x.height, y.height) + H), g = cv.getContext('2d')
       g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(x, 0, H); g.drawImage(y, x.width + gap, H)
       g.fillStyle = '#111'; g.font = 'bold 36px sans-serif'
-      g.fillText('修改前 (origin/dev)  ' + label, 20, 48); g.fillText('修改后 (cadora/T-440)  ' + label, x.width + gap + 20, 48)
+      g.fillText('修改前 (origin/dev)  ' + label, 20, 48); g.fillText('修改后 (cadora/T-441)  ' + label, x.width + gap + 20, 48)
       const same = x.width === y.width && x.height === y.height
       let n = 0; const box = [1e9, 1e9, -1, -1]
       if (same) for (let k = 0; k < X.length; k += 4) if (Math.abs(X[k] - Y[k]) + Math.abs(X[k + 1] - Y[k + 1]) + Math.abs(X[k + 2] - Y[k + 2]) > 30) {

@@ -8,7 +8,7 @@ import { ApiEngines } from '@/components/api-engines'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
-import { Link, useSearch } from '@tanstack/react-router'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { ChevronLeft, ChevronRight, Server, Cpu, Plus, Terminal } from 'lucide-react'
 import { QueryView, Section, Segmented } from '@/components/common'
@@ -97,21 +97,36 @@ export default function SettingsPage() {
   const theme = useUi((s) => s.theme)
   const setTheme = useUi((s) => s.setTheme)
   const projects = useProjects()
+  const navigate = useNavigate()
 
   const { section } = useSearch({ from: '/settings' })
-  if (section === 'engines') return (
-    <div className="settings-page mx-auto max-w-2xl space-y-6 px-4 pt-3 pb-4 sm:px-6 min-[769px]:pb-28">
-      <header className="flex items-center gap-2">
-        <Button variant="ghost" size="icon-touch" className="-ml-3" aria-label="返回设置" render={<Link to="/settings" />}>
-          <ChevronLeft />
-        </Button>
-        <h1 className="text-lg font-semibold">引擎</h1>
-      </header>
-      <BuiltinEnginesSection />
-      <ApiEngines />
-      <EnginesSection />
-    </div>
-  )
+  if (section === 'engines') {
+    const engines = (
+      <>
+        <BuiltinEnginesSection />
+        <ApiEngines />
+        <EnginesSection />
+      </>
+    )
+    if (!desktop) return (
+      <div className="settings-page min-h-full bg-background">
+        <MobilePageHeader testId="settings-engines-bar" title={`cadora · ${t('settings.title')}`} subtitle="引擎"
+          back={{ label: '返回设置', onClick: () => void navigate({ to: '/settings' }) }} />
+        <div className="mx-auto max-w-2xl space-y-6 px-4 pt-3 pb-4">{engines}</div>
+      </div>
+    )
+    return (
+      <div className="settings-page mx-auto max-w-2xl space-y-6 px-4 pt-3 pb-4 sm:px-6 min-[769px]:pb-28">
+        <header className="flex items-center gap-2">
+          <Button variant="ghost" size="icon-touch" className="-ml-3" aria-label="返回设置" render={<Link to="/settings" />}>
+            <ChevronLeft />
+          </Button>
+          <h1 className="text-lg font-semibold">引擎</h1>
+        </header>
+        {engines}
+      </div>
+    )
+  }
   return (
     <div className="settings-page min-h-full bg-background">
       {desktop ? (
