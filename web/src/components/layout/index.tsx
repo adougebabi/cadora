@@ -293,7 +293,17 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
             ? <Button variant="ghost" size="icon-touch" aria-label="重新加载项目" onClick={() => conversations.refetch()}><RotateCw /></Button>
             : <p className="px-2 py-4 text-[13px] text-muted-foreground">{t('state.sidebarUnavailable')}</p>)}
           {!conversations.isPending && !coldError && !projects.length && !compact &&
-            <EmptyState title="没有匹配的项目" detail="换个关键词或调整筛选条件" />}
+            <div className="sidebar-project-empty">
+              <Search className="size-4 shrink-0" aria-hidden />
+              <span role="status">{term || onlyActive ? '没有匹配的项目' : '还没有项目'}</span>
+              {(term || onlyActive) && (
+                <Button type="button" variant="ghost" size="icon-touch" className="sidebar-project-reset" aria-label="重置项目筛选" onClick={() => {
+                  setQuery('')
+                  setOnlyActive(false)
+                  document.getElementById('project-search')?.focus()
+                }}><X aria-hidden /></Button>
+              )}
+            </div>}
           {projects.map(project => {
             const pid = project.projectId!
             const name = project.title.split(' · ')[0]

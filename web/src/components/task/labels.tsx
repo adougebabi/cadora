@@ -121,31 +121,29 @@ export function TaskLabels({ taskId, projectId, labels = [] }: { taskId: string;
           </Button>
         </div>
       ) : <div className="flex flex-wrap items-center gap-x-2">
-        {(current.length > 0 || draft) && <h3 className="text-[13px] font-medium">{t('labels.title')}</h3>}
+        <h3 className="text-[13px] font-medium">{t('labels.title')}</h3>
         {current.length > 0 && (
           <div className="flex min-w-0 flex-wrap items-center gap-1.5" role="list" aria-label={t('labels.title')}>
             {current.map((label, index) => (
               <div key={label} role="listitem" className="min-w-0 max-w-full">
-                <Pill tone="neutral" className="h-auto max-w-full rounded-full py-0.5 [overflow-wrap:anywhere]">
+                <span className="task-label-tag">
                   <span className="min-w-0">{label}</span>
-                  {draft && (
-                    <Button
-                      type="button"
-                      ref={(button) => {
-                        if (button) removeRefs.current.set(label, button)
-                        else removeRefs.current.delete(label)
-                      }}
-                      size="icon-touch"
-                      variant="ghost"
-                      className="-my-0.5 -me-2 rounded-full"
-                      aria-label={t('labels.remove', { label })}
-                      disabled={save.isPending}
-                      onClick={() => removeLabel(label, index)}
-                    >
-                      <X className="size-3.5" aria-hidden />
-                    </Button>
-                  )}
-                </Pill>
+                  <Button
+                    type="button"
+                    ref={(button) => {
+                      if (button) removeRefs.current.set(label, button)
+                      else removeRefs.current.delete(label)
+                    }}
+                    size="icon-touch"
+                    variant="ghost"
+                    className="task-label-tag-remove"
+                    aria-label={t('labels.remove', { label })}
+                    disabled={save.isPending}
+                    onClick={() => removeLabel(label, index)}
+                  >
+                    <X className="size-3.5" aria-hidden />
+                  </Button>
+                </span>
               </div>
             ))}
           </div>
