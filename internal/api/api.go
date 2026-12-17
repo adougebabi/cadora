@@ -319,6 +319,13 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		}
 		return s.Store.Runs(r.PathValue("id"))
 	})
+	// His rejections with notes (where each point was, its kind, the criterion it became), oldest first.
+	a("GET /api/v1/tasks/{id}/rejections", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		if _, err := s.Store.Task(r.PathValue("id")); err != nil {
+			return nil, err
+		}
+		return s.Store.Rejections(r.PathValue("id"))
+	})
 	a("GET /api/v1/tasks/{id}/usage", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		if _, err := s.Store.Task(r.PathValue("id")); err != nil {
 			return nil, err
