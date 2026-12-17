@@ -34,12 +34,12 @@ function SlotPanel({ spaces, bots, pid, title, updatedAt }: BotSlotsProps) {
             <span className="mr-auto hidden text-xs text-muted-foreground @sm:inline">每 3 秒更新</span>
           ) : <span className="text-muted-foreground">·</span>}
           <span className="inline-flex shrink-0 items-center gap-1.5">
-            {expanded && <span className={running ? 'size-2 rounded-full bg-info' : 'size-2 rounded-full bg-muted-foreground/40'} />}
+            {expanded && <span className={running ? 'size-2 rounded-full bg-running-ink' : 'size-2 rounded-full bg-muted-foreground/40'} />}
             运行中 {running ?? '未知'}
           </span>
           {!expanded && <span className="text-muted-foreground">·</span>}
           <span className="shrink-0 text-muted-foreground">排队 {queued ?? '未知'}</span>
-          {!expanded && limited && <span className="shrink-0 text-xs text-warning">额度受限</span>}
+          {!expanded && limited && <span className="shrink-0 text-xs text-warning-ink">额度受限</span>}
           <ChevronDown aria-hidden className={expanded ? 'ml-auto size-4 shrink-0 rotate-180 text-muted-foreground @sm:ml-0' : 'ml-auto size-4 shrink-0 text-muted-foreground'} />
         </button>
       </h3>
@@ -129,21 +129,21 @@ function SlotRows({ rows, updatedAt = 0, mobile }: {
             <span>排队 {queued ?? '未知'}</span>
           </div>
           {limited && (!space || !engine ? (
-            <div className="mt-1 text-xs text-warning">额度受限</div>
+            <div className="mt-1 text-xs text-warning-ink">额度受限</div>
           ) : mobile ? (
             <details className="w-full text-xs leading-5">
               <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg focus-visible:ring-2 focus-visible:ring-ring">
-                <span className="text-warning">额度受限 · {engine.name}</span>
-                <span className="shrink-0 font-medium text-primary">解除限制</span>
+                <span className="text-warning-ink">额度受限 · {engine.name}</span>
+                <span className="shrink-0 font-medium text-primary-ink">解除限制</span>
               </summary>
               <dl><EngineLimit engine={engine} spaceId={space.id} /></dl>
             </details>
           ) : (
             <div className="mt-1 text-xs">
-              <div className="flex flex-wrap items-center gap-x-2 text-warning">
+              <div className="flex flex-wrap items-center gap-x-2 text-warning-ink">
                 <span>额度受限</span>
                 <Dialog>
-                  <DialogTrigger className="relative py-1 font-medium text-primary hover:underline after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2 focus-visible:ring-2 focus-visible:ring-ring" aria-label={bot.name + ' 解除额度限制'}>
+                  <DialogTrigger className="relative py-1 font-medium text-primary-ink hover:underline after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2 focus-visible:ring-2 focus-visible:ring-ring" aria-label={bot.name + ' 解除额度限制'}>
                     解除限制
                   </DialogTrigger>
                   <DialogContent>

@@ -102,12 +102,12 @@ import { useSpaces, useMoveTask, useTaskAction } from '@/lib/queries'
 import type { Bot, Criterion, Task } from '@/lib/types'
 
 const LANE_META: Record<BoardLaneKey, { icon: LucideIcon; iconClass: string; skeletonCount: number }> = {
-  todo: { icon: ListOrdered, iconClass: 'text-warning', skeletonCount: 3 },
-  doing: { icon: PlayCircle, iconClass: 'text-info', skeletonCount: 2 },
+  todo: { icon: ListOrdered, iconClass: 'text-warning-ink', skeletonCount: 3 },
+  doing: { icon: PlayCircle, iconClass: 'text-running-ink', skeletonCount: 2 },
   verify: { icon: ClipboardCheck, iconClass: 'text-info', skeletonCount: 1 },
   merge: { icon: GitMerge, iconClass: 'text-muted-foreground', skeletonCount: 2 },
   canceled: { icon: CircleX, iconClass: 'text-muted-foreground', skeletonCount: 1 },
-  done: { icon: CheckCircle2, iconClass: 'text-success', skeletonCount: 1 },
+  done: { icon: CheckCircle2, iconClass: 'text-success-ink', skeletonCount: 1 },
 }
 
 const defaultLanes = visibleBoardLanes(DEFAULT_BOARD_LANE_VISIBILITY)
@@ -278,7 +278,7 @@ function BlockedSubtasks({ subtasks, bots, className }: { subtasks: Task[]; bots
   const blocked = subtasks.filter(isBlockedSubtask)
   if (!blocked.length) return null
   return (
-    <div data-blocked-subtasks className={cn('min-w-0 text-[13px] font-medium text-warning tabular-nums', className)}>
+    <div data-blocked-subtasks className={cn('min-w-0 text-[13px] font-medium text-warning-ink tabular-nums', className)}>
       {blocked.map((task, index) => {
         const bot = bots.find(b => b.id === task.botId)
         const reason = blockedReason(task) || t(`taskState.${displayState(task)}`)
@@ -375,14 +375,14 @@ export function TaskRow({
         )}
         {task.targetBranch && task.targetBranch !== push.branch && <BranchLabel branch={task.targetBranch} title={t('task.targetBranch')} />}
         {task.reworkCount > 0 && (
-          <span className="inline-flex items-center gap-1 text-xs text-warning">
+          <span className="inline-flex items-center gap-1 text-xs text-warning-ink">
             <Repeat className="size-3" />
             {t('task.rework', { count: task.reworkCount })}
           </span>
         )}
       </div>
       {task.parkedReason && !task.queueWait && (
-        <p className="flex items-start gap-1.5 text-[13px] text-warning">
+        <p className="flex items-start gap-1.5 text-[13px] text-warning-ink">
           <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
           <span className="line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere]">{blockedReason(task)}</span>
         </p>
@@ -437,7 +437,7 @@ export function SubtaskProgressLine({ subtasks, className }: { subtasks: readonl
     <span
       data-subtask-progress={`${p.done}/${p.total}`}
       data-all-done={allDone ? 'true' : undefined}
-      className={cn('flex min-w-0 items-center gap-1.5 text-[13px] tabular-nums', allDone ? 'text-success' : 'text-muted-foreground', className)}
+      className={cn('flex min-w-0 items-center gap-1.5 text-[13px] tabular-nums', allDone ? 'text-success-ink' : 'text-muted-foreground', className)}
     >
       <Icon className="size-4 shrink-0" aria-hidden />
       <span className="sr-only">{t('subtask.progressAria', { done: p.done, total: p.total })}</span>
@@ -545,7 +545,7 @@ function SubtaskFold({
                         {sub.title}
                       </span>
                       {sub.queueWait === 'dependency_error' ? <Badge tone="warning">依赖异常</Badge> : reason && (
-                        <span className={cn('min-w-[min(40%,2.25em)] shrink-[999] truncate text-xs tabular-nums', blocked ? 'font-medium text-warning' : 'text-muted-foreground')}>
+                        <span className={cn('min-w-[min(40%,2.25em)] shrink-[999] truncate text-xs tabular-nums', blocked ? 'font-medium text-warning-ink' : 'text-muted-foreground')}>
                           {reason}
                         </span>
                       )}
@@ -1704,7 +1704,7 @@ export function TaskBoard({
                           className={cn(
                             'flex items-center justify-start gap-1.5 rounded-[var(--radius)] border border-dashed px-3 text-[13px] font-semibold',
                             activeDragHere.valid
-                              ? 'board-tint border-primary text-primary'
+                              ? 'board-tint border-primary-border text-primary-ink'
                               : 'border-muted-foreground bg-transparent text-muted-foreground',
                             activeDragHere.kind === 'keyboard' && 'outline-2 outline-offset-2 outline-primary',
                           )}
@@ -1759,7 +1759,7 @@ export function TaskBoard({
             ref={ghostRef}
             data-testid="drag-ghost"
             style={{ width: `${dragView.ghostWidth}px` }}
-            className="absolute start-0 top-0 grid gap-1 rounded-[var(--radius)] border border-primary bg-card px-2.5 py-2 shadow-lg"
+            className="absolute start-0 top-0 grid gap-1 rounded-[var(--radius)] border border-primary-border bg-card px-2.5 py-2 shadow-lg"
           >
             <span className="font-mono text-xs text-muted-foreground tabular-nums">{dragView.taskId}</span>
             <span className="text-sm leading-[1.4] font-semibold text-balance [overflow-wrap:anywhere]">{dragView.taskTitle}</span>
@@ -1943,17 +1943,17 @@ function BoardCard({
       )}
 
       {task.parkedReason && !task.queueWait && (
-        <p className="flex items-start gap-1 text-xs text-warning [overflow-wrap:anywhere]">
+        <p className="flex items-start gap-1 text-xs text-warning-ink [overflow-wrap:anywhere]">
           <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
           <span className="line-clamp-2 min-w-0 flex-1">{blockedReason(task)}</span>
         </p>
       )}
 
       {checked.length > 0 && <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        {checked.every(c => c.status === 'pass') ? <CircleCheck className="size-3.5 text-success" /> : <CircleAlert className="size-3.5 text-warning" />}{checked.filter(c => c.status === 'pass').length}/{task.criteria.length} 检查通过
+        {checked.every(c => c.status === 'pass') ? <CircleCheck className="size-3.5 text-success-ink" /> : <CircleAlert className="size-3.5 text-warning-ink" />}{checked.filter(c => c.status === 'pass').length}/{task.criteria.length} 检查通过
       </p>}
       {run && <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        进行中<progress aria-label="运行进度" value={run.percent} max={100} className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full [&::-webkit-progress-bar]:bg-muted-foreground/30 [&::-webkit-progress-value]:bg-info" />{run.percent}%
+        进行中<progress aria-label="运行进度" value={run.percent} max={100} className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full [&::-webkit-progress-bar]:bg-muted-foreground/30 [&::-webkit-progress-value]:bg-running-ink" />{run.percent}%
       </div>}
       {!dependencyError && (task.queueRank || task.queueWait || task.waiting) && (
         <p className="flex items-start gap-1.5 text-[13px] text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
@@ -1989,7 +1989,7 @@ function BoardCard({
           </Action>
         )}
         {compact && pinned ? (
-          <span className="inline-flex w-full items-center gap-1 text-xs font-medium text-primary">
+          <span className="inline-flex w-full items-center gap-1 text-xs font-medium text-primary-ink">
             <Pin className="size-3.5" aria-hidden />置顶
           </span>
         ) : sortable && (

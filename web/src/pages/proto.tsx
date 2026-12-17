@@ -64,7 +64,7 @@ export default function ProtoPage() {
                       onClick={() => setPage(pg.path)}
                       className={cn(
                         'min-h-9 shrink-0 rounded-full border px-3 text-[13px] outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
-                        pg.path === current ? 'border-primary bg-primary text-primary-foreground' : 'bg-card text-foreground hover:bg-accent',
+                        pg.path === current ? 'border-primary-border bg-primary text-primary-foreground' : 'bg-card text-foreground hover:bg-accent',
                       )}
                     >
                       {pg.name}

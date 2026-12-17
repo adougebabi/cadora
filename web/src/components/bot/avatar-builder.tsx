@@ -96,7 +96,7 @@ export function AvatarDialog({ bot, close }: { bot: Bot; close: () => void }) {
       <DialogContent className="flex max-h-[96dvh] max-w-[calc(100%-1rem)] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[calc(100%-2rem)] md:max-w-[880px] [&_[data-slot=dialog-close]]:size-11">
         <div className="flex min-h-15 items-center gap-3 border-b px-4 pr-14 md:px-6">
           <DialogTitle className="text-base md:text-lg">智能体形象搭配</DialogTitle>
-          <Pill tone="neutral" className="bg-primary/10 text-primary">{roles[base]} · {descriptions[base]}</Pill>
+          <Pill tone="neutral" className="bg-primary/10 text-primary-ink">{roles[base]} · {descriptions[base]}</Pill>
         </div>
         {/* A fieldset cannot reliably scroll inside a flex column (Chrome), so a div does the scrolling. */}
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">

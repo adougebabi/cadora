@@ -84,7 +84,7 @@ function VisibleStatus({ update, showHead, lookup, avatar, releaseFollow }: Stat
           <div className="flex items-start gap-2">
             {anomaly
               ? <span className="mt-[0.55rem] size-2 shrink-0 rounded-full bg-warning" aria-hidden />
-              : <Check className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />}
+              : <Check className="mt-0.5 size-4 shrink-0 text-success-ink" aria-hidden />}
             <p className={cn('min-w-0 text-sm leading-relaxed [overflow-wrap:anywhere]', taskPill)}>
               <span className="sr-only">{anomaly ? '异常：' : '里程碑：'}</span>
               <InlineMarkdown text={description} />

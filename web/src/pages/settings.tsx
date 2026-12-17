@@ -215,7 +215,7 @@ function ModelSection() {
       <Card>
         <p className="text-[13px] text-muted-foreground">
           {t('settings.modelHint')}
-          <Link to="/settings" search={{ section: 'engines' }} className="ml-1 font-medium text-primary">{t('settings.manageApiEngines')}</Link>
+          <Link to="/settings" search={{ section: 'engines' }} className="ml-1 font-medium text-primary-ink">{t('settings.manageApiEngines')}</Link>
         </p>
         <Field id="assist-engine" label={t('settings.assist')} hint={t('settings.assistHint')}>
           <Control kind="select" native

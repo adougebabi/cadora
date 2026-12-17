@@ -21,7 +21,7 @@ export function DesktopProjectBar({name, view, onChange, boardCount, online, kno
       <div className={styles.titleBlock}>
         <h1 className={styles.title}>{name} <span className={styles.titleSuffix}>/ {view ? '项目组' : '空间'}</span></h1>
         <div className={styles.subtitle}>
-          <span className={cn('size-1.5 rounded-full', online ? 'bg-info' : 'bg-muted-foreground')}/>
+          <span className={cn('size-1.5 rounded-full', online ? 'bg-running-ink' : 'bg-muted-foreground')}/>
           在线智能体 {online ?? '未知'}
         </div>
       </div>

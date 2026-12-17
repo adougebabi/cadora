@@ -63,8 +63,8 @@
 }
 
 [data-pattern-action="destructive"] {
-  border-color: var(--ui-danger);
-  color: var(--ui-danger);
+  border-color: var(--ui-danger-ink);
+  color: var(--ui-danger-ink);
 }
 
 [data-pattern-action="primary"],

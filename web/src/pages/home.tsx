@@ -77,7 +77,7 @@ function Workbench() {
 
   return (
     <div className="workbench min-h-svh">
-      <header className="pt-safe sticky top-0 z-20 bg-[#FAFAFA]/90 backdrop-blur-md dark:bg-background/90">
+      <header className="pt-safe sticky top-0 z-20 bg-background/90 backdrop-blur-md">
         {searching ? (
           <div className="mx-auto flex h-14 max-w-2xl items-center gap-2 px-3">
             <Control kind="input" ref={searchInput} autoFocus type="search" aria-label="搜索项目或消息" placeholder="搜索项目或消息"
@@ -88,7 +88,7 @@ function Workbench() {
         ) : (
           <div className="mx-auto flex h-14 max-w-2xl items-center justify-between gap-2 ps-4 pe-3">
             <div className="flex items-center gap-2 text-[19px] font-semibold tracking-tight">
-              <Boxes aria-hidden className="size-6 text-primary" strokeWidth={1.75} />Cadora
+              <Boxes aria-hidden className="size-6 text-primary-ink" strokeWidth={1.75} />Cadora
             </div>
             <div className="flex items-center gap-2">
               <Button variant="ghost" size="touch" className="rounded-full" render={<Link to="/spaces" />}>

@@ -174,7 +174,7 @@ export function ComposerQuote({ quote, onRemove }: { quote: QuotePreview; onRemo
   const now = useNow()
   return (
     <div data-testid="composer-quote" className="mb-2 flex min-w-0 items-center gap-2 rounded-xl border bg-muted/50 px-2.5 py-0.5">
-      <Quote className="size-3.5 shrink-0 text-primary" aria-hidden />
+      <Quote className="size-3.5 shrink-0 text-primary-ink" aria-hidden />
       <div id="composer-quote" className="min-w-0 flex-1 py-1" aria-live="polite">
         <span className="sr-only">正在引用</span>
         <QuoteHead quote={quote} now={now} composer />
@@ -202,7 +202,7 @@ export function SentQuote({ quote, onLocate }: { quote?: QuotePreview; onLocate:
       className={cn(frame, 'relative outline-none transition-colors hover:bg-background focus-visible:ring-3 focus-visible:ring-ring/50',
         'after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:min-h-full after:-translate-y-1/2')}
       aria-label={`定位原消息，${quoteLabel(quote)}`} title={quoteLabel(quote)} onClick={onLocate}>
-      <Quote className={cn('mt-px size-3.5 shrink-0', quote.own ? 'text-muted-foreground' : quote.card || quote.excerpt ? 'text-primary' : 'text-info')} aria-hidden />
+      <Quote className={cn('mt-px size-3.5 shrink-0', quote.own ? 'text-muted-foreground' : quote.card || quote.excerpt ? 'text-primary-ink' : 'text-info')} aria-hidden />
       <span className="block min-w-0 flex-1">
         <QuoteHead quote={quote} now={now} />
         <span className={cn('mt-0.5 min-w-0 text-xs leading-4 [overflow-wrap:anywhere]',

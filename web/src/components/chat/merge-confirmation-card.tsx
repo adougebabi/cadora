@@ -72,7 +72,7 @@ export function MergeConfirmationCard({ m, task, onTaskClick }: {
                   <p>{item.description}</p>
                   {item.reason && <p className="mt-1 text-xs text-muted-foreground">{item.reason}</p>}
                 </div>
-                <span className={cn('shrink-0 text-xs', item.status === 'unverified' ? 'text-warning' : 'text-muted-foreground')}>{checkLabel(item)}</span>
+                <span className={cn('shrink-0 text-xs', item.status === 'unverified' ? 'text-warning-ink' : 'text-muted-foreground')}>{checkLabel(item)}</span>
               </li>
             ))}
           </ol>

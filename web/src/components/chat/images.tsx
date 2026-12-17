@@ -503,9 +503,9 @@ export function ChatDropZone({ conversationId, children, className }: { conversa
     >
       {children}
       {over && (
-        <div aria-hidden data-testid="drop-overlay" className="pointer-events-none absolute inset-2 z-30 rounded-2xl border-2 border-dashed border-primary bg-[color-mix(in_oklab,var(--background)_88%,var(--primary))]">
+        <div aria-hidden data-testid="drop-overlay" className="pointer-events-none absolute inset-2 z-30 rounded-2xl border-2 border-dashed border-primary-border bg-[color-mix(in_oklab,var(--background)_88%,var(--primary))]">
           <div className="sticky top-[calc(50dvh-3rem)] flex flex-col items-center gap-1 px-4 py-6 text-center">
-            <ImagePlus className="size-8 text-primary" />
+            <ImagePlus className="size-8 text-primary-ink" />
             <b className="text-base font-semibold">松手添加到消息</b>
             <span className="text-[13px] text-muted-foreground">支持 PNG、JPG、WebP、GIF，单张不超过 {MAX_IMAGE_MB} MB</span>
           </div>

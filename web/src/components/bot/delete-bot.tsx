@@ -175,7 +175,7 @@ export function DeleteBotContent({
 export function Note({ tone, children, className }: { tone?: 'warn' | 'err' | 'info'; children: React.ReactNode; className?: string }) {
   return (
     <div role={tone === 'err' ? 'alert' : undefined} className={cn('flex items-start gap-2 rounded-lg px-3 py-2.5 text-[13px]', tone === 'err' ? 'bg-destructive/10' : 'bg-muted', className)}>
-      <AlertTriangle className={cn('mt-0.5 size-4 shrink-0', tone === 'err' ? 'text-destructive' : tone === 'warn' ? 'text-warning' : 'text-muted-foreground')} />
+      <AlertTriangle className={cn('mt-0.5 size-4 shrink-0', tone === 'err' ? 'text-destructive' : tone === 'warn' ? 'text-warning-ink' : 'text-muted-foreground')} />
       <span>{children}</span>
     </div>
   )

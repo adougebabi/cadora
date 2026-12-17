@@ -196,7 +196,7 @@ export function TaskHeading({ task, parent, summary, bot, botName, attempt }: {
     <div className="min-w-0 space-y-2">
       {task.parentId && (
         <Link to="/p/$pid/task/$tid" params={{ pid: task.projectId, tid: task.parentId }} data-parent-link
-          className="inline-flex min-h-11 max-w-full items-center rounded-full text-[13px] text-primary hover:text-foreground focus-visible:ring-2 pointer-fine:min-h-6">
+          className="inline-flex min-h-11 max-w-full items-center rounded-full text-[13px] text-primary-ink hover:text-foreground focus-visible:ring-2 pointer-fine:min-h-6">
           <span className="flex min-w-0 items-center gap-1 rounded-full bg-primary/10 px-2 py-1">
             <CornerDownRight className="size-3.5 shrink-0" />
             <span className="truncate">父任务 · {task.parentId} {parent?.title}</span>
@@ -208,7 +208,7 @@ export function TaskHeading({ task, parent, summary, bot, botName, attempt }: {
         {summary ? <ParentStatus summary={summary} /> : <TaskStateBadge state={displayState(task)} />}
         <TaskLevels task={task} />
         <span className="inline-flex h-6 min-w-0 items-center gap-1 rounded-full border px-1.5 text-xs @2xl:px-2">
-          {bot ? <MemberAvatar bot={bot} completed={task.state === 'done'} size={16} /> : <Bot className="size-3.5 shrink-0 text-primary" />}<span className="truncate" title={botName}>{hasValue(botName) ? botName : '未指派'}</span>
+          {bot ? <MemberAvatar bot={bot} completed={task.state === 'done'} size={16} /> : <Bot className="size-3.5 shrink-0 text-primary-ink" />}<span className="truncate" title={botName}>{hasValue(botName) ? botName : '未指派'}</span>
         </span>
       </div>
       <TaskLabels taskId={task.id} projectId={task.projectId} labels={task.labels ?? []} />
