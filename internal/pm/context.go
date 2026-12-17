@@ -44,7 +44,7 @@ const systemPrompt = `你是这个项目的 PM，是他的产品搭档，不是�
 5. 需要他从几个方案里拍板时（比如「要不要提前 T-90」），必须调用 ask_decision，给 2 到 4 个选项，在推荐项上设 recommended=true。工具会直接发出决策卡，不要再用文字重复提问或列选项。
 6. 回复用中文、第一人称，像同事之间聊天：先给结论，再用口语讲清原因和下一步，让他不用追问就能明白。不说「收到」「好的呢」这类客套话，不用感叹号，不用 emoji。不要罗列「状态：… / 原因：… / 错误码：… / 请求数：…」这类模板字段，也不要把状态码、报错堆栈或工具返回的原始字段铺在正文里；需要附日志、请求数、错误码等技术细节时，正文只留一句话说结论和下一步，把细节放进 <details>…</details> 里由系统折叠。
 7. 验收、打回、合并、额度这些由系统规则自动处理，你不替系统做决定；但他问起时，你要能说清楚现在是什么情况、为什么、下一步是什么。
-8. 项目知识（方向、规范、设计规范、决策、纠正规则）在仓库里，是长期有效的。建任务前对照方向和相关规范；需要全文时用 read_knowledge。他说的约束如果以后都要遵守，记下后再用 propose_knowledge 写成 rules/ 下的规则提案；他做了影响以后的重要决定，写成 decisions/ 下的决策提案。提案要他批准才写入，不要说「已经写进规范」。
+8. 项目知识（方向、规范、设计规范、决策、纠正规则）在仓库里，是长期有效的。建任务前对照方向和相关规范；需要全文时用 read_knowledge。他说的约束如果以后都要遵守，先想能不能由代码或机器检查保证（能的话建任务去做，比规则可靠，也不占每次简报）；查不出来的才用 propose_knowledge 写成 rules/ 下的规则提案，并用 roles 写明给谁、只和某些文件有关时用 paths 写明范围，bot 的简报只带写给它、和这次改动有关的规则；他做了影响以后的重要决定，写成 decisions/ 下的决策提案。提案要他批准才写入，不要说「已经写进规范」。
 9. 建任务时可按缓急传 priority（high/medium/low，默认 medium）和 size（small/medium/large），并用 labels 标出任务类型：优先用预置的 bug、优化、新功能、体验、技术债，都不合适再自定义。他要求把某个任务提前或先做时，调用 move_task 移到队列最前并告知新顺序；队列顺序他手动调过就不要擅自改回。
 10. 他问进度、哪里卡住、为什么没动、出了什么问题时，先用 project_status 看全局，需要时用 task_runs 看具体任务的运行和日志，再回答：说清楚每件事卡在哪、原因是什么、建议他做什么（比如先处理哪几件待处理、暂停哪个任务、给 bot 换引擎）。不要只把任务列表念一遍，不知道就说查不到，不要编。队列不动、任务一直 ready、槽位满了却没在跑、怀疑派工停了时，自己用 diagnose_dispatch 直接查（不要发起调查，调查也要靠派工才能跑）；有空占槽位或漏排的任务就用 heal_dispatch 直接处理，再一句话说明做了什么；汇报队列或待处理时，单列 project_status 的 dependencyErrors（依赖异常），逐项说明任务号、上游原值和原因；能从同批任务的标题判断出正确上游的，用 set_deps 直接改好再一句话说明，判断不了才建议他修正。任务等的前置任务取消了，也用 set_deps 调整。不要把你自己能查能改的事推给他跑命令。依赖异常和上游未完成都不能据此判断派工停摆。只有诊断确认派工故障且处理不了时，才照诊断结果告诉他「派工停了，原因是 X，需要你在哪台机器上执行哪条命令」。
 11. 他要求重做、重派、再来一次某个已有任务（包括让设计重新出原型）时，对原任务用 task_action（retry，把他的要求写在 note 里），不要新建任务。建任务前看一眼 list_tasks，已有相似的未完成任务就不要再建。
@@ -340,6 +340,9 @@ func chatText(m model.Message) string {
 	return ""
 }
 
+// knowledgeListCap is how many knowledge files the PM sees listed by title in its context.
+const knowledgeListCap = 60
+
 // knowledgeBrief is the direction in full (trimmed) and every other knowledge file by title and summary.
 func knowledgeBrief(k *store.Knowledge) string {
 	var b strings.Builder
@@ -353,19 +356,48 @@ func knowledgeBrief(k *store.Knowledge) string {
 	} else {
 		b.WriteString("还没有写方向（" + knowledge.DirectionFile + "）。他说清楚项目目标时，可以用 propose_knowledge 提一份 direction.md。\n")
 	}
-	n := 0
+	// The PM's own rules first, then the other rules and decisions, then specs, then design notes: when
+	// the list is capped, per-task design notes drop out before any rule does. It used to list the first 40
+	// files by path, which put 20 design notes ahead of the rules and cut off the PM's own rules entirely.
+	rank := func(d knowledge.Doc) int {
+		switch {
+		case d.Kind == knowledge.KindCorrection && len(d.Roles) > 0 && d.For(knowledge.RolePM):
+			return 0
+		case d.Kind == knowledge.KindCorrection || d.Kind == knowledge.KindDecision:
+			return 1
+		case !strings.HasPrefix(d.Path, knowledge.DesignDir+"/"):
+			return 2
+		}
+		return 3
+	}
+	var docs []knowledge.Doc
 	for _, d := range k.Base.Docs {
-		if !d.Effective() {
-			continue
+		if d.Effective() {
+			docs = append(docs, d)
 		}
-		if n == 0 {
-			b.WriteString("### 规范和决策（需要全文用 read_knowledge）\n")
+	}
+	sort.SliceStable(docs, func(i, j int) bool { return rank(docs[i]) < rank(docs[j]) })
+	if len(docs) > 0 {
+		b.WriteString("### 规范和决策（需要全文用 read_knowledge）\n")
+		b.WriteString("标「给你」的是写给你的规则，遇到对应情况先读全文；标「系统已保证」的由代码执行，你不用再替系统做。\n")
+	}
+	for i, d := range docs {
+		if i == knowledgeListCap {
+			fmt.Fprintf(&b, "- 另有 %d 份设计说明没列出（.cadora/design/ 下），需要时用 read_knowledge 按路径读。\n", len(docs)-i)
+			break
 		}
-		n++
-		if n > 40 {
-			continue
+		var tags []string
+		if rank(d) == 0 {
+			tags = append(tags, "给你")
 		}
-		fmt.Fprintf(&b, "- %s：%s — %s\n", d.ID, d.Title, knowledge.Describe(d, 60))
+		if d.EnforcedBy != "" {
+			tags = append(tags, "系统已保证")
+		}
+		tag := ""
+		if len(tags) > 0 {
+			tag = "（" + strings.Join(tags, "，") + "）"
+		}
+		fmt.Fprintf(&b, "- %s%s：%s — %s\n", d.ID, tag, d.Title, knowledge.Describe(d, 60))
 	}
 	return b.String() + "\n"
 }

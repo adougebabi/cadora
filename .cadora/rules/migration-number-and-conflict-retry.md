@@ -1,3 +1,7 @@
+---
+roles: [pm, dev]
+paths: ["internal/store/schema_v*", "internal/store/store.go"]
+---
 # 迁移号与合并冲突重派
 
 针对迁移类、热点共享文件类任务反复卡在同一处合并冲突的情况（T-167 连着三次都因为 schema_v37.sql、store.go 还有冲突标记被判没做完）。

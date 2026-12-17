@@ -1,3 +1,6 @@
+---
+roles: [design, dev]
+---
 # 仓库不留任务产物
 
 ## artifacts/ 不进仓库

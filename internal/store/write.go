@@ -366,12 +366,21 @@ func (s *Store) SaveSettings(projectID string, patch json.RawMessage) (*model.Pr
 	if next.VerifySpaces == nil {
 		next.VerifySpaces = []string{}
 	}
-	recheck := next.MergeMode != p.Settings.MergeMode ||
-		!slices.Equal(next.DevSpaces, p.Settings.DevSpaces) ||
+	spacesChanged := !slices.Equal(next.DevSpaces, p.Settings.DevSpaces) ||
 		!slices.Equal(next.VerifySpaces, p.Settings.VerifySpaces)
-	err = s.write([]string{TopicProjects}, func(tx *sql.Tx) error {
+	recheck := next.MergeMode != p.Settings.MergeMode || spacesChanged
+	topics := []string{TopicProjects}
+	if spacesChanged {
+		topics = append(topics, TopicSpaces, TopicBots)
+	}
+	err = s.write(topics, func(tx *sql.Tx) error {
 		if _, err := tx.Exec("UPDATE projects SET settings=? WHERE id=?", encodeJSON(next), projectID); err != nil {
 			return err
+		}
+		if spacesChanged {
+			if err := syncProjectSpaceAssignments(tx, projectID, p.Settings, next); err != nil {
+				return err
+			}
 		}
 		// Which spaces work on it, or how it merges, may have changed: check access again.
 		if recheck {
@@ -383,6 +392,47 @@ func (s *Store) SaveSettings(projectID string, patch json.RawMessage) (*model.Pr
 		return nil, err
 	}
 	return s.Project(projectID)
+}
+
+func uniqueSpaces(a, b []string) []string {
+	var out []string
+	for _, list := range [][]string{a, b} {
+		for _, id := range list {
+			if id != "" && !slices.Contains(out, id) {
+				out = append(out, id)
+			}
+		}
+	}
+	return out
+}
+
+// syncProjectSpaceAssignments keeps space_assignments aligned with a project's devSpaces/verifySpaces settings.
+func syncProjectSpaceAssignments(tx *sql.Tx, projectID string, prev, next model.ProjectSettings) error {
+	desired := uniqueSpaces(next.DevSpaces, next.VerifySpaces)
+	previous := uniqueSpaces(prev.DevSpaces, prev.VerifySpaces)
+	for _, spaceID := range desired {
+		_, err := tx.Exec("INSERT OR IGNORE INTO space_assignments(project_id,space_id) VALUES(?,?)", projectID, spaceID)
+		if err != nil && strings.Contains(err.Error(), "FOREIGN KEY") {
+			return fail(404, "NOT_FOUND", "space %s not found", spaceID)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	for _, spaceID := range previous {
+		if slices.Contains(desired, spaceID) {
+			continue
+		}
+		if _, err := tx.Exec("DELETE FROM space_assignments WHERE project_id=? AND space_id=?", projectID, spaceID); err != nil {
+			return err
+		}
+	}
+	if len(desired) > 0 {
+		if _, err := tx.Exec(`UPDATE bots SET engine_space_id=? WHERE project_id=? AND engine_space_id IS NULL AND engine_key<>''`, desired[0], projectID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // TaskAction applies a person's action to a task through the flow (design §3.3: "人工操作永远可用").

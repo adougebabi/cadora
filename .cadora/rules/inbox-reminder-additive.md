@@ -1,3 +1,7 @@
+---
+roles: [dev]
+paths: ["internal/store/inbox.go"]
+---
 # 收件箱提醒只追加，判定留在各自域
 
 internal/store/inbox.go 是所有收件箱提醒的落库出口：卡住提醒、额度受限提醒、等待中分组都在这里。以后每加一类提醒都会改它，所以按下面的边界写。

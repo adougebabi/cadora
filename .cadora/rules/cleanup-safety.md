@@ -1,3 +1,8 @@
+---
+roles: [dev]
+paths: ["internal/store/cleanup.go", "internal/store/patrol.go", "internal/space/patrol.go"]
+enforced_by: internal/store/cleanup.go
+---
 # 空间资源清理：归属、边界与日志
 
 任何自动或手动清理空间资源（进程、分支、worktree、构建产物、缓存）的动作都必须满足三条。

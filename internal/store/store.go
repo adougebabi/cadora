@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"cadora/internal/model"
 	_ "modernc.org/sqlite"
 )
 
@@ -279,7 +280,48 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := s.backfillSpaceAssignments(); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return s, nil
+}
+
+// backfillSpaceAssignments ensures any devSpaces/verifySpaces already saved in project settings
+// are also present in space_assignments (for databases updated before SaveSettings synced them).
+func (s *Store) backfillSpaceAssignments() error {
+	rows, err := s.db.Query("SELECT id, settings FROM projects")
+	if err != nil {
+		return err
+	}
+	type row struct{ id, settings string }
+	var projects []row
+	for rows.Next() {
+		var r row
+		if err := rows.Scan(&r.id, &r.settings); err != nil {
+			rows.Close()
+			return err
+		}
+		projects = append(projects, r)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	for _, p := range projects {
+		var st model.ProjectSettings
+		decodeJSON(p.settings, &st)
+		for _, spaceID := range uniqueSpaces(st.DevSpaces, st.VerifySpaces) {
+			if _, err := s.db.Exec(
+				`INSERT OR IGNORE INTO space_assignments(project_id,space_id) SELECT ?, id FROM spaces WHERE id=?`,
+				p.id, spaceID,
+			); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }

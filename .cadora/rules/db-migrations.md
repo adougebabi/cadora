@@ -1,3 +1,7 @@
+---
+roles: [pm, dev]
+paths: ["internal/store/schema_v*", "internal/store/store.go", "scripts/check-migrations.sh"]
+---
 # 数据库迁移：只能新增，不能修改
 
 ## 规则

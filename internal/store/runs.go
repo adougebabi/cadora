@@ -1270,6 +1270,12 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 					prev = &v.Plan
 				}
 				sp.Brief = renderPlanBrief(c.taskID, c.title, c.brief, criteria, c.target, feedback, prev)
+				// The plan bot gets the rules meant for it (e.g. how to split a hot shared file), like dev and design.
+				var areas []string
+				decodeJSON(c.areas, &areas)
+				if ks := knowledgeSection(knowledgeTx(tx, c.projectID), areas, "plan"); ks != "" {
+					sp.Brief += "\n" + ks
+				}
 			}
 			if c.kind == "investigate" {
 				sp.Engine.ReadOnly = true
@@ -1313,7 +1319,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				// Project knowledge that applies to this run (design §7.3).
 				var areas []string
 				decodeJSON(c.areas, &areas)
-				if ks := knowledgeSection(knowledgeTx(tx, c.projectID), areas, c.kind == "design"); ks != "" {
+				if ks := knowledgeSection(knowledgeTx(tx, c.projectID), areas, c.kind); ks != "" {
 					marker := map[string]string{"dev": "## 工作方式", "design": "## 交付"}[c.kind]
 					if strings.Contains(sp.Brief, marker) {
 						sp.Brief = strings.Replace(sp.Brief, marker, ks+marker, 1)

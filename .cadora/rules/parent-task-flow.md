@@ -1,3 +1,8 @@
+---
+roles: [dev]
+paths: ["internal/store/status.go", "internal/store/skip.go"]
+enforced_by: internal/store/status.go
+---
 # 父任务只做汇总，不进开发流程
 
 父任务是一个需求的归类容器，本身没有代码，因此：
