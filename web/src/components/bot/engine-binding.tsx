@@ -125,14 +125,14 @@ export function EngineBinding({ bot, onClose }: { bot: Bot; onClose: () => void 
       </div>
       {(status || selected?.reason || failed) && (
         <div role="status" className="flex items-start gap-2 rounded-lg bg-warning/10 px-3 py-2 text-[13px]">
-          <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+          <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning-ink" aria-hidden />
           <span>{status || (selected?.reason ? `${selected.limit ? selected.limit + ' · ' : ''}${selected.reason}` : '读取空间或引擎失败，请稍后重试')}</span>
         </div>
       )}
       {(selected?.limit || bot.role === 'pm') && (
         <div className="flex flex-wrap gap-x-3">
-          {selected?.limit && <Link to="/spaces" onClick={onClose} className="inline-flex min-h-11 items-center font-medium text-primary">查看空间引擎</Link>}
-          {bot.role === 'pm' && <Link to="/settings" search={{ section: 'engines' }} onClick={onClose} className="inline-flex min-h-11 items-center font-medium text-primary">{t('bot.addApiEngine')}</Link>}
+          {selected?.limit && <Link to="/spaces" onClick={onClose} className="inline-flex min-h-11 items-center font-medium text-primary-ink">查看空间引擎</Link>}
+          {bot.role === 'pm' && <Link to="/settings" search={{ section: 'engines' }} onClick={onClose} className="inline-flex min-h-11 items-center font-medium text-primary-ink">{t('bot.addApiEngine')}</Link>}
         </div>
       )}
       {dirty && (

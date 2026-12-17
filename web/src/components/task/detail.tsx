@@ -42,7 +42,7 @@ export function Acceptance({ criteria }: { criteria: Criterion[] }) {
           return (
             <ListRow as="li" key={c.id} leading={<strong className="font-semibold tabular-nums">{c.id}</strong>}>
               <div className="min-w-0 flex-1"><InlineMarkdown text={c.text} />{' '}
-                <span className={cn('ml-1 inline-flex items-center gap-1 align-middle text-[13px] whitespace-nowrap', status === 'pass' ? 'text-success' : status === 'fail' ? 'text-destructive' : 'text-muted-foreground')}>
+                <span className={cn('ml-1 inline-flex items-center gap-1 align-middle text-[13px] whitespace-nowrap', status === 'pass' ? 'text-success-ink' : status === 'fail' ? 'text-destructive' : 'text-muted-foreground')}>
                   {status === 'pass' ? <><Check className="size-4" />验收通过</> : status === 'fail' ? '未通过' : '待验证'}
                 </span>
               </div>

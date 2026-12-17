@@ -42,7 +42,7 @@ function QuotaError({ error, onRetry }: { error: unknown; onRetry: () => void })
   const msg = error instanceof Error && error.message ? error.message : t('quota.loadFailed')
   return (
     <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-muted px-3 py-2.5 text-[13px]">
-      <TriangleAlert className="size-4 shrink-0 text-warning" aria-hidden />
+      <TriangleAlert className="size-4 shrink-0 text-warning-ink" aria-hidden />
       <span className="min-w-0 flex-1 text-pretty">{msg}</span>
       <Button variant="outline" size="touch" onClick={onRetry}>
         <RotateCw />
@@ -122,7 +122,7 @@ function WindowMeter({ w }: { w: QuotaWindowState }) {
       </div>
       {pct != null && (
         <div role="meter" aria-label={t('quota.usedOf', { name })} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} className="h-1.5 overflow-hidden rounded-full bg-muted">
-          <div className={cn('h-full rounded-full', pct >= 95 ? 'bg-destructive' : pct >= 80 ? 'bg-warning' : 'bg-primary')} style={{ width: `${pct}%` }} />
+          <div className={cn('h-full rounded-full', pct >= 95 ? 'bg-danger' : pct >= 80 ? 'bg-warning' : 'bg-primary')} style={{ width: `${pct}%` }} />
         </div>
       )}
       <p className="text-xs text-muted-foreground tabular-nums">{w.resetAt ? t('quota.resetAt', { at: at(w.resetAt) }) : t('quota.resetUnknown')}</p>
@@ -264,7 +264,7 @@ function LimitList({ limits }: { limits: LimitEvent[] }) {
               </div>
               <p className="text-pretty text-muted-foreground [overflow-wrap:anywhere]">{l.detail}</p>
               <details className="group">
-                <summary className="flex min-h-11 cursor-pointer items-center text-[13px] text-primary outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/50 rounded-md">
+                <summary className="flex min-h-11 cursor-pointer items-center text-[13px] text-primary-ink outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/50 rounded-md">
                   {t('quota.raw')}
                 </summary>
                 <pre className="max-h-48 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap select-text [overflow-wrap:anywhere]">{l.raw || t('quota.rawEmpty')}</pre>

@@ -42,8 +42,7 @@ export default function PmPage() {
   const name = project.data?.name.split(' · ')[0].trim() ?? ''
 
   return (
-    // The user bubble and primary actions here use the brand Indigo #4F46E5 (ui-design-language 一.2), light theme only.
-    <div className="flex min-h-full flex-col max-[769px]:h-full max-[769px]:min-h-0 max-[769px]:overflow-hidden [--primary:#4F46E5] [--primary-foreground:#FFFFFF] dark:[--primary:oklch(0.8_0.12_277)] dark:[--primary-foreground:oklch(0.17_0.02_277)]">
+    <div className="flex min-h-full flex-col max-[769px]:h-full max-[769px]:min-h-0 max-[769px]:overflow-hidden">
       <PmBar name={name} pm={pm} loading={bots.isPending} error={bots.isError} />
       <ChatDropZone conversationId={`pm:${pid}`} className="flex min-h-0 flex-1 flex-col">
         <div className={cn(COLUMN, 'flex-1 max-[769px]:min-h-0 max-[769px]:overflow-y-auto')}>
@@ -71,7 +70,7 @@ function PmBar({ name, pm, loading, error }: { name: string; pm?: Bot; loading: 
       <span>PM 智能体 ·</span>
       <span>{cost}</span>
       <span aria-hidden>·</span>
-      <span className={cn(online && 'text-success')}>
+      <span className={cn(online && 'text-running-ink')}>
         {presence}
       </span>
     </p>

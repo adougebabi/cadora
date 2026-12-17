@@ -47,7 +47,7 @@ export function EngineLimit({ engine, spaceId, spaceName, instanceName, compact 
   if (!limited) return null
   return (
     <div role="status" className="flex items-start gap-2 rounded-md bg-muted px-3 py-2.5">
-      <dt className="shrink-0"><TriangleAlert className="mt-0.5 size-4 text-warning" aria-hidden /><span className="sr-only">引擎状态</span></dt>
+      <dt className="shrink-0"><TriangleAlert className="mt-0.5 size-4 text-warning-ink" aria-hidden /><span className="sr-only">引擎状态</span></dt>
       <dd className="min-w-0 flex-1 space-y-2 tabular-nums [overflow-wrap:anywhere]">
         {!compact && <p className="font-medium">{spaceName && spaceName + ' · '}{instanceName ?? name} · {label}</p>}
         <p>{replaceUtcWithBeijing(limitReason || '暂停原因未记录')}</p>
@@ -97,7 +97,7 @@ export function EngineLog({ space }: { space: Space }) {
 
 export function EngineImpact({ engine, count, spaceName }: { engine: Engine; count?: number; spaceName?: string }) {
   if (engine.state !== 'limited' || !count) return null
-  return <p className="text-[13px] text-warning [overflow-wrap:anywhere]">{spaceName && spaceName + ' · '}{engine.name} {engine.localPause ? '本地暂停' : '受限'}，{count} 个任务无法派工</p>
+  return <p className="text-[13px] text-warning-ink [overflow-wrap:anywhere]">{spaceName && spaceName + ' · '}{engine.name} {engine.localPause ? '本地暂停' : '受限'}，{count} 个任务无法派工</p>
 }
 
 function PopoverOverrideButton({ spaceId, name, instanceId, localPause }: { spaceId: string; name: string; instanceId?: string; localPause?: boolean }) {
@@ -116,7 +116,7 @@ function PopoverOverrideButton({ spaceId, name, instanceId, localPause }: { spac
       disabled={action.isPending}
       aria-busy={action.isPending || undefined}
       onClick={submit}
-      className="inline-flex min-h-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 px-2.5 text-xs font-medium whitespace-nowrap text-primary outline-none transition-colors select-none hover:bg-primary/15 focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-[0.97] disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:px-3.5 [@media(pointer:coarse)]:text-[13px]"
+      className="inline-flex min-h-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 px-2.5 text-xs font-medium whitespace-nowrap text-primary-ink outline-none transition-colors select-none hover:bg-primary/15 focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-[0.97] disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:px-3.5 [@media(pointer:coarse)]:text-[13px]"
     >
       {action.isPending ? '提交中…' : localPause ? '解除本地暂停' : '解除限制'}
     </button>
@@ -148,7 +148,7 @@ function ImpactSection({
     <div className="flex flex-col gap-3">
       {showEngineHeader && (
         <div className="flex items-center gap-1.5 text-[13px] font-semibold text-foreground [overflow-wrap:anywhere]">
-          <TriangleAlert className="size-3.5 shrink-0 text-warning" aria-hidden />
+          <TriangleAlert className="size-3.5 shrink-0 text-warning-ink" aria-hidden />
           <span>{spaceName && `${spaceName} · `}{engine.name} {statusLabel}</span>
         </div>
       )}
@@ -175,7 +175,7 @@ function ImpactSection({
 
       <div className="flex flex-col gap-0.5 rounded-[10px] bg-muted px-2.5 py-2 tabular-nums">
         <span className="flex items-center gap-1.5 text-[12.5px] font-semibold text-foreground">
-          <Clock className="size-3.5 shrink-0 text-warning" aria-hidden />
+          <Clock className="size-3.5 shrink-0 text-warning-ink" aria-hidden />
           <span>{recovery.timeText}</span>
         </span>
         <span className="text-[11.5px] text-muted-foreground [overflow-wrap:anywhere]">{recovery.basisText}</span>
@@ -256,7 +256,7 @@ export function BoardEngineLimitNotice({
           data-board-limit-trigger=""
           title={triggerText}
           className={cn(
-            'relative inline-flex min-h-8 max-w-full min-w-0 items-center gap-1 rounded-lg px-1.5 py-1 text-xs leading-[1.3] font-medium text-warning tabular-nums outline-none transition-colors select-none',
+            'relative inline-flex min-h-8 max-w-full min-w-0 items-center gap-1 rounded-lg px-1.5 py-1 text-xs leading-[1.3] font-medium text-warning-ink tabular-nums outline-none transition-colors select-none',
             'hover:bg-[color-mix(in_oklab,var(--pill-warning-bg)_70%,transparent)]',
             'focus-visible:ring-3 focus-visible:ring-ring/50',
             'max-lg:min-h-7 max-lg:px-1 max-lg:after:absolute max-lg:after:-inset-x-1 max-lg:after:-inset-y-2',
@@ -281,7 +281,7 @@ export function BoardEngineLimitNotice({
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-1.5 text-[13px] font-semibold text-foreground [overflow-wrap:anywhere]">
-                <TriangleAlert className="size-4 shrink-0 text-warning" aria-hidden />
+                <TriangleAlert className="size-4 shrink-0 text-warning-ink" aria-hidden />
                 <span>{heading}</span>
               </div>
               <PopoverClose

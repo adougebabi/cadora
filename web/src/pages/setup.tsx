@@ -110,7 +110,7 @@ function SetupBody({ project }: { project: Project }) {
             const where = engineSpaces(engines.data?.find((e) => e.key === b.engineKey), spaceIds)
             return (
               <li key={b.id} className="flex min-h-14 items-center gap-3 px-3 py-2">
-                {where.length ? <CheckCircle2 className="size-5 shrink-0 text-emerald-600 dark:text-emerald-400" /> : <XCircle className="size-5 shrink-0 text-destructive" />}
+                {where.length ? <CheckCircle2 className="size-5 shrink-0 text-success-ink" /> : <XCircle className="size-5 shrink-0 text-destructive" />}
                 <div className="min-w-0 flex-1">
                   <p className="text-[15px]">{b.name} <span className="text-xs text-muted-foreground">· {t(`role.${b.role}`)} · {b.engine}</span></p>
                   <p className="truncate text-xs text-muted-foreground">
@@ -126,7 +126,7 @@ function SetupBody({ project }: { project: Project }) {
 
       <Section title={t('onboard.modelTitle')}>
         <div className="flex min-h-14 items-center gap-3 rounded-xl border bg-card px-3 py-2">
-          {modelOk ? <CheckCircle2 className="size-5 shrink-0 text-emerald-600 dark:text-emerald-400" /> : <CircleDashed className="size-5 shrink-0 text-muted-foreground" />}
+          {modelOk ? <CheckCircle2 className="size-5 shrink-0 text-success-ink" /> : <CircleDashed className="size-5 shrink-0 text-muted-foreground" />}
           <p className="min-w-0 flex-1 text-[13px] [overflow-wrap:anywhere]">
             {modelOk ? t('onboard.modelSet', { name: pmModel!.name }) : pmModel ? t('onboard.modelNotReady', { name: pmModel.name }) : t('onboard.modelNone')}
           </p>
@@ -134,7 +134,7 @@ function SetupBody({ project }: { project: Project }) {
         </div>
       </Section>
 
-      <div className={cn('space-y-3 rounded-xl border p-4', ready ? 'border-emerald-600/40 bg-emerald-600/5' : 'border-dashed bg-card')}>
+      <div className={cn('space-y-3 rounded-xl border p-4', ready ? 'border-success/40 bg-success/5' : 'border-dashed bg-card')}>
         <p className="text-[15px] font-medium">{ready ? t('onboard.ready') : t('onboard.notReady')}</p>
         {ready && <p className="text-[13px] text-muted-foreground">{t('onboard.readyHint')}</p>}
         <Link
@@ -175,7 +175,7 @@ function SpaceChecks({ check, repo }: { check: ProjectCheck; repo: string }) {
           return (
             <li key={key} className="space-y-2 py-1">
               <div className="flex items-center gap-2 text-[13px]">
-                {check.pending || !item ? <CircleDashed className="size-4 text-muted-foreground" /> : item.ok ? <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" /> : <XCircle className="size-4 text-destructive" />}
+                {check.pending || !item ? <CircleDashed className="size-4 text-muted-foreground" /> : item.ok ? <CheckCircle2 className="size-4 text-success-ink" /> : <XCircle className="size-4 text-destructive" />}
                 <span>{t(`onboard.check.${key}`)}</span>
                 {!check.pending && item?.ok && item.detail && <span className="text-xs text-muted-foreground">{item.detail}</span>}
               </div>

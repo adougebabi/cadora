@@ -99,7 +99,7 @@ export default function SpacesPage() {
 /** Whether the space keeps up with the control plane by itself, and what to do when it cannot. */
 function UpdateNote({ space }: { space: Space }) {
   const { t } = useTranslation()
-  if (space.updateError) return <p className="text-xs text-warning">{t('spaces.updateFailed', { error: space.updateError })}</p>
+  if (space.updateError) return <p className="text-xs text-warning-ink">{t('spaces.updateFailed', { error: space.updateError })}</p>
   if (space.updating) return <p className="text-xs text-muted-foreground">{t('spaces.updating', { version: space.updating })}</p>
   if (space.state !== 'online' || !space.version) return null
   if (space.selfUpdates && !space.autoUpdate) return <p className="text-xs text-muted-foreground">{t('spaces.autoUpdateOff')}</p>
@@ -107,7 +107,7 @@ function UpdateNote({ space }: { space: Space }) {
   const command = `curl -fsSL ${window.location.origin}/install.sh | sh && (systemctl --user restart cadora-space 2>/dev/null || systemctl restart cadora-space 2>/dev/null || launchctl kickstart -k gui/$(id -u)/com.cadora.space)`
   return (
     <div className="space-y-1.5">
-      <p className="text-xs text-warning">{t('spaces.needsManualUpdate')}</p>
+      <p className="text-xs text-warning-ink">{t('spaces.needsManualUpdate')}</p>
       <CopyCommand command={command} label={t('spaces.manualUpdateLabel')} />
     </div>
   )

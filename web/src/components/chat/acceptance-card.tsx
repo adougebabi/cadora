@@ -43,7 +43,7 @@ export function AcceptanceProgress({ m, result, task, onTaskClick }: Props) {
   const description = result.summary || (m.headline && !m.headline.startsWith('正在验收') ? m.headline : '') || (step ? '运行验收检查' : '准备验收')
   return (
     <div data-slot="acceptance-progress" className="flex flex-col gap-1 rounded-lg sm:flex-row sm:items-start sm:gap-2 bg-muted px-3 py-2 text-sm leading-5">
-      <span className="hidden sm:block mt-1.5 size-2 shrink-0 rounded-full bg-info ring-2 ring-info/15" />
+      <span className="hidden sm:block mt-1.5 size-2 shrink-0 rounded-full bg-running-ink ring-2 ring-running-ink/15" />
       <span className="min-w-0 sm:flex-1 [overflow-wrap:anywhere]">
         正在验收 <TaskChip plain id={m.taskId} task={task} onClick={onTaskClick} />
         {result.spaceName && <>（在 {result.spaceName} 上）</>} · {description}{step && <>（{step}）</>}…
@@ -124,9 +124,9 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick 
         const Icon = skipped ? Minus : item.passed ? Check : unknown ? CircleHelp : X
         const baseline = item.status === 'baseline_fail'
         return <li key={item.no} className="flex gap-1.5">
-          <Icon aria-hidden className={cn('mt-0.5 size-4 shrink-0', baseline || skipped ? 'text-muted-foreground' : item.passed ? 'text-success' : unknown ? 'text-warning' : 'text-destructive')} />
+          <Icon aria-hidden className={cn('mt-0.5 size-4 shrink-0', baseline || skipped ? 'text-muted-foreground' : item.passed ? 'text-success-ink' : unknown ? 'text-warning-ink' : 'text-destructive')} />
           <div>C{item.no}：{descriptionFor(item, criteria, report)}
-            {skipped ? ' — 已跳过' : item.passed ? ' — 通过' : baseline ? ' — 基线未通过' : unknown ? <> — <span className="text-warning">未验证</span></> : <> — <span className="text-destructive">未通过</span></>}
+            {skipped ? ' — 已跳过' : item.passed ? ' — 通过' : baseline ? ' — 基线未通过' : unknown ? <> — <span className="text-warning-ink">未验证</span></> : <> — <span className="text-destructive">未通过</span></>}
             {!item.passed && item.reason && (item.reason.length > 60 ? <ChatCardBody detail={item.reason} /> : <span className="text-muted-foreground">（{item.reason}）</span>)}
           </div>
         </li>
@@ -137,9 +137,9 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick 
     <ChatCard>
       <ChatCardText>
         <div data-slot="acceptance-card-title" className={cn('[&_button[data-task-chip]]:mx-0 [&_button[data-task-chip]]:mr-1 [&_button[data-task-chip]]:h-5 [&_button[data-task-chip]]:rounded-full [&_button[data-task-chip]]:px-2 [&_button[data-task-chip]]:font-sans [&_button[data-task-chip]]:text-xs [&_button[data-task-chip]>span]:border-0 [&_button[data-task-chip]>span]:bg-current', unproved
-          ? 'text-warning [&_button[data-task-chip]]:bg-warning/10 [&_button[data-task-chip]]:text-warning'
+          ? 'text-warning-ink [&_button[data-task-chip]]:bg-warning/10 [&_button[data-task-chip]]:text-warning-ink'
           : passed
-          ? 'text-success [&_button[data-task-chip]]:bg-(--pill-success-bg) [&_button[data-task-chip]]:text-(--pill-success-fg)'
+          ? 'text-success-ink [&_button[data-task-chip]]:bg-(--pill-success-bg) [&_button[data-task-chip]]:text-(--pill-success-fg)'
           : 'text-destructive [&_button[data-task-chip]]:bg-destructive/10 [&_button[data-task-chip]]:text-destructive')}>
           <ChatCardTitle>
             <TaskChip id={m.taskId} task={detail ?? task} onClick={onTaskClick} onOpenChange={fresh} />{' '}
@@ -170,7 +170,7 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick 
           </ChatCardTitle>
         </div>
         {checks}
-        {m.evidence?.filter(e => e.kind === 'screenshotIssue').map(e => <p key={e.label} className="text-sm text-warning [overflow-wrap:anywhere]">{e.label}</p>)}
+        {m.evidence?.filter(e => e.kind === 'screenshotIssue').map(e => <p key={e.label} className="text-sm text-warning-ink [overflow-wrap:anywhere]">{e.label}</p>)}
         {m.detail && <ChatCardBody detail={m.detail} />}
       </ChatCardText>
       <ChatCardInset>
