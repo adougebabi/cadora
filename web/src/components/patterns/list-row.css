@@ -55,21 +55,23 @@ tr[data-pattern-list-row] > :is(th, td) {
   gap: var(--ui-space-8);
 }
 
+button[data-pattern-list-row][data-interactive]:is([aria-pressed="true"], [aria-current="true"]),
 [data-pattern-list-row][data-interactive]:focus-within {
   background-color: var(--ui-surface-3);
 }
 
-a[data-pattern-list-row][data-interactive] {
+:is(a, button)[data-pattern-list-row][data-interactive] {
   min-block-size: var(--ui-control-h-compact);
 }
 
+button[data-pattern-list-row][data-interactive]:focus-visible,
 a[data-pattern-list-row][data-interactive]:focus-visible {
   outline: var(--ui-focus-width) solid var(--ui-focus);
   outline-offset: var(--ui-focus-width);
 }
 
 @media (max-width: 768px), (pointer: coarse) {
-  a[data-pattern-list-row][data-interactive] {
+  :is(a, button)[data-pattern-list-row][data-interactive] {
     min-block-size: var(--ui-control-h-touch);
   }
 }
