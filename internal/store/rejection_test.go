@@ -80,6 +80,17 @@ func TestRejectTaskWithNotes(t *testing.T) {
 		t.Errorf("note image not attached: %+v", dev.Files)
 	}
 
+	rs, err := s.Rejections(task.ID)
+	if err != nil || len(rs) != 1 || rs[0].Round != 1 || rs[0].By != "me" || len(rs[0].Notes) != 3 {
+		t.Fatalf("rejections: %v %+v", err, rs)
+	}
+	if n := rs[0].Notes[0]; n.Category != "visual" || n.Anchor == nil || n.Anchor.Region == nil || n.Anchor.Region.X != 0.8 || n.Criterion != "R1.1" || len(n.Images) != 1 {
+		t.Fatalf("first note: %+v", n)
+	}
+	if n := rs[0].Notes[1]; n.Criterion != "C1" || n.Anchor.Kind != "criterion" {
+		t.Fatalf("second note: %+v", n)
+	}
+
 	d, err := s.Retro("demo", 0, 1<<62)
 	if err != nil {
 		t.Fatal(err)

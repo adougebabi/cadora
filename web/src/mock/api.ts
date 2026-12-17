@@ -172,8 +172,8 @@ async function respond<T>(value: T, _empty?: T): Promise<T> {
 
 let customEngines: CustomEngine[] = []
 const labels: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' }
-const instance = (id: number, v: Omit<ApiInstance, 'id' | 'key' | 'ready' | 'hasKey' | 'keyMasked' | 'vision' | 'priceIn' | 'priceOut'> & Partial<Pick<ApiInstance, 'vision' | 'priceIn' | 'priceOut'>>): ApiInstance =>
-  ({ vision: false, priceIn: 0, priceOut: 0, ...v, id, key: 'api:' + id, hasKey: true, keyMasked: '••••' + (4200 + id), ready: true, updated: Date.now() })
+const instance = (id: number, v: Omit<ApiInstance, 'id' | 'key' | 'ready' | 'hasKey' | 'keyMasked' | 'vision' | 'thinking' | 'priceIn' | 'priceOut'> & Partial<Pick<ApiInstance, 'vision' | 'thinking' | 'priceIn' | 'priceOut'>>): ApiInstance =>
+  ({ vision: false, thinking: false, priceIn: 0, priceOut: 0, ...v, id, key: 'api:' + id, hasKey: true, keyMasked: '••••' + (4200 + id), ready: true, updated: Date.now() })
 const instances: ApiInstance[] = [
   instance(1, { name: '萤石推理', baseUrl: 'https://inference.glowstone.example/v1', model: 'gpt-5', protocol: 'openai', concurrency: 4, enabled: true, vision: true }),
   instance(2, { name: '云砾编程', baseUrl: 'https://inference.cloud-grit.example/v1', model: 'deepseek-chat', protocol: 'openai', concurrency: 2, enabled: true, priceIn: 0.27, priceOut: 1.1 }),
@@ -244,7 +244,7 @@ function applyInstance(item: ApiInstance, v: Partial<ApiInstanceInput>) {
   const priceOut = v.priceOut ?? item.priceOut
   if (!(priceIn >= 0) || !(priceOut >= 0)) throw new ApiError(400, 'INVALID', '单价不能小于 0')
   Object.assign(item, { name, baseUrl, model, concurrency, protocol: v.protocol ?? item.protocol, enabled: v.enabled ?? item.enabled,
-    vision: v.vision ?? item.vision, priceIn, priceOut,
+    vision: v.vision ?? item.vision, thinking: v.thinking ?? item.thinking, priceIn, priceOut,
     hasKey, keyMasked: key ? '••••' + key.slice(-4) : item.keyMasked, ready: hasKey && !!model && !!baseUrl, updated: Date.now() })
   for (const t of db.tasks) if (t.instanceId === item.key) t.instanceName = name
   for (const b of db.bots) if (b.engineKey === item.key) Object.assign(b, { engine: name, model })
@@ -940,7 +940,7 @@ export const api = {
   async createApiEngine(v: ApiInstanceInput) {
     await wait(300)
     const item: ApiInstance = { id: Math.max(0, ...instances.map(i => i.id)) + 1, key: '', name: '', protocol: 'anthropic', baseUrl: '', model: '',
-      hasKey: false, concurrency: 1, enabled: true, ready: false, vision: false, priceIn: 0, priceOut: 0 }
+      hasKey: false, concurrency: 1, enabled: true, ready: false, vision: false, thinking: false, priceIn: 0, priceOut: 0 }
     item.key = 'api:' + item.id
     const saved = applyInstance(item, v)
     instances.push(item)

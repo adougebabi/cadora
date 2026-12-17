@@ -101,7 +101,7 @@ func (a *Agent) lookTurn(ctx context.Context, projectID, conv, note string, allo
 	tools.vision = provider.AcceptsImages(llm)
 	defs := tools.defs()
 	for i := 0; i < ReportSteps; i++ {
-		req := provider.Request{Messages: msgs, Tools: defs}
+		req := provider.Request{Messages: msgs, Tools: defs, MaxTokens: pmMaxOutputTokens, DisableThinking: true}
 		if i == ReportSteps-1 {
 			req.NoToolCalls = true // last call: answer from what was found
 		}

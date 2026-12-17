@@ -76,7 +76,7 @@ func (r *Resolver) instance(key, who string) provider.Provider {
 		return provider.Unavailable{Label: m.Name, Reason: who + "用的 API 引擎「" + m.Name + "」还缺 " + strings.Join(m.Missing, "、") + "，到「设置 → 引擎」补上。"}
 	}
 	return provider.FromConfig(provider.Config{Protocol: m.Protocol, BaseURL: m.BaseURL, Key: m.APIKey, Model: m.Model,
-		PriceIn: m.PriceIn, PriceOut: m.PriceOut, Vision: m.Vision})
+		PriceIn: m.PriceIn, PriceOut: m.PriceOut, Vision: m.Vision, Thinking: m.Thinking})
 }
 
 func isUnavailable(p provider.Provider) bool {

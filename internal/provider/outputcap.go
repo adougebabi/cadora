@@ -30,6 +30,15 @@ type outputCap struct {
 // the accepted value instead of being refused again.
 var learnedCaps sync.Map // endpoint+"|"+model -> outputCap
 
+// noThinkingParam remembers endpoint+model+param pairs that rejected a thinking/reasoning parameter.
+var noThinkingParam sync.Map // endpoint+"|"+model+"|"+param -> true
+
+type requestOptions struct {
+	MaxTokens     int
+	ThinkingParam string
+	ThinkingValue any
+}
+
 // defaultOutputCap is the most a known model writes in one answer; unknown models start at 32K and are lowered
 // on the first refusal.
 func defaultOutputCap(model string) int {
@@ -120,13 +129,36 @@ func lowerCap(err error, c outputCap) (next outputCap, remember, ok bool) {
 	return c, false, false
 }
 
-// postCapped sends a request built for an output cap, lowering the cap while the server refuses it.
-func postCapped(endpoint, model, field string, send func(outputCap) (*http.Response, error)) (*http.Response, error) {
+func isParamRefusal(err error, param string) bool {
+	he, isHTTP := err.(*HTTPError)
+	if !isHTTP || (he.Status != 400 && he.Status != 422) {
+		return false
+	}
+	return strings.Contains(strings.ToLower(he.Body), strings.ToLower(param))
+}
+
+// postCapped sends a request built for an output cap (and optional thinking/reasoning parameter), lowering
+// the cap or dropping an unsupported thinking parameter while the server refuses it.
+func postCapped(endpoint, model, field string, opts requestOptions, send func(outputCap, bool) (*http.Response, error)) (*http.Response, error) {
 	c := capFor(endpoint, model, field)
+	if opts.MaxTokens > 0 && c.N > opts.MaxTokens {
+		c.N = opts.MaxTokens
+	}
+	sendThinking := opts.ThinkingParam != ""
+	if sendThinking {
+		if _, rejected := noThinkingParam.Load(endpoint + "|" + model + "|" + opts.ThinkingParam); rejected {
+			sendThinking = false
+		}
+	}
 	for try := 0; ; try++ {
-		res, err := send(c)
+		res, err := send(c, sendThinking)
 		if err == nil || try == 4 {
 			return res, err
+		}
+		if sendThinking && isParamRefusal(err, opts.ThinkingParam) {
+			noThinkingParam.Store(endpoint+"|"+model+"|"+opts.ThinkingParam, true)
+			sendThinking = false
+			continue
 		}
 		next, remember, ok := lowerCap(err, c)
 		if !ok {

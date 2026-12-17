@@ -32,6 +32,10 @@ const MaxContinues = 2
 // MaxTurnTokens caps the tokens one turn may spend; past it PM answers with what it has.
 const MaxTurnTokens = 600_000
 
+// pmMaxOutputTokens caps a single PM model call so thinking-by-default models/proxies cannot burn 32K-128K
+// output tokens on one tool call or short reply (PM continues automatically via MaxContinues if needed).
+const pmMaxOutputTokens = 16384
+
 // SummarizeAfter is how many PM-chat messages may pile up before the rolling summary is rewritten.
 const SummarizeAfter = 30
 
@@ -212,7 +216,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	spent, continues := 0, 0
 	for i := 0; i < MaxSteps; i++ {
 		w.round()
-		req := provider.Request{Messages: msgs, Tools: tools.defs(), OnDelta: w.write}
+		req := provider.Request{Messages: msgs, Tools: tools.defs(), MaxTokens: pmMaxOutputTokens, DisableThinking: true, OnDelta: w.write}
 		if i == MaxSteps-1 || spent >= MaxTurnTokens {
 			// Out of steps or budget: answer now from what was found, saying what is still open. The tools stay
 			// in the request (only calling them is off) so the prompt prefix, and its cache, stay the same.
