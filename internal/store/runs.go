@@ -908,7 +908,7 @@ func liveRunsOnSpace(spaceExpr string) string {
 // Claim a ready merge in FIFO order, then ordinary work in task queue order.
 // Suitable: the project lets this space do this kind of work, the scheduling rules allow it
 // (dependencies, overlapping changes, how much waits on the person, one merge at a time), and for
-// agent runs the bot's engine — or its fallback — is usable on this space with a free slot.
+// a run assigned to a bot uses its bound space and engine.
 // NextRun hands a space its next run (nil: nothing for it now). Every answer is recorded for the
 // dispatch watch (T-171): a failing /next stops all dispatch while the control plane looks healthy.
 func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
@@ -1027,8 +1027,27 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			if ok, _ := flow.Eligible(fc, *sit); !ok {
 				continue
 			}
-			if c.kind == "verify" && c.botID != "" && !verifyEngineUsable(tx, spaceID, c.engineKey, c.botID) {
-				continue
+			agent := agentRun(c.kind)
+			pool := agent && !taskPinned(tx, c.taskID) && !c.repair && !c.transient
+			useBinding := agent && !pool || c.kind == "verify" && c.botID != ""
+			if useBinding {
+				binding, err := readDispatchBinding(tx, c.botID)
+				if err != nil {
+					return err
+				}
+				if agent {
+					binding.key = dispatchAPIKey(binding.key, taskAPIInstance(tx, c.taskID))
+				}
+				if reason := binding.unavailable(tx, c.botID, c.kind); reason != "" {
+					if err := reportDispatchBindingFailure(tx, s.now(), c.taskID, c.projectID, c.kind, reason); err != nil {
+						return err
+					}
+					continue
+				}
+				if binding.space != spaceID {
+					continue
+				}
+				c.engineKey, c.engine = binding.key, engineLabel(binding.key)
 			}
 			if c.kind == "sync" && !spaceHasFeature(tx, spaceID, FeatureSync) {
 				continue
@@ -1045,7 +1064,6 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				c.botID, c.botName, c.engine, c.engineKey, c.fallback, c.model = b.id, b.name, b.engine, b.engineKey, "", b.model
 				tx.Exec("UPDATE runs SET bot_id=?, engine=? WHERE id=?", b.id, b.engine, c.runID)
 			}
-			pool := agentRun(c.kind) && !taskPinned(tx, c.taskID) && !c.repair && !c.transient
 			var shares map[string]flow.BotShare
 			if c.kind == "dev" || c.kind == "verify" {
 				shares = plans[c.projectID]
@@ -1105,14 +1123,14 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			engineKey := c.engineKey
 			engineName := c.engine
 			fallbackKey := c.fallback
-			if agentRun(c.kind) {
+			if agent && !useBinding {
 				// T-266: a task pinned to an API engine instance runs on that instance, and waits for it.
 				if inst := taskAPIInstance(tx, c.taskID); inst > 0 {
 					engineKey, fallbackKey = pinAPIKey(engineKey, inst), pinAPIKey(fallbackKey, inst)
 				}
 			}
 			primaryKey := engineKey
-			if agentRun(c.kind) {
+			if agent && !useBinding {
 				usable := engineUsable(tx, spaceID, engineKey, c.botID)
 				nearlyOut := usable && engineUtilization(tx, spaceID, engineKey) >= NearlyOutOfQuota
 				if !usable || nearlyOut {

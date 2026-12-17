@@ -91,7 +91,7 @@ func TestFallbackWhenWindowNearlyUsed(t *testing.T) {
 		t.Fatal("unknown fallback engine must be refused")
 	}
 	s.SaveSettings("demo", json.RawMessage(`{"humanWipCap":9}`))
-	s.CreateTask("demo", store.NewTask{Title: "A", Bot: "demo-dev-1"})
+	s.CreateTask("demo", store.NewTask{Title: "A", Bot: "demo-dev-1", Pool: true})
 	first, _ := s.NextRun(sp)
 	if first.Engine.Key != "claude" {
 		t.Fatalf("first run uses the main engine: %+v", first.Engine)

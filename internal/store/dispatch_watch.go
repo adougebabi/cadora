@@ -393,7 +393,7 @@ func (s *Store) diagnoseTx(tx *sql.Tx, projectID string, now int64) (*DispatchDi
 		switch {
 		case !known || why == "马上开始":
 			startable = append(startable, q)
-		case why == "能做这一步的空间都不在线":
+		case why == "能做这一步的空间都不在线" || strings.HasSuffix(why, "："+dispatchSpaceOffline):
 			offline = append(offline, q)
 		case why == "项目还没有分配能做这一步的空间":
 			unassigned = append(unassigned, q)

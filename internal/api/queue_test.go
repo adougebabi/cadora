@@ -212,8 +212,8 @@ func TestTaskWaitingReasonsOverHTTP(t *testing.T) {
 	if w := detailWaiting(t3.ID); !strings.Contains(w, "槽位已满") {
 		t.Fatalf("C2 HTTP detail waiting = %q", w)
 	}
-	// C3: no space for engine
-	if w := detailWaiting(t4.ID); !strings.Contains(w, "没有空间能跑这个引擎") {
+	// C3: the bound space cannot run the engine.
+	if w := detailWaiting(t4.ID); !strings.Contains(w, "空间「VPS」的引擎「Codex」不可用：空间未报告此引擎可用") {
 		t.Fatalf("C3 HTTP detail waiting = %q", w)
 	}
 	// C4: once t3 gets a slot and starts running, its waiting reason is cleared.
