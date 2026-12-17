@@ -6,7 +6,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { ChevronRight, Info, Pencil, Plus, Server, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Switch } from '@/components/ui/switch'
+import { Action, Card, Chip, Control, Field, SwitchField } from '@/components/patterns'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { Pill, StatusDot, TimeAgo } from '@/components/common'
 import { MemberAvatar } from './avatar'
@@ -15,7 +15,6 @@ import { useAllBots, useEngines, useSpaces, useTasks, useUpdateBot } from '@/lib
 import { unavailable } from '@/lib/types'
 import { instanceStatus } from '@/lib/types'
 import { EngineSelect } from './add-bot'
-import { cn } from '@/lib/utils'
 import { useUi } from '@/store/ui'
 import type { Bot, TaskSize } from '@/lib/types'
 import { BotQuotaCard } from '@/components/quota'
@@ -73,7 +72,7 @@ function EngineChoice({ bot }: { bot: Bot }) {
   const set = (patch: { engineKey?: string; fallbackEngine?: string }, done: string) =>
     update.mutate({ id: bot.id, patch }, { onSuccess: () => toast.success(done), onError: (e) => toast.error(e.message) })
   return (
-    <div className="space-y-3 rounded-2xl border bg-card p-4">
+    <Card>
       <div>
         <p className="text-[15px]">{t('bot.engine')}</p>
         <p className="text-xs text-muted-foreground">{t(pm ? 'bot.pmEngineHint' : 'bot.engineHint')}</p>
@@ -105,22 +104,18 @@ function EngineChoice({ bot }: { bot: Bot }) {
         </div>
       )}
       {(bot.role === 'dev' || bot.role === 'design' || pm) && (
-        <div className="space-y-1 pt-3">
-          <label htmlFor={`fallback-${bot.id}`} className="text-[15px]">{t('bot.fallback')}</label>
-          <p className="text-xs text-muted-foreground">{t('bot.fallbackHint')}</p>
-          <select
-            id={`fallback-${bot.id}`}
+        <Field id={`fallback-${bot.id}`} label={t('bot.fallback')} hint={t('bot.fallbackHint')}>
+          <Control kind="select" native
             value={bot.fallbackEngine ?? ''}
             disabled={update.isPending}
             onChange={(ev) => set({ fallbackEngine: ev.target.value }, t('settings.saved'))}
-            className="h-11 w-full rounded-lg border bg-card px-3 text-[15px] outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           >
             <option value="">{t('bot.none')}</option>
             {list.filter((e) => e.key !== bot.engineKey).map((e) => (
               <option key={e.key} value={e.key} disabled={unavailable(e)}>{e.label}{unavailable(e) && '（' + (e.instance ? instanceStatus(e) : '未配置') + '）'}</option>
             ))}
-          </select>
-        </div>
+          </Control>
+        </Field>
       )}
       {(bot.role === 'dev' || bot.role === 'design') && (
         <div role="group" aria-labelledby={`levels-${bot.id}`} className="space-y-2 pt-3">
@@ -128,23 +123,16 @@ function EngineChoice({ bot }: { bot: Bot }) {
           <p className="text-xs text-muted-foreground">{t('bot.levelsHint')}</p>
           <div className="flex flex-wrap gap-2">
             {(['small', 'medium', 'large'] as const).map((l) => (
-              <button
-                key={l}
-                type="button"
-                aria-pressed={levels.includes(l)}
-                disabled={update.isPending}
-                onClick={() => toggleLevel(l)}
-                className={cn('h-11 rounded-lg border px-3 text-[13px]', levels.includes(l) ? 'border-primary bg-primary/10 font-medium text-primary' : 'text-muted-foreground hover:bg-accent')}
-              >
+              <Chip key={l} pressed={levels.includes(l)} disabled={update.isPending} onPressedChange={() => toggleLevel(l)}>
                 {t(`board.difficulty.${l}`)}
-              </button>
+              </Chip>
             ))}
             {levels.length === 0 && <span className="self-center text-xs text-muted-foreground">{t('bot.levelsAny')}</span>}
           </div>
         </div>
       )}
       {!pm && <TierTable key={bot.id + ':' + bot.engineKey} bot={bot} engine={list.find(e => e.key === bot.engineKey)} />}
-    </div>
+    </Card>
   )
 }
 
@@ -185,9 +173,8 @@ function BotDetail({ bot }: { bot: Bot }) {
               save()
             }}
           >
-            <label htmlFor="bot-name" className="sr-only">{t('bot.name')}</label>
-            <input id="bot-name" autoFocus maxLength={16} value={name} onChange={(e) => setName(e.target.value)} className="h-11 min-w-0 flex-1 rounded-lg border bg-card px-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50" />
-            <Button type="submit" size="touch" disabled={update.isPending}>{t('bot.save')}</Button>
+            <Control kind="input" aria-label={t('bot.name')} autoFocus maxLength={16} value={name} onChange={(e) => setName(e.target.value)} />
+            <Action type="submit" variant="primary" busy={update.isPending}>{t('bot.save')}</Action>
           </form>
         ) : (
           <div>
@@ -249,11 +236,10 @@ function BotDetail({ bot }: { bot: Bot }) {
           <dt className="w-16 shrink-0 text-[13px] text-muted-foreground">{t('bot.lastSeen')}</dt>
           <dd><TimeAgo at={bot.lastSeen} className="text-[15px] text-foreground" /></dd>
         </div>
-        <div className="flex min-h-12 items-center gap-3 px-3">
-          <dt className="flex-1 text-[15px]">{t('bot.enabled')}</dt>
-          <dd><Switch checked={bot.enabled} aria-label={t('bot.enabled')} disabled={bot.deleted} onCheckedChange={(enabled) => update.mutate({ id: bot.id, patch: { enabled } })} /></dd>
-        </div>
       </dl>
+      <SwitchField id={`detail-bot-enabled-${bot.id}`} label={t('bot.enabled')}
+        checked={bot.enabled} disabled={bot.deleted}
+        onCheckedChange={(enabled) => update.mutate({ id: bot.id, patch: { enabled } })} />
       {!bot.deleted && bot.role !== 'pm' && <DeleteBotBlock bot={bot} />}
     </div>
   )

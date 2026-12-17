@@ -9,7 +9,7 @@
 }
 
 [data-pattern-field] > [data-slot="label"],
-[data-pattern-switch-field] > [data-slot="label"] {
+[data-pattern-switch-copy] > [data-slot="label"] {
   color: var(--ui-ink-1);
   font-size: var(--ui-text-2);
   line-height: 1.5;
@@ -67,7 +67,11 @@
 }
 
 [data-pattern-control="select"] > [data-slot="select-value"] {
+  display: block;
   min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 [data-pattern-control][data-placeholder],
@@ -132,13 +136,16 @@
   min-inline-size: 0;
 }
 
-[data-pattern-switch-field] > [data-slot="label"] {
+[data-pattern-switch-copy] {
+  display: grid;
+  gap: var(--ui-space-4);
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
 
 [data-pattern-switch] {
   position: relative;
+  flex: none;
   inline-size: var(--field-control-height);
   block-size: var(--field-control-height);
   border: 0;

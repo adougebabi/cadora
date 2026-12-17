@@ -2,12 +2,11 @@ import { instanceStatus } from '@/lib/types'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
-import { Segmented } from '@/components/common'
+import { ActionRow, Control, Field, Segmented } from '@/components/patterns'
 import { useAddBot, useTeam, useEngines, useSpaces } from '@/lib/queries'
 import { Link } from '@tanstack/react-router'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
 import { apiReady, unavailable } from '@/lib/types'
 import type { EngineChoice, Role } from '@/lib/types'
 
@@ -19,9 +18,9 @@ export function EngineSelect({ list, value, change, close, disabled, current, sp
   return (
     <div className="space-y-1">
       <Select value={value || null} disabled={disabled || !list.length} onValueChange={key => key && change(key)}>
-        <SelectTrigger aria-label="引擎" className="w-full text-[15px] data-[size=default]:h-11">
+        <Control kind="select" aria-label="引擎">
           <SelectValue placeholder={current || '选择引擎'}>{selected?.label || current}</SelectValue>
-        </SelectTrigger>
+        </Control>
         <SelectContent alignItemWithTrigger={false} side="top">
           {list.map(e => (
             <SelectItem key={e.key} value={e.key} disabled={unavailable(e)} className="min-h-11 text-[15px]">
@@ -71,7 +70,7 @@ export function AddBotSheet({ projectId, open, onOpenChange }: { projectId: stri
           className="space-y-5 px-4 pt-5"
           onSubmit={(e) => {
             e.preventDefault()
-            if (!allowed) return
+            if (!allowed || add.isPending) return
             const n = name.trim() || defaultName
             add.mutate(
               { role, name: n, engine: chosen },
@@ -90,7 +89,7 @@ export function AddBotSheet({ projectId, open, onOpenChange }: { projectId: stri
             <SheetTitle className="text-[17px] font-semibold">{t('addBot.title')}</SheetTitle>
             <SheetDescription className="text-[13px]">{t('addBot.engineHint')}</SheetDescription>
           </div>
-          <div className="grid gap-1.5 [&_button]:h-11 [&_button]:flex-1">
+          <div className="grid gap-1 [&_button]:flex-1">
             <p className="text-[13px] text-muted-foreground">{t('addBot.role')}</p>
             <Segmented<Role>
               label={t('addBot.role')}
@@ -99,17 +98,14 @@ export function AddBotSheet({ projectId, open, onOpenChange }: { projectId: stri
               options={(['dev', 'design', 'plan', 'verify', 'pm'] as const).map((r) => ({ value: r, label: t(`role.${r}`) }))}
             />
           </div>
-          <div className="space-y-1">
-            <label htmlFor="bot-name" className="text-[13px] text-muted-foreground">{t('addBot.name')}</label>
-            <input id="bot-name" maxLength={16} placeholder={defaultName} value={name} onChange={(e) => setName(e.target.value)} className="h-11 w-full rounded-lg border bg-card px-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50" />
-          </div>
+          <Field id="bot-name" label={t('addBot.name')}>
+            <Control kind="input" maxLength={16} placeholder={defaultName} value={name} onChange={(e) => setName(e.target.value)} />
+          </Field>
           <fieldset className="space-y-2">
             <legend className="text-[13px] text-muted-foreground">{t('addBot.engine')}</legend>
             <EngineSelect list={list} value={chosen} change={setEngine} spaces={projectSpaces} close={() => onOpenChange(false)} />
           </fieldset>
-          <Button type="submit" size="touch" className="w-full" disabled={!allowed || add.isPending}>
-            {t('addBot.add')}
-          </Button>
+          <ActionRow primary={{ type: 'submit', disabled: !allowed, busy: add.isPending, children: t('addBot.add') }} />
         </form>
       </SheetContent>
     </Sheet>

@@ -6,7 +6,8 @@ import { useTranslation } from 'react-i18next'
 import { CircleHelp, RotateCw, Server, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Pill, QueryView, Section, Segmented, TimeAgo } from '@/components/common'
+import { Pill, QueryView, Section, TimeAgo } from '@/components/common'
+import { Card, ListRow, Segmented } from '@/components/patterns'
 import { useSpaces, useBotQuota, useProjectQuota } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import { formatBeijingDateTime, replaceUtcWithBeijing } from '@/lib/wait-reason'
@@ -190,26 +191,26 @@ function AccountBlock({ a, me, projectId }: { a: AccountQuota; me?: string; proj
       {a.bots.length === 0 ? (
         <p className="text-[13px] text-muted-foreground">{t('quota.noBots')}</p>
       ) : (
-        <table className="w-full border-collapse text-[13px]">
+        <table className="w-full border-collapse">
           <caption className="pb-1.5 text-left text-xs text-muted-foreground">{t('quota.perBot')}</caption>
           <thead>
-            <tr className="text-xs text-muted-foreground">
-              <th scope="col" className="py-1 text-left font-normal">{t('quota.bot')}</th>
-              <th scope="col" className="py-1 text-right font-normal">{t('quota.tokensInOut')}</th>
-              <th scope="col" className="w-12 py-1 text-right font-normal">{t('quota.runsShort')}</th>
-            </tr>
+            <ListRow as="tr">
+              <th scope="col" className="text-left font-normal">{t('quota.bot')}</th>
+              <th scope="col" className="text-right font-normal">{t('quota.tokensInOut')}</th>
+              <th scope="col" className="w-12 text-right font-normal">{t('quota.runsShort')}</th>
+            </ListRow>
           </thead>
           <tbody>
             {a.bots.map((b) => {
               const mine = b.input + b.output
               return (
-                <tr key={b.botId} className={cn(b.botId === me && 'bg-muted')}>
-                  <th scope="row" className="rounded-s-md py-1.5 ps-1 text-left align-baseline font-normal">
+                <ListRow as="tr" key={b.botId} className={cn(b.botId === me && 'bg-muted')}>
+                  <th scope="row" className="text-left font-normal">
                     <span className="[overflow-wrap:anywhere]">{b.name}</span>
                     {b.botId === me && <span className="text-xs text-muted-foreground">{t('quota.thisBot')}</span>}
                     {projectId && b.projectId !== projectId && <span className="block text-xs text-muted-foreground">{t('quota.otherProject', { project: b.projectId })}</span>}
                   </th>
-                  <td className="py-1.5 text-right align-baseline tabular-nums">
+                  <td className="text-right tabular-nums">
                     {b.knownRuns === 0 ? (
                       <Unknown reason={b.unknownReason} />
                     ) : (
@@ -222,8 +223,8 @@ function AccountBlock({ a, me, projectId }: { a: AccountQuota; me?: string; proj
                       </>
                     )}
                   </td>
-                  <td className="rounded-e-md py-1.5 pe-1 text-right align-baseline tabular-nums">{b.runs}</td>
-                </tr>
+                  <td className="text-right tabular-nums">{b.runs}</td>
+                </ListRow>
               )
             })}
           </tbody>
@@ -320,8 +321,8 @@ export function ProjectQuotaSection({ projectId }: { projectId: string }) {
   const q = useProjectQuota(projectId, win)
   return (
     <Section title={t('quota.sectionTitle')}>
-      <div aria-busy={q.isFetching || undefined} className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-1">
+      <div aria-busy={q.isFetching || undefined}>
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-1 pb-3">
           <p className="min-w-0 flex-1 basis-56 text-xs text-muted-foreground">
             {q.data ? <><WindowRange w={q.data.window} /> · </> : null}
             {t('quota.sectionHint')}
@@ -330,18 +331,18 @@ export function ProjectQuotaSection({ projectId }: { projectId: string }) {
         </div>
         <QueryView
           query={q}
-          loading={<div className="rounded-xl border bg-card p-4"><Loading /></div>}
+          loading={<Card><Loading /></Card>}
           isEmpty={(d) => d.accounts.length === 0}
-          empty={<p className="rounded-xl border bg-card p-4 text-[13px] text-muted-foreground">{t('quota.noAccounts')}</p>}
+          empty={<Card><p>{t('quota.noAccounts')}</p></Card>}
           error={(retry) => <QuotaError error={q.error} onRetry={retry} />}
         >
           {(d) => (
             <>
               {q.isError && <QuotaError error={q.error} onRetry={() => q.refetch()} />}
               {d.accounts.map((a) => (
-                <div key={a.spaceId + a.engine} className="rounded-xl border bg-card p-4">
+                <Card key={a.spaceId + a.engine}>
                   <AccountBlock a={a} projectId={projectId} />
-                </div>
+                </Card>
               ))}
             </>
           )}

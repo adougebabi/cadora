@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Control, Field } from '@/components/patterns'
+import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
 import { useUpdateBot } from '@/lib/queries'
 import type { Bot, EngineChoice, ModelTier, TaskSize } from '@/lib/types'
 
@@ -28,12 +28,9 @@ function TierSelect({ id, label, value, options, disabled, onChange }: {
 }) {
   return (
     <Select value={value} onValueChange={next => { if (next !== null) onChange(next) }} disabled={disabled} modal={false}>
-      <SelectTrigger id={id} aria-label={label}
-        className="min-h-11 w-full min-w-0 bg-card py-1 text-[15px] leading-[1.125rem] whitespace-normal data-[size=default]:h-auto">
-        <SelectValue className="min-w-0">
-          <span className="min-w-0 wrap-anywhere">{options.find(option => option.value === value)?.label}</span>
-        </SelectValue>
-      </SelectTrigger>
+      <Control kind="select" id={id} aria-label={label}>
+        <SelectValue>{options.find(option => option.value === value)?.label}</SelectValue>
+      </Control>
       <SelectContent align="start" alignItemWithTrigger={false}
         className="w-[max(var(--anchor-width),14rem)] max-w-(--available-width) min-w-0">
         {options.map(option => (
@@ -124,21 +121,18 @@ export function TierTable({ bot, engine }: { bot: Bot; engine?: EngineChoice }) 
                 value={effort} options={effortOptions} disabled={update.isPending}
                 onChange={value => set(size, 'effort', value)} />
             ) : freeEffort ? (
-              <Input aria-label={t('bot.tierEffort', { size: difficulty })} className="h-11 bg-card text-[15px]"
+              <Control kind="input" aria-label={t('bot.tierEffort', { size: difficulty })}
                 placeholder={defaultLabel} value={effort} disabled={update.isPending}
                 onChange={e => set(size, 'effort', e.target.value)} />
             ) : <span className="self-center text-xs text-muted-foreground">{t('bot.tierNoEffort')}</span>}
             {isCustom && (
-              <div className="col-span-2 col-start-2 space-y-1">
-                <label htmlFor={`${id}-custom`} className="text-[13px] text-muted-foreground">
-                  {t('bot.tierCustomLabel')}
-                </label>
-                <Input id={`${id}-custom`} className="h-11 bg-card text-[15px]" value={model} disabled={update.isPending}
+              <Field id={`${id}-custom`} label={t('bot.tierCustomLabel')} className="col-span-2 col-start-2">
+                <Control kind="input" value={model} disabled={update.isPending}
                   onChange={e => {
                     setCustom(current => ({ ...current, [size]: true }))
                     set(size, 'model', e.target.value)
                   }} />
-              </div>
+              </Field>
             )}
           </div>
         )

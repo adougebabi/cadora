@@ -2,24 +2,22 @@ import { useIsDesktop } from '@/lib/use-desktop'
 import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { AvatarDialog } from '@/components/bot/avatar-builder'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { MessageSquare, Bot as BotIcon, ChevronRight, CircleX, ClipboardCheck, GitBranch, Info, Loader2, Minus, MoreHorizontal, Plus, Server, TriangleAlert } from 'lucide-react'
+import { MessageSquare, Bot as BotIcon, ChevronRight, ClipboardCheck, GitBranch, Info, Minus, MoreHorizontal, Plus, Server, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
-import { Switch } from '@/components/ui/switch'
+import { Action, ActionRow, Card, Chip, Control, Field, ListRow, Segmented, SwitchField } from '@/components/patterns'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { EmptyState, ErrorState, Pill, QueryView, Section, Segmented, StatusDot } from '@/components/common'
+import { EmptyState, ErrorState, Pill, QueryView, Section, StatusDot } from '@/components/common'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { ProjectQuotaSection } from '@/components/quota'
 import { AddBotSheet } from '@/components/bot/add-bot'
 import { DeleteBotDialog, Note, useBotWork, useDeleteFlow } from '@/components/bot/delete-bot'
 import { useUi } from '@/store/ui'
 import { useBranches, useDocsCheck, useProject, useSaveSettings, useSetTargetBranch, useSpaces, useSpend, useTasks, useTeam, useUpdateBot } from '@/lib/queries'
-import { cn } from '@/lib/utils'
 import { isRunningTask } from '@/lib/queue'
 import type { Bot, DesignMode, Project, ProjectSettings } from '@/lib/types'
 
@@ -69,24 +67,12 @@ export default function ProjectSettingsPage() {
   )
 }
 
-function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
-  return (
-    <div className="flex min-h-14 items-center gap-3 px-3 py-2.5">
-      <div className="min-w-0 flex-1">
-        <p className="text-[15px]">{label}</p>
-        {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-      </div>
-      <div className="shrink-0">{children}</div>
-    </div>
-  )
-}
-
 function Stepper({ value, onChange, min = 1, max = 10, label }: { value: number; onChange: (v: number) => void; min?: number; max?: number; label: string }) {
   return (
     <div className="flex items-center gap-1" role="group" aria-label={label}>
-      <Button variant="outline" size="icon-touch" aria-label="减少" disabled={value <= min} onClick={() => onChange(value - 1)}><Minus /></Button>
+      <Action iconOnly aria-label="减少" disabled={value <= min} onClick={() => onChange(value - 1)}><Minus /></Action>
       <span className="w-8 text-center text-[15px] tabular-nums">{value}</span>
-      <Button variant="outline" size="icon-touch" aria-label="增加" disabled={value >= max} onClick={() => onChange(value + 1)}><Plus /></Button>
+      <Action iconOnly aria-label="增加" disabled={value >= max} onClick={() => onChange(value + 1)}><Plus /></Action>
     </div>
   )
 }
@@ -113,87 +99,83 @@ function SettingsBody({ project }: { project: Project }) {
   return (
     <div className="mx-auto max-w-2xl space-y-6 px-3 py-4 lg:px-6">
       {selected && <AvatarDialog key={selected.id} bot={selected} close={() => navigate({ search: {}, replace: true })} />}
-      <Link to="/p/$pid/setup" params={{ pid: project.id }} className="flex min-h-14 items-center gap-3 rounded-xl border bg-card px-3 hover:bg-accent">
-        <ClipboardCheck className="size-5 text-muted-foreground" />
-        <span className="flex-1 text-[15px]">{t('onboard.openSetup')}</span>
-        <ChevronRight className="size-4 text-muted-foreground" />
-      </Link>
+      <Card>
+        <ListRow
+          interactive
+          render={<Link to="/p/$pid/setup" params={{ pid: project.id }} />}
+          leading={<ClipboardCheck className="size-5" aria-hidden />}
+          label={t('onboard.openSetup')}
+          actions={<ChevronRight className="size-4" aria-hidden />}
+        />
+      </Card>
       <RepoSection project={project} />
       <AddBotSheet projectId={project.id} open={adding} onOpenChange={setAdding} />
       <Section
         title={bots.data?.length ? <>{t('settings.bots')} · <span className="tabular-nums">{bots.data.length}</span></> : t('settings.bots')}
         action={bots.data?.length ? <Button variant="ghost" size="touch" id="add-bot" onClick={() => setAdding(true)}><Plus />{t('settings.addBot')}</Button> : undefined}
       >
-        <QueryView
-          query={bots}
-          loading={<Skeleton className="h-[300px] w-full rounded-xl" />}
-          empty={
-            <div className="rounded-xl border bg-card">
+        <Card>
+          <QueryView
+            query={bots}
+            loading={<Skeleton className="h-[300px] w-full rounded-xl" />}
+            empty={
               <EmptyState
                 icon={<BotIcon className="size-5" />}
                 title={t('botList.emptyTitle')}
                 detail={t('botList.emptyDetail')}
                 action={<Button size="touch" onClick={() => setAdding(true)}><Plus />{t('settings.addBot')}</Button>}
               />
-            </div>
-          }
-        >
-          {(list) => (
-            <ul className="rounded-xl border bg-card p-1">
-              {list.map((b) => <BotRow key={b.id} bot={b} spaceName={spaceName} />)}
-            </ul>
-          )}
-        </QueryView>
+            }
+          >
+            {(list) => (
+              <ul>
+                {list.map((b) => <BotRow key={b.id} bot={b} spaceName={spaceName} />)}
+              </ul>
+            )}
+          </QueryView>
+        </Card>
       </Section>
 
       <Section title={t('settings.spaceAssign')}>
-        <div className="rounded-xl border bg-card p-1">
+        <Card>
           {(['devSpaces', 'verifySpaces'] as const).map((key) => (
-            <div key={key} className="space-y-2 p-3">
-              <p className="text-[15px]">{key === 'devSpaces' ? t('settings.devSpaces') : t('settings.verifySpaces')}</p>
+            <div key={key} className="space-y-2">
+              <p>{key === 'devSpaces' ? t('settings.devSpaces') : t('settings.verifySpaces')}</p>
               <div className="flex flex-wrap gap-2">
                 {spaces.data?.map((sp) => {
                   const on = s[key].includes(sp.id)
                   return (
-                    <button
-                      key={sp.id}
-                      aria-pressed={on}
-                      onClick={() => toggleSpace(key, sp.id)}
-                      className={on ? 'inline-flex h-11 items-center gap-1.5 rounded-lg border border-primary bg-primary/10 px-3 text-[13px] font-medium text-primary' : 'inline-flex h-11 items-center gap-1.5 rounded-lg border px-3 text-[13px] text-muted-foreground hover:bg-accent'}
-                    >
+                    <Chip key={sp.id} pressed={on} onPressedChange={() => toggleSpace(key, sp.id)}>
                       <Server className="size-4" />
                       {sp.name}
                       {sp.state !== 'online' && <span className="text-xs">（{t(`spaceState.${sp.state}`)}）</span>}
-                    </button>
+                    </Chip>
                   )
                 })}
               </div>
               {key === 'verifySpaces' && s.verifySpaces.length === 0 && <Pill tone="neutral">{t('settings.sameAsDev')}</Pill>}
             </div>
           ))}
-        </div>
+        </Card>
       </Section>
 
       <Section title={t('settings.flow')}>
-        <div className="rounded-xl border bg-card p-1">
+        <Card>
           <DesignModeField projectId={project.id} value={s.designMode} onChange={(designMode) => set({ designMode })} />
-          <Row label={t('settings.mergeMode')}>
+          <div className="grid justify-items-start gap-2">
+            <p>{t('settings.mergeMode')}</p>
             <Segmented label={t('settings.mergeMode')} value={s.mergeMode} onChange={(v) => set({ mergeMode: v })} options={[{ value: 'pr', label: t('settings.mergePr') }, { value: 'direct', label: t('settings.mergeDirect') }]} />
-          </Row>
-          <Row label={t('settings.autoMerge')} hint={t('settings.autoMergeHint')}>
-            <Switch checked={s.autoMerge} aria-label={t('settings.autoMerge')} onCheckedChange={(v) => set({ autoMerge: v })} />
-          </Row>
-          <Row label={t('settings.reworkCap')} hint={t('settings.reworkCapHint')}>
-            <Stepper label={t('settings.reworkCap')} value={s.reworkCap} onChange={(v) => set({ reworkCap: v })} />
-          </Row>
-          <Row label={t('settings.humanWip')} hint={t('settings.humanWipHint')}>
-            <Stepper label={t('settings.humanWip')} value={s.humanWipCap} onChange={(v) => set({ humanWipCap: v })} />
-          </Row>
-          <Row label={t('settings.botWip')} hint={t('settings.botWipHint')}>
-            <Stepper label={t('settings.botWip')} min={0} value={s.botWipCap ?? 0} onChange={(v) => set({ botWipCap: v })} />
-          </Row>
-          <div className="space-y-2 p-3">
-            <p className="text-[15px]">{t('settings.approvalTimeout')}</p>
+          </div>
+          <SwitchField id="auto-merge" label={t('settings.autoMerge')} hint={t('settings.autoMergeHint')}
+            checked={s.autoMerge} onCheckedChange={(v) => set({ autoMerge: v })} />
+          <ListRow label={t('settings.reworkCap')} meta={t('settings.reworkCapHint')}
+            actions={<Stepper label={t('settings.reworkCap')} value={s.reworkCap} onChange={(v) => set({ reworkCap: v })} />} />
+          <ListRow label={t('settings.humanWip')} meta={t('settings.humanWipHint')}
+            actions={<Stepper label={t('settings.humanWip')} value={s.humanWipCap} onChange={(v) => set({ humanWipCap: v })} />} />
+          <ListRow label={t('settings.botWip')} meta={t('settings.botWipHint')}
+            actions={<Stepper label={t('settings.botWip')} min={0} value={s.botWipCap ?? 0} onChange={(v) => set({ botWipCap: v })} />} />
+          <div className="space-y-2">
+            <p>{t('settings.approvalTimeout')}</p>
             <Segmented
               label={t('settings.approvalTimeout')}
               value={s.approvalTimeout}
@@ -205,7 +187,7 @@ function SettingsBody({ project }: { project: Project }) {
               ]}
             />
           </div>
-        </div>
+        </Card>
       </Section>
 
       <BudgetSection project={project} onSave={set} />
@@ -227,35 +209,23 @@ function DesignModeField({ projectId, value, onChange }: { projectId: string; va
   const recipePath = docs.data?.recipePath || '.cadora/recipes/verify.yaml'
 
   return (
-    <div className="space-y-2 p-3">
-      <p id="design-mode-label" className="text-[15px]">{t('settings.designMode')}</p>
-      <RadioGroup
+    <div className="space-y-2">
+      <p>{t('settings.designMode')}</p>
+      <Segmented<DesignMode>
+        label={t('settings.designMode')}
         value={value}
-        onValueChange={(v) => {
-          if (v === 'code' || v === 'prototype' || v === 'off') onChange(v)
-        }}
-        aria-labelledby="design-mode-label"
-        className="gap-1"
-      >
-        {DESIGN_MODES.map((opt) => {
-          const active = value === opt.value
-          return (
-            <label
-              key={opt.value}
-              className={cn(
-                'flex min-h-11 items-start gap-3 rounded-lg px-3 py-2.5 transition-colors has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50',
-                active ? 'bg-muted ring-1 ring-primary/40 ring-inset' : 'hover:bg-accent/60',
-              )}
-            >
-              <RadioGroupItem value={opt.value} className="mt-1" />
-              <span className="min-w-0 flex-1">
-                <span className="block text-[15px] leading-snug font-medium text-foreground">{t(opt.labelKey)}</span>
-                <span className="mt-0.5 block text-xs leading-normal text-muted-foreground">{t(opt.hintKey)}</span>
-              </span>
-            </label>
-          )
-        })}
-      </RadioGroup>
+        onChange={onChange}
+        className="w-full [&>button]:flex-1 [&>button]:basis-32"
+        options={DESIGN_MODES.map(({ value, labelKey, hintKey }) => ({
+          value,
+          label: (
+            <span className="block">
+              <span className="block">{t(labelKey)}</span>
+              <span className="block font-normal text-xs text-muted-foreground">{t(hintKey)}</span>
+            </span>
+          ),
+        }))}
+      />
       {needPreview && (
         <div role="status" aria-live="polite" className="flex items-start gap-2 rounded-md bg-muted px-3 py-2.5 text-[13px]">
           <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
@@ -283,16 +253,15 @@ function BudgetSection({ project, onSave }: { project: Project; onSave: (patch: 
   const over = spend.data && s.dailyBudget > 0 && spend.data.cost >= s.dailyBudget
   return (
     <Section title={t('settings.budgetSection')}>
-      <div className="rounded-xl border bg-card p-1">
-        <div className="space-y-2 rounded-lg px-3 py-2.5">
-          <div className="flex items-center gap-3">
-            <label htmlFor="daily-budget" className="min-w-0 flex-1 text-[15px]">{t('settings.budget')}</label>
-            <div className="flex items-center gap-2">
-              <span className="text-[15px] text-muted-foreground">$</span>
-              <input id="daily-budget" type="text" inputMode="decimal" value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229 && (e.currentTarget as HTMLInputElement).blur()} aria-describedby="daily-budget-hint" className="h-11 w-24 rounded-lg border bg-background px-3 text-right tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/50" />
-            </div>
-          </div>
-          <p id="daily-budget-hint" className="text-xs text-muted-foreground">{t('settings.budgetHint')}{s.dailyBudget === 0 ? ` · ${t('settings.noLimit')}` : ''}</p>
+      <Card>
+        <div className="space-y-2">
+          <Field id="daily-budget" label={<>{t('settings.budget')} ($)</>}
+            hint={<>{t('settings.budgetHint')}{s.dailyBudget === 0 ? ` · ${t('settings.noLimit')}` : ''}</>}>
+            <Control kind="input" type="text" inputMode="decimal" value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onBlur={commit}
+              onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229 && e.currentTarget.blur()} />
+          </Field>
           {spend.data && (
             <p className={over ? 'text-[13px] text-warning' : 'text-[13px] text-muted-foreground'}>
               {t('settings.spentToday', { cost: spend.data.cost.toFixed(2), runs: spend.data.runs, minutes: spend.data.minutes })}
@@ -304,10 +273,9 @@ function BudgetSection({ project, onSave }: { project: Project; onSave: (patch: 
             </p>
           ) : null}
         </div>
-        <Row label={t('settings.taskMaxRuns')} hint={t('settings.taskMaxRunsHint')}>
-          <Stepper label={t('settings.taskMaxRuns')} value={s.taskMaxRuns || 8} max={20} onChange={(v) => onSave({ taskMaxRuns: v })} />
-        </Row>
-      </div>
+        <ListRow label={t('settings.taskMaxRuns')} meta={t('settings.taskMaxRunsHint')}
+          actions={<Stepper label={t('settings.taskMaxRuns')} value={s.taskMaxRuns || 8} max={20} onChange={(v) => onSave({ taskMaxRuns: v })} />} />
+      </Card>
     </Section>
   )
 }
@@ -329,8 +297,8 @@ function BotRow({ bot, spaceName }: { bot: Bot; spaceName: (id: string) => strin
     `${bot.engine}${!bot.enabled ? ` · ${t('botList.disabled')}` : ''}${bot.model ? ` · ${bot.model}` : ''}${bot.spaceId ? ` · ${spaceName(bot.spaceId)}` : ''}`
   )
   return (
-    <li className="flex min-h-14 items-center gap-2 py-1.5 pr-1 pl-3">
-      <button onClick={() => openBot(bot.id)} className="flex min-w-0 flex-1 items-center gap-3 py-1 text-left">
+    <ListRow as="li">
+      <button onClick={() => openBot(bot.id)} className="flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left">
         <MemberAvatar bot={bot} size={36} />
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline gap-1.5 text-[15px]">
@@ -340,19 +308,18 @@ function BotRow({ bot, spaceName }: { bot: Bot; spaceName: (id: string) => strin
           <span className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">{meta}</span>
         </span>
       </button>
-      <span className="flex size-11 items-center justify-center">
-        <Switch
-          checked={bot.enabled}
-          aria-label={t('botList.enable', { name: bot.name })}
-          disabled={update.isPending}
-          onCheckedChange={(enabled) =>
-            update.mutate(
-              { id: bot.id, patch: { enabled } },
-              { onSuccess: () => toast(enabled ? t('botList.enabledToast', { name: bot.name }) : t('botList.disabledToast', { name: bot.name })), onError: (e) => toast.error(e.message) },
-            )
-          }
-        />
-      </span>
+      <SwitchField
+        id={`project-bot-enabled-${bot.id}`}
+        label={<span className="sr-only">{t('botList.enable', { name: bot.name })}</span>}
+        checked={bot.enabled}
+        disabled={update.isPending}
+        onCheckedChange={(enabled) =>
+          update.mutate(
+            { id: bot.id, patch: { enabled } },
+            { onSuccess: () => toast(enabled ? t('botList.enabledToast', { name: bot.name }) : t('botList.disabledToast', { name: bot.name })), onError: (e) => toast.error(e.message) },
+          )
+        }
+      />
       <DropdownMenu>
         <DropdownMenuTrigger render={<Button variant="ghost" size="icon-touch" aria-label={t('botList.more', { name: bot.name })} />}>
           <MoreHorizontal />
@@ -376,7 +343,7 @@ function BotRow({ bot, spaceName }: { bot: Bot; spaceName: (id: string) => strin
         </DropdownMenuContent>
       </DropdownMenu>
       <DeleteBotDialog bot={bot} flow={flow} />
-    </li>
+    </ListRow>
   )
 }
 
@@ -410,35 +377,28 @@ function RepoSection({ project }: { project: Project }) {
   }
   return (
     <Section title={t('repo.title')}>
-      <div className="rounded-xl border bg-card p-1">
-        <div className="flex min-h-14 items-center gap-3 px-3 py-2.5">
-          <p className="flex-1 text-[15px]">{t('repo.url')}</p>
-          <span className="max-w-[60%] min-w-0 truncate font-mono text-[13px] text-muted-foreground select-text" title={project.repo}>{project.repo || '—'}</span>
-        </div>
+      <Card>
+        <ListRow label={t('repo.url')} meta={<span className="font-mono select-text" title={project.repo}>{project.repo || '—'}</span>} />
         {editing ? (
           <BranchForm project={project} onDone={stop} />
         ) : (
-          <div className="flex min-h-14 items-center gap-3 px-3 py-2.5">
-            <div className="min-w-0 flex-1">
-              <p className="text-[15px]">{t('repo.target')}</p>
-              <p className="text-xs text-muted-foreground">
-                {project.targetChanged && project.targetPrev ? (
-                  <>
-                    {changedLabel(project.targetChanged)}从 <span className="font-mono">{project.targetPrev}</span> 改为当前分支
-                  </>
-                ) : (
-                  t('repo.targetHint')
-                )}
-              </p>
-            </div>
-            <span className="inline-flex min-w-0 items-center gap-1 font-mono text-[13px] select-text">
-              <GitBranch className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="truncate">{project.targetBranch}</span>
-            </span>
-            <Button ref={editBtn} variant="ghost" size="touch" className="px-3" onClick={() => setEditing(true)}>{t('repo.edit')}</Button>
-          </div>
+          <ListRow
+            label={t('repo.target')}
+            meta={project.targetChanged && project.targetPrev ? (
+              <>{changedLabel(project.targetChanged)}从 <span className="font-mono">{project.targetPrev}</span> 改为当前分支</>
+            ) : t('repo.targetHint')}
+            actions={
+              <>
+                <span className="inline-flex min-w-0 items-center gap-1 font-mono select-text">
+                  <GitBranch className="size-4 shrink-0" aria-hidden />
+                  <span className="wrap-anywhere">{project.targetBranch}</span>
+                </span>
+                <Action ref={editBtn} variant="ghost" onClick={() => setEditing(true)}>{t('repo.edit')}</Action>
+              </>
+            }
+          />
         )}
-      </div>
+      </Card>
     </Section>
   )
 }
@@ -499,11 +459,9 @@ function BranchForm({ project, onDone }: { project: Project; onDone: () => void 
       }}
       className="space-y-3 p-3"
     >
-      <div className="space-y-1.5">
-        <label htmlFor="branch-input" className="text-[15px]">{t('repo.target')}</label>
-        <input
+      <Field id="branch-input" label={t('repo.target')} hint={t('repo.inputHint')} error={error || undefined}>
+        <Control kind="input"
           ref={input}
-          id="branch-input"
           value={value}
           onChange={(e) => change(e.target.value)}
           onBlur={(e) => {
@@ -514,20 +472,8 @@ function BranchForm({ project, onDone }: { project: Project; onDone: () => void 
           autoCapitalize="off"
           spellCheck={false}
           placeholder={t('repo.placeholder')}
-          aria-invalid={error ? true : undefined}
-          aria-describedby="branch-hint branch-err"
-          className="h-11 w-full rounded-lg border bg-background px-3 font-mono text-[15px] outline-none focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-destructive/20"
         />
-        <p id="branch-hint" className="text-xs text-muted-foreground">{t('repo.inputHint')}</p>
-        <div id="branch-err" aria-live="polite">
-          {error && (
-            <p className="flex items-start gap-1.5 text-[13px] text-destructive">
-              <CircleX className="mt-0.5 size-4 shrink-0" />
-              <span>{error}</span>
-            </p>
-          )}
-        </div>
-      </div>
+      </Field>
 
       <div>
         <p className="mb-1.5 text-[13px] text-muted-foreground">{t('repo.repoBranches')}</p>
@@ -585,17 +531,14 @@ function BranchForm({ project, onDone }: { project: Project; onDone: () => void 
 
       {saveError && <Note tone="err">{saveError}</Note>}
 
-      <div className="flex justify-end gap-2 pt-1">
-        <Button type="button" variant="ghost" size="touch" disabled={save.isPending} onClick={onDone}>{t('repo.cancel')}</Button>
-        <Button type="submit" size="touch" aria-busy={save.isPending || undefined}>
-          {save.isPending ? (
-            <>
-              <Loader2 className="animate-spin" />
-              {t('repo.checking')}
-            </>
-          ) : saveError ? t('repo.retrySave') : t('repo.save')}
-        </Button>
-      </div>
+      <ActionRow
+        others={[{ variant: 'ghost', children: t('repo.cancel'), disabled: save.isPending, onClick: onDone }]}
+        primary={{
+          type: 'submit',
+          busy: save.isPending,
+          children: saveError ? t('repo.retrySave') : t('repo.save'),
+        }}
+      />
     </form>
   )
 }

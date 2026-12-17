@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Plus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Switch } from '@/components/ui/switch'
+import { Card, Control, ListRow, SwitchField } from '@/components/patterns'
 import { useProject, useSaveSettings } from '@/lib/queries'
 import { DEEPSEEK_OFF_PEAK, clockMinutes as minutes, reviewAllowed } from '@/lib/review-hours'
 import type { TimeRange } from '@/lib/types'
@@ -36,43 +36,42 @@ function ReviewHoursCard({ projectId, saved, weekends }: { projectId: string; sa
   const allowed = reviewAllowed(saved, weekends)
 
   return (
-    <section aria-labelledby="review-hours-title" className="rounded-xl border bg-card p-1 text-[15px]">
-      <div className="flex min-h-12 items-center gap-3 px-3">
-        <div className="min-w-0 flex-1">
-          <p id="review-hours-title">{t('reviewHours.title')}</p>
-          <p className="text-xs text-muted-foreground">{on ? (allowed ? t('reviewHours.nowIn') : t('reviewHours.nowOut')) : t('reviewHours.off')}</p>
-        </div>
-        <Switch
-          checked={on}
-          aria-label={t('reviewHours.toggle')}
-          disabled={save.isPending}
-          onCheckedChange={(v) => put(v ? DEEPSEEK_OFF_PEAK : { retroWindows: [], retroWeekends: false })}
-        />
-      </div>
+    <Card as="section" aria-label={t('reviewHours.title')}>
+      <SwitchField
+        id={`review-hours-enabled-${projectId}`}
+        label={t('reviewHours.title')}
+        hint={on ? (allowed ? t('reviewHours.nowIn') : t('reviewHours.nowOut')) : t('reviewHours.off')}
+        checked={on}
+        aria-label={t('reviewHours.toggle')}
+        disabled={save.isPending}
+        onCheckedChange={(v) => put(v ? DEEPSEEK_OFF_PEAK : { retroWindows: [], retroWeekends: false })}
+      />
       {on && (
-        <div className="space-y-2 px-3 pb-3">
+        <div className="space-y-2">
           <ul className="space-y-2">
             {draft.map((r, i) => (
-              <li key={i} className="flex items-center gap-2">
-                <input
-                  type="time"
-                  required
-                  value={r.start}
-                  aria-label={t('reviewHours.start', { n: i + 1 })}
-                  onChange={(e) => edit(i, 'start', e.target.value)}
-                  onBlur={() => r.start && commit(draft)}
-                  className="h-11 min-w-0 flex-1 rounded-lg border bg-background px-3 tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-                />
-                <span aria-hidden className="text-muted-foreground">–</span>
-                <input
-                  type="time"
-                  required
-                  value={r.end}
-                  aria-label={t('reviewHours.end', { n: i + 1 })}
-                  onChange={(e) => edit(i, 'end', e.target.value)}
-                  onBlur={() => r.end && commit(draft)}
-                  className="h-11 min-w-0 flex-1 rounded-lg border bg-background px-3 tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-                />
+              <ListRow as="li" key={i}>
+                <div className="flex min-w-0 flex-[1_1_15rem] flex-wrap items-center gap-2">
+                  <Control kind="input"
+                    type="time"
+                    required
+                    value={r.start}
+                    aria-label={t('reviewHours.start', { n: i + 1 })}
+                    onChange={(e) => edit(i, 'start', e.target.value)}
+                    onBlur={() => r.start && commit(draft)}
+                    className="flex-[1_1_6.5rem]"
+                  />
+                  <span aria-hidden>–</span>
+                  <Control kind="input"
+                    type="time"
+                    required
+                    value={r.end}
+                    aria-label={t('reviewHours.end', { n: i + 1 })}
+                    onChange={(e) => edit(i, 'end', e.target.value)}
+                    onBlur={() => r.end && commit(draft)}
+                    className="flex-[1_1_6.5rem]"
+                  />
+                </div>
                 <Button
                   variant="ghost"
                   size="icon-touch"
@@ -82,7 +81,7 @@ function ReviewHoursCard({ projectId, saved, weekends }: { projectId: string; sa
                 >
                   <X />
                 </Button>
-              </li>
+              </ListRow>
             ))}
           </ul>
           {draft.some((r) => r.start && r.end && minutes(r.end) < minutes(r.start)) && (
@@ -99,13 +98,11 @@ function ReviewHoursCard({ projectId, saved, weekends }: { projectId: string; sa
               {t('reviewHours.preset')}
             </Button>
           </div>
-          <div className="flex min-h-11 items-center gap-3">
-            <span className="flex-1">{t('reviewHours.weekends')}</span>
-            <Switch checked={weekends} aria-label={t('reviewHours.weekends')} disabled={save.isPending} onCheckedChange={(v) => put({ retroWeekends: v })} />
-          </div>
+          <SwitchField id={`review-hours-weekends-${projectId}`} label={t('reviewHours.weekends')}
+            checked={weekends} disabled={save.isPending} onCheckedChange={(v) => put({ retroWeekends: v })} />
           <p className="text-xs text-muted-foreground">{t('reviewHours.hint')}</p>
         </div>
       )}
-    </section>
+    </Card>
   )
 }

@@ -1,8 +1,8 @@
-import { useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { Check, Palette, RotateCcw, Shuffle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { ActionRow, Segmented } from '@/components/patterns'
 import type { Bot } from '@/lib/types'
 import { Pill } from '@/components/common'
 import { useUpdateBot } from '@/lib/queries'
@@ -17,6 +17,8 @@ const descriptions = ['需求统筹', '功能开发', '质量验收', '界面设
 const blushes = [['蜜桃粉', '#ffc7bb'], ['玫瑰红', '#f39998'], ['无腮红', '']]
 const states = Object.keys(moods) as AvatarMood[]
 const stateLabel = (state: AvatarMood) => ({ working: '工作', stuck: '受阻', offline: '休眠' } as Partial<Record<AvatarMood, string>>)[state] ?? moods[state]
+const editorTabs = [['face', '脸型'], ['hair', '发型'], ['item', '配饰'], ['color', '发色'], ['layers', '图层']] as const
+type EditorTab = typeof editorTabs[number][0]
 const layers = ['底色圆', '后发', '脸模', '眼部', '前刘海', '配饰']
 const same = (a: Look, b: Look) => (['hair', 'color', 'item', 'face', 'skin', 'eye'] as const).every(k => a[k] === b[k]) && (a.blush ?? 0) === (b.blush ?? 0)
 
@@ -42,6 +44,17 @@ function Group({ label, cols, children }: { label: string; cols: string; childre
   )
 }
 
+function AvatarPanel({ tabsId, value, selected, className, children }: {
+  tabsId: string; value: EditorTab; selected: EditorTab; className: string; children: ReactNode
+}) {
+  return (
+    <div role="tabpanel" id={`${tabsId}-panel-${value}`} aria-labelledby={`${tabsId}-tab-${value}`}
+      hidden={selected !== value} className={className}>
+      {selected === value && children}
+    </div>
+  )
+}
+
 export function AvatarBuilder({ bot }: { bot: Bot }) {
   const [open, setOpen] = useState(false)
   return <>
@@ -58,7 +71,8 @@ export function AvatarDialog({ bot, close }: { bot: Bot; close: () => void }) {
   const update = useUpdateBot()
   const [look, setLook] = useState<Look>(saved ?? presets[base])
   const [mood, setMood] = useState<AvatarMood>(bot.status)
-  const [tab, setTab] = useState('face')
+  const [tab, setTab] = useState<EditorTab>('face')
+  const tabsId = useId()
   const [hidden, setHidden] = useState<number[]>([])
   const edit = (patch: Partial<Look>) => setLook({ ...look, ...patch })
   const bg = palette[base][1]
@@ -141,13 +155,20 @@ export function AvatarDialog({ bot, close }: { bot: Bot; close: () => void }) {
               </div>
             </section>
 
-            <Tabs value={tab} onValueChange={value => { setTab(value as string); setHidden([]) }} className="min-w-0">
-              <TabsList variant="line" className="w-full border-b group-data-horizontal/tabs:h-11">
-                {[['face', '脸型'], ['hair', '发型'], ['item', '配饰'], ['color', '发色'], ['layers', '图层']].map(([value, name]) => (
-                  <TabsTrigger key={value} value={value} className="h-11">{name}</TabsTrigger>
-                ))}
-              </TabsList>
-              <TabsContent value="face" className="space-y-4 pt-2">
+            <div className="min-w-0">
+              <Segmented<EditorTab>
+                as="tabs"
+                label="头像部件"
+                value={tab}
+                onChange={value => { setTab(value); setHidden([]) }}
+                options={editorTabs.map(([value, label]) => ({
+                  value,
+                  label,
+                  id: `${tabsId}-tab-${value}`,
+                  'aria-controls': `${tabsId}-panel-${value}`,
+                }))}
+              />
+              <AvatarPanel tabsId={tabsId} selected={tab} value="face" className="space-y-4 pt-2">
                 <Group label="脸型" cols="grid-cols-3">
                   {faces.map((name, i) => (
                     <Tile key={name} label={name} picked={look.face === i} pick={() => edit({ face: i })}>
@@ -179,8 +200,8 @@ export function AvatarDialog({ bot, close }: { bot: Bot; close: () => void }) {
                   ))}
                 </Group>
                 <p className="text-xs text-muted-foreground">16px 只保留眼睛和腮红，星点眼的高光在 24px 以上才显示。</p>
-              </TabsContent>
-              <TabsContent value="hair" className="pt-2">
+              </AvatarPanel>
+              <AvatarPanel tabsId={tabsId} selected={tab} value="hair" className="pt-2">
                 <Group label="后发与前刘海同步切换" cols="grid-cols-2 sm:grid-cols-4">
                   {hairNames.map((name, i) => (
                     <Tile key={name} label={name} picked={look.hair === i} pick={() => edit({ hair: i })}>
@@ -188,8 +209,8 @@ export function AvatarDialog({ bot, close }: { bot: Bot; close: () => void }) {
                     </Tile>
                   ))}
                 </Group>
-              </TabsContent>
-              <TabsContent value="item" className="pt-2">
+              </AvatarPanel>
+              <AvatarPanel tabsId={tabsId} selected={tab} value="item" className="pt-2">
                 <Group label="配饰" cols="grid-cols-4">
                   {items.map((name, i) => (
                     <Tile key={name} label={name} picked={look.item === i} pick={() => edit({ item: i })}>
@@ -197,8 +218,8 @@ export function AvatarDialog({ bot, close }: { bot: Bot; close: () => void }) {
                     </Tile>
                   ))}
                 </Group>
-              </TabsContent>
-              <TabsContent value="color" className="pt-2">
+              </AvatarPanel>
+              <AvatarPanel tabsId={tabsId} selected={tab} value="color" className="pt-2">
                 <Group label="发色" cols="grid-cols-2 sm:grid-cols-3">
                   {palette.map(([name, light, fill], i) => (
                     <Tile key={name} label={name} hint={fill.toUpperCase()} picked={look.color === i} pick={() => edit({ color: i })}>
@@ -208,8 +229,8 @@ export function AvatarDialog({ bot, close }: { bot: Bot; close: () => void }) {
                     </Tile>
                   ))}
                 </Group>
-              </TabsContent>
-              <TabsContent value="layers" className="space-y-2 pt-2">
+              </AvatarPanel>
+              <AvatarPanel tabsId={tabsId} selected={tab} value="layers" className="space-y-2 pt-2">
                 <p className="text-xs text-muted-foreground">从底层到顶层，点一层可在大图里隐藏或显示，只影响预览。</p>
                 <div className="divide-y">
                   {layers.map((name, i) => {
@@ -225,17 +246,18 @@ export function AvatarDialog({ bot, close }: { bot: Bot; close: () => void }) {
                     )
                   })}
                 </div>
-              </TabsContent>
-            </Tabs>
+              </AvatarPanel>
+            </div>
           </div>
           <p className="text-xs text-muted-foreground">保存后，群聊、看板和任务详情里的头像会一起更新。</p>
         </fieldset>
         </div>
         {update.isError && <p role="alert" className="px-4 pb-2 text-sm text-destructive md:px-6">头像保存失败，请重试</p>}
-        <div className="flex justify-end gap-3 border-t px-4 py-3 md:px-6">
-          <Button variant="outline" size="touch" className="flex-1 md:flex-none" disabled={update.isPending} onClick={close}>取消</Button>
-          <Button size="touch" className="flex-1 md:flex-none" disabled={update.isPending} onClick={save}>{update.isPending ? '保存中…' : '保存并应用'}</Button>
-        </div>
+        <ActionRow
+          className="border-t px-4 py-3 md:px-6"
+          others={[{ disabled: update.isPending, onClick: close, children: '取消' }]}
+          primary={{ busy: update.isPending, onClick: save, children: '保存并应用' }}
+        />
       </DialogContent>
     </Dialog>
   )
