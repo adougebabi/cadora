@@ -8,10 +8,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { BookOpen, ClipboardList, SlidersHorizontal, Ellipsis, Moon, Search, Settings, Sun, UsersRound } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { EmptyState, ListSkeleton, QueryView } from '@/components/common'
+import { Action, Chip, Control, EmptyState } from '@/components/patterns'
+import { ListSkeleton, QueryView } from '@/components/common'
 import { Tabs, TabsContent } from '@/components/ui/tabs'
-import { Input } from '@/components/ui/input'
 import { groupTaskLabel } from '@/lib/status'
 import { isRunningTask } from '@/lib/queue'
 import { boardCardCount } from '@/lib/board-counts'
@@ -95,7 +94,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
       onLabelChange={setLabel}
       bots={onRecord.data ?? []}
       headerAction={createTask}
-      emptyAction={<Button size="touch" render={<Link to="/p/$pid/pm" params={{ pid }} />}>{t('group.goPm')}</Button>}
+      emptyAction={<Action variant="primary" nativeButton={false} render={<Link to="/p/$pid/pm" params={{ pid }} />}>{t('group.goPm')}</Action>}
     />
   )
   const items = new Map(tasks.data?.map(task => [task.id, task]))
@@ -114,14 +113,14 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
   const mobileFilterActive = Boolean(current || query.trim())
   const renderFilterChips = (list: typeof threads, onPick?: () => void) => (
     <>
-      <button type="button" className="filter-chip" aria-pressed={!current} onClick={() => { setThread(''); if (!desktop) setQuery(''); onPick?.() }}>全部消息</button>
+      <Chip pressed={!current} onPressedChange={() => { setThread(''); if (!desktop) setQuery(''); onPick?.() }}>全部消息</Chip>
       {list.map(task => {
         const blocked = task.state === 'parked' || task.state === 'paused'
         const running = isRunningTask(task)
-        return <button key={task.id} type="button" className="filter-chip" aria-pressed={current === task} onClick={() => { setThread(task.id); onPick?.() }}>
+        return <Chip key={task.id} pressed={current === task} onPressedChange={() => { setThread(task.id); onPick?.() }}>
           <span className={cn('size-2 rounded-full', blocked ? 'bg-warning' : running || task.state === 'ready' ? 'bg-info' : task.state === 'done' ? 'bg-success' : 'bg-muted-foreground')} />
           {task.id} {groupTaskLabel(displayState(task), t(`taskState.${displayState(task)}`))}
-        </button>
+        </Chip>
       })}
     </>
   )
@@ -147,14 +146,14 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
         {desktop ? (
           <DesktopProjectBar online={onlineCount} name={name} view={tab} onChange={setTab} boardCount={boardTotal} knowledgeCount={knowledge.data?.docs.length}
             actions={<>
-              <Button variant="ghost" size="icon-touch" aria-label="搜索" onClick={async () => {
+              <Action variant="ghost" iconOnly aria-label="搜索" onClick={async () => {
                 if (tab === 'chat') toggleFilter(true)
                 if (tab === 'knowledge') await navigate({to:'/p/$pid/knowledge', params:{pid}, search:{tab:'library'}})
                 requestAnimationFrame(() => document.querySelector<HTMLInputElement>(tab === 'chat' ? '[aria-label="搜索消息"]' : tab === 'knowledge' ? '[aria-label="搜索规则"]' : '#board-search')?.focus())
-              }}><Search /></Button>
-              <Button variant="ghost" size="icon-touch" aria-label="项目设置" onClick={() => navigate({ to: '/p/$pid/settings', params: { pid } })}><Settings /></Button>
+              }}><Search /></Action>
+              <Action variant="ghost" iconOnly aria-label="项目设置" onClick={() => navigate({ to: '/p/$pid/settings', params: { pid } })}><Settings /></Action>
               <DropdownMenu>
-                <DropdownMenuTrigger render={<Button variant="ghost" size="icon-touch" aria-label="更多" />}><Ellipsis /></DropdownMenuTrigger>
+                <DropdownMenuTrigger render={<Action variant="ghost" iconOnly aria-label="更多" />}><Ellipsis /></DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-44 rounded-xl p-1.5 [&_[data-slot=dropdown-menu-item]]:min-h-11 [&_[data-slot=dropdown-menu-item]]:gap-2.5 [&_[data-slot=dropdown-menu-item]]:px-2.5">
                   {menu}
                 </DropdownMenuContent>
@@ -184,22 +183,22 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
             back={tab === 'chat' ? 'home' : { label: '返回群聊', onClick: () => setTab('chat') }}
             actions={<>
               {tab === 'chat' && <>
-                <Button variant="ghost" size="icon-touch" className="relative" aria-label={boardTotal === undefined ? '看板' : `看板（${boardTotal}）`} onClick={() => setTab('board')}>
+                <Action variant="ghost" iconOnly className="relative" aria-label={boardTotal === undefined ? '看板' : `看板（${boardTotal}）`} onClick={() => setTab('board')}>
                   <ClipboardList />
                   {boardTotal !== undefined && <span aria-hidden className="pointer-events-none absolute top-0 end-0 min-w-4 rounded-full bg-primary px-1 text-[10px] leading-4 text-primary-foreground">{boardTotal}</span>}
-                </Button>
-                <Button variant="ghost" size="icon-touch" className="relative" aria-label={hasPendingKnowledge ? '项目知识，有待审提案' : '项目知识'} onClick={() => setTab('knowledge')}>
+                </Action>
+                <Action variant="ghost" iconOnly className="relative" aria-label={hasPendingKnowledge ? '项目知识，有待审提案' : '项目知识'} onClick={() => setTab('knowledge')}>
                   <BookOpen />
                   {hasPendingKnowledge && <span className="pointer-events-none absolute top-1.5 end-1.5 size-2 rounded-full bg-warning" aria-hidden />}
-                </Button>
+                </Action>
               </>}
               {tab === 'board' && <>
-                <Button variant="ghost" size="icon-touch" aria-label="搜索" aria-expanded={toolbar === 'search'} onClick={() => setToolbar(toolbar === 'search' ? undefined : 'search')}><Search /></Button>
+                <Action variant="ghost" iconOnly aria-label="搜索" aria-expanded={toolbar === 'search'} onClick={() => setToolbar(toolbar === 'search' ? undefined : 'search')}><Search /></Action>
                 {createTask}
               </>}
               {tab === 'knowledge' && <div ref={setKnowledgeBar} className="contents" />}
               <DropdownMenu>
-                <DropdownMenuTrigger render={<Button ref={moreButton} variant="ghost" size="icon-touch" aria-label="更多" className="relative" />}>
+                <DropdownMenuTrigger render={<Action ref={moreButton} variant="ghost" iconOnly aria-label="更多" className="relative" />}>
                   <Ellipsis />
                   {tab === 'chat' && mobileFilterActive && <span className="pointer-events-none absolute top-1.5 end-1.5 size-2 rounded-full bg-primary" aria-hidden />}
                 </DropdownMenuTrigger>
@@ -222,14 +221,15 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
               <div className="flex flex-col gap-3">
                 <div
                   id="group-chat-filter"
-                  className="flex flex-wrap items-center gap-2 [&_.filter-chip[aria-pressed=true]]:border-transparent! [&_.filter-chip[aria-pressed=true]]:bg-muted! [&_.filter-chip[aria-pressed=true]]:text-foreground!"
+                  className="flex flex-wrap items-center gap-2"
                   role="group"
                   aria-label="筛选群聊"
                 >
                   {renderFilterChips(threads, () => setMobileFilterOpen(false))}
                 </div>
                 <div id="group-chat-search">
-                  <Input
+                  <Control
+                    kind="input"
                     type="search"
                     aria-label="搜索消息"
                     placeholder="搜索消息"
@@ -238,7 +238,6 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
                     onKeyDown={e => {
                       if (e.key === 'Enter' && !e.nativeEvent.isComposing) setMobileFilterOpen(false)
                     }}
-                    className="h-11 w-full"
                   />
                 </div>
               </div>
@@ -248,14 +247,14 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
         <Tabs key={pid} value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
           {tab === 'chat' && <TabsContent value="chat" className="min-h-0">
             <ChatDropZone conversationId={`group:${pid}`} className="flex h-full min-h-0 flex-col">
-              {desktop && (filtering || dispatched.length > 0) && <div id="group-chat-filter" className="flex min-w-0 shrink-0 items-center gap-2 no-scrollbar overflow-x-auto border-b bg-background px-3 py-2 sm:px-5 [&_.filter-chip[aria-pressed=true]]:border-transparent! [&_.filter-chip[aria-pressed=true]]:bg-muted! [&_.filter-chip[aria-pressed=true]]:text-foreground!" role="group" aria-label="筛选群聊">
+              {desktop && (filtering || dispatched.length > 0) && <div id="group-chat-filter" className="flex min-w-0 shrink-0 items-center gap-2 no-scrollbar overflow-x-auto border-b bg-background px-3 py-2 sm:px-5" role="group" aria-label="筛选群聊">
                 {renderFilterChips(filtering ? threads : threads.filter((task, i) => i < 3 || task === current))}
               </div>}
               {desktop && filtering && <div id="group-chat-search" className="shrink-0 px-3 py-2 sm:px-5">
-                <Input type="search" aria-label="搜索消息" placeholder="搜索消息" value={query} onChange={e => setQuery(e.target.value)} className="w-full" />
+                <Control kind="input" type="search" aria-label="搜索消息" placeholder="搜索消息" value={query} onChange={e => setQuery(e.target.value)} />
               </div>}
               <div id="group-chat-scroll" className="min-h-0 flex-1 overflow-y-auto">
-                <QueryView query={timeline} loading={<ListSkeleton rows={5} />} empty={<EmptyState title={t('chat.empty')} detail={t('group.emptyChat')} />}>
+                <QueryView query={timeline} loading={<ListSkeleton rows={5} />} empty={<EmptyState scope="section" reason="new" title={t('chat.empty')} detail={t('group.emptyChat')} />}>
                   {list => {
                     const term = (desktop ? filtering : Boolean(query.trim())) && query.trim().toLowerCase()
                     const matches = groupDispatches(list).filter(m => {
@@ -264,7 +263,8 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
                       const fields = m.kind === 'dispatch_batch' && Array.isArray(m.items) ? m.items.flatMap(item => Object.values(item ?? {})) : Object.values(m)
                       return fields.join(' ').toLowerCase().includes(term)
                     })
-                    return matches.length ? <MessageList key={current?.id} autoScroll jumpOffset="bottom-2" messages={matches} tasks={tasks.data} projectId={pid} onTaskClick={goTask} /> : <EmptyState title="没有匹配的消息" detail="试试其他任务或关键词" />
+                    return matches.length ? <MessageList key={current?.id} autoScroll jumpOffset="bottom-2" messages={matches} tasks={tasks.data} projectId={pid} onTaskClick={goTask} /> : <EmptyState scope="section" reason="filtered" title="没有匹配的消息" detail="试试其他任务或关键词"
+                      action={{ children: '清除筛选', size: 'compact', onClick: () => { setThread(''); setQuery('') } }} />
                   }}
                 </QueryView>
               </div>

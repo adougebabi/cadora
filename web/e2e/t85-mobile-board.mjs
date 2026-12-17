@@ -49,7 +49,7 @@ function contrastOf(sel) {
 const browser = await chromium.launch()
 
 for (const width of [375, 768, 1440]) {
-  const mobile = width === 375
+  const mobile = width <= 768
   for (const theme of ['light', 'dark']) {
     console.log(`${width}px ${theme}:`)
     const ctx = await browser.newContext({
@@ -81,7 +81,7 @@ for (const width of [375, 768, 1440]) {
       return {
         pageOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
         rows: rows.map((row) => {
-          const chips = [...row.querySelectorAll('.filter-chip')]
+          const chips = [...row.querySelectorAll('[data-pattern-label="chip"]')]
           const tops = new Set(chips.map((c) => Math.round(c.getBoundingClientRect().top)))
           const cs = getComputedStyle(row)
           return {
@@ -101,13 +101,13 @@ for (const width of [375, 768, 1440]) {
 
     // C4: the selected chip is primary-filled, the others are not.
     const chipColors = await page.evaluate(() => {
-      const primary = getComputedStyle(document.documentElement).getPropertyValue('--primary').trim()
+      const primary = getComputedStyle(document.documentElement).getPropertyValue('--ui-primary').trim()
       const probe = document.createElement('div')
       probe.style.background = primary
       document.body.append(probe)
       const primaryBg = getComputedStyle(probe).backgroundColor
       probe.remove()
-      const chips = [...document.querySelectorAll('[data-testid="status-filters"] .filter-chip')]
+      const chips = [...document.querySelectorAll('[data-testid="status-filters"] [data-pattern-label="chip"]')]
       return chips.map((c) => ({ pressed: c.getAttribute('aria-pressed') === 'true', primary: getComputedStyle(c).backgroundColor === primaryBg }))
     })
     check(
@@ -118,7 +118,7 @@ for (const width of [375, 768, 1440]) {
     const counts = await page.evaluate(
       (fn) => {
         const contrast = new Function(`return (${fn})`)()
-        const els = [...document.querySelectorAll('[data-testid="status-filters"] .filter-count')]
+        const els = [...document.querySelectorAll('[data-testid="status-filters"] [data-testid^="status-filter-count-"]')]
         return els.map((el, i) => {
           el.dataset.probe = String(i)
           return { text: el.textContent, ratio: Math.round(contrast(`[data-probe="${i}"]`) * 100) / 100 }

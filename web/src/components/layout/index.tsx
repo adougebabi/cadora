@@ -7,8 +7,8 @@ import { BookOpen, Boxes, ChevronDown, ChevronRight, Columns3, MessageCircle, Pa
 import { NavigationProvider } from './menu'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
-import { Button } from '@/components/ui/button'
-import { EmptyState, ListSkeleton, QueryView } from '@/components/common'
+import { Action, Control, EmptyState } from '@/components/patterns'
+import { ListSkeleton, QueryView } from '@/components/common'
 import { BotSheet, MemberSheet } from '@/components/bot'
 import { DegradedNotice } from './degraded-notice'
 import { ContentErrorBoundary } from './content-error'
@@ -18,7 +18,6 @@ import { formatActivityCount } from '@/lib/queue'
 import { CurrentProject, OverviewContext, useOverview, useOverviewSegment } from '@/lib/overview'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { Input } from '@/components/ui/input'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { BotAvatar, InboxAvatar, MemberAvatar, PmUnreadDot, TeamAvatar } from '@/components/bot/avatar'
 import './sidebar.css'
@@ -40,9 +39,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       <ShellLayout>
         {demoProject ? (
           <QueryView key={demoProject} query={projects} isEmpty={list => !list.some(p => p.id === demoProject)}
-            empty={<EmptyState title="此项目没有演示数据" detail="请选择其他项目" action={
-              <Button variant="outline" size="touch" render={<Link to="/" />}>返回项目列表</Button>
-            } />}>
+            empty={<EmptyState scope="page" reason="new" title="此项目没有演示数据" detail="请选择其他项目"
+              action={{ variant: 'secondary', render: <Link to="/" />, nativeButton: false, children: '返回项目列表' }}
+            />}>
             {() => children}
           </QueryView>
         ) : children}
@@ -242,7 +241,7 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
     }
   }
   const close = mobile ? '关闭项目导航' : compact ? '展开项目导航' : '收起项目导航'
-  const toggle = <Button size="icon-touch" variant="ghost" {...hint(close, 'BracketLeft')} onClick={onToggle}>{mobile ? <X /> : <PanelLeft />}</Button>
+  const toggle = <Action variant="ghost" iconOnly aria-label={compact ? close + ' ⌥[' : close} data-key="BracketLeft" onClick={onToggle}>{mobile ? <X /> : <PanelLeft />}</Action>
   return (
     <aside className={cn('rail-sidebar', compact && 'rail-compact')} aria-label="项目导航"
       onClick={event => {
@@ -256,17 +255,16 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
       <div className="rail-side-top">
         {compact ? <>
           {toggle}
-          <Button size="icon-touch" variant="ghost" aria-label="搜索 ⌘K" onClick={onSearch}><Search /></Button>
+          <Action variant="ghost" iconOnly aria-label="搜索 ⌘K" onClick={onSearch}><Search /></Action>
         </> : <>
           <div className="rail-brand"><div><Boxes aria-hidden />Cadora</div>{toggle}</div>
           <div className="flex items-center gap-2">
             <div className="rail-search">
               <Search aria-hidden />
-              <Input id="project-search" aria-label="搜索项目、消息或 Agent" placeholder="搜索项目、消息…" type="search" value={query} onChange={event => setQuery(event.target.value)} />
+              <Control kind="input" id="project-search" aria-label="搜索项目、消息或 Agent" placeholder="搜索项目、消息…" type="search" value={query} onChange={event => setQuery(event.target.value)} />
               {!mobile && !query && <kbd className="pointer-events-none absolute end-3 text-xs">⌘K</kbd>}
             </div>
-            <Button size="icon-touch" variant="outline" aria-label="只看运行中的项目" aria-pressed={onlyActive}
-              className="aria-pressed:bg-accent aria-pressed:text-primary" onClick={() => setOnlyActive(!onlyActive)}><SlidersHorizontal /></Button>
+            <Action variant="secondary" iconOnly aria-label="只看运行中的项目" aria-pressed={onlyActive} onClick={() => setOnlyActive(!onlyActive)}><SlidersHorizontal /></Action>
           </div>
         </>}
       </div>
@@ -286,14 +284,16 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
         <section className="rail-projects" aria-label="项目与智能体">
           {!compact && <div className="rail-project-heading">
             <h2>项目与智能体</h2>
-            <Button size="icon-touch" variant="ghost" aria-label="新建项目" render={<Link to="/projects/new" />}><Plus /></Button>
+            <Action variant="ghost" iconOnly aria-label="新建项目" nativeButton={false} render={<Link to="/projects/new" />}><Plus /></Action>
           </div>}
           {conversations.isPending && (compact ? <Skeleton className="mx-auto size-8" /> : <ListSkeleton rows={4} />)}
           {coldError && (compact
-            ? <Button variant="ghost" size="icon-touch" aria-label="重新加载项目" onClick={() => conversations.refetch()}><RotateCw /></Button>
+            ? <Action variant="ghost" iconOnly aria-label="重新加载项目" busy={conversations.isFetching} onClick={() => conversations.refetch()}><RotateCw /></Action>
             : <p className="px-2 py-4 text-[13px] text-muted-foreground">{t('state.sidebarUnavailable')}</p>)}
           {!conversations.isPending && !coldError && !projects.length && !compact &&
-            <EmptyState title="没有匹配的项目" detail="换个关键词或调整筛选条件" />}
+            <EmptyState scope="rail" reason={term || onlyActive ? 'filtered' : 'new'} title="没有匹配的项目"
+              action={term || onlyActive ? { size: 'compact', children: '清除筛选', onClick: () => { setQuery(''); setOnlyActive(false) } } : undefined}
+            />}
           {projects.map(project => {
             const pid = project.projectId!
             const name = project.title.split(' · ')[0]

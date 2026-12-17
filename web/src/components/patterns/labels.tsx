@@ -34,10 +34,10 @@ export function Badge({ tone, icon, dot, children, render, ...props }: BadgeProp
 
 type LabelActionProps = Omit<ActionProps, 'size' | 'variant' | 'iconOnly' | 'aria-pressed'>
 
-type ChipProps = LabelActionProps & {
-  pressed: boolean
-  onPressedChange: (pressed: boolean) => void
-}
+type ChipProps = LabelActionProps & { pressed: boolean } & (
+  | { onPressedChange: (pressed: boolean) => void }
+  | { 'aria-haspopup': 'menu'; onPressedChange?: never }
+)
 
 export function Chip({ pressed, onPressedChange, onClick, ...props }: ChipProps) {
   return (
@@ -48,7 +48,7 @@ export function Chip({ pressed, onPressedChange, onClick, ...props }: ChipProps)
       aria-pressed={pressed}
       onClick={event => {
         onClick?.(event)
-        if (!event.defaultPrevented) onPressedChange(!pressed)
+        if (!event.defaultPrevented && onPressedChange) onPressedChange(!pressed)
       }}
     />
   )

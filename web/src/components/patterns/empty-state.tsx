@@ -11,9 +11,10 @@ type EmptyStateProps = Omit<useRender.ComponentProps<'div'>, 'title' | 'children
   detail?: ReactNode
   icon?: ReactNode
   action?: ActionProps
+  actionContent?: ReactNode
 }
 
-export function EmptyState({ scope, reason, title, detail, icon, action, render, ...props }: EmptyStateProps) {
+export function EmptyState({ scope, reason, title, detail, icon, action, actionContent, render, ...props }: EmptyStateProps) {
   return useRender({
     defaultTagName: 'div',
     render,
@@ -29,6 +30,7 @@ export function EmptyState({ scope, reason, title, detail, icon, action, render,
             {detail != null && <p data-pattern-empty-detail="">{detail}</p>}
           </div>
           {action && <Action {...action} variant={action.variant ?? (reason === 'new' ? 'primary' : 'secondary')} />}
+          {!action && actionContent}
         </>
       ),
     },

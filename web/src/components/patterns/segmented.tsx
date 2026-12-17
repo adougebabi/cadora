@@ -8,6 +8,7 @@ type SegmentedOption<T extends string> = {
   disabled?: boolean
   id?: string
   'aria-controls'?: string
+  dataAttributes?: { [key: `data-${string}`]: string }
 }
 
 type SegmentedProps<T extends string> = Omit<useRender.ComponentProps<'div'>, 'children' | 'onChange'> & {
@@ -69,6 +70,7 @@ export function Segmented<T extends string>({
             if (button) buttons.current.set(option.value, button)
             else buttons.current.delete(option.value)
           }}
+          {...option.dataAttributes}
           id={option.id}
           type="button"
           role={tabs ? 'tab' : 'radio'}

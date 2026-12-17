@@ -2,7 +2,7 @@ import { Component, useEffect, useRef, useState, type ErrorInfo, type ReactNode 
 import { useTranslation } from 'react-i18next'
 import { useRouter, useRouterState, type ErrorComponentProps } from '@tanstack/react-router'
 import { Check, ChevronRight, Copy, RefreshCw } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { Action } from '@/components/patterns'
 import { ErrorState, PageHeader } from '@/components/common'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
@@ -115,11 +115,9 @@ function ErrorCard({ report, chunk, onRetry }: { report: string; chunk: boolean;
           {chunk ? '页面资源加载失败，刷新后会重新加载，没发出去的草稿会保留。' : '可以重试，或先去别的页面。'}
         </p>
         <div className="mt-3 flex">
-          <Button
-            size="touch"
-            className="min-w-28"
-            aria-busy={reloading || undefined}
-            disabled={reloading}
+          <Action
+            variant="primary"
+            busy={reloading}
             onClick={() => {
               if (!chunk) return onRetry()
               setReloading(true)
@@ -128,7 +126,7 @@ function ErrorCard({ report, chunk, onRetry }: { report: string; chunk: boolean;
           >
             <RefreshCw className={reloading ? 'animate-spin motion-reduce:animate-none' : undefined} />
             {chunk ? '刷新' : '重试'}
-          </Button>
+          </Action>
         </div>
       </div>
       <div className="px-1.5 pb-1.5">
@@ -150,10 +148,10 @@ function ErrorCard({ report, chunk, onRetry }: { report: string; chunk: boolean;
               <span role="status" aria-live="polite" className="text-xs text-muted-foreground">
                 {copy === 'failed' ? '没能写入剪贴板，可以手动选中上面的文字复制' : ''}
               </span>
-              <Button variant="outline" size="touch" className="bg-card" onClick={() => void copyReport()}>
+              <Action variant="secondary" onClick={() => void copyReport()}>
                 {copy === 'done' ? <Check /> : <Copy />}
                 {copy === 'done' ? '已复制' : '复制错误信息'}
-              </Button>
+              </Action>
             </div>
           </div>
         </details>
