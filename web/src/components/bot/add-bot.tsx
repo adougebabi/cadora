@@ -10,16 +10,16 @@ import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/
 import { apiReady, unavailable } from '@/lib/types'
 import type { BotEngineBinding, EngineChoice, Role } from '@/lib/types'
 
-export function EngineSelect({ list, value, change, close, disabled, current, spaces }: {
+function EngineSelect({ list, value, change, close, spaces }: {
   list: EngineChoice[]; value: string; change: (key: string) => void; close: () => void
-  disabled?: boolean; current?: string; spaces: string[]
+  spaces: string[]
 }) {
   const selected = list.find(e => e.key === value)
   return (
     <div className="space-y-1">
-      <Select value={value || null} disabled={disabled || !list.length} onValueChange={key => key && change(key)}>
+      <Select value={value || null} disabled={!list.length} onValueChange={key => key && change(key)}>
         <Control kind="select" aria-label="引擎">
-          <SelectValue placeholder={current || '选择引擎'}>{selected?.label || current}</SelectValue>
+          <SelectValue placeholder="选择引擎">{selected?.label}</SelectValue>
         </Control>
         <SelectContent alignItemWithTrigger={false} side="top">
           {list.map(e => (

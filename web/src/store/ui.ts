@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { demoStorageKey } from '@/mock/config'
 
 export type Theme = 'system' | 'light' | 'dark'
+export type BotEngineBinding = { spaceId: string; engineKey: string; engineLabel: string }
 const themeKey = demoStorageKey('theme')
 const motionKey = demoStorageKey('reduceAvatarMotion')
 
@@ -11,6 +12,8 @@ interface UiState {
   theme: Theme
   groupTab: 'chat' | 'board'
   botSheet: string | null
+  botEngineBindings: Partial<Record<string, BotEngineBinding>>
+  setBotEngineBinding: (id: string, binding: BotEngineBinding) => void
   memberSheet: string | null
   drafts: Record<string, string>
   setTheme: (t: Theme) => void
@@ -42,6 +45,8 @@ export const useUi = create<UiState>((set) => ({
   },
   groupTab: 'chat',
   botSheet: null,
+  botEngineBindings: {},
+  setBotEngineBinding: (id, binding) => set(s => ({ botEngineBindings: { ...s.botEngineBindings, [id]: binding } })),
   memberSheet: null,
   drafts: {},
   setTheme: (theme) => {
@@ -57,6 +62,11 @@ export const useUi = create<UiState>((set) => ({
   openMembers: (memberSheet) => set({ memberSheet }),
   setDraft: (id, text) => set((s) => ({ drafts: { ...s.drafts, [id]: text } })),
 }))
+
+export function useBotBinding(bot: { id: string; spaceId?: string; engineKey?: string; engine: string }): BotEngineBinding {
+  const binding = useUi(s => s.botEngineBindings[bot.id])
+  return binding ?? { spaceId: bot.spaceId ?? '', engineKey: bot.engineKey ?? '', engineLabel: bot.engine }
+}
 
 export function applyTheme(theme: Theme) {
   // In "system" mode an explicit data-theme set by a host page (e.g. an artifact viewer) wins over the OS setting.
