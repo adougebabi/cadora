@@ -14,6 +14,7 @@ import { ChevronLeft, ChevronRight, Server, Cpu, Plus, Terminal } from 'lucide-r
 import { QueryView, Section } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Action, ActionRow, Card, Control, Field, ListRow, Segmented, SwitchField } from '@/components/patterns'
+import { fitFormPopup } from '@/components/ui/form-popup'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { useAllBots, useApiEngines, useDeleteEngine, useEngines, useProjects, useProvider, useSaveAssist, useSaveEngine } from '@/lib/queries'
 import { useUi, type Theme } from '@/store/ui'
@@ -296,9 +297,9 @@ function EngineSheet({ initial, onClose }: { initial: CustomEngine; onClose: () 
   const set = (patch: Partial<CustomEngine>) => setV((x) => ({ ...x, ...patch }))
   return (
     <Sheet open onOpenChange={(o) => !o && onClose()}>
-      <SheetContent side="bottom" className="mx-auto max-h-[88dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]">
+      <SheetContent ref={fitFormPopup} side="bottom" className="form-popup-sheet mx-auto w-full max-w-lg overflow-clip rounded-t-2xl">
         <form
-          className="space-y-5 px-4 pt-5"
+          className="flex min-h-0 flex-col"
           onSubmit={(e) => {
             e.preventDefault()
             if (save.isPending) return
@@ -314,42 +315,43 @@ function EngineSheet({ initial, onClose }: { initial: CustomEngine; onClose: () 
             )
           }}
         >
-          <div>
-            <SheetTitle className="text-[17px] font-semibold">{isNew ? t('engines.add') : t('engines.edit')}</SheetTitle>
+          <SheetTitle className="shrink-0 px-4 pt-5 pr-14 text-[17px] font-semibold">{isNew ? t('engines.add') : t('engines.edit')}</SheetTitle>
+          <div className="form-popup-body space-y-5 px-4 pb-3">
             <SheetDescription className="text-[13px]">{t('engines.hint')}</SheetDescription>
-          </div>
-          {isNew && (
-            <div className="space-y-2">
-              <p className="text-[13px] text-muted-foreground">{t('engines.examples')}</p>
-              <div className="flex flex-wrap gap-2">
-                {examples.map((ex) => (
-                  <Button key={ex.key} type="button" variant="outline" size="sm" onClick={() => setV(ex)}>{ex.key}</Button>
-                ))}
+            {isNew && (
+              <div className="space-y-2">
+                <p className="text-[13px] text-muted-foreground">{t('engines.examples')}</p>
+                <div className="flex flex-wrap gap-2">
+                  {examples.map((ex) => (
+                    <Button key={ex.key} type="button" variant="outline" size="sm" onClick={() => setV(ex)}>{ex.key}</Button>
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
-          <Field id="eng-key" label={t('engines.key')} hint={t('engines.keyHint')}>
-            <Control kind="input" required readOnly={!isNew} pattern="[a-z][a-z0-9\-]{0,23}" autoCapitalize="off" spellCheck={false} placeholder="gemini" value={v.key} onChange={(e) => set({ key: e.target.value })} />
-          </Field>
-          <Field id="eng-cmd" label={t('engines.command')} hint={t('engines.commandHint')}>
-            <Control kind="textarea" required rows={3} autoCapitalize="off" spellCheck={false} placeholder="gemini --yolo --skip-trust -p {prompt} < /dev/null" value={v.command} onChange={(e) => set({ command: e.target.value })} />
-          </Field>
-          <Field id="eng-bin" label={t('engines.binary')} hint={t('engines.binaryHint')}>
-            <Control kind="input" autoCapitalize="off" spellCheck={false} placeholder={v.command.trim().split(/\s+/)[0] ?? ''} value={v.binary ?? ''} onChange={(e) => set({ binary: e.target.value })} />
-          </Field>
-          <Field id="eng-quota" label={t('engines.quota')} hint={t('engines.quotaHint')}>
-            <Control kind="input" autoCapitalize="off" spellCheck={false} placeholder="quota|rate limit|429" value={v.quotaText ?? ''} onChange={(e) => set({ quotaText: e.target.value })} />
-          </Field>
-          <Field id="eng-format" label={t('engines.format')} hint={t('engines.formatHint')}>
-            <Control kind="select" native value={v.format ?? ''} onChange={(e) => set({ format: e.target.value as CustomEngine['format'] })}>
-              <option value="">{t('engines.formatPlain')}</option>
-              <option value="claude">Claude (stream-json)</option>
-              <option value="codex">Codex (json)</option>
-              <option value="opencode">OpenCode (json)</option>
-              <option value="antigravity">Antigravity (stream-json)</option>
-            </Control>
-          </Field>
+            )}
+            <Field id="eng-key" label={t('engines.key')} hint={t('engines.keyHint')}>
+              <Control kind="input" required readOnly={!isNew} pattern="[a-z][a-z0-9\-]{0,23}" autoCapitalize="off" spellCheck={false} placeholder="gemini" value={v.key} onChange={(e) => set({ key: e.target.value })} />
+            </Field>
+            <Field id="eng-cmd" label={t('engines.command')} hint={t('engines.commandHint')}>
+              <Control kind="textarea" required rows={3} autoCapitalize="off" spellCheck={false} placeholder="gemini --yolo --skip-trust -p {prompt} < /dev/null" value={v.command} onChange={(e) => set({ command: e.target.value })} />
+            </Field>
+            <Field id="eng-bin" label={t('engines.binary')} hint={t('engines.binaryHint')}>
+              <Control kind="input" autoCapitalize="off" spellCheck={false} placeholder={v.command.trim().split(/\s+/)[0] ?? ''} value={v.binary ?? ''} onChange={(e) => set({ binary: e.target.value })} />
+            </Field>
+            <Field id="eng-quota" label={t('engines.quota')} hint={t('engines.quotaHint')}>
+              <Control kind="input" autoCapitalize="off" spellCheck={false} placeholder="quota|rate limit|429" value={v.quotaText ?? ''} onChange={(e) => set({ quotaText: e.target.value })} />
+            </Field>
+            <Field id="eng-format" label={t('engines.format')} hint={t('engines.formatHint')}>
+              <Control kind="select" native value={v.format ?? ''} onChange={(e) => set({ format: e.target.value as CustomEngine['format'] })}>
+                <option value="">{t('engines.formatPlain')}</option>
+                <option value="claude">Claude (stream-json)</option>
+                <option value="codex">Codex (json)</option>
+                <option value="opencode">OpenCode (json)</option>
+                <option value="antigravity">Antigravity (stream-json)</option>
+              </Control>
+            </Field>
+          </div>
           <ActionRow
+            className="shrink-0 px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]"
             primary={{ type: 'submit', children: t('engines.save'), disabled: !v.key.trim() || !v.command.trim(), busy: save.isPending }}
             danger={isNew ? undefined : {
               children: t('engines.remove'),
