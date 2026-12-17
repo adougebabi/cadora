@@ -127,7 +127,7 @@ export function CommitCard({ m, commit, verifier, onTaskClick }: ReplyProps & { 
           </span>
         </ReplyHeader>
         {files.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-x-2 text-[13px] font-medium">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 text-sm font-medium">
             <p>已提交 {count} 个文件变更{complete && <>（<Changes {...totals} /> 行）</>}</p>
             {complete && <span className="ms-auto" aria-hidden><Changes {...totals} grouped /></span>}
           </div>

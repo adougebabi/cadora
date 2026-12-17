@@ -7,7 +7,7 @@ import { ArrowLeft, Brain, Check, Download, File, FolderOpen, History, Layers, P
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { ListSkeleton, Pill, Section, TimeAgo } from '@/components/common'
-import { Action, ActionRow, Badge, Card, Control, EmptyState, Field, Inset, ListRow, Segmented, Text } from '@/components/patterns'
+import { Action, ActionRow, Badge, Card, Control, FadeText, EmptyState, Field, Inset, ListRow, Segmented, Text } from '@/components/patterns'
 import { RuleText, TaskLink } from '@/components/knowledge/shared'
 import { archived, category, groups, isRule, meta, shortPath } from '@/components/knowledge/rules'
 import { RuleGroups } from '@/components/knowledge/rule-groups'
@@ -143,7 +143,8 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
             <div className="grid items-start gap-5 @min-[880px]:grid-cols-2">
               {pending.map(p => <div key={p.id}><ProposalCard p={p} update={docs.some(d => d.path === p.path)}/></div>)}
             </div>
-            {!pending.length && <p className={meta}>没有待处理的提案</p>}
+            {!pending.length && <EmptyState scope="section" reason="new" title="没有待处理的提案"
+              action={{ children: '查看生效知识库', onClick: () => change('library') }} />}
           </section>
           <section>
             <h2 className="mb-3 font-semibold">生效知识库</h2>
@@ -186,7 +187,7 @@ function ProposalCard({p,update}: {p: Proposal;update:boolean}) {
     </div>
     {review.isError && <p role="alert" className="text-destructive">{review.error.message}，请重试</p>}
     <Text kind="title" render={<h3/>} className="truncate" title={p.title}>{p.title}</Text>
-    <Text kind="meta" render={<p/>} className="flex items-start gap-2"><File className="size-4 shrink-0"/>{p.path}（{update?'更新规则':'新增规则'}）</Text>
+    <Text kind="meta" render={<p/>} className="flex items-start gap-2"><File className="size-4 shrink-0"/><FadeText mono>{p.path}</FadeText><span className="shrink-0">{update?'更新规则':'新增规则'}</span></Text>
     {p.reason && <RuleText text={p.reason}/>}
     <Inset id={expandedId} inert={!expanded} className={cn('[&_strong]:block [&_strong]:pt-1', !expanded && 'max-h-56 overflow-hidden')}>
       <RuleText text={p.content.replace(/^#\s+.*\n*/, '') || p.content}/>
@@ -201,9 +202,9 @@ function ProposalCard({p,update}: {p: Proposal;update:boolean}) {
 }
 
 function HistoryList({records}: {records:Proposal[]}) {
-  return <Card as="section" width="wide">
+  return <Card as="section">
     <Text kind="title" render={<h2/>}>变更历史</Text>
-    {!records.length ? <Text kind="meta">还没有处理过的提案</Text> : <ul className="space-y-1">
+    {!records.length ? <EmptyState scope="section" reason="new" title="还没有处理过的提案" /> : <ul className="space-y-1">
       {records.map(p => {
         const ignored = p.state === 'rejected'
         return <ListRow as="li" key={p.id} id={p.id} tabIndex={-1} className="focus-visible:outline-2 focus-visible:outline-ring"
@@ -278,8 +279,8 @@ function WriteSheet({ projectId, doc, open, onOpenChange }: { doc?: KnowledgeDoc
           }}
         >
           <div>
-            <SheetTitle className="text-[17px] font-semibold">{doc ? '编辑规则' : '新增规则'}</SheetTitle>
-            <SheetDescription className="text-[13px]">你写的直接生效：团队会提交到仓库的 .cadora/{path}</SheetDescription>
+            <SheetTitle className="text-lg font-semibold">{doc ? '编辑规则' : '新增规则'}</SheetTitle>
+            <SheetDescription className="text-sm">你写的直接生效：团队会提交到仓库的 .cadora/{path}</SheetDescription>
           </div>
           {!doc && <Segmented<KnowledgeGroup> label="类型" value={kind} onChange={setKind} options={writeKinds}/>}
           <div>
@@ -325,13 +326,13 @@ function Memories({ projectId }: { projectId: string }) {
         <Button variant="outline" disabled={memories.isFetching} onClick={() => memories.refetch()}>重试</Button>
       </div>}
       {memories.isPending ? <ListSkeleton rows={2} avatar={false}/> : memories.isError && !memories.data ? null : list.length === 0 ? (
-        <div className="rounded-xl border border-dashed p-4 text-[13px] text-muted-foreground">{t('memory.empty')}</div>
+        <div className="rounded-xl border border-dashed p-4 text-xs text-muted-foreground">{t('memory.empty')}</div>
       ) : (
         <ul className="space-y-1 rounded-xl border bg-card p-1">
           {list.map((m: Memory) => (
             <li key={m.id} className="flex min-h-12 items-center gap-2 px-3 py-2">
               <div className="min-w-0 flex-1">
-                <p className="text-[14px] [overflow-wrap:anywhere]">{m.text}</p>
+                <p className="text-sm [overflow-wrap:anywhere]">{m.text}</p>
                 <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                   {t(m.kind === 'fact' ? 'memory.fact' : 'memory.constraint')}
                   {m.tags.length > 0 && <span>· {m.tags.join('、')}</span>}

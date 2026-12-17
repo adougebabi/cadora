@@ -61,14 +61,14 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
               <span className="min-w-0">{e.note || e.file}</span>
             </Action>
           ) : (
-            <div key={e.file} className="flex min-w-0 items-start gap-2 rounded-lg bg-muted/50 px-3 py-2.5 text-[13px]">
+            <div key={e.file} className="flex min-w-0 items-start gap-2 rounded-lg bg-muted/50 px-3 py-2.5 text-sm">
               <FileText className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
               <span className="min-w-0 [overflow-wrap:anywhere]">{e.note || e.file}</span>
             </div>
           ),
         )}
         {(r.need_evidence ?? []).length > 0 && (
-          <div className="flex flex-col gap-1 rounded-lg bg-muted px-3 py-2 text-[13px]">
+          <div className="flex flex-col gap-1 rounded-lg bg-muted px-3 py-2 text-sm">
             <p className="flex items-center gap-1.5 font-medium">
               <MessageSquareWarning className="size-4 shrink-0 text-warning-ink" aria-hidden />
               {t('investigation.needEvidence')}

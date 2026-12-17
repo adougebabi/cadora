@@ -111,7 +111,7 @@ export function TaskLabels({ taskId, projectId, labels = [] }: { taskId: string;
   return (
     <section aria-label={t('labels.title')} className="space-y-2">
       {!draft ? (
-        <div className="flex min-w-0 flex-wrap items-center gap-1 text-[13px]">
+        <div className="flex min-w-0 flex-wrap items-center gap-1 text-sm">
           <span>{t('labels.title')}</span>
           <CardLabels labels={labels} variant="detail" />
           <Action ref={editRef} variant="ghost" size="compact" onClick={beginEdit}>
@@ -119,7 +119,7 @@ export function TaskLabels({ taskId, projectId, labels = [] }: { taskId: string;
           </Action>
         </div>
       ) : <div className="flex flex-wrap items-center gap-x-2">
-        <h3 className="text-[13px] font-medium">{t('labels.title')}</h3>
+        <h3 className="text-sm font-medium">{t('labels.title')}</h3>
         {current.length > 0 && (
           <div className="flex min-w-0 flex-wrap items-center gap-1.5" role="list" aria-label={t('labels.title')}>
             {current.map((label, index) => (
@@ -139,7 +139,7 @@ export function TaskLabels({ taskId, projectId, labels = [] }: { taskId: string;
           </div>
         )}
       </div>}
-      {saved && <p role="status" className="text-[13px] text-muted-foreground">{t('labels.saved')}</p>}
+      {saved && <p role="status" className="text-xs text-muted-foreground">{t('labels.saved')}</p>}
       {draft && (
         <form
           className="grid max-w-md gap-3"
@@ -204,7 +204,7 @@ export function TaskLabels({ taskId, projectId, labels = [] }: { taskId: string;
 
 function LabelError({ id, children }: { id?: string; children: string }) {
   return (
-    <p id={id} role="alert" className="flex items-start gap-1.5 text-[13px] text-destructive">
+    <p id={id} role="alert" className="flex items-start gap-1.5 text-sm text-destructive">
       <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
       <span className="[overflow-wrap:anywhere]">{children}</span>
     </p>

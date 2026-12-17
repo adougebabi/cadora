@@ -159,7 +159,7 @@ function QuoteHead({ quote, now, composer }: { quote: QuotePreview; now: number;
       </span>
       <span className="min-w-0 truncate font-semibold text-foreground">{quote.own ? '你（我）' : quote.author}</span>
       {meta && <span className="shrink-0 text-muted-foreground tabular-nums">· {meta}</span>}
-      {taskId && <Pill tone="neutral" className="h-4 bg-background/80 px-1.5 font-mono text-[11px] leading-none text-foreground">
+      {taskId && <Pill tone="neutral" className="h-4 bg-background/80 px-1.5 font-mono text-xs leading-none text-foreground">
         <span className="size-1.5 rounded-full bg-primary" aria-hidden />{taskId}
       </Pill>}
     </span>
@@ -358,7 +358,7 @@ export function QuoteSource({ messageId, fit, highlighted, onQuote, onQuoteExcer
     if (dx >= SWIPE_TRIGGER && dx >= dy * 1.5) onQuote(true)
   }
 
-  const toolbarButton = 'h-8 min-w-8 gap-1 px-0 text-xs'
+  const toolbarButton = 'h-(--ui-icon-size) min-w-(--ui-icon-size) gap-1 px-1 text-xs'
   const swipeReady = drag >= SWIPE_TRIGGER * 0.6
 
   return (
@@ -393,7 +393,7 @@ export function QuoteSource({ messageId, fit, highlighted, onQuote, onQuoteExcer
         {children}
       </div>
       <div data-quote-toolbar role="group" aria-label="消息操作" className="quote-toolbar absolute top-1/2 left-full z-[2] -translate-y-1/2 items-center rounded-xl border bg-popover p-0.5 text-popover-foreground shadow-sm">
-        <Button type="button" variant="ghost" className={toolbarButton} aria-label="引用" title="引用" onClick={() => onQuote()}>
+        <Button type="button" variant="ghost" className={toolbarButton} aria-label="引用" title="引用" onClick={event => onQuote(event.detail > 0 && matchMedia('(pointer: coarse)').matches)}>
           <Reply className="size-3.5" aria-hidden /><span>引用</span>
         </Button>
         <Button type="button" variant="ghost" className={toolbarButton} aria-label="复制" title="复制" onClick={onCopy}>

@@ -4,19 +4,21 @@ import './card.css'
 
 type CardProps = useRender.ComponentProps<'article'> & {
   as?: 'article' | 'section' | 'div'
-  width?: 'compact' | 'standard' | 'wide'
+  surface?: 'card' | 'column' | 'slot'
+  padding?: 'regular' | 'flush'
   heading?: ReactNode
   meta?: ReactNode
   actions?: ReactNode
 }
 
-export function Card({ as = 'article', width = 'standard', heading, meta, actions, children, render, ...props }: CardProps) {
+export function Card({ as = 'article', surface = 'card', padding = 'regular', heading, meta, actions, children, render, ...props }: CardProps) {
   return useRender({
     defaultTagName: as,
     render,
     props: {
       ...props,
-      'data-pattern-card': width,
+      'data-pattern-card': surface,
+      'data-card-padding': padding,
       children: (
         <>
           {(heading != null || meta != null) && (

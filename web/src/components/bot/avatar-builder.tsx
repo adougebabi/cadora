@@ -2,7 +2,7 @@ import { useId, useState, type ReactNode } from 'react'
 import { Check, Palette, RotateCcw, Shuffle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
-import { ActionRow, Segmented } from '@/components/patterns'
+import { Action, ActionRow, Segmented } from '@/components/patterns'
 import type { Bot } from '@/lib/types'
 import { Pill } from '@/components/common'
 import { useUpdateBot } from '@/lib/queries'
@@ -26,10 +26,10 @@ const same = (a: Look, b: Look) => (['hair', 'color', 'item', 'face', 'skin', 'e
 function Tile({ picked, pick, children, label, hint }: { picked: boolean; pick: () => void; children: ReactNode; label: string; hint?: string }) {
   return (
     <button type="button" aria-pressed={picked} onClick={pick}
-      className="relative flex min-h-11 min-w-0 flex-col items-center justify-center gap-1 rounded-xl border px-1 py-2 text-xs transition-colors hover:bg-muted aria-pressed:border-foreground aria-pressed:bg-muted/50 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none">
+      className="relative flex min-h-11 min-w-0 flex-col items-center justify-center gap-1 rounded-xl border px-1 py-2 text-xs transition-colors hover:bg-muted aria-pressed:border-primary-border aria-pressed:bg-(--ui-selected) focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none">
       {children}
       <span className="max-w-full text-balance">{label}</span>
-      {hint && <span className="font-mono text-[11px] text-muted-foreground">{hint}</span>}
+      {hint && <span className="font-mono text-xs text-muted-foreground">{hint}</span>}
       {picked && <Check aria-hidden className="absolute top-1 right-1 size-3.5 rounded-full bg-foreground p-0.5 text-background" />}
     </button>
   )
@@ -75,7 +75,6 @@ export function AvatarDialog({ bot, close }: { bot: Bot; close: () => void }) {
   const tabsId = useId()
   const [hidden, setHidden] = useState<number[]>([])
   const edit = (patch: Partial<Look>) => setLook({ ...look, ...patch })
-  const bg = palette[base][1]
 
   function shuffle() {
     const pick = (n: number) => Math.floor(Math.random() * n)
@@ -104,12 +103,12 @@ export function AvatarDialog({ bot, close }: { bot: Bot; close: () => void }) {
           <section aria-labelledby="avatar-presets">
             <div className="mb-2 flex items-center justify-between gap-2">
               <h3 id="avatar-presets" className="text-sm font-medium">默认搭配</h3>
-              <Button variant="outline" size="touch" className="md:h-9" onClick={shuffle}><Shuffle />随机搭配</Button>
+              <Action variant="secondary" onClick={shuffle}><Shuffle />随机搭配</Action>
             </div>
             <div className="grid grid-cols-5 gap-1 sm:gap-3">
               {roles.map((role, i) => (
                 <button key={role} type="button" aria-pressed={same(look, presets[i])} onClick={() => { setLook(presets[i]); setHidden([]) }}
-                  className="flex min-h-11 min-w-0 flex-col items-center gap-1 rounded-xl border py-1.5 text-xs transition-colors hover:bg-muted aria-pressed:border-foreground aria-pressed:bg-muted/50 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none sm:flex-row sm:justify-center sm:gap-2 sm:py-2 sm:text-sm">
+                  className="flex min-h-11 min-w-0 flex-col items-center gap-1 rounded-xl border py-1.5 text-xs transition-colors hover:bg-muted aria-pressed:border-primary-border aria-pressed:bg-(--ui-selected) focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none sm:flex-row sm:justify-center sm:gap-2 sm:py-2 sm:text-sm">
                   <Portrait still base={i} look={presets[i]} size={40} /><span>{role}</span>
                 </button>
               ))}
@@ -118,14 +117,14 @@ export function AvatarDialog({ bot, close }: { bot: Bot; close: () => void }) {
 
           <div className="grid gap-4 md:grid-cols-[38%_1fr] md:gap-7">
             <section aria-label="预览" className="contents md:block md:min-w-0 md:space-y-4">
-              <div className="sticky top-0 z-10 flex items-center justify-around gap-3 rounded-2xl p-3 md:static md:flex-col md:py-5" style={{ background: bg }}>
+              <div className="sticky top-0 z-10 flex items-center justify-around gap-3 rounded-(--ui-radius-card) bg-(--ui-avatar-backdrop) p-3 md:static md:flex-col md:py-5">
                 <div className="size-28 md:size-44 [&_svg]:size-full!">
                   <Portrait base={base} look={look} mood={mood} size={176} hidden={hidden} />
                 </div>
-                <div className="min-w-0 space-y-1 text-center text-[#281f35]">
+                <div className="min-w-0 space-y-1 text-center text-foreground">
                   <h3 className="truncate text-base font-semibold">{bot.name}</h3>
                   <p className="text-xs opacity-70">{hairNames[look.hair]} · {items[look.item]}</p>
-                  <Button variant="ghost" size="sm" className="h-10 text-inherit hover:bg-black/5 md:h-8" onClick={() => { setLook(presets[base]); setHidden([]) }}>
+                  <Button variant="ghost" size="sm" className="text-inherit" onClick={() => { setLook(presets[base]); setHidden([]) }}>
                     <RotateCcw />恢复默认
                   </Button>
                 </div>
@@ -137,7 +136,7 @@ export function AvatarDialog({ bot, close }: { bot: Bot; close: () => void }) {
                 <div className="mt-2 grid grid-cols-4 gap-1">
                   {states.map(state => (
                     <button key={state} type="button" aria-pressed={mood === state} onClick={() => setMood(state)}
-                      className="h-11 rounded-lg bg-muted/60 text-xs transition-colors hover:bg-muted aria-pressed:bg-foreground aria-pressed:text-background focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none md:h-9">
+                      className="h-11 rounded-lg bg-muted/60 text-xs transition-colors hover:bg-muted aria-pressed:bg-(--ui-selected) aria-pressed:text-primary-ink focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none md:h-9">
                       {stateLabel(state)}
                     </button>
                   ))}

@@ -57,7 +57,7 @@ tr[data-pattern-list-row] > :is(th, td) {
 
 button[data-pattern-list-row][data-interactive]:is([aria-pressed="true"], [aria-current="true"]),
 [data-pattern-list-row][data-interactive]:focus-within {
-  background-color: var(--ui-surface-3);
+  background-color: var(--ui-inset);
 }
 
 :is(a, button)[data-pattern-list-row][data-interactive] {
@@ -78,6 +78,10 @@ a[data-pattern-list-row][data-interactive]:focus-visible {
 
 @media (hover: hover) and (pointer: fine) {
   [data-pattern-list-row][data-interactive]:hover {
-    background-color: var(--ui-surface-3);
+    background-color: var(--ui-inset);
   }
+}
+
+[data-pattern-list-row][data-interactive]:is([aria-pressed="true"], [aria-current="true"]) {
+  background-color: var(--ui-selected);
 }

@@ -3,9 +3,9 @@ import { Link, Navigate } from '@tanstack/react-router'
 import { Boxes, UsersRound, ChevronDown, ChevronRight, Plus, Search, Server } from 'lucide-react'
 import { NavigationMenu } from '@/components/layout/menu'
 import { ListSkeleton, ErrorState } from '@/components/common'
-import { Action, Control, EmptyState, ListRow, Text } from '@/components/patterns'
+import { Action, Badge, Card, Control, EmptyState, FadeText, ListRow, Text } from '@/components/patterns'
 import { Button } from '@/components/ui/button'
-import { BotAvatar, MemberAvatar, PmUnreadDot, TeamAvatar } from '@/components/bot/avatar'
+import { BotAvatar, MemberAvatar, TeamAvatar } from '@/components/bot/avatar'
 import { useAllBots, useConversations, useProjects } from '@/lib/queries'
 import { MobileBotSlots } from '@/components/space/bot-slots'
 import { useSlotSnapshot } from '@/lib/slots'
@@ -24,7 +24,7 @@ function DesktopHome() {
   if (projects.isPending) return <ListSkeleton rows={4} />
   if (projects.isError && projects.data === undefined) return <ErrorState onRetry={() => projects.refetch()} />
   const project = projects.data?.[0]
-  if (!project) return <><NavigationMenu /><EmptyState scope="page" reason="new" title="还没有项目" detail="在侧栏点击加号新建项目" /></>
+  if (!project) return <><NavigationMenu /><EmptyState scope="page" reason="new" title="还没有项目" action={{ render: <Link to="/projects/new" />, nativeButton: false, children: "新建项目" }} /></>
   return <Navigate to="/p/$pid/group" params={{ pid: project.id }} search={{ tab: 'board' }} replace />
 }
 
@@ -79,15 +79,15 @@ function Workbench() {
     <div className="workbench min-h-svh">
       <header className="pt-safe sticky top-0 z-20 bg-background/90 backdrop-blur-md">
         {searching ? (
-          <div className="mx-auto flex h-14 max-w-2xl items-center gap-2 px-3">
+          <div className="ui-page-content flex h-14 items-center gap-2">
             <Control kind="input" ref={searchInput} autoFocus type="search" aria-label="搜索项目或消息" placeholder="搜索项目或消息"
               value={query} onChange={event => setQuery(event.target.value)}
               onKeyDown={event => { if (event.key === 'Escape') closeSearch() }} />
             <Action variant="ghost" onClick={closeSearch}>取消</Action>
           </div>
         ) : (
-          <div className="mx-auto flex h-14 max-w-2xl items-center justify-between gap-2 ps-4 pe-3">
-            <div className="flex items-center gap-2 text-[19px] font-semibold tracking-tight">
+          <div className="ui-page-content flex h-14 items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-lg font-semibold tracking-tight">
               <Boxes aria-hidden className="size-6 text-primary-ink" strokeWidth={1.75} />Cadora
             </div>
             <div className="flex items-center gap-2">
@@ -104,7 +104,7 @@ function Workbench() {
           </div>
         )}
       </header>
-      <div className="mx-auto max-w-2xl space-y-5 px-4 pt-2 pb-4">
+      <div className="ui-page-content space-y-5 pt-2 pb-4">
         {conversations.isPending && <ListSkeleton rows={4} />}
         {conversations.isError && conversations.data === undefined && <ErrorState onRetry={() => conversations.refetch()} />}
         {conversations.data && !groups.length &&
@@ -118,7 +118,7 @@ function Workbench() {
           const team = bots?.filter(b => b.projectId === pid)
           const pmBot = team?.find(b => b.role === 'pm')
           return (
-            <section key={pid} aria-label={name}>
+            <Card as="section" key={pid} aria-label={name} className="workbench-project">
               <div className="flex flex-wrap items-center gap-2">
                 <ListRow interactive className="flex-1 text-start" render={<button type="button"
                   aria-expanded={open} aria-controls={open ? `workbench-project-${pid}` : undefined} onClick={() => toggle(pid)} />}>
@@ -128,14 +128,14 @@ function Workbench() {
                 <MobileBotSlots pid={pid} title={name} spaces={slots.data} bots={team} />
               </div>
               {open && (
-                <ul id={`workbench-project-${pid}`} className="space-y-1">
+                <ul id={`workbench-project-${pid}`} className="divide-y divide-border border-t">
                   <ConversationRow kind="pm" pid={pid} title="PM" conversation={pm}
                     avatar={pmBot ? <MemberAvatar bot={pmBot} size={40} /> : <BotAvatar role="pm" seed={7} shape="squircle" size={40} />} />
                   <ConversationRow kind="group" pid={pid} title={`${name} · 项目组`} conversation={group}
                     avatar={team?.length ? <TeamAvatar team={team} size={44} /> : <UsersRound aria-hidden="true" className="size-11 rounded-full bg-muted p-2.5 text-muted-foreground" />} />
                 </ul>
               )}
-            </section>
+            </Card>
           )
         })}
       </div>
@@ -166,8 +166,8 @@ function ConversationRow({ kind, pid, title, conversation, avatar }: {
             title={new Date(at).toLocaleString('zh-CN')} />} className="shrink-0">{formatUpdated(at)}</Text>}
         </span>}
         meta={<span className="flex items-center gap-2">
-          <span className="truncate">{preview || '还没有消息'}</span>
-          {kind === 'pm' && (conversation?.unread ?? 0) > 0 && <PmUnreadDot />}
+          <FadeText>{preview || '还没有消息'}</FadeText>
+          {kind === 'pm' && (conversation?.unread ?? 0) > 0 && <Badge tone="primary">未读</Badge>}
         </span>}
       />
     </li>

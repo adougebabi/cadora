@@ -24,13 +24,13 @@ export default function LoginPage() {
       >
         <div className="flex flex-col items-center gap-3 text-center">
           <BotAvatar role="pm" seed={7} shape="squircle" mood={login.isPending ? 'thinking' : 'idle'} size={64} />
-          <h1 className="text-[20px] font-semibold tracking-tight">{t('login.title')}</h1>
+          <h1 className="text-lg font-semibold tracking-tight">{t('login.title')}</h1>
           {isDemoEntry ? (
-            <div className="space-y-1 text-[13px] text-muted-foreground">
+            <div className="space-y-1 text-xs text-muted-foreground">
               <p className="font-medium text-foreground">{t('login.demo')}</p>
               <p>{t('login.demoCredentials', demoCredentials)}</p>
             </div>
-          ) : <p className="text-[13px] text-muted-foreground">{t('login.hint')}</p>}
+          ) : <p className="text-xs text-muted-foreground">{t('login.hint')}</p>}
         </div>
         <div>
           <Field id="login-user" label={t('login.user')}>

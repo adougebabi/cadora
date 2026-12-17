@@ -4,17 +4,21 @@
   --ui-radius-pill: 999px;
 
   --ui-space-card: 20px;
-  --ui-card-w-compact: 360px;
-  --ui-card-w-standard: 560px;
-  --ui-card-w-wide: 960px;
+  --ui-card-width: 960px;
+  --ui-page-gutter: 16px;
+  --ui-radius-inset: 10px;
 
   --ui-control-h-compact: 32px;
   --ui-control-h: 40px;
   --ui-control-h-touch: 44px;
+  --ui-action-size: var(--ui-control-h);
+  --ui-icon-size: var(--ui-control-h-compact);
 
   --ui-text-1: 20px; /* Heading: 600 weight, -0.025em tracking. */
-  --ui-text-2: 14px; /* Body: 1.5 line height. */
+  --ui-text-2: 16px; /* Body: 1.5 line height. */
   --ui-text-3: 12px; /* Metadata. */
+
+  --ui-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
 
   --ui-space-4: 4px;
   --ui-space-8: 8px;
@@ -40,6 +44,21 @@
   --ui-border-primary: var(--ui-primary);
   --ui-focus: var(--ui-border-primary);
   --ui-primary-ink: var(--ui-primary);
+  --ui-column: var(--ui-surface-3);
+  --ui-card-surface: var(--ui-surface-2);
+  --ui-inset: var(--ui-surface-3);
+  --ui-field-surface: var(--ui-surface-2);
+  --ui-selected: color-mix(in oklch, var(--ui-primary) 12%, var(--ui-card-surface));
+  --ui-primary-hover: color-mix(in oklch, var(--ui-primary) 88%, var(--ui-ink-1));
+  --ui-danger-surface: color-mix(in oklch, var(--ui-danger-ink) 8%, var(--ui-card-surface));
+  --ui-danger-surface-hover: color-mix(in oklch, var(--ui-danger-ink) 15%, var(--ui-card-surface));
+  --ui-disabled-surface: var(--ui-inset);
+  --ui-disabled-ink: var(--ui-ink-3);
+  --ui-switch-track: var(--ui-surface-4);
+  --ui-skeleton: var(--ui-surface-4);
+  --ui-scroll-thumb: color-mix(in oklch, var(--ui-ink-3) 50%, var(--ui-surface-1));
+  --ui-progress: color-mix(in oklch, var(--ui-ink-3) 65%, var(--ui-primary));
+  --ui-avatar-backdrop: var(--ui-inset);
 
   /* Use stronger ink for status copy and reserve the brighter colors for marks. */
   --ui-success: #059669;
@@ -83,26 +102,45 @@
   --ui-proposal-ink: oklch(0.432 0.232 292.759);
 }
 
+@media (max-width: 768px), (pointer: coarse) {
+  :root {
+    --ui-action-size: var(--ui-control-h-touch);
+    --ui-icon-size: var(--ui-control-h-touch);
+  }
+}
+
 .dark {
   --ui-surface-1: oklch(0.17 0.01 253);
   --ui-surface-2: oklch(0.22 0.01 253);
   --ui-surface-3: oklch(0.27 0.01 253);
   --ui-surface-4: oklch(0.32 0.01 253);
-  --ui-popover: var(--ui-surface-4);
+  --ui-column: var(--ui-surface-2);
+  --ui-card-surface: var(--ui-surface-3);
+  --ui-inset: var(--ui-surface-4);
+  --ui-field-surface: var(--ui-inset);
+  --ui-popover: var(--ui-inset);
+  --ui-selected: color-mix(in oklch, var(--ui-primary) 24%, var(--ui-card-surface));
+  --ui-primary-hover: color-mix(in oklch, var(--ui-primary) 86%, var(--ui-surface-1));
+  --ui-switch-track: color-mix(in oklch, var(--ui-ink-3) 30%, var(--ui-inset));
+  --ui-skeleton: color-mix(in oklch, var(--ui-ink-3) 25%, var(--ui-card-surface));
   --ui-ink-1: #f1f4fa;
   --ui-ink-2: #ced5e1;
   --ui-ink-3: #a5b0c1;
   --ui-border-card: #ffffff1f;
   --ui-border-control: #858b97;
-  --ui-border-primary: #a5b4fc;
-  --ui-primary-ink: oklch(0.8 0.12 277);
+  --ui-primary: oklch(0.76 0.14 282);
+  --ui-on-primary: var(--ui-surface-1);
+  --ui-border-primary: var(--ui-primary);
+  --ui-primary-ink: var(--ui-primary);
 
   --ui-success: #6ee7b7;
   --ui-success-ink: var(--ui-success);
   --ui-warning: #fcd34d;
   --ui-warning-ink: var(--ui-warning);
   --ui-danger-ink: #fca5a5;
-  --ui-running-ink: var(--ui-running);
+  --ui-running: oklch(0.61 0.08 222);
+  --ui-running-ink: oklch(0.72 0.07 222);
+  --ui-running-icon-bg: var(--ui-inset);
 
   --ui-pill-success-bg: oklch(0.32 0.055 155);
   --ui-pill-warning-bg: oklch(0.335 0.062 65);

@@ -5,6 +5,7 @@ import { projectSlots } from '@/lib/slots'
 import { formatBeijingTime } from '@/lib/wait-reason'
 import type { Bot, Space } from '@/lib/types'
 import { MemberAvatar } from '@/components/bot/avatar'
+import { Action, Card, EmptyState, ListRow } from '@/components/patterns'
 import { EngineLimit } from '@/components/engine-limit'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
@@ -21,13 +22,13 @@ function SlotPanel({ spaces, bots, pid, title, updatedAt }: BotSlotsProps) {
   const toggle = () => setExpanded(!expanded)
 
   return (
-    <section aria-label="Bot 槽位" className="@container rounded-2xl bg-card text-[13px] tabular-nums">
+    <Card as="section" padding="flush" aria-label="Bot 槽位" className="@container">
       <h3>
         <button
           type="button"
           aria-expanded={expanded}
           onClick={toggle}
-          className="flex min-h-11 w-full cursor-pointer items-center gap-1.5 rounded-2xl px-3 py-3 text-left select-none focus-visible:ring-2 focus-visible:ring-ring @sm:gap-2 @sm:px-4"
+          className="flex min-h-(--ui-action-size) w-full cursor-pointer flex-wrap items-center gap-1.5 rounded-(--ui-radius-card) px-3 py-2 text-left select-none @sm:gap-2 @sm:px-4"
         >
           <span className="min-w-0 truncate text-sm font-medium">{title ?? 'Bot 槽位'}</span>
           {expanded ? (
@@ -44,7 +45,7 @@ function SlotPanel({ spaces, bots, pid, title, updatedAt }: BotSlotsProps) {
         </button>
       </h3>
       {expanded && <SlotRows rows={rows} updatedAt={updatedAt} />}
-    </section>
+    </Card>
   )
 }
 
@@ -97,7 +98,7 @@ export function MobileBotSlots({ pid, title, spaces, bots, allowPageScroll }: Om
           <SheetTitle className="truncate">{title} · Bot 槽位</SheetTitle>
           <p className="text-xs text-muted-foreground tabular-nums">{count}</p>
         </SheetHeader>
-        <div className="overflow-y-auto overscroll-contain pb-2 text-[13px] tabular-nums">
+        <div className="overflow-y-auto overscroll-contain pb-2 text-sm tabular-nums">
           {rows?.length ? <SlotRows rows={rows} mobile /> :
             <p className="px-4 pb-4 text-muted-foreground">{bots ? '暂无可用的 Bot' : '正在加载 Bot…'}</p>}
         </div>
@@ -113,12 +114,12 @@ function SlotRows({ rows, updatedAt = 0, mobile }: {
 }) {
   const { t } = useTranslation()
   if (!rows?.length) {
-    return <p className="px-4 pb-4 text-muted-foreground">{rows ? '暂无可用的 Bot' : 'Bot 数据未知'}</p>
+    return <EmptyState scope="rail" reason="new" title={rows ? '暂无可用的 Bot' : 'Bot 数据未知'} />
   }
   return (
     <ul className={mobile ? "grid gap-4 px-4 pb-3" : "px-4 pb-3 grid grid-cols-2 gap-x-3 gap-y-3 @2xl:grid-cols-4"}>
       {rows.map(({ bot, space, used, slotLimit, queued, engine, limited, until }) => (
-        <li key={bot.id} className={mobile ? "flex min-w-0 flex-wrap items-center justify-between gap-2" : "min-w-0"}>
+        <ListRow key={bot.id} as="li" className="slot-row">
           <div className="flex min-h-7 flex-wrap items-center gap-x-1.5">
             <MemberAvatar bot={bot} size={24} />
             <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{bot.name}</span>
@@ -143,7 +144,7 @@ function SlotRows({ rows, updatedAt = 0, mobile }: {
               <div className="flex flex-wrap items-center gap-x-2 text-warning-ink">
                 <span>额度受限</span>
                 <Dialog>
-                  <DialogTrigger className="relative py-1 font-medium text-primary-ink hover:underline after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2 focus-visible:ring-2 focus-visible:ring-ring" aria-label={bot.name + ' 解除额度限制'}>
+                  <DialogTrigger render={<Action />} aria-label={bot.name + ' 解除额度限制'}>
                     解除限制
                   </DialogTrigger>
                   <DialogContent>
@@ -155,7 +156,7 @@ function SlotRows({ rows, updatedAt = 0, mobile }: {
               <p className="text-muted-foreground">{until && until > updatedAt ? formatBeijingTime(until) + ' 预计恢复' : '恢复时间未知'}</p>
             </div>
           ))}
-        </li>
+        </ListRow>
       ))}
     </ul>
   )

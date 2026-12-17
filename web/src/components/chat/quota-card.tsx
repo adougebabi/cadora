@@ -26,7 +26,7 @@ function QuotaLog({ taskId, runId, detail }: { taskId: string; runId: string; de
   )
 }
 
-const tagClass = 'rounded-full bg-muted px-2 py-0.5 text-[11px] leading-4'
+const tagClass = 'rounded-full bg-muted px-2 py-0.5 text-xs leading-4'
 
 export function QuotaCard({ quota, detail, at, bot, tasks, onTaskClick }: {
   quota: Quota
@@ -92,13 +92,13 @@ export function QuotaCard({ quota, detail, at, bot, tasks, onTaskClick }: {
     <ChatCard busy={busy}>
       <ChatCardMeta>
         <span className="size-2 rounded-full bg-warning" aria-hidden />
-        <Pill tone="warning" icon={Zap} className="h-5 px-1.5 text-[11px]">额度受限</Pill>
+        <Pill tone="warning" icon={Zap} className="h-5 px-1.5 text-xs">额度受限</Pill>
         <strong className="text-sm font-semibold text-foreground">{title}</strong>
         <TimeAgo at={at} />
         <span className="ml-auto tabular-nums">{quota.manualOnly ? '需手动处理' : until ? `${formatBeijingDateTime(until)} 预计重试` : '预计重试时间未知'}</span>
       </ChatCardMeta>
       <ChatCardTitle>{accountWide ? '该账号下所有 Bot 暂停派工' : <>仅暂停 {member}，同引擎其他 Bot 照常派工</>}</ChatCardTitle>
-      <div className="mt-1 text-[13px] leading-5 text-muted-foreground">
+      <div className="mt-1 text-xs leading-5 text-muted-foreground">
         {quota.manualOnly ? '等待人工处理' : until ? `预计 ${formatBeijingTime(until)} 后重试` : '等待额度恢复'}
         {!quota.manualOnly && !!engine?.probeAt && '（每分钟自动探测）'} · 原因：{quota.reason}{' '}
         <Action {...toggle} variant="ghost">
@@ -117,7 +117,7 @@ export function QuotaCard({ quota, detail, at, bot, tasks, onTaskClick }: {
           {taskIds.map(id => (
             <li key={id} className="flex min-h-9 items-center gap-1.5 rounded-lg border border-border/70 px-2 py-1 hover:bg-muted/40 [&_button[data-task-chip]]:rounded-full [&_button[data-task-chip]]:bg-warning/10 [&_button[data-task-chip]]:text-warning-ink">
               {chip(id)}
-              <button type="button" onClick={() => onTaskClick?.(id)} className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[13px]">
+              <button type="button" onClick={() => onTaskClick?.(id)} className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-sm">
                 <span className="min-w-0 flex-1">{tasks.get(id)?.title ?? '任务详情'}</span>
                 <span className={`${tagClass} shrink-0`}>已挂起</span>
                 <ChevronRight className="size-3 shrink-0 text-muted-foreground" aria-hidden />

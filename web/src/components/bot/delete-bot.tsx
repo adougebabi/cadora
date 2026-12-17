@@ -105,8 +105,8 @@ export function DeleteBotContent({
   if (phase === 'blocked') {
     return (
       <div className="space-y-3">
-        <Title className="text-[17px] leading-snug font-semibold">{t('botDelete.blockedTitle', { name: bot.name })}</Title>
-        <Desc className="text-[15px] text-muted-foreground">
+        <Title className="text-sm leading-snug font-semibold">{t('botDelete.blockedTitle', { name: bot.name })}</Title>
+        <Desc className="text-sm text-muted-foreground">
           {t('botDelete.blockedDetail')}
           {bot.enabled ? t('botDelete.blockedDisable') : t('botDelete.blockedDisabled')}
         </Desc>
@@ -122,7 +122,7 @@ export function DeleteBotContent({
               }}
             >
               <span className="font-mono text-xs text-muted-foreground select-text">{task.id}</span>
-              <span className="min-w-0 flex-1 truncate text-[15px]">{task.title}</span>
+              <span className="min-w-0 flex-1 truncate text-sm">{task.title}</span>
               <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
                 <StatusDot tone="info" pulse />
                 {t(`taskState.${displayState(task)}`)}
@@ -154,8 +154,8 @@ export function DeleteBotContent({
 
   return (
     <div className="space-y-3">
-      <Title className="text-[17px] leading-snug font-semibold">{t('botDelete.confirmTitle', { name: bot.name })}</Title>
-      <Desc className="text-[15px] text-muted-foreground">
+      <Title className="text-sm leading-snug font-semibold">{t('botDelete.confirmTitle', { name: bot.name })}</Title>
+      <Desc className="text-sm text-muted-foreground">
         {t('botDelete.confirmDetail')}
         {done > 0 && t('botDelete.confirmHistory', { count: done, name: bot.name })}
       </Desc>
@@ -174,7 +174,7 @@ export function DeleteBotContent({
 
 export function Note({ tone, children, className }: { tone?: 'warn' | 'err' | 'info'; children: React.ReactNode; className?: string }) {
   return (
-    <div role={tone === 'err' ? 'alert' : undefined} className={cn('flex items-start gap-2 rounded-lg px-3 py-2.5 text-[13px]', tone === 'err' ? 'bg-destructive/10' : 'bg-muted', className)}>
+    <div role={tone === 'err' ? 'alert' : undefined} className={cn('flex items-start gap-2 rounded-lg px-3 py-2.5 text-sm', tone === 'err' ? 'bg-destructive/10' : 'bg-muted', className)}>
       <AlertTriangle className={cn('mt-0.5 size-4 shrink-0', tone === 'err' ? 'text-destructive' : tone === 'warn' ? 'text-warning-ink' : 'text-muted-foreground')} />
       <span>{children}</span>
     </div>

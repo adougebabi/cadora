@@ -136,7 +136,7 @@ export function DesignChatCard({
             onClick={() => setUnfolded(true)}
             className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg px-1.5 text-start outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-muted"
           >
-            <span className="min-w-0 flex-1 truncate text-[13px]">{note || pillLabel}</span>
+            <span className="min-w-0 flex-1 truncate text-sm">{note || pillLabel}</span>
             <span className="hidden shrink-0 tabular-nums @sm:inline">{t('design.superseded', { v: supersededBy })}</span>
             <ChevronDown className="size-3.5 shrink-0" aria-hidden />
           </button>
@@ -181,7 +181,7 @@ export function DesignChatCard({
           )}
         </div>
         {note && (
-          <p title={note} className="line-clamp-2 min-w-0 text-[15px] leading-snug text-foreground [overflow-wrap:anywhere]">
+          <p title={note} className="line-clamp-2 min-w-0 text-sm leading-snug text-foreground [overflow-wrap:anywhere]">
             {note}
           </p>
         )}
@@ -190,7 +190,7 @@ export function DesignChatCard({
       {(preview || shots.length > 0) && (
         <ChatCardInset>
           {preview && (
-            <button type="button" onClick={preview} className={cn(cardRowClass, 'border border-primary-border/10 bg-primary/5 hover:bg-primary/10 gap-3 text-[15px] font-medium text-foreground')}>
+            <button type="button" onClick={preview} className={cn(cardRowClass, 'border border-primary-border/10 bg-primary/5 hover:bg-primary/10 gap-3 text-sm font-medium text-foreground')}>
               <MousePointerClick className="size-4 shrink-0 text-primary-ink" aria-hidden />
               <span className="min-w-0 flex-1">{t('design.openPreview')}</span>
               <ChevronRight className="size-4 shrink-0 text-muted-foreground rtl:-scale-x-100" aria-hidden />
@@ -226,7 +226,7 @@ export function DesignChatCard({
                   aria-expanded={false}
                   aria-controls={allId}
                   onClick={() => setShowAll(true)}
-                  className="flex min-h-11 min-w-0 flex-none flex-col items-center justify-center gap-1 rounded-lg bg-muted px-2 @sm:px-5 text-center text-[13px] font-medium text-foreground tabular-nums outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent"
+                  className="flex min-h-11 min-w-0 flex-none flex-col items-center justify-center gap-1 rounded-lg bg-muted px-2 @sm:px-5 text-center text-sm font-medium text-foreground tabular-nums outline-none transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent"
                 >
                   <span className="text-lg font-semibold">+{shots.length - picks.length}</span>
                   <span className="inline-flex items-center gap-1">{t('design.viewAll', { n: shots.length })}<ChevronDown className="size-3.5" aria-hidden /></span>

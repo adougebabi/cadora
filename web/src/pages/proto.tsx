@@ -64,7 +64,7 @@ export default function ProtoPage() {
                       aria-selected={pg.path === current}
                       onClick={() => setPage(pg.path)}
                       className={cn(
-                        'min-h-9 shrink-0 rounded-full border px-3 text-[13px] outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
+                        'min-h-9 shrink-0 rounded-full border px-3 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
                         pg.path === current ? 'border-primary-border bg-primary text-primary-foreground' : 'bg-card text-foreground hover:bg-accent',
                       )}
                     >
@@ -75,7 +75,7 @@ export default function ProtoPage() {
               ) : (
                 <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">{current ?? '/'}</span>
               )}
-              <a href={src} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-md px-2 text-[13px] text-foreground underline-offset-3 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50">
+              <a href={src} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-md px-2 text-sm text-foreground underline-offset-3 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50">
                 {t('design.openInNewWindow')}
                 <ExternalLink className="size-3.5" aria-hidden />
               </a>
@@ -92,8 +92,8 @@ export default function ProtoPage() {
             </div>
           </>
         )}
-        <div className="mx-auto max-w-3xl px-3 py-4 lg:px-6">
-          {p.siteUrl && <p className="pb-3 text-[13px] text-muted-foreground">{t('design.clickHint')}</p>}
+        <div className="ui-page-content py-4">
+          {p.siteUrl && <p className="pb-3 text-xs text-muted-foreground">{t('design.clickHint')}</p>}
           <CodeDesignCard
             taskId={tid ?? p.taskId}
             version={p.version}
@@ -132,7 +132,7 @@ export default function ProtoPage() {
         }
       />
       {p && (p.notes || p.note || p.feedback) && (
-        <details className="border-b bg-background px-4 py-2 text-[13px]">
+        <details className="border-b bg-background px-4 py-2 text-sm">
           <summary className="min-h-9 cursor-pointer py-2 text-muted-foreground">{t('proto.note')}</summary>
           <p className="pb-2 whitespace-pre-wrap">{p.notes || p.note}</p>
           {p.feedback && <p className="pb-2 text-muted-foreground">{t('proto.earlier', { text: p.feedback })}</p>}

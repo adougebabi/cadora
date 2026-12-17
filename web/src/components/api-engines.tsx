@@ -5,7 +5,7 @@ import { Pill, QueryView, Section } from './common'
 import { EngineLimit } from './engine-limit'
 import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogTitle } from './ui/dialog'
-import { ActionRow, Card, Control, Field, SwitchField } from './patterns'
+import { Action, FadeText, ActionRow, Card, Control, Field, SwitchField } from './patterns'
 import { useApiEngines, useDeleteApiEngine, useEngines, useSaveApiEngine, useSetApiEngineEnabled, useSpaces, useTestApiEngine } from '@/lib/queries'
 import { apiInstanceLabel, instanceStatus, unavailable, type ApiInstance } from '@/lib/types'
 
@@ -15,7 +15,7 @@ export function InstanceOptions({ value, select }: { value: string; select: (id:
   if (!list?.length) return null
   return (
     <fieldset className="min-w-0 basis-full space-y-1">
-      <legend className="text-[13px] text-muted-foreground">API 引擎</legend>
+      <legend className="text-xs text-muted-foreground">API 引擎</legend>
       {list.map(e => (
         <Button type="button" size="touch" variant="ghost" key={e.key} disabled={unavailable(e)}
           aria-pressed={value === e.key} onClick={() => select(e.key)}
@@ -32,7 +32,7 @@ export function ApiEngines() {
   const instances = useApiEngines()
   const [editing, edit] = useState<ApiInstance | 'new' | null>(null)
   return (
-    <Section title="API 引擎" action={<Button size="touch" onClick={() => edit('new')}><Plus />添加 API 引擎</Button>}>
+    <Section title="API 引擎" action={<Action variant="primary" onClick={() => edit('new')}><Plus />添加 API 引擎</Action>}>
       <Card>
         <QueryView
           query={instances}
@@ -79,7 +79,7 @@ function InstanceRow({ item, edit }: { item: ApiInstance; edit: (item: ApiInstan
         })}
       />
       <Pill tone={status === '可用' ? 'success' : status === '已停用' ? 'neutral' : 'warning'}>{status}</Pill>
-      <p className="text-muted-foreground">{item.baseUrl || '接口地址未填写'}</p>
+      <p className="min-w-0 text-xs text-muted-foreground">{item.baseUrl ? <FadeText mono>{item.baseUrl}</FadeText> : '接口地址未填写'}</p>
       <div className="flex flex-wrap gap-x-5 gap-y-1">
         <span><span className="text-muted-foreground">模型　</span>{item.model || '未填写'}</span>
         <span><span className="text-muted-foreground">并发上限　</span>{item.concurrency}</span>
@@ -99,7 +99,7 @@ function InstanceRow({ item, edit }: { item: ApiInstance; edit: (item: ApiInstan
           <p>确定删除「{item.name}」？删除后不能恢复。</p>
           <ActionRow
             align="start"
-            others={[{ variant: 'ghost', children: '取消', disabled: remove.isPending, autoFocus: true, onClick: () => setConfirm(false) }]}
+            others={[{ children: '取消', disabled: remove.isPending, autoFocus: true, onClick: () => setConfirm(false) }]}
             danger={{
               children: '确认删除',
               busy: remove.isPending,
@@ -114,8 +114,8 @@ function InstanceRow({ item, edit }: { item: ApiInstance; edit: (item: ApiInstan
         <ActionRow
           align="start"
           others={[
-            { variant: 'ghost', children: <><Cable />测试连通</>, busy: test.isPending, onClick: () => test.mutate(item.id) },
-            { variant: 'ghost', children: <><Pencil />编辑</>, onClick: () => { test.reset(); edit(item) } },
+            { children: <><Cable />测试连通</>, busy: test.isPending, onClick: () => test.mutate(item.id) },
+            { children: <><Pencil />编辑</>, onClick: () => { test.reset(); edit(item) } },
           ]}
           danger={{ children: <><Trash2 />删除</>, onClick: () => { remove.reset(); setConfirm(true) } }}
         />
@@ -200,7 +200,7 @@ function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }
           </fieldset>
           {error && <p role="alert" className="text-destructive [overflow-wrap:anywhere]">{error}</p>}
           <ActionRow
-            others={[{ variant: 'ghost', disabled: save.isPending, onClick: close, children: '取消' }]}
+            others={[{ disabled: save.isPending, onClick: close, children: '取消' }]}
             primary={{ type: 'submit', busy: save.isPending, children: '保存' }}
           />
         </form>

@@ -146,7 +146,7 @@ function Assignee({ task, pid, onAssigned }: { task: Task; pid: string; onAssign
   const value = task.botPinned === false ? 'auto' : task.botId ?? 'auto'
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <label htmlFor={`assignee-${task.id}`} className="text-[13px] text-muted-foreground">{t('task.assignee')}</label>
+      <label htmlFor={`assignee-${task.id}`} className="text-xs text-muted-foreground">{t('task.assignee')}</label>
       <select
         id={`assignee-${task.id}`}
         value={task.instanceId ? 'instance' : value}
@@ -164,7 +164,7 @@ function Assignee({ task, pid, onAssigned }: { task: Task; pid: string; onAssign
             },
           )
         }}
-        className="h-11 min-w-0 flex-1 rounded-lg border bg-card px-3 text-[15px] outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:max-w-xs"
+        className="h-11 min-w-0 flex-1 rounded-lg border bg-card px-3 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:max-w-xs"
       >
         {task.instanceId && <option value="instance" disabled>{current?.name ?? t('task.assigneeAuto')} · {task.instanceName}</option>}
         <option value="auto">{task.botPinned === false && current ? t('task.assigneeAutoNow', { name: current.name }) : t('task.assigneeAuto')}</option>
@@ -196,7 +196,7 @@ export function TaskHeading({ task, parent, summary, bot, botName, attempt }: {
     <div className="min-w-0 space-y-2">
       {task.parentId && (
         <Link to="/p/$pid/task/$tid" params={{ pid: task.projectId, tid: task.parentId }} data-parent-link
-          className="inline-flex min-h-11 max-w-full items-center rounded-full text-[13px] text-primary-ink hover:text-foreground focus-visible:ring-2 pointer-fine:min-h-6">
+          className="inline-flex min-h-11 max-w-full items-center rounded-full text-sm text-primary-ink hover:text-foreground focus-visible:ring-2 pointer-fine:min-h-6">
           <span className="flex min-w-0 items-center gap-1 rounded-full bg-primary/10 px-2 py-1">
             <CornerDownRight className="size-3.5 shrink-0" />
             <span className="truncate">父任务 · {task.parentId} {parent?.title}</span>
@@ -212,7 +212,7 @@ export function TaskHeading({ task, parent, summary, bot, botName, attempt }: {
         </span>
       </div>
       <TaskLabels taskId={task.id} projectId={task.projectId} labels={task.labels ?? []} />
-      <div className="flex items-center gap-1 whitespace-nowrap text-xs text-muted-foreground tabular-nums @2xl:text-[13px]">
+      <div className="flex items-center gap-1 whitespace-nowrap text-xs text-muted-foreground tabular-nums @2xl:text-xs">
         {!!task.updatedAt && <span><TimeAgo at={task.updatedAt} className="text-inherit" />更新</span>}
         {attempt > 0 && <span>{task.updatedAt ? '· ' : ''}第 {attempt} 次运行</span>}
         {hasValue(task.branch) && <span className="truncate" title={task.branch}>{task.updatedAt || attempt ? '· ' : ''}分支：{task.branch}</span>}

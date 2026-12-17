@@ -13,7 +13,7 @@ export function Section({ title, action, children, className }: {
   return (
     <section data-pattern-section="" className={className}>
       <div data-pattern-section-header="">
-        <Text kind="meta" render={<h2 />}>{title}</Text>
+        <Text kind="title" render={<h2 />}>{title}</Text>
         {action}
       </div>
       {children}

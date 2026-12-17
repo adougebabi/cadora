@@ -289,7 +289,7 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
           {conversations.isPending && (compact ? <Skeleton className="mx-auto size-8" /> : <ListSkeleton rows={4} />)}
           {coldError && (compact
             ? <Action variant="ghost" iconOnly aria-label="重新加载项目" busy={conversations.isFetching} onClick={() => conversations.refetch()}><RotateCw /></Action>
-            : <p className="px-2 py-4 text-[13px] text-muted-foreground">{t('state.sidebarUnavailable')}</p>)}
+            : <p className="px-2 py-4 text-xs text-muted-foreground">{t('state.sidebarUnavailable')}</p>)}
           {!conversations.isPending && !coldError && !projects.length && !compact &&
             <EmptyState scope="rail" reason={term || onlyActive ? 'filtered' : 'new'} title="没有匹配的项目"
               action={term || onlyActive ? { size: 'compact', children: '清除筛选', onClick: () => { setQuery(''); setOnlyActive(false) } } : undefined}

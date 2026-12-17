@@ -58,9 +58,6 @@ type ActionRowProps = Omit<useRender.ComponentProps<'div'>, 'children'> & {
 }
 
 export function ActionRow({ align = 'end', primary, others = [], danger, render, ...props }: ActionRowProps) {
-  const size = [primary, ...others, danger].some(action => action && !action.iconOnly && action.size !== 'compact')
-    ? 'regular'
-    : 'compact'
   const main = primary && <Action {...primary} variant="primary" />
   const destructive = danger && <Action {...danger} variant="destructive" />
 
@@ -70,7 +67,6 @@ export function ActionRow({ align = 'end', primary, others = [], danger, render,
     props: {
       ...props,
       'data-pattern-action-row': align,
-      'data-size': size,
       children: (
         <div data-pattern-action-layout="">
           {align === 'end' && destructive}

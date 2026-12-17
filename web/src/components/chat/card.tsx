@@ -4,27 +4,29 @@ import type { ComponentProps, ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { ChevronRight } from 'lucide-react'
 
-export const chatCardMaxWidth = 'max-w-[68rem]'
+export const chatCardMaxWidth = 'max-w-(--ui-card-width)'
 
 export function ChatCard({
   children,
   className,
   busy,
   bubble,
+  own,
   ...props
 }: {
   children: ReactNode
   className?: string
   busy?: boolean
   bubble?: boolean
+  own?: boolean
   'data-decision-card'?: string
   'data-draft-highlighted'?: true
 }) {
   if (bubble) {
     return (
-      <div {...props} data-slot="message-bubble" aria-busy={busy || undefined} className={cn('min-w-0 overflow-hidden rounded-2xl border bg-card w-fit max-w-full', className)}>
+      <Card {...props} as="div" padding="flush" data-own-message={own || undefined} data-slot="message-bubble" aria-busy={busy || undefined} className={cn('min-w-0 overflow-hidden w-fit max-w-full', className)}>
         {children}
-      </div>
+      </Card>
     )
   }
   return <Card {...props} aria-busy={busy || undefined} className={cn('@container', className)}>{children}</Card>
@@ -62,7 +64,7 @@ export function ChatCardInset({ children }: { children: ReactNode }) {
 
 /** Shared look of a full-width clickable row inside the inset area (≥ 44px, hover / active / focus, U-39, U-71). */
 export const cardRowClass =
-  'flex min-h-11 w-full min-w-0 items-center gap-2 rounded-lg bg-muted px-3 py-2 text-start text-[13px] text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent'
+  'flex min-h-11 w-full min-w-0 items-center gap-2 rounded-lg bg-muted px-3 py-2 text-start text-xs text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent'
 
 export function ChatCardActions(props: ComponentProps<typeof ActionRow>) {
   return <ActionRow {...props} />

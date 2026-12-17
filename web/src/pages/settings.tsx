@@ -13,7 +13,7 @@ import { toast } from 'sonner'
 import { ChevronLeft, ChevronRight, Server, Cpu, Plus, Terminal } from 'lucide-react'
 import { QueryView, Section } from '@/components/common'
 import { Button } from '@/components/ui/button'
-import { Action, ActionRow, Card, Control, Field, ListRow, Segmented, SwitchField } from '@/components/patterns'
+import { Action, ActionRow, Card, Control, EmptyState, FadeText, Field, ListRow, Segmented, SwitchField } from '@/components/patterns'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { useAllBots, useApiEngines, useDeleteEngine, useEngines, useProjects, useProvider, useSaveAssist, useSaveEngine } from '@/lib/queries'
 import { useUi, type Theme } from '@/store/ui'
@@ -50,7 +50,7 @@ function AvatarPreferences() {
           <Portrait base={base} look={look} size={112} mood={mood}/>
           <div className="w-52 min-w-0">
             <h3 className="text-lg font-semibold">{moods[mood]}</h3>
-            <p className="mt-1 min-h-10 text-[13px] leading-5 text-muted-foreground">
+            <p className="mt-1 min-h-10 text-xs leading-5 text-muted-foreground">
               {reduced ? '仅显示当前状态的表情' : description}
             </p>
             <div role="group" aria-label="小头像预览" className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -112,11 +112,11 @@ export default function SettingsPage() {
       <div className="settings-page min-h-full bg-background">
         <MobilePageHeader testId="settings-engines-bar" title={`cadora · ${t('settings.title')}`} subtitle="引擎"
           back={{ label: '返回设置', onClick: () => void navigate({ to: '/settings' }) }} />
-        <div className="mx-auto max-w-2xl space-y-6 px-4 pt-3 pb-4">{engines}</div>
+        <div className="ui-page-content space-y-6 pt-3 pb-4">{engines}</div>
       </div>
     )
     return (
-      <div className="settings-page mx-auto max-w-2xl space-y-6 px-4 pt-3 pb-4 sm:px-6 min-[769px]:pb-28">
+      <div className="settings-page ui-page-content space-y-6 pt-3 pb-4 min-[769px]:pb-28">
         <header className="flex items-center gap-2">
           <Button variant="ghost" size="icon-touch" className="-ml-3" aria-label="返回设置" render={<Link to="/settings" />}>
             <ChevronLeft />
@@ -145,7 +145,7 @@ export default function SettingsPage() {
           </Button>
         )}
       />}
-      <div className="mx-auto max-w-2xl space-y-6 px-3 py-4 lg:px-6">
+      <div className="ui-page-content space-y-6 py-4">
         <AvatarPreferences />
         <Section title={t('settings.project')}>
           <Card>
@@ -213,7 +213,7 @@ function ModelSection() {
   return (
     <Section title={t('settings.model')}>
       <Card>
-        <p className="text-[13px] text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           {t('settings.modelHint')}
           <Link to="/settings" search={{ section: 'engines' }} className="ml-1 font-medium text-primary-ink">{t('settings.manageApiEngines')}</Link>
         </p>
@@ -259,7 +259,7 @@ function EnginesSection() {
   const [editing, setEditing] = useState<CustomEngine | null>(null)
   const custom = (engines.data ?? []).filter((e) => e.custom)
   return (
-    <Section title={t('engines.title')} action={<Button variant="ghost" size="touch" onClick={() => setEditing({ key: '', command: '' })}><Plus />{t('engines.add')}</Button>}>
+    <Section title={t('engines.title')} action={custom.length ? <Action variant="primary" onClick={() => setEditing({ key: '', command: '' })}><Plus />{t('engines.add')}</Action> : undefined}>
       <Card>
         <p>{t('engines.hint')}</p>
         {custom.length > 0 ? (
@@ -268,14 +268,15 @@ function EnginesSection() {
               <ListRow as="li" key={e.key}
                 leading={<Terminal className="size-5" aria-hidden />}
                 label={e.key}
-                meta={<span className="font-mono">{e.custom!.command}</span>}
+                meta={<FadeText mono>{e.custom!.command}</FadeText>}
                 actions={<Action onClick={() => setEditing(e.custom!)}>{t('engines.edit')}</Action>}
               >
                 <span>{availability(e, t)}</span>
               </ListRow>
             ))}
           </ul>
-        ) : <p>{t('engines.empty')}</p>}
+        ) : <EmptyState scope="section" reason="new" title={t('engines.empty')}
+          action={{ children: t('engines.add'), onClick: () => setEditing({ key: '', command: '' }) }} />}
       </Card>
       {editing && <EngineSheet key={editing.key || 'new'} initial={editing} onClose={() => setEditing(null)} />}
     </Section>
@@ -315,12 +316,12 @@ function EngineSheet({ initial, onClose }: { initial: CustomEngine; onClose: () 
           }}
         >
           <div>
-            <SheetTitle className="text-[17px] font-semibold">{isNew ? t('engines.add') : t('engines.edit')}</SheetTitle>
-            <SheetDescription className="text-[13px]">{t('engines.hint')}</SheetDescription>
+            <SheetTitle className="text-lg font-semibold">{isNew ? t('engines.add') : t('engines.edit')}</SheetTitle>
+            <SheetDescription className="text-sm">{t('engines.hint')}</SheetDescription>
           </div>
           {isNew && (
             <div className="space-y-2">
-              <p className="text-[13px] text-muted-foreground">{t('engines.examples')}</p>
+              <p className="text-xs text-muted-foreground">{t('engines.examples')}</p>
               <div className="flex flex-wrap gap-2">
                 {examples.map((ex) => (
                   <Button key={ex.key} type="button" variant="outline" size="sm" onClick={() => setV(ex)}>{ex.key}</Button>

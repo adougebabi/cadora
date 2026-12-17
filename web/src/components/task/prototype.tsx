@@ -55,7 +55,7 @@ export function TaskPrototype({ task, currentId }: { task: Task; currentId: stri
   const versions = [...(history.data ?? []).map(m => m.version), latest]
 
   return (
-    <DetailCard title="原型预览" width="wide">
+    <DetailCard title="原型预览">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Segmented as="radio" label={t('proto.width')} value={width} onChange={setWidth} options={previewWidths} />
         <Action nativeButton={false} render={<a href={`#/proto/${id}?task=${task.id}`} target="_blank" rel="noopener noreferrer" />}>

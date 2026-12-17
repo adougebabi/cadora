@@ -29,10 +29,10 @@ export function PlanSection({ task }: { task: Task }) {
     if (hash === 'plan-feedback') target?.focus({ preventScroll: true })
   }, [hash, task.kind, v])
   if (task.kind !== 'plan') return null
-  const why = task.designReason && <p className="text-[13px] text-muted-foreground">为什么先出方案：{task.designReason}</p>
+  const why = task.designReason && <p className="text-xs text-muted-foreground">为什么先出方案：{task.designReason}</p>
   const heading = <span role="heading" aria-level={2}>技术方案</span>
   if (!v) {
-    return <Card as="section" width="wide" heading={heading}>{why}<p>方案 bot 还在写，写好后会在这里显示并发卡片给你确认。</p></Card>
+    return <Card as="section" heading={heading}>{why}<p>方案 bot 还在写，写好后会在这里显示并发卡片给你确认。</p></Card>
   }
   const p = v.plan
   const waiting = task.state === 'awaiting_approval'
@@ -40,11 +40,11 @@ export function PlanSection({ task }: { task: Task }) {
   const revise = () => feedback.mutate({ taskId: task.id, text: note }, { onSuccess: () => { setNote(''); toast('已交给方案 bot 重写') }, onError: e => toast.error(e.message) })
   const approve = () => act.mutate({ taskId: task.id, action: 'approve' }, { onSuccess: () => toast.success('已按方案建开发任务'), onError: e => toast.error(e.message) })
   return (
-    <Card as="section" width="wide" heading={heading} id="technical-plan">
+    <Card as="section" heading={heading} id="technical-plan">
       <div className="space-y-1">
         {why}
         <p className="text-xs text-muted-foreground">{meta}</p>
-        <p className="text-[15px] font-medium">{p.summary}</p>
+        <p className="text-sm font-medium">{p.summary}</p>
       </div>
       {(p.goal || !!p.non_goals?.length) && (
         <Block title="目标与不做的">
@@ -60,7 +60,7 @@ export function PlanSection({ task }: { task: Task }) {
       )}
       {!!p.api?.length && (
         <Block title="接口变更">
-          <ul className="space-y-1 font-mono text-[13px]">{p.api.map(a => <li key={`${a.method}${a.path}`}>{a.change} {a.method} {a.path}{a.detail && <span className="font-sans text-muted-foreground"> — {a.detail}</span>}</li>)}</ul>
+          <ul className="space-y-1 font-mono text-xs">{p.api.map(a => <li key={`${a.method}${a.path}`}>{a.change} {a.method} {a.path}{a.detail && <span className="font-sans text-muted-foreground"> — {a.detail}</span>}</li>)}</ul>
         </Block>
       )}
       {!!p.data?.length && (
@@ -84,7 +84,7 @@ export function PlanSection({ task }: { task: Task }) {
               <div className="w-full min-w-0">
                 <p className="font-medium">{i + 1}. {x.title}{x.size && <span className="ms-2 text-xs text-muted-foreground">{x.size}</span>}</p>
                 {!!x.deps?.length && <p className="text-xs text-muted-foreground">先做：{x.deps.join('、')}</p>}
-                <ul className="mt-1 list-disc ps-5 text-[13px]">
+                <ul className="mt-1 list-disc ps-5 text-sm">
                   {x.criteria.map((c, j) => (
                     <li key={c}>{c}{x.checks?.some(k => k.criterion === j + 1)
                       ? <span className="ms-1 text-success-ink">· 有检查</span>
@@ -103,7 +103,7 @@ export function PlanSection({ task }: { task: Task }) {
           ))}</ul>
         </Block>
       )}
-      {!!v.tasks?.length && <p className="text-[13px] text-muted-foreground">已按这一版建了 {v.tasks.join('、')}</p>}
+      {!!v.tasks?.length && <p className="text-xs text-muted-foreground">已按这一版建了 {v.tasks.join('、')}</p>}
       {waiting && (
         <div className="grid min-w-0 gap-2">
           <Control kind="textarea" id="plan-feedback" aria-label="方案修改意见" value={note} onChange={e => setNote(e.target.value)} placeholder="要改的地方（写了再点「按意见重写」）" rows={2} />

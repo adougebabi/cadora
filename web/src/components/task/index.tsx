@@ -37,7 +37,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { Action, Badge, Card, Chip, Control, EmptyState, ListRow, Segmented } from '@/components/patterns'
+import { Action, Badge, Card, Chip, Control, EmptyState, FadeText, ListRow, Segmented } from '@/components/patterns'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Pill, TaskStateBadge, TimeAgo } from '@/components/common'
 import { distinctLabels, labelKey } from '@/lib/labels'
@@ -111,7 +111,7 @@ const LANE_META: Record<BoardLaneKey, { icon: LucideIcon; iconClass: string; ske
 }
 
 const defaultLanes = visibleBoardLanes(DEFAULT_BOARD_LANE_VISIBILITY)
-const BOARD_ROW_BASE = 'flex flex-1 items-start gap-2.5 overflow-x-auto overscroll-x-contain snap-x snap-mandatory scroll-px-3 p-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden @min-[36rem]:grid @min-[36rem]:snap-none @min-[36rem]:items-stretch @min-[36rem]:grid-cols-2'
+const BOARD_ROW_BASE = 'flex flex-1 items-start gap-2.5 overflow-x-auto overscroll-x-contain snap-x snap-mandatory scroll-px-(--ui-page-gutter) ui-page-gutter py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden @min-[36rem]:grid @min-[36rem]:snap-none @min-[36rem]:items-stretch @min-[36rem]:grid-cols-2'
 const BOARD_ROW_BY_COUNT: Record<number, string> = {
   2: `${BOARD_ROW_BASE} @min-[36rem]:overflow-x-visible @min-[56rem]:grid-cols-2`,
   3: `${BOARD_ROW_BASE} @min-[36rem]:overflow-x-visible @min-[56rem]:grid-cols-3`,
@@ -121,7 +121,7 @@ const BOARD_ROW_BY_COUNT: Record<number, string> = {
   6: `${BOARD_ROW_BASE} @min-[56rem]:grid-cols-[repeat(6,minmax(12rem,1fr))]`,
 }
 const BOARD_ROW = cn(BOARD_ROW_BY_COUNT[defaultLanes.length], 'max-[769px]:[&>section:not(:first-child)]:hidden')
-const BOARD_LANE = 'flex w-full min-w-0 shrink-0 snap-start snap-always flex-col gap-1.5 rounded-lg border bg-muted/50 p-2 dark:bg-card/80 @min-[36rem]:w-auto'
+const BOARD_LANE = 'shrink-0 snap-start snap-always'
 const BOARD_WRAP = '@container flex min-h-full w-full flex-col pb-safe'
 
 const TOUCH_HOLD_MS = 350
@@ -245,7 +245,7 @@ function ParentLevels({ summary }: { summary: ParentSummary }) {
   const { t } = useTranslation()
   const { highest, counts } = summary
   return (
-    <span data-parent-levels className="flex flex-wrap gap-x-2 gap-y-1 text-[13px] text-muted-foreground tabular-nums">
+    <span data-parent-levels className="flex flex-wrap gap-x-2 gap-y-1 text-xs text-muted-foreground tabular-nums">
       {highest ? (
         <>
           <span>{t('parentSummary.priority', { level: t(`parentSummary.level.${highest}`) })}</span>
@@ -278,7 +278,7 @@ function BlockedSubtasks({ subtasks, bots, className }: { subtasks: Task[]; bots
   const blocked = subtasks.filter(isBlockedSubtask)
   if (!blocked.length) return null
   return (
-    <div data-blocked-subtasks className={cn('min-w-0 text-[13px] font-medium text-warning-ink tabular-nums', className)}>
+    <div data-blocked-subtasks className={cn('min-w-0 text-sm font-medium text-warning-ink tabular-nums', className)}>
       {blocked.map((task, index) => {
         const bot = bots.find(b => b.id === task.botId)
         const reason = blockedReason(task) || t(`taskState.${displayState(task)}`)
@@ -382,13 +382,13 @@ export function TaskRow({
         )}
       </div>
       {task.parkedReason && !task.queueWait && (
-        <p className="flex items-start gap-1.5 text-[13px] text-warning-ink">
+        <p className="flex items-start gap-1.5 text-sm text-warning-ink">
           <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
           <span className="line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere]">{blockedReason(task)}</span>
         </p>
       )}
       {(task.queueRank || task.queueWait || task.waiting) && (
-        <p className="flex items-start gap-1.5 text-[13px] text-muted-foreground tabular-nums">
+        <p className="flex items-start gap-1.5 text-xs text-muted-foreground tabular-nums">
           <Clock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
           <span className="line-clamp-2 min-w-0 flex-1 [overflow-wrap:anywhere]">{cardQueueText(task)}</span>
         </p>
@@ -397,7 +397,6 @@ export function TaskRow({
   )
   return (
     <Card
-      width="compact"
       data-search-match={searchMatched ? 'true' : undefined}
       className={cn(
         searchMatched && 'ring-1 ring-primary/35',
@@ -430,14 +429,14 @@ export function SubtaskProgressLine({ subtasks, className }: { subtasks: readonl
   const p = subtaskProgress(subtasks)
   const allDone = p.allDone
   if (allDone && !p.done) {
-    return <span className="flex items-center gap-1.5 text-[13px] text-muted-foreground"><ListTree className="size-4" aria-hidden />{subtasks.length} 个子任务均已取消</span>
+    return <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><ListTree className="size-4" aria-hidden />{subtasks.length} 个子任务均已取消</span>
   }
   const Icon = allDone ? CircleCheck : ListTree
   return (
     <span
       data-subtask-progress={`${p.done}/${p.total}`}
       data-all-done={allDone ? 'true' : undefined}
-      className={cn('flex min-w-0 items-center gap-1.5 text-[13px] tabular-nums', allDone ? 'text-success-ink' : 'text-muted-foreground', className)}
+      className={cn('flex min-w-0 items-center gap-1.5 text-xs tabular-nums', allDone ? 'text-success-ink' : 'text-muted-foreground', className)}
     >
       <Icon className="size-4 shrink-0" aria-hidden />
       <span className="sr-only">{t('subtask.progressAria', { done: p.done, total: p.total })}</span>
@@ -541,7 +540,7 @@ function SubtaskFold({
                     className="board-btn flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-1.5 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
                   >
                     <span className="flex min-w-0 flex-1 items-center gap-1">
-                      <span className={cn('min-w-0 truncate text-[13px]', sub.state === 'done' || sub.state === 'canceled' ? 'text-muted-foreground' : 'text-foreground')}>
+                      <span className={cn('min-w-0 truncate text-xs', sub.state === 'done' || sub.state === 'canceled' ? 'text-muted-foreground' : 'text-foreground')}>
                         {sub.title}
                       </span>
                       {sub.queueWait === 'dependency_error' ? <Badge tone="warning">依赖异常</Badge> : reason && (
@@ -818,10 +817,10 @@ function LaneHeader({
   const Icon = meta.icon
   const title = t(`board.${laneKey}`)
   return (
-    <header className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-1 pt-0.5 pb-1.5">
+    <header data-board-lane-heading className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-1">
       <div className="flex items-center gap-1.5">
         <Icon className={cn('size-4 shrink-0', meta.iconClass)} aria-hidden />
-        <h3 id={`lane-${laneKey}`} className="text-[15px] leading-[1.3] font-semibold text-balance">
+        <h3 id={`lane-${laneKey}`} className="text-sm leading-[1.3] font-semibold text-balance">
           {title}
         </h3>
         {count !== undefined && (
@@ -853,7 +852,7 @@ export function TaskBoardSkeleton({ headerAction }: { headerAction?: ReactNode }
       <div className="max-[769px]:hidden"><BoardHeader headerAction={headerAction} /></div>
       <div className={BOARD_ROW} aria-label={t('board.ariaLabel')}>
         {defaultLanes.map((lane) => (
-          <section
+          <Card as="section" surface="column"
             key={lane.key}
             data-lane={lane.key}
             aria-labelledby={`lane-${lane.key}`}
@@ -862,7 +861,7 @@ export function TaskBoardSkeleton({ headerAction }: { headerAction?: ReactNode }
             <LaneHeader laneKey={lane.key} sortable={lane.sortable} />
             <ul className="board-card-list grid content-start" aria-hidden="true">
               {Array.from({ length: LANE_META[lane.key].skeletonCount }, (_, idx) => (
-                <Card key={idx} width="compact" render={<li />}>
+                <Card key={idx} render={<li />}>
                   <div className="flex min-h-5 items-center">
                     <Skeleton className="h-3.5 w-10" />
                   </div>
@@ -878,7 +877,7 @@ export function TaskBoardSkeleton({ headerAction }: { headerAction?: ReactNode }
                 </Card>
               ))}
             </ul>
-          </section>
+          </Card>
         ))}
       </div>
     </div>
@@ -894,7 +893,7 @@ export function TaskBoardError({ onRetry, headerAction }: { onRetry: () => void;
         {defaultLanes.map((lane) => {
           const laneTitle = t(`board.${lane.key}`)
           return (
-            <section
+            <Card as="section" surface="column"
               key={lane.key}
               data-lane={lane.key}
               aria-labelledby={`lane-${lane.key}`}
@@ -905,15 +904,15 @@ export function TaskBoardError({ onRetry, headerAction }: { onRetry: () => void;
                 <span className="grid size-8 place-items-center text-destructive" aria-hidden>
                   <AlertTriangle className="size-5" />
                 </span>
-                <h4 className="text-[15px] leading-[1.3] font-semibold text-balance">
+                <h4 className="text-sm leading-[1.3] font-semibold text-balance">
                   {t('board.errorTitle', { lane: laneTitle })}
                 </h4>
-                <p className="text-[13px] text-muted-foreground text-pretty">{t('board.errorDetail')}</p>
+                <p className="text-xs text-muted-foreground text-pretty">{t('board.errorDetail')}</p>
                 <Action variant="secondary" onClick={onRetry}>
                   {t('board.retry')}
                 </Action>
               </div>
-            </section>
+            </Card>
           )
         })}
       </div>
@@ -1107,7 +1106,45 @@ export function TaskBoard({
       if (!executed && lastScrollKeyRef.current === scrollKey) lastScrollKeyRef.current = ''
     }
   }, [trimmedQuery, scrollTarget])
-  const boardRowClass = desktop ? BOARD_ROW_BY_COUNT[displayedLanes.length] : 'min-w-0 flex-1 p-3'
+  useLayoutEffect(() => {
+    const board = boardRef.current
+    if (!desktop || !board || dragView) return
+    const firstCards = Array.from(board.querySelectorAll<HTMLElement>(
+      '[data-lane-list] > .task-card:first-child',
+    ))
+    const measure = () => {
+      const rows = new Map<number, { cards: HTMLElement[]; height: number }>()
+      for (const card of firstCards) {
+        const content = card.querySelector<HTMLElement>('[data-board-card-content]')
+        if (!content || !card.offsetWidth) continue
+        const bounds = card.getBoundingClientRect()
+        const rowKey = Math.round(bounds.top)
+        const style = getComputedStyle(card)
+        const height = content.offsetHeight + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)
+          + parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth)
+        const row = rows.get(rowKey) ?? { cards: [], height: 0 }
+        row.cards.push(card)
+        row.height = Math.max(row.height, height)
+        rows.set(rowKey, row)
+      }
+      for (const { cards, height } of rows.values()) {
+        for (const card of cards) card.style.minBlockSize = `${height}px`
+      }
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(board)
+    for (const card of firstCards) {
+      const content = card.querySelector('[data-board-card-content]')
+      if (content) observer.observe(content)
+    }
+    measure()
+    return () => {
+      observer.disconnect()
+      for (const card of firstCards) card.style.removeProperty('min-block-size')
+    }
+  }, [desktop, dragView, lanesMap, effectiveLaneVisibility])
+
+  const boardRowClass = desktop ? BOARD_ROW_BY_COUNT[displayedLanes.length] : 'ui-page-gutter min-w-0 flex-1 py-3'
   const activeCount = BOARD_LANES.reduce((n, l) => (l.key === 'done' || l.key === 'canceled' ? n : n + lanesMap[l.key].length), 0)
   const tasksRef = useRef(tasks)
   const lanesRef = useRef(lanesMap)
@@ -1657,7 +1694,7 @@ export function TaskBoard({
             else listEls.current.delete(lane.key)
           }
           return (
-            <section
+            <Card as="section" surface="column"
               key={lane.key}
               id={desktop ? `lane-${lane.key}-section` : 'mobile-lane'}
               role={desktop ? undefined : 'tabpanel'}
@@ -1693,7 +1730,7 @@ export function TaskBoard({
                     const renderSlot = () => {
                       if (!activeDragHere) return null
                       return (
-                        <li
+                        <Card surface="slot" render={<li />}
                           key="__drop-slot__"
                           ref={dropSlotRef}
                           data-testid="drop-slot"
@@ -1702,7 +1739,7 @@ export function TaskBoard({
                           aria-hidden="true"
                           style={{ minHeight: `${activeDragHere.slotHeight}px` }}
                           className={cn(
-                            'flex items-center justify-start gap-1.5 rounded-[var(--radius)] border border-dashed px-3 text-[13px] font-semibold',
+                            'flex-row items-center justify-start font-semibold',
                             activeDragHere.valid
                               ? 'board-tint border-primary-border text-primary-ink'
                               : 'border-muted-foreground bg-transparent text-muted-foreground',
@@ -1715,7 +1752,7 @@ export function TaskBoard({
                               ? t('board.dropAt', { pos: activeDragHere.targetIndex + 1 })
                               : t('board.dropOutside')}
                           </span>
-                        </li>
+                        </Card>
                       )
                     }
 
@@ -1748,7 +1785,7 @@ export function TaskBoard({
                   />
                 </div>)}
               </section>}
-            </section>
+            </Card>
           )
         })}
       </div>
@@ -1829,7 +1866,6 @@ function BoardCard({
 
   return (
     <Card
-      width="compact"
       render={<li />}
       data-task-id={task.id}
       data-lane={laneKey}
@@ -1848,6 +1884,7 @@ function BoardCard({
         isMoving && 'board-moving',
       )}
     >
+      <div data-board-card-content="">
       {laneKey === 'canceled' ? <>
         <div className="flex flex-wrap items-center gap-1.5">
           <CardTaskChip task={task} bot={bot} />
@@ -1857,20 +1894,16 @@ function BoardCard({
         </div>
         <Link to="/p/$pid/task/$tid" ref={taskLink} params={{pid: task.projectId, tid: task.id}}
           className="min-w-0 truncate font-semibold hover:underline" title={task.title}>{task.title}</Link>
-        {task.parkedReason?.trim() && <p className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{blockedReason(task)}</p>}
+        {task.parkedReason?.trim() && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{blockedReason(task)}</p>}
         <ParentTaskLink task={task} />
       </> : <>
-      {subtasks && <BlockedSubtasks subtasks={subtasks} bots={bots} />}
-      <div className={cn('flex min-w-0 items-center gap-2', !compact && 'flex-wrap')}>
+      <div data-board-card-head className="flex min-w-0 items-center gap-2">
         <CardTaskChip task={task} bot={bot} />
         {compact && <Link to="/p/$pid/task/$tid" ref={taskLink} params={{pid: task.projectId, tid: task.id}}
           className="min-w-0 flex-1 truncate font-semibold" title={task.title}>{task.title}</Link>}
-        {!compact && run && <>
-          {bot && <CardBotChip bot={bot} completed={task.state === 'done'} />}
-          <Badge tone="running" icon={<Zap />} className="shrink-0 tabular-nums">运行中 ({run.attempt}/{run.total})</Badge>
-        </>}
-        {!compact && !summary && task.state === 'verifying' && <TaskStateBadge state={task.state} />}
-        {task.kind !== 'dev' && <Badge tone="neutral">{taskKindLabel(task.kind)}</Badge>}
+        {!compact && run && <Badge tone="running" icon={<Zap />} className="shrink-0">运行中 ({run.attempt}/{run.total})</Badge>}
+        {!summary && !run && <TaskStateBadge state={displayState(task)} className="shrink-0" />}
+        {compact && task.kind !== 'dev' && <Badge tone="neutral">{taskKindLabel(task.kind)}</Badge>}
         {summary && <ParentStatus summary={summary} />}
         {sortable && (
           <Action
@@ -1894,19 +1927,20 @@ function BoardCard({
       {compact ? <>
         {/* Parent tasks are containers: no assignee or branch, their fold below carries the progress. */}
         {task.kind !== 'parent' && (
-          <p data-assignment className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
+          <p data-assignment className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
             <span className="min-w-0 truncate" title={push.branch ?? undefined}>
               {pm && <span className="me-1 inline-flex align-text-bottom"><MemberAvatar bot={pm} size={16} /></span>}
               {pm?.name ?? 'PM'} → {bot && <span className="me-1 inline-flex align-text-bottom"><MemberAvatar bot={bot} completed={task.state === 'done'} size={16} /></span>}
-              {bot?.name ?? '待分派'} · {push.branch || '分支未知'}
+              {bot?.name ?? '待分派'}
             </span>
+            {push.branch && <FadeText mono className="min-w-0 flex-1">{push.branch}</FadeText>}
             {push.status === 'unpushed' && (
               <Badge data-push-status="unpushed" data-pill="warning" tone="warning" className="shrink-0">{t('task.push.unpushed')}</Badge>
             )}
           </p>
         )}
       </> : <>
-      <div className="flex min-w-0 flex-wrap items-start gap-2">
+      <div data-board-card-title className="flex min-w-0 items-start gap-2">
         <h4 className="min-w-0 flex-1 truncate font-semibold" title={task.title}>
           <Link
             to="/p/$pid/task/$tid"
@@ -1921,10 +1955,10 @@ function BoardCard({
       </div>
 
       {detailText && (
-        <p className="truncate text-[13px] text-muted-foreground" title={detailText}>{detailText}</p>
+        <p className="min-w-0 text-xs text-muted-foreground"><FadeText>{detailText}</FadeText></p>
       )}
-      {!run && bot && (
-        <p data-assignment className="flex min-w-0 items-center gap-1 text-[13px] text-muted-foreground">
+      {bot && (
+        <p data-assignment className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
           {pm ? <CardBotChip bot={pm} /> : <span>PM</span>}
           <span aria-label="派给">→</span>
           <CardBotChip bot={bot} completed={task.state === 'done'} />
@@ -1953,16 +1987,17 @@ function BoardCard({
         {checked.every(c => c.status === 'pass') ? <CircleCheck className="size-3.5 text-success-ink" /> : <CircleAlert className="size-3.5 text-warning-ink" />}{checked.filter(c => c.status === 'pass').length}/{task.criteria.length} 检查通过
       </p>}
       {run && <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        进行中<progress aria-label="运行进度" value={run.percent} max={100} className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full [&::-webkit-progress-bar]:bg-muted-foreground/30 [&::-webkit-progress-value]:bg-running-ink" />{run.percent}%
+        进行中<progress aria-label="运行进度" value={run.percent} max={100} className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full [&::-webkit-progress-bar]:bg-muted-foreground/30 [&::-webkit-progress-value]:bg-(--ui-progress)" />{run.percent}%
       </div>}
       {!dependencyError && (task.queueRank || task.queueWait || task.waiting) && (
-        <p className="flex items-start gap-1.5 text-[13px] text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
+        <p className="flex items-start gap-1.5 text-xs text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
           <Clock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
           <span className="line-clamp-2 min-w-0 flex-1">{cardQueueText(task)}</span>
         </p>
       )}
 
       </>}
+      {subtasks && <BlockedSubtasks subtasks={subtasks} bots={bots} />}
       <ParentTaskLink task={task} />
       {subtasks?.length && !visibleChildren?.length ? <SubtaskProgressLine subtasks={subtasks} /> : visibleChildren && visibleChildren.length > 0 && (
         <SubtaskFold
@@ -2006,7 +2041,7 @@ function BoardCard({
         </Action>
         )}
       </div>
-      {(compact || dependencyError) && reasonOpen && reason && <p className={cn('mt-2 text-[13px] leading-relaxed text-muted-foreground [overflow-wrap:anywhere]', dependencyError && 'whitespace-pre-wrap')}>{reason}</p>}
+      {(compact || dependencyError) && reasonOpen && reason && <p className={cn('mt-2 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]', dependencyError && 'whitespace-pre-wrap')}>{reason}</p>}
       {(!compact || reasonOpen || !reason) && !summary && blocked && task.runLimit && <Action variant="secondary" size="compact" className="self-end" busy={action.isPending} onClick={() => action.mutate({ taskId: task.id, action: 'retry' })}>
         再给 2 次机会
       </Action>}
@@ -2014,6 +2049,7 @@ function BoardCard({
       {!compact && run && <TraceButton taskId={task.id} output={run.trace} />}
       {!compact && !summary && task.state === 'done' && <Badge tone="success" className="w-fit">已合并</Badge>}
       </>}
+      </div>
     </Card>
   )
 }
@@ -2021,12 +2057,12 @@ function BoardCard({
 export function CriteriaList({ criteria }: { criteria: Criterion[] }) {
   const { t } = useTranslation()
   return (
-    <ol className="space-y-3 rounded-xl border bg-card p-4">
+    <Card render={<ol />} className="criteria-list">
       {criteria.map((c) => (
         <li key={c.id} className="grid grid-cols-[28px_minmax(0,1fr)_auto] items-baseline gap-x-2">
           <span className="font-mono text-xs text-muted-foreground">{c.id}</span>
           <div className="min-w-0">
-            <p className="text-[15px] text-pretty">{c.text}</p>
+            <p className="text-sm text-pretty">{c.text}</p>
             {c.autoGenerated && <p className="mt-0.5 text-xs text-muted-foreground">{t('task.autoGenerated')}</p>}
           </div>
           {c.status === 'pass' ? (
@@ -2039,7 +2075,7 @@ export function CriteriaList({ criteria }: { criteria: Criterion[] }) {
           )}
         </li>
       ))}
-    </ol>
+    </Card>
   )
 }
 
@@ -2050,11 +2086,11 @@ export function botLabel(bot: Bot) {
 
 function BranchMiddleTruncate({ value }: { value: string }) {
   if (value.length < 12) {
-    return <span className="min-w-0 truncate">{value}</span>
+    return <FadeText mono>{value}</FadeText>
   }
   return (
     <span className="flex min-w-0 max-w-full">
-      <span className="min-w-[3ch] flex-[0_1_auto] truncate">{value.slice(0, -7)}</span>
+      <FadeText mono title={value} className="min-w-[3ch] flex-[0_1_auto]">{value.slice(0, -7)}</FadeText>
       <span className="flex-none whitespace-nowrap">{value.slice(-7)}</span>
     </span>
   )

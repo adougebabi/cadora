@@ -1,3 +1,4 @@
+import { Action } from '@/components/patterns'
 import { useQuotaResetAction, type ResetTarget } from '@/lib/use-quota-reset-action'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
@@ -97,7 +98,7 @@ export function EngineLog({ space }: { space: Space }) {
 
 export function EngineImpact({ engine, count, spaceName }: { engine: Engine; count?: number; spaceName?: string }) {
   if (engine.state !== 'limited' || !count) return null
-  return <p className="text-[13px] text-warning-ink [overflow-wrap:anywhere]">{spaceName && spaceName + ' · '}{engine.name} {engine.localPause ? '本地暂停' : '受限'}，{count} 个任务无法派工</p>
+  return <p className="text-sm text-warning-ink [overflow-wrap:anywhere]">{spaceName && spaceName + ' · '}{engine.name} {engine.localPause ? '本地暂停' : '受限'}，{count} 个任务无法派工</p>
 }
 
 function PopoverOverrideButton({ spaceId, name, instanceId, localPause }: { spaceId: string; name: string; instanceId?: string; localPause?: boolean }) {
@@ -111,15 +112,9 @@ function PopoverOverrideButton({ spaceId, name, instanceId, localPause }: { spac
     }
   }
   return (
-    <button
-      type="button"
-      disabled={action.isPending}
-      aria-busy={action.isPending || undefined}
-      onClick={submit}
-      className="inline-flex min-h-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 px-2.5 text-xs font-medium whitespace-nowrap text-primary-ink outline-none transition-colors select-none hover:bg-primary/15 focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-[0.97] disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:px-3.5 [@media(pointer:coarse)]:text-[13px]"
-    >
+    <Action variant="primary" busy={action.isPending} onClick={submit}>
       {action.isPending ? '提交中…' : localPause ? '解除本地暂停' : '解除限制'}
-    </button>
+    </Action>
   )
 }
 
@@ -147,7 +142,7 @@ function ImpactSection({
   return (
     <div className="flex flex-col gap-3">
       {showEngineHeader && (
-        <div className="flex items-center gap-1.5 text-[13px] font-semibold text-foreground [overflow-wrap:anywhere]">
+        <div className="flex items-center gap-1.5 text-sm font-semibold text-foreground [overflow-wrap:anywhere]">
           <TriangleAlert className="size-3.5 shrink-0 text-warning-ink" aria-hidden />
           <span>{spaceName && `${spaceName} · `}{engine.name} {statusLabel}</span>
         </div>
@@ -170,7 +165,7 @@ function ImpactSection({
 
       <div className="flex flex-col gap-1">
         <span className="text-[11.5px] font-medium text-muted-foreground">受限原因</span>
-        <p className="text-[13px] leading-relaxed text-foreground text-pretty [overflow-wrap:anywhere]">{reason}</p>
+        <p className="text-sm leading-relaxed text-foreground text-pretty [overflow-wrap:anywhere]">{reason}</p>
       </div>
 
       <div className="flex flex-col gap-0.5 rounded-[10px] bg-muted px-2.5 py-2 tabular-nums">
@@ -280,7 +275,7 @@ export function BoardEngineLimitNotice({
         >
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-1.5 text-[13px] font-semibold text-foreground [overflow-wrap:anywhere]">
+              <div className="flex min-w-0 items-center gap-1.5 text-sm font-semibold text-foreground [overflow-wrap:anywhere]">
                 <TriangleAlert className="size-4 shrink-0 text-warning-ink" aria-hidden />
                 <span>{heading}</span>
               </div>

@@ -8,7 +8,7 @@ import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { MessageSquare, Bot as BotIcon, ChevronRight, ClipboardCheck, GitBranch, Info, Minus, MoreHorizontal, Plus, Server, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Action, ActionRow, Card, Chip, Control, Field, ListRow, Segmented, SwitchField } from '@/components/patterns'
+import { Action, ActionRow, Card, Chip, Control, FadeText, Field, ListRow, Segmented, SwitchField } from '@/components/patterns'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { EmptyState, ErrorState, Pill, QueryView, Section, StatusDot } from '@/components/common'
@@ -49,7 +49,7 @@ export default function ProjectSettingsPage() {
       <QueryView
         query={project}
         loading={
-          <div className="mx-auto max-w-2xl space-y-6 px-3 py-4 lg:px-6" aria-busy="true" aria-label={t('repo.loading')}>
+          <div className="ui-page-content space-y-6 py-4" aria-busy="true" aria-label={t('repo.loading')}>
             {[116, 300, 96].map((h, i) => (
               <div key={i} className="space-y-2">
                 <Skeleton className="mx-1 h-3.5 w-16" />
@@ -71,7 +71,7 @@ function Stepper({ value, onChange, min = 1, max = 10, label }: { value: number;
   return (
     <div className="flex items-center gap-1" role="group" aria-label={label}>
       <Action iconOnly aria-label="减少" disabled={value <= min} onClick={() => onChange(value - 1)}><Minus /></Action>
-      <span className="w-8 text-center text-[15px] tabular-nums">{value}</span>
+      <span className="w-8 text-center text-sm tabular-nums">{value}</span>
       <Action iconOnly aria-label="增加" disabled={value >= max} onClick={() => onChange(value + 1)}><Plus /></Action>
     </div>
   )
@@ -97,7 +97,7 @@ function SettingsBody({ project }: { project: Project }) {
     set({ [key]: s[key].includes(id) ? s[key].filter((x) => x !== id) : [...s[key], id] })
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6 px-3 py-4 lg:px-6">
+    <div className="ui-page-content space-y-6 py-4">
       {selected && <AvatarDialog key={selected.id} bot={selected} close={() => navigate({ search: {}, replace: true })} />}
       <Card>
         <ListRow
@@ -227,7 +227,7 @@ function DesignModeField({ projectId, value, onChange }: { projectId: string; va
         }))}
       />
       {needPreview && (
-        <div role="status" aria-live="polite" className="flex items-start gap-2 rounded-md bg-muted px-3 py-2.5 text-[13px]">
+        <div role="status" aria-live="polite" className="flex items-start gap-2 rounded-md bg-muted px-3 py-2.5 text-sm">
           <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning-ink" aria-hidden />
           <span className="min-w-0 text-pretty">
             {t('settings.designModeNeedPreview')}
@@ -263,12 +263,12 @@ function BudgetSection({ project, onSave }: { project: Project; onSave: (patch: 
               onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229 && e.currentTarget.blur()} />
           </Field>
           {spend.data && (
-            <p className={over ? 'text-[13px] text-warning-ink' : 'text-[13px] text-muted-foreground'}>
+            <p className={over ? 'text-xs text-warning-ink' : 'text-xs text-muted-foreground'}>
               {t('settings.spentToday', { cost: spend.data.cost.toFixed(2), runs: spend.data.runs, minutes: spend.data.minutes })}
             </p>
           )}
           {spend.data?.pmInput ? (
-            <p className="text-[13px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {t('settings.pmCacheToday', { input: spend.data.pmInput.toLocaleString(), rate: ((100 * (spend.data.pmCached ?? 0)) / spend.data.pmInput).toFixed(1) })}
             </p>
           ) : null}
@@ -300,7 +300,7 @@ function BotRow({ bot, spaceName }: { bot: Bot; spaceName: (id: string) => strin
       <button type="button" aria-label={`配置 ${bot.name}`} onClick={configure} className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-lg text-left focus-visible:ring-3 focus-visible:ring-ring/50">
         <MemberAvatar bot={bot} size={36} />
         <span className="min-w-0 flex-1">
-          <span className="flex items-baseline gap-1.5 text-[15px]">
+          <span className="flex items-baseline gap-1.5 text-sm">
             {bot.name}
             <span className="text-xs text-muted-foreground">{t(`role.${bot.role}`)}</span>
           </span>
@@ -330,20 +330,20 @@ function BotRow({ bot, spaceName }: { bot: Bot; spaceName: (id: string) => strin
           <MoreHorizontal />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-auto min-w-56">
-          <DropdownMenuItem className="min-h-11 text-[15px]" onClick={configure}>配置 Bot</DropdownMenuItem>
+          <DropdownMenuItem className="min-h-11 text-sm" onClick={configure}>配置 Bot</DropdownMenuItem>
           <DropdownMenuSeparator />
           {bot.role === 'pm' ? (
-            <DropdownMenuItem className="min-h-11 flex-col items-start justify-center gap-0 text-[15px]" disabled>
+            <DropdownMenuItem className="min-h-11 flex-col items-start justify-center gap-0 text-sm" disabled>
               {t('botDelete.delete')}
               <span className="text-xs text-muted-foreground">{t('botDelete.pmKept')}</span>
             </DropdownMenuItem>
           ) : active.length ? (
-            <DropdownMenuItem className="min-h-11 flex-col items-start justify-center gap-0 text-[15px] text-muted-foreground" aria-disabled="true" onClick={flow.open}>
+            <DropdownMenuItem className="min-h-11 flex-col items-start justify-center gap-0 text-sm text-muted-foreground" aria-disabled="true" onClick={flow.open}>
               {t('botDelete.delete')}
               <span className="text-xs">{t('botDelete.busyCount', { count: active.length })}</span>
             </DropdownMenuItem>
           ) : (
-            <DropdownMenuItem className="min-h-11 text-[15px]" variant="destructive" onClick={flow.open}>{t('botDelete.delete')}</DropdownMenuItem>
+            <DropdownMenuItem className="min-h-11 text-sm" variant="destructive" onClick={flow.open}>{t('botDelete.delete')}</DropdownMenuItem>
           )}
         </DropdownMenuContent>
       </DropdownMenu>
@@ -383,7 +383,7 @@ function RepoSection({ project }: { project: Project }) {
   return (
     <Section title={t('repo.title')}>
       <Card>
-        <ListRow label={t('repo.url')} meta={<span className="font-mono select-text" title={project.repo}>{project.repo || '—'}</span>} />
+        <ListRow label={t('repo.url')} meta={<FadeText mono className="select-text">{project.repo || '—'}</FadeText>} />
         {editing ? (
           <BranchForm project={project} onDone={stop} />
         ) : (
@@ -481,18 +481,18 @@ function BranchForm({ project, onDone }: { project: Project; onDone: () => void 
       </Field>
 
       <div>
-        <p className="mb-1.5 text-[13px] text-muted-foreground">{t('repo.repoBranches')}</p>
+        <p className="mb-1.5 text-xs text-muted-foreground">{t('repo.repoBranches')}</p>
         {branches.isPending ? (
           <div className="flex flex-wrap gap-2" aria-busy="true" aria-label={t('repo.branchesLoading')}>
             {[56, 72, 88, 104].map((w) => <Skeleton key={w} className="h-9 rounded-lg" style={{ width: w }} />)}
           </div>
         ) : branches.isError ? (
-          <p className="text-[13px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             {t('repo.branchesFailed')}
-            <Button type="button" variant="link" className="h-auto px-1 text-[13px]" onClick={() => branches.refetch()}>{t('state.retry')}</Button>
+            <Button type="button" variant="link" className="h-auto px-1 text-sm" onClick={() => branches.refetch()}>{t('state.retry')}</Button>
           </p>
         ) : !branches.data.known || branches.data.branches.length === 0 ? (
-          <p className="text-[13px] text-muted-foreground">{t('repo.branchesUnknown')}</p>
+          <p className="text-xs text-muted-foreground">{t('repo.branchesUnknown')}</p>
         ) : (
           <div className="flex flex-wrap gap-2">
             {branches.data.branches.map((b) => (
@@ -505,7 +505,7 @@ function BranchForm({ project, onDone }: { project: Project; onDone: () => void 
                   if (error) setError(branchError(b, t))
                   input.current?.focus()
                 }}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border bg-card px-2.5 font-mono text-[13px] hover:bg-accent aria-pressed:border-primary-border aria-pressed:font-medium aria-pressed:text-primary-ink"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border bg-card px-2.5 font-mono text-sm hover:bg-accent aria-pressed:border-primary-border aria-pressed:font-medium aria-pressed:text-primary-ink"
               >
                 {b}
                 {b === project.targetBranch && <span className="font-sans text-muted-foreground">· {t('repo.current')}</span>}
@@ -515,7 +515,7 @@ function BranchForm({ project, onDone }: { project: Project; onDone: () => void 
         )}
       </div>
 
-      <div className="flex items-start gap-2 rounded-lg bg-muted px-3 py-2.5 text-[13px]">
+      <div className="flex items-start gap-2 rounded-lg bg-muted px-3 py-2.5 text-sm">
         <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         <span>
           {!v || v === project.targetBranch || branchError(v, t) ? (
@@ -537,7 +537,7 @@ function BranchForm({ project, onDone }: { project: Project; onDone: () => void 
       {saveError && <Note tone="err">{saveError}</Note>}
 
       <ActionRow
-        others={[{ variant: 'ghost', children: t('repo.cancel'), disabled: save.isPending, onClick: onDone }]}
+        others={[{ children: t('repo.cancel'), disabled: save.isPending, onClick: onDone }]}
         primary={{
           type: 'submit',
           busy: save.isPending,

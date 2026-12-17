@@ -136,7 +136,7 @@ export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,on
   const className = cn('portrait block shrink-0 overflow-hidden', active && 'portrait-motion')
   const expression = show(4) && <Expression {...{ mini, eye, ink }}/>
   const portrait = mini ? <svg aria-hidden width={size} height={size} viewBox="0 0 16 16" ref={ref} className={className} data-mood={mood} data-eye-shape={eyeShape[mood] ?? 'open'} data-mini="true">
-    {show(1)&&<circle cx="8" cy="8" r="8" fill={palette[base][1]}/>}
+    {show(1)&&<circle cx="8" cy="8" r="8" fill={palette[base][1]} data-portrait-backdrop=""/>}
     <g>
       {show(2)&&<g fill={miniHair}>
         <path d={miniBack[hair]}/>
@@ -149,7 +149,7 @@ export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,on
     </g>
   </svg> : <svg aria-hidden width={size} height={size} viewBox="0 0 100 100" ref={ref} className={className} data-mood={mood} data-eye-shape={eyeShape[mood] ?? 'open'} strokeLinecap="round" strokeLinejoin="round">
     <g>
-      {show(1)&&<circle r="50" cx="50" cy="50" fill={palette[base][1]}/>}
+      {show(1)&&<circle r="50" cx="50" cy="50" fill={palette[base][1]} data-portrait-backdrop=""/>}
       <g className="portrait-head" style={{ transformOrigin: 'center' }}>
         <g transform={only === 4 ? 'translate(0 -10)' : 'translate(4 5) scale(.92)'} fill={fill} stroke={ink} strokeWidth="1">
           {show(2)&&<g className="portrait-layer portrait-hair">
@@ -206,8 +206,9 @@ export function BotAvatar({role,mood,size=40,className,label,bot}:{role:Role|'in
 
 export function PmUnreadDot() {
   return (
-    <span className="ms-auto size-2 shrink-0 rounded-full bg-info">
-      <span className="sr-only">有未读消息</span>
+    <span className="ms-auto inline-flex shrink-0 items-center gap-1 text-xs text-primary-ink">
+      <span className="size-1.5 rounded-full bg-primary" aria-hidden />
+      未读
     </span>
   )
 }

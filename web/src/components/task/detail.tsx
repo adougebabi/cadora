@@ -17,13 +17,12 @@ import { botLabel } from './index'
 // The task endpoint also returns the dispatch brief and affected paths (model.Task).
 export type DetailTask = Task & { brief?: string; areas?: string[]; components?: string[] }
 
-export function DetailCard({ title, children, width }: {
+export function DetailCard({ title, children }: {
   title: string
   children: ReactNode
-  width?: 'standard' | 'wide'
 }) {
   return (
-    <Card as="section" width={width} heading={<span role="heading" aria-level={2}>{title}</span>}>
+    <Card as="section" heading={<span role="heading" aria-level={2}>{title}</span>}>
       {children}
     </Card>
   )
@@ -42,7 +41,7 @@ export function Acceptance({ criteria }: { criteria: Criterion[] }) {
           return (
             <ListRow as="li" key={c.id} leading={<strong className="font-semibold tabular-nums">{c.id}</strong>}>
               <div className="min-w-0 flex-1"><InlineMarkdown text={c.text} />{' '}
-                <span className={cn('ml-1 inline-flex items-center gap-1 align-middle text-[13px] whitespace-nowrap', status === 'pass' ? 'text-success-ink' : status === 'fail' ? 'text-destructive' : 'text-muted-foreground')}>
+                <span className={cn('ml-1 inline-flex items-center gap-1 align-middle text-xs whitespace-nowrap', status === 'pass' ? 'text-success-ink' : status === 'fail' ? 'text-destructive' : 'text-muted-foreground')}>
                   {status === 'pass' ? <><Check className="size-4" />验收通过</> : status === 'fail' ? '未通过' : '待验证'}
                 </span>
               </div>
@@ -115,7 +114,7 @@ export function TaskAside({ task, bot, merged, repo, environment }: {
       <DetailCard title={agent ? '执行智能体 & 资源消耗' : '资源消耗'}>
         {agent && (
           <div className="space-y-2">
-            <div className="flex items-start gap-1.5 text-[13px]">
+            <div className="flex items-start gap-1.5 text-sm">
               <MemberAvatar bot={agent} completed={task.state === 'done'} size={24} />
               <p><span className="font-medium">{botLabel(agent)}</span>
                 {metadata && <span className="text-muted-foreground"> · {metadata}</span>}
@@ -163,7 +162,7 @@ function UsageFacts({ usage: u }: { usage: TaskUsage }) {
   const priced = u.runs - u.unknownRuns > (u.unpriced ?? 0) && u.cost > 0
   return (
     <div data-task-usage className="space-y-3">
-      <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-[13px] tabular-nums [&_dt]:text-xs [&_dt]:text-muted-foreground">
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs tabular-nums [&_dt]:text-xs [&_dt]:text-muted-foreground">
         <div><dt>折合费用</dt><dd>{priced ? formatCost(u.cost) : '未计费'}</dd></div>
         {known && <>
           <div><dt>输入 Token</dt><dd><Tokens n={u.input} />{u.cached > 0 && <span className="inline-block text-xs text-muted-foreground">（缓存读 <Tokens n={u.cached} />）</span>}</dd></div>

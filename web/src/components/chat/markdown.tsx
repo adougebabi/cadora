@@ -47,7 +47,7 @@ function Blocks({ blocks }: { blocks: Block[] }) {
   )
 }
 
-const headingClass = ['text-[17px]', 'text-base', 'text-[15px]', 'text-[15px]', 'text-[15px]', 'text-[15px]']
+const headingClass = ['text-sm', 'text-base', 'text-sm', 'text-sm', 'text-sm', 'text-sm']
 
 function BlockView({ block: b, streaming, lead, trail }: { block: Block; streaming?: boolean; lead?: ReactNode; trail?: ReactNode }) {
   switch (b.t) {
@@ -83,10 +83,10 @@ function BlockView({ block: b, streaming, lead, trail }: { block: Block; streami
 function CodeBlock({ lang, text }: { lang: string; text: string }) {
   return (
     <div className="min-w-0 overflow-hidden rounded-sm bg-(--md-sunken)">
-      {lang && <div className="px-3 pt-2 font-mono text-[11px] leading-none text-(--md-subtle)">{lang}</div>}
+      {lang && <div className="px-3 pt-2 font-mono text-xs leading-none text-(--md-subtle)">{lang}</div>}
       {/* tabIndex: the scroll area can be scrolled from the keyboard. */}
-      <pre tabIndex={0} className={cn('overflow-x-auto overscroll-x-contain px-3 pb-2.5', lang ? 'pt-1.5' : 'pt-2.5', 'font-mono text-[13px] leading-[1.5] outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset')}>
-        <code className="whitespace-pre [overflow-wrap:normal]">{text}</code>
+      <pre tabIndex={0} className={cn('overflow-x-auto overscroll-x-contain px-3 pb-2.5', lang ? 'pt-1.5' : 'pt-2.5', 'font-mono text-sm leading-[1.5] outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset')}>
+        <code className="whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</code>
       </pre>
     </div>
   )
@@ -126,7 +126,7 @@ function TableView({ block: b }: { block: Extract<Block, { t: 'table' }> }) {
       }}
       className="-mx-1 min-w-0 overflow-x-auto overscroll-x-contain rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
     >
-      <table className="w-max border-separate border-spacing-0 text-[13px] leading-[1.5] tabular-nums">
+      <table className="w-max border-separate border-spacing-0 text-sm leading-[1.5] tabular-nums">
         <thead>
           <tr>
             {b.head.map((h, i) => (
@@ -156,7 +156,7 @@ function TableView({ block: b }: { block: Extract<Block, { t: 'table' }> }) {
 }
 
 function Seam({ on }: { on: boolean }) {
-  return <span aria-hidden className={cn('pointer-events-none absolute top-0 -right-3 bottom-0 w-3 bg-gradient-to-r from-black/8 to-transparent transition-opacity duration-150 dark:from-black/30', on ? 'opacity-100' : 'opacity-0')} />
+  return <span aria-hidden className={cn('pointer-events-none absolute top-0 -right-3 bottom-0 w-3 bg-gradient-to-r from-(--ui-scrim)/8 to-transparent transition-opacity duration-150 dark:from-(--ui-scrim)/30', on ? 'opacity-100' : 'opacity-0')} />
 }
 
 export function InlineMarkdown({ text }: { text: string }) {
@@ -174,7 +174,7 @@ function renderInline(xs: Inline[], references = true): ReactNode[] {
         return <br key={i} />
       case 'code':
         return (
-          <code key={i} className="rounded-sm bg-(--md-sunken) px-1 py-px font-mono text-[0.8125em]">
+          <code key={i} className="rounded-sm bg-(--md-sunken) px-1 py-px font-mono text-xs">
             {x.v}
           </code>
         )
@@ -190,7 +190,7 @@ function renderInline(xs: Inline[], references = true): ReactNode[] {
         return <del key={i}>{renderInline(x.c, references)}</del>
       case 'link':
         return (
-          <a key={i} href={x.href} target="_blank" rel="noopener noreferrer" className="rounded-sm text-(--md-link) underline decoration-1 underline-offset-2 outline-none hover:decoration-2 focus-visible:ring-2 focus-visible:ring-ring/50">
+          <a key={i} href={x.href} target="_blank" rel="noopener noreferrer" className={cn("rounded-sm text-(--md-link) underline decoration-1 underline-offset-2 outline-none hover:decoration-2 focus-visible:ring-2 focus-visible:ring-ring/50 [overflow-wrap:anywhere]", x.c.length === 1 && x.c[0].t === "text" && /^(https?:\/\/|www\.)/.test(x.c[0].v) && "font-mono")}>
             {renderInline(x.c, false)}
           </a>
         )

@@ -27,37 +27,23 @@
   color: var(--ui-danger-ink);
 }
 
-[data-pattern-control],
-[data-pattern-switch-field],
-[data-pattern-segmented] {
-  --field-control-height: var(--ui-control-h);
-}
-
-@media (max-width: 768px), (pointer: coarse) {
-  [data-pattern-control],
-  [data-pattern-switch-field],
-  [data-pattern-segmented] {
-    --field-control-height: var(--ui-control-h-touch);
-  }
-}
-
 [data-pattern-control] {
   box-sizing: border-box;
   inline-size: 100%;
   min-inline-size: 0;
-  min-block-size: var(--field-control-height);
+  min-block-size: var(--ui-action-size);
   padding: var(--ui-space-8) var(--ui-space-12);
   border: 1px solid var(--ui-border-control);
   border-radius: var(--ui-radius-control);
-  background: var(--ui-surface-2);
+  background: var(--ui-field-surface);
   color: var(--ui-ink-1);
-  font-size: var(--ui-space-16);
+  font-size: var(--ui-text-2);
   line-height: 1.25;
 }
 
 [data-pattern-control="input"],
 [data-pattern-control="select"] {
-  block-size: var(--field-control-height);
+  block-size: var(--ui-action-size);
 }
 
 [data-pattern-control="textarea"] {
@@ -77,6 +63,11 @@
 [data-pattern-control][data-placeholder],
 [data-pattern-control]::placeholder {
   color: var(--ui-ink-3);
+}
+
+[data-pattern-control]:disabled {
+  background: var(--ui-disabled-surface);
+  color: var(--ui-disabled-ink);
 }
 
 [data-pattern-control][aria-invalid="true"] {
@@ -100,12 +91,12 @@
   max-inline-size: 100%;
   padding: var(--ui-space-4);
   border-radius: var(--ui-radius-control);
-  background: var(--ui-surface-3);
+  background: var(--ui-inset);
 }
 
 [data-pattern-segmented] > button {
-  min-inline-size: var(--field-control-height);
-  min-block-size: var(--field-control-height);
+  min-inline-size: var(--ui-action-size);
+  min-block-size: var(--ui-action-size);
   max-inline-size: 100%;
   padding: var(--ui-space-4) var(--ui-space-12);
   border: 1px solid transparent;
@@ -118,9 +109,9 @@
 }
 
 [data-pattern-segmented] > button:is([aria-checked="true"], [aria-selected="true"]) {
-  border-color: var(--ui-border-control);
-  background: var(--ui-surface-2);
-  color: var(--ui-ink-1);
+  border-color: var(--ui-border-primary);
+  background: var(--ui-selected);
+  color: var(--ui-primary-ink);
 }
 
 [data-pattern-segmented] > button:disabled {
@@ -146,8 +137,8 @@
 [data-pattern-switch] {
   position: relative;
   flex: none;
-  inline-size: var(--field-control-height);
-  block-size: var(--field-control-height);
+  inline-size: var(--ui-action-size);
+  block-size: var(--ui-action-size);
   border: 0;
   border-radius: var(--ui-radius-control);
   background: transparent;
@@ -170,7 +161,7 @@
   block-size: var(--ui-space-20);
   border: 1px solid var(--ui-border-control);
   border-radius: var(--ui-radius-pill);
-  background: var(--ui-surface-3);
+  background: var(--ui-switch-track);
   translate: 0 -50%;
   content: "";
 }

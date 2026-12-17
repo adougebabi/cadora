@@ -47,7 +47,7 @@ export default function NewProjectPage() {
     <div className="min-h-svh pb-10">
       {desktop ? <PageHeader back title={t('onboard.newTitle')} /> : <MobilePageHeader testId="new-project-bar" title={`cadora · ${t('onboard.newTitle')}`} subtitle="仓库、目标分支与空间" />}
       <form
-        className="mx-auto max-w-2xl space-y-6 px-3 py-4 lg:px-6"
+        className="ui-page-content space-y-6 py-4"
         onSubmit={(e) => {
           e.preventDefault()
           if (!canCreate || create.isPending) return
@@ -63,8 +63,8 @@ export default function NewProjectPage() {
           )
         }}
       >
-        <p className="px-1 text-[13px] text-muted-foreground">{t('onboard.newHint')}</p>
-        <Card as="div" width="wide">
+        <p className="px-1 text-xs text-muted-foreground">{t('onboard.newHint')}</p>
+        <Card as="div">
           <div className="space-y-6">
             <Field id="np-repo" label={t('onboard.repo')} hint={t('onboard.repoHint')}>
               <Control kind="input" required autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder="git@github.com:you/app.git" value={repo} onChange={(e) => setRepo(e.target.value)} />
@@ -87,7 +87,7 @@ export default function NewProjectPage() {
           </div>
         </Card>
 
-        <Card as="section" width="wide" aria-labelledby="np-spaces">
+        <Card as="section" aria-labelledby="np-spaces">
           <Text kind="title" render={<h2 />} id="np-spaces">{t('onboard.spaces')}</Text>
           {list.length === 0 ? (
             <EmptyState scope="section" reason="new" title={t('onboard.spacesNone')}
@@ -113,7 +113,7 @@ export default function NewProjectPage() {
           )}
         </Card>
 
-        <Card as="section" width="wide" aria-labelledby="np-merge">
+        <Card as="section" aria-labelledby="np-merge">
           <Text kind="title" render={<h2 />} id="np-merge">{t('onboard.merge')}</Text>
           <div className="space-y-2">
             <Segmented<'pr' | 'direct'>

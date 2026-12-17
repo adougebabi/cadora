@@ -1,5 +1,6 @@
 import { useRender } from '@base-ui/react/use-render'
 import type { ReactNode } from 'react'
+import { FadeText } from './fade-text'
 import './list-row.css'
 
 type ListRowProps = useRender.ComponentProps<'li' | 'div' | 'tr'> & {
@@ -26,7 +27,7 @@ export function ListRow({ as = 'div', leading, label, meta, actions, children, i
           {leading != null && <Slot data-pattern-row-leading="">{leading}</Slot>}
           {(label != null || meta != null) && (
             <Slot data-pattern-row-copy="">
-              {label != null && <div data-pattern-row-label="">{label}</div>}
+              {label != null && <div data-pattern-row-label="">{typeof label === 'string' ? <FadeText>{label}</FadeText> : label}</div>}
               {meta != null && <div data-pattern-row-meta="">{meta}</div>}
             </Slot>
           )}

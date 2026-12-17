@@ -10,13 +10,16 @@
 }
 
 [data-pattern-empty-state="page"] {
+  inline-size: 100%;
+  max-inline-size: var(--ui-card-width);
+  margin-inline: auto;
   border: 1px solid var(--ui-border-card);
   border-radius: var(--ui-radius-card);
 }
 
 [data-pattern-empty-state="section"] {
   border-radius: var(--ui-radius-control);
-  background: var(--ui-surface-2);
+  background: var(--ui-card-surface);
 }
 
 [data-pattern-empty-icon] {
@@ -25,7 +28,7 @@
   inline-size: var(--ui-empty-icon);
   block-size: var(--ui-empty-icon);
   border-radius: var(--ui-radius-pill);
-  background: var(--ui-surface-3);
+  background: var(--ui-inset);
   color: var(--ui-ink-3);
 }
 
@@ -60,15 +63,17 @@
 }
 
 [data-pattern-empty-state="rail"] {
-  flex-direction: row;
+  flex-flow: row wrap;
+  justify-content: center;
   gap: var(--ui-space-8);
   padding: var(--ui-space-4) var(--ui-space-8);
-  text-align: start;
+  text-align: center;
 }
 
 [data-pattern-empty-state="rail"] [data-pattern-empty-copy] {
   display: flex;
-  flex: 1 1 auto;
+  justify-content: center;
+  flex: 0 1 auto;
 }
 
 [data-pattern-empty-state="rail"] :is([data-pattern-empty-title], [data-pattern-empty-detail]) {

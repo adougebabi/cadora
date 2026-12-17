@@ -62,7 +62,7 @@ const roleText = [
 
 /** Light inline capsule for the "you" mention; same shape as TaskChip. */
 export const mentionCapsule =
-  'mx-0.5 inline-flex h-[1.4em] max-w-full translate-y-[-1px] items-center gap-1 rounded-md bg-muted px-1.5 align-middle text-[0.8125em] leading-none font-medium whitespace-nowrap text-foreground'
+  'mx-0.5 inline-flex h-[1.4em] max-w-full translate-y-[-1px] items-center gap-1 rounded-md bg-muted px-1.5 align-middle text-xs leading-none font-medium whitespace-nowrap text-foreground'
 
 /**
  * `@bot` in text (C-09 tooltip, U-39 target): a light capsule with the avatar and the name, never the raw `@`
@@ -86,7 +86,7 @@ export function MentionChip({ bot, bubble, pill, compact, completed, onOpenChang
             data-bubble-ref={bubble || undefined}
             aria-label={`${bot.name} · ${state}`}
             onClick={() => openBot(bot.id)}
-            className={cn(hit, botCapsule, roleText[roleIndex(bot)], 'mx-0.5 translate-y-[-1px] text-[0.8125em]', compact && 'max-sm:mx-px max-sm:gap-0.5 max-sm:pe-1.5 max-sm:text-[11px]')}
+            className={cn(hit, botCapsule, roleText[roleIndex(bot)], 'mx-0.5 translate-y-[-1px] text-xs', compact && 'max-sm:mx-px max-sm:gap-0.5 max-sm:pe-1.5 max-sm:text-xs')}
           />
         }
       >
@@ -133,7 +133,7 @@ function BotPill({ bot, state, completed, onOpen, onOpenChange }: { completed?: 
 
 /** A commit or PR number as a link to the repository page; plain monospace text when the repository is unknown. */
 export function RepoLink({ href, label, children }: { href?: string; label: string; children: ReactNode }) {
-  if (!href) return <span className="font-mono text-[0.8125em]">{children}</span>
+  if (!href) return <span className="font-mono text-xs">{children}</span>
   return (
     <a
       data-inline-ref
@@ -141,7 +141,7 @@ export function RepoLink({ href, label, children }: { href?: string; label: stri
       target="_blank"
       rel="noopener noreferrer"
       aria-label={label}
-      className={cn(hit, 'rounded-sm font-mono text-[0.8125em] text-(--md-link) underline decoration-1 underline-offset-2 outline-none hover:decoration-2 focus-visible:ring-2 focus-visible:ring-ring/50')}
+      className={cn(hit, 'rounded-sm font-mono text-xs text-(--md-link) underline decoration-1 underline-offset-2 outline-none hover:decoration-2 focus-visible:ring-2 focus-visible:ring-ring/50')}
     >
       {children}
     </a>
@@ -197,7 +197,7 @@ export function messageReferences({ projectId, taskById, lookup, bots, repo, onT
       if (i > at) out.push(text.slice(at, i))
       at = i + v.length
       if (g.proposal) {
-        const cls = 'mx-0.5 inline-flex h-[1.4em] translate-y-[-1px] items-center rounded-full bg-(--ui-proposal-bg) px-2 align-middle font-mono text-[0.8125em] leading-none font-medium whitespace-nowrap text-(--ui-proposal-ink)'
+        const cls = 'mx-0.5 inline-flex h-[1.4em] translate-y-[-1px] items-center rounded-full bg-(--ui-proposal-bg) px-2 align-middle font-mono text-xs leading-none font-medium whitespace-nowrap text-(--ui-proposal-ink)'
         out.push(projectId ? (
           <Link
             key={i}

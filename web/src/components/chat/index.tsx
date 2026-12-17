@@ -484,7 +484,7 @@ function DaySeparator({ at }: { at: number }) {
 }
 
 function UnavailableMessage() {
-  return <p className="py-2 ps-10 text-[13px] text-muted-foreground">这条消息无法显示</p>
+  return <p className="py-2 ps-10 text-xs text-muted-foreground">这条消息无法显示</p>
 }
 
 class MessageBoundary extends Component<{ message: Message; children: ReactNode }> {
@@ -589,12 +589,13 @@ function MessageRow({
           {sending && <SendingIndicator />}
           {renderSurface(<ChatCard
             bubble
+            own={!failed && !quote}
             busy={sending}
             className={cn(
-              'rounded-ee-md text-[15px]',
+              'rounded-ee-md text-sm',
               failed
                 ? 'border border-[color-mix(in_oklch,var(--destructive)_35%,var(--border))] bg-card text-foreground'
-                : quote ? 'quote-reply-bubble text-foreground' : 'border-0 bg-primary text-primary-foreground',
+                : quote ? 'quote-reply-bubble text-foreground' : 'text-primary-foreground',
             )}
           >
             {quote && <div className="min-w-0 px-1.5 pt-1.5">{quote}</div>}
@@ -669,7 +670,7 @@ function MessageRow({
       <div className="w-8 shrink-0">{showHead && <div className={acceptance ? 'relative flex w-fit' : 'contents'}>
         <AuthorAvatar author={m.author} bot={headerBot} completed={!acceptance && task?.state === 'done' && task.botId === headerBot?.id} size={group ? 30 : 32} />
         {(acceptance === 'passed' || acceptance === 'failed') && (
-          <span role="img" aria-label={acceptance === 'passed' ? '验收通过' : '验收未通过'} className={cn('pointer-events-none absolute -right-0.5 -bottom-0.5 grid size-3.5 place-items-center rounded-full text-[11px] leading-none font-bold ring-2 ring-background',
+          <span role="img" aria-label={acceptance === 'passed' ? '验收通过' : '验收未通过'} className={cn('pointer-events-none absolute -right-0.5 -bottom-0.5 grid size-3.5 place-items-center rounded-full text-xs leading-none font-bold ring-2 ring-background',
             acceptance === 'passed' ? 'bg-success text-success-foreground' : 'bg-warning text-warning-foreground')}>
             {acceptance === 'passed' ? <Check className="size-2.5" strokeWidth={3} /> : '!'}
           </span>
@@ -691,7 +692,7 @@ function MessageRow({
         {compact && !framed && m.kind === 'decision' && m.resolved && !m.chosen ?
           <p className="py-2 text-sm text-muted-foreground">已处理 · {m.question}（未记录选项）</p>
           : compact && group && m.kind === 'decision' && m.resolved && m.chosen ?
-          <div className="text-[15px]">
+          <div className="text-sm">
             <BotBubble><Markdown text={m.question} trail={m.taskId && !m.question.includes(m.taskId) && <TaskChip id={m.taskId} task={task} onClick={onTaskClick}/>} /></BotBubble>
             <MetaLine icon={<Check className="size-3.5 shrink-0 text-success-ink"/>} text={`${t('chat.chosen')}：${m.options.find(o => o.id === m.chosen)?.label || m.chosen}`} at={m.at} />
           </div> : <>
@@ -799,7 +800,7 @@ function MetaLine({ text, at, icon }: { text?: string; at: number; icon?: ReactN
 }
 
 function BotBubble({ children }: { children: ReactNode }) {
-  return <div className="w-fit max-w-full rounded-2xl rounded-es-md bg-muted px-3.5 py-2 text-[15px] [overflow-wrap:anywhere] [&_[data-inline-ref]:not([data-bubble-ref])]:bg-card">{children}</div>
+  return <div className="w-fit max-w-full rounded-2xl rounded-es-md bg-muted px-3.5 py-2 text-sm [overflow-wrap:anywhere] [&_[data-inline-ref]:not([data-bubble-ref])]:bg-card">{children}</div>
 }
 
 function MessageBody({ message, children, compact }: { message: TextMessage; children: ReactNode; compact?: boolean }) {
@@ -844,7 +845,7 @@ function DraftRef({ id, own, onClick }: { id: string; own?: boolean; onClick?: (
       title={`定位到草案 ${id}`}
       onClick={() => onClick?.(id)}
       className={cn(
-        'relative inline-flex shrink-0 cursor-pointer items-center rounded-md px-1.5 py-0.5 align-baseline font-mono text-[0.875em] leading-tight font-medium underline underline-offset-2 outline-none transition-colors',
+        'relative inline-flex shrink-0 cursor-pointer items-center rounded-md px-1.5 py-0.5 align-baseline font-mono text-xs leading-tight font-medium underline underline-offset-2 outline-none transition-colors',
         'after:absolute after:top-1/2 after:left-1/2 after:h-11 after:w-full after:min-w-11 after:-translate-x-1/2 after:-translate-y-1/2',
         own
           ? 'bg-primary-foreground/15 text-primary-foreground decoration-primary-foreground/70 hover:bg-primary-foreground/25 hover:decoration-primary-foreground active:bg-primary-foreground/30 focus-visible:ring-2 focus-visible:ring-primary-foreground/80'
@@ -869,11 +870,11 @@ function TextBubble({ m, task, lookup, onTaskClick, compact, highlighted }: Mess
       }}><Wrench />调整 Prompt</Button>
       <Button variant="outline" render={<Link to="/p/$pid/settings" params={{ pid }} />}><Settings />环境配置</Button>
     </div>
-    if (compact && m.conversationId.startsWith('group:')) return <div className="text-[15px]">
+    if (compact && m.conversationId.startsWith('group:')) return <div className="text-sm">
       <BotBubble><Markdown text={m.text} trail={!m.text.includes(m.taskId) && <TaskChip id={m.taskId} task={task} onClick={onTaskClick}/>} /></BotBubble>
       <MetaLine text={`第 ${m.retry.attempt} 次重试 · ${m.retry.failure}`} at={m.at} />
     </div>
-    if (compact) return <div className="text-[15px]">
+    if (compact) return <div className="text-sm">
       <BotBubble><Markdown text={m.text} trail={!m.text.includes(m.taskId) && <TaskChip id={m.taskId} task={task} onClick={onTaskClick}/>} /></BotBubble>
       <details className="text-xs text-muted-foreground">
         <summary className="truncate leading-10">第 {m.retry.attempt} 次重试 · {m.retry.failure} · <TimeAgo at={m.at}/></summary>
@@ -888,7 +889,7 @@ function TextBubble({ m, task, lookup, onTaskClick, compact, highlighted }: Mess
             <ChatCardTitle>正在处理 {m.taskId} 第 {m.retry.attempt} 次重试修复 (Retry #{m.retry.attempt}/{m.retry.total})</ChatCardTitle>
             <Pill tone="warning" className="h-auto max-w-full py-0.5">{m.retry.failure}</Pill>
           </div>
-          <pre className="rounded-lg bg-background p-2 font-mono text-xs leading-[1.35] sm:text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere]"><code>{m.retry.output}</code></pre>
+          <pre className="rounded-lg bg-background p-2 font-mono text-xs leading-[1.35] sm:text-sm whitespace-pre-wrap [overflow-wrap:anywhere]"><code>{m.retry.output}</code></pre>
           <ChatCardBody>{m.text}</ChatCardBody>
           {controls}
         </ChatCardText>
@@ -906,7 +907,7 @@ function TextBubble({ m, task, lookup, onTaskClick, compact, highlighted }: Mess
       data-decision-card={draftCardId}
       data-draft-highlighted={highlighted || undefined}
       className={cn(
-        compact ? 'rounded-none border-0 bg-transparent text-[15px] overflow-visible' : m.conversationId.startsWith('group:') ? 'rounded-2xl border-0 bg-muted text-[15px]' : 'rounded-ss-md text-sm',
+        compact ? 'rounded-none border-0 bg-transparent text-sm overflow-visible' : m.conversationId.startsWith('group:') ? 'rounded-2xl border-0 bg-muted text-sm' : 'rounded-ss-md text-sm',
         m.conversationId.startsWith('group:') && '[&_[data-task-chip]]:border [&_[data-task-chip]]:border-border [&_[data-task-chip]]:bg-accent [&_ul]:pl-2 [&_ul>li>span:first-child]:text-center [&_ul>li>span:first-child]:text-foreground',
         draftCardId && draftHighlightBase,
         highlighted && cn('rounded-2xl', draftHighlightActive),
@@ -959,7 +960,7 @@ function Assignment({ item, lookup }: Pick<MessageLinks, 'lookup'> & { item: Dis
     return bot ? <Mention bot={bot} /> : <span>{id || '未指派'}</span>
   }
   return (
-    <div className="flex flex-wrap items-center gap-x-2 text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
+    <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">
       {item.reassignedTo ? <>
         {item.to && <span className="min-w-0 leading-11">我原先派给 {mention(item.to)}</span>}
         <span className="min-w-0 leading-11">{item.to ? '现改派至' : '现指派给'} {mention(item.reassignedTo)}</span>
@@ -996,21 +997,21 @@ function DispatchCard({ items, taskById, lookup, onTaskClick }: MessageLinks & {
           className="flex min-h-11 w-full items-center gap-2 rounded-lg text-start focus-visible:ring-2 focus-visible:ring-ring @sm:gap-3">
           <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary-ink"><UsersRound className="size-5" /></span>
           <span className="min-w-0 flex-1">
-            <span className="block text-[15px] font-semibold">本批派工 · {items.length} 个任务</span>
+            <span className="block text-sm font-semibold">本批派工 · {items.length} 个任务</span>
             <span className="block text-xs leading-5 text-muted-foreground text-pretty">全部已入队，按依赖顺序自动调度</span>
           </span>
-          <span className="flex shrink-0 items-center gap-1 text-[13px] text-muted-foreground">
+          <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
             {open ? '收起' : '展开'}<ChevronDown className={cn('size-4', open && 'rotate-180')} />
           </span>
         </button>
-        <div id={panelId} hidden={!open} className="mt-3 text-[13px] [overflow-wrap:anywhere]">
+        <div id={panelId} hidden={!open} className="mt-3 text-sm [overflow-wrap:anywhere]">
           <ul className="overflow-hidden rounded-lg border">
             {rows.map(({ item, label, dot }) => {
               const to = item.reassignedTo || item.to
               return (
                 <li key={item.taskId} className="relative flex items-center gap-1 bg-card px-1.5 border-b last:border-b-0 @md:gap-2 @md:px-2.5">
                   <button type="button" onClick={() => onTaskClick?.(item.taskId)} title={label}
-                    className="flex min-h-11 min-w-0 flex-1 items-center gap-1.5 py-2 text-start text-[13px] after:absolute after:inset-0 max-lg:leading-snug @md:gap-2 @md:text-sm">
+                    className="flex min-h-11 min-w-0 flex-1 items-center gap-1.5 py-2 text-start text-sm after:absolute after:inset-0 max-lg:leading-snug @md:gap-2 @md:text-sm">
                     <TaskCardHead row={{ gap: 'gap-1.5 @md:gap-2', title: 'font-normal @md:ms-2' }}
                       chip={<>{dot}<span className="shrink-0 tabular-nums text-muted-foreground">{item.taskId}</span><span className="sr-only">{label}</span></>}>{item.title}</TaskCardHead>
                   </button>
@@ -1141,7 +1142,7 @@ function GeneralResult({ m, planTitle, onTaskClick }: { m: ResultCardMessage; pl
         {planTitle && <ChatCardBody>{headline}</ChatCardBody>}
         {m.detail && (m.conversationId?.startsWith('group:') ? <ChatCardBody detail={replaceUtcWithBeijing(m.detail)} /> : <ChatCardBody>{replaceUtcWithBeijing(m.detail)}</ChatCardBody>)}
         {done && (
-          <p className="flex items-center gap-1 text-[13px] text-muted-foreground">
+          <p className="flex items-center gap-1 text-xs text-muted-foreground">
             <Check className="size-3.5 shrink-0" aria-hidden />
             {t('chat.handled')}
           </p>
@@ -1170,7 +1171,7 @@ function GeneralResult({ m, planTitle, onTaskClick }: { m: ResultCardMessage; pl
                     ) : (
                       <ScreenshotThumb variant={m.outcome === 'fail' ? 'fail' : 'impl'} className="h-24 w-14 rounded-[4px] border-0" />
                     )}
-                    <span className="max-w-40 truncate px-0.5 text-[11px] text-muted-foreground">{e.label}</span>
+                    <span className="max-w-40 truncate px-0.5 text-xs text-muted-foreground">{e.label}</span>
                   </button>
                 ) : (
                   <button key={e.label} type="button" onClick={() => onTaskClick?.(m.taskId)} className={cn(cardRowClass, 'w-auto shrink-0 text-xs')}>
@@ -1271,7 +1272,7 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
             {criteria.length > 0 && <Action variant="ghost" className="self-start" aria-expanded={showCriteria} onClick={() => setShowCriteria(!showCriteria)}>
               {showCriteria ? '收起' : '展开'}验收标准明细（{criteria.length} 条）<ChevronDown className={cn('size-4', showCriteria && 'rotate-180')} />
             </Action>}
-            {showCriteria && <ol className="list-decimal space-y-1 ps-5 pb-3 text-[13px] text-muted-foreground">{criteria.map((line, i) => <li key={i}>{line}</li>)}</ol>}
+            {showCriteria && <ol className="list-decimal space-y-1 ps-5 pb-3 text-xs text-muted-foreground">{criteria.map((line, i) => <li key={i}>{line}</li>)}</ol>}
           </ChatCardInset>
         </>}
         <div className={cn('flex flex-wrap items-center gap-2', draft && 'flex-col items-start')}>
@@ -1317,7 +1318,7 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
               )}
             >
               <span className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                <span className={cn('min-w-0 text-[15px] font-medium text-foreground [overflow-wrap:anywhere]', direct && 'text-sm font-semibold text-foreground/80', direct && o.recommended && 'text-primary-ink')}>{o.label}</span>
+                <span className={cn('min-w-0 text-sm font-medium text-foreground [overflow-wrap:anywhere]', direct && 'text-sm font-semibold text-foreground/80', direct && o.recommended && 'text-primary-ink')}>{o.label}</span>
                 {o.recommended && <Pill tone="primary" className={direct ? "h-5 bg-primary/10 px-1.5 text-primary-ink" : undefined}>{t('chat.recommended')}</Pill>}
                 {decide.isPending && attempted === o.id && !chosen && <Loader2 className="size-4 animate-spin" aria-hidden />}
                 {isChosen && (
@@ -1331,7 +1332,7 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
           )
         })}
         {!chosen && decide.isError && attempted && (
-          <div role="alert" className="flex flex-wrap items-center gap-2 px-2 text-[13px] text-destructive">
+          <div role="alert" className="flex flex-wrap items-center gap-2 px-2 text-sm text-destructive">
             <AlertCircle className="size-4 shrink-0" aria-hidden />
             <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
               {attempted === 'skip' ? skipError(decide.error) : t('chat.decisionFailed', { option: m.options.find(o => o.id === attempted)?.label })}
@@ -1442,7 +1443,7 @@ export function ActivityBar({ bots, onTaskClick }: { bots: Bot[]; onTaskClick?: 
         <button
           key={b.id}
           onClick={() => b.currentTaskId && onTaskClick?.(b.currentTaskId)}
-          className={cn('flex h-9 shrink-0 items-center gap-2 rounded-full border bg-card pr-3 pl-1 text-[13px] outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50', b.status === 'stuck' && 'border-destructive/40')}
+          className={cn('flex h-9 shrink-0 items-center gap-2 rounded-full border bg-card pr-3 pl-1 text-sm outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50', b.status === 'stuck' && 'border-destructive/40')}
         >
           <MemberAvatar bot={b} size={28} />
           <span className="font-medium">{b.name}</span>
@@ -1588,7 +1589,7 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
             className="max-[769px]:min-w-0 max-[769px]:flex-1 max-[769px]:mb-0! max-[769px]:h-11 max-[769px]:overflow-hidden max-[769px]:whitespace-pre max-[769px]:p-0 max-[769px]:leading-[44px]! block max-h-40 min-h-10 max-lg:min-h-11 max-lg:mb-2 w-full resize-none border-0 bg-transparent px-2 py-1.5 leading-normal outline-none [field-sizing:content] placeholder:text-muted-foreground"
           />
           <div className="flex items-center gap-1 max-[769px]:contents">
-            <Button type="button" variant="ghost" size="icon" aria-label={t('chat.addImage')} title={t('chat.addImage')} onClick={() => fileRef.current?.click()} className="max-[769px]:-order-1 max-[769px]:size-11 max-[769px]:rounded-full text-muted-foreground [@media(pointer:coarse)]:size-11">
+            <Button type="button" variant="ghost" size="icon-regular" aria-label={t('chat.addImage')} title={t('chat.addImage')} onClick={() => fileRef.current?.click()} className="max-[769px]:-order-1 max-[769px]:size-11 max-[769px]:rounded-full text-muted-foreground [@media(pointer:coarse)]:size-11">
               <ImagePlus className="size-5 max-[769px]:hidden" /><Plus className="size-5! min-[769px]:hidden" />
             </Button>
             {pending.length > 0 && (
@@ -1612,8 +1613,9 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
                     type="submit"
                     size="icon-regular"
                     className={cn(
-                      'max-[769px]:rounded-full max-[769px]:bg-transparent! max-[769px]:text-primary-ink ms-auto',
-                      isEmpty && 'cursor-not-allowed opacity-40 hover:bg-primary active:translate-y-0',
+                      'max-[769px]:rounded-full ms-auto',
+                      canSend && 'max-[769px]:bg-transparent! max-[769px]:text-primary-ink',
+                      isEmpty && 'cursor-not-allowed border-border bg-(--ui-disabled-surface) text-(--ui-disabled-ink) hover:bg-(--ui-disabled-surface)',
                       isSending && 'disabled:opacity-80',
                     )}
                     aria-label={sendLabel}

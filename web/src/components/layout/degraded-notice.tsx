@@ -43,13 +43,13 @@ export function DegradedNotice() {
       {visible && (
         <div
           data-testid="degraded-notice"
-          className="mx-auto flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 rounded-2xl border border-warning/35 bg-[color-mix(in_oklab,var(--pill-warning-bg)_65%,var(--card))] p-2 ps-3 text-[13px] text-foreground"
+          className="mx-auto flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 rounded-2xl border border-warning/35 bg-[color-mix(in_oklab,var(--pill-warning-bg)_65%,var(--card))] p-2 ps-3 text-sm text-foreground"
         >
           <div className="flex min-w-[13rem] flex-1 items-start gap-2 sm:items-center">
             <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-(color:--pill-warning-fg) sm:mt-0" />
             <p className="min-w-0 flex-1 leading-snug text-pretty">
               <span className="font-medium">{headline}</span>
-              <span className="block text-xs text-muted-foreground sm:ms-1.5 sm:inline sm:text-[13px]">{t('state.overviewRetry')}</span>
+              <span className="block text-xs text-muted-foreground sm:ms-1.5 sm:inline sm:text-xs">{t('state.overviewRetry')}</span>
             </p>
           </div>
           <div className="ms-auto flex shrink-0 items-center gap-1.5">

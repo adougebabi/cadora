@@ -135,13 +135,13 @@ export function ImageLightbox({
                   onClick={(e) => e.target === e.currentTarget && onIndex(null)}
                 >
                   {state === 'loading' && (
-                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 text-[13px] text-(--ui-white)/80" role="status">
+                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm text-(--ui-white)/80" role="status">
                       <Loader2 className="size-6 animate-spin" aria-hidden />
                       原图加载中
                     </div>
                   )}
                   {state === 'error' && (
-                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 px-6 text-center text-[13px] text-(--ui-white)/85" role="alert">
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 px-6 text-center text-sm text-(--ui-white)/85" role="alert">
                       <ImageOff className="size-6" aria-hidden />
                       <p>原图没加载出来，检查网络后再试一次</p>
                       <Button type="button" variant="outline" size="touch" onClick={retryLoad} className="border-(--ui-white)/30 bg-(--ui-white)/10 text-(--ui-white) hover:bg-(--ui-white)/20 hover:text-(--ui-white)">
@@ -255,7 +255,7 @@ function Thumb({
         className={cn('size-full object-cover transition-opacity hover:opacity-90', state === 'error' && 'invisible')}
       />
       {state === 'error' && (
-        <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 px-2 text-center text-[11px] text-muted-foreground">
+        <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 px-2 text-center text-xs text-muted-foreground">
           <ImageOff className="size-4" aria-hidden />
           图片没加载出来
         </span>
@@ -365,7 +365,7 @@ export function AttachTray({ conversationId, onFocusInput }: { conversationId: s
                 aria-label={`重新上传 ${p.name}`}
                 title={p.error}
                 onClick={() => retryUpload(conversationId, p.key)}
-                className="absolute inset-0 flex flex-col items-center justify-center gap-0.5 rounded-lg bg-(--ui-scrim)/55 text-[11px] text-(--ui-white) outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                className="absolute inset-0 flex flex-col items-center justify-center gap-0.5 rounded-lg bg-(--ui-scrim)/55 text-xs text-(--ui-white) outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
               >
                 <RotateCw className="size-4" aria-hidden />
                 重试
@@ -406,7 +406,7 @@ export function AttachNoticeBar({ conversationId, onFocusInput }: { conversation
       id={`attach-notice-${conversationId}`}
       role="alert"
       data-testid="attach-notice"
-      className="mx-1 mt-1 flex items-start gap-2 rounded-[10px] bg-muted py-2.5 pe-1 ps-3 text-[13px] leading-normal"
+      className="mx-1 mt-1 flex items-start gap-2 rounded-[10px] bg-muted py-2.5 pe-1 ps-3 text-sm leading-normal"
     >
       <AlertCircle className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
       <div className="min-w-0 flex-1">
@@ -507,7 +507,7 @@ export function ChatDropZone({ conversationId, children, className }: { conversa
           <div className="sticky top-[calc(50dvh-3rem)] flex flex-col items-center gap-1 px-4 py-6 text-center">
             <ImagePlus className="size-8 text-primary-ink" />
             <b className="text-base font-semibold">松手添加到消息</b>
-            <span className="text-[13px] text-muted-foreground">支持 PNG、JPG、WebP、GIF，单张不超过 {MAX_IMAGE_MB} MB</span>
+            <span className="text-xs text-muted-foreground">支持 PNG、JPG、WebP、GIF，单张不超过 {MAX_IMAGE_MB} MB</span>
           </div>
         </div>
       )}

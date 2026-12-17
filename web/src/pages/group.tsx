@@ -185,7 +185,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
               {tab === 'chat' && <>
                 <Action variant="ghost" iconOnly className="relative" aria-label={boardTotal === undefined ? '看板' : `看板（${boardTotal}）`} onClick={() => setTab('board')}>
                   <ClipboardList />
-                  {boardTotal !== undefined && <span aria-hidden className="pointer-events-none absolute top-0 end-0 min-w-4 rounded-full bg-primary px-1 text-[10px] leading-4 text-primary-foreground">{boardTotal}</span>}
+                  {boardTotal !== undefined && <span aria-hidden className="pointer-events-none absolute top-0 end-0 min-w-4 rounded-full bg-primary px-1 text-xs leading-4 text-primary-foreground">{boardTotal}</span>}
                 </Action>
                 <Action variant="ghost" iconOnly className="relative" aria-label={hasPendingKnowledge ? '项目知识，有待审提案' : '项目知识'} onClick={() => setTab('knowledge')}>
                   <BookOpen />

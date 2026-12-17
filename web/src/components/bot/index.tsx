@@ -92,7 +92,7 @@ function EnginePreferences({ bot }: { bot: Bot }) {
       )}
       {(bot.role === 'dev' || bot.role === 'design') && (
         <div role="group" aria-labelledby={`levels-${bot.id}`} className="space-y-2 pt-3">
-          <p id={`levels-${bot.id}`} className="text-[15px]">{t('bot.levels')}</p>
+          <p id={`levels-${bot.id}`} className="text-sm">{t('bot.levels')}</p>
           <p className="text-xs text-muted-foreground">{t('bot.levelsHint')}</p>
           <div className="flex flex-wrap gap-2">
             {(['small', 'medium', 'large'] as const).map((l) => (
@@ -149,13 +149,13 @@ function BotDetail({ bot, onClose, onNavigate }: { bot: Bot; onClose: () => void
           </form>
         ) : (
           <div>
-            <SheetTitle className="flex items-center justify-center gap-1 text-[20px] font-semibold">
+            <SheetTitle className="flex items-center justify-center gap-1 text-lg font-semibold">
               {bot.name}
               <Button variant="ghost" size="icon-touch" aria-label={t('bot.rename')} onClick={() => setEditing(true)}>
                 <Pencil className="size-4" />
               </Button>
             </SheetTitle>
-            <SheetDescription className="text-[13px]">
+            <SheetDescription className="text-sm">
               {t(`role.${bot.role}`)}
               {!binding.spaceId && ` · ${engineName(bot) || t('bot.noModel')}`}
               {binding.engineKey === (bot.engineKey ?? '') && bot.model ? ` · ${bot.model}` : ''}
@@ -171,13 +171,13 @@ function BotDetail({ bot, onClose, onNavigate }: { bot: Bot; onClose: () => void
       {(bot.role !== 'pm' || bot.engineKey === 'api') && <BotQuotaCard key={bot.engine} bot={bot} />}
       {bot.role === 'pm' && !bot.deleted && <ReviewHours projectId={bot.projectId} />}
 
-      <dl className="rounded-xl border bg-card p-1 text-[15px]">
+      <dl className="rounded-xl border bg-card p-1 text-sm">
         <div className="flex min-h-12 items-center gap-3 px-3">
-          <dt className="w-16 shrink-0 text-[13px] text-muted-foreground">{t('bot.status')}</dt>
+          <dt className="w-16 shrink-0 text-xs text-muted-foreground">{t('bot.status')}</dt>
           <dd className="flex min-w-0 flex-1 items-center gap-2">
             <StatusDot tone={botStatusTone[bot.status]} pulse={bot.status === 'working'} />
             {t(`botStatus.${bot.status}`)}
-            {bot.activity && <span className="truncate text-[13px] text-muted-foreground">· {bot.activity}</span>}
+            {bot.activity && <span className="truncate text-xs text-muted-foreground">· {bot.activity}</span>}
           </dd>
         </div>
         {task && (
@@ -188,7 +188,7 @@ function BotDetail({ bot, onClose, onNavigate }: { bot: Bot; onClose: () => void
               navigate({ to: '/p/$pid/task/$tid', params: { pid: bot.projectId, tid: task.id } })
             }}
           >
-            <dt className="w-16 shrink-0 text-[13px] text-muted-foreground">{t('bot.task')}</dt>
+            <dt className="w-16 shrink-0 text-xs text-muted-foreground">{t('bot.task')}</dt>
             <dd className="min-w-0 flex-1 truncate">
               <span className="mr-1.5 font-mono text-xs text-muted-foreground">{task.id}</span>
               {task.title}
@@ -197,12 +197,12 @@ function BotDetail({ bot, onClose, onNavigate }: { bot: Bot; onClose: () => void
           </button>
         )}
         <div className="flex min-h-12 items-center gap-3 px-3">
-          <dt className="w-16 shrink-0 text-[13px] text-muted-foreground">{t('bot.cost')}</dt>
+          <dt className="w-16 shrink-0 text-xs text-muted-foreground">{t('bot.cost')}</dt>
           <dd className="tabular-nums">${bot.costToday.toFixed(2)}</dd>
         </div>
         <div className="flex min-h-12 items-center gap-3 px-3">
-          <dt className="w-16 shrink-0 text-[13px] text-muted-foreground">{t('bot.lastSeen')}</dt>
-          <dd><TimeAgo at={bot.lastSeen} className="text-[15px] text-foreground" /></dd>
+          <dt className="w-16 shrink-0 text-xs text-muted-foreground">{t('bot.lastSeen')}</dt>
+          <dd><TimeAgo at={bot.lastSeen} className="text-sm text-foreground" /></dd>
         </div>
       </dl>
       <SwitchField id={`detail-bot-enabled-${bot.id}`} label={t('bot.enabled')}
@@ -260,8 +260,8 @@ export function MemberSheet() {
     <Sheet open={!!pid} onOpenChange={(o) => !o && openMembers(null)}>
       <SheetContent side="bottom" className={sheetClass}>
         <div className="px-4 pt-5">
-          <SheetTitle className="text-[17px] font-semibold">{t('group.members')} · {list.length}</SheetTitle>
-          <SheetDescription className="text-[13px]">{t('group.membersHint')}</SheetDescription>
+          <SheetTitle className="text-lg font-semibold">{t('group.members')} · {list.length}</SheetTitle>
+          <SheetDescription className="text-sm">{t('group.membersHint')}</SheetDescription>
         </div>
         <ul className="px-2">
           {list.map((b) => (
@@ -270,10 +270,10 @@ export function MemberSheet() {
                 <MemberAvatar bot={b} size={44} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <span className="text-[15px] font-medium">{b.name}</span>
+                    <span className="text-sm font-medium">{b.name}</span>
                     <Pill tone="neutral">{t(`role.${b.role}`)}</Pill>
                   </div>
-                  <p className="truncate text-[13px] text-muted-foreground">
+                  <p className="truncate text-xs text-muted-foreground">
                     {b.activity ?? t(`botStatus.${b.status}`)} · {engineName(b) || t('bot.noModel')}
                   </p>
                 </div>

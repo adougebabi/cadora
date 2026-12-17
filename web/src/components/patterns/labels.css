@@ -14,17 +14,17 @@
 }
 
 [data-pattern-badge] {
-  padding-block: var(--ui-space-4);
+  min-block-size: var(--ui-space-24);
 }
 
 [data-pattern-badge="success"] {
-  background: var(--pill-success-bg);
-  color: var(--pill-success-fg);
+  background: var(--ui-pill-success-bg);
+  color: var(--ui-success-ink);
 }
 
 [data-pattern-badge="warning"] {
-  background: var(--pill-warning-bg);
-  color: var(--pill-warning-fg);
+  background: var(--ui-pill-warning-bg);
+  color: var(--ui-warning-ink);
 }
 
 [data-pattern-badge="danger"] {

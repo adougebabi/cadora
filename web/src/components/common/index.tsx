@@ -101,7 +101,7 @@ export function PageHeader({ title, subtitle, back, actions }: { title: ReactNod
           </Action>
         )}
         <div className={cn('min-w-0 flex-1', !back && 'pl-2 lg:pl-0')}>
-          <h1 className="truncate text-[17px] leading-tight font-semibold">{title}</h1>
+          <h1 className="truncate text-lg leading-tight font-semibold">{title}</h1>
           {subtitle && <div className="truncate text-xs text-muted-foreground">{subtitle}</div>}
         </div>
         {actions && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
@@ -147,8 +147,8 @@ export function ErrorState({ onRetry, title, detail, retry }: { onRetry: () => v
       <div className="mb-3 flex size-12 items-center justify-center rounded-full bg-destructive/12 text-destructive">
         <AlertTriangle className="size-5" />
       </div>
-      <p className="text-[15px] font-medium">{title ?? t('state.errorTitle')}</p>
-      <p className="mt-1 max-w-xs text-[13px] text-muted-foreground">{detail ?? t('state.errorDetail')}</p>
+      <p className="text-sm font-medium">{title ?? t('state.errorTitle')}</p>
+      <p className="mt-1 max-w-xs text-xs text-muted-foreground">{detail ?? t('state.errorDetail')}</p>
       <Action variant="secondary" className="mt-4" onClick={onRetry}>
         <RotateCw />
         {retry ?? t('state.retry')}

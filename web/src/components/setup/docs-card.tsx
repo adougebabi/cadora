@@ -23,7 +23,7 @@ export function DocsSection({ projectId, target }: { projectId: string; target: 
   if (docs.data?.state === 'none') return null
   return (
     <section className="space-y-2" aria-labelledby="docs-title">
-      <h2 id="docs-title" className="flex items-center justify-between px-1 text-[13px] font-medium text-muted-foreground">
+      <h2 id="docs-title" className="flex items-center justify-between px-1 text-xs font-medium text-muted-foreground">
         <span>{t('onboard.docs.title')}</span>
         <span className="text-xs font-normal">{t('onboard.docs.byBranch', { branch: docs.data?.target ?? target })}</span>
       </h2>
@@ -43,7 +43,7 @@ export function DocsSection({ projectId, target }: { projectId: string; target: 
 function Checking() {
   const { t } = useTranslation()
   return (
-    <Card as="div" width="wide" aria-busy="true">
+    <Card as="div" aria-busy="true">
       <ListRow
         label={t('onboard.docs.checking')}
         actions={<Badge tone="running" icon={<Loader2 className="animate-spin" />}>{t('onboard.docs.checkingPill')}</Badge>}
@@ -57,7 +57,7 @@ function Checking() {
 function Failed({ detail, onRetry, pending }: { detail: string; onRetry: () => void; pending?: boolean }) {
   const { t } = useTranslation()
   return (
-    <Card as="div" width="wide">
+    <Card as="div">
       <ListRow leading={<Badge tone="danger">{t('onboard.docs.errorTitle')}</Badge>} />
       <pre className="overflow-x-auto rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 font-mono text-xs whitespace-pre-wrap text-destructive select-text">{detail}</pre>
       <p className="max-w-[62ch] text-xs text-muted-foreground">{t('onboard.docs.errorHint')}</p>
@@ -77,7 +77,7 @@ function DocsBody({ projectId, docs }: { projectId: string; docs: DocsCheck }) {
   switch (docs.state) {
     case 'ok':
       return (
-        <Card as="div" width="wide">
+        <Card as="div">
           <ListRow meta={<Badge tone="success">
             <span>
               {docs.claudeMd && docs.direction ? (
@@ -109,9 +109,9 @@ function Missing({ projectId, docs }: { projectId: string; docs: DocsCheck }) {
 
   if (proposal?.state === 'open') {
     return (
-      <Card as="div" width="wide">
+      <Card as="div">
         <ListRow label={t('onboard.docs.pendingTitle')} actions={<Badge tone="info" icon={<CircleDashed />}>{t('onboard.docs.pendingPill')}</Badge>} />
-        <p className="max-w-[62ch] text-[13px] text-pretty">
+        <p className="max-w-[62ch] text-sm text-pretty">
           <Trans i18nKey="onboard.docs.pendingText" components={{ c: <Code /> }} />
         </p>
         <div>
@@ -125,9 +125,9 @@ function Missing({ projectId, docs }: { projectId: string; docs: DocsCheck }) {
   }
   if (proposal?.state === 'approved' || proposal?.state === 'applied') {
     return (
-      <Card as="div" width="wide">
+      <Card as="div">
         <ListRow label={t('onboard.docs.approvedTitle')} actions={<Badge tone="neutral" icon={<CircleDashed />}>{t('onboard.docs.approvedPill')}</Badge>} />
-        <p className="max-w-[62ch] text-[13px] text-pretty text-muted-foreground">
+        <p className="max-w-[62ch] text-xs text-pretty text-muted-foreground">
           <Trans i18nKey="onboard.docs.approvedText" values={{ branch: docs.target }} components={{ c: <Code /> }} />
         </p>
       </Card>
@@ -139,9 +139,9 @@ function Missing({ projectId, docs }: { projectId: string; docs: DocsCheck }) {
   const label = failed ? t('onboard.docs.retry') : proposal?.state === 'rejected' ? t('onboard.docs.draftAgain') : t('onboard.docs.draft')
   const npm = docs.node && docs.packageManager === 'npm'
   return (
-    <Card as="div" width="wide">
+    <Card as="div">
       <ListRow label={t('onboard.docs.missingTitle')} actions={<Badge tone="warning">{t('onboard.docs.missingPill')}</Badge>} />
-      <p className="max-w-[62ch] text-[13px] text-pretty">
+      <p className="max-w-[62ch] text-sm text-pretty">
         <Trans i18nKey="onboard.docs.missingText" components={{ c: <Code /> }} />
       </p>
       {npm && (

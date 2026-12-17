@@ -49,7 +49,7 @@ export function EngineBindingSelect({ choices, current, change, disabled }: {
       </Control>
       <SelectContent alignItemWithTrigger={false} side="top">
         {choices.map(binding => (
-          <SelectItem key={bindingValue(binding)} value={bindingValue(binding)} className="min-h-11 text-[15px]">
+          <SelectItem key={bindingValue(binding)} value={bindingValue(binding)} className="min-h-11 text-sm">
             {binding.spaceName} · {binding.engineName}
             {!binding.available && <span className="ml-2 text-xs text-muted-foreground">受限</span>}
           </SelectItem>
@@ -98,11 +98,11 @@ export function AddBotSheet({ projectId, open, onOpenChange }: { projectId: stri
           }}
         >
           <div>
-            <SheetTitle className="text-[17px] font-semibold">{t('addBot.title')}</SheetTitle>
-            <SheetDescription className="text-[13px]">{t('addBot.engineHint')}</SheetDescription>
+            <SheetTitle className="text-lg font-semibold">{t('addBot.title')}</SheetTitle>
+            <SheetDescription className="text-sm">{t('addBot.engineHint')}</SheetDescription>
           </div>
           <div className="grid gap-1 [&_button]:flex-1">
-            <p className="text-[13px] text-muted-foreground">{t('addBot.role')}</p>
+            <p className="text-xs text-muted-foreground">{t('addBot.role')}</p>
             <Segmented<Role>
               label={t('addBot.role')}
               value={role}
@@ -114,7 +114,7 @@ export function AddBotSheet({ projectId, open, onOpenChange }: { projectId: stri
             <Control kind="input" maxLength={16} placeholder={defaultName} value={name} onChange={(e) => setName(e.target.value)} />
           </Field>
           <fieldset className="space-y-2">
-            <legend className="text-[13px] text-muted-foreground">{t('addBot.engine')}</legend>
+            <legend className="text-xs text-muted-foreground">{t('addBot.engine')}</legend>
             <EngineBindingSelect choices={choices} current={chosen} change={setBinding} />
           </fieldset>
           <ActionRow primary={{ type: 'submit', disabled: !chosen, busy: add.isPending, children: t('addBot.add') }} />

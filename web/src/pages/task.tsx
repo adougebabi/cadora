@@ -78,7 +78,7 @@ function ApiRecovery({ task }: { task: Task }) {
   const instance = engines.data?.find(e => e.key === task.instanceId)?.instance
   const ready = instance?.enabled && apiReady(instance)
   return (
-    <div className="space-y-2 text-[13px]">
+    <div className="space-y-2 text-sm">
       {space && limit && limit.state === 'limited' && <dl><EngineLimit spaceId={space.id} instanceName={instance?.name ?? task.instanceName} spaceName={space.name} engine={limit} /></dl>}
       {(!task.quotaTarget || limit?.state === 'ok') && <p className="flex items-start gap-2 rounded-lg bg-muted p-3">
         <CircleAlert className="mt-0.5 size-4 shrink-0 text-warning-ink" />
@@ -216,7 +216,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
               <Section title={t('task.flags')}>
                 <ul className="space-y-2">
                   {flags.map((f) => (
-                    <li key={f} className="flex items-start gap-2 rounded-lg border bg-card p-3 text-[13px]">
+                    <li key={f} className="flex items-start gap-2 rounded-lg border bg-card p-3 text-sm">
                       <NotebookPen className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                       {f}
                     </li>
@@ -227,7 +227,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
 
             {task.state === 'awaiting_merge' && (
               <ActionRow
-                className="mx-auto max-w-3xl"
+                className="ui-page-content"
                 others={[{
                   children: t('task.actions.back'),
                   disabled: act.isPending,
@@ -242,7 +242,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
             )}
           </div>
           <div className="min-w-0 @max-4xl:order-last @max-4xl:p-4">
-            <DetailCard title="执行时间线" width="wide">
+            <DetailCard title="执行时间线">
               {task.stepSkips?.slice().reverse().map((record, i) => <SkipRecord key={i} record={record} />)}
               <QueryView query={runs} loading={<Skeleton className="h-20 w-full rounded-xl" />} empty={lastSkip ? <></> : <p className="text-muted-foreground">暂无运行记录，任务启动后将在这里显示日志</p>}>
                 {() => (
@@ -310,20 +310,20 @@ function RelatedTaskRow({ task, pid, bots }: { task: Task; pid: string; bots?: T
         className="group/related"
       >
         <span className="min-w-0 flex-1 space-y-1">
-          <span className="block text-[15px] leading-5">
+          <span className="block text-sm leading-5">
             <span className="font-mono text-xs text-muted-foreground tabular-nums">{task.id}</span>{' '}
             {task.title}
           </span>
           {bots && task.state === 'canceled' && task.parkedReason?.trim() && (
-            <span className="block text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{blockedReason(task)}</span>
+            <span className="block text-xs text-muted-foreground [overflow-wrap:anywhere]">{blockedReason(task)}</span>
           )}
           {blocked && (
-            <span className="block text-[13px] font-medium text-warning-ink [overflow-wrap:anywhere]">
+            <span className="block text-sm font-medium text-warning-ink [overflow-wrap:anywhere]">
               {blockedReason(task) || t(`taskState.${displayState(task)}`)}
             </span>
           )}
           {bots && (
-            <span className="flex flex-wrap gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
+            <span className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
               <TaskLevels task={task} />
               <span data-icon-hint className="inline-flex min-w-0 items-center gap-1 [overflow-wrap:anywhere]">
                 {bot ? <MemberAvatar bot={bot} completed={task.state === 'done'} size={16} /> : <Bot className="size-4 shrink-0" aria-label="执行 bot" />}
@@ -384,20 +384,20 @@ function DesignSection({ task, pid }: { task: DetailTask; pid: string }) {
   const areas = task.areas?.filter(hasValue).join('、')
   if (!reason && !components && !areas && !other && !skip && !gate) return null
   return (
-    <DetailCard title="设计方案 & 判断依据" width="wide">
+    <DetailCard title="设计方案 & 判断依据">
       {reason && <p className="leading-relaxed"><InlineMarkdown text={reason} /></p>}
       {hasValue(task.summary) && task.summary !== reason && <p><InlineMarkdown text={task.summary} /></p>}
-      {(components || areas) && <div className="flex flex-wrap gap-x-5 gap-y-1 text-[13px] text-muted-foreground">
+      {(components || areas) && <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
         {components && <span>涉及组件　{components}</span>}
         {areas && <span>修改范围　{areas}</span>}
       </div>}
       {(other || skip || gate) && <div className="space-y-4">
-        <dl className="grid grid-cols-[minmax(88px,104px)_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2 text-[15px]">
+        <dl className="grid grid-cols-[minmax(88px,104px)_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2 text-sm">
           {other && (
             <>
-              <dt className="text-[13px] text-muted-foreground">{task.kind === 'design' ? t('task.design.devTask') : t('task.design.designTask')}</dt>
+              <dt className="text-xs text-muted-foreground">{task.kind === 'design' ? t('task.design.devTask') : t('task.design.designTask')}</dt>
               <dd className="m-0 min-w-0">
-                <Link to="/p/$pid/task/$tid" params={{ pid, tid: other }} className="font-mono text-[13px] underline-offset-4 hover:underline">
+                <Link to="/p/$pid/task/$tid" params={{ pid, tid: other }} className="font-mono text-sm underline-offset-4 hover:underline">
                   {other}
                 </Link>
               </dd>
@@ -405,11 +405,11 @@ function DesignSection({ task, pid }: { task: DetailTask; pid: string }) {
           )}
           {skip && (
             <>
-              <dt className="text-[13px] text-muted-foreground">{t('task.design.skipped')}</dt>
+              <dt className="text-xs text-muted-foreground">{t('task.design.skipped')}</dt>
               <dd className="m-0 min-w-0">
                 {t('task.design.skippedBy', { who: skip.by === 'person' ? t('task.design.you') : skip.by })}
                 <span className="text-muted-foreground"> · </span>
-                <time dateTime={new Date(skip.at).toISOString()} className="text-[13px] text-muted-foreground tabular-nums">
+                <time dateTime={new Date(skip.at).toISOString()} className="text-xs text-muted-foreground tabular-nums">
                   {formatBeijingDateTime(skip.at)}
                 </time>
               </dd>
@@ -421,7 +421,7 @@ function DesignSection({ task, pid }: { task: DetailTask; pid: string }) {
             <Action disabled={!gate.allowed || act.isPending} aria-describedby={reasonId} onClick={() => setConfirming(true)}>
               {t('task.design.skip')}
             </Action>
-            <p id={reasonId} className="min-w-0 text-[13px] text-muted-foreground">
+            <p id={reasonId} className="min-w-0 text-xs text-muted-foreground">
               {gate.allowed ? t('task.design.skipHint') : gate.reason}
             </p>
           </div>
@@ -484,7 +484,7 @@ function ParkedReasonBox({ task }: { task: Task }) {
   })
   const expandable = Boolean(brief && brief !== full)
   return (
-    <div className="flex items-start gap-1.5 rounded-lg bg-warning/10 p-3 text-[13px] text-warning-ink">
+    <div className="flex items-start gap-1.5 rounded-lg bg-warning/10 p-3 text-sm text-warning-ink">
       <CircleAlert className="mt-0.5 size-4 shrink-0" />
       <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
         <p className={expandable ? 'font-medium' : undefined}>{expandable ? brief : full}</p>
@@ -514,7 +514,7 @@ function WaitingReasonBox({ task, reason, pid }: { task: Task; reason: string; p
   })
   const expandable = Boolean(brief && brief !== full && isRawDiagnosticReason(reason))
   return (
-    <div role="status" className="flex items-start gap-2 rounded-lg border bg-muted px-3 py-2.5 text-[13px] leading-relaxed">
+    <div role="status" className="flex items-start gap-2 rounded-lg border bg-muted px-3 py-2.5 text-sm leading-relaxed">
       <Clock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
       <div className="min-w-0 flex-1 space-y-0.5">
         <div className="font-medium text-foreground">
@@ -542,7 +542,7 @@ function WaitingReasonBox({ task, reason, pid }: { task: Task; reason: string; p
 function SkipRecord({ record }: { record: StepSkip }) {
   const date = new Date(record.at)
   return (
-    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2 text-[13px] [overflow-wrap:anywhere]">
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2 text-sm [overflow-wrap:anywhere]">
       <span>已跳过{record.step}，{record.next}</span>
       <span className="text-muted-foreground">{record.by} · {record.source}</span>
       <time className="tabular-nums text-muted-foreground" dateTime={date.toISOString()}>{formatBeijingFullDateTime(record.at)}</time>
@@ -576,7 +576,7 @@ function RunRow({ run: r, spaceName, latest }: { run: Run; spaceName?: string; l
         className="w-full text-left"
       >
         <StatusDot tone={r.state !== 'succeeded' ? runTone[r.state] : r.kind === 'dev' ? 'primary' : r.kind === 'integrate' ? 'neutral' : 'success'} pulse={r.state === 'running'} />
-        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           <strong className="text-sm font-semibold text-foreground">{r.kind === 'dev' ? '执行' : t(`runKind.${r.kind}`)}</strong>
           {!!r.startedAt && <TimeAgo at={r.startedAt} />}
           {r.state !== 'succeeded' && <Badge tone={r.state === 'running' ? 'running' : runTone[r.state]}>{r.state === 'running' ? '进行中' : t(`run.${r.state}`)}</Badge>}
@@ -634,7 +634,7 @@ function AcceptanceProgress({ result }: { result: AcceptanceResult }) {
   const pct = result.total ? Math.round((Math.max(0, (result.current ?? 1) - 1) / result.total) * 100) : undefined
   return (
     <DetailCard title="验收进度">
-      <div role="status" className="space-y-2 text-[13px] tabular-nums">
+      <div role="status" className="space-y-2 text-sm tabular-nums">
         <p className="flex items-baseline justify-between gap-2">
           <span className="text-foreground">{step ? `正在跑${step}` : '正在准备验收环境'}</span>
           <span className="text-muted-foreground">已运行 {formatElapsed(result.elapsedSec) ?? '未知'}</span>
@@ -667,8 +667,8 @@ function CheckRow({ check: c }: { check: CheckResult }) {
         )}
       </div>
       {c.status === 'baseline_fail' && <p className="mt-1 text-xs text-muted-foreground">{t('task.baselineHint')}</p>}
-      {failed && hasValue(c.summary) && <p className="mt-1 text-[13px] text-destructive">{c.summary}</p>}
-      {unverified && hasValue(c.summary) && <p className="mt-1 text-[13px] text-muted-foreground">{c.summary}</p>}
+      {failed && hasValue(c.summary) && <p className="mt-1 text-sm text-destructive">{c.summary}</p>}
+      {unverified && hasValue(c.summary) && <p className="mt-1 text-xs text-muted-foreground">{c.summary}</p>}
       {failed && hasValue(c.output) && (
         <>
           <Action variant="ghost" size="compact" onClick={() => setOpen((v) => !v)} aria-expanded={open}>

@@ -41,7 +41,7 @@ function QuotaError({ error, onRetry }: { error: unknown; onRetry: () => void })
   const { t } = useTranslation()
   const msg = error instanceof Error && error.message ? error.message : t('quota.loadFailed')
   return (
-    <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-muted px-3 py-2.5 text-[13px]">
+    <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-muted px-3 py-2.5 text-sm">
       <TriangleAlert className="size-4 shrink-0 text-warning-ink" aria-hidden />
       <span className="min-w-0 flex-1 text-pretty">{msg}</span>
       <Button variant="outline" size="touch" onClick={onRetry}>
@@ -86,22 +86,22 @@ function BotTotals({ usage, w }: { usage: TokenTotals; w: QuotaWindowView }) {
   const unknown = !none && usage.knownRuns === 0
   const value = (n: number) => (none ? <span className="text-muted-foreground">{t('quota.noRuns')}</span> : unknown ? <Unknown reason={usage.unknownReason} /> : <Tokens n={n} />)
   return (
-    <dl className="grid grid-cols-[minmax(88px,104px)_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2 text-[15px]">
-      <dt className="text-[13px] text-muted-foreground">{t('quota.windowLabel')}</dt>
-      <dd className="m-0 min-w-0 text-[13px]"><WindowRange w={w} /></dd>
-      <dt className="text-[13px] text-muted-foreground">{t('quota.input')}</dt>
+    <dl className="grid grid-cols-[minmax(88px,104px)_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2 text-sm">
+      <dt className="text-xs text-muted-foreground">{t('quota.windowLabel')}</dt>
+      <dd className="m-0 min-w-0 text-sm"><WindowRange w={w} /></dd>
+      <dt className="text-xs text-muted-foreground">{t('quota.input')}</dt>
       <dd className="m-0 min-w-0 tabular-nums">{value(usage.input)}</dd>
-      <dt className="text-[13px] text-muted-foreground">{t('quota.output')}</dt>
+      <dt className="text-xs text-muted-foreground">{t('quota.output')}</dt>
       <dd className="m-0 min-w-0 tabular-nums">{value(usage.output)}</dd>
-      <dt className="text-[13px] text-muted-foreground">{t('quota.runs')}</dt>
+      <dt className="text-xs text-muted-foreground">{t('quota.runs')}</dt>
       <dd className="m-0 min-w-0 tabular-nums">
         {t('quota.runCount', { count: usage.runs })}
-        {usage.unknownRuns > 0 && <span className="text-[13px] text-muted-foreground">{t('quota.someUnknown', { count: usage.unknownRuns })}</span>}
+        {usage.unknownRuns > 0 && <span className="text-xs text-muted-foreground">{t('quota.someUnknown', { count: usage.unknownRuns })}</span>}
       </dd>
       {usage.unknownRuns > 0 && usage.unknownReason && (
         <>
-          <dt className="text-[13px] text-muted-foreground">{t('quota.unknownWhy')}</dt>
-          <dd className="m-0 min-w-0 text-[13px] text-pretty [overflow-wrap:anywhere]">{usage.unknownReason}</dd>
+          <dt className="text-xs text-muted-foreground">{t('quota.unknownWhy')}</dt>
+          <dd className="m-0 min-w-0 text-sm text-pretty [overflow-wrap:anywhere]">{usage.unknownReason}</dd>
         </>
       )}
     </dl>
@@ -116,7 +116,7 @@ function WindowMeter({ w }: { w: QuotaWindowState }) {
   const pct = w.utilization == null ? null : Math.round(Math.min(1, Math.max(0, w.utilization)) * 100)
   return (
     <div className="space-y-1.5">
-      <div className="flex items-baseline justify-between gap-2 text-[13px]">
+      <div className="flex items-baseline justify-between gap-2 text-sm">
         <span>{name}</span>
         <span className="tabular-nums">{pct == null ? <Unknown /> : t('quota.used', { pct })}</span>
       </div>
@@ -140,9 +140,9 @@ function SourcePill({ source }: { source?: 'engine' | 'local' }) {
 function ApiAccountLimit({ account }: { account: AccountQuota }) {
   const spaces = useSpaces()
   const engine = spaces.data?.find(s => s.id === account.spaceId)?.engines.find(e => e.name === account.engine)
-  if (!engine) return <p className="text-[13px]">{account.limitReason}</p>
+  if (!engine) return <p className="text-sm">{account.limitReason}</p>
   if (engine.state !== 'limited') return null
-  return <dl className="text-[13px]"><EngineLimit engine={engine} spaceId={account.spaceId} /></dl>
+  return <dl className="text-sm"><EngineLimit engine={engine} spaceId={account.spaceId} /></dl>
 }
 
 function AccountBlock({ a, me, projectId }: { a: AccountQuota; me?: string; projectId?: string }) {
@@ -154,7 +154,7 @@ function AccountBlock({ a, me, projectId }: { a: AccountQuota; me?: string; proj
       <div className="flex items-start gap-2">
         <Server className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
         <div className="min-w-0 flex-1">
-          <p className="text-[15px] font-medium [overflow-wrap:anywhere]">{t('quota.account', { space: a.spaceName, engine: a.engine })}</p>
+          <p className="text-sm font-medium [overflow-wrap:anywhere]">{t('quota.account', { space: a.spaceName, engine: a.engine })}</p>
           <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{a.engine === 'API 引擎' ? '模型接口 · 按空间单独记录' : a.account ? t('quota.accountName', { name: a.account }) : t('quota.accountBySpace')}</p>
         </div>
         {a.state === 'limited' && (
@@ -163,7 +163,7 @@ function AccountBlock({ a, me, projectId }: { a: AccountQuota; me?: string; proj
       </div>
 
       {a.engine === 'API 引擎' ? <ApiAccountLimit account={a} /> : a.state === 'limited' && (
-        <div role="status" className="space-y-1.5 rounded-md bg-muted px-3 py-2.5 text-[13px]">
+        <div role="status" className="space-y-1.5 rounded-md bg-muted px-3 py-2.5 text-sm">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium">{a.limitedUntil ? t('quota.pausedUntil', { at: at(a.limitedUntil) }) : t('quota.paused')}</span>
             <SourcePill source={a.limitSource} />
@@ -182,14 +182,14 @@ function AccountBlock({ a, me, projectId }: { a: AccountQuota; me?: string; proj
           </p>
         </div>
       ) : (
-        <p className="flex items-start gap-1.5 text-[13px] text-muted-foreground">
+        <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
           <CircleHelp className="mt-0.5 size-4 shrink-0" aria-hidden />
           <span className="min-w-0 text-pretty">{t('quota.windowsUnknown')}{a.reason ? `：${a.reason}` : ''}</span>
         </p>
       )}
 
       {a.bots.length === 0 ? (
-        <p className="text-[13px] text-muted-foreground">{t('quota.noBots')}</p>
+        <p className="text-xs text-muted-foreground">{t('quota.noBots')}</p>
       ) : (
         <table className="w-full border-collapse">
           <caption className="pb-1.5 text-left text-xs text-muted-foreground">{t('quota.perBot')}</caption>
@@ -250,13 +250,13 @@ function LimitList({ limits }: { limits: LimitEvent[] }) {
   const id = useId()
   return (
     <div className="space-y-2 border-t pt-3">
-      <h4 id={id} className="text-[13px] font-medium">{t('quota.limits')}</h4>
+      <h4 id={id} className="text-sm font-medium">{t('quota.limits')}</h4>
       {limits.length === 0 ? (
-        <p className="text-[13px] text-muted-foreground">{t('quota.noLimits')}</p>
+        <p className="text-xs text-muted-foreground">{t('quota.noLimits')}</p>
       ) : (
         <ul aria-labelledby={id} className="space-y-3">
           {limits.map((l) => (
-            <li key={l.runId} className="space-y-1 text-[13px]">
+            <li key={l.runId} className="space-y-1 text-sm">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="tabular-nums">{at(l.at)}</span>
                 <span className="text-muted-foreground">{l.spaceName} · {l.engine} · <span className="font-mono text-xs">{l.runId}</span></span>
@@ -264,7 +264,7 @@ function LimitList({ limits }: { limits: LimitEvent[] }) {
               </div>
               <p className="text-pretty text-muted-foreground [overflow-wrap:anywhere]">{l.detail}</p>
               <details className="group">
-                <summary className="flex min-h-11 cursor-pointer items-center text-[13px] text-primary-ink outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/50 rounded-md">
+                <summary className="flex min-h-11 cursor-pointer items-center text-sm text-primary-ink outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/50 rounded-md">
                   {t('quota.raw')}
                 </summary>
                 <pre className="max-h-48 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap select-text [overflow-wrap:anywhere]">{l.raw || t('quota.rawEmpty')}</pre>
@@ -287,7 +287,7 @@ export function BotQuotaCard({ bot }: { bot: Bot }) {
     <section aria-labelledby={id} aria-busy={q.isFetching || undefined} className="space-y-3 rounded-xl border bg-card p-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <h3 id={id} className="text-[15px]">{t('quota.title')}</h3>
+          <h3 id={id} className="text-sm">{t('quota.title')}</h3>
           <p className="text-xs text-muted-foreground">{t('quota.hint', { engine: bot.engine })}</p>
         </div>
         <WindowSwitch value={win} onChange={setWin} />
@@ -295,7 +295,7 @@ export function BotQuotaCard({ bot }: { bot: Bot }) {
       <QueryView query={q} loading={<Loading />} empty={null} error={(retry) => <QuotaError error={q.error} onRetry={retry} />}>
         {(d) =>
           d.noQuota ? (
-            <p className="text-[13px] text-muted-foreground">{t('quota.noQuota')}</p>
+            <p className="text-xs text-muted-foreground">{t('quota.noQuota')}</p>
           ) : (
             <>
               {q.isError && <QuotaError error={q.error} onRetry={() => q.refetch()} />}

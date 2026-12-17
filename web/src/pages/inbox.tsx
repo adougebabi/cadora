@@ -1,4 +1,4 @@
-import { Action, ListRow, Text } from '@/components/patterns'
+import { Action, Card, EmptyState as PatternEmptyState, ListRow, Text } from '@/components/patterns'
 import { DesktopConversationHeader } from '@/components/layout/desktop-conversation-header'
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { MergeShots } from '@/components/task/verification-shots'
@@ -189,7 +189,7 @@ export default function InboxPage() {
   const sourceBot = (item: InboxItem) => activeBots?.find(b => b.projectId === item.projectId && b.currentTaskId === item.taskId)
 
   const content = (
-    <div className={cn('flex-1 space-y-6 px-2 py-2 lg:px-6', desktop && 'max-lg:pb-[calc(6rem+env(safe-area-inset-bottom))]')}>
+    <div className={cn('ui-page-content flex-1 space-y-6 py-2', desktop && 'max-lg:pb-[calc(6rem+env(safe-area-inset-bottom))]')}>
       <QueryView
         query={{ ...inbox, data: inbox.data && { items: inbox.data, history } }}
         isEmpty={data => !data.items.length && !data.history.length}
@@ -200,6 +200,10 @@ export default function InboxPage() {
           <>
             {list.length === 0 && history.length > 0 && filter === 'all' && (
               <EmptyState icon={<CheckCheck className="size-5" />} title={t('inbox.allClear')} detail={t('inbox.allClearDetail')} />
+            )}
+            {filter !== 'all' && !list.some(item => shown(item.kind)) && !history.some(({ item }) => shown(item.kind)) && (
+              <PatternEmptyState scope="section" reason="filtered" title="没有匹配的收件箱事项"
+                action={{ children: '重置筛选', onClick: () => setFilter('all') }} />
             )}
             {[false, true].map(waiting => {
               const group = list.filter(item => !!item.waiting === waiting && shown(item.kind)).sort(newestFirst)
@@ -286,7 +290,7 @@ function HandledSection({ entries, open, onToggle }: { entries: Handled[]; open:
           type="button"
           aria-expanded={open}
           onClick={onToggle}
-          className="-mx-1 flex min-h-11 w-[calc(100%+0.5rem)] items-center gap-1 rounded-lg px-2 text-[13px] font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="-mx-1 flex min-h-11 w-[calc(100%+0.5rem)] items-center gap-1 rounded-lg px-2 text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
         >
           <span>已处理</span>
           <span className="tabular-nums">{entries.length}</span>
@@ -294,7 +298,7 @@ function HandledSection({ entries, open, onToggle }: { entries: Handled[]; open:
         </button>
       </h2>
       {open && (
-        <ul className="divide-y divide-border/60 rounded-2xl border border-border/60 bg-card">
+        <Card render={<ul />} padding="flush" className="divide-y divide-border/60 gap-0!">
           {entries.map(({ item, outcome, at }) => {
             const project = projects.data?.find(p => p.id === item.projectId)
             return (
@@ -312,7 +316,7 @@ function HandledSection({ entries, open, onToggle }: { entries: Handled[]; open:
               </ListRow>
             )
           })}
-        </ul>
+        </Card>
       )}
     </section>
   )
@@ -412,7 +416,7 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
             {t(`inbox.kind.${item.kind}`)}
           </Pill>
           {(project || source) && (
-            <span className="flex min-w-0 flex-1 basis-32 items-center gap-1 text-[13px] font-medium text-foreground" data-testid="inbox-source">
+            <span className="flex min-w-0 flex-1 basis-32 items-center gap-1 text-sm font-medium text-foreground" data-testid="inbox-source">
               {source && <span className="shrink-0 max-w-full [overflow-wrap:anywhere]">{source}</span>}
               {project && source && <span aria-hidden>·</span>}
               {project && (
@@ -420,7 +424,7 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
                   to="/p/$pid/group"
                   params={{ pid: project.id }}
                   title={project.name}
-                  className="relative min-h-0! min-w-0 max-w-full truncate rounded-sm text-[13px] underline-offset-2 outline-none after:absolute after:top-1/2 after:left-1/2 after:h-11 after:w-full after:min-w-11 after:-translate-x-1/2 after:-translate-y-1/2 hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+                  className="relative min-h-0! min-w-0 max-w-full truncate rounded-sm text-sm underline-offset-2 outline-none after:absolute after:top-1/2 after:left-1/2 after:h-11 after:w-full after:min-w-11 after:-translate-x-1/2 after:-translate-y-1/2 hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
                 >
                   {project.name.split(' · ')[0]}
                 </Link>

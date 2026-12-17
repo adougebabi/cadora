@@ -110,8 +110,8 @@ function ErrorCard({ report, chunk, onRetry }: { report: string; chunk: boolean;
       className="w-full max-w-[30rem] self-start rounded-2xl border bg-card sm:self-auto"
     >
       <div className="flex flex-col gap-1.5 px-5 pt-5 pb-4">
-        <h2 id="content-error-title" className="text-[17px] leading-snug font-semibold text-balance">{chunk ? '页面已更新，刷新一下就好' : '这页出错了'}</h2>
-        <p className="text-[13px] leading-relaxed text-pretty text-muted-foreground">
+        <h2 id="content-error-title" className="text-sm leading-snug font-semibold text-balance">{chunk ? '页面已更新，刷新一下就好' : '这页出错了'}</h2>
+        <p className="text-xs leading-relaxed text-pretty text-muted-foreground">
           {chunk ? '页面资源加载失败，刷新后会重新加载，没发出去的草稿会保留。' : '可以重试，或先去别的页面。'}
         </p>
         <div className="mt-3 flex">
@@ -131,7 +131,7 @@ function ErrorCard({ report, chunk, onRetry }: { report: string; chunk: boolean;
       </div>
       <div className="px-1.5 pb-1.5">
         <details className="group rounded-lg bg-muted">
-          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 text-[13px] text-muted-foreground outline-none select-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 text-xs text-muted-foreground outline-none select-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
             <ChevronRight aria-hidden className="size-4 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none" />
             技术细节
           </summary>
@@ -140,7 +140,7 @@ function ErrorCard({ report, chunk, onRetry }: { report: string; chunk: boolean;
               data-testid="content-error-detail"
               tabIndex={0}
               aria-label="错误信息与组件栈"
-              className="max-h-56 overflow-auto font-mono text-[11px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground/80 select-text outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="max-h-56 overflow-auto font-mono text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground/80 select-text outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
             >
               {report}
             </pre>

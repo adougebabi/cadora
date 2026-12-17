@@ -52,7 +52,7 @@ export function EngineBinding({ bot, onClose }: { bot: Bot; onClose: () => void 
 
   return (
     <Card as="section" aria-labelledby={`${id}-title`}>
-      <h3 id={`${id}-title`} className="text-[15px] font-semibold text-foreground">引擎绑定</h3>
+      <h3 id={`${id}-title`} className="text-sm font-semibold text-foreground">引擎绑定</h3>
       <Inset aria-live="polite">
         <dl className="grid gap-1">
           <dt className="text-xs text-muted-foreground">当前绑定</dt>
@@ -124,7 +124,7 @@ export function EngineBinding({ bot, onClose }: { bot: Bot; onClose: () => void 
         </Select>
       </div>
       {(status || selected?.reason || failed) && (
-        <div role="status" className="flex items-start gap-2 rounded-lg bg-warning/10 px-3 py-2 text-[13px]">
+        <div role="status" className="flex items-start gap-2 rounded-lg bg-warning/10 px-3 py-2 text-sm">
           <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning-ink" aria-hidden />
           <span>{status || (selected?.reason ? `${selected.limit ? selected.limit + ' · ' : ''}${selected.reason}` : '读取空间或引擎失败，请稍后重试')}</span>
         </div>

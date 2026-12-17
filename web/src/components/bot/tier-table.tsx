@@ -91,9 +91,9 @@ export function TierTable({ bot, engine }: { bot: Bot; engine?: EngineChoice }) 
 
   return (
     <div role="group" aria-labelledby={`tiers-${bot.id}`} className="space-y-2 pt-3">
-      <p id={`tiers-${bot.id}`} className="text-[15px]">{t('bot.tiers')}</p>
+      <p id={`tiers-${bot.id}`} className="text-sm">{t('bot.tiers')}</p>
       <p className="text-xs text-muted-foreground">{t('bot.tiersHint')}</p>
-      <div className={`${grid} text-[13px] text-muted-foreground`}>
+      <div className={`${grid} text-xs text-muted-foreground`}>
         <span className="col-start-2">{t('bot.tierModelColumn')}</span>
         <span>{t('bot.tierEffortColumn')}</span>
       </div>
@@ -109,7 +109,7 @@ export function TierTable({ bot, engine }: { bot: Bot; engine?: EngineChoice }) 
         const id = `tier-${bot.id}-${size}`
         return (
           <div key={size} className={grid}>
-            <span className="self-center text-[13px] text-muted-foreground">{difficulty}</span>
+            <span className="self-center text-xs text-muted-foreground">{difficulty}</span>
             <TierSelect id={`${id}-model`} label={t('bot.tierModel', { size: difficulty })}
               value={isCustom ? 'custom' : 'model:' + model} options={modelOptions} disabled={update.isPending}
               onChange={value => {

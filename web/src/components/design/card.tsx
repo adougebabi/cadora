@@ -153,11 +153,11 @@ export function CodeDesignCard({
           (variant !== 'task' ? (
             <ChatCardBody className={delivery ? undefined : 'max-w-[65ch]'}>{note}</ChatCardBody>
           ) : (
-            <p className="max-w-[65ch] text-[15px] leading-[1.6] text-pretty text-foreground [overflow-wrap:anywhere]">{note}</p>
+            <p className="max-w-[65ch] text-sm leading-[1.6] text-pretty text-foreground [overflow-wrap:anywhere]">{note}</p>
           ))}
         {earlierFeedback && variant === 'task' && (
           <div className="space-y-2">
-            <p className="break-words text-[13px] text-muted-foreground">{t('proto.earlier', { text: earlierFeedback })}</p>
+            <p className="break-words text-xs text-muted-foreground">{t('proto.earlier', { text: earlierFeedback })}</p>
             {!!feedbackImages?.length && <BubbleImages images={feedbackImages} tone="card" />}
           </div>
         )}
@@ -169,7 +169,7 @@ export function CodeDesignCard({
             <button
               type="button"
               onClick={preview}
-              className={cn(cardRowClass, 'font-medium text-foreground', !delivery && 'gap-3 text-[15px]')}
+              className={cn(cardRowClass, 'font-medium text-foreground', !delivery && 'gap-3 text-sm')}
             >
               <MousePointerClick className="size-4 shrink-0 text-muted-foreground" aria-hidden />
               <span className="min-w-0 flex-1">{delivery ? '打开可预览（Figma 标注）' : t('design.openPreview')}</span>
@@ -207,7 +207,7 @@ export function CodeDesignCard({
           )}
 
           {notes && notes.trim() !== note.trim() && variant === 'task' && (
-            <details className="rounded-lg bg-muted px-3 py-1 text-[13px]">
+            <details className="rounded-lg bg-muted px-3 py-1 text-sm">
               <summary className="flex min-h-11 cursor-pointer items-center font-medium text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
                 {t('design.notes')}
               </summary>
@@ -343,7 +343,7 @@ export function ScreenshotLightbox({
         className="flex max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-4xl flex-col gap-3 p-4 sm:max-w-4xl"
       >
         <div className="flex items-center gap-2">
-          <DialogTitle className="min-w-0 flex-1 truncate text-[15px] font-medium tabular-nums">
+          <DialogTitle className="min-w-0 flex-1 truncate text-sm font-medium tabular-nums">
             {label}
           </DialogTitle>
           {total > 1 && (
@@ -508,8 +508,8 @@ export function FeedbackSheet({
         >
           <form className="space-y-4 px-4 pt-5" onSubmit={handleSubmit} noValidate>
             <div className="space-y-1">
-              <SheetTitle className="text-[17px] font-semibold">{t('proto.feedbackTitle')}</SheetTitle>
-              <SheetDescription id={hintId} className="text-[13px]">
+              <SheetTitle className="text-lg font-semibold">{t('proto.feedbackTitle')}</SheetTitle>
+              <SheetDescription id={hintId} className="text-sm">
                 {hint ?? t('proto.feedbackHint')}
               </SheetDescription>
             </div>
@@ -573,11 +573,11 @@ export function FeedbackSheet({
                     setText(e.target.value)
                     if (submitError) setSubmitError(null)
                   }}
-                  className="block w-full resize-none bg-transparent text-[15px] leading-[1.55] outline-none [field-sizing:content] placeholder:text-muted-foreground"
+                  className="block w-full resize-none bg-transparent text-sm leading-[1.55] outline-none [field-sizing:content] placeholder:text-muted-foreground"
                 />
               </fieldset>
               {errorMsg && (
-                <p id={errorId} role="alert" className="flex items-start gap-1.5 text-[13px] text-destructive">
+                <p id={errorId} role="alert" className="flex items-start gap-1.5 text-sm text-destructive">
                   <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
                   <span>{errorMsg}</span>
                 </p>

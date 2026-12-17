@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Archive, FileText, Folder, FolderOpen, History, Pencil, Tag } from 'lucide-react'
-import { Action, Badge, Chip, EmptyState, Inset, ListRow, Segmented } from '@/components/patterns'
+import { Action, Badge, Chip, EmptyState, FadeText, Inset, ListRow, Segmented } from '@/components/patterns'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { TimeAgo } from '@/components/common'
 import { cn } from '@/lib/utils'
@@ -93,7 +93,7 @@ export function Library({wide,preview,k,search,selection,select,edit,resetFilter
                 aria-pressed={d.id===selected.id} onClick={() => select({...selection,id:d.id,pane:'detail'})}/>}>
                 <span className="grid w-full min-w-0 gap-1">
                   <span className="truncate font-medium" title={d.title}>{d.title}</span>
-                  <span className={cn('flex items-center gap-2',meta)}><Folder aria-hidden className="size-4 shrink-0"/>{shortPath(d.path)}</span>
+                  <span className={cn('flex items-center gap-2',meta)}><Folder aria-hidden className="size-4 shrink-0"/><FadeText mono title={d.path}>{shortPath(d.path)}</FadeText></span>
                   <span><RuleType doc={d}/></span>
                   {d.status === 'unreadable' ? <span className="line-clamp-2 text-destructive">文件读取失败：{k.issues.find(i => i.path === d.path)?.message ?? '原因未返回'}</span>
                     : <span className="line-clamp-2">{d.summary}</span>}
@@ -119,7 +119,7 @@ function Detail({doc,k,error,edit}:{doc:KnowledgeDoc;k:KnowledgeView;error?:stri
     <div className={cn(heading,'flex flex-wrap items-center justify-between gap-2')}>
       <div className="flex items-center gap-2">
         <FileText className="size-4 shrink-0 text-muted-foreground"/>
-        <div><p className="font-semibold">{shortPath(doc.path)}</p><Updated doc={doc}/></div>
+        <div><p className="min-w-0 font-semibold"><FadeText mono title={doc.path}>{shortPath(doc.path)}</FadeText></p><Updated doc={doc}/></div>
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <Action size="compact" disabled={!!missing || isArchived(doc)} onClick={() => edit(doc)}><Pencil aria-hidden/>编辑规则</Action>
@@ -135,7 +135,7 @@ function Detail({doc,k,error,edit}:{doc:KnowledgeDoc;k:KnowledgeView;error?:stri
         {doc.taskId && <span className={meta}>关联任务 <TaskLink id={doc.taskId}/></span>}
       </div>
       {missing ? <p role="alert">无法读取规则正文，{error || '仓库没有返回文件内容'}。请刷新知识或检查文件。</p> :
-        <div className="text-[15px] [&_h4]:mt-4 [&_h4]:pb-2 [&_h4]:text-lg [&_li]:my-1">
+        <div className="text-sm [&_h4]:mt-4 [&_h4]:pb-2 [&_h4]:text-lg [&_li]:my-1">
           {doc.summary && <Inset className="mb-4"><p>{doc.summary}</p></Inset>}
           <RuleText text={doc.body.replace(/^#\s+.*\n*/, '') || doc.body}/>
         </div>}

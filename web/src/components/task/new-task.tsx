@@ -76,11 +76,11 @@ export function NewTaskButton({ projectId, bots, iconOnly = false, headless }: {
             }}
           >
             <div>
-              <SheetTitle className="text-[17px] font-semibold">{t('group.newTask')}</SheetTitle>
-              <SheetDescription className="text-[13px]">{t('group.newTaskHint')}</SheetDescription>
+              <SheetTitle className="text-lg font-semibold">{t('group.newTask')}</SheetTitle>
+              <SheetDescription className="text-sm">{t('group.newTaskHint')}</SheetDescription>
             </div>
             {devs.length === 0 ? (
-              <p className="text-[15px] text-muted-foreground">{t('group.noDevBot')}</p>
+              <p className="text-sm text-muted-foreground">{t('group.noDevBot')}</p>
             ) : (
               <>
                 <div>
@@ -92,7 +92,7 @@ export function NewTaskButton({ projectId, bots, iconOnly = false, headless }: {
                   </Field>
                 </div>
                 <fieldset className="space-y-2">
-                  <legend className="text-[13px] text-muted-foreground">{t('group.taskBot')}</legend>
+                  <legend className="text-xs text-muted-foreground">{t('group.taskBot')}</legend>
                   <div className="flex flex-wrap gap-2">
                     <Chip pressed={chosen === ''} onPressedChange={() => setBot('')}>
                       {t('group.taskBotAuto')}

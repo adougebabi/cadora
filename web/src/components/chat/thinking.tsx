@@ -50,7 +50,7 @@ export function TaskChip({ id, task, bot, onClick, onOpenChange, plain }: { plai
             data-task-chip={id}
             aria-label={label}
             onClick={() => onClick?.(id)}
-            className={plain ? "relative rounded-sm whitespace-nowrap hover:underline focus-visible:ring-2 focus-visible:ring-ring" : "relative mx-0.5 inline-flex h-[1.4em] translate-y-[-1px] items-center gap-1 rounded-md bg-muted px-1.5 align-middle font-mono text-[0.8125em] leading-none whitespace-nowrap text-foreground outline-none transition-colors after:absolute after:top-1/2 after:left-1/2 after:h-11 after:min-w-11 after:w-full after:-translate-x-1/2 after:-translate-y-1/2 hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent"}
+            className={plain ? "relative rounded-sm whitespace-nowrap hover:underline focus-visible:ring-2 focus-visible:ring-ring" : "relative mx-0.5 inline-flex h-[1.4em] translate-y-[-1px] items-center gap-1 rounded-md bg-muted px-1.5 align-middle font-mono text-xs leading-none whitespace-nowrap text-foreground outline-none transition-colors after:absolute after:top-1/2 after:left-1/2 after:h-11 after:min-w-11 after:w-full after:-translate-x-1/2 after:-translate-y-1/2 hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent"}
           />
         }
       >

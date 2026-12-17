@@ -22,11 +22,11 @@ export function SpaceResources({ space }: { space: Space }) {
       <dl className="grid grid-cols-2 gap-3 tabular-nums">
         <div>
           <dt className="text-muted-foreground">内存占用</dt>
-          <dd className="text-[15px] font-medium">{bytes(online ? usage?.memoryBytes : null)}</dd>
+          <dd className="text-sm font-medium">{bytes(online ? usage?.memoryBytes : null)}</dd>
         </div>
         <div>
           <dt className="text-muted-foreground">磁盘占用</dt>
-          <dd className="text-[15px] font-medium">{bytes(online ? usage?.diskBytes : null)}</dd>
+          <dd className="text-sm font-medium">{bytes(online ? usage?.diskBytes : null)}</dd>
         </div>
       </dl>
       {online && usage?.diskBytes != null && (
@@ -68,7 +68,7 @@ export function SpaceResources({ space }: { space: Space }) {
           {cleanup.isError && <p role="alert" className="text-destructive">{cleanup.error.message}，请检查空间连接后重试</p>}
           <ActionRow
             align="start"
-            others={[{ autoFocus: true, variant: 'ghost', disabled: cleanup.isPending, onClick: close, children: '取消' }]}
+            others={[{ autoFocus: true, disabled: cleanup.isPending, onClick: close, children: '取消' }]}
             danger={{
               busy: cleanup.isPending,
               onClick: () => cleanup.mutate(space.id, { onSuccess: close }),

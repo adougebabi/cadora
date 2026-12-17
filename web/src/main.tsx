@@ -19,6 +19,7 @@ import type { Me } from '@/lib/types'
 import { router } from './router'
 import './i18n'
 import './index.css'
+import { localizeFormValidation } from '@/lib/form-validation'
 
 /** Failed reads retry a few times, 1s/2s/4s… apart with jitter (C4); only control-plane outages are retried, not 4xx. */
 const MAX_RETRIES = 3
@@ -54,6 +55,7 @@ const queryClient = new QueryClient({
   }),
 })
 
+localizeFormValidation()
 installChunkRecovery(() => saveReloadDrafts(queryClient.getQueryData<Me>(['me'])?.user))
 
 /** Shows the login page until there is a session, then keeps the data live over server-sent events. */
