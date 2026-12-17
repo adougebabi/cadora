@@ -68,6 +68,30 @@ func reworkShare(d *RetroDigest) float64 {
 	return d.Totals.ReworkCost / d.Totals.Cost * 100
 }
 
+// coordinationShare is the percentage of the period's spend that went to coordination (PM calls, failure
+// investigation, conflict repair) rather than doing and checking the work.
+func coordinationShare(d *RetroDigest) float64 {
+	var all, coord float64
+	for k, sp := range d.Spend {
+		all += sp.Cost
+		if k == "pm" || k == "fix" {
+			coord += sp.Cost
+		}
+	}
+	if all <= 0 {
+		return 0
+	}
+	return coord / all * 100
+}
+
+func spendTotal(d *RetroDigest) float64 {
+	var all float64
+	for _, sp := range d.Spend {
+		all += sp.Cost
+	}
+	return all
+}
+
 // signalValue is a signal's number in a period (for looking back at proposals).
 func signalValue(key string, in signalInput) float64 {
 	d := in.d
@@ -82,6 +106,8 @@ func signalValue(key string, in signalInput) float64 {
 		return float64(d.Anomalies[AnomalyStalled] + d.Anomalies[AnomalyRetryExceeded])
 	case "rework_cost":
 		return reworkShare(d)
+	case "coordination_cost":
+		return coordinationShare(d)
 	case "pm_miss":
 		return float64(kindCount(d, RetroPMMiss))
 	case "passed_rejected":
@@ -115,6 +141,9 @@ func retroSignals(now, before signalInput) []RetroSignal {
 	add("stuck", "任务卡住变多", "次", "巡检发现的卡住和超过重试上限的次数", 3, 1)
 	if now.d.Totals.Cost >= 5 {
 		add("rework_cost", "返工花费占比上升", "%", "第一次打回之后的运行花费占总花费的比例", 30, 10)
+	}
+	if spendTotal(now.d) >= 5 {
+		add("coordination_cost", "协调花费占比上升", "%", "PM 自己的调用、失败调查和冲突修复占总花费的比例：越高说明越多的钱花在协调上，而不是干活和验收", 25, 10)
 	}
 	add("pm_miss", "PM 判断和你不一致变多", "次", "PM 建议通过的原型被你打回、或你没选 PM 推荐的选项", 2, 1)
 	for _, i := range now.d.Issues {

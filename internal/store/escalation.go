@@ -40,10 +40,13 @@ func insertDecisionCard(tx *sql.Tx, d *model.Decision, key, situation string, dr
 			return err
 		}
 	}
-	if _, err := tx.Exec("INSERT INTO decisions(id,project_id,task_id,question,options,state,created,kind,report_key) VALUES(?,?,?,?,?,'open',?,?,?)", id, d.ProjectID, d.TaskID, d.Question, encodeJSON(d.Options), d.CreatedAt, d.Kind, key); err != nil {
+	if _, err := tx.Exec("INSERT INTO decisions(id,project_id,task_id,question,options,state,created,kind,report_key,auto_at) VALUES(?,?,?,?,?,'open',?,?,?,?)", id, d.ProjectID, d.TaskID, d.Question, encodeJSON(d.Options), d.CreatedAt, d.Kind, key, d.AutoAt); err != nil {
 		return err
 	}
 	body := map[string]any{"decisionId": id, "taskId": d.TaskID, "question": d.Question, "options": d.Options}
+	if d.AutoAt > 0 {
+		body["autoAt"] = d.AutoAt
+	}
 	if d.Kind == "pm" {
 		body["situation"] = situation
 	}

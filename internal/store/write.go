@@ -344,6 +344,8 @@ func (s *Store) SaveSettings(projectID string, patch json.RawMessage) (*model.Pr
 		return nil, fail(400, "INVALID", "cleanup.retainFailedDays cannot be negative")
 	case next.DailyBudget < 0:
 		return nil, fail(400, "INVALID", "dailyBudget cannot be negative")
+	case next.DecisionTimeoutHours < -1 || next.DecisionTimeoutHours > 72:
+		return nil, fail(400, "INVALID", "decisionTimeoutHours must be -1 (never), 0 (default) or 1 to 72")
 	case next.BotWipCap < 0 || next.BotWipCap > 10:
 		return nil, fail(400, "INVALID", "botWipCap must be 0 to 10")
 	case next.DevTimeoutMinutes < 0 || next.DevTimeoutMinutes > model.MaxDevTimeoutMinutes:
@@ -845,9 +847,14 @@ func (s *Store) DecideWithReplyAs(id, optionID, user string) (*model.Decision, *
 			if isDraft {
 				pmText = d.ID + " 选了「" + chosen.Label + "」"
 			}
-			m, err := insertMessage(tx, s.now(), "pm:"+d.ProjectID, "user", "text", map[string]any{
-				"text": pmText, "decisionId": d.ID, "optionId": optionID,
-			})
+			body := map[string]any{"text": pmText, "decisionId": d.ID, "optionId": optionID}
+			if user == DecisionTimeoutUser {
+				// He did not answer in time: the recommendation is taken, and PM is told so it says it was
+				// not his choice and how to undo it.
+				body["text"] = fmt.Sprintf("（%s 等了 %d 小时没人回复，系统按推荐选了「%s」。执行后告诉他这是超时自动选的，说清做了什么、怎么撤回。）", d.ID, decisionTimeout(tx, d.ProjectID), chosen.Label)
+				body["auto"] = true
+			}
+			m, err := insertMessage(tx, s.now(), "pm:"+d.ProjectID, "user", "text", body)
 			if err != nil {
 				return err
 			}

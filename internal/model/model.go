@@ -33,6 +33,9 @@ type ProjectSettings struct {
 	TaskMaxRuns       int             `json:"taskMaxRuns"`       // dev/design runs a small or medium task may use before asking; 0 = default (8). Large tasks get 4 more (store.LargeTaskExtraRuns)
 	DevTimeoutMinutes int             `json:"devTimeoutMinutes"` // max minutes for a single dev run; 0 = default (60)
 	BotWipCap         int             `json:"botWipCap"`         // started tasks one bot may hold before new work prefers other bots; 0 = no cap
+	// DecisionTimeoutHours: a PM decision card whose recommended choice can be undone is taken on its own
+	// when he has not answered for this many hours. 0 = default (4); -1 = never.
+	DecisionTimeoutHours int `json:"decisionTimeoutHours"`
 	// RetroWindows are the hours (北京时间) in which PM runs its scheduled reviews — the weekly retrospective
 	// and the metric patrol — so they can go to the model provider's off-peak hours. Empty: any time.
 	// RetroWeekends also allows all of Saturday and Sunday. Hotspot retrospectives are not held back: they
@@ -590,16 +593,18 @@ type InboxItem struct {
 	Waiting       bool         `json:"waiting,omitempty"`
 	AffectedTasks []InboxTask  `json:"affectedTasks,omitempty"`
 	QuotaTarget   *QuotaTarget `json:"quotaTarget,omitempty"`
-	ID            string       `json:"id"`
-	Kind          string       `json:"kind"`
-	ProjectID     string       `json:"projectId,omitempty"`
-	TaskID        string       `json:"taskId,omitempty"`
-	PrototypeID   string       `json:"prototypeId,omitempty"`
-	ProposalID    string       `json:"proposalId,omitempty"`
-	Title         string       `json:"title"`
-	Detail        string       `json:"detail"`
-	At            int64        `json:"at"`
-	Actions       []Action     `json:"actions"`
+	// AutoAt (decisions): when the recommended option is taken if he has not answered; 0 when it waits.
+	AutoAt      int64    `json:"autoAt,omitempty"`
+	ID          string   `json:"id"`
+	Kind        string   `json:"kind"`
+	ProjectID   string   `json:"projectId,omitempty"`
+	TaskID      string   `json:"taskId,omitempty"`
+	PrototypeID string   `json:"prototypeId,omitempty"`
+	ProposalID  string   `json:"proposalId,omitempty"`
+	Title       string   `json:"title"`
+	Detail      string   `json:"detail"`
+	At          int64    `json:"at"`
+	Actions     []Action `json:"actions"`
 }
 
 type Conversation struct {
@@ -664,6 +669,9 @@ type Decision struct {
 	State          string   `json:"state"`
 	CreatedAt      int64    `json:"createdAt"`
 	Options        []Option `json:"options"`
+	// AutoAt is when the recommended option is taken if he has not answered (0: never). Only PM cards
+	// whose recommendation can be undone get one (see store.AskPMDecisionReversible).
+	AutoAt int64 `json:"autoAt,omitempty"`
 }
 
 type Option struct {

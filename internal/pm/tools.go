@@ -191,6 +191,7 @@ func (t *tools) defs() []provider.Tool {
 			"options": map[string]any{"type": "array", "items": obj(map[string]any{
 				"label": map[string]any{"type": "string"}, "detail": map[string]any{"type": "string"}, "recommended": map[string]any{"type": "boolean"},
 			}, "label")},
+			"reversible": map[string]any{"type": "boolean", "description": "推荐的做法事后能撤回时填 true（改派、换 bot、重试、调整顺序、暂停这类）：他几个小时不回复，系统就按推荐执行，你再告诉他。合并、取消或删除任务、确认原型、写规则、花钱多、改需求或方向的，一律不填"},
 		}, "question", "situation", "options")),
 	}
 }
@@ -806,9 +807,16 @@ func (t *tools) run(name, args string) (string, string) {
 			Question, Situation string
 			TaskID              string `json:"task_id"`
 			Options             []model.Option
+			Reversible          bool
 		}
 		json.Unmarshal([]byte(args), &in)
-		d, err := t.st.AskPMDecision(t.projectID, in.TaskID, in.Question, in.Situation, in.Options, nil)
+		ask := t.st.AskPMDecision
+		if in.Reversible {
+			ask = func(p, task, q, sit string, opts []model.Option, _ *model.Message) (*model.Decision, error) {
+				return t.st.AskPMDecisionReversible(p, task, q, sit, opts)
+			}
+		}
+		d, err := ask(t.projectID, in.TaskID, in.Question, in.Situation, in.Options, nil)
 		if err != nil {
 			return fail(err)
 		}
