@@ -82,7 +82,7 @@ export function TaskPrototype({ task, currentId }: { task: Task; currentId: stri
         id={versionPanelId}
         role={current.data ? 'tabpanel' : undefined}
         aria-labelledby={current.data ? `${versionPanelId}-${selectedVersion}` : undefined}
-        className="grid min-w-0 gap-4"
+        className="grid min-w-0 grid-cols-1 gap-4"
       >
         <QueryView query={previous ? old : current} loading={loading} empty={<EmptyState scope="section" reason="new" title={t('proto.missing')} />}>
           {info => {
@@ -170,7 +170,7 @@ function Frame({ src, html, width }: { src?: string; html?: string; width: numbe
   }, [])
   const scale = Math.min(1, available / width)
   return (
-    <div ref={container} className="flex h-[clamp(20rem,50svh,40rem)] justify-center overflow-hidden rounded-lg bg-muted">
+    <div ref={container} className="flex h-[clamp(20rem,50svh,40rem)] w-full justify-center overflow-hidden rounded-lg bg-muted">
       {scale > 0 && <iframe title="内嵌原型" sandbox="allow-scripts" src={src} srcDoc={src ? undefined : html}
         className="shrink-0 origin-top bg-background" style={{ width, height: `${100 / scale}%`, transform: `scale(${scale})` }} />}
     </div>
