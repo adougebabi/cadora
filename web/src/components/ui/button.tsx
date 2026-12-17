@@ -47,14 +47,15 @@ function Button({
   variant = "default",
   size = "default",
   disabledReason,
+  unstyled = false,
   ...props
-}: ButtonPrimitive.Props & VariantProps<typeof buttonVariants> & { disabledReason?: string }) {
+}: ButtonPrimitive.Props & VariantProps<typeof buttonVariants> & { disabledReason?: string; unstyled?: boolean }) {
   return (
     <ButtonPrimitive
       data-slot="button"
-      data-icon-only={size?.startsWith("icon") || undefined}
+      data-icon-only={(!unstyled && size?.startsWith("icon")) || undefined}
       data-disabled-reason={disabledReason}
-      className={cn(buttonVariants({ variant, size, className }))}
+      className={unstyled ? className : cn(buttonVariants({ variant, size, className }))}
       {...props}
     />
   )
