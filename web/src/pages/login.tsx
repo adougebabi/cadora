@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button } from '@/components/ui/button'
+import { Action, Control, Field } from '@/components/patterns'
 import { BotAvatar } from '@/components/bot/avatar'
 import { useLogin } from '@/lib/queries'
 import { ApiError } from '@/lib/http'
@@ -18,6 +18,7 @@ export default function LoginPage() {
         className="w-full max-w-sm space-y-6"
         onSubmit={(e) => {
           e.preventDefault()
+          if (!user || !password || login.isPending) return
           login.mutate({ user, password })
         }}
       >
@@ -31,20 +32,17 @@ export default function LoginPage() {
             </div>
           ) : <p className="text-[13px] text-muted-foreground">{t('login.hint')}</p>}
         </div>
-        <div className="space-y-3">
-          <div className="space-y-1">
-            <label htmlFor="login-user" className="text-[13px] text-muted-foreground">{t('login.user')}</label>
-            <input id="login-user" autoComplete={isDemoEntry ? 'off' : 'username'} autoCapitalize="none" value={user} onChange={(e) => setUser(e.target.value)} className="h-11 w-full rounded-lg border bg-card px-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50" />
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="login-password" className="text-[13px] text-muted-foreground">{t('login.password')}</label>
-            <input id="login-password" type="password" autoComplete={isDemoEntry ? 'off' : 'current-password'} value={password} onChange={(e) => setPassword(e.target.value)} aria-invalid={!!error} aria-describedby="login-error" className="h-11 w-full rounded-lg border bg-card px-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive" />
-          </div>
-          <p id="login-error" aria-live="polite" className="min-h-5 text-[13px] text-destructive">{error}</p>
+        <div>
+          <Field id="login-user" label={t('login.user')}>
+            <Control kind="input" autoComplete={isDemoEntry ? 'off' : 'username'} autoCapitalize="none" value={user} onChange={(e) => setUser(e.target.value)} />
+          </Field>
+          <Field id="login-password" label={t('login.password')} error={error || undefined}>
+            <Control kind="input" type="password" autoComplete={isDemoEntry ? 'off' : 'current-password'} value={password} onChange={(e) => setPassword(e.target.value)} />
+          </Field>
         </div>
-        <Button type="submit" size="touch" className="w-full" disabled={!user || !password || login.isPending}>
+        <Action type="submit" variant="primary" className="w-full" disabled={!user || !password} busy={login.isPending}>
           {t('login.submit')}
-        </Button>
+        </Action>
       </form>
     </main>
   )

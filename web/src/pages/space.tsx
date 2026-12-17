@@ -11,13 +11,13 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { toast } from 'sonner'
 import { Link } from '@tanstack/react-router'
-import { Settings, Check, Copy, Cpu, Loader2, MemoryStick, Plus, Trash2 } from 'lucide-react'
+import { Settings, Check, Copy, Cpu, MemoryStick, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { CopyCommand, EmptyState, Pill, QueryView, Section, StatusDot, useTimeAgo } from '@/components/common'
+import { CopyCommand, QueryView, useTimeAgo } from '@/components/common'
+import { Action, ActionRow, Badge, Card, Control, EmptyState, Field, Inset, ListRow, Pill, Text } from '@/components/patterns'
 import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useAllBots } from '@/lib/queries'
 import { spaceStateTone } from '@/lib/status'
 import type { Space } from '@/lib/types'
-import { cn } from '@/lib/utils'
 
 function SpaceUsagePlaceholder() {
   return <p role="status" className="text-sm text-muted-foreground">正在读取空间占用…</p>
@@ -43,7 +43,7 @@ export default function SpacesPage() {
     next?.focus({ preventScroll: true })
   }, [spaces.data])
   return (
-    <div className="min-h-svh bg-[#FAFAFA] max-[769px]:relative dark:bg-background">
+    <div className="min-h-svh bg-[var(--ui-surface-1)] max-[769px]:relative">
       {desktop ? (
         <DesktopPageHeader title={t('spaces.title')} subtitle="智能体槽位与空间资源"
           actions={
@@ -74,7 +74,7 @@ export default function SpacesPage() {
         <QueryView
           query={spaces}
           loading={<SpaceUsagePlaceholder />}
-          empty={<EmptyState title={t('spaces.empty')} detail={t('spaces.emptyDetail')} action={<JoinCommand />} />}
+          empty={<JoinCommand empty />}
         >
           {(list) => (
             <>
@@ -85,9 +85,9 @@ export default function SpacesPage() {
                   </li>
                 ))}
               </ul>
-              <Section title={t('spaces.join')}>
+              <Card as="section" width="wide" heading={t('spaces.join')}>
                 <JoinCommand />
-              </Section>
+              </Card>
             </>
           )}
         </QueryView>
@@ -119,35 +119,32 @@ function SpaceCard({ space }: { space: Space }) {
   const ago = useTimeAgo()
   const tone = spaceStateTone[space.state]
   return (
-    <article className="rounded-2xl border border-border/60 bg-card px-1 py-1 sm:p-3">
-      <div className="flex items-center gap-3 p-3">
-        <StatusDot tone={tone} />
-        <div className="min-w-0 flex-1">
-          <p className="text-base font-semibold break-words">{space.name}</p>
-          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            <span className="inline-flex items-center gap-1"><Cpu className="size-3.5" />{space.cpu || '未知'}</span>
-            <span className="inline-flex items-center gap-1"><MemoryStick className="size-3.5" />{space.memory || '未知'}</span>
-          </p>
-        </div>
-        <div className="text-right">
-          <Pill tone={tone}>{t(`spaceState.${space.state}`)}</Pill>
-          <p className="mt-1 text-xs text-muted-foreground tabular-nums">
+    <Card
+      width="wide"
+      heading={space.name}
+      meta={
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Badge tone={tone} dot>{t(`spaceState.${space.state}`)}</Badge>
+          <Text kind="meta" numeric>
             {space.state === 'online' ? t('spaces.slots', { used: space.slotsUsed ?? '未知', total: space.slots }) : space.lastSeen > 0 ? t('spaces.lastSeen', { time: ago(space.lastSeen) }) : '暂无在线记录'}
-          </p>
-        </div>
-      </div>
+          </Text>
+          <span className="inline-flex items-center gap-1"><Cpu className="size-3.5" />{space.cpu || '未知'}</span>
+          <span className="inline-flex items-center gap-1"><MemoryStick className="size-3.5" />{space.memory || '未知'}</span>
+        </span>
+      }
+    >
       {space.state === 'online' && <SlotList space={space} />}
-      <dl className="space-y-2.5 px-3 pt-1 pb-3 text-[13px]">
+      <dl className="space-y-3">
         <div className="flex gap-3">
           <dt className="w-14 shrink-0 text-muted-foreground">{t('spaces.engines')}</dt>
-          <dd className="flex flex-wrap gap-1.5">
+          <dd className="flex flex-wrap gap-1">
             {!space.engines.length && <span className="text-muted-foreground">暂无引擎</span>}
             {space.engines.map((e) => (
-              <Pill key={e.name} tone={e.state === 'limited' ? 'warning' : 'neutral'}>
+              <Badge key={e.name} tone={e.state === 'limited' ? 'warning' : 'neutral'}>
                 {e.name}
                 {e.state === 'ok' && e.utilization != null && <> · {t('spaces.window', { pct: Math.round(e.utilization * 100) })}</>}
                 {e.state === 'missing' && <> · {t('spaces.missing')}</>}
-              </Pill>
+              </Badge>
             ))}
           </dd>
         </div>
@@ -157,8 +154,8 @@ function SpaceCard({ space }: { space: Space }) {
         <EngineLog space={space} />
         {space.labels.length > 0 && <div className="flex gap-3">
           <dt className="w-14 shrink-0 text-muted-foreground">{t('spaces.labels')}</dt>
-          <dd className="flex flex-wrap gap-1.5">
-            {space.labels.map((l) => <span key={l} className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs">{l}</span>)}
+          <dd className="flex flex-wrap gap-1">
+            {space.labels.map((l) => <Badge key={l} tone="neutral">{l}</Badge>)}
           </dd>
         </div>}
         <div className="flex gap-3">
@@ -175,9 +172,9 @@ function SpaceCard({ space }: { space: Space }) {
       </dl>
       <SpaceResources space={space} />
       <SlotsEditor space={space} />
-      <p className="px-3 pb-3 text-xs text-muted-foreground">{t('spaces.dataDir')}</p>
+      <Text kind="meta" render={<p />}>{t('spaces.dataDir')}</Text>
       <RemoveSpace space={space} />
-    </article>
+    </Card>
   )
 }
 
@@ -190,29 +187,25 @@ function SlotList({ space }: { space: Space }) {
   const running = known ?? []
   const free = known && space.slotsUsed != null ? Math.max(space.slots - space.slotsUsed, 0) : 0
   return (
-    <ul className="mx-3 mb-3 space-y-2 lg:space-y-1" aria-label={t('spaces.slots', { used: space.slotsUsed ?? '未知', total: space.slots })}>
+    <ul className="space-y-1" aria-label={t('spaces.slots', { used: space.slotsUsed ?? '未知', total: space.slots })}>
       {running.map((r) => (
         <li key={r.runId}>
-          <Link
-            to="/p/$pid/task/$tid"
-            params={{ pid: r.projectId, tid: r.taskId }}
-            className={cn('task-card flex min-h-11 items-center gap-2 rounded-xl px-3 py-1.5 text-[13px]', r.stalled ? 'bg-warning/10' : 'bg-primary/5 hover:bg-primary/10')}
-          >
-            <span className="font-mono text-xs font-medium">{r.taskId}</span>
-            <span className="min-w-0 flex-1 truncate">{r.title}</span>
-            <span className={cn('shrink-0 text-xs', r.stalled ? 'text-warning' : 'text-muted-foreground')}>
+          <ListRow
+            interactive
+            render={<Link to="/p/$pid/task/$tid" params={{ pid: r.projectId, tid: r.taskId }} />}
+            leading={<Text kind="meta" numeric>{r.taskId}</Text>}
+            label={r.title}
+            actions={<Badge tone={r.stalled ? 'warning' : 'running'}>
               {r.stalled ? t('spaces.slotStalled', { time: ago(r.lastActivity) }) : t('spaces.slotActive', { time: ago(r.lastActivity) })}
-            </span>
-          </Link>
+            </Badge>}
+          />
         </li>
       ))}
       {free > 0 && (
-        <li className="flex min-h-11 items-center rounded-xl bg-muted/50 px-3 text-[13px] text-muted-foreground tabular-nums">
-          {free === 1 ? t('spaces.slotFree') : t('spaces.slotsFree', { count: free })}
-        </li>
+        <ListRow as="li" meta={<Badge tone="neutral">{free === 1 ? t('spaces.slotFree') : t('spaces.slotsFree', { count: free })}</Badge>} />
       )}
       {space.engines.filter(e => e.state === 'limited' && e.affectedCount).map(e => (
-        <li key={e.name} className="px-3 py-0.5"><EngineImpact engine={e} count={e.affectedCount} /></li>
+        <ListRow as="li" key={e.name}><EngineImpact engine={e} count={e.affectedCount} /></ListRow>
       ))}
     </ul>
   )
@@ -230,40 +223,58 @@ function SlotsEditor({ space }: { space: Space }) {
   const { t } = useTranslation()
   const setSlots = useSetSlots()
   const [value, setValue] = useState<string | null>(null)
+  const editButton = useRef<HTMLButtonElement>(null)
+  const restoreFocus = useRef(false)
   const maxSlots = space.maxSlots ?? 16
   const recommended = space.recommendedSlots ?? 1
+  useLayoutEffect(() => {
+    if (value === null && restoreFocus.current) {
+      restoreFocus.current = false
+      editButton.current?.focus({ preventScroll: true })
+    }
+  }, [value])
+
+  function closeEditor() {
+    restoreFocus.current = true
+    setValue(null)
+  }
+
   if (value === null) {
     return (
-      <div className="flex items-center gap-3 px-3 py-2">
-        <span className="w-14 shrink-0 text-[13px] text-muted-foreground">{t('spaces.slotsLabel')}</span>
-        <span className="flex-1 text-[15px] tabular-nums">{space.slots}</span>
-        <Button variant="ghost" size="touch" onClick={() => setValue(String(space.slots))}>{t('spaces.slotsEdit')}</Button>
-      </div>
+      <ListRow
+        leading={<Text kind="meta">{t('spaces.slotsLabel')}</Text>}
+        label={<Text kind="body" numeric>{space.slots}</Text>}
+        actions={<Pill ref={editButton} onClick={() => setValue(String(space.slots))}>{t('spaces.slotsEdit')}</Pill>}
+      />
     )
   }
   const problem = slotsProblem(value, maxSlots, t)
   return (
     <form
-      className="space-y-2 px-3 py-3"
+      className="space-y-3"
       onSubmit={(e) => {
         e.preventDefault()
-        if (problem) return
+        if (problem || setSlots.isPending) return
         setSlots.mutate(
           { id: space.id, slots: Number(value) },
           {
             onSuccess: () => {
               toast.success(t('spaces.slotsSaved', { name: space.name, slots: Number(value) }))
-              setValue(null)
+              closeEditor()
             },
             onError: (err) => toast.error(err.message),
           },
         )
       }}
     >
-      <label htmlFor={`slots-${space.id}`} className="text-[13px] text-muted-foreground">{t('spaces.slotsLabel')}</label>
-      <div className="flex gap-2">
-        <input
-          id={`slots-${space.id}`}
+      <Field
+        id={`slots-${space.id}`}
+        label={t('spaces.slotsLabel')}
+        hint={t('spaces.slotsHint', { reco: recommended, max: maxSlots, cpu: space.cpu || '—', memory: space.memory || '—' })}
+        error={problem || undefined}
+      >
+        <Control
+          kind="input"
           type="number"
           inputMode="numeric"
           min={1}
@@ -272,22 +283,15 @@ function SlotsEditor({ space }: { space: Space }) {
           autoFocus
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          aria-invalid={!!problem}
-          aria-describedby={`slots-hint-${space.id}`}
-          className="h-11 w-24 rounded-lg border bg-card px-3 text-[15px] tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive"
         />
-        <Button type="submit" size="touch" disabled={!!problem || setSlots.isPending}>{t('spaces.slotsSave')}</Button>
-        <Button type="button" variant="ghost" size="touch" onClick={() => setValue(null)}>{t('spaces.keep')}</Button>
-      </div>
-      <p id={`slots-hint-${space.id}`} className="text-xs text-muted-foreground">
-        {t('spaces.slotsHint', { reco: recommended, max: maxSlots, cpu: space.cpu || '—', memory: space.memory || '—' })}
-        {recommended !== Number(value) && (
-          <button type="button" className="ml-1 text-primary underline-offset-4 hover:underline" onClick={() => setValue(String(recommended))}>
-            {t('spaces.slotsUseReco')}
-          </button>
-        )}
-      </p>
-      {problem && <p role="alert" className="text-xs text-destructive">{problem}</p>}
+      </Field>
+      {recommended !== Number(value) && (
+        <Pill onClick={() => setValue(String(recommended))}>{t('spaces.slotsUseReco')}</Pill>
+      )}
+      <ActionRow
+        primary={{ type: 'submit', disabled: !!problem, busy: setSlots.isPending, children: t('spaces.slotsSave') }}
+        others={[{ variant: 'ghost', onClick: closeEditor, children: t('spaces.keep') }]}
+      />
     </form>
   )
 }
@@ -297,71 +301,70 @@ function RemoveSpace({ space }: { space: Space }) {
   const remove = useDeleteSpace()
   const [step, setStep] = useState<'idle' | 'confirming' | 'cancelled'>('idle')
   return (
-    <div className="mx-3 mt-3 py-4">
+    <div>
       {step !== 'confirming' ? (
-        <Button data-remove-space autoFocus={step === 'cancelled'} variant="destructive" size="touch" onClick={() => setStep('confirming')}>
-          <Trash2 data-icon="inline-start" />
+        <Action data-remove-space autoFocus={step === 'cancelled'} variant="destructive" onClick={() => setStep('confirming')}>
+          <Trash2 />
           {t('spaces.remove')}
-        </Button>
+        </Action>
       ) : (
-        <div
+        <Inset
           role="group"
           aria-labelledby={`remove-title-${space.id}`}
           aria-describedby={`remove-hint-${space.id}`}
-          className="space-y-2 rounded-xl border border-[color-mix(in_oklab,var(--destructive)_35%,var(--border))] bg-card p-4"
+          className="space-y-2"
           onKeyDown={(e) => {
             if (e.key === 'Escape' && !remove.isPending) setStep('cancelled')
           }}
         >
-          <p id={`remove-title-${space.id}`} className="font-medium [overflow-wrap:anywhere]">{t('spaces.removeTitle', { name: space.name })}</p>
-          <p id={`remove-hint-${space.id}`} className="text-[13px] leading-relaxed text-muted-foreground">{t('spaces.removeHint')}</p>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button autoFocus variant="ghost" size="touch" disabled={remove.isPending} onClick={() => setStep('cancelled')}>
-              {t('spaces.keep')}
-            </Button>
-            <Button
-              variant="destructive"
-              size="touch"
-              disabled={remove.isPending}
-              aria-busy={remove.isPending}
-              onClick={() =>
-                remove.mutate(space.id, {
-                  onSuccess: () => toast.success(t('spaces.removed', { name: space.name })),
-                  onError: (err) => toast.error(err.message),
-                })
-              }
-            >
-              {remove.isPending ? <Loader2 className="animate-spin" /> : <Trash2 data-icon="inline-start" />}
-              {t('spaces.removeConfirm')}
-            </Button>
-          </div>
-        </div>
+          <Text kind="body" render={<p />} id={`remove-title-${space.id}`}>{t('spaces.removeTitle', { name: space.name })}</Text>
+          <Text kind="meta" render={<p />} id={`remove-hint-${space.id}`}>{t('spaces.removeHint')}</Text>
+          <ActionRow
+            align="start"
+            others={[{
+              autoFocus: true, variant: 'ghost', disabled: remove.isPending,
+              onClick: () => setStep('cancelled'), children: t('spaces.keep'),
+            }]}
+            danger={{
+              busy: remove.isPending,
+              onClick: () => remove.mutate(space.id, {
+                onSuccess: () => toast.success(t('spaces.removed', { name: space.name })),
+                onError: (err) => toast.error(err.message),
+              }),
+              children: <><Trash2 />{t('spaces.removeConfirm')}</>,
+            }}
+          />
+        </Inset>
       )}
     </div>
   )
 }
 
-function JoinCommand() {
+function JoinCommand({ empty = false }: { empty?: boolean }) {
   const { t } = useTranslation()
   const invite = useCreateInvite()
   const [copied, setCopied] = useState(false)
   const cmd = invite.data?.command
+  const generate = {
+    id: 'join-space',
+    variant: 'primary' as const,
+    busy: invite.isPending,
+    onClick: () => invite.mutate(),
+    children: <><Plus />{t('spaces.makeInvite')}</>,
+  }
   return (
-    <div className="space-y-3 rounded-2xl border border-border/60 bg-card p-4 text-left">
+    <div className="min-w-0 space-y-3">
+      {empty && <EmptyState scope="page" reason="new" title={t('spaces.empty')} detail={t('spaces.emptyDetail')} action={cmd ? undefined : generate} />}
       {invite.isError && <p role="alert" className="text-sm text-destructive">{invite.error.message}</p>}
       {!cmd ? (
-        <Button id="join-space" variant="outline" size="touch" disabled={invite.isPending} aria-busy={invite.isPending} onClick={() => invite.mutate()}>
-          {invite.isPending ? <Loader2 className="animate-spin" /> : <Plus data-icon="inline-start" />}
-          {t('spaces.makeInvite')}
-        </Button>
+        !empty && <Action {...generate} />
       ) : (
         <>
           <p className="text-[13px] text-muted-foreground">{t('spaces.joinHint')}</p>
           <div className="flex items-stretch gap-2">
             <code className="min-w-0 flex-1 overflow-x-auto rounded-md bg-muted px-3 py-2.5 font-mono text-xs whitespace-nowrap select-text">{cmd}</code>
-            <Button
-              variant="outline"
-              size="icon-touch"
+            <Action
+              iconOnly
               aria-label={copied ? t('spaces.copied') : t('spaces.copy')}
               onClick={async () => {
                 try {
@@ -375,7 +378,7 @@ function JoinCommand() {
               }}
             >
               {copied ? <Check /> : <Copy />}
-            </Button>
+            </Action>
           </div>
           <p className="text-xs text-muted-foreground">{t('spaces.inviteHint')}</p>
           {invite.data?.manual && (

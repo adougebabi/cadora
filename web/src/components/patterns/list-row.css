@@ -59,6 +59,21 @@ tr[data-pattern-list-row] > :is(th, td) {
   background-color: var(--ui-surface-3);
 }
 
+a[data-pattern-list-row][data-interactive] {
+  min-block-size: var(--ui-control-h-compact);
+}
+
+a[data-pattern-list-row][data-interactive]:focus-visible {
+  outline: var(--ui-focus-width) solid var(--ui-focus);
+  outline-offset: var(--ui-focus-width);
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  a[data-pattern-list-row][data-interactive] {
+    min-block-size: var(--ui-control-h-touch);
+  }
+}
+
 @media (hover: hover) and (pointer: fine) {
   [data-pattern-list-row][data-interactive]:hover {
     background-color: var(--ui-surface-3);
