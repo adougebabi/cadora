@@ -39,7 +39,7 @@ func TestDueWeeklyOncePerWeek(t *testing.T) {
 	f := newRetroFix(t)            // the clock stands on Thursday 2026-12-10 12:00
 	f.task("上周的任务", nil, nil, -96) // Sunday 12-06: inside 11-30 09:00 .. 12-07 09:00
 	f.exec(`INSERT INTO knowledge_proposals(id,project_id,path,content,reason,state,created,reviewed)
-		VALUES('K-x1','demo','rules/shared-ui.md','# x','改共用组件要两端截图','approved',?,?)`, f.at(-100), f.at(-90))
+		VALUES('K-x1','demo','.cadora/rules/shared-ui.md','# x','改共用组件要两端截图','approved',?,?)`, f.at(-100), f.at(-90))
 
 	w := dueOf(t, f.s, RetroWeekly)
 	if len(w) != 1 || w[0].Key != "2026-12-07" || w[0].Digest.Totals.Tasks != 1 || len(w[0].Rules) != 1 || w[0].Previous == nil {
