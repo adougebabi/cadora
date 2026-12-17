@@ -8,11 +8,11 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Bot, Check, ChevronDown, ChevronRight, CircleAlert, Clock, ExternalLink, Loader2, NotebookPen } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { Bot, Check, ChevronDown, ChevronRight, CircleAlert, Clock, ExternalLink, NotebookPen } from 'lucide-react'
+import { Action, ActionRow, Badge, Inset, ListRow } from '@/components/patterns'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
-import { EmptyState, Pill, QueryView, Section, StatusDot, TaskStateBadge, TimeAgo } from '@/components/common'
+import { EmptyState, QueryView, Section, StatusDot, TaskStateBadge, TimeAgo } from '@/components/common'
 import { SubtaskProgressLine, TaskLevels, botLabel } from '@/components/task'
 import { Acceptance, DetailCard, TaskAside, type DetailTask } from '@/components/task/detail'
 import { Tokens } from '@/components/quota'
@@ -41,7 +41,7 @@ export default function TaskPage() {
   const task = useTask(tid)
   const desktop = useIsDesktop('(min-width: 769px)')
   return (
-    <div className="@container min-h-svh bg-card max-[769px]:pb-[calc(5rem+env(safe-area-inset-bottom))] text-sm [overflow-wrap:anywhere]">
+    <div className="@container min-h-svh bg-[var(--ui-surface-1)] max-[768px]:pb-[calc(5rem+env(safe-area-inset-bottom))] text-sm [overflow-wrap:anywhere]">
       {!desktop && !task.data && (
         <MobilePageHeader title={`${pid} · 任务详情`}
           subtitle={task.isError ? `${tid} · 读取任务失败` : task.isPending ? `${tid} · 正在读取任务…` : `${tid} · ${t('task.notFound')}`}
@@ -59,7 +59,7 @@ export default function TaskPage() {
         isEmpty={data => isMock && data?.projectId !== pid}
         empty={isMock
           ? <EmptyState title="此任务没有演示数据" detail="可返回项目看板查看其他任务" action={
-              <Button variant="outline" size="touch" render={<Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }} />}>返回看板</Button>
+              <Action nativeButton={false} render={<Link to="/p/$pid/group" params={{ pid }} search={{ tab: 'board' }} />}>返回看板</Action>
             } />
           : <EmptyState title={t('task.notFound')} />}
       >
@@ -87,9 +87,9 @@ function ApiRecovery({ task }: { task: Task }) {
       </p>}
       {engines.isSuccess && !ready && task.engineFailure !== 'configuration' && <p className="text-muted-foreground">{instance ? '此实例已停用，请启用或重新指派。' : '找不到此实例，请重新指派。'}</p>}
       <div className="flex flex-wrap gap-2">
-        <Button size="touch" variant="outline" render={<Link to="/settings" search={{ section: 'engines' }} />}>去设置</Button>
-        {ready && (!task.quotaTarget || limit?.state === 'ok') && <Button size="touch" disabled={retry.isPending}
-          onClick={() => retry.mutate({ taskId: task.id, action: 'retry' }, { onError: err => toast.error(err.message) })}>重试</Button>}
+        <Action nativeButton={false} render={<Link to="/settings" search={{ section: 'engines' }} />}>去设置</Action>
+        {ready && (!task.quotaTarget || limit?.state === 'ok') && <Action variant="primary" busy={retry.isPending}
+          onClick={() => retry.mutate({ taskId: task.id, action: 'retry' }, { onError: err => toast.error(err.message) })}>重试</Action>}
       </div>
     </div>
   )
@@ -202,10 +202,10 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
             )}
 
             {task.kind !== 'design' && task.prototypeId && !codeDesign && (proto.data || proto.isError) && (
-              <Button variant="outline" size="touch" className="w-full" render={<Link to="/proto/$protoId" params={{ protoId: task.prototypeId }} search={{ task: task.id }} />}>
+              <Action nativeButton={false} className="w-full" render={<Link to="/proto/$protoId" params={{ protoId: task.prototypeId }} search={{ task: task.id }} />}>
                 <ExternalLink />
                 {t('chat.viewPrototype')}
-              </Button>
+              </Action>
             )}
 
             {isMock && task.kind !== 'design' && task.prototypeId && proto.data === null && (
@@ -226,20 +226,23 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
             )}
 
             {task.state === 'awaiting_merge' && (
-              <div className="min-w-0">
-                <div className="mx-auto flex max-w-3xl gap-2">
-                  <Button variant="outline" size="touch" className="flex-1" disabled={act.isPending} onClick={() => act.mutate({ taskId: task.id, action: 'back' }, { onSuccess: () => toast(t('toast.done')) })}>
-                    {t('task.actions.back')}
-                  </Button>
-                  <Button size="touch" className="flex-[2]" disabled={act.isPending} onClick={() => act.mutate({ taskId: task.id, action: 'merge' }, { onSuccess: () => toast.success(t('toast.merged', { task: task.id })) })}>
-                    {t('task.actions.merge')}
-                  </Button>
-                </div>
-              </div>
+              <ActionRow
+                className="mx-auto max-w-3xl"
+                others={[{
+                  children: t('task.actions.back'),
+                  disabled: act.isPending,
+                  onClick: () => act.mutate({ taskId: task.id, action: 'back' }, { onSuccess: () => toast(t('toast.done')) }),
+                }]}
+                primary={{
+                  children: t('task.actions.merge'),
+                  busy: act.isPending,
+                  onClick: () => act.mutate({ taskId: task.id, action: 'merge' }, { onSuccess: () => toast.success(t('toast.merged', { task: task.id })) }),
+                }}
+              />
             )}
           </div>
           <div className="min-w-0 @max-4xl:order-last @max-4xl:p-4">
-            <DetailCard title="执行时间线">
+            <DetailCard title="执行时间线" width="wide">
               {task.stepSkips?.slice().reverse().map((record, i) => <SkipRecord key={i} record={record} />)}
               <QueryView query={runs} loading={<Skeleton className="h-20 w-full rounded-xl" />} empty={lastSkip ? <></> : <p className="text-muted-foreground">暂无运行记录，任务启动后将在这里显示日志</p>}>
                 {() => (
@@ -251,7 +254,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
             </DetailCard>
           </div>
         </div>
-        <aside className="min-w-0 space-y-5 p-4 @4xl:bg-muted/40 @4xl:p-5 @5xl:p-6">
+        <aside className="grid min-w-0 content-start p-4 @4xl:p-5 @5xl:p-6">
           {acceptance?.state === 'running' && <AcceptanceProgress result={acceptance} />}
           {!!checks?.length && (
             <DetailCard title="检查项">
@@ -276,20 +279,20 @@ function Dependencies({ task, projectTasks }: { task: Task; projectTasks: Task[]
   const waiting = `${dependents.length} 个任务在等它`
   return (
     <DetailCard title="依赖关系">
-      <div className="space-y-1">
-        {!!deps.length && <div className="flex flex-wrap items-center gap-x-2">
+      <Inset>
+        {!!deps.length && <ListRow>
           <span className="text-muted-foreground">前置任务：</span>
           {deps.map(tid => <Link key={tid} to="/p/$pid/task/$tid" params={{ pid, tid }} className={link}>{tid}</Link>)}
-        </div>}
-        {!!dependents.length && <div data-dependent-section className="flex items-baseline gap-2">
+        </ListRow>}
+        {!!dependents.length && <ListRow data-dependent-section>
           <span className="shrink-0 text-muted-foreground">被依赖：</span>
           {dependents.length === 1
             ? <Link to="/p/$pid/task/$tid" params={{ pid, tid: dependents[0].id }} className={link}>{waiting}<ChevronRight className="size-4" /></Link>
             : <details><summary className={link + ' cursor-pointer'}>{waiting}<ChevronDown className="size-4" /></summary>
                 <ul>{dependents.map(item => <RelatedTaskRow key={item.id} task={item} pid={pid} />)}</ul>
               </details>}
-        </div>}
-      </div>
+        </ListRow>}
+      </Inset>
     </DetailCard>
   )
 }
@@ -300,11 +303,11 @@ function RelatedTaskRow({ task, pid, bots }: { task: Task; pid: string; bots?: T
   const blocked = bots && isBlockedSubtask(task)
   return (
     <li className={blocked ? 'rounded-lg bg-warning/10' : undefined}>
-      <Link
-        to="/p/$pid/task/$tid"
-        params={{ pid, tid: task.id }}
+      <ListRow
+        interactive
+        render={<Link to="/p/$pid/task/$tid" params={{ pid, tid: task.id }} />}
         data-subtask-id={bots ? task.id : undefined}
-        className="group/related flex min-h-11 cursor-pointer items-center gap-2 overflow-hidden rounded-lg [--radius:8px] px-3 py-2 outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent"
+        className="group/related"
       >
         <span className="min-w-0 flex-1 space-y-1">
           <span className="block text-[15px] leading-5">
@@ -334,7 +337,7 @@ function RelatedTaskRow({ task, pid, bots }: { task: Task; pid: string; bots?: T
         </span>
         <TaskStateBadge state={displayState(task)} className="shrink-0" />
         <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover/related:translate-x-0.5 motion-reduce:transition-none" aria-hidden />
-      </Link>
+      </ListRow>
     </li>
   )
 }
@@ -381,7 +384,7 @@ function DesignSection({ task, pid }: { task: DetailTask; pid: string }) {
   const areas = task.areas?.filter(hasValue).join('、')
   if (!reason && !components && !areas && !other && !skip && !gate) return null
   return (
-    <DetailCard title="设计方案 & 判断依据" muted>
+    <DetailCard title="设计方案 & 判断依据" width="wide">
       {reason && <p className="leading-relaxed"><InlineMarkdown text={reason} /></p>}
       {hasValue(task.summary) && task.summary !== reason && <p><InlineMarkdown text={task.summary} /></p>}
       {(components || areas) && <div className="flex flex-wrap gap-x-5 gap-y-1 text-[13px] text-muted-foreground">
@@ -415,9 +418,9 @@ function DesignSection({ task, pid }: { task: DetailTask; pid: string }) {
         </dl>
         {gate && !skip && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-            <Button type="button" variant="outline" size="touch" disabled={!gate.allowed || act.isPending} aria-describedby={reasonId} onClick={() => setConfirming(true)}>
+            <Action disabled={!gate.allowed || act.isPending} aria-describedby={reasonId} onClick={() => setConfirming(true)}>
               {t('task.design.skip')}
-            </Button>
+            </Action>
             <p id={reasonId} className="min-w-0 text-[13px] text-muted-foreground">
               {gate.allowed ? t('task.design.skipHint') : gate.reason}
             </p>
@@ -430,13 +433,14 @@ function DesignSection({ task, pid }: { task: DetailTask; pid: string }) {
             <DialogTitle>{t('task.design.confirmTitle', { task: gate.devTask })}</DialogTitle>
             <DialogDescription>{t('task.design.confirmDetail', { design: gate.designTask, dev: gate.devTask })}</DialogDescription>
             <DialogFooter>
-              <Button type="button" variant="outline" size="touch" disabled={act.isPending} onClick={() => setConfirming(false)}>
-                {t('task.design.keepWaiting')}
-              </Button>
-              <Button type="button" size="touch" disabled={act.isPending} aria-busy={act.isPending} onClick={run}>
-                {act.isPending && <Loader2 className="animate-spin" data-icon="inline-start" />}
-                {t('task.design.skip')}
-              </Button>
+              <ActionRow
+                others={[{
+                  children: t('task.design.keepWaiting'),
+                  disabled: act.isPending,
+                  onClick: () => setConfirming(false),
+                }]}
+                primary={{ children: t('task.design.skip'), busy: act.isPending, onClick: run }}
+              />
             </DialogFooter>
           </DialogContent>
         </Dialog>
@@ -565,28 +569,32 @@ function RunRow({ run: r, spaceName, latest }: { run: Run; spaceName?: string; l
         ? failedInv.logLines.join('\n') || `错误：${failedInv.reason}`
         : log.data?.lines?.join('\n') || t('run.noLog')
   return (
-    <li className="relative after:pointer-events-none after:absolute after:top-7 after:-bottom-2 after:left-[9px] after:w-px after:bg-border last:after:hidden">
-      <button onClick={() => setExpanded(!open)} aria-expanded={open} className="flex min-h-11 w-full items-start gap-2 rounded-md px-1 py-2 text-left hover:bg-accent focus-visible:ring-2 active:bg-accent pointer-fine:min-h-9">
-        <span className="flex pt-1.5"><StatusDot tone={r.state !== 'succeeded' ? runTone[r.state] : r.kind === 'dev' ? 'primary' : r.kind === 'integrate' ? 'neutral' : 'success'} pulse={r.state === 'running'} /></span>
+    <li className="relative after:pointer-events-none after:absolute after:top-7 after:-bottom-2 after:left-4 after:w-px after:bg-border last:after:hidden">
+      <ListRow
+        interactive
+        render={<button type="button" onClick={() => setExpanded(!open)} aria-expanded={open} />}
+        className="w-full text-left"
+      >
+        <StatusDot tone={r.state !== 'succeeded' ? runTone[r.state] : r.kind === 'dev' ? 'primary' : r.kind === 'integrate' ? 'neutral' : 'success'} pulse={r.state === 'running'} />
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
           <strong className="text-sm font-semibold text-foreground">{r.kind === 'dev' ? '执行' : t(`runKind.${r.kind}`)}</strong>
           {!!r.startedAt && <TimeAgo at={r.startedAt} />}
-          {r.state !== 'succeeded' && <Pill tone={runTone[r.state]}>{r.state === 'running' ? '进行中' : t(`run.${r.state}`)}</Pill>}
+          {r.state !== 'succeeded' && <Badge tone={r.state === 'running' ? 'running' : runTone[r.state]}>{r.state === 'running' ? '进行中' : t(`run.${r.state}`)}</Badge>}
           {engine && <span className="min-w-0 [overflow-wrap:anywhere]">{engine}{hasValue(spaceName) && ` @ ${spaceName}`}</span>}
           {r.usage?.known && <RunUsageText usage={r.usage} />}
         </span>
         <ChevronDown className={open ? 'size-4 rotate-180 text-muted-foreground transition-transform' : 'size-4 text-muted-foreground transition-transform'} />
-      </button>
+      </ListRow>
       {open && (
         <div className="min-w-0 space-y-2 pb-2 pl-5">
           {failedInv ? (
             <>
-              <div data-investigation-conclusion className="min-w-0 space-y-1.5 rounded-lg border bg-card px-3 py-2.5">
+              <Inset data-investigation-conclusion className="space-y-1">
                 <p className="text-xs font-medium text-muted-foreground">调查结论</p>
                 <div className="min-w-0 text-sm text-foreground">
                   <Markdown text={failedInv.conclusion} />
                 </div>
-              </div>
+              </Inset>
               <p data-investigation-error className="text-xs leading-relaxed text-destructive [overflow-wrap:anywhere]">
                 错误原因：{failedInv.reason}
               </p>
@@ -594,14 +602,16 @@ function RunRow({ run: r, spaceName, latest }: { run: Run; spaceName?: string; l
           ) : (
             hasValue(r.summary) && <p className="leading-relaxed [overflow-wrap:anywhere]">{r.summary}</p>
           )}
-          <button className="min-h-11 rounded-md text-xs text-muted-foreground hover:text-foreground focus-visible:ring-2 pointer-fine:min-h-7" aria-expanded={showLog} onClick={() => setShowLog(!showLog)}>{showLog ? '收起日志' : '展开日志'}</button>
-          {showLog && <pre aria-label={t('run.log')} className="max-h-72 min-w-0 overflow-auto overscroll-contain rounded-md bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap select-text [overflow-wrap:anywhere]">
-            {logText}
-          </pre>}
+          <Action variant="ghost" size="compact" aria-expanded={showLog} onClick={() => setShowLog(!showLog)}>{showLog ? '收起日志' : '展开日志'}</Action>
+          {showLog && (
+            <Inset render={<pre aria-label={t('run.log')} />} className="max-h-72 overflow-auto overscroll-contain font-mono text-xs leading-relaxed whitespace-pre-wrap select-text [overflow-wrap:anywhere]">
+              {logText}
+            </Inset>
+          )}
           {live && (
-            <Button variant="outline" size="touch" disabled={cancel.isPending} onClick={() => cancel.mutate(r.id, { onSuccess: () => toast(t('run.canceled_toast')) })}>
+            <Action busy={cancel.isPending} onClick={() => cancel.mutate(r.id, { onSuccess: () => toast(t('run.canceled_toast')) })}>
               {t('run.cancel')}
-            </Button>
+            </Action>
           )}
         </div>
       )}
@@ -646,12 +656,12 @@ function CheckRow({ check: c }: { check: CheckResult }) {
   const unverified = c.status === 'unverified'
   const criteria = c.criteria?.filter(hasValue).join(' ')
   return (
-    <li className="rounded-lg py-0.5">
-      <div className="flex items-baseline gap-2">
+    <ListRow as="li">
+      <div className="flex w-full items-baseline gap-2">
         <span className="min-w-0 flex-1 text-sm break-all">{c.id}</span>
         {criteria && <span className="max-w-[40%] font-mono text-xs text-muted-foreground">{criteria}</span>}
         {c.status === 'pass' ? (
-          <span className="inline-flex shrink-0 items-center gap-1 self-center text-[13px] text-success"><Check className="size-3.5" aria-hidden />{t('check.pass')}</span>
+          <Badge tone="success" icon={<Check />} className="shrink-0 self-center">{t('check.pass')}</Badge>
         ) : (
           <span className={failed ? 'shrink-0 text-destructive' : unverified ? 'shrink-0 text-warning' : 'shrink-0 text-muted-foreground'}>{failed ? '未通过' : unverified ? t('check.unverified') : '待验证'}</span>
         )}
@@ -661,13 +671,17 @@ function CheckRow({ check: c }: { check: CheckResult }) {
       {unverified && hasValue(c.summary) && <p className="mt-1 text-[13px] text-muted-foreground">{c.summary}</p>}
       {failed && hasValue(c.output) && (
         <>
-          <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className="mt-1 inline-flex min-h-9 items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+          <Action variant="ghost" size="compact" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
             <ChevronDown className={open ? 'size-3.5 rotate-180' : 'size-3.5'} />
             {t('task.showOutput')}
-          </button>
-          {open && <pre className="mt-1 max-h-56 overflow-auto overscroll-contain rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap select-text [overflow-wrap:anywhere]">{c.output}</pre>}
+          </Action>
+          {open && (
+            <Inset render={<pre />} className="w-full max-h-56 overflow-auto overscroll-contain font-mono text-xs whitespace-pre-wrap select-text [overflow-wrap:anywhere]">
+              {c.output}
+            </Inset>
+          )}
         </>
       )}
-    </li>
+    </ListRow>
   )
 }

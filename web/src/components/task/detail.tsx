@@ -4,7 +4,8 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, Paperclip, ChevronRight } from 'lucide-react'
 import { InlineMarkdown } from '@/components/chat/markdown'
-import { Pill, useTimeAgo } from '@/components/common'
+import { useTimeAgo } from '@/components/common'
+import { Badge, Card, ListRow } from '@/components/patterns'
 import { Tokens } from '@/components/quota'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatPushTime, getTaskPushInfo } from '@/lib/push-status'
@@ -16,22 +17,15 @@ import { botLabel } from './index'
 // The task endpoint also returns the dispatch brief and affected paths (model.Task).
 export type DetailTask = Task & { brief?: string; areas?: string[]; components?: string[] }
 
-export function DetailCard({ title, action, children, muted }: {
+export function DetailCard({ title, children, width }: {
   title: string
-  action?: ReactNode
   children: ReactNode
-  muted?: boolean
+  width?: 'standard' | 'wide'
 }) {
   return (
-    <section className="min-w-0 space-y-2">
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-semibold">{title}</h2>
-        {action}
-      </header>
-      <div className={cn('space-y-3 rounded-2xl border border-border/60 p-4', muted ? 'bg-muted/40' : 'bg-card')}>
-        {children}
-      </div>
-    </section>
+    <Card as="section" width={width} heading={<span role="heading" aria-level={2}>{title}</span>}>
+      {children}
+    </Card>
   )
 }
 
@@ -46,14 +40,13 @@ export function Acceptance({ criteria }: { criteria: Criterion[] }) {
         {criteria.map(c => {
           const status = criterionStatus(c)
           return (
-            <li key={c.id} className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-1.5 leading-6">
-              <strong className="font-semibold tabular-nums">{c.id}</strong>
-              <div><InlineMarkdown text={c.text} />{' '}
+            <ListRow as="li" key={c.id} leading={<strong className="font-semibold tabular-nums">{c.id}</strong>}>
+              <div className="min-w-0 flex-1"><InlineMarkdown text={c.text} />{' '}
                 <span className={cn('ml-1 inline-flex items-center gap-1 align-middle text-[13px] whitespace-nowrap', status === 'pass' ? 'text-success' : status === 'fail' ? 'text-destructive' : 'text-muted-foreground')}>
                   {status === 'pass' ? <><Check className="size-4" />验收通过</> : status === 'fail' ? '未通过' : '待验证'}
                 </span>
               </div>
-            </li>
+            </ListRow>
           )
         })}
       </ul>
@@ -112,7 +105,7 @@ export function TaskAside({ task, bot, merged, repo, environment }: {
     ['任务分支', hasValue(push.branch) && <span data-task-branch-detail className="select-text">{push.branch}{merged && '（已合并）'}</span>],
     ['运行环境', hasValue(environment) && environment],
     [t('task.push.status'), push.status === 'unpushed'
-      ? <Pill data-push-status="unpushed" tone="warning">{t('task.push.unpushed')}</Pill>
+      ? <Badge data-push-status="unpushed" tone="warning">{t('task.push.unpushed')}</Badge>
       : push.status === 'pushed' && <span data-push-status="pushed">{t('task.push.pushed')}</span>],
     [t('task.push.commit'), push.shortCommit && /^[0-9a-f]+$/i.test(push.commitSha ?? '') && <code data-task-commit title={push.commitSha ?? undefined} className="font-mono select-text">{merged ? push.commitSha?.slice(0, 8) : push.shortCommit}</code>],
     [t('task.push.pushedAt'), push.pushedAt !== null ? <PushTime at={push.pushedAt} /> : merged && push.status === 'pushed' && '未记录'],
