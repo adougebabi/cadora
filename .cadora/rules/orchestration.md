@@ -1,3 +1,8 @@
+---
+roles: [dev]
+paths: ["internal/store/pool.go", "internal/store/dispatch_watch.go", "internal/flow/"]
+enforced_by: internal/store/pool.go
+---
 # 编排：槽位配额、父任务串行与额度释放
 
 派工按「每个 bot 有保底份额 + 父任务一个个做完」来排，避免一整批任务压在一个 bot 上、一个 bot 额度用尽就把整条队列堵死。

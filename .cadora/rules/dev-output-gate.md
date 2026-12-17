@@ -1,3 +1,8 @@
+---
+roles: [dev]
+paths: ["internal/store/devgate.go", "internal/space/verify.go"]
+enforced_by: internal/store/devgate.go
+---
 # 开发完成前必须有真实产出
 
 ## 完成前检查

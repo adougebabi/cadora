@@ -1,3 +1,7 @@
+---
+roles: [design, dev]
+paths: ["web/src/"]
+---
 # UI 规范执行规则
 
 - 前端 UI 改动以 `.cadora/design/ui-spec.md` 为准，它是控件选型和细节打磨规则的唯一来源。

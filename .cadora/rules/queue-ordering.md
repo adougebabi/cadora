@@ -1,3 +1,8 @@
+---
+roles: [dev]
+paths: ["internal/store/waiting.go", "internal/store/status.go", "web/src/lib/queue.ts"]
+enforced_by: internal/store/waiting.go
+---
 # 队列排序与「等待中」分区
 
 排队顺序要可预期，用户看一眼就能猜到下一个跑什么。

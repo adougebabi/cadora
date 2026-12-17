@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode"
 
+	"cadora/internal/knowledge"
 	"cadora/internal/model"
 	"cadora/internal/provider"
 	"cadora/internal/store"
@@ -150,6 +151,8 @@ func (t *tools) defs() []provider.Tool {
 			"content": map[string]any{"type": "string", "description": "完整的 markdown 内容，第一行是 # 标题"},
 			"reason":  map[string]any{"type": "string", "description": "一句话说明为什么要写这份"},
 			"task_id": map[string]any{"type": "string", "description": "这份知识是从哪个任务里得出的（如 T-12），没有就不填"},
+			"roles":   map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": []string{"pm", "plan", "design", "dev", "verify"}}, "description": "rules/ 必填：这条规则写给谁。pm=你自己（派工、写验收标准、巡检），plan=方案 bot，design=设计 bot，dev=开发 bot，verify=验收。只填真正要照着做的角色，bot 的简报只带写给它的规则"},
+			"paths":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "rules/ 选填：只在改这些文件或目录时才相关的规则写上路径（如 internal/store/inbox.go、web/src/），不填就是不论改哪里都适用"},
 		}, "path", "content", "reason")),
 		fn("retro", "复盘：他说「复盘一下」「最近老出什么问题」「总结下这周」时用。只读、立即返回，不调用模型、不进队列。返回这段时间按类型归好的问题清单（每条带任务编号、证据、他打回时的原话、花费），以及总数和一次就过的任务。拿到后你来写复盘，按四部分：1. 做错了什么、原因是什么（按花费从高到低，每条说清属于流程、任务安排、需求理解、能力边界还是 PM 把关，带任务编号）；2. 做得好的；3. 可以怎么改（以后都要遵守的做法用 propose_knowledge 提成 rules/ 下的规则，流程或任务安排的建议直接说）；4. 同一目标反复失败时，直接判断是不是超出了 bot 的能力，给出替代做法。数字只用清单里的，不要自己估算", obj(map[string]any{
 			"days": map[string]any{"type": "integer", "description": "看最近几天，默认 7，最多 90"},
@@ -558,10 +561,16 @@ func (t *tools) run(name, args string) (string, string) {
 	case "propose_knowledge":
 		var in struct {
 			Path, Content, Reason string
-			TaskID                string `json:"task_id"`
+			TaskID                string   `json:"task_id"`
+			Roles                 []string `json:"roles"`
+			Paths                 []string `json:"paths"`
 		}
 		json.Unmarshal([]byte(args), &in)
-		p, err := t.st.ProposeKnowledgeFrom(t.projectID, in.Path, in.Content, in.Reason, "pm", in.TaskID)
+		content, err := ruleFrontMatter(in.Path, in.Content, in.Roles, in.Paths)
+		if err != nil {
+			return fail(err)
+		}
+		p, err := t.st.ProposeKnowledgeFrom(t.projectID, in.Path, content, in.Reason, "pm", in.TaskID)
 		if err != nil {
 			return fail(err)
 		}
@@ -1022,4 +1031,28 @@ func DispatchQuestion(q string) bool {
 		}
 	}
 	return false
+}
+
+// ruleFrontMatter puts the roles and paths of a proposed rule into its front matter, so the rule reaches
+// only the briefs it is meant for. A rule must say who it is for; other knowledge passes through unchanged,
+// and so does a rule whose content already starts with front matter.
+func ruleFrontMatter(path, content string, roles, paths []string) (string, error) {
+	rel := strings.TrimPrefix(strings.TrimPrefix(path, knowledge.Dir+"/"), "/")
+	if !strings.HasPrefix(rel, "rules/") || strings.HasPrefix(strings.TrimSpace(content), "---") {
+		return content, nil
+	}
+	if len(roles) == 0 {
+		return "", fmt.Errorf("规则要写明给谁（roles）：pm、plan、design、dev、verify 里选真正要照着做的角色")
+	}
+	var b strings.Builder
+	b.WriteString("---\nroles: [" + strings.Join(roles, ", ") + "]\n")
+	if len(paths) > 0 {
+		quoted := make([]string, len(paths))
+		for i, p := range paths {
+			quoted[i] = strconv.Quote(p)
+		}
+		b.WriteString("paths: [" + strings.Join(quoted, ", ") + "]\n")
+	}
+	b.WriteString("---\n")
+	return b.String() + strings.TrimLeft(content, "\n"), nil
 }

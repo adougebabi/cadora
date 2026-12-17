@@ -206,10 +206,18 @@ func knowledgeTx(tx *sql.Tx, projectID string) *knowledge.Base {
 // KnowledgeBudget is how much knowledge text a brief may carry in full; the rest is listed by title.
 const KnowledgeBudget = 6000
 
-// knowledgeSection renders the knowledge that applies to a run (design §7.3): correction rules always,
-// design spec for design runs, and specs whose paths match the task's change areas (or that apply
-// everywhere). Full text within the budget, closest first; the rest by title and summary.
-func knowledgeSection(b *knowledge.Base, areas []string, design bool) string {
+// knowledgeSection renders the knowledge that applies to one run (design §7.3) for a bot in role (dev,
+// design or plan). Rules are picked by who they are for and what the task changes, not all of them every
+// time: a brief can carry only KnowledgeBudget runes in full, and handing every bot every rule in file-name
+// order used to fill it with the alphabetically first ten rules whatever the task was.
+//
+// Order, closest first: rules scoped to the task's change areas; rules addressed to this role; the design
+// spec on design runs; rules for everyone; specs matching the change areas; specs for everywhere; then,
+// by title only when the budget is spent. The design spec and per-task design notes reach other runs by
+// title only (in full when scoped to the change areas), so a backend task does not carry UI notes. Left out: rules for other roles
+// (the PM's orchestration rules), rules scoped to other areas, and rules the code already enforces unless
+// the task changes that code.
+func knowledgeSection(b *knowledge.Base, areas []string, role string) string {
 	if b == nil || len(b.Docs) == 0 {
 		return ""
 	}
@@ -218,26 +226,46 @@ func knowledgeSection(b *knowledge.Base, areas []string, design bool) string {
 		rank int
 	}
 	var picks []pick
+	var listOnly []knowledge.Doc
+	design := role == knowledge.RoleDesign
+	touches := func(d knowledge.Doc) bool {
+		return len(d.Paths) > 0 && len(areas) > 0 && knowledge.Overlaps(d.Paths, areas)
+	}
 	for _, d := range b.Docs {
 		if !d.Effective() {
 			continue
 		}
 		isDesign := strings.HasPrefix(d.Path, knowledge.DesignDir+"/")
-		isRule := d.Kind == knowledge.KindCorrection
+		if d.Kind == knowledge.KindCorrection {
+			switch {
+			case !d.For(role):
+			case touches(d):
+				picks = append(picks, pick{d, 0})
+			case d.EnforcedBy != "" || len(d.Paths) > 0 && len(areas) > 0:
+				// The system already does it, or the rule is about code this task does not change.
+			case len(d.Paths) > 0:
+				picks = append(picks, pick{d, 6}) // no change areas to judge by: title only unless there is room
+			case len(d.Roles) > 0:
+				picks = append(picks, pick{d, 1})
+			default:
+				picks = append(picks, pick{d, 3})
+			}
+			continue
+		}
 		switch {
-		case isRule:
-			picks = append(picks, pick{d, 0})
 		case isDesign && design:
-			picks = append(picks, pick{d, 1})
-		case d.Kind == knowledge.KindSpec && !isDesign && len(d.Paths) > 0 && len(areas) > 0 && knowledge.Overlaps(d.Paths, areas):
 			picks = append(picks, pick{d, 2})
+		case d.Kind == knowledge.KindSpec && !isDesign && touches(d):
+			picks = append(picks, pick{d, 4})
 		case d.Kind == knowledge.KindSpec && !isDesign && len(d.Paths) == 0:
-			picks = append(picks, pick{d, 3})
+			picks = append(picks, pick{d, 5})
+		case isDesign && !design && touches(d):
+			picks = append(picks, pick{d, 4})
 		case isDesign && !design:
-			picks = append(picks, pick{d, 4}) // dev runs: the design spec by title, full text if room
+			listOnly = append(listOnly, d) // other runs: the design spec and design notes by title, to open when needed
 		}
 	}
-	if len(picks) == 0 {
+	if len(picks) == 0 && len(listOnly) == 0 {
 		return ""
 	}
 	sort.SliceStable(picks, func(i, j int) bool { return picks[i].rank < picks[j].rank })
@@ -251,6 +279,9 @@ func knowledgeSection(b *knowledge.Base, areas []string, design bool) string {
 		} else {
 			listed = append(listed, fmt.Sprintf("- %s（%s）：%s", p.doc.Title, p.doc.Path, knowledge.Describe(p.doc, 80)))
 		}
+	}
+	for _, d := range listOnly {
+		listed = append(listed, fmt.Sprintf("- %s（%s）：%s", d.Title, d.Path, knowledge.Describe(d, 80)))
 	}
 	var out strings.Builder
 	out.WriteString("## 项目规范（必须遵守）\n")
@@ -489,10 +520,13 @@ type KnowledgeDoc struct {
 	Category string   `json:"category"`
 	Section  string   `json:"section"`
 	Tags     []string `json:"tags,omitempty"`
-	TaskID   string   `json:"taskId,omitempty"`
-	Updated  int64    `json:"updated,omitempty"`
-	Commit   string   `json:"commit,omitempty"`
-	Author   string   `json:"author,omitempty"`
+	// Roles and EnforcedBy (rules only): who the rule is for, and the code that already does what it says.
+	Roles      []string `json:"roles,omitempty"`
+	EnforcedBy string   `json:"enforcedBy,omitempty"`
+	TaskID     string   `json:"taskId,omitempty"`
+	Updated    int64    `json:"updated,omitempty"`
+	Commit     string   `json:"commit,omitempty"`
+	Author     string   `json:"author,omitempty"`
 }
 
 type KnowledgeView struct {
@@ -536,7 +570,7 @@ func (s *Store) KnowledgeView(projectID string) (*KnowledgeView, error) {
 	}
 	for _, d := range k.Base.Docs {
 		doc := KnowledgeDoc{ID: d.ID, Group: docGroup(d), Title: d.Title, Path: d.Path, Status: d.Status, Summary: knowledge.Describe(d, 80), Paths: orEmpty(d.Paths), Body: d.Body,
-			Category: docCategory(d.Path, d.Category), Section: docSection(d.Path), Tags: d.Tags}
+			Category: docCategory(d.Path, d.Category), Section: docSection(d.Path), Tags: d.Tags, Roles: d.Roles, EnforcedBy: d.EnforcedBy}
 		if len(d.Tasks) > 0 {
 			doc.TaskID = d.Tasks[len(d.Tasks)-1]
 		}

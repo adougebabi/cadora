@@ -1,3 +1,8 @@
+---
+roles: [dev]
+paths: ["internal/store/mergequeue.go"]
+enforced_by: internal/store/mergequeue.go
+---
 # 合并与发版：dev 开发、main 发版
 
 ## 合进 dev

@@ -76,7 +76,29 @@ type Meta struct {
 	// Category groups the file on the knowledge page: workflow, design or ops (derived from the location when empty).
 	Category string   `yaml:"category,omitempty" json:"category,omitempty"`
 	Tags     []string `yaml:"tags,omitempty" json:"tags,omitempty"`
+	// Roles says who a rule is for: pm, plan, design, dev, verify. Empty: every role. A run's brief only
+	// carries the rules meant for its role, so a design bot is not handed migration rules and the PM's
+	// orchestration rules never reach a coding bot.
+	Roles []string `yaml:"roles,omitempty" json:"roles,omitempty"`
+	// EnforcedBy names the code that already does what the rule says (e.g. "internal/store/devgate.go").
+	// Bots then need it only while they change that code: it reaches a brief only when the task's change
+	// areas overlap Paths. The PM sees it marked as guaranteed by the system.
+	EnforcedBy string `yaml:"enforced_by,omitempty" json:"enforced_by,omitempty"`
 }
+
+// Roles a rule can be addressed to (Meta.Roles).
+const (
+	RolePM     = "pm"
+	RolePlan   = "plan"
+	RoleDesign = "design"
+	RoleDev    = "dev"
+	RoleVerify = "verify"
+)
+
+var knownRoles = []string{RolePM, RolePlan, RoleDesign, RoleDev, RoleVerify}
+
+// For reports whether the document addresses role (an empty Roles addresses every role).
+func (m Meta) For(role string) bool { return len(m.Roles) == 0 || slices.Contains(m.Roles, role) }
 
 // Doc is one knowledge file.
 type Doc struct {
@@ -267,6 +289,14 @@ func Parse(rel string, raw []byte) (Doc, error) {
 		return doc, Issue{rel, "INVALID_STATUS", fmt.Sprintf("kind %s allows %s, got %q", doc.Kind, strings.Join(statuses, "|"), doc.Status)}
 	case (doc.Status == StatusSuperseded) != (doc.SupersededBy != ""):
 		return doc, Issue{rel, "SUPERSESSION_STATUS", "status superseded and superseded_by must be set together"}
+	}
+	for _, r := range doc.Roles {
+		if !slices.Contains(knownRoles, r) {
+			return doc, Issue{rel, "UNKNOWN_ROLE", fmt.Sprintf("role %q is not one of %s", r, strings.Join(knownRoles, "|"))}
+		}
+	}
+	if doc.EnforcedBy != "" && len(doc.Paths) == 0 {
+		return doc, Issue{rel, "ENFORCED_WITHOUT_PATHS", "enforced_by needs paths: the code a bot must be changing for the rule to matter"}
 	}
 	return doc, nil
 }
