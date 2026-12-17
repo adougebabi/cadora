@@ -201,10 +201,6 @@
     -webkit-tap-highlight-color: transparent;
     }
   html { background-color: var(--background); color-scheme: light; scrollbar-gutter: stable; }
-  html.dark {
-    color-scheme: dark;
-    background-color: var(--ui-surface-1);
-  }
   :where(button, a[href], summary, select, input:is([type=button], [type=submit], [type=reset], [type=checkbox], [type=radio]),
     [role=button], [role=tab], [role=option], [role^=menuitem], [role=switch], [role=radio], [onclick], [data-clickable]) {
     cursor: pointer;

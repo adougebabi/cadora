@@ -55,3 +55,10 @@
   --ui-focus: #a5b4fc;
   --ui-danger: #fca5a5;
 }
+
+@layer base {
+  html.dark {
+    color-scheme: dark;
+    background-color: var(--ui-surface-1);
+  }
+}
