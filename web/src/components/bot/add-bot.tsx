@@ -1,45 +1,12 @@
-import { instanceStatus } from '@/lib/types'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { ActionRow, Control, Field, Segmented } from '@/components/patterns'
 import { useAddBot, useTeam, useEngines, useSpaces } from '@/lib/queries'
-import { Link } from '@tanstack/react-router'
 import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
-import { apiReady, unavailable } from '@/lib/types'
+import { unavailable } from '@/lib/types'
 import type { BotEngineBinding, EngineChoice, Role } from '@/lib/types'
-
-export function EngineSelect({ list, value, change, close, disabled, current, spaces }: {
-  list: EngineChoice[]; value: string; change: (key: string) => void; close: () => void
-  disabled?: boolean; current?: string; spaces: string[]
-}) {
-  const selected = list.find(e => e.key === value)
-  return (
-    <div className="space-y-1">
-      <Select value={value || null} disabled={disabled || !list.length} onValueChange={key => key && change(key)}>
-        <Control kind="select" aria-label="引擎">
-          <SelectValue placeholder={current || '选择引擎'}>{selected?.label || current}</SelectValue>
-        </Control>
-        <SelectContent alignItemWithTrigger={false} side="top">
-          {list.map(e => (
-            <SelectItem key={e.key} value={e.key} disabled={unavailable(e)} className="min-h-11 text-[15px]">
-              {e.label}
-              <span className="ml-2 text-xs text-muted-foreground">
-                {e.instance ? instanceStatus(e) : e.key === 'api' ? unavailable(e) ? '未配置' : '已配置' : engineSpaces(e, spaces).length ? '空间可用' : '空间未检测到'}
-              </span>
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      {list.some(e => e.key === 'api' && unavailable(e)) && <div className="flex items-center justify-between gap-2 text-[13px] text-muted-foreground">
-        API 引擎尚未配置
-        <Link to="/settings" search={{ section: 'engines' }} onClick={close} className="inline-flex min-h-11 items-center font-medium text-primary">去设置</Link>
-      </div>}
-      {selected?.api && apiReady(selected.api) && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{selected.api.model}</p>}
-    </div>
-  )
-}
 
 /** The spaces of a project that report an engine as usable. */
 export function engineSpaces(e: EngineChoice | undefined, projectSpaces: string[]) {
