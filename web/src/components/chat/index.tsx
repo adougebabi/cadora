@@ -1,3 +1,4 @@
+import { Action } from '@/components/patterns'
 import { QuotaCard } from './quota-card'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { Component, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
@@ -888,7 +889,7 @@ function TextBubble({ m, task, lookup, onTaskClick, compact, highlighted }: Mess
             <Pill tone="warning" className="h-auto max-w-full py-0.5">{m.retry.failure}</Pill>
           </div>
           <pre className="rounded-lg bg-background p-2 font-mono text-xs leading-[1.35] sm:text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere]"><code>{m.retry.output}</code></pre>
-          <ChatCardBody className="text-foreground">{m.text}</ChatCardBody>
+          <ChatCardBody>{m.text}</ChatCardBody>
           {controls}
         </ChatCardText>
       </ChatCard>
@@ -944,9 +945,9 @@ function RetryReply({ message }: { message: TextMessage }) {
   })
   const pending = retry.isPending || retry.isSuccess
   return (
-    <Button variant="ghost" size="touch" disabled={pending} onClick={() => retry.mutate()}>
-      <RotateCw aria-hidden />{pending ? '重试中…' : '重试'}
-    </Button>
+    <Action variant="ghost" busy={pending} onClick={() => retry.mutate()}>
+      <RotateCw className={cn(retry.isPending && 'motion-safe:animate-spin')} aria-hidden />重试回复
+    </Action>
   )
 }
 
@@ -990,7 +991,7 @@ function DispatchCard({ items, taskById, lookup, onTaskClick }: MessageLinks & {
     : undefined
   return (
     <div>
-      <ChatCard className="bg-muted/40 p-3 @sm:p-4">
+      <ChatCard>
         <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(v => !v)}
           className="flex min-h-11 w-full items-center gap-2 rounded-lg text-start focus-visible:ring-2 focus-visible:ring-ring @sm:gap-3">
           <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"><UsersRound className="size-5" /></span>
@@ -1104,8 +1105,14 @@ function GeneralResult({ m, planTitle, onTaskClick }: { m: ResultCardMessage; pl
       },
     )
   }
-  // Heavy last: the primary action sits against the right edge (A-01).
-  const actions = [...(m.actions ?? [])].sort((x, y) => Number(!!x.primary) - Number(!!y.primary))
+  const actions = m.actions ?? []
+  const primary = actions.find(action => action.primary)
+  const describeAction = (action: (typeof actions)[number]) => ({
+    children: action.label,
+    busy: act.isPending && act.variables.action === action.id,
+    disabled: act.isPending && act.variables.action !== action.id,
+    onClick: () => run(action.id),
+  })
   const evidence = m.evidence ?? []
   const headline = formatChatStatusText(m.headline)
   return (
@@ -1175,13 +1182,10 @@ function GeneralResult({ m, planTitle, onTaskClick }: { m: ResultCardMessage; pl
             </div>
           )}
           {actions.length > 0 && !done && (
-            <ChatCardActions>
-              {actions.map((a) => (
-                <Button key={a.id} type="button" variant={a.primary ? 'default' : 'outline'} size="touch" disabled={act.isPending} onClick={() => run(a.id)}>
-                  {a.label}
-                </Button>
-              ))}
-            </ChatCardActions>
+            <ChatCardActions
+              primary={primary && describeAction(primary)}
+              others={actions.filter(action => action !== primary).map(describeAction)}
+            />
           )}
         </ChatCardInset>
       )}
@@ -1214,12 +1218,11 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
         data-decision-card={m.decisionId}
         data-draft-highlighted={highlighted || undefined}
         className={cn(
-          'bg-muted/35 px-3 sm:px-4 text-xs text-muted-foreground [overflow-wrap:anywhere]',
           draftHighlightBase,
           highlighted && draftHighlightActive,
         )}
       >
-        <div className="flex flex-wrap items-center gap-2 py-3">
+        <div className="flex flex-wrap items-center gap-2">
           <TaskCardHead plain line="h-6" chip={first && <TaskRefChip dot="bg-success" className="bg-card">
             <TaskRef id={first} onClick={onTaskClick} />
             {created.length > 1 && <>～ <TaskRef id={created[created.length - 1].id} onClick={onTaskClick} /></>}
@@ -1240,9 +1243,9 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
               ))}
             </span>
           </div>
-          <button type="button" className="ms-auto flex min-h-11 items-center font-medium hover:text-foreground" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
+          <Action variant="ghost" className="ms-auto" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
             {expanded ? '收起已建任务' : '查看已建任务'} <ChevronRight className={cn('size-4', expanded && 'rotate-90')} />
-          </button>
+          </Action>
           {expanded && <div className="w-full divide-y">{created.map(task => (
             <button key={task.id} className={cardRowClass} onClick={() => onTaskClick?.(task.id)}>{task.id} · {task.assignee}</button>
           ))}</div>}
@@ -1252,10 +1255,10 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
   }
   const details = (!chosen || expanded) && (
     <>
-      {direct ? <ChatCardText className="px-3 pt-3 sm:px-4 lg:gap-2">
+      {direct ? <ChatCardText>
         {draft && <>
           <p className="text-sm leading-relaxed [overflow-wrap:anywhere]">{draft.summary}</p>
-          <div className="my-1 rounded-lg border bg-muted/35 px-2 sm:px-3 text-sm [overflow-wrap:anywhere]">
+          <ChatCardInset>
             <ol className="divide-y divide-border/60">
               {draft.tasks.map((task, index) => (
                 <li key={index} className="flex items-center gap-1.5 py-2 last:pb-0">
@@ -1265,15 +1268,15 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
                 </li>
               ))}
             </ol>
-            {criteria.length > 0 && <button type="button" className="flex min-h-11 w-full items-center text-start text-[13px] hover:text-primary" aria-expanded={showCriteria} onClick={() => setShowCriteria(!showCriteria)}>
+            {criteria.length > 0 && <Action variant="ghost" className="self-start" aria-expanded={showCriteria} onClick={() => setShowCriteria(!showCriteria)}>
               {showCriteria ? '收起' : '展开'}验收标准明细（{criteria.length} 条）<ChevronDown className={cn('size-4', showCriteria && 'rotate-180')} />
-            </button>}
+            </Action>}
             {showCriteria && <ol className="list-decimal space-y-1 ps-5 pb-3 text-[13px] text-muted-foreground">{criteria.map((line, i) => <li key={i}>{line}</li>)}</ol>}
-          </div>
+          </ChatCardInset>
         </>}
         <div className={cn('flex flex-wrap items-center gap-2', draft && 'flex-col items-start')}>
           {/* Below lg the chip and question share a head row with the pill after it; on PC `lg:order-1` keeps chip → pill → question. */}
-          <TaskCardHead title="min-w-0 font-semibold lg:order-1"
+          <TaskCardHead title="lg:order-1"
             chip={m.taskId && <TaskRefChip dot="bg-primary"><TaskRef id={m.taskId} onClick={onTaskClick} /></TaskRefChip>}>{m.question}</TaskCardHead>
           <Pill tone="warning" icon={CircleHelp}>{t('chat.decisionPending')}</Pill>
         </div>
@@ -1292,7 +1295,7 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
         </ChatCardMeta>
         <ChatCardTitle>{m.question}</ChatCardTitle>
       </ChatCardText>)}
-      {(!m.resolved || chosen) && <ChatCardInset className={direct ? 'gap-2 px-3 pb-3 sm:px-4 lg:gap-2' : undefined}>
+      {(!m.resolved || chosen) && <ChatCardInset>
         {m.options.map((o) => {
           const isChosen = chosen === o.id
           return (
@@ -1333,10 +1336,10 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
             <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
               {attempted === 'skip' ? skipError(decide.error) : t('chat.decisionFailed', { option: m.options.find(o => o.id === attempted)?.label })}
             </span>
-            <Button size="touch" variant="ghost" onClick={() => choose(attempted)}>
+            <Action variant="ghost" onClick={() => choose(attempted)}>
               <RotateCw data-icon="inline-start" aria-hidden />
               {attempted === 'skip' ? '重新跳过' : t('chat.retrySendFull')}
-            </Button>
+            </Action>
           </div>
         )}
       </ChatCardInset>}
@@ -1350,16 +1353,11 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
       className={cn(draftHighlightBase, highlighted && draftHighlightActive)}
     >
       {chosen && (
-        <button
-          type="button"
-          aria-expanded={expanded}
-          onClick={() => setExpanded(open => !open)}
-          className="flex min-h-11 w-full items-center gap-2 rounded-2xl px-4 text-start text-sm font-medium outline-none transition-colors hover:bg-accent focus-visible:inset-ring-3 focus-visible:inset-ring-ring/50 active:bg-accent"
-        >
+        <Action variant="ghost" aria-expanded={expanded} onClick={() => setExpanded(open => !open)}>
           <Check className="size-4 shrink-0 text-success" aria-hidden />
           <span className="min-w-0 flex-1 truncate">{t('chat.chosen')}：{m.chosenLabel || choice?.label || chosen}</span>
           <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground', expanded && 'rotate-180')} aria-hidden />
-        </button>
+        </Action>
       )}
       {details}
     </ChatCard>
@@ -1406,7 +1404,7 @@ function PrototypeCard({ m, recipient, labels, onTaskClick, supersededBy }: { m:
           </Pill>
           <CardLabels labels={labels} variant="chat" />
         </ChatCardMeta>
-        {m.note && <ChatCardBody className="text-[15px] text-foreground">{m.note}</ChatCardBody>}
+        {m.note && <ChatCardBody>{m.note}</ChatCardBody>}
       </ChatCardText>
       <ChatCardInset>
         <button type="button" onClick={open} className={cn(cardRowClass, 'gap-3 p-1.5 pe-3')}>
@@ -1419,11 +1417,13 @@ function PrototypeCard({ m, recipient, labels, onTaskClick, supersededBy }: { m:
           <ChevronRight className="size-4 shrink-0 rtl:-scale-x-100" aria-hidden />
         </button>
         {m.state === 'draft' && (
-          <ChatCardActions>
-            <Button type="button" size="touch" disabled={act.isPending} onClick={() => act.mutate({ taskId: m.taskId, action: 'approve' }, { onSuccess: () => toast.success(t('toast.approved', { task: m.taskId })) })}>
-              {t('chat.approve')}
-            </Button>
-          </ChatCardActions>
+          <ChatCardActions primary={{
+            busy: act.isPending,
+            children: t('chat.approve'),
+            onClick: () => act.mutate({ taskId: m.taskId, action: 'approve' }, {
+              onSuccess: () => toast.success(t('toast.approved', { task: m.taskId })),
+            }),
+          }} />
         )}
       </ChatCardInset>
     </ChatCard>

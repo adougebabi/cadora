@@ -1,3 +1,4 @@
+import { Action, ActionRow } from '@/components/patterns'
 import { create } from 'zustand'
 import { AttachNoticeBar, AttachTray, BubbleImages } from '@/components/chat/images'
 import { EMPTY_PENDING, useAttachments } from '@/store/attachments'
@@ -142,7 +143,7 @@ export function CodeDesignCard({
     <ChatCard className={className} busy={act.isPending}>
       <ChatCardText>
         <ChatCardMeta>
-          {delivery ? <ChatCardTitle className="font-semibold text-foreground">{headerStart} · 交互与视觉设计已交付</ChatCardTitle> : headerStart}
+          {delivery ? <ChatCardTitle>{headerStart} · 交互与视觉设计已交付</ChatCardTitle> : headerStart}
           <Pill tone={pillTone} icon={state === 'rejected' ? XCircle : state === 'skipped' ? ImageIcon : undefined} className="tabular-nums">
             {pillLabel}{delivery && ` · ${t('chat.version', { v: version })}`}
           </Pill>
@@ -150,7 +151,7 @@ export function CodeDesignCard({
         </ChatCardMeta>
         {note &&
           (variant !== 'task' ? (
-            <ChatCardBody className={delivery ? 'text-foreground' : 'max-w-[65ch] text-[15px] leading-[1.6] text-foreground'}>{note}</ChatCardBody>
+            <ChatCardBody className={delivery ? undefined : 'max-w-[65ch]'}>{note}</ChatCardBody>
           ) : (
             <p className="max-w-[65ch] text-[15px] leading-[1.6] text-pretty text-foreground [overflow-wrap:anywhere]">{note}</p>
           ))}
@@ -252,32 +253,30 @@ export function CodeDesignCard({
           )}
 
           {showActions && (
-            <ChatCardActions>
-              <Button type="button" variant="outline" size="touch" disabled={act.isPending} onClick={() => setFeedbackOpen(true)}>
-                {t('proto.changes')}
-              </Button>
-              <Button
-                type="button"
-                size="touch"
-                disabled={act.isPending}
-                aria-busy={act.isPending || undefined}
-                onClick={() =>
-                  act.mutate(
-                    { taskId, action: 'approve' },
-                    {
-                      onSuccess: () => {
-                        toast.success(t('toast.approvedDesign', { task: taskId }))
-                        onActionDone?.()
-                      },
-                      onError: (err) => toast.error(err.message),
+            <ChatCardActions
+              others={[{
+                disabled: act.isPending,
+                onClick: () => setFeedbackOpen(true),
+                children: t('proto.changes'),
+              }]}
+              primary={{
+                busy: act.isPending,
+                onClick: () => act.mutate(
+                  { taskId, action: 'approve' },
+                  {
+                    onSuccess: () => {
+                      toast.success(t('toast.approvedDesign', { task: taskId }))
+                      onActionDone?.()
                     },
-                  )
-                }
-              >
-                {act.isPending && <Loader2 className="animate-spin" data-icon="inline-start" aria-hidden />}
-                {t('design.approve')}
-              </Button>
-            </ChatCardActions>
+                    onError: (err) => toast.error(err.message),
+                  },
+                ),
+                children: <>
+                  {act.isPending && <Loader2 className="motion-safe:animate-spin" aria-hidden />}
+                  {t('design.approve')}
+                </>,
+              }}
+            />
           )}
         </ChatCardInset>
       )}
@@ -522,13 +521,13 @@ export function FeedbackSheet({
                     if (e.target.files) add(e.target.files)
                     e.target.value = ''
                   }} />
-                <Button type="button" variant="ghost" size="touch" className="-me-3 text-[13px]" disabled={feedback.isPending}
+                <Action variant="ghost" disabled={feedback.isPending}
                   onClick={() => {
                     if (!checkLimit()) document.getElementById(pickerId)?.click()
                   }}>
                   <ImagePlus aria-hidden />添加图片
                   <span className="text-muted-foreground tabular-nums">{pending.length}/{MAX_IMAGES}</span>
-                </Button>
+                </Action>
               </div>
               <AttachNoticeBar conversationId={draftId} onFocusInput={focusInput} />
               <fieldset disabled={feedback.isPending}
@@ -584,37 +583,18 @@ export function FeedbackSheet({
                 </p>
               )}
             </div>
-            <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
-              <Button
-                type="button"
-                variant="outline"
-                size="touch"
-                className="order-2 sm:order-1"
-                onClick={() => onOpenChange(false)}
-              >
-                {t('design.cancel')}
-              </Button>
-              <Button
-                type="submit"
-                size="touch"
-                className="order-1 sm:order-2"
-                disabled={busy}
-                aria-busy={feedback.isPending || undefined}
-              >
-                <span className="inline-grid place-items-center">
-                  <span className={cn('inline-flex items-center gap-1.5 [grid-area:1/1]', feedback.isPending && 'invisible opacity-0')}>
-                    {submitError ? t('design.retrySend') : t('proto.send')}
-                  </span>
-                  <span
-                    aria-hidden={!feedback.isPending}
-                    className={cn('inline-flex items-center gap-1.5 [grid-area:1/1]', !feedback.isPending && 'invisible opacity-0')}
-                  >
-                    <Loader2 className="size-4 animate-spin" aria-hidden />
-                    {t('design.sending')}
-                  </span>
-                </span>
-              </Button>
-            </div>
+            <ActionRow
+              others={[{ onClick: () => onOpenChange(false), children: t('design.cancel') }]}
+              primary={{
+                type: 'submit',
+                disabled: busy && !feedback.isPending,
+                busy: feedback.isPending,
+                children: <>
+                  {feedback.isPending && <Loader2 className="motion-safe:animate-spin" aria-hidden />}
+                  {submitError ? t('design.retrySend') : t('proto.send')}
+                </>,
+              }}
+            />
           </form>
         </SheetContent>
       </Sheet>

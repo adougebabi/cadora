@@ -1,14 +1,11 @@
+import { ActionRow, Card, Inset, Text } from '@/components/patterns'
 import { Markdown } from './markdown'
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { ChevronRight } from 'lucide-react'
 
 export const chatCardMaxWidth = 'max-w-[68rem]'
 
-/**
- * Chat cards (ui-spec C-20): one hairline frame (`rounded-2xl` 18px, same as bubbles), a text area with no rounded
- * children, and a 6px inset area whose children are `rounded-lg` (18 − 6 − 1 ≈ 10px, U-05). No hover on the frame.
- */
 export function ChatCard({
   children,
   className,
@@ -23,58 +20,52 @@ export function ChatCard({
   'data-decision-card'?: string
   'data-draft-highlighted'?: true
 }) {
-  const Frame = bubble ? 'div' : 'article'
-  return (
-    <Frame {...props} data-slot={bubble ? 'message-bubble' : undefined} aria-busy={busy || undefined} className={cn('min-w-0 overflow-hidden rounded-2xl border bg-card', bubble ? 'w-fit max-w-full' : '@container w-full', className)}>
-      {children}
-    </Frame>
-  )
+  if (bubble) {
+    return (
+      <div {...props} data-slot="message-bubble" aria-busy={busy || undefined} className={cn('min-w-0 overflow-hidden rounded-2xl border bg-card w-fit max-w-full', className)}>
+        {children}
+      </div>
+    )
+  }
+  return <Card {...props} aria-busy={busy || undefined} className={cn('@container', className)}>{children}</Card>
 }
 
-/** Text area: meta line → title → body, fixed three levels (U-14). */
-export function ChatCardText({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('flex min-w-0 flex-col gap-2 lg:gap-1.5 px-4 pt-3.5 pb-3 last:pb-3.5', className)}>{children}</div>
+export function ChatCardText({ children }: { children: ReactNode }) {
+  return <Text kind="body" render={<div />} className="flex min-w-0 flex-col gap-2">{children}</Text>
 }
 
-/** Meta line: task id, status pill, secondary note. */
 export function ChatCardMeta({ children }: { children: ReactNode }) {
-  return <div className="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">{children}</div>
+  return <Text kind="meta" render={<div />} className="flex flex-wrap items-center gap-x-2 gap-y-1">{children}</Text>
 }
 
 export function ChatCardTitle({ children, className }: { children: ReactNode; className?: string }) {
-  return <p className={cn('text-[15px] leading-snug font-medium [overflow-wrap:anywhere] max-lg:text-pretty', className)}>{children}</p>
+  return <Text kind="title" render={<p />} className={cn('min-w-0 [overflow-wrap:anywhere]', className)}>{children}</Text>
 }
 
-/**
- * Card body (C-20). Shown in full with no line clamp and no fold toggle (T-364); `detail` follows the text.
- */
+/** Render full card copy and keep any Markdown detail in the body. */
 export function ChatCardBody({ children, className, detail }: {
   children?: ReactNode
   className?: string
   detail?: string
 }) {
   return (
-    <div className="flex min-w-0 flex-col items-start">
-      <div className={cn('w-full text-[13px] leading-relaxed text-pretty text-muted-foreground [overflow-wrap:anywhere]', className)}>
-        {children}
-        {detail && <Markdown text={detail} />}
-      </div>
-    </div>
+    <Text kind="body" render={<div />} className={cn('min-w-0 text-pretty [overflow-wrap:anywhere]', className)}>
+      {children}
+      {detail && <Markdown text={detail} />}
+    </Text>
   )
 }
 
-/** 6px inset area for rows, evidence, options and actions; children use `rounded-lg` (U-05). */
-export function ChatCardInset({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('flex min-w-0 flex-col gap-2 px-1.5 pb-1.5 lg:gap-1.5', className)}>{children}</div>
+export function ChatCardInset({ children }: { children: ReactNode }) {
+  return <Inset className="flex flex-col gap-2">{children}</Inset>
 }
 
 /** Shared look of a full-width clickable row inside the inset area (≥ 44px, hover / active / focus, U-39, U-71). */
 export const cardRowClass =
   'flex min-h-11 w-full min-w-0 items-center gap-2 rounded-lg bg-muted px-3 py-2 text-start text-[13px] text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 active:bg-accent'
 
-/** Action row: right-aligned, light → heavy (A-01); buttons share the row on narrow cards. */
-export function ChatCardActions({ children }: { children: ReactNode }) {
-  return <div className="flex flex-wrap justify-end gap-1.5 *:flex-1 @sm:*:flex-none">{children}</div>
+export function ChatCardActions(props: ComponentProps<typeof ActionRow>) {
+  return <ActionRow {...props} />
 }
 
 /**
@@ -102,7 +93,7 @@ export function TaskRef({ id, title, own, onClick }: { id: string; title?: strin
  * the last line. From `lg` up both wrappers are `display: contents`, so the chip and the title are plain children of the
  * meta row again, exactly as before (PC unchanged).
  */
-export function TaskCardHead({ chip, children, className, row, line = 'h-lh text-[15px] leading-snug', title = 'font-semibold text-foreground', plain }: {
+export function TaskCardHead({ chip, children, className, row, line = 'h-lh', title, plain }: {
   chip: ReactNode
   children: ReactNode
   className?: string
@@ -125,7 +116,7 @@ export function TaskCardHead({ chip, children, className, row, line = 'h-lh text
   }
   return (
     <div data-slot="task-card-head" className={cn('flex min-w-0 items-start gap-2 lg:contents', className)}>
-      {chip && <span className={cn('flex flex-none items-center gap-2 lg:contents', line)}>{chip}</span>}
+      {chip && <Text kind="title" className={cn('flex flex-none items-center gap-2 lg:contents', line)}>{chip}</Text>}
       {plain
         ? <div className="min-w-0 lg:contents">{children}</div>
         : <ChatCardTitle className={cn('max-lg:min-w-0', title)}>{children}</ChatCardTitle>}

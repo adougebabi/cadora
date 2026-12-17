@@ -2,7 +2,6 @@ import { Link } from '@tanstack/react-router'
 import { ChevronRight, Hourglass, TriangleAlert } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Pill } from '@/components/common'
-import { buttonVariants } from '@/components/ui/button'
 import type { ResultCardMessage, Task } from '@/lib/types'
 import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, ReportTaskRef } from './card'
 import { Markdown } from './markdown'
@@ -38,9 +37,9 @@ export function PlanCard({ m, task, version, onTaskClick }: {
             查看完整方案文档 <ChevronRight className="size-3.5 shrink-0" aria-hidden />
           </Link>
         </ChatCardMeta>
-        <ChatCardTitle className="font-semibold">{task.title}</ChatCardTitle>
+        <ChatCardTitle>{task.title}</ChatCardTitle>
         {summary && (
-          <ChatCardBody className="text-foreground">
+          <ChatCardBody>
             <Markdown text={count ? `${summary}（拟拆分为 ${count} 个开发任务）` : summary} lead={<span className="font-medium">核心改动：</span>} />
           </ChatCardBody>
         )}
@@ -52,16 +51,22 @@ export function PlanCard({ m, task, version, onTaskClick }: {
         )}
       </ChatCardText>
       {waiting && (
-        <ChatCardInset className="px-4 pb-3">
-          <footer className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[13px] text-muted-foreground">{count ? `确认后将自动拆解并派发 ${count} 个子任务` : '确认后将按方案拆分开发任务'}</p>
-            <div className="ms-auto max-w-full">
-              <ChatCardActions>
-                <Link {...taskRoute} hash="plan-feedback" className={buttonVariants({ variant: 'outline', size: 'touch', className: 'px-2.5 text-[13px]' })}>退回修改</Link>
-                <Link {...taskRoute} hash="plan-approve" className={buttonVariants({ size: 'touch', className: 'px-2.5 text-[13px]' })}>确认方案并拆任务</Link>
-              </ChatCardActions>
-            </div>
-          </footer>
+        <ChatCardInset>
+          <p>{count ? `确认后将自动拆解并派发 ${count} 个子任务` : '确认后将按方案拆分开发任务'}</p>
+          <ChatCardActions
+            others={[{
+              render: <Link {...taskRoute} hash="plan-feedback" />,
+              nativeButton: false,
+              role: 'link',
+              children: '退回修改',
+            }]}
+            primary={{
+              render: <Link {...taskRoute} hash="plan-approve" />,
+              nativeButton: false,
+              role: 'link',
+              children: '确认方案并拆任务',
+            }}
+          />
         </ChatCardInset>
       )}
     </ChatCard>

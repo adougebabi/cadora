@@ -1,14 +1,14 @@
+import { Action } from '@/components/patterns'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { ChevronDown, ChevronRight, ChevronUp, Check, CornerDownRight, GitBranch, Hourglass, Image as ImageIcon, Loader2, MousePointerClick, XCircle } from 'lucide-react'
-import { Button } from '@/components/ui/button'
 import { CardLabels } from '@/components/task/labels'
 import { Pill } from '@/components/common'
 import { api } from '@/lib/backend'
 import { useTaskAction } from '@/lib/queries'
 import { cn } from '@/lib/utils'
-import { ChatCard, ChatCardInset, ChatCardMeta, ChatCardText, cardRowClass } from '@/components/chat/card'
+import { ChatCard, ChatCardActions, ChatCardInset, ChatCardMeta, ChatCardText, cardRowClass } from '@/components/chat/card'
 import { FeedbackSheet, MiddleTruncate, ScreenshotLightbox, shortSha } from '@/components/design/card'
 import type { PrototypeScreenshot } from '@/lib/types'
 
@@ -147,7 +147,7 @@ export function DesignChatCard({
 
   return (
     <ChatCard busy={act.isPending}>
-      <ChatCardText className="gap-1.5 lg:gap-1">
+      <ChatCardText>
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
           <div className="min-w-0 flex-1 basis-72">
             <ChatCardMeta>
@@ -174,10 +174,10 @@ export function DesignChatCard({
             )}
           </div>
           {supersededBy && (
-            <Button type="button" variant="ghost" size="touch" aria-expanded onClick={() => setUnfolded(false)}>
+            <Action variant="ghost" aria-expanded onClick={() => setUnfolded(false)}>
               {t('chat.cardCollapse')}
               <ChevronUp data-icon="inline-end" aria-hidden />
-            </Button>
+            </Action>
           )}
         </div>
         {note && (
@@ -188,7 +188,7 @@ export function DesignChatCard({
       </ChatCardText>
 
       {(preview || shots.length > 0) && (
-        <ChatCardInset className="px-4 pb-3 lg:gap-2">
+        <ChatCardInset>
           {preview && (
             <button type="button" onClick={preview} className={cn(cardRowClass, 'border border-primary/10 bg-primary/5 hover:bg-primary/10 gap-3 text-[15px] font-medium text-foreground')}>
               <MousePointerClick className="size-4 shrink-0 text-primary" aria-hidden />
@@ -273,31 +273,29 @@ export function DesignChatCard({
       )}
 
       {(showActions || delivery) && (
-        <footer className="flex flex-wrap items-center justify-end gap-x-3 border-t bg-card px-4 py-2 text-xs text-muted-foreground">
+        <footer className="flex flex-wrap items-center justify-end gap-2">
           {showActions && (
-            <div className="flex w-full gap-2 *:flex-1 *:px-2 @sm:*:px-4 @sm:ms-auto @sm:w-auto @sm:*:flex-none">
-              <Button type="button" variant="outline" size="touch" disabled={act.isPending} onClick={() => setFeedbackOpen(true)}>
-                {t('proto.changes')}
-              </Button>
-              <Button
-                type="button"
-                size="touch"
-                disabled={act.isPending}
-                aria-busy={act.isPending || undefined}
-                onClick={() =>
-                  act.mutate(
-                    { taskId, action: 'approve' },
-                    {
-                      onSuccess: () => toast.success(t('toast.approvedDesign', { task: taskId })),
-                      onError: (err) => toast.error(err.message),
-                    },
-                  )
-                }
-              >
-                {act.isPending && <Loader2 className="animate-spin" data-icon="inline-start" aria-hidden />}
-                {t('design.approve')}
-              </Button>
-            </div>
+            <ChatCardActions
+              others={[{
+                disabled: act.isPending,
+                onClick: () => setFeedbackOpen(true),
+                children: t('proto.changes'),
+              }]}
+              primary={{
+                busy: act.isPending,
+                onClick: () => act.mutate(
+                  { taskId, action: 'approve' },
+                  {
+                    onSuccess: () => toast.success(t('toast.approvedDesign', { task: taskId })),
+                    onError: (err) => toast.error(err.message),
+                  },
+                ),
+                children: <>
+                  {act.isPending && <Loader2 className="motion-safe:animate-spin" aria-hidden />}
+                  {t('design.approve')}
+                </>,
+              }}
+            />
           )}
           {delivery && (
             <>
@@ -305,7 +303,7 @@ export function DesignChatCard({
                 <span className="inline-flex items-center gap-1 align-middle text-success"><CornerDownRight className="size-4" aria-hidden />已通过</span>
                 {recipient && branch && <> · 任务已移交给 {recipient} 基于 {branch} 开始开发</>}
               </div>
-              <Button variant="ghost" size="touch" aria-expanded={review ? showReview : undefined} onClick={review ? () => setShowReview(!showReview) : onReview}>查看评审记录</Button>
+              <Action variant="ghost" aria-expanded={review ? showReview : undefined} onClick={review ? () => setShowReview(!showReview) : onReview}>查看评审记录</Action>
               {review && showReview && <p className="w-full border-t py-3 text-sm text-foreground [overflow-wrap:anywhere]">{versionLabel} · {review}</p>}
             </>
           )}
