@@ -92,6 +92,7 @@ func retroNote(j *store.RetroJob) string {
 3. 怎么改：以后都该遵守的做法，用 propose_knowledge 提成 rules/ 下的规则（他批准才生效，同一件事别重复提）；流程或任务安排上的建议直接说。
 4. 上期的规则管用吗：对照 rules 的批准时间，看它针对的那类问题在 previous 和这周有没有变少，管用就说管用，没用就建议改或撤。没有 rules 就省略这一段。
 digest.rejectKinds 是他这周打回意见按类型的条数（visual 视觉、requirement 需求理解、regression 回归、process 流程、other 其他）：这是机器没拦住、靠他自己发现的问题，在第 1 段里说哪一类最多、为什么没被检查拦住、能不能加一道检查。
+digest.regressionTests 是这周合并的任务新留下的回归测试数（改动前失败、改动后通过的），和 rejectKinds 里的 regression（他自己发现的回归）对比着说：测试在变多、他发现的回归在变少，才说明回归在被机器守住。
 digest.spend 是这周的花费按用途分：work 开发设计、verify 验收合并、fix 失败调查和冲突修复、pm 你自己的调用。fix 和 pm 加起来是协调成本，占比明显上升时在第 1 段说一句原因。
 env_failure 是网络、引擎进程、工作区这类环境故障，不是任务或 bot 能力的问题，归到环境，建议修空间或引擎，不要建议重做任务。
 数字只用清单里的，不要自己估。细节多时正文只留结论和最要紧的三条，其余放进 <details>…</details>。

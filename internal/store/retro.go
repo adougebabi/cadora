@@ -49,6 +49,9 @@ type RetroDigest struct {
 	// RejectKinds counts his rejection notes in the period by kind (visual, requirement, regression,
 	// process, other): what he still has to catch himself.
 	RejectKinds map[string]int `json:"rejectKinds,omitempty"`
+	// RegressionTests is how many kept criteria of tasks done in the period landed with a regression test
+	// proved before and after the change; RejectKinds["regression"] is how many regressions he found.
+	RegressionTests int `json:"regressionTests,omitempty"`
 	// Spend is the period's model spend by purpose (work, verify, fix, pm, other); see retroSpend.
 	Spend map[string]RetroSpend `json:"spend,omitempty"`
 }
@@ -145,6 +148,9 @@ func (s *Store) Retro(projectID string, since, until int64) (*RetroDigest, error
 		return nil, err
 	}
 	if d.Spend, err = retroSpend(tx, projectID, since, until); err != nil {
+		return nil, err
+	}
+	if d.RegressionTests, err = retroRegressionTests(tx, projectID, since, until); err != nil {
 		return nil, err
 	}
 	feedback, err := retroPrototypeFeedback(tx, projectID, since, until)
@@ -342,6 +348,17 @@ func retroSpend(tx *sql.Tx, projectID string, since, until int64) (map[string]Re
 		out = nil
 	}
 	return out, rows.Err()
+}
+
+// retroRegressionTests counts the kept criteria, on tasks done in the period, that passed on a check:
+// for a kept criterion that is its regression test, run before and after the change.
+func retroRegressionTests(tx *sql.Tx, projectID string, since, until int64) (int, error) {
+	var n int
+	err := tx.QueryRow(`SELECT COUNT(*) FROM tasks t, json_each(t.criteria) c
+		WHERE t.project_id=? AND t.state='done' AND t.updated>=? AND t.updated<?
+		AND json_extract(c.value,'$.keep')=1 AND json_extract(c.value,'$.status')='pass' AND json_extract(c.value,'$.proof')='check'`,
+		projectID, since, until).Scan(&n)
+	return n, err
 }
 
 func retroCosts(tx *sql.Tx, projectID string, since, until int64, tasks map[string]*retroTask, totals *RetroTotals) error {
