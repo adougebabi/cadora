@@ -88,31 +88,31 @@ export function ImageLightbox({
   }
 
   const meta = cur && [cur.mime && formatLabel(cur.mime), cur.width && cur.height ? `${cur.width} × ${cur.height}` : '', cur.size ? formatBytes(cur.size) : ''].filter(Boolean).join(' · ')
-  const iconBtn = 'text-white hover:bg-white/14 hover:text-white focus-visible:ring-white/60 aria-expanded:bg-white/14'
+  const iconBtn = 'text-(--ui-white) hover:bg-(--ui-white)/14 hover:text-(--ui-white) focus-visible:ring-(--ui-white)/60 aria-expanded:bg-(--ui-white)/14'
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={(next) => !next && onIndex(null)}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-black/85 duration-150 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 motion-reduce:duration-75" />
+        <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-(--ui-scrim)/85 duration-150 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 motion-reduce:duration-75" />
         <DialogPrimitive.Popup
           finalFocus={returnFocus}
           onKeyDown={onKey}
           data-testid="image-viewer"
-          className="fixed inset-0 z-50 flex flex-col text-white outline-none [contain:layout_style_paint] [color-scheme:dark]"
+          className="fixed inset-0 z-50 flex flex-col text-(--ui-white) outline-none [contain:layout_style_paint] [color-scheme:dark]"
         >
           {cur && index !== null && (
             <>
-              <div className="flex min-h-14 flex-wrap items-center gap-1 bg-black/60 pt-[max(8px,env(safe-area-inset-top))] pb-2 pe-1.5 ps-3">
+              <div className="flex min-h-14 flex-wrap items-center gap-1 bg-(--ui-scrim)/60 pt-[max(8px,env(safe-area-inset-top))] pb-2 pe-1.5 ps-3">
                 <div className="min-w-[min(140px,100%)] flex-1">
                   <DialogPrimitive.Title className="flex min-w-0 items-baseline gap-2 text-sm font-medium">
                     <MiddleName name={cur.name} className="min-w-0 select-text" />
                     {total > 1 && (
-                      <span className="shrink-0 text-xs font-normal text-white/75 tabular-nums">
+                      <span className="shrink-0 text-xs font-normal text-(--ui-white)/75 tabular-nums">
                         {index + 1} / {total}
                       </span>
                     )}
                   </DialogPrimitive.Title>
-                  {meta && <p className="text-xs text-white/75 tabular-nums">{meta}</p>}
+                  {meta && <p className="text-xs text-(--ui-white)/75 tabular-nums">{meta}</p>}
                 </div>
                 <Button type="button" variant="ghost" size="icon-touch" className={iconBtn} aria-pressed={actual} aria-label={actual ? '适应屏幕' : '原始尺寸'} title={actual ? '适应屏幕' : '原始尺寸'} onClick={() => setActual((v) => !v)} disabled={state !== 'ready'}>
                   {actual ? <Scan /> : <Maximize2 />}
@@ -135,16 +135,16 @@ export function ImageLightbox({
                   onClick={(e) => e.target === e.currentTarget && onIndex(null)}
                 >
                   {state === 'loading' && (
-                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 text-[13px] text-white/80" role="status">
+                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 text-[13px] text-(--ui-white)/80" role="status">
                       <Loader2 className="size-6 animate-spin" aria-hidden />
                       原图加载中
                     </div>
                   )}
                   {state === 'error' && (
-                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 px-6 text-center text-[13px] text-white/85" role="alert">
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 px-6 text-center text-[13px] text-(--ui-white)/85" role="alert">
                       <ImageOff className="size-6" aria-hidden />
                       <p>原图没加载出来，检查网络后再试一次</p>
-                      <Button type="button" variant="outline" size="touch" onClick={retryLoad} className="border-white/30 bg-white/10 text-white hover:bg-white/20 hover:text-white">
+                      <Button type="button" variant="outline" size="touch" onClick={retryLoad} className="border-(--ui-white)/30 bg-(--ui-white)/10 text-(--ui-white) hover:bg-(--ui-white)/20 hover:text-(--ui-white)">
                         <RotateCw data-icon="inline-start" className="size-4" aria-hidden />
                         重试加载
                       </Button>
@@ -173,7 +173,7 @@ export function ImageLightbox({
                       type="button"
                       aria-label="上一张"
                       onClick={() => onIndex((index - 1 + total) % total)}
-                      className="absolute start-2 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white outline-none hover:bg-white/16 focus-visible:ring-3 focus-visible:ring-white/60"
+                      className="absolute start-2 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-full bg-(--ui-scrim)/60 text-(--ui-white) outline-none hover:bg-(--ui-white)/16 focus-visible:ring-3 focus-visible:ring-(--ui-white)/60"
                     >
                       <ChevronLeft className="size-5" aria-hidden />
                     </button>
@@ -181,7 +181,7 @@ export function ImageLightbox({
                       type="button"
                       aria-label="下一张"
                       onClick={() => onIndex((index + 1) % total)}
-                      className="absolute end-2 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white outline-none hover:bg-white/16 focus-visible:ring-3 focus-visible:ring-white/60"
+                      className="absolute end-2 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-full bg-(--ui-scrim)/60 text-(--ui-white) outline-none hover:bg-(--ui-white)/16 focus-visible:ring-3 focus-visible:ring-(--ui-white)/60"
                     >
                       <ChevronRight className="size-5" aria-hidden />
                     </button>
@@ -190,7 +190,7 @@ export function ImageLightbox({
               </div>
 
               {total > 1 && (
-                <ul className="flex flex-wrap justify-center gap-2 bg-black/60 px-3 pt-2 pb-[calc(12px+env(safe-area-inset-bottom))]" aria-label="切换图片">
+                <ul className="flex flex-wrap justify-center gap-2 bg-(--ui-scrim)/60 px-3 pt-2 pb-[calc(12px+env(safe-area-inset-bottom))]" aria-label="切换图片">
                   {images.map((im, i) => (
                     <li key={im.src + i}>
                       <button
@@ -198,7 +198,7 @@ export function ImageLightbox({
                         aria-label={`第 ${i + 1} 张：${im.name}`}
                         aria-current={i === index || undefined}
                         onClick={() => onIndex(i)}
-                        className={cn('block size-11 overflow-hidden rounded-md bg-white/10 outline-none focus-visible:ring-3 focus-visible:ring-white/60', i === index ? 'ring-2 ring-white' : 'opacity-65 hover:opacity-100')}
+                        className={cn('block size-11 overflow-hidden rounded-md bg-(--ui-white)/10 outline-none focus-visible:ring-3 focus-visible:ring-(--ui-white)/60', i === index ? 'ring-2 ring-(--ui-white)' : 'opacity-65 hover:opacity-100')}
                       >
                         <img src={im.src} alt="" className="size-full object-cover" draggable={false} />
                       </button>
@@ -355,7 +355,7 @@ export function AttachTray({ conversationId, onFocusInput }: { conversationId: s
               <img src={p.previewUrl} alt={p.name} draggable={false} className="aspect-square size-full object-cover" />
             </button>
             {p.status === 'uploading' && (
-              <span className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-lg bg-black/45 text-white" aria-label="上传中" role="status">
+              <span className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-lg bg-(--ui-scrim)/45 text-(--ui-white)" aria-label="上传中" role="status">
                 <Loader2 className="size-5 animate-spin" aria-hidden />
               </span>
             )}
@@ -365,7 +365,7 @@ export function AttachTray({ conversationId, onFocusInput }: { conversationId: s
                 aria-label={`重新上传 ${p.name}`}
                 title={p.error}
                 onClick={() => retryUpload(conversationId, p.key)}
-                className="absolute inset-0 flex flex-col items-center justify-center gap-0.5 rounded-lg bg-black/55 text-[11px] text-white outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                className="absolute inset-0 flex flex-col items-center justify-center gap-0.5 rounded-lg bg-(--ui-scrim)/55 text-[11px] text-(--ui-white) outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
               >
                 <RotateCw className="size-4" aria-hidden />
                 重试
@@ -503,9 +503,9 @@ export function ChatDropZone({ conversationId, children, className }: { conversa
     >
       {children}
       {over && (
-        <div aria-hidden data-testid="drop-overlay" className="pointer-events-none absolute inset-2 z-30 rounded-2xl border-2 border-dashed border-primary bg-[color-mix(in_oklab,var(--background)_88%,var(--primary))]">
+        <div aria-hidden data-testid="drop-overlay" className="pointer-events-none absolute inset-2 z-30 rounded-2xl border-2 border-dashed border-primary-border bg-[color-mix(in_oklab,var(--background)_88%,var(--primary))]">
           <div className="sticky top-[calc(50dvh-3rem)] flex flex-col items-center gap-1 px-4 py-6 text-center">
-            <ImagePlus className="size-8 text-primary" />
+            <ImagePlus className="size-8 text-primary-ink" />
             <b className="text-base font-semibold">松手添加到消息</b>
             <span className="text-[13px] text-muted-foreground">支持 PNG、JPG、WebP、GIF，单张不超过 {MAX_IMAGE_MB} MB</span>
           </div>

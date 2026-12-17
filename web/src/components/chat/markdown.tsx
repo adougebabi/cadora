@@ -10,7 +10,7 @@ export type MarkdownTone = 'card' | 'primary'
 
 /** Per-tone colours. `--md-surface` is the bubble's own background, used by the frozen first table column. */
 const toneClass: Record<MarkdownTone, string> = {
-  card: '[--md-surface:var(--card)] [--md-sunken:var(--muted)] [--md-subtle:var(--muted-foreground)] [--md-link:var(--primary)] [--md-line:var(--border)]',
+  card: '[--md-surface:var(--card)] [--md-sunken:var(--muted)] [--md-subtle:var(--muted-foreground)] [--md-link:var(--ui-primary-ink)] [--md-line:var(--border)]',
   primary:
     '[--md-surface:var(--primary)] [--md-sunken:color-mix(in_oklab,var(--primary-foreground)_14%,var(--primary))] [--md-subtle:var(--primary-foreground)] [--md-link:var(--primary-foreground)] [--md-line:color-mix(in_oklab,var(--primary-foreground)_25%,var(--primary))]',
 }

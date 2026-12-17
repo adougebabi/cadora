@@ -48,7 +48,7 @@ export function DevelopmentCard({ m, data, onTaskClick }: ReplyProps & { data: N
   if (data.state === 'running') return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-muted px-4 py-2.5 text-sm">
       <div className="min-w-0 [overflow-wrap:anywhere]">
-        <span className="me-2 inline-block size-2 rounded-full bg-info ring-4 ring-info/15" />
+        <span className="me-2 inline-block size-2 rounded-full bg-running-ink ring-4 ring-running-ink/15" />
         我正在开发 <TaskRef id={m.taskId} title={m.headline} onClick={onTaskClick} />
         （{data.runtime} · 第 {data.attempt} 次运行） · {m.headline}
       </div>
@@ -98,7 +98,7 @@ export function DevelopmentCard({ m, data, onTaskClick }: ReplyProps & { data: N
 }
 
 function Changes({ added, deleted, grouped }: { added: number; deleted: number; grouped?: boolean }) {
-  return <span className="shrink-0 font-medium tabular-nums"><span className="text-success">+{grouped ? added.toLocaleString('en-US') : added}</span> <span className="text-destructive">-{grouped ? deleted.toLocaleString('en-US') : deleted}</span></span>
+  return <span className="shrink-0 font-medium tabular-nums"><span className="text-success-ink">+{grouped ? added.toLocaleString('en-US') : added}</span> <span className="text-destructive">-{grouped ? deleted.toLocaleString('en-US') : deleted}</span></span>
 }
 
 export function commitCardTitle(count: number) {
@@ -143,7 +143,7 @@ export function CommitCard({ m, commit, verifier, onTaskClick }: ReplyProps & { 
                 <span title={f.path} className={files.length <= 2 && !expanded ? 'truncate' : 'min-w-0'}>{f.path}</span>
               </span>
               {f.binary ? <span className="col-span-2">二进制</span> : <>
-                <span className="text-success">+{f.added}</span>
+                <span className="text-success-ink">+{f.added}</span>
                 <span className="text-destructive">-{f.deleted}</span>
               </>}
             </li>

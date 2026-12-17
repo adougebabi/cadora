@@ -87,8 +87,8 @@ export function PlanSection({ task }: { task: Task }) {
                 <ul className="mt-1 list-disc ps-5 text-[13px]">
                   {x.criteria.map((c, j) => (
                     <li key={c}>{c}{x.checks?.some(k => k.criterion === j + 1)
-                      ? <span className="ms-1 text-success">· 有检查</span>
-                      : <span className="ms-1 text-warning">· 无检查</span>}</li>
+                      ? <span className="ms-1 text-success-ink">· 有检查</span>
+                      : <span className="ms-1 text-warning-ink">· 无检查</span>}</li>
                   ))}
                 </ul>
               </div>

@@ -594,7 +594,7 @@ function MessageRow({
               'rounded-ee-md text-[15px]',
               failed
                 ? 'border border-[color-mix(in_oklch,var(--destructive)_35%,var(--border))] bg-card text-foreground'
-                : quote ? 'chat-own quote-reply-bubble text-foreground' : 'chat-own border-0 bg-primary text-primary-foreground',
+                : quote ? 'quote-reply-bubble text-foreground' : 'border-0 bg-primary text-primary-foreground',
             )}
           >
             {quote && <div className="min-w-0 px-1.5 pt-1.5">{quote}</div>}
@@ -680,7 +680,7 @@ function MessageRow({
           <div className={cn("mb-1 flex flex-wrap items-center gap-x-2 gap-y-1", framed && "mb-1.5 gap-x-1.5")}>
             <span className="text-sm font-semibold [overflow-wrap:anywhere]">{headerBot?.name ?? name}</span>
             {development ? <Pill tone="neutral" className="h-5">开发智能体</Pill> : groupText ? role && <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{role}</span> : acceptance ? <span className="text-xs text-muted-foreground">验收智能体 ·</span> : mergeConfirmation || pmHead ? <span className="text-xs text-muted-foreground">· 需求统筹{(!compact || framed || mergeConfirmation) && ' ·'}</span> : !compact && (dispatch ? (
-              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Crown className="size-3.5 text-warning" aria-hidden />需求统筹 ·</span>
+              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Crown className="size-3.5 text-warning-ink" aria-hidden />需求统筹 ·</span>
             ) : !group && bot && <Pill className="h-5" tone={bot.role === 'verify' ? 'success' : bot.role === 'dev' ? 'info' : 'primary'}>{t(`role.${bot.role}`)}</Pill>)}
             {reportRole && <span className="text-xs text-muted-foreground">· {reportRole} ·</span>}
             {!quota && (!compact || framed || !!acceptance || !!development || groupText || mergeConfirmation || reportRole) && <TimeAgo at={m.at} />}
@@ -693,7 +693,7 @@ function MessageRow({
           : compact && group && m.kind === 'decision' && m.resolved && m.chosen ?
           <div className="text-[15px]">
             <BotBubble><Markdown text={m.question} trail={m.taskId && !m.question.includes(m.taskId) && <TaskChip id={m.taskId} task={task} onClick={onTaskClick}/>} /></BotBubble>
-            <MetaLine icon={<Check className="size-3.5 shrink-0 text-success"/>} text={`${t('chat.chosen')}：${m.options.find(o => o.id === m.chosen)?.label || m.chosen}`} at={m.at} />
+            <MetaLine icon={<Check className="size-3.5 shrink-0 text-success-ink"/>} text={`${t('chat.chosen')}：${m.options.find(o => o.id === m.chosen)?.label || m.chosen}`} at={m.at} />
           </div> : <>
         {quota ? <QuotaCard quota={quota} detail={m.kind === 'text' ? m.detail : undefined} at={m.at} bot={lookup(quota.botId)} tasks={taskById} onTaskClick={onTaskClick} />
           : m.kind === 'text' && <TextBubble compact={compact} m={m} task={task} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} highlighted={!!(m.author === 'pm' && m.decisionId && m.draftState && highlightedDecision === m.decisionId)} />}
@@ -763,7 +763,7 @@ function NoVisionActions({ m, onRetry }: { m: TextMessage; onRetry?: RetryFn }) 
         <span>{m.localError || t('chat.noVision')}</span>
       </p>
       <div className="flex flex-wrap justify-end gap-2">
-        <Link to="/settings" className="inline-flex min-h-8 items-center rounded-lg px-2.5 text-xs text-primary hover:bg-accent [@media(pointer:coarse)]:min-h-11">
+        <Link to="/settings" className="inline-flex min-h-8 items-center rounded-lg px-2.5 text-xs text-primary-ink hover:bg-accent [@media(pointer:coarse)]:min-h-11">
           {t('chat.openModelSettings')}
         </Link>
         <Button type="button" variant="ghost" size="default" onClick={backToEdit} className="min-h-8 text-xs [@media(pointer:coarse)]:min-h-11">
@@ -833,7 +833,7 @@ function MessageBody({ message, children, compact }: { message: TextMessage; chi
 type MessageLinks = { lookup: (id: string) => Bot | undefined; onTaskClick?: (id: string) => void }
 
 const draftHighlightBase = 'scroll-my-20 transition-[box-shadow,border-color,background-color] duration-300 motion-reduce:transition-none'
-const draftHighlightActive = 'border-primary/70 bg-primary/[0.08] ring-2 ring-primary/60'
+const draftHighlightActive = 'border-primary-border/70 bg-primary/[0.08] ring-2 ring-primary/60'
 
 function DraftRef({ id, own, onClick }: { id: string; own?: boolean; onClick?: (id: string) => void }) {
   return (
@@ -848,7 +848,7 @@ function DraftRef({ id, own, onClick }: { id: string; own?: boolean; onClick?: (
         'after:absolute after:top-1/2 after:left-1/2 after:h-11 after:w-full after:min-w-11 after:-translate-x-1/2 after:-translate-y-1/2',
         own
           ? 'bg-primary-foreground/15 text-primary-foreground decoration-primary-foreground/70 hover:bg-primary-foreground/25 hover:decoration-primary-foreground active:bg-primary-foreground/30 focus-visible:ring-2 focus-visible:ring-primary-foreground/80'
-          : 'bg-muted text-primary decoration-primary/60 hover:bg-accent hover:decoration-primary focus-visible:ring-2 focus-visible:ring-ring/50',
+          : 'bg-muted text-primary-ink decoration-primary/60 hover:bg-accent hover:decoration-primary focus-visible:ring-2 focus-visible:ring-ring/50',
       )}
     >
       {id}
@@ -927,7 +927,7 @@ function TextBubble({ m, task, lookup, onTaskClick, compact, highlighted }: Mess
         </div>
       )}
       {m.replyNotice && (
-        <p role="status" className={cn('py-1 text-sm text-warning [overflow-wrap:anywhere]', !compact && 'px-3.5 pb-2')}>
+        <p role="status" className={cn('py-1 text-sm text-warning-ink [overflow-wrap:anywhere]', !compact && 'px-3.5 pb-2')}>
           {m.replyNotice}
           {m.retryOf && <RetryReply key={m.id} message={m} />}
         </p>
@@ -994,7 +994,7 @@ function DispatchCard({ items, taskById, lookup, onTaskClick }: MessageLinks & {
       <ChatCard>
         <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(v => !v)}
           className="flex min-h-11 w-full items-center gap-2 rounded-lg text-start focus-visible:ring-2 focus-visible:ring-ring @sm:gap-3">
-          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"><UsersRound className="size-5" /></span>
+          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary-ink"><UsersRound className="size-5" /></span>
           <span className="min-w-0 flex-1">
             <span className="block text-[15px] font-semibold">本批派工 · {items.length} 个任务</span>
             <span className="block text-xs leading-5 text-muted-foreground text-pretty">全部已入队，按依赖顺序自动调度</span>
@@ -1029,7 +1029,7 @@ function DispatchCard({ items, taskById, lookup, onTaskClick }: MessageLinks & {
             </div>
           )}
           <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 text-xs">
-            <button className="flex min-h-11 items-center gap-1 rounded-md font-medium hover:text-primary lg:min-h-7"
+            <button className="flex min-h-11 items-center gap-1 rounded-md font-medium hover:text-primary-ink lg:min-h-7"
               aria-expanded={details} onClick={() => setDetails(v => !v)}>
               {details ? '收起派工及依赖链' : '查看全部派工及依赖链'}
               <ChevronRight className={cn('size-3.5', details && 'rotate-90')} />
@@ -1317,8 +1317,8 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
               )}
             >
               <span className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                <span className={cn('min-w-0 text-[15px] font-medium text-foreground [overflow-wrap:anywhere]', direct && 'text-sm font-semibold text-foreground/80', direct && o.recommended && 'text-primary')}>{o.label}</span>
-                {o.recommended && <Pill tone="primary" className={direct ? "h-5 bg-primary/10 px-1.5 text-primary" : undefined}>{t('chat.recommended')}</Pill>}
+                <span className={cn('min-w-0 text-[15px] font-medium text-foreground [overflow-wrap:anywhere]', direct && 'text-sm font-semibold text-foreground/80', direct && o.recommended && 'text-primary-ink')}>{o.label}</span>
+                {o.recommended && <Pill tone="primary" className={direct ? "h-5 bg-primary/10 px-1.5 text-primary-ink" : undefined}>{t('chat.recommended')}</Pill>}
                 {decide.isPending && attempted === o.id && !chosen && <Loader2 className="size-4 animate-spin" aria-hidden />}
                 {isChosen && (
                   <Pill tone="success" icon={Check}>
@@ -1354,7 +1354,7 @@ function DecisionCard({ m, onTaskClick, highlighted }: { m: DecisionCardMessage;
     >
       {chosen && (
         <Action variant="ghost" aria-expanded={expanded} onClick={() => setExpanded(open => !open)}>
-          <Check className="size-4 shrink-0 text-success" aria-hidden />
+          <Check className="size-4 shrink-0 text-success-ink" aria-hidden />
           <span className="min-w-0 flex-1 truncate">{t('chat.chosen')}：{m.chosenLabel || choice?.label || chosen}</span>
           <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground', expanded && 'rotate-180')} aria-hidden />
         </Action>
@@ -1612,7 +1612,7 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
                     type="submit"
                     size="icon"
                     className={cn(
-                      'max-[769px]:size-11 max-[769px]:rounded-full max-[769px]:bg-transparent! max-[769px]:text-primary ms-auto size-9 rounded-lg [@media(pointer:coarse)]:size-11',
+                      'max-[769px]:size-11 max-[769px]:rounded-full max-[769px]:bg-transparent! max-[769px]:text-primary-ink ms-auto size-9 rounded-lg [@media(pointer:coarse)]:size-11',
                       isEmpty && 'cursor-not-allowed opacity-40 hover:bg-primary active:translate-y-0',
                       isSending && 'disabled:opacity-80',
                     )}

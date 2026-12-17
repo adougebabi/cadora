@@ -237,7 +237,7 @@ export function CodeDesignCard({
                     target="_blank"
                     rel="noopener noreferrer"
                     title={commitSha}
-                    className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-sm font-mono text-foreground underline decoration-muted-foreground/60 underline-offset-3 outline-none hover:text-primary hover:decoration-primary focus-visible:ring-3 focus-visible:ring-ring/50 [@media(pointer:coarse)]:min-h-11"
+                    className="inline-flex min-h-8 shrink-0 items-center gap-1 rounded-sm font-mono text-foreground underline decoration-muted-foreground/60 underline-offset-3 outline-none hover:text-primary-ink hover:decoration-primary focus-visible:ring-3 focus-visible:ring-ring/50 [@media(pointer:coarse)]:min-h-11"
                   >
                     <GitCommitHorizontal className="size-3.5 shrink-0" aria-hidden />
                     <span className="tabular-nums select-text">{t('design.commit', { sha: commitShort })}</span>
@@ -533,7 +533,7 @@ export function FeedbackSheet({
               <fieldset disabled={feedback.isPending}
                 className={cn('min-w-0 border bg-card focus-within:ring-3 focus-within:ring-ring/50',
                   pending.length ? 'rounded-2xl p-2' : 'rounded-lg px-3 py-2.5',
-                  errorMsg && 'border-destructive', dragging && 'border-dashed border-primary bg-muted')}
+                  errorMsg && 'border-destructive', dragging && 'border-dashed border-primary-border bg-muted')}
                 onDragOver={e => {
                   if (!e.dataTransfer.types.includes('Files')) return
                   e.preventDefault()

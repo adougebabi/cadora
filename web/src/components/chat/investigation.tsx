@@ -70,7 +70,7 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
         {(r.need_evidence ?? []).length > 0 && (
           <div className="flex flex-col gap-1 rounded-lg bg-muted px-3 py-2 text-[13px]">
             <p className="flex items-center gap-1.5 font-medium">
-              <MessageSquareWarning className="size-4 shrink-0 text-warning" aria-hidden />
+              <MessageSquareWarning className="size-4 shrink-0 text-warning-ink" aria-hidden />
               {t('investigation.needEvidence')}
             </p>
             <ul className="list-disc ps-5 text-muted-foreground">

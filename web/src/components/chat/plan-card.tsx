@@ -45,7 +45,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
         )}
         {risk && (
           <p className="flex items-start gap-1.5 text-[13px] leading-relaxed [overflow-wrap:anywhere]">
-            <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+            <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning-ink" aria-hidden />
             <span><span className="font-medium">风险提示：</span>{risk.risk}</span>
           </p>
         )}
