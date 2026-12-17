@@ -20,7 +20,7 @@ import (
 
 // MaxSteps bounds one turn's tool loop: PM must answer within this many model calls. The last call
 // gets no tools, so a long look-around still ends in an answer built from what PM found.
-const MaxSteps = 16
+const MaxSteps = 24
 
 // TurnTimeout bounds one turn end to end (reviewing prototypes and pages takes a few minutes, and a long answer
 // streams for several more; a model that stops sending is cut sooner by the provider's idle watchdog).
@@ -30,7 +30,7 @@ const TurnTimeout = 15 * time.Minute
 const MaxContinues = 2
 
 // MaxTurnTokens caps the tokens one turn may spend; past it PM answers with what it has.
-const MaxTurnTokens = 600_000
+const MaxTurnTokens = 1_500_000
 
 // pmMaxOutputTokens caps a single PM model call so thinking-by-default models/proxies cannot burn 32K-128K
 // output tokens on one tool call or short reply (PM continues automatically via MaxContinues if needed).
@@ -281,6 +281,20 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		}
 		if len(m.ToolCalls) == 0 || req.NoToolCalls {
 			reply = strings.TrimSpace(w.kept + m.Content)
+			if reply == "" && req.NoToolCalls {
+				// Some models/proxies ignore tool_choice=none and emit a tool call with empty text.
+				// Retry once with Tools omitted completely so the model can only answer in text.
+				w.round()
+				fallbackReq := req
+				fallbackReq.Tools = nil
+				fallbackReq.NoToolCalls = false
+				if res2, err2 := llm.Chat(ctx, fallbackReq); err2 == nil {
+					a.recordUsage(projectID, llm, res2)
+					w.reason = res2.FinishReason
+					w.reasoning = res2.Message.ReasoningContent
+					reply = strings.TrimSpace(w.kept + res2.Message.Content)
+				}
+			}
 			break
 		}
 		// Text written before deciding to call tools is not the answer: clear it, keep the bubble open.
@@ -300,7 +314,11 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		}
 	}
 	if reply == "" && w.notice == "" {
-		reply = "这次没能在限定步数内想清楚，我先停在这里。你可以换个说法再说一次。"
+		if len(did) > 0 {
+			reply = "我已经完成了这些操作：" + strings.Join(did, "；") + "。你可以继续告诉我下一步要做什么。"
+		} else {
+			reply = "这次没能在限定步数内想清楚，我先停在这里。你可以换个说法再说一次。"
+		}
 	}
 	summary := "处理完了"
 	if len(did) > 0 {
