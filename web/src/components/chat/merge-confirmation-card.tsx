@@ -1,12 +1,12 @@
 import { Check, CornerUpLeft, Loader2, TriangleAlert } from 'lucide-react'
 import { Pill, TimeAgo } from '@/components/common'
-import { Button } from '@/components/ui/button'
+import { Action, Text } from '@/components/patterns'
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { readAcceptance, unverifiedItems } from '@/lib/acceptance'
 import { useTaskAction } from '@/lib/queries'
 import type { AcceptanceItem, ResultCardMessage, Task } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { ChatCard, ChatCardInset, ChatCardText, ChatCardTitle, TaskRef, TaskRefChip } from './card'
+import { ChatCard, ChatCardActions, ChatCardInset, ChatCardText, ChatCardTitle, TaskRef, TaskRefChip } from './card'
 
 export function isMergeConfirmation(m: ResultCardMessage) {
   return m.conversationId.startsWith('group:') && m.phase === 'result' && (
@@ -46,14 +46,19 @@ export function MergeConfirmationCard({ m, task, onTaskClick }: {
   const legacyCriteria = criteria?.filter(c => c.status === 'unverified').map(c => ({ id: c.id, description: c.text }))
   const unverified = merge?.unverifiedCriteria ?? (legacyCriteria?.length === count ? legacyCriteria : unchecked)
   const taskRef = <TaskRef id={m.taskId} title={title} onClick={onTaskClick} />
-  const run = (action: 'back' | 'merge') => act.mutate({ taskId: m.taskId, action, echo: false })
+  const describeAction = (action: 'back' | 'merge', label: string) => ({
+    busy: act.isPending && act.variables.action === action,
+    disabled: act.isPending && act.variables.action !== action,
+    onClick: () => act.mutate({ taskId: m.taskId, action, echo: false }),
+    children: <>
+      {act.isPending && act.variables.action === action && <Loader2 className="motion-safe:animate-spin" aria-hidden />}
+      {label}
+    </>,
+  })
 
   const report = (
     <Dialog>
-      <DialogTrigger render={<Button type="button" variant={state === 'pending' ? 'link' : 'outline'} className={cn(
-        '[@media(pointer:coarse)]:min-h-11',
-        state === 'pending' && 'h-auto min-h-8 max-w-full justify-start whitespace-normal px-0 py-1 text-start text-xs text-muted-foreground',
-      )} />}>
+      <DialogTrigger render={<Action variant={state === 'pending' ? 'ghost' : 'secondary'} />}>
         {state !== 'pending' ? '查看检查报告' : total === undefined ? '查看完整检查报告 ▸' : `查看完整 ${total} 项检查报告 ▸`}
       </DialogTrigger>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
@@ -88,18 +93,18 @@ export function MergeConfirmationCard({ m, task, onTaskClick }: {
       ? merge?.mergeSha ? `已人工确认并合并至 ${target}（${merge.mergeSha.slice(0, 7)}）` : m.headline
       : returned ? '已打回修改' : '已人工确认，等待合并'
     return (
-      <ChatCard className={merged ? 'bg-success/8' : 'bg-warning/8'}>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
+      <ChatCard>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <div className="flex min-w-0 flex-[1_1_18rem] items-start gap-2">
             <span className={cn('mt-0.5 grid size-4 shrink-0 place-items-center rounded-full', merged ? 'bg-success text-success-foreground' : 'bg-warning text-warning-foreground')}>
               <Icon className={cn('size-3', state === 'confirmed' && 'motion-safe:animate-spin')} aria-hidden />
             </span>
             <div className="min-w-0 space-y-0.5 [overflow-wrap:anywhere]">
-              <p className="text-sm font-semibold">{headline}</p>
-              <p className="text-xs leading-relaxed text-muted-foreground">
+              <ChatCardTitle>{headline}</ChatCardTitle>
+              <Text kind="meta" render={<p />}>
                 <span className="inline-flex items-center gap-1 align-baseline"><span className="size-1.5 rounded-full bg-primary" aria-hidden />{taskRef}</span>
                 {' '}{title} · {returned ? '仍有' : '已放行'} {count} 条未验证验收标准 · 由 {actor} {returned ? '打回' : '确认'} · {at ? <TimeAgo at={at} /> : '时间未知'}
-              </p>
+              </Text>
             </div>
           </div>
           <div className="ms-auto">{report}</div>
@@ -110,7 +115,7 @@ export function MergeConfirmationCard({ m, task, onTaskClick }: {
 
   return (
     <ChatCard busy={act.isPending}>
-      <ChatCardText className="gap-2 pb-2.5">
+      <ChatCardText>
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
           <TaskRefChip dot="bg-primary" className="rounded-full bg-muted/60 px-2 py-1 [&_button]:text-foreground">{taskRef}</TaskRefChip>
           <Pill tone="warning" icon={TriangleAlert}>{count} 条未验证 · 待确认合并</Pill>
@@ -118,10 +123,10 @@ export function MergeConfirmationCard({ m, task, onTaskClick }: {
             {passed ?? '未知'}/{total ?? '未知'} 项已通过 · {branch || '分支未知'}
           </span>
         </div>
-        <ChatCardTitle className="font-semibold">{title} 存在未覆盖的验收项，已暂缓自动合并</ChatCardTitle>
+        <ChatCardTitle>{title} 存在未覆盖的验收项，已暂缓自动合并</ChatCardTitle>
       </ChatCardText>
-      <ChatCardInset className="gap-2 px-2 pb-2">
-        <div className="min-w-0 space-y-1 rounded-lg bg-warning/8 px-2 py-2 text-[13px] [overflow-wrap:anywhere]">
+      <ChatCardInset>
+        <div className="min-w-0 space-y-1">
           <p className="font-medium">未验证验收标准（{count}）</p>
           {unverified?.length ? (
             <ul className="space-y-1" role="list">
@@ -134,20 +139,12 @@ export function MergeConfirmationCard({ m, task, onTaskClick }: {
             </ul>
           ) : <p className="text-muted-foreground">这条消息没有保存未验证条目的描述</p>}
         </div>
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-2">
-          {report}
-          <div className="ms-auto flex flex-wrap justify-end gap-1.5">
-            <Button type="button" variant="outline" className="[@media(pointer:coarse)]:h-11" disabled={act.isPending} onClick={() => run('back')}>
-              {act.isPending && act.variables.action === 'back' && <Loader2 className="animate-spin" data-icon="inline-start" aria-hidden />}
-              打回修改
-            </Button>
-            <Button type="button" className="[@media(pointer:coarse)]:h-11" disabled={act.isPending} onClick={() => run('merge')}>
-              {act.isPending && act.variables.action === 'merge' && <Loader2 className="animate-spin" data-icon="inline-start" aria-hidden />}
-              确认并合并
-            </Button>
-          </div>
-          {act.isError && <p role="alert" className="w-full text-xs text-destructive">操作未完成，可重试。</p>}
-        </div>
+        <div className="self-start">{report}</div>
+        <ChatCardActions
+          others={[describeAction('back', '打回修改')]}
+          primary={describeAction('merge', '确认并合并')}
+        />
+        {act.isError && <p role="alert" className="text-destructive">操作未完成，可重试。</p>}
       </ChatCardInset>
     </ChatCard>
   )

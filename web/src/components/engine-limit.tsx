@@ -1,3 +1,4 @@
+import { useQuotaResetAction, type ResetTarget } from '@/lib/use-quota-reset-action'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { Link, useNavigate } from '@tanstack/react-router'
@@ -20,19 +21,11 @@ import { formatBeijingDateTime, formatBeijingFullDateTime, formatBeijingTime, re
 
 type Engine = Space['engines'][number]
 
-export function ResetButton({ spaceId, name, localPause, instanceId }: { instanceId?: string; spaceId: string; name: string; localPause?: boolean }) {
-  const action = useResetQuota()
-  const submit = async () => {
-    try {
-      await action.mutateAsync({ id: spaceId, engine: instanceId ?? name })
-      toast.success(localPause ? '已解除本地暂停，任务会重新排队' : '已取消额度限制')
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : '未能解除限制')
-    }
-  }
+export function ResetButton(target: ResetTarget) {
+  const { busy, onClick, children } = useQuotaResetAction(target)
   return (
-    <Button type="button" size="touch" disabled={action.isPending} onClick={submit}>
-      {action.isPending ? '提交中…' : localPause ? '解除本地暂停' : '解除额度限制'}
+    <Button type="button" size="touch" disabled={busy} onClick={onClick}>
+      {busy ? '提交中…' : children}
     </Button>
   )
 }
