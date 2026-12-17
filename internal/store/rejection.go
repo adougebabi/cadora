@@ -220,11 +220,14 @@ func saveRejectNotes(tx *sql.Tx, now int64, t *model.Task, by string, notes []Re
 		if kind == AnchorCriterion {
 			c := criterionByID(criteria, ref)
 			c.Status = ""
+			if n.Category == RejectRegression {
+				c.Keep = true // he caught it breaking once: from now on a test guards it
+			}
 			crit = c.ID
 		} else {
 			crit = fmt.Sprintf("R%d.%d", round, i+1)
 			text := fmt.Sprintf("（第 %d 次打回·%s）%s", round, RejectCategoryNames[n.Category], n.Text)
-			criteria = append(criteria, model.Criterion{ID: crit, Text: text, Source: "rejection"})
+			criteria = append(criteria, model.Criterion{ID: crit, Text: text, Source: "rejection", Keep: n.Category == RejectRegression})
 		}
 		res, err := tx.Exec(`INSERT INTO rejection_notes(task_id,project_id,batch,pos,category,anchor_kind,anchor_ref,region,text,images,criterion,by,created)
 			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, t.ID, t.ProjectID, batch, i+1, n.Category, kind, ref, region, n.Text, encodeJSON(orEmpty(n.Images)), crit, by, now)

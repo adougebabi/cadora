@@ -53,6 +53,10 @@ func TestRejectTaskWithNotes(t *testing.T) {
 	if got.State != "ready" || len(got.Criteria) != 3 || got.Criteria[1].ID != "R1.1" || got.Criteria[1].Source != "rejection" || got.Criteria[2].ID != "R1.3" {
 		t.Fatalf("task after rejection: %s %+v", got.State, got.Criteria)
 	}
+	// The regression he caught (on C1) is kept from now on: a test will guard it. The others are not.
+	if !got.Criteria[0].Keep || got.Criteria[1].Keep || got.Criteria[2].Keep {
+		t.Fatalf("keep after rejection: %+v", got.Criteria)
+	}
 	if !strings.Contains(got.Criteria[1].Text, "第 1 次打回·视觉") {
 		t.Fatalf("criterion text: %q", got.Criteria[1].Text)
 	}
