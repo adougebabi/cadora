@@ -1610,9 +1610,9 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
                 render={
                   <Button
                     type="submit"
-                    size="icon"
+                    size="icon-regular"
                     className={cn(
-                      'max-[769px]:size-11 max-[769px]:rounded-full max-[769px]:bg-transparent! max-[769px]:text-primary-ink ms-auto size-9 rounded-lg [@media(pointer:coarse)]:size-11',
+                      'max-[769px]:rounded-full max-[769px]:bg-transparent! max-[769px]:text-primary-ink ms-auto',
                       isEmpty && 'cursor-not-allowed opacity-40 hover:bg-primary active:translate-y-0',
                       isSending && 'disabled:opacity-80',
                     )}

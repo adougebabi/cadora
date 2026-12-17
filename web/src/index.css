@@ -453,6 +453,16 @@
 @container (width < 36rem) {
   .filter-row { flex: 1 0 100%; margin-inline: -0.5rem; padding-inline: 0.5rem; max-width: calc(100% + 1rem); scroll-padding-inline: 0.5rem; }
 }
+
+.board-toolbar [data-pattern-label="chip"][aria-pressed="true"] {
+  border-color: var(--ui-border-primary);
+  background: var(--ui-surface-3);
+  color: var(--ui-ink-1);
+}
+
+.board-toolbar [data-pattern-label="chip"][aria-pressed="true"]:not(:disabled, [aria-disabled="true"]):hover {
+  background: var(--ui-surface-4);
+}
 /* The tab bar owns the bottom safe area. Only the merge toolbar is viewport-fixed. */
 .mobile-shell { --mobile-nav-height: calc(3.5rem + 1px + env(safe-area-inset-bottom)); }
 .mobile-shell > main > :is(.h-dvh, .h-full) { flex: 1; min-height: 0; }

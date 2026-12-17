@@ -49,7 +49,7 @@ export function NewTaskButton({ projectId, bots, iconOnly = false, headless }: {
   }, [headless, projectId])
   return (
     <>
-      {!headless && <Action variant={iconOnly ? 'ghost' : 'secondary'} {...triggerIcon} onClick={() => setOpen(true)}>
+      {!headless && <Action variant="primary" className="select-none" {...triggerIcon} onClick={() => setOpen(true)}>
         <Plus />
         {!iconOnly && <span>{t('group.newTask')}</span>}
       </Action>}
