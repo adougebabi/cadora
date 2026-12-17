@@ -47,9 +47,10 @@ export function Field({ id, label, hint, error, children, render, ...props }: Fi
 type ControlProps =
   | ({ kind: 'input' } & ComponentProps<typeof Input>)
   | ({ kind: 'textarea' } & ComponentProps<typeof Textarea>)
-  | ({ kind: 'select' } & ComponentProps<typeof SelectTrigger>)
+  | ({ kind: 'select'; native?: false } & ComponentProps<typeof SelectTrigger>)
+  | ({ kind: 'select'; native: true } & ComponentProps<'select'>)
 
-/** The select control is the trigger inside a ui/select Select root. */
+/** A native select or the trigger inside a ui/select Select root. */
 export function Control(props: ControlProps) {
   switch (props.kind) {
     case 'input': {
@@ -61,7 +62,11 @@ export function Control(props: ControlProps) {
       return <Textarea {...textarea} data-pattern-control={kind} />
     }
     case 'select': {
-      const { kind, ...trigger } = props
+      if (props.native) {
+        const { kind, native: _native, ...select } = props
+        return <select {...select} data-pattern-control={kind} />
+      }
+      const { kind, native: _native, ...trigger } = props
       return <SelectTrigger {...trigger} data-pattern-control={kind} />
     }
   }
@@ -70,6 +75,7 @@ export function Control(props: ControlProps) {
 type SwitchFieldProps = Omit<ComponentProps<typeof Switch>, 'children' | 'defaultChecked' | 'nativeButton'> & {
   id: string
   label: ReactNode
+  hint?: ReactNode
   checked: boolean
   onCheckedChange: NonNullable<ComponentProps<typeof Switch>['onCheckedChange']>
 }
@@ -77,24 +83,33 @@ type SwitchFieldProps = Omit<ComponentProps<typeof Switch>, 'children' | 'defaul
 export function SwitchField({
   id,
   label,
+  hint,
   checked,
   onCheckedChange,
   disabled,
   render = <button type="button" />,
+  'aria-label': ariaLabel,
   'aria-labelledby': labelledBy,
+  'aria-describedby': describedBy,
   ...props
 }: SwitchFieldProps) {
   const labelId = useId()
+  const hintId = hint != null ? `${labelId}-hint` : undefined
   return (
     <div data-pattern-switch-field="">
-      <Label id={labelId} htmlFor={id}>{label}</Label>
+      <div data-pattern-switch-copy="">
+        <Label id={labelId} htmlFor={id}>{label}</Label>
+        {hintId && <div id={hintId} data-pattern-field-hint="">{hint}</div>}
+      </div>
       <Switch
         {...props}
         id={id}
         render={render}
         nativeButton
         data-pattern-switch=""
-        aria-labelledby={labelledBy ?? labelId}
+        aria-label={ariaLabel}
+        aria-labelledby={labelledBy ?? (ariaLabel ? undefined : labelId)}
+        aria-describedby={[describedBy, hintId].filter(Boolean).join(' ') || undefined}
         checked={checked}
         onCheckedChange={onCheckedChange}
         disabled={disabled}

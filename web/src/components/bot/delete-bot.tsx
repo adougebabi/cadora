@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { AlertTriangle, ChevronRight, Loader2 } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { AlertTriangle, ChevronRight } from 'lucide-react'
+import { ActionRow } from '@/components/patterns'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { StatusDot } from '@/components/common'
 import { useDeleteBot, useRestoreBot, useTasks, useTeam, useUpdateBot } from '@/lib/queries'
@@ -131,30 +131,23 @@ export function DeleteBotContent({
             </button>
           ))}
         </div>
-        <div className="flex flex-wrap justify-end gap-2 pt-1">
-          {bot.enabled && (
-            <Button
-              variant="outline"
-              size="touch"
-              disabled={update.isPending}
-              onClick={() =>
-                update.mutate(
-                  { id: bot.id, patch: { enabled: false } },
-                  {
-                    onSuccess: () => {
-                      onClose()
-                      toast(t('botDelete.disabledAfterWork', { name: bot.name }))
-                    },
-                    onError: (e) => toast.error(e.message),
-                  },
-                )
-              }
-            >
-              {t('botDelete.disable')}
-            </Button>
-          )}
-          <Button size="touch" autoFocus onClick={onClose}>{t('botDelete.gotIt')}</Button>
-        </div>
+        <ActionRow
+          primary={{ autoFocus: true, onClick: onClose, children: t('botDelete.gotIt') }}
+          others={bot.enabled ? [{
+            busy: update.isPending,
+            children: t('botDelete.disable'),
+            onClick: () => update.mutate(
+              { id: bot.id, patch: { enabled: false } },
+              {
+                onSuccess: () => {
+                  onClose()
+                  toast(t('botDelete.disabledAfterWork', { name: bot.name }))
+                },
+                onError: (e) => toast.error(e.message),
+              },
+            ),
+          }] : undefined}
+        />
       </div>
     )
   }
@@ -170,17 +163,11 @@ export function DeleteBotContent({
         <Note tone="warn">{t('botDelete.lastOfRole', { role: t(`role.${bot.role}`), effect: t(`botDelete.effect.${bot.role}`) })}</Note>
       )}
       {error && <Note tone="err">{error}</Note>}
-      <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
-        <Button variant="outline" size="touch" autoFocus disabled={pending} onClick={onClose}>{t('botDelete.keep')}</Button>
-        <Button size="touch" className="bg-destructive text-white hover:bg-destructive/90" aria-busy={pending || undefined} disabled={pending} onClick={onConfirm}>
-          {pending ? (
-            <>
-              <Loader2 className="animate-spin" />
-              {t('botDelete.deleting')}
-            </>
-          ) : error ? t('botDelete.retry') : t('botDelete.delete')}
-        </Button>
-      </div>
+      <ActionRow
+        align="start"
+        others={[{ autoFocus: true, disabled: pending, onClick: onClose, children: t('botDelete.keep') }]}
+        danger={{ busy: pending, onClick: onConfirm, children: error ? t('botDelete.retry') : t('botDelete.delete') }}
+      />
     </div>
   )
 }

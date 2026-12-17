@@ -11,9 +11,9 @@ import type { TFunction } from 'i18next'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { ChevronLeft, ChevronRight, Server, Cpu, Plus, Terminal } from 'lucide-react'
-import { QueryView, Section, Segmented } from '@/components/common'
+import { QueryView, Section } from '@/components/common'
 import { Button } from '@/components/ui/button'
-import { Switch } from '@/components/ui/switch'
+import { Action, ActionRow, Card, Control, Field, ListRow, Segmented, SwitchField } from '@/components/patterns'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { useAllBots, useApiEngines, useDeleteEngine, useEngines, useProjects, useProvider, useSaveAssist, useSaveEngine } from '@/lib/queries'
 import { useUi, type Theme } from '@/store/ui'
@@ -45,7 +45,7 @@ function AvatarPreferences() {
   const description = avatarStates.find(([state]) => state === mood)?.[1]
   return (
     <Section title="头像动效">
-      <div className="@container rounded-xl border bg-card">
+      <Card className="@container">
         <div className="flex min-h-40 items-center justify-center gap-4 px-3 py-4 sm:gap-7 sm:px-4">
           <Portrait base={base} look={look} size={112} mood={mood}/>
           <div className="w-52 min-w-0">
@@ -78,15 +78,15 @@ function AvatarPreferences() {
             </Button>
           ))}
         </div>
-        <label className="flex min-h-14 items-center justify-between gap-3 border-t px-3 py-3 sm:px-4">
-          <span className="text-[15px]">减少动态效果
-            <span className="mt-0.5 block text-xs text-muted-foreground">
-              {system ? '已跟随系统设置开启' : '开启后，所有头像保留表情，停止动作'}
-            </span>
-          </span>
-          <Switch checked={reduced} disabled={system} onCheckedChange={setReduced} aria-label="减少动态效果"/>
-        </label>
-      </div>
+        <SwitchField
+          id="reduce-avatar-motion"
+          label="减少动态效果"
+          hint={system ? '已跟随系统设置开启' : '开启后，所有头像保留表情，停止动作'}
+          checked={reduced}
+          disabled={system}
+          onCheckedChange={setReduced}
+        />
+      </Card>
     </Section>
   )
 }
@@ -148,23 +148,27 @@ export default function SettingsPage() {
       <div className="mx-auto max-w-2xl space-y-6 px-3 py-4 lg:px-6">
         <AvatarPreferences />
         <Section title={t('settings.project')}>
-          <ul className="rounded-xl border bg-card p-1 max-lg:space-y-2">
-            {projects.data?.map((p) => (
-              <li key={p.id}>
-                <Link to="/p/$pid/settings" params={{ pid: p.id }} className="flex min-h-14 items-center gap-3 rounded-lg px-3 hover:bg-accent active:bg-accent">
-                  <span className="min-w-0 flex-1 text-[15px] wrap-anywhere">{p.name}</span>
-                  <span className="max-w-1/2 truncate text-xs text-muted-foreground">{p.repo}</span>
-                  <ChevronRight className="size-4 text-muted-foreground" />
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <Card>
+            <ul>
+              {projects.data?.map((p) => (
+                <li key={p.id}>
+                  <ListRow
+                    interactive
+                    render={<Link to="/p/$pid/settings" params={{ pid: p.id }} />}
+                    label={p.name}
+                    meta={p.repo}
+                    actions={<ChevronRight className="size-4" aria-hidden />}
+                  />
+                </li>
+              ))}
+            </ul>
+          </Card>
         </Section>
 
         <Section title={t('settings.general')}>
-          <div className="rounded-xl border bg-card p-1">
-            <div className="flex min-h-14 items-center gap-3 rounded-lg px-3 py-2.5">
-              <span className="flex-1 text-[15px]">{t('settings.theme')}</span>
+          <Card>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p>{t('settings.theme')}</p>
               <Segmented<Theme>
                 label={t('settings.theme')}
                 value={theme}
@@ -176,25 +180,27 @@ export default function SettingsPage() {
                 ]}
               />
             </div>
-          </div>
+          </Card>
         </Section>
 
         <ModelSection />
 
         <Section title="运行环境">
-          <Link to="/settings" search={{ section: 'engines' }} className="flex min-h-14 items-center gap-3 rounded-2xl border bg-card px-4 hover:bg-accent">
-            <Cpu className="size-5 text-muted-foreground" />
-            <span className="flex-1 text-[15px]">引擎</span>
-            <span className="text-[13px] text-muted-foreground">内置引擎与自定义引擎</span>
-            <ChevronRight className="size-4 text-muted-foreground" />
-          </Link>
+          <Card>
+            <ListRow
+              interactive
+              render={<Link to="/settings" search={{ section: 'engines' }} />}
+              leading={<Cpu className="size-5" aria-hidden />}
+              label="引擎"
+              meta="内置引擎与自定义引擎"
+              actions={<ChevronRight className="size-4" aria-hidden />}
+            />
+          </Card>
         </Section>
       </div>
     </div>
   )
 }
-
-const field = 'h-11 w-full rounded-lg border bg-card px-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50'
 
 /** PM's model is picked on each project's PM bot; here only the helper model, one of the API engine instances. */
 function ModelSection() {
@@ -206,24 +212,19 @@ function ModelSection() {
   const options = (instances.data ?? []).filter((i) => i.enabled || i.key === current)
   return (
     <Section title={t('settings.model')}>
-      <div className="space-y-4 rounded-xl border bg-card p-4">
+      <Card>
         <p className="text-[13px] text-muted-foreground">
           {t('settings.modelHint')}
           <Link to="/settings" search={{ section: 'engines' }} className="ml-1 font-medium text-primary">{t('settings.manageApiEngines')}</Link>
         </p>
-        <div className="space-y-1">
-          <label htmlFor="assist-engine" className="text-[15px]">{t('settings.assist')}</label>
-          <p id="assist-hint" className="text-xs text-muted-foreground">{t('settings.assistHint')}</p>
-          <select
-            id="assist-engine"
-            aria-describedby="assist-hint"
+        <Field id="assist-engine" label={t('settings.assist')} hint={t('settings.assistHint')}>
+          <Control kind="select" native
             value={current}
             disabled={!provider.data || save.isPending}
             onChange={(ev) => save.mutate(ev.target.value, {
               onSuccess: (v) => toast.success(v.assist.active ? t('settings.assistSaved', { name: v.assist.active }) : t('settings.assistSavedPm')),
               onError: (err) => toast.error(err.message),
             })}
-            className="mt-1 h-11 w-full rounded-lg border bg-card px-3 text-[15px] outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           >
             <option value="">{t('settings.assistPm')}</option>
             {options.map((i) => (
@@ -232,9 +233,9 @@ function ModelSection() {
               </option>
             ))}
             {current && !options.some((i) => i.key === current) && <option value={current}>{provider.data?.assist.active || current}</option>}
-          </select>
-        </div>
-      </div>
+          </Control>
+        </Field>
+      </Card>
     </Section>
   )
 }
@@ -259,25 +260,23 @@ function EnginesSection() {
   const custom = (engines.data ?? []).filter((e) => e.custom)
   return (
     <Section title={t('engines.title')} action={<Button variant="ghost" size="touch" onClick={() => setEditing({ key: '', command: '' })}><Plus />{t('engines.add')}</Button>}>
-      <p className="px-1 text-xs text-muted-foreground">{t('engines.hint')}</p>
-      {custom.length > 0 ? (
-        <ul className="rounded-xl border bg-card p-1 max-lg:space-y-2">
-          {custom.map((e) => (
-            <li key={e.key}>
-              <button onClick={() => setEditing(e.custom!)} className="flex min-h-14 w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-accent">
-                <Terminal className="size-5 shrink-0 text-muted-foreground" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-[15px]">{e.key}</p>
-                  <p className="truncate font-mono text-xs text-muted-foreground">{e.custom!.command}</p>
-                </div>
-                <span className="shrink-0 text-xs text-muted-foreground">{availability(e, t)}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="rounded-xl border border-dashed bg-card p-3 text-[13px] text-muted-foreground">{t('engines.empty')}</p>
-      )}
+      <Card>
+        <p>{t('engines.hint')}</p>
+        {custom.length > 0 ? (
+          <ul>
+            {custom.map((e) => (
+              <ListRow as="li" key={e.key}
+                leading={<Terminal className="size-5" aria-hidden />}
+                label={e.key}
+                meta={<span className="font-mono">{e.custom!.command}</span>}
+                actions={<Action onClick={() => setEditing(e.custom!)}>{t('engines.edit')}</Action>}
+              >
+                <span>{availability(e, t)}</span>
+              </ListRow>
+            ))}
+          </ul>
+        ) : <p>{t('engines.empty')}</p>}
+      </Card>
       {editing && <EngineSheet key={editing.key || 'new'} initial={editing} onClose={() => setEditing(null)} />}
     </Section>
   )
@@ -302,6 +301,7 @@ function EngineSheet({ initial, onClose }: { initial: CustomEngine; onClose: () 
           className="space-y-5 px-4 pt-5"
           onSubmit={(e) => {
             e.preventDefault()
+            if (save.isPending) return
             save.mutate(
               { key: v.key.trim(), command: v.command.trim(), binary: v.binary?.trim() || undefined, quotaText: v.quotaText?.trim() || undefined, format: v.format || undefined },
               {
@@ -328,60 +328,42 @@ function EngineSheet({ initial, onClose }: { initial: CustomEngine; onClose: () 
               </div>
             </div>
           )}
-          <div className="space-y-1">
-            <label htmlFor="eng-key" className="text-[13px] text-muted-foreground">{t('engines.key')}</label>
-            <input id="eng-key" required readOnly={!isNew} pattern="[a-z][a-z0-9\-]{0,23}" autoCapitalize="off" spellCheck={false} placeholder="gemini" value={v.key} onChange={(e) => set({ key: e.target.value })} aria-describedby="eng-key-hint" className={field + (isNew ? '' : ' text-muted-foreground')} />
-            <p id="eng-key-hint" className="text-xs text-muted-foreground">{t('engines.keyHint')}</p>
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="eng-cmd" className="text-[13px] text-muted-foreground">{t('engines.command')}</label>
-            <textarea id="eng-cmd" required rows={3} autoCapitalize="off" spellCheck={false} placeholder="gemini --yolo --skip-trust -p {prompt} < /dev/null" value={v.command} onChange={(e) => set({ command: e.target.value })} aria-describedby="eng-cmd-hint" className="w-full resize-none rounded-lg border bg-card px-3 py-2.5 font-mono text-[13px] outline-none [field-sizing:content] focus-visible:ring-3 focus-visible:ring-ring/50" />
-            <p id="eng-cmd-hint" className="text-xs text-muted-foreground">{t('engines.commandHint')}</p>
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="eng-bin" className="text-[13px] text-muted-foreground">{t('engines.binary')}</label>
-            <input id="eng-bin" autoCapitalize="off" spellCheck={false} placeholder={v.command.trim().split(/\s+/)[0] ?? ''} value={v.binary ?? ''} onChange={(e) => set({ binary: e.target.value })} aria-describedby="eng-bin-hint" className={field} />
-            <p id="eng-bin-hint" className="text-xs text-muted-foreground">{t('engines.binaryHint')}</p>
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="eng-quota" className="text-[13px] text-muted-foreground">{t('engines.quota')}</label>
-            <input id="eng-quota" autoCapitalize="off" spellCheck={false} placeholder="quota|rate limit|429" value={v.quotaText ?? ''} onChange={(e) => set({ quotaText: e.target.value })} aria-describedby="eng-quota-hint" className={field} />
-            <p id="eng-quota-hint" className="text-xs text-muted-foreground">{t('engines.quotaHint')}</p>
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="eng-format" className="text-[13px] text-muted-foreground">{t('engines.format')}</label>
-            <select id="eng-format" value={v.format ?? ''} onChange={(e) => set({ format: e.target.value as CustomEngine['format'] })} aria-describedby="eng-format-hint" className={field}>
+          <Field id="eng-key" label={t('engines.key')} hint={t('engines.keyHint')}>
+            <Control kind="input" required readOnly={!isNew} pattern="[a-z][a-z0-9\-]{0,23}" autoCapitalize="off" spellCheck={false} placeholder="gemini" value={v.key} onChange={(e) => set({ key: e.target.value })} />
+          </Field>
+          <Field id="eng-cmd" label={t('engines.command')} hint={t('engines.commandHint')}>
+            <Control kind="textarea" required rows={3} autoCapitalize="off" spellCheck={false} placeholder="gemini --yolo --skip-trust -p {prompt} < /dev/null" value={v.command} onChange={(e) => set({ command: e.target.value })} />
+          </Field>
+          <Field id="eng-bin" label={t('engines.binary')} hint={t('engines.binaryHint')}>
+            <Control kind="input" autoCapitalize="off" spellCheck={false} placeholder={v.command.trim().split(/\s+/)[0] ?? ''} value={v.binary ?? ''} onChange={(e) => set({ binary: e.target.value })} />
+          </Field>
+          <Field id="eng-quota" label={t('engines.quota')} hint={t('engines.quotaHint')}>
+            <Control kind="input" autoCapitalize="off" spellCheck={false} placeholder="quota|rate limit|429" value={v.quotaText ?? ''} onChange={(e) => set({ quotaText: e.target.value })} />
+          </Field>
+          <Field id="eng-format" label={t('engines.format')} hint={t('engines.formatHint')}>
+            <Control kind="select" native value={v.format ?? ''} onChange={(e) => set({ format: e.target.value as CustomEngine['format'] })}>
               <option value="">{t('engines.formatPlain')}</option>
               <option value="claude">Claude (stream-json)</option>
               <option value="codex">Codex (json)</option>
               <option value="opencode">OpenCode (json)</option>
               <option value="antigravity">Antigravity (stream-json)</option>
-            </select>
-            <p id="eng-format-hint" className="text-xs text-muted-foreground">{t('engines.formatHint')}</p>
-          </div>
-          <Button type="submit" size="touch" className="w-full" disabled={!v.key.trim() || !v.command.trim() || save.isPending}>
-            {t('engines.save')}
-          </Button>
-          {!isNew && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="touch"
-              className="w-full text-destructive"
-              disabled={remove.isPending}
-              onClick={() =>
+            </Control>
+          </Field>
+          <ActionRow
+            primary={{ type: 'submit', children: t('engines.save'), disabled: !v.key.trim() || !v.command.trim(), busy: save.isPending }}
+            danger={isNew ? undefined : {
+              children: t('engines.remove'),
+              busy: remove.isPending,
+              onClick: () =>
                 remove.mutate(v.key, {
                   onSuccess: () => {
                     toast.success(t('engines.removed', { key: v.key }))
                     onClose()
                   },
                   onError: (err) => toast.error(err.message),
-                })
-              }
-            >
-              {t('engines.remove')}
-            </Button>
-          )}
+                }),
+            }}
+          />
         </form>
       </SheetContent>
     </Sheet>
@@ -392,21 +374,21 @@ function BuiltinEnginesSection() {
   const engines = useEngines()
   return (
     <Section title="内置引擎">
-      <QueryView query={engines} empty="暂无内置引擎">
-        {list => (
-          <div className="space-y-3">
-            <ul className="space-y-1 rounded-2xl border bg-card p-2">
+      <Card>
+        <QueryView query={engines} empty="暂无内置引擎">
+          {list => (
+            <ul>
               {list.filter(e => e.builtin && !e.instance && e.key !== 'api').map(e => (
-                <li key={e.key} className="flex min-h-11 items-center gap-3 px-2">
-                  <Terminal className="size-5 text-muted-foreground" aria-hidden />
-                  <span className="flex-1 text-[15px] font-medium">{e.label}</span>
-                  <span className="text-[13px] text-muted-foreground">订阅 CLI</span>
-                </li>
+                <ListRow as="li" key={e.key}
+                  leading={<Terminal className="size-5" aria-hidden />}
+                  label={e.label}
+                  actions="订阅 CLI"
+                />
               ))}
             </ul>
-          </div>
-        )}
-      </QueryView>
+          )}
+        </QueryView>
+      </Card>
     </Section>
   )
 }

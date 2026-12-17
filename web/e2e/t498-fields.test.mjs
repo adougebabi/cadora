@@ -36,9 +36,11 @@ test('C1/C3: Field labels native and controlled children and links hint and vali
 })
 
 test('C1: Control forwards primitive props and has 16px editing text and 40/44px sizing', () => {
-  for (const [kind, primitive, props] of [['input', 'Input', 'input'], ['textarea', 'Textarea', 'textarea'], ['select', 'SelectTrigger', 'trigger']]) {
+  for (const [kind, primitive, props] of [['input', 'Input', 'input'], ['textarea', 'Textarea', 'textarea']]) {
     assert.match(field, new RegExp(`case '${kind}': \\{\\s*const \\{ kind, \\.\\.\\.${props} \\} = props\\s*return <${primitive} \\{\\.\\.\\.${props}\\} data-pattern-control=\\{kind\\} />`))
   }
+  assert.match(field, /if \(props\.native\) \{\s*const \{ kind, native: _native, \.\.\.select \} = props\s*return <select \{\.\.\.select\} data-pattern-control=\{kind\} \/>/)
+  assert.match(field, /const \{ kind, native: _native, \.\.\.trigger \} = props\s*return <SelectTrigger \{\.\.\.trigger\} data-pattern-control=\{kind\} \/>/)
   declaration(fieldCss, '[data-pattern-control]', 'font-size', 'var(--ui-space-16)')
   declaration(tokens, ':root', '--ui-space-16', '16px')
   declaration(tokens, ':root', '--ui-control-h', '40px')
@@ -97,7 +99,7 @@ test('C1: Segmented uses role-specific state and one tab stop with wrapping keyb
 test('C1: SwitchField associates its label and delegates controlled keyboard behavior to ui/switch', () => {
   assert.match(field, /<Label id=\{labelId\} htmlFor=\{id\}>\{label\}<\/Label>/)
   assert.match(field, /render = <button type="button" \/>/)
-  assert.match(field, /<Switch\s+\{\.\.\.props\}\s+id=\{id\}\s+render=\{render\}\s+nativeButton\s+data-pattern-switch=""\s+aria-labelledby=\{labelledBy \?\? labelId\}\s+checked=\{checked\}\s+onCheckedChange=\{onCheckedChange\}\s+disabled=\{disabled\}/)
+  assert.match(field, /<Switch\s+\{\.\.\.props\}\s+id=\{id\}\s+render=\{render\}\s+nativeButton\s+data-pattern-switch=""\s+aria-label=\{ariaLabel\}\s+aria-labelledby=\{labelledBy \?\? \(ariaLabel \? undefined : labelId\)\}\s+aria-describedby=\{\[describedBy, hintId\]\.filter\(Boolean\)\.join\(\x27 \x27\) \|\| undefined\}\s+checked=\{checked\}\s+onCheckedChange=\{onCheckedChange\}\s+disabled=\{disabled\}/)
   assert.match(field, /onCheckedChange: NonNullable<ComponentProps<typeof Switch>\['onCheckedChange'\]>/)
   declaration(fieldCss, '[data-pattern-switch]', 'inline-size', 'var(--field-control-height)')
   declaration(fieldCss, '[data-pattern-switch]', 'block-size', 'var(--field-control-height)')

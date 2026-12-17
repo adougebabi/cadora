@@ -5,8 +5,7 @@ import { Pill, QueryView, Section } from './common'
 import { EngineLimit } from './engine-limit'
 import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogTitle } from './ui/dialog'
-import { Input } from './ui/input'
-import { Switch } from './ui/switch'
+import { ActionRow, Card, Control, Field, SwitchField } from './patterns'
 import { useApiEngines, useDeleteApiEngine, useEngines, useSaveApiEngine, useSetApiEngineEnabled, useSpaces, useTestApiEngine } from '@/lib/queries'
 import { apiInstanceLabel, instanceStatus, unavailable, type ApiInstance } from '@/lib/types'
 
@@ -34,12 +33,20 @@ export function ApiEngines() {
   const [editing, edit] = useState<ApiInstance | 'new' | null>(null)
   return (
     <Section title="API 引擎" action={<Button size="touch" onClick={() => edit('new')}><Plus />添加 API 引擎</Button>}>
-      <QueryView query={instances} error={retry => <div className="flex items-center justify-between gap-3 rounded-2xl bg-card px-4 py-2 text-sm" role="alert">
-        <span className="min-w-0 [overflow-wrap:anywhere]">无法读取 API 引擎{instances.error?.message && `：${instances.error.message}`}</span>
-        <Button variant="outline" size="touch" onClick={retry}>重试</Button></div>}
-        empty={<p className="rounded-2xl bg-card p-4 text-sm text-muted-foreground">还没有 API 引擎，添加后即可在派工时选择。</p>}>
-        {list => <ul className="space-y-3">{list.map(item => <InstanceRow key={item.id} item={item} edit={edit} />)}</ul>}
-      </QueryView>
+      <Card>
+        <QueryView
+          query={instances}
+          error={retry => (
+            <div className="flex flex-wrap items-center justify-between gap-2" role="alert">
+              <span className="min-w-0">无法读取 API 引擎{instances.error?.message && `：${instances.error.message}`}</span>
+              <Button variant="outline" size="touch" onClick={retry}>重试</Button>
+            </div>
+          )}
+          empty={<p>还没有 API 引擎，添加后即可在派工时选择。</p>}
+        >
+          {list => <ul className="divide-y">{list.map(item => <InstanceRow key={item.id} item={item} edit={edit} />)}</ul>}
+        </QueryView>
+      </Card>
       {editing && <InstanceForm item={editing === 'new' ? undefined : editing} close={() => edit(null)} />}
     </Section>
   )
@@ -59,16 +66,19 @@ function InstanceRow({ item, edit }: { item: ApiInstance; edit: (item: ApiInstan
   const status = instanceStatus({ instance: item, spaces: limit?.engine.state === 'limited' ? [{ id: limit.space.id, name: limit.space.name, state: 'limited' }] : choice?.spaces ?? [] })
   const [confirm, setConfirm] = useState(false)
   return (
-    <li className="space-y-2 rounded-2xl border bg-card px-4 pt-3 pb-2 text-[13px] [overflow-wrap:anywhere]">
-      <div className="flex min-h-11 items-center gap-2">
-        <h3 className="min-w-0 text-[15px] font-semibold">{item.name}</h3>
-        <Pill tone={status === '可用' ? 'success' : status === '已停用' ? 'neutral' : 'warning'}>{status}</Pill>
-        <Switch className="mr-1 ml-auto shrink-0 after:-inset-y-3.5" aria-label={'启用' + item.name} checked={item.enabled} disabled={toggle.isPending}
-          onCheckedChange={enabled => toggle.mutate({ id: item.id, enabled }, {
-            onSuccess: v => toast.success(`${v.name} 已${v.enabled ? '启用' : '停用'}`),
-            onError: e => toast.error(`未能${enabled ? '启用' : '停用'}${item.name}：${message(e)}`),
-          })} />
-      </div>
+    <li className="space-y-2 py-4 first:pt-0 last:pb-0">
+      <SwitchField
+        id={`api-engine-enabled-${item.id}`}
+        label={item.name}
+        aria-label={'启用' + item.name}
+        checked={item.enabled}
+        disabled={toggle.isPending}
+        onCheckedChange={enabled => toggle.mutate({ id: item.id, enabled }, {
+          onSuccess: v => toast.success(`${v.name} 已${v.enabled ? '启用' : '停用'}`),
+          onError: e => toast.error(`未能${enabled ? '启用' : '停用'}${item.name}：${message(e)}`),
+        })}
+      />
+      <Pill tone={status === '可用' ? 'success' : status === '已停用' ? 'neutral' : 'warning'}>{status}</Pill>
       <p className="text-muted-foreground">{item.baseUrl || '接口地址未填写'}</p>
       <div className="flex flex-wrap gap-x-5 gap-y-1">
         <span><span className="text-muted-foreground">模型　</span>{item.model || '未填写'}</span>
@@ -84,18 +94,32 @@ function InstanceRow({ item, edit }: { item: ApiInstance; edit: (item: ApiInstan
           {test.data.ok ? `连接成功 · ${test.data.latencyMs} ms` : `连接失败：${test.data.summary}`}
         </p>}
       {remove.isError && !confirm && <p role="alert" className="text-destructive">{message(remove.error)}</p>}
-      {confirm ? <div className="flex flex-wrap items-center justify-end gap-2">
-        <p className="mr-auto">确定删除「{item.name}」？删除后不能恢复。</p>
-        <Button variant="ghost" size="touch" disabled={remove.isPending} onClick={() => setConfirm(false)}>取消</Button>
-        <Button variant="destructive" size="touch" disabled={remove.isPending} onClick={() => remove.mutate(item.id, {
-          onSuccess: () => toast.success(`已删除${item.name}`),
-          onSettled: () => setConfirm(false),
-        })}>{remove.isPending ? '删除中…' : '确认删除'}</Button>
-      </div> : <div className="-mx-2 flex flex-wrap items-center gap-1 [&>button]:px-2 [&>button]:text-[13px]">
-        <Button size="touch" variant="ghost" disabled={test.isPending} onClick={() => test.mutate(item.id)}><Cable />{test.isPending ? '测试中…' : '测试连通'}</Button>
-        <Button size="touch" variant="ghost" className="ml-auto" onClick={() => { test.reset(); edit(item) }}><Pencil />编辑</Button>
-        <Button size="touch" variant="ghost" className="text-destructive" onClick={() => { remove.reset(); setConfirm(true) }}><Trash2 />删除</Button>
-      </div>}
+      {confirm ? (
+        <div className="space-y-2">
+          <p>确定删除「{item.name}」？删除后不能恢复。</p>
+          <ActionRow
+            align="start"
+            others={[{ variant: 'ghost', children: '取消', disabled: remove.isPending, autoFocus: true, onClick: () => setConfirm(false) }]}
+            danger={{
+              children: '确认删除',
+              busy: remove.isPending,
+              onClick: () => remove.mutate(item.id, {
+                onSuccess: () => toast.success(`已删除${item.name}`),
+                onSettled: () => setConfirm(false),
+              }),
+            }}
+          />
+        </div>
+      ) : (
+        <ActionRow
+          align="start"
+          others={[
+            { variant: 'ghost', children: <><Cable />测试连通</>, busy: test.isPending, onClick: () => test.mutate(item.id) },
+            { variant: 'ghost', children: <><Pencil />编辑</>, onClick: () => { test.reset(); edit(item) } },
+          ]}
+          danger={{ children: <><Trash2 />删除</>, onClick: () => { remove.reset(); setConfirm(true) } }}
+        />
+      )}
     </li>
   )
 }
@@ -103,12 +127,14 @@ function InstanceRow({ item, edit }: { item: ApiInstance; edit: (item: ApiInstan
 function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }) {
   const save = useSaveApiEngine()
   const [error, setError] = useState('')
+  const [vision, setVision] = useState(item?.vision ?? false)
   return (
     <Dialog open onOpenChange={open => { if (!open && !save.isPending) close() }}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto rounded-2xl sm:max-w-md sm:p-6">
         <DialogTitle>{item ? '编辑' : '添加'} API 引擎</DialogTitle>
-        <form className="grid min-w-0 gap-4 text-[13px] [&_input]:mt-1.5 [&_input]:h-11" onSubmit={event => {
+        <form className="min-w-0 space-y-6" onSubmit={event => {
           event.preventDefault()
+          if (save.isPending) return
           const data = new FormData(event.currentTarget)
           const get = (key: string) => String(data.get(key) ?? '').trim()
           const baseUrl = get('url')
@@ -122,40 +148,57 @@ function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }
           if (!(priceIn >= 0) || !(priceOut >= 0)) return setError('单价不能小于 0。')
           setError('')
           save.mutate({ id: item?.id, input: { name: get('name'), baseUrl, model: get('model'), key: get('secret') || undefined,
-            protocol: get('protocol') as ApiInstance['protocol'], concurrency, vision: data.get('vision') === 'on', priceIn, priceOut } }, {
+            protocol: get('protocol') as ApiInstance['protocol'], concurrency, vision, priceIn, priceOut } }, {
             onSuccess: v => { close(); toast.success(`${v.name} 已保存`) },
             onError: e => setError(message(e)),
           })
         }}>
-          <label>名称<Input required name="name" maxLength={40} defaultValue={item?.name} /></label>
-          <label>接口协议<select className="mt-1.5 h-11 w-full rounded-lg border bg-card px-2" name="protocol" defaultValue={item?.protocol ?? 'openai'}>
-            <option value="openai">OpenAI 兼容</option><option value="anthropic">Anthropic</option>
-          </select></label>
-          <label>接口地址<Input required name="url" type="url" defaultValue={item?.baseUrl} /></label>
-          <label>密钥<Input name="secret" required={!item?.hasKey} type="password" autoComplete="new-password"
-            placeholder={item?.hasKey ? `已保存${item.keyMasked ? ' ' + item.keyMasked : ''}，留空则保留原密钥` : undefined} /></label>
-          <label>模型<Input required name="model" defaultValue={item?.model} /></label>
-          <label>并发上限<Input required name="concurrency" type="number" min={1} max={64} step={1} defaultValue={item?.concurrency ?? 1} /></label>
-          <div className="flex min-h-11 items-start gap-2.5">
-            <input id="api-vision" name="vision" type="checkbox" defaultChecked={item?.vision} aria-describedby="api-vision-hint" className="mt-0.5! h-5! w-5 shrink-0 accent-primary" />
-            <div>
-              <label htmlFor="api-vision" className="text-[15px]">能看图片</label>
-              <p id="api-vision-hint" className="text-xs text-muted-foreground">勾选后，聊天里发的图片会一起交给这个模型。模型不支持图片时不要勾。</p>
-            </div>
-          </div>
-          <fieldset className="min-w-0 space-y-1">
-            <legend className="text-[13px]">单价（美元 / 百万 token，只用于记账）</legend>
-            <div className="grid grid-cols-2 gap-2 [&_input]:mt-1.5">
-              <label className="text-muted-foreground">输入<Input name="priceIn" type="number" inputMode="decimal" min={0} step="any" placeholder="按内置价目表" defaultValue={item?.priceIn || ''} /></label>
-              <label className="text-muted-foreground">输出<Input name="priceOut" type="number" inputMode="decimal" min={0} step="any" placeholder="按内置价目表" defaultValue={item?.priceOut || ''} /></label>
+          <Field id="api-name" label="名称">
+            <Control kind="input" required name="name" maxLength={40} defaultValue={item?.name} />
+          </Field>
+          <Field id="api-protocol" label="接口协议">
+            <Control kind="select" native name="protocol" defaultValue={item?.protocol ?? 'openai'}>
+              <option value="openai">OpenAI 兼容</option>
+              <option value="anthropic">Anthropic</option>
+            </Control>
+          </Field>
+          <Field id="api-url" label="接口地址">
+            <Control kind="input" required name="url" type="url" defaultValue={item?.baseUrl} />
+          </Field>
+          <Field id="api-secret" label="密钥">
+            <Control kind="input" name="secret" required={!item?.hasKey} type="password" autoComplete="new-password"
+              placeholder={item?.hasKey ? `已保存${item.keyMasked ? ' ' + item.keyMasked : ''}，留空则保留原密钥` : undefined} />
+          </Field>
+          <Field id="api-model" label="模型">
+            <Control kind="input" required name="model" defaultValue={item?.model} />
+          </Field>
+          <Field id="api-concurrency" label="并发上限">
+            <Control kind="input" required name="concurrency" type="number" min={1} max={64} step={1} defaultValue={item?.concurrency ?? 1} />
+          </Field>
+          <SwitchField id="api-vision" label="能看图片"
+            hint="勾选后，聊天里发的图片会一起交给这个模型。模型不支持图片时不要勾。"
+            checked={vision} onCheckedChange={setVision} />
+          <fieldset className="min-w-0 space-y-2">
+            <legend>单价（美元 / 百万 token，只用于记账）</legend>
+            <div className="grid grid-cols-2 items-start gap-2">
+              <div>
+                <Field id="api-price-in" label="输入">
+                  <Control kind="input" name="priceIn" type="number" inputMode="decimal" min={0} step="any" placeholder="按内置价目表" defaultValue={item?.priceIn || ''} />
+                </Field>
+              </div>
+              <div>
+                <Field id="api-price-out" label="输出">
+                  <Control kind="input" name="priceOut" type="number" inputMode="decimal" min={0} step="any" placeholder="按内置价目表" defaultValue={item?.priceOut || ''} />
+                </Field>
+              </div>
             </div>
             <p className="text-xs text-muted-foreground">留空时按模型名用内置价目表。</p>
           </fieldset>
           {error && <p role="alert" className="text-destructive [overflow-wrap:anywhere]">{error}</p>}
-          <div className="flex justify-end gap-2">
-            <Button type="button" size="touch" variant="ghost" disabled={save.isPending} onClick={close}>取消</Button>
-            <Button type="submit" size="touch" disabled={save.isPending}>{save.isPending ? '保存中…' : '保存'}</Button>
-          </div>
+          <ActionRow
+            others={[{ variant: 'ghost', disabled: save.isPending, onClick: close, children: '取消' }]}
+            primary={{ type: 'submit', busy: save.isPending, children: '保存' }}
+          />
         </form>
       </DialogContent>
     </Dialog>
