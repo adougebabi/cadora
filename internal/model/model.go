@@ -220,6 +220,12 @@ type Criterion struct {
 	// Proof says what a passed criterion rests on: "check" when a command or request proved it (a
 	// guarantee), "ai" when only the AI verify bot judged it (best effort); empty when not passed.
 	Proof string `json:"proof,omitempty"`
+	// Keep marks a criterion that must stay true from now on: the dev bot leaves a regression test for it
+	// in the repository, tagged "cadora: <task> <criterion>", so later changes cannot quietly break it.
+	// Guard marks a kept criterion that holds before the change as well ("the other side is unchanged"):
+	// its test is not expected to fail on the target branch.
+	Keep  bool `json:"keep,omitempty"`
+	Guard bool `json:"guard,omitempty"`
 }
 
 type StepSkip struct {

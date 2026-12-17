@@ -60,7 +60,9 @@ type Recipe struct {
 	ForbiddenPaths []string `yaml:"forbidden_paths"`
 	// Audit configures the daily site audit (siteaudit.go); nil: no site audit for this project.
 	Audit *AuditConfig `yaml:"audit"`
-	raw   []byte
+	// Regression says which files are regression tests and how to run them (regression.go).
+	Regression []RegressionRunner `yaml:"regression"`
+	raw        []byte
 }
 
 // AuditConfig: which pages the daily site audit opens, on which service, and which parts of a page are
@@ -754,6 +756,10 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 			rep.add(store.RunEvent{Kind: "progress", Current: i + 1, Total: len(all), Text: checkProgressLabel(c)})
 			results = append(results, env.check(ctx, c, rep))
 		}
+	}
+	if broken == nil {
+		// Kept criteria: their tagged tests pass now, and (copied onto the target) failed before the change.
+		results = append(results, n.regressionResults(ctx, spec, work, recipe, env, rep)...)
 	}
 	var ai aiJudgement
 	if broken == nil {
