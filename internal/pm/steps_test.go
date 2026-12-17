@@ -36,6 +36,31 @@ func TestOutOfStepsStillAnswers(t *testing.T) {
 	}
 }
 
+type ignoreNoToolCalls struct{ calls atomic.Int32 }
+
+func (*ignoreNoToolCalls) Name() string { return "ignore-no-tool-calls" }
+func (p *ignoreNoToolCalls) Chat(_ context.Context, req provider.Request) (provider.Response, error) {
+	p.calls.Add(1)
+	if len(req.Tools) == 0 {
+		return provider.Response{Message: provider.Message{Role: "assistant", Content: "已汇总现有进展。"}}, nil
+	}
+	return provider.Response{Message: provider.Message{Role: "assistant", ToolCalls: []provider.ToolCall{{
+		ID: "c", Type: "function", Function: provider.FunctionCall{Name: "list_tasks", Arguments: "{}"}}}}}, nil
+}
+
+// If a model ignores NoToolCalls and emits a tool call with empty text, PM retries once with Tools omitted.
+func TestOutOfStepsRetriesWithoutToolsWhenEmpty(t *testing.T) {
+	p := &ignoreNoToolCalls{}
+	st, a := setup(t, p)
+	say(t, st, a, "pm:demo", "看看现在什么情况", "")
+	if got := last(st, "pm:demo")["text"]; got != "已汇总现有进展。" {
+		t.Fatalf("reply = %v", got)
+	}
+	if n := p.calls.Load(); n != pm.MaxSteps+1 {
+		t.Fatalf("model calls = %d, want %d", n, pm.MaxSteps+1)
+	}
+}
+
 type progressModel struct {
 	provider.Mock
 	call func(provider.Request) provider.Response
