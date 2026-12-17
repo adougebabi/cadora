@@ -1,0 +1,66 @@
+[data-pattern-list-row] {
+  color: var(--ui-ink-2);
+  font-size: var(--ui-text-2);
+  line-height: 1.5;
+}
+
+[data-pattern-list-row]:not(tr) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-8) var(--ui-space-12);
+  min-inline-size: 0;
+  padding: var(--ui-space-8) var(--ui-space-12);
+  border-radius: var(--ui-radius-control);
+}
+
+tr[data-pattern-list-row] > :is(th, td) {
+  padding: var(--ui-space-8) var(--ui-space-12);
+  vertical-align: middle;
+}
+
+[data-pattern-row-leading] {
+  flex: none;
+}
+
+[data-pattern-row-copy] {
+  flex: 1 1 0;
+  min-inline-size: 0;
+}
+
+[data-pattern-row-label] {
+  overflow: hidden;
+  color: var(--ui-ink-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-pattern-row-meta] {
+  color: var(--ui-ink-3);
+  font-size: var(--ui-text-3);
+  overflow-wrap: anywhere;
+}
+
+[data-pattern-row-actions-cell] {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  margin-inline-start: auto;
+}
+
+[data-pattern-row-actions] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ui-space-8);
+}
+
+[data-pattern-list-row][data-interactive]:focus-within {
+  background-color: var(--ui-surface-3);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  [data-pattern-list-row][data-interactive]:hover {
+    background-color: var(--ui-surface-3);
+  }
+}
