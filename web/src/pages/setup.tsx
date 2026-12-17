@@ -89,7 +89,7 @@ function SetupBody({ project }: { project: Project }) {
 
       <Section title={t('nav.spaces')}>
         {checks.isPending ? null : list.length === 0 ? <PickSpaces projectId={project.id} /> : (
-          <ul className="space-y-3">
+          <ul className="min-w-0 space-y-3">
             {list.map((c) => (
               <li key={c.spaceId}>
                 <SpaceChecks check={c} repo={project.repo ?? ''} />
@@ -181,7 +181,7 @@ function SpaceChecks({ check, repo }: { check: ProjectCheck; repo: string }) {
               </div>
               {failed && (
                 <div className="ml-6 space-y-2">
-                  {item.detail && <pre className="overflow-x-auto rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 font-mono text-xs whitespace-pre-wrap text-destructive">{item.detail}</pre>}
+                  {item.detail && <pre className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 font-mono text-xs whitespace-pre-wrap text-destructive [overflow-wrap:anywhere]">{item.detail}</pre>}
                   <p className="text-xs text-muted-foreground">{t(`onboard.fix.${key}`)}</p>
                   {cmd && <CopyCommand command={cmd} label={t('onboard.copy')} />}
                 </div>
