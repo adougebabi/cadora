@@ -92,6 +92,7 @@ func retroNote(j *store.RetroJob) string {
 3. 怎么改：以后都该遵守的做法，用 propose_knowledge 提成 rules/ 下的规则（他批准才生效，同一件事别重复提）；流程或任务安排上的建议直接说。
 4. 上期的规则管用吗：对照 rules 的批准时间，看它针对的那类问题在 previous 和这周有没有变少，管用就说管用，没用就建议改或撤。没有 rules 就省略这一段。
 digest.rejectKinds 是他这周打回意见按类型的条数（visual 视觉、requirement 需求理解、regression 回归、process 流程、other 其他）：这是机器没拦住、靠他自己发现的问题，在第 1 段里说哪一类最多、为什么没被检查拦住、能不能加一道检查。
+digest.regressionTests 是这周合并的任务新留下的回归测试数（改动前失败、改动后通过的），和 rejectKinds 里的 regression（他自己发现的回归）对比着说：测试在变多、他发现的回归在变少，才说明回归在被机器守住。
 digest.spend 是这周的花费按用途分：work 开发设计、verify 验收合并、fix 失败调查和冲突修复、pm 你自己的调用。fix 和 pm 加起来是协调成本，占比明显上升时在第 1 段说一句原因。
 env_failure 是网络、引擎进程、工作区这类环境故障，不是任务或 bot 能力的问题，归到环境，建议修空间或引擎，不要建议重做任务。
 数字只用清单里的，不要自己估。细节多时正文只留结论和最要紧的三条，其余放进 <details>…</details>。
@@ -129,6 +130,16 @@ env_failure 是网络、引擎进程、工作区这类环境故障，不是任�
 	if len(j.Proposals) > 0 {
 		b.WriteString("\n另外看一下最近几周系统巡检提过的优化项（proposals：signal 是当时的指标，choice 是他的选择，apply 是同意了，valueNow 是这周的数值）：同意了的，数值有没有好转；没好转就说，并建议换个做法。单独成一段，没有变化就一句话带过。\n")
 		fmt.Fprintf(&b, "proposals：%s\n", jsonText(j.Proposals))
+	}
+	if len(j.Checkup) > 0 {
+		fmt.Fprintf(&b, "\n最后单独一段「规则体检」。下面是代码统计的结果：最近两周 %d 次 bot 运行的简报各带了哪些规则（full 是带了全文的次数，listed 是只带了标题的次数），以及每条规则的问题（note）。\n", j.CheckupRuns)
+		b.WriteString(`每周最多挑两条最值得改的，用 propose_knowledge 改写对应的规则文件（path 用它原来的路径，content 写完整的新文件，保留原来的 front matter 并按需修改）：
+- 退休：front matter 里加 status: retired，正文开头补一句为什么退休（比如「由 internal/store/devgate.go 保证」「这类问题已经两个月没再出现」）。文件留在仓库里作记录，不再进任何简报。
+- 太大：拆成几条按 roles 或 paths 分开的小规则（每条一个文件），或者删掉背景故事、只留做法。
+- 挤不进去或没人用：收窄或改对 roles、paths；说的事确实不会再发生就退休。
+reason 里写清是规则体检提的、改了什么。其余的一句话带过，不要逐条念。
+`)
+		fmt.Fprintf(&b, "checkup：%s\n", jsonText(j.Checkup))
 	}
 	b.WriteString("\n（这一轮只能查看和提规则，不要建任务或改动任何东西。）")
 	return b.String()

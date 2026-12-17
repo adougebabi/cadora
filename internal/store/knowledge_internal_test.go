@@ -20,7 +20,7 @@ func TestKnowledgeSection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dev := knowledgeSection(b, []string{"web/"}, "dev")
+	dev := sectionText(b, []string{"web/"}, "dev")
 	for _, want := range []string{"不要用 alert", "用中文提交信息", "设计规范（.cadora/design/ui.md）"} {
 		if !strings.Contains(dev, want) {
 			t.Errorf("dev section misses %q:\n%s", want, dev)
@@ -32,7 +32,7 @@ func TestKnowledgeSection(t *testing.T) {
 	if strings.Contains(dev, "返回 JSON") || strings.Contains(dev, "作废") {
 		t.Errorf("dev section has unrelated or superseded specs:\n%s", dev)
 	}
-	if server := knowledgeSection(b, []string{"server/main.go"}, "dev"); !strings.Contains(server, "返回 JSON") {
+	if server := sectionText(b, []string{"server/main.go"}, "dev"); !strings.Contains(server, "返回 JSON") {
 		t.Errorf("matching spec missing:\n%s", server)
 	}
 	if strings.Index(dev, "不要用 alert") > strings.Index(dev, "用中文提交信息") {
@@ -58,7 +58,7 @@ func TestKnowledgeSectionPicksRulesByRoleAndArea(t *testing.T) {
 	}
 	has := func(s, want string) bool { return strings.Contains(s, want) }
 
-	dev := knowledgeSection(b, []string{"internal/store/inbox.go"}, "dev")
+	dev := sectionText(b, []string{"internal/store/inbox.go"}, "dev")
 	for _, want := range []string{"截图作为附件交", "只追加自己的提醒", "提交信息用中文"} {
 		if !has(dev, want) {
 			t.Errorf("dev brief misses %q:\n%s", want, dev)
@@ -74,11 +74,11 @@ func TestKnowledgeSectionPicksRulesByRoleAndArea(t *testing.T) {
 	}
 
 	// Changing the code that enforces a rule brings the rule back: it is that code's spec.
-	if gate := knowledgeSection(b, []string{"internal/store/devgate.go"}, "dev"); !has(gate, "没有新提交不进验收") {
+	if gate := sectionText(b, []string{"internal/store/devgate.go"}, "dev"); !has(gate, "没有新提交不进验收") {
 		t.Errorf("enforced rule missing while its code changes:\n%s", gate)
 	}
 
-	design := knowledgeSection(b, []string{"web/src/pages/task.tsx"}, "design")
+	design := sectionText(b, []string{"web/src/pages/task.tsx"}, "design")
 	for _, want := range []string{"交逐帧条带", "截图作为附件交", "主色是靛蓝", "一个页面一个滚动条"} {
 		if !has(design, want) {
 			t.Errorf("design brief misses %q:\n%s", want, design)
@@ -89,7 +89,7 @@ func TestKnowledgeSectionPicksRulesByRoleAndArea(t *testing.T) {
 	}
 
 	// No change areas to judge by: area rules are listed by title at most, after everything else.
-	if plan := knowledgeSection(b, nil, "plan"); has(plan, "槽位按份额分") || strings.Index(plan, "滚动") >= 0 && strings.Index(plan, "滚动") < strings.Index(plan, "提交信息用中文") {
+	if plan := sectionText(b, nil, "plan"); has(plan, "槽位按份额分") || strings.Index(plan, "滚动") >= 0 && strings.Index(plan, "滚动") < strings.Index(plan, "提交信息用中文") {
 		t.Errorf("plan brief order wrong:\n%s", plan)
 	}
 }
@@ -103,4 +103,9 @@ func TestDesignNotesProposal(t *testing.T) {
 	if designNotesProposal("只有思路") != "" {
 		t.Fatal("no section, no proposal")
 	}
+}
+
+func sectionText(b *knowledge.Base, areas []string, role string) string {
+	s, _ := knowledgeSection(b, areas, role)
+	return s
 }
