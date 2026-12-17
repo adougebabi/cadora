@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { Plus } from 'lucide-react'
 import { Action, Chip, Control, Field } from '@/components/patterns'
+import { fitFormPopup } from '@/components/ui/form-popup'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { useCreateTask } from '@/lib/queries'
@@ -54,9 +55,9 @@ export function NewTaskButton({ projectId, bots, iconOnly = false, headless }: {
         {!iconOnly && <span>{t('group.newTask')}</span>}
       </Action>}
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent side="bottom" className="mx-auto max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <SheetContent ref={fitFormPopup} side="bottom" className="form-popup-sheet mx-auto w-full max-w-lg overflow-clip rounded-t-2xl">
           <form
-            className="grid gap-6 px-4 pt-5"
+            className="flex min-h-0 flex-col"
             onSubmit={(e) => {
               e.preventDefault()
               if (create.isPending || !title.trim()) return
@@ -75,42 +76,46 @@ export function NewTaskButton({ projectId, bots, iconOnly = false, headless }: {
               )
             }}
           >
-            <div>
-              <SheetTitle className="text-[17px] font-semibold">{t('group.newTask')}</SheetTitle>
+            <SheetTitle className="shrink-0 px-4 pt-5 pr-14 text-[17px] font-semibold">{t('group.newTask')}</SheetTitle>
+            <div className="form-popup-body space-y-6 px-4 pb-4">
               <SheetDescription className="text-[13px]">{t('group.newTaskHint')}</SheetDescription>
-            </div>
-            {devs.length === 0 ? (
-              <p className="text-[15px] text-muted-foreground">{t('group.noDevBot')}</p>
-            ) : (
-              <>
-                <div>
-                  <Field id="task-title" label={t('group.taskTitle')}>
-                    <Control kind="input" required maxLength={120} value={title} onChange={e => setTitle(e.target.value)} />
-                  </Field>
-                  <Field id="task-brief" label={t('group.taskBrief')} hint={t('group.taskBriefHint')}>
-                    <Control kind="textarea" rows={4} value={brief} onChange={e => setBrief(e.target.value)} />
-                  </Field>
-                </div>
-                <fieldset className="space-y-2">
-                  <legend className="text-[13px] text-muted-foreground">{t('group.taskBot')}</legend>
-                  <div className="flex flex-wrap gap-2">
-                    <Chip pressed={chosen === ''} onPressedChange={() => setBot('')}>
-                      {t('group.taskBotAuto')}
-                    </Chip>
-                    {devs.map((b) => (
-                      <Chip key={b.id} pressed={chosen === b.id} onPressedChange={() => setBot(b.id)}>
-                        <MemberAvatar bot={b} size={30} />
-                        {b.name} · {b.engine}
-                      </Chip>
-                    ))}
+              {devs.length === 0 ? (
+                <p className="text-[15px] text-muted-foreground">{t('group.noDevBot')}</p>
+              ) : (
+                <>
+                  <div>
+                    <Field id="task-title" label={t('group.taskTitle')}>
+                      <Control kind="input" required maxLength={120} value={title} onChange={e => setTitle(e.target.value)} />
+                    </Field>
+                    <Field id="task-brief" label={t('group.taskBrief')} hint={t('group.taskBriefHint')}>
+                      <Control kind="textarea" rows={4} value={brief} onChange={e => setBrief(e.target.value)} />
+                    </Field>
                   </div>
-                  {chosen === '' && <p className="text-xs text-muted-foreground">{t('group.taskBotAuto')}：{t('group.taskBotAutoHint')}</p>}
-                </fieldset>
-                <InstanceOptions value={instanceId} select={id => setInstance(id === instanceId ? '' : id)} />
-                <Action type="submit" variant="primary" disabled={!title.trim()} busy={create.isPending}>
+                  <fieldset className="space-y-2">
+                    <legend className="text-[13px] text-muted-foreground">{t('group.taskBot')}</legend>
+                    <div className="flex flex-wrap gap-2">
+                      <Chip pressed={chosen === ''} onPressedChange={() => setBot('')}>
+                        {t('group.taskBotAuto')}
+                      </Chip>
+                      {devs.map((b) => (
+                        <Chip key={b.id} pressed={chosen === b.id} onPressedChange={() => setBot(b.id)}>
+                          <MemberAvatar bot={b} size={30} />
+                          {b.name} · {b.engine}
+                        </Chip>
+                      ))}
+                    </div>
+                    {chosen === '' && <p className="text-xs text-muted-foreground">{t('group.taskBotAuto')}：{t('group.taskBotAutoHint')}</p>}
+                  </fieldset>
+                  <InstanceOptions value={instanceId} select={id => setInstance(id === instanceId ? '' : id)} />
+                </>
+              )}
+            </div>
+            {devs.length > 0 && (
+              <div className="shrink-0 px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]">
+                <Action type="submit" variant="primary" disabled={!title.trim()} busy={create.isPending} className="w-full">
                   {t('group.create')}
                 </Action>
-              </>
+              </div>
             )}
           </form>
         </SheetContent>

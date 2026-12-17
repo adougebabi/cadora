@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Cable, Pencil, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Pill, QueryView, Section } from './common'
 import { EngineLimit } from './engine-limit'
 import { Button } from './ui/button'
+import { fitFormPopup } from './ui/form-popup'
 import { Dialog, DialogContent, DialogTitle } from './ui/dialog'
 import { ActionRow, Card, Control, Field, SwitchField } from './patterns'
 import { useApiEngines, useDeleteApiEngine, useEngines, useSaveApiEngine, useSetApiEngineEnabled, useSpaces, useTestApiEngine } from '@/lib/queries'
@@ -127,13 +128,16 @@ function InstanceRow({ item, edit }: { item: ApiInstance; edit: (item: ApiInstan
 function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }) {
   const save = useSaveApiEngine()
   const [error, setError] = useState('')
+  const errorRef = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [error])
   const [vision, setVision] = useState(item?.vision ?? false)
   const [thinking, setThinking] = useState(item?.thinking ?? false)
   return (
     <Dialog open onOpenChange={open => { if (!open && !save.isPending) close() }}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto rounded-2xl sm:max-w-md sm:p-6">
-        <DialogTitle>{item ? '编辑' : '添加'} API 引擎</DialogTitle>
-        <form className="min-w-0 space-y-6" onSubmit={event => {
+      <DialogContent ref={fitFormPopup} className="form-popup-dialog flex flex-col overflow-clip rounded-2xl p-0 sm:max-w-md">
+        <form className="flex min-h-0 min-w-0 flex-col" onSubmit={event => {
           event.preventDefault()
           if (save.isPending) return
           const data = new FormData(event.currentTarget)
@@ -154,54 +158,58 @@ function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }
             onError: e => setError(message(e)),
           })
         }}>
-          <Field id="api-name" label="名称">
-            <Control kind="input" required name="name" maxLength={40} defaultValue={item?.name} />
-          </Field>
-          <Field id="api-protocol" label="接口协议">
-            <Control kind="select" native name="protocol" defaultValue={item?.protocol ?? 'openai'}>
-              <option value="openai">OpenAI 兼容</option>
-              <option value="anthropic">Anthropic</option>
-            </Control>
-          </Field>
-          <Field id="api-url" label="接口地址">
-            <Control kind="input" required name="url" type="url" defaultValue={item?.baseUrl} />
-          </Field>
-          <Field id="api-secret" label="密钥">
-            <Control kind="input" name="secret" required={!item?.hasKey} type="password" autoComplete="new-password"
-              placeholder={item?.hasKey ? `已保存${item.keyMasked ? ' ' + item.keyMasked : ''}，留空则保留原密钥` : undefined} />
-          </Field>
-          <Field id="api-model" label="模型">
-            <Control kind="input" required name="model" defaultValue={item?.model} />
-          </Field>
-          <Field id="api-concurrency" label="并发上限">
-            <Control kind="input" required name="concurrency" type="number" min={1} max={64} step={1} defaultValue={item?.concurrency ?? 1} />
-          </Field>
-          <SwitchField id="api-vision" label="能看图片"
-            hint="勾选后，聊天里发的图片会一起交给这个模型。模型不支持图片时不要勾。"
-            checked={vision} onCheckedChange={setVision} />
-          <SwitchField id="api-thinking" label="思考模式"
-            hint="默认关闭，可大幅减少输出 token 消耗与等待时间；仅在需要深度推理时开启。"
-            checked={thinking} onCheckedChange={setThinking} />
-          <fieldset className="min-w-0 space-y-2">
-            <legend>单价（美元 / 百万 token，只用于记账）</legend>
-            <div className="grid grid-cols-2 items-start gap-2">
-              <div>
-                <Field id="api-price-in" label="输入">
-                  <Control kind="input" name="priceIn" type="number" inputMode="decimal" min={0} step="any" placeholder="按内置价目表" defaultValue={item?.priceIn || ''} />
-                </Field>
+          <DialogTitle className="shrink-0 px-4 pt-4 pr-14 sm:px-6 sm:pt-6">{item ? '编辑' : '添加'} API 引擎</DialogTitle>
+          <div className="form-popup-body space-y-6 px-4 pt-4 pb-4 sm:px-6">
+            <Field id="api-name" label="名称">
+              <Control kind="input" required name="name" maxLength={40} defaultValue={item?.name} />
+            </Field>
+            <Field id="api-protocol" label="接口协议">
+              <Control kind="select" native name="protocol" defaultValue={item?.protocol ?? 'openai'}>
+                <option value="openai">OpenAI 兼容</option>
+                <option value="anthropic">Anthropic</option>
+              </Control>
+            </Field>
+            <Field id="api-url" label="接口地址">
+              <Control kind="input" required name="url" type="url" defaultValue={item?.baseUrl} />
+            </Field>
+            <Field id="api-secret" label="密钥">
+              <Control kind="input" name="secret" required={!item?.hasKey} type="password" autoComplete="new-password"
+                placeholder={item?.hasKey ? `已保存${item.keyMasked ? ' ' + item.keyMasked : ''}，留空则保留原密钥` : undefined} />
+            </Field>
+            <Field id="api-model" label="模型">
+              <Control kind="input" required name="model" defaultValue={item?.model} />
+            </Field>
+            <Field id="api-concurrency" label="并发上限">
+              <Control kind="input" required name="concurrency" type="number" min={1} max={64} step={1} defaultValue={item?.concurrency ?? 1} />
+            </Field>
+            <SwitchField id="api-vision" label="能看图片"
+              hint="勾选后，聊天里发的图片会一起交给这个模型。模型不支持图片时不要勾。"
+              checked={vision} onCheckedChange={setVision} />
+            <SwitchField id="api-thinking" label="思考模式"
+              hint="默认关闭，可大幅减少输出 token 消耗与等待时间；仅在需要深度推理时开启。"
+              checked={thinking} onCheckedChange={setThinking} />
+            <fieldset className="min-w-0 space-y-2">
+              <legend>单价（美元 / 百万 token，只用于记账）</legend>
+              <div className="grid grid-cols-2 items-start gap-2">
+                <div>
+                  <Field id="api-price-in" label="输入">
+                    <Control kind="input" name="priceIn" type="number" inputMode="decimal" min={0} step="any" placeholder="按内置价目表" defaultValue={item?.priceIn || ''} />
+                  </Field>
+                </div>
+                <div>
+                  <Field id="api-price-out" label="输出">
+                    <Control kind="input" name="priceOut" type="number" inputMode="decimal" min={0} step="any" placeholder="按内置价目表" defaultValue={item?.priceOut || ''} />
+                  </Field>
+                </div>
               </div>
-              <div>
-                <Field id="api-price-out" label="输出">
-                  <Control kind="input" name="priceOut" type="number" inputMode="decimal" min={0} step="any" placeholder="按内置价目表" defaultValue={item?.priceOut || ''} />
-                </Field>
-              </div>
-            </div>
-            <p className="text-xs text-muted-foreground">留空时按模型名用内置价目表。</p>
-          </fieldset>
-          {error && <p role="alert" className="text-destructive [overflow-wrap:anywhere]">{error}</p>}
+              <p className="text-xs text-muted-foreground">留空时按模型名用内置价目表。</p>
+            </fieldset>
+            {error && <p ref={errorRef} role="alert" className="text-destructive [overflow-wrap:anywhere]">{error}</p>}
+          </div>
           <ActionRow
             others={[{ variant: 'ghost', disabled: save.isPending, onClick: close, children: '取消' }]}
             primary={{ type: 'submit', busy: save.isPending, children: '保存' }}
+            className="shrink-0 px-4 pt-2 pb-4 sm:px-6 sm:pb-6"
           />
         </form>
       </DialogContent>
