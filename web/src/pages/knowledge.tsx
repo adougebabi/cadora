@@ -1,16 +1,15 @@
 import { createPortal } from 'react-dom'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearch } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { ArrowLeft, Brain, Check, Download, File, FolderOpen, History, Layers, Plus, RefreshCw, Search, X } from 'lucide-react'
+import { ArrowLeft, Brain, Check, Download, File, FolderOpen, History, Layers, Plus, RefreshCw, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
-import { EmptyState, ListSkeleton, Pill, Section, Segmented, TimeAgo } from '@/components/common'
+import { ListSkeleton, Pill, Section, TimeAgo } from '@/components/common'
+import { Action, ActionRow, Badge, Card, Control, EmptyState, Field, Inset, ListRow, Segmented, Text } from '@/components/patterns'
 import { RuleText, TaskLink } from '@/components/knowledge/shared'
-import { archived, category, compact, frame, groups, isRule, meta, shortPath } from '@/components/knowledge/rules'
+import { archived, category, groups, isRule, meta, shortPath } from '@/components/knowledge/rules'
 import { RuleGroups } from '@/components/knowledge/rule-groups'
 import { Library, type Selection } from '@/components/knowledge/library'
 import { useKnowledge, useMemories, useReviewProposal, useSetMemory, useWriteKnowledge } from '@/lib/queries'
@@ -25,6 +24,7 @@ const sourceName = { pm: 'PM', design: '设计 bot', person: '你' }
 
 export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar: HTMLElement | null }) {
   const panel = useRef<HTMLDivElement>(null)
+  const tabsId = useId()
   const [wide, setWide] = useState(false)
   useLayoutEffect(() => {
     const node = panel.current!
@@ -60,12 +60,18 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
     if (next.group !== group) void navigate({search:true, hash:next.group ?? ''})
   }
   const [search,setSearch] = useState('')
+  const searchInput = useRef<HTMLInputElement>(null)
   const library = tab === 'library'
   const preview = !group && selection.pane === 'list'
   const pending = k?.proposals.filter(p => p.state === 'open')
   const history = k?.proposals.filter(p => p.state !== 'open').sort((a,b) => (b.reviewed ?? 0)-(a.reviewed ?? 0))
   const docs = k?.docs.filter(d => isRule(d) && !archived(d))
   const counts = {overview: pending?.length, library: docs?.length, history: history?.length}
+  function resetFilters() {
+    setSearch('')
+    select({...selection,type:'全部',pane:'list'})
+    searchInput.current?.focus()
+  }
   function change(next: Tab, initial: Selection = {pane:'list'}) {
     setCurrent(initial)
     setSearch('')
@@ -78,26 +84,35 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
     </> : '仓库尚未同步'}
     <Button variant="ghost" size="icon-touch" className="sm:pointer-fine:size-8" aria-label="刷新知识" disabled={query.isFetching} aria-busy={query.isFetching} onClick={() => query.refetch()}><RefreshCw className={cn('size-3.5!', query.isFetching && 'animate-spin')}/></Button>
   </div>
-  return <Tabs ref={panel} value={tab} onValueChange={v => change(v as Tab)} className="@container h-full min-w-0 gap-0! [overflow-wrap:anywhere]">
+  return <div ref={panel} className="@container flex h-full min-w-0 flex-col [overflow-wrap:anywhere]">
     {toolbar && createPortal(<>
       <Button size="icon-touch" variant="ghost" aria-label="刷新知识" disabled={query.isFetching} aria-busy={query.isFetching} onClick={() => query.refetch()}><RefreshCw className={cn(query.isFetching && 'animate-spin')}/></Button>
       <Button size="icon-touch" variant="ghost" aria-label="新增规则" onClick={() => setWriting('new')}><Plus/></Button>
     </>,toolbar)}
     <div className="shrink-0">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 @3xl:px-5 @min-[920px]:flex-nowrap">
-        <TabsList aria-label="项目知识" className="h-auto! w-full rounded-full @min-[690px]:w-fit @min-[920px]:gap-2 @min-[920px]:bg-transparent @min-[920px]:p-0">
-          {tabs.map(([key,label,Icon]) => <TabsTrigger key={key} value={key} className="h-11! rounded-full gap-1 px-1 data-active:text-primary text-[13px] tabular-nums select-none data-active:bg-card data-active:font-semibold sm:pointer-fine:h-8! @min-[500px]:px-2 @min-[1010px]:px-3 @min-[500px]:text-sm @min-[920px]:rounded-full @min-[920px]:border-border @min-[920px]:data-active:bg-primary @min-[920px]:data-active:text-primary-foreground">
-            <Icon className={cn('hidden @min-[500px]:block @min-[920px]:hidden',key==='overview' && 'text-warning')}/>{label}
-            {counts[key] != null && (key === 'overview' ? <Pill tone="warning" className="h-5 rounded-full px-1.5">{counts[key]}</Pill> : <span>({counts[key]})</span>)}
-          </TabsTrigger>)}
-        </TabsList>
+        <Segmented<Tab> as="tabs" label="项目知识" value={tab} onChange={change}
+          options={tabs.map(([key, label, Icon]) => ({
+            value: key,
+            id: `${tabsId}-tab-${key}`,
+            'aria-controls': `${tabsId}-panel-${key}`,
+            label: <span className="inline-flex flex-wrap items-center justify-center gap-1">
+              <Icon aria-hidden className="hidden size-4 @min-[500px]:block @min-[920px]:hidden"/>
+              {label}
+              {counts[key] != null && (key === 'overview'
+                ? <Badge tone="warning" icon={false}>{counts[key]}</Badge>
+                : <Text kind="meta" numeric>({counts[key]})</Text>)}
+            </span>,
+          }))}
+        />
         {wide && library && sync}
-        <div className={cn(toolbar && (!library || preview) && 'hidden!', 'flex items-center justify-end',library ? 'min-w-0 flex-1' : 'w-full @min-[690px]:w-auto @min-[920px]:flex-1')}>
-          {library ? <div className="relative w-full @min-[690px]:max-w-60">
-            <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"/>
-            <Input type="search" aria-label="搜索规则" placeholder={wide ? "搜索规则" : "搜索规则、标签、任务"} value={search}
-              onChange={e => {setSearch(e.target.value);if (!wide) select({...selection,pane:'list'})}} className="h-11 bg-card pl-9 sm:pointer-fine:h-9 md:text-[13px]"/>
-          </div> : sync}
+        <div className={cn('flex items-center justify-end', library
+          ? 'min-w-0 basis-full @min-[690px]:flex-1'
+          : 'w-full @min-[690px]:w-auto @min-[920px]:flex-1', toolbar && !library && 'hidden')}>
+          {library ? <Control kind="input" ref={searchInput} type="search" aria-label="搜索规则" placeholder={wide ? '搜索规则' : '搜索规则、标签、任务'}
+            value={search} onChange={e => {setSearch(e.target.value);if (!wide) select({...selection,pane:'list'})}}
+            className="@min-[690px]:max-w-60"/>
+            : sync}
         </div>
         {wide && library && <Button variant="ghost" size="icon-touch" className="pointer-fine:size-9"
           title={preview ? '规则目录' : '返回分组'} aria-label={preview ? '规则目录' : '返回分组'}
@@ -111,89 +126,92 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
       {k ? '更新失败，仍显示上次的内容' : '读取项目知识失败'}，{query.error.message}{' '}
       <Button variant="outline" disabled={query.isFetching} onClick={() => query.refetch()}>重试</Button>
     </div>}
-    {query.isError && !k ? <div className="min-h-0 space-y-7 overflow-y-auto px-3 py-4 @3xl:px-5">
-      {tab === 'overview' && <Memories projectId={pid} />}
-    </div>
-    : isMock && k === null ? <EmptyState title="此项目没有演示知识" detail="可在项目导航中查看其他项目的知识" />
-    : !k || !docs || !pending || !history ? <ListSkeleton/> : <>
-      {tab === 'overview' && <TabsContent value="overview" className="min-h-0 space-y-7 overflow-y-auto px-3 py-4 @3xl:px-5">
-        <section>
-          <h2 className="mb-3 font-semibold">待您批准{pending.length > 0 && `（${pending.length} 项待处理提案）`}</h2>
-          <div className="grid items-start gap-4 @min-[880px]:grid-cols-2">
-            {pending.map(p => <ProposalCard key={p.id} p={p} update={docs.some(d => d.path === p.path)}/>)}
-          </div>
-          {!pending.length && <p className={meta}>没有待处理的提案</p>}
-        </section>
-        <section>
-          <h2 className="mb-3 font-semibold">生效知识库</h2>
-          {k.issues.map(issue => <p key={issue.path} role="alert" className="mb-2 text-destructive">{issue.path} 读取失败，{issue.message}</p>)}
-          <RuleGroups docs={docs} wide={wide}
-            openGroup={group => change('library',{group,pane:'list'})}
-            openRule={d => change('library',{group:category(d),id:d.id,pane:'detail'})}/>
-        </section>
-        <HistoryList records={history.slice(0,5)}/>
-        <Memories projectId={pid} />
-      </TabsContent>}
-      {tab === 'history' && <TabsContent value="history" className="min-h-0 overflow-y-auto p-4"><HistoryList records={history}/></TabsContent>}
-      {library && <TabsContent value="library" className="flex min-h-0 flex-col">
-        {!wide && (!toolbar || !preview) && <div className="flex shrink-0 flex-wrap items-center justify-between px-3 py-1 @3xl:px-5 @3xl:py-3">
-          <Button variant="ghost" className="-ml-2 h-11 sm:pointer-fine:h-9" onClick={() => group ? select({pane:'list',type:selection.type}) : change('overview')}><ArrowLeft/>{group ? '返回分组' : '返回总览'}</Button>{!toolbar && sync}
+    {tabs.map(([key]) => <div key={key} role="tabpanel" id={`${tabsId}-panel-${key}`}
+      aria-labelledby={`${tabsId}-tab-${key}`} hidden={tab !== key}
+      className={tab === key ? 'flex min-h-0 flex-1 flex-col' : undefined}>
+      {tab === key && (query.isError && !k ? <div className="min-h-0 overflow-y-auto px-3 py-4 @3xl:px-5">
+        {key === 'overview' && <Memories projectId={pid} />}
+      </div>
+      : isMock && k === null ? <EmptyState scope="section" reason="new" title="此项目没有演示知识" detail="可在项目导航中查看其他项目的知识"/>
+      : !k || !docs || !pending || !history ? <ListSkeleton/> : <>
+        {key === 'overview' && <div className="min-h-0 space-y-6 overflow-y-auto px-3 py-4 @3xl:px-5">
+          <section>
+            <h2 className="mb-3 font-semibold">待您批准{pending.length > 0 && `（${pending.length} 项待处理提案）`}</h2>
+            <div className="grid items-start gap-5 @min-[880px]:grid-cols-2">
+              {pending.map(p => <div key={p.id}><ProposalCard p={p} update={docs.some(d => d.path === p.path)}/></div>)}
+            </div>
+            {!pending.length && <p className={meta}>没有待处理的提案</p>}
+          </section>
+          <section>
+            <h2 className="mb-3 font-semibold">生效知识库</h2>
+            {k.issues.map(issue => <p key={issue.path} role="alert" className="mb-2 text-destructive">{issue.path} 读取失败，{issue.message}</p>)}
+            <RuleGroups docs={docs} wide={wide}
+              openGroup={group => change('library',{group,pane:'list'})}
+              openRule={d => change('library',{group:category(d),id:d.id,pane:'detail'})}/>
+          </section>
+          <HistoryList records={history.slice(0,5)}/>
+          <Memories projectId={pid} />
         </div>}
-        <Library wide={wide} preview={(wide || !!toolbar) && preview} k={k} search={search} selection={selection} select={select} edit={setWriting}/>
-      </TabsContent>}
-    </>}
+        {key === 'history' && <div className="min-h-0 overflow-y-auto p-4"><HistoryList records={history}/></div>}
+        {key === 'library' && <>
+          {!wide && (!toolbar || !preview) && <div className="flex shrink-0 flex-wrap items-center justify-between px-3 py-1 @3xl:px-5 @3xl:py-3">
+            <Button variant="ghost" className="-ml-2 h-11 sm:pointer-fine:h-9" onClick={() => group ? select({pane:'list',type:selection.type}) : change('overview')}><ArrowLeft/>{group ? '返回分组' : '返回总览'}</Button>{!toolbar && sync}
+          </div>}
+          <Library wide={wide} preview={(wide || !!toolbar) && preview} k={k} search={search} selection={selection} select={select} edit={setWriting}
+            resetFilters={resetFilters}/>
+        </>}
+      </>)}
+    </div>)}
     {writing && <WriteSheet projectId={pid} doc={writing === 'new' ? undefined : writing} open onOpenChange={open => {if(!open)setWriting(undefined)}}/>}
-  </Tabs>
+  </div>
 }
 
 function ProposalCard({p,update}: {p: Proposal;update:boolean}) {
   const [expanded,setExpanded] = useState(false)
   const review = useReviewProposal()
   const act = (verdict: 'approve'|'reject') => review.mutate({id:p.id,verdict})
-  const actions = (
-        <div className="flex justify-end gap-2">
-          <Button variant="outline" className={compact} disabled={review.isPending} onClick={() => act('reject')}>忽略</Button>
-          <Button className={compact} disabled={review.isPending} onClick={() => act('approve')}>写入仓库</Button>
-        </div>
-  )
-  return <article id={p.id} tabIndex={-1} className={cn(frame,'min-w-0 focus:ring-2 focus:ring-ring')}>
-    <div className="space-y-2 px-3 pt-3 pb-4 @3xl:px-4">
-      <div className="flex min-h-11 flex-wrap items-center gap-2">
-        <Pill tone="warning">{sourceName[p.source]} 提议的{p.kind}</Pill><TaskLink id={p.originTaskId}/>
-        {!!p.created && <TimeAgo at={p.created} className="ml-auto"/>}
-        <div className="hidden @min-[450px]:block">{actions}</div>
-      </div>
-      {review.isError && <p role="alert" className="text-destructive">{review.error.message}，请重试</p>}
-      <h3 className="text-base font-semibold">{p.title}</h3>
-      <p className="flex items-start gap-1.5 text-[13px] text-muted-foreground"><File className="mt-0.5 size-4 shrink-0"/>{p.path}（{update?'更新规则':'新增规则'}）</p>
-      {p.reason && <RuleText text={p.reason}/>}
-      <div className={cn('rounded-md bg-muted/65 p-3 text-sm [&_strong]:block [&_strong]:pt-1',!expanded && 'max-h-56 overflow-y-auto @min-[880px]:h-56')}>
-        <RuleText text={p.content.replace(/^#\s+.*\n*/, '') || p.content}/>
-      </div>
+  const reviewing = review.isPending ? review.variables?.verdict : undefined
+  const expandedId = useId()
+  const actions = <ActionRow
+    others={[{ disabled: reviewing === 'approve', busy: reviewing === 'reject', onClick: () => act('reject'), children: '忽略' }]}
+    primary={{ disabled: reviewing === 'reject', busy: reviewing === 'approve', onClick: () => act('approve'), children: '写入仓库' }}
+  />
+  return <Card as="article" id={p.id} tabIndex={-1} actions={actions} className="focus-visible:outline-2 focus-visible:outline-ring">
+    <div className="flex flex-wrap items-center gap-2">
+      <Badge tone="warning">{sourceName[p.source]} 提议的{p.kind}</Badge><TaskLink id={p.originTaskId}/>
+      {!!p.created && <TimeAgo at={p.created} className="ml-auto"/>}
     </div>
-    <footer className="flex min-h-11 items-center justify-between px-2">
-      <Button variant="link" className="h-11" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded?'收起全文':'展开全文'}</Button>
-      {p.originTaskId ? <TaskLink id={p.originTaskId} label="查看关联任务"/> : <span className={cn(meta,'px-3')}>未记录关联任务</span>}
-    </footer>
-    <div className="p-2 pt-0 @min-[450px]:hidden [&_button]:flex-1">{actions}</div>
-  </article>
+    {review.isError && <p role="alert" className="text-destructive">{review.error.message}，请重试</p>}
+    <Text kind="title" render={<h3/>} className="truncate" title={p.title}>{p.title}</Text>
+    <Text kind="meta" render={<p/>} className="flex items-start gap-2"><File className="size-4 shrink-0"/>{p.path}（{update?'更新规则':'新增规则'}）</Text>
+    {p.reason && <RuleText text={p.reason}/>}
+    <Inset id={expandedId} inert={!expanded} className={cn('[&_strong]:block [&_strong]:pt-1', !expanded && 'max-h-56 overflow-hidden')}>
+      <RuleText text={p.content.replace(/^#\s+.*\n*/, '') || p.content}/>
+    </Inset>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <Action variant="ghost" aria-expanded={expanded} aria-controls={expandedId} onClick={() => setExpanded(!expanded)}>
+        {expanded?'收起全文':'展开全文'}
+      </Action>
+      {p.originTaskId ? <TaskLink id={p.originTaskId} label="查看关联任务"/> : <Text kind="meta">未记录关联任务</Text>}
+    </div>
+  </Card>
 }
 
 function HistoryList({records}: {records:Proposal[]}) {
-  return <section>
-    <h2 className="mb-3 font-semibold">变更历史</h2>
-    {!records.length ? <p className={meta}>还没有处理过的提案</p> : <ul className={cn(frame,'space-y-1')}>
+  return <Card as="section" width="wide">
+    <Text kind="title" render={<h2/>}>变更历史</Text>
+    {!records.length ? <Text kind="meta">还没有处理过的提案</Text> : <ul className="space-y-1">
       {records.map(p => {
         const ignored = p.state === 'rejected'
-        return <li key={p.id} id={p.id} tabIndex={-1} className="grid focus:ring-2 focus:ring-ring min-h-11 grid-cols-[1fr_auto] items-center gap-x-3 px-4 py-2 text-[13px] @3xl:grid-cols-[2fr_1.2fr_auto_1fr]">
-          <span className="flex items-center gap-2">{ignored ? <X className="size-4 shrink-0 text-destructive"/>:<Check className="size-4 shrink-0 text-success"/>}{ignored?'已忽略':'已批准'}：{p.title}</span>
-          <span className={cn(meta,'row-start-2 @3xl:row-auto')}>{shortPath(p.path)}</span>
-          <span className="flex min-h-11 items-center justify-end sm:pointer-fine:min-h-7"><TaskLink id={p.originTaskId || p.taskId}/></span>
-          <span className={cn(meta,'text-right')}>{p.reviewer} {!!p.reviewed && <TimeAgo at={p.reviewed}/>}</span>
-        </li>
+        return <ListRow as="li" key={p.id} id={p.id} tabIndex={-1} className="focus-visible:outline-2 focus-visible:outline-ring"
+          leading={ignored ? <X aria-hidden className="size-4 text-destructive"/> : <Check aria-hidden className="size-4 text-success"/>}
+          label={<span title={p.title}>{ignored?'已忽略':'已批准'}：{p.title}</span>}
+          meta={<>{shortPath(p.path)} · {p.reviewer} {!!p.reviewed && <TimeAgo at={p.reviewed}/>}</>}
+          actions={<TaskLink id={p.originTaskId || p.taskId}/>}
+        />
       })}
     </ul>}
-  </section>
+  </Card>
 }
 const writeKinds: { value: Exclude<KnowledgeGroup, 'direction'> | 'direction'; label: string; dir: string }[] = [
   { value: 'rule', label: '规则', dir: 'rules' },
@@ -231,6 +249,7 @@ function WriteSheet({ projectId, doc, open, onOpenChange }: { doc?: KnowledgeDoc
     const dir = writeKinds.find((k) => k.value === kind)!.dir
     return `${dir}/${kind === 'decision' ? `${day}-` : ''}${name || '…'}.md`
   })()
+  const canSubmit = slugOk && !!title.trim() && !!body.trim()
   const submit = () =>
     write.mutate(
       { path, content: `# ${title.trim()}\n\n${body.trim()}\n` },
@@ -249,44 +268,32 @@ function WriteSheet({ projectId, doc, open, onOpenChange }: { doc?: KnowledgeDoc
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="bottom" className="mx-auto max-h-[92svh] w-full max-w-lg overflow-y-auto rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]">
         <form
-          className="space-y-4 px-4 pt-5"
+          className="flex flex-col gap-6 px-4 pt-5"
           onSubmit={(e) => {
             e.preventDefault()
-            submit()
+            if (canSubmit && !write.isPending) submit()
           }}
         >
           <div>
             <SheetTitle className="text-[17px] font-semibold">{doc ? '编辑规则' : '新增规则'}</SheetTitle>
             <SheetDescription className="text-[13px]">你写的直接生效：团队会提交到仓库的 .cadora/{path}</SheetDescription>
           </div>
-          {!doc && <div className="overflow-x-auto [&_button]:h-11 [&_button]:min-w-14 [&_button]:px-2">
-            <Segmented label="类型" value={kind} onChange={setKind} options={writeKinds.map((k) => ({ value: k.value, label: k.label }))} />
-          </div>}
-          {!doc && kind !== 'direction' && (
-            <div className="space-y-1.5">
-              <label htmlFor="kn-name" className="text-[13px] font-medium">文件名</label>
-              <Input id="kn-name" value={name} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder="英文短名，比如 no-alert" className="h-11" aria-invalid={!!name && !slugOk} />
-              {!!name && !slugOk && <p className="text-xs text-destructive">只能用小写字母、数字和横线</p>}
-            </div>
-          )}
-          <div className="space-y-1.5">
-            <label htmlFor="kn-title" className="text-[13px] font-medium">标题</label>
-            <Input id="kn-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={kind === 'direction' ? '方向' : '一句话说清这条'} className="h-11" />
+          {!doc && <Segmented<KnowledgeGroup> label="类型" value={kind} onChange={setKind} options={writeKinds}/>}
+          <div>
+            {!doc && kind !== 'direction' && (
+              <Field id="kn-name" label="文件名" error={name && !slugOk ? '只能用小写字母、数字和横线' : undefined}>
+                <Control kind="input" value={name} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder="英文短名，比如 no-alert"/>
+              </Field>
+            )}
+            <Field id="kn-title" label="标题">
+              <Control kind="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={kind === 'direction' ? '方向' : '一句话说清这条'}/>
+            </Field>
+            <Field id="kn-body" label="内容">
+              <Control kind="textarea" rows={5} value={body} onChange={(e) => setBody(e.target.value)}
+                placeholder={kind === 'direction' ? '目标、近期重点、不做的事' : '具体怎么做，为什么'}/>
+            </Field>
           </div>
-          <div className="space-y-1.5">
-            <label htmlFor="kn-body" className="text-[13px] font-medium">内容</label>
-            <textarea
-              id="kn-body"
-              rows={5}
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              placeholder={kind === 'direction' ? '目标、近期重点、不做的事' : '具体怎么做，为什么'}
-              className="w-full resize-none rounded-lg border bg-card px-3 py-2.5 outline-none [field-sizing:content] focus-visible:ring-3 focus-visible:ring-ring/50"
-            />
-          </div>
-          <Button type="submit" size="touch" className="w-full" disabled={!slugOk || !title.trim() || !body.trim() || write.isPending}>
-            提交
-          </Button>
+          <ActionRow primary={{ type: 'submit', busy: write.isPending, disabled: !canSubmit, children: '提交规则' }}/>
         </form>
       </SheetContent>
     </Sheet>

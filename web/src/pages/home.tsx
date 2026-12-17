@@ -1,10 +1,10 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate } from '@tanstack/react-router'
 import { Boxes, UsersRound, ChevronDown, ChevronRight, Plus, Search, Server } from 'lucide-react'
 import { NavigationMenu } from '@/components/layout/menu'
-import { ListSkeleton, EmptyState, ErrorState } from '@/components/common'
+import { ListSkeleton, ErrorState } from '@/components/common'
+import { Action, Control, EmptyState, ListRow, Text } from '@/components/patterns'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { BotAvatar, MemberAvatar, PmUnreadDot, TeamAvatar } from '@/components/bot/avatar'
 import { useAllBots, useConversations, useProjects } from '@/lib/queries'
 import { MobileBotSlots } from '@/components/space/bot-slots'
@@ -24,7 +24,7 @@ function DesktopHome() {
   if (projects.isPending) return <ListSkeleton rows={4} />
   if (projects.isError && projects.data === undefined) return <ErrorState onRetry={() => projects.refetch()} />
   const project = projects.data?.[0]
-  if (!project) return <><NavigationMenu /><EmptyState title="还没有项目" detail="在侧栏点击加号新建项目" /></>
+  if (!project) return <><NavigationMenu /><EmptyState scope="page" reason="new" title="还没有项目" detail="在侧栏点击加号新建项目" /></>
   return <Navigate to="/p/$pid/group" params={{ pid: project.id }} search={{ tab: 'board' }} replace />
 }
 
@@ -53,6 +53,7 @@ function Workbench() {
   const bots = useAllBots().data?.filter(b => !b.deleted)
   const [searching, setSearching] = useState(false)
   const [query, setQuery] = useState('')
+  const searchInput = useRef<HTMLInputElement>(null)
   const [collapsed, setCollapsed] = useState(readCollapsed)
 
   function toggle(pid: string) {
@@ -79,14 +80,10 @@ function Workbench() {
       <header className="pt-safe sticky top-0 z-20 bg-[#FAFAFA]/90 backdrop-blur-md dark:bg-background/90">
         {searching ? (
           <div className="mx-auto flex h-14 max-w-2xl items-center gap-2 px-3">
-            <div className="relative min-w-0 flex-1">
-              <Search aria-hidden className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input autoFocus type="search" aria-label="搜索项目或消息" placeholder="搜索项目或消息"
-                value={query} onChange={event => setQuery(event.target.value)}
-                onKeyDown={event => { if (event.key === 'Escape') closeSearch() }}
-                className="h-11 rounded-full bg-white ps-9 text-base dark:bg-card" />
-            </div>
-            <Button type="button" variant="ghost" className="h-11 rounded-full px-3" onClick={closeSearch}>取消</Button>
+            <Control kind="input" ref={searchInput} autoFocus type="search" aria-label="搜索项目或消息" placeholder="搜索项目或消息"
+              value={query} onChange={event => setQuery(event.target.value)}
+              onKeyDown={event => { if (event.key === 'Escape') closeSearch() }} />
+            <Action variant="ghost" onClick={closeSearch}>取消</Action>
           </div>
         ) : (
           <div className="mx-auto flex h-14 max-w-2xl items-center justify-between gap-2 ps-4 pe-3">
@@ -111,8 +108,10 @@ function Workbench() {
         {conversations.isPending && <ListSkeleton rows={4} />}
         {conversations.isError && conversations.data === undefined && <ErrorState onRetry={() => conversations.refetch()} />}
         {conversations.data && !groups.length &&
-          <EmptyState title="还没有项目" action={<Button render={<Link to="/projects/new" />}>新建项目</Button>} />}
-        {!!groups.length && !projects.length && <EmptyState title="没有匹配的项目或消息" detail="换个关键词试试" />}
+          <EmptyState scope="section" reason="new" title="还没有项目"
+            action={{ render: <Link to="/projects/new" />, nativeButton: false, children: '新建项目' }} />}
+        {!!groups.length && !projects.length && <EmptyState scope="section" reason="filtered" title="没有匹配的项目或消息"
+          action={{ onClick: () => { setQuery(''); searchInput.current?.focus() }, children: '清除搜索' }} />}
         {projects.map(({ pid, name, group, pm }) => {
           const open = !!term || !collapsed.includes(pid)
           const Chevron = open ? ChevronDown : ChevronRight
@@ -120,19 +119,19 @@ function Workbench() {
           const pmBot = team?.find(b => b.role === 'pm')
           return (
             <section key={pid} aria-label={name}>
-              <div className="flex items-center gap-1.5">
-                <button type="button" aria-expanded={open} onClick={() => toggle(pid)}
-                  className="-ms-1 flex min-h-11 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1 text-start text-base font-semibold">
-                  <Chevron aria-hidden className="size-3.5 shrink-0" />
-                  <span className="truncate">{name}</span>
-                </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <ListRow interactive className="flex-1 text-start" render={<button type="button"
+                  aria-expanded={open} aria-controls={open ? `workbench-project-${pid}` : undefined} onClick={() => toggle(pid)} />}>
+                  <Chevron aria-hidden className="size-4 shrink-0" />
+                  <span className="min-w-0 flex-1 truncate" title={name}>{name}</span>
+                </ListRow>
                 <MobileBotSlots pid={pid} title={name} spaces={slots.data} bots={team} />
               </div>
               {open && (
-                <ul className="space-y-1">
-                  <Row kind="pm" pid={pid} title="PM" conversation={pm}
+                <ul id={`workbench-project-${pid}`} className="space-y-1">
+                  <ConversationRow kind="pm" pid={pid} title="PM" conversation={pm}
                     avatar={pmBot ? <MemberAvatar bot={pmBot} size={40} /> : <BotAvatar role="pm" seed={7} shape="squircle" size={40} />} />
-                  <Row kind="group" pid={pid} title={`${name} · 项目组`} conversation={group}
+                  <ConversationRow kind="group" pid={pid} title={`${name} · 项目组`} conversation={group}
                     avatar={team?.length ? <TeamAvatar team={team} size={44} /> : <UsersRound aria-hidden="true" className="size-11 rounded-full bg-muted p-2.5 text-muted-foreground" />} />
                 </ul>
               )}
@@ -146,7 +145,7 @@ function Workbench() {
 
 const roundButton = 'size-11 rounded-full border border-gray-200/60 bg-white shadow-xs dark:border-border dark:bg-card [&_svg]:size-5'
 
-function Row({ kind, pid, title, conversation, avatar }: {
+function ConversationRow({ kind, pid, title, conversation, avatar }: {
   kind: 'pm' | 'group'
   pid: string
   title: string
@@ -155,28 +154,22 @@ function Row({ kind, pid, title, conversation, avatar }: {
 }) {
   const at = conversation?.at ?? 0
   const preview = conversation?.preview.trim()
-  const body = <>
-        <span className="flex shrink-0">{avatar}</span>
-        <span className="min-w-0 flex-1">
-          <span className="flex items-baseline gap-2">
-            <span className="min-w-0 flex-1 truncate text-[15px] font-medium">{title}</span>
-            {at > 0 && (
-              <time dateTime={new Date(at).toISOString()} title={new Date(at).toLocaleString('zh-CN')}
-                className="shrink-0 text-xs text-muted-foreground tabular-nums">{formatUpdated(at)}</time>
-            )}
-          </span>
-          <span className="mt-0.5 flex items-center gap-2 text-[13px] text-muted-foreground">
-            <span className="truncate">{preview || '还没有消息'}</span>
-            {kind === 'pm' && (conversation?.unread ?? 0) > 0 && <PmUnreadDot />}
-          </span>
-        </span>
-  </>
-  const className = 'flex min-h-[76px] items-center gap-3 rounded-xl px-1 py-2.5 hover:bg-black/[0.03] dark:hover:bg-white/5'
+  const link = kind === 'pm'
+    ? <Link to="/p/$pid/pm" params={{ pid }} />
+    : <Link to="/p/$pid/group" params={{ pid }} search={{}} />
   return (
     <li>
-      {kind === 'pm'
-        ? <Link to="/p/$pid/pm" params={{ pid }} data-testid="workbench-row" className={className}>{body}</Link>
-        : <Link to="/p/$pid/group" params={{ pid }} search={{}} data-testid="workbench-row" className={className}>{body}</Link>}
+      <ListRow interactive render={link} data-testid="workbench-row" leading={avatar}
+        label={<span className="flex items-baseline gap-2">
+          <span className="min-w-0 flex-1 truncate" title={title}>{title}</span>
+          {at > 0 && <Text kind="meta" numeric render={<time dateTime={new Date(at).toISOString()}
+            title={new Date(at).toLocaleString('zh-CN')} />} className="shrink-0">{formatUpdated(at)}</Text>}
+        </span>}
+        meta={<span className="flex items-center gap-2">
+          <span className="truncate">{preview || '还没有消息'}</span>
+          {kind === 'pm' && (conversation?.unread ?? 0) > 0 && <PmUnreadDot />}
+        </span>}
+      />
     </li>
   )
 }

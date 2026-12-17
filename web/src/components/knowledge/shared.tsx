@@ -4,16 +4,16 @@ import { TaskRef } from '@/components/chat/card'
 import { Mention } from '@/components/chat'
 import { MarkdownReferences } from '@/components/chat/markdown-references'
 import { Markdown } from '@/components/chat/markdown'
-import { Pill, TimeAgo } from '@/components/common'
-import { Button } from '@/components/ui/button'
+import { TimeAgo } from '@/components/common'
+import { Action, Badge } from '@/components/patterns'
 import { useBots } from '@/lib/queries'
 import type { KnowledgeDoc } from '@/lib/types'
 
-import { kind, types, compact, meta } from './rules'
+import { kind, types, meta } from './rules'
 
 export function RuleType({ doc }: {doc: KnowledgeDoc}) {
   const type = kind(doc)
-  return <Pill tone={type === types[2] ? 'primary' : type === types[1] ? 'warning' : 'info'} className="h-5 px-1.5">{type}</Pill>
+  return <Badge tone={type === types[2] ? 'primary' : type === types[1] ? 'warning' : 'info'}>{type}</Badge>
 }
 
 export function Updated({ doc }: {doc: KnowledgeDoc}) {
@@ -30,9 +30,9 @@ export function TaskLink({ id, label }: {id?: string; label?: string}) {
   if (!id) return null
   const open = () => navigate({to: '/p/$pid/task/$tid', params: {pid, tid: id}})
   if (!label) return <span className="inline-flex min-w-11 justify-center align-middle [&_button]:select-text"><TaskRef id={id} onClick={open}/></span>
-  return <Button variant={label === '关联任务' ? 'outline' : 'ghost'} className={compact} onClick={open}>
+  return <Action size="compact" variant={label === '关联任务' ? 'secondary' : 'ghost'} onClick={open}>
     <Link2 />{label} <span className="select-text">{id}</span>
-  </Button>
+  </Action>
 }
 
 export function RuleText({ text }: {text: string}) {
