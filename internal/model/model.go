@@ -217,6 +217,9 @@ type Criterion struct {
 	// Source is "rejection" for a criterion added from one of his rejection notes: the next round has to
 	// satisfy what he sent back, checked like any other criterion.
 	Source string `json:"source,omitempty"`
+	// Proof says what a passed criterion rests on: "check" when a command or request proved it (a
+	// guarantee), "ai" when only the AI verify bot judged it (best effort); empty when not passed.
+	Proof string `json:"proof,omitempty"`
 }
 
 type StepSkip struct {
