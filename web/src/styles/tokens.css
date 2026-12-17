@@ -23,8 +23,10 @@
   --ui-space-20: 20px;
   --ui-space-24: 24px;
 
+  --ui-white: #ffffff;
+  --ui-scrim: #000000;
   --ui-surface-1: #fafafa;
-  --ui-surface-2: var(--ui-on-primary);
+  --ui-surface-2: var(--ui-white);
   --ui-surface-3: #f3f4f6;
   --ui-surface-4: oklch(0.923 0.016 257);
   --ui-popover: var(--ui-surface-2);
@@ -34,7 +36,7 @@
   --ui-border-card: #e5e7eb99;
   --ui-border-control: #737780;
   --ui-primary: #4f46e5;
-  --ui-on-primary: #ffffff;
+  --ui-on-primary: var(--ui-white);
   --ui-border-primary: var(--ui-primary);
   --ui-focus: var(--ui-border-primary);
   --ui-primary-ink: var(--ui-primary);
@@ -72,6 +74,13 @@
   --ui-role-dev: oklch(0.55 0.15 245);
   --ui-role-verify: oklch(0.55 0.14 152);
   --ui-role-inbox: oklch(0.62 0.15 62);
+  --ui-role-pm-ink: oklch(0.491 0.27 292.581);
+  --ui-role-design-ink: oklch(0.525 0.223 3.958);
+  --ui-role-dev-ink: oklch(0.488 0.243 264.376);
+  --ui-role-verify-ink: oklch(0.508 0.118 165.612);
+  --ui-role-inbox-ink: oklch(0.473 0.137 46.201);
+  --ui-proposal-bg: oklch(0.943 0.029 294.588);
+  --ui-proposal-ink: oklch(0.432 0.232 292.759);
 }
 
 .dark {
@@ -105,6 +114,13 @@
   --ui-role-dev: oklch(0.68 0.12 245);
   --ui-role-verify: oklch(0.68 0.14 152);
   --ui-role-inbox: oklch(0.74 0.14 70);
+  --ui-role-pm-ink: oklch(0.811 0.111 293.571);
+  --ui-role-design-ink: oklch(0.823 0.12 346.018);
+  --ui-role-dev-ink: oklch(0.809 0.105 251.813);
+  --ui-role-verify-ink: oklch(0.845 0.143 164.978);
+  --ui-role-inbox-ink: oklch(0.879 0.169 91.605);
+  --ui-proposal-bg: oklch(0.702 0.183 293.541 / 20%);
+  --ui-proposal-ink: oklch(0.894 0.057 293.283);
 }
 
 @layer base {

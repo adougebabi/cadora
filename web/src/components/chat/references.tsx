@@ -50,14 +50,14 @@ export function botStateText(bot: Bot, t: (key: string) => string) {
  * padding so the 16px round avatar sits concentric with the pill end (U-05). Used in text, in bubbles and on cards,
  * so a bot looks the same wherever it is referenced.
  */
-const botCapsule = 'inline-flex h-[22px] min-w-0 max-w-full items-center gap-1 rounded-full border border-slate-200/80 bg-white ps-[3px] pe-2 align-middle leading-none font-medium whitespace-nowrap outline-none transition-colors hover:border-slate-300 focus-visible:ring-3 focus-visible:ring-ring/50 dark:border-border dark:bg-card dark:hover:border-ring/60'
-/** Name colour by role, in roleIndex order (PM, 开发, 验收, 设计, 运维): 700 on white, 300 on dark cards (≥ 4.5:1). */
+const botCapsule = 'inline-flex h-[22px] min-w-0 max-w-full items-center gap-1 rounded-full border border-border bg-card ps-[3px] pe-2 align-middle leading-none font-medium whitespace-nowrap outline-none transition-colors hover:border-input/60 focus-visible:ring-3 focus-visible:ring-ring/50 dark:hover:border-ring/60'
+/** Name colour by role, in roleIndex order (PM, 开发, 验收, 设计, 运维). */
 const roleText = [
-  'text-violet-700 dark:text-violet-300',
-  'text-blue-700 dark:text-blue-300',
-  'text-emerald-700 dark:text-emerald-300',
-  'text-pink-700 dark:text-pink-300',
-  'text-amber-800 dark:text-amber-300',
+  'text-(--ui-role-pm-ink)',
+  'text-(--ui-role-dev-ink)',
+  'text-(--ui-role-verify-ink)',
+  'text-(--ui-role-design-ink)',
+  'text-(--ui-role-inbox-ink)',
 ]
 
 /** Light inline capsule for the "you" mention; same shape as TaskChip. */
@@ -197,7 +197,7 @@ export function messageReferences({ projectId, taskById, lookup, bots, repo, onT
       if (i > at) out.push(text.slice(at, i))
       at = i + v.length
       if (g.proposal) {
-        const cls = 'mx-0.5 inline-flex h-[1.4em] translate-y-[-1px] items-center rounded-full bg-violet-100 px-2 align-middle font-mono text-[0.8125em] leading-none font-medium whitespace-nowrap text-violet-800 dark:bg-violet-400/20 dark:text-violet-200'
+        const cls = 'mx-0.5 inline-flex h-[1.4em] translate-y-[-1px] items-center rounded-full bg-(--ui-proposal-bg) px-2 align-middle font-mono text-[0.8125em] leading-none font-medium whitespace-nowrap text-(--ui-proposal-ink)'
         out.push(projectId ? (
           <Link
             key={i}

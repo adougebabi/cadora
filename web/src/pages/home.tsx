@@ -143,7 +143,7 @@ function Workbench() {
   )
 }
 
-const roundButton = 'size-11 rounded-full border border-gray-200/60 bg-white shadow-xs dark:border-border dark:bg-card [&_svg]:size-5'
+const roundButton = 'size-11 rounded-full border border-border bg-card shadow-xs [&_svg]:size-5'
 
 function ConversationRow({ kind, pid, title, conversation, avatar }: {
   kind: 'pm' | 'group'

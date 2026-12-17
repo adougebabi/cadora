@@ -6,7 +6,8 @@ const web = fileURLToPath(new URL('..', import.meta.url))
 const source = join(web, 'src')
 const tokens = join(source, 'styles', 'tokens.css')
 const extensions = new Set(['.css', '.ts', '.tsx', '.html', '.js', '.jsx'])
-const semanticHex = /#(?:4f46e5|06b6d4|059669|f59e0b|ef4444|a8202a|10b981|6ee7b7|fcd34d|fca5a5)(?:[\da-f]{2})?\b/gi
+// Tailwind arbitrary values can use an underscore as a space after a colour.
+const semanticHex = /#(?:4f46e5|06b6d4|059669|f59e0b|ef4444|a8202a|10b981|6ee7b7|fcd34d|fca5a5)(?:[\da-f]{2})?(?![\da-f])/gi
 const themeColors = new Set([
   'background', 'foreground', 'card', 'card-foreground', 'popover', 'popover-foreground',
   'primary', 'primary-foreground', 'secondary', 'secondary-foreground', 'muted',
@@ -16,8 +17,16 @@ const themeColors = new Set([
   'thinking-shimmer-base', 'thinking-shimmer-peak',
 ])
 const themeColorGroup = /^(?:color-|sidebar(?:-|$)|pill-(?:success|warning)-|chart-|role-)/
-const alias = /^var\(\s*--ui-[\w-]+\s*\)$/
+const alias = /^var\(\s*(--ui-[\w-]+)\s*\)$/
 const errors = []
+
+function withoutComments(contents) {
+  return contents.replace(/\/\*[\s\S]*?\*\//g, comment => comment.replace(/[^\n]/g, ' '))
+}
+
+const tokenNames = new Set(
+  Array.from(withoutComments(readFileSync(tokens, 'utf8')).matchAll(/(--ui-[\w-]+)\s*:/g), match => match[1]),
+)
 
 function report(file, contents, offset, message) {
   const line = contents.slice(0, offset).split('\n').length
@@ -35,16 +44,16 @@ function scan(file) {
   }
 
   // Check stylesheet declarations and Tailwind arbitrary properties (including local theme overrides).
-  const code = contents.replace(/\/\*[\s\S]*?\*\//g, comment => comment.replace(/[^\n]/g, ' '))
+  const code = withoutComments(contents)
   const declarations = /\.(?:css|html)$/.test(file)
-    ? /--([\w-]+)\s*:\s*([^;}]*?)(?=[;}]|$)/g
-    : /\[--([\w-]+):([^\]]*)\]|["']--([\w-]+)["']\s*:\s*["']([^"']*)["']/g
+    ? /--([\w-]+)\s*:\s*([^;}"']*)(?=[;}"']|$)/g
+    : /\[--([\w-]+):([^\]]*)\]|(["'])--([\w-]+)\3\s*:\s*(["'`])([^"'`]*)\5/g
   for (const match of code.matchAll(declarations)) {
-    const name = match[1] ?? match[3]
-    const value = match[2] ?? match[4]
-    if ((themeColors.has(name) || themeColorGroup.test(name)) && !alias.test(value.trim())) {
-      report(file, contents, match.index, `--${name} must be an alias using var(--ui-…)`)
-    }
+    const name = match[1] ?? match[4]
+    if (!themeColors.has(name) && !themeColorGroup.test(name)) continue
+    const value = (match[2] ?? match[6]).trim()
+    const target = alias.exec(value)?.[1]
+    if (!tokenNames.has(target)) report(file, contents, match.index, `--${name} must be an alias using var(--ui-…) with a token declared in tokens.css`)
   }
 }
 
