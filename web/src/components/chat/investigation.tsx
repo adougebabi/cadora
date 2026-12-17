@@ -1,9 +1,10 @@
+import { Action, Text } from '@/components/patterns'
 import { useTranslation } from 'react-i18next'
 import { FileText, MessageSquareWarning, Search } from 'lucide-react'
 import { Pill } from '@/components/common'
 import { api } from '@/lib/backend'
 import type { InvestigationMessage, Task } from '@/lib/types'
-import { ChatCard, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, ReportTaskRef, cardRowClass } from './card'
+import { ChatCard, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, ReportTaskRef } from './card'
 import { Markdown } from './markdown'
 
 export function InvestigationCard({ m, taskById, onTaskClick }: {
@@ -24,8 +25,8 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
           <Pill tone="neutral" icon={Search}>{t('investigation.title')}</Pill>
           <span className="basis-full @lg:ms-auto @lg:basis-auto">{t(`investigation.level.${r.evidence_level}`, { defaultValue: r.evidence_level })}</span>
         </ChatCardMeta>
-        <ChatCardTitle className="font-semibold">{m.title || t('investigation.title')}</ChatCardTitle>
-        <ChatCardBody className="text-foreground">
+        <ChatCardTitle>{m.title || t('investigation.title')}</ChatCardTitle>
+        <ChatCardBody>
           <Markdown text={r.conclusion} />
         </ChatCardBody>
       </ChatCardText>
@@ -49,10 +50,16 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
         )}
         {files.map((e) =>
           e.artifact ? (
-            <a key={e.file} href={api.artifactUrl(e.artifact)} target="_blank" rel="noreferrer" className={cardRowClass}>
-              <FileText className="size-4 shrink-0" aria-hidden />
-              <span className="min-w-0 [overflow-wrap:anywhere]">{e.note || e.file}</span>
-            </a>
+            <Action
+              key={e.file}
+              render={<a href={api.artifactUrl(e.artifact)} target="_blank" rel="noreferrer" />}
+              nativeButton={false}
+              role="link"
+              className="self-start"
+            >
+              <FileText aria-hidden />
+              <span className="min-w-0">{e.note || e.file}</span>
+            </Action>
           ) : (
             <div key={e.file} className="flex min-w-0 items-start gap-2 rounded-lg bg-muted/50 px-3 py-2.5 text-[13px]">
               <FileText className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
@@ -76,7 +83,7 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
         )}
       </ChatCardInset>}
       {routed && (routed.tasks.length > 0 || routed.decisions.length > 0 || routed.memories.length > 0) && (
-        <footer className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-2 px-4 pt-1 pb-3 text-[13px] text-muted-foreground">
+        <Text kind="meta" render={<footer />} className="flex min-w-0 flex-wrap items-center gap-2">
           {routed.tasks.length > 0 && (
             <>
               <span>{t('investigation.tasks')}</span>
@@ -90,7 +97,7 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
           )}
           {routed.decisions.length > 0 && <span>{t('investigation.decisions', { count: routed.decisions.length })}</span>}
           {routed.memories.length > 0 && <span>{t('investigation.memories', { count: routed.memories.length })}</span>}
-        </footer>
+        </Text>
       )}
     </ChatCard>
   )

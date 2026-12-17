@@ -1,9 +1,10 @@
+import { Action, ListRow, Text } from '@/components/patterns'
 import { DesktopConversationHeader } from '@/components/layout/desktop-conversation-header'
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { MergeShots } from '@/components/task/verification-shots'
 import { Markdown } from '@/components/chat/markdown'
 import { useIsDesktop } from '@/lib/use-desktop'
-import { ResetButton } from '@/components/engine-limit'
+import { useQuotaResetAction } from '@/lib/use-quota-reset-action'
 import { TaskChip } from '@/components/chat/thinking'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
@@ -14,7 +15,7 @@ import { Bot as BotIcon, Crown, BookOpen, Check, CheckCheck, ChevronDown, Chevro
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { EmptyState, ListSkeleton, Pill, QueryView, Section, TimeAgo } from '@/components/common'
-import { cardRowClass, ChatCard, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle } from '@/components/chat/card'
+import { cardRowClass, ChatCard, ChatCardActions, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle } from '@/components/chat/card'
 import { useAllBots, useDecide, useInbox, useMessages, useProjects, useResolveInbox, useReviewProposal, useSpaces, useTaskAction } from '@/lib/queries'
 import { replaceUtcWithBeijing } from '@/lib/wait-reason'
 import type { Bot, InboxItem, InboxKind, Message } from '@/lib/types'
@@ -297,19 +298,18 @@ function HandledSection({ entries, open, onToggle }: { entries: Handled[]; open:
           {entries.map(({ item, outcome, at }) => {
             const project = projects.data?.find(p => p.id === item.projectId)
             return (
-              <li key={item.id} className="flex min-h-11 items-center gap-2 px-3 py-2.5 text-sm">
-                <Check aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-muted-foreground" title={item.title}>{item.title}</p>
-                  <p className="truncate text-xs text-muted-foreground/80">
-                    {[project?.name ?? item.projectId, t(`inbox.kind.${item.kind}`)].filter(Boolean).join(' · ')}
-                  </p>
-                </div>
-                <div className="flex shrink-0 flex-col items-end gap-0.5">
-                  <span className="text-xs font-medium text-foreground/70">{outcome}</span>
+              <ListRow
+                as="li"
+                key={item.id}
+                leading={<Check aria-hidden className="size-4 text-muted-foreground" />}
+                label={<span title={item.title}>{item.title}</span>}
+                meta={[project?.name ?? item.projectId, t(`inbox.kind.${item.kind}`)].filter(Boolean).join(' · ')}
+              >
+                <Text kind="meta" render={<div />} className="flex shrink-0 flex-col items-end">
+                  <span>{outcome}</span>
                   <TimeAgo at={at} />
-                </div>
-              </li>
+                </Text>
+              </ListRow>
             )
           })}
         </ul>
@@ -332,6 +332,7 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
   // Space and quota items come from a machine rather than a project.
   const spaceId = item.quotaTarget?.spaceId ?? (item.kind === 'space' ? item.id.replace(/^space:/, '') : undefined)
   const space = spaceId ? spaces.data?.find(sp => sp.id === spaceId)?.name ?? spaceId : undefined
+  const reset = useQuotaResetAction(item.quotaTarget)
   const busy = act.isPending || decide.isPending || resolve.isPending || review.isPending
   const decisionId = item.kind === 'decision' ? item.id.replace(/^decision:/, '') : undefined
   const draftMeta = item.kind === 'decision' ? parseDraftQuestion(item.title) : null
@@ -393,16 +394,17 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
     }
   }
 
-  // Heavy last: the primary action sits against the right edge (A-01), matching PM chat cards.
-  // Proposals read as 忽略 / 写入仓库 so the in-place choice says where the text goes.
-  const actions = [...options]
-    .map(a => item.kind === 'knowledge' ? { ...a, label: proposalLabels[a.id] ?? a.label } : a)
-    .sort((x, y) => Number(!!x.primary) - Number(!!y.primary))
+  const primary = item.kind === 'quota' ? undefined : options.find(action => action.primary)
+  const describeAction = (action: (typeof options)[number]) => ({
+    children: item.kind === 'knowledge' ? proposalLabels[action.id] ?? action.label : action.label,
+    disabled: busy || reset.busy,
+    onClick: () => run(action.id),
+  })
   const source = bot?.name ?? defaultSource[item.kind] ?? (space && `空间 ${space}`)
 
   return (
-    <ChatCard busy={busy} className="max-[769px]:rounded-xl max-[769px]:border-transparent max-[769px]:bg-transparent">
-      <ChatCardText className="gap-1.5 px-3 pt-3 pb-2">
+    <ChatCard busy={busy || reset.busy}>
+      <ChatCardText>
         <ChatCardMeta>
           <span className="size-2 rounded-full bg-warning" aria-hidden />
           {source === 'PM' ? <Crown className="size-4 text-warning"/> : <BotIcon className="size-4 text-info"/>}
@@ -428,7 +430,7 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
           )}
           <TimeAgo at={item.at} className="ms-auto shrink-0" />
         </ChatCardMeta>
-        <ChatCardTitle className="font-semibold">
+        <ChatCardTitle>
           {item.taskId && item.projectId && <TaskChip id={item.taskId} onClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: {pid:item.projectId!,tid} })} />}
           {item.taskId && displayTitle.startsWith(item.taskId + ' ') ? displayTitle.slice(item.taskId.length + 1) : displayTitle}
         </ChatCardTitle>
@@ -436,17 +438,12 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
         {item.detail && <div className="text-sm text-muted-foreground"><Markdown text={replaceUtcWithBeijing(item.detail)} /></div>}
         {draftInfo && draftMeta && (
           <div className="space-y-1.5 text-sm">
-            <button
-              type="button"
-              aria-expanded={draftOpen}
-              onClick={() => setDraftOpen((v) => !v)}
-              className="flex min-h-8 items-center gap-1 rounded-md text-[13px] font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-            >
+            <Action variant="ghost" aria-expanded={draftOpen} onClick={() => setDraftOpen(v => !v)}>
               <span>{draftOpen ? '收起草案内容' : `查看草案内容（${draftInfo.tasks.length || draftMeta.count} 个任务）`}</span>
               <ChevronDown aria-hidden className={cn('size-4 transition-transform motion-reduce:transition-none', draftOpen && 'rotate-180')} />
-            </button>
+            </Action>
             {draftOpen && (
-              <div className="space-y-2 rounded-lg border bg-muted/35 px-3 py-2 text-muted-foreground [overflow-wrap:anywhere]">
+              <ChatCardInset>
                 {draftInfo.summary && <p className="text-foreground">{draftInfo.summary}</p>}
                 {draftInfo.tasks.length > 0 ? (
                   <ol className="space-y-1">
@@ -476,13 +473,13 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
                     <ChevronRight aria-hidden className="size-3.5" />
                   </Link>
                 )}
-              </div>
+              </ChatCardInset>
             )}
           </div>
         )}
       </ChatCardText>
-      {(actions.length > 0 || item.affectedTasks?.length || item.quotaTarget) && (
-        <ChatCardInset className="px-3 pb-3">
+      {(options.length > 0 || item.affectedTasks?.length || item.quotaTarget) && (
+        <ChatCardInset>
           {item.affectedTasks?.map(task => (
             <Link key={task.id} className={cardRowClass} to="/p/$pid/task/$tid" params={{ pid: task.projectId, tid: task.id }}>
               <span className="shrink-0 font-mono text-foreground">{task.id}</span>
@@ -491,14 +488,10 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
               <ChevronRight className="size-4 shrink-0" aria-hidden />
             </Link>
           ))}
-          <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-3">
-            {actions.map((a) => (
-              <Button key={a.id} type="button" variant={a.primary && item.kind !== 'quota' ? 'default' : 'outline'} size="sm" className="relative min-h-8! h-auto max-w-full rounded-lg px-3 py-1 whitespace-normal [overflow-wrap:anywhere] text-[13px] after:absolute after:inset-x-0 after:-inset-y-1.5" disabled={busy} onClick={() => run(a.id)}>
-                {a.label}
-              </Button>
-            ))}
-            {item.quotaTarget && <ResetButton {...item.quotaTarget} />}
-          </div>
+          {(options.length > 0 || item.quotaTarget) && <ChatCardActions
+            primary={item.quotaTarget ? { ...reset, disabled: busy } : primary && describeAction(primary)}
+            others={options.filter(action => action !== primary).map(describeAction)}
+          />}
         </ChatCardInset>
       )}
     </ChatCard>

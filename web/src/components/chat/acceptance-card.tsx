@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Check, ChevronRight, CircleHelp, CornerDownRight, Hourglass, Minus, X } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { Dialog as BaseDialog } from '@base-ui/react/dialog'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { useProjects, useTask } from '@/lib/queries'
 import { api } from '@/lib/backend'
@@ -8,7 +8,7 @@ import { commitHref } from '@/lib/repo-links'
 import { failedItems, formatElapsed, progressText, unverifiedItems } from '@/lib/acceptance'
 import type { AcceptanceItem, AcceptanceResult, Bot, ResultCardMessage, Task } from '@/lib/types'
 import { cn } from '@/lib/utils'
-import { ChatCard, ChatCardBody, ChatCardText } from './card'
+import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardText, ChatCardTitle } from './card'
 import { MentionChip, RepoLink, useFreshReferences } from './references'
 import { RunLog } from './replies'
 import { TaskChip } from './thinking'
@@ -83,6 +83,8 @@ function descriptionFor(item: AcceptanceItem, criteria: Task['criteria'], report
 }
 
 export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick }: Props) {
+  const [reportDialog] = useState(() => BaseDialog.createHandle())
+  const [logDialog] = useState(() => BaseDialog.createHandle())
   const project = m.conversationId.split(':')[1]
   const fresh = useFreshReferences(project)
   const repo = useProjects().data?.find(p => p.id === project)?.repo
@@ -131,82 +133,84 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick 
       })}
     </ol>
   )
-  const action = 'px-1.5 text-xs @sm:px-2.5 lg:h-8'
   return (
     <ChatCard>
-      <ChatCardText className="px-3 py-3 sm:px-4">
-        <div data-slot="acceptance-card-title" className={cn('text-sm leading-6 font-semibold text-balance [overflow-wrap:anywhere] [&_button[data-task-chip]]:mx-0 [&_button[data-task-chip]]:mr-1 [&_button[data-task-chip]]:h-5 [&_button[data-task-chip]]:rounded-full [&_button[data-task-chip]]:px-2 [&_button[data-task-chip]]:font-sans [&_button[data-task-chip]]:text-xs [&_button[data-task-chip]>span]:border-0 [&_button[data-task-chip]>span]:bg-current', unproved
+      <ChatCardText>
+        <div data-slot="acceptance-card-title" className={cn('[&_button[data-task-chip]]:mx-0 [&_button[data-task-chip]]:mr-1 [&_button[data-task-chip]]:h-5 [&_button[data-task-chip]]:rounded-full [&_button[data-task-chip]]:px-2 [&_button[data-task-chip]]:font-sans [&_button[data-task-chip]]:text-xs [&_button[data-task-chip]>span]:border-0 [&_button[data-task-chip]>span]:bg-current', unproved
           ? 'text-warning [&_button[data-task-chip]]:bg-warning/10 [&_button[data-task-chip]]:text-warning'
           : passed
           ? 'text-success [&_button[data-task-chip]]:bg-(--pill-success-bg) [&_button[data-task-chip]]:text-(--pill-success-fg)'
           : 'text-destructive [&_button[data-task-chip]]:bg-destructive/10 [&_button[data-task-chip]]:text-destructive')}>
-          <TaskChip id={m.taskId} task={detail ?? task} onClick={onTaskClick} onOpenChange={fresh} />{' '}
-          {unproved ? (
-            <>
-              <span className="inline-block">验收没有发现问题 ·</span>{' '}
-              <span className="inline-block">{unverified} 条验收标准未验证，等你确认</span>
-            </>
-          ) : passed ? (
-            <>
-              <span className="inline-block">自动验收通过{allPassed && ' ·'}</span>
-              {allPassed && <>{' '}<span className="inline-block">{items.length} 项检查全部通过</span></>}
-            </>
-          ) : (
-            <>
-              <span className="inline-block">验收未通过{failures > 0 ? ' ·' : returned ? '，' : ''}</span>
-              {(failures > 0 || returned) && (
-                <>
-                  {failures > 0 && ' '}
-                  <span className="inline-block">
-                    {failures > 0 && <>{failures} 项未通过</>}
-                    {returned && <>{failures > 0 && '，'}已退回至 {recipient}</>}
-                  </span>
-                </>
-              )}
-            </>
-          )}
+          <ChatCardTitle>
+            <TaskChip id={m.taskId} task={detail ?? task} onClick={onTaskClick} onOpenChange={fresh} />{' '}
+            {unproved ? (
+              <>
+                <span className="inline-block">验收没有发现问题 ·</span>{' '}
+                <span className="inline-block">{unverified} 条验收标准未验证，等你确认</span>
+              </>
+            ) : passed ? (
+              <>
+                <span className="inline-block">自动验收通过{allPassed && ' ·'}</span>
+                {allPassed && <>{' '}<span className="inline-block">{items.length} 项检查全部通过</span></>}
+              </>
+            ) : (
+              <>
+                <span className="inline-block">验收未通过{failures > 0 ? ' ·' : returned ? '，' : ''}</span>
+                {(failures > 0 || returned) && (
+                  <>
+                    {failures > 0 && ' '}
+                    <span className="inline-block">
+                      {failures > 0 && <>{failures} 项未通过</>}
+                      {returned && <>{failures > 0 && '，'}已退回至 {recipient}</>}
+                    </span>
+                  </>
+                )}
+              </>
+            )}
+          </ChatCardTitle>
         </div>
         {checks}
         {m.evidence?.filter(e => e.kind === 'screenshotIssue').map(e => <p key={e.label} className="text-sm text-warning [overflow-wrap:anywhere]">{e.label}</p>)}
         {m.detail && <ChatCardBody detail={m.detail} />}
       </ChatCardText>
-      <footer className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t bg-muted/40 px-3 py-2 text-xs sm:px-4">
+      <ChatCardInset>
         <div className="flex min-w-0 items-start gap-1.5 leading-5 text-muted-foreground">
           <CornerDownRight className="mt-0.5 size-4 shrink-0" />
           <span className="min-w-0 [overflow-wrap:anywhere]">
             {passed && sha ? <>{automatic ? '已按项目设置自动合并至' : '已合并至'}{' '}{branch}<span className="inline-block">（sha <span title={`已合并至 ${branch} · ${sha}`}><RepoLink href={commitHref(repo, sha)} label={sha}>{sha.slice(0, 7)}</RepoLink></span>）</span></>
-              : passed && !unproved && automatic ? '我已按项目设置提交自动合并'
+              : passed && !unproved && automatic ? '已按项目设置提交自动合并'
               : !passed && returned ? <>已自动退回至 {recipient} 重新修复{!!result.reworkCount && <>（第 {result.reworkCount} 次打回）</>}</>
               : result.escalated ? '已到打回上限，等你决定' : m.headline}
           </span>
         </div>
-        <div className="ms-auto flex max-w-full flex-wrap items-center justify-end gap-1 sm:gap-2">
-          <Dialog>
-            <DialogTrigger render={<Button variant="outline" size="touch" className={action} />}>{passed ? '查看完整验收报告' : '查看截图对比'}</DialogTrigger>
-            <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-xl">
-              <DialogTitle>{m.taskId} · {passed ? '验收报告' : '截图对比'}</DialogTitle>
-              <p>{result.summary} {formatElapsed(result.elapsedSec)}</p>
-              {checks}
-              {m.acceptance?.checks.map(c => <p key={c.id}>{c.id} · {c.status} {c.summary}</p>)}
-              {!passed && !screenshots?.length && <p>本次验收未提供截图</p>}
-              {screenshots?.map(e => <figure key={e.artifactId}><figcaption>{e.label}</figcaption><img src={api.artifactUrl(e.artifactId!)} alt={e.label} className="mt-1 w-full rounded-lg border" /></figure>)}
-            </DialogContent>
-          </Dialog>
-          <Dialog>
-            <DialogTrigger render={<Button variant="outline" size="touch" className={action} />}>{passed ? '运行日志 Trace' : '查看运行日志'}</DialogTrigger>
-            <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-xl">
-              <DialogTitle>{result.runId} · 运行日志 Trace</DialogTitle>
-              {result.runId ? <RunLog id={result.runId} /> : '暂无运行日志'}
-            </DialogContent>
-          </Dialog>
-          {onTaskClick && (
-            <Button variant="ghost" size="icon-touch" className="text-muted-foreground lg:size-8"
-              aria-label={`查看 ${m.taskId} 任务详情`} onClick={() => onTaskClick(m.taskId)}>
-              <ChevronRight className="size-4" />
-            </Button>
-          )}
-        </div>
-      </footer>
+        <ChatCardActions others={[
+          { render: <DialogTrigger handle={reportDialog} />, children: passed ? '查看完整验收报告' : '查看截图对比' },
+          { render: <DialogTrigger handle={logDialog} />, children: passed ? '运行日志 Trace' : '查看运行日志' },
+          ...(onTaskClick ? [{
+            variant: 'ghost' as const,
+            iconOnly: true as const,
+            'aria-label': `查看 ${m.taskId} 任务详情`,
+            onClick: () => onTaskClick(m.taskId),
+            children: <ChevronRight aria-hidden />,
+          }] : []),
+        ]} />
+        <Dialog handle={reportDialog}>
+          <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-xl">
+            <DialogTitle>{m.taskId} · {passed ? '验收报告' : '截图对比'}</DialogTitle>
+            <p>{result.summary} {formatElapsed(result.elapsedSec)}</p>
+            {checks}
+            {m.acceptance?.checks.map(c => <p key={c.id}>{c.id} · {c.status} {c.summary}</p>)}
+            {!passed && !screenshots?.length && <p>本次验收未提供截图</p>}
+            {screenshots?.map(e => <figure key={e.artifactId}><figcaption>{e.label}</figcaption><img src={api.artifactUrl(e.artifactId!)} alt={e.label} className="mt-1 w-full rounded-lg border" /></figure>)}
+          </DialogContent>
+        </Dialog>
+        <Dialog handle={logDialog}>
+          <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-xl">
+            <DialogTitle>{result.runId} · 运行日志 Trace</DialogTitle>
+            {result.runId ? <RunLog id={result.runId} /> : '暂无运行日志'}
+          </DialogContent>
+        </Dialog>
+      </ChatCardInset>
     </ChatCard>
   )
 }
