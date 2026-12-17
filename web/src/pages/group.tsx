@@ -192,10 +192,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
                   {hasPendingKnowledge && <span className="pointer-events-none absolute top-1.5 end-1.5 size-2 rounded-full bg-warning" aria-hidden />}
                 </Action>
               </>}
-              {tab === 'board' && <>
-                <Action variant="ghost" iconOnly aria-label="搜索" aria-expanded={toolbar === 'search'} onClick={() => setToolbar(toolbar === 'search' ? undefined : 'search')}><Search /></Action>
-                {createTask}
-              </>}
+              {tab === 'board' && <Action variant="ghost" iconOnly aria-label="搜索" aria-expanded={toolbar === 'search'} onClick={() => setToolbar(toolbar === 'search' ? undefined : 'search')}><Search /></Action>}
               {tab === 'knowledge' && <div ref={setKnowledgeBar} className="contents" />}
               <DropdownMenu>
                 <DropdownMenuTrigger render={<Action ref={moreButton} variant="ghost" iconOnly aria-label="更多" className="relative" />}>
@@ -212,6 +209,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
                   {menu}
                 </DropdownMenuContent>
               </DropdownMenu>
+              {tab === 'board' && createTask}
             </>}
           />
         )}
