@@ -1,3 +1,8 @@
+---
+roles: [dev, verify]
+paths: ["internal/store/acceptance.go", "internal/space/verify.go"]
+enforced_by: internal/store/acceptance.go
+---
 # 待合并卡的证据截图必须对应改动位置
 
 待合并卡上的截图是用户决定要不要合并的唯一依据，不能拿通用截图充数。

@@ -1,3 +1,6 @@
+---
+roles: [pm, plan]
+---
 # 热点文件与两端共用文件：建任务前先查、要串行
 
 背景：internal/store/runs.go 两周里被 53 个任务改过、打回 33 次、花费 65.5；internal/store/store.go 35 个任务打回 34 次；web/src/lib/types.ts 42 个任务打回 18 次；web/src/components/task/index.tsx 42 个任务打回 27 次。返工里相当一部分是多个任务并行改同一处造成的合并冲突和 go-test 挂掉。另外有 8 处是只标了 PC（或只标手机）的任务改了两端共用的页面文件，紧接着另一端又改同一文件。

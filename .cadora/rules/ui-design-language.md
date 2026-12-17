@@ -1,3 +1,7 @@
+---
+roles: [design, dev]
+paths: ["web/src/"]
+---
 # Cadora 双端 UI 设计语言与交互规范（Grok-Inspired Light Minimalism）
 
 ## 这份规则怎么用

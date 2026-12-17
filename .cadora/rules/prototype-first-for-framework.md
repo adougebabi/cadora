@@ -1,3 +1,6 @@
+---
+roles: [pm, design]
+---
 # 大框架改版先出一份原型
 
 默认设计方式仍然是在代码里做（见 rule/design-and-acceptance）。这条规则是它的例外：

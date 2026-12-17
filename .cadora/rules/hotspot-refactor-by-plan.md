@@ -1,3 +1,6 @@
+---
+roles: [pm, plan]
+---
 # 热点共享文件收敛：先出方案，按域小步拆
 
 - 拆分 `internal/store/store.go`、`web/src/lib/types.ts`、`web/src/mock/data.ts` 这类被大量任务共用的文件之前，先让方案 bot 出一份技术方案（拆成哪些域、接口怎么保持兼容、迁移怎么安排），他确认后再拆成任务，不要直接建「拆分」任务。

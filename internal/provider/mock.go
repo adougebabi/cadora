@@ -137,7 +137,7 @@ func (Mock) answer(req Request) (Response, error) {
 			}
 			return call("propose_knowledge", map[string]string{
 				"path":    fmt.Sprintf("rules/r-%08x.md", fnv32(user)),
-				"content": "# " + title + "\n\n他在对话里说：「" + user + "」。开发和设计都要遵守。",
+				"content": "---\nroles: [design, dev]\n---\n# " + title + "\n\n他在对话里说：「" + user + "」。开发和设计都要遵守。",
 				"reason":  "你说以后都要遵守，写成规则后每次派工都会带上",
 			}), nil
 		}

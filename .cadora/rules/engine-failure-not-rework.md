@@ -1,3 +1,8 @@
+---
+roles: [pm, dev]
+paths: ["internal/store/envfailure.go", "internal/store/retro.go"]
+enforced_by: internal/store/envfailure.go
+---
 # 引擎起不来导致的交付失败不算打回
 
 背景：T-13（设计：聊天支持粘贴图片发送）被记成「打回 3 次」。拆开看，两次是引擎根本没跑起来：codex 报 `unexpected argument '--full-auto'`，cage 报登录凭证将在 2026-12-15 到 12-18 之间到期；只有一次是真交付问题：设计 bot 把该补的规范草稿写进了说明，却没把 index.html 写到交付目录。最后一次换 Antigravity 引擎，一次就交了。
