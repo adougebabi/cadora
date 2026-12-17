@@ -4,6 +4,7 @@ import { Link, useParams } from '@tanstack/react-router'
 import { CheckCircle2, CircleDashed, Loader2, Plus, RotateCw, Server, XCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CopyCommand, EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, useTimeAgo } from '@/components/common'
+import { Action, Card, EmptyState as PatternEmptyState } from '@/components/patterns'
 import { AddBotSheet, engineSpaces } from '@/components/bot/add-bot'
 import { DocsSection } from '@/components/setup/docs-card'
 import { useTeam, useEngines, useProject, useProjectChecks, useRecheck, useSpaces, useToggleSpace } from '@/lib/queries'
@@ -198,21 +199,28 @@ function PickSpaces({ projectId }: { projectId: string }) {
   const spaces = useSpaces()
   const toggle = useToggleSpace(projectId)
   const list = spaces.data ?? []
+  if (!list.length) {
+    return <PatternEmptyState scope="section" reason="new" title={t('onboard.spacesNone')}
+      action={{ render: <Link to="/spaces" />, nativeButton: false, role: 'link', variant: 'secondary', children: t('onboard.goSpaces') }}
+    />
+  }
   return (
-    <div className="space-y-3 rounded-xl border border-dashed bg-card p-3 text-[13px]">
-      <p className="text-muted-foreground">{list.length ? t('onboard.noSpaces') : t('onboard.spacesNone')}</p>
-      {list.length ? (
-        <div className="flex flex-wrap gap-2">
-          {list.map((sp) => (
-            <button key={sp.id} disabled={toggle.isPending} onClick={() => toggle.mutate({ spaceId: sp.id, on: true })} className="inline-flex h-11 items-center gap-1.5 rounded-lg border px-3 hover:bg-accent">
-              <Server className="size-4" />
-              {sp.name}
-            </button>
-          ))}
-        </div>
-      ) : (
-        <Link to="/spaces" className="inline-flex h-11 items-center rounded-lg border px-4 text-[15px] hover:bg-accent">{t('onboard.goSpaces')}</Link>
-      )}
-    </div>
+    <Card as="div" width="wide">
+      <p>{t('onboard.noSpaces')}</p>
+      <div className="flex flex-wrap gap-2">
+        {list.map((sp) => (
+          <Action
+            key={sp.id}
+            variant="secondary"
+            busy={toggle.isPending && toggle.variables?.spaceId === sp.id}
+            disabled={toggle.isPending && toggle.variables?.spaceId !== sp.id}
+            onClick={() => toggle.mutate({ spaceId: sp.id, on: true })}
+          >
+            <Server />
+            {sp.name}
+          </Action>
+        ))}
+      </div>
+    </Card>
   )
 }

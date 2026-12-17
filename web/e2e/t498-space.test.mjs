@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+
+const read = path => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8')
+
+const space = read('pages/space.tsx')
+const login = read('pages/login.tsx')
+const project = read('pages/new-project.tsx')
+const setup = read('pages/setup.tsx')
+const resources = read('components/space/resources.tsx')
+const docs = read('components/setup/docs-card.tsx')
+
+function component(source, name) {
+  const start = source.indexOf(`function ${name}(`)
+  assert.ok(start >= 0, `Missing ${name}`)
+  const end = source.indexOf('\n}', start)
+  assert.ok(end >= 0, `Missing closing brace for ${name}`)
+  return source.slice(start, end)
+}
+
+test('SpaceCard shares the same card and status markup on desktop and mobile', () => {
+  const card = component(space, 'SpaceCard')
+  assert.match(space, /<MobilePageHeader[\s\S]*?<QueryView\s+query=\{spaces\}\s+loading=\{<SpaceUsagePlaceholder \/>\}/)
+  assert.match(space, /list\.map\(\(s, index\) => \([\s\S]*?<SpaceCard space=\{s\} \/>/)
+  assert.match(card, /<Card\s+width="wide"\s+heading=\{space\.name\}/)
+  assert.match(card, /<Badge tone=\{tone\} dot>\{t\(`spaceState\.\$\{space\.state\}`\)\}/)
+  assert.match(card, /<Badge key=\{e\.name\} tone=\{e\.state === 'limited' \? 'warning' : 'neutral'\}>/)
+  assert.match(card, /space\.state === 'online' && <SlotList space=\{space\} \/>/)
+  assert.doesNotMatch(card, /<article\b|bg-card|<Pill\b/)
+})
+
+test('SlotList keeps task links and distinguishes active, stalled and free slots with shared rows', () => {
+  const slots = component(space, 'SlotList')
+  assert.match(slots, /<ListRow\s+interactive\s+render=\{<Link to="\/p\/\$pid\/task\/\$tid" params=\{\{ pid: r\.projectId, tid: r\.taskId \}\} \/>\}/)
+  assert.match(slots, /actions=\{<Badge tone=\{r\.stalled \? 'warning' : 'running'\}>/)
+  assert.match(slots, /free > 0 && \(\s*<ListRow as="li" meta=\{<Badge tone="neutral">\{free === 1 \? t\('spaces\.slotFree'\) : t\('spaces\.slotsFree', \{ count: free \}\)\}/)
+  assert.doesNotMatch(slots, /task-card|min-h-11|rounded-xl/)
+})
+
+test('SlotsEditor uses Pill for adjustments, Field for validation and ActionRow for save and cancel', () => {
+  const editor = component(space, 'SlotsEditor')
+  assert.match(editor, /<Pill ref=\{editButton\} onClick=\{\(\) => setValue\(String\(space\.slots\)\)\}>/)
+  assert.match(editor, /<Pill onClick=\{\(\) => setValue\(String\(recommended\)\)\}>/)
+  assert.match(editor, /<Field\s+id=\{`slots-\$\{space\.id\}`\}[\s\S]*?hint=\{t\('spaces\.slotsHint',[\s\S]*?error=\{problem \|\| undefined\}/)
+  assert.match(editor, /<Control\s+kind="input"\s+type="number"\s+inputMode="numeric"\s+min=\{1\}\s+max=\{maxSlots\}\s+step=\{1\}\s+autoFocus/)
+  assert.match(editor, /if \(problem \|\| setSlots\.isPending\) return\s+setSlots\.mutate\(\s*\{ id: space\.id, slots: Number\(value\) \}/)
+  assert.match(editor, /<ActionRow\s+primary=\{\{ type: 'submit', disabled: !!problem, busy: setSlots\.isPending, children: t\('spaces\.slotsSave'\) \}\}\s+others=\{\[\{ variant: 'ghost', onClick: closeEditor, children: t\('spaces\.keep'\) \}\]\}/)
+  assert.match(editor, /editButton\.current\?\.focus\(\{ preventScroll: true \}\)/)
+  const field = read('components/patterns/field.tsx')
+  assert.match(field, /<Label htmlFor=\{id\}>\{label\}<\/Label>/)
+  assert.match(field, /\[children\.props\['aria-describedby'\], hintId, errorId\]/)
+  assert.match(field, /cloneElement\(children, \{\s*id,\s*'aria-invalid': errorId \? true : children\.props\['aria-invalid'\],\s*'aria-describedby': descriptions/)
+  assert.match(field, /<div id=\{errorId\} data-pattern-field-error="" role="alert">\{error\}<\/div>/)
+  assert.doesNotMatch(editor, /<(?:input|Button|button|label)\b/)
+})
+
+test('RemoveSpace keeps cancel and delete focus anchors and uses the danger slot', () => {
+  const remove = component(space, 'RemoveSpace')
+  assert.match(remove, /<Action data-remove-space autoFocus=\{step === 'cancelled'\} variant="destructive"/)
+  assert.match(remove, /role="group"\s+aria-labelledby=\{`remove-title-\$\{space\.id\}`\}\s+aria-describedby=\{`remove-hint-\$\{space\.id\}`\}/)
+  assert.match(remove, /e\.key === 'Escape' && !remove\.isPending\) setStep\('cancelled'\)/)
+  assert.match(remove, /<ActionRow\s+align="start"\s+others=\{\[\{\s*autoFocus: true, variant: 'ghost', disabled: remove\.isPending,[\s\S]*?danger=\{\{\s*busy: remove\.isPending,\s*onClick: \(\) => remove\.mutate\(space\.id,/)
+  assert.match(space, /querySelectorAll<HTMLButtonElement>\('\[data-remove-space\]'\)[\s\S]*?buttons\[Math\.min\(previous\.index, buttons\.length - 1\)\] \?\? document\.getElementById\('join-space'\)[\s\S]*?next\?\.focus\(\{ preventScroll: true \}\)/)
+  assert.doesNotMatch(remove, /<Button\b|bg-card/)
+})
+
+test('JoinCommand generates from both the space list and the page empty state', () => {
+  const join = component(space, 'JoinCommand')
+  assert.match(space, /empty=\{<JoinCommand empty \/>\}/)
+  assert.match(space, /<Card as="section" width="wide" heading=\{t\('spaces\.join'\)\}>\s*<JoinCommand \/>/)
+  assert.match(join, /id: 'join-space',\s*variant: 'primary' as const,\s*busy: invite\.isPending,\s*onClick: \(\) => invite\.mutate\(\)/)
+  assert.match(join, /<EmptyState scope="page" reason="new" title=\{t\('spaces\.empty'\)\} detail=\{t\('spaces\.emptyDetail'\)\} action=\{cmd \? undefined : generate\}/)
+  assert.match(join, /!empty && <Action \{\.\.\.generate\} \/>/)
+  assert.match(join, /<Action\s+iconOnly\s+aria-label=\{copied \? t\('spaces\.copied'\) : t\('spaces\.copy'\)\}[\s\S]*?navigator\.clipboard\.writeText\(cmd\)/)
+  assert.doesNotMatch(join, /<Button\b|variant="outline"|rounded-2xl border/)
+})
+
+test('Resource usage and documentation use shared rows, badges and empty states', () => {
+  assert.match(resources, /items\.slice\(0, 5\)\.map[\s\S]*?<ListRow\s+as="li"\s+key=\{path\}/)
+  assert.match(resources, /<EmptyState scope="rail" reason="new" title="暂无目录"/)
+  assert.match(resources, /<ListRow role="status" meta=\{<Badge tone="success">清理完成/)
+  assert.match(resources, /role="group"[\s\S]*?<ActionRow\s+align="start"\s+others=\{\[\{ autoFocus: true, variant: 'ghost'[\s\S]*?danger=\{\{\s*busy: cleanup\.isPending,\s*onClick: \(\) => cleanup\.mutate\(space\.id/)
+  assert.match(docs, /<ListRow\s+label=\{t\('onboard\.docs\.checking'\)\}\s+actions=\{<Badge tone="running"/)
+  assert.match(docs, /<ListRow leading=\{<Badge tone="danger">\{t\('onboard\.docs\.errorTitle'\)\}/)
+  assert.match(docs, /case 'ok':[\s\S]*?<ListRow meta=\{<Badge tone="success">/)
+  assert.match(docs, /case 'empty':\s*return \(\s*<EmptyState scope="section" reason="new" title=\{t\('onboard\.docs\.empty'\)\}/)
+  assert.match(docs, /<ListRow label=\{t\('onboard\.docs\.missingTitle'\)\} actions=\{<Badge tone="warning">/)
+  assert.doesNotMatch(resources + docs, /<Button\b|<Pill\b|<li\b|rounded-xl border bg-card/)
+})
+
+test('Login retains credential autofill, password masking and error association', () => {
+  assert.match(login, /<Field id="login-user" label=\{t\('login\.user'\)\}>\s*<Control kind="input" autoComplete=\{isDemoEntry \? 'off' : 'username'\}/)
+  assert.match(login, /<Field id="login-password" label=\{t\('login\.password'\)\} error=\{error \|\| undefined\}>\s*<Control kind="input" type="password" autoComplete=\{isDemoEntry \? 'off' : 'current-password'\}/)
+  assert.match(login, /<Action type="submit" variant="primary"[^>]+busy=\{login\.isPending\}/)
+  assert.doesNotMatch(login, /<(?:label|input|Button)\b/)
+})
+
+test('New project and setup keep autofill, space selection, merge choice and the setup redirect', () => {
+  assert.match(project, /<Field id="np-repo" label=\{t\('onboard\.repo'\)\} hint=\{t\('onboard\.repoHint'\)\}>\s*<Control kind="input" required autoComplete="off"/)
+  assert.match(project, /<Field id="np-name"[^>]*>\s*<Control kind="input" maxLength=\{40\} placeholder=\{autoName\}/)
+  assert.match(project, /<Field id="np-target"[^>]*>\s*<Control kind="input" required[^>]*value=\{target\}/)
+  assert.match(project, /<Field id="np-id"[^>]*hint=\{t\('onboard\.idHint'\)\}>\s*<Control kind="input" pattern="\[a-z0-9\]\[a-z0-9\\-\]\{0,39\}"[^>]*placeholder=\{projectId\}/)
+  assert.match(project, /const chosen = picked \?\? list\.filter\(\(s\) => s\.state === 'online'\)\.map\(\(s\) => s\.id\)/)
+  assert.match(project, /<Chip\s+key=\{sp\.id\}\s+pressed=\{on\}\s+onPressedChange=\{\(pressed\) => setPicked/)
+  assert.match(project, /<Card as="section" width="wide" aria-labelledby="np-merge">[\s\S]*?<Segmented<'pr' \| 'direct'>\s+as="radio"[\s\S]*?value=\{mergeMode\}\s+onChange=\{setMergeMode\}/)
+  assert.match(project, /<Action type="submit" variant="primary"[^>]+disabled=\{!canCreate\} busy=\{create\.isPending\}/)
+  assert.match(project, /name: name\.trim\(\) \|\| autoName,[^\n]+mergeMode, spaces: chosen[\s\S]*?navigate\(\{ to: '\/p\/\$pid\/setup', params: \{ pid: p\.id \} \}\)/)
+  assert.doesNotMatch(project, /<(?:button|Button|input|label)\b|rounded-xl border bg-card/)
+  const pick = component(setup, 'PickSpaces')
+  assert.match(pick, /scope="section" reason="new"[\s\S]*?render: <Link to="\/spaces" \/>, nativeButton: false, role: 'link'/)
+  assert.match(pick, /<Action\s+key=\{sp\.id\}[\s\S]*?toggle\.mutate\(\{ spaceId: sp\.id, on: true \}\)/)
+  assert.doesNotMatch(pick, /<button\b/)
+})
+
+test('Card surfaces, row focus and equal-height actions use shared responsive tokens', () => {
+  const cardCss = read('components/patterns/card.css')
+  const rowCss = read('components/patterns/list-row.css')
+  const actionCss = read('components/patterns/action.css')
+  assert.match(space, /bg-\[var\(--ui-surface-1\)\]/)
+  assert.match(cardCss, /\[data-pattern-card\] \{[^}]*border: 1px solid var\(--ui-border-card\);[^}]*background: var\(--ui-surface-2\);/)
+  assert.match(cardCss, /\[data-pattern-inset\] \{[^}]*background: var\(--ui-surface-3\);/)
+  assert.match(rowCss, /a\[data-pattern-list-row\]\[data-interactive\]:focus-visible \{\s*outline: var\(--ui-focus-width\) solid var\(--ui-focus\);/)
+  assert.match(actionCss, /\[data-pattern-action-row\] \[data-pattern-action\] \{\s*--action-height: inherit;/)
+  assert.match(actionCss, /\[data-pattern-action\] \{[^}]*block-size: var\(--action-height\);/)
+  assert.match(actionCss, /@media \(max-width: 768px\), \(pointer: coarse\) \{[^{}]+\{\s*--action-height: var\(--ui-control-h-touch\);/)
+  assert.match(actionCss, /@container \(max-width: 24rem\) \{\s*\[data-pattern-action-layout\] \{\s*flex-direction: column;/)
+})

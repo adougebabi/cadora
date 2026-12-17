@@ -3,14 +3,11 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { Server } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { PageHeader, Section, Segmented } from '@/components/common'
+import { Action, Card, Chip, Control, EmptyState, Field, Segmented, Text } from '@/components/patterns'
+import { PageHeader } from '@/components/common'
 import { useCreateProject, useSpaces } from '@/lib/queries'
-import { cn } from '@/lib/utils'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
-
-const field = 'h-11 w-full rounded-lg border bg-card px-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50'
 
 /** The repository's name from its URL: git@host:owner/name.git, https://host/owner/name(.git). */
 function repoName(url: string) {
@@ -44,6 +41,7 @@ export default function NewProjectPage() {
   const autoName = repoName(repo)
   // A name in Chinese has no letters to make an ID from: fall back to the repository's name.
   const projectId = id || slug(name) || slug(autoName) || 'project'
+  const canCreate = !!repo.trim() && !!projectId && chosen.length > 0
 
   return (
     <div className="min-h-svh pb-10">
@@ -52,6 +50,7 @@ export default function NewProjectPage() {
         className="mx-auto max-w-2xl space-y-6 px-3 py-4 lg:px-6"
         onSubmit={(e) => {
           e.preventDefault()
+          if (!canCreate || create.isPending) return
           create.mutate(
             { id: projectId, name: name.trim() || autoName, repo: repo.trim(), targetBranch: target.trim() || 'main', mergeMode, spaces: chosen },
             {
@@ -65,61 +64,62 @@ export default function NewProjectPage() {
         }}
       >
         <p className="px-1 text-[13px] text-muted-foreground">{t('onboard.newHint')}</p>
-        <div className="space-y-4 rounded-xl border bg-card p-3">
-          <div className="space-y-1">
-            <label htmlFor="np-repo" className="text-[13px] text-muted-foreground">{t('onboard.repo')}</label>
-            <input id="np-repo" required autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder="git@github.com:you/app.git" value={repo} onChange={(e) => setRepo(e.target.value)} aria-describedby="np-repo-hint" className={field} />
-            <p id="np-repo-hint" className="text-xs text-muted-foreground">{t('onboard.repoHint')}</p>
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1">
-              <label htmlFor="np-name" className="text-[13px] text-muted-foreground">{t('onboard.name')}</label>
-              <input id="np-name" maxLength={40} placeholder={autoName} value={name} onChange={(e) => setName(e.target.value)} className={field} />
+        <Card as="div" width="wide">
+          <div className="space-y-6">
+            <Field id="np-repo" label={t('onboard.repo')} hint={t('onboard.repoHint')}>
+              <Control kind="input" required autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder="git@github.com:you/app.git" value={repo} onChange={(e) => setRepo(e.target.value)} />
+            </Field>
+            <div className="grid gap-6 sm:grid-cols-2">
+              <div>
+                <Field id="np-name" label={t('onboard.name')}>
+                  <Control kind="input" maxLength={40} placeholder={autoName} value={name} onChange={(e) => setName(e.target.value)} />
+                </Field>
+              </div>
+              <div>
+                <Field id="np-target" label={t('onboard.target')}>
+                  <Control kind="input" required autoCapitalize="off" spellCheck={false} value={target} onChange={(e) => setTarget(e.target.value)} />
+                </Field>
+              </div>
             </div>
-            <div className="space-y-1">
-              <label htmlFor="np-target" className="text-[13px] text-muted-foreground">{t('onboard.target')}</label>
-              <input id="np-target" required autoCapitalize="off" spellCheck={false} value={target} onChange={(e) => setTarget(e.target.value)} className={field} />
-            </div>
+            <Field id="np-id" label={t('onboard.id')} hint={t('onboard.idHint')}>
+              <Control kind="input" pattern="[a-z0-9][a-z0-9\-]{0,39}" autoCapitalize="off" spellCheck={false} placeholder={projectId} value={id} onChange={(e) => setId(e.target.value)} />
+            </Field>
           </div>
-          <div className="space-y-1">
-            <label htmlFor="np-id" className="text-[13px] text-muted-foreground">{t('onboard.id')}</label>
-            <input id="np-id" pattern="[a-z0-9][a-z0-9\-]{0,39}" autoCapitalize="off" spellCheck={false} placeholder={projectId} value={id} onChange={(e) => setId(e.target.value)} aria-describedby="np-id-hint" className={field} />
-            <p id="np-id-hint" className="text-xs text-muted-foreground">{t('onboard.idHint')}</p>
-          </div>
-        </div>
+        </Card>
 
-        <Section title={t('onboard.spaces')}>
+        <Card as="section" width="wide" aria-labelledby="np-spaces">
+          <Text kind="title" render={<h2 />} id="np-spaces">{t('onboard.spaces')}</Text>
           {list.length === 0 ? (
-            <div className="space-y-3 rounded-xl border border-dashed bg-card p-3 text-[13px] text-muted-foreground">
-              <p>{t('onboard.spacesNone')}</p>
-              <Link to="/spaces" className="inline-flex h-11 items-center rounded-lg border px-4 text-[15px] text-foreground hover:bg-accent">{t('onboard.goSpaces')}</Link>
-            </div>
+            <EmptyState scope="section" reason="new" title={t('onboard.spacesNone')}
+              action={{ render: <Link to="/spaces" />, nativeButton: false, role: 'link', variant: 'secondary', children: t('onboard.goSpaces') }}
+            />
           ) : (
             <div className="flex flex-wrap gap-2">
               {list.map((sp) => {
                 const on = chosen.includes(sp.id)
                 return (
-                  <button
-                    type="button"
+                  <Chip
                     key={sp.id}
-                    aria-pressed={on}
-                    onClick={() => setPicked(on ? chosen.filter((x) => x !== sp.id) : [...chosen, sp.id])}
-                    className={cn('inline-flex h-11 items-center gap-1.5 rounded-lg border px-3 text-[13px]', on ? 'border-primary bg-primary/10 font-medium text-primary' : 'text-muted-foreground hover:bg-accent')}
+                    pressed={on}
+                    onPressedChange={(pressed) => setPicked(pressed ? [...chosen, sp.id] : chosen.filter((x) => x !== sp.id))}
                   >
                     <Server className="size-4" />
                     {sp.name}
                     {sp.state !== 'online' && <span className="text-xs">（{t(`spaceState.${sp.state}`)}）</span>}
-                  </button>
+                  </Chip>
                 )
               })}
             </div>
           )}
-        </Section>
+        </Card>
 
-        <Section title={t('onboard.merge')}>
-          <div className="space-y-2 rounded-xl border bg-card p-3">
+        <Card as="section" width="wide" aria-labelledby="np-merge">
+          <Text kind="title" render={<h2 />} id="np-merge">{t('onboard.merge')}</Text>
+          <div className="space-y-2">
             <Segmented<'pr' | 'direct'>
+              as="radio"
               label={t('onboard.merge')}
+              aria-describedby="np-merge-hint"
               value={mergeMode}
               onChange={setMergeMode}
               options={[
@@ -127,13 +127,13 @@ export default function NewProjectPage() {
                 { value: 'direct', label: t('onboard.mergeDirect') },
               ]}
             />
-            <p className="text-xs text-muted-foreground">{mergeMode === 'pr' ? t('onboard.mergePrHint') : t('onboard.mergeDirectHint')}</p>
+            <Text kind="meta" render={<p />} id="np-merge-hint">{mergeMode === 'pr' ? t('onboard.mergePrHint') : t('onboard.mergeDirectHint')}</Text>
           </div>
-        </Section>
+        </Card>
 
-        <Button type="submit" size="touch" className="w-full" disabled={!repo.trim() || !projectId || chosen.length === 0 || create.isPending}>
+        <Action type="submit" variant="primary" className="w-full" disabled={!canCreate} busy={create.isPending}>
           {t('onboard.create')}
-        </Button>
+        </Action>
       </form>
     </div>
   )
