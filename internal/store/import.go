@@ -105,6 +105,21 @@ func (s *Store) Import(d ImportData) error {
 				return err
 			}
 		}
+		for _, b := range d.Bots {
+			if b.EngineBinding == nil {
+				continue
+			}
+			space, err := botBindingSpace(tx, b.ProjectID, b.EngineKey, &b.EngineBinding.SpaceID, sql.NullString{})
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec("UPDATE bots SET engine_space_id=? WHERE id=?", space, b.ID); err != nil {
+				return err
+			}
+		}
+		if err := backfillImportedBindings(tx); err != nil {
+			return err
+		}
 		for _, m := range d.Messages {
 			if _, err := tx.Exec("INSERT INTO messages(id,conversation_id,author,kind,at,body) VALUES(?,?,?,?,?,?)", m.ID, m.ConversationID, m.Author, m.Kind, m.At, encodeJSON(m.Body)); err != nil {
 				return err

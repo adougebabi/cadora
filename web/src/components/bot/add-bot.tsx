@@ -8,7 +8,7 @@ import { useAddBot, useTeam, useEngines, useSpaces } from '@/lib/queries'
 import { Link } from '@tanstack/react-router'
 import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
 import { apiReady, unavailable } from '@/lib/types'
-import type { EngineChoice, Role } from '@/lib/types'
+import type { BotEngineBinding, EngineChoice, Role } from '@/lib/types'
 
 export function EngineSelect({ list, value, change, close, disabled, current, spaces }: {
   list: EngineChoice[]; value: string; change: (key: string) => void; close: () => void
@@ -46,6 +46,52 @@ export function engineSpaces(e: EngineChoice | undefined, projectSpaces: string[
   return (e?.spaces ?? []).filter((s) => s.state !== 'missing' && (projectSpaces.length === 0 || projectSpaces.includes(s.id)))
 }
 
+export function engineBindingChoices(engines: EngineChoice[], spaces: string[]) {
+  return engines.filter(e => !unavailable(e)).flatMap(engine =>
+    engine.spaces.filter(space => spaces.includes(space.id) && space.state !== 'missing')
+      .map(space => ({
+        spaceId: space.id,
+        spaceName: space.name,
+        engineKey: engine.key,
+        engineName: engine.label,
+        available: space.state === 'ok',
+      })),
+  )
+}
+
+function bindingValue(binding: BotEngineBinding) {
+  return JSON.stringify([binding.spaceId, binding.engineKey])
+}
+
+export function EngineBindingSelect({ choices, current, change, disabled }: {
+  choices: BotEngineBinding[]
+  current?: BotEngineBinding | null
+  change: (binding: BotEngineBinding) => void
+  disabled?: boolean
+}) {
+  const value = current ? bindingValue(current) : null
+  return (
+    <Select value={value} disabled={disabled || !choices.length} onValueChange={key => {
+      const binding = choices.find(item => bindingValue(item) === key)
+      if (binding) change(binding)
+    }}>
+      <Control kind="select" aria-label="空间与引擎">
+        <SelectValue placeholder={choices.length ? '选择空间与引擎' : '没有可选的空间与引擎'}>
+          {current && `${current.spaceName} · ${current.engineName}`}
+        </SelectValue>
+      </Control>
+      <SelectContent alignItemWithTrigger={false} side="top">
+        {choices.map(binding => (
+          <SelectItem key={bindingValue(binding)} value={bindingValue(binding)} className="min-h-11 text-[15px]">
+            {binding.spaceName} · {binding.engineName}
+            {!binding.available && <span className="ml-2 text-xs text-muted-foreground">受限</span>}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+
 /** Add a bot to a project, on any engine the app knows (built-in, custom or plugin). */
 export function AddBotSheet({ projectId, open, onOpenChange }: { projectId: string; open: boolean; onOpenChange: (v: boolean) => void }) {
   const { t } = useTranslation()
@@ -55,12 +101,11 @@ export function AddBotSheet({ projectId, open, onOpenChange }: { projectId: stri
   const add = useAddBot(projectId)
   const [role, setRole] = useState<Role>('dev')
   const [name, setName] = useState('')
-  const [engine, setEngine] = useState('')
+  const [binding, setBinding] = useState<BotEngineBinding>()
   const projectSpaces = (spaces.data ?? []).filter((s) => s.projects.includes(projectId)).map((s) => s.id)
-  const list = engines.data ?? []
-  const available = list.filter(e => !unavailable(e))
-  const chosen = engine || (available.find(e => engineSpaces(e, projectSpaces).length > 0) ?? available[0])?.key || ''
-  const allowed = list.some(e => e.key === chosen && !unavailable(e))
+  const list = (engines.data ?? []).filter(e => role !== 'pm' || e.instance)
+  const choices = engineBindingChoices(list, projectSpaces)
+  const chosen = choices.find(item => binding && bindingValue(item) === bindingValue(binding)) ?? choices.find(item => item.available) ?? choices[0]
   const defaultName = `${t(`role.${role}`)}-${(bots.data ?? []).filter((b) => b.role === role).length + 1}`
 
   return (
@@ -70,10 +115,10 @@ export function AddBotSheet({ projectId, open, onOpenChange }: { projectId: stri
           className="space-y-5 px-4 pt-5"
           onSubmit={(e) => {
             e.preventDefault()
-            if (!allowed || add.isPending) return
+            if (!chosen || add.isPending) return
             const n = name.trim() || defaultName
             add.mutate(
-              { role, name: n, engine: chosen },
+              { role, name: n, engine: chosen.engineKey, engineSpaceId: chosen.spaceId },
               {
                 onSuccess: (b) => {
                   toast.success(t('addBot.added', { name: b.name }))
@@ -103,9 +148,9 @@ export function AddBotSheet({ projectId, open, onOpenChange }: { projectId: stri
           </Field>
           <fieldset className="space-y-2">
             <legend className="text-[13px] text-muted-foreground">{t('addBot.engine')}</legend>
-            <EngineSelect list={list} value={chosen} change={setEngine} spaces={projectSpaces} close={() => onOpenChange(false)} />
+            <EngineBindingSelect choices={choices} current={chosen} change={setBinding} />
           </fieldset>
-          <ActionRow primary={{ type: 'submit', disabled: !allowed, busy: add.isPending, children: t('addBot.add') }} />
+          <ActionRow primary={{ type: 'submit', disabled: !chosen, busy: add.isPending, children: t('addBot.add') }} />
         </form>
       </SheetContent>
     </Sheet>

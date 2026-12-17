@@ -61,8 +61,8 @@ func TestSlotsFillAndChangeWithoutRestart(t *testing.T) {
 func TestWaitReasons(t *testing.T) {
 	s, _, sp, _ := spaceSetup(t)
 	task, _ := s.CreateTask("demo", store.NewTask{Title: "A", Bot: "demo-dev-1"})
-	if got := waiting(t, s, task.ID); !strings.Contains(got, "没有分配") {
-		t.Fatalf("no space: %q", got)
+	if got := waiting(t, s, task.ID); got != "该 bot 还没有绑定引擎（空间-引擎）" {
+		t.Fatalf("no bot binding: %q", got)
 	}
 	s.AssignSpace("demo", sp)
 	if got := waiting(t, s, task.ID); got != "马上开始" {
@@ -181,7 +181,7 @@ func TestTaskWaitReasonsDetailAndClear(t *testing.T) {
 		t.Fatalf("C2 full slots waiting = %q, want 槽位已满", got)
 	}
 
-	// C3: a task assigned to an engine no online space has shows "没有空间能跑这个引擎".
+	// C3: a task assigned to a missing engine shows the bound space and the reason.
 	codexBot, err := s.AddBot("demo", "dev", "Codex-1", "codex")
 	if err != nil {
 		t.Fatal(err)
@@ -190,8 +190,8 @@ func TestTaskWaitReasonsDetailAndClear(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := waiting(t, s, t5.ID); !strings.Contains(got, "没有空间能跑这个引擎") {
-		t.Fatalf("C3 missing engine waiting = %q, want 没有空间能跑这个引擎", got)
+	if got := waiting(t, s, t5.ID); !strings.Contains(got, "的引擎「Codex」不可用：空间未报告此引擎可用") {
+		t.Fatalf("C3 missing engine waiting = %q", got)
 	}
 
 	// C4: once t1 finishes and t2 starts executing, t2's old overlap reason is cleared.

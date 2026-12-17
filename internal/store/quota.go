@@ -200,10 +200,11 @@ func resumeQuota(tx *sql.Tx, now int64, spaceID, name, summary string) ([]resume
 
 func resumeQuotaRuns(tx *sql.Tx, now int64, spaceID, name, summary string, manual bool) ([]resumedRun, error) {
 	rows, err := tx.Query(`SELECT r.id, r.task_id, r.bot_id, r.kind, r.engine, r.attempt, r.space_id,t.project_id FROM runs r JOIN tasks t ON t.id=r.task_id
+			JOIN bots b ON b.id=r.bot_id AND b.enabled AND NOT b.deleted
 			WHERE `+quotaWaitingRun+`
             AND (?='' OR (r.space_id=? AND r.engine=?)) AND t.state='parked' AND (t.kind<>'design' OR r.kind='design')
 			AND NOT EXISTS (SELECT 1 FROM runs newer WHERE newer.task_id=r.task_id AND newer.rowid>r.rowid)
-			AND EXISTS (SELECT 1 FROM engine_accounts e WHERE e.engine=r.engine AND `+accountOpen("e", "r.bot_id")+` AND (r.state='suspended' OR e.space_id=r.space_id))`, spaceID, spaceID, name)
+			AND EXISTS (SELECT 1 FROM engine_accounts e WHERE e.space_id=b.engine_space_id AND e.engine=r.engine AND `+accountOpen("e", "r.bot_id")+` AND (r.state='suspended' OR e.space_id=r.space_id))`, spaceID, spaceID, name)
 	if err != nil {
 		return nil, err
 	}

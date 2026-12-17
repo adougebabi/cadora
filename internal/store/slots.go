@@ -254,6 +254,9 @@ func (s *Store) slotSharesTx(tx *sql.Tx, project string, sit *flow.Situation, fi
 func slotAccount(tx *sql.Tx, spaces []string, key, fallback, botID string) (bool, float64, string, error) {
 	var reasons []string
 	for _, sp := range spaces {
+		if !botBoundToSpace(tx, botID, sp) {
+			continue
+		}
 		// T-266: the plain API engine stands for each of its instances (each has its own account).
 		primary := apiAccountKeys(tx, key)
 		for _, k := range append(primary, apiAccountKeys(tx, fallback)...) {

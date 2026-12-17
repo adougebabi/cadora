@@ -150,12 +150,34 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 		if agent {
 			kept, isKept = keptForQuota(tx, projectID, q.task, q.bot, q.kind)
 		}
+		var boundSpace, bindingReason string
+		bound := agent && q.pinned || q.kind == "verify" && q.bot != ""
+		if bound {
+			binding, err := readDispatchBinding(tx, q.bot)
+			if err != nil {
+				out[q.task] = "读取 bot 的引擎绑定失败"
+				continue
+			}
+			if agent {
+				binding.key = dispatchAPIKey(binding.key, q.apiInstance)
+			}
+			q.engine, q.fallback = binding.key, ""
+			boundSpace = binding.space
+			bindingReason = binding.unavailable(tx, q.bot, q.kind)
+			if binding.space == "" || binding.key == "" || binding.state != "online" || binding.disabled {
+				out[q.task] = bindingReason
+				continue
+			}
+		}
 		// Which spaces could take it: allowed for this kind, online, and (for agent runs) with the engine.
 		var allowed, online, withEngine []*spaceInfo
 
 		for i := range spaces {
 			sp := &spaces[i]
 			if !spaceAllowed(tx, projectID, sp.id, q.kind, st) {
+				continue
+			}
+			if bound && sp.id != boundSpace {
 				continue
 			}
 			allowed = append(allowed, sp)
@@ -181,7 +203,13 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 				}
 				continue
 			}
-			if !agent || engineUsable(tx, sp.id, q.engine, q.bot) || (q.fallback != "" && engineUsable(tx, sp.id, q.fallback, q.bot)) {
+			if bound {
+				if bindingReason == "" {
+					withEngine = append(withEngine, sp)
+				}
+				continue
+			}
+			if !agent || engineUsable(tx, sp.id, q.engine, q.bot) || engineUsable(tx, sp.id, q.fallback, q.bot) {
 				withEngine = append(withEngine, sp)
 			}
 		}
@@ -204,7 +232,7 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 			} else if blocked := apiInstanceBlocked(tx, q.engine); blocked != "" {
 				// T-266: the instance it runs on is switched off, deleted or not set up: it waits in 等待中
 				// (no slot held, nothing sent) and starts by itself once the instance can take work again.
-				out[q.task] = blocked
+				out[q.task] = firstNonEmpty(bindingReason, blocked)
 				snapshot.blocked[q.task] = "quota"
 				delete(snapshot.ranks, q.task)
 				delete(snapshot.order, q.task)
@@ -213,16 +241,18 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 				}
 				continue
 			} else if apiNoInstance(tx, q.engine) {
-				out[q.task] = "API 引擎的实例都已停用：到「设置 → 引擎」启用一个，或改派给其他引擎；在此之前不占槽位、不会发出请求"
+				out[q.task] = firstNonEmpty(bindingReason, "API 引擎的实例都已停用：到「设置 → 引擎」启用一个，或改派给其他引擎；在此之前不占槽位、不会发出请求")
 				snapshot.blocked[q.task] = "quota"
 				delete(snapshot.ranks, q.task)
 				delete(snapshot.order, q.task)
 				continue
 			} else if missing := apiEngineMissing(tx, q.engine); len(missing) > 0 {
 				// C4: held before dispatch, nothing is sent. It starts by itself once the settings are saved.
-				out[q.task] = "API 引擎还没配置完整（缺 " + strings.Join(missing, "、") + "）：到「设置 → 引擎 → API 引擎」补上后自动开工，在此之前不会发出请求"
+				out[q.task] = firstNonEmpty(bindingReason, "API 引擎还没配置完整（缺 "+strings.Join(missing, "、")+"）：到「设置 → 引擎 → API 引擎」补上后自动开工，在此之前不会发出请求")
 				snapshot.failures[q.task] = engine.FailureConfig
 				continue
+			} else if bindingReason != "" {
+				out[q.task] = bindingReason
 			} else if lbl := apiInstanceDisplay(tx, q.engine); lbl != "" {
 				out[q.task] = "没有空间能跑这个引擎（" + lbl + "）"
 			} else {

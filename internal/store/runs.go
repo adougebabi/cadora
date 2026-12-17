@@ -546,11 +546,15 @@ func (s *Store) CreateProject(id, name, repo, target string) (*model.Project, er
 
 // AssignSpace lets a space run a project's work.
 func (s *Store) AssignSpace(projectID, spaceID string) error {
-	return s.write([]string{TopicSpaces}, func(tx *sql.Tx) error {
+	return s.write([]string{TopicSpaces, TopicBots}, func(tx *sql.Tx) error {
 		_, err := tx.Exec("INSERT OR IGNORE INTO space_assignments(project_id,space_id) VALUES(?,?)", projectID, spaceID)
 		if err != nil && strings.Contains(err.Error(), "FOREIGN KEY") {
 			return fail(404, "NOT_FOUND", "project or space not found")
 		}
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(`UPDATE bots SET engine_space_id=? WHERE project_id=? AND engine_space_id IS NULL AND engine_key<>''`, spaceID, projectID)
 		return err
 	})
 }
@@ -904,7 +908,7 @@ func liveRunsOnSpace(spaceExpr string) string {
 // Claim a ready merge in FIFO order, then ordinary work in task queue order.
 // Suitable: the project lets this space do this kind of work, the scheduling rules allow it
 // (dependencies, overlapping changes, how much waits on the person, one merge at a time), and for
-// agent runs the bot's engine — or its fallback — is usable on this space with a free slot.
+// a run assigned to a bot uses its bound space and engine.
 // NextRun hands a space its next run (nil: nothing for it now). Every answer is recorded for the
 // dispatch watch (T-171): a failing /next stops all dispatch while the control plane looks healthy.
 func (s *Store) NextRun(spaceID string) (*RunSpec, error) {
@@ -920,8 +924,8 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			return err
 		}
 		var slots, busy int
-		var spaceName string
-		if err := tx.QueryRow("SELECT slots, name FROM spaces WHERE id=?", spaceID).Scan(&slots, &spaceName); errors.Is(err, sql.ErrNoRows) {
+		var spaceName, spaceState string
+		if err := tx.QueryRow("SELECT slots, name, state FROM spaces WHERE id=?", spaceID).Scan(&slots, &spaceName, &spaceState); errors.Is(err, sql.ErrNoRows) {
 			// Deleted while it was waiting for work.
 			return fail(401, "UNAUTHORIZED", "this space was removed")
 		} else if err != nil {
@@ -931,7 +935,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 		if err := tx.QueryRow("SELECT "+liveRunsOnSpace("?")+","+mergesOnSpace("?"), spaceID, spaceID).Scan(&busy, &merging); err != nil {
 			return err
 		}
-		if busy >= slots && merging >= MergeSlotsPerSpace {
+		if spaceState == "disabled" || busy >= slots && merging >= MergeSlotsPerSpace {
 			return nil
 		}
 		type cand struct {
@@ -1023,6 +1027,28 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			if ok, _ := flow.Eligible(fc, *sit); !ok {
 				continue
 			}
+			agent := agentRun(c.kind)
+			pool := agent && !taskPinned(tx, c.taskID) && !c.repair && !c.transient
+			useBinding := agent && !pool || c.kind == "verify" && c.botID != ""
+			if useBinding {
+				binding, err := readDispatchBinding(tx, c.botID)
+				if err != nil {
+					return err
+				}
+				if agent {
+					binding.key = dispatchAPIKey(binding.key, taskAPIInstance(tx, c.taskID))
+				}
+				if reason := binding.unavailable(tx, c.botID, c.kind); reason != "" {
+					if err := reportDispatchBindingFailure(tx, s.now(), c.taskID, c.projectID, c.kind, reason); err != nil {
+						return err
+					}
+					continue
+				}
+				if binding.space != spaceID {
+					continue
+				}
+				c.engineKey, c.engine = binding.key, engineLabel(binding.key)
+			}
 			if c.kind == "sync" && !spaceHasFeature(tx, spaceID, FeatureSync) {
 				continue
 			}
@@ -1038,7 +1064,6 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				c.botID, c.botName, c.engine, c.engineKey, c.fallback, c.model = b.id, b.name, b.engine, b.engineKey, "", b.model
 				tx.Exec("UPDATE runs SET bot_id=?, engine=? WHERE id=?", b.id, b.engine, c.runID)
 			}
-			pool := agentRun(c.kind) && !taskPinned(tx, c.taskID) && !c.repair && !c.transient
 			var shares map[string]flow.BotShare
 			if c.kind == "dev" || c.kind == "verify" {
 				shares = plans[c.projectID]
@@ -1098,14 +1123,14 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			engineKey := c.engineKey
 			engineName := c.engine
 			fallbackKey := c.fallback
-			if agentRun(c.kind) {
+			if agent && !useBinding {
 				// T-266: a task pinned to an API engine instance runs on that instance, and waits for it.
 				if inst := taskAPIInstance(tx, c.taskID); inst > 0 {
 					engineKey, fallbackKey = pinAPIKey(engineKey, inst), pinAPIKey(fallbackKey, inst)
 				}
 			}
 			primaryKey := engineKey
-			if agentRun(c.kind) {
+			if agent && !useBinding {
 				usable := engineUsable(tx, spaceID, engineKey, c.botID)
 				nearlyOut := usable && engineUtilization(tx, spaceID, engineKey) >= NearlyOutOfQuota
 				if !usable || nearlyOut {
@@ -1393,13 +1418,18 @@ func previousSession(tx *sql.Tx, taskID, botID, kind string) (devSession, error)
 // engineUsable: key can run on spaceID now for botID, through its own account. A pause scoped to another
 // bot does not stop it (T-303).
 func engineUsable(tx *sql.Tx, spaceID, key, botID string) bool {
+	return key != "" && (botID == "" || botBoundToSpace(tx, botID, spaceID)) &&
+		engineAvailable(tx, spaceID, key, botID)
+}
+
+func engineAvailable(tx dbq, spaceID, key, botID string) bool {
 	if key == "" {
 		return false
 	}
 	if key == engine.APIEngineKey && hasAPIInstances(tx) {
 		// T-266: the plain API engine is usable when one of its instances is.
 		for _, k := range apiAccountKeys(tx, key) {
-			if engineUsable(tx, spaceID, k, botID) {
+			if engineAvailable(tx, spaceID, k, botID) {
 				return true
 			}
 		}
@@ -2794,6 +2824,15 @@ func (s *Store) RunResultOf(runID string) (*RunResult, error) {
 
 // AddBot adds a bot to a project's team. engineKey is the adapter a space runs (claude, codex, script, …).
 func (s *Store) AddBot(projectID, role, name, engineKey string) (*model.Bot, error) {
+	return s.addBot(projectID, role, name, engineKey, nil)
+}
+
+// AddBoundBot adds a bot with an explicit space and engine.
+func (s *Store) AddBoundBot(projectID, role, name, spaceID, engineKey string) (*model.Bot, error) {
+	return s.addBot(projectID, role, name, engineKey, &spaceID)
+}
+
+func (s *Store) addBot(projectID, role, name, engineKey string, spaceID *string) (*model.Bot, error) {
 	if !contains([]string{"design", "dev", "verify", "pm", "plan"}, role) {
 		return nil, fail(400, "INVALID", "role must be design, dev, verify, plan or pm")
 	}
@@ -2821,7 +2860,10 @@ func (s *Store) AddBot(projectID, role, name, engineKey string) (*model.Bot, err
 		if err := validateBotEngine(tx, engineKey); err != nil {
 			return err
 		}
-		var err error
+		space, err := botBindingSpace(tx, projectID, engineKey, spaceID, sql.NullString{})
+		if err != nil {
+			return err
+		}
 		for i := 1; ; i++ {
 			id = fmt.Sprintf("%s-%s-%d", projectID, role, i)
 			var n int
@@ -2833,8 +2875,8 @@ func (s *Store) AddBot(projectID, role, name, engineKey string) (*model.Bot, err
 		var pos int
 		tx.QueryRow("SELECT COALESCE(MAX(position),0)+1 FROM bots WHERE project_id=?", projectID).Scan(&pos)
 		seed := int(s.now() % 100000)
-		_, err = tx.Exec("INSERT INTO bots("+botCols+",position) VALUES(?,?,?,?,?,'','','idle','','',0,0,1,?,?,'',?)",
-			id, projectID, role, name, label, encodeJSON(model.Avatar{Seed: seed, Shape: "round"}), engineKey, pos)
+		_, err = tx.Exec("INSERT INTO bots("+botCols+",position,engine_space_id) VALUES(?,?,?,?,?,'','','idle','','',0,0,1,?,?,'',?,?)",
+			id, projectID, role, name, label, encodeJSON(model.Avatar{Seed: seed, Shape: "round"}), engineKey, pos, space)
 		return err
 	})
 	if err != nil {

@@ -127,6 +127,14 @@ func pinAPIKey(key string, inst int64) string {
 	return key
 }
 
+// A task can narrow a generic API binding to an instance on the same space.
+func dispatchAPIKey(key string, inst int64) string {
+	if key == engine.APIEngineKey {
+		return pinAPIKey(key, inst)
+	}
+	return key
+}
+
 // taskAPIInstance is the instance a task is pinned to (0: none).
 func taskAPIInstance(q dbq, taskID string) int64 {
 	var id int64

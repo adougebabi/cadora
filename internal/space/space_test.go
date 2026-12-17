@@ -630,25 +630,32 @@ func TestTwoSpacesSerialMerge(t *testing.T) {
 	st.SaveSettings("demo", []byte(`{"mergeMode":"direct","autoMerge":true,"designStage":false}`))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	for _, name := range []string{"vps", "mac"} {
+	var spaceIDs [2]string
+	var bots [2]*model.Bot
+	for i, name := range []string{"vps", "mac"} {
 		code, _ := st.CreateInvite()
 		cfg, err := space.Join(filepath.Join(tmp, name), srv.URL, code, name, 1, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		st.AssignSpace("demo", cfg.SpaceID)
+		if err := st.AssignSpace("demo", cfg.SpaceID); err != nil {
+			t.Fatal(err)
+		}
+		spaceIDs[i] = cfg.SpaceID
+		bots[i], err = st.AddBoundBot("demo", "dev", name+" bot", cfg.SpaceID, "script")
+		if err != nil {
+			t.Fatal(err)
+		}
 		go (&space.Node{Dir: filepath.Join(tmp, name), Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)}).Run(ctx)
 	}
-	b1, _ := st.AddBot("demo", "dev", "甲", "script")
-	b2, _ := st.AddBot("demo", "dev", "乙", "script")
 	// Auto-merge needs every criterion proved by a check.
 	proved := func(file string) ([]model.Criterion, []model.Check) {
 		return []model.Criterion{{Text: "当打开 " + file + " 时，应能看到内容"}}, []model.Check{{ID: "c1", Run: "test -s " + file, Criteria: []string{"C1"}}}
 	}
 	c1, k1 := proved("a.txt")
 	c2, k2 := proved("b.txt")
-	t1, _ := st.CreateTask("demo", store.NewTask{Title: "加 a", Brief: "sleep 1; echo a > a.txt; echo 好了", Bot: b1.ID, Areas: []string{"a.txt"}, Criteria: c1, Checks: k1})
-	t2, _ := st.CreateTask("demo", store.NewTask{Title: "加 b", Brief: "sleep 1; echo b > b.txt; echo 好了", Bot: b2.ID, Areas: []string{"b.txt"}, Criteria: c2, Checks: k2})
+	t1, _ := st.CreateTask("demo", store.NewTask{Title: "加 a", Brief: "sleep 1; echo a > a.txt; echo 好了", Bot: bots[0].ID, Areas: []string{"a.txt"}, Criteria: c1, Checks: k1})
+	t2, _ := st.CreateTask("demo", store.NewTask{Title: "加 b", Brief: "sleep 1; echo b > b.txt; echo 好了", Bot: bots[1].ID, Areas: []string{"b.txt"}, Criteria: c2, Checks: k2})
 
 	deadline := time.Now().Add(60 * time.Second)
 	for {
@@ -663,15 +670,16 @@ func TestTwoSpacesSerialMerge(t *testing.T) {
 		time.Sleep(150 * time.Millisecond)
 	}
 	cancel()
-	var devSpaces = map[string]bool{}
 	var merges [][2]int64
 	var devs [][2]int64
-	for _, id := range []string{t1.ID, t2.ID} {
+	for i, id := range []string{t1.ID, t2.ID} {
 		runs, _ := st.Runs(id)
 		for _, r := range runs {
 			switch r.Kind {
 			case "dev":
-				devSpaces[r.SpaceID] = true
+				if r.SpaceID != spaceIDs[i] {
+					t.Errorf("%s developed on %s, want its bot's bound space %s", id, r.SpaceID, spaceIDs[i])
+				}
 				devs = append(devs, [2]int64{r.StartedAt, r.EndedAt})
 			case "integrate":
 				if r.State == "succeeded" {
@@ -680,10 +688,7 @@ func TestTwoSpacesSerialMerge(t *testing.T) {
 			}
 		}
 	}
-	if len(devSpaces) != 2 {
-		t.Errorf("the two tasks should develop on the two spaces, got %v", devSpaces)
-	}
-	if len(devs) == 2 && !(devs[0][0] < devs[1][1] && devs[1][0] < devs[0][1]) {
+	if len(devs) != 2 || !(devs[0][0] < devs[1][1] && devs[1][0] < devs[0][1]) {
 		t.Errorf("development should overlap in time: %v", devs)
 	}
 	if len(merges) != 2 || (merges[0][0] < merges[1][1] && merges[1][0] < merges[0][1]) {

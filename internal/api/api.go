@@ -226,6 +226,9 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 	a("GET /api/v1/bots", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return s.cached(r, "bots", func() (any, error) { return s.Store.BotsOnRecord("") })
 	})
+	a("GET /api/v1/bots/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		return s.Store.Bot(r.PathValue("id"))
+	})
 	a("DELETE /api/v1/bots/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return ok(s.Store.DeleteBot(r.PathValue("id")))
 	})
@@ -249,7 +252,18 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		if err := decode(r, &p, 16<<10); err != nil {
 			return nil, err
 		}
-		return s.Store.UpdateBot(r.PathValue("id"), p)
+		id := r.PathValue("id")
+		if p.Engine != nil && p.EngineSpace == nil {
+			bot, err := s.Store.Bot(id)
+			if err != nil {
+				return nil, err
+			}
+			// PM can configure its control-plane model before joining any worker space.
+			if bot.Role != "pm" || bot.EngineBinding != nil {
+				return nil, &store.Error{Status: 400, Code: "INVALID", Message: "engineSpaceId and engineKey must be supplied together"}
+			}
+		}
+		return s.Store.UpdateBot(id, p)
 	})
 	a("GET /api/v1/tasks/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return s.Store.Task(r.PathValue("id"))

@@ -23,6 +23,7 @@ import (
 	"cadora/internal/brand"
 	"cadora/internal/chatmodel"
 	"cadora/internal/events"
+	"cadora/internal/model"
 	"cadora/internal/plugin"
 	"cadora/internal/pm"
 	"cadora/internal/seed"
@@ -521,12 +522,13 @@ func pluginCmd(args []string) error {
 
 func botCmd(args []string) error {
 	if len(args) == 0 || args[0] != "add" {
-		return fmt.Errorf("usage: %s bot add <project> --role dev|design|verify --engine KEY --name NAME", brand.Binary)
+		return fmt.Errorf("usage: %s bot add <project> --role dev|design|verify [--space ID] --engine KEY --name NAME", brand.Binary)
 	}
 	fs := flag.NewFlagSet("bot", flag.ExitOnError)
 	dir := dataDir(fs)
 	role := fs.String("role", "dev", "dev, design or verify")
 	eng := fs.String("engine", "claude", "engine key (built-in or a plugin engine a space reports)")
+	spaceID := fs.String("space", "", "space ID for the engine binding")
 	name := fs.String("name", "", "display name")
 	pos := splitFlags(fs, args[1:])
 	if len(pos) != 1 || *name == "" {
@@ -537,7 +539,12 @@ func botCmd(args []string) error {
 		return err
 	}
 	defer st.Close()
-	b, err := st.AddBot(pos[0], *role, *name, *eng)
+	var b *model.Bot
+	if *spaceID == "" {
+		b, err = st.AddBot(pos[0], *role, *name, *eng)
+	} else {
+		b, err = st.AddBoundBot(pos[0], *role, *name, *spaceID, *eng)
+	}
 	if err != nil {
 		return err
 	}
