@@ -468,6 +468,12 @@ func (s *Store) PrototypeFeedback(taskID, feedback string, images ...string) (*m
 	if feedback == "" || utf8.RuneCountInString(feedback) > 2000 {
 		return nil, fail(400, "INVALID", "feedback must be 1 to 2000 characters")
 	}
+	return s.prototypeFeedback(taskID, feedback, images, nil)
+}
+
+// prototypeFeedback sends the prototype back with feedback (already checked); extra runs in the same
+// transaction (RejectTask records its notes there).
+func (s *Store) prototypeFeedback(taskID, feedback string, images []string, extra func(tx *sql.Tx, now int64, t *model.Task) error) (*model.Task, error) {
 	t, err := s.Task(taskID)
 	if err != nil {
 		return nil, err
@@ -500,6 +506,11 @@ func (s *Store) PrototypeFeedback(taskID, feedback string, images ...string) (*m
 			return err
 		}
 
+		if extra != nil {
+			if err := extra(tx, now, t); err != nil {
+				return err
+			}
+		}
 		if err := queueRun(tx, now, taskID, "design", t.BotID, 1); err != nil {
 			return err
 		}

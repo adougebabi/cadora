@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -89,7 +90,8 @@ func TestBotEngineBindingUnique(t *testing.T) {
 }
 
 func TestBotEngineBindingMigration(t *testing.T) {
-	previous := len(migrations) - 1
+	// The version just before the engine-binding migration (found by content: its number moves at merge time).
+	previous := slices.Index(migrations, schemaV63)
 	for _, version := range []int{2, previous} {
 		t.Run(fmt.Sprintf("from_v%d", version), func(t *testing.T) {
 			db, err := sql.Open("sqlite", ":memory:")

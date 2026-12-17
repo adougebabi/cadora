@@ -537,6 +537,25 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		}
 		return nil, err
 	})
+	// Send a task back with every point at once: each note tied to a criterion, a screenshot region, the
+	// prototype or a page, and tagged with its kind (dev tasks under review and prototypes waiting for him).
+	a("POST /api/v1/tasks/{id}/reject", func(_ http.ResponseWriter, r *http.Request, ses *store.Session) (any, error) {
+		var in struct {
+			Notes []store.RejectNote `json:"notes"`
+		}
+		if err := decode(r, &in, 64<<10); err != nil {
+			return nil, err
+		}
+		user := ""
+		if ses != nil {
+			user = ses.User
+		}
+		t, err := s.Store.RejectTask(r.PathValue("id"), user, in.Notes)
+		if err == nil {
+			s.wakeSpaces()
+		}
+		return t, err
+	})
 	a("POST /api/v1/tasks/{id}/feedback", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		var in struct {
 			Images []string `json:"images"`
