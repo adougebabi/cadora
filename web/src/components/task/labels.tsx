@@ -1,9 +1,7 @@
 import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CircleAlert, Loader2, X } from 'lucide-react'
-import { Pill } from '@/components/common'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { CircleAlert } from 'lucide-react'
+import { Action, ActionRow, Badge, Control, Tag } from '@/components/patterns'
 import { Label } from '@/components/ui/label'
 import { cleanLabel, distinctLabels, labelKey, MAX_LABEL_LENGTH, MAX_TASK_LABELS } from '@/lib/labels'
 import { cn } from '@/lib/utils'
@@ -30,14 +28,14 @@ export function CardLabels({ labels, variant = 'board' }: {
       variant === 'chat' && 'max-sm:basis-full',
     )}>
       {visible.map((label) => (
-        <Pill key={label} tone="neutral" className="h-auto min-w-0 max-w-full rounded-full px-1.5 py-0.5">
+        <Badge key={label} tone="neutral" className="min-w-0">
           <span className="truncate" title={label}>{label}</span>
-        </Pill>
+        </Badge>
       ))}
       {remaining > 0 && (
-        <Pill tone="neutral" className="h-auto rounded-full px-1.5 py-0.5 tabular-nums">
+        <Badge tone="neutral" className="tabular-nums">
           <span aria-label={t('labels.more', { count: remaining })}>+{remaining}</span>
-        </Pill>
+        </Badge>
       )}
     </span>
   )
@@ -116,36 +114,26 @@ export function TaskLabels({ taskId, projectId, labels = [] }: { taskId: string;
         <div className="flex min-w-0 flex-wrap items-center gap-1 text-[13px]">
           <span>{t('labels.title')}</span>
           <CardLabels labels={labels} variant="detail" />
-          <Button ref={editRef} variant="ghost" size="touch" className="h-11 px-1.5 text-[13px] text-muted-foreground pointer-fine:h-7" onClick={beginEdit}>
+          <Action ref={editRef} variant="ghost" size="compact" onClick={beginEdit}>
             {t('labels.edit')}
-          </Button>
+          </Action>
         </div>
       ) : <div className="flex flex-wrap items-center gap-x-2">
-        {(current.length > 0 || draft) && <h3 className="text-[13px] font-medium">{t('labels.title')}</h3>}
+        <h3 className="text-[13px] font-medium">{t('labels.title')}</h3>
         {current.length > 0 && (
           <div className="flex min-w-0 flex-wrap items-center gap-1.5" role="list" aria-label={t('labels.title')}>
             {current.map((label, index) => (
               <div key={label} role="listitem" className="min-w-0 max-w-full">
-                <Pill tone="neutral" className="h-auto max-w-full rounded-full py-0.5 [overflow-wrap:anywhere]">
-                  <span className="min-w-0">{label}</span>
-                  {draft && (
-                    <Button
-                      type="button"
-                      ref={(button) => {
-                        if (button) removeRefs.current.set(label, button)
-                        else removeRefs.current.delete(label)
-                      }}
-                      size="icon-touch"
-                      variant="ghost"
-                      className="-my-0.5 -me-2 rounded-full"
-                      aria-label={t('labels.remove', { label })}
-                      disabled={save.isPending}
-                      onClick={() => removeLabel(label, index)}
-                    >
-                      <X className="size-3.5" aria-hidden />
-                    </Button>
-                  )}
-                </Pill>
+                <Tag
+                  label={label}
+                  removeLabel={t('labels.remove', { label })}
+                  removeDisabled={save.isPending}
+                  removeRef={(button) => {
+                    if (button) removeRefs.current.set(label, button)
+                    else removeRefs.current.delete(label)
+                  }}
+                  onRemove={() => removeLabel(label, index)}
+                />
               </div>
             ))}
           </div>
@@ -165,12 +153,13 @@ export function TaskLabels({ taskId, projectId, labels = [] }: { taskId: string;
           <div className="grid gap-1.5">
             <Label htmlFor={id}>{t('labels.name')}</Label>
             <div className="flex flex-wrap items-center gap-2">
-              <Input
+              <Control
+                kind="input"
                 ref={inputRef}
                 id={id}
                 list={`${id}-choices`}
                 value={input}
-                className="h-auto min-h-11 min-w-36 flex-1"
+                className="flex-[1_1_9rem]"
                 aria-invalid={!!fieldError}
                 aria-describedby={fieldError ? `${id}-error` : undefined}
                 disabled={save.isPending}
@@ -179,7 +168,7 @@ export function TaskLabels({ taskId, projectId, labels = [] }: { taskId: string;
                   setFieldError('')
                 }}
                 onKeyDown={(event) => {
-                  if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+                  if (event.key !== 'Enter' || save.isPending || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
                   event.preventDefault()
                   addLabel()
                 }}
@@ -187,22 +176,26 @@ export function TaskLabels({ taskId, projectId, labels = [] }: { taskId: string;
               <datalist id={`${id}-choices`}>
                 {suggestions.map((label) => <option key={label} value={label} />)}
               </datalist>
-              <Button type="button" variant="outline" size="touch" disabled={save.isPending} onClick={addLabel}>
+              <Action disabled={save.isPending} onClick={addLabel}>
                 {t('labels.add')}
-              </Button>
+              </Action>
             </div>
             {fieldError && <LabelError id={`${id}-error`}>{fieldError}</LabelError>}
           </div>
           {save.isError && <LabelError>{t('labels.saveFailed', { reason: save.error.message })}</LabelError>}
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button type="button" variant="ghost" size="touch" disabled={save.isPending} onClick={() => endEdit(false)}>
-              {t('labels.cancel')}
-            </Button>
-            <Button type="submit" size="touch" className="relative px-8" disabled={save.isPending} aria-busy={save.isPending}>
-              {save.isPending && <Loader2 data-icon="inline-start" className="absolute start-2.5 motion-safe:animate-spin" aria-hidden />}
-              {t(save.isError ? 'labels.retry' : 'labels.save')}
-            </Button>
-          </div>
+          <ActionRow
+            others={[{
+              variant: 'ghost',
+              disabled: save.isPending,
+              onClick: () => endEdit(false),
+              children: t('labels.cancel'),
+            }]}
+            primary={{
+              type: 'submit',
+              busy: save.isPending,
+              children: t(save.isError ? 'labels.retry' : 'labels.save'),
+            }}
+          />
         </form>
       )}
     </section>

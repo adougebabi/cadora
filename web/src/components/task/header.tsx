@@ -8,8 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { Bot, CornerDownRight } from 'lucide-react'
-import { Input } from '@/components/ui/input'
-import { Button } from '@/components/ui/button'
+import { Action, Control, Field, Inset } from '@/components/patterns'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { DrawerClose } from '@/components/ui/drawer'
 import { TaskStateBadge, TimeAgo } from '@/components/common'
@@ -54,32 +53,34 @@ export function TaskToolbar({ projectName, task, pid, latest }: { projectName: s
     })
   const desktop = useIsDesktop('(min-width: 769px)')
   const actions = (
-    <div role="group" aria-label="任务操作" className={desktop ? "flex flex-wrap items-center gap-1.5 [&>button]:h-8 [&>button]:px-[9px] [&>button]:text-xs" : "flex items-center gap-1.5 max-[769px]:fixed max-[769px]:inset-x-0 max-[769px]:bottom-0 max-[769px]:bg-card max-[769px]:px-3 max-[360px]:[&>button]:px-1 max-[769px]:pt-2 max-[769px]:pb-[calc(.75rem+env(safe-area-inset-bottom))] max-[769px]:border-t max-[769px]:border-border/50 max-[769px]:[&>button]:flex-1 [&>button]:h-11 [&>button]:px-2 [&>button]:text-[13px]"}>
-      {reopenable && <Button variant="outline" disabled={act.isPending} onClick={() => action('reopen')}>重新打开</Button>}
-      {assignable && <Button variant="outline" onClick={() => setDialog('assign')}>重新指派</Button>}
-      {(running || paused) && <Button className="max-[769px]:hidden" variant="outline" disabled={act.isPending} onClick={() => action(paused ? 'resume' : 'pause')}>
+    <div role="group" aria-label="任务操作" className={desktop
+      ? 'flex min-w-0 flex-wrap items-center gap-2 py-1'
+      : 'fixed inset-x-0 bottom-0 z-20 flex flex-wrap items-center gap-2 border-t border-border/50 bg-card px-3 pt-2 pb-[calc(.75rem+env(safe-area-inset-bottom))] [&>[data-pattern-action]]:grow!'}>
+      {reopenable && <Action busy={act.isPending} onClick={() => action('reopen')}>重新打开</Action>}
+      {assignable && <Action onClick={() => setDialog('assign')}>重新指派</Action>}
+      {desktop && (running || paused) && <Action busy={act.isPending} onClick={() => action(paused ? 'resume' : 'pause')}>
         {paused ? '恢复运行' : '暂停运行'}
-      </Button>}
+      </Action>}
       <TraceOverlay
         title={`${task.id} · Trace 日志`}
-        trigger={<Button type="button" variant="outline">查看 Trace 日志</Button>}
+        trigger={<Action>查看 Trace 日志</Action>}
         open={dialog === 'trace'}
         onOpenChange={open => setDialog(open ? 'trace' : null)}
       >
-        <pre className="max-h-[60dvh] overflow-auto overscroll-contain rounded-lg bg-muted p-3 text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+        <Inset className="max-h-[60dvh] overflow-auto overscroll-contain" render={<pre className="text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]" />}>
           {trace || (log.isError ? '日志加载失败，请重新打开重试' : latest && log.isPending ? '正在加载日志…' : log.data?.lines?.join('\n') || t('run.noLog'))}
-        </pre>
+        </Inset>
       </TraceOverlay>
-      {!done && task.state !== 'canceled' && <Button variant="outline" className="hidden min-[769px]:inline-flex" onClick={() => setDialog('cancel')}>取消任务</Button>}
-      {!done && (
-        <TaskDrawer trigger={<Button variant="outline" className="min-[769px]:hidden">更多</Button>} title="更多操作">
-          <div className="flex flex-col gap-2 overflow-y-auto overscroll-contain">
+      {desktop && !done && task.state !== 'canceled' && <Action onClick={() => setDialog('cancel')}>取消任务</Action>}
+      {!desktop && !done && (
+        <TaskDrawer trigger={<Action>更多</Action>} title="更多操作">
+          <div className="flex flex-col gap-2 overflow-y-auto overscroll-contain p-1">
             {items.map((a) => (
               <DrawerClose
                 key={a}
                 disabled={act.isPending}
                 onClick={() => a === 'cancel' ? setDialog('cancel') : action(a)}
-                render={<Button type="button" size="touch" variant={a === 'cancel' ? 'destructive' : 'ghost'} className="justify-start focus-visible:ring-inset" />}
+                render={<Action variant={a === 'cancel' ? 'destructive' : 'ghost'} />}
               >
                 {a === 'pause' ? '暂停运行' : a === 'resume' ? '恢复运行' : t(`task.actions.${a}`)}
               </DrawerClose>
@@ -117,11 +118,10 @@ export function TaskToolbar({ projectName, task, pid, latest }: { projectName: s
         <DialogContent className="min-w-0">
           <DialogTitle>取消任务 {task.id}</DialogTitle>
           <form className="grid gap-3" onSubmit={e => { e.preventDefault(); action('cancel') }}>
-            <label className="grid gap-2 text-sm">
-              取消原因（选填）
-              <Input value={reason} onChange={e => setReason(e.target.value)} placeholder="用户主动取消" />
-            </label>
-            <Button variant="destructive" disabled={act.isPending} type="submit">确认取消</Button>
+            <Field id="cancel-task-reason" label="取消原因（选填）">
+              <Control kind="input" value={reason} onChange={e => setReason(e.target.value)} placeholder="用户主动取消" />
+            </Field>
+            <Action variant="destructive" busy={act.isPending} type="submit">确认取消</Action>
           </form>
         </DialogContent>
       </Dialog>
@@ -203,7 +203,7 @@ export function TaskHeading({ task, parent, summary, bot, botName, attempt }: {
           </span>
         </Link>
       )}
-      <h1 className="break-words text-xl leading-snug font-semibold @4xl:text-[22px]">{task.title}</h1>
+      <h1 className="truncate text-xl leading-snug font-semibold @4xl:text-[22px]" title={task.title}>{task.title}</h1>
       <div className="flex items-center gap-1 whitespace-nowrap @2xl:gap-2 [&_[data-pill]]:h-6 [&_[data-pill]]:px-1.5 @2xl:[&_[data-pill]]:px-2 [&_[data-tag]]:border [&_[data-tag][data-pill=neutral]]:bg-transparent [&>[aria-label]]:flex-nowrap">
         {summary ? <ParentStatus summary={summary} /> : <TaskStateBadge state={displayState(task)} />}
         <TaskLevels task={task} />
