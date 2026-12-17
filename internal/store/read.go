@@ -932,6 +932,10 @@ func (s *Store) Inbox() ([]model.InboxItem, error) {
 				it.Detail = "推荐：" + o.Label + "。" + o.Detail
 			}
 		}
+		if d.AutoAt > 0 {
+			it.AutoAt = d.AutoAt
+			it.Detail = strings.TrimSpace(it.Detail + " " + atBeijing(d.AutoAt, "01-02 15:04") + " 前没回复就按推荐执行，之后可以撤回。")
+		}
 		// Keep the recommended and last options, plus the explicit step skip.
 		if n := len(d.Options); n > 0 {
 			lastOpt := d.Options[n-1]
@@ -1037,7 +1041,7 @@ func (s *Store) clock(ms int64) string {
 }
 
 func (s *Store) Decisions(state string) ([]model.Decision, error) {
-	rows, err := s.db.Query("SELECT id,project_id,task_id,question,options,recommendation,choice,state,created,kind FROM decisions WHERE state=? OR ?='' ORDER BY created", state, state)
+	rows, err := s.db.Query("SELECT id,project_id,task_id,question,options,recommendation,choice,state,created,kind,auto_at FROM decisions WHERE state=? OR ?='' ORDER BY created", state, state)
 	if err != nil {
 		return nil, err
 	}
@@ -1046,7 +1050,7 @@ func (s *Store) Decisions(state string) ([]model.Decision, error) {
 	for rows.Next() {
 		var d model.Decision
 		var opts string
-		if err := rows.Scan(&d.ID, &d.ProjectID, &d.TaskID, &d.Question, &opts, &d.Recommendation, &d.Choice, &d.State, &d.CreatedAt, &d.Kind); err != nil {
+		if err := rows.Scan(&d.ID, &d.ProjectID, &d.TaskID, &d.Question, &opts, &d.Recommendation, &d.Choice, &d.State, &d.CreatedAt, &d.Kind, &d.AutoAt); err != nil {
 			return nil, err
 		}
 		decodeJSON(opts, &d.Options)

@@ -35,6 +35,7 @@ func (a *Agent) Watch(ctx context.Context, every time.Duration) {
 				a.Log.Printf("pm: queue progress: %v", err)
 			}
 			a.ReportPending()
+			a.AutoDecisions()
 			if time.Since(a.retroChecked) >= RetroCheckEvery {
 				a.retroChecked = time.Now()
 				a.RetroPending()
@@ -254,4 +255,16 @@ func (a *Agent) prototypeNote(r *store.Report, t *model.Task) (string, error) {
 - 你看不了图（工具说看不了）时，照实说只能根据说明判断，并提醒他在设置里给 PM 换能看图的模型。
 - 这次只能看，不能改动任何东西；他同意你的意见后会自己点卡片，或让你把意见交给设计 bot。`)
 	return b.String(), nil
+}
+
+// AutoDecisions takes the recommendation of reversible decisions he left unanswered past the project's
+// timeout, and hands each choice to PM like his own answer, so PM carries it out and tells him.
+func (a *Agent) AutoDecisions() {
+	msgs, err := a.Store.AutoDecisions()
+	if err != nil {
+		a.Log.Printf("pm: timed-out decisions: %v", err)
+	}
+	for _, m := range msgs {
+		a.Handle(m)
+	}
 }
