@@ -49,6 +49,14 @@ type RetroDigest struct {
 	// RejectKinds counts his rejection notes in the period by kind (visual, requirement, regression,
 	// process, other): what he still has to catch himself.
 	RejectKinds map[string]int `json:"rejectKinds,omitempty"`
+	// Spend is the period's model spend by purpose (work, verify, fix, pm, other); see retroSpend.
+	Spend map[string]RetroSpend `json:"spend,omitempty"`
+}
+
+// RetroSpend is what one purpose cost in a period: USD (API-price estimate) and tokens in + out.
+type RetroSpend struct {
+	Cost   float64 `json:"cost"`
+	Tokens int64   `json:"tokens"`
 }
 
 type RetroTotals struct {
@@ -134,6 +142,9 @@ func (s *Store) Retro(projectID string, since, until int64) (*RetroDigest, error
 		return nil, err
 	}
 	if err := retroCosts(tx, projectID, since, until, tasks, &d.Totals); err != nil {
+		return nil, err
+	}
+	if d.Spend, err = retroSpend(tx, projectID, since, until); err != nil {
 		return nil, err
 	}
 	feedback, err := retroPrototypeFeedback(tx, projectID, since, until)
@@ -301,6 +312,38 @@ func retroBacks(tx *sql.Tx, projectID string, since, until int64, tasks map[stri
 }
 
 // retroCosts adds each task's run cost in the period, and the part spent after its first send-back.
+// retroSpend splits the period's model spend by purpose: work (dev, design and plan runs), verify
+// (verification, merge sync), fix (failure investigation, conflict repair) and pm (PM's own calls), the
+// last two being coordination rather than the work itself. Grok Bot's users found a third of their turns
+// went to bots waking each other; this is the number that would show cadora drifting that way.
+func retroSpend(tx *sql.Tx, projectID string, since, until int64) (map[string]RetroSpend, error) {
+	rows, err := tx.Query(`SELECT CASE
+			WHEN u.kind='pm' THEN 'pm'
+			WHEN r.kind IN ('dev','design','plan') THEN 'work'
+			WHEN r.kind IN ('verify','integrate','sync') THEN 'verify'
+			WHEN r.kind IN ('investigate','resolve') THEN 'fix'
+			ELSE 'other' END, SUM(u.cost), SUM(u.tokens_in+u.tokens_out)
+		FROM usage_ledger u LEFT JOIN runs r ON r.id=u.run_id
+		WHERE u.project_id=? AND u.at>=? AND u.at<? GROUP BY 1`, projectID, since, until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]RetroSpend{}
+	for rows.Next() {
+		var k string
+		var sp RetroSpend
+		if err := rows.Scan(&k, &sp.Cost, &sp.Tokens); err != nil {
+			return nil, err
+		}
+		out[k] = sp
+	}
+	if len(out) == 0 {
+		out = nil
+	}
+	return out, rows.Err()
+}
+
 func retroCosts(tx *sql.Tx, projectID string, since, until int64, tasks map[string]*retroTask, totals *RetroTotals) error {
 	rows, err := tx.Query(`WITH billed AS (
 			SELECT run_id, SUM(cost) cost FROM usage_ledger WHERE project_id=? AND kind='run' GROUP BY run_id
