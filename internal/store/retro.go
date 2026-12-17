@@ -46,6 +46,9 @@ type RetroDigest struct {
 	Issues    []RetroIssue   `json:"issues"`
 	Anomalies map[string]int `json:"anomalies,omitempty"` // patrol findings first seen in the period, by kind
 	Clean     []string       `json:"clean,omitempty"`     // done in the period with no rework and no conflict
+	// RejectKinds counts his rejection notes in the period by kind (visual, requirement, regression,
+	// process, other): what he still has to catch himself.
+	RejectKinds map[string]int `json:"rejectKinds,omitempty"`
 }
 
 type RetroTotals struct {
@@ -136,6 +139,15 @@ func (s *Store) Retro(projectID string, since, until int64) (*RetroDigest, error
 	feedback, err := retroPrototypeFeedback(tx, projectID, since, until)
 	if err != nil {
 		return nil, err
+	}
+	if err := retroRejectionNotes(tx, projectID, since, until, feedback); err != nil {
+		return nil, err
+	}
+	if d.RejectKinds, err = rejectionCounts(tx, projectID, since, until); err != nil {
+		return nil, err
+	}
+	if len(d.RejectKinds) == 0 {
+		d.RejectKinds = nil
 	}
 	for _, id := range order {
 		t := tasks[id]
@@ -258,7 +270,34 @@ func retroBacks(tx *sql.Tx, projectID string, since, until int64, tasks map[stri
 			t.notes = append(t.notes, note)
 		}
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	// A send-back from the "merge unverified changes" card updates that card instead of writing a rework
+	// line, so it was not counted at all: exactly the send-backs where the checks proved least.
+	cards, err := tx.Query(`SELECT json_extract(body,'$.taskId'), json_extract(body,'$.unverifiedMerge.returnedAt') FROM messages
+		WHERE conversation_id IN (?,?) AND kind='result' AND json_extract(body,'$.unverifiedMerge.state')='returned'
+		AND json_extract(body,'$.unverifiedMerge.returnedAt')>=? AND json_extract(body,'$.unverifiedMerge.returnedAt')<?`,
+		"group:"+projectID, "pm:"+projectID, since, until)
+	if err != nil {
+		return err
+	}
+	defer cards.Close()
+	for cards.Next() {
+		var id string
+		var at int64
+		if err := cards.Scan(&id, &at); err != nil {
+			return err
+		}
+		if t := tasks[id]; t != nil {
+			t.backs++
+			t.personBacks++
+			if t.firstBack == 0 || at < t.firstBack {
+				t.firstBack = at
+			}
+		}
+	}
+	return cards.Err()
 }
 
 // retroCosts adds each task's run cost in the period, and the part spent after its first send-back.
@@ -318,9 +357,47 @@ func retroPrototypeFeedback(tx *sql.Tx, projectID string, since, until int64) (m
 		if err := rows.Scan(&id, &fb); err != nil {
 			return nil, err
 		}
+		if strings.HasPrefix(fb, rejectPreamble) {
+			continue // sent back with notes: retroRejectionNotes quotes the notes themselves
+		}
 		out[id] = append(out[id], retroTrim(fb, 160))
 	}
 	return out, rows.Err()
+}
+
+// retroRejectionNotes adds his rejection notes of the period to feedback, one entry per rejection (so a
+// rejection still counts once), each note as 【kind】text.
+func retroRejectionNotes(tx *sql.Tx, projectID string, since, until int64, feedback map[string][]string) error {
+	rows, err := tx.Query(`SELECT task_id, batch, category, text FROM rejection_notes
+		WHERE project_id=? AND created>=? AND created<? ORDER BY created, batch, pos`, projectID, since, until)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	type key struct {
+		task  string
+		batch int64
+	}
+	var order []key
+	parts := map[key][]string{}
+	for rows.Next() {
+		var k key
+		var cat, text string
+		if err := rows.Scan(&k.task, &k.batch, &cat, &text); err != nil {
+			return err
+		}
+		if _, ok := parts[k]; !ok {
+			order = append(order, k)
+		}
+		parts[k] = append(parts[k], "【"+RejectCategoryNames[cat]+"】"+text)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, k := range order {
+		feedback[k.task] = append(feedback[k.task], retroTrim(strings.Join(parts[k], "；"), 240))
+	}
+	return nil
 }
 
 // retroConflicts: a task that conflicted RetroConflictRepeat+ times is a process problem; files that two or

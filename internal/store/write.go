@@ -465,7 +465,18 @@ func (s *Store) TaskActionByUser(id, action, reason, user string) (*model.Task, 
 	return s.taskAction(id, action, "user", reason, firstNonEmpty(user, "user"))
 }
 
-func (s *Store) taskAction(id, action, by, reason, actor string) (*model.Task, error) {
+// actionOpt carries what a send-back with notes adds to the plain "back" action (see RejectTask).
+type actionOpt struct {
+	report string   // replaces the generic send-back report the next round starts from
+	images []string // his images, claimed by the dispatch line
+	extra  func(tx *sql.Tx, now int64, t *model.Task) error
+}
+
+func (s *Store) taskAction(id, action, by, reason, actor string, opts ...actionOpt) (*model.Task, error) {
+	var opt actionOpt
+	if len(opts) > 0 {
+		opt = opts[0]
+	}
 	if action == "approve" {
 		// Approving a technical plan creates its dev tasks (in transactions of their own).
 		var kind string
@@ -554,16 +565,28 @@ func (s *Store) taskAction(id, action, by, reason, actor string) (*model.Task, e
 			closeDecisions(tx, id)
 			endRepair(tx, id) // the person wants changes: it waits for their merge click again
 			count := t.ReworkCount + 1
-			report := "你看过之后打回了，请按验收标准重新检查并修改。"
+			report := firstNonEmpty(opt.report, "你看过之后打回了，请按验收标准重新检查并修改。")
 			tx.Exec("UPDATE tasks SET state='ready', rework_count=?, last_report=?, parked_reason='', updated=? WHERE id=?", count, report, now, id)
+			if opt.extra != nil {
+				if err := opt.extra(tx, now, t); err != nil {
+					return err
+				}
+			}
 			if err := queueRun(tx, now, id, initialRunKind(t.Kind), t.BotID, 1); err != nil {
 				return err
 			}
 			if cardUpdated {
 				return nil
 			}
-			_, err := insertMessage(tx, now, "group:"+t.ProjectID, "pm", "dispatch", map[string]any{"to": t.BotID, "taskId": id, "title": t.Title, "note": fmt.Sprintf("被你打回（第 %d 次），请重新检查", count), "criteria": len(t.Criteria), "rework": true})
-			return err
+			note := fmt.Sprintf("被你打回（第 %d 次），请重新检查", count)
+			if opt.report != "" {
+				note = fmt.Sprintf("被你打回（第 %d 次），意见逐条见任务", count)
+			}
+			msg, err := insertMessage(tx, now, "group:"+t.ProjectID, "pm", "dispatch", map[string]any{"to": t.BotID, "taskId": id, "title": t.Title, "note": note, "criteria": len(t.Criteria), "rework": true})
+			if err != nil {
+				return err
+			}
+			return claimImages(tx, msg.ConversationID, msg.ID, opt.images)
 		case "pause":
 			// Stop work on the task for now: it gives up its slot, its open questions are put away and it
 			// no longer counts as waiting on the person. Resume picks it up where it was paused.

@@ -1296,6 +1296,16 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				sp.Writes = knowledgeWrites(tx, c.taskID)
 			}
 			if c.kind == "dev" || c.kind == "design" {
+				// The images and screenshots of his latest rejection, which the report refers to.
+				have := map[string]bool{}
+				for _, f := range sp.Files {
+					have[f.Path] = true
+				}
+				for _, f := range rejectionFiles(tx, c.taskID, c.kind == "dev") {
+					if !have[f.Path] {
+						sp.Files = append(sp.Files, f)
+					}
+				}
 				// The person's reference images (design mockups) go along as files.
 				if files, section := refImages(tx, c.taskID, c.kind); len(files) > 0 {
 					sp.Files = append(sp.Files, files...)

@@ -91,6 +91,7 @@ func retroNote(j *store.RetroJob) string {
 2. 做得好的：一次就过的任务有什么共同点，一两句。
 3. 怎么改：以后都该遵守的做法，用 propose_knowledge 提成 rules/ 下的规则（他批准才生效，同一件事别重复提）；流程或任务安排上的建议直接说。
 4. 上期的规则管用吗：对照 rules 的批准时间，看它针对的那类问题在 previous 和这周有没有变少，管用就说管用，没用就建议改或撤。没有 rules 就省略这一段。
+digest.rejectKinds 是他这周打回意见按类型的条数（visual 视觉、requirement 需求理解、regression 回归、process 流程、other 其他）：这是机器没拦住、靠他自己发现的问题，在第 1 段里说哪一类最多、为什么没被检查拦住、能不能加一道检查。
 env_failure 是网络、引擎进程、工作区这类环境故障，不是任务或 bot 能力的问题，归到环境，建议修空间或引擎，不要建议重做任务。
 数字只用清单里的，不要自己估。细节多时正文只留结论和最要紧的三条，其余放进 <details>…</details>。
 `)
