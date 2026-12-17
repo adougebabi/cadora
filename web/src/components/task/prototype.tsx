@@ -1,13 +1,12 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { ExternalLink, Loader2 } from 'lucide-react'
+import { ExternalLink } from 'lucide-react'
 import { toast } from 'sonner'
-import { EmptyState, Pill, QueryView, Segmented } from '@/components/common'
+import { QueryView } from '@/components/common'
+import { Action, ActionRow, Badge, EmptyState, Inset, Segmented } from '@/components/patterns'
 import { CodeDesignCard, FeedbackSheet, isCodeDesign } from '@/components/design/card'
-import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { api } from '@/lib/backend'
 import { previewPages, previewSrc } from '@/lib/preview'
 import { usePrototype, usePrototypeInfo, useTaskAction } from '@/lib/queries'
@@ -32,6 +31,7 @@ async function earlierVersions(task: Task, latest: number, signal: AbortSignal) 
   return [...versions.values()].sort((a, b) => a.version - b.version)
 }
 
+const previewWidths = ['375', '768', '1280'].map(value => ({ value, label: value }))
 const loading = <Skeleton className="h-[50svh] w-full rounded-lg" />
 
 export function TaskPrototype({ task, currentId }: { task: Task; currentId: string }) {
@@ -44,43 +44,57 @@ export function TaskPrototype({ task, currentId }: { task: Task; currentId: stri
     enabled: latest > 1,
     staleTime: Infinity,
   })
-  const [version, setVersion] = useState<number>()
-  const previous = history.data?.find(m => m.version === version)
+  const [version, setVersion] = useState<string>()
+  const versionPanelId = useId()
+  const previous = history.data?.find(m => String(m.version) === version)
   const id = previous?.prototypeId ?? currentId
   const old = usePrototypeInfo(previous?.prototypeId)
   const [width, setWidth] = useState('375')
 
+  const selectedVersion = String(previous?.version ?? latest)
+  const versions = [...(history.data ?? []).map(m => m.version), latest]
+
   return (
-    <DetailCard title="原型预览" action={
-      <a href={`#/proto/${id}?task=${task.id}`} target="_blank" rel="noopener noreferrer"
-        className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-sm font-medium hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50">
-        在新窗口打开 <ExternalLink className="size-4" aria-hidden />
-      </a>
-    }>
+    <DetailCard title="原型预览" width="wide">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {current.data && <Tabs className="min-w-0 max-w-full" value={previous?.version ?? latest} onValueChange={setVersion}>
-          <TabsList aria-label="原型版本" className="max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto">
-            {[...(history.data ?? []).map(m => m.version), latest].map(v => (
-              <TabsTrigger key={v} value={v} className="min-h-11 flex-none px-3 tabular-nums">{t('proto.version', { v })}</TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>}
-        <div className="tabular-nums [&_button]:min-h-11">
-          <Segmented label={t('proto.width')} value={width} onChange={setWidth}
-            options={['375', '768', '1280'].map(value => ({ value, label: value }))} />
-        </div>
+        <Segmented as="radio" label={t('proto.width')} value={width} onChange={setWidth} options={previewWidths} />
+        <Action nativeButton={false} render={<a href={`#/proto/${id}?task=${task.id}`} target="_blank" rel="noopener noreferrer" />}>
+          在新窗口打开 <ExternalLink aria-hidden />
+        </Action>
       </div>
-      {history.isError && <Button variant="outline" size="touch" onClick={() => history.refetch()}>重新加载历史版本</Button>}
-      <QueryView query={previous ? old : current} loading={loading} empty={<EmptyState title={t('proto.missing')} />}>
-        {info => {
-          if (!info) return null
-          // Archived messages can share a preview ID. Never present a newer build as the old one.
-          const record = previous && previous.version !== info.version
-            ? { ...previous, id, screenshots: previous.screenshots ?? [] }
-            : info
-          return <Revision key={record.version} info={record} width={Number(width)} task={task} current={!previous} />
-        }}
-      </QueryView>
+      {current.data && (
+        <Segmented
+          as="tabs"
+          label="原型版本"
+          value={selectedVersion}
+          onChange={setVersion}
+          className="self-start"
+          options={versions.map(v => ({
+            value: String(v),
+            label: t('proto.version', { v }),
+            id: `${versionPanelId}-${v}`,
+            'aria-controls': v === Number(selectedVersion) ? versionPanelId : undefined,
+          }))}
+        />
+      )}
+      {history.isError && <Action className="self-start" onClick={() => history.refetch()}>重新加载历史版本</Action>}
+      <div
+        id={versionPanelId}
+        role={current.data ? 'tabpanel' : undefined}
+        aria-labelledby={current.data ? `${versionPanelId}-${selectedVersion}` : undefined}
+        className="grid min-w-0 gap-4"
+      >
+        <QueryView query={previous ? old : current} loading={loading} empty={<EmptyState scope="section" reason="new" title={t('proto.missing')} />}>
+          {info => {
+            if (!info) return null
+            // Archived messages can share a preview ID. Never present a newer build as the old one.
+            const record = previous && previous.version !== info.version
+              ? { ...previous, id, screenshots: previous.screenshots ?? [] }
+              : info
+            return <Revision key={record.version} info={record} width={Number(width)} task={task} current={!previous} />
+          }}
+        </QueryView>
+      </div>
     </DetailCard>
   )
 }
@@ -88,6 +102,7 @@ export function TaskPrototype({ task, currentId }: { task: Task; currentId: stri
 function Revision({ info, width, task, current }: { info: PrototypeInfo; width: number; task: Task; current: boolean }) {
   const { t } = useTranslation()
   const [page, setPage] = useState<string>()
+  const pagePanelId = useId()
   const pages = previewPages(info.screenshots)
   if (!pages.length) pages.push({ path: '/', name: '首页' })
   const path = page ?? pages[0].path
@@ -98,29 +113,36 @@ function Revision({ info, width, task, current }: { info: PrototypeInfo; width: 
   return (
     <>
       {live && (
-        <Tabs value={path} onValueChange={setPage}>
-          <TabsList variant="line" aria-label={t('design.previewPage')} className="max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto">
-            {pages.map(p => (
-              <TabsTrigger key={p.path} value={p.path} title={p.path} className="min-h-11 max-w-full flex-none px-3">
-                <span className="truncate">{p.name || p.path}</span>
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+        <Segmented
+          as="tabs"
+          label={t('design.previewPage')}
+          value={path}
+          onChange={setPage}
+          className="justify-self-start"
+          options={pages.map((p, i) => ({
+            value: p.path,
+            label: p.name || p.path,
+            id: `${pagePanelId}-${i}`,
+            'aria-controls': p.path === path ? pagePanelId : undefined,
+          }))}
+        />
       )}
-      {site ? <Frame key={site} src={site} width={width} /> : live ? <HtmlPrototype id={info.id} path={path} width={width} /> :
-        <p className="text-sm text-muted-foreground">此版本没有可交互的预览</p>}
+      {live ? (
+        <div id={pagePanelId} role="tabpanel" aria-labelledby={`${pagePanelId}-${pages.findIndex(p => p.path === path)}`}>
+          {site ? <Frame key={site} src={site} width={width} /> : <HtmlPrototype id={info.id} path={path} width={width} />}
+        </div>
+      ) : <p className="text-sm text-muted-foreground">此版本没有可交互的预览</p>}
       {waiting ? <Review version={info.version} taskId={task.id} /> : (
-        <Pill tone={info.state === 'approved' ? 'success' : 'neutral'}>
+        <Badge className="justify-self-start" tone={info.state === 'approved' ? 'success' : 'neutral'}>
           {{ approved: '已通过', rejected: '已退回', skipped: '已跳过', draft: '草稿' }[info.state]}
-        </Pill>
+        </Badge>
       )}
-      <details open={!live || !!info.feedbackImages?.length} className="rounded-lg bg-muted/50">
+      <Inset render={<details open={!live || !!info.feedbackImages?.length} />}>
         <summary className="min-h-11 cursor-pointer rounded-lg px-3 py-3 text-sm font-medium hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50">
           设计说明{shots.length > 0 && `与截图（${shots.length} 张）`}
         </summary>
         <CodeDesignCard {...info} screenshots={shots} variant="task" canAct={false} className="rounded-lg border-0 bg-transparent" />
-      </details>
+      </Inset>
     </>
   )
 }
@@ -129,7 +151,7 @@ function HtmlPrototype({ id, path, width }: { id: string; path: string; width: n
   const { t } = useTranslation()
   const proto = usePrototype(id)
   return (
-    <QueryView query={proto} loading={loading} isEmpty={x => !x.url && !x.html} empty={<EmptyState title={t('proto.missing')} />}>
+    <QueryView query={proto} loading={loading} isEmpty={x => !x.url && !x.html} empty={<EmptyState scope="section" reason="new" title={t('proto.missing')} />}>
       {x => <Frame key={path} src={x.url && previewSrc(x.url, path)} html={x.html} width={width} />}
     </QueryView>
   )
@@ -160,16 +182,19 @@ function Review({ taskId, version }: { taskId: string; version: number }) {
   const action = useTaskAction()
   const [open, setOpen] = useState(false)
   return (
-    <div className="flex flex-wrap justify-end gap-2">
-      <Button size="touch" variant="outline" disabled={action.isPending} onClick={() => setOpen(true)}>{t('proto.changes')}</Button>
-      <Button size="touch" disabled={action.isPending} aria-busy={action.isPending}
-        onClick={() => action.mutate({ taskId, action: 'approve' }, {
-          onSuccess: () => toast.success(t('toast.approvedDesign', { task: taskId })),
-          onError: error => toast.error(error.message),
-        })}>
-        {action.isPending && <Loader2 className="animate-spin" aria-hidden />}{t('design.approve')}
-      </Button>
+    <>
+      <ActionRow
+        others={[{ children: t('proto.changes'), disabled: action.isPending, onClick: () => setOpen(true) }]}
+        primary={{
+          children: t('design.approve'),
+          busy: action.isPending,
+          onClick: () => action.mutate({ taskId, action: 'approve' }, {
+            onSuccess: () => toast.success(t('toast.approvedDesign', { task: taskId })),
+            onError: error => toast.error(error.message),
+          }),
+        }}
+      />
       <FeedbackSheet version={version} open={open} onOpenChange={setOpen} taskId={taskId} hint={t('design.feedbackHint')} />
-    </div>
+    </>
   )
 }

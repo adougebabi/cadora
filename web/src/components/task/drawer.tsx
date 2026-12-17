@@ -1,6 +1,6 @@
 import { useEffect, type ReactElement, type ReactNode } from 'react'
 import { X } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { Action } from '@/components/patterns'
 import { Drawer, DrawerClose, DrawerContent, DrawerTitle, DrawerTrigger } from '@/components/ui/drawer'
 
 export type TaskOverlayProps = {
@@ -41,8 +41,8 @@ function TaskDrawerHeader({ title }: { title: string }) {
 
   return (
     <div className="my-1 flex shrink-0 items-center justify-between gap-3">
-      <DrawerTitle>{title}</DrawerTitle>
-      <DrawerClose render={<Button type="button" variant="ghost" size="icon-touch" aria-label="关闭" />}>
+      <DrawerTitle className="min-w-0 truncate" title={title}>{title}</DrawerTitle>
+      <DrawerClose render={<Action variant="ghost" iconOnly aria-label="关闭" />}>
         <X />
       </DrawerClose>
     </div>

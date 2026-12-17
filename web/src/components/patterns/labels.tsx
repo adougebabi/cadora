@@ -63,9 +63,10 @@ type TagProps = Omit<useRender.ComponentProps<'span'>, 'children'> & {
   onRemove: NonNullable<ActionProps['onClick']>
   removeLabel: string
   removeRef?: ActionProps['ref']
+  removeDisabled?: boolean
 }
 
-export function Tag({ label, onRemove, removeLabel, removeRef, render, ...props }: TagProps) {
+export function Tag({ label, onRemove, removeLabel, removeRef, removeDisabled, render, ...props }: TagProps) {
   return useRender({
     defaultTagName: 'span',
     render,
@@ -83,6 +84,7 @@ export function Tag({ label, onRemove, removeLabel, removeRef, render, ...props 
             data-pattern-label="remove"
             aria-label={removeLabel}
             onClick={onRemove}
+            disabled={removeDisabled}
           >
             <X aria-hidden="true" />
           </Action>
