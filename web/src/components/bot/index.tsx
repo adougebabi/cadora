@@ -14,9 +14,9 @@ import { botStatusTone } from '@/lib/status'
 import { useAllBots, useEngines, useSpaces, useTasks, useUpdateBot } from '@/lib/queries'
 import { unavailable } from '@/lib/types'
 import { instanceStatus } from '@/lib/types'
-import { EngineSelect } from './add-bot'
+import { EngineBindingSelect, EngineSelect, engineBindingChoices } from './add-bot'
 import { useUi } from '@/store/ui'
-import type { Bot, TaskSize } from '@/lib/types'
+import type { Bot, BotPatch, TaskSize } from '@/lib/types'
 import { BotQuotaCard } from '@/components/quota'
 import { TierTable } from './tier-table'
 import { ReviewHours } from './review-hours'
@@ -69,7 +69,7 @@ function EngineChoice({ bot }: { bot: Bot }) {
     const next = levels.includes(l) ? levels.filter((x) => x !== l) : [...levels, l]
     update.mutate({ id: bot.id, patch: { levels: next } }, { onSuccess: () => toast.success(t('settings.saved')), onError: (e) => toast.error(e.message) })
   }
-  const set = (patch: { engineKey?: string; fallbackEngine?: string }, done: string) =>
+  const set = (patch: BotPatch, done: string) =>
     update.mutate({ id: bot.id, patch }, { onSuccess: () => toast.success(done), onError: (e) => toast.error(e.message) })
   return (
     <Card>
@@ -83,18 +83,28 @@ function EngineChoice({ bot }: { bot: Bot }) {
           {t('bot.pmNoModel')}
         </p>
       )}
-      {(spaces.data ?? []).filter(s => projectSpaces.includes(s.id)).map(s =>
+      {(spaces.data ?? []).filter(s => s.id === bot.engineBinding?.spaceId).map(s =>
         s.engines.filter(e => bot.engineKey !== 'api' && e.name === bot.engine && e.state === 'limited' && list.some(item => item.label === e.name)).map(e => (
           <dl key={s.id + e.name} className="text-[13px]">
             <EngineLimit spaceId={s.id} spaceName={s.name} engine={e} />
           </dl>
         )))}
-      <EngineSelect list={list} value={bot.engineKey ?? ''} current={bot.engine} spaces={projectSpaces}
-        disabled={update.isPending} close={close}
-        change={key => {
-          const e = list.find(item => item.key === key)
-          if (e && !unavailable(e)) set({ engineKey: key, ...(key === bot.fallbackEngine ? { fallbackEngine: '' } : {}) }, t('bot.engineSwitched', { engine: e.label }))
-        }} />
+      {pm && spaces.data?.length === 0 ? (
+        <EngineSelect list={list} value={bot.engineKey ?? ''} current={bot.engine} spaces={projectSpaces}
+          disabled={update.isPending} close={close}
+          change={key => set({ engineKey: key }, t('settings.saved'))} />
+      ) : (
+        <EngineBindingSelect choices={engineBindingChoices(list, projectSpaces)} current={bot.engineBinding}
+          disabled={update.isPending} change={binding => set(
+            { engineKey: binding.engineKey, engineSpaceId: binding.spaceId },
+            t('bot.engineSwitched', { engine: binding.engineName }),
+          )} />
+      )}
+      {bot.engineBinding && (
+        <p className="text-xs text-muted-foreground">
+          {bot.engineBinding.available ? '绑定引擎可用' : '绑定引擎不可用'}
+        </p>
+      )}
       {pm && (
         <div className="flex min-h-11 items-center justify-between gap-2 text-[13px] text-muted-foreground">
           {!list.some(e => !unavailable(e)) ? t('bot.noApiEngine') : <span />}

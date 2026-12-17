@@ -369,14 +369,15 @@ func (s *Server) webSpaceRoutes(a func(string, handler)) {
 	})
 	a("POST /api/v1/projects/{p}/bots", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		var in struct {
-			Role   string `json:"role"`
-			Name   string `json:"name"`
-			Engine string `json:"engine"`
+			Role    string `json:"role"`
+			Name    string `json:"name"`
+			Engine  string `json:"engine"`
+			SpaceID string `json:"engineSpaceId"`
 		}
 		if err := decode(r, &in, 4<<10); err != nil {
 			return nil, err
 		}
-		return s.Store.AddBot(r.PathValue("p"), in.Role, in.Name, in.Engine)
+		return s.Store.AddBoundBot(r.PathValue("p"), in.Role, in.Name, in.SpaceID, in.Engine)
 	})
 	a("GET /api/v1/engines", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) {
 		return s.Store.Engines()

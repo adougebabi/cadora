@@ -471,6 +471,9 @@ func (s *Store) DeleteSpace(id string) error {
 		if _, err := tx.Exec("UPDATE bots SET space_id='' WHERE space_id=?", id); err != nil {
 			return err
 		}
+		if _, err := tx.Exec("UPDATE bots SET engine_space_id='' WHERE engine_space_id=?", id); err != nil {
+			return err
+		}
 		if err := dropSpaceFromSettings(tx, id, ""); err != nil {
 			return err
 		}

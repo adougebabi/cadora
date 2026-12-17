@@ -158,6 +158,9 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 			if !spaceAllowed(tx, projectID, sp.id, q.kind, st) {
 				continue
 			}
+			if (agent && q.pinned || q.kind == "verify") && q.bot != "" && !botBoundToSpace(tx, q.bot, sp.id) {
+				continue
+			}
 			allowed = append(allowed, sp)
 			if sp.state != "online" {
 				continue
@@ -181,7 +184,13 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 				}
 				continue
 			}
-			if !agent || engineUsable(tx, sp.id, q.engine, q.bot) || (q.fallback != "" && engineUsable(tx, sp.id, q.fallback, q.bot)) {
+			if q.kind == "verify" && q.bot != "" {
+				if verifyEngineUsable(tx, sp.id, q.engine, q.bot) {
+					withEngine = append(withEngine, sp)
+				}
+				continue
+			}
+			if !agent || engineUsable(tx, sp.id, q.engine, q.bot) || engineUsable(tx, sp.id, q.fallback, q.bot) {
 				withEngine = append(withEngine, sp)
 			}
 		}

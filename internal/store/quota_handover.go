@@ -53,7 +53,7 @@ func botQuotaHold(tx *sql.Tx, projectID, botID, kind string) (quotaHold, bool) {
 	rows.Close()
 	var hold quotaHold
 	for _, x := range spaces {
-		if !spaceAllowed(tx, projectID, x.id, kind, p.Settings) {
+		if !botBoundToSpace(tx, botID, x.id) || !spaceAllowed(tx, projectID, x.id, kind, p.Settings) {
 			continue
 		}
 		// T-266: the plain API engine stands for each of its instances (each has its own account).

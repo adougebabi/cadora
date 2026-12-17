@@ -12,7 +12,7 @@ import { ApiError } from '@/lib/http'
 import { applyMoveToTasks, isOpenTask, normalizePriority, normalizeSize, sortByQueue } from '@/lib/queue'
 import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, PrototypeInfo } from '@/lib/types'
 import { unavailable } from '@/lib/types'
-import type { Bot, ChatImage, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Memory, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TaskUsage, TextMessage } from '@/lib/types'
+import type { Bot, BotPatch, ChatImage, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Memory, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TaskUsage, TextMessage } from '@/lib/types'
 
 // Project memory in the demo (design §7.7).
 const mockMemories: Partial<Record<string, Memory[]>> = {
@@ -204,6 +204,29 @@ function engineFields(key: string) {
   return { engineKey: key, engine: instance?.name ?? labels[key] ?? key, model: instance?.model }
 }
 
+function mockEngineBinding(key: string, spaceId: string | undefined) {
+  const space = db.spaces.find(s => s.id === spaceId)
+  if (!space) return null
+  const instance = instances.find(i => i.key === key)
+  const engineName = instance?.name ?? labels[key] ?? key
+  return {
+    spaceId: space.id,
+    spaceName: space.name,
+    engineKey: key,
+    engineName,
+    available: space.state === 'online' && (!instance || instance.enabled && instance.ready) &&
+      space.engines.some(e => (instance ? e.instanceId === key : e.name === engineName) && e.state === 'ok'),
+  }
+}
+
+function withMockBinding(bot: Bot): Bot {
+  if (!bot.engineKey) return bot
+  const spaceId = bot.engineBinding === undefined
+    ? bot.spaceId ?? db.spaces.find(space => space.projects.includes(bot.projectId))?.id
+    : bot.engineBinding?.spaceId
+  return { ...bot, engineBinding: mockEngineBinding(bot.engineKey, spaceId) }
+}
+
 /** Validate and merge v into item, as the server does (store/api_instances.go). */
 function applyInstance(item: ApiInstance, v: Partial<ApiInstanceInput>) {
   const name = (v.name ?? item.name).trim()
@@ -374,8 +397,8 @@ export const api = {
       inbox: { data: db.inbox },
     },
   }),
-  bots: (projectId: string) => respond(db.bots.filter((b) => b.projectId === projectId), []),
-  allBots: () => respond(db.bots, []),
+  bots: (projectId: string) => respond(db.bots.filter(b => b.projectId === projectId).map(withMockBinding), []),
+  allBots: () => respond(db.bots.map(withMockBinding), []),
   tasks: (projectId: string) => respond(db.tasks.filter((t) => t.projectId === projectId).map(withGate), []),
   taskLabelChoices: (projectId: string) => respond({
     presets,
@@ -1045,9 +1068,9 @@ export const api = {
     const sp = db.spaces.find((x) => x.id === spaceId)
     if (sp) sp.projects = sp.projects.filter((p) => p !== projectId)
   },
-  async addBot(projectId: string, v: { role: Role; name: string; engine: string }) {
+  async addBot(projectId: string, v: { role: Role; name: string; engine: string; engineSpaceId: string }) {
     await wait(200)
-    const b: Bot = { id: nextId('bot'), projectId, role: v.role, name: v.name, ...engineFields(v.engine), status: 'idle', lastSeen: Date.now(), costToday: 0, enabled: true, avatar: { seed: seq, shape: 'round' } }
+    const b: Bot = { id: nextId('bot'), projectId, role: v.role, name: v.name, ...engineFields(v.engine), engineBinding: mockEngineBinding(v.engine, v.engineSpaceId), status: 'idle', lastSeen: Date.now(), costToday: 0, enabled: true, avatar: { seed: seq, shape: 'round' } }
     db.bots.push(b)
     notify()
     return b
@@ -1097,7 +1120,7 @@ export const api = {
     return structuredClone(p)
   },
 
-  async updateBot(id: string, patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine' | 'engineKey' | 'levels' | 'tiers'>>) {
+  async updateBot(id: string, patch: BotPatch) {
     await wait(150)
     const member = bot(id)
     if (!member) throw new ApiError(404, 'NOT_FOUND', '找不到这个智能体')
@@ -1107,7 +1130,13 @@ export const api = {
       if (patch.fallbackEngine && !patch.fallbackEngine.startsWith('api:')) throw new ApiError(400, 'INVALID', 'PM 的备用引擎只能是 API 引擎')
     }
     if (patch.fallbackEngine) engineFields(patch.fallbackEngine)
-    Object.assign(member, patch.engineKey ? { ...patch, tiers: patch.tiers ?? {}, ...engineFields(patch.engineKey) } : patch)
+    const { engineSpaceId, ...fields } = patch
+    Object.assign(member, fields.engineKey ? {
+      ...fields,
+      tiers: fields.tiers ?? {},
+      ...engineFields(fields.engineKey),
+      engineBinding: mockEngineBinding(fields.engineKey, engineSpaceId ?? member.engineBinding?.spaceId),
+    } : fields)
     return structuredClone(member)
   },
 

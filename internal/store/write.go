@@ -132,18 +132,22 @@ func (s *Store) MarkRead(conversationID string) error {
 
 // BotPatch holds the fields a person may change on a bot.
 type BotPatch struct {
-	Name     *string       `json:"name"`
-	Avatar   *model.Avatar `json:"avatar"`
-	Enabled  *bool         `json:"enabled"`
-	Fallback *string       `json:"fallbackEngine"` // engine key, or "" for none
-	Engine   *string       `json:"engineKey"`      // switch the bot to another engine (key)
-	Levels   *[]string     `json:"levels"`         // task sizes it takes from the pool; empty: any
+	Name        *string       `json:"name"`
+	Avatar      *model.Avatar `json:"avatar"`
+	Enabled     *bool         `json:"enabled"`
+	Fallback    *string       `json:"fallbackEngine"` // engine key, or "" for none
+	Engine      *string       `json:"engineKey"`
+	EngineSpace *string       `json:"engineSpaceId"`
+	Levels      *[]string     `json:"levels"` // task sizes it takes from the pool; empty: any
 	// Tiers replaces the bot's model ladder (small/medium/large → model, effort). Switching the engine
 	// without sending tiers clears the ladder: another engine's model names mean nothing.
 	Tiers *map[string]model.ModelTier `json:"tiers"`
 }
 
 func (s *Store) UpdateBot(id string, p BotPatch) (*model.Bot, error) {
+	if p.EngineSpace != nil && p.Engine == nil {
+		return nil, fail(400, "INVALID", "engineSpaceId and engineKey must be supplied together")
+	}
 	if p.Name != nil {
 		n := strings.TrimSpace(*p.Name)
 		if n == "" || utf8.RuneCountInString(n) > 16 {
@@ -183,8 +187,6 @@ func (s *Store) UpdateBot(id string, p BotPatch) (*model.Bot, error) {
 			}
 		}
 		tiers = encodeJSON(clean)
-	} else if p.Engine != nil {
-		tiers = "{}"
 	}
 	var engineLabelNew any
 	if p.Engine != nil {
@@ -218,6 +220,22 @@ func (s *Store) UpdateBot(id string, p BotPatch) (*model.Bot, error) {
 				return err
 			}
 		}
+		var space any
+		if p.Engine != nil {
+			var projectID string
+			var current sql.NullString
+			err := tx.QueryRow("SELECT project_id, engine_space_id FROM bots WHERE id=? AND deleted=0", id).Scan(&projectID, &current)
+			if errors.Is(err, sql.ErrNoRows) {
+				return notFound("bot", id)
+			}
+			if err != nil {
+				return err
+			}
+			space, err = botBindingSpace(tx, projectID, *p.Engine, p.EngineSpace, current)
+			if err != nil {
+				return err
+			}
+		}
 		res, err := tx.Exec(`UPDATE bots SET
 			name = COALESCE(?, name),
 			avatar = COALESCE(?, avatar),
@@ -225,9 +243,10 @@ func (s *Store) UpdateBot(id string, p BotPatch) (*model.Bot, error) {
 			fallback_engine = COALESCE(?, fallback_engine),
 			engine = COALESCE(?, engine),
 			engine_key = COALESCE(?, engine_key),
+			engine_space_id = COALESCE(?, engine_space_id),
 			levels = COALESCE(?, levels),
-			tiers = COALESCE(?, tiers) WHERE id=? AND deleted=0`,
-			nullable(p.Name), nullableJSON(p.Avatar), nullable(p.Enabled), nullable(p.Fallback), engineLabelNew, nullable(p.Engine), levels, tiers, id)
+			tiers = COALESCE(?, CASE WHEN ? <> engine_key THEN '{}' ELSE tiers END) WHERE id=? AND deleted=0`,
+			nullable(p.Name), nullableJSON(p.Avatar), nullable(p.Enabled), nullable(p.Fallback), engineLabelNew, nullable(p.Engine), space, levels, tiers, nullable(p.Engine), id)
 		if err != nil {
 			return err
 		}
@@ -243,7 +262,7 @@ func (s *Store) UpdateBot(id string, p BotPatch) (*model.Bot, error) {
 			// A fallback equal to the new engine means nothing.
 			tx.Exec("UPDATE bots SET fallback_engine='' WHERE id=? AND fallback_engine=?", id, *p.Engine)
 			// Runs waiting for the old engine's quota now wait for the new engine (the sweep resumes them
-			// as soon as some space can run it). Queued runs already follow the bot's engine.
+			// as soon as the bound space can run it). Queued runs already follow the bot's engine.
 			if _, err := tx.Exec("UPDATE runs SET engine=? WHERE bot_id=? AND state='suspended'", engineLabelNew, id); err != nil {
 				return err
 			}

@@ -1,3 +1,4 @@
+import type { BotPatch } from './types'
 import { useCallback, useContext, useEffect, useMemo } from 'react'
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { api, isMock } from './backend'
@@ -298,7 +299,7 @@ export function useToggleSpace(projectId: string) {
 }
 export function useAddBot(projectId: string) {
   const done = useInvalidateAll()
-  return useMutation({ mutationFn: (v: { role: Role; name: string; engine: string }) => api.addBot(projectId, v), onSuccess: done })
+  return useMutation({ mutationFn: (v: { role: Role; name: string; engine: string; engineSpaceId: string }) => api.addBot(projectId, v), onSuccess: done })
 }
 export function useSaveEngine() {
   const done = useInvalidateAll()
@@ -742,9 +743,9 @@ export function useMoveTask(projectId: string) {
 export function useUpdateBot() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (v: { id: string; patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine' | 'engineKey' | 'levels' | 'tiers'>> }) => api.updateBot(v.id, v.patch),
+    mutationFn: (v: { id: string; patch: BotPatch }) => api.updateBot(v.id, v.patch),
     onMutate: async (v) => {
-      if (v.patch.avatar) return // Keep the draft private until the server accepts it.
+      if (v.patch.avatar || v.patch.engineKey) return // The server returns the saved binding and display label together.
       await qc.cancelQueries({ queryKey: ['bots'] })
       const prev = qc.getQueriesData<Bot[]>({ queryKey: ['bots'] })
       qc.setQueriesData<Bot[]>({ queryKey: ['bots'] }, (old) =>

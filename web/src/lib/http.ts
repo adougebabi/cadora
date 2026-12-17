@@ -1,5 +1,5 @@
 // Client for the control plane API (/api/v1). Same surface as the mock in src/mock/api.ts.
-import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, Bot, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineApi, EngineApiInput, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderSettings, QueueEntry, Role, Run, Space, Spend, StepSkip, Task, TextMessage, Verification, KnowledgeView, Memory, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey } from './types'
+import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, Bot, BotPatch, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineApi, EngineApiInput, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderSettings, QueueEntry, Role, Run, Space, Spend, StepSkip, Task, TextMessage, Verification, KnowledgeView, Memory, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey } from './types'
 import { apiInstanceKeyOf } from './types'
 import { clearSidebarCache } from './sidebar-cache'
 import { backoffDelay, dedupe, markInFlightStale } from './request'
@@ -142,7 +142,7 @@ export const httpApi = {
   draftDoc: (projectId: string) => call<Proposal>('POST', `/projects/${enc(projectId)}/docs/draft`),
   assignSpace: (projectId: string, spaceId: string) => call('PUT', `/projects/${enc(projectId)}/spaces/${enc(spaceId)}`),
   unassignSpace: (projectId: string, spaceId: string) => call('DELETE', `/projects/${enc(projectId)}/spaces/${enc(spaceId)}`),
-  addBot: (projectId: string, v: { role: Role; name: string; engine: string }) => call<Bot>('POST', `/projects/${enc(projectId)}/bots`, v),
+  addBot: (projectId: string, v: { role: Role; name: string; engine: string; engineSpaceId: string }) => call<Bot>('POST', `/projects/${enc(projectId)}/bots`, v),
   engines: () => call<EngineChoice[]>('GET', '/engines'),
   saveEngine: (v: CustomEngine) => call<CustomEngine>('PUT', `/engines/${enc(v.key)}`, v),
   deleteEngine: (key: string) => call('DELETE', `/engines/${enc(key)}`),
@@ -164,7 +164,7 @@ export const httpApi = {
   restoreBot: (id: string) => call<Bot>('POST', `/bots/${enc(id)}/restore`),
   branches: (projectId: string) => call<Branches>('GET', `/projects/${enc(projectId)}/branches`),
   setTargetBranch: (projectId: string, branch: string) => call<Project>('PUT', `/projects/${enc(projectId)}/target-branch`, { branch }),
-  updateBot: (id: string, patch: Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine' | 'engineKey' | 'levels' | 'tiers'>>) => call<Bot>('PATCH', `/bots/${enc(id)}`, patch),
+  updateBot: (id: string, patch: BotPatch) => call<Bot>('PATCH', `/bots/${enc(id)}`, patch),
   spend: (projectId: string) => call<Spend>('GET', `/projects/${enc(projectId)}/spend`),
   botQuota: (botId: string, window: QuotaWindowKey, signal?: AbortSignal) =>
     call<BotQuota>('GET', `/bots/${enc(botId)}/quota?window=${enc(window)}`, undefined, signal),
