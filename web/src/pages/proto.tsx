@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useParams, useRouter, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { ExternalLink } from 'lucide-react'
+import { Action } from '@/components/patterns'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { BubbleImages } from '@/components/chat/images'
@@ -157,10 +158,10 @@ export default function ProtoPage() {
           <Button variant="outline" size="touch" className="flex-1" onClick={() => setOpen(true)}>
             {t('proto.changes')}
           </Button>
-          <Button
-            size="touch"
-            className="flex-[2]"
-            disabled={act.isPending}
+          <Action
+            variant="primary"
+            className="flex-[2]!"
+            busy={act.isPending}
             onClick={() =>
               act.mutate(
                 { taskId: tid, action: 'approve' },
@@ -174,7 +175,7 @@ export default function ProtoPage() {
             }
           >
             {t('proto.approve')}
-          </Button>
+          </Action>
         </div>
       )}
       {tid && <FeedbackSheet version={p?.version ?? 0} open={open} onOpenChange={setOpen} taskId={tid} onSuccess={() => router.history.back()} />}

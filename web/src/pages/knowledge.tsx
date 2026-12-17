@@ -77,17 +77,20 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
     setSearch('')
     void navigate({search: {tab: next === 'overview' ? undefined : next}, hash:initial.group ?? ''})
   }
+  const refresh = <Action variant="ghost" iconOnly aria-label="刷新知识" disabled={query.isFetching} aria-busy={query.isFetching} onClick={() => query.refetch()}>
+    <RefreshCw className={cn(query.isFetching && 'animate-spin motion-reduce:animate-none')} />
+  </Action>
   const sync = k && <div className={cn('flex items-center gap-1.5 whitespace-nowrap',meta)}>
     {k.sha ? <>
       <span className="size-2 rounded-full bg-success"/>.cadora/ · <code>{k.sha.slice(0,7)}</code>
       {k.at > 0 ? <span>· <TimeAgo at={k.at}/>同步</span> : '未返回同步时间'}
     </> : '仓库尚未同步'}
-    <Button variant="ghost" size="icon-touch" className="sm:pointer-fine:size-8" aria-label="刷新知识" disabled={query.isFetching} aria-busy={query.isFetching} onClick={() => query.refetch()}><RefreshCw className={cn('size-3.5!', query.isFetching && 'animate-spin')}/></Button>
+    {refresh}
   </div>
   return <div ref={panel} className="@container flex h-full min-w-0 flex-col [overflow-wrap:anywhere]">
     {toolbar && createPortal(<>
-      <Button size="icon-touch" variant="ghost" aria-label="刷新知识" disabled={query.isFetching} aria-busy={query.isFetching} onClick={() => query.refetch()}><RefreshCw className={cn(query.isFetching && 'animate-spin')}/></Button>
-      <Button size="icon-touch" variant="ghost" aria-label="新增规则" onClick={() => setWriting('new')}><Plus/></Button>
+      {refresh}
+      <Action variant="ghost" iconOnly aria-label="新增规则" onClick={() => setWriting('new')}><Plus/></Action>
     </>,toolbar)}
     <div className="shrink-0">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 @3xl:px-5 @min-[920px]:flex-nowrap">
@@ -119,7 +122,7 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
           onClick={() => select({pane:preview ? 'tree' : 'list'})}>
           {preview ? <FolderOpen/> : <ArrowLeft/>}
         </Button>}
-        <Button variant={wide ? 'default' : 'outline'} className={cn('h-11 sm:pointer-fine:h-9', toolbar && 'hidden', !wide && 'bg-card')} onClick={() => setWriting('new')}><Plus/>新增规则</Button>
+        {!toolbar && <Action variant={wide ? 'primary' : 'secondary'} onClick={() => setWriting('new')}><Plus/>新增规则</Action>}
       </div>
     </div>
     {query.isError && <div role="alert" className="px-3 py-2 text-sm @3xl:px-5">
