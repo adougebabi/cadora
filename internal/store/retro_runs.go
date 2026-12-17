@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"cadora/internal/knowledge"
 	"cadora/internal/model"
 )
 
@@ -43,6 +44,9 @@ type RetroJob struct {
 	Signal    *RetroSignal // signal: the number that got worse
 	// Proposals (weekly): signals raised in the last RetroProposalAge, what the person chose, the number now.
 	Proposals []RetroProposal
+	// Checkup (weekly): rules that never reach the bots they are for, are too big, or the code now does.
+	Checkup     []RuleHealth
+	CheckupRuns int // bot runs with a brief record in the window
 }
 
 // RetroRule is a rule the person approved, to check whether the trouble it was for came back.
@@ -128,7 +132,12 @@ func (s *Store) dueWeekly(projectID string, now time.Time) (*RetroJob, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &RetroJob{ID: id, ProjectID: projectID, Kind: RetroWeekly, Key: key, Digest: d, Previous: prev, Rules: rules, Proposals: proposals}, nil
+	checkup, runs, err := s.RuleCheckup(projectID, start.AddDate(0, 0, -14).UnixMilli(), until)
+	if err != nil {
+		return nil, err
+	}
+	return &RetroJob{ID: id, ProjectID: projectID, Kind: RetroWeekly, Key: key, Digest: d, Previous: prev, Rules: rules, Proposals: proposals,
+		Checkup: checkup, CheckupRuns: runs}, nil
 }
 
 // retroHotKey fingerprints a hotspot finding. It grows a step when the trouble does (more tasks on the
@@ -208,11 +217,12 @@ func (s *Store) claimRetro(projectID, kind, key string, since, until int64, issu
 	return id, ok, err
 }
 
-// approvedRules are the rules (rules/*.md) the person approved in [since, until).
+// approvedRules are the rules (.cadora/rules/*.md) the person approved in [since, until). Proposals are
+// stored with the full path; matching on "rules/%" found none, so the weekly retro never saw its rules.
 func (s *Store) approvedRules(projectID string, since, until int64) ([]RetroRule, error) {
 	rows, err := s.db.Query(`SELECT path, reason, reviewed FROM knowledge_proposals
-		WHERE project_id=? AND state='approved' AND path LIKE 'rules/%' AND reviewed>=? AND reviewed<? ORDER BY reviewed`,
-		projectID, since, until)
+		WHERE project_id=? AND state='approved' AND path LIKE ? AND reviewed>=? AND reviewed<? ORDER BY reviewed`,
+		projectID, knowledge.RulesDir+"/%", since, until)
 	if err != nil {
 		return nil, err
 	}
