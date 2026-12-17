@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
 import { Loader2, RotateCw, TriangleAlert } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { Action } from '@/components/patterns'
 import { isMock } from '@/lib/backend'
 import { DegradedTracker } from '@/lib/degraded'
 import { useLive } from '@/lib/live'
@@ -32,7 +32,6 @@ export function DegradedNotice() {
   const snap = useSyncExternalStore(tracker.subscribe, tracker.getSnapshot, tracker.getSnapshot)
   const visible = snap.degraded && !snap.collapsed
   const headline = snap.kind === 'stream' ? t('state.streamDetail') : t('state.errorDetail')
-  const retryDisabled = snap.retrying || snap.cooldownSeconds > 0
   const retryLabel = snap.retrying
     ? t('state.retrying')
     : snap.cooldownSeconds > 0
@@ -54,22 +53,19 @@ export function DegradedNotice() {
             </p>
           </div>
           <div className="ms-auto flex shrink-0 items-center gap-1.5">
-            <Button
-              type="button"
+            <Action
               variant="ghost"
-              size="default"
-              className="h-8 rounded-lg px-2.5 text-xs text-muted-foreground hover:text-foreground [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:px-3"
+              size="compact"
               onClick={tracker.collapse}
             >
               {t('state.collapse')}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="default"
-              disabled={retryDisabled}
-              aria-busy={snap.retrying || undefined}
-              className="h-8 rounded-lg bg-background/85 px-3 text-xs tabular-nums [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:px-3.5"
+            </Action>
+            <Action
+              variant="secondary"
+              size="compact"
+              disabled={snap.cooldownSeconds > 0}
+              busy={snap.retrying}
+              className="tabular-nums"
               onClick={() => void tracker.retry()}
             >
               {snap.retrying ? (
@@ -78,7 +74,7 @@ export function DegradedNotice() {
                 <RotateCw data-icon="inline-start" className="size-3.5" aria-hidden="true" />
               )}
               <span>{retryLabel}</span>
-            </Button>
+            </Action>
           </div>
         </div>
       )}

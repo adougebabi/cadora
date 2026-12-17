@@ -32,11 +32,11 @@ export const pillPalette = {
 } as const satisfies Record<Tone, string>
 
 type Palette = typeof pillPalette[Tone]
-export const pillStyle: Record<Palette, { className: string; icon?: LucideIcon }> = {
-  success: { className: 'bg-(--pill-success-bg) text-(color:--pill-success-fg)', icon: CheckCircle2 },
-  warning: { className: 'bg-(--pill-warning-bg) text-(color:--pill-warning-fg)', icon: AlertTriangle },
-  neutral: { className: 'bg-(--pill-neutral-bg) text-(color:--pill-neutral-fg)' },
-  danger: { className: 'bg-(--pill-danger-bg) text-(color:--pill-danger-fg)', icon: XCircle },
+export const pillStyle: Record<Palette, { icon?: LucideIcon }> = {
+  success: { icon: CheckCircle2 },
+  warning: { icon: AlertTriangle },
+  neutral: {},
+  danger: { icon: XCircle },
 }
 
 export const toneDot: Record<Tone, string> = {

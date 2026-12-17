@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react'
 import { Menu } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { Action } from '@/components/patterns'
 
 const NavigationContext = createContext<(() => void) | null>(null)
 
@@ -10,5 +10,5 @@ export function NavigationProvider({ open, children }: { open: () => void; child
 
 export function NavigationMenu() {
   const open = useContext(NavigationContext)
-  return open && <Button variant="ghost" size="icon-touch" aria-label="项目导航" aria-haspopup="dialog" onClick={open}><Menu /></Button>
+  return open && <Action variant="ghost" iconOnly aria-label="项目导航" aria-haspopup="dialog" onClick={open}><Menu /></Action>
 }

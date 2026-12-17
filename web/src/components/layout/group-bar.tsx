@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { Chip } from '@/components/patterns'
 import { BookOpen, ClipboardList, MessageSquare } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { GroupView } from '@/store/ui'
@@ -26,11 +27,11 @@ export function DesktopProjectBar({name, view, onChange, boardCount, online, kno
       </div>
       <nav className="flex flex-wrap gap-1.5" aria-label="项目导航">
         {PROJECT_VIEWS.map(({value,label,icon: Icon}) => (
-          <button key={value} className="filter-chip" aria-pressed={view === value} onClick={() => onChange(value)}>
-            <Icon className="size-3.5" />
+          <Chip key={value} pressed={view === value} onPressedChange={() => onChange(value)}>
+            <Icon aria-hidden />
             {value === 'chat' ? '项目群聊' : label}
             {value !== 'chat' && <span>({(value === 'board' ? boardCount : knowledgeCount) ?? '未知'})</span>}
-          </button>
+          </Chip>
         ))}
       </nav>
       <div className={styles.actions}>{actions}</div>
