@@ -228,6 +228,18 @@ func (s *Store) AskDecision(projectID, taskID, question string, opts []model.Opt
 
 // AskPMDecision posts an optional direct-chat draft and its decision atomically.
 func (s *Store) AskPMDecision(projectID, taskID, question, situation string, opts []model.Option, draft *model.Message) (*model.Decision, error) {
+	return s.askPMDecision(projectID, taskID, question, situation, opts, draft, false)
+}
+
+// AskPMDecisionReversible asks like AskPMDecision, for a decision whose recommended option can be undone
+// afterwards (reassign, switch bot, retry, reorder): if he has not answered within the project's decision
+// timeout, the recommended option is taken by itself (AutoDecisions) and PM tells him. Without a
+// recommended option, or with the timeout off, it waits like any other decision.
+func (s *Store) AskPMDecisionReversible(projectID, taskID, question, situation string, opts []model.Option) (*model.Decision, error) {
+	return s.askPMDecision(projectID, taskID, question, situation, opts, nil, true)
+}
+
+func (s *Store) askPMDecision(projectID, taskID, question, situation string, opts []model.Option, draft *model.Message, reversible bool) (*model.Decision, error) {
 	question = strings.TrimSpace(question)
 	if question == "" || len(opts) < 2 || len(opts) > 4 {
 		return nil, fail(400, "INVALID", "a decision needs a question and 2 to 4 options")
@@ -246,6 +258,11 @@ func (s *Store) AskPMDecision(projectID, taskID, question, situation string, opt
 	var d model.Decision
 	err := s.write([]string{TopicMessages, TopicInbox}, func(tx *sql.Tx) error {
 		d = model.Decision{Kind: "pm", ProjectID: projectID, TaskID: taskID, Question: question, Options: opts, CreatedAt: s.now()}
+		if reversible && recommendedOption(opts) != nil {
+			if h := decisionTimeout(tx, projectID); h > 0 {
+				d.AutoAt = d.CreatedAt + int64(h)*3600*1000
+			}
+		}
 		return insertDecisionCard(tx, &d, "", strings.TrimSpace(situation), draft)
 	})
 	return &d, err
