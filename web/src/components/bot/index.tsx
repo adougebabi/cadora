@@ -1,21 +1,20 @@
 import { AvatarBuilder } from './avatar-builder'
-import { EngineLimit } from '@/components/engine-limit'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { useMatch, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { ChevronRight, Info, Pencil, Plus, Server, Trash2 } from 'lucide-react'
+import { ChevronRight, Pencil, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Action, Card, Chip, Control, Field, SwitchField } from '@/components/patterns'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { Pill, StatusDot, TimeAgo } from '@/components/common'
 import { MemberAvatar } from './avatar'
 import { botStatusTone } from '@/lib/status'
-import { useAllBots, useEngines, useSpaces, useTasks, useUpdateBot } from '@/lib/queries'
+import { useAllBots, useEngines, useTasks, useUpdateBot } from '@/lib/queries'
 import { unavailable } from '@/lib/types'
 import { instanceStatus } from '@/lib/types'
-import { EngineSelect } from './add-bot'
-import { useUi } from '@/store/ui'
+import { EngineBinding } from './engine-binding'
+import { useBotBinding, useUi } from '@/store/ui'
 import type { Bot, TaskSize } from '@/lib/types'
 import { BotQuotaCard } from '@/components/quota'
 import { TierTable } from './tier-table'
@@ -28,12 +27,21 @@ const sheetClass =
 /** Bot detail: big live avatar, rename, new avatar, status, current work. Opened from any avatar. */
 export function BotSheet() {
   const { t } = useTranslation()
-  const id = useUi((s) => s.botSheet)
+  const settings = useMatch({ from: '/p/$pid/settings', shouldThrow: false })
+  const navigate = useNavigate({ from: '/p/$pid/settings' })
+  const settingsBot = settings?.search.bot
+  const openId = useUi((s) => s.botSheet)
   const openBot = useUi((s) => s.openBot)
+  const openMembers = useUi((s) => s.openMembers)
+  const id = settingsBot || openId
   const bots = useAllBots(!!id)
-  const bot = bots.data?.find((b) => b.id === id)
+  const bot = bots.data?.find(b => b.id === id && (!settingsBot || b.projectId === settings?.params.pid))
+  const close = () => {
+    if (settingsBot) void navigate({ search: ({ avatar }) => ({ avatar }), replace: true })
+    openBot(null)
+  }
   return (
-    <Sheet open={!!id} onOpenChange={(o) => !o && openBot(null)}>
+    <Sheet open={!!bot || (!!id && !bots.data)} onOpenChange={(o) => !o && close()}>
       <SheetContent
         side="bottom"
         className="inset-0 m-auto h-fit max-h-[min(88dvh,calc(100dvh-2rem))] w-[calc(100%-2rem)] max-w-lg overflow-hidden rounded-2xl border"
@@ -45,70 +53,35 @@ export function BotSheet() {
           </div>
         )}
       >
-        {bot ? <BotDetail bot={bot} /> : <SheetTitle className="sr-only">{t('bot.title')}</SheetTitle>}
+        {bot ? <BotDetail key={bot.id} bot={bot} onClose={close} onNavigate={() => { openBot(null); openMembers(null) }} /> : <SheetTitle className="sr-only">{t('bot.title')}</SheetTitle>}
       </SheetContent>
     </Sheet>
   )
 }
 
-/** The bot's engine and, for dev and design, the engine to switch to when its quota runs low. */
-function EngineChoice({ bot }: { bot: Bot }) {
+function EnginePreferences({ bot }: { bot: Bot }) {
   const { t } = useTranslation()
   const engines = useEngines()
-  const spaces = useSpaces()
   const update = useUpdateBot()
-  const projectSpaces = (spaces.data ?? []).filter((s) => s.projects.includes(bot.projectId)).map((s) => s.id)
   const pm = bot.role === 'pm'
   // PM talks through an API engine instance only; it cannot run a coding CLI.
   const list = (engines.data ?? []).filter(e => !pm || e.instance)
-  const openBot = useUi(s => s.openBot)
-  const openMembers = useUi(s => s.openMembers)
-  const close = () => { openBot(null); openMembers(null) }
   const levels = bot.levels ?? []
   const toggleLevel = (l: TaskSize) => {
     const next = levels.includes(l) ? levels.filter((x) => x !== l) : [...levels, l]
     update.mutate({ id: bot.id, patch: { levels: next } }, { onSuccess: () => toast.success(t('settings.saved')), onError: (e) => toast.error(e.message) })
   }
-  const set = (patch: { engineKey?: string; fallbackEngine?: string }, done: string) =>
-    update.mutate({ id: bot.id, patch }, { onSuccess: () => toast.success(done), onError: (e) => toast.error(e.message) })
   return (
     <Card>
-      <div>
-        <p className="text-[15px]">{t('bot.engine')}</p>
-        <p className="text-xs text-muted-foreground">{t(pm ? 'bot.pmEngineHint' : 'bot.engineHint')}</p>
-      </div>
-      {pm && !bot.engineKey && (
-        <p role="status" className="flex items-start gap-1.5 rounded-lg bg-muted px-3 py-2 text-[13px]">
-          <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
-          {t('bot.pmNoModel')}
-        </p>
-      )}
-      {(spaces.data ?? []).filter(s => projectSpaces.includes(s.id)).map(s =>
-        s.engines.filter(e => bot.engineKey !== 'api' && e.name === bot.engine && e.state === 'limited' && list.some(item => item.label === e.name)).map(e => (
-          <dl key={s.id + e.name} className="text-[13px]">
-            <EngineLimit spaceId={s.id} spaceName={s.name} engine={e} />
-          </dl>
-        )))}
-      <EngineSelect list={list} value={bot.engineKey ?? ''} current={bot.engine} spaces={projectSpaces}
-        disabled={update.isPending} close={close}
-        change={key => {
-          const e = list.find(item => item.key === key)
-          if (e && !unavailable(e)) set({ engineKey: key, ...(key === bot.fallbackEngine ? { fallbackEngine: '' } : {}) }, t('bot.engineSwitched', { engine: e.label }))
-        }} />
-      {pm && (
-        <div className="flex min-h-11 items-center justify-between gap-2 text-[13px] text-muted-foreground">
-          {!list.some(e => !unavailable(e)) ? t('bot.noApiEngine') : <span />}
-          <Link to="/settings" search={{ section: 'engines' }} onClick={close} className="inline-flex min-h-11 items-center gap-1 font-medium text-primary">
-            <Plus className="size-4" aria-hidden />{t('bot.addApiEngine')}
-          </Link>
-        </div>
-      )}
       {(bot.role === 'dev' || bot.role === 'design' || pm) && (
         <Field id={`fallback-${bot.id}`} label={t('bot.fallback')} hint={t('bot.fallbackHint')}>
           <Control kind="select" native
             value={bot.fallbackEngine ?? ''}
             disabled={update.isPending}
-            onChange={(ev) => set({ fallbackEngine: ev.target.value }, t('settings.saved'))}
+            onChange={(ev) => update.mutate({ id: bot.id, patch: { fallbackEngine: ev.target.value } }, {
+              onSuccess: () => toast.success(t('settings.saved')),
+              onError: (error) => toast.error(error.message),
+            })}
           >
             <option value="">{t('bot.none')}</option>
             {list.filter((e) => e.key !== bot.engineKey).map((e) => (
@@ -142,18 +115,16 @@ function useEngineName() {
   return (b: Bot) => (b.engineKey?.startsWith('api:') && engines.data?.find(e => e.key === b.engineKey)?.instance?.name) || b.engine
 }
 
-function BotDetail({ bot }: { bot: Bot }) {
+function BotDetail({ bot, onClose, onNavigate }: { bot: Bot; onClose: () => void; onNavigate: () => void }) {
   const { t } = useTranslation()
   const engineName = useEngineName()
   const update = useUpdateBot()
-  const spaces = useSpaces()
   const tasks = useTasks(bot.projectId)
   const navigate = useNavigate()
-  const openBot = useUi((s) => s.openBot)
+  const binding = useBotBinding(bot)
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState(bot.name)
   useEffect(() => setName(bot.name), [bot.name])
-  const space = spaces.data?.find((s) => s.id === bot.spaceId)
   const task = tasks.data?.find((x) => x.id === bot.currentTaskId)
   const save = () => {
     const v = name.trim()
@@ -185,15 +156,18 @@ function BotDetail({ bot }: { bot: Bot }) {
               </Button>
             </SheetTitle>
             <SheetDescription className="text-[13px]">
-              {t(`role.${bot.role}`)} · {engineName(bot) || t('bot.noModel')}{bot.model ? ` · ${bot.model}` : ''}
+              {t(`role.${bot.role}`)}
+              {!binding.spaceId && ` · ${engineName(bot) || t('bot.noModel')}`}
+              {binding.engineKey === (bot.engineKey ?? '') && bot.model ? ` · ${bot.model}` : ''}
             </SheetDescription>
           </div>
         )}
       </div>
 
-      <AvatarBuilder bot={bot} />
+      <EngineBinding bot={bot} onClose={onNavigate} />
 
-      <EngineChoice bot={bot} />
+      <AvatarBuilder bot={bot} />
+      <EnginePreferences bot={bot} />
       {(bot.role !== 'pm' || bot.engineKey === 'api') && <BotQuotaCard key={bot.engine} bot={bot} />}
       {bot.role === 'pm' && !bot.deleted && <ReviewHours projectId={bot.projectId} />}
 
@@ -210,7 +184,7 @@ function BotDetail({ bot }: { bot: Bot }) {
           <button
             className="flex min-h-12 w-full items-center gap-3 rounded-lg px-3 text-left hover:bg-accent active:bg-accent"
             onClick={() => {
-              openBot(null)
+              onNavigate()
               navigate({ to: '/p/$pid/task/$tid', params: { pid: bot.projectId, tid: task.id } })
             }}
           >
@@ -221,12 +195,6 @@ function BotDetail({ bot }: { bot: Bot }) {
             </dd>
             <ChevronRight className="size-4 text-muted-foreground" />
           </button>
-        )}
-        {space && (
-          <div className="flex min-h-12 items-center gap-3 px-3">
-            <dt className="w-16 shrink-0 text-[13px] text-muted-foreground">{t('bot.space')}</dt>
-            <dd className="flex items-center gap-1.5"><Server className="size-4 text-muted-foreground" />{space.name}</dd>
-          </div>
         )}
         <div className="flex min-h-12 items-center gap-3 px-3">
           <dt className="w-16 shrink-0 text-[13px] text-muted-foreground">{t('bot.cost')}</dt>
@@ -240,17 +208,16 @@ function BotDetail({ bot }: { bot: Bot }) {
       <SwitchField id={`detail-bot-enabled-${bot.id}`} label={t('bot.enabled')}
         checked={bot.enabled} disabled={bot.deleted}
         onCheckedChange={(enabled) => update.mutate({ id: bot.id, patch: { enabled } })} />
-      {!bot.deleted && bot.role !== 'pm' && <DeleteBotBlock bot={bot} />}
+      {!bot.deleted && bot.role !== 'pm' && <DeleteBotBlock bot={bot} onClose={onClose} />}
     </div>
   )
 }
 
 /** Delete at the bottom of the sheet: the confirm / blocked step opens in place. */
-function DeleteBotBlock({ bot }: { bot: Bot }) {
+function DeleteBotBlock({ bot, onClose }: { bot: Bot; onClose: () => void }) {
   const { t } = useTranslation()
-  const openBot = useUi((s) => s.openBot)
   const { active } = useBotWork(bot)
-  const flow = useDeleteFlow(bot, () => openBot(null))
+  const flow = useDeleteFlow(bot, onClose)
   if (flow.phase) {
     return (
       <div role="group" aria-label={t('botDelete.delete')} className="rounded-xl border border-destructive/35 bg-card p-4">

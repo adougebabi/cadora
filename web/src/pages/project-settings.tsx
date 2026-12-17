@@ -16,7 +16,7 @@ import { MemberAvatar } from '@/components/bot/avatar'
 import { ProjectQuotaSection } from '@/components/quota'
 import { AddBotSheet } from '@/components/bot/add-bot'
 import { DeleteBotDialog, Note, useBotWork, useDeleteFlow } from '@/components/bot/delete-bot'
-import { useUi } from '@/store/ui'
+import { useBotBinding } from '@/store/ui'
 import { useBranches, useDocsCheck, useProject, useSaveSettings, useSetTargetBranch, useSpaces, useSpend, useTasks, useTeam, useUpdateBot } from '@/lib/queries'
 import { isRunningTask } from '@/lib/queue'
 import type { Bot, DesignMode, Project, ProjectSettings } from '@/lib/types'
@@ -283,29 +283,34 @@ function BudgetSection({ project, onSave }: { project: Project; onSave: (patch: 
 /** One team member: tap for details; the switch enables it; the menu deletes it. */
 function BotRow({ bot, spaceName }: { bot: Bot; spaceName: (id: string) => string }) {
   const { t } = useTranslation()
-  const openBot = useUi((s) => s.openBot)
+  const navigate = useNavigate({ from: '/p/$pid/settings' })
+  const configure = () => void navigate({ search: { bot: bot.id }, replace: true })
   const update = useUpdateBot()
+  const binding = useBotBinding(bot)
   const { active } = useBotWork(bot)
   const running = active.filter((task) => isRunningTask(task))
   const flow = useDeleteFlow(bot, () => requestAnimationFrame(() => document.getElementById('add-bot')?.focus()))
-  const meta = running.length ? (
-    <>
-      <StatusDot tone="info" pulse />
-      {bot.engine} · {t('botList.running', { task: running[0].id })}
-    </>
-  ) : (
-    `${bot.engine}${!bot.enabled ? ` · ${t('botList.disabled')}` : ''}${bot.model ? ` · ${bot.model}` : ''}${bot.spaceId ? ` · ${spaceName(bot.spaceId)}` : ''}`
-  )
+  const currentBinding = [
+    binding.spaceId ? spaceName(binding.spaceId) : undefined,
+    binding.engineLabel,
+    binding.engineKey === (bot.engineKey ?? '') ? bot.model : undefined,
+  ].filter(Boolean).join(' · ')
   return (
     <ListRow as="li">
-      <button onClick={() => openBot(bot.id)} className="flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left">
+      <button type="button" aria-label={`配置 ${bot.name}`} onClick={configure} className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-lg text-left focus-visible:ring-3 focus-visible:ring-ring/50">
         <MemberAvatar bot={bot} size={36} />
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline gap-1.5 text-[15px]">
             {bot.name}
             <span className="text-xs text-muted-foreground">{t(`role.${bot.role}`)}</span>
           </span>
-          <span className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">{meta}</span>
+          <span className="block truncate text-xs text-muted-foreground" title={currentBinding}>{currentBinding}</span>
+          {running.length > 0 ? (
+            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <StatusDot tone="info" pulse />
+              {t('botList.running', { task: running[0].id })}
+            </span>
+          ) : !bot.enabled && <span className="block text-xs text-muted-foreground">{t('botList.disabled')}</span>}
         </span>
       </button>
       <SwitchField
@@ -325,7 +330,7 @@ function BotRow({ bot, spaceName }: { bot: Bot; spaceName: (id: string) => strin
           <MoreHorizontal />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-auto min-w-56">
-          <DropdownMenuItem className="min-h-11 text-[15px]" onClick={() => openBot(bot.id)}>{t('botList.details')}</DropdownMenuItem>
+          <DropdownMenuItem className="min-h-11 text-[15px]" onClick={configure}>配置 Bot</DropdownMenuItem>
           <DropdownMenuSeparator />
           {bot.role === 'pm' ? (
             <DropdownMenuItem className="min-h-11 flex-col items-start justify-center gap-0 text-[15px]" disabled>
