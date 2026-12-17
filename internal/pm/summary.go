@@ -13,6 +13,10 @@ import (
 // own fallback (recent-requests list, first failing check) takes over. Usage is booked as kind 'assist' for the
 // helper and 'pm' for PM's model, so the two stay apart in usage_ledger.
 func (a *Agent) assistChat(ctx context.Context, projectID string, req provider.Request) (provider.Response, error) {
+	if req.MaxTokens == 0 {
+		req.MaxTokens = pmMaxOutputTokens
+	}
+	req.DisableThinking = true
 	if p := a.assist(); p != nil {
 		res, err := p.Chat(ctx, req)
 		if err == nil && projectID != "" {

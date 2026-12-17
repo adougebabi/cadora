@@ -111,3 +111,87 @@ func TestIdleWatchdog(t *testing.T) {
 		t.Fatal("quiet stream was not cut")
 	}
 }
+
+func TestDisableThinkingAndMaxTokensCap(t *testing.T) {
+	var sent []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		sent = append(sent, b)
+		if _, has := b["thinking"]; has && len(sent) == 1 {
+			w.WriteHeader(400)
+			fmt.Fprint(w, `{"error":{"message":"Extra inputs are not permitted: thinking"}}`)
+			return
+		}
+		fmt.Fprint(w, `{"content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn"}`)
+	}))
+	defer srv.Close()
+
+	a := &Anthropic{BaseURL: srv.URL, Model: "MiniMax-M2.5"}
+	req := Request{Messages: []Message{{Role: "user", Content: "hi"}}, MaxTokens: 16384, DisableThinking: true}
+	for i := 0; i < 2; i++ {
+		res, err := a.Chat(context.Background(), req)
+		if err != nil || res.Message.Content != "ok" {
+			t.Fatalf("chat %d: %v %+v", i, err, res)
+		}
+	}
+	if len(sent) != 3 {
+		t.Fatalf("expected 3 HTTP calls (initial + retry + remembered), got %d", len(sent))
+	}
+	if got, _ := sent[0]["max_tokens"].(float64); got != 16384 {
+		t.Fatalf("max_tokens = %v, want 16384", got)
+	}
+	th, _ := sent[0]["thinking"].(map[string]any)
+	if th["type"] != "disabled" {
+		t.Fatalf("first call thinking = %v, want disabled", sent[0]["thinking"])
+	}
+	if _, has := sent[1]["thinking"]; has {
+		t.Fatalf("retry should omit thinking: %v", sent[1]["thinking"])
+	}
+	if _, has := sent[2]["thinking"]; has {
+		t.Fatalf("subsequent call should remember refusal and omit thinking: %v", sent[2]["thinking"])
+	}
+}
+
+func TestOpenAIDeepSeekDisableThinking(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		fmt.Fprint(w, `{"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}`)
+	}))
+	defer srv.Close()
+
+	o := &OpenAI{BaseURL: srv.URL, Model: "deepseek-reasoner"}
+	res, err := o.Chat(context.Background(), Request{Messages: []Message{{Role: "user", Content: "hi"}}, MaxTokens: 16384, DisableThinking: true})
+	if err != nil || res.Message.Content != "ok" {
+		t.Fatalf("chat: %v %+v", err, res)
+	}
+	if n, _ := got["max_tokens"].(float64); n != 16384 {
+		t.Fatalf("max_tokens = %v, want 16384", n)
+	}
+	th, _ := got["thinking"].(map[string]any)
+	if th["type"] != "disabled" {
+		t.Fatalf("thinking = %v, want disabled", got["thinking"])
+	}
+}
+
+func TestThinkingOptInPreservesThinkingAndCap(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		fmt.Fprint(w, `{"content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn"}`)
+	}))
+	defer srv.Close()
+
+	a := &Anthropic{BaseURL: srv.URL, Model: "claude-opus-5-5", Thinking: true}
+	res, err := a.Chat(context.Background(), Request{Messages: []Message{{Role: "user", Content: "hi"}}, MaxTokens: 16384, DisableThinking: true})
+	if err != nil || res.Message.Content != "ok" {
+		t.Fatalf("chat: %v %+v", err, res)
+	}
+	if _, has := got["thinking"]; has {
+		t.Fatalf("Thinking=true should not inject disabled thinking: %v", got["thinking"])
+	}
+	if n, _ := got["max_tokens"].(float64); n != 128000 {
+		t.Fatalf("max_tokens = %v, want 128000", got["max_tokens"])
+	}
+}
