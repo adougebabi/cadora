@@ -172,7 +172,7 @@ async function respond<T>(value: T, _empty?: T): Promise<T> {
 
 let customEngines: CustomEngine[] = []
 const labels: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', opencode: 'OpenCode' }
-const instance = (id: number, v: Omit<ApiInstance, 'id' | 'key' | 'ready' | 'hasKey' | 'keyMasked' | 'vision' | 'priceIn' | 'priceOut'> & Partial<Pick<ApiInstance, 'vision' | 'priceIn' | 'priceOut'>>): ApiInstance =>
+const instance = (id: number, v: Omit<ApiInstance, 'id' | 'key' | 'ready' | 'hasKey' | 'keyMasked' | 'vision' | 'thinking' | 'priceIn' | 'priceOut'> & Partial<Pick<ApiInstance, 'vision' | 'thinking' | 'priceIn' | 'priceOut'>>): ApiInstance =>
   ({ vision: false, thinking: false, priceIn: 0, priceOut: 0, ...v, id, key: 'api:' + id, hasKey: true, keyMasked: '••••' + (4200 + id), ready: true, updated: Date.now() })
 const instances: ApiInstance[] = [
   instance(1, { name: '萤石推理', baseUrl: 'https://inference.glowstone.example/v1', model: 'gpt-5', protocol: 'openai', concurrency: 4, enabled: true, vision: true }),
