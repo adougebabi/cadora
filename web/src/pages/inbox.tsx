@@ -232,9 +232,9 @@ export default function InboxPage() {
           {t('home.pending', { count: pending })}
         </Pill>
       )}
-      <Button variant="ghost" size="icon-touch" className="order-last" aria-label="刷新" disabled={refreshing} onClick={refresh}>
+      <Action variant="ghost" iconOnly className="order-last" aria-label="刷新" disabled={refreshing} aria-busy={refreshing} onClick={refresh}>
         <RotateCw className={cn(refreshing && 'animate-spin motion-reduce:animate-none')} />
-      </Button>
+      </Action>
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
