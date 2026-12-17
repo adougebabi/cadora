@@ -409,6 +409,8 @@ export interface ApiInstance extends EngineApi {
   ready: boolean
   /** The model reads images (chat images go to it only then). */
   vision: boolean
+  /** Allow extended thinking/reasoning for PM (off by default). */
+  thinking: boolean
   /** USD per million tokens; 0 uses the built-in price table by model name. */
   priceIn: number
   priceOut: number
@@ -426,6 +428,7 @@ export interface ApiInstanceInput {
   enabled?: boolean
   /** Omitted keeps the saved value. */
   vision?: boolean
+  thinking?: boolean
   priceIn?: number
   priceOut?: number
 }

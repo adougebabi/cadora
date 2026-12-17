@@ -86,7 +86,7 @@ func (a *Agent) DraftDoc(ctx context.Context, projectID string) (*store.Proposal
 	}
 	llm := a.model(projectID)
 	for i := 0; i < 3; i++ {
-		res, err := llm.Chat(ctx, provider.Request{Messages: msgs, Tools: defs})
+		res, err := llm.Chat(ctx, provider.Request{Messages: msgs, Tools: defs, MaxTokens: pmMaxOutputTokens, DisableThinking: true})
 		if err != nil {
 			return nil, &store.Error{Status: 502, Code: "MODEL", Message: "PM 没起草出来：" + draftFailure(err) + "。仓库和收件箱都没有改动，重试一次即可。"}
 		}

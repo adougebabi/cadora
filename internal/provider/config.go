@@ -15,15 +15,16 @@ type Config struct {
 	// PriceIn and PriceOut are USD per million tokens (0: the built-in price table by model name).
 	PriceIn, PriceOut float64
 	Vision            bool
+	Thinking          bool
 }
 
 // FromConfig returns the client for the instance's protocol. The caller checks the config is complete.
 func FromConfig(c Config) Provider {
 	base := strings.TrimRight(strings.TrimSpace(c.BaseURL), "/")
 	if strings.ToLower(strings.TrimSpace(c.Protocol)) == "anthropic" {
-		return &Anthropic{BaseURL: base, Key: c.Key, Model: c.Model, PriceIn: c.PriceIn, PriceOut: c.PriceOut, Vision: c.Vision}
+		return &Anthropic{BaseURL: base, Key: c.Key, Model: c.Model, PriceIn: c.PriceIn, PriceOut: c.PriceOut, Vision: c.Vision, Thinking: c.Thinking}
 	}
-	return &OpenAI{BaseURL: base, Key: c.Key, Model: c.Model, PriceIn: c.PriceIn, PriceOut: c.PriceOut, Vision: c.Vision}
+	return &OpenAI{BaseURL: base, Key: c.Key, Model: c.Model, PriceIn: c.PriceIn, PriceOut: c.PriceOut, Vision: c.Vision, Thinking: c.Thinking}
 }
 
 // SetupError is a model that cannot be called as set up (none chosen, switched off, settings missing). Its

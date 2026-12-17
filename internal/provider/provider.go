@@ -114,6 +114,11 @@ type Request struct {
 	// NoToolCalls asks for a plain answer while still sending Tools: the prompt prefix (tools included)
 	// stays the same as the earlier rounds', so the provider's prefix cache still applies.
 	NoToolCalls bool
+	// MaxTokens, when > 0, caps the per-request output token limit sent to the provider.
+	MaxTokens int
+	// DisableThinking asks providers that default to extended thinking/reasoning to turn it off (or use
+	// the lowest effort), falling back automatically if a provider rejects the parameter.
+	DisableThinking bool
 	// OnDelta, when set, asks for the answer as it is written: it receives each new piece of the reply text
 	// in order. A round that ends in tool calls may have sent some text first; the caller decides what to keep.
 	// The returned Response is the same complete message either way.
@@ -205,6 +210,8 @@ type OpenAI struct {
 	PriceIn, PriceOut float64
 	// Vision says the model reads images; without it, messages with images are refused before they are sent.
 	Vision bool
+	// Thinking allows extended thinking/reasoning when the API engine instance opts into it.
+	Thinking bool
 }
 
 func (o *OpenAI) AcceptsImages() bool { return o.Vision }
@@ -284,12 +291,36 @@ func (o *OpenAI) post(ctx context.Context, req Request, stream bool) (*http.Resp
 	header := http.Header{}
 	header.Set("Authorization", "Bearer "+o.Key)
 	header.Set("Content-Type", "application/json")
-	return postCapped(url, o.Model, "max_tokens", func(c outputCap) (*http.Response, error) {
+	var opts requestOptions
+	if !o.Thinking {
+		opts.MaxTokens = req.MaxTokens
+		if req.DisableThinking {
+			opts.ThinkingParam, opts.ThinkingValue = openaiDisableThinking(url, o.Model)
+		}
+	}
+	return postCapped(url, o.Model, "max_tokens", opts, func(c outputCap, sendThinking bool) (*http.Response, error) {
 		delete(body, "max_tokens")
 		delete(body, "max_completion_tokens")
 		body[c.Field] = c.N
+		if sendThinking {
+			body[opts.ThinkingParam] = opts.ThinkingValue
+		} else if opts.ThinkingParam != "" {
+			delete(body, opts.ThinkingParam)
+		}
 		return sendJSON(ctx, o.HTTP, url, header, body, stream)
 	})
+}
+
+func openaiDisableThinking(url, model string) (string, any) {
+	m := strings.ToLower(model)
+	u := strings.ToLower(url)
+	switch {
+	case strings.Contains(m, "deepseek") || strings.Contains(u, "deepseek"):
+		return "thinking", map[string]any{"type": "disabled"}
+	case strings.HasPrefix(m, "gpt-5"), strings.HasPrefix(m, "o1"), strings.HasPrefix(m, "o3"), strings.HasPrefix(m, "o4"):
+		return "reasoning_effort", "low"
+	}
+	return "", nil
 }
 
 // chatStream reads a server-sent-events answer, passing reply text on as it arrives and assembling the same

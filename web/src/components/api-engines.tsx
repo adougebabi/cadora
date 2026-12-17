@@ -128,6 +128,7 @@ function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }
   const save = useSaveApiEngine()
   const [error, setError] = useState('')
   const [vision, setVision] = useState(item?.vision ?? false)
+  const [thinking, setThinking] = useState(item?.thinking ?? false)
   return (
     <Dialog open onOpenChange={open => { if (!open && !save.isPending) close() }}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto rounded-2xl sm:max-w-md sm:p-6">
@@ -148,7 +149,7 @@ function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }
           if (!(priceIn >= 0) || !(priceOut >= 0)) return setError('单价不能小于 0。')
           setError('')
           save.mutate({ id: item?.id, input: { name: get('name'), baseUrl, model: get('model'), key: get('secret') || undefined,
-            protocol: get('protocol') as ApiInstance['protocol'], concurrency, vision, priceIn, priceOut } }, {
+            protocol: get('protocol') as ApiInstance['protocol'], concurrency, vision, thinking, priceIn, priceOut } }, {
             onSuccess: v => { close(); toast.success(`${v.name} 已保存`) },
             onError: e => setError(message(e)),
           })
@@ -178,6 +179,9 @@ function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }
           <SwitchField id="api-vision" label="能看图片"
             hint="勾选后，聊天里发的图片会一起交给这个模型。模型不支持图片时不要勾。"
             checked={vision} onCheckedChange={setVision} />
+          <SwitchField id="api-thinking" label="思考模式"
+            hint="默认关闭，可大幅减少输出 token 消耗与等待时间；仅在需要深度推理时开启。"
+            checked={thinking} onCheckedChange={setThinking} />
           <fieldset className="min-w-0 space-y-2">
             <legend>单价（美元 / 百万 token，只用于记账）</legend>
             <div className="grid grid-cols-2 items-start gap-2">
