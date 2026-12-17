@@ -131,6 +131,16 @@ env_failure 是网络、引擎进程、工作区这类环境故障，不是任�
 		b.WriteString("\n另外看一下最近几周系统巡检提过的优化项（proposals：signal 是当时的指标，choice 是他的选择，apply 是同意了，valueNow 是这周的数值）：同意了的，数值有没有好转；没好转就说，并建议换个做法。单独成一段，没有变化就一句话带过。\n")
 		fmt.Fprintf(&b, "proposals：%s\n", jsonText(j.Proposals))
 	}
+	if len(j.Checkup) > 0 {
+		fmt.Fprintf(&b, "\n最后单独一段「规则体检」。下面是代码统计的结果：最近两周 %d 次 bot 运行的简报各带了哪些规则（full 是带了全文的次数，listed 是只带了标题的次数），以及每条规则的问题（note）。\n", j.CheckupRuns)
+		b.WriteString(`每周最多挑两条最值得改的，用 propose_knowledge 改写对应的规则文件（path 用它原来的路径，content 写完整的新文件，保留原来的 front matter 并按需修改）：
+- 退休：front matter 里加 status: retired，正文开头补一句为什么退休（比如「由 internal/store/devgate.go 保证」「这类问题已经两个月没再出现」）。文件留在仓库里作记录，不再进任何简报。
+- 太大：拆成几条按 roles 或 paths 分开的小规则（每条一个文件），或者删掉背景故事、只留做法。
+- 挤不进去或没人用：收窄或改对 roles、paths；说的事确实不会再发生就退休。
+reason 里写清是规则体检提的、改了什么。其余的一句话带过，不要逐条念。
+`)
+		fmt.Fprintf(&b, "checkup：%s\n", jsonText(j.Checkup))
+	}
 	b.WriteString("\n（这一轮只能查看和提规则，不要建任务或改动任何东西。）")
 	return b.String()
 }

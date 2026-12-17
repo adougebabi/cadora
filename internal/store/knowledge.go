@@ -203,6 +203,13 @@ func knowledgeTx(tx *sql.Tx, projectID string) *knowledge.Base {
 	return base
 }
 
+// KnowledgeUse records which knowledge files a run's brief carried in full and which by title only, so the
+// weekly rule checkup can tell rules that never reach a bot from rules that do.
+type KnowledgeUse struct {
+	Full   []string `json:"full,omitempty"`
+	Listed []string `json:"listed,omitempty"`
+}
+
 // KnowledgeBudget is how much knowledge text a brief may carry in full; the rest is listed by title.
 const KnowledgeBudget = 6000
 
@@ -217,9 +224,10 @@ const KnowledgeBudget = 6000
 // title only (in full when scoped to the change areas), so a backend task does not carry UI notes. Left out: rules for other roles
 // (the PM's orchestration rules), rules scoped to other areas, and rules the code already enforces unless
 // the task changes that code.
-func knowledgeSection(b *knowledge.Base, areas []string, role string) string {
+func knowledgeSection(b *knowledge.Base, areas []string, role string) (string, KnowledgeUse) {
+	var use KnowledgeUse
 	if b == nil || len(b.Docs) == 0 {
-		return ""
+		return "", use
 	}
 	type pick struct {
 		doc  knowledge.Doc
@@ -266,7 +274,7 @@ func knowledgeSection(b *knowledge.Base, areas []string, role string) string {
 		}
 	}
 	if len(picks) == 0 && len(listOnly) == 0 {
-		return ""
+		return "", use
 	}
 	sort.SliceStable(picks, func(i, j int) bool { return picks[i].rank < picks[j].rank })
 	var full, listed []string
@@ -276,12 +284,15 @@ func knowledgeSection(b *knowledge.Base, areas []string, role string) string {
 		if used+utf8.RuneCountInString(body) <= KnowledgeBudget {
 			full = append(full, body)
 			used += utf8.RuneCountInString(body)
+			use.Full = append(use.Full, p.doc.Path)
 		} else {
 			listed = append(listed, fmt.Sprintf("- %s（%s）：%s", p.doc.Title, p.doc.Path, knowledge.Describe(p.doc, 80)))
+			use.Listed = append(use.Listed, p.doc.Path)
 		}
 	}
 	for _, d := range listOnly {
 		listed = append(listed, fmt.Sprintf("- %s（%s）：%s", d.Title, d.Path, knowledge.Describe(d, 80)))
+		use.Listed = append(use.Listed, d.Path)
 	}
 	var out strings.Builder
 	out.WriteString("## 项目规范（必须遵守）\n")
@@ -289,7 +300,7 @@ func knowledgeSection(b *knowledge.Base, areas []string, role string) string {
 	if len(listed) > 0 {
 		out.WriteString("\n其他相关规范（需要时在仓库里打开读）：\n" + strings.Join(listed, "\n") + "\n")
 	}
-	return out.String() + "\n"
+	return out.String() + "\n", use
 }
 
 // ---------- proposals ----------

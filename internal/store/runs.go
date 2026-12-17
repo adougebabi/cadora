@@ -46,8 +46,10 @@ type RunSpec struct {
 	Brief      string     `json:"brief"`
 	Title      string     `json:"title"`
 	// Keep (verify runs) is the criteria that must leave a regression test (see space/regression.go).
-	Keep  []model.Criterion `json:"keep,omitempty"`
-	Merge MergeSpec         `json:"merge"`
+	Keep []model.Criterion `json:"keep,omitempty"`
+	// Knowledge is which knowledge files the brief carried (server-side record for the rule checkup).
+	Knowledge *KnowledgeUse `json:"knowledge,omitempty"`
+	Merge     MergeSpec     `json:"merge"`
 	// Checks are the task's own checks (verify runs); the project recipe is read from the target branch.
 	Checks []model.Check `json:"checks,omitempty"`
 	// Criteria (verify runs) are the acceptance criteria no check covers, for the AI verify bot to judge with
@@ -1280,8 +1282,9 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				// The plan bot gets the rules meant for it (e.g. how to split a hot shared file), like dev and design.
 				var areas []string
 				decodeJSON(c.areas, &areas)
-				if ks := knowledgeSection(knowledgeTx(tx, c.projectID), areas, "plan"); ks != "" {
+				if ks, use := knowledgeSection(knowledgeTx(tx, c.projectID), areas, "plan"); ks != "" {
 					sp.Brief += "\n" + ks
+					sp.Knowledge = &use
 				}
 			}
 			if c.kind == "investigate" {
@@ -1326,7 +1329,9 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				// Project knowledge that applies to this run (design §7.3).
 				var areas []string
 				decodeJSON(c.areas, &areas)
-				if ks := knowledgeSection(knowledgeTx(tx, c.projectID), areas, c.kind); ks != "" {
+				ks, use := knowledgeSection(knowledgeTx(tx, c.projectID), areas, c.kind)
+				if ks != "" {
+					sp.Knowledge = &use
 					marker := map[string]string{"dev": "## 工作方式", "design": "## 交付"}[c.kind]
 					if strings.Contains(sp.Brief, marker) {
 						sp.Brief = strings.Replace(sp.Brief, marker, ks+marker, 1)

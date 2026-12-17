@@ -51,13 +51,16 @@ const (
 	StatusAccepted   = "accepted"   // decision or correction in force
 	StatusRejected   = "rejected"   // decision recorded with its rejection
 	StatusSuperseded = "superseded" // replaced by SupersededBy
+	// StatusRetired keeps a rule in the repository as a record (why it existed, why it stopped) while it
+	// no longer reaches any brief: the code now does it, or nothing it was about comes up any more.
+	StatusRetired = "retired"
 )
 
 var allowedStatus = map[string][]string{
 	KindDirection:  {StatusCurrent},
 	KindSpec:       {StatusCurrent, StatusSuperseded},
 	KindDecision:   {StatusAccepted, StatusRejected, StatusSuperseded},
-	KindCorrection: {StatusAccepted, StatusSuperseded},
+	KindCorrection: {StatusAccepted, StatusSuperseded, StatusRetired},
 }
 
 // Meta is the YAML front matter of a knowledge file. Every field is optional;
