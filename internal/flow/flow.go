@@ -115,6 +115,7 @@ func (v Verdict) Verified() bool { return v.Passed && len(v.Unverified) == 0 }
 func Judge(criteria []model.Criterion, results []CheckResult, noRecipe bool) Verdict {
 	v := Verdict{Passed: true}
 	covered := map[string]string{} // criterion → strongest status: fail > pass > unverified
+	proof := map[string]string{}   // passed criterion → "check" if a command or request proved it, else "ai"
 	pass, fail, baseline := 0, 0, 0
 	var report []string
 	for _, r := range results {
@@ -147,12 +148,21 @@ func Judge(criteria []model.Criterion, results []CheckResult, noRecipe bool) Ver
 			if rank[status] > rank[covered[c]] {
 				covered[c] = status
 			}
+			if status == "pass" && (proof[c] == "" || !r.AI) {
+				proof[c] = map[bool]string{true: "ai", false: "check"}[r.AI]
+			}
 		}
 	}
+	aiOnly := 0
 	for _, c := range criteria {
+		c.Proof = ""
 		switch covered[c.ID] {
 		case "pass":
 			c.Status = "pass"
+			c.Proof = proof[c.ID]
+			if c.Proof == "ai" {
+				aiOnly++
+			}
 		case "fail":
 			c.Status = "fail"
 		default:
@@ -178,6 +188,10 @@ func Judge(criteria []model.Criterion, results []CheckResult, noRecipe bool) Ver
 		v.Summary = fmt.Sprintf("%d 项检查通过，%d 项基线失败（与这次改动无关）", pass, baseline)
 	default:
 		v.Summary = fmt.Sprintf("%d 项检查全部通过", pass)
+	}
+	if v.Passed && aiOnly > 0 {
+		// Say what the pass rests on: an AI judgement is not a check that would catch it next time.
+		v.Summary += fmt.Sprintf("；其中 %d 条验收标准只有 AI 判断，没有机器检查", aiOnly)
 	}
 	if !v.Passed {
 		v.Report = "验收没有通过，失败的检查：\n" + strings.Join(report, "\n")

@@ -189,3 +189,28 @@ func TestDependencyEligibility(t *testing.T) {
 		t.Fatalf("corrected dependency: %t %s", ok, why)
 	}
 }
+
+// A passed criterion says what it rests on: a command or request check, or only the AI verify bot; the
+// summary says how many rest on AI judgement alone.
+func TestJudgeProof(t *testing.T) {
+	criteria := []model.Criterion{{ID: "C1", Text: "a"}, {ID: "C2", Text: "b"}, {ID: "C3", Text: "c"}}
+	v := Judge(criteria, []CheckResult{
+		{ID: "unit", Status: "pass", Criteria: []string{"C1"}},
+		{ID: "ai-C1", Status: "pass", Criteria: []string{"C1"}, AI: true},
+		{ID: "ai-C2", Status: "pass", Criteria: []string{"C2"}, AI: true},
+		{ID: "ai-C3", Status: "unverified", Criteria: []string{"C3"}, AI: true},
+	}, false)
+	got := map[string]string{}
+	for _, c := range v.Criteria {
+		got[c.ID] = c.Status + "/" + c.Proof
+	}
+	if got["C1"] != "pass/check" || got["C2"] != "pass/ai" || got["C3"] != "unverified/" {
+		t.Fatalf("proof: %v", got)
+	}
+	if !strings.Contains(v.Summary, "其中 1 条验收标准只有 AI 判断") {
+		t.Fatalf("summary: %q", v.Summary)
+	}
+	if v2 := Judge(criteria[:1], []CheckResult{{ID: "unit", Status: "pass", Criteria: []string{"C1"}}}, false); strings.Contains(v2.Summary, "AI") {
+		t.Fatalf("no AI note when everything is checked: %q", v2.Summary)
+	}
+}
