@@ -220,8 +220,8 @@ func TestArtifactsAndCalibration(t *testing.T) {
 }
 
 // T-9 C1–C3: a dev run's engine session is kept with the run. A verify rework on the same engine offers
-// that session with only the failure report as the new message (the space decides whether it really is
-// the same directory, so another space is not kept waiting); after the bot switches engines it starts fresh.
+// that session with only the failure report as the new message, including after a rebind to another space.
+// After the bot switches engines it starts fresh.
 func TestVerifyReworkOffersOriginalDevSession(t *testing.T) {
 	s, _, sp, _ := spaceSetup(t)
 	s.AssignSpace("demo", sp)
@@ -234,7 +234,11 @@ func TestVerifyReworkOffersOriginalDevSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.AssignSpace("demo", other)
-	bot, err := s.AddBot("demo", "dev", "Developer", "claude")
+	script := "script"
+	if _, err := s.UpdateBot("demo-verify-1", store.BotPatch{Engine: &script, EngineSpace: &other}); err != nil {
+		t.Fatal(err)
+	}
+	bot, err := s.AddBoundBot("demo", "dev", "Developer", sp, "claude")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,8 +280,12 @@ func TestVerifyReworkOffersOriginalDevSession(t *testing.T) {
 	}
 
 	// C2: same engine → the previous session, the report as the only new message, the full brief kept
-	// for the fallback. Any space with the engine may take it (no waiting on the original space).
+	// for the fallback. Rebind the developer to prove the session is still offered there.
 	report := failVerify(dev, sp, "dev-session", "first check output")
+	claude := "claude"
+	if _, err := s.UpdateBot(bot.ID, store.BotPatch{Engine: &claude, EngineSpace: &other}); err != nil {
+		t.Fatal(err)
+	}
 	first := dev.RunID
 	dev, err = s.NextRun(other)
 	if err != nil || dev == nil || dev.Kind != "dev" || dev.Engine.Key != "claude" ||

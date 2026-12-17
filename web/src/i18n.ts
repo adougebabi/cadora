@@ -245,7 +245,7 @@ const zh = {
     role: '角色',
     name: '名字',
     engine: '引擎',
-    engineHint: '选择角色和执行引擎，名字留空时自动生成。',
+    engineHint: '选择角色以及绑定的空间与引擎，名字留空时自动生成。',
     customHint: '其他命令行工具（Gemini、Qwen、Aider…）可以在「设置 → 引擎」里加',
     noSpace: '没有可用的空间',
     add: '添加',

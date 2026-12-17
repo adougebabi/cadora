@@ -72,7 +72,20 @@ export interface ProjectSettings {
   verifySpaces: string[]
 }
 
+export interface BotEngineBinding {
+  spaceId: string
+  spaceName: string
+  engineKey: string
+  engineName: string
+  available: boolean
+}
+
+export type BotPatch = Partial<Pick<Bot, 'name' | 'avatar' | 'enabled' | 'fallbackEngine' | 'engineKey' | 'levels' | 'tiers'>> & {
+  engineSpaceId?: string
+}
+
 export interface Bot {
+  engineBinding?: BotEngineBinding | null
   slotLimit?: number
   id: string
   projectId: string

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"fmt"
 	"slices"
 	"strings"
@@ -14,6 +15,11 @@ import (
 // engine — also judges the acceptance criteria that no command or request covers. The space runs the
 // engine read-only on the task branch, with the recipe's services up, after the checks. The engine writes
 // verdict.json; each criterion comes back pass, fail (back to dev with the reason) or unverified.
+
+// Command-based verification runs on the verifier's bound space without invoking an agent.
+func verifyEngineUsable(tx *sql.Tx, spaceID, key, botID string) bool {
+	return botBoundToSpace(tx, botID, spaceID) && (!aiVerifier(key) || engineAvailable(tx, spaceID, key, botID))
+}
 
 // VerifyAIMinutes is the least time a verify run gets when the verify bot judges criteria with an engine:
 // setup, services, checks, and the engine looking at the change and the running app.

@@ -52,6 +52,10 @@ func TestTechnicalPlanFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.AssignSpace("demo", sp)
+	claude := "claude"
+	if _, err := s.UpdateBot(bot.ID, store.BotPatch{Engine: &claude, EngineSpace: &sp, Tiers: &ladder}); err != nil {
+		t.Fatal(err)
+	}
 	run, err := s.NextRun(sp)
 	if err != nil || run == nil || run.Kind != "plan" || !run.Engine.ReadOnly || run.Engine.Model != "opus" || run.Engine.Effort != "max" {
 		t.Fatalf("plan run: %v %+v", err, run)
@@ -113,10 +117,12 @@ func TestTechnicalPlanFlow(t *testing.T) {
 // A plan run that hands back nothing usable goes back to the plan bot with the reason.
 func TestIncompletePlanIsRedone(t *testing.T) {
 	s, _, _, _ := spaceSetup(t)
-	s.AddBot("demo", "plan", "方案", "claude")
 	code, _ := s.CreateInvite()
 	sp, _, _ := s.JoinSpace(code, "new", 1, nil, store.Detected{OS: "linux", Engines: []string{"claude"}, Features: []string{store.FeaturePlan}})
 	s.AssignSpace("demo", sp)
+	if _, err := s.AddBoundBot("demo", "plan", "方案", sp, "claude"); err != nil {
+		t.Fatal(err)
+	}
 	task, _ := s.CreatePlanTask("demo", store.NewPlan{Title: "x", Brief: "y", Reason: "z"})
 	run, _ := s.NextRun(sp)
 	s.FinishRun(sp, run.RunID, store.RunResult{Outcome: "succeeded", Plan: &model.TechPlan{Summary: "只有摘要"}})

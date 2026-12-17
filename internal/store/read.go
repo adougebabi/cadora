@@ -68,12 +68,21 @@ func (s *Store) Project(id string) (*model.Project, error) {
 const botCols = "id,project_id,role,name,engine,model,space_id,status,current_task_id,activity,last_seen,cost_today,enabled,avatar,engine_key,fallback_engine"
 
 // botReadCols are botCols plus the columns that are never written on insert.
-const botReadCols = botCols + ",deleted,levels,tiers"
+const botReadCols = botCols + `,deleted,levels,tiers,
+	COALESCE((SELECT id FROM spaces WHERE id=bots.engine_space_id),''),
+	COALESCE((SELECT name FROM spaces WHERE id=bots.engine_space_id),''),
+	COALESCE((SELECT state='online' FROM spaces WHERE id=bots.engine_space_id),0)`
 
 func scanBot(sc interface{ Scan(...any) error }) (model.Bot, error) {
 	var b model.Bot
 	var avatar, levels, tiers string
-	err := sc.Scan(&b.ID, &b.ProjectID, &b.Role, &b.Name, &b.Engine, &b.Model, &b.SpaceID, &b.Status, &b.CurrentTaskID, &b.Activity, &b.LastSeen, &b.CostToday, &b.Enabled, &avatar, &b.EngineKey, &b.FallbackEngine, &b.Deleted, &levels, &tiers)
+	var binding model.BotEngineBinding
+	var online bool
+	err := sc.Scan(&b.ID, &b.ProjectID, &b.Role, &b.Name, &b.Engine, &b.Model, &b.SpaceID, &b.Status, &b.CurrentTaskID, &b.Activity, &b.LastSeen, &b.CostToday, &b.Enabled, &avatar, &b.EngineKey, &b.FallbackEngine, &b.Deleted, &levels, &tiers, &binding.SpaceID, &binding.SpaceName, &online)
+	if binding.SpaceID != "" && (b.EngineKey != "" || b.Engine != "") {
+		binding.EngineKey, binding.EngineName, binding.Available = b.EngineKey, b.Engine, online
+		b.EngineBinding = &binding
+	}
 	b.Tiers = map[string]model.ModelTier{}
 	decodeJSON(tiers, &b.Tiers)
 	if b.Tiers == nil {
@@ -118,7 +127,14 @@ func (s *Store) bots(projectID string, withDeleted bool) ([]model.Bot, error) {
 		}
 		out = append(out, b)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	for i := range out {
+		s.fillEngineBinding(&out[i])
+	}
+	return out, nil
 }
 
 func (s *Store) Bot(id string) (*model.Bot, error) {
@@ -129,6 +145,7 @@ func (s *Store) Bot(id string) (*model.Bot, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.fillEngineBinding(&b)
 	return &b, nil
 }
 

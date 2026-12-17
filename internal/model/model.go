@@ -166,6 +166,14 @@ type Avatar struct {
 	Shape string      `json:"shape"`
 }
 
+type BotEngineBinding struct {
+	SpaceID    string `json:"spaceId"`
+	SpaceName  string `json:"spaceName"`
+	EngineKey  string `json:"engineKey"`
+	EngineName string `json:"engineName"`
+	Available  bool   `json:"available"`
+}
+
 type Bot struct {
 	ID             string  `json:"id"`
 	ProjectID      string  `json:"projectId"`
@@ -191,6 +199,8 @@ type Bot struct {
 	// large work (keys are the task sizes). A missing tier or field means the bot's Model / the engine's
 	// default. Which tier a run uses: see store.RunTier.
 	Tiers map[string]ModelTier `json:"tiers"`
+	// EngineBinding names the selected space; SpaceID tracks where the bot last ran.
+	EngineBinding *BotEngineBinding `json:"engineBinding"`
 }
 
 // ModelTier is the model and thinking effort for one tier of a bot's ladder.

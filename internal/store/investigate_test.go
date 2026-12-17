@@ -16,6 +16,9 @@ func TestInvestigationFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.AddBoundBot("demo", "dev", "调查", tx, "claude"); err != nil {
+		t.Fatal(err)
+	}
 	s.Remember("demo", "线上部署在 tx-vps，compose 在 /srv/app", nil, "", "pm", false)
 	msg, _ := s.PostUserMessage("pm:demo", "我经常加载超时，分析下", "")
 
