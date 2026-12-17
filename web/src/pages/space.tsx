@@ -11,13 +11,13 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { toast } from 'sonner'
 import { Link } from '@tanstack/react-router'
-import { Settings, Check, Copy, Cpu, MemoryStick, Plus, Trash2 } from 'lucide-react'
+import { Settings, Check, CircleX, Copy, Cpu, MemoryStick, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CopyCommand, QueryView, useTimeAgo } from '@/components/common'
 import { Action, ActionRow, Badge, Card, Control, EmptyState, Field, Inset, ListRow, Pill, Text } from '@/components/patterns'
 import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useAllBots } from '@/lib/queries'
 import { spaceStateTone } from '@/lib/status'
-import type { Space } from '@/lib/types'
+import type { Bot, Space } from '@/lib/types'
 
 function SpaceUsagePlaceholder() {
   return <p role="status" className="text-sm text-muted-foreground">正在读取空间占用…</p>
@@ -81,7 +81,7 @@ export default function SpacesPage() {
               <ul className="space-y-5">
                 {list.map((s, index) => (
                   <li key={s.id} onFocusCapture={() => { focusedSpace.current = { id: s.id, index } }}>
-                    <SpaceCard space={s} />
+                    <SpaceCard space={s} bots={bots.data} botsError={bots.isError} />
                   </li>
                 ))}
               </ul>
@@ -113,11 +113,15 @@ function UpdateNote({ space }: { space: Space }) {
   )
 }
 
-function SpaceCard({ space }: { space: Space }) {
+function SpaceCard({ space, bots, botsError }: { space: Space; bots?: Bot[]; botsError: boolean }) {
   const { t } = useTranslation()
   const projects = useProjects()
   const ago = useTimeAgo()
   const tone = spaceStateTone[space.state]
+  const bindings = bots?.flatMap(bot => {
+    const binding = bot.engineBinding
+    return !bot.deleted && binding?.spaceId === space.id ? [{ bot, binding }] : []
+  })
   return (
     <Card
       width="wide"
@@ -146,6 +150,28 @@ function SpaceCard({ space }: { space: Space }) {
                 {e.state === 'missing' && <> · {t('spaces.missing')}</>}
               </Badge>
             ))}
+          </dd>
+        </div>
+        <div className="flex gap-3">
+          <dt className="w-14 shrink-0 text-muted-foreground">{t('spaces.botBindings')}</dt>
+          <dd className="min-w-0 flex-1">
+            {!bindings?.length ? (
+              <Text kind="meta">{t(botsError ? 'spaces.botBindingsError' : bindings ? 'spaces.botBindingsEmpty' : 'spaces.botBindingsLoading')}</Text>
+            ) : (
+              <ul className="space-y-1">
+                {bindings.map(({ bot, binding }) => {
+                  const available = bot.enabled && space.state === 'online' && binding.available
+                  return (
+                    <li key={bot.id} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="break-words [overflow-wrap:anywhere]">{bot.name} · {binding.engineName}</span>
+                      <Badge tone={available ? 'success' : 'neutral'} icon={available ? undefined : <CircleX />}>
+                        {t(!bot.enabled ? 'spaces.botDisabled' : available ? 'spaces.bindingAvailable' : 'spaces.bindingUnavailable')}
+                      </Badge>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
           </dd>
         </div>
         {space.engines.filter((e) => e.state === 'limited').map((e) => (

@@ -637,7 +637,7 @@ func (s *Store) inspectQueueProgress(projectID string, st *ProjectStatus) (stuck
 			choices: queueChoices("先处理收件箱里的待办", "我去调高待处理上限"),
 		}, nil, nil
 
-	case strings.Contains(w, "还没有分配") || strings.Contains(w, "都不在线"):
+	case strings.Contains(w, "还没有分配") || strings.Contains(w, "都不在线") || strings.HasSuffix(w, "："+dispatchSpaceOffline):
 		detail := qDetail
 		if sp := spaceDetailLines(st.Spaces); sp != "" {
 			detail = sp + "\n" + qDetail
@@ -670,7 +670,8 @@ func (s *Store) inspectQueueProgress(projectID string, st *ProjectStatus) (stuck
 			summary: "引擎额度受限",
 		}, nil, nil
 
-	case strings.Contains(w, "没有接") || strings.Contains(w, "没有空间能跑") || strings.Contains(w, "都用不了") || strings.Contains(w, "没有可用"):
+	case w == noDispatchBinding || strings.Contains(w, "没有接") || strings.Contains(w, "没有空间能跑") ||
+		strings.Contains(w, "都用不了") || strings.Contains(w, "没有可用") || strings.Contains(w, "」不可用："):
 		return queueStuck{
 			key:     "no_bot:" + lead.Task + ":" + w,
 			choices: queueChoices("补齐 bot 或引擎配置", "先暂停这项任务"),

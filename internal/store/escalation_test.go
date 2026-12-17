@@ -26,6 +26,10 @@ func reportCards(t *testing.T, s *store.Store) []model.Message {
 // C1–C3: two patrol sources, one question until recovery, then a fresh incident.
 func TestQueueEscalationLifecycle(t *testing.T) {
 	s, _, sp, _ := spaceSetup(t)
+	key := "claude"
+	if _, err := s.UpdateBot("demo-dev-1", store.BotPatch{Engine: &key, EngineSpace: &sp}); err != nil {
+		t.Fatal(err)
+	}
 	task, err := s.CreateTask("demo", store.NewTask{Title: "HTTP 502", Bot: "demo-dev-1"})
 	if err != nil {
 		t.Fatal(err)
