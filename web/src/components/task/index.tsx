@@ -651,10 +651,10 @@ function BoardHeader({
   limitNotice?: ReactNode
 }) {
   const { t } = useTranslation()
-  // I-23 / T-340: status segments, search, label filter, new task, folded-lane toggles, and right-aligned limit hint.
+  // Keep the primary action at the end as the toolbar wraps.
   // Narrow boards wrap controls naturally without horizontal overflow or layout shift when the limit hint disappears.
   return (
-    <div data-testid="board-toolbar" className="flex flex-wrap items-center gap-2 border-b bg-toolbar px-2 py-2.5 @sm:px-5">
+    <div data-testid="board-toolbar" className="board-toolbar flex flex-wrap items-center gap-2 border-b bg-toolbar px-2 py-2.5 @sm:px-5">
       <div role="group" aria-label="筛选任务" data-testid="status-filters" className="filter-row @min-[66rem]:flex-none">
         {filters.map(({ key, label, icon: Icon }, i) => (
           <Chip key={label} data-status-filter={key} pressed={filter === i} disabled={!onFilter} onPressedChange={() => onFilter?.(i)}>
@@ -666,7 +666,6 @@ function BoardHeader({
         <Control kind="input" id="board-search" aria-label="筛选任务、负责人或标签" type="search" placeholder="筛选任务、负责人或标签…" value={query} disabled={!onQuery} onChange={e => onQuery?.(e.target.value)} />
       </div>
       {labelFilter}
-      {headerAction}
       <div
         role="group"
         aria-label={t('board.hiddenLanesAria')}
@@ -713,6 +712,7 @@ function BoardHeader({
           {limitNotice}
         </div>
       )}
+      {headerAction && <div className="ms-auto">{headerAction}</div>}
     </div>
   )
 }
