@@ -133,3 +133,40 @@ func TestSetSlots(t *testing.T) {
 		t.Fatal("unknown space")
 	}
 }
+
+func TestSaveSettingsSyncsSpaceAssignments(t *testing.T) {
+	s, _, sp1, _ := spaceSetup(t)
+	code, _ := s.CreateInvite()
+	sp2, _, err := s.JoinSpace(code, "Second Space", 1, []string{"darwin"}, store.Detected{OS: "darwin", CPUs: 4, MemoryM: 8192, Engines: []string{"claude"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveSettings("demo", json.RawMessage(`{"devSpaces":["`+sp1+`","`+sp2+`"],"verifySpaces":["`+sp2+`"]}`)); err != nil {
+		t.Fatal(err)
+	}
+	spaces, err := s.Spaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sp := range spaces {
+		if len(sp.Projects) != 1 || sp.Projects[0] != "demo" {
+			t.Fatalf("space %s projects = %v, want [demo]", sp.ID, sp.Projects)
+		}
+	}
+	// Removing sp1 from both devSpaces and verifySpaces unassigns it while keeping sp2.
+	if _, err := s.SaveSettings("demo", json.RawMessage(`{"devSpaces":["`+sp2+`"],"verifySpaces":["`+sp2+`"]}`)); err != nil {
+		t.Fatal(err)
+	}
+	spaces, err = s.Spaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sp := range spaces {
+		if sp.ID == sp1 && len(sp.Projects) != 0 {
+			t.Fatalf("removed space %s still has projects %v", sp1, sp.Projects)
+		}
+		if sp.ID == sp2 && (len(sp.Projects) != 1 || sp.Projects[0] != "demo") {
+			t.Fatalf("kept space %s projects = %v, want [demo]", sp2, sp.Projects)
+		}
+	}
+}
