@@ -60,8 +60,22 @@ checks:
       curl -fsS -c "$J" -H 'content-type: application/json' -d '{"user":"verify","password":"verify-password-123"}' "$BASE_URL_API/api/v1/login" >/dev/null &&
       curl -fsS -b "$J" "$BASE_URL_API/api/v1/projects" | grep -q '"id"'
     timeout: 60
+  - id: e2e-regression
+    # 留在仓库里的前端回归测试（验收标准标了 keep 的任务留下的），每次验收都跑全部。写法见 web/e2e/regression/README.md。
+    run: for f in web/e2e/regression/*.mjs; do [ -e "$f" ] || continue; node "$f" "$BASE_URL_PREVIEW" || exit 1; done
+    timeout: 600
 
 pre_merge: [go-vet, go-test, web-typecheck]
+
+# 回归测试（docs/criteria-as-tests-plan.md）：验收标准标了 keep 的，开发要留一个测试，文件里标注 cadora: <任务> <标准>。
+# 验收在改动后跑（必须通过），再复制到改动前的代码上跑（必须失败，守护型除外）。{files} 是测试文件，{dirs} 是它们所在的目录。
+regression:
+  - match: "**/*_test.go"
+    run: mkdir -p "$HOME/.cache/cadora-gotmp" && GOTMPDIR="$HOME/.cache/cadora-gotmp" go test {dirs}
+    timeout: 900
+  - match: "web/e2e/regression/*.mjs"
+    run: for f in {files}; do node "$f" "$BASE_URL_PREVIEW" || exit 1; done
+    timeout: 600
 
 # 代码设计截图按 pages.txt 路径匹配。两个宽度均等到选择器可见，最多等待 5000ms。
 screenshot_ready:

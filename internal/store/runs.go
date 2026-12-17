@@ -45,7 +45,9 @@ type RunSpec struct {
 	Engine     EngineSpec `json:"engine"`
 	Brief      string     `json:"brief"`
 	Title      string     `json:"title"`
-	Merge      MergeSpec  `json:"merge"`
+	// Keep (verify runs) is the criteria that must leave a regression test (see space/regression.go).
+	Keep  []model.Criterion `json:"keep,omitempty"`
+	Merge MergeSpec         `json:"merge"`
 	// Checks are the task's own checks (verify runs); the project recipe is read from the target branch.
 	Checks []model.Check `json:"checks,omitempty"`
 	// Criteria (verify runs) are the acceptance criteria no check covers, for the AI verify bot to judge with
@@ -1258,6 +1260,11 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				decodeJSON(c.checks, &sp.Checks)
 			}
 			if c.kind == "verify" {
+				for _, cr := range criteria {
+					if cr.Keep {
+						sp.Keep = append(sp.Keep, cr)
+					}
+				}
 				aiVerifySpec(&sp, c.title, c.brief, criteria, func(k string) (engine.CustomDef, bool) { return customEngineTx(tx, k) })
 			}
 			if c.kind == "plan" {
@@ -1623,6 +1630,7 @@ func renderBrief(taskID, title, brief string, criteria []model.Criterion, branch
 		}
 		b.WriteString("\n")
 	}
+	b.WriteString(regressionBriefSection(taskID, criteria))
 	if lastReport != "" {
 		b.WriteString("## 上一次被打回的原因\n" + lastReport + "\n\n")
 	}
@@ -1631,6 +1639,37 @@ func renderBrief(taskID, title, brief string, criteria []model.Criterion, branch
 - 改完后用清楚的提交信息 git commit（可以多次提交）。
 `+OutputsRule+`- 不要写确认类的话，做完后用两三句话说明改了什么、怎么验证的。
 `, branch)
+	return b.String()
+}
+
+// regressionBriefSection asks for a regression test per kept criterion: where it goes, how it is tagged,
+// and how verification judges it (run after the change, and copied onto the target branch, before it).
+func regressionBriefSection(taskID string, criteria []model.Criterion) string {
+	var keep []model.Criterion
+	for _, c := range criteria {
+		if c.Keep {
+			keep = append(keep, c)
+		}
+	}
+	if len(keep) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("## 要留在仓库里的回归测试\n")
+	b.WriteString("下面这几条以后要一直成立，每条都要在仓库里留一个自动化测试，以后的改动都会跑到它：\n")
+	for _, c := range keep {
+		guard := ""
+		if c.Guard {
+			guard = "（守护型：改动前本来就成立，测试只要断言这件事不变）"
+		}
+		fmt.Fprintf(&b, "- %s：%s%s\n", c.ID, c.Text, guard)
+	}
+	fmt.Fprintf(&b, `- 放在哪、用什么写：看目标分支验收配方（%s）里 regression 一节，文件要放在它列出的位置（match），用它的命令（run）能跑。
+- 在测试文件里写一行注释标明对应哪条标准，比如 `+"`// cadora: %s %s`"+`；一个文件可以标多条。
+- 验收会在你改动后的代码上跑这些测试（必须通过），再把它们复制到改动前的代码上跑（必须失败，守护型除外）。改动前也能通过的测试说明没测到这次的改动，会被打回；所以要断言这次新增或修好的具体行为，不要只检查页面能打开、函数存在。
+- 不要改动或删除别的任务留下的、带 cadora: 标注的测试，除非验收标准里写明允许。
+
+`, flow.RecipePath, taskID, keep[0].ID)
 	return b.String()
 }
 

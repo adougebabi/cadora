@@ -94,8 +94,11 @@ func renderVerifyBrief(taskID, title, brief, target, branch string, criteria []m
 }
 
 // Keep the visual context even when every criterion is covered. The space checks the diff before invoking the engine.
+// A kept criterion is proved by its regression test (run before and after the change), so the AI does not
+// judge it again; a guard criterion is, since its test is only run after the change.
 func aiVerifySpec(sp *RunSpec, title, brief string, criteria []model.Criterion, custom func(string) (engine.CustomDef, bool)) {
 	todo := uncheckedCriteria(criteria, sp.Checks)
+	todo = slices.DeleteFunc(todo, func(c model.Criterion) bool { return c.Keep && !c.Guard })
 	if !aiVerifier(sp.Engine.Key) {
 		return
 	}

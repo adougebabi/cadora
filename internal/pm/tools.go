@@ -56,6 +56,8 @@ func createTasksParams(extra map[string]any, required ...string) map[string]any 
 		"title":            map[string]any{"type": "string", "description": "短标题，20 字以内"},
 		"brief":            map[string]any{"type": "string", "description": "给开发 bot 的说明：背景、要做什么、注意什么"},
 		"criteria":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "验收标准，每条用「当……时，应……」"},
+		"keep":             map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "哪几条验收标准（从 1 开始）以后要一直成立：开发 bot 要为它在仓库里留一个回归测试，以后的改动都会跑到。功能行为、修过的 bug、他打回过的回归标；一次性的（删旧接口、迁数据、改文案）不标"},
+		"guard":            map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "keep 里属于守护型的几条（改动前也成立，比如「另一端不变」「其他页面不受影响」）：它们的测试不要求在改动前失败"},
 		"module":           map[string]any{"type": "string", "description": "子任务涉及的模块名，同一模块统一命名，不列文件"},
 		"platform":         map[string]any{"type": "string", "enum": []string{"pc", "mobile", "both", "none", "auto"}, "description": "改动端：PC、手机、两端、无界面或按 areas 推断。端标签自动生成，无需写进 labels。"},
 		"areas":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "预计改动的目录或文件"},
@@ -251,6 +253,8 @@ func (t *tools) run(name, args string) (string, string) {
 				Title         string
 				Brief         string
 				Criteria      []string
+				Keep          []int
+				Guard         []int
 				Module        string
 				Areas         []string
 				Platform      string
@@ -354,9 +358,10 @@ func (t *tools) run(name, args string) (string, string) {
 				break
 			}
 			crit := make([]model.Criterion, 0, len(x.Criteria))
-			for _, c := range x.Criteria {
+			for i, c := range x.Criteria {
 				if c = strings.TrimSpace(c); c != "" {
-					crit = append(crit, model.Criterion{Text: c})
+					guard := slices.Contains(x.Guard, i+1)
+					crit = append(crit, model.Criterion{Text: c, Keep: guard || slices.Contains(x.Keep, i+1), Guard: guard})
 				}
 			}
 			var checks []model.Check
