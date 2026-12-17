@@ -315,3 +315,56 @@ func rejectionCounts(tx *sql.Tx, projectID string, since, until int64) (map[stri
 	}
 	return out, rows.Err()
 }
+
+// Rejection is one send-back with notes, as he made it, for the task page.
+type Rejection struct {
+	Round int                `json:"round"` // 1 for his first rejection of the task with notes
+	By    string             `json:"by"`
+	At    int64              `json:"at"`
+	Notes []RejectionNoteOut `json:"notes"`
+}
+
+// RejectionNoteOut is a stored note: what he wrote and where, and the criterion it became or points at.
+type RejectionNoteOut struct {
+	No        int           `json:"no"`
+	Category  string        `json:"category"`
+	Anchor    *RejectAnchor `json:"anchor,omitempty"`
+	Text      string        `json:"text"`
+	Images    []string      `json:"images"`
+	Criterion string        `json:"criterion"`
+}
+
+// Rejections lists the task's rejections with notes, oldest first.
+func (s *Store) Rejections(taskID string) ([]Rejection, error) {
+	rows, err := s.db.Query(`SELECT batch, pos, category, anchor_kind, anchor_ref, region, text, images, criterion, by, created
+		FROM rejection_notes WHERE task_id=? ORDER BY batch, pos`, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Rejection{}
+	var last int64 = -1
+	for rows.Next() {
+		var batch, at int64
+		var n RejectionNoteOut
+		var kind, ref, region, images, by string
+		if err := rows.Scan(&batch, &n.No, &n.Category, &kind, &ref, &region, &n.Text, &images, &n.Criterion, &by, &at); err != nil {
+			return nil, err
+		}
+		if kind != "" {
+			n.Anchor = &RejectAnchor{Kind: kind, Ref: ref}
+			if region != "" {
+				n.Anchor.Region = &RejectRegion{}
+				decodeJSON(region, n.Anchor.Region)
+			}
+		}
+		n.Images = []string{}
+		decodeJSON(images, &n.Images)
+		if batch != last {
+			out = append(out, Rejection{Round: len(out) + 1, By: by, At: at})
+			last = batch
+		}
+		out[len(out)-1].Notes = append(out[len(out)-1].Notes, n)
+	}
+	return out, rows.Err()
+}
