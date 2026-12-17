@@ -16,7 +16,7 @@ export function DispatchAssignee({ bot, fallback }: { bot?: Bot; fallback: strin
   if (!bot) return content
   return (
     <button type="button" title={bot.name + ' · ' + t(`botStatus.${bot.status}`)} onClick={() => openBot(bot.id)}
-      className="inline-flex min-h-11 min-w-0 items-center rounded-lg text-start hover:text-primary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+      className="inline-flex min-h-11 min-w-0 items-center rounded-lg text-start hover:text-primary-ink focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
       {content}
     </button>
   )

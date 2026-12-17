@@ -24,7 +24,7 @@
 }
 
 [data-pattern-field-error] {
-  color: var(--ui-danger);
+  color: var(--ui-danger-ink);
 }
 
 [data-pattern-control],
@@ -80,7 +80,7 @@
 }
 
 [data-pattern-control][aria-invalid="true"] {
-  border-color: var(--ui-danger);
+  border-color: var(--ui-danger-ink);
   box-shadow: none;
 }
 

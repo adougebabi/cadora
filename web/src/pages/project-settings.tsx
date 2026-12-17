@@ -228,7 +228,7 @@ function DesignModeField({ projectId, value, onChange }: { projectId: string; va
       />
       {needPreview && (
         <div role="status" aria-live="polite" className="flex items-start gap-2 rounded-md bg-muted px-3 py-2.5 text-[13px]">
-          <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+          <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning-ink" aria-hidden />
           <span className="min-w-0 text-pretty">
             {t('settings.designModeNeedPreview')}
             <code className="ms-1.5 rounded-sm bg-background px-1.5 py-px font-mono text-xs select-text">{recipePath}</code>
@@ -263,7 +263,7 @@ function BudgetSection({ project, onSave }: { project: Project; onSave: (patch: 
               onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229 && e.currentTarget.blur()} />
           </Field>
           {spend.data && (
-            <p className={over ? 'text-[13px] text-warning' : 'text-[13px] text-muted-foreground'}>
+            <p className={over ? 'text-[13px] text-warning-ink' : 'text-[13px] text-muted-foreground'}>
               {t('settings.spentToday', { cost: spend.data.cost.toFixed(2), runs: spend.data.runs, minutes: spend.data.minutes })}
             </p>
           )}
@@ -505,7 +505,7 @@ function BranchForm({ project, onDone }: { project: Project; onDone: () => void 
                   if (error) setError(branchError(b, t))
                   input.current?.focus()
                 }}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border bg-card px-2.5 font-mono text-[13px] hover:bg-accent aria-pressed:border-primary aria-pressed:font-medium aria-pressed:text-primary"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border bg-card px-2.5 font-mono text-[13px] hover:bg-accent aria-pressed:border-primary-border aria-pressed:font-medium aria-pressed:text-primary-ink"
               >
                 {b}
                 {b === project.targetBranch && <span className="font-sans text-muted-foreground">· {t('repo.current')}</span>}

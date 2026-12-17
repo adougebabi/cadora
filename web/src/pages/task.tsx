@@ -81,7 +81,7 @@ function ApiRecovery({ task }: { task: Task }) {
     <div className="space-y-2 text-[13px]">
       {space && limit && limit.state === 'limited' && <dl><EngineLimit spaceId={space.id} instanceName={instance?.name ?? task.instanceName} spaceName={space.name} engine={limit} /></dl>}
       {(!task.quotaTarget || limit?.state === 'ok') && <p className="flex items-start gap-2 rounded-lg bg-muted p-3">
-        <CircleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
+        <CircleAlert className="mt-0.5 size-4 shrink-0 text-warning-ink" />
         {task.quotaTarget ? '本地拦截已解除。请确认服务商额度已恢复，再手动重试。'
           : task.engineFailure === 'configuration' && ready ? '配置已补全，可手动重试。' : replaceUtcWithBeijing(task.parkedReason ?? '')}
       </p>}
@@ -173,7 +173,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
                       {[{ id: x.proto, label: t('task.prototype') }, { id: x.impl!, label: t('task.implementation') }].map((s) => (
                         <a key={s.id} href={api.artifactUrl(s.id)} target="_blank" rel="noreferrer" className="space-y-1.5">
                           <img src={api.artifactUrl(s.id)} alt={`${s.label} · ${x.viewport}px`} loading="lazy" className={x.viewport > 600 ? 'aspect-video w-full rounded-lg border bg-muted object-cover object-left-top' : 'aspect-[9/16] w-full rounded-lg border bg-muted object-cover object-top'} />
-                          <span className="block text-center text-xs text-primary underline underline-offset-2">{s.label} · {x.viewport}px</span>
+                          <span className="block text-center text-xs text-primary-ink underline underline-offset-2">{s.label} · {x.viewport}px</span>
                         </a>
                       ))}
                     </div>
@@ -275,7 +275,7 @@ function Dependencies({ task, projectTasks }: { task: Task; projectTasks: Task[]
   const pid = task.projectId
   const { deps, dependents } = taskDependencies(task, projectTasks)
   if (!deps.length && !dependents.length) return null
-  const link = 'inline-flex min-h-11 items-center rounded-md text-primary hover:bg-accent focus-visible:ring-2 pointer-fine:min-h-7'
+  const link = 'inline-flex min-h-11 items-center rounded-md text-primary-ink hover:bg-accent focus-visible:ring-2 pointer-fine:min-h-7'
   const waiting = `${dependents.length} 个任务在等它`
   return (
     <DetailCard title="依赖关系">
@@ -318,7 +318,7 @@ function RelatedTaskRow({ task, pid, bots }: { task: Task; pid: string; bots?: T
             <span className="block text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{blockedReason(task)}</span>
           )}
           {blocked && (
-            <span className="block text-[13px] font-medium text-warning [overflow-wrap:anywhere]">
+            <span className="block text-[13px] font-medium text-warning-ink [overflow-wrap:anywhere]">
               {blockedReason(task) || t(`taskState.${displayState(task)}`)}
             </span>
           )}
@@ -462,7 +462,7 @@ function WaitingText({ text, pid }: { text: string; pid: string }) {
             key={`${part}-${i}`}
             to="/p/$pid/task/$tid"
             params={{ pid, tid: part }}
-            className="rounded-sm font-mono text-foreground underline underline-offset-2 outline-none hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="rounded-sm font-mono text-foreground underline underline-offset-2 outline-none hover:text-primary-ink focus-visible:ring-3 focus-visible:ring-ring/50"
           >
             {part}
           </Link>
@@ -484,13 +484,13 @@ function ParkedReasonBox({ task }: { task: Task }) {
   })
   const expandable = Boolean(brief && brief !== full)
   return (
-    <div className="flex items-start gap-1.5 rounded-lg bg-warning/10 p-3 text-[13px] text-warning">
+    <div className="flex items-start gap-1.5 rounded-lg bg-warning/10 p-3 text-[13px] text-warning-ink">
       <CircleAlert className="mt-0.5 size-4 shrink-0" />
       <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
         <p className={expandable ? 'font-medium' : undefined}>{expandable ? brief : full}</p>
         {expandable && (
           <details data-reason-detail className="group mt-1.5">
-            <summary className="inline-flex min-h-9 cursor-pointer list-none items-center gap-1 rounded-md text-xs font-medium text-warning/90 select-none hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-fine:min-h-7">
+            <summary className="inline-flex min-h-9 cursor-pointer list-none items-center gap-1 rounded-md text-xs font-medium text-warning-ink/90 select-none hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-fine:min-h-7">
               展开完整原因与探测日志
               <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" aria-hidden />
             </summary>
@@ -663,7 +663,7 @@ function CheckRow({ check: c }: { check: CheckResult }) {
         {c.status === 'pass' ? (
           <Badge tone="success" icon={<Check />} className="shrink-0 self-center">{t('check.pass')}</Badge>
         ) : (
-          <span className={failed ? 'shrink-0 text-destructive' : unverified ? 'shrink-0 text-warning' : 'shrink-0 text-muted-foreground'}>{failed ? '未通过' : unverified ? t('check.unverified') : '待验证'}</span>
+          <span className={failed ? 'shrink-0 text-destructive' : unverified ? 'shrink-0 text-warning-ink' : 'shrink-0 text-muted-foreground'}>{failed ? '未通过' : unverified ? t('check.unverified') : '待验证'}</span>
         )}
       </div>
       {c.status === 'baseline_fail' && <p className="mt-1 text-xs text-muted-foreground">{t('task.baselineHint')}</p>}

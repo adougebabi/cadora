@@ -407,7 +407,7 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
       <ChatCardText>
         <ChatCardMeta>
           <span className="size-2 rounded-full bg-warning" aria-hidden />
-          {source === 'PM' ? <Crown className="size-4 text-warning"/> : <BotIcon className="size-4 text-info"/>}
+          {source === 'PM' ? <Crown className="size-4 text-warning-ink"/> : <BotIcon className="size-4 text-info"/>}
           <Pill tone={meta.tone} icon={meta.icon}>
             {t(`inbox.kind.${item.kind}`)}
           </Pill>

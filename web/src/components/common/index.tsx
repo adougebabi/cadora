@@ -73,7 +73,7 @@ export function StatusDot({ tone, pulse }: { tone: Tone; pulse?: boolean }) {
 export function RoleAvatar({ role, label, size = 'md', className }: { role: Role | 'inbox'; label: string; size?: 'sm' | 'md' | 'lg'; className?: string }) {
   const sizes = { sm: 'size-8 text-xs', md: 'size-10 text-sm', lg: 'size-12 text-base' }
   return (
-    <span aria-hidden className={cn('inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white dark:text-background', roleColor[role], sizes[size], className)}>
+    <span aria-hidden className={cn('inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-(--ui-white) dark:text-background', roleColor[role], sizes[size], className)}>
       {label}
     </span>
   )

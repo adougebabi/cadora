@@ -118,7 +118,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
         const blocked = task.state === 'parked' || task.state === 'paused'
         const running = isRunningTask(task)
         return <Chip key={task.id} pressed={current === task} onPressedChange={() => { setThread(task.id); onPick?.() }}>
-          <span className={cn('size-2 rounded-full', blocked ? 'bg-warning' : running || task.state === 'ready' ? 'bg-info' : task.state === 'done' ? 'bg-success' : 'bg-muted-foreground')} />
+          <span className={cn('size-2 rounded-full', blocked ? 'bg-warning' : running ? 'bg-running-ink' : task.state === 'ready' ? 'bg-info' : task.state === 'done' ? 'bg-success' : 'bg-muted-foreground')} />
           {task.id} {groupTaskLabel(displayState(task), t(`taskState.${displayState(task)}`))}
         </Chip>
       })}

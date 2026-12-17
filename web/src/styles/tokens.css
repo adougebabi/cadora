@@ -23,42 +23,113 @@
   --ui-space-20: 20px;
   --ui-space-24: 24px;
 
+  --ui-white: #ffffff;
+  --ui-scrim: #000000;
   --ui-surface-1: #fafafa;
-  --ui-surface-2: #ffffff;
+  --ui-surface-2: var(--ui-white);
   --ui-surface-3: #f3f4f6;
+  --ui-surface-4: oklch(0.923 0.016 257);
+  --ui-popover: var(--ui-surface-2);
   --ui-ink-1: #19202c;
   --ui-ink-2: #455064;
   --ui-ink-3: #596376;
   --ui-border-card: #e5e7eb99;
   --ui-border-control: #737780;
   --ui-primary: #4f46e5;
-  --ui-on-primary: #ffffff;
-  --ui-border-primary: #4f46e5;
-  --ui-focus: #4f46e5;
-  --ui-danger: #a8202a;
+  --ui-on-primary: var(--ui-white);
+  --ui-border-primary: var(--ui-primary);
+  --ui-focus: var(--ui-border-primary);
+  --ui-primary-ink: var(--ui-primary);
+
+  /* Use stronger ink for status copy and reserve the brighter colors for marks. */
+  --ui-success: #059669;
+  --ui-success-ink: oklch(from var(--ui-success) 0.39 c h);
+  --ui-on-success: oklch(0.135 0.02 152);
+  --ui-warning: #f59e0b;
+  --ui-warning-ink: oklch(0.415 0.1 55);
+  --ui-on-warning: #451a03;
+  --ui-danger: #ef4444;
+  --ui-danger-ink: #a8202a;
   --ui-running: #06b6d4;
   --ui-running-icon-bg: #164751;
+  --ui-running-ink: oklch(from var(--ui-running) 0.46 c h);
+
+  --ui-icon-hover: color-mix(in oklch, var(--ui-ink-1) 10%, var(--ui-surface-3));
+
   --ui-empty-icon: 40px;
   --ui-focus-width: 2px;
+
+  --ui-pill-success-bg: oklch(0.95 0.045 155);
+  --ui-pill-warning-bg: oklch(0.95 0.075 85);
+  --ui-info: oklch(0.5 0.14 245);
+  --ui-info-foreground: var(--ui-on-primary);
+  --ui-thinking-shimmer-base: oklch(0.55 0.012 257);
+  --ui-chart-1: oklch(0.87 0 0);
+  --ui-chart-2: oklch(0.556 0 0);
+  --ui-chart-3: oklch(0.439 0 0);
+  --ui-chart-4: oklch(0.371 0 0);
+  --ui-chart-5: oklch(0.269 0 0);
+  --ui-role-pm: oklch(0.55 0.13 290);
+  --ui-role-design: oklch(0.6 0.13 350);
+  --ui-role-dev: oklch(0.55 0.15 245);
+  --ui-role-verify: oklch(0.55 0.14 152);
+  --ui-role-inbox: oklch(0.62 0.15 62);
+  --ui-role-pm-ink: oklch(0.491 0.27 292.581);
+  --ui-role-design-ink: oklch(0.525 0.223 3.958);
+  --ui-role-dev-ink: oklch(0.488 0.243 264.376);
+  --ui-role-verify-ink: oklch(0.508 0.118 165.612);
+  --ui-role-inbox-ink: oklch(0.473 0.137 46.201);
+  --ui-proposal-bg: oklch(0.943 0.029 294.588);
+  --ui-proposal-ink: oklch(0.432 0.232 292.759);
 }
 
 .dark {
   --ui-surface-1: oklch(0.17 0.01 253);
   --ui-surface-2: oklch(0.22 0.01 253);
   --ui-surface-3: oklch(0.27 0.01 253);
+  --ui-surface-4: oklch(0.32 0.01 253);
+  --ui-popover: var(--ui-surface-4);
   --ui-ink-1: #f1f4fa;
   --ui-ink-2: #ced5e1;
   --ui-ink-3: #a5b0c1;
   --ui-border-card: #ffffff1f;
   --ui-border-control: #858b97;
   --ui-border-primary: #a5b4fc;
-  --ui-focus: #a5b4fc;
-  --ui-danger: #fca5a5;
+  --ui-primary-ink: oklch(0.8 0.12 277);
+
+  --ui-success: #6ee7b7;
+  --ui-success-ink: var(--ui-success);
+  --ui-warning: #fcd34d;
+  --ui-warning-ink: var(--ui-warning);
+  --ui-danger-ink: #fca5a5;
+  --ui-running-ink: var(--ui-running);
+
+  --ui-pill-success-bg: oklch(0.32 0.055 155);
+  --ui-pill-warning-bg: oklch(0.335 0.062 65);
+  --ui-info: oklch(0.76 0.12 222);
+  --ui-info-foreground: oklch(0.17 0.02 245);
+  --ui-thinking-shimmer-base: oklch(0.68 0.015 255);
+  --ui-role-pm: oklch(0.68 0.12 290);
+  --ui-role-design: oklch(0.7 0.12 350);
+  --ui-role-dev: oklch(0.68 0.12 245);
+  --ui-role-verify: oklch(0.68 0.14 152);
+  --ui-role-inbox: oklch(0.74 0.14 70);
+  --ui-role-pm-ink: oklch(0.811 0.111 293.571);
+  --ui-role-design-ink: oklch(0.823 0.12 346.018);
+  --ui-role-dev-ink: oklch(0.809 0.105 251.813);
+  --ui-role-verify-ink: oklch(0.845 0.143 164.978);
+  --ui-role-inbox-ink: oklch(0.879 0.169 91.605);
+  --ui-proposal-bg: oklch(0.702 0.183 293.541 / 20%);
+  --ui-proposal-ink: oklch(0.894 0.057 293.283);
 }
 
 @layer base {
+  html {
+    color-scheme: light;
+    background-color: var(--ui-surface-1);
+  }
+
   html.dark {
     color-scheme: dark;
-    background-color: var(--ui-surface-1);
   }
 }

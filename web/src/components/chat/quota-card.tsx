@@ -115,7 +115,7 @@ export function QuotaCard({ quota, detail, at, bot, tasks, onTaskClick }: {
         <h4 className="font-medium">受影响挂起任务 ({taskIds.length})</h4>
         <ul className="space-y-2">
           {taskIds.map(id => (
-            <li key={id} className="flex min-h-9 items-center gap-1.5 rounded-lg border border-border/70 px-2 py-1 hover:bg-muted/40 [&_button[data-task-chip]]:rounded-full [&_button[data-task-chip]]:bg-warning/10 [&_button[data-task-chip]]:text-warning">
+            <li key={id} className="flex min-h-9 items-center gap-1.5 rounded-lg border border-border/70 px-2 py-1 hover:bg-muted/40 [&_button[data-task-chip]]:rounded-full [&_button[data-task-chip]]:bg-warning/10 [&_button[data-task-chip]]:text-warning-ink">
               {chip(id)}
               <button type="button" onClick={() => onTaskClick?.(id)} className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[13px]">
                 <span className="min-w-0 flex-1">{tasks.get(id)?.title ?? '任务详情'}</span>

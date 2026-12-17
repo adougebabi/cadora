@@ -204,7 +204,7 @@ function HistoryList({records}: {records:Proposal[]}) {
       {records.map(p => {
         const ignored = p.state === 'rejected'
         return <ListRow as="li" key={p.id} id={p.id} tabIndex={-1} className="focus-visible:outline-2 focus-visible:outline-ring"
-          leading={ignored ? <X aria-hidden className="size-4 text-destructive"/> : <Check aria-hidden className="size-4 text-success"/>}
+          leading={ignored ? <X aria-hidden className="size-4 text-destructive"/> : <Check aria-hidden className="size-4 text-success-ink"/>}
           label={<span title={p.title}>{ignored?'已忽略':'已批准'}：{p.title}</span>}
           meta={<>{shortPath(p.path)} · {p.reviewer} {!!p.reviewed && <TimeAgo at={p.reviewed}/>}</>}
           actions={<TaskLink id={p.originTaskId || p.taskId}/>}

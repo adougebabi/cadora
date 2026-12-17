@@ -168,7 +168,7 @@ export function DesignChatCard({
             <GitBranch className="size-3.5 shrink-0" aria-hidden />
             <MiddleTruncate value={branch || '分支未知'} /> ·
             {commitUrl && commitShort ? (
-              <a href={commitUrl} target="_blank" rel="noopener noreferrer" title={commitSha} className="shrink-0 hover:text-primary hover:underline">{commitShort}</a>
+              <a href={commitUrl} target="_blank" rel="noopener noreferrer" title={commitSha} className="shrink-0 hover:text-primary-ink hover:underline">{commitShort}</a>
             ) : (
               <button type="button" className="shrink-0 enabled:hover:underline" title={commitSha} disabled={!onReview} onClick={onReview}>{commitShort || '提交未知'}</button>
             )}
@@ -190,8 +190,8 @@ export function DesignChatCard({
       {(preview || shots.length > 0) && (
         <ChatCardInset>
           {preview && (
-            <button type="button" onClick={preview} className={cn(cardRowClass, 'border border-primary/10 bg-primary/5 hover:bg-primary/10 gap-3 text-[15px] font-medium text-foreground')}>
-              <MousePointerClick className="size-4 shrink-0 text-primary" aria-hidden />
+            <button type="button" onClick={preview} className={cn(cardRowClass, 'border border-primary-border/10 bg-primary/5 hover:bg-primary/10 gap-3 text-[15px] font-medium text-foreground')}>
+              <MousePointerClick className="size-4 shrink-0 text-primary-ink" aria-hidden />
               <span className="min-w-0 flex-1">{t('design.openPreview')}</span>
               <ChevronRight className="size-4 shrink-0 text-muted-foreground rtl:-scale-x-100" aria-hidden />
             </button>
@@ -300,7 +300,7 @@ export function DesignChatCard({
           {delivery && (
             <>
               <div className="me-auto min-w-0 [overflow-wrap:anywhere]">
-                <span className="inline-flex items-center gap-1 align-middle text-success"><CornerDownRight className="size-4" aria-hidden />已通过</span>
+                <span className="inline-flex items-center gap-1 align-middle text-success-ink"><CornerDownRight className="size-4" aria-hidden />已通过</span>
                 {recipient && branch && <> · 任务已移交给 {recipient} 基于 {branch} 开始开发</>}
               </div>
               <Action variant="ghost" aria-expanded={review ? showReview : undefined} onClick={review ? () => setShowReview(!showReview) : onReview}>查看评审记录</Action>

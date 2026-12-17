@@ -28,7 +28,7 @@
 }
 
 [data-pattern-badge="danger"] {
-  color: var(--ui-danger);
+  color: var(--ui-danger-ink);
 }
 
 [data-pattern-badge-mark] {

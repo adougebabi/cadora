@@ -19,7 +19,7 @@ export function InstanceOptions({ value, select }: { value: string; select: (id:
       {list.map(e => (
         <Button type="button" size="touch" variant="ghost" key={e.key} disabled={unavailable(e)}
           aria-pressed={value === e.key} onClick={() => select(e.key)}
-          className="h-auto min-h-11 w-full justify-between px-2 whitespace-normal aria-pressed:bg-primary/10 aria-pressed:text-primary disabled:text-muted-foreground disabled:opacity-100">
+          className="h-auto min-h-11 w-full justify-between px-2 whitespace-normal aria-pressed:bg-primary/10 aria-pressed:text-primary-ink disabled:text-muted-foreground disabled:opacity-100">
           <span className="text-left [overflow-wrap:anywhere]">{e.label}</span>
           <span className={instanceStatus(e) === '额度受限' ? 'shrink-0 text-xs text-(color:--pill-warning-fg)' : 'max-w-1/2 truncate text-xs text-muted-foreground'}>{unavailable(e) ? instanceStatus(e) : e.instance?.model}</span>
         </Button>

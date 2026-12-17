@@ -20,11 +20,12 @@ import {
 import { isRunningTask, type DisplayState } from './queue'
 import type { BotStatus, CheckStatus, Role, SpaceState } from './types'
 
-export type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'destructive' | 'primary'
+export type Tone = 'neutral' | 'info' | 'running' | 'success' | 'warning' | 'destructive' | 'primary'
 
 export const pillPalette = {
   neutral: 'neutral',
   info: 'neutral',
+  running: 'neutral',
   primary: 'neutral',
   success: 'success',
   warning: 'warning',
@@ -42,9 +43,10 @@ export const pillStyle: Record<Palette, { icon?: LucideIcon }> = {
 export const toneDot: Record<Tone, string> = {
   neutral: 'bg-muted-foreground',
   info: 'bg-info',
+  running: 'bg-running-ink',
   success: 'bg-success',
   warning: 'bg-warning',
-  destructive: 'bg-destructive',
+  destructive: 'bg-danger',
   primary: 'bg-primary',
 }
 
@@ -80,7 +82,7 @@ export function groupTaskLabel(state: DisplayState, label: string) {
 
 export const botStatusTone: Record<BotStatus, Tone> = {
   idle: 'neutral',
-  working: 'info',
+  working: 'running',
   stuck: 'destructive',
   waiting: 'warning',
   offline: 'neutral',
