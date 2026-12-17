@@ -2195,7 +2195,8 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				acc.SpaceName = spaceName
 			}
 			syncing := f.syncing()
-			acc.AutoMerge = v.Verified() && p.Settings.AutoMerge && !f.repairing() // unverified criteria wait for the person
+			// Unverified criteria wait for the person; a trusted category merges on its own (store/trust.go).
+			acc.AutoMerge = v.Verified() && (p.Settings.AutoMerge || trustedMerge(p.Settings, f.t, v)) && !f.repairing()
 			if !v.Passed && !syncing && !f.repairing() {
 				// It goes back to its dev bot (or to the person at the rework cap): say which round this is.
 				back, _ := flow.Rework(t.ReworkCount, p.Settings.ReworkCap)
@@ -2795,6 +2796,9 @@ func (s *Store) sweep() (err error) {
 			return err
 		}
 		if err := s.orchestrationCheck(tx, now); err != nil {
+			return err
+		}
+		if err := s.trustCheck(tx, now); err != nil {
 			return err
 		}
 		if _, err := resumeQuota(tx, now, "", "", ""); err != nil {
