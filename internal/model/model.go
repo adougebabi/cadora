@@ -36,6 +36,11 @@ type ProjectSettings struct {
 	// DecisionTimeoutHours: a PM decision card whose recommended choice can be undone is taken on its own
 	// when he has not answered for this many hours. 0 = default (4); -1 = never.
 	DecisionTimeoutHours int `json:"decisionTimeoutHours"`
+	// TrustedCategories are task categories (label/size, e.g. "bug/small") that earned auto-merge: a task in
+	// one merges on its own when verification passes and every criterion was proved by a machine check.
+	// TrustRevoked is when each category last lost it (its record counts from then). See store/trust.go.
+	TrustedCategories []string         `json:"trustedCategories,omitempty"`
+	TrustRevoked      map[string]int64 `json:"trustRevoked,omitempty"`
 	// RetroWindows are the hours (北京时间) in which PM runs its scheduled reviews — the weekly retrospective
 	// and the metric patrol — so they can go to the model provider's off-peak hours. Empty: any time.
 	// RetroWeekends also allows all of Saturday and Sunday. Hotspot retrospectives are not held back: they

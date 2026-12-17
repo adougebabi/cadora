@@ -566,6 +566,9 @@ func (s *Store) taskAction(id, action, by, reason, actor string, opts ...actionO
 			}
 			closeDecisions(tx, id)
 			endRepair(tx, id) // the person wants changes: it waits for their merge click again
+			if err := revokeTrust(tx, now, t, "打回"); err != nil {
+				return err
+			}
 			count := t.ReworkCount + 1
 			report := firstNonEmpty(opt.report, "你看过之后打回了，请按验收标准重新检查并修改。")
 			tx.Exec("UPDATE tasks SET state='ready', rework_count=?, last_report=?, parked_reason='', updated=? WHERE id=?", count, report, now, id)
@@ -648,6 +651,9 @@ func (s *Store) taskAction(id, action, by, reason, actor string, opts ...actionO
 			}
 			closeDecisions(tx, id)
 			endRepair(tx, id)
+			if err := revokeTrust(tx, now, t, "重新打开"); err != nil {
+				return err
+			}
 			report := "你重新打开了这个任务，请按验收标准重新检查并修改。"
 			tx.Exec("UPDATE tasks SET state='ready', last_report=?, parked_reason='', updated=? WHERE id=?", report, now, id)
 			if err := queueRun(tx, now, id, initialRunKind(t.Kind), t.BotID, 1); err != nil {
@@ -922,6 +928,9 @@ func (s *Store) applyDecision(d model.Decision) error {
 	}
 	if kind == decisionSiteAudit {
 		return s.applySiteAudit(d)
+	}
+	if kind == decisionTrust {
+		return s.applyTrust(d)
 	}
 	if kind == "" || kind == "pm" || d.TaskID == "" {
 		return nil // demo decisions and PM's own questions only record the choice; PM reads it from the chat
