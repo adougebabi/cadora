@@ -60,7 +60,7 @@ func (n waitNotice) post(tx *sql.Tx, now int64, project, author string) error {
 		_, err = tx.Exec("INSERT INTO task_waits(task_id,cause,message_id) VALUES(?,?,?)", n.line.TaskID, n.cause, m.ID)
 		return err
 	}
-	n.line.Text = strings.TrimSuffix(n.line.Text, "。") + fmt.Sprintf("（已检查 %d 次）", checks+1)
+	n.line.Text = strings.TrimSuffix(n.line.Text, "。")
 	m := model.Message{ID: id, ConversationID: "group:" + project, Author: author, Kind: "event", Body: n.line.body(tx, project)}
 	addStatusUpdate(m.ConversationID, author, m.Kind, m.Body)
 	formatPMBody(author, m.Kind, m.Body)
@@ -87,13 +87,13 @@ func announceStart(tx *sql.Tx, now int64, project, author string, line chatLine)
 	}
 	if speaker == author && line.DevRunID != "" {
 		// The start becomes a live card. Keep the wait resolution visible as its own event.
-		if err := say(tx, now, project, speaker, chatLine{TaskID: line.TaskID, Text: "我已继续处理 " + line.TaskID}); err != nil {
+		if err := say(tx, now, project, speaker, chatLine{TaskID: line.TaskID, Text: line.TaskID + " 恢复继续跑了"}); err != nil {
 			return err
 		}
 	} else if speaker == author {
 		line.Detail = line.Text
-		line.Text = "我已继续处理 " + line.TaskID
-	} else if err := say(tx, now, project, speaker, chatLine{TaskID: line.TaskID, Text: line.TaskID + " 已继续运行，我会跟进进度"}); err != nil {
+		line.Text = line.TaskID + " 恢复继续跑了"
+	} else if err := say(tx, now, project, speaker, chatLine{TaskID: line.TaskID, Text: line.TaskID + " 恢复运行了，我接着盯进度"}); err != nil {
 		return err
 	}
 	return say(tx, now, project, author, line)

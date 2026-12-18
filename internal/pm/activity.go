@@ -34,68 +34,68 @@ func toolActivity(name, args string) string {
 	}
 	switch name {
 	case "list_tasks":
-		return "看任务列表"
+		return "翻翻任务列表"
 	case "get_task":
-		return on("看", " 的详情", "看任务详情")
+		return "查一下相关任务"
 	case "task_runs":
-		return on("看", " 的运行记录", "看运行记录")
+		return "翻翻运行记录"
 	case "task_log":
-		return on("看", " 的运行日志", "看运行日志")
+		return "看看运行日志"
 	case "view_prototype":
-		return on("看", " 的原型", "看原型")
+		return on("看看", " 的原型", "看看原型")
 	case "review_prototype":
 		return on("记下对", " 原型的看法", "记下对原型的看法")
 	case "view_images":
-		return "看你发的图"
+		return "看看你发的图"
 	case "project_status":
-		return "看项目整体情况"
+		return "看看项目整体情况"
 	case "diagnose", "diagnose_dispatch":
-		return "查派工状态"
+		return "查一下派工状态"
 	case "heal_dispatch":
-		return "修复派工"
+		return "处理一下派工"
 	case "engine_quota":
-		return "查引擎额度"
+		return "查一下引擎额度"
 	case "recall":
 		if q := strings.TrimSpace(a.Query); q != "" {
-			return "翻项目记忆：" + q
+			return "翻翻项目记忆：" + q
 		}
-		return "翻项目记忆"
+		return "翻翻项目记忆"
 	case "remember":
-		return "记到项目记忆"
+		return "记下这个背景"
 	case "read_knowledge":
-		return "读规范 " + strings.TrimSpace(a.ID)
+		return "翻翻项目规范"
 	case "propose_knowledge":
-		return "写规范提案"
+		return "整理一条规范提案"
 	case "record_constraint":
-		return "记下你的约束"
+		return "记一下你的要求"
 	case "create_tasks":
-		return "建任务"
+		return "把任务建起来"
 	case "propose_tasks":
-		return "写任务草案"
+		return "拆一下任务草案"
 	case "confirm_draft":
-		return "按草案建任务"
+		return "把草案建起来"
 	case "move_task":
-		return on("调整", " 的排队顺序", "调整排队顺序")
+		return on("调一下", " 的排队顺序", "调一下排队顺序")
 	case "set_deps":
-		return on("改", " 的依赖", "改依赖")
+		return on("改一下", " 的依赖", "改一下依赖")
 	case "reassign_task":
 		return on("改派", "", "改派任务")
 	case "task_action":
 		verb := map[string]string{"retry": "重跑", "pause": "暂停", "resume": "继续", "cancel": "取消"}[a.Action]
 		if verb == "" {
-			verb = "操作"
+			verb = "处理"
 		}
 		return on(verb, "", verb+"任务")
 	case "send_back":
 		return on("打回", "", "打回任务")
 	case "ask_decision":
-		return "给你发决策卡"
+		return "整理选项给你选"
 	case "start_investigation":
-		return "发起调查"
+		return "让人去现场查一下"
 	case "request_plan":
-		return "请方案 bot 出方案"
+		return "让方案 bot 出个方案"
 	case "retro":
-		return "拉复盘数据"
+		return "拉一下复盘数据"
 	}
 	return name
 }
@@ -106,7 +106,7 @@ func liveSteps(actions []string, writing bool, interrupted bool) []map[string]st
 	shown := actions
 	var out []map[string]string
 	if n := len(actions); n > maxShownSteps {
-		out = append(out, map[string]string{"label": "前面还做了 " + itoa(n-maxShownSteps) + " 件事", "state": "done"})
+		out = append(out, map[string]string{"label": "前面还看了 " + itoa(n-maxShownSteps) + " 处", "state": "done"})
 		shown = actions[n-maxShownSteps:]
 	}
 	for i, l := range shown {
@@ -118,9 +118,9 @@ func liveSteps(actions []string, writing bool, interrupted bool) []map[string]st
 	}
 	switch {
 	case interrupted:
-		out = append(out, map[string]string{"label": "写回复", "state": "interrupted"})
+		out = append(out, map[string]string{"label": "在写回复", "state": "interrupted"})
 	case writing:
-		out = append(out, map[string]string{"label": "写回复", "state": "active"})
+		out = append(out, map[string]string{"label": "在写回复", "state": "active"})
 	}
 	return out
 }

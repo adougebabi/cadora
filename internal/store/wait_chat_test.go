@@ -19,7 +19,7 @@ func waitEvents(t *testing.T, s *store.Store, task, part string) []model.Message
 	var found []model.Message
 	for _, m := range all {
 		if m.Kind == "event" && m.Body["taskId"] == task && strings.Contains(msgText(m), part) {
-			if m.Body["speaker"] == nil || m.Body["refs"] == nil || !strings.Contains(msgText(m), "我") {
+			if m.Body["speaker"] == nil || m.Body["refs"] == nil {
 				t.Fatalf("missing group voice: %+v", m)
 			}
 			found = append(found, m)
@@ -49,9 +49,9 @@ func TestWaitChatSlotsAndDependency(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for task, part := range map[string]string{b: "槽位已满", d: "依赖"} {
+	for task, part := range map[string]string{b: "槽位已满", d: "在等"} {
 		events := waitEvents(t, s, task, part)
-		if len(events) != 1 || events[0].Author != "pm" || !strings.Contains(msgText(events[0]), a) || !strings.Contains(msgText(events[0]), "2 次") {
+		if len(events) != 1 || events[0].Author != "pm" || !strings.Contains(msgText(events[0]), a) {
 			t.Fatalf("%s: %+v", task, events)
 		}
 	}
@@ -61,10 +61,10 @@ func TestWaitChatSlotsAndDependency(t *testing.T) {
 	if r, err := s.NextRun(sp); err != nil || r == nil || r.TaskID != b {
 		t.Fatal(r, err)
 	}
-	if got := waitEvents(t, s, b, "已继续"); len(got) != 1 || got[0].Author != "pm" {
+	if got := waitEvents(t, s, b, "恢复运行"); len(got) != 1 || got[0].Author != "pm" {
 		t.Fatal(got)
 	}
-	if got := waitEvents(t, s, d, "已继续"); len(got) != 0 {
+	if got := waitEvents(t, s, d, "恢复运行"); len(got) != 0 {
 		t.Fatal(got)
 	}
 }
@@ -98,13 +98,13 @@ func TestWaitChatLimitResetAndDispatch(t *testing.T) {
 			if err := s.ResetQuota(sp, "Claude Code", "alice", 0); err != nil {
 				t.Fatal(err)
 			}
-			if got := waitEvents(t, s, task.ID, "已继续"); len(got) != 0 {
+			if got := waitEvents(t, s, task.ID, "恢复继续"); len(got) != 0 {
 				t.Fatal(got)
 			}
 			if r, err := s.NextRun(sp); err != nil || r == nil || r.TaskID != task.ID {
 				t.Fatal(r, err)
 			}
-			if got := waitEvents(t, s, task.ID, "已继续"); len(got) != 1 || got[0].Author != events[0].Author {
+			if got := waitEvents(t, s, task.ID, "恢复继续"); len(got) != 1 || got[0].Author != events[0].Author {
 				t.Fatal(got)
 			}
 		})

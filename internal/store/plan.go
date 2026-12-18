@@ -198,7 +198,7 @@ func (f *flowTx) recordPlan(runID, botID string, r RunResult, model_, effort str
 	}
 	headline := fmt.Sprintf("%s %s 方案 v%d 好了：拆成 %d 个开发任务，等你确认", f.t.ID, strings.TrimPrefix(f.t.Title, "方案："), version, len(r.Plan.Tasks))
 	body := map[string]any{"taskId": f.t.ID, "phase": "result", "outcome": "info", "headline": headline, "detail": r.Plan.Summary,
-		"actions": []map[string]any{{"id": "approve", "label": "按方案建任务", "primary": true}}}
+		"actions": []map[string]any{{"id": "approve", "label": "按方案开工", "primary": true}}}
 	if _, err := insertMessage(f.tx, f.now, "pm:"+f.t.ProjectID, "pm", "result", body); err != nil {
 		return err
 	}
@@ -292,7 +292,7 @@ func (s *Store) ApprovePlan(id string) (*model.Task, error) {
 		if _, err := tx.Exec("UPDATE tasks SET state='done', updated=? WHERE id=?", now, id); err != nil {
 			return err
 		}
-		_, err := insertMessage(tx, now, "pm:"+t.ProjectID, "pm", "text", map[string]any{"text": fmt.Sprintf("%s 的方案 v%d 你确认了，按方案建了 %s，开始排队开发", id, v.Version, strings.Join(ids, "、"))})
+		_, err := insertMessage(tx, now, "pm:"+t.ProjectID, "pm", "text", map[string]any{"text": fmt.Sprintf("%s 的方案 v%d 确认了，已经按方案建好 %s 开始排队", id, v.Version, strings.Join(ids, "、"))})
 		return err
 	})
 	if err != nil {

@@ -117,13 +117,13 @@ func (t *tools) propose(args string) (string, string) {
 	if conv == "pm:"+t.projectID {
 		t.addDraftFields(body, in)
 	}
-	q := fmt.Sprintf("按这个草案建 %d 个任务吗？", len(in.Tasks))
+	q := fmt.Sprintf("先按这 %d 个任务开工吗？", len(in.Tasks))
 	if in.Title != "" {
-		q = fmt.Sprintf("「%s」按这个草案建 %d 个任务吗？", in.Title, len(in.Tasks))
+		q = fmt.Sprintf("「%s」先按这 %d 个任务开工吗？", in.Title, len(in.Tasks))
 	}
 	d, err := t.st.AskPMDecision(t.projectID, "", q, "", []model.Option{
-		{ID: draftOptBuild, Label: "按这个建", Recommended: true},
-		{ID: draftOptEdit, Label: "我再改改"},
+		{ID: draftOptBuild, Label: "没问题，开工吧", Recommended: true},
+		{ID: draftOptEdit, Label: "再调整一下"},
 	}, &m)
 	if err != nil {
 		return fail(err)
@@ -304,5 +304,5 @@ func (a *Agent) draftState(conv string) string {
 	}
 	text, _ := m.Body["text"].(string)
 	detail, _ := m.Body["detail"].(string)
-	return fmt.Sprintf("\n## 等他确认的任务草案（%s）\n%s\n%s\n他同意（点了「按这个建」或口头说可以）就调用 confirm_draft；他要改，就按他的意见重新 propose_tasks。\n", m.ID, truncate(text, 200), truncate(detail, 800))
+	return fmt.Sprintf("\n## 等他确认的任务草案（%s）\n%s\n%s\n他同意（点了「没问题，开工吧」或口头说可以）就调用 confirm_draft；他要改，就按他的意见重新 propose_tasks。\n", m.ID, truncate(text, 200), truncate(detail, 800))
 }

@@ -350,7 +350,7 @@ func (s *Store) FinishPMDraft(project, id, state string, ids, names []string) er
 			return err
 		}
 		if n > 0 && state == "created" {
-			fields["chosen"], fields["chosenLabel"], fields["chosenAt"] = choice, "按这个建", s.now()
+			fields["chosen"], fields["chosenLabel"], fields["chosenAt"] = choice, "没问题，开工吧", s.now()
 		}
 		if err := updatePMCards(tx, project, id, fields); err != nil {
 			return err

@@ -188,9 +188,9 @@ func (f *flowTx) finishResolve(outcome string, r RunResult, botName string) erro
 		if len(r.BranchFiles) > 0 {
 			f.tx.Exec("UPDATE tasks SET changed_files=? WHERE id=?", encodeJSON(r.BranchFiles), f.t.ID)
 		}
-		line := chatLine{Text: f.t.ID + " 合入最新的 " + f.target() + " 时已经没有冲突了"}
+		line := chatLine{Text: f.t.ID + " 合入最新的 " + f.target() + " 没冲突"}
 		if len(r.ConflictFiles) > 0 {
-			line = chatLine{Text: "我解决了 " + f.t.ID + " 的合并冲突", Detail: "解决的冲突文件：" + strings.Join(r.ConflictFiles, "、")}
+			line = chatLine{Text: "我把 " + f.t.ID + " 的合并冲突解掉了", Detail: "解决的冲突文件：" + strings.Join(r.ConflictFiles, "、")}
 		}
 		if r.Commits == 0 {
 			// Nothing changed since it was verified: straight back to the merge.
@@ -213,7 +213,7 @@ func (f *flowTx) finishResolve(outcome string, r RunResult, botName string) erro
 	// The cheap bot could not (or its engine is out): the task's own bot takes over, not counted again.
 	var last string
 	f.tx.QueryRow("SELECT last_report FROM tasks WHERE id=?", f.t.ID).Scan(&last)
-	if err := f.say(f.by, chatLine{Text: fmt.Sprintf("%s 的合并冲突我没能解决，%s 交回给你处理", f.t.ID, at(f.tx, f.t.BotID, "交回开发 bot")),
+	if err := f.say(f.by, chatLine{Text: fmt.Sprintf("%s 冲突有点复杂我没解掉，%s 得你这边处理下", f.t.ID, at(f.tx, f.t.BotID, "交回开发 bot")),
 		Detail: firstNonEmpty(r.Summary, "原因不明"), Mentions: []string{f.t.BotID}}); err != nil {
 		return err
 	}

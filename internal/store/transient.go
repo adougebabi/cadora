@@ -127,7 +127,7 @@ func (f *flowTx) retryTransient(id, runKind, bot, summary, failure string, count
 				"development": map[string]any{"state": "stopped", "runId": id, "reason": "多次重试未成功", "canSubmit": true}})
 			return err
 		}
-		return f.say(f.by, chatLine{Text: fmt.Sprintf("我重试了 %d 次仍没能继续 %s，请检查运行记录后再重试", count, f.t.ID), Detail: summary})
+		return f.say("pm", chatLine{Text: fmt.Sprintf("%s 重试了 %d 次还是没过，你看一下运行记录再决定要不要重跑", f.t.ID, count), Detail: summary})
 	}
 	delay := 30 * time.Second << count
 	at := f.now + delay.Milliseconds()
@@ -151,5 +151,5 @@ func (f *flowTx) retryTransient(id, runKind, bot, summary, failure string, count
 	if _, err = f.tx.Exec("UPDATE tasks SET state=CASE WHEN state IN ('developing','investigating') THEN 'ready' ELSE state END,parked_reason='',updated=? WHERE id=?", f.now, f.t.ID); err != nil {
 		return err
 	}
-	return f.say(f.by, chatLine{Text: fmt.Sprintf("我执行 %s 时遇到%s，不计入失败也不换人，%s 后自动重试", f.t.ID, kind, when), Detail: summary})
+	return f.say("pm", chatLine{Text: fmt.Sprintf("%s 刚才遇到%s，%s 后自动再试（不算失败）", f.t.ID, kind, when), Detail: summary})
 }

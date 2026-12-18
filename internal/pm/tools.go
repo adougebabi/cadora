@@ -105,7 +105,7 @@ func (t *tools) defs() []provider.Tool {
 			"direct_reason": map[string]any{"type": "string", "description": "超过 2 个任务或要先出设计、但他明确说了不用确认直接建时，填他的原话"},
 			"hotspot_ok":    map[string]any{"type": "string", "description": "目标在复盘后等他确认、工具拒绝了，而他在对话里已经明确说继续时，填他的原话"},
 		})),
-		fn("propose_tasks", "出任务草案给他确认：先用两三句话说打算怎么做（summary），任务列表会折叠在下面，并附一张「按这个建 / 我再改改」的卡片。他同意前不会建任何任务。参数和 create_tasks 一样，多一个 summary", createTasksParams(map[string]any{
+		fn("propose_tasks", "出任务草案给他确认：先用两三句话说打算怎么做（summary），任务列表会折叠在下面，并附一张「没问题，开工吧 / 再调整一下」的卡片。他同意前不会建任何任务。参数和 create_tasks 一样，多一个 summary", createTasksParams(map[string]any{
 			"summary": map[string]any{"type": "string", "description": "给他看的说明：打算怎么做、为什么这么拆、哪些先出原型。口语，两三句话，不要罗列任务编号"},
 		}, "summary")),
 		fn("view_prototype", "看一个设计任务的原型：截图（手机和电脑宽度）、设计说明、他的修改意见，并附上他给的参考图，图片会直接给你看。他让你看原型、评审设计、对照效果图、提修改意见时先用它，自己看过再下结论，不要只转述设计 bot 的说明。传开发任务也行，会找到它等的那个设计任务", obj(map[string]any{
@@ -117,7 +117,7 @@ func (t *tools) defs() []provider.Tool {
 		fn("view_images", "看他之前发过的图片（消息里写着「图片 N 张（编号 …）」的那些）。只有最新一条消息的图会直接给你，更早的图要用它调出来", obj(map[string]any{
 			"ids": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "图片编号，如 I-3"},
 		}, "ids")),
-		fn("confirm_draft", "他同意了任务草案（点了「按这个建」或口头说可以）时调用：按草案原样建任务", obj(map[string]any{
+		fn("confirm_draft", "他同意了任务草案（点了「没问题，开工吧」或口头说可以）时调用：按草案原样建任务。建好后卡片上会自动显示已创建并派发，回复里不用再重复报一遍任务号，有需要提醒的再补一句即可", obj(map[string]any{
 			"draft": map[string]any{"type": "string", "description": "草案编号；不填就是最新那份"},
 		})),
 		fn("move_task", "调整任务在队列里的位置（他要求先做某个任务或把某个任务提前时用）。队列顺序他手动调过就别再改回去", obj(map[string]any{
