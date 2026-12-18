@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 	"sync"
@@ -247,31 +248,42 @@ func CostForModel(p Provider, model string, u Usage) float64 {
 	if cached > totalIn {
 		cached = totalIn
 	}
-	if priceIn > 0 || priceOut > 0 {
-		cacheReadRate := priceIn
-		if tp, found := pricing.Lookup(model); found && tp.CacheRead > 0 {
-			cacheReadRate = tp.CacheRead
-		}
-		uncached := totalIn - cached
-		return (float64(uncached)*priceIn + float64(cached)*cacheReadRate + float64(out)*priceOut) / 1e6
-	}
-	cost, _ := pricing.Calculate(model, totalIn, out, cached, 0)
+	cost, _ := pricing.CalculateWithRates(model, totalIn, out, cached, 0, priceIn, priceOut)
 	return cost
 }
 
 func (o *OpenAI) Name() string { return o.Model }
 
 func (o *OpenAI) Chat(ctx context.Context, req Request) (Response, error) {
+	start := time.Now()
+	var res Response
+	var err error
 	if req.OnDelta != nil {
-		res, err := o.chatStream(ctx, req)
+		res, err = o.chatStream(ctx, req)
 		// Some OpenAI-compatible APIs refuse stream or stream_options: answer in one piece instead.
 		var he *HTTPError
 		if errors.As(err, &he) && (he.Status == 400 || he.Status == 422) {
-			return o.chat(ctx, req)
+			log.Printf("provider: openai stream refused (%d), falling back to non-streaming model=%s", he.Status, o.Model)
+			res, err = o.chat(ctx, req)
 		}
-		return res, err
+	} else {
+		res, err = o.chat(ctx, req)
 	}
-	return o.chat(ctx, req)
+	if elapsed := time.Since(start); elapsed >= 2*time.Second {
+		thinkingLen := 0
+		if res.Message.ReasoningContent != nil {
+			thinkingLen = len(*res.Message.ReasoningContent)
+		}
+		model := res.Model
+		if model == "" {
+			model = o.Model
+		}
+		log.Printf("provider: openai chat model=%s total=%s in=%d out=%d cached=%d thinking=%d tools=%d reason=%s err=%v",
+			model, elapsed.Round(time.Millisecond),
+			res.Usage.PromptTokens, res.Usage.CompletionTokens, res.Usage.PromptTokensDetails.CachedTokens,
+			thinkingLen, len(res.Message.ToolCalls), res.FinishReason, err)
+	}
+	return res, err
 }
 
 func (o *OpenAI) post(ctx context.Context, req Request, stream bool) (*http.Response, error) {
