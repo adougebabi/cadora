@@ -265,8 +265,10 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	tools.vision = provider.AcceptsImages(llm)
 	var reply, replyDetail string
 	var did []string
-	spent, continues := 0, 0
+	spent, continues, stepsUsed := 0, 0, 0
+	turnStart := time.Now()
 	for i := 0; i < MaxSteps; i++ {
+		stepsUsed = i + 1
 		w.round()
 		req := provider.Request{Messages: msgs, Tools: tools.defs(), MaxTokens: pmMaxOutputTokens, DisableThinking: true, OnDelta: w.write}
 		if i == MaxSteps-1 || spent >= MaxTurnTokens {
@@ -276,7 +278,14 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 			req.Messages = append(append([]provider.Message{}, msgs...), provider.Message{Role: "system",
 				Content: "这一轮能用的步数到了。不要再调用工具，根据已经查到的直接回答他；没查完的部分说清楚查到哪了、下一步是什么。"})
 		}
+		stepStart := time.Now()
 		res, err := llm.Chat(ctx, req)
+		if stepElapsed := time.Since(stepStart); stepElapsed >= 2*time.Second {
+			a.Log.Printf("pm: %s step=%d/%d model=%s elapsed=%s in=%d out=%d cached=%d tools=%d err=%v",
+				j.conversation, i+1, MaxSteps, llm.Name(), stepElapsed.Round(time.Millisecond),
+				res.Usage.PromptTokens, res.Usage.CompletionTokens, res.Usage.PromptTokensDetails.CachedTokens,
+				len(res.Message.ToolCalls), err)
+		}
 		if err != nil {
 			reply, replyDetail = failureText(err)
 			w.retryOf = j.message.ID
@@ -395,6 +404,9 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	}
 	if len(did) > 0 {
 		a.Store.LogProgress(projectID, time.Now().Format("01-02 15:04")+" "+summary)
+	}
+	if turnElapsed := time.Since(turnStart); turnElapsed >= 5*time.Second {
+		a.Log.Printf("pm: %s turn=%s steps=%d spent=%d", j.conversation, turnElapsed.Round(time.Millisecond), stepsUsed, spent)
 	}
 	a.maybeSummarize(ctx, projectID)
 	return nil
