@@ -214,12 +214,18 @@
   pointer-events: none;
 }
 
+/* Kanban card (I-224): one fluid container, width follows the lane between the min/max tokens,
+   and the state colour drives a 3px inline-start border instead of a separate overlay. */
 .task-card[data-core-card] {
   min-inline-size: min(100%, var(--ui-card-w-min));
+  max-inline-size: var(--ui-card-w-compact);
   padding: var(--ui-space-12);
   gap: var(--ui-space-8);
+  border-inline-start: var(--ui-card-accent-width) solid var(--card-accent);
   box-shadow: var(--ui-shadow-card);
 }
+
+.task-card[data-core-card]::before { content: none; }
 
 [data-core-card="intervention"] { --card-accent: var(--ui-warning); }
 [data-core-card="running"] { --card-accent: var(--ui-primary); }
@@ -232,8 +238,10 @@
   color: var(--ui-primary-ink);
 }
 
+/* Byline (assignee · P1 · 高) sits on the compact meta step; the chip follows it instead of its own size. */
 .task-card[data-core-card] [data-assignment] [data-bot-chip] {
   min-inline-size: 0;
+  font-size: inherit;
   border-color: transparent;
   background: transparent;
   padding-inline: 0;
