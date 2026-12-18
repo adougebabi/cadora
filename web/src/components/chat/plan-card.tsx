@@ -64,7 +64,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
               render: <Link {...taskRoute} hash="plan-approve" />,
               nativeButton: false,
               role: 'link',
-              children: '确认方案并拆任务',
+              children: '按方案开工',
             }}
           />
         </ChatCardInset>

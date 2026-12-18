@@ -50,9 +50,9 @@ func TestGroupLinesHaveSpeakersMentionsAndDetail(t *testing.T) {
 		case m.Kind == "dispatch" && strings.Contains(mentions, "demo-dev-1") && strings.Contains(mentions, "开发-1"):
 			dispatch = true
 		case m.Author == "bot:demo-dev-1" && m.Kind == "event" && strings.Contains(mentions, "demo-verify-1") && strings.Contains(mentions, "验收-1"):
-			toVerify = strings.HasPrefix(text, task.ID+" 我做完了")
+			toVerify = strings.HasPrefix(text, task.ID+" 写完了")
 		case m.Author == "bot:demo-verify-1" && m.Kind == "event" && strings.Contains(mentions, "demo-dev-1"):
-			backToDev = strings.Contains(text, "验收没通过") && strings.Contains(fmt.Sprint(m.Body["detail"]), "no greeting")
+			backToDev = strings.Contains(text, "没过") && strings.Contains(fmt.Sprint(m.Body["detail"]), "no greeting")
 		}
 		if refs := fmt.Sprint(m.Body["refs"]); m.Body["taskId"] == task.ID && !strings.Contains(refs, task.ID) {
 			t.Fatalf("refs miss the task: %+v", m.Body)

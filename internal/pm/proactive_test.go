@@ -22,7 +22,7 @@ func TestPMReplyFoldsTemplateAndTechDetails(t *testing.T) {
 		}
 		json.NewDecoder(r.Body).Decode(&req)
 		for _, m := range req.Messages {
-			if m.Role == "system" && strings.Contains(m.Content, "不要罗列") && strings.Contains(m.Content, "<details>") {
+			if m.Role == "system" && strings.Contains(m.Content, "第一人称") && strings.Contains(m.Content, "<details>") {
 				sawToneRule.Store(true)
 			}
 		}

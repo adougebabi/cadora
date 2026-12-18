@@ -74,14 +74,6 @@ func formatPMBody(author, kind string, body map[string]any) {
 		return
 	}
 	headline, detail := FormatPMText(text, existingDetail)
-	// For plain multi-paragraph answers, fold the original paragraphs without
-	// replacing the formatter's handling of explicit details or technical logs.
-	if body["finishReason"] == "stop" && detail == "" {
-		first, rest, multiline := strings.Cut(text, "\n")
-		if multiline && strings.HasPrefix(headline, first+"\n") {
-			headline, detail = first, rest
-		}
-	}
 	body["text"] = headline
 	if detail != "" {
 		body["detail"] = detail
@@ -373,13 +365,7 @@ func colloquialState(s string) string {
 func polishTone(s string) string {
 	lines := strings.Split(s, "\n")
 	for i, l := range lines {
-		t := strings.TrimSpace(l)
-		if i == 0 {
-			t = fillerPrefixRE.ReplaceAllString(t, "")
-		}
-		t = strings.ReplaceAll(t, "！", "。")
-		t = strings.TrimSpace(t)
-		lines[i] = t
+		lines[i] = strings.TrimSpace(l)
 	}
 	return strings.TrimSpace(strings.Join(lines, "\n"))
 }

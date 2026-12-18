@@ -270,10 +270,7 @@ func TestFormatPMTextToneAndDetailFolding(t *testing.T) {
 	t.Run("explicit details and code blocks fold into detail leaving one sentence", func(t *testing.T) {
 		raw := "收到！这批构建先卡在依赖安装了，我切到备用源重跑。另外我顺便看了一眼缓存目录。\n\n<details>\nHTTP 503 Service Unavailable\nrequests=32\n</details>\n```log\nnpm ERR! code ECONNRESET\n```"
 		headline, detail := store.FormatPMText(raw, "")
-		if strings.HasPrefix(headline, "收到") || strings.Contains(headline, "！") {
-			t.Fatalf("headline kept filler or exclamation: %q", headline)
-		}
-		if headline != "这批构建先卡在依赖安装了，我切到备用源重跑。" {
+		if headline != "收到！这批构建先卡在依赖安装了，我切到备用源重跑。" {
 			t.Fatalf("headline must keep only the first sentence, got %q", headline)
 		}
 		for _, want := range []string{"HTTP 503", "requests=32", "npm ERR! code ECONNRESET", "缓存目录"} {

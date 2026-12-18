@@ -40,7 +40,7 @@ func TestDirectDraftCards(t *testing.T) {
 	}
 	_, bot := tl.pickDev("")
 	d, err := st.Decide(id, "build")
-	if err != nil || d.ChosenLabel != "按这个建" || len(d.Options) != 0 {
+	if err != nil || d.ChosenLabel != "没问题，开工吧" || len(d.Options) != 0 {
 		t.Fatalf("%+v %v", d, err)
 	}
 	result := call(t, tl, "confirm_draft", map[string]any{})
@@ -48,7 +48,7 @@ func TestDirectDraftCards(t *testing.T) {
 	ms, _ = st.Messages("pm:demo")
 	for _, m := range ms[:2] {
 		b := m.Body
-		if b["chosenLabel"] != "按这个建" || b["chosenAt"] != float64(d.ChosenAt) || len(b["options"].([]any)) != 0 || len(b["taskIds"].([]any)) != 2 {
+		if b["chosenLabel"] != "没问题，开工吧" || b["chosenAt"] != float64(d.ChosenAt) || len(b["options"].([]any)) != 0 || len(b["taskIds"].([]any)) != 2 {
 			t.Fatal(b)
 		}
 		for i, c := range created {
@@ -198,7 +198,7 @@ func TestDraftDecisionReplyCarriesOwnID(t *testing.T) {
 	if err != nil || replyBuild == nil {
 		t.Fatalf("decide build %s: %v", ids[0], err)
 	}
-	wantBuild := ids[0] + " 选了「按这个建」"
+	wantBuild := "没问题，开工吧"
 	if replyBuild.Body["text"] != wantBuild || replyBuild.Body["decisionId"] != ids[0] {
 		t.Fatalf("pm build reply = %+v, want %q", replyBuild.Body, wantBuild)
 	}
@@ -206,24 +206,18 @@ func TestDraftDecisionReplyCarriesOwnID(t *testing.T) {
 	if err != nil || replyEdit == nil {
 		t.Fatalf("decide edit %s: %v", ids[1], err)
 	}
-	wantEdit := ids[1] + " 选了「我再改改」"
+	wantEdit := "再调整一下"
 	if replyEdit.Body["text"] != wantEdit || replyEdit.Body["decisionId"] != ids[1] {
 		t.Fatalf("pm edit reply = %+v, want %q", replyEdit.Body, wantEdit)
 	}
-	// Group chat echoes also carry each clicked draft's own ID, not the latest draft (ids[2]).
+	// Draft card clicks do not echo redundant user bubbles into group chat.
 	groupMsgs, err := st.Messages("group:demo")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var gotGroup []string
 	for _, m := range groupMsgs {
 		if m.Author == "user" {
-			if txt, _ := m.Body["text"].(string); txt != "" {
-				gotGroup = append(gotGroup, txt)
-			}
+			t.Fatalf("unexpected group user echo for draft: %+v", m.Body)
 		}
-	}
-	if !reflect.DeepEqual(gotGroup, []string{wantBuild, wantEdit}) {
-		t.Fatalf("group user replies = %v, want [%q %q]", gotGroup, wantBuild, wantEdit)
 	}
 }
