@@ -1,37 +1,61 @@
-import { Action, ListRow, Text } from '@/components/patterns'
-import { DesktopConversationHeader } from '@/components/layout/desktop-conversation-header'
-import { MobilePageHeader } from '@/components/layout/mobile-page-header'
-import { MergeShots } from '@/components/task/verification-shots'
+import { Action, Badge, ListRow, Text } from '@/components/patterns'
 import { Markdown } from '@/components/chat/markdown'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { useQuotaResetAction } from '@/lib/use-quota-reset-action'
-import { TaskChip } from '@/components/chat/thinking'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { useState, useSyncExternalStore } from 'react'
-import { cn } from 'cn'
-import { Bot as BotIcon, Crown, BookOpen, Check, CheckCheck, ChevronDown, ChevronRight, ListFilter, RotateCw, TriangleAlert, Clock, Eye, GitPullRequest, HelpCircle, NotebookPen, Server, Wallet, Zap } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { EmptyState, ListSkeleton, Pill, QueryView, Section, TimeAgo } from '@/components/common'
-import { cardRowClass, ChatCard, ChatCardActions, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle } from '@/components/chat/card'
-import { useAllBots, useDecide, useInbox, useMessages, useProjects, useResolveInbox, useReviewProposal, useSpaces, useTaskAction } from '@/lib/queries'
+import { useId, useState, useSyncExternalStore } from 'react'
+import { ArrowLeft, Check, CheckCheck, ChevronDown } from 'lucide-react'
+import { EmptyState, ListSkeleton, QueryView, TimeAgo } from '@/components/common'
+import { useDecide, useInbox, useMessages, useProjects, useResolveInbox, useReviewProposal, useTaskAction } from '@/lib/queries'
 import { replaceUtcWithBeijing } from '@/lib/wait-reason'
-import type { Bot, InboxItem, InboxKind, Message } from '@/lib/types'
-import type { Tone } from '@/lib/status'
+import type { InboxItem, InboxKind, Message } from '@/lib/types'
 import { demoStorageKey } from '@/mock/config'
+import './inbox.css'
 
-const kindMeta: Record<InboxKind, { tone: Tone; icon: typeof Eye }> = {
-  failure: { tone: 'warning', icon: TriangleAlert },
-  prototype: { tone: 'warning', icon: Eye },
-  merge: { tone: 'success', icon: GitPullRequest },
-  decision: { tone: 'warning', icon: HelpCircle },
-  knowledge: { tone: 'info', icon: BookOpen },
-  budget: { tone: 'warning', icon: Wallet },
-  quota: { tone: 'info', icon: Zap },
-  space: { tone: 'neutral', icon: Server },
-  debt: { tone: 'neutral', icon: NotebookPen },
+const decisionKinds = new Set<InboxKind>(['prototype', 'merge', 'decision', 'knowledge', 'debt'])
+const exceptionKinds = new Set<InboxKind>(['failure', 'budget', 'quota', 'space'])
+
+function exceptionStatus(item: InboxItem) {
+  const copy = [item.title, item.detail].join(' ')
+  if (/重试上限|[跑已]满\s*\d+\s*次|再给\s*\d+\s*次机会/.test(copy)) return '重试上限'
+  if (/回退/.test(copy)) return '已回退'
+  const rework = copy.match(/打回\s*(\d+)\s*次/)
+  if (rework) return `已打回 ${rework[1]} 次`
+  if (/卡住|阻塞|挂起|停在|暂停/.test(copy)) return '任务卡住'
+}
+
+function inboxGroup(item: InboxItem) {
+  if (exceptionKinds.has(item.kind) || (item.kind === 'decision' && exceptionStatus(item))) return 'exceptions'
+  if (decisionKinds.has(item.kind)) return 'decisions'
+}
+
+const statusLabels: Record<InboxKind, string> = {
+  prototype: '待确认',
+  merge: '待合并',
+  decision: '待拍板',
+  knowledge: '提案待审',
+  debt: '待确认',
+  failure: '异常',
+  quota: '额度受限',
+  budget: '预算受限',
+  space: '空间离线',
+}
+
+const READ_KEY = demoStorageKey('cadora.inbox.read')
+const readKey = (item: InboxItem) => JSON.stringify([item.id, item.title, item.detail, !!item.waiting])
+
+function readItems(): Set<string> {
+  try {
+    const stored = JSON.parse(localStorage.getItem(READ_KEY) ?? '[]')
+    if (Array.isArray(stored)) return new Set(stored.filter(value => typeof value === 'string'))
+  } catch { /* Storage may be unavailable. */ }
+  return new Set()
+}
+
+function validTime(at: number) {
+  return Number.isFinite(at) && at > 0 && at <= 8.64e15
 }
 
 const HANDLED_KEY = demoStorageKey('cadora.inbox.handled')
@@ -66,11 +90,6 @@ function useHandled() {
 }
 
 const newestFirst = (a: { at: number }, b: { at: number }) => b.at - a.at
-
-const proposalLabels: Record<string, string> = { reject: '忽略', approve: '写入仓库' }
-
-/** Who raised the item when no running bot is attached to it. */
-const defaultSource: Partial<Record<InboxKind, string>> = { knowledge: 'PM', decision: 'PM' }
 
 const DRAFT_QUESTION_RE = /^(?:「([^」]+)」)?按这个草案建\s*(\d+)\s*个任务吗[？?]?$/
 
@@ -166,110 +185,99 @@ function formatDraftTitle(info: DraftInfo, count: number): string {
 export default function InboxPage() {
   const { t } = useTranslation()
   const desktop = useIsDesktop('(min-width: 769px)')
+  const navigate = useNavigate()
   const inbox = useInbox()
-  const bots = useAllBots()
-  const activeBots = bots.data?.filter(bot => !bot.deleted && bot.currentTaskId)
-
   const handled = useHandled()
-  const [selectedKind, setFilter] = useState<InboxKind | 'all'>('all')
-  const [refreshing, setRefreshing] = useState(false)
+  const [filter, setFilter] = useState<'all' | 'decisions' | 'exceptions'>('all')
   const [historyOpen, setHistoryOpen] = useState(true)
+  const [read, setRead] = useState(readItems)
   const items = inbox.data ?? []
-  const pending = items.filter(item => !item.waiting).length
   const liveIds = new Set(items.map(item => item.id))
-  // An id that came back (e.g. the same failure again) is pending again, not history.
-  const history = handled.filter(h => !liveIds.has(h.item.id))
-  const kinds = [...new Set([...items.map(i => i.kind), ...history.map(h => h.item.kind)])]
-  const filter = selectedKind !== 'all' && kinds.includes(selectedKind) ? selectedKind : 'all'
-  const shown = (kind: InboxKind) => filter === 'all' || filter === kind
-  const refresh = async () => {
-    setRefreshing(true)
-    try { await inbox.refetch() } finally { setRefreshing(false) }
-  }
-  const sourceBot = (item: InboxItem) => activeBots?.find(b => b.projectId === item.projectId && b.currentTaskId === item.taskId)
+  // An item can return to the inbox after another failed attempt.
+  const history = handled.filter(entry => !liveIds.has(entry.item.id))
+  const decisions = items.filter(item => inboxGroup(item) === 'decisions').sort(newestFirst)
+  const exceptions = items.filter(item => inboxGroup(item) === 'exceptions').sort(newestFirst)
+  const other = items.filter(item => !inboxGroup(item)).sort(newestFirst)
+  const groups = [
+    { id: 'decisions', title: '需你拍板 / 确认', items: decisions },
+    { id: 'exceptions', title: '异常与卡住', items: exceptions },
+    { id: 'other', title: '其他事项', items: other },
+  ] as const
+  const filters = [
+    { id: 'all', label: '全部', count: items.length + history.length },
+    { id: 'decisions', label: '需你拍板', count: decisions.length },
+    { id: 'exceptions', label: '异常与卡住', count: exceptions.length },
+  ] as const
+  const visibleGroups = groups.filter(group => (filter === 'all' || filter === group.id) && group.items.length > 0)
+  const unread = items.filter(item => !read.has(readKey(item)))
 
-  const content = (
-    <div className={cn('flex-1 space-y-6 px-2 py-2 lg:px-6', desktop && 'max-lg:pb-[calc(6rem+env(safe-area-inset-bottom))]')}>
-      <QueryView
-        query={{ ...inbox, data: inbox.data && { items: inbox.data, history } }}
-        isEmpty={data => !data.items.length && !data.history.length}
-        loading={<ListSkeleton rows={4} avatar={false} />}
-        empty={<EmptyState icon={<CheckCheck className="size-5" />} title={t('inbox.allClear')} detail={t('inbox.allClearDetail')} />}
-      >
-        {({ items: list, history }) => (
-          <>
-            {list.length === 0 && history.length > 0 && filter === 'all' && (
-              <EmptyState icon={<CheckCheck className="size-5" />} title={t('inbox.allClear')} detail={t('inbox.allClearDetail')} />
-            )}
-            {[false, true].map(waiting => {
-              const group = list.filter(item => !!item.waiting === waiting && shown(item.kind)).sort(newestFirst)
-              return group.length > 0 && (
-                <Section key={String(waiting)} className={waiting ? '' : 'max-[769px]:[&>div:first-child]:sr-only'} title={waiting ? '等待中' : '待处理'}>
-                  <ul className="space-y-2">
-                    {group.map(item => (
+  function markAllRead() {
+    const next = new Set(items.map(readKey))
+    setRead(next)
+    try { localStorage.setItem(READ_KEY, JSON.stringify([...next])) } catch { /* Keep session state. */ }
+  }
+
+  return (
+    <div className="inbox-page">
+      <div className="inbox-top">
+        <header className="inbox-header" data-testid="inbox-bar">
+          {!desktop && (
+            <Action variant="ghost" iconOnly aria-label={t('nav.back')} onClick={() => void navigate({ to: '/' })}>
+              <ArrowLeft />
+            </Action>
+          )}
+          <div className="inbox-heading">
+            <h1>公共收件箱</h1>
+            {desktop && <p>跨项目待你决策、验收与处理的事项</p>}
+          </div>
+          <Action
+            variant={desktop ? 'secondary' : 'ghost'}
+            size="compact"
+            className="inbox-mark-read"
+            disabled={!unread.length}
+            onClick={markAllRead}
+          >
+            {desktop ? '全部标为已读' : '全部已读'}
+          </Action>
+        </header>
+        <div className="inbox-filters" role="group" aria-label="筛选收件箱">
+          {filters.map(({ id, label, count }) => (
+            <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}>
+              {label} <span>({count})</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="inbox-content">
+        <QueryView
+          query={{ ...inbox, data: inbox.data && { items, history } }}
+          isEmpty={data => !data.items.length && !data.history.length}
+          loading={<ListSkeleton rows={4} avatar={false} />}
+          empty={<EmptyState icon={<CheckCheck />} title={t('inbox.allClear')} detail={t('inbox.allClearDetail')} />}
+        >
+          {() => (
+            <>
+              {visibleGroups.map(group => (
+                <section key={group.id} aria-labelledby={`inbox-group-${group.id}`} className="inbox-group">
+                  <h2 id={`inbox-group-${group.id}`}>{group.title} <span>({group.items.length})</span></h2>
+                  <ul>
+                    {group.items.map(item => (
                       <li key={item.id}>
-                        <InboxCard item={item} bot={sourceBot(item)} />
+                        <InboxCard item={item} unread={!read.has(readKey(item))} />
                       </li>
                     ))}
                   </ul>
-                </Section>
-              )
-            })}
-            <HandledSection
-              entries={history.filter(h => shown(h.item.kind))}
-              open={historyOpen}
-              onToggle={() => setHistoryOpen(o => !o)}
-            />
-          </>
-        )}
-      </QueryView>
-    </div>
-  )
-  const actions = (
-    <>
-      {desktop && pending > 0 && (
-        <Pill tone="warning" icon={Clock} className="me-1 tabular-nums">
-          {t('home.pending', { count: pending })}
-        </Pill>
-      )}
-      <Action variant="ghost" iconOnly className="order-last" aria-label="刷新" disabled={refreshing} aria-busy={refreshing} onClick={refresh}>
-        <RotateCw className={cn(refreshing && 'animate-spin motion-reduce:animate-none')} />
-      </Action>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button variant="ghost" size="icon-touch" aria-label={filter === 'all' ? '筛选' : `筛选：${t(`inbox.kind.${filter}`)}`} className="relative" />
-          }
-        >
-          <ListFilter />
-          {filter !== 'all' && <span aria-hidden className="absolute top-2.5 right-2.5 size-1.5 rounded-full bg-primary" />}
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="min-w-40">
-          <DropdownMenuRadioGroup value={filter} onValueChange={(v) => setFilter(v as InboxKind | 'all')}>
-            <DropdownMenuRadioItem closeOnClick value="all">全部</DropdownMenuRadioItem>
-            {kinds.map(kind => (
-              <DropdownMenuRadioItem closeOnClick key={kind} value={kind}>{t(`inbox.kind.${kind}`)}</DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </>
-  )
-  const title = t('inbox.title')
-  const subtitle = filter === 'all' ? '所有项目的待处理与已处理事项' : t(`inbox.kind.${filter}`)
-  const mobileSubtitle = inbox.data
-    ? [filter !== 'all' && subtitle, t('home.pending', { count: pending })].filter(Boolean).join(' · ')
-    : inbox.isError ? '读取待处理事项失败' : '正在读取待处理事项…'
-  return (
-    <div className="flex min-h-svh flex-col">
-      {desktop ? (
-        <DesktopConversationHeader testId="inbox-bar" title={title} subtitle={subtitle} actions={actions} />
-      ) : (
-        <MobilePageHeader testId="inbox-bar" back="home" title={`cadora · ${title}`}
-          subtitle={mobileSubtitle} actions={actions}
-        />
-      )}
-      {content}
+                </section>
+              ))}
+              {!visibleGroups.length && (filter !== 'all' || !history.length) && (
+                <EmptyState icon={<CheckCheck />} title="这组没有待处理事项" />
+              )}
+              {filter === 'all' && <HandledSection entries={history} open={historyOpen} onToggle={() => setHistoryOpen(open => !open)} />}
+            </>
+          )}
+        </QueryView>
+      </div>
     </div>
   )
 }
@@ -280,21 +288,21 @@ function HandledSection({ entries, open, onToggle }: { entries: Handled[]; open:
   const projects = useProjects()
   if (entries.length === 0) return null
   return (
-    <section aria-label="已处理" className="space-y-2" data-testid="inbox-handled">
+    <section aria-label="已处理" className="inbox-group" data-testid="inbox-handled">
       <h2>
         <button
           type="button"
           aria-expanded={open}
           onClick={onToggle}
-          className="-mx-1 flex min-h-11 w-[calc(100%+0.5rem)] items-center gap-1 rounded-lg px-2 text-[13px] font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="inbox-history-toggle"
         >
           <span>已处理</span>
-          <span className="tabular-nums">{entries.length}</span>
-          <ChevronDown aria-hidden className={cn('ms-auto size-4 transition-transform motion-reduce:transition-none', !open && '-rotate-90')} />
+          <span className="tabular-nums">({entries.length})</span>
+          <ChevronDown aria-hidden className="inbox-history-chevron" />
         </button>
       </h2>
       {open && (
-        <ul className="divide-y divide-border/60 rounded-2xl border border-border/60 bg-card">
+        <ul className="inbox-history">
           {entries.map(({ item, outcome, at }) => {
             const project = projects.data?.find(p => p.id === item.projectId)
             return (
@@ -303,11 +311,11 @@ function HandledSection({ entries, open, onToggle }: { entries: Handled[]; open:
                 key={item.id}
                 leading={<Check aria-hidden className="size-4 text-muted-foreground" />}
                 label={<span title={item.title}>{item.title}</span>}
-                meta={[project?.name ?? item.projectId, t(`inbox.kind.${item.kind}`)].filter(Boolean).join(' · ')}
+                meta={[project?.name, statusLabels[item.kind] && t(`inbox.kind.${item.kind}`)].filter(Boolean).join(' · ')}
               >
                 <Text kind="meta" render={<div />} className="flex shrink-0 flex-col items-end">
                   <span>{outcome}</span>
-                  <TimeAgo at={at} />
+                  {validTime(at) && <TimeAgo at={at} />}
                 </Text>
               </ListRow>
             )
@@ -318,7 +326,7 @@ function HandledSection({ entries, open, onToggle }: { entries: Handled[]; open:
   )
 }
 
-function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
+function InboxCard({ item, unread }: { item: InboxItem; unread: boolean }) {
   const { t } = useTranslation()
   const projects = useProjects()
   const navigate = useNavigate()
@@ -326,28 +334,50 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
   const decide = useDecide(item.projectId, item.taskId)
   const resolve = useResolveInbox()
   const review = useReviewProposal()
-  const meta = kindMeta[item.kind]
-  const spaces = useSpaces()
-  const project = projects.data?.find((p) => p.id === item.projectId)
-  // Space and quota items come from a machine rather than a project.
-  const spaceId = item.quotaTarget?.spaceId ?? (item.kind === 'space' ? item.id.replace(/^space:/, '') : undefined)
-  const space = spaceId ? spaces.data?.find(sp => sp.id === spaceId)?.name ?? spaceId : undefined
+  const affected = item.affectedTasks ?? []
+  const firstTask = affected[0]
+  const projectId = item.projectId ?? (affected.every(task => task.projectId === firstTask?.projectId) ? firstTask?.projectId : undefined)
+  const projectName = projects.data?.find(project => project.id === projectId)?.name?.trim()
+  const issue = inboxGroup(item) === 'exceptions'
+  const status = (issue && ['failure', 'decision'].includes(item.kind) && exceptionStatus(item)) || (item.waiting ? '等待恢复' : statusLabels[item.kind])
+  const tone = issue ? 'danger' : item.kind === 'merge' ? 'success' : status ? 'warning' : 'neutral'
   const reset = useQuotaResetAction(item.quotaTarget)
   const busy = act.isPending || decide.isPending || resolve.isPending || review.isPending
   const decisionId = item.kind === 'decision' ? item.id.replace(/^decision:/, '') : undefined
-  const draftMeta = item.kind === 'decision' ? parseDraftQuestion(item.title) : null
+  const draftMeta = item.kind === 'decision' ? parseDraftQuestion(item.title ?? '') : null
   const isDraftDecision = !!(draftMeta && decisionId)
   const pmMessages = useMessages(item.projectId ? `pm:${item.projectId}` : '', isDraftDecision && !!item.projectId)
-  const [draftOpen, setDraftOpen] = useState(false)
+  const [detailsOpen, setDetailsOpen] = useState(false)
+  const detailsId = useId()
   const draftInfo = isDraftDecision
     ? resolveDraftInfo(decisionId, draftMeta.titleFromQuestion, pmMessages.data)
     : undefined
   const displayTitle = draftInfo && draftMeta ? formatDraftTitle(draftInfo, draftMeta.count) : item.title
-  const displayItem = displayTitle !== item.title ? { ...item, title: displayTitle } : item
+  const title = item.taskId && !displayTitle?.startsWith(item.taskId) ? `${item.taskId} ${displayTitle ?? ''}`.trim() : displayTitle
+  const displayItem = title !== item.title ? { ...item, title } : item
+  const detail = item.detail?.trim() ? replaceUtcWithBeijing(item.detail).trim() : ''
+  const summary = detail.split(/\r?\n/).find(line => line.trim())?.trim() || draftInfo?.summary
 
   const options = item.actions ?? []
+  const operations = options.filter(action => action.id !== 'view')
+  const primary = operations.find(action => action.primary) ?? operations[0]
+  const primaryLabel = primary?.id === 'merge' ? '确认并合并' : primary?.id === 'approve' ? '确认通过'
+    : primary?.id === 'retry' && status === '重试上限' ? '再给 2 次机会' : primary?.label
+  const requiresTask = item.kind === 'merge' || item.kind === 'prototype' || primary?.id === 'retry'
+  const showPrimary = !!primaryLabel && (!requiresTask || !!item.taskId)
+  const hasTaskLink = !!(item.taskId && item.projectId) || affected.length === 1
+  const hasDetailsLink = hasTaskLink || !!(item.prototypeId || (item.projectId && (item.kind === 'knowledge' || decisionId)))
+  const canView = hasDetailsLink || !!(detail || draftInfo || affected.length)
+  const inlineView = !!(draftInfo || item.quotaTarget || !hasDetailsLink)
+  const viewLabel = item.kind === 'prototype' && item.prototypeId ? '查看原型'
+    : issue && hasTaskLink && !inlineView ? '查看任务' : '查看详情'
+
   const label = (actionId: string) => options.find(a => a.id === actionId)?.label
   const run = (actionId: string) => {
+    if (actionId === 'view' && inlineView) {
+      setDetailsOpen(open => !open)
+      return
+    }
     if (item.kind === 'knowledge') {
       if (actionId === 'view' && item.projectId) navigate({ to: '/p/$pid/knowledge', params: { pid: item.projectId } })
       else if (item.proposalId && (actionId === 'approve' || actionId === 'reject'))
@@ -362,6 +392,8 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
     if (actionId === 'view') {
       if (item.kind === 'prototype' && item.prototypeId) navigate({ to: '/proto/$protoId', params: { protoId: item.prototypeId }, search: { task: item.taskId } })
       else if (item.taskId && item.projectId) navigate({ to: '/p/$pid/task/$tid', params: { pid: item.projectId, tid: item.taskId } })
+      else if (firstTask && affected.length === 1) navigate({ to: '/p/$pid/task/$tid', params: { pid: firstTask.projectId, tid: firstTask.id } })
+      else if (decisionId && item.projectId) navigate({ to: '/p/$pid/pm', params: { pid: item.projectId }, hash: decisionId })
       return
     }
     if (item.kind === 'budget' && actionId === 'settings' && item.projectId) {
@@ -372,10 +404,10 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
       act.mutate({ taskId: item.taskId, action: 'retry' }, {
         onSuccess: () => { recordHandled(displayItem, '已重试'); toast.success(t('toast.done')) },
       })
-    } else if (item.kind === 'merge' && actionId === 'merge') {
-      act.mutate({ taskId: item.taskId!, action: 'merge' }, { onSuccess: () => { recordHandled(displayItem, '已合并'); toast.success(t('toast.merged', { task: item.taskId })) } })
-    } else if (item.kind === 'prototype' && actionId === 'approve') {
-      act.mutate({ taskId: item.taskId!, action: 'approve' }, { onSuccess: () => { recordHandled(displayItem, '已批准'); toast.success(t('toast.approved', { task: item.taskId })) } })
+    } else if (item.kind === 'merge' && actionId === 'merge' && item.taskId) {
+      act.mutate({ taskId: item.taskId, action: 'merge' }, { onSuccess: () => { recordHandled(displayItem, '已合并'); toast.success(t('toast.merged', { task: item.taskId })) } })
+    } else if (item.kind === 'prototype' && actionId === 'approve' && item.taskId) {
+      act.mutate({ taskId: item.taskId, action: 'approve' }, { onSuccess: () => { recordHandled(displayItem, '已批准'); toast.success(t('toast.approved', { task: item.taskId })) } })
     } else if (item.kind === 'decision') {
       decide.mutate({ decisionId: item.id.replace(/^decision:/, ''), optionId: actionId, label: label(actionId) }, {
         onSuccess: () => {
@@ -394,106 +426,67 @@ function InboxCard({ item, bot }: { item: InboxItem; bot?: Bot }) {
     }
   }
 
-  const primary = item.kind === 'quota' ? undefined : options.find(action => action.primary)
-  const describeAction = (action: (typeof options)[number]) => ({
-    children: item.kind === 'knowledge' ? proposalLabels[action.id] ?? action.label : action.label,
-    disabled: busy || reset.busy,
-    onClick: () => run(action.id),
-  })
-  const source = bot?.name ?? defaultSource[item.kind] ?? (space && `空间 ${space}`)
-
   return (
-    <ChatCard busy={busy || reset.busy}>
-      <ChatCardText>
-        <ChatCardMeta>
-          <span className="size-2 rounded-full bg-warning" aria-hidden />
-          {source === 'PM' ? <Crown className="size-4 text-warning-ink"/> : <BotIcon className="size-4 text-info"/>}
-          <Pill tone={meta.tone} icon={meta.icon}>
-            {t(`inbox.kind.${item.kind}`)}
-          </Pill>
-          {(project || source) && (
-            <span className="flex min-w-0 flex-1 basis-32 items-center gap-1 text-[13px] font-medium text-foreground" data-testid="inbox-source">
-              {source && <span className="shrink-0 max-w-full [overflow-wrap:anywhere]">{source}</span>}
-              {project && source && <span aria-hidden>·</span>}
-              {project && (
-                <Link
-                  to="/p/$pid/group"
-                  params={{ pid: project.id }}
-                  title={project.name}
-                  className="relative min-h-0! min-w-0 max-w-full truncate rounded-sm text-[13px] underline-offset-2 outline-none after:absolute after:top-1/2 after:left-1/2 after:h-11 after:w-full after:min-w-11 after:-translate-x-1/2 after:-translate-y-1/2 hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
-                >
-                  {project.name.split(' · ')[0]}
-                </Link>
-              )}
-
-            </span>
-          )}
-          <TimeAgo at={item.at} className="ms-auto shrink-0" />
-        </ChatCardMeta>
-        <ChatCardTitle>
-          {item.taskId && item.projectId && <TaskChip id={item.taskId} onClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: {pid:item.projectId!,tid} })} />}
-          {item.taskId && displayTitle.startsWith(item.taskId + ' ') ? displayTitle.slice(item.taskId.length + 1) : displayTitle}
-        </ChatCardTitle>
-        {item.kind === 'merge' && item.taskId && <MergeShots taskId={item.taskId} />}
-        {item.detail && <div className="text-sm text-muted-foreground"><Markdown text={replaceUtcWithBeijing(item.detail)} /></div>}
-        {draftInfo && draftMeta && (
-          <div className="space-y-1.5 text-sm">
-            <Action variant="ghost" aria-expanded={draftOpen} onClick={() => setDraftOpen(v => !v)}>
-              <span>{draftOpen ? '收起草案内容' : `查看草案内容（${draftInfo.tasks.length || draftMeta.count} 个任务）`}</span>
-              <ChevronDown aria-hidden className={cn('size-4 transition-transform motion-reduce:transition-none', draftOpen && 'rotate-180')} />
-            </Action>
-            {draftOpen && (
-              <ChatCardInset>
-                {draftInfo.summary && <p className="text-foreground">{draftInfo.summary}</p>}
-                {draftInfo.tasks.length > 0 ? (
-                  <ol className="space-y-1">
-                    {draftInfo.tasks.map((task, idx) => (
-                      <li key={idx} className="flex items-start gap-1.5">
-                        <span className="shrink-0 tabular-nums">{idx + 1}.</span>
-                        <span className="min-w-0 flex-1 text-foreground">
-                          {task.side && !task.title.startsWith(task.side) ? `${task.side}：${task.title}` : task.title}
-                        </span>
-                        {task.assignee && <span className="shrink-0 text-xs">{task.assignee}</span>}
-                      </li>
-                    ))}
-                  </ol>
-                ) : draftInfo.detail ? (
-                  <Markdown text={replaceUtcWithBeijing(draftInfo.detail)} />
-                ) : (
-                  <p className="text-xs">暂无草案明细，可在 PM 私聊查看原草案。</p>
-                )}
-                {item.projectId && (
-                  <Link
-                    to="/p/$pid/pm"
-                    params={{ pid: item.projectId }}
-                    hash={draftInfo.decisionId}
-                    className="inline-flex min-h-8 items-center gap-1 text-xs font-medium text-foreground underline-offset-2 hover:underline"
-                  >
-                    在 PM 私聊查看原草案
-                    <ChevronRight aria-hidden className="size-3.5" />
-                  </Link>
-                )}
-              </ChatCardInset>
+    <article className="inbox-card" data-tone={tone} aria-busy={busy || reset.busy || undefined}>
+      <div className="inbox-card-meta">
+        {projectName && <Badge tone="neutral" className="inbox-project" title={projectName}><span>{projectName}</span></Badge>}
+        {status && <Badge tone={tone} dot className="inbox-status">{status}</Badge>}
+        <div className="inbox-card-time">
+          {unread && <span className="inbox-unread" role="img" aria-label="未读" />}
+          {validTime(item.at) && <TimeAgo at={item.at} />}
+        </div>
+      </div>
+      <h3 className="inbox-card-title" title={title}>{title || '有一项需要查看的事项'}</h3>
+      <div className="inbox-card-end">
+        {summary && <p className="inbox-card-summary" title={summary}>{summary}</p>}
+        {(canView || showPrimary || item.quotaTarget) && (
+          <div className="inbox-card-actions">
+            {canView && (
+              <Action size="compact" onClick={() => run('view')} aria-expanded={inlineView ? detailsOpen : undefined} aria-controls={inlineView && detailsOpen ? detailsId : undefined}>
+                {viewLabel}
+              </Action>
+            )}
+            {item.quotaTarget ? (
+              <Action size="compact" variant="primary" busy={reset.busy} disabled={busy} onClick={reset.onClick}>{reset.children}</Action>
+            ) : showPrimary && primary && (
+              <Action size="compact" variant="primary" busy={busy} onClick={() => run(primary.id)}>{primaryLabel}</Action>
             )}
           </div>
         )}
-      </ChatCardText>
-      {(options.length > 0 || item.affectedTasks?.length || item.quotaTarget) && (
-        <ChatCardInset>
-          {item.affectedTasks?.map(task => (
-            <Link key={task.id} className={cardRowClass} to="/p/$pid/task/$tid" params={{ pid: task.projectId, tid: task.id }}>
-              <span className="shrink-0 font-mono text-foreground">{task.id}</span>
-              <span className="min-w-0 flex-1 truncate" title={task.title}>{task.title}</span>
-              <span className="shrink-0">{task.state === 'parked' ? '已挂起' : t(`taskState.${task.state}`)}</span>
-              <ChevronRight className="size-4 shrink-0" aria-hidden />
+      </div>
+      {detailsOpen && (
+        <div id={detailsId} className="inbox-card-details">
+          {(draftInfo?.summary || detail) && <Markdown text={draftInfo?.summary || detail} />}
+          {!!draftInfo?.tasks.length && (
+            <ol className="list-decimal ps-(--ui-space-20)">
+              {draftInfo.tasks.map((task, index) => (
+                <li key={index}>
+                  {task.side && !task.title.startsWith(task.side) ? `${task.side}：` : ''}{task.title}
+                  {task.assignee && ` · ${task.assignee}`}
+                </li>
+              ))}
+            </ol>
+          )}
+          {draftInfo && !draftInfo.tasks.length && draftInfo.detail && <Markdown text={replaceUtcWithBeijing(draftInfo.detail)} />}
+          {draftInfo && item.projectId && (
+            <Link to="/p/$pid/pm" params={{ pid: item.projectId }} hash={draftInfo.decisionId}>
+              在 PM 私聊查看原草案
+            </Link>
+          )}
+          {affected.map(task => (
+            <Link key={task.id} to="/p/$pid/task/$tid" params={{ pid: task.projectId, tid: task.id }}>
+              {task.id} {task.title}
             </Link>
           ))}
-          {(options.length > 0 || item.quotaTarget) && <ChatCardActions
-            primary={item.quotaTarget ? { ...reset, disabled: busy } : primary && describeAction(primary)}
-            others={options.filter(action => action !== primary).map(describeAction)}
-          />}
-        </ChatCardInset>
+          {operations.some(action => item.quotaTarget || action !== primary) && (
+            <div className="inbox-card-actions">
+              {operations.filter(action => item.quotaTarget || action !== primary).map(action => (
+                <Action key={action.id} size="compact" disabled={busy || reset.busy} onClick={() => run(action.id)}>{action.label}</Action>
+              ))}
+            </div>
+          )}
+        </div>
       )}
-    </ChatCard>
+    </article>
   )
 }

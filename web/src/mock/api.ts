@@ -860,7 +860,7 @@ export const api = {
       if (t.runLimit && t.state === 'parked') {
         t.runLimit += 2
         t.parkedReason = undefined
-        db.inbox = db.inbox.filter(i => i.id !== 'decision:' + t.id)
+        db.inbox = db.inbox.filter(item => item.taskId !== t.id || (item.kind !== 'failure' && item.id !== 'decision:' + t.id))
         for (const b of db.bots) {
           if (b.currentTaskId === t.id && b.status === 'stuck') {
             b.status = 'idle'
