@@ -132,7 +132,7 @@ func (s *Store) ReportTargetHeads(spaceID string, heads map[string]string) error
 			if len(known) == 0 {
 				continue // the first head seen for the project: nothing to compare it with
 			}
-			if err := s.syncWaiting(tx, now, projectID, sha); err != nil {
+			if err := s.syncWaiting(tx, now, projectID, known[0], sha); err != nil {
 				return err
 			}
 		}
@@ -141,7 +141,7 @@ func (s *Store) ReportTargetHeads(spaceID string, heads map[string]string) error
 }
 
 // syncWaiting queues one sync run for each task of the project waiting with a branch to merge.
-func (s *Store) syncWaiting(tx *sql.Tx, now int64, projectID, sha string) error {
+func (s *Store) syncWaiting(tx *sql.Tx, now int64, projectID, base, sha string) error {
 	rows, err := tx.Query(`SELECT t.id FROM tasks t
 		WHERE t.project_id=? AND t.state IN ('`+strings.Join(syncStates, "','")+`') AND t.branch<>''
 		AND t.kind NOT IN ('parent','design','knowledge','investigate') AND t.dev_sync<>?
@@ -182,6 +182,12 @@ func (s *Store) syncWaiting(tx *sql.Tx, now int64, projectID, sha string) error 
 			p.TargetBranch, shortSHA(sha), strings.Join(ids, "、"), p.TargetBranch),
 		Detail: "同一批提交只同步这一次；同步有冲突或检查不过的任务会交回原开发 bot 处理。",
 		Refs:   []map[string]any{ref},
+		Anomaly: &statusAnomaly{
+			Title:   fmt.Sprintf("%s 收到任务流程外的推送", p.TargetBranch),
+			Summary: fmt.Sprintf("来源提交 %s · 已安排 %s 同步并重跑检查", shortSHA(sha), strings.Join(ids, "、")),
+			Base:    base,
+			Head:    sha,
+		},
 	})
 }
 
@@ -202,6 +208,18 @@ func (f *flowTx) finishSync(outcome string, r RunResult, summary string) error {
 		f.endSync()
 		return f.backToDev(summary, "precheck")
 	case r.Conflict:
+		if len(r.ConflictFiles) > 0 {
+			// Each affected task contributes its files to the alert for the push it is syncing.
+			conflicts := encodeJSON(map[string]any{"anomaly": map[string]any{
+				"conflicts": map[string][]string{f.t.ID: r.ConflictFiles},
+			}})
+			if _, err := f.tx.Exec(`UPDATE messages SET body=json_patch(body, ?)
+				WHERE conversation_id=? AND kind='event'
+				AND json_extract(body, '$.anomaly.head')=(SELECT dev_sync FROM tasks WHERE id=?)`,
+				conflicts, "group:"+f.t.ProjectID, f.t.ID); err != nil {
+				return err
+			}
+		}
 		report := fmt.Sprintf("有人在任务流程外推送了 %s，同步最新的 %s 时有冲突，冲突文件：%s。开工前会先把最新的 %s 合进任务分支，冲突文件里留有冲突标记，直接改文件解决即可。",
 			target, target, strings.Join(r.ConflictFiles, "、"), target)
 		return f.handBackConflict(report, "同步冲突", r.ConflictFiles, false)

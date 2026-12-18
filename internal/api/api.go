@@ -391,7 +391,7 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		if ses != nil {
 			user = ses.User
 		}
-		t, err := s.Store.TaskActionByUser(r.PathValue("id"), r.PathValue("action"), input.Reason, user)
+		t, err := s.Store.TaskActionByUser(r.PathValue("id"), r.PathValue("action"), input.Reason, user, r.URL.Query().Get("acceptanceRun"))
 		if err == nil {
 			s.wakeSpaces()
 		}

@@ -49,6 +49,50 @@ func lastGroupText(t *testing.T, s *store.Store, contains string) string {
 	return ""
 }
 
+func TestAcceptanceDecisionUsesCurrentVerification(t *testing.T) {
+	s, _, sp, _ := spaceSetup(t)
+	s.AssignSpace("demo", sp)
+	if _, err := s.SaveSettings("demo", json.RawMessage(`{"autoMerge":false}`)); err != nil {
+		t.Fatal(err)
+	}
+	task, err := s.CreateTask("demo", store.NewTask{Title: "Greet", Bot: "demo-dev-1", Criteria: []model.Criterion{{Text: "当打开首页时，应显示问候"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ver := devToVerify(t, s, sp, task.ID)
+	var shots []model.Screenshot
+	for _, side := range []string{"before", "after"} {
+		id, err := s.AddArtifact(sp, ver.RunID, "visual-"+side+".png", []byte("image"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		shots = append(shots, model.Screenshot{Name: "首页", Viewport: 390, Comparison: side, ArtifactID: id})
+	}
+	if err := s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "succeeded", Screenshots: shots,
+		Checks: []flow.CheckResult{{ID: "greet", Status: "pass", Criteria: []string{"C1"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	msg, acc := lastResultCard(t, s)
+	actions, _ := msg.Body["actions"].([]any)
+	if acc == nil || acc.RunID != ver.RunID || msg.Body["taskTitle"] != task.Title || len(actions) != 1 || actions[0].(map[string]any)["id"] != "merge" {
+		t.Fatalf("acceptance decision = %+v", msg.Body)
+	}
+	evidence, _ := msg.Body["evidence"].([]any)
+	if len(evidence) != 3 || evidence[0].(map[string]any)["comparison"] != "before" || evidence[1].(map[string]any)["comparison"] != "after" {
+		t.Fatalf("comparison evidence = %+v", evidence)
+	}
+	if _, err := s.TaskActionByUser(task.ID, "merge", "", "user", "stale-run"); err == nil {
+		t.Fatal("stale acceptance decision was allowed to merge")
+	}
+	got, err := s.TaskActionByUser(task.ID, "merge", "", "user", ver.RunID)
+	if err != nil || got.State != "integrating" {
+		t.Fatalf("current acceptance decision did not queue a merge: %+v, %v", got, err)
+	}
+	if _, err := s.TaskActionByUser(task.ID, "merge", "", "user", ver.RunID); err == nil {
+		t.Fatal("duplicate acceptance decision was allowed to merge")
+	}
+}
+
 // C4: while the verification runs, the task reports which check it is on and how long it has run.
 // C1 + C2: a failed verification lists every check (number, description, passed, reason only when it
 // failed), which rework round it is and which dev bot it went back to; the group line says the same.

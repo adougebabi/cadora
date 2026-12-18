@@ -166,8 +166,10 @@ func (n *Node) visualEvidence(ctx context.Context, run, dir, head, base string, 
 		for _, w := range widths {
 			for _, before := range phases {
 				phase, rev := "改动后", head
+				comparison := "after"
 				if before {
 					phase, rev = "改动前", base
+					comparison = "before"
 				}
 				found := false
 				for _, im := range t.Images {
@@ -188,7 +190,7 @@ func (n *Node) visualEvidence(ctx context.Context, run, dir, head, base string, 
 					if _, err := n.upload(ctx, run, name, data, &up); err != nil || up.ID == "" {
 						continue
 					}
-					shots = append(shots, model.Screenshot{Name: label + " · " + phase, Viewport: w, Path: t.Page, ArtifactID: up.ID})
+					shots = append(shots, model.Screenshot{Name: label + " · " + phase, Viewport: w, Path: t.Page, ArtifactID: up.ID, Comparison: comparison})
 					found = true
 					break
 				}

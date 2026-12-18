@@ -463,15 +463,20 @@ func (s *Store) TaskActionWithReason(id, action, by, reason string) (*model.Task
 }
 
 // TaskActionByUser keeps the chat author role while recording the account on the merge card.
-func (s *Store) TaskActionByUser(id, action, reason, user string) (*model.Task, error) {
-	return s.taskAction(id, action, "user", reason, firstNonEmpty(user, "user"))
+func (s *Store) TaskActionByUser(id, action, reason, user string, acceptanceRun ...string) (*model.Task, error) {
+	opt := actionOpt{}
+	if len(acceptanceRun) > 0 {
+		opt.acceptanceRun = acceptanceRun[0]
+	}
+	return s.taskAction(id, action, "user", reason, firstNonEmpty(user, "user"), opt)
 }
 
 // actionOpt carries what a send-back with notes adds to the plain "back" action (see RejectTask).
 type actionOpt struct {
-	report string   // replaces the generic send-back report the next round starts from
-	images []string // his images, claimed by the dispatch line
-	extra  func(tx *sql.Tx, now int64, t *model.Task) error
+	report        string   // replaces the generic send-back report the next round starts from
+	images        []string // his images, claimed by the dispatch line
+	extra         func(tx *sql.Tx, now int64, t *model.Task) error
+	acceptanceRun string
 }
 
 func (s *Store) taskAction(id, action, by, reason, actor string, opts ...actionOpt) (*model.Task, error) {
@@ -510,6 +515,12 @@ func (s *Store) taskAction(id, action, by, reason, actor string, opts ...actionO
 		t, err := taskTx(tx, id)
 		if err != nil {
 			return err
+		}
+		if opt.acceptanceRun != "" && (action == "merge" || action == "back") {
+			a := loadAcceptance(tx, id)
+			if a == nil || a.RunID != opt.acceptanceRun || a.State != "passed" || a.Unverified != 0 || t.State != "awaiting_merge" {
+				return fail(409, "ACCEPTANCE_CHANGED", "验收结果已更新，请查看当前任务")
+			}
 		}
 		if t.Kind != "parent" && (t.State == "done" || t.State == "canceled") && !(action == "reopen" && t.State == "done") {
 			return fail(409, "STATE", "%s is already finished", id)

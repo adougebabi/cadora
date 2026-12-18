@@ -2247,7 +2247,11 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 					if sh.Viewport == 0 {
 						label = sh.Name // the AI verify bot's evidence
 					}
-					evidence = append(evidence, map[string]string{"kind": "screenshot", "label": label, "artifactId": sh.ArtifactID, "viewport": fmt.Sprint(sh.Viewport)})
+					image := map[string]string{"kind": "screenshot", "label": label, "artifactId": sh.ArtifactID, "viewport": fmt.Sprint(sh.Viewport)}
+					if sh.Comparison == "before" || sh.Comparison == "after" {
+						image["comparison"] = sh.Comparison
+					}
+					evidence = append(evidence, image)
 				}
 			}
 			if r.ScreenshotIssue != "" {
@@ -2255,6 +2259,10 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			}
 			evidence = append(evidence, map[string]string{"kind": "checks", "label": "检查结果"})
 			body := map[string]any{"taskId": taskID, "phase": "result", "outcome": outcomeTone, "headline": v.Summary, "evidence": evidence, "acceptanceResult": acc}
+			if v.Verified() && !acc.AutoMerge && !f.repairing() {
+				body["taskTitle"] = t.Title
+				body["actions"] = []map[string]any{{"id": "merge", "label": "确认并合并", "primary": true}}
+			}
 			// Freeze this run's verdict. Later rework must not change historical cards.
 			if v.Verified() && !r.NoRecipe && len(r.Checks) > 0 && len(v.Criteria) > 0 {
 				checks := slices.Clone(r.Checks)

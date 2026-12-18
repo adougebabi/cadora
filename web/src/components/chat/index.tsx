@@ -18,12 +18,12 @@ import { CardLabels } from '@/components/task/labels'
 import { DesignChatCard, DesignProgress } from '@/components/design/chat-card'
 import { TraceButton } from '@/components/task/trace'
 import { ScreenshotThumb } from '@/components/task/screens'
-import { skipError, useAllBots, useDecide, useMe, useProjects, useRetrySend, useSend, useTaskAction } from '@/lib/queries'
+import { skipError, useAllBots, useDecide, useMe, useProjects, useRetrySend, useSend, useTask, useTaskAction } from '@/lib/queries'
 import { api } from '@/lib/backend'
 import { CommitCard, DevelopmentCard } from './replies'
-import { acceptanceDecision, AcceptanceProgress, StructuredAcceptanceCard } from './acceptance-card'
+import { AcceptanceProgress, StructuredAcceptanceCard } from './acceptance-card'
 import { isMergeConfirmation, MergeConfirmationCard } from './merge-confirmation-card'
-import { readAcceptance } from '@/lib/acceptance'
+import { acceptanceDecision, eligibleAcceptanceDecision, readAcceptance } from '@/lib/acceptance'
 import { DispatchAssignee } from './dispatch-assignee'
 import { eventBubble, groupStatusUpdate, isUpdate, readableSpace, sameGroupStatusUpdates, sameUpdates } from './group-message'
 import { GroupStatusUpdates } from './status-updates'
@@ -539,6 +539,10 @@ function MessageRow({
 }) {
   const { t } = useTranslation()
   const renderSurface = (bubble: ReactNode, fit?: boolean) => quoteSurface ? quoteSurface(bubble, fit) : bubble
+  const resultTask = message.kind === 'result' ? taskById.get(message.taskId) : undefined
+  const legacyRun = message.kind === 'result' && message.conversationId?.startsWith('group:') && !message.actions?.length
+    ? eligibleAcceptanceDecision(message)?.runId : undefined
+  const legacyTask = useTask(resultTask?.id ?? '', !!legacyRun && resultTask?.state === 'awaiting_merge' && !resultTask.acceptanceResult).data
   if (!message.kind || !message.author || !message.conversationId ||
       ((message.kind === 'text' || message.kind === 'event') && typeof message.text !== 'string')) {
     return <UnavailableMessage />
@@ -648,7 +652,7 @@ function MessageRow({
   const pmHead = direct && (m.author === 'pm' || headerBot?.role === 'pm')
   const framed = direct && m.kind === 'decision'
   const mergeConfirmation = m.kind === 'result' && isMergeConfirmation(m)
-  const decisionResult = m.kind === 'result' ? acceptanceDecision(m, task) : undefined
+  const decisionResult = m.kind === 'result' ? acceptanceDecision(m, task?.acceptanceResult ? task : legacyTask ?? task) : undefined
   const acceptance = group && m.kind === 'result' && !mergeConfirmation && !m.actions?.length
     ? m.acceptanceResult?.state ?? (m.acceptance && m.outcome === 'pass' ? 'passed' : undefined) : undefined
   const development = group && m.kind === 'result' && (m.development || m.commit)
@@ -711,7 +715,7 @@ function MessageRow({
             （{m.designRuntime || `${bot?.engine || '未知'} @ ${bot?.spaceId || '未知'}`} · {m.designVersion == null ? '版本未知' : `第 ${m.designVersion} 版`}）{m.headline && ` · ${m.headline}`}
           </DesignProgress>
         ) : decisionResult ? <StructuredAcceptanceCard m={m} result={decisionResult} task={task} lookup={lookup} onTaskClick={onTaskClick}
-          decisionAuthor={{ name: headerBot?.name ?? name, avatar: head && <AuthorAvatar author={m.author} bot={headerBot} size={24} /> }} />
+          decisionAuthor={{ name: headerBot?.name ?? name, avatar: <AuthorAvatar author={m.author} bot={headerBot} size={24} /> }} />
           : <ResultCard detailed={group || (compact && direct)} m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />)}
         {m.kind === 'decision' && <DecisionCard m={m} onTaskClick={onTaskClick} highlighted={highlightedDecision === m.decisionId} />}
         {m.kind === 'prototype' && <PrototypeCard recipient={lookup(m.handoffBotId ?? task?.botId ?? '')} m={m} labels={task?.labels} onTaskClick={onTaskClick} supersededBy={newerDesign && newerDesign > m.version ? newerDesign : undefined} />}

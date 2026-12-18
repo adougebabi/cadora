@@ -32,6 +32,7 @@ type queryer interface {
 type chatLine struct {
 	DevRunID string
 	Status   statusUpdate
+	Anomaly  *statusAnomaly
 	Quota    map[string]any
 	Text     string   // one sentence, said by the speaker
 	Detail   string   // long content, folded under the sentence
@@ -53,6 +54,9 @@ func (l chatLine) body(q queryer, project string) map[string]any {
 	body := map[string]any{"text": strings.TrimSpace(l.Text)}
 	if l.Status.level != "" {
 		l.Status.addTo(body)
+	}
+	if l.Anomaly != nil {
+		body["anomaly"] = l.Anomaly
 	}
 	if l.Quota != nil {
 		body["quota"] = l.Quota

@@ -3,6 +3,9 @@ import { Check, ChevronDown, ChevronRight, TriangleAlert } from 'lucide-react'
 import { Pill, TimeAgo } from '@/components/common'
 import type { Author, Bot } from '@/lib/types'
 import { cn } from '@/lib/utils'
+import { anomalyCardText, anomalyConflictCount } from '@/lib/chat-anomaly'
+import { useMe, useProjects } from '@/lib/queries'
+import { commitHref, compareHref } from '@/lib/repo-links'
 import { formatBeijingFullDateTime, formatBeijingTime, formatChatStatusText } from '@/lib/wait-reason'
 import { readableBytes, readableSpace, type GroupStatusUpdate } from './group-message'
 import { InlineMarkdown } from './markdown'
@@ -59,54 +62,83 @@ function authorName(author: Author, bot?: Bot) {
   return bot?.name ?? (author === 'system' ? '系统' : author === 'pm' ? 'PM Bot' : author.replace(/^bot:/, ''))
 }
 
-function AnomalyAlert({ update, showHead, lookup, avatar, releaseFollow }: StatusUpdateProps & { update: GroupStatusUpdate; showHead: boolean }) {
-  const [acknowledged, setAcknowledged] = useState(false)
+function AnomalyAlert({ update, lookup, avatar, releaseFollow }: StatusUpdateProps & { update: GroupStatusUpdate }) {
+  const user = useMe().data?.user
+  const key = JSON.stringify(['cadora:anomaly', user, update.conversationId, update.id])
+  const [acknowledgment, setAcknowledgment] = useState('')
+  let acknowledged = acknowledgment === key
+  try {
+    acknowledged ||= sessionStorage.getItem(key) === '1'
+  } catch { /* Storage can be unavailable. */ }
+  const acknowledge = () => {
+    releaseFollow()
+    setAcknowledgment(key)
+    try {
+      sessionStorage.setItem(key, '1')
+    } catch { /* Keep the acknowledgment in the mounted card. */ }
+  }
   const [detailsOpen, setDetailsOpen] = useState(false)
   const { text, summary, taskId, raw } = statusContent(update)
+  const project = update.conversationId.split(':')[1]
+  const repo = useProjects().data?.find(p => p.id === project)?.repo
+  const anomaly = update.anomaly
+  const title = anomalyCardText(anomaly?.title || text) || '状态异常'
+  const suppliedSummary = anomalyCardText(anomaly?.summary || summary)
+  const summaryText = suppliedSummary && suppliedSummary !== title ? suppliedSummary : ''
+  const description = taskId && !title.match(taskPatterns)?.includes(taskId) ? `${title} · ${taskId}` : title
   const bot = lookup(update.author)
   const name = authorName(update.author, bot)
-  const conflictCount = raw.match(/^冲突文件[：:]\s*(\d+)[ \t]*$/m)?.[1]
-  const description = taskId && !`${text} ${summary}`.match(taskPatterns)?.includes(taskId) ? `${text} · ${taskId}` : text
-  const output = <pre className="whitespace-pre-wrap wrap-anywhere font-mono text-xs leading-relaxed">{raw}</pre>
+  const conflicts = Object.entries(anomaly?.conflicts ?? {})
+  const conflictCount = new Set(conflicts.flatMap(([, files]) => files)).size || anomalyConflictCount(raw)
+  const diff = anomaly?.base && anomaly.head ? compareHref(repo, anomaly.base, anomaly.head) : undefined
+  const head = anomaly?.head || (summary.includes('外部推送') ? text.match(/\b[a-f\d]{7,64}\b/i)?.[0] : undefined)
+  const commit = head && /^[a-f\d]{7,64}$/i.test(head) ? commitHref(repo, head) : undefined
+  const hasDiff = !!(diff || commit || /^diff --git /m.test(raw))
+  const output = raw || conflictCount || diff || commit ? <>
+    {raw && <pre className="whitespace-pre-wrap wrap-anywhere font-mono text-(length:--ui-text-3) leading-relaxed">{raw}</pre>}
+    {conflicts.length > 0 && <ul className="text-(length:--ui-text-3) wrap-anywhere">
+      {conflicts.map(([task, files]) => <li key={task}><InlineMarkdown text={task} /> 冲突文件 · <code>{files.join('、')}</code></li>)}
+    </ul>}
+    {(diff || commit) && <a className="w-fit text-primary underline underline-offset-2" href={diff ?? commit}
+      target="_blank" rel="noopener noreferrer">{diff ? '查看推送差异' : '查看来源提交差异'}</a>}
+  </> : <p className="text-(length:--ui-text-3) text-muted-foreground">此告警未记录更多排查详情</p>
   return (
     <div data-message-id={update.id} data-status-level={update.level} className="flex min-w-0 gap-2.5">
       <div className="w-8 shrink-0" aria-hidden />
       <div className={cn('quote-bot-lane min-w-0 flex-1', chatCardMaxWidth)}>
         <ChatCard data-core-card="anomaly">
-          <ChatStatusHead avatar={showHead && avatar(update.author, bot, 24)} name={name} at={update.at}
+          <ChatStatusHead avatar={avatar(update.author, bot, 24)} name={name} at={update.at}
             label="异常告警" icon={TriangleAlert} tone="destructive" />
           {acknowledged ? (
-            <p role="status" className="truncate text-(length:--ui-text-3)" title={text}>已知悉 · {text}</p>
+            <p role="status" className="truncate text-(length:--ui-text-3)" title={description}>已知悉 · <InlineMarkdown text={description} /></p>
           ) : (
             <>
               <div className="grid min-w-0 gap-(--ui-space-4)">
-                <p className={cn('line-clamp-2 font-semibold text-foreground', taskPill)} title={text}>
+                <p className={cn('line-clamp-2 font-semibold text-foreground', taskPill)} title={description}>
                   异常：<InlineMarkdown text={description} />
                 </p>
-                {summary !== text && <p className={cn('truncate text-(length:--ui-text-3) text-muted-foreground', taskPill)} title={summary}><InlineMarkdown text={summary} /></p>}
+                {summaryText && <p className={cn('truncate text-(length:--ui-text-3) text-muted-foreground', taskPill)} title={summaryText}><InlineMarkdown text={summaryText} /></p>}
               </div>
-              {raw && (
-                <details className="group/anomaly min-w-0">
-                  <summary onClick={releaseFollow} className={cn(disclosure, cardRowClass, 'rounded-full! text-(length:--ui-text-3)!')}>
-                    <span className="min-w-0 flex-1"><span className="group-open/anomaly:hidden">展开</span><span className="hidden group-open/anomaly:inline">收起</span>完整 diff 与排查详情{conflictCount && `（包含 ${conflictCount} 个冲突文件）`}</span>
-                    <ChevronRight className="size-4 shrink-0 group-open/anomaly:rotate-90" aria-hidden />
-                  </summary>
-                  <div className="px-(--ui-space-12) pt-(--ui-space-8)">{output}</div>
-                </details>
-              )}
+              <details className="group/anomaly min-w-0">
+                <summary onClick={releaseFollow} className={cn(disclosure, cardRowClass, 'rounded-full! text-(length:--ui-text-3)!')}>
+                  <span className="min-w-0 flex-1"><span className="group-open/anomaly:hidden">展开</span><span className="hidden group-open/anomaly:inline">收起</span>{hasDiff ? '完整 diff 与排查详情' : '排查详情'}{conflictCount && `（包含 ${conflictCount} 个冲突文件）`}</span>
+                  <ChevronRight className="size-4 shrink-0 group-open/anomaly:rotate-90" aria-hidden />
+                </summary>
+                <div className="px-(--ui-space-12) pt-(--ui-space-8)">{output}</div>
+              </details>
               <ChatCardActions className="border-t pt-(--ui-space-8)"
                 others={[{ size: 'compact', children: '查看详情', onClick: () => setDetailsOpen(true) }]}
-                primary={{ size: 'compact', children: '我知道了', onClick: () => { releaseFollow(); setAcknowledged(true) } }} />
+                primary={{ size: 'compact', children: '我知道了', onClick: acknowledge }} />
             </>
           )}
         </ChatCard>
         <Dialog open={detailsOpen} onOpenChange={setDetailsOpen}>
           <DialogContent className="max-h-[85dvh] overflow-y-auto">
             <DialogTitle>异常告警详情</DialogTitle>
-            <DialogDescription>{name} · <TimeAgo at={update.at} /></DialogDescription>
+            <DialogDescription>{name}{Number.isFinite(new Date(update.at).getTime()) && <> · <TimeAgo at={update.at} /></>}</DialogDescription>
             <p className={taskPill}><InlineMarkdown text={description} /></p>
-            {summary !== text && <p><InlineMarkdown text={summary} /></p>}
-            {raw && output}
+            {summaryText && <p><InlineMarkdown text={summaryText} /></p>}
+            {output}
           </DialogContent>
         </Dialog>
       </div>
