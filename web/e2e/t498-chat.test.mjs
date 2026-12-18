@@ -50,7 +50,7 @@ test('quota, merge, plan and design map business actions to shared slots and kee
   assert.match(quota, /primary=\{\{\s*busy: reset\.isPending,\s*disabled: wait\.isPending \|\| engine\?\.state !== 'limited',\s*onClick: \(\) => reset\.mutate\(\{ id: target\.spaceId, engine: target\.instanceId \?\? target\.name \}\)/)
   assert.match(merge, /<ChatCardActions\s+others=\{\[describeAction\('back', '打回修改'\)\]\}\s+primary=\{describeAction\('merge', '确认并合并'\)\}/)
   assert.match(merge, /act\.mutate\(\{ taskId: m\.taskId, action, echo: false \}\)/)
-  assert.match(plan, /<ChatCardActions\s+others=\{\[\{\s*render: <Link \{\.\.\.taskRoute\} hash="plan-feedback" \/>,\s*nativeButton: false,[\s\S]*?primary=\{\{\s*render: <Link \{\.\.\.taskRoute\} hash="plan-approve" \/>,\s*nativeButton: false/)
+  assert.match(plan, /<Action size="compact" render=\{<Link \{\.\.\.taskRoute\} hash="plan-feedback" \/>\} nativeButton=\{false\}[\s\S]*?<Action variant="primary" size="compact" render=\{<Link \{\.\.\.taskRoute\} hash="plan-approve" \/>\} nativeButton=\{false\}/)
   for (const card of [design, designChat]) {
     assert.match(card, /<ChatCardActions\s+others=\{\[\{\s*disabled: act\.isPending,\s*onClick: \(\) => setFeedbackOpen\(true\),[\s\S]*?primary=\{\{\s*busy: act\.isPending,/)
   }
@@ -65,7 +65,7 @@ test('acceptance, investigation and reply cards retain reports, links and retry 
   const acceptance = chat('acceptance-card')
   assert.match(acceptance, /<ChatCardActions others=\{\[\s*\{ render: <DialogTrigger handle=\{reportDialog\}/)
   assert.match(acceptance, /<Dialog handle=\{reportDialog\}>[\s\S]*?\{checks\}/)
-  assert.match(chat('investigation'), /<ChatCardInset>[\s\S]*?render=\{<a href=\{api\.artifactUrl\(e\.artifact\)\} target="_blank" rel="noreferrer" \/>\}\s+nativeButton=\{false\}/)
+  assert.match(chat('investigation'), /<ReportCard>[\s\S]*?render=\{<a href=\{api\.artifactUrl\(e\.artifact\)\} target="_blank" rel="noreferrer" \/>\}\s+nativeButton=\{false\}/)
   const replies = chat('replies')
   assert.match(replies, /<ChatCardActions[\s\S]*?primary=\{!data\.resolved && !act\.isSuccess && !confirm \? \{\s*busy: act\.isPending,[\s\S]*?action: 'retry'/)
   assert.match(replies, /danger=\{!data\.resolved && !act\.isSuccess && confirm \? \{\s*busy: act\.isPending,[\s\S]*?action: 'skip'/)
