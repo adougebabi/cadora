@@ -17,6 +17,7 @@ try {
 
     assert.match(text, /现象复现：\s*本次调查没有单独写复现说明，依据见上方证据来源。/, `missing reproduction reason at ${width}`)
     assert.match(text, /调查结论尚未附上主线任务记录。/, `missing routing reason at ${width}`)
+    assert.equal((await card.locator('[data-investigation-status]').innerText()).trim(), '待分流', `status for an unrouted card at ${width}`)
     assert.doesNotMatch(text, /现象复现：[^\n]*\n[\s\S]*现象复现：/, `reproduction shown twice at ${width}`)
     for (const placeholder of ['未知', 'undefined', 'null', 'Unknown', 'NaN']) {
       assert.ok(!(await message.innerText()).includes(placeholder), `"${placeholder}" shown in the card at ${width}`)

@@ -1,4 +1,5 @@
 // cadora: T-545 C1
+// cadora: T-545 C2
 // Group chat investigation card: one rounded container, no nested grey box; summary, evidence chips, the follow-up
 // task chip (one line) and the recorded-task line sit directly in the card. Checked at phone and PC widths.
 import assert from 'node:assert/strict'
@@ -30,6 +31,12 @@ try {
     assert.ok(shape.radius >= 8, `card should be a rounded container (radius ${shape.radius}) at ${width}`)
     assert.deepEqual(shape.boxes, [], `no nested filled box inside the card at ${width}`)
     assert.ok(shape.overflow <= 0, `card content overflows by ${shape.overflow}px at ${width}`)
+
+    // Card head: a processing state shown as words plus an icon, not by colour alone.
+    const status = card.locator('[data-investigation-status]')
+    await status.waitFor({ state: 'visible', timeout: 5000 })
+    assert.equal((await status.innerText()).trim(), '已派生任务', `status text at ${width}`)
+    assert.equal(await status.locator('svg').count(), 1, `status icon at ${width}`)
 
     const text = await card.innerText()
     assert.match(text, /切换项目旧的保留标签筛选/)

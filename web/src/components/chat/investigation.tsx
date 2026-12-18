@@ -1,11 +1,22 @@
 import { Action, Text } from '@/components/patterns'
 import { useTranslation } from 'react-i18next'
-import { FileText, MessageSquareWarning, Search } from 'lucide-react'
+import { CircleCheck, FileText, Hourglass, MessageSquareWarning, Search, TriangleAlert } from 'lucide-react'
 import { Pill } from '@/components/common'
 import { api } from '@/lib/backend'
 import type { InvestigationMessage, Task } from '@/lib/types'
 import { ChatCardBody, ChatCardMeta, ChatCardText, ChatCardTitle, ReportCard, SourceTaskRef } from './card'
 import { Markdown } from './markdown'
+
+/** The card's processing state: always a word plus an icon, never colour alone (C2). */
+function investigationStatus(m: InvestigationMessage) {
+  const routed = m.routed
+  if (routed?.errors?.length) return { tone: 'warning', icon: TriangleAlert, label: '分流出错' } as const
+  if (m.report?.need_evidence?.length) return { tone: 'warning', icon: MessageSquareWarning, label: '待补证据' } as const
+  if (routed?.tasks?.length) return { tone: 'success', icon: CircleCheck, label: '已派生任务' } as const
+  if (routed?.decisions?.length) return { tone: 'warning', icon: Hourglass, label: '待决定' } as const
+  if (routed) return { tone: 'success', icon: CircleCheck, label: '已结案' } as const
+  return { tone: 'neutral', icon: Hourglass, label: '待分流' } as const
+}
 
 export function InvestigationCard({ m, taskById, onTaskClick }: {
   m: InvestigationMessage
@@ -23,6 +34,7 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
     defaultValue: '证据来源：结论未注明证据类型',
   })
   const reproduction = r?.reproduction?.trim()
+  const status = investigationStatus(m)
 
   return (
     <ReportCard>
@@ -33,6 +45,7 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
               ? <SourceTaskRef id={m.taskId} task={taskById.get(m.taskId)} title={title} onClick={onTaskClick} />
               : <span>结论未关联调查任务</span>}
             <Pill tone="neutral" icon={Search}>{t('investigation.title')}</Pill>
+            <Pill tone={status.tone} icon={status.icon} data-investigation-status="">{status.label}</Pill>
           </div>
           <span className="ms-auto">{level || '证据来源：结论未注明证据类型'}</span>
         </ChatCardMeta>
