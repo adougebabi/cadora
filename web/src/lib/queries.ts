@@ -708,6 +708,12 @@ export function useDecide(projectId?: string, taskId?: string) {
   })
 }
 
+/** 「全部标为已读」: the server keeps read marks, so they hold across browsers. */
+export function useMarkInboxRead() {
+  const done = useInvalidateAll()
+  return useMutation({ mutationFn: (ids: string[]) => api.markInboxRead(ids), onSuccess: done })
+}
+
 export function useResolveInbox() {
   const done = useInvalidateAll()
   return useMutation({ mutationFn: (id: string) => api.resolveInbox(id), onSuccess: done })

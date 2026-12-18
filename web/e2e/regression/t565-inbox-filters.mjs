@@ -1,0 +1,83 @@
+// cadora: T-565 C2
+// 公共收件箱筛选标签：「全部 (N)」「需你拍板 (N)」「异常与卡住 (N)」三项，N 为该组真实渲染的卡片数；
+// 当前项靛蓝下划线；手机宽度下这一行可横向滚动、不露滚动条、页面不横向溢出。
+import assert from 'node:assert/strict'
+import { chromium } from '@playwright/test'
+
+const base = (process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
+const labels = ['全部', '需你拍板', '异常与卡住']
+
+async function open(page) {
+  await page.goto(`${base}/#/inbox`)
+  await page.locator('.inbox-card').first().waitFor({ state: 'visible', timeout: 15000 })
+  const filters = page.getByRole('group', { name: '筛选收件箱' })
+  await filters.waitFor({ state: 'visible', timeout: 15000 })
+  return filters
+}
+
+const browser = await chromium.launch()
+try {
+  for (const width of [1280, 375]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 } })
+    const filters = await open(page)
+    const buttons = filters.getByRole('button')
+    assert.equal(await buttons.count(), 3, `${width}: three filters`)
+
+    const counts = []
+    for (let i = 0; i < 3; i++) {
+      const text = (await buttons.nth(i).innerText()).replace(/\s+/g, ' ').trim()
+      const m = text.match(/^(.+?) \((\d+)\)$/)
+      assert.ok(m, `${width}: filter ${i} reads "label (N)", got "${text}"`)
+      assert.equal(m[1], labels[i], `${width}: filter ${i} label`)
+      counts.push(Number(m[2]))
+    }
+    assert.equal(await buttons.nth(0).getAttribute('aria-pressed'), 'true', `${width}: 全部 selected first`)
+
+    // N is the real number of cards in each group.
+    const pendingCards = await page.locator('.inbox-card').count()
+    for (const [i, id] of [[1, 'decisions'], [2, 'exceptions']]) {
+      await buttons.nth(i).click()
+      assert.equal(await buttons.nth(i).getAttribute('aria-pressed'), 'true', `${width}: ${labels[i]} selected after click`)
+      assert.equal(await buttons.nth(0).getAttribute('aria-pressed'), 'false', `${width}: 全部 deselected`)
+      const shown = await page.locator(`section[aria-labelledby="inbox-group-${id}"] .inbox-card`).count()
+      assert.equal(shown, counts[i], `${width}: ${labels[i]} count matches its cards`)
+      assert.equal(await page.locator('.inbox-card').count(), counts[i], `${width}: ${labels[i]} shows only its own cards`)
+      assert.ok(counts[i] > 0, `${width}: demo data has ${labels[i]} items`)
+
+      // Selected filter: indigo underline; the others have none. Wait out the color transition.
+      await buttons.nth(i).evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
+      const style = await buttons.nth(i).evaluate(el => {
+        const s = getComputedStyle(el)
+        const probe = document.createElement('span')
+        probe.style.color = 'var(--ui-primary-ink)'
+        document.body.append(probe)
+        const primary = getComputedStyle(probe).color
+        probe.remove()
+        return { color: s.borderBottomColor, width: parseFloat(s.borderBottomWidth), style: s.borderBottomStyle, primary }
+      })
+      assert.ok(style.width >= 1 && style.style !== 'none', `${width}: selected filter has an underline`)
+      assert.equal(style.color, style.primary, `${width}: underline is the indigo primary`)
+      const other = await buttons.nth(0).evaluate(el => getComputedStyle(el).borderBottomColor)
+      assert.notEqual(other, style.primary, `${width}: unselected filter not underlined in indigo`)
+    }
+    await buttons.nth(0).click()
+    assert.ok(counts[0] >= pendingCards, `${width}: 全部 counts at least every pending card`)
+    assert.ok(counts[0] >= counts[1] + counts[2], `${width}: 全部 covers both groups`)
+
+    if (width === 375) {
+      const row = await filters.evaluate(el => {
+        const s = getComputedStyle(el)
+        return { overflowX: s.overflowX, scrollbar: s.scrollbarWidth, right: el.getBoundingClientRect().right }
+      })
+      assert.match(row.overflowX, /auto|scroll/, '375: filter row scrolls sideways')
+      assert.equal(row.scrollbar, 'none', '375: filter row hides its scrollbar')
+      assert.ok(row.right <= 375 + 1, '375: filter row inside the viewport')
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)
+      assert.equal(overflow, false, '375: no horizontal page overflow')
+    }
+    await page.close()
+  }
+  console.log('ok t565-inbox-filters')
+} finally {
+  await browser.close()
+}
