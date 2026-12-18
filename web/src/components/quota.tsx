@@ -29,9 +29,9 @@ function WindowSwitch({ value, onChange, fullWidth }: {
     <Segmented label={t('quota.window')} value={value} onChange={onChange}
       className={fullWidth ? 'w-full [--field-control-height:var(--ui-control-h-touch)] [&>button]:flex-1' : '[--field-control-height:var(--ui-control-h-touch)]'}
       options={[
-        { value: '5h', label: t('quota.w5h') },
-        { value: '24h', label: t('quota.w24h') },
-        { value: '7d', label: t('quota.w7d') },
+        { value: '5h', label: '5 小时' },
+        { value: '24h', label: '24 小时' },
+        { value: '7d', label: '7 天' },
       ]}
     />
   )
@@ -91,7 +91,7 @@ function BotUsageTable({ account, me, projectId }: { account: AccountQuota; me?:
         <tr>
           <th scope="col" className="w-[34%] py-2 text-left font-medium">Bot</th>
           <th scope="col" className="py-2 text-right font-medium">输入 / 输出 token<span className="block sm:inline">（占比）</span></th>
-          <th scope="col" className="w-[3.5rem] py-2 text-right font-medium">运行</th>
+          <th scope="col" className="w-[4.5rem] py-2 text-right font-medium">运行次数</th>
         </tr>
       </thead>
       <tbody>
