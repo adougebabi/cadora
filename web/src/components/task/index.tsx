@@ -2067,7 +2067,7 @@ function BoardCard({
       {showQueueDetails && reasonOpen && reason && <p className={cn('mt-2 text-[13px] leading-relaxed text-muted-foreground [overflow-wrap:anywhere]', dependencyError && 'whitespace-pre-wrap')}>{reason}</p>}
       {cardState ? (
         <div data-card-actions className="flex min-w-0 flex-wrap items-center justify-between gap-(--ui-space-8) border-t pt-(--ui-space-8) text-(length:--ui-text-3)">
-          <div data-assignment className="flex min-w-0 flex-1 items-center gap-(--ui-space-4)">
+          <div data-assignment className="flex min-w-0 flex-1 items-center gap-(--ui-space-4) text-(length:--ui-text-compact-meta) leading-snug">
             {!bot && <span>待分派 ·</span>}
             {bot && <><CardBotChip bot={bot} completed={task.state === 'done'} /><span aria-hidden>·</span></>}
             <span className="shrink-0" aria-label={t(`board.priority.${priority}`)}>P{priorityNumber} · {priority === 'high' ? '高' : priority === 'medium' ? '中' : '低'}</span>

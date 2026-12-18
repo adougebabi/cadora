@@ -238,8 +238,10 @@
   color: var(--ui-primary-ink);
 }
 
+/* Byline (assignee · P1 · 高) sits on the compact meta step; the chip follows it instead of its own size. */
 .task-card[data-core-card] [data-assignment] [data-bot-chip] {
   min-inline-size: 0;
+  font-size: inherit;
   border-color: transparent;
   background: transparent;
   padding-inline: 0;
