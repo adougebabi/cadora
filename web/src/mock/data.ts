@@ -754,6 +754,8 @@ export const messages: Message[] = [
     report: { conclusion: filterInvestigation.conclusion, reproduction: filterInvestigation.reproduction, evidence_level: 'code',
       evidence: filterEvidence.map(source => ({ task_id: source.id, note: source.label })) },
     routed: { tasks: [filterFollowUp.id], decisions: [], memories: [] } },
+  { id: 'cad-plan-note', conversationId: 'group:cadora', author: 'bot:cad-plan', at: min(0.004), kind: 'text',
+    taskId: 'T-60', text: '我按反馈把 T-60 的方案改到了 v2，拆成 3 个开发任务。' },
   { id: 'cad-plan-ready', conversationId: 'group:cadora', author: 'bot:cad-plan', at: min(0.003), kind: 'result',
     taskId: 'T-60', phase: 'result', outcome: 'info', headline: '方案 v2 已完成，待确认', detail: cueClipsPlanSummary },
   { id: 'cad-p2', conversationId: 'pm:cadora', author: 'pm', at: min(6), kind: 'text', text: '我查了另外两项任务。\n\n1. T-91049 已跑满 11 次，送审路由检查仍未通过。我会等你调整重试上限。\n2. T-91048 正在验收，刻度 Bot 在检查切换项目后能否清空批次选择。' },
