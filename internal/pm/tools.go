@@ -175,6 +175,16 @@ func (t *tools) defs() []provider.Tool {
 			"note":       map[string]any{"type": "string", "description": "cancel 时填写用户说明的取消原因，retry、resume 时填写给下一次运行的补充要求"},
 			"hotspot_ok": map[string]any{"type": "string", "description": "这个任务在复盘后等他确认、工具拒绝了，而他在对话里已经明确说继续时，填他的原话"},
 		}, "id", "action")),
+		fn("review_prototype", "看完一份等他确认的原型后，把你的判断记下来：页面上会显示成「PM 的看法」，他点「按 PM 意见打回」就直接用这些意见打回，不用你再转述。只记录，不改任何东西；看完原型都要记一次", obj(map[string]any{
+			"id":      map[string]any{"type": "string", "description": "原型所属的任务编号"},
+			"verdict": map[string]any{"type": "string", "enum": []string{"pass", "back"}, "description": "pass 建议通过，back 建议打回"},
+			"summary": map[string]any{"type": "string", "description": "一句话：建议和最主要的原因，比如「建议打回：暗色下图标对比度太低，缺 768 截图」"},
+			"notes": map[string]any{"type": "array", "description": "建议打回时的逐条意见，每条一个具体问题和要改成什么", "items": obj(map[string]any{
+				"category":  map[string]any{"type": "string", "enum": []string{"visual", "requirement", "regression", "process", "other"}},
+				"text":      map[string]any{"type": "string"},
+				"criterion": map[string]any{"type": "string", "description": "针对的验收标准编号，没有就不填"},
+			}, "category", "text")},
+		}, "id", "verdict", "summary")),
 		fn("send_back", "把原型（等他确认的）或开发任务（验收中、待合并、卡住的）连同修改意见打回去，出下一版。只在他同意打回之后用：他在卡片上选了打回，或在对话里说了打回、提回去、按这个改。意见由你逐条写进 notes，不要让他复制粘贴。一次写全，每条一个具体问题", obj(map[string]any{
 			"id": map[string]any{"type": "string"},
 			"notes": map[string]any{"type": "array", "items": obj(map[string]any{
@@ -811,6 +821,26 @@ func (t *tools) run(name, args string) (string, string) {
 		return t.propose(args)
 	case "confirm_draft":
 		return t.confirm(args)
+	case "review_prototype":
+		var in struct {
+			ID, Verdict, Summary string
+			Notes                []struct{ Category, Text, Criterion string }
+		}
+		json.Unmarshal([]byte(args), &in)
+		notes := make([]store.RejectNote, 0, len(in.Notes))
+		for _, n := range in.Notes {
+			note := store.RejectNote{Category: n.Category, Text: n.Text}
+			if c := strings.TrimSpace(n.Criterion); c != "" {
+				note.Anchor = &store.RejectAnchor{Kind: store.AnchorCriterion, Ref: c}
+			}
+			notes = append(notes, note)
+		}
+		id := strings.ToUpper(strings.TrimSpace(in.ID))
+		r, err := t.st.ReviewPrototype(id, in.Verdict, in.Summary, notes)
+		if err != nil {
+			return fail(err)
+		}
+		return jsonText(map[string]any{"id": id, "verdict": r.Verdict, "notes": len(r.Notes)}), ""
 	case "send_back":
 		var in struct {
 			ID     string

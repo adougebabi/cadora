@@ -43,6 +43,8 @@ func toolActivity(name, args string) string {
 		return on("看", " 的运行日志", "看运行日志")
 	case "view_prototype":
 		return on("看", " 的原型", "看原型")
+	case "review_prototype":
+		return on("记下对", " 原型的看法", "记下对原型的看法")
 	case "view_images":
 		return "看你发的图"
 	case "project_status":

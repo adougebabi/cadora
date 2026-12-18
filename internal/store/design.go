@@ -35,6 +35,16 @@ type Prototype struct {
 	Created        int64              `json:"created"`
 	// SiteURL is where a code-mode design's clickable preview is served (its entry page), when there is one.
 	SiteURL string `json:"siteUrl,omitempty"`
+	// PMReview is what PM made of this version (review_prototype), nil before PM looked.
+	PMReview *PrototypeReview `json:"pmReview,omitempty"`
+}
+
+// PrototypeReview is PM's review of one prototype version.
+type PrototypeReview struct {
+	Verdict string       `json:"verdict"` // pass, back
+	Summary string       `json:"summary"` // one line: the recommendation and the main reason
+	Notes   []RejectNote `json:"notes,omitempty"`
+	At      int64        `json:"at"`
 }
 
 // SitePath is the URL prefix clickable code-mode previews are served under: SitePath + token + "/" + file.
@@ -61,9 +71,10 @@ func (s *Store) PrototypeSite(token string) (protoID, archive string, err error)
 func (s *Store) Prototype(id string) (*Prototype, error) {
 	var p Prototype
 	var shots, notesArtifact, repo, siteArtifact, siteToken string
-	err := s.db.QueryRow(`SELECT p.id, p.task_id, p.version, p.state, p.note, p.feedback, COALESCE(p.html_artifact,''), p.notes_artifact, p.screenshots, p.branch, p.commit_sha, p.created, COALESCE(pr.repo,''), p.site_artifact, p.site_token
+	var review string
+	err := s.db.QueryRow(`SELECT p.id, p.task_id, p.version, p.state, p.note, p.feedback, COALESCE(p.html_artifact,''), p.notes_artifact, p.screenshots, p.branch, p.commit_sha, p.created, COALESCE(pr.repo,''), p.site_artifact, p.site_token, p.pm_review
 		FROM prototypes p LEFT JOIN tasks t ON t.id=p.task_id LEFT JOIN projects pr ON pr.id=t.project_id WHERE p.id=?`, id).
-		Scan(&p.ID, &p.TaskID, &p.Version, &p.State, &p.Note, &p.Feedback, &p.HTML, &notesArtifact, &shots, &p.Branch, &p.CommitSHA, &p.Created, &repo, &siteArtifact, &siteToken)
+		Scan(&p.ID, &p.TaskID, &p.Version, &p.State, &p.Note, &p.Feedback, &p.HTML, &notesArtifact, &shots, &p.Branch, &p.CommitSHA, &p.Created, &repo, &siteArtifact, &siteToken, &review)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, notFound("prototype", id)
 	}
@@ -78,6 +89,10 @@ func (s *Store) Prototype(id string) (*Prototype, error) {
 	}
 	p.Screenshots = []model.Screenshot{}
 	decodeJSON(shots, &p.Screenshots)
+	if review != "" {
+		p.PMReview = &PrototypeReview{}
+		decodeJSON(review, p.PMReview)
+	}
 	if siteArtifact != "" && siteToken != "" {
 		p.SiteURL = SitePath + siteToken + "/index.html"
 	}
@@ -762,4 +777,62 @@ func (f *flowTx) returnPrototypeForDom(runID, botID string, r RunResult) error {
 	_, err = insertMessage(f.tx, f.now, "group:"+f.t.ProjectID, "pm", "dispatch", map[string]any{"to": botID, "taskId": f.t.ID, "title": f.t.Title,
 		"note": truncate(feedback, 160), "criteria": len(f.t.Criteria), "rework": true})
 	return err
+}
+
+// ReviewPrototype records PM's review of the task's prototype waiting for him. It changes nothing else:
+// he still decides, and "按 PM 意见打回" sends these notes back as PM's (RejectTaskByPM).
+func (s *Store) ReviewPrototype(taskID, verdict, summary string, notes []RejectNote) (*PrototypeReview, error) {
+	if verdict != "pass" && verdict != "back" {
+		return nil, fail(400, "INVALID", "verdict must be pass or back")
+	}
+	summary = strings.TrimSpace(summary)
+	if summary == "" {
+		return nil, fail(400, "INVALID", "一句话说清建议和主要原因")
+	}
+	t, err := s.Task(taskID)
+	if err != nil {
+		return nil, err
+	}
+	if t.State != "awaiting_approval" || t.PrototypeID == "" {
+		return nil, fail(409, "STATE", "%s has no prototype waiting for him", taskID)
+	}
+	if verdict == "back" {
+		if err := validateRejectNotes(t, notes); err != nil {
+			return nil, err
+		}
+	} else {
+		notes = nil
+	}
+	r := &PrototypeReview{Verdict: verdict, Summary: summary, Notes: notes, At: s.now()}
+	err = s.write([]string{TopicTasks}, func(tx *sql.Tx) error {
+		res, err := tx.Exec("UPDATE prototypes SET pm_review=? WHERE id=?", encodeJSON(r), t.PrototypeID)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			// File-only demo prototypes have no row until something needs one.
+			_, err = tx.Exec(`INSERT INTO prototypes(id,task_id,version,note,created,pm_review) VALUES(?,?,1,?,?,?)`, t.PrototypeID, taskID, t.Summary, s.now(), encodeJSON(r))
+		}
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+// RejectWithPMReview sends the prototype back with PM's recorded notes, on his click.
+func (s *Store) RejectWithPMReview(taskID string) (*model.Task, error) {
+	t, err := s.Task(taskID)
+	if err != nil {
+		return nil, err
+	}
+	p, err := s.Prototype(t.PrototypeID)
+	if err != nil {
+		return nil, err
+	}
+	if p.PMReview == nil || len(p.PMReview.Notes) == 0 {
+		return nil, fail(409, "STATE", "PM 还没给这一版留意见")
+	}
+	return s.RejectTaskByPM(taskID, p.PMReview.Notes)
 }
