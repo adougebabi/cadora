@@ -1,20 +1,23 @@
-import { AvatarBuilder } from './avatar-builder'
-import { useEffect, useState } from 'react'
+import { AvatarDialog } from './avatar-builder'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMatch, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { ChevronRight, Pencil, Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronRight, Palette, Pencil, Trash2, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Action, Card, Chip, Control, Field, SwitchField } from '@/components/patterns'
+import { Chip, Control, Field, SwitchField } from '@/components/patterns'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
-import { Pill, StatusDot, TimeAgo } from '@/components/common'
+import { SettingsTabs } from '@/components/ui/settings-tabs'
+import { Tabs, TabsContent } from '@/components/ui/tabs'
+import { Pill, StatusDot } from '@/components/common'
 import { MemberAvatar } from './avatar'
+import { isRunningTask } from '@/lib/queue'
 import { botStatusTone } from '@/lib/status'
-import { useAllBots, useEngines, useTasks, useUpdateBot } from '@/lib/queries'
+import { useAllBots, useEngines, useUpdateBot } from '@/lib/queries'
 import { unavailable } from '@/lib/types'
 import { instanceStatus } from '@/lib/types'
 import { EngineBinding } from './engine-binding'
-import { useBotBinding, useUi } from '@/store/ui'
+import { useUi } from '@/store/ui'
 import type { Bot, TaskSize } from '@/lib/types'
 import { BotQuotaCard } from '@/components/quota'
 import { TierTable } from './tier-table'
@@ -30,6 +33,8 @@ export function BotSheet() {
   const settings = useMatch({ from: '/p/$pid/settings', shouldThrow: false })
   const navigate = useNavigate({ from: '/p/$pid/settings' })
   const settingsBot = settings?.search.bot
+  const settingsTab = settings?.search.botTab
+  const [avatarBot, setAvatarBot] = useState<string>()
   const openId = useUi((s) => s.botSheet)
   const openBot = useUi((s) => s.openBot)
   const openMembers = useUi((s) => s.openMembers)
@@ -37,25 +42,29 @@ export function BotSheet() {
   const bots = useAllBots(!!id)
   const bot = bots.data?.find(b => b.id === id && (!settingsBot || b.projectId === settings?.params.pid))
   const close = () => {
-    if (settingsBot) void navigate({ search: ({ avatar }) => ({ avatar }), replace: true })
+    if (settingsBot) void navigate({ search: ({ tab, avatar }) => ({ tab, avatar }), replace: true })
     openBot(null)
   }
+  const editingAvatar = !!bot && avatarBot === bot.id
   return (
-    <Sheet open={!!bot || (!!id && !bots.data)} onOpenChange={(o) => !o && close()}>
-      <SheetContent
-        side="bottom"
-        className="inset-0 m-auto h-fit max-h-[min(88dvh,calc(100dvh-2rem))] w-[calc(100%-2rem)] max-w-lg overflow-hidden rounded-2xl border"
-        render={({ children, ...props }) => (
-          <div {...props}>
-            <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[max(1rem,env(safe-area-inset-bottom))]">
-              {children}
-            </div>
-          </div>
-        )}
-      >
-        {bot ? <BotDetail key={bot.id} bot={bot} onClose={close} onNavigate={() => { openBot(null); openMembers(null) }} /> : <SheetTitle className="sr-only">{t('bot.title')}</SheetTitle>}
-      </SheetContent>
-    </Sheet>
+    <>
+      <Sheet open={!editingAvatar && (!!bot || (!!id && !bots.data))} onOpenChange={(open) => !open && close()}>
+        <SheetContent
+          side="bottom"
+          overlayClassName="supports-backdrop-filter:backdrop-blur-none"
+          className="inset-0 m-auto gap-0 h-fit max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-[40rem] overflow-hidden rounded-(--ui-radius-card) border data-[side=bottom]:h-fit sm:max-h-[calc(100dvh-2rem)]"
+        >
+          {bot ? <BotDetail key={bot.id} bot={bot} onClose={close}
+            settingsTab={settingsBot ? settingsTab ?? 'basic' : undefined}
+            onSettingsTab={settingsBot ? next => void navigate({ search: search => ({
+              ...search, botTab: next === 'quota' ? 'quota' : undefined,
+            }), replace: true }) : undefined}
+            onEditAvatar={() => setAvatarBot(bot.id)}
+            onNavigate={() => { openBot(null); openMembers(null) }} /> : <SheetTitle className="sr-only">{t('bot.title')}</SheetTitle>}
+        </SheetContent>
+      </Sheet>
+      {editingAvatar && <AvatarDialog key={bot.id} bot={bot} close={() => setAvatarBot(undefined)} />}
+    </>
   )
 }
 
@@ -72,12 +81,13 @@ function EnginePreferences({ bot }: { bot: Bot }) {
     update.mutate({ id: bot.id, patch: { levels: next } }, { onSuccess: () => toast.success(t('settings.saved')), onError: (e) => toast.error(e.message) })
   }
   return (
-    <Card>
+    <div className="space-y-3 pb-1">
       {(bot.role === 'dev' || bot.role === 'design' || pm) && (
         <Field id={`fallback-${bot.id}`} label={t('bot.fallback')} hint={t('bot.fallbackHint')}>
           <Control kind="select" native
             value={bot.fallbackEngine ?? ''}
             disabled={update.isPending}
+            className="[--field-control-height:var(--ui-control-h-touch)]"
             onChange={(ev) => update.mutate({ id: bot.id, patch: { fallbackEngine: ev.target.value } }, {
               onSuccess: () => toast.success(t('settings.saved')),
               onError: (error) => toast.error(error.message),
@@ -104,8 +114,8 @@ function EnginePreferences({ bot }: { bot: Bot }) {
           </div>
         </div>
       )}
-      {!pm && <TierTable key={bot.id + ':' + bot.engineKey} bot={bot} engine={list.find(e => e.key === bot.engineKey)} />}
-    </Card>
+
+    </div>
   )
 }
 
@@ -115,132 +125,171 @@ function useEngineName() {
   return (b: Bot) => (b.engineKey?.startsWith('api:') && engines.data?.find(e => e.key === b.engineKey)?.instance?.name) || b.engine
 }
 
-function BotDetail({ bot, onClose, onNavigate }: { bot: Bot; onClose: () => void; onNavigate: () => void }) {
+const detailTabs = [
+  { value: 'basic', label: '基础配置' },
+  { value: 'quota', label: '额度与用量' },
+]
+
+function BotDetail({ bot, onClose, onNavigate, onEditAvatar, settingsTab, onSettingsTab }: {
+  bot: Bot
+  onClose: () => void
+  onNavigate: () => void
+  onEditAvatar: () => void
+  settingsTab?: string
+  onSettingsTab?: (tab: string) => void
+}) {
   const { t } = useTranslation()
-  const engineName = useEngineName()
   const update = useUpdateBot()
-  const tasks = useTasks(bot.projectId)
+  const engines = useEngines()
+  const { active, loading } = useBotWork(bot)
   const navigate = useNavigate()
-  const binding = useBotBinding(bot)
+  const [localTab, setLocalTab] = useState('basic')
+  const tab = settingsTab ?? localTab
+  const scroll = useRef<HTMLDivElement>(null)
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState(bot.name)
-  useEffect(() => setName(bot.name), [bot.name])
-  const task = tasks.data?.find((x) => x.id === bot.currentTaskId)
+  const task = active.find(task => task.id === bot.currentTaskId) ?? active.find(task => isRunningTask(task))
+  const taskId = task?.id ?? bot.currentTaskId
   const save = () => {
     const v = name.trim()
-    setEditing(false)
-    if (!v || v === bot.name) return
-    update.mutate({ id: bot.id, patch: { name: v } }, { onSuccess: () => toast(t('bot.renamed', { name: v })) })
+    if (!v || v === bot.name) {
+      setName(bot.name)
+      setEditing(false)
+      return
+    }
+    update.mutate({ id: bot.id, patch: { name: v } }, {
+      onSuccess: () => { setEditing(false); toast(t('bot.renamed', { name: v })) },
+      onError: error => toast.error(error.message),
+    })
   }
   return (
-    <div className="space-y-5 px-4 pt-6">
-      <div className="flex flex-col items-center gap-3 text-center">
-        <MemberAvatar bot={bot} size={96} label={bot.name} />
-        {editing ? (
-          <form
-            className="flex w-full max-w-xs gap-2"
-            onSubmit={(e) => {
-              e.preventDefault()
-              save()
-            }}
-          >
-            <Control kind="input" aria-label={t('bot.name')} autoFocus maxLength={16} value={name} onChange={(e) => setName(e.target.value)} />
-            <Action type="submit" variant="primary" busy={update.isPending}>{t('bot.save')}</Action>
-          </form>
-        ) : (
-          <div>
-            <SheetTitle className="flex items-center justify-center gap-1 text-[20px] font-semibold">
-              {bot.name}
-              <Button variant="ghost" size="icon-touch" aria-label={t('bot.rename')} onClick={() => setEditing(true)}>
-                <Pencil className="size-4" />
-              </Button>
-            </SheetTitle>
-            <SheetDescription className="text-[13px]">
-              {t(`role.${bot.role}`)}
-              {!binding.spaceId && ` · ${engineName(bot) || t('bot.noModel')}`}
-              {binding.engineKey === (bot.engineKey ?? '') && bot.model ? ` · ${bot.model}` : ''}
-            </SheetDescription>
+    <Tabs value={tab} onValueChange={next => {
+      if (onSettingsTab) onSettingsTab(next)
+      else setLocalTab(next)
+      if (scroll.current) scroll.current.scrollTop = 0
+    }} className="min-h-0 gap-0">
+      <header className="shrink-0 px-3 pt-3 sm:px-6 sm:pt-4">
+        <div className="flex flex-col items-center text-center">
+          <div className={bot.deleted ? undefined : 'hidden sm:block'}><MemberAvatar bot={bot} size={56} label={bot.name} /></div>
+          {!bot.deleted && (
+            <button type="button" aria-label="搭配头像" onClick={onEditAvatar}
+              className="rounded-full focus-visible:ring-3 focus-visible:ring-ring/50 sm:hidden">
+              <MemberAvatar bot={bot} size={56} />
+            </button>
+          )}
+          <div className={editing ? 'sr-only' : 'flex min-h-11 max-w-full items-center justify-center'}>
+            <SheetTitle className="min-w-0 wrap-anywhere text-(length:--ui-text-1) font-semibold">{bot.name}</SheetTitle>
+            {!editing && <Button variant="ghost" size="icon-touch" aria-label={t('bot.rename')} onClick={() => { setName(bot.name); setEditing(true) }}>
+              <Pencil className="size-4" />
+            </Button>}
           </div>
-        )}
+          {editing && (
+            <form className="mt-1 flex w-full max-w-xs items-center gap-1" onSubmit={event => { event.preventDefault(); save() }}>
+              <Control kind="input" aria-label={t('bot.name')} autoFocus maxLength={16} value={name} onChange={event => setName(event.target.value)} />
+              <Button type="submit" size="touch" disabled={update.isPending}>{t('bot.save')}</Button>
+              <Button type="button" variant="ghost" size="touch" onClick={() => { setName(bot.name); setEditing(false) }}>取消</Button>
+            </form>
+          )}
+          <SheetDescription className="text-sm">{t(`role.${bot.role}`)}</SheetDescription>
+        </div>
+
+        <div className="mt-3 flex min-w-0 items-center gap-2 rounded-(--ui-radius-control) bg-muted/60 px-3">
+          <div className="min-w-0 flex-1 py-1 text-xs">
+            <div className="flex min-w-0 items-center gap-1">
+              <span className="shrink-0 text-muted-foreground">在做什么</span>
+              <StatusDot tone={botStatusTone[bot.status]} pulse={bot.status === 'working'} />
+              {taskId ? (
+                <button type="button" title={task ? task.id + ' ' + task.title : taskId}
+                  className="inline-flex min-h-11 min-w-11 items-center gap-1 rounded-md text-left font-medium text-primary-ink focus-visible:ring-3 focus-visible:ring-ring/50"
+                  onClick={() => {
+                    onNavigate()
+                    void navigate({ to: '/p/$pid/task/$tid', params: { pid: bot.projectId, tid: taskId } })
+                  }}>
+                  <span className="min-w-0 wrap-anywhere line-clamp-2">{taskId}{task && ` ${task.title}`}</span>
+                  <ChevronRight className="size-3.5 shrink-0" aria-hidden />
+                </button>
+              ) : <span className="flex min-h-11 min-w-0 items-center wrap-anywhere">
+                {loading ? '正在读取任务…' : bot.activity || t(`botStatus.${bot.status}`)}
+              </span>}
+            </div>
+            <div className="pb-1 text-muted-foreground">{t('bot.cost')} <span className="ml-1 tabular-nums text-foreground">${bot.costToday.toFixed(2)}</span></div>
+          </div>
+          <SwitchField id={`detail-bot-enabled-${bot.id}`} label={t('bot.enabled')}
+            className="shrink-0 [--field-control-height:var(--ui-control-h-touch)]"
+            checked={bot.enabled} disabled={bot.deleted || update.isPending}
+            onCheckedChange={(enabled) => update.mutate({ id: bot.id, patch: { enabled } }, { onError: error => toast.error(error.message) })} />
+        </div>
+        <div className="mt-2">
+          <SettingsTabs label={t('bot.title')} items={detailTabs} value={tab} equal />
+        </div>
+      </header>
+
+      <div ref={scroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-3 pb-[max(var(--ui-space-12),env(safe-area-inset-bottom))] sm:px-6">
+        <TabsContent value="basic" keepMounted className="space-y-3">
+          <EngineBinding bot={bot} onClose={onNavigate} />
+          {!bot.deleted && <Button className="hidden w-full sm:inline-flex" variant="outline" size="touch" onClick={onEditAvatar}><Palette />搭配头像</Button>}
+          {bot.role !== 'pm' && (
+            <TierTable key={bot.id + ':' + bot.engineKey + ':' + bot.spaceId} bot={bot} engine={engines.data?.find(e => e.key === bot.engineKey)} />
+          )}
+          {!bot.deleted && bot.role !== 'pm' && (
+            <div className="border-t pt-2">
+              <DeleteBotBlock bot={bot} onClose={onClose} />
+            </div>
+          )}
+          {!bot.deleted && (bot.role === 'dev' || bot.role === 'design' || bot.role === 'pm') && (
+            <details className="group border-t">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-md text-sm font-medium focus-visible:ring-3 focus-visible:ring-ring/50">
+                更多配置 <ChevronDown className="size-4 text-muted-foreground group-open:rotate-180" aria-hidden />
+              </summary>
+              <EnginePreferences bot={bot} />
+              {bot.role === 'pm' && <ReviewHours projectId={bot.projectId} />}
+            </details>
+          )}
+        </TabsContent>
+        <TabsContent value="quota">
+          <BotQuotaCard key={bot.engineKey + ':' + bot.spaceId} bot={bot} />
+        </TabsContent>
       </div>
-
-      <EngineBinding bot={bot} onClose={onNavigate} />
-
-      <AvatarBuilder bot={bot} />
-      <EnginePreferences bot={bot} />
-      {(bot.role !== 'pm' || bot.engineKey === 'api') && <BotQuotaCard key={bot.engine} bot={bot} />}
-      {bot.role === 'pm' && !bot.deleted && <ReviewHours projectId={bot.projectId} />}
-
-      <dl className="rounded-xl border bg-card p-1 text-[15px]">
-        <div className="flex min-h-12 items-center gap-3 px-3">
-          <dt className="w-16 shrink-0 text-[13px] text-muted-foreground">{t('bot.status')}</dt>
-          <dd className="flex min-w-0 flex-1 items-center gap-2">
-            <StatusDot tone={botStatusTone[bot.status]} pulse={bot.status === 'working'} />
-            {t(`botStatus.${bot.status}`)}
-            {bot.activity && <span className="truncate text-[13px] text-muted-foreground">· {bot.activity}</span>}
-          </dd>
-        </div>
-        {task && (
-          <button
-            className="flex min-h-12 w-full items-center gap-3 rounded-lg px-3 text-left hover:bg-accent active:bg-accent"
-            onClick={() => {
-              onNavigate()
-              navigate({ to: '/p/$pid/task/$tid', params: { pid: bot.projectId, tid: task.id } })
-            }}
-          >
-            <dt className="w-16 shrink-0 text-[13px] text-muted-foreground">{t('bot.task')}</dt>
-            <dd className="min-w-0 flex-1 truncate">
-              <span className="mr-1.5 font-mono text-xs text-muted-foreground">{task.id}</span>
-              {task.title}
-            </dd>
-            <ChevronRight className="size-4 text-muted-foreground" />
-          </button>
-        )}
-        <div className="flex min-h-12 items-center gap-3 px-3">
-          <dt className="w-16 shrink-0 text-[13px] text-muted-foreground">{t('bot.cost')}</dt>
-          <dd className="tabular-nums">${bot.costToday.toFixed(2)}</dd>
-        </div>
-        <div className="flex min-h-12 items-center gap-3 px-3">
-          <dt className="w-16 shrink-0 text-[13px] text-muted-foreground">{t('bot.lastSeen')}</dt>
-          <dd><TimeAgo at={bot.lastSeen} className="text-[15px] text-foreground" /></dd>
-        </div>
-      </dl>
-      <SwitchField id={`detail-bot-enabled-${bot.id}`} label={t('bot.enabled')}
-        checked={bot.enabled} disabled={bot.deleted}
-        onCheckedChange={(enabled) => update.mutate({ id: bot.id, patch: { enabled } })} />
-      {!bot.deleted && bot.role !== 'pm' && <DeleteBotBlock bot={bot} onClose={onClose} />}
-    </div>
+    </Tabs>
   )
 }
 
 /** Delete at the bottom of the sheet: the confirm / blocked step opens in place. */
 function DeleteBotBlock({ bot, onClose }: { bot: Bot; onClose: () => void }) {
   const { t } = useTranslation()
-  const { active } = useBotWork(bot)
+  const { active, loading } = useBotWork(bot)
   const flow = useDeleteFlow(bot, onClose)
-  if (flow.phase) {
+  const trigger = useRef<HTMLButtonElement>(null)
+  const dismiss = () => {
+    flow.close()
+    requestAnimationFrame(() => trigger.current?.focus())
+  }
+  if (flow.phase === 'blocked' || (flow.phase && !active.length)) {
     return (
-      <div role="group" aria-label={t('botDelete.delete')} className="rounded-xl border border-destructive/35 bg-card p-4">
-        <DeleteBotContent inSheet bot={bot} phase={flow.phase} error={flow.error} pending={flow.pending} onConfirm={flow.confirm} onClose={flow.close} />
+      <div role="group" aria-label={t('botDelete.delete')} className="space-y-2">
+        <DeleteBotContent inSheet bot={bot} phase={flow.phase} error={flow.error} pending={flow.pending} onConfirm={flow.confirm} onClose={dismiss} />
       </div>
     )
   }
   return (
-    <div className="pt-1">
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
       <Button
+        ref={trigger}
         variant="outline"
         size="touch"
-        className="w-full text-destructive hover:bg-destructive/8 hover:text-destructive aria-disabled:text-muted-foreground"
+        className="shrink-0 text-destructive hover:bg-destructive/8 hover:text-destructive aria-disabled:text-muted-foreground"
         aria-disabled={active.length > 0 || undefined}
+        disabled={loading}
         aria-describedby={active.length ? 'bot-delete-reason' : undefined}
-        onClick={flow.open}
+        onClick={() => { if (!active.length) flow.open() }}
       >
         <Trash2 />
         {t('botDelete.delete')}
       </Button>
       {active.length > 0 && (
-        <p id="bot-delete-reason" className="mt-1.5 text-center text-xs text-muted-foreground">
-          {t('botDelete.busyReason', { name: bot.name, count: active.length, tasks: active.map((x) => x.id).join('、') })}
+        <p id="bot-delete-reason" className="flex min-w-0 flex-1 basis-36 items-start gap-1.5 text-xs text-muted-foreground">
+          <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warning-ink" aria-hidden />
+          <span className="min-w-0 wrap-anywhere">{t('botDelete.busyReason', { name: bot.name, count: active.length, tasks: active.slice(0, 2).map(task => task.id).join('、') + (active.length > 2 ? ' 等' : '') })}</span>
         </p>
       )}
     </div>

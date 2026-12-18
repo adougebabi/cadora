@@ -170,8 +170,8 @@ export function useSpend(projectId: string) {
   return segment ?? standalone
 }
 /** Quota usage reads time out on the server (504) and never block anything else; keep the last answer while switching windows. */
-export const useBotQuota = (botId: string, window: QuotaWindowKey, engine: string) =>
-  useQuery({ queryKey: ['quota', 'bot', botId, window, engine], queryFn: ({ signal }) => api.botQuota(botId, window, signal), placeholderData: keepPreviousData, retry: 1 })
+export const useBotQuota = (botId: string, window: QuotaWindowKey, engine: string, spaceId?: string) =>
+  useQuery({ queryKey: ['quota', 'bot', botId, window, engine, spaceId], queryFn: ({ signal }) => api.botQuota(botId, window, signal), placeholderData: keepPreviousData, retry: 1 })
 export const useProjectQuota = (projectId: string, window: QuotaWindowKey) =>
   useQuery({ queryKey: ['quota', 'project', projectId, window], queryFn: ({ signal }) => api.projectQuota(projectId, window, signal), placeholderData: keepPreviousData, retry: 1 })
 export const useKnowledge = (projectId: string) => useQuery({ queryKey: ['knowledge', projectId], queryFn: () => api.knowledge(projectId) })

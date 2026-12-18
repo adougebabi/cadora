@@ -1,8 +1,9 @@
 import { useId, useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, Cpu, Server, TriangleAlert } from 'lucide-react'
+import { TriangleAlert } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { Action, Card, Control, Field, Inset } from '@/components/patterns'
+import { Control, Field } from '@/components/patterns'
+import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectValue } from '@/components/ui/select'
 import { spaceEngineOptions } from '@/lib/bot-engine-binding'
 import { useEngines, useSpaces } from '@/lib/queries'
@@ -22,7 +23,6 @@ export function EngineBinding({ bot, onClose }: { bot: Bot; onClose: () => void 
   const allSpaces = spaces.data ?? []
   const allEngines = engines.data ?? []
   const projectSpaces = allSpaces.filter(space => space.projects.includes(bot.projectId) || space.id === current.spaceId)
-  const currentSpace = allSpaces.find(space => space.id === current.spaceId)
   const bound = Boolean(current.spaceId && current.engineLabel)
   const [draft, setDraft] = useState<{ spaceId: string; engineKey: string; engineLabel: string }>()
   const selection = draft ?? current
@@ -51,33 +51,16 @@ export function EngineBinding({ bot, onClose }: { bot: Bot; onClose: () => void 
     : undefined
 
   return (
-    <Card as="section" aria-labelledby={`${id}-title`}>
-      <h3 id={`${id}-title`} className="text-[15px] font-semibold text-foreground">引擎绑定</h3>
-      <Inset aria-live="polite">
-        <dl className="grid gap-1">
-          <dt className="text-xs text-muted-foreground">当前绑定</dt>
-          <dd className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium text-foreground">
-            {bound ? <>
-              <span className="inline-flex min-w-0 items-center gap-1.5">
-                <Server className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                {currentSpace?.name ?? (failed && !spaces.data ? '空间名称暂不可读' : spaces.data ? '空间已移除' : '正在读取空间…')}
-              </span>
-              <ArrowRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-              <span className="inline-flex min-w-0 items-center gap-1.5">
-                <Cpu className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                <span className="min-w-0 wrap-anywhere">{current.engineLabel}</span>
-              </span>
-            </> : '未绑定空间与引擎'}
-          </dd>
-        </dl>
-      </Inset>
-      <div className="grid gap-x-3 gap-y-3 md:grid-cols-2">
+    <section aria-labelledby={`${id}-title`} className="space-y-2">
+      <h3 id={`${id}-title`} className="font-semibold">引擎绑定</h3>
+      <div className="grid min-w-0 grid-cols-2 gap-x-2 sm:gap-x-3">
         <Select modal={false} value={selectedSpace?.id ?? null} disabled={!projectSpaces.length || bot.deleted}
           onValueChange={spaceId => {
             if (spaceId) setDraft(spaceId === current.spaceId ? undefined : { spaceId, engineKey: '', engineLabel: '' })
           }}>
-          <Field id={`${id}-space`} label="空间" hint={!projectSpaces.length && !loading && !failed ? '此项目尚未接入空间' : undefined}>
-            <Control kind="select">
+          <Field id={`${id}-space`} label={<span className="sr-only">空间</span>} hint={!projectSpaces.length && !loading && !failed ? '此项目尚未接入空间' : undefined}>
+            <Control kind="select" className="[--field-control-height:var(--ui-control-h-touch)]">
+              <span className="shrink-0 text-xs text-muted-foreground" aria-hidden>空间</span>
               <SelectValue placeholder="选择空间">{selectedSpace?.name}</SelectValue>
             </Control>
           </Field>
@@ -96,9 +79,10 @@ export function EngineBinding({ bot, onClose }: { bot: Bot; onClose: () => void 
             const option = available.find(option => option.engine.key === engineKey)
             if (option) setDraft({ spaceId: selection.spaceId, engineKey: option.engine.key, engineLabel: option.engineLabel })
           }}>
-          <Field id={`${id}-engine`} label="引擎" hint={engineHint} className="mt-0! content-start">
-            <Control kind="select">
-              <SelectValue placeholder="选择引擎">{selected?.engine.label}</SelectValue>
+          <Field id={`${id}-engine`} label={<span className="sr-only">引擎</span>} hint={engineHint} className="mt-0! content-start">
+            <Control kind="select" className="[--field-control-height:var(--ui-control-h-touch)]">
+              <span className="shrink-0 text-xs text-muted-foreground" aria-hidden>引擎</span>
+              <SelectValue placeholder="选择引擎">{selected?.engine.label ?? (!dirty ? current.engineLabel || undefined : undefined)}</SelectValue>
             </Control>
           </Field>
           <SelectContent align="end" alignItemWithTrigger={false} className="w-[max(var(--anchor-width),18rem)] max-w-(--available-width) min-w-0">
@@ -137,16 +121,16 @@ export function EngineBinding({ bot, onClose }: { bot: Bot; onClose: () => void 
       )}
       {dirty && (
         <div className="flex flex-wrap justify-end gap-2">
-          <Action variant="ghost" onClick={() => setDraft(undefined)}>取消更改</Action>
-          <Action variant="primary" disabled={!canSave || update.isPending} busy={update.isPending} onClick={() => {
+          <Button size="touch" variant="ghost" onClick={() => setDraft(undefined)}>取消更改</Button>
+          <Button size="touch" disabled={!canSave || update.isPending} onClick={() => {
             if (!canSave) return
             update.mutate({ id: bot.id, patch: { engineKey: selection.engineKey, engineSpaceId: selection.spaceId } }, {
               onSuccess: () => { setDraft(undefined); toast.success(t('settings.saved')) },
               onError: error => toast.error(error.message),
             })
-          }}>保存绑定</Action>
+          }}>保存绑定</Button>
         </div>
       )}
-    </Card>
+    </section>
   )
 }

@@ -529,9 +529,9 @@ export const api = {
   async botQuota(botId: string, window: QuotaWindowKey) {
     const bot = db.bots.find((b) => b.id === botId)
     if (!bot) throw new ApiError(404, 'NOT_FOUND', `bot ${botId} not found`)
-    return mockQuota.botQuota(bot, window)
+    return mockQuota.botQuota(bot, window, db.spaces)
   },
-  projectQuota: (projectId: string, window: QuotaWindowKey) => mockQuota.projectQuota(projectId, window),
+  projectQuota: (projectId: string, window: QuotaWindowKey) => mockQuota.projectQuota(projectId, window, db.spaces, db.bots),
   prototypeInfo: (id: string) => {
     const delivery = db.messages
       .filter(m => m.kind === 'prototype' && m.prototypeId === id)

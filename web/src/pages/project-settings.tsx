@@ -1,12 +1,14 @@
 import { useIsDesktop } from '@/lib/use-desktop'
-import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
+import { SettingsTabs } from '@/components/ui/settings-tabs'
+import { Tabs, TabsContent } from '@/components/ui/tabs'
+import type { ProjectSettingsTab } from '@/router'
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { AvatarDialog } from '@/components/bot/avatar-builder'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { MessageSquare, Bot as BotIcon, ChevronRight, ClipboardCheck, GitBranch, Info, Minus, MoreHorizontal, Plus, Server, TriangleAlert } from 'lucide-react'
+import { MessageSquare, Bot as BotIcon, ChevronRight, ClipboardCheck, GitBranch, Info, Minus, MoreHorizontal, Plus, RotateCw, Server, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Action, ActionRow, Card, Chip, Control, Field, ListRow, Segmented, SwitchField } from '@/components/patterns'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -17,35 +19,56 @@ import { ProjectQuotaSection } from '@/components/quota'
 import { AddBotSheet } from '@/components/bot/add-bot'
 import { DeleteBotDialog, Note, useBotWork, useDeleteFlow } from '@/components/bot/delete-bot'
 import { useBotBinding } from '@/store/ui'
-import { useBranches, useDocsCheck, useProject, useSaveSettings, useSetTargetBranch, useSpaces, useSpend, useTasks, useTeam, useUpdateBot } from '@/lib/queries'
+import { useBranches, useDocsCheck, useProject, useRecheck, useSaveSettings, useSetTargetBranch, useSpaces, useSpend, useTasks, useTeam, useUpdateBot } from '@/lib/queries'
 import { isRunningTask } from '@/lib/queue'
 import type { Bot, DesignMode, Project, ProjectSettings } from '@/lib/types'
+
+const settingsTabs = [
+  { value: 'members', label: '成员与 Bot' },
+  { value: 'workflow', label: '流程与策略' },
+  { value: 'repository', label: '仓库与接入检查' },
+  { value: 'quota', label: '额度与用量' },
+] as const
 
 export default function ProjectSettingsPage() {
   const { t } = useTranslation()
   const { pid } = useParams({ from: '/p/$pid/settings' })
   const desktop = useIsDesktop('(min-width: 769px)')
   const project = useProject(pid)
+  const { tab } = useSearch({ from: '/p/$pid/settings' })
+  const navigate = useNavigate({ from: '/p/$pid/settings' })
+  const recheck = useRecheck(pid)
+  const selectTab = (next: ProjectSettingsTab) =>
+    void navigate({ search: { tab: next === 'members' ? undefined : next }, replace: true })
+  const recheckButton = (
+    <Action variant="ghost" busy={recheck.isPending} disabled={!project.data} onClick={() => recheck.mutate(undefined, {
+      onSuccess: () => toast.success('已发起接入检查'),
+      onError: error => toast.error(error.message),
+    })}>
+      <RotateCw />重新检查
+    </Action>
+  )
   return (
-    // Phones: keep hidden form inputs inside the one scroll area so the page itself does not scroll too.
-    <div className="min-h-svh pb-10 max-[769px]:relative">
-      {desktop ? (
-        <DesktopPageHeader project={project.data?.name ?? pid} title={t('settings.project')}
-          subtitle={project.data?.repo || '仓库与智能体配置'}
-          actions={
-            <Button variant="ghost" size="icon-touch" aria-label="项目组" render={<Link to="/p/$pid/group" params={{ pid }} search={{}} />}>
-              <MessageSquare />
-            </Button>
-          }
-        />
-      ) : <MobilePageHeader testId="project-settings-bar" title={`${project.data?.name ?? pid} · ${t('settings.project')}`}
-        subtitle={project.data ? (project.data.repo || project.data.name) : project.isError ? '读取项目失败' : '正在读取项目…'}
-        actions={
-          <Button variant="ghost" size="icon-touch" aria-label="项目组" render={<Link to="/p/$pid/group" params={{ pid }} search={{}} />}>
-            <MessageSquare />
-          </Button>
-        }
-      />}
+    <Tabs value={tab ?? 'members'} onValueChange={selectTab} className="min-h-svh min-w-0 gap-0 pb-10">
+      <div className="sticky top-0 z-20 min-w-0 bg-background">
+        {desktop ? (
+          <header className="mx-auto flex max-w-[76rem] min-w-0 flex-wrap items-center justify-between gap-x-4 px-6 pt-4 pb-2">
+            <h1 className="min-w-0 text-(length:--ui-text-1) font-semibold">
+              {t('settings.project')}
+              <span className="ml-3 text-sm font-normal text-muted-foreground">{project.data?.name ?? pid}</span>
+            </h1>
+            <div className="flex items-center gap-1">
+              <Button variant="ghost" size="icon-touch" aria-label="项目组" render={<Link to="/p/$pid/group" params={{ pid }} search={{}} />}>
+                <MessageSquare />
+              </Button>
+              {recheckButton}
+            </div>
+          </header>
+        ) : <MobilePageHeader testId="project-settings-bar" title={t('settings.project')} actions={recheckButton} />}
+        <div className="mx-auto min-w-0 max-w-[76rem] px-3 sm:px-6">
+          <SettingsTabs label={t('settings.project')} items={settingsTabs} value={tab ?? 'members'} />
+        </div>
+      </div>
       <QueryView
         query={project}
         loading={
@@ -61,9 +84,9 @@ export default function ProjectSettingsPage() {
         error={(retry) => <ErrorState onRetry={retry} title={t('repo.loadFailed')} detail={t('repo.loadFailedDetail')} retry={t('repo.reload')} />}
         empty={<EmptyState title={t('repo.notFound')} />}
       >
-        {(p) => <SettingsBody project={p!} />}
+        {(p) => <SettingsBody project={p!} key={p!.id} />}
       </QueryView>
-    </div>
+    </Tabs>
   )
 }
 
@@ -97,101 +120,110 @@ function SettingsBody({ project }: { project: Project }) {
     set({ [key]: s[key].includes(id) ? s[key].filter((x) => x !== id) : [...s[key], id] })
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6 px-3 py-4 lg:px-6">
-      {selected && <AvatarDialog key={selected.id} bot={selected} close={() => navigate({ search: {}, replace: true })} />}
-      <Card>
-        <ListRow
-          interactive
-          render={<Link to="/p/$pid/setup" params={{ pid: project.id }} />}
-          leading={<ClipboardCheck className="size-5" aria-hidden />}
-          label={t('onboard.openSetup')}
-          actions={<ChevronRight className="size-4" aria-hidden />}
-        />
-      </Card>
-      <RepoSection project={project} />
-      <AddBotSheet projectId={project.id} open={adding} onOpenChange={setAdding} />
-      <Section
-        title={bots.data?.length ? <>{t('settings.bots')} · <span className="tabular-nums">{bots.data.length}</span></> : t('settings.bots')}
-        action={bots.data?.length ? <Button variant="ghost" size="touch" id="add-bot" onClick={() => setAdding(true)}><Plus />{t('settings.addBot')}</Button> : undefined}
-      >
-        <Card>
-          <QueryView
-            query={bots}
-            loading={<Skeleton className="h-[300px] w-full rounded-xl" />}
-            empty={
-              <EmptyState
-                icon={<BotIcon className="size-5" />}
-                title={t('botList.emptyTitle')}
-                detail={t('botList.emptyDetail')}
-                action={<Button size="touch" onClick={() => setAdding(true)}><Plus />{t('settings.addBot')}</Button>}
-              />
-            }
-          >
-            {(list) => (
-              <ul>
-                {list.map((b) => <BotRow key={b.id} bot={b} spaceName={spaceName} />)}
-              </ul>
-            )}
-          </QueryView>
-        </Card>
-      </Section>
+    <div className="mx-auto w-full min-w-0 max-w-[76rem] px-3 py-4 sm:px-6">
+      {selected && <AvatarDialog key={selected.id} bot={selected} close={() => navigate({ search: ({ tab, bot, botTab }) => ({ tab, bot, botTab }), replace: true })} />}
+      <TabsContent value="members" className="max-w-2xl space-y-6">
+        <AddBotSheet projectId={project.id} open={adding} onOpenChange={setAdding} />
+        <Section
+          title={bots.data?.length ? <>{t('settings.bots')} · <span className="tabular-nums">{bots.data.length}</span></> : t('settings.bots')}
+          action={bots.data?.length ? <Button variant="ghost" size="touch" id="add-bot" onClick={() => setAdding(true)}><Plus />{t('settings.addBot')}</Button> : undefined}
+        >
+          <Card>
+            <QueryView
+              query={bots}
+              loading={<Skeleton className="h-[300px] w-full rounded-xl" />}
+              empty={
+                <EmptyState
+                  icon={<BotIcon className="size-5" />}
+                  title={t('botList.emptyTitle')}
+                  detail={t('botList.emptyDetail')}
+                  action={<Button size="touch" onClick={() => setAdding(true)}><Plus />{t('settings.addBot')}</Button>}
+                />
+              }
+            >
+              {(list) => (
+                <ul>
+                  {list.map((b) => <BotRow key={b.id} bot={b} spaceName={spaceName} />)}
+                </ul>
+              )}
+            </QueryView>
+          </Card>
+        </Section>
+      </TabsContent>
 
-      <Section title={t('settings.spaceAssign')}>
-        <Card>
-          {(['devSpaces', 'verifySpaces'] as const).map((key) => (
-            <div key={key} className="space-y-2">
-              <p>{key === 'devSpaces' ? t('settings.devSpaces') : t('settings.verifySpaces')}</p>
-              <div className="flex flex-wrap gap-2">
-                {spaces.data?.map((sp) => {
-                  const on = s[key].includes(sp.id)
-                  return (
-                    <Chip key={sp.id} pressed={on} onPressedChange={() => toggleSpace(key, sp.id)}>
-                      <Server className="size-4" />
-                      {sp.name}
-                      {sp.state !== 'online' && <span className="text-xs">（{t(`spaceState.${sp.state}`)}）</span>}
-                    </Chip>
-                  )
-                })}
+      <TabsContent value="workflow" className="max-w-2xl space-y-6">
+        <Section title={t('settings.spaceAssign')}>
+          <Card>
+            {(['devSpaces', 'verifySpaces'] as const).map((key) => (
+              <div key={key} className="space-y-2">
+                <p>{key === 'devSpaces' ? t('settings.devSpaces') : t('settings.verifySpaces')}</p>
+                <div className="flex flex-wrap gap-2">
+                  {spaces.data?.map((sp) => {
+                    const on = s[key].includes(sp.id)
+                    return (
+                      <Chip key={sp.id} pressed={on} onPressedChange={() => toggleSpace(key, sp.id)}>
+                        <Server className="size-4" />
+                        {sp.name}
+                        {sp.state !== 'online' && <span className="text-xs">（{t(`spaceState.${sp.state}`)}）</span>}
+                      </Chip>
+                    )
+                  })}
+                </div>
+                {key === 'verifySpaces' && s.verifySpaces.length === 0 && <Pill tone="neutral">{t('settings.sameAsDev')}</Pill>}
               </div>
-              {key === 'verifySpaces' && s.verifySpaces.length === 0 && <Pill tone="neutral">{t('settings.sameAsDev')}</Pill>}
+            ))}
+          </Card>
+        </Section>
+
+        <Section title={t('settings.flow')}>
+          <Card>
+            <DesignModeField projectId={project.id} value={s.designMode} onChange={(designMode) => set({ designMode })} />
+            <div className="grid justify-items-start gap-2">
+              <p>{t('settings.mergeMode')}</p>
+              <Segmented label={t('settings.mergeMode')} value={s.mergeMode} onChange={(v) => set({ mergeMode: v })} options={[{ value: 'pr', label: t('settings.mergePr') }, { value: 'direct', label: t('settings.mergeDirect') }]} />
             </div>
-          ))}
-        </Card>
-      </Section>
+            <SwitchField id="auto-merge" label={t('settings.autoMerge')} hint={t('settings.autoMergeHint')}
+              checked={s.autoMerge} onCheckedChange={(v) => set({ autoMerge: v })} />
+            <ListRow label={t('settings.reworkCap')} meta={t('settings.reworkCapHint')}
+              actions={<Stepper label={t('settings.reworkCap')} value={s.reworkCap} onChange={(v) => set({ reworkCap: v })} />} />
+            <ListRow label={t('settings.humanWip')} meta={t('settings.humanWipHint')}
+              actions={<Stepper label={t('settings.humanWip')} value={s.humanWipCap} onChange={(v) => set({ humanWipCap: v })} />} />
+            <ListRow label={t('settings.botWip')} meta={t('settings.botWipHint')}
+              actions={<Stepper label={t('settings.botWip')} min={0} value={s.botWipCap ?? 0} onChange={(v) => set({ botWipCap: v })} />} />
+            <div className="space-y-2">
+              <p>{t('settings.approvalTimeout')}</p>
+              <Segmented
+                label={t('settings.approvalTimeout')}
+                value={s.approvalTimeout}
+                onChange={(v) => set({ approvalTimeout: v })}
+                options={[
+                  { value: 'wait', label: t('settings.timeoutWait') },
+                  { value: 'recommended', label: t('settings.timeoutRecommended') },
+                  { value: 'cancel', label: t('settings.timeoutCancel') },
+                ]}
+              />
+            </div>
+          </Card>
+        </Section>
 
-      <Section title={t('settings.flow')}>
+        <BudgetSection project={project} onSave={set} />
+      </TabsContent>
+
+      <TabsContent value="repository" className="max-w-2xl space-y-6">
         <Card>
-          <DesignModeField projectId={project.id} value={s.designMode} onChange={(designMode) => set({ designMode })} />
-          <div className="grid justify-items-start gap-2">
-            <p>{t('settings.mergeMode')}</p>
-            <Segmented label={t('settings.mergeMode')} value={s.mergeMode} onChange={(v) => set({ mergeMode: v })} options={[{ value: 'pr', label: t('settings.mergePr') }, { value: 'direct', label: t('settings.mergeDirect') }]} />
-          </div>
-          <SwitchField id="auto-merge" label={t('settings.autoMerge')} hint={t('settings.autoMergeHint')}
-            checked={s.autoMerge} onCheckedChange={(v) => set({ autoMerge: v })} />
-          <ListRow label={t('settings.reworkCap')} meta={t('settings.reworkCapHint')}
-            actions={<Stepper label={t('settings.reworkCap')} value={s.reworkCap} onChange={(v) => set({ reworkCap: v })} />} />
-          <ListRow label={t('settings.humanWip')} meta={t('settings.humanWipHint')}
-            actions={<Stepper label={t('settings.humanWip')} value={s.humanWipCap} onChange={(v) => set({ humanWipCap: v })} />} />
-          <ListRow label={t('settings.botWip')} meta={t('settings.botWipHint')}
-            actions={<Stepper label={t('settings.botWip')} min={0} value={s.botWipCap ?? 0} onChange={(v) => set({ botWipCap: v })} />} />
-          <div className="space-y-2">
-            <p>{t('settings.approvalTimeout')}</p>
-            <Segmented
-              label={t('settings.approvalTimeout')}
-              value={s.approvalTimeout}
-              onChange={(v) => set({ approvalTimeout: v })}
-              options={[
-                { value: 'wait', label: t('settings.timeoutWait') },
-                { value: 'recommended', label: t('settings.timeoutRecommended') },
-                { value: 'cancel', label: t('settings.timeoutCancel') },
-              ]}
-            />
-          </div>
+          <ListRow
+            interactive
+            render={<Link to="/p/$pid/setup" params={{ pid: project.id }} />}
+            leading={<ClipboardCheck className="size-5" aria-hidden />}
+            label={t('onboard.openSetup')}
+            actions={<ChevronRight className="size-4" aria-hidden />}
+          />
         </Card>
-      </Section>
-
-      <BudgetSection project={project} onSave={set} />
-      <ProjectQuotaSection projectId={project.id} />
+        <RepoSection project={project} />
+      </TabsContent>
+      <TabsContent value="quota">
+        <ProjectQuotaSection projectId={project.id} />
+      </TabsContent>
     </div>
   )
 }
@@ -284,7 +316,7 @@ function BudgetSection({ project, onSave }: { project: Project; onSave: (patch: 
 function BotRow({ bot, spaceName }: { bot: Bot; spaceName: (id: string) => string }) {
   const { t } = useTranslation()
   const navigate = useNavigate({ from: '/p/$pid/settings' })
-  const configure = () => void navigate({ search: { bot: bot.id }, replace: true })
+  const configure = () => void navigate({ search: ({ tab }) => ({ tab, bot: bot.id }), replace: true })
   const update = useUpdateBot()
   const binding = useBotBinding(bot)
   const { active } = useBotWork(bot)

@@ -28,7 +28,7 @@ function TierSelect({ id, label, value, options, disabled, onChange }: {
 }) {
   return (
     <Select value={value} onValueChange={next => { if (next !== null) onChange(next) }} disabled={disabled} modal={false}>
-      <Control kind="select" id={id} aria-label={label}>
+      <Control kind="select" id={id} aria-label={label} className="[--field-control-height:var(--ui-control-h-touch)]">
         <SelectValue>{options.find(option => option.value === value)?.label}</SelectValue>
       </Control>
       <SelectContent align="start" alignItemWithTrigger={false}
@@ -90,11 +90,10 @@ export function TierTable({ bot, engine }: { bot: Bot; engine?: EngineChoice }) 
   const grid = 'grid grid-cols-[3.5rem_repeat(2,minmax(0,1fr))] gap-x-2 gap-y-1'
 
   return (
-    <div role="group" aria-labelledby={`tiers-${bot.id}`} className="space-y-2 pt-3">
-      <p id={`tiers-${bot.id}`} className="text-[15px]">{t('bot.tiers')}</p>
-      <p className="text-xs text-muted-foreground">{t('bot.tiersHint')}</p>
-      <div className={`${grid} text-[13px] text-muted-foreground`}>
-        <span className="col-start-2">{t('bot.tierModelColumn')}</span>
+    <div role="group" aria-labelledby={`tiers-${bot.id}`} className="space-y-1.5 border-t pt-3">
+      <div className={`${grid} items-baseline text-xs text-muted-foreground`}>
+        <h3 id={`tiers-${bot.id}`} className="text-sm font-semibold text-foreground">{t('bot.tiers')}</h3>
+        <span>{t('bot.tierModelColumn')}</span>
         <span>{t('bot.tierEffortColumn')}</span>
       </div>
       {SIZES.map(size => {
@@ -111,23 +110,23 @@ export function TierTable({ bot, engine }: { bot: Bot; engine?: EngineChoice }) 
           <div key={size} className={grid}>
             <span className="self-center text-[13px] text-muted-foreground">{difficulty}</span>
             <TierSelect id={`${id}-model`} label={t('bot.tierModel', { size: difficulty })}
-              value={isCustom ? 'custom' : 'model:' + model} options={modelOptions} disabled={update.isPending}
+              value={isCustom ? 'custom' : 'model:' + model} options={modelOptions} disabled={bot.deleted || update.isPending}
               onChange={value => {
                 setCustom(current => ({ ...current, [size]: value === 'custom' }))
                 set(size, 'model', value === 'custom' ? '' : value.slice('model:'.length))
               }} />
             {efforts.length > 0 ? (
               <TierSelect id={`${id}-effort`} label={t('bot.tierEffort', { size: difficulty })}
-                value={effort} options={effortOptions} disabled={update.isPending}
+                value={effort} options={effortOptions} disabled={bot.deleted || update.isPending}
                 onChange={value => set(size, 'effort', value)} />
             ) : freeEffort ? (
               <Control kind="input" aria-label={t('bot.tierEffort', { size: difficulty })}
-                placeholder={defaultLabel} value={effort} disabled={update.isPending}
+                placeholder={defaultLabel} value={effort} disabled={bot.deleted || update.isPending}
                 onChange={e => set(size, 'effort', e.target.value)} />
             ) : <span className="self-center text-xs text-muted-foreground">{t('bot.tierNoEffort')}</span>}
             {isCustom && (
               <Field id={`${id}-custom`} label={t('bot.tierCustomLabel')} className="col-span-2 col-start-2">
-                <Control kind="input" value={model} disabled={update.isPending}
+                <Control kind="input" value={model} disabled={bot.deleted || update.isPending}
                   onChange={e => {
                     setCustom(current => ({ ...current, [size]: true }))
                     set(size, 'model', e.target.value)
@@ -137,9 +136,8 @@ export function TierTable({ bot, engine }: { bot: Bot; engine?: EngineChoice }) 
           </div>
         )
       })}
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">{t('bot.tierUse')}</p>
-        <Button size="sm" variant="outline" disabled={!dirty || hasEmptyCustom || update.isPending} onClick={save}>{t('bot.tierSave')}</Button>
+      <div className="flex justify-end">
+        <Button size="touch" variant="outline" disabled={bot.deleted || !dirty || hasEmptyCustom || update.isPending} onClick={save}>{t('bot.tierSave')}</Button>
       </div>
     </div>
   )
