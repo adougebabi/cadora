@@ -20,6 +20,7 @@ import { AddBotSheet } from '@/components/bot/add-bot'
 import { DeleteBotDialog, Note, useBotWork, useDeleteFlow } from '@/components/bot/delete-bot'
 import { useBotBinding } from '@/store/ui'
 import { useBranches, useProject, useProjectChecks, useRecheck, useSetTargetBranch, useSpaces, useTasks, useTeam, useUpdateBot } from '@/lib/queries'
+import { botStatusTone } from '@/lib/status'
 import { isRunningTask } from '@/lib/queue'
 import type { Bot, Project, Task } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -58,7 +59,7 @@ export default function ProjectSettingsPage() {
   const selectTab = (next: ProjectSettingsTab) =>
     void navigate({ search: { tab: next === 'members' ? undefined : next }, replace: true })
   const recheckButton = (
-    <Button variant="outline" size="header" className="max-[768px]:h-11 pointer-coarse:h-11" aria-busy={recheck.isPending || undefined} disabled={!project.data || recheck.isPending} onClick={() => recheck.mutate(undefined, {
+    <Button variant="outline" size="header" className="min-[769px]:pointer-coarse:h-11" aria-busy={recheck.isPending || undefined} disabled={!project.data || recheck.isPending} onClick={() => recheck.mutate(undefined, {
       onSuccess: () => toast.success('已发起接入检查'),
       onError: error => toast.error(error.message),
     })}>
@@ -66,8 +67,8 @@ export default function ProjectSettingsPage() {
     </Button>
   )
   const addButton = (
-    <Button id="add-bot" variant="outline" size="header" className="max-[768px]:h-11 pointer-coarse:h-11" disabled={!project.data} onClick={() => setAdding(true)}>
-      <Plus />{desktop ? '添加 Bot' : '添加'}
+    <Button id="add-bot" variant="outline" size="header" className="min-[769px]:pointer-coarse:h-11" disabled={!project.data} onClick={() => setAdding(true)}>
+      <Plus />{desktop ? '添加 Bot' : '添加 bot'}
     </Button>
   )
   return (
@@ -114,7 +115,7 @@ export default function ProjectSettingsPage() {
           <div className={cn(settingsWidth, 'py-4')}>
             <AddBotSheet projectId={p.id} open={adding} onOpenChange={setAdding} />
             <TabsContent value="members">
-              <Members team={team} tasks={tasks.data ?? []} addButton={desktop ? addButton : undefined} />
+              <Members team={team} tasks={tasks.data ?? []} desktop={desktop} addButton={desktop ? addButton : undefined} />
             </TabsContent>
             <TabsContent value="workflow">
               <WorkflowSettings project={p} />
@@ -141,9 +142,10 @@ function AvatarEditor({ team }: { team: Bot[] }) {
   return selected && <AvatarDialog key={selected.id} bot={selected} close={() => navigate({ search: ({ tab, bot, botTab }) => ({ tab, bot, botTab }), replace: true })} />
 }
 
-function Members({ team, tasks, addButton }: {
+function Members({ team, tasks, desktop, addButton }: {
   team: ReturnType<typeof useTeam>
   tasks: Task[]
+  desktop: boolean
   addButton?: ReactNode
 }) {
   const { t } = useTranslation()
@@ -167,7 +169,7 @@ function Members({ team, tasks, addButton }: {
   const runningTasks = tasks.filter(isRunningTask)
   const running = team.data?.filter(b => runningTasks.some(task => task.botId === b.id || task.id === b.currentTaskId)).length ?? 0
   const renderRow = (bot: Bot) => (
-    <BotRow key={bot.id} bot={bot} updating={update.isPending} onEnabledChange={enabled => setEnabled(bot, enabled)}
+    <BotRow key={bot.id} bot={bot} desktop={desktop} updating={update.isPending} onEnabledChange={enabled => setEnabled(bot, enabled)}
       spaceName={id => spaces.data?.find(space => space.id === id)?.name ?? id}
       runningTaskId={runningTasks.find(task => task.botId === bot.id || task.id === bot.currentTaskId)?.id}
     />
@@ -217,8 +219,9 @@ const roleBadge = {
 }
 
 /** One team member: tap for details; the switch enables it; the menu deletes it. */
-function BotRow({ bot, spaceName, runningTaskId, updating, onEnabledChange }: {
+function BotRow({ bot, desktop, spaceName, runningTaskId, updating, onEnabledChange }: {
   bot: Bot
+  desktop: boolean
   spaceName: (id: string) => string
   runningTaskId?: string
   updating: boolean
@@ -230,24 +233,33 @@ function BotRow({ bot, spaceName, runningTaskId, updating, onEnabledChange }: {
   const binding = useBotBinding(bot)
   const { active } = useBotWork(bot)
   const flow = useDeleteFlow(bot, () => requestAnimationFrame(() => document.getElementById('add-bot')?.focus()))
+  const engineBinding = desktop ? undefined : bot.engineBinding
+  const spaceId = engineBinding?.spaceId ?? binding.spaceId
   const currentBinding = [
-    binding.spaceId ? spaceName(binding.spaceId) : undefined,
-    binding.engineLabel,
-  ].filter(Boolean).join(' · ')
+    engineBinding?.spaceName || (spaceId ? spaceName(spaceId) : undefined),
+    engineBinding?.engineName ?? binding.engineLabel,
+  ].filter(Boolean).join(' · ') || (desktop ? '' : t('botList.unbound'))
+  const taskId = desktop ? runningTaskId : bot.status === 'working' ? bot.currentTaskId || runningTaskId : undefined
+  // A disabled Bot can still be finishing a run.
+  const disabled = !bot.enabled && bot.status !== 'working'
+  const statusLabel = taskId ? t('botList.running', { task: taskId })
+    : disabled ? t('botList.disabled') : t(`botStatus.${bot.status}`)
+  const statusTone = desktop ? 'info' : disabled ? 'neutral' : botStatusTone[bot.status]
+  const statusId = desktop ? undefined : `project-bot-status-${bot.id}`
   return (
     <ListRow as="li" className="hover:bg-muted/45 focus-within:bg-muted/45">
-      <button type="button" aria-label={`配置 ${bot.name}`} onClick={configure} className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-(--ui-radius-control) text-left focus-visible:ring-3 focus-visible:ring-ring/50">
+      <button type="button" aria-label={`配置 ${bot.name}`} aria-describedby={statusId} onClick={configure} className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-(--ui-radius-control) text-left focus-visible:ring-3 focus-visible:ring-ring/50">
         <MemberAvatar bot={bot} size={36} />
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2 font-medium text-foreground">
             <span className="truncate" title={bot.name}>{bot.name}</span>
             <span className={cn('shrink-0 rounded-sm px-1.5 text-xs', roleBadge[bot.role])}>{bot.role === 'pm' ? '需求统筹' : t(`role.${bot.role}`)}</span>
           </span>
-          <span className="block truncate text-xs text-muted-foreground" title={currentBinding}>{currentBinding}</span>
-          {runningTaskId && (
-            <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
-              <StatusDot tone="info" />
-              <span className="truncate" title={runningTaskId}>{t('botList.running', { task: runningTaskId })}</span>
+          <span className="block truncate text-xs text-muted-foreground max-[769px]:text-(length:--ui-text-compact-meta)" title={currentBinding}>{currentBinding}</span>
+          {(!desktop || taskId) && (
+            <span id={statusId} className="mt-(--ui-space-4) flex min-w-0 items-center gap-(--ui-space-4) whitespace-nowrap text-(length:--ui-text-compact-meta) text-muted-foreground min-[769px]:mt-0 min-[769px]:gap-1.5 min-[769px]:text-(length:--ui-text-3)">
+              <span className="shrink-0"><StatusDot tone={statusTone} /></span>
+              <span className="truncate" title={desktop ? taskId : statusLabel}>{statusLabel}</span>
             </span>
           )}
         </span>

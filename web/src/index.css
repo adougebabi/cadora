@@ -197,6 +197,57 @@
 .no-scrollbar { scrollbar-width: none; }
 
 /* ---------- kanban board drag & touch targets (C-18, U-39, U-49, U-60) ---------- */
+[data-pattern-card][data-core-card] {
+  position: relative;
+  gap: var(--ui-space-12);
+  padding: var(--ui-space-16);
+}
+
+[data-pattern-card][data-core-card]::before {
+  content: "";
+  position: absolute;
+  inset-block: var(--ui-space-8);
+  inset-inline-start: 0;
+  inline-size: var(--ui-card-accent-width);
+  border-radius: var(--ui-radius-pill);
+  background: var(--card-accent);
+  pointer-events: none;
+}
+
+.task-card[data-core-card] {
+  min-inline-size: min(100%, var(--ui-card-w-min));
+  padding: var(--ui-space-12);
+  gap: var(--ui-space-8);
+  box-shadow: var(--ui-shadow-card);
+}
+
+[data-core-card="intervention"] { --card-accent: var(--ui-warning); }
+[data-core-card="running"] { --card-accent: var(--ui-primary); }
+[data-core-card="backlog"], [data-core-card="neutral"] { --card-accent: var(--ui-ink-3); }
+[data-core-card="anomaly"] { --card-accent: var(--ui-danger); }
+[data-core-card="acceptance"] { --card-accent: var(--ui-success); }
+
+.task-card [data-board-status] {
+  background: var(--ui-user-bubble);
+  color: var(--ui-primary-ink);
+}
+
+.task-card[data-core-card] [data-assignment] [data-bot-chip] {
+  min-inline-size: 0;
+  border-color: transparent;
+  background: transparent;
+  padding-inline: 0;
+}
+
+[data-core-card] [data-pattern-action-group] {
+  flex-flow: row wrap;
+  justify-content: flex-end;
+}
+
+[data-core-card] [data-pattern-action-group] > [data-pattern-action="primary"] {
+  order: 0;
+}
+
 /* Keep drop slots and cards on the same list gap. */
 .board-card-list { row-gap: var(--ui-space-20); }
 .board-card-list > [data-pattern-card] + [data-pattern-card] { margin-block-start: 0; }
@@ -491,8 +542,8 @@
   :is(.flex, .inline-flex, .grid):has(> :is(button, a[href]) ~ :is(button, a[href])):not(.rail-sidebar *, .gap-3, .gap-4) {
     gap: 8px;
   }
-  :is(button, a, summary, [role])[data-touch-pressed]:not([data-settings-tab], [data-compact-header-action]),
-  :is(button, a[href], summary, [role=button], [role=menuitem], [role=option]):not(:disabled, [aria-disabled=true], [data-settings-tab], [data-compact-header-action]):active {
+  :is(button, a, summary, [role])[data-touch-pressed]:not([data-settings-tab], button[role=tab][data-lane-tab], [data-compact-header-action]),
+  :is(button, a[href], summary, [role=button], [role=menuitem], [role=option]):not(:disabled, [aria-disabled=true], [data-settings-tab], button[role=tab][data-lane-tab], [data-compact-header-action]):active {
     transition: none;
     background-color: color-mix(in oklab, var(--primary) 24%, var(--background));
     color: var(--foreground);
@@ -514,9 +565,58 @@
 }
 
 @media (width < 769px) {
-  [data-settings-tab][aria-selected="false"]:is(:active, [data-touch-pressed]) {
-    opacity: var(--press-opacity);
+  [data-settings-tab-pill] {
+    block-size: var(--ui-control-h-compact);
+    padding-inline: var(--ui-space-12);
+  }
+
+  [data-settings-tab-pill],
+  [data-pattern-segmented] > button[role=tab][data-lane-tab] {
+    border-radius: var(--ui-radius-pill);
+  }
+
+  [data-settings-tab][aria-selected="true"] > [data-settings-tab-pill],
+  [data-pattern-segmented] > button[role=tab][data-lane-tab][aria-selected="true"] {
+    --tab-press-background: var(--ui-primary-hover);
+    border-color: transparent;
+    background-color: var(--ui-primary);
+    color: var(--ui-on-primary);
+  }
+
+  [data-settings-tab]:not(:disabled, [aria-disabled="true"]):is(:active, [data-touch-pressed]) > [data-settings-tab-pill],
+  [data-pattern-segmented] > button[role=tab][data-lane-tab]:not(:disabled, [aria-disabled="true"]):is(:active, [data-touch-pressed]) {
+    background-color: var(--tab-press-background, var(--ui-surface-4));
+    opacity: var(--ui-press-opacity);
     transition: none;
+  }
+
+  [data-mobile-header-actions] [data-compact-header-action] {
+    block-size: var(--ui-control-h-compact);
+    min-inline-size: var(--ui-control-h-compact);
+    inline-size: auto;
+    align-self: center;
+    padding-inline: var(--ui-space-12);
+    border-radius: var(--ui-radius-control);
+    font-size: var(--ui-text-3);
+  }
+
+  [data-mobile-header-actions] [data-compact-header-action]:not(:disabled, [aria-disabled="true"]):is(:active, [data-touch-pressed]) {
+    background-color: var(--ui-surface-3);
+  }
+
+  [data-mobile-header-actions] [data-compact-header-action]::after {
+    left: 50%;
+    right: auto;
+    inline-size: max(100%, var(--ui-control-h-touch));
+    translate: -50% -50%;
+  }
+
+  :is([data-mobile-header-actions], [data-mobile-header-actions] *):has(
+    > [data-compact-header-action] ~ :is(button, a[href]),
+    > :is(button, a[href]) ~ [data-compact-header-action]
+  ) {
+    /* Reserve enough space between the visuals for two adjacent 44px hit areas. */
+    column-gap: calc(var(--ui-control-h-touch) - var(--ui-control-h-compact)) !important;
   }
 }
 

@@ -113,6 +113,12 @@ const knowledgeTask: Task & { areas: string[]; brief: string } = {
   deps: ['T-91183'], reworkCount: 0, updatedAt: min(8), flags: [],
 }
 
+const guideDecisionTask: Task = {
+  id: 'T-91324', projectId: 'cadora', kind: 'dev', botId: 'cad-dev', state: 'awaiting_merge',
+  title: '交付指引默认收起多余条目', branch: 'cadora/T-91324', targetBranch: 'dev',
+  deps: [], criteria: [], reworkCount: 0, updatedAt: now, flags: [],
+}
+
 const exportPresetTask = {
   id: 'T-91417', projectId: 'cadora', kind: 'dev', state: 'awaiting_merge',
   title: '为预览导出提供尺寸预设', botId: 'cad-dev',
@@ -159,6 +165,7 @@ const filterFollowUp = { id: 'T-247', title: '切换项目时清空旧标签筛�
 const cueClipsPlanSummary = '新增收录后 2 个采集接口'
 
 export const tasks: Task[] = [
+  guideDecisionTask,
   exportPresetTask,
   knowledgeTask,
   { id: filterInvestigation.id, title: filterInvestigation.title, summary: filterInvestigation.conclusion,
@@ -242,13 +249,13 @@ export const tasks: Task[] = [
   },
   {
     id: 'T-91049', projectId: 'cadora', kind: 'dev', branch: 'cadora/T-91049', labels: ['体验'], title: '给草稿增加直接送审选项', state: 'parked', botId: 'cad-dev',
-    priority: 'medium', size: 'medium', queuePos: 4, runLimit: 11, parkedReason: '已达 11 次重试上限 · 需介入',
+    priority: 'high', size: 'medium', queuePos: 4, runLimit: 11, parkedReason: '已达 11 次重试上限，需人工处理',
     criteria: dispatchCriteria.map((text, i) => ({ id: 'C' + (i+1), text, status: 'pass' })),
     deps: [], reworkCount: 2, updatedAt: min(1), flags: [],
   },
   {
     id: 'T-91048', projectId: 'cadora', kind: 'dev', title: '看板按交付批次筛选', state: 'developing', botId: 'cad-dev',
-    priority: 'medium', size: 'medium', queuePos: 2,
+    priority: 'high', size: 'medium', queuePos: 2,
     execution: { attempt: 2, total: 3, percent: 75, trace: 'bash test_dir=$(find fixtures -name sample-board)\n✓ 加载项目配置\n✓ 生成交付批次\n✓ 渲染任务详情\n正在验证筛选结果' },
     criteria: [
       { id: 'C1', text: '选择批次时只显示同一批次的任务。' },
@@ -728,7 +735,18 @@ export const messages: Message[] = [
     ] },
   {
     id: 'cad-update-anomaly', conversationId: 'group:cadora', author: 'pm', kind: 'event', at: min(0.04),
-    level: 'abnormal', statusSummary: '外部推送触发重跑', taskId: 'T-91048', text: '我发现 dev 收到一笔额外推送（7d35703），已经安排 T-91048 重跑检查。',
+    level: 'abnormal', taskId: 'T-91048', text: '我发现 dev 收到一笔额外推送',
+    statusSummary: '我已对未关联任务的提交 7d35703 启动自动巡检，并安排 T-91048 重跑检查。',
+    detail: [
+      '冲突文件：2',
+      '交付批次筛选与工作区切换都改到了同一处状态初始化。保留两边的重置规则后再跑验收。',
+      'diff --git a/src/board/batch-filter.tsx b/src/board/batch-filter.tsx',
+      '- 保留上一个工作区的筛选批次',
+      '+ 切换工作区时重置筛选批次',
+      'diff --git a/src/navigation/workspaces.tsx b/src/navigation/workspaces.tsx',
+      '- 直接切换到新工作区',
+      '+ 先清空批次，再切换到新工作区',
+    ].join('\n'),
   },
   {
     id: 'cad-update-merged', conversationId: 'group:cadora', author: 'pm', kind: 'event', at: min(0.03),
@@ -764,6 +782,20 @@ export const messages: Message[] = [
     taskId: 'T-60', text: '我按反馈把 T-60 的方案改到了 v2，拆成 3 个开发任务。' },
   { id: 'cad-plan-ready', conversationId: 'group:cadora', author: 'bot:cad-plan', at: min(0.003), kind: 'result',
     taskId: 'T-60', phase: 'result', outcome: 'info', headline: '方案 v2 已完成，待确认', detail: cueClipsPlanSummary },
+  { id: 'cad-guide-acceptance', conversationId: 'group:cadora', author: 'bot:cad-qa', at: now,
+    kind: 'result', taskId: guideDecisionTask.id, taskTitle: guideDecisionTask.title, phase: 'result', outcome: 'pass',
+    headline: '我已通过 6 项检查，交付指引可以合并。',
+    acceptanceResult: { runId: 'R-91324', state: 'passed', total: 6, unverified: 0, autoMerge: false, targetBranch: 'dev', items: [
+      ...knowledgeChecks,
+      { no: 5, id: 'C5', description: '窄屏折叠后仍可展开整组指引', passed: true, reason: '' },
+      { no: 6, id: 'C6', description: '展开指引时保留原滚动位置', passed: true, reason: '' },
+    ] },
+    evidence: [
+      { kind: 'screenshot', comparison: 'before', label: '改动前 · 默认展示 5 条', artifactId: 'knowledge-actual' },
+      { kind: 'screenshot', comparison: 'after', label: '改动后 · 默认展示 3 条', artifactId: 'knowledge-expected' },
+    ],
+    actions: [{ id: 'merge', label: '确认并合并', primary: true }],
+  },
   { id: 'cad-p2', conversationId: 'pm:cadora', author: 'pm', at: min(6), kind: 'text', text: '我查了另外两项任务。\n\n1. T-91049 已跑满 11 次，送审路由检查仍未通过。我会等你调整重试上限。\n2. T-91048 正在验收，刻度 Bot 在检查切换项目后能否清空批次选择。' },
   { id: 'cad-p3', conversationId: 'pm:cadora', author: 'user', at: min(2), kind: 'text', text: '请验收先看工作区切换，送审选项等失败输出齐了再定。' },
   favoriteDesign('pm:cadora', min(1.71)),

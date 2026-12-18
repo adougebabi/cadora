@@ -1,8 +1,9 @@
 import { ActionRow, Card, Inset, Text } from '@/components/patterns'
+import { Pill, TimeAgo } from '@/components/common'
 import { Markdown } from './markdown'
 import type { ComponentProps, ReactNode } from 'react'
 import { cn } from '@/lib/utils'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, type LucideIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { displayState } from '@/lib/queue'
@@ -22,6 +23,7 @@ export function ChatCard({
   className?: string
   busy?: boolean
   bubble?: boolean
+  'data-core-card'?: 'anomaly' | 'acceptance'
   'data-decision-card'?: string
   'data-draft-highlighted'?: true
 }) {
@@ -33,6 +35,24 @@ export function ChatCard({
     )
   }
   return <Card {...props} aria-busy={busy || undefined} className={cn('@container', className)}>{children}</Card>
+}
+
+export function ChatStatusHead({ avatar, name, at, label, icon, tone }: {
+  avatar: ReactNode
+  name: string
+  at: number
+  label: string
+  icon: LucideIcon
+  tone: 'success' | 'destructive'
+}) {
+  return (
+    <header className="flex min-w-0 flex-wrap items-center gap-x-(--ui-space-8) gap-y-(--ui-space-4)">
+      {avatar && <span className="shrink-0">{avatar}</span>}
+      <span className="min-w-0 truncate font-semibold text-foreground" title={name}>{name}</span>
+      <Pill tone={tone} icon={icon}>{label}</Pill>
+      {Number.isFinite(at) && <span className="ms-auto whitespace-nowrap text-(length:--ui-text-3)"><TimeAgo at={at} /></span>}
+    </header>
+  )
 }
 
 export function ReportCard({ children }: { children: ReactNode }) {

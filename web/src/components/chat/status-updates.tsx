@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react'
-import { Check, ChevronDown } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { Check, ChevronDown, ChevronRight, TriangleAlert } from 'lucide-react'
 import { Pill, TimeAgo } from '@/components/common'
 import type { Author, Bot } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -7,7 +7,8 @@ import { formatBeijingFullDateTime, formatBeijingTime, formatChatStatusText } fr
 import { readableBytes, readableSpace, type GroupStatusUpdate } from './group-message'
 import { InlineMarkdown } from './markdown'
 import { standaloneTask } from './references'
-import { chatCardMaxWidth } from './card'
+import { ChatCard, ChatCardActions, ChatStatusHead, cardRowClass, chatCardMaxWidth } from './card'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 
 const taskPattern = new RegExp(standaloneTask)
 const taskPatterns = new RegExp(standaloneTask, 'g')
@@ -58,9 +59,63 @@ function authorName(author: Author, bot?: Bot) {
   return bot?.name ?? (author === 'system' ? '系统' : author === 'pm' ? 'PM Bot' : author.replace(/^bot:/, ''))
 }
 
+function AnomalyAlert({ update, showHead, lookup, avatar, releaseFollow }: StatusUpdateProps & { update: GroupStatusUpdate; showHead: boolean }) {
+  const [acknowledged, setAcknowledged] = useState(false)
+  const [detailsOpen, setDetailsOpen] = useState(false)
+  const { text, summary, taskId, raw } = statusContent(update)
+  const bot = lookup(update.author)
+  const name = authorName(update.author, bot)
+  const conflictCount = raw.match(/^冲突文件[：:]\s*(\d+)[ \t]*$/m)?.[1]
+  const description = taskId && !`${text} ${summary}`.match(taskPatterns)?.includes(taskId) ? `${text} · ${taskId}` : text
+  const output = <pre className="whitespace-pre-wrap wrap-anywhere font-mono text-xs leading-relaxed">{raw}</pre>
+  return (
+    <div data-message-id={update.id} data-status-level={update.level} className="flex min-w-0 gap-2.5">
+      <div className="w-8 shrink-0" aria-hidden />
+      <div className={cn('quote-bot-lane min-w-0 flex-1', chatCardMaxWidth)}>
+        <ChatCard data-core-card="anomaly">
+          <ChatStatusHead avatar={showHead && avatar(update.author, bot, 24)} name={name} at={update.at}
+            label="异常告警" icon={TriangleAlert} tone="destructive" />
+          {acknowledged ? (
+            <p role="status" className="truncate text-(length:--ui-text-3)" title={text}>已知悉 · {text}</p>
+          ) : (
+            <>
+              <div className="grid min-w-0 gap-(--ui-space-4)">
+                <p className={cn('line-clamp-2 font-semibold text-foreground', taskPill)} title={text}>
+                  异常：<InlineMarkdown text={description} />
+                </p>
+                {summary !== text && <p className={cn('truncate text-(length:--ui-text-3) text-muted-foreground', taskPill)} title={summary}><InlineMarkdown text={summary} /></p>}
+              </div>
+              {raw && (
+                <details className="group/anomaly min-w-0">
+                  <summary onClick={releaseFollow} className={cn(disclosure, cardRowClass, 'rounded-full! text-(length:--ui-text-3)!')}>
+                    <span className="min-w-0 flex-1"><span className="group-open/anomaly:hidden">展开</span><span className="hidden group-open/anomaly:inline">收起</span>完整 diff 与排查详情{conflictCount && `（包含 ${conflictCount} 个冲突文件）`}</span>
+                    <ChevronRight className="size-4 shrink-0 group-open/anomaly:rotate-90" aria-hidden />
+                  </summary>
+                  <div className="px-(--ui-space-12) pt-(--ui-space-8)">{output}</div>
+                </details>
+              )}
+              <ChatCardActions className="border-t pt-(--ui-space-8)"
+                others={[{ size: 'compact', children: '查看详情', onClick: () => setDetailsOpen(true) }]}
+                primary={{ size: 'compact', children: '我知道了', onClick: () => { releaseFollow(); setAcknowledged(true) } }} />
+            </>
+          )}
+        </ChatCard>
+        <Dialog open={detailsOpen} onOpenChange={setDetailsOpen}>
+          <DialogContent className="max-h-[85dvh] overflow-y-auto">
+            <DialogTitle>异常告警详情</DialogTitle>
+            <DialogDescription>{name} · <TimeAgo at={update.at} /></DialogDescription>
+            <p className={taskPill}><InlineMarkdown text={description} /></p>
+            {summary !== text && <p><InlineMarkdown text={summary} /></p>}
+            {raw && output}
+          </DialogContent>
+        </Dialog>
+      </div>
+    </div>
+  )
+}
+
 function VisibleStatus({ update, showHead, lookup, avatar, releaseFollow }: StatusUpdateProps & { update: GroupStatusUpdate; showHead: boolean }) {
   const { text, taskId, raw } = statusContent(update)
-  const anomaly = update.level === 'abnormal'
   const bot = lookup(update.author)
   const time = Number.isFinite(new Date(update.at).getTime())
   const description = taskId && !text.match(taskPatterns)?.includes(taskId) ? `${taskId} ${text}` : text
@@ -74,13 +129,11 @@ function VisibleStatus({ update, showHead, lookup, avatar, releaseFollow }: Stat
             {(update.author === 'pm' || bot?.role === 'pm') && <Pill tone="neutral" className="h-5">需求统筹</Pill>}
           </div>
         )}
-        <div className={cn('rounded-xl border px-3 py-2', anomaly ? 'border-warning/25 bg-warning/8' : 'border-success/25 bg-success/8')}>
+        <div className="rounded-xl border border-success/25 bg-success/8 px-3 py-2">
           <div className="flex items-start gap-2">
-            {anomaly
-              ? <span className="mt-[0.55rem] size-2 shrink-0 rounded-full bg-warning" aria-hidden />
-              : <Check className="mt-0.5 size-4 shrink-0 text-success-ink" aria-hidden />}
+            <Check className="mt-0.5 size-4 shrink-0 text-success-ink" aria-hidden />
             <p className={cn('min-w-0 text-sm leading-relaxed [overflow-wrap:anywhere]', taskPill)}>
-              <span className="sr-only">{anomaly ? '异常：' : '里程碑：'}</span>
+              <span className="sr-only">里程碑：</span>
               <InlineMarkdown text={description} />
               {time && <span className="ms-2 inline-block whitespace-nowrap text-muted-foreground"><span aria-hidden>· </span><TimeAgo at={update.at} /></span>}
             </p>
@@ -211,7 +264,8 @@ export function GroupStatusUpdates({ updates, ...props }: StatusUpdateProps & { 
     if (isKeyStatus(update)) {
       const bot = props.lookup(update.author)
       const sameAuthor = previousVisible && (previousVisible.author === update.author || (bot && bot === props.lookup(previousVisible.author)))
-      rows.push(<VisibleStatus key={update.id} update={update} showHead={!sameAuthor} {...props} />)
+      const Status = update.level === 'abnormal' ? AnomalyAlert : VisibleStatus
+      rows.push(<Status key={update.id} update={update} showHead={!sameAuthor} {...props} />)
       previousVisible = update
       index++
     } else {

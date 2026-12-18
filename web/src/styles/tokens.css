@@ -8,6 +8,9 @@
   --ui-radius-pill: 999px;
 
   --ui-space-card: 20px;
+  --ui-card-w-min: 240px;
+  --ui-card-accent-width: 3px;
+  --ui-shadow-card: 0 1px 2px color-mix(in oklch, var(--ui-scrim) 4%, transparent);
   --ui-card-w-compact: 360px;
   --ui-card-w-standard: 560px;
   --ui-card-w-report: 640px;
@@ -19,12 +22,13 @@
   --btn-sm-height: 32px;
   --btn-sm-px: 12px;
   --btn-sm-radius: 8px;
-  --press-opacity: 0.6;
+  --ui-press-opacity: 0.6;
   --press-bg-subtle: rgba(15, 23, 42, 0.04);
 
   --ui-text-1: 20px; /* Heading: 600 weight, -0.025em tracking. */
   --ui-text-2: 14px; /* Body: 1.5 line height. */
   --ui-text-3: 12px; /* Metadata. */
+  --ui-text-compact-meta: 11px;
 
   --ui-space-4: 4px;
   --ui-space-8: 8px;

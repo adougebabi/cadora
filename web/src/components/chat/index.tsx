@@ -21,7 +21,7 @@ import { ScreenshotThumb } from '@/components/task/screens'
 import { skipError, useAllBots, useDecide, useMe, useProjects, useRetrySend, useSend, useTaskAction } from '@/lib/queries'
 import { api } from '@/lib/backend'
 import { CommitCard, DevelopmentCard } from './replies'
-import { AcceptanceProgress, StructuredAcceptanceCard } from './acceptance-card'
+import { acceptanceDecision, AcceptanceProgress, StructuredAcceptanceCard } from './acceptance-card'
 import { isMergeConfirmation, MergeConfirmationCard } from './merge-confirmation-card'
 import { readAcceptance } from '@/lib/acceptance'
 import { DispatchAssignee } from './dispatch-assignee'
@@ -648,6 +648,7 @@ function MessageRow({
   const pmHead = direct && (m.author === 'pm' || headerBot?.role === 'pm')
   const framed = direct && m.kind === 'decision'
   const mergeConfirmation = m.kind === 'result' && isMergeConfirmation(m)
+  const decisionResult = m.kind === 'result' ? acceptanceDecision(m, task) : undefined
   const acceptance = group && m.kind === 'result' && !mergeConfirmation && !m.actions?.length
     ? m.acceptanceResult?.state ?? (m.acceptance && m.outcome === 'pass' ? 'passed' : undefined) : undefined
   const development = group && m.kind === 'result' && (m.development || m.commit)
@@ -668,7 +669,7 @@ function MessageRow({
   if (m.kind === 'progress') return <ThinkingLine step={currentThinkingStep(m)} bot={headerBot} name={headerBot?.name ?? name} />
   return (
     <div className="flex gap-2.5">
-      <div className="w-8 shrink-0">{head && <div className={acceptance ? 'relative flex w-fit' : 'contents'}>
+      <div className="w-8 shrink-0">{head && !decisionResult && <div className={acceptance ? 'relative flex w-fit' : 'contents'}>
         <AuthorAvatar author={m.author} bot={headerBot} completed={!acceptance && task?.state === 'done' && task.botId === headerBot?.id} size={group ? 30 : 32} />
         {(acceptance === 'passed' || acceptance === 'failed') && (
           <span role="img" aria-label={acceptance === 'passed' ? '验收通过' : '验收未通过'} className={cn('pointer-events-none absolute -right-0.5 -bottom-0.5 grid size-3.5 place-items-center rounded-full text-[11px] leading-none font-bold ring-2 ring-background',
@@ -678,7 +679,7 @@ function MessageRow({
         )}
       </div>}</div>
       <div className={cn('min-w-0 flex-1', quoteSurface && 'quote-bot-lane', width)}>
-        {head && (
+        {head && !decisionResult && (
           <div data-slot="message-head" className={cn("mb-1 flex flex-wrap items-center gap-x-2 gap-y-1", framed && "mb-1.5 gap-x-1.5")}>
             <span className="text-sm font-semibold [overflow-wrap:anywhere]">{headerBot?.name ?? name}</span>
             {development ? <Pill tone="neutral" className="h-5">开发智能体</Pill> : groupText ? role && <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{role}</span> : acceptance ? <span className="text-xs text-muted-foreground">验收智能体 ·</span> : mergeConfirmation || pmHead ? <span className="text-xs text-muted-foreground">· 需求统筹{(!compact || framed || mergeConfirmation) && ' ·'}</span> : !compact && (dispatch ? (
@@ -709,7 +710,9 @@ function MessageRow({
             <TaskRef id={task.id} title={task.title} onClick={onTaskClick} /> {task.title}
             （{m.designRuntime || `${bot?.engine || '未知'} @ ${bot?.spaceId || '未知'}`} · {m.designVersion == null ? '版本未知' : `第 ${m.designVersion} 版`}）{m.headline && ` · ${m.headline}`}
           </DesignProgress>
-        ) : <ResultCard detailed={group || (compact && direct)} m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />)}
+        ) : decisionResult ? <StructuredAcceptanceCard m={m} result={decisionResult} task={task} lookup={lookup} onTaskClick={onTaskClick}
+          decisionAuthor={{ name: headerBot?.name ?? name, avatar: head && <AuthorAvatar author={m.author} bot={headerBot} size={24} /> }} />
+          : <ResultCard detailed={group || (compact && direct)} m={m} task={task} lookup={lookup} onTaskClick={onTaskClick} />)}
         {m.kind === 'decision' && <DecisionCard m={m} onTaskClick={onTaskClick} highlighted={highlightedDecision === m.decisionId} />}
         {m.kind === 'prototype' && <PrototypeCard recipient={lookup(m.handoffBotId ?? task?.botId ?? '')} m={m} labels={task?.labels} onTaskClick={onTaskClick} supersededBy={newerDesign && newerDesign > m.version ? newerDesign : undefined} />}
         {m.kind === 'investigation' && <InvestigationCard m={m} taskById={taskById} onTaskClick={onTaskClick} />}
