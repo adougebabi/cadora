@@ -10,10 +10,10 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { InlineMarkdown } from '@/components/chat/markdown'
 import { TimeAgo } from '@/components/common'
 import { api } from '@/lib/backend'
-import { useReject, useRejections } from '@/lib/queries'
+import { useReject, useRejectWithPMReview, useRejections } from '@/lib/queries'
 import { hasValue } from '@/lib/task-detail'
 import { cn } from '@/lib/utils'
-import type { Criterion, RejectCategory, RejectNote, Task, Verification } from '@/lib/types'
+import type { Criterion, PrototypeInfo, RejectCategory, RejectNote, Task, Verification } from '@/lib/types'
 import { categoryName, criterionProof, rejectCategories, unproven } from '@/lib/criteria'
 
 /**
@@ -28,7 +28,7 @@ export function DecisionBox({ task, dependents, botName }: { task: Task; depende
   const plan = task.kind === 'plan'
   const after = dependents.length ? `${dependents.length === 1 ? dependents[0].id : `${dependents[0].id} 等 ${dependents.length} 个任务`}会开始` : ''
   const round = (task.reworkCount ?? 0) + 2
-  const back = `${prototype ? '提修改意见' : '打回'}则回到${botName ?? '原来的 bot'}做第 ${round} 轮`
+  const back = `${prototype ? '提修改意见' : '打回'}则回到 ${botName ?? '原来的 bot'} 做第 ${round} 轮`
   let headline: string
   if (plan) headline = '技术方案等你确认'
   else if (prototype) headline = '原型等你确认'
@@ -36,7 +36,7 @@ export function DecisionBox({ task, dependents, botName }: { task: Task; depende
   else if (open.length) headline = `检查没发现问题，但有 ${open.length} 条没有机器证明，需要你确认`
   else headline = '验收全部通过，每条都有机器检查，等你合并'
   const warn = !plan && !prototype && open.length > 0
-  const then = [prototype ? (after ? `确认后${after}` : '') : (after ? `合并后${after}` : ''), back].filter(Boolean).join('；')
+  const then = [prototype ? (after ? `确认后 ${after}` : '') : (after ? `合并后 ${after}` : ''), back].filter(Boolean).join('；')
   return (
     <div data-decision-box className={cn('flex gap-2.5 rounded-xl border p-3.5', warn ? 'border-warning/40 bg-warning/10' : 'border-success/30 bg-success/10')}>
       {warn ? <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning-ink" /> : <CircleCheck className="mt-0.5 size-4 shrink-0 text-success-ink" />}
@@ -329,4 +329,38 @@ export function SteerDialog({ task, botId, botName, open, onOpenChange }: { task
 /** Link to a task, for "等 T-532" and the like. */
 export function TaskRef({ pid, id }: { pid: string; id: string }) {
   return <Link to="/p/$pid/task/$tid" params={{ pid, tid: id }} className="text-primary-ink underline-offset-2 hover:underline">{id}</Link>
+}
+
+/**
+ * What PM made of the prototype waiting for him (review_prototype): its one-line view, the notes behind
+ * it, and "按 PM 意见打回", which sends those notes back as PM's without another model call.
+ */
+export function PMReviewCard({ task, review }: { task: Task; review: NonNullable<PrototypeInfo['pmReview']> }) {
+  const send = useRejectWithPMReview()
+  const [open, setOpen] = useState(false)
+  const back = review.verdict === 'back' && (review.notes?.length ?? 0) > 0
+  return (
+    <section aria-label="PM 的看法" data-pm-review className={cn('space-y-2 rounded-xl border p-3.5', back ? 'border-warning/40 bg-warning/10' : 'border-success/30 bg-success/10')}>
+      <p><span className="font-semibold">PM 的看法：</span>{review.summary}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        {back && (
+          <button type="button" onClick={() => setOpen(o => !o)} className="inline-flex items-center gap-1 text-[13px] text-primary-ink">
+            <ChevronDown className={cn('size-4 transition-transform', !open && '-rotate-90')} />{open ? '收起' : '展开'} {review.notes!.length} 条意见
+          </button>
+        )}
+        <span className="text-xs text-muted-foreground"><TimeAgo at={review.at} /></span>
+        {back && (
+          <Action size="compact" className="ml-auto" busy={send.isPending}
+            onClick={() => send.mutate(task.id, { onSuccess: () => toast.success(`已按 PM 的 ${review.notes!.length} 条意见打回`), onError: e => toast.error(e.message) })}>
+            按 PM 意见打回
+          </Action>
+        )}
+      </div>
+      {open && back && (
+        <ol className="list-decimal space-y-1 pl-5 text-[13px]">
+          {review.notes!.map((n, i) => <li key={i}><span className="text-muted-foreground">【{categoryName[n.category] ?? '其他'}】</span>{n.text}</li>)}
+        </ol>
+      )}
+    </section>
+  )
 }

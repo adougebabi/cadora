@@ -161,6 +161,20 @@ export const useTaskUsage = (taskId: string) => useQuery({ queryKey: ['taskUsage
 export const useVerification = (taskId: string) => useQuery({ queryKey: ['verification', taskId], queryFn: () => api.verification(taskId) })
 export const useRejections = (taskId: string) => useQuery({ queryKey: ['rejections', taskId], queryFn: () => api.rejections(taskId) })
 
+/** Send a prototype back with PM's recorded notes, on his click (POST /tasks/{id}/reject-with-pm-review). */
+export function useRejectWithPMReview() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (taskId: string) => api.rejectWithPMReview(taskId),
+    onSuccess: (task) => {
+      qc.invalidateQueries({ queryKey: ['task', task.id] })
+      qc.invalidateQueries({ queryKey: ['rejections', task.id] })
+      qc.invalidateQueries({ queryKey: ['prototypeInfo'] })
+      qc.invalidateQueries({ queryKey: ['tasks'] })
+    },
+  })
+}
+
 /** Send a task back with every note at once (POST /tasks/{id}/reject). */
 export function useReject() {
   const qc = useQueryClient()
