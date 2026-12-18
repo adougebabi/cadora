@@ -24,6 +24,16 @@ func TestVerifyRunCarriesUncheckedCriteriaForAIVerifyBot(t *testing.T) {
 		t.Fatal(err)
 	}
 	ver := devToVerify(t, s, sp, task.ID)
+	detail, err := s.BotDetail("demo-verify-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(detail.ActiveTaskIDs) != 1 || detail.ActiveTaskIDs[0] != task.ID {
+		t.Fatalf("the verifier's active tasks must include the run on the developer's task: %v", detail.ActiveTaskIDs)
+	}
+	if err := s.DeleteBot(detail.ID); code(err) != "BOT_BUSY" {
+		t.Fatalf("deleting the verifier during its run: %v", err)
+	}
 	if len(ver.Criteria) != 1 || ver.Criteria[0].ID != "C2" {
 		t.Fatalf("only the unchecked criterion goes to the AI verify bot: %+v", ver.Criteria)
 	}

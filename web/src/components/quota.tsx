@@ -1,17 +1,17 @@
 // Quota usage per bot and engine (T-76): what the engine reported, per subscription account (an engine's
 // login on a space) and per bot sharing it. Unknown stays "未知" with its reason, never 0.
 import { EngineLimit, ResetButton } from '@/components/engine-limit'
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CircleHelp, RotateCw, Server, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Pill, QueryView, Section, TimeAgo } from '@/components/common'
 import { Card, ListRow, Segmented } from '@/components/patterns'
-import { useSpaces, useBotQuota, useProjectQuota } from '@/lib/queries'
+import { useSpaces, useProjectQuota } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import { formatBeijingDateTime, replaceUtcWithBeijing } from '@/lib/wait-reason'
-import type { AccountQuota, Bot, LimitEvent, QuotaWindowKey, QuotaWindowState, QuotaWindowView, TokenTotals } from '@/lib/types'
+import type { AccountQuota, QuotaWindowKey, QuotaWindowState, QuotaWindowView } from '@/lib/types'
 
 const compact = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 })
 const full = new Intl.NumberFormat('zh-CN')
@@ -76,35 +76,6 @@ function Unknown({ reason }: { reason?: string }) {
       {t('quota.unknown')}
       {reason && <span className="sr-only">：{reason}</span>}
     </span>
-  )
-}
-
-/** This bot's own tokens on its current engine over the window (C1). */
-function BotTotals({ usage, w }: { usage: TokenTotals; w: QuotaWindowView }) {
-  const { t } = useTranslation()
-  const none = usage.runs === 0
-  const unknown = !none && usage.knownRuns === 0
-  const value = (n: number) => (none ? <span className="text-muted-foreground">{t('quota.noRuns')}</span> : unknown ? <Unknown reason={usage.unknownReason} /> : <Tokens n={n} />)
-  return (
-    <dl className="grid grid-cols-[minmax(88px,104px)_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2 text-[15px]">
-      <dt className="text-[13px] text-muted-foreground">{t('quota.windowLabel')}</dt>
-      <dd className="m-0 min-w-0 text-[13px]"><WindowRange w={w} /></dd>
-      <dt className="text-[13px] text-muted-foreground">{t('quota.input')}</dt>
-      <dd className="m-0 min-w-0 tabular-nums">{value(usage.input)}</dd>
-      <dt className="text-[13px] text-muted-foreground">{t('quota.output')}</dt>
-      <dd className="m-0 min-w-0 tabular-nums">{value(usage.output)}</dd>
-      <dt className="text-[13px] text-muted-foreground">{t('quota.runs')}</dt>
-      <dd className="m-0 min-w-0 tabular-nums">
-        {t('quota.runCount', { count: usage.runs })}
-        {usage.unknownRuns > 0 && <span className="text-[13px] text-muted-foreground">{t('quota.someUnknown', { count: usage.unknownRuns })}</span>}
-      </dd>
-      {usage.unknownRuns > 0 && usage.unknownReason && (
-        <>
-          <dt className="text-[13px] text-muted-foreground">{t('quota.unknownWhy')}</dt>
-          <dd className="m-0 min-w-0 text-[13px] text-pretty [overflow-wrap:anywhere]">{usage.unknownReason}</dd>
-        </>
-      )}
-    </dl>
   )
 }
 
@@ -241,76 +212,6 @@ function AccountBlock({ a, me, projectId }: { a: AccountQuota; me?: string; proj
         </ul>
       )}
     </div>
-  )
-}
-
-/** Each time the bot hit a limit: who judged it, and the evidence as it came (C2). */
-function LimitList({ limits }: { limits: LimitEvent[] }) {
-  const { t } = useTranslation()
-  const id = useId()
-  return (
-    <div className="space-y-2 border-t pt-3">
-      <h4 id={id} className="text-[13px] font-medium">{t('quota.limits')}</h4>
-      {limits.length === 0 ? (
-        <p className="text-[13px] text-muted-foreground">{t('quota.noLimits')}</p>
-      ) : (
-        <ul aria-labelledby={id} className="space-y-3">
-          {limits.map((l) => (
-            <li key={l.runId} className="space-y-1 text-[13px]">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span className="tabular-nums">{at(l.at)}</span>
-                <span className="text-muted-foreground">{l.spaceName} · {l.engine} · <span className="font-mono text-xs">{l.runId}</span></span>
-                <SourcePill source={l.source} />
-              </div>
-              <p className="text-pretty text-muted-foreground [overflow-wrap:anywhere]">{l.detail}</p>
-              <details className="group">
-                <summary className="flex min-h-11 cursor-pointer items-center text-[13px] text-primary-ink outline-none select-none focus-visible:ring-3 focus-visible:ring-ring/50 rounded-md">
-                  {t('quota.raw')}
-                </summary>
-                <pre className="max-h-48 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap select-text [overflow-wrap:anywhere]">{l.raw || t('quota.rawEmpty')}</pre>
-              </details>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  )
-}
-
-/** In the bot sheet, under its engine settings: its current engine's quota use (C1–C3). */
-export function BotQuotaCard({ bot }: { bot: Bot }) {
-  const { t } = useTranslation()
-  const [win, setWin] = useState<QuotaWindowKey>('5h')
-  const q = useBotQuota(bot.id, win, bot.engine)
-  const id = useId()
-  return (
-    <section aria-labelledby={id} aria-busy={q.isFetching || undefined} className="space-y-3 rounded-xl border bg-card p-3">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h3 id={id} className="text-[15px]">{t('quota.title')}</h3>
-          <p className="text-xs text-muted-foreground">{t('quota.hint', { engine: bot.engine })}</p>
-        </div>
-        <WindowSwitch value={win} onChange={setWin} />
-      </div>
-      <QueryView query={q} loading={<Loading />} empty={null} error={(retry) => <QuotaError error={q.error} onRetry={retry} />}>
-        {(d) =>
-          d.noQuota ? (
-            <p className="text-[13px] text-muted-foreground">{t('quota.noQuota')}</p>
-          ) : (
-            <>
-              {q.isError && <QuotaError error={q.error} onRetry={() => q.refetch()} />}
-              <BotTotals usage={d.usage} w={d.window} />
-              {d.accounts.map((a) => (
-                <div key={a.spaceId + a.engine} className="border-t pt-3">
-                  <AccountBlock a={a} me={bot.id} projectId={bot.projectId} />
-                </div>
-              ))}
-              <LimitList limits={d.limits} />
-            </>
-          )
-        }
-      </QueryView>
-    </section>
   )
 }
 

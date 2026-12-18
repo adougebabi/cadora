@@ -29,7 +29,7 @@ export type DeletePhase = 'confirm' | 'blocked'
  * Delete flow shared by the confirm dialog and the inline block in the bot sheet. The server has the final
  * word: when the bot got a task in the meantime it answers BOT_BUSY and the flow shows the blocked state.
  */
-export function useDeleteFlow(bot: Bot, onDeleted: () => void) {
+export function useDeleteFlow(bot: Bot, onDeleted: () => void, busy?: boolean) {
   const { t } = useTranslation()
   const { active } = useBotWork(bot)
   const del = useDeleteBot()
@@ -38,7 +38,7 @@ export function useDeleteFlow(bot: Bot, onDeleted: () => void) {
   const [error, setError] = useState('')
   const open = () => {
     setError('')
-    setPhase(active.length ? 'blocked' : 'confirm')
+    setPhase((busy ?? (active.length > 0)) ? 'blocked' : 'confirm')
   }
   const close = () => {
     if (!del.isPending) setPhase(null)
@@ -50,8 +50,10 @@ export function useDeleteFlow(bot: Bot, onDeleted: () => void) {
       await del.mutateAsync(bot.id)
     } catch (e) {
       const code = (e as { code?: string }).code
-      if (code === 'BOT_BUSY') setPhase('blocked')
-      else if (code === 'NOT_FOUND') {
+      if (code === 'BOT_BUSY') {
+        setError((e as Error).message)
+        setPhase('blocked')
+      } else if (code === 'NOT_FOUND') {
         setPhase(null)
         onDeleted()
       } else setError(code && code !== 'HTTP' ? (e as Error).message : t('botDelete.failed'))
@@ -83,6 +85,7 @@ export function DeleteBotContent({
   onConfirm,
   onClose,
   inSheet,
+  confirmDisabled,
 }: {
   bot: Bot
   phase: DeletePhase
@@ -91,6 +94,7 @@ export function DeleteBotContent({
   onConfirm: () => void
   onClose: () => void
   inSheet?: boolean
+  confirmDisabled?: boolean
 }) {
   const { t } = useTranslation()
   const { active, done } = useBotWork(bot)
@@ -107,7 +111,7 @@ export function DeleteBotContent({
       <div className="space-y-3">
         <Title className="text-[17px] leading-snug font-semibold">{t('botDelete.blockedTitle', { name: bot.name })}</Title>
         <Desc className="text-[15px] text-muted-foreground">
-          {t('botDelete.blockedDetail')}
+          {inSheet && error ? error : t('botDelete.blockedDetail')}
           {bot.enabled ? t('botDelete.blockedDisable') : t('botDelete.blockedDisabled')}
         </Desc>
         <div className="flex flex-col gap-1.5">
@@ -166,7 +170,7 @@ export function DeleteBotContent({
       <ActionRow
         align="start"
         others={[{ autoFocus: true, disabled: pending, onClick: onClose, children: t('botDelete.keep') }]}
-        danger={{ busy: pending, onClick: onConfirm, children: error ? t('botDelete.retry') : t('botDelete.delete') }}
+        danger={{ busy: pending, disabled: confirmDisabled, onClick: onConfirm, children: error ? t('botDelete.retry') : t('botDelete.delete') }}
       />
     </div>
   )

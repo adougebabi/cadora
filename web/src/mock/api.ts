@@ -377,6 +377,13 @@ function bot(id: string) {
   return db.bots.find((b) => b.id === id)
 }
 
+function activeBotTasks(id: string) {
+  return [...new Set([
+    ...db.tasks.filter(task => task.botId === id && task.state !== 'done' && task.state !== 'canceled').map(task => task.id),
+    ...db.runs.filter(run => run.botId === id && (run.state === 'queued' || run.state === 'running')).map(run => run.taskId),
+  ])].sort()
+}
+
 function setBot(id: string, patch: Partial<Bot>) {
   const b = bot(id)
   if (b) Object.assign(b, patch)
@@ -414,6 +421,11 @@ export const api = {
   }),
   bots: (projectId: string) => respond(db.bots.filter(b => b.projectId === projectId).map(withMockBinding), []),
   allBots: () => respond(db.bots.map(withMockBinding), []),
+  async botDetail(id: string, _signal: AbortSignal) {
+    const member = bot(id)
+    if (!member) throw new ApiError(404, 'NOT_FOUND', '找不到这个智能体')
+    return respond({ ...withMockBinding(member), activeTaskIds: activeBotTasks(id) })
+  },
   tasks: (projectId: string) => respond(db.tasks.filter((t) => t.projectId === projectId).map(withGate), []),
   taskLabelChoices: (projectId: string) => respond({
     presets,
@@ -544,7 +556,7 @@ export const api = {
   async botQuota(botId: string, window: QuotaWindowKey) {
     const bot = db.bots.find((b) => b.id === botId)
     if (!bot) throw new ApiError(404, 'NOT_FOUND', `bot ${botId} not found`)
-    return mockQuota.botQuota(bot, window)
+    return mockQuota.botQuota(bot, window, db.spaces)
   },
   projectQuota: (projectId: string, window: QuotaWindowKey) => mockQuota.projectQuota(projectId, window),
   prototypeInfo: (id: string) => {
@@ -1141,7 +1153,7 @@ export const api = {
     const b = bot(id)
     if (!b || b.deleted) throw Object.assign(new Error(`bot ${id} not found`), { status: 404, code: 'NOT_FOUND' })
     if (b.role === 'pm') throw Object.assign(new Error('产品经理是项目自带的，不能删除'), { status: 400, code: 'INVALID' })
-    const busy = db.tasks.filter((t) => t.botId === id && t.state !== 'done' && t.state !== 'canceled').map((t) => t.id)
+    const busy = activeBotTasks(id)
     if (busy.length) throw Object.assign(new Error(`${b.name}还有 ${busy.length} 个进行中的任务（${busy.join('、')}），任务结束后才能删除`), { status: 409, code: 'BOT_BUSY' })
     b.deleted = true
     notify()
@@ -1185,7 +1197,7 @@ export const api = {
     const { engineSpaceId, ...fields } = patch
     Object.assign(member, fields.engineKey ? {
       ...fields,
-      tiers: fields.tiers ?? {},
+      tiers: fields.tiers ?? (fields.engineKey === member.engineKey ? member.tiers : {}),
       ...engineFields(fields.engineKey),
       engineBinding: mockEngineBinding(fields.engineKey, engineSpaceId ?? member.engineBinding?.spaceId),
     } : fields)

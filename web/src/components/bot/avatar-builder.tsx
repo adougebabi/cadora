@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from 'react'
-import { Check, Palette, RotateCcw, Shuffle } from 'lucide-react'
+import { Check, RotateCcw, Shuffle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { ActionRow, Segmented } from '@/components/patterns'
@@ -53,16 +53,6 @@ function AvatarPanel({ tabsId, value, selected, className, children }: {
       {selected === value && children}
     </div>
   )
-}
-
-export function AvatarBuilder({ bot }: { bot: Bot }) {
-  const [open, setOpen] = useState(false)
-  return <>
-    <Button className="w-full" variant="outline" size="touch" onClick={() => setOpen(true)}>
-      <Palette />搭配头像
-    </Button>
-    {open && <AvatarDialog key={bot.id} bot={bot} close={() => setOpen(false)} />}
-  </>
 }
 
 export function AvatarDialog({ bot, close }: { bot: Bot; close: () => void }) {

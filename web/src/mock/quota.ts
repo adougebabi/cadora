@@ -3,7 +3,7 @@
 // to see the timeout and no-runs states.
 import { codexPause, apiStops, apiResetAt } from './data'
 import { ApiError } from '@/lib/http'
-import type { AccountQuota, BotQuota, BotShare, LimitEvent, ProjectQuota, QuotaWindowKey, QuotaWindowView, TokenTotals } from '@/lib/types'
+import type { AccountQuota, Bot, BotQuota, BotShare, LimitEvent, ProjectQuota, QuotaWindowKey, QuotaWindowView, Space, TokenTotals } from '@/lib/types'
 
 const hour = 3_600_000
 const windows: Record<QuotaWindowKey, { label: string; ms: number; scale: number }> = {
@@ -93,19 +93,19 @@ function accounts(scale: number): AccountQuota[] {
   ]
 }
 
-const limits = (): LimitEvent[] => [
-  ...[apiStops[0], apiStops[2]].map((item): LimitEvent => ({
-    runId: 'R-' + item.id.slice(2), at: apiResetAt - 30 * 60_000, engine: 'API 引擎',
-    spaceName: item.spaceId === 'demo-node-ivory' ? '白砂演示节点' : '琥珀演示节点', source: 'engine', kind: item.failure,
+const limits = (): (LimitEvent & { botId: string })[] => [
+  ...[apiStops[0], apiStops[2]].map(item => ({
+    botId: 'mist-tide-dev-2', runId: 'R-' + item.id.slice(2), at: apiResetAt - 30 * 60_000, engine: 'API 引擎',
+    spaceName: item.spaceId === 'demo-node-ivory' ? '白砂演示节点' : '琥珀演示节点', source: 'engine' as const, kind: item.failure,
     detail: item.reason, raw: item.raw, resetAt: item.failure === 'rate' ? apiResetAt : undefined,
   })),
   {
-    runId: 'R-91088', at: Date.now() - 40 * 60_000, engine: 'Codex', spaceName: '琥珀演示节点', source: 'local', kind: 'text',
+    botId: 'mist-tide-dev-1', runId: 'R-91088', at: Date.now() - 40 * 60_000, engine: 'Codex', spaceName: '琥珀演示节点', source: 'local', kind: 'text',
     detail: codexPause.limitReason,
     raw: 'consecutive_failures=2, duration_seconds=120, commits=0, pause_seconds=2700', resetAt: codexPause.until,
   },
   {
-    runId: 'R-91061', at: Date.now() - 30 * hour, engine: 'Claude Code', spaceName: '白砂演示节点', source: 'engine', kind: 'rate_limit_event',
+    botId: 'mist-tide-dev-2', runId: 'R-91061', at: Date.now() - 30 * hour, engine: 'Claude Code', spaceName: '白砂演示节点', source: 'engine', kind: 'rate_limit_event',
     detail: '引擎报告窗口受限，账号未上报，5 小时窗口，剩余 0% / 上限 100%，详见 R-91061 的演示用量事件', resetAt: Date.now() - 27 * hour,
     raw: '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"five_hour","resetsAt":1797000000,"unifiedWindows":{"five_hour":{"utilization":1,"status":"rejected"}}}}',
   },
@@ -117,18 +117,38 @@ async function delay<T>(v: T): Promise<T> {
   return structuredClone(v)
 }
 
+function withoutUsage(account: AccountQuota): AccountQuota {
+  return { ...account, total: total([]), bots: [] }
+}
+
+function matchingAccounts(space: Space, engine: string, existing: AccountQuota[]): AccountQuota[] {
+  const matches = existing.filter(account => account.spaceId === space.id && account.engine === engine)
+  if (matches.length) return matches
+  if (!space.engines.some(item => item.name === engine && item.state !== 'missing')) return []
+  return [{
+    spaceId: space.id, spaceName: space.name, engine, state: 'unknown',
+    reason: '此账号还没有上报额度余额', windows: [], total: total([]), bots: [],
+  }]
+}
+
 export function projectQuota(_projectId: string, key: QuotaWindowKey): Promise<ProjectQuota> {
   const w = view(key)
   return delay({ window: w, accounts: accounts(windows[w.key].scale) })
 }
 
-export function botQuota(bot: { id: string; engine: string }, key: QuotaWindowKey): Promise<BotQuota> {
-  const w = view(key)
-  if (bot.engine.startsWith('脚本')) return delay({ botId: bot.id, engine: bot.engine, window: w, usage: total([]), accounts: [], limits: [], noQuota: true })
-  const mine = accounts(windows[w.key].scale).filter((a) => a.engine === bot.engine && (bot.engine === 'API 引擎' || a.bots.some((b) => b.botId === bot.id) || mode() === 'empty'))
-  const fallback: AccountQuota[] = mine.length
-    ? mine
-    : [{ spaceId: 'demo-node-amber', spaceName: '琥珀演示节点', engine: bot.engine, state: 'unknown', reason: `${bot.engine} 不返回订阅额度余量，只能看 token 消耗`, windows: [], total: total([]), bots: [] }]
-  const usage = total(mine.flatMap((a) => a.bots.filter((b) => b.botId === bot.id)))
-  return delay({ botId: bot.id, engine: bot.engine, window: w, usage, accounts: fallback, limits: limits().filter((l) => l.at >= w.start && l.engine === bot.engine && mine.some((a) => a.spaceName === l.spaceName)) })
+export function botQuota(bot: Bot, key: QuotaWindowKey, spaces: Space[]): Promise<BotQuota> {
+  const window = view(key)
+  const response = { botId: bot.id, engine: bot.engine, window }
+  if (bot.engine.startsWith('脚本')) return delay({ ...response, usage: total([]), accounts: [], limits: [], noQuota: true })
+  const existing = accounts(windows[window.key].scale).filter(account => account.engine === bot.engine)
+  const used = mode() === 'empty' ? [] : existing.filter(account => account.bots.some(row => row.botId === bot.id))
+  const spaceId = bot.engineBinding?.spaceId ?? bot.spaceId
+  const assigned = spaces.filter(space => spaceId ? space.id === spaceId : space.projects.includes(bot.projectId))
+  const selected = used.length ? used : assigned.flatMap(space => matchingAccounts(space, bot.engine, existing))
+  const visible = mode() === 'empty' ? selected.map(withoutUsage) : selected
+  const usage = total(visible.flatMap(account => account.bots.filter(row => row.botId === bot.id)))
+  const events = mode() === 'empty' ? [] : limits()
+    .filter(event => event.botId === bot.id && event.at >= window.start && event.at <= window.end)
+    .map(({ botId: _botId, ...event }) => event)
+  return delay({ ...response, usage, accounts: visible, limits: events })
 }

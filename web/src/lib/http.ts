@@ -79,6 +79,7 @@ export const httpApi = {
     call<import('./types').Overview>('GET', `/projects/${enc(id)}/overview`, undefined, signal),
   bots: (projectId: string) => call<Bot[]>('GET', `/projects/${enc(projectId)}/bots`),
   allBots: () => call<Bot[]>('GET', '/bots'),
+  botDetail: (id: string, signal: AbortSignal) => call<Bot & { activeTaskIds: string[] }>('GET', `/bots/${enc(id)}`, undefined, signal),
   tasks: (projectId: string) => call<WireTask[]>('GET', `/projects/${enc(projectId)}/tasks`).then(list => list.map(fromWireTask)),
   queue: (projectId: string) => call<QueueEntry[]>('GET', `/projects/${enc(projectId)}/queue`),
   moveTask: (taskId: string, input: { position?: number; top?: boolean }) =>
