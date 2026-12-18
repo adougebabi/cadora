@@ -1,3 +1,4 @@
+import { Chip } from '@/components/ui/chip'
 import { Action, Badge, ListRow, Text } from '@/components/patterns'
 import { Markdown } from '@/components/chat/markdown'
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -240,13 +241,8 @@ export default function InboxPage() {
             {desktop ? '全部标为已读' : '全部已读'}
           </Action>
         </header>
-        <div className="inbox-filters" role="group" aria-label="筛选收件箱">
-          {filters.map(({ id, label, count }) => (
-            <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}>
-              {label} <span>({count})</span>
-            </button>
-          ))}
-        </div>
+        <Chip className="inbox-filters" label="筛选收件箱" value={filter} onChange={setFilter}
+          items={filters.map(({ id, label, count }) => ({ value: id, label: <>{label} ({count})</> }))} />
       </div>
 
       <div className="inbox-content">

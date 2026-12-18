@@ -1,3 +1,4 @@
+import { Chip } from '@/components/ui/chip'
 import { useId, useState } from 'react'
 import { Tokens } from '@/components/quota'
 import { useTranslation } from 'react-i18next'
@@ -6,7 +7,6 @@ import { EngineLimit, ResetButton } from '@/components/engine-limit'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Pill, QueryView, TimeAgo } from '@/components/common'
-import { Segmented } from '@/components/patterns'
 import { useSpaces, useBotQuota } from '@/lib/queries'
 import { formatBeijingDateTime, replaceUtcWithBeijing } from '@/lib/wait-reason'
 import { isApiEngineName } from '@/lib/types'
@@ -21,9 +21,9 @@ function WindowSwitch({ value, onChange }: {
 }) {
   const { t } = useTranslation()
   return (
-    <Segmented label={t('quota.window')} value={value} onChange={onChange}
-      className="w-full [&>button]:flex-1"
-      options={[
+    <Chip label={t('quota.window')} value={value} onChange={onChange}
+      className="w-full"
+      items={[
         { value: '5h', label: t('quota.w5h') },
         { value: '24h', label: t('quota.w24h') },
         { value: '7d', label: t('quota.w7d') },

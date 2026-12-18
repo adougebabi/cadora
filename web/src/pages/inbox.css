@@ -43,31 +43,10 @@
 }
 
 .inbox-filters {
-  display: flex;
-  overflow-x: auto;
-  scrollbar-width: none;
   margin-inline: var(--ui-space-24);
-  border-block-end: 1px solid var(--ui-border-card);
+  padding-block: var(--ui-space-4);
 }
 
-.inbox-filters button {
-  flex: none;
-  min-block-size: var(--ui-control-h);
-  padding-inline: var(--ui-space-12);
-  border-block-end: var(--ui-focus-width) solid transparent;
-  color: var(--ui-ink-2);
-  font-size: var(--ui-text-2);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.inbox-filters button[aria-pressed="true"] {
-  border-block-end-color: var(--ui-primary-ink);
-  color: var(--ui-primary-ink);
-  font-weight: 600;
-}
-
-.inbox-filters button:focus-visible,
 .inbox-history-toggle:focus-visible,
 .inbox-card-details a:focus-visible {
   outline: var(--ui-focus-width) solid var(--ui-focus);
@@ -243,12 +222,6 @@
   border-block-start: 1px solid var(--ui-border-card);
 }
 
-@media (max-width: 768px), (pointer: coarse) {
-  .inbox-filters button {
-    min-block-size: var(--ui-control-h-touch);
-  }
-}
-
 @media (max-width: 768px) {
   .inbox-header {
     gap: var(--ui-space-4);
@@ -265,11 +238,6 @@
 
   .inbox-filters {
     margin-inline: var(--ui-space-8);
-  }
-
-  .inbox-filters button {
-    padding-inline: var(--ui-space-8);
-    font-size: var(--ui-text-3);
   }
 
   .inbox-content {

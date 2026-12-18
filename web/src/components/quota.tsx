@@ -1,3 +1,4 @@
+import { Chip } from '@/components/ui/chip'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronDown, RotateCw, TriangleAlert } from 'lucide-react'
@@ -5,7 +6,7 @@ import { EngineLimit, ResetButton } from '@/components/engine-limit'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Pill, QueryView, TimeAgo } from '@/components/common'
-import { Card, Segmented } from '@/components/patterns'
+import { Card } from '@/components/patterns'
 import { useAllBots, useSpaces, useProjectQuota } from '@/lib/queries'
 import { formatBeijingDateTime, replaceUtcWithBeijing } from '@/lib/wait-reason'
 import { isApiEngineName } from '@/lib/types'
@@ -26,9 +27,9 @@ function WindowSwitch({ value, onChange, fullWidth }: {
 }) {
   const { t } = useTranslation()
   return (
-    <Segmented label={t('quota.window')} value={value} onChange={onChange}
-      className={fullWidth ? 'w-full [--field-control-height:var(--ui-control-h-touch)] [&>button]:flex-1' : '[--field-control-height:var(--ui-control-h-touch)]'}
-      options={[
+    <Chip label={t('quota.window')} value={value} onChange={onChange}
+      className={fullWidth ? 'w-full' : undefined}
+      items={[
         { value: '5h', label: '5 小时' },
         { value: '24h', label: '24 小时' },
         { value: '7d', label: '7 天' },
