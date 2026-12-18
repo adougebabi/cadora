@@ -15,7 +15,7 @@ const footer = 'flex flex-wrap items-center justify-between gap-2'
 function ReplyHeader({ m, onTaskClick, title, children }: ReplyProps & { title: string; children?: ReactNode }) {
   const stopped = m.development?.state === 'stopped'
   return (
-    <ChatCardMeta>
+    <ChatCardMeta className="gap-x-(--ui-space-8)">
       <TaskCardHead chip={
         <Pill tone={stopped ? 'destructive' : 'success'} dot className="rounded-full [&_button]:text-inherit">
           <TaskRef id={m.taskId} title={title} onClick={onTaskClick} />
@@ -36,7 +36,7 @@ function Elapsed({ start }: { start: number }) {
     return () => clearInterval(timer)
   }, [])
   const seconds = Math.floor(Math.max(0, now - start) / 1000)
-  return <span className="ms-auto inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
+  return <span className="chat-card-summary-meta inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
     <Hourglass className="size-3.5" aria-hidden />已运行 {Math.floor(seconds / 60)}m {String(seconds % 60).padStart(2, '0')}s
   </span>
 }
@@ -46,14 +46,16 @@ export function DevelopmentCard({ m, data, onTaskClick }: ReplyProps & { data: N
   const [logs, setLogs] = useState(false)
   const [confirm, setConfirm] = useState(false)
   if (data.state === 'running') return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-muted px-4 py-2.5 text-sm">
-      <div className="min-w-0 [overflow-wrap:anywhere]">
-        <span className="me-2 inline-block size-2 rounded-full bg-running-ink ring-4 ring-running-ink/15" />
-        我正在开发 <TaskRef id={m.taskId} title={m.headline} onClick={onTaskClick} />
-        （{data.runtime} · 第 {data.attempt} 次运行） · {m.headline}
+    <ChatCard>
+      <div className="chat-card-summary">
+        <div className="chat-card-summary-main">
+          <span className="me-2 inline-block size-2 rounded-full bg-running-ink ring-4 ring-running-ink/15" />
+          我正在开发 <TaskRef id={m.taskId} title={m.headline} onClick={onTaskClick} />
+          （{data.runtime} · 第 {data.attempt} 次运行） · {m.headline}
+        </div>
+        <Elapsed start={data.startedAt} />
       </div>
-      <Elapsed start={data.startedAt} />
-    </div>
+    </ChatCard>
   )
   return (
     <ChatCard busy={act.isPending}>

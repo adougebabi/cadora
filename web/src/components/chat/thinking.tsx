@@ -1,3 +1,4 @@
+import { ChatCard } from './card'
 import { useTranslation } from 'react-i18next'
 import { taskStateMeta, toneDot } from '@/lib/status'
 import { cn } from '@/lib/utils'
@@ -7,18 +8,29 @@ import type { Bot, Task } from '@/lib/types'
 import { displayState } from '@/lib/queue'
 
 /** The current step on the chat background, shared by PM and project chats (design T-365). */
-export function ThinkingLine({ step, bot, name }: { step?: string; bot?: Bot; name: string }) {
+export function ThinkingLine({ step, bot, name, group }: { step?: string; bot?: Bot; name: string; group?: boolean }) {
   const { t } = useTranslation()
   const label = step ?? t('chat.thinkingNow')
+  const avatar = <BotAvatar bot={bot} role={bot?.role ?? 'pm'} mood="thinking" size={28} />
+  const content = <span data-testid="thinking-label" title={label} className="shimmer-text min-w-0 truncate font-medium">{label}</span>
+  if (group) return (
+    <div role="status" data-testid="thinking-line" data-state="running" className="chat-bot-row items-center">
+      <span data-slot="thinking-avatar" aria-hidden className="chat-bot-avatar">{avatar}</span>
+      <div className="chat-bot-content">
+        <ChatCard>
+          <span className="sr-only">{name}：</span>
+          {content}
+        </ChatCard>
+      </div>
+    </div>
+  )
   return (
     <div role="status" data-testid="thinking-line" data-state="running" className="flex h-11 min-w-0 items-center gap-2 text-base leading-6">
       <span className="sr-only">{name}：</span>
       <span data-slot="thinking-avatar" aria-hidden className="inline-flex size-7 shrink-0">
-        <BotAvatar bot={bot} role={bot?.role ?? 'pm'} mood="thinking" size={28} />
+        {avatar}
       </span>
-      <span data-testid="thinking-label" title={label} className="shimmer-text min-w-0 truncate font-medium">
-        {label}
-      </span>
+      {content}
     </div>
   )
 }

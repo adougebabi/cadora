@@ -1,3 +1,4 @@
+import './layout.css'
 import { Action } from '@/components/patterns'
 import { QuotaCard } from './quota-card'
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -207,6 +208,7 @@ export function MessageList({
   onFocusDecisionHandled,
   autoScroll = false,
   jumpOffset = 'bottom-24',
+  groupLayout,
 }: {
   directPm?: Bot
   messages: Message[]
@@ -217,6 +219,7 @@ export function MessageList({
   onFocusDecisionHandled?: () => void
   autoScroll?: boolean
   jumpOffset?: string
+  groupLayout?: boolean
 }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
@@ -330,7 +333,7 @@ export function MessageList({
 
   return (
     <MarkdownReferences.Provider value={references.standard}>
-    <ol ref={listRef} role="log" className="quote-log space-y-1 px-4 py-5 lg:px-6" aria-live="polite">
+    <ol ref={listRef} role="log" className={cn('quote-log space-y-1 py-5', groupLayout ? 'group-chat-column' : 'chat-column-inset')} aria-live="polite">
       {messages.map((m, i) => {
         const prev = messages[i - 1]
         const group = typeof m.conversationId === 'string' && m.conversationId.startsWith('group:')
@@ -666,14 +669,13 @@ function MessageRow({
   const hasCard = m.kind === 'text'
     ? !!quota || !!(!compact && m.retry && m.taskId)
     : !(compact && !framed && m.kind === 'decision' && m.resolved && (group || !m.chosen))
-  const width = hasCard ? chatCardMaxWidth : compact || groupText ? 'max-w-[85%]'
-    : group ? 'max-w-[52rem]' : 'max-w-[88%] lg:max-w-xl'
+  const width = group ? undefined : hasCard ? chatCardMaxWidth : compact ? 'max-w-[85%]' : 'max-w-[88%] lg:max-w-xl'
   const dispatch = group && (m.kind === 'dispatch' || m.kind === 'dispatch_batch') && m.author === 'pm'
   const name = m.author === 'system' ? '系统' : m.author === 'inbox' ? t('role.inbox') : bot?.name ?? (m.author === 'pm' ? 'PM Bot' : m.author.replace(/^bot:/, ''))
-  if (m.kind === 'progress') return <ThinkingLine step={currentThinkingStep(m)} bot={headerBot} name={headerBot?.name ?? name} />
+  if (m.kind === 'progress') return <ThinkingLine group={group} step={currentThinkingStep(m)} bot={headerBot} name={headerBot?.name ?? name} />
   return (
-    <div className="flex gap-2.5">
-      <div className="w-8 shrink-0">{head && !decisionResult && <div className={acceptance ? 'relative flex w-fit' : 'contents'}>
+    <div className={group ? 'chat-bot-row' : 'flex gap-2.5'}>
+      <div className={group ? 'chat-bot-avatar' : 'w-8 shrink-0'}>{head && !decisionResult && <div className={acceptance ? 'relative flex w-fit' : 'contents'}>
         <AuthorAvatar author={m.author} bot={headerBot} completed={!acceptance && task?.state === 'done' && task.botId === headerBot?.id} size={group ? 30 : 32} />
         {(acceptance === 'passed' || acceptance === 'failed') && (
           <span role="img" aria-label={acceptance === 'passed' ? '验收通过' : '验收未通过'} className={cn('pointer-events-none absolute -right-0.5 -bottom-0.5 grid size-3.5 place-items-center rounded-full text-[11px] leading-none font-bold ring-2 ring-background',
@@ -682,7 +684,7 @@ function MessageRow({
           </span>
         )}
       </div>}</div>
-      <div className={cn('min-w-0 flex-1', quoteSurface && 'quote-bot-lane', width)}>
+      <div className={cn(group ? 'chat-bot-content' : 'min-w-0 flex-1', quoteSurface && 'quote-bot-lane', width)}>
         {head && !decisionResult && (
           <div data-slot="message-head" className={cn("mb-1 flex flex-wrap items-center gap-x-2 gap-y-1", framed && "mb-1.5 gap-x-1.5")}>
             <span className="text-sm font-semibold [overflow-wrap:anywhere]">{headerBot?.name ?? name}</span>
@@ -690,7 +692,7 @@ function MessageRow({
               <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Crown className="size-3.5 text-warning-ink" aria-hidden />需求统筹 ·</span>
             ) : !group && bot && <Pill className="h-5" tone={bot.role === 'verify' ? 'success' : bot.role === 'dev' ? 'info' : 'primary'}>{t(`role.${bot.role}`)}</Pill>)}
             {reportRole && <span className="text-xs text-muted-foreground">· {reportRole} ·</span>}
-            {!quota && (!compact || framed || !!acceptance || !!development || groupText || mergeConfirmation || reportRole) && <TimeAgo at={m.at} />}
+            {!quota && (!compact || framed || !!acceptance || !!development || groupText || mergeConfirmation || reportRole) && <TimeAgo at={m.at} className={group && hasCard ? 'ms-auto whitespace-nowrap' : undefined} />}
           </div>
         )}
         {quote}
@@ -705,7 +707,7 @@ function MessageRow({
         {quota ? <QuotaCard quota={quota} detail={m.kind === 'text' ? m.detail : undefined} at={m.at} bot={lookup(quota.botId)} tasks={taskById} onTaskClick={onTaskClick} />
           : m.kind === 'text' && <TextBubble compact={compact} m={m} task={task} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} highlighted={!!(m.author === 'pm' && m.decisionId && m.draftState && highlightedDecision === m.decisionId)} />}
         {(m.kind === 'dispatch_batch' || m.kind === 'dispatch') && (
-          <DispatchCard items={m.kind === 'dispatch' ? [m] : m.items} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />
+          <DispatchCard group={group} items={m.kind === 'dispatch' ? [m] : m.items} taskById={taskById} lookup={lookup} onTaskClick={onTaskClick} />
         )}
         {m.kind === 'result' && (planVersion && task ? (
           <PlanCard m={m} task={task} version={planVersion} onTaskClick={onTaskClick} />
@@ -977,7 +979,7 @@ function Assignment({ item, lookup }: Pick<MessageLinks, 'lookup'> & { item: Dis
   )
 }
 
-function DispatchCard({ items, taskById, lookup, onTaskClick }: MessageLinks & { items: DispatchItem[]; taskById: Map<string, Task> }) {
+function DispatchCard({ group, items, taskById, lookup, onTaskClick }: MessageLinks & { group: boolean; items: DispatchItem[]; taskById: Map<string, Task> }) {
   const [open, setOpen] = useState(true)
   const [details, setDetails] = useState(false)
   const panelId = useId()
@@ -1005,7 +1007,7 @@ function DispatchCard({ items, taskById, lookup, onTaskClick }: MessageLinks & {
           className="flex min-h-11 w-full items-center gap-2 rounded-lg text-start focus-visible:ring-2 focus-visible:ring-ring @sm:gap-3">
           <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary-ink"><UsersRound className="size-5" /></span>
           <span className="min-w-0 flex-1">
-            <span className="block text-[15px] font-semibold">本批派工 · {items.length} 个任务</span>
+            <span className="block truncate text-[15px] font-semibold">本批派工 · {items.length} 个任务</span>
             <span className="block text-xs leading-5 text-muted-foreground text-pretty">全部已入队，按依赖顺序自动调度</span>
           </span>
           <span className="flex shrink-0 items-center gap-1 text-[13px] text-muted-foreground">
@@ -1013,11 +1015,11 @@ function DispatchCard({ items, taskById, lookup, onTaskClick }: MessageLinks & {
           </span>
         </button>
         <div id={panelId} hidden={!open} className="mt-3 text-[13px] [overflow-wrap:anywhere]">
-          <ul className="overflow-hidden rounded-lg border">
+          <ul className={cn('divide-y', !group && 'overflow-hidden rounded-lg border divide-y-0')}>
             {rows.map(({ item, label, dot }) => {
               const to = item.reassignedTo || item.to
               return (
-                <li key={item.taskId} className="relative flex items-center gap-1 bg-card px-1.5 border-b last:border-b-0 @md:gap-2 @md:px-2.5">
+                <li key={item.taskId} className={cn('relative flex items-center gap-1 px-1.5 @md:gap-2 @md:px-2.5', !group && 'border-b bg-card last:border-b-0')}>
                   <button type="button" onClick={() => onTaskClick?.(item.taskId)} title={label}
                     className="flex min-h-11 min-w-0 flex-1 items-center gap-1.5 py-2 text-start text-[13px] after:absolute after:inset-0 max-lg:leading-snug @md:gap-2 @md:text-sm">
                     <TaskCardHead row={{ gap: 'gap-1.5 @md:gap-2', title: 'font-normal @md:ms-2' }}
@@ -1597,15 +1599,16 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waiting, pending])
 
+  const group = conversationId.startsWith('group:')
   const hasContent = hasText || pending.length > 0
   const isEmpty = !hasContent && !isSending
   const canSend = hasContent && !isSending
   const sendLabel = waiting ? t('chat.sendWhenUploaded') : isSending ? t('chat.sending') : t('chat.send')
   return (
-    <div className="pb-safe sticky bottom-0 z-10 bg-background">
+    <div className={cn('pb-safe sticky bottom-0 z-10 bg-background', group && 'group-chat-composer max-[769px]:border-t')}>
       {top}
       <form
-        className="p-2 max-[769px]:border-t max-[769px]:px-4 max-[769px]:pb-4 lg:px-5 lg:pb-3"
+        className={cn('py-2 max-[769px]:pb-4 lg:pb-3', group ? 'group-chat-column' : 'chat-column-inset max-[769px]:border-t')}
         onSubmit={(e) => {
           e.preventDefault()
           submit()

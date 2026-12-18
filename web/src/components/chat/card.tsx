@@ -17,12 +17,16 @@ export function ChatCard({
   className,
   busy,
   bubble,
+  compact,
+  render,
   ...props
 }: {
   children: ReactNode
   className?: string
   busy?: boolean
   bubble?: boolean
+  compact?: boolean
+  render?: ComponentProps<typeof Card>['render']
   'data-core-card'?: 'anomaly' | 'acceptance'
   'data-decision-card'?: string
   'data-draft-highlighted'?: true
@@ -34,7 +38,7 @@ export function ChatCard({
       </div>
     )
   }
-  return <Card {...props} aria-busy={busy || undefined} className={cn('@container', className)}>{children}</Card>
+  return <Card {...props} render={render} aria-busy={busy || undefined} className={cn('@container', compact && 'chat-card-compact', className)}>{children}</Card>
 }
 
 export function ChatStatusHead({ avatar, name, at, label, icon, tone }: {
@@ -46,18 +50,18 @@ export function ChatStatusHead({ avatar, name, at, label, icon, tone }: {
   tone: 'success' | 'destructive'
 }) {
   return (
-    <header className="flex min-w-0 flex-wrap items-center gap-x-(--ui-space-8) gap-y-(--ui-space-4)">
+    <header className="chat-card-summary">
       {avatar && <span className="shrink-0">{avatar}</span>}
-      <span className="min-w-0 truncate font-semibold text-foreground" title={name}>{name}</span>
-      <Pill tone={tone} icon={icon}>{label}</Pill>
-      {Number.isFinite(at) && <span className="ms-auto whitespace-nowrap text-(length:--ui-text-3)"><TimeAgo at={at} /></span>}
+      <span className="chat-card-summary-main truncate font-semibold text-foreground" title={name}>{name}</span>
+      <Pill className="shrink-0" tone={tone} icon={icon}>{label}</Pill>
+      {Number.isFinite(at) && <span className="chat-card-summary-meta text-(length:--ui-text-3)"><TimeAgo at={at} /></span>}
     </header>
   )
 }
 
 export function ReportCard({ children }: { children: ReactNode }) {
   return (
-    <ChatCard className="[max-inline-size:var(--ui-card-w-report)]! gap-(--ui-space-12)! p-(--ui-space-16)!">
+    <ChatCard className="chat-report-card gap-(--ui-space-12)!">
       {children}
     </ChatCard>
   )
