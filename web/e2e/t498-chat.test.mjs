@@ -65,7 +65,7 @@ test('acceptance, investigation and reply cards retain reports, links and retry 
   const acceptance = chat('acceptance-card')
   assert.match(acceptance, /<ChatCardActions others=\{\[\s*\{ render: <DialogTrigger handle=\{reportDialog\}/)
   assert.match(acceptance, /<Dialog handle=\{reportDialog\}>[\s\S]*?\{checks\}/)
-  assert.match(chat('investigation'), /<ChatCardInset>[\s\S]*?render=\{<a href=\{api\.artifactUrl\(e\.artifact\)\} target="_blank" rel="noreferrer" \/>\}\s+nativeButton=\{false\}/)
+  assert.match(chat('investigation'), /<ReportCard>[\s\S]*?render=\{<a href=\{api\.artifactUrl\(e\.artifact\)\} target="_blank" rel="noreferrer" \/>\}\s+nativeButton=\{false\}/)
   const replies = chat('replies')
   assert.match(replies, /<ChatCardActions[\s\S]*?primary=\{!data\.resolved && !act\.isSuccess && !confirm \? \{\s*busy: act\.isPending,[\s\S]*?action: 'retry'/)
   assert.match(replies, /danger=\{!data\.resolved && !act\.isSuccess && confirm \? \{\s*busy: act\.isPending,[\s\S]*?action: 'skip'/)

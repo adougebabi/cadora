@@ -31,7 +31,9 @@ func (n *Node) probeEngines(ctx context.Context, probes []store.EngineProbe) {
 		if busy {
 			continue
 		}
+		n.wg.Add(1) // Run waits for it: the probe works in the space's temporary directory
 		go func(p store.EngineProbe) {
+			defer n.wg.Done()
 			defer func() {
 				n.mu.Lock()
 				delete(n.syncing, key)

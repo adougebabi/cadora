@@ -177,7 +177,7 @@ fi`
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go (&space.Node{Dir: nodeDir, Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)}).Run(ctx)
+	startNode(t, ctx, &space.Node{Dir: nodeDir, Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)})
 
 	waitState := func(id, want string) *model.Task {
 		t.Helper()
@@ -387,7 +387,7 @@ echo "做了页面"`
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go (&space.Node{Dir: nodeDir, Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)}).Run(ctx)
+	startNode(t, ctx, &space.Node{Dir: nodeDir, Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)})
 
 	deadline := time.Now().Add(30 * time.Second)
 	for {
@@ -458,7 +458,7 @@ func TestCodeDesignNoPreviewServiceFailsWithoutRetry(t *testing.T) {
 
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			go (&space.Node{Dir: nodeDir, Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)}).Run(ctx)
+			startNode(t, ctx, &space.Node{Dir: nodeDir, Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)})
 
 			deadline := time.Now().Add(20 * time.Second)
 			var got *model.Task
@@ -596,7 +596,7 @@ fi`
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go (&space.Node{Dir: nodeDir, Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)}).Run(ctx)
+	startNode(t, ctx, &space.Node{Dir: nodeDir, Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)})
 
 	waitState := func(id, want string) *model.Task {
 		t.Helper()

@@ -74,6 +74,10 @@ bots.unshift(
   { ...bots[4], id: 'cad-qa', projectId: 'cadora', name: '刻度 Bot', currentTaskId: 'T-91048', activity: '检查批次切换' },
 )
 
+const filterInvestigator = bots.find(bot => bot.id === 'cad-dev')!
+bots.push({ ...filterInvestigator, id: 'cad-filter-investigator', name: 'Codex Bot',
+  status: 'idle', currentTaskId: undefined, activity: undefined })
+
 const retryOutput = [
   '$ go test ./demo/approval/route_test.go -v',
   '=== RUN   TestDraftDirectReview',
@@ -138,11 +142,32 @@ const investigation = {
   conclusion: '两个项目共用了同一组批次选择，切换项目时需自动清空旧批次。',
 }
 
+const filterInvestigation = {
+  id: 'T-246', title: '切换项目旧的保留标签筛选',
+  conclusion: '两个项目只剩了一组筛选条件，切换项目时自动清空旧标签。',
+  reproduction: '切换项目时可稳定复现旧标签残留',
+}
+
+const filterEvidence = [
+  { id: 'T-244', title: '核对项目标签筛选规范', label: '读完规' },
+  { id: 'T-245', title: '确认项目切换时的筛选状态', label: '待代码确' },
+]
+const filterFollowUp = { id: 'T-247', title: '切换项目时清空旧标签筛选' }
+
 const cueClipsPlanSummary = '新增摘录索引及 2 个读写接口'
 
 export const tasks: Task[] = [
   exportPresetTask,
   knowledgeTask,
+  { id: filterInvestigation.id, title: filterInvestigation.title, summary: filterInvestigation.conclusion,
+    projectId: 'cadora', kind: 'investigate', state: 'done', botId: 'cad-filter-investigator',
+    criteria: [], deps: filterEvidence.map(source => source.id), reworkCount: 0, updatedAt: min(0.006), flags: [] },
+  ...filterEvidence.map((source): Task => ({
+    id: source.id, title: source.title, projectId: 'cadora', kind: 'investigate', state: 'done',
+    botId: 'cad-filter-investigator', criteria: [], deps: [], reworkCount: 0, updatedAt: min(6), flags: [],
+  })),
+  { ...filterFollowUp, projectId: 'cadora', kind: 'dev', state: 'triage', botId: 'cad-dev',
+    criteria: [], deps: [], reworkCount: 0, updatedAt: min(0.006), flags: [] },
   ...['批量导出观察摘录', '同步观察摘录到离线展册', '为摘录册自选封面'].map((title, index): Task => ({
     id: 'T-' + (91291 + index), projectId: 'mist-tide', kind: 'dev', title, state: 'canceled',
     parentId: index === 1 ? undefined : 'T-91028', botId: 'mist-tide-dev-1',
@@ -545,9 +570,11 @@ function reviewMessages(conversationId: string): Message[] {
   return [
     { id: conversationId + '-report', conversationId, author: 'bot:cad-dev', at: min(conversationId.startsWith('group:') ? 0.006 : 1.69),
       kind: 'investigation', taskId: investigation.id, title: investigation.title,
+      // The group copy is an older report: no reproduction line and nothing routed yet.
       report: { conclusion: investigation.conclusion, evidence_level: 'code',
-        evidence: [{ file: 'demo-ui/board/batch-filter.tsx', note: '现象复现：切换项目时可稳定复现旧批次残留' }] },
-      routed: { tasks: ['T-91247'], decisions: [], memories: [] } },
+        ...(conversationId === 'pm:cadora' && { reproduction: '切换项目时可稳定复现旧批次残留' }),
+        evidence: [{ file: 'demo-ui/board/batch-filter.tsx', note: '批次选择存在全局状态里，没有按项目分开' }] },
+      routed: conversationId === 'pm:cadora' ? { tasks: ['T-91247'], decisions: [], memories: [] } : undefined },
     { id: conversationId + '-commit', conversationId, author: 'bot:cad-dev', at: min(1.6), kind: 'result', phase: 'result', taskId: 'T-91048',
       headline: '已提交批次过滤的修改。', commit: { count: 2, branch: 'cadora/T-91048', sha: 'dbe41bc',
         ...(conversationId === 'group:cadora' && {
@@ -720,6 +747,11 @@ export const messages: Message[] = [
     id: 'cad-update-knowledge', conversationId: 'group:cadora', author: 'pm', kind: 'event', at: min(0.01),
     level: 'milestone', statusSummary: '知识写入成功', taskId: 'T-91050', text: '我把 T-91050 的交付模板合并到了 dev（11c29e2）',
   },
+  { id: 'cad-filter-investigation', conversationId: 'group:cadora', author: 'bot:cad-filter-investigator', at: min(0.006),
+    kind: 'investigation', taskId: filterInvestigation.id, title: filterInvestigation.title,
+    report: { conclusion: filterInvestigation.conclusion, reproduction: filterInvestigation.reproduction, evidence_level: 'code',
+      evidence: filterEvidence.map(source => ({ task_id: source.id, note: source.label })) },
+    routed: { tasks: [filterFollowUp.id], decisions: [], memories: [] } },
   { id: 'cad-plan-ready', conversationId: 'group:cadora', author: 'bot:cad-plan', at: min(0.003), kind: 'result',
     taskId: 'T-91060', phase: 'result', outcome: 'info', headline: '方案 v2 已完成，待确认', detail: cueClipsPlanSummary },
   { id: 'cad-p2', conversationId: 'pm:cadora', author: 'pm', at: min(6), kind: 'text', text: '我查了另外两项任务。\n\n1. T-91049 已跑满 11 次，送审路由检查仍未通过。我会等你调整重试上限。\n2. T-91048 正在验收，刻度 Bot 在检查切换项目后能否清空批次选择。' },

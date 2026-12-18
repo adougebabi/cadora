@@ -339,17 +339,19 @@ func (n *Node) hello(ctx context.Context) error {
 		}
 	}
 	n.mu.Unlock()
+	// Run waits for these too: a check still writing under the space directory (its temporary
+	// directory, a repository clone) once the node has stopped would race whoever removes it.
 	for _, w := range out.Knowledge {
-		go n.syncKnowledge(ctx, w)
+		n.wg.Go(func() { n.syncKnowledge(ctx, w) })
 	}
 	for _, w := range out.SiteAudits {
-		go n.siteAudit(ctx, w)
+		n.wg.Go(func() { n.siteAudit(ctx, w) })
 	}
 	for _, w := range out.Checks {
-		go n.checkProject(ctx, w)
+		n.wg.Go(func() { n.checkProject(ctx, w) })
 	}
 	if len(out.Targets) > 0 {
-		go n.watchTargets(ctx, out.Targets)
+		n.wg.Go(func() { n.watchTargets(ctx, out.Targets) })
 	}
 	if len(out.Probes) > 0 {
 		n.probeEngines(ctx, out.Probes)

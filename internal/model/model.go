@@ -728,7 +728,8 @@ type Screenshot struct {
 // engine, with its evidence files uploaded as artifacts.
 type Investigation struct {
 	Conclusion    string                  `json:"conclusion"`
-	EvidenceLevel string                  `json:"evidence_level"` // user | machine | external | code
+	Reproduction  string                  `json:"reproduction,omitempty"` // how the problem shows up, one line
+	EvidenceLevel string                  `json:"evidence_level"`         // user | machine | external | code
 	Evidence      []InvestigationEvidence `json:"evidence"`
 	Proposals     []InvestigationProposal `json:"proposals"`
 	Questions     []InvestigationQuestion `json:"questions"`
@@ -737,8 +738,9 @@ type Investigation struct {
 }
 
 type InvestigationEvidence struct {
-	File     string `json:"file"`
-	Note     string `json:"note"`
+	File     string `json:"file,omitempty"`
+	Note     string `json:"note,omitempty"`
+	TaskID   string `json:"task_id,omitempty"`  // an earlier task the conclusion rests on; the card links to it
 	Artifact string `json:"artifact,omitempty"` // set by the space once uploaded
 	Image    bool   `json:"image,omitempty"`
 }

@@ -846,8 +846,9 @@ export interface PrototypeCardMessage extends MessageBase {
 
 export interface InvestigationReport {
   conclusion: string
+  reproduction?: string
   evidence_level: 'user' | 'machine' | 'external' | 'code'
-  evidence?: { file: string; note: string; artifact?: string; image?: boolean }[]
+  evidence?: { file?: string; note?: string; task_id?: string; artifact?: string; image?: boolean }[]
   proposals?: { title: string; brief: string; criteria?: string[]; confidence: 'high' | 'low' }[]
   questions?: { question: string }[]
   need_evidence?: string[]

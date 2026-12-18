@@ -2408,11 +2408,12 @@
     "title": "排查工作区切换时的批次残留",
     "report": {
      "conclusion": "两个项目共用了同一组批次选择，切换项目时需自动清空旧批次。",
+     "reproduction": "切换项目时可稳定复现旧批次残留",
      "evidence_level": "code",
      "evidence": [
       {
        "file": "demo-ui/board/batch-filter.tsx",
-       "note": "现象复现：切换项目时可稳定复现旧批次残留"
+       "note": "批次选择存在全局状态里，没有按项目分开"
       }
      ]
     },
@@ -3318,11 +3319,12 @@
     "title": "排查工作区切换时的批次残留",
     "report": {
      "conclusion": "两个项目共用了同一组批次选择，切换项目时需自动清空旧批次。",
+     "reproduction": "切换项目时可稳定复现旧批次残留",
      "evidence_level": "code",
      "evidence": [
       {
        "file": "demo-ui/board/batch-filter.tsx",
-       "note": "现象复现：切换项目时可稳定复现旧批次残留"
+       "note": "批次选择存在全局状态里，没有按项目分开"
       }
      ]
     },
