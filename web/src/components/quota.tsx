@@ -6,10 +6,10 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Pill, QueryView, TimeAgo } from '@/components/common'
 import { Card, Segmented } from '@/components/patterns'
-import { useSpaces, useProjectQuota } from '@/lib/queries'
+import { useAllBots, useSpaces, useProjectQuota } from '@/lib/queries'
 import { formatBeijingDateTime, replaceUtcWithBeijing } from '@/lib/wait-reason'
 import { isApiEngineName } from '@/lib/types'
-import type { AccountQuota, QuotaWindowKey, QuotaWindowState, QuotaWindowView, TokenTotals } from '@/lib/types'
+import type { AccountQuota, Bot, QuotaWindowKey, QuotaWindowState, QuotaWindowView, TokenTotals } from '@/lib/types'
 
 const compact = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 })
 const full = new Intl.NumberFormat('zh-CN')
@@ -177,11 +177,23 @@ function AccountStatus({ account }: { account: AccountQuota }) {
 const stateLabels = {
   ok: { tone: 'success', label: '正常' },
   limited: { tone: 'warning', label: '额度受限' },
-  unknown: { tone: 'neutral', label: '额度余额未上报' },
+  unknown: { tone: 'neutral', label: '额度余额未知' },
 } as const
 
-function InstanceCard({ account, projectId }: { account: AccountQuota; projectId: string }) {
+/** Today's spend and last activity come from the instance's bots (Bot.costToday / Bot.lastSeen): the quota API has neither per instance. */
+function instanceActivity(account: AccountQuota, bots?: Bot[]) {
+  const rows = bots ? account.bots.map(share => bots.find(bot => bot.id === share.botId)).filter((bot): bot is Bot => !!bot) : []
+  const costs = rows.map(bot => bot.costToday).filter(Number.isFinite)
+  const seen = rows.map(bot => bot.lastSeen).filter(at => Number.isFinite(at) && at > 0)
+  return {
+    cost: costs.length ? costs.reduce((sum, cost) => sum + cost, 0) : undefined,
+    lastSeen: seen.length ? Math.max(...seen) : undefined,
+  }
+}
+
+function InstanceCard({ account, projectId, bots }: { account: AccountQuota; projectId: string; bots?: Bot[] }) {
   const state = stateLabels[account.state]
+  const activity = instanceActivity(account, bots)
   return (
     <Card as="article" width="wide" className="h-full min-w-0 [gap:var(--ui-space-8)]!">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -192,11 +204,15 @@ function InstanceCard({ account, projectId }: { account: AccountQuota; projectId
       <dl className="flex flex-wrap gap-x-5 gap-y-2 border-t pt-3 text-xs">
         <div>
           <dt className="text-muted-foreground">今日花费</dt>
-          <dd className="mt-1">账本未提供实例花费</dd>
+          <dd className="mt-1 tabular-nums" title="按本实例各 Bot 今日花费汇总">
+            {activity.cost != null ? '$' + activity.cost.toFixed(2) : <span className="text-muted-foreground">未知</span>}
+          </dd>
         </div>
         <div>
           <dt className="text-muted-foreground">最近活动</dt>
-          <dd className="mt-1">账本未提供活动时间</dd>
+          <dd className="mt-1">
+            {activity.lastSeen != null ? <TimeAgo at={activity.lastSeen} className="text-foreground" /> : <span className="text-muted-foreground">未知</span>}
+          </dd>
         </div>
       </dl>
       <AccountStatus account={account} />
@@ -207,6 +223,7 @@ function InstanceCard({ account, projectId }: { account: AccountQuota; projectId
 export function ProjectQuotaSection({ projectId }: { projectId: string }) {
   const [win, setWin] = useState<QuotaWindowKey>('24h')
   const q = useProjectQuota(projectId, win)
+  const allBots = useAllBots()
   const daily = useProjectQuota(projectId, '24h')
   const [expanded, setExpanded] = useState(false)
   const foldedId = useId()
@@ -243,7 +260,7 @@ export function ProjectQuotaSection({ projectId }: { projectId: string }) {
             {!visible.length && <p className="text-sm text-muted-foreground">这个项目在所选时间窗没有引擎实例记录</p>}
             <ul className="grid min-w-0 gap-3 min-[769px]:grid-cols-2" data-quota-grid>
               {visible.slice(0, 2).map(account => (
-                <li key={accountKey(account)} className="min-w-0"><InstanceCard account={account} projectId={projectId} /></li>
+                <li key={accountKey(account)} className="min-w-0"><InstanceCard account={account} projectId={projectId} bots={allBots.data} /></li>
               ))}
             </ul>
             {folded.length > 0 && (

@@ -58,7 +58,7 @@ export default function ProjectSettingsPage() {
   const selectTab = (next: ProjectSettingsTab) =>
     void navigate({ search: { tab: next === 'members' ? undefined : next }, replace: true })
   const recheckButton = (
-    <Button variant="outline" size="header" aria-busy={recheck.isPending || undefined} disabled={!project.data || recheck.isPending} onClick={() => recheck.mutate(undefined, {
+    <Button variant="outline" size="header" className="max-[768px]:h-11 pointer-coarse:h-11" aria-busy={recheck.isPending || undefined} disabled={!project.data || recheck.isPending} onClick={() => recheck.mutate(undefined, {
       onSuccess: () => toast.success('已发起接入检查'),
       onError: error => toast.error(error.message),
     })}>
@@ -66,7 +66,7 @@ export default function ProjectSettingsPage() {
     </Button>
   )
   const addButton = (
-    <Button id="add-bot" variant="outline" size="header" disabled={!project.data} onClick={() => setAdding(true)}>
+    <Button id="add-bot" variant="outline" size="header" className="max-[768px]:h-11 pointer-coarse:h-11" disabled={!project.data} onClick={() => setAdding(true)}>
       <Plus />{desktop ? '添加 Bot' : '添加'}
     </Button>
   )
