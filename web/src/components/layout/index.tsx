@@ -150,7 +150,7 @@ function ShellLayout({ children }: { children: ReactNode }) {
             {!collapsed && <Panel defaultSize={316} minSize={300} maxSize={400}>{nav}</Panel>}
             {!collapsed && <Separator className="w-1 hover:bg-ring/40 focus-visible:bg-ring/60" />}
             <Panel id="content" className="min-w-0">
-              <main className="h-full min-w-0 overflow-y-auto bg-background">
+              <main className="relative h-full min-w-0 overflow-y-auto bg-background">
                 <CurrentProject.Provider value={pid ?? recent}><ContentErrorBoundary resetKey={path}>{children}</ContentErrorBoundary></CurrentProject.Provider>
               </main>
             </Panel>
@@ -168,7 +168,7 @@ function ShellLayout({ children }: { children: ReactNode }) {
         >
           {demoNotice}
           <DegradedNotice />
-          <main className="min-h-0 flex-1 overflow-y-auto">
+          <main className="relative min-h-0 flex-1 overflow-y-auto">
             <ContentErrorBoundary resetKey={path}>{children}</ContentErrorBoundary>
           </main>
           {isTabPath(path) && <MobileTabBar path={path} />}

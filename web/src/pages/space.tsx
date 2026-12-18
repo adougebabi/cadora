@@ -43,7 +43,7 @@ export default function SpacesPage() {
     next?.focus({ preventScroll: true })
   }, [spaces.data])
   return (
-    <div className="min-h-svh bg-[var(--ui-surface-1)] max-[769px]:relative">
+    <div className="min-h-full bg-[var(--ui-surface-1)]">
       {desktop ? (
         <DesktopPageHeader title={t('spaces.title')} subtitle="智能体槽位与空间资源"
           actions={
