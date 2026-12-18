@@ -56,7 +56,7 @@ func (n *Node) probe(parent context.Context, p store.EngineProbe) store.ProbeRes
 		out.Summary = p.Engine + " 在这台机器上不可用"
 		return out
 	}
-	dir, err := os.MkdirTemp("", "cadora-probe-*")
+	dir, err := os.MkdirTemp(n.tempDir(), "cadora-probe-*")
 	if err != nil {
 		out.Summary = "探测目录建不了：" + err.Error()
 		return out

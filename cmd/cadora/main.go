@@ -127,6 +127,7 @@ func serve(args []string) error {
 	seedName := fs.String("seed", "", "load a scenario into an empty database (demo)")
 	publicURL := fs.String("public-url", os.Getenv(brand.EnvPrefix+"PUBLIC_URL"), "address spaces use to reach this server (shown in join commands)")
 	fs.Parse(args)
+	ensureDataTempDir(*dir)
 
 	st, err := openStore(*dir)
 	if err != nil {
@@ -370,6 +371,7 @@ func spaceCmd(args []string) error {
 		fmt.Fprintf(os.Stderr, "joined as space %s; start it with `%s space run --data %s`\n", cfg.SpaceID, brand.Binary, *dir)
 		return nil
 	case "run":
+		ensureDataTempDir(*dir)
 		cfg, err := space.LoadConfig(*dir)
 		if err != nil {
 			return err
@@ -567,4 +569,22 @@ func healthcheck(args []string) error {
 		return fmt.Errorf("healthz: %s", res.Status)
 	}
 	return nil
+}
+
+// ensureDataTempDir keeps temporary files and Go build/test binaries inside <dataDir>/tmp when
+// TMPDIR/GOTMPDIR are not explicitly configured, avoiding restricted or noexec /tmp mounts.
+func ensureDataTempDir(dataDir string) {
+	if dataDir == "" {
+		return
+	}
+	tmp := filepath.Join(dataDir, "tmp")
+	if os.MkdirAll(tmp, 0o755) != nil {
+		return
+	}
+	if os.Getenv("TMPDIR") == "" {
+		os.Setenv("TMPDIR", tmp)
+	}
+	if os.Getenv("GOTMPDIR") == "" {
+		os.Setenv("GOTMPDIR", tmp)
+	}
 }
