@@ -196,11 +196,11 @@ export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,on
   </>
 }
 
-export function BotAvatar({role,mood,size=40,className,label,bot}:{role:Role|'inbox';seed?:number;shape?:string;mood?:AvatarMood;size?:number;className?:string;label?:string;bot?:Bot}){
+export function BotAvatar({role,mood,size=40,className,label,bot,still=false}:{role:Role|'inbox';seed?:number;shape?:string;mood?:AvatarMood;size?:number;className?:string;label?:string;bot?:Bot;still?:boolean}){
   const base=bot?roleIndex(bot):roleMap[role]
   const look=useBotLook(bot)
   return <span role={label?'img':undefined} aria-label={label} aria-hidden={!label} className={cn('inline-flex shrink-0',className)}>
-    <Portrait size={size} small={size === 24 ? false : undefined} base={base} look={look??presets[base]} mood={mood}/>
+    <Portrait size={size} small={size === 24 ? false : undefined} base={base} look={look??presets[base]} mood={mood} still={still}/>
   </span>
 }
 
@@ -212,14 +212,15 @@ export function PmUnreadDot() {
   )
 }
 
-export function MemberAvatar({ bot, size, label, completed, quotaLimited }: {
+export function MemberAvatar({ bot, size, label, completed, quotaLimited, still = false }: {
   bot: Bot
   size: number
   label?: string
   completed?: boolean
   quotaLimited?: boolean
+  still?: boolean
 }) {
-  return <BotAvatar bot={bot} role={bot.role} mood={memberAvatarMood(bot, completed, quotaLimited)} size={size} label={label}/>
+  return <BotAvatar bot={bot} role={bot.role} mood={memberAvatarMood(bot, completed, quotaLimited)} size={size} label={label} still={still}/>
 }
 
 export function InboxAvatar({size}:{size:number}){

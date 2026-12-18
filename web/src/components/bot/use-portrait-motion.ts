@@ -59,11 +59,8 @@ const orbit: Keyframe[] = Array.from({ length: 13 }, (_, i) => {
 })
 
 const poses: Record<AvatarMood, Pose> = {
-  // Slow breath and a barely-there sway; blinks come from the timer below.
-  idle: { duration: 4800, tracks: [
-    head([[0, 0], [.5, -1.3], [1, 0]]),
-    turn([[0, -1.2], [.5, 1.2], [1, -1.2]], 88),
-  ] },
+  // Idle and offline stay still to avoid running dozens of background infinite animations.
+  idle: { duration: 4800, tracks: [] },
   // Swaying with the beat, eyes leading towards each side and narrowing for a moment at the left end.
   working: { duration: 3000, tracks: [
     turn([[0, -6], [.12, -6], [.5, 6], [.62, 6], [1, -6]], 80, 1),
@@ -102,10 +99,28 @@ const poses: Record<AvatarMood, Pose> = {
     turn([[0, 0], [.25, 0], [.55, -2], [.85, 2], [1, 0]], 88),
     { selector: '.portrait-done-sparkles > *', frames: twinkle, duration: 1800, stagger: 1 / 4 },
   ] },
-  offline: { duration: 6200, tracks: [
-    { selector: '.portrait-head', frames: [{ transform: 'scaleY(1)', easing: ease }, { transform: 'scaleY(1.018)', easing: ease }, { transform: 'scaleY(1)' }] },
-    { selector: '.portrait-sleep-sparkles > *', frames: twinkle, duration: 5000, stagger: .3 },
-  ] },
+  offline: { duration: 6200, tracks: [] },
+}
+
+const visibilityCallbacks = new WeakMap<Element, (visible: boolean) => void>()
+let sharedVisibilityObserver: IntersectionObserver | null = null
+
+function observePortraitVisibility(el: Element, cb: (visible: boolean) => void) {
+  if (typeof IntersectionObserver === 'undefined') {
+    cb(true)
+    return () => {}
+  }
+  sharedVisibilityObserver ??= new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      visibilityCallbacks.get(entry.target)?.(entry.isIntersecting)
+    }
+  })
+  visibilityCallbacks.set(el, cb)
+  sharedVisibilityObserver.observe(el)
+  return () => {
+    visibilityCallbacks.delete(el)
+    sharedVisibilityObserver?.unobserve(el)
+  }
 }
 
 const keysOf = (list: Keyframe[]) => list.flatMap(frame => Object.keys(frame)).filter(key => !['offset', 'easing', 'composite'].includes(key))
@@ -120,6 +135,7 @@ export function usePortraitMotion(mood: AvatarMood, mini: boolean, active: boole
   const phase = useRef<number | null>(null)
   const previous = useRef<{ svg: SVGSVGElement; shape: string } | null>(null)
   const poseAnimations = useRef<Animation[]>([])
+  const visibleRef = useRef(true)
 
   useLayoutEffect(() => () => {
     poseAnimations.current.forEach(animation => animation.cancel())
@@ -130,12 +146,13 @@ export function usePortraitMotion(mood: AvatarMood, mini: boolean, active: boole
     const svg = root.current
     const shape = eyeShape[mood] ?? 'open'
     const before = previous.current
+    const animatedMood = active && !mini && mood !== 'idle' && mood !== 'offline'
     const blend = !!svg && before?.svg === svg
-    previous.current = svg && active && !mini ? { svg, shape } : null
+    previous.current = svg && animatedMood ? { svg, shape } : null
     const oldAnimations = poseAnimations.current
     const animations: Animation[] = []
     poseAnimations.current = animations
-    if (!svg || !active || mini) {
+    if (!svg || !animatedMood) {
       oldAnimations.forEach(animation => animation.cancel())
       return
     }
@@ -158,7 +175,10 @@ export function usePortraitMotion(mood: AvatarMood, mini: boolean, active: boole
       const loop = track?.duration ?? duration
       const start = phase.current * loop + index * (track?.stagger ?? 0) * loop - follow
       const motion = track && element.animate(track.frames, { duration: loop, iterations: Infinity, delay: -(((start % loop) + loop) % loop) })
-      if (motion) animations.push(motion)
+      if (motion) {
+        if (!visibleRef.current) motion.pause()
+        animations.push(motion)
+      }
       if (!from) continue
       // Ease from wherever the previous mood left this element into the new loop (or back to rest).
       const now = Number(motion?.currentTime ?? 0)
@@ -173,19 +193,39 @@ export function usePortraitMotion(mood: AvatarMood, mini: boolean, active: boole
     }
   }, [mood, mini, active, hasExpression, size])
 
-  const blinks = ['idle', 'working', 'thinking', 'waiting'].includes(mood)
+  const blinks = ['working', 'thinking', 'waiting'].includes(mood)
   useLayoutEffect(() => {
     const svg = root.current
-    if (!svg || !active || !hasExpression || !blinks) return
-    const interval = () => 3800 + Math.random() * 1800
+    if (!svg || !active || mini || !hasExpression) return
     let openTimer: number
+    let nextBlink: number
+    const interval = () => 3800 + Math.random() * 1800
     const blink = () => {
+      if (!visibleRef.current || !blinks) return
       svg.setAttribute('data-blinking', '')
       openTimer = window.setTimeout(() => svg.removeAttribute('data-blinking'), 100)
       nextBlink = window.setTimeout(blink, interval())
     }
-    let nextBlink = window.setTimeout(blink, interval())
+    if (blinks && visibleRef.current) {
+      nextBlink = window.setTimeout(blink, interval())
+    }
+    const unobserve = observePortraitVisibility(svg, (visible) => {
+      visibleRef.current = visible
+      if (visible) {
+        poseAnimations.current.forEach(a => a.play())
+        if (blinks) {
+          window.clearTimeout(nextBlink)
+          nextBlink = window.setTimeout(blink, interval())
+        }
+      } else {
+        poseAnimations.current.forEach(a => a.pause())
+        window.clearTimeout(nextBlink)
+        window.clearTimeout(openTimer)
+        svg.removeAttribute('data-blinking')
+      }
+    })
     return () => {
+      unobserve()
       window.clearTimeout(nextBlink)
       window.clearTimeout(openTimer)
       svg.removeAttribute('data-blinking')
