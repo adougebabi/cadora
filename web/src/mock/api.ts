@@ -771,10 +771,13 @@ export const api = {
     return { messageId: original.id }
   },
 
-  async act(taskId: string, action: string, reason?: string, source = '详情菜单') {
+  async act(taskId: string, action: string, reason?: string, acceptanceRun?: string, source = '详情菜单') {
     await wait(200)
     const t = taskById(taskId)
     if (!t) throw new ApiError(404, 'NOT_FOUND', `找不到任务 ${taskId}`)
+    if (acceptanceRun && (t.acceptanceResult?.runId !== acceptanceRun || t.state !== 'awaiting_merge')) {
+      throw new ApiError(409, 'ACCEPTANCE_CHANGED', '验收结果已更新，请查看当前任务')
+    }
     const group = `group:${t.projectId}`
     if (action === 'merge' || action === 'back') {
       const card = db.messages.findLast(m => m.kind === 'result' && m.conversationId === group && m.taskId === taskId &&
@@ -907,7 +910,7 @@ export const api = {
   async decide(decisionId: string, optionId: string) {
     await wait(200)
     if (optionId === 'skip' && decisionId === 'D-7') {
-      const task = await api.act('T-91016', 'skip', undefined, '决策卡片')
+      const task = await api.act('T-91016', 'skip', undefined, undefined, '决策卡片')
       return { stepSkip: task?.stepSkips?.at(-1) }
     }
     let chosenLabel: string | undefined

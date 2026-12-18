@@ -1,4 +1,4 @@
-import type { AcceptanceItem, AcceptanceResult } from './types'
+import type { AcceptanceItem, AcceptanceResult, ResultCardMessage, Task } from './types'
 
 // Structured verification results (T-328). Records and cards from before T-328 have none, and any field
 // may be missing or malformed: readAcceptance returns undefined for anything it cannot show item by item,
@@ -79,4 +79,36 @@ export function failedItems(a: AcceptanceResult): AcceptanceItem[] {
 /** Criteria nothing proved: neither passed nor failed, the person has to look. */
 export function unverifiedItems(a: AcceptanceResult): AcceptanceItem[] {
   return (a.items ?? []).filter(i => i.status === 'unverified')
+}
+
+export function acceptanceComparison(evidence: ResultCardMessage['evidence']) {
+  type Image = NonNullable<ResultCardMessage['evidence']>[number]
+  const targets = new Map<string, Partial<Record<'before' | 'after', Image>>>()
+  for (const image of evidence ?? []) {
+    if (image.kind !== 'screenshot' || !image.artifactId) continue
+    const phase = / · (改动前|改动后)(?: · \d+px)?$/.exec(image.label)
+    const side = image.comparison ?? (phase && (phase[1] === '改动前' ? 'before' : 'after'))
+    if (!side) continue
+    // Historical reports encode the phase in the label. Pair only the same target and viewport.
+    const target = phase ? image.label.slice(0, phase.index) : image.label.replace(/^(改动前|改动后).*$/, '')
+    const key = JSON.stringify([target, image.viewport])
+    const pair = targets.get(key) ?? {}
+    pair[side] ??= image
+    targets.set(key, pair)
+  }
+  return [...targets.values()].find(pair => pair.before && pair.after) ?? targets.values().next().value
+}
+
+export function eligibleAcceptanceDecision(m: ResultCardMessage) {
+  if (!m.conversationId.startsWith('group:') || m.phase !== 'result' || m.development || m.commit || m.unverifiedMerge) return
+  const result = readAcceptance(m.acceptanceResult)
+  if (result?.state === 'passed' && !result.autoMerge && !m.unverified && !result.unverified && !unverifiedItems(result).length) return result
+}
+
+export function acceptanceDecision(m: ResultCardMessage, task?: Task) {
+  const result = eligibleAcceptanceDecision(m)
+  if (!result) return
+  const explicit = m.actions?.some(action => action.id === 'merge')
+  const currentManualRun = result.runId && result.runId === task?.acceptanceResult?.runId && !task.acceptanceResult.autoMerge
+  if (explicit || currentManualRun) return result
 }

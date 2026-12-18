@@ -17,6 +17,14 @@ export function commitHref(repo: string | undefined, sha: string) {
   return /gitlab/i.test(base) ? `${base}/-/commit/${sha}` : `${base}/commit/${sha}`
 }
 
+export function compareHref(repo: string | undefined, from: string, to: string) {
+  if (!/^[a-f\d]{7,64}$/i.test(from) || !/^[a-f\d]{7,64}$/i.test(to)) return
+  const base = repoWebUrl(repo)
+  if (!base) return
+  if (/gitlab/i.test(base)) return `${base}/-/compare/${from}...${to}`
+  if (/github/i.test(base)) return `${base}/compare/${from}...${to}`
+}
+
 export function pullHref(repo: string | undefined, n: string) {
   const base = repoWebUrl(repo)
   if (!base) return

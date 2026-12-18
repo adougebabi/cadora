@@ -741,6 +741,7 @@ type Screenshot struct {
 	// Path is the page it shows (e.g. /#/p/demo/group), so a clickable preview can open the same page.
 	Path       string `json:"path,omitempty"`
 	ArtifactID string `json:"artifactId,omitempty"`
+	Comparison string `json:"comparison,omitempty"` // before or after, for visual evidence
 }
 
 // Investigation is what an investigation run hands back (design §7.8): report.json written by the

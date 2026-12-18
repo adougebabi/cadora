@@ -77,6 +77,18 @@ func TestOutsidePushSyncsWaitingTasksOnce(t *testing.T) {
 	if pmSaid(t, s, "任务流程外推送") != 1 {
 		t.Fatal("PM says the push was noticed, once")
 	}
+	msgs, err := s.Messages("group:demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	alert := msgs[len(msgs)-1]
+	payload, _ := alert.Body["anomaly"].(map[string]any)
+	if alert.Author != "pm" || alert.Body["level"] != "abnormal" || payload["base"] != "base000" || payload["head"] != "out1111" {
+		t.Fatalf("outside push alert = %+v", alert)
+	}
+	if summary, _ := payload["summary"].(string); !strings.Contains(summary, a.ID) || !strings.Contains(summary, b.ID) {
+		t.Fatalf("affected tasks in alert = %q", summary)
+	}
 	for _, id := range []string{a.ID, b.ID} {
 		if got := state(t, s, id); got.State != "verifying" {
 			t.Fatalf("%s syncs: %s", id, got.State)
@@ -155,6 +167,21 @@ func TestOutsidePushSyncHandsBackToDev(t *testing.T) {
 
 	if err := s.FinishRun(sp, syncA.RunID, store.RunResult{Outcome: "failed", Conflict: true, ConflictFiles: []string{"web/a.ts"}}); err != nil {
 		t.Fatal(err)
+	}
+	msgs, err := s.Messages("group:demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files []any
+	for _, message := range msgs {
+		alert, _ := message.Body["anomaly"].(map[string]any)
+		if alert["head"] == "out1111" {
+			conflicts, _ := alert["conflicts"].(map[string]any)
+			files, _ = conflicts[a.ID].([]any)
+		}
+	}
+	if len(files) != 1 || files[0] != "web/a.ts" {
+		t.Fatalf("conflicts in original push alert = %v", files)
 	}
 	got := state(t, s, a.ID)
 	if got.State != "ready" || got.ReworkCount != 0 || !strings.Contains(got.LastReport, "web/a.ts") {

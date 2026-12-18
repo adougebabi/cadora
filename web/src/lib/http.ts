@@ -131,7 +131,8 @@ export const httpApi = {
   },
   imageUrl: (id: string, download = false) => `/api/v1/images/${enc(id)}${download ? '?download=1' : ''}`,
   markRead: (conversationId: string) => call('POST', `/conversations/${enc(conversationId)}/read`),
-  act: (taskId: string, action: string, reason?: string) => call<Task>('POST', `/tasks/${enc(taskId)}/actions/${enc(action)}`, reason ? { reason } : undefined),
+  act: (taskId: string, action: string, reason?: string, acceptanceRun?: string) =>
+    call<Task>('POST', `/tasks/${enc(taskId)}/actions/${enc(action)}${acceptanceRun ? `?acceptanceRun=${enc(acceptanceRun)}` : ''}`, reason ? { reason } : undefined),
   decide: (decisionId: string, optionId: string) => call<{ stepSkip?: StepSkip }>('POST', `/decisions/${enc(decisionId)}/choose`, { option: optionId }),
   resolveInbox: (id: string) => call('POST', `/inbox/${enc(id)}/dismiss`),
   saveSettings: (projectId: string, patch: Partial<ProjectSettings>) => call('PATCH', `/projects/${enc(projectId)}/settings`, patch),
