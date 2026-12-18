@@ -208,13 +208,27 @@ func runIn(ctx context.Context, dir string, timeout time.Duration, name string, 
 	return string(out), err
 }
 
+// tempDir returns a writable directory under the space's data directory so cadora and its child
+// processes avoid relying on the system /tmp (which may be noexec or restricted). Falls back to
+// os.TempDir() when no space directory is configured.
+func (n *Node) tempDir() string {
+	if n == nil || n.Dir == "" {
+		return os.TempDir()
+	}
+	dir := filepath.Join(n.Dir, "space", "tmp")
+	if os.MkdirAll(dir, 0o755) == nil {
+		return dir
+	}
+	return os.TempDir()
+}
+
 // hostItem: the temporary directory lets programs run (go test builds its binaries there) and the data
 // directory has room for worktrees and builds.
 func (n *Node) hostItem() store.CheckItem {
 	var problems []string
-	if err := tmpExec(os.TempDir()); err != nil {
-		home, _ := os.UserHomeDir()
-		problems = append(problems, fmt.Sprintf("临时目录 %s 不能执行程序（%v），go test 等会失败：在配方或环境里设置 GOTMPDIR=%s", os.TempDir(), err, filepath.Join(home, ".cache", "cadora-gotmp")))
+	tmp := n.tempDir()
+	if err := tmpExec(tmp); err != nil {
+		problems = append(problems, fmt.Sprintf("临时目录 %s 不能执行程序（%v），go test 等会失败：请检查目录权限或挂载选项（noexec）", tmp, err))
 	}
 	if free := diskFree(n.Dir); free >= 0 && free < envMinDiskBytes {
 		problems = append(problems, fmt.Sprintf("数据目录 %s 只剩 %.1f GB，低于 %d GB，工作区和构建会失败", n.Dir, float64(free)/(1<<30), envMinDiskBytes>>30))

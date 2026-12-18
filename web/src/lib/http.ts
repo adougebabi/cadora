@@ -1,5 +1,5 @@
 // Client for the control plane API (/api/v1). Same surface as the mock in src/mock/api.ts.
-import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, Bot, BotPatch, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineApi, EngineApiInput, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderSettings, QueueEntry, Role, Run, Space, Spend, StepSkip, Task, TextMessage, Verification, KnowledgeView, Memory, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey } from './types'
+import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, Bot, BotPatch, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineApi, EngineApiInput, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderSettings, QueueEntry, Role, Run, Space, Spend, StepSkip, Task, TextMessage, Verification, KnowledgeView, Memory, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey, Rejection, RejectNote } from './types'
 import { apiInstanceKeyOf } from './types'
 import { clearSidebarCache } from './sidebar-cache'
 import { backoffDelay, dedupe, markInFlightStale } from './request'
@@ -178,6 +178,8 @@ export const httpApi = {
 
   prototypeInfo: (id: string) => call<PrototypeInfo>('GET', `/prototypes/${enc(id)}`),
   feedback: (taskId: string, text: string, images?: string[]) => call<Task>('POST', `/tasks/${enc(taskId)}/feedback`, { text, images }),
+  rejections: (taskId: string) => call<Rejection[]>('GET', `/tasks/${enc(taskId)}/rejections`),
+  reject: (taskId: string, notes: RejectNote[]) => call<Task>('POST', `/tasks/${enc(taskId)}/reject`, { notes }),
   createInvite: () => call<{ code: string; command: string; manual?: string }>('POST', '/spaces/invites'),
   /** Reassign to a bot (kept there), or 'auto' to hand it to the bot pool. */
   reassignTask: (taskId: string, botId: string, instanceId?: string) => call<WireTask>('PATCH', `/tasks/${enc(taskId)}`,

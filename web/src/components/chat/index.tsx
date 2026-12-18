@@ -594,17 +594,17 @@ function MessageRow({
               'rounded-ee-md text-[15px]',
               failed
                 ? 'border border-[color-mix(in_oklch,var(--destructive)_35%,var(--border))] bg-card text-foreground'
-                : quote ? 'quote-reply-bubble text-foreground' : 'border-0 bg-primary text-primary-foreground',
+                : quote ? 'quote-reply-bubble text-foreground' : 'border border-border bg-[var(--bg-user-bubble)] text-foreground',
             )}
           >
             {quote && <div className="min-w-0 px-1.5 pt-1.5">{quote}</div>}
-            {images.length > 0 && <BubbleImages images={images} tone={failed || quote ? 'card' : 'primary'} />}
+            {images.length > 0 && <BubbleImages images={images} tone="card" />}
             {hasText && (
               <div className={cn('px-3.5', images.length > 0 ? 'pt-0.5 pb-2' : 'py-2')}>
                 <MessageBody message={m} compact={compact}>
                   <Markdown
                     text={prefix ? m.text.slice(prefix.length) : m.text}
-                    tone={failed || quote ? 'card' : 'primary'}
+                    tone="card"
                     lead={prefix ? (draftDecisionId ? <span className="-mr-1">{mention}{mention && ' '}{reference}{' '}</span> : <>{mention}{mention && ' '}{reference}</>) : mention}
                     trail={!prefix && reference}
                   />
