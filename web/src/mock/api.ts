@@ -303,6 +303,13 @@ if (typeof window !== 'undefined') window.setTimeout(() => {
   notify()
 }, Math.max(0, seed.apiResetAt - Date.now()))
 
+const pmReviews = new Map<string, NonNullable<PrototypeInfo['pmReview']>>([
+  ['P-9', { verdict: 'back', at: Date.now() - 15 * 60_000, summary: '建议打回：手机上摘录按钮被状态标签挤到第二行，暗色还没有截图', notes: [
+    { category: 'visual', text: '375px 下「摘录」按钮被状态标签挤到第二行，按钮要和标题同一行' },
+    { category: 'process', text: '补暗色主题下的截图，列表、卡片、选中态都要有' },
+    { category: 'requirement', text: '浏览页缺「按展区筛选」，需求里写了要能按展区看' },
+  ] }],
+])
 const rejectCategoryName: Record<RejectCategory, string> = { visual: '视觉', requirement: '需求理解', regression: '回归', process: '流程', other: '其他' }
 const rejections = new Map<string, Rejection[]>([
   ['T-91021', [{ round: 1, by: 'me', at: Date.now() - 2 * 3600_000, notes: [
@@ -548,10 +555,19 @@ export const api = {
     const { taskId, version, state, note, branch, commitSha, screenshots, review } = delivery
     return respond<PrototypeInfo | null>({
       id, taskId, version, state, note, branch, commitSha, notes: review,
-      screenshots: screenshots ?? [], htmlArtifact: 'A-demo-proto', ...revisions.get(id),
+      screenshots: screenshots ?? [], htmlArtifact: 'A-demo-proto', ...revisions.get(id), pmReview: pmReviews.get(id),
     })
   },
   rejections: (taskId: string) => respond<Rejection[]>(rejections.get(taskId) ?? []),
+  async rejectWithPMReview(taskId: string) {
+    const task = taskById(taskId)
+    const review = task?.prototypeId ? pmReviews.get(task.prototypeId) : undefined
+    if (!task || !review?.notes?.length) throw new ApiError(409, 'STATE', 'PM 还没给这一版留意见')
+    const out = await this.reject(taskId, review.notes)
+    const list = rejections.get(taskId)
+    if (list?.length) list[list.length - 1].by = 'pm'
+    return out
+  },
   async reject(taskId: string, notes: RejectNote[]) {
     await wait(200)
     const task = taskById(taskId)

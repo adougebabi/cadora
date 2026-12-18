@@ -918,6 +918,8 @@ export interface PrototypeInfo {
   screenshots: PrototypeScreenshot[]
   /** A code-mode design's clickable preview (its entry page), served sandboxed. */
   siteUrl?: string
+  /** What PM made of this version (review_prototype): verdict, one line, and notes to send back. */
+  pmReview?: { verdict: 'pass' | 'back'; summary: string; notes?: RejectNote[]; at: number }
 }
 
 export interface Spend {

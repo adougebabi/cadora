@@ -180,6 +180,7 @@ export const httpApi = {
   feedback: (taskId: string, text: string, images?: string[]) => call<Task>('POST', `/tasks/${enc(taskId)}/feedback`, { text, images }),
   rejections: (taskId: string) => call<Rejection[]>('GET', `/tasks/${enc(taskId)}/rejections`),
   reject: (taskId: string, notes: RejectNote[]) => call<Task>('POST', `/tasks/${enc(taskId)}/reject`, { notes }),
+  rejectWithPMReview: (taskId: string) => call<Task>('POST', `/tasks/${enc(taskId)}/reject-with-pm-review`),
   createInvite: () => call<{ code: string; command: string; manual?: string }>('POST', '/spaces/invites'),
   /** Reassign to a bot (kept there), or 'auto' to hand it to the bot pool. */
   reassignTask: (taskId: string, botId: string, instanceId?: string) => call<WireTask>('PATCH', `/tasks/${enc(taskId)}`,
