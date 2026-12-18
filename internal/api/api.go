@@ -110,6 +110,7 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		return map[string]any{"user": ses.User, "csrf": ses.CSRF, "version": s.Version, "product": brand.Name}, nil
 	})
 	s.providerRoutes(a)
+	s.modelTierRoutes(a)
 	a("GET /api/v1/projects", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) { return s.Store.Projects() })
 	a("GET /api/v1/projects/{p}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return s.Store.Project(r.PathValue("p"))

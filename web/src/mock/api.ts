@@ -2,7 +2,8 @@ import { blockedTasks } from '@/lib/engine-impact'
 // Local data source for demo pages, including mutations and change notifications.
 import * as seed from './data'
 import type { Rejection, RejectCategory, RejectNote } from '@/lib/types'
-import { demoCredentials, isDemoEntry } from './config'
+import { demoCredentials, demoStorageKey, isDemoEntry } from './config'
+import type { GlobalTiers } from '@/lib/model-tiers'
 import { addQuotedReplies } from './quoted-replies'
 import { detailTasks } from './task-detail'
 import * as mockQuota from './quota'
@@ -168,6 +169,25 @@ for (const task of [...db.tasks, ...db.detailTasks]) {
 let seq = 92000
 const nextId = (p: string) => `${p}${++seq}`
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+const modelTiersKey = demoStorageKey('settings:model-tiers-by-engine')
+const legacyTiersKey = demoStorageKey('settings:model-tiers')
+function readMockTiers(): GlobalTiers {
+  try {
+    const saved = JSON.parse(localStorage.getItem(modelTiersKey) ?? 'null') as GlobalTiers | null
+    if (saved && typeof saved === 'object') return saved
+    // The first prototype kept one engine per size.
+    const legacy = JSON.parse(localStorage.getItem(legacyTiersKey) ?? 'null') as Record<string, { engine?: string; model?: string; effort?: string }> | null
+    const out: GlobalTiers = {}
+    for (const [size, tier] of Object.entries(legacy ?? {})) {
+      if (!tier?.engine || !tier.model || (size !== 'small' && size !== 'medium' && size !== 'large')) continue
+      out[tier.engine] = { ...out[tier.engine], [size]: { model: tier.model, effort: tier.effort ?? '' } }
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
 const mockSpend = (projectId: string) => ({
   day: '', cost: projectId === 'mist-tide' ? 2.64 : projectId === 'cadora' ? 1.37 : 0.19, runs: projectId === 'mist-tide' ? 11 : 6, minutes: projectId === 'mist-tide' ? 70 : 58, pmTokens: 42000, pmInput: 38000, pmCached: 30400,
   budget: db.projects.find((p) => p.id === projectId)?.settings.dailyBudget ?? 0,
@@ -983,6 +1003,13 @@ export const api = {
   },
 
   provider: () => respond(providerView()),
+  // Global model tiers persist in the browser, so a saved choice survives a reload of the mock preview.
+  modelTiers: () => respond<GlobalTiers>(readMockTiers()),
+  async saveModelTiers(tiers: GlobalTiers) {
+    await wait(200)
+    localStorage.setItem(modelTiersKey, JSON.stringify(tiers))
+    return readMockTiers()
+  },
   engines: () =>
     respond<EngineChoice[]>([
       ...Object.entries(labels).map(([key, label]) => ({
