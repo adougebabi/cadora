@@ -31,6 +31,8 @@ const tabs = [
   { value: 'projects', label: '项目', Content: ProjectsSettings },
 ] as const
 
+const settingsWidth = 'mx-auto w-full min-w-0 min-[769px]:w-4/5'
+
 export default function SettingsPage() {
   const desktop = useIsDesktop('(min-width: 769px)')
   const currentProject = useContext(CurrentProject)
@@ -47,7 +49,7 @@ export default function SettingsPage() {
     }}>
       <div className="sticky top-0 z-20 border-b bg-background min-[769px]:border-0">
         {desktop ? (
-          <header className="px-(--ui-space-24) pt-(--ui-space-20) pb-(--ui-space-8)">
+          <header className={`${settingsWidth} pt-(--ui-space-20) pb-(--ui-space-8)`}>
             <h1 className="flex min-w-0 items-baseline gap-1 text-(length:--ui-text-1) font-semibold tracking-tight">
               <span className="min-w-0 truncate font-medium text-muted-foreground" title={projectName}>{projectName}</span>
               <span className="shrink-0">/ 设置</span>
@@ -55,11 +57,11 @@ export default function SettingsPage() {
             <p className="mt-1 text-(length:--ui-text-3) text-muted-foreground">管理系统偏好、引擎与全局模型档位</p>
           </header>
         ) : <MobilePageHeader title="设置" />}
-        <div className="px-(--ui-space-12) min-[769px]:px-(--ui-space-8)">
+        <div className={`${settingsWidth} px-(--ui-space-12) min-[769px]:px-0`}>
           <SettingsTabs label="全局设置" items={tabs} value={section} />
         </div>
       </div>
-      <TabsContent key={section} value={section} className="w-full min-w-0 px-(--ui-space-12) py-(--ui-space-20) sm:px-(--ui-space-24) sm:py-(--ui-space-24) [&_[data-pattern-card=wide]]:[max-inline-size:none]!">
+      <TabsContent key={section} value={section} className={`${settingsWidth} px-(--ui-space-12) py-(--ui-space-20) sm:px-(--ui-space-24) sm:py-(--ui-space-24) min-[769px]:px-0 [&_[data-pattern-card=wide]]:[max-inline-size:none]!`}>
         <Content />
       </TabsContent>
     </Tabs>
