@@ -1,4 +1,5 @@
 import { AvatarDialog } from './avatar-builder'
+import { Tabs as TabsPrimitive } from '@base-ui/react/tabs'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMatch, useNavigate } from '@tanstack/react-router'
@@ -7,8 +8,7 @@ import { ChevronDown, ChevronRight, Palette, Pencil, Trash2, TriangleAlert } fro
 import { Button } from '@/components/ui/button'
 import { Chip, Control, Field, SwitchField } from '@/components/patterns'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
-import { SettingsTabs } from '@/components/ui/settings-tabs'
-import { Tabs, TabsContent } from '@/components/ui/tabs'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Pill, StatusDot } from '@/components/common'
 import { MemberAvatar } from './avatar'
 import { isRunningTask } from '@/lib/queue'
@@ -19,7 +19,7 @@ import { instanceStatus } from '@/lib/types'
 import { EngineBinding } from './engine-binding'
 import { useUi } from '@/store/ui'
 import type { Bot, TaskSize } from '@/lib/types'
-import { BotQuotaCard } from '@/components/quota'
+import { BotQuotaCard } from './quota'
 import { TierTable } from './tier-table'
 import { ReviewHours } from './review-hours'
 import { DeleteBotContent, useBotWork, useDeleteFlow } from './delete-bot'
@@ -42,7 +42,7 @@ export function BotSheet() {
   const bots = useAllBots(!!id)
   const bot = bots.data?.find(b => b.id === id && (!settingsBot || b.projectId === settings?.params.pid))
   const close = () => {
-    if (settingsBot) void navigate({ search: ({ tab, avatar }) => ({ tab, avatar }), replace: true })
+    if (settingsBot) void navigate({ search: ({ avatar }) => ({ avatar }), replace: true })
     openBot(null)
   }
   const editingAvatar = !!bot && avatarBot === bot.id
@@ -233,9 +233,18 @@ function BotDetail({ bot, onClose, onNavigate, onEditAvatar, settingsTab, onSett
             checked={bot.enabled} disabled={bot.deleted || update.isPending}
             onCheckedChange={(enabled) => update.mutate({ id: bot.id, patch: { enabled } }, { onError: error => toast.error(error.message) })} />
         </div>
-        <div className="mt-2">
-          <SettingsTabs label={t('bot.title')} items={detailTabs} value={tab} equal />
-        </div>
+        <TabsList aria-label={t('bot.title')} variant="line"
+          className="relative mt-2 grid w-full grid-cols-2 gap-0 p-0 group-data-horizontal/tabs:h-auto min-[769px]:border-b">
+          {detailTabs.map(({ value, label }) => (
+            <TabsTrigger key={value} value={value}
+              className="group/bot-tab h-(--ui-control-h-touch) min-w-11 rounded-none px-0 after:hidden data-active:text-primary-ink dark:data-active:text-primary-ink focus-visible:outline-offset-[-3px]">
+              <span className="inline-flex items-center max-[769px]:h-(--ui-control-h-compact) max-[769px]:rounded-full max-[769px]:px-(--ui-space-12) max-[769px]:group-data-active/bot-tab:bg-primary max-[769px]:group-data-active/bot-tab:text-primary-foreground">
+                {label}
+              </span>
+            </TabsTrigger>
+          ))}
+          <TabsPrimitive.Indicator className="pointer-events-none absolute bottom-0 left-0 hidden h-0.5 w-(--active-tab-width) translate-x-(--active-tab-left) bg-primary motion-safe:transition-[translate,width] motion-safe:duration-[360ms] min-[769px]:block" />
+        </TabsList>
       </header>
 
       <div ref={scroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-3 pb-[max(var(--ui-space-12),env(safe-area-inset-bottom))] [scrollbar-gutter:stable] sm:px-6">

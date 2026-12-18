@@ -59,7 +59,7 @@ export const bots: Bot[] = [
   { id: 'mist-tide-pm', projectId: 'mist-tide', role: 'pm', name: '雾灯 PM', engine: '云砾编程', engineKey: 'api:2', model: 'deepseek-chat', status: 'idle', lastSeen: min(2), costToday: 1.48, enabled: true, avatar: { seed: 7, shape: 'squircle' } },
   { id: 'mist-tide-design-1', slotLimit: 1, projectId: 'mist-tide', role: 'design', name: '珊枝 Bot', engine: 'Claude Code', engineKey: 'claude', spaceId: 'demo-node-amber', status: 'waiting', currentTaskId: 'T-91022', lastSeen: min(18), costToday: 0, enabled: true, avatar: { seed: 31, shape: 'blob' }, activity: '等你看原型' },
   { id: 'mist-tide-dev-1', slotLimit: 2, projectId: 'mist-tide', role: 'dev', name: '页帆 Bot', engine: 'Codex', engineKey: 'codex', spaceId: 'demo-node-amber', status: 'stuck', currentTaskId: 'T-91018', lastSeen: min(40), costToday: 0, enabled: true, avatar: { seed: 12, shape: 'round' }, activity: '额度暂停到期后重新排队' },
-  { id: 'mist-tide-dev-2', slotLimit: 2, projectId: 'mist-tide', role: 'dev', name: '砾印 Bot', engine: 'Claude Code', engineKey: 'claude', spaceId: 'demo-node-ivory', status: 'working', currentTaskId: 'T-91019', lastSeen: min(1), costToday: 0.23, enabled: true, avatar: { seed: 5, shape: 'round' }, activity: '正在为展签预览请求加超时', tiers: { small: { model: 'haiku', effort: 'medium' }, medium: { model: 'sonnet', effort: 'medium' }, large: { model: 'opus', effort: 'medium' } } },
+  { id: 'mist-tide-dev-2', slotLimit: 2, projectId: 'mist-tide', role: 'dev', name: '砾印 Bot', engine: 'Claude Code', engineKey: 'claude', spaceId: 'demo-node-ivory', status: 'working', currentTaskId: 'T-91019', lastSeen: min(1), costToday: 0.23, enabled: true, avatar: { seed: 5, shape: 'round' }, activity: '正在为展签预览请求加超时' },
   { id: 'mist-tide-verify-1', slotLimit: 1, projectId: 'mist-tide', role: 'verify', name: '贝尺 Bot', engine: '脚本 + Playwright', spaceId: 'demo-node-ivory', status: 'working', currentTaskId: 'T-91020', lastSeen: min(1), costToday: 0.33, enabled: true, avatar: { seed: 44, shape: 'squircle' }, activity: '跑到第 7/9 项检查' },
   { id: 'sand-bell-pm', projectId: 'sand-bell', role: 'pm', name: '星砂 PM', engine: '', engineKey: '', status: 'idle', lastSeen: hr(5), costToday: 0.21, enabled: true, avatar: { seed: 3, shape: 'squircle' } },
   { id: 'sand-bell-dev-1', slotLimit: 2, projectId: 'sand-bell', role: 'dev', name: '砂盘 Bot', engine: 'OpenCode', engineKey: 'opencode', model: 'glm-4.6', spaceId: 'demo-node-amber', status: 'idle', lastSeen: hr(5), costToday: 0, enabled: true, avatar: { seed: 21, shape: 'blob' } },
@@ -72,8 +72,6 @@ bots.unshift(
   { ...bots[2], id: 'cad-ops', projectId: 'cadora', name: '浮标 Bot', currentTaskId: 'T-91049', activity: '等你增加送审重试额度' },
   { ...bots[1], id: 'cad-design', projectId: 'cadora', name: '云尺 Bot', currentTaskId: 'T-91248' },
   { ...bots[4], id: 'cad-qa', projectId: 'cadora', name: '刻度 Bot', currentTaskId: 'T-91048', activity: '检查批次切换' },
-  { ...bots[4], id: 'cad-qa-2', projectId: 'cadora', name: '验收-2', status: 'idle', currentTaskId: undefined, activity: undefined, costToday: 0, enabled: false },
-  { ...bots[1], id: 'cad-design-2', projectId: 'cadora', name: '设计-2', status: 'idle', currentTaskId: undefined, activity: undefined, costToday: 0, enabled: false },
 )
 
 const filterInvestigator = bots.find(bot => bot.id === 'cad-dev')!

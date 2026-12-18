@@ -7,12 +7,37 @@ import { CopyCommand, EmptyState, PageHeader, Pill, QueryView, Section, StatusDo
 import { Action, Card, EmptyState as PatternEmptyState } from '@/components/patterns'
 import { AddBotSheet, engineSpaces } from '@/components/bot/add-bot'
 import { DocsSection } from '@/components/setup/docs-card'
-import { fixCommands } from '@/components/setup/check-repair'
 import { useTeam, useEngines, useProject, useProjectChecks, useRecheck, useSpaces, useToggleSpace } from '@/lib/queries'
 import { spaceStateTone } from '@/lib/status'
 import { cn } from '@/lib/utils'
 import { useUi } from '@/store/ui'
 import type { CheckKey, Project, ProjectCheck } from '@/lib/types'
+
+/** The host of a git URL (github.com when it cannot tell). */
+function repoHost(repo: string) {
+  const m = repo.match(/^[a-z+]+:\/\/(?:[^@/]+@)?([^/:]+)/i) ?? repo.match(/^[^@\s]+@([^:]+):/)
+  return m?.[1] ?? 'github.com'
+}
+
+const isSsh = (repo: string) => !/^https?:\/\//i.test(repo)
+
+/** Commands that fix a failed check, run on the space's machine. */
+function fixCommands(key: CheckKey, repo: string) {
+  const host = repoHost(repo)
+  switch (key) {
+    case 'read':
+    case 'push':
+      return isSsh(repo) ? `cat ~/.ssh/id_ed25519.pub || ssh-keygen -t ed25519\nssh -T git@${host}` : `gh auth login --hostname ${host}\ngh auth setup-git`
+    case 'gh':
+      return `gh auth login --hostname ${host}`
+    case 'pm':
+      return 'mkdir -p ~/.local/bin && corepack enable --install-directory ~/.local/bin pnpm yarn'
+    case 'browser':
+      return 'sudo npx -y playwright@1.58.0 install-deps chromium\nnpx -y playwright@1.58.0 install chromium'
+    default:
+      return ''
+  }
+}
 
 export default function SetupPage() {
   const { t } = useTranslation()

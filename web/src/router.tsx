@@ -32,10 +32,7 @@ const groupRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid
   label: typeof s.label === 'string' && s.label.trim() ? s.label : undefined,
 }), component: lazyRouteComponent(() => import('@/pages/group')) })
 const taskRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/task/$tid', component: lazyRouteComponent(() => import('@/pages/task')) })
-export type ProjectSettingsTab = 'members' | 'workflow' | 'repository' | 'quota'
-
-const projectSettingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/settings', validateSearch: (s): { avatar?: string; bot?: string; botTab?: 'quota'; tab?: ProjectSettingsTab } => ({
-  tab: s.tab === 'workflow' || s.tab === 'repository' || s.tab === 'quota' || s.tab === 'members' ? s.tab : undefined,
+const projectSettingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p/$pid/settings', validateSearch: (s): { avatar?: string; bot?: string; botTab?: 'quota' } => ({
   avatar: typeof s.avatar === 'string' ? s.avatar : undefined,
   bot: typeof s.bot === 'string' ? s.bot : undefined,
   botTab: typeof s.bot === 'string' && s.botTab === 'quota' ? 'quota' : undefined,
