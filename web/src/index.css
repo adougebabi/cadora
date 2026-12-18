@@ -655,7 +655,7 @@ main:has(> .settings-page) { overscroll-behavior-y: contain; }
 
 .quote-reply-bubble {
   border-color: color-mix(in oklch, var(--primary) 20%, var(--border));
-  background-color: color-mix(in oklch, var(--primary) 9%, var(--card));
+  background-color: var(--bg-user-bubble);
 }
 
 .quote-toolbar,
