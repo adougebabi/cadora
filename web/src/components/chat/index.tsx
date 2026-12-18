@@ -1,7 +1,7 @@
 import { Action } from '@/components/patterns'
 import { QuotaCard } from './quota-card'
 import { useIsDesktop } from '@/lib/use-desktop'
-import { Component, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { Component, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
@@ -62,7 +62,7 @@ function useBotLookup(projectId?: string) {
 }
 
 /** Avatar for any author; bots open their detail sheet when tapped. */
-export function AuthorAvatar({ author, bot, completed, size = 32 }: { completed?: boolean; author: Author; bot?: Bot; size?: number }) {
+export function AuthorAvatar({ author, bot, completed, size = 32, still = true }: { completed?: boolean; author: Author; bot?: Bot; size?: number; still?: boolean }) {
   const { t } = useTranslation()
   const openBot = useUi((s) => s.openBot)
   if (author === 'system') return <span className="grid place-items-center rounded-full bg-muted text-muted-foreground" style={{ width: size, height: size }}><Bell className="size-4" aria-hidden /></span>
@@ -70,7 +70,7 @@ export function AuthorAvatar({ author, bot, completed, size = 32 }: { completed?
   if (!bot) return <span className="inline-block rounded-full bg-muted" style={{ width: size, height: size }} />
   return (
     <button data-slot="message-avatar" onClick={() => openBot(bot.id)} aria-label={t('bot.open', { name: bot.name })} className="relative rounded-full outline-none after:absolute after:inset-[-6px] max-lg:after:inset-y-0 max-lg:after:inset-x-[-7px] focus-visible:ring-3 focus-visible:ring-ring/50">
-      <MemberAvatar bot={bot} completed={completed} size={size} />
+      <MemberAvatar bot={bot} completed={completed} size={size} still={still} />
     </button>
   )
 }
@@ -1461,13 +1461,29 @@ function isImeComposing(e: React.KeyboardEvent, composing: boolean): boolean {
   return composing || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229
 }
 
+function syncComposerHeight(el: HTMLTextAreaElement | null) {
+  if (!el) return
+  if (window.matchMedia('(max-width: 769px)').matches) {
+    if (el.style.height) el.style.height = ''
+    return
+  }
+  if (!el.value) {
+    if (el.style.height) el.style.height = ''
+    return
+  }
+  // Single-line typing stays at CSS min-height; only re-measure when wrapping or multi-line.
+  if (!el.value.includes('\n') && el.scrollHeight <= el.clientHeight && !el.style.height) return
+  el.style.height = 'auto'
+  el.style.height = `${Math.min(el.scrollHeight, 160)}px`
+}
+
 /**
  * One outer frame (U-43): images waiting to be sent and the inline notice sit inside it right above the textarea
  * (design t-13); the toolbar below holds the image picker and send. Paste, drop and the picker share one path.
  */
 export function Composer({ conversationId, placeholder, top, onSent }: { onSent?: () => void; conversationId: string; placeholder: string; top?: ReactNode }) {
   const { t } = useTranslation()
-  const draft = useUi((s) => s.drafts[conversationId] ?? '')
+  const storeDraft = useUi((s) => s.drafts[conversationId] ?? '')
   const setDraft = useUi((s) => s.setDraft)
   const quote = useQuoteDrafts((s) => s.byConversation[conversationId])
   const selectQuote = useQuoteDrafts((s) => s.select)
@@ -1482,18 +1498,68 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
   const taRef = useRef<HTMLTextAreaElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const composingRef = useRef(false)
+  const [hasText, setHasText] = useState(() => storeDraft.trim() !== '')
+  const lastSyncedRef = useRef(storeDraft)
+  const syncTimerRef = useRef(0)
+  const prevConvRef = useRef(conversationId)
   const focusInput = useCallback(() => taRef.current?.focus({ preventScroll: true }), [])
 
+  const flushDraft = useCallback(() => {
+    window.clearTimeout(syncTimerRef.current)
+    syncTimerRef.current = 0
+    const val = taRef.current?.value
+    if (val !== undefined && val !== lastSyncedRef.current) {
+      lastSyncedRef.current = val
+      setDraft(conversationId, val)
+    }
+  }, [conversationId, setDraft])
+
+  useLayoutEffect(() => {
+    const el = taRef.current
+    if (!el) return
+    if (prevConvRef.current !== conversationId) {
+      prevConvRef.current = conversationId
+      el.value = storeDraft
+      lastSyncedRef.current = storeDraft
+      setHasText(storeDraft.trim() !== '')
+      syncComposerHeight(el)
+      return
+    }
+    if (storeDraft !== lastSyncedRef.current) {
+      el.value = storeDraft
+      lastSyncedRef.current = storeDraft
+      setHasText(storeDraft.trim() !== '')
+      syncComposerHeight(el)
+    }
+  }, [conversationId, storeDraft])
+
+  useEffect(() => () => {
+    window.clearTimeout(syncTimerRef.current)
+    const val = taRef.current?.value
+    if (val !== undefined && val !== lastSyncedRef.current) {
+      setDraft(conversationId, val)
+    }
+  }, [conversationId, setDraft])
+
   const deliverNow = () => {
+    flushDraft()
     const inFlight = (useOutbox.getState().byConv[conversationId] ?? EMPTY_OUTBOX).some((m) => m.status === 'sending')
     if (inFlight) return
     const st = useAttachments.getState()
     const images = (st.byConv[conversationId] ?? EMPTY_PENDING).flatMap((p) => (p.status === 'done' && p.image ? [p.image] : []))
-    const text = (useUi.getState().drafts[conversationId] ?? '').trim()
+    const text = (taRef.current?.value ?? useUi.getState().drafts[conversationId] ?? '').trim()
     if (!text && images.length === 0) return
     const quoted = useQuoteDrafts.getState().byConversation[conversationId]
     const replyToMessageId = quoted?.id
     if (quoted?.excerpt) useQuoteDrafts.getState().rememberExcerpt(excerptKey(conversationId, quoted.id, text), quoted.summary)
+    window.clearTimeout(syncTimerRef.current)
+    syncTimerRef.current = 0
+    lastSyncedRef.current = ''
+    if (taRef.current) {
+      taRef.current.value = ''
+      syncComposerHeight(taRef.current)
+    }
+    setHasText(false)
     setDraft(conversationId, '')
     selectQuote(conversationId)
     st.clear(conversationId)
@@ -1504,11 +1570,12 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
   const blockedByFailed = () =>
     useAttachments.getState().setNotice(conversationId, { title: '还有图片没传上去，消息没有发出', detail: '点缩略图上的「重试」，或者移除它再发送。文字都还在' })
   const submit = () => {
+    flushDraft()
     const att = useAttachments.getState()
     const inFlight = (useOutbox.getState().byConv[conversationId] ?? EMPTY_OUTBOX).some((m) => m.status === 'sending')
     if (inFlight || att.sendWhenReady[conversationId]) return
     const list = att.byConv[conversationId] ?? EMPTY_PENDING
-    const text = (useUi.getState().drafts[conversationId] ?? '').trim()
+    const text = (taRef.current?.value ?? useUi.getState().drafts[conversationId] ?? '').trim()
     if (!text && list.length === 0) return
     if (list.some((p) => p.status === 'failed')) return blockedByFailed()
     // Still uploading: send by itself once the uploads finish (the button shows it is waiting).
@@ -1523,12 +1590,12 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waiting, pending])
 
-  const hasContent = draft.trim() !== '' || pending.length > 0
+  const hasContent = hasText || pending.length > 0
   const isEmpty = !hasContent && !isSending
   const canSend = hasContent && !isSending
   const sendLabel = waiting ? t('chat.sendWhenUploaded') : isSending ? t('chat.sending') : t('chat.send')
   return (
-    <div className="pb-safe sticky bottom-0 z-10 bg-background/95 backdrop-blur">
+    <div className="pb-safe sticky bottom-0 z-10 bg-background">
       {top}
       <form
         className="p-2 max-[769px]:border-t max-[769px]:px-4 max-[769px]:pb-4 lg:px-5 lg:pb-3"
@@ -1549,8 +1616,19 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
             ref={taRef}
             id={`composer-input-${conversationId}`}
             rows={1}
-            value={draft}
-            onChange={(e) => setDraft(conversationId, e.target.value)}
+            defaultValue={storeDraft}
+            onChange={(e) => {
+              const val = e.target.value
+              const nonEmpty = val.trim() !== ''
+              if (nonEmpty !== hasText) setHasText(nonEmpty)
+              syncComposerHeight(e.target)
+              window.clearTimeout(syncTimerRef.current)
+              syncTimerRef.current = window.setTimeout(() => {
+                lastSyncedRef.current = val
+                setDraft(conversationId, val)
+              }, 150)
+            }}
+            onBlur={flushDraft}
             onCompositionStart={() => {
               composingRef.current = true
             }}
@@ -1587,7 +1665,7 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
             aria-label={placeholder}
             aria-invalid={hasNotice || undefined}
             aria-describedby={[`composer-hint-${conversationId}`, hasNotice && `attach-notice-${conversationId}`, quote && 'composer-quote'].filter(Boolean).join(' ')}
-            className="max-[769px]:min-w-0 max-[769px]:flex-1 max-[769px]:mb-0! max-[769px]:h-11 max-[769px]:overflow-hidden max-[769px]:whitespace-pre max-[769px]:p-0 max-[769px]:leading-[44px]! block max-h-40 min-h-10 max-lg:min-h-11 max-lg:mb-2 w-full resize-none border-0 bg-transparent px-2 py-1.5 leading-normal outline-none [field-sizing:content] placeholder:text-muted-foreground"
+            className="max-[769px]:min-w-0 max-[769px]:flex-1 max-[769px]:mb-0! max-[769px]:h-11 max-[769px]:overflow-hidden max-[769px]:whitespace-pre max-[769px]:p-0 max-[769px]:leading-[44px]! block max-h-40 min-h-10 max-lg:min-h-11 max-lg:mb-2 w-full resize-none border-0 bg-transparent px-2 py-1.5 leading-normal outline-none placeholder:text-muted-foreground"
           />
           <div className="flex items-center gap-1 max-[769px]:contents">
             <Button type="button" variant="ghost" size="icon" aria-label={t('chat.addImage')} title={t('chat.addImage')} onClick={() => fileRef.current?.click()} className="max-[769px]:-order-1 max-[769px]:size-11 max-[769px]:rounded-full text-muted-foreground [@media(pointer:coarse)]:size-11">
