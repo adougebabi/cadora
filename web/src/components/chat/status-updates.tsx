@@ -103,21 +103,21 @@ function AnomalyAlert({ update, lookup, avatar, releaseFollow }: StatusUpdatePro
       target="_blank" rel="noopener noreferrer">{diff ? '查看推送差异' : '查看来源提交差异'}</a>}
   </> : <p className="text-(length:--ui-text-3) text-muted-foreground">此告警未记录更多排查详情</p>
   return (
-    <div data-message-id={update.id} data-status-level={update.level} className="chat-bot-row">
-      <div className="chat-bot-avatar" aria-hidden />
-      <div className="chat-bot-content">
+    <div data-message-id={update.id} data-status-level={update.level} className="chat-bot-row flex">
+      <div className="chat-bot-avatar w-8 shrink-0" aria-hidden />
+      <div className="chat-bot-content min-w-0 flex-1">
         <ChatCard data-core-card="anomaly">
           <ChatStatusHead avatar={avatar(update.author, bot, 24)} name={name} at={update.at}
             label="异常告警" icon={TriangleAlert} tone="destructive" />
           {acknowledged ? (
-            <p role="status" className="truncate text-(length:--ui-text-3)" title={description}>已知悉 · <InlineMarkdown text={description} /></p>
+            <p role="status" className="line-clamp-1 text-(length:--ui-text-3)" title={description}>已知悉 · <InlineMarkdown text={description} /></p>
           ) : (
             <>
               <div className="grid min-w-0 gap-(--ui-space-4)">
                 <p className={cn('line-clamp-2 font-semibold text-foreground', taskPill)} title={description}>
                   异常：<InlineMarkdown text={description} />
                 </p>
-                {summaryText && <p className={cn('truncate text-(length:--ui-text-3) text-muted-foreground', taskPill)} title={summaryText}><InlineMarkdown text={summaryText} /></p>}
+                {summaryText && <p className={cn('line-clamp-1 text-(length:--ui-text-3) text-muted-foreground', taskPill)} title={summaryText}><InlineMarkdown text={summaryText} /></p>}
               </div>
               <details className="group/anomaly min-w-0">
                 <summary onClick={releaseFollow} className={cn(disclosure, cardRowClass, 'rounded-full! text-(length:--ui-text-3)!')}>
@@ -152,9 +152,9 @@ function VisibleStatus({ update, showHead, lookup, avatar, releaseFollow }: Stat
   const time = Number.isFinite(new Date(update.at).getTime())
   const description = taskId && !text.match(taskPatterns)?.includes(taskId) ? `${taskId} ${text}` : text
   return (
-    <div data-message-id={update.id} data-status-level={update.level} className="chat-bot-row items-start">
-      <div className="chat-bot-avatar">{showHead && avatar(update.author, bot, 30)}</div>
-      <div className="chat-bot-content">
+    <div data-message-id={update.id} data-status-level={update.level} className="chat-bot-row flex items-start">
+      <div className="chat-bot-avatar w-8 shrink-0">{showHead && avatar(update.author, bot, 30)}</div>
+      <div className="chat-bot-content min-w-0 flex-1">
         {showHead && (
           <div className="mb-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
             <span className="text-sm font-semibold [overflow-wrap:anywhere]">{authorName(update.author, bot)}</span>
@@ -248,9 +248,9 @@ function ProcessTimeline({ updates, ...props }: StatusUpdateProps & { updates: G
   const latest = groups[groups.length - 1]
   const brief = latest.reassignment ? `${latest.reassignment.taskId} 自动改派` : latest.entries[0].summary
   return (
-    <div className="chat-bot-row">
-      <div className="chat-bot-avatar" aria-hidden />
-      <div className="chat-bot-content">
+    <div className="chat-bot-row flex">
+      <div className="chat-bot-avatar w-8 shrink-0" aria-hidden />
+      <div className="chat-bot-content min-w-0 flex-1">
         <ChatCard compact className="group/process" render={<details data-status-process />}>
           <summary onClick={props.releaseFollow} className={cn(disclosure, 'chat-card-summary min-h-8 text-start text-sm leading-snug hover:text-foreground [@media(pointer:coarse)]:min-h-11')}>
             <span className="chat-card-summary-main flex items-baseline gap-(--ui-space-8) group-open/process:hidden">

@@ -8,7 +8,7 @@ import { Pill } from '@/components/common'
 import { api } from '@/lib/backend'
 import { useTaskAction } from '@/lib/queries'
 import { cn } from '@/lib/utils'
-import { ChatCard, ChatCardActions, ChatCardInset, ChatCardMeta, ChatCardText, cardRowClass } from '@/components/chat/card'
+import { ChatCard, ChatCardActions, ChatCardInset, ChatCardMeta, ChatCardText, cardRowClass, useGroupChatLayout } from '@/components/chat/card'
 import { FeedbackSheet, MiddleTruncate, ScreenshotLightbox, shortSha } from '@/components/design/card'
 import type { PrototypeScreenshot } from '@/lib/types'
 
@@ -49,12 +49,24 @@ function pickPreview(shots: PrototypeScreenshot[]): number[] {
 }
 
 export function DesignProgress({ at, children }: { at: number; children: ReactNode }) {
+  const group = useGroupChatLayout()
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
   }, [])
   const seconds = Math.max(0, Math.floor((now - at) / 1000))
+  if (!group) return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-muted px-4 py-3 text-sm">
+      <span className="min-w-0 flex-1 basis-72 [overflow-wrap:anywhere]">
+        <span aria-hidden className="me-2 inline-block size-2 rounded-full bg-primary" />
+        正在设计 <span aria-hidden className="mx-1 inline-block size-2 rounded-full bg-primary" /> {children}
+      </span>
+      <span className="ms-auto inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
+        <Hourglass className="size-3.5" aria-hidden />已运行 {seconds >= 60 && Math.floor(seconds / 60) + '分'}{seconds % 60}秒
+      </span>
+    </div>
+  )
   return (
     <ChatCard>
       <div className="chat-card-summary">

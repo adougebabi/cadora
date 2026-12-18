@@ -36,7 +36,7 @@ import { currentThinkingStep, isThinking } from '@/lib/chat-progress'
 import { MentionChip, mentionCapsule, messageReferences, useFreshReferences, type ReferenceContext } from './references'
 import { InvestigationCard } from './investigation'
 import { PlanCard } from './plan-card'
-import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskCardHead, TaskRef, TaskRefChip, cardRowClass, chatCardMaxWidth } from './card'
+import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, TaskCardHead, TaskRef, TaskRefChip, cardRowClass, chatCardMaxWidth, GroupChatLayout } from './card'
 import { AttachNoticeBar, AttachTray, BubbleImages } from './images'
 import { canQuote, ComposerQuote, excerptKey, firstCoreSentence, messagePlainText, QuoteSource, SentQuote, quotePreview, useQuoteDrafts, useQuoteNavigation } from './quote'
 import { openNewTask } from '@/components/task/new-task'
@@ -332,6 +332,7 @@ export function MessageList({
   }
 
   return (
+    <GroupChatLayout.Provider value={!!groupLayout}>
     <MarkdownReferences.Provider value={references.standard}>
     <ol ref={listRef} role="log" className={cn('quote-log space-y-1 py-5', groupLayout ? 'group-chat-column' : 'chat-column-inset')} aria-live="polite">
       {messages.map((m, i) => {
@@ -446,6 +447,7 @@ export function MessageList({
       </div>
     )}
     </MarkdownReferences.Provider>
+    </GroupChatLayout.Provider>
   )
 }
 
@@ -674,8 +676,8 @@ function MessageRow({
   const name = m.author === 'system' ? '系统' : m.author === 'inbox' ? t('role.inbox') : bot?.name ?? (m.author === 'pm' ? 'PM Bot' : m.author.replace(/^bot:/, ''))
   if (m.kind === 'progress') return <ThinkingLine group={group} step={currentThinkingStep(m)} bot={headerBot} name={headerBot?.name ?? name} />
   return (
-    <div className={group ? 'chat-bot-row' : 'flex gap-2.5'}>
-      <div className={group ? 'chat-bot-avatar' : 'w-8 shrink-0'}>{head && !decisionResult && <div className={acceptance ? 'relative flex w-fit' : 'contents'}>
+    <div className={group ? 'chat-bot-row flex' : 'flex gap-2.5'}>
+      <div className={cn('w-8 shrink-0', group && 'chat-bot-avatar')}>{head && !decisionResult && <div className={acceptance ? 'relative flex w-fit' : 'contents'}>
         <AuthorAvatar author={m.author} bot={headerBot} completed={!acceptance && task?.state === 'done' && task.botId === headerBot?.id} size={group ? 30 : 32} />
         {(acceptance === 'passed' || acceptance === 'failed') && (
           <span role="img" aria-label={acceptance === 'passed' ? '验收通过' : '验收未通过'} className={cn('pointer-events-none absolute -right-0.5 -bottom-0.5 grid size-3.5 place-items-center rounded-full text-[11px] leading-none font-bold ring-2 ring-background',
@@ -684,7 +686,7 @@ function MessageRow({
           </span>
         )}
       </div>}</div>
-      <div className={cn(group ? 'chat-bot-content' : 'min-w-0 flex-1', quoteSurface && 'quote-bot-lane', width)}>
+      <div className={cn('min-w-0 flex-1', group && 'chat-bot-content', quoteSurface && 'quote-bot-lane', width)}>
         {head && !decisionResult && (
           <div data-slot="message-head" className={cn("mb-1 flex flex-wrap items-center gap-x-2 gap-y-1", framed && "mb-1.5 gap-x-1.5")}>
             <span className="text-sm font-semibold [overflow-wrap:anywhere]">{headerBot?.name ?? name}</span>

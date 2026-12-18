@@ -1,7 +1,7 @@
 import { ActionRow, Card, Inset, Text } from '@/components/patterns'
 import { Pill, TimeAgo } from '@/components/common'
 import { Markdown } from './markdown'
-import type { ComponentProps, ReactNode } from 'react'
+import { createContext, useContext, type ComponentProps, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { ChevronRight, type LucideIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -11,6 +11,10 @@ import type { Task } from '@/lib/types'
 import { useFreshReferences } from './references'
 
 export const chatCardMaxWidth = 'max-w-[68rem]'
+
+/** True inside the project group chat column; the group-only width/layout rules key off it so PM chat renders unchanged. */
+export const GroupChatLayout = createContext(false)
+export const useGroupChatLayout = () => useContext(GroupChatLayout)
 
 export function ChatCard({
   children,
@@ -49,6 +53,15 @@ export function ChatStatusHead({ avatar, name, at, label, icon, tone }: {
   icon: LucideIcon
   tone: 'success' | 'destructive'
 }) {
+  const group = useGroupChatLayout()
+  if (!group) return (
+    <header className="flex min-w-0 flex-wrap items-center gap-x-(--ui-space-8) gap-y-(--ui-space-4)">
+      {avatar && <span className="shrink-0">{avatar}</span>}
+      <span className="min-w-0 truncate font-semibold text-foreground" title={name}>{name}</span>
+      <Pill tone={tone} icon={icon}>{label}</Pill>
+      {Number.isFinite(at) && <span className="ms-auto whitespace-nowrap text-(length:--ui-text-3)"><TimeAgo at={at} /></span>}
+    </header>
+  )
   return (
     <header className="chat-card-summary">
       {avatar && <span className="shrink-0">{avatar}</span>}
@@ -61,7 +74,7 @@ export function ChatStatusHead({ avatar, name, at, label, icon, tone }: {
 
 export function ReportCard({ children }: { children: ReactNode }) {
   return (
-    <ChatCard className="chat-report-card gap-(--ui-space-12)!">
+    <ChatCard className={useGroupChatLayout() ? 'gap-(--ui-space-12)!' : '[max-inline-size:var(--ui-card-w-report)]! gap-(--ui-space-12)! p-(--ui-space-16)!'}>
       {children}
     </ChatCard>
   )
