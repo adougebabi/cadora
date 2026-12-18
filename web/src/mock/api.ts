@@ -13,7 +13,7 @@ import { ApiError } from '@/lib/http'
 import { applyMoveToTasks, isOpenTask, normalizePriority, normalizeSize, sortByQueue } from '@/lib/queue'
 import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, PrototypeInfo } from '@/lib/types'
 import { unavailable } from '@/lib/types'
-import type { Bot, BotPatch, ChatImage, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Memory, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TaskUsage, TextMessage } from '@/lib/types'
+import type { Bot, BotPatch, ChatImage, CheckKey, Conversation, CustomEngine, DocsCheck, EngineChoice, InboxItem, Memory, Message, NewProject, ProgressMessage, ProjectCheck, ProjectSettings, ProviderSettings, QueueEntry, QuotaWindowKey, Role, Task, TaskUsage, TextMessage } from '@/lib/types'
 
 // Project memory in the demo (design §7.7).
 const mockMemories: Partial<Record<string, Memory[]>> = {
@@ -37,6 +37,14 @@ const db = {
   messages: addQuotedReplies(structuredClone(seed.messages)),
   knowledge: structuredClone(seed.knowledge),
 }
+
+const checkKeys: CheckKey[] = ['read', 'target', 'push', 'gh', 'go', 'node', 'pm', 'browser', 'host']
+const cadoraCheckFailures: Partial<Record<CheckKey, string>> = {
+  go: '这台机器上找不到 go 命令。',
+  host: '临时目录 /tmp 不能执行程序（fork/exec permission denied）：在配方或环境里设置 GOTMPDIR=/home/demo/.cache/cadora-gotmp',
+}
+const checkedAt = new Map<string, number>()
+const firstCheckAt = Date.now() - 6 * 60 * 60 * 1000
 
 const previewInvestigations = new Map([
   ['pm:cadora', {
@@ -544,9 +552,9 @@ export const api = {
   async botQuota(botId: string, window: QuotaWindowKey) {
     const bot = db.bots.find((b) => b.id === botId)
     if (!bot) throw new ApiError(404, 'NOT_FOUND', `bot ${botId} not found`)
-    return mockQuota.botQuota(bot, window)
+    return mockQuota.botQuota(bot, window, db.spaces)
   },
-  projectQuota: (projectId: string, window: QuotaWindowKey) => mockQuota.projectQuota(projectId, window),
+  projectQuota: (projectId: string, window: QuotaWindowKey) => mockQuota.projectQuota(projectId, window, db.spaces, db.bots),
   prototypeInfo: (id: string) => {
     const delivery = db.messages
       .filter(m => m.kind === 'prototype' && m.prototypeId === id)
@@ -1080,7 +1088,20 @@ export const api = {
     respond<ProjectCheck[]>(
       db.spaces
         .filter((sp) => sp.projects.includes(projectId))
-        .map((sp) => ({ spaceId: sp.id, spaceName: sp.name, spaceState: sp.state, pending: false, at: Date.now(), items: [{ key: 'read', ok: true }, { key: 'target', ok: true }, { key: 'push', ok: true }, { key: 'gh', ok: false, detail: 'You are not logged into any GitHub hosts.' }] })),
+        .map((sp) => {
+          const cadora = projectId === 'cadora'
+          const keys = cadora ? checkKeys : checkKeys.slice(0, 4)
+          return {
+            spaceId: sp.id, spaceName: sp.name, spaceState: sp.state, pending: false,
+            at: checkedAt.get(projectId) ?? firstCheckAt,
+            items: keys.map(key => {
+              const detail = cadora
+                ? sp.id === 'demo-node-amber' ? cadoraCheckFailures[key] : undefined
+                : key === 'gh' ? 'You are not logged into any GitHub hosts.' : undefined
+              return { key, ok: !detail, detail }
+            }),
+          }
+        }),
     ),
   docsCheck: (projectId: string) => {
     const k = db.knowledge[projectId]
@@ -1107,8 +1128,9 @@ export const api = {
     notify()
     return structuredClone(p)
   },
-  async recheck(_projectId: string) {
-    await wait(150)
+  async recheck(projectId: string) {
+    await wait(250)
+    checkedAt.set(projectId, Date.now())
   },
   async assignSpace(projectId: string, spaceId: string) {
     await wait(150)
