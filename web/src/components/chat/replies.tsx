@@ -50,7 +50,7 @@ export function DevelopmentCard({ m, data, onTaskClick }: ReplyProps & { data: N
       <div className="chat-card-summary">
         <div className="chat-card-summary-main">
           <span className="me-2 inline-block size-2 rounded-full bg-running-ink ring-4 ring-running-ink/15" />
-          我正在开发 <TaskRef id={m.taskId} title={m.headline} onClick={onTaskClick} />
+          正在开发 <TaskRef id={m.taskId} title={m.headline} onClick={onTaskClick} />
           （{data.runtime} · 第 {data.attempt} 次运行） · {m.headline}
         </div>
         <Elapsed start={data.startedAt} />
@@ -179,7 +179,7 @@ export function CommitCard({ m, commit, verifier, onTaskClick }: ReplyProps & { 
       </ChatCardInset>
       {(verifierId || (cleanup && cleanup.directories > 0)) && <div className={footer}>
         {verifierId && <div className="flex flex-wrap items-center gap-1 py-1">
-          <CornerDownRight className="size-4" />我已交给
+          <CornerDownRight className="size-4" />已交给
           <button type="button" title={verifier?.status} className="inline-flex min-w-0 items-center gap-1 font-medium text-foreground hover:underline" onClick={() => openBot(verifierId)}>
             <ShieldCheck className="size-3.5" aria-hidden />@{verifierName}
           </button>

@@ -972,9 +972,9 @@ function Assignment({ item, lookup }: Pick<MessageLinks, 'lookup'> & { item: Dis
   return (
     <div className="flex flex-wrap items-center gap-x-2 text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
       {item.reassignedTo ? <>
-        {item.to && <span className="min-w-0 leading-11">我原先派给 {mention(item.to)}</span>}
+        {item.to && <span className="min-w-0 leading-11">原先派给 {mention(item.to)}</span>}
         <span className="min-w-0 leading-11">{item.to ? '现改派至' : '现指派给'} {mention(item.reassignedTo)}</span>
-      </> : <span className="min-w-0 leading-11">{item.to ? <>我已派给 {mention(item.to)}</> : '未指派'}</span>}
+      </> : <span className="min-w-0 leading-11">{item.to ? <>已派给 {mention(item.to)}</> : '未指派'}</span>}
     </div>
   )
 }
