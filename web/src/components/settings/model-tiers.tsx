@@ -6,8 +6,8 @@ import { toast } from 'sonner'
 import { Card, Control, Field, Segmented } from '@/components/patterns'
 import { Button } from '@/components/ui/button'
 import { useApiEngines, useEngines, useProvider, useSaveAssist } from '@/lib/queries'
+import { useGlobalTiers, useSaveGlobalTiers, type GlobalTiers } from '@/lib/model-tiers'
 import type { TaskSize } from '@/lib/types'
-import { demoStorageKey } from '@/mock/config'
 
 const tiers = [
   { size: 'small', label: '低难度', hint: '简单修改、常规单测' },
@@ -25,8 +25,6 @@ type Family = typeof families[number]['value']
 type Tier = { model: string; effort: string }
 type ModelTiers = Record<Family, Record<TaskSize, Tier>>
 
-const legacyTiersKey = demoStorageKey('settings:model-tiers')
-const modelTiersKey = demoStorageKey('settings:model-tiers-by-engine')
 const initial: ModelTiers = {
   claude: {
     small: { model: 'haiku', effort: 'low' },
@@ -54,24 +52,14 @@ const effortLabels: Record<string, string> = {
   minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高',
 }
 
-function readTiers(): ModelTiers {
+/** The saved global tiers over the suggested defaults: what the form shows. */
+function withDefaults(saved: GlobalTiers | undefined): ModelTiers {
   const restored = structuredClone(initial)
-  try {
-    const value = localStorage.getItem(modelTiersKey)
-    const saved: Partial<Record<Family, Partial<Record<TaskSize, Tier>>>> | null = JSON.parse(value ?? 'null')
-    const legacy: Partial<Record<TaskSize, Tier & { engine: string }>> | null =
-      value === null ? JSON.parse(localStorage.getItem(legacyTiersKey) ?? 'null') : null
-    for (const { value: family } of families) {
-      for (const { size } of tiers) {
-        const oldTier = legacy?.[size]
-        const tier = saved?.[family]?.[size] ?? (oldTier?.engine === family ? oldTier : undefined)
-        if (typeof tier?.model === 'string' && tier.model && typeof tier.effort === 'string') {
-          restored[family][size] = { model: tier.model, effort: tier.effort }
-        }
-      }
+  for (const { value: family } of families) {
+    for (const { size } of tiers) {
+      const tier = saved?.[family]?.[size]
+      if (tier?.model) restored[family][size] = { model: tier.model, effort: tier.effort ?? '' }
     }
-  } catch {
-    return restored
   }
   return restored
 }
@@ -79,17 +67,21 @@ function readTiers(): ModelTiers {
 export function ModelTiersSettings() {
   const { data: engines = [] } = useEngines()
   const [family, setFamily] = useState<Family>('codex')
-  const [draft, setDraft] = useState(readTiers)
+  const saved = useGlobalTiers()
+  const save = useSaveGlobalTiers()
+  const [edits, setEdits] = useState<ModelTiers | null>(null)
+  const draft = edits ?? withDefaults(saved.data)
+  const busy = !saved.data || save.isPending
   const engine = engines.find(engine => engine.key === family)
   const models = [...new Set([...Object.values(initial[family]).map(tier => tier.model), ...(engine?.models ?? [])])]
   const efforts = engine?.efforts ?? defaultEfforts[family]
   const familyLabel = families.find(option => option.value === family)?.label
 
   function updateTier(size: TaskSize, change: Partial<Tier>) {
-    setDraft(previous => ({
-      ...previous,
-      [family]: { ...previous[family], [size]: { ...previous[family][size], ...change } },
-    }))
+    setEdits(previous => {
+      const base = previous ?? draft
+      return { ...base, [family]: { ...base[family], [size]: { ...base[family][size], ...change } } }
+    })
   }
 
   return (
@@ -102,12 +94,14 @@ export function ModelTiersSettings() {
         <Segmented label="模型系列" value={family} onChange={setFamily} options={families} className="self-start" />
         <form onSubmit={event => {
           event.preventDefault()
-          try {
-            localStorage.setItem(modelTiersKey, JSON.stringify(draft))
-            toast.success('已保存全局档位')
-          } catch {
-            toast.error('浏览器存储不可用，请检查浏览器设置后重试')
-          }
+          if (busy) return
+          save.mutate(draft, {
+            onSuccess: () => {
+              setEdits(null)
+              toast.success('已保存全局档位')
+            },
+            onError: error => toast.error(`保存失败：${error.message}`),
+          })
         }}>
           <div className="space-y-(--ui-space-16)">
             {tiers.map(({ size, label, hint }) => {
@@ -121,7 +115,7 @@ export function ModelTiersSettings() {
                     <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
                   </div>
                   <Field id={`${family}-model-${size}`} label="模型">
-                    <Control kind="select" native aria-label={`${familyLabel} ${label}模型`} value={tier.model}
+                    <Control kind="select" native aria-label={`${familyLabel} ${label}模型`} value={tier.model} disabled={busy}
                       onChange={event => updateTier(size, { model: event.target.value })}>
                       {!models.includes(tier.model) && <option value={tier.model}>{tier.model}</option>}
                       {models.map(model => <option key={model} value={model}>{model}</option>)}
@@ -129,7 +123,7 @@ export function ModelTiersSettings() {
                   </Field>
                   <Field id={`${family}-effort-${size}`} label="思考强度" className="mt-0!">
                     <Control kind="select" native aria-label={`${familyLabel} ${label}思考强度`} value={effort}
-                      disabled={!efforts.length}
+                      disabled={busy || !efforts.length}
                       onChange={event => updateTier(size, { effort: event.target.value })}>
                       <option value="">{efforts.length ? '引擎默认' : '自动'}</option>
                       {efforts.map(value => <option key={value} value={value}>{effortLabels[value] ?? value}</option>)}
@@ -140,8 +134,11 @@ export function ModelTiersSettings() {
             })}
           </div>
           <div className="mt-(--ui-space-20) flex flex-wrap items-center justify-end gap-(--ui-space-12) border-t pt-(--ui-space-16)">
-            {!efforts.length && <p className="mr-auto text-xs text-muted-foreground">思考强度由 {engine?.label ?? 'Antigravity'} 管理</p>}
-            <Button type="submit" size="touch">保存全局档位</Button>
+            {saved.isError
+              ? <p role="alert" className="mr-auto text-xs text-destructive">全局档位读取失败：{saved.error.message}
+                <Button type="button" variant="link" size="sm" className="ml-1 h-auto p-0" onClick={() => saved.refetch()}>重试</Button></p>
+              : !efforts.length && <p className="mr-auto text-xs text-muted-foreground">思考强度由 {engine?.label ?? 'Antigravity'} 管理</p>}
+            <Button type="submit" size="touch" disabled={!saved.data} data-disabled-reason="正在读取全局档位" aria-busy={save.isPending}>保存全局档位</Button>
           </div>
         </form>
       </Card>
