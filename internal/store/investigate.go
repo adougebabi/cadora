@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -166,8 +167,9 @@ const investigateRules = `## 交付
 最后写 ` + OutPlaceholder + `/report.json（UTF-8，严格 JSON），格式：
 {
   "conclusion": "写给他的几句话：看到了什么、原因是什么、建议怎么办。像同事说话，不堆术语",
+  "reproduction": "一句话说清问题怎么出现（怎么操作、看到什么）；复现不了就写复现不了和原因",
   "evidence_level": "user | machine | external | code（这次结论主要靠哪一级证据）",
-  "evidence": [{"file": "evidence/xxx.png", "note": "这个证据说明了什么"}],
+  "evidence": [{"file": "evidence/xxx.png", "note": "这个证据说明了什么"}, {"task_id": "T-123", "note": "引用以前任务的结论时写任务号，note 写一个短标签"}],
   "proposals": [{"title": "20 字以内", "brief": "给开发 bot 的说明", "criteria": ["当……时，应……"], "areas": ["相关目录或文件"], "confidence": "high 或 low"}],
   "questions": [{"question": "要他拍板的问题", "options": [{"label": "", "detail": "", "recommended": true}]}],
   "need_evidence": ["缺什么证据、怎么拿"],
@@ -263,6 +265,8 @@ func shortReason(s, fallback string) string {
 	return fallback
 }
 
+var evidenceTaskID = regexp.MustCompile(`^T-\d+$`)
+
 // clean trims a report to what the flow takes.
 func clean(rep *model.Investigation) {
 	if len(rep.Proposals) > maxProposals {
@@ -276,6 +280,15 @@ func clean(rep *model.Investigation) {
 	}
 	if len(rep.Evidence) > MaxEvidence {
 		rep.Evidence = rep.Evidence[:MaxEvidence]
+	}
+	rep.Reproduction = truncate(strings.TrimSpace(rep.Reproduction), 200)
+	for i := range rep.Evidence {
+		// Only a task ID the card can link to; anything else would be a chip leading nowhere.
+		if id := strings.TrimSpace(rep.Evidence[i].TaskID); evidenceTaskID.MatchString(id) {
+			rep.Evidence[i].TaskID = id
+		} else {
+			rep.Evidence[i].TaskID = ""
+		}
 	}
 	switch rep.EvidenceLevel {
 	case "user", "machine", "external", "code":

@@ -654,7 +654,7 @@ function MessageRow({
   const planVersion = group && m.kind === 'result' && m.phase === 'result' && m.outcome === 'info' && task?.kind === 'plan'
     ? Number(m.headline.match(/^方案 v(\d+)\b/)?.[1])
     : undefined
-  const reportRole = group && (m.kind === 'investigation' ? '开发智能体' : planVersion ? '架构设计' : undefined)
+  const reportRole = group && (m.kind === 'investigation' ? role : planVersion ? '架构设计' : undefined)
   const quota = group && m.kind === 'text' ? m.quota : undefined
   const hasCard = m.kind === 'text'
     ? !!quota || !!(!compact && m.retry && m.taskId)

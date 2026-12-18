@@ -5,7 +5,7 @@ import { Pill } from '@/components/common'
 import { api } from '@/lib/backend'
 import type { InvestigationMessage, Task } from '@/lib/types'
 import { ChatCardBody, ChatCardMeta, ChatCardText, ChatCardTitle, ReportCard, ReportTaskRef } from './card'
-import { InlineMarkdown, Markdown } from './markdown'
+import { Markdown } from './markdown'
 
 export function InvestigationCard({ m, taskById, onTaskClick }: {
   m: InvestigationMessage
@@ -93,7 +93,10 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
 
       <ChatCardBody className="flex items-start gap-1.5">
         <FileText className="mt-0.5 size-4 shrink-0 text-(--ui-ink-3)" aria-hidden />
-        <p><span className="font-medium text-(--ui-ink-1)">现象复现：</span>{reproduction || '本次调查未附复现说明。'}</p>
+        <p>
+          <span className="font-medium text-(--ui-ink-1)">现象复现：</span>
+          {reproduction || (evidence.length > 0 ? '本次调查没有单独写复现说明，依据见上方证据来源。' : '本次调查没有复现到问题，也未附证据。')}
+        </p>
       </ChatCardBody>
 
       {needed.length > 0 && (
@@ -124,7 +127,7 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
       )}
       <Text kind="meta" render={<footer />} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         {taskIds.length > 0 ? (
-          <span>已记录主线任务：<InlineMarkdown text={taskIds.join('、')} /></span>
+          <span data-slot="investigation-recorded">已记录主线任务：{taskIds.join('、')}</span>
         ) : (
           <span>{routed?.errors?.length ? '主线任务未记录，调查分流时遇到了问题。' : routed ? '本次调查未记录主线任务。' : '调查结论尚未附上主线任务记录。'}</span>
         )}

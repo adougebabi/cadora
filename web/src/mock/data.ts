@@ -152,7 +152,7 @@ const filterEvidence = [
   { id: 'T-244', title: '核对项目标签筛选规范', label: '读完规' },
   { id: 'T-245', title: '确认项目切换时的筛选状态', label: '待代码确' },
 ]
-const filterFollowUp = { id: 'T-247', title: '切换项目清空旧标签筛选' }
+const filterFollowUp = { id: 'T-247', title: '切换项目时清空旧标签筛选' }
 
 const cueClipsPlanSummary = '新增收录后 2 个采集接口'
 
@@ -569,8 +569,10 @@ function reviewMessages(conversationId: string): Message[] {
   return [
     { id: conversationId + '-report', conversationId, author: 'bot:cad-dev', at: min(1.69),
       kind: 'investigation', taskId: investigation.id, title: investigation.title,
+      // The group copy is an older report: no reproduction line and nothing routed yet.
       report: { conclusion: investigation.conclusion, evidence_level: 'code',
-        evidence: [{ file: 'demo-ui/board/batch-filter.tsx', note: '现象复现：切换项目时可稳定复现旧批次残留' }] },
+        ...(conversationId === 'pm:cadora' && { reproduction: '切换项目时可稳定复现旧批次残留' }),
+        evidence: [{ file: 'demo-ui/board/batch-filter.tsx', note: '批次选择存在全局状态里，没有按项目分开' }] },
       routed: conversationId === 'pm:cadora' ? { tasks: ['T-91247'], decisions: [], memories: [] } : undefined },
     { id: conversationId + '-commit', conversationId, author: 'bot:cad-dev', at: min(1.6), kind: 'result', phase: 'result', taskId: 'T-91048',
       headline: '已提交批次过滤的修改。', commit: { count: 2, branch: 'cadora/T-91048', sha: 'dbe41bc',
