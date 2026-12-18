@@ -63,7 +63,7 @@ export const bots: Bot[] = [
   { id: 'mist-tide-verify-1', slotLimit: 1, projectId: 'mist-tide', role: 'verify', name: '贝尺 Bot', engine: '脚本 + Playwright', spaceId: 'demo-node-ivory', status: 'working', currentTaskId: 'T-91020', lastSeen: min(1), costToday: 0.33, enabled: true, avatar: { seed: 44, shape: 'squircle' }, activity: '跑到第 7/9 项检查' },
   { id: 'sand-bell-pm', projectId: 'sand-bell', role: 'pm', name: '星砂 PM', engine: '', engineKey: '', status: 'idle', lastSeen: hr(5), costToday: 0.21, enabled: true, avatar: { seed: 3, shape: 'squircle' } },
   { id: 'sand-bell-dev-1', slotLimit: 2, projectId: 'sand-bell', role: 'dev', name: '砂盘 Bot', engine: 'OpenCode', engineKey: 'opencode', model: 'glm-4.6', spaceId: 'demo-node-amber', status: 'idle', lastSeen: hr(5), costToday: 0, enabled: true, avatar: { seed: 21, shape: 'blob' } },
-  { id: 'cad-plan', projectId: 'cadora', role: 'plan', name: '织笺 Bot', engine: 'Claude Code', engineKey: 'claude', status: 'idle', lastSeen: min(4), costToday: 1.55, enabled: true, avatar: { seed: 12, shape: 'squircle' }, tiers: { large: { model: 'opus', effort: 'high' } } },
+  { id: 'cad-plan', projectId: 'cadora', role: 'plan', name: '方案师', engine: 'Claude Code', engineKey: 'claude', status: 'idle', lastSeen: min(4), costToday: 1.55, enabled: true, avatar: { seed: 12, shape: 'squircle' }, tiers: { large: { model: 'opus', effort: 'high' } } },
 ]
 
 bots.unshift(
@@ -156,7 +156,7 @@ const filterEvidence = [
 ]
 const filterFollowUp = { id: 'T-247', title: '切换项目时清空旧标签筛选' }
 
-const cueClipsPlanSummary = '新增摘录索引及 2 个读写接口'
+const cueClipsPlanSummary = '新增收录后 2 个采集接口'
 
 export const tasks: Task[] = [
   exportPresetTask,
@@ -211,11 +211,11 @@ export const tasks: Task[] = [
     criteria: [], reworkCount: 0, updatedAt: min(2), flags: [],
   },
   {
-    id: 'T-91060', projectId: 'cadora', kind: 'plan', title: '交接线索的存储设计', state: 'awaiting_approval', botId: 'cad-plan',
+    id: 'T-60', projectId: 'cadora', kind: 'plan', title: '消息收敛后继续技术方案', state: 'awaiting_approval', botId: 'cad-plan',
     priority: 'medium', size: 'large', queuePos: 6, designReason: '要加表和两个接口，改了不好回头',
     criteria: [{ id: 'C1', text: '当摘录一条记录时，应能在摘录册里看到' }], deps: [], reworkCount: 0, updatedAt: min(4), flags: [],
     plan: {
-      version: 2, runId: 'R-91060-2', model: 'opus', effort: 'high', costUSD: 1.55, created: min(4),
+      version: 2, runId: 'R-60-2', model: 'opus', effort: 'high', costUSD: 1.55, created: min(4),
       plan: {
         summary: cueClipsPlanSummary,
         goal: '消息可以摘录、撤下摘录，摘录册按时间倒序列出', non_goals: ['不做摘录分组', '不做跨项目摘录'],
@@ -228,7 +228,7 @@ export const tasks: Task[] = [
         data: [{ entity: 'cue_clips', change: '新表', migration: 'demo_cue_index.sql 建表加索引', rollback: 'DROP TABLE cue_clips' }],
         areas: ['demo/notes/', 'demo/index/'],
         risks: [
-          { risk: '旧消息的摘录数据迁移需单独验证', level: 'medium' },
+          { risk: '旧项目的收藏数据需等待验证', level: 'medium' },
           { risk: '消息被删除后摘录失去来源', level: 'medium', mitigation: '外键 ON DELETE CASCADE' },
         ],
         tasks: [
@@ -749,13 +749,17 @@ export const messages: Message[] = [
     id: 'cad-update-knowledge', conversationId: 'group:cadora', author: 'pm', kind: 'event', at: min(0.01),
     level: 'milestone', statusSummary: '知识写入成功', taskId: 'T-91050', text: '我把 T-91050 的交付模板合并到了 dev（11c29e2）',
   },
+  { id: 'cad-plan-v1', conversationId: 'group:cadora', author: 'bot:cad-plan', at: min(4), kind: 'result',
+    taskId: 'T-60', phase: 'result', outcome: 'info', headline: '方案 v1 已完成，待确认' },
   { id: 'cad-filter-investigation', conversationId: 'group:cadora', author: 'bot:cad-filter-investigator', at: min(0.006),
     kind: 'investigation', taskId: filterInvestigation.id, title: filterInvestigation.title,
     report: { conclusion: filterInvestigation.conclusion, reproduction: filterInvestigation.reproduction, evidence_level: 'code',
       evidence: filterEvidence.map(source => ({ task_id: source.id, note: source.label })) },
     routed: { tasks: [filterFollowUp.id], decisions: [], memories: [] } },
+  { id: 'cad-plan-note', conversationId: 'group:cadora', author: 'bot:cad-plan', at: min(0.004), kind: 'text',
+    taskId: 'T-60', text: '我按反馈把 T-60 的方案改到了 v2，拆成 3 个开发任务。' },
   { id: 'cad-plan-ready', conversationId: 'group:cadora', author: 'bot:cad-plan', at: min(0.003), kind: 'result',
-    taskId: 'T-91060', phase: 'result', outcome: 'info', headline: '方案 v2 已完成，待确认', detail: cueClipsPlanSummary },
+    taskId: 'T-60', phase: 'result', outcome: 'info', headline: '方案 v2 已完成，待确认', detail: cueClipsPlanSummary },
   { id: 'cad-p2', conversationId: 'pm:cadora', author: 'pm', at: min(6), kind: 'text', text: '我查了另外两项任务。\n\n1. T-91049 已跑满 11 次，送审路由检查仍未通过。我会等你调整重试上限。\n2. T-91048 正在验收，刻度 Bot 在检查切换项目后能否清空批次选择。' },
   { id: 'cad-p3', conversationId: 'pm:cadora', author: 'user', at: min(2), kind: 'text', text: '请验收先看工作区切换，送审选项等失败输出齐了再定。' },
   favoriteDesign('pm:cadora', min(1.71)),

@@ -655,6 +655,8 @@ function MessageRow({
     ? Number(m.headline.match(/^方案 v(\d+)\b/)?.[1])
     : undefined
   const reportRole = group && (m.kind === 'investigation' ? role : planVersion ? '架构设计' : undefined)
+  // A plan card always carries its author (avatar, 方案师 · 架构设计 · time), even right after another message of the same bot.
+  const head = showHead || !!planVersion
   const quota = group && m.kind === 'text' ? m.quota : undefined
   const hasCard = m.kind === 'text'
     ? !!quota || !!(!compact && m.retry && m.taskId)
@@ -666,7 +668,7 @@ function MessageRow({
   if (m.kind === 'progress') return <ThinkingLine step={currentThinkingStep(m)} bot={headerBot} name={headerBot?.name ?? name} />
   return (
     <div className="flex gap-2.5">
-      <div className="w-8 shrink-0">{showHead && <div className={acceptance ? 'relative flex w-fit' : 'contents'}>
+      <div className="w-8 shrink-0">{head && <div className={acceptance ? 'relative flex w-fit' : 'contents'}>
         <AuthorAvatar author={m.author} bot={headerBot} completed={!acceptance && task?.state === 'done' && task.botId === headerBot?.id} size={group ? 30 : 32} />
         {(acceptance === 'passed' || acceptance === 'failed') && (
           <span role="img" aria-label={acceptance === 'passed' ? '验收通过' : '验收未通过'} className={cn('pointer-events-none absolute -right-0.5 -bottom-0.5 grid size-3.5 place-items-center rounded-full text-[11px] leading-none font-bold ring-2 ring-background',
@@ -676,8 +678,8 @@ function MessageRow({
         )}
       </div>}</div>
       <div className={cn('min-w-0 flex-1', quoteSurface && 'quote-bot-lane', width)}>
-        {showHead && (
-          <div className={cn("mb-1 flex flex-wrap items-center gap-x-2 gap-y-1", framed && "mb-1.5 gap-x-1.5")}>
+        {head && (
+          <div data-slot="message-head" className={cn("mb-1 flex flex-wrap items-center gap-x-2 gap-y-1", framed && "mb-1.5 gap-x-1.5")}>
             <span className="text-sm font-semibold [overflow-wrap:anywhere]">{headerBot?.name ?? name}</span>
             {development ? <Pill tone="neutral" className="h-5">开发智能体</Pill> : groupText ? role && <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{role}</span> : acceptance ? <span className="text-xs text-muted-foreground">验收智能体 ·</span> : mergeConfirmation || pmHead ? <span className="text-xs text-muted-foreground">· 需求统筹{(!compact || framed || mergeConfirmation) && ' ·'}</span> : !compact && (dispatch ? (
               <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Crown className="size-3.5 text-warning-ink" aria-hidden />需求统筹 ·</span>
