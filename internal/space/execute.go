@@ -1080,6 +1080,15 @@ func (n *Node) runEngine(ctx context.Context, eng engine.Engine, spec store.RunS
 		}
 	}()
 	extra := dependencyEnv(ctx)
+	if n.Dir != "" {
+		tmp := n.tempDir()
+		if os.Getenv("TMPDIR") == "" {
+			extra["TMPDIR"] = tmp
+		}
+		if os.Getenv("GOTMPDIR") == "" {
+			extra["GOTMPDIR"] = tmp
+		}
+	}
 	if dir := n.evidenceDir(spec.RunID); dir != "" {
 		extra[EvidenceDirEnv] = dir // screenshots, logs, patches: outside the repository (outputs.go)
 	}
