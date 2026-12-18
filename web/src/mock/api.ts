@@ -319,7 +319,6 @@ if (typeof window !== 'undefined') window.setTimeout(() => {
 function spacesWithImpact() {
   return db.spaces.map(space => ({
     ...space,
-    diskFreeBytes: space.resources?.diskFreeBytes ?? undefined,
     engines: space.engines.map(engine => ({
       ...engine, affectedCount: blockedTasks(db.tasks, space.id, engine),
     })),
@@ -1105,16 +1104,14 @@ export const api = {
   },
   async cleanupSpace(id: string) {
     await wait(500)
-    const space = db.spaces.find(s => s.id === id)
-    const usage = space?.resources
-    if (!space || space.state !== 'online' || !usage) throw new Error('空间无法清理，请检查节点连接')
+    const space = db.spaces.find(s => s.id === id)!
+    const usage = space.resources!
     if (!usage.largest) return { freedBytes: null }
     const index = usage.largest.findIndex(item => item.path === 'work/R-91086')
     if (index < 0) return { freedBytes: 0 }
     const freedBytes = usage.largest.splice(index, 1)[0].bytes!
     space.workBytes -= freedBytes
-    if (usage.diskBytes != null) usage.diskBytes -= freedBytes
-    if (usage.diskFreeBytes != null) usage.diskFreeBytes += freedBytes
+    usage.diskBytes = space.workBytes + space.repoBytes
     return { freedBytes }
   },
   async setSlots(id: string, slots: number) {

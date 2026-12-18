@@ -239,14 +239,12 @@ function SpaceCard({ space, bots, botsError }: { space: Space; bots?: Bot[]; bot
               </div>
             )}
             {space.version && <p className="text-xs text-muted-foreground">版本 <code>{space.version}</code></p>}
-            {isOnline && hasByteCount(space.resources?.memoryBytes) && (
-              <p className="text-xs text-muted-foreground">内存占用 {formatBytes(space.resources.memoryBytes)}</p>
-            )}
             <UpdateNote space={space} />
             <p className="text-xs text-muted-foreground">{t('spaces.dataDir')}</p>
           </details>
         </div>
-        <div className="min-w-0 border-t pt-4 min-[900px]:border-t-0 min-[900px]:pt-0">
+        <div className="min-w-0 space-y-3 border-t pt-4 min-[900px]:border-t-0 min-[900px]:pt-0">
+          <h3 className="font-medium text-foreground">磁盘与工作目录用量</h3>
           <SpaceResources space={space} />
         </div>
       </div>

@@ -346,8 +346,6 @@ export interface Space {
   resources?: {
     memoryBytes?: number | null
     diskBytes?: number | null
-    /** Available bytes on the filesystem holding the space data directory. */
-    diskFreeBytes?: number | null
     dependencyBytes?: number | null
     largest?: { path: string; bytes: number | null }[] | null
   }

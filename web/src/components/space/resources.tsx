@@ -1,140 +1,82 @@
-import { useRef, useState } from 'react'
-import { Check, TriangleAlert } from 'lucide-react'
-import { Action, Badge, ListRow } from '@/components/patterns'
-import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Action, ActionRow, Badge, EmptyState, Inset, ListRow, Text } from '@/components/patterns'
 import { useCleanupSpace } from '@/lib/queries'
 import type { Space } from '@/lib/types'
-import { formatBytes, hasByteCount } from '@/lib/utils'
+import { formatBytes } from '@/lib/utils'
 
-// Same minimum as the space node's environment check.
-const minDiskFreeBytes = 5 * 1024 ** 3
-
-export function SpaceResources({ space }: { space: Space }) {
-  const usage = space.state === 'online' ? space.resources : undefined
-  const internal = usage?.diskBytes
-  const free = usage?.diskFreeBytes
-  const low = hasByteCount(free) && free < minDiskFreeBytes
-  const disk = hasByteCount(internal) && hasByteCount(free) ? { internal, free } : null
-  const share = disk && disk.internal + disk.free > 0 ? 100 * disk.internal / (disk.internal + disk.free) : 0
-  const categories = [
-    { name: '工作目录', size: space.workBytes },
-    { name: 'Git 缓存', size: space.repoBytes },
-    { name: '依赖缓存', size: usage?.dependencyBytes },
-  ]
-  const largest = usage?.largest?.flatMap(({ path, bytes }) =>
-    path && hasByteCount(bytes) ? [{ path, bytes }] : [],
-  ).sort((a, b) => b.bytes - a.bytes).slice(0, 3)
-
-  return (
-    <section aria-labelledby={`space-disk-${space.id}`} className="min-w-0 space-y-3">
-      <h3 id={`space-disk-${space.id}`} className="font-medium text-foreground">磁盘与工作目录用量</h3>
-      {!usage ? (
-        <p className="text-muted-foreground">
-          {space.state === 'online' ? '此节点尚未上报磁盘用量' : '空间离线，恢复连接后可查看磁盘用量'}
-        </p>
-      ) : (
-        <>
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-              <dl className="flex flex-wrap gap-x-3 gap-y-1 text-xs tabular-nums">
-                <div className="flex items-baseline gap-1">
-                  <dt>内部占用</dt>
-                  <dd className="font-medium text-foreground">{hasByteCount(internal) ? formatBytes(internal) : '尚未上报'}</dd>
-                </div>
-                <div className="flex items-baseline gap-1">
-                  <dt>磁盘剩余</dt>
-                  <dd className="font-medium text-foreground">{hasByteCount(free) ? formatBytes(free) : '尚未上报'}</dd>
-                </div>
-              </dl>
-              {hasByteCount(free) && (
-                <Badge tone={low ? 'warning' : 'success'} icon={low ? <TriangleAlert /> : <Check />}>
-                  {low ? '空间偏低' : '充足'}
-                </Badge>
-              )}
-            </div>
-            {disk && (
-              <div
-                role="meter"
-                aria-label="内部占用与磁盘剩余"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={share}
-                aria-valuetext={`内部占用 ${formatBytes(disk.internal)}，磁盘剩余 ${formatBytes(disk.free)}`}
-                className="h-2 overflow-hidden rounded-full bg-[var(--ui-surface-4)]"
-              >
-                <div className={low ? 'h-full bg-[var(--ui-warning)]' : 'h-full bg-[var(--ui-success)]'} style={{ width: `${share}%` }} />
-              </div>
-            )}
-          </div>
-          <div className="space-y-3 bg-[var(--ui-surface-3)] p-3">
-            <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums">
-              {categories.map(({ name, size }) => hasByteCount(size) && (
-                <div key={name} className="flex items-baseline gap-1">
-                  <dt>{name}</dt>
-                  <dd className="font-medium text-foreground">{formatBytes(size)}</dd>
-                </div>
-              ))}
-            </dl>
-            <div className="space-y-1">
-              <h4 className="text-xs font-medium text-foreground">占用最大的 3 个目录</h4>
-              {largest?.length ? (
-                <ol className="space-y-1 text-xs tabular-nums">
-                  {largest.map(({ path, bytes }) => (
-                    <li key={path} className="flex items-baseline justify-between gap-2">
-                      <code className="min-w-0 select-text [overflow-wrap:anywhere]">{path}</code>
-                      <span className="shrink-0 text-foreground">{formatBytes(bytes)}</span>
-                    </li>
-                  ))}
-                </ol>
-              ) : <p className="text-xs text-muted-foreground">{largest ? '暂无目录占用' : '此节点尚未上报目录占用'}</p>}
-            </div>
-          </div>
-          <SpaceCleanup space={space} />
-        </>
-      )}
-    </section>
-  )
+function bytes(value?: number | null) {
+  return value != null && Number.isFinite(value) && value >= 0 ? formatBytes(value) : '未知'
 }
 
-function SpaceCleanup({ space }: { space: Space }) {
+export function SpaceResources({ space }: { space: Space }) {
+  const { t } = useTranslation()
   const cleanup = useCleanupSpace()
-  const [open, setOpen] = useState(false)
-  const cancel = useRef<HTMLButtonElement>(null)
-
+  const [step, setStep] = useState<'idle' | 'confirm' | 'done'>('idle')
+  const usage = space.resources
+  const online = space.state === 'online'
+  const items = online ? usage?.largest : null
+  const close = () => setStep('done')
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-      <span className="text-xs text-muted-foreground">工作区清理</span>
-      <Dialog open={open} onOpenChange={next => {
-        if (cleanup.isPending) return
-        if (next) cleanup.reset()
-        setOpen(next)
-      }}>
-        <DialogTrigger render={<Action variant="secondary" size="compact" />}>立即清理</DialogTrigger>
-        <DialogContent showCloseButton={false} initialFocus={cancel}>
-          <DialogTitle>清理空间「{space.name}」？</DialogTitle>
-          <DialogDescription>
-            只清理已结束且符合保留规则的任务资源。运行中和待验收的任务会保留。删除后无法恢复。
-          </DialogDescription>
-          {cleanup.isError && <p role="alert" className="text-destructive">{cleanup.error.message}</p>}
-          <div className="flex flex-wrap justify-end gap-2">
-            <Action ref={cancel} onClick={() => setOpen(false)} disabled={cleanup.isPending}>取消</Action>
-            <Action
-              variant="destructive"
-              busy={cleanup.isPending}
-              onClick={() => cleanup.mutate(space.id, { onSuccess: () => setOpen(false) })}
-            >
-              确认清理
-            </Action>
-          </div>
-        </DialogContent>
-      </Dialog>
-      {cleanup.isSuccess && (
-        <div className="w-full" role="status">
-          <ListRow meta={<Badge tone="success">
-            {hasByteCount(cleanup.data.freedBytes) ? `清理完成，本次释放 ${formatBytes(cleanup.data.freedBytes)}` : '清理完成，节点未回报释放量'}
-          </Badge>} />
+    <section aria-label="资源占用" className="space-y-2">
+      <dl className="grid grid-cols-2 gap-3 tabular-nums">
+        <div>
+          <dt className="text-muted-foreground">内存占用</dt>
+          <dd className="text-[15px] font-medium">{bytes(online ? usage?.memoryBytes : null)}</dd>
         </div>
+        <div>
+          <dt className="text-muted-foreground">磁盘占用</dt>
+          <dd className="text-[15px] font-medium">{bytes(online ? usage?.diskBytes : null)}</dd>
+        </div>
+      </dl>
+      {online && usage?.diskBytes != null && (
+        <p className="text-muted-foreground tabular-nums">
+          {t('spaces.diskUsage', { work: bytes(space.workBytes), repos: bytes(space.repoBytes) })}
+          {usage.dependencyBytes != null && <> · 依赖缓存 {bytes(usage.dependencyBytes)}</>}
+        </p>
       )}
-    </div>
+      <h3 className="font-medium">占用前 5 项</h3>
+      {items == null ? <ListRow meta={<Badge tone="neutral">未知</Badge>} /> : items.length === 0 ? (
+        <EmptyState scope="rail" reason="new" title="暂无目录" />
+      ) : (
+        <ol className="space-y-1 tabular-nums">
+          {items.slice(0, 5).map(({ path, bytes: size }) => (
+            <ListRow
+              as="li"
+              key={path}
+              label={<span title={path} className="flex min-w-0 select-text font-mono">
+                <span className="truncate">{path.slice(0, -10)}</span>
+                <span className="shrink-0">{path.slice(-10) || '未知'}</span>
+              </span>}
+              actions={<Text kind="meta" numeric>{bytes(size)}</Text>}
+            />
+          ))}
+        </ol>
+      )}
+      {cleanup.isSuccess && <ListRow role="status" meta={<Badge tone="success">清理完成，本次释放 {bytes(cleanup.data.freedBytes)}</Badge>} />}
+      {online && !usage && <p className="text-muted-foreground">更新空间节点后可手动清理</p>}
+      {online && usage && (step !== 'confirm' ? (
+        <Action autoFocus={step === 'done'} variant="secondary" onClick={() => { cleanup.reset(); setStep('confirm') }}>立即清理</Action>
+      ) : (
+        <Inset role="group" aria-labelledby={`cleanup-${space.id}`} aria-describedby={`cleanup-info-${space.id}`}
+          className="space-y-2"
+          onKeyDown={e => { if (e.key === 'Escape' && !cleanup.isPending) close() }}>
+          <Text kind="body" render={<p />} id={`cleanup-${space.id}`}>清理空间「{space.name}」？</Text>
+          <Text kind="meta" render={<p />} id={`cleanup-info-${space.id}`}>
+            只清理已结束且符合保留规则的任务资源。运行中和待验收的任务会保留。删除后无法恢复。
+          </Text>
+          {cleanup.isError && <p role="alert" className="text-destructive">{cleanup.error.message}，请检查空间连接后重试</p>}
+          <ActionRow
+            align="start"
+            others={[{ autoFocus: true, variant: 'ghost', disabled: cleanup.isPending, onClick: close, children: '取消' }]}
+            danger={{
+              busy: cleanup.isPending,
+              onClick: () => cleanup.mutate(space.id, { onSuccess: close }),
+              children: '确认清理',
+            }}
+          />
+        </Inset>
+      ))}
+    </section>
   )
 }

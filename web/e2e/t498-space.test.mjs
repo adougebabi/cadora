@@ -24,7 +24,7 @@ test('SpaceCard shares the same card and status markup on desktop and mobile', (
   assert.match(space, /<MobilePageHeader[\s\S]*?<QueryView query=\{spaces\} loading=\{<SpaceUsagePlaceholder \/>\}/)
   assert.match(space, /list\.map\(\(s, index\) => \([\s\S]*?<SpaceCard space=\{s\} bots=\{bots\.data\} botsError=\{bots\.isError\} \/>/)
   assert.match(card, /<Card width="wide"/)
-  assert.match(card, /<Badge[^>]* tone=\{isOnline && space\.slotsUsed > 0 \? 'success' : tone\} dot/)
+  assert.match(card, /<Badge[^>]* tone=\{activity === 'running' \? 'success' : tone\} dot/)
   assert.match(card, /grid-cols-1[^"]*grid-cols-2[\s\S]*?<SpaceEngineBindings[\s\S]*?<SpaceResources/)
   assert.match(card, /isOnline && <SlotList space=\{space\} \/>/)
   assert.doesNotMatch(card, /<article\b|bg-card|<Pill\b/)
@@ -76,18 +76,17 @@ test('JoinCommand is shared by the header, footer and page empty state', () => {
   assert.doesNotMatch(join, /<Button\b|variant="outline"|rounded-2xl border/)
 })
 
-test('Disk usage shows three directories and requests confirmation before cleanup', () => {
-  assert.match(resources, /\.sort\([^\n]+\)\.slice\(0, 3\)/)
-  assert.match(resources, /role="meter"[\s\S]*?aria-valuetext=/)
-  assert.match(resources, /<DialogTrigger[^\n]*>立即清理<\/DialogTrigger>[\s\S]*?<DialogContent/)
-  assert.match(resources, /variant="destructive"\s+busy=\{cleanup\.isPending\}\s+onClick=\{\(\) => cleanup\.mutate\(space\.id/)
-  assert.match(resources, /role="status"[\s\S]*?清理完成，本次释放/)
+test('Resource usage and documentation use shared rows, badges and empty states', () => {
+  assert.match(resources, /items\.slice\(0, 5\)\.map[\s\S]*?<ListRow\s+as="li"\s+key=\{path\}/)
+  assert.match(resources, /<EmptyState scope="rail" reason="new" title="暂无目录"/)
+  assert.match(resources, /<ListRow role="status" meta=\{<Badge tone="success">清理完成/)
+  assert.match(resources, /role="group"[\s\S]*?<ActionRow\s+align="start"\s+others=\{\[\{ autoFocus: true, variant: 'ghost'[\s\S]*?danger=\{\{\s*busy: cleanup\.isPending,\s*onClick: \(\) => cleanup\.mutate\(space\.id/)
   assert.match(docs, /<ListRow\s+label=\{t\('onboard\.docs\.checking'\)\}\s+actions=\{<Badge tone="running"/)
   assert.match(docs, /<ListRow leading=\{<Badge tone="danger">\{t\('onboard\.docs\.errorTitle'\)\}/)
   assert.match(docs, /case 'ok':[\s\S]*?<ListRow meta=\{<Badge tone="success">/)
   assert.match(docs, /case 'empty':\s*return \(\s*<EmptyState scope="section" reason="new" title=\{t\('onboard\.docs\.empty'\)\}/)
   assert.match(docs, /<ListRow label=\{t\('onboard\.docs\.missingTitle'\)\} actions=\{<Badge tone="warning">/)
-  assert.doesNotMatch(resources + docs, /<Button\b|<Pill\b|rounded-xl border bg-card/)
+  assert.doesNotMatch(resources + docs, /<Button\b|<Pill\b|<li\b|rounded-xl border bg-card/)
 })
 
 test('Login retains credential autofill, password masking and error association', () => {
