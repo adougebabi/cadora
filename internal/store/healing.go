@@ -15,7 +15,10 @@ import (
 // connection, so read just the last block of the worker log directly here.
 type diagnosis struct {
 	run, detail string
-	blocked     bool
+	// raw is the machine state behind the diagnosis (every bot and engine account): kept in the run's
+	// log for whoever investigates, never shown in chat, where it was a wall of ids nobody could read.
+	raw     string
+	blocked bool
 }
 
 func (s *Store) diagnose(tx *sql.Tx, task string) (diagnosis, error) {
@@ -68,8 +71,17 @@ func (s *Store) diagnose(tx *sql.Tx, task string) (diagnosis, error) {
  FROM tasks t JOIN space_assignments a ON a.project_id=t.project_id JOIN spaces s ON s.id=a.space_id JOIN engine_accounts e ON e.space_id=s.id WHERE t.id=?`, task).Scan(&accounts); err != nil {
 		return d, err
 	}
-	d.detail += "\n上游：" + upstream + "\nbot：" + bots + "\n引擎额度：" + accounts
+	d.detail += "\n上游：" + upstream
+	d.raw = "bot：" + bots + "\n引擎额度：" + accounts
 	return d, logErr
+}
+
+// logDetail is what goes into the run's log: the detail shown in chat plus the raw machine state.
+func (d diagnosis) logDetail() string {
+	if d.raw == "" {
+		return d.detail
+	}
+	return d.detail + "\n" + d.raw
 }
 
 func recordPM(tx *sql.Tx, now int64, run, text, detail string) error {
@@ -118,7 +130,7 @@ func (f *flowTx) stopHealing(d diagnosis, reason string) error {
 		return err
 	}
 	text := fmt.Sprintf("%s %s，我已停止自动处理，等你决定", f.t.ID, reason)
-	if err := recordPM(f.tx, f.now, d.run, text, d.detail); err != nil {
+	if err := recordPM(f.tx, f.now, d.run, text, d.logDetail()); err != nil {
 		return err
 	}
 	if err := f.say("pm", chatLine{Text: text, Detail: d.detail}); err != nil {
@@ -128,7 +140,7 @@ func (f *flowTx) stopHealing(d diagnosis, reason string) error {
 }
 
 func (f *flowTx) healed(d diagnosis, run, text, bot string) error {
-	if err := recordPM(f.tx, f.now, run, text, d.detail); err != nil {
+	if err := recordPM(f.tx, f.now, run, text, d.logDetail()); err != nil {
 		return err
 	}
 	return f.say("pm", chatLine{Text: text, Detail: d.detail, Mentions: []string{bot}})
@@ -389,7 +401,7 @@ func (s *Store) reportStaleSlots(tx *sql.Tx, now int64) error {
 		}
 		d.detail += fmt.Sprintf("\n%s 的运行阶段 %s 与任务状态 %s 不符", c.run, c.kind, c.state)
 		text := "我已释放 " + c.task + " 旧运行空占的槽位"
-		if err := recordPM(tx, now, c.run, text, d.detail); err != nil {
+		if err := recordPM(tx, now, c.run, text, d.logDetail()); err != nil {
 			return err
 		}
 		if err := say(tx, now, c.project, "pm", chatLine{Text: text, TaskID: c.task, Detail: d.detail}); err != nil {

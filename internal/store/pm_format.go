@@ -232,6 +232,14 @@ func FormatPMText(text, existingDetail string) (headline, detail string) {
 	}
 	body = polishTone(body)
 
+	// A long reply keeps its opening (the conclusion) and folds the rest into「展开详情」: on a phone more
+	// than a few lines is a wall nobody reads, and lists of findings belong in the detail.
+	// Cut the original text, not the polished body, so the detail keeps his words exactly.
+	if joinedDetail == "" && utf8.RuneCountInString(body) > PMBodyMax {
+		lead, rest := splitLead(raw)
+		return polishTone(mdHeadingRE.ReplaceAllString(lead, "")), rest
+	}
+
 	// C4: whenever technical detail is folded into「展开详情」, the main body stays strictly one sentence.
 	if joinedDetail != "" {
 		first, rest := splitFirstSentence(body)
@@ -410,4 +418,29 @@ func splitFirstSentence(s string) (first, rest string) {
 		return head, strings.TrimSpace(afterNL)
 	}
 	return head, ""
+}
+
+// PMBodyMax is how long PM's message body may be before the rest is folded into its detail.
+const PMBodyMax = 200
+
+var listLineRE = regexp.MustCompile(`^\s*(?:[-*•·]|\d+[.、)）])\s*`)
+
+// splitLead splits a long body into its opening, up to PMBodyMax and stopping before the first list, and
+// the rest. The opening is at least the first sentence.
+func splitLead(body string) (lead, rest string) {
+	lines := strings.Split(body, "\n")
+	n, used := 0, 0
+	for n < len(lines) {
+		l := strings.TrimSpace(lines[n])
+		if listLineRE.MatchString(l) || (n > 0 && used+utf8.RuneCountInString(l) > PMBodyMax) {
+			break
+		}
+		used += utf8.RuneCountInString(l)
+		n++
+	}
+	if n == 0 || used > PMBodyMax {
+		first, more := splitFirstSentence(body)
+		return strings.TrimSpace(first), strings.TrimSpace(more)
+	}
+	return strings.TrimSpace(strings.Join(lines[:n], "\n")), strings.TrimSpace(strings.Join(lines[n:], "\n"))
 }
