@@ -145,13 +145,14 @@ const investigation = {
 const filterInvestigation = {
   id: 'T-246', title: '切换项目旧的保留标签筛选',
   conclusion: '两个项目只剩了一组筛选条件，切换项目时自动清空旧标签。',
+  reproduction: '切换项目时可稳定复现旧标签残留',
 }
 
 const filterEvidence = [
   { id: 'T-244', title: '核对项目标签筛选规范', label: '读完规' },
   { id: 'T-245', title: '确认项目切换时的筛选状态', label: '待代码确' },
 ]
-const filterFollowUp = { id: 'T-247', title: '切换项目时清空旧标签筛选' }
+const filterFollowUp = { id: 'T-247', title: '切换项目清空旧标签筛选' }
 
 const cueClipsPlanSummary = '新增收录后 2 个采集接口'
 
@@ -747,7 +748,7 @@ export const messages: Message[] = [
     taskId: 'T-60', phase: 'result', outcome: 'info', headline: '方案 v1 已完成，待确认' },
   { id: 'cad-filter-investigation', conversationId: 'group:cadora', author: 'bot:cad-filter-investigator', at: min(0.006),
     kind: 'investigation', taskId: filterInvestigation.id, title: filterInvestigation.title,
-    report: { conclusion: filterInvestigation.conclusion, evidence_level: 'code',
+    report: { conclusion: filterInvestigation.conclusion, reproduction: filterInvestigation.reproduction, evidence_level: 'code',
       evidence: filterEvidence.map(source => ({ task_id: source.id, note: source.label })) },
     routed: { tasks: [filterFollowUp.id], decisions: [], memories: [] } },
   { id: 'cad-plan-ready', conversationId: 'group:cadora', author: 'bot:cad-plan', at: min(0.003), kind: 'result',

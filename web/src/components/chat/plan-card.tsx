@@ -24,7 +24,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
   return (
     <ReportCard>
       <ChatCardText>
-        <ChatCardMeta>
+        <ChatCardMeta className="min-w-0 justify-between">
           <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
             <ReportTaskRef id={task.id} task={task} onClick={onTaskClick} />
             <Pill tone="neutral" className="tabular-nums">v{version}</Pill>
@@ -44,16 +44,16 @@ export function PlanCard({ m, task, version, onTaskClick }: {
         <ChatCardBody>
           <p><span className="font-medium text-(--ui-ink-1)">核心改动：</span><InlineMarkdown text={summary?.replace(/\s+/g, ' ') || '本版方案未提供改动摘要。'} />{count ? `（拟拆分 ${count} 个开发任务）` : ''}</p>
         </ChatCardBody>
-        <ChatCardBody className="flex items-start gap-1.5">
-          {risk && <TriangleAlert className="mt-0.5 size-4 shrink-0 text-(--ui-warning-ink)" aria-hidden />}
-          <p className={risk ? 'text-(--ui-warning-ink)' : undefined}>
+        <ChatCardBody className="flex items-start gap-(--ui-space-8) rounded-(--ui-radius-control) bg-(--ui-pill-warning-bg) px-(--ui-space-12) py-(--ui-space-8)">
+          <TriangleAlert className="mt-0.5 size-4 shrink-0 text-(--ui-warning-ink)" aria-hidden />
+          <p className="text-(--ui-warning-ink)">
             <span className="font-medium">风险提示：</span>{risk || (plan ? '本版方案未列出风险。' : '这条消息未附上本版的风险说明。')}
           </p>
         </ChatCardBody>
       </ChatCardText>
       {waiting && (
         <footer className="flex min-w-0 flex-wrap items-center gap-(--ui-space-8)">
-          <Text kind="meta">{count ? `确认后自动创建拆解开发任务 ${count} 个任务` : count === 0 ? '本版方案未列出可创建的开发任务。' : '方案未附任务清单，无法显示拆解数量。'}</Text>
+          <Text kind="meta">{count ? `确认后将自动拆解并派发 ${count} 个子任务` : count === 0 ? '本版方案未列出可创建的开发任务。' : '方案未附任务清单，无法显示拆解数量。'}</Text>
           <div className="ms-auto flex max-w-full flex-wrap justify-end gap-(--ui-space-8)">
             <Action size="compact" render={<Link {...taskRoute} hash="plan-feedback" />} nativeButton={false} role="link">
               退回修改

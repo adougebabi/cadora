@@ -36,15 +36,19 @@ export function ChatCard({
 }
 
 export function ReportCard({ children }: { children: ReactNode }) {
-  return <ChatCard className="gap-(--ui-space-12)! p-(--ui-space-16)!">{children}</ChatCard>
+  return (
+    <ChatCard className="[max-inline-size:var(--ui-card-w-report)]! gap-(--ui-space-12)! p-(--ui-space-16)!">
+      {children}
+    </ChatCard>
+  )
 }
 
 export function ChatCardText({ children }: { children: ReactNode }) {
   return <Text kind="body" render={<div />} className="flex min-w-0 flex-col gap-2">{children}</Text>
 }
 
-export function ChatCardMeta({ children }: { children: ReactNode }) {
-  return <Text kind="meta" render={<div />} className="flex flex-wrap items-center gap-x-2 gap-y-1">{children}</Text>
+export function ChatCardMeta({ children, className }: { children: ReactNode; className?: string }) {
+  return <Text kind="meta" render={<div />} className={cn('flex flex-wrap items-center gap-x-2 gap-y-1', className)}>{children}</Text>
 }
 
 export function ChatCardTitle({ children, className }: { children: ReactNode; className?: string }) {
@@ -175,7 +179,7 @@ export function ReportTaskRef({ id, task, title, label, source, onClick }: {
           data-task-ref
           aria-label={name}
           onClick={() => onClick(id)}
-          className="group/report-task inline-flex min-h-(--ui-control-h-compact) min-w-(--ui-control-h-compact) max-w-full items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-(--ui-focus) [@media(max-width:768px),(pointer:coarse)]:min-h-(--ui-control-h-touch) [@media(max-width:768px),(pointer:coarse)]:min-w-(--ui-control-h-touch)"
+          className="group/report-task inline-flex min-h-(--ui-control-h-compact) min-w-0 max-w-full items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-(--ui-focus) [@media(max-width:768px),(pointer:coarse)]:min-h-(--ui-control-h-touch) [@media(max-width:768px),(pointer:coarse)]:min-w-(--ui-control-h-touch)"
         />}
       >
         {chip}

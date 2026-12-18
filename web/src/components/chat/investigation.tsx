@@ -20,17 +20,21 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
   const taskIds = routed?.tasks ?? []
   const title = m.title?.trim() || (m.taskId && taskById.get(m.taskId)?.title) || '调查任务未提供标题'
   const level = r?.evidence_level && t(`investigation.level.${r.evidence_level}`, {
-    defaultValue: '结论未注明证据类型',
+    defaultValue: '证据来源：结论未注明证据类型',
   })
+  const reproduction = r?.reproduction?.trim()
 
   return (
     <ReportCard>
       <ChatCardText>
-        <ChatCardMeta>
-          {m.taskId
-            ? <ReportTaskRef id={m.taskId} task={taskById.get(m.taskId)} title={title} onClick={onTaskClick} />
-            : <span>结论未关联调查任务</span>}
-          <Pill tone="neutral" icon={Search} className="ms-auto">{t('investigation.title')}</Pill>
+        <ChatCardMeta className="min-w-0 justify-between">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+            {m.taskId
+              ? <ReportTaskRef id={m.taskId} task={taskById.get(m.taskId)} title={title} onClick={onTaskClick} />
+              : <span>结论未关联调查任务</span>}
+            <Pill tone="neutral" icon={Search}>{t('investigation.title')}</Pill>
+          </div>
+          <span className="ms-auto">{level || '证据来源：结论未注明证据类型'}</span>
         </ChatCardMeta>
         <ChatCardTitle>{title}</ChatCardTitle>
         <ChatCardBody>
@@ -39,7 +43,7 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
       </ChatCardText>
 
       <Text kind="meta" render={<div />} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="font-medium" title={level || undefined}>证据来源</span>
+        <span className="font-medium">证据来源</span>
         {evidence.length === 0 && <span>本次调查未附上可查看的证据。</span>}
         {evidence.map((e, index) => {
           const label = e.note?.trim() || e.file?.trim()
@@ -87,6 +91,11 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
         })}
       </Text>
 
+      <ChatCardBody className="flex items-start gap-1.5">
+        <FileText className="mt-0.5 size-4 shrink-0 text-(--ui-ink-3)" aria-hidden />
+        <p><span className="font-medium text-(--ui-ink-1)">现象复现：</span>{reproduction || '本次调查未附复现说明。'}</p>
+      </ChatCardBody>
+
       {needed.length > 0 && (
         <ChatCardBody>
           <p className="flex items-center gap-1.5 font-medium text-(--ui-warning-ink)">
@@ -101,10 +110,15 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
       )}
 
       {taskIds.length > 0 && (
-        <div aria-label="派生主线任务" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        <div className="grid min-w-0 gap-1">
           {taskIds.map((id) => {
             const task = taskById.get(id)
-            return <ReportTaskRef key={id} id={id} task={task} label={task?.title} onClick={onTaskClick} />
+            return (
+              <div key={id} className="flex min-w-0 items-center gap-(--ui-space-4)">
+                <Text kind="meta" className="shrink-0 whitespace-nowrap">已派生主线任务：</Text>
+                <ReportTaskRef id={id} task={task} label={task?.title?.trim() || '查看任务详情'} onClick={onTaskClick} />
+              </div>
+            )
           })}
         </div>
       )}
