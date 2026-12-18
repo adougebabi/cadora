@@ -391,7 +391,8 @@ function InboxCard({ item, unread }: { item: InboxItem; unread: boolean }) {
   const canView = hasDetailsLink || !!(detail || draftInfo || affected.length)
   const inlineView = !!(draftInfo || item.quotaTarget || !hasDetailsLink)
   const viewLabel = item.kind === 'prototype' && item.prototypeId ? '查看原型'
-    : issue && hasTaskLink && !inlineView ? '查看任务' : '查看详情'
+    // Quota cards expand to the tasks they hold up (each linked), so they read 查看任务 too.
+    : issue && ((hasTaskLink && !inlineView) || (!!item.quotaTarget && affected.length > 0)) ? '查看任务' : '查看详情'
 
   const label = (actionId: string) => options.find(a => a.id === actionId)?.label
   const run = (actionId: string) => {

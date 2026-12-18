@@ -91,7 +91,9 @@ test('groups hold only what the spec defines; offline nodes, budget and debt sit
 
 test('exception cards offer 查看任务 plus one type action, never two solid buttons', () => {
   const card = page.slice(page.indexOf('function InboxCard'))
-  assert.match(card, /issue && hasTaskLink && !inlineView \? '查看任务'/)
+  assert.match(card, /issue && \(\(hasTaskLink && !inlineView\) \|\| \(!!item\.quotaTarget && affected\.length > 0\)\) \? '查看任务'/)
+  // The quota card's expansion lists every task it holds up, each linked to its task page.
+  assert.match(card, /affected\.map\(task => \(\s*<Link key=\{task\.id\} to="\/p\/\$pid\/task\/\$tid"/)
   // Only one primary per card: the quota reset or the item's primary action, never both.
   assert.match(card, /item\.quotaTarget \? \([\s\S]*?variant="primary"[\s\S]*?\) : showPrimary && primary && \([\s\S]*?variant="primary"/)
   assert.equal(card.match(/variant="primary"/g).length, 2)
