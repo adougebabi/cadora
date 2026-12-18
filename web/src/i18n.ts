@@ -612,6 +612,7 @@ const zh = {
     emptyDetail: '添加产品经理、开发和验收 bot 后，任务才会开始流转',
     running: '运行中 · {{task}}',
     disabled: '已停用',
+    unbound: '未绑定引擎',
     enable: '{{name}} 启用',
     enabledToast: '已启用 {{name}}',
     disabledToast: '已停用 {{name}}，不会再接新任务',

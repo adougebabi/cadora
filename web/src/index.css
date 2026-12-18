@@ -571,45 +571,58 @@
 }
 
 @media (width < 769px) {
-  [data-settings-tab] > span,
-  [data-lane-switcher] [data-pattern-segmented] > button {
+  [data-settings-tab-pill] {
+    block-size: var(--ui-control-h-compact);
+    padding-inline: var(--ui-space-12);
+  }
+
+  [data-settings-tab-pill],
+  [data-pattern-segmented] > button[role=tab][data-lane-tab] {
     border-radius: var(--ui-radius-pill);
   }
 
-  [data-lane-switcher] [data-pattern-segmented] > button[aria-selected="true"] {
+  [data-settings-tab][aria-selected="true"] > [data-settings-tab-pill],
+  [data-pattern-segmented] > button[role=tab][data-lane-tab][aria-selected="true"] {
+    --tab-press-background: var(--ui-primary-hover);
     border-color: transparent;
-    background: var(--ui-primary);
+    background-color: var(--ui-primary);
     color: var(--ui-on-primary);
   }
 
-  [data-settings-tab]:not(:disabled, [aria-disabled="true"]):is(:active, [data-touch-pressed]) > span,
-  [data-lane-switcher] [data-pattern-segmented] > button:not(:disabled):is(:active, [data-touch-pressed]) {
-    background: var(--ui-surface-4);
+  [data-settings-tab]:not(:disabled, [aria-disabled="true"]):is(:active, [data-touch-pressed]) > [data-settings-tab-pill],
+  [data-pattern-segmented] > button[role=tab][data-lane-tab]:not(:disabled, [aria-disabled="true"]):is(:active, [data-touch-pressed]) {
+    background-color: var(--tab-press-background, var(--ui-surface-4));
     opacity: var(--ui-press-opacity);
     transition: none;
-  }
-
-  [data-settings-tab][aria-selected="true"]:is(:active, [data-touch-pressed]) > span,
-  [data-lane-switcher] [data-pattern-segmented] > button[aria-selected="true"]:is(:active, [data-touch-pressed]) {
-    background: var(--ui-primary-hover);
   }
 
   [data-mobile-header-actions] [data-compact-header-action] {
     block-size: var(--ui-control-h-compact);
     min-inline-size: var(--ui-control-h-compact);
     inline-size: auto;
+    align-self: center;
     padding-inline: var(--ui-space-12);
+    border-radius: var(--ui-radius-control);
     font-size: var(--ui-text-3);
   }
 
+  [data-mobile-header-actions] [data-compact-header-action]:not(:disabled, [aria-disabled="true"]):is(:active, [data-touch-pressed]) {
+    background-color: var(--ui-surface-3);
+  }
+
   [data-mobile-header-actions] [data-compact-header-action]::after {
-    inset-inline: 50% auto;
+    left: 50%;
+    right: auto;
     inline-size: max(100%, var(--ui-control-h-touch));
     translate: -50% -50%;
   }
 
-  [data-mobile-header-actions] :has(> [data-compact-header-action] + [data-compact-header-action]) {
-    column-gap: var(--ui-space-12);
+  :is([data-mobile-header-actions], [data-mobile-header-actions] *):has(
+    > [data-compact-header-action] ~ :is(button, a[href]),
+    > :is(button, a[href]) ~ [data-compact-header-action]
+  ) {
+    /* Reserve enough space between the visuals for two adjacent 44px hit areas. */
+    column-gap: calc(var(--ui-control-h-touch) - var(--ui-control-h-compact)) !important;
   }
 }
 

@@ -1023,6 +1023,50 @@ func (s *Store) DismissInbox(key string) error {
 	})
 }
 
+// MarkInboxRead marks inbox items read (「全部标为已读」); with no keys, every item now in the inbox.
+// Items stay in the inbox until they are handled.
+func (s *Store) MarkInboxRead(keys []string) error {
+	if len(keys) == 0 {
+		items, err := s.Inbox()
+		if err != nil {
+			return err
+		}
+		for _, it := range items {
+			keys = append(keys, it.ID)
+		}
+	}
+	return s.write([]string{TopicInbox}, func(tx *sql.Tx) error {
+		now := s.now()
+		for _, key := range keys {
+			if key == "" {
+				continue
+			}
+			if _, err := tx.Exec("INSERT OR REPLACE INTO inbox_reads(item_key, at) VALUES(?,?)", key, now); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// inboxReads is the set of inbox item keys marked read.
+func (s *Store) inboxReads() (map[string]bool, error) {
+	rows, err := s.db.Query("SELECT item_key FROM inbox_reads")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	read := map[string]bool{}
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			return nil, err
+		}
+		read[k] = true
+	}
+	return read, rows.Err()
+}
+
 // lastRunFoundNoBranch: the task's latest run stopped because the task branch is not on the origin.
 // Older spaces did not report NoBranch, so their message counts too.
 func lastRunFoundNoBranch(tx *sql.Tx, taskID string) bool {

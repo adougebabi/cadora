@@ -256,7 +256,6 @@ function ParentLevels({ summary }: { summary: ParentSummary }) {
   )
 }
 
-/** A task number on a card as the T-105 TaskChip (T-191 C6): tap opens the task, hover shows its latest state. */
 /** Plain-language cause plus next step for a card that needs a person (parked, paused, awaiting confirmation). */
 function interventionNotice(task: Task, reason: string): { reason: string; hint: string } {
   if (task.state === 'parked' && task.runLimit) return { reason: `已达 ${task.runLimit} 次重试上限，需人工处理`, hint: '增加重试机会后可重新排队' }
@@ -269,6 +268,7 @@ function interventionNotice(task: Task, reason: string): { reason: string; hint:
   return { reason: reason || '已停下，需人工处理', hint: '处理后可重新排队' }
 }
 
+/** A task number on a card as the T-105 TaskChip (T-191 C6): tap opens the task, hover shows its latest state. */
 function CardTaskChip({ task, bot }: { task: Task; bot?: Bot }) {
   const navigate = useNavigate()
   return (

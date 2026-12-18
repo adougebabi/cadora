@@ -110,6 +110,7 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		return map[string]any{"user": ses.User, "csrf": ses.CSRF, "version": s.Version, "product": brand.Name}, nil
 	})
 	s.providerRoutes(a)
+	s.modelTierRoutes(a)
 	a("GET /api/v1/projects", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) { return s.Store.Projects() })
 	a("GET /api/v1/projects/{p}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return s.Store.Project(r.PathValue("p"))
@@ -419,6 +420,15 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 	})
 	a("GET /api/v1/spaces", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) { return s.Store.Spaces() })
 	a("GET /api/v1/inbox", func(http.ResponseWriter, *http.Request, *store.Session) (any, error) { return s.Store.Inbox() })
+	a("POST /api/v1/inbox/read", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
+		var body struct {
+			IDs []string `json:"ids"`
+		}
+		if err := decode(r, &body, 64<<10); err != nil {
+			return nil, err
+		}
+		return ok(s.Store.MarkInboxRead(body.IDs))
+	})
 	a("POST /api/v1/inbox/{key}/dismiss", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return ok(s.Store.DismissInbox(r.PathValue("key")))
 	})

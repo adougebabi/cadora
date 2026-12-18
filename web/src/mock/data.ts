@@ -531,7 +531,11 @@ export const spaces: Space[] = [
 ]
 
 export const inbox: InboxItem[] = [
-  { id: 'decision:T-91049', kind: 'decision', projectId: 'cadora', taskId: 'T-91049', title: 'T-91049 已达重试上限', detail: '查看任务后决定是否继续运行', at: min(1), actions: [{ id: 'view', label: '查看任务' }] },
+  {
+    id: 'failure:T-91049', kind: 'failure', projectId: 'cadora', taskId: 'T-91049', title: 'T-91049 给草稿增加直接送审选项',
+    detail: '已达 11 次重试上限，送审路由检查仍未通过', at: hr(1),
+    actions: [{ id: 'view', label: '查看任务' }, { id: 'retry', label: '再给 2 次机会', primary: true }],
+  },
   {
     id: 'knowledge:KP-21', kind: 'knowledge', projectId: 'mist-tide', proposalId: 'KP-21', title: '标本草案应在同页确认',
     detail: '草案确认保留当前展区与滚动位置', at: min(40),
@@ -539,17 +543,17 @@ export const inbox: InboxItem[] = [
   },
   {
     id: 'prototype:T-91022', kind: 'prototype', projectId: 'mist-tide', taskId: 'T-91022', prototypeId: 'P-9', title: 'T-91022 标本摘录原型（第 2 版）',
-    detail: '第二版将摘录操作移入记录菜单', at: min(18),
+    detail: '第二版将摘录操作移入记录菜单', at: min(12),
     actions: [{ id: 'view', label: '查看原型' }, { id: 'approve', label: '通过', primary: true }],
   },
   {
     id: 'merge:T-91021', kind: 'merge', projectId: 'mist-tide', taskId: 'T-91021', title: 'T-91021 展签插图已补占位，等待合并',
-    detail: '8 项检查通过 · 1 项基线失败（与本次无关）', at: min(12),
+    detail: '8 项检查通过 · 1 项基线失败（与本次无关）', at: min(38),
     actions: [{ id: 'view', label: '看证据' }, { id: 'merge', label: '合并', primary: true }],
   },
   {
-    id: 'decision:D-7', kind: 'decision', projectId: 'mist-tide', taskId: 'T-91016', title: 'T-91016 已打回 3 次',
-    detail: 'PM 推荐：先做一次调研，确认 演示渲染器 的超时机制', at: hr(2),
+    id: 'decision:D-7', kind: 'decision', projectId: 'mist-tide', taskId: 'T-91016', title: 'T-91016 标本缩略图队列无法释放',
+    detail: '已打回 3 次，PM 建议先调研渲染器的超时机制', at: hr(2),
     actions: [{ id: 'cancel', label: '取消任务' }, { id: 'skip', label: '跳过这一步' }, { id: 'spike', label: '先调研', primary: true }],
   },
   {

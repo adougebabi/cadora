@@ -28,6 +28,7 @@
   --ui-text-1: 20px; /* Heading: 600 weight, -0.025em tracking. */
   --ui-text-2: 14px; /* Body: 1.5 line height. */
   --ui-text-3: 12px; /* Metadata. */
+  --ui-text-compact-meta: 11px;
 
   --ui-space-4: 4px;
   --ui-space-8: 8px;

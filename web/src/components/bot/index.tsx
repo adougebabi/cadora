@@ -14,6 +14,7 @@ import { MemberAvatar } from './avatar'
 import { isRunningTask } from '@/lib/queue'
 import { botStatusTone } from '@/lib/status'
 import { useAllBots, useBotDetail, useEngines, useTask, useTasks, useUpdateBot } from '@/lib/queries'
+import { useIsDesktop } from '@/lib/use-desktop'
 import { unavailable } from '@/lib/types'
 import { instanceStatus } from '@/lib/types'
 import { EngineBinding } from './engine-binding'
@@ -337,6 +338,7 @@ function DeleteBotBlock({ bot, work, onClose }: {
 /** Group members: everyone in the project team, their state, tap for details. */
 export function MemberSheet() {
   const { t } = useTranslation()
+  const desktop = useIsDesktop('(min-width: 769px)')
   const engineName = useEngineName()
   const pid = useUi((s) => s.memberSheet)
   const openMembers = useUi((s) => s.openMembers)
@@ -351,23 +353,42 @@ export function MemberSheet() {
           <SheetDescription className="text-[13px]">{t('group.membersHint')}</SheetDescription>
         </div>
         <ul className="px-2">
-          {list.map((b) => (
-            <li key={b.id}>
-              <button onClick={() => openBot(b.id)} className="flex min-h-16 w-full items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-accent">
-                <MemberAvatar bot={b} size={44} />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[15px] font-medium">{b.name}</span>
-                    <Pill tone="neutral">{t(`role.${b.role}`)}</Pill>
+          {list.map((b) => {
+            const engine = engineName(b) || t('bot.noModel')
+            const binding = [b.engineBinding?.spaceName, engine].filter(Boolean).join(' · ')
+            const working = b.status === 'working'
+            const disabled = !b.enabled && !working
+            const status = t(`botStatus.${b.status}`)
+            const mobileStatus = working && b.currentTaskId ? t('botList.running', { task: b.currentTaskId })
+              : disabled ? t('botList.disabled') : status
+            return (
+              <li key={b.id}>
+                <button type="button" onClick={() => openBot(b.id)} className="flex min-h-16 w-full items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-accent">
+                  <MemberAvatar bot={b} size={44} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[15px] font-medium max-[769px]:truncate">{b.name}</span>
+                      <Pill tone="neutral" className="max-[769px]:shrink-0">{t(`role.${b.role}`)}</Pill>
+                    </div>
+                    {desktop ? (
+                      <p className="truncate text-[13px] text-muted-foreground">{b.activity ?? status} · {engine}</p>
+                    ) : (
+                      <>
+                        <p className="truncate text-(length:--ui-text-compact-meta) text-muted-foreground" title={binding}>{binding}</p>
+                        <p className="mt-(--ui-space-4) flex min-w-0 items-center gap-(--ui-space-4) text-(length:--ui-text-compact-meta) text-muted-foreground">
+                          <span className="flex shrink-0" aria-hidden="true">
+                            <StatusDot tone={disabled ? 'neutral' : botStatusTone[b.status]} pulse={working} />
+                          </span>
+                          <span className="truncate" title={mobileStatus}>{mobileStatus}</span>
+                        </p>
+                      </>
+                    )}
                   </div>
-                  <p className="truncate text-[13px] text-muted-foreground">
-                    {b.activity ?? t(`botStatus.${b.status}`)} · {engineName(b) || t('bot.noModel')}
-                  </p>
-                </div>
-                <StatusDot tone={botStatusTone[b.status]} pulse={b.status === 'working'} />
-              </button>
-            </li>
-          ))}
+                  {desktop && <StatusDot tone={botStatusTone[b.status]} pulse={working} />}
+                </button>
+              </li>
+            )
+          })}
         </ul>
       </SheetContent>
     </Sheet>
