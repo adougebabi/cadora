@@ -723,6 +723,21 @@ func requeueStep(tx *sql.Tx, now int64, t *model.Task) error {
 		if runTaskStates[lastKind] != "" {
 			kind, bot = lastKind, lastBot
 		}
+		if kind == "integrate" {
+			var needsVerify bool
+			if err := tx.QueryRow(`SELECT rowid<=`+criteriaRunCutoff+` FROM runs WHERE task_id=? ORDER BY rowid DESC LIMIT 1`, id).Scan(&needsVerify); err != nil {
+				return err
+			}
+			if needsVerify {
+				f := flowTx{tx: tx, now: now, t: t}
+				if _, err := tx.Exec("UPDATE tasks SET state='verifying', parked_reason='', updated=? WHERE id=?", now, id); err != nil {
+					return err
+				}
+				closeDecisions(tx, id)
+				_, err := f.queueVerify()
+				return err
+			}
+		}
 		if (kind == "verify" || kind == "integrate") && lastRunFoundNoBranch(tx, id) {
 			// Nothing was ever pushed: rerunning verify or integrate fails the same way again.
 			kind, bot = "dev", t.BotID

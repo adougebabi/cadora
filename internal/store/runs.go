@@ -3184,7 +3184,7 @@ func (r *RunResult) filterScreenshots(db queryer, runID string) {
 func (s *Store) LatestVerification(taskID string) (*Verification, error) {
 	var v Verification
 	var result string
-	err := s.db.QueryRow("SELECT id, ended, result FROM runs WHERE task_id=? AND kind='verify' AND state='succeeded' ORDER BY ended DESC, id DESC LIMIT 1", taskID).Scan(&v.RunID, &v.At, &result)
+	err := s.db.QueryRow("SELECT id, ended, result FROM runs WHERE task_id=? AND kind='verify' AND state='succeeded' AND rowid>"+criteriaRunCutoff+" ORDER BY ended DESC, id DESC LIMIT 1", taskID).Scan(&v.RunID, &v.At, &result)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
