@@ -71,6 +71,7 @@ func renderVerifyBrief(taskID, title, brief, target, branch string, criteria []m
 - 验收配方里的服务已经跑起来了：BASE_URL 是第一个服务的地址，每个服务还有自己的 BASE_URL_<服务名大写>（比如 BASE_URL_API）。先 env | grep BASE_URL 看有哪些。环境变量为空就是没有服务，只能读代码。服务怎么起的、登录用的测试账号，写在目标分支的验收配方里：git show origin/%[1]s:%[4]s
 - 能从外部验证的就从外部验证：
   - 接口：curl "$BASE_URL_API/..."（或对应服务的地址），把请求和关键返回存成证据；
+  - 浏览器：只用空间自带的 Chromium，脚本里写 const browser = await require('%[2]s/browser.cjs')()（参数同 chromium.launch，Playwright 对象用 require('%[2]s/browser.cjs').playwright()）。不要指定 executablePath 或 channel，不要用系统 Chrome、其他运行目录里的 Playwright，也不要自己安装浏览器。browser.cjs 报错就把错误原文写进 reason，标为 unverified。
   - 界面：在 %[2]s/ 下写 Playwright 脚本。按验收配方和应用路由使用实际数据中的 ID，保留 URL 的 hash。打开页面并操作到指定状态，等待能证明该场景已就绪的目标 DOM 可见，再判断标准并截图到 %[2]s/evidence/。
   - 就绪条件要按宽度判断：验收配方里写的就绪元素在某个宽度本来就不存在时（比如只在桌面显示的侧栏），改用页面主体内容判断就绪，不要因此把标准判成 unverified。
   - 导航前监听 Playwright 的 response 和 requestfailed 事件，记录加载失败的资源完整 URL、HTTP 状态码（没有 HTTP 响应时记录网络错误）。如果导航文档返回 200 但入口 JS 返回 404，或等待超时仍无法确认场景已就绪，将受影响的视觉标准标为 unverified，并在 reason 和证据里写明页面、失败资源及状态码或未出现的就绪元素。

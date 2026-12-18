@@ -69,6 +69,7 @@ func (n *Node) judgeCriteria(ctx context.Context, spec store.RunSpec, work strin
 		}
 	}
 	brief := strings.ReplaceAll(spec.Brief, store.OutPlaceholder, dir)
+	writeBrowser(ctx, dir)
 	if visual {
 		vars["VISUAL_HEAD"] = strings.TrimSpace(gitOr(ctx, work, "rev-parse", "HEAD"))
 		vars["VISUAL_BASE"] = strings.TrimSpace(gitOr(ctx, work, "rev-parse", "origin/"+spec.Repo.Target))
