@@ -247,8 +247,15 @@ func (a *Agent) turnContext(projectID, conversation string, target *model.Messag
 		recent = append(filtered, *target)
 	}
 	lastUser, lastUserIDs := -1, []string(nil)
+	byID := make(map[string]model.Message, len(recent))
+	for _, m := range recent {
+		byID[m.ID] = m
+	}
 	for _, m := range recent {
 		if text := chatText(m); text != "" {
+			if m.Author == "user" {
+				text = a.userContext(m, byID) + text
+			}
 			role := "assistant"
 			if m.Author == "user" {
 				role = "user"
@@ -404,4 +411,41 @@ func knowledgeBrief(k *store.Knowledge) string {
 
 func roleName(r string) string {
 	return map[string]string{"design": "设计", "dev": "开发", "verify": "验收", "plan": "方案"}[r]
+}
+
+// userContext is what a message of his refers to, put in front of its text so PM knows: the message he
+// quoted (he often writes just "按这个改" under a quote), or the decision card his choice answers (several
+// cards can be open at once, and "我选「打回」" alone does not say which).
+func (a *Agent) userContext(m model.Message, window map[string]model.Message) string {
+	var parts []string
+	if id, _ := m.Body["replyToMessageId"].(string); id != "" {
+		q, ok := window[id]
+		if !ok {
+			if p := a.Store.QuotedMessage(id); p != nil {
+				q, ok = *p, true
+			}
+		}
+		if ok {
+			who := map[string]string{"pm": "你", "user": "他自己"}[q.Author]
+			if who == "" {
+				who = q.Author
+			}
+			quoted := []rune(strings.TrimSpace(chatText(q)))
+			if len(quoted) > 600 {
+				quoted = append(quoted[:600], '…')
+			}
+			if len(quoted) > 0 {
+				parts = append(parts, "（他引用了"+who+"之前的一条消息，下面这句话是针对它说的：「"+string(quoted)+"」）")
+			}
+		}
+	}
+	if id, _ := m.Body["decisionId"].(string); id != "" {
+		if q := a.Store.DecisionQuestion(id); q != "" {
+			parts = append(parts, "（这是他在决策卡 "+id+"「"+q+"」上的选择）")
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return strings.Join(parts, "\n") + "\n"
 }
