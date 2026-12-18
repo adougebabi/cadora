@@ -1034,6 +1034,14 @@ func (s *Store) Inbox() ([]model.InboxItem, error) {
 			Actions: []model.Action{{ID: "later", Label: "稍后"}, {ID: "assign", Label: "派给 bot 补上", Primary: true}}})
 	}
 
+	read, err := s.inboxReads()
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Read = read[out[i].ID]
+	}
+
 	order := map[string]int{"prototype": 0, "merge": 1, "decision": 2, "failure": 2, "knowledge": 3, "budget": 4, "quota": 5, "space": 6, "debt": 7}
 	sort.SliceStable(out, func(i, j int) bool { return order[out[i].Kind] < order[out[j].Kind] })
 	return out, nil

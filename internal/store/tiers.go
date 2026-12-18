@@ -32,7 +32,7 @@ func RunTier(kind, size string) string {
 	return ""
 }
 
-// applyTier sets a run's model and effort from its bot's ladder, when the run is on the bot's own engine:
+// applyTier sets a run's model and effort from its bot's ladder (or, for a 「默认」 rung, the global ladder), when the run is on the bot's own engine:
 // a fallback engine, or the API engine (its model is in its own settings), keeps what it had.
 func applyTier(tx *sql.Tx, sp *RunSpec, botID, size string) {
 	tier := RunTier(sp.Kind, size)
@@ -46,17 +46,24 @@ func applyTier(tx *sql.Tx, sp *RunSpec, botID, size string) {
 	if sp.Engine.Key != key || isAPIKey(key) {
 		return
 	}
-	primaryKey := key
 	var tiers map[string]model.ModelTier
 	decodeJSON(raw, &tiers)
-	t, ok := tiers[tier]
-	if !ok {
-		return
+	t := tiers[tier]
+	// 「默认」 (no model on the bot's rung) takes the global rung for its engine (设置 → 模型档位); a rung
+	// overridden in the project (a model named) keeps its own model and effort. An effort set on a 「默认」
+	// rung still wins over the global one.
+	if t.Model == "" {
+		if g, ok := globalTier(tx, key, tier); ok {
+			t.Model = g.Model
+			if t.Effort == "" {
+				t.Effort = g.Effort
+			}
+		}
 	}
 	if t.Model != "" {
 		sp.Engine.Model = t.Model
 	}
-	if t.Effort != "" && effortSupported(primaryKey, t.Effort) {
+	if t.Effort != "" && effortSupported(key, t.Effort) {
 		sp.Engine.Effort = t.Effort
 	}
 }
