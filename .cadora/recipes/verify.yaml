@@ -7,10 +7,16 @@
 #   curl -c /tmp/c.txt -H 'content-type: application/json' -d '{"user":"verify","password":"verify-password-123"}' "$BASE_URL_API/api/v1/login"
 #   curl -b /tmp/c.txt "$BASE_URL_API/api/v1/projects"
 #
-# Cadora mock 使用 /#/ 路由，示例项目 ID 是 cadora。桌面会话验收可打开：
-#   ${BASE_URL_PREVIEW}/#/p/cadora/pm
-#   ${BASE_URL_PREVIEW}/#/p/cadora/group
-# 两页均应等入口 JS 返回 200，且对应项目的 .rail-pm 和 .rail-team 可见，再检查目标界面。
+# Cadora mock 使用 /#/ 路由，示例项目 ID 是 cadora。mock 数据覆盖了各类页面和卡片，界面验收直接打开：
+#   ${BASE_URL_PREVIEW}/#/p/cadora/group    项目群聊：派工、开发结果、设计原型、验收、合并、决策、调查卡
+#   ${BASE_URL_PREVIEW}/#/p/cadora/pm       PM 私聊：决策卡、草案、调查卡、进度
+#   ${BASE_URL_PREVIEW}/#/p/mist-tide/group  另一个项目的群聊和原型卡
+#   ${BASE_URL_PREVIEW}/#/p/mist-tide/group?tab=board  任务看板
+#   ${BASE_URL_PREVIEW}/#/p/mist-tide/task/T-91021      任务详情（等你合并、打回记录、改动前后截图）
+#   ${BASE_URL_PREVIEW}/#/p/mist-tide/task/T-91022      原型待确认（PM 的看法、版本）
+#   ${BASE_URL_PREVIEW}/#/inbox  收件箱    ${BASE_URL_PREVIEW}/#/spaces  空间    ${BASE_URL_PREVIEW}/#/settings  设置
+# 页面就绪：等入口 JS 返回 200，再等页面主体出现（群聊、私聊等 [data-message-id]），每个宽度都一样。
+# 左侧栏的 .rail-pm、.rail-team 只在宽度 ≥769px 时存在，五档截图里的 390、500、768 没有侧栏，不要拿它当就绪条件。
 setup:
   - cd web && pnpm install --frozen-lockfile
 
