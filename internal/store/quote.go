@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 
 	"cadora/internal/model"
@@ -34,4 +35,23 @@ func setReplyTo(tx *sql.Tx, m *model.Message, replyTo string) error {
 	}
 	m.Body["replyToMessageId"] = replyTo
 	return nil
+}
+
+// QuotedMessage is a stored message by id, for showing PM what he quoted (nil when it is gone).
+func (s *Store) QuotedMessage(id string) *model.Message {
+	var m model.Message
+	var body string
+	if err := s.db.QueryRow("SELECT id, conversation_id, author, kind, at, body FROM messages WHERE id=?", id).Scan(&m.ID, &m.ConversationID, &m.Author, &m.Kind, &m.At, &body); err != nil {
+		return nil
+	}
+	m.Body = map[string]any{}
+	json.Unmarshal([]byte(body), &m.Body)
+	return &m
+}
+
+// DecisionQuestion is the question of a decision card ("" when there is none).
+func (s *Store) DecisionQuestion(id string) string {
+	var q string
+	s.db.QueryRow("SELECT question FROM decisions WHERE id=?", id).Scan(&q)
+	return q
 }

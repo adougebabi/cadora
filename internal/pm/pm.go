@@ -102,7 +102,38 @@ func (a *Agent) enqueue(j job) {
 }
 
 func (a *Agent) worker(q chan job) {
-	for j := range q {
+	var held []job
+	for {
+		var j job
+		if len(held) > 0 {
+			j, held = held[0], held[1:]
+		} else {
+			var ok bool
+			if j, ok = <-q; !ok {
+				return
+			}
+		}
+		// Several messages of his waiting at once are one turn: the turn reads the chat up to now, so
+		// answering each of them separately would answer the later ones again and again.
+		if plainMessage(j) {
+			for more := true; more; {
+				select {
+				case n, ok := <-q:
+					if !ok {
+						more = false
+						break
+					}
+					if plainMessage(n) && n.conversation == j.conversation && len(held) == 0 {
+						a.pending.Done() // folded into this turn
+						j = n
+					} else {
+						held = append(held, n) // a card click or a report: runs after, in order
+					}
+				default:
+					more = false
+				}
+			}
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), TurnTimeout)
 		if err := a.turn(ctx, j); err != nil {
 			a.Log.Printf("pm: %s: %v", j.conversation, err)
@@ -110,6 +141,19 @@ func (a *Agent) worker(q chan job) {
 		cancel()
 		a.pending.Done()
 	}
+}
+
+// plainMessage is a message he typed (not a card click, a note to a bot, a report or a retrospective),
+// the kind several of which can be answered in one turn.
+func plainMessage(j job) bool {
+	if j.message == nil || j.message.Author != "user" {
+		return false
+	}
+	if id, _ := j.message.Body["decisionId"].(string); id != "" {
+		return false
+	}
+	to, _ := j.message.Body["to"].(string)
+	return to == "" || to == "pm"
 }
 
 // Wait blocks until every queued turn has finished (tests).
