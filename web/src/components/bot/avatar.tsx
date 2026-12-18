@@ -14,7 +14,7 @@ const blinkStyles = `
 `
 
 function Expression({ mini, eye, ink }: { mini: boolean; eye: number; ink: string }) {
-  const color = mini ? '#14101b' : ink
+  const color = mini ? 'var(--avatar-stroke, #2d2638)' : ink
   const width = [6, 8, 7, 8][eye]
   const height = [12, 12, 10, 12.5][eye]
   // Star-point eyes: two white highlights, dropped below 24px where they would only blur the eye.
@@ -160,7 +160,7 @@ export function Portrait({look,base,mood='idle',size,hidden=[],small=size<=24,on
             {show(3)&&<g fill={skins[skin][1]} stroke={ink}>
               <path d="M23 56C9 53 15 72 25 69M77 56C91 53 85 72 75 69"/>
               <path d={facePaths[face]}/>
-              {look.blush!==2&&[28,72].map(x=><ellipse key={x} cx={x} cy="69" rx="4.8" ry="2.6" fill={look.blush===1?"#f39998":"#ffc7bb"} stroke="none"/>)}
+              {look.blush!==2&&[28,72].map(x=><ellipse key={x} cx={x} cy="69" rx="4.8" ry="2.6" fill={look.blush===1?"#f39998":"var(--avatar-blush, #ffb3ba)"} stroke="none"/>)}
             </g>}
             {expression}
           </g>

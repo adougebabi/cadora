@@ -1135,7 +1135,11 @@ func (n *Node) runEngine(ctx context.Context, eng engine.Engine, spec store.RunS
 		res.Usage.Model = spec.Engine.Model
 	}
 	if res.Usage.CostUSD == 0 && (res.Usage.InputTokens > 0 || res.Usage.OutputTokens > 0) {
-		if cost, ok := pricing.Calculate(res.Usage.Model, res.Usage.InputTokens, res.Usage.OutputTokens, res.Usage.CachedTokens, res.Usage.CacheWriteTokens); ok {
+		var priceIn, priceOut float64
+		if spec.Engine.API != nil {
+			priceIn, priceOut = spec.Engine.API.PriceIn, spec.Engine.API.PriceOut
+		}
+		if cost, ok := pricing.CalculateWithRates(res.Usage.Model, res.Usage.InputTokens, res.Usage.OutputTokens, res.Usage.CachedTokens, res.Usage.CacheWriteTokens, priceIn, priceOut); ok {
 			res.Usage.CostUSD = cost
 			res.Usage.CostEstimated = true
 			rep.usage(cost, res.Usage.Utilization)

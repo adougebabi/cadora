@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -153,6 +154,10 @@ func postCapped(endpoint, model, field string, opts requestOptions, send func(ou
 	for try := 0; ; try++ {
 		res, err := send(c, sendThinking)
 		if err == nil || try == 4 {
+			if try > 0 {
+				log.Printf("provider: postCapped %s model=%s succeeded=%v after %d retries (cap=%s:%d sendThinking=%v)",
+					endpoint, model, err == nil, try, c.Field, c.N, sendThinking)
+			}
 			return res, err
 		}
 		if sendThinking && isParamRefusal(err, opts.ThinkingParam) {
@@ -246,16 +251,23 @@ func sendJSON(ctx context.Context, custom *http.Client, url string, header http.
 		return nil, err
 	}
 	hr.Header = header.Clone()
+	start := time.Now()
 	res, err := client.Do(hr)
+	ttfb := time.Since(start)
 	if err != nil {
 		stop()
+		log.Printf("provider: POST %s stream=%v bytes=%d ttfb=%s err=%v", url, stream, len(raw), ttfb.Round(time.Millisecond), err)
 		return nil, err
 	}
 	if res.StatusCode != 200 {
 		defer stop()
 		defer res.Body.Close()
 		out, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+		log.Printf("provider: POST %s stream=%v bytes=%d status=%d ttfb=%s", url, stream, len(raw), res.StatusCode, ttfb.Round(time.Millisecond))
 		return nil, &HTTPError{Status: res.StatusCode, Body: strings.TrimSpace(string(out))}
+	}
+	if ttfb >= 2*time.Second {
+		log.Printf("provider: slow TTFB POST %s stream=%v bytes=%d status=200 ttfb=%s", url, stream, len(raw), ttfb.Round(time.Millisecond))
 	}
 	if wrap != nil {
 		res.Body = wrap(res.Body)

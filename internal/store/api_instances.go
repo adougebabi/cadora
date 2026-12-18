@@ -91,7 +91,7 @@ type apiInstanceRow struct {
 }
 
 func (r apiInstanceRow) config() engine.APIConfig {
-	return engine.APIConfig{Protocol: r.protocol, BaseURL: r.base, Key: r.key, Model: r.m}
+	return engine.APIConfig{Protocol: r.protocol, BaseURL: r.base, Key: r.key, Model: r.m, PriceIn: r.priceIn, PriceOut: r.priceOut}
 }
 
 func (r apiInstanceRow) view() APIInstanceView {
