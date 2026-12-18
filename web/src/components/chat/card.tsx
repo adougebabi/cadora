@@ -151,41 +151,24 @@ export function TaskRefChip({ dot, className, children }: { dot: string; classNa
 }
 
 /** Report cards can link to the source task or to a follow-up with its title. */
-export function ReportTaskRef({ id, task, title, label, source, onClick }: {
+export function ReportTaskRef({ id, title, label, onClick }: {
   id: string
-  task?: Task
   title?: string
   label?: string
-  source?: string
-  onClick?: (id: string) => void
+  onClick: (id: string) => void
 }) {
-  const { t } = useTranslation()
-  const refresh = useFreshReferences(task?.projectId)
-  const name = [id, source || label || title || task?.title].filter(Boolean).join(' · ')
-  const state = task ? t(`taskState.${displayState(task)}`, { defaultValue: '任务未标注处理状态' }) : '当前列表未载入此任务的状态'
-  const chip = (
-    <span className="inline-flex min-h-6 max-w-full min-w-0 items-center gap-1.5 rounded-full border border-(--ui-border-card) px-2 text-start text-xs font-medium text-(--ui-ink-1) group-hover/report-task:bg-(--ui-surface-3)">
-      <span className="size-1.5 shrink-0 rounded-full bg-(--ui-primary)" aria-hidden />
-      <span className={source ? 'min-w-0 truncate' : 'shrink-0 tabular-nums'}>{source || id}</span>
-      {label && <><span aria-hidden>·</span><span className="min-w-0 truncate">{label}</span><ChevronRight className="size-3 shrink-0" aria-hidden /></>}
-    </span>
-  )
-  if (!onClick) return <span className="inline-flex max-w-full min-w-0" title={name}>{chip}</span>
   return (
-    <Tooltip onOpenChange={refresh}>
-      <TooltipTrigger
-        render={<button
-          type="button"
-          data-task-ref
-          aria-label={name}
-          onClick={() => onClick(id)}
-          className="group/report-task inline-flex min-h-(--ui-control-h-compact) min-w-0 max-w-full items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-(--ui-focus) [@media(max-width:768px),(pointer:coarse)]:min-h-(--ui-control-h-touch) [@media(max-width:768px),(pointer:coarse)]:min-w-(--ui-control-h-touch)"
-        />}
-      >
-        {chip}
-      </TooltipTrigger>
-      <TooltipContent>{name} · {state}</TooltipContent>
-    </Tooltip>
+    <button
+      type="button"
+      data-task-ref
+      title={title}
+      onClick={() => onClick(id)}
+      className="relative inline-flex min-h-6 max-w-full items-center gap-1.5 rounded-full border bg-card px-2 py-0.5 text-start text-xs font-medium text-foreground after:absolute after:inset-x-0 after:top-1/2 after:min-h-11 after:min-w-11 after:-translate-y-1/2 hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+    >
+      <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden />
+      <span className="shrink-0 tabular-nums">{id}</span>
+      {label && <><span className="min-w-0 [overflow-wrap:anywhere]">{label}</span><ChevronRight className="size-3 shrink-0" aria-hidden /></>}
+    </button>
   )
 }
 

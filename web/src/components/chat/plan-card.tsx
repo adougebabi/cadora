@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { Pill } from '@/components/common'
 import { Action, Text } from '@/components/patterns'
 import type { ResultCardMessage, Task } from '@/lib/types'
-import { ChatCardBody, ChatCardMeta, ChatCardText, ChatCardTitle, ReportCard, ReportTaskRef } from './card'
+import { ChatCardBody, ChatCardMeta, ChatCardText, ChatCardTitle, ReportCard, SourceTaskRef } from './card'
 import { InlineMarkdown } from './markdown'
 
 export function PlanCard({ m, task, version, onTaskClick }: {
@@ -26,7 +26,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
       <ChatCardText>
         <ChatCardMeta className="min-w-0 justify-between">
           <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
-            <ReportTaskRef id={task.id} task={task} onClick={onTaskClick} />
+            <SourceTaskRef id={task.id} task={task} onClick={onTaskClick} />
             <Pill tone="neutral" className="tabular-nums">v{version}</Pill>
             {waiting ? <Pill tone="warning" icon={Hourglass}>待确认方案</Pill> : (
               <Pill tone="neutral">{task.plan && !plan ? '历史方案' : t(`taskState.${task.state}`, { defaultValue: '方案未标注处理状态' })}</Pill>
