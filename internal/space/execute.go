@@ -805,10 +805,40 @@ type reporter struct {
 	cancel   bool
 	done     chan struct{}
 	once     sync.Once
+	// steer carries what he says to the bot while the engine runs (from the control plane's answer to
+	// each report); steering is false when nothing takes it (not running an engine that can, or done):
+	// then it goes straight back as steer_missed and becomes a note for the next run.
+	steer    chan string
+	steering bool
 }
 
 func newReporter(n *Node, runID string, cancel context.CancelFunc) *reporter {
-	return &reporter{n: n, runID: runID, cancelFn: cancel, done: make(chan struct{})}
+	return &reporter{n: n, runID: runID, cancelFn: cancel, done: make(chan struct{}), steer: make(chan string, 16)}
+}
+
+// steerTo opens (on) or closes the steer channel to a running engine. Closing hands back whatever the
+// engine did not take.
+func (r *reporter) steerTo(on bool) {
+	r.mu.Lock()
+	r.steering = on
+	r.mu.Unlock()
+	if on {
+		return
+	}
+	for {
+		select {
+		case text := <-r.steer:
+			r.missedSteer(text)
+		default:
+			return
+		}
+	}
+}
+
+// missedSteer reports a steer that did not reach the run, so the next run gets it.
+func (r *reporter) missedSteer(text string) {
+	r.log("插话没赶上这一轮，下一轮会带上：" + text)
+	r.add(store.RunEvent{Kind: "steer_missed", Text: text})
 }
 
 func (r *reporter) add(e store.RunEvent) {
@@ -842,13 +872,34 @@ func (r *reporter) flush(ctx context.Context) {
 		batch = []store.RunEvent{}
 	}
 	var out struct {
-		Cancel bool `json:"cancel"`
+		Cancel bool     `json:"cancel"`
+		Steer  []string `json:"steer"`
 	}
 	if _, err := r.n.call(ctx, "POST", "/runs/"+r.runID+"/events", batch, &out); err != nil {
 		r.mu.Lock()
 		r.buf = append(batch, r.buf...) // keep them for the next try
 		r.mu.Unlock()
 		return
+	}
+	if len(out.Steer) > 0 {
+		r.mu.Lock()
+		on := r.steering
+		r.mu.Unlock()
+		missed := false
+		for _, text := range out.Steer {
+			if on {
+				select {
+				case r.steer <- text:
+					continue
+				default:
+				}
+			}
+			r.missedSteer(text)
+			missed = true
+		}
+		if missed {
+			defer r.flush(ctx) // send them back now: this may be the run's last report
+		}
 	}
 	if out.Cancel {
 		r.mu.Lock()
@@ -1039,7 +1090,14 @@ func (n *Node) runEngine(ctx context.Context, eng engine.Engine, spec store.RunS
 			images = append(images, filepath.Join(n.runDir(spec.RunID), file.Path))
 		}
 	}
+	// What he says to the bot while it works reaches the engine (verification judges on its own).
+	var steer <-chan string
+	if spec.Kind != "verify" && spec.Kind != "integrate" {
+		steer = rep.steer
+		rep.steerTo(true)
+	}
 	res, err := eng.Run(engineCtx, engine.Invocation{
+		Steer: steer, SteerMissed: rep.missedSteer,
 		Images:        images,
 		DependencyDir: dependencyDir(ctx),
 		Dir:           work, Prompt: brief, Model: spec.Engine.Model, Effort: spec.Engine.Effort, Command: spec.Engine.Command, Env: extra,
@@ -1047,6 +1105,9 @@ func (n *Node) runEngine(ctx context.Context, eng engine.Engine, spec store.RunS
 		Limits:   engine.Limits{MaxMinutes: spec.Engine.MaxMinutes, MaxTurns: spec.Engine.MaxTurns},
 		ReadOnly: spec.Engine.ReadOnly, OutDir: env[investigationDirEnv],
 	}, events)
+	if steer != nil {
+		rep.steerTo(false)
+	}
 	close(events)
 	wg.Wait()
 	if quotaStop && ctx.Err() == nil {

@@ -586,7 +586,9 @@ func (a *Agent) noteToBot(projectID, conv, botID, text string) error {
 	for i := range tasks {
 		t := &tasks[i]
 		if t.BotID == botID && t.State != "done" && t.State != "canceled" {
-			if target == nil || t.UpdatedAt > target.UpdatedAt {
+			// The task it is working on right now comes first: that run can take the message.
+			working := func(x *model.Task) bool { return isWorkingState(x.State) }
+			if target == nil || working(t) && !working(target) || working(t) == working(target) && t.UpdatedAt > target.UpdatedAt {
 				target = t
 			}
 		}
@@ -595,10 +597,23 @@ func (a *Agent) noteToBot(projectID, conv, botID, text string) error {
 		_, err := a.Store.PostMessage(conv, "pm", "text", map[string]any{"text": fmt.Sprintf("%s 现在手上没有任务，这条我先记下。要做新的事，直接跟我说就行。", b.Name), "to": "user"})
 		return err
 	}
+	// A bot working on it right now gets it in this run, if its engine takes input while it works.
+	steer, err := a.Store.SteerTask(target.ID, text, "user")
+	if err != nil {
+		return err
+	}
+	if steer.RunID != "" {
+		_, err = a.Store.PostMessage(conv, "pm", "event", map[string]any{"text": fmt.Sprintf("已经插话给 @%s，%s 正在跑的这一轮就会看到", b.Name, target.ID), "taskId": target.ID, "to": botID})
+		return err
+	}
 	if err := a.Store.AddTaskNote(target.ID, text); err != nil {
 		return err
 	}
-	_, err = a.Store.PostMessage(conv, "pm", "event", map[string]any{"text": fmt.Sprintf("我把这条作为 %s 的补充说明交给 @%s 了，下次运行就会带上", target.ID, b.Name), "taskId": target.ID, "to": botID})
+	why := map[string]string{
+		store.SteerEngine: "它用的引擎不支持运行中插话，",
+		store.SteerLimit:  fmt.Sprintf("这一轮已经插了 %d 次，", store.MaxSteersPerRun),
+	}[steer.Reason]
+	_, err = a.Store.PostMessage(conv, "pm", "event", map[string]any{"text": fmt.Sprintf("%s我把这条作为 %s 的补充说明交给 @%s 了，下次运行就会带上", why, target.ID, b.Name), "taskId": target.ID, "to": botID})
 	return err
 }
 
@@ -613,4 +628,13 @@ func truncate(s string, n int) string {
 func jsonText(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
+}
+
+// isWorkingState: a bot is running this task now.
+func isWorkingState(state string) bool {
+	switch state {
+	case "designing", "planning", "contracting", "developing", "investigating":
+		return true
+	}
+	return false
 }

@@ -2,6 +2,7 @@ package space
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log"
 	"os"
@@ -22,6 +23,9 @@ func fakeClaude(t *testing.T, resumeWorks bool) (calls func() [][]string) {
 	rec := filepath.Join(t.TempDir(), "calls")
 	script := `#!/bin/sh
 for a in "$@"; do printf '%s\037' "$a" >> "$CALLS"; done
+case " $* " in
+	*" --input-format "*) IFS= read -r line; printf 'STDIN\037%s\037' "$line" >> "$CALLS" ;;
+esac
 printf '\036' >> "$CALLS"
 session=fresh-session
 while [ $# -gt 0 ]; do
@@ -52,6 +56,25 @@ printf '{"type":"result","subtype":"success","is_error":false,"num_turns":3,"res
 		}
 		return out
 	}
+}
+
+// promptOf is the brief a call got: after -p, or (stream-json input, kept open for steering) the text of the
+// first message on stdin.
+func promptOf(args []string) string {
+	if p := argAfter(args, "-p"); p != "" && !strings.HasPrefix(p, "--") {
+		return p
+	}
+	var m struct {
+		Message struct {
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"message"`
+	}
+	if json.Unmarshal([]byte(argAfter(args, "STDIN")), &m) == nil && len(m.Message.Content) > 0 {
+		return m.Message.Content[0].Text
+	}
+	return ""
 }
 
 func argAfter(args []string, flag string) string {
@@ -92,7 +115,7 @@ func TestReworkResumesSessionInReusedDir(t *testing.T) {
 		calls := fakeClaude(t, true)
 		res, logs := run(spec("R-3"))
 		got := calls()
-		if len(got) != 1 || argAfter(got[0], "--resume") != "dev-session" || argAfter(got[0], "-p") != report {
+		if len(got) != 1 || argAfter(got[0], "--resume") != "dev-session" || promptOf(got[0]) != report {
 			t.Fatalf("want one resumed call with only the report, got %q", got)
 		}
 		if !res.OK || res.SessionID != "dev-session" || !strings.Contains(logs, "接着上次运行 R-1 的引擎会话 dev-session") {
@@ -105,7 +128,7 @@ func TestReworkResumesSessionInReusedDir(t *testing.T) {
 		res, logs := run(spec("R-3"))
 		got := calls()
 		if len(got) != 2 || argAfter(got[0], "--resume") != "dev-session" ||
-			argAfter(got[1], "--resume") != "" || argAfter(got[1], "-p") != brief {
+			argAfter(got[1], "--resume") != "" || promptOf(got[1]) != brief {
 			t.Fatalf("want a failed resume then a fresh call with the full brief, got %q", got)
 		}
 		if !res.OK || res.SessionID != "fresh-session" || !strings.Contains(logs, "接着上次的会话失败（No conversation found") {
@@ -118,7 +141,7 @@ func TestReworkResumesSessionInReusedDir(t *testing.T) {
 		s := spec("R-4") // another space, or the old directory could not be reused
 		res, logs := run(s)
 		got := calls()
-		if len(got) != 1 || argAfter(got[0], "--resume") != "" || argAfter(got[0], "-p") != brief {
+		if len(got) != 1 || argAfter(got[0], "--resume") != "" || promptOf(got[0]) != brief {
 			t.Fatalf("want one fresh call with the full brief, got %q", got)
 		}
 		if !res.OK || res.SessionID != "fresh-session" || !strings.Contains(logs, "开新会话") {

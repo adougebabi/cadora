@@ -241,8 +241,8 @@ func (s *Server) spaceRoutes(mux *http.ServeMux) {
 		if err := decode(r, &evs, 4<<20); err != nil {
 			return nil, err
 		}
-		cancel, err := s.Store.RunEvents(id, r.PathValue("id"), evs)
-		return map[string]bool{"cancel": cancel}, err
+		cancel, steer, err := s.Store.RunEventsSteer(id, r.PathValue("id"), evs)
+		return map[string]any{"cancel": cancel, "steer": steer}, err
 	}))
 	mux.Handle("PUT /space/v1/runs/{id}/artifacts/{name}", s.spaceAuth(func(_ http.ResponseWriter, r *http.Request, id string) (any, error) {
 		data, err := readBody(r, store.MaxArtifactBytes)
