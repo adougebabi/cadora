@@ -1,10 +1,8 @@
 import { Link } from '@tanstack/react-router'
 import { ChevronRight, FolderGit2, Plus } from 'lucide-react'
 import { Pill, QueryView } from '@/components/common'
-import { Card } from '@/components/patterns'
-import { buttonVariants } from '@/components/ui/button'
+import { Action, Card } from '@/components/patterns'
 import { useAllBots, useProjects, useSpaces } from '@/lib/queries'
-import { cn } from '@/lib/utils'
 
 export function ProjectsSettings() {
   const projects = useProjects()
@@ -18,9 +16,9 @@ export function ProjectsSettings() {
           <h2 id="connected-projects" className="font-semibold">已接入项目</h2>
           <p className="mt-1 text-xs text-muted-foreground">Cadora 管理的项目及接入状态</p>
         </div>
-        <Link to="/projects/new" className={cn(buttonVariants({ variant: 'outline', size: 'touch' }))}>
-          <Plus data-icon="inline-start" />接入新项目
-        </Link>
+        <Action nativeButton={false} render={<Link to="/projects/new" />}>
+          <Plus />接入新项目
+        </Action>
       </div>
       <QueryView query={projects} empty={<p className="text-sm text-muted-foreground">还没有项目，通过「接入新项目」添加仓库</p>}>
         {list => (
@@ -52,11 +50,11 @@ export function ProjectsSettings() {
                               {project.repo && <p className="mt-1 wrap-anywhere text-xs text-muted-foreground">{project.repo}</p>}
                               <p className="mt-1 text-xs text-muted-foreground tabular-nums">{team.length} 个 Bot · {connected.length} 个空间</p>
                             </div>
-                            <Link to="/p/$pid/settings" params={{ pid: project.id }}
+                            <Action variant="ghost" nativeButton={false} render={<Link to="/p/$pid/settings" params={{ pid: project.id }} />}
                               aria-label={`进入项目设置 · ${project.name}`}
-                              className="ml-auto inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg text-sm font-medium text-primary-ink hover:underline">
-                              进入项目设置<ChevronRight className="size-4" aria-hidden />
-                            </Link>
+                              className="ms-auto">
+                              进入项目设置<ChevronRight aria-hidden />
+                            </Action>
                           </Card>
                         </li>
                       )

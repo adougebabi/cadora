@@ -12,7 +12,6 @@ import type { TFunction } from 'i18next'
 import { toast } from 'sonner'
 import { Link } from '@tanstack/react-router'
 import { Settings, Check, CircleX, Copy, Cpu, MemoryStick, Plus, Trash2 } from 'lucide-react'
-import { Button } from '@/components/ui/button'
 import { CopyCommand, QueryView, useTimeAgo } from '@/components/common'
 import { Action, ActionRow, Badge, Card, Control, EmptyState, Field, Inset, ListRow, Pill, Text } from '@/components/patterns'
 import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useAllBots } from '@/lib/queries'
@@ -47,17 +46,17 @@ export default function SpacesPage() {
       {desktop ? (
         <DesktopPageHeader title={t('spaces.title')} subtitle="智能体槽位与空间资源"
           actions={
-            <Button variant="ghost" size="icon-touch" aria-label="用户设置" render={<Link to="/settings" />}>
+            <Action variant="ghost" iconOnly nativeButton={false} aria-label="用户设置" render={<Link to="/settings" />}>
               <Settings />
-            </Button>
+            </Action>
           }
         />
       ) : <MobilePageHeader title={`cadora · ${t('spaces.title')}`}
         subtitle={spaces.data ? `${spaces.data.length} 个空间` : spaces.isError ? '读取空间失败' : '正在读取空间…'}
         actions={
-          <Button variant="ghost" size="icon-touch" aria-label="用户设置" render={<Link to="/settings" />}>
+          <Action variant="ghost" iconOnly nativeButton={false} aria-label="用户设置" render={<Link to="/settings" />}>
             <Settings />
-          </Button>
+          </Action>
         }
       />}
       <div className="mx-auto max-w-3xl space-y-6 px-3 py-4 sm:px-6 min-[769px]:py-8">

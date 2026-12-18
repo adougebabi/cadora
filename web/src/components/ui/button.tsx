@@ -7,6 +7,8 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
+        primary: "",
+        danger: "",
         default: "border-primary-border bg-primary text-primary-foreground hover:bg-primary/80",
         outline:
           "border-border bg-background hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50",
@@ -19,6 +21,7 @@ const buttonVariants = cva(
         link: "text-primary-ink underline-offset-4 hover:underline",
       },
       size: {
+        md: "",
         default:
           "h-8 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
         xs: "h-6 gap-1 rounded-[min(var(--radius-md),10px)] px-2 text-xs in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
@@ -50,15 +53,37 @@ function Button({
   size = "default",
   disabledReason,
   unstyled = false,
+  iconOnly = false,
+  loading = false,
+  disabled,
+  focusableWhenDisabled,
+  'aria-busy': ariaBusy,
   ...props
-}: ButtonPrimitive.Props & VariantProps<typeof buttonVariants> & { disabledReason?: string; unstyled?: boolean }) {
+}: ButtonPrimitive.Props & VariantProps<typeof buttonVariants> & {
+  disabledReason?: string
+  unstyled?: boolean
+  iconOnly?: boolean
+  loading?: boolean
+}) {
+  const standard = !unstyled && (size === "md" || size === "sm" || variant === "primary" || variant === "danger")
+  const semanticVariant = variant === "default" ? "primary"
+    : variant === "outline" ? "secondary"
+      : variant === "destructive" ? "danger"
+        : variant
+
   return (
     <ButtonPrimitive
       data-slot="button"
-      data-icon-only={(!unstyled && size?.startsWith("icon")) || undefined}
+      data-icon-only={(!unstyled && (iconOnly || size?.startsWith("icon"))) || undefined}
       data-compact-header-action={size === "header" || undefined}
       data-disabled-reason={disabledReason}
-      className={unstyled ? className : cn(buttonVariants({ variant, size, className }))}
+      data-button-variant={standard ? semanticVariant : undefined}
+      data-button-size={standard ? (size === "sm" ? "sm" : "md") : undefined}
+      data-button-loading={standard && loading ? "" : undefined}
+      className={unstyled || standard ? className : cn(buttonVariants({ variant, size, className }))}
+      disabled={disabled || loading}
+      focusableWhenDisabled={focusableWhenDisabled || (loading && !disabled)}
+      aria-busy={loading || ariaBusy}
       {...props}
     />
   )

@@ -15,6 +15,7 @@ export type ActionProps = Omit<ComponentProps<typeof Button>, 'variant' | 'size'
   variant?: ActionVariant
   size?: ActionSize
   busy?: boolean
+  'data-pattern-label'?: 'chip' | 'pill' | 'remove' | 'toggle'
 }
 
 export function Action({
@@ -27,22 +28,28 @@ export function Action({
   focusableWhenDisabled,
   type = 'button',
   title = disabledReason,
+  'data-pattern-label': labelKind,
   'aria-busy': ariaBusy,
   ...props
 }: ActionProps) {
   return (
     <Button
       {...props}
-      unstyled
+      unstyled={!!labelKind}
+      variant={variant === 'destructive' ? 'danger' : variant}
+      size={iconOnly || size === 'compact' ? 'sm' : 'md'}
+      iconOnly={iconOnly}
+      loading={busy}
       data-pattern-action={variant}
+      data-pattern-label={labelKind}
       data-size={iconOnly ? 'compact' : size}
       data-icon-only={iconOnly || undefined}
       type={type}
       title={title}
-      disabled={disabled || busy}
+      disabled={disabled}
       disabledReason={disabledReason}
-      focusableWhenDisabled={focusableWhenDisabled || (busy && !disabled)}
-      aria-busy={busy || ariaBusy}
+      focusableWhenDisabled={focusableWhenDisabled}
+      aria-busy={ariaBusy}
     />
   )
 }

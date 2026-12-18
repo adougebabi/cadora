@@ -15,7 +15,7 @@ export function DesktopPageHeader({ project = 'cadora', title, subtitle, actions
           <div className="truncate text-xs text-muted-foreground">{subtitle}</div>
         </div>
         {actions && (
-          <div className="flex max-w-full flex-wrap items-center text-muted-foreground [&_[data-slot=button]]:rounded-full [&_svg]:size-[18px]">
+          <div className="flex max-w-full flex-wrap items-center text-muted-foreground [&_[data-slot=button]:not([data-button-variant])]:rounded-full [&_svg]:size-[18px]">
             {actions}
           </div>
         )}
