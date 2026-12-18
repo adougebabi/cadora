@@ -6,18 +6,20 @@ import { Control, Field } from '@/components/patterns'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectValue } from '@/components/ui/select'
 import { spaceEngineOptions } from '@/lib/bot-engine-binding'
-import { useEngines, useSpaces } from '@/lib/queries'
+import { useEngines, useSpaces, type useUpdateBot } from '@/lib/queries'
 import type { Bot } from '@/lib/types'
-import { useUpdateBot } from '@/lib/queries'
 import { toast } from 'sonner'
 
-export function EngineBinding({ bot, onClose }: { bot: Bot; onClose: () => void }) {
+export function EngineBinding({ bot, update, onClose }: {
+  bot: Bot
+  update: ReturnType<typeof useUpdateBot>
+  onClose: () => void
+}) {
   const { t } = useTranslation()
   const id = useId()
   const current = bot.engineBinding
     ? { spaceId: bot.engineBinding.spaceId, engineKey: bot.engineBinding.engineKey, engineLabel: bot.engineBinding.engineName }
     : { spaceId: bot.spaceId ?? '', engineKey: bot.engineKey ?? '', engineLabel: bot.engine }
-  const update = useUpdateBot()
   const spaces = useSpaces()
   const engines = useEngines()
   const allSpaces = spaces.data ?? []
@@ -54,7 +56,7 @@ export function EngineBinding({ bot, onClose }: { bot: Bot; onClose: () => void 
     <section aria-labelledby={`${id}-title`} className="space-y-2">
       <h3 id={`${id}-title`} className="font-semibold">引擎绑定</h3>
       <div className="grid min-w-0 grid-cols-2 gap-x-2 sm:gap-x-3">
-        <Select modal={false} value={selectedSpace?.id ?? null} disabled={!projectSpaces.length || bot.deleted}
+        <Select modal={false} value={selectedSpace?.id ?? null} disabled={!projectSpaces.length || bot.deleted || update.isPending}
           onValueChange={spaceId => {
             if (spaceId) setDraft(spaceId === current.spaceId ? undefined : { spaceId, engineKey: '', engineLabel: '' })
           }}>
@@ -74,7 +76,7 @@ export function EngineBinding({ bot, onClose }: { bot: Bot; onClose: () => void 
             </SelectGroup>
           </SelectContent>
         </Select>
-        <Select modal={false} value={selected?.engine.key ?? null} disabled={!options.length || selectedSpace?.state !== 'online' || bot.deleted}
+        <Select modal={false} value={selected?.engine.key ?? null} disabled={!options.length || selectedSpace?.state !== 'online' || bot.deleted || update.isPending}
           onValueChange={engineKey => {
             const option = available.find(option => option.engine.key === engineKey)
             if (option) setDraft({ spaceId: selection.spaceId, engineKey: option.engine.key, engineLabel: option.engineLabel })
@@ -121,7 +123,7 @@ export function EngineBinding({ bot, onClose }: { bot: Bot; onClose: () => void 
       )}
       {dirty && (
         <div className="flex flex-wrap justify-end gap-2">
-          <Button size="touch" variant="ghost" onClick={() => setDraft(undefined)}>取消更改</Button>
+          <Button size="touch" variant="ghost" disabled={update.isPending} onClick={() => setDraft(undefined)}>取消更改</Button>
           <Button size="touch" disabled={!canSave || update.isPending} onClick={() => {
             if (!canSave) return
             update.mutate({ id: bot.id, patch: { engineKey: selection.engineKey, engineSpaceId: selection.spaceId } }, {

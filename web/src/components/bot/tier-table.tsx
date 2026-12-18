@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Control, Field } from '@/components/patterns'
 import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
-import { useUpdateBot } from '@/lib/queries'
+import type { useUpdateBot } from '@/lib/queries'
 import type { Bot, EngineChoice, ModelTier, TaskSize } from '@/lib/types'
 
 const SIZES = ['small', 'medium', 'large'] as const
@@ -46,9 +46,12 @@ function TierSelect({ id, label, value, options, disabled, onChange }: {
   )
 }
 
-export function TierTable({ bot, engine }: { bot: Bot; engine?: EngineChoice }) {
+export function TierTable({ bot, engine, update }: {
+  bot: Bot
+  engine?: EngineChoice
+  update: ReturnType<typeof useUpdateBot>
+}) {
   const { t } = useTranslation()
-  const update = useUpdateBot()
   const [edits, setEdits] = useState<Partial<Record<TaskSize, ModelTier>>>({})
   const [custom, setCustom] = useState<Partial<Record<TaskSize, boolean>>>({})
   const key = bot.engineKey ?? ''
@@ -124,12 +127,14 @@ export function TierTable({ bot, engine }: { bot: Bot; engine?: EngineChoice }) 
                 onChange={value => set(size, 'effort', value)} />
             ) : freeEffort ? (
               <Control kind="input" aria-label={t('bot.tierEffort', { size: difficulty })}
+                className="min-w-0 [--field-control-height:var(--ui-control-h-touch)]"
                 placeholder={defaultLabel} value={effort} disabled={bot.deleted || update.isPending}
                 onChange={e => set(size, 'effort', e.target.value)} />
             ) : <span className="self-center text-xs text-muted-foreground">{t('bot.tierNoEffort')}</span>}
             {isCustom && (
               <Field id={`${id}-custom`} label={t('bot.tierCustomLabel')} className="col-span-2 col-start-2">
                 <Control kind="input" value={model} disabled={bot.deleted || update.isPending}
+                  className="min-w-0 [--field-control-height:var(--ui-control-h-touch)]"
                   onChange={e => {
                     setCustom(current => ({ ...current, [size]: true }))
                     set(size, 'model', e.target.value)

@@ -13,7 +13,7 @@ import { Pill, StatusDot } from '@/components/common'
 import { MemberAvatar } from './avatar'
 import { isRunningTask } from '@/lib/queue'
 import { botStatusTone } from '@/lib/status'
-import { useAllBots, useEngines, useUpdateBot } from '@/lib/queries'
+import { useAllBots, useBotDetail, useEngines, useTask, useTasks, useUpdateBot } from '@/lib/queries'
 import { unavailable } from '@/lib/types'
 import { instanceStatus } from '@/lib/types'
 import { EngineBinding } from './engine-binding'
@@ -48,7 +48,7 @@ export function BotSheet() {
   const editingAvatar = !!bot && avatarBot === bot.id
   return (
     <>
-      <Sheet open={!editingAvatar && (!!bot || (!!id && !bots.data))} onOpenChange={(open) => !open && close()}>
+      <Sheet open={!editingAvatar && !!id} onOpenChange={(open) => !open && close()}>
         <SheetContent
           side="bottom"
           overlayClassName="supports-backdrop-filter:backdrop-blur-none"
@@ -60,7 +60,15 @@ export function BotSheet() {
               ...search, botTab: next === 'quota' ? 'quota' : undefined,
             }), replace: true }) : undefined}
             onEditAvatar={() => setAvatarBot(bot.id)}
-            onNavigate={() => { openBot(null); openMembers(null) }} /> : <SheetTitle className="sr-only">{t('bot.title')}</SheetTitle>}
+            onNavigate={() => { openBot(null); openMembers(null) }} /> : id ? (
+            <div className="space-y-3 p-4 pr-14" aria-busy={bots.isFetching || undefined}>
+              <SheetTitle>{t('bot.title')}</SheetTitle>
+              <SheetDescription>
+                {bots.isFetching ? '正在读取 Bot…' : bots.isError ? '无法读取 Bot 信息' : '找不到这个 Bot'}
+              </SheetDescription>
+              {bots.isError && <Button size="touch" variant="outline" onClick={() => void bots.refetch()}>重试</Button>}
+            </div>
+          ) : <SheetTitle className="sr-only">{t('bot.title')}</SheetTitle>}
         </SheetContent>
       </Sheet>
       {editingAvatar && <AvatarDialog key={bot.id} bot={bot} close={() => setAvatarBot(undefined)} />}
@@ -68,10 +76,9 @@ export function BotSheet() {
   )
 }
 
-function EnginePreferences({ bot }: { bot: Bot }) {
+function EnginePreferences({ bot, update }: { bot: Bot; update: ReturnType<typeof useUpdateBot> }) {
   const { t } = useTranslation()
   const engines = useEngines()
-  const update = useUpdateBot()
   const pm = bot.role === 'pm'
   // PM talks through an API engine instance only; it cannot run a coding CLI.
   const list = (engines.data ?? []).filter(e => !pm || e.instance)
@@ -142,14 +149,19 @@ function BotDetail({ bot, onClose, onNavigate, onEditAvatar, settingsTab, onSett
   const update = useUpdateBot()
   const engines = useEngines()
   const { active, loading } = useBotWork(bot)
+  const work = useBotDetail(bot.id, !bot.deleted && bot.role !== 'pm')
   const navigate = useNavigate()
   const [localTab, setLocalTab] = useState('basic')
   const tab = settingsTab ?? localTab
   const scroll = useRef<HTMLDivElement>(null)
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState(bot.name)
-  const task = active.find(task => task.id === bot.currentTaskId) ?? active.find(task => isRunningTask(task))
-  const taskId = task?.id ?? bot.currentTaskId
+  const running = active.find(isRunningTask)
+  const taskId = bot.currentTaskId || running?.id
+  const tasks = useTasks(bot.projectId)
+  const listedTask = tasks.data?.find(task => task.id === taskId)
+  const taskQuery = useTask(taskId ?? '', !!taskId && !listedTask && !loading)
+  const task = listedTask ?? taskQuery.data
   const save = () => {
     const v = name.trim()
     if (!v || v === bot.name) {
@@ -167,7 +179,7 @@ function BotDetail({ bot, onClose, onNavigate, onEditAvatar, settingsTab, onSett
       if (onSettingsTab) onSettingsTab(next)
       else setLocalTab(next)
       if (scroll.current) scroll.current.scrollTop = 0
-    }} className="min-h-0 gap-0">
+    }} className="min-h-0 gap-0 [&_[data-pattern-action]]:[--action-height:var(--ui-control-h-touch)]! [&_:is([data-pattern-control],[data-pattern-switch-field],[data-pattern-segmented])]:[--field-control-height:var(--ui-control-h-touch)]!">
       <header className="shrink-0 px-3 pt-3 sm:px-6 sm:pt-4">
         <div className="flex flex-col items-center text-center">
           <div className={bot.deleted ? undefined : 'hidden sm:block'}><MemberAvatar bot={bot} size={56} label={bot.name} /></div>
@@ -179,14 +191,16 @@ function BotDetail({ bot, onClose, onNavigate, onEditAvatar, settingsTab, onSett
           )}
           <div className={editing ? 'sr-only' : 'flex min-h-11 max-w-full items-center justify-center'}>
             <SheetTitle className="min-w-0 wrap-anywhere text-(length:--ui-text-1) font-semibold">{bot.name}</SheetTitle>
-            {!editing && <Button variant="ghost" size="icon-touch" aria-label={t('bot.rename')} onClick={() => { setName(bot.name); setEditing(true) }}>
+            {!editing && !bot.deleted && <Button variant="ghost" size="icon-touch" aria-label={t('bot.rename')} onClick={() => { setName(bot.name); setEditing(true) }}>
               <Pencil className="size-4" />
             </Button>}
           </div>
           {editing && (
             <form className="mt-1 flex w-full max-w-xs items-center gap-1" onSubmit={event => { event.preventDefault(); save() }}>
-              <Control kind="input" aria-label={t('bot.name')} autoFocus maxLength={16} value={name} onChange={event => setName(event.target.value)} />
-              <Button type="submit" size="touch" disabled={update.isPending}>{t('bot.save')}</Button>
+              <Control kind="input" aria-label={t('bot.name')} autoFocus maxLength={16} value={name}
+                className="min-w-0 [--field-control-height:var(--ui-control-h-touch)]"
+                onChange={event => setName(event.target.value)} />
+              <Button type="submit" size="touch" aria-busy={update.isPending || undefined} disabled={update.isPending}>{t('bot.save')}</Button>
               <Button type="button" variant="ghost" size="touch" onClick={() => { setName(bot.name); setEditing(false) }}>取消</Button>
             </form>
           )}
@@ -200,7 +214,7 @@ function BotDetail({ bot, onClose, onNavigate, onEditAvatar, settingsTab, onSett
               <StatusDot tone={botStatusTone[bot.status]} pulse={bot.status === 'working'} />
               {taskId ? (
                 <button type="button" title={task ? task.id + ' ' + task.title : taskId}
-                  className="inline-flex min-h-11 min-w-11 items-center gap-1 rounded-md text-left font-medium text-primary-ink focus-visible:ring-3 focus-visible:ring-ring/50"
+                  className="inline-flex min-h-11 min-w-11 max-w-full items-center gap-1 rounded-md text-left font-medium text-primary-ink focus-visible:ring-3 focus-visible:ring-ring/50"
                   onClick={() => {
                     onNavigate()
                     void navigate({ to: '/p/$pid/task/$tid', params: { pid: bot.projectId, tid: taskId } })
@@ -224,16 +238,16 @@ function BotDetail({ bot, onClose, onNavigate, onEditAvatar, settingsTab, onSett
         </div>
       </header>
 
-      <div ref={scroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-3 pb-[max(var(--ui-space-12),env(safe-area-inset-bottom))] sm:px-6">
-        <TabsContent value="basic" keepMounted className="space-y-3">
-          <EngineBinding bot={bot} onClose={onNavigate} />
+      <div ref={scroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-3 pb-[max(var(--ui-space-12),env(safe-area-inset-bottom))] [scrollbar-gutter:stable] sm:px-6">
+        <TabsContent value="basic" keepMounted className="space-y-3 inert:hidden">
+          <EngineBinding bot={bot} update={update} onClose={onNavigate} />
           {!bot.deleted && <Button className="hidden w-full sm:inline-flex" variant="outline" size="touch" onClick={onEditAvatar}><Palette />搭配头像</Button>}
           {bot.role !== 'pm' && (
-            <TierTable key={bot.id + ':' + bot.engineKey + ':' + bot.spaceId} bot={bot} engine={engines.data?.find(e => e.key === bot.engineKey)} />
+            <TierTable key={bot.engineKey} bot={bot} update={update} engine={engines.data?.find(e => e.key === bot.engineKey)} />
           )}
           {!bot.deleted && bot.role !== 'pm' && (
             <div className="border-t pt-2">
-              <DeleteBotBlock bot={bot} onClose={onClose} />
+              <DeleteBotBlock bot={bot} work={work} onClose={onClose} />
             </div>
           )}
           {!bot.deleted && (bot.role === 'dev' || bot.role === 'design' || bot.role === 'pm') && (
@@ -241,13 +255,13 @@ function BotDetail({ bot, onClose, onNavigate, onEditAvatar, settingsTab, onSett
               <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-md text-sm font-medium focus-visible:ring-3 focus-visible:ring-ring/50">
                 更多配置 <ChevronDown className="size-4 text-muted-foreground group-open:rotate-180" aria-hidden />
               </summary>
-              <EnginePreferences bot={bot} />
+              <EnginePreferences bot={bot} update={update} />
               {bot.role === 'pm' && <ReviewHours projectId={bot.projectId} />}
             </details>
           )}
         </TabsContent>
-        <TabsContent value="quota">
-          <BotQuotaCard key={bot.engineKey + ':' + bot.spaceId} bot={bot} />
+        <TabsContent value="quota" className="inert:hidden">
+          <BotQuotaCard bot={bot} />
         </TabsContent>
       </div>
     </Tabs>
@@ -255,19 +269,32 @@ function BotDetail({ bot, onClose, onNavigate, onEditAvatar, settingsTab, onSett
 }
 
 /** Delete at the bottom of the sheet: the confirm / blocked step opens in place. */
-function DeleteBotBlock({ bot, onClose }: { bot: Bot; onClose: () => void }) {
+function DeleteBotBlock({ bot, work, onClose }: {
+  bot: Bot
+  work: ReturnType<typeof useBotDetail>
+  onClose: () => void
+}) {
   const { t } = useTranslation()
-  const { active, loading } = useBotWork(bot)
-  const flow = useDeleteFlow(bot, onClose)
+  const { activeTaskIds } = work.data ?? {}
+  const busy = activeTaskIds ?? (bot.currentTaskId ? [bot.currentTaskId] : [])
+  const canDelete = !!activeTaskIds && !busy.length && !work.isError
+  const flow = useDeleteFlow(bot, onClose, busy.length > 0)
   const trigger = useRef<HTMLButtonElement>(null)
   const dismiss = () => {
     flow.close()
     requestAnimationFrame(() => trigger.current?.focus())
   }
-  if (flow.phase === 'blocked' || (flow.phase && !active.length)) {
+  if (flow.phase) {
     return (
       <div role="group" aria-label={t('botDelete.delete')} className="space-y-2">
-        <DeleteBotContent inSheet bot={bot} phase={flow.phase} error={flow.error} pending={flow.pending} onConfirm={flow.confirm} onClose={dismiss} />
+        <DeleteBotContent inSheet bot={bot} phase={busy.length ? 'blocked' : flow.phase} error={flow.error}
+          confirmDisabled={!canDelete} pending={flow.pending} onConfirm={flow.confirm} onClose={dismiss} />
+        {work.isError && !busy.length && flow.phase === 'confirm' && (
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+            <span>无法读取任务状态</span>
+            <Button variant="outline" size="touch" disabled={work.isFetching} onClick={() => void work.refetch()}>重试</Button>
+          </div>
+        )}
       </div>
     )
   }
@@ -278,20 +305,22 @@ function DeleteBotBlock({ bot, onClose }: { bot: Bot; onClose: () => void }) {
         variant="outline"
         size="touch"
         className="shrink-0 text-destructive hover:bg-destructive/8 hover:text-destructive aria-disabled:text-muted-foreground"
-        aria-disabled={active.length > 0 || undefined}
-        disabled={loading}
-        aria-describedby={active.length ? 'bot-delete-reason' : undefined}
-        onClick={() => { if (!active.length) flow.open() }}
+        aria-disabled={!canDelete || undefined}
+        aria-describedby={!canDelete ? 'bot-delete-reason' : undefined}
+        onClick={() => { if (canDelete) flow.open() }}
       >
         <Trash2 />
         {t('botDelete.delete')}
       </Button>
-      {active.length > 0 && (
+      {!canDelete && (
         <p id="bot-delete-reason" className="flex min-w-0 flex-1 basis-36 items-start gap-1.5 text-xs text-muted-foreground">
           <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warning-ink" aria-hidden />
-          <span className="min-w-0 wrap-anywhere">{t('botDelete.busyReason', { name: bot.name, count: active.length, tasks: active.slice(0, 2).map(task => task.id).join('、') + (active.length > 2 ? ' 等' : '') })}</span>
+          <span className="min-w-0 wrap-anywhere">{busy.length
+            ? t('botDelete.busyReason', { name: bot.name, count: busy.length, tasks: busy.slice(0, 2).join('、') + (busy.length > 2 ? ' 等' : '') })
+            : work.isError ? '无法读取任务状态' : '正在读取任务状态…'}</span>
         </p>
       )}
+      {work.isError && <Button variant="outline" size="touch" disabled={work.isFetching} onClick={() => void work.refetch()}>重试</Button>}
     </div>
   )
 }

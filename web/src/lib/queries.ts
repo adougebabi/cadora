@@ -77,6 +77,9 @@ export function useAllBots(enabled = true) {
   })
 }
 
+export const useBotDetail = (id: string, enabled: boolean) =>
+  useQuery({ queryKey: ['botDetail', id], queryFn: ({ signal }) => api.botDetail(id, signal), enabled, retry: 1 })
+
 const taskQuery = (projectId: string) => ({ queryKey: ['tasks', projectId], queryFn: () => api.tasks(projectId) })
 
 export function useTasks(projectId: string) {
@@ -460,8 +463,8 @@ export function useMarkRead() {
 
 const topicKeys: Record<string, readonly (readonly string[])[]> = {
   messages: [['messages'], ['conversations']],
-  tasks: [['tasks'], ['task'], ['taskLabelChoices'], ['runs'], ['taskUsage'], ['verification'], ['prototypeInfo'], ['rejections'], [OVERVIEW_KEY]],
-  bots: [['bots']],
+  tasks: [['tasks'], ['task'], ['taskLabelChoices'], ['runs'], ['taskUsage'], ['verification'], ['prototypeInfo'], ['rejections'], ['botDetail'], [OVERVIEW_KEY]],
+  bots: [['bots'], ['botDetail']],
   projects: [['projects'], ['project'], ['spend'], ['knowledge'], ['checks'], ['docs'], [OVERVIEW_KEY]],
   inbox: [['inbox'], ['conversations'], [OVERVIEW_KEY]],
   spaces: [['spaces'], [OVERVIEW_KEY]],
@@ -773,7 +776,7 @@ export function useUpdateBot() {
   return useMutation({
     mutationFn: (v: { id: string; patch: BotPatch }) => api.updateBot(v.id, v.patch),
     onMutate: async (v) => {
-      if (v.patch.avatar || v.patch.engineKey) return // The server returns the saved binding and display label together.
+      if (v.patch.avatar || v.patch.engineKey || v.patch.tiers) return
       await qc.cancelQueries({ queryKey: ['bots'] })
       const prev = qc.getQueriesData<Bot[]>({ queryKey: ['bots'] })
       qc.setQueriesData<Bot[]>({ queryKey: ['bots'] }, (old) =>
@@ -782,10 +785,12 @@ export function useUpdateBot() {
       return { prev }
     },
     onSuccess: (saved, { patch }) => {
-      if (!saved || (!patch.engineKey && !patch.avatar)) return
+      if (!saved || (!patch.engineKey && !patch.avatar && !patch.tiers)) return
       // The server returns the display label and may clear a matching fallback.
       qc.setQueriesData<Bot[]>({ queryKey: ['bots'] }, old =>
-        old?.map(bot => bot.id === saved.id ? saved : bot),
+        old?.map(bot => bot.id !== saved.id ? bot : patch.tiers && !patch.engineKey
+          ? { ...bot, tiers: saved.tiers }
+          : saved),
       )
     },
     onError: (_err, _v, ctx) => {

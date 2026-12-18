@@ -106,8 +106,12 @@ func TestBotEngineBindingList(t *testing.T) {
 				t.Fatalf("%s omitted %s", path, bot.ID)
 			}
 		}
-		do("GET", "/api/v1/bots/"+bot.ID, "", &bot)
-		check(bot)
+		var detail store.BotDetail
+		do("GET", "/api/v1/bots/"+bot.ID, "", &detail)
+		check(*detail.Bot)
+		if detail.ActiveTaskIDs == nil || len(detail.ActiveTaskIDs) != 0 {
+			t.Fatalf("new bot's activeTaskIds must be an empty array: %#v", detail.ActiveTaskIDs)
+		}
 	}
 	do("PATCH", "/api/v1/bots/"+bot.ID, fmt.Sprintf(`{"engineKey":"claude","engineSpaceId":%q}`, other), &bot)
 	want.SpaceID, want.SpaceName, want.Available = other, "Other space", true

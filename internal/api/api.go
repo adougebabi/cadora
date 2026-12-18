@@ -227,7 +227,7 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 		return s.cached(r, "bots", func() (any, error) { return s.Store.BotsOnRecord("") })
 	})
 	a("GET /api/v1/bots/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
-		return s.Store.Bot(r.PathValue("id"))
+		return s.Store.BotDetail(r.PathValue("id"))
 	})
 	a("DELETE /api/v1/bots/{id}", func(_ http.ResponseWriter, r *http.Request, _ *store.Session) (any, error) {
 		return ok(s.Store.DeleteBot(r.PathValue("id")))

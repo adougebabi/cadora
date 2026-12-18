@@ -69,7 +69,7 @@ function WindowRange({ window }: { window: QuotaWindowView }) {
 }
 
 function UsageTokens({ usage }: { usage: TokenTotals }) {
-  if (!usage.runs) return <span className="text-muted-foreground">这段时间没有运行</span>
+  if (!usage.runs) return <span className="text-muted-foreground">这段时间没有用量记录</span>
   if (!usage.knownRuns) return <span className="text-muted-foreground">{usage.unknownReason || '运行未上报 token'}</span>
   return (
     <>
@@ -81,15 +81,19 @@ function UsageTokens({ usage }: { usage: TokenTotals }) {
   )
 }
 
-function BotTotals({ usage, window }: { usage: TokenTotals; window: QuotaWindowView }) {
+function BotTotals({ usage, window, noQuota }: { usage: TokenTotals; window: QuotaWindowView; noQuota?: boolean }) {
   return (
     <dl className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-3 gap-y-2 rounded-(--ui-radius-control) bg-muted/60 px-3 py-3 text-sm">
       <dt className="text-muted-foreground">统计时间窗</dt>
       <dd className="text-right wrap-anywhere"><WindowRange window={window} /></dd>
       <dt className="text-muted-foreground">输入 / 输出 token</dt>
-      <dd className="text-right tabular-nums wrap-anywhere"><UsageTokens usage={usage} /></dd>
-      <dt className="text-muted-foreground">运行次数</dt>
-      <dd className="text-right tabular-nums">{usage.runs} 次</dd>
+      <dd className="text-right tabular-nums wrap-anywhere">
+        {noQuota ? <span className="text-muted-foreground">脚本不使用模型 token</span> : <UsageTokens usage={usage} />}
+      </dd>
+      <dt className="text-muted-foreground" title="用量账本记录的运行次数">运行次数</dt>
+      <dd className="text-right tabular-nums">
+        {noQuota ? <span className="text-muted-foreground">额度接口不统计脚本运行</span> : `${usage.runs} 次`}
+      </dd>
     </dl>
   )
 }
@@ -187,7 +191,7 @@ function AccountStatus({ account }: { account: AccountQuota }) {
   )
 }
 
-function LimitList({ limits }: { limits: LimitEvent[] }) {
+function LimitList({ limits, noQuota }: { limits: LimitEvent[]; noQuota?: boolean }) {
   const { t } = useTranslation()
   const id = useId()
   return (
@@ -195,7 +199,7 @@ function LimitList({ limits }: { limits: LimitEvent[] }) {
       <h4 id={id} className="flex items-center gap-2 font-medium">
         {limits.length ? <TriangleAlert className="size-4 text-warning-ink" aria-hidden /> : <Check className="size-4 text-muted-foreground" aria-hidden />}
         {t('quota.limits')}
-        {!limits.length && <span className="font-normal text-muted-foreground">{t('quota.noLimits')}</span>}
+        {!limits.length && <span className="font-normal text-muted-foreground">{noQuota ? '脚本不涉及模型额度限制' : t('quota.noLimits')}</span>}
       </h4>
       {limits.length > 0 && (
         <ul className="mt-2 divide-y">
@@ -223,7 +227,7 @@ function LimitList({ limits }: { limits: LimitEvent[] }) {
 export function BotQuotaCard({ bot }: { bot: Bot }) {
   const { t } = useTranslation()
   const [win, setWin] = useState<QuotaWindowKey>('5h')
-  const q = useBotQuota(bot.id, win, bot.engine, bot.engineBinding?.spaceId ?? bot.spaceId)
+  const q = useBotQuota(bot.id, win, bot.engineKey ?? bot.engine, bot.engineBinding?.spaceId ?? bot.spaceId)
   return (
     <section aria-label="额度与用量" aria-busy={q.isFetching || undefined} className="space-y-3">
       <WindowSwitch value={win} onChange={setWin} fullWidth />
@@ -231,9 +235,7 @@ export function BotQuotaCard({ bot }: { bot: Bot }) {
         {data => q.isPlaceholderData ? <Loading /> : (
           <>
             {q.isError && <QuotaError error={q.error} onRetry={() => q.refetch()} />}
-            {data.noQuota
-              ? <p className="text-sm text-muted-foreground"><WindowRange window={data.window} /></p>
-              : <BotTotals usage={data.usage} window={data.window} />}
+            <BotTotals usage={data.usage} window={data.window} noQuota={data.noQuota} />
             <section className="space-y-2 border-t pt-3">
               <h3 className="font-semibold">同账号各 Bot 消耗</h3>
               {data.noQuota ? <p className="text-sm text-muted-foreground">{t('quota.noQuota')}</p>
@@ -246,7 +248,7 @@ export function BotQuotaCard({ bot }: { bot: Bot }) {
                 </div>
               ))}
             </section>
-            <LimitList limits={data.limits} />
+            <LimitList limits={data.limits} noQuota={data.noQuota} />
           </>
         )}
       </QueryView>

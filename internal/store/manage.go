@@ -35,6 +35,23 @@ func botWork(q interface {
 	return ids, rows.Err()
 }
 
+type BotDetail struct {
+	*model.Bot
+	ActiveTaskIDs []string `json:"activeTaskIds"`
+}
+
+func (s *Store) BotDetail(id string) (*BotDetail, error) {
+	bot, err := s.Bot(id)
+	if err != nil {
+		return nil, err
+	}
+	active, err := botWork(s.db, id)
+	if err != nil {
+		return nil, err
+	}
+	return &BotDetail{Bot: bot, ActiveTaskIDs: active}, nil
+}
+
 // DeleteBot takes a bot off its project's team. The row stays (marked deleted) so tasks, runs and messages
 // that name it still show who did the work. A bot with unfinished tasks cannot be deleted (409 BOT_BUSY), nor
 // can the project's PM (every project has exactly one).
