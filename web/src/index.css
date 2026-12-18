@@ -535,10 +535,10 @@
     :is(h4, p, dd, span, li) > a[href]:not([data-inline-ref]) { display: inline-flex; align-items: center; max-width: 100%; }
   }
   /* Inline task chips (C-22), task id refs (T-398), message references (T-105) and quote blocks (≤42px, T-467) sit in running text and get their 44px hit area from a transparent ::after. */
-  :is(button, a[href], summary, [role=button], [role=menuitem], [role=option]):not([role=switch], [data-slot=radio-group-item], [data-remove], [data-task-chip], [data-task-ref], [data-inline-ref], [data-quote-block], [data-board-limit-trigger], [data-compact-header-action], .min-h-12, .min-h-14, .min-h-16) {
+  :is(button, a[href], summary, [role=button], [role=menuitem], [role=option]):not([data-button-variant], [role=switch], [data-slot=radio-group-item], [data-remove], [data-task-chip], [data-task-ref], [data-inline-ref], [data-quote-block], [data-board-limit-trigger], [data-compact-header-action], .min-h-12, .min-h-14, .min-h-16) {
     min-height: 44px;
   }
-  :is([data-icon-only], button:not([data-remove]):has(> svg:only-child)) { min-width: 44px; }
+  :is([data-icon-only], button:not([data-remove]):has(> svg:only-child)):not([data-button-variant]) { min-width: 44px; }
   :is([role=switch], [data-slot=radio-group-item])::after {
     content: "";
     position: absolute;

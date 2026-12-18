@@ -83,7 +83,7 @@ function Button({
       className={unstyled || standard ? className : cn(buttonVariants({ variant, size, className }))}
       disabled={disabled || loading}
       focusableWhenDisabled={focusableWhenDisabled || (loading && !disabled)}
-      aria-busy={loading || ariaBusy}
+      aria-busy={loading ? true : ariaBusy}
       {...props}
     />
   )

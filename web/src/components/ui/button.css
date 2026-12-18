@@ -10,9 +10,8 @@
 
     display: inline-flex;
     inline-size: auto;
-    min-inline-size: var(--action-height, var(--button-height));
     max-inline-size: 100%;
-    min-block-size: var(--action-height, var(--button-height));
+    min-block-size: var(--button-height);
     flex: 0 0 auto;
     justify-self: start;
     align-items: center;
@@ -46,10 +45,12 @@
   @media (max-width: 768px), (pointer: coarse) {
     [data-button-variant] {
       --button-height: var(--ui-control-h-touch);
+      min-inline-size: var(--button-height);
     }
   }
 
   [data-button-variant][data-icon-only] {
+    min-inline-size: var(--button-height);
     padding-inline: 0;
   }
 
@@ -66,6 +67,11 @@
     --button-active: var(--ui-primary-active);
     --button-border: var(--ui-transparent);
     --button-ink: var(--ui-on-primary);
+  }
+
+  [data-button-variant="secondary"] {
+    --button-background: var(--ui-surface-3);
+    --button-hover: color-mix(in oklch, var(--ui-surface-3), var(--ui-surface-4));
   }
 
   [data-button-variant="ghost"] {
@@ -95,7 +101,7 @@
   [data-button-variant]:is(:disabled, [aria-disabled="true"]) {
     --button-background: var(--ui-surface-4);
     --button-border: var(--ui-transparent);
-    --button-ink: var(--ui-ink-2);
+    --button-ink: color-mix(in oklch, var(--ui-ink-2) 70%, var(--ui-ink-3));
   }
 
   [data-button-variant]:focus-visible {
