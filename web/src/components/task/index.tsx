@@ -257,6 +257,18 @@ function ParentLevels({ summary }: { summary: ParentSummary }) {
 }
 
 /** A task number on a card as the T-105 TaskChip (T-191 C6): tap opens the task, hover shows its latest state. */
+/** Plain-language cause plus next step for a card that needs a person (parked, paused, awaiting confirmation). */
+function interventionNotice(task: Task, reason: string): { reason: string; hint: string } {
+  if (task.state === 'parked' && task.runLimit) return { reason: `已达 ${task.runLimit} 次重试上限，需人工处理`, hint: '增加重试机会后可重新排队' }
+  if (task.state === 'awaiting_approval') {
+    if (task.kind === 'design') return { reason: '原型已完成，需人工确认', hint: '确认原型后才会进入开发' }
+    if (task.kind === 'plan') return { reason: '技术方案已完成，需人工确认', hint: '确认方案后才会拆出开发任务' }
+    return { reason: '已完成当前步骤，需人工确认', hint: '确认后继续派工' }
+  }
+  if (task.state === 'paused') return { reason: reason ? `已暂停：${reason}` : '已暂停，需人工恢复', hint: '恢复运行后重新排队' }
+  return { reason: reason || '已停下，需人工处理', hint: '处理后可重新排队' }
+}
+
 function CardTaskChip({ task, bot }: { task: Task; bot?: Bot }) {
   const navigate = useNavigate()
   return (
@@ -1831,14 +1843,17 @@ function BoardCard({
   const queued = cardQueueText(task) || task.queueReason || ''
   const parked = task.parkedReason ? blockedReason(task) : ''
   const reason = [parked && !queued.includes(parked) ? parked : '', queued].filter(Boolean).join(' · ')
-  const interventionText = task.runLimit && task.state === 'parked'
-    ? `已达 ${task.runLimit} 次重试上限，需人工处理`
-    : parked || queued
+  const notice = intervention ? interventionNotice(task, parked || queued) : undefined
   const retry = (blocked || intervention) && task.runLimit && (
     <Action variant="primary" size="compact" busy={action.isPending} onClick={() => action.mutate({ taskId: task.id, action: 'retry' })}>
       再给 2 次机会
     </Action>
   )
+  const interventionAction = retry || (task.state === 'paused'
+    ? <Action variant="primary" size="compact" busy={action.isPending} onClick={() => action.mutate({ taskId: task.id, action: 'resume' })}>恢复运行</Action>
+    : task.state === 'awaiting_approval'
+      ? <Action variant="primary" size="compact" onClick={() => taskLink.current?.click()}>{task.kind === 'design' ? '确认原型' : task.kind === 'plan' ? '确认方案' : '去确认'}</Action>
+      : null)
   const detailText = bot ? '' : task.summary
   const queuePosition = backlog && task.queueRank && !task.queueWait
     ? `队列第 ${task.queueRank} 位 · ${priorityNumber} 级`
@@ -1918,10 +1933,10 @@ function BoardCard({
           <Link to="/p/$pid/task/$tid" ref={taskLink} params={{ pid: task.projectId, tid: task.id }}
             data-inline-ref className="line-clamp-2 rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-primary">{task.title}</Link>
         </h4>
-        {intervention && interventionText && <>
-          <p className="text-(length:--ui-text-3) text-warning-ink">{interventionText}</p>
-          <p className="rounded-(--ui-radius-control) bg-(--ui-pill-warning-bg) px-(--ui-space-8) py-(--ui-space-4) text-(length:--ui-text-3) text-warning-ink">
-            {task.runLimit && task.state === 'parked' ? '增加重试机会后可重新排队' : '等待人工处理'}
+        {notice && <>
+          <p data-intervention-reason className="text-(length:--ui-text-3) text-warning-ink [overflow-wrap:anywhere]">{notice.reason}</p>
+          <p data-intervention-hint className="rounded-(--ui-radius-control) border border-(--ui-warning)/25 bg-(--ui-pill-warning-bg) px-(--ui-space-8) py-(--ui-space-4) text-(length:--ui-text-3) text-warning-ink [overflow-wrap:anywhere]">
+            {notice.hint}
           </p>
         </>}
         {run && <div className="grid gap-(--ui-space-4) text-(length:--ui-text-3) text-muted-foreground tabular-nums">
@@ -2058,7 +2073,7 @@ function BoardCard({
             <span className="shrink-0" aria-label={t(`board.priority.${priority}`)}>P{priorityNumber} · {priority === 'high' ? '高' : priority === 'medium' ? '中' : '低'}</span>
           </div>
           <div className="ms-auto shrink-0">
-            {intervention ? retry : run ? <TraceButton taskId={task.id} output={run.trace} board /> : backlog ? <span className="text-muted-foreground">待派工</span> : null}
+            {intervention ? interventionAction : run ? <TraceButton taskId={task.id} output={run.trace} board /> : backlog ? <span className="text-muted-foreground">待派工</span> : null}
           </div>
         </div>
       ) : (!compact || reasonOpen || !reason) && !summary && retry && <div className="self-end">{retry}</div>}
