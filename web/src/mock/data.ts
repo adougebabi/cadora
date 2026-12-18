@@ -72,6 +72,8 @@ bots.unshift(
   { ...bots[2], id: 'cad-ops', projectId: 'cadora', name: '浮标 Bot', currentTaskId: 'T-91049', activity: '等你增加送审重试额度' },
   { ...bots[1], id: 'cad-design', projectId: 'cadora', name: '云尺 Bot', currentTaskId: 'T-91248' },
   { ...bots[4], id: 'cad-qa', projectId: 'cadora', name: '刻度 Bot', currentTaskId: 'T-91048', activity: '检查批次切换' },
+  { ...bots[4], id: 'cad-qa-2', projectId: 'cadora', name: '验收-2', status: 'idle', currentTaskId: undefined, activity: undefined, costToday: 0, enabled: false },
+  { ...bots[1], id: 'cad-design-2', projectId: 'cadora', name: '设计-2', status: 'idle', currentTaskId: undefined, activity: undefined, costToday: 0, enabled: false },
 )
 
 const retryOutput = [
