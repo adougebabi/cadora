@@ -115,7 +115,7 @@
      "limitReason": "连续 2 次运行均在 4 分钟内退出且无提交，本地暂停 45 分钟，详见 R-91088 日志。只暂停 页帆 Bot，同引擎其他 bot 照常派工",
      "limitBot": "mist-tide-dev-1",
      "limitBotName": "页帆 Bot",
-     "probeAt": 1797336804683,
+     "probeAt": 1797562782650,
      "probeNote": "最近一次演示探测未通过"
     },
     {
@@ -224,7 +224,8 @@
    "projectId": "cadora",
    "role": "pm",
    "name": "薄荷 PM",
-   "engine": "DeepSeek",
+   "engine": "云砾编程",
+   "engineKey": "api:2",
    "model": "deepseek-chat",
    "status": "idle",
    "lastSeen": -120000,
@@ -319,7 +320,8 @@
    "projectId": "mist-tide",
    "role": "pm",
    "name": "雾灯 PM",
-   "engine": "DeepSeek",
+   "engine": "云砾编程",
+   "engineKey": "api:2",
    "model": "deepseek-chat",
    "status": "idle",
    "lastSeen": -120000,
@@ -414,8 +416,8 @@
    "projectId": "sand-bell",
    "role": "pm",
    "name": "星砂 PM",
-   "engine": "DeepSeek",
-   "model": "deepseek-chat",
+   "engine": "",
+   "engineKey": "",
    "status": "idle",
    "lastSeen": -18000000,
    "costToday": 0.21,
@@ -839,7 +841,7 @@
     "model": "opus",
     "effort": "high",
     "costUSD": 1.55,
-    "created": 1797336524683,
+    "created": 1797562502650,
     "plan": {
      "summary": "新增摘录索引及 2 个读写接口",
      "goal": "消息可以摘录、撤下摘录，摘录册按时间倒序列出",
@@ -1082,7 +1084,7 @@
    "branch": "cadora/T-91050",
    "commitSha": "aa63645fa07b",
    "pushed": true,
-   "pushedAt": 1797336284683,
+   "pushedAt": 1797562262650,
    "updatedAt": -480000,
    "flags": []
   },
@@ -1227,7 +1229,7 @@
    "branch": "cadora/T-91016",
    "commitSha": "8acc4a41c43e",
    "pushed": true,
-   "pushedAt": 1797329564683,
+   "pushedAt": 1797555542650,
    "updatedAt": -7200000,
    "flags": []
   },
@@ -1393,17 +1395,27 @@
     {
      "id": "C1",
      "text": "当用户已选择插图时，展签页应显示该插图",
-     "status": "pass"
+     "status": "pass",
+     "proof": "check"
     },
     {
      "id": "C2",
      "text": "当插图加载失败时，展签页应显示中性图形占位",
-     "status": "pass"
+     "status": "unverified"
     },
     {
      "id": "C3",
      "text": "当屏幕宽度为 375px 时，插图不应遮挡登记按钮",
-     "status": "pass"
+     "status": "pass",
+     "proof": "check",
+     "keep": true
+    },
+    {
+     "id": "R1.2",
+     "text": "（第 1 次打回·需求理解）占位图形太灰，要和展签底色区分开",
+     "status": "pass",
+     "proof": "ai",
+     "source": "rejection"
     }
    ],
    "deps": [],
@@ -1411,10 +1423,10 @@
    "branch": "cadora/T-91021",
    "commitSha": "e2e2bca727c3",
    "pushed": true,
-   "pushedAt": 1797336044683,
+   "pushedAt": 1797562022650,
    "updatedAt": -720000,
    "milestone": "12 月第二周",
-   "summary": "8 项检查通过，1 项基线失败（与本次改动无关）",
+   "summary": "8 项检查通过，但 1 条验收标准未验证；其中 1 条验收标准只有 AI 判断，没有机器检查",
    "flags": []
   },
   {
@@ -1466,7 +1478,7 @@
    "branch": "cadora/T-91031",
    "commitSha": "b43e9b712567",
    "pushed": true,
-   "pushedAt": 1797336224683,
+   "pushedAt": 1797562202650,
    "updatedAt": -540000,
    "flags": []
   },
@@ -1565,7 +1577,7 @@
    "instanceName": "萤石推理",
    "branch": "cadora/T-91015",
    "pushed": true,
-   "pushedAt": 1797329564683,
+   "pushedAt": 1797555542650,
    "commitSha": "f49dc36",
    "targetBranch": "dev"
   },
@@ -4419,7 +4431,7 @@
    "section": "归档策略",
    "path": ".cadora/rules/sample-preview-index.md",
    "kind": "规则",
-   "created": -1320001,
+   "created": -1320000,
    "reason": "预览到期后仍可通过交付批次定位历史记录。",
    "content": "## 保留字段\n- 记录交付批次、预览摘要和到期时间。\n- 索引保留 14 个演示日，可在到期前续期。"
   },
@@ -4433,7 +4445,7 @@
    "state": "open",
    "path": ".cadora/rules/sample-handoff-notes.md",
    "kind": "规则",
-   "created": -1980001,
+   "created": -1980000,
    "reason": "线索回查时先显示可读的会话名称。",
    "content": "## 来源\n条目链接指向原记录。来源已归档时显示原会话名称，并保留可复制的摘录文本。"
   },
@@ -4449,8 +4461,8 @@
    "kind": "规则",
    "source": "pm",
    "state": "approved",
-   "created": -176400001,
-   "reviewed": 1797163964682,
+   "created": -176400000,
+   "reviewed": 1797389942650,
    "reviewer": "纸鲸演示员"
   },
   {
@@ -4465,8 +4477,8 @@
    "kind": "规则",
    "source": "pm",
    "state": "approved",
-   "created": -262800001,
-   "reviewed": 1797077564682,
+   "created": -262800000,
+   "reviewed": 1797303542650,
    "reviewer": "纸鲸演示员"
   },
   {
@@ -4481,8 +4493,8 @@
    "kind": "规则",
    "source": "pm",
    "state": "approved",
-   "created": -349200001,
-   "reviewed": 1796991164682,
+   "created": -349200000,
+   "reviewed": 1797217142650,
    "reviewer": "纸鲸演示员"
   },
   {
@@ -4497,8 +4509,8 @@
    "kind": "规则",
    "source": "pm",
    "state": "approved",
-   "created": -349200001,
-   "reviewed": 1796991164682,
+   "created": -349200000,
+   "reviewed": 1797217142650,
    "reviewer": "纸鲸演示员"
   },
   {
@@ -4513,8 +4525,8 @@
    "kind": "规则",
    "source": "pm",
    "state": "approved",
-   "created": -522000001,
-   "reviewed": 1796818364682,
+   "created": -522000000,
+   "reviewed": 1797044342650,
    "reviewer": "纸鲸演示员"
   },
   {
@@ -4529,8 +4541,8 @@
    "kind": "规则",
    "source": "pm",
    "state": "approved",
-   "created": -608400001,
-   "reviewed": 1796731964682,
+   "created": -608400000,
+   "reviewed": 1796957942650,
    "reviewer": "纸鲸演示员"
   },
   {
@@ -4545,8 +4557,8 @@
    "kind": "规则",
    "source": "pm",
    "state": "approved",
-   "created": -694800001,
-   "reviewed": 1796645564682,
+   "created": -694800000,
+   "reviewed": 1796871542650,
    "reviewer": "纸鲸演示员"
   },
   {
@@ -4561,8 +4573,8 @@
    "kind": "规则",
    "source": "pm",
    "state": "approved",
-   "created": -781200001,
-   "reviewed": 1796559164682,
+   "created": -781200000,
+   "reviewed": 1796785142650,
    "reviewer": "纸鲸演示员"
   },
   {
@@ -4575,8 +4587,8 @@
    "state": "rejected",
    "path": ".cadora/rules/sample-draft-index.md",
    "kind": "规则",
-   "created": -345600001,
-   "reviewed": 1797034364682,
+   "created": -345600000,
+   "reviewed": 1797260342650,
    "reviewer": "纸鲸演示员",
    "reason": "草稿变动过于频繁，纳入后难以定位正式交付记录。",
    "content": "草稿预览与已确认预览共用索引。"
@@ -4606,7 +4618,7 @@
    "taskId": "T-91022",
    "originTaskId": "T-91022",
    "reviewer": "纸鲸演示员",
-   "reviewed": 1797326564683,
+   "reviewed": 1797552542650,
    "created": -10800000,
    "reason": "在 T-91022 核对了摘录入口与空状态",
    "content": "# 摘录册浏览规范\n\n摘录按观察时间倒序，空列表提供返回记录的入口。"

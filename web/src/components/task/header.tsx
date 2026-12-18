@@ -3,7 +3,7 @@ import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { InstanceOptions } from '@/components/api-engines'
 import { MemberAvatar } from '@/components/bot/avatar'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
@@ -22,7 +22,7 @@ import { isRunningTask, type parentSummary } from '@/lib/queue'
 import { hasValue } from '@/lib/task-detail'
 import { displayState } from '@/lib/queue'
 
-export function TaskToolbar({ projectName, task, pid, latest }: { projectName: string; task: Task; pid: string; latest?: Run }) {
+export function TaskToolbar({ projectName, task, pid, latest, decide }: { projectName: string; task: Task; pid: string; latest?: Run; decide?: ReactNode }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const act = useTaskAction()
@@ -57,13 +57,13 @@ export function TaskToolbar({ projectName, task, pid, latest }: { projectName: s
       ? 'flex min-w-0 flex-wrap items-center gap-2 py-1'
       : 'fixed inset-x-0 bottom-0 z-20 flex flex-wrap items-center gap-2 border-t border-border/50 bg-card px-3 pt-2 pb-[calc(.75rem+env(safe-area-inset-bottom))] [&>[data-pattern-action]]:grow!'}>
       {reopenable && <Action busy={act.isPending} onClick={() => action('reopen')}>重新打开</Action>}
-      {assignable && <Action onClick={() => setDialog('assign')}>重新指派</Action>}
+      {assignable && (desktop || !decide) && <Action onClick={() => setDialog('assign')}>重新指派</Action>}
       {desktop && (running || paused) && <Action busy={act.isPending} onClick={() => action(paused ? 'resume' : 'pause')}>
         {paused ? '恢复运行' : '暂停运行'}
       </Action>}
       <TraceOverlay
         title={`${task.id} · Trace 日志`}
-        trigger={<Action>查看 Trace 日志</Action>}
+        trigger={desktop || !decide ? <Action>查看 Trace 日志</Action> : <span hidden />}
         open={dialog === 'trace'}
         onOpenChange={open => setDialog(open ? 'trace' : null)}
       >
@@ -72,6 +72,7 @@ export function TaskToolbar({ projectName, task, pid, latest }: { projectName: s
         </Inset>
       </TraceOverlay>
       {desktop && !done && task.state !== 'canceled' && <Action onClick={() => setDialog('cancel')}>取消任务</Action>}
+      {decide}
       {!desktop && !done && (
         <TaskDrawer trigger={<Action>更多</Action>} title="更多操作">
           <div className="flex flex-col gap-2 overflow-y-auto overscroll-contain p-1">

@@ -159,6 +159,20 @@ export const useTask = (id: string, enabled = true) => useQuery({ queryKey: ['ta
 export const useRuns = (taskId: string) => useQuery({ queryKey: ['runs', taskId], queryFn: () => api.runs(taskId) })
 export const useTaskUsage = (taskId: string) => useQuery({ queryKey: ['taskUsage', taskId], queryFn: () => api.taskUsage(taskId) })
 export const useVerification = (taskId: string) => useQuery({ queryKey: ['verification', taskId], queryFn: () => api.verification(taskId) })
+export const useRejections = (taskId: string) => useQuery({ queryKey: ['rejections', taskId], queryFn: () => api.rejections(taskId) })
+
+/** Send a task back with every note at once (POST /tasks/{id}/reject). */
+export function useReject() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ taskId, notes }: { taskId: string; notes: import('./types').RejectNote[] }) => api.reject(taskId, notes),
+    onSuccess: (task) => {
+      qc.invalidateQueries({ queryKey: ['task', task.id] })
+      qc.invalidateQueries({ queryKey: ['rejections', task.id] })
+      qc.invalidateQueries({ queryKey: ['tasks'] })
+    },
+  })
+}
 export function useSpaces() {
   const segment = useOverviewSegment('spaces')
   const standalone = useQuery({ queryKey: ['spaces'], queryFn: api.spaces, enabled: !segment })
@@ -432,7 +446,7 @@ export function useMarkRead() {
 
 const topicKeys: Record<string, readonly (readonly string[])[]> = {
   messages: [['messages'], ['conversations']],
-  tasks: [['tasks'], ['task'], ['taskLabelChoices'], ['runs'], ['taskUsage'], ['verification'], ['prototypeInfo'], [OVERVIEW_KEY]],
+  tasks: [['tasks'], ['task'], ['taskLabelChoices'], ['runs'], ['taskUsage'], ['verification'], ['prototypeInfo'], ['rejections'], [OVERVIEW_KEY]],
   bots: [['bots']],
   projects: [['projects'], ['project'], ['spend'], ['knowledge'], ['checks'], ['docs'], [OVERVIEW_KEY]],
   inbox: [['inbox'], ['conversations'], [OVERVIEW_KEY]],

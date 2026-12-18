@@ -1,4 +1,6 @@
 import { VerificationShots } from '@/components/task/verification-shots'
+import { unproven } from '@/lib/criteria'
+import { CriteriaGroups, DecisionBox, RejectDialog, RejectionHistory, ShotCompare, SteerDialog } from '@/components/task/decision'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { TaskHeading, TaskToolbar } from '@/components/task/header'
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
@@ -14,7 +16,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } f
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, QueryView, Section, StatusDot, TaskStateBadge, TimeAgo } from '@/components/common'
 import { SubtaskProgressLine, TaskLevels, botLabel } from '@/components/task'
-import { Acceptance, DetailCard, TaskAside, type DetailTask } from '@/components/task/detail'
+import { DetailCard, TaskAside, type DetailTask } from '@/components/task/detail'
 import { Tokens } from '@/components/quota'
 import { hasValue, runTimeline, taskDependencies } from '@/lib/task-detail'
 import { parseFailedInvestigationRun } from '@/lib/investigate-run'
@@ -31,7 +33,7 @@ import { api, isMock } from '@/lib/backend'
 import type { AcceptanceResult, Bot as TaskBot, CheckResult, Run, RunUsage, StepSkip, Task } from '@/lib/types'
 import { formatElapsed, progressText, readAcceptance } from '@/lib/acceptance'
 import { type Tone } from '@/lib/status'
-import { awaitingDesignText, displayState } from '@/lib/queue'
+import { awaitingDesignText, displayState, isRunningTask } from '@/lib/queue'
 
 const runTone: Record<Run['state'], Tone> = { queued: 'neutral', running: 'info', succeeded: 'success', failed: 'destructive', lost: 'warning', suspended: 'warning', transient: 'warning', canceled: 'neutral' }
 
@@ -124,6 +126,14 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   const proto = usePrototypeInfo(task.kind === 'design' ? undefined : task.prototypeId)
   const codeDesign = isCodeDesign(proto.data)
   // Design vs implementation: pair the approved prototype's screenshots with the latest verification's, by name+width.
+  const [rejectOpen, setRejectOpen] = useState(false)
+  const [steerOpen, setSteerOpen] = useState(false)
+  // The page is shaped by what he has to do now (docs/task-detail-content.md): decide, unblock, or nothing.
+  const deciding = ['awaiting_merge', 'awaiting_approval'].includes(task.state) && task.kind !== 'parent'
+  const working = isRunningTask(task) && latest?.state === 'running'
+  const dependents = taskDependencies(task, projectTasks.data ?? []).dependents
+  // Verification judges on its own: only work runs take what he adds (steering, #452).
+  const runningBot = working && latest && ['dev', 'design', 'plan', 'investigate'].includes(latest.kind) ? bot : undefined
   const pairs = (proto.data?.screenshots ?? [])
     .filter((p) => p.artifactId)
     .map((p) => ({
@@ -135,11 +145,28 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
 
   return (
     <>
-      <TaskToolbar projectName={project.data?.name ?? pid} task={task} pid={pid} latest={latest} />
+      <TaskToolbar projectName={project.data?.name ?? pid} task={task} pid={pid} latest={latest}
+        decide={task.state === 'awaiting_merge' ? <>
+          <Action disabled={act.isPending} onClick={() => setRejectOpen(true)}>打回修改</Action>
+          <Action variant="primary" busy={act.isPending}
+            onClick={() => act.mutate({ taskId: task.id, action: 'merge' }, { onSuccess: () => toast.success(t('toast.merged', { task: task.id })) })}>
+            {unproven(task.criteria ?? []).length ? '确认并合并' : t('task.actions.merge')}
+          </Action>
+        </> : undefined} />
       <div className="grid content-start @4xl:content-stretch @4xl:min-h-[calc(100dvh-60px)] @4xl:grid-cols-[minmax(0,1fr)_max(360px,35%)]">
         <div className="contents @4xl:block @4xl:min-w-0 @4xl:space-y-6 @4xl:p-6">
           <div className="min-w-0 space-y-5 @max-4xl:px-4 @max-4xl:pt-3">
             <TaskHeading task={task} parent={parent} summary={summary} bot={bot} botName={bot ? botLabel(bot) : executorId} attempt={attempt} />
+            {deciding && <DecisionBox task={task} dependents={dependents} botName={bot ? botLabel(bot) : undefined} />}
+            {working && (
+              <div data-working className="flex items-center gap-2 rounded-xl border border-success/30 bg-success/10 p-3">
+                <span className="size-2 shrink-0 animate-pulse rounded-full bg-success" />
+                <span className="min-w-0 flex-1 font-medium">{bot ? botLabel(bot) : 'bot'} 正在{latest?.kind === 'verify' ? '验收' : '跑'}{latest?.startedAt ? <> · <TimeAgo at={latest.startedAt} />开始</> : null}</span>
+                {runningBot && <Action size="compact" onClick={() => setSteerOpen(true)}>插话</Action>}
+              </div>
+            )}
+            {runningBot && <SteerDialog task={task} botId={runningBot.id} botName={botLabel(runningBot)} open={steerOpen} onOpenChange={setSteerOpen} />}
+            <RejectDialog task={task} open={rejectOpen} onOpenChange={setRejectOpen} prototype={task.state === 'awaiting_approval'} />
             {task.instanceId && !task.quotaTarget && <p className="text-sm font-medium [overflow-wrap:anywhere]">API 引擎 · {task.instanceName}</p>}
             {task.state === 'canceled' ? task.parkedReason?.trim() && (
               <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">取消原因：{replaceUtcWithBeijing(task.parkedReason)}</p>
@@ -156,14 +183,17 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
               </div>
             )}
             <PlanSection task={task} />
-            {task.kind !== 'plan' && <DesignSection task={task} pid={pid} />}
-            <Acceptance criteria={task.criteria ?? []} />
+            {task.kind !== 'plan' && <DesignSection task={task} pid={pid} deciding={deciding} />}
+            <CriteriaGroups criteria={task.criteria ?? []} verification={verification.data} folded={!deciding && task.state !== 'done'} />
             {subtasks.length > 0 && <SubtaskSection subtasks={subtasks} pid={pid} bots={bots.data} />}
-            {verification.data && (verification.data.screenshotIssue || verification.data.screenshots.some(s => s.artifactId && !pairs.some(p => p.impl === s.artifactId))) && (
-              <Section title={t('task.screenshots')}>
-                <VerificationShots data={verification.data} />
-              </Section>
-            )}
+            {verification.data && verification.data.screenshots.some(s => /· 改动[前后]$/.test(s.name))
+              ? <ShotCompare verification={verification.data} />
+              : verification.data && (verification.data.screenshotIssue || verification.data.screenshots.some(s => s.artifactId && !pairs.some(p => p.impl === s.artifactId))) && (
+                <Section title={t('task.screenshots')}>
+                  <VerificationShots data={verification.data} />
+                </Section>
+              )}
+            <RejectionHistory task={task} />
 
             {pairs.length > 0 && (
               <Section title={t('task.compare')}>
@@ -225,23 +255,11 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
               </Section>
             )}
 
-            {task.state === 'awaiting_merge' && (
-              <ActionRow
-                className="mx-auto max-w-3xl"
-                others={[{
-                  children: t('task.actions.back'),
-                  disabled: act.isPending,
-                  onClick: () => act.mutate({ taskId: task.id, action: 'back' }, { onSuccess: () => toast(t('toast.done')) }),
-                }]}
-                primary={{
-                  children: t('task.actions.merge'),
-                  busy: act.isPending,
-                  onClick: () => act.mutate({ taskId: task.id, action: 'merge' }, { onSuccess: () => toast.success(t('toast.merged', { task: task.id })) }),
-                }}
-              />
-            )}
           </div>
-          <div className="min-w-0 @max-4xl:order-last @max-4xl:p-4">
+          <details open={!deciding} className="group/details min-w-0 @max-4xl:order-last @max-4xl:p-4">
+            <summary className="mb-2 flex cursor-pointer list-none items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground">
+              <ChevronRight className="size-4 transition-transform group-open/details:rotate-90" />详情（时间线 · 检查项 · 花费 · 代码）
+            </summary>
             <DetailCard title="执行时间线" width="wide">
               {task.stepSkips?.slice().reverse().map((record, i) => <SkipRecord key={i} record={record} />)}
               <QueryView query={runs} loading={<Skeleton className="h-20 w-full rounded-xl" />} empty={lastSkip ? <></> : <p className="text-muted-foreground">暂无运行记录，任务启动后将在这里显示日志</p>}>
@@ -252,7 +270,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
                 )}
               </QueryView>
             </DetailCard>
-          </div>
+          </details>
         </div>
         <aside className="grid min-w-0 content-start p-4 @4xl:p-5 @5xl:p-6">
           {acceptance?.state === 'running' && <AcceptanceProgress result={acceptance} />}
@@ -358,7 +376,7 @@ function SubtaskSection({ subtasks, pid, bots = [] }: { subtasks: Task[]; pid: s
 }
 
 /** Why the task does (not) get a design, the "skip design" button, and who skipped it (T-20). */
-function DesignSection({ task, pid }: { task: DetailTask; pid: string }) {
+function DesignSection({ task, pid, deciding }: { task: DetailTask; pid: string; deciding?: boolean }) {
   const { t } = useTranslation()
   const act = useTaskAction()
   const [confirming, setConfirming] = useState(false)
@@ -379,14 +397,16 @@ function DesignSection({ task, pid }: { task: DetailTask; pid: string }) {
         onError: (e) => toast.error(e.message),
       },
     )
-  const reason = [task.designReason, task.summary, task.brief].find(hasValue)
+  // Waiting for him, the summary is the decision box's conclusion already.
+  const summary = deciding ? undefined : task.summary
+  const reason = [task.designReason, summary, task.brief].find(hasValue)
   const components = task.components?.filter(hasValue).join('、')
   const areas = task.areas?.filter(hasValue).join('、')
   if (!reason && !components && !areas && !other && !skip && !gate) return null
   return (
     <DetailCard title="设计方案 & 判断依据" width="wide">
       {reason && <p className="leading-relaxed"><InlineMarkdown text={reason} /></p>}
-      {hasValue(task.summary) && task.summary !== reason && <p><InlineMarkdown text={task.summary} /></p>}
+      {hasValue(summary) && summary !== reason && <p><InlineMarkdown text={summary} /></p>}
       {(components || areas) && <div className="flex flex-wrap gap-x-5 gap-y-1 text-[13px] text-muted-foreground">
         {components && <span>涉及组件　{components}</span>}
         {areas && <span>修改范围　{areas}</span>}
