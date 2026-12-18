@@ -566,8 +566,10 @@ func (s *Store) taskAction(id, action, by, reason, actor string, opts ...actionO
 			}
 			closeDecisions(tx, id)
 			endRepair(tx, id) // the person wants changes: it waits for their merge click again
-			if err := revokeTrust(tx, now, t, "打回"); err != nil {
-				return err
+			if by == "user" {
+				if err := revokeTrust(tx, now, t, "打回"); err != nil {
+					return err
+				}
 			}
 			count := t.ReworkCount + 1
 			report := firstNonEmpty(opt.report, "你看过之后打回了，请按验收标准重新检查并修改。")
@@ -584,7 +586,10 @@ func (s *Store) taskAction(id, action, by, reason, actor string, opts ...actionO
 				return nil
 			}
 			note := fmt.Sprintf("被你打回（第 %d 次），请重新检查", count)
-			if opt.report != "" {
+			switch {
+			case by == RejectByPM:
+				note = fmt.Sprintf("PM 打回（第 %d 次），意见逐条见任务", count)
+			case opt.report != "":
 				note = fmt.Sprintf("被你打回（第 %d 次），意见逐条见任务", count)
 			}
 			msg, err := insertMessage(tx, now, "group:"+t.ProjectID, "pm", "dispatch", map[string]any{"to": t.BotID, "taskId": id, "title": t.Title, "note": note, "criteria": len(t.Criteria), "rework": true})
