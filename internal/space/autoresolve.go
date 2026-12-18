@@ -143,7 +143,11 @@ func resolveInsertions(ctx context.Context, work, file string) bool {
 	if !ok1 || !ok2 || !ok3 || binary(base) || binary(ours) || binary(theirs) {
 		return false
 	}
-	dir, err := os.MkdirTemp("", "cadora-merge-")
+	parent := ""
+	if work != "" {
+		parent = filepath.Dir(work)
+	}
+	dir, err := os.MkdirTemp(parent, "cadora-merge-")
 	if err != nil {
 		return false
 	}

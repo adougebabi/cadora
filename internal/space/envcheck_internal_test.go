@@ -47,3 +47,16 @@ func TestTmpExec(t *testing.T) {
 		t.Fatal("a missing directory must fail")
 	}
 }
+
+func TestNodeTempDir(t *testing.T) {
+	dir := t.TempDir()
+	n := &Node{Dir: dir}
+	got := n.tempDir()
+	want := filepath.Join(dir, "space", "tmp")
+	if got != want {
+		t.Fatalf("tempDir() = %q, want %q", got, want)
+	}
+	if item := n.hostItem(); !item.OK {
+		t.Fatalf("hostItem() = %+v, want OK", item)
+	}
+}
