@@ -1,37 +1,37 @@
-// Quota usage per bot and engine (T-76): what the engine reported, per subscription account (an engine's
-// login on a space) and per bot sharing it. Unknown stays "未知" with its reason, never 0.
-import { EngineLimit, ResetButton } from '@/components/engine-limit'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CircleHelp, RotateCw, Server, TriangleAlert } from 'lucide-react'
+import { ChevronDown, RotateCw, TriangleAlert } from 'lucide-react'
+import { EngineLimit, ResetButton } from '@/components/engine-limit'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Pill, QueryView, Section, TimeAgo } from '@/components/common'
-import { Card, ListRow, Segmented } from '@/components/patterns'
-import { useSpaces, useProjectQuota } from '@/lib/queries'
-import { cn } from '@/lib/utils'
+import { Pill, QueryView, TimeAgo } from '@/components/common'
+import { Card, Segmented } from '@/components/patterns'
+import { useAllBots, useSpaces, useProjectQuota } from '@/lib/queries'
 import { formatBeijingDateTime, replaceUtcWithBeijing } from '@/lib/wait-reason'
-import type { AccountQuota, QuotaWindowKey, QuotaWindowState, QuotaWindowView } from '@/lib/types'
+import { isApiEngineName } from '@/lib/types'
+import type { AccountQuota, Bot, QuotaWindowKey, QuotaWindowState, QuotaWindowView, TokenTotals } from '@/lib/types'
 
 const compact = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 })
 const full = new Intl.NumberFormat('zh-CN')
-const at = (ms: number) => formatBeijingDateTime(ms)
+const accountKey = (account: AccountQuota) => JSON.stringify([account.spaceId, account.engine])
+const accountName = (account: AccountQuota) => account.spaceName + ' · ' + account.engine
+const at = formatBeijingDateTime
 
 export function Tokens({ n }: { n: number }) {
   return <span title={`${full.format(n)} token`}>{compact.format(n)}</span>
 }
 
-function WindowSwitch({ value, onChange }: { value: QuotaWindowKey; onChange: (v: QuotaWindowKey) => void }) {
+function WindowSwitch({ value, onChange, fullWidth }: {
+  value: QuotaWindowKey; onChange: (value: QuotaWindowKey) => void; fullWidth?: boolean
+}) {
   const { t } = useTranslation()
   return (
-    <Segmented<QuotaWindowKey>
-      label={t('quota.window')}
-      value={value}
-      onChange={onChange}
+    <Segmented label={t('quota.window')} value={value} onChange={onChange}
+      className={fullWidth ? 'w-full [--field-control-height:var(--ui-control-h-touch)] [&>button]:flex-1' : '[--field-control-height:var(--ui-control-h-touch)]'}
       options={[
-        { value: '5h', label: t('quota.w5h') },
-        { value: '24h', label: t('quota.w24h') },
-        { value: '7d', label: t('quota.w7d') },
+        { value: '5h', label: '5 小时' },
+        { value: '24h', label: '24 小时' },
+        { value: '7d', label: '7 天' },
       ]}
     />
   )
@@ -39,22 +39,18 @@ function WindowSwitch({ value, onChange }: { value: QuotaWindowKey; onChange: (v
 
 function QuotaError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   const { t } = useTranslation()
-  const msg = error instanceof Error && error.message ? error.message : t('quota.loadFailed')
   return (
-    <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-muted px-3 py-2.5 text-[13px]">
+    <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
       <TriangleAlert className="size-4 shrink-0 text-warning-ink" aria-hidden />
-      <span className="min-w-0 flex-1 text-pretty">{msg}</span>
-      <Button variant="outline" size="touch" onClick={onRetry}>
-        <RotateCw />
-        {t('quota.retry')}
-      </Button>
+      <span className="min-w-0 flex-1 wrap-anywhere">{error instanceof Error && error.message ? error.message : t('quota.loadFailed')}</span>
+      <Button variant="outline" size="touch" onClick={onRetry}><RotateCw />{t('quota.retry')}</Button>
     </div>
   )
 }
 
 function Loading() {
   return (
-    <div className="space-y-2.5" aria-busy>
+    <div className="space-y-2" aria-busy aria-label="正在读取用量">
       <Skeleton className="h-4 w-2/3" />
       <Skeleton className="h-4 w-1/2" />
       <Skeleton className="h-4 w-3/5" />
@@ -62,42 +58,77 @@ function Loading() {
   )
 }
 
-/** The window the numbers cover, as times. */
-function WindowRange({ w }: { w: QuotaWindowView }) {
-  const { t } = useTranslation()
-  return <span className="tabular-nums">{t('quota.range', { label: w.label, from: at(w.start), to: at(w.end) })}</span>
+function WindowRange({ window }: { window: QuotaWindowView }) {
+  return (
+    <span className="tabular-nums" title="北京时间">
+      <time dateTime={new Date(window.start).toISOString()}>{at(window.start)}</time>
+      {' – '}
+      <time dateTime={new Date(window.end).toISOString()}>{at(window.end)}</time>
+    </span>
+  )
 }
 
-function Unknown({ reason }: { reason?: string }) {
-  const { t } = useTranslation()
+function UsageTokens({ usage }: { usage: TokenTotals }) {
+  if (!usage.runs) return <span className="text-muted-foreground">这段时间没有运行</span>
+  if (!usage.knownRuns) return <span className="text-muted-foreground">{usage.unknownReason || '运行未上报 token'}</span>
   return (
-    <span className="inline-flex items-baseline gap-1">
-      <CircleHelp className="size-3.5 shrink-0 translate-y-0.5 text-muted-foreground" aria-hidden />
-      {t('quota.unknown')}
-      {reason && <span className="sr-only">：{reason}</span>}
-    </span>
+    <>
+      <Tokens n={usage.input} /> / <Tokens n={usage.output} />
+      {usage.unknownRuns > 0 && <span className="block text-xs text-muted-foreground" title={usage.unknownReason}>
+        {usage.unknownRuns} 次运行未上报 token
+      </span>}
+    </>
+  )
+}
+
+function BotUsageTable({ account, me, projectId }: { account: AccountQuota; me?: string; projectId: string }) {
+  if (!account.bots.length) return <p className="py-3 text-sm text-muted-foreground">这段时间没有 Bot 运行</p>
+
+  const total = account.total.input + account.total.output
+  return (
+    <table aria-label={accountName(account) + ' Bot 消耗明细'} className="w-full table-fixed border-collapse text-sm">
+      <thead className="border-b text-xs text-muted-foreground">
+        <tr>
+          <th scope="col" className="w-[34%] py-2 text-left font-medium">Bot</th>
+          <th scope="col" className="py-2 text-right font-medium">输入 / 输出 token<span className="block sm:inline">（占比）</span></th>
+          <th scope="col" className="w-[4.5rem] py-2 text-right font-medium">运行次数</th>
+        </tr>
+      </thead>
+      <tbody>
+        {account.bots.map(bot => {
+          const share = total > 0 && bot.knownRuns > 0 ? Math.round(((bot.input + bot.output) / total) * 100) : null
+          return (
+            <tr key={bot.botId} className="border-b last:border-b-0">
+              <th scope="row" className="py-2 pr-2 text-left font-medium wrap-anywhere">
+                {bot.name}
+                {bot.botId === me && <span className="block text-xs font-normal text-primary-ink">当前 Bot</span>}
+                {bot.projectId !== projectId && <span className="block text-xs font-normal text-muted-foreground">{bot.projectId}</span>}
+              </th>
+              <td className="py-2 text-right tabular-nums wrap-anywhere">
+                <UsageTokens usage={bot} />
+                {share != null && <span className="block text-xs text-muted-foreground" title="占账号已上报 token 的比例">{share}%</span>}
+              </td>
+              <td className="py-2 text-right tabular-nums">{bot.runs} 次</td>
+            </tr>
+          )
+        })}
+      </tbody>
+    </table>
   )
 }
 
 const windowNames: Record<string, string> = { five_hour: '5 小时窗口', seven_day: '7 天窗口', seven_day_opus: '7 天窗口（Opus）', seven_day_sonnet: '7 天窗口（Sonnet）' }
 
-function WindowMeter({ w }: { w: QuotaWindowState }) {
+function ReportedWindow({ window }: { window: QuotaWindowState }) {
   const { t } = useTranslation()
-  const name = windowNames[w.name] ?? w.name
-  const pct = w.utilization == null ? null : Math.round(Math.min(1, Math.max(0, w.utilization)) * 100)
   return (
-    <div className="space-y-1.5">
-      <div className="flex items-baseline justify-between gap-2 text-[13px]">
-        <span>{name}</span>
-        <span className="tabular-nums">{pct == null ? <Unknown /> : t('quota.used', { pct })}</span>
-      </div>
-      {pct != null && (
-        <div role="meter" aria-label={t('quota.usedOf', { name })} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} className="h-1.5 overflow-hidden rounded-full bg-muted">
-          <div className={cn('h-full rounded-full', pct >= 95 ? 'bg-danger' : pct >= 80 ? 'bg-warning' : 'bg-primary')} style={{ width: `${pct}%` }} />
-        </div>
-      )}
-      <p className="text-xs text-muted-foreground tabular-nums">{w.resetAt ? t('quota.resetAt', { at: at(w.resetAt) }) : t('quota.resetUnknown')}</p>
-    </div>
+    <li className="flex flex-wrap justify-between gap-x-2">
+      <span>{windowNames[window.name] ?? window.name}</span>
+      <span className="tabular-nums">
+        {window.utilization == null ? '未上报余量' : `已用 ${Math.round(window.utilization * 100)}%`}
+        {' · '}{window.resetAt ? t('quota.resetAt', { at: at(window.resetAt) }) : '未提供重置时间'}
+      </span>
+    </li>
   )
 }
 
@@ -107,148 +138,157 @@ function SourcePill({ source }: { source?: 'engine' | 'local' }) {
   return <Pill tone={source === 'engine' ? 'info' : 'neutral'}>{source === 'engine' ? t('quota.fromEngine') : t('quota.fromLocal')}</Pill>
 }
 
-/** One subscription account: what the engine said about its windows, and each bot's share (C3). */
-function ApiAccountLimit({ account }: { account: AccountQuota }) {
-  const spaces = useSpaces()
-  const engine = spaces.data?.find(s => s.id === account.spaceId)?.engines.find(e => e.name === account.engine)
-  if (!engine) return <p className="text-[13px]">{account.limitReason}</p>
-  if (engine.state !== 'limited') return null
-  return <dl className="text-[13px]"><EngineLimit engine={engine} spaceId={account.spaceId} /></dl>
-}
-
-function AccountBlock({ a, me, projectId }: { a: AccountQuota; me?: string; projectId?: string }) {
+function AccountStatus({ account }: { account: AccountQuota }) {
   const { t } = useTranslation()
-  const known = a.total.input + a.total.output
-  const reasons = [...new Set(a.bots.map((b) => b.unknownReason).filter(Boolean))] as string[]
+  const spaces = useSpaces()
+  const engine = spaces.data?.find(space => space.id === account.spaceId)?.engines.find(engine => engine.name === account.engine)
   return (
-    <div className="space-y-3">
-      <div className="flex items-start gap-2">
-        <Server className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
-        <div className="min-w-0 flex-1">
-          <p className="text-[15px] font-medium [overflow-wrap:anywhere]">{t('quota.account', { space: a.spaceName, engine: a.engine })}</p>
-          <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{a.engine === 'API 引擎' ? '模型接口 · 按空间单独记录' : a.account ? t('quota.accountName', { name: a.account }) : t('quota.accountBySpace')}</p>
-        </div>
-        {a.state === 'limited' && (
-          <Pill tone="warning">{t('quota.limited')}</Pill>
-        )}
-      </div>
-
-      {a.engine === 'API 引擎' ? <ApiAccountLimit account={a} /> : a.state === 'limited' && (
-        <div role="status" className="space-y-1.5 rounded-md bg-muted px-3 py-2.5 text-[13px]">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-medium">{a.limitedUntil ? t('quota.pausedUntil', { at: at(a.limitedUntil) }) : t('quota.paused')}</span>
-            <SourcePill source={a.limitSource} />
-          </div>
-          <p className="text-pretty [overflow-wrap:anywhere]">{replaceUtcWithBeijing(a.limitReason || t('quota.noReason'))}</p>
-          <div className="flex justify-end"><ResetButton spaceId={a.spaceId} name={a.engine} localPause={a.localPause} /></div>
-        </div>
+    <>
+      {account.state === 'limited' && (
+        isApiEngineName(account.engine) && engine?.state === 'limited'
+          ? <dl className="border-b pb-2 text-sm [&>div]:bg-transparent [&>div]:px-0"><EngineLimit compact engine={engine} spaceId={account.spaceId} /></dl>
+          : (
+            <div role="status" className="space-y-1 border-b pb-2 text-sm">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium">{account.limitedUntil ? t('quota.pausedUntil', { at: at(account.limitedUntil) }) : t('quota.paused')}</span>
+                <SourcePill source={account.limitSource} />
+              </div>
+              <p className="wrap-anywhere text-muted-foreground">{replaceUtcWithBeijing(account.limitReason || t('quota.noReason'))}</p>
+              <div className="flex justify-end"><ResetButton spaceId={account.spaceId} name={account.engine} localPause={account.localPause} /></div>
+            </div>
+          )
       )}
-
-      {a.windows.length > 0 ? (
-        <div className="space-y-3">
-          {a.windows.map((w) => <WindowMeter key={w.name} w={w} />)}
-          <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-            <SourcePill source="engine" />
-            {a.checkedAt ? <>{t('quota.reportedAt')}<TimeAgo at={a.checkedAt} /></> : null}
-          </p>
-        </div>
-      ) : (
-        <p className="flex items-start gap-1.5 text-[13px] text-muted-foreground">
-          <CircleHelp className="mt-0.5 size-4 shrink-0" aria-hidden />
-          <span className="min-w-0 text-pretty">{t('quota.windowsUnknown')}{a.reason ? `：${a.reason}` : ''}</span>
-        </p>
+      {(account.windows.length > 0 || account.reason) && (
+        <details className="group text-xs text-muted-foreground">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 rounded-md font-medium focus-visible:ring-3 focus-visible:ring-ring/50">
+            <ChevronDown className="size-3.5 group-open:rotate-180" aria-hidden />额度依据
+          </summary>
+          {account.windows.length > 0 && (
+            <ul className="space-y-1 pb-2">{account.windows.map(window => <ReportedWindow key={window.name} window={window} />)}</ul>
+          )}
+          {account.reason && <p className="pb-2 wrap-anywhere">{account.reason}</p>}
+          {account.checkedAt ? <p className="pb-2">额度上报 <TimeAgo at={account.checkedAt} /></p> : null}
+        </details>
       )}
-
-      {a.bots.length === 0 ? (
-        <p className="text-[13px] text-muted-foreground">{t('quota.noBots')}</p>
-      ) : (
-        <table className="w-full border-collapse">
-          <caption className="pb-1.5 text-left text-xs text-muted-foreground">{t('quota.perBot')}</caption>
-          <thead>
-            <ListRow as="tr">
-              <th scope="col" className="text-left font-normal">{t('quota.bot')}</th>
-              <th scope="col" className="text-right font-normal">{t('quota.tokensInOut')}</th>
-              <th scope="col" className="w-12 text-right font-normal">{t('quota.runsShort')}</th>
-            </ListRow>
-          </thead>
-          <tbody>
-            {a.bots.map((b) => {
-              const mine = b.input + b.output
-              return (
-                <ListRow as="tr" key={b.botId} className={cn(b.botId === me && 'bg-muted')}>
-                  <th scope="row" className="text-left font-normal">
-                    <span className="[overflow-wrap:anywhere]">{b.name}</span>
-                    {b.botId === me && <span className="text-xs text-muted-foreground">{t('quota.thisBot')}</span>}
-                    {projectId && b.projectId !== projectId && <span className="block text-xs text-muted-foreground">{t('quota.otherProject', { project: b.projectId })}</span>}
-                  </th>
-                  <td className="text-right tabular-nums">
-                    {b.knownRuns === 0 ? (
-                      <Unknown reason={b.unknownReason} />
-                    ) : (
-                      <>
-                        <Tokens n={b.input} /> / <Tokens n={b.output} />
-                        <span className="block text-xs text-muted-foreground">
-                          {known > 0 ? t('quota.share', { pct: Math.round((mine / known) * 100) }) : ''}
-                          {b.unknownRuns > 0 ? t('quota.plusUnknown', { count: b.unknownRuns }) : ''}
-                        </span>
-                      </>
-                    )}
-                  </td>
-                  <td className="text-right tabular-nums">{b.runs}</td>
-                </ListRow>
-              )
-            })}
-          </tbody>
-        </table>
-      )}
-      {reasons.length > 0 && (
-        <ul className="space-y-1 text-xs text-muted-foreground">
-          {reasons.map((r) => (
-            <li key={r} className="flex items-start gap-1.5">
-              <CircleHelp className="mt-px size-3.5 shrink-0" aria-hidden />
-              <span className="min-w-0 text-pretty [overflow-wrap:anywhere]">{t('quota.unknownBecause', { reason: r })}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+    </>
   )
 }
 
-/** Project settings: every account the team uses, split by bot (C3). */
-export function ProjectQuotaSection({ projectId }: { projectId: string }) {
-  const { t } = useTranslation()
-  const [win, setWin] = useState<QuotaWindowKey>('5h')
-  const q = useProjectQuota(projectId, win)
+const stateLabels = {
+  ok: { tone: 'success', label: '正常' },
+  limited: { tone: 'warning', label: '额度受限' },
+  unknown: { tone: 'neutral', label: '额度余额未知' },
+} as const
+
+/** Today's spend and last activity come from the instance's bots (Bot.costToday / Bot.lastSeen): the quota API has neither per instance. */
+function instanceActivity(account: AccountQuota, bots?: Bot[]) {
+  const rows = bots ? account.bots.map(share => bots.find(bot => bot.id === share.botId)).filter((bot): bot is Bot => !!bot) : []
+  const costs = rows.map(bot => bot.costToday).filter(Number.isFinite)
+  const seen = rows.map(bot => bot.lastSeen).filter(at => Number.isFinite(at) && at > 0)
+  return {
+    cost: costs.length ? costs.reduce((sum, cost) => sum + cost, 0) : undefined,
+    lastSeen: seen.length ? Math.max(...seen) : undefined,
+  }
+}
+
+function InstanceCard({ account, projectId, bots }: { account: AccountQuota; projectId: string; bots?: Bot[] }) {
+  const state = stateLabels[account.state]
+  const activity = instanceActivity(account, bots)
   return (
-    <Section title={t('quota.sectionTitle')}>
-      <div aria-busy={q.isFetching || undefined}>
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-1 pb-3">
-          <p className="min-w-0 flex-1 basis-56 text-xs text-muted-foreground">
-            {q.data ? <><WindowRange w={q.data.window} /> · </> : null}
-            {t('quota.sectionHint')}
-          </p>
-          <WindowSwitch value={win} onChange={setWin} />
-        </div>
-        <QueryView
-          query={q}
-          loading={<Card><Loading /></Card>}
-          isEmpty={(d) => d.accounts.length === 0}
-          empty={<Card><p>{t('quota.noAccounts')}</p></Card>}
-          error={(retry) => <QuotaError error={q.error} onRetry={retry} />}
-        >
-          {(d) => (
-            <>
-              {q.isError && <QuotaError error={q.error} onRetry={() => q.refetch()} />}
-              {d.accounts.map((a) => (
-                <Card key={a.spaceId + a.engine}>
-                  <AccountBlock a={a} projectId={projectId} />
-                </Card>
-              ))}
-            </>
-          )}
-        </QueryView>
+    <Card as="article" width="wide" className="h-full min-w-0 [gap:var(--ui-space-8)]!">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <h3 className="min-w-0 flex-1 basis-36 font-semibold wrap-anywhere text-foreground">{accountName(account)}</h3>
+        <Pill tone={state.tone}>{state.label}</Pill>
       </div>
-    </Section>
+      <BotUsageTable account={account} projectId={projectId} />
+      <dl className="flex flex-wrap gap-x-5 gap-y-2 border-t pt-3 text-xs">
+        <div>
+          <dt className="text-muted-foreground">今日花费</dt>
+          <dd className="mt-1 tabular-nums" title="按本实例各 Bot 今日花费汇总">
+            {activity.cost != null ? '$' + activity.cost.toFixed(2) : <span className="text-muted-foreground">未知</span>}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-muted-foreground">最近活动</dt>
+          <dd className="mt-1">
+            {activity.lastSeen != null ? <TimeAgo at={activity.lastSeen} className="text-foreground" /> : <span className="text-muted-foreground">未知</span>}
+          </dd>
+        </div>
+      </dl>
+      <AccountStatus account={account} />
+    </Card>
+  )
+}
+
+export function ProjectQuotaSection({ projectId }: { projectId: string }) {
+  const [win, setWin] = useState<QuotaWindowKey>('24h')
+  const q = useProjectQuota(projectId, win)
+  const allBots = useAllBots()
+  const daily = useProjectQuota(projectId, '24h')
+  const [expanded, setExpanded] = useState(false)
+  const foldedId = useId()
+  const accounts = q.isPlaceholderData ? undefined : q.data?.accounts
+  const visible = accounts ? [...accounts].sort((a, b) => b.total.runs - a.total.runs) : []
+  const folded = visible.slice(2)
+  const dailyAccounts = daily.data?.accounts
+  const dailyCount = accounts && dailyAccounts
+    ? accounts.filter(account => dailyAccounts.some(day => accountKey(day) === accountKey(account) && day.total.runs === 0)).length
+    : undefined
+  const hasUnmatched = accounts && dailyAccounts && accounts.some(account => !dailyAccounts.some(day => accountKey(day) === accountKey(account)))
+  return (
+    <section aria-label="引擎实例用量" aria-busy={q.isFetching || undefined} className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        {accounts && (
+          <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            <div className="flex items-baseline gap-1"><dt>引擎实例</dt><dd className="font-semibold tabular-nums text-foreground">{accounts.length}</dd></div>
+            <div className="flex items-baseline gap-1">
+              <dt>近 24h 无运行</dt>
+              <dd className="font-semibold tabular-nums text-foreground">
+                {daily.isError ? '读取失败' : dailyCount == null ? '正在统计' : hasUnmatched ? `${dailyCount}（部分未覆盖）` : dailyCount}
+              </dd>
+            </div>
+            <div className="flex items-baseline gap-1"><dt>已折叠</dt><dd className="font-semibold tabular-nums text-foreground">{expanded ? 0 : folded.length}</dd></div>
+          </dl>
+        )}
+        <WindowSwitch value={win} onChange={setWin} />
+      </div>
+      <QueryView query={q} loading={<Loading />} empty={null} error={retry => <QuotaError error={q.error} onRetry={retry} />}>
+        {data => q.isPlaceholderData ? <Loading /> : (
+          <>
+            {q.isError && <QuotaError error={q.error} onRetry={() => q.refetch()} />}
+            <p className="text-xs text-muted-foreground wrap-anywhere"><WindowRange window={data.window} /></p>
+            {!visible.length && <p className="text-sm text-muted-foreground">这个项目在所选时间窗没有引擎实例记录</p>}
+            <ul className="grid min-w-0 gap-3 min-[769px]:grid-cols-2" data-quota-grid>
+              {visible.slice(0, 2).map(account => (
+                <li key={accountKey(account)} className="min-w-0"><InstanceCard account={account} projectId={projectId} bots={allBots.data} /></li>
+              ))}
+            </ul>
+            {folded.length > 0 && (
+              <div className="rounded-(--ui-radius-card) border bg-card px-3 sm:px-4">
+                <button type="button" aria-expanded={expanded} aria-controls={foldedId} onClick={() => setExpanded(value => !value)}
+                  className="flex min-h-11 w-full items-center justify-between gap-2 rounded-md text-left text-sm font-medium focus-visible:ring-3 focus-visible:ring-ring/50">
+                  <span className="min-w-0 flex-1 wrap-anywhere">
+                    另外 {folded.length} 个引擎实例
+                    <span className="font-normal text-muted-foreground">
+                      （{folded.slice(0, 2).map(accountName).join('、')}{folded.length > 2 ? ' 等' : ''}）
+                    </span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-1 text-xs font-normal text-muted-foreground">
+                    {expanded ? '收起' : '展开'}<ChevronDown className={expanded ? 'size-4 rotate-180' : 'size-4'} aria-hidden />
+                  </span>
+                </button>
+                <ul id={foldedId} hidden={!expanded} className="divide-y border-t text-sm">
+                  {folded.map(account => (
+                    <li key={accountKey(account)} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                      <span className="min-w-0 wrap-anywhere">{accountName(account)}</span><Pill tone={stateLabels[account.state].tone}>{stateLabels[account.state].label}</Pill>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </>
+        )}
+      </QueryView>
+    </section>
   )
 }
