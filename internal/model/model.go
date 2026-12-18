@@ -614,7 +614,9 @@ type InboxTask struct {
 }
 
 type InboxItem struct {
-	Waiting       bool         `json:"waiting,omitempty"`
+	Waiting bool `json:"waiting,omitempty"`
+	// Read: the person marked it read in the inbox (「全部标为已读」); it still waits on them.
+	Read          bool         `json:"read,omitempty"`
 	AffectedTasks []InboxTask  `json:"affectedTasks,omitempty"`
 	QuotaTarget   *QuotaTarget `json:"quotaTarget,omitempty"`
 	// AutoAt (decisions): when the recommended option is taken if he has not answered; 0 when it waits.

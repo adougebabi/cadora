@@ -1,6 +1,7 @@
 // Client for the control plane API (/api/v1). Same surface as the mock in src/mock/api.ts.
 import type { ApiInstance, ApiInstanceInput, ApiInstanceTest, Bot, BotPatch, BotQuota, Branches, ChatImage, Conversation, CustomEngine, EngineApi, EngineApiInput, EngineChoice, InboxItem, Me, Message, NewProject, Project, ProjectCheck, ProjectSettings, PrototypeInfo, ProviderSettings, QueueEntry, Role, Run, Space, Spend, StepSkip, Task, TextMessage, Verification, KnowledgeView, Memory, Proposal, DocsCheck, ProjectQuota, QuotaWindowKey, Rejection, RejectNote } from './types'
 import { apiInstanceKeyOf } from './types'
+import type { GlobalTiers } from './model-tiers'
 import { clearSidebarCache } from './sidebar-cache'
 import { backoffDelay, dedupe, markInFlightStale } from './request'
 import { subscribeShared } from './events'
@@ -135,8 +136,11 @@ export const httpApi = {
     call<Task>('POST', `/tasks/${enc(taskId)}/actions/${enc(action)}${acceptanceRun ? `?acceptanceRun=${enc(acceptanceRun)}` : ''}`, reason ? { reason } : undefined),
   decide: (decisionId: string, optionId: string) => call<{ stepSkip?: StepSkip }>('POST', `/decisions/${enc(decisionId)}/choose`, { option: optionId }),
   resolveInbox: (id: string) => call('POST', `/inbox/${enc(id)}/dismiss`),
+  markInboxRead: (ids: string[]) => call('POST', '/inbox/read', { ids }),
   saveSettings: (projectId: string, patch: Partial<ProjectSettings>) => call('PATCH', `/projects/${enc(projectId)}/settings`, patch),
   provider: () => call<ProviderSettings>('GET', '/provider'),
+  modelTiers: () => call<GlobalTiers>('GET', '/model-tiers'),
+  saveModelTiers: (tiers: GlobalTiers) => call<GlobalTiers>('PUT', '/model-tiers', tiers),
   createProject: (v: NewProject) => call<Project>('POST', '/projects', v),
   projectChecks: (projectId: string) => call<ProjectCheck[]>('GET', `/projects/${enc(projectId)}/checks`),
   recheck: (projectId: string) => call('POST', `/projects/${enc(projectId)}/checks`),

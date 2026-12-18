@@ -572,6 +572,8 @@ export type InboxKind = 'failure' | 'prototype' | 'merge' | 'decision' | 'knowle
 
 export interface InboxItem {
   waiting?: boolean
+  /** Marked read with 「全部标为已读」; the item still waits on the person. */
+  read?: boolean
   affectedTasks?: Pick<Task, 'id' | 'projectId' | 'state' | 'title'>[]
   quotaTarget?: QuotaTarget
   id: string

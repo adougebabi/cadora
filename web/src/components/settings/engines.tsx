@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Cable, Check, ChevronRight, Pencil, Plus, Terminal, Trash2 } from 'lucide-react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { Cable, Check, ChevronRight, CircleMinus, Pencil, Plus, Terminal, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
 import { Pill, QueryView } from '@/components/common'
@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { Action, ActionRow, Card, Control, Field, SwitchField } from '@/components/patterns'
 import { useAllBots, useApiEngines, useDeleteApiEngine, useDeleteEngine, useEngines, useSaveApiEngine, useSaveEngine, useSetApiEngineEnabled, useSpaces, useTestApiEngine } from '@/lib/queries'
-import { apiInstanceLabel, instanceStatus, type ApiInstance, type CustomEngine, type EngineChoice } from '@/lib/types'
+import { apiInstanceLabel, instanceStatus, type ApiInstance, type CustomEngine, type EngineChoice, type Space } from '@/lib/types'
 
 const builtinKeys = ['claude', 'codex', 'antigravity']
 const visibleInstances = 2
@@ -31,11 +31,12 @@ function EngineSection({ title, hint, action, children }: {
   action?: ReactNode
   children: ReactNode
 }) {
+  const titleId = useId()
   return (
-    <section className="space-y-(--ui-space-12)">
+    <section aria-labelledby={titleId} className="space-y-(--ui-space-12)">
       <div className="flex flex-wrap items-center justify-between gap-(--ui-space-8)">
         <div className="min-w-0 flex-1 basis-36">
-          <h2 className="font-semibold">{title}</h2>
+          <h2 id={titleId} className="font-semibold">{title}</h2>
           {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
         </div>
         {action}
@@ -50,7 +51,7 @@ function MoreEngines({ entries, children }: { entries: string[]; children: React
 
   return (
     <details className="group">
-      <summary className="flex min-h-11 cursor-pointer items-center gap-(--ui-space-8) rounded-(--ui-radius-control) px-(--ui-space-8) text-sm font-medium hover:bg-muted">
+      <summary className="flex min-h-(--ui-control-h-touch) cursor-pointer items-center gap-(--ui-space-8) rounded-(--ui-radius-control) px-(--ui-space-8) text-sm font-medium hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50">
         <ChevronRight className="size-4 shrink-0 group-open:rotate-90" aria-hidden />
         <span className="shrink-0">
           <span className="group-open:hidden">另有 {entries.length} 个引擎</span>
@@ -63,12 +64,17 @@ function MoreEngines({ entries, children }: { entries: string[]; children: React
   )
 }
 
-function engineSpaces(engine?: EngineChoice) {
-  return engine?.spaces.filter(space => space.state !== 'missing').map(space => space.name).join('、') || '未绑定空间'
+function engineSpaces(spaces: EngineChoice['spaces'] = []) {
+  return spaces.filter(space => space.state !== 'missing').map(space => space.name).join('、') || '未绑定空间'
 }
 
-function describeEngine(name: string, engine?: EngineChoice) {
-  return `${name} · ${engineSpaces(engine)}`
+function builtinReadiness(engine: EngineChoice, spaces: Space[]) {
+  const reports = spaces.flatMap(space => space.engines
+    .filter(report => !report.instanceId && report.name === engine.label && report.state !== 'missing')
+    .map(report => ({ report, online: space.state === 'online' })))
+  if (reports.some(({ online, report }) => online && (report.state === 'ok' || (report.state === 'limited' && report.limitBot)))) return '已就绪'
+  if (reports.some(({ online }) => online)) return '未就绪 · 额度受限'
+  return reports.length ? '未就绪 · 所在空间未上线' : '未就绪 · 在线空间未检测到'
 }
 
 function BuiltinEngines() {
@@ -83,10 +89,12 @@ function BuiltinEngines() {
           const primary = builtinKeys.flatMap(key => builtin.filter(engine => engine.key === key))
           const extra = builtin.filter(engine => !builtinKeys.includes(engine.key))
           const row = (engine: EngineChoice) => {
-            const ready = spaces.data?.some(space => space.state === 'online' && space.engines.some(
-              report => report.name === engine.label && (report.state === 'ok' || report.state === 'limited' && report.limitBot),
-            ))
-            const count = bots.data?.filter(bot => bot.enabled && !bot.deleted && (bot.engineKey ? bot.engineKey === engine.key : bot.engine === engine.label)).length
+            const readiness = spaces.data && builtinReadiness(engine, spaces.data)
+            const ready = readiness === '已就绪'
+            const count = bots.data?.filter(bot => {
+              const key = bot.engineKey || bot.engineBinding?.engineKey
+              return bot.enabled && !bot.deleted && (key ? key === engine.key : bot.engine === engine.label)
+            }).length
             return (
               <li key={engine.key} className="flex flex-wrap items-center justify-between gap-x-(--ui-space-12) gap-y-(--ui-space-4) px-(--ui-space-16) py-(--ui-space-12) max-[479px]:flex-col max-[479px]:items-start">
                 <div className="flex flex-wrap items-center gap-(--ui-space-8)">
@@ -94,13 +102,12 @@ function BuiltinEngines() {
                   <span className="font-semibold text-foreground">{engine.label}</span>
                   <Pill tone="neutral">订阅 CLI</Pill>
                 </div>
-                <div className="flex flex-wrap items-center gap-(--ui-space-8) pl-(--ui-space-24) text-xs text-muted-foreground min-[480px]:pl-0">
-                  <span className={ready ? 'flex items-center gap-1 text-(--ui-success-ink)' : undefined}>
-                    {ready && <Check className="size-3.5" aria-hidden />}
-                    {ready === undefined ? spaces.isError ? '空间状态读取失败' : '正在读取空间状态' : ready ? '已就绪' : '未就绪'}
+                <div className="flex flex-wrap items-center gap-(--ui-space-8) pl-(--ui-space-24) text-xs text-muted-foreground min-[480px]:pl-0" role="status">
+                  <span className={ready ? 'flex items-center gap-1 text-(--ui-success-ink)' : 'flex items-center gap-1'}>
+                    {ready ? <Check className="size-3.5 shrink-0" aria-hidden /> : readiness && <CircleMinus className="size-3.5 shrink-0" aria-hidden />}
+                    {readiness ?? (spaces.isError ? '空间状态读取失败' : '正在读取空间状态')}
                   </span>
-                  {count !== undefined && <span>{count} 个 Bot 使用</span>}
-                  {count === undefined && bots.isError && <span>Bot 数量读取失败</span>}
+                  <span className="tabular-nums">{count === undefined ? bots.isError ? 'Bot 数量读取失败' : '正在读取 Bot 数量' : `${count} 个 Bot 使用`}</span>
                 </div>
               </li>
             )
@@ -110,7 +117,7 @@ function BuiltinEngines() {
               <Card as="div" width="wide" className="p-0!">
                 <ul className="divide-y">{primary.map(row)}</ul>
               </Card>
-              <MoreEngines entries={extra.map(engine => describeEngine(engine.label, engine))}>
+              <MoreEngines entries={extra.map(engine => `${engine.label} · ${engineSpaces(engine.spaces)}`)}>
                 <ul className="divide-y">{extra.map(row)}</ul>
               </MoreEngines>
             </>
@@ -124,6 +131,7 @@ function BuiltinEngines() {
 function ApiEngines() {
   const instances = useApiEngines()
   const engines = useEngines()
+  const spaces = useSpaces()
   const [editing, edit] = useState<ApiInstance | 'new' | null>(null)
   return (
     <EngineSection title="API 引擎" hint="通过远程 API 调用模型"
@@ -139,13 +147,29 @@ function ApiEngines() {
         empty={<Card as="div" width="wide">还没有 API 引擎，添加后即可在派工时选择</Card>}
       >
         {list => {
-          const extra = list.slice(visibleInstances)
-          const row = (item: ApiInstance, showSpaces = false) => <InstanceRow key={item.id} item={item} edit={edit} showSpaces={showSpaces} />
+          const entries = list.map(item => {
+            const reports = spaces.data?.flatMap(space => space.engines
+              .filter(engine => engine.instanceId === item.key || (!engine.instanceId && engine.name === apiInstanceLabel(item.id)))
+              .map(engine => ({ space, engine })))
+            const locations = reports?.length ? reports.map(({ space, engine }) => ({ id: space.id, name: space.name, state: engine.state }))
+              : engines.data?.find(engine => engine.key === item.key)?.spaces ?? (spaces.data ? [] : undefined)
+            return {
+              item,
+              reports: reports ?? [],
+              status: instanceStatus({ instance: item, spaces: locations ?? [] }),
+              spaceNames: locations ? engineSpaces(locations) : spaces.isError ? '空间信息读取失败' : '正在读取空间',
+            }
+          })
+          const extra = entries.slice(visibleInstances)
+          const row = ({ item, reports, status, spaceNames }: typeof entries[number], showSpaces = false) => (
+            <InstanceRow key={item.id} item={item} edit={edit} reports={reports} status={status}
+              spaceNames={showSpaces ? spaceNames : undefined} />
+          )
           return (
             <>
-              <ul className="space-y-(--ui-space-12)">{list.slice(0, visibleInstances).map(item => row(item))}</ul>
-              <MoreEngines entries={extra.map(item => describeEngine(item.name, engines.data?.find(engine => engine.key === item.key)))}>
-                <ul className="mt-(--ui-space-8) space-y-(--ui-space-12)">{extra.map(item => row(item, true))}</ul>
+              <ul className="space-y-(--ui-space-12)">{entries.slice(0, visibleInstances).map(entry => row(entry))}</ul>
+              <MoreEngines entries={extra.map(({ item, spaceNames }) => `${item.name} · ${spaceNames}`)}>
+                <ul className="mt-(--ui-space-8) space-y-(--ui-space-12)">{extra.map(entry => row(entry, true))}</ul>
               </MoreEngines>
             </>
           )
@@ -166,7 +190,7 @@ function CustomEngines({ examples }: { examples: readonly CustomEngine[] }) {
       <QueryView query={engines} isEmpty={list => !list.some(engine => engine.custom)}
         empty={
           <Card as="div" width="wide" className="flex-row! flex-wrap items-center justify-between gap-(--ui-space-8)!">
-            <p>还没有自定义引擎</p>
+            <p>还没有自定义引擎，添加 CLI 命令后即可为 Bot 选择</p>
             <Button variant="link" size="touch" onClick={add}>配置第一条命令</Button>
           </Card>
         }>
@@ -180,15 +204,15 @@ function CustomEngines({ examples }: { examples: readonly CustomEngine[] }) {
                   <h3 className="font-semibold text-foreground">{engine.label}</h3>
                   <Button variant="outline" size="touch" onClick={() => edit(engine.custom)}>编辑</Button>
                 </div>
-                <p className="font-mono text-xs">{engine.custom.command}</p>
-                <p className="text-xs text-muted-foreground">空间 {engineSpaces(engine)}</p>
+                <p className="font-mono text-xs [overflow-wrap:anywhere]">{engine.custom.command}</p>
+                <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">空间 {engineSpaces(engine.spaces)}</p>
               </Card>
             </li>
           )
           return (
             <>
               <ul className="space-y-(--ui-space-12)">{custom.slice(0, visibleInstances).map(row)}</ul>
-              <MoreEngines entries={extra.map(engine => describeEngine(engine.label, engine))}>
+              <MoreEngines entries={extra.map(engine => `${engine.label} · ${engineSpaces(engine.spaces)}`)}>
                 <ul className="mt-(--ui-space-8) space-y-(--ui-space-12)">{extra.map(row)}</ul>
               </MoreEngines>
             </>
@@ -202,22 +226,17 @@ function CustomEngines({ examples }: { examples: readonly CustomEngine[] }) {
 
 const message = (e: unknown) => e instanceof Error && e.message ? e.message : '请求失败，请重试'
 
-function InstanceRow({ item, edit, showSpaces }: {
+function InstanceRow({ item, edit, reports, status, spaceNames }: {
   item: ApiInstance
   edit: (item: ApiInstance) => void
-  showSpaces: boolean
+  reports: { space: Space; engine: Space['engines'][number] }[]
+  status: string
+  spaceNames?: string
 }) {
-  const engines = useEngines()
-  const spaces = useSpaces()
   const toggle = useSetApiEngineEnabled()
   const remove = useDeleteApiEngine()
   const test = useTestApiEngine()
-  const found = (spaces.data ?? []).flatMap(space => space.engines
-    .filter(engine => engine.instanceId === item.key || engine.name === apiInstanceLabel(item.id))
-    .map(engine => ({ space, engine })))
-  const limit = found.find(match => match.engine.state === 'limited')
-  const choice = engines.data?.find(e => e.key === item.key)
-  const status = instanceStatus({ instance: item, spaces: limit?.engine.state === 'limited' ? [{ id: limit.space.id, name: limit.space.name, state: 'limited' }] : choice?.spaces ?? [] })
+  const limit = reports.find(({ engine }) => engine.state === 'limited')
   const [confirm, setConfirm] = useState(false)
   return (
     <li>
@@ -230,27 +249,27 @@ function InstanceRow({ item, edit, showSpaces }: {
           </span>}
           aria-label={'启用' + item.name}
           checked={item.enabled}
-          disabled={toggle.isPending}
+          disabled={toggle.isPending || confirm}
           onCheckedChange={enabled => toggle.mutate({ id: item.id, enabled }, {
             onSuccess: v => toast.success(`${v.name} 已${v.enabled ? '启用' : '停用'}`),
             onError: e => toast.error(`未能${enabled ? '启用' : '停用'}${item.name}：${message(e)}`),
           })}
         />
-        <p className="text-xs text-muted-foreground">端点 {item.baseUrl || '未填写'}</p>
-        <div className="flex flex-wrap gap-x-(--ui-space-12) gap-y-1 text-xs">
+        <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">端点 {item.baseUrl || '未填写'}</p>
+        <div className="flex flex-wrap gap-x-(--ui-space-12) gap-y-1 text-xs [overflow-wrap:anywhere]">
           <span><span className="text-muted-foreground">模型 </span><span className="text-foreground">{item.model || '未填写'}</span></span>
-          <span><span className="text-muted-foreground">并发上限 </span><span className="text-foreground">{item.concurrency}</span></span>
+          <span className="tabular-nums"><span className="text-muted-foreground">并发上限 </span><span className="text-foreground">{item.concurrency}</span></span>
           <span><span className="text-muted-foreground">特性 </span><span className="text-foreground">
             {[item.vision && '能看图片', item.thinking && '思考模式'].filter(Boolean).join('、') || '文本'}
           </span></span>
           {(item.priceIn > 0 || item.priceOut > 0) && <span className="tabular-nums"><span className="text-muted-foreground">单价　</span>${item.priceIn} / ${item.priceOut}</span>}
           {!item.hasKey && <span className="text-(color:--pill-warning-fg)">密钥未填写</span>}
         </div>
-        {showSpaces && <p className="text-xs text-muted-foreground">空间 {engineSpaces(choice)}</p>}
+        {spaceNames && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">空间 {spaceNames}</p>}
         {limit && (
           <dl className="text-xs [&>div]:bg-transparent [&>div]:p-0">
             <EngineLimit engine={limit.engine} spaceId={limit.space.id}
-              spaceName={found.length > 1 ? limit.space.name : undefined} instanceName={item.name} compact />
+              spaceName={reports.length > 1 ? limit.space.name : undefined} instanceName={item.name} compact />
           </dl>
         )}
         {test.isPending ? <p role="status" className="text-muted-foreground">正在测试连通…</p>
@@ -258,11 +277,11 @@ function InstanceRow({ item, edit, showSpaces }: {
           : test.data && <p role="status" className={test.data.ok ? 'text-muted-foreground' : 'text-destructive'}>
             {test.data.ok ? `连接成功 · ${test.data.latencyMs} ms` : `连接失败：${test.data.summary}`}
           </p>}
-        {remove.isError && !confirm && <p role="alert" className="text-destructive">{message(remove.error)}</p>}
         <div className="mt-1 border-t pt-(--ui-space-8)">
           {confirm ? (
             <div className="space-y-2">
               <p>确定删除「{item.name}」？删除后不能恢复。</p>
+              {remove.isError && <p role="alert" className="text-destructive [overflow-wrap:anywhere]">{message(remove.error)}</p>}
               <ActionRow
                 align="start"
                 others={[{ variant: 'ghost', children: '取消', disabled: remove.isPending, autoFocus: true, onClick: () => setConfirm(false) }]}
@@ -271,7 +290,6 @@ function InstanceRow({ item, edit, showSpaces }: {
                   busy: remove.isPending,
                   onClick: () => remove.mutate(item.id, {
                     onSuccess: () => toast.success(`已删除${item.name}`),
-                    onSettled: () => setConfirm(false),
                   }),
                 }}
               />
@@ -280,7 +298,7 @@ function InstanceRow({ item, edit, showSpaces }: {
             <div className="flex flex-wrap items-center gap-(--ui-space-8)">
               <Action busy={test.isPending} onClick={() => test.mutate(item.id)}><Cable />测试连通</Action>
               <Action onClick={() => { test.reset(); edit(item) }}><Pencil />编辑</Action>
-              <Action variant="destructive" className="ml-auto" onClick={() => { remove.reset(); setConfirm(true) }}>
+              <Action variant="destructive" className="ml-auto" disabled={toggle.isPending} onClick={() => { remove.reset(); setConfirm(true) }}>
                 <Trash2 />删除
               </Action>
             </div>
