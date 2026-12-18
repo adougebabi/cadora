@@ -4,7 +4,7 @@ import { FileText, MessageSquareWarning, Search } from 'lucide-react'
 import { Pill } from '@/components/common'
 import { api } from '@/lib/backend'
 import type { InvestigationMessage, Task } from '@/lib/types'
-import { ChatCardBody, ChatCardMeta, ChatCardText, ChatCardTitle, ReportCard, ReportTaskRef } from './card'
+import { ChatCardBody, ChatCardMeta, ChatCardText, ChatCardTitle, ReportCard, SourceTaskRef } from './card'
 import { Markdown } from './markdown'
 
 export function InvestigationCard({ m, taskById, onTaskClick }: {
@@ -30,7 +30,7 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
         <ChatCardMeta className="min-w-0 justify-between">
           <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
             {m.taskId
-              ? <ReportTaskRef id={m.taskId} task={taskById.get(m.taskId)} title={title} onClick={onTaskClick} />
+              ? <SourceTaskRef id={m.taskId} task={taskById.get(m.taskId)} title={title} onClick={onTaskClick} />
               : <span>结论未关联调查任务</span>}
             <Pill tone="neutral" icon={Search}>{t('investigation.title')}</Pill>
           </div>
@@ -49,7 +49,7 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
           const label = e.note?.trim() || e.file?.trim()
           const key = e.artifact || e.file || index
           if (e.task_id) {
-            return <ReportTaskRef key={key} id={e.task_id} task={taskById.get(e.task_id)} source={label} onClick={onTaskClick} />
+            return <SourceTaskRef key={key} id={e.task_id} task={taskById.get(e.task_id)} source={label} onClick={onTaskClick} />
           }
           if (e.artifact && e.image) {
             return (
@@ -119,7 +119,7 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
             return (
               <div key={id} className="flex min-w-0 items-center gap-(--ui-space-4)">
                 <Text kind="meta" className="shrink-0 whitespace-nowrap">已派生主线任务：</Text>
-                <ReportTaskRef id={id} task={task} label={task?.title?.trim() || '查看任务详情'} onClick={onTaskClick} />
+                <SourceTaskRef id={id} task={task} label={task?.title?.trim() || '查看任务详情'} onClick={onTaskClick} />
               </div>
             )
           })}

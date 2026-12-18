@@ -50,7 +50,7 @@ test('quota, merge, plan and design map business actions to shared slots and kee
   assert.match(quota, /primary=\{\{\s*busy: reset\.isPending,\s*disabled: wait\.isPending \|\| engine\?\.state !== 'limited',\s*onClick: \(\) => reset\.mutate\(\{ id: target\.spaceId, engine: target\.instanceId \?\? target\.name \}\)/)
   assert.match(merge, /<ChatCardActions\s+others=\{\[describeAction\('back', '打回修改'\)\]\}\s+primary=\{describeAction\('merge', '确认并合并'\)\}/)
   assert.match(merge, /act\.mutate\(\{ taskId: m\.taskId, action, echo: false \}\)/)
-  assert.match(plan, /<Action size="compact" render=\{<Link \{\.\.\.taskRoute\} hash="plan-feedback" \/>\} nativeButton=\{false\}[\s\S]*?<Action variant="primary" size="compact" render=\{<Link \{\.\.\.taskRoute\} hash="plan-approve" \/>\} nativeButton=\{false\}/)
+  assert.match(plan, /<ChatCardActions\s+others=\{\[\{\s*render: <Link \{\.\.\.taskRoute\} hash="plan-feedback" \/>,\s*nativeButton: false,[\s\S]*?primary=\{\{\s*render: <Link \{\.\.\.taskRoute\} hash="plan-approve" \/>,\s*nativeButton: false/)
   for (const card of [design, designChat]) {
     assert.match(card, /<ChatCardActions\s+others=\{\[\{\s*disabled: act\.isPending,\s*onClick: \(\) => setFeedbackOpen\(true\),[\s\S]*?primary=\{\{\s*busy: act\.isPending,/)
   }

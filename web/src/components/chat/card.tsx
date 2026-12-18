@@ -151,7 +151,29 @@ export function TaskRefChip({ dot, className, children }: { dot: string; classNa
 }
 
 /** Report cards can link to the source task or to a follow-up with its title. */
-export function ReportTaskRef({ id, task, title, label, source, onClick }: {
+export function ReportTaskRef({ id, title, label, onClick }: {
+  id: string
+  title?: string
+  label?: string
+  onClick: (id: string) => void
+}) {
+  return (
+    <button
+      type="button"
+      data-task-ref
+      title={title}
+      onClick={() => onClick(id)}
+      className="relative inline-flex min-h-6 max-w-full items-center gap-1.5 rounded-full border bg-card px-2 py-0.5 text-start text-xs font-medium text-foreground after:absolute after:inset-x-0 after:top-1/2 after:min-h-11 after:min-w-11 after:-translate-y-1/2 hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+    >
+      <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden />
+      <span className="shrink-0 tabular-nums">{id}</span>
+      {label && <><span className="min-w-0 [overflow-wrap:anywhere]">{label}</span><ChevronRight className="size-3 shrink-0" aria-hidden /></>}
+    </button>
+  )
+}
+
+/** Investigation card chips: a source task (evidence) or a follow-up with its title, with the task state on hover. */
+export function SourceTaskRef({ id, task, title, label, source, onClick }: {
   id: string
   task?: Task
   title?: string
