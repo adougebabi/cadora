@@ -2,9 +2,10 @@ import { Link } from '@tanstack/react-router'
 import { ChevronRight, Hourglass, TriangleAlert } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Pill } from '@/components/common'
+import { Action, Text } from '@/components/patterns'
 import type { ResultCardMessage, Task } from '@/lib/types'
-import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardMeta, ChatCardText, ChatCardTitle, ReportTaskRef } from './card'
-import { Markdown } from './markdown'
+import { ChatCardBody, ChatCardMeta, ChatCardText, ChatCardTitle, ReportCard, ReportTaskRef } from './card'
+import { InlineMarkdown } from './markdown'
 
 export function PlanCard({ m, task, version, onTaskClick }: {
   m: ResultCardMessage
@@ -15,60 +16,54 @@ export function PlanCard({ m, task, version, onTaskClick }: {
   const { t } = useTranslation()
   const plan = task.plan?.version === version ? task.plan.plan : undefined
   const waiting = task.state === 'awaiting_approval' && (!task.plan || Boolean(plan))
-  const risk = plan?.risks?.[0]
-  const count = plan?.tasks.length
-  const summary = plan?.summary || m.detail
+  const risk = plan?.risks?.[0]?.risk?.trim()
+  const count = plan?.tasks?.length
+  const summary = plan?.summary?.trim() || m.detail?.trim()
   const taskRoute = { to: '/p/$pid/task/$tid', params: { pid: task.projectId, tid: task.id } } as const
 
   return (
-    <ChatCard>
+    <ReportCard>
       <ChatCardText>
         <ChatCardMeta>
-          {onTaskClick ? <ReportTaskRef id={task.id} title={task.title} onClick={onTaskClick} /> : <span>{task.id}</span>}
-          <Pill tone="neutral" className="tabular-nums">v{version}</Pill>
-          {waiting ? <Pill tone="warning" icon={Hourglass}>待确认方案</Pill> : (
-            <Pill tone="neutral">{task.plan && !plan ? '历史版本' : t(`taskState.${task.state}`)}</Pill>
-          )}
+          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+            <ReportTaskRef id={task.id} task={task} onClick={onTaskClick} />
+            <Pill tone="neutral" className="tabular-nums">v{version}</Pill>
+            {waiting ? <Pill tone="warning" icon={Hourglass}>待确认方案</Pill> : (
+              <Pill tone="neutral">{task.plan && !plan ? '历史方案' : t(`taskState.${task.state}`, { defaultValue: '方案未标注处理状态' })}</Pill>
+            )}
+          </div>
           <Link
             {...taskRoute}
             hash="technical-plan"
-            className="inline-flex min-h-8 max-w-full basis-full items-center gap-1 rounded-sm outline-none hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 @lg:ms-auto @lg:basis-auto [@media(pointer:coarse)]:min-h-11"
+            className="ms-auto inline-flex min-h-(--ui-control-h-compact) max-w-full items-center gap-1 rounded-sm hover:text-(--ui-ink-1) hover:underline focus-visible:outline-2 focus-visible:outline-(--ui-focus) [@media(max-width:768px),(pointer:coarse)]:min-h-(--ui-control-h-touch)"
           >
             查看完整方案文档 <ChevronRight className="size-3.5 shrink-0" aria-hidden />
           </Link>
         </ChatCardMeta>
-        <ChatCardTitle>{task.title}</ChatCardTitle>
-        {summary && (
-          <ChatCardBody>
-            <Markdown text={count ? `${summary}（拟拆分为 ${count} 个开发任务）` : summary} lead={<span className="font-medium">核心改动：</span>} />
-          </ChatCardBody>
-        )}
-        {risk && (
-          <p className="flex items-start gap-1.5 text-[13px] leading-relaxed [overflow-wrap:anywhere]">
-            <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning-ink" aria-hidden />
-            <span><span className="font-medium">风险提示：</span>{risk.risk}</span>
+        <ChatCardTitle>{task.title?.trim() || '技术方案未提供标题'}</ChatCardTitle>
+        <ChatCardBody>
+          <p><span className="font-medium text-(--ui-ink-1)">核心改动：</span><InlineMarkdown text={summary?.replace(/\s+/g, ' ') || '本版方案未提供改动摘要。'} />{count ? `（拟拆分 ${count} 个开发任务）` : ''}</p>
+        </ChatCardBody>
+        <ChatCardBody className="flex items-start gap-1.5">
+          {risk && <TriangleAlert className="mt-0.5 size-4 shrink-0 text-(--ui-warning-ink)" aria-hidden />}
+          <p className={risk ? 'text-(--ui-warning-ink)' : undefined}>
+            <span className="font-medium">风险提示：</span>{risk || (plan ? '本版方案未列出风险。' : '这条消息未附上本版的风险说明。')}
           </p>
-        )}
+        </ChatCardBody>
       </ChatCardText>
       {waiting && (
-        <ChatCardInset>
-          <p>{count ? `确认后将自动拆解并派发 ${count} 个子任务` : '确认后将按方案拆分开发任务'}</p>
-          <ChatCardActions
-            others={[{
-              render: <Link {...taskRoute} hash="plan-feedback" />,
-              nativeButton: false,
-              role: 'link',
-              children: '退回修改',
-            }]}
-            primary={{
-              render: <Link {...taskRoute} hash="plan-approve" />,
-              nativeButton: false,
-              role: 'link',
-              children: '确认方案并拆任务',
-            }}
-          />
-        </ChatCardInset>
+        <footer className="flex min-w-0 flex-wrap items-center gap-(--ui-space-8)">
+          <Text kind="meta">{count ? `确认后自动创建拆解开发任务 ${count} 个任务` : count === 0 ? '本版方案未列出可创建的开发任务。' : '方案未附任务清单，无法显示拆解数量。'}</Text>
+          <div className="ms-auto flex max-w-full flex-wrap justify-end gap-(--ui-space-8)">
+            <Action size="compact" render={<Link {...taskRoute} hash="plan-feedback" />} nativeButton={false} role="link">
+              退回修改
+            </Action>
+            <Action variant="primary" size="compact" render={<Link {...taskRoute} hash="plan-approve" />} nativeButton={false} role="link">
+              确认方案并开任务
+            </Action>
+          </div>
+        </footer>
       )}
-    </ChatCard>
+    </ReportCard>
   )
 }
