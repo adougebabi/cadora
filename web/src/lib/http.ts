@@ -134,6 +134,7 @@ export const httpApi = {
   act: (taskId: string, action: string, reason?: string) => call<Task>('POST', `/tasks/${enc(taskId)}/actions/${enc(action)}`, reason ? { reason } : undefined),
   decide: (decisionId: string, optionId: string) => call<{ stepSkip?: StepSkip }>('POST', `/decisions/${enc(decisionId)}/choose`, { option: optionId }),
   resolveInbox: (id: string) => call('POST', `/inbox/${enc(id)}/dismiss`),
+  markInboxRead: (ids: string[]) => call('POST', '/inbox/read', { ids }),
   saveSettings: (projectId: string, patch: Partial<ProjectSettings>) => call('PATCH', `/projects/${enc(projectId)}/settings`, patch),
   provider: () => call<ProviderSettings>('GET', '/provider'),
   createProject: (v: NewProject) => call<Project>('POST', '/projects', v),

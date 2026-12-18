@@ -30,7 +30,11 @@ export function ProjectsSettings() {
                 {allSpaces => (
                   <ul className="space-y-(--ui-space-12)">
                     {list.map(project => {
-                      const connected = allSpaces.filter(space => space.projects.includes(project.id))
+                      const connected = allSpaces.filter(space =>
+                        space.projects.includes(project.id)
+                        || project.settings?.devSpaces?.includes(space.id)
+                        || project.settings?.verifySpaces?.includes(space.id),
+                      )
                       const team = allBots.filter(bot => bot.projectId === project.id && !bot.deleted)
                       const running = connected.some(space => space.running?.some(run => run.projectId === project.id))
                         || team.some(bot => bot.enabled && bot.status === 'working')
