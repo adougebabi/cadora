@@ -1,6 +1,8 @@
-import { useState } from 'react'
+import { Tabs } from '@/components/ui/tabs'
+import { Chip as FilterChips } from '@/components/ui/chip'
+import { useId, useState } from 'react'
 import { Archive, FileText, Folder, FolderOpen, History, Pencil, Tag } from 'lucide-react'
-import { Action, Badge, Chip, EmptyState, Inset, ListRow, Segmented } from '@/components/patterns'
+import { Action, Badge, Chip, EmptyState, Inset, ListRow } from '@/components/patterns'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { TimeAgo } from '@/components/common'
 import { cn } from '@/lib/utils'
@@ -26,6 +28,7 @@ const tags = (doc:KnowledgeDoc) => [doc.section,...(doc.tags ?? [])].filter(Bool
 export function Library({wide,preview,k,search,selection,select,edit,resetFilters}: {
   wide:boolean; preview:boolean; k:KnowledgeView; search:string; selection:Selection; select:(s:Selection)=>void; edit:(doc:KnowledgeDoc)=>void; resetFilters:()=>void
 }) {
+  const viewId = useId()
   const {group,section,id,type='全部',pane} = selection
   const rules = k.docs.filter(isRule)
   const active = rules.filter(d => !isArchived(d))
@@ -41,11 +44,11 @@ export function Library({wide,preview,k,search,selection,select,edit,resetFilter
       action={{ onClick: resetFilters, children: '重置筛选' }}/>
     : <EmptyState scope="section" reason="new" title="该目录暂无规则"/>
   return <>
-    {!preview && <div className="flex justify-center py-1 @min-[920px]:hidden">
-      <Segmented label="知识库视图" value={pane} options={panes} onChange={next => select({...selection,pane:next})}/>
+    {!preview && <div className="flex px-3 py-1 @min-[920px]:hidden">
+      <Tabs label="知识库视图" size="compact" value={pane} items={panes.map(item => ({ ...item, id: `${viewId}-tab-${item.value}`, 'aria-controls': `${viewId}-pane-${item.value}` }))} onChange={next => select({...selection,pane:next})}/>
     </div>}
     <div className={cn('grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)]', !preview && '@min-[920px]:grid-cols-[minmax(184px,18%)_32%_1fr]')}>
-      {!preview && <nav aria-label="规则目录" className={cn(column,'@min-[920px]:border-r',pane!=='tree' && 'hidden')}>
+      {!preview && <nav aria-label="规则目录" id={`${viewId}-pane-tree`} role={!wide && !preview ? "tabpanel" : undefined} aria-labelledby={!wide && !preview ? `${viewId}-tab-tree` : undefined} className={cn(column,'@min-[920px]:border-r',pane!=='tree' && 'hidden')}>
         <div className={heading}>
           <h2 className="font-semibold">规则目录 <span className="hidden @min-[1030px]:inline">(Directories)</span></h2>
           <p className={meta}>.cadora/rules/</p>
@@ -73,14 +76,16 @@ export function Library({wide,preview,k,search,selection,select,edit,resetFilter
           </Chip>
         </div>
       </nav>}
-      <section key={group} aria-label="规则列表" className={cn(column,preview ? 'px-1 min-[769px]:[scrollbar-gutter:stable]' : '@min-[920px]:border-r',pane!=='list' && 'hidden')}>
+      <section key={group} aria-label="规则列表" id={`${viewId}-pane-list`} role={!wide && !preview ? "tabpanel" : undefined} aria-labelledby={!wide && !preview ? `${viewId}-tab-list` : undefined} className={cn(column,preview ? 'px-1 min-[769px]:[scrollbar-gutter:stable]' : '@min-[920px]:border-r',pane!=='list' && 'hidden')}>
         {!preview && <div className={cn(heading,'px-3')}>
           <h2 aria-live="polite" className="mb-2 font-semibold tabular-nums">{groups.find(([key]) => key === group)?.[1]} 共 {list.length} 条规则{section && ' · '+section}</h2>
-          <div className="flex flex-wrap gap-1">
-            {types.map(t => <Chip key={t} pressed={type===t} onPressedChange={() => select({...selection,type:t,id:undefined})}>
-              {t}{t !== '全部' && ` (${filtered(t).length})`}
-            </Chip>)}
-          </div>
+          <FilterChips label="规则类型" flow="wrap" value={type}
+            onChange={next => select({...selection,type:next,id:undefined})}
+            items={types.map(value => ({
+              value,
+              label: <>{value}{value !== '全部' && ` (${filtered(value).length})`}</>,
+              onClick: value === type ? () => select({...selection,id:undefined}) : undefined,
+            }))}/>
         </div>}
         {k.issues.map(issue => !k.docs.some(d => d.path === issue.path) && <p role="alert" key={issue.path} className="p-3 text-destructive">{issue.path} 读取失败，{issue.message}</p>)}
         {!selected ? <div className="px-3 pb-4">{empty}</div>
@@ -104,7 +109,8 @@ export function Library({wide,preview,k,search,selection,select,edit,resetFilter
             </li>)}
           </ul>}
       </section>
-      {!preview && <section key={selected?.id} aria-label="规则详情" className={cn(column,'bg-card',pane!=='detail' && 'hidden')}>
+      {!preview && <section key={selected?.id} aria-label="规则详情" id={`${viewId}-pane-detail`}
+        role={!wide && !preview ? "tabpanel" : undefined} aria-labelledby={!wide && !preview ? `${viewId}-tab-detail` : undefined} className={cn(column,'bg-card',pane!=='detail' && 'hidden')}>
         {selected ? <Detail doc={selected} k={k} error={error?.message} edit={edit}/> : !wide && pane === 'detail' && empty}
       </section>}
     </div>
