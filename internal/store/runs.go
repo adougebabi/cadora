@@ -2375,6 +2375,11 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				if err != nil || batchPosted {
 					return err
 				}
+				if t.Kind == "knowledge" {
+					// Writing a rule or decision he already approved is bookkeeping: the group chat records
+					// it; his chat with PM stays for what needs him or finishes something he asked for.
+					return nil
+				}
 				body := map[string]any{"taskId": taskID, "text": fmt.Sprintf("我把 %s「%s」合并完了。", taskID, t.Title), systemNoticeKey: true}
 				if cardUpdated && !r.AlreadyIncluded {
 					line.Status.summary = "确认并合并"
