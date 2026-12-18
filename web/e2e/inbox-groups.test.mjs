@@ -67,7 +67,7 @@ test('card renders project, status, relative time, task title, summary and actio
 })
 
 test('semantic accent bar: amber pending, green merge, red exceptions; status pills carry text', () => {
-  assert.match(page, /const tone = issue \? 'danger' : item\.kind === 'merge' \? 'success' : status \? 'warning' : 'neutral'/)
+  assert.match(page, /const tone = issue \? 'danger' : item\.kind === 'merge' \? 'success' : group && status \? 'warning' : 'neutral'/)
   assert.match(page, /data-tone=\{tone\}/)
   assert.match(styles, /\.inbox-card \{[^}]*border-inline-start: [^;]*var\(--inbox-status-accent\)[^}]*border-radius: var\(--ui-radius-card\)[^}]*background: var\(--ui-surface-2\)/)
   assert.match(styles, /\.inbox-card\[data-tone="warning"\] \{\s*--inbox-status-accent: var\(--ui-warning\)/)
@@ -76,6 +76,17 @@ test('semantic accent bar: amber pending, green merge, red exceptions; status pi
   for (const label of ['原型待确认', '待合并', '待拍板', '提案待审', '额度受限', '重试上限', '已回退', '任务卡住']) {
     assert.ok(page.includes(`'${label}'`), label)
   }
+})
+
+test('groups hold only what the spec defines; offline nodes, budget and debt sit under 其他通知', () => {
+  assert.match(page, /const decisionKinds = new Set<InboxKind>\(\['prototype', 'merge', 'decision', 'knowledge'\]\)/)
+  assert.match(page, /const exceptionKinds = new Set<InboxKind>\(\['failure', 'quota'\]\)/)
+  assert.match(page, /const notices = items\.filter\(item => !inboxGroup\(item\)\)/)
+  assert.match(page, /filter === 'all' && notices\.length > 0 && \([\s\S]*?aria-label="其他通知"[\s\S]*?aria-expanded=\{noticesOpen\}/)
+  assert.match(page, /useState\(false\)[\s\S]*?noticesOpen/)
+  // The notices sit after both pending groups and before the handled history.
+  assert.ok(page.indexOf('visibleGroups.map') < page.indexOf('aria-label="其他通知"'))
+  assert.ok(page.indexOf('aria-label="其他通知"') < page.indexOf('filter === \'all\' && <HandledSection'))
 })
 
 test('exception cards offer 查看任务 plus one type action, never two solid buttons', () => {

@@ -14,8 +14,10 @@ import type { InboxItem, InboxKind, Message } from '@/lib/types'
 import { demoStorageKey } from '@/mock/config'
 import './inbox.css'
 
-const decisionKinds = new Set<InboxKind>(['prototype', 'merge', 'decision', 'knowledge', 'debt'])
-const exceptionKinds = new Set<InboxKind>(['failure', 'budget', 'quota', 'space'])
+// 需你拍板 = 待审提案、决策卡、待确认的原型/合并；异常与卡住 = 失败（重试上限、已回退、卡住）、额度受限、
+// 被打回或卡住的决策。节点离线、预算用完、欠账不属于这两组，收在下方「其他通知」，不混进分组卡片。
+const decisionKinds = new Set<InboxKind>(['prototype', 'merge', 'decision', 'knowledge'])
+const exceptionKinds = new Set<InboxKind>(['failure', 'quota'])
 
 function exceptionStatus(item: InboxItem) {
   const copy = [item.title, item.detail].join(' ')
@@ -36,7 +38,7 @@ const statusLabels: Record<InboxKind, string> = {
   merge: '待合并',
   decision: '待拍板',
   knowledge: '提案待审',
-  debt: '待确认',
+  debt: '欠账待补',
   failure: '异常',
   quota: '额度受限',
   budget: '预算受限',
@@ -179,6 +181,7 @@ export default function InboxPage() {
   const handled = useHandled()
   const [filter, setFilter] = useState<'all' | 'decisions' | 'exceptions'>('all')
   const [historyOpen, setHistoryOpen] = useState(true)
+  const [noticesOpen, setNoticesOpen] = useState(false)
   const markRead = useMarkInboxRead()
   // Shown read as soon as it is clicked; the server's mark arrives with the next inbox read.
   const [marked, setMarked] = useState<ReadonlySet<string>>(() => new Set())
@@ -188,11 +191,10 @@ export default function InboxPage() {
   const history = handled.filter(entry => !liveIds.has(entry.item.id))
   const decisions = items.filter(item => inboxGroup(item) === 'decisions').sort(newestFirst)
   const exceptions = items.filter(item => inboxGroup(item) === 'exceptions').sort(newestFirst)
-  const other = items.filter(item => !inboxGroup(item)).sort(newestFirst)
+  const notices = items.filter(item => !inboxGroup(item)).sort(newestFirst)
   const groups = [
     { id: 'decisions', title: '需你拍板 / 确认', items: decisions },
     { id: 'exceptions', title: '异常与卡住', items: exceptions },
-    { id: 'other', title: '其他事项', items: other },
   ] as const
   const filters = [
     { id: 'all', label: '全部', count: items.length + history.length },
@@ -268,8 +270,28 @@ export default function InboxPage() {
                   </ul>
                 </section>
               ))}
-              {!visibleGroups.length && (filter !== 'all' || !history.length) && (
+              {!visibleGroups.length && (filter !== 'all' || (!history.length && !notices.length)) && (
                 <EmptyState icon={<CheckCheck />} title="这组没有待处理事项" />
+              )}
+              {filter === 'all' && notices.length > 0 && (
+                <section aria-label="其他通知" className="inbox-group" data-testid="inbox-notices">
+                  <h2>
+                    <button type="button" aria-expanded={noticesOpen} onClick={() => setNoticesOpen(open => !open)} className="inbox-history-toggle">
+                      <span>其他通知</span>
+                      <span className="tabular-nums">({notices.length})</span>
+                      <ChevronDown aria-hidden className="inbox-history-chevron" />
+                    </button>
+                  </h2>
+                  {noticesOpen && (
+                    <ul>
+                      {notices.map(item => (
+                        <li key={item.id}>
+                          <InboxCard item={item} unread={!isRead(item)} />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
               )}
               {filter === 'all' && <HandledSection entries={history} open={historyOpen} onToggle={() => setHistoryOpen(open => !open)} />}
             </>
@@ -336,9 +358,10 @@ function InboxCard({ item, unread }: { item: InboxItem; unread: boolean }) {
   const firstTask = affected[0]
   const projectId = item.projectId ?? (affected.every(task => task.projectId === firstTask?.projectId) ? firstTask?.projectId : undefined)
   const projectName = projects.data?.find(project => project.id === projectId)?.name?.trim()
-  const issue = inboxGroup(item) === 'exceptions'
+  const group = inboxGroup(item)
+  const issue = group === 'exceptions'
   const status = (issue && ['failure', 'decision'].includes(item.kind) && exceptionStatus(item)) || (item.waiting ? '等待恢复' : statusLabels[item.kind])
-  const tone = issue ? 'danger' : item.kind === 'merge' ? 'success' : status ? 'warning' : 'neutral'
+  const tone = issue ? 'danger' : item.kind === 'merge' ? 'success' : group && status ? 'warning' : 'neutral'
   const reset = useQuotaResetAction(item.quotaTarget)
   const busy = act.isPending || decide.isPending || resolve.isPending || review.isPending
   const decisionId = item.kind === 'decision' ? item.id.replace(/^decision:/, '') : undefined
