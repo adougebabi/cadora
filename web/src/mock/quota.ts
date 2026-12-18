@@ -49,7 +49,6 @@ export function markReset(spaceId: string, engine: string) {
 }
 
 function accounts(scale: number): AccountQuota[] {
-  if (mode() === 'empty') scale = 0
   const now = Date.now()
   const claudeBots = scale
     ? [
@@ -86,8 +85,10 @@ function accounts(scale: number): AccountQuota[] {
     {
       spaceId: 'demo-node-amber', spaceName: '琥珀演示节点', engine: 'Codex', state: restored.has('demo-node-amber:Codex') ? 'unknown' : 'limited',
       reason: 'Codex 不返回订阅额度余量，只能看 token 消耗', windows: [],
-      localPause: true, limitedUntil: codexPause.until, limitSource: 'local',
-      limitReason: codexPause.limitReason,
+      localPause: !restored.has('demo-node-amber:Codex'),
+      limitedUntil: restored.has('demo-node-amber:Codex') ? undefined : codexPause.until,
+      limitSource: restored.has('demo-node-amber:Codex') ? undefined : 'local',
+      limitReason: restored.has('demo-node-amber:Codex') ? undefined : codexPause.limitReason,
       total: total(codexBots), bots: codexBots,
     },
   ]
@@ -131,9 +132,20 @@ function matchingAccounts(space: Space, engine: string, existing: AccountQuota[]
   }]
 }
 
-export function projectQuota(_projectId: string, key: QuotaWindowKey): Promise<ProjectQuota> {
-  const w = view(key)
-  return delay({ window: w, accounts: accounts(windows[w.key].scale) })
+export function projectQuota(projectId: string, key: QuotaWindowKey, spaces: Space[], bots: Bot[]): Promise<ProjectQuota> {
+  const window = view(key)
+  const existing = accounts(windows[window.key].scale)
+  const relevant = existing.filter(account => account.bots.some(bot => bot.projectId === projectId)
+    || (projectId === 'mist-tide' && account.engine === 'API 引擎'))
+  const engines = new Set(bots.filter(bot => bot.projectId === projectId && !bot.deleted && bot.role !== 'pm').map(bot => bot.engine))
+  for (const space of spaces.filter(space => space.projects.includes(projectId))) {
+    for (const engine of engines) {
+      for (const account of matchingAccounts(space, engine, existing)) {
+        if (!relevant.some(item => item.spaceId === account.spaceId && item.engine === account.engine)) relevant.push(account)
+      }
+    }
+  }
+  return delay({ window, accounts: mode() === 'empty' ? relevant.map(withoutUsage) : relevant })
 }
 
 export function botQuota(bot: Bot, key: QuotaWindowKey, spaces: Space[]): Promise<BotQuota> {
