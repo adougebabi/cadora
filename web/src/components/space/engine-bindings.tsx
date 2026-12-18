@@ -1,0 +1,77 @@
+import { CircleX } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+import { Badge } from '@/components/patterns'
+import type { Bot, BotEngineBinding, Space } from '@/lib/types'
+
+export function SpaceEngineBindings({ space, bots, botsError }: { space: Space; bots?: Bot[]; botsError: boolean }) {
+  const { t } = useTranslation()
+  const groups: { key: string; name: string; engine?: Space['engines'][number]; bots: { bot: Bot; binding: BotEngineBinding }[] }[] = space.engines.map(engine => ({
+    key: engine.instanceId ?? engine.name,
+    name: engine.name,
+    engine,
+    bots: [],
+  }))
+
+  for (const bot of bots ?? []) {
+    const binding = bot.engineBinding
+    if (bot.deleted || binding?.spaceId !== space.id) continue
+    const group = groups.find(({ engine, key }) =>
+      key === binding.engineKey || (!engine?.instanceId && engine?.name === binding.engineName && !binding.engineKey.startsWith('api:')),
+    )
+    if (group) {
+      group.bots.push({ bot, binding })
+    } else {
+      // A configured binding can outlive the last engine report from its node.
+      groups.push({ key: binding.engineKey, name: binding.engineName, engine: undefined, bots: [{ bot, binding }] })
+    }
+  }
+
+  return (
+    <section aria-labelledby={`space-engines-${space.id}`} className="min-w-0 space-y-3">
+      <h3 id={`space-engines-${space.id}`} className="font-medium text-foreground">已绑定引擎与 Bot</h3>
+      {groups.length ? (
+        <ul className="space-y-3">
+          {groups.map(({ key, name, engine, bots }) => (
+            <li key={key} className="space-y-1">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <h4 className="font-medium text-foreground [overflow-wrap:anywhere]">{name}</h4>
+                {engine?.state === 'limited' && <Badge tone="warning">受限</Badge>}
+                {engine?.state === 'missing' && <Badge tone="neutral" className="text-muted-foreground!">{t('spaces.missing')}</Badge>}
+                {engine?.state === 'ok' && engine.utilization != null && (
+                  <span className="text-xs text-muted-foreground">{t('spaces.window', { pct: Math.round(engine.utilization * 100) })}</span>
+                )}
+              </div>
+              {bots.length > 0 && (
+                <ul className="space-y-1 border-s ps-3">
+                  {bots.map(({ bot, binding }) => {
+                    const available = bot.enabled && space.state === 'online' && binding.available
+                    return (
+                      <li key={bot.id} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                        <span className="min-w-0 [overflow-wrap:anywhere]">
+                          <span className="text-foreground">{bot.name}</span>
+                          <span className="ms-2 text-xs text-muted-foreground">{binding.engineName}</span>
+                        </span>
+                        <Badge
+                          tone={available ? 'success' : 'neutral'}
+                          icon={available ? undefined : <CircleX />}
+                          className={available ? undefined : 'text-muted-foreground!'}
+                        >
+                          {t(!bot.enabled ? 'spaces.botDisabled' : available ? 'spaces.bindingAvailable' : 'spaces.bindingUnavailable')}
+                        </Badge>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : bots && !botsError && <p className="text-muted-foreground">尚未绑定引擎</p>}
+      {(!bots || botsError) && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {t(botsError ? 'spaces.botBindingsError' : 'spaces.botBindingsLoading')}
+        </p>
+      )}
+    </section>
+  )
+}
