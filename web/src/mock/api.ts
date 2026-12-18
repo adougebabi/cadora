@@ -964,6 +964,11 @@ export const api = {
     return {}
   },
 
+  async markInboxRead(ids: string[]) {
+    await wait(150)
+    for (const item of db.inbox) if (!ids.length || ids.includes(item.id)) item.read = true
+  },
+
   async resolveInbox(id: string) {
     await wait(150)
     const item = db.inbox.find(i => i.id === id)

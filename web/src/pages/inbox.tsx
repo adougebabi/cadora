@@ -8,7 +8,7 @@ import { toast } from 'sonner'
 import { useId, useState, useSyncExternalStore } from 'react'
 import { ArrowLeft, Check, CheckCheck, ChevronDown } from 'lucide-react'
 import { EmptyState, ListSkeleton, QueryView, TimeAgo } from '@/components/common'
-import { useDecide, useInbox, useMessages, useProjects, useResolveInbox, useReviewProposal, useTaskAction } from '@/lib/queries'
+import { useDecide, useInbox, useMarkInboxRead, useMessages, useProjects, useResolveInbox, useReviewProposal, useTaskAction } from '@/lib/queries'
 import { replaceUtcWithBeijing } from '@/lib/wait-reason'
 import type { InboxItem, InboxKind, Message } from '@/lib/types'
 import { demoStorageKey } from '@/mock/config'
@@ -32,7 +32,7 @@ function inboxGroup(item: InboxItem) {
 }
 
 const statusLabels: Record<InboxKind, string> = {
-  prototype: '待确认',
+  prototype: '原型待确认',
   merge: '待合并',
   decision: '待拍板',
   knowledge: '提案待审',
@@ -41,17 +41,6 @@ const statusLabels: Record<InboxKind, string> = {
   quota: '额度受限',
   budget: '预算受限',
   space: '空间离线',
-}
-
-const READ_KEY = demoStorageKey('cadora.inbox.read')
-const readKey = (item: InboxItem) => JSON.stringify([item.id, item.title, item.detail, !!item.waiting])
-
-function readItems(): Set<string> {
-  try {
-    const stored = JSON.parse(localStorage.getItem(READ_KEY) ?? '[]')
-    if (Array.isArray(stored)) return new Set(stored.filter(value => typeof value === 'string'))
-  } catch { /* Storage may be unavailable. */ }
-  return new Set()
 }
 
 function validTime(at: number) {
@@ -190,7 +179,9 @@ export default function InboxPage() {
   const handled = useHandled()
   const [filter, setFilter] = useState<'all' | 'decisions' | 'exceptions'>('all')
   const [historyOpen, setHistoryOpen] = useState(true)
-  const [read, setRead] = useState(readItems)
+  const markRead = useMarkInboxRead()
+  // Shown read as soon as it is clicked; the server's mark arrives with the next inbox read.
+  const [marked, setMarked] = useState<ReadonlySet<string>>(() => new Set())
   const items = inbox.data ?? []
   const liveIds = new Set(items.map(item => item.id))
   // An item can return to the inbox after another failed attempt.
@@ -209,12 +200,18 @@ export default function InboxPage() {
     { id: 'exceptions', label: '异常与卡住', count: exceptions.length },
   ] as const
   const visibleGroups = groups.filter(group => (filter === 'all' || filter === group.id) && group.items.length > 0)
-  const unread = items.filter(item => !read.has(readKey(item)))
+  const isRead = (item: InboxItem) => !!item.read || marked.has(item.id)
+  const unread = items.filter(item => !isRead(item))
 
   function markAllRead() {
-    const next = new Set(items.map(readKey))
-    setRead(next)
-    try { localStorage.setItem(READ_KEY, JSON.stringify([...next])) } catch { /* Keep session state. */ }
+    const ids = unread.map(item => item.id)
+    setMarked(prev => new Set([...prev, ...ids]))
+    markRead.mutate(ids, {
+      onError: () => {
+        setMarked(prev => new Set([...prev].filter(id => !ids.includes(id))))
+        toast.error('标为已读没有成功，请稍后再试')
+      },
+    })
   }
 
   return (
@@ -235,6 +232,7 @@ export default function InboxPage() {
             size="compact"
             className="inbox-mark-read"
             disabled={!unread.length}
+            busy={markRead.isPending}
             onClick={markAllRead}
           >
             {desktop ? '全部标为已读' : '全部已读'}
@@ -264,7 +262,7 @@ export default function InboxPage() {
                   <ul>
                     {group.items.map(item => (
                       <li key={item.id}>
-                        <InboxCard item={item} unread={!read.has(readKey(item))} />
+                        <InboxCard item={item} unread={!isRead(item)} />
                       </li>
                     ))}
                   </ul>
