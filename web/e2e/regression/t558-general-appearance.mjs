@@ -19,43 +19,43 @@ try {
   await page.goto(`${base}/#/settings`)
   await page.getByRole('heading', { name: '外观主题' }).waitFor({ state: 'visible', timeout: 15000 })
 
-  // C1: Three theme radio options, immediate effect, and persistence across reload.
-  const themeGroup = page.getByRole('radiogroup', { name: '界面主题' })
-  const radios = themeGroup.getByRole('radio')
+  // C1: Three theme chip options, immediate effect, and persistence across reload.
+  const themeGroup = page.getByRole('group', { name: '界面主题' })
+  const radios = themeGroup.getByRole('button')
   assert.deepEqual(
     (await radios.allInnerTexts()).map(t => t.trim()),
     ['跟随系统', '浅色', '深色'],
     'theme options are 跟随系统 / 浅色 / 深色',
   )
-  assert.equal(await themeGroup.getByRole('radio', { name: '跟随系统' }).getAttribute('aria-checked'), 'true')
+  assert.equal(await themeGroup.getByRole('button', { name: '跟随系统' }).getAttribute('aria-pressed'), 'true')
 
-  await themeGroup.getByRole('radio', { name: '深色' }).click()
-  assert.equal(await themeGroup.getByRole('radio', { name: '深色' }).getAttribute('aria-checked'), 'true')
+  await themeGroup.getByRole('button', { name: '深色' }).click()
+  assert.equal(await themeGroup.getByRole('button', { name: '深色' }).getAttribute('aria-pressed'), 'true')
   assert.equal(await page.evaluate(() => document.documentElement.classList.contains('dark')), true, 'dark class applied immediately')
 
   await page.reload()
   await page.getByRole('heading', { name: '外观主题' }).waitFor({ state: 'visible', timeout: 15000 })
   assert.equal(
-    await page.getByRole('radiogroup', { name: '界面主题' }).getByRole('radio', { name: '深色' }).getAttribute('aria-checked'),
+    await page.getByRole('group', { name: '界面主题' }).getByRole('button', { name: '深色' }).getAttribute('aria-pressed'),
     'true',
     'dark theme persists after reload',
   )
   assert.equal(await page.evaluate(() => document.documentElement.classList.contains('dark')), true, 'dark class persists after reload')
 
-  await page.getByRole('radiogroup', { name: '界面主题' }).getByRole('radio', { name: '浅色' }).click()
+  await page.getByRole('group', { name: '界面主题' }).getByRole('button', { name: '浅色' }).click()
   assert.equal(await page.evaluate(() => document.documentElement.classList.contains('dark')), false, 'light theme removes dark class immediately')
 
   await page.reload()
   await page.getByRole('heading', { name: '外观主题' }).waitFor({ state: 'visible', timeout: 15000 })
   assert.equal(
-    await page.getByRole('radiogroup', { name: '界面主题' }).getByRole('radio', { name: '浅色' }).getAttribute('aria-checked'),
+    await page.getByRole('group', { name: '界面主题' }).getByRole('button', { name: '浅色' }).getAttribute('aria-pressed'),
     'true',
     'light theme persists after reload',
   )
 
-  await page.getByRole('radiogroup', { name: '界面主题' }).getByRole('radio', { name: '跟随系统' }).click()
+  await page.getByRole('group', { name: '界面主题' }).getByRole('button', { name: '跟随系统' }).click()
   assert.equal(
-    await page.getByRole('radiogroup', { name: '界面主题' }).getByRole('radio', { name: '跟随系统' }).getAttribute('aria-checked'),
+    await page.getByRole('group', { name: '界面主题' }).getByRole('button', { name: '跟随系统' }).getAttribute('aria-pressed'),
     'true',
   )
 

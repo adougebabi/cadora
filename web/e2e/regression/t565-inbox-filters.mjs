@@ -44,21 +44,22 @@ try {
       assert.equal(await page.locator('.inbox-card').count(), counts[i], `${width}: ${labels[i]} shows only its own cards`)
       assert.ok(counts[i] > 0, `${width}: demo data has ${labels[i]} items`)
 
-      // Selected filter: indigo underline; the others have none. Wait out the color transition.
+      // Selected filter: indigo primary border on chip capsule; the others have none. Wait out the color transition.
       await buttons.nth(i).evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
       const style = await buttons.nth(i).evaluate(el => {
-        const s = getComputedStyle(el)
+        const cap = el.querySelector('[data-ui-chip-capsule]') || el
+        const s = getComputedStyle(cap)
         const probe = document.createElement('span')
-        probe.style.color = 'var(--ui-primary-ink)'
+        probe.style.color = 'var(--ui-border-primary)'
         document.body.append(probe)
         const primary = getComputedStyle(probe).color
         probe.remove()
-        return { color: s.borderBottomColor, width: parseFloat(s.borderBottomWidth), style: s.borderBottomStyle, primary }
+        return { color: s.borderColor, width: parseFloat(s.borderWidth), style: s.borderStyle, primary }
       })
-      assert.ok(style.width >= 1 && style.style !== 'none', `${width}: selected filter has an underline`)
-      assert.equal(style.color, style.primary, `${width}: underline is the indigo primary`)
-      const other = await buttons.nth(0).evaluate(el => getComputedStyle(el).borderBottomColor)
-      assert.notEqual(other, style.primary, `${width}: unselected filter not underlined in indigo`)
+      assert.ok(style.width >= 1 && style.style !== 'none', `${width}: selected filter has a border`)
+      assert.equal(style.color, style.primary, `${width}: border is the indigo primary`)
+      const other = await buttons.nth(0).evaluate(el => getComputedStyle(el.querySelector('[data-ui-chip-capsule]') || el).borderColor)
+      assert.notEqual(other, style.primary, `${width}: unselected filter not bordered in indigo`)
     }
     await buttons.nth(0).click()
     assert.ok(counts[0] >= pendingCards, `${width}: 全部 counts at least every pending card`)
