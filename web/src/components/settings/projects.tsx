@@ -16,7 +16,7 @@ export function ProjectsSettings() {
           <h2 id="connected-projects" className="font-semibold">已接入项目</h2>
           <p className="mt-1 text-xs text-muted-foreground">Cadora 管理的项目及接入状态</p>
         </div>
-        <Action nativeButton={false} render={<Link to="/projects/new" />}>
+        <Action nativeButton={false} render={<Link role="link" to="/projects/new" />}>
           <Plus />接入新项目
         </Action>
       </div>
@@ -50,7 +50,7 @@ export function ProjectsSettings() {
                               {project.repo && <p className="mt-1 wrap-anywhere text-xs text-muted-foreground">{project.repo}</p>}
                               <p className="mt-1 text-xs text-muted-foreground tabular-nums">{team.length} 个 Bot · {connected.length} 个空间</p>
                             </div>
-                            <Action variant="ghost" nativeButton={false} render={<Link to="/p/$pid/settings" params={{ pid: project.id }} />}
+                            <Action variant="ghost" nativeButton={false} render={<Link role="link" to="/p/$pid/settings" params={{ pid: project.id }} />}
                               aria-label={`进入项目设置 · ${project.name}`}
                               className="ms-auto">
                               进入项目设置<ChevronRight aria-hidden />

@@ -12,6 +12,7 @@ import { Link, useParams } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { Bot, Check, ChevronDown, ChevronRight, CircleAlert, Clock, ExternalLink, NotebookPen } from 'lucide-react'
 import { Action, ActionRow, Badge, Inset, ListRow } from '@/components/patterns'
+import { ButtonPreview } from '@/components/patterns/button-preview'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, QueryView, Section, StatusDot, TaskStateBadge, TimeAgo } from '@/components/common'
@@ -166,6 +167,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
         <div className="contents @4xl:block @4xl:min-w-0 @4xl:space-y-6 @4xl:p-6">
           <div className="min-w-0 space-y-5 @max-4xl:px-4 @max-4xl:pt-3">
             <TaskHeading task={task} parent={parent} summary={summary} bot={bot} botName={bot ? botLabel(bot) : executorId} attempt={attempt} />
+            <ButtonPreview variants={['secondary', 'ghost']} />
             {deciding && <DecisionBox task={task} dependents={dependents} botName={bot ? botLabel(bot) : undefined} />}
             {working && (
               <div data-working className="flex items-center gap-2 rounded-xl border border-success/30 bg-success/10 p-3">

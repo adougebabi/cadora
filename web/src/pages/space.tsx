@@ -14,6 +14,7 @@ import { Link } from '@tanstack/react-router'
 import { Settings, Check, CircleX, Copy, Cpu, MemoryStick, Plus, Trash2 } from 'lucide-react'
 import { CopyCommand, QueryView, useTimeAgo } from '@/components/common'
 import { Action, ActionRow, Badge, Card, Control, EmptyState, Field, Inset, ListRow, Pill, Text } from '@/components/patterns'
+import { ButtonPreview } from '@/components/patterns/button-preview'
 import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useAllBots } from '@/lib/queries'
 import { spaceStateTone } from '@/lib/status'
 import type { Bot, Space } from '@/lib/types'
@@ -80,7 +81,7 @@ export default function SpacesPage() {
               <ul className="space-y-5">
                 {list.map((s, index) => (
                   <li key={s.id} onFocusCapture={() => { focusedSpace.current = { id: s.id, index } }}>
-                    <SpaceCard space={s} bots={bots.data} botsError={bots.isError} />
+                    <SpaceCard space={s} bots={bots.data} botsError={bots.isError} buttonPreview={index === 0} />
                   </li>
                 ))}
               </ul>
@@ -112,7 +113,7 @@ function UpdateNote({ space }: { space: Space }) {
   )
 }
 
-function SpaceCard({ space, bots, botsError }: { space: Space; bots?: Bot[]; botsError: boolean }) {
+function SpaceCard({ space, bots, botsError, buttonPreview }: { space: Space; bots?: Bot[]; botsError: boolean; buttonPreview: boolean }) {
   const { t } = useTranslation()
   const projects = useProjects()
   const ago = useTimeAgo()
@@ -199,6 +200,7 @@ function SpaceCard({ space, bots, botsError }: { space: Space; bots?: Bot[]; bot
       <SlotsEditor space={space} />
       <Text kind="meta" render={<p />}>{t('spaces.dataDir')}</Text>
       <RemoveSpace space={space} />
+      {buttonPreview && <ButtonPreview variants={['danger']} />}
     </Card>
   )
 }
