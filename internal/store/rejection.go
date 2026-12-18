@@ -75,6 +75,20 @@ type RejectNote struct {
 // parked) goes back to development, a prototype waiting for him goes back to design. Notes that do not
 // point at an existing criterion become criteria of their own, so the next verification checks each.
 func (s *Store) RejectTask(taskID, user string, notes []RejectNote) (*model.Task, error) {
+	return s.rejectTask(taskID, user, false, notes)
+}
+
+// RejectTaskByPM sends a task back with notes PM wrote, after he agreed to send it back. It works like his
+// own rejection for the bot (numbered notes, criteria), but it is PM's catch, not his: it does not count
+// as a send-back by him in the retrospective, and it does not revoke a trusted category.
+func (s *Store) RejectTaskByPM(taskID string, notes []RejectNote) (*model.Task, error) {
+	return s.rejectTask(taskID, RejectByPM, true, notes)
+}
+
+// RejectByPM is who a rejection PM made on his behalf is recorded as.
+const RejectByPM = "pm"
+
+func (s *Store) rejectTask(taskID, user string, pm bool, notes []RejectNote) (*model.Task, error) {
 	t, err := s.Task(taskID)
 	if err != nil {
 		return nil, err
@@ -90,10 +104,18 @@ func (s *Store) RejectTask(taskID, user string, notes []RejectNote) (*model.Task
 		return saveRejectNotes(tx, now, cur, firstNonEmpty(user, "user"), notes)
 	}
 	path := func(id string) string { return feedbackPath(s.db, id) }
-	if t.Kind == "design" || t.State == "awaiting_approval" {
-		return s.prototypeFeedback(taskID, renderRejectNotes(t, notes, "design", path), images, extra)
+	preamble := rejectPreamble
+	if pm {
+		preamble = rejectPreamblePM
 	}
-	return s.taskAction(taskID, "back", "user", "", firstNonEmpty(user, "user"), actionOpt{report: renderRejectNotes(t, notes, "dev", path), images: images, extra: extra})
+	if t.Kind == "design" || t.State == "awaiting_approval" {
+		return s.prototypeFeedbackBy(taskID, renderRejectNotes(t, notes, "design", preamble, path), images, extra, pm)
+	}
+	by := "user"
+	if pm {
+		by = RejectByPM
+	}
+	return s.taskAction(taskID, "back", by, "", firstNonEmpty(user, "user"), actionOpt{report: renderRejectNotes(t, notes, "dev", preamble, path), images: images, extra: extra})
 }
 
 func validateRejectNotes(t *model.Task, notes []RejectNote) error {
@@ -148,18 +170,22 @@ func criterionByID(cs []model.Criterion, id string) *model.Criterion {
 	return nil
 }
 
-// rejectPreamble starts every report rendered from notes (the retrospective tells them apart by it).
-const rejectPreamble = "他看过"
+// rejectPreamble starts every report rendered from his notes, rejectPreamblePM from notes PM wrote after
+// he agreed (the retrospective tells them apart by it).
+const (
+	rejectPreamble   = "他看过"
+	rejectPreamblePM = "PM 看过"
+)
 
 // renderRejectNotes is the report the next round starts from: every point numbered, where it is, what kind
 // it is, and how to answer. Images are referred to by the path the run gets them at (feedback/<id><ext>).
-func renderRejectNotes(t *model.Task, notes []RejectNote, kind string, path func(id string) string) string {
+func renderRejectNotes(t *model.Task, notes []RejectNote, kind, preamble string, path func(id string) string) string {
 	var b strings.Builder
 	what := "这次改动"
 	if kind == "design" {
 		what = "这版原型"
 	}
-	fmt.Fprintf(&b, rejectPreamble+"%s后打回了，一共 %d 条意见，是一次给全的。下一版要逐条处理，不要只改其中几条；交付说明里按编号逐条写「第 n 条：已改，怎么改的」或「第 n 条：没改，原因」。\n", what, len(notes))
+	fmt.Fprintf(&b, preamble+"%s后打回了，一共 %d 条意见，是一次给全的。下一版要逐条处理，不要只改其中几条；交付说明里按编号逐条写「第 n 条：已改，怎么改的」或「第 n 条：没改，原因」。\n", what, len(notes))
 	for i, n := range notes {
 		fmt.Fprintf(&b, "\n%d.【%s】", i+1, RejectCategoryNames[n.Category])
 		if a := n.Anchor; a != nil {
@@ -299,7 +325,7 @@ func feedbackPath(q interface {
 
 // rejectionCounts is how many of his rejection notes in [since, until) were of each kind.
 func rejectionCounts(tx *sql.Tx, projectID string, since, until int64) (map[string]int, error) {
-	rows, err := tx.Query("SELECT category, COUNT(*) FROM rejection_notes WHERE project_id=? AND created>=? AND created<? GROUP BY category", projectID, since, until)
+	rows, err := tx.Query("SELECT category, COUNT(*) FROM rejection_notes WHERE project_id=? AND created>=? AND created<? AND by<>? GROUP BY category", projectID, since, until, RejectByPM)
 	if err != nil {
 		return nil, err
 	}

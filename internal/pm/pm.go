@@ -502,7 +502,7 @@ func stepFor(tool string) int {
 	switch tool {
 	case "list_tasks", "get_task", "list_constraints", "view_prototype", "view_images", "project_status", "task_runs", "recall", "diagnose", "engine_quota", "task_log", "diagnose_dispatch":
 		return 1
-	case "create_tasks", "confirm_draft", "move_task", "task_action", "set_deps", "reassign_task", "start_investigation", "heal_dispatch", "request_plan":
+	case "create_tasks", "confirm_draft", "move_task", "task_action", "send_back", "set_deps", "reassign_task", "start_investigation", "heal_dispatch", "request_plan":
 		return 3
 	case "record_constraint", "ask_decision", "remember", "propose_tasks":
 		return 2

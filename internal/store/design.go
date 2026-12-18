@@ -474,6 +474,11 @@ func (s *Store) PrototypeFeedback(taskID, feedback string, images ...string) (*m
 // prototypeFeedback sends the prototype back with feedback (already checked); extra runs in the same
 // transaction (RejectTask records its notes there).
 func (s *Store) prototypeFeedback(taskID, feedback string, images []string, extra func(tx *sql.Tx, now int64, t *model.Task) error) (*model.Task, error) {
+	return s.prototypeFeedbackBy(taskID, feedback, images, extra, false)
+}
+
+// prototypeFeedbackBy: pm marks feedback PM wrote after he agreed; the group chat says it was PM's.
+func (s *Store) prototypeFeedbackBy(taskID, feedback string, images []string, extra func(tx *sql.Tx, now int64, t *model.Task) error, pm bool) (*model.Task, error) {
 	t, err := s.Task(taskID)
 	if err != nil {
 		return nil, err
@@ -514,9 +519,13 @@ func (s *Store) prototypeFeedback(taskID, feedback string, images []string, extr
 		if err := queueRun(tx, now, taskID, "design", t.BotID, 1); err != nil {
 			return err
 		}
-		note := "他看了原型，要改：" + truncate(feedback, 120)
+		who := "他"
+		if pm {
+			who = "PM "
+		}
+		note := who + "看了原型，要改：" + truncate(feedback, 120)
 		if isCode {
-			note = "他看了设计，要改：" + truncate(feedback, 120)
+			note = who + "看了设计，要改：" + truncate(feedback, 120)
 		}
 		msg, err := insertMessage(tx, now, "group:"+t.ProjectID, "pm", "dispatch", map[string]any{"to": t.BotID, "taskId": taskID, "title": t.Title,
 			"note": note, "criteria": len(t.Criteria), "rework": true})

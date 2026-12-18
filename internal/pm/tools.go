@@ -169,12 +169,21 @@ func (t *tools) defs() []provider.Tool {
 			"id":    map[string]any{"type": "string", "description": "任务编号，如 T-5"},
 			"lines": map[string]any{"type": "integer", "description": "要最后几行，默认 60，最多 300"},
 		}, "id")),
-		fn("task_action", "对已有任务操作：retry 让它重跑当前这一步（重做、重派、再来一次都用这个，包括设计任务重出原型），pause 暂停（不占槽位、不算待处理），resume 继续，cancel 取消（只在他明确要取消时用）。note 写他补充的要求，会交给下一次运行的 bot", obj(map[string]any{
+		fn("task_action", "对已有任务操作：retry 让它重跑当前这一步（重做、重派、再来一次都用这个；原型等他确认、开发任务待合并时不能 retry，用 send_back），pause 暂停（不占槽位、不算待处理），resume 继续，cancel 取消（只在他明确要取消时用）。note 写他补充的要求，会交给下一次运行的 bot", obj(map[string]any{
 			"id":         map[string]any{"type": "string"},
 			"action":     map[string]any{"type": "string", "enum": []string{"retry", "pause", "resume", "cancel"}},
 			"note":       map[string]any{"type": "string", "description": "cancel 时填写用户说明的取消原因，retry、resume 时填写给下一次运行的补充要求"},
 			"hotspot_ok": map[string]any{"type": "string", "description": "这个任务在复盘后等他确认、工具拒绝了，而他在对话里已经明确说继续时，填他的原话"},
 		}, "id", "action")),
+		fn("send_back", "把原型（等他确认的）或开发任务（验收中、待合并、卡住的）连同修改意见打回去，出下一版。只在他同意打回之后用：他在卡片上选了打回，或在对话里说了打回、提回去、按这个改。意见由你逐条写进 notes，不要让他复制粘贴。一次写全，每条一个具体问题", obj(map[string]any{
+			"id": map[string]any{"type": "string"},
+			"notes": map[string]any{"type": "array", "items": obj(map[string]any{
+				"category":  map[string]any{"type": "string", "enum": []string{"visual", "requirement", "regression", "process", "other"}, "description": "visual 视觉、requirement 需求没对上、regression 改坏了原来的、process 交付或证据不全、other 其他"},
+				"text":      map[string]any{"type": "string", "description": "一个具体问题和要改成什么，一两句"},
+				"criterion": map[string]any{"type": "string", "description": "针对的验收标准编号（如 C3），没有就不填"},
+			}, "category", "text")},
+			"agreed": map[string]any{"type": "string", "description": "他同意打回的原话或在卡片上的选择，比如「提回去」「我选「打回出第二版」」"},
+		}, "id", "notes", "agreed")),
 		fn("set_deps", "改一个还没完成的任务的前置任务（整组替换）：依赖写错、前置任务取消了、他要调整先后时用。deps 只能填这个项目里已有的任务编号，传空数组表示不再等任何任务", obj(map[string]any{
 			"id":   map[string]any{"type": "string"},
 			"deps": strArr,
@@ -802,6 +811,31 @@ func (t *tools) run(name, args string) (string, string) {
 		return t.propose(args)
 	case "confirm_draft":
 		return t.confirm(args)
+	case "send_back":
+		var in struct {
+			ID     string
+			Agreed string
+			Notes  []struct {
+				Category, Text, Criterion string
+			}
+		}
+		json.Unmarshal([]byte(args), &in)
+		if strings.TrimSpace(in.Agreed) == "" {
+			return fail(fmt.Errorf("打回要等他同意：先简短列出问题、问他要不要打回（可以用 ask_decision），他同意后把他的原话填进 agreed 再调用"))
+		}
+		notes := make([]store.RejectNote, 0, len(in.Notes))
+		for _, n := range in.Notes {
+			note := store.RejectNote{Category: n.Category, Text: n.Text}
+			if c := strings.TrimSpace(n.Criterion); c != "" {
+				note.Anchor = &store.RejectAnchor{Kind: store.AnchorCriterion, Ref: c}
+			}
+			notes = append(notes, note)
+		}
+		task, err := t.st.RejectTaskByPM(strings.ToUpper(strings.TrimSpace(in.ID)), notes)
+		if err != nil {
+			return fail(err)
+		}
+		return jsonText(map[string]any{"id": task.ID, "state": task.State, "notes": len(notes)}), fmt.Sprintf("把 %s 打回（%d 条意见）", task.ID, len(notes))
 	case "ask_decision":
 		var in struct {
 			Question, Situation string

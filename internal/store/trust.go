@@ -68,7 +68,7 @@ func trustedMerge(st model.ProjectSettings, t *model.Task, v flow.Verdict) bool 
 // from the merge card, a returned "merge unverified changes" card, or a reopen.
 func personSentBack(tx *sql.Tx, projectID, taskID string) bool {
 	var n int
-	tx.QueryRow("SELECT COUNT(*) FROM rejection_notes WHERE task_id=?", taskID).Scan(&n)
+	tx.QueryRow("SELECT COUNT(*) FROM rejection_notes WHERE task_id=? AND by<>?", taskID, RejectByPM).Scan(&n)
 	if n > 0 {
 		return true
 	}

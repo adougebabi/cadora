@@ -417,7 +417,7 @@ func retroPrototypeFeedback(tx *sql.Tx, projectID string, since, until int64) (m
 		if err := rows.Scan(&id, &fb); err != nil {
 			return nil, err
 		}
-		if strings.HasPrefix(fb, rejectPreamble) {
+		if strings.HasPrefix(fb, rejectPreamble) || strings.HasPrefix(fb, rejectPreamblePM) {
 			continue // sent back with notes: retroRejectionNotes quotes the notes themselves
 		}
 		out[id] = append(out[id], retroTrim(fb, 160))
@@ -429,7 +429,7 @@ func retroPrototypeFeedback(tx *sql.Tx, projectID string, since, until int64) (m
 // rejection still counts once), each note as 【kind】text.
 func retroRejectionNotes(tx *sql.Tx, projectID string, since, until int64, feedback map[string][]string) error {
 	rows, err := tx.Query(`SELECT task_id, batch, category, text FROM rejection_notes
-		WHERE project_id=? AND created>=? AND created<? ORDER BY created, batch, pos`, projectID, since, until)
+		WHERE project_id=? AND created>=? AND created<? AND by<>? ORDER BY created, batch, pos`, projectID, since, until, RejectByPM)
 	if err != nil {
 		return err
 	}
