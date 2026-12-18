@@ -56,7 +56,7 @@ export function SpaceResources({ space }: { space: Space }) {
       {cleanup.isSuccess && <ListRow role="status" meta={<Badge tone="success">清理完成，本次释放 {bytes(cleanup.data.freedBytes)}</Badge>} />}
       {online && !usage && <p className="text-muted-foreground">更新空间节点后可手动清理</p>}
       {online && usage && (step !== 'confirm' ? (
-        <Action autoFocus={step === 'done'} variant="secondary" onClick={() => { cleanup.reset(); setStep('confirm') }}>立即清理</Action>
+        <Action autoFocus={step === 'done'} variant="destructive" onClick={() => { cleanup.reset(); setStep('confirm') }}>立即清理</Action>
       ) : (
         <Inset role="group" aria-labelledby={`cleanup-${space.id}`} aria-describedby={`cleanup-info-${space.id}`}
           className="space-y-2"

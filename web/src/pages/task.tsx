@@ -244,7 +244,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
             )}
 
             {task.kind !== 'design' && task.prototypeId && !codeDesign && (proto.data || proto.isError) && (
-              <Action nativeButton={false} className="w-full" render={<Link to="/proto/$protoId" params={{ protoId: task.prototypeId }} search={{ task: task.id }} />}>
+              <Action nativeButton={false} className="self-start" render={<Link to="/proto/$protoId" params={{ protoId: task.prototypeId }} search={{ task: task.id }} />}>
                 <ExternalLink />
                 {t('chat.viewPrototype')}
               </Action>
@@ -675,7 +675,7 @@ function RunRow({ run: r, spaceName, latest }: { run: Run; spaceName?: string; l
             </Inset>
           )}
           {live && (
-            <Action busy={cancel.isPending} onClick={() => cancel.mutate(r.id, { onSuccess: () => toast(t('run.canceled_toast')) })}>
+            <Action variant="destructive" busy={cancel.isPending} onClick={() => cancel.mutate(r.id, { onSuccess: () => toast(t('run.canceled_toast')) })}>
               {t('run.cancel')}
             </Action>
           )}

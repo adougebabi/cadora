@@ -2,6 +2,7 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "./styles/tokens.css";
+@import "./components/ui/button.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -165,11 +166,11 @@
   padding-inline: 0;
 }
 @media (hover: hover) {
-  :is([data-icon-only], [data-hover-icon]):hover {
+  :is([data-icon-only], [data-hover-icon]):not([data-button-variant]):hover {
     --icon-hover: var(--ui-icon-hover);
     color: var(--foreground);
   }
-  :is([data-icon-only], [data-hover-icon]):not([role=tab]):hover {
+  :is([data-icon-only], [data-hover-icon]):not([role=tab], [data-button-variant]):hover {
     border-radius: 50%;
     background-color: var(--icon-hover);
   }
@@ -550,8 +551,8 @@
   :is(.flex, .inline-flex, .grid):has(> :is(button, a[href]) ~ :is(button, a[href])):not(.rail-sidebar *, .gap-3, .gap-4) {
     gap: 8px;
   }
-  :is(button, a, summary, [role])[data-touch-pressed]:not([data-settings-tab], button[role=tab][data-lane-tab], [data-compact-header-action]),
-  :is(button, a[href], summary, [role=button], [role=menuitem], [role=option]):not(:disabled, [aria-disabled=true], [data-settings-tab], button[role=tab][data-lane-tab], [data-compact-header-action]):active {
+  :is(button, a, summary, [role])[data-touch-pressed]:not([data-settings-tab], button[role=tab][data-lane-tab], [data-compact-header-action], [data-button-variant]),
+  :is(button, a[href], summary, [role=button], [role=menuitem], [role=option]):not(:disabled, [aria-disabled=true], [data-settings-tab], button[role=tab][data-lane-tab], [data-compact-header-action], [data-button-variant]):active {
     transition: none;
     background-color: color-mix(in oklab, var(--primary) 24%, var(--background));
     color: var(--foreground);

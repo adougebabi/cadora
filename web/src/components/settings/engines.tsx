@@ -4,7 +4,6 @@ import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
 import { Pill, QueryView } from '@/components/common'
 import { EngineLimit } from '@/components/engine-limit'
-import { Button } from '@/components/ui/button'
 import { fitFormPopup } from '@/components/ui/form-popup'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
@@ -135,13 +134,13 @@ function ApiEngines() {
   const [editing, edit] = useState<ApiInstance | 'new' | null>(null)
   return (
     <EngineSection title="API 引擎" hint="通过远程 API 调用模型"
-      action={<Button size="touch" onClick={() => edit('new')}><Plus data-icon="inline-start" />添加 API 引擎</Button>}>
+      action={<Action variant="primary" onClick={() => edit('new')}><Plus data-icon="inline-start" />添加 API 引擎</Action>}>
       <QueryView
         query={instances}
         error={retry => (
           <div className="flex flex-wrap items-center justify-between gap-2" role="alert">
             <span className="min-w-0">无法读取 API 引擎{instances.error?.message && `：${instances.error.message}`}</span>
-            <Button variant="outline" size="touch" onClick={retry}>重试</Button>
+            <Action onClick={retry}>重试</Action>
           </div>
         )}
         empty={<Card as="div" width="wide">还没有 API 引擎，添加后即可在派工时选择</Card>}
@@ -186,12 +185,12 @@ function CustomEngines({ examples }: { examples: readonly CustomEngine[] }) {
   const add = () => edit({ key: '', command: '' })
   return (
     <EngineSection title="自定义引擎" hint="在任务所在的空间运行你配置的 CLI 命令"
-      action={<Button variant="outline" size="touch" onClick={add}><Plus data-icon="inline-start" />添加自定义引擎</Button>}>
+      action={<Action onClick={add}><Plus data-icon="inline-start" />添加自定义引擎</Action>}>
       <QueryView query={engines} isEmpty={list => !list.some(engine => engine.custom)}
         empty={
           <Card as="div" width="wide" className="flex-row! flex-wrap items-center justify-between gap-(--ui-space-8)!">
             <p>还没有自定义引擎，添加 CLI 命令后即可为 Bot 选择</p>
-            <Button variant="link" size="touch" onClick={add}>配置第一条命令</Button>
+            <Action variant="ghost" onClick={add}>配置第一条命令</Action>
           </Card>
         }>
         {list => {
@@ -202,7 +201,7 @@ function CustomEngines({ examples }: { examples: readonly CustomEngine[] }) {
               <Card width="wide">
                 <div className="flex flex-wrap items-center justify-between gap-(--ui-space-8)">
                   <h3 className="font-semibold text-foreground">{engine.label}</h3>
-                  <Button variant="outline" size="touch" onClick={() => edit(engine.custom)}>编辑</Button>
+                  <Action onClick={() => edit(engine.custom)}>编辑</Action>
                 </div>
                 <p className="font-mono text-xs [overflow-wrap:anywhere]">{engine.custom.command}</p>
                 <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">空间 {engineSpaces(engine.spaces)}</p>
@@ -440,7 +439,7 @@ function EngineSheet({ initial, examples, onClose }: {
                 <p className="text-[13px] text-muted-foreground">{t('engines.examples')}</p>
                 <div className="flex flex-wrap gap-2">
                   {examples.map((ex) => (
-                    <Button key={ex.key} type="button" variant="outline" size="sm" onClick={() => setV(ex)}>{ex.key}</Button>
+                    <Action key={ex.key} size="compact" onClick={() => setV(ex)}>{ex.key}</Action>
                   ))}
                 </div>
               </div>

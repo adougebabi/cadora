@@ -50,7 +50,7 @@ export function NewTaskButton({ projectId, bots, iconOnly = false, headless }: {
   }, [headless, projectId])
   return (
     <>
-      {!headless && <Action variant="primary" className="select-none" {...triggerIcon} onClick={() => setOpen(true)}>
+      {!headless && <Action variant="primary" {...triggerIcon} onClick={() => setOpen(true)}>
         <Plus />
         {!iconOnly && <span>{t('group.newTask')}</span>}
       </Action>}
@@ -112,7 +112,7 @@ export function NewTaskButton({ projectId, bots, iconOnly = false, headless }: {
             </div>
             {devs.length > 0 && (
               <div className="shrink-0 px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]">
-                <Action type="submit" variant="primary" disabled={!title.trim()} busy={create.isPending} className="w-full">
+                <Action type="submit" variant="primary" disabled={!title.trim()} busy={create.isPending}>
                   {t('group.create')}
                 </Action>
               </div>
