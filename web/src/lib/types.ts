@@ -341,6 +341,8 @@ export interface Space {
   recommendedSlots?: number
   cpu: string
   memory: string
+  /** Available bytes on the filesystem holding the space data directory, from its last heartbeat. */
+  diskFreeBytes?: number
   resources?: {
     memoryBytes?: number | null
     diskBytes?: number | null
@@ -353,7 +355,7 @@ export interface Space {
   repoBytes: number // disk used by repository caches
   engines: { instanceId?: string; name: string; state: 'ok' | 'limited' | 'missing'; until?: number; limitReason?: string; limitSource?: string; localPause?: boolean; affectedCount?: number; resets?: { id: number; localPause?: boolean; user: string; at: number; canceledBy?: string; canceledAt?: number }[]; limitReset?: boolean; utilization?: number; /** Bot the pause applies to; empty: the whole account. */ limitBot?: string; limitBotName?: string; /** Next automatic probe (ms) and what the last one found. */ probeAt?: number; probeNote?: string }[]
   projects: string[]
-  /** One entry per occupied slot. */
+  /** One entry per active run, including merges that use separate slots. */
   running?: SlotRun[]
   /** Per-bot slot data for the teams of the projects on this space; a bot left out shows as unknown. */
   bots?: SpaceBot[]

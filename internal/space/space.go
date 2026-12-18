@@ -288,6 +288,9 @@ func (n *Node) detectWithDisk() store.Detected {
 	n.mu.Unlock()
 	usage.MemoryBytes = usedMemory()
 	d.Resources = &usage
+	if free := diskFree(n.Dir); free >= 0 {
+		d.DiskFreeBytes = &free
+	}
 	n.updateStatus(&d)
 	return d
 }

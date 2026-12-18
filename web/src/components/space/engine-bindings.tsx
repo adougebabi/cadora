@@ -15,28 +15,36 @@ export function SpaceEngineBindings({ space, bots, botsError }: { space: Space; 
   for (const bot of bots ?? []) {
     const binding = bot.engineBinding
     if (bot.deleted || binding?.spaceId !== space.id) continue
-    const group = groups.find(({ engine, key }) =>
-      key === binding.engineKey || (!engine?.instanceId && engine?.name === binding.engineName && !binding.engineKey.startsWith('api:')),
-    )
+    const bindingKey = binding.engineKey || binding.engineName
+    const group = groups.find(({ key }) => key === bindingKey) ??
+      groups.find(({ engine }) => engine && !engine.instanceId &&
+        !binding.engineKey.startsWith('api:') && engine.name === binding.engineName)
     if (group) {
       group.bots.push({ bot, binding })
     } else {
       // A configured binding can outlive the last engine report from its node.
-      groups.push({ key: binding.engineKey, name: binding.engineName, engine: undefined, bots: [{ bot, binding }] })
+      groups.push({ key: bindingKey, name: binding.engineName, bots: [{ bot, binding }] })
     }
   }
+
+  const visibleGroups = groups.filter(({ engine, bots }) => engine?.state !== 'missing' || bots.length > 0)
 
   return (
     <section aria-labelledby={`space-engines-${space.id}`} className="min-w-0 space-y-3">
       <h3 id={`space-engines-${space.id}`} className="font-medium text-foreground">已绑定引擎与 Bot</h3>
-      {groups.length ? (
+      {visibleGroups.length ? (
         <ul className="space-y-(--ui-space-4)">
-          {groups.map(({ key, name, engine, bots }) => {
+          {visibleGroups.map(({ key, name, engine, bots }) => {
+            const missing = engine?.state === 'missing' && !bots.some(({ binding }) => binding.available)
             const label = (
               <>
-                <span className="font-medium text-foreground [overflow-wrap:anywhere]">{name}</span>
+                <span className="font-medium text-foreground [overflow-wrap:anywhere]">{bots[0]?.binding.engineName || name}</span>
                 {engine?.state === 'limited' && <Badge tone="warning">受限</Badge>}
-                {engine?.state === 'missing' && <Badge tone="neutral" className="text-muted-foreground!">{t('spaces.missing')}</Badge>}
+                {(!engine || missing) && (
+                  <Badge tone="neutral" icon={<CircleX />} className="text-muted-foreground!">
+                    {engine ? t(key === 'api' || engine.instanceId ? 'spaces.bindingUnavailable' : 'spaces.missing') : '尚未上报'}
+                  </Badge>
+                )}
                 {engine?.state === 'ok' && engine.utilization != null && (
                   <span className="text-xs text-muted-foreground">{t('spaces.window', { pct: Math.round(engine.utilization * 100) })}</span>
                 )}

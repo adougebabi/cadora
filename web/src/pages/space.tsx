@@ -33,7 +33,8 @@ export default function SpacesPage() {
   // Polled every 3 s so slot counts fall back within seconds of a run ending (same source as the sidebar).
   const spaces = useSlotSnapshot()
   const projects = useProjects()
-  const bots = useAllBots()
+  // Binding availability can change when a space reports its engines.
+  const bots = useAllBots(true, 3000)
   const current = useContext(CurrentProject)
   const visible = projects.data && [...projects.data].sort((a, b) => Number(b.id === current) - Number(a.id === current))
   const [joinDialog] = useState(() => DialogPrimitive.createHandle())
@@ -75,13 +76,13 @@ export default function SpacesPage() {
           />
         )}
         <div className="mx-auto max-w-[var(--ui-card-w-wide)] space-y-4 px-3 py-4 sm:px-6">
+          {spaces.data && <SpaceSummary spaces={spaces.data} />}
           <QueryView query={spaces} loading={<SpaceUsagePlaceholder />} empty={
             <EmptyState scope="page" reason="new" title={t('spaces.empty')} detail={t('spaces.emptyDetail')}
               action={{ onClick: () => joinDialog.open('join-space'), children: t('spaces.join') }} />
           }>
             {(list) => (
               <>
-                <SpaceSummary spaces={list} />
                 <ul className="space-y-4">
                   {list.map((s, index) => (
                     <li key={s.id} onFocusCapture={() => { focusedSpace.current = { id: s.id, index } }}>
@@ -124,13 +125,19 @@ export default function SpacesPage() {
   )
 }
 
+function spaceActivity(space: Space) {
+  if (space.state !== 'online') return undefined
+  if (space.running?.length || space.slotsUsed > 0) return 'running'
+  if (space.running || space.slotsUsed === 0) return 'idle'
+}
+
 function SpaceSummary({ spaces }: { spaces: Space[] }) {
   const online = spaces.filter(space => space.state === 'online')
-  const measured = online.filter(space => Number.isInteger(space.slotsUsed) && space.slotsUsed >= 0)
-  const running = measured.filter(space => space.slotsUsed > 0).length
-  const idle = measured.length - running
-  const activityReported = measured.length === online.length
-  const reported = online.flatMap(space => hasByteCount(space.resources?.diskFreeBytes) ? [space.resources.diskFreeBytes] : [])
+  const activity = online.map(spaceActivity)
+  const running = activity.filter(state => state === 'running').length
+  const idle = activity.filter(state => state === 'idle').length
+  const activityReported = running + idle === online.length
+  const reported = online.flatMap(space => hasByteCount(space.diskFreeBytes) ? [space.diskFreeBytes] : [])
   const free = reported.reduce((total, bytes) => total + bytes, 0)
 
   return (
@@ -182,9 +189,8 @@ function SpaceCard({ space, bots, botsError }: { space: Space; bots?: Bot[]; bot
   const ago = useTimeAgo()
   const tone = spaceStateTone[space.state]
   const isOnline = space.state === 'online'
-  const status = isOnline && space.slotsUsed != null
-    ? (space.slotsUsed > 0 ? '运行中' : '空闲')
-    : t(`spaceState.${space.state}`)
+  const activity = spaceActivity(space)
+  const status = activity === 'running' ? '运行中' : activity === 'idle' ? '空闲' : t(`spaceState.${space.state}`)
 
   return (
     <Card width="wide" aria-labelledby={`space-name-${space.id}`}>
@@ -193,9 +199,9 @@ function SpaceCard({ space, bots, botsError }: { space: Space; bots?: Bot[]; bot
           <Server className="mt-1 size-5 shrink-0 text-muted-foreground" aria-hidden />
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <Text kind="title" render={<h2 />} id={`space-name-${space.id}`}>{space.name}</Text>
-              <Badge tone={isOnline && space.slotsUsed > 0 ? 'success' : tone} dot
-                className={isOnline && space.slotsUsed > 0 ? undefined : 'text-muted-foreground!'}>
+              <Text kind="title" render={<h2 />} id={`space-name-${space.id}`} className="[overflow-wrap:anywhere]">{space.name}</Text>
+              <Badge tone={activity === 'running' ? 'success' : tone} dot
+                className={activity === 'running' ? undefined : 'text-muted-foreground!'}>
                 {status}
               </Badge>
             </div>
@@ -216,7 +222,7 @@ function SpaceCard({ space, bots, botsError }: { space: Space; bots?: Bot[]; bot
         <div className="min-w-0 space-y-3">
           <SpaceEngineBindings space={space} bots={bots} botsError={botsError} />
           {!!space.projects.length && (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
               分配给 {space.projects.map(id => projects.data?.find(p => p.id === id)?.name ?? id).join('、')}
             </p>
           )}

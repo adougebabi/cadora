@@ -59,8 +59,12 @@ func TestCleanWork(t *testing.T) {
 
 func TestSpaceResourceReport(t *testing.T) {
 	n := &Node{Dir: t.TempDir(), Log: log.New(io.Discard, "", 0)}
-	if n.detectWithDisk().Resources.DiskBytes != nil {
+	report := n.detectWithDisk()
+	if report.Resources.DiskBytes != nil {
 		t.Fatal("unmeasured disk reported")
+	}
+	if diskFree(n.Dir) >= 0 && (report.DiskFreeBytes == nil || *report.DiskFreeBytes < 0) {
+		t.Fatal("free disk bytes missing before directory usage was measured")
 	}
 	for i, name := range []string{"R-1", "R-2", "R-3", "R-4", "R-5", "cache.git"} {
 		root := n.workRoot()

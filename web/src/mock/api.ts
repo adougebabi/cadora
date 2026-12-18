@@ -319,6 +319,7 @@ if (typeof window !== 'undefined') window.setTimeout(() => {
 function spacesWithImpact() {
   return db.spaces.map(space => ({
     ...space,
+    diskFreeBytes: space.resources?.diskFreeBytes ?? undefined,
     engines: space.engines.map(engine => ({
       ...engine, affectedCount: blockedTasks(db.tasks, space.id, engine),
     })),
