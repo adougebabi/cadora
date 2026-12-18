@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -23,10 +24,12 @@ import (
 type APIConfig struct {
 	// Protocol is the interface format of the API engine: "anthropic" (Messages API) or "openai"
 	// (OpenAI-compatible chat completions).
-	Protocol string `json:"protocol,omitempty"`
-	Key      string `json:"key,omitempty"`
-	BaseURL  string `json:"baseUrl,omitempty"`
-	Model    string `json:"model,omitempty"`
+	Protocol string  `json:"protocol,omitempty"`
+	Key      string  `json:"key,omitempty"`
+	BaseURL  string  `json:"baseUrl,omitempty"`
+	Model    string  `json:"model,omitempty"`
+	PriceIn  float64 `json:"priceIn,omitempty"`
+	PriceOut float64 `json:"priceOut,omitempty"`
 }
 
 // NormalizeProtocol maps the API engine's interface format to "anthropic" or "openai" ("" when unknown).
@@ -254,19 +257,26 @@ func (h apiHTTP) post(ctx context.Context, body any) ([]byte, error) {
 		} else {
 			req.Header.Set("Authorization", "Bearer "+h.key)
 		}
+		start := time.Now()
 		resp, err := h.client.Do(req)
+		elapsed := time.Since(start)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
+			log.Printf("engine: api POST %s attempt=%d bytes=%d elapsed=%s err=%v", h.url, attempt+1, len(raw), elapsed.Round(time.Millisecond), err)
 			last = &APIError{Kind: "transient", Message: redact(err.Error(), h.key)}
 			continue
 		}
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 		resp.Body.Close()
 		if resp.StatusCode/100 == 2 {
+			if elapsed >= 5*time.Second || attempt > 0 {
+				log.Printf("engine: api POST %s attempt=%d bytes=%d status=%d elapsed=%s respBytes=%d", h.url, attempt+1, len(raw), resp.StatusCode, elapsed.Round(time.Millisecond), len(data))
+			}
 			return data, nil
 		}
+		log.Printf("engine: api POST %s attempt=%d bytes=%d status=%d elapsed=%s", h.url, attempt+1, len(raw), resp.StatusCode, elapsed.Round(time.Millisecond))
 		e := classifyAPIError(resp.StatusCode, data, resp.Header, time.Now())
 		e.Message = redact(e.Message, h.key)
 		if e.Kind != "transient" {

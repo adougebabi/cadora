@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // Anthropic is a chat model behind the Anthropic Messages API (an API engine instance with protocol
@@ -31,6 +33,22 @@ func (a *Anthropic) AcceptsImages() bool                     { return a.Vision }
 func (a *Anthropic) pricedModel() (string, float64, float64) { return a.Model, a.PriceIn, a.PriceOut }
 
 func (a *Anthropic) Chat(ctx context.Context, req Request) (Response, error) {
+	start := time.Now()
+	r, err := a.chat(ctx, req)
+	if elapsed := time.Since(start); elapsed >= 2*time.Second {
+		thinkingLen := 0
+		if r.Message.ReasoningContent != nil {
+			thinkingLen = len(*r.Message.ReasoningContent)
+		}
+		log.Printf("provider: anthropic chat model=%s total=%s in=%d out=%d cached=%d thinking=%d tools=%d reason=%s err=%v",
+			firstNonBlank(r.Model, a.Model), elapsed.Round(time.Millisecond),
+			r.Usage.PromptTokens, r.Usage.CompletionTokens, r.Usage.PromptTokensDetails.CachedTokens,
+			thinkingLen, len(r.Message.ToolCalls), r.FinishReason, err)
+	}
+	return r, err
+}
+
+func (a *Anthropic) chat(ctx context.Context, req Request) (Response, error) {
 	res, err := a.post(ctx, req, req.OnDelta != nil)
 	if err != nil {
 		return Response{}, err
