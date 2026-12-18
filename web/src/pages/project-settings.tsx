@@ -20,6 +20,7 @@ import { AddBotSheet } from '@/components/bot/add-bot'
 import { DeleteBotDialog, Note, useBotWork, useDeleteFlow } from '@/components/bot/delete-bot'
 import { useBotBinding } from '@/store/ui'
 import { useBranches, useProject, useProjectChecks, useRecheck, useSetTargetBranch, useSpaces, useTasks, useTeam, useUpdateBot } from '@/lib/queries'
+import { botStatusTone } from '@/lib/status'
 import { isRunningTask } from '@/lib/queue'
 import type { Bot, Project, Task } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -58,7 +59,7 @@ export default function ProjectSettingsPage() {
   const selectTab = (next: ProjectSettingsTab) =>
     void navigate({ search: { tab: next === 'members' ? undefined : next }, replace: true })
   const recheckButton = (
-    <Button variant="outline" size="header" className="max-[768px]:h-11 pointer-coarse:h-11" aria-busy={recheck.isPending || undefined} disabled={!project.data || recheck.isPending} onClick={() => recheck.mutate(undefined, {
+    <Button variant="outline" size="header" className="min-[769px]:pointer-coarse:h-11" aria-busy={recheck.isPending || undefined} disabled={!project.data || recheck.isPending} onClick={() => recheck.mutate(undefined, {
       onSuccess: () => toast.success('已发起接入检查'),
       onError: error => toast.error(error.message),
     })}>
@@ -66,8 +67,8 @@ export default function ProjectSettingsPage() {
     </Button>
   )
   const addButton = (
-    <Button id="add-bot" variant="outline" size="header" className="max-[768px]:h-11 pointer-coarse:h-11" disabled={!project.data} onClick={() => setAdding(true)}>
-      <Plus />{desktop ? '添加 Bot' : '添加'}
+    <Button id="add-bot" variant="outline" size="header" className="min-[769px]:pointer-coarse:h-11" disabled={!project.data} onClick={() => setAdding(true)}>
+      <Plus />{desktop ? '添加 Bot' : '添加 bot'}
     </Button>
   )
   return (
@@ -244,12 +245,15 @@ function BotRow({ bot, spaceName, runningTaskId, updating, onEnabledChange }: {
             <span className={cn('shrink-0 rounded-sm px-1.5 text-xs', roleBadge[bot.role])}>{bot.role === 'pm' ? '需求统筹' : t(`role.${bot.role}`)}</span>
           </span>
           <span className="block truncate text-xs text-muted-foreground" title={currentBinding}>{currentBinding}</span>
-          {runningTaskId && (
-            <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
-              <StatusDot tone="info" />
-              <span className="truncate" title={runningTaskId}>{t('botList.running', { task: runningTaskId })}</span>
+          <span className={cn(
+            'mt-(--ui-space-4) flex min-w-0 items-center gap-(--ui-space-4) text-(length:--ui-text-3) text-muted-foreground min-[769px]:mt-0 min-[769px]:gap-1.5',
+            !runningTaskId && 'min-[769px]:hidden',
+          )}>
+            <span className="shrink-0"><StatusDot tone={runningTaskId ? 'info' : botStatusTone[bot.status]} /></span>
+            <span className="truncate" title={runningTaskId}>
+              {runningTaskId ? t('botList.running', { task: runningTaskId }) : bot.enabled ? t(`botStatus.${bot.status}`) : '已停用'}
             </span>
-          )}
+          </span>
         </span>
       </button>
       <SwitchField

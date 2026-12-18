@@ -1814,7 +1814,13 @@ function BoardCard({
   const summary = parentSummary(task, subtasks)
   const action = useTaskAction()
   const blocked = laneKey === 'canceled' ? false : summary ? summary.status === 'blocked' : task.state === 'parked' || !!task.parkedReason
-  const run = !summary && (laneKey === 'doing' || laneKey === 'verify') ? task.execution : undefined
+  const intervention = !summary && needsIntervention(task)
+  const running = !summary && !intervention && isRunningTask(task)
+  const run = running ? task.execution : undefined
+  const backlog = !summary && !intervention && laneKey === 'todo'
+  const cardState = intervention ? 'intervention' : running ? 'running' : backlog ? 'backlog' : undefined
+  const priority = normalizePriority(task.priority)
+  const priorityNumber = priority === 'high' ? 1 : priority === 'medium' ? 2 : 3
   const taskLink = useRef<HTMLAnchorElement>(null)
   const checked = task.criteria.filter(c => c.status)
   const push = getTaskPushInfo(task)
@@ -1825,7 +1831,19 @@ function BoardCard({
   const queued = cardQueueText(task) || task.queueReason || ''
   const parked = task.parkedReason ? blockedReason(task) : ''
   const reason = [parked && !queued.includes(parked) ? parked : '', queued].filter(Boolean).join(' · ')
-  const detailText = run ? run.trace.split('\n')[0] : bot ? '' : task.summary
+  const interventionText = task.runLimit && task.state === 'parked'
+    ? `已达 ${task.runLimit} 次重试上限，需人工处理`
+    : parked || queued
+  const retry = (blocked || intervention) && task.runLimit && (
+    <Action variant="primary" size="compact" busy={action.isPending} onClick={() => action.mutate({ taskId: task.id, action: 'retry' })}>
+      再给 2 次机会
+    </Action>
+  )
+  const detailText = bot ? '' : task.summary
+  const queuePosition = backlog && task.queueRank && !task.queueWait
+    ? `队列第 ${task.queueRank} 位 · ${priorityNumber} 级`
+    : queued
+  const showQueueDetails = (!cardState && compact) || dependencyError || (backlog && !!queued && queuePosition !== queued)
 
   return (
     <Card
@@ -1833,6 +1851,7 @@ function BoardCard({
       render={<li />}
       data-task-id={task.id}
       data-lane={laneKey}
+      data-core-card={cardState ?? 'neutral'}
       onClick={event => {
         // Keep text selectable and leave nested controls and portal clicks alone.
         const target = event.target
@@ -1856,22 +1875,25 @@ function BoardCard({
           <TaskStateBadge state={displayState(task)} className="ms-auto" />
         </div>
         <Link to="/p/$pid/task/$tid" ref={taskLink} params={{pid: task.projectId, tid: task.id}}
-          className="min-w-0 truncate font-semibold hover:underline" title={task.title}>{task.title}</Link>
+          className="line-clamp-2 min-w-0 font-semibold hover:underline" title={task.title}>{task.title}</Link>
         {task.parkedReason?.trim() && <p className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{blockedReason(task)}</p>}
         <ParentTaskLink task={task} />
       </> : <>
       {subtasks && <BlockedSubtasks subtasks={subtasks} bots={bots} />}
-      <div className={cn('flex min-w-0 items-center gap-2', !compact && 'flex-wrap')}>
+      <div className={cn('flex min-w-0 items-center gap-2', (!compact || cardState) && 'flex-wrap')}>
         <CardTaskChip task={task} bot={bot} />
-        {compact && <Link to="/p/$pid/task/$tid" ref={taskLink} params={{pid: task.projectId, tid: task.id}}
-          className="min-w-0 flex-1 truncate font-semibold" title={task.title}>{task.title}</Link>}
-        {!compact && run && <>
-          {bot && <CardBotChip bot={bot} completed={task.state === 'done'} />}
-          <Badge tone="running" icon={<Zap />} className="shrink-0 tabular-nums">运行中 ({run.attempt}/{run.total})</Badge>
-        </>}
-        {!compact && !summary && task.state === 'verifying' && <TaskStateBadge state={task.state} />}
+        {compact && !cardState && <Link to="/p/$pid/task/$tid" ref={taskLink} params={{pid: task.projectId, tid: task.id}}
+          className="line-clamp-2 min-w-0 flex-1 font-semibold" title={task.title}>{task.title}</Link>}
+        {!cardState && !summary && (compact || task.state !== 'done') && <TaskStateBadge state={displayState(task)} className="ms-auto" />}
         {task.kind !== 'dev' && <Badge tone="neutral">{taskKindLabel(task.kind)}</Badge>}
         {summary && <ParentStatus summary={summary} />}
+        {cardState && <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-(--ui-space-4)">
+          {intervention ? <Badge tone="warning" icon={<AlertTriangle />}>需人工</Badge>
+            : running ? <Badge data-board-status tone="primary">{task.state === 'verifying' ? '验收中' : '进行中'}</Badge>
+            : task.labels?.length ? <Badge tone="neutral" className="max-w-full">
+              <span className="truncate" title={task.labels.join(' · ')}>{task.labels.join(' · ')}</span>
+            </Badge> : <Badge tone="neutral">待办</Badge>}
+        </div>}
         {sortable && (
           <Action
             variant="ghost"
@@ -1884,14 +1906,38 @@ function BoardCard({
             aria-describedby="board-keyboard-help"
             onKeyDown={onHandleKeyDown}
             onBlur={onHandleBlur}
-            className="board-handle ms-auto"
+            className={cn('board-handle', !cardState && 'ms-auto')}
           >
             <GripVertical className="size-4 shrink-0" aria-hidden />
           </Action>
         )}
       </div>
 
-      {compact ? <>
+      {cardState ? <>
+        <h4 className="min-w-0 font-semibold text-foreground" title={task.title}>
+          <Link to="/p/$pid/task/$tid" ref={taskLink} params={{ pid: task.projectId, tid: task.id }}
+            data-inline-ref className="line-clamp-2 rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-primary">{task.title}</Link>
+        </h4>
+        {intervention && interventionText && <>
+          <p className="text-(length:--ui-text-3) text-warning-ink">{interventionText}</p>
+          <p className="rounded-(--ui-radius-control) bg-(--ui-pill-warning-bg) px-(--ui-space-8) py-(--ui-space-4) text-(length:--ui-text-3) text-warning-ink">
+            {task.runLimit && task.state === 'parked' ? '增加重试机会后可重新排队' : '等待人工处理'}
+          </p>
+        </>}
+        {run && <div className="grid gap-(--ui-space-4) text-(length:--ui-text-3) text-muted-foreground tabular-nums">
+          <div className="flex flex-wrap justify-between gap-x-(--ui-space-8)">
+            <span>运行中 ({run.attempt}/{run.total})</span><span>{run.percent}%</span>
+          </div>
+          <progress aria-label="运行进度" value={run.percent} max={100} className="h-(--ui-space-4) w-full overflow-hidden rounded-full [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-primary [&::-moz-progress-bar]:bg-primary" />
+        </div>}
+        {backlog && queuePosition && <p className="line-clamp-2 text-(length:--ui-text-3) text-muted-foreground" title={queued}>{queuePosition}</p>}
+        {(push.branch || push.status === 'unpushed') && (
+          <div data-task-branch className="flex min-w-0 flex-wrap items-center gap-(--ui-space-4)">
+            {push.branch && <BranchLabel branch={push.branch} title={t('task.branch')} className="min-w-0 max-w-full" />}
+            {push.status === 'unpushed' && <Badge data-push-status="unpushed" data-pill="warning" tone="warning">{t('task.push.unpushed')}</Badge>}
+          </div>
+        )}
+      </> : compact ? <>
         {/* Parent tasks are containers: no assignee or branch, their fold below carries the progress. */}
         {task.kind !== 'parent' && (
           <p data-assignment className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
@@ -1907,7 +1953,7 @@ function BoardCard({
         )}
       </> : <>
       <div className="flex min-w-0 flex-wrap items-start gap-2">
-        <h4 className="min-w-0 flex-1 truncate font-semibold" title={task.title}>
+        <h4 className="line-clamp-2 min-w-0 flex-1 font-semibold" title={task.title}>
           <Link
             to="/p/$pid/task/$tid"
             ref={taskLink}
@@ -1952,9 +1998,6 @@ function BoardCard({
       {checked.length > 0 && <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
         {checked.every(c => c.status === 'pass') ? <CircleCheck className="size-3.5 text-success-ink" /> : <CircleAlert className="size-3.5 text-warning-ink" />}{checked.filter(c => c.status === 'pass').length}/{task.criteria.length} 检查通过
       </p>}
-      {run && <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        进行中<progress aria-label="运行进度" value={run.percent} max={100} className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full [&::-webkit-progress-bar]:bg-muted-foreground/30 [&::-webkit-progress-value]:bg-running-ink" />{run.percent}%
-      </div>}
       {!dependencyError && (task.queueRank || task.queueWait || task.waiting) && (
         <p className="flex items-start gap-1.5 text-[13px] text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
           <Clock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
@@ -1975,14 +2018,14 @@ function BoardCard({
         />
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
+      {!cardState && <div className="flex flex-wrap items-center gap-2">
         {summary ? <ParentLevels summary={summary} /> : <TaskLevels task={task} />}
         {!summary && (task.queueWait === 'quota' || task.quotaTarget) && <Badge tone="warning" icon={<AlertTriangle />}>额度受限</Badge>}
         {compact && <CardLabels labels={task.labels} />}
         {compact && hasProblem(task) && !blocked && !task.queueWait && <Badge tone="warning">失败或阻塞</Badge>}
-      </div>
+      </div>}
       <div data-card-actions className="flex flex-wrap items-center gap-2 empty:hidden">
-        {(compact || dependencyError) && reason && (
+        {showQueueDetails && reason && (
           <Action variant="secondary" size="compact" aria-expanded={reasonOpen} onClick={() => setReasonOpen(open => !open)}>
             {dependencyError ? '依赖异常' : blocked ? '阻塞原因' : '排队原因'}
             <ChevronDown className={cn('size-3.5', reasonOpen && 'rotate-180')}/>
@@ -2006,12 +2049,20 @@ function BoardCard({
         </Action>
         )}
       </div>
-      {(compact || dependencyError) && reasonOpen && reason && <p className={cn('mt-2 text-[13px] leading-relaxed text-muted-foreground [overflow-wrap:anywhere]', dependencyError && 'whitespace-pre-wrap')}>{reason}</p>}
-      {(!compact || reasonOpen || !reason) && !summary && blocked && task.runLimit && <Action variant="secondary" size="compact" className="self-end" busy={action.isPending} onClick={() => action.mutate({ taskId: task.id, action: 'retry' })}>
-        再给 2 次机会
-      </Action>}
+      {showQueueDetails && reasonOpen && reason && <p className={cn('mt-2 text-[13px] leading-relaxed text-muted-foreground [overflow-wrap:anywhere]', dependencyError && 'whitespace-pre-wrap')}>{reason}</p>}
+      {cardState ? (
+        <div data-card-actions className="flex min-w-0 flex-wrap items-center justify-between gap-(--ui-space-8) border-t pt-(--ui-space-8) text-(length:--ui-text-3)">
+          <div data-assignment className="flex min-w-0 flex-1 items-center gap-(--ui-space-4)">
+            {!bot && <span>待分派 ·</span>}
+            {bot && <><CardBotChip bot={bot} completed={task.state === 'done'} /><span aria-hidden>·</span></>}
+            <span className="shrink-0" aria-label={t(`board.priority.${priority}`)}>P{priorityNumber} · {priority === 'high' ? '高' : priority === 'medium' ? '中' : '低'}</span>
+          </div>
+          <div className="ms-auto shrink-0">
+            {intervention ? retry : run ? <TraceButton taskId={task.id} output={run.trace} board /> : backlog ? <span className="text-muted-foreground">待派工</span> : null}
+          </div>
+        </div>
+      ) : (!compact || reasonOpen || !reason) && !summary && retry && <div className="self-end">{retry}</div>}
       {action.isError && <p role="alert" className="text-xs text-destructive">重新排队失败，请检查连接后重试</p>}
-      {!compact && run && <TraceButton taskId={task.id} output={run.trace} />}
       {!compact && !summary && task.state === 'done' && <Badge tone="success" className="w-fit">已合并</Badge>}
       </>}
     </Card>

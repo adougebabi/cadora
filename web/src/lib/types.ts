@@ -818,7 +818,7 @@ export interface ResultCardMessage extends MessageBase {
   unverified?: number
   unverifiedMerge?: UnverifiedMerge
   taskTitle?: string
-  evidence?: { kind: 'screenshot' | 'screenshotIssue' | 'link' | 'checks'; label: string; artifactId?: string; viewport?: string }[]
+  evidence?: { kind: 'screenshot' | 'screenshotIssue' | 'link' | 'checks'; label: string; artifactId?: string; viewport?: string; comparison?: 'before' | 'after' }[]
   actions?: { id: string; label: string; primary?: boolean }[]
 }
 
