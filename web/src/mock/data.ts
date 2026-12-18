@@ -568,7 +568,7 @@ function favoriteDesign(conversationId: string, at: number): Message {
 
 function reviewMessages(conversationId: string): Message[] {
   return [
-    { id: conversationId + '-report', conversationId, author: 'bot:cad-dev', at: min(1.69),
+    { id: conversationId + '-report', conversationId, author: 'bot:cad-dev', at: min(conversationId.startsWith('group:') ? 0.006 : 1.69),
       kind: 'investigation', taskId: investigation.id, title: investigation.title,
       // The group copy is an older report: no reproduction line and nothing routed yet.
       report: { conclusion: investigation.conclusion, evidence_level: 'code',
