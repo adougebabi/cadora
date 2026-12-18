@@ -1,0 +1,473 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Cable, Check, ChevronRight, Pencil, Plus, Terminal, Trash2 } from 'lucide-react'
+import { toast } from 'sonner'
+import { useTranslation } from 'react-i18next'
+import { Pill, QueryView } from '@/components/common'
+import { EngineLimit } from '@/components/engine-limit'
+import { Button } from '@/components/ui/button'
+import { fitFormPopup } from '@/components/ui/form-popup'
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
+import { Action, ActionRow, Card, Control, Field, SwitchField } from '@/components/patterns'
+import { useAllBots, useApiEngines, useDeleteApiEngine, useDeleteEngine, useEngines, useSaveApiEngine, useSaveEngine, useSetApiEngineEnabled, useSpaces, useTestApiEngine } from '@/lib/queries'
+import { apiInstanceLabel, instanceStatus, type ApiInstance, type CustomEngine, type EngineChoice } from '@/lib/types'
+
+const builtinKeys = ['claude', 'codex', 'antigravity']
+const visibleInstances = 2
+
+export function EnginesSettings({ examples }: { examples: readonly CustomEngine[] }) {
+  return (
+    <div className="space-y-(--ui-space-24)">
+      <BuiltinEngines />
+      <ApiEngines />
+      <CustomEngines examples={examples} />
+    </div>
+  )
+}
+
+function EngineSection({ title, hint, action, children }: {
+  title: string
+  hint?: string
+  action?: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <section className="space-y-(--ui-space-12)">
+      <div className="flex flex-wrap items-center justify-between gap-(--ui-space-8)">
+        <div className="min-w-0 flex-1 basis-36">
+          <h2 className="font-semibold">{title}</h2>
+          {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
+        </div>
+        {action}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+function MoreEngines({ entries, children }: { entries: string[]; children: ReactNode }) {
+  if (!entries.length) return null
+
+  return (
+    <details className="group">
+      <summary className="flex min-h-11 cursor-pointer items-center gap-(--ui-space-8) rounded-(--ui-radius-control) px-(--ui-space-8) text-sm font-medium hover:bg-muted">
+        <ChevronRight className="size-4 shrink-0 group-open:rotate-90" aria-hidden />
+        <span className="shrink-0">
+          <span className="group-open:hidden">另有 {entries.length} 个引擎</span>
+          <span className="hidden group-open:inline">收起 {entries.length} 个引擎</span>
+        </span>
+        <span className="min-w-0 truncate text-xs font-normal text-muted-foreground" title={entries.join('、')}>{entries.join('、')}</span>
+      </summary>
+      {children}
+    </details>
+  )
+}
+
+function engineSpaces(engine?: EngineChoice) {
+  return engine?.spaces.filter(space => space.state !== 'missing').map(space => space.name).join('、') || '未绑定空间'
+}
+
+function describeEngine(name: string, engine?: EngineChoice) {
+  return `${name} · ${engineSpaces(engine)}`
+}
+
+function BuiltinEngines() {
+  const engines = useEngines()
+  const spaces = useSpaces()
+  const bots = useAllBots()
+  return (
+    <EngineSection title="内置引擎">
+      <QueryView query={engines} empty={<p className="text-sm text-muted-foreground">暂无内置引擎</p>}>
+        {list => {
+          const builtin = list.filter(engine => engine.builtin && !engine.instance && engine.key !== 'api')
+          const primary = builtinKeys.flatMap(key => builtin.filter(engine => engine.key === key))
+          const extra = builtin.filter(engine => !builtinKeys.includes(engine.key))
+          const row = (engine: EngineChoice) => {
+            const ready = spaces.data?.some(space => space.state === 'online' && space.engines.some(
+              report => report.name === engine.label && (report.state === 'ok' || report.state === 'limited' && report.limitBot),
+            ))
+            const count = bots.data?.filter(bot => bot.enabled && !bot.deleted && (bot.engineKey ? bot.engineKey === engine.key : bot.engine === engine.label)).length
+            return (
+              <li key={engine.key} className="flex flex-wrap items-center justify-between gap-x-(--ui-space-12) gap-y-(--ui-space-4) px-(--ui-space-16) py-(--ui-space-12) max-[479px]:flex-col max-[479px]:items-start">
+                <div className="flex flex-wrap items-center gap-(--ui-space-8)">
+                  <Terminal className="size-4 text-muted-foreground" aria-hidden />
+                  <span className="font-semibold text-foreground">{engine.label}</span>
+                  <Pill tone="neutral">订阅 CLI</Pill>
+                </div>
+                <div className="flex flex-wrap items-center gap-(--ui-space-8) pl-(--ui-space-24) text-xs text-muted-foreground min-[480px]:pl-0">
+                  <span className={ready ? 'flex items-center gap-1 text-(--ui-success-ink)' : undefined}>
+                    {ready && <Check className="size-3.5" aria-hidden />}
+                    {ready === undefined ? spaces.isError ? '空间状态读取失败' : '正在读取空间状态' : ready ? '已就绪' : '未就绪'}
+                  </span>
+                  {count !== undefined && <span>{count} 个 Bot 使用</span>}
+                  {count === undefined && bots.isError && <span>Bot 数量读取失败</span>}
+                </div>
+              </li>
+            )
+          }
+          return (
+            <>
+              <Card as="div" width="wide" className="p-0!">
+                <ul className="divide-y">{primary.map(row)}</ul>
+              </Card>
+              <MoreEngines entries={extra.map(engine => describeEngine(engine.label, engine))}>
+                <ul className="divide-y">{extra.map(row)}</ul>
+              </MoreEngines>
+            </>
+          )
+        }}
+      </QueryView>
+    </EngineSection>
+  )
+}
+
+function ApiEngines() {
+  const instances = useApiEngines()
+  const engines = useEngines()
+  const [editing, edit] = useState<ApiInstance | 'new' | null>(null)
+  return (
+    <EngineSection title="API 引擎" hint="通过远程 API 调用模型"
+      action={<Button size="touch" onClick={() => edit('new')}><Plus data-icon="inline-start" />添加 API 引擎</Button>}>
+      <QueryView
+        query={instances}
+        error={retry => (
+          <div className="flex flex-wrap items-center justify-between gap-2" role="alert">
+            <span className="min-w-0">无法读取 API 引擎{instances.error?.message && `：${instances.error.message}`}</span>
+            <Button variant="outline" size="touch" onClick={retry}>重试</Button>
+          </div>
+        )}
+        empty={<Card as="div" width="wide">还没有 API 引擎，添加后即可在派工时选择</Card>}
+      >
+        {list => {
+          const extra = list.slice(visibleInstances)
+          const row = (item: ApiInstance, showSpaces = false) => <InstanceRow key={item.id} item={item} edit={edit} showSpaces={showSpaces} />
+          return (
+            <>
+              <ul className="space-y-(--ui-space-12)">{list.slice(0, visibleInstances).map(item => row(item))}</ul>
+              <MoreEngines entries={extra.map(item => describeEngine(item.name, engines.data?.find(engine => engine.key === item.key)))}>
+                <ul className="mt-(--ui-space-8) space-y-(--ui-space-12)">{extra.map(item => row(item, true))}</ul>
+              </MoreEngines>
+            </>
+          )
+        }}
+      </QueryView>
+      {editing && <InstanceForm item={editing === 'new' ? undefined : editing} close={() => edit(null)} />}
+    </EngineSection>
+  )
+}
+
+function CustomEngines({ examples }: { examples: readonly CustomEngine[] }) {
+  const engines = useEngines()
+  const [editing, edit] = useState<CustomEngine | null>(null)
+  const add = () => edit({ key: '', command: '' })
+  return (
+    <EngineSection title="自定义引擎" hint="在任务所在的空间运行你配置的 CLI 命令"
+      action={<Button variant="outline" size="touch" onClick={add}><Plus data-icon="inline-start" />添加自定义引擎</Button>}>
+      <QueryView query={engines} isEmpty={list => !list.some(engine => engine.custom)}
+        empty={
+          <Card as="div" width="wide" className="flex-row! flex-wrap items-center justify-between gap-(--ui-space-8)!">
+            <p>还没有自定义引擎</p>
+            <Button variant="link" size="touch" onClick={add}>配置第一条命令</Button>
+          </Card>
+        }>
+        {list => {
+          const custom = list.filter((engine): engine is EngineChoice & { custom: CustomEngine } => !!engine.custom)
+          const extra = custom.slice(visibleInstances)
+          const row = (engine: typeof custom[number]) => (
+            <li key={engine.key}>
+              <Card width="wide">
+                <div className="flex flex-wrap items-center justify-between gap-(--ui-space-8)">
+                  <h3 className="font-semibold text-foreground">{engine.label}</h3>
+                  <Button variant="outline" size="touch" onClick={() => edit(engine.custom)}>编辑</Button>
+                </div>
+                <p className="font-mono text-xs">{engine.custom.command}</p>
+                <p className="text-xs text-muted-foreground">空间 {engineSpaces(engine)}</p>
+              </Card>
+            </li>
+          )
+          return (
+            <>
+              <ul className="space-y-(--ui-space-12)">{custom.slice(0, visibleInstances).map(row)}</ul>
+              <MoreEngines entries={extra.map(engine => describeEngine(engine.label, engine))}>
+                <ul className="mt-(--ui-space-8) space-y-(--ui-space-12)">{extra.map(row)}</ul>
+              </MoreEngines>
+            </>
+          )
+        }}
+      </QueryView>
+      {editing && <EngineSheet key={editing.key || 'new'} initial={editing} examples={examples} onClose={() => edit(null)} />}
+    </EngineSection>
+  )
+}
+
+const message = (e: unknown) => e instanceof Error && e.message ? e.message : '请求失败，请重试'
+
+function InstanceRow({ item, edit, showSpaces }: {
+  item: ApiInstance
+  edit: (item: ApiInstance) => void
+  showSpaces: boolean
+}) {
+  const engines = useEngines()
+  const spaces = useSpaces()
+  const toggle = useSetApiEngineEnabled()
+  const remove = useDeleteApiEngine()
+  const test = useTestApiEngine()
+  const found = (spaces.data ?? []).flatMap(space => space.engines
+    .filter(engine => engine.instanceId === item.key || engine.name === apiInstanceLabel(item.id))
+    .map(engine => ({ space, engine })))
+  const limit = found.find(match => match.engine.state === 'limited')
+  const choice = engines.data?.find(e => e.key === item.key)
+  const status = instanceStatus({ instance: item, spaces: limit?.engine.state === 'limited' ? [{ id: limit.space.id, name: limit.space.name, state: 'limited' }] : choice?.spaces ?? [] })
+  const [confirm, setConfirm] = useState(false)
+  return (
+    <li>
+      <Card width="wide" className="gap-(--ui-space-8)!">
+        <SwitchField
+          id={`api-engine-enabled-${item.id}`}
+          label={<span className="flex flex-wrap items-center gap-(--ui-space-8)">
+            <span className="font-semibold">{item.name}</span>
+            <Pill tone={status === '可用' ? 'success' : status === '已停用' ? 'neutral' : 'warning'}>{status}</Pill>
+          </span>}
+          aria-label={'启用' + item.name}
+          checked={item.enabled}
+          disabled={toggle.isPending}
+          onCheckedChange={enabled => toggle.mutate({ id: item.id, enabled }, {
+            onSuccess: v => toast.success(`${v.name} 已${v.enabled ? '启用' : '停用'}`),
+            onError: e => toast.error(`未能${enabled ? '启用' : '停用'}${item.name}：${message(e)}`),
+          })}
+        />
+        <p className="text-xs text-muted-foreground">端点 {item.baseUrl || '未填写'}</p>
+        <div className="flex flex-wrap gap-x-(--ui-space-12) gap-y-1 text-xs">
+          <span><span className="text-muted-foreground">模型 </span><span className="text-foreground">{item.model || '未填写'}</span></span>
+          <span><span className="text-muted-foreground">并发上限 </span><span className="text-foreground">{item.concurrency}</span></span>
+          <span><span className="text-muted-foreground">特性 </span><span className="text-foreground">
+            {[item.vision && '能看图片', item.thinking && '思考模式'].filter(Boolean).join('、') || '文本'}
+          </span></span>
+          {(item.priceIn > 0 || item.priceOut > 0) && <span className="tabular-nums"><span className="text-muted-foreground">单价　</span>${item.priceIn} / ${item.priceOut}</span>}
+          {!item.hasKey && <span className="text-(color:--pill-warning-fg)">密钥未填写</span>}
+        </div>
+        {showSpaces && <p className="text-xs text-muted-foreground">空间 {engineSpaces(choice)}</p>}
+        {limit && (
+          <dl className="text-xs [&>div]:bg-transparent [&>div]:p-0">
+            <EngineLimit engine={limit.engine} spaceId={limit.space.id}
+              spaceName={found.length > 1 ? limit.space.name : undefined} instanceName={item.name} compact />
+          </dl>
+        )}
+        {test.isPending ? <p role="status" className="text-muted-foreground">正在测试连通…</p>
+          : test.isError ? <p role="alert" className="text-destructive">测试没有完成：{message(test.error)}</p>
+          : test.data && <p role="status" className={test.data.ok ? 'text-muted-foreground' : 'text-destructive'}>
+            {test.data.ok ? `连接成功 · ${test.data.latencyMs} ms` : `连接失败：${test.data.summary}`}
+          </p>}
+        {remove.isError && !confirm && <p role="alert" className="text-destructive">{message(remove.error)}</p>}
+        <div className="mt-1 border-t pt-(--ui-space-8)">
+          {confirm ? (
+            <div className="space-y-2">
+              <p>确定删除「{item.name}」？删除后不能恢复。</p>
+              <ActionRow
+                align="start"
+                others={[{ variant: 'ghost', children: '取消', disabled: remove.isPending, autoFocus: true, onClick: () => setConfirm(false) }]}
+                danger={{
+                  children: '确认删除',
+                  busy: remove.isPending,
+                  onClick: () => remove.mutate(item.id, {
+                    onSuccess: () => toast.success(`已删除${item.name}`),
+                    onSettled: () => setConfirm(false),
+                  }),
+                }}
+              />
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-(--ui-space-8)">
+              <Action busy={test.isPending} onClick={() => test.mutate(item.id)}><Cable />测试连通</Action>
+              <Action onClick={() => { test.reset(); edit(item) }}><Pencil />编辑</Action>
+              <Action variant="destructive" className="ml-auto" onClick={() => { remove.reset(); setConfirm(true) }}>
+                <Trash2 />删除
+              </Action>
+            </div>
+          )}
+        </div>
+      </Card>
+    </li>
+  )
+}
+
+function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }) {
+  const save = useSaveApiEngine()
+  const [error, setError] = useState('')
+  const errorRef = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [error])
+  const [vision, setVision] = useState(item?.vision ?? false)
+  const [thinking, setThinking] = useState(item?.thinking ?? false)
+  return (
+    <Dialog open onOpenChange={open => { if (!open && !save.isPending) close() }}>
+      <DialogContent ref={fitFormPopup} className="form-popup-dialog flex flex-col overflow-clip rounded-2xl p-0 sm:max-w-md">
+        <form className="flex min-h-0 min-w-0 flex-col" onSubmit={event => {
+          event.preventDefault()
+          if (save.isPending) return
+          const data = new FormData(event.currentTarget)
+          const get = (key: string) => String(data.get(key) ?? '').trim()
+          const baseUrl = get('url')
+          if (!URL.canParse(baseUrl) || !/^https?:\/\//i.test(baseUrl) || new URL(baseUrl).username || new URL(baseUrl).password) return setError('请输入不含登录信息的 HTTP 或 HTTPS 接口地址。')
+          if (!get('name') || !get('model') || (!item?.hasKey && !get('secret'))) return setError('请填写名称、密钥和模型。')
+          const concurrency = Number(get('concurrency'))
+          if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 64) return setError('并发上限要在 1 到 64 之间。')
+          // Blank price: 0, which bills by the built-in price table for the model name.
+          const priceIn = Number(get('priceIn') || 0)
+          const priceOut = Number(get('priceOut') || 0)
+          if (!(priceIn >= 0) || !(priceOut >= 0)) return setError('单价不能小于 0。')
+          setError('')
+          save.mutate({ id: item?.id, input: { name: get('name'), baseUrl, model: get('model'), key: get('secret') || undefined,
+            protocol: get('protocol') as ApiInstance['protocol'], concurrency, vision, thinking, priceIn, priceOut } }, {
+            onSuccess: v => { close(); toast.success(`${v.name} 已保存`) },
+            onError: e => setError(message(e)),
+          })
+        }}>
+          <DialogTitle className="shrink-0 px-4 pt-4 pr-14 sm:px-6 sm:pt-6">{item ? '编辑' : '添加'} API 引擎</DialogTitle>
+          <div className="form-popup-body space-y-6 px-4 pt-4 pb-4 sm:px-6">
+            <Field id="api-name" label="名称">
+              <Control kind="input" required name="name" maxLength={40} defaultValue={item?.name} />
+            </Field>
+            <Field id="api-protocol" label="接口协议">
+              <Control kind="select" native name="protocol" defaultValue={item?.protocol ?? 'openai'}>
+                <option value="openai">OpenAI 兼容</option>
+                <option value="anthropic">Anthropic</option>
+              </Control>
+            </Field>
+            <Field id="api-url" label="接口地址">
+              <Control kind="input" required name="url" type="url" defaultValue={item?.baseUrl} />
+            </Field>
+            <Field id="api-secret" label="密钥">
+              <Control kind="input" name="secret" required={!item?.hasKey} type="password" autoComplete="new-password"
+                placeholder={item?.hasKey ? `已保存${item.keyMasked ? ' ' + item.keyMasked : ''}，留空则保留原密钥` : undefined} />
+            </Field>
+            <Field id="api-model" label="模型">
+              <Control kind="input" required name="model" defaultValue={item?.model} />
+            </Field>
+            <Field id="api-concurrency" label="并发上限">
+              <Control kind="input" required name="concurrency" type="number" min={1} max={64} step={1} defaultValue={item?.concurrency ?? 1} />
+            </Field>
+            <SwitchField id="api-vision" label="能看图片"
+              hint="勾选后，聊天里发的图片会一起交给这个模型。模型不支持图片时不要勾。"
+              checked={vision} onCheckedChange={setVision} />
+            <SwitchField id="api-thinking" label="思考模式"
+              hint="默认关闭，可大幅减少输出 token 消耗与等待时间；仅在需要深度推理时开启。"
+              checked={thinking} onCheckedChange={setThinking} />
+            <fieldset className="min-w-0 space-y-2">
+              <legend>单价（美元 / 百万 token，只用于记账）</legend>
+              <div className="grid grid-cols-2 items-start gap-2">
+                <div>
+                  <Field id="api-price-in" label="输入">
+                    <Control kind="input" name="priceIn" type="number" inputMode="decimal" min={0} step="any" placeholder="按内置价目表" defaultValue={item?.priceIn || ''} />
+                  </Field>
+                </div>
+                <div>
+                  <Field id="api-price-out" label="输出">
+                    <Control kind="input" name="priceOut" type="number" inputMode="decimal" min={0} step="any" placeholder="按内置价目表" defaultValue={item?.priceOut || ''} />
+                  </Field>
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground">留空时按模型名用内置价目表。</p>
+            </fieldset>
+            {error && <p ref={errorRef} role="alert" className="text-destructive [overflow-wrap:anywhere]">{error}</p>}
+          </div>
+          <ActionRow
+            others={[{ variant: 'ghost', disabled: save.isPending, onClick: close, children: '取消' }]}
+            primary={{ type: 'submit', busy: save.isPending, children: '保存' }}
+            className="shrink-0 px-4 pt-2 pb-4 sm:px-6 sm:pb-6"
+          />
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function EngineSheet({ initial, examples, onClose }: {
+  initial: CustomEngine
+  examples: readonly CustomEngine[]
+  onClose: () => void
+}) {
+  const { t } = useTranslation()
+  const isNew = !initial.key
+  const [v, setV] = useState<CustomEngine>(initial)
+  const save = useSaveEngine()
+  const remove = useDeleteEngine()
+  const set = (patch: Partial<CustomEngine>) => setV((x) => ({ ...x, ...patch }))
+  return (
+    <Sheet open onOpenChange={(o) => !o && onClose()}>
+      <SheetContent ref={fitFormPopup} side="bottom" className="form-popup-sheet mx-auto w-full max-w-lg overflow-clip rounded-t-2xl">
+        <form
+          className="flex min-h-0 flex-col"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (save.isPending) return
+            save.mutate(
+              { key: v.key.trim(), command: v.command.trim(), binary: v.binary?.trim() || undefined, quotaText: v.quotaText?.trim() || undefined, format: v.format || undefined },
+              {
+                onSuccess: (d) => {
+                  toast.success(t('engines.saved', { key: d.key }))
+                  onClose()
+                },
+                onError: (err) => toast.error(err.message),
+              },
+            )
+          }}
+        >
+          <SheetTitle className="shrink-0 px-4 pt-5 pr-14 text-[17px] font-semibold">{isNew ? '添加自定义引擎' : '编辑自定义引擎'}</SheetTitle>
+          <div className="form-popup-body space-y-5 px-4 pb-3">
+            <SheetDescription className="text-[13px]">{t('engines.hint')}</SheetDescription>
+            {isNew && (
+              <div className="space-y-2">
+                <p className="text-[13px] text-muted-foreground">{t('engines.examples')}</p>
+                <div className="flex flex-wrap gap-2">
+                  {examples.map((ex) => (
+                    <Button key={ex.key} type="button" variant="outline" size="sm" onClick={() => setV(ex)}>{ex.key}</Button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <Field id="eng-key" label={t('engines.key')} hint={t('engines.keyHint')}>
+              <Control kind="input" required readOnly={!isNew} pattern="[a-z][a-z0-9\-]{0,23}" autoCapitalize="off" spellCheck={false} placeholder="gemini" value={v.key} onChange={(e) => set({ key: e.target.value })} />
+            </Field>
+            <Field id="eng-cmd" label={t('engines.command')} hint={t('engines.commandHint')}>
+              <Control kind="textarea" required rows={3} autoCapitalize="off" spellCheck={false} placeholder="gemini --yolo --skip-trust -p {prompt} < /dev/null" value={v.command} onChange={(e) => set({ command: e.target.value })} />
+            </Field>
+            <Field id="eng-bin" label={t('engines.binary')} hint={t('engines.binaryHint')}>
+              <Control kind="input" autoCapitalize="off" spellCheck={false} placeholder={v.command.trim().split(/\s+/)[0] ?? ''} value={v.binary ?? ''} onChange={(e) => set({ binary: e.target.value })} />
+            </Field>
+            <Field id="eng-quota" label={t('engines.quota')} hint={t('engines.quotaHint')}>
+              <Control kind="input" autoCapitalize="off" spellCheck={false} placeholder="quota|rate limit|429" value={v.quotaText ?? ''} onChange={(e) => set({ quotaText: e.target.value })} />
+            </Field>
+            <Field id="eng-format" label={t('engines.format')} hint={t('engines.formatHint')}>
+              <Control kind="select" native value={v.format ?? ''} onChange={(e) => set({ format: e.target.value as CustomEngine['format'] })}>
+                <option value="">{t('engines.formatPlain')}</option>
+                <option value="claude">Claude (stream-json)</option>
+                <option value="codex">Codex (json)</option>
+                <option value="opencode">OpenCode (json)</option>
+                <option value="antigravity">Antigravity (stream-json)</option>
+              </Control>
+            </Field>
+          </div>
+          <ActionRow
+            className="shrink-0 px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]"
+            primary={{ type: 'submit', children: t('engines.save'), disabled: !v.key.trim() || !v.command.trim(), busy: save.isPending }}
+            danger={isNew ? undefined : {
+              children: t('engines.remove'),
+              busy: remove.isPending,
+              onClick: () =>
+                remove.mutate(v.key, {
+                  onSuccess: () => {
+                    toast.success(t('engines.removed', { key: v.key }))
+                    onClose()
+                  },
+                  onError: (err) => toast.error(err.message),
+                }),
+            }}
+          />
+        </form>
+      </SheetContent>
+    </Sheet>
+  )
+}
+
