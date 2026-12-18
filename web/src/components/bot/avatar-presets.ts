@@ -35,20 +35,21 @@ export const hairNames = ['齐肩直发','碎短发','双丸子','微卷发']
 export const items = ['迷你皇冠','头戴耳机','盾牌发夹','贝雷帽','扳手发夹','半框眼镜','护目镜','无配饰']
 // Columns: name, background circle, hair, outline, hair shine, hair at ≤20px (more saturated so it reads as a colour block).
 export const palette = [
-  ['PM 紫','#eae6fc','#493750','#281f35','#846889','#4b2a6b'],
-  ['开发蓝','#def0ff','#37466c','#1c243f','#7589bc','#2f55b0'],
-  ['验收绿','#dbf9e7','#30584d','#162f29','#79a58a','#1d7a55'],
-  ['设计粉','#fce2ef','#933f63','#541d3b','#df819e','#c23a6f'],
-  ['运维琥珀','#fff0c5','#815138','#42271f','#ce956c','#a0582a'],
+  ['PM 紫','var(--bg-avatar-pm, #f3eff7)','var(--hair-pm, #583b73)','var(--avatar-stroke, #2d2638)','#846889','var(--hair-pm, #583b73)'],
+  ['开发蓝','var(--bg-avatar-dev, #ebf2fa)','var(--hair-dev, #283e6b)','var(--avatar-stroke, #2d2638)','#7589bc','var(--hair-dev, #283e6b)'],
+  ['验收绿','var(--bg-avatar-qa, #ebf5f0)','var(--hair-qa, #2a5243)','var(--avatar-stroke, #2d2638)','#79a58a','var(--hair-qa, #2a5243)'],
+  ['设计粉','var(--bg-avatar-design, #faf0f4)','var(--hair-design, #853957)','var(--avatar-stroke, #2d2638)','#df819e','var(--hair-design, #853957)'],
+  ['运维棕','var(--bg-avatar-ops, #faf3eb)','var(--hair-ops, #6b4732)','var(--avatar-stroke, #2d2638)','#ce956c','var(--hair-ops, #6b4732)'],
+  ['云端银蓝','var(--bg-avatar-cloud, #eff4f7)','var(--hair-cloud, #4a6583)','var(--avatar-stroke, #2d2638)','#9eb3c7','var(--hair-cloud, #4a6583)'],
 ]
-export const roles = ['PM','开发','验收','设计','运维']
+export const roles = ['PM','开发','验收','设计','运维','云端']
 export const faces = ['圆脸','鹅蛋脸','尖下巴']
 export const eyes = ['圆眼','杏眼','凤眼','星点眼']
 export const skins = [
-  ['瓷白','#fff4ee'],['蜜桃','#ffecdf'],['暖杏','#f6c69d'],['小麦','#d99a70'],['棕褐','#b87959']
+  ['暖奶白','var(--avatar-skin, #fff1e8)'],['蜜桃','#ffecdf'],['暖杏','#f6c69d'],['小麦','#d99a70'],['棕褐','#b87959']
 ]
 export type Look = AvatarLook
-export const presets = roles.map((_,i)=>({hair:[0,1,2,3,1][i],color:i,item:i,face:[0,2,1,0,1][i],skin:[1,1,0,1,2][i],eye:[0,2,0,3,2][i]}))
+export const presets = roles.map((_,i)=>({hair:[0,1,2,3,1,0][i],color:i,item:[0,1,2,3,4,5][i],face:[0,2,1,0,1,1][i],skin:[0,0,0,0,0,0][i],eye:[0,2,0,3,2,0][i]}))
 export function roleIndex(bot:Bot){
   return /devops|运维/i.test(bot.name) || bot.id.endsWith('-ops') ? 4 : roleMap[bot.role]
 }
