@@ -224,25 +224,33 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	a.setPM(pmBot, "working", "理解你的需求")
 	defer a.setPM(pmBot, "idle", "")
 
-	progress, err := a.Store.PostMessage(j.conversation, "pm", "progress", progressBody(0, "", ""))
+	progress, err := a.Store.PostMessage(j.conversation, "pm", "progress", liveBody([]string{"看你说的"}, false, false, false, "", ""))
 	if err != nil {
 		return err
 	}
-	step := 0
-	setStep := func(to int) {
-		if to != step {
-			step = to
-			a.Store.UpdateMessage(progress.ID, progressBody(step, "", ""))
-			a.setPM(pmBot, "working", steps[min(step, len(steps)-1)])
+	// The card lists what PM actually does, one plain line per tool call (activity.go).
+	actions := []string{"看你说的"}
+	writing := false
+	show := func() {
+		a.Store.UpdateMessage(progress.ID, liveBody(actions, writing, false, false, "", ""))
+		label := actions[len(actions)-1]
+		if writing {
+			label = "写回复"
 		}
+		a.setPM(pmBot, "working", label)
 	}
-	w := &replyWriter{store: a.Store, conv: j.conversation, onStart: func() { setStep(writeStep) }}
+	w := &replyWriter{store: a.Store, conv: j.conversation, onStart: func() {
+		if !writing {
+			writing = true
+			show()
+		}
+	}}
 	finished := false
 	defer func() {
 		// A turn that ends early (store error, timeout) still closes its steps and the half-written reply,
 		// so a reloaded chat never shows PM thinking or writing forever.
 		if !finished {
-			a.Store.UpdateMessage(progress.ID, progressBody(len(steps), "", "这次没处理完"))
+			a.Store.UpdateMessage(progress.ID, liveBody(actions, false, true, true, "", "这次没处理完"))
 			w.finish("这次没处理完，你可以再说一次。", "")
 		}
 	}()
@@ -346,10 +354,19 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		w.reasoning = nil
 		msgs = append(msgs, m)
 		for _, tc := range m.ToolCalls {
-			setStep(stepFor(tc.Function.Name))
+			if l := toolActivity(tc.Function.Name, tc.Function.Arguments); l != actions[len(actions)-1] {
+				if len(actions) == 1 && actions[0] == "看你说的" {
+					actions = actions[:0]
+				}
+				actions = append(actions, l)
+			}
+			writing = false
+			show()
 			out, summary := tools.run(tc.Function.Name, tc.Function.Arguments)
 			if summary != "" {
 				did = append(did, summary)
+				actions[len(actions)-1] = summary // what it did, in place of what it set out to do
+				show()
 			}
 			msgs = append(msgs, provider.Message{Role: "tool", ToolCallID: tc.ID, Name: tc.Function.Name, Content: out})
 		}
@@ -368,7 +385,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	if len(did) > 0 {
 		summary = strings.Join(did, "；")
 	}
-	final := progressBody(len(steps), summary, w.notice)
+	final := liveBody(actions, false, w.notice != "", true, summary, w.notice)
 	w.annotate(final)
 	finished = true
 	a.Store.UpdateMessage(progress.ID, final)
@@ -508,6 +525,25 @@ func stepFor(tool string) int {
 		return 2
 	}
 	return 1
+}
+
+// liveBody is the progress card for live steps: done closes it, with the turn's summary or notice.
+func liveBody(actions []string, writing, interrupted, done bool, summary, notice string) map[string]any {
+	st := liveSteps(actions, writing, interrupted)
+	if done && !interrupted {
+		for _, x := range st {
+			x["state"] = "done"
+		}
+		st = append(st, map[string]string{"label": "写回复", "state": "done"})
+	}
+	b := map[string]any{"steps": st, "done": done}
+	if notice != "" {
+		summary = notice
+	}
+	if summary != "" {
+		b["summary"] = summary
+	}
+	return b
 }
 
 func progressBody(active int, summary, notice string) map[string]any {
