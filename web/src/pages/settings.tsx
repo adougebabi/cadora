@@ -59,7 +59,7 @@ export default function SettingsPage() {
           <SettingsTabs label="全局设置" items={tabs} value={section} />
         </div>
       </div>
-      <TabsContent key={section} value={section} className="mx-auto w-full min-w-0 max-w-[calc(var(--ui-card-w-report)+2*var(--ui-space-24))] px-(--ui-space-12) py-(--ui-space-20) sm:px-(--ui-space-24) sm:py-(--ui-space-24)">
+      <TabsContent key={section} value={section} className="w-full min-w-0 px-(--ui-space-12) py-(--ui-space-20) sm:px-(--ui-space-24) sm:py-(--ui-space-24) [&_[data-pattern-card=wide]]:[max-inline-size:none]!">
         <Content />
       </TabsContent>
     </Tabs>

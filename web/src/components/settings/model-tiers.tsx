@@ -3,10 +3,10 @@ import { Link } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { Card, Control, Field } from '@/components/patterns'
+import { Card, Control, Field, Segmented } from '@/components/patterns'
 import { Button } from '@/components/ui/button'
 import { useApiEngines, useEngines, useProvider, useSaveAssist } from '@/lib/queries'
-import type { EngineChoice, TaskSize } from '@/lib/types'
+import type { TaskSize } from '@/lib/types'
 import { demoStorageKey } from '@/mock/config'
 
 const tiers = [
@@ -15,64 +15,91 @@ const tiers = [
   { size: 'large', label: '高难度', hint: '架构重构、复杂算法决策' },
 ] as const
 
-type Tier = { engine: string; model: string; effort: string }
-type ModelTiers = Record<TaskSize, Tier>
+const families = [
+  { value: 'claude', label: 'Claude' },
+  { value: 'codex', label: 'GPT' },
+  { value: 'antigravity', label: 'Gemini' },
+] as const
 
-const modelTiersKey = demoStorageKey('settings:model-tiers')
+type Family = typeof families[number]['value']
+type Tier = { model: string; effort: string }
+type ModelTiers = Record<Family, Record<TaskSize, Tier>>
+
+const legacyTiersKey = demoStorageKey('settings:model-tiers')
+const modelTiersKey = demoStorageKey('settings:model-tiers-by-engine')
 const initial: ModelTiers = {
-  small: { engine: 'codex', model: 'gpt-6-luna', effort: 'medium' },
-  medium: { engine: 'codex', model: 'gpt-6.2-sol', effort: 'medium' },
-  large: { engine: 'codex', model: 'gpt-6.3-astra', effort: 'high' },
+  claude: {
+    small: { model: 'haiku', effort: 'low' },
+    medium: { model: 'sonnet', effort: 'medium' },
+    large: { model: 'opus', effort: 'high' },
+  },
+  codex: {
+    small: { model: 'gpt-6-luna', effort: 'medium' },
+    medium: { model: 'gpt-6.2-sol', effort: 'medium' },
+    large: { model: 'gpt-6.3-astra', effort: 'high' },
+  },
+  antigravity: {
+    small: { model: 'gemini-3.8-flash-high', effort: '' },
+    medium: { model: 'gemini-4-hydrogen', effort: '' },
+    large: { model: 'gemini-4-carbon', effort: '' },
+  },
 }
 
-const suggested: Record<string, string[]> = {
-  codex: ['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.3-astra'],
-  claude: ['haiku', 'sonnet', 'opus'],
-  antigravity: ['gemini-3.8-flash-high', 'gemini-4-hydrogen', 'gemini-4-carbon'],
+const defaultEfforts: Record<Family, string[]> = {
+  claude: ['low', 'medium', 'high', 'xhigh', 'max'],
+  codex: ['minimal', 'low', 'medium', 'high'],
+  antigravity: [],
 }
-
-const defaultEfforts = ['minimal', 'low', 'medium', 'high']
 const effortLabels: Record<string, string> = {
   minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高',
 }
 
 function readTiers(): ModelTiers {
+  const restored = structuredClone(initial)
   try {
-    const saved: Partial<ModelTiers> | null = JSON.parse(localStorage.getItem(modelTiersKey) ?? 'null')
-    const restored = { ...initial }
-    for (const { size } of tiers) {
-      const value = saved?.[size]
-      if (typeof value?.engine === 'string' && typeof value.model === 'string' && typeof value.effort === 'string') {
-        restored[size] = value
+    const value = localStorage.getItem(modelTiersKey)
+    const saved: Partial<Record<Family, Partial<Record<TaskSize, Tier>>>> | null = JSON.parse(value ?? 'null')
+    const legacy: Partial<Record<TaskSize, Tier & { engine: string }>> | null =
+      value === null ? JSON.parse(localStorage.getItem(legacyTiersKey) ?? 'null') : null
+    for (const { value: family } of families) {
+      for (const { size } of tiers) {
+        const oldTier = legacy?.[size]
+        const tier = saved?.[family]?.[size] ?? (oldTier?.engine === family ? oldTier : undefined)
+        if (typeof tier?.model === 'string' && tier.model && typeof tier.effort === 'string') {
+          restored[family][size] = { model: tier.model, effort: tier.effort }
+        }
       }
     }
-    return restored
   } catch {
-    return initial
+    return restored
   }
-}
-
-function effortsFor(engine: string, engines: EngineChoice[]) {
-  return engines.find(item => item.key === engine)?.efforts ?? (engine === 'codex' ? defaultEfforts : [])
+  return restored
 }
 
 export function ModelTiersSettings() {
   const { data: engines = [] } = useEngines()
+  const [family, setFamily] = useState<Family>('codex')
   const [draft, setDraft] = useState(readTiers)
-  const models = new Map(
-    engines.filter(engine => !engine.instance && engine.key !== 'api').map(engine => [
-      engine.key, { label: engine.label, ids: [...new Set([...(suggested[engine.key] ?? []), ...(engine.models ?? [])])] },
-    ]),
-  )
-  if (!models.has('codex')) models.set('codex', { label: 'Codex', ids: suggested.codex })
+  const engine = engines.find(engine => engine.key === family)
+  const models = [...new Set([...Object.values(initial[family]).map(tier => tier.model), ...(engine?.models ?? [])])]
+  const efforts = engine?.efforts ?? defaultEfforts[family]
+  const familyLabel = families.find(option => option.value === family)?.label
+
+  function updateTier(size: TaskSize, change: Partial<Tier>) {
+    setDraft(previous => ({
+      ...previous,
+      [family]: { ...previous[family], [size]: { ...previous[family][size], ...change } },
+    }))
+  }
 
   return (
     <section aria-labelledby="model-defaults" className="space-y-(--ui-space-12)">
       <div>
         <h2 id="model-defaults" className="font-semibold">全局默认模型档位</h2>
-        <p className="mt-1 text-xs text-muted-foreground">项目里的 Bot 选择「默认」时使用此处配置，项目内可单独覆盖</p>
+        <p className="mt-1 text-xs text-muted-foreground">Bot 选择「默认」时，按所属引擎和任务难度使用该档位。项目内可单独覆盖。</p>
       </div>
-      <Card as="div" width="wide">
+      <Card as="div" width="wide" className="@container">
+        <Segmented label="模型系列" value={family} onChange={setFamily} options={families} className="self-start" />
         <form onSubmit={event => {
           event.preventDefault()
           try {
@@ -82,49 +109,38 @@ export function ModelTiersSettings() {
             toast.error('浏览器存储不可用，请检查浏览器设置后重试')
           }
         }}>
-          {tiers.map(({ size, label, hint }) => {
-            const tier = draft[size]
-            const efforts = effortsFor(tier.engine, engines)
-            const currentOption = JSON.stringify([tier.engine, tier.model])
-            return (
-              <fieldset key={size} aria-label={label}
-                className="grid min-w-0 grid-cols-2 items-end gap-x-(--ui-space-8) gap-y-(--ui-space-12) border-b py-(--ui-space-16) first:pt-0 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.6fr)] sm:items-center">
-                <div className="col-span-2 min-w-0 sm:col-span-1">
-                  <h3 className="font-semibold text-foreground">{label}</h3>
-                  <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
-                </div>
-                <Field id={`model-${size}`} label="模型">
-                  <Control kind="select" native aria-label={`${label}模型`} value={currentOption}
-                    onChange={event => {
-                      const [engine, model] = JSON.parse(event.target.value) as [string, string]
-                      const nextEfforts = effortsFor(engine, engines)
-                      const effort = nextEfforts.includes(tier.effort) ? tier.effort
-                        : nextEfforts.includes('medium') ? 'medium' : nextEfforts[0] ?? ''
-                      setDraft(previous => ({ ...previous, [size]: { engine, model, effort } }))
-                    }}>
-                    {!models.get(tier.engine)?.ids.includes(tier.model) && <option value={currentOption}>{tier.model}</option>}
-                    {[...models].filter(([, group]) => group.ids.length).map(([key, group]) => (
-                      <optgroup key={key} label={group.label}>
-                        {group.ids.map(model => <option key={model} value={JSON.stringify([key, model])}>{model}</option>)}
-                      </optgroup>
-                    ))}
-                  </Control>
-                </Field>
-                <Field id={`effort-${size}`} label="思考强度" className="mt-0!">
-                  <Control kind="select" native aria-label={`${label}思考强度`} value={tier.effort}
-                    disabled={!efforts.length}
-                    onChange={event => {
-                      const effort = event.target.value
-                      setDraft(previous => ({ ...previous, [size]: { ...tier, effort } }))
-                    }}>
-                    {!efforts.includes(tier.effort) && <option value={tier.effort}>{tier.effort || '由引擎决定'}</option>}
-                    {efforts.map(effort => <option key={effort} value={effort}>{effortLabels[effort] ?? effort}</option>)}
-                  </Control>
-                </Field>
-              </fieldset>
-            )
-          })}
-          <div className="flex justify-end pt-(--ui-space-16)">
+          <div className="space-y-(--ui-space-16)">
+            {tiers.map(({ size, label, hint }) => {
+              const tier = draft[family][size]
+              const effort = efforts.includes(tier.effort) ? tier.effort : ''
+              return (
+                <fieldset key={size} aria-labelledby={`tier-label-${size}`}
+                  className="grid min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,1fr)] items-end gap-x-(--ui-space-8) gap-y-(--ui-space-8) @min-[560px]:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,0.75fr)] @min-[560px]:items-center @min-[560px]:gap-x-(--ui-space-16)">
+                  <div className="col-span-2 min-w-0 @min-[560px]:col-span-1">
+                    <h3 id={`tier-label-${size}`} className="font-semibold text-foreground">{label}</h3>
+                    <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
+                  </div>
+                  <Field id={`${family}-model-${size}`} label="模型">
+                    <Control kind="select" native aria-label={`${familyLabel} ${label}模型`} value={tier.model}
+                      onChange={event => updateTier(size, { model: event.target.value })}>
+                      {!models.includes(tier.model) && <option value={tier.model}>{tier.model}</option>}
+                      {models.map(model => <option key={model} value={model}>{model}</option>)}
+                    </Control>
+                  </Field>
+                  <Field id={`${family}-effort-${size}`} label="思考强度" className="mt-0!">
+                    <Control kind="select" native aria-label={`${familyLabel} ${label}思考强度`} value={effort}
+                      disabled={!efforts.length}
+                      onChange={event => updateTier(size, { effort: event.target.value })}>
+                      <option value="">{efforts.length ? '引擎默认' : '自动'}</option>
+                      {efforts.map(value => <option key={value} value={value}>{effortLabels[value] ?? value}</option>)}
+                    </Control>
+                  </Field>
+                </fieldset>
+              )
+            })}
+          </div>
+          <div className="mt-(--ui-space-20) flex flex-wrap items-center justify-end gap-(--ui-space-12) border-t pt-(--ui-space-16)">
+            {!efforts.length && <p className="mr-auto text-xs text-muted-foreground">思考强度由 {engine?.label ?? 'Antigravity'} 管理</p>}
             <Button type="submit" size="touch">保存全局档位</Button>
           </div>
         </form>
@@ -173,4 +189,3 @@ function AssistEngine() {
     </details>
   )
 }
-
