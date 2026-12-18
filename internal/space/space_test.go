@@ -105,7 +105,7 @@ if [ $n -ge 2 ]; then echo hi > greeting.txt; else echo bye > greeting.txt
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	node := &space.Node{Dir: nodeDir, Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)}
-	go node.Run(ctx)
+	startNode(t, ctx, node)
 
 	waitFor := func(state string) *model.Task {
 		deadline := time.Now().Add(30 * time.Second)
@@ -203,7 +203,7 @@ screenshots:
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go (&space.Node{Dir: nodeDir, Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)}).Run(ctx)
+	startNode(t, ctx, &space.Node{Dir: nodeDir, Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)})
 	deadline := time.Now().Add(60 * time.Second)
 	for {
 		got, _ := st.Task(task.ID)
@@ -300,7 +300,7 @@ else f=$(printf '%s' "$TASK_PROMPT" | grep -o '/[^（）]*/prototype/index.html'
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go (&space.Node{Dir: nodeDir, Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)}).Run(ctx)
+	startNode(t, ctx, &space.Node{Dir: nodeDir, Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)})
 	wait := func(id, state string) *model.Task {
 		deadline := time.Now().Add(40 * time.Second)
 		for {
@@ -473,7 +473,7 @@ func TestPluginEngineEndToEnd(t *testing.T) {
 	task, _ := st.CreateTask("demo", store.NewTask{Title: "make it loud", Bot: bot.ID})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go (&space.Node{Dir: nodeDir, Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)}).Run(ctx)
+	startNode(t, ctx, &space.Node{Dir: nodeDir, Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)})
 	deadline := time.Now().Add(30 * time.Second)
 	for {
 		got, _ := st.Task(task.ID)
@@ -541,7 +541,7 @@ func TestKnowledgeFlow(t *testing.T) {
 	st.AssignSpace("demo", cfg.SpaceID)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go (&space.Node{Dir: nodeDir, Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)}).Run(ctx)
+	startNode(t, ctx, &space.Node{Dir: nodeDir, Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)})
 
 	until := func(what string, ok func() bool) {
 		t.Helper()
@@ -646,7 +646,7 @@ func TestTwoSpacesSerialMerge(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		go (&space.Node{Dir: filepath.Join(tmp, name), Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)}).Run(ctx)
+		startNode(t, ctx, &space.Node{Dir: filepath.Join(tmp, name), Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)})
 	}
 	// Auto-merge needs every criterion proved by a check.
 	proved := func(file string) ([]model.Criterion, []model.Check) {
@@ -732,7 +732,7 @@ func TestParallelTasksOnOneFileAllLand(t *testing.T) {
 		t.Fatal(err)
 	}
 	st.AssignSpace("demo", cfg.SpaceID)
-	go (&space.Node{Dir: filepath.Join(tmp, "vps"), Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)}).Run(ctx)
+	startNode(t, ctx, &space.Node{Dir: filepath.Join(tmp, "vps"), Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)})
 	var ids []string
 	for _, name := range []string{"a", "b", "c"} {
 		b, _ := st.AddBot("demo", "dev", "bot-"+name, "script")

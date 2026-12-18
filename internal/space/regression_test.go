@@ -85,7 +85,7 @@ echo done`
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	node := &space.Node{Dir: nodeDir, Cfg: cfg, Version: "test", Log: log.New(io.Discard, "", 0)}
-	go node.Run(ctx)
+	startNode(t, ctx, node)
 
 	deadline := time.Now().Add(60 * time.Second)
 	var res *model.AcceptanceResult

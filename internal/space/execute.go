@@ -88,7 +88,8 @@ func (n *Node) execute(parent context.Context, spec store.RunSpec) {
 	n.Log.Printf("%s: %s — %s", spec.RunID, result.Outcome, result.Summary)
 	if spec.Kind == "integrate" && result.Merged {
 		// The target branch moved: its knowledge may have changed.
-		go n.syncKnowledge(parent, store.KnowledgeWant{ProjectID: spec.ProjectID, Repo: spec.Repo.URL, Target: spec.Repo.Target})
+		want := store.KnowledgeWant{ProjectID: spec.ProjectID, Repo: spec.Repo.URL, Target: spec.Repo.Target}
+		n.wg.Go(func() { n.syncKnowledge(parent, want) })
 	}
 }
 
