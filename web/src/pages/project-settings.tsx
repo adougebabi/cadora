@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { Box, ChevronDown, GitBranch, Info, MessageSquare, Bot as BotIcon, MoreHorizontal, Plus, RotateCw } from 'lucide-react'
+import { Box, ChevronDown, GitBranch, Info, Loader2, MessageSquare, Bot as BotIcon, MoreHorizontal, Plus, RotateCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Action, ActionRow, Card, Control, Field, ListRow, SwitchField } from '@/components/patterns'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -46,29 +46,29 @@ export default function ProjectSettingsPage() {
   const failures = checks.data?.reduce((count, check) => count + failedChecks(check).length, 0)
   const countLabel = total === undefined ? '' : ` (${total})`
   const settingsTabs = [
-    { value: 'members', label: `成员与 Bot${countLabel}`, shortLabel: `成员${countLabel}`, accessibleLabel: `成员与 Bot${countLabel}` },
-    { value: 'workflow', label: '流程与策略', shortLabel: '策略', accessibleLabel: '流程与策略' },
+    { value: 'members', label: `成员与 Bot${countLabel}` },
+    { value: 'workflow', label: '流程与策略' },
     {
-      value: 'repository', label: '仓库与接入检查', shortLabel: failures ? `检查 (${failures})` : '检查',
+      value: 'repository', label: '仓库与接入检查',
       accessibleLabel: failures ? `仓库与接入检查 · ${failures} 项异常` : '仓库与接入检查',
       suffix: failures ? <span aria-hidden className="hidden rounded-full bg-(--ui-danger-soft) px-1.5 text-xs text-destructive min-[769px]:inline">{failures}</span> : undefined,
     },
-    { value: 'quota', label: '额度与用量', shortLabel: '额度', accessibleLabel: '额度与用量' },
+    { value: 'quota', label: '额度与用量' },
   ]
   const selectTab = (next: ProjectSettingsTab) =>
     void navigate({ search: { tab: next === 'members' ? undefined : next }, replace: true })
   const recheckButton = (
-    <Action variant={desktop ? "primary" : "secondary"} busy={recheck.isPending} disabled={!project.data} onClick={() => recheck.mutate(undefined, {
+    <Button variant="outline" size="header" aria-busy={recheck.isPending || undefined} disabled={!project.data || recheck.isPending} onClick={() => recheck.mutate(undefined, {
       onSuccess: () => toast.success('已发起接入检查'),
       onError: error => toast.error(error.message),
     })}>
-      <RotateCw />重新检查
-    </Action>
+      {recheck.isPending ? <Loader2 className="animate-spin" /> : <RotateCw />}重新检查
+    </Button>
   )
   const addButton = (
-    <Action id="add-bot" variant={desktop ? "primary" : "secondary"} disabled={!project.data} onClick={() => setAdding(true)}>
+    <Button id="add-bot" variant="outline" size="header" disabled={!project.data} onClick={() => setAdding(true)}>
       <Plus />{desktop ? '添加 Bot' : '添加'}
-    </Action>
+    </Button>
   )
   return (
     <Tabs value={currentTab} onValueChange={selectTab} className="min-h-svh min-w-0 gap-0 pb-10">
@@ -85,9 +85,14 @@ export default function ProjectSettingsPage() {
               </Button>
             </header>
           </div>
-        ) : <MobilePageHeader testId="project-settings-bar" title={t('settings.project')} actions={currentTab === 'members' ? addButton : recheckButton} />}
+        ) : <MobilePageHeader testId="project-settings-bar" title={t('settings.project')} actions={
+          <div className="flex items-center gap-2">
+            {currentTab === 'members' && addButton}
+            {recheckButton}
+          </div>
+        } />}
         <div className={settingsWidth}>
-          <SettingsTabs label={t('settings.project')} items={settingsTabs} value={currentTab} compactOnMobile />
+          <SettingsTabs label={t('settings.project')} items={settingsTabs} value={currentTab} />
         </div>
       </div>
       <QueryView
@@ -238,15 +243,13 @@ function BotRow({ bot, spaceName, runningTaskId, updating, onEnabledChange }: {
             <span className="truncate" title={bot.name}>{bot.name}</span>
             <span className={cn('shrink-0 rounded-sm px-1.5 text-xs', roleBadge[bot.role])}>{bot.role === 'pm' ? '需求统筹' : t(`role.${bot.role}`)}</span>
           </span>
-          <span className="flex flex-wrap items-baseline gap-x-3 text-xs text-muted-foreground">
-            <span className="min-w-0 truncate" title={currentBinding}>{currentBinding}</span>
-            {runningTaskId && (
-              <span className="inline-flex items-center gap-1.5">
-                <StatusDot tone="info" />
-                {t('botList.running', { task: runningTaskId })}
-              </span>
-            )}
-          </span>
+          <span className="block truncate text-xs text-muted-foreground" title={currentBinding}>{currentBinding}</span>
+          {runningTaskId && (
+            <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
+              <StatusDot tone="info" />
+              <span className="truncate" title={runningTaskId}>{t('botList.running', { task: runningTaskId })}</span>
+            </span>
+          )}
         </span>
       </button>
       <SwitchField

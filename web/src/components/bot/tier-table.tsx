@@ -56,6 +56,8 @@ export function TierTable({ bot, engine }: { bot: Bot; engine?: EngineChoice }) 
 
   const suggestions = SUGGESTED_MODELS[key] ?? {}
   const models = [...new Set([...Object.keys(suggestions), ...(engine?.models ?? [])])].filter(Boolean)
+  const savedModels = [...new Set(SIZES.map(size => bot.tiers?.[size]?.model))]
+    .filter((model): model is string => !!model && !models.includes(model))
   const efforts = engine?.efforts ?? []
   const freeEffort = !engine?.builtin
   const defaultLabel = t('bot.tierDefault')
@@ -66,6 +68,7 @@ export function TierTable({ bot, engine }: { bot: Bot; engine?: EngineChoice }) 
       label: model,
       description: t('bot.tierModelHint.' + (suggestions[model] ?? 'available')),
     })),
+    ...savedModels.map(model => ({ value: 'model:' + model, label: model })),
     { value: 'custom', label: t('bot.tierCustom'), description: t('bot.tierModelHint.custom') },
   ]
   const draft = { ...bot.tiers }
@@ -100,7 +103,7 @@ export function TierTable({ bot, engine }: { bot: Bot; engine?: EngineChoice }) 
         const difficulty = t(`board.difficulty.${size}`)
         const model = draft[size]?.model ?? ''
         const effort = draft[size]?.effort ?? ''
-        const isCustom = custom[size] || (model !== '' && !models.includes(model))
+        const isCustom = custom[size]
         const effortOptions = [
           { value: '', label: defaultLabel },
           ...[...new Set([...efforts, ...(effort ? [effort] : [])])].map(value => ({ value, label: value })),

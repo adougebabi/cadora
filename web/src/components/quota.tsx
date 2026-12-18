@@ -321,7 +321,7 @@ export function ProjectQuotaSection({ projectId }: { projectId: string }) {
             {q.isError && <QuotaError error={q.error} onRetry={() => q.refetch()} />}
             <p className="text-xs text-muted-foreground wrap-anywhere"><WindowRange window={data.window} /></p>
             {!visible.length && <p className="text-sm text-muted-foreground">这个项目在所选时间窗没有引擎实例记录</p>}
-            <ul className="grid min-w-0 gap-3 md:grid-cols-2" data-quota-grid>
+            <ul className="grid min-w-0 gap-3 min-[769px]:grid-cols-2" data-quota-grid>
               {visible.slice(0, 2).map(account => (
                 <li key={accountKey(account)} className="min-w-0"><InstanceCard account={account} projectId={projectId} /></li>
               ))}
