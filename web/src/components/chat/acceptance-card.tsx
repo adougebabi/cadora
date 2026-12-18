@@ -4,8 +4,9 @@ import { Dialog as BaseDialog } from '@base-ui/react/dialog'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { useProjects, useTask, useTaskAction } from '@/lib/queries'
 import { api } from '@/lib/backend'
+import { ApiError } from '@/lib/http'
 import { commitHref } from '@/lib/repo-links'
-import { failedItems, formatElapsed, progressText, readAcceptance as readAcceptanceResult, unverifiedItems } from '@/lib/acceptance'
+import { acceptanceComparison, failedItems, formatElapsed, progressText, unverifiedItems } from '@/lib/acceptance'
 import type { AcceptanceItem, AcceptanceResult, Bot, ResultCardMessage, Task } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { ChatCard, ChatCardActions, ChatCardBody, ChatCardInset, ChatCardText, ChatCardTitle, ChatStatusHead } from './card'
@@ -83,13 +84,12 @@ function descriptionFor(item: AcceptanceItem, criteria: Task['criteria'], report
   }
 }
 
-export function acceptanceDecision(m: ResultCardMessage, task?: Task) {
-  if (!m.conversationId.startsWith('group:') || m.phase !== 'result' || m.development || m.unverifiedMerge) return
-  const result = readAcceptanceResult(m.acceptanceResult)
-  if (result?.state !== 'passed' || m.unverified || result.unverified || unverifiedItems(result).length) return
-  const explicit = m.actions?.some(action => action.id === 'merge')
-  const currentManualRun = result.runId && result.runId === task?.acceptanceResult?.runId && m.acceptanceResult?.autoMerge === false
-  if (explicit || currentManualRun) return result
+function ComparisonImage({ image }: { image: NonNullable<ResultCardMessage['evidence']>[number] }) {
+  const [failed, setFailed] = useState(false)
+  return failed
+    ? <span className="grid aspect-video place-items-center text-(length:--ui-text-3) text-muted-foreground">截图加载失败</span>
+    : <img className="aspect-video w-full object-cover object-top" src={api.artifactUrl(image.artifactId!)}
+        alt={image.label} onError={() => setFailed(true)} />
 }
 
 export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick, decisionAuthor }: Props) {
@@ -119,7 +119,9 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick,
     (m.acceptanceResult?.autoMerge == null && listed?.autoMerge == null)
   )
   const needsCriteria = !task?.criteria?.length && items.some(item => !businessText(item.description))
-  const detail = useTask(m.taskId, needsMerge || needsCriteria).data
+  const needsDecisionTask = !!decisionAuthor && (!task || (task.state === 'awaiting_merge' && !task.acceptanceResult))
+  const taskDetail = useTask(m.taskId, needsMerge || needsCriteria || needsDecisionTask)
+  const detail = taskDetail.data
   const latest = detail?.acceptanceResult
   const matching = runId && latest?.runId === runId ? latest : undefined
   const sha = result.mergeSha || matching?.mergeSha || listed?.mergeSha
@@ -152,6 +154,7 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick,
           <p>{result.summary} {formatElapsed(result.elapsedSec)}</p>
           {checks}
           {m.acceptance?.checks.map(c => <p key={c.id}>{c.id} · {c.status} {c.summary}</p>)}
+          {decisionAuthor && m.evidence?.filter(e => e.kind === 'screenshotIssue').map(e => <p key={e.label} className="text-warning-ink">{e.label}</p>)}
           {!passed && !screenshots?.length && <p>本次验收未提供截图</p>}
           {screenshots?.map(e => <figure key={e.artifactId}><figcaption>{e.label}</figcaption><img src={api.artifactUrl(e.artifactId!)} alt={e.label} className="mt-1 w-full rounded-lg border" /></figure>)}
         </DialogContent>
@@ -166,43 +169,62 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick,
   )
 
   if (decisionAuthor) {
-    const current = task?.state === 'done' ? task : decision.data ?? task ?? detail
-    const handled = decision.isSuccess || (current && current.state !== 'awaiting_merge')
+    const current = [decision.data, detail, task].reduce<Task | undefined>((latest, candidate) =>
+      candidate && (!latest || candidate.updatedAt > latest.updatedAt) ? candidate : latest, undefined)
+    const latestRun = current?.acceptanceResult?.runId
+    const superseded = !!(latestRun && runId && latestRun !== runId)
+    const status = superseded ? '已有新的验收结果'
+      : current?.state === 'done' ? '已合并'
+      : current?.state === 'integrating' ? '正在合并'
+      : current?.state === 'verifying' ? '正在重新验收'
+      : current?.state === 'canceled' ? '任务已取消'
+      : current?.state === 'parked' || current?.state === 'paused' ? '任务已暂停'
+      : current && current.state !== 'awaiting_merge' ? '已处理'
+      : undefined
     const title = m.taskTitle || current?.title || m.headline
-    const approved = items.length ? items.filter(item => item.passed && item.status !== 'skip').length : undefined
-    const comparisons = (['before', 'after'] as const).map(side => screenshots?.find(image => image.comparison === side))
+    const approved = items.length ? items.filter(item => item.passed && item.status !== 'skip').length
+      : report?.checks.filter(check => check.status === 'pass').length
+    const summary = [approved === undefined ? result.summary : `${approved} 项检查通过`, '无未验证项'].filter(Boolean).join(' · ')
+    const comparison = acceptanceComparison(screenshots)
     const taskChip = <TaskChip id={m.taskId} task={current ?? undefined} onClick={onTaskClick} onOpenChange={fresh} />
-    const choose = (id: string) => decision.mutate({ taskId: m.taskId, action: id })
+    const choose = (id: string) => decision.mutate({ taskId: m.taskId, action: id, acceptanceRun: runId })
+    const actionError = decision.error instanceof ApiError && decision.error.code === 'ACCEPTANCE_CHANGED'
+      ? '验收结果已更新，请查看当前任务'
+      : '操作未完成，请重试'
     return (
       <ChatCard data-core-card="acceptance" busy={decision.isPending}>
         <ChatStatusHead {...decisionAuthor} at={m.at} label="验收通过" icon={Check} tone="success" />
-        {handled ? (
-          <p role="status" className="truncate text-(length:--ui-text-3)" title={title}>
-            {taskChip}{' '}{title} · {current?.state === 'done' ? '已合并' : current?.state === 'integrating' ? '正在合并' : '已处理'}
-          </p>
+        {status ? (
+          <div role="status" className="flex min-w-0 items-center gap-(--ui-space-4) text-(length:--ui-text-3)">
+            {taskChip}
+            <span className="min-w-0 truncate" title={title}>{title}</span>
+            <span className="ms-auto shrink-0">{status}</span>
+          </div>
         ) : (
           <>
             <div className="flex min-w-0 items-start gap-(--ui-space-4)">
               {taskChip}
               <p className="line-clamp-2 min-w-0 font-semibold text-foreground" title={title}>{title}</p>
             </div>
-            <DialogTrigger handle={reportDialog} data-inline-ref
-              className="w-fit max-w-full rounded-sm text-start text-(length:--ui-text-3) text-muted-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-              aria-label="查看验收报告">
-              {approved === undefined ? result.summary : `${approved} 项检查通过`}{(approved !== undefined || result.summary) && ' · '}无未验证项
+            <DialogTrigger handle={reportDialog} data-inline-ref title={summary}
+              className="w-fit max-w-full truncate rounded-sm text-start text-(length:--ui-text-3) text-muted-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+              aria-label={`查看验收报告 · ${summary}`}>
+              {summary}
             </DialogTrigger>
-            {comparisons.every(Boolean) && (
+            {comparison ? (
               <div className="grid w-full max-w-(--ui-card-w-min) grid-cols-2 gap-(--ui-space-8)">
-                {comparisons.map((image, i) => image && (
-                  <figure key={image.comparison} className="grid min-w-0 gap-(--ui-space-4)">
-                    <figcaption className="text-(length:--ui-text-3) font-medium text-foreground">{i === 0 ? '改动前 (Before)' : '改动后 (After)'}</figcaption>
-                    <DialogTrigger handle={reportDialog} className="overflow-hidden rounded-(--ui-radius-control) outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`查看${image.label}`}>
-                      <img className="aspect-video w-full object-cover object-top" src={api.artifactUrl(image.artifactId!)} alt={image.label} />
-                    </DialogTrigger>
+                {(['before', 'after'] as const).map(side => {
+                  const image = comparison[side]
+                  const label = side === 'before' ? '改动前 (Before)' : '改动后 (After)'
+                  return <figure key={side} className="grid min-w-0 content-start gap-(--ui-space-4)">
+                    <figcaption className="text-(length:--ui-text-3) font-medium text-foreground">{label}</figcaption>
+                    {image ? <DialogTrigger handle={reportDialog} className="overflow-hidden rounded-(--ui-radius-control) outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`查看${label}截图`}>
+                      <ComparisonImage key={image.artifactId} image={image} />
+                    </DialogTrigger> : <span className="text-(length:--ui-text-3) text-muted-foreground">未提供截图</span>}
                   </figure>
-                ))}
+                })}
               </div>
-            )}
+            ) : <p className="text-(length:--ui-text-3) text-muted-foreground">本次验收未提供前后对比截图</p>}
             <ChatCardActions className="border-t pt-(--ui-space-8)"
               others={[
                 ...(m.actions ?? []).filter(action => action.id !== 'merge').map(action => ({
@@ -210,8 +232,11 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick,
                 })),
                 ...(onTaskClick ? [{ size: 'compact' as const, children: '查看任务', onClick: () => onTaskClick(m.taskId) }] : []),
               ]}
-              primary={{ size: 'compact', children: '确认并合并', busy: decision.isPending && decision.variables.action === 'merge', disabled: decision.isPending && decision.variables.action !== 'merge', onClick: () => choose('merge') }} />
-            {decision.isError && <p role="alert" className="text-destructive">操作未完成，请重试</p>}
+              primary={{ size: 'compact', children: '确认并合并', busy: decision.isPending && decision.variables.action === 'merge', disabled: !current || (decision.isPending && decision.variables.action !== 'merge'), onClick: () => choose('merge') }} />
+            {!current && (taskDetail.isError
+              ? <p role="alert" className="text-destructive">无法获取任务状态，<button type="button" className="underline" onClick={() => void taskDetail.refetch()}>重试</button></p>
+              : <p role="status" className="text-(length:--ui-text-3) text-muted-foreground">正在读取任务状态</p>)}
+            {decision.isError && <p role="alert" className="text-destructive">{actionError}</p>}
           </>
         )}
         {dialogs}

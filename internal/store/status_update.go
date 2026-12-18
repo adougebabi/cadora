@@ -10,6 +10,13 @@ type statusUpdate struct {
 	summary string
 }
 
+type statusAnomaly struct {
+	Title   string `json:"title"`
+	Summary string `json:"summary"`
+	Base    string `json:"base,omitempty"`
+	Head    string `json:"head,omitempty"`
+}
+
 const (
 	statusMilestone = "milestone"
 	statusAbnormal  = "abnormal"

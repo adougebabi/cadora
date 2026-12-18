@@ -633,6 +633,13 @@ interface ReplyStatus {
 interface StatusUpdateFields {
   level?: 'milestone' | 'abnormal' | 'process'
   statusSummary?: string
+  anomaly?: {
+    title: string
+    summary: string
+    base?: string
+    head?: string
+    conflicts?: Record<string, string[]>
+  }
 }
 
 interface PMChoice {

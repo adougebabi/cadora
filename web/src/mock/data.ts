@@ -113,12 +113,6 @@ const knowledgeTask: Task & { areas: string[]; brief: string } = {
   deps: ['T-91183'], reworkCount: 0, updatedAt: min(8), flags: [],
 }
 
-const guideDecisionTask: Task = {
-  id: 'T-91324', projectId: 'cadora', kind: 'dev', botId: 'cad-dev', state: 'awaiting_merge',
-  title: '交付指引默认收起多余条目', branch: 'cadora/T-91324', targetBranch: 'dev',
-  deps: [], criteria: [], reworkCount: 0, updatedAt: now, flags: [],
-}
-
 const exportPresetTask = {
   id: 'T-91417', projectId: 'cadora', kind: 'dev', state: 'awaiting_merge',
   title: '为预览导出提供尺寸预设', botId: 'cad-dev',
@@ -144,6 +138,24 @@ const exportPresetReport = {
     criteria: [c.id], passed: c.status === 'pass', reason: c.status === 'unverified' ? '本次验收没有覆盖该项' : '',
   })),
 } satisfies AcceptanceResult
+
+const knowledgeChecks = [
+  '首次打开 PC 指引页，导航顺序与移动端一致',
+  '每组默认最多显示 3 条，超出时显示“展开本组”',
+  '点击“展开本组”后展开组内所有条目',
+  '顶部标题保持单行，没有重复副标题',
+].map((description, i) => ({ no: i + 1, id: 'C' + (i + 1), description, passed: true, status: 'pass', reason: '' }))
+
+const guideDecisionTask: Task = {
+  id: 'T-91324', projectId: 'cadora', kind: 'dev', botId: 'cad-dev', state: 'awaiting_merge',
+  title: '交付指引默认收起多余条目', branch: 'cadora/T-91324', targetBranch: 'dev',
+  deps: [], criteria: [], reworkCount: 0, updatedAt: now, flags: [],
+  acceptanceResult: { runId: 'R-91324', state: 'passed', total: 6, unverified: 0, autoMerge: false, targetBranch: 'dev', items: [
+    ...knowledgeChecks,
+    { no: 5, id: 'C5', description: '窄屏折叠后仍可展开整组指引', passed: true, reason: '' },
+    { no: 6, id: 'C6', description: '展开指引时保留原滚动位置', passed: true, reason: '' },
+  ] },
+}
 
 const investigation = {
   id: 'T-91246', title: '排查工作区切换时的批次残留',
@@ -599,13 +611,6 @@ function reviewMessages(conversationId: string): Message[] {
   ]
 }
 
-const knowledgeChecks = [
-  '首次打开 PC 指引页，导航顺序与移动端一致',
-  '每组默认最多显示 3 条，超出时显示“展开本组”',
-  '点击“展开本组”后展开组内所有条目',
-  '顶部标题保持单行，没有重复副标题',
-].map((description, i) => ({ no: i + 1, id: 'C' + (i + 1), description, passed: true, status: 'pass', reason: '' }))
-
 const dispatchMinutes: Record<string, number> = { 'T-91092': 12, 'T-91108': 8, 'T-91119': 6 }
 
 const quotaReminder = inbox.find(item => item.kind === 'quota')!
@@ -785,11 +790,7 @@ export const messages: Message[] = [
   { id: 'cad-guide-acceptance', conversationId: 'group:cadora', author: 'bot:cad-qa', at: now,
     kind: 'result', taskId: guideDecisionTask.id, taskTitle: guideDecisionTask.title, phase: 'result', outcome: 'pass',
     headline: '我已通过 6 项检查，交付指引可以合并。',
-    acceptanceResult: { runId: 'R-91324', state: 'passed', total: 6, unverified: 0, autoMerge: false, targetBranch: 'dev', items: [
-      ...knowledgeChecks,
-      { no: 5, id: 'C5', description: '窄屏折叠后仍可展开整组指引', passed: true, reason: '' },
-      { no: 6, id: 'C6', description: '展开指引时保留原滚动位置', passed: true, reason: '' },
-    ] },
+    acceptanceResult: guideDecisionTask.acceptanceResult,
     evidence: [
       { kind: 'screenshot', comparison: 'before', label: '改动前 · 默认展示 5 条', artifactId: 'knowledge-actual' },
       { kind: 'screenshot', comparison: 'after', label: '改动后 · 默认展示 3 条', artifactId: 'knowledge-expected' },
