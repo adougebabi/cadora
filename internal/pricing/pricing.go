@@ -64,6 +64,12 @@ var builtin = map[string]Price{
 	"deepseek-flash":      {Input: 0.30, Output: 1.20, CacheRead: 0.006, CacheWrite: 0.30},
 	"deepseek-v4-pro":     {Input: 1.32, Output: 3.96, CacheRead: 0.044, CacheWrite: 1.32},
 	"deepseek-pro":        {Input: 1.32, Output: 3.96, CacheRead: 0.044, CacheWrite: 1.32},
+
+	// ---------- MiniMax ----------
+	"minimax-m3.1-flash": {Input: 0.15, Output: 0.60, CacheRead: 0.015, CacheWrite: 0.15},
+	"minimax-3.1-flash":  {Input: 0.15, Output: 0.60, CacheRead: 0.015, CacheWrite: 0.15},
+	"minimax-3.1flash":   {Input: 0.15, Output: 0.60, CacheRead: 0.015, CacheWrite: 0.15},
+	"minimax-m2.5":       {Input: 0.30, Output: 1.20, CacheRead: 0.03, CacheWrite: 0.30},
 }
 
 // sortedKeys orders longest keys first so "gpt-5-mini" and "gpt-5-codex" match before "gpt-5".
@@ -157,6 +163,24 @@ func Calculate(model string, totalIn, out, cacheRead, cacheWrite int64) (float64
 	p, ok := Lookup(model)
 	if !ok {
 		return 0, false
+	}
+	return Compute(p, totalIn, out, cacheRead, cacheWrite), true
+}
+
+// CalculateWithRates computes USD cost using explicit per-million-token rates when > 0, falling back
+// to the built-in price table otherwise.
+func CalculateWithRates(model string, totalIn, out, cacheRead, cacheWrite int64, priceIn, priceOut float64) (float64, bool) {
+	if priceIn <= 0 && priceOut <= 0 {
+		return Calculate(model, totalIn, out, cacheRead, cacheWrite)
+	}
+	p := Price{Input: priceIn, Output: priceOut, CacheRead: priceIn, CacheWrite: priceIn}
+	if tp, ok := Lookup(model); ok {
+		if tp.CacheRead > 0 {
+			p.CacheRead = tp.CacheRead
+		}
+		if tp.CacheWrite > 0 {
+			p.CacheWrite = tp.CacheWrite
+		}
 	}
 	return Compute(p, totalIn, out, cacheRead, cacheWrite), true
 }

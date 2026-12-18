@@ -23,6 +23,9 @@ func TestLookupAndNormalize(t *testing.T) {
 		{"openai/gpt-5.2-codex", true, 1.75, 14.00},
 		{"deepseek-v4.1-flash", true, 0.30, 1.20},
 		{"deepseek-pro", true, 1.32, 3.96},
+		{"minimax-3.1flash", true, 0.15, 0.60},
+		{"MiniMax-M3.1-Flash", true, 0.15, 0.60},
+		{"minimax-m2.5", true, 0.30, 1.20},
 		{"unknown-local-model", false, 0, 0},
 		{"", false, 0, 0},
 	}
