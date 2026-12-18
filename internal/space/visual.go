@@ -122,7 +122,8 @@ func visualBrief(dir, criteria string) string {
 ## 界面取证（独立于标准判断）
 检查 diff 和全部标准，逐一列出受影响的页面、组件、交互状态，包括脚本已覆盖的位置。只为上面要求判断的标准写 criteria，没有则写 []。
 %s
-在 %s 下用一个 Node 脚本运行 Playwright（可从工作区 web/node_modules 加载），逐处调用：
+在 %s 下用一个 Node 脚本运行 Playwright，浏览器只用同目录 browser.cjs 启动的空间自带 Chromium；逐处调用：
+const launch = require('./browser.cjs'); const browser = await launch()
 const capture = require('./capture.cjs')
 await capture({page:'实际路由，含开头 /、查询串和 hash，不含域名',component:'组件名称',state:'可见状态',fix:true,compare:true}, async ({width,before}) => {
   // 每次新建 page，viewport.width 用 width，高度按设备设置。返回后自动关页。
