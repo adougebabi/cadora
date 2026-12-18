@@ -1,51 +1,100 @@
 import { useIsDesktop } from '@/lib/use-desktop'
-import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
+import { SettingsTabs } from '@/components/ui/settings-tabs'
+import { Tabs, TabsContent } from '@/components/ui/tabs'
+import type { ProjectSettingsTab } from '@/router'
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { AvatarDialog } from '@/components/bot/avatar-builder'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { MessageSquare, Bot as BotIcon, ChevronRight, ClipboardCheck, GitBranch, Info, Minus, MoreHorizontal, Plus, Server, TriangleAlert } from 'lucide-react'
+import { Box, ChevronDown, GitBranch, Info, Loader2, MessageSquare, Bot as BotIcon, MoreHorizontal, Plus, RotateCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Action, ActionRow, Card, Chip, Control, Field, ListRow, Segmented, SwitchField } from '@/components/patterns'
+import { Action, ActionRow, Card, Control, Field, ListRow, SwitchField } from '@/components/patterns'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { EmptyState, ErrorState, Pill, QueryView, Section, StatusDot } from '@/components/common'
+import { EmptyState, ErrorState, QueryView, StatusDot } from '@/components/common'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { ProjectQuotaSection } from '@/components/quota'
 import { AddBotSheet } from '@/components/bot/add-bot'
 import { DeleteBotDialog, Note, useBotWork, useDeleteFlow } from '@/components/bot/delete-bot'
 import { useBotBinding } from '@/store/ui'
-import { useBranches, useDocsCheck, useProject, useSaveSettings, useSetTargetBranch, useSpaces, useSpend, useTasks, useTeam, useUpdateBot } from '@/lib/queries'
+import { useBranches, useProject, useProjectChecks, useRecheck, useSetTargetBranch, useSpaces, useTasks, useTeam, useUpdateBot } from '@/lib/queries'
 import { isRunningTask } from '@/lib/queue'
-import type { Bot, DesignMode, Project, ProjectSettings } from '@/lib/types'
+import type { Bot, Project, Task } from '@/lib/types'
+import { cn } from '@/lib/utils'
+import { WorkflowSettings } from '@/components/project-settings/workflow-settings'
+import { AccessChecks } from '@/components/project-settings/access-checks'
+import { failedChecks } from '@/components/setup/check-repair'
+
+const settingsWidth = 'mx-auto w-full min-w-0 max-w-[76rem] px-3 sm:px-6'
 
 export default function ProjectSettingsPage() {
   const { t } = useTranslation()
   const { pid } = useParams({ from: '/p/$pid/settings' })
   const desktop = useIsDesktop('(min-width: 769px)')
   const project = useProject(pid)
+  const { tab } = useSearch({ from: '/p/$pid/settings' })
+  const navigate = useNavigate({ from: '/p/$pid/settings' })
+  const recheck = useRecheck(pid)
+  const team = useTeam(pid)
+  const tasks = useTasks(pid)
+  const checks = useProjectChecks(pid)
+  const [adding, setAdding] = useState(false)
+  const currentTab = tab ?? 'members'
+  const total = team.data?.length
+  const failures = checks.data?.reduce((count, check) => count + failedChecks(check).length, 0)
+  const countLabel = total === undefined ? '' : ` (${total})`
+  const settingsTabs = [
+    { value: 'members', label: `成员与 Bot${countLabel}` },
+    { value: 'workflow', label: '流程与策略' },
+    {
+      value: 'repository', label: '仓库与接入检查',
+      accessibleLabel: failures ? `仓库与接入检查 · ${failures} 项异常` : '仓库与接入检查',
+      suffix: failures ? <span aria-hidden className="hidden rounded-full bg-(--ui-danger-soft) px-1.5 text-xs text-destructive min-[769px]:inline">{failures}</span> : undefined,
+    },
+    { value: 'quota', label: '额度与用量' },
+  ]
+  const selectTab = (next: ProjectSettingsTab) =>
+    void navigate({ search: { tab: next === 'members' ? undefined : next }, replace: true })
+  const recheckButton = (
+    <Button variant="outline" size="header" aria-busy={recheck.isPending || undefined} disabled={!project.data || recheck.isPending} onClick={() => recheck.mutate(undefined, {
+      onSuccess: () => toast.success('已发起接入检查'),
+      onError: error => toast.error(error.message),
+    })}>
+      {recheck.isPending ? <Loader2 className="animate-spin" /> : <RotateCw />}重新检查
+    </Button>
+  )
+  const addButton = (
+    <Button id="add-bot" variant="outline" size="header" disabled={!project.data} onClick={() => setAdding(true)}>
+      <Plus />{desktop ? '添加 Bot' : '添加'}
+    </Button>
+  )
   return (
-    // Phones: keep hidden form inputs inside the one scroll area so the page itself does not scroll too.
-    <div className="min-h-svh pb-10 max-[769px]:relative">
-      {desktop ? (
-        <DesktopPageHeader project={project.data?.name ?? pid} title={t('settings.project')}
-          subtitle={project.data?.repo || '仓库与智能体配置'}
-          actions={
-            <Button variant="ghost" size="icon-touch" aria-label="项目组" render={<Link to="/p/$pid/group" params={{ pid }} search={{}} />}>
-              <MessageSquare />
-            </Button>
-          }
-        />
-      ) : <MobilePageHeader testId="project-settings-bar" title={`${project.data?.name ?? pid} · ${t('settings.project')}`}
-        subtitle={project.data ? (project.data.repo || project.data.name) : project.isError ? '读取项目失败' : '正在读取项目…'}
-        actions={
-          <Button variant="ghost" size="icon-touch" aria-label="项目组" render={<Link to="/p/$pid/group" params={{ pid }} search={{}} />}>
-            <MessageSquare />
-          </Button>
-        }
-      />}
+    <Tabs value={currentTab} onValueChange={selectTab} className="min-h-svh min-w-0 gap-0 pb-10">
+      <div className="sticky top-0 z-20 min-w-0 border-b bg-background">
+        {desktop ? (
+          <div className="border-b">
+            <header className={cn(settingsWidth, 'flex items-center justify-between gap-4 py-3')}>
+              <div className="min-w-0">
+                <h1 className="truncate text-(length:--ui-text-1) font-semibold">{project.data?.name ?? pid} / {t('settings.project')}</h1>
+                {project.data?.repo && <p className="mt-1 truncate text-xs text-muted-foreground" title={project.data.repo}>{project.data.repo}</p>}
+              </div>
+              <Button variant="ghost" size="icon-touch" aria-label="项目组" render={<Link to="/p/$pid/group" params={{ pid }} search={{}} />}>
+                <MessageSquare />
+              </Button>
+            </header>
+          </div>
+        ) : <MobilePageHeader testId="project-settings-bar" title={t('settings.project')} actions={
+          <div className="flex items-center gap-2">
+            {currentTab === 'members' && addButton}
+            {recheckButton}
+          </div>
+        } />}
+        <div className={settingsWidth}>
+          <SettingsTabs label={t('settings.project')} items={settingsTabs} value={currentTab} />
+        </div>
+      </div>
       <QueryView
         query={project}
         loading={
@@ -61,272 +110,157 @@ export default function ProjectSettingsPage() {
         error={(retry) => <ErrorState onRetry={retry} title={t('repo.loadFailed')} detail={t('repo.loadFailedDetail')} retry={t('repo.reload')} />}
         empty={<EmptyState title={t('repo.notFound')} />}
       >
-        {(p) => <SettingsBody project={p!} />}
+        {(p) => p && (
+          <div className={cn(settingsWidth, 'py-4')}>
+            <AddBotSheet projectId={p.id} open={adding} onOpenChange={setAdding} />
+            <TabsContent value="members">
+              <Members team={team} tasks={tasks.data ?? []} addButton={desktop ? addButton : undefined} />
+            </TabsContent>
+            <TabsContent value="workflow">
+              <WorkflowSettings project={p} />
+            </TabsContent>
+            <TabsContent value="repository" className="space-y-4">
+              <RepoSection project={p} />
+              <AccessChecks project={p} checks={checks} recheckButton={desktop ? recheckButton : undefined} />
+            </TabsContent>
+            <TabsContent value="quota">
+              <ProjectQuotaSection projectId={p.id} />
+            </TabsContent>
+          </div>
+        )}
+      </QueryView>
+      {team.data && <AvatarEditor team={team.data} />}
+    </Tabs>
+  )
+}
+
+function AvatarEditor({ team }: { team: Bot[] }) {
+  const { avatar } = useSearch({ from: '/p/$pid/settings' })
+  const navigate = useNavigate({ from: '/p/$pid/settings' })
+  const selected = team.find(b => b.id === avatar)
+  return selected && <AvatarDialog key={selected.id} bot={selected} close={() => navigate({ search: ({ tab, bot, botTab }) => ({ tab, bot, botTab }), replace: true })} />
+}
+
+function Members({ team, tasks, addButton }: {
+  team: ReturnType<typeof useTeam>
+  tasks: Task[]
+  addButton?: ReactNode
+}) {
+  const { t } = useTranslation()
+  const spaces = useSpaces()
+  const update = useUpdateBot()
+  const setEnabled = (bot: Bot, enabled: boolean) => {
+    const restoreFocus = document.activeElement?.id === `project-bot-enabled-${bot.id}`
+    update.mutate({ id: bot.id, patch: { enabled } }, {
+      onSuccess: () => {
+        toast(t(enabled ? 'botList.enabledToast' : 'botList.disabledToast', { name: bot.name }))
+        if (restoreFocus && document.activeElement === document.body) {
+          const focusId = enabled ? `project-bot-enabled-${bot.id}` : 'disabled-bots'
+          document.getElementById(focusId)?.focus()
+        }
+      },
+      onError: error => toast.error(error.message),
+    })
+  }
+  const active = team.data?.filter(b => b.enabled) ?? []
+  const disabled = team.data?.filter(b => !b.enabled) ?? []
+  const runningTasks = tasks.filter(isRunningTask)
+  const running = team.data?.filter(b => runningTasks.some(task => task.botId === b.id || task.id === b.currentTaskId)).length ?? 0
+  const renderRow = (bot: Bot) => (
+    <BotRow key={bot.id} bot={bot} updating={update.isPending} onEnabledChange={enabled => setEnabled(bot, enabled)}
+      spaceName={id => spaces.data?.find(space => space.id === id)?.name ?? id}
+      runningTaskId={runningTasks.find(task => task.botId === bot.id || task.id === bot.currentTaskId)?.id}
+    />
+  )
+
+  return (
+    <div className="space-y-4">
+      <div className="hidden items-center justify-between gap-4 min-[769px]:flex">
+        <p className="text-sm text-muted-foreground tabular-nums" aria-live="polite">
+          {team.data && `共 ${team.data.length} 个 Bot · ${active.length} 个已启用 · ${running} 个运行中`}
+        </p>
+        {addButton}
+      </div>
+      <QueryView
+        query={team}
+        loading={<Skeleton className="h-[300px] w-full rounded-xl" />}
+        empty={<EmptyState icon={<BotIcon className="size-5" />} title={t('botList.emptyTitle')} detail={t('botList.emptyDetail')} />}
+      >
+        {() => (
+          <>
+            {active.length > 0 && <ul aria-label="已启用的 Bot" className="rounded-(--ui-radius-card) border bg-card p-1">{active.map(renderRow)}</ul>}
+            {disabled.length > 0 && (
+              <details className="group/disabled rounded-(--ui-radius-card) border bg-card p-1">
+                <summary id="disabled-bots" className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-(--ui-radius-control) px-3 [&::-webkit-details-marker]:hidden">
+                  <span className="shrink-0 font-medium">已停用 {disabled.length} 个 Bot</span>
+                  <span className="hidden min-w-0 truncate text-muted-foreground min-[769px]:inline" title={disabled.map(bot => bot.name).join(' · ')}>
+                    （{disabled.map(bot => bot.name).join(' · ')}）
+                  </span>
+                  <ChevronDown className="ml-auto size-4 shrink-0 text-muted-foreground group-open/disabled:rotate-180" aria-hidden />
+                </summary>
+                <ul aria-label="已停用的 Bot">{disabled.map(renderRow)}</ul>
+              </details>
+            )}
+          </>
+        )}
       </QueryView>
     </div>
   )
 }
 
-function Stepper({ value, onChange, min = 1, max = 10, label }: { value: number; onChange: (v: number) => void; min?: number; max?: number; label: string }) {
-  return (
-    <div className="flex items-center gap-1" role="group" aria-label={label}>
-      <Action iconOnly aria-label="减少" disabled={value <= min} onClick={() => onChange(value - 1)}><Minus /></Action>
-      <span className="w-8 text-center text-[15px] tabular-nums">{value}</span>
-      <Action iconOnly aria-label="增加" disabled={value >= max} onClick={() => onChange(value + 1)}><Plus /></Action>
-    </div>
-  )
-}
-
-function SettingsBody({ project }: { project: Project }) {
-  const { t } = useTranslation()
-  const bots = useTeam(project.id)
-  const { avatar } = useSearch({ from: '/p/$pid/settings' })
-  const navigate = useNavigate({ from: '/p/$pid/settings' })
-  const selected = bots.data?.find(b => b.id === avatar)
-  const spaces = useSpaces()
-  const save = useSaveSettings(project.id)
-  const [adding, setAdding] = useState(false)
-  const s = project.settings
-  const set = (patch: Partial<ProjectSettings>) =>
-    save.mutate(patch, {
-      onSuccess: () => toast(t('settings.saved')),
-      onError: () => toast.error(t('settings.saveFailed')),
-    })
-  const spaceName = (id: string) => spaces.data?.find((x) => x.id === id)?.name ?? id
-  const toggleSpace = (key: 'devSpaces' | 'verifySpaces', id: string) =>
-    set({ [key]: s[key].includes(id) ? s[key].filter((x) => x !== id) : [...s[key], id] })
-
-  return (
-    <div className="mx-auto max-w-2xl space-y-6 px-3 py-4 lg:px-6">
-      {selected && <AvatarDialog key={selected.id} bot={selected} close={() => navigate({ search: {}, replace: true })} />}
-      <Card>
-        <ListRow
-          interactive
-          render={<Link to="/p/$pid/setup" params={{ pid: project.id }} />}
-          leading={<ClipboardCheck className="size-5" aria-hidden />}
-          label={t('onboard.openSetup')}
-          actions={<ChevronRight className="size-4" aria-hidden />}
-        />
-      </Card>
-      <RepoSection project={project} />
-      <AddBotSheet projectId={project.id} open={adding} onOpenChange={setAdding} />
-      <Section
-        title={bots.data?.length ? <>{t('settings.bots')} · <span className="tabular-nums">{bots.data.length}</span></> : t('settings.bots')}
-        action={bots.data?.length ? <Button variant="ghost" size="touch" id="add-bot" onClick={() => setAdding(true)}><Plus />{t('settings.addBot')}</Button> : undefined}
-      >
-        <Card>
-          <QueryView
-            query={bots}
-            loading={<Skeleton className="h-[300px] w-full rounded-xl" />}
-            empty={
-              <EmptyState
-                icon={<BotIcon className="size-5" />}
-                title={t('botList.emptyTitle')}
-                detail={t('botList.emptyDetail')}
-                action={<Button size="touch" onClick={() => setAdding(true)}><Plus />{t('settings.addBot')}</Button>}
-              />
-            }
-          >
-            {(list) => (
-              <ul>
-                {list.map((b) => <BotRow key={b.id} bot={b} spaceName={spaceName} />)}
-              </ul>
-            )}
-          </QueryView>
-        </Card>
-      </Section>
-
-      <Section title={t('settings.spaceAssign')}>
-        <Card>
-          {(['devSpaces', 'verifySpaces'] as const).map((key) => (
-            <div key={key} className="space-y-2">
-              <p>{key === 'devSpaces' ? t('settings.devSpaces') : t('settings.verifySpaces')}</p>
-              <div className="flex flex-wrap gap-2">
-                {spaces.data?.map((sp) => {
-                  const on = s[key].includes(sp.id)
-                  return (
-                    <Chip key={sp.id} pressed={on} onPressedChange={() => toggleSpace(key, sp.id)}>
-                      <Server className="size-4" />
-                      {sp.name}
-                      {sp.state !== 'online' && <span className="text-xs">（{t(`spaceState.${sp.state}`)}）</span>}
-                    </Chip>
-                  )
-                })}
-              </div>
-              {key === 'verifySpaces' && s.verifySpaces.length === 0 && <Pill tone="neutral">{t('settings.sameAsDev')}</Pill>}
-            </div>
-          ))}
-        </Card>
-      </Section>
-
-      <Section title={t('settings.flow')}>
-        <Card>
-          <DesignModeField projectId={project.id} value={s.designMode} onChange={(designMode) => set({ designMode })} />
-          <div className="grid justify-items-start gap-2">
-            <p>{t('settings.mergeMode')}</p>
-            <Segmented label={t('settings.mergeMode')} value={s.mergeMode} onChange={(v) => set({ mergeMode: v })} options={[{ value: 'pr', label: t('settings.mergePr') }, { value: 'direct', label: t('settings.mergeDirect') }]} />
-          </div>
-          <SwitchField id="auto-merge" label={t('settings.autoMerge')} hint={t('settings.autoMergeHint')}
-            checked={s.autoMerge} onCheckedChange={(v) => set({ autoMerge: v })} />
-          <ListRow label={t('settings.reworkCap')} meta={t('settings.reworkCapHint')}
-            actions={<Stepper label={t('settings.reworkCap')} value={s.reworkCap} onChange={(v) => set({ reworkCap: v })} />} />
-          <ListRow label={t('settings.humanWip')} meta={t('settings.humanWipHint')}
-            actions={<Stepper label={t('settings.humanWip')} value={s.humanWipCap} onChange={(v) => set({ humanWipCap: v })} />} />
-          <ListRow label={t('settings.botWip')} meta={t('settings.botWipHint')}
-            actions={<Stepper label={t('settings.botWip')} min={0} value={s.botWipCap ?? 0} onChange={(v) => set({ botWipCap: v })} />} />
-          <div className="space-y-2">
-            <p>{t('settings.approvalTimeout')}</p>
-            <Segmented
-              label={t('settings.approvalTimeout')}
-              value={s.approvalTimeout}
-              onChange={(v) => set({ approvalTimeout: v })}
-              options={[
-                { value: 'wait', label: t('settings.timeoutWait') },
-                { value: 'recommended', label: t('settings.timeoutRecommended') },
-                { value: 'cancel', label: t('settings.timeoutCancel') },
-              ]}
-            />
-          </div>
-        </Card>
-      </Section>
-
-      <BudgetSection project={project} onSave={set} />
-      <ProjectQuotaSection projectId={project.id} />
-    </div>
-  )
-}
-
-const DESIGN_MODES: readonly { value: DesignMode; labelKey: string; hintKey: string }[] = [
-  { value: 'code', labelKey: 'settings.designModeCode', hintKey: 'settings.designModeCodeHint' },
-  { value: 'prototype', labelKey: 'settings.designModePrototype', hintKey: 'settings.designModePrototypeHint' },
-  { value: 'off', labelKey: 'settings.designModeOff', hintKey: 'settings.designModeOffHint' },
-]
-
-function DesignModeField({ projectId, value, onChange }: { projectId: string; value: DesignMode; onChange: (v: DesignMode) => void }) {
-  const { t } = useTranslation()
-  const docs = useDocsCheck(projectId)
-  const needPreview = value === 'code' && docs.data !== undefined && !docs.data.previewService
-  const recipePath = docs.data?.recipePath || '.cadora/recipes/verify.yaml'
-
-  return (
-    <div className="space-y-2">
-      <p>{t('settings.designMode')}</p>
-      <Segmented<DesignMode>
-        label={t('settings.designMode')}
-        value={value}
-        onChange={onChange}
-        className="w-full [&>button]:flex-1 [&>button]:basis-32"
-        options={DESIGN_MODES.map(({ value, labelKey, hintKey }) => ({
-          value,
-          label: (
-            <span className="block">
-              <span className="block">{t(labelKey)}</span>
-              <span className="block font-normal text-xs text-muted-foreground">{t(hintKey)}</span>
-            </span>
-          ),
-        }))}
-      />
-      {needPreview && (
-        <div role="status" aria-live="polite" className="flex items-start gap-2 rounded-md bg-muted px-3 py-2.5 text-[13px]">
-          <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning-ink" aria-hidden />
-          <span className="min-w-0 text-pretty">
-            {t('settings.designModeNeedPreview')}
-            <code className="ms-1.5 rounded-sm bg-background px-1.5 py-px font-mono text-xs select-text">{recipePath}</code>
-          </span>
-        </div>
-      )}
-    </div>
-  )
-}
-
-function BudgetSection({ project, onSave }: { project: Project; onSave: (patch: Partial<ProjectSettings>) => void }) {
-  const { t } = useTranslation()
-  const spend = useSpend(project.id)
-  const s = project.settings
-  const [draft, setDraft] = useState(String(s.dailyBudget))
-  useEffect(() => setDraft(String(s.dailyBudget)), [s.dailyBudget])
-  const commit = () => {
-    const v = Math.max(0, Math.round(Number(draft) * 100) / 100)
-    if (Number.isFinite(v) && v !== s.dailyBudget) onSave({ dailyBudget: v })
-    else setDraft(String(s.dailyBudget))
-  }
-  const over = spend.data && s.dailyBudget > 0 && spend.data.cost >= s.dailyBudget
-  return (
-    <Section title={t('settings.budgetSection')}>
-      <Card>
-        <div className="space-y-2">
-          <Field id="daily-budget" label={<>{t('settings.budget')} ($)</>}
-            hint={<>{t('settings.budgetHint')}{s.dailyBudget === 0 ? ` · ${t('settings.noLimit')}` : ''}</>}>
-            <Control kind="input" type="text" inputMode="decimal" value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onBlur={commit}
-              onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229 && e.currentTarget.blur()} />
-          </Field>
-          {spend.data && (
-            <p className={over ? 'text-[13px] text-warning-ink' : 'text-[13px] text-muted-foreground'}>
-              {t('settings.spentToday', { cost: spend.data.cost.toFixed(2), runs: spend.data.runs, minutes: spend.data.minutes })}
-            </p>
-          )}
-          {spend.data?.pmInput ? (
-            <p className="text-[13px] text-muted-foreground">
-              {t('settings.pmCacheToday', { input: spend.data.pmInput.toLocaleString(), rate: ((100 * (spend.data.pmCached ?? 0)) / spend.data.pmInput).toFixed(1) })}
-            </p>
-          ) : null}
-        </div>
-        <ListRow label={t('settings.taskMaxRuns')} meta={t('settings.taskMaxRunsHint')}
-          actions={<Stepper label={t('settings.taskMaxRuns')} value={s.taskMaxRuns || 8} max={20} onChange={(v) => onSave({ taskMaxRuns: v })} />} />
-      </Card>
-    </Section>
-  )
+const roleBadge = {
+  pm: 'bg-role-pm/12 text-(--ui-role-pm-ink)',
+  dev: 'bg-role-dev/12 text-(--ui-role-dev-ink)',
+  design: 'bg-role-design/12 text-(--ui-role-design-ink)',
+  verify: 'bg-role-verify/12 text-(--ui-role-verify-ink)',
+  plan: 'bg-role-pm/12 text-(--ui-role-pm-ink)',
 }
 
 /** One team member: tap for details; the switch enables it; the menu deletes it. */
-function BotRow({ bot, spaceName }: { bot: Bot; spaceName: (id: string) => string }) {
+function BotRow({ bot, spaceName, runningTaskId, updating, onEnabledChange }: {
+  bot: Bot
+  spaceName: (id: string) => string
+  runningTaskId?: string
+  updating: boolean
+  onEnabledChange: (enabled: boolean) => void
+}) {
   const { t } = useTranslation()
   const navigate = useNavigate({ from: '/p/$pid/settings' })
-  const configure = () => void navigate({ search: { bot: bot.id }, replace: true })
-  const update = useUpdateBot()
+  const configure = () => void navigate({ search: ({ tab }) => ({ tab, bot: bot.id }), replace: true })
   const binding = useBotBinding(bot)
   const { active } = useBotWork(bot)
-  const running = active.filter((task) => isRunningTask(task))
   const flow = useDeleteFlow(bot, () => requestAnimationFrame(() => document.getElementById('add-bot')?.focus()))
   const currentBinding = [
     binding.spaceId ? spaceName(binding.spaceId) : undefined,
     binding.engineLabel,
-    binding.engineKey === (bot.engineKey ?? '') ? bot.model : undefined,
   ].filter(Boolean).join(' · ')
   return (
-    <ListRow as="li">
-      <button type="button" aria-label={`配置 ${bot.name}`} onClick={configure} className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-lg text-left focus-visible:ring-3 focus-visible:ring-ring/50">
+    <ListRow as="li" className="hover:bg-muted/45 focus-within:bg-muted/45">
+      <button type="button" aria-label={`配置 ${bot.name}`} onClick={configure} className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-(--ui-radius-control) text-left focus-visible:ring-3 focus-visible:ring-ring/50">
         <MemberAvatar bot={bot} size={36} />
         <span className="min-w-0 flex-1">
-          <span className="flex items-baseline gap-1.5 text-[15px]">
-            {bot.name}
-            <span className="text-xs text-muted-foreground">{t(`role.${bot.role}`)}</span>
+          <span className="flex items-center gap-2 font-medium text-foreground">
+            <span className="truncate" title={bot.name}>{bot.name}</span>
+            <span className={cn('shrink-0 rounded-sm px-1.5 text-xs', roleBadge[bot.role])}>{bot.role === 'pm' ? '需求统筹' : t(`role.${bot.role}`)}</span>
           </span>
           <span className="block truncate text-xs text-muted-foreground" title={currentBinding}>{currentBinding}</span>
-          {running.length > 0 ? (
-            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <StatusDot tone="info" pulse />
-              {t('botList.running', { task: running[0].id })}
+          {runningTaskId && (
+            <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
+              <StatusDot tone="info" />
+              <span className="truncate" title={runningTaskId}>{t('botList.running', { task: runningTaskId })}</span>
             </span>
-          ) : !bot.enabled && <span className="block text-xs text-muted-foreground">{t('botList.disabled')}</span>}
+          )}
         </span>
       </button>
       <SwitchField
         id={`project-bot-enabled-${bot.id}`}
         label={<span className="sr-only">{t('botList.enable', { name: bot.name })}</span>}
         checked={bot.enabled}
-        disabled={update.isPending}
-        onCheckedChange={(enabled) =>
-          update.mutate(
-            { id: bot.id, patch: { enabled } },
-            { onSuccess: () => toast(enabled ? t('botList.enabledToast', { name: bot.name }) : t('botList.disabledToast', { name: bot.name })), onError: (e) => toast.error(e.message) },
-          )
-        }
+        disabled={updating}
+        onCheckedChange={onEnabledChange}
       />
       <DropdownMenu>
-        <DropdownMenuTrigger render={<Button variant="ghost" size="icon-touch" aria-label={t('botList.more', { name: bot.name })} />}>
+        <DropdownMenuTrigger render={<Button variant="ghost" size="icon-touch" className="max-[768px]:hidden" aria-label={t('botList.more', { name: bot.name })} />}>
           <MoreHorizontal />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-auto min-w-56">
@@ -381,30 +315,26 @@ function RepoSection({ project }: { project: Project }) {
     requestAnimationFrame(() => editBtn.current?.focus())
   }
   return (
-    <Section title={t('repo.title')}>
-      <Card>
-        <ListRow label={t('repo.url')} meta={<span className="font-mono select-text" title={project.repo}>{project.repo || '—'}</span>} />
-        {editing ? (
-          <BranchForm project={project} onDone={stop} />
-        ) : (
-          <ListRow
-            label={t('repo.target')}
-            meta={project.targetChanged && project.targetPrev ? (
-              <>{changedLabel(project.targetChanged)}从 <span className="font-mono">{project.targetPrev}</span> 改为当前分支</>
-            ) : t('repo.targetHint')}
-            actions={
-              <>
-                <span className="inline-flex min-w-0 items-center gap-1 font-mono select-text">
-                  <GitBranch className="size-4 shrink-0" aria-hidden />
-                  <span className="wrap-anywhere">{project.targetBranch}</span>
-                </span>
-                <Action ref={editBtn} variant="ghost" onClick={() => setEditing(true)}>{t('repo.edit')}</Action>
-              </>
-            }
-          />
+    <Card width="wide" className="max-w-none!">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <p className="flex min-w-0 flex-1 items-center gap-2">
+          <Box className="hidden size-4 shrink-0 text-muted-foreground sm:block" aria-hidden />
+          <span><span className="text-muted-foreground">仓库 </span><span className="select-text wrap-anywhere">{project.repo || '尚未填写'}</span></span>
+        </p>
+        {!editing && (
+          <>
+            <p className="flex min-w-0 items-center gap-2">
+              <GitBranch className="hidden size-4 shrink-0 text-muted-foreground sm:block" aria-hidden />
+              <span><span className="text-muted-foreground">分支 </span><span className="select-text wrap-anywhere">{project.targetBranch}</span></span>
+            </p>
+            <Action ref={editBtn} size="compact" onClick={() => setEditing(true)}>{t('repo.edit')}</Action>
+          </>
         )}
-      </Card>
-    </Section>
+      </div>
+      {editing ? <BranchForm project={project} onDone={stop} /> : project.targetChanged && project.targetPrev ? (
+        <p className="text-xs text-muted-foreground">{changedLabel(project.targetChanged)}从 {project.targetPrev} 改为当前分支</p>
+      ) : null}
+    </Card>
   )
 }
 
@@ -462,7 +392,7 @@ function BranchForm({ project, onDone }: { project: Project; onDone: () => void 
           onDone()
         }
       }}
-      className="space-y-3 p-3"
+      className="space-y-3"
     >
       <Field id="branch-input" label={t('repo.target')} hint={t('repo.inputHint')} error={error || undefined}>
         <Control kind="input"
@@ -505,7 +435,7 @@ function BranchForm({ project, onDone }: { project: Project; onDone: () => void 
                   if (error) setError(branchError(b, t))
                   input.current?.focus()
                 }}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border bg-card px-2.5 font-mono text-[13px] hover:bg-accent aria-pressed:border-primary-border aria-pressed:font-medium aria-pressed:text-primary-ink"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border bg-card px-2.5 font-mono text-[13px] hover:bg-accent aria-pressed:border-primary-border aria-pressed:font-medium aria-pressed:text-primary-ink"
               >
                 {b}
                 {b === project.targetBranch && <span className="font-sans text-muted-foreground">· {t('repo.current')}</span>}

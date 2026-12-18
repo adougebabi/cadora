@@ -42,7 +42,7 @@ export function BotSheet() {
   const bots = useAllBots(!!id)
   const bot = bots.data?.find(b => b.id === id && (!settingsBot || b.projectId === settings?.params.pid))
   const close = () => {
-    if (settingsBot) void navigate({ search: ({ avatar }) => ({ avatar }), replace: true })
+    if (settingsBot) void navigate({ search: ({ tab, avatar }) => ({ tab, avatar }), replace: true })
     openBot(null)
   }
   const editingAvatar = !!bot && avatarBot === bot.id
