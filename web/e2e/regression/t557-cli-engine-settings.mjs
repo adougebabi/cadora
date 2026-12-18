@@ -6,6 +6,7 @@ const browser = await chromium.launch()
 try {
   const page = await browser.newPage({ viewport: { width: 768, height: 900 } })
   await page.goto(`${base}/#/settings?section=engines`)
+  const custom = page.locator('section').filter({ has: page.getByRole('heading', { name: '自定义引擎', exact: true }) })
 
   // Each existing CLI output format must still round-trip through the command, binary and quota fields.
   const cli = [
@@ -17,7 +18,7 @@ try {
     const key = `cli-${format}`
     const command = `${binary} --output-format json {prompt}`
     const quota = 'quota|rate limit'
-    await page.getByRole('button', { name: '添加自定义引擎', exact: true }).click()
+    await custom.getByRole('button', { name: '添加自定义引擎', exact: true }).click()
     const form = page.getByRole('dialog', { name: '添加自定义引擎' })
     await form.locator('#eng-key').fill(key)
     await form.locator('#eng-cmd').fill(command)
@@ -27,9 +28,9 @@ try {
     await form.getByRole('button', { name: '保存' }).click()
     await expect(form).toBeHidden()
 
-    const card = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: key, exact: true }) })
+    const card = custom.getByRole('listitem').filter({ has: page.getByRole('heading', { name: key, exact: true }) })
     if (format === 'antigravity') {
-      await page.getByText('另有 1 个引擎', { exact: true }).click()
+      await custom.getByText('另有 1 个引擎', { exact: true }).click()
     }
     await card.getByRole('button', { name: '编辑' }).click()
     const edit = page.getByRole('dialog', { name: '编辑自定义引擎' })
