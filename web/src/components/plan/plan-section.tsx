@@ -109,7 +109,7 @@ export function PlanSection({ task }: { task: Task }) {
           <Control kind="textarea" id="plan-feedback" aria-label="方案修改意见" value={note} onChange={e => setNote(e.target.value)} placeholder="要改的地方（写了再点「按意见重写」）" rows={2} />
           <ActionRow
             others={[{ children: '按意见重写', disabled: !note.trim() || act.isPending, busy: feedback.isPending, onClick: revise }]}
-            primary={{ id: 'plan-approve', children: '按方案建任务', disabled: feedback.isPending, busy: act.isPending, onClick: approve }}
+            primary={{ id: 'plan-approve', children: '按方案开工', disabled: feedback.isPending, busy: act.isPending, onClick: approve }}
           />
         </div>
       )}

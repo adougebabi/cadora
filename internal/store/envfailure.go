@@ -87,7 +87,7 @@ func (f *flowTx) retryEnv(id, runKind, bot, spaceID, detail string, count int) e
 	if _, err = f.tx.Exec("UPDATE tasks SET state=CASE WHEN state IN ('developing','investigating') THEN 'ready' ELSE state END,parked_reason='',updated=? WHERE id=?", f.now, f.t.ID); err != nil {
 		return err
 	}
-	return f.say(f.by, chatLine{TaskID: f.t.ID, Text: fmt.Sprintf("%s 卡在 %s 的环境上，不算失败，我已经让它重新检测环境，%s 后自动重试", f.t.ID, space, when), Detail: detail})
+	return f.say("pm", chatLine{TaskID: f.t.ID, Text: fmt.Sprintf("%s 遇到 %s 的环境小问题，正在重检，%s 后自动接着跑", f.t.ID, space, when), Detail: detail})
 }
 
 // Environment check items (the space's envItems) and how to fix them by hand.

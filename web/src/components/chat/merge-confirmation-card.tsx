@@ -123,7 +123,7 @@ export function MergeConfirmationCard({ m, task, onTaskClick }: {
             {passed ?? '未知'}/{total ?? '未知'} 项已通过 · {branch || '分支未知'}
           </span>
         </div>
-        <ChatCardTitle>{title} 存在未覆盖的验收项，已暂缓自动合并</ChatCardTitle>
+        <ChatCardTitle>{title} 还有几项没验到，先等你拍板</ChatCardTitle>
       </ChatCardText>
       <ChatCardInset>
         <div className="min-w-0 space-y-1">
@@ -141,8 +141,8 @@ export function MergeConfirmationCard({ m, task, onTaskClick }: {
         </div>
         <div className="self-start">{report}</div>
         <ChatCardActions
-          others={[describeAction('back', '打回修改')]}
-          primary={describeAction('merge', '确认并合并')}
+          others={[describeAction('back', '退回改改')]}
+          primary={describeAction('merge', '还是合并')}
         />
         {act.isError && <p role="alert" className="text-destructive">操作未完成，可重试。</p>}
       </ChatCardInset>

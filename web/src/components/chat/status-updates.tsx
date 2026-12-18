@@ -31,12 +31,6 @@ function statusContent(update: GroupStatusUpdate) {
 
 function neutralStatus(text: string) {
   return text
-    .replace(/这次没合并成功[，,]\s*我再试一次/g, '本次合并未成功，将自动重试')
-    .replace(/个任务我都合并完了/g, '个任务均已合并')
-    .replace(/^((?:T-\d+\s*[：:]?\s*)?)我把 (T-\d+) 合并到 (\S+?) 了/, '$1$2 已成功合并到 $3')
-    .replace(/^((?:T-\d+\s*[：:]?\s*)?)我?清理了/, '$1已清理')
-    .replace(/^((?:T-\d+\s*[：:]?\s*)?)我/, '$1')
-    .replace(/([，。！？；]\s*)我/g, '$1')
 }
 
 function StatusOutput({ raw, releaseFollow }: { raw: string; releaseFollow: () => void }) {

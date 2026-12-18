@@ -556,7 +556,7 @@ func (s *Store) taskAction(id, action, by, reason, actor string, opts ...actionO
 			if cardUpdated {
 				return nil
 			}
-			return f.say("pm", chatLine{Text: "好，我把 " + id + " 排进合并队列"})
+			return f.say("pm", chatLine{Text: "行，" + id + " 排进合并了"})
 		case "back":
 			if err := need("verifying", "awaiting_merge", "parked"); err != nil {
 				return err
@@ -608,7 +608,7 @@ func (s *Store) taskAction(id, action, by, reason, actor string, opts ...actionO
 			}
 			closeDecisions(tx, id)
 			tx.Exec("UPDATE tasks SET state='paused', paused_from=?, parked_reason='', updated=? WHERE id=?", t.State, now, id)
-			return f.say("pm", chatLine{Text: "好，" + id + " 我先停下来，槽位让给别的任务"})
+			return f.say("pm", chatLine{Text: "好，" + id + " 先暂停，把位置腾给别的任务"})
 		case "resume":
 			if err := need("paused"); err != nil {
 				return err
@@ -618,7 +618,7 @@ func (s *Store) taskAction(id, action, by, reason, actor string, opts ...actionO
 			if from == "awaiting_approval" || from == "awaiting_merge" {
 				// Nothing was running: it goes back to waiting for the person.
 				tx.Exec("UPDATE tasks SET state=?, paused_from='', updated=? WHERE id=?", from, now, id)
-				return f.say("pm", chatLine{Text: id + " 我放回" + map[string]string{"awaiting_approval": "原型待确认", "awaiting_merge": "待合并"}[from] + "了，等你处理"})
+				return f.say("pm", chatLine{Text: id + " 先放回" + map[string]string{"awaiting_approval": "原型待确认", "awaiting_merge": "待合并"}[from] + "了，等你处理"})
 			}
 			tx.Exec("UPDATE tasks SET paused_from='' WHERE id=?", id)
 			if err := requeueStep(tx, now, t); err != nil {
@@ -647,7 +647,7 @@ func (s *Store) taskAction(id, action, by, reason, actor string, opts ...actionO
 			if err := requeueStep(tx, now, t); err != nil {
 				return err
 			}
-			return f.say("pm", chatLine{Text: "好，" + id + " 我再安排一次，轮到时" + at(tx, t.BotID, "能接的 bot") + " 接着做", Mentions: []string{t.BotID}})
+			return f.say("pm", chatLine{Text: "好，" + id + " 我再安排一次，轮到时让 " + at(tx, t.BotID, "合适的 bot") + " 接着做", Mentions: []string{t.BotID}})
 		case "reopen":
 			// A finished task the person wants done again: it goes back to the queue for another round of
 			// the same flow (develop, verify, merge) with the person's request as the report.
@@ -664,7 +664,7 @@ func (s *Store) taskAction(id, action, by, reason, actor string, opts ...actionO
 			if err := queueRun(tx, now, id, initialRunKind(t.Kind), t.BotID, 1); err != nil {
 				return err
 			}
-			return f.say("pm", chatLine{Text: "好，" + id + " 我重新打开了，轮到时" + at(tx, t.BotID, "能接的 bot") + " 再做一轮", Mentions: []string{t.BotID}})
+			return f.say("pm", chatLine{Text: "好，" + id + " 重新打开了，轮到时让 " + at(tx, t.BotID, "合适的 bot") + " 再做一轮", Mentions: []string{t.BotID}})
 		case "cancel":
 			if err := cancelActive(tx, now, id); err != nil {
 				return err
@@ -674,7 +674,7 @@ func (s *Store) taskAction(id, action, by, reason, actor string, opts ...actionO
 			if _, err := tx.Exec("UPDATE tasks SET state='canceled', parked_reason=?, updated=? WHERE id=?", reason, now, id); err != nil {
 				return err
 			}
-			return f.say("pm", chatLine{Text: "好，" + id + " 我取消了"})
+			return f.say("pm", chatLine{Text: "好，" + id + " 取消了"})
 		case "approve":
 			if err := need("awaiting_approval"); err != nil {
 				return err
@@ -856,7 +856,7 @@ func (s *Store) DecideWithReplyAs(id, optionID, user string) (*model.Decision, *
 			isDraft = draftCount > 0
 			pmText := "我选「" + chosen.Label + "」"
 			if isDraft {
-				pmText = d.ID + " 选了「" + chosen.Label + "」"
+				pmText = chosen.Label
 			}
 			body := map[string]any{"text": pmText, "decisionId": d.ID, "optionId": optionID}
 			if user == DecisionTimeoutUser {
@@ -902,11 +902,13 @@ func (s *Store) DecideWithReplyAs(id, optionID, user string) (*model.Decision, *
 			d.StepSkip, err = s.skipStep(tx, d.TaskID, user, skipCard)
 			return err
 		}
-		// The person's own answer, in their words; the question is folded under it.
-		text := "就「" + chosen.Label + "」吧"
 		if isDraft {
-			text = d.ID + " 选了「" + chosen.Label + "」"
-		} else if d.TaskID != "" {
+			// Draft cards already show the chosen option and created tasks inline; skip echoing a redundant user bubble.
+			return nil
+		}
+		// The person's own answer, in their words; the question is folded under it.
+		text := "就按「" + chosen.Label + "」来"
+		if d.TaskID != "" {
 			text = d.TaskID + " " + text
 		}
 		return say(tx, s.now(), d.ProjectID, "user", chatLine{Text: text, Detail: d.Question, TaskID: d.TaskID})

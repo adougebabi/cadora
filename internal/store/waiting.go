@@ -110,7 +110,7 @@ func (s *Store) waitReasonsTx(tx *sql.Tx, projectID string) waitSnapshot {
 			}
 			snapshot.blocked[q.task] = "dependency"
 			out[q.task] = graph.reason(q.task)
-			line := chatLine{TaskID: q.task, Text: fmt.Sprintf("%s 依赖 %s，我等前置任务都完成后再开始", q.task, deps[0]), Detail: out[q.task]}
+			line := chatLine{TaskID: q.task, Text: fmt.Sprintf("%s 在等 %s 做完再开始", q.task, deps[0]), Detail: out[q.task]}
 			snapshot.notices = append(snapshot.notices, waitNotice{"dep:" + deps[0], line})
 			continue
 		}

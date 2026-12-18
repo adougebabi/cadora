@@ -2183,7 +2183,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			if _, err := insertMessage(tx, now, group, "bot:"+botID, "result", body); err != nil {
 				return err
 			}
-			return f.say(f.by, chatLine{Text: fmt.Sprintf("%s 我做完了，%s 帮我验收一下", taskID, at(tx, verifier, "交给验收")), Mentions: []string{verifier}})
+			return f.say(f.by, chatLine{Text: fmt.Sprintf("%s 写完了，%s 帮忙看一眼", taskID, at(tx, verifier, "交给验收")), Mentions: []string{verifier}})
 
 		case "verify":
 			// Older spaces report a missing task branch only in words.
@@ -2290,7 +2290,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				if err := queueRun(tx, now, taskID, "integrate", "", 1); err != nil {
 					return err
 				}
-				return f.say(f.by, chatLine{Text: taskID + " 解决冲突后我重新验收通过了，接着合并"})
+				return f.say(f.by, chatLine{Text: taskID + " 冲突解完重新验过了，准备合并"})
 			}
 			if acc.AutoMerge {
 				tx.Exec("UPDATE tasks SET state='integrating', updated=? WHERE id=?", now, taskID)
@@ -2409,7 +2409,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 					if err := queueRun(tx, now, taskID, "integrate", "", attempt+1); err != nil {
 						return err
 					}
-					return f.say("pm", chatLine{Text: fmt.Sprintf("%s 这次没合并成功，我再试一次", taskID), Detail: summary})
+					return f.say("pm", chatLine{Text: fmt.Sprintf("%s 刚刚没合上去，我再试一次", taskID), Detail: summary})
 				}
 				return f.park(summary, "merge_failed")
 			}
@@ -2495,7 +2495,7 @@ func (f *flowTx) rework(report, from string, tally ...string) error {
 			if len(tally) > 0 && tally[0] != "" {
 				why = "（" + tally[0] + "）"
 			}
-			if err := f.say(f.by, chatLine{Text: fmt.Sprintf("%s 验收没通过%s，第 %d 次打回，%s 退回给你改一下", f.t.ID, why, count, at(f.tx, f.t.BotID, "退回开发")),
+			if err := f.say(f.by, chatLine{Text: fmt.Sprintf("%s 这边没过%s，%s 还得改改（第 %d 次）", f.t.ID, why, at(f.tx, f.t.BotID, "退回开发"), count),
 				Detail: report, Mentions: []string{f.t.BotID}}); err != nil {
 				return err
 			}

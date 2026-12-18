@@ -221,21 +221,21 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		return err
 	}
 	pmBot := a.pmBot(projectID)
-	a.setPM(pmBot, "working", "理解你的需求")
+	a.setPM(pmBot, "working", "理一下需求")
 	defer a.setPM(pmBot, "idle", "")
 
-	progress, err := a.Store.PostMessage(j.conversation, "pm", "progress", liveBody([]string{"看你说的"}, false, false, false, "", ""))
+	progress, err := a.Store.PostMessage(j.conversation, "pm", "progress", liveBody([]string{"看看你说的"}, false, false, false, "", ""))
 	if err != nil {
 		return err
 	}
 	// The card lists what PM actually does, one plain line per tool call (activity.go).
-	actions := []string{"看你说的"}
+	actions := []string{"看看你说的"}
 	writing := false
 	show := func() {
 		a.Store.UpdateMessage(progress.ID, liveBody(actions, writing, false, false, "", ""))
 		label := actions[len(actions)-1]
 		if writing {
-			label = "写回复"
+			label = "在写回复"
 		}
 		a.setPM(pmBot, "working", label)
 	}
@@ -251,7 +251,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		// so a reloaded chat never shows PM thinking or writing forever.
 		if !finished {
 			a.Store.UpdateMessage(progress.ID, liveBody(actions, false, true, true, "", "这次没处理完"))
-			w.finish("这次没处理完，你可以再说一次。", "")
+			w.finish("刚才说到一半断了，你再跟我说一次？", "")
 		}
 	}()
 
@@ -364,7 +364,7 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 		msgs = append(msgs, m)
 		for _, tc := range m.ToolCalls {
 			if l := toolActivity(tc.Function.Name, tc.Function.Arguments); l != actions[len(actions)-1] {
-				if len(actions) == 1 && actions[0] == "看你说的" {
+				if len(actions) == 1 && actions[0] == "看看你说的" {
 					actions = actions[:0]
 				}
 				actions = append(actions, l)
@@ -385,9 +385,9 @@ func (a *Agent) turn(ctx context.Context, j job) error {
 	}
 	if reply == "" && w.notice == "" {
 		if len(did) > 0 {
-			reply = "我已经完成了这些操作：" + strings.Join(did, "；") + "。你可以继续告诉我下一步要做什么。"
+			reply = "搞定了，刚才顺手把" + strings.Join(did, "、") + "处理好了。"
 		} else {
-			reply = "这次没能在限定步数内想清楚，我先停在这里。你可以换个说法再说一次。"
+			reply = "我这轮没太理顺，先停在这儿，你换个说法再跟我讲一下？"
 		}
 	}
 	summary := "处理完了"
@@ -642,7 +642,7 @@ func (a *Agent) noteToBot(projectID, conv, botID, text string) error {
 		}
 	}
 	if target == nil {
-		_, err := a.Store.PostMessage(conv, "pm", "text", map[string]any{"text": fmt.Sprintf("%s 现在手上没有任务，这条我先记下。要做新的事，直接跟我说就行。", b.Name), "to": "user"})
+		_, err := a.Store.PostMessage(conv, "pm", "text", map[string]any{"text": fmt.Sprintf("%s 这会儿手上没活，这条我先记着。有新需求直接跟我说就行。", b.Name), "to": "user"})
 		return err
 	}
 	// A bot working on it right now gets it in this run, if its engine takes input while it works.
@@ -651,7 +651,7 @@ func (a *Agent) noteToBot(projectID, conv, botID, text string) error {
 		return err
 	}
 	if steer.RunID != "" {
-		_, err = a.Store.PostMessage(conv, "pm", "event", map[string]any{"text": fmt.Sprintf("已经插话给 @%s，%s 正在跑的这一轮就会看到", b.Name, target.ID), "taskId": target.ID, "to": botID})
+		_, err = a.Store.PostMessage(conv, "pm", "event", map[string]any{"text": fmt.Sprintf("已经转告 @%s 了，%s 这轮就能看到", b.Name, target.ID), "taskId": target.ID, "to": botID})
 		return err
 	}
 	if err := a.Store.AddTaskNote(target.ID, text); err != nil {
@@ -661,7 +661,7 @@ func (a *Agent) noteToBot(projectID, conv, botID, text string) error {
 		store.SteerEngine: "它用的引擎不支持运行中插话，",
 		store.SteerLimit:  fmt.Sprintf("这一轮已经插了 %d 次，", store.MaxSteersPerRun),
 	}[steer.Reason]
-	_, err = a.Store.PostMessage(conv, "pm", "event", map[string]any{"text": fmt.Sprintf("%s我把这条作为 %s 的补充说明交给 @%s 了，下次运行就会带上", why, target.ID, b.Name), "taskId": target.ID, "to": botID})
+	_, err = a.Store.PostMessage(conv, "pm", "event", map[string]any{"text": fmt.Sprintf("%s我把这条作为 %s 的补充转给 @%s 了，下次跑就会带上", why, target.ID, b.Name), "taskId": target.ID, "to": botID})
 	return err
 }
 

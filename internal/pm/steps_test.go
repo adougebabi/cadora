@@ -104,16 +104,16 @@ func TestActiveStepFollowsToolCallsAfterStreaming(t *testing.T) {
 			p.call = func(req provider.Request) provider.Response {
 				round++
 				if round == 1 {
-					check("看你说的")
+					check("看看你说的")
 					req.OnDelta("先查一下")
-					check("写回复")
+					check("在写回复")
 					return provider.Response{Message: provider.Message{ToolCalls: []provider.ToolCall{{
 						ID: "lookup", Type: "function", Function: provider.FunctionCall{Name: "list_tasks", Arguments: "{}"},
 					}}}}
 				}
-				check("看任务列表")
+				check("翻翻任务列表")
 				req.OnDelta("我查过任务了。")
-				check("写回复")
+				check("在写回复")
 				return provider.Response{Message: provider.Message{Content: "我查过任务了。"}}
 			}
 			say(t, st, a, conv, "查一下任务", "")

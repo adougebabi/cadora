@@ -108,8 +108,8 @@ func TestAcceptanceFailedIsStructured(t *testing.T) {
 	if card == nil || card.ReworkCount != 1 || len(card.Items) != 3 || card.BotID != "demo-dev-1" {
 		t.Fatalf("card copy: %+v", card)
 	}
-	line := lastGroupText(t, s, "退回给你")
-	if !strings.Contains(line, "2/3 项未通过") || !strings.Contains(line, "第 1 次打回") || !strings.Contains(line, "@"+a.BotName) {
+	line := lastGroupText(t, s, "还得改改")
+	if !strings.Contains(line, "2/3 项未通过") || !strings.Contains(line, "第 1 次") || !strings.Contains(line, "@"+a.BotName) {
 		t.Fatalf("hand-back line: %q", line)
 	}
 	// The JSON the API sends: a passed item has an empty reason, not a missing one.
