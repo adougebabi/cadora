@@ -1,6 +1,6 @@
 import { VerificationShots } from '@/components/task/verification-shots'
 import { unproven } from '@/lib/criteria'
-import { CriteriaGroups, DecisionBox, RejectDialog, RejectionHistory, ShotCompare, SteerDialog } from '@/components/task/decision'
+import { CriteriaGroups, DecisionBox, PMReviewCard, RejectDialog, RejectionHistory, ShotCompare, SteerDialog } from '@/components/task/decision'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { TaskHeading, TaskToolbar } from '@/components/task/header'
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
@@ -124,6 +124,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   const checks = verification.data?.checks.filter(c => hasValue(c.id))
   const acceptance = readAcceptance(task.acceptanceResult ?? verification.data?.acceptanceResult)
   const proto = usePrototypeInfo(task.kind === 'design' ? undefined : task.prototypeId)
+  const designProto = usePrototypeInfo(task.kind === 'design' ? task.prototypeId : undefined)
   const codeDesign = isCodeDesign(proto.data)
   // Design vs implementation: pair the approved prototype's screenshots with the latest verification's, by name+width.
   const [rejectOpen, setRejectOpen] = useState(false)
@@ -176,6 +177,9 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
             {!task.engineFailure && <QuotaActions task={queued} />}
             {hasValue(reason) && (
               <WaitingReasonBox task={queued} reason={reason} pid={pid} />
+            )}
+            {task.kind === 'design' && task.state === 'awaiting_approval' && designProto.data?.pmReview && (
+              <PMReviewCard task={task} review={designProto.data.pmReview} />
             )}
             {task.kind === 'design' && task.prototypeId && (
               <div className="min-w-0">
