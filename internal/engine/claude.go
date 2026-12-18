@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -27,7 +29,7 @@ func (Claude) Available() bool { return installed("claude") }
 
 func (Claude) Args(inv Invocation) []string {
 	args := []string{"-p", inv.Prompt, "--output-format", "stream-json", "--verbose"}
-	if len(inv.Images) > 0 {
+	if len(inv.Images) > 0 || inv.Steer != nil {
 		args = []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"}
 	}
 	if inv.ReadOnly {
@@ -61,6 +63,9 @@ func (Claude) Args(inv Invocation) []string {
 }
 
 func (c Claude) Run(ctx context.Context, inv Invocation, events chan<- Event) (Result, error) {
+	if inv.Steer != nil {
+		return c.runSteerable(ctx, inv, events)
+	}
 	cmd := exec.Command("claude", c.Args(inv)...)
 	if len(inv.Images) > 0 {
 		content, err := inv.userContent(true)
@@ -305,4 +310,163 @@ func toolActivity(name string, input json.RawMessage) string {
 	default:
 		return name
 	}
+}
+
+// SteerSettle is how long, after a result that followed a steer, the session may take to start another
+// turn for it before its input is closed. Claude usually folds a steer into the turn it arrived in (one
+// result); when it arrived as the turn ended, Claude starts a new turn for it.
+var SteerSettle = 5 * time.Second
+
+// SteerStartTimeout: an engine that prints nothing this long after starting may be waiting for its input
+// to end (not how Claude Code 2.1.327 behaves, but a CLI could). The input is closed then, so the run goes
+// on without steering instead of hanging.
+var SteerStartTimeout = 30 * time.Second
+
+// steerPrefix marks a steer in the session, so the bot knows it is an addition from the person.
+const steerPrefix = "（他在你干活时补充的，接着做，把这条也做到）\n"
+
+// runSteerable runs Claude with its input kept open: the brief first, then each steer as it comes. The
+// input is closed when a turn ends with nothing more to say, so the process exits as usual.
+func (c Claude) runSteerable(ctx context.Context, inv Invocation, events chan<- Event) (Result, error) {
+	cmd := exec.Command("claude", c.Args(inv)...)
+	content, err := inv.userContent(true)
+	if err != nil {
+		return Result{}, err
+	}
+	if text, ok := content.(string); ok {
+		content = []map[string]any{{"type": "text", "text": text}}
+	}
+	stdinR, stdinW, err := os.Pipe()
+	if err != nil {
+		return Result{}, err
+	}
+	defer stdinR.Close()
+	cmd.Stdin = stdinR
+	cmd.Dir = inv.Dir
+	cmd.Env = baseEnv(inv.Env)
+
+	var mu sync.Mutex
+	closed := false
+	steered := 0 // steers written since the last result
+	var settle *time.Timer
+	closeInput := func() {
+		mu.Lock()
+		was := closed
+		closed = true
+		mu.Unlock()
+		if !was {
+			stdinW.Close() // also wakes a write blocked on a full pipe
+		}
+	}
+	isClosed := func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return closed
+	}
+	write := func(content any) bool {
+		line, err := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": content}})
+		if err != nil || isClosed() {
+			return false
+		}
+		_, err = stdinW.Write(append(line, '\n'))
+		return err == nil
+	}
+	missed := func(text string) {
+		if inv.SteerMissed != nil {
+			inv.SteerMissed(text)
+		}
+	}
+
+	stop := make(chan struct{})
+	var feeding sync.WaitGroup
+	feeding.Add(1)
+	go func() {
+		defer feeding.Done()
+		if !write(content) {
+			return
+		}
+		for {
+			select {
+			case <-stop:
+				return
+			case text, ok := <-inv.Steer:
+				if !ok {
+					return
+				}
+				if !write([]map[string]any{{"type": "text", "text": steerPrefix + text}}) {
+					missed(text)
+					return
+				}
+				mu.Lock()
+				steered++
+				mu.Unlock()
+				select {
+				case events <- Event{Kind: "log", Text: "→ 收到插话：" + shorten(text, 80)}:
+				case <-stop:
+					return
+				}
+			}
+		}
+	}()
+
+	p := &claudeParser{events: events, resuming: inv.SessionID != "", costBefore: inv.SessionCostUSD}
+	tail := &tailBuffer{}
+	onLine := func(line string) {
+		p.line(line)
+		var head struct {
+			Type string `json:"type"`
+		}
+		if json.Unmarshal([]byte(line), &head) != nil {
+			return
+		}
+		mu.Lock()
+		if settle != nil && head.Type != "result" {
+			settle.Stop() // a new turn started for the steer: wait for its result
+			settle = nil
+			steered = 0
+		}
+		n := steered
+		if head.Type == "result" && n > 0 {
+			steered = 0
+			settle = time.AfterFunc(SteerSettle, closeInput)
+		}
+		mu.Unlock()
+		if head.Type == "result" && n == 0 {
+			closeInput()
+		}
+	}
+	started := make(chan struct{})
+	var once sync.Once
+	lineFn := func(line string) {
+		once.Do(func() { close(started) })
+		onLine(line)
+	}
+	go func() {
+		select {
+		case <-started:
+		case <-stop:
+		case <-time.After(SteerStartTimeout):
+			closeInput()
+		}
+	}()
+	err = runProcess(ctx, cmd, lineFn, tail)
+	closeInput()
+	close(stop)
+	feeding.Wait()
+	mu.Lock()
+	if settle != nil {
+		settle.Stop()
+	}
+	mu.Unlock()
+	res := p.result()
+	if err != nil && !p.sawResult {
+		if ctx.Err() != nil {
+			return res, ctx.Err()
+		}
+		if res.QuotaHit {
+			return res, nil
+		}
+		return res, fmt.Errorf("claude: %v: %s", err, shorten(tail.String(), 300))
+	}
+	return res, nil
 }

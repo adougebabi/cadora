@@ -29,9 +29,12 @@ func TestFeedbackImageReachesClaude(t *testing.T) {
 	}
 	bin := t.TempDir()
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	// Like Claude Code with stream-json input: it takes the first message as soon as its line arrives,
+	// answers, then waits for the input to close (the space keeps it open for steering until the result).
 	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(`#!/bin/sh
-cat > input.json
+head -n 1 > input.json
 echo '{"type":"result","subtype":"success","result":"ok"}'
+cat > /dev/null
 `), 0700); err != nil {
 		t.Fatal(err)
 	}

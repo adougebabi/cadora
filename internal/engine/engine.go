@@ -38,6 +38,12 @@ type Invocation struct {
 	// told in the brief. Changes to the working directory are thrown away by the space either way.
 	ReadOnly bool
 	OutDir   string
+	// Steer, when set, carries what he says to the bot while it works. Engines that can take input mid-run
+	// (Claude: stream-json input) write each into the session; others leave it, and what is left in the
+	// channel when Run returns did not reach the run. SteerMissed gets a steer the engine read but could
+	// not write any more (the session had stopped taking input).
+	Steer       <-chan string
+	SteerMissed func(text string)
 }
 
 // InvestigateCommands are the shell commands an investigation may run without asking (Claude's allow-list).

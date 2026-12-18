@@ -164,7 +164,7 @@ type SpaceUpdate struct {
 
 // RunEvent is one item a space sends while a run is going.
 type RunEvent struct {
-	Kind    string  `json:"kind"` // log, activity, usage, quota, progress
+	Kind    string  `json:"kind"` // log, activity, usage, quota, progress, steer_missed
 	Text    string  `json:"text,omitempty"`
 	At      int64   `json:"at,omitempty"`
 	ResetAt int64   `json:"resetAt,omitempty"` // ms
@@ -1699,9 +1699,15 @@ func (s *Store) ownRun(tx *sql.Tx, spaceID, runID string) (state string, err err
 
 // RunEvents records progress. It returns cancel=true when the space should stop the run.
 func (s *Store) RunEvents(spaceID, runID string, evs []RunEvent) (bool, error) {
-	cancel := false
+	cancel, _, err := s.RunEventsSteer(spaceID, runID, evs)
+	return cancel, err
+}
+
+// RunEventsSteer records a running run's events and answers with whether to stop and what he said to the
+// bot since the last report (steer), which the space writes into the engine's input.
+func (s *Store) RunEventsSteer(spaceID, runID string, evs []RunEvent) (cancel bool, steer []string, err error) {
 	var lines []string
-	err := s.write([]string{TopicBots, TopicTasks, TopicSpaces, TopicMessages, TopicInbox}, func(tx *sql.Tx) error {
+	err = s.write([]string{TopicBots, TopicTasks, TopicSpaces, TopicMessages, TopicInbox}, func(tx *sql.Tx) error {
 		state, err := s.ownRun(tx, spaceID, runID)
 		if err != nil {
 			return err
@@ -1750,6 +1756,11 @@ func (s *Store) RunEvents(spaceID, runID string, evs []RunEvent) (bool, error) {
 				if err := acceptanceProgress(tx, runID, e.Current, e.Total, e.Text); err != nil {
 					return err
 				}
+			case "steer_missed":
+				// The run had stopped taking input: what he said goes to the next run instead.
+				if err := steerMissed(tx, now, runID, e.Text); err != nil {
+					return err
+				}
 			case "usage":
 				tx.Exec("UPDATE runs SET cost=? WHERE id=?", e.CostUSD, runID)
 				if e.Utilization > 0 {
@@ -1757,12 +1768,17 @@ func (s *Store) RunEvents(spaceID, runID string, evs []RunEvent) (bool, error) {
 				}
 			}
 		}
+		if !cancel {
+			if steer, err = takeSteers(tx, now, runID); err != nil {
+				return err
+			}
+		}
 		return nil
 	})
 	if err == nil && len(lines) > 0 {
 		err = s.appendLog(runID, lines)
 	}
-	return cancel, err
+	return cancel, steer, err
 }
 
 func truncate(s string, n int) string {
