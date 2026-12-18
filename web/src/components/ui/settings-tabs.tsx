@@ -21,13 +21,13 @@ export function SettingsTabs({ label, items, value, equal = false }: {
   }, [value])
 
   return (
-    <div ref={scroller} className="min-w-0 overflow-x-auto overscroll-x-contain [scrollbar-width:none] min-[769px]:border-b">
+    <div ref={scroller} className="no-scrollbar min-w-0 overflow-x-auto overscroll-x-contain min-[769px]:border-b">
       <TabsList aria-label={label} variant="line"
         className={cn('relative w-max min-w-full justify-start gap-0 p-0 group-data-horizontal/tabs:h-auto', equal && 'w-full')}>
         {items.map(item => (
           <TabsTrigger key={item.value} value={item.value} aria-label={item.accessibleLabel} data-settings-tab
             className={cn('group/settings-tab h-(--ui-control-h-touch) min-w-11 flex-none rounded-none px-0 after:hidden data-active:text-primary-ink dark:data-active:text-primary-ink focus-visible:outline-offset-[-3px] min-[769px]:px-4', equal && 'flex-1')}>
-            <span className="inline-flex items-center gap-1 max-[769px]:h-(--btn-sm-height) max-[769px]:rounded-full max-[769px]:px-(--btn-sm-px) max-[769px]:group-data-active/settings-tab:bg-primary max-[769px]:group-data-active/settings-tab:text-primary-foreground">
+            <span data-settings-tab-pill className="inline-flex items-center gap-1">
               {item.label}
               {item.suffix}
             </span>
