@@ -1393,17 +1393,27 @@
     {
      "id": "C1",
      "text": "当用户已选择插图时，展签页应显示该插图",
-     "status": "pass"
+     "status": "pass",
+     "proof": "check"
     },
     {
      "id": "C2",
      "text": "当插图加载失败时，展签页应显示中性图形占位",
-     "status": "pass"
+     "status": "unverified"
     },
     {
      "id": "C3",
      "text": "当屏幕宽度为 375px 时，插图不应遮挡登记按钮",
-     "status": "pass"
+     "status": "pass",
+     "proof": "check",
+     "keep": true
+    },
+    {
+     "id": "R1.2",
+     "text": "（第 1 次打回·需求理解）占位图形太灰，要和展签底色区分开",
+     "status": "pass",
+     "proof": "ai",
+     "source": "rejection"
     }
    ],
    "deps": [],
@@ -1414,7 +1424,7 @@
    "pushedAt": 1797336044683,
    "updatedAt": -720000,
    "milestone": "12 月第二周",
-   "summary": "8 项检查通过，1 项基线失败（与本次改动无关）",
+   "summary": "8 项检查通过，但 1 条验收标准未验证；其中 1 条验收标准只有 AI 判断，没有机器检查",
    "flags": []
   },
   {

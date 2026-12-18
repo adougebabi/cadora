@@ -1,6 +1,7 @@
 import { blockedTasks } from '@/lib/engine-impact'
 // Local data source for demo pages, including mutations and change notifications.
 import * as seed from './data'
+import type { Rejection, RejectCategory, RejectNote } from '@/lib/types'
 import { demoCredentials, isDemoEntry } from './config'
 import { addQuotedReplies } from './quoted-replies'
 import { detailTasks } from './task-detail'
@@ -302,6 +303,13 @@ if (typeof window !== 'undefined') window.setTimeout(() => {
   notify()
 }, Math.max(0, seed.apiResetAt - Date.now()))
 
+const rejectCategoryName: Record<RejectCategory, string> = { visual: '视觉', requirement: '需求理解', regression: '回归', process: '流程', other: '其他' }
+const rejections = new Map<string, Rejection[]>([
+  ['T-91021', [{ round: 1, by: 'me', at: Date.now() - 2 * 3600_000, notes: [
+    { no: 1, category: 'visual', text: '插图在 375px 下压住了登记按钮', criterion: 'C3', images: [], anchor: { kind: 'criterion', ref: 'C3' } },
+    { no: 2, category: 'requirement', text: '占位图形太灰，要和展签底色区分开', criterion: 'R1.2', images: [] },
+  ] }]],
+])
 const revisions = new Map<string, { feedback: string; feedbackImages: ChatImage[]; state: 'rejected' }>()
 const images = new Map<string, { url: string; image: ChatImage }>()
 // The helper model: an API engine instance key, or '' for each project's PM model.
@@ -543,6 +551,30 @@ export const api = {
       screenshots: screenshots ?? [], htmlArtifact: 'A-demo-proto', ...revisions.get(id),
     })
   },
+  rejections: (taskId: string) => respond<Rejection[]>(rejections.get(taskId) ?? []),
+  async reject(taskId: string, notes: RejectNote[]) {
+    await wait(200)
+    const task = taskById(taskId)
+    if (!task) throw new ApiError(404, 'NOT_FOUND', `找不到任务 ${taskId}`)
+    if (!notes.length) throw new ApiError(400, 'INVALID', '一次打回要有 1 到 20 条意见')
+    const list = rejections.get(taskId) ?? []
+    const round = list.length + 1
+    const criteria = [...(task.criteria ?? [])]
+    const stored = notes.map((n, i) => {
+      if (n.anchor?.kind === 'criterion') {
+        const c = criteria.find(c => c.id === n.anchor!.ref)
+        if (c) { c.status = undefined; if (n.category === 'regression') c.keep = true }
+        return { ...n, no: i + 1, criterion: n.anchor.ref, images: n.images ?? [] }
+      }
+      const id = `R${round}.${i + 1}`
+      criteria.push({ id, text: `（第 ${round} 次打回·${rejectCategoryName[n.category]}）${n.text}`, source: 'rejection', keep: n.category === 'regression' })
+      return { ...n, no: i + 1, criterion: id, images: n.images ?? [] }
+    })
+    rejections.set(taskId, [...list, { round, by: 'me', at: Date.now(), notes: stored }])
+    Object.assign(task, { criteria, state: 'ready', reworkCount: (task.reworkCount ?? 0) + 1, updatedAt: Date.now() })
+    push({ id: nextId('g'), conversationId: 'group:' + task.projectId, author: 'pm', at: Date.now(), kind: 'dispatch', to: task.botId ?? 'mist-tide-dev-1', taskId, title: task.title, note: `被你打回（第 ${task.reworkCount} 次），意见逐条见任务`, criteria: criteria.length, rework: true })
+    return structuredClone(task)
+  },
   async feedback(taskId: string, text: string, ids: string[] = []) {
     await wait(200)
     const task = taskById(taskId)
@@ -560,7 +592,11 @@ export const api = {
           { id: 'project-switch', status: 'fail', criteria: ['C2'], summary: '切换工作区后仍显示旧交付批次。', output: '预期批次为「全部」，实际仍为「午后」。' },
         ], screenshots: [] }
         : taskId === 'T-91021'
-        ? { checks: [{ id: 'unit', status: 'pass' }, { id: 'label-375', status: 'pass', criteria: ['C3'] }, { id: 'lint', status: 'baseline_fail', summary: 'preview-shell.tsx: 1 pre-existing warning' }], screenshots: [] }
+        ? { checks: [{ id: 'unit', status: 'pass' }, { id: 'label-375', status: 'pass', criteria: ['C3'] }, { id: 'lint', status: 'baseline_fail', summary: 'preview-shell.tsx: 1 pre-existing warning' }],
+            screenshots: [375, 1280].flatMap((w, i) => [
+              { name: '展签页 · 改动前', viewport: w, artifactId: `mock-shot-21-${i}-${w}` },
+              { name: '展签页 · 改动后', viewport: w, artifactId: `mock-shot-21-${i + 2}-${w}` },
+            ]) }
         : { checks: [], screenshots: [] },
       { checks: [], screenshots: [] },
     ),

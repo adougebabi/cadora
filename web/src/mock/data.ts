@@ -325,12 +325,13 @@ export const tasks: Task[] = [
     id: 'T-91021', projectId: 'mist-tide', kind: 'dev', title: '展签插图缺失时补占位', state: 'awaiting_merge', botId: 'mist-tide-dev-1',
     priority: 'high', size: 'small', queuePos: 10,
     criteria: [
-      { id: 'C1', text: '当用户已选择插图时，展签页应显示该插图', status: 'pass' },
-      { id: 'C2', text: '当插图加载失败时，展签页应显示中性图形占位', status: 'pass' },
-      { id: 'C3', text: '当屏幕宽度为 375px 时，插图不应遮挡登记按钮', status: 'pass' },
+      { id: 'C1', text: '当用户已选择插图时，展签页应显示该插图', status: 'pass', proof: 'check' },
+      { id: 'C2', text: '当插图加载失败时，展签页应显示中性图形占位', status: 'unverified' },
+      { id: 'C3', text: '当屏幕宽度为 375px 时，插图不应遮挡登记按钮', status: 'pass', proof: 'check', keep: true },
+      { id: 'R1.2', text: '（第 1 次打回·需求理解）占位图形太灰，要和展签底色区分开', status: 'pass', proof: 'ai', source: 'rejection' },
     ],
     deps: [], reworkCount: 1, branch: 'cadora/T-91021', commitSha: 'e2e2bca727c3', pushed: true, pushedAt: min(12), updatedAt: min(12), milestone: '12 月第二周',
-    summary: '8 项检查通过，1 项基线失败（与本次改动无关）', flags: [],
+    summary: '8 项检查通过，但 1 条验收标准未验证；其中 1 条验收标准只有 AI 判断，没有机器检查', flags: [],
   },
   {
     id: 'T-91027', projectId: 'mist-tide', kind: 'dev', title: '展区没有公告时显示引导', state: 'awaiting_merge', botId: 'mist-tide-dev-2',
