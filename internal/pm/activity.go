@@ -76,6 +76,8 @@ func toolActivity(name, args string) string {
 		return "把草案建起来"
 	case "move_task":
 		return on("调一下", " 的排队顺序", "调一下排队顺序")
+	case "update_task_criteria":
+		return on("修正", " 的验收标准", "修正验收标准")
 	case "set_deps":
 		return on("改一下", " 的依赖", "改一下依赖")
 	case "reassign_task":

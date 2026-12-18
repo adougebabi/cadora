@@ -30,7 +30,7 @@ import { useEngines, useBots, useProject, useCancelRun, usePrototypeInfo, useRun
 import { parentSummary, queueLabel, queueReason, isBlockedSubtask, blockedReason, subtasksByParent } from '@/lib/queue'
 import { formatBeijingDateTime, formatBeijingFullDateTime, isRawDiagnosticReason, replaceUtcWithBeijing, shortWaitReason } from '@/lib/wait-reason'
 import { api, isMock } from '@/lib/backend'
-import type { AcceptanceResult, Bot as TaskBot, CheckResult, Run, RunUsage, StepSkip, Task } from '@/lib/types'
+import type { AcceptanceResult, Bot as TaskBot, CheckResult, CriteriaChange, Run, RunUsage, StepSkip, Task, TaskCheck } from '@/lib/types'
 import { formatElapsed, progressText, readAcceptance } from '@/lib/acceptance'
 import { type Tone } from '@/lib/status'
 import { awaitingDesignText, displayState, isRunningTask } from '@/lib/queue'
@@ -121,7 +121,15 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
   const flags = task.flags?.filter(hasValue) ?? []
   const parent = task.parentId ? projectTasks.data?.find((x) => x.id === task.parentId) : undefined
   const verification = useVerification(task.id)
-  const checks = verification.data?.checks.filter(c => hasValue(c.id))
+  const checkResults = verification.data?.checks.filter(c => hasValue(c.id)) ?? []
+  const configuredChecks = task.checks ?? []
+  const checks = [
+    ...configuredChecks.map(check => ({
+      check: checkResults.find(c => c.id === check.id) ?? { id: check.id, status: 'skip' as const, criteria: check.criteria },
+      configured: check,
+    })),
+    ...checkResults.filter(c => !configuredChecks.some(check => check.id === c.id)).map(check => ({ check, configured: undefined })),
+  ]
   const acceptance = readAcceptance(task.acceptanceResult ?? verification.data?.acceptanceResult)
   const proto = usePrototypeInfo(task.kind === 'design' ? undefined : task.prototypeId)
   const designProto = usePrototypeInfo(task.kind === 'design' ? task.prototypeId : undefined)
@@ -265,8 +273,9 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
               <ChevronRight className="size-4 transition-transform group-open/details:rotate-90" />详情（时间线 · 检查项 · 花费 · 代码）
             </summary>
             <DetailCard title="执行时间线" width="wide">
+              {task.criteriaChanges?.map(record => <CriteriaChangeRecord key={record.id} record={record} />)}
               {task.stepSkips?.slice().reverse().map((record, i) => <SkipRecord key={i} record={record} />)}
-              <QueryView query={runs} loading={<Skeleton className="h-20 w-full rounded-xl" />} empty={lastSkip ? <></> : <p className="text-muted-foreground">暂无运行记录，任务启动后将在这里显示日志</p>}>
+              <QueryView query={runs} loading={<Skeleton className="h-20 w-full rounded-xl" />} empty={lastSkip || task.criteriaChanges?.length ? <></> : <p className="text-muted-foreground">暂无运行记录，任务启动后将在这里显示日志</p>}>
                 {() => (
                   <ol>
                     {timeline.map(r => <RunRow key={r.id} run={r} latest={r.id === newest?.id} spaceName={spaces.data?.find(s => s.id === r.spaceId)?.name} />)}
@@ -281,7 +290,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
           {!!checks?.length && (
             <DetailCard title="检查项">
               <ul className="space-y-2">
-                {checks.map(c => <CheckRow key={c.id} check={c} />)}
+                {checks.map(({ check, configured }) => <CheckRow key={check.id} check={check} configured={configured} />)}
               </ul>
             </DetailCard>
           )}
@@ -563,6 +572,39 @@ function WaitingReasonBox({ task, reason, pid }: { task: Task; reason: string; p
   )
 }
 
+function checkCommand(check: TaskCheck) {
+  if (check.run) return check.run
+  if (!check.http) return ''
+  const contains = check.http.contains?.length ? ` · 包含 ${check.http.contains.join('、')}` : ''
+  return `${check.http.method || 'GET'} ${check.http.url}${contains}`
+}
+
+function CriteriaChangeRecord({ record }: { record: CriteriaChange }) {
+  return (
+    <details className="border-b py-2 text-[13px]">
+      <summary className="cursor-pointer">
+        {record.by === 'pm' ? 'PM' : record.by} 修改了验收标准 · {formatBeijingFullDateTime(record.at)}
+      </summary>
+      <p className="mt-2">修正检查 {record.failedCheck.id} {record.failedCheck.criteria?.join(' ')}
+        {record.failedRunId && ` · ${record.failedRunId}`}。{record.reason}
+      </p>
+      {([['修改前', record.before], ['修改后', record.after]] as const).map(([label, snapshot]) => (
+        <div key={label} className="mt-2 space-y-1">
+          <p className="font-medium">{label}</p>
+          <ul className="space-y-1">
+            {snapshot.criteria.map(c => <li key={c.id}>{c.id} {c.text}</li>)}
+            {snapshot.checks.map(c => (
+              <li key={c.id} className="text-muted-foreground">
+                {c.id} {c.criteria?.join(' ')} <code className="whitespace-pre-wrap">{checkCommand(c)}</code>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </details>
+  )
+}
+
 function SkipRecord({ record }: { record: StepSkip }) {
   const date = new Date(record.at)
   return (
@@ -673,7 +715,7 @@ function AcceptanceProgress({ result }: { result: AcceptanceResult }) {
   )
 }
 
-function CheckRow({ check: c }: { check: CheckResult }) {
+function CheckRow({ check: c, configured }: { check: CheckResult; configured?: TaskCheck }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   const failed = c.status === 'fail' || c.status === 'error' || c.status === 'baseline_fail'
@@ -690,6 +732,7 @@ function CheckRow({ check: c }: { check: CheckResult }) {
           <span className={failed ? 'shrink-0 text-destructive' : unverified ? 'shrink-0 text-warning-ink' : 'shrink-0 text-muted-foreground'}>{failed ? '未通过' : unverified ? t('check.unverified') : '待验证'}</span>
         )}
       </div>
+      {configured && <code className="mt-1 block whitespace-pre-wrap text-xs text-muted-foreground">{checkCommand(configured)}</code>}
       {c.status === 'baseline_fail' && <p className="mt-1 text-xs text-muted-foreground">{t('task.baselineHint')}</p>}
       {failed && hasValue(c.summary) && <p className="mt-1 text-[13px] text-destructive">{c.summary}</p>}
       {unverified && hasValue(c.summary) && <p className="mt-1 text-[13px] text-muted-foreground">{c.summary}</p>}

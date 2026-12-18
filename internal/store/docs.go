@@ -26,15 +26,21 @@ type RepoFacts struct {
 	Error          string `json:"error,omitempty"`          // why the repository could not be looked at
 	// Tree lists top-level entries and the entries one level below (directories end with "/").
 	Tree []string `json:"tree,omitempty"`
+	// RepositoryPaths is the complete list of tracked paths at Target, separate from the display tree.
+	// Nil indicates that the worker did not provide a complete inventory.
+	RepositoryPaths []string `json:"repositoryPaths,omitempty"`
+	Target          string   `json:"target,omitempty"`
+	TargetHead      string   `json:"targetHead,omitempty"`
 	// Files holds the start of a few telling files (README, package.json, go.mod, …), by path.
 	Files map[string]string `json:"files,omitempty"`
 }
 
 // Limits on what a space may send about a repository.
 const (
-	factsTreeMax  = 300
-	factsFilesMax = 12
-	factsFileMax  = 6000 // runes per file
+	RepositoryPathsMaxBytes = 3 << 20
+	factsTreeMax            = 300
+	factsFilesMax           = 12
+	factsFileMax            = 6000 // runes per file
 )
 
 func (f *RepoFacts) trim() {

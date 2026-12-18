@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode"
 
+	"cadora/internal/flow"
 	"cadora/internal/knowledge"
 	"cadora/internal/model"
 	"cadora/internal/provider"
@@ -101,6 +102,7 @@ func (t *tools) defs() []provider.Tool {
 	return []provider.Tool{
 		fn("list_tasks", "列出这个项目的任务（编号、标题、状态、优先级、标签、队列位置）", nil),
 		fn("get_task", "看一个任务的详情：验收标准、状态、最近的失败原因，以及它的运行用了多少 token（usage：input 含缓存读写，cost 是按 API 价格折算的美元，只用来比较任务之间的消耗）", obj(map[string]any{"id": map[string]any{"type": "string"}}, "id")),
+		fn("update_task_criteria", "修正尚未合并的开发任务的验收标准或写错的机器检查。先用 get_task 查看现有标准和检查编号，保留原来的验收要求。修改与失败检查会一并记入任务详情", updateCriteriaParams()),
 		fn("create_tasks", "直接建任务并派给开发 bot。超过 2 个任务或要先出设计的，先用 propose_tasks 出草案，他同意后用 confirm_draft 建，不要直接调这个", createTasksParams(map[string]any{
 			"direct_reason": map[string]any{"type": "string", "description": "超过 2 个任务或要先出设计、但他明确说了不用确认直接建时，填他的原话"},
 			"hotspot_ok":    map[string]any{"type": "string", "description": "目标在复盘后等他确认、工具拒绝了，而他在对话里已经明确说继续时，填他的原话"},
@@ -252,7 +254,19 @@ func (t *tools) run(name, args string) (string, string) {
 		if err != nil || task.ProjectID != t.projectID {
 			return fail(fmt.Errorf("没有任务 %s", in.ID))
 		}
-		res := map[string]any{"id": task.ID, "title": task.Title, "state": task.State, "priority": task.Priority, "size": task.Size, "labels": task.Labels, "criteria": task.Criteria, "reworkCount": task.ReworkCount, "lastReport": truncate(task.LastReport, 600), "summary": task.Summary}
+		res := map[string]any{"id": task.ID, "title": task.Title, "state": task.State, "priority": task.Priority, "size": task.Size, "labels": task.Labels, "criteria": task.Criteria, "checks": task.Checks, "reworkCount": task.ReworkCount, "lastReport": truncate(task.LastReport, 600), "summary": task.Summary}
+		if v, err := t.st.LatestVerification(task.ID); err == nil && v != nil {
+			var failed []flow.CheckResult
+			for _, check := range v.Checks {
+				switch check.Status {
+				case "fail", "error", "baseline_fail":
+					failed = append(failed, check)
+				}
+			}
+			if len(failed) > 0 {
+				res["failedChecks"], res["verificationRunId"] = failed, v.RunID
+			}
+		}
 		if task.QueuePos > 0 {
 			res["queue"] = task.QueuePos
 		}
@@ -263,6 +277,8 @@ func (t *tools) run(name, args string) (string, string) {
 			res["usage"] = u
 		}
 		return jsonText(res), ""
+	case "update_task_criteria":
+		return t.updateTaskCriteria(args)
 	case "create_tasks":
 		var in struct {
 			Title        string

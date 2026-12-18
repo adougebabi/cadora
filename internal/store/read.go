@@ -294,6 +294,10 @@ func (s *Store) Task(id string) (*model.Task, error) {
 	t.SkipDesign = designGate(&t, related)
 	s.waitReasonsTx(tx, t.ProjectID).apply(&t)
 	t.AcceptanceResult = s.readAcceptance(tx, t.ID)
+	t.CriteriaChanges, err = readCriteriaChanges(tx, t.ID)
+	if err != nil {
+		return nil, err
+	}
 	if t.Kind == "plan" {
 		t.Plan = latestPlan(tx, t.ID)
 	}

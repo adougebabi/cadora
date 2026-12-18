@@ -236,6 +236,24 @@ type Criterion struct {
 	Guard bool `json:"guard,omitempty"`
 }
 
+// CriteriaChange is a task activity record. The snapshots retain IDs, ordering and check associations.
+type CriteriaChange struct {
+	ID            string           `json:"id"`
+	By            string           `json:"by"`
+	At            int64            `json:"at"`
+	Reason        string           `json:"reason"`
+	FailedCheck   Check            `json:"failedCheck"`
+	FailedRunID   string           `json:"failedRunId,omitempty"`
+	SourceMessage string           `json:"sourceMessage,omitempty"`
+	Before        CriteriaSnapshot `json:"before"`
+	After         CriteriaSnapshot `json:"after"`
+}
+
+type CriteriaSnapshot struct {
+	Criteria []Criterion `json:"criteria"`
+	Checks   []Check     `json:"checks"`
+}
+
 type StepSkip struct {
 	Step   string `json:"step"`
 	Next   string `json:"next"`
@@ -245,10 +263,11 @@ type StepSkip struct {
 }
 
 type Task struct {
-	CanSkip        bool       `json:"canSkip"`
-	SkipReason     string     `json:"skipReason"`
-	StepSkips      []StepSkip `json:"stepSkips,omitempty"`
-	CurrentRunKind string     `json:"-"`
+	CanSkip         bool             `json:"canSkip"`
+	SkipReason      string           `json:"skipReason"`
+	StepSkips       []StepSkip       `json:"stepSkips,omitempty"`
+	CriteriaChanges []CriteriaChange `json:"criteriaChanges,omitempty"`
+	CurrentRunKind  string           `json:"-"`
 
 	QuotaTarget *QuotaTarget `json:"quotaTarget,omitempty"`
 	// EngineKey is "api" when the task's bot runs on the API engine (empty otherwise).

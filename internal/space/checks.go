@@ -132,15 +132,24 @@ var lockfiles = []struct{ file, manager string }{
 func lookAtRepo(ctx context.Context, cache, ref string) *store.RepoFacts {
 	lctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	list, err := git(lctx, cache, "ls-tree", "-r", "--name-only", ref)
+	head, err := git(lctx, cache, "rev-parse", "--verify", ref)
+	if err != nil {
+		return &store.RepoFacts{Error: "读取 " + strings.TrimPrefix(ref, "origin/") + " 分支失败：" + err.Error()}
+	}
+	head = strings.TrimSpace(head)
+	list, err := git(lctx, cache, "ls-tree", "-rz", "--name-only", head)
 	if err != nil {
 		return &store.RepoFacts{Error: "读取 " + strings.TrimPrefix(ref, "origin/") + " 分支的文件失败：" + err.Error()}
 	}
-	f := &store.RepoFacts{Files: map[string]string{}}
+	paths := strings.Split(strings.TrimSuffix(list, "\x00"), "\x00")
+	f := &store.RepoFacts{Files: map[string]string{}, Target: strings.TrimPrefix(ref, "origin/"), TargetHead: head}
+	if raw, err := json.Marshal(paths); err == nil && len(raw) <= store.RepositoryPathsMaxBytes {
+		f.RepositoryPaths = paths
+	}
 	has := map[string]bool{}
 	seen := map[string]bool{}
-	for _, p := range strings.Split(list, "\n") {
-		if p = strings.TrimSpace(p); p == "" {
+	for _, p := range paths {
+		if p == "" {
 			continue
 		}
 		has[p] = true
@@ -168,7 +177,7 @@ func lookAtRepo(ctx context.Context, cache, ref string) *store.RepoFacts {
 	f.Direction = has[knowledge.DirectionFile]
 	if has[flow.RecipePath] {
 		f.VerifyRecipe = true
-		if body, err := git(lctx, cache, "show", ref+":"+flow.RecipePath); err == nil {
+		if body, err := git(lctx, cache, "show", head+":"+flow.RecipePath); err == nil {
 			f.PreviewService = recipeHasPreviewService([]byte(body))
 		}
 	}
@@ -185,7 +194,7 @@ func lookAtRepo(ctx context.Context, cache, ref string) *store.RepoFacts {
 		if !has[p] || len(f.Files) >= 10 {
 			continue
 		}
-		body, err := git(lctx, cache, "show", ref+":"+p)
+		body, err := git(lctx, cache, "show", head+":"+p)
 		if err != nil {
 			continue
 		}

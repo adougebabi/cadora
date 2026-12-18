@@ -88,6 +88,9 @@ func rememberHead(tx *sql.Tx, projectID, sha string) {
 		}
 	}
 	tx.Exec("UPDATE projects SET target_heads=? WHERE id=?", encodeJSON(out), projectID)
+	// Refresh file inventories whose target branch has moved.
+	tx.Exec(`UPDATE project_checks SET stale=1, asked=0 WHERE project_id=? AND facts<>''
+		AND json_extract(facts,'$.targetHead')<>?`, projectID, sha)
 }
 
 // ReportTargetHeads takes what a space saw: project → the head of its target branch. A head the flow

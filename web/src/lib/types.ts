@@ -164,6 +164,24 @@ export interface StepSkip {
   at: number
 }
 
+export interface TaskCheck {
+  id: string
+  run?: string
+  http?: { url: string; method?: string; contains?: string[] }
+  criteria?: string[]
+}
+
+export interface CriteriaChange {
+  id: string
+  by: string
+  at: number
+  reason: string
+  failedCheck: TaskCheck
+  failedRunId?: string
+  before: { criteria: Criterion[]; checks: TaskCheck[] }
+  after: { criteria: Criterion[]; checks: TaskCheck[] }
+}
+
 export interface Task {
   /** Latest verification, item by item (T-328); only on single-task reads, absent for older tasks. */
   acceptanceResult?: AcceptanceResult
@@ -191,6 +209,8 @@ export interface Task {
   waiting?: string
   botId?: string
   criteria: Criterion[]
+  checks?: TaskCheck[]
+  criteriaChanges?: CriteriaChange[]
   deps: string[]
   reworkCount: number
   branch?: string
