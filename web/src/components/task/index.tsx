@@ -1,3 +1,5 @@
+import { Chip, ChipButton } from '@/components/ui/chip'
+import { Tabs } from '@/components/ui/tabs'
 import { collectLimitedEngineImpacts } from '@/lib/engine-impact'
 import { BotSlots } from '@/components/space/bot-slots'
 import { projectRuns, useSlotSnapshot } from '@/lib/slots'
@@ -37,7 +39,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { Action, Badge, Card, Chip, Control, EmptyState, ListRow, Segmented } from '@/components/patterns'
+import { Action, Badge, Card, Control, EmptyState, ListRow } from '@/components/patterns'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Pill, TaskStateBadge, TimeAgo } from '@/components/common'
 import { distinctLabels, labelKey } from '@/lib/labels'
@@ -604,7 +606,7 @@ function LabelFilterButton({ labels, label, onChange }: { labels: string[]; labe
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={<Chip aria-haspopup="menu" pressed={Boolean(current)} className="max-w-[11rem]" />}
+        render={<ChipButton aria-haspopup="menu" pressed={Boolean(current)} className="max-w-[11rem]" />}
         data-testid="label-filter-button"
         aria-label={t('board.filterAria', { label: current ?? t('labels.all') })}
       >
@@ -669,56 +671,55 @@ function BoardHeader({
     <div data-testid="board-toolbar" className="board-toolbar flex flex-wrap items-center gap-2 border-b bg-toolbar px-2 py-2.5 @sm:px-5">
       <div role="group" aria-label="筛选任务" data-testid="status-filters" className="filter-row @min-[66rem]:flex-none">
         {filters.map(({ key, label, icon: Icon }, i) => (
-          <Chip key={label} data-status-filter={key} pressed={filter === i} disabled={!onFilter} onPressedChange={() => onFilter?.(i)}>
+          <ChipButton fill key={label} data-status-filter={key} pressed={filter === i} disabled={!onFilter} onPressedChange={() => onFilter?.(i)}>
             {Icon && <Icon aria-hidden />}{label}<span data-testid={`status-filter-count-${key}`}>({key === 'running' ? runningLabel(runningCount) : statusFilterCount(counts, key)})</span>
-          </Chip>
+          </ChipButton>
         ))}
       </div>
       <div className="min-w-0 flex-[1_1_9rem] @min-[66rem]:min-w-40 @min-[66rem]:max-w-80">
         <Control kind="input" id="board-search" aria-label="筛选任务、负责人或标签" type="search" placeholder="筛选任务、负责人或标签…" value={query} disabled={!onQuery} onChange={e => onQuery?.(e.target.value)} />
       </div>
       {labelFilter}
-      <div
-        role="group"
-        aria-label={t('board.hiddenLanesAria')}
-        data-testid="lane-toggles"
-        className="hidden min-[769px]:flex flex-wrap items-center gap-1.5"
-      >
-        {TOGGLEABLE_LANES.map((laneKey) => {
+      <Chip mode="filter" label={t('board.hiddenLanesAria')} flow="wrap"
+        data-testid="lane-toggles" className="hidden min-[769px]:flex"
+        selected={TOGGLEABLE_LANES.filter(key => laneVisibility[key])}
+        onChange={next => {
+          const changed = TOGGLEABLE_LANES.find(key => next.includes(key) !== laneVisibility[key])
+          if (changed) onToggleLane?.(changed)
+        }}
+        items={TOGGLEABLE_LANES.map(laneKey => {
           const open = laneVisibility[laneKey]
           const count = counts.lanes[laneKey]
           const problems = laneProblems?.[laneKey] ?? 0
-          const laneTitle = t(`board.${laneKey}`)
           const hasReminder = hasHiddenLaneReminder(laneKey, open, problems)
           const Mark = open ? ChevronUp : LANE_TOGGLE_MARK[laneKey]
-          return (
-            <Chip
-              key={laneKey}
-              data-testid={`toggle-${laneKey}-lane`}
-              data-lane-toggle={laneKey}
-              data-has-tasks={count > 0 ? 'true' : 'false'}
-              data-lane-reminder={hasReminder ? 'true' : undefined}
-              pressed={open}
-              aria-controls={open ? `lane-${laneKey}-section` : undefined}
-              aria-label={[
-                t(open ? 'board.laneToggleCollapseAria' : 'board.laneToggleExpandAria', { lane: laneTitle, count }),
-                hasReminder ? t('board.laneProblem', { count: problems }) : '',
-              ].filter(Boolean).join('，')}
-              title={hasReminder ? t('board.laneProblem', { count: problems }) : undefined}
-              disabled={!onToggleLane}
-              onPressedChange={() => onToggleLane?.(laneKey)}
-              className="relative tabular-nums"
-            >
-              <Mark className="size-3.5 shrink-0" aria-hidden />
-              <span>{laneTitle}</span>
+          return {
+            value: laneKey,
+            dataAttributes: {
+              'data-testid': `toggle-${laneKey}-lane`,
+              'data-lane-toggle': laneKey,
+              'data-has-tasks': String(count > 0),
+              'data-lane-reminder': hasReminder ? 'true' : undefined,
+            },
+            'aria-controls': open ? `lane-${laneKey}-section` : undefined,
+            'aria-label': [
+              t(open ? 'board.laneToggleCollapseAria' : 'board.laneToggleExpandAria', { lane: t(`board.${laneKey}`), count }),
+              hasReminder ? t('board.laneProblem', { count: problems }) : '',
+            ].filter(Boolean).join('，'),
+            title: hasReminder ? t('board.laneProblem', { count: problems }) : undefined,
+            disabled: !onToggleLane,
+            className: 'relative tabular-nums',
+            label: <>
+              <Mark aria-hidden />
+              <span>{t(`board.${laneKey}`)}</span>
               <span data-testid={`lane-toggle-count-${laneKey}`}>({count})</span>
               {hasReminder && (
                 <span data-testid={`lane-reminder-${laneKey}`} className="absolute -end-0.5 -top-0.5 size-2.5 rounded-full bg-destructive ring-2 ring-toolbar" aria-hidden />
               )}
-            </Chip>
-          )
+            </>,
+          }
         })}
-      </div>
+      />
       {limitNotice && (
         <div className="ms-auto max-w-full min-w-0 shrink-0">
           {limitNotice}
@@ -763,15 +764,15 @@ function LaneSwitcher({ tabs, counts, active, onSelect, subtasks, showCanceled, 
   ).length
   const problems = TOGGLEABLE_LANES.reduce((sum, key) => sum + problemCount(key), 0)
   return (
-    <div data-lane-switcher className="sticky top-0 z-10 border-b bg-toolbar px-2 py-1">
+    <div data-lane-switcher className="sticky top-0 z-10 bg-toolbar px-2 py-1">
       <div className="flex items-center gap-1">
-        <Segmented<MobileTab>
-          as="tabs"
+        <Tabs<MobileTab>
+          size="compact"
           label="任务队列"
           data-testid="lane-switcher"
           className="min-w-0"
           value={active}
-          options={mainTabs.map(key => ({
+          items={mainTabs.map(key => ({
             value: key,
             id: `mobile-lane-tab-${key}`,
             'aria-controls': 'mobile-lane',
@@ -1605,11 +1606,11 @@ export function TaskBoard({
       ) : toolbar === 'filter' && (
         <div data-testid="mobile-filter-toolbar" className="flex flex-wrap items-center gap-2 px-3 pt-2">
           {filters.map(({ key, label }, index) => (
-            <Chip key={label} data-status-filter={key} pressed={filter === index}
+            <ChipButton fill key={label} data-status-filter={key} pressed={filter === index}
               onPressedChange={() => { setFilter(index); if (index === 2) setActiveTab('doing') }}>
               {label}
               <span data-testid={`status-filter-count-${key}`}>({key === 'running' ? runningLabel(runs?.length) : statusFilterCount(boardCounts, key)})</span>
-            </Chip>
+            </ChipButton>
           ))}
           {onLabelChange && <LabelFilterButton labels={labels} label={label} onChange={onLabelChange}/>}
           <Action variant="ghost" size="compact" onClick={resetFilters}>清除筛选</Action>

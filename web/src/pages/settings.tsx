@@ -1,8 +1,7 @@
 import { useContext } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
-import { SettingsTabs } from '@/components/ui/settings-tabs'
-import { Tabs, TabsContent } from '@/components/ui/tabs'
+import { TabsRoot, TabsList, TabsContent } from '@/components/ui/tabs'
 import { EnginesSettings } from '@/components/settings/engines'
 import { GeneralSettings } from '@/components/settings/general'
 import { ModelTiersSettings } from '@/components/settings/model-tiers'
@@ -43,11 +42,11 @@ export default function SettingsPage() {
   const { Content } = tabs.find(tab => tab.value === section) ?? tabs[0]
 
   return (
-    <Tabs className="settings-page min-h-full min-w-0 gap-0 bg-background" value={section} onValueChange={value => {
+    <TabsRoot className="settings-page min-h-full min-w-0 gap-0 bg-background" value={section} onValueChange={value => {
       const next = tabs.find(tab => tab.value === value)?.value
       void navigate({ search: { section: next === 'general' ? undefined : next }, replace: true })
     }}>
-      <div className="sticky top-0 z-20 border-b bg-background min-[769px]:border-0">
+      <div className="sticky top-0 z-20 bg-background">
         {desktop ? (
           <header className={`${settingsWidth} pt-(--ui-space-20) pb-(--ui-space-8)`}>
             <h1 className="flex min-w-0 items-baseline gap-1 text-(length:--ui-text-1) font-semibold tracking-tight">
@@ -58,12 +57,12 @@ export default function SettingsPage() {
           </header>
         ) : <MobilePageHeader title="设置" />}
         <div className={`${settingsWidth} px-(--ui-space-12) min-[769px]:px-0`}>
-          <SettingsTabs label="全局设置" items={tabs} value={section} />
+          <TabsList label="全局设置" items={tabs} value={section} />
         </div>
       </div>
       <TabsContent key={section} value={section} className={`${settingsWidth} px-(--ui-space-12) py-(--ui-space-20) sm:px-(--ui-space-24) sm:py-(--ui-space-24) min-[769px]:px-0 [&_[data-pattern-card=wide]]:[max-inline-size:none]!`}>
         <Content />
       </TabsContent>
-    </Tabs>
+    </TabsRoot>
   )
 }
