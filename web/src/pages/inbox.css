@@ -226,10 +226,6 @@
     background: var(--ui-surface-1);
   }
 
-  .inbox-top {
-    box-shadow: 0 1px var(--ui-border-control);
-  }
-
   .inbox-top [data-mobile-page-header] {
     position: static;
     padding-block-start: 0;

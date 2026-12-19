@@ -20,8 +20,8 @@ const migration = readFileSync(new URL('../../internal/store/schema_v69.sql', im
 test('header: title, one-line description, and the mark-all-read action (PC and phone)', () => {
   assert.match(page, /<DesktopPageHeader[^>]*title="公共收件箱"[^>]*subtitle="跨项目待你决策、验收与处理的事项"/)
   assert.match(page, /<MobilePageHeader[^>]*title="公共收件箱"[^>]*showBackLabel/)
-  assert.match(mobileHeader, /showBackLabel \? backLabel : <ArrowLeft aria-hidden \/>/)
-  assert.doesNotMatch(page, /!desktop && <CheckCheck aria-hidden/)
+  assert.match(mobileHeader, /<Action variant="ghost" size="compact"[\s\S]*?<ArrowLeft aria-hidden \/>\s*\{showBackLabel && backLabel\}/)
+  assert.match(page, /!desktop && <CheckCheck aria-hidden/)
   assert.match(page, /\{desktop \? '全部标为已读' : '全部已读'\}/)
 })
 
@@ -183,14 +183,18 @@ test('the inbox filters show exactly their counted entries on phone and PC', { s
         await expect(nav.locator('[aria-current="page"]')).toHaveText(/收件箱/)
         const header = page.getByTestId('inbox-bar')
         assert.equal((await header.boundingBox()).height, 48)
-        const top = await page.locator('.inbox-top').boundingBox()
+        const sticky = page.locator('.inbox-top')
+        const top = await sticky.boundingBox()
         assert.ok(top.height <= 844 * 0.12)
+        await expect(sticky).toHaveCSS('box-shadow', 'none')
+        await expect(sticky).toHaveCSS('border-bottom-width', '0px')
         for (const name of ['返回', '全部已读']) {
           const button = header.getByRole('button', { name })
           const rect = await button.boundingBox()
           assert.ok(rect.width >= 44 && rect.height >= 44, name)
-          await expect(button.locator('svg')).toHaveCount(0)
+          await expect(button.locator('svg')).toHaveCount(1)
         }
+        await expect(header.getByRole('button', { name: '返回' })).toHaveAttribute('data-button-variant', 'ghost')
         const rail = await filters.evaluate(scroller => {
           const style = getComputedStyle(scroller)
           return { before: parseFloat(style.paddingBlockStart), after: parseFloat(style.paddingBlockEnd), wraps: style.flexWrap }
