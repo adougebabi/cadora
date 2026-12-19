@@ -6,6 +6,7 @@ import { formatBeijingTime } from '@/lib/wait-reason'
 import type { Bot, Space } from '@/lib/types'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { EngineLimit } from '@/components/engine-limit'
+import { Action } from '@/components/patterns'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 
@@ -43,7 +44,7 @@ function SlotPanel({ spaces, bots, pid, title, updatedAt }: BotSlotsProps) {
           <ChevronDown aria-hidden className={expanded ? 'ml-auto size-4 shrink-0 rotate-180 text-muted-foreground @sm:ml-0' : 'ml-auto size-4 shrink-0 text-muted-foreground'} />
         </button>
       </h3>
-      {expanded && <SlotRows rows={rows} updatedAt={updatedAt} />}
+      {expanded && <SlotRows rows={rows} updatedAt={updatedAt} standardAction />}
     </section>
   )
 }
@@ -69,8 +70,9 @@ function useExpansion(storageKey: string) {
   return [expanded, change] as const
 }
 
-export function MobileBotSlots({ pid, title, spaces, bots, allowPageScroll }: Omit<BotSlotsProps, 'updatedAt'> & {
+export function MobileBotSlots({ pid, title, spaces, bots, allowPageScroll, standardAction }: Omit<BotSlotsProps, 'updatedAt'> & {
   allowPageScroll?: boolean
+  standardAction?: boolean
 }) {
   const { rows, running, queued } = projectSlots(spaces, bots, pid)
   const [open, setOpen] = useExpansion(`cadora:bot-slots:sheet:${pid}`)
@@ -98,7 +100,7 @@ export function MobileBotSlots({ pid, title, spaces, bots, allowPageScroll }: Om
           <p className="text-xs text-muted-foreground tabular-nums">{count}</p>
         </SheetHeader>
         <div className="overflow-y-auto overscroll-contain pb-2 text-[13px] tabular-nums">
-          {rows?.length ? <SlotRows rows={rows} mobile /> :
+          {rows?.length ? <SlotRows rows={rows} mobile standardAction={standardAction} /> :
             <p className="px-4 pb-4 text-muted-foreground">{bots ? '暂无可用的 Bot' : '正在加载 Bot…'}</p>}
         </div>
       </SheetContent>
@@ -106,10 +108,11 @@ export function MobileBotSlots({ pid, title, spaces, bots, allowPageScroll }: Om
   )
 }
 
-function SlotRows({ rows, updatedAt = 0, mobile }: {
+function SlotRows({ rows, updatedAt = 0, mobile, standardAction }: {
   rows: ReturnType<typeof projectSlots>['rows']
   updatedAt?: number
   mobile?: boolean
+  standardAction?: boolean
 }) {
   const { t } = useTranslation()
   if (!rows?.length) {
@@ -136,19 +139,19 @@ function SlotRows({ rows, updatedAt = 0, mobile }: {
                 <span className="text-warning-ink">额度受限 · {engine.name}</span>
                 <span className="shrink-0 font-medium text-primary-ink">解除限制</span>
               </summary>
-              <dl><EngineLimit engine={engine} spaceId={space.id} /></dl>
+              <dl><EngineLimit engine={engine} spaceId={space.id} standardAction={standardAction} /></dl>
             </details>
           ) : (
             <div className="mt-1 text-xs">
               <div className="flex flex-wrap items-center gap-x-2 text-warning-ink">
                 <span>额度受限</span>
                 <Dialog>
-                  <DialogTrigger className="relative py-1 font-medium text-primary-ink hover:underline after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2 focus-visible:ring-2 focus-visible:ring-ring" aria-label={bot.name + ' 解除额度限制'}>
+                  <DialogTrigger render={<Action variant="ghost" size="responsive" />} aria-label={bot.name + ' 解除额度限制'}>
                     解除限制
                   </DialogTrigger>
                   <DialogContent>
                     <DialogTitle>{bot.name} · 额度受限</DialogTitle>
-                    <dl className="text-sm"><EngineLimit engine={engine} spaceId={space.id} spaceName={space.name} /></dl>
+                    <dl className="text-sm"><EngineLimit engine={engine} spaceId={space.id} spaceName={space.name} standardAction={standardAction} /></dl>
                   </DialogContent>
                 </Dialog>
               </div>
