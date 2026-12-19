@@ -8,13 +8,14 @@ import { useQuotaResetAction } from '@/lib/use-quota-reset-action'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { useId, useState, useSyncExternalStore } from 'react'
-import { Check, CheckCheck, ChevronDown } from 'lucide-react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { Bell, Check, CheckCheck, ChevronDown, CircleAlert, ClipboardCheck, GitMerge } from 'lucide-react'
 import { EmptyState, ListSkeleton, QueryView, TimeAgo } from '@/components/common'
 import { useDecide, useInbox, useMarkInboxRead, useMessages, useProjects, useResolveInbox, useReviewProposal, useTaskAction } from '@/lib/queries'
 import { replaceUtcWithBeijing } from '@/lib/wait-reason'
 import type { InboxItem, InboxKind, Message } from '@/lib/types'
-import { demoStorageKey } from '@/mock/config'
+import { inboxHistoryStorageKey } from '@/mock/config'
+import { demoInboxHistory } from '@/lib/backend'
 import './inbox.css'
 
 // 需你拍板 = 待审提案、决策卡、待确认的原型/合并；异常与卡住 = 失败（重试上限、已回退、卡住）、额度受限、
@@ -52,7 +53,7 @@ function validTime(at: number) {
   return Number.isFinite(at) && at > 0 && at <= 8.64e15
 }
 
-const HANDLED_KEY = demoStorageKey('cadora.inbox.handled')
+const HANDLED_KEY = inboxHistoryStorageKey()
 const HANDLED_LIMIT = 30
 
 /** An item the user acted on here. The server drops it from the inbox, so the page keeps it as history. */
@@ -63,10 +64,12 @@ const handledListeners = new Set<() => void>()
 function readHandled(): Handled[] {
   if (handledCache) return handledCache
   try {
-    const raw = JSON.parse(localStorage.getItem(HANDLED_KEY) ?? '[]')
-    handledCache = Array.isArray(raw) ? raw.filter((h): h is Handled => !!h?.item?.id && typeof h.outcome === 'string') : []
+    const raw = JSON.parse(localStorage.getItem(HANDLED_KEY) ?? 'null')
+    handledCache = Array.isArray(raw)
+      ? raw.filter((h): h is Handled => !!h?.item?.id && typeof h.outcome === 'string')
+      : demoInboxHistory?.() ?? []
   } catch {
-    handledCache = []
+    handledCache = demoInboxHistory?.() ?? []
   }
   return handledCache
 }
@@ -84,6 +87,8 @@ function useHandled() {
 }
 
 const newestFirst = (a: { at: number }, b: { at: number }) => b.at - a.at
+type InboxFilter = 'all' | 'decisions' | 'exceptions' | 'notices' | 'handled'
+type CardTone = 'danger' | 'success' | 'warning' | 'neutral'
 
 const DRAFT_QUESTION_RE = /^(?:「([^」]+)」)?按这个草案建\s*(\d+)\s*个任务吗[？?]?$/
 
@@ -178,15 +183,17 @@ function formatDraftTitle(info: DraftInfo, count: number): string {
 
 export default function InboxPage() {
   const { t } = useTranslation()
-  const desktop = useIsDesktop('(min-width: 769px)')
+  const desktop = useIsDesktop('(min-width: 768px)')
   const inbox = useInbox()
   const handled = useHandled()
-  const [filter, setFilter] = useState<'all' | 'decisions' | 'exceptions'>('all')
+  const [filter, setFilter] = useState<InboxFilter>('all')
   const [historyOpen, setHistoryOpen] = useState(true)
-  const [noticesOpen, setNoticesOpen] = useState(false)
+  const [noticesExpanded, setNoticesExpanded] = useState<boolean>()
+  const filterRail = useRef<HTMLDivElement>(null)
+  const [moreFilters, setMoreFilters] = useState(false)
   const markRead = useMarkInboxRead()
-  // Shown read as soon as it is clicked; the server's mark arrives with the next inbox read.
-  const [marked, setMarked] = useState<ReadonlySet<string>>(() => new Set())
+  // Show the optimistic read state only until the mutation and its refetch finish.
+  const marked = new Set(markRead.isPending ? markRead.variables : undefined)
   const items = inbox.data ?? []
   const liveIds = new Set(items.map(item => item.id))
   // An item can return to the inbox after another failed attempt.
@@ -202,25 +209,51 @@ export default function InboxPage() {
     { id: 'all', label: '全部', count: items.length + history.length },
     { id: 'decisions', label: '需你拍板', count: decisions.length },
     { id: 'exceptions', label: '异常与卡住', count: exceptions.length },
+    { id: 'notices', label: '其他通知', count: notices.length },
+    { id: 'handled', label: '已处理', count: history.length },
   ] as const
   const visibleGroups = groups.filter(group => (filter === 'all' || filter === group.id) && group.items.length > 0)
+  const noticesOpen = noticesExpanded ?? !desktop
+  const filterCount = filters.find(item => item.id === filter)?.count ?? 0
+  const allCountDetail = `全部条目包含 ${history.length} 条已处理事项`
+  const countsReady = inbox.data !== undefined
+  const countKey = filters.map(({ count }) => count).join()
   const isRead = (item: InboxItem) => !!item.read || marked.has(item.id)
   const unread = items.filter(item => !isRead(item))
 
+  useEffect(() => {
+    const rail = filterRail.current
+    const scroller = rail?.querySelector('[data-ui-chips]')
+    if (desktop || !scroller) return
+    const measure = () => setMoreFilters(scroller.scrollWidth - scroller.clientWidth - scroller.scrollLeft > 1)
+    const observer = new ResizeObserver(measure)
+    observer.observe(scroller)
+    scroller.addEventListener('scroll', measure, { passive: true })
+    measure()
+    return () => {
+      observer.disconnect()
+      scroller.removeEventListener('scroll', measure)
+    }
+  }, [desktop, countKey, countsReady])
+
   function markAllRead() {
     const ids = unread.map(item => item.id)
-    setMarked(prev => new Set([...prev, ...ids]))
+    if (markRead.isPending || !ids.length) return
     markRead.mutate(ids, {
-      onError: () => {
-        setMarked(prev => new Set([...prev].filter(id => !ids.includes(id))))
-        toast.error('标为已读没有成功，请稍后再试')
-      },
+      onError: () => toast.error('标为已读没有成功，请稍后再试'),
     })
   }
 
+  function selectFilter(next: InboxFilter) {
+    if (filter === next) return
+    setFilter(next)
+    filterRail.current?.closest('main')?.scrollTo({ top: 0 })
+  }
+
   const markReadAction = (
-    <Action variant={desktop ? 'secondary' : 'ghost'} size="compact" className="inbox-mark-read"
+    <Action variant="secondary" size="compact" className="inbox-mark-read"
       disabled={!unread.length} busy={markRead.isPending} onClick={markAllRead}>
+      {!desktop && <CheckCheck aria-hidden />}
       {desktop ? '全部标为已读' : '全部已读'}
     </Action>
   )
@@ -229,10 +262,17 @@ export default function InboxPage() {
     <div className="inbox-page">
       <div className="inbox-top">
         {desktop
-          ? <DesktopPageHeader testId="inbox-bar" title="公共收件箱" subtitle="跨项目待你决策、验收与处理的事项" actions={markReadAction} />
-          : <MobilePageHeader testId="inbox-bar" title="公共收件箱" back="home" actions={markReadAction} />}
-        <Chip className="inbox-filters" label="筛选收件箱" value={filter} onChange={setFilter}
-          items={filters.map(({ id, label, count }) => ({ value: id, label: <>{label} ({count})</> }))} />
+          ? <DesktopPageHeader testId="inbox-bar" title="公共收件箱" subtitle="跨项目待你决策、验收与处理的事项" actions={markReadAction} className="h-14" />
+          : <MobilePageHeader testId="inbox-bar" title="公共收件箱" back="home" showBackLabel actions={markReadAction} />}
+        <div ref={filterRail} className="inbox-filter-rail" data-more-filters={!desktop && moreFilters}>
+          <Chip className="inbox-filters" label="筛选收件箱" value={filter} onChange={selectFilter}
+            items={filters.map(({ id, label, count }) => ({
+              value: id,
+              label: <>{label}{countsReady && ` (${count})`}{id === 'all' && !desktop && <span className="inbox-count-note">含已处理</span>}</>,
+              title: id === 'all' && countsReady ? allCountDetail : undefined,
+              'aria-description': id === 'all' && countsReady ? allCountDetail : undefined,
+            }))} />
+        </div>
       </div>
 
       <div className="inbox-content">
@@ -240,7 +280,7 @@ export default function InboxPage() {
           query={{ ...inbox, data: inbox.data && { items, history } }}
           isEmpty={data => !data.items.length && !data.history.length}
           loading={<ListSkeleton rows={4} avatar={false} />}
-          empty={<EmptyState icon={<CheckCheck />} title={t('inbox.allClear')} detail={t('inbox.allClearDetail')} />}
+          empty={<div data-testid="inbox-empty"><EmptyState icon={<CheckCheck />} title={t('inbox.allClear')} detail={t('inbox.allClearDetail')} /></div>}
         >
           {() => (
             <>
@@ -250,36 +290,32 @@ export default function InboxPage() {
                   <ul>
                     {group.items.map(item => (
                       <li key={item.id}>
-                        <InboxCard item={item} unread={!isRead(item)} />
+                        <InboxCard item={item} unread={!isRead(item)} desktop={desktop} />
                       </li>
                     ))}
                   </ul>
                 </section>
               ))}
-              {!visibleGroups.length && (filter !== 'all' || (!history.length && !notices.length)) && (
-                <EmptyState icon={<CheckCheck />} title="这组没有待处理事项" />
+              {filterCount === 0 && (
+                <EmptyState icon={<CheckCheck />} title="这组目前没有条目" />
               )}
-              {filter === 'all' && notices.length > 0 && (
+              {(filter === 'all' || filter === 'notices') && notices.length > 0 && (
                 <section aria-label="其他通知" className="inbox-group" data-testid="inbox-notices">
-                  <h2>
-                    <button type="button" aria-expanded={noticesOpen} onClick={() => setNoticesOpen(open => !open)} className="inbox-history-toggle">
-                      <span>其他通知</span>
-                      <span className="tabular-nums">({notices.length})</span>
-                      <ChevronDown aria-hidden className="inbox-history-chevron" />
-                    </button>
-                  </h2>
-                  {noticesOpen && (
+                  <InboxSectionTitle title="其他通知" count={notices.length} open={noticesOpen}
+                    onToggle={filter === 'all' ? () => setNoticesExpanded(!noticesOpen) : undefined} />
+                  {(filter === 'notices' || noticesOpen) && (
                     <ul>
                       {notices.map(item => (
                         <li key={item.id}>
-                          <InboxCard item={item} unread={!isRead(item)} />
+                          <InboxCard item={item} unread={!isRead(item)} desktop={desktop} />
                         </li>
                       ))}
                     </ul>
                   )}
                 </section>
               )}
-              {filter === 'all' && <HandledSection entries={history} open={historyOpen} onToggle={() => setHistoryOpen(open => !open)} />}
+              {(filter === 'all' || filter === 'handled') && <HandledSection entries={history} desktop={desktop}
+                open={historyOpen} onToggle={filter === 'all' ? () => setHistoryOpen(open => !open) : undefined} />}
             </>
           )}
         </QueryView>
@@ -288,29 +324,38 @@ export default function InboxPage() {
   )
 }
 
+function InboxSectionTitle({ title, count, open, onToggle }: { title: string; count: number; open: boolean; onToggle?: () => void }) {
+  if (!onToggle) return <h2>{title} <span>({count})</span></h2>
+  return (
+    <h2>
+      <button type="button" aria-expanded={open} onClick={onToggle} className="inbox-history-toggle">
+        <span>{title}</span>
+        <span className="tabular-nums">({count})</span>
+        <ChevronDown aria-hidden className="inbox-history-chevron" />
+      </button>
+    </h2>
+  )
+}
+
 /** Handled items, newest first, below everything still waiting on the user. */
-function HandledSection({ entries, open, onToggle }: { entries: Handled[]; open: boolean; onToggle: () => void }) {
+function HandledSection({ entries, desktop, open, onToggle }: { entries: Handled[]; desktop: boolean; open: boolean; onToggle?: () => void }) {
   const { t } = useTranslation()
   const projects = useProjects()
   if (entries.length === 0) return null
   return (
     <section aria-label="已处理" className="inbox-group" data-testid="inbox-handled">
-      <h2>
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={onToggle}
-          className="inbox-history-toggle"
-        >
-          <span>已处理</span>
-          <span className="tabular-nums">({entries.length})</span>
-          <ChevronDown aria-hidden className="inbox-history-chevron" />
-        </button>
-      </h2>
-      {open && (
-        <ul className="inbox-history">
+      <InboxSectionTitle title="已处理" count={entries.length} open={open} onToggle={onToggle} />
+      {(!onToggle || open) && (
+        <ul className={desktop ? 'inbox-history' : undefined}>
           {entries.map(({ item, outcome, at }) => {
             const project = projects.data?.find(p => p.id === item.projectId)
+            if (!desktop) return (
+              <li key={item.id}>
+                <article className="inbox-card" data-tone="neutral" data-read="true">
+                  <MobileCardHeading title={item.title} project={project?.name} status={outcome} at={at} icon={<Check />} />
+                </article>
+              </li>
+            )
             return (
               <ListRow
                 as="li"
@@ -332,7 +377,35 @@ function HandledSection({ entries, open, onToggle }: { entries: Handled[]; open:
   )
 }
 
-function InboxCard({ item, unread }: { item: InboxItem; unread: boolean }) {
+function MobileCardHeading({ title, project, summary, status, at, unread, icon }: {
+  title: string
+  project?: string
+  summary?: string
+  status?: string
+  at: number
+  unread?: boolean
+  icon: ReactNode
+}) {
+  return (
+    <div className="inbox-card-heading">
+      <span className="inbox-card-icon" aria-hidden>{icon}</span>
+      <div className="inbox-card-copy">
+        <h3 className="inbox-card-title" title={title}>{title}</h3>
+        {project && <p className="inbox-card-source" title={project}>{project}</p>}
+        {summary && <p className="inbox-card-summary" title={summary}>{summary}</p>}
+      </div>
+      <div className="inbox-card-status">
+        {status && <span title={status} className="inbox-mobile-status">{status}</span>}
+        <div className="inbox-card-time">
+          {unread && <span className="inbox-unread" role="img" aria-label="未读" />}
+          {validTime(at) && <TimeAgo at={at} />}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function InboxCard({ item, unread, desktop }: { item: InboxItem; unread: boolean; desktop: boolean }) {
   const { t } = useTranslation()
   const projects = useProjects()
   const navigate = useNavigate()
@@ -344,10 +417,11 @@ function InboxCard({ item, unread }: { item: InboxItem; unread: boolean }) {
   const firstTask = affected[0]
   const projectId = item.projectId ?? (affected.every(task => task.projectId === firstTask?.projectId) ? firstTask?.projectId : undefined)
   const projectName = projects.data?.find(project => project.id === projectId)?.name?.trim()
+  const source = projectName || item.quotaTarget?.name || (item.kind === 'space' ? '空间管理' : undefined)
   const group = inboxGroup(item)
   const issue = group === 'exceptions'
   const status = (issue && ['failure', 'decision'].includes(item.kind) && exceptionStatus(item)) || (item.waiting ? '等待恢复' : statusLabels[item.kind])
-  const tone = issue ? 'danger' : item.kind === 'merge' ? 'success' : group && status ? 'warning' : 'neutral'
+  const tone: CardTone = issue ? 'danger' : item.kind === 'merge' ? 'success' : group && status ? 'warning' : 'neutral'
   const reset = useQuotaResetAction(item.quotaTarget)
   const busy = act.isPending || decide.isPending || resolve.isPending || review.isPending
   const decisionId = item.kind === 'decision' ? item.id.replace(/^decision:/, '') : undefined
@@ -364,6 +438,7 @@ function InboxCard({ item, unread }: { item: InboxItem; unread: boolean }) {
   const displayItem = title !== item.title ? { ...item, title } : item
   const detail = item.detail?.trim() ? replaceUtcWithBeijing(item.detail).trim() : ''
   const summary = detail.split(/\r?\n/).find(line => line.trim())?.trim() || draftInfo?.summary
+  const Icon = { danger: CircleAlert, success: GitMerge, warning: ClipboardCheck, neutral: Bell }[tone]
 
   const options = item.actions ?? []
   const operations = options.filter(action => action.id !== 'view')
@@ -435,18 +510,25 @@ function InboxCard({ item, unread }: { item: InboxItem; unread: boolean }) {
   }
 
   return (
-    <article className="inbox-card" data-tone={tone} data-read={!unread || undefined} aria-busy={busy || reset.busy || undefined}>
-      <div className="inbox-card-meta">
-        {projectName && <Badge tone="neutral" className="inbox-project" title={projectName}><span>{projectName}</span></Badge>}
-        {status && <Badge tone={tone} dot className="inbox-status">{status}</Badge>}
-        <div className="inbox-card-time">
-          {unread && <span className="inbox-unread" role="img" aria-label="未读" />}
-          {validTime(item.at) && <TimeAgo at={item.at} />}
-        </div>
-      </div>
-      <h3 className="inbox-card-title" title={title}>{title || '有一项需要查看的事项'}</h3>
+    <article className="inbox-card" data-tone={tone} data-read={!unread} aria-busy={busy || reset.busy || undefined}>
+      {desktop ? (
+        <>
+          <div className="inbox-card-meta">
+            {projectName && <Badge tone="neutral" className="inbox-project" title={projectName}><span>{projectName}</span></Badge>}
+            {status && <Badge tone={tone} dot className="inbox-status">{status}</Badge>}
+            <div className="inbox-card-time">
+              {unread && <span className="inbox-unread" role="img" aria-label="未读" />}
+              {validTime(item.at) && <TimeAgo at={item.at} />}
+            </div>
+          </div>
+          <h3 className="inbox-card-title" title={title}>{title || '有一项需要查看的事项'}</h3>
+        </>
+      ) : (
+        <MobileCardHeading title={title || '有一项需要查看的事项'} project={source}
+          summary={summary} status={status} at={item.at} unread={unread} icon={<Icon />} />
+      )}
       <div className="inbox-card-end">
-        {summary && <p className="inbox-card-summary" title={summary}>{summary}</p>}
+        {desktop && summary && <p className="inbox-card-summary" title={summary}>{summary}</p>}
         {(canView || showPrimary || item.quotaTarget) && (
           <div className="inbox-card-actions">
             {canView && (

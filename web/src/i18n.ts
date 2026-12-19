@@ -279,8 +279,8 @@ const zh = {
   inbox: {
     title: '公共收件箱',
     subtitle: '所有项目等你处理的事',
-    allClear: '都处理完了',
-    allClearDetail: '当项目产生新的原型待确认、待合并、决策或异常时，会自动出现在这里',
+    allClear: '收件箱为空',
+    allClearDetail: '项目提交原型、请求合并或需要你决策时，会在这里生成待处理事项。运行异常和其他项目通知也会出现在这里。',
     kind: {
       prototype: '原型待确认',
       merge: '待合并',

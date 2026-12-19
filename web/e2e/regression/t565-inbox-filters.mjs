@@ -1,5 +1,5 @@
 // cadora: T-565 C2
-// 公共收件箱筛选标签：「全部 (N)」「需你拍板 (N)」「异常与卡住 (N)」三项，N 为该组真实渲染的卡片数；
+// 公共收件箱保留原来的「全部 (N)」「需你拍板 (N)」「异常与卡住 (N)」入口，N 为该组的条目数；
 // 当前项使用主色描边胶囊；触屏热区至少 44px，横滑不露滚动条，页面不横向溢出。
 import assert from 'node:assert/strict'
 import { chromium } from '@playwright/test'
@@ -22,12 +22,12 @@ try {
     const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: touch })
     const filters = await open(page)
     const buttons = filters.getByRole('button')
-    assert.equal(await buttons.count(), 3, `${width}: three filters`)
+    assert.ok(await buttons.count() >= labels.length, `${width}: retains the original filters`)
 
     const counts = []
     for (let i = 0; i < 3; i++) {
       const text = (await buttons.nth(i).innerText()).replace(/\s+/g, ' ').trim()
-      const m = text.match(/^(.+?) \((\d+)\)$/)
+      const m = text.match(/^(.+?) \((\d+)\)(?:\s*含已处理)?$/)
       assert.ok(m, `${width}: filter ${i} reads "label (N)", got "${text}"`)
       assert.equal(m[1], labels[i], `${width}: filter ${i} label`)
       counts.push(Number(m[2]))
