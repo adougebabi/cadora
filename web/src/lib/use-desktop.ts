@@ -5,6 +5,7 @@ export function useIsDesktop(q = '(min-width: 1024px)') {
   useEffect(() => {
     const m = window.matchMedia(q)
     const fn = () => setDesktop(m.matches)
+    fn()
     m.addEventListener('change', fn)
     return () => m.removeEventListener('change', fn)
   }, [q])

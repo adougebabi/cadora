@@ -1,7 +1,6 @@
-import { Link } from '@tanstack/react-router'
+import { Link, useRouterState } from '@tanstack/react-router'
 import { Inbox, LayoutGrid, Settings } from 'lucide-react'
-import { useConversations } from '@/lib/queries'
-import { useOverviewSegment } from '@/lib/overview'
+import { useConversations, useInbox } from '@/lib/queries'
 
 /** The three global tabs (ui-design-language 二.1). Project pages keep their own chrome. */
 const tabs = [
@@ -11,13 +10,14 @@ const tabs = [
 ] as const
 
 export function isTabPath(path: string) {
-  return path === '/spaces' || tabs.some(tab => tab.to === path)
+  return tabs.some(tab => tab.to === path)
 }
 
 export function usePendingInbox() {
-  const segment = useOverviewSegment('inbox')?.data
+  const onInbox = useRouterState({ select: router => router.location.pathname === '/inbox' })
+  const inbox = useInbox(onInbox)
   const conversations = useConversations()
-  if (segment) return segment.filter(item => !item.waiting).length
+  if (onInbox) return inbox.data?.filter(item => !item.waiting).length ?? 0
   return conversations.data?.find(c => c.kind === 'inbox')?.pending ?? 0
 }
 

@@ -5,7 +5,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { makeInboxDemo } from '../src/mock/inbox.ts'
+import { inbox as demoItems } from '../src/mock/data.ts'
+import { createInboxHistory, emptyInbox } from '../src/mock/inbox.ts'
 
 const page = readFileSync(new URL('../src/pages/inbox.tsx', import.meta.url), 'utf8')
 const mobileHeader = readFileSync(new URL('../src/components/layout/mobile-page-header.tsx', import.meta.url), 'utf8')
@@ -44,10 +45,10 @@ test('five filters pass their item counts and selection to the shared Chip', () 
   assert.match(page, /id: 'notices', label: '其他通知', count: notices\.length/)
   assert.match(page, /id: 'handled', label: '已处理', count: history\.length/)
   assert.match(page, /全部条目包含 \$\{history\.length\} 条已处理事项/)
-  assert.match(page, /'aria-description': id === 'all' \? allCountDetail/)
+  assert.match(page, /'aria-description': id === 'all' && countsReady \? allCountDetail/)
   assert.match(page, /import \{ Chip \} from '@\/components\/ui\/chip'/)
-  assert.match(page, /<Chip className="inbox-filters" label="筛选收件箱" value=\{filter\} onChange=\{setFilter\}/)
-  assert.match(page, /items=\{filters\.map\([\s\S]*?value: id,[\s\S]*?label: <>\{label\} \(\{count\}\)/)
+  assert.match(page, /<Chip className="inbox-filters" label="筛选收件箱" value=\{filter\} onChange=\{selectFilter\}/)
+  assert.match(page, /items=\{filters\.map\([\s\S]*?value: id,[\s\S]*?label: <>\{label\}\{countsReady/)
 })
 
 test('pending groups use the same arrays as their filters and handled items follow them', () => {
@@ -78,7 +79,8 @@ test('card renders project, status, relative time, task title, summary and actio
 test('semantic accent bar: amber pending, green merge, red exceptions; status pills carry text', () => {
   assert.match(page, /const tone: CardTone = issue \? 'danger' : item\.kind === 'merge' \? 'success' : group && status \? 'warning' : 'neutral'/)
   assert.match(page, /data-tone=\{tone\}/)
-  assert.match(styles, /\.inbox-card \{[^}]*border-inline-start: [^;]*var\(--inbox-status-accent\)[^}]*border-radius: var\(--ui-radius-card\)[^}]*background: var\(--ui-surface-2\)/)
+  assert.match(styles, /\.inbox-card \{[^}]*border-radius: var\(--ui-radius-card\)[^}]*background: var\(--ui-surface-2\)/)
+  assert.match(styles, /\.inbox-card::before,[\s\S]*?inline-size: var\(--ui-card-accent-width\);\s*background: var\(--inbox-status-accent,/)
   assert.match(styles, /\.inbox-card\[data-tone="warning"\] \{\s*--inbox-status-accent: var\(--ui-warning\)/)
   assert.match(styles, /\.inbox-card\[data-tone="success"\] \{\s*--inbox-status-accent: var\(--ui-success\)/)
   assert.match(styles, /\.inbox-card\[data-tone="danger"\] \{\s*--inbox-status-accent: var\(--ui-danger\)/)
@@ -119,14 +121,16 @@ test('missing fields never render placeholder copy', () => {
 })
 
 test('the default demo provides a long title and mixed read states in the same group', () => {
-  const decisions = makeInboxDemo().filter(item => ['prototype', 'merge', 'knowledge'].includes(item.kind))
+  const decisions = demoItems.filter(item => ['prototype', 'merge', 'knowledge', 'decision'].includes(item.kind))
   assert.ok(decisions.some(item => item.title.length >= 60))
   assert.ok(decisions.some(item => item.read))
   assert.ok(decisions.some(item => !item.read))
+  assert.ok(createInboxHistory().some(({ item }) => item.read && !demoItems.some(live => live.id === item.id)))
 })
 
 test('the empty demo fixture has no inbox entries', () => {
-  assert.deepEqual(makeInboxDemo(true), [])
+  assert.deepEqual(emptyInbox, [])
+  assert.match(mock, /inbox: structuredClone\(inboxMode\(\) === 'empty' \? emptyInbox : seed\.inbox\)/)
 })
 
 const preview = process.env.BASE_URL_PREVIEW
@@ -134,7 +138,7 @@ test('the inbox filters show exactly their counted entries on phone and PC', { s
   const { chromium, expect } = await import('@playwright/test')
   const browser = await chromium.launch()
   try {
-    for (const width of [390, 1280]) {
+    for (const width of [375, 390, 500, 768, 1280, 1440]) {
       const phone = width < 768
       const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: phone })
       await page.goto(new URL('/#/inbox', preview).href)
@@ -142,10 +146,10 @@ test('the inbox filters show exactly their counted entries on phone and PC', { s
       const decisions = groups.filter({ has: page.getByRole('heading', { name: /需你拍板 \/ 确认/ }) })
       const entries = groups.locator('li').filter({ has: page.locator('.inbox-card-title, [data-pattern-row-label]') })
       await expect(decisions.locator('.inbox-card').first()).toBeVisible()
-
-      // Handle a real mock decision so the history tab has a nonzero count.
-      await decisions.getByRole('button', { name: '确认通过', exact: true }).click()
+      await expect(decisions.locator('[data-read="true"]').first()).toBeVisible()
+      await expect(decisions.locator('[data-read="false"]').first()).toBeVisible()
       await expect(page.getByTestId('inbox-handled')).toBeVisible()
+      await expect.poll(() => decisions.locator('.inbox-card-title').first().evaluate(title => title.scrollWidth > title.clientWidth)).toBe(true)
 
       const filters = page.locator('[data-ui-chips][aria-label="筛选收件箱"]')
       const all = filters.getByRole('button', { name: /^全部 / })
@@ -172,9 +176,46 @@ test('the inbox filters show exactly their counted entries on phone and PC', { s
       await expect(entries).toHaveCount(total)
       assert.equal(Number((await all.innerText()).match(/\((\d+)\)/)[1]), total)
 
+      if (phone) {
+        const nav = page.getByRole('navigation', { name: '主导航' })
+        await expect(nav.getByRole('link', { name: /^收件箱/ })).toHaveAttribute('aria-current', 'page')
+        const header = page.getByTestId('inbox-bar')
+        assert.equal((await header.boundingBox()).height, 48)
+        const top = await page.locator('.inbox-top').boundingBox()
+        assert.ok(top.height <= 844 * 0.12)
+        for (const name of ['返回', '全部已读']) {
+          const button = header.getByRole('button', { name })
+          const rect = await button.boundingBox()
+          assert.ok(rect.width >= 44 && rect.height >= 44, name)
+          await expect(button.locator('svg')).toBeVisible()
+        }
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+        const cards = decisions.locator('.inbox-card')
+        const first = await cards.nth(0).boundingBox()
+        const second = await cards.nth(1).boundingBox()
+        assert.ok(first.y >= top.y + top.height)
+        assert.ok(first.height <= 844 / 4)
+        assert.ok(second.y + second.height <= (await nav.boundingBox()).y)
+        assert.ok(await cards.nth(0).locator('.inbox-card-copy').evaluate(copy => copy.offsetWidth >= copy.parentElement.clientWidth * 2 / 3))
+        for (const box of await cards.nth(0).locator('.inbox-card-actions > button').all()) {
+          assert.ok((await box.boundingBox()).height <= 32)
+        }
+        await decisions.getByRole('button', { name: '查看详情', exact: true }).first().click()
+        await expect(page).toHaveURL(/\/task\/T-91022/)
+        await expect(nav).toHaveCount(0)
+      } else {
+        assert.equal((await page.getByTestId('inbox-bar').boundingBox()).height, 56)
+      }
+
       await page.goto(new URL('/?inbox=empty#/inbox', preview).href)
-      await expect(page.getByText('收件箱为空', { exact: true })).toBeVisible()
+      const empty = page.getByTestId('inbox-empty')
+      await expect(empty).toContainText('收件箱为空')
+      await expect(empty).toContainText('项目提交原型')
+      await expect(page.locator('.inbox-content [aria-busy="true"]')).toHaveCount(0)
       await expect(entries).toHaveCount(0)
+      for (const label of ['全部', ...cases.map(([label]) => label)]) {
+        await expect(filters.getByRole('button', { name: new RegExp(`^${label} \\(0\\)`) })).toBeVisible()
+      }
       await page.close()
     }
   } finally {
