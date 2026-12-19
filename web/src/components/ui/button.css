@@ -2,17 +2,18 @@
   [data-button-variant] {
     --button-height: var(--ui-control-h);
     --button-padding: var(--ui-space-16);
-    --button-background: var(--ui-surface-2);
     --button-hover: var(--ui-surface-3);
     --button-active: var(--ui-surface-4);
-    --button-border: var(--ui-border-card);
+    --button-border: var(--ui-transparent);
     --button-ink: var(--ui-ink-1);
 
     display: inline-flex;
+    box-sizing: border-box;
     inline-size: auto;
     max-inline-size: 100%;
     min-block-size: var(--button-height);
     flex: 0 0 auto;
+    align-self: start;
     justify-self: start;
     align-items: center;
     justify-content: center;
@@ -31,7 +32,7 @@
     cursor: pointer;
     user-select: none;
     touch-action: manipulation;
-    -webkit-tap-highlight-color: transparent;
+    -webkit-tap-highlight-color: var(--ui-transparent);
     transition: background-color var(--interaction-duration) ease-out, color var(--interaction-duration) ease-out;
   }
 
@@ -42,16 +43,20 @@
     font-size: var(--ui-text-3);
   }
 
-  @media (max-width: 768px), (pointer: coarse) {
-    [data-button-variant] {
-      --button-height: var(--ui-control-h-touch);
-      min-inline-size: var(--button-height);
-    }
+  [data-button-variant][data-pattern-action] {
+    min-block-size: max(var(--button-height), var(--action-height, var(--button-height)));
   }
 
   [data-button-variant][data-icon-only] {
     min-inline-size: var(--button-height);
     padding-inline: 0;
+  }
+
+  @media (max-width: 768px), (pointer: coarse) {
+    [data-button-variant] {
+      --button-height: var(--ui-control-h-touch);
+      min-inline-size: var(--ui-control-h-touch);
+    }
   }
 
   [data-button-variant] > svg {
@@ -65,22 +70,22 @@
     --button-background: var(--ui-primary);
     --button-hover: var(--ui-primary-hover);
     --button-active: var(--ui-primary-active);
-    --button-border: var(--ui-transparent);
     --button-ink: var(--ui-on-primary);
   }
 
   [data-button-variant="secondary"] {
-    --button-background: var(--ui-surface-3);
-    --button-hover: color-mix(in oklch, var(--ui-surface-3), var(--ui-surface-4));
+    --button-background: var(--ui-surface-2);
+    --button-border: var(--ui-border-card);
+    --button-hover: color-mix(in oklch, var(--ui-surface-2), var(--ui-surface-3));
   }
 
   [data-button-variant="ghost"] {
     --button-background: var(--ui-transparent);
-    --button-border: var(--ui-transparent);
     --button-ink: var(--ui-ink-2);
   }
 
   [data-button-variant="danger"] {
+    --button-background: var(--ui-surface-2);
     --button-border: var(--ui-danger-text);
     --button-ink: var(--ui-danger-text);
     --button-hover: var(--ui-danger-soft);
@@ -101,7 +106,8 @@
   [data-button-variant]:is(:disabled, [aria-disabled="true"]) {
     --button-background: var(--ui-surface-4);
     --button-border: var(--ui-transparent);
-    --button-ink: color-mix(in oklch, var(--ui-ink-2) 70%, var(--ui-ink-3));
+    --button-ink: var(--ui-ink-3);
+    cursor: not-allowed;
   }
 
   [data-button-variant]:focus-visible {
@@ -129,6 +135,7 @@
     border: var(--ui-focus-width) solid var(--ui-ink-2);
     border-inline-end-color: var(--ui-transparent);
     border-radius: var(--ui-radius-pill);
+    pointer-events: none;
     animation: button-loading-spin 700ms linear infinite;
   }
 

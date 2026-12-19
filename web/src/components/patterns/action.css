@@ -1,14 +1,18 @@
-[data-pattern-action][data-pattern-label] {
+[data-pattern-action][data-pattern-label],
+[data-pattern-action-row] {
   --action-height: var(--ui-control-h);
 }
 
-[data-pattern-action][data-pattern-label][data-size="compact"] {
+[data-pattern-action][data-pattern-label][data-size="compact"],
+[data-pattern-action-row][data-size="compact"] {
   --action-height: var(--ui-control-h-compact);
 }
 
 @media (max-width: 768px), (pointer: coarse) {
   [data-pattern-action][data-pattern-label],
-  [data-pattern-action][data-pattern-label][data-size="compact"] {
+  [data-pattern-action][data-pattern-label][data-size="compact"],
+  [data-pattern-action-row],
+  [data-pattern-action-row][data-size="compact"] {
     --action-height: var(--ui-control-h-touch);
   }
 }
