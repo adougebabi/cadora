@@ -351,17 +351,13 @@ export function ScreenshotLightbox({
               {index + 1} / {total}
             </span>
           )}
-          <a
-            href={url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-          >
+          <Action variant="ghost" size="compact" nativeButton={false}
+            render={<a href={url} target="_blank" rel="noopener noreferrer" />}>
             {t('design.openOriginal')}
             <ExternalLink className="size-3.5" aria-hidden />
-          </a>
+          </Action>
           <DialogClose
-            render={<Button type="button" variant="ghost" size="icon-touch" aria-label={t('design.closePreview')} />}
+            render={<Button type="button" variant="ghost" size="sm" iconOnly aria-label={t('design.closePreview')} />}
           >
             <X className="size-4" aria-hidden />
           </DialogClose>
@@ -378,11 +374,11 @@ export function ScreenshotLightbox({
         </div>
 
         {total > 1 && (
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <Button
               type="button"
-              variant="outline"
-              size="touch"
+              variant="secondary"
+              size="md"
               onClick={() => onChangeIndex((index - 1 + total) % total)}
             >
               <ChevronLeft data-icon="inline-start" aria-hidden />
@@ -390,8 +386,8 @@ export function ScreenshotLightbox({
             </Button>
             <Button
               type="button"
-              variant="outline"
-              size="touch"
+              variant="secondary"
+              size="md"
               onClick={() => onChangeIndex((index + 1) % total)}
             >
               {t('design.nextScreenshot')}

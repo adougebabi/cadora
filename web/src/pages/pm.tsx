@@ -1,5 +1,5 @@
 import { EmptyState } from '@/components/patterns'
-import { buttonVariants } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { DesktopConversationHeader } from '@/components/layout/desktop-conversation-header'
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
@@ -80,10 +80,10 @@ function PmBar({ name, pm, loading, error }: { name: string; pm?: Bot; loading: 
     </p>
   )
   const actions = (
-    <Link to="/p/$pid/settings" params={{ pid }} aria-label="项目设置" data-slot="button"
-      className={buttonVariants({ variant: 'ghost', size: 'icon-touch' })}>
+    <Button variant="ghost" size="sm" iconOnly aria-label="项目设置" nativeButton={false}
+      render={<Link to="/p/$pid/settings" params={{ pid }} />}>
       <Settings />
-    </Link>
+    </Button>
   )
   if (desktop) return <DesktopConversationHeader testId="pm-bar" project={name || pid} title="PM 直连" subtitle={status} actions={actions} />
   const subtitle = pm ? `PM 智能体 · ${cost} · ${presence}`
