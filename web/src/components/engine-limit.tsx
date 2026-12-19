@@ -21,8 +21,11 @@ import { formatBeijingDateTime, formatBeijingFullDateTime, formatBeijingTime, re
 
 type Engine = Space['engines'][number]
 
-export function ResetButton(target: ResetTarget) {
+export function ResetButton({ standardAction, ...target }: ResetTarget & { standardAction?: boolean }) {
   const { busy, onClick, children } = useQuotaResetAction(target)
+  if (standardAction) {
+    return <Button type="button" variant="primary" size="md" loading={busy} onClick={onClick}>{children}</Button>
+  }
   return (
     <Button type="button" size="touch" disabled={busy} onClick={onClick}>
       {busy ? '提交中…' : children}
@@ -30,7 +33,7 @@ export function ResetButton(target: ResetTarget) {
   )
 }
 
-export function EngineLimit({ engine, spaceId, spaceName, instanceName, compact }: { compact?: boolean; instanceName?: string; spaceId: string; spaceName?: string; engine: Engine }) {
+export function EngineLimit({ engine, spaceId, spaceName, instanceName, compact, standardAction }: { compact?: boolean; instanceName?: string; spaceId: string; spaceName?: string; engine: Engine; standardAction?: boolean }) {
   const { name, limitReason, limitReset, until = 0 } = engine
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
@@ -54,7 +57,7 @@ export function EngineLimit({ engine, spaceId, spaceName, instanceName, compact 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p>{time ? isApiEngineName(name) ? `可在 ${time} 后手动重试` : limitReset ? `预计 ${time} 重置后重试` : `${time} 后重试`
             : '下次重试时间未知，等待重新检测'}</p>
-          <div className="ml-auto"><ResetButton spaceId={spaceId} name={name} instanceId={engine.instanceId} localPause={engine.localPause} /></div>
+          <div className="ml-auto"><ResetButton standardAction={standardAction} spaceId={spaceId} name={name} instanceId={engine.instanceId} localPause={engine.localPause} /></div>
         </div>
         {!!engine.probeAt && (
           <p className="text-xs text-muted-foreground">
@@ -111,15 +114,15 @@ function PopoverOverrideButton({ spaceId, name, instanceId, localPause }: { spac
     }
   }
   return (
-    <button
+    <Button
       type="button"
-      disabled={action.isPending}
-      aria-busy={action.isPending || undefined}
+      variant="primary"
+      size="md"
+      loading={action.isPending}
       onClick={submit}
-      className="inline-flex min-h-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 px-2.5 text-xs font-medium whitespace-nowrap text-primary-ink outline-none transition-colors select-none hover:bg-primary/15 focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-[0.97] disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:px-3.5 [@media(pointer:coarse)]:text-[13px]"
     >
-      {action.isPending ? '提交中…' : localPause ? '解除本地暂停' : '解除限制'}
-    </button>
+      {localPause ? '解除本地暂停' : '解除限制'}
+    </Button>
   )
 }
 
@@ -181,7 +184,7 @@ function ImpactSection({
         <span className="text-[11.5px] text-muted-foreground [overflow-wrap:anywhere]">{recovery.basisText}</span>
       </div>
 
-      <div className="flex items-center justify-between gap-2 pt-0.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
         {showAutoHint ? (
           <span className="text-[11.5px] text-muted-foreground">额度恢复后提示自动消失</span>
         ) : (
@@ -255,15 +258,9 @@ export function BoardEngineLimitNotice({
           data-testid="board-limit-trigger"
           data-board-limit-trigger=""
           title={triggerText}
-          className={cn(
-            'relative inline-flex min-h-8 max-w-full min-w-0 items-center gap-1 rounded-lg px-1.5 py-1 text-xs leading-[1.3] font-medium text-warning-ink tabular-nums outline-none transition-colors select-none',
-            'hover:bg-[color-mix(in_oklab,var(--pill-warning-bg)_70%,transparent)]',
-            'focus-visible:ring-3 focus-visible:ring-ring/50',
-            'max-lg:min-h-7 max-lg:px-1 max-lg:after:absolute max-lg:after:-inset-x-1 max-lg:after:-inset-y-2',
-            open && 'bg-[color-mix(in_oklab,var(--pill-warning-bg)_88%,transparent)]',
-          )}
+          render={<Button variant="ghost" size="responsive" className="min-w-0 shrink" />}
         >
-          <span className="truncate">{triggerText}</span>
+          <span className="truncate text-warning-ink tabular-nums">{triggerText}</span>
           <ChevronDown
             className={cn('size-3.5 shrink-0 opacity-85 transition-transform duration-150 motion-reduce:transition-none', open && 'rotate-180')}
             aria-hidden
@@ -286,7 +283,7 @@ export function BoardEngineLimitNotice({
               </div>
               <PopoverClose
                 aria-label="收起受限详情"
-                className="relative inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors select-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 [@media(pointer:coarse)]:size-9 [@media(pointer:coarse)]:after:absolute [@media(pointer:coarse)]:after:-inset-1"
+                render={<Button variant="ghost" size="sm" iconOnly />}
               >
                 <X className="size-4" aria-hidden />
               </PopoverClose>
@@ -320,11 +317,11 @@ export function BoardEngineLimitNotice({
   )
 }
 
-export function TaskResetButton({ target }: { target: NonNullable<Task['quotaTarget']> }) {
+function TaskResetButton({ target }: { target: NonNullable<Task['quotaTarget']> }) {
   const spaces = useSpaces()
   const engine = spaces.data?.find(space => space.id === target.spaceId)?.engines.find(e => e.name === target.name)
   if (engine && engine.state !== 'limited') return null
-  return <ResetButton {...target} localPause={engine?.localPause ?? target.localPause} />
+  return <ResetButton {...target} standardAction localPause={engine?.localPause ?? target.localPause} />
 }
 
 export function QuotaActions({ task }: { task: Pick<Task, 'quotaTarget'> }) {
@@ -333,7 +330,7 @@ export function QuotaActions({ task }: { task: Pick<Task, 'quotaTarget'> }) {
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2">
       <TaskResetButton target={target} />
-      {isApiEngineName(target.name) && <Button variant="ghost" size="touch" render={<Link to="/settings" search={{ section: 'engines' }} />}>
+      {isApiEngineName(target.name) && <Button variant="ghost" size="responsive" nativeButton={false} render={<Link to="/settings" search={{ section: 'engines' }} />}>
         <Settings aria-hidden />去设置
       </Button>}
     </div>
