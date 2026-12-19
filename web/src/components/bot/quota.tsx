@@ -38,7 +38,7 @@ function QuotaError({ error, onRetry }: { error: unknown; onRetry: () => void })
     <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
       <TriangleAlert className="size-4 shrink-0 text-warning-ink" aria-hidden />
       <span className="min-w-0 flex-1 wrap-anywhere">{error instanceof Error && error.message ? error.message : t('quota.loadFailed')}</span>
-      <Button variant="outline" size="touch" onClick={onRetry}><RotateCw />{t('quota.retry')}</Button>
+      <Button variant="secondary" size="sm" onClick={onRetry}><RotateCw />{t('quota.retry')}</Button>
     </div>
   )
 }
@@ -158,7 +158,7 @@ function AccountStatus({ account }: { account: AccountQuota }) {
     <>
       {account.state === 'limited' && (
         isApiEngineName(account.engine) && engine?.state === 'limited'
-          ? <dl className="border-b pb-2 text-sm [&>div]:bg-transparent [&>div]:px-0"><EngineLimit compact engine={engine} spaceId={account.spaceId} /></dl>
+          ? <dl className="border-b pb-2 text-sm [&>div]:bg-transparent [&>div]:px-0"><EngineLimit compact standardAction engine={engine} spaceId={account.spaceId} /></dl>
           : (
             <div role="status" className="space-y-1 border-b pb-2 text-sm">
               <div className="flex flex-wrap items-center gap-2">
@@ -166,7 +166,7 @@ function AccountStatus({ account }: { account: AccountQuota }) {
                 <SourcePill source={account.limitSource} />
               </div>
               <p className="wrap-anywhere text-muted-foreground">{replaceUtcWithBeijing(account.limitReason || t('quota.noReason'))}</p>
-              <div className="flex justify-end"><ResetButton spaceId={account.spaceId} name={account.engine} localPause={account.localPause} /></div>
+              <div className="flex justify-end"><ResetButton standardAction spaceId={account.spaceId} name={account.engine} localPause={account.localPause} /></div>
             </div>
           )
       )}

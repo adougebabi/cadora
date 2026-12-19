@@ -74,7 +74,8 @@ function ReviewHoursCard({ projectId, saved, weekends }: { projectId: string; sa
                 </div>
                 <Button
                   variant="ghost"
-                  size="icon-touch"
+                  size="sm"
+                  iconOnly
                   aria-label={t('reviewHours.remove', { n: i + 1 })}
                   disabled={draft.length === 1}
                   onClick={() => commit(draft.filter((_, j) => j !== i))}
@@ -89,12 +90,12 @@ function ReviewHoursCard({ projectId, saved, weekends }: { projectId: string; sa
           )}
           <div className="flex flex-wrap gap-2">
             {draft.length < MAX_RANGES && (
-              <Button variant="outline" size="touch" onClick={() => commit([...draft, { start: '00:00', end: '08:00' }])}>
+              <Button variant="secondary" size="sm" onClick={() => commit([...draft, { start: '00:00', end: '08:00' }])}>
                 <Plus />
                 {t('reviewHours.add')}
               </Button>
             )}
-            <Button variant="outline" size="touch" title={t('reviewHours.presetHint')} onClick={() => put(DEEPSEEK_OFF_PEAK)}>
+            <Button variant="secondary" size="sm" title={t('reviewHours.presetHint')} onClick={() => put(DEEPSEEK_OFF_PEAK)}>
               {t('reviewHours.preset')}
             </Button>
           </div>

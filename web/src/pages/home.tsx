@@ -91,13 +91,13 @@ function Workbench() {
               <Boxes aria-hidden className="size-6 text-primary-ink" strokeWidth={1.75} />Cadora
             </div>
             <div className="flex items-center gap-2">
-              <Button variant="ghost" size="touch" className="rounded-full" render={<Link to="/spaces" />}>
+              <Button variant="ghost" size="sm" nativeButton={false} render={<Link to="/spaces" />}>
                 <Server />空间
               </Button>
-              <Button type="button" variant="ghost" size="icon" aria-label="搜索" onClick={() => setSearching(true)} className={roundButton}>
+              <Button type="button" variant="ghost" size="sm" iconOnly aria-label="搜索" onClick={() => setSearching(true)}>
                 <Search />
               </Button>
-              <Button variant="ghost" size="icon" aria-label="新建项目" className={roundButton} render={<Link to="/projects/new" />}>
+              <Button variant="primary" size="sm" iconOnly aria-label="新建项目" nativeButton={false} render={<Link to="/projects/new" />}>
                 <Plus />
               </Button>
             </div>
@@ -142,8 +142,6 @@ function Workbench() {
     </div>
   )
 }
-
-const roundButton = 'size-11 rounded-full border border-border bg-card shadow-xs [&_svg]:size-5'
 
 function ConversationRow({ kind, pid, title, conversation, avatar }: {
   kind: 'pm' | 'group'

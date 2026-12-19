@@ -457,7 +457,8 @@ function InboxCard({ item, unread }: { item: InboxItem; unread: boolean }) {
             {item.quotaTarget ? (
               <Action size="compact" variant="primary" busy={reset.busy} disabled={busy} onClick={reset.onClick}>{reset.children}</Action>
             ) : showPrimary && primary && (
-              <Action size="compact" variant="primary" busy={busy} onClick={() => run(primary.id)}>{primaryLabel}</Action>
+              <Action size="compact" variant={primary.id === 'cancel' || primary.id === 'disable' ? 'destructive' : 'primary'}
+                busy={busy} onClick={() => run(primary.id)}>{primaryLabel}</Action>
             )}
           </div>
         )}
@@ -489,7 +490,8 @@ function InboxCard({ item, unread }: { item: InboxItem; unread: boolean }) {
           {operations.some(action => item.quotaTarget || action !== primary) && (
             <div className="inbox-card-actions">
               {operations.filter(action => item.quotaTarget || action !== primary).map(action => (
-                <Action key={action.id} size="compact" disabled={busy || reset.busy} onClick={() => run(action.id)}>{action.label}</Action>
+                <Action key={action.id} size="compact" variant={action.id === 'cancel' || action.id === 'disable' ? 'destructive' : 'secondary'}
+                  disabled={busy || reset.busy} onClick={() => run(action.id)}>{action.label}</Action>
               ))}
             </div>
           )}

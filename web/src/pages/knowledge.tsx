@@ -327,8 +327,8 @@ function Memories({ projectId }: { projectId: string }) {
       ) : (
         <ul className="space-y-1 rounded-xl border bg-card p-1">
           {list.map((m: Memory) => (
-            <li key={m.id} className="flex min-h-12 items-center gap-2 px-3 py-2">
-              <div className="min-w-0 flex-1">
+            <li key={m.id} className="flex min-h-12 flex-wrap items-center gap-2 px-3 py-2">
+              <div className="min-w-0 flex-1 basis-40">
                 <p className="text-[14px] [overflow-wrap:anywhere]">{m.text}</p>
                 <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                   {t(m.kind === 'fact' ? 'memory.fact' : 'memory.constraint')}
@@ -338,19 +338,21 @@ function Memories({ projectId }: { projectId: string }) {
                 </p>
               </div>
               {m.state === 'suggested' && <Pill tone="warning">{t('memory.suggested')}</Pill>}
-              {m.state === 'suggested' && (
-                <Action variant="primary" size="compact" disabled={set.isPending} onClick={() => set.mutate({ id: m.id, state: 'active' })}>
-                  {t('memory.confirm')}
+              <div className="ms-auto flex max-w-full flex-wrap items-center justify-end gap-3 gap-x-(--ui-space-20)">
+                {m.state === 'suggested' && (
+                  <Action variant="primary" size="compact" disabled={set.isPending} onClick={() => set.mutate({ id: m.id, state: 'active' })}>
+                    {t('memory.confirm')}
+                  </Action>
+                )}
+                <Action
+                  size="compact"
+                  variant="destructive"
+                  disabled={set.isPending}
+                  onClick={() => set.mutate({ id: m.id, state: 'deleted' }, { onSuccess: () => toast(t('memory.removed')) })}
+                >
+                  {t('memory.remove')}
                 </Action>
-              )}
-              <Action
-                size="compact"
-                variant="destructive"
-                disabled={set.isPending}
-                onClick={() => set.mutate({ id: m.id, state: 'deleted' }, { onSuccess: () => toast(t('memory.removed')) })}
-              >
-                {t('memory.remove')}
-              </Action>
+              </div>
             </li>
           ))}
         </ul>
