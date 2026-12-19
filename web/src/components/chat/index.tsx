@@ -686,7 +686,7 @@ function MessageRow({
           </span>
         )}
       </div>}</div>
-      <div className={cn('min-w-0 flex-1', group && 'chat-bot-content', quoteSurface && 'quote-bot-lane', width)}>
+      <div className={cn(group ? 'chat-bot-content flex-1 min-w-0' : 'min-w-0 flex-1', quoteSurface && 'quote-bot-lane', width)}>
         {head && !decisionResult && (
           <div data-slot="message-head" className={cn("mb-1 flex flex-wrap items-center gap-x-2 gap-y-1", framed && "mb-1.5 gap-x-1.5")}>
             <span className="text-sm font-semibold [overflow-wrap:anywhere]">{headerBot?.name ?? name}</span>

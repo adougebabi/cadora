@@ -16,7 +16,7 @@ export function ThinkingLine({ step, bot, name, group }: { step?: string; bot?: 
   if (group) return (
     <div role="status" data-testid="thinking-line" data-state="running" className="chat-bot-row flex items-center">
       <span data-slot="thinking-avatar" aria-hidden className="chat-bot-avatar w-8 shrink-0">{avatar}</span>
-      <div className="chat-bot-content min-w-0 flex-1">
+      <div className="chat-bot-content flex-1 min-w-0">
         <ChatCard>
           <span className="sr-only">{name}：</span>
           {content}

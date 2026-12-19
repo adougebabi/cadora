@@ -105,7 +105,7 @@ function AnomalyAlert({ update, lookup, avatar, releaseFollow }: StatusUpdatePro
   return (
     <div data-message-id={update.id} data-status-level={update.level} className="chat-bot-row flex">
       <div className="chat-bot-avatar w-8 shrink-0" aria-hidden />
-      <div className="chat-bot-content min-w-0 flex-1">
+      <div className="chat-bot-content flex-1 min-w-0">
         <ChatCard data-core-card="anomaly">
           <ChatStatusHead avatar={avatar(update.author, bot, 24)} name={name} at={update.at}
             label="异常告警" icon={TriangleAlert} tone="destructive" />
@@ -154,7 +154,7 @@ function VisibleStatus({ update, showHead, lookup, avatar, releaseFollow }: Stat
   return (
     <div data-message-id={update.id} data-status-level={update.level} className="chat-bot-row flex items-start">
       <div className="chat-bot-avatar w-8 shrink-0">{showHead && avatar(update.author, bot, 30)}</div>
-      <div className="chat-bot-content min-w-0 flex-1">
+      <div className="chat-bot-content flex-1 min-w-0">
         {showHead && (
           <div className="mb-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
             <span className="text-sm font-semibold [overflow-wrap:anywhere]">{authorName(update.author, bot)}</span>
@@ -250,7 +250,7 @@ function ProcessTimeline({ updates, ...props }: StatusUpdateProps & { updates: G
   return (
     <div className="chat-bot-row flex">
       <div className="chat-bot-avatar w-8 shrink-0" aria-hidden />
-      <div className="chat-bot-content min-w-0 flex-1">
+      <div className="chat-bot-content flex-1 min-w-0">
         <ChatCard compact className="group/process" render={<details data-status-process />}>
           <summary onClick={props.releaseFollow} className={cn(disclosure, 'chat-card-summary min-h-8 text-start text-sm leading-snug hover:text-foreground [@media(pointer:coarse)]:min-h-11')}>
             <span className="chat-card-summary-main flex items-baseline gap-(--ui-space-8) group-open/process:hidden">
