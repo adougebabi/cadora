@@ -20,8 +20,8 @@ const migration = readFileSync(new URL('../../internal/store/schema_v69.sql', im
 test('header: title, one-line description, and the mark-all-read action (PC and phone)', () => {
   assert.match(page, /<DesktopPageHeader[^>]*title="公共收件箱"[^>]*subtitle="跨项目待你决策、验收与处理的事项"/)
   assert.match(page, /<MobilePageHeader[^>]*title="公共收件箱"[^>]*showBackLabel/)
-  assert.match(mobileHeader, /<ArrowLeft \/>/)
-  assert.match(page, /!desktop && <CheckCheck aria-hidden/)
+  assert.match(mobileHeader, /showBackLabel \? backLabel : <ArrowLeft aria-hidden \/>/)
+  assert.doesNotMatch(page, /!desktop && <CheckCheck aria-hidden/)
   assert.match(page, /\{desktop \? '全部标为已读' : '全部已读'\}/)
 })
 
@@ -189,8 +189,14 @@ test('the inbox filters show exactly their counted entries on phone and PC', { s
           const button = header.getByRole('button', { name })
           const rect = await button.boundingBox()
           assert.ok(rect.width >= 44 && rect.height >= 44, name)
-          await expect(button.locator('svg')).toBeVisible()
+          await expect(button.locator('svg')).toHaveCount(0)
         }
+        const rail = await filters.evaluate(scroller => {
+          const style = getComputedStyle(scroller)
+          return { before: parseFloat(style.paddingBlockStart), after: parseFloat(style.paddingBlockEnd), wraps: style.flexWrap }
+        })
+        assert.ok(rail.before > 0 && rail.after > 0)
+        assert.equal(rail.wraps, 'nowrap')
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
         const cards = decisions.locator('.inbox-card')
         const first = await cards.nth(0).boundingBox()

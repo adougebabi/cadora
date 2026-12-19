@@ -257,7 +257,6 @@ export default function InboxPage() {
   const markReadAction = (
     <Action variant="secondary" size="compact" className="inbox-mark-read"
       disabled={!unread.length} busy={markRead.isPending} onClick={markAllRead}>
-      {!desktop && <CheckCheck aria-hidden />}
       {desktop ? '全部标为已读' : '全部已读'}
     </Action>
   )

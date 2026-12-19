@@ -27,8 +27,7 @@ export function MobilePageHeader({ title, subtitle, titleMenu, actions, back = '
       <div className="flex h-12 min-w-0 items-center gap-1 px-2 py-px">
         <Action variant={showBackLabel ? 'secondary' : 'ghost'} size="compact"
           {...(showBackLabel ? { iconOnly: false } : { iconOnly: true, 'aria-label': backLabel })} onClick={goBack}>
-          <ArrowLeft />
-          {showBackLabel && backLabel}
+          {showBackLabel ? backLabel : <ArrowLeft aria-hidden />}
         </Action>
         {/* 标题行与左右 44px 按钮同一中线：列高 44px，标题 18px 行从 13px 起，中线正好 22px；副标题在下方 13px 行里 */}
         <div className="relative flex h-11 min-w-0 flex-1 flex-col pt-[0.8125rem]" data-mobile-header-titles>

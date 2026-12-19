@@ -256,7 +256,7 @@
 
   .inbox-filters {
     margin: 0;
-    padding: 0 var(--ui-space-12);
+    padding: var(--ui-space-4) var(--ui-space-12);
     scroll-padding-inline: var(--ui-space-12);
   }
 
@@ -264,7 +264,8 @@
     min-block-size: var(--ui-control-h-compact);
   }
 
-  @media (min-height: 768px) {
+  /* The 48px header, 44px targets and 8px padding stay within 12% here. */
+  @media (min-height: 834px) {
     .inbox-filters [data-ui-chip] {
       min-block-size: var(--ui-control-h-touch);
     }
