@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
-import { Chip } from '@/components/patterns'
-import { BookOpen, ClipboardList, MessageSquare } from 'lucide-react'
+import { TabsList } from '@/components/ui/tabs'
+import { Action } from '@/components/patterns'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { BookOpen, ChevronDown, ClipboardList, MessageSquare } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { GroupView } from '@/store/ui'
 import { desktopConversationHeaderStyles } from '@/components/layout/conversation-header-styles'
@@ -12,7 +14,7 @@ export const PROJECT_VIEWS: { value: GroupView; label: string; icon: typeof Mess
 ]
 
 export function DesktopProjectBar({name, view, onChange, boardCount, online, knowledgeCount, actions}: {
-  name: string; view?: GroupView; onChange: (view: GroupView) => void
+  name: string; view: GroupView; onChange: (view: GroupView) => void
   boardCount?: number; online?: number; knowledgeCount?: number; actions: ReactNode
 }) {
   const styles = desktopConversationHeaderStyles
@@ -25,15 +27,36 @@ export function DesktopProjectBar({name, view, onChange, boardCount, online, kno
           在线智能体 {online ?? '未知'}
         </div>
       </div>
-      <nav className="flex flex-wrap gap-1.5" aria-label="项目导航">
-        {PROJECT_VIEWS.map(({value,label,icon: Icon}) => (
-          <Chip key={value} pressed={view === value} onPressedChange={() => onChange(value)}>
-            <Icon aria-hidden />
-            {value === 'chat' ? '项目群聊' : label}
-            {value !== 'chat' && <span>({(value === 'board' ? boardCount : knowledgeCount) ?? '未知'})</span>}
-          </Chip>
-        ))}
-      </nav>
+      {view === 'knowledge' ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<Action variant="ghost" size="compact" aria-label="切换项目视图" />}>
+            <BookOpen aria-hidden />项目知识<ChevronDown aria-hidden />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuRadioGroup value={view} onValueChange={next => {
+              const item = PROJECT_VIEWS.find(({ value }) => value === next)
+              if (item) onChange(item.value)
+            }}>
+              {PROJECT_VIEWS.map(({ value, label, icon: Icon }) => (
+                <DropdownMenuRadioItem key={value} value={value} closeOnClick>
+                  <Icon aria-hidden />{label}
+                  {value !== 'chat' && <span>({(value === 'board' ? boardCount : knowledgeCount) ?? '未知'})</span>}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : (
+        <nav aria-label="项目导航" className="min-w-0 max-w-full">
+          <TabsList label="项目导航" value={view} className="w-auto max-w-full"
+            items={PROJECT_VIEWS.map(({ value, label, icon: Icon }) => ({
+              value,
+              label: <><Icon className="size-4" aria-hidden />{value === 'chat' ? '项目群聊' : label}
+                {value !== 'chat' && <span>({(value === 'board' ? boardCount : knowledgeCount) ?? '未知'})</span>}</>,
+            }))}
+          />
+        </nav>
+      )}
       <div className={styles.actions}>{actions}</div>
     </header>
   )

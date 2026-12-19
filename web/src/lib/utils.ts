@@ -1,5 +1,9 @@
 export { cn } from "cn"
 
+export function hasByteCount(value?: number | null): value is number {
+  return value != null && Number.isFinite(value) && value >= 0
+}
+
 /** formatBytes renders a byte count in human units (1024-based): 0 B, 512 KB, 1.4 GB. */
 export function formatBytes(n: number): string {
   const units = ['B', 'KB', 'MB', 'GB', 'TB']

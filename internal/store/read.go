@@ -442,6 +442,7 @@ func (s *Store) Spaces() ([]model.Space, error) {
 		sp.Labels, sp.Engines, sp.Projects = []string{}, []model.EngineState{}, []string{}
 		decodeJSON(labels, &sp.Labels)
 		sp.Resources = det.Resources
+		sp.DiskFreeBytes = det.DiskFreeBytes
 		sp.WorkBytes, sp.RepoBytes = det.WorkBytes, det.RepoBytes
 		sp.SelfUpdates = det.HasFeature(FeatureAutoUpdate)
 		sp.AutoUpdate, sp.Updating, sp.UpdateError = det.AutoUpdate, det.Updating, det.UpdateError
