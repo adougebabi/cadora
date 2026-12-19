@@ -48,9 +48,9 @@ export function TabsList<T extends string>({
         {items.map(item => (
           <TabsPrimitive.Tab {...item.dataAttributes} key={item.value} value={item.value} id={item.id}
             aria-controls={item['aria-controls']} aria-label={item.accessibleLabel} disabled={item.disabled} data-ui-tab
-            className={cn('group/ui-tab inline-flex w-auto shrink-0 cursor-pointer items-end justify-center pb-(--ui-space-8) text-(length:--ui-text-tab) font-medium whitespace-nowrap text-(--ui-ink-2) transition-none outline-offset-[-2px] focus-visible:outline-2 focus-visible:outline-(--ui-focus) not-disabled:hover:opacity-(--ui-press-opacity) not-disabled:active:opacity-(--ui-press-opacity) not-disabled:data-[touch-pressed]:opacity-(--ui-press-opacity) disabled:cursor-default disabled:opacity-50 data-active:border-b-2 data-active:border-(--ui-border-primary) data-active:pb-[calc(var(--ui-space-8)-2px)] data-active:text-(--ui-primary-ink) [@media(max-width:768px),(pointer:coarse)]:h-(--ui-control-h-touch) [@media(max-width:768px),(pointer:coarse)]:min-w-(--ui-control-h-touch)',
+            className={cn('group/ui-tab inline-flex w-auto shrink-0 cursor-pointer items-end justify-center pb-(--ui-space-8) text-(length:--ui-text-tab) font-medium whitespace-nowrap text-(--ui-ink-2) transition-none outline-offset-[-2px] focus-visible:outline-2 focus-visible:outline-(--ui-focus) disabled:cursor-default disabled:opacity-50 data-active:border-b-2 data-active:border-(--ui-border-primary) data-active:pb-[calc(var(--ui-space-8)-2px)] data-active:text-(--ui-primary-ink) [@media(max-width:768px),(pointer:coarse)]:h-(--ui-control-h-touch) [@media(max-width:768px),(pointer:coarse)]:min-w-(--ui-control-h-touch)',
               size === 'compact' ? 'h-(--ui-control-h-compact)' : 'h-(--ui-control-h)')}>
-            <span className="inline-flex items-center gap-(--ui-space-4)">
+            <span className="inline-flex items-center gap-(--ui-space-4) transition-none group-hover/ui-tab:opacity-(--ui-press-opacity) group-active/ui-tab:opacity-(--ui-press-opacity) group-data-[touch-pressed]/ui-tab:opacity-(--ui-press-opacity)">
               {item.label}{item.suffix}
             </span>
           </TabsPrimitive.Tab>
