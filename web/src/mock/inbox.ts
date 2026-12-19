@@ -62,3 +62,19 @@ export function createInboxItems(tasks: Task[], now = Date.now()): InboxItem[] {
     },
   ]
 }
+
+export function createInboxHistory(now = Date.now()) {
+  if (inboxMode() === 'empty') return []
+  const at = now - 4 * 3_600_000
+  const item: InboxItem = {
+    id: 'merge:archive-index',
+    kind: 'merge',
+    projectId: 'mist-tide',
+    title: '展区归档索引已更新',
+    detail: '新索引已合并到发布分支。',
+    at,
+    read: true,
+    actions: [],
+  }
+  return [{ item, outcome: '已合并', at }]
+}

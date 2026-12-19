@@ -11,24 +11,24 @@ const tabs = [
 ] as const
 
 export function isTabPath(path: string) {
-  return path === '/spaces' || tabs.some(tab => tab.to === path)
+  return tabs.some(tab => tab.to === path)
 }
 
-export function usePendingInbox() {
+function usePendingInbox() {
   const segment = useOverviewSegment('inbox')?.data
   const conversations = useConversations()
   if (segment) return segment.filter(item => !item.waiting).length
   return conversations.data?.find(c => c.kind === 'inbox')?.pending ?? 0
 }
 
-export function MobileTabBar({ path }: { path: string }) {
+export function MobileTabBar() {
   const pending = usePendingInbox()
   return (
     <nav aria-label="主导航" className="tab-bar">
       {tabs.map(({ to, label, icon: Icon }) => {
         const badge = to === '/inbox' && pending > 0
         return (
-          <Link key={to} to={to} className="tab-bar-item" aria-current={path === to ? 'page' : undefined}
+          <Link key={to} to={to} className="tab-bar-item" activeOptions={{ exact: true, includeSearch: false }}
             aria-label={badge ? `${label}，${pending} 项待处理` : label}>
             <span className="relative">
               <Icon aria-hidden />

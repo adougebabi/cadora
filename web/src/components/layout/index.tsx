@@ -1,7 +1,7 @@
 import { projectSlots, useSlotSnapshot } from '@/lib/slots'
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useParams, useRouterState } from '@tanstack/react-router'
+import { Link, trimPathRight, useParams, useRouterState } from '@tanstack/react-router'
 import { Group, Panel, Separator } from 'react-resizable-panels'
 import { BookOpen, Boxes, ChevronDown, ChevronRight, Columns3, MessageCircle, PanelLeft, Plus, RotateCw, Search, Server, Settings, SlidersHorizontal, X } from 'lucide-react'
 import { NavigationProvider } from './menu'
@@ -26,7 +26,7 @@ import { demoStorageKey, isDemoEntry } from '@/mock/config'
 import { isMock } from '@/lib/backend'
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const path = useRouterState({ select: (s) => s.location.pathname })
+  const path = useRouterState({ select: (s) => trimPathRight(s.location.pathname) })
   const routeProject = useParams({ strict: false, select: (params) => params.pid })
   // Inbox and spaces are global segments. Any existing project can supply them.
   const needsGlobalSegments = path === '/inbox' || path === '/spaces'
@@ -55,7 +55,9 @@ const lastProject = demoStorageKey('cadora.sidebar.project')
 
 function ShellLayout({ children }: { children: ReactNode }) {
   const { t } = useTranslation()
+  const path = useRouterState({ select: (s) => trimPathRight(s.location.pathname) })
   const desktop = useIsDesktop('(min-width: 769px)')
+  const showMobileTabs = !desktop && isTabPath(path)
   const drawerTitle = useRef<HTMLHeadingElement>(null)
   const pressed = useRef<HTMLElement | null>(null)
   const [drawer, setDrawer] = useState(false)
@@ -91,8 +93,6 @@ function ShellLayout({ children }: { children: ReactNode }) {
     try { sessionStorage.setItem(lastProject, pid) } catch { /* Private browsing */ }
   }, [pid])
   if (desktop && drawer) setDrawer(false)
-
-  const path = useRouterState({ select: (s) => s.location.pathname })
 
   useEffect(() => {
     if (!drawer) return
@@ -160,7 +160,7 @@ function ShellLayout({ children }: { children: ReactNode }) {
     ) : (
       <NavigationProvider open={() => setDrawer(true)}>
         <div
-          className={cn('flex h-dvh min-w-0 flex-col', isTabPath(path) && 'tab-shell')}
+          className={cn('flex h-dvh min-w-0 flex-col', showMobileTabs && 'tab-shell')}
           onPointerDownCapture={press}
           onPointerUpCapture={clearPress}
           onPointerCancelCapture={clearPress}
@@ -171,7 +171,7 @@ function ShellLayout({ children }: { children: ReactNode }) {
           <main className="relative min-h-0 flex-1 overflow-y-auto">
             <ContentErrorBoundary resetKey={path}>{children}</ContentErrorBoundary>
           </main>
-          {isTabPath(path) && <MobileTabBar path={path} />}
+          {showMobileTabs && <MobileTabBar />}
         </div>
         <Sheet open={drawer} onOpenChange={setDrawer}>
           <SheetContent initialFocus={drawerTitle} side="left" showCloseButton={false} className="w-[min(330px,88vw)]! gap-0 bg-sidebar data-starting-style:-translate-x-full! data-ending-style:-translate-x-full! motion-reduce:transition-none">

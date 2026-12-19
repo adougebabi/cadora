@@ -79,14 +79,14 @@ function Workbench() {
     <div className="workbench min-h-svh">
       <header className="pt-safe sticky top-0 z-20 bg-background/90 backdrop-blur-md">
         {searching ? (
-          <div className="mx-auto flex h-14 max-w-2xl items-center gap-2 px-3">
+          <div className="mx-auto flex h-12 max-w-2xl items-center gap-2 px-3 md:h-14">
             <Control kind="input" ref={searchInput} autoFocus type="search" aria-label="搜索项目或消息" placeholder="搜索项目或消息"
               value={query} onChange={event => setQuery(event.target.value)}
               onKeyDown={event => { if (event.key === 'Escape') closeSearch() }} />
             <Action variant="ghost" onClick={closeSearch}>取消</Action>
           </div>
         ) : (
-          <div className="mx-auto flex h-14 max-w-2xl items-center justify-between gap-2 ps-4 pe-3">
+          <div className="mx-auto flex h-12 max-w-2xl items-center justify-between gap-2 ps-4 pe-3 md:h-14">
             <div className="flex items-center gap-2 text-[19px] font-semibold tracking-tight">
               <Boxes aria-hidden className="size-6 text-primary-ink" strokeWidth={1.75} />Cadora
             </div>
