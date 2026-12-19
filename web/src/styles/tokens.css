@@ -39,6 +39,7 @@
   --ui-space-24: 24px;
 
   --ui-white: #ffffff;
+  --ui-transparent: transparent;
   --ui-scrim: #000000;
   --ui-surface-1: #fafafa;
   --ui-surface-2: var(--ui-white);
@@ -53,6 +54,7 @@
   --ui-border-control: #737780;
   --ui-primary: #4f46e5;
   --ui-primary-hover: #4338ca;
+  --ui-primary-active: color-mix(in oklch, var(--ui-primary-hover) 82%, var(--ui-scrim));
   --ui-on-primary: var(--ui-white);
   --ui-border-primary: var(--ui-primary);
   --ui-focus: var(--ui-border-primary);
@@ -67,6 +69,7 @@
   --ui-on-warning: #451a03;
   --ui-danger: #ef4444;
   --ui-danger-ink: #b91c1c;
+  --ui-danger-text: var(--ui-danger-ink);
   --ui-running: #06b6d4;
   --ui-running-icon-bg: #164751;
   --ui-running-ink: oklch(from var(--ui-running) 0.46 c h);
@@ -79,6 +82,7 @@
   --ui-pill-success-bg: #ecfdf5;
   --ui-pill-warning-bg: #fffbeb;
   --ui-danger-soft: #fef2f2;
+  --ui-danger-active: color-mix(in oklch, var(--ui-danger-text) 14%, var(--ui-danger-soft));
   --ui-info: oklch(0.5 0.14 245);
   --ui-info-foreground: var(--ui-on-primary);
   --ui-thinking-shimmer-base: oklch(0.55 0.012 257);
@@ -164,11 +168,13 @@
   --ui-warning: #fcd34d;
   --ui-warning-ink: var(--ui-warning);
   --ui-danger-ink: #fca5a5;
+  --ui-danger-text: var(--ui-danger-ink);
   --ui-running-ink: var(--ui-running);
 
   --ui-pill-success-bg: oklch(0.32 0.055 155);
   --ui-pill-warning-bg: oklch(0.335 0.062 65);
   --ui-danger-soft: oklch(0.3 0.08 25);
+  --ui-danger-active: color-mix(in oklch, var(--ui-danger-soft) 78%, var(--ui-scrim));
   --ui-info: oklch(0.76 0.12 222);
   --ui-info-foreground: oklch(0.17 0.02 245);
   --ui-thinking-shimmer-base: oklch(0.68 0.015 255);

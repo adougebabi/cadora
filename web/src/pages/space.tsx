@@ -13,9 +13,9 @@ import type { TFunction } from 'i18next'
 import { toast } from 'sonner'
 import { Link } from '@tanstack/react-router'
 import { Settings, Check, Copy, Cpu, MemoryStick, Plus, Trash2 } from 'lucide-react'
-import { Button } from '@/components/ui/button'
 import { CopyCommand, QueryView, useTimeAgo } from '@/components/common'
 import { Action, ActionRow, Badge, Card, Control, EmptyState, Field, Inset, ListRow, Pill, Text } from '@/components/patterns'
+import { ButtonPreview } from '@/components/patterns/button-preview'
 import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useAllBots } from '@/lib/queries'
 import { formatBytes, hasByteCount } from '@/lib/utils'
 import { spaceStateTone } from '@/lib/status'
@@ -50,17 +50,17 @@ export default function SpacesPage() {
       {desktop ? (
         <DesktopPageHeader title={t('spaces.title')} subtitle="智能体槽位与空间资源"
           actions={
-            <Button variant="ghost" size="icon-touch" aria-label="用户设置" render={<Link to="/settings" />}>
+            <Action variant="ghost" iconOnly nativeButton={false} aria-label="用户设置" render={<Link to="/settings" />}>
               <Settings />
-            </Button>
+            </Action>
           }
         />
       ) : <MobilePageHeader title={`cadora · ${t('spaces.title')}`}
         subtitle={spaces.data ? `${spaces.data.length} 个空间` : spaces.isError ? '读取空间失败' : '正在读取空间…'}
         actions={
-          <Button variant="ghost" size="icon-touch" aria-label="用户设置" render={<Link to="/settings" />}>
+          <Action variant="ghost" iconOnly nativeButton={false} aria-label="用户设置" render={<Link to="/settings" />}>
             <Settings />
-          </Button>
+          </Action>
         }
       />}
       <div className="mx-auto max-w-[var(--ui-card-w-wide)] space-y-6 px-3 py-4 sm:px-6 min-[769px]:py-8">
@@ -85,7 +85,7 @@ export default function SpacesPage() {
               <ul className="space-y-5">
                 {list.map((s, index) => (
                   <li key={s.id} onFocusCapture={() => { focusedSpace.current = { id: s.id, index } }}>
-                    <SpaceCard space={s} bots={bots.data} botsError={bots.isError} />
+                    <SpaceCard space={s} bots={bots.data} botsError={bots.isError} buttonPreview={index === 0} />
                   </li>
                 ))}
               </ul>
@@ -149,7 +149,7 @@ function UpdateNote({ space }: { space: Space }) {
   )
 }
 
-function SpaceCard({ space, bots, botsError }: { space: Space; bots?: Bot[]; botsError: boolean }) {
+function SpaceCard({ space, bots, botsError, buttonPreview }: { space: Space; bots?: Bot[]; botsError: boolean; buttonPreview: boolean }) {
   const { t } = useTranslation()
   const projects = useProjects()
   const ago = useTimeAgo()
@@ -203,6 +203,7 @@ function SpaceCard({ space, bots, botsError }: { space: Space; bots?: Bot[]; bot
       <SlotsEditor space={space} />
       <Text kind="meta" render={<p />}>{t('spaces.dataDir')}</Text>
       <RemoveSpace space={space} />
+      {buttonPreview && <ButtonPreview variants={['danger']} />}
     </Card>
   )
 }
