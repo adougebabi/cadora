@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { toast } from 'sonner'
 import { Link } from '@tanstack/react-router'
-import { Settings, Check, Copy, Cpu, MemoryStick, Plus, Trash2 } from 'lucide-react'
+import { Settings, Check, Copy, Cpu, Lightbulb, MemoryStick, Plus, Trash2 } from 'lucide-react'
 import { CopyCommand, QueryView, useTimeAgo } from '@/components/common'
 import { Action, ActionRow, Badge, Card, Control, EmptyState, Field, Inset, ListRow, Pill, Text } from '@/components/patterns'
 import { ButtonPreview } from '@/components/patterns/button-preview'
@@ -89,7 +89,16 @@ export default function SpacesPage() {
                   </li>
                 ))}
               </ul>
-              <Card as="section" width="wide" heading={t('spaces.join')}>
+              <aside className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-(--ui-radius-control) border border-dashed bg-card px-3 py-2">
+                <p className="flex min-w-0 flex-1 items-start gap-2 text-sm text-muted-foreground">
+                  <Lightbulb className="mt-1 size-4 shrink-0 text-warning-ink" aria-hidden />
+                  <span>系统定期为空间体检，统计磁盘资源与工作目录用量。</span>
+                </p>
+                <Action variant="ghost" size="compact" onClick={() => document.getElementById('join-space-section')?.focus()}>
+                  {t('spaces.join')}
+                </Action>
+              </aside>
+              <Card as="section" width="wide" heading={t('spaces.join')} id="join-space-section" tabIndex={-1}>
                 <JoinCommand />
               </Card>
             </>
@@ -173,7 +182,6 @@ function SpaceCard({ space, bots, botsError, buttonPreview }: { space: Space; bo
       <div className="grid min-w-0 grid-cols-1 gap-5 border-t pt-4 min-[900px]:grid-cols-2">
         <SpaceEngineBindings space={space} bots={bots} botsError={botsError} />
         <div className="min-w-0 space-y-3 border-t pt-4 min-[900px]:border-t-0 min-[900px]:pt-0">
-          <h3 className="font-medium text-foreground">磁盘与工作目录用量</h3>
           <SpaceResources space={space} />
         </div>
       </div>

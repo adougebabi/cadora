@@ -22,7 +22,7 @@ function component(source, name) {
 test('SpaceCard shares the same card and status markup on desktop and mobile', () => {
   const card = component(space, 'SpaceCard')
   assert.match(space, /<MobilePageHeader[\s\S]*?<QueryView\s+query=\{spaces\}\s+loading=\{<SpaceUsagePlaceholder \/>\}/)
-  assert.match(space, /list\.map\(\(s, index\) => \([\s\S]*?<SpaceCard space=\{s\} bots=\{bots\.data\} botsError=\{bots\.isError\} \/>/)
+  assert.match(space, /list\.map\(\(s, index\) => \([\s\S]*?<SpaceCard space=\{s\} bots=\{bots\.data\} botsError=\{bots\.isError\} buttonPreview=\{index === 0\} \/>/)
   assert.match(card, /<Card\s+width="wide"\s+heading=\{<span[^>]*>\{space\.name\}<\/span>\}/)
   assert.match(card, /<Badge tone=\{tone\} dot>\{t\(`spaceState\.\$\{space\.state\}`\)\}/)
   assert.match(card, /grid-cols-1[^"]*grid-cols-2[\s\S]*?<SpaceEngineBindings[\s\S]*?<SpaceResources/)
@@ -66,10 +66,11 @@ test('RemoveSpace keeps cancel and delete focus anchors and uses the danger slot
   assert.doesNotMatch(remove, /<Button\b|bg-card/)
 })
 
-test('JoinCommand generates from both the space list and the page empty state', () => {
+test('The footer opens the existing join section and JoinCommand supports the page empty state', () => {
   const join = component(space, 'JoinCommand')
+  assert.match(space, /<aside[\s\S]*?统计磁盘资源与工作目录用量[\s\S]*?getElementById\('join-space-section'\)\?\.focus\(\)/)
   assert.match(space, /empty=\{<JoinCommand empty \/>\}/)
-  assert.match(space, /<Card as="section" width="wide" heading=\{t\('spaces\.join'\)\}>\s*<JoinCommand \/>/)
+  assert.match(space, /<Card as="section" width="wide" heading=\{t\('spaces\.join'\)\} id="join-space-section" tabIndex=\{-1\}>\s*<JoinCommand \/>/)
   assert.match(join, /id: 'join-space',\s*variant: 'primary' as const,\s*busy: invite\.isPending,\s*onClick: \(\) => invite\.mutate\(\)/)
   assert.match(join, /<EmptyState scope="page" reason="new" title=\{t\('spaces\.empty'\)\} detail=\{t\('spaces\.emptyDetail'\)\} action=\{cmd \? undefined : generate\}/)
   assert.match(join, /!empty && <Action \{\.\.\.generate\} \/>/)
@@ -77,17 +78,18 @@ test('JoinCommand generates from both the space list and the page empty state', 
   assert.doesNotMatch(join, /<Button\b|variant="outline"|rounded-2xl border/)
 })
 
-test('Resource usage and documentation use shared rows, badges and empty states', () => {
-  assert.match(resources, /items\.slice\(0, 5\)\.map[\s\S]*?<ListRow\s+as="li"\s+key=\{path\}/)
-  assert.match(resources, /<EmptyState scope="rail" reason="new" title="暂无目录"/)
-  assert.match(resources, /<ListRow role="status" meta=\{<Badge tone="success">清理完成/)
-  assert.match(resources, /role="group"[\s\S]*?<ActionRow\s+align="start"\s+others=\{\[\{ autoFocus: true, variant: 'ghost'[\s\S]*?danger=\{\{\s*busy: cleanup\.isPending,\s*onClick: \(\) => cleanup\.mutate\(space\.id/)
+test('Disk usage shows three directories and requests confirmation before cleanup', () => {
+  assert.match(resources, /\.sort\([^\n]+\)\.slice\(0, 3\)/)
+  assert.match(resources, /role="meter"[\s\S]*?aria-valuetext=/)
+  assert.match(resources, /<DialogTrigger[^\n]*>立即清理<\/DialogTrigger>[\s\S]*?<DialogContent/)
+  assert.match(resources, /variant="destructive"\s+busy=\{cleanup\.isPending\}\s+onClick=\{\(\) => cleanup\.mutate\(space\.id/)
+  assert.match(resources, /role="status"[\s\S]*?清理完成，本次释放/)
   assert.match(docs, /<ListRow\s+label=\{t\('onboard\.docs\.checking'\)\}\s+actions=\{<Badge tone="running"/)
   assert.match(docs, /<ListRow leading=\{<Badge tone="danger">\{t\('onboard\.docs\.errorTitle'\)\}/)
   assert.match(docs, /case 'ok':[\s\S]*?<ListRow meta=\{<Badge tone="success">/)
   assert.match(docs, /case 'empty':\s*return \(\s*<EmptyState scope="section" reason="new" title=\{t\('onboard\.docs\.empty'\)\}/)
   assert.match(docs, /<ListRow label=\{t\('onboard\.docs\.missingTitle'\)\} actions=\{<Badge tone="warning">/)
-  assert.doesNotMatch(resources + docs, /<Button\b|<Pill\b|<li\b|rounded-xl border bg-card/)
+  assert.doesNotMatch(resources + docs, /<Button\b|<Pill\b|rounded-xl border bg-card/)
 })
 
 test('Login retains credential autofill, password masking and error association', () => {
@@ -118,12 +120,12 @@ test('Card surfaces, row focus and equal-height actions use shared responsive to
   const cardCss = read('components/patterns/card.css')
   const rowCss = read('components/patterns/list-row.css')
   const actionCss = read('components/patterns/action.css')
+  const buttonCss = read('components/ui/button.css')
   assert.match(space, /bg-\[var\(--ui-surface-1\)\]/)
   assert.match(cardCss, /\[data-pattern-card\] \{[^}]*border: 1px solid var\(--ui-border-card\);[^}]*background: var\(--ui-surface-2\);/)
   assert.match(cardCss, /\[data-pattern-inset\] \{[^}]*background: var\(--ui-surface-3\);/)
   assert.match(rowCss, /a\[data-pattern-list-row\]\[data-interactive\]:focus-visible \{\s*outline: var\(--ui-focus-width\) solid var\(--ui-focus\);/)
-  assert.match(actionCss, /\[data-pattern-action-row\] \[data-pattern-action\] \{\s*--action-height: inherit;/)
-  assert.match(actionCss, /\[data-pattern-action\] \{[^}]*block-size: var\(--action-height\);/)
-  assert.match(actionCss, /@media \(max-width: 768px\), \(pointer: coarse\) \{[^{}]+\{\s*--action-height: var\(--ui-control-h-touch\);/)
+  assert.match(buttonCss, /\[data-button-variant\] \{[^}]*min-block-size: var\(--button-height\);/)
+  assert.match(buttonCss, /@media \(max-width: 768px\), \(pointer: coarse\) \{\s*\[data-button-variant\] \{\s*--button-height: var\(--ui-control-h-touch\);/)
   assert.match(actionCss, /@container \(max-width: 24rem\) \{\s*\[data-pattern-action-layout\] \{\s*flex-direction: column;/)
 })
