@@ -65,12 +65,10 @@ export function QuotaCard({ quota, detail, at, bot, tasks, onTaskClick }: {
   if (released) return (
     <ChatCard>
       <div role="status" className="flex flex-col gap-2">
-        <div className="flex items-start gap-1.5 font-semibold leading-5">
+        <div className="chat-card-summary items-start font-semibold leading-5">
           <CircleCheck className="mt-0.5 size-4 shrink-0 fill-success text-background" aria-hidden />
-          <span>
-            {title} 额度限制已解除{' '}
-            <span className="whitespace-nowrap font-normal text-muted-foreground">· <TimeAgo at={released.at} /></span>
-          </span>
+          <span className="chat-card-summary-main">{title} 额度限制已解除</span>
+          <span className="chat-card-summary-meta text-xs font-normal text-muted-foreground"><TimeAgo at={released.at} /></span>
         </div>
         <div className="flex items-start gap-1.5 sm:pl-[22px]">
           <span aria-hidden className="text-muted-foreground">↳</span>

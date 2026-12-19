@@ -14,9 +14,9 @@ export function ThinkingLine({ step, bot, name, group }: { step?: string; bot?: 
   const avatar = <BotAvatar bot={bot} role={bot?.role ?? 'pm'} mood="thinking" size={28} />
   const content = <span data-testid="thinking-label" title={label} className="shimmer-text min-w-0 truncate font-medium">{label}</span>
   if (group) return (
-    <div role="status" data-testid="thinking-line" data-state="running" className="chat-bot-row flex items-center">
-      <span data-slot="thinking-avatar" aria-hidden className="chat-bot-avatar w-8 shrink-0">{avatar}</span>
-      <div className="chat-bot-content flex-1 min-w-0">
+    <div role="status" data-testid="thinking-line" data-state="running" className="chat-bot-row items-center">
+      <span data-slot="thinking-avatar" aria-hidden className="chat-bot-avatar">{avatar}</span>
+      <div className="chat-bot-content">
         <ChatCard>
           <span className="sr-only">{name}：</span>
           {content}

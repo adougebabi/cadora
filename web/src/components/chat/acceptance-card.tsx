@@ -44,14 +44,16 @@ export function AcceptanceProgress({ m, result, task, onTaskClick }: Props) {
   const step = progressText(result)
   const description = result.summary || (m.headline && !m.headline.startsWith('正在验收') ? m.headline : '') || (step ? '运行验收检查' : '准备验收')
   return (
-    <div data-slot="acceptance-progress" className="flex flex-col gap-1 rounded-lg sm:flex-row sm:items-start sm:gap-2 bg-muted px-3 py-2 text-sm leading-5">
-      <span className="hidden sm:block mt-1.5 size-2 shrink-0 rounded-full bg-running-ink ring-2 ring-running-ink/15" />
-      <span className="min-w-0 sm:flex-1 [overflow-wrap:anywhere]">
-        正在验收 <TaskChip plain id={m.taskId} task={task} onClick={onTaskClick} />
-        {result.spaceName && <>（在 {result.spaceName} 上）</>} · {description}{step && <>（{step}）</>}…
-      </span>
-      <span className="flex shrink-0 items-center self-end gap-1 sm:self-start text-xs leading-5 text-muted-foreground tabular-nums"><Hourglass className="size-3.5" />已运行 {seconds}s</span>
-    </div>
+    <ChatCard data-slot="acceptance-progress">
+      <div className="chat-card-summary items-start text-sm leading-5">
+        <span className="chat-card-summary-main [overflow-wrap:anywhere]">
+          <span className="me-2 inline-block size-2 rounded-full bg-running-ink ring-2 ring-running-ink/15" />
+          正在验收 <TaskChip plain id={m.taskId} task={task} onClick={onTaskClick} />
+          {result.spaceName && <>（在 {result.spaceName} 上）</>} · {description}{step && <>（{step}）</>}…
+        </span>
+        <span className="chat-card-summary-meta inline-flex items-center gap-1 text-xs leading-5 text-muted-foreground tabular-nums"><Hourglass className="size-3.5" />已运行 {seconds}s</span>
+      </div>
+    </ChatCard>
   )
 }
 
