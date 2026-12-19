@@ -1,3 +1,4 @@
+import { ChipButton as Chip } from '@/components/ui/chip'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { PROJECT_PANE_INSET } from '@/components/layout/conversation-header-styles'
 import { DesktopProjectBar, PROJECT_VIEWS } from '@/components/layout/group-bar'
@@ -8,9 +9,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { BookOpen, ClipboardList, SlidersHorizontal, Ellipsis, Moon, Search, Settings, Sun, UsersRound } from 'lucide-react'
-import { Action, Chip, Control, EmptyState } from '@/components/patterns'
+import { Action, Control, EmptyState } from '@/components/patterns'
 import { ListSkeleton, QueryView } from '@/components/common'
-import { Tabs, TabsContent } from '@/components/ui/tabs'
+import { TabsRoot, TabsContent } from '@/components/ui/tabs'
 import { groupTaskLabel } from '@/lib/status'
 import { isRunningTask } from '@/lib/queue'
 import { boardCardCount } from '@/lib/board-counts'
@@ -119,7 +120,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
         const blocked = task.state === 'parked' || task.state === 'paused'
         const running = isRunningTask(task)
         return <Chip key={task.id} pressed={current === task} onPressedChange={() => { setThread(task.id); onPick?.() }}>
-          <span className={cn('size-2 rounded-full', blocked ? 'bg-warning' : running ? 'bg-running-ink' : task.state === 'ready' ? 'bg-info' : task.state === 'done' ? 'bg-success' : 'bg-muted-foreground')} />
+          <span aria-hidden className={cn('size-2 rounded-full', blocked ? 'bg-warning' : running ? 'bg-running-ink' : task.state === 'ready' ? 'bg-info' : task.state === 'done' ? 'bg-success' : 'bg-muted-foreground')} />
           {task.id} {groupTaskLabel(displayState(task), t(`taskState.${displayState(task)}`))}
         </Chip>
       })}
@@ -144,106 +145,106 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
   return (
     <div className={cn('flex h-full min-w-0 flex-col bg-sidebar', PROJECT_PANE_INSET)}>
       <section className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background lg:rounded-t-xl lg:border lg:border-b-0">
-        {desktop ? (
-          <DesktopProjectBar online={onlineCount} name={name} view={tab} onChange={setTab} boardCount={boardTotal} knowledgeCount={knowledge.data?.docs.length}
-            actions={<>
-              <Action variant="ghost" iconOnly aria-label="搜索" onClick={async () => {
-                if (tab === 'chat') toggleFilter(true)
-                if (tab === 'knowledge') await navigate({to:'/p/$pid/knowledge', params:{pid}, search:{tab:'library'}})
-                requestAnimationFrame(() => document.querySelector<HTMLInputElement>(tab === 'chat' ? '[aria-label="搜索消息"]' : tab === 'knowledge' ? '[aria-label="搜索规则"]' : '#board-search')?.focus())
-              }}><Search /></Action>
-              <Action variant="ghost" iconOnly aria-label="项目设置" onClick={() => navigate({ to: '/p/$pid/settings', params: { pid } })}><Settings /></Action>
-              <DropdownMenu>
-                <DropdownMenuTrigger render={<Action variant="ghost" iconOnly aria-label="更多" />}><Ellipsis /></DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-44 rounded-xl p-1.5 [&_[data-slot=dropdown-menu-item]]:min-h-11 [&_[data-slot=dropdown-menu-item]]:gap-2.5 [&_[data-slot=dropdown-menu-item]]:px-2.5">
-                  {menu}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </>}
-          />
-        ) : (
-          <MobilePageHeader testId="group-bar"
-            title={title} subtitle={subtitle}
-            titleMenu={{
-              label: `${title}，切换视图`,
-              testId: 'group-view-switcher',
-              items: (
-                <DropdownMenuRadioGroup value={tab} onValueChange={setTab}>
-                  {PROJECT_VIEWS.map(({ value, label, icon: Icon }) => (
-                    <DropdownMenuRadioItem key={value} value={value} closeOnClick
-                      className="min-h-11 gap-2.5 rounded-lg ps-2.5 data-checked:bg-accent data-checked:font-medium"
-                    >
-                      <Icon className="text-muted-foreground" />
-                      {label}
-                      {value === 'board' && boardTotal !== undefined && <span className="text-xs text-muted-foreground tabular-nums">{boardTotal}</span>}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              ),
-            }}
-            back={tab === 'chat' ? 'home' : { label: '返回群聊', onClick: () => setTab('chat') }}
-            actions={<>
-              {tab === 'chat' && <>
-                <Action variant="ghost" iconOnly className="relative" aria-label={boardTotal === undefined ? '看板' : `看板（${boardTotal}）`} onClick={() => setTab('board')}>
-                  <ClipboardList />
-                  {boardTotal !== undefined && <span aria-hidden className="pointer-events-none absolute top-0 end-0 min-w-4 rounded-full bg-primary px-1 text-[10px] leading-4 text-primary-foreground">{boardTotal}</span>}
-                </Action>
-                <Action variant="ghost" iconOnly className="relative" aria-label={hasPendingKnowledge ? '项目知识，有待审提案' : '项目知识'} onClick={() => setTab('knowledge')}>
-                  <BookOpen />
-                  {hasPendingKnowledge && <span className="pointer-events-none absolute top-1.5 end-1.5 size-2 rounded-full bg-warning" aria-hidden />}
-                </Action>
+        <TabsRoot key={pid} value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
+          {desktop ? (
+            <DesktopProjectBar online={onlineCount} name={name} view={tab} onChange={setTab} boardCount={boardTotal} knowledgeCount={knowledge.data?.docs.length}
+              actions={<>
+                <Action variant="ghost" iconOnly aria-label="搜索" onClick={async () => {
+                  if (tab === 'chat') toggleFilter(true)
+                  if (tab === 'knowledge') await navigate({to:'/p/$pid/knowledge', params:{pid}, search:{tab:'library'}})
+                  requestAnimationFrame(() => document.querySelector<HTMLInputElement>(tab === 'chat' ? '[aria-label="搜索消息"]' : tab === 'knowledge' ? '[aria-label="搜索规则"]' : '#board-search')?.focus())
+                }}><Search /></Action>
+                <Action variant="ghost" iconOnly aria-label="项目设置" onClick={() => navigate({ to: '/p/$pid/settings', params: { pid } })}><Settings /></Action>
+                <DropdownMenu>
+                  <DropdownMenuTrigger render={<Action variant="ghost" iconOnly aria-label="更多" />}><Ellipsis /></DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-44 rounded-xl p-1.5 [&_[data-slot=dropdown-menu-item]]:min-h-11 [&_[data-slot=dropdown-menu-item]]:gap-2.5 [&_[data-slot=dropdown-menu-item]]:px-2.5">
+                    {menu}
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </>}
-              {tab === 'board' && <Action variant="ghost" iconOnly aria-label="搜索" aria-expanded={toolbar === 'search'} onClick={() => setToolbar(toolbar === 'search' ? undefined : 'search')}><Search /></Action>}
-              {tab === 'knowledge' && <div ref={setKnowledgeBar} className="contents" />}
-              <DropdownMenu>
-                <DropdownMenuTrigger render={<Action ref={moreButton} variant="ghost" iconOnly aria-label="更多" className="relative" />}>
-                  <Ellipsis />
-                  {tab === 'chat' && mobileFilterActive && <span className="pointer-events-none absolute top-1.5 end-1.5 size-2 rounded-full bg-primary" aria-hidden />}
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-44 rounded-xl p-1.5">
-                  {tab !== 'knowledge' && (
-                    <DropdownMenuItem onClick={() => tab === 'chat' ? setMobileFilterOpen(true) : setToolbar(toolbar === 'filter' ? undefined : 'filter')}>
-                      <SlidersHorizontal />{tab === 'chat' ? '筛选群聊' : '筛选任务'}
-                    </DropdownMenuItem>
-                  )}
-                  {tab !== 'knowledge' && <DropdownMenuSeparator />}
-                  {menu}
-                </DropdownMenuContent>
-              </DropdownMenu>
-              {tab === 'board' && createTask}
-            </>}
-          />
-        )}
-        {!desktop && tab === 'chat' && (
-          <Popover open={mobileFilterOpen} onOpenChange={setMobileFilterOpen}>
-            <PopoverContent anchor={moreButton} finalFocus={moreButton} aria-label="筛选群聊" className="w-[min(24rem,calc(100vw-1.5rem))]">
-              <div className="flex flex-col gap-3">
-                <div
-                  id="group-chat-filter"
-                  className="flex flex-wrap items-center gap-2"
-                  role="group"
-                  aria-label="筛选群聊"
-                >
-                  {renderFilterChips(threads, () => setMobileFilterOpen(false))}
+            />
+          ) : (
+            <MobilePageHeader testId="group-bar"
+              title={title} subtitle={subtitle}
+              titleMenu={{
+                label: `${title}，切换视图`,
+                testId: 'group-view-switcher',
+                items: (
+                  <DropdownMenuRadioGroup value={tab} onValueChange={setTab}>
+                    {PROJECT_VIEWS.map(({ value, label, icon: Icon }) => (
+                      <DropdownMenuRadioItem key={value} value={value} closeOnClick
+                        className="min-h-11 gap-2.5 rounded-lg ps-2.5 data-checked:bg-accent data-checked:font-medium"
+                      >
+                        <Icon className="text-muted-foreground" />
+                        {label}
+                        {value === 'board' && boardTotal !== undefined && <span className="text-xs text-muted-foreground tabular-nums">{boardTotal}</span>}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                ),
+              }}
+              back={tab === 'chat' ? 'home' : { label: '返回群聊', onClick: () => setTab('chat') }}
+              actions={<>
+                {tab === 'chat' && <>
+                  <Action variant="ghost" iconOnly className="relative" aria-label={boardTotal === undefined ? '看板' : `看板（${boardTotal}）`} onClick={() => setTab('board')}>
+                    <ClipboardList />
+                    {boardTotal !== undefined && <span aria-hidden className="pointer-events-none absolute top-0 end-0 min-w-4 rounded-full bg-primary px-1 text-[10px] leading-4 text-primary-foreground">{boardTotal}</span>}
+                  </Action>
+                  <Action variant="ghost" iconOnly className="relative" aria-label={hasPendingKnowledge ? '项目知识，有待审提案' : '项目知识'} onClick={() => setTab('knowledge')}>
+                    <BookOpen />
+                    {hasPendingKnowledge && <span className="pointer-events-none absolute top-1.5 end-1.5 size-2 rounded-full bg-warning" aria-hidden />}
+                  </Action>
+                </>}
+                {tab === 'board' && <Action variant="ghost" iconOnly aria-label="搜索" aria-expanded={toolbar === 'search'} onClick={() => setToolbar(toolbar === 'search' ? undefined : 'search')}><Search /></Action>}
+                {tab === 'knowledge' && <div ref={setKnowledgeBar} className="contents" />}
+                <DropdownMenu>
+                  <DropdownMenuTrigger render={<Action ref={moreButton} variant="ghost" iconOnly aria-label="更多" className="relative" />}>
+                    <Ellipsis />
+                    {tab === 'chat' && mobileFilterActive && <span className="pointer-events-none absolute top-1.5 end-1.5 size-2 rounded-full bg-primary" aria-hidden />}
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-44 rounded-xl p-1.5">
+                    {tab !== 'knowledge' && (
+                      <DropdownMenuItem onClick={() => tab === 'chat' ? setMobileFilterOpen(true) : setToolbar(toolbar === 'filter' ? undefined : 'filter')}>
+                        <SlidersHorizontal />{tab === 'chat' ? '筛选群聊' : '筛选任务'}
+                      </DropdownMenuItem>
+                    )}
+                    {tab !== 'knowledge' && <DropdownMenuSeparator />}
+                    {menu}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                {tab === 'board' && createTask}
+              </>}
+            />
+          )}
+          {!desktop && tab === 'chat' && (
+            <Popover open={mobileFilterOpen} onOpenChange={setMobileFilterOpen}>
+              <PopoverContent anchor={moreButton} finalFocus={moreButton} aria-label="筛选群聊" className="w-[min(24rem,calc(100vw-1.5rem))]">
+                <div className="flex flex-col gap-3">
+                  <div
+                    id="group-chat-filter"
+                    className="flex flex-wrap items-center gap-2"
+                    role="group"
+                    aria-label="筛选群聊"
+                  >
+                    {renderFilterChips(threads, () => setMobileFilterOpen(false))}
+                  </div>
+                  <div id="group-chat-search">
+                    <Control
+                      kind="input"
+                      type="search"
+                      aria-label="搜索消息"
+                      placeholder="搜索消息"
+                      value={query}
+                      onChange={e => setQuery(e.target.value)}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter' && !e.nativeEvent.isComposing) setMobileFilterOpen(false)
+                      }}
+                    />
+                  </div>
                 </div>
-                <div id="group-chat-search">
-                  <Control
-                    kind="input"
-                    type="search"
-                    aria-label="搜索消息"
-                    placeholder="搜索消息"
-                    value={query}
-                    onChange={e => setQuery(e.target.value)}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter' && !e.nativeEvent.isComposing) setMobileFilterOpen(false)
-                    }}
-                  />
-                </div>
-              </div>
-            </PopoverContent>
-          </Popover>
-        )}
-        <Tabs key={pid} value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
+              </PopoverContent>
+            </Popover>
+          )}
           {tab === 'chat' && <TabsContent value="chat" className="min-h-0">
             <ChatDropZone conversationId={`group:${pid}`} className="flex h-full min-h-0 flex-col">
               {desktop && (filtering || dispatched.length > 0) && <div id="group-chat-filter" className="flex min-w-0 shrink-0 items-center gap-2 no-scrollbar overflow-x-auto border-b bg-background px-3 py-2 sm:px-5" role="group" aria-label="筛选群聊">
@@ -287,7 +288,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
           <TabsContent value="knowledge" className="min-h-0">
             {tab === 'knowledge' && <KnowledgePanel pid={pid} toolbar={knowledgeBar} />}
           </TabsContent>
-        </Tabs>
+        </TabsRoot>
       </section>
     </div>
   )

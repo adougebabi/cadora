@@ -1,3 +1,4 @@
+import { TabsRoot, TabsList, TabsContent } from '@/components/ui/tabs'
 import { createPortal } from 'react-dom'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearch } from '@tanstack/react-router'
@@ -23,7 +24,6 @@ const sourceName = { pm: 'PM', design: '设计 bot', person: '你' }
 
 export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar: HTMLElement | null }) {
   const panel = useRef<HTMLDivElement>(null)
-  const tabsId = useId()
   const [wide, setWide] = useState(false)
   useLayoutEffect(() => {
     const node = panel.current!
@@ -62,6 +62,8 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
   const searchInput = useRef<HTMLInputElement>(null)
   const library = tab === 'library'
   const preview = !group && selection.pane === 'list'
+  const libraryPreview = (wide || !!toolbar) && preview
+  const showLibraryTabs = library && !wide && !libraryPreview && !!k
   const pending = k?.proposals.filter(p => p.state === 'open')
   const history = k?.proposals.filter(p => p.state !== 'open').sort((a,b) => (b.reviewed ?? 0)-(a.reviewed ?? 0))
   const docs = k?.docs.filter(d => isRule(d) && !archived(d))
@@ -86,19 +88,17 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
     </> : '仓库尚未同步'}
     {refresh}
   </div>
-  return <div ref={panel} className="@container flex h-full min-w-0 flex-col [overflow-wrap:anywhere]">
+  return <TabsRoot ref={panel} value={tab} onValueChange={next => change(next)} className="@container h-full gap-0 [overflow-wrap:anywhere]">
     {toolbar && createPortal(<>
       {refresh}
       <Action variant="ghost" iconOnly aria-label="新增规则" onClick={() => setWriting('new')}><Plus/></Action>
     </>,toolbar)}
     <div className="shrink-0">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 @3xl:px-5 @min-[920px]:flex-nowrap">
-        <Segmented<Tab> as="tabs" label="项目知识" value={tab} onChange={change}
-          options={tabs.map(([key, label, Icon]) => ({
+        <TabsList<Tab> label="项目知识" value={tab} className={cn("@min-[920px]:flex-1", showLibraryTabs && "hidden")}
+          items={tabs.map(([key, label, Icon]) => ({
             value: key,
-            id: `${tabsId}-tab-${key}`,
-            'aria-controls': `${tabsId}-panel-${key}`,
-            label: <span className="inline-flex flex-wrap items-center justify-center gap-1">
+            label: <span className="inline-flex items-center gap-1">
               <Icon aria-hidden className="hidden size-4 @min-[500px]:block @min-[920px]:hidden"/>
               {label}
               {counts[key] != null && (key === 'overview'
@@ -128,9 +128,8 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
       {k ? '更新失败，仍显示上次的内容' : '读取项目知识失败'}，{query.error.message}{' '}
       <Action disabled={query.isFetching} onClick={() => query.refetch()}>重试</Action>
     </div>}
-    {tabs.map(([key]) => <div key={key} role="tabpanel" id={`${tabsId}-panel-${key}`}
-      aria-labelledby={`${tabsId}-tab-${key}`} hidden={tab !== key}
-      className={tab === key ? 'flex min-h-0 flex-1 flex-col' : undefined}>
+    {tabs.map(([key]) => <TabsContent key={key} value={key}
+      className="flex min-h-0 flex-1 flex-col text-base">
       {tab === key && (query.isError && !k ? <div className="min-h-0 overflow-y-auto px-3 py-4 @3xl:px-5">
         {key === 'overview' && <Memories projectId={pid} />}
       </div>
@@ -159,13 +158,13 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
           {!wide && (!toolbar || !preview) && <div className="flex shrink-0 flex-wrap items-center justify-between px-3 py-1 @3xl:px-5 @3xl:py-3">
             <Action variant="ghost" className="-ms-2" onClick={() => group ? select({pane:'list',type:selection.type}) : change('overview')}><ArrowLeft/>{group ? '返回分组' : '返回总览'}</Action>{!toolbar && sync}
           </div>}
-          <Library wide={wide} preview={(wide || !!toolbar) && preview} k={k} search={search} selection={selection} select={select} edit={setWriting}
+          <Library wide={wide} preview={libraryPreview} k={k} search={search} selection={selection} select={select} edit={setWriting}
             resetFilters={resetFilters}/>
         </>}
       </>)}
-    </div>)}
+    </TabsContent>)}
     {writing && <WriteSheet projectId={pid} doc={writing === 'new' ? undefined : writing} open onOpenChange={open => {if(!open)setWriting(undefined)}}/>}
-  </div>
+  </TabsRoot>
 }
 
 function ProposalCard({p,update}: {p: Proposal;update:boolean}) {

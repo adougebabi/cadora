@@ -1,9 +1,10 @@
+import { Chip } from '@/components/ui/chip'
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { Action, Card, Control, Field, Segmented } from '@/components/patterns'
+import { Action, Card, Control, Field } from '@/components/patterns'
 import { useApiEngines, useEngines, useProvider, useSaveAssist } from '@/lib/queries'
 import { useGlobalTiers, useSaveGlobalTiers, type GlobalTiers } from '@/lib/model-tiers'
 import type { TaskSize } from '@/lib/types'
@@ -90,7 +91,7 @@ export function ModelTiersSettings() {
         <p className="mt-1 text-xs text-muted-foreground">Bot 选择「默认」时，按所属引擎和任务难度使用该档位。项目内可单独覆盖。</p>
       </div>
       <Card as="div" width="wide" className="@container">
-        <Segmented label="模型系列" value={family} onChange={setFamily} options={families} className="self-start" />
+        <Chip label="模型系列" value={family} onChange={setFamily} items={families} className="self-start" />
         <form onSubmit={event => {
           event.preventDefault()
           if (busy) return
