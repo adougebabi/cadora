@@ -5,7 +5,6 @@ import { useLocation, useNavigate, useSearch } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { ArrowLeft, Brain, Check, Download, File, FolderOpen, History, Layers, Plus, RefreshCw, X } from 'lucide-react'
-import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { ListSkeleton, Pill, Section, TimeAgo } from '@/components/common'
 import { Action, ActionRow, Badge, Card, Control, EmptyState, Field, Inset, ListRow, Segmented, Text } from '@/components/patterns'
@@ -117,17 +116,17 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
             className="@min-[690px]:max-w-60"/>
             : sync}
         </div>
-        {wide && library && <Button variant="ghost" size="icon-touch" className="pointer-fine:size-9"
+        {wide && library && <Action variant="ghost" iconOnly
           title={preview ? '规则目录' : '返回分组'} aria-label={preview ? '规则目录' : '返回分组'}
           onClick={() => select({pane:preview ? 'tree' : 'list'})}>
           {preview ? <FolderOpen/> : <ArrowLeft/>}
-        </Button>}
+        </Action>}
         {!toolbar && <Action variant={wide ? 'primary' : 'secondary'} onClick={() => setWriting('new')}><Plus/>新增规则</Action>}
       </div>
     </div>
     {query.isError && <div role="alert" className="px-3 py-2 text-sm @3xl:px-5">
       {k ? '更新失败，仍显示上次的内容' : '读取项目知识失败'}，{query.error.message}{' '}
-      <Button variant="outline" disabled={query.isFetching} onClick={() => query.refetch()}>重试</Button>
+      <Action disabled={query.isFetching} onClick={() => query.refetch()}>重试</Action>
     </div>}
     {tabs.map(([key]) => <TabsContent key={key} value={key}
       className="flex min-h-0 flex-1 flex-col text-base">
@@ -157,7 +156,7 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
         {key === 'history' && <div className="min-h-0 overflow-y-auto p-4"><HistoryList records={history}/></div>}
         {key === 'library' && <>
           {!wide && (!toolbar || !preview) && <div className="flex shrink-0 flex-wrap items-center justify-between px-3 py-1 @3xl:px-5 @3xl:py-3">
-            <Button variant="ghost" className="-ml-2 h-11 sm:pointer-fine:h-9" onClick={() => group ? select({pane:'list',type:selection.type}) : change('overview')}><ArrowLeft/>{group ? '返回分组' : '返回总览'}</Button>{!toolbar && sync}
+            <Action variant="ghost" className="-ms-2" onClick={() => group ? select({pane:'list',type:selection.type}) : change('overview')}><ArrowLeft/>{group ? '返回分组' : '返回总览'}</Action>{!toolbar && sync}
           </div>}
           <Library wide={wide} preview={libraryPreview} k={k} search={search} selection={selection} select={select} edit={setWriting}
             resetFilters={resetFilters}/>
@@ -321,7 +320,7 @@ function Memories({ projectId }: { projectId: string }) {
     >
       {memories.isError && <div role="alert" className="text-sm">
         读取项目记忆失败，{memories.error.message}{' '}
-        <Button variant="outline" disabled={memories.isFetching} onClick={() => memories.refetch()}>重试</Button>
+        <Action disabled={memories.isFetching} onClick={() => memories.refetch()}>重试</Action>
       </div>}
       {memories.isPending ? <ListSkeleton rows={2} avatar={false}/> : memories.isError && !memories.data ? null : list.length === 0 ? (
         <div className="rounded-xl border border-dashed p-4 text-[13px] text-muted-foreground">{t('memory.empty')}</div>
@@ -340,18 +339,18 @@ function Memories({ projectId }: { projectId: string }) {
               </div>
               {m.state === 'suggested' && <Pill tone="warning">{t('memory.suggested')}</Pill>}
               {m.state === 'suggested' && (
-                <Button size="sm" disabled={set.isPending} onClick={() => set.mutate({ id: m.id, state: 'active' })}>
+                <Action variant="primary" size="compact" disabled={set.isPending} onClick={() => set.mutate({ id: m.id, state: 'active' })}>
                   {t('memory.confirm')}
-                </Button>
+                </Action>
               )}
-              <Button
-                size="sm"
-                variant="ghost"
+              <Action
+                size="compact"
+                variant="destructive"
                 disabled={set.isPending}
                 onClick={() => set.mutate({ id: m.id, state: 'deleted' }, { onSuccess: () => toast(t('memory.removed')) })}
               >
                 {t('memory.remove')}
-              </Button>
+              </Action>
             </li>
           ))}
         </ul>

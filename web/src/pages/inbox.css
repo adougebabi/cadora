@@ -169,11 +169,6 @@
   margin-inline-start: auto;
 }
 
-.inbox-card-actions [data-pattern-action] {
-  font-size: var(--ui-text-3);
-  white-space: nowrap;
-}
-
 .inbox-card-details {
   display: grid;
   gap: var(--ui-space-8);
@@ -230,10 +225,6 @@
 
   .inbox-heading h1 {
     font-size: var(--ui-space-16);
-  }
-
-  .inbox-mark-read[data-pattern-action] {
-    color: var(--ui-primary-ink);
   }
 
   .inbox-filters {

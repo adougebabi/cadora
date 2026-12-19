@@ -15,6 +15,7 @@ export type ActionProps = Omit<ComponentProps<typeof Button>, 'variant' | 'size'
   variant?: ActionVariant
   size?: ActionSize
   busy?: boolean
+  'data-pattern-label'?: 'chip' | 'pill' | 'remove' | 'toggle'
 }
 
 export function Action({
@@ -27,22 +28,28 @@ export function Action({
   focusableWhenDisabled,
   type = 'button',
   title = disabledReason,
+  'data-pattern-label': labelKind,
   'aria-busy': ariaBusy,
   ...props
 }: ActionProps) {
   return (
     <Button
       {...props}
-      unstyled
+      unstyled={!!labelKind}
+      variant={variant === 'destructive' ? 'danger' : variant}
+      size={iconOnly || size === 'compact' ? 'sm' : 'md'}
+      iconOnly={iconOnly}
+      loading={busy}
       data-pattern-action={variant}
+      data-pattern-label={labelKind}
       data-size={iconOnly ? 'compact' : size}
       data-icon-only={iconOnly || undefined}
       type={type}
       title={title}
-      disabled={disabled || busy}
+      disabled={disabled}
       disabledReason={disabledReason}
-      focusableWhenDisabled={focusableWhenDisabled || (busy && !disabled)}
-      aria-busy={busy || ariaBusy}
+      focusableWhenDisabled={focusableWhenDisabled}
+      aria-busy={ariaBusy}
     />
   )
 }
@@ -58,9 +65,6 @@ type ActionRowProps = Omit<useRender.ComponentProps<'div'>, 'children'> & {
 }
 
 export function ActionRow({ align = 'end', primary, others = [], danger, render, ...props }: ActionRowProps) {
-  const size = [primary, ...others, danger].some(action => action && !action.iconOnly && action.size !== 'compact')
-    ? 'regular'
-    : 'compact'
   const main = primary && <Action {...primary} variant="primary" />
   const destructive = danger && <Action {...danger} variant="destructive" />
 
@@ -70,7 +74,6 @@ export function ActionRow({ align = 'end', primary, others = [], danger, render,
     props: {
       ...props,
       'data-pattern-action-row': align,
-      'data-size': size,
       children: (
         <div data-pattern-action-layout="">
           {align === 'end' && destructive}

@@ -4,8 +4,7 @@ import { Link } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { Card, Control, Field } from '@/components/patterns'
-import { Button } from '@/components/ui/button'
+import { Action, Card, Control, Field } from '@/components/patterns'
 import { useApiEngines, useEngines, useProvider, useSaveAssist } from '@/lib/queries'
 import { useGlobalTiers, useSaveGlobalTiers, type GlobalTiers } from '@/lib/model-tiers'
 import type { TaskSize } from '@/lib/types'
@@ -137,9 +136,9 @@ export function ModelTiersSettings() {
           <div className="mt-(--ui-space-20) flex flex-wrap items-center justify-end gap-(--ui-space-12) border-t pt-(--ui-space-16)">
             {saved.isError
               ? <p role="alert" className="mr-auto text-xs text-destructive">全局档位读取失败：{saved.error.message}
-                <Button type="button" variant="link" size="sm" className="ml-1 h-auto p-0" onClick={() => saved.refetch()}>重试</Button></p>
+                <Action variant="ghost" size="compact" className="ms-1" onClick={() => saved.refetch()}>重试</Action></p>
               : !efforts.length && <p className="mr-auto text-xs text-muted-foreground">思考强度由 {engine?.label ?? 'Antigravity'} 管理</p>}
-            <Button type="submit" size="touch" disabled={!saved.data} data-disabled-reason="正在读取全局档位" aria-busy={save.isPending}>保存全局档位</Button>
+            <Action type="submit" variant="primary" disabled={!saved.data} disabledReason="正在读取全局档位" busy={save.isPending}>保存全局档位</Action>
           </div>
         </form>
       </Card>
