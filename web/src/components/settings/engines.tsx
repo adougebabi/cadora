@@ -140,7 +140,7 @@ function ApiEngines() {
         error={retry => (
           <div className="flex flex-wrap items-center justify-between gap-2" role="alert">
             <span className="min-w-0">无法读取 API 引擎{instances.error?.message && `：${instances.error.message}`}</span>
-            <Action onClick={retry}>重试</Action>
+            <Action size="responsive" onClick={retry}>重试</Action>
           </div>
         )}
         empty={<Card as="div" width="wide">还没有 API 引擎，添加后即可在派工时选择</Card>}
@@ -185,12 +185,12 @@ function CustomEngines({ examples }: { examples: readonly CustomEngine[] }) {
   const add = () => edit({ key: '', command: '' })
   return (
     <EngineSection title="自定义引擎" hint="在任务所在的空间运行你配置的 CLI 命令"
-      action={<Action onClick={add}><Plus data-icon="inline-start" />添加自定义引擎</Action>}>
+      action={<Action size="responsive" onClick={add}><Plus data-icon="inline-start" />添加自定义引擎</Action>}>
       <QueryView query={engines} isEmpty={list => !list.some(engine => engine.custom)}
         empty={
           <Card as="div" width="wide" className="flex-row! flex-wrap items-center justify-between gap-(--ui-space-8)!">
             <p>还没有自定义引擎，添加 CLI 命令后即可为 Bot 选择</p>
-            <Action variant="ghost" onClick={add}>配置第一条命令</Action>
+            <Action variant="ghost" size="responsive" onClick={add}>配置第一条命令</Action>
           </Card>
         }>
         {list => {
@@ -201,7 +201,7 @@ function CustomEngines({ examples }: { examples: readonly CustomEngine[] }) {
               <Card width="wide">
                 <div className="flex flex-wrap items-center justify-between gap-(--ui-space-8)">
                   <h3 className="font-semibold text-foreground">{engine.label}</h3>
-                  <Action onClick={() => edit(engine.custom)}>编辑</Action>
+                  <Action variant="ghost" size="responsive" onClick={() => edit(engine.custom)}>编辑</Action>
                 </div>
                 <p className="font-mono text-xs [overflow-wrap:anywhere]">{engine.custom.command}</p>
                 <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">空间 {engineSpaces(engine.spaces)}</p>
@@ -268,7 +268,7 @@ function InstanceRow({ item, edit, reports, status, spaceNames }: {
         {limit && (
           <dl className="text-xs [&>div]:bg-transparent [&>div]:p-0">
             <EngineLimit engine={limit.engine} spaceId={limit.space.id}
-              spaceName={reports.length > 1 ? limit.space.name : undefined} instanceName={item.name} compact />
+              spaceName={reports.length > 1 ? limit.space.name : undefined} instanceName={item.name} compact standardAction />
           </dl>
         )}
         {test.isPending ? <p role="status" className="text-muted-foreground">正在测试连通…</p>
@@ -283,7 +283,7 @@ function InstanceRow({ item, edit, reports, status, spaceNames }: {
               {remove.isError && <p role="alert" className="text-destructive [overflow-wrap:anywhere]">{message(remove.error)}</p>}
               <ActionRow
                 align="start"
-                others={[{ variant: 'ghost', children: '取消', disabled: remove.isPending, autoFocus: true, onClick: () => setConfirm(false) }]}
+                others={[{ variant: 'ghost', size: 'responsive', children: '取消', disabled: remove.isPending, autoFocus: true, onClick: () => setConfirm(false) }]}
                 danger={{
                   children: '确认删除',
                   busy: remove.isPending,
@@ -295,9 +295,9 @@ function InstanceRow({ item, edit, reports, status, spaceNames }: {
             </div>
           ) : (
             <div className="flex flex-wrap items-center gap-(--ui-space-8)">
-              <Action busy={test.isPending} onClick={() => test.mutate(item.id)}><Cable />测试连通</Action>
-              <Action onClick={() => { test.reset(); edit(item) }}><Pencil />编辑</Action>
-              <Action variant="destructive" className="ml-auto" disabled={toggle.isPending} onClick={() => { remove.reset(); setConfirm(true) }}>
+              <Action variant="secondary" size="responsive" busy={test.isPending} onClick={() => test.mutate(item.id)}><Cable />测试连通</Action>
+              <Action variant="ghost" size="responsive" onClick={() => { test.reset(); edit(item) }}><Pencil />编辑</Action>
+              <Action variant="destructive" className="ms-auto" disabled={toggle.isPending} onClick={() => { remove.reset(); setConfirm(true) }}>
                 <Trash2 />删除
               </Action>
             </div>
@@ -390,7 +390,7 @@ function InstanceForm({ item, close }: { item?: ApiInstance; close: () => void }
             {error && <p ref={errorRef} role="alert" className="text-destructive [overflow-wrap:anywhere]">{error}</p>}
           </div>
           <ActionRow
-            others={[{ variant: 'ghost', disabled: save.isPending, onClick: close, children: '取消' }]}
+            others={[{ variant: 'ghost', size: 'responsive', disabled: save.isPending, onClick: close, children: '取消' }]}
             primary={{ type: 'submit', busy: save.isPending, children: '保存' }}
             className="shrink-0 px-4 pt-2 pb-4 sm:px-6 sm:pb-6"
           />

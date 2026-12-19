@@ -22,6 +22,7 @@ const buttonVariants = cva(
       },
       size: {
         md: "",
+        responsive: "",
         default:
           "h-8 gap-1.5 px-2.5 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2",
         xs: "h-6 gap-1 rounded-[min(var(--radius-md),10px)] px-2 text-xs in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3",
@@ -70,7 +71,7 @@ function Button({
 }) {
   // Existing callers still use the legacy variants and sizes during migration.
   const standard = !unstyled && variant !== "link" &&
-    (size === "md" || size === "sm" || variant === "primary" || variant === "danger")
+    (size === "md" || size === "sm" || size === "responsive" || variant === "primary" || variant === "danger")
   const semanticVariant = variant === "default" ? "primary"
     : variant === "outline" ? "secondary"
       : variant === "destructive" ? "danger"
@@ -84,6 +85,7 @@ function Button({
       data-disabled-reason={disabledReason}
       data-button-variant={standard ? semanticVariant : undefined}
       data-button-size={standard ? (size === "sm" ? "sm" : "md") : undefined}
+      data-button-responsive={standard && size === "responsive" ? "" : undefined}
       data-button-loading={standard && loading ? "" : undefined}
       className={unstyled || standard ? className : cn(buttonVariants({ variant, size, className }))}
       disabled={disabled || loading}

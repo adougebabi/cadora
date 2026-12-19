@@ -115,19 +115,20 @@ function SpaceCleanup({ space }: { space: Space }) {
         if (next) cleanup.reset()
         setOpen(next)
       }}>
-        <DialogTrigger render={<Action variant="secondary" size="compact" />}>立即清理</DialogTrigger>
+        <DialogTrigger render={<Action variant="destructive" size="responsive" />}>立即清理</DialogTrigger>
         <DialogContent showCloseButton={false} initialFocus={cancel}>
           <DialogTitle>清理空间「{space.name}」？</DialogTitle>
           <DialogDescription>
             只清理已结束且符合保留规则的任务资源。运行中和待验收的任务会保留。删除后无法恢复。
           </DialogDescription>
           {cleanup.isError && <p role="alert" className="text-destructive">{cleanup.error.message}</p>}
-          <div className="flex flex-wrap justify-end gap-2">
-            <Action ref={cancel} onClick={() => setOpen(false)} disabled={cleanup.isPending}>保留工作区</Action>
+          <div className="flex flex-wrap items-center gap-3">
+            <Action ref={cancel} variant="secondary" size="responsive" onClick={() => setOpen(false)} disabled={cleanup.isPending}>保留工作区</Action>
             <Action
               variant="destructive"
               busy={cleanup.isPending}
               onClick={() => cleanup.mutate(space.id, { onSuccess: () => setOpen(false) })}
+              className="ms-auto"
             >
               确认清理
             </Action>

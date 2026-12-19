@@ -56,14 +56,14 @@ export function TaskToolbar({ projectName, task, pid, latest, decide }: { projec
     <div role="group" aria-label="任务操作" className={desktop
       ? 'flex min-w-0 flex-wrap items-center gap-2 py-1'
       : 'fixed inset-x-0 bottom-0 z-20 flex flex-wrap items-center gap-2 border-t border-border/50 bg-card px-3 pt-2 pb-[calc(.75rem+env(safe-area-inset-bottom))]'}>
-      {reopenable && <Action busy={act.isPending} onClick={() => action('reopen')}>重新打开</Action>}
-      {assignable && (desktop || !decide) && <Action onClick={() => setDialog('assign')}>重新指派</Action>}
+      {reopenable && <Action size="responsive" busy={act.isPending} onClick={() => action('reopen')}>重新打开</Action>}
+      {assignable && (desktop || !decide) && <Action size="responsive" onClick={() => setDialog('assign')}>重新指派</Action>}
       {desktop && (running || paused) && <Action busy={act.isPending} onClick={() => action(paused ? 'resume' : 'pause')}>
         {paused ? '恢复运行' : '暂停运行'}
       </Action>}
       <TraceOverlay
         title={`${task.id} · Trace 日志`}
-        trigger={desktop || !decide ? <Action variant="ghost">查看 Trace 日志</Action> : <span hidden />}
+        trigger={desktop || !decide ? <Action variant="ghost" size="responsive">查看 Trace 日志</Action> : <span hidden />}
         open={dialog === 'trace'}
         onOpenChange={open => setDialog(open ? 'trace' : null)}
       >
@@ -76,14 +76,14 @@ export function TaskToolbar({ projectName, task, pid, latest, decide }: { projec
         <Action variant="destructive" className="ms-3" onClick={() => setDialog('cancel')}>取消任务</Action>
       )}
       {!desktop && !done && (
-        <TaskDrawer trigger={<Action>更多</Action>} title="更多操作">
+        <TaskDrawer trigger={<Action size="responsive">更多</Action>} title="更多操作">
           <div className="flex flex-col gap-2 overflow-y-auto overscroll-contain p-1">
             {items.map((a) => (
               <DrawerClose
                 key={a}
                 disabled={act.isPending}
                 onClick={() => a === 'cancel' ? setDialog('cancel') : action(a)}
-                render={<Action variant={a === 'cancel' ? 'destructive' : 'ghost'} className={a === 'cancel' ? 'self-end' : 'self-start'} />}
+                render={<Action variant={a === 'cancel' ? 'destructive' : 'ghost'} size="responsive" className={a === 'cancel' ? 'self-end' : 'self-start'} />}
               >
                 {a === 'pause' ? '暂停运行' : a === 'resume' ? '恢复运行' : t(`task.actions.${a}`)}
               </DrawerClose>

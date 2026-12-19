@@ -265,7 +265,7 @@ export function RejectDialog({ task, open, onOpenChange, prototype }: { task: Ta
             <fieldset key={i} data-reject-note className="grid gap-2 rounded-xl border p-3">
               <div className="flex items-center justify-between">
                 <legend className="text-[13px] font-medium">第 {i + 1} 条</legend>
-                {notes.length > 1 && <Action size="compact" variant="ghost" iconOnly aria-label={`删除第 ${i + 1} 条`} onClick={() => setNotes(list => list.filter((_, j) => j !== i))}><Trash2 /></Action>}
+                {notes.length > 1 && <Action size="compact" variant="destructive" iconOnly className="ms-auto" aria-label={`删除第 ${i + 1} 条`} onClick={() => setNotes(list => list.filter((_, j) => j !== i))}><Trash2 /></Action>}
               </div>
               <div role="group" aria-label="问题类型" className="flex flex-wrap gap-1.5">
                 {rejectCategories.map(c => <Chip key={c.value} pressed={n.category === c.value} onPressedChange={() => set(i, { category: c.value })}>{c.label}</Chip>)}
@@ -283,7 +283,7 @@ export function RejectDialog({ task, open, onOpenChange, prototype }: { task: Ta
               )}
             </fieldset>
           ))}
-          <Action onClick={() => setNotes(list => [...list, { category: 'visual', text: '', criterion: '' }])} disabled={notes.length >= 20}><Plus />再加一条</Action>
+          <Action size="responsive" onClick={() => setNotes(list => [...list, { category: 'visual', text: '', criterion: '' }])} disabled={notes.length >= 20}><Plus />再加一条</Action>
           <Action variant="primary" type="submit" busy={reject.isPending} disabled={!ready.length}>
             {prototype ? '提修改意见' : '打回'}（{ready.length} 条）
           </Action>
