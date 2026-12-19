@@ -46,7 +46,7 @@ function ButtonStateExamples({ variants, className }: PreviewProps) {
             <ul className="flex flex-wrap gap-3 text-xs text-muted-foreground">
               <li className="flex flex-col items-start gap-1">
                 默认 Default
-                <Button type="button" variant={variant} size={size} onClick={() => setLastAction(label)}>{label}</Button>
+                <Button type="button" variant={variant} size={variant === 'secondary' ? undefined : size} onClick={() => setLastAction(label)}>{label}</Button>
               </li>
               <li className="flex flex-col items-start gap-1">
                 悬停 Hover
