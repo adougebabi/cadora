@@ -82,7 +82,7 @@ function ApiRecovery({ task }: { task: Task }) {
   const ready = instance?.enabled && apiReady(instance)
   return (
     <div className="space-y-2 text-[13px]">
-      {space && limit && limit.state === 'limited' && <dl><EngineLimit spaceId={space.id} instanceName={instance?.name ?? task.instanceName} spaceName={space.name} engine={limit} /></dl>}
+      {space && limit && limit.state === 'limited' && <dl><EngineLimit spaceId={space.id} instanceName={instance?.name ?? task.instanceName} spaceName={space.name} engine={limit} standardAction /></dl>}
       {(!task.quotaTarget || limit?.state === 'ok') && <p className="flex items-start gap-2 rounded-lg bg-muted p-3">
         <CircleAlert className="mt-0.5 size-4 shrink-0 text-warning-ink" />
         {task.quotaTarget ? '本地拦截已解除。请确认服务商额度已恢复，再手动重试。'
@@ -90,7 +90,7 @@ function ApiRecovery({ task }: { task: Task }) {
       </p>}
       {engines.isSuccess && !ready && task.engineFailure !== 'configuration' && <p className="text-muted-foreground">{instance ? '此实例已停用，请启用或重新指派。' : '找不到此实例，请重新指派。'}</p>}
       <div className="flex flex-wrap gap-2">
-        <Action nativeButton={false} render={<Link to="/settings" search={{ section: 'engines' }} />}>去设置</Action>
+        <Action variant="ghost" size="responsive" nativeButton={false} render={<Link to="/settings" search={{ section: 'engines' }} />}>去设置</Action>
         {ready && (!task.quotaTarget || limit?.state === 'ok') && <Action variant="primary" busy={retry.isPending}
           onClick={() => retry.mutate({ taskId: task.id, action: 'retry' }, { onError: err => toast.error(err.message) })}>重试</Action>}
       </div>
@@ -157,7 +157,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
     <>
       <TaskToolbar projectName={project.data?.name ?? pid} task={task} pid={pid} latest={latest}
         decide={task.state === 'awaiting_merge' ? <>
-          <Action disabled={act.isPending} onClick={() => setRejectOpen(true)}>打回修改</Action>
+          <Action size="responsive" disabled={act.isPending} onClick={() => setRejectOpen(true)}>打回修改</Action>
           <Action variant="primary" busy={act.isPending}
             onClick={() => act.mutate({ taskId: task.id, action: 'merge' }, { onSuccess: () => toast.success(t('toast.merged', { task: task.id })) })}>
             {unproven(task.criteria ?? []).length ? '确认并合并' : t('task.actions.merge')}
