@@ -513,15 +513,6 @@
   .filter-row { flex: 1 0 100%; margin-inline: -0.5rem; padding-inline: 0.5rem; max-width: calc(100% + 1rem); scroll-padding-inline: 0.5rem; }
 }
 
-.board-toolbar [data-pattern-label="chip"][aria-pressed="true"] {
-  border-color: var(--ui-border-primary);
-  background: var(--ui-surface-3);
-  color: var(--ui-ink-1);
-}
-
-.board-toolbar [data-pattern-label="chip"][aria-pressed="true"]:not(:disabled, [aria-disabled="true"]):hover {
-  background: var(--ui-surface-4);
-}
 /* The tab bar owns the bottom safe area. Only the merge toolbar is viewport-fixed. */
 .mobile-shell { --mobile-nav-height: calc(3.5rem + 1px + env(safe-area-inset-bottom)); }
 .mobile-shell > main > :is(.h-dvh, .h-full) { flex: 1; min-height: 0; }
@@ -551,8 +542,8 @@
   :is(.flex, .inline-flex, .grid):has(> :is(button, a[href]) ~ :is(button, a[href])):not(.rail-sidebar *, [data-ui-tabs] *, .gap-3, .gap-4) {
     gap: 8px;
   }
-  :is(button, a, summary, [role])[data-touch-pressed]:not([data-ui-tab], [data-ui-chip], [data-settings-tab], button[role=tab][data-lane-tab], [data-compact-header-action], [data-button-variant]),
-  :is(button, a[href], summary, [role=button], [role=menuitem], [role=option]):not(:disabled, [aria-disabled=true], [data-ui-tab], [data-ui-chip], [data-settings-tab], button[role=tab][data-lane-tab], [data-compact-header-action], [data-button-variant]):active {
+  :is(button, a, summary, [role])[data-touch-pressed]:not([data-ui-tab], [data-ui-chip], [data-compact-header-action], [data-button-variant]),
+  :is(button, a[href], summary, [role=button], [role=menuitem], [role=option]):not(:disabled, [aria-disabled=true], [data-ui-tab], [data-ui-chip], [data-compact-header-action], [data-button-variant]):active {
     transition: none;
     background-color: color-mix(in oklab, var(--primary) 24%, var(--background));
     color: var(--foreground);
@@ -574,31 +565,6 @@
 }
 
 @media (width < 769px) {
-  [data-settings-tab-pill] {
-    block-size: var(--ui-control-h-compact);
-    padding-inline: var(--ui-space-12);
-  }
-
-  [data-settings-tab-pill],
-  [data-pattern-segmented] > button[role=tab][data-lane-tab] {
-    border-radius: var(--ui-radius-pill);
-  }
-
-  [data-settings-tab][aria-selected="true"] > [data-settings-tab-pill],
-  [data-pattern-segmented] > button[role=tab][data-lane-tab][aria-selected="true"] {
-    --tab-press-background: var(--ui-primary-hover);
-    border-color: transparent;
-    background-color: var(--ui-primary);
-    color: var(--ui-on-primary);
-  }
-
-  [data-settings-tab]:not(:disabled, [aria-disabled="true"]):is(:active, [data-touch-pressed]) > [data-settings-tab-pill],
-  [data-pattern-segmented] > button[role=tab][data-lane-tab]:not(:disabled, [aria-disabled="true"]):is(:active, [data-touch-pressed]) {
-    background-color: var(--tab-press-background, var(--ui-surface-4));
-    opacity: var(--ui-press-opacity);
-    transition: none;
-  }
-
   [data-mobile-header-actions] [data-compact-header-action] {
     block-size: var(--ui-control-h-compact);
     min-inline-size: var(--ui-control-h-compact);
