@@ -81,6 +81,23 @@
   --inbox-status-accent: var(--ui-danger);
 }
 
+.inbox-card[data-read="true"] {
+  background: var(--ui-surface-1);
+  border-inline-start-color: var(--ui-border-card);
+}
+
+.inbox-card[data-read="true"] .inbox-card-title {
+  color: var(--ui-ink-2);
+  font-weight: 500;
+}
+
+.inbox-card[data-read="true"] .inbox-project,
+.inbox-card[data-read="true"] .inbox-status,
+.inbox-card[data-read="true"] .inbox-card-summary,
+.inbox-card[data-read="true"] .inbox-card-time {
+  opacity: 0.78;
+}
+
 .inbox-card-meta,
 .inbox-card-time,
 .inbox-card-end,
