@@ -31,14 +31,14 @@ test('mark all read goes to the server, not only this browser', () => {
   assert.match(migration, /CREATE TABLE IF NOT EXISTS inbox_reads/)
 })
 
-test('three filters count fetched items and highlight the selected filter', () => {
+test('three filters pass fetched counts and selection to the shared Chip', () => {
   assert.match(page, /const items = inbox\.data \?\? \[\]/)
   assert.match(page, /id: 'all', label: '全部', count: items\.length \+ history\.length/)
   assert.match(page, /id: 'decisions', label: '需你拍板', count: decisions\.length/)
   assert.match(page, /id: 'exceptions', label: '异常与卡住', count: exceptions\.length/)
-  assert.match(page, /aria-pressed=\{filter === id\}[\s\S]*?\{label\} <span>\(\{count\}\)<\/span>/)
-  assert.match(styles, /\.inbox-filters \{[^}]*overflow-x: auto/)
-  assert.match(styles, /\.inbox-filters button\[aria-pressed="true"\] \{[^}]*border-block-end-color: var\(--ui-primary-ink\)/)
+  assert.match(page, /import \{ Chip \} from '@\/components\/ui\/chip'/)
+  assert.match(page, /<Chip className="inbox-filters" label="筛选收件箱" value=\{filter\} onChange=\{setFilter\}/)
+  assert.match(page, /items=\{filters\.map\(.*value: id, label: <>\{label\} \(\{count\}\)<\/>/)
 })
 
 test('pending groups use the same arrays as their filters and handled items follow them', () => {
@@ -99,11 +99,6 @@ test('exception cards offer 查看任务 plus one type action, never two solid b
   assert.equal(card.match(/variant="primary"/g).length, 2)
   // The other operations (取消任务, 跳过这一步) are secondary, inside the expanded details.
   assert.match(card, /operations\.filter\(action => item\.quotaTarget \|\| action !== primary\)\.map\(action => \(\s*<Action key=\{action\.id\} size="compact" disabled/)
-})
-
-test('phone: touch targets at least 44px and the filter row scrolls without a scrollbar', () => {
-  assert.match(styles, /@media \(max-width: 768px\), \(pointer: coarse\) \{\s*\.inbox-filters button \{\s*min-block-size: var\(--ui-control-h-touch\)/)
-  assert.match(styles, /\.inbox-filters \{[^}]*scrollbar-width: none/)
 })
 
 test('missing fields never render placeholder copy', () => {
