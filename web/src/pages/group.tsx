@@ -17,6 +17,7 @@ import { isRunningTask } from '@/lib/queue'
 import { boardCardCount } from '@/lib/board-counts'
 import { cn } from '@/lib/utils'
 import { TaskBoard, TaskBoardError, TaskBoardSkeleton } from '@/components/task'
+import { ButtonPreview } from '@/components/patterns/button-preview'
 import { NewTaskButton } from '@/components/task/new-task'
 import { Composer, MessageList } from '@/components/chat'
 import { ChatDropZone } from '@/components/chat/images'
@@ -274,6 +275,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
             </ChatDropZone>
           </TabsContent>}
           {tab === 'board' && <TabsContent value="board" className="min-h-0 overflow-y-auto">
+            {tasks.data && <ButtonPreview className="px-3" variants={['primary']} />}
             <QueryView
               query={tasks}
               loading={<TaskBoardSkeleton headerAction={createTask} />}

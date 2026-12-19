@@ -87,7 +87,7 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
                 nativeButton={false}
                 role="link"
                 size="compact"
-                data-pattern-label
+                data-pattern-label="pill"
                 className="min-w-0"
               >
                 <FileText aria-hidden />

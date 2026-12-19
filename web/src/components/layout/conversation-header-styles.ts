@@ -7,5 +7,5 @@ export const desktopConversationHeaderStyles = {
   title: 'truncate text-[15px] font-semibold',
   titleSuffix: 'font-normal text-muted-foreground',
   subtitle: 'flex items-center gap-1.5 text-xs text-muted-foreground',
-  actions: 'flex items-center text-muted-foreground [&_[data-slot=button]]:rounded-full [&_svg]:size-[18px]',
+  actions: 'flex items-center text-muted-foreground [&_[data-slot=button]:not([data-button-variant])]:rounded-full [&_svg]:size-[18px]',
 }
