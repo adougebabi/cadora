@@ -29,6 +29,10 @@ export function SpaceResources({ space }: { space: Space }) {
   return (
     <section aria-labelledby={`space-disk-${space.id}`} className="min-w-0 space-y-3">
       <h3 id={`space-disk-${space.id}`} className="font-medium text-foreground">磁盘与工作目录用量</h3>
+      <dl className="space-y-1 tabular-nums">
+        <dt className="text-muted-foreground">内存占用</dt>
+        <dd className="text-[15px] font-medium">{hasByteCount(usage?.memoryBytes) ? formatBytes(usage.memoryBytes) : '未知'}</dd>
+      </dl>
       {!usage && !hasByteCount(free) ? (
         <p className="text-muted-foreground">
           {space.state === 'online' ? '此节点尚未上报磁盘用量' : '空间离线，恢复连接后可查看磁盘用量'}
@@ -93,6 +97,7 @@ export function SpaceResources({ space }: { space: Space }) {
           {usage && <SpaceCleanup space={space} />}
         </>
       )}
+      {online && !usage && <p className="text-muted-foreground">更新空间节点后可手动清理</p>}
     </section>
   )
 }

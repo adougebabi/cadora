@@ -55,7 +55,7 @@ export function TaskToolbar({ projectName, task, pid, latest, decide }: { projec
   const actions = (
     <div role="group" aria-label="任务操作" className={desktop
       ? 'flex min-w-0 flex-wrap items-center gap-2 py-1'
-      : 'fixed inset-x-0 bottom-0 z-20 flex flex-wrap items-center gap-2 border-t border-border/50 bg-card px-3 pt-2 pb-[calc(.75rem+env(safe-area-inset-bottom))] [&>[data-pattern-action]]:grow!'}>
+      : 'fixed inset-x-0 bottom-0 z-20 flex flex-wrap items-center gap-2 border-t border-border/50 bg-card px-3 pt-2 pb-[calc(.75rem+env(safe-area-inset-bottom))]'}>
       {reopenable && <Action busy={act.isPending} onClick={() => action('reopen')}>重新打开</Action>}
       {assignable && (desktop || !decide) && <Action onClick={() => setDialog('assign')}>重新指派</Action>}
       {desktop && (running || paused) && <Action busy={act.isPending} onClick={() => action(paused ? 'resume' : 'pause')}>
@@ -63,7 +63,7 @@ export function TaskToolbar({ projectName, task, pid, latest, decide }: { projec
       </Action>}
       <TraceOverlay
         title={`${task.id} · Trace 日志`}
-        trigger={desktop || !decide ? <Action>查看 Trace 日志</Action> : <span hidden />}
+        trigger={desktop || !decide ? <Action variant="ghost">查看 Trace 日志</Action> : <span hidden />}
         open={dialog === 'trace'}
         onOpenChange={open => setDialog(open ? 'trace' : null)}
       >
@@ -71,8 +71,10 @@ export function TaskToolbar({ projectName, task, pid, latest, decide }: { projec
           {trace || (log.isError ? '日志加载失败，请重新打开重试' : latest && log.isPending ? '正在加载日志…' : log.data?.lines?.join('\n') || t('run.noLog'))}
         </Inset>
       </TraceOverlay>
-      {desktop && !done && task.state !== 'canceled' && <Action onClick={() => setDialog('cancel')}>取消任务</Action>}
       {decide}
+      {desktop && !done && task.state !== 'canceled' && (
+        <Action variant="destructive" className="ms-3" onClick={() => setDialog('cancel')}>取消任务</Action>
+      )}
       {!desktop && !done && (
         <TaskDrawer trigger={<Action>更多</Action>} title="更多操作">
           <div className="flex flex-col gap-2 overflow-y-auto overscroll-contain p-1">
@@ -81,7 +83,7 @@ export function TaskToolbar({ projectName, task, pid, latest, decide }: { projec
                 key={a}
                 disabled={act.isPending}
                 onClick={() => a === 'cancel' ? setDialog('cancel') : action(a)}
-                render={<Action variant={a === 'cancel' ? 'destructive' : 'ghost'} />}
+                render={<Action variant={a === 'cancel' ? 'destructive' : 'ghost'} className={a === 'cancel' ? 'self-end' : 'self-start'} />}
               >
                 {a === 'pause' ? '暂停运行' : a === 'resume' ? '恢复运行' : t(`task.actions.${a}`)}
               </DrawerClose>

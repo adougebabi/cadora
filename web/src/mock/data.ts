@@ -545,12 +545,6 @@ export const spaces: Space[] = [
     projects: ['mist-tide', 'cadora'],
   },
   {
-    id: 'demo-node-cedar', name: '雪松演示节点', state: 'online', lastSeen: min(0), labels: ['linux', 'arm64'], slots: 2, slotsUsed: 0,
-    diskFreeBytes: 10_737_418_240,
-    resources: { diskBytes: 0, dependencyBytes: 0, largest: [] },
-    cpu: '2 核', memory: '8 GB', workBytes: 0, repoBytes: 0, engines: [], projects: [],
-  },
-  {
     id: 'demo-node-slate', name: '灰岩演示节点', state: 'offline', lastSeen: hr(50), labels: ['linux', 'x64'], slots: 1, slotsUsed: 0,
     cpu: '1 核', memory: '1 GB', workBytes: 0, repoBytes: 25_000_000,
     engines: [{ name: 'Codex', state: 'ok' }],
