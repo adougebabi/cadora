@@ -178,7 +178,9 @@ test('the inbox filters show exactly their counted entries on phone and PC', { s
 
       if (phone) {
         const nav = page.getByRole('navigation', { name: '主导航' })
-        await expect(nav.getByRole('link', { name: /^收件箱/ })).toHaveAttribute('aria-current', 'page')
+        const inboxTab = nav.getByRole('link', { name: /^收件箱/ })
+        await expect(nav.getByRole('link')).toHaveCount(3)
+        await expect(nav.locator('[aria-current="page"]')).toHaveText(/收件箱/)
         const header = page.getByTestId('inbox-bar')
         assert.equal((await header.boundingBox()).height, 48)
         const top = await page.locator('.inbox-top').boundingBox()
@@ -203,8 +205,15 @@ test('the inbox filters show exactly their counted entries on phone and PC', { s
         await decisions.getByRole('button', { name: '查看详情', exact: true }).first().click()
         await expect(page).toHaveURL(/\/task\/T-91022/)
         await expect(nav).toHaveCount(0)
+        await page.goBack()
+        await expect(inboxTab).toHaveAttribute('aria-current', 'page')
+        await nav.getByRole('link', { name: '设置' }).click()
+        await expect(nav.locator('[aria-current="page"]')).toHaveText('设置')
+        await nav.getByRole('link', { name: '工作台' }).click()
+        await expect(nav.locator('[aria-current="page"]')).toHaveText('工作台')
       } else {
         assert.equal((await page.getByTestId('inbox-bar').boundingBox()).height, 56)
+        await expect(page.getByRole('navigation', { name: '主导航' })).toHaveCount(0)
       }
 
       await page.goto(new URL('/?inbox=empty#/inbox', preview).href)
@@ -213,6 +222,10 @@ test('the inbox filters show exactly their counted entries on phone and PC', { s
       await expect(empty).toContainText('项目提交原型')
       await expect(page.locator('.inbox-content [aria-busy="true"]')).toHaveCount(0)
       await expect(entries).toHaveCount(0)
+      if (phone) {
+        await expect(page.getByRole('navigation', { name: '主导航' })
+          .getByRole('link', { name: '收件箱', exact: true })).toHaveAttribute('aria-current', 'page')
+      }
       for (const label of ['全部', ...cases.map(([label]) => label)]) {
         await expect(filters.getByRole('button', { name: new RegExp(`^${label} \\(0\\)`) })).toBeVisible()
       }

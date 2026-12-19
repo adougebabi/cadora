@@ -57,6 +57,7 @@ function ShellLayout({ children }: { children: ReactNode }) {
   const { t } = useTranslation()
   const path = useRouterState({ select: (s) => s.location.pathname })
   const desktop = useIsDesktop(path === '/inbox' ? '(min-width: 768px)' : '(min-width: 769px)')
+  const showMobileTabs = !desktop && isTabPath(path)
   const drawerTitle = useRef<HTMLHeadingElement>(null)
   const pressed = useRef<HTMLElement | null>(null)
   const [drawer, setDrawer] = useState(false)
@@ -159,7 +160,7 @@ function ShellLayout({ children }: { children: ReactNode }) {
     ) : (
       <NavigationProvider open={() => setDrawer(true)}>
         <div
-          className={cn('flex h-dvh min-w-0 flex-col', isTabPath(path) && 'tab-shell')}
+          className={cn('flex h-dvh min-w-0 flex-col', showMobileTabs && 'tab-shell')}
           onPointerDownCapture={press}
           onPointerUpCapture={clearPress}
           onPointerCancelCapture={clearPress}
@@ -170,7 +171,7 @@ function ShellLayout({ children }: { children: ReactNode }) {
           <main className="relative min-h-0 flex-1 overflow-y-auto">
             <ContentErrorBoundary resetKey={path}>{children}</ContentErrorBoundary>
           </main>
-          {isTabPath(path) && <MobileTabBar path={path} />}
+          {showMobileTabs && <MobileTabBar />}
         </div>
         <Sheet open={drawer} onOpenChange={setDrawer}>
           <SheetContent initialFocus={drawerTitle} side="left" showCloseButton={false} className="w-[min(330px,88vw)]! gap-0 bg-sidebar data-starting-style:-translate-x-full! data-ending-style:-translate-x-full! motion-reduce:transition-none">
