@@ -1,6 +1,6 @@
 // cadora: T-565 C2
 // 公共收件箱筛选标签：「全部 (N)」「需你拍板 (N)」「异常与卡住 (N)」三项，N 为该组真实渲染的卡片数；
-// 当前项靛蓝下划线；手机宽度下这一行可横向滚动、不露滚动条、页面不横向溢出。
+// 当前项使用主色描边胶囊；触屏热区至少 44px，横滑不露滚动条，页面不横向溢出。
 import assert from 'node:assert/strict'
 import { chromium } from '@playwright/test'
 
@@ -17,8 +17,9 @@ async function open(page) {
 
 const browser = await chromium.launch()
 try {
-  for (const width of [1280, 375]) {
-    const page = await browser.newPage({ viewport: { width, height: 900 } })
+  for (const width of [390, 500, 768, 1280, 1440]) {
+    const touch = width <= 768
+    const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: touch })
     const filters = await open(page)
     const buttons = filters.getByRole('button')
     assert.equal(await buttons.count(), 3, `${width}: three filters`)
@@ -66,16 +67,20 @@ try {
     assert.ok(counts[0] >= pendingCards, `${width}: 全部 counts at least every pending card`)
     assert.ok(counts[0] >= counts[1] + counts[2], `${width}: 全部 covers both groups`)
 
-    if (width === 375) {
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)
+    assert.equal(overflow, false, `${width}: no horizontal page overflow`)
+    if (touch) {
       const row = await filters.evaluate(el => {
         const s = getComputedStyle(el)
         return { overflowX: s.overflowX, scrollbar: s.scrollbarWidth, right: el.getBoundingClientRect().right }
       })
-      assert.match(row.overflowX, /auto|scroll/, '375: filter row scrolls sideways')
-      assert.equal(row.scrollbar, 'none', '375: filter row hides its scrollbar')
-      assert.ok(row.right <= 375 + 1, '375: filter row inside the viewport')
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)
-      assert.equal(overflow, false, '375: no horizontal page overflow')
+      assert.match(row.overflowX, /auto|scroll/, `${width}: filter row scrolls sideways`)
+      assert.equal(row.scrollbar, 'none', `${width}: filter row hides its scrollbar`)
+      assert.ok(row.right <= width + 1, `${width}: filter row inside the viewport`)
+      for (const chip of await buttons.all()) {
+        const box = await chip.boundingBox()
+        assert.ok(box && box.width >= 44 && box.height >= 44, `${width}: filter has a 44px touch target`)
+      }
     }
     await page.close()
   }
