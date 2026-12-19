@@ -66,7 +66,7 @@ export function BotSheet() {
               <SheetDescription>
                 {bots.isFetching ? '正在读取 Bot…' : bots.isError ? '无法读取 Bot 信息' : '找不到这个 Bot'}
               </SheetDescription>
-              {bots.isError && <Button size="touch" variant="outline" onClick={() => void bots.refetch()}>重试</Button>}
+              {bots.isError && <Button size="sm" variant="secondary" onClick={() => void bots.refetch()}>重试</Button>}
             </div>
           ) : <SheetTitle className="sr-only">{t('bot.title')}</SheetTitle>}
         </SheetContent>
@@ -191,7 +191,7 @@ function BotDetail({ bot, onClose, onNavigate, onEditAvatar, settingsTab, onSett
           )}
           <div className={editing ? 'sr-only' : 'flex min-h-11 max-w-full items-center justify-center'}>
             <SheetTitle className="min-w-0 wrap-anywhere text-(length:--ui-text-1) font-semibold">{bot.name}</SheetTitle>
-            {!editing && !bot.deleted && <Button variant="ghost" size="icon-touch" aria-label={t('bot.rename')} onClick={() => { setName(bot.name); setEditing(true) }}>
+            {!editing && !bot.deleted && <Button variant="ghost" size="sm" iconOnly aria-label={t('bot.rename')} onClick={() => { setName(bot.name); setEditing(true) }}>
               <Pencil className="size-4" />
             </Button>}
           </div>
@@ -200,8 +200,8 @@ function BotDetail({ bot, onClose, onNavigate, onEditAvatar, settingsTab, onSett
               <Control kind="input" aria-label={t('bot.name')} autoFocus maxLength={16} value={name}
                 className="min-w-0 [--field-control-height:var(--ui-control-h-touch)]"
                 onChange={event => setName(event.target.value)} />
-              <Button type="submit" size="touch" aria-busy={update.isPending || undefined} disabled={update.isPending}>{t('bot.save')}</Button>
-              <Button type="button" variant="ghost" size="touch" onClick={() => { setName(bot.name); setEditing(false) }}>取消</Button>
+              <Button type="submit" variant="primary" size="md" aria-busy={update.isPending || undefined} disabled={update.isPending}>{t('bot.save')}</Button>
+              <Button type="button" variant="ghost" size="md" onClick={() => { setName(bot.name); setEditing(false) }}>取消</Button>
             </form>
           )}
           <SheetDescription className="text-sm">{t(`role.${bot.role}`)}</SheetDescription>
@@ -239,7 +239,7 @@ function BotDetail({ bot, onClose, onNavigate, onEditAvatar, settingsTab, onSett
       <div ref={scroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-3 pb-[max(var(--ui-space-12),env(safe-area-inset-bottom))] [scrollbar-gutter:stable] sm:px-6">
         <TabsContent value="basic" keepMounted className="space-y-3 inert:hidden">
           <EngineBinding bot={bot} update={update} onClose={onNavigate} />
-          {!bot.deleted && <Button className="hidden w-full sm:inline-flex" variant="outline" size="touch" onClick={onEditAvatar}><Palette />搭配头像</Button>}
+          {!bot.deleted && <Button className="hidden sm:inline-flex" variant="ghost" size="md" onClick={onEditAvatar}><Palette />搭配头像</Button>}
           {bot.role !== 'pm' && (
             <TierTable key={bot.engineKey} bot={bot} update={update} engine={engines.data?.find(e => e.key === bot.engineKey)} />
           )}
@@ -290,7 +290,7 @@ function DeleteBotBlock({ bot, work, onClose }: {
         {work.isError && !busy.length && flow.phase === 'confirm' && (
           <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
             <span>无法读取任务状态</span>
-            <Button variant="outline" size="touch" disabled={work.isFetching} onClick={() => void work.refetch()}>重试</Button>
+            <Button variant="secondary" size="sm" disabled={work.isFetching} onClick={() => void work.refetch()}>重试</Button>
           </div>
         )}
       </div>
@@ -300,9 +300,8 @@ function DeleteBotBlock({ bot, work, onClose }: {
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
       <Button
         ref={trigger}
-        variant="outline"
-        size="touch"
-        className="shrink-0 text-destructive hover:bg-destructive/8 hover:text-destructive aria-disabled:text-muted-foreground"
+        variant="danger"
+        size="md"
         aria-disabled={!canDelete || undefined}
         aria-describedby={!canDelete ? 'bot-delete-reason' : undefined}
         onClick={() => { if (canDelete) flow.open() }}
@@ -318,7 +317,7 @@ function DeleteBotBlock({ bot, work, onClose }: {
             : work.isError ? '无法读取任务状态' : '正在读取任务状态…'}</span>
         </p>
       )}
-      {work.isError && <Button variant="outline" size="touch" disabled={work.isFetching} onClick={() => void work.refetch()}>重试</Button>}
+      {work.isError && <Button variant="secondary" size="sm" disabled={work.isFetching} onClick={() => void work.refetch()}>重试</Button>}
     </div>
   )
 }

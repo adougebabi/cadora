@@ -145,7 +145,7 @@ export function TierTable({ bot, engine, update }: {
         )
       })}
       <div className="flex justify-end">
-        <Button size="touch" variant="outline" disabled={bot.deleted || !dirty || hasEmptyCustom || update.isPending} onClick={save}>{t('bot.tierSave')}</Button>
+        <Button size="md" variant="primary" disabled={bot.deleted || !dirty || hasEmptyCustom || update.isPending} onClick={save}>{t('bot.tierSave')}</Button>
       </div>
     </div>
   )

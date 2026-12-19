@@ -94,7 +94,7 @@ export function AvatarDialog({ bot, close }: { bot: Bot; close: () => void }) {
           <section aria-labelledby="avatar-presets">
             <div className="mb-2 flex items-center justify-between gap-2">
               <h3 id="avatar-presets" className="text-sm font-medium">默认搭配</h3>
-              <Button variant="outline" size="touch" className="md:h-9" onClick={shuffle}><Shuffle />随机搭配</Button>
+              <Button variant="secondary" size="md" onClick={shuffle}><Shuffle />随机搭配</Button>
             </div>
             <div className="grid grid-cols-5 gap-1 sm:gap-3">
               {roles.map((role, i) => (
@@ -115,7 +115,7 @@ export function AvatarDialog({ bot, close }: { bot: Bot; close: () => void }) {
                 <div className="min-w-0 space-y-1 text-center text-[#281f35]">
                   <h3 className="truncate text-base font-semibold">{bot.name}</h3>
                   <p className="text-xs opacity-70">{hairNames[look.hair]} · {items[look.item]}</p>
-                  <Button variant="ghost" size="sm" className="h-10 text-inherit hover:bg-black/5 md:h-8" onClick={() => { setLook(presets[base]); setHidden([]) }}>
+                  <Button variant="ghost" size="sm" onClick={() => { setLook(presets[base]); setHidden([]) }}>
                     <RotateCcw />恢复默认
                   </Button>
                 </div>

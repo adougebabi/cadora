@@ -440,10 +440,12 @@ export function MessageList({
     </ol>
     {follow.away && (
       <div className={cn('pointer-events-none sticky z-10 flex justify-center', jumpOffset)}>
-        <Button variant="outline" size="touch" onClick={follow.jump} className="pointer-events-auto rounded-full bg-popover shadow-[0_1px_2px_rgb(0_0_0/0.06),0_10px_26px_-6px_rgb(0_0_0/0.12)]">
-          <ArrowDown />
-          {follow.unseen > 0 ? t('chat.newMessages', { count: follow.unseen }) : t('chat.toBottom')}
-        </Button>
+        <div className="pointer-events-auto rounded-(--ui-radius-control) border bg-popover shadow-sm">
+          <Button variant="ghost" size="sm" onClick={follow.jump}>
+            <ArrowDown />
+            {follow.unseen > 0 ? t('chat.newMessages', { count: follow.unseen }) : t('chat.toBottom')}
+          </Button>
+        </div>
       </div>
     )}
     </MarkdownReferences.Provider>
@@ -637,10 +639,9 @@ function MessageRow({
             </span>
             <Button
               type="button"
-              variant="outline"
-              size="default"
+              variant="primary"
+              size="sm"
               onClick={() => onRetry?.(m.conversationId, m.id)}
-              className="min-h-8 border-[color-mix(in_oklch,var(--destructive)_35%,var(--border))] text-xs text-foreground [@media(pointer:coarse)]:min-h-11"
             >
               <RotateCw data-icon="inline-start" className="size-3.5" aria-hidden />
               {t('chat.retrySend')}
@@ -776,18 +777,18 @@ function NoVisionActions({ m, onRetry }: { m: TextMessage; onRetry?: RetryFn }) 
         <span>{m.localError || t('chat.noVision')}</span>
       </p>
       <div className="flex flex-wrap justify-end gap-2">
-        <Link to="/settings" className="inline-flex min-h-8 items-center rounded-lg px-2.5 text-xs text-primary-ink hover:bg-accent [@media(pointer:coarse)]:min-h-11">
+        <Button variant="ghost" size="sm" nativeButton={false} render={<Link to="/settings" />}>
           {t('chat.openModelSettings')}
-        </Link>
-        <Button type="button" variant="ghost" size="default" onClick={backToEdit} className="min-h-8 text-xs [@media(pointer:coarse)]:min-h-11">
+        </Button>
+        <Button type="button" variant="ghost" size="sm" onClick={backToEdit}>
           {t('chat.backToEdit')}
         </Button>
         {m.text.trim() && (
-          <Button type="button" variant="outline" size="default" onClick={textOnly} className="min-h-8 text-xs [@media(pointer:coarse)]:min-h-11">
+          <Button type="button" variant="secondary" size="sm" onClick={textOnly}>
             {t('chat.sendTextOnly')}
           </Button>
         )}
-        <Button type="button" size="default" onClick={() => onRetry?.(m.conversationId, m.id)} className="min-h-8 text-xs [@media(pointer:coarse)]:min-h-11">
+        <Button type="button" variant="primary" size="sm" onClick={() => onRetry?.(m.conversationId, m.id)}>
           <RotateCw data-icon="inline-start" className="size-3.5" aria-hidden />
           {t('chat.retrySendFull')}
         </Button>
@@ -873,14 +874,14 @@ function TextBubble({ m, task, lookup, onTaskClick, compact, highlighted }: Mess
   const setDraft = useUi(s => s.setDraft)
   const pid = m.conversationId.split(':')[1]
   if (m.retry && m.taskId) {
-    const controls = <div className="flex flex-wrap gap-1.5 [&_button]:text-xs [&_a]:text-xs [@media(pointer:coarse)]:[&>*]:min-h-11">
+    const controls = <div className="flex flex-wrap items-center gap-1.5">
       <TraceButton taskId={m.taskId} output={m.retry.output} inline />
-      <Button variant="outline" onClick={() => {
+      <Button variant="secondary" size="sm" onClick={() => {
         const draft = useUi.getState().drafts[m.conversationId] ?? ''
         setDraft(m.conversationId, draft || `请调整 ${m.taskId} 的修复方案，`)
         focusComposer()
       }}><Wrench />调整 Prompt</Button>
-      <Button variant="outline" render={<Link to="/p/$pid/settings" params={{ pid }} />}><Settings />环境配置</Button>
+      <Button variant="ghost" size="sm" nativeButton={false} render={<Link to="/p/$pid/settings" params={{ pid }} />}><Settings />环境配置</Button>
     </div>
     if (compact && m.conversationId.startsWith('group:')) return <div className="text-[15px]">
       <BotBubble><Markdown text={m.text} trail={!m.text.includes(m.taskId) && <TaskChip id={m.taskId} task={task} onClick={onTaskClick}/>} /></BotBubble>
@@ -958,7 +959,7 @@ function RetryReply({ message }: { message: TextMessage }) {
   })
   const pending = retry.isPending || retry.isSuccess
   return (
-    <Action variant="ghost" busy={pending} onClick={() => retry.mutate()}>
+    <Action variant="secondary" size="compact" busy={pending} onClick={() => retry.mutate()}>
       <RotateCw className={cn(retry.isPending && 'motion-safe:animate-spin')} aria-hidden />重试回复
     </Action>
   )
@@ -1042,11 +1043,11 @@ function DispatchCard({ group, items, taskById, lookup, onTaskClick }: MessageLi
             </div>
           )}
           <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 text-xs">
-            <button className="flex min-h-11 items-center gap-1 rounded-md font-medium hover:text-primary-ink lg:min-h-7"
+            <Action variant="ghost" size="compact"
               aria-expanded={details} onClick={() => setDetails(v => !v)}>
               {details ? '收起派工及依赖链' : '查看全部派工及依赖链'}
               <ChevronRight className={cn('size-3.5', details && 'rotate-90')} />
-            </button>
+            </Action>
             <span className="text-muted-foreground">预计总耗时 {total ? `~${total}m` : '未知'}</span>
           </div>
           {details && rows.map(({ item, task, label }) => {
@@ -1119,7 +1120,8 @@ function GeneralResult({ m, planTitle, onTaskClick }: { m: ResultCardMessage; pl
     )
   }
   const actions = m.actions ?? []
-  const primary = actions.find(action => action.primary)
+  const danger = actions.find(action => action.id === 'cancel')
+  const primary = actions.find(action => action.primary && action !== danger)
   const describeAction = (action: (typeof actions)[number]) => ({
     children: action.label,
     busy: act.isPending && act.variables.action === action.id,
@@ -1197,7 +1199,8 @@ function GeneralResult({ m, planTitle, onTaskClick }: { m: ResultCardMessage; pl
           {actions.length > 0 && !done && (
             <ChatCardActions
               primary={primary && describeAction(primary)}
-              others={actions.filter(action => action !== primary).map(describeAction)}
+              others={actions.filter(action => action !== primary && action !== danger).map(describeAction)}
+              danger={danger && describeAction(danger)}
             />
           )}
         </ChatCardInset>
@@ -1680,7 +1683,7 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
             className="max-[769px]:min-w-0 max-[769px]:flex-1 max-[769px]:mb-0! max-[769px]:h-11 max-[769px]:overflow-hidden max-[769px]:whitespace-pre max-[769px]:p-0 max-[769px]:leading-[44px]! block max-h-40 min-h-10 max-lg:min-h-11 max-lg:mb-2 w-full resize-none border-0 bg-transparent px-2 py-1.5 leading-normal outline-none placeholder:text-muted-foreground"
           />
           <div className="flex items-center gap-1 max-[769px]:contents">
-            <Button type="button" variant="ghost" size="icon" aria-label={t('chat.addImage')} title={t('chat.addImage')} onClick={() => fileRef.current?.click()} className="max-[769px]:-order-1 max-[769px]:size-11 max-[769px]:rounded-full text-muted-foreground [@media(pointer:coarse)]:size-11">
+            <Button type="button" variant="ghost" size="sm" iconOnly aria-label={t('chat.addImage')} title={t('chat.addImage')} onClick={() => fileRef.current?.click()} className="max-[769px]:-order-1">
               <ImagePlus className="size-5 max-[769px]:hidden" /><Plus className="size-5! min-[769px]:hidden" />
             </Button>
             {pending.length > 0 && (
@@ -1702,12 +1705,10 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
                 render={
                   <Button
                     type="submit"
-                    size="icon-regular"
-                    className={cn(
-                      'max-[769px]:rounded-full max-[769px]:bg-transparent! max-[769px]:text-primary-ink ms-auto',
-                      isEmpty && 'cursor-not-allowed opacity-40 hover:bg-primary active:translate-y-0',
-                      isSending && 'disabled:opacity-80',
-                    )}
+                    variant="primary"
+                    size="md"
+                    iconOnly
+                    className="ms-auto"
                     aria-label={sendLabel}
                     aria-busy={isSending || undefined}
                     disabled={!canSend}
