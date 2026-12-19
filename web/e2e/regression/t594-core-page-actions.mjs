@@ -10,10 +10,11 @@ async function checkButton(button, variant, width, desktopHeight = '40px') {
 }
 
 async function checkPageWidth(page) {
+  const { width } = page.viewportSize()
   await expect.poll(() => page.evaluate(() => {
     const root = document.documentElement
     return root.scrollWidth - root.clientWidth
-  }), { message: `horizontal overflow on ${page.url()}` }).toBe(0)
+  }), { message: `horizontal overflow at ${width}px on ${page.url()}` }).toBeLessThanOrEqual(0)
 }
 
 try {
