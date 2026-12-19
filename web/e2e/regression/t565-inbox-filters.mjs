@@ -44,21 +44,22 @@ try {
       assert.equal(await page.locator('.inbox-card').count(), counts[i], `${width}: ${labels[i]} shows only its own cards`)
       assert.ok(counts[i] > 0, `${width}: demo data has ${labels[i]} items`)
 
-      // Selected filter: indigo primary border on chip capsule; the others have none. Wait out the color transition.
-      await buttons.nth(i).evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
-      const style = await buttons.nth(i).evaluate(el => {
-        const cap = el.querySelector('[data-ui-chip-capsule]') || el
-        const s = getComputedStyle(cap)
+      // Selected filter: primary border on capsule; the others keep neutral border. Wait out the color transition.
+      const capsule = buttons.nth(i).locator('[data-ui-chip-capsule]')
+      const otherCapsule = buttons.nth(0).locator('[data-ui-chip-capsule]')
+      await capsule.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
+      const style = await capsule.evaluate(el => {
+        const s = getComputedStyle(el)
         const probe = document.createElement('span')
-        probe.style.color = 'var(--ui-border-primary)'
+        probe.style.borderColor = 'var(--ui-border-primary)'
         document.body.append(probe)
-        const primary = getComputedStyle(probe).color
+        const primary = getComputedStyle(probe).borderTopColor
         probe.remove()
-        return { color: s.borderColor, width: parseFloat(s.borderWidth), style: s.borderStyle, primary }
+        return { color: s.borderTopColor, width: parseFloat(s.borderTopWidth), style: s.borderTopStyle, primary }
       })
-      assert.ok(style.width >= 1 && style.style !== 'none', `${width}: selected filter has a border`)
-      assert.equal(style.color, style.primary, `${width}: border is the indigo primary`)
-      const other = await buttons.nth(0).evaluate(el => getComputedStyle(el.querySelector('[data-ui-chip-capsule]') || el).borderColor)
+      assert.ok(style.width >= 1 && style.style !== 'none', `${width}: selected filter has a capsule border`)
+      assert.equal(style.color, style.primary, `${width}: capsule border is the indigo primary`)
+      const other = await otherCapsule.evaluate(el => getComputedStyle(el).borderTopColor)
       assert.notEqual(other, style.primary, `${width}: unselected filter not bordered in indigo`)
     }
     await buttons.nth(0).click()

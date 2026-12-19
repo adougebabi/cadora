@@ -21,9 +21,9 @@ try {
 
   // C1: Three theme chip options, immediate effect, and persistence across reload.
   const themeGroup = page.getByRole('group', { name: '界面主题' })
-  const radios = themeGroup.getByRole('button')
+  const themeChips = themeGroup.getByRole('button')
   assert.deepEqual(
-    (await radios.allInnerTexts()).map(t => t.trim()),
+    (await themeChips.allInnerTexts()).map(t => t.trim()),
     ['跟随系统', '浅色', '深色'],
     'theme options are 跟随系统 / 浅色 / 深色',
   )

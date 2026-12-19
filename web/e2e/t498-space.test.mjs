@@ -22,12 +22,13 @@ function component(source, name) {
 test('SpaceCard shares the same card and status markup on desktop and mobile', () => {
   const card = component(space, 'SpaceCard')
   assert.match(space, /<MobilePageHeader[\s\S]*?<QueryView\s+query=\{spaces\}\s+loading=\{<SpaceUsagePlaceholder \/>\}/)
-  assert.match(space, /list\.map\(\(s, index\) => \([\s\S]*?<SpaceCard space=\{s\} \/>/)
-  assert.match(card, /<Card\s+width="wide"\s+heading=\{space\.name\}/)
+  assert.match(space, /list\.map\(\(s, index\) => \([\s\S]*?<SpaceCard space=\{s\} bots=\{bots\.data\} botsError=\{bots\.isError\} \/>/)
+  assert.match(card, /<Card\s+width="wide"\s+heading=\{<span[^>]*>\{space\.name\}<\/span>\}/)
   assert.match(card, /<Badge tone=\{tone\} dot>\{t\(`spaceState\.\$\{space\.state\}`\)\}/)
-  assert.match(card, /<Badge key=\{e\.name\} tone=\{e\.state === 'limited' \? 'warning' : 'neutral'\}>/)
+  assert.match(card, /grid-cols-1[^"]*grid-cols-2[\s\S]*?<SpaceEngineBindings[\s\S]*?<SpaceResources/)
   assert.match(card, /space\.state === 'online' && <SlotList space=\{space\} \/>/)
-  assert.doesNotMatch(card, /<article\b|bg-card|<Pill\b/)
+  assert.match(card, /<SpaceResources space=\{space\} \/>[\s\S]*?<SlotsEditor space=\{space\} \/>[\s\S]*?<RemoveSpace space=\{space\} \/>/)
+  assert.doesNotMatch(card, /<details|<article\b|bg-card|<Pill\b/)
 })
 
 test('SlotList keeps task links and distinguishes active, stalled and free slots with shared rows', () => {

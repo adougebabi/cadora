@@ -58,8 +58,9 @@ export function useSetTargetBranch(projectId: string) {
   const done = useInvalidateAll()
   return useMutation({ mutationFn: (branch: string) => api.setTargetBranch(projectId, branch), onSuccess: done })
 }
-export function useAllBots(enabled = true) {
+export function useAllBots(enabled = true, pollMs?: number) {
   const qc = useQueryClient()
+  const live = useLive((s) => s.live)
   return useQuery({
     queryKey: ['bots'],
     queryFn: async () => {
@@ -74,6 +75,7 @@ export function useAllBots(enabled = true) {
     },
     initialDataUpdatedAt: 0,
     enabled,
+    refetchInterval: !live && pollMs ? pollMs : false,
   })
 }
 
