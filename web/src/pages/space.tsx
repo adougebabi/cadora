@@ -14,7 +14,7 @@ import { toast } from 'sonner'
 import { Link } from '@tanstack/react-router'
 import { Settings, Check, Copy, Cpu, Lightbulb, MemoryStick, Plus, Trash2 } from 'lucide-react'
 import { CopyCommand, QueryView, useTimeAgo } from '@/components/common'
-import { Action, ActionRow, Badge, Card, Control, EmptyState, Field, Inset, ListRow, Pill, Text } from '@/components/patterns'
+import { Action, ActionRow, Badge, Card, Control, EmptyState, Field, Inset, ListRow, Text } from '@/components/patterns'
 import { ButtonPreview } from '@/components/patterns/button-preview'
 import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useAllBots } from '@/lib/queries'
 import { formatBytes, hasByteCount } from '@/lib/utils'
@@ -71,7 +71,7 @@ export default function SpacesPage() {
           ) : (
             <div key={project.id} className="flex flex-wrap items-center justify-between gap-x-2">
               <h2 className="min-w-0 truncate text-sm font-medium">{project.name}</h2>
-              <MobileBotSlots allowPageScroll spaces={spaces.data} bots={bots.data} pid={project.id} title={project.name} />
+              <MobileBotSlots allowPageScroll standardAction spaces={spaces.data} bots={bots.data} pid={project.id} title={project.name} />
             </div>
           ))}
         </div>
@@ -187,7 +187,7 @@ function SpaceCard({ space, bots, botsError, buttonPreview }: { space: Space; bo
       </div>
       <dl className="space-y-3">
         {space.engines.filter((e) => e.state === 'limited').map((e) => (
-          <EngineLimit key={e.name} spaceId={space.id} engine={e} />
+          <EngineLimit key={e.name} spaceId={space.id} engine={e} standardAction />
         ))}
         <EngineLog space={space} />
         {space.labels.length > 0 && <div className="flex gap-3">
@@ -282,7 +282,7 @@ function SlotsEditor({ space }: { space: Space }) {
       <ListRow
         leading={<Text kind="meta">{t('spaces.slotsLabel')}</Text>}
         label={<Text kind="body" numeric>{space.slots}</Text>}
-        actions={<Pill ref={editButton} onClick={() => setValue(String(space.slots))}>{t('spaces.slotsEdit')}</Pill>}
+        actions={<Action ref={editButton} variant="ghost" size="compact" onClick={() => setValue(String(space.slots))}>{t('spaces.slotsEdit')}</Action>}
       />
     )
   }
@@ -324,11 +324,11 @@ function SlotsEditor({ space }: { space: Space }) {
         />
       </Field>
       {recommended !== Number(value) && (
-        <Pill onClick={() => setValue(String(recommended))}>{t('spaces.slotsUseReco')}</Pill>
+        <Action variant="ghost" size="compact" onClick={() => setValue(String(recommended))}>{t('spaces.slotsUseReco')}</Action>
       )}
       <ActionRow
         primary={{ type: 'submit', disabled: !!problem, busy: setSlots.isPending, children: t('spaces.slotsSave') }}
-        others={[{ variant: 'ghost', onClick: closeEditor, children: t('spaces.keep') }]}
+        others={[{ variant: 'ghost', size: 'responsive', onClick: closeEditor, children: t('spaces.keep') }]}
       />
     </form>
   )
@@ -360,7 +360,7 @@ function RemoveSpace({ space }: { space: Space }) {
           <ActionRow
             align="start"
             others={[{
-              autoFocus: true, variant: 'ghost', disabled: remove.isPending,
+              autoFocus: true, variant: 'ghost', disabled: remove.isPending, size: 'responsive',
               onClick: () => setStep('cancelled'), children: t('spaces.keep'),
             }]}
             danger={{

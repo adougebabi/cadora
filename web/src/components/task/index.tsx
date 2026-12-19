@@ -922,7 +922,7 @@ export function TaskBoardError({ onRetry, headerAction }: { onRetry: () => void;
                   {t('board.errorTitle', { lane: laneTitle })}
                 </h4>
                 <p className="text-[13px] text-muted-foreground text-pretty">{t('board.errorDetail')}</p>
-                <Action variant="secondary" onClick={onRetry}>
+                <Action variant="secondary" size="responsive" onClick={onRetry}>
                   {t('board.retry')}
                 </Action>
               </div>
