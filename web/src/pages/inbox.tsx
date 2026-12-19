@@ -14,7 +14,7 @@ import { EmptyState, ListSkeleton, QueryView, TimeAgo } from '@/components/commo
 import { useDecide, useInbox, useMarkInboxRead, useMessages, useProjects, useResolveInbox, useReviewProposal, useTaskAction } from '@/lib/queries'
 import { replaceUtcWithBeijing } from '@/lib/wait-reason'
 import type { InboxItem, InboxKind, Message } from '@/lib/types'
-import { demoStorageKey } from '@/mock/config'
+import { inboxHistoryStorageKey } from '@/mock/config'
 import { demoInboxHistory } from '@/lib/backend'
 import './inbox.css'
 
@@ -53,7 +53,7 @@ function validTime(at: number) {
   return Number.isFinite(at) && at > 0 && at <= 8.64e15
 }
 
-const HANDLED_KEY = demoStorageKey('cadora.inbox.handled')
+const HANDLED_KEY = inboxHistoryStorageKey()
 const HANDLED_LIMIT = 30
 
 /** An item the user acted on here. The server drops it from the inbox, so the page keeps it as history. */
@@ -188,7 +188,8 @@ export default function InboxPage() {
   const storedHistory = useHandled()
   const [selectedFilter, setFilter] = useState<InboxFilter>('all')
   const [demoHistory] = useState(() => demoInboxHistory?.() ?? [])
-  const handled = desktop ? storedHistory : [...storedHistory, ...demoHistory]
+  const storedIds = new Set(storedHistory.map(entry => entry.item.id))
+  const handled = desktop ? storedHistory : [...storedHistory, ...demoHistory.filter(entry => !storedIds.has(entry.item.id))]
   const [historyOpen, setHistoryOpen] = useState(true)
   const [noticesExpanded, setNoticesExpanded] = useState<boolean>()
   const filterRail = useRef<HTMLDivElement>(null)
@@ -276,9 +277,9 @@ export default function InboxPage() {
     <Chip className="inbox-filters" label="筛选收件箱" value={filter} onChange={desktop ? setFilter : selectFilter}
       items={filters.map(({ id, label, count }) => ({
         value: id,
-        label: <>{label}{(desktop || countsReady) && ` (${count})`}{id === 'all' && !desktop && <span className="inbox-count-note">含已处理</span>}</>,
-        title: !desktop && id === 'all' && countsReady ? allCountDetail : undefined,
-        'aria-description': !desktop && id === 'all' && countsReady ? allCountDetail : undefined,
+        label: <>{label}{(desktop || countsReady) && ` (${count})`}{id === 'all' && !desktop && countsReady && <span className="inbox-count-note">含已处理</span>}</>,
+        title: id === 'all' && countsReady ? allCountDetail : undefined,
+        'aria-description': id === 'all' && countsReady ? allCountDetail : undefined,
       }))} />
   )
 
@@ -372,7 +373,7 @@ function HandledSection({ entries, desktop, open, onToggle }: { entries: Handled
             if (!desktop) return (
               <li key={item.id}>
                 <article className="inbox-card" data-tone="neutral" data-read="true">
-                  <MobileCardHeading title={item.title} project={project?.name} status={outcome} at={at} icon={<Check />} />
+                  <MobileCardHeading title={item.title} project={project?.name} summary={item.detail?.trim().split(/\r?\n/, 1)[0]} status={outcome} at={at} icon={<Check />} />
                 </article>
               </li>
             )
@@ -476,23 +477,16 @@ function InboxCard({ item, unread, desktop }: { item: InboxItem; unread: boolean
     : issue && ((hasTaskLink && !inlineView) || (!!item.quotaTarget && affected.length > 0)) ? '查看任务' : '查看详情'
 
   const label = (actionId: string) => options.find(a => a.id === actionId)?.label
-  const run = (actionId: string) => {
+  const run = async (actionId: string) => {
     if (actionId === 'view' && inlineView) {
       setDetailsOpen(open => !open)
       return
     }
-    if (item.kind === 'knowledge') {
-      if (actionId === 'view' && item.projectId) navigate({ to: '/p/$pid/knowledge', params: { pid: item.projectId } })
-      else if (item.proposalId && (actionId === 'approve' || actionId === 'reject'))
-        review.mutate({ id: item.proposalId, verdict: actionId }, {
-          onSuccess: () => {
-            recordHandled(displayItem, actionId === 'approve' ? '已写入' : '已忽略')
-            toast.success(actionId === 'approve' ? '已批准，团队会提交到仓库' : '这条不写了')
-          },
-        })
-      return
-    }
     if (actionId === 'view') {
+      if (item.kind === 'knowledge') {
+        if (item.projectId) navigate({ to: '/p/$pid/knowledge', params: { pid: item.projectId } })
+        return
+      }
       if (item.kind === 'prototype' && item.prototypeId) navigate({ to: '/proto/$protoId', params: { protoId: item.prototypeId }, search: { task: item.taskId } })
       else if (item.taskId && item.projectId) navigate({ to: '/p/$pid/task/$tid', params: { pid: item.projectId, tid: item.taskId } })
       else if (firstTask && affected.length === 1) navigate({ to: '/p/$pid/task/$tid', params: { pid: firstTask.projectId, tid: firstTask.id } })
@@ -503,29 +497,38 @@ function InboxCard({ item, unread, desktop }: { item: InboxItem; unread: boolean
       navigate({ to: '/p/$pid/settings', params: { pid: item.projectId } })
       return
     }
-    if (item.kind === 'failure' && actionId === 'retry' && item.taskId) {
-      act.mutate({ taskId: item.taskId, action: 'retry' }, {
-        onSuccess: () => { recordHandled(displayItem, '已重试'); toast.success(t('toast.done')) },
-      })
-    } else if (item.kind === 'merge' && actionId === 'merge' && item.taskId) {
-      act.mutate({ taskId: item.taskId, action: 'merge' }, { onSuccess: () => { recordHandled(displayItem, '已合并'); toast.success(t('toast.merged', { task: item.taskId })) } })
-    } else if (item.kind === 'prototype' && actionId === 'approve' && item.taskId) {
-      act.mutate({ taskId: item.taskId, action: 'approve' }, { onSuccess: () => { recordHandled(displayItem, '已批准'); toast.success(t('toast.approved', { task: item.taskId })) } })
-    } else if (item.kind === 'decision') {
-      decide.mutate({ decisionId: item.id.replace(/^decision:/, ''), optionId: actionId, label: label(actionId) }, {
-        onSuccess: () => {
-          recordHandled(displayItem, `已选择：${label(actionId) ?? actionId}`)
-          if (actionId !== 'skip') toast.success(t('toast.done'))
-        },
-      })
-    } else {
-      resolve.mutate(item.id, {
-        onSuccess: () => {
-          // Quota reminders move to 等待中 instead of going away.
-          if (item.kind !== 'quota') recordHandled(displayItem, '已忽略')
-          toast(item.kind === 'quota' ? '已移到等待中' : t('toast.done'))
-        },
-      })
+    // The refetch can remove this card before a per-call mutation callback runs.
+    try {
+      if (item.kind === 'knowledge') {
+        if (!item.proposalId || (actionId !== 'approve' && actionId !== 'reject')) return
+        await review.mutateAsync({ id: item.proposalId, verdict: actionId })
+        recordHandled(displayItem, actionId === 'approve' ? '已写入' : '已忽略')
+        toast.success(actionId === 'approve' ? '已批准，团队会提交到仓库' : '这条不写了')
+      } else if (item.kind === 'failure' && actionId === 'retry' && item.taskId) {
+        await act.mutateAsync({ taskId: item.taskId, action: 'retry' })
+        recordHandled(displayItem, '已重试')
+        toast.success(t('toast.done'))
+      } else if (item.kind === 'merge' && actionId === 'merge' && item.taskId) {
+        await act.mutateAsync({ taskId: item.taskId, action: 'merge' })
+        recordHandled(displayItem, '已合并')
+        toast.success(t('toast.merged', { task: item.taskId }))
+      } else if (item.kind === 'prototype' && actionId === 'approve' && item.taskId) {
+        await act.mutateAsync({ taskId: item.taskId, action: 'approve' })
+        recordHandled(displayItem, '已批准')
+        toast.success(t('toast.approved', { task: item.taskId }))
+      } else if (item.kind === 'decision') {
+        const optionLabel = label(actionId)
+        await decide.mutateAsync({ decisionId: item.id.replace(/^decision:/, ''), optionId: actionId, label: optionLabel })
+        recordHandled(displayItem, `已选择：${optionLabel ?? actionId}`)
+        if (actionId !== 'skip') toast.success(t('toast.done'))
+      } else {
+        await resolve.mutateAsync(item.id)
+        // Quota reminders move to 等待中 instead of going away.
+        if (item.kind !== 'quota') recordHandled(displayItem, '已忽略')
+        toast(item.kind === 'quota' ? '已移到等待中' : t('toast.done'))
+      }
+    } catch {
+      if (item.kind !== 'decision' || actionId !== 'skip') toast.error('处理未成功，请重试')
     }
   }
 
