@@ -10,7 +10,7 @@ import { formatBeijingFullDateTime, formatBeijingTime, formatChatStatusText } fr
 import { readableBytes, readableSpace, type GroupStatusUpdate } from './group-message'
 import { InlineMarkdown } from './markdown'
 import { standaloneTask } from './references'
-import { ChatCard, ChatCardActions, ChatStatusHead, cardRowClass, chatCardMaxWidth } from './card'
+import { ChatCard, ChatCardActions, ChatStatusHead, cardRowClass } from './card'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 
 const taskPattern = new RegExp(standaloneTask)
@@ -103,21 +103,21 @@ function AnomalyAlert({ update, lookup, avatar, releaseFollow }: StatusUpdatePro
       target="_blank" rel="noopener noreferrer">{diff ? '查看推送差异' : '查看来源提交差异'}</a>}
   </> : <p className="text-(length:--ui-text-3) text-muted-foreground">此告警未记录更多排查详情</p>
   return (
-    <div data-message-id={update.id} data-status-level={update.level} className="flex min-w-0 gap-2.5">
-      <div className="w-8 shrink-0" aria-hidden />
-      <div className={cn('quote-bot-lane min-w-0 flex-1', chatCardMaxWidth)}>
+    <div data-message-id={update.id} data-status-level={update.level} className="chat-bot-row flex">
+      <div className="chat-bot-avatar w-8 shrink-0" aria-hidden />
+      <div className="chat-bot-content flex-1 min-w-0">
         <ChatCard data-core-card="anomaly">
           <ChatStatusHead avatar={avatar(update.author, bot, 24)} name={name} at={update.at}
             label="异常告警" icon={TriangleAlert} tone="destructive" />
           {acknowledged ? (
-            <p role="status" className="truncate text-(length:--ui-text-3)" title={description}>已知悉 · <InlineMarkdown text={description} /></p>
+            <p role="status" className="line-clamp-1 text-(length:--ui-text-3)" title={description}>已知悉 · <InlineMarkdown text={description} /></p>
           ) : (
             <>
               <div className="grid min-w-0 gap-(--ui-space-4)">
                 <p className={cn('line-clamp-2 font-semibold text-foreground', taskPill)} title={description}>
                   异常：<InlineMarkdown text={description} />
                 </p>
-                {summaryText && <p className={cn('truncate text-(length:--ui-text-3) text-muted-foreground', taskPill)} title={summaryText}><InlineMarkdown text={summaryText} /></p>}
+                {summaryText && <p className={cn('line-clamp-1 text-(length:--ui-text-3) text-muted-foreground', taskPill)} title={summaryText}><InlineMarkdown text={summaryText} /></p>}
               </div>
               <details className="group/anomaly min-w-0">
                 <summary onClick={releaseFollow} className={cn(disclosure, cardRowClass, 'rounded-full! text-(length:--ui-text-3)!')}>
@@ -152,26 +152,26 @@ function VisibleStatus({ update, showHead, lookup, avatar, releaseFollow }: Stat
   const time = Number.isFinite(new Date(update.at).getTime())
   const description = taskId && !text.match(taskPatterns)?.includes(taskId) ? `${taskId} ${text}` : text
   return (
-    <div data-message-id={update.id} data-status-level={update.level} className="flex min-w-0 items-start gap-2.5">
-      <div className="w-8 shrink-0">{showHead && avatar(update.author, bot, 30)}</div>
-      <div className={cn('min-w-0 flex-1', chatCardMaxWidth)}>
+    <div data-message-id={update.id} data-status-level={update.level} className="chat-bot-row flex items-start">
+      <div className="chat-bot-avatar w-8 shrink-0">{showHead && avatar(update.author, bot, 30)}</div>
+      <div className="chat-bot-content flex-1 min-w-0">
         {showHead && (
           <div className="mb-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
             <span className="text-sm font-semibold [overflow-wrap:anywhere]">{authorName(update.author, bot)}</span>
             {(update.author === 'pm' || bot?.role === 'pm') && <Pill tone="neutral" className="h-5">需求统筹</Pill>}
           </div>
         )}
-        <div className="rounded-xl border border-success/25 bg-success/8 px-3 py-2">
-          <div className="flex items-start gap-2">
+        <ChatCard>
+          <div className="chat-card-summary items-start!">
             <Check className="mt-0.5 size-4 shrink-0 text-success-ink" aria-hidden />
-            <p className={cn('min-w-0 text-sm leading-relaxed [overflow-wrap:anywhere]', taskPill)}>
+            <p className={cn('chat-card-summary-main text-sm leading-relaxed', taskPill)}>
               <span className="sr-only">里程碑：</span>
               <InlineMarkdown text={description} />
-              {time && <span className="ms-2 inline-block whitespace-nowrap text-muted-foreground"><span aria-hidden>· </span><TimeAgo at={update.at} /></span>}
             </p>
+            {time && <TimeAgo at={update.at} className="chat-card-summary-meta" />}
           </div>
           {raw && <div className="ms-6"><StatusOutput raw={raw} releaseFollow={releaseFollow} /></div>}
-        </div>
+        </ChatCard>
       </div>
     </div>
   )
@@ -248,39 +248,44 @@ function ProcessTimeline({ updates, ...props }: StatusUpdateProps & { updates: G
   const latest = groups[groups.length - 1]
   const brief = latest.reassignment ? `${latest.reassignment.taskId} 自动改派` : latest.entries[0].summary
   return (
-    <details className={cn('group/process ms-[42px] min-w-0', chatCardMaxWidth)} data-status-process>
-      <summary onClick={props.releaseFollow} className={cn(disclosure, 'flex min-h-8 items-center gap-2 rounded-full border bg-muted px-3 py-1.5 text-start text-sm leading-snug hover:bg-accent [@media(pointer:coarse)]:min-h-11')}>
-        <span className="flex min-w-0 items-baseline gap-2 group-open/process:hidden">
-          <span className="shrink-0 font-medium tabular-nums">已折叠 {updates.length} 条过程</span>
-          <span className="min-w-0 truncate text-muted-foreground">{brief}</span>
-        </span>
-        <span className="hidden font-medium group-open/process:inline">收起过程</span>
-        <ChevronDown className="size-4 shrink-0 text-muted-foreground motion-safe:transition-transform group-open/process:rotate-180" aria-hidden />
-      </summary>
-      <ol aria-label="过程时间轴" className="relative mt-2 space-y-2 rounded-xl border bg-card p-2.5 sm:p-3">
-        {groups.map(({ entries, reassignment }) => {
-          const [first] = entries
-          const last = entries[entries.length - 1]
-          if (!reassignment || entries.length === 1) return <ProcessRecord key={first.update.id} entry={first} {...props} />
-          return (
-            <ProcessRow key={first.update.id} entry={last} lookup={props.lookup} avatar={props.avatar} details={
-              <details className="group/reassignment z-0 col-span-full min-w-0">
-                <summary onClick={props.releaseFollow} className={cn(disclosure, 'ms-11 flex min-h-8 w-fit max-w-full items-center gap-1 rounded-md pe-2 text-xs text-muted-foreground hover:text-foreground [@media(pointer:coarse)]:min-h-11')}>
-                  <ChevronDown className="size-3.5 shrink-0 -rotate-90 motion-safe:transition-transform group-open/reassignment:rotate-0 rtl:rotate-90" aria-hidden />
-                  <span className="group-open/reassignment:hidden">查看改派明细</span>
-                  <span className="hidden group-open/reassignment:inline">收起改派明细</span>
-                </summary>
-                <ol aria-label="原始改派记录" className="relative space-y-2 border-t bg-card pt-2">
-                  {entries.map(entry => <ProcessRecord key={entry.update.id} entry={entry} original {...props} />)}
-                </ol>
-              </details>
-            }>
-              <InlineMarkdown text={`${reassignment.taskId} 自动改派 ${entries.length} 次，最近去向 ${reassignment.destination}`} />
-            </ProcessRow>
-          )
-        })}
-      </ol>
-    </details>
+    <div className="chat-bot-row flex">
+      <div className="chat-bot-avatar w-8 shrink-0" aria-hidden />
+      <div className="chat-bot-content flex-1 min-w-0">
+        <ChatCard compact className="group/process" render={<details data-status-process />}>
+          <summary onClick={props.releaseFollow} className={cn(disclosure, 'chat-card-summary min-h-8 text-start text-sm leading-snug hover:text-foreground [@media(pointer:coarse)]:min-h-11')}>
+            <span className="chat-card-summary-main flex items-baseline gap-(--ui-space-8) group-open/process:hidden">
+              <span className="shrink-0 font-medium tabular-nums">已折叠 {updates.length} 条过程</span>
+              <span className="min-w-0 truncate text-muted-foreground">{brief}</span>
+            </span>
+            <span className="hidden font-medium group-open/process:inline">收起过程</span>
+            <ChevronDown className="chat-card-summary-meta size-4 text-muted-foreground motion-safe:transition-transform group-open/process:rotate-180" aria-hidden />
+          </summary>
+          <ol aria-label="过程时间轴" className="relative space-y-2 border-t pt-(--ui-space-8)">
+            {groups.map(({ entries, reassignment }) => {
+              const [first] = entries
+              const last = entries[entries.length - 1]
+              if (!reassignment || entries.length === 1) return <ProcessRecord key={first.update.id} entry={first} {...props} />
+              return (
+                <ProcessRow key={first.update.id} entry={last} lookup={props.lookup} avatar={props.avatar} details={
+                  <details className="group/reassignment z-0 col-span-full min-w-0">
+                    <summary onClick={props.releaseFollow} className={cn(disclosure, 'ms-11 flex min-h-8 w-fit max-w-full items-center gap-1 rounded-md pe-2 text-xs text-muted-foreground hover:text-foreground [@media(pointer:coarse)]:min-h-11')}>
+                      <ChevronDown className="size-3.5 shrink-0 -rotate-90 motion-safe:transition-transform group-open/reassignment:rotate-0 rtl:rotate-90" aria-hidden />
+                      <span className="group-open/reassignment:hidden">查看改派明细</span>
+                      <span className="hidden group-open/reassignment:inline">收起改派明细</span>
+                    </summary>
+                    <ol aria-label="原始改派记录" className="relative space-y-2 border-t pt-2">
+                      {entries.map(entry => <ProcessRecord key={entry.update.id} entry={entry} original {...props} />)}
+                    </ol>
+                  </details>
+                }>
+                  <InlineMarkdown text={`${reassignment.taskId} 自动改派 ${entries.length} 次，最近去向 ${reassignment.destination}`} />
+                </ProcessRow>
+              )
+            })}
+          </ol>
+        </ChatCard>
+      </div>
+    </div>
   )
 }
 

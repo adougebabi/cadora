@@ -1,7 +1,7 @@
 import { ActionRow, Card, Inset, Text } from '@/components/patterns'
 import { Pill, TimeAgo } from '@/components/common'
 import { Markdown } from './markdown'
-import type { ComponentProps, ReactNode } from 'react'
+import { createContext, useContext, type ComponentProps, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { ChevronRight, type LucideIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -12,17 +12,25 @@ import { useFreshReferences } from './references'
 
 export const chatCardMaxWidth = 'max-w-[68rem]'
 
+/** True inside the project group chat column; the group-only width/layout rules key off it so PM chat renders unchanged. */
+export const GroupChatLayout = createContext(false)
+export const useGroupChatLayout = () => useContext(GroupChatLayout)
+
 export function ChatCard({
   children,
   className,
   busy,
   bubble,
+  compact,
+  render,
   ...props
 }: {
   children: ReactNode
   className?: string
   busy?: boolean
   bubble?: boolean
+  compact?: boolean
+  render?: ComponentProps<typeof Card>['render']
   'data-core-card'?: 'anomaly' | 'acceptance'
   'data-decision-card'?: string
   'data-draft-highlighted'?: true
@@ -34,7 +42,7 @@ export function ChatCard({
       </div>
     )
   }
-  return <Card {...props} aria-busy={busy || undefined} className={cn('@container', className)}>{children}</Card>
+  return <Card {...props} render={render} aria-busy={busy || undefined} className={cn('@container', compact && 'chat-card-compact', className)}>{children}</Card>
 }
 
 export function ChatStatusHead({ avatar, name, at, label, icon, tone }: {
@@ -45,7 +53,8 @@ export function ChatStatusHead({ avatar, name, at, label, icon, tone }: {
   icon: LucideIcon
   tone: 'success' | 'destructive'
 }) {
-  return (
+  const group = useGroupChatLayout()
+  if (!group) return (
     <header className="flex min-w-0 flex-wrap items-center gap-x-(--ui-space-8) gap-y-(--ui-space-4)">
       {avatar && <span className="shrink-0">{avatar}</span>}
       <span className="min-w-0 truncate font-semibold text-foreground" title={name}>{name}</span>
@@ -53,11 +62,19 @@ export function ChatStatusHead({ avatar, name, at, label, icon, tone }: {
       {Number.isFinite(at) && <span className="ms-auto whitespace-nowrap text-(length:--ui-text-3)"><TimeAgo at={at} /></span>}
     </header>
   )
+  return (
+    <header className="chat-card-summary">
+      {avatar && <span className="shrink-0">{avatar}</span>}
+      <span className="chat-card-summary-main truncate font-semibold text-foreground" title={name}>{name}</span>
+      <Pill className="shrink-0" tone={tone} icon={icon}>{label}</Pill>
+      {Number.isFinite(at) && <span className="chat-card-summary-meta text-(length:--ui-text-3)"><TimeAgo at={at} /></span>}
+    </header>
+  )
 }
 
 export function ReportCard({ children }: { children: ReactNode }) {
   return (
-    <ChatCard className="[max-inline-size:var(--ui-card-w-report)]! gap-(--ui-space-12)! p-(--ui-space-16)!">
+    <ChatCard className={useGroupChatLayout() ? 'gap-(--ui-space-12)!' : '[max-inline-size:var(--ui-card-w-report)]! gap-(--ui-space-12)! p-(--ui-space-16)!'}>
       {children}
     </ChatCard>
   )

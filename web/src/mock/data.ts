@@ -771,7 +771,13 @@ export const messages: Message[] = [
     id: 'cad-update-retry', conversationId: 'group:cadora', author: 'pm', kind: 'event', at: min(0.025),
     level: 'process', statusSummary: '自动合并重试', taskId: 'T-91050',
     text: '我拉取了新的交付模板分支，正在重新发起合并。',
-    detail: 'git push: exit status 1\nTo repo.cadora.example/demo/cadora\n ! [rejected] HEAD -> cadora/T-91050 (fetch first)\nerror: failed to push some refs to repo.cadora.example/demo/cadora',
+    detail: [
+      'git push: exit status 1',
+      'git push origin HEAD:refs/heads/cadora/T-91050-export-template-rebuild-and-cross-workspace-batch-filter-regression-check',
+      'To repo.cadora.example/demo/cadora',
+      ' ! [rejected] HEAD -> cadora/T-91050 (fetch first)',
+      'error: failed to push some refs to repo.cadora.example/demo/cadora',
+    ].join('\n'),
   },
   {
     id: 'cad-update-cleanup', conversationId: 'group:cadora', author: 'bot:cad-ops', kind: 'text', system: true, at: min(0.02),
