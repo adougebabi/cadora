@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { TabsList } from '@/components/ui/tabs'
+import { Tabs } from '@/components/ui/tabs'
 import { Action } from '@/components/patterns'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { BookOpen, ChevronDown, ClipboardList, MessageSquare } from 'lucide-react'
@@ -48,7 +48,7 @@ export function DesktopProjectBar({name, view, onChange, boardCount, online, kno
         </DropdownMenu>
       ) : (
         <nav aria-label="项目导航" className="min-w-0 max-w-full">
-          <TabsList label="项目导航" value={view} className="w-auto max-w-full"
+          <Tabs label="项目导航" value={view} onChange={onChange} className="w-auto max-w-full"
             items={PROJECT_VIEWS.map(({ value, label, icon: Icon }) => ({
               value,
               label: <><Icon className="size-4" aria-hidden />{value === 'chat' ? '项目群聊' : label}
