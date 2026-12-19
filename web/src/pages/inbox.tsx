@@ -1,4 +1,6 @@
 import { Chip } from '@/components/ui/chip'
+import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
+import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { Action, Badge, ListRow, Text } from '@/components/patterns'
 import { Markdown } from '@/components/chat/markdown'
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -7,7 +9,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { useId, useState, useSyncExternalStore } from 'react'
-import { ArrowLeft, Check, CheckCheck, ChevronDown } from 'lucide-react'
+import { Check, CheckCheck, ChevronDown } from 'lucide-react'
 import { EmptyState, ListSkeleton, QueryView, TimeAgo } from '@/components/common'
 import { useDecide, useInbox, useMarkInboxRead, useMessages, useProjects, useResolveInbox, useReviewProposal, useTaskAction } from '@/lib/queries'
 import { replaceUtcWithBeijing } from '@/lib/wait-reason'
@@ -177,7 +179,6 @@ function formatDraftTitle(info: DraftInfo, count: number): string {
 export default function InboxPage() {
   const { t } = useTranslation()
   const desktop = useIsDesktop('(min-width: 769px)')
-  const navigate = useNavigate()
   const inbox = useInbox()
   const handled = useHandled()
   const [filter, setFilter] = useState<'all' | 'decisions' | 'exceptions'>('all')
@@ -217,30 +218,19 @@ export default function InboxPage() {
     })
   }
 
+  const markReadAction = (
+    <Action variant={desktop ? 'secondary' : 'ghost'} size="compact" className="inbox-mark-read"
+      disabled={!unread.length} busy={markRead.isPending} onClick={markAllRead}>
+      {desktop ? '全部标为已读' : '全部已读'}
+    </Action>
+  )
+
   return (
     <div className="inbox-page">
       <div className="inbox-top">
-        <header className="inbox-header" data-testid="inbox-bar">
-          {!desktop && (
-            <Action variant="ghost" iconOnly aria-label={t('nav.back')} onClick={() => void navigate({ to: '/' })}>
-              <ArrowLeft />
-            </Action>
-          )}
-          <div className="inbox-heading">
-            <h1>公共收件箱</h1>
-            {desktop && <p>跨项目待你决策、验收与处理的事项</p>}
-          </div>
-          <Action
-            variant={desktop ? 'secondary' : 'ghost'}
-            size="compact"
-            className="inbox-mark-read"
-            disabled={!unread.length}
-            busy={markRead.isPending}
-            onClick={markAllRead}
-          >
-            {desktop ? '全部标为已读' : '全部已读'}
-          </Action>
-        </header>
+        {desktop
+          ? <DesktopPageHeader testId="inbox-bar" title="公共收件箱" subtitle="跨项目待你决策、验收与处理的事项" actions={markReadAction} />
+          : <MobilePageHeader testId="inbox-bar" title="公共收件箱" back="home" actions={markReadAction} />}
         <Chip className="inbox-filters" label="筛选收件箱" value={filter} onChange={setFilter}
           items={filters.map(({ id, label, count }) => ({ value: id, label: <>{label} ({count})</> }))} />
       </div>
@@ -467,7 +457,8 @@ function InboxCard({ item, unread }: { item: InboxItem; unread: boolean }) {
             {item.quotaTarget ? (
               <Action size="compact" variant="primary" busy={reset.busy} disabled={busy} onClick={reset.onClick}>{reset.children}</Action>
             ) : showPrimary && primary && (
-              <Action size="compact" variant="primary" busy={busy} onClick={() => run(primary.id)}>{primaryLabel}</Action>
+              <Action size="compact" variant={primary.id === 'cancel' || primary.id === 'disable' ? 'destructive' : 'primary'}
+                busy={busy} onClick={() => run(primary.id)}>{primaryLabel}</Action>
             )}
           </div>
         )}
@@ -499,7 +490,8 @@ function InboxCard({ item, unread }: { item: InboxItem; unread: boolean }) {
           {operations.some(action => item.quotaTarget || action !== primary) && (
             <div className="inbox-card-actions">
               {operations.filter(action => item.quotaTarget || action !== primary).map(action => (
-                <Action key={action.id} size="compact" disabled={busy || reset.busy} onClick={() => run(action.id)}>{action.label}</Action>
+                <Action key={action.id} size="compact" variant={action.id === 'cancel' || action.id === 'disable' ? 'destructive' : 'secondary'}
+                  disabled={busy || reset.busy} onClick={() => run(action.id)}>{action.label}</Action>
               ))}
             </div>
           )}

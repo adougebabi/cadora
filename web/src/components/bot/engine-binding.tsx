@@ -123,8 +123,8 @@ export function EngineBinding({ bot, update, onClose }: {
       )}
       {dirty && (
         <div className="flex flex-wrap justify-end gap-2">
-          <Button size="touch" variant="ghost" disabled={update.isPending} onClick={() => setDraft(undefined)}>取消更改</Button>
-          <Button size="touch" disabled={!canSave || update.isPending} onClick={() => {
+          <Button size="md" variant="ghost" disabled={update.isPending} onClick={() => setDraft(undefined)}>取消更改</Button>
+          <Button variant="primary" size="md" disabled={!canSave || update.isPending} onClick={() => {
             if (!canSave) return
             update.mutate({ id: bot.id, patch: { engineKey: selection.engineKey, engineSpaceId: selection.spaceId } }, {
               onSuccess: () => { setDraft(undefined); toast.success(t('settings.saved')) },

@@ -3,6 +3,7 @@ import { Check, ChevronRight, CircleHelp, CornerDownRight, Hourglass, Minus, X }
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { useProjects, useTask, useTaskAction } from '@/lib/queries'
+import { Action } from '@/components/patterns'
 import { api } from '@/lib/backend'
 import { ApiError } from '@/lib/http'
 import { commitHref } from '@/lib/repo-links'
@@ -206,10 +207,10 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick,
               {taskChip}
               <p className="line-clamp-2 min-w-0 font-semibold text-foreground" title={title}>{title}</p>
             </div>
-            <DialogTrigger handle={reportDialog} data-inline-ref title={summary}
-              className="w-fit max-w-full truncate rounded-sm text-start text-(length:--ui-text-3) text-muted-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+            <DialogTrigger handle={reportDialog} title={summary}
+              render={<Action variant="ghost" size="compact" className="text-start" />}
               aria-label={`查看验收报告 · ${summary}`}>
-              {summary}
+              <span className="min-w-0 truncate">{summary}</span>
             </DialogTrigger>
             {comparison ? (
               <div className="grid w-full max-w-(--ui-card-w-min) grid-cols-2 gap-(--ui-space-8)">
@@ -234,7 +235,7 @@ export function StructuredAcceptanceCard({ m, result, task, lookup, onTaskClick,
               ]}
               primary={{ size: 'compact', children: '确认并合并', busy: decision.isPending && decision.variables.action === 'merge', disabled: !current || (decision.isPending && decision.variables.action !== 'merge'), onClick: () => choose('merge') }} />
             {!current && (taskDetail.isError
-              ? <p role="alert" className="text-destructive">无法获取任务状态，<button type="button" className="underline" onClick={() => void taskDetail.refetch()}>重试</button></p>
+              ? <p role="alert" className="text-destructive">无法获取任务状态，<Action variant="ghost" size="compact" onClick={() => void taskDetail.refetch()}>重试</Action></p>
               : <p role="status" className="text-(length:--ui-text-3) text-muted-foreground">正在读取任务状态</p>)}
             {decision.isError && <p role="alert" className="text-destructive">{actionError}</p>}
           </>

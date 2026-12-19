@@ -75,10 +75,11 @@ export default function ProtoPage() {
               ) : (
                 <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">{current ?? '/'}</span>
               )}
-              <a href={src} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-md px-2 text-[13px] text-foreground underline-offset-3 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50">
+              <Action variant="ghost" size="compact" nativeButton={false}
+                render={<a href={src} target="_blank" rel="noopener noreferrer" />}>
                 {t('design.openInNewWindow')}
                 <ExternalLink className="size-3.5" aria-hidden />
-              </a>
+              </Action>
             </div>
             <div className="h-[75dvh] bg-muted/50 lg:p-6">
               {/* The design runs on mock data in a sandbox without same-origin: it cannot reach the app's cookies or storage. */}
@@ -154,13 +155,12 @@ export default function ProtoPage() {
         </QueryView>
       </div>
       {tid && waiting && (
-        <div className="pb-safe flex gap-2 border-t bg-background p-3">
-          <Button variant="outline" size="touch" className="flex-1" onClick={() => setOpen(true)}>
+        <div className="pb-safe flex flex-wrap gap-2 border-t bg-background p-3">
+          <Button variant="secondary" size="md" onClick={() => setOpen(true)}>
             {t('proto.changes')}
           </Button>
           <Action
             variant="primary"
-            className="flex-[2]!"
             busy={act.isPending}
             onClick={() =>
               act.mutate(

@@ -26,7 +26,7 @@ export default function SetupPage() {
         title={t('onboard.setupTitle')}
         subtitle={project.data?.name}
         actions={
-          <Button variant="ghost" size="touch" disabled={recheck.isPending} onClick={() => recheck.mutate()}>
+          <Button variant="secondary" size="sm" disabled={recheck.isPending} onClick={() => recheck.mutate()}>
             <RotateCw />
             {t('onboard.recheck')}
           </Button>
@@ -78,7 +78,7 @@ function SetupBody({ project }: { project: Project }) {
 
       <Section
         title={t('onboard.botsTitle')}
-        action={<Button variant="ghost" size="touch" onClick={() => setAdding(true)}><Plus />{t('addBot.title')}</Button>}
+        action={<Button variant="primary" size="md" onClick={() => setAdding(true)}><Plus />{t('addBot.title')}</Button>}
       >
         <ul className="rounded-xl border bg-card p-1">
           {workers.map((b) => {
@@ -105,7 +105,7 @@ function SetupBody({ project }: { project: Project }) {
           <p className="min-w-0 flex-1 text-[13px] [overflow-wrap:anywhere]">
             {modelOk ? t('onboard.modelSet', { name: pmModel!.name }) : pmModel ? t('onboard.modelNotReady', { name: pmModel.name }) : t('onboard.modelNone')}
           </p>
-          {pm && <Button variant="outline" size="touch" className="shrink-0 text-[13px]" onClick={() => openBot(pm.id)}>{t('onboard.configure')}</Button>}
+          {pm && <Button variant="secondary" size="sm" onClick={() => openBot(pm.id)}>{t('onboard.configure')}</Button>}
         </div>
       </Section>
 

@@ -88,7 +88,6 @@ export function ImageLightbox({
   }
 
   const meta = cur && [cur.mime && formatLabel(cur.mime), cur.width && cur.height ? `${cur.width} × ${cur.height}` : '', cur.size ? formatBytes(cur.size) : ''].filter(Boolean).join(' · ')
-  const iconBtn = 'text-(--ui-white) hover:bg-(--ui-white)/14 hover:text-(--ui-white) focus-visible:ring-(--ui-white)/60 aria-expanded:bg-(--ui-white)/14'
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={(next) => !next && onIndex(null)}>
@@ -98,7 +97,7 @@ export function ImageLightbox({
           finalFocus={returnFocus}
           onKeyDown={onKey}
           data-testid="image-viewer"
-          className="fixed inset-0 z-50 flex flex-col text-(--ui-white) outline-none [contain:layout_style_paint] [color-scheme:dark]"
+          className="dark fixed inset-0 z-50 flex flex-col text-(--ui-white) outline-none [contain:layout_style_paint] [color-scheme:dark]"
         >
           {cur && index !== null && (
             <>
@@ -114,13 +113,13 @@ export function ImageLightbox({
                   </DialogPrimitive.Title>
                   {meta && <p className="text-xs text-(--ui-white)/75 tabular-nums">{meta}</p>}
                 </div>
-                <Button type="button" variant="ghost" size="icon-touch" className={iconBtn} aria-pressed={actual} aria-label={actual ? '适应屏幕' : '原始尺寸'} title={actual ? '适应屏幕' : '原始尺寸'} onClick={() => setActual((v) => !v)} disabled={state !== 'ready'}>
+                <Button type="button" variant="ghost" size="sm" iconOnly aria-pressed={actual} aria-label={actual ? '适应屏幕' : '原始尺寸'} title={actual ? '适应屏幕' : '原始尺寸'} onClick={() => setActual((v) => !v)} disabled={state !== 'ready'}>
                   {actual ? <Scan /> : <Maximize2 />}
                 </Button>
-                <Button type="button" variant="ghost" size="icon-touch" className={iconBtn} aria-label="下载" title="下载" render={<a href={cur.downloadUrl ?? cur.src} download={cur.name} />}>
+                <Button type="button" variant="ghost" size="sm" iconOnly aria-label="下载" title="下载" nativeButton={false} render={<a href={cur.downloadUrl ?? cur.src} download={cur.name} />}>
                   <Download />
                 </Button>
-                <DialogPrimitive.Close render={<Button type="button" variant="ghost" size="icon-touch" className={iconBtn} aria-label="关闭" title="关闭" />}>
+                <DialogPrimitive.Close render={<Button type="button" variant="ghost" size="sm" iconOnly aria-label="关闭" title="关闭" />}>
                   <X />
                 </DialogPrimitive.Close>
               </div>
@@ -144,7 +143,7 @@ export function ImageLightbox({
                     <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 px-6 text-center text-[13px] text-(--ui-white)/85" role="alert">
                       <ImageOff className="size-6" aria-hidden />
                       <p>原图没加载出来，检查网络后再试一次</p>
-                      <Button type="button" variant="outline" size="touch" onClick={retryLoad} className="border-(--ui-white)/30 bg-(--ui-white)/10 text-(--ui-white) hover:bg-(--ui-white)/20 hover:text-(--ui-white)">
+                      <Button type="button" variant="secondary" size="sm" onClick={retryLoad}>
                         <RotateCw data-icon="inline-start" className="size-4" aria-hidden />
                         重试加载
                       </Button>
@@ -169,22 +168,28 @@ export function ImageLightbox({
                 </div>
                 {total > 1 && (
                   <>
-                    <button
+                    <Button
                       type="button"
+                      variant="ghost"
+                      size="md"
+                      iconOnly
                       aria-label="上一张"
                       onClick={() => onIndex((index - 1 + total) % total)}
-                      className="absolute start-2 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-full bg-(--ui-scrim)/60 text-(--ui-white) outline-none hover:bg-(--ui-white)/16 focus-visible:ring-3 focus-visible:ring-(--ui-white)/60"
+                      className="absolute start-2 top-1/2 -translate-y-1/2"
                     >
-                      <ChevronLeft className="size-5" aria-hidden />
-                    </button>
-                    <button
+                      <ChevronLeft aria-hidden />
+                    </Button>
+                    <Button
                       type="button"
+                      variant="ghost"
+                      size="md"
+                      iconOnly
                       aria-label="下一张"
                       onClick={() => onIndex((index + 1) % total)}
-                      className="absolute end-2 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-full bg-(--ui-scrim)/60 text-(--ui-white) outline-none hover:bg-(--ui-white)/16 focus-visible:ring-3 focus-visible:ring-(--ui-white)/60"
+                      className="absolute end-2 top-1/2 -translate-y-1/2"
                     >
-                      <ChevronRight className="size-5" aria-hidden />
-                    </button>
+                      <ChevronRight aria-hidden />
+                    </Button>
                   </>
                 )}
               </div>
@@ -427,8 +432,9 @@ export function AttachNoticeBar({ conversationId, onFocusInput }: { conversation
       <Button
         type="button"
         variant="ghost"
-        size="icon"
-        className="-my-1.5 shrink-0 text-muted-foreground [@media(pointer:coarse)]:size-11"
+        size="sm"
+        iconOnly
+        className="-my-1.5"
         aria-label="关闭提示"
         onClick={() => {
           setNotice(conversationId, null)
