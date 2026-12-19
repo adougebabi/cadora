@@ -201,6 +201,7 @@
 [data-pattern-card][data-core-card] {
   position: relative;
   gap: var(--ui-space-12);
+  padding: var(--ui-space-16);
 }
 
 [data-pattern-card][data-core-card]::before {

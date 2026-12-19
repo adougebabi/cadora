@@ -54,6 +54,15 @@ export function ChatStatusHead({ avatar, name, at, label, icon, tone }: {
   icon: LucideIcon
   tone: 'success' | 'destructive'
 }) {
+  const group = useGroupChatLayout()
+  if (!group) return (
+    <header className="flex min-w-0 flex-wrap items-center gap-x-(--ui-space-8) gap-y-(--ui-space-4)">
+      {avatar && <span className="shrink-0">{avatar}</span>}
+      <span className="min-w-0 truncate font-semibold text-foreground" title={name}>{name}</span>
+      <Pill tone={tone} icon={icon}>{label}</Pill>
+      {Number.isFinite(at) && <span className="ms-auto whitespace-nowrap text-(length:--ui-text-3)"><TimeAgo at={at} /></span>}
+    </header>
+  )
   return (
     <header className="chat-card-summary">
       {avatar && <span className="shrink-0">{avatar}</span>}
@@ -66,7 +75,7 @@ export function ChatStatusHead({ avatar, name, at, label, icon, tone }: {
 
 export function ReportCard({ children }: { children: ReactNode }) {
   return (
-    <ChatCard className="chat-report-card gap-(--ui-space-12)!">
+    <ChatCard className={useGroupChatLayout() ? 'gap-(--ui-space-12)!' : '[max-inline-size:var(--ui-card-w-report)]! gap-(--ui-space-12)! p-(--ui-space-16)!'}>
       {children}
     </ChatCard>
   )
