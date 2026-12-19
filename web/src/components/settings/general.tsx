@@ -1,10 +1,11 @@
+import { Chip } from '@/components/ui/chip'
 import { useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { useSystemReducedMotion } from '@/components/bot/use-portrait-motion'
 import { Portrait } from '@/components/bot/avatar'
 import { memberAvatarMood, moods, presets, roleIndex, useBotLook, type AvatarMood } from '@/components/bot/avatar-presets'
 import { Button } from '@/components/ui/button'
-import { Card, Control, Segmented, SwitchField } from '@/components/patterns'
+import { Card, Control, SwitchField } from '@/components/patterns'
 import { useAllBots } from '@/lib/queries'
 import { useUi, type Theme } from '@/store/ui'
 
@@ -85,11 +86,11 @@ export function GeneralSettings() {
             <p className="font-medium text-foreground">界面主题</p>
             <p className="text-xs text-muted-foreground">即时应用到整个 Cadora</p>
           </div>
-          <Segmented<Theme>
+          <Chip<Theme>
             label="界面主题"
             value={theme}
             onChange={setTheme}
-            options={[
+            items={[
               { value: 'system', label: '跟随系统' },
               { value: 'light', label: '浅色' },
               { value: 'dark', label: '深色' },

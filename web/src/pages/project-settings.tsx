@@ -1,6 +1,5 @@
 import { useIsDesktop } from '@/lib/use-desktop'
-import { SettingsTabs } from '@/components/ui/settings-tabs'
-import { Tabs, TabsContent } from '@/components/ui/tabs'
+import { TabsRoot, TabsList, TabsContent } from '@/components/ui/tabs'
 import type { ProjectSettingsTab } from '@/router'
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { AvatarDialog } from '@/components/bot/avatar-builder'
@@ -72,8 +71,8 @@ export default function ProjectSettingsPage() {
     </Button>
   )
   return (
-    <Tabs value={currentTab} onValueChange={selectTab} className="min-h-svh min-w-0 gap-0 pb-10">
-      <div className="sticky top-0 z-20 min-w-0 border-b bg-background">
+    <TabsRoot value={currentTab} onValueChange={selectTab} className="min-h-svh min-w-0 gap-0 pb-10">
+      <div className="sticky top-0 z-20 min-w-0 bg-background">
         {desktop ? (
           <div className="border-b">
             <header className={cn(settingsWidth, 'flex items-center justify-between gap-4 py-3')}>
@@ -93,7 +92,7 @@ export default function ProjectSettingsPage() {
           </div>
         } />}
         <div className={settingsWidth}>
-          <SettingsTabs label={t('settings.project')} items={settingsTabs} value={currentTab} />
+          <TabsList label={t('settings.project')} items={settingsTabs} value={currentTab} />
         </div>
       </div>
       <QueryView
@@ -131,7 +130,7 @@ export default function ProjectSettingsPage() {
         )}
       </QueryView>
       {team.data && <AvatarEditor team={team.data} />}
-    </Tabs>
+    </TabsRoot>
   )
 }
 

@@ -1,81 +1,79 @@
-"use client"
+import { Tabs as TabsPrimitive } from '@base-ui/react/tabs'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import { cn } from '@/lib/utils'
 
-import { Tabs as TabsPrimitive } from "@base-ui/react/tabs"
-import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "cn"
+type TabItem<T extends string> = {
+  value: T
+  label: ReactNode
+  suffix?: ReactNode
+  accessibleLabel?: string
+  disabled?: boolean
+  id?: string
+  'aria-controls'?: string
+  dataAttributes?: { [key: `data-${string}`]: string }
+}
 
-function Tabs({
-  className,
-  orientation = "horizontal",
-  ...props
-}: TabsPrimitive.Root.Props) {
+type TabListProps<T extends string> = {
+  label: string
+  items: readonly TabItem<T>[]
+  value: T
+  size?: 'default' | 'compact'
+  className?: string
+  'data-testid'?: string
+}
+
+export function TabsRoot({ className, ...props }: TabsPrimitive.Root.Props) {
+  return <TabsPrimitive.Root data-slot="tabs" className={cn('flex min-w-0 flex-col gap-2', className)} {...props} />
+}
+
+export function TabsList<T extends string>({
+  label, items, value, size = 'default', className, 'data-testid': testId,
+}: TabListProps<T>) {
+  const scroller = useRef<HTMLDivElement>(null)
+
+  useLayoutEffect(() => {
+    const container = scroller.current
+    const selected = container?.querySelector('[aria-selected="true"]')
+    if (!container || !selected) return
+    const bounds = container.getBoundingClientRect()
+    const tab = selected.getBoundingClientRect()
+    if (tab.right > bounds.right) container.scrollLeft += tab.right - bounds.right
+    if (tab.left < bounds.left) container.scrollLeft -= bounds.left - tab.left
+  }, [value])
+
   return (
-    <TabsPrimitive.Root
-      data-slot="tabs"
-      data-orientation={orientation}
-      className={cn(
-        "group/tabs flex gap-2 data-horizontal:flex-col",
-        className
-      )}
-      {...props}
-    />
+    <div ref={scroller} data-ui-tabs className={cn('no-scrollbar w-full min-w-0 overflow-x-auto overscroll-x-contain border-b border-(--ui-border-card)', className)}>
+      <TabsPrimitive.List aria-label={label} data-testid={testId} activateOnFocus
+        className="relative flex w-max min-w-full flex-nowrap gap-(--ui-space-24)">
+        {items.map(item => (
+          <TabsPrimitive.Tab {...item.dataAttributes} key={item.value} value={item.value} id={item.id}
+            aria-controls={item['aria-controls']} aria-label={item.accessibleLabel} disabled={item.disabled} data-ui-tab
+            className={cn('group/ui-tab inline-flex w-auto shrink-0 cursor-pointer items-end justify-center pb-(--ui-space-8) text-(length:--ui-text-tab) font-medium whitespace-nowrap text-(--ui-ink-2) outline-offset-[-2px] focus-visible:outline-2 focus-visible:outline-(--ui-focus) disabled:cursor-default disabled:opacity-50 data-active:text-(--ui-primary-ink) [@media(max-width:768px),(pointer:coarse)]:h-(--ui-control-h-touch) [@media(max-width:768px),(pointer:coarse)]:min-w-(--ui-control-h-touch)',
+              size === 'compact' ? 'h-(--ui-control-h-compact)' : 'h-(--ui-control-h)')}>
+            <span className="inline-flex items-center gap-(--ui-space-4) group-hover/ui-tab:opacity-(--ui-press-opacity) group-active/ui-tab:opacity-(--ui-press-opacity) group-data-[touch-pressed]/ui-tab:opacity-(--ui-press-opacity)">
+              {item.label}{item.suffix}
+            </span>
+          </TabsPrimitive.Tab>
+        ))}
+        <TabsPrimitive.Indicator data-ui-tab-indicator
+          className="pointer-events-none absolute bottom-0 left-0 h-0.5 w-(--active-tab-width) translate-x-(--active-tab-left) bg-(--ui-border-primary) motion-safe:transition-[translate,width] motion-safe:duration-200" />
+      </TabsPrimitive.List>
+    </div>
   )
 }
 
-const tabsListVariants = cva(
-  "group/tabs-list inline-flex w-fit items-center justify-center rounded-lg p-[3px] text-muted-foreground group-data-horizontal/tabs:h-8 group-data-vertical/tabs:h-fit group-data-vertical/tabs:flex-col data-[variant=line]:rounded-none",
-  {
-    variants: {
-      variant: {
-        default: "bg-muted",
-        line: "gap-1 bg-transparent",
-      },
-    },
-    defaultVariants: {
-      variant: "default",
-    },
-  }
-)
-
-function TabsList({
-  className,
-  variant = "default",
-  ...props
-}: TabsPrimitive.List.Props & VariantProps<typeof tabsListVariants>) {
+export function Tabs<T extends string>({ onChange, children, className, ...list }: TabListProps<T> & {
+  onChange: (value: T) => void
+  children?: ReactNode
+}) {
   return (
-    <TabsPrimitive.List
-      data-slot="tabs-list"
-      data-variant={variant}
-      className={cn(tabsListVariants({ variant }), className)}
-      {...props}
-    />
+    <TabsRoot value={list.value} onValueChange={onChange} className={cn('w-full', className)}>
+      <TabsList {...list} />
+      {children}
+    </TabsRoot>
   )
 }
 
-function TabsTrigger({ className, ...props }: TabsPrimitive.Tab.Props) {
-  return (
-    <TabsPrimitive.Tab
-      data-slot="tabs-trigger"
-      className={cn(
-        "relative inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-1.5 rounded-md border border-transparent px-1.5 py-0.5 text-sm font-medium whitespace-nowrap text-foreground/60 transition-all group-data-vertical/tabs:w-full group-data-vertical/tabs:justify-start hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1 focus-visible:outline-ring disabled:opacity-50 has-data-[icon=inline-end]:pr-1 has-data-[icon=inline-start]:pl-1 aria-disabled:opacity-50 dark:text-muted-foreground dark:hover:text-foreground group-data-[variant=default]/tabs-list:data-active:shadow-sm group-data-[variant=line]/tabs-list:data-active:shadow-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
-        "group-data-[variant=line]/tabs-list:bg-transparent group-data-[variant=line]/tabs-list:data-active:bg-transparent dark:group-data-[variant=line]/tabs-list:data-active:border-transparent dark:group-data-[variant=line]/tabs-list:data-active:bg-transparent",
-        "data-active:bg-background data-active:text-foreground dark:data-active:border-input dark:data-active:bg-input/30 dark:data-active:text-foreground",
-        "after:absolute after:bg-foreground after:opacity-0 after:transition-opacity group-data-horizontal/tabs:after:inset-x-0 group-data-horizontal/tabs:after:bottom-[-5px] group-data-horizontal/tabs:after:h-0.5 group-data-vertical/tabs:after:inset-y-0 group-data-vertical/tabs:after:-right-1 group-data-vertical/tabs:after:w-0.5 group-data-[variant=line]/tabs-list:data-active:after:opacity-100",
-        className
-      )}
-      {...props}
-    />
-  )
+export function TabsContent({ className, ...props }: TabsPrimitive.Panel.Props) {
+  return <TabsPrimitive.Panel data-slot="tabs-content" className={cn('flex-1 text-sm outline-none', className)} {...props} />
 }
-
-function TabsContent({ className, ...props }: TabsPrimitive.Panel.Props) {
-  return (
-    <TabsPrimitive.Panel
-      data-slot="tabs-content"
-      className={cn("flex-1 text-sm outline-none", className)}
-      {...props}
-    />
-  )
-}
-
-export { Tabs, TabsList, TabsTrigger, TabsContent, tabsListVariants }
