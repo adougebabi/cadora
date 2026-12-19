@@ -39,14 +39,14 @@ test('SlotList keeps task links and distinguishes active, stalled and free slots
   assert.doesNotMatch(slots, /task-card|min-h-11|rounded-xl/)
 })
 
-test('SlotsEditor uses Pill for adjustments, Field for validation and ActionRow for save and cancel', () => {
+test('SlotsEditor uses ghost actions for adjustments, Field for validation and ActionRow for save and cancel', () => {
   const editor = component(space, 'SlotsEditor')
-  assert.match(editor, /<Pill ref=\{editButton\} onClick=\{\(\) => setValue\(String\(space\.slots\)\)\}>/)
-  assert.match(editor, /<Pill onClick=\{\(\) => setValue\(String\(recommended\)\)\}>/)
+  assert.match(editor, /<Action ref=\{editButton\} variant="ghost" size="compact" onClick=\{\(\) => setValue\(String\(space\.slots\)\)\}>/)
+  assert.match(editor, /<Action variant="ghost" size="compact" onClick=\{\(\) => setValue\(String\(recommended\)\)\}>/)
   assert.match(editor, /<Field\s+id=\{`slots-\$\{space\.id\}`\}[\s\S]*?hint=\{t\('spaces\.slotsHint',[\s\S]*?error=\{problem \|\| undefined\}/)
   assert.match(editor, /<Control\s+kind="input"\s+type="number"\s+inputMode="numeric"\s+min=\{1\}\s+max=\{maxSlots\}\s+step=\{1\}\s+autoFocus/)
   assert.match(editor, /if \(problem \|\| setSlots\.isPending\) return\s+setSlots\.mutate\(\s*\{ id: space\.id, slots: Number\(value\) \}/)
-  assert.match(editor, /<ActionRow\s+primary=\{\{ type: 'submit', disabled: !!problem, busy: setSlots\.isPending, children: t\('spaces\.slotsSave'\) \}\}\s+others=\{\[\{ variant: 'ghost', onClick: closeEditor, children: t\('spaces\.keep'\) \}\]\}/)
+  assert.match(editor, /<ActionRow\s+primary=\{\{ type: 'submit', disabled: !!problem, busy: setSlots\.isPending, children: t\('spaces\.slotsSave'\) \}\}\s+others=\{\[\{ variant: 'ghost', size: 'responsive', onClick: closeEditor, children: t\('spaces\.keep'\) \}\]\}/)
   assert.match(editor, /editButton\.current\?\.focus\(\{ preventScroll: true \}\)/)
   const field = read('components/patterns/field.tsx')
   assert.match(field, /<Label htmlFor=\{id\}>\{label\}<\/Label>/)

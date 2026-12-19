@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import './action.css'
 
 type ActionVariant = 'primary' | 'secondary' | 'ghost' | 'destructive'
-type ActionSize = 'regular' | 'compact'
+type ActionSize = 'regular' | 'compact' | 'responsive'
 
 type ActionName =
   | { iconOnly?: false; 'aria-label'?: string; 'aria-labelledby'?: string }
@@ -37,12 +37,12 @@ export function Action({
       {...props}
       unstyled={!!labelKind}
       variant={variant === 'destructive' ? 'danger' : variant}
-      size={iconOnly || size === 'compact' ? 'sm' : 'md'}
+      size={size === 'responsive' ? size : iconOnly || size === 'compact' ? 'sm' : 'md'}
       iconOnly={iconOnly}
       loading={busy}
       data-pattern-action={variant}
       data-pattern-label={labelKind}
-      data-size={iconOnly ? 'compact' : size}
+      data-size={iconOnly || size === 'compact' ? 'compact' : 'regular'}
       data-icon-only={iconOnly || undefined}
       type={type}
       title={title}

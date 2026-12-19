@@ -245,7 +245,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
               </PopoverContent>
             </Popover>
           )}
-          {tab === 'chat' && <TabsContent value="chat" className="min-h-0">
+          {tab === 'chat' && <TabsContent value="chat" data-chat-layout="group" className="min-h-0">
             <ChatDropZone conversationId={`group:${pid}`} className="flex h-full min-h-0 flex-col">
               {desktop && (filtering || dispatched.length > 0) && <div id="group-chat-filter" className="flex min-w-0 shrink-0 items-center gap-2 no-scrollbar overflow-x-auto border-b bg-background px-3 py-2 sm:px-5" role="group" aria-label="筛选群聊">
                 {renderFilterChips(filtering ? threads : threads.filter((task, i) => i < 3 || task === current))}
@@ -253,7 +253,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
               {desktop && filtering && <div id="group-chat-search" className="shrink-0 px-3 py-2 sm:px-5">
                 <Control kind="input" type="search" aria-label="搜索消息" placeholder="搜索消息" value={query} onChange={e => setQuery(e.target.value)} />
               </div>}
-              <div id="group-chat-scroll" className="min-h-0 flex-1 overflow-y-auto">
+              <div id="group-chat-scroll" className="group-chat-scroll min-h-0 flex-1 overflow-y-auto">
                 <QueryView query={timeline} loading={<ListSkeleton rows={5} />} empty={<EmptyState scope="section" reason="new" title={t('chat.empty')} detail={t('group.emptyChat')} />}>
                   {list => {
                     const term = (desktop ? filtering : Boolean(query.trim())) && query.trim().toLowerCase()
@@ -263,7 +263,7 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
                       const fields = m.kind === 'dispatch_batch' && Array.isArray(m.items) ? m.items.flatMap(item => Object.values(item ?? {})) : Object.values(m)
                       return fields.join(' ').toLowerCase().includes(term)
                     })
-                    return matches.length ? <MessageList key={current?.id} autoScroll jumpOffset="bottom-2" messages={matches} tasks={tasks.data} projectId={pid} onTaskClick={goTask} /> : <EmptyState scope="section" reason="filtered" title="没有匹配的消息" detail="试试其他任务或关键词"
+                    return matches.length ? <MessageList key={current?.id} groupLayout autoScroll jumpOffset="bottom-2" messages={matches} tasks={tasks.data} projectId={pid} onTaskClick={goTask} /> : <EmptyState scope="section" reason="filtered" title="没有匹配的消息" detail="试试其他任务或关键词"
                       action={{ children: '清除筛选', size: 'compact', onClick: () => { setThread(''); setQuery('') } }} />
                   }}
                 </QueryView>
