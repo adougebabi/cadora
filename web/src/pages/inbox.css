@@ -169,6 +169,10 @@
   margin-inline-start: auto;
 }
 
+.inbox-card-actions > [data-button-variant="danger"]:not(:only-child) {
+  margin-inline-start: var(--ui-space-8);
+}
+
 .inbox-card-details {
   display: grid;
   gap: var(--ui-space-8);

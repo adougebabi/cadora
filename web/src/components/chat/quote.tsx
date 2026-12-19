@@ -182,7 +182,7 @@ export function ComposerQuote({ quote, onRemove }: { quote: QuotePreview; onRemo
           {quote.excerpt ? `「${quote.summary}」` : quote.summary}
         </span>
       </div>
-      <Button type="button" variant="ghost" size="icon" className="shrink-0 text-muted-foreground [@media(pointer:coarse)]:size-11" aria-label="取消引用" title="取消引用（Esc）" onClick={onRemove}>
+      <Button type="button" variant="ghost" size="sm" iconOnly aria-label="取消引用" title="取消引用（Esc）" onClick={onRemove}>
         <X aria-hidden />
       </Button>
     </div>
@@ -358,7 +358,6 @@ export function QuoteSource({ messageId, fit, highlighted, onQuote, onQuoteExcer
     if (dx >= SWIPE_TRIGGER && dx >= dy * 1.5) onQuote(true)
   }
 
-  const toolbarButton = 'h-8 min-w-8 gap-1 px-0 text-xs'
   const swipeReady = drag >= SWIPE_TRIGGER * 0.6
 
   return (
@@ -393,20 +392,20 @@ export function QuoteSource({ messageId, fit, highlighted, onQuote, onQuoteExcer
         {children}
       </div>
       <div data-quote-toolbar role="group" aria-label="消息操作" className="quote-toolbar absolute top-1/2 left-full z-[2] -translate-y-1/2 items-center rounded-xl border bg-popover p-0.5 text-popover-foreground shadow-sm">
-        <Button type="button" variant="ghost" className={toolbarButton} aria-label="引用" title="引用" onClick={() => onQuote()}>
+        <Button type="button" variant="ghost" size="sm" iconOnly aria-label="引用" title="引用" onClick={() => onQuote()}>
           <Reply className="size-3.5" aria-hidden /><span>引用</span>
         </Button>
-        <Button type="button" variant="ghost" className={toolbarButton} aria-label="复制" title="复制" onClick={onCopy}>
+        <Button type="button" variant="ghost" size="sm" iconOnly aria-label="复制" title="复制" onClick={onCopy}>
           <Copy className="size-3.5" aria-hidden /><span>复制</span>
         </Button>
-        <Button type="button" variant="ghost" className={toolbarButton} aria-label="转任务" title="转任务" onClick={onToTask}>
+        <Button type="button" variant="ghost" size="sm" iconOnly aria-label="转任务" title="转任务" onClick={onToTask}>
           <ListPlus className="size-3.5" aria-hidden /><span>转任务</span>
         </Button>
       </div>
       {selection && (
-        <div className={cn('quote-selection absolute z-[3] -translate-x-1/2', !selection.below && '-translate-y-full')}
+        <div className={cn('quote-selection absolute z-[3] -translate-x-1/2 rounded-(--ui-radius-control) border bg-popover shadow-sm', !selection.below && '-translate-y-full')}
           style={{ left: selection.x, top: selection.y }}>
-          <Button type="button" className="h-8 gap-1.5 rounded-lg bg-foreground px-2.5 text-xs text-background shadow-sm hover:bg-foreground/90"
+          <Button type="button" variant="ghost" size="sm"
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => {
               window.getSelection()?.removeAllRanges()

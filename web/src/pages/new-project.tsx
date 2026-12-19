@@ -131,7 +131,7 @@ export default function NewProjectPage() {
           </div>
         </Card>
 
-        <Action type="submit" variant="primary" className="w-full" disabled={!canCreate} busy={create.isPending}>
+        <Action type="submit" variant="primary" disabled={!canCreate} busy={create.isPending}>
           {t('onboard.create')}
         </Action>
       </form>
