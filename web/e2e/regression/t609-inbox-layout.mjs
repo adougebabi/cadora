@@ -19,7 +19,6 @@ try {
     await expect(firstCard).toBeInViewport({ ratio: 1 })
     await expect(header.getByRole('heading', { name: '公共收件箱' })).toBeInViewport({ ratio: 1 })
     // The full sticky region fits in the same viewport as the first card.
-    // Mobile also checks that the floating navigation is in this frame.
     await expect(sticky).toBeInViewport({ ratio: 1 })
     const scan = await page.locator('main').evaluate(main => {
       const top = main.querySelector('.inbox-top')
@@ -44,28 +43,37 @@ try {
       assert.equal(scan.filterWrap, 'nowrap')
       assert.equal(scan.filterScroll, 'auto')
       assert.equal(scan.filterScrollBar, 'none')
-      await expect(nav).toBeInViewport({ ratio: 1 })
       const scroll = await page.locator('main').evaluate(main => {
         main.scrollTop = main.scrollHeight
         return [main.scrollTop, main.querySelector('.inbox-top').getBoundingClientRect().top]
       })
       assert.ok(scroll[0] > 0 && scroll[1] === 0, `${width}: scrolling the list leaves its title and filters pinned`)
       await page.locator('main').evaluate(main => { main.scrollTop = 0 })
-    } else {
+    } else if (width >= 1024) {
       await expect(nav).toHaveCount(0)
       await expect(header.getByText('跨项目待你决策、验收与处理的事项')).toBeVisible()
       const mark = header.getByRole('button', { name: '全部标为已读' })
       await expect(mark).toBeVisible()
       await expect(mark.locator('svg')).toHaveCount(0)
-      assert.equal((await header.boundingBox()).height, 56, `${width}: desktop header retains the 56px row`)
+      assert.equal((await header.boundingBox()).height, 48, `${width}: desktop retains the target branch header`)
       assert.deepEqual((await filters.getByRole('button').allTextContents()).map(label => label.replace(/ \(\d+\)$/, '')),
-        ['全部', '需你拍板', '异常与卡住', '其他通知', '已处理'])
+        ['全部', '需你拍板', '异常与卡住'])
       assert.deepEqual(await page.locator('.inbox-content section.inbox-group h2').evaluateAll(headings =>
         headings.map(heading => heading.textContent.replace(/\s*\(\d+\)$/, ''))),
-      ['需你拍板 / 确认', '异常与卡住', '其他通知', '已处理'])
+      ['需你拍板 / 确认', '异常与卡住', '其他通知'])
       await expect(firstCard.locator('.inbox-card-meta')).toBeVisible()
+      await expect(firstCard.locator('.inbox-project')).toHaveText('雾汐标本馆')
+      await expect(firstCard.getByRole('heading', { name: /^T-91022/ })).toBeVisible()
+      await expect(page.locator('.inbox-card').filter({ hasText: 'T-91099 跨多端公共收件箱' })
+        .locator('.inbox-project')).toHaveText('cadora')
       await expect(firstCard.locator(':scope > .inbox-card-title')).toBeVisible()
       await expect(firstCard.locator('.inbox-card-heading')).toHaveCount(0)
+      const notices = page.getByRole('region', { name: '其他通知' })
+      const toggle = notices.getByRole('button', { name: /^其他通知/ })
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      await toggle.click()
+      await expect(notices.locator('.inbox-card')).toHaveCount(2)
+      await toggle.click()
       const exceptions = page.getByRole('region', { name: /^异常与卡住/ })
       await expect(exceptions).toBeVisible()
       await filters.getByRole('button', { name: /^异常与卡住 / }).click()

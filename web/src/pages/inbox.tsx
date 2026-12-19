@@ -14,7 +14,7 @@ import { EmptyState, ListSkeleton, QueryView, TimeAgo } from '@/components/commo
 import { useDecide, useInbox, useMarkInboxRead, useMessages, useProjects, useResolveInbox, useReviewProposal, useTaskAction } from '@/lib/queries'
 import { replaceUtcWithBeijing } from '@/lib/wait-reason'
 import type { InboxItem, InboxKind, Message } from '@/lib/types'
-import { inboxHistoryStorageKey } from '@/mock/config'
+import { demoStorageKey } from '@/mock/config'
 import { demoInboxHistory } from '@/lib/backend'
 import './inbox.css'
 
@@ -53,7 +53,7 @@ function validTime(at: number) {
   return Number.isFinite(at) && at > 0 && at <= 8.64e15
 }
 
-const HANDLED_KEY = inboxHistoryStorageKey()
+const HANDLED_KEY = demoStorageKey('cadora.inbox.handled')
 const HANDLED_LIMIT = 30
 
 /** An item the user acted on here. The server drops it from the inbox, so the page keeps it as history. */
@@ -64,12 +64,10 @@ const handledListeners = new Set<() => void>()
 function readHandled(): Handled[] {
   if (handledCache) return handledCache
   try {
-    const raw = JSON.parse(localStorage.getItem(HANDLED_KEY) ?? 'null')
-    handledCache = Array.isArray(raw)
-      ? raw.filter((h): h is Handled => !!h?.item?.id && typeof h.outcome === 'string')
-      : demoInboxHistory?.() ?? []
+    const raw = JSON.parse(localStorage.getItem(HANDLED_KEY) ?? '[]')
+    handledCache = Array.isArray(raw) ? raw.filter((h): h is Handled => !!h?.item?.id && typeof h.outcome === 'string') : []
   } catch {
-    handledCache = demoInboxHistory?.() ?? []
+    handledCache = []
   }
   return handledCache
 }
@@ -183,17 +181,22 @@ function formatDraftTitle(info: DraftInfo, count: number): string {
 
 export default function InboxPage() {
   const { t } = useTranslation()
+  // The tablet frame at 768px uses the mobile header with the original inbox list.
   const desktop = useIsDesktop('(min-width: 768px)')
+  const desktopHeader = useIsDesktop('(min-width: 769px)')
   const inbox = useInbox()
-  const handled = useHandled()
-  const [filter, setFilter] = useState<InboxFilter>('all')
+  const storedHistory = useHandled()
+  const [selectedFilter, setFilter] = useState<InboxFilter>('all')
+  const [demoHistory] = useState(() => demoInboxHistory?.() ?? [])
+  const handled = desktop ? storedHistory : [...storedHistory, ...demoHistory]
   const [historyOpen, setHistoryOpen] = useState(true)
   const [noticesExpanded, setNoticesExpanded] = useState<boolean>()
   const filterRail = useRef<HTMLDivElement>(null)
   const [moreFilters, setMoreFilters] = useState(false)
   const markRead = useMarkInboxRead()
-  // Show the optimistic read state only until the mutation and its refetch finish.
-  const marked = new Set(markRead.isPending ? markRead.variables : undefined)
+  // Show the read mark immediately and remove it if the server rejects the write.
+  const [marked, setMarked] = useState<ReadonlySet<string>>(() => new Set())
+  const filter = desktop && (selectedFilter === 'notices' || selectedFilter === 'handled') ? 'all' : selectedFilter
   const items = inbox.data ?? []
   const liveIds = new Set(items.map(item => item.id))
   // An item can return to the inbox after another failed attempt.
@@ -205,16 +208,23 @@ export default function InboxPage() {
     { id: 'decisions', title: '需你拍板 / 确认', items: decisions },
     { id: 'exceptions', title: '异常与卡住', items: exceptions },
   ] as const
-  const filters = [
+  const desktopFilters = [
     { id: 'all', label: '全部', count: items.length + history.length },
     { id: 'decisions', label: '需你拍板', count: decisions.length },
     { id: 'exceptions', label: '异常与卡住', count: exceptions.length },
+  ] as const
+  const mobileFilters = [
+    ...desktopFilters,
     { id: 'notices', label: '其他通知', count: notices.length },
     { id: 'handled', label: '已处理', count: history.length },
   ] as const
+  const filters = desktop ? desktopFilters : mobileFilters
   const visibleGroups = groups.filter(group => (filter === 'all' || filter === group.id) && group.items.length > 0)
   const noticesOpen = noticesExpanded ?? !desktop
   const filterCount = filters.find(item => item.id === filter)?.count ?? 0
+  const showEmptyGroup = desktop
+    ? !visibleGroups.length && (filter !== 'all' || (!history.length && !notices.length))
+    : filterCount === 0
   const allCountDetail = `全部条目包含 ${history.length} 条已处理事项`
   const countsReady = inbox.data !== undefined
   const countKey = filters.map(({ count }) => count).join()
@@ -239,8 +249,12 @@ export default function InboxPage() {
   function markAllRead() {
     const ids = unread.map(item => item.id)
     if (markRead.isPending || !ids.length) return
+    setMarked(prev => new Set([...prev, ...ids]))
     markRead.mutate(ids, {
-      onError: () => toast.error('标为已读没有成功，请稍后再试'),
+      onError: () => {
+        setMarked(prev => new Set([...prev].filter(id => !ids.includes(id))))
+        toast.error('标为已读没有成功，请稍后再试')
+      },
     })
   }
 
@@ -251,28 +265,32 @@ export default function InboxPage() {
   }
 
   const markReadAction = (
-    <Action variant="secondary" size="compact" className="inbox-mark-read"
+    <Action variant={desktop && !desktopHeader ? 'ghost' : 'secondary'} size="compact" className="inbox-mark-read"
       disabled={!unread.length} busy={markRead.isPending} onClick={markAllRead}>
       {!desktop && <CheckCheck aria-hidden />}
-      {desktop ? '全部标为已读' : '全部已读'}
+      {desktopHeader ? '全部标为已读' : '全部已读'}
     </Action>
+  )
+
+  const filterChips = (
+    <Chip className="inbox-filters" label="筛选收件箱" value={filter} onChange={desktop ? setFilter : selectFilter}
+      items={filters.map(({ id, label, count }) => ({
+        value: id,
+        label: <>{label}{(desktop || countsReady) && ` (${count})`}{id === 'all' && !desktop && <span className="inbox-count-note">含已处理</span>}</>,
+        title: !desktop && id === 'all' && countsReady ? allCountDetail : undefined,
+        'aria-description': !desktop && id === 'all' && countsReady ? allCountDetail : undefined,
+      }))} />
   )
 
   return (
     <div className="inbox-page">
       <div className="inbox-top">
-        {desktop
-          ? <DesktopPageHeader testId="inbox-bar" title="公共收件箱" subtitle="跨项目待你决策、验收与处理的事项" actions={markReadAction} className="h-14" />
-          : <MobilePageHeader testId="inbox-bar" title="公共收件箱" back="home" showBackLabel actions={markReadAction} />}
-        <div ref={filterRail} className="inbox-filter-rail" data-more-filters={!desktop && moreFilters}>
-          <Chip className="inbox-filters" label="筛选收件箱" value={filter} onChange={selectFilter}
-            items={filters.map(({ id, label, count }) => ({
-              value: id,
-              label: <>{label}{countsReady && ` (${count})`}{id === 'all' && !desktop && <span className="inbox-count-note">含已处理</span>}</>,
-              title: id === 'all' && countsReady ? allCountDetail : undefined,
-              'aria-description': id === 'all' && countsReady ? allCountDetail : undefined,
-            }))} />
-        </div>
+        {desktopHeader
+          ? <DesktopPageHeader testId="inbox-bar" title="公共收件箱" subtitle="跨项目待你决策、验收与处理的事项" actions={markReadAction} />
+          : <MobilePageHeader testId="inbox-bar" title="公共收件箱" back="home" showBackLabel={!desktop} actions={markReadAction} />}
+        {desktop ? filterChips : (
+          <div ref={filterRail} className="inbox-filter-rail" data-more-filters={moreFilters}>{filterChips}</div>
+        )}
       </div>
 
       <div className="inbox-content">
@@ -280,7 +298,9 @@ export default function InboxPage() {
           query={{ ...inbox, data: inbox.data && { items, history } }}
           isEmpty={data => !data.items.length && !data.history.length}
           loading={<ListSkeleton rows={4} avatar={false} />}
-          empty={<div data-testid="inbox-empty"><EmptyState icon={<CheckCheck />} title={t('inbox.allClear')} detail={t('inbox.allClearDetail')} /></div>}
+          empty={desktop
+            ? <EmptyState icon={<CheckCheck />} title={t('inbox.allClear')} detail={t('inbox.allClearDetail')} />
+            : <div data-testid="inbox-empty"><EmptyState icon={<CheckCheck />} title={t('inbox.mobileAllClear')} detail={t('inbox.mobileAllClearDetail')} /></div>}
         >
           {() => (
             <>
@@ -296,8 +316,8 @@ export default function InboxPage() {
                   </ul>
                 </section>
               ))}
-              {filterCount === 0 && (
-                <EmptyState icon={<CheckCheck />} title="这组目前没有条目" />
+              {showEmptyGroup && (
+                <EmptyState icon={<CheckCheck />} title={desktop ? '这组没有待处理事项' : '这组目前没有条目'} />
               )}
               {(filter === 'all' || filter === 'notices') && notices.length > 0 && (
                 <section aria-label="其他通知" className="inbox-group" data-testid="inbox-notices">
@@ -510,7 +530,7 @@ function InboxCard({ item, unread, desktop }: { item: InboxItem; unread: boolean
   }
 
   return (
-    <article className="inbox-card" data-tone={tone} data-read={!unread} aria-busy={busy || reset.busy || undefined}>
+    <article className="inbox-card" data-tone={tone} data-read={desktop && unread ? undefined : !unread} aria-busy={busy || reset.busy || undefined}>
       {desktop ? (
         <>
           <div className="inbox-card-meta">

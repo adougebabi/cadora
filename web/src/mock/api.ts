@@ -6,8 +6,8 @@ import { demoCredentials, demoStorageKey, isDemoEntry } from './config'
 import type { GlobalTiers } from '@/lib/model-tiers'
 import { addQuotedReplies } from './quoted-replies'
 import { detailTasks } from './task-detail'
-import { emptyInbox, inboxMode } from './inbox'
 import * as mockQuota from './quota'
+import { emptyInbox, inboxMode } from './inbox'
 import { toPlainText } from '@/lib/markdown'
 import { cleanLabel, distinctLabels, labelKey, MAX_LABEL_LENGTH, MAX_TASK_LABELS } from '@/lib/labels'
 import { actionLines, assignmentLine } from '@/store/action-echo'
@@ -35,13 +35,9 @@ const db = {
   detailTasks: structuredClone(detailTasks),
   runs: structuredClone(seed.runs),
   spaces: structuredClone(seed.spaces),
-  inbox: structuredClone(inboxMode() === 'empty' ? emptyInbox : seed.inbox),
+  inbox: structuredClone(seed.inbox),
   messages: addQuotedReplies(structuredClone(seed.messages)),
   knowledge: structuredClone(seed.knowledge),
-}
-
-export function mockInboxSnapshot() {
-  return structuredClone(db.inbox)
 }
 
 const checkKeys: CheckKey[] = ['read', 'target', 'push', 'gh', 'go', 'node', 'pm', 'browser', 'host']
@@ -449,7 +445,7 @@ export const api = {
       tasks: { data: db.tasks.filter((t) => t.projectId === id) },
       spaces: { data: slotSnapshot() },
       spend: { data: mockSpend(id) },
-      inbox: { data: db.inbox },
+      inbox: { data: inboxMode() === 'empty' ? emptyInbox : db.inbox },
     },
   }),
   bots: (projectId: string) => respond(db.bots.filter(b => b.projectId === projectId).map(withMockBinding), []),
@@ -522,7 +518,7 @@ export const api = {
     return respond(total, total)
   },
   spaces: () => respond(slotSnapshot(), []),
-  inbox: () => respond(db.inbox, []),
+  inbox: () => respond(inboxMode() === 'empty' ? emptyInbox : db.inbox, []),
   messages: (conversationId: string) => {
     startVerification(conversationId)
     startPreviewInvestigation(conversationId)
@@ -972,10 +968,7 @@ export const api = {
       }
       return {}
     }
-    if (decisionId !== 'D-7') {
-      db.inbox = db.inbox.filter(item => item.id !== `decision:${decisionId}`)
-      return {}
-    }
+    if (decisionId !== 'D-7') return {}
     const t = taskById('T-91016')
     if (t && optionId === 'spike') {
       setTask(t, 'ready')

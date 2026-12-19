@@ -1,7 +1,7 @@
 import type { BotPatch } from './types'
 import { useCallback, useContext, useEffect, useMemo } from 'react'
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { api, demoInboxSnapshot, isMock } from './backend'
+import { api, isMock } from './backend'
 import { toast } from 'sonner'
 import { ApiError } from './http'
 import { OverviewContext, OVERVIEW_KEY, overviewKey, useOverviewSegment, type OverviewSnapshot } from './overview'
@@ -224,16 +224,10 @@ export function useReviewProposal() {
   const qc = useQueryClient()
   return useMutation({ mutationFn: (v: { id: string; verdict: 'approve' | 'reject' }) => api.reviewProposal(v.id, v.verdict), onSuccess: () => qc.invalidateQueries() })
 }
-export function useInbox(enabled = true) {
+export function useInbox() {
   const segment = useOverviewSegment('inbox')
-  const overview = demoInboxSnapshot ? null : segment
-  const standalone = useQuery({
-    queryKey: ['inbox'],
-    queryFn: api.inbox,
-    enabled: enabled && !overview,
-    initialData: enabled ? demoInboxSnapshot : undefined,
-  })
-  return overview ?? standalone
+  const standalone = useQuery({ queryKey: ['inbox'], queryFn: api.inbox, enabled: !segment })
+  return segment ?? standalone
 }
 export function useConversations() {
   const qc = useQueryClient()

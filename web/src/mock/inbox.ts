@@ -30,10 +30,10 @@ export function createInboxItems(tasks: Task[], now = Date.now()): InboxItem[] {
       actions: [{ id: 'view', label: '查看原型' }, { id: 'approve', label: '通过', primary: true }],
     },
     {
-      id: 'decision:T-91099', kind: 'decision', projectId: 'mist-tide', taskId: 'T-91022',
-      title: 'T-91022 确认展签摘录在离线期间的保存方案：本地保留尚未提交的编辑，网络恢复后按修改时间同步，遇到多人同时编辑时提示核对冲突，并在切换展区或重新打开页面后恢复编辑位置',
-      detail: '同步冲突交给编辑者确认，原稿和修改记录都保留。', at: min(8), read: true,
-      actions: [{ id: 'view', label: '查看详情' }, { id: 'approve', label: '确认方案', primary: true }],
+      id: 'decision:T-91099', kind: 'decision', projectId: 'cadora',
+      title: 'T-91099 跨多端公共收件箱超长标题单行省略与窄屏宽屏边界截断自动化回归验证在移动端和桌面端均应稳定触发省略号而不是撑破卡片容器',
+      detail: '该条目用于验证长标题在 390px 与 1280px 宽度下触发单行截断，同时保留完整 title 提示', at: min(25), read: true,
+      actions: [{ id: 'skip', label: '稍后处理' }, { id: 'approve', label: '确认方案', primary: true }],
     },
     {
       id: 'merge:T-91021', kind: 'merge', projectId: 'mist-tide', taskId: 'T-91021', title: 'T-91021 展签插图已补占位，等待合并',

@@ -24,7 +24,7 @@ export function MobilePageHeader({ title, subtitle, titleMenu, actions, back = '
 
   return (
     <header data-mobile-page-header data-testid={testId} className="pt-safe sticky top-0 z-20 shrink-0 bg-background">
-      <div className="flex h-12 min-w-0 items-center gap-1 px-2 py-px">
+      <div className="flex h-12 min-w-0 items-center gap-1 px-2 py-px md:h-[2.875rem]">
         <Action variant="ghost" size="compact"
           {...(showBackLabel ? { iconOnly: false } : { iconOnly: true, 'aria-label': backLabel })} onClick={goBack}>
           <ArrowLeft aria-hidden />

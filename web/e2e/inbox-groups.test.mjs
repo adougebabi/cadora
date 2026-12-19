@@ -22,7 +22,7 @@ test('header: title, one-line description, and the mark-all-read action (PC and 
   assert.match(page, /<MobilePageHeader[^>]*title="公共收件箱"[^>]*showBackLabel/)
   assert.match(mobileHeader, /<Action variant="ghost" size="compact"[\s\S]*?<ArrowLeft aria-hidden \/>\s*\{showBackLabel && backLabel\}/)
   assert.match(page, /!desktop && <CheckCheck aria-hidden/)
-  assert.match(page, /\{desktop \? '全部标为已读' : '全部已读'\}/)
+  assert.match(page, /\{desktopHeader \? '全部标为已读' : '全部已读'\}/)
 })
 
 test('mark all read goes to the server, not only this browser', () => {
@@ -37,7 +37,7 @@ test('mark all read goes to the server, not only this browser', () => {
   assert.match(migration, /CREATE TABLE IF NOT EXISTS inbox_reads/)
 })
 
-test('five filters pass their item counts and selection to the shared Chip', () => {
+test('desktop and mobile filters pass their item counts and selection to the shared Chip', () => {
   assert.match(page, /const items = inbox\.data \?\? \[\]/)
   assert.match(page, /id: 'all', label: '全部', count: items\.length \+ history\.length/)
   assert.match(page, /id: 'decisions', label: '需你拍板', count: decisions\.length/)
@@ -45,10 +45,10 @@ test('five filters pass their item counts and selection to the shared Chip', () 
   assert.match(page, /id: 'notices', label: '其他通知', count: notices\.length/)
   assert.match(page, /id: 'handled', label: '已处理', count: history\.length/)
   assert.match(page, /全部条目包含 \$\{history\.length\} 条已处理事项/)
-  assert.match(page, /'aria-description': id === 'all' && countsReady \? allCountDetail/)
+  assert.match(page, /'aria-description': !desktop && id === 'all' && countsReady \? allCountDetail/)
   assert.match(page, /import \{ Chip \} from '@\/components\/ui\/chip'/)
-  assert.match(page, /<Chip className="inbox-filters" label="筛选收件箱" value=\{filter\} onChange=\{selectFilter\}/)
-  assert.match(page, /items=\{filters\.map\([\s\S]*?value: id,[\s\S]*?label: <>\{label\}\{countsReady/)
+  assert.match(page, /<Chip className="inbox-filters" label="筛选收件箱" value=\{filter\} onChange=\{desktop \? setFilter : selectFilter\}/)
+  assert.match(page, /items=\{filters\.map\([\s\S]*?value: id,[\s\S]*?label: <>\{label\}\{\(desktop \|\| countsReady\)/)
 })
 
 test('pending groups use the same arrays as their filters and handled items follow them', () => {
@@ -80,7 +80,7 @@ test('semantic accent bar: amber pending, green merge, red exceptions; status pi
   assert.match(page, /const tone: CardTone = issue \? 'danger' : item\.kind === 'merge' \? 'success' : group && status \? 'warning' : 'neutral'/)
   assert.match(page, /data-tone=\{tone\}/)
   assert.match(styles, /\.inbox-card \{[^}]*border-radius: var\(--ui-radius-card\)[^}]*background: var\(--ui-surface-2\)/)
-  assert.match(styles, /\.inbox-card::before,[\s\S]*?inline-size: var\(--ui-card-accent-width\);\s*background: var\(--inbox-status-accent,/)
+  assert.match(styles, /\.inbox-card::before \{[\s\S]*?inline-size: var\(--ui-card-accent-width\);\s*background: var\(--inbox-status-accent,/)
   assert.match(styles, /\.inbox-card\[data-tone="warning"\] \{\s*--inbox-status-accent: var\(--ui-warning\)/)
   assert.match(styles, /\.inbox-card\[data-tone="success"\] \{\s*--inbox-status-accent: var\(--ui-success\)/)
   assert.match(styles, /\.inbox-card\[data-tone="danger"\] \{\s*--inbox-status-accent: var\(--ui-danger\)/)
@@ -130,7 +130,7 @@ test('the default demo provides a long title and mixed read states in the same g
 
 test('the empty demo fixture has no inbox entries', () => {
   assert.deepEqual(emptyInbox, [])
-  assert.match(mock, /inbox: structuredClone\(inboxMode\(\) === 'empty' \? emptyInbox : seed\.inbox\)/)
+  assert.match(mock, /inbox: \(\) => respond\(inboxMode\(\) === 'empty' \? emptyInbox : db\.inbox, \[\]\)/)
 })
 
 const preview = process.env.BASE_URL_PREVIEW
@@ -147,18 +147,21 @@ test('the inbox filters show exactly their counted entries on phone and PC', { s
       const entries = groups.locator('li').filter({ has: page.locator('.inbox-card-title, [data-pattern-row-label]') })
       await expect(decisions.locator('.inbox-card').first()).toBeVisible()
       await expect(decisions.locator('[data-read="true"]').first()).toBeVisible()
-      await expect(decisions.locator('[data-read="false"]').first()).toBeVisible()
-      await expect(page.getByTestId('inbox-handled')).toBeVisible()
-      await expect.poll(() => decisions.locator('.inbox-card-title').first().evaluate(title => title.scrollWidth > title.clientWidth)).toBe(true)
+      await expect(decisions.locator('.inbox-unread').first()).toBeVisible()
+      if (phone) await expect(page.getByTestId('inbox-handled')).toBeVisible()
+      const longTitle = decisions.locator('.inbox-card-title').filter({ hasText: 'T-91099' })
+      await expect(longTitle).toHaveCSS('text-overflow', 'ellipsis')
+      if (width <= 1280) {
+        await expect.poll(() => longTitle.evaluate(title => title.scrollWidth > title.clientWidth)).toBe(true)
+      }
 
       const filters = page.locator('[data-ui-chips][aria-label="筛选收件箱"]')
       const all = filters.getByRole('button', { name: /^全部 / })
       const cases = [
         ['需你拍板', decisions],
         ['异常与卡住', groups.filter({ has: page.getByRole('heading', { name: /^异常与卡住/ }) })],
-        ['其他通知', page.getByTestId('inbox-notices')],
-        ['已处理', page.getByTestId('inbox-handled')],
       ]
+      if (phone) cases.push(['其他通知', page.getByTestId('inbox-notices')], ['已处理', page.getByTestId('inbox-handled')])
       let total = 0
       for (const [label, section] of cases) {
         const button = filters.getByRole('button', { name: new RegExp(`^${label} \\(\\d+\\)$`) })
@@ -171,8 +174,13 @@ test('the inbox filters show exactly their counted entries on phone and PC', { s
         total += count
       }
       await all.click()
-      await expect(all).toHaveAttribute('aria-description', '全部条目包含 1 条已处理事项')
-      if (!phone) await page.getByTestId('inbox-notices').getByRole('button', { name: /^其他通知/ }).click()
+      if (phone) {
+        await expect(all).toHaveAttribute('aria-description', '全部条目包含 1 条已处理事项')
+      } else {
+        const notices = page.getByTestId('inbox-notices')
+        await notices.getByRole('button', { name: /^其他通知/ }).click()
+        total += await notices.locator('.inbox-card').count()
+      }
       await expect(entries).toHaveCount(total)
       assert.equal(Number((await all.innerText()).match(/\((\d+)\)/)[1]), total)
 
@@ -212,8 +220,9 @@ test('the inbox filters show exactly their counted entries on phone and PC', { s
         for (const box of await cards.nth(0).locator('.inbox-card-actions > button').all()) {
           assert.ok((await box.boundingBox()).height <= 32)
         }
-        await decisions.getByRole('button', { name: '查看详情', exact: true }).first().click()
-        await expect(page).toHaveURL(/\/task\/T-91022/)
+        const failedTask = page.locator('.inbox-card').filter({ hasText: 'T-91049' })
+        await failedTask.getByRole('button', { name: '查看任务' }).click()
+        await expect(page).toHaveURL(/\/task\/T-91049/)
         await expect(nav).toHaveCount(0)
         await page.goBack()
         await expect(inboxTab).toHaveAttribute('aria-current', 'page')
@@ -222,14 +231,14 @@ test('the inbox filters show exactly their counted entries on phone and PC', { s
         await nav.getByRole('link', { name: '工作台' }).click()
         await expect(nav.locator('[aria-current="page"]')).toHaveText('工作台')
       } else {
-        assert.equal((await page.getByTestId('inbox-bar').boundingBox()).height, 56)
-        await expect(page.getByRole('navigation', { name: '主导航' })).toHaveCount(0)
+        assert.equal((await page.getByTestId('inbox-bar').boundingBox()).height, width === 768 ? 46 : 48)
+        await expect(page.getByRole('navigation', { name: '主导航' })).toBeHidden()
       }
 
       await page.goto(new URL('/?inbox=empty#/inbox', preview).href)
-      const empty = page.getByTestId('inbox-empty')
-      await expect(empty).toContainText('收件箱为空')
-      await expect(empty).toContainText('项目提交原型')
+      const empty = page.locator('.inbox-content')
+      await expect(empty).toContainText(phone ? '收件箱为空' : '都处理完了')
+      await expect(empty).toContainText(phone ? '项目提交原型' : '当项目产生新的原型待确认')
       await expect(page.locator('.inbox-content [aria-busy="true"]')).toHaveCount(0)
       await expect(entries).toHaveCount(0)
       if (phone) {

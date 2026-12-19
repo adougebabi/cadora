@@ -12,10 +12,10 @@ import { ListSkeleton, QueryView } from '@/components/common'
 import { BotSheet, MemberSheet } from '@/components/bot'
 import { DegradedNotice } from './degraded-notice'
 import { ContentErrorBoundary } from './content-error'
-import { MobileTabBar, isTabPath, usePendingInbox } from './tab-bar'
+import { MobileTabBar, isTabPath } from './tab-bar'
 import { useMe, useAllBots, useConversations, useProjects } from '@/lib/queries'
 import { formatActivityCount } from '@/lib/queue'
-import { CurrentProject, OverviewContext, useOverview } from '@/lib/overview'
+import { CurrentProject, OverviewContext, useOverview, useOverviewSegment } from '@/lib/overview'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -56,7 +56,7 @@ const lastProject = demoStorageKey('cadora.sidebar.project')
 function ShellLayout({ children }: { children: ReactNode }) {
   const { t } = useTranslation()
   const path = useRouterState({ select: (s) => trimPathRight(s.location.pathname) })
-  const desktop = useIsDesktop(path === '/inbox' ? '(min-width: 768px)' : '(min-width: 769px)')
+  const desktop = useIsDesktop('(min-width: 769px)')
   const showMobileTabs = !desktop && isTabPath(path)
   const drawerTitle = useRef<HTMLHeadingElement>(null)
   const pressed = useRef<HTMLElement | null>(null)
@@ -218,7 +218,7 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
   const spaces = useSlotSnapshot()
   const activity = new Map(visibleGroups.map(c => [c.projectId!, projectSlots(spaces.data, bots, c.projectId!)]))
   const coldError = conversations.isError && conversations.data === undefined
-  const pending = usePendingInbox()
+  const pending = useOverviewSegment('inbox')?.data?.length ?? conversations.data?.find(c => c.kind === 'inbox')?.pending ?? 0
   const badge = <span className="rail-pending tabular-nums" aria-label={`${pending} 项待处理`}>{pending > 99 ? '99+' : pending}</span>
   const pendingBadge = pending > 0 && (compact ? badge : (
     <Tooltip>
