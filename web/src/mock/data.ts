@@ -505,7 +505,7 @@ export const spaces: Space[] = [
     id: 'demo-node-amber', name: '琥珀演示节点', state: 'online', lastSeen: min(0), labels: ['linux', 'arm64'], slots: 3, slotsUsed: 1,
     diskFreeBytes: 706_740_224,
     resources: {
-      memoryBytes: 9_200_000_000, diskBytes: 2_282_000_000,
+      memoryBytes: 9_200_000_000, diskBytes: 2_437_000_000, dependencyBytes: 155_000_000,
       largest: [
         { path: 'work/R-91088', bytes: 790_000_000 },
         { path: 'work/R-91091', bytes: 620_000_000 },
@@ -527,7 +527,15 @@ export const spaces: Space[] = [
   {
     id: 'demo-node-ivory', name: '白砂演示节点', state: 'online', lastSeen: min(0), labels: ['macos', 'local-model', 'browser'], slots: 2, slotsUsed: 2,
     diskFreeBytes: 15_032_385_536,
-    resources: { memoryBytes: null, diskBytes: 736_000_000, largest: null },
+    resources: {
+      memoryBytes: null, diskBytes: 1_002_000_000, dependencyBytes: 266_000_000,
+      largest: [
+        { path: 'work/R-91090', bytes: 590_000_000 },
+        { path: 'dependencies/3b8144453445cb3c', bytes: 266_000_000 },
+        { path: 'repos/mist-tide-sample.git', bytes: 96_000_000 },
+        { path: 'work/R-91100', bytes: 50_000_000 },
+      ],
+    },
     cpu: 'M2 Pro', memory: '32 GB', workBytes: 640_000_000, repoBytes: 96_000_000,
     engines: [
       { name: 'Claude Code', state: 'ok' },
@@ -535,6 +543,12 @@ export const spaces: Space[] = [
       { instanceId: 'api:4', name: 'API 引擎', state: 'limited', limitReason: apiStops[2].reason },
     ],
     projects: ['mist-tide', 'cadora'],
+  },
+  {
+    id: 'demo-node-cedar', name: '雪松演示节点', state: 'online', lastSeen: min(0), labels: ['linux', 'arm64'], slots: 2, slotsUsed: 0,
+    diskFreeBytes: 10_737_418_240,
+    resources: { diskBytes: 0, dependencyBytes: 0, largest: [] },
+    cpu: '2 核', memory: '8 GB', workBytes: 0, repoBytes: 0, engines: [], projects: [],
   },
   {
     id: 'demo-node-slate', name: '灰岩演示节点', state: 'offline', lastSeen: hr(50), labels: ['linux', 'x64'], slots: 1, slotsUsed: 0,
