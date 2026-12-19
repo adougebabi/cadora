@@ -72,7 +72,7 @@ export default function ProjectSettingsPage() {
     </Button>
   )
   return (
-    <TabsRoot value={currentTab} onValueChange={selectTab} className="min-h-full gap-0 pb-10">
+    <TabsRoot value={currentTab} onValueChange={selectTab} className="min-h-full min-w-0 gap-0 pb-10">
       <div className="sticky top-0 z-20 min-w-0 bg-background">
         {desktop ? (
           <DesktopPageHeader testId="project-settings-bar" project={project.data?.name ?? pid} title={t('settings.project')}
