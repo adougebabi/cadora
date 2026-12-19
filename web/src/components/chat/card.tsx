@@ -32,6 +32,7 @@ export function ChatCard({
   compact?: boolean
   render?: ComponentProps<typeof Card>['render']
   'data-core-card'?: 'anomaly' | 'acceptance'
+  'data-slot'?: string
   'data-decision-card'?: string
   'data-draft-highlighted'?: true
 }) {

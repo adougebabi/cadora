@@ -6,7 +6,7 @@ import { Action } from '@/components/patterns'
 import { useInbox, useResetQuota, useResolveInbox, useRuns, useSpaces } from '@/lib/queries'
 import type { Bot, Task, TextMessage } from '@/lib/types'
 import { formatBeijingDateTime, formatBeijingTime } from '@/lib/wait-reason'
-import { ChatCard, ChatCardActions, ChatCardInset, ChatCardMeta, ChatCardTitle } from './card'
+import { ChatCard, ChatCardActions, ChatCardInset, ChatCardMeta, ChatCardTitle, useGroupChatLayout } from './card'
 import { TaskChip } from './thinking'
 
 type Quota = NonNullable<TextMessage['quota']>
@@ -36,6 +36,7 @@ export function QuotaCard({ quota, detail, at, bot, tasks, onTaskClick }: {
   tasks: Map<string, Task>
   onTaskClick?: (id: string) => void
 }) {
+  const group = useGroupChatLayout()
   const { target, released, runId, waitMinutes } = quota
   const space = useSpaces().data?.find(s => s.id === target.spaceId)
   const engine = space?.engines.find(e => target.instanceId ? e.instanceId === target.instanceId : e.name === target.name)
@@ -65,13 +66,21 @@ export function QuotaCard({ quota, detail, at, bot, tasks, onTaskClick }: {
   if (released) return (
     <ChatCard>
       <div role="status" className="flex flex-col gap-2">
-        <div className="flex items-start gap-1.5 font-semibold leading-5">
-          <CircleCheck className="mt-0.5 size-4 shrink-0 fill-success text-background" aria-hidden />
-          <span>
-            {title} 额度限制已解除{' '}
-            <span className="whitespace-nowrap font-normal text-muted-foreground">· <TimeAgo at={released.at} /></span>
-          </span>
-        </div>
+        {group ? (
+          <div className="chat-card-summary items-start font-semibold leading-5">
+            <CircleCheck className="mt-0.5 size-4 shrink-0 fill-success text-background" aria-hidden />
+            <span className="chat-card-summary-main">{title} 额度限制已解除</span>
+            <span className="chat-card-summary-meta text-xs font-normal text-muted-foreground">· <TimeAgo at={released.at} /></span>
+          </div>
+        ) : (
+          <div className="flex items-start gap-1.5 font-semibold leading-5">
+            <CircleCheck className="mt-0.5 size-4 shrink-0 fill-success text-background" aria-hidden />
+            <span>
+              {title} 额度限制已解除{' '}
+              <span className="whitespace-nowrap font-normal text-muted-foreground">· <TimeAgo at={released.at} /></span>
+            </span>
+          </div>
+        )}
         <div className="flex items-start gap-1.5 sm:pl-[22px]">
           <span aria-hidden className="text-muted-foreground">↳</span>
           <span className="min-w-0 [&_button[data-task-chip]]:rounded-full [&_button[data-task-chip]]:bg-warning/10">

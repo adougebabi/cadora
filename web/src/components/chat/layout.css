@@ -36,8 +36,14 @@
   overflow-wrap: anywhere;
 }
 
-[data-chat-layout="group"] [data-pattern-card] {
+/* One shell for every group-chat card and system bar (T-581): surface, 1px card border, card radius, card padding. */
+[data-chat-layout="group"] [data-pattern-card],
+[data-chat-layout="group"] [data-pattern-card][data-core-card] {
   max-inline-size: none;
+  padding: var(--ui-space-card);
+  border: 1px solid var(--ui-border-card);
+  border-radius: var(--ui-radius-card);
+  background: var(--ui-surface-2);
 }
 
 [data-chat-layout="group"] [data-pattern-inset] {
@@ -96,7 +102,8 @@
   }
 }
 
-[data-chat-layout="group"] [data-pattern-card].chat-card-compact {
+[data-chat-layout="group"] [data-pattern-card].chat-card-compact,
+[data-chat-layout="group"] [data-pattern-card][data-core-card].chat-card-compact {
   gap: var(--ui-space-8);
   padding-block: var(--ui-space-8);
 }

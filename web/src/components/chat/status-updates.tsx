@@ -47,7 +47,7 @@ function StatusOutput({ raw, releaseFollow }: { raw: string; releaseFollow: () =
         <ChevronDown className="size-3.5 shrink-0 -rotate-90 motion-safe:transition-transform group-open/output:rotate-0 rtl:rotate-90" aria-hidden />
         <span className="[overflow-wrap:anywhere]">{git ? '查看 git 原始输出' : '查看原始输出'}{exit && `（${exit}）`}</span>
       </summary>
-      <pre className="mb-1 rounded-lg bg-muted p-2 font-mono text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]"><code>{raw}</code></pre>
+      <pre className="mb-1 font-mono text-xs leading-relaxed text-muted-foreground whitespace-pre-wrap [overflow-wrap:anywhere]"><code>{raw}</code></pre>
     </details>
   )
 }
