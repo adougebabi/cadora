@@ -1,6 +1,7 @@
 import { useIsDesktop } from '@/lib/use-desktop'
 import { TabsRoot, TabsList, TabsContent } from '@/components/ui/tabs'
 import type { ProjectSettingsTab } from '@/router'
+import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { AvatarDialog } from '@/components/bot/avatar-builder'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -71,20 +72,17 @@ export default function ProjectSettingsPage() {
     </Button>
   )
   return (
-    <TabsRoot value={currentTab} onValueChange={selectTab} className="min-h-svh min-w-0 gap-0 pb-10">
+    <TabsRoot value={currentTab} onValueChange={selectTab} className="min-h-full gap-0 pb-10">
       <div className="sticky top-0 z-20 min-w-0 bg-background">
         {desktop ? (
-          <div className="border-b">
-            <header className={cn(settingsWidth, 'flex items-center justify-between gap-4 py-3')}>
-              <div className="min-w-0">
-                <h1 className="truncate text-(length:--ui-text-1) font-semibold">{project.data?.name ?? pid} / {t('settings.project')}</h1>
-                {project.data?.repo && <p className="mt-1 truncate text-xs text-muted-foreground" title={project.data.repo}>{project.data.repo}</p>}
-              </div>
+          <DesktopPageHeader testId="project-settings-bar" project={project.data?.name ?? pid} title={t('settings.project')}
+            subtitle={project.data?.repo && <span title={project.data.repo}>{project.data.repo}</span>}
+            actions={
               <Button variant="ghost" size="icon-touch" aria-label="项目组" render={<Link to="/p/$pid/group" params={{ pid }} search={{}} />}>
                 <MessageSquare />
               </Button>
-            </header>
-          </div>
+            }
+          />
         ) : <MobilePageHeader testId="project-settings-bar" title={t('settings.project')} actions={
           <div className="flex items-center gap-2">
             {currentTab === 'members' && addButton}
