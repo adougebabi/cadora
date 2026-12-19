@@ -503,6 +503,7 @@ export const codexPause = {
 export const spaces: Space[] = [
   {
     id: 'demo-node-amber', name: '琥珀演示节点', state: 'online', lastSeen: min(0), labels: ['linux', 'arm64'], slots: 3, slotsUsed: 1,
+    diskFreeBytes: 706_740_224,
     resources: {
       memoryBytes: 9_200_000_000, diskBytes: 2_282_000_000,
       largest: [
@@ -525,6 +526,7 @@ export const spaces: Space[] = [
   },
   {
     id: 'demo-node-ivory', name: '白砂演示节点', state: 'online', lastSeen: min(0), labels: ['macos', 'local-model', 'browser'], slots: 2, slotsUsed: 2,
+    diskFreeBytes: 15_032_385_536,
     resources: { memoryBytes: null, diskBytes: 736_000_000, largest: null },
     cpu: 'M2 Pro', memory: '32 GB', workBytes: 640_000_000, repoBytes: 96_000_000,
     engines: [

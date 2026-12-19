@@ -533,6 +533,8 @@ type Space struct {
 	Labels    []string        `json:"labels"`
 	Slots     int             `json:"slots"`
 	SlotsUsed int             `json:"slotsUsed"`
+	// DiskFreeBytes is the last reported free space, including a measured zero.
+	DiskFreeBytes *int64 `json:"diskFreeBytes,omitempty"`
 	// MaxSlots is the most slots it may have (its CPU cores, at most 16); RecommendedSlots what suits its
 	// cores and memory.
 	MaxSlots         int           `json:"maxSlots"`

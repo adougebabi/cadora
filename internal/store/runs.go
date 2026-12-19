@@ -119,6 +119,8 @@ type Detected struct {
 	Docker    bool                  `json:"docker"`
 	Browser   bool                  `json:"browser"`
 	Engines   []string              `json:"engines"` // engine keys whose CLI is installed
+	// DiskFreeBytes is the available space on the data directory's filesystem.
+	DiskFreeBytes *int64 `json:"diskFreeBytes,omitempty"`
 	// Disk used by run worktrees (<data>/space/work) and repository caches (<data>/space/repos), in bytes.
 	WorkBytes int64 `json:"workBytes,omitempty"`
 	RepoBytes int64 `json:"repoBytes,omitempty"`
@@ -138,7 +140,7 @@ type Detected struct {
 // (how it runs work, what it reports, new RunSpec fields it must act on): a space with a lower revision is
 // offered this server's binary and updates itself. Server-only changes leave it alone, so deploying the
 // server does not restart every space.
-const SpaceRevision = 8
+const SpaceRevision = 9
 
 // Space program features, reported in Detected.Features.
 const (
