@@ -50,7 +50,7 @@ const buttonVariants = cva(
 function Button({
   className,
   variant = "default",
-  size = "default",
+  size = variant === "secondary" ? "md" : "default",
   disabledReason,
   unstyled = false,
   iconOnly = false,

@@ -2,10 +2,9 @@
   [data-button-variant] {
     --button-height: var(--ui-control-h);
     --button-padding: var(--ui-space-16);
-    --button-background: var(--ui-surface-2);
     --button-hover: var(--ui-surface-3);
     --button-active: var(--ui-surface-4);
-    --button-border: var(--ui-border-card);
+    --button-border: var(--ui-transparent);
     --button-ink: var(--ui-ink-1);
 
     display: inline-flex;
@@ -71,21 +70,22 @@
     --button-background: var(--ui-primary);
     --button-hover: var(--ui-primary-hover);
     --button-active: var(--ui-primary-active);
-    --button-border: var(--ui-transparent);
     --button-ink: var(--ui-on-primary);
   }
 
   [data-button-variant="secondary"] {
+    --button-background: var(--ui-surface-2);
+    --button-border: var(--ui-border-card);
     --button-hover: color-mix(in oklch, var(--ui-surface-2), var(--ui-surface-3));
   }
 
   [data-button-variant="ghost"] {
     --button-background: var(--ui-transparent);
-    --button-border: var(--ui-transparent);
     --button-ink: var(--ui-ink-2);
   }
 
   [data-button-variant="danger"] {
+    --button-background: var(--ui-surface-2);
     --button-border: var(--ui-danger-text);
     --button-ink: var(--ui-danger-text);
     --button-hover: var(--ui-danger-soft);
