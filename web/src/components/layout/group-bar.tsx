@@ -46,13 +46,17 @@ export function DesktopProjectBar({name, view, onChange, boardCount, online, kno
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>
-      ) : <TabsList label="项目导航" value={view} className="w-auto max-w-full"
-        items={PROJECT_VIEWS.map(({ value, label, icon: Icon }) => ({
-          value,
-          label: <><Icon className="size-4" aria-hidden />{value === 'chat' ? '项目群聊' : label}
-            {value !== 'chat' && <span>({(value === 'board' ? boardCount : knowledgeCount) ?? '未知'})</span>}</>,
-        }))}
-      />}
+      ) : (
+        <nav aria-label="项目导航" className="min-w-0 max-w-full">
+          <TabsList label="项目导航" value={view}
+            items={PROJECT_VIEWS.map(({ value, label, icon: Icon }) => ({
+              value,
+              label: <><Icon className="size-4" aria-hidden />{value === 'chat' ? '项目群聊' : label}
+                {value !== 'chat' && <span>({(value === 'board' ? boardCount : knowledgeCount) ?? '未知'})</span>}</>,
+            }))}
+          />
+        </nav>
+      )}
       <div className={styles.actions}>{actions}</div>
     </header>
   )
