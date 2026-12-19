@@ -40,7 +40,7 @@ export default function LoginPage() {
             <Control kind="input" type="password" autoComplete={isDemoEntry ? 'off' : 'current-password'} value={password} onChange={(e) => setPassword(e.target.value)} />
           </Field>
         </div>
-        <Action type="submit" variant="primary" className="w-full" disabled={!user || !password} busy={login.isPending}>
+        <Action type="submit" variant="primary" disabled={!user || !password} busy={login.isPending}>
           {t('login.submit')}
         </Action>
       </form>
