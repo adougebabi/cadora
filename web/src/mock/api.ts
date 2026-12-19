@@ -6,6 +6,7 @@ import { demoCredentials, demoStorageKey, isDemoEntry } from './config'
 import type { GlobalTiers } from '@/lib/model-tiers'
 import { addQuotedReplies } from './quoted-replies'
 import { detailTasks } from './task-detail'
+import { makeInboxDemo } from './inbox'
 import * as mockQuota from './quota'
 import { toPlainText } from '@/lib/markdown'
 import { cleanLabel, distinctLabels, labelKey, MAX_LABEL_LENGTH, MAX_TASK_LABELS } from '@/lib/labels'
@@ -34,7 +35,7 @@ const db = {
   detailTasks: structuredClone(detailTasks),
   runs: structuredClone(seed.runs),
   spaces: structuredClone(seed.spaces),
-  inbox: structuredClone(seed.inbox),
+  inbox: structuredClone(makeInboxDemo()),
   messages: addQuotedReplies(structuredClone(seed.messages)),
   knowledge: structuredClone(seed.knowledge),
 }

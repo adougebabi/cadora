@@ -1,10 +1,14 @@
 // cadora: T-565 C1 C2 C3 C4 C5 C6 C7 — source contract for the 公共收件箱 (built in T-564), independent of the demo data and server.
-// Run: node --test web/e2e/inbox-groups.test.mjs
+// cadora: T-607 C13 C14
+// Source and fixture checks: node web/e2e/inbox-groups.test.mjs
+// Browser checks with a running mock preview: BASE_URL_PREVIEW=http://localhost:4173 node web/e2e/inbox-groups.test.mjs
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { makeInboxDemo } from '../src/mock/inbox.ts'
 
 const page = readFileSync(new URL('../src/pages/inbox.tsx', import.meta.url), 'utf8')
+const mobileHeader = readFileSync(new URL('../src/components/layout/mobile-page-header.tsx', import.meta.url), 'utf8')
 const styles = readFileSync(new URL('../src/pages/inbox.css', import.meta.url), 'utf8')
 const queries = readFileSync(new URL('../src/lib/queries.ts', import.meta.url), 'utf8')
 const http = readFileSync(new URL('../src/lib/http.ts', import.meta.url), 'utf8')
@@ -13,9 +17,10 @@ const api = readFileSync(new URL('../../internal/api/api.go', import.meta.url), 
 const migration = readFileSync(new URL('../../internal/store/schema_v69.sql', import.meta.url), 'utf8')
 
 test('header: title, one-line description, and the mark-all-read action (PC and phone)', () => {
-  assert.match(page, /<h1>公共收件箱<\/h1>/)
-  assert.match(page, /desktop && <p>跨项目待你决策、验收与处理的事项<\/p>/)
-  assert.match(page, /!desktop && \([\s\S]*?<ArrowLeft \/>/)
+  assert.match(page, /<DesktopPageHeader[^>]*title="公共收件箱"[^>]*subtitle="跨项目待你决策、验收与处理的事项"/)
+  assert.match(page, /<MobilePageHeader[^>]*title="公共收件箱"[^>]*showBackLabel/)
+  assert.match(mobileHeader, /<ArrowLeft \/>/)
+  assert.match(page, /!desktop && <CheckCheck aria-hidden/)
   assert.match(page, /\{desktop \? '全部标为已读' : '全部已读'\}/)
 })
 
@@ -31,14 +36,18 @@ test('mark all read goes to the server, not only this browser', () => {
   assert.match(migration, /CREATE TABLE IF NOT EXISTS inbox_reads/)
 })
 
-test('three filters pass fetched counts and selection to the shared Chip', () => {
+test('five filters pass their item counts and selection to the shared Chip', () => {
   assert.match(page, /const items = inbox\.data \?\? \[\]/)
   assert.match(page, /id: 'all', label: '全部', count: items\.length \+ history\.length/)
   assert.match(page, /id: 'decisions', label: '需你拍板', count: decisions\.length/)
   assert.match(page, /id: 'exceptions', label: '异常与卡住', count: exceptions\.length/)
+  assert.match(page, /id: 'notices', label: '其他通知', count: notices\.length/)
+  assert.match(page, /id: 'handled', label: '已处理', count: history\.length/)
+  assert.match(page, /全部条目包含 \$\{history\.length\} 条已处理事项/)
+  assert.match(page, /'aria-description': id === 'all' \? allCountDetail/)
   assert.match(page, /import \{ Chip \} from '@\/components\/ui\/chip'/)
   assert.match(page, /<Chip className="inbox-filters" label="筛选收件箱" value=\{filter\} onChange=\{setFilter\}/)
-  assert.match(page, /items=\{filters\.map\(.*value: id, label: <>\{label\} \(\{count\}\)<\/>/)
+  assert.match(page, /items=\{filters\.map\([\s\S]*?value: id,[\s\S]*?label: <>\{label\} \(\{count\}\)/)
 })
 
 test('pending groups use the same arrays as their filters and handled items follow them', () => {
@@ -47,7 +56,7 @@ test('pending groups use the same arrays as their filters and handled items foll
   assert.match(page, /title: '需你拍板 \/ 确认', items: decisions/)
   assert.match(page, /title: '异常与卡住', items: exceptions/)
   assert.match(page, /\{group\.title\} <span>\(\{group\.items\.length\}\)<\/span>/)
-  assert.match(page, /visibleGroups\.map[\s\S]*group\.items\.map[\s\S]*filter === 'all' && <HandledSection/)
+  assert.match(page, /visibleGroups\.map[\s\S]*group\.items\.map[\s\S]*\(filter === 'all' \|\| filter === 'handled'\) && <HandledSection/)
   assert.match(page, /history = handled\.filter\(entry => !liveIds\.has\(entry\.item\.id\)\)/)
 })
 
@@ -67,7 +76,7 @@ test('card renders project, status, relative time, task title, summary and actio
 })
 
 test('semantic accent bar: amber pending, green merge, red exceptions; status pills carry text', () => {
-  assert.match(page, /const tone = issue \? 'danger' : item\.kind === 'merge' \? 'success' : group && status \? 'warning' : 'neutral'/)
+  assert.match(page, /const tone: CardTone = issue \? 'danger' : item\.kind === 'merge' \? 'success' : group && status \? 'warning' : 'neutral'/)
   assert.match(page, /data-tone=\{tone\}/)
   assert.match(styles, /\.inbox-card \{[^}]*border-inline-start: [^;]*var\(--inbox-status-accent\)[^}]*border-radius: var\(--ui-radius-card\)[^}]*background: var\(--ui-surface-2\)/)
   assert.match(styles, /\.inbox-card\[data-tone="warning"\] \{\s*--inbox-status-accent: var\(--ui-warning\)/)
@@ -82,11 +91,12 @@ test('groups hold only what the spec defines; offline nodes, budget and debt sit
   assert.match(page, /const decisionKinds = new Set<InboxKind>\(\['prototype', 'merge', 'decision', 'knowledge'\]\)/)
   assert.match(page, /const exceptionKinds = new Set<InboxKind>\(\['failure', 'quota'\]\)/)
   assert.match(page, /const notices = items\.filter\(item => !inboxGroup\(item\)\)/)
-  assert.match(page, /filter === 'all' && notices\.length > 0 && \([\s\S]*?aria-label="其他通知"[\s\S]*?aria-expanded=\{noticesOpen\}/)
-  assert.match(page, /useState\(false\)[\s\S]*?noticesOpen/)
+  assert.match(page, /\(filter === 'all' \|\| filter === 'notices'\) && notices\.length > 0 && \([\s\S]*?aria-label="其他通知"/)
+  assert.match(page, /filter === 'notices' \|\| noticesOpen/)
+  assert.match(page, /const noticesOpen = noticesExpanded \?\? !desktop/)
   // The notices sit after both pending groups and before the handled history.
   assert.ok(page.indexOf('visibleGroups.map') < page.indexOf('aria-label="其他通知"'))
-  assert.ok(page.indexOf('aria-label="其他通知"') < page.indexOf('filter === \'all\' && <HandledSection'))
+  assert.ok(page.indexOf('aria-label="其他通知"') < page.indexOf("filter === 'handled') && <HandledSection"))
 })
 
 test('exception cards offer 查看任务 plus one type action, never two solid buttons', () => {
@@ -95,10 +105,10 @@ test('exception cards offer 查看任务 plus one type action, never two solid b
   // The quota card's expansion lists every task it holds up, each linked to its task page.
   assert.match(card, /affected\.map\(task => \(\s*<Link key=\{task\.id\} to="\/p\/\$pid\/task\/\$tid"/)
   // Only one primary per card: the quota reset or the item's primary action, never both.
-  assert.match(card, /item\.quotaTarget \? \([\s\S]*?variant="primary"[\s\S]*?\) : showPrimary && primary && \([\s\S]*?variant="primary"/)
-  assert.equal(card.match(/variant="primary"/g).length, 2)
+  assert.match(card, /item\.quotaTarget \? \([\s\S]*?variant="primary"[\s\S]*?\) : showPrimary && primary && \([\s\S]*?variant=\{[^\n]*'primary'\}/)
+  assert.equal(card.match(/variant="primary"/g).length, 1)
   // The other operations (取消任务, 跳过这一步) are secondary, inside the expanded details.
-  assert.match(card, /operations\.filter\(action => item\.quotaTarget \|\| action !== primary\)\.map\(action => \(\s*<Action key=\{action\.id\} size="compact" disabled/)
+  assert.match(card, /operations\.filter\(action => item\.quotaTarget \|\| action !== primary\)\.map\(action => \(\s*<Action key=\{action\.id\} size="compact" variant=[\s\S]*?disabled/)
 })
 
 test('missing fields never render placeholder copy', () => {
@@ -106,4 +116,68 @@ test('missing fields never render placeholder copy', () => {
   assert.match(page, /projectName && <Badge/)
   assert.match(page, /status && <Badge/)
   assert.match(page, /summary && <p/)
+})
+
+test('the default demo provides a long title and mixed read states in the same group', () => {
+  const decisions = makeInboxDemo().filter(item => ['prototype', 'merge', 'knowledge'].includes(item.kind))
+  assert.ok(decisions.some(item => item.title.length >= 60))
+  assert.ok(decisions.some(item => item.read))
+  assert.ok(decisions.some(item => !item.read))
+})
+
+test('the empty demo fixture has no inbox entries', () => {
+  assert.deepEqual(makeInboxDemo(true), [])
+})
+
+const preview = process.env.BASE_URL_PREVIEW
+test('the inbox filters show exactly their counted entries on phone and PC', { skip: !preview }, async () => {
+  const { chromium, expect } = await import('@playwright/test')
+  const browser = await chromium.launch()
+  try {
+    for (const width of [390, 1280]) {
+      const phone = width < 768
+      const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: phone })
+      await page.goto(new URL('/#/inbox', preview).href)
+      const groups = page.locator('.inbox-content .inbox-group')
+      const decisions = groups.filter({ has: page.getByRole('heading', { name: /需你拍板 \/ 确认/ }) })
+      const entries = groups.locator('li').filter({ has: page.locator('.inbox-card-title, [data-pattern-row-label]') })
+      await expect(decisions.locator('.inbox-card').first()).toBeVisible()
+
+      // Handle a real mock decision so the history tab has a nonzero count.
+      await decisions.getByRole('button', { name: '确认通过', exact: true }).click()
+      await expect(page.getByTestId('inbox-handled')).toBeVisible()
+
+      const filters = page.locator('[data-ui-chips][aria-label="筛选收件箱"]')
+      const all = filters.getByRole('button', { name: /^全部 / })
+      const cases = [
+        ['需你拍板', decisions],
+        ['异常与卡住', groups.filter({ has: page.getByRole('heading', { name: /^异常与卡住/ }) })],
+        ['其他通知', page.getByTestId('inbox-notices')],
+        ['已处理', page.getByTestId('inbox-handled')],
+      ]
+      let total = 0
+      for (const [label, section] of cases) {
+        const button = filters.getByRole('button', { name: new RegExp(`^${label} \\(\\d+\\)$`) })
+        await button.click()
+        await expect(button).toHaveAttribute('aria-pressed', 'true')
+        await expect(section).toBeVisible()
+        const count = Number((await button.innerText()).match(/\((\d+)\)/)[1])
+        assert.ok(count > 0, label)
+        await expect(entries).toHaveCount(count)
+        total += count
+      }
+      await all.click()
+      await expect(all).toHaveAttribute('aria-description', '全部条目包含 1 条已处理事项')
+      if (!phone) await page.getByTestId('inbox-notices').getByRole('button', { name: /^其他通知/ }).click()
+      await expect(entries).toHaveCount(total)
+      assert.equal(Number((await all.innerText()).match(/\((\d+)\)/)[1]), total)
+
+      await page.goto(new URL('/?inbox=empty#/inbox', preview).href)
+      await expect(page.getByText('收件箱为空', { exact: true })).toBeVisible()
+      await expect(entries).toHaveCount(0)
+      await page.close()
+    }
+  } finally {
+    await browser.close()
+  }
 })
