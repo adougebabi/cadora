@@ -435,7 +435,7 @@ function InboxCard({ item, unread }: { item: InboxItem; unread: boolean }) {
   }
 
   return (
-    <article className="inbox-card" data-tone={tone} aria-busy={busy || reset.busy || undefined}>
+    <article className="inbox-card" data-tone={tone} data-read={!unread || undefined} aria-busy={busy || reset.busy || undefined}>
       <div className="inbox-card-meta">
         {projectName && <Badge tone="neutral" className="inbox-project" title={projectName}><span>{projectName}</span></Badge>}
         {status && <Badge tone={tone} dot className="inbox-status">{status}</Badge>}
