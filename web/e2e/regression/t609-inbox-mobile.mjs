@@ -11,7 +11,10 @@ try {
   const tab = name => nav.getByRole('link', { name: new RegExp(`^${name}(，|$)`) })
 
   await page.goto(`${base}/#/`)
-  const workbench = page.locator('.workbench > header')
+  const headerFor = name => page.getByRole('main').locator('header').filter({
+    has: page.getByRole('heading', { level: 1, name, exact: true }),
+  })
+  const workbench = headerFor('工作台')
   await expect(workbench).toBeVisible()
   const workbenchHeight = (await workbench.boundingBox()).height
   await expect(tab('工作台')).toHaveAttribute('aria-current', 'page')
@@ -34,21 +37,29 @@ try {
   const read = header.getByRole('button', { name: '全部已读' })
   const headerBox = await header.boundingBox()
   assert.equal(headerBox.height, workbenchHeight, 'inbox follows the workbench header height')
+  async function assertTapTarget(button) {
+    const box = await button.boundingBox()
+    assert.ok(box.width >= 44)
+    assert.ok(box.y >= headerBox.y && box.y + box.height <= headerBox.y + headerBox.height)
+    assert.ok(await button.evaluate(el => {
+      const rect = el.getBoundingClientRect()
+      const x = rect.left + rect.width / 2
+      const middle = rect.top + rect.height / 2
+      return [-21, 21].every(offset => el.contains(document.elementFromPoint(x, middle + offset)))
+    }), 'the visible control or its touch area covers a 44px target')
+  }
   for (const [button, icon] of [[back, '.lucide-arrow-left'], [read, '.lucide-check-check']]) {
     await expect(button.locator(`svg${icon}:first-child`)).toBeVisible()
-    const box = await button.boundingBox()
-    assert.ok(box.width >= 44 && box.height >= 44, 'both inbox actions expose a 44×44 target')
-    assert.ok(box.y >= headerBox.y && box.y + box.height <= headerBox.y + headerBox.height)
+    await assertTapTarget(button)
   }
 
   // The title row keeps its tap targets even on a shorter phone.
   await page.setViewportSize({ width: 390, height: 700 })
   const top = page.locator('.inbox-top')
   assert.ok((await top.boundingBox()).height <= 700 * 0.12)
-  assert.equal(await top.evaluate(el => getComputedStyle(el).borderBottomWidth), '1px')
+  await expect(header).toHaveCSS('border-bottom-width', '1px')
   for (const button of [back, read]) {
-    const box = await button.boundingBox()
-    assert.ok(box.width >= 44 && box.height >= 44)
+    await assertTapTarget(button)
   }
 
   await expect(read).toBeEnabled()
@@ -67,7 +78,7 @@ try {
 
   await page.goto(`${base}/#/settings`)
   await expect(tab('设置')).toHaveAttribute('aria-current', 'page')
-  const settingsHeader = page.locator('.settings-page [data-mobile-page-header]')
+  const settingsHeader = headerFor('设置')
   await expect(settingsHeader).toBeVisible()
   assert.equal((await settingsHeader.boundingBox()).height, headerBox.height, 'inbox and settings header heights match')
 

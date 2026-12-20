@@ -1,10 +1,13 @@
 // cadora: T-612 C1 C2 C3 C4 C5
-// With the mock preview running: BASE_URL_PREVIEW=http://localhost:4173 node --test web/e2e/page-header-consistency.test.mjs
+// Build with VITE_DATA=mock in web, then run node --test web/e2e/page-header-consistency.test.mjs from the repo root.
+// BASE_URL_PREVIEW optionally points to a running mock preview.
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { chromium, expect } from '@playwright/test'
 
-const base = process.env.BASE_URL_PREVIEW ?? 'http://localhost:4173'
+const preview = process.env.BASE_URL_PREVIEW
+const base = preview ?? 'http://cadora.test'
 const pages = [
   { path: '/', title: /工作台$/ },
   { path: '/#/inbox', title: /^公共收件箱$/ },
@@ -14,6 +17,22 @@ const pages = [
 let browser
 before(async () => { browser = await chromium.launch() })
 after(async () => { await browser?.close() })
+
+async function newPage(width, height = 900) {
+  const page = await browser.newPage({
+    viewport: { width, height },
+    hasTouch: width <= 768,
+    serviceWorkers: 'block',
+  })
+  if (!preview) {
+    await page.route(`${base}/**`, route => {
+      const { pathname } = new URL(route.request().url())
+      const file = pathname === '/' ? 'index.html' : pathname.slice(1)
+      return route.fulfill({ path: fileURLToPath(new URL(`../dist/${file}`, import.meta.url)) })
+    })
+  }
+  return page
+}
 
 async function openPage(page, { path, title }) {
   await page.goto(new URL(path, base).href)
@@ -26,7 +45,7 @@ async function openPage(page, { path, title }) {
 for (const width of [375, 390, 500, 768, 1280, 1440]) {
   test(`${width}px: consistent page headers and aligned settings tabs`, async () => {
     const mobile = width <= 768
-    const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: mobile })
+    const page = await newPage(width)
     try {
       const headers = []
       const backIcons = []
@@ -64,6 +83,16 @@ for (const width of [375, 390, 500, 768, 1280, 1440]) {
           }
           await expect(header.getByRole('button')).toHaveCount(index === 1 ? 2 : 1)
         }
+        if (index === 1) {
+          const firstFilter = page.getByRole('button', { name: /^全部 \(/ }).first()
+          const firstCard = page.getByRole('region', { name: /^需你拍板/ }).getByRole('listitem').first()
+          await expect(firstCard).toBeVisible()
+          const filter = await firstFilter.boundingBox()
+          const card = await firstCard.boundingBox()
+          const row = await header.boundingBox()
+          assert.ok(Math.abs(filter.x - card.x) < 1, 'inbox filters and cards share the left gutter')
+          assert.ok(filter.y > row.y + row.height, 'inbox filters have breathing room below the title row')
+        }
         assert.ok(await page.evaluate(() => document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth))
       }
 
@@ -93,7 +122,7 @@ for (const width of [375, 390, 500, 768, 1280, 1440]) {
 }
 
 test('390px: consolidated workbench actions, mark read, and return links work', async () => {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true })
+  const page = await newPage(390, 844)
   try {
     const workbench = await openPage(page, pages[0])
     const actions = workbench.getByRole('button', { name: '工作台操作' })
@@ -125,3 +154,39 @@ test('390px: consolidated workbench actions, mark read, and return links work', 
     await page.close()
   }
 })
+
+for (const width of [390, 768, 769, 1280]) {
+  test(`${width}px: project and chat headers follow the shared dimensions`, async () => {
+    const mobile = width <= 768
+    const page = await newPage(width, 844)
+    const projectPages = [
+      { path: '/#/p/cadora/pm', title: /PM 直连$/ },
+      { path: '/#/p/cadora/group', title: /项目组$/ },
+      { path: '/#/p/cadora/group?tab=board', title: mobile ? /看板/ : /项目组$/ },
+      { path: '/#/p/cadora/knowledge', title: mobile ? /项目知识$/ : /项目组$/ },
+      { path: '/#/p/mist-tide/task/T-91021', title: /任务详情$/ },
+      { path: '/#/spaces', title: /空间/ },
+      { path: '/#/p/cadora/settings', title: /项目设置$/ },
+    ]
+    try {
+      for (const target of projectPages) {
+        const header = await openPage(page, target)
+        await expect(header, target.path).toHaveCSS('height', mobile ? '48px' : '56px')
+        await expect(header).toHaveCSS('padding-inline-start', mobile ? '16px' : '24px')
+        await expect(header).toHaveCSS('border-bottom-width', '1px')
+        if (mobile) await expect(header.getByRole('button', { name: /^返回/ })).toBeVisible()
+        assert.ok(await header.evaluate(el => el.scrollWidth <= el.clientWidth), target.path)
+      }
+      const chat = await openPage(page, projectPages[1])
+      if (mobile) {
+        await chat.getByRole('button', { name: /切换视图$/ }).click()
+        await page.getByRole('menuitemradio', { name: /任务看板/ }).click()
+      } else {
+        await chat.getByRole('tab', { name: /任务看板/ }).click()
+      }
+      await expect(page).toHaveURL(/tab=board/)
+    } finally {
+      await page.close()
+    }
+  })
+}

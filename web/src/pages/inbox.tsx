@@ -1,6 +1,6 @@
 import { Chip } from '@/components/ui/chip'
 import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
-import { PageHeaderAction, TopLevelMobileHeader } from '@/components/layout/top-level-mobile-header'
+import { PageHeaderAction, MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { Action, Badge, ListRow, Text } from '@/components/patterns'
 import { Markdown } from '@/components/chat/markdown'
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -285,8 +285,8 @@ export default function InboxPage() {
     <div className="inbox-page">
       <div className="inbox-top">
         {desktopHeader
-          ? <DesktopPageHeader layout="standard" testId="inbox-bar" title="公共收件箱" subtitle="跨项目待你决策、验收与处理的事项" actions={markReadAction} />
-          : <TopLevelMobileHeader testId="inbox-bar" title="公共收件箱" back="home" action={markReadAction} />}
+          ? <DesktopPageHeader testId="inbox-bar" title="公共收件箱" subtitle="跨项目待你决策、验收与处理的事项" actions={markReadAction} />
+          : <MobilePageHeader testId="inbox-bar" title="公共收件箱" back="home" actions={markReadAction} />}
         {desktop ? filterChips : (
           <div ref={filterRail} className="inbox-filter-rail" data-more-filters={moreFilters}>{filterChips}</div>
         )}
