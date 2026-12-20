@@ -57,11 +57,12 @@ try {
       await expect(mark.locator('svg')).toHaveCount(0)
       // T-613 C5 moved the PC PageHeader of the three tab pages to the h-14 step.
       assert.equal((await header.boundingBox()).height, 56, `${width}: desktop retains the target branch header`)
+      // T-614 C6 gives PC the same filter set as phones and a non-empty 已处理 group in the demo data.
       assert.deepEqual((await filters.getByRole('button').allTextContents()).map(label => label.replace(/ \(\d+\)$/, '')),
-        ['全部', '需你拍板', '异常与卡住'])
+        ['全部', '需你拍板', '异常与卡住', '其他通知', '已处理'])
       assert.deepEqual(await page.locator('.inbox-content section.inbox-group h2').evaluateAll(headings =>
         headings.map(heading => heading.textContent.replace(/\s*\(\d+\)$/, ''))),
-      ['需你拍板 / 确认', '异常与卡住', '其他通知'])
+      ['需你拍板 / 确认', '异常与卡住', '其他通知', '已处理'])
       await expect(firstCard.locator('.inbox-card-meta')).toBeVisible()
       await expect(firstCard.locator('.inbox-project')).toHaveText('雾汐标本馆')
       await expect(firstCard.getByRole('heading', { name: /^T-91022/ })).toBeVisible()

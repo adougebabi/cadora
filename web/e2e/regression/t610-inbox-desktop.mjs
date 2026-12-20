@@ -12,10 +12,11 @@ try {
     const card = page.locator('.inbox-card').first()
     const header = page.getByTestId('inbox-bar')
     await expect(card).toBeVisible()
+    // T-614 C6 gives PC the same filter set as phones and a non-empty 已处理 group in the demo data.
     assert.deepEqual((await filters.getByRole('button').allTextContents()).map(text => text.replace(/ \(\d+\)$/, '')),
-      ['全部', '需你拍板', '异常与卡住'])
+      ['全部', '需你拍板', '异常与卡住', '其他通知', '已处理'])
     assert.deepEqual((await page.locator('.inbox-group h2').allTextContents()).map(text => text.replace(/\s*\(\d+\)$/, '')),
-      ['需你拍板 / 确认', '异常与卡住', '其他通知'])
+      ['需你拍板 / 确认', '异常与卡住', '其他通知', '已处理'])
     await expect(page.getByTestId('inbox-notices').getByRole('button')).toHaveAttribute('aria-expanded', 'false')
     await expect(header.getByRole('button', { name: '全部标为已读' })).toBeVisible()
     await expect(header.getByText('跨项目待你决策、验收与处理的事项')).toBeVisible()
