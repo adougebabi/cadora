@@ -106,6 +106,7 @@ func (t *tools) defs() []provider.Tool {
 		fn("create_tasks", "直接建任务并派给开发 bot。超过 2 个任务或要先出设计的，先用 propose_tasks 出草案，他同意后用 confirm_draft 建，不要直接调这个", createTasksParams(map[string]any{
 			"direct_reason": map[string]any{"type": "string", "description": "超过 2 个任务或要先出设计、但他明确说了不用确认直接建时，填他的原话"},
 			"hotspot_ok":    map[string]any{"type": "string", "description": "目标在复盘后等他确认、工具拒绝了，而他在对话里已经明确说继续时，填他的原话"},
+			"precheck_ok":   map[string]any{"type": "string", "description": "派工前预检说某条检查跑不起来、而你确认命令没问题（比如任务本身会新建那个目录）时，一句话写明理由；填了就跳过预检"},
 		})),
 		fn("propose_tasks", "出任务草案给他确认：先用两三句话说打算怎么做（summary），任务列表会折叠在下面，并附一张「没问题，开工吧 / 再调整一下」的卡片。他同意前不会建任何任务。参数和 create_tasks 一样，多一个 summary", createTasksParams(map[string]any{
 			"summary": map[string]any{"type": "string", "description": "给他看的说明：打算怎么做、为什么这么拆、哪些先出原型。口语，两三句话，不要罗列任务编号"},
@@ -284,6 +285,7 @@ func (t *tools) run(name, args string) (string, string) {
 			Title        string
 			DirectReason string `json:"direct_reason"`
 			HotspotOK    string `json:"hotspot_ok"`
+			PrecheckOK   string `json:"precheck_ok"`
 			Tasks        []struct {
 				Title         string
 				Brief         string
@@ -412,6 +414,12 @@ func (t *tools) run(name, args string) (string, string) {
 			}
 			botNames = append(botNames, botName)
 			batch = append(batch, store.NewTask{DesignGroup: x.DesignGroup, Title: x.Title, Brief: x.Brief, Bot: bot, Pool: x.Bot == "", Criteria: crit, Module: x.Module, Areas: x.Areas, Platform: x.Platform, Deps: x.Deps, Parent: x.Parent, Checks: checks, Design: x.Design && designTask == "", DesignTask: designTask, DesignScope: scope, DesignReason: x.DesignReason, Images: pickImages(x.Images, recentImages), Priority: x.Priority, Size: x.Size, Labels: x.Labels, By: "pm"})
+		}
+		// Checks that certainly cannot run keep the whole batch out of the queue (deps may name each other).
+		if len(batch) > 0 && strings.TrimSpace(in.PrecheckOK) == "" {
+			if fails := t.precheckTasks(batch); len(fails) > 0 {
+				return jsonText(map[string]any{"error": precheckError(fails), "precheckFailed": fails, "created": []created{}}), ""
+			}
 		}
 		if len(batch) > 0 {
 			tasks, err := t.st.CreatePMTasks(t.projectID, in.Title, batch)
