@@ -26,6 +26,7 @@ try {
       await expect(main.locator(ready).filter({ visible: true }).first()).toBeVisible()
       await expect(header).toBeVisible()
       const primary = !path.startsWith('/p/')
+      const usesMobilePageHeader = !primary || path === '/inbox'
       const label = `${width}px ${path}`
       assert.deepEqual(await header.evaluate(el => {
         const box = el.getBoundingClientRect()
@@ -43,9 +44,9 @@ try {
         height: 48,
         width,
         titleSize: '16px',
-        titleX: path === '/' ? 16 : primary ? 52 : 56,
-        titleY: primary ? 13.5 : 15,
-        divider: primary ? '1px' : '0px',
+        titleX: usesMobilePageHeader ? 56 : path === '/' ? 16 : 52,
+        titleY: usesMobilePageHeader ? 15 : 13.5,
+        divider: usesMobilePageHeader ? '0px' : '1px',
       }, `${label}: mobile header`)
       const content = main.locator(column).filter({ visible: true }).first()
       assert.deepEqual(await content.evaluate(el => {

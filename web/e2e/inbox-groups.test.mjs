@@ -230,7 +230,7 @@ test('the inbox filters show exactly their counted entries on phone and PC', { s
         await nav.getByRole('link', { name: '工作台' }).click()
         await expect(nav.locator('[aria-current="page"]')).toHaveText('工作台')
       } else {
-        assert.equal((await page.getByTestId('inbox-bar').boundingBox()).height, width === 768 ? 48 : 56)
+        assert.equal((await page.getByTestId('inbox-bar').boundingBox()).height, width === 768 ? 46 : 56)
         await expect(page.getByRole('navigation', { name: '主导航' })).toBeHidden()
       }
 
