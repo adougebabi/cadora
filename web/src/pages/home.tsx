@@ -1,6 +1,8 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { UsersRound, ChevronDown, ChevronRight, Ellipsis, Plus, Search, Server } from 'lucide-react'
+import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
+import { Button } from '@/components/ui/button'
 import { PageTopBar, PageTopBarAction } from '@/components/layout/page-top-bar'
 import { ListSkeleton, ErrorState } from '@/components/common'
 import { Control, EmptyState, ListRow, Text } from '@/components/patterns'
@@ -14,8 +16,9 @@ import type { Conversation } from '@/lib/types'
 import { demoStorageKey } from '@/mock/config'
 
 export default function HomePage() {
-  const desktop = useIsDesktop('(min-width: 769px)')
-  return <Workbench desktop={desktop} />
+  const desktop = useIsDesktop()
+  const sidebar = useIsDesktop('(min-width: 769px)')
+  return <Workbench desktop={desktop} sidebar={sidebar} />
 }
 
 const collapsedKey = demoStorageKey('cadora.home.collapsed')
@@ -38,12 +41,13 @@ function formatUpdated(at: number, now = new Date()) {
   return date.getFullYear() === now.getFullYear() ? md : `${date.getFullYear()}/${md}`
 }
 
-function Workbench({ desktop }: { desktop: boolean }) {
+function Workbench({ desktop, sidebar }: { desktop: boolean; sidebar: boolean }) {
   const conversations = useConversations()
   const bots = useAllBots().data?.filter(b => !b.deleted)
   const [searching, setSearching] = useState(false)
   const [query, setQuery] = useState('')
   const searchInput = useRef<HTMLInputElement>(null)
+  const desktopSearchButton = useRef<HTMLButtonElement>(null)
   const restoreMenuFocus = useRef(false)
   const [collapsed, setCollapsed] = useState(readCollapsed)
 
@@ -54,6 +58,7 @@ function Workbench({ desktop }: { desktop: boolean }) {
   }
   function closeSearch() {
     restoreMenuFocus.current = true
+    if (desktop) desktopSearchButton.current?.focus()
     setSearching(false)
     setQuery('')
   }
@@ -91,10 +96,32 @@ function Workbench({ desktop }: { desktop: boolean }) {
   )
 
   return (
-    <div className="workbench min-h-svh">
-      <PageTopBar desktop={desktop} title="工作台" project="Cadora"
-        action={desktop && searching ? <>{search}{action}</> : action} search={desktop ? undefined : search} />
-      <div className="mx-auto max-w-2xl space-y-5 px-4 pt-2 pb-4">
+    <div className="workbench min-h-svh lg:min-h-full">
+      {desktop ? (
+        <div className="sticky top-0 z-20 bg-background">
+          <DesktopPageHeader title="工作台" subtitle="查看项目、智能体与最近消息" actions={
+            <div className="flex items-center gap-2">
+              <Button variant="ghost" size="sm" nativeButton={false} render={<Link to="/spaces" />}>
+                <Server />空间
+              </Button>
+              <Button ref={desktopSearchButton} type="button" variant="ghost" size="sm" iconOnly aria-label="搜索" onClick={() => setSearching(true)}>
+                <Search />
+              </Button>
+              <Button variant="primary" size="sm" iconOnly aria-label="新建项目" nativeButton={false} render={<Link to="/projects/new" />}>
+                <Plus />
+              </Button>
+            </div>
+          } />
+          {searching && <div className="reading-width flex items-center gap-2 border-b py-2">
+            {search}
+            <Button variant="ghost" size="sm" onClick={closeSearch}>取消</Button>
+          </div>}
+        </div>
+      ) : (
+        <PageTopBar desktop={sidebar} title="工作台" project="Cadora"
+          action={sidebar && searching ? <>{search}{action}</> : action} search={sidebar ? undefined : search} />
+      )}
+      <div className="mx-auto space-y-5 pb-4 max-lg:max-w-2xl max-lg:px-4 max-lg:pt-2 lg:reading-width lg:pt-4">
         {conversations.isPending && <ListSkeleton rows={4} />}
         {conversations.isError && conversations.data === undefined && <ErrorState onRetry={() => conversations.refetch()} />}
         {conversations.data && !groups.length &&

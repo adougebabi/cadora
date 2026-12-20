@@ -150,7 +150,7 @@ function ShellLayout({ children }: { children: ReactNode }) {
             {!collapsed && <Panel defaultSize={316} minSize={300} maxSize={400}>{nav}</Panel>}
             {!collapsed && <Separator className="w-1 hover:bg-ring/40 focus-visible:bg-ring/60" />}
             <Panel id="content" className="min-w-0">
-              <main className="relative h-full min-w-0 overflow-y-auto bg-background">
+              <main className="relative h-full min-w-0 overflow-y-auto bg-background lg:[scrollbar-gutter:stable] lg:[scrollbar-width:thin]">
                 <CurrentProject.Provider value={pid ?? recent}><ContentErrorBoundary resetKey={path}>{children}</ContentErrorBoundary></CurrentProject.Provider>
               </main>
             </Panel>
@@ -197,6 +197,7 @@ type NavigationProps = {
 
 function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavigate }: NavigationProps) {
   const { t } = useTranslation()
+  const desktopWorkbench = useIsDesktop()
   const [query, setQuery] = useState('')
   const [onlyActive, setOnlyActive] = useState(false)
   const [expandedById, setExpanded] = useState<Record<string, boolean>>({})
@@ -257,7 +258,10 @@ function ConversationList({ current, compact, mobile, onSearch, onToggle, onNavi
           {toggle}
           <Action variant="ghost" iconOnly aria-label="搜索 ⌘K" onClick={onSearch}><Search /></Action>
         </> : <>
-          <div className="rail-brand"><div><Boxes aria-hidden />Cadora</div>{toggle}</div>
+          <div className="rail-brand">
+            {desktopWorkbench ? <Link to="/" aria-label="Cadora 工作台"><Boxes aria-hidden />Cadora</Link> : <div><Boxes aria-hidden />Cadora</div>}
+            {toggle}
+          </div>
           <div className="flex items-center gap-2">
             <div className="rail-search">
               <Search aria-hidden />

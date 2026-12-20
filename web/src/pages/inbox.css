@@ -31,6 +31,16 @@
   padding: var(--ui-space-20) var(--ui-space-24) var(--ui-space-24);
 }
 
+@media (min-width: 64rem) {
+  .inbox-filters {
+    margin-inline: auto;
+  }
+
+  .inbox-content {
+    padding-inline: 0;
+  }
+}
+
 .inbox-group {
   display: grid;
   gap: var(--ui-space-8);

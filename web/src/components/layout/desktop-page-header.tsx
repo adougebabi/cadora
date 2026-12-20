@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
-import { desktopConversationHeaderStyles as styles } from './conversation-header-styles'
 
 export function DesktopPageHeader({ project, title, subtitle, actions, testId, className }: {
   project?: ReactNode
@@ -11,12 +10,17 @@ export function DesktopPageHeader({ project, title, subtitle, actions, testId, c
   className?: string
 }) {
   return (
-    <header data-testid={testId} className={cn(styles.row, className)}>
-      <div className={styles.titleBlock}>
-        <h1 className={styles.title}>{project ? <>{project} <span className={styles.titleSuffix}>/ {title}</span></> : title}</h1>
-        {subtitle && <p className="truncate text-xs text-muted-foreground">{subtitle}</p>}
+    <header data-testid={testId} data-page-header="desktop" data-page-top-bar="desktop" className={cn(
+      'flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 bg-background px-4 lg:h-14 lg:flex-nowrap lg:justify-between lg:border-b lg:border-[var(--border-default)] lg:bg-[var(--bg-surface)] lg:px-(--ui-space-24)',
+      className,
+    )}>
+      <div className="min-w-0 flex-1 basis-40 lg:basis-0">
+        <h1 className="truncate text-[15px] font-semibold lg:text-(length:--ui-text-2) lg:leading-5" title={title}>
+          {project ? <>{project} <span className="font-normal text-muted-foreground">/ {title}</span></> : title}
+        </h1>
+        {subtitle && <div className="truncate text-(length:--ui-text-3) leading-4 text-muted-foreground">{subtitle}</div>}
       </div>
-      {actions && <div className={cn(styles.actions, 'max-w-full flex-wrap')}>{actions}</div>}
+      {actions && <div className="flex min-w-0 max-w-full flex-wrap items-center text-muted-foreground [&_[data-slot=button]:not([data-button-variant])]:rounded-full [&_svg]:size-[18px]">{actions}</div>}
     </header>
   )
 }
