@@ -1,7 +1,7 @@
 // cadora: T-613 C1
 // cadora: T-613 C4
-// Phone top bars of the workbench, inbox and settings share one 48px step with a 1px divider,
-// whatever sits on the left (back arrow or not) and right (one action, a search field or nothing).
+// Workbench and settings share a 48px top bar with a 1px divider.
+// T-623 aligns the inbox with the project chat header.
 // The settings underline tabs share the content cards' left/right edges, with one spacing step below.
 import assert from 'node:assert/strict'
 import { chromium, expect } from '@playwright/test'
@@ -9,13 +9,12 @@ import { chromium, expect } from '@playwright/test'
 const base = process.argv[2].replace(/\/$/, '')
 const pages = [
   { name: '工作台', path: '/#/' },
-  { name: '收件箱', path: '/#/inbox', title: '公共收件箱' },
   { name: '设置', path: '/#/settings' },
 ]
 
 const browser = await chromium.launch()
 try {
-  for (const width of [390, 500, 768]) {
+  for (const width of [375, 390, 500, 768]) {
     const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: true, reducedMotion: 'reduce' })
     const barFor = title => page.getByRole('main').locator('header').filter({
       has: page.getByRole('heading', { level: 1, name: title, exact: true }),
@@ -37,7 +36,7 @@ try {
     const bars = []
     for (const target of pages) {
       await page.goto(`${base}${target.path}`)
-      const bar = barFor(target.title ?? target.name)
+      const bar = barFor(target.name)
       await expect(bar, `${width}px ${target.name}`).toBeVisible()
       bars.push({ name: target.name, ...await measure(bar) })
     }
@@ -63,6 +62,15 @@ try {
       const { name: _, ...expected } = reference
       assert.deepEqual(rest, expected, `${width}px ${name} top bar matches the workbench`)
     }
+
+    await page.goto(`${base}/#/p/cadora/group`)
+    const group = barFor('cadora · 项目组')
+    await expect(group).toBeVisible()
+    const groupGeometry = await measure(group)
+    await page.goto(`${base}/#/inbox`)
+    const inbox = barFor('公共收件箱')
+    await expect(inbox).toBeVisible()
+    assert.deepEqual(await measure(inbox), groupGeometry, `${width}px: inbox top bar matches the project chat`)
 
     // C4: settings tabs share the content edges, no doubled spacing under the underline.
     await page.goto(`${base}/#/settings`)
