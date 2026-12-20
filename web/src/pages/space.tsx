@@ -48,7 +48,7 @@ export default function SpacesPage() {
   return (
     <div className="min-h-full bg-[var(--ui-surface-1)]">
       {desktop ? (
-        <DesktopPageHeader compact className="sticky top-0 z-20" project="cadora" title={t('spaces.title')} subtitle="智能体槽位与空间资源"
+        <DesktopPageHeader className="sticky top-0 z-20" project="cadora" title={t('spaces.title')} subtitle="智能体槽位与空间资源"
           actions={
             <Action variant="ghost" iconOnly nativeButton={false} aria-label="用户设置" render={<Link to="/settings" />}>
               <Settings />
