@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { Bell, Check, CheckCheck, ChevronDown, CircleAlert, ClipboardCheck, GitMerge } from 'lucide-react'
+import { Bell, Check, CheckCheck, ChevronDown, ChevronRight, CircleAlert, ClipboardCheck, GitMerge } from 'lucide-react'
 import { EmptyState, ListSkeleton, QueryView, TimeAgo } from '@/components/common'
 import { useDecide, useInbox, useMarkInboxRead, useMessages, useProjects, useResolveInbox, useReviewProposal, useTaskAction } from '@/lib/queries'
 import { replaceUtcWithBeijing } from '@/lib/wait-reason'
@@ -188,7 +188,7 @@ export default function InboxPage() {
   const [selectedFilter, setFilter] = useState<InboxFilter>('all')
   const [demoHistory] = useState(() => demoInboxHistory?.() ?? [])
   const storedIds = new Set(storedHistory.map(entry => entry.item.id))
-  const handled = desktop ? storedHistory : [...storedHistory, ...demoHistory.filter(entry => !storedIds.has(entry.item.id))]
+  const handled = [...storedHistory, ...demoHistory.filter(entry => !storedIds.has(entry.item.id))]
   const [historyOpen, setHistoryOpen] = useState(true)
   const [noticesExpanded, setNoticesExpanded] = useState<boolean>()
   const filterRail = useRef<HTMLDivElement>(null)
@@ -196,7 +196,7 @@ export default function InboxPage() {
   const markRead = useMarkInboxRead()
   // Show the read mark immediately and remove it if the server rejects the write.
   const [marked, setMarked] = useState<ReadonlySet<string>>(() => new Set())
-  const filter = desktop && (selectedFilter === 'notices' || selectedFilter === 'handled') ? 'all' : selectedFilter
+  const filter = selectedFilter
   const items = inbox.data ?? []
   const liveIds = new Set(items.map(item => item.id))
   // An item can return to the inbox after another failed attempt.
@@ -208,22 +208,19 @@ export default function InboxPage() {
     { id: 'decisions', title: '需你拍板 / 确认', items: decisions },
     { id: 'exceptions', title: '异常与卡住', items: exceptions },
   ] as const
-  const desktopFilters = [
+  // PC and phone share one filter set, so every group has an entry on both ends.
+  const filters = [
     { id: 'all', label: '全部', count: items.length + history.length },
     { id: 'decisions', label: '需你拍板', count: decisions.length },
     { id: 'exceptions', label: '异常与卡住', count: exceptions.length },
-  ] as const
-  const mobileFilters = [
-    ...desktopFilters,
     { id: 'notices', label: '其他通知', count: notices.length },
     { id: 'handled', label: '已处理', count: history.length },
   ] as const
-  const filters = desktop ? desktopFilters : mobileFilters
   const visibleGroups = groups.filter(group => (filter === 'all' || filter === group.id) && group.items.length > 0)
   const noticesOpen = noticesExpanded ?? !desktop
   const filterCount = filters.find(item => item.id === filter)?.count ?? 0
-  const showEmptyGroup = desktop
-    ? !visibleGroups.length && (filter !== 'all' || (!history.length && !notices.length))
+  const showEmptyGroup = desktop && filter === 'all'
+    ? !visibleGroups.length && !history.length && !notices.length
     : filterCount === 0
   const allCountDetail = `全部条目包含 ${history.length} 条已处理事项`
   const countsReady = inbox.data !== undefined
@@ -234,7 +231,7 @@ export default function InboxPage() {
   useEffect(() => {
     const rail = filterRail.current
     const scroller = rail?.querySelector('[data-ui-chips]')
-    if (desktop || !scroller) return
+    if (!scroller) return
     const measure = () => setMoreFilters(scroller.scrollWidth - scroller.clientWidth - scroller.scrollLeft > 1)
     const observer = new ResizeObserver(measure)
     observer.observe(scroller)
@@ -244,7 +241,7 @@ export default function InboxPage() {
       observer.disconnect()
       scroller.removeEventListener('scroll', measure)
     }
-  }, [desktop, countKey, countsReady])
+  }, [countKey, countsReady])
 
   function markAllRead() {
     const ids = unread.map(item => item.id)
@@ -285,9 +282,11 @@ export default function InboxPage() {
       <div className="inbox-top">
         <PageTopBar desktop={desktopHeader} testId="inbox-bar" title="公共收件箱" subtitle="跨项目待你决策、验收与处理的事项"
           back="home" action={markReadAction} />
-        {desktop ? filterChips : (
-          <div ref={filterRail} className="inbox-filter-rail" data-more-filters={moreFilters}>{filterChips}</div>
-        )}
+        <div ref={filterRail} className="inbox-filter-rail" data-more-filters={moreFilters}>
+          {filterChips}
+          {/* Cue that more filters sit past the right edge; it goes away once the row is scrolled to its end. */}
+          {moreFilters && <span className="inbox-filter-more" data-scroll-hint="right" aria-hidden><ChevronRight /></span>}
+        </div>
       </div>
 
       <div className="inbox-content lg:reading-width">

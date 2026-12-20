@@ -65,16 +65,11 @@ export function createInboxItems(tasks: Task[], now = Date.now()): InboxItem[] {
 
 export function createInboxHistory(now = Date.now()) {
   if (inboxMode() === 'empty') return []
-  const at = now - 4 * 3_600_000
-  const item: InboxItem = {
-    id: 'merge:archive-index',
-    kind: 'merge',
-    projectId: 'mist-tide',
-    title: '展区归档索引已更新',
-    detail: '新索引已合并到发布分支。',
-    at,
-    read: true,
-    actions: [],
-  }
-  return [{ item, outcome: '已合并', at }]
+  const hr = (n: number) => now - n * 3_600_000
+  const entry = (item: Omit<InboxItem, 'read' | 'actions'>, outcome: string) => ({ item: { ...item, read: true, actions: [] }, outcome, at: item.at })
+  return [
+    entry({ id: 'merge:archive-index', kind: 'merge', projectId: 'mist-tide', title: '展区归档索引已更新', detail: '新索引已合并到发布分支。', at: hr(4) }, '已合并'),
+    entry({ id: 'prototype:T-91012', kind: 'prototype', projectId: 'mist-tide', taskId: 'T-91012', title: 'T-91012 展柜标签排版原型（第 3 版）', detail: '第三版统一了展柜标签的字号与留白。', at: hr(6) }, '已批准'),
+    entry({ id: 'decision:D-5', kind: 'decision', projectId: 'cadora', title: 'T-91090 草稿保存失败时保留本地副本', detail: '选择先保留本地副本，再排查同步接口。', at: hr(9) }, '已选择：保留本地副本'),
+  ]
 }

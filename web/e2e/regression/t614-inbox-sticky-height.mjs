@@ -1,0 +1,60 @@
+// cadora: T-614 C1
+// 手机宽度打开公共收件箱：吸顶区（标题行 + 筛选行）总高不超过可见视口的 12%。
+// 刘海屏（PWA，viewport-fit=cover）的状态栏与底部横条安全区由系统占用，不算吸顶区也不算可见视口：
+// 吸顶区高度 = .inbox-top 高度 − 顶栏为安全区垫的高度，可见视口 = innerHeight − 上下安全区。
+import assert from 'node:assert/strict'
+import { chromium, expect } from '@playwright/test'
+
+const base = (process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
+
+// [宽, 高, 顶部安全区, 底部安全区]：常见刘海屏 PWA、普通浏览器与较矮的安卓屏。
+const phones = [
+  [390, 844, 47, 34],
+  [390, 844, 0, 0],
+  [375, 812, 44, 34],
+  [430, 932, 59, 34],
+  [500, 844, 0, 0],
+  [360, 740, 24, 0],
+  [390, 700, 0, 0],
+]
+
+const browser = await chromium.launch()
+try {
+  for (const [width, height, top, bottom] of phones) {
+    const label = `${width}x${height} inset ${top}/${bottom}`
+    const page = await browser.newPage({ viewport: { width, height }, hasTouch: true, reducedMotion: 'reduce' })
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top, bottom, left: 0, right: 0 } })
+    await page.goto(`${base}/#/inbox`)
+    const sticky = page.locator('.inbox-top')
+    const filters = page.getByRole('group', { name: '筛选收件箱' })
+    await expect(page.locator('.inbox-card').first()).toBeVisible()
+    await expect(filters.getByRole('button').first()).toBeVisible()
+
+    const m = await sticky.evaluate(el => {
+      const header = el.querySelector('header')
+      const padTop = parseFloat(getComputedStyle(header).paddingTop) || 0
+      const rect = el.getBoundingClientRect()
+      const filters = el.querySelector('[role="group"]').getBoundingClientRect()
+      return { height: rect.height, padTop, top: rect.top, filtersTop: filters.top, headerBottom: header.getBoundingClientRect().bottom }
+    })
+    const rows = m.height - m.padTop
+    const visible = height - top - bottom
+    const ratio = rows / visible
+    assert.ok(ratio <= 0.12, `${label}: sticky title + filter rows take ${rows.toFixed(1)}px of ${visible}px (${(ratio * 100).toFixed(1)}%), over 12%`)
+    // Both rows are really inside the sticky area (the filter row was not pushed out to cheat the height).
+    assert.ok(m.filtersTop >= m.headerBottom - 1 && m.filtersTop < m.top + m.height, `${label}: filter row sits inside the sticky area under the title row`)
+
+    // It stays pinned and the same height while the list scrolls.
+    const after = await page.locator('main').evaluate(main => {
+      main.scrollTop = main.scrollHeight
+      const r = main.querySelector('.inbox-top').getBoundingClientRect()
+      return { top: r.top, height: r.height, scrolled: main.scrollTop }
+    })
+    assert.ok(after.scrolled > 0 && after.top === 0 && Math.abs(after.height - m.height) < 0.5, `${label}: sticky area stays pinned at the same height`)
+    await page.close()
+  }
+  console.log('ok t614-inbox-sticky-height')
+} finally {
+  await browser.close()
+}
