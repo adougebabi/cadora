@@ -1,12 +1,13 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { Link, Navigate } from '@tanstack/react-router'
-import { Boxes, UsersRound, ChevronDown, ChevronRight, Plus, Search, Server } from 'lucide-react'
-import { NavigationMenu } from '@/components/layout/menu'
+import { Link } from '@tanstack/react-router'
+import { UsersRound, ChevronDown, ChevronRight, Ellipsis, Plus, Search, Server } from 'lucide-react'
+import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
+import { PageHeaderAction, MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { ListSkeleton, ErrorState } from '@/components/common'
-import { Action, Control, EmptyState, ListRow, Text } from '@/components/patterns'
-import { Button } from '@/components/ui/button'
+import { Control, EmptyState, ListRow, Text } from '@/components/patterns'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { BotAvatar, MemberAvatar, PmUnreadDot, TeamAvatar } from '@/components/bot/avatar'
-import { useAllBots, useConversations, useProjects } from '@/lib/queries'
+import { useAllBots, useConversations } from '@/lib/queries'
 import { MobileBotSlots } from '@/components/space/bot-slots'
 import { useSlotSnapshot } from '@/lib/slots'
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -14,18 +15,8 @@ import type { Conversation } from '@/lib/types'
 import { demoStorageKey } from '@/mock/config'
 
 export default function HomePage() {
-  // Same breakpoint as the shell: phones and tablets get the workbench, desktop has the sidebar.
   const desktop = useIsDesktop('(min-width: 769px)')
-  return desktop ? <DesktopHome /> : <Workbench />
-}
-
-function DesktopHome() {
-  const projects = useProjects()
-  if (projects.isPending) return <ListSkeleton rows={4} />
-  if (projects.isError && projects.data === undefined) return <ErrorState onRetry={() => projects.refetch()} />
-  const project = projects.data?.[0]
-  if (!project) return <><NavigationMenu /><EmptyState scope="page" reason="new" title="还没有项目" detail="在侧栏点击加号新建项目" /></>
-  return <Navigate to="/p/$pid/group" params={{ pid: project.id }} search={{ tab: 'board' }} replace />
+  return <Workbench desktop={desktop} />
 }
 
 const collapsedKey = demoStorageKey('cadora.home.collapsed')
@@ -48,12 +39,13 @@ function formatUpdated(at: number, now = new Date()) {
   return date.getFullYear() === now.getFullYear() ? md : `${date.getFullYear()}/${md}`
 }
 
-function Workbench() {
+function Workbench({ desktop }: { desktop: boolean }) {
   const conversations = useConversations()
   const bots = useAllBots().data?.filter(b => !b.deleted)
   const [searching, setSearching] = useState(false)
   const [query, setQuery] = useState('')
   const searchInput = useRef<HTMLInputElement>(null)
+  const restoreMenuFocus = useRef(false)
   const [collapsed, setCollapsed] = useState(readCollapsed)
 
   function toggle(pid: string) {
@@ -62,6 +54,7 @@ function Workbench() {
     try { localStorage.setItem(collapsedKey, JSON.stringify(next)) } catch { /* Private browsing */ }
   }
   function closeSearch() {
+    restoreMenuFocus.current = true
     setSearching(false)
     setQuery('')
   }
@@ -75,35 +68,37 @@ function Workbench() {
     return { pid, name: group.title.split(' · ')[0], group, pm: list.find(c => c.kind === 'pm' && c.projectId === pid) }
   }).filter(p => !term || [p.name, p.group.preview, p.pm?.preview ?? ''].join(' ').toLowerCase().includes(term))
 
+  const search = searching && (
+    <Control kind="input" ref={searchInput} autoFocus type="search" className="min-h-0! max-w-sm" aria-label="搜索项目或消息" placeholder="搜索项目或消息"
+      value={query} onChange={event => setQuery(event.target.value)}
+      onKeyDown={event => { if (event.key === 'Escape') closeSearch() }} />
+  )
+  const action = searching ? <PageHeaderAction onClick={closeSearch}>取消</PageHeaderAction> : (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<PageHeaderAction aria-label="工作台操作" ref={button => {
+        if (button && restoreMenuFocus.current) {
+          restoreMenuFocus.current = false
+          button.focus()
+        }
+      }} />}>
+        <Ellipsis aria-hidden />操作
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-36">
+        <DropdownMenuItem onClick={() => setSearching(true)}><Search aria-hidden />搜索</DropdownMenuItem>
+        <DropdownMenuItem render={<Link to="/spaces" />}><Server aria-hidden />空间</DropdownMenuItem>
+        <DropdownMenuItem render={<Link to="/projects/new" />}><Plus aria-hidden />新建项目</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+
   return (
     <div className="workbench min-h-svh">
-      <header className="pt-safe sticky top-0 z-20 bg-background/90 backdrop-blur-md">
-        {searching ? (
-          <div className="mx-auto flex h-12 max-w-2xl items-center gap-2 px-3 md:h-14">
-            <Control kind="input" ref={searchInput} autoFocus type="search" aria-label="搜索项目或消息" placeholder="搜索项目或消息"
-              value={query} onChange={event => setQuery(event.target.value)}
-              onKeyDown={event => { if (event.key === 'Escape') closeSearch() }} />
-            <Action variant="ghost" onClick={closeSearch}>取消</Action>
-          </div>
-        ) : (
-          <div className="mx-auto flex h-12 max-w-2xl items-center justify-between gap-2 ps-4 pe-3 md:h-14">
-            <div className="flex items-center gap-2 text-[19px] font-semibold tracking-tight">
-              <Boxes aria-hidden className="size-6 text-primary-ink" strokeWidth={1.75} />Cadora
-            </div>
-            <div className="flex items-center gap-2">
-              <Button variant="ghost" size="sm" nativeButton={false} render={<Link to="/spaces" />}>
-                <Server />空间
-              </Button>
-              <Button type="button" variant="ghost" size="sm" iconOnly aria-label="搜索" onClick={() => setSearching(true)}>
-                <Search />
-              </Button>
-              <Button variant="primary" size="sm" iconOnly aria-label="新建项目" nativeButton={false} render={<Link to="/projects/new" />}>
-                <Plus />
-              </Button>
-            </div>
-          </div>
-        )}
-      </header>
+      <div className="sticky top-0 z-20">
+        {desktop
+          ? <DesktopPageHeader title="工作台" project="Cadora"
+              actions={searching ? <div className="flex items-center gap-2">{search}{action}</div> : action} />
+          : <MobilePageHeader title="工作台" back={false} search={search} actions={action} />}
+      </div>
       <div className="mx-auto max-w-2xl space-y-5 px-4 pt-2 pb-4">
         {conversations.isPending && <ListSkeleton rows={4} />}
         {conversations.isError && conversations.data === undefined && <ErrorState onRetry={() => conversations.refetch()} />}

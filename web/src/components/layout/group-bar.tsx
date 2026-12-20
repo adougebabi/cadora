@@ -5,7 +5,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenu
 import { BookOpen, ChevronDown, ClipboardList, MessageSquare } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { GroupView } from '@/store/ui'
-import { desktopConversationHeaderStyles } from '@/components/layout/conversation-header-styles'
+import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
 
 export const PROJECT_VIEWS: { value: GroupView; label: string; icon: typeof MessageSquare }[] = [
   { value: 'chat', label: '群聊', icon: MessageSquare },
@@ -17,17 +17,15 @@ export function DesktopProjectBar({name, view, onChange, boardCount, online, kno
   name: string; view: GroupView; onChange: (view: GroupView) => void
   boardCount?: number; online?: number; knowledgeCount?: number; actions: ReactNode
 }) {
-  const styles = desktopConversationHeaderStyles
   return (
-    <header data-testid="group-bar" className={styles.row}>
-      <div className={styles.titleBlock}>
-        <h1 className={styles.title}>{name} <span className={styles.titleSuffix}>/ {view ? '项目组' : '空间'}</span></h1>
-        <div className={styles.subtitle}>
-          <span className={cn('size-1.5 rounded-full', online ? 'bg-running-ink' : 'bg-muted-foreground')}/>
+    <DesktopPageHeader testId="group-bar" project={name} title="项目组"
+      subtitle={
+        <div className="flex items-center gap-1.5">
+          <span className={cn('size-1.5 rounded-full', online ? 'bg-running-ink' : 'bg-muted-foreground')} />
           在线智能体 {online ?? '未知'}
         </div>
-      </div>
-      {view === 'knowledge' ? (
+      }
+      navigation={view === 'knowledge' ? (
         <DropdownMenu>
           <DropdownMenuTrigger render={<Action variant="ghost" size="compact" aria-label="切换项目视图" />}>
             <BookOpen aria-hidden />项目知识<ChevronDown aria-hidden />
@@ -57,7 +55,7 @@ export function DesktopProjectBar({name, view, onChange, boardCount, online, kno
           />
         </nav>
       )}
-      <div className={styles.actions}>{actions}</div>
-    </header>
+      actions={actions}
+    />
   )
 }
