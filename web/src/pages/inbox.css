@@ -12,10 +12,6 @@
   background: var(--ui-surface-1);
 }
 
-.inbox-mark-read[data-pattern-action] {
-  white-space: nowrap;
-}
-
 .inbox-filters {
   margin-inline: var(--ui-space-24);
   padding-block: var(--ui-space-4);
@@ -264,7 +260,6 @@
 
 @media (width < 768px) {
   .tab-shell:has(> main > .inbox-page) {
-    padding-block-start: env(safe-area-inset-top);
     background: var(--ui-surface-1);
   }
 
@@ -277,16 +272,6 @@
     /* Reserve the title row and the filter rail's lower edge. */
     --inbox-filter-budget: calc(12dvh - var(--spacing) * 12 - 1px);
     border-block-end: 1px solid var(--ui-transparent);
-  }
-
-  .inbox-top [data-mobile-page-header] {
-    position: static;
-    padding-block-start: 0;
-  }
-
-  .inbox-top [data-mobile-page-header] [data-pattern-action] {
-    --button-height: var(--ui-control-h-touch);
-    min-inline-size: var(--ui-control-h-touch);
   }
 
   .inbox-filter-rail {

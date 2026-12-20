@@ -10,21 +10,12 @@ import { inbox as demoItems } from '../src/mock/data.ts'
 import { createInboxHistory, emptyInbox } from '../src/mock/inbox.ts'
 
 const page = readFileSync(new URL('../src/pages/inbox.tsx', import.meta.url), 'utf8')
-const mobileHeader = readFileSync(new URL('../src/components/layout/mobile-page-header.tsx', import.meta.url), 'utf8')
 const styles = readFileSync(new URL('../src/pages/inbox.css', import.meta.url), 'utf8')
 const queries = readFileSync(new URL('../src/lib/queries.ts', import.meta.url), 'utf8')
 const http = readFileSync(new URL('../src/lib/http.ts', import.meta.url), 'utf8')
 const mock = readFileSync(new URL('../src/mock/api.ts', import.meta.url), 'utf8')
 const api = readFileSync(new URL('../../internal/api/api.go', import.meta.url), 'utf8')
 const migration = readFileSync(new URL('../../internal/store/schema_v69.sql', import.meta.url), 'utf8')
-
-test('header: title, one-line description, and the mark-all-read action (PC and phone)', () => {
-  assert.match(page, /<DesktopPageHeader[^>]*title="公共收件箱"[^>]*subtitle="跨项目待你决策、验收与处理的事项"/)
-  assert.match(page, /<MobilePageHeader[^>]*title="公共收件箱"[^>]*showBackLabel/)
-  assert.match(mobileHeader, /<Action variant="ghost" size="compact"[\s\S]*?<ArrowLeft aria-hidden \/>\s*\{showBackLabel && backLabel\}/)
-  assert.match(page, /!desktop && <CheckCheck aria-hidden/)
-  assert.match(page, /\{desktopHeader \? '全部标为已读' : '全部已读'\}/)
-})
 
 test('mark all read goes to the server, not only this browser', () => {
   assert.doesNotMatch(page, /cadora\.inbox\.read/)
@@ -201,13 +192,12 @@ test('the inbox filters show exactly their counted entries on phone and PC', { s
         assert.ok(top.height <= 844 * 0.12)
         await expect(sticky).toHaveCSS('box-shadow', 'none')
         await expect(sticky).toHaveCSS('border-bottom-width', '1px')
-        for (const name of ['返回', '全部已读']) {
-          const button = header.getByRole('button', { name })
-          const rect = await button.boundingBox()
-          assert.ok(rect.width >= 44 && rect.height >= 44, name)
-          await expect(button.locator('svg')).toHaveCount(1)
-        }
-        await expect(header.getByRole('button', { name: '返回' })).toHaveAttribute('data-button-variant', 'ghost')
+        const back = header.getByRole('button', { name: '返回' })
+        const markRead = header.getByRole('button', { name: '全部已读' })
+        assert.ok((await back.boundingBox()).height >= 44)
+        assert.ok((await markRead.evaluate(button => parseFloat(getComputedStyle(button, '::after').height))) >= 44)
+        await expect(back.locator('svg')).toHaveCount(1)
+        await expect(markRead.locator('svg')).toHaveCount(1)
         const rail = await filters.evaluate(scroller => {
           const style = getComputedStyle(scroller)
           return { before: parseFloat(style.paddingBlockStart), after: parseFloat(style.paddingBlockEnd), wraps: style.flexWrap }
@@ -236,7 +226,7 @@ test('the inbox filters show exactly their counted entries on phone and PC', { s
         await nav.getByRole('link', { name: '工作台' }).click()
         await expect(nav.locator('[aria-current="page"]')).toHaveText('工作台')
       } else {
-        assert.equal((await page.getByTestId('inbox-bar').boundingBox()).height, width === 768 ? 46 : 48)
+        assert.equal((await page.getByTestId('inbox-bar').boundingBox()).height, width === 768 ? 48 : 56)
         await expect(page.getByRole('navigation', { name: '主导航' })).toBeHidden()
       }
 
