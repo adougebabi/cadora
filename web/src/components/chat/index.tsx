@@ -910,6 +910,7 @@ function TextBubble({ m, task, lookup, onTaskClick, compact, highlighted }: Mess
     )
   }
   const images = m.images ?? []
+  const waitingForText = m.conversationId.startsWith('pm:') && m.streaming && m.text.trim() === ''
   const hasText = m.text.trim() !== '' || !!m.detail || !!m.to || !!m.taskId || !!m.streaming
   // The task id already shows as a chip when the text names it; only add the trailing link when it does not.
   const trailRef = m.taskId && !new RegExp(`\\b${m.taskId}\\b`).test(m.text) && <TaskChip id={m.taskId} task={task} bot={task?.botId ? lookup(task.botId) : undefined} onClick={onTaskClick} />
@@ -928,8 +929,13 @@ function TextBubble({ m, task, lookup, onTaskClick, compact, highlighted }: Mess
       busy={m.streaming}
     >
       {images.length > 0 && <BubbleImages images={images} tone="card" />}
+      {waitingForText && (
+        <p className="hidden min-h-(--ui-control-h) min-w-32 items-center px-(--ui-space-16) text-muted-foreground lg:flex">
+          等待回复…
+        </p>
+      )}
       {hasText && (
-        <div className={compact ? '' : cn('px-3.5', images.length > 0 ? 'pt-0.5 pb-2' : 'py-2')} data-streaming={m.streaming || undefined}>
+        <div className={cn(!compact && ['px-3.5', images.length > 0 ? 'pt-0.5 pb-2' : 'py-2'], waitingForText && 'lg:hidden')} data-streaming={m.streaming || undefined}>
           <MessageBody message={m} compact={compact}>
             <Markdown
               text={m.text}
