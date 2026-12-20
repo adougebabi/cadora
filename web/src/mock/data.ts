@@ -164,18 +164,18 @@ const investigation = {
 }
 
 const filterInvestigation = {
-  id: 'T-246', title: '切换项目旧的保留标签筛选',
-  conclusion: '两个项目只剩了一组筛选条件，切换项目时自动清空旧标签。',
-  reproduction: '切换项目时可稳定复现旧标签残留',
+  id: 'T-246', title: '切换项目后仍保留标签筛选',
+  conclusion: '两个项目共用一组标签筛选条件，切换项目时需要清空旧标签。',
+  reproduction: '在一个项目选中标签，切到另一个项目后，旧标签仍参与筛选。',
 }
 
 const filterEvidence = [
-  { id: 'T-244', title: '核对项目标签筛选规范', label: '读完规' },
-  { id: 'T-245', title: '确认项目切换时的筛选状态', label: '待代码确' },
+  { id: 'T-244', title: '核对项目标签筛选规范', label: '核对标签筛选规范' },
+  { id: 'T-245', title: '确认项目切换时的筛选状态', label: '复现项目切换后的筛选残留' },
 ]
 const filterFollowUp = { id: 'T-247', title: '切换项目时清空旧标签筛选' }
 
-const cueClipsPlanSummary = '新增收录后 2 个采集接口'
+const cueClipsPlanSummary = '新增消息摘录表和两个摘录接口，重复摘录时返回同一条记录。'
 
 export const tasks: Task[] = [
   guideDecisionTask,
@@ -231,9 +231,9 @@ export const tasks: Task[] = [
     criteria: [], reworkCount: 0, updatedAt: min(2), flags: [],
   },
   {
-    id: 'T-60', projectId: 'cadora', kind: 'plan', title: '消息收敛后继续技术方案', state: 'awaiting_approval', botId: 'cad-plan',
+    id: 'T-60', projectId: 'cadora', kind: 'plan', title: '消息摘录后端技术方案', state: 'awaiting_approval', botId: 'cad-plan',
     priority: 'medium', size: 'large', queuePos: 6, designReason: '要加表和两个接口，改了不好回头',
-    criteria: [{ id: 'C1', text: '当摘录一条记录时，应能在摘录册里看到' }], deps: [], reworkCount: 0, updatedAt: min(4), flags: [],
+    criteria: [{ id: 'C1', text: '摘录消息后可在摘录册查看，重复摘录同一条消息只保留一条记录。' }], deps: [], reworkCount: 0, updatedAt: min(4), flags: [],
     plan: {
       version: 2, runId: 'R-60-2', model: 'opus', effort: 'high', costUSD: 1.55, created: min(4),
       plan: {
@@ -248,7 +248,7 @@ export const tasks: Task[] = [
         data: [{ entity: 'cue_clips', change: '新表', migration: 'demo_cue_index.sql 建表加索引', rollback: 'DROP TABLE cue_clips' }],
         areas: ['demo/notes/', 'demo/index/'],
         risks: [
-          { risk: '旧项目的收藏数据需等待验证', level: 'medium' },
+          { risk: '旧项目的收藏数据迁移需要单独验证', level: 'medium' },
           { risk: '消息被删除后摘录失去来源', level: 'medium', mitigation: '外键 ON DELETE CASCADE' },
         ],
         tasks: [
@@ -561,24 +561,20 @@ function favoriteDesign(conversationId: string, at: number): Message {
       site: true, screenshots: designShots(2), note: '摘录操作位于长按菜单，撤下摘录后 5 秒内可以撤销。' }
 }
 
-function reviewMessages(conversationId: string): Message[] {
-  return [
-    { id: conversationId + '-report', conversationId, author: 'bot:cad-dev', at: min(conversationId.startsWith('group:') ? 0.006 : 1.69),
-      kind: 'investigation', taskId: investigation.id, title: investigation.title,
-      // The group copy is an older report: no reproduction line and nothing routed yet.
-      report: { conclusion: investigation.conclusion, evidence_level: 'code',
-        ...(conversationId === 'pm:cadora' && { reproduction: '切换项目时可稳定复现旧批次残留' }),
-        evidence: [{ file: 'demo-ui/board/batch-filter.tsx', note: '批次选择存在全局状态里，没有按项目分开' }] },
-      routed: conversationId === 'pm:cadora' ? { tasks: ['T-91247'], decisions: [], memories: [] } : undefined },
-    { id: conversationId + '-commit', conversationId, author: 'bot:cad-dev', at: min(1.6), kind: 'result', phase: 'result', taskId: 'T-91048',
-      headline: '已提交批次过滤的修改。', commit: { count: 2, branch: 'cadora/T-91048', sha: 'dbe41bc',
-        ...(conversationId === 'group:cadora' && {
-          verifierId: 'cad-qa', verifierLabel: '验收-1', cleanup: { directories: 1, releasedMB: 1095.5 },
-        }),
-        files: [
+function batchFilterCommit(conversationId: string): Message {
+  return {
+    id: conversationId + '-commit', conversationId, author: 'bot:cad-dev', at: min(1.6), kind: 'result', phase: 'result', taskId: 'T-91048',
+    headline: '已提交批次过滤的修改。',
+    commit: {
+      count: 2, branch: 'cadora/T-91048', sha: 'dbe41bc',
+      ...(conversationId === 'group:cadora' && {
+        verifierId: 'cad-qa', verifierLabel: '验收-1', cleanup: { directories: 1, releasedMB: 1095.5 },
+      }),
+      files: [
         { path: 'demo-ui/board/batch-filter.tsx', added: 12, deleted: 4 }, { path: 'demo-ui/navigation/workspaces.tsx', added: 6, deleted: 1 },
-      ] } },
-  ]
+      ],
+    },
+  }
 }
 
 const dispatchMinutes: Record<string, number> = { 'T-91092': 12, 'T-91108': 8, 'T-91119': 6 }
@@ -619,7 +615,7 @@ export const messages: Message[] = [
       taskIds: ['T-91048'], runId: 'R-91048-dev', reason: '本地暂停已到期', released: { at: min(2.4), manual: false, requeued: ['T-91048'] },
     } },
   { id: 'cad-assign', estimatedMinutes: 7, conversationId: 'group:cadora', author: 'pm', at: min(1.7), kind: 'dispatch', to: 'cad-dev', taskId: 'T-91119', title: '指引草案增加来源徽标', note: '徽标展示草案来源，手机和桌面使用相同的名称。', criteria: 3 },
-  ...reviewMessages('group:cadora'),
+  batchFilterCommit('group:cadora'),
   { id: 'cad-kp', conversationId: 'group:cadora', author: 'pm', at: min(1.55), kind: 'text', text: '我把预览归档的保留规则写成了 KP-12，请确认索引要留多久。', detail: '归档索引记录批次、摘要和到期时间，方便由任务回查。' },
   favoriteDesign('group:cadora', min(1.52)),
   { id: 'cad-user', conversationId: 'group:cadora', author: 'user', at: min(1.5), kind: 'text', text: '我想先看 T-91048 的验收结果。' },
@@ -752,8 +748,6 @@ export const messages: Message[] = [
     id: 'cad-update-knowledge', conversationId: 'group:cadora', author: 'pm', kind: 'event', at: min(0.01),
     level: 'milestone', statusSummary: '知识写入成功', taskId: 'T-91050', text: '我把 T-91050 的交付模板合并到了 dev（11c29e2）',
   },
-  { id: 'cad-plan-v1', conversationId: 'group:cadora', author: 'bot:cad-plan', at: min(4), kind: 'result',
-    taskId: 'T-60', phase: 'result', outcome: 'info', headline: '方案 v1 已完成，待确认' },
   { id: 'cad-filter-investigation', conversationId: 'group:cadora', author: 'bot:cad-filter-investigator', at: min(0.006),
     kind: 'investigation', taskId: filterInvestigation.id, title: filterInvestigation.title,
     report: { conclusion: filterInvestigation.conclusion, reproduction: filterInvestigation.reproduction, evidence_level: 'code',
@@ -776,7 +770,13 @@ export const messages: Message[] = [
   { id: 'cad-p2', conversationId: 'pm:cadora', author: 'pm', at: min(6), kind: 'text', text: '我查了另外两项任务。\n\n1. T-91049 已跑满 11 次，送审路由检查仍未通过。我会等你调整重试上限。\n2. T-91048 正在验收，刻度 Bot 在检查切换项目后能否清空批次选择。' },
   { id: 'cad-p3', conversationId: 'pm:cadora', author: 'user', at: min(2), kind: 'text', text: '请验收先看工作区切换，送审选项等失败输出齐了再定。' },
   favoriteDesign('pm:cadora', min(1.71)),
-  ...reviewMessages('pm:cadora'),
+  { id: 'pm:cadora-report', conversationId: 'pm:cadora', author: 'bot:cad-dev', at: min(1.69),
+    kind: 'investigation', taskId: investigation.id, title: investigation.title,
+    report: { conclusion: investigation.conclusion, evidence_level: 'code',
+      reproduction: '切换项目时可稳定复现旧批次残留',
+      evidence: [{ file: 'demo-ui/board/batch-filter.tsx', note: '批次选择存在全局状态里，没有按项目分开' }] },
+    routed: { tasks: ['T-91247'], decisions: [], memories: [] } },
+  batchFilterCommit('pm:cadora'),
   { id: 'cad-p4', conversationId: 'pm:cadora', author: 'pm', at: min(1), kind: 'text', text: '我会盯着 T-91048 的验收结果，归档索引的草案在 KP-12 里。' },
   {
     id: 'cad-progress-done', conversationId: 'pm:cadora', author: 'pm', at: min(0.16), kind: 'progress', done: true,
