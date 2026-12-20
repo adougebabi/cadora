@@ -2,14 +2,14 @@
 import assert from 'node:assert/strict'
 import { chromium, expect } from '@playwright/test'
 
-const base = process.argv[2].replace(/\/$/, '')
+const base = (process.env.BASE_URL_PREVIEW || process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
 const routes = [
   ['工作台', '/', '.workbench > div:last-child', '[data-testid="workbench-row"]'],
   ['公共收件箱', '/inbox', '.inbox-group', '.inbox-group h2', '.inbox-filters'],
   ['设置', '/settings', '.settings-page [role="tabpanel"] > div', '[data-pattern-card]', '.settings-page [role="tablist"]'],
   ['任务看板', '/p/cadora/group?tab=board', '[role="tabpanel"]:has([data-testid="kanban-board"])', '[data-lane-list] li', '[data-testid="board-toolbar"]'],
-  ['项目组', '/p/cadora/group', '.group-chat-scroll [role="log"]', '[data-message-id]', '[data-testid="composer-frame"]'],
-  ['PM 直连', '/p/cadora/pm', '.chat-column-scroll', '[data-message-id]', '[data-testid="composer-frame"]'],
+  ['项目组', '/p/cadora/group', '.group-chat-scroll [role="log"]', '.group-chat-scroll [data-message-id]', '[data-testid="composer-frame"]'],
+  ['PM 直连', '/p/cadora/pm', '.chat-column-scroll', '.chat-column-scroll [data-message-id]', '[data-testid="composer-frame"]'],
   ['项目知识', '/p/cadora/knowledge', '[role="tabpanel"] h2', '[role="tabpanel"] h2'],
 ]
 

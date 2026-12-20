@@ -75,7 +75,7 @@ export default function ProjectSettingsPage() {
     <TabsRoot value={currentTab} onValueChange={selectTab} className="min-h-full min-w-0 gap-0 pb-10">
       <div className="sticky top-0 z-20 min-w-0 bg-background">
         {desktop ? (
-          <DesktopPageHeader testId="project-settings-bar" project={project.data?.name ?? pid} title={t('settings.project')}
+          <DesktopPageHeader compact testId="project-settings-bar" project={project.data?.name ?? pid} title={t('settings.project')}
             subtitle={project.data?.repo && <span title={project.data.repo}>{project.data.repo}</span>}
             actions={
               <Button variant="ghost" size="icon-touch" aria-label="项目组" render={<Link to="/p/$pid/group" params={{ pid }} search={{}} />}>

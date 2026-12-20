@@ -1,19 +1,24 @@
 // cadora: T-613 C6
-// Guard: unifying the workbench / inbox / settings top bars leaves the other pages' headers and content as they were.
+// Guard: retain mobile headers and content, and the desktop geometry of pages outside T-619.
 import assert from 'node:assert/strict'
 import { chromium, expect } from '@playwright/test'
 
 const base = process.argv[2].replace(/\/$/, '')
 const others = [
-  { name: '群聊', path: '/#/p/cadora/group', title: { phone: 'cadora · 项目组', pc: 'cadora / 项目组' }, content: '[data-message-id]' },
-  { name: 'PM 私聊', path: '/#/p/cadora/pm', title: { phone: 'cadora · PM 直连', pc: 'cadora / PM 直连' }, content: '[data-message-id]' },
-  { name: '看板', path: '/#/p/mist-tide/group?tab=board', title: { phone: /^雾汐标本馆 · 看板/, pc: '雾汐标本馆 / 项目组' }, text: 'T-91028' },
+  { name: '群聊', path: '/#/p/cadora/group', title: { phone: 'cadora · 项目组', pc: 'cadora / 项目组' }, content: '[data-message-id]', unified: true },
+  { name: 'PM 私聊', path: '/#/p/cadora/pm', title: { phone: 'cadora · PM 直连', pc: 'cadora / PM 直连' }, content: '[data-message-id]', unified: true },
+  { name: '看板', path: '/#/p/mist-tide/group?tab=board', title: { phone: /^雾汐标本馆 · 看板/, pc: '雾汐标本馆 / 任务看板' }, text: 'T-91028', unified: true },
   { name: '任务详情', path: '/#/p/mist-tide/task/T-91021', title: { phone: '雾汐标本馆 · 任务详情', pc: '雾汐标本馆 / 任务详情' }, text: '检查项' },
   { name: '空间', path: '/#/spaces', title: { phone: 'cadora · 空间', pc: 'cadora / 空间' } },
   { name: '项目设置', path: '/#/p/cadora/settings', title: { phone: '项目设置', pc: 'cadora / 项目设置' } },
 ]
-// Header sizes these pages had before T-613 (phone bar 48px, 46px in the 768px tablet frame; PC conversation bar 48px).
-const expected = { 390: { height: 48, gutter: '0px' }, 768: { height: 46, gutter: '0px' }, 1280: { height: 48, gutter: '16px' } }
+const expected = {
+  390: { height: 48, gutter: '0px', divider: '0px' },
+  768: { height: 46, gutter: '0px', divider: '0px' },
+  1280: { height: 48, gutter: '16px', divider: '0px' },
+}
+// T-619 C1 updates the desktop header for these three project views.
+const unified = { height: 56, gutter: '24px', divider: '1px' }
 
 const browser = await chromium.launch()
 try {
@@ -38,9 +43,10 @@ try {
           clipped: el.scrollWidth > el.clientWidth + 1,
         }
       })
-      assert.equal(box.height, expected[width].height, `${width}px ${target.name}: header height unchanged`)
-      assert.equal(box.gutter, expected[width].gutter, `${width}px ${target.name}: header gutter unchanged`)
-      assert.equal(box.divider, '0px', `${width}px ${target.name}: header divider unchanged`)
+      const layout = !phone && target.unified ? unified : expected[width]
+      assert.equal(box.height, layout.height, `${width}px ${target.name}: header height`)
+      assert.equal(box.gutter, layout.gutter, `${width}px ${target.name}: header gutter`)
+      assert.equal(box.divider, layout.divider, `${width}px ${target.name}: header divider`)
       assert.ok(!box.clipped, `${width}px ${target.name}: header actions are not clipped`)
       if (phone) {
         await expect(header.getByRole('button', { name: /^返回/ })).toBeVisible()

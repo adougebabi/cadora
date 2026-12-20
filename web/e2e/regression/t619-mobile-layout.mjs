@@ -9,8 +9,8 @@ const routes = [
   ['/inbox', '.inbox-content', '.inbox-group h2', 0, '16px'],
   ['/settings', '.settings-page [role="tabpanel"]', '[data-pattern-card]', 0, '12px'],
   ['/p/cadora/group?tab=board', '[data-testid="kanban-board"]', '[data-lane-list] li', 0, '12px'],
-  ['/p/cadora/group', '.group-chat-scroll [role="log"]', '[data-message-id]', 26, '0px'],
-  ['/p/cadora/pm', '.chat-column-scroll', '[data-message-id]', 0, '0px'],
+  ['/p/cadora/group', '.group-chat-scroll [role="log"]', '.group-chat-scroll [data-message-id]', 26, '0px'],
+  ['/p/cadora/pm', '.chat-column-scroll', '.chat-column-scroll [data-message-id]', 0, '0px'],
   ['/p/cadora/knowledge', '[role="tabpanel"] h2', '[role="tabpanel"] h2', 12, '0px'],
 ]
 
@@ -24,6 +24,7 @@ try {
     for (const [path, column, ready, gutter, padding] of routes) {
       await page.goto(`${base}/#${path}`)
       await expect(main.locator(ready).filter({ visible: true }).first()).toBeVisible()
+      await expect(header).toBeVisible()
       const primary = !path.startsWith('/p/')
       const label = `${width}px ${path}`
       assert.deepEqual(await header.evaluate(el => {

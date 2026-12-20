@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { chromium, expect } from '@playwright/test'
 
-const base = process.argv[2].replace(/\/$/, '')
+const base = (process.env.BASE_URL_PREVIEW || process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
 const routes = [
   ['工作台', '/'],
   ['公共收件箱', '/inbox'],
