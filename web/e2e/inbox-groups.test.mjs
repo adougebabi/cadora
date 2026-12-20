@@ -140,7 +140,8 @@ test('the inbox filters show exactly their counted entries on phone and PC', { s
       await expect(decisions.locator('.inbox-card').first()).toBeVisible()
       await expect(decisions.locator('[data-read="true"]').first()).toBeVisible()
       await expect(decisions.locator('.inbox-unread').first()).toBeVisible()
-      if (phone) await expect(page.getByTestId('inbox-handled')).toBeVisible()
+      // T-614 C6: the demo data has handled entries on both ends.
+      await expect(page.getByTestId('inbox-handled')).toBeVisible()
       const longTitle = decisions.locator('.inbox-card-title').filter({ hasText: 'T-91099' })
       await expect(longTitle).toHaveCSS('text-overflow', 'ellipsis')
       if (width <= 1280) {
@@ -153,7 +154,9 @@ test('the inbox filters show exactly their counted entries on phone and PC', { s
         ['需你拍板', decisions],
         ['异常与卡住', groups.filter({ has: page.getByRole('heading', { name: /^异常与卡住/ }) })],
       ]
-      if (phone) cases.push(['其他通知', page.getByTestId('inbox-notices')], ['已处理', page.getByTestId('inbox-handled')])
+      // T-614 C6: PC and phone share one filter set.
+      cases.push(['其他通知', page.getByTestId('inbox-notices')], ['已处理', page.getByTestId('inbox-handled')])
+      let handledCount = 0
       let total = 0
       for (const [label, section] of cases) {
         const button = filters.getByRole('button', { name: new RegExp(`^${label} \\(\\d+\\)$`) })
@@ -166,16 +169,15 @@ test('the inbox filters show exactly their counted entries on phone and PC', { s
         assert.ok(count > 0, label)
         await expect(entries).toHaveCount(count)
         total += count
+        if (label === '已处理') handledCount = count
       }
       await all.click()
+      await expect(all).toHaveAttribute('aria-description', `全部条目包含 ${handledCount} 条已处理事项`)
       if (phone) {
-        await expect(all).toHaveAttribute('aria-description', '全部条目包含 1 条已处理事项')
         await expect(all).toContainText('含已处理')
       } else {
-        await expect(all).toHaveAttribute('aria-description', '全部条目包含 0 条已处理事项')
-        const notices = page.getByTestId('inbox-notices')
-        await notices.getByRole('button', { name: /^其他通知/ }).click()
-        total += await notices.locator('.inbox-card').count()
+        // The notices start folded on PC.
+        await page.getByTestId('inbox-notices').getByRole('button', { name: /^其他通知/ }).click()
       }
       await expect(entries).toHaveCount(total)
       assert.equal(Number((await all.innerText()).match(/\((\d+)\)/)[1]), total)
@@ -195,7 +197,9 @@ test('the inbox filters show exactly their counted entries on phone and PC', { s
         const back = header.getByRole('button', { name: '返回' })
         const markRead = header.getByRole('button', { name: '全部已读' })
         assert.ok((await back.boundingBox()).height >= 44)
-        assert.ok((await markRead.evaluate(button => parseFloat(getComputedStyle(button, '::after').height))) >= 44)
+        // T-613 made the header action a 44px button itself (PageTopBarAction) instead of a ::after hit box.
+        const markReadBox = await markRead.boundingBox()
+        assert.ok(markReadBox.height >= 44 && markReadBox.width >= 44)
         await expect(back.locator('svg')).toHaveCount(1)
         await expect(markRead.locator('svg')).toHaveCount(1)
         const rail = await filters.evaluate(scroller => {

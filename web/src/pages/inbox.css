@@ -6,15 +6,62 @@
 }
 
 .inbox-top {
+  /* The sticky title row plus filter row stays within 12% of the visible viewport on every width.
+     The budget leaves out the safe-area insets (notch and home indicator), which the header pads for
+     on its own, and keeps a little headroom under the 12% line. */
+  --inbox-sticky-share: 0.115;
+  --inbox-bar-row: calc(var(--spacing) * 12);
+  --inbox-viewport: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  --inbox-filter-row: clamp(
+    var(--ui-control-h-compact),
+    var(--inbox-sticky-share) * var(--inbox-viewport) - var(--inbox-bar-row) - 1px,
+    var(--ui-control-h-compact) + 2 * var(--ui-space-8)
+  );
   position: sticky;
   inset-block-start: 0;
   z-index: 10;
   background: var(--ui-surface-1);
 }
 
+.inbox-top:has(> [data-page-top-bar="desktop"]) {
+  --inbox-bar-row: calc(var(--spacing) * 14);
+}
+
+.inbox-filter-rail {
+  position: relative;
+  block-size: var(--inbox-filter-row);
+}
+
+/* The row shows compact 32px capsules; touch-sized chips keep their 44px hit box, which hangs below
+   the row instead of growing it. Only the chips take taps, not the empty strip under the row. */
 .inbox-filters {
-  margin-inline: var(--ui-space-24);
-  padding-block: var(--ui-space-8);
+  margin-inline: max(var(--ui-space-24), (100% - var(--ui-card-w-wide)) / 2);
+  padding-block: calc((var(--inbox-filter-row) - var(--ui-control-h-compact)) / 2);
+  pointer-events: none;
+}
+
+.inbox-filters [data-ui-chip] {
+  align-items: flex-start;
+  pointer-events: auto;
+}
+
+.inbox-filter-more {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  display: flex;
+  inline-size: var(--ui-control-h-touch);
+  align-items: center;
+  justify-content: flex-end;
+  padding-inline-end: var(--ui-space-4);
+  background: linear-gradient(to left, var(--ui-surface-1) 45%, var(--ui-transparent));
+  color: var(--ui-ink-2);
+  pointer-events: none;
+}
+
+.inbox-filter-more svg {
+  inline-size: var(--ui-space-16);
+  block-size: var(--ui-space-16);
 }
 
 .inbox-history-toggle:focus-visible,
@@ -29,6 +76,8 @@
   flex-direction: column;
   gap: var(--ui-space-24);
   padding: var(--ui-space-20) var(--ui-space-24) var(--ui-space-24);
+  /* Cards share the reading container (the 960px wide card step) on wide screens. */
+  padding-inline: max(var(--ui-space-24), (100% - var(--ui-card-w-wide)) / 2);
 }
 
 .inbox-group {
@@ -74,6 +123,8 @@
   inset-inline-start: var(--ui-space-4);
   inline-size: var(--ui-card-accent-width);
   background: var(--inbox-status-accent, var(--ui-ink-3));
+  /* A straight inset bar with rounded ends, the same on every group. */
+  border-radius: var(--ui-radius-pill);
   pointer-events: none;
 }
 
@@ -249,6 +300,11 @@
     gap: var(--ui-space-4);
   }
 
+  .inbox-card-actions {
+    justify-content: flex-start;
+    margin-inline-start: 0;
+  }
+
   .tab-shell:has(> main > .inbox-page) > .tab-bar {
     display: none;
   }
@@ -269,34 +325,13 @@
   }
 
   .inbox-top {
-    /* Reserve the title row and the filter rail's lower edge. */
-    --inbox-filter-budget: calc(12dvh - var(--spacing) * 12 - 1px);
     border-block-end: 1px solid var(--ui-transparent);
-  }
-
-  .inbox-filter-rail {
-    position: relative;
-  }
-
-  .inbox-filter-rail[data-more-filters="true"]::after {
-    content: "";
-    position: absolute;
-    inset-block: 0;
-    inset-inline-end: 0;
-    inline-size: var(--ui-space-24);
-    background: linear-gradient(to left, var(--ui-surface-1), var(--ui-transparent));
-    pointer-events: none;
   }
 
   .inbox-filters {
     margin: 0;
     padding-inline: var(--ui-space-16);
-    padding-block: clamp(0px, (var(--inbox-filter-budget) - var(--ui-control-h-touch)) / 2, var(--ui-space-4));
     scroll-padding-inline: var(--ui-space-16);
-  }
-
-  .inbox-filters [data-ui-chip] {
-    min-block-size: clamp(var(--ui-control-h-compact), var(--inbox-filter-budget), var(--ui-control-h-touch));
   }
 
   .inbox-count-note {
