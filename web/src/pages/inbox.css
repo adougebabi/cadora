@@ -12,13 +12,9 @@
   background: var(--ui-surface-1);
 }
 
-.inbox-mark-read[data-pattern-action] {
-  white-space: nowrap;
-}
-
 .inbox-filters {
   margin-inline: var(--ui-space-24);
-  padding-block: var(--ui-space-4);
+  padding-block: var(--ui-space-8);
 }
 
 .inbox-history-toggle:focus-visible,
@@ -235,7 +231,7 @@
 /* At 768px the shared shell still uses its tablet frame. */
 @media (width: 768px) {
   .inbox-filters {
-    margin-inline: var(--ui-space-8);
+    margin-inline: var(--ui-space-12);
   }
 
   .inbox-content {
@@ -264,7 +260,6 @@
 
 @media (width < 768px) {
   .tab-shell:has(> main > .inbox-page) {
-    padding-block-start: env(safe-area-inset-top);
     background: var(--ui-surface-1);
   }
 
@@ -277,16 +272,6 @@
     /* Reserve the title row and the filter rail's lower edge. */
     --inbox-filter-budget: calc(12dvh - var(--spacing) * 12 - 1px);
     border-block-end: 1px solid var(--ui-transparent);
-  }
-
-  .inbox-top [data-mobile-page-header] {
-    position: static;
-    padding-block-start: 0;
-  }
-
-  .inbox-top [data-mobile-page-header] [data-pattern-action] {
-    --button-height: var(--ui-control-h-touch);
-    min-inline-size: var(--ui-control-h-touch);
   }
 
   .inbox-filter-rail {
@@ -305,9 +290,9 @@
 
   .inbox-filters {
     margin: 0;
-    padding-inline: var(--ui-space-12);
+    padding-inline: var(--ui-space-16);
     padding-block: clamp(0px, (var(--inbox-filter-budget) - var(--ui-control-h-touch)) / 2, var(--ui-space-4));
-    scroll-padding-inline: var(--ui-space-12);
+    scroll-padding-inline: var(--ui-space-16);
   }
 
   .inbox-filters [data-ui-chip] {

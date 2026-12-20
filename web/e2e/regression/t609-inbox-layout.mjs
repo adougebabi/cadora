@@ -55,7 +55,8 @@ try {
       const mark = header.getByRole('button', { name: '全部标为已读' })
       await expect(mark).toBeVisible()
       await expect(mark.locator('svg')).toHaveCount(0)
-      assert.equal((await header.boundingBox()).height, 48, `${width}: desktop retains the target branch header`)
+      // T-613 C5 moved the PC PageHeader of the three tab pages to the h-14 step.
+      assert.equal((await header.boundingBox()).height, 56, `${width}: desktop retains the target branch header`)
       assert.deepEqual((await filters.getByRole('button').allTextContents()).map(label => label.replace(/ \(\d+\)$/, '')),
         ['全部', '需你拍板', '异常与卡住'])
       assert.deepEqual(await page.locator('.inbox-content section.inbox-group h2').evaluateAll(headings =>

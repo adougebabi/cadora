@@ -1,6 +1,5 @@
 import { Chip } from '@/components/ui/chip'
-import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
-import { MobilePageHeader } from '@/components/layout/mobile-page-header'
+import { PageTopBar, PageTopBarAction } from '@/components/layout/page-top-bar'
 import { Action, Badge, ListRow, Text } from '@/components/patterns'
 import { Markdown } from '@/components/chat/markdown'
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -266,11 +265,9 @@ export default function InboxPage() {
   }
 
   const markReadAction = (
-    <Action variant={desktop && !desktopHeader ? 'ghost' : 'secondary'} size="compact" className="inbox-mark-read"
-      disabled={!unread.length} busy={markRead.isPending} onClick={markAllRead}>
-      {!desktop && <CheckCheck aria-hidden />}
-      {desktopHeader ? '全部标为已读' : '全部已读'}
-    </Action>
+    <PageTopBarAction disabled={!unread.length || markRead.isPending} aria-busy={markRead.isPending} onClick={markAllRead}>
+      {desktopHeader ? '全部标为已读' : <><CheckCheck aria-hidden />全部已读</>}
+    </PageTopBarAction>
   )
 
   const filterChips = (
@@ -286,9 +283,8 @@ export default function InboxPage() {
   return (
     <div className="inbox-page">
       <div className="inbox-top">
-        {desktopHeader
-          ? <DesktopPageHeader testId="inbox-bar" title="公共收件箱" subtitle="跨项目待你决策、验收与处理的事项" actions={markReadAction} />
-          : <MobilePageHeader testId="inbox-bar" title="公共收件箱" back="home" showBackLabel={!desktop} actions={markReadAction} />}
+        <PageTopBar desktop={desktopHeader} testId="inbox-bar" title="公共收件箱" subtitle="跨项目待你决策、验收与处理的事项"
+          back="home" action={markReadAction} />
         {desktop ? filterChips : (
           <div ref={filterRail} className="inbox-filter-rail" data-more-filters={moreFilters}>{filterChips}</div>
         )}
