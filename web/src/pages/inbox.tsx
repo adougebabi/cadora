@@ -268,7 +268,7 @@ export default function InboxPage() {
   )
 
   const filterChips = (
-    <Chip className="inbox-filters" label="筛选收件箱" value={filter} onChange={desktop ? setFilter : selectFilter}
+    <Chip className="inbox-filters lg:reading-width" label="筛选收件箱" value={filter} onChange={desktop ? setFilter : selectFilter}
       items={filters.map(({ id, label, count }) => ({
         value: id,
         label: <>{label}{(desktop || countsReady) && ` (${count})`}{id === 'all' && !desktop && countsReady && <span className="inbox-count-note">含已处理</span>}</>,
@@ -289,7 +289,7 @@ export default function InboxPage() {
         </div>
       </div>
 
-      <div className="inbox-content">
+      <div className="inbox-content lg:reading-width">
         <QueryView
           query={{ ...inbox, data: inbox.data && { items, history } }}
           isEmpty={data => !data.items.length && !data.history.length}

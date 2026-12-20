@@ -94,7 +94,7 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
       <Action variant="ghost" iconOnly aria-label="新增规则" onClick={() => setWriting('new')}><Plus/></Action>
     </>,toolbar)}
     <div className="shrink-0">
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 @3xl:px-5 @min-[920px]:flex-nowrap">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 max-lg:@3xl:px-5 @min-[920px]:flex-nowrap lg:border-b lg:px-0">
         <TabsList<Tab> label="项目知识" value={tab} className={cn("@min-[920px]:flex-1", showLibraryTabs && "hidden")}
           items={tabs.map(([key, label, Icon]) => ({
             value: key,
@@ -124,18 +124,18 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
         {!toolbar && <Action variant={wide ? 'primary' : 'secondary'} onClick={() => setWriting('new')}><Plus/>新增规则</Action>}
       </div>
     </div>
-    {query.isError && <div role="alert" className="px-3 py-2 text-sm @3xl:px-5">
+    {query.isError && <div role="alert" className="px-3 py-2 text-sm max-lg:@3xl:px-5 lg:px-0">
       {k ? '更新失败，仍显示上次的内容' : '读取项目知识失败'}，{query.error.message}{' '}
       <Action disabled={query.isFetching} onClick={() => query.refetch()}>重试</Action>
     </div>}
     {tabs.map(([key]) => <TabsContent key={key} value={key}
       className="flex min-h-0 flex-1 flex-col text-base">
-      {tab === key && (query.isError && !k ? <div className="min-h-0 overflow-y-auto px-3 py-4 @3xl:px-5">
+      {tab === key && (query.isError && !k ? <div className="min-h-0 overflow-y-auto px-3 py-4 max-lg:@3xl:px-5 lg:px-0">
         {key === 'overview' && <Memories projectId={pid} />}
       </div>
       : isMock && k === null ? <EmptyState scope="section" reason="new" title="此项目没有演示知识" detail="可在项目导航中查看其他项目的知识"/>
       : !k || !docs || !pending || !history ? <ListSkeleton/> : <>
-        {key === 'overview' && <div className="min-h-0 space-y-6 overflow-y-auto px-3 py-4 @3xl:px-5">
+        {key === 'overview' && <div className="min-h-0 space-y-6 overflow-y-auto px-3 py-4 max-lg:@3xl:px-5 lg:px-0">
           <section>
             <h2 className="mb-3 font-semibold">待您批准{pending.length > 0 && `（${pending.length} 项待处理提案）`}</h2>
             <div className="grid items-start gap-5 @min-[880px]:grid-cols-2">
@@ -153,7 +153,7 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
           <HistoryList records={history.slice(0,5)}/>
           <Memories projectId={pid} />
         </div>}
-        {key === 'history' && <div className="min-h-0 overflow-y-auto p-4"><HistoryList records={history}/></div>}
+        {key === 'history' && <div className="min-h-0 overflow-y-auto p-4 lg:px-0"><HistoryList records={history}/></div>}
         {key === 'library' && <>
           {!wide && (!toolbar || !preview) && <div className="flex shrink-0 flex-wrap items-center justify-between px-3 py-1 @3xl:px-5 @3xl:py-3">
             <Action variant="ghost" className="-ms-2" onClick={() => group ? select({pane:'list',type:selection.type}) : change('overview')}><ArrowLeft/>{group ? '返回分组' : '返回总览'}</Action>{!toolbar && sync}

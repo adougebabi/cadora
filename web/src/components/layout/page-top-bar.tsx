@@ -2,7 +2,9 @@ import type { ComponentProps, ReactNode } from 'react'
 import { useRouter } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { ArrowLeft } from 'lucide-react'
+import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
 import { Button } from '@/components/ui/button'
+import { useIsDesktop } from '@/lib/use-desktop'
 import { cn } from '@/lib/utils'
 
 // Shared top bar for the three tab pages (workbench, inbox, settings).
@@ -23,6 +25,11 @@ export function PageTopBar({ desktop, title, project, subtitle, back, action, se
   search?: ReactNode
   testId?: string
 }) {
+  const wide = useIsDesktop()
+  if (desktop && wide) {
+    return <DesktopPageHeader className="sticky top-0 z-20" testId={testId} title={title} project={project} subtitle={subtitle} actions={action} />
+  }
+
   if (desktop) {
     return (
       <header data-page-top-bar="desktop" data-testid={testId}

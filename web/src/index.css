@@ -6,6 +6,13 @@
 
 @custom-variant dark (&:is(.dark *));
 
+@utility reading-width {
+  inline-size: calc(var(--reading-available, 100%) - 2 * var(--ui-space-24));
+  max-inline-size: var(--ui-card-w-wide);
+  min-inline-size: 0;
+  margin-inline: max(var(--ui-space-24), calc((var(--reading-available, 100%) - var(--ui-card-w-wide)) / 2)) auto;
+}
+
 @theme inline {
     --animate-caret: caret-blink 1.05s steps(1, end) infinite;
     --default-transition-duration: var(--interaction-duration);
@@ -343,10 +350,10 @@
   --side-row: 0.5rem;
 }
 .rail-side-top { padding: 0.75rem var(--side-gutter) 0.875rem; border-block-end: 1px solid var(--border); }
-.rail-brand, .rail-brand > div { display: flex; align-items: center; }
+.rail-brand, .rail-brand > :is(div, a) { display: flex; align-items: center; }
 .rail-brand { justify-content: space-between; min-height: 3.1rem; padding-inline: var(--side-row); margin-bottom: 0.75rem; }
-.rail-brand > div { gap: 0.75rem; font-size: 1.25rem; font-weight: 600; letter-spacing: -0.025em; }
-.rail-brand > div > svg { width: 1.75rem; height: 1.75rem; color: var(--primary); stroke-width: 1.65; }
+.rail-brand > :is(div, a) { gap: 0.75rem; font-size: 1.25rem; font-weight: 600; letter-spacing: -0.025em; }
+.rail-brand > :is(div, a) > svg { width: 1.75rem; height: 1.75rem; color: var(--primary); stroke-width: 1.65; }
 .rail-search { position: relative; display: grid; align-items: center; flex: 1; min-width: 0; color: var(--muted-foreground); }
 .rail-search > svg { position: absolute; inset-inline-start: 0.625rem; width: 0.95rem; height: 0.95rem; pointer-events: none; }
 .rail-search input[data-pattern-control] { padding-inline: calc(var(--ui-space-20) + var(--ui-space-12)) var(--ui-space-8); }
@@ -599,7 +606,9 @@
 /* Settings scrolls inside main. */
 html:has(main > .settings-page) {
   overflow: clip;
-  scrollbar-gutter: auto;
+  @media (width < 64rem) {
+    scrollbar-gutter: auto;
+  }
 }
 main:has(> .settings-page) { overscroll-behavior-y: contain; }
 

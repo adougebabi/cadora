@@ -80,6 +80,16 @@
   padding-inline: max(var(--ui-space-24), (100% - var(--ui-card-w-wide)) / 2);
 }
 
+@media (min-width: 64rem) {
+  .inbox-filters {
+    margin-inline: auto;
+  }
+
+  .inbox-content {
+    padding-inline: 0;
+  }
+}
+
 .inbox-group {
   display: grid;
   gap: var(--ui-space-8);

@@ -1,7 +1,7 @@
 import { EmptyState } from '@/components/patterns'
 import { Button } from '@/components/ui/button'
 import { useIsDesktop } from '@/lib/use-desktop'
-import { DesktopConversationHeader } from '@/components/layout/desktop-conversation-header'
+import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { useCallback, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -14,8 +14,7 @@ import { awaitingReply, useBots, useMarkRead, useMessages, useProject, useTasks 
 import { cn } from '@/lib/utils'
 import type { Bot, DecisionCardMessage, Message } from '@/lib/types'
 
-/** ui-design-language 三.2: PM 直连 is a one-on-one room, so the feed keeps to one centred 860px column. */
-const COLUMN = 'mx-auto w-full max-w-[860px]'
+const COLUMN = 'mx-auto w-full max-lg:max-w-[860px] lg:reading-width'
 
 export default function PmPage() {
   const { t } = useTranslation()
@@ -85,7 +84,7 @@ function PmBar({ name, pm, loading, error }: { name: string; pm?: Bot; loading: 
       <Settings />
     </Button>
   )
-  if (desktop) return <DesktopConversationHeader testId="pm-bar" project={name || pid} title="PM 直连" subtitle={status} actions={actions} />
+  if (desktop) return <DesktopPageHeader className="sticky top-0 z-20" testId="pm-bar" project={name || pid} title="PM 直连" subtitle={status} actions={actions} />
   const subtitle = pm ? `PM 智能体 · ${cost} · ${presence}`
     : error ? '读取 PM 状态失败'
     : loading ? '正在读取 PM 状态…'
