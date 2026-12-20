@@ -1,15 +1,18 @@
 // cadora: T-615 C1
 // cadora: T-615 C5
 import assert from 'node:assert/strict'
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { chromium, expect } from '@playwright/test'
 
-const base = (process.argv[2] || 'http://127.0.0.1:4173').replace(/\/$/, '')
-const widths = [390, 500, 768, 1280, 1440]
-const routes = ['/p/cadora/group', '/p/cadora/pm']
+export async function runComposerSendButtonTest(rawBase) {
+  const base = rawBase.replace(/\/$/, '')
+  const widths = [390, 500, 768, 1280, 1440]
+  const routes = ['/p/cadora/group', '/p/cadora/pm']
 
-const browser = await chromium.launch()
-try {
-  for (const route of routes) {
+  const browser = await chromium.launch()
+  try {
+    for (const route of routes) {
     for (const width of widths) {
       const mobile = width < 768
       const page = await browser.newPage({
@@ -22,7 +25,6 @@ try {
 
       const frame = page.getByTestId('composer-frame')
       const textarea = frame.locator('textarea')
-      const addBtn = frame.locator('button[type="button"]')
       const sendBtn = frame.locator('button[type="submit"]')
 
       await expect(frame).toBeVisible()
@@ -155,6 +157,11 @@ try {
     }
   }
   console.log('t615-composer-send-button: ok')
-} finally {
-  await browser.close()
+  } finally {
+    await browser.close()
+  }
+}
+
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+  await runComposerSendButtonTest(process.argv[2] || 'http://127.0.0.1:4173')
 }
