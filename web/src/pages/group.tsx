@@ -2,6 +2,7 @@ import { ChipButton as Chip } from '@/components/ui/chip'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { DesktopProjectBar, PROJECT_VIEWS } from '@/components/layout/group-bar'
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
+import { SubHeaderBar } from '@/components/layout/sub-header-bar'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Popover, PopoverContent } from '@/components/ui/popover'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -114,11 +115,11 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
   const mobileFilterActive = Boolean(current || query.trim())
   const renderFilterChips = (list: typeof threads, onPick?: () => void) => (
     <>
-      <Chip pressed={!current} onPressedChange={() => { setThread(''); if (!desktop) setQuery(''); onPick?.() }}>全部消息</Chip>
+      <Chip fill={desktop} pressed={!current} onPressedChange={() => { setThread(''); if (!desktop) setQuery(''); onPick?.() }}>全部消息</Chip>
       {list.map(task => {
         const blocked = task.state === 'parked' || task.state === 'paused'
         const running = isRunningTask(task)
-        return <Chip key={task.id} pressed={current === task} onPressedChange={() => { setThread(task.id); onPick?.() }}>
+        return <Chip fill={desktop} key={task.id} pressed={current === task} onPressedChange={() => { setThread(task.id); onPick?.() }}>
           <span aria-hidden className={cn('size-2 rounded-full', blocked ? 'bg-warning' : running ? 'bg-running-ink' : task.state === 'ready' ? 'bg-info' : task.state === 'done' ? 'bg-success' : 'bg-muted-foreground')} />
           {task.id} {groupTaskLabel(displayState(task), t(`taskState.${displayState(task)}`))}
         </Chip>
@@ -246,9 +247,9 @@ function GroupView({ pid, tab, label }: { pid: string; tab: GroupView; label?: s
           )}
           {tab === 'chat' && <TabsContent value="chat" data-chat-layout="group" className="min-h-0">
             <ChatDropZone conversationId={`group:${pid}`} className="flex h-full min-h-0 flex-col lg:@container">
-              {desktop && (filtering || dispatched.length > 0) && <div id="group-chat-filter" className="flex min-w-0 shrink-0 items-center gap-2 no-scrollbar overflow-x-auto border-b bg-background px-3 py-2 sm:px-5 lg:reading-width lg:px-0" role="group" aria-label="筛选群聊">
+              {desktop && (filtering || dispatched.length > 0) && <SubHeaderBar id="group-chat-filter" className="flex min-w-0 shrink-0 items-center gap-2 no-scrollbar overflow-x-auto border-b bg-background px-3 py-2 sm:px-5 lg:reading-width lg:px-0" role="group" aria-label="筛选群聊">
                 {renderFilterChips(filtering ? threads : threads.filter((task, i) => i < 3 || task === current))}
-              </div>}
+              </SubHeaderBar>}
               {desktop && filtering && <div id="group-chat-search" className="shrink-0 px-3 py-2 sm:px-5 lg:reading-width lg:px-0">
                 <Control kind="input" type="search" aria-label="搜索消息" placeholder="搜索消息" value={query} onChange={e => setQuery(e.target.value)} />
               </div>}
