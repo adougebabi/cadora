@@ -25,7 +25,7 @@ import { ReviewHours } from './review-hours'
 import { DeleteBotContent, useBotWork, useDeleteFlow } from './delete-bot'
 
 const sheetClass =
-  'mx-auto max-h-[88dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))] md:w-[calc(100%-2rem)] md:max-h-[min(88dvh,calc(100dvh-4rem))] md:rounded-2xl md:data-[side=bottom]:inset-0 md:data-[side=bottom]:m-auto md:data-[side=bottom]:h-fit md:data-[side=bottom]:border md:data-[side=bottom]:data-starting-style:translate-y-2 md:data-[side=bottom]:data-ending-style:translate-y-2'
+  'mx-auto max-h-[88dvh] w-full max-w-lg overflow-hidden overscroll-contain rounded-t-2xl md:w-[calc(100%-2rem)] md:max-h-[min(88dvh,calc(100dvh-4rem))] md:rounded-2xl md:data-[side=bottom]:inset-0 md:data-[side=bottom]:m-auto md:data-[side=bottom]:h-fit md:data-[side=bottom]:border md:data-[side=bottom]:data-starting-style:translate-y-2 md:data-[side=bottom]:data-ending-style:translate-y-2'
 
 /** Bot detail: big live avatar, rename, new avatar, status, current work. Opened from any avatar. */
 export function BotSheet() {
@@ -335,11 +335,11 @@ export function MemberSheet() {
   return (
     <Sheet open={!!pid} onOpenChange={(o) => !o && openMembers(null)}>
       <SheetContent side="bottom" className={sheetClass}>
-        <div className="px-4 pt-5">
+        <div className="shrink-0 px-4 pt-5 pr-14">
           <SheetTitle className="text-[17px] font-semibold">{t('group.members')} · {list.length}</SheetTitle>
           <SheetDescription className="text-[13px]">{t('group.membersHint')}</SheetDescription>
         </div>
-        <ul className="px-2">
+        <ul className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-[max(var(--ui-space-24),env(safe-area-inset-bottom))] md:pb-[var(--ui-space-16)]">
           {list.map((b) => {
             const engine = engineName(b) || t('bot.noModel')
             const binding = [b.engineBinding?.spaceName, engine].filter(Boolean).join(' · ')
