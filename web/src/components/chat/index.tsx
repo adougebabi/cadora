@@ -1623,10 +1623,10 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
           selectQuote(conversationId)
           focusInput()
         }} />}
-        <div data-testid="composer-frame" className="max-[769px]:rounded-[24px] max-[769px]:p-0 rounded-2xl border bg-card p-2 transition-shadow focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
+        <div data-testid="composer-frame" className="max-[769px]:rounded-[28px] max-[769px]:p-1 rounded-2xl border bg-card p-2 transition-shadow focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
           <AttachTray conversationId={conversationId} onFocusInput={focusInput} />
           <AttachNoticeBar conversationId={conversationId} onFocusInput={focusInput} />
-          <div className="max-[769px]:flex max-[769px]:items-center">
+          <div className="max-[769px]:flex max-[769px]:items-center max-[769px]:gap-1">
           <textarea
             ref={taRef}
             id={`composer-input-${conversationId}`}
@@ -1683,7 +1683,7 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
             className="max-[769px]:min-w-0 max-[769px]:flex-1 max-[769px]:mb-0! max-[769px]:h-11 max-[769px]:overflow-hidden max-[769px]:whitespace-pre max-[769px]:p-0 max-[769px]:leading-[44px]! block max-h-40 min-h-10 max-lg:min-h-11 max-lg:mb-2 w-full resize-none border-0 bg-transparent px-2 py-1.5 leading-normal outline-none placeholder:text-muted-foreground"
           />
           <div className="flex items-center gap-1 max-[769px]:contents">
-            <Button type="button" variant="ghost" size="sm" iconOnly aria-label={t('chat.addImage')} title={t('chat.addImage')} onClick={() => fileRef.current?.click()} className="max-[769px]:-order-1">
+            <Button type="button" variant="ghost" size="sm" iconOnly aria-label={t('chat.addImage')} title={t('chat.addImage')} onClick={() => fileRef.current?.click()} className="max-[769px]:-order-1 max-[769px]:rounded-full">
               <ImagePlus className="size-5 max-[769px]:hidden" /><Plus className="size-5! min-[769px]:hidden" />
             </Button>
             {pending.length > 0 && (
@@ -1708,7 +1708,7 @@ export function Composer({ conversationId, placeholder, top, onSent }: { onSent?
                     variant="primary"
                     size="md"
                     iconOnly
-                    className="ms-auto"
+                    className="ms-auto max-[769px]:rounded-full"
                     aria-label={sendLabel}
                     aria-busy={isSending || undefined}
                     disabled={!canSend}
