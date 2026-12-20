@@ -7,6 +7,7 @@ import type { GlobalTiers } from '@/lib/model-tiers'
 import { addQuotedReplies } from './quoted-replies'
 import { detailTasks } from './task-detail'
 import { emptyInbox, inboxMode } from './inbox'
+import { withPmStreamFixture } from './pm-stream-fixture'
 import * as mockQuota from './quota'
 import { toPlainText } from '@/lib/markdown'
 import { cleanLabel, distinctLabels, labelKey, MAX_LABEL_LENGTH, MAX_TASK_LABELS } from '@/lib/labels'
@@ -526,7 +527,8 @@ export const api = {
   messages: (conversationId: string) => {
     startVerification(conversationId)
     startPreviewInvestigation(conversationId)
-    return respond(db.messages.filter((m) => m.conversationId === conversationId).sort((a, b) => a.at - b.at), [])
+    const messages = db.messages.filter((m) => m.conversationId === conversationId).sort((a, b) => a.at - b.at)
+    return respond(withPmStreamFixture(conversationId, messages), [])
   },
   async messagePage(conversationId: string, _before: string, signal: AbortSignal) {
     signal.throwIfAborted()
