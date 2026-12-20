@@ -1,7 +1,6 @@
 import { useContext } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
-import { MobilePageHeader } from '@/components/layout/mobile-page-header'
+import { PageTopBar } from '@/components/layout/page-top-bar'
 import { TabsRoot, TabsList, TabsContent } from '@/components/ui/tabs'
 import { EnginesSettings } from '@/components/settings/engines'
 import { GeneralSettings } from '@/components/settings/general'
@@ -48,9 +47,7 @@ export default function SettingsPage() {
       void navigate({ search: { section: next === 'general' ? undefined : next }, replace: true })
     }}>
       <div className="sticky top-0 z-20 bg-background">
-        {desktop
-          ? <DesktopPageHeader project={projectName} title="设置" subtitle="管理系统偏好、引擎与全局模型档位" />
-          : <MobilePageHeader title="设置" back="previous" />}
+        <PageTopBar desktop={desktop} project={projectName} title="设置" subtitle="管理系统偏好、引擎与全局模型档位" back="previous" />
         <div className={settingsWidth}>
           <TabsList label="全局设置" items={tabs} value={section} />
         </div>

@@ -19,7 +19,8 @@ try {
     await expect(page.getByTestId('inbox-notices').getByRole('button')).toHaveAttribute('aria-expanded', 'false')
     await expect(header.getByRole('button', { name: '全部标为已读' })).toBeVisible()
     await expect(header.getByText('跨项目待你决策、验收与处理的事项')).toBeVisible()
-    assert.equal((await header.boundingBox()).height, 48)
+    // T-613 C5 moved the PC PageHeader of the three tab pages to the h-14 step.
+    assert.equal((await header.boundingBox()).height, 56)
     await expect(card.locator('.inbox-card-meta')).toBeVisible()
     await expect(card.locator(':scope > .inbox-card-title')).toBeVisible()
     await expect(card.locator('.inbox-card-heading')).toHaveCount(0)

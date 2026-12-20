@@ -1,8 +1,7 @@
 import { EmptyState } from '@/components/patterns'
 import { Button } from '@/components/ui/button'
 import { useIsDesktop } from '@/lib/use-desktop'
-import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
-import { PROJECT_PANE_INSET } from '@/components/layout/conversation-header-styles'
+import { DesktopConversationHeader } from '@/components/layout/desktop-conversation-header'
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { useCallback, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -86,13 +85,7 @@ function PmBar({ name, pm, loading, error }: { name: string; pm?: Bot; loading: 
       <Settings />
     </Button>
   )
-  if (desktop) return (
-    <div className={cn('sticky top-0 z-20 shrink-0 bg-background', PROJECT_PANE_INSET)}>
-      <div className="lg:px-px lg:pt-px">
-        <DesktopPageHeader testId="pm-bar" project={name || pid} title="PM 直连" subtitle={status} actions={actions} />
-      </div>
-    </div>
-  )
+  if (desktop) return <DesktopConversationHeader testId="pm-bar" project={name || pid} title="PM 直连" subtitle={status} actions={actions} />
   const subtitle = pm ? `PM 智能体 · ${cost} · ${presence}`
     : error ? '读取 PM 状态失败'
     : loading ? '正在读取 PM 状态…'

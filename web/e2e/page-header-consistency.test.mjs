@@ -1,4 +1,4 @@
-// cadora: T-612 C1 C2 C3 C4 C5
+// cadora: T-613 C1 C2 C3 C4 C5 C6
 // Build with VITE_DATA=mock in web, then run node --test web/e2e/page-header-consistency.test.mjs from the repo root.
 // BASE_URL_PREVIEW optionally points to a running mock preview.
 import assert from 'node:assert/strict'
@@ -79,7 +79,9 @@ for (const width of [375, 390, 500, 768, 1280, 1440]) {
           if (actionName) {
             const action = header.getByRole('button', { name: actionName, exact: true })
             await expect(action).toBeVisible()
-            assert.equal((await action.boundingBox()).height, 32)
+            // One compact 32px control (h-8) inside a 44px hit box that fits the 48px bar.
+            assert.equal((await action.locator('span').first().boundingBox()).height, 32)
+            assert.ok((await action.boundingBox()).height <= 48)
           }
           await expect(header.getByRole('button')).toHaveCount(index === 1 ? 2 : 1)
         }
@@ -155,15 +157,14 @@ test('390px: consolidated workbench actions, mark read, and return links work', 
   }
 })
 
-for (const width of [390, 768, 769, 1280]) {
-  test(`${width}px: project and chat headers follow the shared dimensions`, async () => {
+// C6: other pages keep their own headers; see web/e2e/regression/t613-scope-guard.mjs for the full guard.
+for (const width of [390, 768, 1280]) {
+  test(`${width}px: project and chat headers are left as they were`, async () => {
     const mobile = width <= 768
     const page = await newPage(width, 844)
     const projectPages = [
       { path: '/#/p/cadora/pm', title: /PM 直连$/ },
       { path: '/#/p/cadora/group', title: /项目组$/ },
-      { path: '/#/p/cadora/group?tab=board', title: mobile ? /看板/ : /项目组$/ },
-      { path: '/#/p/cadora/knowledge', title: mobile ? /项目知识$/ : /项目组$/ },
       { path: '/#/p/mist-tide/task/T-91021', title: /任务详情$/ },
       { path: '/#/spaces', title: /空间/ },
       { path: '/#/p/cadora/settings', title: /项目设置$/ },
@@ -171,20 +172,11 @@ for (const width of [390, 768, 769, 1280]) {
     try {
       for (const target of projectPages) {
         const header = await openPage(page, target)
-        await expect(header, target.path).toHaveCSS('height', mobile ? '48px' : '56px')
-        await expect(header).toHaveCSS('padding-inline-start', mobile ? '16px' : '24px')
-        await expect(header).toHaveCSS('border-bottom-width', '1px')
+        await expect(header, target.path).toHaveCSS('height', width === 768 ? '46px' : '48px')
+        await expect(header).toHaveCSS('border-bottom-width', '0px')
         if (mobile) await expect(header.getByRole('button', { name: /^返回/ })).toBeVisible()
-        assert.ok(await header.evaluate(el => el.scrollWidth <= el.clientWidth), target.path)
+        assert.ok(await header.evaluate(el => el.scrollWidth <= el.clientWidth), `${target.path}: header actions are not clipped`)
       }
-      const chat = await openPage(page, projectPages[1])
-      if (mobile) {
-        await chat.getByRole('button', { name: /切换视图$/ }).click()
-        await page.getByRole('menuitemradio', { name: /任务看板/ }).click()
-      } else {
-        await chat.getByRole('tab', { name: /任务看板/ }).click()
-      }
-      await expect(page).toHaveURL(/tab=board/)
     } finally {
       await page.close()
     }

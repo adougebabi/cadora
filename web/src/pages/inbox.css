@@ -265,11 +265,13 @@
 
   main:has(> .inbox-page) {
     overflow-x: hidden;
-    scroll-padding-block-start: max(12dvh, calc(var(--spacing) * 12 + var(--ui-control-h-compact) + var(--ui-space-4)));
+    scroll-padding-block-start: max(12dvh, calc(var(--spacing) * 12 + var(--ui-control-h-compact) + 1px));
   }
 
   .inbox-top {
-    --inbox-filter-budget: calc(12dvh - var(--spacing) * 12);
+    /* Reserve the title row and the filter rail's lower edge. */
+    --inbox-filter-budget: calc(12dvh - var(--spacing) * 12 - 1px);
+    border-block-end: 1px solid var(--ui-transparent);
   }
 
   .inbox-filter-rail {
@@ -289,12 +291,12 @@
   .inbox-filters {
     margin: 0;
     padding-inline: var(--ui-space-16);
-    padding-block: clamp(calc(var(--ui-space-4) / 2), (var(--inbox-filter-budget) - var(--ui-control-h-touch)) / 2, var(--ui-space-8));
+    padding-block: clamp(0px, (var(--inbox-filter-budget) - var(--ui-control-h-touch)) / 2, var(--ui-space-4));
     scroll-padding-inline: var(--ui-space-16);
   }
 
   .inbox-filters [data-ui-chip] {
-    min-block-size: clamp(var(--ui-control-h-compact), var(--inbox-filter-budget) - var(--ui-space-4), var(--ui-control-h-touch));
+    min-block-size: clamp(var(--ui-control-h-compact), var(--inbox-filter-budget), var(--ui-control-h-touch));
   }
 
   .inbox-count-note {

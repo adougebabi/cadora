@@ -1,8 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { UsersRound, ChevronDown, ChevronRight, Ellipsis, Plus, Search, Server } from 'lucide-react'
-import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
-import { PageHeaderAction, MobilePageHeader } from '@/components/layout/mobile-page-header'
+import { PageTopBar, PageTopBarAction } from '@/components/layout/page-top-bar'
 import { ListSkeleton, ErrorState } from '@/components/common'
 import { Control, EmptyState, ListRow, Text } from '@/components/patterns'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -73,9 +72,9 @@ function Workbench({ desktop }: { desktop: boolean }) {
       value={query} onChange={event => setQuery(event.target.value)}
       onKeyDown={event => { if (event.key === 'Escape') closeSearch() }} />
   )
-  const action = searching ? <PageHeaderAction onClick={closeSearch}>取消</PageHeaderAction> : (
+  const action = searching ? <PageTopBarAction onClick={closeSearch}>取消</PageTopBarAction> : (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<PageHeaderAction aria-label="工作台操作" ref={button => {
+      <DropdownMenuTrigger render={<PageTopBarAction aria-label="工作台操作" ref={button => {
         if (button && restoreMenuFocus.current) {
           restoreMenuFocus.current = false
           button.focus()
@@ -93,12 +92,8 @@ function Workbench({ desktop }: { desktop: boolean }) {
 
   return (
     <div className="workbench min-h-svh">
-      <div className="sticky top-0 z-20">
-        {desktop
-          ? <DesktopPageHeader title="工作台" project="Cadora"
-              actions={searching ? <div className="flex items-center gap-2">{search}{action}</div> : action} />
-          : <MobilePageHeader title="工作台" back={false} search={search} actions={action} />}
-      </div>
+      <PageTopBar desktop={desktop} title="工作台" project="Cadora"
+        action={desktop && searching ? <>{search}{action}</> : action} search={desktop ? undefined : search} />
       <div className="mx-auto max-w-2xl space-y-5 px-4 pt-2 pb-4">
         {conversations.isPending && <ListSkeleton rows={4} />}
         {conversations.isError && conversations.data === undefined && <ErrorState onRetry={() => conversations.refetch()} />}
