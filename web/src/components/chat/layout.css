@@ -4,10 +4,12 @@
   --chat-row-gap: var(--ui-space-8);
 }
 
-.group-chat-column {
-  inline-size: calc(100% - 2 * var(--chat-gutter));
-  max-inline-size: var(--ui-card-w-wide);
-  margin-inline: auto;
+@media (width < 64rem) {
+  .group-chat-column {
+    inline-size: calc(100% - 2 * var(--chat-gutter));
+    max-inline-size: var(--ui-card-w-wide);
+    margin-inline: auto;
+  }
 }
 
 .group-chat-scroll,
@@ -18,6 +20,18 @@
 
 .group-chat-composer {
   overflow: hidden;
+}
+
+@media (min-width: 64rem) {
+  .group-chat-scroll,
+  .group-chat-composer {
+    scrollbar-gutter: auto;
+  }
+
+  .group-chat-scroll > .group-chat-column {
+    /* Measure from the app pane so the message scrollbar stays outside the reading column. */
+    --reading-available: 100cqi;
+  }
 }
 
 [data-chat-layout="group"] .chat-bot-row {

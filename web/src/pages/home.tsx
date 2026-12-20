@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate } from '@tanstack/react-router'
 import { Boxes, UsersRound, ChevronDown, ChevronRight, Plus, Search, Server } from 'lucide-react'
 import { NavigationMenu } from '@/components/layout/menu'
+import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
 import { ListSkeleton, ErrorState } from '@/components/common'
 import { Action, Control, EmptyState, ListRow, Text } from '@/components/patterns'
 import { Button } from '@/components/ui/button'
@@ -14,12 +15,12 @@ import type { Conversation } from '@/lib/types'
 import { demoStorageKey } from '@/mock/config'
 
 export default function HomePage() {
-  // Same breakpoint as the shell: phones and tablets get the workbench, desktop has the sidebar.
-  const desktop = useIsDesktop('(min-width: 769px)')
-  return desktop ? <DesktopHome /> : <Workbench />
+  const desktop = useIsDesktop()
+  const sidebar = useIsDesktop('(min-width: 769px)')
+  return sidebar && !desktop ? <ProjectHome /> : <Workbench desktop={desktop} />
 }
 
-function DesktopHome() {
+function ProjectHome() {
   const projects = useProjects()
   if (projects.isPending) return <ListSkeleton rows={4} />
   if (projects.isError && projects.data === undefined) return <ErrorState onRetry={() => projects.refetch()} />
@@ -48,7 +49,7 @@ function formatUpdated(at: number, now = new Date()) {
   return date.getFullYear() === now.getFullYear() ? md : `${date.getFullYear()}/${md}`
 }
 
-function Workbench() {
+function Workbench({ desktop }: { desktop: boolean }) {
   const conversations = useConversations()
   const bots = useAllBots().data?.filter(b => !b.deleted)
   const [searching, setSearching] = useState(false)
@@ -75,36 +76,44 @@ function Workbench() {
     return { pid, name: group.title.split(' · ')[0], group, pm: list.find(c => c.kind === 'pm' && c.projectId === pid) }
   }).filter(p => !term || [p.name, p.group.preview, p.pm?.preview ?? ''].join(' ').toLowerCase().includes(term))
 
+  const searchControl = <>
+    <Control kind="input" ref={searchInput} autoFocus type="search" aria-label="搜索项目或消息" placeholder="搜索项目或消息"
+      value={query} onChange={event => setQuery(event.target.value)}
+      onKeyDown={event => { if (event.key === 'Escape') closeSearch() }} />
+    <Action variant="ghost" onClick={closeSearch}>取消</Action>
+  </>
+  const actions = <div className="flex items-center gap-2">
+    <Button variant="ghost" size="sm" nativeButton={false} render={<Link to="/spaces" />}>
+      <Server />空间
+    </Button>
+    <Button type="button" variant="ghost" size="sm" iconOnly aria-label="搜索" onClick={() => setSearching(true)}>
+      <Search />
+    </Button>
+    <Button variant="primary" size="sm" iconOnly aria-label="新建项目" nativeButton={false} render={<Link to="/projects/new" />}>
+      <Plus />
+    </Button>
+  </div>
+
   return (
-    <div className="workbench min-h-svh">
-      <header className="pt-safe sticky top-0 z-20 bg-background/90 backdrop-blur-md">
+    <div className="workbench min-h-svh lg:min-h-full">
+      {desktop ? <div className="sticky top-0 z-20 bg-background">
+        <DesktopPageHeader title="工作台" subtitle="查看项目、智能体与最近消息" actions={actions} />
+        {searching && <div className="reading-width flex items-center gap-2 border-b py-2">{searchControl}</div>}
+      </div> : <header className="pt-safe sticky top-0 z-20 bg-background/90 backdrop-blur-md">
         {searching ? (
           <div className="mx-auto flex h-12 max-w-2xl items-center gap-2 px-3 md:h-14">
-            <Control kind="input" ref={searchInput} autoFocus type="search" aria-label="搜索项目或消息" placeholder="搜索项目或消息"
-              value={query} onChange={event => setQuery(event.target.value)}
-              onKeyDown={event => { if (event.key === 'Escape') closeSearch() }} />
-            <Action variant="ghost" onClick={closeSearch}>取消</Action>
+            {searchControl}
           </div>
         ) : (
           <div className="mx-auto flex h-12 max-w-2xl items-center justify-between gap-2 ps-4 pe-3 md:h-14">
             <div className="flex items-center gap-2 text-[19px] font-semibold tracking-tight">
               <Boxes aria-hidden className="size-6 text-primary-ink" strokeWidth={1.75} />Cadora
             </div>
-            <div className="flex items-center gap-2">
-              <Button variant="ghost" size="sm" nativeButton={false} render={<Link to="/spaces" />}>
-                <Server />空间
-              </Button>
-              <Button type="button" variant="ghost" size="sm" iconOnly aria-label="搜索" onClick={() => setSearching(true)}>
-                <Search />
-              </Button>
-              <Button variant="primary" size="sm" iconOnly aria-label="新建项目" nativeButton={false} render={<Link to="/projects/new" />}>
-                <Plus />
-              </Button>
-            </div>
+            {actions}
           </div>
         )}
-      </header>
-      <div className="mx-auto max-w-2xl space-y-5 px-4 pt-2 pb-4">
+      </header>}
+      <div className="mx-auto space-y-5 pb-4 max-lg:max-w-2xl max-lg:px-4 max-lg:pt-2 lg:reading-width lg:pt-4">
         {conversations.isPending && <ListSkeleton rows={4} />}
         {conversations.isError && conversations.data === undefined && <ErrorState onRetry={() => conversations.refetch()} />}
         {conversations.data && !groups.length &&

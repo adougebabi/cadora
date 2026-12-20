@@ -1,5 +1,6 @@
 import { useContext } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
+import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { TabsRoot, TabsList, TabsContent } from '@/components/ui/tabs'
 import { EnginesSettings } from '@/components/settings/engines'
@@ -30,7 +31,7 @@ const tabs = [
   { value: 'projects', label: '项目', Content: ProjectsSettings },
 ] as const
 
-const settingsWidth = 'mx-auto w-full min-w-0 min-[769px]:w-4/5'
+const settingsWidth = 'mx-auto w-full min-w-0 min-[769px]:max-lg:w-4/5 lg:reading-width'
 
 export default function SettingsPage() {
   const desktop = useIsDesktop('(min-width: 769px)')
@@ -48,13 +49,7 @@ export default function SettingsPage() {
     }}>
       <div className="sticky top-0 z-20 bg-background">
         {desktop ? (
-          <header className={`${settingsWidth} pt-(--ui-space-20) pb-(--ui-space-8)`}>
-            <h1 className="flex min-w-0 items-baseline gap-1 text-(length:--ui-text-1) font-semibold tracking-tight">
-              <span className="min-w-0 truncate font-medium text-muted-foreground" title={projectName}>{projectName}</span>
-              <span className="shrink-0">/ 设置</span>
-            </h1>
-            <p className="mt-1 text-(length:--ui-text-3) text-muted-foreground">管理系统偏好、引擎与全局模型档位</p>
-          </header>
+          <DesktopPageHeader project={projectName} title="设置" subtitle="管理系统偏好、引擎与全局模型档位" />
         ) : <MobilePageHeader title="设置" />}
         <div className={`${settingsWidth} px-(--ui-space-12) min-[769px]:px-0`}>
           <TabsList label="全局设置" items={tabs} value={section} />
