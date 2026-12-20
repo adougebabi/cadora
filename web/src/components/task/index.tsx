@@ -95,6 +95,7 @@ import {
   findSearchScrollTarget,
 } from '@/lib/board-search'
 import { useIsDesktop } from '@/lib/use-desktop'
+import { SubHeaderBar } from '@/components/layout/sub-header-bar'
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { TaskChip } from '@/components/chat/thinking'
 import { MentionChip } from '@/components/chat/references'
@@ -668,7 +669,7 @@ function BoardHeader({
   // Keep the primary action at the end as the toolbar wraps.
   // Narrow boards wrap controls naturally without horizontal overflow or layout shift when the limit hint disappears.
   return (
-    <div data-testid="board-toolbar" className="board-toolbar flex flex-wrap items-center gap-2 border-b bg-toolbar px-2 py-2.5 max-lg:@sm:px-5 lg:bg-background lg:px-0">
+    <SubHeaderBar data-testid="board-toolbar" className="board-toolbar flex flex-wrap items-center gap-2 border-b bg-toolbar px-2 py-2.5 max-lg:@sm:px-5 lg:px-0">
       <div role="group" aria-label="筛选任务" data-testid="status-filters" className="filter-row @min-[66rem]:flex-none">
         {filters.map(({ key, label, icon: Icon }, i) => (
           <ChipButton fill key={label} data-status-filter={key} pressed={filter === i} disabled={!onFilter} onPressedChange={() => onFilter?.(i)}>
@@ -726,7 +727,7 @@ function BoardHeader({
         </div>
       )}
       {headerAction && <div className="ms-auto">{headerAction}</div>}
-    </div>
+    </SubHeaderBar>
   )
 }
 

@@ -17,6 +17,9 @@ import type { KnowledgeDoc, KnowledgeGroup, Memory, Proposal } from '@/lib/types
 import { useDraft } from '@/store/ui'
 import { cn } from '@/lib/utils'
 import { isMock } from '@/lib/backend'
+import { ChipButton } from '@/components/ui/chip'
+import { SubHeaderBar } from '@/components/layout/sub-header-bar'
+import { useIsDesktop } from '@/lib/use-desktop'
 
 const tabs = [['overview','待审提案',Download],['library','生效知识库',Layers],['history','变更历史',History]] as const
 type Tab = typeof tabs[number][0]
@@ -25,6 +28,8 @@ const sourceName = { pm: 'PM', design: '设计 bot', person: '你' }
 export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar: HTMLElement | null }) {
   const panel = useRef<HTMLDivElement>(null)
   const [wide, setWide] = useState(false)
+  // PC shows the section switch as capsule chips, the same control as the board and group chat second rows.
+  const desktop = useIsDesktop()
   useLayoutEffect(() => {
     const node = panel.current!
     const measure = () => setWide(node.clientWidth >= 920)
@@ -93,9 +98,14 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
       {refresh}
       <Action variant="ghost" iconOnly aria-label="新增规则" onClick={() => setWriting('new')}><Plus/></Action>
     </>,toolbar)}
-    <div className="shrink-0">
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 max-lg:@3xl:px-5 @min-[920px]:flex-nowrap lg:border-b lg:px-0">
-        <TabsList<Tab> label="项目知识" value={tab} className={cn("@min-[920px]:flex-1", showLibraryTabs && "hidden")}
+    <SubHeaderBar className="shrink-0">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 max-lg:@3xl:px-5 @min-[920px]:flex-nowrap lg:px-0 lg:py-0">
+        {desktop ? <div role="group" aria-label="项目知识" data-testid="knowledge-sections"
+          className={cn('no-scrollbar flex min-w-0 shrink-0 items-center gap-(--ui-space-8) overflow-x-auto', showLibraryTabs && 'hidden')}>
+          {tabs.map(([key, label]) => <ChipButton fill key={key} pressed={tab === key} onPressedChange={() => { if (tab !== key) change(key) }}>
+            {label}{counts[key] != null && <span className="tabular-nums">({counts[key]})</span>}
+          </ChipButton>)}
+        </div> : <TabsList<Tab> label="项目知识" value={tab} className={cn("@min-[920px]:flex-1", showLibraryTabs && "hidden")}
           items={tabs.map(([key, label, Icon]) => ({
             value: key,
             label: <span className="inline-flex items-center gap-1">
@@ -106,7 +116,7 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
                 : <Text kind="meta" numeric>({counts[key]})</Text>)}
             </span>,
           }))}
-        />
+        />}
         {wide && library && sync}
         <div className={cn('flex items-center justify-end', library
           ? 'min-w-0 basis-full @min-[690px]:flex-1'
@@ -123,7 +133,7 @@ export default function KnowledgePanel({ pid, toolbar }: { pid: string; toolbar:
         </Action>}
         {!toolbar && <Action variant={wide ? 'primary' : 'secondary'} onClick={() => setWriting('new')}><Plus/>新增规则</Action>}
       </div>
-    </div>
+    </SubHeaderBar>
     {query.isError && <div role="alert" className="px-3 py-2 text-sm max-lg:@3xl:px-5 lg:px-0">
       {k ? '更新失败，仍显示上次的内容' : '读取项目知识失败'}，{query.error.message}{' '}
       <Action disabled={query.isFetching} onClick={() => query.refetch()}>重试</Action>
