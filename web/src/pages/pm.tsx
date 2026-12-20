@@ -14,7 +14,8 @@ import { awaitingReply, useBots, useMarkRead, useMessages, useProject, useTasks 
 import { cn } from '@/lib/utils'
 import type { Bot, DecisionCardMessage, Message } from '@/lib/types'
 
-const COLUMN = 'mx-auto w-full max-lg:max-w-[860px] lg:reading-width'
+// Use the pane's width on both sides of the message scrollbar.
+const COLUMN = 'mx-auto w-full max-lg:max-w-[860px] lg:reading-width lg:[--reading-available:100cqi]'
 
 export default function PmPage() {
   const { t } = useTranslation()
@@ -41,16 +42,20 @@ export default function PmPage() {
   const name = project.data?.name.split(' · ')[0].trim() ?? ''
 
   return (
-    <div data-chat-layout="pm" className="flex min-h-full flex-col max-[769px]:h-full max-[769px]:min-h-0 max-[769px]:overflow-hidden">
+    <div data-chat-layout="pm" className="flex min-h-full flex-col max-[769px]:h-full max-[769px]:min-h-0 max-[769px]:overflow-hidden lg:h-full lg:min-h-0 lg:overflow-hidden">
       <PmBar name={name} pm={pm} loading={bots.isPending} error={bots.isError} />
-      <ChatDropZone conversationId={`pm:${pid}`} className="flex min-h-0 flex-1 flex-col">
-        <div className={cn(COLUMN, 'chat-column-scroll flex-1 max-[769px]:min-h-0 max-[769px]:overflow-y-auto')}>
-          <QueryView query={messages} loading={<ListSkeleton rows={4} />} empty={<EmptyState scope="section" reason="new" title={t('chat.empty')} detail={t('chat.emptyDetail')} />}>
-            {(list) => <MessageList autoScroll directPm={pm} messages={pmCards(list)} tasks={tasks.data} projectId={pid} focusDecisionId={focusDecisionId} onFocusDecisionHandled={clearFocusDecision} onTaskClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: { pid, tid } })} />}
-          </QueryView>
+      <ChatDropZone conversationId={`pm:${pid}`} className="flex min-h-0 flex-1 flex-col lg:@container">
+        <div className="contents lg:block lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:[scrollbar-width:thin]">
+          <div className={cn(COLUMN, 'chat-column-scroll flex-1 max-[769px]:min-h-0 max-[769px]:overflow-y-auto')}>
+            <QueryView query={messages} loading={<ListSkeleton rows={4} />} empty={<EmptyState scope="section" reason="new" title={t('chat.empty')} detail={t('chat.emptyDetail')} />}>
+              {(list) => <MessageList autoScroll directPm={pm} messages={pmCards(list)} tasks={tasks.data} projectId={pid} focusDecisionId={focusDecisionId} onFocusDecisionHandled={clearFocusDecision} onTaskClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: { pid, tid } })} />}
+            </QueryView>
+          </div>
         </div>
-        <div className={cn(COLUMN, 'chat-column-composer sticky bottom-0 z-10 max-[769px]:shrink-0')}>
-          <Composer conversationId={`pm:${pid}`} placeholder={`问 ${name || '项目'} · PM…`} />
+        <div className="contents lg:block lg:shrink-0 lg:border-t lg:border-[var(--border-default)] lg:bg-[var(--bg-surface)]">
+          <div className={cn(COLUMN, 'chat-column-composer sticky bottom-0 z-10 max-[769px]:shrink-0 lg:[&>div]:bg-transparent')}>
+            <Composer conversationId={`pm:${pid}`} placeholder={`问 ${name || '项目'} · PM…`} />
+          </div>
         </div>
       </ChatDropZone>
     </div>
@@ -84,7 +89,7 @@ function PmBar({ name, pm, loading, error }: { name: string; pm?: Bot; loading: 
       <Settings />
     </Button>
   )
-  if (desktop) return <DesktopPageHeader className="sticky top-0 z-20" testId="pm-bar" project={name || pid} title="PM 直连" subtitle={status} actions={actions} />
+  if (desktop) return <DesktopPageHeader className="sticky top-0 z-20 lg:static" testId="pm-bar" project={name || pid} title="PM 直连" subtitle={status} actions={actions} />
   const subtitle = pm ? `PM 智能体 · ${cost} · ${presence}`
     : error ? '读取 PM 状态失败'
     : loading ? '正在读取 PM 状态…'
