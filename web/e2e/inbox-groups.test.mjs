@@ -197,7 +197,9 @@ test('the inbox filters show exactly their counted entries on phone and PC', { s
         const back = header.getByRole('button', { name: '返回' })
         const markRead = header.getByRole('button', { name: '全部已读' })
         assert.ok((await back.boundingBox()).height >= 44)
-        assert.ok((await markRead.evaluate(button => parseFloat(getComputedStyle(button, '::after').height))) >= 44)
+        // T-613 made the header action a 44px button itself (PageTopBarAction) instead of a ::after hit box.
+        const markReadBox = await markRead.boundingBox()
+        assert.ok(markReadBox.height >= 44 && markReadBox.width >= 44)
         await expect(back.locator('svg')).toHaveCount(1)
         await expect(markRead.locator('svg')).toHaveCount(1)
         const rail = await filters.evaluate(scroller => {
