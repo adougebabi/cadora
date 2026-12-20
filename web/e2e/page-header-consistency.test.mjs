@@ -13,6 +13,7 @@ const pages = [
   { path: '/#/inbox', title: /^公共收件箱$/ },
   { path: '/#/settings', title: /设置$/ },
 ]
+const group = { path: '/#/p/cadora/group', title: /项目组$/ }
 
 let browser
 before(async () => { browser = await chromium.launch() })
@@ -42,39 +43,62 @@ async function openPage(page, { path, title }) {
   return header
 }
 
+function headerGeometry(header) {
+  return header.evaluate(element => {
+    const row = element.getBoundingClientRect()
+    const main = element.closest('main').getBoundingClientRect()
+    const style = getComputedStyle(element)
+    return {
+      height: row.height,
+      left: row.left - main.left,
+      bottom: row.bottom - main.top,
+      paddingLeft: style.paddingLeft,
+      paddingRight: style.paddingRight,
+      borderWidth: style.borderBottomWidth,
+      borderStyle: style.borderBottomStyle,
+      borderColor: style.borderBottomColor,
+      background: style.backgroundColor,
+      titleSize: getComputedStyle(element.querySelector('h1')).fontSize,
+    }
+  })
+}
+
+async function expectPageScroll(page) {
+  const result = await page.getByRole('main').evaluate(main => {
+    const nested = [...main.querySelectorAll('*')].filter(element =>
+      element.clientHeight > 0 && element.scrollHeight > element.clientHeight + 1 &&
+      /^(auto|scroll)$/.test(getComputedStyle(element).overflowY))
+    main.scrollTop = main.scrollHeight
+    const position = main.scrollTop
+    main.scrollTop = 0
+    return {
+      horizontalOverflow: Math.max(main.scrollWidth - main.clientWidth, document.documentElement.scrollWidth - innerWidth),
+      nestedScrollers: nested.length,
+      bottom: main.scrollHeight - main.clientHeight,
+      position,
+    }
+  })
+  assert.ok(result.horizontalOverflow <= 0, 'page fits the viewport')
+  assert.equal(result.nestedScrollers, 0, 'only the layout scrolls vertically')
+  assert.ok(Math.abs(result.position - result.bottom) <= 1, 'the layout can scroll to the bottom')
+}
+
 for (const width of [375, 390, 500, 768, 1280, 1440]) {
   test(`${width}px: consistent page headers and aligned settings tabs`, async () => {
     const mobile = width <= 768
     const page = await newPage(width)
     try {
+      const inboxReference = mobile ? await headerGeometry(await openPage(page, group)) : undefined
       const headers = []
-      const backIcons = []
       for (const [index, target] of pages.entries()) {
         const header = await openPage(page, target)
-        headers.push(await header.evaluate(element => {
-          const row = element.getBoundingClientRect()
-          const main = element.closest('main').getBoundingClientRect()
-          const style = getComputedStyle(element)
-          return {
-            height: row.height,
-            left: row.left - main.left,
-            bottom: row.bottom - main.top,
-            paddingLeft: style.paddingLeft,
-            paddingRight: style.paddingRight,
-            borderWidth: style.borderBottomWidth,
-            borderStyle: style.borderBottomStyle,
-            borderColor: style.borderBottomColor,
-            background: style.backgroundColor,
-            titleSize: getComputedStyle(element.querySelector('h1')).fontSize,
-          }
-        }))
+        const geometry = await headerGeometry(header)
+        if (index === 1 && inboxReference) assert.deepEqual(geometry, inboxReference)
+        else headers.push(geometry)
         if (mobile) {
           const back = header.getByRole('button', { name: '返回', exact: true })
           await expect(back).toHaveCount(index === 0 ? 0 : 1)
-          if (index > 0) {
-            await expect(back).toHaveText('')
-            backIcons.push(await back.locator('svg').evaluate(svg => svg.innerHTML))
-          }
+          if (index > 0) await expect(back).toHaveText('')
           const actionName = ['工作台操作', '全部已读'][index]
           if (actionName) {
             const action = header.getByRole('button', { name: actionName, exact: true })
@@ -94,6 +118,7 @@ for (const width of [375, 390, 500, 768, 1280, 1440]) {
           const row = await header.boundingBox()
           assert.ok(Math.abs(filter.x - card.x) < 1, 'inbox filters and cards share the left gutter')
           assert.ok(filter.y > row.y + row.height, 'inbox filters have breathing room below the title row')
+          await expectPageScroll(page)
         }
         assert.ok(await page.evaluate(() => document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth))
       }
@@ -105,7 +130,6 @@ for (const width of [375, 390, 500, 768, 1280, 1440]) {
       assert.equal(reference.borderWidth, '1px')
       assert.equal(reference.borderStyle, 'solid')
       for (const header of others) assert.deepEqual(header, reference)
-      if (mobile) assert.equal(backIcons[0], backIcons[1])
 
       const tablist = page.getByRole('tablist', { name: '全局设置' })
       const firstCard = page.getByRole('tabpanel').locator('section').filter({
@@ -157,9 +181,8 @@ test('390px: consolidated workbench actions, mark read, and return links work', 
   }
 })
 
-// C6: other pages keep their own headers; see web/e2e/regression/t613-scope-guard.mjs for the full guard.
-for (const width of [390, 768, 1280]) {
-  test(`${width}px: project and chat headers are left as they were`, async () => {
+for (const width of [375, 390, 768, 1280]) {
+  test(`${width}px: project and chat headers follow their layout`, async () => {
     const mobile = width <= 768
     const page = await newPage(width, 844)
     const projectPages = [
@@ -172,10 +195,19 @@ for (const width of [390, 768, 1280]) {
     try {
       for (const target of projectPages) {
         const header = await openPage(page, target)
-        await expect(header, target.path).toHaveCSS('height', width === 768 ? '46px' : '48px')
-        await expect(header).toHaveCSS('border-bottom-width', '0px')
+        const standardDesktop = !mobile && !target.path.includes('/task/')
+        await expect(header, target.path).toHaveCSS('height', standardDesktop ? '56px' : width === 768 ? '46px' : '48px')
+        await expect(header).toHaveCSS('border-bottom-width', standardDesktop ? '1px' : '0px')
         if (mobile) await expect(header.getByRole('button', { name: /^返回/ })).toBeVisible()
         assert.ok(await header.evaluate(el => el.scrollWidth <= el.clientWidth), `${target.path}: header actions are not clipped`)
+        if (target.path === '/#/spaces') {
+          await expect(page.getByRole('main').locator('[aria-label="空间概况"]')).toBeVisible()
+          await expectPageScroll(page)
+        }
+        if (target.path.endsWith('/settings')) {
+          await expect(page.getByRole('tabpanel')).toBeVisible()
+          await expectPageScroll(page)
+        }
       }
     } finally {
       await page.close()

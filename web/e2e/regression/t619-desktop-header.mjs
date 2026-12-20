@@ -11,6 +11,8 @@ const routes = [
   ['项目组', '/p/cadora/group'],
   ['PM 直连', '/p/cadora/pm'],
   ['项目知识', '/p/cadora/knowledge'],
+  ['项目设置', '/p/cadora/settings'],
+  ['空间', '/spaces'],
 ]
 
 const browser = await chromium.launch()
@@ -22,6 +24,7 @@ try {
       await page.goto(`${base}/#${path}`)
       const header = page.locator('main header:has(h1)')
       await expect(header.getByRole('heading', { level: 1 })).toContainText(title)
+      if (path === '/p/cadora/settings') await expect(header.locator('h1 + div')).toBeVisible()
       const geometry = await header.evaluate(el => {
         const title = el.querySelector('h1')
         const style = getComputedStyle(el)
@@ -35,6 +38,7 @@ try {
           padding: style.paddingInline,
           divider: style.borderBottomWidth,
           dividerColor: style.borderBottomColor,
+          background: style.backgroundColor,
           font: getComputedStyle(title).fontSize,
           titleX: titleBox.left - headerBox.left,
           titleY: titleBox.top - headerBox.top,
