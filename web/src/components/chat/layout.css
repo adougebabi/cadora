@@ -106,23 +106,6 @@
   }
 }
 
-@media (min-width: 64rem) and (hover: hover) and (pointer: fine) {
-  [data-chat-layout="pm"] .quote-own-lane {
-    margin-inline-end: 0;
-  }
-
-  [data-chat-layout="pm"] .quote-own-lane .quote-toolbar {
-    inset: auto 0 calc(100% - var(--ui-space-4)) auto;
-    margin: 0;
-    translate: none;
-  }
-
-  [data-chat-layout="pm"] .quote-own-lane .quote-toolbar::before {
-    inset: 100% 0 auto;
-    block-size: var(--ui-space-8);
-  }
-}
-
 @media (width < 64rem) {
   .chat-column-inset {
     padding-inline: var(--ui-space-16);

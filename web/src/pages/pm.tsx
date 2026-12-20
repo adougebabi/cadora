@@ -48,7 +48,7 @@ export default function PmPage() {
         <div className="contents lg:block lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:[scrollbar-width:thin]">
           <div className={cn(COLUMN, 'chat-column-scroll flex-1 max-[769px]:min-h-0 max-[769px]:overflow-y-auto')}>
             <QueryView query={messages} loading={<ListSkeleton rows={4} />} empty={<EmptyState scope="section" reason="new" title={t('chat.empty')} detail={t('chat.emptyDetail')} />}>
-              {(list) => <MessageList autoScroll directPm={pm} messages={pmCards(list)} tasks={tasks.data} projectId={pid} jumpOffset="bottom-24 lg:bottom-2" focusDecisionId={focusDecisionId} onFocusDecisionHandled={clearFocusDecision} onTaskClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: { pid, tid } })} />}
+              {(list) => <MessageList autoScroll directPm={pm} messages={pmCards(list)} tasks={tasks.data} projectId={pid} focusDecisionId={focusDecisionId} onFocusDecisionHandled={clearFocusDecision} onTaskClick={(tid) => navigate({ to: '/p/$pid/task/$tid', params: { pid, tid } })} />}
             </QueryView>
           </div>
         </div>

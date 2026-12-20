@@ -10,10 +10,8 @@ try {
     await page.goto(`${base}/#/p/cadora/pm`)
     const log = page.getByRole('log')
     const composer = page.getByTestId('composer-frame')
-    const quotedBubble = log.locator('[data-message-id="cad-quote-pm"] [data-slot="message-bubble"]')
     await expect(log.locator('[data-message-id]').first()).toBeVisible()
     await expect(composer).toBeVisible()
-    await expect(quotedBubble).toBeVisible()
 
     const geometry = await log.evaluate(async list => {
       let scrollport = list.parentElement
@@ -25,21 +23,21 @@ try {
       const sample = () => {
         const { left, right } = list.getBoundingClientRect()
         const input = frame.getBoundingClientRect()
-        return { left, right, inputLeft: input.left, inputRight: input.right }
+        return { left, right, inputLeft: input.left, inputRight: input.right, inputTop: input.top }
       }
       scrollport.scrollTop = scrollport.scrollHeight
       const bottom = sample()
       scrollport.scrollTop = 0
       await new Promise(requestAnimationFrame)
-      return { bottom, top: sample() }
+      return { bottom, top: sample(), scrollportBottom: scrollport.getBoundingClientRect().bottom }
     })
 
     for (const [position, edges] of [['start', geometry.top], ['end', geometry.bottom]]) {
       expect(edges.inputLeft, `${width}px ${position}: composer and feed left edges`).toBe(edges.left)
       expect(edges.inputRight, `${width}px ${position}: composer and feed right edges`).toBe(edges.right)
+      expect(edges.inputTop, `${width}px ${position}: the composer sits below the aligned message viewport`)
+        .toBeGreaterThanOrEqual(geometry.scrollportBottom)
     }
-    const bubbleRight = await quotedBubble.evaluate(el => el.getBoundingClientRect().right)
-    expect(bubbleRight, `${width}px right-aligned messages reach the composer edge`).toBe(geometry.top.inputRight)
     await page.close()
   }
 } finally {
