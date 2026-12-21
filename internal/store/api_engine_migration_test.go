@@ -7,7 +7,7 @@ import (
 )
 
 // apiEngineMigration is the migration that adds the api_engine table (T-216): the last one at the time of
-// writing. Found by content, not by number: the number is taken at merge time (rules/db-migrations).
+// writing. Found by content, not by number: the number is taken at merge time (rule db-migration-idempotent-next-number).
 func apiEngineMigration(t *testing.T) (version int, sql string) {
 	t.Helper()
 	for i, m := range migrations {

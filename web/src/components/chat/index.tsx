@@ -390,7 +390,7 @@ export function MessageList({
             </details>
           </li>
         }
-        // The thinking line carries no name head, so whatever follows it starts a new run (ui-design-language 一.4).
+        // The thinking line carries no name head, so whatever follows it starts a new run (ui-spec.md §3).
         const mergeConfirmation = m.kind === 'result' && isMergeConfirmation(m)
         const acceptanceHead = group && m.kind === 'result' && !mergeConfirmation && !m.actions?.length && (m.acceptanceResult || m.acceptance)
         // Earlier merge cards stored the report on the verification message for the same run.

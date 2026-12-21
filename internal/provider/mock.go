@@ -137,7 +137,7 @@ func (Mock) answer(req Request) (Response, error) {
 			}
 			return call("propose_knowledge", map[string]string{
 				"path":    fmt.Sprintf("rules/r-%08x.md", fnv32(user)),
-				"content": "---\nroles: [design, dev]\n---\n# " + title + "\n\n他在对话里说：「" + user + "」。开发和设计都要遵守。",
+				"content": "---\nroles: [design, dev]\ndomain: web/copy\nassert: " + strconv.Quote("改动遵守他的原话：「"+user+"」") + "\njudgment: 原话不是可测量的指标，由验收对照改动判断\n---\n# " + title + "\n\n他在对话里说：「" + user + "」。开发和设计都要遵守。",
 				"reason":  "你说以后都要遵守，写成规则后每次派工都会带上",
 			}), nil
 		}

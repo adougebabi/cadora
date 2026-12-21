@@ -6,7 +6,7 @@ import (
 	"unicode/utf8"
 )
 
-// PM message tone and folding (T-157 C3/C4, rule pm-proactive-patrol):
+// PM message tone and folding (T-157 C3/C4):
 //   - Lead with the conclusion in natural, colloquial first-person speech.
 //   - Never dump template field lists (e.g. "状态：… / 错误码：… / 请求数：…") or raw status codes in the body.
 //   - Fold logs, request counts, error/status codes, and structured diagnostic blocks into `detail`

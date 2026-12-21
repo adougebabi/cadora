@@ -51,6 +51,8 @@ checks:
   - id: web-lint
     run: cd web && pnpm lint
     timeout: 300
+  - id: ui-tokens
+    run: node web/scripts/check-ui-tokens.mjs
   - id: ship-release
     run: sh scripts/ship_test.sh
     timeout: 120

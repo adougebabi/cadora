@@ -10,7 +10,7 @@ import (
 	"cadora/internal/store"
 )
 
-// Group lines read as a conversation (rule chat-message-voice): each has a speaker with id, name and
+// Group lines read as a conversation (rule web-copy-chat-speaker-voice): each has a speaker with id, name and
 // avatar, says one first-person sentence, @s the bot it hands work to and folds long content away.
 func TestGroupLinesHaveSpeakersMentionsAndDetail(t *testing.T) {
 	s, _, sp, _ := spaceSetup(t)

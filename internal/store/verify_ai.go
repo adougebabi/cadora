@@ -95,6 +95,12 @@ func renderVerifyBrief(taskID, title, brief, target, branch string, criteria []m
 	return b.String()
 }
 
+// verifyRulesMarker is where the verify brief takes the project rules (knowledgeSection), before how to judge.
+const verifyRulesMarker = "## 判断标准"
+
+// verifyRulesNote says how the rules count in a verdict, which only has the task's criteria.
+const verifyRulesNote = "上面的规则也算验收的一部分：改动违反了其中一条（只看和这次改动有关的），就把最相关的那条验收标准判 fail，reason 里写规则编号（rule/…）和违反的位置。\n\n"
+
 // Keep the visual context even when every criterion is covered. The space checks the diff before invoking the engine.
 // A kept criterion is proved by its regression test (run before and after the change), so the AI does not
 // judge it again; a guard criterion is, since its test is only run after the change.

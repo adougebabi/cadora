@@ -7,7 +7,7 @@ import (
 )
 
 // acceptanceMigration is the migration that adds tasks.acceptance (T-328), found by content: its number is
-// taken at merge time (rules/db-migrations).
+// taken at merge time (rule db-migration-idempotent-next-number).
 func acceptanceMigration(t *testing.T) (version int, sql string) {
 	t.Helper()
 	for i, m := range migrations {

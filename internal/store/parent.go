@@ -269,7 +269,7 @@ func containerState(tx *sql.Tx, id string) string {
 	return next
 }
 
-// adoptLine is what PM says when a task turns out to be a container (rule chat-message-voice).
+// adoptLine is what PM says when a task turns out to be a container (rule web-copy-chat-speaker-voice).
 func adoptLine(id string) chatLine {
 	return chatLine{TaskID: id, Text: id + " 自己没有改动、只有子任务，我把它改成需求容器，不再开发和验收，子任务全部合并后它自动完成"}
 }

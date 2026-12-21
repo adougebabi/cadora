@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-// DevGate is the check a dev run must pass before its task may go to verify or merge (rule
-// dev-output-gate): the task branch is on the origin at the worktree's HEAD, it has at least one commit
+// DevGate is the check a dev run must pass before its task may go to verify or merge (spec
+// cadora/dev-output-gate): the task branch is on the origin at the worktree's HEAD, it has at least one commit
 // of its own over the target, and nothing is left uncommitted. The space runs it, tries one automatic
 // commit-and-push (never forced) when it fails, and runs it again; this is the second result.
 type DevGate struct {

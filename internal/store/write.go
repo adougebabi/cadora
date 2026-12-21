@@ -1092,7 +1092,7 @@ func lastRunFoundNoBranch(tx *sql.Tx, taskID string) bool {
 	return strings.Contains(summary, "开发还没推送过")
 }
 
-// userActionText is how the person says an action they took on a task (rule chat-message-voice).
+// userActionText is how the person says an action they took on a task (rule web-copy-chat-speaker-voice).
 func userActionText(t *model.Task, action string) string {
 	switch action {
 	case "merge":

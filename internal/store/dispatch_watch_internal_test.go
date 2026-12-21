@@ -259,7 +259,7 @@ func TestDispatchStallLineSurvivesFormatting(t *testing.T) {
 	}
 }
 
-// v42 can run again on a database that already has it (rule db-migrations).
+// v42 can run again on a database that already has it (rule db-migration-idempotent-next-number).
 func TestSchemaV42Idempotent(t *testing.T) {
 	s, _, _, _ := patrolSetup(t, false, 0)
 	if _, err := s.db.Exec(schemaV42); err != nil {
