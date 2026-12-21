@@ -326,7 +326,7 @@ export function SteerDialog({ task, botId, botName, open, onOpenChange }: { task
       description="它正在干活。用 Claude Code 的 bot 这一轮就会看到；其他引擎下一轮带上。只用来补充，不要改方向"
       footer={
         <>
-          <Action variant="ghost" size="responsive" disabled={busy} onClick={() => onOpenChange(false)}>取消</Action>
+          <Action variant="secondary" size="responsive" disabled={busy} onClick={() => onOpenChange(false)}>取消</Action>
           <Action variant="primary" size="responsive" type="submit" form={`steer-${task.id}`} busy={busy} disabled={!text.trim()}>发送</Action>
         </>
       }

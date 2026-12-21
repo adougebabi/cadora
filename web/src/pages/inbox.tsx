@@ -268,7 +268,7 @@ export default function InboxPage() {
   )
 
   const filterChips = (
-    <Chip className="inbox-filters lg:reading-width" label="筛选收件箱" value={filter} onChange={desktop ? setFilter : selectFilter}
+    <Chip fill className="inbox-filters lg:reading-width" label="筛选收件箱" value={filter} onChange={desktop ? setFilter : selectFilter}
       items={filters.map(({ id, label, count }) => ({
         value: id,
         label: <>{label}{(desktop || countsReady) && ` (${count})`}{id === 'all' && !desktop && countsReady && <span className="inbox-count-note">含已处理</span>}</>,

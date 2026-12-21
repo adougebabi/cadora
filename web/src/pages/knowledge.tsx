@@ -285,7 +285,7 @@ function WriteSheet({ projectId, doc, open, onOpenChange }: { doc?: KnowledgeDoc
       description={`你写的直接生效：团队会提交到仓库的 .cadora/${path}`}
       footer={
         <>
-          <Action variant="ghost" size="responsive" disabled={write.isPending} onClick={() => onOpenChange(false)}>
+          <Action variant="secondary" size="responsive" disabled={write.isPending} onClick={() => onOpenChange(false)}>
             取消
           </Action>
           <Action type="submit" form={formId} variant="primary" size="responsive" busy={write.isPending} disabled={!canSubmit}>

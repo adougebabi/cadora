@@ -91,7 +91,7 @@ export function AddBotSheet({ projectId, open, onOpenChange }: { projectId: stri
       description={t('addBot.engineHint')}
       footer={
         <>
-          <Action variant="ghost" size="responsive" disabled={add.isPending} onClick={() => onOpenChange(false)}>
+          <Action variant="secondary" size="responsive" disabled={add.isPending} onClick={() => onOpenChange(false)}>
             取消
           </Action>
           <Action type="submit" form={formId} variant="primary" size="responsive" disabled={!chosen} busy={add.isPending}>

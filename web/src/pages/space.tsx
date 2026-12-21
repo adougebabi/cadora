@@ -14,7 +14,7 @@ import { toast } from 'sonner'
 import { Link } from '@tanstack/react-router'
 import { Settings, Check, Copy, Cpu, Lightbulb, MemoryStick, Plus, Trash2 } from 'lucide-react'
 import { CopyCommand, QueryView, useTimeAgo } from '@/components/common'
-import { Action, ActionRow, Badge, Card, Control, EmptyState, Field, Inset, ListRow, ModalDialog, Text } from '@/components/patterns'
+import { Action, ActionRow, Badge, Card, ConfirmDialog, Control, EmptyState, Field, ListRow, ModalDialog, Text } from '@/components/patterns'
 import { ButtonPreview } from '@/components/patterns/button-preview'
 import { useCreateInvite, useDeleteSpace, useProjects, useSetSlots, useAllBots } from '@/lib/queries'
 import { formatBytes, hasByteCount } from '@/lib/utils'
@@ -341,44 +341,30 @@ function SlotsEditor({ space }: { space: Space }) {
 function RemoveSpace({ space }: { space: Space }) {
   const { t } = useTranslation()
   const remove = useDeleteSpace()
-  const [step, setStep] = useState<'idle' | 'confirming' | 'cancelled'>('idle')
+  const [confirming, setConfirming] = useState(false)
   return (
-    <div>
-      {step !== 'confirming' ? (
-        <Action data-remove-space autoFocus={step === 'cancelled'} variant="destructive" onClick={() => setStep('confirming')}>
+    <ConfirmDialog
+      open={confirming}
+      onOpenChange={setConfirming}
+      trigger={(
+        <Action data-remove-space variant="destructive">
           <Trash2 />
           {t('spaces.remove')}
         </Action>
-      ) : (
-        <Inset
-          role="group"
-          aria-labelledby={`remove-title-${space.id}`}
-          aria-describedby={`remove-hint-${space.id}`}
-          className="space-y-2"
-          onKeyDown={(e) => {
-            if (e.key === 'Escape' && !remove.isPending) setStep('cancelled')
-          }}
-        >
-          <Text kind="body" render={<p />} id={`remove-title-${space.id}`}>{t('spaces.removeTitle', { name: space.name })}</Text>
-          <Text kind="meta" render={<p />} id={`remove-hint-${space.id}`}>{t('spaces.removeHint')}</Text>
-          <ActionRow
-            align="start"
-            others={[{
-              autoFocus: true, variant: 'ghost', disabled: remove.isPending, size: 'responsive',
-              onClick: () => setStep('cancelled'), children: t('spaces.keep'),
-            }]}
-            danger={{
-              busy: remove.isPending,
-              onClick: () => remove.mutate(space.id, {
-                onSuccess: () => toast.success(t('spaces.removed', { name: space.name })),
-                onError: (err) => toast.error(err.message),
-              }),
-              children: <><Trash2 />{t('spaces.removeConfirm')}</>,
-            }}
-          />
-        </Inset>
       )}
-    </div>
+      title={t('spaces.removeTitle', { name: space.name })}
+      description={t('spaces.removeHint')}
+      cancelLabel={t('spaces.keep')}
+      confirmLabel={t('spaces.removeConfirm')}
+      busy={remove.isPending}
+      onConfirm={() => remove.mutate(space.id, {
+        onSuccess: () => {
+          setConfirming(false)
+          toast.success(t('spaces.removed', { name: space.name }))
+        },
+        onError: (err) => toast.error(err.message),
+      })}
+    />
   )
 }
 

@@ -10,7 +10,6 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { Box, ChevronDown, GitBranch, Info, Loader2, MessageSquare, Bot as BotIcon, MoreHorizontal, Plus, RotateCw } from 'lucide-react'
-import { Button } from '@/components/ui/button'
 import { Action, ActionRow, Card, Control, Field, ListRow, SwitchField } from '@/components/patterns'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -58,17 +57,17 @@ export default function ProjectSettingsPage() {
   const selectTab = (next: ProjectSettingsTab) =>
     void navigate({ search: { tab: next === 'members' ? undefined : next }, replace: true })
   const recheckButton = (
-    <Button variant="outline" size="header" className="min-[769px]:pointer-coarse:h-11" aria-busy={recheck.isPending || undefined} disabled={!project.data || recheck.isPending} onClick={() => recheck.mutate(undefined, {
+    <Action variant="secondary" size="compact" aria-busy={recheck.isPending || undefined} disabled={!project.data || recheck.isPending} onClick={() => recheck.mutate(undefined, {
       onSuccess: () => toast.success('已发起接入检查'),
       onError: error => toast.error(error.message),
     })}>
       {recheck.isPending ? <Loader2 className="animate-spin" /> : <RotateCw />}重新检查
-    </Button>
+    </Action>
   )
   const addButton = (
-    <Button id="add-bot" variant="outline" size="header" className="min-[769px]:pointer-coarse:h-11" disabled={!project.data} onClick={() => setAdding(true)}>
+    <Action id="add-bot" variant="secondary" size="compact" disabled={!project.data} onClick={() => setAdding(true)}>
       <Plus />{desktop ? '添加 Bot' : '添加 bot'}
-    </Button>
+    </Action>
   )
   return (
     <TabsRoot value={currentTab} onValueChange={selectTab} className="min-h-full min-w-0 gap-0 pb-10">
@@ -81,9 +80,9 @@ export default function ProjectSettingsPage() {
           subtitle={project.data?.repo && <span title={project.data.repo}>{project.data.repo}</span>}
           back="previous"
           action={
-            <Button variant="ghost" size="icon-touch" aria-label="项目组" render={<Link to="/p/$pid/group" params={{ pid }} search={{}} />}>
+            <Action variant="ghost" iconOnly nativeButton={false} aria-label="项目组" render={<Link to="/p/$pid/group" params={{ pid }} search={{}} />}>
               <MessageSquare />
-            </Button>
+            </Action>
           }
           mobileAction={
             <div className="flex items-center gap-2">
@@ -272,7 +271,7 @@ function BotRow({ bot, desktop, spaceName, runningTaskId, updating, onEnabledCha
         onCheckedChange={onEnabledChange}
       />
       <DropdownMenu>
-        <DropdownMenuTrigger render={<Button variant="ghost" size="icon-touch" className="max-[768px]:hidden" aria-label={t('botList.more', { name: bot.name })} />}>
+        <DropdownMenuTrigger render={<Action variant="ghost" iconOnly className="max-md:hidden" aria-label={t('botList.more', { name: bot.name })} />}>
           <MoreHorizontal />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-auto min-w-56">
@@ -431,7 +430,7 @@ function BranchForm({ project, onDone }: { project: Project; onDone: () => void 
         ) : branches.isError ? (
           <p className="text-[13px] text-muted-foreground">
             {t('repo.branchesFailed')}
-            <Button type="button" variant="link" className="h-auto px-1 text-[13px]" onClick={() => branches.refetch()}>{t('state.retry')}</Button>
+            <Action variant="ghost" size="compact" onClick={() => branches.refetch()}>{t('state.retry')}</Action>
           </p>
         ) : !branches.data.known || branches.data.branches.length === 0 ? (
           <p className="text-[13px] text-muted-foreground">{t('repo.branchesUnknown')}</p>
