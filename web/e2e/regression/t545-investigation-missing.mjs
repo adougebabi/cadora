@@ -9,8 +9,8 @@ const browser = await chromium.launch()
 try {
   for (const width of [390, 1280]) {
     const page = await browser.newPage({ viewport: { width, height: 900 } })
-    await page.goto(`${base}/#/p/cadora/group`)
-    const message = page.locator('[data-message-id="group:cadora-report"]')
+    await page.goto(`${base}/?investigation=incomplete#/p/cadora/group`)
+    const message = page.locator('[data-message-id="cad-filter-investigation"]')
     const card = message.locator('article[data-pattern-card]')
     await card.waitFor({ state: 'visible', timeout: 15000 })
     const text = await card.innerText()
