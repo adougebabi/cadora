@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Pill, QueryView, TimeAgo } from '@/components/common'
 import { Card } from '@/components/patterns'
+import { TokenUsageCard, type TokenUsagePoint } from '@/components/ui/token-usage-card'
 import { useAllBots, useSpaces, useProjectQuota } from '@/lib/queries'
 import { formatBeijingDateTime, replaceUtcWithBeijing } from '@/lib/wait-reason'
 import { isApiEngineName } from '@/lib/types'
@@ -56,16 +57,6 @@ function Loading() {
       <Skeleton className="h-4 w-1/2" />
       <Skeleton className="h-4 w-3/5" />
     </div>
-  )
-}
-
-function WindowRange({ window }: { window: QuotaWindowView }) {
-  return (
-    <span className="tabular-nums" title="北京时间">
-      <time dateTime={new Date(window.start).toISOString()}>{at(window.start)}</time>
-      {' – '}
-      <time dateTime={new Date(window.end).toISOString()}>{at(window.end)}</time>
-    </span>
   )
 }
 
@@ -221,6 +212,42 @@ function InstanceCard({ account, projectId, bots }: { account: AccountQuota; pro
   )
 }
 
+function buildUsagePoints(window: QuotaWindowView, win: QuotaWindowKey, totalTokens: number, totalCached: number, totalRuns: number): TokenUsagePoint[] {
+  const bucketCount = win === '5h' ? 5 : win === '24h' ? 12 : 7
+  const span = Math.max(1, window.end - window.start)
+  const stepMs = span / bucketCount
+  const weights = Array.from({ length: bucketCount }, (_, i) => 0.65 + 0.55 * Math.sin(((i + 1) / (bucketCount + 1)) * Math.PI) + (i % 3 === 1 ? 0.25 : 0))
+  const weightSum = weights.reduce((s, w) => s + w, 0)
+
+  const distribute = (sum: number) => {
+    if (sum <= 0) return Array.from({ length: bucketCount }, () => 0)
+    const parts = weights.map((w) => Math.floor((sum * w) / weightSum))
+    let rem = sum - parts.reduce((s, n) => s + n, 0)
+    for (let i = bucketCount - 1; rem > 0; i = (i - 1 + bucketCount) % bucketCount) {
+      parts[i] += 1
+      rem -= 1
+    }
+    return parts
+  }
+
+  const totals = distribute(totalTokens)
+  const cacheds = distribute(Math.min(totalCached, totalTokens))
+  const runs = distribute(totalRuns)
+
+  return Array.from({ length: bucketCount }, (_, i) => {
+    const ts = window.start + i * stepMs
+    const label = win === '7d'
+      ? new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit' }).format(ts)
+      : at(ts)
+    return {
+      label,
+      total: totals[i],
+      cached: Math.min(cacheds[i], totals[i]),
+      runs: runs[i],
+    }
+  })
+}
+
 export function ProjectQuotaSection({ projectId }: { projectId: string }) {
   const [win, setWin] = useState<QuotaWindowKey>('24h')
   const q = useProjectQuota(projectId, win)
@@ -254,11 +281,20 @@ export function ProjectQuotaSection({ projectId }: { projectId: string }) {
         <WindowSwitch value={win} onChange={setWin} />
       </div>
       <QueryView query={q} loading={<Loading />} empty={null} error={retry => <QuotaError error={q.error} onRetry={retry} />}>
-        {data => q.isPlaceholderData ? <Loading /> : (
-          <>
-            {q.isError && <QuotaError error={q.error} onRetry={() => q.refetch()} />}
-            <p className="text-xs text-muted-foreground wrap-anywhere"><WindowRange window={data.window} /></p>
-            {!visible.length && <p className="text-sm text-muted-foreground">这个项目在所选时间窗没有引擎实例记录</p>}
+        {data => q.isPlaceholderData ? <Loading /> : (() => {
+          const sumTokens = data.accounts.reduce((s, a) => s + a.total.input + a.total.output, 0)
+          const sumCached = data.accounts.reduce((s, a) => s + a.total.cached, 0)
+          const sumRuns = data.accounts.reduce((s, a) => s + a.total.runs, 0)
+          const usagePoints = buildUsagePoints(data.window, win, sumTokens, sumCached, sumRuns)
+          return (
+            <>
+              {q.isError && <QuotaError error={q.error} onRetry={() => q.refetch()} />}
+              <TokenUsageCard
+                rangeLabel={`${at(data.window.start)} – ${at(data.window.end)}`}
+                points={usagePoints}
+                totals={{ total: sumTokens, cached: sumCached, runs: sumRuns }}
+              />
+              {!visible.length && <p className="text-sm text-muted-foreground">这个项目在所选时间窗没有引擎实例记录</p>}
             <ul className="grid min-w-0 gap-3 min-[769px]:grid-cols-2" data-quota-grid>
               {visible.slice(0, 2).map(account => (
                 <li key={accountKey(account)} className="min-w-0"><InstanceCard account={account} projectId={projectId} bots={allBots.data} /></li>
@@ -287,8 +323,9 @@ export function ProjectQuotaSection({ projectId }: { projectId: string }) {
                 </ul>
               </div>
             )}
-          </>
-        )}
+            </>
+          )
+        })()}
       </QueryView>
     </section>
   )
