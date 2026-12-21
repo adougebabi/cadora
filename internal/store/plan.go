@@ -27,6 +27,11 @@ const PlanMinutes = 45
 // PlanOutputPath is resolved by the space before invoking the plan bot.
 const PlanOutputPath = OutPlaceholder + "/plan.json"
 
+const (
+	minPlanTasks = 1
+	maxPlanTasks = 8
+)
+
 // NewPlan is what PM (or the person) asks a technical plan for.
 type NewPlan struct {
 	Title    string
@@ -152,8 +157,10 @@ func renderPlanBrief(taskID, title, brief string, criteria []model.Criterion, ta
   "tasks": [{"title": "20 字以内", "brief": "给开发 bot 的说明", "size": "small | medium", "deps": ["前面某个任务的标题"], "areas": [], "criteria": ["当……时，应……"], "checks": [{"criterion": 1, "run": "go test ./internal/xxx -run TestYyy"}]}],
   "questions": [{"question": "要他拍板的", "options": [{"label": "", "detail": "", "recommended": true}]}]
 }
-没有的项给空数组。tasks 至少一个。
-`, target, PlanOutputPath, flow.RecipePath)
+没有内容的可选数组给空数组。
+tasks 只放能派给开发 bot 的任务，整个数组共 %[4]d 到 %[5]d 项，每个元素都计入总数。把纯联调写入相应开发项的 criteria/checks。确实需要独立派发的设计、调研留在方案正文，说明它们与开发项的依赖关系，由现有设计或调查入口处理。
+拆分调整后同步更新 deps，保留实际依赖。
+`, target, PlanOutputPath, flow.RecipePath, minPlanTasks, maxPlanTasks)
 	b.WriteString(rewrite.render())
 	return b.String()
 }
@@ -208,8 +215,12 @@ func validatePlan(p *model.TechPlan) error {
 	if p == nil || strings.TrimSpace(p.Summary) == "" || strings.TrimSpace(p.Approach) == "" {
 		return errors.New("方案缺少 summary 或 approach")
 	}
-	if len(p.Tasks) == 0 || len(p.Tasks) > 8 {
-		return errors.New("方案要拆成 1 到 8 个开发任务")
+	n := len(p.Tasks)
+	if n < minPlanTasks {
+		return fmt.Errorf("tasks 实际有 %d 项，允许 %d 到 %d 项（按整个数组计数）。请补上可派给开发 bot 的任务", n, minPlanTasks, maxPlanTasks)
+	}
+	if n > maxPlanTasks {
+		return fmt.Errorf("tasks 实际有 %d 项，允许 %d 到 %d 项（按整个数组计数）。请合并相关开发项，把纯联调并入 criteria/checks，独立设计、调研移入正文，并更新 deps", n, minPlanTasks, maxPlanTasks)
 	}
 	for i, t := range p.Tasks {
 		if strings.TrimSpace(t.Title) == "" || len(t.Criteria) == 0 {
