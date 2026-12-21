@@ -1,8 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
-import { ActionRow, Control, Field } from '@/components/patterns'
+import { ActionRow, Control, Field, FormOverlay } from '@/components/patterns'
 import { Chip } from '@/components/ui/chip'
 import { useAddBot, useTeam, useEngines, useSpaces } from '@/lib/queries'
 import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
@@ -77,51 +76,50 @@ export function AddBotSheet({ projectId, open, onOpenChange }: { projectId: stri
   const defaultName = `${t(`role.${role}`)}-${(bots.data ?? []).filter((b) => b.role === role).length + 1}`
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="bottom" className="mx-auto max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <form
-          className="space-y-5 px-4 pt-5"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (!chosen || add.isPending) return
-            const n = name.trim() || defaultName
-            add.mutate(
-              { role, name: n, engine: chosen.engineKey, engineSpaceId: chosen.spaceId },
-              {
-                onSuccess: (b) => {
-                  toast.success(t('addBot.added', { name: b.name }))
-                  setName('')
-                  onOpenChange(false)
-                },
-                onError: (err) => toast.error(err.message),
+    <FormOverlay
+      open={open}
+      onOpenChange={onOpenChange}
+      title={t('addBot.title')}
+      description={t('addBot.engineHint')}
+    >
+      <form
+        className="space-y-5"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!chosen || add.isPending) return
+          const n = name.trim() || defaultName
+          add.mutate(
+            { role, name: n, engine: chosen.engineKey, engineSpaceId: chosen.spaceId },
+            {
+              onSuccess: (b) => {
+                toast.success(t('addBot.added', { name: b.name }))
+                setName('')
+                onOpenChange(false)
               },
-            )
-          }}
-        >
-          <div>
-            <SheetTitle className="text-[17px] font-semibold">{t('addBot.title')}</SheetTitle>
-            <SheetDescription className="text-[13px]">{t('addBot.engineHint')}</SheetDescription>
-          </div>
-          <div className="grid gap-1 [&_button]:flex-1">
-            <p className="text-[13px] text-muted-foreground">{t('addBot.role')}</p>
-            <Chip<Role>
-              label={t('addBot.role')}
-              value={role}
-              onChange={setRole}
-              flow="wrap"
-              items={(['dev', 'design', 'plan', 'verify', 'pm'] as const).map((r) => ({ value: r, label: t(`role.${r}`) }))}
-            />
-          </div>
-          <Field id="bot-name" label={t('addBot.name')}>
-            <Control kind="input" maxLength={16} placeholder={defaultName} value={name} onChange={(e) => setName(e.target.value)} />
-          </Field>
-          <fieldset className="space-y-2">
-            <legend className="text-[13px] text-muted-foreground">{t('addBot.engine')}</legend>
-            <EngineBindingSelect choices={choices} current={chosen} change={setBinding} />
-          </fieldset>
-          <ActionRow primary={{ type: 'submit', disabled: !chosen, busy: add.isPending, children: t('addBot.add') }} />
-        </form>
-      </SheetContent>
-    </Sheet>
+              onError: (err) => toast.error(err.message),
+            },
+          )
+        }}
+      >
+        <div className="grid gap-1 [&_button]:flex-1">
+          <p className="text-xs text-muted-foreground">{t('addBot.role')}</p>
+          <Chip<Role>
+            label={t('addBot.role')}
+            value={role}
+            onChange={setRole}
+            flow="wrap"
+            items={(['dev', 'design', 'plan', 'verify', 'pm'] as const).map((r) => ({ value: r, label: t(`role.${r}`) }))}
+          />
+        </div>
+        <Field id="bot-name" label={t('addBot.name')}>
+          <Control kind="input" maxLength={16} placeholder={defaultName} value={name} onChange={(e) => setName(e.target.value)} />
+        </Field>
+        <fieldset className="space-y-2">
+          <legend className="text-xs text-muted-foreground">{t('addBot.engine')}</legend>
+          <EngineBindingSelect choices={choices} current={chosen} change={setBinding} />
+        </fieldset>
+        <ActionRow primary={{ type: 'submit', disabled: !chosen, busy: add.isPending, children: t('addBot.add') }} />
+      </form>
+    </FormOverlay>
   )
 }

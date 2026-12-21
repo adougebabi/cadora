@@ -25,9 +25,8 @@ import {
   XCircle,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
+import { FormOverlay, ModalDialog } from '@/components/patterns'
 import { Pill } from '@/components/common'
 import { api } from '@/lib/backend'
 import { useFeedback, useTask, useTaskAction } from '@/lib/queries'
@@ -337,15 +336,14 @@ export function ScreenshotLightbox({
   const label = `${active.name} · ${active.viewport}px`
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onChangeIndex(null)}>
-      <DialogContent
-        showCloseButton={false}
-        className="flex max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-4xl flex-col gap-3 p-4 sm:max-w-4xl"
-      >
+    <ModalDialog
+      open={open}
+      onOpenChange={(next) => !next && onChangeIndex(null)}
+      size="xl"
+      showCloseButton={false}
+      title={
         <div className="flex items-center gap-2">
-          <DialogTitle className="min-w-0 flex-1 truncate text-[15px] font-medium tabular-nums">
-            {label}
-          </DialogTitle>
+          <span className="min-w-0 flex-1 truncate text-sm font-medium tabular-nums">{label}</span>
           {total > 1 && (
             <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
               {index + 1} / {total}
@@ -356,47 +354,51 @@ export function ScreenshotLightbox({
             {t('design.openOriginal')}
             <ExternalLink className="size-3.5" aria-hidden />
           </Action>
-          <DialogClose
-            render={<Button type="button" variant="ghost" size="sm" iconOnly aria-label={t('design.closePreview')} />}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            iconOnly
+            aria-label={t('design.closePreview')}
+            onClick={() => onChangeIndex(null)}
           >
             <X className="size-4" aria-hidden />
-          </DialogClose>
+          </Button>
         </div>
-
-        <div className="min-h-60 flex-1 overflow-auto overscroll-contain rounded-lg bg-muted p-2">
-          <img
-            src={url}
-            alt={label}
-            width={active.viewport}
-            height={active.viewport > 600 ? 900 : 812}
-            className="mx-auto h-auto max-w-full rounded-md"
-          />
+      }
+      footer={total > 1 ? (
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            size="md"
+            onClick={() => onChangeIndex((index - 1 + total) % total)}
+          >
+            <ChevronLeft data-icon="inline-start" aria-hidden />
+            {t('design.prevScreenshot')}
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="md"
+            onClick={() => onChangeIndex((index + 1) % total)}
+          >
+            {t('design.nextScreenshot')}
+            <ChevronRight data-icon="inline-end" aria-hidden />
+          </Button>
         </div>
-
-        {total > 1 && (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              size="md"
-              onClick={() => onChangeIndex((index - 1 + total) % total)}
-            >
-              <ChevronLeft data-icon="inline-start" aria-hidden />
-              {t('design.prevScreenshot')}
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              size="md"
-              onClick={() => onChangeIndex((index + 1) % total)}
-            >
-              {t('design.nextScreenshot')}
-              <ChevronRight data-icon="inline-end" aria-hidden />
-            </Button>
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
+      ) : undefined}
+    >
+      <div className="min-h-60 flex-1 overflow-auto overscroll-contain rounded-lg bg-muted p-2">
+        <img
+          src={url}
+          alt={label}
+          width={active.viewport}
+          height={active.viewport > 600 ? 900 : 812}
+          className="mx-auto h-auto max-w-full rounded-md"
+        />
+      </div>
+    </ModalDialog>
   )
 }
 
@@ -497,32 +499,27 @@ export function FeedbackSheet({
           <BubbleImages images={sent.images} tone="card" />
         </section>
       )}
-      <Sheet open={open} onOpenChange={onOpenChange}>
-        <SheetContent
-          side="bottom"
-          className="mx-auto max-h-[85dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))]"
-        >
-          <form className="space-y-4 px-4 pt-5" onSubmit={handleSubmit} noValidate>
-            <div className="space-y-1">
-              <SheetTitle className="text-[17px] font-semibold">{t('proto.feedbackTitle')}</SheetTitle>
-              <SheetDescription id={hintId} className="text-[13px]">
-                {hint ?? t('proto.feedbackHint')}
-              </SheetDescription>
-            </div>
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <Label htmlFor={fieldId}>{t('design.feedbackLabel')}</Label>
-                <input hidden id={pickerId} type="file" multiple accept={IMAGE_ACCEPT}
-                  onChange={e => {
-                    if (e.target.files) add(e.target.files)
-                    e.target.value = ''
-                  }} />
-                <Action variant="ghost" disabled={feedback.isPending}
-                  onClick={() => {
-                    if (!checkLimit()) document.getElementById(pickerId)?.click()
-                  }}>
-                  <ImagePlus aria-hidden />添加图片
-                  <span className="text-muted-foreground tabular-nums">{pending.length}/{MAX_IMAGES}</span>
+      <FormOverlay
+        open={open}
+        onOpenChange={onOpenChange}
+        title={t('proto.feedbackTitle')}
+        description={hint ?? t('proto.feedbackHint')}
+      >
+        <form className="space-y-4" onSubmit={handleSubmit} noValidate>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <Label htmlFor={fieldId}>{t('design.feedbackLabel')}</Label>
+              <input hidden id={pickerId} type="file" multiple accept={IMAGE_ACCEPT}
+                onChange={e => {
+                  if (e.target.files) add(e.target.files)
+                  e.target.value = ''
+                }} />
+              <Action variant="ghost" disabled={feedback.isPending}
+                onClick={() => {
+                  if (!checkLimit()) document.getElementById(pickerId)?.click()
+                }}>
+                <ImagePlus aria-hidden />添加图片
+                <span className="text-muted-foreground tabular-nums">{pending.length}/{MAX_IMAGES}</span>
                 </Action>
               </div>
               <AttachNoticeBar conversationId={draftId} onFocusInput={focusInput} />
@@ -579,21 +576,20 @@ export function FeedbackSheet({
                 </p>
               )}
             </div>
-            <ActionRow
-              others={[{ onClick: () => onOpenChange(false), children: t('design.cancel') }]}
-              primary={{
-                type: 'submit',
-                disabled: busy && !feedback.isPending,
-                busy: feedback.isPending,
-                children: <>
-                  {feedback.isPending && <Loader2 className="motion-safe:animate-spin" aria-hidden />}
-                  {submitError ? t('design.retrySend') : t('proto.send')}
-                </>,
-              }}
-            />
-          </form>
-        </SheetContent>
-      </Sheet>
+          <ActionRow
+            others={[{ onClick: () => onOpenChange(false), children: t('design.cancel') }]}
+            primary={{
+              type: 'submit',
+              disabled: busy && !feedback.isPending,
+              busy: feedback.isPending,
+              children: <>
+                {feedback.isPending && <Loader2 className="motion-safe:animate-spin" aria-hidden />}
+                {submitError ? t('design.retrySend') : t('proto.send')}
+              </>,
+            }}
+          />
+        </form>
+      </FormOverlay>
     </>
   )
 }

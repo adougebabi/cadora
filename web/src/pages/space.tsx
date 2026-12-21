@@ -1,5 +1,4 @@
-import { MobilePageHeader } from '@/components/layout/mobile-page-header'
-import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
+import { PageTopBar } from '@/components/layout/page-top-bar'
 import { PageContainer } from '@/components/layout/page-container'
 import { CurrentProject } from '@/lib/overview'
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -48,22 +47,20 @@ export default function SpacesPage() {
   }, [spaces.data])
   return (
     <div className="min-h-full bg-[var(--ui-surface-1)]">
-      {desktop ? (
-        <DesktopPageHeader className="sticky top-0 z-20" project="cadora" title={t('spaces.title')} subtitle="智能体槽位与空间资源"
-          actions={
-            <Action variant="ghost" iconOnly nativeButton={false} aria-label="用户设置" render={<Link to="/settings" />}>
-              <Settings />
-            </Action>
-          }
-        />
-      ) : <MobilePageHeader title={`cadora · ${t('spaces.title')}`}
-        subtitle={spaces.data ? `${spaces.data.length} 个空间` : spaces.isError ? '读取空间失败' : '正在读取空间…'}
-        actions={
+      <PageTopBar
+        desktop={desktop}
+        project="cadora"
+        title={t('spaces.title')}
+        mobileTitle={`cadora · ${t('spaces.title')}`}
+        subtitle="智能体槽位与空间资源"
+        mobileSubtitle={spaces.data ? `${spaces.data.length} 个空间` : spaces.isError ? '读取空间失败' : '正在读取空间…'}
+        back="previous"
+        action={
           <Action variant="ghost" iconOnly nativeButton={false} aria-label="用户设置" render={<Link to="/settings" />}>
             <Settings />
           </Action>
         }
-      />}
+      />
       <PageContainer variant="wide" className="space-y-6">
         {spaces.data && <SpaceSummary spaces={spaces.data} />}
         <div className="space-y-2">

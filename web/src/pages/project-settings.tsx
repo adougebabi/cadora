@@ -1,8 +1,7 @@
 import { useIsDesktop } from '@/lib/use-desktop'
 import { TabsRoot, TabsList, TabsContent } from '@/components/ui/tabs'
 import type { ProjectSettingsTab } from '@/router'
-import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
-import { MobilePageHeader } from '@/components/layout/mobile-page-header'
+import { PageTopBar } from '@/components/layout/page-top-bar'
 import { PageContainer } from '@/components/layout/page-container'
 import { ChipButton } from '@/components/ui/chip'
 import { AvatarDialog } from '@/components/bot/avatar-builder'
@@ -74,21 +73,25 @@ export default function ProjectSettingsPage() {
   return (
     <TabsRoot value={currentTab} onValueChange={selectTab} className="min-h-full min-w-0 gap-0 pb-10">
       <div className="sticky top-0 z-20 min-w-0 bg-background">
-        {desktop ? (
-          <DesktopPageHeader testId="project-settings-bar" project={project.data?.name ?? pid} title={t('settings.project')}
-            subtitle={project.data?.repo && <span title={project.data.repo}>{project.data.repo}</span>}
-            actions={
-              <Button variant="ghost" size="icon-touch" aria-label="项目组" render={<Link to="/p/$pid/group" params={{ pid }} search={{}} />}>
-                <MessageSquare />
-              </Button>
-            }
-          />
-        ) : <MobilePageHeader testId="project-settings-bar" title={t('settings.project')} actions={
-          <div className="flex items-center gap-2">
-            {currentTab === 'members' && addButton}
-            {recheckButton}
-          </div>
-        } />}
+        <PageTopBar
+          desktop={desktop}
+          testId="project-settings-bar"
+          project={project.data?.name ?? pid}
+          title={t('settings.project')}
+          subtitle={project.data?.repo && <span title={project.data.repo}>{project.data.repo}</span>}
+          back="previous"
+          action={
+            <Button variant="ghost" size="icon-touch" aria-label="项目组" render={<Link to="/p/$pid/group" params={{ pid }} search={{}} />}>
+              <MessageSquare />
+            </Button>
+          }
+          mobileAction={
+            <div className="flex items-center gap-2">
+              {currentTab === 'members' && addButton}
+              {recheckButton}
+            </div>
+          }
+        />
         <PageContainer variant="wide" padded={false}>
           <TabsList label={t('settings.project')} items={settingsTabs} value={currentTab} />
         </PageContainer>

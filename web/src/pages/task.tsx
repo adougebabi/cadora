@@ -3,7 +3,7 @@ import { unproven } from '@/lib/criteria'
 import { CriteriaGroups, DecisionBox, PMReviewCard, RejectDialog, RejectionHistory, ShotCompare, SteerDialog } from '@/components/task/decision'
 import { MemberAvatar } from '@/components/bot/avatar'
 import { TaskHeading, TaskToolbar } from '@/components/task/header'
-import { MobilePageHeader } from '@/components/layout/mobile-page-header'
+import { PageTopBar } from '@/components/layout/page-top-bar'
 import { PageContainer } from '@/components/layout/page-container'
 import { InlineMarkdown, Markdown } from '@/components/chat/markdown'
 import { EngineLimit, QuotaActions } from '@/components/engine-limit'
@@ -12,9 +12,8 @@ import { useTranslation } from 'react-i18next'
 import { Link, useParams } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { Bot, Check, ChevronDown, ChevronRight, CircleAlert, Clock, ExternalLink, NotebookPen } from 'lucide-react'
-import { Action, ActionRow, Badge, Inset, ListRow } from '@/components/patterns'
+import { Action, Badge, ConfirmDialog, Inset, ListRow } from '@/components/patterns'
 import { ButtonPreview } from '@/components/patterns/button-preview'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState, QueryView, Section, StatusDot, TaskStateBadge, TimeAgo } from '@/components/common'
 import { SubtaskProgressLine, TaskLevels, botLabel } from '@/components/task'
@@ -47,8 +46,11 @@ export default function TaskPage() {
   return (
     <div className="@container min-h-svh bg-[var(--ui-surface-1)] max-[768px]:pb-[calc(5rem+env(safe-area-inset-bottom))] text-sm [overflow-wrap:anywhere]">
       {!desktop && !task.data && (
-        <MobilePageHeader title={`${pid} · 任务详情`}
-          subtitle={task.isError ? `${tid} · 读取任务失败` : task.isPending ? `${tid} · 正在读取任务…` : `${tid} · ${t('task.notFound')}`}
+        <PageTopBar
+          desktop={false}
+          title={`${pid} · 任务详情`}
+          mobileSubtitle={task.isError ? `${tid} · 读取任务失败` : task.isPending ? `${tid} · 正在读取任务…` : `${tid} · ${t('task.notFound')}`}
+          back="previous"
         />
       )}
       <QueryView
@@ -464,22 +466,17 @@ function DesignSection({ task, pid, deciding }: { task: DetailTask; pid: string;
         )}
       </div>}
       {gate && (
-        <Dialog open={confirming} onOpenChange={(o) => !act.isPending && setConfirming(o)}>
-          <DialogContent showCloseButton={false} className="sm:max-w-[440px]">
-            <DialogTitle>{t('task.design.confirmTitle', { task: gate.devTask })}</DialogTitle>
-            <DialogDescription>{t('task.design.confirmDetail', { design: gate.designTask, dev: gate.devTask })}</DialogDescription>
-            <DialogFooter>
-              <ActionRow
-                others={[{
-                  children: t('task.design.keepWaiting'),
-                  disabled: act.isPending,
-                  onClick: () => setConfirming(false),
-                }]}
-                primary={{ children: t('task.design.skip'), busy: act.isPending, onClick: run }}
-              />
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        <ConfirmDialog
+          open={confirming}
+          onOpenChange={(o) => !act.isPending && setConfirming(o)}
+          title={t('task.design.confirmTitle', { task: gate.devTask })}
+          description={t('task.design.confirmDetail', { design: gate.designTask, dev: gate.devTask })}
+          cancelLabel={t('task.design.keepWaiting')}
+          confirmLabel={t('task.design.skip')}
+          variant="primary"
+          busy={act.isPending}
+          onConfirm={run}
+        />
       )}
     </DetailCard>
   )

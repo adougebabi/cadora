@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Check, TriangleAlert } from 'lucide-react'
-import { Action, Badge, ListRow } from '@/components/patterns'
-import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { Action, Badge, ConfirmDialog, ListRow } from '@/components/patterns'
 import { StorageParticleBar, type StorageParticleSegment } from '@/components/ui/storage-particle-bar'
 import { useCleanupSpace } from '@/lib/queries'
 import type { Space } from '@/lib/types'
@@ -127,36 +126,26 @@ export function SpaceResources({ space }: { space: Space }) {
 function SpaceCleanup({ space, onCleaned }: { space: Space; onCleaned?: () => void }) {
   const cleanup = useCleanupSpace()
   const [open, setOpen] = useState(false)
-  const cancel = useRef<HTMLButtonElement>(null)
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
       <span className="text-xs text-muted-foreground">工作区清理</span>
-      <Dialog open={open} onOpenChange={next => {
-        if (cleanup.isPending) return
-        if (next) cleanup.reset()
-        setOpen(next)
-      }}>
-        <DialogTrigger render={<Action variant="destructive" size="responsive" />}>立即清理</DialogTrigger>
-        <DialogContent showCloseButton={false} initialFocus={cancel}>
-          <DialogTitle>清理空间「{space.name}」？</DialogTitle>
-          <DialogDescription>
-            只清理已结束且符合保留规则的任务资源。运行中和待验收的任务会保留。删除后无法恢复。
-          </DialogDescription>
-          {cleanup.isError && <p role="alert" className="text-destructive">{cleanup.error.message}</p>}
-          <div className="flex flex-wrap items-center gap-3">
-            <Action ref={cancel} variant="secondary" size="responsive" onClick={() => setOpen(false)} disabled={cleanup.isPending}>保留工作区</Action>
-            <Action
-              variant="destructive"
-              busy={cleanup.isPending}
-              onClick={() => cleanup.mutate(space.id, { onSuccess: () => { setOpen(false); onCleaned?.() } })}
-              className="ms-auto"
-            >
-              确认清理
-            </Action>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={open}
+        onOpenChange={(next) => {
+          if (cleanup.isPending) return
+          if (next) cleanup.reset()
+          setOpen(next)
+        }}
+        trigger={<Action variant="destructive" size="responsive">立即清理</Action>}
+        title={`清理空间「${space.name}」？`}
+        description="只清理已结束且符合保留规则的任务资源。运行中和待验收的任务会保留。删除后无法恢复。"
+        error={cleanup.isError ? cleanup.error.message : null}
+        cancelLabel="保留工作区"
+        confirmLabel="确认清理"
+        busy={cleanup.isPending}
+        onConfirm={() => cleanup.mutate(space.id, { onSuccess: () => { setOpen(false); onCleaned?.() } })}
+      />
       {cleanup.isSuccess && (
         <div className="w-full" role="status">
           <ListRow meta={<Badge tone="success">

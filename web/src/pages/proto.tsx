@@ -9,8 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { BubbleImages } from '@/components/chat/images'
 import { Chip } from '@/components/ui/chip'
 import { PageContainer } from '@/components/layout/page-container'
-import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
-import { MobilePageHeader } from '@/components/layout/mobile-page-header'
+import { PageTopBar } from '@/components/layout/page-top-bar'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { EmptyState, Pill, QueryView } from '@/components/common'
 import { CodeDesignCard, FeedbackSheet, isCodeDesign } from '@/components/design/card'
@@ -45,21 +44,18 @@ export default function ProtoPage() {
     const src = p.siteUrl ? previewSrc(p.siteUrl, current) : undefined
     return (
       <div className="min-h-svh pb-10">
-        {desktop ? (
-          <DesktopPageHeader
-            title={t('design.sectionTitle')}
-            subtitle={task.data ? `${task.data.id} · ${task.data.title}` : undefined}
-            actions={p.siteUrl ? (
-              <Chip label={t('proto.width')} value={codeWidth} onChange={setCodeWidth} items={[{ value: '375', label: '375px' }, { value: 'full', label: t('proto.fullWidth') }]} />
-            ) : undefined}
-          />
-        ) : (
-          <MobilePageHeader
-            testId="proto-bar"
-            title={t('design.sectionTitle')}
-            subtitle={task.data ? `${task.data.id} · ${task.data.title}` : undefined}
-          />
-        )}
+        <PageTopBar
+          desktop={desktop}
+          testId="proto-bar"
+          title={t('design.sectionTitle')}
+          subtitle={task.data ? `${task.data.id} · ${task.data.title}` : undefined}
+          mobileSubtitle={task.data ? `${task.data.id} · ${task.data.title}` : undefined}
+          back="previous"
+          action={p.siteUrl ? (
+            <Chip label={t('proto.width')} value={codeWidth} onChange={setCodeWidth} items={[{ value: '375', label: '375px' }, { value: 'full', label: t('proto.fullWidth') }]} />
+          ) : undefined}
+          mobileAction={null}
+        />
         {src && (
           <>
             <div className="flex items-center gap-2 border-b bg-background px-3 py-2">
@@ -126,24 +122,21 @@ export default function ProtoPage() {
 
   return (
     <div className="flex h-dvh flex-col">
-      {desktop ? (
-        <DesktopPageHeader
-          title={t('proto.title', { id: protoId })}
-          subtitle={task.data ? `${task.data.id} · ${task.data.title}` : undefined}
-          actions={
-            <div className="flex items-center gap-2">
-              {p && <Pill tone={p.state === 'approved' ? 'success' : p.state === 'draft' ? 'warning' : 'neutral'}>{p.state === 'approved' ? t('proto.approvedState') : p.state === 'rejected' ? t('proto.rejectedState') : p.state === 'skipped' ? t('task.design.skipped') : t('proto.version', { v: p.version })}</Pill>}
-              <Chip label={t('proto.width')} value={width} onChange={setWidth} items={[{ value: '375', label: '375px' }, { value: 'full', label: t('proto.fullWidth') }]} />
-            </div>
-          }
-        />
-      ) : (
-        <MobilePageHeader
-          testId="proto-bar"
-          title={t('proto.title', { id: protoId })}
-          subtitle={task.data ? `${task.data.id} · ${task.data.title}` : undefined}
-        />
-      )}
+      <PageTopBar
+        desktop={desktop}
+        testId="proto-bar"
+        title={t('proto.title', { id: protoId })}
+        subtitle={task.data ? `${task.data.id} · ${task.data.title}` : undefined}
+        mobileSubtitle={task.data ? `${task.data.id} · ${task.data.title}` : undefined}
+        back="previous"
+        action={
+          <div className="flex items-center gap-2">
+            {p && <Pill tone={p.state === 'approved' ? 'success' : p.state === 'draft' ? 'warning' : 'neutral'}>{p.state === 'approved' ? t('proto.approvedState') : p.state === 'rejected' ? t('proto.rejectedState') : p.state === 'skipped' ? t('task.design.skipped') : t('proto.version', { v: p.version })}</Pill>}
+            <Chip label={t('proto.width')} value={width} onChange={setWidth} items={[{ value: '375', label: '375px' }, { value: 'full', label: t('proto.fullWidth') }]} />
+          </div>
+        }
+        mobileAction={null}
+      />
       {p && (p.notes || p.note || p.feedback) && (
         <details className="border-b bg-background px-4 py-2 text-[13px]">
           <summary className="min-h-9 cursor-pointer py-2 text-muted-foreground">{t('proto.note')}</summary>

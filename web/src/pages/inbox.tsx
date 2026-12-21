@@ -1,7 +1,5 @@
 import { Chip } from '@/components/ui/chip'
-import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
-import { MobilePageHeader } from '@/components/layout/mobile-page-header'
-import { PageTopBarAction } from '@/components/layout/page-top-bar'
+import { PageTopBar, PageTopBarAction } from '@/components/layout/page-top-bar'
 import { Action, Badge, ListRow, Text } from '@/components/patterns'
 import { Markdown } from '@/components/chat/markdown'
 import { useIsDesktop } from '@/lib/use-desktop'
@@ -282,11 +280,14 @@ export default function InboxPage() {
   return (
     <div className="inbox-page">
       <div className="inbox-top">
-        {desktopHeader ? (
-          <DesktopPageHeader testId="inbox-bar" title="公共收件箱" subtitle="跨项目待你决策、验收与处理的事项" actions={markReadAction} />
-        ) : (
-          <MobilePageHeader testId="inbox-bar" title="公共收件箱" back="home" actions={markReadAction} />
-        )}
+        <PageTopBar
+          desktop={desktopHeader}
+          testId="inbox-bar"
+          title="公共收件箱"
+          subtitle="跨项目待你决策、验收与处理的事项"
+          back="home"
+          action={markReadAction}
+        />
         <div ref={filterRail} className="inbox-filter-rail" data-more-filters={moreFilters}>
           {filterChips}
           {/* Cue that more filters sit past the right edge; it goes away once the row is scrolled to its end. */}

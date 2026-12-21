@@ -6,6 +6,7 @@ import { Portrait } from '@/components/bot/avatar'
 import { memberAvatarMood, moods, presets, roleIndex, useBotLook, type AvatarMood } from '@/components/bot/avatar-presets'
 import { Button } from '@/components/ui/button'
 import { Card, Control, SwitchField } from '@/components/patterns'
+import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
 import { useAllBots } from '@/lib/queries'
 import { applyTheme, useUi, type Theme } from '@/store/ui'
 import { toggleThemeWithCircle } from '@/lib/theme-transition'
@@ -143,9 +144,14 @@ export function GeneralSettings() {
         <h2 className="border-b pb-(--ui-space-12) font-semibold text-foreground">多语言与地区</h2>
         <div className="flex flex-wrap items-center justify-between gap-(--ui-space-12)">
           <label htmlFor="settings-language" className="font-medium text-foreground">界面语言</label>
-          <Control kind="select" native id="settings-language" className="w-auto!">
-            <option value="zh-CN">简体中文</option>
-          </Control>
+          <Select value="zh-CN">
+            <Control kind="select" id="settings-language" className="w-auto!">
+              <SelectValue>简体中文</SelectValue>
+            </Control>
+            <SelectContent align="end">
+              <SelectItem value="zh-CN">简体中文</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
       </Card>
     </div>

@@ -1,6 +1,7 @@
 import { Chip } from '@/components/ui/chip'
 import { Combobox } from '@/components/ui/combobox'
 import { ClampedFillSlider } from '@/components/ui/clamped-fill-slider'
+import { Select, SelectContent, SelectItem, SelectValue } from '@/components/ui/select'
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
@@ -178,22 +179,39 @@ function AssistEngine() {
           <Link to="/settings" search={{ section: 'engines' }} className="ml-1 font-medium text-primary-ink">{t('settings.manageApiEngines')}</Link>
         </p>
         <Field id="assist-engine" label={t('settings.assist')} hint={t('settings.assistHint')}>
-          <Control kind="select" native
+          <Select
             value={current}
             disabled={!provider.data || save.isPending}
-            onChange={(ev) => save.mutate(ev.target.value, {
-              onSuccess: (v) => toast.success(v.assist.active ? t('settings.assistSaved', { name: v.assist.active }) : t('settings.assistSavedPm')),
-              onError: (err) => toast.error(err.message),
-            })}
+            onValueChange={(next) => {
+              if (next === null) return
+              save.mutate(next, {
+                onSuccess: (v) => toast.success(v.assist.active ? t('settings.assistSaved', { name: v.assist.active }) : t('settings.assistSavedPm')),
+                onError: (err) => toast.error(err.message),
+              })
+            }}
           >
-            <option value="">{t('settings.assistPm')}</option>
-            {options.map((i) => (
-              <option key={i.key} value={i.key} disabled={!i.enabled}>
-                {i.name}{i.model ? ` · ${i.model}` : ''}{!i.enabled ? `（${t('settings.assistOff')}）` : ''}
-              </option>
-            ))}
-            {current && !options.some((i) => i.key === current) && <option value={current}>{provider.data?.assist.active || current}</option>}
-          </Control>
+            <Control kind="select" id="assist-engine">
+              <SelectValue>
+                {current
+                  ? (() => {
+                      const hit = options.find((i) => i.key === current)
+                      return hit ? `${hit.name}${hit.model ? ` · ${hit.model}` : ''}` : (provider.data?.assist.active || current)
+                    })()
+                  : t('settings.assistPm')}
+              </SelectValue>
+            </Control>
+            <SelectContent align="start">
+              <SelectItem value="">{t('settings.assistPm')}</SelectItem>
+              {options.map((i) => (
+                <SelectItem key={i.key} value={i.key} disabled={!i.enabled}>
+                  {i.name}{i.model ? ` · ${i.model}` : ''}{!i.enabled ? `（${t('settings.assistOff')}）` : ''}
+                </SelectItem>
+              ))}
+              {current && !options.some((i) => i.key === current) && (
+                <SelectItem value={current}>{provider.data?.assist.active || current}</SelectItem>
+              )}
+            </SelectContent>
+          </Select>
         </Field>
       </Card>
     </details>
