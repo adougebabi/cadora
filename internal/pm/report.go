@@ -34,6 +34,9 @@ func (a *Agent) Watch(ctx context.Context, every time.Duration) {
 			if err := a.Store.ReportQueueProgress(); err != nil {
 				a.Log.Printf("pm: queue progress: %v", err)
 			}
+			if err := a.Store.WatchUnclaimed(); err != nil {
+				a.Log.Printf("pm: unclaimed runs: %v", err)
+			}
 			a.ReportPending()
 			a.AutoDecisions()
 			if time.Since(a.retroChecked) >= RetroCheckEvery {

@@ -251,6 +251,10 @@ type DispatchDiagnosis struct {
 	Next       *NextFailure    `json:"next,omitempty"`
 	Ghosts     []GhostSlot     `json:"ghosts,omitempty"`
 	Evidence   []string        `json:"evidence"`
+	// Unclaimed: queued dev and design runs that could start but no space has taken, with the latest reason
+	// a space passed them over. WaitHours: why queued runs waited over the last day, in hours by kind.
+	Unclaimed []UnclaimedRun `json:"unclaimed,omitempty"`
+	WaitHours []string       `json:"waitHours24h,omitempty"`
 }
 
 // DiagnoseDispatch looks at dispatch for a project right now. Read only; it runs directly, not queued.
@@ -263,7 +267,16 @@ func (s *Store) DiagnoseDispatch(projectID string) (*DispatchDiagnosis, error) {
 		return nil, err
 	}
 	defer tx.Rollback()
-	return s.diagnoseTx(tx, projectID, s.now())
+	d, err := s.diagnoseTx(tx, projectID, s.now())
+	if err != nil {
+		return nil, err
+	}
+	tx.Rollback()
+	d.Unclaimed = s.unclaimedNow(projectID)
+	if h, err := s.DispatchWaitHours(projectID, 24); err == nil {
+		d.WaitHours = sortedWaitHours(h)
+	}
+	return d, nil
 }
 
 type queuedItem struct {
