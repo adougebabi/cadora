@@ -29,6 +29,7 @@ type draftArgs struct {
 	Summary      string
 	SerialReason string `json:"serial_reason"`
 	CriteriaOK   string `json:"criteria_ok"`
+	SplitOK      string `json:"design_split_ok"`
 	Tasks        []struct {
 		Title         string
 		Brief         string
@@ -92,6 +93,9 @@ func (t *tools) propose(args string) (string, string) {
 		briefs[i], criteria[i] = x.Brief, x.Criteria
 	}
 	if err := criteriaLintError(titles, briefs, criteria, t.recentSaid(), in.CriteriaOK); err != nil {
+		return fail(err)
+	}
+	if err := designSplitError(args, in.SplitOK); err != nil {
 		return fail(err)
 	}
 	var raw map[string]any

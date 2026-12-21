@@ -89,10 +89,11 @@ func createTasksParams(extra map[string]any, required ...string) map[string]any 
 		taskRequired = append(taskRequired, "side")
 	}
 	props := map[string]any{
-		"title":         map[string]any{"type": "string", "description": "多个任务的父任务名，用短语概括共同需求，重复派活沿用原名"},
-		"tasks":         map[string]any{"type": "array", "items": obj(taskFields, taskRequired...)},
-		"criteria_ok":   map[string]any{"type": "string", "description": "很少用。验收标准里确实要写死某个尺寸或一句精确文案（他明确要求的数值、他的原话）时，写明依据；否则尺寸写成约束（≥、≤、不溢出、一致），文案写成能判断的说法"},
-		"serial_reason": map[string]any{"type": "string", "description": "这批任务有 3 级以上前后依赖（A→B→C）时必填：逐级说明后一个依赖前一个产出的什么（数据、接口、组件）。只是先后顺序、或改的是不同文件的，不要串，去掉 deps 让它们并行"},
+		"title":           map[string]any{"type": "string", "description": "多个任务的父任务名，用短语概括共同需求，重复派活沿用原名"},
+		"tasks":           map[string]any{"type": "array", "items": obj(taskFields, taskRequired...)},
+		"criteria_ok":     map[string]any{"type": "string", "description": "很少用。验收标准里确实要写死某个尺寸或一句精确文案（他明确要求的数值、他的原话）时，写明依据；否则尺寸写成约束（≥、≤、不溢出、一致），文案写成能判断的说法"},
+		"serial_reason":   map[string]any{"type": "string", "description": "这批任务有 3 级以上前后依赖（A→B→C）时必填：逐级说明后一个依赖前一个产出的什么（数据、接口、组件）。只是先后顺序、或改的是不同文件的，不要串，去掉 deps 让它们并行"},
+		"design_split_ok": map[string]any{"type": "string", "description": "很少用。带 design 的任务 areas 里也有后端代码、但后端部分太小不值得单独拆出来时，写明原因"},
 	}
 	for k, v := range extra {
 		props[k] = v
@@ -309,6 +310,7 @@ func (t *tools) run(name, args string) (string, string) {
 		var in struct {
 			Title        string
 			DirectReason string `json:"direct_reason"`
+			SplitOK      string `json:"design_split_ok"`
 			SerialReason string `json:"serial_reason"`
 			CriteriaOK   string `json:"criteria_ok"`
 			HotspotOK    string `json:"hotspot_ok"`
@@ -350,6 +352,11 @@ func (t *tools) run(name, args string) (string, string) {
 		}
 		if idx := t.missingDesign(args); len(idx) > 0 && !t.confirmed {
 			return fail(missingDesignError(args, idx))
+		}
+		if !t.confirmed {
+			if err := designSplitError(args, in.SplitOK); err != nil {
+				return fail(err)
+			}
 		}
 		if why := needsDraft(args); why != "" && !t.confirmed && strings.TrimSpace(in.DirectReason) == "" {
 			return fail(fmt.Errorf("%s，要先用 propose_tasks 出草案给他确认，他同意后再 confirm_draft；他明确说了不用确认直接建时，把他的原话填进 direct_reason", why))

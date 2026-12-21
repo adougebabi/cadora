@@ -109,3 +109,50 @@ func missingDesignError(args string, idx []int) error {
 	}
 	return fmt.Errorf("%s 改的是界面，项目开着设计环节，要先出设计：给这些任务带上 design=true（同一批界面任务共用一个设计任务，后端任务不用带），再用 propose_tasks 出草案给他确认。只有他明确说不用出设计、或者只是改文案这类不影响界面的小改动时，才在 no_design_reason 里写明原因", strings.Join(names, "、"))
 }
+
+// Development before the prototype (his decision of 2026-12-21): a dev task that waits for a design waits
+// whole, so its backend part (API, data, storage) sat idle until he approved the prototype — 7.9 hours on
+// 12-21. A task with design that also lists non-interface areas is refused: split it into a backend task
+// without design, which starts at once, and the interface task with design that depends on it. A reason
+// in design_split_ok lets it through (the backend part is too small to stand alone).
+
+// mixedDesignTasks lists the titles of designed tasks whose areas mix interface and other code.
+func mixedDesignTasks(tasks []designFields) []string {
+	var out []string
+	for _, x := range tasks {
+		if !x.Design && strings.TrimSpace(x.DesignTask) == "" {
+			continue
+		}
+		ui, other := false, false
+		for _, a := range x.Areas {
+			if a = strings.TrimSpace(a); a == "" {
+				continue
+			}
+			if uiPathRe.MatchString(a) {
+				ui = true
+			} else {
+				other = true
+			}
+		}
+		if ui && other {
+			out = append(out, "「"+x.Title+"」")
+		}
+	}
+	return out
+}
+
+// designSplitError refuses designed tasks that carry backend work too (see mixedDesignTasks).
+func designSplitError(args, reason string) error {
+	if strings.TrimSpace(reason) != "" {
+		return nil
+	}
+	var in struct{ Tasks []designFields }
+	if json.Unmarshal([]byte(args), &in) != nil {
+		return nil
+	}
+	names := mixedDesignTasks(in.Tasks)
+	if len(names) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s 要等原型确认才能开发，但它的 areas 里还有不依赖界面的代码（接口、数据、存储），这部分会白等原型。拆成两个任务：不带 design 的后端任务（马上能开工），和带 design 的界面任务（deps 写后端任务的标题）。后端部分太小、拆开不划算时，在顶层 design_split_ok 写明原因", strings.Join(names, "、"))
+}
