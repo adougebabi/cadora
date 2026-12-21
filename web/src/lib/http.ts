@@ -184,6 +184,7 @@ export const httpApi = {
 
   prototypeInfo: (id: string) => call<PrototypeInfo>('GET', `/prototypes/${enc(id)}`),
   feedback: (taskId: string, text: string, images?: string[], plan?: PlanRewriteFeedback) => call<Task>('POST', `/tasks/${enc(taskId)}/feedback`, { text, images, ...plan }),
+  savePlanAnswers: (taskId: string, plan: PlanRewriteFeedback) => call<Task>('PUT', `/tasks/${enc(taskId)}/plan-answers`, plan),
   rejections: (taskId: string) => call<Rejection[]>('GET', `/tasks/${enc(taskId)}/rejections`),
   reject: (taskId: string, notes: RejectNote[]) => call<Task>('POST', `/tasks/${enc(taskId)}/reject`, { notes }),
   rejectWithPMReview: (taskId: string) => call<Task>('POST', `/tasks/${enc(taskId)}/reject-with-pm-review`),

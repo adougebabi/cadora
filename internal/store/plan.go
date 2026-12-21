@@ -228,7 +228,7 @@ func (f *flowTx) recordPlan(runID, botID string, r RunResult, model_, effort str
 		return err
 	}
 	_, err := insertMessage(f.tx, f.now, "group:"+f.t.ProjectID, "bot:"+botID, "result", map[string]any{"taskId": f.t.ID, "phase": "result", "outcome": "info",
-		"headline": fmt.Sprintf("方案 v%d 写好了，等他确认", version), "detail": plan.Summary, "questions": plan.Questions})
+		"headline": fmt.Sprintf("方案 v%d 写好了，等他确认", version), "detail": plan.Summary, "questions": plan.Questions, "planVersion": version})
 	return err
 }
 
@@ -334,32 +334,25 @@ func (s *Store) RevisePlan(id, feedback string) (*model.Task, error) {
 // RevisePlanWithAnswers saves the card answers and queues a rewrite in the same transaction.
 func (s *Store) RevisePlanWithAnswers(id string, version int, feedback string, answers []PlanCardAnswer) (*model.Task, error) {
 	err := s.write([]string{TopicTasks, TopicMessages}, func(tx *sql.Tx) error {
-		var kind, state, bot, project string
-		if err := tx.QueryRow("SELECT kind, state, bot_id, project_id FROM tasks WHERE id=?", id).Scan(&kind, &state, &bot, &project); err != nil {
+		var bot, project string
+		if err := tx.QueryRow("SELECT bot_id, project_id FROM tasks WHERE id=?", id).Scan(&bot, &project); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return notFound("task", id)
 			}
 			return err
 		}
-		v := latestPlan(tx, id)
-		if kind != "plan" || state != "awaiting_approval" || v == nil {
-			return fail(409, "CONFLICT", "%s has no plan waiting for approval", id)
+		if version == 0 && len(answers) == 0 {
+			// Free-form feedback alone applies to whichever version is waiting.
+			if v := latestPlan(tx, id); v != nil {
+				version = v.Version
+			}
 		}
-		if (version != 0 || len(answers) > 0) && v.Version != version {
-			return fail(409, "CONFLICT", "方案已有新版本，请刷新后填写")
+		v, err := waitingPlan(tx, id, version)
+		if err != nil {
+			return err
 		}
-		seen := map[int]bool{}
-		for _, a := range answers {
-			if a.Question < 1 || a.Question > len(v.Plan.Questions) || seen[a.Question] {
-				return fail(400, "INVALID", "回答必须对应本版方案中的不同问题")
-			}
-			seen[a.Question] = true
-			if strings.TrimSpace(a.Text) == "" {
-				continue
-			}
-			if _, err := tx.Exec("INSERT INTO plan_answers(task_id,version,question,text) VALUES(?,?,?,?)", id, v.Version, a.Question, a.Text); err != nil {
-				return err
-			}
+		if err := savePlanCardAnswers(tx, id, v, answers); err != nil {
+			return err
 		}
 		if strings.TrimSpace(feedback) != "" {
 			if _, err := tx.Exec("INSERT INTO plan_answers(task_id,version,text) VALUES(?,?,?)", id, v.Version, feedback); err != nil {
@@ -378,7 +371,7 @@ func (s *Store) RevisePlanWithAnswers(id string, version int, feedback string, a
 		if err := queueRun(tx, now, id, "plan", bot, 1); err != nil {
 			return err
 		}
-		_, err := insertMessage(tx, now, "group:"+project, "user", "text", map[string]any{
+		_, err = insertMessage(tx, now, "group:"+project, "user", "text", map[string]any{
 			"taskId": id, "to": bot, "text": fmt.Sprintf("%s 我把方案 v%d 退回修改。", id, v.Version),
 		})
 		return err

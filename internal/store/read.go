@@ -300,6 +300,11 @@ func (s *Store) Task(id string) (*model.Task, error) {
 	}
 	if t.Kind == "plan" {
 		t.Plan = latestPlan(tx, t.ID)
+		if t.Plan != nil {
+			if t.Plan.Answers, err = planAnswers(tx, t.ID); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err

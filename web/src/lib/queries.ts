@@ -315,6 +315,10 @@ export function useFeedback() {
   const qc = useQueryClient()
   return useMutation({ mutationFn: (v: { taskId: string; text: string; images?: string[]; plan?: PlanRewriteFeedback }) => api.feedback(v.taskId, v.text, v.images, v.plan), onSuccess: () => qc.invalidateQueries() })
 }
+export function useSavePlanAnswers() {
+  const qc = useQueryClient()
+  return useMutation({ mutationFn: (v: { taskId: string; plan: PlanRewriteFeedback }) => api.savePlanAnswers(v.taskId, v.plan), onSuccess: () => qc.invalidateQueries() })
+}
 export const useEngines = () => useQuery({ queryKey: ['engines'], queryFn: api.engines })
 export const useProjectChecks = (projectId: string) =>
   useQuery({ queryKey: ['checks', projectId], queryFn: () => api.projectChecks(projectId), refetchInterval: (q) => (q.state.data?.some((c) => c.pending) ? 3000 : false) })

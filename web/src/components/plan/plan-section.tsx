@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useLocation } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { ActionRow, Badge, Card, Control, Field, Inset, ListRow, Text } from '@/components/patterns'
-import { useFeedback, useTaskAction } from '@/lib/queries'
-import type { PlanVersion, Task } from '@/lib/types'
+import { CircleCheck, CircleHelp, PencilLine } from 'lucide-react'
+import { Action, ActionRow, Badge, Card, Control, Field, Inset, ListRow, SelectionCardGroup, Text } from '@/components/patterns'
+import { useFeedback, useSavePlanAnswers, useTaskAction } from '@/lib/queries'
+import type { PlanVersion, Task, TechPlan } from '@/lib/types'
 
 function Block({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -27,7 +28,7 @@ export function PlanSection({ task }: { task: Task }) {
     if (hash === 'plan-feedback') target?.focus({ preventScroll: true })
   }, [hash, task.kind, v])
   if (task.kind !== 'plan') return null
-  const why = task.designReason && <p className="text-[13px] text-muted-foreground">为什么先出方案：{task.designReason}</p>
+  const why = task.designReason && <p className="text-(length:--ui-text-tab) text-muted-foreground">为什么先出方案：{task.designReason}</p>
   const heading = <span role="heading" aria-level={2}>技术方案</span>
   if (!v) {
     return <Card as="section" width="wide" heading={heading}>{why}<p>方案 bot 还在写，写好后会在这里显示并发卡片给你确认。</p></Card>
@@ -40,7 +41,7 @@ export function PlanSection({ task }: { task: Task }) {
       <div className="space-y-1">
         {why}
         <p className="text-xs text-muted-foreground">{meta}</p>
-        <p className="text-[15px] font-medium">{p.summary}</p>
+        <p className="text-(length:--ui-text-2) font-medium">{p.summary}</p>
       </div>
       {(p.goal || !!p.non_goals?.length) && (
         <Block title="目标与不做的">
@@ -68,7 +69,7 @@ export function PlanSection({ task }: { task: Task }) {
       )}
       {!!p.api?.length && (
         <Block title="接口变更">
-          <ul className="space-y-1 font-mono text-[13px]">{p.api.map(a => <li key={`${a.method}${a.path}`}>{a.change} {a.method} {a.path}{a.detail && <span className="font-sans text-muted-foreground"> — {a.detail}</span>}</li>)}</ul>
+          <ul className="space-y-1 font-mono text-(length:--ui-text-tab)">{p.api.map(a => <li key={`${a.method}${a.path}`}>{a.change} {a.method} {a.path}{a.detail && <span className="font-sans text-muted-foreground"> — {a.detail}</span>}</li>)}</ul>
         </Block>
       )}
       {!!p.data?.length && (
@@ -92,7 +93,7 @@ export function PlanSection({ task }: { task: Task }) {
               <div className="w-full min-w-0">
                 <p className="font-medium">{i + 1}. {x.title}{x.size && <span className="ms-2 text-xs text-muted-foreground">{x.size}</span>}</p>
                 {!!x.deps?.length && <p className="text-xs text-muted-foreground">先做：{x.deps.join('、')}</p>}
-                <ul className="mt-1 list-disc ps-5 text-[13px]">
+                <ul className="mt-1 list-disc ps-5 text-(length:--ui-text-tab)">
                   {x.criteria.map((c, j) => (
                     <li key={c}>{c}{x.checks?.some(k => k.criterion === j + 1)
                       ? <span className="ms-1 text-success-ink">· 有检查</span>
@@ -106,14 +107,84 @@ export function PlanSection({ task }: { task: Task }) {
       </Block>
       {!waiting && !!p.questions?.length && (
         <Block title="需要你拍板">
-          <ul className="space-y-1">{p.questions.map(q => (
-            <li key={q.question}>{q.question}{q.options?.length ? '：' + q.options.map(o => o.label + (o.recommended ? '（推荐）' : '')).join(' / ') : ''}</li>
+          <ul className="grid gap-3">{p.questions.map((q, i) => {
+            const answer = cardAnswer(v, i + 1)
+            return (
+              <li key={i} className="grid min-w-0 gap-1">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{q.question}</span>
+                  <AnswerState state={answer ? 'saved' : 'open'} waiting={false} />
+                </div>
+                {!!q.options?.length && <Text kind="meta">{optionLine(q)}</Text>}
+                {answer && <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">答复：{answer.text}</p>}
+              </li>
+            )
+          })}</ul>
+        </Block>
+      )}
+      {!waiting && <OtherAnswers version={v} />}
+      {!!v.tasks?.length && <p className="text-(length:--ui-text-tab) text-muted-foreground">已按这一版建了 {v.tasks.join('、')}</p>}
+      {waiting && <PlanRewriteForm key={`${task.id}:${v.version}`} taskId={task.id} version={v} act={act} />}
+    </Card>
+  )
+}
+
+type PlanQuestionItem = NonNullable<TechPlan['questions']>[number]
+type Draft = { choice: string; note: string }
+type AnswerStateKind = 'saved' | 'unsaved' | 'open'
+
+const optionLine = (q: PlanQuestionItem) => q.options?.map(o => o.label + (o.recommended ? '（推荐）' : '')).join(' / ') ?? ''
+
+/** The answer typed under a question of this version (question is 1-based). */
+function cardAnswer(v: PlanVersion, question: number) {
+  return v.answers?.findLast(a => a.version === v.version && a.question === question && !a.messageId)
+}
+
+/** A saved answer that starts with an option's label reads back as that option plus the rest as a note. */
+function toDraft(q: PlanQuestionItem, text = ''): Draft {
+  for (const o of q.options ?? []) {
+    if (text === o.label) return { choice: o.label, note: '' }
+    if (text.startsWith(o.label + '：')) return { choice: o.label, note: text.slice(o.label.length + 1) }
+  }
+  return { choice: '', note: text }
+}
+
+const fromDraft = ({ choice, note }: Draft) => choice ? (note.trim() ? `${choice}：${note}` : choice) : note
+
+function AnswerState({ state, waiting }: { state: AnswerStateKind; waiting: boolean }) {
+  if (state === 'saved') return <Badge tone="neutral" icon={<CircleCheck />}>已答复</Badge>
+  if (state === 'unsaved') return <Badge tone="warning" icon={<PencilLine />}>未保存</Badge>
+  return waiting ? <Badge tone="warning" icon={<CircleHelp />}>待你回答</Badge> : <Badge tone="neutral" icon={<CircleHelp />}>未答复</Badge>
+}
+
+/** Chat replies and notes on this version, and every answer given to earlier versions. */
+function OtherAnswers({ version }: { version: PlanVersion }) {
+  const answers = version.answers ?? []
+  const loose = answers.filter(a => a.version === version.version && (a.question === 0 || !!a.messageId))
+  const earlier = answers.filter(a => a.version < version.version)
+  return (
+    <>
+      {!!loose.length && (
+        <Block title="本版收到的其他回复">
+          <ul className="grid gap-2">{loose.map(a => (
+            <li key={a.id} className="grid min-w-0 gap-1">
+              <Text kind="meta">{a.messageId ? '聊天回复' : '修改意见'}</Text>
+              <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{a.text}</p>
+            </li>
           ))}</ul>
         </Block>
       )}
-      {!!v.tasks?.length && <p className="text-[13px] text-muted-foreground">已按这一版建了 {v.tasks.join('、')}</p>}
-      {waiting && <PlanRewriteForm key={`${task.id}:${v.version}`} taskId={task.id} version={v} act={act} />}
-    </Card>
+      {!!earlier.length && (
+        <Block title="早前版本的答复">
+          <ul className="grid gap-2">{earlier.map(a => (
+            <li key={a.id} className="grid min-w-0 gap-1">
+              <Text kind="meta">v{a.version} · {a.questionText || (a.messageId ? '聊天回复' : '修改意见')}</Text>
+              <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{a.text}</p>
+            </li>
+          ))}</ul>
+        </Block>
+      )}
+    </>
   )
 }
 
@@ -123,44 +194,86 @@ function PlanRewriteForm({ taskId, version, act }: {
   act: ReturnType<typeof useTaskAction>
 }) {
   const feedback = useFeedback()
+  const save = useSavePlanAnswers()
+  const questions = version.plan.questions ?? []
+  const saved = questions.map((_, i) => cardAnswer(version, i + 1)?.text ?? '')
   const [note, setNote] = useState('')
-  const [answers, setAnswers] = useState<Record<number, string>>({})
-  const revise = () => feedback.mutate({
-    taskId,
-    text: note,
-    plan: {
-      planVersion: version.version,
-      answers: Object.entries(answers).flatMap(([question, text]) => text.trim() ? [{ question: Number(question), text }] : []),
-    },
-  }, { onSuccess: () => toast('已交给方案 bot 重写'), onError: e => toast.error(e.message) })
+  const [drafts, setDrafts] = useState<Draft[]>(() => questions.map((q, i) => toDraft(q, saved[i])))
+  const texts = drafts.map(fromDraft)
+  const states: AnswerStateKind[] = texts.map((text, i) => text.trim() !== saved[i].trim() ? 'unsaved' : saved[i].trim() ? 'saved' : 'open')
+  const open = states.filter(state => state === 'open').length
+  const dirty = states.includes('unsaved')
+  const busy = feedback.isPending || save.isPending || act.isPending
+  const setDraft = (i: number, next: Partial<Draft>) => setDrafts(current => current.map((d, j) => j === i ? { ...d, ...next } : d))
+  const payload = (all: boolean) => ({
+    planVersion: version.version,
+    answers: texts.flatMap((text, i) => all || text.trim() ? [{ question: i + 1, text: text.trim() ? text : '' }] : []),
+  })
+  const saveAnswers = () => save.mutate({ taskId, plan: payload(true) }, {
+    onSuccess: () => toast.success(open ? `答复已保存，还有 ${open} 个问题待回答` : '答复已保存'),
+    onError: e => toast.error(e.message),
+  })
+  const revise = () => feedback.mutate({ taskId, text: note, plan: payload(false) }, {
+    onSuccess: () => toast('已交给方案 bot 重写'),
+    onError: e => toast.error(e.message),
+  })
   const approve = () => act.mutate({ taskId, action: 'approve' }, {
     onSuccess: () => toast.success('已按方案建开发任务'),
     onError: e => toast.error(e.message),
   })
   return (
     <div className="grid min-w-0 gap-4">
-      {!!version.plan.questions?.length && (
+      {!!questions.length && (
         <Block title="需要你拍板">
-          {version.plan.questions.map((q, i) => {
-            const question = i + 1
-            return (
-              <Field key={question} id={`plan-answer-${question}`} label={q.question}
-                hint={q.options?.map(o => o.label + (o.recommended ? '（推荐）' : '')).join(' / ')}>
-                <Control kind="textarea" rows={2} value={answers[question] ?? ''} onChange={e => {
-                  const text = e.target.value
-                  setAnswers(current => ({ ...current, [question]: text }))
-                }} />
-              </Field>
-            )
-          })}
+          <p id="plan-answer-progress" aria-live="polite">
+            {open ? `已答 ${questions.length - open} / ${questions.length} 题，还有 ${open} 题待你回答` : `${questions.length} 题都已答复`}
+          </p>
+          <ol className="grid gap-4">
+            {questions.map((q, i) => {
+              const question = i + 1
+              const labelId = `plan-answer-${question}-label`
+              return (
+                <li key={question} className="grid min-w-0 gap-2" data-plan-question={question}>
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <span id={labelId} className="min-w-0 font-medium [overflow-wrap:anywhere]">{question}. {q.question}</span>
+                    <AnswerState state={states[i]} waiting />
+                  </div>
+                  {!!q.options?.length && (
+                    <SelectionCardGroup
+                      labelId={labelId}
+                      value={drafts[i].choice}
+                      onChange={choice => setDraft(i, { choice })}
+                      options={q.options.map(o => ({
+                        value: o.label,
+                        title: o.recommended ? `${o.label}（推荐）` : o.label,
+                        description: o.detail || undefined,
+                      }))}
+                    />
+                  )}
+                  <Field id={`plan-answer-${question}`} label={q.options?.length ? '补充说明或另填答复（选填）' : '你的答复'}>
+                    <Control kind="textarea" rows={2} value={drafts[i].note} onChange={e => setDraft(i, { note: e.target.value })} />
+                  </Field>
+                  {!!drafts[i].choice && (
+                    <div>
+                      <Action variant="ghost" size="compact" onClick={() => setDraft(i, { choice: '' })}>清除所选「{drafts[i].choice}」</Action>
+                    </div>
+                  )}
+                </li>
+              )
+            })}
+          </ol>
         </Block>
       )}
+      <OtherAnswers version={version} />
       <Field id="plan-feedback" label="修改意见（选填）">
         <Control kind="textarea" value={note} onChange={e => setNote(e.target.value)} rows={2} />
       </Field>
       <ActionRow
-        others={[{ children: '退回修改', disabled: act.isPending, busy: feedback.isPending, onClick: revise }]}
-        primary={{ id: 'plan-approve', children: '按方案开工', disabled: feedback.isPending, busy: act.isPending, onClick: approve }}
+        others={[
+          ...(questions.length ? [{ children: '保存答复', disabled: !dirty || busy, busy: save.isPending, onClick: saveAnswers }] : []),
+          { children: '退回修改', disabled: busy, busy: feedback.isPending, onClick: revise },
+        ]}
+        primary={{ id: 'plan-approve', children: '按方案开工', disabled: busy, busy: act.isPending, onClick: approve }}
       />
     </div>
   )

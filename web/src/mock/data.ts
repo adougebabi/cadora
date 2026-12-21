@@ -256,8 +256,15 @@ export const tasks: Task[] = [
           { title: '摘录接口', brief: 'POST 和 GET 两个接口', size: 'medium', deps: ['摘录索引和迁移'], criteria: ['当 POST 摘录时，应返回 201', '当重复摘录时，应返回同一条记录'], checks: [{ criterion: 1, url: '/api/v1/cue_clips', contains: ['id'] }] },
           { title: '删除消息时清理摘录', brief: '级联删除', size: 'small', deps: ['摘录索引和迁移'], criteria: ['当消息被删除时，应同时删除它的摘录'] },
         ],
-        questions: [{ question: '摘录册要不要分页', options: [{ label: '要，每页 50 条', recommended: true }, { label: '先不分页' }] }],
+        questions: [
+          { question: '摘录册要不要分页', options: [{ label: '要，每页 50 条', recommended: true }, { label: '先不分页' }] },
+          { question: '撤下的摘录保留多久', options: [{ label: '立即删除', detail: '实现最简单，误撤无法找回', recommended: true }, { label: '保留 30 天', detail: '需要定时清理任务' }] },
+        ],
       },
+      answers: [
+        { id: 1, version: 1, question: 1, questionText: '摘录记录放在哪张表', text: '单独建表，不动 messages' },
+        { id: 2, version: 2, question: 1, questionText: '摘录册要不要分页', text: '要，每页 50 条' },
+      ],
     },
   },
   {

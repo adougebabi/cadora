@@ -353,6 +353,20 @@ const rejections = new Map<string, Rejection[]>([
     { no: 2, category: 'requirement', text: '占位图形太灰，要和展签底色区分开', criterion: 'R1.2', images: [] },
   ] }]],
 ])
+/** One card answer per question of the waiting version, as the server keeps them. */
+function saveMockPlanAnswers(version: import('@/lib/types').PlanVersion, plan: import('@/lib/types').PlanRewriteFeedback) {
+  let answers = version.answers ?? []
+  for (const { question, text } of plan.answers) {
+    const questionText = version.plan.questions?.[question - 1]?.question
+    if (!questionText) throw new ApiError(400, 'INVALID', '回答必须对应本版方案中的不同问题')
+    const saved = answers.find(a => a.version === version.version && a.question === question && !a.messageId)
+    if (!text.trim()) answers = answers.filter(a => a !== saved)
+    else if (saved) saved.text = text
+    else answers = [...answers, { id: Math.max(0, ...answers.map(a => a.id)) + 1, version: version.version, question, questionText, text }]
+  }
+  version.answers = answers
+}
+
 const revisions = new Map<string, { feedback: string; feedbackImages: ChatImage[]; state: 'rejected' }>()
 const images = new Map<string, { url: string; image: ChatImage }>()
 // The helper model: an API engine instance key, or '' for each project's PM model.
@@ -641,6 +655,17 @@ export const api = {
     push({ id: nextId('g'), conversationId: 'group:' + task.projectId, author: 'pm', at: Date.now(), kind: 'dispatch', to: task.botId ?? 'mist-tide-dev-1', taskId, title: task.title, note: `被你打回（第 ${task.reworkCount} 次），意见逐条见任务`, criteria: criteria.length, rework: true })
     return structuredClone(task)
   },
+  async savePlanAnswers(taskId: string, plan: import('@/lib/types').PlanRewriteFeedback) {
+    await wait(200)
+    const task = taskById(taskId)
+    if (!task?.plan) throw new ApiError(404, 'NOT_FOUND', `找不到任务 ${taskId}`)
+    if (task.state !== 'awaiting_approval' || plan.planVersion !== task.plan.version) {
+      throw new ApiError(409, 'CONFLICT', '方案已有新版本，请刷新后填写')
+    }
+    saveMockPlanAnswers(task.plan, plan)
+    task.updatedAt = Date.now()
+    return structuredClone(task)
+  },
   async feedback(taskId: string, text: string, ids: string[] = [], plan?: import('@/lib/types').PlanRewriteFeedback) {
     await wait(200)
     const task = taskById(taskId)
@@ -648,6 +673,11 @@ export const api = {
     if (task.kind === 'plan' && task.plan) {
       if (task.state !== 'awaiting_approval' || (plan && plan.planVersion !== task.plan.version)) {
         throw new ApiError(409, 'CONFLICT', '方案已有新版本，请刷新后填写')
+      }
+      if (plan) saveMockPlanAnswers(task.plan, plan)
+      if (text.trim()) {
+        const answers = task.plan.answers ?? []
+        task.plan.answers = [...answers, { id: Math.max(0, ...answers.map(a => a.id)) + 1, version: task.plan.version, question: 0, text }]
       }
       task.plan.feedback = text
       task.state = 'ready'
