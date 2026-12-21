@@ -28,8 +28,11 @@ type draftArgs struct {
 	Title        string
 	Summary      string
 	SerialReason string `json:"serial_reason"`
+	CriteriaOK   string `json:"criteria_ok"`
+	SplitOK      string `json:"design_split_ok"`
 	Tasks        []struct {
 		Title         string
+		Brief         string
 		Side          string
 		Module        string
 		Areas, Labels []string
@@ -83,6 +86,16 @@ func (t *tools) propose(args string) (string, string) {
 		titles[i], deps[i] = x.Title, x.Deps
 	}
 	if err := serialChainError(titles, deps, in.SerialReason); err != nil {
+		return fail(err)
+	}
+	briefs, criteria := make([]string, len(in.Tasks)), make([][]string, len(in.Tasks))
+	for i, x := range in.Tasks {
+		briefs[i], criteria[i] = x.Brief, x.Criteria
+	}
+	if err := criteriaLintError(titles, briefs, criteria, t.recentSaid(), in.CriteriaOK); err != nil {
+		return fail(err)
+	}
+	if err := designSplitError(args, in.SplitOK); err != nil {
 		return fail(err)
 	}
 	var raw map[string]any

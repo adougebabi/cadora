@@ -1,0 +1,74 @@
+package store_test
+
+import (
+	"testing"
+	"time"
+
+	"cadora/internal/flow"
+	"cadora/internal/model"
+	"cadora/internal/store"
+)
+
+// failTwice runs a task through two verifications that fail the same criterion (verify-bot judged, no
+// machine check), which hands it to PM's triage.
+func failTwice(t *testing.T, s *store.Store, sp, taskID string) {
+	t.Helper()
+	failing := []flow.CheckResult{{ID: "ai-C1", Status: "fail", Summary: "按钮宽 118px，不是 120px", Criteria: []string{"C1"}, AI: true}}
+	for round := 1; round <= 2; round++ {
+		ver := devToVerify(t, s, sp, taskID)
+		if err := s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "succeeded", Checks: failing}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, _ := s.Task(taskID); got.State != "parked" || !s.InTriage(taskID) {
+		t.Fatalf("not in triage: %+v", got)
+	}
+}
+
+// PM fixes a criterion that could never pass: the same work is verified again, no new dev round, and he is
+// never asked.
+func TestTriageFixedCriterionIsVerifiedAgain(t *testing.T) {
+	s, _, sp, _ := spaceSetup(t)
+	s.AssignSpace("demo", sp)
+	task, _ := s.CreateTask("demo", store.NewTask{Title: "按钮", Bot: "demo-dev-1", Criteria: []model.Criterion{{Text: "当打开设置页时，应保存按钮宽 120px"}}})
+	failTwice(t, s, sp, task.ID)
+	if err := s.UpdateTaskCriteria("demo", task.ID, store.TaskCriteriaUpdate{FailedCheckID: "ai-C1", Reason: "写死的宽度随字体变化，改成约束",
+		Criteria: []model.Criterion{{ID: "C1", Text: "当打开设置页时，应保存按钮宽度 ≥ 100px 且文字不换行"}}}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Task(task.ID)
+	if got.State != "verifying" || s.InTriage(task.ID) {
+		t.Fatalf("after the fix: %s triage=%v", got.State, s.InTriage(task.ID))
+	}
+	if run, _ := s.NextRun(sp); run == nil || run.Kind != "verify" {
+		t.Fatalf("not verified again: %+v", run)
+	}
+	s.FinishTriage(task.ID)
+	if ds, _ := s.Decisions("open"); len(ds) != 0 {
+		t.Fatalf("he was asked: %+v", ds)
+	}
+}
+
+// PM never answers: after TriageStale he gets the decision card.
+func TestStaleTriageGoesToHim(t *testing.T) {
+	s, c, sp, _ := spaceSetup(t)
+	s.AssignSpace("demo", sp)
+	task, _ := s.CreateTask("demo", store.NewTask{Title: "按钮", Bot: "demo-dev-1", Criteria: []model.Criterion{{Text: "当打开设置页时，应有保存按钮"}}})
+	failTwice(t, s, sp, task.ID)
+	s.FinishStaleTriages()
+	if ds, _ := s.Decisions("open"); len(ds) != 0 {
+		t.Fatalf("asked before PM had time: %+v", ds)
+	}
+	c.add(store.TriageStale + time.Minute)
+	if err := s.FinishStaleTriages(); err != nil {
+		t.Fatal(err)
+	}
+	ds, _ := s.Decisions("open")
+	if len(ds) != 1 || ds[0].Kind != "rework_cap" || s.InTriage(task.ID) {
+		t.Fatalf("decisions = %+v, triage=%v", ds, s.InTriage(task.ID))
+	}
+	// Retried by him: the next failure of the same criterion is not triaged again at this count.
+	if _, err := s.Decide(ds[0].ID, "continue"); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -22,17 +22,20 @@ type CleanupSettings struct {
 }
 
 type ProjectSettings struct {
-	Cleanup           CleanupSettings `json:"cleanup"`
-	DesignMode        string          `json:"designMode"`
-	MergeMode         string          `json:"mergeMode"`
-	AutoMerge         bool            `json:"autoMerge"`
-	ReworkCap         int             `json:"reworkCap"`
-	HumanWipCap       int             `json:"humanWipCap"`
-	ApprovalTimeout   string          `json:"approvalTimeout"`
-	DailyBudget       float64         `json:"dailyBudget"`       // USD per day for agent runs and PM; 0 = no limit
-	TaskMaxRuns       int             `json:"taskMaxRuns"`       // dev/design runs a small or medium task may use before asking; 0 = default (8). Large tasks get 4 more (store.LargeTaskExtraRuns)
-	DevTimeoutMinutes int             `json:"devTimeoutMinutes"` // max minutes for a single dev run; 0 = default (60)
-	BotWipCap         int             `json:"botWipCap"`         // started tasks one bot may hold before new work prefers other bots; 0 = no cap
+	Cleanup    CleanupSettings `json:"cleanup"`
+	DesignMode string          `json:"designMode"`
+	MergeMode  string          `json:"mergeMode"`
+	AutoMerge  bool            `json:"autoMerge"`
+	// MergeApprover: who signs a verified task's merge. "" or "pm": PM looks at the evidence and merges it
+	// (he hears afterwards and can have it rolled back); "me": it waits for his merge click.
+	MergeApprover     string  `json:"mergeApprover"`
+	ReworkCap         int     `json:"reworkCap"`
+	HumanWipCap       int     `json:"humanWipCap"`
+	ApprovalTimeout   string  `json:"approvalTimeout"`
+	DailyBudget       float64 `json:"dailyBudget"`       // USD per day for agent runs and PM; 0 = no limit
+	TaskMaxRuns       int     `json:"taskMaxRuns"`       // dev/design runs a small or medium task may use before asking; 0 = default (8). Large tasks get 4 more (store.LargeTaskExtraRuns)
+	DevTimeoutMinutes int     `json:"devTimeoutMinutes"` // max minutes for a single dev run; 0 = default (60)
+	BotWipCap         int     `json:"botWipCap"`         // started tasks one bot may hold before new work prefers other bots; 0 = no cap
 	// DecisionTimeoutHours: a PM decision card whose recommended choice can be undone is taken on its own
 	// when he has not answered for this many hours. 0 = default (4); -1 = never.
 	DecisionTimeoutHours int `json:"decisionTimeoutHours"`

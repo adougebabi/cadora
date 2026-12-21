@@ -37,27 +37,31 @@ func TestVerifyFailReworkThenDecision(t *testing.T) {
 		t.Fatalf("criteria ids: %+v", task.Criteria)
 	}
 	failing := []flow.CheckResult{{ID: "greet", Status: "fail", Summary: "no greeting", Output: "grep: no match", Criteria: []string{"C1"}}}
-	for round := 1; round <= 3; round++ {
-		ver := devToVerify(t, s, sp, task.ID)
-		if err := s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "succeeded", Checks: failing}); err != nil {
-			t.Fatal(err)
-		}
-		got, _ := s.Task(task.ID)
-		if round < 3 {
-			if got.State != "ready" || got.ReworkCount != round || !strings.Contains(got.LastReport, "grep: no match") {
-				t.Fatalf("round %d: %+v", round, got)
-			}
-			next, _ := s.NextRun(sp)
-			if next == nil || !strings.Contains(next.Brief, "上一次被打回的原因") {
-				t.Fatalf("rework brief must carry the report: %+v", next)
-			}
-			// put it back for devToVerify
-			s.FinishRun(sp, next.RunID, store.RunResult{Outcome: "succeeded", Commits: 1, FilesChanged: 1})
-			v2, _ := s.NextRun(sp)
-			s.FinishRun(sp, v2.RunID, store.RunResult{Outcome: "succeeded", Checks: failing})
-			round++
-			continue
-		}
+	// Round 1: back to the dev bot with the report.
+	ver := devToVerify(t, s, sp, task.ID)
+	if err := s.FinishRun(sp, ver.RunID, store.RunResult{Outcome: "succeeded", Checks: failing}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Task(task.ID); got.State != "ready" || got.ReworkCount != 1 || !strings.Contains(got.LastReport, "grep: no match") {
+		t.Fatalf("round 1: %+v", got)
+	}
+	next, _ := s.NextRun(sp)
+	if next == nil || !strings.Contains(next.Brief, "上一次被打回的原因") {
+		t.Fatalf("rework brief must carry the report: %+v", next)
+	}
+	s.FinishRun(sp, next.RunID, store.RunResult{Outcome: "succeeded", Commits: 1, FilesChanged: 1})
+	v2, _ := s.NextRun(sp)
+	// Round 2: C1 fails again. PM triages it before anyone else (triage.go); no card for him yet.
+	s.FinishRun(sp, v2.RunID, store.RunResult{Outcome: "succeeded", Checks: failing})
+	if got, _ := s.Task(task.ID); got.State != "parked" || !s.InTriage(task.ID) {
+		t.Fatalf("round 2 must go to PM's triage: %+v", got)
+	}
+	if ds, _ := s.Decisions("open"); len(ds) != 0 {
+		t.Fatalf("he was asked before PM triaged: %+v", ds)
+	}
+	// PM found nothing to change: now he decides.
+	if err := s.FinishTriage(task.ID); err != nil {
+		t.Fatal(err)
 	}
 	got, _ := s.Task(task.ID)
 	if got.State != "parked" {
@@ -268,6 +272,12 @@ func TestVerifyReworkOffersOriginalDevSession(t *testing.T) {
 		got, err := s.Task(task.ID)
 		if err != nil || got.State != "parked" {
 			t.Fatalf("failed verification must reach the rework cap: %+v %v", got, err)
+		}
+		if s.InTriage(task.ID) {
+			// PM triages first (triage.go); it changed nothing, so he is asked.
+			if err := s.FinishTriage(task.ID); err != nil {
+				t.Fatal(err)
+			}
 		}
 		decisions, err := s.Decisions("open")
 		if err != nil || len(decisions) != 1 {
