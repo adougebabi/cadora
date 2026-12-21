@@ -825,6 +825,7 @@ export interface ResultCardMessage extends MessageBase {
   headline: string
   detail?: string
   outcome?: 'pass' | 'fail' | 'info'
+  questions?: PlanQuestion[]
   /** Criteria nothing proved (PM's "waiting for merge" card): shown as a warning, never as a plain pass. */
   unverified?: number
   unverifiedMerge?: UnverifiedMerge
@@ -1106,6 +1107,11 @@ export interface BotQuota {
 export interface ProjectQuota {
   window: QuotaWindowView
   accounts: AccountQuota[]
+}
+
+export interface PlanQuestion {
+  question: string
+  options: { label: string; detail?: string; recommended: boolean }[]
 }
 
 /** A technical plan written by the plan bot (plan.json); field names follow the server. */

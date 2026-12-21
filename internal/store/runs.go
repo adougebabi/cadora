@@ -2115,6 +2115,15 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 			return f.finishInvestigation(outcome, r, botID, summary, &after)
 		case "plan":
 			if outcome == "succeeded" && r.Plan != nil {
+				// Spaces normally log this when reading plan.json. Also accept older or direct reporters.
+				if issue := r.Plan.QuestionsError; issue != nil {
+					after = func() {
+						line := fmt.Sprintf("警告：忽略不合法的方案 questions（%v）", issue)
+						if err := s.appendLog(runID, []string{line}); err != nil {
+							log.Printf("run %s: %s（写入运行日志失败：%v）", runID, line, err)
+						}
+					}
+				}
 				// The model and effort it ran with: the bot's large rung (RunTier), or the engine's default.
 				var raw string
 				tx.QueryRow("SELECT tiers FROM bots WHERE id=?", botID).Scan(&raw)
