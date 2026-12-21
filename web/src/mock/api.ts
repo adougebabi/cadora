@@ -672,8 +672,8 @@ export const api = {
     await wait(200)
     const task = taskById(taskId)
     if (!task) throw new ApiError(404, 'NOT_FOUND', `找不到任务 ${taskId}`)
-    if (task.kind === 'plan' && task.plan) {
-      if (task.state !== 'awaiting_approval' || (plan && plan.planVersion !== task.plan.version)) {
+    if (task.kind === 'plan') {
+      if (!task.plan || task.state !== 'awaiting_approval' || (plan && plan.planVersion !== task.plan.version)) {
         throw new ApiError(409, 'CONFLICT', '方案已有新版本，请刷新后填写')
       }
       if (plan) saveMockPlanAnswers(task.plan, plan)
@@ -681,10 +681,9 @@ export const api = {
         const answers = task.plan.answers ?? []
         task.plan.answers = [...answers, { id: Math.max(0, ...answers.map(a => a.id)) + 1, version: task.plan.version, question: 0, text }]
       }
-      task.plan.feedback = text
-      task.state = 'ready'
-      task.updatedAt = Date.now()
-      push({ id: nextId('g'), conversationId: 'group:' + task.projectId, author: 'user', at: Date.now(), kind: 'text', taskId, text: `${taskId} 我把方案 v${task.plan.version} 退回修改。` })
+      task.plan.feedback = text.trim() ? text : ''
+      setTask(task, 'ready')
+      push({ id: nextId('g'), conversationId: 'group:' + task.projectId, author: 'user', at: Date.now(), kind: 'text', taskId, to: task.botId, text: `${taskId} 我把方案 v${task.plan.version} 退回修改。` })
       return structuredClone(task)
     }
     if (task.prototypeId) revisions.set(task.prototypeId, { feedback: text, feedbackImages: ids.flatMap(id => images.get(id)?.image ?? []), state: 'rejected' })
