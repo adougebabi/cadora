@@ -276,36 +276,49 @@ function WriteSheet({ projectId, doc, open, onOpenChange }: { doc?: KnowledgeDoc
         onError: (e) => toast.error(e.message),
       },
     )
+  const formId = useId()
   return (
     <FormOverlay
       open={open}
       onOpenChange={onOpenChange}
       title={doc ? '编辑规则' : '新增规则'}
       description={`你写的直接生效：团队会提交到仓库的 .cadora/${path}`}
+      footer={
+        <>
+          <Action variant="ghost" size="responsive" disabled={write.isPending} onClick={() => onOpenChange(false)}>
+            取消
+          </Action>
+          <Action type="submit" form={formId} variant="primary" size="responsive" busy={write.isPending} disabled={!canSubmit}>
+            提交规则
+          </Action>
+        </>
+      }
     >
       <form
-        className="flex flex-col gap-6"
+        id={formId}
+        className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault()
           if (canSubmit && !write.isPending) submit()
         }}
       >
-        {!doc && <ChipGroup<KnowledgeGroup> label="类型" value={kind} onChange={setKind} items={writeKinds} />}
-        <div>
-          {!doc && kind !== 'direction' && (
-            <Field id="kn-name" label="文件名" error={name && !slugOk ? '只能用小写字母、数字和横线' : undefined}>
-              <Control kind="input" value={name} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder="英文短名，比如 no-alert"/>
-            </Field>
-          )}
-          <Field id="kn-title" label="标题">
-            <Control kind="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={kind === 'direction' ? '方向' : '一句话说清这条'}/>
+        {!doc && (
+          <Field id={`${formId}-kind`} label="类型">
+            <ChipGroup<KnowledgeGroup> label="类型" value={kind} onChange={setKind} items={writeKinds} />
           </Field>
-          <Field id="kn-body" label="内容">
-            <Control kind="textarea" rows={5} value={body} onChange={(e) => setBody(e.target.value)}
-              placeholder={kind === 'direction' ? '目标、近期重点、不做的事' : '具体怎么做，为什么'}/>
+        )}
+        {!doc && kind !== 'direction' && (
+          <Field id="kn-name" label="文件名" error={name && !slugOk ? '只能用小写字母、数字和横线' : undefined}>
+            <Control kind="input" value={name} onChange={(e) => setName(e.target.value.toLowerCase())} placeholder="英文短名，比如 no-alert"/>
           </Field>
-        </div>
-        <ActionRow primary={{ type: 'submit', busy: write.isPending, disabled: !canSubmit, children: '提交规则' }}/>
+        )}
+        <Field id="kn-title" label="标题">
+          <Control kind="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder={kind === 'direction' ? '方向' : '一句话说清这条'}/>
+        </Field>
+        <Field id="kn-body" label="内容">
+          <Control kind="textarea" rows={5} value={body} onChange={(e) => setBody(e.target.value)}
+            placeholder={kind === 'direction' ? '目标、近期重点、不做的事' : '具体怎么做，为什么'}/>
+        </Field>
       </form>
     </FormOverlay>
   )

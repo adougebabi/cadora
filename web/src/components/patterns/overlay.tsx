@@ -199,15 +199,15 @@ export function FormOverlay({
             className,
           )}
         >
-          <DialogHeader className="shrink-0 border-b border-border/60 px-5 pt-5 pb-3 pr-12">
+          <DialogHeader className="shrink-0 border-b border-border/60 px-6 pt-5 pb-3 pr-12">
             <DialogTitle className="[overflow-wrap:anywhere]">{title}</DialogTitle>
             {description && (
               <DialogDescription className="[overflow-wrap:anywhere]">{description}</DialogDescription>
             )}
           </DialogHeader>
-          <div className="form-popup-body space-y-4 px-5 py-4">{children}</div>
+          <div className="form-popup-body space-y-4 px-6 py-5">{children}</div>
           {footer && (
-            <DialogFooter className="shrink-0 border-t border-border/60 px-5 py-3">
+            <DialogFooter className="shrink-0 border-t border-border/60 px-6 py-3.5 [&>button]:w-full sm:[&>button]:w-auto">
               {footer}
             </DialogFooter>
           )}
@@ -241,7 +241,7 @@ export function FormOverlay({
         </div>
         {footer && (
           <div
-            className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border/60 px-5 pt-3"
+            className="flex shrink-0 flex-col-reverse gap-2 border-t border-border/60 px-5 pt-3 [&>button]:w-full sm:flex-row sm:justify-end sm:[&>button]:w-auto"
             style={{ paddingBottom: 'max(var(--ui-space-12), env(safe-area-inset-bottom))' }}
           >
             {footer}

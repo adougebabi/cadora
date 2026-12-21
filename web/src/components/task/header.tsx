@@ -112,12 +112,21 @@ export function TaskToolbar({ projectName, task, pid, latest, decide }: { projec
         mobileAction={null}
       />
       {!desktop && actions}
-      <FormOverlay open={dialog === 'cancel'} onOpenChange={open => !open && setDialog(null)} title={`取消任务 ${task.id}`}>
-        <form className="grid gap-3" onSubmit={e => { e.preventDefault(); action('cancel') }}>
+      <FormOverlay
+        open={dialog === 'cancel'}
+        onOpenChange={open => !open && setDialog(null)}
+        title={`取消任务 ${task.id}`}
+        footer={
+          <>
+            <Action variant="ghost" size="responsive" disabled={act.isPending} onClick={() => setDialog(null)}>保留任务</Action>
+            <Action variant="destructive" size="responsive" busy={act.isPending} type="submit" form={`cancel-${task.id}`}>确认取消</Action>
+          </>
+        }
+      >
+        <form id={`cancel-${task.id}`} className="grid gap-3" onSubmit={e => { e.preventDefault(); action('cancel') }}>
           <Field id="cancel-task-reason" label="取消原因（选填）">
             <Control kind="input" value={reason} onChange={e => setReason(e.target.value)} placeholder="用户主动取消" />
           </Field>
-          <Action variant="destructive" busy={act.isPending} type="submit">确认取消</Action>
         </form>
       </FormOverlay>
       <FormOverlay open={dialog === 'assign'} onOpenChange={open => !open && setDialog(null)} title={`${task.id} · 重新指派`}>

@@ -1,8 +1,8 @@
-import { useState, type ComponentType } from 'react'
+import { useId, useState, type ComponentType } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { ClipboardList, Code2, Compass, Palette, ShieldCheck } from 'lucide-react'
-import { ActionRow, Control, Field, FormOverlay } from '@/components/patterns'
+import { Action, Control, Field, FormOverlay } from '@/components/patterns'
 import { Chip } from '@/components/ui/chip'
 import { useAddBot, useTeam, useEngines, useSpaces } from '@/lib/queries'
 import { Combobox } from '@/components/ui/combobox'
@@ -69,6 +69,7 @@ export function EngineBindingSelect({ choices, current, change, disabled }: {
 /** Add a bot to a project, on any engine the app knows (built-in, custom or plugin). */
 export function AddBotSheet({ projectId, open, onOpenChange }: { projectId: string; open: boolean; onOpenChange: (v: boolean) => void }) {
   const { t } = useTranslation()
+  const formId = useId()
   const engines = useEngines()
   const spaces = useSpaces()
   const bots = useTeam(projectId)
@@ -88,9 +89,20 @@ export function AddBotSheet({ projectId, open, onOpenChange }: { projectId: stri
       onOpenChange={onOpenChange}
       title={t('addBot.title')}
       description={t('addBot.engineHint')}
+      footer={
+        <>
+          <Action variant="ghost" size="responsive" disabled={add.isPending} onClick={() => onOpenChange(false)}>
+            取消
+          </Action>
+          <Action type="submit" form={formId} variant="primary" size="responsive" disabled={!chosen} busy={add.isPending}>
+            {t('addBot.add')}
+          </Action>
+        </>
+      }
     >
       <form
-        className="space-y-5"
+        id={formId}
+        className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault()
           if (!chosen || add.isPending) return
@@ -108,8 +120,7 @@ export function AddBotSheet({ projectId, open, onOpenChange }: { projectId: stri
           )
         }}
       >
-        <div className="grid gap-1 [&_button]:flex-1">
-          <p className="text-xs text-muted-foreground">{t('addBot.role')}</p>
+        <Field id={`${formId}-role`} label={t('addBot.role')}>
           <Chip<Role>
             label={t('addBot.role')}
             value={role}
@@ -128,15 +139,13 @@ export function AddBotSheet({ projectId, open, onOpenChange }: { projectId: stri
               }
             })}
           />
-        </div>
+        </Field>
         <Field id="bot-name" label={t('addBot.name')}>
           <Control kind="input" maxLength={16} placeholder={defaultName} value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
-        <fieldset className="space-y-2">
-          <legend className="text-xs text-muted-foreground">{t('addBot.engine')}</legend>
+        <Field id={`${formId}-engine`} label={t('addBot.engine')}>
           <EngineBindingSelect choices={choices} current={chosen} change={setBinding} />
-        </fieldset>
-        <ActionRow primary={{ type: 'submit', disabled: !chosen, busy: add.isPending, children: t('addBot.add') }} />
+        </Field>
       </form>
     </FormOverlay>
   )

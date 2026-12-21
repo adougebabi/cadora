@@ -323,13 +323,18 @@ export function SteerDialog({ task, botId, botName, open, onOpenChange }: { task
       open={open}
       onOpenChange={onOpenChange}
       title={`插话给 @${botName} · ${task.id}`}
-      description="它正在干活。用 Claude Code 的 bot 这一轮就会看到；其他引擎下一轮带上。只用来补充，不要改方向。"
+      description="它正在干活。用 Claude Code 的 bot 这一轮就会看到；其他引擎下一轮带上。只用来补充，不要改方向"
+      footer={
+        <>
+          <Action variant="ghost" size="responsive" disabled={busy} onClick={() => onOpenChange(false)}>取消</Action>
+          <Action variant="primary" size="responsive" type="submit" form={`steer-${task.id}`} busy={busy} disabled={!text.trim()}>发送</Action>
+        </>
+      }
     >
-      <form className="grid gap-3" onSubmit={e => { e.preventDefault(); if (text.trim()) send() }}>
+      <form id={`steer-${task.id}`} className="grid gap-3" onSubmit={e => { e.preventDefault(); if (text.trim()) send() }}>
         <Field id="steer-text" label="补充什么">
           <Control kind="textarea" rows={3} value={text} onChange={e => setText(e.target.value)} placeholder="比如：按钮也改成灰色" />
         </Field>
-        <Action variant="primary" type="submit" busy={busy} disabled={!text.trim()}>发送</Action>
       </form>
     </FormOverlay>
   )
