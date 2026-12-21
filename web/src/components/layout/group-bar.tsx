@@ -22,9 +22,9 @@ export function DesktopProjectBar({name, view, boardCount, online, knowledgeCoun
         <span aria-hidden className={cn('size-1.5 rounded-full', online ? 'bg-running-ink' : 'bg-muted-foreground')}/>
         在线智能体 {online ?? '未知'}
       </span>}
-      actions={<>
-        <nav aria-label="项目导航" className="min-w-0 max-w-full">
-          <TabsList label="项目导航" value={view}
+      actions={<div className="flex min-w-0 items-center gap-3">
+        <nav aria-label="项目导航" className="min-w-0 flex-1 overflow-hidden">
+          <TabsList label="项目导航" value={view} className="border-b-0"
             items={PROJECT_VIEWS.map(({ value, label, icon: Icon }) => ({
               value,
               label: <><Icon className="size-4" aria-hidden />{value === 'chat' ? '项目群聊' : label}
@@ -32,8 +32,8 @@ export function DesktopProjectBar({name, view, boardCount, online, knowledgeCoun
             }))}
           />
         </nav>
-        <div className="flex items-center">{actions}</div>
-      </>}
+        <div className="flex shrink-0 items-center gap-0.5">{actions}</div>
+      </div>}
     />
   )
 }
