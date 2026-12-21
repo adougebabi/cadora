@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// PM's read-only diagnosis (T-170, rule pm-self-diagnosis): when the queue does not move PM looks at the
+// PM's read-only diagnosis (T-170): when the queue does not move PM looks at the
 // scheduler, the dispatch endpoint, spaces and slots, engine quota judgements and run logs itself, without
 // dispatching a bot (a bot needs dispatch to run, so that would deadlock).
 //

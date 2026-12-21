@@ -206,7 +206,7 @@ type RunResult struct {
 	NoBranch bool `json:"noBranch,omitempty"`
 	// NoCommits: verify found the task branch with no commit of its own over the target.
 	NoCommits bool `json:"noCommits,omitempty"`
-	// Gate: the completion check of a dev run the bot reported done (rule dev-output-gate).
+	// Gate: the completion check of a dev run the bot reported done (spec cadora/dev-output-gate).
 	Gate *DevGate `json:"gate,omitempty"`
 
 	// Development card data.
@@ -1260,7 +1260,7 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 				}
 			}
 			if c.kind == "verify" || c.kind == "integrate" {
-				// Integrate reruns the task's own checks after syncing the latest target in (rule merge-strategy).
+				// Integrate reruns the task's own checks after syncing the latest target in (spec cadora/merge-strategy).
 				decodeJSON(c.checks, &sp.Checks)
 			}
 			if c.kind == "verify" {
@@ -1270,6 +1270,16 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 					}
 				}
 				aiVerifySpec(&sp, c.title, c.brief, criteria, func(k string) (engine.CustomDef, bool) { return customEngineTx(tx, k) })
+				// The rules for verify and the change areas: the AI check judges the criteria against them too.
+				// Verify runs never carried rules before, so every rule addressed to verify went unread.
+				if strings.Contains(sp.Brief, verifyRulesMarker) {
+					var areas []string
+					decodeJSON(c.areas, &areas)
+					if ks, use := knowledgeSection(knowledgeTx(tx, c.projectID), areas, "verify"); ks != "" {
+						sp.Brief = strings.Replace(sp.Brief, verifyRulesMarker, ks+verifyRulesNote+verifyRulesMarker, 1)
+						sp.Knowledge = &use
+					}
+				}
 			}
 			if c.kind == "plan" {
 				sp.Engine.ReadOnly = true
@@ -2527,7 +2537,7 @@ func (f *flowTx) rework(report, from string, tally ...string) error {
 	})
 }
 
-// gateBlocked keeps a task whose dev run failed the completion check (rule dev-output-gate) in
+// gateBlocked keeps a task whose dev run failed the completion check (spec cadora/dev-output-gate) in
 // development: it does not go to verify or merge, and it does not become a decision either. The space
 // already tried one automatic commit-and-push; the dev bot now says in its own words what is wrong and
 // asks the person. Retry reruns dev with the check's result as the report.

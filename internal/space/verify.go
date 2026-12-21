@@ -715,7 +715,7 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 	rep.activity("准备验收")
 	work, base, err := n.prepare(ctx, spec, rep, true)
 	if errors.Is(err, errNoBranch) {
-		// Recheck before verifying (rule dev-output-gate): nothing to verify, back to dev.
+		// Recheck before verifying (spec cadora/dev-output-gate): nothing to verify, back to dev.
 		msg := fmt.Sprintf("验收前复核：任务分支 %s 在远端不存在，退回开发", spec.Repo.Branch)
 		rep.log(msg)
 		return store.RunResult{Outcome: "failed", Summary: msg, NoBranch: true}
@@ -778,7 +778,7 @@ func (n *Node) verify(ctx context.Context, spec store.RunSpec, rep *reporter) st
 		CostUSD: ai.usage.Usage.CostUSD, TokenUsage: ai.usage.Usage.TokenUsage, Windows: ai.usage.Usage.Windows}
 }
 
-// integrate lands the task branch on the target as one squashed commit (rule merge-strategy): it first
+// integrate lands the task branch on the target as one squashed commit (spec cadora/merge-strategy): it first
 // merges the latest target into the task branch locally and reruns the task's checks, and only when they
 // pass pushes the branch and lands it — a fast-forward push of the squashed commit (direct) or a
 // squash-merged pull request (pr, via gh). A branch that fell behind is synced, not a reason to stop; a

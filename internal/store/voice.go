@@ -9,7 +9,7 @@ import (
 	"cadora/internal/model"
 )
 
-// Group chat is a conversation, not a log (rule chat-message-voice): every line there has a speaker —
+// Group chat is a conversation, not a log (rule web-copy-chat-speaker-voice): every line there has a speaker —
 // the bot that did the work, the project's PM, or the person — says one first-person sentence, keeps
 // long content (failure reasons, logs, PR errors) in `detail`, and @mentions the bot it hands work to.
 //

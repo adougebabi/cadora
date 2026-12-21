@@ -2,7 +2,7 @@ import { Link, trimPathRight, useRouterState } from '@tanstack/react-router'
 import { Inbox, LayoutGrid, Settings } from 'lucide-react'
 import { useConversations, useInbox } from '@/lib/queries'
 
-/** The three global tabs (ui-design-language 二.1). Project pages keep their own chrome. */
+/** The three global tabs (ui-spec.md §2). Project pages keep their own chrome. */
 const tabs = [
   { to: '/', label: '工作台', icon: LayoutGrid },
   { to: '/inbox', label: '收件箱', icon: Inbox },

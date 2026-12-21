@@ -602,7 +602,7 @@
   }
 }
 
-/* T-182 — mobile floating tab capsule (ui-design-language 二.1). Keep the scroll viewport above the fixed capsule. */
+/* T-182 — mobile floating tab capsule (ui-spec.md §2). Keep the scroll viewport above the fixed capsule. */
 /* Settings scrolls inside main. */
 html:has(main > .settings-page) {
   overflow: clip;

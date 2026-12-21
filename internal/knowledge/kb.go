@@ -87,6 +87,15 @@ type Meta struct {
 	// Bots then need it only while they change that code: it reaches a brief only when the task's change
 	// areas overlap Paths. The PM sees it marked as guaranteed by the system.
 	EnforcedBy string `yaml:"enforced_by,omitempty" json:"enforced_by,omitempty"`
+
+	// Rule shape (rules.go): which domain a rule belongs to, the one objective assertion it makes, and
+	// either the check that verifies it or why only judgment can. Origin lists the tasks it came out of;
+	// each later task that hits the same rule is appended instead of writing a new rule.
+	Domain   string   `yaml:"domain,omitempty" json:"domain,omitempty"`
+	Assert   string   `yaml:"assert,omitempty" json:"assert,omitempty"`
+	Check    string   `yaml:"check,omitempty" json:"check,omitempty"`
+	Judgment string   `yaml:"judgment,omitempty" json:"judgment,omitempty"`
+	Origin   []string `yaml:"origin,omitempty" json:"origin,omitempty"`
 }
 
 // Roles a rule can be addressed to (Meta.Roles).

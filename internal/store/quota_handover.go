@@ -18,7 +18,7 @@ import (
 //     belong to that bot). A pool task is not taken by another bot of the pool either.
 //   - no bot can take it: it keeps waiting, showing when the quota comes back, or that it waits for it.
 //
-// Parent tasks never get here: they have no runs of their own (rule parent-task-flow).
+// Parent tasks never get here: they have no runs of their own (spec cadora/parent-task-flow).
 
 // quotaHold is a bot that cannot run anywhere now because its engine accounts are out of quota.
 type quotaHold struct {

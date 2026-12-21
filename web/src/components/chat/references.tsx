@@ -43,7 +43,7 @@ export function botStateText(bot: Bot, t: (key: string) => string) {
   return bot.activity && bot.activity !== status ? `${status} · ${bot.activity}` : status
 }
 
-/** Role icon in front of a bot's name (ui-design-language 一.3). */
+/** Role icon in front of a bot's name (ui-spec.md §3). */
 
 /**
  * White bot capsule (inline pill spec, 16–18px avatars): 22px high, white with a 1px slate-200/80 border, 3px start
@@ -66,7 +66,7 @@ export const mentionCapsule =
 
 /**
  * `@bot` in text (C-09 tooltip, U-39 target): a light capsule with the avatar and the name, never the raw `@`
- * (ui-design-language 一.3). Tap opens the bot's detail sheet, hover or focus shows its name and current state.
+ * (ui-spec.md §3). Tap opens the bot's detail sheet, hover or focus shows its name and current state.
  * Long names truncate inside the capsule; the full name stays in the label and tooltip.
  */
 export function MentionChip({ bot, bubble, pill, compact, completed, onOpenChange }: { bubble?: boolean; completed?: boolean; bot: Bot; compact?: boolean; own?: boolean; pill?: boolean; onOpenChange?: (open: boolean) => void }) {

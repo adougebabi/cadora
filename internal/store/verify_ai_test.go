@@ -120,3 +120,35 @@ func TestVerificationScreenshotOwnership(t *testing.T) {
 		previous = id
 	}
 }
+
+// The AI verify bot gets the rules for verify and the task's change areas, and is told how they count.
+func TestVerifyRunCarriesRules(t *testing.T) {
+	s, _, sp, _ := spaceSetup(t)
+	s.AssignSpace("demo", sp)
+	claude := "claude"
+	if _, err := s.UpdateBot("demo-verify-1", store.BotPatch{Engine: &claude}); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		".cadora/rules/web-overflow.md": "---\ndomain: web/layout\nroles: [dev, verify]\npaths: [\"web/src/\"]\nassert: 五档视口下页面没有横向溢出\ncheck: todo\n---\n# 不横向溢出\n\n白名单：看板列。\n",
+		".cadora/rules/db.md":           "---\ndomain: db/migration\nroles: [verify]\npaths: [\"internal/store/schema_v*\"]\nassert: 已发布的迁移不改\ncheck: todo\n---\n# 迁移\n\n只新增。\n",
+	}
+	if err := s.SaveKnowledge(sp, "demo", "c0ffee", files, false); err != nil {
+		t.Fatal(err)
+	}
+	task, err := s.CreateTask("demo", store.NewTask{Title: "页面", Bot: "demo-dev-1", Areas: []string{"web/src/pages/home.tsx"},
+		Criteria: []model.Criterion{{Text: "当打开首页时，应看到问候语"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ver := devToVerify(t, s, sp, task.ID)
+	if !strings.Contains(ver.Brief, "rule/web-overflow：五档视口下页面没有横向溢出") || strings.Contains(ver.Brief, "已发布的迁移不改") {
+		t.Fatalf("verify brief rules:\n%s", ver.Brief)
+	}
+	if !strings.Contains(ver.Brief, "规则编号") || strings.Index(ver.Brief, "rule/web-overflow") > strings.Index(ver.Brief, "## 判断标准") {
+		t.Fatalf("rules must come before how to judge, with how they count:\n%s", ver.Brief)
+	}
+	if ver.Knowledge == nil || len(ver.Knowledge.Full) == 0 {
+		t.Fatalf("knowledge use not recorded: %+v", ver.Knowledge)
+	}
+}

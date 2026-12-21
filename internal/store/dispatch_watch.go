@@ -15,7 +15,7 @@ import (
 	"cadora/internal/brand"
 )
 
-// Dispatch watch (T-171, rules pm-self-diagnosis and pm-proactive-patrol).
+// Dispatch watch (T-171).
 //
 // Diagnosis and self-healing never go through the queue: a queued investigation needs dispatch to run,
 // and dispatch is exactly what is broken when they are needed. DiagnoseDispatch only reads, HealDispatch
@@ -629,7 +629,7 @@ func (s *Store) healTx(tx *sql.Tx, projectID string, now int64) (*HealResult, er
 				}
 				return nil, err
 			}
-			// Logged before the change (rule cleanup-safety): which task, which run, why.
+			// Logged before the change (spec cadora/cleanup-safety): which task, which run, why.
 			log.Printf("dispatch heal: release slot of run %s (task %s) on space %s: not in the space's last report", g.Run, g.Task, sp)
 			if _, err := tx.Exec("UPDATE runs SET state='lost', ended=?, summary='槽位空占：空间没在跑它，已释放', cancel=1 WHERE id=? AND state='running'", now, g.Run); err != nil {
 				return nil, err

@@ -322,7 +322,7 @@ func (n *Node) do(ctx context.Context, spec store.RunSpec, rep *reporter) (resul
 	}
 
 	// The bot says it is done: the branch must really be on the origin, ahead of the target, with
-	// nothing left behind in the worktree (rule dev-output-gate). One automatic commit-and-push, then
+	// nothing left behind in the worktree (spec cadora/dev-output-gate). One automatic commit-and-push, then
 	// check again; never a force push, never a second retry.
 	rep.activity("完成前检查")
 	gate := checkDevGate(ctx, work, spec)

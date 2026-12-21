@@ -7,7 +7,7 @@ import (
 )
 
 // T-306: the migration that records whether a manual release lifted a local pause. Found by content, not
-// by number: the number is taken at merge time (rules/db-migrations).
+// by number: the number is taken at merge time (rule db-migration-idempotent-next-number).
 func TestQuotaResetLocalPauseMigrationIdempotent(t *testing.T) {
 	version := 0
 	for i, m := range migrations {
