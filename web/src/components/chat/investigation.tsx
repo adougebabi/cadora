@@ -4,13 +4,14 @@ import { CircleCheck, FileText, Hourglass, MessageSquareWarning, Search, Triangl
 import { Pill } from '@/components/common'
 import { api } from '@/lib/backend'
 import type { InvestigationMessage, Task } from '@/lib/types'
-import { ChatCardBody, ChatCardMeta, ChatCardText, ChatCardTitle, ReportCard, SourceTaskRef } from './card'
+import { ChatCardBody, ChatCardMeta, ChatCardText, ChatCardTitle, ReportCard, SourceTaskRef, useGroupChatLayout } from './card'
 import { Markdown } from './markdown'
 
 /** The card's processing state: always a word plus an icon, never colour alone (C2). */
-function investigationStatus(m: InvestigationMessage) {
+function investigationStatus(m: InvestigationMessage, group: boolean) {
   const routed = m.routed
   if (routed?.errors?.length) return { tone: 'warning', icon: TriangleAlert, label: '分流出错' } as const
+  if (group && !m.report) return { tone: 'warning', icon: TriangleAlert, label: '未附调查报告' } as const
   if (m.report?.need_evidence?.length) return { tone: 'warning', icon: MessageSquareWarning, label: '待补证据' } as const
   if (routed?.tasks?.length) return { tone: 'success', icon: CircleCheck, label: '已派生任务' } as const
   if (routed?.decisions?.length) return { tone: 'warning', icon: Hourglass, label: '待决定' } as const
@@ -24,17 +25,19 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
   onTaskClick?: (id: string) => void
 }) {
   const { t } = useTranslation()
+  const group = useGroupChatLayout()
   const r = m.report
   const evidence = r?.evidence ?? []
   const needed = r?.need_evidence ?? []
   const routed = m.routed
   const taskIds = routed?.tasks ?? []
+  const routingErrors = group ? routed?.errors?.map(error => error.trim()).filter(Boolean) ?? [] : []
   const title = m.title?.trim() || (m.taskId && taskById.get(m.taskId)?.title) || '调查任务未提供标题'
   const level = r?.evidence_level && t(`investigation.level.${r.evidence_level}`, {
     defaultValue: '证据来源：结论未注明证据类型',
   })
   const reproduction = r?.reproduction?.trim()
-  const status = investigationStatus(m)
+  const status = investigationStatus(m, group)
 
   return (
     <ReportCard>
@@ -50,7 +53,7 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
           <span className="ms-auto">{level || '证据来源：结论未注明证据类型'}</span>
         </ChatCardMeta>
         <ChatCardTitle>{title}</ChatCardTitle>
-        <ChatCardBody>
+        <ChatCardBody className={group ? '[&>*]:[--md-sunken:var(--ui-surface-2)]!' : undefined}>
           {r?.conclusion?.trim() ? <Markdown text={r.conclusion} /> : '本次调查未提供结论摘要。'}
         </ChatCardBody>
       </ChatCardText>
@@ -60,14 +63,13 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
         {evidence.length === 0 && <span>本次调查未附上可查看的证据。</span>}
         {evidence.map((e, index) => {
           const label = e.note?.trim() || e.file?.trim()
-          const key = e.artifact || e.file || index
           if (e.task_id) {
-            return <SourceTaskRef key={key} id={e.task_id} task={taskById.get(e.task_id)} source={label} onClick={onTaskClick} />
+            return <SourceTaskRef key={index} id={e.task_id} task={taskById.get(e.task_id)} source={label} onClick={onTaskClick} />
           }
           if (e.artifact && e.image) {
             return (
               <a
-                key={key}
+                key={index}
                 href={api.artifactUrl(e.artifact)}
                 target="_blank"
                 rel="noreferrer"
@@ -82,7 +84,7 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
           if (e.artifact) {
             return (
               <Action
-                key={key}
+                key={index}
                 render={<a href={api.artifactUrl(e.artifact)} target="_blank" rel="noreferrer" />}
                 nativeButton={false}
                 role="link"
@@ -96,7 +98,7 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
             )
           }
           return (
-            <span key={key} className="inline-flex min-w-0 items-start gap-1.5 [overflow-wrap:anywhere]">
+            <span key={index} className="inline-flex min-w-0 items-start gap-1.5 [overflow-wrap:anywhere]">
               <FileText className="mt-0.5 size-3.5 shrink-0" aria-hidden />
               <span className="min-w-0">{label || '证据条目未附文件或任务链接。'}</span>
             </span>
@@ -106,9 +108,9 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
 
       <ChatCardBody className="flex items-start gap-1.5">
         <FileText className="mt-0.5 size-4 shrink-0 text-(--ui-ink-3)" aria-hidden />
-        <p>
+        <p className="min-w-0">
           <span className="font-medium text-(--ui-ink-1)">现象复现：</span>
-          {reproduction || (evidence.length > 0 ? '本次调查没有单独写复现说明，依据见上方证据来源。' : '本次调查没有复现到问题，也未附证据。')}
+          {reproduction || (evidence.length > 0 ? '本次调查没有单独写复现说明，依据见上方证据来源。' : group ? '本次调查没有记录复现过程，也未附证据。' : '本次调查没有复现到问题，也未附证据。')}
         </p>
       </ChatCardBody>
 
@@ -138,11 +140,20 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
           })}
         </div>
       )}
+      {routingErrors.length > 0 && (
+        <ChatCardBody className="flex items-start gap-1.5 text-(--ui-warning-ink)">
+          <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <div className="min-w-0">
+            <p className="font-medium">部分调查结果未能记录：</p>
+            {routingErrors.map((error, index) => <p key={index}>{error}</p>)}
+          </div>
+        </ChatCardBody>
+      )}
       <Text kind="meta" render={<footer />} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         {taskIds.length > 0 ? (
-          <span data-slot="investigation-recorded">已记录主线任务：{taskIds.join('、')}</span>
+          <span data-slot="investigation-recorded">{group ? `已记录待办：${taskIds.length} 项` : `已记录主线任务：${taskIds.join('、')}`}</span>
         ) : (
-          <span>{routed?.errors?.length ? '主线任务未记录，调查分流时遇到了问题。' : routed ? '本次调查未记录主线任务。' : '调查结论尚未附上主线任务记录。'}</span>
+          <span>{routed?.errors?.length ? '主线任务未记录，调查分流时遇到了问题。' : routed ? '本次调查未记录主线任务。' : group && !r ? '这条消息未附调查报告，无法显示派生任务。' : '调查结论尚未附上主线任务记录。'}</span>
         )}
         {!!routed?.decisions?.length && <span>{t('investigation.decisions', { count: routed.decisions.length })}</span>}
         {!!routed?.memories?.length && <span>{t('investigation.memories', { count: routed.memories.length })}</span>}

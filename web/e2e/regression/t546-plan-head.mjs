@@ -22,17 +22,17 @@ try {
     const text = (await head.innerText()).replace(/\s+/g, ' ')
     assert.match(text, /方案师 · 架构设计 ·/, `identity row at ${width}: ${text}`)
     assert.ok((await head.locator('time').count()) >= 1, `time on the identity row at ${width}`)
-    const avatar = await row.evaluate((el) => {
-      const first = el.querySelector(':scope > div > div:first-child')
-      return !!first && first.querySelectorAll('img, svg').length > 0
-    })
-    assert.ok(avatar, `author avatar beside the plan card at ${width}`)
+    const avatar = row.locator('[data-slot="message-avatar"]')
+    await avatar.waitFor({ state: 'visible', timeout: 5000 })
+    assert.ok(await avatar.locator('img, svg').count(), `author avatar beside the plan card at ${width}`)
 
     assert.match(await card.innerText(), /T-60/)
-    const pill = card.getByText('待确认方案', { exact: true })
+    const pill = card.locator('[data-pill="warning"]').filter({ hasText: /^待确认$/ })
+    await pill.waitFor({ state: 'visible', timeout: 15000 })
     assert.equal(await pill.count(), 1, `waiting status label at ${width}`)
-    assert.equal(await pill.locator('xpath=..').locator('svg').count() >= 1, true, `waiting status icon at ${width}`)
-    assert.equal(await card.getByRole('link', { name: /查看完整方案文档/ }).count(), 1, `doc link at ${width}`)
+    assert.equal(await pill.locator('svg').count(), 1, `waiting status icon at ${width}`)
+    const doc = card.getByRole('link', { name: '查看完整方案文档' })
+    assert.match(await doc.getAttribute('href'), /\/p\/cadora\/task\/T-60#technical-plan$/, `doc link at ${width}`)
     await page.close()
   }
 } finally {

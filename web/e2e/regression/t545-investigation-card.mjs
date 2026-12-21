@@ -39,17 +39,23 @@ try {
     assert.equal(await status.locator('svg').count(), 1, `status icon at ${width}`)
 
     const text = await card.innerText()
-    assert.match(text, /切换项目旧的保留标签筛选/)
-    assert.match(text, /两个项目只剩了一组筛选条件，切换项目时自动清空旧标签。/)
+    assert.match(text, /切换项目.*标签筛选/, `investigation title at ${width}`)
+    assert.match(text, /共用.*筛选条件.*清空旧标签/, `investigation summary at ${width}`)
 
     // Evidence: micro label + two source chips that open their tasks.
-    for (const label of ['读完规', '待代码确']) {
-      await card.getByRole('button', { name: new RegExp(label) }).waitFor({ state: 'visible' })
+    await card.getByText('证据来源', { exact: true }).waitFor({ state: 'visible' })
+    for (const id of ['T-244', 'T-245']) {
+      const source = card.getByRole('button', { name: new RegExp(`^${id}\\b`) })
+      assert.equal((await source.innerText()).trim(), id, `source task chip at ${width}`)
+      await source.click()
+      await page.waitForURL(`**/#/p/cadora/task/${id}`, { timeout: 5000 })
+      await page.goBack()
+      await card.waitFor({ state: 'visible' })
     }
 
     // Recorded line: plain text in the card, not another filled chip or box.
     const footer = card.locator('footer')
-    assert.equal((await footer.innerText()).trim(), '已记录主线任务：T-247')
+    assert.match((await footer.innerText()).trim(), /^已记录待办：\s*1\s*项$/, `recorded task count at ${width}`)
     const filled = await footer.evaluate((f) => [...f.querySelectorAll('*')]
       .filter(d => !/^(transparent|rgba\(.*,\s*0\))$/.test(getComputedStyle(d).backgroundColor)).length)
     assert.equal(filled, 0, `recorded-task line should be plain text at ${width}`)
