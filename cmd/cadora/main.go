@@ -212,6 +212,8 @@ func serve(args []string) error {
 		}
 	}()
 	// PM reports back when a task it created from the person's message ends (design §7.6).
+	// PM reviews new prototypes before they reach the person (store/prototype_gate.go).
+	st.PMGatesPrototypes = true
 	go agent.Watch(ctx, 20*time.Second)
 	go func() {
 		<-ctx.Done()

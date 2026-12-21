@@ -1600,7 +1600,7 @@ func situation(tx *sql.Tx, projectID string, st model.ProjectSettings, now int64
 	}
 	rows.Close()
 	var waiting, open int
-	tx.QueryRow("SELECT COUNT(*) FROM tasks WHERE project_id=? AND state IN ('awaiting_merge','awaiting_approval')", projectID).Scan(&waiting)
+	tx.QueryRow("SELECT COUNT(*) FROM tasks WHERE project_id=? AND state IN ('awaiting_merge','awaiting_approval') AND NOT "+gateHeld, projectID).Scan(&waiting)
 	// PM's own questions ("只查询还是建任务？") do not hold up the team's work.
 	tx.QueryRow("SELECT COUNT(*) FROM decisions WHERE project_id=? AND state='open' AND COALESCE(kind,'')<>'pm'", projectID).Scan(&open)
 	sit.WaitingOnPerson = waiting + open
