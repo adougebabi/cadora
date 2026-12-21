@@ -40,6 +40,9 @@ func (a *Agent) Watch(ctx context.Context, every time.Duration) {
 			if err := a.Store.ReleaseStalePrototypes(); err != nil {
 				a.Log.Printf("pm: stale prototypes: %v", err)
 			}
+			if err := a.Store.FinishStaleTriages(); err != nil {
+				a.Log.Printf("pm: stale triages: %v", err)
+			}
 			a.ReportPending()
 			a.AutoDecisions()
 			if time.Since(a.retroChecked) >= RetroCheckEvery {
@@ -118,6 +121,16 @@ func (a *Agent) reportTurn(ctx context.Context, projectID string, reps ...*store
 	extra := "（回报时只能查看，可用的工具：" + strings.Join(allowed, "、") + "；不要建任务或改动任何东西。）"
 	if gated {
 		extra = "（这一版还没给他看，系统先交给你把关。可用的工具：" + strings.Join(allowed, "、") + "。看完一定要用 review_prototype 下结论：判 back 会直接按你的 notes 打回给设计 bot，他不会看到这一版，这时只回复 SKIP；判 pass 原型才发给他，再按上面的要求回复他。）"
+	}
+	if strings.HasPrefix(r.Key, "triage:") {
+		allowed = append(slices.Clone(reportTools), triageTools...)
+		extra = "（可用的工具：" + strings.Join(allowed, "、") + "。）"
+		// Whatever PM did, the triage ends with this turn: still parked means he decides.
+		defer func() {
+			if err := a.Store.FinishTriage(r.TaskID); err != nil {
+				a.Log.Printf("pm: finish triage %s: %v", r.TaskID, err)
+			}
+		}()
 	}
 	reply, reasoning, err := a.lookTurn(ctx, projectID, r.Conversation, note+"\n\n"+extra, allowed)
 	if err != nil {
@@ -207,6 +220,8 @@ func (a *Agent) reportNote(r *store.Report) (string, error) {
 		head = fmt.Sprintf("%s「%s」已取消。", t.ID, t.Title)
 	case strings.HasPrefix(r.Key, "prototype:"):
 		return a.prototypeNote(r, t)
+	case strings.HasPrefix(r.Key, "triage:"):
+		return a.triageNote(r, t), nil
 	case strings.HasPrefix(r.Key, "children:"):
 		return a.stuckChildrenNote(r, t)
 	}
@@ -329,4 +344,39 @@ func (a *Agent) AutoDecisions() {
 	for _, m := range msgs {
 		a.Handle(m)
 	}
+}
+
+// triageTools are the tools PM may change things with while triaging a stuck verification.
+var triageTools = []string{"update_task_criteria", "task_action"}
+
+// triageNote asks PM to decide why a verification keeps failing before the person is asked (store/triage.go).
+func (a *Agent) triageNote(r *store.Report, t *model.Task) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s%s「%s」的验收卡住了：%s。\n\n", ReportMarker, t.ID, t.Title, firstOr(t.ParkedReason, "多次没过"))
+	b.WriteString("这是系统通知，不是他新发的消息。系统没有直接找他，先交给你判断：是验收标准本身有问题，还是做法不对。\n")
+	if said := a.Store.MessageText(r.MessageID); said != "" {
+		fmt.Fprintf(&b, "\n他当时说：「%s」\n", truncate(said, 400))
+	}
+	b.WriteString("\n验收标准和最近一次的结果：\n")
+	for _, c := range t.Criteria {
+		fmt.Fprintf(&b, "- %s [%s] %s\n", c.ID, firstOr(c.Status, "未验"), c.Text)
+	}
+	for _, c := range t.Checks {
+		fmt.Fprintf(&b, "  检查 %s（标准 %s）：%s\n", c.ID, strings.Join(c.Criteria, ","), firstOr(c.Run, func() string {
+			if c.HTTP != nil {
+				return c.HTTP.URL
+			}
+			return ""
+		}()))
+	}
+	if t.LastReport != "" {
+		fmt.Fprintf(&b, "\n最近的失败报告：\n%s\n", truncate(t.LastReport, 1500))
+	}
+	b.WriteString(`
+怎么做（先用 get_task、task_runs、task_log 看清楚再决定，三选一）：
+1. 标准本身有问题：写死了像素（「= N px」）、文案不是他说过的、和设计稿或别的标准矛盾、根本没法检查、检查命令写错了。用 update_task_criteria 改成能验证的说法（尺寸写成约束：≥、≤、不溢出、跨页一致；文案只保留他原话里有的），reason 写清为什么原来的过不了。改完系统会拿同一份代码重新验收，不用再开发一轮。不能为了让它通过而降低他明确要求的东西。
+2. 标准没问题，是做法不对：用 task_action retry，note 里写清楚开发 bot 这次具体要怎么改（哪个文件、哪个思路换掉、上次的报告说明了什么），不要只说「再试一次」。
+3. 你判断不了，或者要他取舍（要不要放宽他说过的要求、还做不做）：什么都不改，回复里一两句说清卡在哪、你的建议，系统会把决定交给他。
+回复：做了 1 或 2 时一句话说做了什么、为什么；都是小事、他不需要知道时只回复 SKIP。`)
+	return b.String()
 }
