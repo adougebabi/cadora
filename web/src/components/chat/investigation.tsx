@@ -4,7 +4,7 @@ import { CircleCheck, FileText, Hourglass, MessageSquareWarning, Search, Triangl
 import { Pill } from '@/components/common'
 import { api } from '@/lib/backend'
 import type { InvestigationMessage, Task } from '@/lib/types'
-import { ChatCardBody, ChatCardMeta, ChatCardText, ChatCardTitle, ReportCard, SourceTaskRef } from './card'
+import { ChatCardBody, ChatCardMeta, ChatCardText, ChatCardTitle, ReportCard, SourceTaskRef, useGroupChatLayout } from './card'
 import { Markdown } from './markdown'
 
 /** The card's processing state: always a word plus an icon, never colour alone (C2). */
@@ -24,6 +24,7 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
   onTaskClick?: (id: string) => void
 }) {
   const { t } = useTranslation()
+  const group = useGroupChatLayout()
   const r = m.report
   const evidence = r?.evidence ?? []
   const needed = r?.need_evidence ?? []
@@ -50,7 +51,7 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
           <span className="ms-auto">{level || '证据来源：结论未注明证据类型'}</span>
         </ChatCardMeta>
         <ChatCardTitle>{title}</ChatCardTitle>
-        <ChatCardBody>
+        <ChatCardBody className={group ? '[&>*]:[--md-sunken:var(--ui-surface-2)]!' : undefined}>
           {r?.conclusion?.trim() ? <Markdown text={r.conclusion} /> : '本次调查未提供结论摘要。'}
         </ChatCardBody>
       </ChatCardText>
@@ -106,9 +107,9 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
 
       <ChatCardBody className="flex items-start gap-1.5">
         <FileText className="mt-0.5 size-4 shrink-0 text-(--ui-ink-3)" aria-hidden />
-        <p>
+        <p className="min-w-0">
           <span className="font-medium text-(--ui-ink-1)">现象复现：</span>
-          {reproduction || (evidence.length > 0 ? '本次调查没有单独写复现说明，依据见上方证据来源。' : '本次调查没有复现到问题，也未附证据。')}
+          {reproduction || (evidence.length > 0 ? '本次调查没有单独写复现说明，依据见上方证据来源。' : group ? '本次调查没有记录复现过程，也未附证据。' : '本次调查没有复现到问题，也未附证据。')}
         </p>
       </ChatCardBody>
 
@@ -140,7 +141,7 @@ export function InvestigationCard({ m, taskById, onTaskClick }: {
       )}
       <Text kind="meta" render={<footer />} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         {taskIds.length > 0 ? (
-          <span data-slot="investigation-recorded">已记录主线任务：{taskIds.join('、')}</span>
+          <span data-slot="investigation-recorded">{group ? `已记录待办：${taskIds.length} 项` : `已记录主线任务：${taskIds.join('、')}`}</span>
         ) : (
           <span>{routed?.errors?.length ? '主线任务未记录，调查分流时遇到了问题。' : routed ? '本次调查未记录主线任务。' : '调查结论尚未附上主线任务记录。'}</span>
         )}

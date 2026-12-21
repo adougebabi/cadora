@@ -666,8 +666,7 @@ function MessageRow({
     ? Number(m.headline.match(/^方案 v(\d+)\b/)?.[1])
     : undefined
   const reportRole = group && (m.kind === 'investigation' ? role : planVersion ? '架构设计' : undefined)
-  // A plan card always carries its author (avatar, 方案师 · 架构设计 · time), even right after another message of the same bot.
-  const head = showHead || !!planVersion
+  const head = showHead || !!planVersion || (group && m.kind === 'investigation')
   const quota = group && m.kind === 'text' ? m.quota : undefined
   const hasCard = m.kind === 'text'
     ? !!quota || !!(!compact && m.retry && m.taskId)

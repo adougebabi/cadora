@@ -221,12 +221,15 @@ export function SourceTaskRef({ id, task, title, label, source, onClick }: {
 }) {
   const { t } = useTranslation()
   const refresh = useFreshReferences(task?.projectId)
+  const showSourceId = useGroupChatLayout()
   const name = [id, source || label || title || task?.title].filter(Boolean).join(' · ')
   const state = task ? t(`taskState.${displayState(task)}`, { defaultValue: '任务未标注处理状态' }) : '当前列表未载入此任务的状态'
   const chip = (
     <span className="inline-flex min-h-6 max-w-full min-w-0 items-center gap-1.5 rounded-full border border-(--ui-border-card) px-2 text-start text-xs font-medium text-(--ui-ink-1) group-hover/report-task:bg-(--ui-surface-3)">
       <span className="size-1.5 shrink-0 rounded-full bg-(--ui-primary)" aria-hidden />
-      <span className={source ? 'min-w-0 truncate' : 'shrink-0 tabular-nums'}>{source || id}</span>
+      {source && !showSourceId
+        ? <span className="min-w-0 truncate">{source}</span>
+        : <span className="shrink-0 whitespace-nowrap tabular-nums">{id}</span>}
       {label && <><span aria-hidden>·</span><span className="min-w-0 truncate">{label}</span><ChevronRight className="size-3 shrink-0" aria-hidden /></>}
     </span>
   )
