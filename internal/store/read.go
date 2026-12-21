@@ -936,7 +936,7 @@ func (s *Store) Inbox() ([]model.InboxItem, error) {
 		return nil, err
 	}
 	for _, d := range decisions {
-		it := model.InboxItem{ID: "decision:" + d.ID, Kind: "decision", ProjectID: d.ProjectID, TaskID: d.TaskID, Title: d.Question, At: d.CreatedAt}
+		it := model.InboxItem{ID: "decision:" + d.ID, Kind: "decision", DecisionKind: d.Kind, ProjectID: d.ProjectID, TaskID: d.TaskID, Title: d.Question, At: d.CreatedAt}
 		for _, o := range d.Options {
 			if o.Recommended {
 				it.Detail = "推荐：" + o.Label + "。" + o.Detail
@@ -947,7 +947,11 @@ func (s *Store) Inbox() ([]model.InboxItem, error) {
 			it.Detail = strings.TrimSpace(it.Detail + " " + atBeijing(d.AutoAt, "01-02 15:04") + " 前没回复就按推荐执行，之后可以撤回。")
 		}
 		// Keep the recommended and last options, plus the explicit step skip.
-		if n := len(d.Options); n > 0 {
+		if d.Kind == decisionInvestigationProposal {
+			for _, o := range d.Options {
+				it.Actions = append(it.Actions, model.Action{ID: o.ID, Label: o.Label, Primary: o.ID == investigationProposalDecline})
+			}
+		} else if n := len(d.Options); n > 0 {
 			lastOpt := d.Options[n-1]
 			for _, o := range d.Options {
 				if o.ID == "skip" && o.ID != lastOpt.ID {

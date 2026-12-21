@@ -243,6 +243,43 @@ test('web-component-one-primary-button across routes', async () => {
   }
 })
 
+test('web-component-one-primary-button keeps investigation proposal actions on one line in priority order', async () => {
+  for (const width of VIEWPORTS) {
+    const page = await newPage(width)
+    try {
+      await gotoReady(page, { path: '/?inbox=investigation-proposal#/inbox', ready: '.inbox-card' })
+      const card = page.locator('.inbox-card').filter({ hasText: 'T-91015 建议调整展签批量套用流程' })
+      const actions = card.getByRole('button')
+      await expect(actions).toHaveCount(3)
+      await expect(card.locator('[data-button-variant="primary"]')).toHaveText('先不做')
+
+      const { groupWidth, buttons } = await actions.evaluateAll(elements => ({
+        groupWidth: elements[0].closest('.inbox-card-actions').getBoundingClientRect().width,
+        buttons: elements.map(element => {
+          const { left, right, top, width, height } = element.getBoundingClientRect()
+          const label = document.createRange()
+          label.selectNodeContents(element)
+          return { left, right, top, width, height, label: element.textContent.trim(), lines: label.getClientRects().length }
+        }).sort((a, b) => a.left - b.left),
+      }))
+      assert.ok(groupWidth > 0, `${width}px: action group collapsed`)
+      assert.ok(buttons.every(button => button.top === buttons[0].top && button.lines === 1),
+        `${width}px: actions wrapped: ${JSON.stringify(buttons)}`)
+      const minTarget = width <= 768 ? 44 : 32
+      for (const [index, button] of buttons.entries()) {
+        assert.ok(button.width >= minTarget && button.height >= minTarget, `${width}px: undersized action ${button.label}`)
+        assert.ok(button.left >= (buttons[index - 1]?.right ?? 0) && button.right <= width,
+          `${width}px: ${button.label} overlaps another action or the viewport edge`)
+      }
+      assert.deepEqual(buttons.map(button => button.label),
+        width <= 768 ? ['先不做', '查看详情', '建任务'] : ['查看详情', '建任务', '先不做'],
+        `${width}px: action priority order`)
+    } finally {
+      await page.close()
+    }
+  }
+})
+
 test('web-component-state-not-color-only across routes', async () => {
   const page = await newPage(1280, 900)
   try {

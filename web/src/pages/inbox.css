@@ -230,6 +230,17 @@
     margin-inline-start: auto;
   }
 
+  .inbox-card-actions[data-proposal-align="end"] {
+    /* Reserve the buttons' intrinsic width so the summary takes the ellipsis. */
+    flex: none;
+    max-inline-size: 100%;
+    flex-wrap: wrap-reverse;
+  }
+
+  .inbox-card-actions[data-proposal-align] > button {
+    white-space: nowrap;
+  }
+
   .inbox-card-actions > [data-button-size="sm"] {
     --button-height: var(--ui-control-h-compact);
   }

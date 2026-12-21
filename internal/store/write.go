@@ -839,7 +839,8 @@ func (s *Store) DecideWithReplyAs(id, optionID, user string) (*model.Decision, *
 		return nil, nil, err
 	}
 	decodeJSON(opts, &d.Options)
-	skip := optionID == "skip" && d.Kind != "pm" && d.TaskID != ""
+	investigationProposal := d.Kind == decisionInvestigationProposal
+	skip := optionID == "skip" && !investigationProposal && d.Kind != "pm" && d.TaskID != ""
 	if skip && d.State != "open" {
 		return nil, nil, fail(409, "SKIP", "这张卡片已处理，请刷新任务详情查看进度")
 	}
@@ -857,6 +858,13 @@ func (s *Store) DecideWithReplyAs(id, optionID, user string) (*model.Decision, *
 			return nil, nil, fail(409, "SKIP", "这张卡片不能跳过当前步骤，请刷新任务详情后再试")
 		}
 		return nil, nil, fail(400, "INVALID", "decision %s has no option %s", id, optionID)
+	}
+	var proposalTask *preparedTask
+	if investigationProposal && optionID == investigationProposalCreate {
+		proposalTask, err = s.prepareProposalTask(d)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 	err = s.write([]string{TopicMessages, TopicInbox, TopicTasks, TopicBots}, func(tx *sql.Tx) error {
 		res, err := tx.Exec("UPDATE decisions SET choice=?, state='answered' WHERE id=? AND state='open'", optionID, id)
@@ -944,13 +952,22 @@ func (s *Store) DecideWithReplyAs(id, optionID, user string) (*model.Decision, *
 		if d.TaskID != "" {
 			text = d.TaskID + " " + text
 		}
-		return say(tx, s.now(), d.ProjectID, "user", chatLine{Text: text, Detail: d.Question, TaskID: d.TaskID})
+		if err := say(tx, s.now(), d.ProjectID, "user", chatLine{Text: text, Detail: d.Question, TaskID: d.TaskID}); err != nil {
+			return err
+		}
+		if proposalTask != nil {
+			return s.createFromProposal(tx, d, proposalTask)
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, nil, err
 	}
 	d.Choice, d.State = optionID, "answered"
-	if skip {
+	if proposalTask != nil {
+		s.signalQueueChange()
+	}
+	if skip || investigationProposal {
 		return &d, nil, nil
 	}
 	if err := s.applyDecision(d); err != nil {
@@ -961,8 +978,7 @@ func (s *Store) DecideWithReplyAs(id, optionID, user string) (*model.Decision, *
 
 // applyDecision carries out the person's choice on a flow decision.
 func (s *Store) applyDecision(d model.Decision) error {
-	var kind string
-	s.db.QueryRow("SELECT kind FROM decisions WHERE id=?", d.ID).Scan(&kind)
+	kind := d.Kind
 	if kind == decisionOrch || kind == decisionStandIn {
 		return s.applyOrchestration(d, kind)
 	}
@@ -974,12 +990,6 @@ func (s *Store) applyDecision(d model.Decision) error {
 	}
 	if kind == "" || kind == "pm" || d.TaskID == "" {
 		return nil // demo decisions and PM's own questions only record the choice; PM reads it from the chat
-	}
-	if kind == "investigate_proposal" {
-		if d.Choice == "create" {
-			return s.createFromProposal(d)
-		}
-		return nil
 	}
 	switch d.Choice {
 	case "cancel":
