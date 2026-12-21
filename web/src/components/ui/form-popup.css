@@ -1,16 +1,18 @@
-.form-popup-sheet {
-  bottom: var(--form-viewport-bottom, 0px);
-  max-height: calc(var(--form-viewport-height, 100dvh) * 0.88);
-}
+@layer components {
+  .form-popup-sheet {
+    bottom: var(--form-viewport-bottom, 0px);
+    max-height: calc(var(--form-viewport-height, 100dvh) * 0.88);
+  }
 
-.form-popup-dialog {
-  top: calc(var(--form-viewport-top, 0px) + var(--form-viewport-height, 100dvh) / 2);
-  max-height: calc(var(--form-viewport-height, 100dvh) * 0.9);
-}
+  .form-popup-dialog {
+    top: calc(var(--form-viewport-top, 0px) + var(--form-viewport-height, 100dvh) / 2);
+    max-height: calc(var(--form-viewport-height, 100dvh) * 0.9);
+  }
 
-.form-popup-body {
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scroll-padding-block: var(--ui-space-8);
+  .form-popup-body {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: var(--ui-space-8);
+  }
 }

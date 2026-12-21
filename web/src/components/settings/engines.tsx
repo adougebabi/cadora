@@ -113,7 +113,7 @@ function BuiltinEngines() {
           }
           return (
             <>
-              <Card as="div" width="wide" className="p-0!">
+              <Card as="div" width="wide" padded={false}>
                 <ul className="divide-y">{primary.map(row)}</ul>
               </Card>
               <MoreEngines entries={extra.map(engine => `${engine.label} · ${engineSpaces(engine.spaces)}`)}>
@@ -188,7 +188,7 @@ function CustomEngines({ examples }: { examples: readonly CustomEngine[] }) {
       action={<Action size="responsive" onClick={add}><Plus data-icon="inline-start" />添加自定义引擎</Action>}>
       <QueryView query={engines} isEmpty={list => !list.some(engine => engine.custom)}
         empty={
-          <Card as="div" width="wide" className="flex-row! flex-wrap items-center justify-between gap-(--ui-space-8)!">
+          <Card as="div" width="wide" direction="row" density="compact">
             <p>还没有自定义引擎，添加 CLI 命令后即可为 Bot 选择</p>
             <Action variant="ghost" size="responsive" onClick={add}>配置第一条命令</Action>
           </Card>

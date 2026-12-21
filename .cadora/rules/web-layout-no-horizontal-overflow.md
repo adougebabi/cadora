@@ -5,7 +5,7 @@ paths: ["web/src/"]
 assert: >-
   在 375、768、1024、1280、1440 五档视口下，每个路由页面的 document.scrollingElement.scrollWidth ≤ clientWidth，
   且除白名单外没有元素的右边界超出视口宽度
-check: todo
+check: node --test --test-name-pattern=web-layout-no-horizontal-overflow web/e2e/layout-invariants.test.mjs
 origin: [T-369]
 ---
 # 任何标准视口都不出现页面级横向溢出

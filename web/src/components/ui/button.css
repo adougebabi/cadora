@@ -13,8 +13,6 @@
     max-inline-size: 100%;
     min-block-size: var(--button-height);
     flex: 0 0 auto;
-    align-self: start;
-    justify-self: start;
     align-items: center;
     justify-content: center;
     gap: var(--ui-space-8);
@@ -45,6 +43,19 @@
 
   [data-button-variant][data-pattern-action] {
     min-block-size: max(var(--button-height), var(--action-height, var(--button-height)));
+  }
+
+  [data-button-variant][data-pattern-label]:not([data-pattern-label="toggle"]) {
+    gap: var(--ui-space-4);
+    border-radius: var(--ui-radius-pill);
+  }
+
+  [data-button-variant][data-pattern-label][aria-pressed="true"] {
+    --button-background: var(--ui-primary);
+    --button-border: var(--ui-border-primary);
+    --button-hover: var(--ui-primary-hover);
+    --button-active: var(--ui-primary-active);
+    --button-ink: var(--ui-on-primary);
   }
 
   [data-button-variant][data-icon-only] {

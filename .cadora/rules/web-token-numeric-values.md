@@ -5,7 +5,7 @@ paths: ["web/src/"]
 assert: >-
   新增或修改的 web/src 代码（tokens.css 与 components/ui 除外）不引入像素任意值：Tailwind 类 p-/m-/gap-/rounded-/text-/h-/w-/min-h-/max-w-
   后不跟 [Npx] 或 [Nrem]，style 属性不写 px 数值；间距、圆角、字号、控件高度、卡片宽度通过 --ui-* token 或其映射类取值
-check: todo
+check: node web/scripts/check-web-rules.mjs --rule=numeric-values {target}
 origin: [T-485, T-544]
 ---
 # 尺寸数值取 token，效果图只定结构

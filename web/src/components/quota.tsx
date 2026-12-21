@@ -196,7 +196,7 @@ function InstanceCard({ account, projectId, bots }: { account: AccountQuota; pro
   const state = stateLabels[account.state]
   const activity = instanceActivity(account, bots)
   return (
-    <Card as="article" width="wide" className="h-full min-w-0 [gap:var(--ui-space-8)]!">
+    <Card as="article" width="wide" density="compact" className="h-full min-w-0">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <h3 className="min-w-0 flex-1 basis-36 font-semibold wrap-anywhere text-foreground">{accountName(account)}</h3>
         <Pill tone={state.tone}>{state.label}</Pill>

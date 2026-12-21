@@ -5,7 +5,7 @@ paths: ["web/src/"]
 assert: >-
   所有表达状态的元素（状态点、语义色徽标、语义色边框或底色的卡片）在自身或同一行内有非空的可见文字，
   或有可读的 accessible name（aria-label / sr-only 文字）；去色截图下每种状态仍能区分
-check: todo
+check: node --test --test-name-pattern=web-component-state-not-color-only web/e2e/layout-invariants.test.mjs
 origin: [T-59, T-427]
 ---
 # 状态不只靠颜色

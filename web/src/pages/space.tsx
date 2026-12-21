@@ -1,5 +1,6 @@
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
+import { PageContainer } from '@/components/layout/page-container'
 import { CurrentProject } from '@/lib/overview'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { BotSlots, MobileBotSlots } from '@/components/space/bot-slots'
@@ -63,7 +64,7 @@ export default function SpacesPage() {
           </Action>
         }
       />}
-      <div className="mx-auto max-w-[var(--ui-card-w-wide)] space-y-6 px-3 py-4 sm:px-6 min-[769px]:py-8">
+      <PageContainer variant="wide" className="space-y-6">
         {spaces.data && <SpaceSummary spaces={spaces.data} />}
         <div className="space-y-2">
           {visible?.map(project => desktop ? (
@@ -104,7 +105,7 @@ export default function SpacesPage() {
             </>
           )}
         </QueryView>
-      </div>
+      </PageContainer>
     </div>
   )
 }

@@ -35,7 +35,6 @@ export function Action({
   return (
     <Button
       {...props}
-      unstyled={!!labelKind}
       variant={variant === 'destructive' ? 'danger' : variant}
       size={size === 'responsive' ? size : iconOnly || size === 'compact' ? 'sm' : 'md'}
       iconOnly={iconOnly}

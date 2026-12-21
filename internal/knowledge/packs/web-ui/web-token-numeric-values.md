@@ -2,7 +2,7 @@
 domain: web/token
 roles: [design, dev, verify]
 assert: "新增或修改的前端代码不引入像素任意值：间距、圆角、字号、控件高度、容器宽度通过设计 token 或其映射类取值，style 里不写 px 数值（1px 描边、媒体宽高比、动画时长除外）"
-check: "todo"
+check: "SCOPE={paths} node {pack}/checks/check-web-rules.mjs --rule=numeric-values {target}"
 origin: [T-544]
 ---
 # 尺寸数值取 token，效果图只定结构

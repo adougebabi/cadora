@@ -5,7 +5,7 @@ paths: ["web/src/"]
 assert: >-
   在 375、768、1024、1280、1440 五档视口下，每个路由页面中 overflow-y 为 auto/scroll 且 scrollHeight > clientHeight 的元素
   （含 document）最多 1 个，即 web/src/components/layout/index.tsx 的 <main>；白名单内的容器不计入
-check: todo
+check: node --test --test-name-pattern=web-layout-single-vertical-scroller web/e2e/layout-invariants.test.mjs
 origin: [T-274, T-357]
 ---
 # 一个页面只有一个纵向滚动容器

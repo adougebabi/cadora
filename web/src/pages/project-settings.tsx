@@ -3,6 +3,7 @@ import { TabsRoot, TabsList, TabsContent } from '@/components/ui/tabs'
 import type { ProjectSettingsTab } from '@/router'
 import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
+import { PageContainer } from '@/components/layout/page-container'
 import { AvatarDialog } from '@/components/bot/avatar-builder'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -27,8 +28,6 @@ import { cn } from '@/lib/utils'
 import { WorkflowSettings } from '@/components/project-settings/workflow-settings'
 import { AccessChecks } from '@/components/project-settings/access-checks'
 import { failedChecks } from '@/components/setup/check-repair'
-
-const settingsWidth = 'mx-auto w-full min-w-0 max-w-[76rem] px-3 sm:px-6'
 
 export default function ProjectSettingsPage() {
   const { t } = useTranslation()
@@ -89,27 +88,27 @@ export default function ProjectSettingsPage() {
             {recheckButton}
           </div>
         } />}
-        <div className={settingsWidth}>
+        <PageContainer variant="wide" padded={false}>
           <TabsList label={t('settings.project')} items={settingsTabs} value={currentTab} />
-        </div>
+        </PageContainer>
       </div>
       <QueryView
         query={project}
         loading={
-          <div className="mx-auto max-w-2xl space-y-6 px-3 py-4 lg:px-6" aria-busy="true" aria-label={t('repo.loading')}>
+          <PageContainer variant="form" aria-busy="true" aria-label={t('repo.loading')}>
             {[116, 300, 96].map((h, i) => (
               <div key={i} className="space-y-2">
                 <Skeleton className="mx-1 h-3.5 w-16" />
                 <Skeleton className="w-full rounded-xl" style={{ height: h }} />
               </div>
             ))}
-          </div>
+          </PageContainer>
         }
         error={(retry) => <ErrorState onRetry={retry} title={t('repo.loadFailed')} detail={t('repo.loadFailedDetail')} retry={t('repo.reload')} />}
         empty={<EmptyState title={t('repo.notFound')} />}
       >
         {(p) => p && (
-          <div className={cn(settingsWidth, 'py-4')}>
+          <PageContainer variant="wide">
             <AddBotSheet projectId={p.id} open={adding} onOpenChange={setAdding} />
             <TabsContent value="members">
               <Members team={team} tasks={tasks.data ?? []} desktop={desktop} addButton={desktop ? addButton : undefined} />
@@ -124,7 +123,7 @@ export default function ProjectSettingsPage() {
             <TabsContent value="quota">
               <ProjectQuotaSection projectId={p.id} />
             </TabsContent>
-          </div>
+          </PageContainer>
         )}
       </QueryView>
       {team.data && <AvatarEditor team={team.data} />}

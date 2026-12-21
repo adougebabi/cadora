@@ -5,7 +5,7 @@ paths: ["web/src/styles/", "web/src/"]
 assert: >-
   亮色和暗色主题下分别测量：所有可见文字（含辅助文字、状态文字、占位符）与其实际背景的对比度 ≥ 4.5:1；
   输入框边框、开关轨道、图标按钮边界、焦点环与相邻背景的对比度 ≥ 3:1
-check: todo
+check: node --test --test-name-pattern=web-token-contrast web/e2e/layout-invariants.test.mjs
 origin: [T-485]
 ---
 # 文字对比 ≥ 4.5:1，控件边界 ≥ 3:1

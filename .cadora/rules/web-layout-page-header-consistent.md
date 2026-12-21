@@ -5,7 +5,7 @@ paths: ["web/src/components/layout/", "web/src/pages/"]
 assert: >-
   同一层级的页面之间，页头的高度、左右内边距、标题字号、底部分割线的 y 坐标完全相等（PC 在 1024/1280/1440 比较
   DesktopPageHeader，手机在 375 比较 MobilePageHeader）；手机顶栏高度 ≤ 48px；标题和副标题单行，不换行
-check: todo
+check: node --test web/e2e/page-header-consistency.test.mjs
 origin: [T-439, T-440, T-613, T-618]
 ---
 # 页头跨页面一致

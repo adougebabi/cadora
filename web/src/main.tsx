@@ -1,3 +1,4 @@
+import './index.css'
 import { StrictMode, useEffect, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -18,7 +19,6 @@ import { restoreReloadDrafts, saveReloadDrafts } from '@/store/reload-drafts'
 import type { Me } from '@/lib/types'
 import { router } from './router'
 import './i18n'
-import './index.css'
 
 /** Failed reads retry a few times, 1s/2s/4s… apart with jitter (C4); only control-plane outages are retried, not 4xx. */
 const MAX_RETRIES = 3

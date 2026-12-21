@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { useRouter, useRouterState, type ErrorComponentProps } from '@tanstack/react-router'
 import { Check, ChevronRight, Copy, RefreshCw } from 'lucide-react'
 import { Action } from '@/components/patterns'
-import { ErrorState, PageHeader } from '@/components/common'
+import { ErrorState } from '@/components/common'
+import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
 import { isChunkError, isRequestFailure, reloadNow } from '@/lib/chunk-recovery'
@@ -214,5 +215,5 @@ export class ContentErrorBoundary extends Component<{ resetKey: string; children
 // Phones share the one mobile top bar; desktop keeps the original header untouched.
 function ErrorHeader({ title }: { title: string }) {
   const desktop = useIsDesktop('(min-width: 769px)')
-  return desktop ? <PageHeader title={title} back /> : <MobilePageHeader testId="content-error-bar" title={`cadora · ${title}`} />
+  return desktop ? <DesktopPageHeader title={title} /> : <MobilePageHeader testId="content-error-bar" title={`cadora · ${title}`} />
 }

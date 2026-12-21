@@ -5,7 +5,7 @@ paths: ["web/src/"]
 assert: >-
   同一卡片、[role=toolbar]、[role=dialog] 或 Sheet 内，可见的实心主按钮（Button variant=primary）数量 ≤ 1；
   危险按钮（variant=danger）与主按钮不相邻，且按钮文案不是「确定」「提交」「是」「否」
-check: todo
+check: node --test --test-name-pattern=web-component-one-primary-button web/e2e/layout-invariants.test.mjs
 origin: [T-591]
 ---
 # 一个操作组最多一个实心主按钮

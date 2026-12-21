@@ -1,452 +1,454 @@
-.inbox-page {
-  min-inline-size: 0;
-  min-block-size: 100%;
-  background: var(--ui-surface-1);
-  color: var(--ui-ink-1);
-}
-
-.inbox-top {
-  /* The sticky title row plus filter row stays within 12% of the visible viewport on every width.
-     The budget leaves out the safe-area insets (notch and home indicator), which the header pads for
-     on its own, and keeps a little headroom under the 12% line. */
-  --inbox-sticky-share: 0.115;
-  --inbox-bar-row: calc(var(--spacing) * 12);
-  --inbox-viewport: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
-  --inbox-filter-row: clamp(
-    var(--ui-control-h-compact),
-    var(--inbox-sticky-share) * var(--inbox-viewport) - var(--inbox-bar-row) - 1px,
-    var(--ui-control-h-compact) + 2 * var(--ui-space-8)
-  );
-  position: sticky;
-  inset-block-start: 0;
-  z-index: 10;
-  background: var(--ui-surface-1);
-}
-
-.inbox-top:has(> [data-page-top-bar="desktop"]) {
-  --inbox-bar-row: calc(var(--spacing) * 14);
-}
-
-.inbox-filter-rail {
-  position: relative;
-  block-size: var(--inbox-filter-row);
-}
-
-/* The row shows compact 32px capsules; touch-sized chips keep their 44px hit box, which hangs below
-   the row instead of growing it. Only the chips take taps, not the empty strip under the row. */
-.inbox-filters {
-  margin-inline: max(var(--ui-space-24), (100% - var(--ui-card-w-wide)) / 2);
-  padding-block: calc((var(--inbox-filter-row) - var(--ui-control-h-compact)) / 2);
-  pointer-events: none;
-}
-
-.inbox-filters [data-ui-chip] {
-  align-items: flex-start;
-  pointer-events: auto;
-}
-
-.inbox-filter-more {
-  position: absolute;
-  inset-block: 0;
-  inset-inline-end: 0;
-  display: flex;
-  inline-size: var(--ui-control-h-touch);
-  align-items: center;
-  justify-content: flex-end;
-  padding-inline-end: var(--ui-space-4);
-  background: linear-gradient(to left, var(--ui-surface-1) 45%, var(--ui-transparent));
-  color: var(--ui-ink-2);
-  pointer-events: none;
-}
-
-.inbox-filter-more svg {
-  inline-size: var(--ui-space-16);
-  block-size: var(--ui-space-16);
-}
-
-.inbox-history-toggle:focus-visible,
-.inbox-card-details a:focus-visible {
-  outline: var(--ui-focus-width) solid var(--ui-focus);
-  outline-offset: calc(-1 * var(--ui-focus-width));
-}
-
-.inbox-content {
-  display: flex;
-  min-inline-size: 0;
-  flex-direction: column;
-  gap: var(--ui-space-24);
-  padding: var(--ui-space-20) var(--ui-space-24) var(--ui-space-24);
-  /* Cards share the reading container (the 960px wide card step) on wide screens. */
-  padding-inline: max(var(--ui-space-24), (100% - var(--ui-card-w-wide)) / 2);
-}
-
-@media (min-width: 64rem) {
-  .inbox-filters {
-    margin-inline: auto;
-  }
-
-  .inbox-content {
-    padding-inline: 0;
-  }
-}
-
-.inbox-group {
-  display: grid;
-  gap: var(--ui-space-8);
-  min-inline-size: 0;
-}
-
-.inbox-group h2,
-.inbox-history-toggle {
-  color: var(--ui-ink-2);
-  font-size: var(--ui-text-3);
-  font-weight: 500;
-}
-
-.inbox-group ul:not(.inbox-history) {
-  display: grid;
-  gap: var(--ui-space-12);
-}
-
-.inbox-group li {
-  min-inline-size: 0;
-}
-
-.inbox-card {
-  --inbox-status-accent: var(--ui-ink-3);
-  position: relative;
-  display: grid;
-  min-inline-size: 0;
-  gap: var(--ui-space-4);
-  padding: var(--ui-space-12) var(--ui-space-16);
-  border: 1px solid var(--ui-border-card);
-  border-inline-start-width: var(--ui-focus-width);
-  border-radius: var(--ui-radius-card);
-  background: var(--ui-surface-2);
-}
-
-.inbox-card::before,
-.inbox-history > li::before {
-  content: "";
-  position: absolute;
-  inset-block: var(--ui-space-12);
-  inset-inline-start: var(--ui-space-4);
-  inline-size: var(--ui-card-accent-width);
-  background: var(--inbox-status-accent, var(--ui-ink-3));
-  /* A straight inset bar with rounded ends, the same on every group. */
-  border-radius: var(--ui-radius-pill);
-  pointer-events: none;
-}
-
-.inbox-card[data-tone="warning"] {
-  --inbox-status-accent: var(--ui-warning);
-}
-
-.inbox-card[data-tone="success"] {
-  --inbox-status-accent: var(--ui-success);
-}
-
-.inbox-card[data-tone="danger"] {
-  --inbox-status-accent: var(--ui-danger);
-}
-
-.inbox-card[data-read="true"] {
-  background: var(--ui-surface-1);
-}
-
-.inbox-card[data-read="true"] .inbox-card-title {
-  color: var(--ui-ink-2);
-  font-weight: 500;
-}
-
-.inbox-card[data-read="true"] .inbox-project,
-.inbox-card[data-read="true"] .inbox-status,
-.inbox-card[data-read="true"] .inbox-card-summary,
-.inbox-card[data-read="true"] .inbox-card-time {
-  opacity: 0.78;
-}
-
-.inbox-card-meta,
-.inbox-card-time,
-.inbox-card-end,
-.inbox-card-actions {
-  display: flex;
-  min-inline-size: 0;
-  align-items: center;
-  gap: var(--ui-space-8);
-}
-
-.inbox-card .inbox-project {
-  min-inline-size: 0;
-  background: var(--ui-user-bubble);
-  color: var(--ui-primary-ink);
-}
-
-.inbox-project span,
-.inbox-card-title,
-.inbox-card-summary {
-  min-inline-size: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.inbox-status {
-  flex: none;
-  white-space: nowrap;
-}
-
-.inbox-card[data-tone="danger"] .inbox-status {
-  background: var(--ui-danger-soft);
-}
-
-.inbox-card-time {
-  flex: none;
-  margin-inline-start: auto;
-}
-
-.inbox-unread {
-  flex: none;
-  inline-size: var(--ui-space-4);
-  block-size: var(--ui-space-4);
-  border-radius: var(--ui-radius-pill);
-  background: var(--ui-primary-ink);
-}
-
-.inbox-card-title {
-  font-size: var(--ui-text-2);
-  font-weight: 600;
-}
-
-.inbox-card-summary {
-  color: var(--ui-ink-2);
-  font-size: var(--ui-text-3);
-}
-
-.inbox-card-actions {
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  margin-inline-start: auto;
-}
-
-.inbox-card-actions > [data-button-size="sm"] {
-  --button-height: var(--ui-control-h-compact);
-}
-
-.inbox-card-actions > [data-button-variant="danger"]:not(:only-child) {
-  margin-inline-start: var(--ui-space-8);
-}
-
-.inbox-card-details {
-  display: grid;
-  gap: var(--ui-space-8);
-  margin-block-start: var(--ui-space-8);
-  padding-block-start: var(--ui-space-8);
-  border-block-start: 1px solid var(--ui-border-card);
-  color: var(--ui-ink-2);
-  font-size: var(--ui-text-2);
-  overflow-wrap: anywhere;
-}
-
-.inbox-card-details a {
-  display: flex;
-  align-items: center;
-  min-block-size: var(--ui-control-h-touch);
-  color: var(--ui-primary-ink);
-  text-decoration: underline;
-}
-
-.inbox-history-toggle {
-  display: flex;
-  inline-size: 100%;
-  min-block-size: var(--ui-control-h-touch);
-  align-items: center;
-  gap: var(--ui-space-4);
-  cursor: pointer;
-}
-
-.inbox-history-chevron {
-  inline-size: var(--ui-space-16);
-  block-size: var(--ui-space-16);
-  margin-inline-start: auto;
-}
-
-.inbox-history-toggle[aria-expanded="false"] .inbox-history-chevron {
-  rotate: -90deg;
-}
-
-.inbox-history {
-  border: 1px solid var(--ui-border-card);
-  border-radius: var(--ui-radius-card);
-  background: var(--ui-surface-2);
-}
-
-.inbox-history > li {
-  position: relative;
-}
-
-.inbox-history li + li {
-  border-block-start: 1px solid var(--ui-border-card);
-}
-
-/* At 768px the shared shell still uses its tablet frame. */
-@media (width: 768px) {
-  .inbox-filters {
-    margin-inline: var(--ui-space-12);
-  }
-
-  .inbox-content {
-    gap: var(--ui-space-20);
-    padding: var(--ui-space-12) var(--ui-space-12) var(--ui-space-24);
-  }
-
-  .inbox-card {
-    padding-inline: var(--ui-space-12);
-  }
-
-  .inbox-card-end {
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--ui-space-4);
-  }
-
-  .inbox-card-actions {
-    justify-content: flex-start;
-    margin-inline-start: 0;
-  }
-
-  .tab-shell:has(> main > .inbox-page) > .tab-bar {
-    display: none;
-  }
-
-  .tab-shell > main:has(> .inbox-page) {
-    padding-block-end: env(safe-area-inset-bottom);
-  }
-}
-
-@media (width < 768px) {
-  .tab-shell:has(> main > .inbox-page) {
+@layer components {
+  .inbox-page {
+    min-inline-size: 0;
+    min-block-size: 100%;
     background: var(--ui-surface-1);
-  }
-
-  main:has(> .inbox-page) {
-    overflow-x: hidden;
-    scroll-padding-block-start: max(12dvh, calc(var(--spacing) * 12 + var(--ui-control-h-compact) + 1px));
+    color: var(--ui-ink-1);
   }
 
   .inbox-top {
-    border-block-end: 1px solid var(--ui-transparent);
+    /* The sticky title row plus filter row stays within 12% of the visible viewport on every width.
+       The budget leaves out the safe-area insets (notch and home indicator), which the header pads for
+       on its own, and keeps a little headroom under the 12% line. */
+    --inbox-sticky-share: 0.115;
+    --inbox-bar-row: calc(var(--spacing) * 12);
+    --inbox-viewport: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    --inbox-filter-row: clamp(
+      var(--ui-control-h-compact),
+      var(--inbox-sticky-share) * var(--inbox-viewport) - var(--inbox-bar-row) - 1px,
+      var(--ui-control-h-compact) + 2 * var(--ui-space-8)
+    );
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 10;
+    background: var(--ui-surface-1);
   }
 
+  .inbox-top:has(> [data-page-top-bar="desktop"]) {
+    --inbox-bar-row: calc(var(--spacing) * 14);
+  }
+
+  .inbox-filter-rail {
+    position: relative;
+    block-size: var(--inbox-filter-row);
+  }
+
+  /* The row shows compact 32px capsules; touch-sized chips keep their 44px hit box, which hangs below
+     the row instead of growing it. Only the chips take taps, not the empty strip under the row. */
   .inbox-filters {
-    margin: 0;
-    padding-inline: var(--ui-space-16);
-    scroll-padding-inline: var(--ui-space-16);
+    margin-inline: max(var(--ui-space-24), (100% - var(--ui-card-w-wide)) / 2);
+    padding-block: calc((var(--inbox-filter-row) - var(--ui-control-h-compact)) / 2);
+    pointer-events: none;
   }
 
-  .inbox-count-note {
+  .inbox-filters [data-ui-chip] {
+    align-items: flex-start;
+    pointer-events: auto;
+  }
+
+  .inbox-filter-more {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    display: flex;
+    inline-size: var(--ui-control-h-touch);
+    align-items: center;
+    justify-content: flex-end;
+    padding-inline-end: var(--ui-space-4);
+    background: linear-gradient(to left, var(--ui-surface-1) 45%, var(--ui-transparent));
     color: var(--ui-ink-2);
-    font-size: var(--ui-text-compact-meta);
+    pointer-events: none;
+  }
+
+  .inbox-filter-more svg {
+    inline-size: var(--ui-space-16);
+    block-size: var(--ui-space-16);
+  }
+
+  .inbox-history-toggle:focus-visible,
+  .inbox-card-details a:focus-visible {
+    outline: var(--ui-focus-width) solid var(--ui-focus);
+    outline-offset: calc(-1 * var(--ui-focus-width));
   }
 
   .inbox-content {
-    gap: var(--ui-space-20);
-    padding: var(--ui-space-12) var(--ui-space-16) var(--ui-space-24);
+    display: flex;
+    min-inline-size: 0;
+    flex-direction: column;
+    gap: var(--ui-space-24);
+    padding: var(--ui-space-20) var(--ui-space-24) var(--ui-space-24);
+    /* Cards share the reading container (the 960px wide card step) on wide screens. */
+    padding-inline: max(var(--ui-space-24), (100% - var(--ui-card-w-wide)) / 2);
+  }
+
+  @media (min-width: 64rem) {
+    .inbox-filters {
+      margin-inline: auto;
+    }
+
+    .inbox-content {
+      padding-inline: 0;
+    }
+  }
+
+  .inbox-group {
+    display: grid;
+    gap: var(--ui-space-8);
+    min-inline-size: 0;
+  }
+
+  .inbox-group h2,
+  .inbox-history-toggle {
+    color: var(--ui-ink-2);
+    font-size: var(--ui-text-3);
+    font-weight: 500;
   }
 
   .inbox-group ul:not(.inbox-history) {
-    gap: var(--ui-space-8);
+    display: grid;
+    gap: var(--ui-space-12);
+  }
+
+  .inbox-group li {
+    min-inline-size: 0;
   }
 
   .inbox-card {
-    --inbox-icon-width: var(--ui-space-16);
-    --inbox-status-width: calc(5 * var(--ui-text-compact-meta));
-    --inbox-column-gap: var(--ui-space-4);
+    --inbox-status-accent: var(--ui-ink-3);
+    position: relative;
+    display: grid;
+    min-inline-size: 0;
     gap: var(--ui-space-4);
-    padding: var(--ui-space-12);
-    border-inline-start: 1px solid var(--ui-border-card);
-  }
-
-  .inbox-card[data-read="true"] {
+    padding: var(--ui-space-12) var(--ui-space-16);
+    border: 1px solid var(--ui-border-card);
+    border-inline-start-width: var(--ui-focus-width);
+    border-radius: var(--ui-radius-card);
     background: var(--ui-surface-2);
   }
 
-  .inbox-card-heading {
-    display: flex;
-    align-items: flex-start;
-    min-inline-size: 0;
-    gap: var(--inbox-column-gap);
+  .inbox-card::before,
+  .inbox-history > li::before {
+    content: "";
+    position: absolute;
+    inset-block: var(--ui-space-12);
+    inset-inline-start: var(--ui-space-4);
+    inline-size: var(--ui-card-accent-width);
+    background: var(--inbox-status-accent, var(--ui-ink-3));
+    /* A straight inset bar with rounded ends, the same on every group. */
+    border-radius: var(--ui-radius-pill);
+    pointer-events: none;
   }
 
-  .inbox-card-icon {
-    flex: 0 0 var(--inbox-icon-width);
-    padding-block-start: var(--ui-space-4);
+  .inbox-card[data-tone="warning"] {
+    --inbox-status-accent: var(--ui-warning);
+  }
+
+  .inbox-card[data-tone="success"] {
+    --inbox-status-accent: var(--ui-success);
+  }
+
+  .inbox-card[data-tone="danger"] {
+    --inbox-status-accent: var(--ui-danger);
+  }
+
+  .inbox-card[data-read="true"] {
+    background: var(--ui-surface-1);
+  }
+
+  .inbox-card[data-read="true"] .inbox-card-title {
     color: var(--ui-ink-2);
+    font-weight: 500;
   }
 
-  .inbox-card-icon svg {
-    inline-size: var(--inbox-icon-width);
-    block-size: var(--inbox-icon-width);
+  .inbox-card[data-read="true"] .inbox-project,
+  .inbox-card[data-read="true"] .inbox-status,
+  .inbox-card[data-read="true"] .inbox-card-summary,
+  .inbox-card[data-read="true"] .inbox-card-time {
+    opacity: 0.78;
   }
 
-  .inbox-card-copy {
-    flex: 1 1 0;
+  .inbox-card-meta,
+  .inbox-card-time,
+  .inbox-card-end,
+  .inbox-card-actions {
+    display: flex;
     min-inline-size: 0;
-    display: grid;
+    align-items: center;
+    gap: var(--ui-space-8);
   }
 
-  .inbox-card-source,
-  .inbox-mobile-status {
+  .inbox-card .inbox-project {
+    min-inline-size: 0;
+    background: var(--ui-user-bubble);
+    color: var(--ui-primary-ink);
+  }
+
+  .inbox-project span,
+  .inbox-card-title,
+  .inbox-card-summary {
     min-inline-size: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .inbox-status {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  .inbox-card[data-tone="danger"] .inbox-status {
+    background: var(--ui-danger-soft);
+  }
+
+  .inbox-card-time {
+    flex: none;
+    margin-inline-start: auto;
+  }
+
+  .inbox-unread {
+    flex: none;
+    inline-size: var(--ui-space-4);
+    block-size: var(--ui-space-4);
+    border-radius: var(--ui-radius-pill);
+    background: var(--ui-primary-ink);
+  }
+
+  .inbox-card-title {
+    font-size: var(--ui-text-2);
+    font-weight: 600;
+  }
+
+  .inbox-card-summary {
     color: var(--ui-ink-2);
     font-size: var(--ui-text-3);
   }
 
-  .inbox-card-status {
-    display: flex;
-    flex: 0 0 var(--inbox-status-width);
-    flex-direction: column;
-    gap: var(--ui-space-4);
-    min-inline-size: 0;
-    text-align: end;
-  }
-
-  .inbox-mobile-status {
-    font-size: var(--ui-text-compact-meta);
-    font-weight: 600;
-  }
-
-  .inbox-card[data-tone="warning"] .inbox-mobile-status { color: var(--ui-warning-ink); }
-  .inbox-card[data-tone="success"] .inbox-mobile-status { color: var(--ui-success-ink); }
-  .inbox-card[data-tone="danger"] .inbox-mobile-status { color: var(--ui-danger-ink); }
-
-  .inbox-card-status .inbox-card-time {
-    justify-content: flex-end;
-    gap: var(--ui-space-4);
-    max-inline-size: 100%;
-    white-space: nowrap;
-  }
-
-  .inbox-card-status time {
-    min-inline-size: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    font-size: var(--ui-text-compact-meta);
-  }
-
-  .inbox-card-end {
-    display: contents;
-  }
-
   .inbox-card-actions {
-    margin-inline-start: calc(var(--inbox-icon-width) + var(--inbox-column-gap));
-    justify-content: flex-start;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    margin-inline-start: auto;
+  }
+
+  .inbox-card-actions > [data-button-size="sm"] {
+    --button-height: var(--ui-control-h-compact);
+  }
+
+  .inbox-card-actions > [data-button-variant="danger"]:not(:only-child) {
+    margin-inline-start: var(--ui-space-8);
+  }
+
+  .inbox-card-details {
+    display: grid;
+    gap: var(--ui-space-8);
+    margin-block-start: var(--ui-space-8);
+    padding-block-start: var(--ui-space-8);
+    border-block-start: 1px solid var(--ui-border-card);
+    color: var(--ui-ink-2);
+    font-size: var(--ui-text-2);
+    overflow-wrap: anywhere;
+  }
+
+  .inbox-card-details a {
+    display: flex;
+    align-items: center;
+    min-block-size: var(--ui-control-h-touch);
+    color: var(--ui-primary-ink);
+    text-decoration: underline;
   }
 
   .inbox-history-toggle {
-    min-block-size: var(--ui-control-h-compact);
+    display: flex;
+    inline-size: 100%;
+    min-block-size: var(--ui-control-h-touch);
+    align-items: center;
+    gap: var(--ui-space-4);
+    cursor: pointer;
+  }
+
+  .inbox-history-chevron {
+    inline-size: var(--ui-space-16);
+    block-size: var(--ui-space-16);
+    margin-inline-start: auto;
+  }
+
+  .inbox-history-toggle[aria-expanded="false"] .inbox-history-chevron {
+    rotate: -90deg;
+  }
+
+  .inbox-history {
+    border: 1px solid var(--ui-border-card);
+    border-radius: var(--ui-radius-card);
+    background: var(--ui-surface-2);
+  }
+
+  .inbox-history > li {
+    position: relative;
+  }
+
+  .inbox-history li + li {
+    border-block-start: 1px solid var(--ui-border-card);
+  }
+
+  /* At 768px the shared shell still uses its tablet frame. */
+  @media (width: 768px) {
+    .inbox-filters {
+      margin-inline: var(--ui-space-12);
+    }
+
+    .inbox-content {
+      gap: var(--ui-space-20);
+      padding: var(--ui-space-12) var(--ui-space-12) var(--ui-space-24);
+    }
+
+    .inbox-card {
+      padding-inline: var(--ui-space-12);
+    }
+
+    .inbox-card-end {
+      flex-direction: column;
+      align-items: stretch;
+      gap: var(--ui-space-4);
+    }
+
+    .inbox-card-actions {
+      justify-content: flex-start;
+      margin-inline-start: 0;
+    }
+
+    .tab-shell:has(> main > .inbox-page) > .tab-bar {
+      display: none;
+    }
+
+    .tab-shell > main:has(> .inbox-page) {
+      padding-block-end: env(safe-area-inset-bottom);
+    }
+  }
+
+  @media (width < 768px) {
+    .tab-shell:has(> main > .inbox-page) {
+      background: var(--ui-surface-1);
+    }
+
+    main:has(> .inbox-page) {
+      overflow-x: hidden;
+      scroll-padding-block-start: max(12dvh, calc(var(--spacing) * 12 + var(--ui-control-h-compact) + 1px));
+    }
+
+    .inbox-top {
+      border-block-end: 1px solid var(--ui-transparent);
+    }
+
+    .inbox-filters {
+      margin: 0;
+      padding-inline: var(--ui-space-16);
+      scroll-padding-inline: var(--ui-space-16);
+    }
+
+    .inbox-count-note {
+      color: var(--ui-ink-2);
+      font-size: var(--ui-text-compact-meta);
+    }
+
+    .inbox-content {
+      gap: var(--ui-space-20);
+      padding: var(--ui-space-12) var(--ui-space-16) var(--ui-space-24);
+    }
+
+    .inbox-group ul:not(.inbox-history) {
+      gap: var(--ui-space-8);
+    }
+
+    .inbox-card {
+      --inbox-icon-width: var(--ui-space-16);
+      --inbox-status-width: calc(5 * var(--ui-text-compact-meta));
+      --inbox-column-gap: var(--ui-space-4);
+      gap: var(--ui-space-4);
+      padding: var(--ui-space-12);
+      border-inline-start: 1px solid var(--ui-border-card);
+    }
+
+    .inbox-card[data-read="true"] {
+      background: var(--ui-surface-2);
+    }
+
+    .inbox-card-heading {
+      display: flex;
+      align-items: flex-start;
+      min-inline-size: 0;
+      gap: var(--inbox-column-gap);
+    }
+
+    .inbox-card-icon {
+      flex: 0 0 var(--inbox-icon-width);
+      padding-block-start: var(--ui-space-4);
+      color: var(--ui-ink-2);
+    }
+
+    .inbox-card-icon svg {
+      inline-size: var(--inbox-icon-width);
+      block-size: var(--inbox-icon-width);
+    }
+
+    .inbox-card-copy {
+      flex: 1 1 0;
+      min-inline-size: 0;
+      display: grid;
+    }
+
+    .inbox-card-source,
+    .inbox-mobile-status {
+      min-inline-size: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--ui-ink-2);
+      font-size: var(--ui-text-3);
+    }
+
+    .inbox-card-status {
+      display: flex;
+      flex: 0 0 var(--inbox-status-width);
+      flex-direction: column;
+      gap: var(--ui-space-4);
+      min-inline-size: 0;
+      text-align: end;
+    }
+
+    .inbox-mobile-status {
+      font-size: var(--ui-text-compact-meta);
+      font-weight: 600;
+    }
+
+    .inbox-card[data-tone="warning"] .inbox-mobile-status { color: var(--ui-warning-ink); }
+    .inbox-card[data-tone="success"] .inbox-mobile-status { color: var(--ui-success-ink); }
+    .inbox-card[data-tone="danger"] .inbox-mobile-status { color: var(--ui-danger-ink); }
+
+    .inbox-card-status .inbox-card-time {
+      justify-content: flex-end;
+      gap: var(--ui-space-4);
+      max-inline-size: 100%;
+      white-space: nowrap;
+    }
+
+    .inbox-card-status time {
+      min-inline-size: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-size: var(--ui-text-compact-meta);
+    }
+
+    .inbox-card-end {
+      display: contents;
+    }
+
+    .inbox-card-actions {
+      margin-inline-start: calc(var(--inbox-icon-width) + var(--inbox-column-gap));
+      justify-content: flex-start;
+    }
+
+    .inbox-history-toggle {
+      min-block-size: var(--ui-control-h-compact);
+    }
   }
 }

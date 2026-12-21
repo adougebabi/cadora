@@ -1,88 +1,90 @@
-[data-pattern-empty-state] {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--ui-space-12);
-  min-inline-size: 0;
-  padding: var(--ui-space-24);
-  color: var(--ui-ink-2);
-  text-align: center;
-}
+@layer components {
+  [data-pattern-empty-state] {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--ui-space-12);
+    min-inline-size: 0;
+    padding: var(--ui-space-24);
+    color: var(--ui-ink-2);
+    text-align: center;
+  }
 
-[data-pattern-empty-state="page"] {
-  border: 1px solid var(--ui-border-card);
-  border-radius: var(--ui-radius-card);
-}
+  [data-pattern-empty-state="page"] {
+    border: 1px solid var(--ui-border-card);
+    border-radius: var(--ui-radius-card);
+  }
 
-[data-pattern-empty-state="section"] {
-  border-radius: var(--ui-radius-control);
-  background: var(--ui-surface-2);
-}
+  [data-pattern-empty-state="section"] {
+    border-radius: var(--ui-radius-control);
+    background: var(--ui-surface-2);
+  }
 
-[data-pattern-empty-icon] {
-  display: grid;
-  place-items: center;
-  inline-size: var(--ui-empty-icon);
-  block-size: var(--ui-empty-icon);
-  border-radius: var(--ui-radius-pill);
-  background: var(--ui-surface-3);
-  color: var(--ui-ink-3);
-}
+  [data-pattern-empty-icon] {
+    display: grid;
+    place-items: center;
+    inline-size: var(--ui-empty-icon);
+    block-size: var(--ui-empty-icon);
+    border-radius: var(--ui-radius-pill);
+    background: var(--ui-surface-3);
+    color: var(--ui-ink-3);
+  }
 
-[data-pattern-empty-icon] > svg {
-  inline-size: var(--ui-space-20);
-  block-size: var(--ui-space-20);
-}
+  [data-pattern-empty-icon] > svg {
+    inline-size: var(--ui-space-20);
+    block-size: var(--ui-space-20);
+  }
 
-[data-pattern-empty-copy] {
-  display: grid;
-  gap: var(--ui-space-4);
-  min-inline-size: 0;
-  overflow-wrap: anywhere;
-}
+  [data-pattern-empty-copy] {
+    display: grid;
+    gap: var(--ui-space-4);
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
 
-[data-pattern-empty-title] {
-  color: var(--ui-ink-1);
-  font-size: var(--ui-text-2);
-  font-weight: 600;
-  line-height: 1.5;
-}
+  [data-pattern-empty-title] {
+    color: var(--ui-ink-1);
+    font-size: var(--ui-text-2);
+    font-weight: 600;
+    line-height: 1.5;
+  }
 
-[data-pattern-empty-state="page"] [data-pattern-empty-title] {
-  font-size: var(--ui-text-1);
-  letter-spacing: -0.025em;
-}
+  [data-pattern-empty-state="page"] [data-pattern-empty-title] {
+    font-size: var(--ui-text-1);
+    letter-spacing: -0.025em;
+  }
 
-[data-pattern-empty-detail] {
-  color: var(--ui-ink-3);
-  font-size: var(--ui-text-3);
-  line-height: 1.5;
-}
+  [data-pattern-empty-detail] {
+    color: var(--ui-ink-3);
+    font-size: var(--ui-text-3);
+    line-height: 1.5;
+  }
 
-[data-pattern-empty-state="rail"] {
-  flex-direction: row;
-  gap: var(--ui-space-8);
-  padding: var(--ui-space-4) var(--ui-space-8);
-  text-align: start;
-}
+  [data-pattern-empty-state="rail"] {
+    flex-direction: row;
+    gap: var(--ui-space-8);
+    padding: var(--ui-space-4) var(--ui-space-8);
+    text-align: start;
+  }
 
-[data-pattern-empty-state="rail"] [data-pattern-empty-copy] {
-  display: flex;
-  flex: 1 1 auto;
-}
+  [data-pattern-empty-state="rail"] [data-pattern-empty-copy] {
+    display: flex;
+    flex: 1 1 auto;
+  }
 
-[data-pattern-empty-state="rail"] :is([data-pattern-empty-title], [data-pattern-empty-detail]) {
-  align-self: center;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+  [data-pattern-empty-state="rail"] :is([data-pattern-empty-title], [data-pattern-empty-detail]) {
+    align-self: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 
-[data-pattern-empty-state="rail"] [data-pattern-empty-title] {
-  flex-shrink: 0;
-  max-inline-size: 100%;
-}
+  [data-pattern-empty-state="rail"] [data-pattern-empty-title] {
+    flex-shrink: 0;
+    max-inline-size: 100%;
+  }
 
-[data-pattern-empty-state="rail"] > [data-pattern-action] {
-  flex-shrink: 1;
+  [data-pattern-empty-state="rail"] > [data-pattern-action] {
+    flex-shrink: 1;
+  }
 }

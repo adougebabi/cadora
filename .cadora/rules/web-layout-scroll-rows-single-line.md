@@ -5,7 +5,7 @@ paths: ["web/src/"]
 assert: >-
   在五档标准视口下，横向标签行 / 胶囊行 / 筛选行（[role=tablist] 及 Chip 组容器）的所有直接子项 offsetTop 相同（单行不折行），
   且容器 offsetHeight − clientHeight = 0（不露出横向滚动条）
-check: todo
+check: node --test --test-name-pattern=web-layout-scroll-rows-single-line web/e2e/layout-invariants.test.mjs
 origin: [T-369]
 ---
 # 标签行、胶囊行单行横滑，不露滚动条
