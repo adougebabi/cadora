@@ -34,6 +34,12 @@ func (a *Agent) Watch(ctx context.Context, every time.Duration) {
 			if err := a.Store.ReportQueueProgress(); err != nil {
 				a.Log.Printf("pm: queue progress: %v", err)
 			}
+			if err := a.Store.WatchUnclaimed(); err != nil {
+				a.Log.Printf("pm: unclaimed runs: %v", err)
+			}
+			if err := a.Store.ReleaseStalePrototypes(); err != nil {
+				a.Log.Printf("pm: stale prototypes: %v", err)
+			}
 			a.ReportPending()
 			a.AutoDecisions()
 			if time.Since(a.retroChecked) >= RetroCheckEvery {
@@ -62,18 +68,63 @@ func (a *Agent) ReportPending() {
 	}
 }
 
-func (a *Agent) reportTurn(ctx context.Context, projectID string, r *store.Report) error {
+// reportTurn tells him about one or more task outcomes in one turn and (at most) one reply: outcomes that
+// piled up while PM was busy are told together instead of one model turn each.
+func (a *Agent) reportTurn(ctx context.Context, projectID string, reps ...*store.Report) error {
+	if len(reps) == 0 {
+		return nil
+	}
+	r := reps[0]
 	note, err := a.reportNote(r)
 	if err != nil {
 		return err
+	}
+	if len(reps) > 1 {
+		var b strings.Builder
+		fmt.Fprintf(&b, "下面 %d 条系统通知是同一段时间里攒下的任务结果。合成一条回复告诉他：先说最要紧的（卡住、要他拍板的），做完的一句带过；都是他不关心的琐碎结果就只回复 SKIP。\n\n", len(reps))
+		b.WriteString("### 1\n" + note)
+		for i, x := range reps[1:] {
+			n, err := a.reportNote(x)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(&b, "\n\n### %d\n%s", i+2, n)
+		}
+		note = b.String()
 	}
 	pmBot := a.pmBot(projectID)
 	a.setPM(pmBot, "working", "回报 "+r.TaskID)
 	defer a.setPM(pmBot, "idle", "")
 
-	reply, reasoning, err := a.lookTurn(ctx, projectID, r.Conversation, note+"\n\n（回报时只能查看，可用的工具："+strings.Join(reportTools, "、")+"；不要建任务或改动任何东西。）", reportTools)
+	allowed := reportTools
+	gated := false
+	if proto, ok := strings.CutPrefix(r.Key, "prototype:"); ok && a.Store.PrototypeGate(proto) == "pending" {
+		if !provider.AcceptsImages(a.model(projectID)) {
+			// PM cannot look at it: it goes to him at once, as before the gate.
+			if err := a.Store.ReleasePrototype(r.TaskID); err != nil {
+				return err
+			}
+		} else {
+			gated = true
+			allowed = append(slices.Clone(reportTools), "review_prototype")
+		}
+		// Whatever PM concludes (or if it concludes nothing), the prototype does not stay held.
+		defer func() {
+			if err := a.Store.ReleasePrototype(r.TaskID); err != nil {
+				a.Log.Printf("pm: release prototype %s: %v", r.TaskID, err)
+			}
+		}()
+	}
+	extra := "（回报时只能查看，可用的工具：" + strings.Join(allowed, "、") + "；不要建任务或改动任何东西。）"
+	if gated {
+		extra = "（这一版还没给他看，系统先交给你把关。可用的工具：" + strings.Join(allowed, "、") + "。看完一定要用 review_prototype 下结论：判 back 会直接按你的 notes 打回给设计 bot，他不会看到这一版，这时只回复 SKIP；判 pass 原型才发给他，再按上面的要求回复他。）"
+	}
+	reply, reasoning, err := a.lookTurn(ctx, projectID, r.Conversation, note+"\n\n"+extra, allowed)
 	if err != nil {
 		return fmt.Errorf("report %s: %w", r.TaskID, err)
+	}
+	if gated && a.Store.PrototypeGate(strings.TrimPrefix(r.Key, "prototype:")) == "auto_back" {
+		return nil // sent back without him: nothing for his chat (the group shows the hand-back)
 	}
 	if reply == "" || strings.HasPrefix(strings.ToUpper(reply), "SKIP") {
 		return nil
@@ -242,8 +293,14 @@ func (a *Agent) prototypeNote(r *store.Report, t *model.Task) (string, error) {
 	if p, err := a.Store.Prototype(strings.TrimPrefix(r.Key, "prototype:")); err == nil {
 		version = fmt.Sprintf("第 %d 版", p.Version)
 	}
-	fmt.Fprintf(&b, "%s%s「%s」%s原型交上来了，等他确认。\n\n", ReportMarker, t.ID, t.Title, version)
-	b.WriteString("这是系统通知，不是他新发的消息。原型卡片（提修改意见 / 确认通过）系统已经发给他了；你要做的是先替他把关。\n")
+	held := a.Store.PrototypeGate(strings.TrimPrefix(r.Key, "prototype:")) == "pending"
+	if held {
+		fmt.Fprintf(&b, "%s%s「%s」%s原型交上来了，还没给他看。\n\n", ReportMarker, t.ID, t.Title, version)
+		b.WriteString("这是系统通知，不是他新发的消息。系统先把原型交给你把关：你判不过的就直接打回，不占他的注意力；你判通过的才发给他确认。\n")
+	} else {
+		fmt.Fprintf(&b, "%s%s「%s」%s原型交上来了，等他确认。\n\n", ReportMarker, t.ID, t.Title, version)
+		b.WriteString("这是系统通知，不是他新发的消息。原型卡片（提修改意见 / 确认通过）系统已经发给他了；你要做的是先替他把关。\n")
+	}
 	if said := a.Store.MessageText(r.MessageID); said != "" {
 		fmt.Fprintf(&b, "\n他当时说：「%s」\n", truncate(said, 400))
 	}
@@ -253,7 +310,12 @@ func (a *Agent) prototypeNote(r *store.Report, t *model.Task) (string, error) {
 - 自己对照他当时的要求、参考图和设计规范下判断，不要转述设计 bot 的说明。
 - 回复：第一句直接说结论（建议过还是建议打回改一版），然后像对图一样把重点问题顺着聊清楚（哪个页面、哪里不对、改成什么），别套固定小标题模板；问题多时正文留最要紧的两三处，完整清单放进 <details>…</details>。
 - 你看不了图（工具说看不了）时，照实说只能根据说明判断，并提醒他在设置里给 PM 换能看图的模型。
-- 这次只能看，不能改动任何东西；他同意你的意见后会自己点卡片，或让你把意见交给设计 bot。`)
+`)
+	if held {
+		b.WriteString(`- 看完用 review_prototype 下结论。明显没做到他的要求、和参考图对不上、有明显的视觉或回归问题就判 back，notes 逐条写清哪里不对、改成什么；截图看不出来的（动效、交互）列为待确认，不单独作为打回理由。`)
+	} else {
+		b.WriteString(`- 这次只能看，不能改动任何东西；他同意你的意见后会自己点卡片，或让你把意见交给设计 bot。`)
+	}
 	return b.String(), nil
 }
 

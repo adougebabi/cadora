@@ -129,8 +129,19 @@ func (s *Store) pendingPrototypeReports() ([]Report, error) {
 			return nil, err
 		}
 		r.Key = "prototype:" + proto
-		if r.MessageID == "" || r.Key == reported {
+		if r.Key == reported {
 			continue
+		}
+		if r.MessageID == "" {
+			// No message of his to answer, but a prototype held for PM still needs PM's verdict.
+			var gate string
+			s.db.QueryRow("SELECT pm_gate FROM prototypes WHERE id=?", proto).Scan(&gate)
+			if gate != gatePending {
+				continue
+			}
+			if r.Conversation == "" {
+				r.Conversation = "pm:" + r.ProjectID
+			}
 		}
 		out = append(out, r)
 	}

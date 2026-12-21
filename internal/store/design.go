@@ -45,6 +45,9 @@ type PrototypeReview struct {
 	Summary string       `json:"summary"` // one line: the recommendation and the main reason
 	Notes   []RejectNote `json:"notes,omitempty"`
 	At      int64        `json:"at"`
+	// SentBack: the prototype was held for PM (prototype_gate.go) and this review sent it back to the
+	// design bot without asking the person. Not stored.
+	SentBack bool `json:"sentBack,omitempty"`
 }
 
 // SitePath is the URL prefix clickable code-mode previews are served under: SitePath + token + "/" + file.
@@ -368,47 +371,17 @@ func (f *flowTx) recordPrototype(runID, botID string, r RunResult) error {
 	if _, err := f.tx.Exec("UPDATE tasks SET state='awaiting_approval', prototype_id=?, summary=?, updated=? WHERE id=?", id, note, f.now, f.t.ID); err != nil {
 		return err
 	}
-	var shot string
-	for _, sh := range r.Screenshots {
-		if sh.Viewport <= 600 && sh.ArtifactID != "" {
-			shot = sh.ArtifactID
-			break
-		}
+	repo := ""
+	if f.p != nil {
+		repo = f.p.Repo
 	}
-	if shot == "" {
-		for _, sh := range r.Screenshots {
-			if sh.ArtifactID != "" {
-				shot = sh.ArtifactID
-				break
-			}
-		}
+	if f.s != nil && f.s.PMGatesPrototypes {
+		// Held for PM's review first (prototype_gate.go): the card goes out when PM passes it.
+		_, err := f.tx.Exec("UPDATE prototypes SET pm_gate=? WHERE id=?", gatePending, id)
+		return err
 	}
-	card := map[string]any{"taskId": f.t.ID, "prototypeId": id, "version": version, "note": note, "state": "draft", "screenshot": shot}
-	if isCode {
-		if branch != "" {
-			card["branch"] = branch
-		}
-		if commitSHA != "" {
-			card["commitSha"] = commitSHA
-			if f.p != nil {
-				if u := CommitWebURL(f.p.Repo, commitSHA); u != "" {
-					card["commitUrl"] = u
-				}
-			}
-		}
-		if len(r.Screenshots) > 0 {
-			card["screenshots"] = r.Screenshots
-		}
-		if hasSite {
-			card["site"] = true // a clickable preview on the prototype page
-		}
-	}
-	for _, conv := range []string{"group:" + f.t.ProjectID, "pm:" + f.t.ProjectID} {
-		if _, err := insertMessage(f.tx, f.now, conv, "bot:"+botID, "prototype", card); err != nil {
-			return err
-		}
-	}
-	return nil
+	card := prototypeCard(f.t.ID, id, version, note, r.Screenshots, isCode, branch, commitSHA, repo, hasSite)
+	return postPrototypeCard(f.tx, f.now, f.t.ProjectID, botID, card)
 }
 
 // approvePrototype finishes the design task and lets the dev tasks that waited for it start, with the prototype.
@@ -818,6 +791,9 @@ func (s *Store) ReviewPrototype(taskID, verdict, summary string, notes []RejectN
 		return err
 	})
 	if err != nil {
+		return nil, err
+	}
+	if r.SentBack, err = s.gateAfterReview(t, r); err != nil {
 		return nil, err
 	}
 	return r, nil

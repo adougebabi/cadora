@@ -225,8 +225,14 @@ var schemaV68 string
 //go:embed schema_v69.sql
 var schemaV69 string
 
+//go:embed schema_v70.sql
+var schemaV70 string
+
+//go:embed schema_v71.sql
+var schemaV71 string
+
 // migrations[i] moves the schema from version i to i+1.
-var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29, schemaV30, schemaV31, schemaV32, schemaV33, schemaV34, schemaV35, schemaV36, schemaV37, schemaV38, schemaV39, schemaV40, schemaV41, schemaV42, schemaV43, schemaV44, schemaV45, schemaV46, schemaV47, schemaV48, schemaV49, schemaV50, schemaV51, schemaV52, schemaV53, schemaV54, schemaV55, schemaV56, schemaV57, schemaV58, schemaV59, schemaV60, schemaV61, schemaV62, schemaV63, schemaV64, schemaV65, schemaV66, schemaV67, schemaV68, schemaV69}
+var migrations = []string{schemaV1, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6, schemaV7, schemaV8, schemaV9, schemaV10, schemaV11, schemaV12, schemaV13, schemaV14, schemaV15, schemaV16, schemaV17, schemaV18, schemaV19, schemaV20, schemaV21, schemaV22, schemaV23, schemaV24, schemaV25, schemaV26, schemaV27, schemaV28, schemaV29, schemaV30, schemaV31, schemaV32, schemaV33, schemaV34, schemaV35, schemaV36, schemaV37, schemaV38, schemaV39, schemaV40, schemaV41, schemaV42, schemaV43, schemaV44, schemaV45, schemaV46, schemaV47, schemaV48, schemaV49, schemaV50, schemaV51, schemaV52, schemaV53, schemaV54, schemaV55, schemaV56, schemaV57, schemaV58, schemaV59, schemaV60, schemaV61, schemaV62, schemaV63, schemaV64, schemaV65, schemaV66, schemaV67, schemaV68, schemaV69, schemaV70, schemaV71}
 
 // SchemaVersion is the schema version this binary migrates databases to (the number of migrations).
 func SchemaVersion() int { return len(migrations) }
@@ -253,6 +259,11 @@ type Store struct {
 	next nextHealth
 	// diag remembers how the clock tick and the dispatch endpoint fared, for PM's diagnosis (diagnose.go).
 	diag diagState
+	// skips remembers why nextRun passed queued runs over, for the unclaimed-run patrol (dispatch_skips.go).
+	skips skipBook
+	// PMGatesPrototypes holds new prototypes for PM's review before the person sees them (prototype_gate.go).
+	// The server turns it on when PM watches the projects; off, prototypes go straight to the person.
+	PMGatesPrototypes bool
 }
 
 // Error is a request-level failure with an HTTP-like status.

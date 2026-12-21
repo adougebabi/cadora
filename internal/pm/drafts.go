@@ -25,9 +25,10 @@ const (
 const DraftThreshold = 2
 
 type draftArgs struct {
-	Title   string
-	Summary string
-	Tasks   []struct {
+	Title        string
+	Summary      string
+	SerialReason string `json:"serial_reason"`
+	Tasks        []struct {
 		Title         string
 		Side          string
 		Module        string
@@ -75,6 +76,13 @@ func (t *tools) propose(args string) (string, string) {
 	if err := needsSplit(len(in.Tasks), func(i int) (string, string, string) {
 		return in.Tasks[i].Title, in.Tasks[i].Size, ""
 	}); err != nil {
+		return fail(err)
+	}
+	titles, deps := make([]string, len(in.Tasks)), make([][]string, len(in.Tasks))
+	for i, x := range in.Tasks {
+		titles[i], deps[i] = x.Title, x.Deps
+	}
+	if err := serialChainError(titles, deps, in.SerialReason); err != nil {
 		return fail(err)
 	}
 	var raw map[string]any
