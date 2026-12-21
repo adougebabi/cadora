@@ -4,6 +4,7 @@ import { CriteriaGroups, DecisionBox, PMReviewCard, RejectDialog, RejectionHisto
 import { MemberAvatar } from '@/components/bot/avatar'
 import { TaskHeading, TaskToolbar } from '@/components/task/header'
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
+import { PageContainer } from '@/components/layout/page-container'
 import { InlineMarkdown, Markdown } from '@/components/chat/markdown'
 import { EngineLimit, QuotaActions } from '@/components/engine-limit'
 import { useState } from 'react'
@@ -53,11 +54,11 @@ export default function TaskPage() {
       <QueryView
         query={task}
         loading={
-          <div className="space-y-3 p-4">
+          <PageContainer variant="fluid" className="space-y-3">
             <Skeleton className="h-6 w-2/3" />
             <Skeleton className="h-24 w-full rounded-xl" />
             <Skeleton className="h-40 w-full rounded-xl" />
-          </div>
+          </PageContainer>
         }
         isEmpty={data => isMock && data?.projectId !== pid}
         empty={isMock
@@ -165,7 +166,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
         </> : undefined} />
       <div className="grid content-start @4xl:content-stretch @4xl:min-h-[calc(100dvh-60px)] @4xl:grid-cols-[minmax(0,1fr)_max(360px,35%)]">
         <div className="contents @4xl:block @4xl:min-w-0 @4xl:space-y-6 @4xl:p-6">
-          <div className="min-w-0 space-y-5 @max-4xl:px-4 @max-4xl:pt-3">
+          <PageContainer variant="fluid" padded={false} className="space-y-5 @max-4xl:pt-3 @4xl:px-0">
             <TaskHeading task={task} parent={parent} summary={summary} bot={bot} botName={bot ? botLabel(bot) : executorId} attempt={attempt} />
             <ButtonPreview variants={['secondary', 'ghost']} />
             {deciding && <DecisionBox task={task} dependents={dependents} botName={bot ? botLabel(bot) : undefined} />}
@@ -269,7 +270,7 @@ function TaskBody({ task, pid }: { task: DetailTask; pid: string }) {
               </Section>
             )}
 
-          </div>
+          </PageContainer>
           <details open={!deciding} className="group/details min-w-0 @max-4xl:order-last @max-4xl:p-4">
             <summary className="mb-2 flex cursor-pointer list-none items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground">
               <ChevronRight className="size-4 transition-transform group-open/details:rotate-90" />详情（时间线 · 检查项 · 花费 · 代码）
