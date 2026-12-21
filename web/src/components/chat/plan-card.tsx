@@ -11,9 +11,10 @@ import { cn } from '@/lib/utils'
 import { ChatCard, ChatCardBody, ChatCardMeta, ChatCardText, ChatCardTitle, SourceTaskRef } from './card'
 import { InlineMarkdown } from './markdown'
 
-function PlanQuestions({ questions, answer, children }: {
+function PlanQuestions({ questions, answer, showRewriteProgress, children }: {
   questions: NonNullable<TechPlan['questions']>
   answer?: string
+  showRewriteProgress: boolean
   children: ReactNode
 }) {
   const headingId = useId()
@@ -51,10 +52,12 @@ function PlanQuestions({ questions, answer, children }: {
             已提交的回答
           </h4>
           <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{answer}</p>
-          <p className="flex items-center gap-(--ui-space-4) text-(length:--ui-text-3)">
-            <Hourglass className="size-(--ui-space-16) shrink-0" aria-hidden />
-            重写已派发，等待新版方案
-          </p>
+          {showRewriteProgress && (
+            <p className="flex items-center gap-(--ui-space-4) text-(length:--ui-text-3)">
+              <Hourglass className="size-(--ui-space-16) shrink-0" aria-hidden />
+              重写已派发，等待新版方案
+            </p>
+          )}
         </div>
       ) : children}
     </section>
@@ -153,7 +156,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
           </Link>
         </ChatCardMeta>
         {rejection && (
-          <Text kind="meta" role="status" className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
+          <Text kind="meta" role="status" className="min-w-0 whitespace-pre-wrap text-(--ui-ink-2) [overflow-wrap:anywhere]">
             {rejection.reason}
           </Text>
         )}
@@ -185,7 +188,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
         </ChatCardBody>
       </ChatCardText>
       {(canAnswer || answer) && (
-        <PlanQuestions questions={questions} answer={answer}>
+        <PlanQuestions questions={questions} answer={answer} showRewriteProgress={rewriting && !rejection}>
           {canAnswer && (
             <form id={formId} onSubmit={submitAnswer} className="grid min-w-0 gap-(--ui-space-4) md:gap-(--ui-space-8)">
               <Field
@@ -216,7 +219,7 @@ export function PlanCard({ m, task, version, onTaskClick }: {
         </PlanQuestions>
       )}
       {rewriting && !rejection && !historical && !answer && (
-        <Text kind="meta" role="status">方案 bot {state === 'ready' ? '排队等写新版' : '正在写新版'}，新版完成后会发到这里。</Text>
+        <Text kind="meta" role="status" className="text-(--ui-ink-2)">方案 bot {state === 'ready' ? '排队等写新版' : '正在写新版'}，新版完成后会发到这里。</Text>
       )}
       {waiting && (
         <footer data-plan-actions="" className="flex min-w-0 flex-wrap items-center gap-(--ui-space-4) md:gap-(--ui-space-8)">
