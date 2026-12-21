@@ -186,6 +186,23 @@ func (t *tools) defs() []provider.Tool {
 			"note":       map[string]any{"type": "string", "description": "cancel 时填写用户说明的取消原因，retry、resume 时填写给下一次运行的补充要求"},
 			"hotspot_ok": map[string]any{"type": "string", "description": "这个任务在复盘后等他确认、工具拒绝了，而他在对话里已经明确说继续时，填他的原话"},
 		}, "id", "action")),
+		fn("view_evidence", "看一个开发任务最近一次验收的截图证据（图会直接给你看）和每条验收标准的结论。签字合并前先用它自己看", obj(map[string]any{
+			"task_id": map[string]any{"type": "string", "description": "任务编号"},
+		}, "task_id")),
+		fn("sign_merge", "验收通过、等你签字合并的任务（系统先交给你，他还没看到）：看过证据后下结论。merge 直接合并，事后告诉他、他可以让你回滚；back 按 notes 打回给开发 bot。只在系统让你签字时用", obj(map[string]any{
+			"id":      map[string]any{"type": "string", "description": "任务编号"},
+			"verdict": map[string]any{"type": "string", "enum": []string{"merge", "back"}},
+			"summary": map[string]any{"type": "string", "description": "一句话：看了哪些证据、为什么可以合并或要打回"},
+			"notes": map[string]any{"type": "array", "description": "back 时逐条写哪里不对、改成什么", "items": obj(map[string]any{
+				"category":  map[string]any{"type": "string", "enum": []string{"visual", "requirement", "regression", "process", "other"}},
+				"text":      map[string]any{"type": "string"},
+				"criterion": map[string]any{"type": "string", "description": "针对的验收标准编号，没有就不填"},
+			}, "category", "text")},
+		}, "id", "verdict", "summary")),
+		fn("revert_merged", "他要回滚一个已经合并的任务（「回滚 T-12」「把刚才那个撤了」）时用：建一个高优先级的回滚任务，由原来的开发 bot 用 git revert 撤回它合并进去的提交", obj(map[string]any{
+			"id":     map[string]any{"type": "string", "description": "要回滚的任务编号"},
+			"reason": map[string]any{"type": "string", "description": "他说的回滚原因"},
+		}, "id")),
 		fn("review_prototype", "看完一份等他确认的原型后，把你的判断记下来：页面上会显示成「PM 的看法」，他点「按 PM 意见打回」就直接用这些意见打回，不用你再转述。看完原型都要记一次。原型还没给他看（系统先交给你把关）时，判 back 会直接按你的 notes 打回给设计 bot、他不用看这一版；判 pass 才发给他", obj(map[string]any{
 			"id":      map[string]any{"type": "string", "description": "原型所属的任务编号"},
 			"verdict": map[string]any{"type": "string", "enum": []string{"pass", "back"}, "description": "pass 建议通过，back 建议打回"},
@@ -873,6 +890,54 @@ func (t *tools) run(name, args string) (string, string) {
 		return t.propose(args)
 	case "confirm_draft":
 		return t.confirm(args)
+	case "view_evidence":
+		return t.viewEvidence(args)
+	case "sign_merge":
+		var in struct {
+			ID, Verdict, Summary string
+			Notes                []struct{ Category, Text, Criterion string }
+		}
+		json.Unmarshal([]byte(args), &in)
+		id := strings.ToUpper(strings.TrimSpace(in.ID))
+		if task, err := t.st.Task(id); err != nil || task.ProjectID != t.projectID {
+			return fail(fmt.Errorf("没有任务 %s", in.ID))
+		}
+		switch in.Verdict {
+		case "merge":
+			if err := t.st.SignMerge(id, in.Summary); err != nil {
+				return fail(err)
+			}
+			return jsonText(map[string]any{"id": id, "merged": "已排进合并，合并后系统会告诉他是你签的字、可以回滚"}), "签字合并了 " + id
+		case "back":
+			notes := make([]store.RejectNote, 0, len(in.Notes))
+			for _, n := range in.Notes {
+				note := store.RejectNote{Category: n.Category, Text: n.Text}
+				if c := strings.TrimSpace(n.Criterion); c != "" {
+					note.Anchor = &store.RejectAnchor{Kind: store.AnchorCriterion, Ref: c}
+				}
+				notes = append(notes, note)
+			}
+			if len(notes) == 0 {
+				return fail(fmt.Errorf("打回要在 notes 里逐条写哪里不对"))
+			}
+			if err := t.st.DeclineMerge(id, notes); err != nil {
+				return fail(err)
+			}
+			return jsonText(map[string]any{"id": id, "back": "已按你的意见打回给开发 bot"}), "没签字，把 " + id + " 打回去改了"
+		}
+		return fail(fmt.Errorf("verdict 只能是 merge 或 back"))
+	case "revert_merged":
+		var in struct{ ID, Reason string }
+		json.Unmarshal([]byte(args), &in)
+		id := strings.ToUpper(strings.TrimSpace(in.ID))
+		if task, err := t.st.Task(id); err != nil || task.ProjectID != t.projectID {
+			return fail(fmt.Errorf("没有任务 %s", in.ID))
+		}
+		nt, err := t.st.RevertMerged(id, in.Reason)
+		if err != nil {
+			return fail(err)
+		}
+		return jsonText(map[string]any{"revertTask": nt.ID}), "建了 " + nt.ID + " 回滚 " + id
 	case "review_prototype":
 		var in struct {
 			ID, Verdict, Summary string

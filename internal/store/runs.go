@@ -1600,7 +1600,7 @@ func situation(tx *sql.Tx, projectID string, st model.ProjectSettings, now int64
 	}
 	rows.Close()
 	var waiting, open int
-	tx.QueryRow("SELECT COUNT(*) FROM tasks WHERE project_id=? AND state IN ('awaiting_merge','awaiting_approval') AND NOT "+gateHeld, projectID).Scan(&waiting)
+	tx.QueryRow("SELECT COUNT(*) FROM tasks WHERE project_id=? AND state IN ('awaiting_merge','awaiting_approval') AND NOT "+gateHeld+" AND NOT "+heldForPM, projectID).Scan(&waiting)
 	// PM's own questions ("只查询还是建任务？") do not hold up the team's work.
 	tx.QueryRow("SELECT COUNT(*) FROM decisions WHERE project_id=? AND state='open' AND COALESCE(kind,'')<>'pm'", projectID).Scan(&open)
 	sit.WaitingOnPerson = waiting + open
@@ -2339,6 +2339,7 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				return queueRun(tx, now, taskID, "integrate", "", 1)
 			}
 			tx.Exec("UPDATE tasks SET state='awaiting_merge', updated=? WHERE id=?", now, taskID)
+			heldForSignOff := v.Verified() && pmSignsMerges(p.Settings)
 			headline := fmt.Sprintf("%s %s 已验收通过，等你合并", taskID, t.Title)
 			if !v.Verified() {
 				headline = t.Title + " 存在未覆盖的验收项，已暂缓自动合并"
@@ -2354,6 +2355,10 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 				mergeBody["taskTitle"] = t.Title
 				mergeBody["acceptanceResult"] = acc
 				mergeConversation = group
+			}
+			if heldForSignOff {
+				// PM signs it first (merge_signoff.go); the card goes to him only if PM does not.
+				return holdMergeForPM(tx, now, taskID, mergeBody)
 			}
 			_, err = insertMessage(tx, now, mergeConversation, "pm", "result", mergeBody)
 			return err
@@ -2423,6 +2428,14 @@ func (s *Store) FinishRun(spaceID, runID string, r RunResult) error {
 					return nil
 				}
 				body := map[string]any{"taskId": taskID, "text": fmt.Sprintf("我把 %s「%s」合并完了。", taskID, t.Title), systemNoticeKey: true}
+				if hasFlag(t, flagPMSigned) {
+					// He did not click merge: say who did, and how to undo it (merge_signoff.go).
+					body["text"] = fmt.Sprintf("我看过验收证据，把 %s「%s」合并了。有问题跟我说「回滚 %s」就行。", taskID, t.Title, taskID)
+					delete(body, systemNoticeKey)
+					if err := removeFlag(tx, taskID, flagPMSigned); err != nil {
+						return err
+					}
+				}
 				if cardUpdated && !r.AlreadyIncluded {
 					line.Status.summary = "确认并合并"
 				}

@@ -147,7 +147,8 @@ func (s *Store) Status(projectID string) (*ProjectStatus, error) {
 			continue
 		}
 		out.TaskCounts[t.State]++
-		if t.State == "awaiting_approval" && t.PrototypeID != "" && s.PrototypeGate(t.PrototypeID) == gatePending {
+		if t.State == "awaiting_approval" && t.PrototypeID != "" && s.PrototypeGate(t.PrototypeID) == gatePending ||
+			t.State == "awaiting_merge" && hasFlag(&t, flagMergeReview) {
 			// Held for PM's review: not on his desk yet (prototype_gate.go).
 		} else if t.State == "awaiting_merge" || t.State == "awaiting_approval" {
 			out.WaitingOnPerson.Items = append(out.WaitingOnPerson.Items, t.ID+" "+t.Title+"（"+map[string]string{"awaiting_merge": "待合并", "awaiting_approval": "原型待确认"}[t.State]+"）")

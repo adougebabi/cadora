@@ -342,6 +342,8 @@ func (s *Store) SaveSettings(projectID string, patch json.RawMessage) (*model.Pr
 		return nil, fail(400, "INVALID", "reworkCap and humanWipCap must be 1 to 10")
 	case next.Cleanup.RetainFailedDays != nil && *next.Cleanup.RetainFailedDays < 0:
 		return nil, fail(400, "INVALID", "cleanup.retainFailedDays cannot be negative")
+	case next.MergeApprover != "" && next.MergeApprover != "pm" && next.MergeApprover != "me":
+		return nil, fail(400, "INVALID", "mergeApprover must be pm or me")
 	case next.DailyBudget < 0:
 		return nil, fail(400, "INVALID", "dailyBudget cannot be negative")
 	case next.DecisionTimeoutHours < -1 || next.DecisionTimeoutHours > 72:
