@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useParams } from '@tanstack/react-router'
 import { CheckCircle2, CircleDashed, Loader2, Plus, RotateCw, Server, XCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { PageContainer } from '@/components/layout/page-container'
 import { CopyCommand, EmptyState, PageHeader, Pill, QueryView, Section, StatusDot, useTimeAgo } from '@/components/common'
 import { Action, Card, EmptyState as PatternEmptyState } from '@/components/patterns'
 import { AddBotSheet, engineSpaces } from '@/components/bot/add-bot'
@@ -59,7 +60,7 @@ function SetupBody({ project }: { project: Project }) {
   const ready = checksOk && botsOk && modelOk
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6 px-3 py-4 lg:px-6">
+    <PageContainer variant="form">
       <p className="px-1 text-[13px] text-muted-foreground">{t('onboard.setupHint')}</p>
 
       <Section title={t('nav.spaces')}>
@@ -121,7 +122,7 @@ function SetupBody({ project }: { project: Project }) {
         </Link>
       </div>
       <AddBotSheet projectId={project.id} open={adding} onOpenChange={setAdding} />
-    </div>
+    </PageContainer>
   )
 }
 

@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { UsersRound, ChevronDown, ChevronRight, Ellipsis, Plus, Search, Server } from 'lucide-react'
 import { DesktopPageHeader } from '@/components/layout/desktop-page-header'
+import { PageContainer } from '@/components/layout/page-container'
 import { Button } from '@/components/ui/button'
 import { PageTopBar, PageTopBarAction } from '@/components/layout/page-top-bar'
 import { ListSkeleton, ErrorState } from '@/components/common'
@@ -121,7 +122,7 @@ function Workbench({ desktop, sidebar }: { desktop: boolean; sidebar: boolean })
         <PageTopBar desktop={sidebar} title="工作台" project="Cadora"
           action={sidebar && searching ? <>{search}{action}</> : action} search={sidebar ? undefined : search} />
       )}
-      <div className="mx-auto space-y-5 pb-4 max-lg:max-w-2xl max-lg:px-4 max-lg:pt-2 lg:reading-width lg:pt-4">
+      <PageContainer variant="reading" className="space-y-5">
         {conversations.isPending && <ListSkeleton rows={4} />}
         {conversations.isError && conversations.data === undefined && <ErrorState onRetry={() => conversations.refetch()} />}
         {conversations.data && !groups.length &&
@@ -155,7 +156,7 @@ function Workbench({ desktop, sidebar }: { desktop: boolean; sidebar: boolean })
             </section>
           )
         })}
-      </div>
+      </PageContainer>
     </div>
   )
 }

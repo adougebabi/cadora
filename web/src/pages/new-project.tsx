@@ -8,6 +8,7 @@ import { PageHeader } from '@/components/common'
 import { useCreateProject, useSpaces } from '@/lib/queries'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { MobilePageHeader } from '@/components/layout/mobile-page-header'
+import { PageContainer } from '@/components/layout/page-container'
 
 /** The repository's name from its URL: git@host:owner/name.git, https://host/owner/name(.git). */
 function repoName(url: string) {
@@ -46,9 +47,9 @@ export default function NewProjectPage() {
   return (
     <div className="min-h-svh pb-10">
       {desktop ? <PageHeader back title={t('onboard.newTitle')} /> : <MobilePageHeader testId="new-project-bar" title={`cadora · ${t('onboard.newTitle')}`} subtitle="仓库、目标分支与空间" />}
-      <form
-        className="mx-auto max-w-2xl space-y-6 px-3 py-4 lg:px-6"
-        onSubmit={(e) => {
+      <PageContainer
+        variant="form"
+        render={<form onSubmit={(e) => {
           e.preventDefault()
           if (!canCreate || create.isPending) return
           create.mutate(
@@ -61,7 +62,7 @@ export default function NewProjectPage() {
               onError: (err) => toast.error(err.message),
             },
           )
-        }}
+        }} />}
       >
         <p className="px-1 text-[13px] text-muted-foreground">{t('onboard.newHint')}</p>
         <Card as="div" width="wide">
@@ -134,7 +135,7 @@ export default function NewProjectPage() {
         <Action type="submit" variant="primary" disabled={!canCreate} busy={create.isPending}>
           {t('onboard.create')}
         </Action>
-      </form>
+      </PageContainer>
     </div>
   )
 }
