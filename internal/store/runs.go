@@ -1307,10 +1307,9 @@ func (s *Store) nextRun(spaceID string) (*RunSpec, error) {
 			if c.kind == "plan" {
 				sp.Engine.ReadOnly = true
 				sp.Engine.MaxMinutes = max(sp.Engine.MaxMinutes, PlanMinutes)
-				var prev *model.TechPlan
 				var rewrite planRewrite
-				if v := latestPlan(tx, c.taskID); v != nil {
-					prev = &v.Plan
+				prev := latestPlan(tx, c.taskID)
+				if prev != nil {
 					if err := tx.QueryRow("SELECT COALESCE(MAX(id),0) FROM plan_answers WHERE task_id=?", c.taskID).Scan(&sp.PlanAnswerThrough); err != nil {
 						return err
 					}

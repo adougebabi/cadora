@@ -107,8 +107,9 @@ func (s *Store) CreatePlanTask(projectID string, in NewPlan) (*model.Task, error
 	return s.Task(id)
 }
 
-// renderPlanBrief is the plan bot's instructions. {{out}} is the run's output directory.
-func renderPlanBrief(taskID, title, brief string, criteria []model.Criterion, target, feedback string, previous *model.TechPlan, rewrite planRewrite) string {
+// renderPlanBrief is the plan bot's instructions. {{out}} is the run's output directory. failure is the
+// task's last report: why the previous run did not produce a plan, kept apart from what the person said.
+func renderPlanBrief(taskID, title, brief string, criteria []model.Criterion, target, failure string, previous *model.PlanVersion, rewrite planRewrite) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# 技术方案 %s：%s\n\n", taskID, title)
 	b.WriteString("你是方案 bot。这块改动不好回头（数据、接口、跨模块、并发或外部依赖），开发之前先由你出技术方案，他确认后系统按你的拆分建开发任务。你只读代码、不改代码。\n\n")
@@ -120,15 +121,13 @@ func renderPlanBrief(taskID, title, brief string, criteria []model.Criterion, ta
 		}
 		b.WriteString("\n")
 	}
-	if feedback != "" {
-		b.WriteString("## 上次退回的说明\n" + feedback + "\n\n")
-	}
 	if previous != nil {
-		b.WriteString("上一版的结论：" + previous.Summary + "\n\n")
-		if len(rewrite.answers) == 0 && len(previous.Questions) > 0 {
-			b.WriteString("上一版已问过的待拍板问题（JSON）：\n" + encodeJSON(previous.Questions) + "\n")
-			b.WriteString("结合反馈更新方案，已回答的问题不要再问，只保留仍需拍板的问题。\n\n")
-		}
+		renderPreviousPlan(&b, previous, len(rewrite.answers) > 0)
+	}
+	if failure = strings.TrimSpace(failure); failure != "" {
+		b.WriteString("## 上一轮没写成的原因\n")
+		b.WriteString("这是系统记录的上一轮运行结果，不是用户的意见。避开同样的问题重新写；用户的回答和修改意见仍以本说明里的原文为准，一条都不能丢。\n")
+		b.WriteString(failure + "\n\n")
 	}
 	fmt.Fprintf(&b, `## 怎么做
 - 当前目录是 %[1]s 分支的代码。先读相关代码、项目知识（.cadora/ 下的方向、规范、决策）和验收配方（%[3]s），弄清现状再下结论。
@@ -157,6 +156,51 @@ func renderPlanBrief(taskID, title, brief string, criteria []model.Criterion, ta
 `, target, PlanOutputPath, flow.RecipePath)
 	b.WriteString(rewrite.render())
 	return b.String()
+}
+
+// renderPreviousPlan gives the plan bot the version it revises: its content, the decisions already
+// settled and where they landed, and the questions still open.
+func renderPreviousPlan(b *strings.Builder, previous *model.PlanVersion, answered bool) {
+	content := map[string]any{}
+	decodeJSON(encodeJSON(previous.Plan), &content)
+	for _, k := range []string{"questions", "answer_outcomes", "resolved_questions"} {
+		delete(content, k)
+	}
+	fmt.Fprintf(b, "## 上一版方案（v%d）\n", previous.Version)
+	b.WriteString("这次在上一版基础上修订：没被回答或意见涉及的部分保持一致，改动之处要能对应到下面的决定、回答或修改意见。\n")
+	b.WriteString("上一版的结论：" + previous.Plan.Summary + "\n")
+	b.WriteString("上一版内容（JSON）：\n" + encodeJSON(content) + "\n\n")
+	if resolved := previous.Plan.ResolvedQuestions; len(resolved) > 0 {
+		b.WriteString("## 已确认的决定（仍然有效，新版要继续落实，不要再问）\n")
+		for _, q := range resolved {
+			fmt.Fprintf(b, "- %s「%s」→ 回答 %s：%s", strings.Join(q.Refs, "、"), oneLine(q.Question), joinIDs(q.AnswerIDs), oneLine(q.Answer))
+			if q.Adopted {
+				if q.Applied != "" {
+					b.WriteString("；上一版落在：" + oneLine(q.Applied))
+				}
+			} else {
+				b.WriteString("；上一版未采纳：" + oneLine(q.Reason))
+			}
+			b.WriteString("\n")
+		}
+		b.WriteString("\n")
+	}
+	if len(previous.Plan.Questions) > 0 {
+		b.WriteString("## 上一版仍未决的问题\n")
+		b.WriteString("上一版已问过的待拍板问题（JSON）：\n" + encodeJSON(previous.Plan.Questions) + "\n")
+		if !answered {
+			b.WriteString("结合反馈更新方案，已回答的问题不要再问，只保留仍需拍板的问题。\n")
+		}
+		b.WriteString("\n")
+	}
+}
+
+func joinIDs(ids []int64) string {
+	parts := make([]string, len(ids))
+	for i, id := range ids {
+		parts[i] = fmt.Sprint(id)
+	}
+	return strings.Join(parts, "、")
 }
 
 // validatePlan checks what a plan bot handed back before anyone sees it.
@@ -208,7 +252,7 @@ func (f *flowTx) recordPlan(runID, botID string, r RunResult, model_, effort str
 			return f.rework("方案未交代用户回答："+err.Error(), "plan")
 		}
 	} else {
-		plan.AnswerOutcomes = nil
+		plan.AnswerOutcomes, plan.ResolvedQuestions = nil, nil
 	}
 	var version int
 	f.tx.QueryRow("SELECT COUNT(*) FROM plans WHERE task_id=?", f.t.ID).Scan(&version)

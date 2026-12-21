@@ -38,6 +38,8 @@ func decodePlanQuestions(raw json.RawMessage) ([]PlanQuestion, error) {
 			Detail      string          `json:"detail"`
 			Recommended json.RawMessage `json:"recommended"`
 		} `json:"options"`
+		Reopens      []string `json:"reopens"`
+		ReopenReason string   `json:"reopen_reason"`
 	}
 	if err := json.Unmarshal(raw, &wire); err != nil {
 		return nil, err
@@ -50,7 +52,7 @@ func decodePlanQuestions(raw json.RawMessage) ([]PlanQuestion, error) {
 		if strings.TrimSpace(q.Question) == "" || len(q.Options) == 0 {
 			return nil, fmt.Errorf("第 %d 个问题缺少问题文本或候选项", i+1)
 		}
-		question := PlanQuestion{Question: q.Question, Options: make([]PlanOption, 0, len(q.Options))}
+		question := PlanQuestion{Question: q.Question, Options: make([]PlanOption, 0, len(q.Options)), Reopens: q.Reopens, ReopenReason: strings.TrimSpace(q.ReopenReason)}
 		for j, o := range q.Options {
 			if strings.TrimSpace(o.Label) == "" {
 				return nil, fmt.Errorf("第 %d 个问题的第 %d 个候选项缺少名称", i+1, j+1)

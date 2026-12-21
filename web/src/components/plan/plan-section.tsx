@@ -50,6 +50,19 @@ export function PlanSection({ task }: { task: Task }) {
         </Block>
       )}
       <Block title="方案"><p className="whitespace-pre-wrap">{p.approach}</p></Block>
+      {!!p.resolved_questions?.length && (
+        <Block title="已确认的决定">
+          <ul className="grid gap-2">
+            {p.resolved_questions.map(q => (
+              <li key={q.refs.join(',')} className="grid min-w-0 gap-1 [overflow-wrap:anywhere]">
+                <p className="font-medium">{q.question}</p>
+                <p className="whitespace-pre-wrap">答复：{q.answer}</p>
+                <Text kind="meta">{q.adopted ? `落在：${q.applied || '方案没有说明'}` : `未采纳：${q.reason ?? ''}`}</Text>
+              </li>
+            ))}
+          </ul>
+        </Block>
+      )}
       {p.answer_outcomes?.some(answer => answer.adopted === false) && (
         <Block title="未采纳的回答">
           <ul className="grid gap-2">
@@ -116,6 +129,7 @@ export function PlanSection({ task }: { task: Task }) {
                   <AnswerState state={answer ? 'saved' : 'open'} waiting={false} />
                 </div>
                 {!!q.options?.length && <Text kind="meta">{optionLine(q)}</Text>}
+                {q.reopen_reason && <Text kind="meta">再次确认的原因：{q.reopen_reason}</Text>}
                 {answer && <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">答复：{answer.text}</p>}
               </li>
             )
@@ -238,6 +252,7 @@ function PlanRewriteForm({ taskId, version, act }: {
                     <span id={labelId} className="min-w-0 font-medium [overflow-wrap:anywhere]">{question}. {q.question}</span>
                     <AnswerState state={states[i]} waiting />
                   </div>
+                  {q.reopen_reason && <Text kind="meta">再次确认的原因：{q.reopen_reason}</Text>}
                   {!!q.options?.length && (
                     <SelectionCardGroup
                       labelId={labelId}
