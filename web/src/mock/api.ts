@@ -645,6 +645,22 @@ export const api = {
     await wait(200)
     const task = taskById(taskId)
     if (!task) throw new ApiError(404, 'NOT_FOUND', `找不到任务 ${taskId}`)
+    if (task.kind === 'plan') {
+      const plan = task.plan
+      const feedback = text.trim()
+      if (!feedback) throw new ApiError(400, 'INVALID', '请填写要带回方案的内容')
+      if (!plan || task.state !== 'awaiting_approval' || plan.feedback) {
+        throw new ApiError(409, 'CONFLICT', '这版方案已处理，请查看最新状态')
+      }
+      plan.feedback = feedback
+      setTask(task, 'ready')
+      push({
+        id: nextId('g'), conversationId: `group:${task.projectId}`, author: 'pm', at: Date.now(), kind: 'dispatch',
+        to: task.botId ?? 'cad-plan', taskId, title: `方案 v${plan.version + 1}`,
+        note: '我已转交这版方案的反馈，请按反馈重写。', criteria: 0, rework: true,
+      })
+      return structuredClone(task)
+    }
     if (task.prototypeId) revisions.set(task.prototypeId, { feedback: text, feedbackImages: ids.flatMap(id => images.get(id)?.image ?? []), state: 'rejected' })
     push({ id: nextId('g'), conversationId: 'group:' + task.projectId, author: 'pm', at: Date.now(), kind: 'dispatch', to: task.botId ?? 'mist-tide-design-1', taskId, title: task.title, note: '原型修订范围：' + text, criteria: 3, rework: true })
     return structuredClone(task)

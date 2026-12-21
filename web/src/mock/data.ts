@@ -176,6 +176,7 @@ const filterEvidence = [
 const filterFollowUp = { id: 'T-247', title: '切换项目时清空旧标签筛选' }
 
 const cueClipsPlanSummary = '新增消息摘录表和两个摘录接口，重复摘录时返回同一条记录。'
+const archivePlanSummary = '归档查询沿用现有筛选条件，新增游标分页，切换筛选后从第一页开始。'
 
 export const tasks: Task[] = [
   guideDecisionTask,
@@ -256,7 +257,35 @@ export const tasks: Task[] = [
           { title: '摘录接口', brief: 'POST 和 GET 两个接口', size: 'medium', deps: ['摘录索引和迁移'], criteria: ['当 POST 摘录时，应返回 201', '当重复摘录时，应返回同一条记录'], checks: [{ criterion: 1, url: '/api/v1/cue_clips', contains: ['id'] }] },
           { title: '删除消息时清理摘录', brief: '级联删除', size: 'small', deps: ['摘录索引和迁移'], criteria: ['当消息被删除时，应同时删除它的摘录'] },
         ],
-        questions: [{ question: '摘录册要不要分页', options: [{ label: '要，每页 50 条', recommended: true }, { label: '先不分页' }] }],
+        questions: [
+          {
+            question: '摘录册要不要分页？',
+            options: [{ label: '要，每页 50 条', recommended: true }, { label: '先不分页' }],
+          },
+          {
+            question: '来源消息被删除后，如何处理摘录？',
+            options: [
+              { label: '同时删除对应摘录', detail: '摘录册只保留仍可打开来源的记录。', recommended: true },
+              { label: '保留摘录，标注来源已删除' },
+            ],
+          },
+        ],
+      },
+    },
+  },
+  {
+    id: 'T-61', projectId: 'cadora', kind: 'plan', title: '归档查询分页方案', state: 'awaiting_approval', botId: 'cad-plan',
+    criteria: [], deps: [], reworkCount: 0, updatedAt: min(4), flags: [],
+    plan: {
+      version: 1, runId: 'R-61-1', created: min(4),
+      plan: {
+        summary: archivePlanSummary,
+        approach: '按归档时间和记录 ID 稳定排序，复用现有归档查询接口。',
+        tasks: [{
+          title: '归档查询支持游标分页',
+          brief: '接入归档接口游标，切换筛选时清除旧游标。',
+          criteria: ['连续翻页时记录不重复，切换筛选后返回结果第一页。'],
+        }],
       },
     },
   },
@@ -753,6 +782,8 @@ export const messages: Message[] = [
     report: { conclusion: filterInvestigation.conclusion, reproduction: filterInvestigation.reproduction, evidence_level: 'code',
       evidence: filterEvidence.map(source => ({ task_id: source.id, note: source.label })) },
     routed: { tasks: [filterFollowUp.id], decisions: [], memories: [] } },
+  { id: 'cad-plan-archive', conversationId: 'group:cadora', author: 'bot:cad-plan', at: min(0.005), kind: 'result',
+    taskId: 'T-61', phase: 'result', outcome: 'info', headline: '方案 v1 已完成，待确认', detail: archivePlanSummary },
   { id: 'cad-plan-note', conversationId: 'group:cadora', author: 'bot:cad-plan', at: min(0.004), kind: 'text',
     taskId: 'T-60', text: '我按反馈把 T-60 的方案改到了 v2，拆成 3 个开发任务。' },
   { id: 'cad-plan-ready', conversationId: 'group:cadora', author: 'bot:cad-plan', at: min(0.003), kind: 'result',
