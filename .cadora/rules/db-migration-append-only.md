@@ -3,7 +3,7 @@ domain: db/migration
 roles: [pm, dev]
 paths: ["internal/store/schema_v*", "internal/store/store.go", "scripts/check-migrations.sh"]
 assert: "目标分支上已存在的迁移文件，内容和文件名相对目标分支一字不变；结构变化只能通过新增迁移文件"
-check: "scripts/check-migrations.sh"
+check: "sh scripts/check-migrations.sh {target}"
 origin: [T-167]
 ---
 # 已发布的迁移只能新增，不能修改
