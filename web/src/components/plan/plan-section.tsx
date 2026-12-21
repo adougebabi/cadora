@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLocation } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { CircleCheck, CircleHelp, PencilLine } from 'lucide-react'
+import { CircleCheck, CircleHelp, Hourglass, PencilLine } from 'lucide-react'
 import { Action, ActionRow, Badge, Card, Control, Field, Inset, ListRow, SelectionCardGroup, Text } from '@/components/patterns'
 import { useFeedback, useSavePlanAnswers, useTaskAction } from '@/lib/queries'
 import type { PlanVersion, Task, TechPlan } from '@/lib/types'
@@ -35,12 +35,21 @@ export function PlanSection({ task }: { task: Task }) {
   }
   const p = v.plan
   const waiting = task.state === 'awaiting_approval'
+  const rewriting = task.state === 'ready' || task.state === 'designing'
   const meta = [`v${v.version}`, v.model, v.effort, v.costUSD ? `$${v.costUSD.toFixed(2)}` : ''].filter(Boolean).join(' · ')
   return (
     <Card as="section" width="wide" heading={heading} id="technical-plan">
       <div className="space-y-1">
         {why}
         <p className="text-xs text-muted-foreground">{meta}</p>
+        {rewriting && (
+          <p id="plan-rewriting" role="status" className="flex min-w-0 flex-wrap items-center gap-2">
+            <Badge tone="running" icon={<Hourglass />}>等待新版 v{v.version + 1}</Badge>
+            <span className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">
+              v{v.version} 的答复已交给方案 bot，{task.state === 'designing' ? '正在写新版' : '排队等写新版'}；下面保留本版逐题答复
+            </span>
+          </p>
+        )}
         <p className="text-(length:--ui-text-2) font-medium">{p.summary}</p>
       </div>
       {(p.goal || !!p.non_goals?.length) && (
@@ -217,7 +226,10 @@ function PlanRewriteForm({ taskId, version, act }: {
   const states: AnswerStateKind[] = texts.map((text, i) => text.trim() !== saved[i].trim() ? 'unsaved' : saved[i].trim() ? 'saved' : 'open')
   const open = states.filter(state => state === 'open').length
   const dirty = states.includes('unsaved')
-  const busy = feedback.isPending || save.isPending || act.isPending
+  const answered = texts.filter(text => text.trim()).length
+  // Sent once: the page refreshes into the waiting state; until it does, a second click must not resend.
+  const [sent, setSent] = useState(false)
+  const busy = sent || feedback.isPending || save.isPending || act.isPending
   const setDraft = (i: number, next: Partial<Draft>) => setDrafts(current => current.map((d, j) => j === i ? { ...d, ...next } : d))
   const payload = (all: boolean) => ({
     planVersion: version.version,
@@ -228,7 +240,11 @@ function PlanRewriteForm({ taskId, version, act }: {
     onError: e => toast.error(e.message),
   })
   const revise = () => feedback.mutate({ taskId, text: note, plan: payload(false) }, {
-    onSuccess: () => toast('已交给方案 bot 重写'),
+    onSuccess: () => { setSent(true); toast('已交给方案 bot 重写') },
+    onError: e => toast.error(e.message),
+  })
+  const refine = () => feedback.mutate({ taskId, text: note, plan: { ...payload(true), refine: true } }, {
+    onSuccess: () => { setSent(true); toast.success(`已把 ${answered} 条答复交给方案 bot，正在等待新版 v${version.version + 1}`) },
     onError: e => toast.error(e.message),
   })
   const approve = () => act.mutate({ taskId, action: 'approve' }, {
@@ -286,7 +302,14 @@ function PlanRewriteForm({ taskId, version, act }: {
       <ActionRow
         others={[
           ...(questions.length ? [{ children: '保存答复', disabled: !dirty || busy, busy: save.isPending, onClick: saveAnswers }] : []),
-          { children: '退回修改', disabled: busy, busy: feedback.isPending, onClick: revise },
+          { children: '退回修改', disabled: busy, busy: feedback.isPending && !feedback.variables?.plan?.refine, onClick: revise },
+          ...(questions.length ? [{
+            id: 'plan-refine',
+            children: '按答复完善方案',
+            disabled: !answered || busy,
+            busy: feedback.isPending && !!feedback.variables?.plan?.refine,
+            onClick: refine,
+          }] : []),
         ]}
         primary={{ id: 'plan-approve', children: '按方案开工', disabled: busy, busy: act.isPending, onClick: approve }}
       />

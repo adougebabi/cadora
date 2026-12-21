@@ -598,12 +598,18 @@ func (s *Server) Handler(ui fs.FS) http.Handler {
 			Text        string                 `json:"text"`
 			PlanVersion int                    `json:"planVersion"`
 			Answers     []store.PlanCardAnswer `json:"answers"`
+			// Refine: "按答复完善方案" — the answers are the point, so at least one is required.
+			Refine bool `json:"refine"`
 		}
-		if err := decode(r, &in, 16<<10); err != nil {
+		if err := decode(r, &in, 64<<10); err != nil {
 			return nil, err
 		}
 		if t, err := s.Store.Task(r.PathValue("id")); err == nil && t.Kind == "plan" {
-			revised, err := s.Store.RevisePlanWithAnswers(t.ID, in.PlanVersion, in.Text, in.Answers)
+			revise := s.Store.RevisePlanWithAnswers
+			if in.Refine {
+				revise = s.Store.RefinePlanWithAnswers
+			}
+			revised, err := revise(t.ID, in.PlanVersion, in.Text, in.Answers)
 			if err == nil {
 				s.wakeSpaces()
 			}
