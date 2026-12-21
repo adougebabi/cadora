@@ -1,6 +1,6 @@
 // cadora: T-546 C4
 // Plan card action area: secondary「退回修改」+ one solid primary「确认方案并开任务」, same height, beside the
-// footnote「确认后自动创建拆解开发任务 3 个任务」; a plan card with missing fields shows no「未知」placeholder.
+// task count; an older plan keeps its summary and cannot be approved from the group card.
 import assert from 'node:assert/strict'
 import { chromium } from '@playwright/test'
 
@@ -16,12 +16,14 @@ try {
 
     const footer = card.locator('[data-plan-actions]')
     await footer.waitFor({ state: 'visible', timeout: 5000 })
-    assert.match(await footer.innerText(), /确认后自动创建拆解开发任务 3 个任务/, `footnote copy at ${width}`)
+    assert.match(await footer.innerText(), /确认后自动创建\s*3\s*个开发任务/, `development task count at ${width}`)
 
     const back = footer.getByRole('link', { name: '退回修改', exact: true })
     const approve = footer.getByRole('link', { name: '确认方案并开任务', exact: true })
     assert.equal(await back.count(), 1)
     assert.equal(await approve.count(), 1)
+    assert.match(await back.getAttribute('href'), /\/p\/cadora\/task\/T-60#plan-feedback$/)
+    assert.match(await approve.getAttribute('href'), /\/p\/cadora\/task\/T-60#plan-approve$/)
     const [b, a] = [await back.boundingBox(), await approve.boundingBox()]
     assert.ok(Math.abs(b.height - a.height) < 0.5, `buttons same height at ${width}: ${b.height} vs ${a.height}`)
 
@@ -38,13 +40,15 @@ try {
     })
     assert.deepEqual(solid, ['确认方案并开任务'], `exactly one solid primary at ${width}`)
 
-    // The older v1 plan message has no plan data of its own: no「未知」-style placeholder.
-    const old = page.locator('[data-message-id="cad-plan-v1"] article[data-pattern-card]')
-    await old.waitFor({ state: 'attached', timeout: 5000 })
-    for (const c of [card, old]) {
-      const text = await c.innerText()
-      assert.doesNotMatch(text, /未知|unknown|undefined|null/i, `no placeholder copy at ${width}: ${text}`)
-    }
+    assert.doesNotMatch(await card.innerText(), /未知|unknown|undefined|null/i, `no placeholder copy at ${width}`)
+    // In this preview, the same message points at v1 while the task detail still has v2.
+    await page.goto(`${base}/?plan=historical#/p/cadora/group`)
+    await card.getByText('历史方案', { exact: true }).waitFor({ state: 'visible', timeout: 15000 })
+    const historical = await card.innerText()
+    assert.match(historical, /新增消息摘录表和接口。/)
+    assert.match(historical, /这条历史消息仅保留了方案摘要。/)
+    assert.doesNotMatch(historical, /收藏数据迁移|未知|unknown|undefined|null/i, `only v1 content at ${width}`)
+    assert.equal(await footer.count(), 0, `historical plan has no approval or return actions at ${width}`)
     await page.close()
   }
 } finally {

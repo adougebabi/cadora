@@ -1,6 +1,6 @@
 // cadora: T-546 C1
-// Group chat technical plan card: one rounded container, no nested filled box; the title, the two points
-// (core change, risk) and the footnote sit directly in the card. Checked at phone and PC widths.
+// Group chat technical plan card: one rounded container with core change, risk and acceptance criteria.
+// Checked at phone, tablet and PC widths.
 import assert from 'node:assert/strict'
 import { chromium } from '@playwright/test'
 
@@ -12,6 +12,7 @@ try {
     await page.goto(`${base}/#/p/cadora/group`)
     const card = page.locator('[data-message-id="cad-plan-ready"] article[data-pattern-card]')
     await card.waitFor({ state: 'visible', timeout: 15000 })
+    await card.getByRole('link', { name: '查看完整方案文档' }).waitFor({ state: 'visible', timeout: 15000 })
     await card.scrollIntoViewIfNeeded()
 
     const shape = await card.evaluate((el) => {
@@ -33,13 +34,16 @@ try {
     assert.deepEqual(shape.boxes, [], `no nested filled box inside the plan card at ${width}`)
     assert.ok(shape.overflow <= 0, `card content overflows by ${shape.overflow}px at ${width}`)
 
-    // Exactly two points, in order, each its own row and a direct part of the card body.
+    // Each structured point has its own row with data from the plan.
     const points = card.locator('[data-plan-point]')
-    assert.equal(await points.count(), 2, `two plan points at ${width}`)
-    assert.equal((await points.nth(0).innerText()).trim(), '核心改动：新增收录后 2 个采集接口（拟拆分 3 个开发任务）')
-    assert.equal((await points.nth(1).innerText()).trim(), '风险提示：旧项目的收藏数据需等待验证')
-    const [change, risk] = [await points.nth(0).boundingBox(), await points.nth(1).boundingBox()]
+    const labels = (await points.locator('dt').allTextContents()).map(text => text.trim())
+    assert.deepEqual(labels, ['核心改动：', '风险提示：', '验收标准：'], `structured plan labels at ${width}`)
+    assert.match(await points.nth(0).locator('dd').innerText(), /新增消息摘录表.*摘录接口/)
+    assert.match(await points.nth(1).locator('dd').innerText(), /收藏数据迁移.*验证/)
+    assert.match(await points.nth(2).locator('dd').innerText(), /当重复摘录时，应返回同一条记录/)
+    const [change, risk, criteria] = await Promise.all([0, 1, 2].map(index => points.nth(index).boundingBox()))
     assert.ok(risk.y >= change.y + change.height - 1, `risk point sits below the core change at ${width}`)
+    assert.ok(criteria.y >= risk.y + risk.height - 1, `criteria sit below the risk at ${width}`)
     // The risk row: warning icon and a colour different from the ordinary body copy.
     assert.equal(await points.nth(1).locator('svg').count(), 1, `risk row has a warning icon at ${width}`)
     const colors = await card.evaluate((el) => ({
@@ -49,8 +53,7 @@ try {
     assert.notEqual(colors.risk, colors.body, `risk row colour differs from body copy at ${width}`)
 
     const text = await card.innerText()
-    assert.match(text, /消息收敛后继续技术方案/)
-    assert.match(text, /确认后自动创建拆解开发任务 3 个任务/)
+    assert.match(text, /消息摘录后端技术方案/)
     await page.close()
   }
 } finally {
