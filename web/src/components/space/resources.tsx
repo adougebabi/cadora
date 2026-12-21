@@ -1,7 +1,8 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Check, TriangleAlert } from 'lucide-react'
 import { Action, Badge, ListRow } from '@/components/patterns'
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { StorageParticleBar, type StorageParticleSegment } from '@/components/ui/storage-particle-bar'
 import { useCleanupSpace } from '@/lib/queries'
 import type { Space } from '@/lib/types'
 import { formatBytes, hasByteCount } from '@/lib/utils'
@@ -10,6 +11,7 @@ import { formatBytes, hasByteCount } from '@/lib/utils'
 const minDiskFreeBytes = 5 * 1024 ** 3
 
 export function SpaceResources({ space }: { space: Space }) {
+  const [clearingPulse, setClearingPulse] = useState(false)
   const online = space.state === 'online'
   const usage = online ? space.resources : undefined
   const internal = usage?.diskBytes
@@ -17,11 +19,33 @@ export function SpaceResources({ space }: { space: Space }) {
   const low = hasByteCount(free) && free < minDiskFreeBytes
   const disk = hasByteCount(internal) && hasByteCount(free) ? { internal, free } : null
   const share = disk && disk.internal + disk.free > 0 ? 100 * disk.internal / (disk.internal + disk.free) : 0
+  const workBytes = hasByteCount(internal) ? space.workBytes : undefined
+  const repoBytes = hasByteCount(internal) ? space.repoBytes : undefined
+  const depBytes = usage?.dependencyBytes
+  const categorizedBytes = (workBytes ?? 0) + (repoBytes ?? 0) + (depBytes ?? 0)
+  const otherInternal = hasByteCount(internal) ? Math.max(0, internal - categorizedBytes) : 0
+
   const categories = [
-    { name: '工作目录', size: hasByteCount(internal) ? space.workBytes : undefined },
-    { name: 'Git 缓存', size: hasByteCount(internal) ? space.repoBytes : undefined },
-    { name: '依赖缓存', size: usage?.dependencyBytes },
+    { name: '工作目录', size: workBytes, colorVar: '--ui-primary', clearable: true },
+    { name: 'Git 缓存', size: repoBytes, colorVar: '--ui-running', clearable: true },
+    { name: '依赖缓存', size: depBytes, colorVar: '--ui-warning', clearable: true },
   ]
+
+  const segments: StorageParticleSegment[] = disk
+    ? [
+        { id: 'work', label: '工作目录', bytes: workBytes ?? 0, colorVar: '--ui-primary', clearable: true },
+        { id: 'repo', label: 'Git 缓存', bytes: repoBytes ?? 0, colorVar: '--ui-running', clearable: true },
+        { id: 'deps', label: '依赖缓存', bytes: depBytes ?? 0, colorVar: '--ui-warning', clearable: true },
+        { id: 'other', label: '其他占用', bytes: otherInternal, colorVar: '--ui-text-muted', clearable: false },
+        { id: 'free', label: '磁盘剩余', bytes: disk.free, colorVar: '--ui-surface-4', clearable: false },
+      ]
+    : []
+
+  useEffect(() => {
+    if (!clearingPulse) return
+    const timer = window.setTimeout(() => setClearingPulse(false), 900)
+    return () => window.clearTimeout(timer)
+  }, [clearingPulse])
   const largest = usage?.largest?.flatMap(({ path, bytes }) =>
     path && hasByteCount(bytes) ? [{ path, bytes }] : [],
   ).sort((a, b) => b.bytes - a.bytes).slice(0, 3)
@@ -58,23 +82,21 @@ export function SpaceResources({ space }: { space: Space }) {
               )}
             </div>
             {disk && (
-              <div
-                role="meter"
+              <StorageParticleBar
+                segments={segments}
+                totalBytes={disk.internal + disk.free}
+                usedPercent={share}
+                clearing={clearingPulse}
                 aria-label="内部占用与磁盘剩余"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={share}
                 aria-valuetext={`内部占用 ${formatBytes(disk.internal)}，磁盘剩余 ${formatBytes(disk.free)}`}
-                className="h-(--ui-space-8) overflow-hidden rounded-(--ui-radius-pill) bg-[var(--ui-surface-4)]"
-              >
-                <div className={low ? 'h-full bg-[var(--ui-warning)]' : 'h-full bg-[var(--ui-success)]'} style={{ width: `${share}%` }} />
-              </div>
+              />
             )}
           </div>
-          <div className="space-y-3 bg-[var(--ui-surface-3)] p-3">
+          <div className="space-y-3 rounded-(--ui-radius-control) bg-[var(--ui-surface-3)] p-3">
             <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums">
-              {categories.map(({ name, size }) => (
-                <div key={name} className="flex items-baseline gap-1">
+              {categories.map(({ name, size, colorVar }) => (
+                <div key={name} className="flex items-center gap-1.5">
+                  <span aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{ backgroundColor: `var(${colorVar})` }} />
                   <dt>{name}</dt>
                   <dd className="font-medium text-foreground">{hasByteCount(size) ? formatBytes(size) : '尚未上报'}</dd>
                 </div>
@@ -94,7 +116,7 @@ export function SpaceResources({ space }: { space: Space }) {
               ) : <p className="text-xs text-muted-foreground">{largest ? '暂无目录占用' : '此节点尚未上报目录占用'}</p>}
             </div>
           </div>
-          {usage && <SpaceCleanup space={space} />}
+          {usage && <SpaceCleanup space={space} onCleaned={() => setClearingPulse(true)} />}
         </>
       )}
       {online && !usage && <p className="text-muted-foreground">更新空间节点后可手动清理</p>}
@@ -102,7 +124,7 @@ export function SpaceResources({ space }: { space: Space }) {
   )
 }
 
-function SpaceCleanup({ space }: { space: Space }) {
+function SpaceCleanup({ space, onCleaned }: { space: Space; onCleaned?: () => void }) {
   const cleanup = useCleanupSpace()
   const [open, setOpen] = useState(false)
   const cancel = useRef<HTMLButtonElement>(null)
@@ -127,7 +149,7 @@ function SpaceCleanup({ space }: { space: Space }) {
             <Action
               variant="destructive"
               busy={cleanup.isPending}
-              onClick={() => cleanup.mutate(space.id, { onSuccess: () => setOpen(false) })}
+              onClick={() => cleanup.mutate(space.id, { onSuccess: () => { setOpen(false); onCleaned?.() } })}
               className="ms-auto"
             >
               确认清理

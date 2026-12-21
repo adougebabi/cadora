@@ -1,4 +1,6 @@
 import { Chip } from '@/components/ui/chip'
+import { Combobox } from '@/components/ui/combobox'
+import { ClampedFillSlider } from '@/components/ui/clamped-fill-slider'
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
@@ -115,19 +117,30 @@ export function ModelTiersSettings() {
                     <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
                   </div>
                   <Field id={`${family}-model-${size}`} label="模型">
-                    <Control kind="select" native aria-label={`${familyLabel} ${label}模型`} value={tier.model} disabled={busy}
-                      onChange={event => updateTier(size, { model: event.target.value })}>
-                      {!models.includes(tier.model) && <option value={tier.model}>{tier.model}</option>}
-                      {models.map(model => <option key={model} value={model}>{model}</option>)}
-                    </Control>
+                    <Combobox
+                      id={`${family}-model-${size}`}
+                      aria-label={`${familyLabel} ${label}模型`}
+                      value={tier.model}
+                      disabled={busy}
+                      options={[
+                        ...(models.includes(tier.model) ? [] : [{ value: tier.model, label: tier.model }]),
+                        ...models.map(model => ({ value: model, label: model })),
+                      ]}
+                      onChange={model => updateTier(size, { model })}
+                    />
                   </Field>
-                  <Field id={`${family}-effort-${size}`} label="思考强度" className="mt-0!">
-                    <Control kind="select" native aria-label={`${familyLabel} ${label}思考强度`} value={effort}
+                  <Field id={`${family}-effort-${size}`} label="思考强度">
+                    <ClampedFillSlider
+                      id={`${family}-effort-${size}`}
+                      aria-label={`${familyLabel} ${label}思考强度`}
+                      value={effort}
                       disabled={busy || !efforts.length}
-                      onChange={event => updateTier(size, { effort: event.target.value })}>
-                      <option value="">{efforts.length ? '引擎默认' : '自动'}</option>
-                      {efforts.map(value => <option key={value} value={value}>{effortLabels[value] ?? value}</option>)}
-                    </Control>
+                      steps={[
+                        { value: '', label: efforts.length ? '引擎默认' : '自动' },
+                        ...efforts.map(value => ({ value, label: effortLabels[value] ?? value })),
+                      ]}
+                      onChange={next => updateTier(size, { effort: next })}
+                    />
                   </Field>
                 </fieldset>
               )
